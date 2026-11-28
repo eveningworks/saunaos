@@ -1490,7 +1490,8 @@ this the obvious way), not from how much history it accumulated.
   else. A tool driving a window should REFUSE a point outside the
   content area rather than send it, naming the coordinate
   (`settings_test.py`'s `click()`).
-- **`on_draw` RUNS BEFORE THE WIDGETS; `on_draw_over` RUNS AFTER.**
+- **`on_draw` RUNS BEFORE THE WIDGETS; `on_draw_over` RUNS AFTER -- AND SO
+  DOES A REPORT OF WHERE A WIDGET IS.**
   `uapp_window.c`'s `top_paint()` order is "clear, then the APP's own painting, then the
   widgets, then overlays", and it is that way deliberately: an app whose
   first line clears the surface -- the natural thing to write -- can
@@ -1502,6 +1503,14 @@ this the obvious way), not from how much history it accumulated.
   sidebar selection and status bar all still correct -- which reads as
   a data problem, not a paint-order one. Its own comment had asserted
   the opposite order, which is what made it invisible.
+  **A layout report goes in `on_draw_over` for the same reason**: a
+  `uui_scrollview` places its children AS IT DRAWS THEM (a glide's
+  displacement, `sv_children_begin()`), so rects logged from `on_draw` are
+  the frame before's -- and a glide's last step is reported only if
+  another frame follows. System Settings' gallery cards lagged so, and
+  `settings_gallery_test` sampled a settled screenshot one card row off
+  its rects. `uapp_log_layout()` called from `on_draw` has the same lag
+  for anything inside a scroll view.
 
 - **`uui_progress` IS A JOB'S PROGRESS; A NEGATIVE VALUE IS BUSY, NOT
   ZERO.** `userland/libs/ui/uui_progress.h`: a track and a fill in per mille,

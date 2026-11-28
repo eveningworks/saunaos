@@ -464,6 +464,59 @@ static void on_action(struct uapp *a, int code) {
     uapp_redraw(a);
 }
 
+// WHERE EACH CONTROL ENDED UP, whenever one MOVES -- a page change and a scroll alike. A control
+// below the fold is unreachable to a test that does not know where it went. Reported from
+// on_draw_over, AFTER the widgets: a gliding page places its children as it draws them, so a
+// report from on_draw gave the frame before's rects -- and none at all for a glide's last step.
+static void report_controls(void) {
+    int moved = g_slot_count != g_last_reported_count;
+    for (int i = 0; i < g_slot_count && !moved; i++) {
+        int x, y, w, hh;
+        slot_rect(&g_slot[i], &x, &y, &w, &hh);
+        if (y != g_last_y[i]) moved = 1;
+    }
+    if (!moved) return;
+    g_last_reported_count = g_slot_count;
+    for (int i = 0; i < g_slot_count; i++) {
+        struct slot *sl = &g_slot[i];
+        const char *nm = sl->setting >= 0 ? g_name[sl->setting] : "-";
+        int x, y, w, hh;
+        slot_rect(sl, &x, &y, &w, &hh);
+        g_last_y[i] = y;
+        // The description's ROW COUNT: the only observable difference
+        // between wrapped and truncated prose.
+        ulogf("settings: prose %d %s rows %d width %d text %d\n", i, nm,
+              sl->row.desc_rows, uui_setting_row_text_w(&sl->row),
+              sl->setting >= 0 ? ugfx_text_width(g_desc[sl->setting]) : 0);
+        ulogf("settings: card %d %s %d %d %d %d stacked %d\n", i, nm,
+              sl->row.x, sl->row.y, sl->row.w, sl->row.h,
+              sl->row.stacked || sl->row.stacked_auto);
+        ulogf("settings: control %d %s %d %d %d %d rows %d kind %s\n", i, nm,
+              x, y, w, hh, sl->choice_count, slot_kind_name(sl));
+        ulogf("settings: enabled %d %s %d\n", i, nm, slot_disabled(sl) ? 0 : 1);
+        // A gallery's CARDS, each with its label: what a test clicks.
+        for (int c = 0; sl->kind == CTRL_GALLERY && c < sl->gallery.count; c++) {
+            int cx, cy, cw, ch;
+            uui_gallery_card_rect(&sl->gallery, c, &cx, &cy, &cw, &ch);
+            ulogf("settings: gallery %d %s card %d %d %d %d %d tile %d shown %s\n", i, nm, c,
+                  cx, cy, cw, ch, sl->gallery.draw_tile != 0, sl->choice[c]);
+        }
+        // What is stored and what is shown, side by side; `shown` LAST,
+        // since it may contain spaces.
+        if (sl->kind != CTRL_SPIN && sl->kind != CTRL_TEXT && sl->kind != CTRL_KEYCAP &&
+            sl->staged >= 0 && sl->staged < sl->choice_count)
+            ulogf("settings: choice %d %s raw %s shown %s\n", i, nm,
+                  sl->choice_raw[sl->staged], sl->choice[sl->staged]);
+    }
+    ulogf("settings: test_button %d %d %d %d shown %d\n",
+          g_test_btn.x, g_test_btn.y, g_test_btn.w, g_test_btn.h, g_test_has);
+    ulogf("settings: opts_button %d %d %d %d opts %d\n",
+          g_opts_btn.x, g_opts_btn.y, g_opts_btn.w, g_opts_btn.h, g_saver.opt_count);
+    ulogf("settings: advanced_toggle %d %d %d %d shown %d\n",
+          g_advanced_cb.x, g_advanced_cb.y, g_advanced_cb.w, g_advanced_cb.h,
+          g_advanced_has);
+}
+
 // Painted OVER the widgets -- the scroll view fills its rect, so the two
 // things this app draws itself (System Information, the empty-registry
 // notice) would otherwise be covered. Positioned under the title the
@@ -480,6 +533,7 @@ static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
     if (g_setting_count == 0 && !g_show_sysinfo)
         ugfx_draw_string_clipped(s, PAGE_SCROLL.x + pad, top, PAGE_SCROLL.w - 2 * pad,
                                   "No settings are registered.", UTHEME_TEXT, UTHEME_PANEL_BG);
+    report_controls();
 }
 
 // The footer says what is pending, or what last happened; Reset and Apply
@@ -570,56 +624,6 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
         uapp_logf_layout("settings: layout button reset %d %d %d %d\n",
                          g_reset.x, g_reset.y, g_reset.w, g_reset.h);
     }
-
-    // WHERE EACH CONTROL ENDED UP, whenever one MOVES -- a page change
-    // and a scroll alike. A control below the fold is unreachable to a
-    // test that does not know where it went.
-    int moved = g_slot_count != g_last_reported_count;
-    for (int i = 0; i < g_slot_count && !moved; i++) {
-        int x, y, w, hh;
-        slot_rect(&g_slot[i], &x, &y, &w, &hh);
-        if (y != g_last_y[i]) moved = 1;
-    }
-    if (!moved) return;
-    g_last_reported_count = g_slot_count;
-    for (int i = 0; i < g_slot_count; i++) {
-        struct slot *sl = &g_slot[i];
-        const char *nm = sl->setting >= 0 ? g_name[sl->setting] : "-";
-        int x, y, w, hh;
-        slot_rect(sl, &x, &y, &w, &hh);
-        g_last_y[i] = y;
-        // The description's ROW COUNT: the only observable difference
-        // between wrapped and truncated prose.
-        ulogf("settings: prose %d %s rows %d width %d text %d\n", i, nm,
-              sl->row.desc_rows, uui_setting_row_text_w(&sl->row),
-              sl->setting >= 0 ? ugfx_text_width(g_desc[sl->setting]) : 0);
-        ulogf("settings: card %d %s %d %d %d %d stacked %d\n", i, nm,
-              sl->row.x, sl->row.y, sl->row.w, sl->row.h,
-              sl->row.stacked || sl->row.stacked_auto);
-        ulogf("settings: control %d %s %d %d %d %d rows %d kind %s\n", i, nm,
-              x, y, w, hh, sl->choice_count, slot_kind_name(sl));
-        ulogf("settings: enabled %d %s %d\n", i, nm, slot_disabled(sl) ? 0 : 1);
-        // A gallery's CARDS, each with its label: what a test clicks.
-        for (int c = 0; sl->kind == CTRL_GALLERY && c < sl->gallery.count; c++) {
-            int cx, cy, cw, ch;
-            uui_gallery_card_rect(&sl->gallery, c, &cx, &cy, &cw, &ch);
-            ulogf("settings: gallery %d %s card %d %d %d %d %d tile %d shown %s\n", i, nm, c,
-                  cx, cy, cw, ch, sl->gallery.draw_tile != 0, sl->choice[c]);
-        }
-        // What is stored and what is shown, side by side; `shown` LAST,
-        // since it may contain spaces.
-        if (sl->kind != CTRL_SPIN && sl->kind != CTRL_TEXT && sl->kind != CTRL_KEYCAP &&
-            sl->staged >= 0 && sl->staged < sl->choice_count)
-            ulogf("settings: choice %d %s raw %s shown %s\n", i, nm,
-                  sl->choice_raw[sl->staged], sl->choice[sl->staged]);
-    }
-    ulogf("settings: test_button %d %d %d %d shown %d\n",
-          g_test_btn.x, g_test_btn.y, g_test_btn.w, g_test_btn.h, g_test_has);
-    ulogf("settings: opts_button %d %d %d %d opts %d\n",
-          g_opts_btn.x, g_opts_btn.y, g_opts_btn.w, g_opts_btn.h, g_saver.opt_count);
-    ulogf("settings: advanced_toggle %d %d %d %d shown %d\n",
-          g_advanced_cb.x, g_advanced_cb.y, g_advanced_cb.w, g_advanced_cb.h,
-          g_advanced_has);
 }
 
 // The divider is a FRACTION, so re-derive the pin whenever the room
