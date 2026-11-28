@@ -334,11 +334,16 @@ def run(dbg, qmp, res):
     big = "/bin/w16:w16-fullwin=40,40,900,600"
     set_conf(dbg, big)
     dbg.send("sh rm /home/user/Win16/WINDOWS/FULLWIN.INI")
-    dbg.spawn("/bin/w16 /usr/share/w16/fullwin.exe", "Full windows test")
+    dbg.prompt_policy("allow")   # as spawn() would; raw, so the watch starts with the window
+    dbg.send("gui spawn /bin/w16 /usr/share/w16/fullwin.exe")
+    sizes = second_sizes(dbg)
+    owner = tuple(int(v) for v in big.split("=")[1].split(",")[2:4])
+    # The owner's size with or without toywm's chrome: a restore may land either way (5d).
+    took_owner = [s for s in sizes if s[0] >= owner[0] - 40 and s[1] >= owner[1] - 60]
     again = second_rect(dbg)
     res.check("a second top-level window opens at its own size, not its owner's saved one",
-              own is not None and again is not None and again[2:] == own[2:],
-              f"its own {own}, with the owner's line saved {again}")
+              own is not None and again is not None and again[2:] == own[2:] and not took_owner,
+              f"its own {own}, with the owner's line saved {again}; sizes it had {sorted(sizes)}")
     close_all(dbg)
     # The save half, on a dialog toywm frames and drags itself (a w16
     # window moves itself, so it never reaches the WM's drag-end save):
@@ -392,10 +397,25 @@ def conf_line(dbg, key=APP_KEY):
     return None
 
 
+def second_sizes(dbg, seconds=1.5, timeout=10.0):
+    """Every size fullwin.exe's second window has over its first `seconds`: a restore of its owner's
+    saved line lands just AFTER its first frame (a client-framed window adopts it then), and the
+    program's own MoveWindow puts it back ~0.5 s later -- watched, not sampled once."""
+    seen, start, end = set(), None, time.time() + timeout
+    while time.time() < end and (start is None or time.time() < start + seconds):
+        w = dbg.window("Second")
+        if w:
+            start = start or time.time()
+            seen.add((w["w"], w["h"]))
+    return seen
+
+
 def second_rect(dbg, timeout=10.0):
-    """fullwin.exe's second top-level window, once it is open AND its client has drawn it."""
-    w = poll(lambda: (lambda v: v if v and v.get("first_frame") else None)(dbg.window("Second")), timeout)
-    return (w["x"], w["y"], w["w"], w["h"]) if w else None
+    """fullwin.exe's second top-level window as it OPENED: its place, and its size at its first frame.
+    Not its size now -- 700 ms in, the program's timer maximizes, restores, moves and grows it."""
+    drawn = lambda v: v if v and v.get("first_frame", {}).get("w", 0) > 0 else None
+    w = poll(lambda: drawn(dbg.window("Second")), timeout)
+    return (w["x"], w["y"], w["first_frame"]["w"], w["first_frame"]["h"]) if w else None
 
 
 def newest(dbg):

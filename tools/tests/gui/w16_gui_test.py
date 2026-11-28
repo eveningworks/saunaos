@@ -2846,18 +2846,25 @@ def retro_round(dbg, qmp, res):
     if lines:
         panel_overflow(res, lines, "after a run that answered 0")
     # A short window, so the panel scrolls: which? brings "Answered 0 last run" to the top.
+    # A layout counts only once its panel FITS the short window: a frame drawn before the resize lands
+    # logs the tall window's link, below the short one, and the click then hits nothing.
     dbg.logs("retrolauncher:", clear=True)
     dbg.send("gui resize 1000 380")
-    lines = layout_lines(dbg, "retrolauncher", lambda a: layout_rect(a, "footer-link") and layout_words(a, "scroll"))
-    link, win = layout_rect(lines, "footer-link"), dbg.window("Retro Launcher")
-    if link and link[2] and win:
+    win = poll(lambda: (lambda w: w if w and w["content"]["h"] <= 380 else None)(dbg.window("Retro Launcher")), 10)
+    fits = lambda a: (lambda p: win and p and p[1] + p[3] <= win["content"]["h"])(layout_rect(a, "panel"))
+    lines = layout_lines(dbg, "retrolauncher", lambda a: fits(a) and layout_rect(a, "footer-link")
+                         and layout_words(a, "scroll"))
+    link = layout_rect(lines, "footer-link")
+    if link and link[2] and win and fits(lines):
+        win = dbg.window("Retro Launcher") or win   # where it is now, if the WM moved it since
         dbg.logs("retrolauncher:", clear=True)
         dbg.click(win["content"]["x"] + link[0] + link[2] // 2, win["content"]["y"] + link[1] + link[3] // 2)
         lines = layout_lines(dbg, "retrolauncher", lambda a: (layout_words(a, "scroll") or "0 -1").split()[0] != "0")
         sc = [int(v) for v in (layout_words(lines, "scroll") or "0 -1").split()]
         res.check("which? scrolls the panel to the calls answered 0", sc[1] > 0 and sc[0] == sc[1], f"scroll {sc}")
     else:
-        res.check("the footer reports its which? link", False, f"{link} {win}")
+        res.check("the footer reports its which? link, inside the short window", False,
+                  f"link {link}, panel {layout_rect(lines, 'panel')}, window {win and win['content']}")
     dbg.close_window("Retro Launcher")
 
     # 3. The run card from the File Manager: Run, skipping them -- this once, the setting back to the default.
