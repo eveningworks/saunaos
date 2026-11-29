@@ -10,7 +10,7 @@
 // Exits 0 only if every phase worked; each failure has its own code so a
 // failing run says WHICH link broke rather than just "no". A raw exit
 // code rather than printed output because the caller
-// (kernel/tty/pty_test.c) asserts on it.
+// (kernel/tty/tty_test.c's pty KTEST) asserts on it.
 #include <stdint.h>
 #include "rt/sys.h"
 
@@ -33,9 +33,8 @@ static int contains(const char *hay, int hay_len, const char *needle) {
     return 0;
 }
 
-// Drain whatever the terminal has emitted so far. NON-BLOCKING is not
-// available here, so this reads exactly once -- every caller below has
-// already made sure there is something to read.
+// Drain whatever the terminal has emitted so far, in ONE blocking read
+// -- every caller below has already made sure there is something to read.
 static int drain(int master, char *buf, int cap) {
     int n = (int)sys_read(master, buf, (size_t)cap);
     return n < 0 ? 0 : n;
@@ -94,9 +93,12 @@ int main(void) {
     if (sys_write(master, "x", 1) != 1) return 12;
     n = (int)sys_read(slave, buf, sizeof buf);
     if (n != 1 || buf[0] != 'x') return 13;
-    // ECHO is off now, so nothing came back the other way. Not asserted
-    // by reading -- a read of an empty master BLOCKS, and a test that
-    // hung would be indistinguishable from a test that failed.
+    // ECHO is off now, so nothing came back the other way -- asserted by
+    // a NON-BLOCKING read, which must answer -EAGAIN and come back (a
+    // blocking one would hang, indistinguishable from a failure).
+    if (sys_set_nonblock(master, 1) < 0) return 34;
+    if (sys_read(master, buf, sizeof buf) != -1 || sys_errno() != EAGAIN) return 35;
+    if (sys_set_nonblock(master, 0) < 0) return 36;
 
     // --- 4. output flows the other way -------------------------------
     if (sys_write(slave, "out", 3) != 3) return 14;

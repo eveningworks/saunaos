@@ -91,6 +91,27 @@ static int local_checks(void) {
     // pass the check above and turn every client's timeout into a spin.
     utest_check(waited_ms >= 40, "and it really waited for the timeout");
 
+    // THE DHCP CLIENT'S SHAPE: round after round of receives on ONE
+    // socket, each bounded by what is left before the next retransmit
+    // (base/udhcp.c's exchange). Nothing sends to an ephemeral port, so
+    // every receive must end at its own, shorter deadline -- one kept
+    // from the round before, or one that never fired, parks the client.
+    // Its own socket, and no sends: nothing reaches the network.
+    int loop = sys_socket(NET_ABI_AF_INET, NET_ABI_SOCK_DGRAM, NET_ABI_IPPROTO_UDP);
+    int rounds_ok = loop >= 0 && sys_bind(loop, 0, 0, 0) > 0;
+    before = sys_monotonic_ns();
+    for (int round = 0; round < 4 && rounds_ok; round++) {
+        uint64_t t = sys_monotonic_ns();
+        int64_t r = sys_recvfrom(loop, 0, 0, &src, &sport, 150 - 30 * (unsigned)round);
+        uint64_t ms = (sys_monotonic_ns() - t) / 1000000ull;
+        if (r != -1 || sys_errno() != EAGAIN || ms > 1000) rounds_ok = 0;
+    }
+    waited_ms = (sys_monotonic_ns() - before) / 1000000ull;
+    utest_checkf(rounds_ok && waited_ms >= 300 && waited_ms < 3000,
+                 "a retransmit loop's timed receives each end at their deadline (%u ms in all)",
+                 (unsigned)waited_ms);
+    if (loop >= 0) sys_close(loop);
+
     utest_check(sys_set_nonblock(fd, 1) == 0, "a socket can be made non-blocking");
     utest_check(sys_recvfrom(fd, 0, 0, &src, &sport, 0) == -1 && sys_errno() == EAGAIN,
           "a non-blocking receive is EAGAIN without waiting");
