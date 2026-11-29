@@ -1210,13 +1210,10 @@ pipelines of any length, `>`/`<`/`>>`, Ctrl-C and Ctrl-Z, `jobs`/`fg`/
 `SYS_SPAWN`, process groups and the tty layer, and none of it needed
 `fork()`.
 
-**What is left is one thing that does want a second copy of the shell**:
-`a && b &` and a backgrounded builtin, which POSIX runs in a subshell.
-Both are refused today, before anything on the line runs. `fork()`
-exists now, so a forked tosh can do it -- but the child must leave the
-terminal and the job table alone, which is the real work.
-`docs/conventions/shell.md`, "tosh EXPANDS A PIPELINE JUST BEFORE IT
-RUNS", has the rest of the shape.
+**The one thing that did want a second copy of the shell** -- `a && b
+&`, a backgrounded builtin, and `( list )` with them -- is a `fork()` of
+tosh (2026-11-29); programs still spawn. `docs/conventions/shell.md`,
+"tosh EXPANDS A PIPELINE JUST BEFORE IT RUNS", has the shape.
 
 ### Init & service supervision
 
@@ -4285,7 +4282,7 @@ Ctrl-C, which is most of what makes it a terminal.
 ## Shell pipes & job control
 
 **BUILT** (2026-11-29) -- the summary is the section of the same name
-above; nothing is left here but the subshell item on `docs/roadmap.md`.
+above, subshells included (2026-11-29).
 
 ## Layer 3 -- Storage
 
@@ -9488,4 +9485,25 @@ left as it is. Declined: one bundle per release (one row, but the full size
 again every time) and a sources git repository (GitHub refuses files over
 100 MB in plain git, and ScummVM's and GCC's are both). Creating the Release
 is outward-facing: confirm its tag name with the maintainer first.
+
+## A program that runs a shell on a pty of its own is killed by SIGHUP when it closes the master -- over telnet only
+
+Found 2026-11-29 running `toshsubshell_test` on the ASUS: every check
+passed, then the remote shell printed `killed by SIGHUP` for the test
+itself. `deeppath_test`, which this change did not touch, does the same,
+on the ASUS and on a QEMU guest reached through telnet (`vm.py
+--hostfwd tcp::2397-:23`, `service start telnetd`, `remote.py --host
+127.0.0.1 --telnet-port 2397 exec /tests/deeppath_test`) -- measured at
+47af25da with the subshell work stashed, so it predates it. Run through
+`vm.py exec` instead, both exit normally.
+
+Both tests open a pty, spawn `/bin/tosh` on the slave with `PGID_NEW`,
+`tcsetpgrp()` the master to it, and at the end SIGKILL the shell and
+close the master. The test is in the TELNET session (no `SPAWN_SETSID`
+for the shell), so the pty's session is that session too, and a master
+close hangs up the pty's foreground group (`pty_close_master()`), and
+`tty_of_session()` answers the FIRST terminal of a session -- either
+could reach the test's own group. Neither is established; the next step
+is a `dmesg` trace of which pid `pty_close_master()` and
+`tty_session_leader_gone()` signal.
 

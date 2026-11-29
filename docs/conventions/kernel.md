@@ -2919,7 +2919,10 @@ awkward. `posix_spawn`'s `POSIX_SPAWN_SETPGROUP` is the same answer.
 **`SYS_SETPGID` still exists for the one case spawn cannot express**: a
 process naming its OWN group (`setpgid(0, 0)`), which `/bin/tosh` does
 so that a shell started by init does not put init's group in front of
-the console.
+the console -- and for `fork()`, whose two sides both call it (tosh's
+subshells). **A group with only an unreaped zombie in it can still be
+joined**, as in POSIX: a forked pipeline stage joins after the fork,
+and `true | (sleep 30)`'s `true` may be gone by then.
 
 ## THE CONSOLE HAS AN OWNER AND A FOREGROUND GROUP, AND THE INTR KEY IS TEMPORARY WHERE IT IS.
 

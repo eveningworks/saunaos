@@ -24,7 +24,9 @@ A status is a byte: `exit 300` exits 44.
 **In a pipeline it ends nothing.** `exit | cat` runs, prints nothing and
 leaves the shell where it was — bash runs every stage of a pipeline in
 a subshell, so `exit` there leaves only the subshell, and this shell
-gives the same answer without having one.
+gives the same answer without having one. In a real subshell --
+`(exit 3)` or `exit 3 &` -- it ends that subshell with its status, and
+this shell stays.
 
 `tosh -c "exit 3"` exits 3, so a script run through `tosh -c` can report
 its own status.

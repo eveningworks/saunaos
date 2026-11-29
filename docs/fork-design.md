@@ -26,8 +26,9 @@ plan.
   the library is `execv`. None of that is undone here. A `fork()` that
   exists does not make `spawn` the wrong call for init, the shell's
   pipelines or the desktop.
-- **The one program that needs it is a ported `ash`** (`docs/roadmap.md`,
-  "A ported POSIX shell", measured 2026-09-10): subshells, `$(...)` and
+- **The one program that needed it was a ported `ash`** (`docs/roadmap.md`,
+  "A ported POSIX shell", measured 2026-09-10; since 2026-11-29 tosh's
+  own subshells fork too, `docs/decisions/shell.md`): subshells, `$(...)` and
   `&` are `fork()` in its evaluator, externals are `fork()`+`exec()`.
   So `exec()` is as necessary as `fork()`, and a fork with nothing to
   exec could only `spawn` from the child.

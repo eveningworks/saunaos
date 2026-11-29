@@ -250,8 +250,9 @@ move it, and only the owner may.
 
 **Groups are set at SPAWN, not by a later `setpgid()`** -- `SYS_SPAWN`
 carries a `pgid`. POSIX closes the equivalent window by having both
-sides of a `fork()` call `setpgid()`; with no fork there is no second
-side, so the window would be unfixable. See `docs/decisions.md`.
+sides of a `fork()` call `setpgid()`; a spawn has no second side, so the
+window would be unfixable there. A `fork()` does (2026-11-29: tosh's
+subshells), and it calls `setpgid()` from both. See `docs/decisions.md`.
 
 `KLINE_CANCEL` stays exactly as it was, and the two states cannot
 overlap as predicted -- but the mechanism is the other way round from
