@@ -9,7 +9,7 @@
 // just halt instead of turning off".
 //
 // It is deliberately not a debug dump of every table's body; `--dump`
-// gives the bytes. The AML interpreter (uACPI, behind `acpi=uacpi`)
+// gives the bytes. The AML interpreter (uACPI; off with `acpi=noaml`)
 // reports one line: whether it loaded the namespace, and how big it is.
 #include <stdint.h>
 #include "rt/sys.h"
@@ -131,7 +131,7 @@ static int booted_parked(void) {
     return parked;
 }
 
-// uACPI, the AML interpreter: off unless the boot asked (acpi=uacpi).
+// uACPI, the AML interpreter: on unless the boot said acpi=noaml.
 static void put_interpreter(const struct query_acpi *a) {
     char line[160];
     switch (a->uacpi_state) {
@@ -149,7 +149,7 @@ static void put_interpreter(const struct query_acpi *a) {
                      a->uacpi_failed_at[0] ? a->uacpi_failed_at : "?", (long long)a->uacpi_status);
             break;
         default:
-            put("AML interpreter: off  (the boot word acpi=uacpi starts it)\n");
+            put("AML interpreter: off  (acpi=noaml, or no ACPI tables)\n");
             return;
     }
     put(line);
@@ -297,7 +297,7 @@ static int wake_cmd(void) {
                  w.flags & QUERY_WAKE_ARMED_S5 ? "armed" : "-");
         put(line);
     }
-    if (!n) put("no device names a wake event (or no AML interpreter: acpi=uacpi)\n");
+    if (!n) put("no device names a wake event (or no AML interpreter: acpi=noaml)\n");
     return 0;
 }
 

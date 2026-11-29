@@ -1,9 +1,8 @@
 // uACPI against this machine's own firmware, checked by what kernel/acpi/
 // already reads WITHOUT it: the `_S5_` byte scan and aml.c's walk of
-// declarations. Each runs on the instance kacpid built (`acpi=uacpi`) or,
-// on a default boot UNDER A HYPERVISOR, on one brought up here and taken
-// down after -- so every `make test` runs the interpreter over QEMU's
-// DSDT, while a real machine's _INI runs only when its boot asked.
+// declarations. Each runs on the instance kacpid built or, with
+// `acpi=noaml` UNDER A HYPERVISOR, on one brought up here and taken down
+// after; a real machine's _INI runs only when its boot did not opt out.
 //
 // QEMU's _S5 is four zeros, so the first test alone would pass a uACPI
 // that answered zeros for everything; the device and _STA tests are the
@@ -40,7 +39,7 @@ static int use_begin(struct uacpi_use *u, const char **why) {
     if (i.state == ACPI_UACPI_READY) return 1;
     if (i.state == ACPI_UACPI_LOADING) { *why = "kacpid is still loading"; return 0; }
     if (i.state == ACPI_UACPI_FAILED) return -1;
-    if (!under_hypervisor()) { *why = "acpi=uacpi is off, and this is real firmware"; return 0; }
+    if (!under_hypervisor()) { *why = "acpi=noaml, and this is real firmware"; return 0; }
     u->mine = acpi_uacpi_bring_up_inline();
     if (u->mine) return 1;
     acpi_uacpi_tear_down_inline();

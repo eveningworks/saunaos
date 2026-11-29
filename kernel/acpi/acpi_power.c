@@ -572,8 +572,8 @@ static void s5_grace(uint32_t n) {
 // in legacy mode, one (docs/decisions.md). So ACPI mode, entered at boot
 // for the power button, is LEFT again first (acpi_leave_mode()). Linux
 // and Windows stay in ACPI mode and do run `_PTS`, and so does
-// acpi_uacpi_poweroff() (uacpi_power.c, stage 4c), tried FIRST with
-// `acpi=uacpi`; this ladder is what follows when it cannot. ACPI mode
+// acpi_uacpi_poweroff() (uacpi_power.c, stage 4c), tried FIRST unless
+// `acpi=noaml`; this ladder is what follows when it cannot. ACPI mode
 // remains the ladder's FALLBACK, for firmware whose legacy write does nothing.
 // `acpimode=poweroff` writes S5 in ACPI mode, for an A/B; `acpimode=never`
 // is the legacy write with no fallback.

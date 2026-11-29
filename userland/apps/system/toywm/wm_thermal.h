@@ -2,7 +2,7 @@
 #define WM_THERMAL_H
 
 // THE HOT NOTICES, from the firmware's thermal zones (QUERY_THERMAL,
-// `acpi=uacpi`): "Running hot" once each time passive cooling starts
+// the AML interpreter): "Running hot" once each time passive cooling starts
 // slowing the CPUs, with Task Manager on it; "The computer is too hot"
 // within QUERY_THERMAL_WARN_MC of a zone's critical trip, which gets
 // through Do Not Disturb and stays until the zone cools. Both are

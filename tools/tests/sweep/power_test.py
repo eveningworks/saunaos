@@ -3,7 +3,7 @@
 
 QEMU emulates none of the three, so this compiles the fixture SSDT
 (tools/tests/fixtures/acpi/power.asl) with iasl, appends it to QEMU's
-tables and boots a disk copy with `acpi=uacpi acpieval`; the fixture's
+tables and boots a disk copy with `acpieval`; the fixture's
 T* methods (`acpi --eval _SB.TSBT ...`) change the state and Notify()
 as a laptop's EC query would, so the kernel's Notify path is what runs.
 
@@ -53,7 +53,7 @@ import pixel_probe                              # noqa: E402
 import port_guard                               # noqa: E402
 
 ASL = os.path.join(HERE, "tests", "fixtures", "acpi", "power.asl")
-WORDS = "acpi=uacpi acpieval"
+WORDS = "acpieval"
 
 
 def chk(res, ok, what):

@@ -217,16 +217,16 @@ void acpi_sci_init(void);
 // own fixed event takes the button (stage 4c); its start and its teardown
 // call this. A press in the gap is lost.
 void acpi_sci_rearm(void);
-// `acpi=uacpi` entered ACPI mode on a legacy-mode EC machine for
+// The interpreter entered ACPI mode on a legacy-mode EC machine for
 // uacpi_ec.c to serve the controller; when it cannot -- the interpreter
 // failed, or the EC's events could not be turned on -- this hands the
-// machine back to the firmware, as if the word were absent. A no-op
+// machine back to the firmware, as `acpi=noaml` would. A no-op
 // anywhere else. Logs `why`.
 void acpi_sci_ec_unserved(const char *why);
 
 // --- uACPI, the AML interpreter (docs/aml-design.md, stage 4) --------
 //
-// Behind `acpi=uacpi`, off by default. acpi_uacpi_start() runs once
+// On by default; `acpi=noaml` turns it off. acpi_uacpi_start() runs once
 // kernel threads exist (after the scheduler, beside fs_threads_start())
 // and starts `kacpid`, which loads the namespace, runs _STA/_INI, takes
 // the power button and the embedded controller, and then serves uACPI's
@@ -234,7 +234,7 @@ void acpi_sci_ec_unserved(const char *why);
 // runs on core 0 with interrupts off, giving the core up only between
 // steps (uacpi_boot.c's top comment).
 enum acpi_uacpi_state {
-    ACPI_UACPI_OFF = 0,     // not asked for (or torn down)
+    ACPI_UACPI_OFF = 0,     // acpi=noaml, no tables, or torn down
     ACPI_UACPI_LOADING,     // kacpid is loading the namespace
     ACPI_UACPI_READY,       // loaded and initialised
     ACPI_UACPI_FAILED,      // a step refused; `failed_at` says which
@@ -249,6 +249,8 @@ struct acpi_uacpi_info {
     uint64_t load_us;        // initialize + load + namespace init
 };
 
+// 0 when the boot said `acpi=noaml` -- read before kacpid starts, too.
+int  acpi_uacpi_wanted(void);
 void acpi_uacpi_start(void);
 void acpi_uacpi_info(struct acpi_uacpi_info *out);
 

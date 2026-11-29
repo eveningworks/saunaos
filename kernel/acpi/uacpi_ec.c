@@ -324,7 +324,7 @@ static const char *serve(void) {
 }
 
 // An EC whose events are off leaves a machine that entered ACPI mode
-// for it (acpi=uacpi on legacy-mode firmware) worse off than legacy
+// for it (the interpreter on legacy-mode firmware) worse off than legacy
 // mode: acpi_sci_ec_unserved() hands it back, and is a no-op elsewhere.
 void acpi_ec_probe_namespace(void) {
     const char *why = serve();

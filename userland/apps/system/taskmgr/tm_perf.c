@@ -894,7 +894,7 @@ void tm_perf_init(struct tm_page *page) {
         g_local_offset = (long long)time(0) - (long long)c.utc;
 
     // Temperature only where something measures it: a firmware zone
-    // (acpi=uacpi) or the CPU's own sensors -- never in a guest.
+    // (the AML interpreter) or the CPU's own sensors -- never in a guest.
     static const struct { enum dev_kind kind; const char *name, *chart; } DEVS[] = {
         { DEV_CPU, "CPU", "Utilization, each logical CPU" },
         { DEV_TEMP, "Temperature", "Temperature, each sensor" },

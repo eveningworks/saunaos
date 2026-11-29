@@ -2,14 +2,14 @@
 // FIXED power button (PM1's PWRBTN_STS). A press sends SIGPWR to init,
 // which shuts the machine down in order -- logind's
 // `HandlePowerKey=poweroff`, reached without an input layer between.
-// With `acpi=uacpi`, uACPI's fixed event takes the button once the
+// With the AML interpreter, uACPI's fixed event takes the button once the
 // namespace is up (uacpi_power.c); this handler keeps the LINE.
 //
 // THE OTHER EVENTS ARE MASKED, NOT IGNORED. The SCI is a level-triggered
 // line: a status bit set behind a set enable holds it asserted, and a
 // handler that does not clear it is an interrupt storm. Every GPE needs
 // AML (`_Lxx`/`_Exx`, the embedded controller's `_Qxx`) to service, and
-// only uACPI runs one (behind `acpi=uacpi`, which enables the embedded
+// only uACPI runs one (unless `acpi=noaml`; it enables the embedded
 // controller's alone, uacpi_ec.c), so every GPE starts masked -- what
 // Linux's acpi_hw_disable_all_gpes() does before it enables the ones it
 // has handlers for -- and PM1_EN carries PWRBTN_EN alone.
@@ -23,9 +23,9 @@
 // in ACPI mode needs two presses to start the machine again, even with
 // S5 written the legacy way, where legacy mode throughout needs one
 // (docs/decisions.md). Linux runs the EC's methods, and so does this
-// kernel with `acpi=uacpi` (uacpi_ec.c, docs/aml-design.md stage 4b), which
-// lifts the exception; without it such a machine keeps the firmware in
-// charge and has no power button.
+// kernel's AML interpreter (uacpi_ec.c, docs/aml-design.md stage 4b), which
+// lifts the exception; with `acpi=noaml` such a machine keeps the firmware
+// in charge and has no power button.
 #include "acpi.h"
 #include "acpi_internal.h"
 #include "aml.h"
@@ -35,7 +35,6 @@
 #include "kfmt.h"
 #include "signal.h"       // signal_send() -- safe from an interrupt for SIGPWR
 #include "signal_abi.h"
-#include "multiboot.h"    // multiboot_cmdline_has()
 #include "scheduler.h"    // scheduler_init_pid()
 #include "uacpi_host.h"   // uacpi_host_sci_dispatch()
 
@@ -119,7 +118,7 @@ static void sci_irq(uint64_t *regs) {
         acpi_power_button_pressed("uACPI's fixed event");
 }
 
-// Set when `acpi=uacpi` lifted the exception above: ACPI mode was entered
+// Set when the interpreter lifted the exception above: ACPI mode was entered
 // on the promise that uacpi_ec.c would serve the embedded controller.
 static int g_for_ec;
 
@@ -166,9 +165,9 @@ void acpi_sci_init(void) {
         return;
     }
     if ((s->flags & ACPI_F_FW_LEGACY) && has_ec() && !acpi_mode_word("boot") &&
-        !multiboot_cmdline_has("acpi=uacpi")) {
-        klog_write("acpi: legacy-mode firmware with an embedded controller -- staying in "
-                   "legacy mode, no power button (acpimode=boot overrides)\n");
+        !acpi_uacpi_wanted()) {
+        klog_write("acpi: legacy-mode firmware with an embedded controller and acpi=noaml -- "
+                   "staying in legacy mode, no power button (acpimode=boot overrides)\n");
         s->flags |= ACPI_F_EC_LEGACY;
         return;
     }

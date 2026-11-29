@@ -4,7 +4,7 @@
 // The machine's batteries and charger as one answer: the charge, whether
 // it is charging, and how long is left -- what UPower's DisplayDevice is
 // on Linux and the battery flyout reads on Windows. From QUERY_POWER and
-// QUERY_POWER_SUPPLY (`acpi=uacpi`); several batteries add up.
+// QUERY_POWER_SUPPLY (the AML interpreter); several batteries add up.
 //
 // The kernel moves QUERY_POWER's `generation` with every change, so a
 // poller reads upower_generation() -- one small record -- and calls

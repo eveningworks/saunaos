@@ -322,7 +322,7 @@ _Static_assert(sizeof(struct query_fontglyph) <= 256,
 // The fields worth knowing about are the ones a failed shutdown needs:
 // `pm1a_cnt` (the port the S5 write goes to), `slp_typ_a` (the value
 // the DSDT's `_S5_` object named), and `flags` -- ACPI_F_S5 and
-// ACPI_F_S5_UACPI (uACPI's S5 after `_PTS`, `acpi=uacpi`) both absent
+// ACPI_F_S5_UACPI (uACPI's S5 after `_PTS`) both absent
 // means the machine cannot be powered off through ACPI at all and the
 // legacy path is what will run.
 #define QUERY_ACPI 23
@@ -749,11 +749,11 @@ struct query_firmware {
 // hint: "has anyone touched this machine?" -- netheal asks it before
 // restarting. SCALAR (struct query_input); `config get input.events`.
 #define QUERY_INPUT 69
-// THE EMBEDDED CONTROLLER the AML interpreter serves (`acpi=uacpi`,
-// kernel/acpi/uacpi_ec.c). SCALAR (struct query_acpi_ec); `via` 0 means
+// THE EMBEDDED CONTROLLER the AML interpreter serves
+// (kernel/acpi/uacpi_ec.c). SCALAR (struct query_acpi_ec); `via` 0 means
 // none -- no EC, or no interpreter. Read by /bin/acpi.
 #define QUERY_ACPI_EC 70
-// POWER: batteries, the AC adapter and the lid (`acpi=uacpi`,
+// POWER: batteries, the AC adapter and the lid (the AML interpreter,
 // kernel/acpi/uacpi_supply.c). SCALAR (struct query_power): the summary
 // and a `generation` that moves with every change, so a reader polls one
 // small record and reads QUERY_POWER_SUPPLY only when it moved -- what
@@ -763,14 +763,14 @@ struct query_firmware {
 // energy in mWh and power in mW whatever the firmware counts in.
 // LIST (struct query_power_supply); `acpi` prints them.
 #define QUERY_POWER_SUPPLY 72
-// Temperatures: the firmware's thermal zones (`acpi=uacpi`,
+// Temperatures: the firmware's thermal zones (the AML interpreter,
 // uacpi_thermal.c) and the CPU's own sensors (coretemp, cputherm.c) --
 // Linux's thermal_zone and coretemp in one list, THE ZONES FIRST: a CPU
 // row is an IPI to its core, so a reader wanting only zones stops at the
 // first other kind. LIST (struct query_thermal); `acpi` and Task Manager
 // print them.
 #define QUERY_THERMAL 73
-// Every device whose `_PRW` names a wake event (`acpi=uacpi`,
+// Every device whose `_PRW` names a wake event (the AML interpreter,
 // uacpi_wake.c): /proc/acpi/wakeup's rows. LIST (struct query_acpi_wake).
 #define QUERY_ACPI_WAKE 74
 
@@ -2008,7 +2008,7 @@ struct query_acpi {
     uint64_t cpu_count;
     uint64_t sci_int;        // the SCI's line, from the FADT
     uint64_t pwrbtn_presses; // power-button presses taken since boot
-    // The AML interpreter (uACPI, `acpi=uacpi`): kernel/acpi.h's
+    // The AML interpreter (uACPI; off with `acpi=noaml`): kernel/acpi.h's
     // enum acpi_uacpi_state -- 0 off, 1 loading, 2 ready, 3 failed.
     uint64_t uacpi_state;
     uint64_t uacpi_nodes;    // namespace nodes once ready

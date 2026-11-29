@@ -3,7 +3,7 @@
 
 QEMU emulates no thermal zone and no _PRW, so this compiles the fixture
 SSDT (tools/tests/fixtures/acpi/power.asl) with iasl, appends it to
-QEMU's tables and boots a disk copy with `acpi=uacpi acpieval`; the
+QEMU's tables and boots a disk copy with `acpieval`; the
 fixture's `_SB.TSTZ <C>` sets the zone's temperature and Notify()s, as
 the ASUS's EC query does, so the kernel's Notify path is what runs.
 
@@ -56,7 +56,7 @@ import port_guard                               # noqa: E402
 import taskmgr_test as tm                       # noqa: E402 -- its layout reader
 
 ASL = os.path.join(HERE, "tests", "fixtures", "acpi", "power.asl")
-WORDS = "acpi=uacpi acpieval"
+WORDS = "acpieval"
 ZONE = re.compile(r"\\_TZ_\.TZ0_\s+(-?\d+) C\s+highest (-?\d+) C\s+critical (\S+) C\s+passive (\S+) C")
 
 

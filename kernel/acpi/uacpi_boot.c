@@ -1,4 +1,4 @@
-// Bringing uACPI up: `kacpid`, behind `acpi=uacpi` (docs/aml-design.md,
+// Bringing uACPI up: `kacpid`, on unless `acpi=noaml` (docs/aml-design.md,
 // stage 4: the namespace, the embedded controller, the power button and
 // S5).
 //
@@ -17,7 +17,7 @@
 // one core, the rest of boot waits for each step.
 //
 // SaunaOS keeps the machine's mode: UACPI_FLAG_NO_ACPI_MODE, because
-// acpi_sci.c decides ACPI vs legacy mode -- and with `acpi=uacpi` it
+// acpi_sci.c decides ACPI vs legacy mode -- and with the interpreter it
 // enters ACPI mode on an EC machine too, since uacpi_ec.c serves the EC.
 #include <uacpi/uacpi.h>
 #include <uacpi/namespace.h>
@@ -155,10 +155,17 @@ static void kacpid(void *arg) {
     }
 }
 
+int acpi_uacpi_wanted(void) {
+    return !multiboot_cmdline_has("acpi=noaml");
+}
+
 void acpi_uacpi_start(void) {
-    if (!multiboot_cmdline_has("acpi=uacpi")) return;
+    if (!acpi_uacpi_wanted()) {
+        klog_write("uacpi: acpi=noaml -- no AML interpreter this boot\n");
+        return;
+    }
     if (!(acpi_get_state()->flags & ACPI_F_TABLES)) {
-        klog_write("uacpi: acpi=uacpi, but this machine has no ACPI tables\n");
+        klog_write("uacpi: this machine has no ACPI tables -- no AML interpreter\n");
         return;
     }
     __atomic_store_n(&g_info.state, ACPI_UACPI_LOADING, __ATOMIC_RELEASE);
