@@ -82,9 +82,11 @@ VM = toolpath.tool("vm.py")
 # Long enough that nothing here can pass by the job simply having
 # finished -- the failure mode this repo keeps writing rules about.
 SPINNER = "spin_test 900000"
-# Written by /tests/file_test. Its ABSENCE is what proves a line was
-# cancelled rather than run.
-MADE = "/filetest.txt"
+# Written by /tests/file_test into the shell's cwd -- the console
+# session starts in the person's home. Its ABSENCE is what proves a line
+# was cancelled rather than run.
+HOME_DIR = "/home/user"
+MADE = f"{HOME_DIR}/filetest.txt"
 
 checks = []
 
@@ -286,7 +288,7 @@ def main():
         time.sleep(0.5)
         flow.session.send_key("ret")       # submit whatever survived
         time.sleep(2.5)
-        names = dbg.send("sh ls /") or ""
+        names = dbg.send(f"sh ls {HOME_DIR}") or ""
         check("a cancelled line does not run", "filetest.txt" not in names,
               "filetest.txt exists -- the line was submitted, not cancelled")
 
@@ -303,10 +305,33 @@ def main():
         # run anything at all.
         type_line(flow, "file_test")
         time.sleep(2.5)
-        names = dbg.send("sh ls /") or ""
+        names = dbg.send(f"sh ls {HOME_DIR}") or ""
         check("control: the SAME line, uncancelled, does run",
               "filetest.txt" in names,
               "the shell could not run it either way -- the check above proves nothing")
+
+        # --- 4. a list ------------------------------------------------
+        #
+        # Ctrl-C ENDS THE WHOLE LINE, as in bash: `spin; file_test`
+        # interrupted must not go on to run file_test. Polled for the
+        # file, so a shell that ran it is caught; the control is the same
+        # list with a first command that ends by itself.
+        print("Ctrl-C in `a; b` ends the line, not just a")
+        made = lambda: "filetest.txt" in (dbg.send(f"sh ls {HOME_DIR}") or "")
+        dbg.send(f"sh rm {MADE}")
+        wait_for(made, lambda v: not v)
+        type_line(flow, f"{SPINNER}; file_test")
+        running = wait_for(lambda: spinners(dbg), lambda v: len(v) == 1)
+        if check("the list's first job started", len(running) == 1, f"spinners={running}"):
+            flow.session.combo(["ctrl", "c"])
+            wait_for(lambda: spinners(dbg), lambda v: not v)
+            check("Ctrl-C does not run the rest of the list",
+                  not wait_for(made, lambda v: v, timeout=4.0),
+                  "filetest.txt appeared -- the list went on after the interrupt")
+            type_line(flow, "pwd; file_test")
+            check("control: the list runs on when its first command ends by itself",
+                  wait_for(made, lambda v: v),
+                  "file_test never ran after `pwd;` -- the check above proves nothing")
 
     finally:
         if not args.keep:

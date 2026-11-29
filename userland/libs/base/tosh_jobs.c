@@ -40,8 +40,7 @@ static struct tosh_job *free_slot(void) {
         if (!UGROW(g_jobs, g_cap, g_cap + 1)) return 0;
         for (int k = was; k < g_cap; k++) g_jobs[k] = 0;   // not zeroed by realloc
     }
-    if (!g_jobs[i] && !(g_jobs[i] = malloc(sizeof *g_jobs[i]))) return 0;
-    memset(g_jobs[i], 0, sizeof *g_jobs[i]);
+    if (!g_jobs[i] && !(g_jobs[i] = calloc(1, sizeof *g_jobs[i]))) return 0;
     return g_jobs[i];
 }
 
@@ -50,16 +49,21 @@ int tosh_jobs_add(int pgid, const int *pids, int npid, const char *cmd,
     int id = next_id();
     struct tosh_job *j = free_slot();
     if (!j) return 0;
+    size_t cl = cmd ? strlen(cmd) : 0;
+    int *pid = malloc((size_t)(npid > 0 ? npid : 1) * sizeof *pid);
+    char *c = malloc(cl + 1);
+    if (!pid || !c) { free(pid); free(c); return 0; }
 
     j->id = id;
     j->pgid = pgid;
+    j->pid = pid;
     j->npid = 0;
-    for (int i = 0; i < npid && i < TOSH_JOB_PIDS_MAX; i++)
+    for (int i = 0; i < npid; i++)
         if (pids[i] > 0) j->pid[j->npid++] = pids[i];
     j->stopped = stopped;
-    int n = 0;
-    for (; cmd && cmd[n] && n < TOSH_JOB_CMD_MAX - 1; n++) j->cmd[n] = cmd[n];
-    j->cmd[n] = '\0';
+    if (cl) memcpy(c, cmd, cl);
+    c[cl] = '\0';
+    j->cmd = c;
 
     if (g_current != id) g_previous = g_current;
     g_current = id;
@@ -75,8 +79,10 @@ void tosh_jobs_remove(int id) {
     if (!j) return;
     j->id = 0;
     j->pgid = j->stopped = j->npid = 0;
-    for (int i = 0; i < TOSH_JOB_PIDS_MAX; i++) j->pid[i] = 0;
-    j->cmd[0] = '\0';
+    free(j->pid);
+    free(j->cmd);
+    j->pid = 0;
+    j->cmd = 0;
 
     // THE MARKERS HAVE TO BE REPAIRED, not just cleared. A `+` pointing
     // at a job that has exited is worse than no marker: a bare `fg`

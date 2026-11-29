@@ -23,22 +23,17 @@ extern "C" {
 // so a terminal can put it in a window and a standalone shell can write
 // it to fd 1, with no difference in the shell itself.
 
-// THE WHOLE COMMAND LINE. It was once staged in a 64-byte PATH buffer,
-// which silently cut any command over 63 characters. A command line is
-// as long as a person types plus what completion inserts; a path in it
-// has no budget of its own (base/upath.h, getcwd(NULL, 0)).
-#define TOSH_CMD_MAX 1024
-
-// The most words (arguments plus operators) one line may lex into. A
-// line of TOSH_CMD_MAX bytes cannot hold more than half that in
-// one-character words; this is the bound the parser's arrays carry.
-#define TOSH_WORD_MAX 128
-
-// One lexed token: a word (`text` into `struct tosh.unq`, unquoted) or
-// an operator (`text` NULL). See tosh.c's parser section.
-struct tosh_word {
-    char *text;
+// One lexed token: a WORD as typed -- quotes, `$` and `*` still in it,
+// expanded only when its command runs -- or an operator (`raw` NULL).
+// Sized to the line: no word or token count is capped. See tosh_lex.c.
+struct tosh_tok {
+    char *raw;
     unsigned char kind;
+};
+
+// An alias: `name` stands for `value` as the first word of a command.
+struct tosh_alias {
+    char *name, *value;
 };
 
 // Receives output as it is produced -- streamed, not accumulated, so a
@@ -73,11 +68,17 @@ struct tosh {
     // in here would change the library on every commit.
     const char *banner;
 
-    // The parser's scratch, IN THE OBJECT rather than on the stack: a
-    // ring-3 frame is budgeted at 2 KiB and these are 2.5 KiB. One line
-    // is parsed at a time, so there is nothing to be re-entrant about.
-    char unq[TOSH_CMD_MAX];                // the words, unquoted
-    struct tosh_word words[TOSH_WORD_MAX];
+    int last_bg_pid; // `$!`, 0 before any `&`
+
+    // The line being run, allocated to fit and freed when it ends. One
+    // line runs at a time (a builtin never runs another), so nothing
+    // here needs to be re-entrant.
+    struct tosh_tok *toks;
+    int ntok, tokcap;
+
+    // `alias`'s table, sorted by name, grown on demand.
+    struct tosh_alias *aliases;
+    int nalias, aliascap;
 };
 
 void tosh_init(struct tosh *sh, tosh_out_fn out, void *ctx);
@@ -93,9 +94,10 @@ void tosh_init(struct tosh *sh, tosh_out_fn out, void *ctx);
 #define TOSH_ST_NOEXEC   126
 #define TOSH_ST_NOTFOUND 127
 
-// Runs one command line. Builtins are handled in-process; anything else
-// is looked up on PATH and SPAWNED, with its stdout piped back through
-// the sink. Returns the command's exit status (0 for builtins).
+// Runs one command line -- a list of pipelines joined by `;`, `&`, `&&`
+// and `||`, each expanded just before it runs. Builtins are handled
+// in-process; anything else is looked up on PATH and SPAWNED. Returns
+// the status of the last pipeline that ran.
 //
 // Blocks for the duration of an external command -- which is fine, and
 // is the point: this is a separate process, so the desktop keeps
@@ -111,6 +113,10 @@ int tosh_run_line(struct tosh *sh, const char *line);
 // running command is exactly what this timing exists to avoid. Cheap
 // when there are no jobs, which is the normal case.
 void tosh_reap_jobs(struct tosh *sh);
+
+// Runs every line of `path` -- bash's `~/.bashrc` -- stopping early if
+// one runs `exit`. 0, or -1 with errno when the file cannot be opened.
+int tosh_source(struct tosh *sh, const char *path);
 
 #ifdef __cplusplus
 }

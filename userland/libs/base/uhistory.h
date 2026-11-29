@@ -95,11 +95,10 @@ const char *uhist_at(const struct uhistory *h, int i);
 const char *uhist_file(void);
 #define UHIST_FILE uhist_file()
 
-// The longest line the file carries. TOSH_CMD_MAX is what the shell can
-// run, and this matches it so that a command which ran can be recalled
-// -- a smaller number here would store commands back SHORTER than they
-// were typed, which is the exact failure that sized the editor's own
-// entries to their lines (see UHIST_MAX above).
+// What a line is ASSUMED to take for the tail read below: the last
+// UHIST_MAX lines are looked for in UHIST_MAX of these. Not a cap -- a
+// longer line is written and read whole, and a file of long lines just
+// yields fewer of them.
 #define TOSH_HIST_LINE_MAX 1024
 
 // Fills the ring from UHIST_FILE, oldest first, keeping the last

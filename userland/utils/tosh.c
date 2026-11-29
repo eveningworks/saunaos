@@ -59,10 +59,8 @@ static struct termkey_state g_keys;
 // without this the line stops at 128 characters and undo does nothing.
 static void *ed_alloc(unsigned long n) { return malloc((size_t)n); }
 static void ed_free(void *p) { free(p); }
-// The ceiling is what tosh_run_line() can carry -- it stages the line
-// in a TOSH_CMD_MAX buffer -- so the editor refuses the keystroke that
-// would not survive being run.
-static const struct kline_mem ed_mem = { ed_alloc, ed_free, TOSH_CMD_MAX - 1 };
+// No ceiling: tosh_run_line() allocates to fit whatever it is given.
+static const struct kline_mem ed_mem = { ed_alloc, ed_free, 0 };
 static struct uhistory   g_hist;
 static struct tosh       g_sh;
 
@@ -409,12 +407,16 @@ int main(int argc, char **argv) {
     // to, and silently dropping them would be worse than joining them.
     if (argc >= 3 && argv[1] && argv[1][0] == '-' && argv[1][1] == 'c' &&
         argv[1][2] == '\0') {
-        char line[512];
-        unsigned n = 0;
-        for (int i = 2; i < argc && n < sizeof line - 1; i++) {
-            if (i > 2 && n < sizeof line - 1) line[n++] = ' ';
-            for (const char *p = argv[i]; *p && n < sizeof line - 1; p++)
-                line[n++] = *p;
+        size_t need = 1;
+        for (int i = 2; i < argc; i++) need += strlen(argv[i]) + 1;
+        char *line = malloc(need);
+        if (!line) { put("tosh: out of memory\n"); return TOSH_ST_ERROR; }
+        size_t n = 0;
+        for (int i = 2; i < argc; i++) {
+            if (i > 2) line[n++] = ' ';
+            size_t l = strlen(argv[i]);
+            memcpy(line + n, argv[i], l);
+            n += l;
         }
         line[n] = '\0';
         // **AN EXIT STATUS IS A BYTE.** tosh_run_line() answers a
@@ -422,6 +424,7 @@ int main(int argc, char **argv) {
         // error, 128 + sig for a job signalled or stopped), never
         // negative -- which would reach ring 0 as PROCESS_CRASHED.
         int code = tosh_run_line(&g_sh, line);
+        free(line);
         if (g_sh.exit_requested) return g_sh.exit_code;
         return code < 0 ? TOSH_ST_NOEXEC : code & 0xff;
     }
@@ -516,6 +519,26 @@ int main(int argc, char **argv) {
     // dev server is often not on the build you think.
     put(g_sh.banner);
     put("\n");
+
+    // ~/.toshrc -- bash's ~/.bashrc: aliases and exports, one per line,
+    // for an INTERACTIVE shell only: `tosh -c` returned above, and a shell
+    // reading a pipe or a file is not one (bash's test too). The
+    // terminal goes back to how it was found around it, as for a typed
+    // line, since a line there may run a program.
+    const char *home = getenv("HOME");
+    if (home && home[0] && isatty(0)) {
+        size_t hl = strlen(home);
+        char *rc = malloc(hl + sizeof "/.toshrc");
+        if (rc) {
+            memcpy(rc, home, hl);
+            strcpy(rc + hl - (home[hl - 1] == '/'), "/.toshrc");
+            sys_tcsetattr(0, &g_tio_saved);
+            tosh_source(&g_sh, rc);
+            sys_tty_raw(0);
+            free(rc);
+        }
+        if (g_sh.exit_requested) return g_sh.exit_code;
+    }
     fresh_prompt();
 
     // A SHELL IS USABLE WHEN THERE IS A PROMPT ON THE SCREEN, which is

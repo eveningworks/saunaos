@@ -145,7 +145,7 @@
 | `uworker.h` | A background thread for a program's blocking work: one per process, started on the first submit, running JOBS one at a time in the order they were asked for -- GIO's g_task_run_in_thread shape, wit... |
 | `uzip.h` | Reading ONE member out of a .zip archive into a file or memory, and writing a new archive -- PKWARE's APPNOTE, the subset every archiver writes: stored (method 0) and deflated (method 8) members, n... |
 
-Private seams of a split module, not for apps: `ubinmap_internal.h`.
+Private seams of a split module, not for apps: `tosh_internal.h`, `ubinmap_internal.h`.
 
 ## `userland/libs/net/` -- libnet: DHCP, DNS, network mounts, site data
 

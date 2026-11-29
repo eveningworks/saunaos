@@ -4,7 +4,7 @@
 // that reach straight into the filesystem, the drivers and the test
 // harness. This is deliberately not that, and not a front-end to it
 // either: it is an ordinary ring-3 program that does what a shell does
-// using only syscalls -- three builtins that have to be builtins, and
+// using only syscalls -- the builtins that have to be builtins, and
 // SYS_SPAWN for everything else.
 //
 // That is the whole point of the exercise. `run foo` in the kernel
@@ -19,10 +19,11 @@
 // terminal emulator running `/bin/tosh` on a pty, which is the shape
 // this split was always heading for.
 //
-// **THREE BUILTINS, AND EACH ONE HAS TO BE.** `cd` changes the SHELL's
-// own directory, so a program could not do it; `pwd` and `help` have no
-// `/bin` twin. Everything else is a program, and that is a rule rather
-// than an inventory:
+// **EVERY BUILTIN HAS TO BE ONE.** `cd` changes the SHELL's own
+// directory and `export`/`alias` its variables and aliases, so a
+// program could not do them; `jobs`/`fg`/`bg` need its job table; `pwd`
+// and `help` have no `/bin` twin. Everything else is a program, and
+// that is a rule rather than an inventory:
 //
 //   **A BUILTIN MUST NOT SHADOW A `/bin` PROGRAM THAT DOES MORE.**
 //
@@ -33,14 +34,15 @@
 // for the same reason in a different disguise (it could not read fd 0,
 // so `foo | cat` printed an error). Three instances of one mistake.
 #include "base/tosh.h"
+#include "base/tosh_internal.h"
 #include "base/usetting.h"  // system.shell -- who interprets a bare script
 #include "rt/sys.h"
 #include <string.h>   // strcmp -- the script-shell fallback
 #include <stdlib.h>   // strtol -- `exit N`
 #include <unistd.h>   // getcwd(NULL, 0) -- `pwd`
+#include <stdio.h>    // getline() -- tosh_source()
 #include <ksignal.h> // signal_name() -- one table, shared with the kernel
 #include "base/tosh_jobs.h"
-#include "knum.h"     // k_itoa() -- $?
 #include "base/upath.h"  // upath_find_program() -- shared with /bin/strace
 
 static int slen(const char *s) { int n = 0; while (s && s[n]) n++; return n; }
@@ -49,12 +51,6 @@ static int seq(const char *a, const char *b) {
     int i = 0;
     while (a[i] && a[i] == b[i]) i++;
     return a[i] == '\0' && b[i] == '\0';
-}
-
-static void scopy(char *dst, const char *src, int cap) {
-    int i = 0;
-    for (; src[i] && i < cap - 1; i++) dst[i] = src[i];
-    dst[i] = '\0';
 }
 
 // THIS SHELL NO LONGER RESOLVES PATHS, AND THAT IS THE POINT.
@@ -72,14 +68,16 @@ static void scopy(char *dst, const char *src, int cap) {
 // caller reaches it.
 
 void tosh_init(struct tosh *sh, tosh_out_fn out, void *ctx) {
+    memset(sh, 0, sizeof *sh);
     sh->out = out;
     sh->ctx = ctx;
-    sh->last_status = 0;
 }
 
-static void emit(struct tosh *sh, const char *s) {
+void tosh_emit(struct tosh *sh, const char *s) {
     if (sh->out) sh->out(sh->ctx, s, slen(s));
 }
+
+static void emit(struct tosh *sh, const char *s) { tosh_emit(sh, s); }
 
 static void emit_int(struct tosh *sh, int v) {
     char b[16];
@@ -303,6 +301,7 @@ static void job_backgrounded(struct tosh *sh, int pgid, const int *pids,
         emit(sh, " is running untracked\n");
         return;
     }
+    sh->last_bg_pid = pids[npid - 1];   // `$!`
     emit(sh, "[");
     emit_int(sh, id);
     emit(sh, "] ");
@@ -481,13 +480,19 @@ static int bi_fg(struct tosh *sh, const char *args) {
         return TOSH_ST_ERROR;
     }
 
-    // Copied out before anything can invalidate the entry -- job_wait()
-    // may add a job of its own, and the table is an array.
+    // Copied out before anything can invalidate the entry -- removing
+    // it frees both, and job_wait() may add a job of its own.
     int pgid = job->pgid, jid = job->id, npid = job->npid;
-    int pids[TOSH_JOB_PIDS_MAX];
+    int *pids = malloc((size_t)(npid > 0 ? npid : 1) * sizeof *pids);
+    char *label = malloc(strlen(job->cmd) + 1);
+    if (!pids || !label) {
+        free(pids);
+        free(label);
+        emit(sh, "fg: out of memory\n");
+        return TOSH_ST_ERROR;
+    }
     for (int i = 0; i < npid; i++) pids[i] = job->pid[i];
-    char label[TOSH_JOB_CMD_MAX];
-    scopy(label, job->cmd, TOSH_JOB_CMD_MAX);
+    strcpy(label, job->cmd);
 
     // WHAT IS BEING RESUMED, printed first. A resumed job produces no
     // output of its own to say it is back, and `fg` in a shell with
@@ -500,7 +505,8 @@ static int bi_fg(struct tosh *sh, const char *args) {
     sys_kill(-pgid, SIGCONT);
 
     int code = job_wait(sh, pgid, pids, npid, label);
-    sh->last_status = code;
+    free(pids);
+    free(label);
     return code;
 }
 
@@ -617,112 +623,6 @@ void tosh_reap_jobs(struct tosh *sh) {
     }
 }
 
-// --- the parser --------------------------------------------------------
-//
-// ONE LEXER, then a tree -- dash's shape, at this shell's scale. The
-// line is split ONCE into words and operators, with quoting decided
-// there and nowhere else, and everything after it -- redirections,
-// pipeline stages, the command word, `&` -- works on that list. It
-// replaced three scans of the raw string (for `&`, for `>`, for `|`),
-// each of which would have had to learn quoting separately.
-//
-// A word's text is UNQUOTED into `sh->unq`: `"a b"` becomes one word
-// holding a space, `'|'` is a word and not an operator, `\ ` is a
-// space. Inside double quotes only `\"` and `\\` are escapes, as in
-// POSIX; inside single quotes nothing is. An operator needs no spaces
-// around it now, so `ls >f` works.
-//
-// **A QUOTED ARGUMENT REACHES THE PROGRAM WHOLE ONLY BECAUSE THE SPAWN
-// CARRIES A VECTOR** (SPAWN_ARGV, abi/syscall_abi.h). The string form
-// would split it again at the kernel, and this lexer would have been a
-// lie about what the child sees.
-enum { W_WORD, W_PIPE, W_IN, W_OUT, W_APPEND, W_AMP };
-
-static int op_kind(const char *p) {
-    switch (*p) {
-    case '|': return W_PIPE;
-    case '<': return W_IN;
-    case '&': return W_AMP;
-    case '>': return p[1] == '>' ? W_APPEND : W_OUT;
-    default:  return W_WORD;
-    }
-}
-
-static int is_blank(char c) { return c == ' ' || c == '\t'; }
-
-// `$?` -- the last line's status in decimal, the one parameter this
-// shell expands: outside quotes and inside double ones, never single.
-// 0 when it does not fit.
-static int put_status(struct tosh *sh, char **out, char *end) {
-    char num[24];
-    size_t n = k_itoa(sh->last_status, num, sizeof num);
-    if (!n || *out + n >= end - 1) return 0;
-    for (size_t i = 0; i < n; i++) *(*out)++ = num[i];
-    return 1;
-}
-
-// Fills sh->words from `line`, unquoting into sh->unq. Returns the
-// count, or -1 after saying why -- an unterminated quote is refused
-// rather than closed for the user, because the version that "helps"
-// runs a command the user did not finish typing.
-static int lex(struct tosh *sh, const char *in) {
-    int n = 0;
-    char *out = sh->unq;
-    char *end = sh->unq + sizeof sh->unq;
-    for (;;) {
-        while (is_blank(*in)) in++;
-        if (!*in) return n;
-        if (n >= TOSH_WORD_MAX) {
-            emit(sh, "tosh: too many words on one line\n");
-            return -1;
-        }
-        int kind = op_kind(in);
-        if (kind != W_WORD) {
-            sh->words[n].text = 0;
-            sh->words[n].kind = kind;
-            n++;
-            in += kind == W_APPEND ? 2 : 1;
-            continue;
-        }
-        char *start = out;
-        while (*in && !is_blank(*in) && op_kind(in) == W_WORD) {
-            char q = *in;
-            if (q == '\\') {
-                if (!in[1]) { emit(sh, "tosh: nothing after the backslash\n"); return -1; }
-                in++;
-            } else if (q == '$' && in[1] == '?') {
-                if (!put_status(sh, &out, end)) goto full;
-                in += 2;
-                continue;
-            } else if (q == '\'' || q == '"') {
-                in++;
-                while (*in && *in != q) {
-                    if (q == '"' && *in == '\\' && (in[1] == '"' || in[1] == '\\' || in[1] == '$')) in++;
-                    else if (q == '"' && *in == '$' && in[1] == '?') {
-                        if (!put_status(sh, &out, end)) goto full;
-                        in += 2;
-                        continue;
-                    }
-                    if (out >= end - 1) goto full;
-                    *out++ = *in++;
-                }
-                if (!*in) { emit(sh, "tosh: unterminated quote\n"); return -1; }
-                in++;
-                continue;
-            }
-            if (out >= end - 1) goto full;
-            *out++ = *in++;
-        }
-        *out++ = '\0';
-        sh->words[n].text = start;
-        sh->words[n].kind = W_WORD;
-        n++;
-    }
-full:
-    emit(sh, "tosh: line too long\n");
-    return -1;
-}
-
 // Spawns `path`, and if it is not a program HANDS IT TO A SHELL.
 //
 // **POSIX, not a nicety.** execve() answers ENOEXEC for a file with
@@ -742,18 +642,20 @@ static int spawn_or_script(const char *path, const char *const *argv, int argc,
     int pid = sys_spawn_opts(path, o);
     if (pid > 0 || !uaccess_ok(path)) return pid;
 
-    const char *sh_argv[TOSH_WORD_MAX + 2];
+    const char **sh_argv = malloc((size_t)(argc + 2) * sizeof *sh_argv);
+    if (!sh_argv) return -1;
     char shbuf[128];
     sh_argv[0] = tosh_script_shell(shbuf, sizeof shbuf);
     sh_argv[1] = path;
     int n = 2;
-    for (int k = 1; k < argc && n < TOSH_WORD_MAX + 1; k++) sh_argv[n++] = argv[k];
+    for (int k = 1; k < argc; k++) sh_argv[n++] = argv[k];
     sh_argv[n] = 0;
 
     char *const *saved = o->argv;
     o->argv = (char *const *)sh_argv;
     pid = sys_spawn_opts(sh_argv[0], o);
     o->argv = saved;
+    free(sh_argv);
     return pid;
 }
 
@@ -783,105 +685,234 @@ static const char *tosh_script_shell(char *buf, size_t cap) {
 
 // The command word of a stage, for deciding builtin vs external.
 static int stage_is_builtin(const char *w) {
-    return seq(w, "cd") || seq(w, "pwd") || seq(w, "help") ||
-           seq(w, "jobs") || seq(w, "fg") || seq(w, "bg") || seq(w, "exit");
+    static const char *const B[] = {
+        "cd", "pwd", "help", "jobs", "fg", "bg", "exit",
+        "export", "unset", "alias", "unalias", 0
+    };
+    if (!w) return 0;
+    for (int i = 0; B[i]; i++) if (seq(w, B[i])) return 1;
+    return 0;
 }
 
-// A stage is a run of words between `|`s: its argv, and the pipe ends
-// run_pipeline() gives it.
-#define TOSH_STAGE_MAX 4
+// --- variables and aliases ----------------------------------------------
+//
+// **THE SHELL'S VARIABLES ARE ITS ENVIRONMENT.** `NAME=value` and
+// `export NAME=value` both set it, and every program started afterwards
+// inherits it: there is no unexported kind. POSIX keeps the two apart
+// so a script's scratch variables stay out of its children; tosh runs
+// no scripts (`system.shell` does), so the second table would only be a
+// way for `X=1; env` to surprise someone. `$NAME` reads getenv().
 
-struct tosh_stage {
-    int first, last;   // into sh->words, inclusive; a redirection's words in between are skipped
-    int in_fd, out_fd; // -1 = inherit whatever the shell has
-    int pid;           // -1 = a builtin, run in pass 2
+// `v` in single quotes, a `'` inside as `'\''` -- what `export` and
+// `alias` print, so their output can be typed back in.
+static char *sh_quote(const char *v) {
+    size_t n = 3;
+    for (const char *p = v; *p; p++) n += *p == '\'' ? 4 : 1;
+    char *q = malloc(n);
+    if (!q) return 0;
+    char *o = q;
+    *o++ = '\'';
+    for (const char *p = v; *p; p++) {
+        if (*p == '\'') { memcpy(o, "'\\''", 4); o += 4; }
+        else *o++ = *p;
+    }
+    *o++ = '\'';
+    *o = '\0';
+    return q;
+}
+
+static void emit_quoted(struct tosh *sh, const char *v) {
+    char *q = sh_quote(v);
+    emit(sh, q ? q : "''");
+    free(q);
+}
+
+static int str_cmp(const void *a, const void *b) {
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+static char *dup_n(const char *s, size_t n) {
+    char *d = malloc(n + 1);
+    if (!d) return 0;
+    memcpy(d, s, n);
+    d[n] = '\0';
+    return d;
+}
+
+static int bi_export(struct tosh *sh, const char **argv, int argc) {
+    int i = 1;
+    if (i < argc && seq(argv[i], "-p")) i++;
+    if (i >= argc) {
+        // dash's listing, sorted: `export NAME='value'`.
+        int n = 0;
+        while (environ && environ[n]) n++;
+        const char **v = malloc((size_t)(n ? n : 1) * sizeof *v);
+        if (!v) { emit(sh, "export: out of memory\n"); return TOSH_ST_ERROR; }
+        for (int k = 0; k < n; k++) v[k] = environ[k];
+        qsort(v, (size_t)n, sizeof *v, str_cmp);
+        for (int k = 0; k < n; k++) {
+            const char *eq = strchr(v[k], '=');
+            if (!eq) continue;
+            char *name = dup_n(v[k], (size_t)(eq - v[k]));
+            if (!name) continue;
+            emit(sh, "export ");
+            emit(sh, name);
+            emit(sh, "=");
+            emit_quoted(sh, eq + 1);
+            emit(sh, "\n");
+            free(name);
+        }
+        free(v);
+        return 0;
+    }
+    int rc = 0;
+    for (; i < argc; i++) {
+        const char *a = argv[i];
+        const char *eq = strchr(a, '=');
+        int nlen = eq ? (int)(eq - a) : slen(a);
+        if (!tosh_valid_name(a, nlen)) {
+            emit(sh, "export: `");
+            emit(sh, a);
+            emit(sh, "': not a valid name\n");
+            rc = TOSH_ST_ERROR;
+            continue;
+        }
+        if (!eq) continue;   // set or not, it is already exported
+        char *name = dup_n(a, (size_t)nlen);
+        if (!name || setenv(name, eq + 1, 1) != 0) {
+            emit(sh, "export: out of memory\n");
+            rc = TOSH_ST_ERROR;
+        }
+        free(name);
+    }
+    return rc;
+}
+
+static int bi_unset(struct tosh *sh, const char **argv, int argc) {
+    int rc = 0;
+    for (int i = 1; i < argc; i++) {
+        if (seq(argv[i], "-v")) continue;
+        if (seq(argv[i], "-f")) {
+            emit(sh, "unset: tosh has no functions\n");
+            rc = TOSH_ST_ERROR;
+            continue;
+        }
+        if (!tosh_valid_name(argv[i], slen(argv[i]))) {
+            emit(sh, "unset: `");
+            emit(sh, argv[i]);
+            emit(sh, "': not a valid name\n");
+            rc = TOSH_ST_ERROR;
+            continue;
+        }
+        unsetenv(argv[i]);   // an unset name is not an error (POSIX)
+    }
+    return rc;
+}
+
+// An alias name: no blank, quote, `$`, `/`, `=` or operator in it, so
+// the lexer can see it whole as a word.
+static int alias_name_ok(const char *s, int len) {
+    if (len <= 0) return 0;
+    for (int i = 0; i < len; i++)
+        if (strchr(" \t\n'\"\\$/=|&;<>()`#", s[i])) return 0;
+    return 1;
+}
+
+static void emit_alias(struct tosh *sh, const struct tosh_alias *a) {
+    emit(sh, "alias ");
+    emit(sh, a->name);
+    emit(sh, "=");
+    emit_quoted(sh, a->value);
+    emit(sh, "\n");
+}
+
+static int bi_alias(struct tosh *sh, const char **argv, int argc) {
+    if (argc < 2) {
+        for (int i = 0; i < sh->nalias; i++) emit_alias(sh, &sh->aliases[i]);
+        return 0;
+    }
+    int rc = 0;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        const char *eq = strchr(a, '=');
+        if (eq) {
+            if (!alias_name_ok(a, (int)(eq - a))) {
+                emit(sh, "alias: `");
+                emit(sh, a);
+                emit(sh, "': not a valid alias name\n");
+                rc = TOSH_ST_ERROR;
+            } else if (!tosh_alias_set(sh, a, (int)(eq - a), eq + 1)) {
+                emit(sh, "alias: out of memory\n");
+                rc = TOSH_ST_ERROR;
+            }
+            continue;
+        }
+        int found = 0;
+        for (int k = 0; k < sh->nalias; k++)
+            if (seq(sh->aliases[k].name, a)) { emit_alias(sh, &sh->aliases[k]); found = 1; }
+        if (!found) {
+            emit(sh, "alias: ");
+            emit(sh, a);
+            emit(sh, ": not found\n");
+            rc = TOSH_ST_ERROR;
+        }
+    }
+    return rc;
+}
+
+static int bi_unalias(struct tosh *sh, const char **argv, int argc) {
+    if (argc < 2) {
+        emit(sh, "unalias: usage: unalias [-a] NAME...\n");
+        return TOSH_ST_SYNTAX;
+    }
+    int rc = 0;
+    for (int i = 1; i < argc; i++) {
+        if (seq(argv[i], "-a")) { tosh_alias_clear(sh); continue; }
+        if (!tosh_alias_unset(sh, argv[i])) {
+            emit(sh, "unalias: ");
+            emit(sh, argv[i]);
+            emit(sh, ": not found\n");
+            rc = TOSH_ST_ERROR;
+        }
+    }
+    return rc;
+}
+
+// `NAME=value cmd`: set for `cmd` only, and put back after it -- this
+// shell spawns rather than forks, so the child's environment is this
+// process's for the length of the spawn.
+struct env_saved {
+    char *name;
+    char *old;   // NULL: it was unset
 };
 
-// Walks the word list: redirections are opened in order and removed
-// from consideration, `&` must be last, and what remains is split into
-// stages at each `|`. Returns the stage count or -1 after saying why.
-//
-// LEFT TO RIGHT for the redirections, which is observable: `catin <
-// missing > out` must not create `out` for a command that never runs.
-// bash processes them in order and stops at the first failure.
-static int parse(struct tosh *sh, int nwords, struct tosh_stage *st,
-                 struct tosh_redir *r, int *background) {
-    int nst = 0;
-    int cur_first = -1, cur_last = -1;  // the stage being collected, or none
-    *background = 0;
-    for (int i = 0; i < nwords; i++) {
-        int kind = sh->words[i].kind;
-        if (kind == W_WORD) {
-            if (cur_first < 0) cur_first = i;
-            cur_last = i;
-            continue;
-        }
-        if (kind == W_AMP) {
-            // TRAILING ONLY: `a & b` is two commands in a real shell,
-            // and without `;`-style sequencing it is refused rather than
-            // half-run (docs/roadmap.md).
-            if (i != nwords - 1) { emit(sh, "tosh: `&` is only supported at the end of a line\n"); return -1; }
-            *background = 1;
-            continue;
-        }
-        if (kind == W_PIPE) {
-            if (cur_first < 0) { emit(sh, "tosh: empty pipeline stage\n"); return -1; }
-            if (nst >= TOSH_STAGE_MAX) { emit(sh, "tosh: too many pipeline stages\n"); return -1; }
-            st[nst].first = cur_first; st[nst].last = cur_last;
-            st[nst].in_fd = st[nst].out_fd = -1; st[nst].pid = -1;
-            nst++;
-            cur_first = cur_last = -1;
-            continue;
-        }
-        // A redirection: the operator and the word after it.
-        if (i + 1 >= nwords || sh->words[i + 1].kind != W_WORD) {
-            emit(sh, "tosh: expected a filename after the redirect\n");
-            return -1;
-        }
-        const char *path = sh->words[++i].text;
-        // The name is a WORD and may sit inside a stage's span (`cmd >
-        // f arg`): re-tag it so stage_argv() leaves it out.
-        sh->words[i].kind = W_IN;
-        int fd;
-        if (kind == W_IN) {
-            fd = sys_open(path, 0);
-            if (fd < 0) { emit(sh, "tosh: cannot read "); emit(sh, path); emit(sh, "\n"); return -1; }
-            if (r->in_fd >= 0) sys_close(r->in_fd);
-            r->in_fd = fd;
-        } else {
-            // `>` truncates and writes from the start; `>>` appends.
-            // Both flags are REQUIRED to say so: a write used to append
-            // unconditionally, and SYS_LSEEK gave the fd's position a
-            // meaning for writes that made that silence wrong.
-            fd = sys_open(path, SYS_O_WRITE | SYS_O_CREAT |
-                                (kind == W_OUT ? SYS_O_TRUNC : SYS_O_APPEND));
-            if (fd < 0) { emit(sh, "tosh: cannot write "); emit(sh, path); emit(sh, "\n"); return -1; }
-            if (r->out_fd >= 0) sys_close(r->out_fd);
-            r->out_fd = fd;
-        }
+static struct env_saved *env_push(struct tosh *sh, const struct tosh_argv *assign) {
+    if (!assign->n) return 0;
+    struct env_saved *sv = calloc((size_t)assign->n, sizeof *sv);
+    if (!sv) { emit(sh, "tosh: out of memory\n"); return 0; }
+    for (int i = 0; i < assign->n; i++) {
+        const char *a = assign->v[i];
+        const char *eq = strchr(a, '=');
+        sv[i].name = dup_n(a, (size_t)(eq - a));
+        if (!sv[i].name) continue;
+        const char *old = getenv(sv[i].name);
+        sv[i].old = old ? dup_n(old, strlen(old)) : 0;
+        setenv(sv[i].name, eq + 1, 1);
     }
-    if (cur_first < 0) {
-        if (nst > 0) { emit(sh, "tosh: empty pipeline stage\n"); return -1; }
-        return 0; // a blank line, or only redirections
-    }
-    if (nst >= TOSH_STAGE_MAX) { emit(sh, "tosh: too many pipeline stages\n"); return -1; }
-    st[nst].first = cur_first; st[nst].last = cur_last;
-    st[nst].in_fd = st[nst].out_fd = -1; st[nst].pid = -1;
-    return nst + 1;
+    return sv;
 }
 
-// A stage's argv, NULL-terminated, from its run of words -- the words a
-// redirection consumed are no longer W_WORD and are skipped. Returns
-// argc.
-static int stage_argv(struct tosh *sh, const struct tosh_stage *s,
-                      const char **argv, int cap) {
-    int argc = 0;
-    for (int i = s->first; i <= s->last && argc < cap - 1; i++) {
-        // The span may hold a redirection parse() consumed: only words.
-        if (sh->words[i].kind == W_WORD) argv[argc++] = sh->words[i].text;
+// In reverse, so `A=1 A=2 cmd` ends where it began.
+static void env_pop(struct env_saved *sv, int n) {
+    if (!sv) return;
+    for (int i = n - 1; i >= 0; i--) {
+        if (!sv[i].name) continue;
+        if (sv[i].old) setenv(sv[i].name, sv[i].old, 1);
+        else unsetenv(sv[i].name);
+        free(sv[i].name);
+        free(sv[i].old);
     }
-    argv[argc] = 0;
-    return argc;
+    free(sv);
 }
 
 // One simple command: a builtin in this process, or a program spawned
@@ -893,14 +924,12 @@ static int run_simple(struct tosh *sh, const char **argv, int argc,
     const char *arg1 = argc > 1 ? argv[1] : 0;
 
     // **A BUILTIN CANNOT BE BACKGROUNDED, AND IT IS REFUSED RATHER THAN
-    // QUIETLY RUN IN FRONT.** bash backgrounds one by forking a
-    // subshell; with no fork there is no second copy of this shell to
-    // run it in, and running it in the foreground while the user asked
-    // for `&` would be a silent difference in meaning.
+    // QUIETLY RUN IN FRONT.** bash backgrounds one in a forked subshell,
+    // which this shell does not make; running it in the foreground while
+    // the user asked for `&` would be a silent difference in meaning.
     if (background && stage_is_builtin(cmd)) {
         emit(sh, cmd);
         emit(sh, ": cannot be backgrounded -- it runs inside this shell\n");
-        sh->last_status = TOSH_ST_ERROR;
         return TOSH_ST_ERROR;
     }
 
@@ -916,7 +945,6 @@ static int run_simple(struct tosh *sh, const char **argv, int argc,
                 emit(sh, "exit: ");
                 emit(sh, arg1);
                 emit(sh, ": not a number\n");
-                sh->last_status = TOSH_ST_ERROR;
                 return TOSH_ST_ERROR;
             }
             code = (int)v;
@@ -925,10 +953,14 @@ static int run_simple(struct tosh *sh, const char **argv, int argc,
         sh->exit_code = code & 0xff;   // a status is a byte
         return 0;
     }
-    if (seq(cmd, "cd"))   { return bi_cd(sh, arg1); }
-    if (seq(cmd, "jobs")) { bi_jobs(sh);       return 0; }
-    if (seq(cmd, "fg"))   { return bi_fg(sh, arg1); }
-    if (seq(cmd, "bg"))   { return bi_bg(sh, arg1); }
+    if (seq(cmd, "cd"))      return bi_cd(sh, arg1);
+    if (seq(cmd, "jobs"))    { bi_jobs(sh); return 0; }
+    if (seq(cmd, "fg"))      return bi_fg(sh, arg1);
+    if (seq(cmd, "bg"))      return bi_bg(sh, arg1);
+    if (seq(cmd, "export"))  return bi_export(sh, argv, argc);
+    if (seq(cmd, "unset"))   return bi_unset(sh, argv, argc);
+    if (seq(cmd, "alias"))   return bi_alias(sh, argv, argc);
+    if (seq(cmd, "unalias")) return bi_unalias(sh, argv, argc);
     if (seq(cmd, "pwd"))  {
         char *here = getcwd(0, 0);
         if (!here) {
@@ -948,27 +980,37 @@ static int run_simple(struct tosh *sh, const char **argv, int argc,
         emit(sh, sh->banner ? sh->banner : "tosh -- the SaunaOS shell");
         emit(sh, "\n\n"
                  "Built-in commands:\n"
-                 "  cd [DIR]      change the directory (/ when DIR is left out)\n"
-                 "  pwd           print the working directory\n"
-                 "  jobs          list background and stopped jobs\n"
-                 "  fg [N]        bring job N to the foreground (the latest by default)\n"
-                 "  bg [N]        resume stopped job N in the background\n"
-                 "  help          show this text\n"
-                 "  exit [N]      end the session, with status N (the last one's by default)\n"
+                 "  cd [DIR]        change the directory (/ when DIR is left out)\n"
+                 "  pwd             print the working directory\n"
+                 "  jobs            list background and stopped jobs\n"
+                 "  fg [N]          bring job N to the foreground (the latest by default)\n"
+                 "  bg [N]          resume stopped job N in the background\n"
+                 "  export [N=V]    set a variable for this shell and what it starts; list them\n"
+                 "  unset NAME      remove a variable\n"
+                 "  alias [N=V]     make N stand for V as a command; list them\n"
+                 "  unalias NAME    remove an alias (-a: all of them)\n"
+                 "  help            show this text\n"
+                 "  exit [N]        end the session, with status N (the last one's by default)\n"
                  "\n"
                  "Command lines:\n"
-                 "  a | b         send a's output to b (up to four stages)\n"
-                 "  cmd > file    write the output to file; >> appends\n"
-                 "  cmd < file    read the input from file\n"
-                 "  cmd &         run in the background\n"
-                 "  \"a b\" 'a b'   one argument with a space in it; \\ escapes one character\n"
-                 "  $?            the last command's exit status (echo $?)\n"
+                 "  a | b           send a's output to b\n"
+                 "  a ; b           run a, then b\n"
+                 "  a && b          run b if a succeeded; a || b if it failed\n"
+                 "  cmd &           run in the background\n"
+                 "  cmd > file      write the output to file; >> appends\n"
+                 "  cmd < file      read the input from file\n"
+                 "  *.c  ?  [ab]    file names that match (left as typed when none do)\n"
+                 "  $NAME ${NAME}   a variable; $? the last status, $$ this shell, $! the last & job\n"
+                 "  ~               your home folder\n"
+                 "  \"a b\" 'a b'     one argument with a space in it; \\ escapes one character\n"
+                 "  # text          a comment, to the end of the line\n"
                  "\n"
                  "Keys:\n"
                  "  Tab     complete             Ctrl-R  search history\n"
                  "  Ctrl-C  interrupt            Ctrl-Z  suspend\n"
                  "  Ctrl-D  end the session\n"
                  "\n"
+                 "Lines in ~/.toshrc run when an interactive tosh starts.\n"
                  "Any other name runs a program from /bin, /usr/bin or /tests.\n"
                  "A command's full manual: doc NAME\n");
         return 0;
@@ -987,7 +1029,6 @@ static int run_simple(struct tosh *sh, const char **argv, int argc,
         } else {
             emit(sh, ": not found\n");
         }
-        sh->last_status = TOSH_ST_NOTFOUND;
         return TOSH_ST_NOTFOUND;
     }
 
@@ -1019,6 +1060,15 @@ static int run_simple(struct tosh *sh, const char **argv, int argc,
 // stage it has not spawned yet -- a deadlock with itself. So builtins
 // are spawned-last: every external stage is running and draining
 // before any builtin writes a byte.
+
+// One stage: its words expanded, and the pipe ends run_pipeline() gives it.
+struct tosh_stage {
+    struct tosh_argv argv;     // the command and its arguments
+    struct tosh_argv assign;   // the `NAME=value` words before the command
+    int in_fd, out_fd;         // -1 = inherit whatever the shell has
+    int pid;                   // -1 = a builtin, run in pass 2
+};
+
 static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
                         const char *label, int background) {
     // Stage i's output goes to a fresh pipe, whose read end becomes
@@ -1035,6 +1085,10 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
             int fds[2];
             if (sys_pipe(fds) != 0) {
                 emit(sh, "tosh: out of pipes\n");
+                for (int k = 0; k <= i; k++) {
+                    if (st[k].in_fd  >= 0) { sys_close(st[k].in_fd);  st[k].in_fd  = -1; }
+                    if (st[k].out_fd >= 0) { sys_close(st[k].out_fd); st[k].out_fd = -1; }
+                }
                 return TOSH_ST_ERROR;
             }
             st[i].out_fd = fds[1];
@@ -1054,17 +1108,22 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
 
     // Pass 1: the external stages, in order.
     for (int i = 0; i < n; i++) {
-        const char *argv[TOSH_WORD_MAX + 1];
-        int argc = stage_argv(sh, &st[i], argv, TOSH_WORD_MAX + 1);
+        const char **argv = (const char **)st[i].argv.v;
+        int argc = st[i].argv.n;
         if (argc == 0 || stage_is_builtin(argv[0])) continue;
 
+        // The stage's own `NAME=value` first, so `PATH=... cmd | x`
+        // looks cmd up on that PATH, as a simple command does.
+        struct env_saved *sv = env_push(sh, &st[i].assign);
         char *path;
         int found = upath_find_program(argv[0], &path);
         if (found <= 0) {
+            int err = sys_errno();
+            env_pop(sv, st[i].assign.n);
             emit(sh, argv[0]);
             if (found < 0) {
                 emit(sh, ": cannot search PATH: ");
-                emit(sh, sys_strerror(sys_errno()));
+                emit(sh, sys_strerror(err));
                 emit(sh, "\n");
             } else {
                 emit(sh, ": not found\n");
@@ -1087,13 +1146,15 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
         o.pgid = job_pgid > 0 ? job_pgid : PGID_NEW;
         o.flags = job_pgid > 0 || background ? 0 : SPAWN_FOREGROUND;
         st[i].pid = spawn_or_script(path, argv, argc, &o);
+        int spawn_err = sys_errno();
+        env_pop(sv, st[i].assign.n);
 
         // **AND A FAILURE IS REPORTED.** This was silent: a spawn that
         // could not happen produced no message at all and left the job
         // with a status nothing had earned, which is how a script that
         // would not run looked like the shell ignoring the command.
         if (st[i].pid <= 0) {
-            int why = report_spawn_failure(sh, argv[0], path, sys_errno());
+            int why = report_spawn_failure(sh, argv[0], path, spawn_err);
             if (i == n - 1) last_code = why;
         }
 
@@ -1112,8 +1173,8 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
     // about to write through in pass 2 and closes right after.
     for (int i = 0; i < n; i++) {
         if (st[i].in_fd  >= 0) { sys_close(st[i].in_fd);  st[i].in_fd  = -1; }
-        int builtin_producer = st[i].pid <= 0 &&
-                               stage_is_builtin(sh->words[st[i].first].text);
+        int builtin_producer = st[i].pid <= 0 && st[i].argv.n &&
+                               stage_is_builtin(st[i].argv.v[0]);
         if (st[i].out_fd >= 0 && !builtin_producer) {
             sys_close(st[i].out_fd);
             st[i].out_fd = -1;
@@ -1122,8 +1183,8 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
 
     // Pass 2: the builtins, LAST -- see the deadlock note above.
     for (int i = 0; i < n; i++) {
-        const char *argv[TOSH_WORD_MAX + 1];
-        int argc = stage_argv(sh, &st[i], argv, TOSH_WORD_MAX + 1);
+        const char **argv = (const char **)st[i].argv.v;
+        int argc = st[i].argv.n;
         if (argc == 0 || !stage_is_builtin(argv[0]) || st[i].pid > 0) continue;
 
         // Its output goes to its stage's pipe, not to the shell's sink:
@@ -1136,7 +1197,9 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
             sh->ctx = (void *)(long)st[i].out_fd;
         }
 
+        struct env_saved *sv = env_push(sh, &st[i].assign);
         int code = run_simple(sh, argv, argc, label, 0);
+        env_pop(sv, st[i].assign.n);
         if (i == n - 1) last_code = code;
 
         sh->out = prev;
@@ -1156,41 +1219,129 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
     // THE SPAWNED STAGES, in pipeline order. A stage that failed to
     // start has no pid and is skipped -- it produced nothing and there
     // is nothing to wait for.
-    int pids[TOSH_JOB_PIDS_MAX];
+    int *pids = malloc((size_t)n * sizeof *pids);
+    if (!pids) {
+        // Every stage still has to be waited for, or they stay zombies.
+        for (int i = 0; i < n; i++) if (st[i].pid > 0) { int c; sys_waitpid(st[i].pid, &c); }
+        job_done();
+        emit(sh, "tosh: out of memory\n");
+        return TOSH_ST_ERROR;
+    }
     int npid = 0;
-    for (int i = 0; i < n && npid < TOSH_JOB_PIDS_MAX; i++)
+    for (int i = 0; i < n; i++)
         if (st[i].pid > 0) pids[npid++] = st[i].pid;
-    if (!npid) { job_done(); return last_code; }
+    if (!npid) { free(pids); job_done(); return last_code; }
 
     if (background) {
         job_backgrounded(sh, job_pgid, pids, npid, label);
+        free(pids);
         return 0;
     }
 
     // One function for the simple command, the pipeline and `fg`,
     // because all three end the same way -- see job_wait().
     int code = job_wait(sh, job_pgid, pids, npid, label);
+    free(pids);
     return st[n - 1].pid > 0 ? code : last_code;
 }
 
-int tosh_run_line(struct tosh *sh, const char *line) {
-    int nwords = lex(sh, line);
-    if (nwords < 0) { sh->last_status = TOSH_ST_SYNTAX; return TOSH_ST_SYNTAX; }
+// --- one pipeline, from its tokens -----------------------------------------
 
-    // THE LABEL IS THE LINE AS TYPED -- what `jobs` lists a job under.
-    char label[TOSH_JOB_CMD_MAX];
-    scopy(label, line, TOSH_JOB_CMD_MAX);
+static void stages_free(struct tosh_stage *st, int n) {
+    if (!st) return;
+    for (int i = 0; i < n; i++) {
+        tosh_argv_free(&st[i].argv);
+        tosh_argv_free(&st[i].assign);
+    }
+    free(st);
+}
 
+// `NAME=value` with the value expanded as one string -- an assignment
+// is never split or globbed (POSIX), `export`'s arguments included.
+static int expand_assign(struct tosh *sh, const char *raw, int nlen,
+                         struct tosh_argv *out) {
+    struct tosh_argv v = { 0 };
+    if (tosh_expand(sh, raw + nlen + 1, TOSH_X_ONE, &v) < 0) return -1;
+    size_t vl = strlen(v.v[0]);
+    char *a = malloc((size_t)nlen + 1 + vl + 1);
+    if (!a) { tosh_argv_free(&v); emit(sh, "tosh: out of memory\n"); return -1; }
+    memcpy(a, raw, (size_t)nlen + 1);
+    memcpy(a + nlen + 1, v.v[0], vl + 1);
+    tosh_argv_free(&v);
+    if (!tosh_argv_push(out, a)) { emit(sh, "tosh: out of memory\n"); return -1; }
+    return 0;
+}
+
+// Expands tokens [first, last) into stages and opens their redirections,
+// LEFT TO RIGHT, which is observable: `cat < missing > out` must not
+// create `out` for a command that never runs. Returns the stage count or
+// -1 after saying why.
+static int prepare(struct tosh *sh, int first, int last, struct tosh_stage **out,
+                   struct tosh_redir *r) {
+    int n = 1;
+    for (int i = first; i < last; i++) if (sh->toks[i].kind == T_PIPE) n++;
+    struct tosh_stage *st = calloc((size_t)n, sizeof *st);
+    if (!st) { emit(sh, "tosh: out of memory\n"); return -1; }
+    for (int k = 0; k < n; k++) st[k].in_fd = st[k].out_fd = st[k].pid = -1;
+
+    int k = 0;
+    for (int i = first; i < last; i++) {
+        struct tosh_tok *t = &sh->toks[i];
+        if (t->kind == T_PIPE) { k++; continue; }
+        if (tosh_is_redir(t->kind)) {
+            // The file is ONE word, expanded but never split or globbed.
+            struct tosh_argv f = { 0 };
+            if (tosh_expand(sh, sh->toks[++i].raw, TOSH_X_ONE, &f) < 0) goto fail;
+            const char *path = f.v[0];
+            int fd;
+            if (t->kind == T_IN) {
+                fd = sys_open(path, 0);
+                if (fd < 0) { emit(sh, "tosh: cannot read "); emit(sh, path); emit(sh, "\n"); }
+                else { if (r->in_fd >= 0) sys_close(r->in_fd); r->in_fd = fd; }
+            } else {
+                // `>` truncates and writes from the start; `>>` appends.
+                // Both flags are REQUIRED to say so: a write used to append
+                // unconditionally, and SYS_LSEEK gave the fd's position a
+                // meaning for writes that made that silence wrong.
+                fd = sys_open(path, SYS_O_WRITE | SYS_O_CREAT |
+                                    (t->kind == T_OUT ? SYS_O_TRUNC : SYS_O_APPEND));
+                if (fd < 0) { emit(sh, "tosh: cannot write "); emit(sh, path); emit(sh, "\n"); }
+                else { if (r->out_fd >= 0) sys_close(r->out_fd); r->out_fd = fd; }
+            }
+            tosh_argv_free(&f);
+            if (fd < 0) goto fail;
+            continue;
+        }
+        int al = tosh_assign_len(t->raw);
+        struct tosh_stage *s = &st[k];
+        int rc;
+        if (al && s->argv.n == 0)
+            rc = expand_assign(sh, t->raw, al, &s->assign);
+        else if (al && seq(s->argv.v[0], "export"))
+            rc = expand_assign(sh, t->raw, al, &s->argv);
+        else
+            rc = tosh_expand(sh, t->raw, TOSH_X_FIELDS, &s->argv);
+        if (rc < 0) goto fail;
+    }
+    *out = st;
+    return n;
+fail:
+    stages_free(st, n);
+    return -1;
+}
+
+// Runs tokens [first, last) as one pipeline and answers its status --
+// a shell status, 0..255.
+static int run_tokens(struct tosh *sh, int first, int last, const char *label,
+                      int background) {
     struct tosh_redir r;
     redir_init(&r);
-    struct tosh_stage st[TOSH_STAGE_MAX];
-    int background = 0;
-    int nst = parse(sh, nwords, st, &r, &background);
+    struct tosh_stage *st = 0;
+    int nst = prepare(sh, first, last, &st, &r);
     if (nst < 0) {
         // Nothing runs -- `cat < missing` must not execute `cat`
         // against the console -- and whatever was opened is closed.
         redir_undo(&r);
-        sh->last_status = TOSH_ST_SYNTAX;
         return TOSH_ST_SYNTAX;
     }
     redir_apply(&r);
@@ -1202,26 +1353,187 @@ int tosh_run_line(struct tosh *sh, const char *line) {
     void *saved_ctx = sh->ctx;
     if (r.out_fd >= 0) { sh->out = fd_sink; sh->ctx = (void *)(long)1; }
 
-    // `>` binds to the whole pipeline's output and `<` to its input, as
-    // in a real shell: both are applied to this shell's own 0/1 around
-    // the run, and the stages inherit them at the ends.
+    // `>` binds to the whole pipeline's output and `<` to its input:
+    // both are applied to this shell's own 0/1 around the run, and the
+    // stages inherit them at the ends.
     int code = 0;
     if (nst > 1) {
         code = run_pipeline(sh, st, nst, label, background);
-    } else if (nst == 1) {
-        const char *argv[TOSH_WORD_MAX + 1];
-        int argc = stage_argv(sh, &st[0], argv, TOSH_WORD_MAX + 1);
-        code = run_simple(sh, argv, argc, label, background);
+    } else if (st[0].argv.n == 0) {
+        // Only assignments (and redirections): they stay set.
+        for (int i = 0; i < st[0].assign.n; i++) {
+            char *a = st[0].assign.v[i];
+            char *eq = strchr(a, '=');
+            *eq = '\0';
+            if (setenv(a, eq + 1, 1) != 0) { emit(sh, "tosh: out of memory\n"); code = TOSH_ST_ERROR; }
+            *eq = '=';
+        }
+    } else {
+        struct env_saved *sv = env_push(sh, &st[0].assign);
+        code = run_simple(sh, (const char **)st[0].argv.v, st[0].argv.n, label, background);
+        env_pop(sv, st[0].assign.n);
     }
 
     sh->out = saved_out;
     sh->ctx = saved_ctx;
     redir_undo(&r);
-    // EVERY LINE SETS `$?`, a builtin's too, as POSIX has it. A job the
-    // user stopped is 128 + its signal, bash's 148 for Ctrl-Z -- the
-    // waitpid code above 255 is this kernel's, not a status.
+    stages_free(st, nst);
+    // A job the user stopped is 128 + its signal, bash's 148 for Ctrl-Z
+    // -- the waitpid code above 255 is this kernel's, not a status.
     if (SIGNAL_IS_STOP(code)) code = 128 + (code - SIGNAL_STOP_BASE);
     else if (code < 0) code = TOSH_ST_ERROR;   // a wait that failed is no status
-    sh->last_status = code;
     return code;
+}
+
+// --- the list: `;`, `&`, `&&`, `||` ------------------------------------------
+
+static const char *tok_text(const struct tosh_tok *t) {
+    switch (t->kind) {
+    case T_WORD:   return t->raw;
+    case T_PIPE:   return "|";
+    case T_IN:     return "<";
+    case T_OUT:    return ">";
+    case T_APPEND: return ">>";
+    case T_AMP:    return "&";
+    case T_SEMI:   return ";";
+    case T_AND:    return "&&";
+    default:       return "||";
+    }
+}
+
+// THE WHOLE LINE IS CHECKED BEFORE ANY OF IT RUNS, as bash parses before
+// it executes: `echo a; | b` must not print `a` first. -1 after saying
+// why.
+static int check_syntax(struct tosh *sh) {
+    int have_cmd = 0;      // the current pipeline has a word or redirection
+    int list_ops = 0;      // && and || since the last ; or &
+    const struct tosh_tok *last_op = 0;
+    for (int i = 0; i < sh->ntok; i++) {
+        const struct tosh_tok *t = &sh->toks[i];
+        if (t->kind == T_WORD) { have_cmd = 1; continue; }
+        if (tosh_is_redir(t->kind)) {
+            if (i + 1 >= sh->ntok || sh->toks[i + 1].kind != T_WORD) {
+                emit(sh, "tosh: expected a filename after the redirect\n");
+                return -1;
+            }
+            i++;
+            have_cmd = 1;
+            continue;
+        }
+        if (!have_cmd) {
+            emit(sh, "tosh: syntax error near `");
+            emit(sh, tok_text(t));
+            emit(sh, "`\n");
+            return -1;
+        }
+        if (t->kind == T_AND || t->kind == T_OR) list_ops++;
+        if (t->kind == T_AMP && list_ops) {
+            // POSIX backgrounds the whole `a && b` in a subshell; this
+            // shell makes none, and running only part of it behind the
+            // prompt would be a different command.
+            emit(sh, "tosh: `&` after `&&` or `||` needs a subshell -- "
+                     "write it as  sh -c 'a && b' &\n");
+            return -1;
+        }
+        if (t->kind == T_SEMI || t->kind == T_AMP) list_ops = 0;
+        have_cmd = 0;
+        last_op = t;
+    }
+    if (!have_cmd && last_op &&
+        (last_op->kind == T_PIPE || last_op->kind == T_AND || last_op->kind == T_OR)) {
+        emit(sh, "tosh: the line ends after `");
+        emit(sh, tok_text(last_op));
+        emit(sh, "`\n");
+        return -1;
+    }
+    return 0;
+}
+
+// What `jobs` lists a job as: its tokens as typed, then `&` if it is one.
+static char *make_label(const struct tosh *sh, int first, int last, int background) {
+    size_t n = 3;
+    for (int i = first; i < last; i++) n += strlen(tok_text(&sh->toks[i])) + 1;
+    char *l = malloc(n);
+    if (!l) return 0;
+    size_t o = 0;
+    for (int i = first; i < last; i++) {
+        const char *w = tok_text(&sh->toks[i]);
+        if (o) l[o++] = ' ';
+        memcpy(l + o, w, strlen(w));
+        o += strlen(w);
+    }
+    if (background) { memcpy(l + o, " &", 2); o += 2; }
+    l[o] = '\0';
+    return l;
+}
+
+// **A JOB KILLED BY SIGINT, OR ONE THAT EXITED 130 ITSELF** -- this
+// kernel reports both as one int (abi/signal_abi.h), so the shell cannot
+// tell them apart; bash can (WIFSIGNALED) and goes on after the second.
+// report_signal()'s `^C` has the same ambiguity.
+#define TOSH_INTERRUPTED (SIGNAL_EXIT_BASE + SIGINT)
+
+// One `a && b || c`, tokens [first, last). Each pipeline sets `$?`, and
+// the next runs or not on it -- left to right, so `false && x || y`
+// runs y.
+static int run_and_or(struct tosh *sh, int first, int last, int background) {
+    int code = sh->last_status;
+    int op = 0;   // the operator before this pipeline, 0 for the first
+    int start = first;
+    while (start < last) {
+        int end = start;
+        while (end < last && sh->toks[end].kind != T_AND && sh->toks[end].kind != T_OR) end++;
+        int run = op == 0 || (op == T_AND && code == 0) || (op == T_OR && code != 0);
+        if (run) {
+            char *label = make_label(sh, start, end, background);
+            code = run_tokens(sh, start, end, label ? label : "", background);
+            free(label);
+            sh->last_status = code;
+            // **Ctrl-C ENDS THE WHOLE LINE**, not just the job it hit, as
+            // in bash: `sleep 9; rm x` interrupted must not go on to rm.
+            if (code == TOSH_INTERRUPTED || sh->exit_requested) return code;
+        }
+        if (end >= last) break;
+        op = sh->toks[end].kind;
+        start = end + 1;
+    }
+    return code;
+}
+
+int tosh_run_line(struct tosh *sh, const char *line) {
+    if (tosh_lex(sh, line) < 0 || check_syntax(sh) < 0) {
+        tosh_toks_free(sh);
+        sh->last_status = TOSH_ST_SYNTAX;
+        return TOSH_ST_SYNTAX;
+    }
+    // EVERY LINE SETS `$?`, a builtin's too, as POSIX has it -- an empty
+    // one leaves it alone.
+    int code = sh->last_status;
+    int i = 0;
+    while (i < sh->ntok && !sh->exit_requested) {
+        int end = i;
+        while (end < sh->ntok && sh->toks[end].kind != T_SEMI && sh->toks[end].kind != T_AMP)
+            end++;
+        int background = end < sh->ntok && sh->toks[end].kind == T_AMP;
+        if (end > i) code = run_and_or(sh, i, end, background);
+        if (code == TOSH_INTERRUPTED) break;
+        i = end + 1;
+    }
+    tosh_toks_free(sh);
+    return code;
+}
+
+int tosh_source(struct tosh *sh, const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    char *line = 0;
+    size_t cap = 0;
+    ssize_t n;
+    while (!sh->exit_requested && (n = getline(&line, &cap, f)) >= 0) {
+        while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = '\0';
+        if (n) tosh_run_line(sh, line);
+    }
+    free(line);
+    fclose(f);
+    return 0;
 }

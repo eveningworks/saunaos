@@ -11,13 +11,15 @@
 // tosh's builtins, and only its builtins. Every other name a first word
 // can be is a program the engine finds by walking PATH.
 //
-// **THE SAME SIX is_builtin() DISPATCHES**, and they have to stay in
-// step: a name here that tosh does not run completes to something that
-// then fails, and one it runs but does not list simply never completes.
-// Six is small enough that the list is the honest mechanism; the kernel
-// shell's ~40 needed a drift check instead (shell_complete.h).
+// **THE SAME LIST tosh.c's stage_is_builtin() DISPATCHES**, and they have
+// to stay in step: a name here that tosh does not run completes to
+// something that then fails, and one it runs but does not list simply
+// never completes. A dozen or so is small enough that the list is the
+// honest mechanism; the kernel shell's ~40 needed a drift check instead
+// (shell_complete.h).
 static const char *const TOSH_BUILTINS[] = {
-    "bg", "cd", "fg", "help", "jobs", "pwd", 0
+    "alias", "bg", "cd", "exit", "export", "fg", "help", "jobs", "pwd",
+    "unalias", "unset", 0
 };
 
 // A WHOLE LISTING, handed to the engine's callback one name at a time.

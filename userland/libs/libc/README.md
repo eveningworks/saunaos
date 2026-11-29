@@ -44,6 +44,7 @@ why this is tolibc and not musl.
 | `iconv.c` | `iconv_open`/`iconv`/`iconv_close` -- a small charset set, refused at open beyond it |
 | `inet.c` | `inet_pton`/`inet_ntop` |
 | `realpath.c` | `realpath`, over kernel/lib's `k_path_resolve()` |
+| `fnmatch.c`, `glob.c` | shell patterns (`*`, `?`, `[...]`, a character a UTF-8 code point) and pathname expansion over them -- held to glibc's answers by `tools/hostchecks/glob_hostcheck.py` |
 | `pthread.c` | threads: the stack, the TLS block and the return value; mutexes, rwlocks, condition variables, keys, cancellation |
 | `dlfcn.c` | `dlopen` and friends through ld-toy.so's vector, and `dl_iterate_phdr()` |
 | `dirent.c`, `assert.c`, `cmem.c`, `heap_os.c`, `setjmp.S` | the rest |

@@ -416,6 +416,11 @@ TESTS = [
     # failure, `$?` expanded by quoting rule, every line setting it.
     # Spawned: it spawns echo and grep through the shell.
     ("toshstatus_test", None, None, None),
+    # tosh's language: ; && ||, $VAR and export/unset, NAME=value cmd,
+    # globbing, aliases, comments, an rc file, and a 300-word line and a
+    # seven-stage pipeline past the old caps. Spawned: it spawns echo,
+    # cat, env and argv_test through the shell.
+    ("toshlang_test", None, None, None),
     # A folder path past 255 bytes: /bin/tosh on a pty inside it (prompt,
     # title, pwd, a bare ls, a program by a long path), ls -R, getcwd(NULL,
     # 0). Spawned: it spawns tosh, ls and rm.

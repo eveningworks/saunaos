@@ -29,13 +29,17 @@ Terminal both drew `<cwd>> `, and the kernel shell introduced itself as
 runs -- a `text` or a `graphical` boot -- init starts `/bin/tosh` on the
 console, which is also what *Exit to shell* lands in, and this one stands
 down, staying reachable as `sh <cmd>` over the serial debug console. It
-has the console on a `rescue` boot, or one with no `/bin/init`. `/bin/tosh` is a much smaller shell -- **seven builtins: `cd`,
-`pwd`, `help`, `exit`, and the job-control three (`jobs`, `fg`, `bg`),
+has the console on a `rescue` boot, or one with no `/bin/init`. `/bin/tosh` is a much smaller shell -- **its builtins are `cd`,
+`pwd`, `help`, `exit`, the job-control three (`jobs`, `fg`, `bg`), and
+[`export`](commands/export.md), [`unset`](commands/unset.md),
+[`alias`](commands/alias.md) and [`unalias`](commands/unalias.md),
 plus anything on `PATH`** -- and none of the kernel-introspection
 commands below exist there.
 
-**ALL SEVEN HAVE TO BE BUILTINS.** `cd` changes the SHELL's own
+**EVERY ONE HAS TO BE A BUILTIN.** `cd` changes the SHELL's own
 directory, so a program could not do it; `exit` ends the shell itself;
+`export`, `unset`, `alias` and `unalias` change the shell's own
+variables and aliases, which a child cannot reach back into;
 `pwd` and `help` have no `/bin` twin; and `jobs`/`fg`/`bg` read and write the shell's own job
 table, which a separate process could neither see nor act on -- a
 `/bin/fg` could not take the terminal on its parent's behalf. POSIX
@@ -48,8 +52,14 @@ the builtin `echo` ignored `-n`. Removing each made the command behave
 the same however it was reached, which is the whole point
 (`docs/conventions/shell.md`). tosh does have
 REDIRECTION, which this one does not: `cmd > file`, `cmd >> file`
-and `cmd < file`, plus `a | b | c` pipelines (up to four stages); an
-operator needs no spaces around it. It also has QUOTING: `"a b"` and
+and `cmd < file`, `a | b | c` pipelines of any length, and lists --
+`a; b`, `a && b`, `a || b`, `a & b`; an operator needs no spaces around
+it. Each pipeline is EXPANDED just before it runs: `$NAME`, `${NAME}`,
+`$?`, `$$`, `$!`, a leading `~`, an unquoted `$NAME` split at blanks,
+and `*`, `?` and `[...]` globbed through libc's `glob()` -- a pattern
+that matches nothing is passed on as typed, as in bash. Aliases apply to
+a command's first word, `#` starts a comment, and an interactive tosh
+runs `~/.toshrc` first. It also has QUOTING: `"a b"` and
 `'a b'` are one argument, `\ ` is a literal space, and a quoted `|` or
 `>` is a character rather than an operator -- and the argument reaches
 the program whole, because the spawn carries an argv VECTOR
@@ -124,7 +134,7 @@ What each shell offers past that is not identical, because their command
 sets are not. The **kernel shell** adds argument sets for commands that
 only exist at a `#` prompt (`run`, `color`, `debug`, `keyboard`,
 `fontsize`, `fsformat`, `cursor`, `help`) and its
-console app registry. **`/bin/tosh`** has six builtins and one argument
+console app registry. **`/bin/tosh`** has its handful of builtins and one argument
 rule: `cd` offers **directories only**, as bash and zsh do.
 
 The two also LIST differently, and that is deliberate. `tosh` fits the

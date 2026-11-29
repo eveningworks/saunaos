@@ -540,6 +540,14 @@ the rest in the sweep. Each stays a standalone script with its own
 
   ON DEMAND: it needs a host gcc and glibc, and the gate must not start
   requiring either.
+- **`glob_hostcheck.py`** -- tolibc's `fnmatch()` and `glob()`
+  (`userland/libs/libc/fnmatch.c`, `glob.c`) against glibc's: one case
+  table compiled twice, the glob half walking a scratch tree both builds
+  read alike, compared line by line. In the gate. The one divergence,
+  in `KNOWN_DIVERGENCES` with its reason: glibc in a UTF-8 locale lets
+  `??` match the two bytes of one character as well as `?` the
+  character; ours counts a character once.
+
 - **`libc_fmt_hostcheck.py`** -- tolibc's `printf` float and integer
   conversions, `sscanf` and `strtod`/`strtof`/`strtold` against glibc's, byte for
   byte and bit for bit: `kernel/lib/kfmt.c`, `userland/libs/libc/printf_float.c`,

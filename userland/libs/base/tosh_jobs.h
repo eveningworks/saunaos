@@ -26,12 +26,6 @@ extern "C" {
 // found by asking after ITS pid, not by scanning -- `ps` is the program
 // that scans, and duplicating it here would be a second, worse one.
 
-#define TOSH_JOB_CMD_MAX 64 // the command line as typed, for `jobs`
-// Must be at least tosh.c's TOSH_STAGE_MAX -- a job holds every stage
-// of its pipeline, and a stage left out of the table is a stage nobody
-// waits for and therefore a permanent zombie.
-#define TOSH_JOB_PIDS_MAX 4
-
 struct tosh_job {
     int  id;      // 1-based, what `[1]` prints. 0 means a free slot
     int  pgid;    // the group -- what a signal is aimed at
@@ -40,13 +34,13 @@ struct tosh_job {
     // only for `b` left `a` a zombie forever, holding a slot nothing
     // would ever free. The LAST one's status is the job's, as in sh --
     // so the order here is the pipeline's order and matters.
-    int  pid[TOSH_JOB_PIDS_MAX];
+    int  *pid;    // npid of them, allocated
     int  npid;
     int  stopped; // suspended, rather than running in the background
-    char cmd[TOSH_JOB_CMD_MAX];
+    char *cmd;    // the command line as typed, for `jobs`; allocated
 };
 
-// Adds a job and returns its id, or 0 when out of memory (which is
+// Adds a job -- copying `pids` and `cmd` -- and returns its id, or 0 when out of memory (which is
 // reported to the user rather than silently dropping the job: a job
 // nobody can name is one nobody can resume). The table grows.
 //

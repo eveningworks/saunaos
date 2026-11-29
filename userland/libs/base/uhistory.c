@@ -111,14 +111,13 @@ void uhist_persist(const char *line) {
     // that two shells appending at the same moment cannot interleave
     // half a line each -- which is the whole reason this appends rather
     // than rewriting.
-    // Static: a ring-3 frame is budgeted at 2 KB and these two are not
-    // re-entrant -- one shell, one file.
-    static char buf[TOSH_HIST_LINE_MAX];
     size_t n = strlen(line);
-    if (n > sizeof buf - 2) n = sizeof buf - 2;
+    char *buf = malloc(n + 1);   // sized to the line: never stored cut short
+    if (!buf) { close(fd); return; }
     memcpy(buf, line, n);
     buf[n++] = '\n';
     write(fd, buf, n);
+    free(buf);
     close(fd);
 }
 
@@ -170,28 +169,34 @@ void uhist_load_from(struct uhistory *h, const char *path) {
     // What is kept is the LAST UHIST_MAX lines, which uhist_add()'s own
     // ring does for free -- every line is added and the early ones fall
     // off the back.
-    static char chunk[4096], line[TOSH_HIST_LINE_MAX];
-    int len = 0;
+    static char chunk[4096];
+    char *line = 0;   // grown to the longest line read
+    int len = 0, cap = 0;
     int skip = from > 0;   // started mid-line: that part line is not a command
     for (;;) {
         long n = read(fd, chunk, sizeof chunk);
         if (n <= 0) break;
         for (long i = 0; i < n; i++) {
             char c = chunk[i];
+            if (len + 1 >= cap) {
+                int nc = cap ? cap * 2 : 256;
+                char *g = realloc(line, (size_t)nc);
+                if (!g) { skip = 1; len = 0; continue; }   // that line is lost, not cut
+                line = g;
+                cap = nc;
+            }
             if (c == '\n') {
                 line[len] = '\0';
                 if (len && !skip) uhist_add(h, line);
                 len = 0;
                 skip = 0;
-            } else if (len < (int)sizeof line - 1) {
+            } else {
                 line[len++] = c;
             }
-            // A line longer than the buffer is TRUNCATED rather than
-            // split, because a split would put half a command in the
-            // ring as if it were a whole one.
         }
     }
     if (len && !skip) { line[len] = '\0'; uhist_add(h, line); }
+    free(line);
     if (size > UHIST_FILE_MAX) trim(fd, size, path);
     close(fd);
     uhist_reset(h);

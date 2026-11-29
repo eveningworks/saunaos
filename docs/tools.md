@@ -453,6 +453,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `exfat_hostcheck.py` -- SaunaOS's exFAT, judged by the host: fsck.exfat and an independent reader
 - `failure_bundle_hostcheck.py` -- A failed check takes the guest's state once, bounded, and never waits
 - `filemanager_harness_hostcheck.py` -- filemanager_test.py's own harness, checked on the host with no guest
+- `glob_hostcheck.py` -- tolibc's fnmatch() and glob() against glibc's, on the HOST
 - `grapheme_hostcheck.py` -- Grapheme cluster boundaries (kernel/lib/kgrapheme.c) against Perl's `\X`, on the HOST
 - `hash_hostcheck.py` -- Check /lib/libhash.so's algorithms against hashlib and zlib, on the HOST
 - `heap_hostcheck.py` -- Fuzz kernel/lib/heap_core.c on the HOST, with its own invariants checked

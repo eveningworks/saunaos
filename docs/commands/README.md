@@ -154,11 +154,13 @@ a command), and the `gui3`/`nano` aliases.
 
 ### Processes and programs
 
+- [`alias`](alias.md)
 - [`apps`](apps.md)
 - [`bg`](bg.md)
 - [`chrt`](chrt.md)
 - [`env`](env.md)
 - [`exit`](exit.md)
+- [`export`](export.md)
 - [`fg`](fg.md)
 - [`gui`](gui.md)
 - [`jobs`](jobs.md)
@@ -168,6 +170,8 @@ a command), and the `gui3`/`nano` aliases.
 - [`sleep`](sleep.md)
 - [`spawn`](spawn.md)
 - [`strace`](strace.md)
+- [`unalias`](unalias.md)
+- [`unset`](unset.md)
 - [`w16`](w16.md)
 
 ### Appearance and the console
