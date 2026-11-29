@@ -1860,8 +1860,15 @@ from the default (a sound card, a USB mouse, `--reboot`).
   change reached the code (a refresh published and re-read files, the
   entry loaded, the new stem is shown). Red under the positive control
   (8 cache slots, publish without refresh, the cache dropped on reload,
-  an inline decode): 35 and 130 reads, 13 decodes, a 70 ms frame. In
-  `gui_regress.py`; ~1 minute.
+  an inline decode): 35 and 130 reads, 13 decodes, a 70 ms frame. **Then a
+  tour with the kernel's io watch** (`fs_calls`, every take of a mount's
+  lock by the WM's thread, however made): Notepad opened, its window
+  dragged and closed, a file arriving on and leaving the desktop, the
+  Recycle Bin hidden and shown by its setting, the Start menu opened and
+  closed -- each shown to have happened -- and NO filesystem call through
+  all of it. Red with the frame not trusting the config cache: 2394 calls.
+  A red names its calls: `gui frameio trace on`, then dmesg's `iowatch:`
+  lines. In `gui_regress.py`; ~2 minutes.
 - **`settings_gallery_test.py`** -- System Settings' cursor theme
   gallery (5 checks), from the app's own `settings: gallery` lines: a
   card per theme with a painter, the Amber tile carrying amber ink while

@@ -63,7 +63,10 @@ and job control is what a terminal on that TTY makes possible.
 - [ ] Journal commits off the volume lock -- fslock stage 5; 5a-5c BUILT 2026-11-01, 5d's evidence taken 2026-11-11 except the Lenovo's run
 - [x] ~~Let a create join the deferred transaction under `batched`, as a write does~~ DONE 2026-10-31 -- handles, fslock stage 5b
 - [x] ~~**Interruptible syscalls**~~ DONE 2026-11-14 -- the default; `syscall_irq=off` opts out
-- [ ] Bound how long a frame can block on I/O -- measured since 2026-11-12; the app-list reload moved to a worker 2026-11-14
+- [x] ~~Bound how long a frame can block on I/O~~ DONE 2026-11-29 -- enforced: the WM's frame makes no filesystem call
+- [ ] Turn the panel on at screen-on without holding a frame -- a nonblocking display commit
+- [ ] A path walk that takes no volume lock -- `stat` and `fs_generation_of` walk under `/`'s lock for the permission check
+- [ ] w16's launch request starts its program off the WM's frame
 
 ### Signals & process control
 **Needs:** nothing -- every stage of `docs/signals-design.md` is BUILT.
@@ -1928,7 +1931,7 @@ this to be better?".
 - [x] ~~The kernel ships ~62 KB of `.eh_frame` unwind tables nothing can ever read~~ DONE 2026-09-12
 - [ ] The in-kernel test suite is ~30% of `.text` and ships in release images
 - [ ] Two win-server KTESTs only run on a `target=text` boot, since a live desktop removes what they test
-- [ ] Get blocking disk I/O out of the WM's event loop
+- [x] ~~Get blocking disk I/O out of the WM's event loop~~ DONE 2026-11-29 -- "Bound how long a frame can block on I/O"
 - [ ] Make the GUI test tooling RESOLUTION-AGNOSTIC
 - [ ] Retire `uui_button_group` once nothing needs it
 - [ ] The folder tree's double-click toggle has no automated check -- the layout report's node count did not settle under TCG

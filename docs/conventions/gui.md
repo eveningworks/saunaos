@@ -6836,3 +6836,33 @@ meant to change nothing a person sees; what bites while doing it:
 - **A conversion is MEASURED, not looked at**: `tools/dev/ui_snapshot.py
   boot` on the build before and after, then `compare` -- every rect and
   pixel, with the noise of two snapshots of one build printed first.
+
+## THE WM'S FRAME THREAD MAKES NO FILESYSTEM CALL -- A FILE, A FOLDER, A SPAWN OR A SETTING WRITE GOES TO THE WORKER
+
+Every take of a mount's lock by toywm's frame thread is counted by the
+kernel's io watch (`PR_SET_IOWATCH`, `gui frameio`'s `fs_calls`) and
+`frameio_test` holds it at zero, so a new read on the frame turns the
+suite red rather than stalling a desktop on a busy disk. What to use:
+
+- a program: `wm_spawn()` / `wm_spawn_argv()` (`wm_spawn.h`), the pid on
+  a later frame -- never `sys_spawn()`;
+- a config value the WM saves: `wm_conf_set()`/`wm_conf_unset()`,
+  written behind and answered from the queue; a setting:
+  `wm_setting_set()`, `done` once it took -- never `usetting_set()`;
+- a config value read: `usetting_get()`/`wm_conf_get()` as before -- the
+  frame trusts the cache (`uconf_trust_cache()`), which the worker keeps
+  fresh; a file the cache cannot hold is read on the worker;
+- an icon: `icon_get()` as before -- a new one draws the caller's letter
+  tile and lands a frame later;
+- anything else (a listing, a stat, a small file written, a decode):
+  `uworker_call(run, done, ctx)` (`base/uworker.h`), or a job of your own
+  with `uworker_submit()`/`uworker_take()`.
+
+Start-up, before the first frame, may read: the watch starts with the
+first frame. **A setting changed elsewhere reaches the frame when the
+worker's refresh publishes it**, not on the next call -- so a test that
+writes a setting and acts at once waits for the desktop to report the new
+value (`gui idle`, `gui frameio`'s `refreshes`) before acting. **A red names its calls**: `gui frameio trace on` logs each
+frame phase's count, and dmesg's `iowatch:` lines name every call and
+its path. The decision: `docs/decisions/kernel.md`, "The desktop's frame
+is held at zero filesystem calls".

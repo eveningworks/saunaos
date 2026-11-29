@@ -11531,3 +11531,67 @@ setting's own key in its own file FOR THE CALLING TASK
 (`etc_config_hold_begin()`), so another task's write made while an apply
 sleeps still lands. An `apply` that persisted through anything else would
 leak a person's value into `/etc`.
+
+## The desktop's frame is held at zero filesystem calls by a kernel io watch, counted at the mount lock
+
+**Decided 2026-11-29** (the maintainer's picks for "Bound how long a
+frame can block on I/O"). A thread asks with `PR_SET_IOWATCH`; from then
+every take of a mount's lock it makes is counted in its `proc_info` and
+the first few are logged with the call and its path. toywm watches its
+frame thread from its first frame, and `frameio_test` holds the count at
+zero across a desktop tour. The bound is enforced, not a reviewed list of
+call sites -- the list had been "what is still on the frame path" for two
+weeks, and the watch's first tour found 1239 calls in a minute, most of
+them in places nobody had listed (a library's freshness check, the WM's
+own page faults, a spawn).
+
+**Why the mount lock, not the syscall's promise group.** The sandbox's
+table already classes each syscall (rpath, wpath, cpath), but that is the
+wrong question: an `fs_generation` poll promises rpath and reads one
+counter, while a `read()` on a file already open promises stdio and can
+wait out the disk. What a frame must not do is wait behind a volume, and
+every call that can -- a path call, a file descriptor's read or write, a
+page fault that reads a file, a spawn loading its program -- takes a
+mount's lock first. A hit in the cache still counts: a cached call is
+one that would have waited on a busy volume.
+
+**Why in the kernel.** Android's StrictMode does this in userspace, by
+hooking its I/O library; here a userland counter would miss whatever
+called `sys_*` directly or faulted, which is how most of the first 1239
+went unseen.
+
+**What it made necessary**, each its own piece: a snapshot of the
+kernel's settings in the settings library (`usetting_kernel_prefetch()`,
+taken by the refresh) because a kernel setting's getter may read its file;
+`mlockall()` (Linux's
+`MCL_CURRENT`, read on the worker) because the WM's libraries paged in on
+first use; `uconf_trust_cache()` because the cheapest "did this file
+change?" question is a path walk under `/`'s lock (a separate roadmap
+item); `icon_cache_defer()`, the letter tile first and the icon a frame
+later, Explorer's shape; and writes BEHIND -- the config and settings the
+WM saves are queued, answered from the queue at once, and written on the
+worker, as dconf's writer does.
+
+**Considered and dropped:**
+
+- **Counting by the row's promise group.** Above: both wrong ways round.
+- **Exempting what the person started** (New folder, a rename, a setting
+  from the desktop's menu): a click that waits for its own result is the
+  person's wait, but on a busy disk it is a frozen desktop all the same.
+  They run on the worker and land a frame later, as GIO's `_async` calls.
+- **Placeholders for config as well as icons** -- a cold setting reading
+  its default until the worker had it: a setting could flash its default.
+  The cache is warmed at start instead (`uconf_warm()`), a missing file
+  cached as missing.
+- **Spawning on the shared worker.** A child takes the nice value of the
+  THREAD that spawned it (Linux's rule too), and the worker runs at nice
+  10 -- every app launched from the desktop ran at low priority and
+  starved under load, and only init may raise a priority again. Launches
+  have a spawn thread of their own, started from the frame thread.
+- **Reading a change at once.** A trusting frame sees an outside edit
+  when the refresh publishes it, a frame or two later -- dconf's readers
+  and GSettings' change signals are just as asynchronous. A test that
+  writes a file and acts at once now waits for what the desktop reports
+  (`notify_test`, `screen_off_test`).
+- **`MCL_FUTURE` for the WM**: a font face is mapped lazily on the frame,
+  and a CJK face would be read whole (tens of MB) inside that frame.

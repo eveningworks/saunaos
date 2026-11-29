@@ -430,6 +430,8 @@ whenever a headline here tells you something you did not already know.
 
 `docs/conventions/gui.md`
 
+- **THE WM'S FRAME THREAD MAKES NO FILESYSTEM CALL -- A FILE, A FOLDER, A
+  SPAWN OR A SETTING WRITE GOES TO THE WORKER** (`frameio_test`, the io watch)
 - **A CONTROL THAT CANNOT ACT IS GREYED, NOT OFFERED -- AND `item_flags`
   ANSWERS FOR EVERY COMMAND THAT CAN FAIL TO APPLY** (`check_control_states.py`)
 - **TEXT A PERSON READS IS SELECTABLE AND COPYABLE -- THE TEXT CURSOR OVER
