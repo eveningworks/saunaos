@@ -3304,6 +3304,10 @@ struct dev_io_msg {
                                // device, -EBUSY it is already armed,
                                // -ENOSPC no free slot, -ENOTSUP the
                                // device has no usable interrupt.
+                               // MAY BLOCK, up to 5 s, early in a boot:
+                               // a pin's line comes from the firmware's
+                               // `_PRT` once kacpid has the namespace;
+                               // -EAGAIN if it never came.
                                //
                                // THE CALLER MUST HAVE A WAKEWORD
                                // REGISTERED -- without one the bump has

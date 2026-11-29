@@ -28,7 +28,6 @@
 // in charge and has no power button.
 #include "acpi.h"
 #include "acpi_internal.h"
-#include "aml.h"
 #include "io.h"
 #include "irq.h"
 #include "klog.h"
@@ -152,9 +151,10 @@ void acpi_sci_rearm(void) {
     pm1_enable(s, PM1_PWRBTN);
 }
 
-// An EC by its own table (ECDT) or its device (PNP0C09 in the namespace).
+// An EC by its own table (ECDT) or its device's _HID in the AML -- read
+// by byte scan, since this question is asked only without the namespace.
 static int has_ec(void) {
-    return acpi_find_table("ECDT") != 0 || aml_find_hid("PNP0C09", 0) >= 0;
+    return acpi_find_table("ECDT") != 0 || acpi_tables_declare_ec();
 }
 
 void acpi_sci_init(void) {
@@ -164,8 +164,8 @@ void acpi_sci_init(void) {
         klog_write("acpi: staying in legacy mode (acpimode=legacy) -- no power button\n");
         return;
     }
-    if ((s->flags & ACPI_F_FW_LEGACY) && has_ec() && !acpi_mode_word("boot") &&
-        !acpi_uacpi_wanted()) {
+    if ((s->flags & ACPI_F_FW_LEGACY) && !acpi_uacpi_wanted() && has_ec() &&
+        !acpi_mode_word("boot")) {
         klog_write("acpi: legacy-mode firmware with an embedded controller and acpi=noaml -- "
                    "staying in legacy mode, no power button (acpimode=boot overrides)\n");
         s->flags |= ACPI_F_EC_LEGACY;

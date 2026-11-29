@@ -238,26 +238,18 @@ static int ac97_probe(const struct pci_device *dev) {
     // The commit point, AHCI's ordering: the handler exists before the
     // line is unmasked, and registration is last. A vector if the
     // device offers one, else the pin -- QEMU's AC97 advertises
-    // neither capability, so this is the pin on every emulated boot.
-    uint8_t line = pci_irq_line(g_pci);
+    // neither capability, so this is the pin on every emulated boot,
+    // attached at once or by kacpid once `_PRT` is known. INTx may
+    // arrive DISABLED in the command register (firmware's choice);
+    // pci_intx_request() clears it -- without that the engine plays but
+    // never reports a completion and the ring loops its primed lap.
     g_msi_vector = pci_msi_request(g_pci, ac97_irq);
-    if (!g_msi_vector) {
-        if (line == 0xFF || line == 0 || line >= 16)
-            return pci_probe_decline(dev, "no MSI and no usable INTx line");
-        irq_register_handler(line, ac97_irq);
-        // INTx may arrive DISABLED in the command register (firmware's
-        // choice); clearing it is the half AHCI's bring-up calls the
-        // commit point. Without it the engine plays but never reports a
-        // completion, hw_pos freezes, and the ring loops its primed lap
-        // forever -- measured as a 2.8s recording whose tail never went
-        // quiet.
-        pci_command_update(g_pci, 0, PCI_CMD_INTX_DISABLE);
-        irq_unmask(line);
-    }
+    if (!g_msi_vector && pci_intx_request(g_pci, ac97_irq, 0) < 0)
+        return pci_probe_decline(dev, "no MSI and no usable INTx line");
 
     if (!sound_register(&ac97_dev, ring, ring_phys)) {
         if (g_msi_vector) pci_msi_release(dev, g_msi_vector);
-        else { irq_mask(line); irq_unregister_handler(line, ac97_irq); }
+        else pci_intx_release(dev, ac97_irq);
         g_msi_vector = 0;
         return pci_probe_decline(dev, "the sound core has no room for another card");
     }
@@ -266,10 +258,13 @@ static int ac97_probe(const struct pci_device *dev) {
                     g_pci->bus, g_pci->device, g_pci->function,
                     g_nam, g_nabm, g_pci->irq_msix ? "MSI-X" : "MSI",
                     g_msi_vector);
-    else
+    else if (pci_intx_line(g_pci, ac97_irq) != IRQ_NONE)
         klog_printf("ac97: %02x:%02x.%u nam %#x nabm %#x irq %u\n",
                     g_pci->bus, g_pci->device, g_pci->function,
-                    g_nam, g_nabm, line);
+                    g_nam, g_nabm, pci_intx_line(g_pci, ac97_irq));
+    else
+        klog_printf("ac97: %02x:%02x.%u nam %#x nabm %#x, irq once its pin is routed\n",
+                    g_pci->bus, g_pci->device, g_pci->function, g_nam, g_nabm);
     return 0;
 }
 
@@ -288,13 +283,7 @@ static void ac97_remove(const struct pci_device *d) {
     sound_unregister(&ac97_dev);
 
     if (g_msi_vector) pci_msi_release(d, g_msi_vector);
-    else {
-        uint8_t line = pci_irq_line(d);
-        if (line != 0xFF && line && line < 16) {
-            irq_mask(line);
-            irq_unregister_handler(line, ac97_irq);
-        }
-    }
+    else pci_intx_release(d, ac97_irq);
     g_msi_vector = 0;
 
     // BUS MASTERING OFF before the frame goes back: the claim path

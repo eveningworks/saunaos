@@ -208,6 +208,14 @@ static void r8169_irq(uint64_t *regs) {
     reg_write16(REG_IMR, g_imr);
 }
 
+// The pin is live (pci_irq.c), in the probe or later from kacpid. The
+// sweep keeps running either way, as it does beside an MSI.
+static void r8169_intx_ready(const struct pci_device *pci, uint8_t line) {
+    (void)pci;
+    g_r.irq = line;
+    reg_write16(REG_IMR, g_imr);
+}
+
 static int r8169_transmit(struct net_device *dev, const void *frame, uint32_t len) {
     (void)dev;
     struct rl_desc *d = &g_r.tx[g_r.tx_cur];
@@ -401,20 +409,16 @@ static int r8169_probe(const struct pci_device *pci) {
                     ISR_LINKCHG | ISR_FOVW | ISR_SYSERR;
     g_imr = mask;
 
-    uint8_t line = pci_irq_line(pci);
     uint8_t vector = pci_msi_request(pci, r8169_irq);
     if (vector) {
         reg_write16(REG_IMR, mask);
         klog_printf("r8169: xid %x, on %s vector %u\n", xid,
                     pci->irq_msix ? "MSI-X" : "MSI", vector);
-    } else if (line != IRQ_NONE) {
-        g_r.irq = line;
-        irq_register_handler(line, r8169_irq);
-        irq_unmask(line);
-        reg_write16(REG_IMR, mask);
-        klog_printf("r8169: xid %x, on IRQ %u\n", xid, line);
     } else {
-        klog_printf("r8169: xid %x, no usable interrupt -- receiving by poll\n", xid);
+        int intx = pci_intx_request(pci, r8169_irq, r8169_intx_ready);
+        if (intx > 0) klog_printf("r8169: xid %x, on IRQ %u\n", xid, g_r.irq);
+        else if (intx == 0) klog_printf("r8169: xid %x, IRQ once its pin is routed\n", xid);
+        else klog_printf("r8169: xid %x, no usable interrupt -- receiving by poll\n", xid);
     }
 
     g_dev.poll = r8169_rx_sweep;
@@ -439,7 +443,7 @@ static void r8169_remove(const struct pci_device *pci) {
     }
     g_present = 0;
     if (pci->irq_vector) pci_msi_release(pci, pci->irq_vector);
-    else if (g_r.irq) irq_unregister_handler(g_r.irq, r8169_irq);
+    else pci_intx_release(pci, r8169_irq);
     if (g_r.mmio) chip_reset();
     net_unregister(&g_dev);
     if (g_r.rx) pmm_free_contiguous((uint64_t)(uintptr_t)g_r.rx, 1);

@@ -17,6 +17,7 @@
 #include "pci_internal.h"
 #include "pci_driver.h"
 #include "irq.h"
+#include "spinlock.h"
 #include "netdev.h"
 #include "driver.h"
 #include "ktest.h"
@@ -108,8 +109,15 @@ EXPORT_SYMBOL(pci_enable_bus_master);
 EXPORT_SYMBOL(pci_command_update);
 EXPORT_SYMBOL(pci_msi_request);
 EXPORT_SYMBOL(pci_msi_release);
-EXPORT_SYMBOL(pci_irq_line);
+EXPORT_SYMBOL(pci_intx_request);
+EXPORT_SYMBOL(pci_intx_release);
+EXPORT_SYMBOL(pci_intx_line);
 EXPORT_SYMBOL(pci_probe_decline);
+
+// --- spinlock.h --------------------------------------------------------
+// A lock the driver's interrupt handler takes too (e1000's receive drain).
+EXPORT_SYMBOL(spin_lock_irqsave);
+EXPORT_SYMBOL(spin_unlock_irqrestore);
 
 // --- irq.h -------------------------------------------------------------
 EXPORT_SYMBOL(irq_register_handler);

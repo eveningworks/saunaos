@@ -11,13 +11,15 @@
 // and uACPI's uacpi_enter_sleep_state() turns interrupts off itself.
 //
 // acpi_poweroff()'s ladder stays the fallback: for a namespace that is
-// not READY, a `_PTS` that failed, an `acpimode=` experiment (they are
-// the ladder's), and a sleep write that returned.
+// not READY, an `acpimode=` experiment (they are the ladder's), and a
+// sleep write that returned -- with the sleep types uACPI read, so the
+// `_S5_` byte scan is the source only when there is no namespace.
 #include <uacpi/uacpi.h>
 #include <uacpi/event.h>
 #include <uacpi/namespace.h>
 #include <uacpi/sleep.h>
 #include <uacpi/status.h>
+#include <uacpi/types.h>
 
 #include "acpi.h"
 #include "acpi_internal.h"
@@ -63,6 +65,35 @@ void acpi_uacpi_give_back_power_button(void) {
     g_button = 0;
 }
 
+static int s5_element(uacpi_object_array *a, uacpi_size i, uint64_t *out) {
+    return i < a->count && uacpi_object_get_integer(a->objects[i], out) == UACPI_STATUS_OK;
+}
+
+// `\_S5`'s two sleep types, evaluated, over the byte scan's: from here on
+// the ladder writes the firmware's own answer too. A one-element package
+// carries both (ACPICA reads it so). The scan's stays if this fails.
+static void read_s5_types(void) {
+    uacpi_object *obj = 0;
+    uacpi_object_array a = { 0 };
+    uint64_t ta = 0, tb = 0;
+    int ok = uacpi_eval_typed(UACPI_NULL, "\\_S5", UACPI_NULL, UACPI_OBJECT_PACKAGE_BIT, &obj) ==
+                 UACPI_STATUS_OK &&
+             uacpi_object_get_package(obj, &a) == UACPI_STATUS_OK && s5_element(&a, 0, &ta);
+    if (ok && !s5_element(&a, 1, &tb)) tb = ta;
+    if (obj) uacpi_object_unref(obj);
+    if (!ok) {
+        klog_write("uacpi: \\_S5 would not evaluate to a package -- the byte scan's types stay\n");
+        return;
+    }
+    struct acpi_state *s = acpi_state_mut();
+    if ((s->flags & ACPI_F_S5) && (s->slp_typ_a != (ta & 7) || s->slp_typ_b != (tb & 7)))
+        klog_printf("uacpi: \\_S5 is %d/%d where the byte scan read %d/%d -- the firmware's wins\n",
+                    (int)(ta & 7), (int)(tb & 7), (int)s->slp_typ_a, (int)s->slp_typ_b);
+    s->slp_typ_a = (uint8_t)(ta & 7);
+    s->slp_typ_b = (uint8_t)(tb & 7);
+    __atomic_or_fetch(&s->flags, ACPI_F_S5, __ATOMIC_RELEASE);
+}
+
 // Decided once the namespace is up, so `acpi` can say which S5 runs: a
 // `\_S5` to read the sleep types from, and no `acpimode=` experiment.
 void acpi_uacpi_decide_s5(void) {
@@ -71,6 +102,7 @@ void acpi_uacpi_decide_s5(void) {
         klog_write("uacpi: no \\_S5 in the namespace -- S5 stays the ladder's\n");
         return;
     }
+    if (!acpi_uacpi_is_inline()) read_s5_types();
     if (acpi_mode_word("poweroff") || acpi_mode_word("never")) {
         klog_write("uacpi: S5 left to the ladder for an acpimode= experiment\n");
         return;
@@ -90,14 +122,8 @@ void acpi_uacpi_poweroff(void) {
     if (!(s->flags & ACPI_F_S5_UACPI)) return;
     uacpi_status st = uacpi_prepare_for_sleep_state(UACPI_SLEEP_STATE_S5);
     if (st != UACPI_STATUS_OK) {
-        if (s->flags & ACPI_F_S5) {
-            klog_printf("uacpi: _PTS(5) failed: %s -- the ladder's S5 instead\n",
-                        uacpi_status_to_string(st));
-            return;
-        }
-        // No byte-scan _S5_ to fall back on: S5 anyway, as Linux goes on
-        // past a failed _PTS. uACPI refuses the write itself if it never
-        // read \_S5's types.
+        // S5 anyway, as Linux goes on past a failed _PTS. uACPI refuses
+        // the write itself if it never read \_S5's types.
         klog_printf("uacpi: _PTS(5) failed: %s -- S5 through uACPI anyway\n",
                     uacpi_status_to_string(st));
     } else {

@@ -585,6 +585,25 @@ static int decline_hc(struct xhci_hc *hc, const struct pci_device *d, const char
     return pci_probe_decline(d, "%s", why);
 }
 
+// The interrupter armed: how the controller signals is already decided.
+static void arm_interrupter(struct xhci_hc *hc) {
+    mw32(hc->rt, XHCI_IR0 + XHCI_IMAN, mr32(hc->rt, XHCI_IR0 + XHCI_IMAN) | XHCI_IMAN_IE);
+    mw32(hc->op, XHCI_USBCMD, mr32(hc->op, XHCI_USBCMD) | XHCI_CMD_INTE);
+}
+
+// The pin is live (pci_irq.c) -- at once, or later from kacpid while the
+// poll serves the controller. One handler asks every controller, and
+// registering it for a second one on the same line is a no-op.
+static void xhci_intx_ready(const struct pci_device *d, uint8_t line) {
+    for (unsigned i = 0; i < g_nxhci; i++) {
+        struct xhci_hc *hc = g_xhcis[i];
+        if (hc->pci != d) continue;
+        arm_interrupter(hc);
+        __atomic_store_n(&hc->irq, line, __ATOMIC_RELEASE);
+        hc->source.irq = line;   // what lsdev reports
+    }
+}
+
 static int usb_probe(const struct pci_device *d) {
     BOOT_REQUIRE(BOOT_SUB_PCI);
     BOOT_REQUIRE(BOOT_SUB_PMM);
@@ -744,25 +763,11 @@ static int usb_probe(const struct pci_device *d) {
     // both mean the pin, exactly as before.
     if (!publish_hc(hc)) return decline_hc(hc, d, "no memory for the controller list");
 
-    uint8_t line = pci_irq_line(d);
     hc->msi_vector = pci_msi_request(d, xhci_irq_handler);
     hc->msix = d->irq_msix;
-
-    if (hc->msi_vector) {
-        hc->irq = 0;   // nothing on a line any more
-    } else if (line == IRQ_NONE) {
-        klog_printf("usb: no usable INTx line (pin reports %u) -- polling\n", line);
-        hc->irq = 0;
-    } else {
-        hc->irq = line;
-    }
+    hc->irq = 0;   // the pin, if any, is requested once the controller runs
 
     hc->present = 1;
-    // A SECOND CONTROLLER ON THE SAME LINE IS NOT REGISTERED TWICE: the
-    // one handler already asks every controller.
-    int line_taken = 0;
-    for (unsigned i = 0; i < hc->index; i++) line_taken |= g_xhcis[i]->irq == hc->irq;
-    if (hc->irq && !line_taken) irq_register_handler(hc->irq, xhci_irq_handler);
 
     hc->source.name = "usb-xhci";
     hc->source.caps = 0;              // the controller reports no events itself
@@ -794,22 +799,17 @@ static int usb_probe(const struct pci_device *d) {
     // only how the controller signals. pci_msi_enable() has already
     // disabled the pin for the MSI case, which is why the INTx clear
     // below belongs to the line case alone.
-    if (hc->irq || hc->msi_vector) {
-        mw32(hc->rt, XHCI_IR0 + XHCI_IMAN,
-             mr32(hc->rt, XHCI_IR0 + XHCI_IMAN) | XHCI_IMAN_IE);
-        mw32(hc->op, XHCI_USBCMD, mr32(hc->op, XHCI_USBCMD) | XHCI_CMD_INTE);
-    }
-    if (hc->irq) {
-        pci_command_update(d, 0, PCI_CMD_INTX_DISABLE);   // the commit point
-        pic_clear_mask(hc->irq);
-    }
+    int intx = 0;
+    if (hc->msi_vector) arm_interrupter(hc);
+    else intx = pci_intx_request(d, xhci_irq_handler, xhci_intx_ready);   // the commit point
 
     if (hc->msi_vector)
         klog_printf("usb: running, %s on vector %u\n",
                     hc->msix ? "MSI-X" : "MSI", hc->msi_vector);
     else
         klog_printf("usb: running, %s\n",
-                    hc->irq ? "interrupt-driven" : "polled");
+                    intx > 0 ? "interrupt-driven" : intx == 0 ? "polled until its pin is routed"
+                    : "polled (no usable INTx line)");
 
     xhci_log_socket_map(hc);
     if (hc->index == 0) usb_query_init();

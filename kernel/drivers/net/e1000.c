@@ -23,6 +23,7 @@
 #include "irq.h"
 #include "pic.h"
 #include "klog.h"
+#include "spinlock.h"
 #include "kfmt.h"   // klog_printf
 #include "string.h"
 #include "errno.h"
@@ -90,8 +91,14 @@ static int read_mac(uint8_t mac[NET_MAC_LEN]) {
     return 1;
 }
 
+// ONE DRAINER AT A TIME: a poll in flight on another core when the pin
+// goes live (e1000_intx_ready()) would otherwise race the first
+// interrupt over one head index. irqsave, since the handler takes it too.
+static struct spinlock g_rx_lock;
+
 static void drain_rx(struct net_device *dev) {
     struct e1000 *e = &g_e1000;
+    uint64_t f = spin_lock_irqsave(&g_rx_lock);
     for (;;) {
         struct rx_desc *d = &e->rx[e->rx_cur];
         if (!(d->status & RX_STATUS_DD)) break;
@@ -110,6 +117,7 @@ static void drain_rx(struct net_device *dev) {
         e->rx_cur = (e->rx_cur + 1) % RX_DESCS;
         reg_write(REG_RDT, prev);   // hand this descriptor back to the device
     }
+    spin_unlock_irqrestore(&g_rx_lock, f);
 }
 
 static void e1000_irq(uint64_t *regs) {
@@ -146,6 +154,15 @@ static int e1000_transmit(struct net_device *dev, const void *frame, uint32_t le
 // No interrupt line means the frames still have to be collected, so
 // the core polls. Registered as net_device.poll only in that case.
 static void e1000_poll(struct net_device *dev) { drain_rx(dev); }
+
+// The pin is live (pci_irq.c), perhaps after the probe: the poll stops
+// and the device's mask opens; g_rx_lock covers a poll still draining.
+static void e1000_intx_ready(const struct pci_device *pci, uint8_t line) {
+    (void)pci;
+    g_dev.poll = 0;
+    g_e1000.irq = line;
+    reg_write(REG_IMS, ICR_RXT0 | ICR_RXDMT0 | ICR_RXO);
+}
 
 static int g_probed;
 static const struct pci_match e1000_matches[] = { PCI_MATCH_ID(E1000_VENDOR, E1000_DEV_82540EM) };
@@ -258,28 +275,26 @@ static int e1000_probe(const struct pci_device *pci) {
     // QEMU's 82540EM advertises neither capability -- so does Linux's
     // `e1000` driver, which is INTx-only for the same parts; MSI-X
     // arrived with e1000e, which this driver does not match.
-    uint8_t line = pci_irq_line(pci);
+    // A pin routed later (QEMU's case: the pin is all it has) polls
+    // until then; e1000_intx_ready() ends the poll.
     g_msi_vector = pci_msi_request(pci, e1000_irq);
+    int intx = 0;
     if (g_msi_vector) {
         reg_write(REG_IMS, ICR_RXT0 | ICR_RXDMT0 | ICR_RXO);
         klog_printf("e1000: on %s vector %u\n",
                     pci->irq_msix ? "MSI-X" : "MSI", g_msi_vector);
-    } else if (line != IRQ_NONE) {
-        g_e1000.irq = line;
-        irq_register_handler(line, e1000_irq);
-        irq_unmask(line);
-        reg_write(REG_IMS, ICR_RXT0 | ICR_RXDMT0 | ICR_RXO);
     } else {
         g_dev.poll = e1000_poll;
         g_dev.poll_ms = 10;
-        klog_write("e1000: no usable interrupt line -- receiving by poll\n");
+        intx = pci_intx_request(pci, e1000_irq, e1000_intx_ready);
+        if (intx < 0) klog_write("e1000: no usable interrupt line -- receiving by poll\n");
     }
 
     if (!net_register(&g_dev)) {
         g_present = 0;
         reg_write(REG_IMC, 0xFFFFFFFFu);
         if (g_msi_vector) pci_msi_release(pci, g_msi_vector);
-        else if (g_e1000.irq) { irq_mask(g_e1000.irq); irq_unregister_handler(g_e1000.irq, e1000_irq); }
+        else if (intx >= 0) pci_intx_release(pci, e1000_irq);
         g_msi_vector = 0;
         g_e1000.irq = 0;
         return pci_probe_decline(pci, "the network core has no room for another card");
@@ -303,7 +318,7 @@ static void e1000_remove(const struct pci_device *pci) {
     }
     g_present = 0;
     if (g_msi_vector) { pci_msi_release(pci, g_msi_vector); g_msi_vector = 0; }
-    else if (e->irq) irq_unregister_handler(e->irq, e1000_irq);
+    else pci_intx_release(pci, e1000_irq);   // queued or attached alike
     net_unregister(&g_dev);
     if (e->rx) pmm_free_contiguous((uint64_t)(uintptr_t)e->rx, 1);
     if (e->tx) pmm_free_contiguous((uint64_t)(uintptr_t)e->tx, 1);

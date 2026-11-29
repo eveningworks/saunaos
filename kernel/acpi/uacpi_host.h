@@ -64,6 +64,12 @@ void acpi_thermal_reset(void);
 void acpi_wake_probe(void);
 void acpi_wake_reset(void);
 
+// PCI interrupt routing (uacpi_prt.c): \_PIC(1) told, then pci_irq.c
+// told it may ask -- after namespace init, not in the KTEST's instance;
+// forgotten after a teardown.
+void acpi_uacpi_route_pci(void);
+void acpi_uacpi_route_reset(void);
+
 // Every node whose type is in `type_mask` (UACPI_OBJECT_*_BIT), in
 // namespace order: uacpi_namespace_node pointers, in an array the caller
 // kfree()s; *n its length (0 and a null array for none, or no memory).

@@ -134,7 +134,8 @@ struct acpi_state {
     uint8_t  acpi_disable; // ...and to leave it, handing the events back to the firmware
     uint16_t sci_int;      // the SCI's ISA IRQ (or GSI); 9 on every PC seen so far
     uint32_t pwrbtn_presses; // power-button events taken since boot
-    uint8_t  slp_typ_a;    // from `_S5_`; meaningless unless ACPI_F_S5
+    uint8_t  slp_typ_a;    // `\_S5` as uACPI evaluates it once the namespace is up,
+                           // the byte scan's before; meaningless unless ACPI_F_S5
     uint8_t  slp_typ_b;
     uint8_t  reset_value;
 
@@ -249,10 +250,24 @@ struct acpi_uacpi_info {
     uint64_t load_us;        // initialize + load + namespace init
 };
 
+// The GSI for `pin` (0 = INTA) of `dev` on `bus` from the firmware's
+// `_PRT`, EVALUATED (uacpi_prt.c), with its trigger and polarity. 0 on
+// success; -ENOENT for no entry anywhere up the bridges; -EIO for a
+// method that failed; -ENODEV before kacpid has said it may be asked
+// (pci_intx_routing_known()). May run AML: never under a spinlock.
+int acpi_pci_route(uint8_t bus, uint8_t dev, uint8_t pin,
+                   uint32_t *gsi, int *level, int *low);
+
 // 0 when the boot said `acpi=noaml` -- read before kacpid starts, too.
 int  acpi_uacpi_wanted(void);
 void acpi_uacpi_start(void);
 void acpi_uacpi_info(struct acpi_uacpi_info *out);
+// Every namespace node, indented by depth, with its type, through `out`
+// (one line each) -- the debug console's `aml`, which passes klog_write:
+// serial_backpressure_test.py relies on it being kernel-log output, and
+// a laptop's thousands of lines push older boot lines out of the ring,
+// as the walk's dump did. A line saying so when not READY.
+void acpi_uacpi_dump(void (*out)(const char *));
 
 // The embedded controller on uACPI (uacpi_ec.c, stage 4b). `via` 0 is
 // none found, or no interpreter.
@@ -332,6 +347,16 @@ void acpi_query_init(void);
 // both types on success, 0 when the object is absent or encoded in a
 // way this does not decode.
 int acpi_scan_s5(const uint8_t *aml, uint32_t len, uint8_t *out_a, uint8_t *out_b);
+
+// 1 when `aml` declares `Name (_HID, EisaId ("PNP0C09"))` or its string
+// form -- an embedded controller -- by the same kind of byte scan. For
+// `acpi=noaml`, which has no namespace to ask (acpi_sci.c).
+int acpi_scan_ec_hid(const uint8_t *aml, uint32_t len);
+// The same over the DSDT and every SSDT.
+int acpi_tables_declare_ec(void);
+// The `_S5_` byte scan over the DSDT and every SSDT, writing nothing --
+// what acpi_fadt_init() read before the namespace replaced it.
+int acpi_tables_scan_s5(uint8_t *a, uint8_t *b);
 
 // Sums `len` bytes; an ACPI structure is valid when this is 0.
 uint8_t acpi_checksum(const void *p, uint32_t len);

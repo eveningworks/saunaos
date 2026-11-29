@@ -74,7 +74,7 @@ void pci_init(void);
 int pci_device_count(void);
 
 // The PCI-to-PCI bridge whose secondary bus is `bus`, or NULL -- what a
-// device's interrupt routing climbs through (kernel/acpi/acpi_prt.c).
+// device's interrupt routing climbs through (kernel/acpi/uacpi_prt.c).
 const struct pci_device *pci_bridge_for_bus(uint8_t bus);
 
 // The Nth recorded device (0-indexed, N < pci_device_count()). Returns

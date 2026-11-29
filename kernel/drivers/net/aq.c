@@ -684,6 +684,13 @@ static void aq_irq(uint64_t *regs) {
     wr(AQ_INTR_MASK_REG, g_aq.imask);
 }
 
+// The pin is live (pci_irq.c); the sweep runs on regardless.
+static void aq_intx_ready(const struct pci_device *pci, uint8_t line) {
+    (void)pci;
+    g_aq.irq = line;
+    wr(AQ_INTR_MASK_REG, g_aq.imask);
+}
+
 // The completion is the hardware's head pointer: everything before it
 // has gone, so there is no transmit interrupt and no reap pass.
 static int aq_transmit(struct net_device *dev, const void *frame, uint32_t len) {
@@ -843,14 +850,8 @@ static int aq_probe(const struct pci_device *pci) {
     // The vector first: the interrupt block's MODE follows what we got.
     wr(AQ_INTR_MASK_CLR_REG, 0xFFFFFFFFu);
     uint32_t mode = AQ_INTR_CTRL_IRQMODE_LEGACY;
-    uint8_t line = pci_irq_line(pci);
     uint8_t vector = pci_msi_request(pci, aq_irq);
-    if (vector) {
-        mode = pci->irq_msix ? AQ_INTR_CTRL_IRQMODE_MSIX : AQ_INTR_CTRL_IRQMODE_MSI;
-    } else if (line != IRQ_NONE) {
-        g_aq.irq = line;
-        irq_register_handler(line, aq_irq);
-    }
+    if (vector) mode = pci->irq_msix ? AQ_INTR_CTRL_IRQMODE_MSIX : AQ_INTR_CTRL_IRQMODE_MSI;
 
     // --- hardware init (the BSDs' aq_hw_init) ---
     if (!g_aq.a2) {
@@ -912,8 +913,10 @@ static int aq_probe(const struct pci_device *pci) {
     g_present = 1;
     g_aq.imask = (1u << IRQ_RX) | (1u << IRQ_LINK);
     wr(AQ_INTR_STATUS_CLR_REG, 0xFFFFFFFFu);
-    if (vector || g_aq.irq) wr(AQ_INTR_MASK_REG, g_aq.imask);
-    if (g_aq.irq) irq_unmask(g_aq.irq);
+    // The pin is requested HERE, at the commit point, since a live one
+    // is unmasked at once (pci_intx_request()).
+    if (vector) wr(AQ_INTR_MASK_REG, g_aq.imask);
+    else pci_intx_request(pci, aq_irq, aq_intx_ready);
     set_field(TPB_TX_BUF_REG, TPB_TX_BUF_EN, 1);
     set_field(RPB_RPF_RX_REG, RPB_RPF_RX_BUF_EN, 1);
 
@@ -942,7 +945,7 @@ static void aq_remove(const struct pci_device *pci) {
     }
     g_present = 0;
     if (pci->irq_vector) pci_msi_release(pci, pci->irq_vector);
-    else if (g_aq.irq) irq_unregister_handler(g_aq.irq, aq_irq);
+    else pci_intx_release(pci, aq_irq);
     if (g_aq.mmio && g_dev.transmit) {
         set_field(RPB_RPF_RX_REG, RPB_RPF_RX_BUF_EN, 0);
         set_field(TPB_TX_BUF_REG, TPB_TX_BUF_EN, 0);

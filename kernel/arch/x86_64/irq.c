@@ -61,6 +61,10 @@ void irq_unregister_handler(uint8_t irq, irq_handler_fn handler) {
     }
 }
 
+int irq_has_handlers(uint8_t irq) {
+    return irq < IRQ_MAX && handlers[irq][0] != 0;
+}
+
 uint8_t irq_vector(uint8_t irq) {
     return irq < 16 ? (uint8_t)(32 + irq) : (uint8_t)(64 + (irq - 16));
 }

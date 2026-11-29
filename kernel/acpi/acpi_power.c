@@ -175,36 +175,69 @@ int acpi_scan_s5(const uint8_t *aml, uint32_t len, uint8_t *out_a, uint8_t *out_
     return 0;
 }
 
+// `_HID` behind a NameOp, then EisaId("PNP0C09") as the DWord AML packs
+// it (0x41D00C09, little-endian) or the string "PNP0C09".
+int acpi_scan_ec_hid(const uint8_t *aml, uint32_t len) {
+    static const uint8_t eisa[] = { 0x0C, 0x41, 0xD0, 0x0C, 0x09 };
+    static const uint8_t str[] = { 0x0D, 'P', 'N', 'P', '0', 'C', '0', '9', 0 };
+    if (!aml) return 0;
+    for (uint32_t i = 1; i + 4 <= len; i++) {
+        if (aml[i - 1] != 0x08 || k_memcmp(aml + i, "_HID", 4) != 0) continue;
+        uint32_t p = i + 4, left = len - p;
+        if ((left >= sizeof eisa && k_memcmp(aml + p, eisa, sizeof eisa) == 0) ||
+            (left >= sizeof str && k_memcmp(aml + p, str, sizeof str) == 0))
+            return 1;
+    }
+    return 0;
+}
+
+int acpi_tables_declare_ec(void) {
+    const struct acpi_state *s = acpi_get_state();
+    if (s->dsdt_phys) {
+        const struct acpi_sdt_header *h = acpi_phys(s->dsdt_phys);
+        if (acpi_scan_ec_hid((const uint8_t *)h + sizeof *h, h->length - (uint32_t)sizeof *h))
+            return 1;
+    }
+    for (int i = 0; i < acpi_table_count(); i++) {
+        const struct acpi_sdt_header *h = acpi_table_at(i);
+        if (k_memcmp(h->signature, "SSDT", 4) != 0 || h->length <= sizeof *h) continue;
+        if (acpi_scan_ec_hid((const uint8_t *)h + sizeof *h, h->length - (uint32_t)sizeof *h))
+            return 1;
+    }
+    return 0;
+}
+
 // The DSDT first, then every SSDT: firmware is allowed to define `_S5_`
 // in either, and some does.
+int acpi_tables_scan_s5(uint8_t *a, uint8_t *b) {
+    const struct acpi_state *s = acpi_state_mut();   // ungated: acpi_fadt_init() calls it
+    if (s->dsdt_phys) {
+        const struct acpi_sdt_header *h = acpi_phys(s->dsdt_phys);
+        if (acpi_scan_s5((const uint8_t *)h + sizeof *h, h->length - (uint32_t)sizeof *h, a, b))
+            return 1;
+    }
+    for (int i = 0; i < acpi_table_count(); i++) {
+        const struct acpi_sdt_header *h = acpi_table_at(i);
+        if (k_memcmp(h->signature, "SSDT", 4) != 0 || h->length <= sizeof *h) continue;
+        if (acpi_scan_s5((const uint8_t *)h + sizeof *h, h->length - (uint32_t)sizeof *h, a, b))
+            return 1;
+    }
+    return 0;
+}
+
+// THE BYTE SCAN IS THE SLEEP TYPES' SOURCE ONLY UNTIL THE NAMESPACE IS
+// UP: acpi_uacpi_decide_s5() then writes `\_S5` as uACPI evaluates it
+// over these, so with the interpreter every S5 path -- the ladder's too
+// -- uses the firmware's own answer. `acpi=noaml` keeps these.
 static void find_s5(struct acpi_state *s) {
     uint64_t dsdt = fadt_u64(FADT_X_DSDT);
     if (!acpi_phys_readable(dsdt, sizeof(struct acpi_sdt_header)))
         dsdt = fadt_u32(FADT_DSDT);
     if (acpi_phys_readable(dsdt, sizeof(struct acpi_sdt_header))) {
         const struct acpi_sdt_header *h = acpi_phys(dsdt);
-        if (h->length > sizeof *h && acpi_phys_readable(dsdt, h->length)) {
-            s->dsdt_phys = dsdt;
-            if (acpi_scan_s5((const uint8_t *)h + sizeof *h,
-                             h->length - (uint32_t)sizeof *h,
-                             &s->slp_typ_a, &s->slp_typ_b)) {
-                s->flags |= ACPI_F_S5;
-                return;
-            }
-        }
+        if (h->length > sizeof *h && acpi_phys_readable(dsdt, h->length)) s->dsdt_phys = dsdt;
     }
-
-    for (int i = 0; i < acpi_table_count(); i++) {
-        const struct acpi_sdt_header *h = acpi_table_at(i);
-        if (k_memcmp(h->signature, "SSDT", 4) != 0) continue;
-        if (h->length <= sizeof *h) continue;
-        if (acpi_scan_s5((const uint8_t *)h + sizeof *h,
-                         h->length - (uint32_t)sizeof *h,
-                         &s->slp_typ_a, &s->slp_typ_b)) {
-            s->flags |= ACPI_F_S5;
-            return;
-        }
-    }
+    if (acpi_tables_scan_s5(&s->slp_typ_a, &s->slp_typ_b)) s->flags |= ACPI_F_S5;
 }
 
 void acpi_fadt_init(void) {

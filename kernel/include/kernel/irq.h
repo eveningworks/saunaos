@@ -44,10 +44,10 @@ void irq_register_handler(uint8_t irq, irq_handler_fn handler);
 //
 // A line is 0-15 for an ISA IRQ (translated to its I/O APIC input by
 // the MADT's overrides when that controller is live) or 16-23 for a
-// GSI a PCI device's `_PRT` entry named (pci_irq_line()). irq_unmask()
+// GSI a PCI device's `_PRT` entry named (pci_intx_request()). irq_unmask()
 // programs whichever controller owns the machine; on the 8259 a GSI
 // above 15 does not exist and is refused with -ENODEV, which
-// pci_irq_line() already accounts for. Linux's irq_chip, in one call.
+// pci_irq.c already accounts for. Linux's irq_chip, in one call.
 #define IRQ_MAX 24
 #define IRQ_NONE 0xFF
 int  irq_unmask(uint8_t irq);
@@ -69,6 +69,8 @@ int  irq_on_ioapic(void);
 // The inverse, for a driver that is going away (a module unloading).
 // Closes the gap so the chain stays contiguous; unknown is a no-op.
 void irq_unregister_handler(uint8_t irq, irq_handler_fn handler);
+// 1 while any handler is registered on `irq` -- a line to keep open.
+int irq_has_handlers(uint8_t irq);
 
 // Called by idt.c's isr_dispatch() for every hardware-IRQ vector
 // (32-47, i.e. `irq` in 0-15): looks up and calls whatever's

@@ -37,6 +37,7 @@
 #include "klog.h"
 #include "kfmt.h"
 #include "string.h"
+#include "errno.h"
 #include "driver.h" // DRIVER_DECLARE -- `lsdrv`
 
 DRIVER_DECLARE("nvme", "block", "NVM Express SSD");
@@ -223,6 +224,12 @@ static void irq_handler(uint64_t *regs) {
     if (!n) return;
     if (!g_msi_vector) g_irqs++;
     scheduler_wake(&g_chan, 0);   // interrupt-safe, by contract
+}
+
+// The pin is live (pci_irq.c): waits sleep from the next one on.
+static void nvme_intx_ready(const struct pci_device *dev, uint8_t line) {
+    (void)dev;
+    __atomic_store_n(&g_irq, line, __ATOMIC_RELEASE);
 }
 
 // ---- waiting ------------------------------------------------------------
@@ -517,24 +524,18 @@ static int nvme_probe(const struct pci_device *dev) {
     scan_namespaces(nn);
 
     // THE COMMIT POINT: everything the handler touches exists. MSI-X
-    // first (pci_msi_request() tries it, then MSI), else the pin, else
-    // every wait polls.
+    // first (pci_msi_request() tries it, then MSI), else the pin --
+    // which may come later, from kacpid -- and every wait polls until
+    // one of them is live.
     g_msi_vector = pci_msi_request(dev, irq_handler);
-    if (!g_msi_vector) {
-        uint8_t line = pci_irq_line(dev);
-        if (line != IRQ_NONE) {
-            g_irq = line;
-            irq_register_handler(g_irq, irq_handler);
-            pci_command_update(dev, 0, PCI_CMD_INTX_DISABLE);
-            irq_unmask(g_irq);
-        }
-    }
+    int intx = g_msi_vector ? -ENODEV : pci_intx_request(dev, irq_handler, nvme_intx_ready);
 
     klog_printf("nvme: \"%s\", NVMe %u.%u, %d namespace%s, %u KiB/transfer, flush %s, trim %s, %s\n",
                 g_model, vs >> 16, (vs >> 8) & 0xFF, g_ns_count, g_ns_count == 1 ? "" : "s",
                 g_max_bytes / 1024, g_vwc ? "yes" : "no (no volatile cache)",
                 g_dsm ? "yes" : "no",
-                g_msi_vector ? (dev->irq_msix ? "MSI-X" : "MSI") : g_irq ? "INTx" : "polled");
+                g_msi_vector ? (dev->irq_msix ? "MSI-X" : "MSI") : intx > 0 ? "INTx"
+                : intx == 0 ? "polled until its INTx is routed" : "polled");
     return 0;
 }
 

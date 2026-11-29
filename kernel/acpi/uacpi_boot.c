@@ -7,8 +7,10 @@
 // uACPI allocates on every step and waits on semaphores, and AML may
 // Sleep(). Linux brings ACPICA's tables up early and its interpreter at
 // a later initcall, then hands deferred work to the kacpid workqueue;
-// this is that shape. Boot does not wait: nothing consumes the
-// namespace yet, and a later consumer (stage 4d's _PRT) waits on READY.
+// this is that shape. Boot does not wait: the one consumer the probes
+// had, PCI's INTx routing, is queued until the namespace is up
+// (pci_irq.c), and pci_intx_routing_known() is said on EVERY way out --
+// up, failed, or never started -- or a queued pin would wait forever.
 //
 // THE TRAP: a kernel thread runs on core 0 with interrupts OFF and is
 // never preempted, so a step holds that core until it ends -- tens of
@@ -30,6 +32,7 @@
 #include "kfmt.h"
 #include "kthread.h"
 #include "multiboot.h"
+#include "pci_internal.h"   // pci_intx_routing_known()
 #include "scheduler.h"   // scheduler_current_pid()
 #include "string.h"
 #include "uacpi_host.h"
@@ -75,6 +78,32 @@ void **acpi_uacpi_nodes(uint32_t type_mask, int *n) {
     return l.nodes;
 }
 
+static uacpi_iteration_decision dump_node(void *user, uacpi_namespace_node *node, uacpi_u32 depth) {
+    void (*out)(const char *) = (void (*)(const char *))user;
+    static const char pad[] = "                                ";   // 16 levels
+    uacpi_object_type t = UACPI_OBJECT_UNINITIALIZED;
+    uacpi_namespace_node_type(node, &t);
+    uint32_t indent = depth * 2 < sizeof pad - 1 ? depth * 2 : (uint32_t)sizeof pad - 1;
+    char line[96];
+    k_snprintf(line, sizeof line, "%s%.4s %s\n", pad + (sizeof pad - 1 - indent),
+               uacpi_namespace_node_name(node).text, uacpi_object_type_to_string(t));
+    out(line);
+    return UACPI_ITERATION_DECISION_CONTINUE;
+}
+
+void acpi_uacpi_dump(void (*out)(const char *)) {
+    char line[96];
+    if (__atomic_load_n(&g_info.state, __ATOMIC_ACQUIRE) != ACPI_UACPI_READY) {
+        out("aml: no namespace -- the interpreter is not up (acpi=noaml, or it failed)\n");
+        return;
+    }
+    uacpi_namespace_for_each_child(uacpi_namespace_root(), dump_node, UACPI_NULL,
+                                   UACPI_OBJECT_ANY_BIT, UACPI_MAX_DEPTH_ANY, (void *)out);
+    k_snprintf(line, sizeof line, "aml: %u nodes, %u devices\n",
+               (unsigned)g_info.nodes, (unsigned)g_info.devices);
+    out(line);
+}
+
 // Let whatever else is ready on this core run. A no-op where nothing
 // can park (the KTEST's inline instance).
 static void core_yield(void) {
@@ -91,13 +120,15 @@ static int fail(const char *step, uacpi_status st) {
     acpi_ec_reset();   // an ECDT handler may be in; nothing serves it now
     acpi_sci_rearm();
     acpi_sci_ec_unserved("the AML interpreter failed");
+    if (!g_inline) pci_intx_routing_known(0);
     return 0;
 }
 
 // initialize -> load (every DSDT/SSDT's top-level code; installs the
 // GPE blocks, holds the SCI) -> the ECDT's embedded controller -> namespace
 // init (_STA, _INI, _REG) -> the EC device and its GPE (uacpi_ec.c) ->
-// the power button (uacpi_power.c) -> the supplies, and (not for the
+// \_PIC(1) and PCI's INTx routing (uacpi_prt.c, not for the KTEST's
+// instance) -> the power button (uacpi_power.c) -> the supplies, and (not for the
 // KTEST's instance) the thermal zones and the wake set, whose end enables
 // the runtime GPEs (uacpi_wake.c).
 static int bring_up(void) {
@@ -113,6 +144,9 @@ static int bring_up(void) {
     st = uacpi_namespace_initialize();
     if (uacpi_unlikely_error(st)) return fail("namespace init", st);
     acpi_ec_probe_namespace();
+    // Linux's acpi_bus_init_irq(): after _INI, before anything asks.
+    // Not the KTEST's instance: its boot routed PCI without one.
+    if (!g_inline) acpi_uacpi_route_pci();
     acpi_uacpi_take_power_button();
     acpi_uacpi_decide_s5();
     acpi_supply_probe();
@@ -162,10 +196,12 @@ int acpi_uacpi_wanted(void) {
 void acpi_uacpi_start(void) {
     if (!acpi_uacpi_wanted()) {
         klog_write("uacpi: acpi=noaml -- no AML interpreter this boot\n");
+        pci_intx_routing_known(0);
         return;
     }
     if (!(acpi_get_state()->flags & ACPI_F_TABLES)) {
         klog_write("uacpi: this machine has no ACPI tables -- no AML interpreter\n");
+        pci_intx_routing_known(0);
         return;
     }
     __atomic_store_n(&g_info.state, ACPI_UACPI_LOADING, __ATOMIC_RELEASE);
@@ -173,6 +209,7 @@ void acpi_uacpi_start(void) {
         g_info.state = ACPI_UACPI_OFF;
         klog_write("uacpi: no slot for kacpid -- the interpreter is off for this boot\n");
         acpi_sci_ec_unserved("the AML interpreter could not start");
+        pci_intx_routing_known(0);
     }
 }
 
@@ -203,6 +240,7 @@ void acpi_uacpi_tear_down_inline(void) {
     acpi_supply_reset();
     acpi_thermal_reset();
     acpi_wake_reset();
+    acpi_uacpi_route_reset();
     acpi_ec_reset();
     uacpi_host_reset();
     k_memset(&g_info, 0, sizeof g_info);   // state back to OFF

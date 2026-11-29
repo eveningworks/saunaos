@@ -268,8 +268,19 @@ int dev_claim_irq_enable(int index, uint64_t pml4) {
     if (vec) {
         g_irq[slot].vector = vec;      // edge triggered: nothing to mask
     } else {
-        uint8_t line = pci_irq_line(d);
-        if (line == 0xFF || line == 0 || line >= 16) {
+        // Not yet known in the first moments of a boot, before kacpid
+        // has the namespace (tens of ms): the call waits, bounded.
+        uint8_t line;
+        int routed = pci_intx_route_wait(d, &line, 5000);
+        // The wait may have parked: the claim (and with it this slot)
+        // can have been dropped meanwhile, and the slot freed or reused.
+        if (dev_claim_check(index, pml4) != 0 || !g_irq[slot].used || g_irq[slot].index != index)
+            return -EACCES;
+        if (routed == -EAGAIN) {
+            g_irq[slot].used = 0;
+            return -EAGAIN;
+        }
+        if (line == IRQ_NONE || line == 0 || line >= 16) {
             g_irq[slot].used = 0;
             return -ENOTSUP;
         }

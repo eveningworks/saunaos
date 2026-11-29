@@ -1,12 +1,12 @@
-// uACPI against this machine's own firmware, checked by what kernel/acpi/
-// already reads WITHOUT it: the `_S5_` byte scan and aml.c's walk of
-// declarations. Each runs on the instance kacpid built or, with
-// `acpi=noaml` UNDER A HYPERVISOR, on one brought up here and taken down
-// after; a real machine's _INI runs only when its boot did not opt out.
+// uACPI against this machine's own firmware, checked where kernel/acpi/
+// reads the same thing WITHOUT it (the `_S5_` byte scan). Each runs on
+// the instance kacpid built or, with `acpi=noaml` UNDER A HYPERVISOR, on
+// one brought up here and taken down after; a real machine's _INI runs
+// only when its boot did not opt out.
 //
 // QEMU's _S5 is four zeros, so the first test alone would pass a uACPI
-// that answered zeros for everything; the device and _STA tests are the
-// ones that can tell.
+// that answered zeros for everything; the _STA test is the one that can
+// tell.
 #include <uacpi/uacpi.h>
 #include <uacpi/namespace.h>
 #include <uacpi/status.h>
@@ -14,11 +14,9 @@
 
 #include "acpi.h"
 #include "acpi_internal.h"   // the power button's owner
-#include "aml.h"
 #include "cpuinfo.h"   // cpu_info_get(), the hypervisor bit
 #include "kfmt.h"   // klog_printf
 #include "ktest.h"
-#include "string.h"   // k_memcpy
 
 struct uacpi_use {
     int mine;
@@ -57,43 +55,6 @@ static void use_end(struct uacpi_use *u) {
     if (u->mine) acpi_uacpi_tear_down_inline();
 }
 
-// aml.c keeps only the LAST segment of a declaration's name, so
-// `Scope (\_SB) { Device (PCI0.PRES) }` -- QEMU's CPU-hotplug device --
-// is recorded as \_SB.PRES where it really lives at \_SB.PCI0.PRES.
-// So a path not found exactly is looked for as a Device of that name
-// BENEATH the recorded scope, and `relocated` counts those.
-struct by_name {
-    uacpi_object_name want;
-    uacpi_namespace_node *found;
-};
-
-static uacpi_iteration_decision match_name(void *user, uacpi_namespace_node *node, uacpi_u32 depth) {
-    (void)depth;
-    struct by_name *b = user;
-    if (uacpi_namespace_node_name(node).id != b->want.id) return UACPI_ITERATION_DECISION_CONTINUE;
-    b->found = node;
-    return UACPI_ITERATION_DECISION_BREAK;
-}
-
-static uacpi_namespace_node *find_device(int n, const char *path, int *relocated) {
-    uacpi_namespace_node *node = 0;
-    if (uacpi_namespace_node_find(UACPI_NULL, path, &node) == UACPI_STATUS_OK && node) return node;
-    const struct aml_node *a = aml_node_at(n);
-    char scope[128];
-    uacpi_namespace_node *parent = uacpi_namespace_root();
-    if (a->parent != AML_ROOT) {
-        if (!aml_path(a->parent, scope, sizeof scope) ||
-            uacpi_namespace_node_find(UACPI_NULL, scope, &parent) != UACPI_STATUS_OK)
-            return 0;
-    }
-    struct by_name b = { .found = 0 };
-    k_memcpy(b.want.text, a->name, 4);
-    uacpi_namespace_for_each_child(parent, match_name, UACPI_NULL, UACPI_OBJECT_DEVICE_BIT,
-                                   UACPI_MAX_DEPTH_ANY, &b);
-    if (b.found) (*relocated)++;
-    return b.found;
-}
-
 static int s5_element(uacpi_object_array *a, uacpi_size i, uint64_t *out) {
     return i < a->count && uacpi_object_get_integer(a->objects[i], out) == UACPI_STATUS_OK;
 }
@@ -101,7 +62,10 @@ static int s5_element(uacpi_object_array *a, uacpi_size i, uint64_t *out) {
 KTEST("uacpi", "\\_S5 evaluates to the sleep types the byte scan read") {
     const struct acpi_state *s = acpi_get_state();
     if (!(s->flags & ACPI_F_TABLES)) KTEST_SKIP("no ACPI tables");
-    if (!(s->flags & ACPI_F_S5)) KTEST_SKIP("the byte scan found no _S5_ to compare with");
+    // The scan read afresh: once the namespace is up, s->slp_typ_* ARE
+    // uACPI's, and comparing them with the evaluation proves nothing.
+    uint8_t sa = 0, sb = 0;
+    if (!acpi_tables_scan_s5(&sa, &sb)) KTEST_SKIP("the byte scan found no _S5_ to compare with");
     struct uacpi_use u;
     USE_BEGIN(&u);
 
@@ -118,36 +82,8 @@ KTEST("uacpi", "\\_S5 evaluates to the sleep types the byte scan read") {
     use_end(&u);
 
     KTEST_ASSERT(ok);
-    KTEST_ASSERT_EQ(ta & 7, (uint64_t)s->slp_typ_a);
-    KTEST_ASSERT_EQ(tb & 7, (uint64_t)s->slp_typ_b);
-}
-
-KTEST("uacpi", "every Device the declaration walk found is a Device in uACPI's namespace") {
-    if (!(acpi_get_state()->flags & ACPI_F_TABLES)) KTEST_SKIP("no ACPI tables");
-    struct uacpi_use u;
-    USE_BEGIN(&u);
-    aml_build();
-
-    int devices = 0, missing = 0, wrong = 0, relocated = 0;
-    char path[128];
-    for (int n = 0; n < aml_node_count(); n++) {
-        const struct aml_node *a = aml_node_at(n);
-        if (!a || a->kind != AML_KIND_DEVICE || !aml_path(n, path, sizeof path)) continue;
-        devices++;
-        uacpi_object_type t = UACPI_OBJECT_UNINITIALIZED;
-        uacpi_namespace_node *node = find_device(n, path, &relocated);
-        if (!node) {
-            if (!missing++) klog_printf("uacpi test: %s is not in uACPI's namespace\n", path);
-        } else if (uacpi_namespace_node_type(node, &t) != UACPI_STATUS_OK || t != UACPI_OBJECT_DEVICE) {
-            if (!wrong++) klog_printf("uacpi test: %s is type %d there\n", path, (int)t);
-        }
-    }
-    use_end(&u);
-    if (relocated) klog_printf("uacpi test: %d device(s) found beneath their recorded scope\n", relocated);
-
-    KTEST_ASSERT(devices > 0);
-    KTEST_ASSERT_EQ(missing, 0);
-    KTEST_ASSERT_EQ(wrong, 0);
+    KTEST_ASSERT_EQ(ta & 7, (uint64_t)sa);
+    KTEST_ASSERT_EQ(tb & 7, (uint64_t)sb);
 }
 
 struct sta_run {

@@ -23,6 +23,7 @@
 // vector is the storm irq.c warns about, arriving on a line nobody is
 // listening to.
 #include "pci.h"
+#include "multiboot.h"   // multiboot_cmdline_has(), for msi=off
 #include "pci_internal.h"
 #include "lapic.h"
 #include "klog.h"
@@ -206,6 +207,9 @@ void pci_msix_disable(const struct pci_device *dev) {
 // armed; a device with neither capability hands it straight back.
 uint8_t pci_msi_request(const struct pci_device *dev, void (*handler)(uint64_t *regs)) {
     if (!dev || !handler) return 0;
+    // `msi=off`: every device on its pin, both APICs kept -- Linux's
+    // pci=nomsi, the bisect flag between `nomsi` and nothing.
+    if (multiboot_cmdline_has("msi=off")) return 0;
 
     uint8_t vector = lapic_alloc_vector(handler);
     if (!vector) return 0;

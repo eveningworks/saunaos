@@ -5,6 +5,7 @@
 #include "pci.h"
 #include "query_abi.h"  // QUERY_DEVEVENT_TEXT
 #include "dev_claim.h"  // struct dev_claim
+#include "irq.h"        // irq_handler_fn
 
 // PCI config space, for DRIVERS -- the half of pci.c that apps must not
 // have.
@@ -185,12 +186,48 @@ int pci_device_index(const struct pci_device *dev);
 
 // --- the INTx pin (kernel/drivers/pci/pci_irq.c) ---------------------------
 //
-// THE LINE A DRIVER SHOULD REGISTER FOR when it has no vector: the GSI
-// the firmware's `_PRT` names for this device's pin once the I/O APIC
+// The line is the GSI the firmware's `_PRT` names once the I/O APIC
 // delivers, else the `interrupt_line` the BIOS programmed for the 8259.
-// IRQ_NONE when there is nothing usable -- the driver's cue to poll.
-// Whatever it returns, irq_unmask() will accept; the trigger for a GSI
-// above 15 is already set.
-uint8_t pci_irq_line(const struct pci_device *dev);
+// **`_PRT` IS EVALUATED BY THE AML INTERPRETER, WHICH COMES UP AFTER THE
+// PROBES** (Linux's order), so the answer may not exist yet when a
+// driver asks -- the reason a driver REQUESTS its pin rather than
+// asking which line it is.
+
+
+// Called once the device's pin is live: the handler registered, INTx let
+// through in COMMAND, the line unmasked. The driver arms its OWN device
+// here (an interrupt mask register) and only then records `line`. Runs
+// in the probe, or later on kacpid -- interrupts off, never sleeping.
+typedef void (*pci_intx_ready_fn)(const struct pci_device *dev, uint8_t line);
+
+// WHAT A DRIVER CALLS when pci_msi_request() gave it no vector. 1: the
+// pin is attached and `ready` has run. 0: QUEUED until the namespace is
+// up -- the device must work polled until `ready` runs, and may never
+// get one (the route turned out unusable). -ENODEV: no pin, or no usable
+// line now and never later -- poll or decline. Linux's request_irq() on
+// pdev->irq, with the routing that sits behind pci_enable_device().
+int pci_intx_request(const struct pci_device *dev, irq_handler_fn handler,
+                     pci_intx_ready_fn ready);
+
+// The inverse, queued or attached: INTx disabled in COMMAND, the line
+// masked unless another request shares it, the handler unregistered.
+void pci_intx_release(const struct pci_device *dev, irq_handler_fn handler);
+
+// The line `handler`'s request for `dev` is attached to, or IRQ_NONE.
+uint8_t pci_intx_line(const struct pci_device *dev, irq_handler_fn handler);
+
+// For a caller that manages the line itself (dev_claim.c's ring-3
+// drivers): 0 and the line (IRQ_NONE for none), or -EAGAIN while the
+// namespace is not up yet. The trigger of a GSI above 15 is set.
+int pci_intx_route(const struct pci_device *dev, uint8_t *line);
+
+// The same, PARKING up to `ms` while the answer is not known yet. For a
+// context that may sleep (a syscall); -EAGAIN still if the time runs out.
+int pci_intx_route_wait(const struct pci_device *dev, uint8_t *line, uint32_t ms);
+
+// kacpid's word that routing can be answered: `namespace_up` 1 once the
+// namespace is initialised (and \_PIC told), 0 when the interpreter
+// failed or never started. Attaches every queued request. Once only.
+void pci_intx_routing_known(int namespace_up);
 
 #endif

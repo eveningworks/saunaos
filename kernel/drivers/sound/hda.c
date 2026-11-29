@@ -455,6 +455,13 @@ static void hda_irq(uint64_t *regs) {
         if (g_hc[i].mmio) hda_irq_one(&g_hc[i]);
 }
 
+// The pin is live (pci_irq.c): recorded. Every slot, not g_nctrl's --
+// an attach at once runs inside ctrl_init(), before g_nctrl counts it.
+static void hda_intx_ready(const struct pci_device *d, uint8_t line) {
+    for (int i = 0; i < HDA_MAX_CTRL; i++)
+        if (g_hc[i].pci == d) g_hc[i].irq = line;
+}
+
 // --- the sound_device, one trampoline set per controller --------------
 
 // ONE SET, because the op carries its device now. This was a
@@ -662,18 +669,12 @@ static int ctrl_init(struct hda_ctrl *h, const struct pci_device *d, int index) 
     }
     apply_format(h, h->rate, h->bits);
 
-    // Interrupts: a vector if the machine has one, else the pin. The
+    // Interrupts: a vector if the machine has one, else the pin -- which
+    // may be attached later, from kacpid, before anything can play. The
     // handler exists before either is armed; registration is last.
-    uint8_t line = pci_irq_line(d);
     h->msi_vector = pci_msi_request(d, hda_irq);
-    if (!h->msi_vector) {
-        if (line == 0xFF || line == 0 || line >= 16)
-            return ctrl_teardown(h, "no MSI and no usable INTx line");
-        h->irq = line;
-        irq_register_handler(line, hda_irq);
-        pci_command_update(d, 0, PCI_CMD_INTX_DISABLE);
-        irq_unmask(line);
-    }
+    if (!h->msi_vector && pci_intx_request(d, hda_irq, hda_intx_ready) < 0)
+        return ctrl_teardown(h, "no MSI and no usable INTx line");
     mw32(h, HDA_INTCTL, INTCTL_GIE | INTCTL_CIE); // jack events from here on
 
     k_snprintf(h->label, sizeof h->label, "%s HD Audio", hda_codec_vendor_name(h->codec.vendor));
@@ -689,7 +690,7 @@ static int ctrl_init(struct hda_ctrl *h, const struct pci_device *d, int index) 
     h->dev.set_format = hda_dev_format;
     if (!sound_register(&h->dev, ring, ring_phys)) {
         if (h->msi_vector) pci_msi_release(d, h->msi_vector);
-        else { irq_mask(h->irq); irq_unregister_handler(h->irq, hda_irq); }
+        else pci_intx_release(d, hda_irq);
         h->msi_vector = 0;
         h->irq = 0;
         return ctrl_teardown(h, "the sound core has no room for another card");
@@ -783,7 +784,7 @@ static void hda_remove(const struct pci_device *d) {
         h->registered = 0;
 
         if (h->msi_vector) pci_msi_release(d, h->msi_vector);
-        else if (h->irq) { irq_mask(h->irq); irq_unregister_handler(h->irq, hda_irq); }
+        else pci_intx_release(d, hda_irq);
         h->msi_vector = 0;
         h->irq = 0;
 

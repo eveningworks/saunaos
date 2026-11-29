@@ -1,6 +1,7 @@
-// The `_S5_` scan is the only thing in kernel/acpi/ that PARSES rather
-// than reads a fixed offset, so it is the only thing that can be wrong
-// in a way a boot does not notice: a machine whose sleep type is
+// The `_S5_` scan (and the EC `_HID` scan beside it, for `acpi=noaml`)
+// are the only things in kernel/acpi/ that PARSE AML without the
+// interpreter rather than read a fixed offset, so they can be wrong in
+// a way a boot does not notice: a machine whose sleep type is
 // decoded as 0 when it is 5 shuts down perfectly under QEMU (whose _S5_
 // really is 0) and does nothing at all on the hardware that motivated
 // this. These build the encodings by hand so both answers are checked
@@ -103,4 +104,19 @@ KTEST("acpi", "a poweroff path exists, or the state says why not") {
         KTEST_ASSERT(s->pm1a_cnt != 0 ||
                      ((s->flags & ACPI_F_HW_REDUCED) && s->sleep_control.address != 0));
     }
+}
+
+// The embedded controller's `_HID`, for `acpi=noaml`'s legacy-mode
+// decision (acpi_sci.c): both encodings found, a PCI root's refused, and
+// the name outside a NameOp ignored.
+KTEST("acpi", "an EC's _HID is found as an EisaId or a string, and nothing else is") {
+    static const uint8_t eisa[] = { 0x08, '_', 'H', 'I', 'D', 0x0C, 0x41, 0xD0, 0x0C, 0x09 };
+    static const uint8_t str[]  = { 0x08, '_', 'H', 'I', 'D', 0x0D, 'P', 'N', 'P', '0', 'C', '0', '9', 0 };
+    static const uint8_t root[] = { 0x08, '_', 'H', 'I', 'D', 0x0C, 0x41, 0xD0, 0x0A, 0x08 };
+    static const uint8_t bare[] = { 0x70, '_', 'H', 'I', 'D', 0x0C, 0x41, 0xD0, 0x0C, 0x09 };
+    KTEST_ASSERT_EQ(acpi_scan_ec_hid(eisa, sizeof eisa), 1);
+    KTEST_ASSERT_EQ(acpi_scan_ec_hid(str, sizeof str), 1);
+    KTEST_ASSERT_EQ(acpi_scan_ec_hid(root, sizeof root), 0);
+    KTEST_ASSERT_EQ(acpi_scan_ec_hid(bare, sizeof bare), 0);
+    KTEST_ASSERT_EQ(acpi_scan_ec_hid(eisa, sizeof eisa - 1), 0);
 }

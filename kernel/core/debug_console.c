@@ -13,7 +13,6 @@
 #include "klog.h"
 #include "display.h"  // lsdev names the active display driver
 #include "usb.h"
-#include "aml.h"      // the ACPI namespace, for `aml`
 #include "smp.h"      // smp_report(), for `cpus`
 #include "lapic.h"       // lsdev reports the LAPIC and its MSI vectors
 #include "clockevent.h"  // ...and which device is driving the tick
@@ -28,6 +27,7 @@
 #include "pmm.h"
 #include "heap.h"
 #include "pci.h"
+#include "acpi.h"     // acpi_uacpi_dump(), for `aml`
 #include "fs.h"
 #include "scheduler.h" // scheduler_preempt_disable() -- readfile's atomic frame
 #include "ktest_run.h"
@@ -70,7 +70,7 @@ static void dbg_cmd_help(void) {
     dbg_write("  lsdev       - enumerated PCI devices\r\n");
     dbg_write("  usb         - xHCI registers, rings and root ports\r\n");
     dbg_write("  cpus        - each core: state, pid, kernel lock, last tick, calls\r\n");
-    dbg_write("  aml         - the ACPI namespace (declarations, not methods)\r\n");
+    dbg_write("  aml         - the ACPI namespace, as the interpreter loaded it\r\n");
     dbg_write("  lsfs [path] - list a filesystem directory (default /)\r\n");
     dbg_write("  ktest [suite] - run the in-kernel test suite\r\n");
     dbg_write("  sh <command>  - run any shell command, output back here\r\n");
@@ -582,7 +582,7 @@ static void dbg_dispatch(char *line) {
     // this port for the length of the dump so the reply carries it.
     else if (k_strcmp(line, "cpus") == 0) smp_report(dbg_write);   // no process needed: a stuck guest
     else if (k_strcmp(line, "usb") == 0) { klog_tee_dbg(1); usb_dump(); klog_tee_dbg(0); }
-    else if (k_strcmp(line, "aml") == 0) { klog_tee_dbg(1); aml_dump(); klog_tee_dbg(0); }
+    else if (k_strcmp(line, "aml") == 0) { klog_tee_dbg(1); acpi_uacpi_dump(klog_write); klog_tee_dbg(0); }
     else if (k_strcmp(line, "ktest") == 0) dbg_cmd_ktest(arg);
     else if (k_strcmp(line, "sh") == 0) dbg_cmd_sh((char *)arg);
     else if (k_strcmp(line, "tsh") == 0) dbg_cmd_tsh(arg);

@@ -205,6 +205,7 @@ struct drive {
     uint64_t ncq_phys;
     int ncq_depth;                 // tags in use; 0 = no NCQ
     int ncq_drive_depth;           // IDENTIFY word 75 + 1, 0 = none
+    int ncq_tried;                 // ncq_setup() has run with an interrupt to wait on
     uint64_t ncq_rounds, ncq_cmds, ncq_fallbacks;
 
     // ONE COMMAND AT A TIME PER DRIVE: one slot-0 table and one bounce
@@ -575,8 +576,13 @@ static int run_command(struct drive *d, uint8_t command, uint8_t features, uint6
 
 // Turns NCQ on when both ends offer it and completions interrupt; a
 // polled controller gains nothing from a queue it has to spin on.
+// Once, under the drive's lock: at the probe for a vector, or at the
+// first call after a pin kacpid attached later -- never from kacpid
+// itself, which would flip ncq_depth under a transfer in flight.
 static void ncq_setup(struct drive *d) {
-    if (!(d->h->cap & CAP_SNCQ) || !d->ncq_drive_depth || !drive_irq_driven(d)) return;
+    if (d->ncq_tried || !drive_irq_driven(d)) return;
+    d->ncq_tried = 1;
+    if (!(d->h->cap & CAP_SNCQ) || !d->ncq_drive_depth) return;
     int depth = d->ncq_drive_depth;
     if (depth > hba_slots(d->h)) depth = hba_slots(d->h);
     if (depth > NCQ_MAX) depth = NCQ_MAX;
@@ -910,21 +916,29 @@ static void claim_drives(struct hba *h) {
 // offers one, else the pin. QEMU's ich9-ahci advertises neither
 // capability, so this takes the pin on every emulated boot; a real
 // ICH9-and-later part has MSI.
-static void enable_interrupts(struct hba *h) {
-    uint8_t line = pci_irq_line(h->pci);
-    h->msi_vector = pci_msi_request(h->pci, irq_handler);
-    if (!h->msi_vector && line != IRQ_NONE) {
-        h->irq = line;
-        irq_register_handler(h->irq, irq_handler);
-    }
-    if (!h->msi_vector && !h->irq) return;
+static void arm_hba(struct hba *h) {
     for (int i = 0; i < AHCI_MAX_PORTS; i++)
         if (h->drive_at[i]) px_w(h->drive_at[i]->preg, PX_IE, PXIE_MASK);
     hba_w(h, HBA_GHC, hba_r(h, HBA_GHC) | GHC_IE);
-    if (h->irq) {
-        pci_command_update(h->pci, 0, PCI_CMD_INTX_DISABLE);
-        irq_unmask(h->irq);
+}
+
+// The pin is live (pci_irq.c), perhaps long after the probe: the HBA is
+// armed first and `irq` published last, so a wait that reads it set
+// finds a controller that will interrupt.
+static void ahci_intx_ready(const struct pci_device *dev, uint8_t line) {
+    for (int i = 0; i < g_hba_count; i++) {
+        struct hba *h = &g_hbas[i];
+        if (h->pci != dev) continue;
+        arm_hba(h);
+        __atomic_store_n(&h->irq, line, __ATOMIC_RELEASE);
     }
+}
+
+// 1 interrupt-driven now, 0 once kacpid attaches the pin, <0 polled.
+static int enable_interrupts(struct hba *h) {
+    h->msi_vector = pci_msi_request(h->pci, irq_handler);
+    if (h->msi_vector) { arm_hba(h); return 1; }
+    return pci_intx_request(h->pci, irq_handler, ahci_intx_ready);
 }
 
 // A decline after the HBA was mapped still COUNTS it: its ports stay
@@ -965,7 +979,7 @@ static int ahci_probe(const struct pci_device *dev) {
     claim_drives(h);
     if (!h->drives) return pci_probe_decline(dev, "no SATA drive on any implemented port");
 
-    enable_interrupts(h);
+    int intr = enable_interrupts(h);
 
     for (int i = first; i < g_drive_count; i++) {
         struct drive *d = &g_drives[i];
@@ -973,7 +987,8 @@ static int ahci_probe(const struct pci_device *dev) {
         klog_printf("ahci: port %u: \"%s\", %llu sectors, LBA%s, %d sectors/transfer, %s\n",
                     port_of(d), d->model, (unsigned long long)d->sectors, d->lba48 ? "48" : "28",
                     ahci_max_sectors_per_xfer(i),
-                    drive_irq_driven(d) ? "IRQ-driven" : "polled (no interrupt line)");
+                    drive_irq_driven(d) ? "IRQ-driven"
+                    : intr == 0 ? "polled until its pin is routed" : "polled (no interrupt line)");
     }
     if (h->msi_vector)
         klog_printf("ahci: on %s vector %u\n", dev->irq_msix ? "MSI-X" : "MSI", h->msi_vector);
@@ -1016,6 +1031,7 @@ int ahci_read_sectors(int drive, uint64_t lba, int count, void *buf) {
     struct drive *d = drive_at(drive);
     if (!d) return 0;
     kmutex_lock(&d->lock);
+    ncq_setup(d);   // a no-op after the first call with an interrupt
     int r = read_sectors(d, lba, count, buf);
     kmutex_unlock(&d->lock);
     return r;
@@ -1032,6 +1048,7 @@ int ahci_write_sectors(int drive, uint64_t lba, int count, const void *buf) {
     struct drive *d = drive_at(drive);
     if (!d) return 0;
     kmutex_lock(&d->lock);
+    ncq_setup(d);   // a no-op after the first call with an interrupt
     int r = write_sectors(d, lba, count, buf);
     kmutex_unlock(&d->lock);
     return r;
@@ -1046,6 +1063,7 @@ int ahci_submit_batch(int drive, struct blk_io *io, int n) {
     struct drive *d = drive_at(drive);
     if (!d || n <= 0) return 0;
     kmutex_lock(&d->lock);
+    ncq_setup(d);   // a no-op after the first call with an interrupt
     int all = 1;
     for (int i = 0; i < n; ) {
         int k = 0;
@@ -1094,6 +1112,7 @@ int ahci_trim_ranges(int drive, const struct blk_range *r, int n) {
     struct drive *d = drive_at(drive);
     if (!d) return 0;
     kmutex_lock(&d->lock);
+    ncq_setup(d);   // a no-op after the first call with an interrupt
     int ok = trim_ranges(d, r, n);
     kmutex_unlock(&d->lock);
     return ok;
@@ -1114,6 +1133,7 @@ int ahci_flush(int drive) {
     struct drive *d = drive_at(drive);
     if (!d) return 0;
     kmutex_lock(&d->lock);
+    ncq_setup(d);   // a no-op after the first call with an interrupt
     int r = run_command(d, ATA_FLUSH_EXT, 0, 0, 0, 0, 0);
     kmutex_unlock(&d->lock);
     return r;
