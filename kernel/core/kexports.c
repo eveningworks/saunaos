@@ -18,6 +18,7 @@
 #include "pci_driver.h"
 #include "irq.h"
 #include "spinlock.h"
+#include "lockdep.h"
 #include "netdev.h"
 #include "driver.h"
 #include "ktest.h"
@@ -118,6 +119,11 @@ EXPORT_SYMBOL(pci_probe_decline);
 // A lock the driver's interrupt handler takes too (e1000's receive drain).
 EXPORT_SYMBOL(spin_lock_irqsave);
 EXPORT_SYMBOL(spin_unlock_irqrestore);
+#ifdef SAUNAOS_LOCKDEP
+// spin_lock_name(): a module's static lock is outside the kernel image,
+// so lockdep classes it only by the name it is given (lockdep.h).
+EXPORT_SYMBOL(lockdep_name_spin);
+#endif
 
 // --- irq.h -------------------------------------------------------------
 EXPORT_SYMBOL(irq_register_handler);

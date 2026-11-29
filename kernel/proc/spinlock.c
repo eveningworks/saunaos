@@ -12,7 +12,8 @@
 #include "panic.h"
 #include "scheduler.h"   // the preemption guard a holder raises
 #include "bkl.h"         // bkl_first_fault(): a lockup report
-#include "smp.h"         // smp_poll_ipis(): a spinner answers a shootdown or a call
+#include "smp.h"         // smp_poll_ipis(): the kernel lock's waiter answers a call
+#include "tlb.h"         // tlb_service(): every spinner answers a shootdown
 #include "lockstat.h"
 #include "ktrace.h"      // a contended wait is a trace event
 
@@ -70,6 +71,28 @@ static void note_overdue(uintptr_t what, uintptr_t site, uintptr_t holder_site,
     }
 }
 
+// HELD WITH NO HOLDER: the served ticket's core is still in its spin --
+// most likely running a cross-core call it answered there (take()'s
+// smp_poll_ipis()), which must return before the take completes.
+static void served_report(const struct spinlock *l) {
+    uint32_t serving = l->serving;
+    uint64_t hz = cpu_tsc_hz() ? cpu_tsc_hz() : 3000000000ull;
+    for (int i = 0; i < smp_cpu_count(); i++) {
+        const struct cpu *c = smp_cpu_at(i);
+        if (!c || c->spin_wait_lock != l || c->spin_wait_ticket != serving) continue;
+        void (*fn)(void *) = c->call_now;
+        if (fn)
+            klog_printf(KLOG_ERR "spinlock: ticket %u is core %d's, still in its wait, running call %p for %lu ms\n",
+                        serving, i, (void *)fn,
+                        (unsigned long)((arch_rdtsc() - c->call_start_tsc) / (hz / 1000)));
+        else
+            klog_printf(KLOG_ERR "spinlock: ticket %u is core %d's, still in its wait, running no call\n",
+                        serving, i);
+        return;
+    }
+    klog_printf(KLOG_ERR "spinlock: ticket %u is no waiting core's\n", serving);
+}
+
 static void lockup_report(struct spinlock *l, uintptr_t site, uint32_t me, uint32_t ticket) {
     uint32_t h = l->holder ? l->holder - 1 : 0xFFFFFFFFu;
     note_overdue((uintptr_t)l, site, l->site, me, h);
@@ -88,6 +111,7 @@ static void lockup_report(struct spinlock *l, uintptr_t site, uint32_t me, uint3
     const char *fw = bkl_first_fault(&fs, &fc, &fd);
     if (fw) klog_printf(KLOG_ERR "spinlock: the kernel lock's first fault: %s (depth %d) on core %d at %p\n",
                         fw, fd, fc, (void *)fs);
+    if (h == 0xFFFFFFFFu) served_report(l);
 }
 
 void spin_wait_overdue(uintptr_t what, uintptr_t site, uint32_t me, uint32_t core) {
@@ -124,7 +148,16 @@ uint64_t lockstat_hold_end(struct lockstat *s) {
     return h;
 }
 
-static void __attribute__((noinline)) take(struct spinlock *l, uintptr_t site) {
+// **ONLY THE KERNEL LOCK'S WAITER ANSWERS A CROSS-CORE CALL** (`calls`):
+// its holder may be a sender waiting on this core, and it holds no other
+// lock (lockdep's LOCKDEP_BKL_IN_SPIN). Any other spinner may hold locks,
+// which a call run inside its spin would run under -- a run-queue holder
+// in sched_steal() ran a KTEST hammer that took the fd table, a cycle
+// with fd_close()'s wake. No call sender waits holding a spinlock, so
+// none waits on these; every spinner still answers a shootdown, which
+// takes no lock. A call run here may still outlast this core's ticket:
+// the lock then reads as held with no holder (served_report()).
+static void __attribute__((noinline)) take(struct spinlock *l, uintptr_t site, int calls) {
     uint32_t me = spin_cpu_index();
     if (l->holder == me + 1) {
         // Our own ticket would wait for our own unlock. Any core: the
@@ -137,6 +170,12 @@ static void __attribute__((noinline)) take(struct spinlock *l, uintptr_t site) {
     uint32_t ticket = __atomic_fetch_add(&l->next, 1, __ATOMIC_RELAXED);
     uint64_t start = 0;
     if (__atomic_load_n(&l->serving, __ATOMIC_ACQUIRE) != ticket) {
+        // Recorded for a lockup report -- the OUTERMOST wait only: a call
+        // run inside the kernel lock's spin may wait on a lock of its own,
+        // and it is the outer ticket that can come up meanwhile.
+        struct cpu *c = g_percpu_ready ? this_cpu_raw() : 0;
+        if (c && c->spin_wait_lock) c = 0;
+        if (c) { c->spin_wait_ticket = ticket; c->spin_wait_lock = l; }
         uint64_t hz = cpu_tsc_hz();
         uint64_t limit = (hz ? hz : 3000000000ull) / 1000 * SPIN_LOCKUP_MS;
         start = arch_rdtsc();
@@ -146,8 +185,10 @@ static void __attribute__((noinline)) take(struct spinlock *l, uintptr_t site) {
         unsigned n = 0;
         while (__atomic_load_n(&l->serving, __ATOMIC_ACQUIRE) != ticket) {
             // Interrupts are usually off here, and the holder may be a
-            // shootdown's or a call's sender waiting on this core (tlb.h).
-            smp_poll_ipis();
+            // shootdown's or (the kernel lock's) a call's sender waiting
+            // on this core (tlb.h).
+            if (calls) smp_poll_ipis();
+            else tlb_service();
             cpu_relax();
             if ((++n & CHECK_EVERY) == 0 && !reported) {
                 // A debugger stop held every core: its time is no lockup.
@@ -158,6 +199,7 @@ static void __attribute__((noinline)) take(struct spinlock *l, uintptr_t site) {
                 }
             }
         }
+        if (c) c->spin_wait_lock = 0;
         KTRACE(KTRACE_G_SPIN, KTRACE_EV_SPIN_WAIT, l, arch_rdtsc() - start, site, 0);
     }
     l->holder = me + 1;
@@ -194,7 +236,7 @@ void spin_lock(struct spinlock *l) {
     guard_raise();
     uintptr_t site = (uintptr_t)__builtin_return_address(0);
     LD_TAKEN(l, site, 0);
-    take(l, site);
+    take(l, site, 0);
 }
 
 // The kernel lock is not a lockdep class (docs/lockdep-design.md): it is
@@ -202,7 +244,7 @@ void spin_lock(struct spinlock *l) {
 // checked is that a fresh take never happens holding a spinlock.
 void spin_lock_raw(struct spinlock *l, uintptr_t site) {
     LD_BKL(site);
-    take(l, site);
+    take(l, site, 1);
 }
 
 // Interrupts already off, and no guard: the scheduler's queue, slot and
@@ -212,7 +254,7 @@ void spin_lock_raw(struct spinlock *l, uintptr_t site) {
 void spin_lock_noguard(struct spinlock *l) {
     uintptr_t site = (uintptr_t)__builtin_return_address(0);
     LD_TAKEN(l, site, 0);
-    take(l, site);
+    take(l, site, 0);
 }
 
 // A SECOND LOCK OF ONE CLASS, held with the first: its own lockdep node
@@ -221,7 +263,7 @@ void spin_lock_noguard(struct spinlock *l) {
 void spin_lock_noguard_nested(struct spinlock *l, int sub) {
     uintptr_t site = (uintptr_t)__builtin_return_address(0);
     LD_TAKEN_SUB(l, site, 0, sub);
-    take(l, site);
+    take(l, site, 0);
 }
 
 int spin_trylock_noguard_nested(struct spinlock *l, int sub) {
@@ -278,7 +320,7 @@ uint64_t spin_lock_irqsave(struct spinlock *l) {
     guard_raise();
     uintptr_t site = (uintptr_t)__builtin_return_address(0);
     LD_TAKEN(l, site, 0);
-    take(l, site);
+    take(l, site, 0);
     return f;
 }
 

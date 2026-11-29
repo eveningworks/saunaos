@@ -140,7 +140,7 @@ static volatile int g_ap_own, g_ap_saw_bsp, g_bsp_depth;
 
 // **SAMPLED UNTIL IT READS THE BOOT CORE'S OWN, FOR A BOUNDED WHILE**: the
 // sender still holds the call's send lock, whose guard is real, when a
-// core spinning for a lock answers the call at once. One global guard
+// core spinning for the kernel lock answers the call at once. One global guard
 // reads one more than that however long it is watched.
 static void raise_guard_there(void *arg) {
     (void)arg;

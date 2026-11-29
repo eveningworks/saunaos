@@ -50,9 +50,9 @@ int heap_os_should_fail_alloc(void) { return fault_should_fail_alloc(); }
 // heap under it). **NOT RE-ENTRANT, where the guard it replaced nested**:
 // nothing the heap calls under it may allocate -- the frame allocator,
 // klog, a KASAN report and fault injection's log line do not -- and a
-// second take panics as one (spinlock.c's take()). So may no cross-core
-// call function: one answered from inside this lock's wait (smp_poll_ipis())
-// would queue behind its own core's ticket.
+// second take panics as one (spinlock.c's take()). This lock's wait
+// answers no cross-core call -- only the kernel lock's does -- so a call
+// function may allocate without queueing behind its own core's ticket.
 //
 // Balanced by construction: heap_core.c's kmalloc/kfree are thin
 // wrappers around unlocked inner functions precisely so no early

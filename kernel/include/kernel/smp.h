@@ -59,7 +59,9 @@ int  smp_scheduling(void);         // any AP is scheduling
 void smp_resched(int index);       // the IPI alone; sched_kick_core() is the caller
 void smp_resched_self(void);       // the same to this core: taken as interrupts reopen
 // A pending call or shootdown, answered by a core spinning with
-// interrupts off (spinlock.c): the sender may be waiting on it.
+// interrupts off for the KERNEL lock (spinlock.c's take()), or in a
+// call's or shootdown's own wait: the sender may be waiting on it. Every
+// other spin answers shootdowns alone (tlb_service()).
 void smp_poll_ipis(void);
 
 // The boot core's clockevent (clockevent_tick()): its "last tick" for

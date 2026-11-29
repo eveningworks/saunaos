@@ -122,8 +122,8 @@ KTEST("smp", "a lock-free lseek answers SET, CUR and no-position, and declines t
 static volatile int g_seek_fd = -1, g_burst_stop;
 static volatile uint32_t g_seeks;
 
-// **A BURST, NEVER A LOOP UNTIL THIS CORE SAYS STOP**: a spinner answers
-// calls (smp_poll_ipis()), so a hammer can run nested inside an AP's own
+// **A BURST, NEVER A LOOP UNTIL THIS CORE SAYS STOP**: the kernel lock's
+// waiter answers calls (smp_poll_ipis()), so a hammer can run nested inside an AP's own
 // wait for the kernel lock, holding its ticket -- and one that waited for
 // the closer deadlocked the moment the closer queued for that lock behind
 // it. Bounded in time, it delays the ticket by one burst at most (Linux's

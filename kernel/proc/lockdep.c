@@ -24,7 +24,8 @@
 #include "gdt.h"          // gdt_boot_cpu(): before GS.base is set
 #include "irqflags.h"
 #include "barrier.h"      // cpu_relax()
-#include "smp.h"          // smp_poll_ipis(): a spinner answers a call
+#include "smp.h"          // smp_cpu_at(): every core's held locks
+#include "tlb.h"          // tlb_service(): a spinner answers a shootdown
 #include "bkl.h"          // bkl_held_here(): who may write the log
 #include "klog.h"
 #include "kfmt.h"
@@ -96,8 +97,10 @@ static volatile int g_glock;
 
 static uint64_t glock(void) {
     uint64_t f = ld_save();
+    // A shootdown, never a call: the caller may hold any lock, which a
+    // call run here would run under (spinlock.c's take()).
     while (__atomic_exchange_n(&g_glock, 1, __ATOMIC_ACQUIRE)) {
-        smp_poll_ipis();
+        tlb_service();
         cpu_relax();
     }
     return f;
@@ -145,6 +148,11 @@ static int class_new(const char *name, uintptr_t key, int kmutex, uintptr_t site
     }
     int id = g_ncls + 1;
     struct ld_class *k = &g_cls[id];
+    // A name in a module's memory is copied: the module may be unloaded.
+    if (name && !in_image(name)) {
+        k_strlcpy(k->auto_name, name, sizeof k->auto_name);
+        name = k->auto_name;
+    }
     k->name = name;
     k->key = key;
     k->is_kmutex = (uint8_t)kmutex;
@@ -246,6 +254,11 @@ void lockdep_name_spin(struct spinlock *l, const char *name) {
     uint32_t c = l->ld_class;
     if (c && c < LD_MAX && g_cls[c].name == name) return;
     int id = class_get(name, 0, 0, (uintptr_t)__builtin_return_address(0));
+    if (id) l->ld_class = (uint32_t)id;
+}
+
+void lockdep_key_spin(struct spinlock *l, uintptr_t site) {
+    int id = site ? class_get(0, site, 0, site) : 0;
     if (id) l->ld_class = (uint32_t)id;
 }
 

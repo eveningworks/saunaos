@@ -57,6 +57,7 @@ void spin_unlock_irqrestore(struct spinlock *l, uint64_t flags);
 // it is set up (lockdep.h); a file-scope static needs none. Nothing
 // without `option lockdep`.
 #define spin_lock_name(l, name) lockdep_name_spin((l), (name))
+#define spin_lock_key(l, site) lockdep_key_spin((l), (site))
 
 int spin_held(const struct spinlock *l);
 int spin_held_here(const struct spinlock *l);   // by THIS core

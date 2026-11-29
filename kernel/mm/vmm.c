@@ -1091,7 +1091,7 @@ int vmm_copy_to_user(uint64_t pml4_phys, uint64_t uaddr, const void *src, uint64
 // TAKEN BETWEEN A CHECK AND ITS COPY**: a frame is freed only after a
 // shootdown every core with the space loaded has answered, and this core
 // answers nothing until then -- x86 Linux's get_user_pages_fast() rests on
-// the same fact. A spinlock's wait answers IPIs (smp_poll_ipis()), so a
+// the same fact. A spinlock's wait answers shootdowns (tlb_service()), so a
 // lock taken between them ends the window.
 static int range_nofault(uint64_t pml4_phys, uint64_t uaddr, uint64_t len, int write) {
     if (len == 0) return 1;

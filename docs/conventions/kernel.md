@@ -1466,13 +1466,21 @@ per-core pointer (`kernel/include/kernel/percpu.h`, `this_cpu()`), and
   `isr_dispatch()` sends an AP's interrupt to `smp_ap_interrupt()`
   before its first global.
 - **AN `smp_call()` FUNCTION NEVER WAITS ON ANOTHER CORE** -- not for a
-  flag, not for a stop. A spinner answers calls (`smp_poll_ipis()` in
-  `take()`), so the function may run nested inside that core's own wait
-  for the kernel lock, holding its ticket; one that waits for the caller
-  deadlocks the moment the caller queues for that lock behind it.
-  Bound it in time and have the caller re-issue it
+  flag, not for a stop. The kernel lock's waiter answers calls
+  (`smp_poll_ipis()` in `take()`), so the function may run nested inside
+  that core's own wait for the kernel lock, holding its ticket; one that
+  waits for the caller deadlocks the moment the caller queues for that
+  lock behind it. Bound it in time and have the caller re-issue it
   (`fd_lock_test.c`'s `seek_hammer()`). Linux's rule for an
-  `smp_call_function()` callback is the same.
+  `smp_call_function()` callback is the same. **NO OTHER SPINLOCK'S WAIT
+  ANSWERS A CALL** -- only a shootdown (`tlb_service()`): its waiter may
+  hold locks, and a call run inside it ran under them (a run-queue holder ran
+  a KTEST hammer that took the fd table, a cycle with `fd_close()`'s
+  wake). A call that outlasts its core's ticket leaves the kernel lock
+  held with no holder; the lockup report names that core and its call.
+  The senders' own waits (`wait_done()`, `shoot()`'s acknowledgements)
+  still answer calls, so a sender never waits holding a lock a call
+  function takes.
 
 ## THE KERNEL LOCK IS TAKEN ON EVERY ENTRY BUT AN MPSAFE SYSCALL'S, AND A NEW ROUTE TO RING 3 DROPS IT
 
@@ -1502,7 +1510,7 @@ through `switch_to()`.
   (`vmm_copy_to_user_nofault()`): they refuse rather than fault a page in
   or un-share one, and they are safe only because a frame is freed after
   a shootdown this core cannot answer with interrupts off. Every
-  spinlock's wait answers IPIs (`smp_poll_ipis()`), so a lock taken in
+  spinlock's wait answers shootdowns (`tlb_service()`), so a lock taken in
   between lets the frame go. A check that passed is then a copy that
   cannot fail -- which is what lets a pipe read check the destination
   before a byte leaves the pipe.

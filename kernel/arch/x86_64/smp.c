@@ -33,6 +33,7 @@
 #include "string.h"
 #include "tlb.h"          // tlb_service(): smp_poll_ipis()
 #include "scheduler.h"    // scheduler_timeslice_ms(): an AP's tick
+#include "random_hw.h"    // arch_rdtsc(): how long a call has run, for a lockup report
 #include <stddef.h>
 
 _Static_assert(offsetof(struct cpu, self) == CPU_OFF_SELF, "percpu.h: CPU_OFF_SELF");
@@ -251,7 +252,13 @@ static void call_service(struct cpu *c) {
     if (seq == c->call_done || c->call_running) return;
     c->call_running = 1;
     void (*fn)(void *) = __atomic_exchange_n(&c->call_fn, (void (*)(void *))0, __ATOMIC_ACQ_REL);
-    if (fn) { fn(c->call_arg); c->calls_taken++; }
+    if (fn) {
+        c->call_start_tsc = arch_rdtsc();
+        c->call_now = fn;
+        fn(c->call_arg);
+        c->call_now = 0;
+        c->calls_taken++;
+    }
     c->call_running = 0;
     __atomic_store_n(&c->call_done, seq, __ATOMIC_RELEASE);
 }

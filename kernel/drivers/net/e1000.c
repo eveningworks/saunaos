@@ -194,6 +194,8 @@ static int e1000_set_admin(struct net_device *dev, int on) {
 static int e1000_probe(const struct pci_device *pci) {
     if (g_probed) return pci_probe_decline(pci, "a second card; one is driven");
     g_probed = 1;
+    // A module's static is outside the kernel image: named (lockdep.h).
+    spin_lock_name(&g_rx_lock, "e1000 rx");
 
     uint64_t bar = pci_bar_mem_addr(pci, 0);
     if (!bar || pci_bar_is_io(pci->bar[0]))

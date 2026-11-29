@@ -146,6 +146,15 @@ struct cpu {
     // interrupted at, while dbg_held says so.
     volatile uint32_t dbg_held;
     uint64_t *volatile dbg_frame;
+    // The ticket this core is spinning for (spinlock.c's take()) and the
+    // cross-core call it is running (call_service()), read by a lockup
+    // report: a lock held with NO holder is a waiter whose ticket came up
+    // while it ran a call inside its own spin.
+    const void *volatile spin_wait_lock;
+    volatile uint32_t spin_wait_ticket;
+    uint32_t pad6;
+    void (*volatile call_now)(void *);
+    volatile uint64_t call_start_tsc;
 #ifdef SAUNAOS_LOCKDEP
     struct lockdep_cpu ld;   // the spinlocks held here, and slot -1's kmutexes (lockdep.h)
 #endif

@@ -250,7 +250,9 @@ struct uacpi_sem {
 
 uacpi_handle uacpi_kernel_create_semaphore(uacpi_u32 initial) {
     struct uacpi_sem *s = kzalloc(sizeof *s);
-    if (s) s->count = initial;
+    if (!s) return 0;
+    spin_lock_name(&s->lock, "uacpi semaphore");
+    s->count = initial;
     return s;
 }
 
@@ -305,7 +307,13 @@ uacpi_thread_id uacpi_kernel_get_thread_id(void) {
 uacpi_interrupt_state uacpi_kernel_disable_interrupts(void) { return irq_save(); }
 void uacpi_kernel_restore_interrupts(uacpi_interrupt_state s) { irq_restore(s); }
 
-uacpi_handle uacpi_kernel_create_spinlock(void) { return kzalloc(sizeof(struct spinlock)); }
+// A lockdep class per uACPI function that makes one: its fixed-event
+// lock is held while it takes its register lock (lockdep.h).
+uacpi_handle uacpi_kernel_create_spinlock(void) {
+    struct spinlock *l = kzalloc(sizeof *l);
+    if (l) spin_lock_key(l, (uintptr_t)__builtin_return_address(0));
+    return l;
+}
 void uacpi_kernel_free_spinlock(uacpi_handle h) { kfree(h); }
 
 uacpi_cpu_flags uacpi_kernel_lock_spinlock(uacpi_handle h) {

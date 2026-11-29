@@ -760,14 +760,19 @@ held 0.3% of the time on the ASUS (above). The calls that matter there are
 the clock reads every frame and every timeout make, which on a TSC
 machine no longer enter the kernel at all.
 
-**A cross-core call function must not take a counted lock that its
-target might be spinning for**: `take()` answers calls while it spins
-(`smp_poll_ipis()`), so the call would queue behind its own core's
-ticket. True today because nothing takes the heap or frame lock outside
-the kernel lock, which every call's sender holds; the first path that
-does makes it a rule to enforce. The clock's lock is the first taken
-outside it -- by a reader on any core that finds the snapshot stale --
-and only by TRYLOCK, which never queues.
+**A cross-core call runs inside a spin only for the KERNEL lock**
+(2026-11-29): `take()` answers calls while it waits for that lock alone
+(`smp_poll_ipis()`), whose holder may be a sender waiting on this core
+and whose waiter holds no other lock; every other spinlock's wait answers
+shootdowns only (`tlb_service()`). A sender's own wait -- for its call
+(`wait_done()`) or its shootdown's acknowledgements (`shoot()`) -- still
+answers calls, so a sender never waits holding a lock a call takes. Until then every spin answered calls,
+so a call ran under whatever its core held -- a run-queue holder in
+`sched_steal()` ran `fd_lock_test.c`'s seek hammer, which took the fd
+table: a cycle with `fd_close()`'s wake, which lockdep reported every
+run of the `[smp]` suite. A call still may not take the kernel lock, and
+one that outlasts its core's ticket leaves that lock held with no holder
+(the lockup report's `ticket N is core C's` line).
 
 **Built 2026-11-21 (later still): the scheduler lock, and an AP's
 scheduling without the kernel lock.** FreeBSD 5's `sched_lock` beside

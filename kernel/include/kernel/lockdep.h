@@ -18,7 +18,8 @@
 // **A FILE-SCOPE STATIC LOCK IS ITS OWN CLASS; A LOCK INSIDE A STRUCT
 // IS NAMED WHERE IT IS SET UP** (spin_lock_name(), kmutex_name()), and
 // every lock given one name is one class -- all mount locks are "mount".
-// An unnamed lock that is not in the kernel image is not checked; its
+// A loaded module's statics are outside the image, so a module names
+// even a file-scope lock. An unnamed lock that is not in the kernel image is not checked; its
 // first take is reported once ("unnamed"), which is how a missing name
 // shows. Linux's "non-static key" warning.
 //
@@ -105,6 +106,10 @@ void lockdep_task_reset(struct lockdep_task *t);   // a context that has never r
 
 void lockdep_name_spin(struct spinlock *l, const char *name);
 void lockdep_name_kmutex(struct kmutex *m, const char *name);
+// A class per CREATION SITE, named "@" + its function: one allocator that
+// makes several kinds of lock (uACPI's), as Linux's acpi_os_create_lock()
+// macro gives each call site its own lock_class_key.
+void lockdep_key_spin(struct spinlock *l, uintptr_t site);
 
 // For the query and the KTESTs. A report's names are its classes'.
 #define LOCKDEP_PATH_MAX 6
@@ -129,6 +134,7 @@ void lockdep_forget(const char *name);
 #else
 #define LOCKDEP_ENABLED 0
 static inline void lockdep_name_spin(struct spinlock *l, const char *name) { (void)l; (void)name; }
+static inline void lockdep_key_spin(struct spinlock *l, uintptr_t site) { (void)l; (void)site; }
 static inline void lockdep_name_kmutex(struct kmutex *m, const char *name) { (void)m; (void)name; }
 #endif
 
