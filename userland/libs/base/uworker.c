@@ -1,4 +1,5 @@
 // See base/uworker.h.
+#include <stdlib.h>
 #include <pthread.h>
 #include "base/uworker.h"
 #include <sys/resource.h>   // PRIO_PROCESS
@@ -92,4 +93,54 @@ int uworker_pending(void) {
     int n = g_pending;
     pthread_mutex_unlock(&g_lock);
     return n;
+}
+
+// ---- one-off calls (uworker.h) -----------------------------------------
+//
+// Each its own job, on a list the polling thread walks in order: a call
+// is freed only by that thread, after its `done`.
+struct call {
+    struct uworker_job job;   // first: the worker hands this pointer back
+    struct call *next;
+    void (*run)(void *);
+    void (*done)(void *);
+    void *ctx;
+};
+static struct call *g_calls, **g_calls_tail = &g_calls;
+static pthread_mutex_t g_calls_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void call_run(struct uworker_job *j) {
+    struct call *c = (struct call *)j;
+    c->run(c->ctx);
+}
+
+int uworker_call(void (*run)(void *ctx), void (*done)(void *ctx), void *ctx) {
+    struct call *c = run ? calloc(1, sizeof *c) : 0;
+    if (!c) return 0;
+    c->run = run;
+    c->done = done;
+    c->ctx = ctx;
+    c->job.run = call_run;
+    pthread_mutex_lock(&g_calls_lock);
+    *g_calls_tail = c;
+    g_calls_tail = &c->next;
+    pthread_mutex_unlock(&g_calls_lock);
+    uworker_submit(&c->job);
+    return 1;
+}
+
+void uworker_calls_poll(void) {
+    for (;;) {
+        pthread_mutex_lock(&g_calls_lock);
+        struct call *c = g_calls;
+        int ready = c && uworker_take(&c->job);
+        if (ready) {
+            g_calls = c->next;
+            if (!g_calls) g_calls_tail = &g_calls;
+        }
+        pthread_mutex_unlock(&g_calls_lock);
+        if (!ready) return;   // in order: a later one waits for this one
+        if (c->done) c->done(c->ctx);
+        free(c);
+    }
 }

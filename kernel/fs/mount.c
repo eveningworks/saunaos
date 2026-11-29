@@ -30,6 +30,7 @@
 #include "barrier.h"   // cpu_relax()
 #include "heap.h"      // choose_root_disk()'s candidate list
 #include "imgcache.h"  // a mount changes what every path under its point names
+#include "iowatch.h"   // a watched thread's every take of a mount's lock
 
 // driver-none: re-registers a disk a driver already found
 
@@ -232,6 +233,7 @@ static struct kmutex *slot_lock(struct mount *m) {
 }
 
 static void lock_slot(struct mount *m) {
+    iowatch_note(m->point);
     kmutex_lock_nested(slot_lock(m), LOCKDEP_ENABLED ? depth_of(m) : 0);
 }
 
@@ -240,7 +242,11 @@ static void lock_slot(struct mount *m) {
 void mount_lock(const struct mount *m)   { lock_slot((struct mount *)m); }
 void mount_unlock(const struct mount *m) { kmutex_unlock(&((struct mount *)m)->lock); }
 int mount_trylock(const struct mount *m) {
-    return kmutex_trylock_nested(slot_lock((struct mount *)m), LOCKDEP_ENABLED ? depth_of(m) : 0);
+    // Counted when TAKEN: a lock-free call that fails it declines and
+    // comes back through lock_slot(), which counts it then.
+    int got = kmutex_trylock_nested(slot_lock((struct mount *)m), LOCKDEP_ENABLED ? depth_of(m) : 0);
+    if (got) iowatch_note(m->point);
+    return got;
 }
 
 // EVERY SLOT, used or not, so the set released is the set taken even if

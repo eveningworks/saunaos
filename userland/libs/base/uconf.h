@@ -72,6 +72,23 @@ void uconf_count_thread(void);
 unsigned long long uconf_thread_reads(void);
 int uconf_cache_slots(void);
 
+// Every file in `dir` (whose name ends in `suffix`, if one is given) read
+// into the cache: what a thread that will trust the cache asks on another
+// thread before it starts, so its first look at a setting is not a read.
+// The cache's byte cap still holds. Returns how many were there to read.
+// uconf_warm_home() does it in the person's config folder.
+int uconf_warm(const char *dir, const char *suffix);
+int uconf_warm_home(const char *suffix);
+
+// TRUST THE CACHE ON THE COUNTED THREAD: its uconf_load() of a cached path
+// answers what is cached without asking the kernel whether the file moved
+// (that ask is a path walk under the volume's lock), and uconf_generation()
+// answers the cached generation. A cached MISS still reads. Sound only
+// while another thread runs uconf_cache_refresh() whenever files may have
+// changed and the trusted thread learns of a change only after it --
+// dconf's shape, toywm's frame thread (wm_watch.c).
+void uconf_trust_cache(int on);
+
 // One key from a file -- a uconf_load() and a parse per call. Prefer
 // uconf_load() + etc_config_buf_get() when asking several questions.
 int uconf_get(const char *path, const char *key, char *out, uint32_t out_size);

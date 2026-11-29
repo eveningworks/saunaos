@@ -229,7 +229,7 @@ int scheduler_proc_info(int index, struct proc_info *out) {
     out->cred_flags = 0;
     out->delay_disk_ns = out->delay_lock_ns = out->delay_runq_ns = 0;
     out->uid = out->euid = out->gid = out->egid = 0;
-    out->session = out->reserved_session = 0;
+    out->session = out->iowatch_hits = 0;
 
     if (p->state == SCHED_UNUSED) return 1; // a real answer: slot empty
 
@@ -240,6 +240,7 @@ int scheduler_proc_info(int index, struct proc_info *out) {
     out->delay_disk_ns = cpu_tsc_ns(p->delay_tsc[SCHED_DELAY_DISK]);
     out->delay_lock_ns = cpu_tsc_ns(p->delay_tsc[SCHED_DELAY_LOCK]);
     out->delay_runq_ns = cpu_tsc_ns(p->delay_tsc[SCHED_DELAY_RUNQ]);
+    out->iowatch_hits = p->iowatch_hits;
     out->exit_code = p->exit_code;
     out->nice = p->nice;
     out->policy = p->policy;

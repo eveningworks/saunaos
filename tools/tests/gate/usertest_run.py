@@ -201,6 +201,10 @@ TESTS = [
     # runqueue fill, a sleep and a record-lock wait do not. SPAWNED: a
     # thread and a child.
     ("delay_test", None, None, None),
+    # The io watch (PR_SET_IOWATCH): a watched thread's mount-lock takes
+    # count, its getpid/clock/generation polls and other threads' do not.
+    # SPAWNED: a thread.
+    ("iowatch_test", None, None, None),
     # The syscall-boundary audit (2026-11-12): a RIP, RSP or FS_BASE from
     # ring 3 is a user address. SPAWNED: each probe is a child. The
     # sigreturn probe is evidence under KVM (--kvm), not TCG.

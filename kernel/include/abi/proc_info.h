@@ -175,7 +175,10 @@ struct proc_info {
     // The leader's LOGIN SESSION (abi/cred_abi.h), 0 for none: what Sign
     // out ends. Grows the struct one aligned step.
     uint32_t session;
-    uint32_t reserved_session;
+    // THE IO WATCH's count (SYS_PRCTL's PR_SET_IOWATCH): this THREAD's
+    // takes of a filesystem mount's lock while watched, cumulative; 0 for
+    // a thread never watched. Took a reserved word's place.
+    uint32_t iowatch_hits;
 };
 
 // SYS_PROC_INFO's index for "the calling thread" -- /proc/thread-self.

@@ -35,6 +35,8 @@ static int g_count;
 static unsigned long long g_clock;   // monotonic, for `used`
 static int g_evictions;              // reported by `gui icons`
 static unsigned long g_inline;       // decodes icon_get() did itself
+static int g_defer;                  // icon_cache_defer(): a miss is queued, not decoded
+static struct icon_batch g_deferred; // ...here, until icon_cache_take_deferred()
 
 void icon_cache_invalidate(void) {
     for (int i = 0; i < g_count; i++) uimg_free(&g_cache[i].img);
@@ -115,9 +117,22 @@ const struct uimg *icon_get(const char *name, int size) {
     e->size = size;
     e->missing = 1;
 
+    // DEFERRED: missing until the batch it joined is installed -- the
+    // caller draws its letter tile meanwhile, as for an icon with no file.
+    // A batch that could not take it decodes here after all.
+    if (g_defer && icon_batch_add(&g_deferred, name, size)) return NULL;
     g_inline++;
     if (decode(name, size, &e->img) == 0) e->missing = 0;
     return e->missing ? NULL : &e->img;
+}
+
+void icon_cache_defer(int on) { g_defer = on; }
+
+int icon_cache_take_deferred(struct icon_batch *out) {
+    *out = g_deferred;
+    g_deferred.items = 0;
+    g_deferred.n = g_deferred.cap = 0;
+    return out->n;
 }
 
 // ---- batches -------------------------------------------------------------

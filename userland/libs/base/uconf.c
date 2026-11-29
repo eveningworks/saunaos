@@ -3,6 +3,7 @@
 #include "base/uconf.h"
 #include "rt/sys.h"
 #include "rt/ulock.h"
+#include "base/ulistdir.h"   // uconf_warm()
 #include <string.h>
 #include <stdio.h>   // snprintf, for the said-once lines
 #include <unistd.h>  // geteuid: root has no person's layer
@@ -133,6 +134,29 @@ uint32_t uconf_cache_set_cap(uint32_t bytes) {
 unsigned long long uconf_cache_cap_hits(void) { return g_cap_hits; }
 int uconf_cache_cap_said(void) { return g_cap_said; }
 void uconf_count_thread(void) { g_count_tid = sys_gettid(); }
+
+// THE TRUSTED THREAD (uconf.h): the counted thread, answered from the
+// cache without asking whether a file moved.
+static volatile int g_trust;
+void uconf_trust_cache(int on) { g_trust = on; }
+static int trusted_here(void) { return g_trust && g_count_tid && sys_gettid() == g_count_tid; }
+
+// A cached path's generation, or 0 when it is not cached.
+static long long cached_gen(const char *path) {
+    long long g = 0;
+    lock();
+    for (int i = 0; i < g_nslots; i++)
+        if (g_slots[i].path && !strcmp(g_slots[i].path, path)) { g = g_slots[i].gen; break; }
+    unlock();
+    return g;
+}
+
+// The generation the cache would be checked against: the cached one on the
+// trusted thread, the file's own everywhere else.
+static long long gen_of(const char *path) {
+    long long g = trusted_here() ? cached_gen(path) : 0;
+    return g ? g : sys_fs_generation_of(path);
+}
 unsigned long long uconf_thread_reads(void) { return g_tid_reads; }
 
 int uconf_cache_slots(void) {
@@ -167,12 +191,13 @@ static void say_cap(const char *path, uint32_t size) {
 }
 
 // 1 = answered from the cache into `buf`.
-static int cache_get(const char *path, long long gen, struct etc_config_buf *buf) {
+// `any`: whatever generation the slot holds (the trusted thread's ask).
+static int cache_get(const char *path, long long gen, int any, struct etc_config_buf *buf) {
     int hit = 0;
     lock();
     for (int i = 0; i < g_nslots; i++) {
         struct uconf_slot *s = &g_slots[i];
-        if (s->path && s->gen == gen && !strcmp(s->path, path)) {
+        if (s->path && (any || s->gen == gen) && !strcmp(s->path, path)) {
             // A copy the caller frees: the slot may be dropped while the
             // caller still parses, and the caller may be another thread.
             if (s->valid && !etc_config_buf_copy(buf, s->data, s->size, &uconf_mem)) break;
@@ -264,7 +289,11 @@ static void load_and_put(const char *path, long long gen, struct etc_config_buf 
 static int load_own(const char *name, struct etc_config_buf *buf);
 static int own_name(const char *path) { return path && path[0] && path[0] != '/'; }
 
-int uconf_load(const char *path, struct etc_config_buf *buf) {
+static int load_impl(const char *path, struct etc_config_buf *buf, int may_trust);
+
+int uconf_load(const char *path, struct etc_config_buf *buf) { return load_impl(path, buf, 1); }
+
+static int load_impl(const char *path, struct etc_config_buf *buf, int may_trust) {
     if (!buf) return 0;
     buf->data = 0;
     buf->size = 0;
@@ -273,11 +302,35 @@ int uconf_load(const char *path, struct etc_config_buf *buf) {
     if (!path) return 0;
     if (own_name(path)) return load_own(path, buf);
 
+    if (may_trust && trusted_here() && cache_get(path, 0, 1, buf)) return buf->valid;
     long long gen = sys_fs_generation_of(path);
-    if (gen > 0 && cache_get(path, gen, buf)) return buf->valid;
+    if (gen > 0 && cache_get(path, gen, 0, buf)) return buf->valid;
     load_and_put(path, gen, buf);
     return buf->valid;
 }
+
+static char *join(const char *dir, const char *name);
+static const char *config_home(void);
+
+int uconf_warm(const char *dir, const char *suffix) {
+    struct ulist_entry *ents;
+    int n = dir ? ulistdir(dir, &ents) : -1, got = 0;
+    size_t sl = suffix ? strlen(suffix) : 0;
+    for (int i = 0; i < n; i++) {
+        size_t nl = strlen(ents[i].name);
+        if (ents[i].is_dir || (sl && (nl < sl || strcmp(ents[i].name + nl - sl, suffix)))) continue;
+        char *path = join(dir, ents[i].name);
+        if (!path) continue;
+        struct etc_config_buf buf = { 0 };
+        got += uconf_load(path, &buf) != 0;
+        etc_config_buf_free(&buf);
+        free(path);
+    }
+    if (n > 0) free(ents);
+    return got;
+}
+
+int uconf_warm_home(const char *suffix) { return uconf_warm(config_home(), suffix); }
 
 int uconf_cache_refresh(void) {
     int n = 0;
@@ -360,8 +413,10 @@ int uconf_set_in(const char *path, const char *section,
     // A file that EXISTS but could not be read whole is not a missing
     // one: rewriting it from an empty document would replace it with a
     // single key.
+    // CHECKED, never trusted: a rewrite from a stale copy would undo the
+    // last write the worker has not refreshed yet.
     struct etc_config_buf in;
-    if (!uconf_load(path, &in)) {
+    if (!load_impl(path, &in, 0)) {
         struct sys_stat st;
         if (sys_stat(path, &st) == 0 && st.size > 0) return 0;
     }
@@ -391,6 +446,15 @@ int uconf_set_in(const char *path, const char *section,
     // worse than one not rewritten at all -- it parses, with the tail
     // of the document missing.
     rc = (w == (int64_t)n);
+    // ...and what was written is the cache's now, so a trusted read back
+    // sees it before the worker's refresh does.
+    if (rc) {
+        struct etc_config_buf now = { 0 };
+        now.data = out;
+        now.size = n;
+        now.valid = 1;
+        cache_put(path, sys_fs_generation_of(path), &now);
+    }
 
 done:
     free(out);
@@ -720,11 +784,11 @@ int uconf_own_read_path(const char *name, char *out, uint32_t cap) {
 }
 
 long long uconf_generation(const char *path) {
-    if (!own_name(path)) return sys_fs_generation_of(path);
+    if (!own_name(path)) return gen_of(path);
     if (!name_ok(path)) return 0;
     char *machine = join("/etc", path), *user = 0;
-    long long g = machine ? sys_fs_generation_of(machine) : 0, u = 0;
-    if (person_of(path, &user) == 1) u = sys_fs_generation_of(user);
+    long long g = machine ? gen_of(machine) : 0, u = 0;
+    if (person_of(path, &user) == 1) u = gen_of(user);
     free(machine);
     free(user);
     // MIXED, not summed: a sum repeats when one layer's number falls (the

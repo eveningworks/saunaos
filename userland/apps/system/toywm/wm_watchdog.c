@@ -48,6 +48,10 @@
 #include "wm_internal.h"
 #include "kapi.h" // wm_logf
 #include "rt/sys.h"
+#include "base/uconf.h"   // uconf_trust_cache()
+#include "base/uworker.h" // mlockall on the worker
+#include "media/icon_cache.h" // icon_cache_defer()
+#include <sys/mman.h>     // mlockall
 #include "apps/system/toywm/wm_log.h"
 
 // 150 ms: comfortably above any ordinary frame (a full 1280x720 repaint
@@ -58,6 +62,7 @@
 static uint32_t g_threshold_ms = WMWD_DEFAULT_MS;
 
 static uint64_t g_frame_start;   // ns at the top of this frame
+static int g_iowatch;            // the io watch is on (wm_iowatch_start())
 static uint64_t g_phase_start;   // ns the current phase began at
 static const char *g_phase;      // what is running now
 static const char *g_worst;      // the slowest phase seen this frame
@@ -80,11 +85,12 @@ static struct wmwd_waits g_waits, g_peak_waits;
 // This thread's delay totals, in microseconds; zeros where the call fails.
 static struct wmwd_waits waits_now(void) {
     struct proc_info pi;
-    struct wmwd_waits w = {0, 0, 0};
+    struct wmwd_waits w = {0, 0, 0, 0};
     if (sys_proc_info(PROC_INFO_SELF, &pi) == 0) {
         w.disk_us = pi.delay_disk_ns / 1000;
         w.lock_us = pi.delay_lock_ns / 1000;
         w.runq_us = pi.delay_runq_ns / 1000;
+        w.fs_calls = pi.iowatch_hits;
     }
     return w;
 }
@@ -109,12 +115,49 @@ const struct wmwd_waits *wmwd_waits_peak(void) { return &g_peak_waits; }
 
 void wmwd_reset(void) {
     struct wmwd_dist zero = {0};
-    struct wmwd_waits none = {0, 0, 0};
+    struct wmwd_waits none = {0, 0, 0, 0};
     g_work = g_wake = zero;
     g_waits = g_peak_waits = none;
     g_slow_frames = 0;
     g_peak_ms = 0;
 }
+
+// WHAT THE FRAME WOULD OTHERWISE READ THE FIRST TIME, read on the worker:
+// every page of every library (a code path first run would wait on the
+// disk for its text), and every setting's declaration and config file (a
+// setting first asked for would be a read: the cache is trusted, not
+// filled, on this thread). Taken at a frame's end, so `gui sync` never
+// waits on a job left DONE.
+static void lock_run(struct uworker_job *j) {
+    (void)j;
+    // MCL_CURRENT ONLY: a font face mapped later (ugfx_glyph.c's map_face(),
+    // on the frame, tens of MB for CJK) would be read whole inside that
+    // frame under MCL_FUTURE.
+    if (mlockall(MCL_CURRENT) != 0) wm_logf("wm: mlockall failed -- the frame may page from disk\n");
+    uconf_warm("/etc/settings.d", 0);
+    uconf_warm("/etc", ".conf");
+    uconf_warm_home(".conf");
+    // ...and the files the desktop reads that may not exist: a missing one
+    // is cached as missing, which a listing cannot do.
+    static const char *const OWN[] = { "windows.conf", "start-menu.conf", "notify.conf",
+                                       "desktop.conf", "shortcuts.conf" };
+    for (unsigned i = 0; i < sizeof OWN / sizeof OWN[0]; i++) {
+        struct etc_config_buf buf = { 0 };
+        uconf_load(OWN[i], &buf);
+        etc_config_buf_free(&buf);
+    }
+}
+static struct uworker_job g_lock_job = { lock_run, 0, 0 };
+
+void wm_iowatch_start(void) {
+    uworker_submit(&g_lock_job);
+    // From here the frame reads config from the cache alone; the worker's
+    // refresh keeps it fresh (wm_watch.c, base/uconf.h).
+    uconf_trust_cache(1);
+    icon_cache_defer(1);   // ...and a new icon decodes on the worker (wm_icons_poll())
+    g_iowatch = sys_prctl(PR_SET_IOWATCH, PR_IOWATCH_ON) == 0;
+}
+int wm_iowatch_on(void) { return g_iowatch; }
 
 void wmwd_park_begin(uint32_t asked_ms) {
     g_park_asked_ms = asked_ms;
@@ -138,7 +181,29 @@ void wmwd_frame_begin(void) {
     g_worst_ns = 0;
 }
 
+// `gui frameio trace on`: which PHASE made each filesystem call -- the io
+// watch's dmesg line names the call, this names the part of the frame.
+// A SYS_PROC_INFO per phase, so off unless asked.
+static int g_trace;
+static uint32_t g_trace_hits;
+void wmwd_trace(int on) {
+    g_trace = on && g_iowatch;
+    struct proc_info pi;   // the baseline: what came before is no phase's
+    if (sys_proc_info(PROC_INFO_SELF, &pi) == 0) g_trace_hits = pi.iowatch_hits;
+    // ...and the kernel names every call, not only the first few.
+    if (g_iowatch) sys_prctl(PR_SET_IOWATCH, g_trace ? PR_IOWATCH_EVERY : PR_IOWATCH_ON);
+}
+static void trace_phase(const char *phase) {
+    struct proc_info pi;
+    if (sys_proc_info(PROC_INFO_SELF, &pi) != 0) return;
+    if (pi.iowatch_hits != g_trace_hits)
+        wm_logf("wm: frameio: %u filesystem call(s) in phase '%s'\n",
+                pi.iowatch_hits - g_trace_hits, phase);
+    g_trace_hits = pi.iowatch_hits;
+}
+
 void wmwd_phase(const char *name) {
+    if (g_trace) trace_phase(g_phase);   // the phase that just ended
     uint64_t now = sys_monotonic_ns();
     uint64_t d = now - g_phase_start;
     // >= rather than >, so a frame whose phases all measure 0 still
@@ -149,16 +214,18 @@ void wmwd_phase(const char *name) {
 }
 
 void wmwd_frame_end(void) {
+    uworker_take(&g_lock_job);
     wmwd_phase("end");             // closes the last phase, same rule as above
     uint64_t us = (sys_monotonic_ns() - g_frame_start) / 1000;
     wmwd_dist_add(&g_work, us);
 
     struct wmwd_waits end = waits_now(), w = {
         end.disk_us - g_frame0.disk_us, end.lock_us - g_frame0.lock_us,
-        end.runq_us - g_frame0.runq_us };
+        end.runq_us - g_frame0.runq_us, end.fs_calls - g_frame0.fs_calls };
     g_waits.disk_us += w.disk_us;
     g_waits.lock_us += w.lock_us;
     g_waits.runq_us += w.runq_us;
+    g_waits.fs_calls += w.fs_calls;
 
     uint32_t ms = (uint32_t)(us / 1000);
     if (ms > g_peak_ms) { g_peak_ms = ms; g_peak_waits = w; }
@@ -167,7 +234,7 @@ void wmwd_frame_end(void) {
     // Not rate-limited on purpose: during a real stall every frame is
     // evidence, and the threshold is what keeps a healthy desktop silent.
     wm_logf("wm: SLOW FRAME %u ms -- worst phase '%s' %u ms; waited: disk %u ms, "
-            "lock %u ms, for the CPU %u ms\n",
+            "lock %u ms, for the CPU %u ms; filesystem calls %u\n",
             ms, g_worst, (uint32_t)(g_worst_ns / 1000000), (uint32_t)(w.disk_us / 1000),
-            (uint32_t)(w.lock_us / 1000), (uint32_t)(w.runq_us / 1000));
+            (uint32_t)(w.lock_us / 1000), (uint32_t)(w.runq_us / 1000), (uint32_t)w.fs_calls);
 }

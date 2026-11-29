@@ -7,6 +7,7 @@
 #include "cred.h"      // and its identity
 #include "sandbox_abi.h" // PROMISE_PROT_EXEC: an executable stack needs it
 #include "sched_internal.h"
+#include "iowatch.h"   // exec: the new program unwatched
 #include "futex.h"
 #include "mmap.h"   // a fork's view of the mmap arena
 #include "shm.h"    // shm_process_gone() -- undoing a half-inherited arena, and an exec
@@ -346,6 +347,7 @@ static void mm_reset(int slot, uint64_t image_end, uint64_t user_rsp, int exec_s
     procs[slot].mm.stack_bottom = user_rsp && rsp_page < UADDR_STACK_INIT_BOTTOM
                                       ? rsp_page : UADDR_STACK_INIT_BOTTOM;
     procs[slot].mm.exec_stack = (uint8_t)exec_stack;
+    procs[slot].mm.mlock_future = 0;
     procs[slot].mm.data_refused = 0;
     procs[slot].mm.abort_msg_va = 0;
     procs[slot].mm.abort_msg_len = 0;
@@ -815,6 +817,7 @@ int scheduler_fork(const uint64_t *regs) {
     procs[slot].cpu_ns = 0;
     k_memcpy(&procs[slot].mm, &procs[leader].mm, sizeof procs[slot].mm);
     mm_lock_reset(&procs[slot].mm);   // ...and the lock this thread holds
+    procs[slot].mm.mlock_future = 0;  // MCL_FUTURE is not inherited (Linux's)
     // ...which copied the region POINTER. Give the child its own, or
     // the two of them free one array twice.
     int cloned = mmap_clone_regions(&procs[slot].mm, pmm);
@@ -876,6 +879,7 @@ int scheduler_exec(const char *path, const char *argvec, size_t argvec_len,
     win_server_client_gone(procs[me].pid);
     diag_provider_gone(procs[me].pid);
     sound_process_gone(old);
+    iowatch_slot_reset(me);   // a new program starts unwatched, as at a spawn
     shm_process_gone(old);
     futex_wakeword_release(old);
 

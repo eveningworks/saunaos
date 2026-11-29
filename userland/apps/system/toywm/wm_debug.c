@@ -2381,6 +2381,7 @@ static void emit_waits(struct dbg_out *o) {
     dbg_out_printf(o, "  the slowest frame waited: disk %llu ms, lock %llu ms, for the CPU %llu ms\r\n",
                    (unsigned long long)(p->disk_us / 1000), (unsigned long long)(p->lock_us / 1000),
                    (unsigned long long)(p->runq_us / 1000));
+    dbg_out_printf(o, "  filesystem calls inside frame work: %llu\r\n", (unsigned long long)t->fs_calls);
 }
 
 static void emit_dist(struct dbg_out *o, const char *name,
@@ -2720,7 +2721,7 @@ static void usage(struct dbg_out *o) {
     dbg_out_write(o, "  idle [start|stop|screenoff]  the idle clock, the screensaver and the screen, as JSON\r\n");
     dbg_out_write(o, "  icons                 how many app icons are decoded and cached\r\n");
     dbg_out_write(o, "  watchdog [<ms>|off]   slow-frame threshold, and how often it fired\r\n");
-    dbg_out_write(o, "  frameio               config reads and icon decodes on the WM's thread, the worker's queue\r\n");
+    dbg_out_write(o, "  frameio [trace on|off] what the WM's thread read (fs_calls: every filesystem call); trace: name each phase's\r\n");
     dbg_out_write(o, "  latency [reset] [--json]  frame work, wake overshoot and ping, as distributions\r\n");
     dbg_out_write(o, "  network [--json]      the tray's network item: state, address, panel rect\r\n");
     dbg_out_write(o, "  remote [--json]       the tray's remote-activity item: sessions and what they did\r\n");
@@ -3065,13 +3066,26 @@ int wm_debug_dispatch_out(char *line, struct dbg_out *o) {
     // files from disk, icons decoded by icon_get() itself -- monotonic
     // counters a test differences across a change.
     if (k_strcmp(sub, "frameio") == 0) {
+        char *verb = next_tok(&p);
+        if (verb && !k_strcmp(verb, "trace")) {
+            char *arg = next_tok(&p);
+            int on = arg && !k_strcmp(arg, "on");
+            wmwd_trace(on);
+            dbg_out_printf(o, "frameio trace %s\r\n", on ? "on" : "off");
+            return 1;
+        }
         unsigned long refreshes;
         int last;
         wm_watch_refresh_stats(&refreshes, &last);
+        // fs_calls: the kernel's io watch on this thread (PR_SET_IOWATCH),
+        // every filesystem call however it was made; -1 before it is on.
+        struct proc_info pi;
+        long fs = sys_proc_info(PROC_INFO_SELF, &pi) == 0 && wm_iowatch_on() ? (long)pi.iowatch_hits : -1;
         dbg_out_printf(o, "{\"conf_reads\":%llu,\"icon_decodes\":%lu,\"refreshes\":%lu,"
-                       "\"refresh_read\":%d,\"conf_cached\":%d,\"pending\":%d,\"wallpaper\":\"%s\"}\r\n",
+                       "\"refresh_read\":%d,\"conf_cached\":%d,\"pending\":%d,\"wallpaper\":\"%s\","
+                       "\"fs_calls\":%ld}\r\n",
                        uconf_thread_reads(), icon_cache_inline_decodes(), refreshes, last,
-                       uconf_cache_slots(), uworker_pending(), desktop_wallpaper_shown());
+                       uconf_cache_slots(), uworker_pending(), desktop_wallpaper_shown(), fs);
         return 1;
     }
 

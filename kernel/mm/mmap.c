@@ -260,11 +260,13 @@ int mmap_prot_check(uint32_t prot) {
     return 0;
 }
 
+static int populate_files(struct sched_mm *mm, uint64_t pml4, uint64_t lo, uint64_t hi);
+
 int sys_mmap(struct syscall_ctx *c) {
     struct sched_mm *mm = caller_mm();
     struct mmap_msg m;
     int64_t ret;
-    int held = -1, locked = 0, exec_refused = 0;
+    int held = -1, locked = 0, exec_refused = 0, populate = 0;
 
     if (!mm) { ret = -EPERM; goto out; }
     if (!vmm_copy_from_user(c->pml4, &m, c->a0, sizeof m)) {
@@ -407,8 +409,11 @@ int sys_mmap(struct syscall_ctx *c) {
     r->base = base; // last: a non-zero base is what makes the slot live
 
     ret = (int64_t)base;
+    populate = r->kind == MMAP_KIND_FILE && mm->mlock_future;
 out:
     if (locked) mm_unlock(mm);
+    // MCL_FUTURE: read it in now, with the lock let go (a fault takes it).
+    if (populate) populate_files(mm, c->pml4, base, base + npages * 4096);
     fd_put(held);
     // Ended only once nothing is held (sandbox.h: the handler returns at
     // once, and the trapframe is the next process's).
@@ -1193,4 +1198,46 @@ int mmap_fault_in(struct sched_mm *mm, uint64_t pml4_phys, uint64_t vaddr) {
     // too, and a probing program would otherwise flush the klog ring.
     if (!rc) mm_fault_unserved(vaddr & ~0xFFFULL, why);
     return rc;
+}
+
+// ---- SYS_MLOCKALL (abi/syscall_abi.h) ---------------------------------
+//
+// Every absent page of every FILE region in [lo, hi), faulted in as a
+// touch would be. The regions are read one at a time under the lock and
+// paged with it let go: mmap_fault_try() takes it, and drops it again for
+// the file read. A region unmapped meanwhile just faults nothing.
+static int populate_files(struct sched_mm *mm, uint64_t pml4, uint64_t lo, uint64_t hi) {
+    int ok = 1;
+    for (int i = 0;; i++) {
+        mm_lock(mm);
+        int more = i < mm->region_cap;
+        struct mmap_region r;   // no `= {0}`: a struct this big is a memset call
+        k_memset(&r, 0, sizeof r);
+        if (more && mm->regions) k_memcpy(&r, &mm->regions[i], sizeof r);
+        mm_unlock(mm);
+        if (!more) break;
+        if (!r.base || r.kind != MMAP_KIND_FILE || r.prot == SYS_PROT_NONE) continue;
+        uint64_t a = r.base > lo ? r.base : lo, end = r.base + r.npages * 4096;
+        if (end > hi) end = hi;
+        for (; a < end; a += 4096) {
+            if (vmm_user_page_prot(pml4, a) >= 0) continue;   // already in
+            const char *why;
+            if (!mmap_fault_try(mm, pml4, a, &why)) { ok = 0; break; }
+        }
+    }
+    return ok;
+}
+
+int sys_mlockall(struct syscall_ctx *c) {
+    struct sched_mm *mm = caller_mm();
+    uint64_t f = c->a0;
+    int64_t rc = 0;
+    if (!mm) rc = -EPERM;
+    else if (!f || (f & ~(uint64_t)(MCL_CURRENT | MCL_FUTURE))) rc = -EINVAL;
+    else {
+        if (f & MCL_FUTURE) mm->mlock_future = 1;
+        if ((f & MCL_CURRENT) && !populate_files(mm, c->pml4, 0, ~0ULL)) rc = -ENOMEM;
+    }
+    c->regs[14] = (uint64_t)rc;
+    return 0;
 }

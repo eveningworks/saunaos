@@ -1005,9 +1005,17 @@ const struct wmwd_dist *wmwd_work(void);  // per-frame work
 const struct wmwd_dist *wmwd_wake(void);  // how late the wait returned
 // What frame WORK spent waiting rather than working, from the kernel's
 // delay totals for this thread (abi/proc_info.h): parked on the disk, on
-// a kernel lock, and runnable with the CPU elsewhere.
-struct wmwd_waits { uint64_t disk_us, lock_us, runq_us; };
+// a kernel lock, and runnable with the CPU elsewhere -- and how many
+// filesystem calls it made at all (the io watch, PR_SET_IOWATCH), which a
+// frame must not: a cached one is still one that could have waited.
+struct wmwd_waits { uint64_t disk_us, lock_us, runq_us, fs_calls; };
 const struct wmwd_waits *wmwd_waits_total(void);  // every frame since reset
 const struct wmwd_waits *wmwd_waits_peak(void);   // the slowest frame's
+// THE IO WATCH ON THIS THREAD (PR_SET_IOWATCH, kernel/iowatch.h), from the
+// first frame on: start-up may read, a frame may not. `iowatch:` lines in
+// dmesg name each call the frame still makes.
+void wm_iowatch_start(void);
+int wm_iowatch_on(void);
+void wmwd_trace(int on);   // `gui frameio trace on|off`: log each phase's calls
 
 #endif

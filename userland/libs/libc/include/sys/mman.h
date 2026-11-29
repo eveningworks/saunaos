@@ -47,6 +47,15 @@ void *mmap(void *addr, size_t length, int prot, int flags,
 int munmap(void *addr, size_t length);
 int mprotect(void *addr, size_t length, int prot);
 
+// mlockall(): every page of every FILE mapping read in now (MCL_CURRENT)
+// and each later one at its mmap() (MCL_FUTURE) -- nothing is ever evicted
+// here, so "locked" means "never waits on the disk again". munlockall()
+// answers 0 and changes nothing: MCL_FUTURE lasts until exec.
+#define MCL_CURRENT 1
+#define MCL_FUTURE  2
+int mlockall(int flags);
+int munlockall(void);
+
 #ifdef __cplusplus
 }
 #endif

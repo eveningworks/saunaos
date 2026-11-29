@@ -351,6 +351,9 @@ void *sys_mmap(void *addr, uint64_t length, int prot, int flags,
                int fd, uint64_t offset);
 int sys_munmap(void *addr, uint64_t length);
 int sys_mprotect(void *addr, uint64_t length, int prot);
+// SYS_MLOCKALL: read in every file mapping now (MCL_CURRENT) and each
+// later one at its mmap (MCL_FUTURE). 0/-1.
+int sys_mlockall(int flags);
 
 // SYS_SHM_OPEN / SYS_SHM_UNLINK: a named shared-memory object, which
 // sys_mmap() maps with MAP_SHARED. Returns an fd, or -1 with the reason

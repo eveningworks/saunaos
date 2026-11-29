@@ -35,6 +35,7 @@
 #include "bkl.h"       // bkl_note_lockless()
 #include "irqflags.h"
 #include "lockdep.h"
+#include "iowatch.h"   // a watched thread's call, named in its hits
 #include <stddef.h>
 
 // Called from a process's last moments -- a normal SYS_EXIT, or a
@@ -178,7 +179,9 @@ int syscall_try_lockless(uint64_t *regs) {
     // It may decline, and the locked path then traces the entry a second
     // time, as a declined yield does; it may park (a pipe), and resume on
     // another core.
+    if (iowatch_any()) iowatch_call_begin(nr, d, c.a0);
     int r = d->fn(&c);
+    if (iowatch_any()) iowatch_call_end();
     if (r == SYSCALL_DECLINE) { irq_restore(f); return 0; }
     KTRACE(KTRACE_G_SYSCALL, KTRACE_EV_SYS_EXIT, nr, regs[14], 0, 0);
     bkl_note_lockless(nr);
@@ -252,9 +255,11 @@ void syscall_dispatch(uint64_t *regs) {
     // program asks, and goes to privd when told no.
     int denied = d && d->fn && d->promise == PROMISE_ADMIN && priv_admin_check(nr);
     struct syscall_stall_mark stall = syscall_stall_begin();
+    if (iowatch_any()) iowatch_call_begin(nr, d, c.a0);
     if (denied) c.regs[14] = (uint64_t)(int64_t)-EPERM;
     else if (d && d->fn) blocked = d->fn(&c);
     else c.regs[14] = (uint64_t)(int64_t)-ENOSYS;
+    if (iowatch_any()) iowatch_call_end();
     syscall_stall_end((int)nr, stall);
     // AN ARM NEVER OUTLIVES THE CALL THAT MADE IT. A wait arms before
     // its test and the park consumes the arm, so only a call that decided

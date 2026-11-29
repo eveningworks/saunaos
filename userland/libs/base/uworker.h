@@ -44,6 +44,14 @@ int uworker_busy(struct uworker_job *job);
 // question (a test's sync) waits on.
 int uworker_pending(void);
 
+// A ONE-OFF JOB BY FUNCTION, for work with no state of its own to embed a
+// job in (a file written, a folder made): `run(ctx)` on the worker, then
+// `done(ctx)` -- which may be NULL -- on whichever thread next calls
+// uworker_calls_poll(), in the order asked. `ctx` is the caller's until
+// `done` has run. 0 when out of memory: nothing runs.
+int uworker_call(void (*run)(void *ctx), void (*done)(void *ctx), void *ctx);
+void uworker_calls_poll(void);
+
 #ifdef __cplusplus
 }
 #endif

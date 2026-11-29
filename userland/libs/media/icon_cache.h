@@ -69,6 +69,14 @@ void icon_batch_decode(struct icon_batch *b);
 void icon_cache_install(struct icon_batch *b);   // and empties *b
 void icon_batch_free(struct icon_batch *b);
 
+// DEFERRED DECODES, for a thread that must not wait on the disk: with it on,
+// icon_get()'s miss answers NULL (the caller's letter tile -- Explorer's
+// generic icon) and queues (name, size); icon_cache_take_deferred() hands
+// the queue over as a batch to decode on a worker and install, after
+// which the icon is there. Returns how many it handed over.
+void icon_cache_defer(int on);
+int icon_cache_take_deferred(struct icon_batch *out);
+
 // Decodes done by icon_get() itself, on its caller's thread, since start:
 // what a test reads to see that a reload decoded nothing on the frame.
 unsigned long icon_cache_inline_decodes(void);

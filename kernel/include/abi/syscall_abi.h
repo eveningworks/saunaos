@@ -2180,9 +2180,22 @@ struct sys_statx {
 // and an exec or spawn starts at 1, as Linux's mm flag does.
 // PR_GET_DUMPABLE answers 0 or 1. A SANDBOXED process asking for 0 is
 // -EPERM (set before pledging, it holds). Anything else is -EINVAL.
+//
+// PR_SET_IOWATCH 1 turns on the IO WATCH for the CALLING THREAD
+// (kernel/iowatch.h, Android StrictMode's disk check): every take of a
+// filesystem mount's lock by this thread -- any path call, a read or
+// write on a file, a page fault that reads one -- is counted in its
+// proc_info `iowatch_hits`, and the first 8 are logged (`iowatch:` in
+// dmesg, the call and its path). 0 turns it off; the count is kept. A
+// compositor sets it on the thread that draws frames. PR_IOWATCH_EVERY
+// logs every hit instead, until set again (a person hunting call sites).
 #define SYS_PRCTL 169
 #define PR_GET_DUMPABLE 3   // Linux's numbers
 #define PR_SET_DUMPABLE 4
+#define PR_SET_IOWATCH  0x5341   // SaunaOS's own, clear of Linux's range
+#define PR_IOWATCH_OFF   0
+#define PR_IOWATCH_ON    1        // count; log the first 8
+#define PR_IOWATCH_EVERY 2        // count; log every one
 
 #define SYS_CLOCK_PAGE 170 // No arguments. The address of this process's
                            // read-only clock page (abi/clock_abi.h), from
@@ -2240,6 +2253,22 @@ struct sys_statx {
                            // booted with `acpieval`: -EPERM then; -ENODEV
                            // with no AML interpreter; -ENOENT for no such
                            // object; -EIO when the method failed.
+
+// SYS_MLOCKALL -- RDI = MCL_* flags: Linux's mlockall(2), for a process
+// that must not wait on the disk for its own pages -- a compositor's frame.
+// MCL_CURRENT reads in every page of every FILE mapping now (a shared
+// library's text and data); MCL_FUTURE does the same for each file
+// mapping made later, at its mmap(). Anonymous memory is left alone: its
+// first touch is a zeroed frame, not a read. "Locked" is free here --
+// nothing a process has is ever evicted -- so what it buys is the read
+// up front. MCL_FUTURE is cleared by exec and not inherited by fork, and
+// its read-in is BEST EFFORT: a later mmap whose pages could not all be
+// read (no memory) still succeeds, and the rest fault in on touch.
+// 0, -EINVAL for no flag or an unknown one, -ENOMEM when a page could not
+// be read in (what was read stays).
+#define SYS_MLOCKALL 178
+#define MCL_CURRENT 1   // Linux's numbers
+#define MCL_FUTURE  2
 
 #define ACPI_EVAL_PATH_MAX 64
 #define ACPI_EVAL_ARGS_MAX 7     // ACPI's own limit on a method's arguments

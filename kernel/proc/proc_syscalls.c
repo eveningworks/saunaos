@@ -33,6 +33,7 @@ _Static_assert(COARSE_HZ == USER_HZ, "SYS_TICKS returns coarse_ticks()");
 #include "strace.h"
 #include "elf_run.h"  // elf_argv_from_string -- the string form is split here
 #include "tty.h"      // tty_set_fg_pgid -- SPAWN_FOREGROUND
+#include "iowatch.h"  // PR_SET_IOWATCH
 #include <stddef.h>
 
 // The demand-paged memory of the LEGACY single process
@@ -191,6 +192,7 @@ int sys_prctl(struct syscall_ctx *c) {
     if (c->a0 == PR_GET_DUMPABLE) rc = scheduler_dumpable();
     else if (c->a0 == PR_SET_DUMPABLE && c->a1 == 0 && sandbox_active()) rc = -EPERM;
     else if (c->a0 == PR_SET_DUMPABLE && c->a1 <= 1) { scheduler_set_dumpable((int)c->a1); rc = 0; }
+    else if (c->a0 == PR_SET_IOWATCH && c->a1 <= PR_IOWATCH_EVERY) rc = iowatch_set((int)c->a1);
     c->regs[14] = (uint64_t)rc;
     return 0;
 }

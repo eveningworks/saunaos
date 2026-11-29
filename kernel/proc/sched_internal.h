@@ -169,7 +169,14 @@ struct sched_process {
     uint64_t delay_tsc[3];
     uint64_t delay_mark;
     uint8_t  delay_why;   // SCHED_DELAY_*, or SCHED_DELAY_NONE
-    int isr_depth;        // how deep this context is inside
+    // THE IO WATCH (kernel/iowatch.h), this thread's own: on, how many
+    // hits it has logged, the call in flight (-1 none), whether its first
+    // argument is a path, and that argument (a user address, a number).
+    uint8_t  iowatch_on, iowatch_logged, iowatch_is_path;
+    int16_t  iowatch_nr;
+    uint32_t iowatch_hits;  // mount-lock takes while watched; proc_info's
+    uint64_t iowatch_a0;
+    int isr_depth;       // how deep this context is inside
                           // isr_dispatch() -- see idt.h's
                           // isr_depth_get(); travels with kernel_rsp
     int bkl_depth;        // this context's kernel-lock depth (bkl.h),

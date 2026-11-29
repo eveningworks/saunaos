@@ -618,6 +618,10 @@ int sys_munmap(void *addr, uint64_t length) {
     return (int)err(syscall2(SYS_MUNMAP, (uint64_t)(uintptr_t)addr, length));
 }
 
+int sys_mlockall(int flags) {
+    return (int)err(syscall1(SYS_MLOCKALL, (uint64_t)(uint32_t)flags));
+}
+
 int sys_mprotect(void *addr, uint64_t length, int prot) {
     return (int)err(syscall3(SYS_MPROTECT, (uint64_t)(uintptr_t)addr, length,
                              (uint64_t)(uint32_t)prot));

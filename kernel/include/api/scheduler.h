@@ -473,6 +473,9 @@ struct sched_mm {
     // every MAP_STACK mapping are mapped writable AND executable, the
     // one exception to W^X (elf.h's exec_stack). Inherited by fork.
     uint8_t exec_stack;
+    // SYS_MLOCKALL's MCL_FUTURE: a file mapping made from now on is read in
+    // whole at mmap(). Not inherited by fork, cleared by exec (Linux's).
+    uint8_t mlock_future;
 
     // SYS_MMAP's mappings, kernel/mm/mmap.c's to manage. NULL until the
     // first mmap; `region_cap` is how many slots are behind it, and a
