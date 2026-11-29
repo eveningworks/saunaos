@@ -1,6 +1,10 @@
 // See brightness_popup.h. Everything but the `unavailable` sentence is
 // tray_slider_popup.c's.
 #include "wm_internal.h"
+#include <stdlib.h>   // free
+#include <string.h>   // strdup
+#include "apps/system/toywm/wm_conf.h"   // wm_setting_set(): written behind
+#include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
 #include "brightness_popup.h"
 #include "tray_slider_popup.h"
@@ -207,6 +211,18 @@ void brightness_poll_config(void) {
 
 // --- input ------------------------------------------------------------
 
+// A scaling choice written (on the worker, wm_conf.h): selected once it took.
+// `ctx` is the value written (a heap copy), its row looked up again.
+static void choice_taken(int rc, void *ctx) {
+    char *v = ctx;
+    if (rc > 0) {
+        for (int i = 0; i < g_choice_count; i++)
+            if (!k_strcmp(g_choice_value[i], v)) g_choice_selected = i;
+        brightness_damage();
+    }
+    free(v);
+}
+
 int brightness_handle_click(int mx, int my) {
     struct tray_slider_geom s;
     slider_geom(&s);
@@ -219,14 +235,11 @@ int brightness_handle_click(int mx, int my) {
         struct brightness_geom g;
         geometry(&s, &g);
         for (int i = 0; i < g.choice_count; i++)
-            if (uui_hit(g.choice_x, g.choice_y + i * g.choice_h, g.choice_w, g.choice_h, mx, my) &&
-                usetting_set(SCALING_SETTING, g_choice_value[i]) > 0) {
-                g_choice_selected = i;
-                brightness_damage();
-            }
+            if (uui_hit(g.choice_x, g.choice_y + i * g.choice_h, g.choice_w, g.choice_h, mx, my))
+                { char *v = strdup(g_choice_value[i]); if (v) wm_setting_set(SCALING_SETTING, v, choice_taken, v); }
         if (uui_hit(g.btn_x, g.btn_y, g.btn_w, g.btn_h, mx, my)) {
             brightness_close();
-            { int pid_ = sys_spawn("/bin/wm/system/settings", g.choice_count ? SCALING_SETTING : BRIGHTNESS_SETTING, -1); if (pid_ > 0) wm_track_launched(pid_); }   // reaped by the poll
+            wm_spawn("/bin/wm/system/settings", g.choice_count ? SCALING_SETTING : BRIGHTNESS_SETTING, 0, 0);   // reaped by the poll
         }
     }
     return 1;

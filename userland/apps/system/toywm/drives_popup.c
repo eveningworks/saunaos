@@ -1,6 +1,7 @@
 // See drives_popup.h. The tray's USB drives item and its flyout.
 #include <stdlib.h>
 #include "wm_internal.h"
+#include "wm_spawn.h"   // starts programs off the frame
 #include "drives_popup.h"
 #include "crash_notice.h"
 #include "wm_flyout.h"
@@ -15,6 +16,7 @@
 #include "query_abi.h"
 #include "apps/system/toywm/wm_conf.h"   // wm_setting_generation()
 #include "base/udrive.h"
+#include "base/uworker.h"   // the list, read off the frame
 #include <errno.h>
 
 int drives_open = 0;
@@ -238,10 +240,35 @@ static void read_replies(void) {
     }
 }
 
-// Replaces the list; returns 1 when a volume was newly seen mounted.
-static int read_list(void) {
+// THE LIST IS READ ON THE WORKER: udrive_list() asks every volume its
+// usage, each under that volume's lock (QUERY_FSINFO), so a frame could
+// wait out a commit on any of them. Asked again only when the filesystem
+// generation moved (a mount, an eject, a write) or a device event came;
+// the poll takes the answer a second later.
+static struct list_job {
+    struct uworker_job job;   // first: the worker hands this pointer back
     struct udrive *v;
-    int n = udrive_list(&v);
+    int n;
+} g_list_job;
+static unsigned long long g_list_gen;
+static int g_list_asked;
+
+static void list_run(struct uworker_job *j) {
+    struct list_job *l = (struct list_job *)j;
+    l->n = udrive_list(&l->v);
+}
+
+static void ask_list(int events) {
+    unsigned long long gen = sys_fs_generation();
+    if (uworker_busy(&g_list_job.job) || (g_list_asked && gen == g_list_gen && !events)) return;
+    g_list_gen = gen;
+    g_list_asked = 1;
+    g_list_job.job.run = list_run;
+    uworker_submit(&g_list_job.job);
+}
+
+// Replaces the list; returns 1 when a volume was newly seen mounted.
+static int apply_list(struct udrive *v, int n) {
     if (n < 0) return 0;
     free(g_v);
     g_v = v;
@@ -274,12 +301,28 @@ static int read_list(void) {
     return arrived;
 }
 
+// The worker's answer, when there is one. TAKEN EVERY FRAME (drives_frame()),
+// not at the once-a-second poll: a job left DONE counts as pending, and
+// `gui sync` waits for pending jobs -- every settle() waited up to a second.
+static int g_arrived;   // a volume arrived in an answer the poll has not acted on
+static int read_list(void) {
+    if (!uworker_take(&g_list_job.job)) return 0;
+    struct udrive *v = g_list_job.v;
+    g_list_job.v = 0;
+    return apply_list(v, g_list_job.n);
+}
+
+void drives_frame(void) { g_arrived |= read_list(); }
+
 static void drives_open_now(int itself);
 
 void drives_poll(void) {
     read_replies();
+    uint32_t seq = g_event_seq;
     read_events();
-    int arrived = read_list();
+    int arrived = read_list() | g_arrived;
+    g_arrived = 0;
+    ask_list(seq != g_event_seq);
 
     int present = g_n > 0;
     uint32_t gen = wm_setting_generation();
@@ -316,7 +359,9 @@ void drives_tray_init(void) {
     struct query_devevent e;
     for (int i = 0; sys_query_record(QUERY_DEVEVENT, i, &e, sizeof e) >= (int)sizeof e; i++)
         if (e.seq > g_event_seq) g_event_seq = e.seq;
-    read_list();
+    struct udrive *v;   // at start, before the first frame: read here
+    int n = udrive_list(&v);
+    apply_list(v, n);
     g_last_present = g_n > 0;
     tray_set_hidden(g_tray_id, !tray_want_shown("usb", g_last_present));
 }
@@ -398,7 +443,7 @@ void drives_damage(void) { wm_overlay_damage("drives"); }
 
 static void drives_open_now(int itself) {
     wm_overlay_close_others("drives");
-    read_list();             // never open on a stale list
+    read_list();             // the newest the worker has: at most a poll old
     drives_open = 1;
     g_hover = HOVER_NONE;
     g_list.hover_row = g_list.hover_btn = -1;
@@ -445,8 +490,7 @@ static void eject_volume(const struct udrive *d) {
 }
 
 static void spawn(const char *path, const char *arg) {
-    int pid = sys_spawn(path, arg, -1);
-    if (pid > 0) wm_track_launched(pid);
+    wm_spawn(path, arg, 0, 0);
 }
 
 int drives_handle_click(int mx, int my) {

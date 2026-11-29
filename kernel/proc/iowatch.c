@@ -12,7 +12,8 @@
 #include "klog.h"
 #include "kfmt.h"   // klog_printf
 #include "vmm.h"
-#include "syscall_abi.h"   // SYS_QUERY
+#include "syscall_abi.h"   // SYS_QUERY, SYS_SETTING
+#include "setting_abi.h"
 
 // The first few per thread, the sandbox refusal log's limit: enough to
 // find every call site at once, and a watched loop cannot flood the ring.
@@ -93,9 +94,12 @@ void iowatch_note(const char *mount_point) {
     char path[96], tail[112];
     path_of(p, path, sizeof path);
     uint32_t q[2];   // SYS_QUERY multiplexes: its class says which fact
+    struct setting_msg m;   // ...and SYS_SETTING: its op and the setting's name
     if (path[0]) k_snprintf(tail, sizeof tail, " \"%s\"", path);
     else if (p->iowatch_nr == SYS_QUERY && user_peek(p->iowatch_a0, q, sizeof q))
         k_snprintf(tail, sizeof tail, " (class %u)", q[1]);
+    else if (p->iowatch_nr == SYS_SETTING && user_peek(p->iowatch_a0, &m, sizeof m))
+        k_snprintf(tail, sizeof tail, " (op %u, \"%.40s\")", m.op, m.name);
     else if (d) k_snprintf(tail, sizeof tail, " (%#lx)", (unsigned long)p->iowatch_a0);
     else tail[0] = '\0';
     klog_printf(KLOG_WARN "iowatch: %s (tid %d) took %s's lock in %s%s\n", p->name, p->pid,

@@ -1016,6 +1016,6 @@ const struct wmwd_waits *wmwd_waits_peak(void);   // the slowest frame's
 // dmesg name each call the frame still makes.
 void wm_iowatch_start(void);
 int wm_iowatch_on(void);
-void wmwd_trace(int on);   // `gui frameio trace on|off`: log each phase's calls
+int wmwd_trace(int on);    // `gui frameio trace on|off`: log each phase's calls; the state now
 
 #endif

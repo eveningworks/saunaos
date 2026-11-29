@@ -34,13 +34,29 @@ int wm_conf_load(const char *path, struct etc_config_buf *buf);
 int wm_conf_get(const char *path, const char *key, char *out, uint32_t out_size);
 
 // Sets a key, creating the file if needed. Every other line is preserved
-// verbatim, comments included. Returns 0 on any failure, including a
-// short write -- a half-rewritten config file parses, with its tail
-// missing, which is worse than one that was never written.
+// verbatim, comments included.
+//
+// **WRITTEN BEHIND, ON THE WORKER** (base/uworker.h; dconf's writer shape):
+// a write is a read, a rewrite and a commit under the volume's lock, so the
+// frame only QUEUES it, and wm_conf_get() answers a queued value at once.
+// Returns 1 once queued (0 out of memory); a write that then fails is
+// logged. wm_conf_load()'s whole document has the queued writes applied.
 int wm_conf_set(const char *path, const char *key, const char *value);
 
-// Removes a key; 1 if it was there. Every other line is preserved.
+// Removes a key, written behind the same way; 1 once queued.
 int wm_conf_unset(const char *path, const char *key);
+
+// A SETTING written on the worker, the same way (usetting_set(): a file
+// rewritten, or the kernel asked to write one). `done(rc, ctx)` runs on the
+// frame with usetting_set()'s answer once it has taken, and may be NULL;
+// `name` and `value` are copied. A refusal with no `done` is logged.
+void wm_setting_set(const char *name, const char *value, void (*done)(int rc, void *ctx), void *ctx);
+
+// Each frame: hands queued writes to the worker. wm_conf_drain() waits, at
+// an exit (not a frame), until the worker has done everything asked of it,
+// calling `polls` to take the other modules' finished jobs; at most 5 s.
+void wm_conf_poll(void);
+void wm_conf_drain(void (*polls)(void));
 
 // The settings registry's generation counter. Moves whenever any
 // setting changes, from anywhere -- Control Panel, `config`, or a hand

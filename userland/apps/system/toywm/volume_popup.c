@@ -3,9 +3,12 @@
 // tray_slider_popup.c's; what is here is only the volume's own -- mute,
 // the device rows, and the speaker icon that follows the level.
 #include "wm_internal.h"
+#include "apps/system/toywm/wm_conf.h"   // wm_setting_set(): written behind
+#include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
 #include "volume_popup.h"
 #include <stdlib.h>
+#include <string.h>   // strdup
 #include "tray_slider_popup.h"
 #include "wm_shadow.h"   // the damage a shadowed panel actually needs
 #include "wm_flyout.h"
@@ -435,6 +438,23 @@ void volume_poll_config(void) {
 
 // --- input ------------------------------------------------------------
 
+// A device picked (written on the worker, wm_conf.h): selected once it took.
+// The labels move with the choice: "Automatic (ac97)" names what auto
+// resolved to, and that changes when the pick does -- so the panel's WIDTH
+// moves with it, and this has to damage rather than merely repaint.
+// `ctx` is the value written (a heap copy): its row is looked up again, as
+// the list may have changed while the write was on the worker.
+static void device_taken(int rc, void *ctx) {
+    char *v = ctx;
+    if (rc > 0) {
+        reload_devices();
+        for (int i = 0; i < g_dev_count; i++)
+            if (!k_strcmp(g_dev_value[i], v)) g_dev_selected = i;
+        volume_damage();
+    }
+    free(v);
+}
+
 int volume_handle_click(int mx, int my) {
     struct tray_slider_geom s;
     slider_geom(&s);
@@ -471,7 +491,7 @@ int volume_handle_click(int mx, int my) {
         }
         if (uui_hit(g.gear_x, g.btn_y, g.gear_w, g.btn_h, mx, my)) {
             volume_close();
-            { int pid_ = sys_spawn("/bin/wm/system/settings", VOLUME_SETTING, -1); if (pid_ > 0) wm_track_launched(pid_); }   // reaped by the poll
+            wm_spawn("/bin/wm/system/settings", VOLUME_SETTING, 0, 0);   // reaped by the poll
             return 1;
         }
         // A PRESS ARMS THE DRAG, and the value follows the pointer from
@@ -490,15 +510,8 @@ int volume_handle_click(int mx, int my) {
             return 1;
         }
         int i = row_at(&g, mx, my);
-        if (i >= 0 && usetting_set(DEVICE_SETTING, g_dev_value[i]) > 0) {
-            g_dev_selected = i;
-            // The labels move with the choice: "Automatic (ac97)" names
-            // what auto resolved to, and that changes when the pick does
-            // -- so the panel's WIDTH moves with it, and this has to
-            // damage rather than merely repaint.
-            reload_devices();
-            volume_damage();
-        }
+        char *v = i >= 0 ? strdup(g_dev_value[i]) : 0;
+        if (v) wm_setting_set(DEVICE_SETTING, v, device_taken, v);
         return 1;   // a click inside the panel never falls through
     }
     default:

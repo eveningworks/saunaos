@@ -1,5 +1,6 @@
 // See battery_popup.h. The tray's battery item and its card.
 #include "wm_internal.h"
+#include "wm_spawn.h"   // starts programs off the frame
 #include "battery_popup.h"
 #include "crash_notice.h"
 #include "wm_flyout.h"
@@ -51,8 +52,7 @@ static void choose_icon(void) {
 }
 
 static void open_power_settings(void) {
-    int pid = sys_spawn("/bin/wm/system/settings", "desktop.lid", -1);
-    if (pid > 0) wm_track_launched(pid);
+    wm_spawn("/bin/wm/system/settings", "desktop.lid", 0, 0);
 }
 
 // THE LOW NOTICE: once each time the charge falls through UPOWER_WARN_PCT

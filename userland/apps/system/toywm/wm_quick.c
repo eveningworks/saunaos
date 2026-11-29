@@ -1,6 +1,7 @@
 // Quick Settings -- see wm_quick.h.
 #include "wm_quick.h"
 #include "wm_internal.h"
+#include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
 #include "wm_flyout.h"
 #include "wm_tray.h"
@@ -56,6 +57,9 @@ static int g_drag;              // 1 volume, 2 brightness: a slider is held
 enum { HOVER_BACK = 100, HOVER_SETTINGS, HOVER_BATTERY, HOVER_SL0 = 200, HOVER_SLC0 = 210 };
 
 // --- the tiles' and sliders' state -----------------------------------------
+
+// A tile's setting has taken (on the worker, wm_conf.h): drawn from it now.
+static void quick_written(int rc, void *ctx) { (void)rc; (void)ctx; wm_quick_damage(); }
 
 static int glass_on(void) {
     char v[16];
@@ -316,10 +320,10 @@ static void tile_click(int t) {
     case T_REMOTE:
         if (remote_session_count() > 0) { open_page(PAGE_REMOTE); return; }
         wm_quick_close();
-        { int pid = sys_spawn("/bin/wm/system/settings", "remotedesktop", -1); if (pid > 0) wm_track_launched(pid); }
+        { wm_spawn("/bin/wm/system/settings", "remotedesktop", 0, 0); }
         return;
     case T_OSK:     osk_toggle(); break;
-    case T_GLASS:   usetting_set(SET_GLASS, glass_on() ? "off" : "on"); break;
+    case T_GLASS:   wm_setting_set(SET_GLASS, glass_on() ? "off" : "on", quick_written, 0); break;
     default: break;
     }
     wm_quick_damage();
@@ -380,8 +384,7 @@ int wm_quick_click(int mx, int my) {
     }
     if (h == HOVER_SETTINGS) {
         wm_quick_close();
-        int pid = sys_spawn("/bin/wm/system/settings", "", -1);
-        if (pid > 0) wm_track_launched(pid);
+        wm_spawn("/bin/wm/system/settings", "", 0, 0);
         return 1;
     }
     return 1;   // inert, but ours

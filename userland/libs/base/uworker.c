@@ -11,6 +11,7 @@ static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
 static struct uworker_job *g_head, *g_tail;
 static int g_started;     // 1 running, -1 could not start (jobs run inline)
 static int g_pending;     // jobs not IDLE
+static int g_working;     // jobs QUEUED or RUNNING: not yet DONE
 
 // THE WORKER YIELDS THE CPU TO ITS PROGRAM'S OWN THREAD: nice 10, a
 // weight below the frame thread's (CFS gives ~1.25x a step). Parked
@@ -38,6 +39,7 @@ static void *worker(void *arg) {
         urace_delay();   // a test's race amplifier (base/urace.h); 0 by default
         pthread_mutex_lock(&g_lock);
         j->state = UWORKER_DONE;
+        g_working--;
         pthread_mutex_unlock(&g_lock);
     }
     return 0;
@@ -53,7 +55,7 @@ int uworker_submit(struct uworker_job *job) {
         if (g_started < 0) sys_eprint("uworker: no worker thread -- jobs run inline (said once)\n");
     }
     g_pending++;
-    if (g_started < 0) {
+    if (g_started < 0) {   // inline: DONE before it returns, never working
         job->state = UWORKER_RUNNING;
         pthread_mutex_unlock(&g_lock);
         job->run(job);
@@ -63,6 +65,7 @@ int uworker_submit(struct uworker_job *job) {
         return 1;
     }
     job->state = UWORKER_QUEUED;
+    g_working++;
     job->next = 0;
     if (g_tail) g_tail->next = job; else g_head = job;
     g_tail = job;
@@ -86,6 +89,13 @@ int uworker_busy(struct uworker_job *job) {
     int busy = job->state != UWORKER_IDLE;
     pthread_mutex_unlock(&g_lock);
     return busy;
+}
+
+int uworker_working(void) {
+    pthread_mutex_lock(&g_lock);
+    int n = g_working;
+    pthread_mutex_unlock(&g_lock);
+    return n;
 }
 
 int uworker_pending(void) {

@@ -2,6 +2,7 @@
 // of WIN_REQ_NOTIFY, and the bell's flyout -- see wm_notify.h.
 #include "wm_notify.h"
 #include "wm_internal.h"
+#include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
 #include "wm_flyout.h"
 #include "wm_tray.h"
@@ -92,11 +93,20 @@ static void write_until(int on) {
 
 void wm_notify_set_dnd(int on) { set_dnd(on); badge(); if (wm_notify_open) wm_notify_damage(); }
 
+// The write lands on the worker (wm_conf.h): the switch shows what was asked
+// now, and the registry is read back once the write has taken.
+static void dnd_written(int rc, void *ctx) {
+    (void)rc; (void)ctx;
+    read_settings();
+    badge();
+    if (wm_notify_open) wm_notify_damage();
+}
+
 static void set_dnd(int on) {
     write_until(on);
-    usetting_set(SET_DND, on ? "on" : "off");
+    g_dnd = on;
+    wm_setting_set(SET_DND, on ? "on" : "off", dnd_written, 0);
     wm_logf("notify: do not disturb %s%s\n", on ? "on" : "off", on && g_until ? " for a while" : "");
-    read_settings();
 }
 
 // The app's own setting, keyed by its name made fit for a key (a person's
@@ -435,8 +445,7 @@ static void act_on(int i) {
     } else if (r.kind == NF_TARGET_REPORT && r.target) {
         char args[300];
         snprintf(args, sizeof args, "--report %s", r.target);
-        int pid = sys_spawn("/bin/wm/apps/crashreports", args, -1);
-        if (pid > 0) wm_track_launched(pid);
+        wm_spawn("/bin/wm/apps/crashreports", args, 0, 0);
     } else if (r.kind == NF_TARGET_CLIENT) {
         wm_notify_answer(r.pid, r.cid, WIN_NOTIFY_CLICKED);
         crash_notice_drop_client(r.pid, r.cid);
@@ -462,7 +471,7 @@ int wm_notify_click(int mx, int my) {
     }
     for (int k = 0; k < 3; k++) {
         if (!uui_hit(g.for_x[k], g.for_y, g.for_w[k], utheme_control_h(), mx, my)) continue;
-        usetting_set(SET_FOR, FOR_KEYS[k]);
+        wm_setting_set(SET_FOR, FOR_KEYS[k], 0, 0);
         k_strlcpy(g_for, FOR_KEYS[k], sizeof g_for);
         if (g_dnd) set_dnd(1);      // on already: from now, for the new length
         wm_notify_damage();
@@ -481,8 +490,7 @@ int wm_notify_click(int mx, int my) {
     }
     if (uui_hit(g.set_x, g.btn_y, g.set_w, g.btn_h, mx, my)) {
         wm_notify_close();
-        int pid = sys_spawn("/bin/wm/system/settings", "desktop.notifications.dnd", -1);
-        if (pid > 0) wm_track_launched(pid);
+        wm_spawn("/bin/wm/system/settings", "desktop.notifications.dnd", 0, 0);
         return 1;
     }
     int k = row_at(&g, mx, my);

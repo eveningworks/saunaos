@@ -1,5 +1,6 @@
 // See wm_idle.h.
 #include "wm_internal.h"
+#include "wm_spawn.h"   // the saver starts off the frame
 #include "wm_idle.h"
 #include "wm_login.h"
 #include "wm_priv.h"
@@ -19,6 +20,9 @@
 
 static uint64_t g_last_input;      // ticks; 0 until the first poll, which starts the clock
 static int g_saver_pid;
+// Asked of the worker and not back yet (wm_spawn.h); `g_saver_cancel`: input
+// came meanwhile, so the saver that arrives is stopped at once.
+static int g_saver_starting, g_saver_cancel;
 // Adopted rather than started here: somebody else's child, which
 // waitpid() answers with an error rather than "still running".
 static int g_saver_adopted;
@@ -70,6 +74,7 @@ static int lock_on_resume(void) {
 }
 
 static void stop_saver(void) {
+    if (g_saver_starting) g_saver_cancel = 1;
     if (!g_saver_pid) return;
     // KILLED, NOT ASKED. wm_request_close() lets a client refuse, which
     // is right for a document with unsaved work and wrong for this: the
@@ -99,10 +104,26 @@ static void forget_cursor(void) {
     WM_REDRAW();
 }
 
+static void saver_started(int pid, void *ctx);
+
 static void start_saver(void) {
+    if (g_saver_starting) return;
     char path[128];
     snprintf(path, sizeof path, "%s/%s", SCREENSAVER_DIR, g_saver);
-    int pid = sys_spawn(path, 0, -1);
+    g_saver_starting = 1;
+    g_saver_cancel = 0;
+    wm_spawn(path, 0, saver_started, 0);
+}
+
+static void saver_started(int pid, void *ctx) {
+    (void)ctx;
+    g_saver_starting = 0;
+    if (pid > 0 && g_saver_cancel) {   // the person came back first
+        wm_track_launched(pid);
+        sys_kill(pid, 9);
+        wm_logf("wm: screensaver stopped as it started (pid %d)\n", pid);
+        return;
+    }
     if (pid > 0) {
         g_saver_pid = pid;
         g_saver_adopted = 0;
@@ -116,7 +137,7 @@ static void start_saver(void) {
     // under a running machine is not, and a saver that silently never
     // starts is indistinguishable from an idle timer that does not
     // work. Say so once, then stop trying until the setting changes.
-    wm_logf("wm: screensaver FAILED to start -- no %s\n", path);
+    wm_logf("wm: screensaver FAILED to start -- no %s/%s\n", SCREENSAVER_DIR, g_saver);
     g_idle_minutes = 0;
 }
 
@@ -225,7 +246,7 @@ void wm_idle_poll(int active) {
         quiet >= (uint64_t)g_off_minutes * 60u * TICKS_PER_SEC)
         screen_off_now();
 
-    if (!g_idle_minutes || g_saver_pid) return;
+    if (!g_idle_minutes || g_saver_pid || g_saver_starting) return;
     if (quiet >= (uint64_t)g_idle_minutes * 60u * TICKS_PER_SEC) start_saver();
 }
 
@@ -276,7 +297,7 @@ int wm_idle_force_start(void) {
     // likely to be wrong.
     if (!g_idle_minutes) return 0;
     start_saver();
-    return g_saver_pid != 0;
+    return 1;   // on its way: `gui idle` callers wait for the saver's window
 }
 
 void wm_idle_force_stop(void) {

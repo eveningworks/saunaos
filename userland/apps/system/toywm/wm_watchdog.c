@@ -48,6 +48,7 @@
 #include "wm_internal.h"
 #include "kapi.h" // wm_logf
 #include "rt/sys.h"
+#include "base/usetting.h"   // usetting_kernel_prefetch()
 #include "base/uconf.h"   // uconf_trust_cache()
 #include "base/uworker.h" // mlockall on the worker
 #include "media/icon_cache.h" // icon_cache_defer()
@@ -130,13 +131,16 @@ void wmwd_reset(void) {
 // waits on a job left DONE.
 static void lock_run(struct uworker_job *j) {
     (void)j;
+    uint64_t t0 = sys_monotonic_ns();
     // MCL_CURRENT ONLY: a font face mapped later (ugfx_glyph.c's map_face(),
     // on the frame, tens of MB for CJK) would be read whole inside that
     // frame under MCL_FUTURE.
     if (mlockall(MCL_CURRENT) != 0) wm_logf("wm: mlockall failed -- the frame may page from disk\n");
-    uconf_warm("/etc/settings.d", 0);
-    uconf_warm("/etc", ".conf");
-    uconf_warm_home(".conf");
+    uint64_t t1 = sys_monotonic_ns();
+    int k = usetting_kernel_prefetch();   // the kernel's settings, asked once here
+    int c = uconf_warm("/etc/settings.d", 0);
+    c += uconf_warm("/etc", ".conf");
+    c += uconf_warm_home(".conf");
     // ...and the files the desktop reads that may not exist: a missing one
     // is cached as missing, which a listing cannot do.
     static const char *const OWN[] = { "windows.conf", "start-menu.conf", "notify.conf",
@@ -146,6 +150,9 @@ static void lock_run(struct uworker_job *j) {
         uconf_load(OWN[i], &buf);
         etc_config_buf_free(&buf);
     }
+    uint64_t t2 = sys_monotonic_ns();
+    wm_logf("wm: frame prep: libraries read in %u ms; %d kernel settings and %d config files in %u ms\n",
+            (unsigned)((t1 - t0) / 1000000), k, c, (unsigned)((t2 - t1) / 1000000));
 }
 static struct uworker_job g_lock_job = { lock_run, 0, 0 };
 
@@ -186,12 +193,13 @@ void wmwd_frame_begin(void) {
 // A SYS_PROC_INFO per phase, so off unless asked.
 static int g_trace;
 static uint32_t g_trace_hits;
-void wmwd_trace(int on) {
+int wmwd_trace(int on) {
     g_trace = on && g_iowatch;
     struct proc_info pi;   // the baseline: what came before is no phase's
     if (sys_proc_info(PROC_INFO_SELF, &pi) == 0) g_trace_hits = pi.iowatch_hits;
     // ...and the kernel names every call, not only the first few.
     if (g_iowatch) sys_prctl(PR_SET_IOWATCH, g_trace ? PR_IOWATCH_EVERY : PR_IOWATCH_ON);
+    return g_trace;
 }
 static void trace_phase(const char *phase) {
     struct proc_info pi;

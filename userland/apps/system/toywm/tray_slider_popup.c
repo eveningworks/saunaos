@@ -16,7 +16,8 @@
 #include "base/usetting.h"
 
 // INFO rather than GET: the one op that carries the range and the
-// `unavailable` sentence beside the value.
+// `unavailable` sentence beside the value. On the frame it is answered
+// from the settings library's kernel snapshot (base/usetting.h).
 static void reload(struct tray_slider_popup *p) {
     struct setting_msg m;
     if (usetting_find(p->setting, &m) < 0) return;
@@ -142,6 +143,13 @@ void tray_slider_set_level(struct tray_slider_popup *p, int level, int commit_no
     else WM_REDRAW();   // the tray item may show the level
 }
 
+static void slider_written(int rc, void *ctx) {
+    struct tray_slider_popup *p = ctx;
+    p->writing = 0;
+    p->written = 1;
+    p->refused = rc <= 0;
+}
+
 void tray_slider_poll(struct tray_slider_popup *p) {
     int refused = 0;
     if (p->pending) {
@@ -150,12 +158,21 @@ void tray_slider_poll(struct tray_slider_popup *p) {
             now - p->pending_at < (unsigned long long)TRAY_SLIDER_COMMIT_MS * 1000000ull)
             return;
         p->pending = 0;
-        refused = usetting_set_int(p->setting, p->level) <= 0;
-        // Our own write bumps the generation; adopting it here stops the
-        // reload below from re-reading what we just wrote. A REFUSED
-        // write goes on to that reload, so the slider shows what the
-        // registry holds rather than the value it would not take.
+        char v[16];
+        k_snprintf(v, sizeof v, "%d", p->level);
+        p->writing = 1;
+        wm_setting_set(p->setting, v, slider_written, p);   // on the worker
+        return;
+    }
+    // Written: our own write bumps the generation, and adopting it stops
+    // the reload below from re-reading what we just wrote. A REFUSED write
+    // goes on to that reload, so the slider shows what the registry holds
+    // rather than the value it would not take.
+    if (p->writing) return;
+    if (p->written) {
+        p->written = 0;
         p->seen_generation = wm_setting_generation();
+        refused = p->refused;
         if (!refused) return;
     }
     uint32_t gen = wm_setting_generation();

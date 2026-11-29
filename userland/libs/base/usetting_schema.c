@@ -14,6 +14,7 @@
 #include <dirent.h>
 #include "base/usetting_schema.h"
 #include "base/uconf.h"
+#include "rt/ulock.h"   // the memo and the list, shared between threads
 #include "base/udatadir.h"   // ChoiceDir= in the person's data folder
 #include <unistd.h>
 #include "base/ushortcuts.h" // shortcut_value_valid: see uschema_validate
@@ -27,11 +28,18 @@ static int  g_names_cap;
 static int  g_name_count = -1; // -1 = never listed
 static struct uschema g_cached;
 static char g_cached_name[SETTING_ABI_QUALIFIED_MAX];
+// TWO THREADS MAY ASK: a compositor reads settings on its frame and writes
+// them on its worker. The lock covers the memo and the name list, never a
+// file read for one lookup -- so a reader does not wait out a writer's disk.
+// Rebuilding the list (after a RELOAD only) is done under it.
+static volatile int g_lock;
 
 
 void uschema_invalidate(void) {
+    ulock_take(&g_lock);
     g_name_count = -1;
     g_cached_name[0] = '\0';
+    ulock_drop(&g_lock);
 }
 
 // A file in /etc/settings.d DECLARES a setting when it carries `Type=`;
@@ -69,7 +77,11 @@ static void list_names(void) {
     closedir(d);
 }
 
-static void ensure_names(void) { if (g_name_count < 0) list_names(); }
+static void ensure_names(void) {
+    ulock_take(&g_lock);
+    if (g_name_count < 0) list_names();
+    ulock_drop(&g_lock);
+}
 
 static uint32_t type_of(const char *word) {
     if (!strcmp(word, "enum"))     return SETTING_ABI_TYPE_ENUM;
@@ -108,10 +120,11 @@ static int find_exact(const char *qualified, struct uschema *out) {
     memset(out, 0, sizeof *out);
     if (!qualified || !qualified[0]) return 0;
 
-    if (g_cached_name[0] && !strcmp(g_cached_name, qualified)) {
-        *out = g_cached;
-        return 1;
-    }
+    ulock_take(&g_lock);
+    int hit = g_cached_name[0] && !strcmp(g_cached_name, qualified);
+    if (hit) *out = g_cached;
+    ulock_drop(&g_lock);
+    if (hit) return 1;
 
     char path[SCHEMA_PATH_MAX];
     if (snprintf(path, sizeof path, SETTING_TEXT_DIR "/%s", qualified) <= 0)
@@ -183,8 +196,10 @@ static int find_exact(const char *qualified, struct uschema *out) {
     // here there is no apply at all, so refusing is the only honest
     // answer -- the alternative is a row whose every write vanishes.
     if (!out->file[0]) return 0;
+    ulock_take(&g_lock);
     g_cached = *out;
     strlcpy(g_cached_name, qualified, sizeof g_cached_name);
+    ulock_drop(&g_lock);
     return 1;
 }
 

@@ -6,6 +6,7 @@
 // register later get whatever slot is free, not necessarily in order,
 // so `active` is what actually matters, not slot index continuity.
 #include "wm_internal.h"
+#include "base/uworker.h"   // the zone and region, read off the frame
 #include <time.h>
 #include <locale.h>
 #include "base/udate.h"
@@ -313,19 +314,52 @@ void tray_init(void) {
 }
 
 // The compositor is not a uapp, so it follows the zone and the region
-// itself: tzset() and setlocale() again whenever the settings registry
-// moves -- one compare per call, the shape cursor_theme_poll() uses.
-// libc caches both, so without this the clock would keep the old zone
-// and spelling until the desktop restarted.
+// itself whenever the settings registry moves -- one compare per call, the
+// shape cursor_theme_poll() uses. libc caches both, so without this the
+// clock would keep the old zone and spelling until the desktop restarted.
+//
+// BOTH ARE READ ON THE WORKER: libc reads its databases with stdio. The
+// region becomes a newlocale() there and THIS thread's uselocale() here,
+// so the frame never sees a half-built one. tzset() has no such object:
+// it runs on the worker only when the zone's VALUE changed, and a clock
+// drawn during it may show the old offset for that one frame.
+struct locale_job { locale_t loc; int zone; };
+static void locale_run(void *ctx) {
+    struct locale_job *j = ctx;
+    if (j->zone) tzset();
+    j->loc = newlocale(LC_ALL_MASK, "", 0);
+}
+static void locale_done(void *ctx) {
+    struct locale_job *j = ctx;
+    if (j->loc) {
+        locale_t was = uselocale(j->loc);
+        if (was != LC_GLOBAL_LOCALE) freelocale(was);
+    }
+    free(j);
+    tray_damage();   // the clock, in its new spelling
+}
+
 void wm_locale_sync(void) {
     static uint32_t seen_gen;
     static int primed;
+    static char seen_zone[SETTING_ABI_VALUE_MAX];
     uint32_t gen = wm_setting_generation();
     if (primed && gen == seen_gen) return;
-    primed = 1;
     seen_gen = gen;
-    tzset();
-    setlocale(LC_ALL, "");
+    // The zone's value -- through usetting, whose kernel snapshot answers
+    // this thread (the kernel's own getter reads the zone's file).
+    char z[SETTING_ABI_VALUE_MAX];
+    int zone = usetting_get("system.timezone", z, sizeof z) && k_strcmp(z, seen_zone) != 0;
+    if (zone) k_strlcpy(seen_zone, z, sizeof seen_zone);
+    if (!primed) {   // at start, before the first frame: here
+        primed = 1;
+        tzset();
+        setlocale(LC_ALL, "");
+        return;
+    }
+    struct locale_job *j = calloc(1, sizeof *j);
+    if (j) j->zone = zone;
+    if (!j || !uworker_call(locale_run, locale_done, j)) free(j);
 }
 
 // desktop.clock_seconds, re-read only when some setting has changed --
@@ -366,6 +400,7 @@ static int tray_icon_size(void) {
     if (s > TASKBAR_ICON_MAX + 4) s = TASKBAR_ICON_MAX + 4; // still larger than a button's
     return s < 8 ? 0 : s;
 }
+int wm_tray_icon_size(void) { return tray_icon_size(); }
 
 // The clock takes two lines -- time over date, as Windows 11's and
 // Plasma's do -- whenever the buttons are tall enough to hold them.

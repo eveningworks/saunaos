@@ -3069,8 +3069,7 @@ int wm_debug_dispatch_out(char *line, struct dbg_out *o) {
         char *verb = next_tok(&p);
         if (verb && !k_strcmp(verb, "trace")) {
             char *arg = next_tok(&p);
-            int on = arg && !k_strcmp(arg, "on");
-            wmwd_trace(on);
+            int on = wmwd_trace(arg && !k_strcmp(arg, "on"));   // off before the watch is
             dbg_out_printf(o, "frameio trace %s\r\n", on ? "on" : "off");
             return 1;
         }

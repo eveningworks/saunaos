@@ -3,9 +3,12 @@
 // icons from submit to take, the main loop from the take on.
 #include <string.h>
 #include "wm_apps_worker.h"
+#include "wm_internal.h"   // the repaint after an icon lands
 #include "rt/sys.h"
 #include "base/uworker.h"
 #include "media/icon_cache.h"
+#include "base/ulistdir.h"   // the tray's icon set
+#include <stdlib.h>
 
 #define SIZES_MAX 8
 
@@ -71,4 +74,67 @@ int wm_apps_reload_take(struct gui_apps_set *out, struct icon_batch *icons,
     memset(&g_job.icons, 0, sizeof g_job.icons);
     if (build_ms) *build_ms = g_job.ms;
     return built;
+}
+
+// ---- icons first asked for on the frame ----------------------------------
+//
+// icon_cache_defer() (media/icon_cache.h) is on from the first frame: a
+// size or a name never decoded is queued, the frame draws its letter tile,
+// and the queue is decoded here and installed a frame or two later --
+// repainting everything, since the icon may be on any surface the WM draws.
+static struct { struct uworker_job job; struct icon_batch b; } g_icons;
+
+static void icons_run(struct uworker_job *j) {
+    (void)j;
+    icon_batch_decode(&g_icons.b);
+}
+
+static void tray_poll(void);
+
+void wm_icons_poll(void) {
+    tray_poll();
+    if (uworker_take(&g_icons.job)) {
+        icon_cache_install(&g_icons.b);
+        wm_damage_rect(0, 0, screen_w, screen_h);
+        WM_REDRAW();
+    }
+    if (uworker_busy(&g_icons.job) || !icon_cache_take_deferred(&g_icons.b)) return;
+    g_icons.job.run = icons_run;
+    uworker_submit(&g_icons.job);
+}
+
+// ---- the tray's pictures, decoded before they are first shown -------------
+//
+// A tray item changes picture with its state (connecting, a battery level),
+// and a picture first shown as its placeholder flickers: the tray's own
+// set (/usr/share/icons/tray-*) is decoded on the worker at start, at the
+// tray's size, and installed whole.
+static struct { struct uworker_job job; struct icon_batch b; int size; } g_tray;
+
+static void tray_run(struct uworker_job *j) {
+    (void)j;
+    struct ulist_entry *e;
+    int n = ulistdir("/usr/share/icons", &e);
+    for (int i = 0; i < n; i++) {
+        size_t l = strlen(e[i].name);
+        if (strncmp(e[i].name, "tray-", 5) || l < 9 || strcmp(e[i].name + l - 4, ".qoi")) continue;
+        e[i].name[l - 4] = '\0';
+        icon_batch_add(&g_tray.b, e[i].name, g_tray.size);
+    }
+    if (n > 0) free(e);
+    icon_batch_decode(&g_tray.b);
+}
+
+void wm_icons_warm_tray(int size) {
+    if (size <= 0 || uworker_busy(&g_tray.job)) return;
+    g_tray.size = size;
+    g_tray.job.run = tray_run;
+    uworker_submit(&g_tray.job);
+}
+
+static void tray_poll(void) {
+    if (!uworker_take(&g_tray.job)) return;
+    icon_cache_install(&g_tray.b);
+    wm_damage_rect(0, 0, screen_w, screen_h);
+    WM_REDRAW();
 }

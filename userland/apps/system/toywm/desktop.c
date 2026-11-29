@@ -4,6 +4,7 @@
 #include "base/usetting.h" // the MERGED registry: these settings are declared, not registered
 #include "start_store.h"
 #include "wm_internal.h"
+#include "wm_spawn.h"   // the desktop's verbs start off the frame
 #include "context_menu.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
@@ -82,7 +83,7 @@ static int row_h(void) { return icon_px() + 4 + label_h() + 10; } // icon + gap 
 // directory, in name order with directories first -- KDE's Folder View
 // and the Windows desktop, a folder with the shortcuts in it. A
 // `.desktop` file here is a LAUNCHER: drawn with its Name= and Icon=,
-// opened as the app it names (g_launch[i], see desktop_files_parse()).
+// opened as the app it names (g_launch[i], parsed by reload_run()).
 // The application database (/usr/wm/applications) feeds the Start menu
 // and the Open > submenu, never an icon. Read on the same generation
 // poll as the wallpaper; a change re-derives the grid.
@@ -201,6 +202,7 @@ static uint64_t g_thumb_due;     // a refresh owed then, for what was too fresh;
 static uint32_t g_files_epoch;   // moves when the list or the icon size does
 static void thumbs_reset(void);
 static void thumbs_refresh(void);
+static void thumbs_poll(void);
 static void thumb_forget(int i);
 // A new item opens straight into rename once it is listed (Explorer's
 // rule): its name waits here until the folder poll brings it in.
@@ -384,42 +386,36 @@ static int is_desktop_file(const char *name) {
     size_t n = k_strlen(name);
     return n > 8 && k_strcmp(name + n - 8, ".desktop") == 0;
 }
-// Re-reads every launcher file: when the set of names changed, when a
-// launcher's size or mtime did (desktop_files_reload), and on Refresh.
-static void desktop_files_parse(void) {
-    // Every slot, not just the current count: a shorter listing leaves
-    // the old tail's strings to free.
-    for (int i = 0; i < g_item_cap; i++) gui_app_entry_free(&g_launch[i]);
-    for (int i = 0; i < g_file_count; i++) {
-        if (item_is_dir(i) || !is_desktop_file(g_files[i].name)) continue;
-        char *path = item_path(i);
-        if (!path) continue;
-        gui_app_read_entry(path, &g_launch[i]);
-        free(path);
-    }
-}
+// ---- the folder, listed on the worker ----------------------------------
+//
+// THE LISTING AND EVERY LAUNCHER'S PARSE ARE THE WORKER'S (base/uworker.h):
+// a folder read and a file read per launcher, each able to wait out the
+// volume's lock. The frame asks (ask_reload()) and installs the answer on a
+// later frame (reload_poll()) -- never under a drag or a band, whose
+// selection indexes the list it would replace. Only the first listing, at
+// start, is read where it is asked.
+struct reload_job {
+    struct uworker_job job;        // first: the worker hands this pointer back
+    int hidden;                    // in: list dot-files (Folder Options)
+    struct ulist_entry *fresh;     // out: sorted, filtered; NULL on n < 0
+    struct gui_app_entry *launch;  // out: parsed, one per entry (name NULL: no launcher)
+    int n, err;
+};
+static struct reload_job g_rl;
+static int g_rl_again;   // asked while the job ran: ask once more after it
+static int g_rl_flags;   // RL_* for the answer in flight
+#define RL_ENTRIES 1     // names changed: reset what indexed them
+#define RL_PARSE   2     // install every launcher, names changed or not
 
-// Re-lists the folder. Returns 1 if the set of names changed, which
-// is what a caller uses to re-derive positions and drop a selection
-// that indexed the old list.
-static int desktop_files_reload(void) {
-    struct ulist_entry *fresh;
+static void reload_run(struct uworker_job *j) {
+    struct reload_job *r = (struct reload_job *)j;
+    struct ulist_entry *fresh = 0;
+    r->fresh = 0;
+    r->launch = 0;
     int n = ulistdir(DESKTOP_DIR, &fresh);
-    if (n < 0) {
-        // A folder that cannot be read lists nothing; no memory for the
-        // listing keeps the icons there are.
-        if (errno == ENOMEM) {
-            wm_logf("desktop: no memory to list %s -- icons left as they were", DESKTOP_DIR);
-            return 0;
-        }
-        n = 0;
-    }
-    if (!items_reserve(n)) {
-        wm_logf("desktop: no memory for %d icons -- icons left as they were", n);
-        free(fresh);
-        return 0;
-    }
-    if (!g_fo.hidden) {   // a dot-file is listed only when the File Manager would list it
+    r->err = n < 0 ? errno : 0;
+    if (n < 0) { r->n = n; return; }
+    if (!r->hidden) {   // a dot-file is listed only when the File Manager would list it
         int kept = 0;
         for (int i = 0; i < n; i++) if (fresh[i].name[0] != '.') fresh[kept++] = fresh[i];
         n = kept;
@@ -427,7 +423,7 @@ static int desktop_files_reload(void) {
     // THE GPL SWITCH (software.show_gpl): a launcher whose program lies in
     // a GPL-licensed optional component is not listed while it is off --
     // the Start menu's rule (gui_apps.c), for a launcher copied out here.
-    static struct ucomponent_view view;
+    static struct ucomponent_view view;   // the worker's alone
     ucomponent_view_load(&view);
     if (view.hiding) {
         int kept = 0;
@@ -456,47 +452,133 @@ static int desktop_files_reload(void) {
         }
         fresh[j + 1] = t;
     }
+    struct gui_app_entry *launch = calloc(n > 0 ? (size_t)n : 1, sizeof *launch);
+    if (!launch) { free(fresh); r->n = -1; r->err = ENOMEM; return; }
+    for (int i = 0; i < n; i++) {
+        if (fresh[i].is_dir || !is_desktop_file(fresh[i].name)) continue;
+        char *path = upath_join(DESKTOP_DIR, fresh[i].name);
+        if (path) gui_app_read_entry(path, &launch[i]);
+        free(path);
+    }
+    r->fresh = fresh;
+    r->launch = launch;
+    r->n = n;
+}
+
+static void reload_free(struct reload_job *r) {
+    for (int i = 0; r->launch && i < r->n; i++) gui_app_entry_free(&r->launch[i]);
+    free(r->launch);
+    free(r->fresh);
+    r->launch = 0;
+    r->fresh = 0;
+}
+
+// Item i's launcher becomes the answer's (moved, not copied).
+static void take_launcher(int i, struct gui_app_entry *from) {
+    gui_app_entry_free(&g_launch[i]);
+    g_launch[i] = *from;
+    k_memset(from, 0, sizeof *from);
+}
+
+// Installs a finished listing. Returns 1 if the set of names changed,
+// which is what re-derives positions and drops a selection that indexed
+// the old list.
+static int reload_install(struct reload_job *r, int parse_all) {
+    int n = r->n;
+    if (n < 0) {
+        // A folder that cannot be read lists nothing; no memory for the
+        // listing keeps the icons there are.
+        if (r->err == ENOMEM) {
+            wm_logf("desktop: no memory to list %s -- icons left as they were", DESKTOP_DIR);
+            return 0;
+        }
+        n = 0;
+    }
+    if (!items_reserve(n)) {
+        wm_logf("desktop: no memory for %d icons -- icons left as they were", n);
+        reload_free(r);
+        return 0;
+    }
+    struct ulist_entry *fresh = r->fresh;
     int changed = (n != g_file_count);
     for (int i = 0; !changed && i < n; i++)
         if (k_strcmp(fresh[i].name, g_files[i].name) != 0 || fresh[i].is_dir != g_files[i].is_dir)
             changed = 1;
     if (!changed) {
-        // SAME NAMES, EDITED LAUNCHER: re-parse, but keep the positions.
+        // SAME NAMES, EDITED LAUNCHER: its new parse, keeping the positions.
         // A launcher written in pieces (`write`, then `append`) is listed
         // after its first line, with no Name= yet, and only this notices
         // the rest arrive -- KDE's desktop re-reads a modified file too.
         int edited = 0;
-        for (int i = 0; i < n; i++)
-            if (is_desktop_file(fresh[i].name) &&
-                (fresh[i].size != g_files[i].size ||
-                 k_memcmp(&fresh[i].modified, &g_files[i].modified, sizeof fresh[i].modified) != 0)) {
-                g_files[i] = fresh[i];
-                edited = 1;
+        for (int i = 0; i < n; i++) {
+            int moved = fresh[i].size != g_files[i].size ||
+                        k_memcmp(&fresh[i].modified, &g_files[i].modified, sizeof fresh[i].modified) != 0;
+            if (!is_desktop_file(fresh[i].name)) {
+                // A picture that finished arriving, or a folder that gained
+                // one, is asked about again: the first ask may have met a
+                // half-written file, and a folder's contents have no watch.
+                if (moved) { g_files[i] = fresh[i]; thumb_forget(i); }
+                continue;
             }
+            if (!moved && !parse_all) continue;
+            g_files[i] = fresh[i];
+            take_launcher(i, &r->launch[i]);
+            edited = 1;
+        }
         if (edited) {
-            desktop_files_parse();
             WM_REDRAW();
             wm_damage_rect(0, 0, screen_w, screen_h);
         }
-        // A picture that finished arriving, or a folder that gained one,
-        // is asked about again: the first ask may have met a half-written
-        // file, and a folder's contents have no watch of their own.
-        for (int i = 0; i < n; i++)
-            if (!is_desktop_file(fresh[i].name) &&
-                (fresh[i].size != g_files[i].size ||
-                 k_memcmp(&fresh[i].modified, &g_files[i].modified, sizeof fresh[i].modified) != 0)) {
-                g_files[i] = fresh[i];
-                thumb_forget(i);
-            }
-        free(fresh);
+        reload_free(r);
         return 0;
     }
     thumbs_reset();   // indexed by the list that is about to change
-    for (int i = 0; i < n; i++) g_files[i] = fresh[i];
+    // Every slot, not just the current count: a shorter listing leaves
+    // the old tail's strings to free.
+    for (int i = 0; i < g_item_cap; i++) gui_app_entry_free(&g_launch[i]);
+    for (int i = 0; i < n; i++) {
+        g_files[i] = fresh[i];
+        take_launcher(i, &r->launch[i]);
+    }
     g_file_count = n;
-    free(fresh);
-    desktop_files_parse();
+    reload_free(r);
     return 1;
+}
+
+// Ask for a listing; RL_* say what its answer must do.
+static int g_rl_ready;
+static void ask_reload(int flags) {
+    if (uworker_busy(&g_rl.job) || g_rl_ready) { g_rl_again |= flags | 0x100; return; }
+    g_rl_flags = flags;
+    g_rl.hidden = g_fo.hidden;
+    g_rl.job.run = reload_run;
+    uworker_submit(&g_rl.job);
+}
+
+// The first listing, at start: read here (it is not a frame yet).
+static int desktop_files_reload_now(void) {
+    g_rl.hidden = g_fo.hidden;
+    reload_run(&g_rl.job);
+    return reload_install(&g_rl, 1);
+}
+
+static void entries_reset(void);
+
+// Each frame: a finished listing installed, unless a drag indexes the
+// current one -- then it waits for the drag to end. TAKEN at once either
+// way, so `gui sync` (which waits on worker jobs) never waits on a drag.
+static void reload_poll(void) {
+    if (uworker_take(&g_rl.job)) g_rl_ready = 1;
+    if (!g_rl_ready || desktop_drag_active()) return;
+    g_rl_ready = 0;
+    int flags = g_rl_flags;
+    if (reload_install(&g_rl, (flags & RL_PARSE) != 0) && (flags & (RL_ENTRIES | RL_PARSE)))
+        entries_reset();
+    if (g_rl_again) {
+        int again = g_rl_again & ~0x100;
+        g_rl_again = 0;
+        ask_reload(again);
+    }
 }
 
 static void save_position(int i) {
@@ -877,18 +959,53 @@ static void wall_poll(void) {
 // cell positions are kept, since a cell is a (col, row) and not a pixel.
 static void resort(void);
 
+// Is the bin empty? Asked of the worker when the bin's folder moved.
+static int g_bin_asking, g_bin_answer;
+static void bin_run(void *ctx) {
+    (void)ctx;
+    g_bin_answer = ulistdir_any(wm_watch_path(WM_TOPIC_TRASH)) > 0;
+}
+static void bin_answered(void *ctx) {
+    (void)ctx;
+    g_bin_asking = 0;
+    if (g_bin_answer == g_bin_full) return;
+    g_bin_full = g_bin_answer;
+    for (int i = 0; i < item_count(); i++) if (item_is_bin(i)) damage_icon_hl(i);
+    WM_REDRAW();
+}
+
+// A small file written on the worker (base/uworker.h's uworker_call): a
+// create, a write and a commit, each able to wait out the volume's lock.
+// The folder poll lists the result when it lands.
+struct file_write { char *path, *text; size_t len; };
+static void file_write_run(void *ctx) {
+    struct file_write *f = ctx;
+    int fd = sys_open(f->path, SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);
+    if (fd < 0) { wm_logf("desktop: cannot write %s", f->path); return; }
+    if (sys_write(fd, f->text, f->len) != (int64_t)f->len) wm_logf("desktop: short write to %s", f->path);
+    sys_close(fd);
+}
+static void file_write_done(void *ctx) {
+    struct file_write *f = ctx;
+    free(f->path); free(f->text); free(f);
+}
+// Takes `path` and `text` (heap strings) either way.
+static void write_file_behind(char *path, char *text, size_t len) {
+    struct file_write *f = path && text ? malloc(sizeof *f) : 0;
+    if (f) { f->path = path; f->text = text; f->len = len; }
+    if (!f || !uworker_call(file_write_run, file_write_done, f)) {
+        wm_logf("desktop: no memory to write %s", path ? path : "a file");
+        free(f); free(path); free(text);
+    }
+}
+
 // TURNING THE BIN ON brings its entry back if it was deleted -- Windows'
 // "Desktop icons" checkbox does the same. Only on the switch, never at a
 // start, so a bin deleted with the switch on stays deleted.
 static void bin_entry_restore(void) {
     for (int i = 0; i < item_count(); i++) if (item_is_bin(i)) return;
     static const char text[] = "Name=Recycle Bin\nExec=/bin/wm/apps/files\nIcon=trash-empty\nAppId=trash\n";
-    char *path = upath_join(DESKTOP_DIR, "trash.desktop");
-    int fd = path ? sys_open(path, SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC) : -1;
-    free(path);
-    if (fd < 0) { wm_logf("desktop: could not bring the Recycle Bin back"); return; }
-    if (sys_write(fd, text, sizeof text - 1) != (int)sizeof text - 1) wm_logf("desktop: short write to trash.desktop");
-    sys_close(fd);
+    write_file_behind(upath_join(DESKTOP_DIR, "trash.desktop"), strdup(text), sizeof text - 1);
 }
 
 // THE BIN'S LIMITS (base/utrash.h) are kept by `trash expire`, run from
@@ -953,8 +1070,7 @@ static void folder_opts_reload(int first) {
     struct ufolderopts was = g_fo;
     ufolderopts_load(&g_fo);
     if (first) return;
-    if (g_fo.hidden != was.hidden && !desktop_drag_active() && desktop_files_reload())
-        desktop_entries_changed();
+    if (g_fo.hidden != was.hidden) ask_reload(RL_ENTRIES);
     if (g_fo.thumbs != was.thumbs || g_fo.thumb_max_mb != was.thumb_max_mb) thumbs_reset();
     if (k_memcmp(&g_fo, &was, sizeof was) != 0) {
         WM_REDRAW();
@@ -1002,7 +1118,7 @@ void desktop_poll_config(void) {
         icon_size_reload();
         arrange_reload();
         wallpaper_reload();      // the first call is the initial load
-        if (desktop_files_reload()) positions_loaded = 0;
+        if (desktop_files_reload_now()) positions_loaded = 0;
         return;
     }
     // A new item, listed now: into rename, selected.
@@ -1024,21 +1140,19 @@ void desktop_poll_config(void) {
         thumbs_gen = tg;
         thumbs_refresh();
     }
-    // The Recycle Bin's picture: is anything in it? One entry answers.
+    thumbs_poll();
+    // The Recycle Bin's picture: is anything in it? One entry answers, on
+    // the worker; bin_answered() repaints when it changed.
     static uint64_t bin_gen;
     uint64_t bg = wm_watch_gen(WM_TOPIC_TRASH);
-    if (bg != bin_gen) {
+    if (bg != bin_gen && !g_bin_asking) {
         bin_gen = bg;
-        int full = ulistdir_any(wm_watch_path(WM_TOPIC_TRASH)) > 0;
-        if (full != g_bin_full) {
-            g_bin_full = full;
-            for (int i = 0; i < item_count(); i++) if (item_is_bin(i)) damage_icon_hl(i);
-            WM_REDRAW();
-        }
+        g_bin_asking = uworker_call(bin_run, bin_answered, 0);
         if (!g_expire_due) expire_soon(EXPIRE_SETTLE);
     }
     expire_poll();
     wall_poll();
+    reload_poll();
     if (gen == seen_gen) return;
     seen_gen = gen;
     folder_opts_reload(0);
@@ -1046,9 +1160,9 @@ void desktop_poll_config(void) {
     icon_size_reload();
     arrange_reload();
     wallpaper_reload();
-    // The folder, unless a band or a drag indexes the current list --
-    // the same rule the .desktop-entry reload follows (wm.c).
-    if (!desktop_drag_active() && desktop_files_reload()) desktop_entries_changed();
+    // The folder, installed when no band or drag indexes the current list
+    // -- the same rule the .desktop-entry reload follows (wm.c).
+    ask_reload(RL_ENTRIES);
 }
 
 // Paints the background: the wallpaper if there is one, the plain colour
@@ -1273,68 +1387,149 @@ none:   // its item stays without a thumbnail until the list changes
 
 static void spawn_batch(char *const *argv, void *ctx) { (void)ctx; spawn_argv(argv); }
 
+// ---- thumbnails, loaded on the worker ------------------------------------
+//
 // Every missing thumbnail the cache has now is loaded; the rest are asked
 // of /bin/thumb ONCE per item and list -- its writes move the cache's
-// watch, which brings this round again to load them.
+// watch, which brings this round again to load them. THE LOADS ARE THE
+// WORKER'S (a QOI read each, and a folder's short listing): the frame
+// snapshots what each item needs, and installs what came back only if the
+// list is the one it snapshotted (g_files_epoch) -- else it asks again.
+struct thumb_item {
+    int i, dir, ask, settled;
+    char *path;
+    struct ulist_entry e;              // the item's entry, as listed
+    unsigned peek_have;                // bit k: peek k is already shown
+    struct uimg thumb;                 // out
+    struct uimg peek[DESKTOP_PEEKS];   // out
+    int asked, waiting;                // out
+};
+static struct thumb_job {
+    struct uworker_job job;            // first: the worker hands this pointer back
+    struct thumb_item *it;
+    int n, px, peek_px, again;
+    uint64_t epoch;
+    struct ufolderopts fo;             // the Folder Options in force when asked
+    struct thumb_asks want[2];         // out: paths for /bin/thumb, at each size
+} g_tj;
+
+static int wants_thumb_fo(const struct ufolderopts *fo, const struct ulist_entry *e) {
+    return has_thumb_type(e->name) && ufolderopts_thumb_ok(fo, e->size);
+}
+
+static void thumbs_run(struct uworker_job *j) {
+    struct thumb_job *t = (struct thumb_job *)j;
+    for (int n = 0; n < t->n; n++) {
+        struct thumb_item *it = &t->it[n];
+        if (!it->dir) {
+            if (uthumb_load_cached(it->path, &it->e.modified, t->px, &it->thumb) != 0 && it->ask)
+                ask_add(&t->want[0], it->path);
+            it->asked = it->ask;
+            continue;
+        }
+        // A folder: its first pictures, by name, from one short listing.
+        static struct ulist_entry kids[32];   // the worker's alone
+        int m = ulistdir_first(it->path, kids, 32), got = 0;
+        for (int k = 0; k < m && got < DESKTOP_PEEKS; k++) {
+            if (kids[k].is_dir || !wants_thumb_fo(&t->fo, &kids[k])) continue;
+            if (!t->fo.hidden && kids[k].name[0] == '.') continue;
+            char *kid = upath_join(it->path, kids[k].name);
+            if (!kid) continue;
+            if ((it->peek_have & (1u << got)) ||
+                uthumb_load_cached(kid, &kids[k].modified, t->peek_px, &it->peek[got]) == 0) {
+                // shown, or loaded now
+            } else if (too_fresh(&kids[k].modified)) {
+                it->waiting = 1;
+            } else if (it->ask) {
+                ask_add(&t->want[1], kid);
+            }
+            free(kid);
+            got++;
+        }
+        it->asked = it->ask && !it->waiting;
+    }
+}
+
+static void thumbs_job_free(struct thumb_job *t) {
+    for (int n = 0; n < t->n; n++) {
+        uimg_free(&t->it[n].thumb);
+        for (int k = 0; k < DESKTOP_PEEKS; k++) uimg_free(&t->it[n].peek[k]);
+        free(t->it[n].path);
+    }
+    free(t->it);
+    t->it = 0;
+    t->n = 0;
+    for (int s = 0; s < 2; s++) { paths_free(t->want[s].path, t->want[s].n); t->want[s] = (struct thumb_asks){ 0 }; }
+}
+
 static void thumbs_refresh(void) {
-    static char size[2][8];
-    int px = icon_px(), peek_px = icon_px() * 9 / 20;
-    k_snprintf(size[0], sizeof size[0], "%d", px);
-    k_snprintf(size[1], sizeof size[1], "%d", peek_px);
-    struct thumb_asks want[2] = { { 0 }, { 0 } };   // paths waiting, at each size
+    if (uworker_busy(&g_tj.job)) { g_tj.again = 1; return; }
     uint64_t now = sys_ticks();
     g_thumb_due = 0;
+    g_tj.it = calloc(g_file_count > 0 ? (size_t)g_file_count : 1, sizeof *g_tj.it);
+    if (!g_tj.it) { wm_logf("desktop: no memory to refresh thumbnails"); return; }
+    g_tj.n = 0;
     for (int i = 0; i < g_file_count; i++) {
         if (item_is_launcher(i)) continue;
         // Still changing: loaded if the cache has it, asked about later.
         int settled = now - g_thumb_changed[i] >= THUMB_SETTLE_TICKS &&
                       (item_is_dir(i) || !too_fresh(&g_files[i].modified));
         if (!settled && !g_thumb_asked[i]) g_thumb_due = now + THUMB_SETTLE_TICKS;
-        int ask = settled && !g_thumb_asked[i];
+        if (!item_is_dir(i) && (g_thumb[i].px || !wants_thumb(&g_files[i]))) continue;
+        if (item_is_dir(i) && g_peek[i][DESKTOP_PEEKS - 1].px) continue;
         char *path = item_path(i);
         if (!path) continue;
-        if (!item_is_dir(i)) {
-            if (g_thumb[i].px || !wants_thumb(&g_files[i])) goto next;
-            if (uthumb_load_cached(path, &g_files[i].modified, px, &g_thumb[i]) == 0) {
-                damage_icon_hl(i);
-                WM_REDRAW();
-            } else if (ask) {
-                ask_add(&want[0], path);
+        struct thumb_item *it = &g_tj.it[g_tj.n++];
+        it->i = i;
+        it->dir = item_is_dir(i);
+        it->settled = settled;
+        it->ask = settled && !g_thumb_asked[i];
+        it->path = path;
+        it->e = g_files[i];
+        for (int k = 0; k < DESKTOP_PEEKS; k++) if (g_peek[i][k].px) it->peek_have |= 1u << k;
+    }
+    if (!g_tj.n) { thumbs_job_free(&g_tj); return; }
+    g_tj.px = icon_px();
+    g_tj.peek_px = icon_px() * 9 / 20;
+    g_tj.epoch = g_files_epoch;
+    g_tj.fo = g_fo;
+    g_tj.job.run = thumbs_run;
+    uworker_submit(&g_tj.job);
+}
+
+// Each frame: what the worker loaded, into the items -- if the list is the
+// one asked about -- and the misses asked of /bin/thumb.
+static void thumbs_poll(void) {
+    if (!uworker_take(&g_tj.job)) return;
+    if (g_tj.epoch != g_files_epoch) {   // the list moved under it: ask again
+        thumbs_job_free(&g_tj);
+        thumbs_refresh();
+        return;
+    }
+    uint64_t now = sys_ticks();
+    for (int n = 0; n < g_tj.n; n++) {
+        struct thumb_item *it = &g_tj.it[n];
+        int i = it->i, shown = 0;
+        if (it->thumb.px) { g_thumb[i] = it->thumb; k_memset(&it->thumb, 0, sizeof it->thumb); shown = 1; }
+        for (int k = 0; k < DESKTOP_PEEKS; k++)
+            if (it->peek[k].px && !g_peek[i][k].px) {
+                g_peek[i][k] = it->peek[k];
+                k_memset(&it->peek[k], 0, sizeof it->peek[k]);
+                shown = 1;
             }
-            if (ask) g_thumb_asked[i] = 1;
-            goto next;
-        }
-        // A folder: its first pictures, by name, from one short listing.
-        if (g_peek[i][DESKTOP_PEEKS - 1].px) goto next;
-        static struct ulist_entry kids[32];
-        int m = ulistdir_first(path, kids, 32), got = 0, waiting = 0;
-        for (int k = 0; k < m && got < DESKTOP_PEEKS; k++) {
-            if (kids[k].is_dir || !wants_thumb(&kids[k])) continue;
-            if (!g_fo.hidden && kids[k].name[0] == '.') continue;
-            char *kid = upath_join(path, kids[k].name);
-            if (!kid) continue;
-            if (g_peek[i][got].px || uthumb_load_cached(kid, &kids[k].modified, peek_px, &g_peek[i][got]) == 0) {
-                damage_icon_hl(i);
-                WM_REDRAW();
-            } else if (too_fresh(&kids[k].modified)) {
-                waiting = 1;
-            } else if (ask) {
-                ask_add(&want[1], kid);
-            }
-            free(kid);
-            got++;
-        }
+        if (shown) { damage_icon_hl(i); WM_REDRAW(); }
         // A folder's contents have no watch here: a picture still too new
         // to ask about is looked at again shortly.
-        if (waiting) g_thumb_due = now + THUMB_SETTLE_TICKS;
-        else if (ask) g_thumb_asked[i] = 1;
-    next:
-        free(path);
+        if (it->waiting) g_thumb_due = now + THUMB_SETTLE_TICKS;
+        if (it->asked) g_thumb_asked[i] = 1;
     }
     // The item thumbnails, then the peeks: as many runs each as a
     // spawn's argument block needs (base/uargbatch.h).
+    static char size[2][8];
+    k_snprintf(size[0], sizeof size[0], "%d", g_tj.px);
+    k_snprintf(size[1], sizeof size[1], "%d", g_tj.peek_px);
     for (int s = 0; s < 2; s++) {
-        struct thumb_asks *a = &want[s];
+        struct thumb_asks *a = &g_tj.want[s];
         char **items = a->n ? malloc((size_t)a->n * sizeof *items) : 0;
         if (items) {
             for (int j = 0; j < a->n; j++) items[j] = a->path[j];
@@ -1344,8 +1539,9 @@ static void thumbs_refresh(void) {
                     a->n, size[s], runs);
         }
         free(items);
-        paths_free(a->path, a->n);
     }
+    thumbs_job_free(&g_tj);
+    if (g_tj.again) { g_tj.again = 0; thumbs_refresh(); }
 }
 
 int desktop_icon_px(void) { return icon_px(); }
@@ -1578,12 +1774,19 @@ void desktop_draw_icons(void) {
 int desktop_drag_active(void) { return drag.active || sel.armed; }
 
 void desktop_entries_changed(void) {
+    // The folder again, every launcher re-read (an app the entry names may
+    // have come or gone): installed by reload_poll(), which resets what
+    // indexed the list once more if its names changed.
+    ask_reload(RL_PARSE);
+    entries_reset();
+}
+
+static void entries_reset(void) {
     g_hover = -1;
     start_store_load();     // an entry that just arrived has history to find
     // The icon cache is NOT dropped: an app list's new artwork arrives
     // decoded with the list (wm_apps_worker.c), and dropping it here made
     // every visible icon decode again on the frame.
-    if (!desktop_files_reload()) desktop_files_parse();   // same names: re-read the launchers
     positions_loaded = 0;   // re-read from DESKTOP_CONF_PATH, keyed by name
     rb_clear(&sel);         // indices into a table that just changed
     group_drag = 0;         // its snapshot indexes the table that changed
@@ -2046,15 +2249,9 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
 // work belongs in a child process"). Only mkdir is a syscall, because
 // it is one.
 
-static void spawn_argv(char *const *argv) {
-    struct sys_spawn_opts o;
-    sys_spawn_opts_init(&o);
-    o.argv = argv;
-    o.env = environ;
-    int pid = sys_spawn_opts(argv[0], &o);
-    if (pid <= 0) wm_logf("desktop: could not run %s", argv[0]);
-    else wm_track_launched(pid);
-}
+// On the worker (wm_spawn.h): a spawn reads the program's file. A failure
+// is logged naming it.
+static void spawn_argv(char *const *argv) { wm_spawn_argv(argv, 0, 0, 0); }
 
 // `prog opt path...` over every path, in as many runs as a spawn's
 // argument block needs (base/uargbatch.h) -- a large selection would not
@@ -2106,12 +2303,7 @@ void desktop_add_launcher(const struct gui_app *a) {
     int n = asprintf(&text, "Name=%s\nExec=%s\nIcon=%s\nAppId=%s\n",
                      a->name, a->exec_path, a->icon_name[0] ? a->icon_name : glyph, a->app_id);
     if (n < 0) { free(path); return; }
-    int fd = sys_open(path, SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);
-    if (fd < 0) wm_logf("desktop: cannot write %s", path);
-    else if (sys_write(fd, text, (size_t)n) != n) wm_logf("desktop: short write to %s", path);
-    if (fd >= 0) sys_close(fd);
-    free(text);
-    free(path);
+    write_file_behind(path, text, (size_t)n);
 }
 
 static void item_activate(int i) {
@@ -2606,34 +2798,50 @@ static void menu_delete(void *ctx) {
 
 // "New folder", "New folder 2", ...: the first free name, made, renamed
 // in place, and undoable (to the bin).
-static void make_new(int folder) {
-    const char *stem = folder ? "New folder" : "New text document";
-    const char *ext = folder ? "" : ".txt";
+// The name found and the item made on the worker; the rename and the undo
+// step on the frame once it is there.
+struct make_job { int folder, ok; char *path; };
+static void make_run(void *ctx) {
+    struct make_job *m = ctx;
+    const char *stem = m->folder ? "New folder" : "New text document";
+    const char *ext = m->folder ? "" : ".txt";
     for (int n = 1; n < 100; n++) {
         char *path;
         int made = n == 1 ? asprintf(&path, "%s/%s%s", DESKTOP_DIR, stem, ext)
                           : asprintf(&path, "%s/%s %d%s", DESKTOP_DIR, stem, n, ext);
-        if (made < 0) { wm_logf("desktop: no memory to make a new item"); return; }
+        if (made < 0) return;
         struct sys_stat st;
         if (sys_stat(path, &st) == 0) { free(path); continue; }
-        int ok;
-        if (folder) {
-            ok = sys_mkdir(path) >= 0;
+        if (m->folder) {
+            m->ok = sys_mkdir(path) >= 0;
         } else {
             int fd = sys_open(path, SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);
-            ok = fd >= 0;
-            if (ok) sys_close(fd);
+            m->ok = fd >= 0;
+            if (m->ok) sys_close(fd);
         }
-        if (ok) {
-            k_strlcpy(g_rename_pending, k_path_basename(path), sizeof g_rename_pending);
-            undo_begin(UNDO_CREATE);
-            undo_add(0, path);
-            undo_commit("Created", 0, 0);
-        } else {
-            wm_logf("desktop: could not make %s", path);
-        }
-        free(path);
+        m->path = path;
         return;
+    }
+}
+static void make_done(void *ctx) {
+    struct make_job *m = ctx;
+    if (m->ok) {
+        k_strlcpy(g_rename_pending, k_path_basename(m->path), sizeof g_rename_pending);
+        undo_begin(UNDO_CREATE);
+        undo_add(0, m->path);
+        undo_commit("Created", 0, 0);
+    } else {
+        wm_logf("desktop: could not make %s", m->path ? m->path : "a new item");
+    }
+    free(m->path);
+    free(m);
+}
+static void make_new(int folder) {
+    struct make_job *m = calloc(1, sizeof *m);
+    if (m) m->folder = folder;
+    if (!m || !uworker_call(make_run, make_done, m)) {
+        free(m);
+        wm_logf("desktop: no memory to make a new item");
     }
 }
 static void menu_new_folder(void *ctx) { (void)ctx; make_new(1); }
@@ -2710,8 +2918,8 @@ static void begin_rename(int i) {
 
 // A launcher's new caption: its Name= line rewritten, every other line
 // kept as it was. Small files only -- a .desktop entry is a few lines.
-static void rename_launcher(const char *path, const char *name) {
-    static char in[1024], out[1200];
+static void rename_launcher_now(const char *path, const char *name) {
+    static char in[1024], out[1200];   // the worker's alone
     int fd = sys_open(path, 0);   // read-only
     if (fd < 0) { wm_logf("desktop: cannot read %s", path); return; }
     int n = (int)sys_read(fd, in, sizeof in - 1);
@@ -2741,6 +2949,40 @@ static void rename_launcher(const char *path, const char *name) {
     sys_close(fd);
 }
 
+// A RENAME ON THE WORKER: a launcher's Name= rewritten, or the item itself
+// renamed; the undo step on the frame once it took.
+struct rename_job { int launcher, ok; char *from, *to, *name; };
+static void rename_run(void *ctx) {
+    struct rename_job *r = ctx;
+    if (r->launcher) { rename_launcher_now(r->from, r->name); r->ok = 1; return; }
+    r->ok = sys_rename(r->from, r->to) >= 0;
+}
+static void rename_done(void *ctx) {
+    struct rename_job *r = ctx;
+    if (!r->launcher && !r->ok) wm_logf("desktop: rename to %s refused", r->name);
+    else if (!r->launcher) {
+        undo_begin(UNDO_RENAME);
+        undo_add(r->from, r->to);
+        undo_commit("Renamed", r->name, 0);
+    }
+    free(r->from); free(r->to); free(r->name); free(r);
+}
+// Takes `to` (a heap string, NULL for a launcher).
+static void rename_behind(int launcher, const char *from, char *to, const char *name) {
+    struct rename_job *r = calloc(1, sizeof *r);
+    if (r) {
+        r->launcher = launcher;
+        r->from = strdup(from);
+        r->to = to;
+        r->name = strdup(name);
+    }
+    if (!r || !r->from || !r->name || !uworker_call(rename_run, rename_done, r)) {
+        wm_logf("desktop: no memory to rename %s", from);
+        if (r) { free(r->from); free(r->name); free(r); }
+        free(to);
+    }
+}
+
 static void end_rename(int commit) {
     if (g_rename < 0) return;
     int i = g_rename;
@@ -2751,20 +2993,14 @@ static void end_rename(int commit) {
     if (!commit || !to[0] || k_strchr(to, '/')) return;
     if (item_is_launcher(i)) {
         if (k_strcmp(to, g_launch[i].name) == 0) return;
-        rename_launcher(g_rename_path, to);
+        rename_behind(1, g_rename_path, 0, to);
     } else {
         if (k_strcmp(to, k_path_basename(g_rename_path)) == 0) return;
         char *dst = upath_join(DESKTOP_DIR, to);
         if (!dst) return;
-        if (sys_rename(g_rename_path, dst) < 0) {
-            wm_logf("desktop: rename to %s refused", to);
-        } else {
-            undo_begin(UNDO_RENAME);
-            undo_add(g_rename_path, dst);
-            undo_commit("Renamed", to, 0);
-        }
-        free(dst);
+        rename_behind(0, g_rename_path, dst, to);
     }
+    // Asked AFTER the rename: the worker runs them in that order.
     desktop_entries_changed();
     wm_damage_rect(0, 0, screen_w, screen_h - taskbar_h);
 }
@@ -2859,13 +3095,19 @@ static void launch_from_menu(void *ctx) {
     open_app((const struct gui_app *)ctx);
 }
 
+// Settings from the desktop's menu, written on the worker (wm_conf.h);
+// `then` once it took -- the value is in the config cache by then.
+static void set_then(int rc, void *ctx) {
+    if (rc != SETTING_INVALID && ctx) ((void (*)(void))ctx)();
+}
+static void set_behind(const char *name, const char *value, void (*then)(void)) {
+    if (then) wm_setting_set(name, value, set_then, (void *)then);
+    else wm_setting_set(name, value, 0, 0);
+}
+
 static void set_icon_size(void *ctx) {
-    const char *word = (const char *)ctx;
-    if (usetting_set("desktop.icon_size", word) == SETTING_INVALID) {
-        wm_logf("desktop: icon size %s refused", word);
-        return;
-    }
-    icon_size_reload();   // now, not on the next generation poll
+    // Reloaded once it is written, not on the next generation poll.
+    set_behind("desktop.icon_size", (const char *)ctx, icon_size_reload);
 }
 
 // Refresh: re-read the entries and the folder, drop the icon cache,
@@ -2883,16 +3125,18 @@ static void menu_refresh(void *ctx) {
 static void menu_toggle(void *ctx) {
     const char *key = ctx;
     int on = !k_strcmp(key, "desktop.auto_arrange") ? g_auto_arrange : g_show_icons;
-    if (usetting_set(key, on ? "off" : "on") == SETTING_INVALID) wm_logf("desktop: %s refused", key);
+    set_behind(key, on ? "off" : "on", 0);
 }
 
 // Sort by: the order is the setting, and the icons are laid out in it
 // again -- every cell the user chose forgotten, as Explorer's Sort by.
-static void menu_sort(void *ctx) {
-    if (ctx && usetting_set("desktop.sort_by", (const char *)ctx) == SETTING_INVALID)
-        wm_logf("desktop: sort by %s refused", (const char *)ctx);
+static void sort_now(void) {
     arrange_reload();   // a new key sorts there; the same key again sorts here
     resort();
+}
+static void menu_sort(void *ctx) {
+    if (ctx) set_behind("desktop.sort_by", (const char *)ctx, sort_now);
+    else sort_now();
 }
 
 static void resort(void) {

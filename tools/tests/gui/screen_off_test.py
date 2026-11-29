@@ -26,7 +26,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui          # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 REFUSED = "wm: the screen cannot be turned off on this hardware"
 
@@ -42,7 +42,10 @@ def run(dbg, res):
     st = idle(dbg)
     res.check("the screen-off timer defaults to 10 minutes", st.get("screen_minutes") == 10, str(st))
 
+    # The desktop adopts a setting once its worker has refreshed the config
+    # cache, so each change is waited for in what it reports.
     dbg.send("sh config set desktop.screen_off 0")
+    poll(lambda: idle(dbg).get("screen_minutes") == 0, 10)
     dbg.logs("wm: ", clear=True)
     said = dbg.send("gui idle screenoff") or ""
     asked = [l for l in dbg.logs("wm: ", clear=True) if "screen" in l]
@@ -50,6 +53,7 @@ def run(dbg, res):
               "not turned off" in said and not asked, f"{said.strip()} {asked}")
 
     dbg.send("sh config set desktop.screen_off 1")
+    poll(lambda: idle(dbg).get("screen_minutes") == 1, 10)
     said = dbg.send("gui idle screenoff") or ""
     dbg.settle()
     asked = [l for l in dbg.logs("wm: ", clear=True) if "screen" in l]

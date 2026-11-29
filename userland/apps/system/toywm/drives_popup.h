@@ -58,4 +58,7 @@ int  drives_button(int row, int btn, int r[4]);
 int  drives_opened_itself(void);
 unsigned drives_self_opens(void);   // times it opened itself since the desktop started
 
+// Each frame: takes the worker's answer to the last list asked for.
+void drives_frame(void);
+
 #endif // WM_DRIVES_POPUP_H

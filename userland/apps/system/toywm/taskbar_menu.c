@@ -1,5 +1,7 @@
 // See taskbar_menu.h.
 #include "wm_internal.h"
+#include "apps/system/toywm/wm_conf.h"   // wm_setting_set(): written behind
+#include "wm_spawn.h"   // starts programs off the frame
 #include "taskbar_menu.h"
 #include "context_menu.h"
 #include "gui_apps.h"
@@ -24,9 +26,7 @@ static void open_app_row(void *ctx) { open_app((const struct gui_app *)ctx); }
 // System Settings, on the page that holds `setting` (settings.c takes a
 // setting's name as its argument and opens its group).
 static void open_settings_at(const char *setting) {
-    int pid = sys_spawn("/bin/wm/system/settings", setting, -1);
-    if (pid > 0) wm_track_launched(pid);
-    else wm_logf("taskbar: could not start System Settings");
+    wm_spawn("/bin/wm/system/settings", setting, 0, 0);   // a failure is logged
 }
 
 // --- the empty strip --------------------------------------------------
@@ -37,8 +37,7 @@ struct choice { const char *setting, *value; };
 
 static void set_choice(void *ctx) {
     const struct choice *c = (const struct choice *)ctx;
-    if (usetting_set(c->setting, c->value) == SETTING_INVALID)
-        wm_logf("taskbar: %s=%s refused", c->setting, c->value);
+    wm_setting_set(c->setting, c->value, 0, 0);   // on the worker; a refusal is logged
 }
 
 static const struct choice COMBINE[] = {

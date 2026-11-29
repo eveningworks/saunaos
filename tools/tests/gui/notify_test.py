@@ -120,16 +120,27 @@ def main():
         dbg.send("sh config set desktop.notifications.dnd off")
         poll(lambda: not nf().get("dnd"), 5)
 
+        # THE DESKTOP SEES AN EDIT ONCE ITS WORKER HAS RE-READ THE FILE (it
+        # trusts its config cache, as dconf's readers do), and its own
+        # writes land behind it: so a test's edit waits for the desktop's
+        # writes to finish, then for the refresh that publishes the edit.
+        def write_conf(line):
+            dbg.settle()   # the desktop's own write of app.<name>=on, done
+            before = dbg.json("gui frameio")["refreshes"]
+            dbg.send(f"sh write {CONF} {line}")
+            poll(lambda: dbg.json("gui frameio")["refreshes"] > before, 10)
+            dbg.settle()
+
         # --- each app's own setting --------------------------------------
         dbg.send("sh config set desktop.notifications.dnd off")
         notify("-a Mailer First")       # writes app.Mailer=on
         poll(lambda: "First" in titles(), 5)
-        dbg.send(f"sh write {CONF} app.Mailer=off")
+        write_conf("app.Mailer=off")
         notify("-a Mailer Hidden_one")
         notify("-a Logger Marker")      # a later notification to wait on
         poll(lambda: "Marker" in titles(), 5)
         res.check("an app turned off keeps nothing and shows nothing", "Hidden_one" not in titles(), str(titles()))
-        dbg.send(f"sh write {CONF} app.Mailer=quiet")
+        write_conf("app.Mailer=quiet")
         notify("-a Mailer Kept_quietly")
         poll(lambda: "Kept_quietly" in titles(), 5)
         res.check("an app set to quiet is kept without a card",

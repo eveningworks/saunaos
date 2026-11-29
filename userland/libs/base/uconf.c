@@ -140,6 +140,7 @@ void uconf_count_thread(void) { g_count_tid = sys_gettid(); }
 static volatile int g_trust;
 void uconf_trust_cache(int on) { g_trust = on; }
 static int trusted_here(void) { return g_trust && g_count_tid && sys_gettid() == g_count_tid; }
+int uconf_trusted_here(void) { return trusted_here(); }
 
 // A cached path's generation, or 0 when it is not cached.
 static long long cached_gen(const char *path) {

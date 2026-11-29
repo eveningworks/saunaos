@@ -1,5 +1,6 @@
 // See wm_thermal.h. The hot notices.
 #include "wm_internal.h"
+#include "wm_spawn.h"   // starts programs off the frame
 #include "wm_thermal.h"
 #include "crash_notice.h"
 #include "base/ulog.h"
@@ -40,8 +41,7 @@ static void read_setting(void) {
 }
 
 static void open_taskmgr(void) {
-    int pid = sys_spawn("/bin/wm/system/taskmgr", "", -1);
-    if (pid > 0) wm_track_launched(pid);
+    wm_spawn("/bin/wm/system/taskmgr", "", 0, 0);
 }
 
 static int whole_c(long long mc) { return (int)((mc >= 0 ? mc + 500 : mc - 500) / 1000); }

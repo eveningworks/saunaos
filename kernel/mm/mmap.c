@@ -1222,7 +1222,11 @@ static int populate_files(struct sched_mm *mm, uint64_t pml4, uint64_t lo, uint6
         for (; a < end; a += 4096) {
             if (vmm_user_page_prot(pml4, a) >= 0) continue;   // already in
             const char *why;
-            if (!mmap_fault_try(mm, pml4, a, &why)) { ok = 0; break; }
+            if (mmap_fault_try(mm, pml4, a, &why)) continue;
+            // Only memory fails the call; a region unmapped or changed
+            // under the read, or a file gone, is skipped.
+            if (why && !k_strcmp(why, "out of memory")) ok = 0;
+            break;
         }
     }
     return ok;

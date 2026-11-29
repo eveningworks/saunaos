@@ -44,6 +44,11 @@ int uworker_busy(struct uworker_job *job);
 // question (a test's sync) waits on.
 int uworker_pending(void);
 
+// Jobs QUEUED or RUNNING -- the work not yet done, whether or not its
+// owner has taken what is. What an exit waits on: a DONE job nobody takes
+// any more is finished work.
+int uworker_working(void);
+
 // A ONE-OFF JOB BY FUNCTION, for work with no state of its own to embed a
 // job in (a file written, a folder made): `run(ctx)` on the worker, then
 // `done(ctx)` -- which may be NULL -- on whichever thread next calls

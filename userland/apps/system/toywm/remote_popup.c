@@ -1,6 +1,7 @@
 // See remote_popup.h. A read-only tray flyout over QUERY_REMOTELOG.
 #include "base/ugrow.h"
 #include "wm_internal.h"
+#include "wm_spawn.h"   // starts programs off the frame
 #include "remote_popup.h"
 #include "wm_shadow.h"
 #include "wm_tray.h"
@@ -318,8 +319,7 @@ int remote_handle_click(int mx, int my) {
         if (my >= g.link_y && my < g.link_y + g.row_h) {
             // System Settings, opened on this page.
             remote_close();
-            int pid = sys_spawn("/bin/wm/system/settings", "remotedesktop", -1);
-            if (pid > 0) wm_track_launched(pid);
+            wm_spawn("/bin/wm/system/settings", "remotedesktop", 0, 0);
             return 1;
         }
         return 1;   // the rest is ours, and inert

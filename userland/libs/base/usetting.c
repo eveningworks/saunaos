@@ -1,5 +1,6 @@
 // See usetting.h.
 #include "base/usetting.h"
+#include "rt/ulock.h"
 #include "base/usetting_schema.h"
 #include "rt/sys.h"
 #include "knum.h"
@@ -275,6 +276,88 @@ static int schema_bare_matches(const char *name, char *out_qualified,
 // Resolving by which half was asked first would make the answer depend
 // on where a setting happens to live, which is exactly what a
 // namespace exists to stop mattering.
+// ---- the kernel's settings, for a thread that trusts its caches -----------
+//
+// A kernel setting's GET runs its getter, and its INFO reads the stored
+// value from its file: either may wait under the volume's lock (the time
+// zone's getter reads its file too). A thread that trusts the config cache
+// (base/uconf.h) is answered from a SNAPSHOT of every kernel setting's INFO
+// -- which carries the value -- taken on another thread by
+// usetting_kernel_prefetch() whenever the settings may have moved, before
+// the trusting thread hears of the change (toywm's config refresh). Until
+// the first snapshot, it asks the kernel.
+// `m` is the kernel's own INFO (what a name is matched against), `dec` the
+// library's -- /etc/settings.d's text applied -- which info_at() answers.
+struct kinfo { struct setting_msg m, dec; char q[SETTING_ABI_QUALIFIED_MAX]; int ok, dec_ok; };
+static struct kinfo *g_ki;
+static int g_nki = -1;           // -1: no snapshot yet; else the kernel's count then
+static uint32_t g_ki_gen;
+static volatile int g_ki_lock;
+
+int usetting_kernel_prefetch(void) {
+    uint32_t gen = 0;
+    int n = kernel_count(&gen);
+    if (n < 0) return -1;
+    struct kinfo *v = calloc(n > 0 ? (size_t)n : 1, sizeof *v);
+    if (!v) return -1;
+    for (int i = 0; i < n; i++) {
+        v[i].m.op = SETTING_OP_INFO;
+        v[i].m.index = (uint32_t)i;
+        v[i].ok = sys_setting(&v[i].m) == 0;
+        if (v[i].ok) snprintf(v[i].q, sizeof v[i].q, "%s.%s", v[i].m.ns, v[i].m.name);
+        v[i].dec.op = SETTING_OP_INFO;
+        v[i].dec.index = (uint32_t)i;
+        v[i].dec_ok = usetting_dispatch(&v[i].dec) == 0;   // this thread is not trusting: the real thing
+    }
+    ulock_take(&g_ki_lock);
+    struct kinfo *old = g_ki;
+    g_ki = v;
+    g_nki = n;
+    g_ki_gen = gen;
+    ulock_drop(&g_ki_lock);
+    free(old);
+    return n;
+}
+
+// From the snapshot on a trusting thread: 1 with the INFO of the kernel's
+// `index` (index >= 0) or of qualified `name` in *out -- the library's
+// (`dec`) or the kernel's own -- 0 when the kernel has no such setting, -1
+// when the kernel must be asked.
+static int snapshot_info_of(int index, const char *name, int dec, struct setting_msg *out) {
+    if (!uconf_trusted_here()) return -1;
+    int r = -1;
+    ulock_take(&g_ki_lock);
+    if (g_nki >= 0) {
+        r = 0;
+        for (int i = 0; i < g_nki; i++) {
+            if (!g_ki[i].ok || (dec && !g_ki[i].dec_ok)) continue;
+            if (index >= 0 ? i != index : strcmp(g_ki[i].q, name) != 0) continue;
+            *out = dec ? g_ki[i].dec : g_ki[i].m;
+            out->generation = g_ki_gen;
+            r = 1;
+            break;
+        }
+    }
+    ulock_drop(&g_ki_lock);
+    return r;
+}
+
+static int snapshot_info(int index, const char *name, struct setting_msg *out) {
+    return snapshot_info_of(index, name, 0, out);
+}
+
+// A kernel GET: 0 and the value in `m` when the kernel has `m->name`, as
+// the syscall answers -- from the snapshot where it may be.
+static int kernel_get(struct setting_msg *m) {
+    struct setting_msg info;
+    int r = strchr(m->name, '.') ? snapshot_info(-1, m->name, &info) : -1;
+    if (r < 0) return sys_setting(m);
+    if (!r) return -1;
+    strlcpy(m->value, info.value, sizeof m->value);
+    m->generation = info.generation;
+    return 0;
+}
+
 static int resolve(const char *name, struct uschema *out, uint32_t *generation) {
     if (!name || !name[0]) return OWNER_NONE;
 
@@ -282,7 +365,7 @@ static int resolve(const char *name, struct uschema *out, uint32_t *generation) 
     memset(&probe, 0, sizeof probe);
     probe.op = SETTING_OP_GET;
     strlcpy(probe.name, name, sizeof probe.name);
-    int in_kernel = sys_setting(&probe) == 0;
+    int in_kernel = kernel_get(&probe) == 0;
     if (in_kernel && generation) *generation = probe.generation;
 
     if (strchr(name, '.')) {
@@ -440,7 +523,7 @@ int usetting_dispatch(struct setting_msg *m) {
         struct uschema s;
         uint32_t gen = 0;
         switch (resolve(m->name, &s, &gen)) {
-        case OWNER_KERNEL: return sys_setting(m);
+        case OWNER_KERNEL: return kernel_get(m);
         case OWNER_SCHEMA:
             uschema_effective(&s, m->value, sizeof m->value);
             kernel_count(&m->generation);
@@ -635,6 +718,7 @@ int usetting_set(const char *name, const char *value) {
 // The full INFO for merged index `i` into `out`; 0 or -1.
 static int info_at(int i, struct setting_msg *out) {
     memset(out, 0, sizeof *out);
+    if (snapshot_info_of(i, 0, 1, out) > 0) return 0;   // a kernel index, from memory
     out->op = SETTING_OP_INFO;
     out->index = (uint32_t)i;
     return usetting_dispatch(out);
@@ -650,12 +734,14 @@ static int kernel_find(const char *name, int kcount, struct setting_msg *out) {
     memset(&m, 0, sizeof m);
     m.op = SETTING_OP_GET;
     strlcpy(m.name, name, sizeof m.name);
-    if (sys_setting(&m) != 0) return -1;
+    if (kernel_get(&m) != 0) return -1;
     for (int i = 0; i < kcount; i++) {
         memset(&m, 0, sizeof m);
-        m.op = SETTING_OP_INFO;
-        m.index = (uint32_t)i;
-        if (sys_setting(&m) != 0) continue;
+        if (snapshot_info(i, 0, &m) <= 0) {
+            m.op = SETTING_OP_INFO;
+            m.index = (uint32_t)i;
+            if (sys_setting(&m) != 0) continue;
+        }
         // Qualified, because a bare name is only unique until something
         // else registers one.
         char qualified[SETTING_ABI_QUALIFIED_MAX];

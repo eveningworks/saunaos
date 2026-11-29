@@ -6,8 +6,10 @@
 #include <stdio.h>
 #include <string.h>
 #include "rt/sys.h"
+#include "base/usetting.h"   // usetting_kernel_prefetch()
 #include "base/udclick.h"
 #include "ui/utheme.h"
+#include "ui/utheme_file.h"   // utheme_path(), warmed on the worker
 #include "base/udirs.h"
 #include "base/uconf.h"
 #include "base/uworker.h"
@@ -59,6 +61,15 @@ static void refresh_run(struct uworker_job *j) {
     (void)j;
     // uconf only: usetting_schema's own state is unlocked, this thread's.
     g_refreshed = uconf_cache_refresh();
+    usetting_kernel_prefetch();   // the kernel's values too: a getter may read a file
+    // ...and the theme the settings name, found through the cache here
+    // (utheme_path() looks in three folders), so the publish's theme reload
+    // on the frame reads nothing. desktop.theme's own file is read here
+    // directly: usetting is the frame's.
+    char stem[SETTING_ABI_VALUE_MAX] = "", path[UTHEME_PATH_MAX];
+    if (!uconf_get_layered("/etc/desktop.conf", "theme", stem, sizeof stem) || !stem[0])
+        k_strlcpy(stem, "light", sizeof stem);   // the declaration's Default=
+    utheme_path(stem, path, sizeof path);
 }
 
 void wm_watch_init(void) {

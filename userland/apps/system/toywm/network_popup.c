@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include "base/unum.h"
 #include "wm_internal.h"
+#include "wm_spawn.h"   // starts programs off the frame
 #include "network_popup.h"
 #include "wm_flyout.h"
 #include "wm_tray.h"
@@ -534,7 +535,7 @@ static int hit(int x, int w, const struct network_geom *g, int mx, int my) {
 static void run_netctl(const char *verb) {
     char args[64];
     k_snprintf(args, sizeof args, "%s %s --no-wait", verb, g_view.name);
-    { int pid_ = sys_spawn("/bin/netctl", args, -1); if (pid_ > 0) wm_track_launched(pid_); }   // reaped by the poll
+    wm_spawn("/bin/netctl", args, 0, 0);   // reaped by the poll
 }
 
 // --- for Quick Settings (wm_quick.h) -------------------------------------
@@ -602,10 +603,10 @@ int network_handle_click(int mx, int my) {
         run_netctl("renew");
     } else if (hit(g.details_x, g.details_w, &g, mx, my)) {
         network_close();
-        { int pid_ = sys_spawn("/bin/wm/system/taskmgr", "", -1); if (pid_ > 0) wm_track_launched(pid_); }   // reaped by the poll
+        wm_spawn("/bin/wm/system/taskmgr", "", 0, 0);   // reaped by the poll
     } else if (hit(g.gear_x, g.gear_w, &g, mx, my)) {
         network_close();
-        { int pid_ = sys_spawn("/bin/wm/system/settings", "system.net.recover", -1); if (pid_ > 0) wm_track_launched(pid_); }   // reaped by the poll
+        wm_spawn("/bin/wm/system/settings", "system.net.recover", 0, 0);   // reaped by the poll
     }
     return 1;   // anything else inside the card is swallowed
 }

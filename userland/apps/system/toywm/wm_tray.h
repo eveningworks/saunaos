@@ -138,4 +138,7 @@ int tray_pressed_item(void);
 // items rather than caching a width.
 int tray_left(void);
 
+// The pixel size a tray item's picture is drawn at (the start-up warm).
+int wm_tray_icon_size(void);
+
 #endif

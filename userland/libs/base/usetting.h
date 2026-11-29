@@ -54,6 +54,12 @@ int usetting_get_int(const char *name, int *out);
 // SETTING_UNSAVED is "applied, and gone at the next boot".
 int usetting_set(const char *name, const char *value);
 
+// Every kernel setting's value, read now (a getter may read its file) into
+// the snapshot a thread trusting the config cache is answered from
+// (base/uconf.h's uconf_trust_cache()). For the thread that refreshes that
+// cache. The count, or -1.
+int usetting_kernel_prefetch(void);
+
 // usetting_set() with a decimal.
 int usetting_set_int(const char *name, int value);
 

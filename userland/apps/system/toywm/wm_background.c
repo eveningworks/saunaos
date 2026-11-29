@@ -2,6 +2,8 @@
 #include "wm_background.h"
 
 #include "wm_internal.h"
+#include "wm_spawn.h"   // the client starts off the frame
+#include "base/uworker.h" // which program a live name means
 #include "desktop.h"
 #include "leave_page.h"
 #include "wm_idle.h"
@@ -17,6 +19,9 @@
 // mapping serves it unchanged. NEVER in windows[] (the header says why).
 static struct window g_win;
 static int g_pid;                 // the client we spawned, or 0
+// Asked of the worker (wm_spawn.h) and not back yet; `g_cancel`: stopped
+// meanwhile, so what arrives is killed at once.
+static int g_starting, g_cancel;
 static int g_have_frame;          // a frame at the screen's size is mapped
 static char g_want[96];           // the program the settings ask for, "" for none
 static char g_running[96];        // the program g_pid is
@@ -40,6 +45,7 @@ static void drop_surface(void) {
 }
 
 static void stop(void) {
+    if (g_starting) g_cancel = 1;
     if (!g_pid) return;
     // KILLED, as a screensaver is: the background is the compositor's to
     // replace, and a client that could refuse would pin an old choice.
@@ -50,82 +56,128 @@ static void stop(void) {
     drop_surface();
 }
 
+static void started(int pid, void *ctx);
+
 static void start(void) {
-    int pid = sys_spawn(g_want, g_arg[0] ? g_arg : 0, -1);
+    if (g_starting) return;
+    g_starting = 1;
+    g_cancel = 0;
+    k_strlcpy(g_running, g_want, sizeof g_running);
+    wm_spawn(g_want, g_arg[0] ? g_arg : 0, started, 0);
+}
+
+static void started(int pid, void *ctx) {
+    (void)ctx;
+    g_starting = 0;
+    if (pid > 0 && g_cancel) {   // the settings moved on while it started
+        wm_track_launched(pid);
+        sys_kill(pid, 9);
+        g_running[0] = '\0';
+        if (g_want[0]) start();   // ...to this, whose start() found one on its way
+        return;
+    }
     if (pid <= 0) {
+        g_running[0] = '\0';
         wm_logf("wm: background %s FAILED to start\n", g_want);
         g_failures = FAILURES_MAX;   // a missing program will not appear by retrying
         return;
     }
     g_pid = pid;
-    k_strlcpy(g_running, g_want, sizeof g_running);
     wm_track_launched(pid);   // wm.c's reaper owns the zombie
     wm_logf("wm: background %s started as pid %d\n", g_running, pid);
 }
 
-// What the settings ask for: an effect's program, the player and the
-// animated picture it plays, or nothing.
-static void read_settings(void) {
-    char type[16] = "picture", v[64];
-    usetting_get("desktop.wallpaper.type", type, sizeof type);
-    g_want[0] = '\0';
-    g_arg[0] = '\0';
-    k_strlcpy(v, LIVEWALL_DEFAULT, sizeof v);
-    usetting_get("desktop.wallpaper.live", v, sizeof v);
-    // A NAME, never a path: a value with a slash would reach outside the
-    // directories whose contents are trusted with the role.
-    if (!strcmp(type, "live") && v[0] && !strchr(v, '/') && v[0] != '.') {
-        // An EFFECT when there is a program by that name, else an
-        // animated picture or a video -- the choice list is both
-        // directories.
-        char path[128];
-        struct sys_stat st;
-        snprintf(path, sizeof path, "%s/%s", LIVEWALL_DIR, v);
+// WHAT THE SETTINGS ASK FOR, in two halves. The settings themselves are
+// read on the frame (from the cache); which PROGRAM a live name means is a
+// stat or four, so the worker answers it (base/uworker.h).
+static struct resolve_job {
+    struct uworker_job job;    // first: the worker hands this pointer back
+    char name[64];             // in: desktop.wallpaper.live, "" for none
+    char want[96], arg[64];    // out: the program, and its argument
+} g_resolve;
+
+// On the worker: an EFFECT when there is a program by that name, else an
+// animated picture or a video -- the choice list is both directories.
+static void resolve_run(struct uworker_job *j) {
+    struct resolve_job *r = (struct resolve_job *)j;
+    r->want[0] = r->arg[0] = '\0';
+    if (!r->name[0]) return;
+    char path[128];
+    struct sys_stat st;
+    snprintf(path, sizeof path, "%s/%s", LIVEWALL_DIR, r->name);
+    if (sys_stat(path, &st) == 0) {
+        k_strlcpy(r->want, path, sizeof r->want);
+        return;
+    }
+    snprintf(path, sizeof path, "%s/%s.gif", LIVEWALL_ANIMATED_DIR, r->name);
+    if (sys_stat(path, &st) == 0) {
+        k_strlcpy(r->want, LIVEWALL_GIF_PLAYER, sizeof r->want);
+        k_strlcpy(r->arg, r->name, sizeof r->arg);
+    }
+    for (int i = 0; !r->want[0] && LIVEWALL_VIDEO_EXT[i]; i++) {
+        snprintf(path, sizeof path, "%s/%s.%s", LIVEWALL_ANIMATED_DIR, r->name, LIVEWALL_VIDEO_EXT[i]);
         if (sys_stat(path, &st) == 0) {
-            k_strlcpy(g_want, path, sizeof g_want);
-        } else {
-            snprintf(path, sizeof path, "%s/%s.gif", LIVEWALL_ANIMATED_DIR, v);
-            if (sys_stat(path, &st) == 0) {
-                k_strlcpy(g_want, LIVEWALL_GIF_PLAYER, sizeof g_want);
-                k_strlcpy(g_arg, v, sizeof g_arg);
-            }
-            for (int i = 0; !g_want[0] && LIVEWALL_VIDEO_EXT[i]; i++) {
-                snprintf(path, sizeof path, "%s/%s.%s", LIVEWALL_ANIMATED_DIR, v, LIVEWALL_VIDEO_EXT[i]);
-                if (sys_stat(path, &st) == 0) {
-                    k_strlcpy(g_want, LIVEWALL_VIDEO_PLAYER, sizeof g_want);
-                    k_strlcpy(g_arg, v, sizeof g_arg);
-                }
-            }
+            k_strlcpy(r->want, LIVEWALL_VIDEO_PLAYER, sizeof r->want);
+            k_strlcpy(r->arg, r->name, sizeof r->arg);
         }
     }
+}
+
+// The live name the settings give, "" for none -- and the pause switch.
+static void read_settings(char *name, size_t cap) {
+    char type[16] = "picture", v[64];
+    usetting_get("desktop.wallpaper.type", type, sizeof type);
+    k_strlcpy(v, LIVEWALL_DEFAULT, sizeof v);
+    usetting_get("desktop.wallpaper.live", v, sizeof v);
+    name[0] = '\0';
+    // A NAME, never a path: a value with a slash would reach outside the
+    // directories whose contents are trusted with the role.
+    if (!strcmp(type, "live") && v[0] && !strchr(v, '/') && v[0] != '.') k_strlcpy(name, v, cap);
     g_pause_on = !(usetting_get("desktop.wallpaper.pause", v, sizeof v) && !strcmp(v, "off"));
+}
+
+// The worker's answer: replace the client if the program it names changed.
+static void apply_resolved(void) {
+    char was[sizeof g_want], was_arg[sizeof g_arg];
+    k_strlcpy(was, g_want, sizeof was);
+    k_strlcpy(was_arg, g_arg, sizeof was_arg);
+    k_strlcpy(g_want, g_resolve.want, sizeof g_want);
+    k_strlcpy(g_arg, g_resolve.arg, sizeof g_arg);
+    // ONLY A DIFFERENT PROGRAM REPLACES THE CLIENT. An option of the
+    // same one is re-read by the client itself (ulivewall_main), and
+    // the generation moves for every write anywhere -- restarting on
+    // it would blank the background whenever anything saved a file.
+    // The player is one program for every animated picture, so a
+    // different picture is a different client too.
+    if (strcmp(was, g_want) || strcmp(was_arg, g_arg) || (!g_pid && !g_starting && g_want[0])) {
+        stop();
+        g_failures = 0;
+        g_retry_at = 0;
+        if (g_want[0]) start();
+    }
 }
 
 void wm_bg_poll(void) {
     static uint64_t seen;
     static int primed;
+    static char asked[64];
+    if (uworker_take(&g_resolve.job)) apply_resolved();
     uint64_t gen = wm_watch_config_gen() + wm_watch_gen(WM_TOPIC_DESKTOP);
-    if (!primed || gen != seen) {
+    if ((!primed || gen != seen) && !uworker_busy(&g_resolve.job)) {
+        char name[sizeof asked];
+        read_settings(name, sizeof name);
+        // Asked again only for a different name -- or a first look, or a
+        // client that is not running and should be.
+        if (!primed || strcmp(name, asked) || (!g_pid && !g_starting && g_want[0])) {
+            k_strlcpy(asked, name, sizeof asked);
+            k_strlcpy(g_resolve.name, name, sizeof g_resolve.name);
+            g_resolve.job.run = resolve_run;
+            uworker_submit(&g_resolve.job);
+        }
         primed = 1;
         seen = gen;
-        char was[sizeof g_want], was_arg[sizeof g_arg];
-        k_strlcpy(was, g_want, sizeof was);
-        k_strlcpy(was_arg, g_arg, sizeof was_arg);
-        read_settings();
-        // ONLY A DIFFERENT PROGRAM REPLACES THE CLIENT. An option of the
-        // same one is re-read by the client itself (ulivewall_main), and
-        // the generation moves for every write anywhere -- restarting on
-        // it would blank the background whenever anything saved a file.
-        // The player is one program for every animated picture, so a
-        // different picture is a different client too.
-        if (strcmp(was, g_want) || strcmp(was_arg, g_arg) || (!g_pid && g_want[0])) {
-            stop();
-            g_failures = 0;
-            g_retry_at = 0;
-            if (g_want[0]) start();
-        }
     }
-    if (!g_pid && g_want[0] && g_retry_at && sys_ticks() >= g_retry_at) {
+    if (!g_pid && !g_starting && g_want[0] && g_retry_at && sys_ticks() >= g_retry_at) {
         g_retry_at = 0;
         start();
     }

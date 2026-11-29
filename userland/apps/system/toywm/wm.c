@@ -28,6 +28,9 @@
 #include <stdlib.h>   // free: the client widget map; realloc: the window table
 #include <string.h>   // a window's title, copied to fit
 #include "wm_internal.h"
+#include "wm_spawn.h"   // launches start off the frame
+#include <stdio.h>      // asprintf
+#include "apps/system/toywm/wm_conf.h"   // writes behind: poll and drain
 #include "base/uopen.h"     // uopen_exec_argv(): an entry's Exec= line as words
 #include "wm_shadow.h"
 #include "wm_glass.h"
@@ -540,6 +543,25 @@ static int find_window_for_app(const struct gui_app *app) {
     return -1;
 }
 
+// A launch's pid, on the frame (wm_spawn.h). No pid means no free process
+// slot, or the binary is missing: said in the log rather than failing
+// silently -- from the desktop the only symptom is a menu item that does
+// nothing, which is indistinguishable from a missed click.
+static void launched(int pid, void *ctx) {
+    char *what = ctx;
+    wm_logf("wm: launched %s as pid %d\n", what ? what : "an app", pid);
+    if (pid > 0) wm_track_launched(pid);
+    else wm_logf("wm: launch FAILED -- no process slot, or no program for %s\n", what ? what : "it");
+    free(what);
+}
+
+// The frame's takes of finished worker jobs, for wm_conf_drain() at exit.
+static void drain_polls(void) {
+    wm_spawn_poll();
+    uworker_calls_poll();
+    wm_icons_poll();
+}
+
 void open_app(const struct gui_app *app) {
     // A launcher entry (gui_apps.h's `exec_path`) is a ring-3 PROGRAM,
     // not a kernel-space app: spawn it and get out of the way. It
@@ -562,20 +584,13 @@ void open_app(const struct gui_app *app) {
     if (app->exec_path) {
         // Exec= is a command line (`scummvm --games`), not a path.
         char *words, **argv = uopen_exec_argv(app->exec_path, NULL, &words);
-        int pid = argv ? sys_spawn_argv(argv[0], argv) : -1;
+        // "name (exec)", for the line launched() writes once it has a pid.
+        char *what = 0;
+        if (argv && asprintf(&what, "%s (%s)", app->name, app->exec_path) < 0) what = 0;
+        if (argv) wm_spawn_argv(argv, 0, launched, what);
+        else launched(-1, what);
         free(argv);
         if (argv) free(words);
-        wm_logf("wm: launched %s (%s) as pid %d\n",
-                     app->name, app->exec_path, pid);
-        if (pid > 0) wm_track_launched(pid);
-        // No pid means no free process slot, or the binary is missing.
-        // Say so in the log rather than failing silently -- from the
-        // desktop the only symptom is a menu item that does nothing,
-        // which is indistinguishable from a missed click.
-        if (pid <= 0) {
-            wm_logf("wm: launch FAILED -- no process slot, or no %s\n",
-                         app->exec_path);
-        }
         return;
     }
 
@@ -1597,6 +1612,11 @@ void wm_run(void) {
         // would stop a silent watchdog from meaning "the stall was not
         // ours". See wm_watchdog.c.
         wmwd_frame_begin();
+        wm_spawn_poll();   // pids of launches the worker has started
+        wm_conf_poll();    // config writes, to the worker
+        uworker_calls_poll();   // one-off worker jobs done: their frame halves
+        wm_icons_poll();        // icons first asked for: decoded on the worker
+        if (!wm_greeter) drives_frame();   // the drives list the worker read
 
         wmwd_phase("anim");
         wm_anim_step();   // advance the ghosts; damages, sets redraw_pending
@@ -1790,6 +1810,7 @@ void wm_run(void) {
         // is dangerous), not just abandon the process.
         if (wm_exit_requested) {
             sys_eprint("wm: exiting GUI mode, returning to shell\n");
+            wm_conf_drain(drain_polls);   // what was asked of the worker lands before we go
             // Stop accepting client windows before the desktop stops
             // drawing them -- same reasoning as the pending_* guards
             // above, one layer down: a request serviced after this
@@ -2292,7 +2313,7 @@ void wm_run(void) {
         // A job still on the worker (a refresh, a decode) is owed as well.
         // A taskbar button still gliding into its slot is a frame still
         // to come, as an app's animation is (uapp's idle()).
-        wm_debug_sync_frame(redraw_pending || overlay_close_frame() || uworker_pending() ||
+        wm_debug_sync_frame(redraw_pending || overlay_close_frame() || uworker_pending() || wm_spawn_pending() ||
                             taskbar_glide_wait_ms() >= 0);
         wm_debug_waits_frame();
 
@@ -2311,6 +2332,8 @@ void wm_run(void) {
         if ((rendered || wm_vt_hidden) && !announced_ready) {
             announced_ready = 1;
             sys_notify_ready();
+            wm_iowatch_start();
+            wm_icons_warm_tray(wm_tray_icon_size());
         }
 
         wmwd_frame_end();

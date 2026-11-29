@@ -12,27 +12,13 @@
 
 #define WINDOWS_CONF_PATH "windows.conf"
 
-// READ FRESH ON EVERY RESTORE, deliberately not cached.
-//
-// The first version cached the parsed file and invalidated it only when
-// this module's own save rewrote it -- which makes the WM blind to any
-// other writer, including a person editing ~/.config/windows.conf and the
-// test that writes a known geometry before opening a window. It failed
-// exactly there, and the general shape is worth naming: a cache
-// invalidated only by its owner's writes is correct only while its
-// owner is the only writer, and nothing said that it was.
-//
-// The cost is one whole-file read per window OPENED, which is rare and
-// already expensive. wm_conf.h's warning is about re-reading per KEY in
-// a loop (the nine-entry desktop reload that cost 54 reads); one read
-// per window is not that.
-// Held between a geom_load() and the next, which frees it first.
-static struct etc_config_buf g_cfg;
-
-static void geom_load(void) {
-    etc_config_buf_free(&g_cfg);
-    wm_conf_load(WINDOWS_CONF_PATH, &g_cfg);  // missing file: every get says 0
-}
+// READ THROUGH THE CONFIG CACHE, never a copy of our own: another writer
+// (a person editing ~/.config/windows.conf, a test writing a known
+// geometry) moves the file's generation, and the WM's worker re-reads it
+// before the frame hears of the change (base/uconf.h, wm_watch.c). Our own
+// saves are written behind and answered from the queue meanwhile
+// (wm_conf.h). An earlier copy invalidated only by this module's own
+// writes went blind to the other writers.
 
 // The app's stable identifier, or NULL for a window that has none.
 //
@@ -157,9 +143,8 @@ int wm_geometry_restore(int idx) {
     const char *key = geom_key(win);
     if (!key || !remembers(key)) return 0;
 
-    geom_load();
     char value[64];
-    if (!etc_config_buf_get(&g_cfg, key, value, sizeof value)) return 0;
+    if (!wm_conf_get(WINDOWS_CONF_PATH, key, value, sizeof value)) return 0;
 
     int x, y, w, h;
     unsigned state;

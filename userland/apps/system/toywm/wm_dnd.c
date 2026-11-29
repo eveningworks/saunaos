@@ -30,6 +30,9 @@
 // wl_data_offer.accept), from the desktop's own label, or from this
 // file for a title bar and the desktop's background.
 #include "wm_internal.h"
+#include <string.h>
+#include <stdlib.h>
+#include "base/uworker.h"
 #include "wm_dnd.h"
 #include "wm_rawin.h"
 #include "desktop.h"
@@ -70,26 +73,61 @@ static unsigned g_sent_mods;
 int wm_dnd_active(void) { return g_active; }
 int wm_dnd_took_drop(void) { return g_took_drop; }
 
-// The first item's icon from the drag slot the source just filled.
-static void icon_from(const struct uclip *c) {
-    if (uclip_count(c) <= 0) return;
-    const char *first = uclip_path(c, 0);
+// THE FIRST ITEM'S ICON, in two steps off the frame: whether it is a folder
+// is a stat (on the worker, base/uworker.h), and the icon itself may be a
+// decode the cache defers -- so the name is kept, and asked for again each
+// frame until it is there (icon_fill()).
+static char g_icon_name[64];   // the icon to show, "" for none yet
+static unsigned g_icon_seq;    // which drag a finished lookup belongs to
+
+static void ghost_update(int mx, int my, int t);
+static int target_under(int mx, int my);
+
+struct icon_ask { unsigned seq; char *path; int is_dir; };
+static void icon_ask_run(void *ctx) {
+    struct icon_ask *a = ctx;
     struct sys_stat st;
-    int is_dir = sys_stat(first, &st) == 0 && st.is_dir;
-    const struct uimg *ico = icon_get(ufiletype_icon(k_path_basename(first), is_dir), ICON_PX);
-    if (!ico || ico->w > ICON_PX || ico->h > ICON_PX) return;
+    a->is_dir = sys_stat(a->path, &st) == 0 && st.is_dir;
+}
+static void icon_ask_done(void *ctx) {
+    struct icon_ask *a = ctx;
+    if (a->seq == g_icon_seq && g_active)
+        k_strlcpy(g_icon_name, ufiletype_icon(k_path_basename(a->path), a->is_dir), sizeof g_icon_name);
+    free(a->path);
+    free(a);
+}
+
+static void icon_fill(void) {
+    if (g_icon_w || !g_icon_name[0]) return;
+    const struct uimg *ico = icon_get(g_icon_name, ICON_PX);
+    if (!ico) return;   // deferred: next frame
+    if (ico->w > ICON_PX || ico->h > ICON_PX) { g_icon_name[0] = '\0'; return; }
     for (int i = 0; i < ico->w * ico->h; i++) {
         uint32_t p = ico->px[i];
         g_icon[i] = (p & 0x00FFFFFFu) | ((((p >> 24) * 204u) / 255u) << 24);
     }
     g_icon_w = ico->w;
     g_icon_h = ico->h;
+    // The ghost grew: laid out and damaged again where the pointer is,
+    // which may not move to ask (g_gw -1 makes the box differ).
+    int mx, my;
+    uint8_t b;
+    wm_rawin_mouse(&mx, &my, &b);
+    g_gw = -1;
+    ghost_update(mx, my, target_under(mx, my));
 }
 
 static void load_icon(void) {
     static struct uclip c;
     g_icon_w = g_icon_h = 0;
-    if (uclip_drag_load(&c)) icon_from(&c);
+    g_icon_name[0] = '\0';
+    g_icon_seq++;
+    if (uclip_drag_load(&c) && uclip_count(&c) > 0) {
+        struct icon_ask *a = calloc(1, sizeof *a);
+        if (a) { a->seq = g_icon_seq; a->path = strdup(uclip_path(&c, 0)); }
+        if (a && (!a->path || !uworker_call(icon_ask_run, icon_ask_done, a))) { free(a->path); free(a); }
+        else if (!a) { /* no icon: the chip alone */ }
+    }
     uclip_free(&c);
 }
 
@@ -296,6 +334,7 @@ void wm_dnd_motion(int mx, int my, uint8_t buttons) {
 
 void wm_dnd_draw(int mx, int my) {
     if (!g_active) return;
+    icon_fill();   // a deferred icon, once it is there
     int x, y, w, h;
     if (!ghost_rect(mx, my, &x, &y, &w, &h)) return;
     struct ugfx_surface *s = wm_surface();

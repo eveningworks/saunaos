@@ -9,6 +9,8 @@
 // client that asked (WIN_EV_REMOTE_ANSWER), which is waiting for it.
 #include "wm_priv.h"   // wm_priv_kill()
 #include "wm_internal.h"
+#include "base/uworker.h"   // a screenshot card's picture, decoded off the frame
+#include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
 #include "wm_shadow.h"
 #include "crash_notice.h"
@@ -370,6 +372,29 @@ static int fit_path(const char *p) {
 
 #define THUMB_SOURCE_MAX (64u * 1024 * 1024)   // a larger file gets a card without a picture
 
+struct shot_job { struct notice n; int copied, tw; char dims[24]; };
+static void shot_run(void *ctx) {
+    struct shot_job *j = ctx;
+    struct uimg full;
+    k_memset(&full, 0, sizeof full);
+    struct sys_stat st;
+    if (sys_stat(j->n.path, &st) != 0 || st.size > THUMB_SOURCE_MAX || uimg_load(j->n.path, &full) != 0) return;
+    int tw = j->tw;
+    int th = tw * full.h / (full.w > 0 ? full.w : 1);
+    int maxh = tw * 9 / 16;
+    if (th > maxh) { th = maxh; tw = th * full.w / (full.h > 0 ? full.h : 1); }
+    if (tw > 0 && th > 0) uimg_scale(&full, tw, th, &j->n.thumb);
+    snprintf(j->dims, sizeof j->dims, ", %d x %d", full.w, full.h);
+    uimg_free(&full);
+}
+static void shot_done(void *ctx) {
+    struct shot_job *j = ctx;
+    snprintf(j->n.sub, sizeof j->n.sub, "%s%s%s", basename_of(j->n.path), j->dims,
+             j->copied ? " -- on the clipboard" : "");
+    push(&j->n);
+    free(j);
+}
+
 static void tell_file(int kind, unsigned flags, const char *path) {
     if (kind != WIN_NOTICE_SCREENSHOT || !fit_path(path)) return;
     if (flags & WIN_NOTICE_F_FLASH) {
@@ -386,26 +411,17 @@ static void tell_file(int kind, unsigned flags, const char *path) {
     k_strlcpy(n.path, path, sizeof n.path);
     k_strlcpy(n.title, "Screenshot saved", sizeof n.title);
     k_strlcpy(n.icon, "screenshot", sizeof n.icon);
-    // THE PICTURE, fitted to the card once: a full-size frame is never
-    // kept, and a file that will not decode is a card without one.
-    struct uimg full;
-    k_memset(&full, 0, sizeof full);
-    char dims[24] = "";
-    struct sys_stat st;
-    if (sys_stat(path, &st) == 0 && st.size <= THUMB_SOURCE_MAX && uimg_load(path, &full) == 0) {
-        int tw = ugfx_char_advance('n') * 44 - 2 * (ugfx_char_h() * 2 / 3);
-        int th = tw * full.h / (full.w > 0 ? full.w : 1);
-        int maxh = tw * 9 / 16;
-        if (th > maxh) { th = maxh; tw = th * full.w / (full.h > 0 ? full.h : 1); }
-        if (tw > 0 && th > 0) uimg_scale(&full, tw, th, &n.thumb);
-        snprintf(dims, sizeof dims, ", %d x %d", full.w, full.h);
-        uimg_free(&full);
-    }
-    snprintf(n.sub, sizeof n.sub, "%s%s%s", basename_of(path), dims,
-             (flags & WIN_NOTICE_F_COPIED) ? " -- on the clipboard" : "");
     k_strlcpy(n.app, "Screenshot", sizeof n.app);
     n.urgency = WIN_NOTIFY_URGENCY_NORMAL;
-    push(&n);
+    // THE PICTURE, fitted to the card once, ON THE WORKER (a decode of a
+    // file on disk): the card goes up when it is ready. A full-size frame
+    // is never kept, and a file that will not decode is a card without one.
+    struct shot_job *j = calloc(1, sizeof *j);
+    if (!j) { snprintf(n.sub, sizeof n.sub, "%s", basename_of(path)); push(&n); return; }
+    j->n = n;
+    j->copied = (flags & WIN_NOTICE_F_COPIED) != 0;
+    j->tw = ugfx_char_advance('n') * 44 - 2 * (ugfx_char_h() * 2 / 3);   // the font is the frame's
+    if (!uworker_call(shot_run, shot_done, j)) { shot_done(j); }
 }
 
 // --- a remote desktop request (WIN_NOTICE_REMOTE) ------------------------
@@ -453,8 +469,7 @@ static void tell_remote(int pid, unsigned flags, const char *text) {
 // --- a live session (WIN_NOTICE_LIVE) ------------------------------------
 
 static void open_installer(void) {
-    int pid = sys_spawn("/bin/wm/system/installer", 0, -1);
-    if (pid > 0) wm_track_launched(pid);
+    wm_spawn("/bin/wm/system/installer", 0, 0, 0);
 }
 
 // ONLY THE INSTALLER MAY SAY IT: the card's button starts a program that
@@ -849,15 +864,13 @@ int crash_notice_handle_click(int mx, int my) {
         } else if (b == BTN_C) {
             // Handed the FILE, the File Manager opens its folder with it
             // selected (docs/conventions/gui.md).
-            int pid = sys_spawn("/bin/wm/apps/files", n.path, -1);
-            if (pid > 0) wm_track_launched(pid);
+            wm_spawn("/bin/wm/apps/files", n.path, 0, 0);
         } else if (b == BTN_D) {
             // The compositor cannot hold a chooser: Screenshot opens one
             // over a preview of the file and writes the copy.
             char args[PATH_MAX_NOTICE + 16];
             snprintf(args, sizeof args, "--save-as %s", n.path);
-            int pid = sys_spawn("/bin/wm/apps/screenshot", args, -1);
-            if (pid > 0) wm_track_launched(pid);
+            wm_spawn("/bin/wm/apps/screenshot", args, 0, 0);
         }
         return 1;
     }
@@ -889,11 +902,9 @@ int crash_notice_handle_click(int mx, int my) {
     if (b == BTN_DETAILS && n.report[0]) {
         char args[QUERY_CRASH_REPORT_MAX + 16];
         snprintf(args, sizeof args, "--report %s", n.report);
-        int pid = sys_spawn("/bin/wm/apps/crashreports", args, -1);
-        if (pid > 0) wm_track_launched(pid);
+        wm_spawn("/bin/wm/apps/crashreports", args, 0, 0);
     } else if (b == BTN_REOPEN && n.program[0]) {
-        int pid = sys_spawn(n.program, 0, -1);
-        if (pid > 0) wm_track_launched(pid);
+        wm_spawn(n.program, 0, 0, 0);
     }
     return 1;
 }

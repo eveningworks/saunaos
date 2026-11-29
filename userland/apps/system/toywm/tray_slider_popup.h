@@ -60,6 +60,7 @@ struct tray_slider_popup {
     int level, min, max;
     char unavailable[SETTING_ABI_DESC_MAX];
     int pending;                  // a write is owed
+    int writing, written, refused; // the worker has it / it took / it was refused
     unsigned long long pending_at;
     uint32_t seen_generation;
     struct uui_scale scale;       // placed by tray_slider_geometry()

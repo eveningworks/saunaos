@@ -126,8 +126,16 @@ int utheme_dir(int i, char *out, size_t cap) {
 int utheme_path(const char *stem, char *out, size_t cap) {
     if (!utheme_stem_ok(stem)) return 0;
     char dir[UTHEME_PATH_MAX];
-    for (int i = 0; utheme_dir(i, dir, sizeof dir); i++)
-        if (stem_path(dir, stem, out, cap) && access(out, F_OK) == 0) return 1;
+    // THROUGH THE CONFIG CACHE, not access(): it remembers a missing file
+    // too, and the theme is read through it next anyway -- so a desktop
+    // that trusts the cache (base/uconf.h) asks the disk nothing here.
+    for (int i = 0; utheme_dir(i, dir, sizeof dir); i++) {
+        if (!stem_path(dir, stem, out, cap)) continue;
+        struct etc_config_buf buf;
+        int there = uconf_load(out, &buf);
+        etc_config_buf_free(&buf);
+        if (there) return 1;
+    }
     return 0;
 }
 

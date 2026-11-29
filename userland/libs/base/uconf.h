@@ -88,6 +88,9 @@ int uconf_warm_home(const char *suffix);
 // changed and the trusted thread learns of a change only after it --
 // dconf's shape, toywm's frame thread (wm_watch.c).
 void uconf_trust_cache(int on);
+// 1 on the thread uconf_trust_cache() trusts: what another cache (the
+// settings library's kernel values) asks before answering from memory.
+int uconf_trusted_here(void);
 
 // One key from a file -- a uconf_load() and a parse per call. Prefer
 // uconf_load() + etc_config_buf_get() when asking several questions.

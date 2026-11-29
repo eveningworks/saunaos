@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The desktop's thread reads no config file, decodes no icon and no
-wallpaper when something changes: the worker does, the frame swaps.
+"""The desktop's thread makes no filesystem call: config, icons, the
+wallpaper, launches and the desktop folder are the worker's, the frame swaps.
 
 WHAT IS UNDER TEST
 ------------------
@@ -19,6 +19,12 @@ first proves the change reached the code (a refresh ran and read files, a
 new entry loaded, the new wallpaper is the one shown), so "nothing was read
 on the frame" cannot pass because nothing happened.
 
+THE TOUR counts with the kernel's io watch (PR_SET_IOWATCH, `fs_calls`):
+every take of a mount's lock by the WM's thread, whatever made it -- a
+library's read, a spawn, a page fault. It must stay where it was across an
+app launched, dragged and closed, a desktop file come and gone, a setting
+flipped and back, and the Start menu.
+
 Usage (the VM must already be up):
 
     python3 tools/lib/vm.py start
@@ -26,7 +32,7 @@ Usage (the VM must already be up):
     python3 tools/lib/vm.py stop
 """
 
-RUNNER = {"name": "frameio", "covers": "config refresh, icon and wallpaper decodes off the WM's thread"}
+RUNNER = {"name": "frameio", "covers": "no filesystem call on the WM's thread: config, icons, wallpaper, launches, the desktop folder"}
 
 import argparse
 import os
@@ -39,6 +45,7 @@ from gui_debug import DebugConsole, enter_gui  # noqa: E402
 from qmp_test import QMPSession  # noqa: E402
 import port_guard  # noqa: E402
 from harness import Results  # noqa: E402
+from gui_flow import START_BTN  # noqa: E402
 
 ENTRY = "/usr/wm/applications/zzframeio.desktop"
 PROBE_CONF = "/etc/frameio_probe.conf"
@@ -92,6 +99,66 @@ def settings_check(dbg):
     check("...and the WM's thread read no config file for it",
           f1["conf_reads"] == f0["conf_reads"], f"{f1['conf_reads'] - f0['conf_reads']} read")
     dbg.send(f"sh rm {PROBE_CONF}")
+
+
+def desktop_names(dbg):
+    return [i["name"] for i in dbg.json("gui icons --json").get("icons", [])]
+
+
+def wait_for(what, timeout=20.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if what():
+            return True
+        time.sleep(0.3)   # sleep-ok: a guest-side change, polled
+    return what()
+
+
+def watch_tour_check(dbg):
+    """NO filesystem call on the WM's thread across a tour of the desktop:
+    the kernel's io watch (PR_SET_IOWATCH) counts every take of a mount's
+    lock, whatever made it -- a library call, a page fault, a spawn. Each
+    step first proves it happened, so zero cannot mean nothing ran."""
+    dbg.settle()
+    f0 = frameio(dbg)
+    if not check("the io watch is on for the WM's thread", f0.get("fs_calls", -1) >= 0,
+                 str(f0.get("fs_calls"))):
+        return
+    # 1. An app launched, its window dragged, closed: a spawn, a geometry
+    #    save at the drag's end and at the close.
+    dbg.open_app("Notepad")
+    w = dbg.window("untitled") if wait_for(lambda: dbg.window("untitled")) else None
+    check("tour: Notepad opened", w is not None)
+    if w:
+        x, y = w["x"] + 80, w["y"] + 10
+        dbg.drag(x, y, x + 90, y + 60, steps=6)
+        moved = dbg.window("untitled")
+        check("tour: its window dragged", moved is not None and moved["x"] != w["x"],
+              f"{w['x']} -> {moved and moved['x']}")
+        check("tour: closed", dbg.close_window("untitled"))
+    # 2. A file arriving on the desktop: listed (and parsed) on the worker.
+    probe = "/home/user/Desktop/zzframeio.txt"
+    dbg.as_user(f"printf 'x\\n' > {probe}")
+    check("tour: a new desktop file is listed", wait_for(lambda: "zzframeio.txt" in desktop_names(dbg)))
+    dbg.send(f"sh rm {probe}")
+    check("tour: ...and goes when deleted", wait_for(lambda: "zzframeio.txt" not in desktop_names(dbg)))
+    # 3. A setting the desktop reacts to, changed elsewhere and back.
+    dbg.send("sh config set desktop.show_trash off")
+    check("tour: the Recycle Bin hides with its setting",
+          wait_for(lambda: "Recycle Bin" not in desktop_names(dbg)))
+    dbg.send("sh config set desktop.show_trash on")
+    check("tour: ...and comes back", wait_for(lambda: "Recycle Bin" in desktop_names(dbg)))
+    # 4. The Start menu, opened and closed.
+    dbg.click(*START_BTN)
+    check("tour: the Start menu opened", wait_for(lambda: dbg.menu().get("open")))
+    dbg.click(*START_BTN)   # the button toggles; Esc closes nothing (gui-guidelines)
+    check("tour: ...and closed", wait_for(lambda: not dbg.menu().get("open")))
+    dbg.settle()
+    f1 = frameio(dbg)
+    check("...and the WM's thread made NO filesystem call through all of it",
+          f1["fs_calls"] == f0["fs_calls"],
+          f"{f1['fs_calls'] - f0['fs_calls']} call(s) -- `gui frameio trace on` and dmesg's "
+          f"`iowatch:` lines name them")
 
 
 def wallpaper_check(dbg):
@@ -157,6 +224,7 @@ def main():
     settings_check(dbg)
     icons_check(dbg)
     wallpaper_check(dbg)
+    watch_tour_check(dbg)
     return _res.finish("frameio_test")
 
 

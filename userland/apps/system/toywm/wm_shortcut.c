@@ -14,6 +14,7 @@
 // compositor is a process and has no other way to hear about a write.
 #include "apps/system/toywm/wm_watch.h" // wm_shortcut_poll()'s change counter
 #include "wm_internal.h"
+#include "wm_spawn.h"   // starts programs off the frame
 #include "wm_setup_hold.h"
 #include "wm_shortcut.h"
 #include "keycombo.h"
@@ -122,19 +123,24 @@ const char *wm_shortcut_match(int key, unsigned mods) {
     return a ? a->command : 0;
 }
 
+// THE ACTION A TEST WAITS FOR, once (docs/conventions/gui.md), when the
+// program has started. It names the COMMAND rather than the key, because
+// what a test asserts is that the right program started. `a` is a table
+// row: it outlives the spawn.
+static void shortcut_started(int pid, void *ctx) {
+    const struct shortcut_action *a = ctx;
+    if (pid > 0) wm_track_launched(pid);
+    ulogf("wm: shortcut -> %s%s%s (pid %d)\n", a->command, a->args ? " " : "",
+          a->args ? a->args : "", pid);
+}
+
 int wm_shortcut_fire(int key, unsigned mods) {
     const struct shortcut_action *a = match_action(key, mods);
     if (!a) return 0;
     // NOT WAITED FOR: this is a launch, reaped by the compositor's own
     // poll like everything else it spawns -- once it is TRACKED, which
     // it was not, and every PrtSc left a zombie.
-    int pid = sys_spawn(a->command, a->args, -1);
-    if (pid > 0) wm_track_launched(pid);
-    // THE ACTION A TEST WAITS FOR, once (docs/conventions/gui.md). It
-    // names the COMMAND rather than the key, because what a test asserts
-    // is that the right program started.
-    ulogf("wm: shortcut -> %s%s%s (pid %d)\n", a->command, a->args ? " " : "",
-          a->args ? a->args : "", pid);
+    wm_spawn(a->command, a->args, shortcut_started, (void *)a);
     return 1;
 }
 

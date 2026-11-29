@@ -1,5 +1,6 @@
 // See layout_popup.h. The tray's keyboard-layout item and its switcher.
 #include "wm_internal.h"
+#include "wm_spawn.h"   // starts programs off the frame
 #include "layout_popup.h"
 #include "wm_flyout.h"
 #include "wm_tray.h"
@@ -233,13 +234,19 @@ void layout_close(void) {
     g_hover = -1;
 }
 
+static void layout_written(int rc, void *ctx) {
+    (void)rc; (void)ctx;
+    read_state();
+    apply_visibility();
+}
+
 static void switch_to(int i) {
     if (i < 0 || i >= g_n || i == g_active) return;
-    usetting_set(SET_ACTIVE, g_codes[i]);
+    // Shown now; the registry read back once the write (on the worker,
+    // wm_conf.h) has taken -- the tray never shows the old code meanwhile.
+    g_active = i;
+    wm_setting_set(SET_ACTIVE, g_codes[i], layout_written, 0);
     wm_logf("layout: switched to %s\n", g_codes[i]);
-    // The poll re-reads it on the generation the set moved; reading now
-    // keeps the tray from showing the old code for one frame.
-    read_state();
     apply_visibility();
 }
 
@@ -300,8 +307,7 @@ int layout_handle_click(int mx, int my) {
     }
     if (uui_hit(g.btn_x, g.btn_y, g.btn_w, g.btn_h, mx, my)) {
         layout_close();
-        int pid = sys_spawn("/bin/wm/system/settings", SET_LIST, -1);
-        if (pid > 0) wm_track_launched(pid);   // reaped by the poll
+        wm_spawn("/bin/wm/system/settings", SET_LIST, 0, 0);   // reaped by the poll
         return 1;
     }
     int r = row_at(&g, mx, my);

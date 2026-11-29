@@ -28,6 +28,8 @@ struct icon_entry {
                           // per frame
     unsigned long long used; // last hit, for the LRU below
     struct uimg img;      // scaled to `size`; px is NULL when missing
+    int deferred;         // its decode is on a worker: never evicted, or the
+                          // install would find no entry and it would defer again
 };
 
 static struct icon_entry g_cache[ICON_CACHE_MAX];
@@ -95,9 +97,10 @@ const struct uimg *icon_get(const char *name, int size) {
     // `gui icons` reports the eviction count, so the next time this is
     // too small it says so instead of being silently slow.
     if (g_count >= ICON_CACHE_MAX) {
-        int lru = 0;
-        for (int i = 1; i < g_count; i++)
-            if (g_cache[i].used < g_cache[lru].used) lru = i;
+        int lru = -1;
+        for (int i = 0; i < g_count; i++)
+            if (!g_cache[i].deferred && (lru < 0 || g_cache[i].used < g_cache[lru].used)) lru = i;
+        if (lru < 0) return NULL;   // every entry is on its way: the letter tile, for now
         if (!g_evictions)
             ulogf("icons: cache full (%d entries) -- evicting, see `gui icons`\n",
                   ICON_CACHE_MAX);
@@ -120,7 +123,7 @@ const struct uimg *icon_get(const char *name, int size) {
     // DEFERRED: missing until the batch it joined is installed -- the
     // caller draws its letter tile meanwhile, as for an icon with no file.
     // A batch that could not take it decodes here after all.
-    if (g_defer && icon_batch_add(&g_deferred, name, size)) return NULL;
+    if (g_defer && icon_batch_add(&g_deferred, name, size)) { e->deferred = 1; return NULL; }
     g_inline++;
     if (decode(name, size, &e->img) == 0) e->missing = 0;
     return e->missing ? NULL : &e->img;
@@ -193,6 +196,7 @@ void icon_cache_install(struct icon_batch *b) {
             uimg_free(&e->img);
         }
         e->missing = it->rc != 0;
+        e->deferred = 0;
         e->img = it->img;           // the batch's pixels move into the cache
         k_memset(&it->img, 0, sizeof it->img);
     }

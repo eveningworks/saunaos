@@ -30,4 +30,12 @@ int wm_apps_reload_busy(void);
 int wm_apps_reload_take(struct gui_apps_set *out, struct icon_batch *icons,
                         uint32_t *build_ms);
 
+// Each frame: icons the frame asked for and did not have, decoded on the
+// worker and installed (media/icon_cache.h's deferred decodes).
+void wm_icons_poll(void);
+
+// At start: every tray-* icon decoded on the worker at `size` (the tray's),
+// so a tray item's change of picture never shows a placeholder.
+void wm_icons_warm_tray(int size);
+
 #endif
