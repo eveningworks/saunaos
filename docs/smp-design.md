@@ -210,7 +210,8 @@ none -- which is why it happens in `kernel_main()` and not in
 override, `kernel/arch/x86_64/ioapic.c` programs the redirection table
 and `irq.c` migrates every unmasked line off the 8259 (virtual wire
 mode retired, LINT0 closed), and PCI INTx pins are routed by the
-firmware's `_PRT` (`kernel/acpi/acpi_prt.c`) -- see
+firmware's `_PRT` (since 2026-11-29 evaluated by uACPI,
+`kernel/acpi/uacpi_prt.c`) -- see
 `docs/conventions/kernel.md` and `docs/decisions/drivers.md`.
 
 This is worth landing alone even if SMP stops here: it is what MSI-X

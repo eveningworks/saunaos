@@ -8,9 +8,11 @@ needs two presses to start again even with S5 written the legacy way --
 its embedded controller's events (`_Qxx`) and `_PTS` are Methods. The
 maintainer picked vendoring uACPI over writing stage 4 or carrying
 ACPICA (2026-11-10); "Stage 4" below is the plan, 4a-4c built, 4e's
-batteries, AC adapter and lid built (2026-11-28), and 4d (retiring the old
-paths) next. Everything up to it is history that
-still describes the code until stage 4d retires it.
+batteries, AC adapter and lid built (2026-11-28), and 4d -- retiring the
+old paths -- BUILT 2026-11-29: `_PRT` evaluated by uACPI, `acpi_prt.c`
+and `aml.c`'s walk deleted. **Stages 0-2 below are HISTORY**: the walk
+and the `_PRT` reader they describe are gone; what survives of them is
+the `_S5_` byte scan and an EC `_HID` scan, both for `acpi=noaml`.
 
 **Status: STAGES 0 AND 1 ARE BUILT (2026-08-31); STAGE 2 IS BUILT AS
 FAR AS `_PRT` NEEDS IT (2026-09-10: integers, strings, buffers,
@@ -69,6 +71,11 @@ the end.
 
 ## What exists today
 
+**Since 4d (2026-11-29) the namespace is uACPI's alone.** What follows
+was written before stage 1 and is true again: the AML this kernel reads
+WITHOUT the interpreter is two byte scans in `kernel/acpi/acpi_power.c`,
+serving `acpi=noaml` -- `acpi_scan_s5()` and `acpi_scan_ec_hid()`.
+
 `kernel/acpi/acpi_power.c` has ~60 lines of AML reading, all of it in
 `acpi_scan_s5()`:
 
@@ -109,7 +116,7 @@ the GPE numbers it derived. QEMU's 8,605-byte DSDT is the development
 fixture for the WALK; the laptop is the oracle for the WAKE SET, and it
 answers in one line instead of 100 KB of hex.
 
-### Stage 1 -- the namespace walk, declarations only  *(BUILT)*
+### Stage 1 -- the namespace walk, declarations only  *(BUILT 2026-08-31, DELETED 2026-11-29 in 4d)*
 
 Parse a table's AML term list into a tree. The grammar that must be
 understood:
@@ -276,7 +283,8 @@ handler that issues QR_EC (0x84) and runs the `_Qxx` it names --
     its interpreter at an initcall, deferred work on `kacpid`).
     `acpi_init()` runs before the heap, and the kernel context can park
     on nothing, while uACPI allocates on every step and AML may
-    `Sleep()`. A consumer (4d's `_PRT`) waits on `ACPI_UACPI_READY`.
+    `Sleep()`. Its one boot-time consumer, PCI's INTx routing, is queued
+    until the namespace is up (4d).
   - **SaunaOS keeps the mode**: `UACPI_FLAG_NO_ACPI_MODE`, since
     `acpi_sci.c` decides ACPI vs legacy (the ASUS stays legacy).
   - **`_OSI` is uACPI's default table**: yes to "Windows 2000" through
@@ -300,10 +308,10 @@ handler that issues QR_EC (0x84) and runs the `_Qxx` it names --
     mode, the ASUS -- a lock contended with the firmware still waits for
     a release nothing delivers: `kacpid` would stay `loading`. 4b's to
     measure there.
-  - **`aml.c` keeps only a name's LAST segment**, so QEMU's `Device
-    (PCI0.PRES)` inside `Scope (\_SB)` is recorded as `\_SB.PRES` --
-    where uACPI rightly has `\_SB.PCI0.PRES`. The walk is being retired
-    (4d), so the KTEST looks such a device up beneath its scope.
+  - **`aml.c` kept only a name's LAST segment**, so QEMU's `Device
+    (PCI0.PRES)` inside `Scope (\_SB)` was recorded as `\_SB.PRES` --
+    where uACPI rightly has `\_SB.PCI0.PRES`. The walk was retired in 4d
+    rather than fixed.
   - **PCI config access had no lock** (`pci.c`'s address/data pair), so
     an AML access from `kacpid` could interleave with a driver's on
     another core -- harmless until 4b's `_Qxx` ran AML after boot. It has
@@ -377,12 +385,26 @@ TCO watchdog driver (`docs/decisions/kernel.md`,
     bound and interrupts off.
   - **uACPI's fixed-event handler runs under the SCI's lock**, so the
     press is noted there and SIGPWR sent after the dispatch returns.
-- **4d -- retire what it replaces.** `_PRT` routing (`acpi_prt.c`) and
-  the `_S5_` scan move onto uACPI -- but PCI drivers probe at `INIT_BUS`,
-  before `kacpid` can exist, so boot-time routing needs `acpi_prt.c`'s
-  reader or a re-route once the namespace is ready (`docs/decisions/kernel.md`,
-  "uACPI comes up in a kernel thread"); `aml.c`'s walk stays only if
-  something still needs it without the interpreter (`acpi=off`).
+- **4d -- retire what it replaces. BUILT 2026-11-29.** PCI drivers probe
+  at `INIT_BUS`, before `kacpid` can exist (`docs/decisions/kernel.md`,
+  "uACPI comes up in a kernel thread"), so a driver now REQUESTS its pin
+  (`pci_intx_request()`, `kernel/drivers/pci/pci_irq.c`) and one made
+  before the namespace is up is queued, the device polled; kacpid calls
+  `\_PIC(1)` after `_INI` and attaches every queued pin from `_PRT` as
+  uACPI evaluates it, a link's `_CRS` with it, bridges climbed with the
+  PCI-to-PCI swizzle (`uacpi_prt.c`, Linux's `acpi_pci_irq_lookup()`).
+  `docs/decisions/drivers.md`, "A PCI pin is attached once the namespace
+  is up", has why. What went: `acpi_prt.c`, `aml.c`, `aml_data.c`, their
+  KTESTs and the walk-versus-uACPI KTEST; the debug console's `aml` now
+  dumps uACPI's namespace. What stayed, for `acpi=noaml` only: the
+  BIOS's `interrupt_line`, the `_S5_` byte scan (once the namespace is up
+  the sleep types are `\_S5` as uACPI evaluates it, for every S5 path,
+  a failed `_PTS` included), and an EC `_HID` byte scan beside the ECDT
+  for the legacy-mode decision.
+  - **Nothing called `\_PIC(1)` until 4d** -- the old reader assumed it
+    by reading any `PIC*` name as 1. Evaluated without it, q35's `_PRT`
+    takes its PIC branch (GSI 11 for the e1000, where APIC mode is 20);
+    the `uacpi_prt` KTEST fails that way.
 - **4e -- what a laptop wants.** Lid (PNP0C0D), AC adapter (ACPI0003),
   battery (PNP0C0A, `_BIF`/`_BST`) as kernel facts the panel can read,
   thermal zones, and the GPE wake set from `_PRW` (stage 3, finally).
@@ -503,7 +525,7 @@ thing once is cheaper than three scans that each work by luck.
 - ~~OperationRegion access of any kind, especially the embedded
   controller~~ -- reversed 2026-11-10 by stage 4: the EC handler is
   SaunaOS's own, as Linux's `ec.c` is.
-- Writing anything back to the namespace -- from `aml.c`'s walk. Under
+- Writing anything back to the namespace -- from `aml.c`'s walk (gone in 4d). Under
   stage 4 the namespace is uACPI's, with its own locks and lifetimes.
 - `_OSI`, `_REV` and the OS-identification games firmware plays -- for
   the walk. Under stage 4 they matter (firmware branches on them), are

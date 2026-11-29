@@ -126,12 +126,25 @@ pointer. Reads and writes go through `volatile` accessors.
 ## 6. Interrupts, in this order
 
 ```c
+static void my_intx_ready(const struct pci_device *pci, uint8_t line) {
+    g_my.irq = line;
+    reg_write16(REG_IMR, g_imr);   /* the device's own mask: only now may it fire */
+}
+
 uint8_t vector = pci_msi_request(dev, my_irq);   /* MSI-X, then MSI */
-if (vector)                 { enable interrupts in the device; }
-else if (line != 0xFF && line < 16) { irq_register_handler(line, my_irq);
-                                      pic_clear_mask(line); }
-else                        { dev->poll = my_poll; }   /* the class polls */
+if (vector) { enable interrupts in the device; }
+else {
+    g_dev.poll = my_poll;                         /* until the pin is live, if ever */
+    pci_intx_request(dev, my_irq, my_intx_ready); /* 1 now, 0 queued, <0 none */
+}
 ```
+
+**THE PIN MAY COME LATER.** Its line is the firmware's `_PRT` as the AML
+interpreter evaluates it, and the interpreter comes up after the probes,
+so `pci_intx_request()` may QUEUE the request and call `my_intx_ready()`
+from `kacpid` a fraction of a second later -- with interrupts off, so
+it must not sleep. The device works polled until then. Never compute a
+line yourself; `pci_intx_release()` is the remove()'s half.
 
 **A shared INTx handler must return early when the device's status
 register reads zero** — the line is level-triggered and shared, and a

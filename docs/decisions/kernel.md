@@ -7151,10 +7151,11 @@ consumer waits on `ACPI_UACPI_READY`. Not waiting is not free: a kernel
 thread runs on core 0 with interrupts off, so each step holds that core
 (`kacpid` yields between them), and with one core boot waits anyway. **The cost lands in 4d**: PCI
 drivers probe at `INIT_BUS`, before the scheduler exists, so a `_PRT`
-evaluated by uACPI cannot route their interrupts at probe time --
-`acpi_prt.c`'s reader stays for those, or routing is redone once the
-namespace is ready. That is 4d's question, recorded here so the
-placement is not reversed to answer it without weighing the stall.
+evaluated by uACPI cannot route their interrupts at probe time.
+**Answered 2026-11-29** without moving this placement: a pin requested
+before the namespace is up is queued and attached by `kacpid`
+(`docs/decisions/drivers.md`, "A PCI pin is attached once the namespace
+is up").
 
 ## The embedded controller is polled -- a 1 ms spin, then parks -- and `acpi=uacpi` enters ACPI mode for it
 

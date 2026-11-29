@@ -2813,6 +2813,10 @@ build.
 
 ## The I/O APIC is programmed from the MADT, and `_PRT` is read by its shape rather than executed
 
+**The `_PRT` half is SUPERSEDED (2026-11-29)** by the next entry: with
+uACPI on by default the table is evaluated, and the reader below is
+deleted. The MADT half and the driver-facing shape stand.
+
 Routing the legacy lines through the I/O APIC (2026-09-10, the second
 half of `docs/smp-design.md`'s stage 2) forced three decisions.
 
@@ -2851,6 +2855,50 @@ the PIC-mode table a firmware hands an OS that never called `_PIC` --
 and QEMU's GSI handler fans every PIRQ out to the same-numbered I/O
 APIC input, so the BIOS's line IS the input. Making the reader execute
 `_CRS` to reach the same number would be the interpreter for no gain.
+
+## A PCI pin is attached once the namespace is up, not at probe: a driver requests it
+
+**Decided 2026-11-29 (uACPI stage 4d, `docs/aml-design.md`), the
+maintainer's pick over two alternatives.** With the AML interpreter on
+by default, `_PRT` can be evaluated instead of read by shape -- but the
+interpreter starts in `kacpid`, after the PCI probes (`docs/decisions/kernel.md`,
+"uACPI comes up in a kernel thread"), so the answer a driver used to get
+at probe does not exist yet when it asks.
+
+**What real systems do.** Linux brings the namespace up before the PCI
+root bridge is even scanned (`acpi_pci_root` is an ACPI driver), calls
+`\_PIC(1)` in `acpi_bus_init_irq()`, and routes a pin only when a
+driver enables its device (`pci_enable_device()` ->
+`acpi_pci_irq_enable()`); the driver never computes a line, it asks for
+`pdev->irq` with `request_irq()`. Windows' PnP manager assigns
+resources, the interrupt among them, before it starts the device's
+driver. Neither has a probe that runs before the namespace.
+
+**SaunaOS keeps its order and copies the shape.** Moving the probes
+after `kacpid` would make the boot disk wait on firmware `_INI`, the
+stall the kacpid decision refused. So a driver REQUESTS its pin --
+`pci_intx_request(dev, handler, ready)` -- and a request made before
+the namespace is up is QUEUED, the device polled; `kacpid` calls
+`\_PIC(1)` after `_INI` and attaches each queued pin, and `ready()` is
+where the driver arms its own interrupt mask. A request after that, or
+with no interpreter coming (`acpi=noaml`, no tables, the 8259), is
+answered at once -- from `_PRT`, else the BIOS's `interrupt_line`.
+
+**Rejected: re-routing at READY.** Probe with the shape reader as
+before, then compare and move any handler whose GSI changed. Every
+device has a line from the start, but it keeps the reader (the thing
+4d existed to delete), and moving a live level-triggered handler is the
+riskier operation. **Rejected: a cross-check only.** Evidence first, no
+deletion; the four measured machines already agreed with the reader, so
+it would have bought little.
+
+**The cost, measured:** an INTx-only device polls until `kacpid` gets
+there -- 0.13-0.25 s after its probe on QEMU (i440fx, q35), well before
+DHCP; the X99's namespace was ready 40 ms after init started. Nearly
+every real controller here takes MSI and never queues. A ring-3
+driver's `SYS_DEV_IRQ_ENABLE` waits for the answer, bounded, instead of
+returning a new error. `msi=off` puts every device on the queued path
+for testing.
 
 ## A device claim is state on the DEVICE, its gate is the driver's `remove()`, and a probe runs with interrupts on
 

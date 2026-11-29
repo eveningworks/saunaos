@@ -269,7 +269,9 @@ whenever a headline here tells you something you did not already know.
 - **THERE IS A LOCAL APIC NOW, AND A DEVICE MAY BE ON A VECTOR INSTEAD
   OF A LINE**
 - **THE I/O APIC DELIVERS EVERY LINE, THE MADT SAYS WHERE AN ISA IRQ
-  ARRIVES, AND A PCI PIN IS ROUTED BY `_PRT`**
+  ARRIVES, AND A PCI PIN IS REQUESTED -- ROUTED BY `_PRT` ONCE THE
+  NAMESPACE IS UP** -- `pci_intx_request()` may queue; the device polls
+  until `ready()`
 - **EVERY ROUTE TO RING 3 SWAPS GS, AND A PARKED CORE TOUCHES NOTHING
   SHARED** -- `cli; swapgs` before a hand-rolled `iretq`; ring 3's
   GS.base is always 0; a parked AP (and an `smp_call()` function) logs

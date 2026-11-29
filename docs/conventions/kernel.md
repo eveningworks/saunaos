@@ -1371,9 +1371,9 @@ behaviour is not something to build on -- but do not claim the trap has
 been demonstrated, because it has not been.
 
 
-## THE I/O APIC DELIVERS EVERY LINE, THE MADT SAYS WHERE AN ISA IRQ ARRIVES, AND A PCI PIN IS ROUTED BY `_PRT`
+## THE I/O APIC DELIVERS EVERY LINE, THE MADT SAYS WHERE AN ISA IRQ ARRIVES, AND A PCI PIN IS REQUESTED -- ROUTED BY `_PRT` ONCE THE NAMESPACE IS UP
 
-`kernel/arch/x86_64/ioapic.c`, `irq.c`, `kernel/acpi/acpi_prt.c`,
+`kernel/arch/x86_64/ioapic.c`, `irq.c`, `kernel/acpi/uacpi_prt.c`,
 `kernel/drivers/pci/pci_irq.c`. Once `lapic_init()` has run, `ioapic_init()`
 re-routes every line the 8259 was delivering onto the I/O APIC, masks
 the 8259 and closes LINT0; from then on a line is a redirection entry,
@@ -1382,12 +1382,18 @@ Six things to know.
 
 **A DRIVER ASKS `irq_unmask(line)` AND NEVER LEARNS WHICH CONTROLLER IS
 LIVE** -- Linux's `irq_chip` in one call. `pic_clear_mask()` is the
-8259's own driver and nothing outside `irq.c` calls it. A PCI driver
-gets its line from `pci_irq_line(dev)`, which is the one function that
-knows both halves: the `_PRT` GSI when the I/O APIC delivers, the
-BIOS's `interrupt_line` otherwise, and `IRQ_NONE` when nothing is
-usable -- so `if (line != IRQ_NONE) { register; irq_unmask(line); }`
-is the whole of a driver's INTx path.
+8259's own driver and nothing outside `irq.c` calls it. **A PCI driver
+REQUESTS its pin and never computes a line**: `pci_intx_request(dev,
+handler, ready)` registers, lets INTx through and unmasks, then calls
+`ready(dev, line)`, where the driver arms its own interrupt mask. **It
+may answer 0, QUEUED**: the line is the `_PRT` GSI as uACPI evaluates it,
+and before `kacpid` has the namespace there is no answer yet, so the
+device must work POLLED until `ready` runs -- later, from kacpid, with
+interrupts off. Arm the device in `ready`, never after the request
+returns; set up anything that needs an interrupt (AHCI's NCQ) lazily,
+under the device's own lock. `pci_intx_release()` undoes it, queued or
+attached. A caller managing the line itself (dev_claim.c) asks
+`pci_intx_route()`, which answers `-EAGAIN` while it is not known.
 
 **AN ISA IRQ NUMBER IS NOT AN I/O APIC INPUT.** The MADT's interrupt
 source overrides say where each one arrives: IRQ 0 is GSI 2 on every
@@ -1397,25 +1403,15 @@ default machine and hangs on the first tick on real hardware. A line
 with no override is edge/high unless the chipset's ELCR says the BIOS
 routed a level (PCI) source there -- Linux's rule too.
 
-**A PCI INTx PIN IS ROUTED BY THE FIRMWARE'S `_PRT`, READ AND NOT
-EXECUTED.** Measured on four machines with `tools/dev/aml_walk.py`: an
-APIC-mode `_PRT` is a constant package, reached through
-`If (PICx) Return (A) else Return (B)` on the laptops and q35, through
-`Return (^^A)` on the Lenovo, and outright on i440fx. The reader in
-`acpi_prt.c` follows exactly those shapes and ONE assumption -- a
-name beginning `PIC` reads as 1, the value `\_PIC(1)` would have set
--- and refuses anything else with `-ENOTSUP`. A link device counts
-only if its `_CRS` is a constant buffer; i440fx's links read PIRQ
-registers, so i440fx falls back to `interrupt_line`, which is right
-there because its GSI handler fans a PIRQ out to the same input.
-
-**`Scope (\_SB.PCI0)` RE-OPENS THE DEVICE.** The namespace walk used to
-add a second `PCI0` for it, so an object declared in a later scope
-hung under a duplicate and `aml_child(root, "_PRT")` found nothing
-(q35's `_PRT` was invisible for exactly that reason). `container()`
-resolves a Scope's full name now. And **the namespace is built in
-`acpi_init()`**, because `pci_bind()` asks it before any driver unmasks
-a line; before this it was built only by the `aml` console command.
+**A PCI INTx PIN IS ROUTED BY THE FIRMWARE'S `_PRT`, EVALUATED BY uACPI,
+AFTER `\_PIC(1)`** (`uacpi_prt.c`; until 2026-11-29 a reader of its
+shapes, `docs/decisions/drivers.md`). Without `\_PIC(1)` the firmware
+answers for the 8259 -- q35 hands the e1000 GSI 11 where APIC mode is
+20 -- and the `uacpi_prt` KTEST fails. A link's `_CRS` is evaluated with
+it, so i440fx's PIRQ links answer the line the BIOS programmed; a
+disabled link (no interrupt in its `_CRS`) is not enabled here (Linux
+would `_SRS` one of `_PRS`'s), and the BIOS's `interrupt_line` answers
+instead, as it does for `acpi=noaml`, no tables, and the 8259.
 
 **A GSI ABOVE 15 IS LEVEL/LOW UNLESS ITS LINK SAID OTHERWISE**, and it
 raises a vector in 64-71 (`irq_vector()`); ISA lines keep 32-47. The
@@ -4255,13 +4251,15 @@ the clear changes nothing in QEMU. What `poweroff_test.py` can assert,
 and does, is that the EVENT block was parsed and written.
 
 **AML IS EVALUATED BY uACPI, AND BY NOTHING ELSE.** The `_S5_` byte
-scan and `aml.c`'s namespace walk read DECLARATIONS -- a `Name` holding
-a `Package` of constants is data with a fixed grammar -- and execute
-nothing. Anything needing AML *evaluated* -- battery, thermal zones,
-S3, GPE dispatch, the embedded controller -- goes through the vendored
-uACPI (`kernel/acpi/uacpi_*.c`), never a third hand-rolled
-reader: `docs/aml-design.md`, stage 4, which also retires the scan and
-the walk (4d).
+scan and the EC `_HID` scan beside it (`acpi_power.c`) read
+DECLARATIONS -- a `Name` holding constants is data with a fixed grammar
+-- execute nothing, and serve only a boot with no namespace
+(`acpi=noaml`); once the namespace is up the sleep types are `\_S5` as
+uACPI evaluates it. Anything needing AML *evaluated* -- `_PRT`,
+battery, thermal zones, S3, GPE dispatch, the embedded controller --
+goes through the vendored uACPI (`kernel/acpi/uacpi_*.c`), never a new
+hand-rolled reader: `docs/aml-design.md`, stage 4 (`aml.c`'s walk went
+in 4d).
 
 **The scan REFUSES rather than guesses**, and a refusal is a supported
 outcome: `ACPI_F_S5` stays clear, `/bin/acpi` says `poweroff: no`, and

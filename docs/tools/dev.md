@@ -20,8 +20,9 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   choosing between two by a `PIC` flag, a method returning a reference),
   every entry decoded, and whether each link device's `_CRS` is a
   constant or a method that reads hardware. It is the measurement the
-  kernel's `_PRT` reader was designed from, and the oracle for
-  `kernel/acpi/aml_data.c` -- the two share no code. No AML disassembler
+  kernel's old `_PRT` reader was designed from (deleted 2026-11-29; uACPI
+  evaluates `_PRT` now), and still a host-side oracle for what a
+  machine's tables say -- it shares no code with the kernel. No AML disassembler
   is installed on this host; this is the one that exists. Refuses a dump
   whose ACPI checksum fails (a console dump loses bytes in transit; for
   a laptop write it to a file and `remote.py get` it). `--tree` prints

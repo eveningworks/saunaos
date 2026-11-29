@@ -1112,7 +1112,8 @@ power-off runs `_PTS(5)` and uACPI's S5, the power button is uACPI's
 fixed event; the ASUS starts on one press -- but so it did with `_PTS`
 skipped and without the interpreter, so the old two-press start did not
 reproduce (`docs/aml-design.md`). The ASUS runs `acpi=uacpi` daily; next
-is flipping the default after a few clean days, then 4d. **Stage 4e's
+is flipping the default after a few clean days, then 4d (both DONE
+2026-11-29). **Stage 4e's
 batteries, AC adapter and lid BUILT 2026-11-28** (0f22e301, 7a33df65):
 kernel facts (`QUERY_POWER`), a clean shutdown at 3% on battery, the
 tray item and Battery page, the lid's action (`desktop.lid`). On the ASUS
@@ -1136,13 +1137,23 @@ Ryzen desktop and the Lenovo had never booted the interpreter.
 ### Stage 4d: retire the paths uACPI replaces -- `_PRT` routing first, then the `_S5_` byte scan
 
 The interpreter is on by default since 2026-11-29, so the hand-rolled
-readers it replaces can go (`docs/aml-design.md`, 4d). The fork to
-settle before building: PCI drivers probe at `INIT_BUS`, before
-`kacpid` exists, so boot-time IRQ routing either keeps `acpi_prt.c`'s
-reader for boot or re-routes once the namespace is READY
-(`docs/decisions/kernel.md`, "uACPI comes up in a kernel thread").
-`acpi=noaml` decides how much of the old path must survive: `aml.c`'s
-walk stays only if something still needs it without the interpreter.
+readers it replaces can go (`docs/aml-design.md`, 4d). **DONE
+2026-11-29** (the maintainer's picks, `docs/decisions/drivers.md`,
+"A PCI pin is attached once the namespace is up"): a driver REQUESTS
+its pin (`pci_intx_request()`), a request made before kacpid has the
+namespace is queued with the device polled, and kacpid attaches every
+queued pin after `\_PIC(1)` from `_PRT` as uACPI evaluates it
+(`kernel/acpi/uacpi_prt.c`) -- about 0.2 s after the probe on QEMU, well
+before DHCP. `acpi_prt.c` and `aml.c`'s walk are deleted; with
+`acpi=noaml` the BIOS's `interrupt_line` answers at once and the EC check
+is the ECDT or a byte scan for its `_HID`. Once the namespace is up
+the sleep types are `\_S5` as uACPI evaluates it, for every S5 path;
+the `_S5_` byte scan serves only a boot with no namespace. New:
+`msi=off`, which refuses MSI and keeps both APICs, so QEMU reaches the
+pin path for every device. Checked on i440fx, q35, q35 `msi=off` (AHCI,
+xHCI, HDA and e1000 all queued, then attached: AHCI's waits slept,
+xHCI took 20 interrupts for 20 mouse moves), `nomsi` and `acpi=noaml`;
+the `uacpi_prt` KTEST fails with `\_PIC(1)` skipped.
 
 ### A zone's fans (`_ACx`/`_ALx`), and a `_HOT` that hibernates -- no machine here has the one, nor S4 for the other
 
