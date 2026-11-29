@@ -166,7 +166,7 @@ so the log is the only thing that can tell you. The sleep type comes
 from a byte scan of `_S5_`: a `Name` holding a `Package` of constants
 is data with a fixed grammar, and the scan refuses any shape it does
 not recognise rather than guessing. **The firmware's AML can be run**
-by uACPI, vendored into the kernel, with the boot word `acpi=uacpi`: it
+by uACPI, vendored into the kernel, on by default (`acpi=noaml` turns it off): it
 loads the namespace and runs its `_STA`/`_INI` methods, serves the
 embedded controller (its address space and its `_Qxx` events: the lid
 and brightness keys on the ASUS), takes the power button as its fixed
@@ -376,7 +376,7 @@ on-screen keyboard, transparency -- with the volume and brightness
 sliders and All settings. A tile's chevron (and a slider's) opens that
 flyout as a page in the same place, under a header with Back. Settings > Desktop >
 Tray > Quick Settings off gives each its own icon again. On a laptop
-(`acpi=uacpi`) the BATTERY joins the group: its fill is the charge, a
+the BATTERY joins the group: its fill is the charge, a
 bolt while charging, amber under 15% and red under 5%; the card's footer
 says "78% · 4 h 53 min left" and opens a Battery page (the charge bar,
 power draw, energy, health, the pack); "Battery low" goes up once at 10%.

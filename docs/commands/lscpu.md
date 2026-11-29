@@ -39,7 +39,7 @@ clock it really runs at, from its frequency MSRs:
 
 (the ASUS's Core M-5Y10c). "Requested" is whatever the firmware left,
 unless a thermal zone's passive cooling has limited the CPUs
-(`kernel/arch/x86_64/cputherm.c`, `acpi=uacpi`): then it is the ceiling
+(`kernel/arch/x86_64/cputherm.c`): then it is the ceiling
 it wrote, at or under base, and the line ends `turbo off`. **Busy clock** is turbostat's `Bzy_MHz`:
 `lscpu` spins for ~100 ms and scales the TSC rate by APERF/MPERF, which
 count only while the core is not halted -- the clock work actually got,

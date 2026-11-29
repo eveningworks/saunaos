@@ -24,7 +24,7 @@ FIRST, and this is what to do first among things that are all
 buildable now. Something that MISBEHAVES is not here -- that is
 `docs/bugs.md`.
 
-- [ ] `acpi=uacpi` the default, after a few clean days on the ASUS -- then stage 4d retires the paths it replaces  *(ACPI + real power/timer)*
+- [ ] Stage 4d: retire the paths uACPI replaces -- `_PRT` routing first, then the `_S5_` byte scan  *(ACPI + real power/timer)*
 <!-- END next-up -->
 
 
@@ -1596,7 +1596,8 @@ run on, not by order.
 - [x] ~~The `_PRW` wake set and the runtime GPEs~~ DONE 2026-11-28 -- `acpi --wake`, S5 buttons/lid armed, `_Lxx` run
 - [ ] A zone's fans (`_ACx`/`_ALx`), and a `_HOT` that hibernates -- no machine here has the one, nor S4 for the other
 - [x] ~~An AML interpreter, so SaunaOS can run the firmware's own methods (`_PTS`, battery, thermal, lid) -- uACPI~~ DONE 2026-11-28
-- [ ] **NEXT** `acpi=uacpi` the default, after a few clean days on the ASUS -- then stage 4d retires the paths it replaces
+- [x] ~~`acpi=uacpi` the default, after a few clean days on the ASUS~~ DONE 2026-11-29 -- `acpi=noaml` turns it off
+- [ ] **NEXT** Stage 4d: retire the paths uACPI replaces -- `_PRT` routing first, then the `_S5_` byte scan
 - [ ] The brightness keys change the panel's brightness
 - [ ] Deeper CPU idle than `hlt`: MWAIT C-states from a per-model table, Linux's `intel_idle` -- judged by RAPL's package energy
 - [ ] CPU frequency scaling without HWP: ratios from `MSR_PLATFORM_INFO` into `IA32_PERF_CTL`, `intel_pstate`'s legacy mode -- power only

@@ -24,7 +24,7 @@
   the firmware has.
 - `--wake` -- list every device whose `_PRW` names a wake event, instead
   of the summary: its `_HID`, the GPE, the deepest sleep state it wakes
-  from, and whether it is armed at power-off (`acpi=uacpi`).
+  from, and whether it is armed at power-off (not with `acpi=noaml`).
 
 ## Description
 
@@ -39,7 +39,7 @@ the write will go to, `no` says the machine will fall back to the legacy
 port write and then halt.
 
 One line says whether the AML interpreter ran: `AML interpreter: off`
-on a default boot, or with the boot word `acpi=uacpi` -- uACPI, the
+with the boot word `acpi=noaml` or no ACPI tables, or -- uACPI, the
 vendored interpreter (`docs/aml-design.md`, stage 4) -- how many
 namespace nodes and devices it loaded and how long it took, or which
 step failed with uACPI's status code. Under it, when the interpreter
@@ -71,7 +71,7 @@ read the pack (`dmesg | grep power:` says "not ready yet").
 
 Then the temperatures (`QUERY_THERMAL`): each firmware thermal zone
 with its reading, the highest since boot and its critical and passive
-trips (`acpi=uacpi`, `kernel/acpi/uacpi_thermal.c`), and the CPU's own
+trips (`kernel/acpi/uacpi_thermal.c`), and the CPU's own
 sensors -- the package and each core against TjMax -- on an Intel CPU
 outside a virtual machine (`kernel/arch/x86_64/cputherm.c`). While a
 zone's passive cooling is limiting the CPUs a line under it says how
@@ -116,7 +116,7 @@ not set up.
     acpi --eval _SB.PCI0.LPCB.EC0.GBTT 0      -> 255 (0xff)
     acpi --eval _TZ.RTMP                      -> 49 (0x31)
 
-On a boot with `acpi=uacpi acpieval` only. An Integer result prints in
+On a boot with `acpieval` only. An Integer result prints in
 decimal and hex; anything else says `(not an Integer)` -- a Field read by
 name is one, so ask a method that returns it. The QEMU fixture's battery
 and lid are moved this way (`tools/tests/fixtures/acpi/power.asl`'s `T*`
@@ -154,7 +154,7 @@ usually cheaper to make the kernel answer it.
 ## What it does not do
 
 **Without the interpreter, its power line is a byte scan.** With
-`acpi=uacpi` and the namespace loaded, power-off runs the firmware's
+the namespace loaded, power-off runs the firmware's
 `_PTS(5)` and uACPI writes S5 (`poweroff: yes -- through uACPI, after
 the firmware's _PTS(5)`), and the power button is uACPI's fixed event
 (`SCI 9, uACPI's fixed event`). Otherwise it reads the sleep types from
@@ -170,8 +170,8 @@ is no `acpi enable` verb. The kernel enters ACPI mode at boot, for the
 power button, unless booted with `acpimode=legacy`; `(firmware booted in
 legacy mode)` after it means power-off hands ACPI mode back first.
 `power button: no -- left to the firmware` is a legacy-mode machine with
-an embedded controller, kept in legacy mode unless booted with
-`acpi=uacpi`, which runs the controller's AML (`docs/aml-design.md`).
+an embedded controller, kept in legacy mode only with `acpi=noaml`;
+the interpreter runs the controller's AML (`docs/aml-design.md`).
 
 ## Output
 

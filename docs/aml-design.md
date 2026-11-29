@@ -1,7 +1,8 @@
 # AML: a namespace this kernel can walk, staged
 
 **2026-11-28: STAGES 4a AND 4b ARE BUILT -- uACPI 7.0.0 VENDORED AND
-LOADED, AND THE EMBEDDED CONTROLLER SERVED, BEHIND `acpi=uacpi`.** The
+LOADED, AND THE EMBEDDED CONTROLLER SERVED; ON BY DEFAULT SINCE
+2026-11-29 (`acpi=noaml` turns it off; `acpi=uacpi` is ignored).** The
 power button needs ACPI mode, and on the ASUS a session in ACPI mode
 needs two presses to start again even with S5 written the legacy way --
 its embedded controller's events (`_Qxx`) and `_PTS` are Methods. The
@@ -262,8 +263,8 @@ handler that issues QR_EC (0x84) and runs the `_Qxx` it names --
 
 - **4a -- vendored and loaded, nothing acting on it. BUILT 2026-11-28.**
   `tools/fetch/uacpi_vendor.py` copies release 7.0.0 (SHA-256 pinned)
-  into `kernel/third_party/uacpi/upstream/`; behind `acpi=uacpi` (off by
-  default) `kacpid` runs `uacpi_initialize()` + namespace load +
+  into `kernel/third_party/uacpi/upstream/`; `kacpid` (behind `acpi=uacpi`
+  until the 2026-11-29 flip) runs `uacpi_initialize()` + namespace load +
   `_STA`/`_INI`; `acpi` prints the interpreter's line; suite `uacpi`
   checks it against the byte scan and the walk. Measured: i440fx 354
   nodes / 54 devices in 20-34 ms, q35 and OVMF 267 / 37 in 27-28 ms, no
@@ -284,13 +285,13 @@ handler that issues QR_EC (0x84) and runs the `_Qxx` it names --
   - **No `uacpi_finalize_gpe_initialization()`**: no GPE is enabled
     (from 4b, the embedded controller's alone).
   - **The suite's own instance runs only under a hypervisor**: on real
-    firmware with `acpi=uacpi` off, `ktest` skips rather than run that
+    firmware with `acpi=noaml`, `ktest` skips rather than run that
     machine's `_INI`/`_REG` the boot never asked for.
 - **What building 4a found:**
   - **uACPI's event set-up DISABLES EVERY FIXED EVENT**, the power
     button's with it, while `acpi_sci.c` still owns the SCI. Its start
     and its teardown call `acpi_sci_rearm()`. Measured: without it the
-    smoke test's power button does nothing under `acpi=uacpi`.
+    smoke test's power button does nothing with the interpreter on.
   - **...and ENABLES ONE, the global lock's** (`GBL_EN`), whose release
     notification only uACPI's SCI handler would clear or answer: a
     `GBL_STS` left set holds the level-triggered SCI asserted, and a
@@ -320,7 +321,7 @@ handler that issues QR_EC (0x84) and runs the `_Qxx` it names --
   brightness keys (`_Q0E`/`_Q0F`) and others arrive -- 67 events of 6
   kinds in one run, 32 of 5 in another, no timeout, no storm, the
   machine responsive. The decisions it made:
-  - **`acpi=uacpi` enters ACPI mode on an EC machine.** The exception in
+  - **The interpreter enters ACPI mode on an EC machine.** The exception in
     `acpi_sci.c` existed because nothing could run the EC's methods; with
     the interpreter serving them it is lifted (Linux's shape). In legacy
     mode the EC's GPE is the firmware's SMI handler's, and no SCI arrives
@@ -357,7 +358,7 @@ handler that issues QR_EC (0x84) and runs the `_Qxx` it names --
   replaces `acpi_sci.c`'s; ACPI mode stays on, with no hand-back.
   **ACCEPTANCE: the ASUS, ACPI mode on, power button armed, starting
   again on ONE press** -- after a Start-menu shutdown and after a button
-  press. Then `acpi=uacpi` becomes the default and the EC-legacy
+  press. Then the interpreter becomes the default and the EC-legacy
   exception goes.
 - **What building 4c found (BUILT 2026-11-28, 36792c5a):**
   - **The acceptance passed and the control did not discriminate**: the
@@ -365,8 +366,10 @@ handler that issues QR_EC (0x84) and runs the `_Qxx` it names --
     skipped, with no interpreter at all, and with no interpreter and no
 TCO watchdog driver (`docs/decisions/kernel.md`,
     the embedded-controller entry) -- the two-press start did not
-    reproduce on this build. The ASUS boots `acpi=uacpi` by default for
-    daily use; the project default flips after a few clean days.
+    reproduce on this build. The ASUS booted `acpi=uacpi` for daily use; **the project default
+    FLIPPED 2026-11-29**, after one day rather than the planned few --
+    the maintainer's call, issues fixed as they show up. The EC-legacy
+    exception stays only for `acpi=noaml`.
   - **The ladder stays the fallback** for a namespace not READY, no
     `\_S5`, an `acpimode=` experiment, a sleep write that returned, a
     failed `_PTS` when the byte scan has `_S5_` -- and for the WRITE on

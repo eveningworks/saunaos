@@ -1121,14 +1121,28 @@ package -- its EC's battery-type byte reads 0xFF, cause not established
 (a dead pack is the first suspect). Thermal zones and `_PRW` built the
 same day (`uacpi_thermal.c`, `uacpi_wake.c`; `docs/aml-design.md`, 4e).
 
-### `acpi=uacpi` the default, after a few clean days on the ASUS -- then stage 4d retires the paths it replaces
+### `acpi=uacpi` the default, after a few clean days on the ASUS
 
-Put on the roadmap 2026-11-28, once stages 4a-4c and 4e were built. The
-ASUS runs `acpi=uacpi` daily, the runtime GPEs on since the thermal and
-`_PRW` stage; the flip waits on its kept boot logs showing no GPE storm,
-EC timeout or failed power-off over several days, as `fileperm=`'s flip
-waited on its refusals. Stage 4d (`docs/aml-design.md`) then retires
-what the interpreter replaces -- `_PRT` routing in `acpi_prt.c` first.
+Put on the roadmap 2026-11-28, once stages 4a-4c and 4e were built, to
+wait on several days of the ASUS's kept boot logs showing no GPE storm,
+EC timeout or failed power-off. **DONE 2026-11-29 after one day**: the
+maintainer chose to flip now and fix what turns up. `acpi=noaml` turns
+the interpreter off (the old SCI button, the byte-scan S5, the EC-legacy
+exception); `acpi=uacpi` is redundant and ignored. Checked on QEMU both
+ways: the default loads uACPI and powers off through `_PTS(5)`;
+`acpi=noaml` logs `uacpi: acpi=noaml` and arms the SCI-only button. The
+Ryzen desktop and the Lenovo had never booted the interpreter.
+
+### Stage 4d: retire the paths uACPI replaces -- `_PRT` routing first, then the `_S5_` byte scan
+
+The interpreter is on by default since 2026-11-29, so the hand-rolled
+readers it replaces can go (`docs/aml-design.md`, 4d). The fork to
+settle before building: PCI drivers probe at `INIT_BUS`, before
+`kacpid` exists, so boot-time IRQ routing either keeps `acpi_prt.c`'s
+reader for boot or re-routes once the namespace is READY
+(`docs/decisions/kernel.md`, "uACPI comes up in a kernel thread").
+`acpi=noaml` decides how much of the old path must survive: `aml.c`'s
+walk stays only if something still needs it without the interpreter.
 
 ### A zone's fans (`_ACx`/`_ALx`), and a `_HOT` that hibernates -- no machine here has the one, nor S4 for the other
 

@@ -3082,7 +3082,7 @@ Compatible Port Offset and Count say "USB 2.0 is ports 1..11" and "USB
 The authority is ACPI `_PLD`, which is what Linux matches on
 (`match_location()` in `usb/core/port.c`); this kernel's AML layer is a
 declaration walk with no interpreter (uACPI, stage 4a, now loads
-behind `acpi=uacpi`, but nothing asks it for `_PLD` yet), so `_PLD` is out of reach.
+by default, but nothing asks it for `_PLD` yet), so `_PLD` is out of reach.
 
 So the pairing is Linux's own fallback -- **the Nth port of one range is
 the Nth of the other** -- and three things follow:
@@ -4259,7 +4259,7 @@ scan and `aml.c`'s namespace walk read DECLARATIONS -- a `Name` holding
 a `Package` of constants is data with a fixed grammar -- and execute
 nothing. Anything needing AML *evaluated* -- battery, thermal zones,
 S3, GPE dispatch, the embedded controller -- goes through the vendored
-uACPI (`kernel/acpi/uacpi_*.c`, `acpi=uacpi`), never a third hand-rolled
+uACPI (`kernel/acpi/uacpi_*.c`), never a third hand-rolled
 reader: `docs/aml-design.md`, stage 4, which also retires the scan and
 the walk (4d).
 

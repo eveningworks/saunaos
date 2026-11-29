@@ -1134,7 +1134,7 @@ report is ON only after `enter_gui()`").
 - **`power_test.py`** -- batteries, the AC adapter and the lid, on a guest
   of its own (QEMU emulates none of them): compiles
   `tools/tests/fixtures/acpi/power.asl` with `iasl` (SKIP without it), boots
-  a disk copy with `acpi=uacpi acpieval` and the table appended
+  a disk copy with `acpieval` and the table appended
   (`vm.py --acpi-table`), and moves the fixture's state through its `T*`
   methods (`acpi --eval`), which Notify() as a laptop's EC query does. Checks
   the kernel's facts (`acpi`: charge, energy, design, cycles, model, lid,
