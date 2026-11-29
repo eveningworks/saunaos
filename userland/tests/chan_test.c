@@ -14,7 +14,8 @@
 // death the scan's `gone` array cannot hold is reported LATER, not lost;
 // and that ONE PROCESS'S TWO CLIENTS are two connections -- each answered
 // on its own ring, the first still working beside the second (a second
-// open used to replace the first, and privd lost the desktop's agent).
+// open used to replace the first, and privd lost the desktop's agent);
+// and that a client which CLOSES AND REOPENS is heard on its new ring.
 #include <stdio.h>
 #include <string.h>
 #include "rt/sys.h"
@@ -87,6 +88,27 @@ static int two_main(void) {
     return 0;
 }
 
+// Asks once, closes, opens again and asks again: the second ask must be
+// answered by a server that was PARKED while the ring was replaced. The
+// pause lets it park, so the close, reopen and send all land in one wait.
+static int reopen_main(void) {
+    struct uchan_client c;
+    for (int i = 0; i < 200 && uchan_client_open(&c, SERVICE) != 0; i++) sys_sleep_ms(10);
+    struct msg m, reply;
+    memset(&m, 0, sizeof m);
+    m.kind = KIND_ASK;
+    m.value = 500;
+    if (uchan_call(&c, &m, sizeof m, &reply, sizeof reply, 5000) < 0 || reply.value != 501) return 2;
+    sys_sleep_ms(200);
+    uchan_client_close(&c);
+    if (uchan_client_open(&c, SERVICE) != 0) return 3;
+    m.value = 600;
+    if (uchan_call(&c, &m, sizeof m, &reply, sizeof reply, 1500) < 0) return 4;
+    if (reply.value != 601) return 5;
+    uchan_client_close(&c);
+    return 0;
+}
+
 // Connects and waits to be killed -- a client for the deaths check.
 static int idle_main(void) {
     struct uchan_client c;
@@ -99,6 +121,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "child")) return child_main();
     if (argc > 1 && !strcmp(argv[1], "idle")) return idle_main();
     if (argc > 1 && !strcmp(argv[1], "two")) return two_main();
+    if (argc > 1 && !strcmp(argv[1], "reopen")) return reopen_main();
 
     utest_begin("chan_test", "a message channel between two processes",
                 UTEST_VERDICT_FILE);
@@ -231,6 +254,37 @@ int main(int argc, char **argv) {
                  peers[0], peers[1]);
     utest_check(two > 0 && sys_waitpid(two, &code) == two && code == 0,
                 "...each answered on its own ring, the first heard after the second closed");
+
+    // A CLIENT THAT CLOSES AND OPENS AGAIN IS HEARD, by a server whose
+    // waits are longer than the client's patience. The new ring takes the
+    // old one's name; a scan that drops the old ring adopts the new one
+    // only on the scan after, and a wait between the two that parked
+    // slept through the message the new ring already held.
+    int re = sys_spawn("/tests/chan_test", "reopen", -1);
+    int re_asks = 0;
+    uint64_t re_end = sys_monotonic_ns() + 8000000000ull;   // a red run's client gave up long ago
+    while (re_asks < 2 && sys_monotonic_ns() < re_end) {
+        uchan_server_scan(&s, 0, 0);
+        uchan_server_wait(&s, 3000);
+        int from;
+        while ((from = uchan_server_recv(&s, &m, sizeof m)) != 0) {
+            if (m.kind != KIND_ASK) continue;
+            struct msg r;
+            memset(&r, 0, sizeof r);
+            r.kind = m.kind;
+            r.value = m.value + 1;
+            uchan_server_reply(&s, from, &r, sizeof r);
+            re_asks++;
+        }
+    }
+    code = -1;
+    utest_checkf(re > 0 && sys_waitpid(re, &code) == re && code == 0,
+                 "a client that closes and reopens is answered on its new ring (%d of 2 asks, exit %d)",
+                 re_asks, code);
+    for (int t = 0; t < 200 && s.count; t++) {
+        uchan_server_scan(&s, 0, 0);
+        if (s.count) sys_sleep_ms(10);
+    }
 
     // SEVENTY CLIENTS OF ONE SERVER, past the 64 the table held: every
     // ring is adopted, and the last one's message is heard. One process's

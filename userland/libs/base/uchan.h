@@ -64,6 +64,10 @@ struct uchan_server {
     // message is in no ring the wait can check.
     uint32_t           scan_wake;
     int                scan_valid;
+    // The last scan dropped a REPLACED ring, whose successor (same name,
+    // already holding the client's message) is adopted only by the next
+    // scan -- so the wait must not park until that scan has run.
+    int                rescan;
 };
 
 struct uchan_client {

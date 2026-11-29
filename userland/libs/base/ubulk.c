@@ -336,6 +336,9 @@ int ubulk_server_send(struct ubulk_server *s, int conn, uint32_t type, uint32_t 
 
 int ubulk_server_wait_change(struct ubulk_server *s, int timeout_ms) {
     if (!s->ch.beacon) { sys_sleep_ms(timeout_ms); return 0; }
+    // A replaced ring's successor waits for the next poll (uchan.h,
+    // `rescan`) -- read here off the lock the poll sets it under, so atomic.
+    if (__atomic_exchange_n(&s->ch.rescan, 0, __ATOMIC_ACQ_REL)) return 1;
     uint32_t now = s->ch.beacon->wake;
     if (now == s->seen) {
         sys_futex_wait(&s->ch.beacon->wake, now, timeout_ms);

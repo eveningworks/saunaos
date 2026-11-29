@@ -116,8 +116,10 @@ int uchan_server_scan(struct uchan_server *s, int *gone, int gone_cap) {
     // (the kernel let its old ring's name go) and opened its channel
     // again before this scan ran, so the name never stopped resolving.
     // Its old ring is a dead client's, dropped below as one; the new one
-    // is adopted next scan. Pid alone could not tell them apart.
+    // is adopted next scan (`rescan` keeps the wait from parking before
+    // it). Pid alone could not tell them apart.
     for (int i = 0; i < s->count; i++) s->c[i].replaced = 0;
+    __atomic_store_n(&s->rescan, 0, __ATOMIC_RELEASE);
     char prefix[UCHAN_NAME_MAX + 2];
     snprintf(prefix, sizeof prefix, "%s.", s->name);
     size_t plen = strlen(prefix);
@@ -206,6 +208,9 @@ int uchan_server_scan(struct uchan_server *s, int *gone, int gone_cap) {
         if (gone && ngone >= gone_cap) { k++; continue; }
         if (gone) gone[ngone] = s->c[k].conn;
         ngone++;
+        // Only a DROPPED replaced ring frees its name's successor for the
+        // next scan; one kept for want of `gone` room still blocks it.
+        if (s->c[k].replaced) __atomic_store_n(&s->rescan, 1, __ATOMIC_RELEASE);
         unmap(s->c[k].ring, RING_BYTES);
         s->c[k] = s->c[--s->count];
     }
@@ -255,6 +260,11 @@ void uchan_server_reply(struct uchan_server *s, int conn, const void *msg,
 
 void uchan_server_wait(struct uchan_server *s, int timeout_ms) {
     if (!s->beacon) { sys_sleep_ms(timeout_ms); return; }
+    // A REPLACED RING'S SUCCESSOR IS NOT ADOPTED YET, and its client
+    // rang before the scan sampled the word: parking here slept through
+    // its message for the whole timeout (Task Manager's second initctl
+    // request, 2 s).
+    if (__atomic_exchange_n(&s->rescan, 0, __ATOMIC_ACQ_REL)) { s->scan_valid = 0; return; }
     // SINCE THE LAST SCAN, not since now: a client whose ring the scan
     // did not see yet rang after it, and only the word sampled before the
     // scan has moved for it (struct uchan_server's `scan_wake`).
