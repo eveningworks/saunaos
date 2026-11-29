@@ -59,6 +59,10 @@ struct tosh_job *tosh_jobs_get(int id);
 // Forgets a job. Called when it exits, never when it merely stops.
 void tosh_jobs_remove(int id);
 
+// Forgets every job -- a forked subshell's first act, since the jobs
+// are its parent's to wait for, not its own.
+void tosh_jobs_clear(void);
+
 // 1 if any job is in the table.
 int tosh_jobs_any(void);
 

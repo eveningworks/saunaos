@@ -1720,8 +1720,10 @@ struct sys_statx {
                           // (0 = the same value as `pid`, i.e. lead a
                           // new group). Returns 0, or -errno: -ESRCH for
                           // a pid that is not a live process, -EPERM for
-                          // a pgid no live process is in and that is not
-                          // `pid` itself.
+                          // a pgid no process is in and that is not `pid`
+                          // itself. An unreaped ZOMBIE is still a member,
+                          // as in POSIX, so a pipeline's later stage can
+                          // join after its first stage has exited.
                           //
                           // **UNPRIVILEGED** -- POSIX's "your own
                           // children, before they exec" rule needs a
@@ -1740,7 +1742,9 @@ struct sys_statx {
                           // runs first; spawn taking the group removes
                           // the race instead of documenting it. This
                           // call exists for the leader naming ITSELF
-                          // (`setpgid(0, 0)`), which nothing else can do.
+                          // (`setpgid(0, 0)`), which nothing else can do,
+                          // and for fork(): tosh's subshells set the
+                          // group from both sides, POSIX's way.
 
 #define SYS_GETPGID   57 // RDI = pid (0 = the caller). Returns that
                           // process's group, or -ESRCH.
@@ -2703,7 +2707,8 @@ struct mmap_msg {
 //
 // The compatibility pair beside SYS_SPAWN, which stays the primitive
 // every program here uses (docs/fork-design.md). A ported POSIX shell
-// is what needs these; nothing else should reach for them.
+// is what needs these, and tosh's subshells fork; nothing else should
+// reach for them.
 #define SYS_FORK 108 // No arguments. Returns the child's pid to the
                      // caller and 0 to the child, whose address space
                      // is the caller's shared copy-on-write, whose fd

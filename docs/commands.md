@@ -54,7 +54,12 @@ the same however it was reached, which is the whole point
 REDIRECTION, which this one does not: `cmd > file`, `cmd >> file`
 and `cmd < file`, `a | b | c` pipelines of any length, and lists --
 `a; b`, `a && b`, `a || b`, `a & b`; an operator needs no spaces around
-it. Each pipeline is EXPANDED just before it runs: `$NAME`, `${NAME}`,
+it. `(a; b)` runs in a SUBSHELL, a forked copy of the shell, so a `cd`
+or a variable set there stays there; `a && b &` backgrounds the whole
+list in one, and a builtin behind `&` (`cd /tmp &`) runs in one and
+changes nothing here, as in every POSIX shell. So a bare `(` or `)` is
+an operator, as in bash: `cat notes(1).txt` is a syntax error, and
+`cat 'notes(1).txt'` is the file. Each pipeline is EXPANDED just before it runs: `$NAME`, `${NAME}`,
 `$?`, `$$`, `$!`, a leading `~`, an unquoted `$NAME` split at blanks,
 and `*`, `?` and `[...]` globbed through libc's `glob()` -- a pattern
 that matches nothing is passed on as typed, as in bash. Aliases apply to
@@ -65,7 +70,7 @@ runs `~/.toshrc` first. It also has QUOTING: `"a b"` and
 the program whole, because the spawn carries an argv VECTOR
 (`docs/conventions/shell.md`). A builtin may appear anywhere in a
 pipeline; it runs inside the shell, after every external stage is
-already draining.
+already draining -- or, in a backgrounded pipeline, in a subshell.
 
 ## How a command is resolved
 

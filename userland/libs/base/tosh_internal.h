@@ -12,6 +12,7 @@ extern "C" {
 
 enum {
     T_WORD, T_PIPE, T_IN, T_OUT, T_APPEND, T_AMP, T_SEMI, T_AND, T_OR,
+    T_LPAREN, T_RPAREN,   // `( list )`, a subshell
 };
 
 static inline int tosh_is_redir(int kind) {

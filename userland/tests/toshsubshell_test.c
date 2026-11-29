@@ -1,0 +1,228 @@
+// tosh's subshells under job control, on a terminal: /bin/tosh runs on
+// a pty, and the keys go in as a person types them. toshlang_test has
+// what a subshell DOES; this has who holds the terminal while it runs.
+//
+// Each check names the broken version it catches:
+//   - Ctrl-C ends a foreground `( list )` whole -- a subshell that kept
+//     the shell's ignored SIGINT would run on to its next command.
+//   - Ctrl-Z stops it whole and `fg` resumes it whole -- a subshell left
+//     running would park the shell's wait (no `Stopped`, no prompt), and
+//     one resumed without its children would never print.
+//   - A foreground group reads the terminal -- one not handed it stops
+//     on SIGTTIN at its first read.
+//   - `a && b &` gives the prompt back at once and reports `Done` later.
+//   - A background `(cat) &` is reported Stopped: SIGTTIN stops the
+//     reader's whole group, so the subshell stops with it.
+//   - A forked stage joins its pipeline's group after the first stage
+//     has exited (a zombie is still a member): without that,
+//     `true | (sleep 30)` left the sleep where Ctrl-C does not reach.
+//     The shell-level check rarely loses that race (the parent's own
+//     setpgid usually beats `true`'s exit); the raw setpgid() check at
+//     the end is the one that goes red without the kernel's rule.
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <stdio.h>
+#include "rt/sys.h"
+#include "tty_abi.h"
+#include "signal_abi.h"   // SIGKILL, PGID_NEW
+#include "base/utest.h"
+
+static char *acc;              // everything tosh wrote, grown, never cleared
+static int acc_len, acc_cap;
+
+static void drain(int master) {
+    for (;;) {
+        if (acc_cap - acc_len < 4097) {
+            char *g = realloc(acc, (size_t)acc_cap * 2 + 8192);
+            if (!g) return;
+            acc = g;
+            acc_cap = acc_cap * 2 + 8192;
+        }
+        int n = (int)sys_read(master, acc + acc_len, 4096);
+        if (n <= 0) return;
+        acc_len += n;
+        acc[acc_len] = 0;
+    }
+}
+
+static int find_from(const char *needle, int from) {
+    int nl = (int)strlen(needle);
+    for (int i = from; i + nl <= acc_len; i++)
+        if (!memcmp(acc + i, needle, (size_t)nl)) return i + nl;
+    return -1;
+}
+
+// Waits up to `ms` for `needle` at or after `from`; the position just
+// past it, or -1.
+static int waited(int master, const char *needle, int from, int ms) {
+    for (int t = 0; t <= ms; t += 20) {
+        drain(master);
+        int at = find_from(needle, from);
+        if (at >= 0) return at;
+        sys_sleep_ms(20);
+    }
+    return -1;
+}
+
+static void put(int fd, const char *s) { sys_write(fd, s, strlen(s)); }
+
+static const char PROMPT[] = "/$ ";
+
+// Sends `line`, waits for `want` in what follows, then for the prompt
+// after it. Answers the new mark, or -1 (and the caller's check fails).
+static int command(int master, int mark, const char *line, const char *want) {
+    put(master, line);
+    int at = waited(master, want, mark, 10000);
+    if (at < 0) return -1;
+    int p = waited(master, PROMPT, at, 5000);
+    return p < 0 ? at : p;
+}
+
+int main(void) {
+    utest_begin("toshsubshell_test", "subshells under job control, on a pty", UTEST_VERDICT_FILE);
+    int master = -1, slave = -1;
+    if (sys_openpty(&master, &slave) < 0 || sys_set_nonblock(master, 1) < 0) {
+        utest_check(0, "a pty for the shell");
+        return utest_end();
+    }
+    struct tty_winsize ws = { 50, 200 };
+    sys_tcsetwinsz(master, &ws);
+    chdir("/");
+    int saved_in = sys_dup(0), saved_out = sys_dup(1), saved_err = sys_dup(2);
+    sys_dup2(slave, 0);
+    sys_dup2(slave, 1);
+    sys_dup2(slave, 2);
+    int pid = sys_spawn_group("/bin/tosh", 0, -1, 0, PGID_NEW);
+    sys_dup2(saved_in, 0);  sys_close(saved_in);
+    sys_dup2(saved_out, 1); sys_close(saved_out);
+    sys_dup2(saved_err, 2); sys_close(saved_err);
+    if (pid < 0) { utest_check(0, "/bin/tosh starts on the pty"); return utest_end(); }
+    sys_tcsetpgrp(master, pid);
+
+    int mark = waited(master, PROMPT, 0, 10000);
+    utest_check(mark >= 0, "the shell prompts");
+    if (mark < 0) mark = 0;
+
+    // --- Ctrl-C ends a foreground group whole --------------------------
+    put(master, "(/bin/sleep 30; echo N$?O)\n");
+    sys_sleep_ms(700);
+    put(master, "\003");
+    int at = waited(master, "^C", mark, 5000);
+    utest_check(at >= 0, "Ctrl-C on `( sleep; echo )` prints ^C");
+    if (at > 0) mark = at;
+    if ((at = waited(master, PROMPT, mark, 5000)) > 0) mark = at;
+    at = command(master, mark, "echo s$?t\n", "s130t");
+    utest_check(at >= 0, "...and the group's status is 130, SIGINT's");
+    if (at > 0) mark = at;
+    sys_sleep_ms(300);
+    drain(master);
+    utest_check(find_from("N0O", 0) < 0 && find_from("N130O", 0) < 0,
+                "...and nothing after the sleep ran: the subshell died with it");
+
+    // --- Ctrl-Z stops it whole, fg resumes it whole ---------------------
+    put(master, "(/bin/sleep 2; echo z$?z)\n");
+    sys_sleep_ms(500);
+    put(master, "\032");
+    at = waited(master, "Stopped", mark, 5000);
+    utest_check(at >= 0, "Ctrl-Z on `( sleep 2; echo )` reports it Stopped");
+    if (at > 0) mark = at;
+    at = waited(master, PROMPT, mark, 5000);
+    utest_check(at >= 0, "...and the prompt comes back");
+    if (at > 0) mark = at;
+    sys_sleep_ms(2500);
+    drain(master);
+    utest_check(find_from("z0z", 0) < 0, "...and the sleep is stopped too: nothing printed past its 2 s");
+    at = command(master, mark, "jobs\n", "Stopped");
+    utest_check(at >= 0, "jobs lists it, stopped");
+    if (at > 0) mark = at;
+    put(master, "fg\n");
+    at = waited(master, "z0z", mark, 8000);
+    utest_check(at >= 0, "fg resumes the sleep AND its subshell, which goes on to echo");
+    if (at > 0) mark = at;
+    if ((at = waited(master, PROMPT, mark, 5000)) > 0) mark = at;
+
+    // --- a foreground group holds the terminal -------------------------
+    put(master, "(/bin/cat)\n");
+    sys_sleep_ms(500);
+    put(master, "typed-in\n");
+    at = waited(master, "typed-in\r\ntyped-in", mark, 5000);
+    utest_check(at >= 0, "`(cat)` reads what is typed and writes it back");
+    if (at > 0) mark = at;
+    put(master, "\004");
+    // The prompt FIRST: a line typed ahead of it reaches cat, or is
+    // dropped as the shell puts the terminal back in raw mode.
+    if ((at = waited(master, PROMPT, mark, 5000)) > 0) mark = at;
+    at = command(master, mark, "echo c$?d\n", "c0d");
+    utest_check(at >= 0, "...ends at Ctrl-D with status 0, never stopped by SIGTTIN");
+    if (at > 0) mark = at;
+    drain(master);
+    utest_check(find_from("Stopped", mark) < 0, "...nothing reported stopped");
+
+    // --- a && b & -----------------------------------------------------
+    put(master, "/bin/sleep 1 && echo b$?g &\n");
+    at = waited(master, "[1] ", mark, 5000);
+    utest_check(at >= 0, "`sleep 1 && echo &` announces a job");
+    if (at > 0) mark = at;
+    at = command(master, mark, "echo p$?q\n", "p0q");
+    utest_check(at >= 0, "...and the prompt is back at once");
+    if (at > 0) mark = at;
+    at = waited(master, "b0g", mark, 5000);
+    utest_check(at >= 0, "...the list finishes behind it");
+    if (at > 0) mark = at;
+    put(master, "\n");
+    at = waited(master, "Done", mark, 5000);
+    utest_check(at >= 0, "...and is reported Done at the next prompt");
+
+    // --- (cat) & stops, and says so ------------------------------------
+    put(master, "(/bin/cat) &\n");
+    at = waited(master, "[1] ", mark, 5000);
+    if (at > 0) mark = at;
+    sys_sleep_ms(500);
+    put(master, "\n");
+    at = waited(master, "Stopped", mark, 5000);
+    utest_check(at >= 0, "`(cat) &` reading the terminal is reported Stopped");
+    if (at > 0) mark = at;
+    if ((at = waited(master, PROMPT, mark, 5000)) > 0) mark = at;
+    put(master, "fg\n");
+    sys_sleep_ms(500);
+    put(master, "\004");
+    at = waited(master, PROMPT, mark, 5000);
+    utest_check(at >= 0, "...and fg gives it the terminal, where Ctrl-D ends it");
+    if (at > 0) mark = at;
+
+    // --- a stage forked after the first has gone ------------------------
+    put(master, "/bin/true | (/bin/sleep 30; echo L$?M)\n");
+    sys_sleep_ms(1000);
+    put(master, "\003");
+    at = waited(master, PROMPT, mark, 5000);
+    utest_check(at >= 0, "Ctrl-C reaches `(sleep)` after `true |` has exited");
+    if (at > 0) mark = at;
+    sys_sleep_ms(300);
+    drain(master);
+    utest_check(find_from("L0M", 0) < 0 && find_from("L130M", 0) < 0, "...and ends it whole");
+
+    put(master, "exit\n");
+    sys_sleep_ms(300);
+    sys_kill(pid, SIGKILL);
+    int code = 0;
+    sys_waitpid(pid, &code);
+    sys_close(master);
+    sys_close(slave);
+    // The kernel's half of the last one, without the shell: a group whose
+    // only member has exited but not been reaped can still be joined.
+    int lead = fork();
+    if (lead == 0) { setpgid(0, 0); _exit(0); }
+    if (lead > 0) setpgid(lead, lead);
+    sys_sleep_ms(200);                    // a zombie now, unreaped
+    int joiner = lead > 0 ? fork() : -1;
+    if (joiner == 0) _exit(setpgid(0, lead) == 0 && getpgid(0) == lead ? 0 : 1);
+    int jcode = -1;
+    if (joiner > 0) sys_waitpid(joiner, &jcode);
+    utest_checkf(jcode == 0, "setpgid() joins a group whose leader is an unreaped zombie (child said %d)", jcode);
+    if (lead > 0) sys_waitpid(lead, &code);
+
+    if (utest_failed() && acc)   // the tail: the editor repaints the line on every key
+        utest_notef("the shell's last output:\n%s", acc + (acc_len > 600 ? acc_len - 600 : 0));
+    return utest_end();
+}

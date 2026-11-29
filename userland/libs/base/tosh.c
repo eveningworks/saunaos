@@ -71,6 +71,7 @@ void tosh_init(struct tosh *sh, tosh_out_fn out, void *ctx) {
     memset(sh, 0, sizeof *sh);
     sh->out = out;
     sh->ctx = ctx;
+    sh->shell_pid = sys_getpid();
 }
 
 void tosh_emit(struct tosh *sh, const char *s) {
@@ -187,14 +188,17 @@ static void fd_sink(void *ctx, const char *text, int len) {
 // tcsetpgrp below, a Ctrl-C signals the SHELL's group instead. POSIX has
 // the same gap for the same reason and closes it no better; the shell
 // ignoring SIGINT is what makes it harmless rather than fatal.
-static void job_foreground(int pgid) {
-    if (pgid > 0) sys_tcsetpgrp(0, pgid);
+// A SUBSHELL NEVER MOVES THE TERMINAL: its jobs are in its own group,
+// which its parent put in front (or did not) as one job.
+static void job_foreground(struct tosh *sh, int pgid) {
+    if (pgid > 0 && !sh->subshell) sys_tcsetpgrp(0, pgid);
 }
 
 // Put this shell's own group back in front, which is what tells the
 // kernel there is no job running -- and so restores Ctrl-C's other
 // meaning, abandoning the line being typed.
-static void job_done(void) {
+static void job_done(struct tosh *sh) {
+    if (sh->subshell) return;
     int mine = sys_getpgid(0);
     if (mine > 0) sys_tcsetpgrp(0, mine);
 }
@@ -265,6 +269,22 @@ static void job_stopped(struct tosh *sh, int pgid, const int *pids, int npid,
 static int job_wait(struct tosh *sh, int pgid, const int *pids, int npid,
                     const char *label) {
     int code = -1;
+    // **A SUBSHELL WAITS THROUGH A STOP.** Ctrl-Z, and SIGTTIN for a
+    // background read, stop its whole group, itself included, so it is
+    // its PARENT that sees the job stop and `fg` that resumes all of it;
+    // a subshell reporting the stop too would put the job in a table
+    // nobody can reach. **AND IT REPORTS NO SIGNAL**: a status here is
+    // one int, so a subshell exiting with its job's 139 reads to the
+    // parent as a SIGSEGV of its own, which the parent then says.
+    if (sh->subshell) {
+        for (int i = 0; i < npid; i++) {
+            if (pids[i] <= 0) continue;
+            int c = -1;
+            sys_waitpid(pids[i], &c);
+            code = c;
+        }
+        return code;
+    }
     for (int i = 0; i < npid; i++) {
         if (pids[i] <= 0) continue;
         int c = -1;
@@ -280,7 +300,7 @@ static int job_wait(struct tosh *sh, int pgid, const int *pids, int npid,
     // reaped there is still a job in front of the console, and taking
     // the foreground back early would point a Ctrl-C at this shell
     // while its pipeline was still running.
-    job_done();
+    job_done(sh);
     if (SIGNAL_IS_STOP(code)) {
         job_stopped(sh, pgid, pids, npid, label);
         return code;
@@ -294,6 +314,9 @@ static int job_wait(struct tosh *sh, int pgid, const int *pids, int npid,
 // `kill` and `fg` both possible from what is on screen.
 static void job_backgrounded(struct tosh *sh, int pgid, const int *pids,
                              int npid, const char *label) {
+    sh->last_bg_pid = pids[npid - 1];   // `$!`
+    // A subshell is not interactive: no table, no `[1] 4` (bash's too).
+    if (sh->subshell) return;
     int id = tosh_jobs_add(pgid, pids, npid, label, 0);
     if (!id) {
         emit(sh, "tosh: out of memory for a job -- group ");
@@ -301,13 +324,88 @@ static void job_backgrounded(struct tosh *sh, int pgid, const int *pids,
         emit(sh, " is running untracked\n");
         return;
     }
-    sh->last_bg_pid = pids[npid - 1];   // `$!`
-    emit(sh, "[");
-    emit_int(sh, id);
-    emit(sh, "] ");
-    emit_int(sh, pids[npid - 1]);  // the last stage, as every shell prints
-    emit(sh, "\n");
+    sh->bg_announce = id;   // printed by announce_bg()
 }
+
+// `[1] 4` for the job just backgrounded, once the sink is the
+// terminal's again -- `ls > f &` must not write it into f.
+static void announce_bg(struct tosh *sh) {
+    if (!sh->bg_announce) return;
+    emit(sh, "[");
+    emit_int(sh, sh->bg_announce);
+    emit(sh, "] ");
+    emit_int(sh, sh->last_bg_pid);  // the last stage, as every shell prints
+    emit(sh, "\n");
+    sh->bg_announce = 0;
+}
+
+// --- subshells ---------------------------------------------------------
+//
+// `( list )`, `a && b &` and a backgrounded builtin run in a FORKED copy
+// of this shell, as POSIX has it: the copy already has the line, the
+// aliases and the variables, and whatever it changes -- `cd`, `export`,
+// `exit` -- goes with it when it exits.
+//
+// JOB CONTROL STAYS THE PARENT'S. With it on, the child leads (or joins)
+// the job's group, and BOTH sides set the group and hand over the
+// terminal, since neither knows which runs first -- fork's half of the
+// race SPAWN_FOREGROUND closes for a spawn. Inside, sh->subshell turns
+// job control off: its spawns join its group and job_*() leave the
+// terminal alone, so one `fg` or Ctrl-Z moves all of it.
+
+// THROUGH libc (fork, setpgid, _exit), not rt's sys_*: rt is linked
+// into each program, and this library may only call what every program
+// already exports (tools/build/lib_exe_symbols.txt).
+static void sig_default(int sig) {
+    struct k_sigaction a = { .handler = SIG_DFL };
+    sys_sigaction(sig, &a, 0);
+}
+
+// 0 in the child, the child's pid in the parent, -1 after saying why.
+// `pgid` is the job's group to join, 0 to lead a new one.
+static int subshell_fork(struct tosh *sh, int pgid, int foreground) {
+    int pid = fork();
+    if (pid < 0) {
+        emit(sh, "tosh: cannot start a subshell: ");
+        emit(sh, sys_strerror(sys_errno()));
+        emit(sh, "\n");
+        return -1;
+    }
+    int jobctl = !sh->subshell;
+    if (pid == 0) {
+        if (jobctl) {
+            setpgid(0, pgid > 0 ? pgid : PGID_SELF);
+            if (foreground) sys_tcsetpgrp(0, sys_getpgid(0));
+        }
+        sh->subshell = 1;
+        // What the interactive shell ignores or catches, a subshell
+        // leaves at the default, so Ctrl-C ends it along with its job.
+        sig_default(SIGINT);
+        sig_default(SIGCHLD);
+        sig_default(SIGWINCH);
+        tosh_jobs_clear();
+        // ITS OUTPUT IS ITS fd 1: a front end's sink -- a capture buffer
+        // -- lives in the parent's memory, not in this copy's.
+        sh->out = fd_sink;
+        sh->ctx = (void *)(long)1;
+        return 0;
+    }
+    if (jobctl) {
+        setpgid(pid, pgid > 0 ? pgid : pid);
+        if (foreground) sys_tcsetpgrp(0, pgid > 0 ? pgid : pid);
+    }
+    return pid;
+}
+
+// A subshell ends HERE, never back in the front end's loop (whose
+// history and terminal are the parent's): `exit N`'s N, else its status.
+__attribute__((noreturn))
+static void subshell_exit(struct tosh *sh, int code) {
+    if (sh->exit_requested) code = sh->exit_code;
+    _exit(code < 0 ? TOSH_ST_ERROR : code & 0xff);
+}
+
+static int run_list(struct tosh *sh, int first, int last);
 
 // Defined below, beside the other command-resolution helpers; declared
 // here because run_external() is above them and both spawn sites use
@@ -392,8 +490,8 @@ static int run_external(struct tosh *sh, const char *path, const char **argv,
     sys_spawn_opts_init(&o);
     o.argv = (char *const *)argv; // the VECTOR, so a quoted word stays one
     o.env = environ;
-    o.pgid = PGID_NEW;
-    o.flags = background ? 0 : SPAWN_FOREGROUND;
+    o.pgid = sh->subshell ? 0 : PGID_NEW;   // a subshell's job is its group
+    o.flags = background || sh->subshell ? 0 : SPAWN_FOREGROUND;
     int argc_n = 0;
     while (argv[argc_n]) argc_n++;
     int pid = spawn_or_script(path, (const char *const *)argv, argc_n, &o);
@@ -501,7 +599,7 @@ static int bi_fg(struct tosh *sh, const char *args) {
     emit(sh, "\n");
 
     tosh_jobs_remove(jid);
-    job_foreground(pgid);
+    job_foreground(sh, pgid);
     sys_kill(-pgid, SIGCONT);
 
     int code = job_wait(sh, pgid, pids, npid, label);
@@ -923,14 +1021,14 @@ static int run_simple(struct tosh *sh, const char **argv, int argc,
     const char *cmd = argv[0];
     const char *arg1 = argc > 1 ? argv[1] : 0;
 
-    // **A BUILTIN CANNOT BE BACKGROUNDED, AND IT IS REFUSED RATHER THAN
-    // QUIETLY RUN IN FRONT.** bash backgrounds one in a forked subshell,
-    // which this shell does not make; running it in the foreground while
-    // the user asked for `&` would be a silent difference in meaning.
+    // **A BACKGROUNDED BUILTIN RUNS IN A SUBSHELL**, so `cd /tmp &`
+    // changes nothing here -- POSIX, and every shell's answer.
     if (background && stage_is_builtin(cmd)) {
-        emit(sh, cmd);
-        emit(sh, ": cannot be backgrounded -- it runs inside this shell\n");
-        return TOSH_ST_ERROR;
+        int pid = subshell_fork(sh, 0, 0);
+        if (pid < 0) return TOSH_ST_ERROR;
+        if (pid == 0) subshell_exit(sh, run_simple(sh, argv, argc, label, 0));
+        job_backgrounded(sh, pid, &pid, 1, label);
+        return 0;
     }
 
     if (seq(cmd, "exit")) {
@@ -996,7 +1094,8 @@ static int run_simple(struct tosh *sh, const char **argv, int argc,
                  "  a | b           send a's output to b\n"
                  "  a ; b           run a, then b\n"
                  "  a && b          run b if a succeeded; a || b if it failed\n"
-                 "  cmd &           run in the background\n"
+                 "  cmd &           run in the background; a && b & runs both there\n"
+                 "  (a; b)          run in a subshell: cd and variables there stay there\n"
                  "  cmd > file      write the output to file; >> appends\n"
                  "  cmd < file      read the input from file\n"
                  "  *.c  ?  [ab]    file names that match (left as typed when none do)\n"
@@ -1067,6 +1166,7 @@ struct tosh_stage {
     struct tosh_argv assign;   // the `NAME=value` words before the command
     int in_fd, out_fd;         // -1 = inherit whatever the shell has
     int pid;                   // -1 = a builtin, run in pass 2
+    int sub_first, sub_last;   // `( list )`: its tokens; -1 = not one
 };
 
 static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
@@ -1106,10 +1206,39 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
     // answers its own, never 0 from a stage before it.
     int last_code = 0;
 
-    // Pass 1: the external stages, in order.
+    // Pass 1: the external stages, in order -- and the FORKED ones, a
+    // `( list )` and, behind `&`, a builtin, which must not change this
+    // shell. A forked stage is plumbed as a program is.
     for (int i = 0; i < n; i++) {
         const char **argv = (const char **)st[i].argv.v;
         int argc = st[i].argv.n;
+        int sub = st[i].sub_first >= 0;
+        if (sub || (background && argc && stage_is_builtin(argv[0]))) {
+            int saved_in = -1, saved_out = -1;
+            if (st[i].in_fd  >= 0) { saved_in  = sys_dup(0); sys_dup2(st[i].in_fd, 0); }
+            if (st[i].out_fd >= 0) { saved_out = sys_dup(1); sys_dup2(st[i].out_fd, 1); }
+            int pid = subshell_fork(sh, job_pgid, !background && job_pgid <= 0);
+            if (pid == 0) {
+                // EVERY OTHER PIPE END GOES: a copy held here is a writer
+                // that would keep a later stage from ever seeing EOF.
+                if (saved_in  >= 0) sys_close(saved_in);
+                if (saved_out >= 0) sys_close(saved_out);
+                for (int k = 0; k < n; k++) {
+                    if (st[k].in_fd  >= 0) sys_close(st[k].in_fd);
+                    if (st[k].out_fd >= 0) sys_close(st[k].out_fd);
+                }
+                if (sub) subshell_exit(sh, run_list(sh, st[i].sub_first, st[i].sub_last));
+                env_push(sh, &st[i].assign);
+                subshell_exit(sh, run_simple(sh, argv, argc, label, 0));
+            }
+            // 0, never -1, on a failed fork: pass 2 must not run it here.
+            st[i].pid = pid > 0 ? pid : 0;
+            if (pid < 0 && i == n - 1) last_code = TOSH_ST_ERROR;
+            if (pid > 0 && job_pgid <= 0) job_pgid = sh->subshell ? sys_getpgid(0) : pid;
+            if (saved_in  >= 0) { sys_dup2(saved_in, 0);  sys_close(saved_in); }
+            if (saved_out >= 0) { sys_dup2(saved_out, 1); sys_close(saved_out); }
+            continue;
+        }
         if (argc == 0 || stage_is_builtin(argv[0])) continue;
 
         // The stage's own `NAME=value` first, so `PATH=... cmd | x`
@@ -1143,8 +1272,10 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
         sys_spawn_opts_init(&o);
         o.argv = (char *const *)argv;
         o.env = environ;
-        o.pgid = job_pgid > 0 ? job_pgid : PGID_NEW;
-        o.flags = job_pgid > 0 || background ? 0 : SPAWN_FOREGROUND;
+        // In a subshell every stage joins ITS group, which its parent
+        // has already put in front or behind.
+        o.pgid = sh->subshell ? 0 : job_pgid > 0 ? job_pgid : PGID_NEW;
+        o.flags = job_pgid > 0 || background || sh->subshell ? 0 : SPAWN_FOREGROUND;
         st[i].pid = spawn_or_script(path, argv, argc, &o);
         int spawn_err = sys_errno();
         env_pop(sv, st[i].assign.n);
@@ -1173,7 +1304,7 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
     // about to write through in pass 2 and closes right after.
     for (int i = 0; i < n; i++) {
         if (st[i].in_fd  >= 0) { sys_close(st[i].in_fd);  st[i].in_fd  = -1; }
-        int builtin_producer = st[i].pid <= 0 && st[i].argv.n &&
+        int builtin_producer = st[i].pid == -1 && st[i].argv.n &&
                                stage_is_builtin(st[i].argv.v[0]);
         if (st[i].out_fd >= 0 && !builtin_producer) {
             sys_close(st[i].out_fd);
@@ -1185,7 +1316,7 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
     for (int i = 0; i < n; i++) {
         const char **argv = (const char **)st[i].argv.v;
         int argc = st[i].argv.n;
-        if (argc == 0 || !stage_is_builtin(argv[0]) || st[i].pid > 0) continue;
+        if (argc == 0 || !stage_is_builtin(argv[0]) || st[i].pid != -1) continue;
 
         // Its output goes to its stage's pipe, not to the shell's sink:
         // a builtin prints through sh->out, so pointing fd 1 somewhere
@@ -1223,14 +1354,14 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
     if (!pids) {
         // Every stage still has to be waited for, or they stay zombies.
         for (int i = 0; i < n; i++) if (st[i].pid > 0) { int c; sys_waitpid(st[i].pid, &c); }
-        job_done();
+        job_done(sh);
         emit(sh, "tosh: out of memory\n");
         return TOSH_ST_ERROR;
     }
     int npid = 0;
     for (int i = 0; i < n; i++)
         if (st[i].pid > 0) pids[npid++] = st[i].pid;
-    if (!npid) { free(pids); job_done(); return last_code; }
+    if (!npid) { free(pids); job_done(sh); return last_code; }
 
     if (background) {
         job_backgrounded(sh, job_pgid, pids, npid, label);
@@ -1276,18 +1407,48 @@ static int expand_assign(struct tosh *sh, const char *raw, int nlen,
 // LEFT TO RIGHT, which is observable: `cat < missing > out` must not
 // create `out` for a command that never runs. Returns the stage count or
 // -1 after saying why.
+// The token after the one at `i`, stepping over a whole `( ... )` --
+// so every scan for an operator below sees only its own level.
+// check_syntax() has made sure each `(` is closed.
+static int next_tok(const struct tosh *sh, int i) {
+    if (sh->toks[i].kind != T_LPAREN) return i + 1;
+    int depth = 0;
+    for (; i < sh->ntok; i++) {
+        if (sh->toks[i].kind == T_LPAREN) depth++;
+        else if (sh->toks[i].kind == T_RPAREN && --depth == 0) return i + 1;
+    }
+    return i;
+}
+
+// The first `a` or `b` in [i, last) outside any group, else `last`.
+static int find_op(const struct tosh *sh, int i, int last, int a, int b) {
+    for (; i < last; i = next_tok(sh, i))
+        if (sh->toks[i].kind == a || sh->toks[i].kind == b) return i;
+    return last;
+}
+
 static int prepare(struct tosh *sh, int first, int last, struct tosh_stage **out,
                    struct tosh_redir *r) {
     int n = 1;
-    for (int i = first; i < last; i++) if (sh->toks[i].kind == T_PIPE) n++;
+    for (int i = first; i < last; i = next_tok(sh, i)) if (sh->toks[i].kind == T_PIPE) n++;
     struct tosh_stage *st = calloc((size_t)n, sizeof *st);
     if (!st) { emit(sh, "tosh: out of memory\n"); return -1; }
-    for (int k = 0; k < n; k++) st[k].in_fd = st[k].out_fd = st[k].pid = -1;
+    for (int k = 0; k < n; k++) {
+        st[k].in_fd = st[k].out_fd = st[k].pid = -1;
+        st[k].sub_first = st[k].sub_last = -1;
+    }
 
     int k = 0;
     for (int i = first; i < last; i++) {
         struct tosh_tok *t = &sh->toks[i];
         if (t->kind == T_PIPE) { k++; continue; }
+        if (t->kind == T_LPAREN) {
+            // Its words are expanded when the subshell runs them, not now.
+            st[k].sub_first = i + 1;
+            i = next_tok(sh, i) - 1;      // at the `)`
+            st[k].sub_last = i;
+            continue;
+        }
         if (tosh_is_redir(t->kind)) {
             // The file is ONE word, expanded but never split or globbed.
             struct tosh_argv f = { 0 };
@@ -1357,7 +1518,7 @@ static int run_tokens(struct tosh *sh, int first, int last, const char *label,
     // both are applied to this shell's own 0/1 around the run, and the
     // stages inherit them at the ends.
     int code = 0;
-    if (nst > 1) {
+    if (nst > 1 || st[0].sub_first >= 0) {
         code = run_pipeline(sh, st, nst, label, background);
     } else if (st[0].argv.n == 0) {
         // Only assignments (and redirections): they stay set.
@@ -1377,6 +1538,7 @@ static int run_tokens(struct tosh *sh, int first, int last, const char *label,
     sh->out = saved_out;
     sh->ctx = saved_ctx;
     redir_undo(&r);
+    announce_bg(sh);
     stages_free(st, nst);
     // A job the user stopped is 128 + its signal, bash's 148 for Ctrl-Z
     // -- the waitpid code above 255 is this kernel's, not a status.
@@ -1397,6 +1559,8 @@ static const char *tok_text(const struct tosh_tok *t) {
     case T_AMP:    return "&";
     case T_SEMI:   return ";";
     case T_AND:    return "&&";
+    case T_LPAREN: return "(";
+    case T_RPAREN: return ")";
     default:       return "||";
     }
 }
@@ -1404,13 +1568,25 @@ static const char *tok_text(const struct tosh_tok *t) {
 // THE WHOLE LINE IS CHECKED BEFORE ANY OF IT RUNS, as bash parses before
 // it executes: `echo a; | b` must not print `a` first. -1 after saying
 // why.
+static int syntax_near(struct tosh *sh, const struct tosh_tok *t) {
+    emit(sh, "tosh: syntax error near `");
+    emit(sh, tok_text(t));
+    emit(sh, "`\n");
+    return -1;
+}
+
 static int check_syntax(struct tosh *sh) {
-    int have_cmd = 0;      // the current pipeline has a word or redirection
-    int list_ops = 0;      // && and || since the last ; or &
+    int have_cmd = 0;      // the current command has a word, redirection or group
+    int closed = 0;        // ...and it was a `( )`, so only a redirection may follow
+    int depth = 0;
     const struct tosh_tok *last_op = 0;
     for (int i = 0; i < sh->ntok; i++) {
         const struct tosh_tok *t = &sh->toks[i];
-        if (t->kind == T_WORD) { have_cmd = 1; continue; }
+        if (t->kind == T_WORD) {
+            if (closed) return syntax_near(sh, t);   // `(a) b`
+            have_cmd = 1;
+            continue;
+        }
         if (tosh_is_redir(t->kind)) {
             if (i + 1 >= sh->ntok || sh->toks[i + 1].kind != T_WORD) {
                 emit(sh, "tosh: expected a filename after the redirect\n");
@@ -1420,24 +1596,30 @@ static int check_syntax(struct tosh *sh) {
             have_cmd = 1;
             continue;
         }
-        if (!have_cmd) {
-            emit(sh, "tosh: syntax error near `");
-            emit(sh, tok_text(t));
-            emit(sh, "`\n");
-            return -1;
+        if (t->kind == T_LPAREN) {
+            if (have_cmd) return syntax_near(sh, t);  // `echo (a)`
+            depth++;
+            last_op = t;
+            continue;
         }
-        if (t->kind == T_AND || t->kind == T_OR) list_ops++;
-        if (t->kind == T_AMP && list_ops) {
-            // POSIX backgrounds the whole `a && b` in a subshell; this
-            // shell makes none, and running only part of it behind the
-            // prompt would be a different command.
-            emit(sh, "tosh: `&` after `&&` or `||` needs a subshell -- "
-                     "write it as  sh -c 'a && b' &\n");
-            return -1;
+        if (t->kind == T_RPAREN) {
+            // `( )`, `(a |)` and a stray `)` are errors; `(a;)` and
+            // `(a &)` are not -- the list may end in its terminator.
+            int after_list = last_op && !have_cmd &&
+                             (last_op->kind == T_SEMI || last_op->kind == T_AMP);
+            if (!depth || (!have_cmd && !after_list)) return syntax_near(sh, t);
+            depth--;
+            have_cmd = closed = 1;
+            last_op = 0;
+            continue;
         }
-        if (t->kind == T_SEMI || t->kind == T_AMP) list_ops = 0;
-        have_cmd = 0;
+        if (!have_cmd) return syntax_near(sh, t);
+        have_cmd = closed = 0;
         last_op = t;
+    }
+    if (depth) {
+        emit(sh, "tosh: the line ends inside `(`\n");
+        return -1;
     }
     if (!have_cmd && last_op &&
         (last_op->kind == T_PIPE || last_op->kind == T_AND || last_op->kind == T_OR)) {
@@ -1482,7 +1664,7 @@ static int run_and_or(struct tosh *sh, int first, int last, int background) {
     int start = first;
     while (start < last) {
         int end = start;
-        while (end < last && sh->toks[end].kind != T_AND && sh->toks[end].kind != T_OR) end++;
+        end = find_op(sh, start, last, T_AND, T_OR);
         int run = op == 0 || (op == T_AND && code == 0) || (op == T_OR && code != 0);
         if (run) {
             char *label = make_label(sh, start, end, background);
@@ -1500,25 +1682,51 @@ static int run_and_or(struct tosh *sh, int first, int last, int background) {
     return code;
 }
 
+// `a && b &`: the whole and-or list in ONE background subshell -- POSIX,
+// and the only reading in which `&` means what it says. One job, so
+// `fg` and Ctrl-Z move all of it.
+static int run_background_list(struct tosh *sh, int first, int last) {
+    int pid = subshell_fork(sh, 0, 0);
+    if (pid < 0) return TOSH_ST_ERROR;
+    if (pid == 0) subshell_exit(sh, run_and_or(sh, first, last, 0));
+    char *label = make_label(sh, first, last, 1);
+    job_backgrounded(sh, pid, &pid, 1, label ? label : "");
+    announce_bg(sh);
+    free(label);
+    return 0;
+}
+
+// Tokens [first, last) as a list: and-or lists joined by `;` and `&`.
+// The whole line, or what a subshell runs.
+static int run_list(struct tosh *sh, int first, int last) {
+    // EVERY LINE SETS `$?`, a builtin's too, as POSIX has it -- an empty
+    // one leaves it alone.
+    int code = sh->last_status;
+    int i = first;
+    while (i < last && !sh->exit_requested) {
+        int end = find_op(sh, i, last, T_SEMI, T_AMP);
+        int background = end < last && sh->toks[end].kind == T_AMP;
+        if (end > i) {
+            if (background && find_op(sh, i, end, T_AND, T_OR) < end) {
+                code = run_background_list(sh, i, end);
+                sh->last_status = code;
+            } else {
+                code = run_and_or(sh, i, end, background);
+            }
+        }
+        if (code == TOSH_INTERRUPTED) break;
+        i = end + 1;
+    }
+    return code;
+}
+
 int tosh_run_line(struct tosh *sh, const char *line) {
     if (tosh_lex(sh, line) < 0 || check_syntax(sh) < 0) {
         tosh_toks_free(sh);
         sh->last_status = TOSH_ST_SYNTAX;
         return TOSH_ST_SYNTAX;
     }
-    // EVERY LINE SETS `$?`, a builtin's too, as POSIX has it -- an empty
-    // one leaves it alone.
-    int code = sh->last_status;
-    int i = 0;
-    while (i < sh->ntok && !sh->exit_requested) {
-        int end = i;
-        while (end < sh->ntok && sh->toks[end].kind != T_SEMI && sh->toks[end].kind != T_AMP)
-            end++;
-        int background = end < sh->ntok && sh->toks[end].kind == T_AMP;
-        if (end > i) code = run_and_or(sh, i, end, background);
-        if (code == TOSH_INTERRUPTED) break;
-        i = end + 1;
-    }
+    int code = run_list(sh, 0, sh->ntok);
     tosh_toks_free(sh);
     return code;
 }

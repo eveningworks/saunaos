@@ -138,7 +138,9 @@ and job control is what a terminal on that TTY makes possible.
 - [x] ~~Quoting/escaping (`"..."`, `'...'`, `\`)~~ DONE 2026-09-10 -- one lexer, and `SPAWN_ARGV` carries the words whole
 - [x] ~~`#!` handling in the LEGACY `run` loader~~ DONE 2026-11-09 -- `run` spawns, so it goes through `build_image()` like a bare name
 - [x] ~~Aliases~~ DONE 2026-11-29 -- POSIX's rules, `~/.toshrc` read at an interactive start
-- [ ] `a && b &` and a backgrounded builtin, in a forked subshell -- refused today
+- [x] ~~`a && b &` and a backgrounded builtin, in a forked subshell~~ DONE 2026-11-29 -- with `( list )`; job control stays the parent's
+- [ ] Tab completion quotes what the shell would split -- a space, `(`, `)`, `;`, `&`, `|`, `<`, `>`
+- [ ] `&` inside a subshell: SIGINT ignored and stdin away from the terminal, as POSIX has for job control off
 
 ## Phase 2 -- memory
 

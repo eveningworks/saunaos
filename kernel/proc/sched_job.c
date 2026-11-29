@@ -147,6 +147,17 @@ void scheduler_make_session_leader(int pid) {
     }
 }
 
+// Is anyone in `pgid`, an unreaped ZOMBIE included? A zombie is still a
+// member until it is waited for (POSIX; Linux keeps its pid in the group),
+// so a pipeline's later stage can join after the first has exited --
+// a forked stage joins from its own side, after the fork, and loses that
+// race to `true | (sleep 30)`'s `true`.
+static int pgid_has_member(int pgid) {
+    for (int i = 0; i < MAX_PROCS; i++)
+        if (procs[i].state != SCHED_UNUSED && procs[i].pgid == pgid) return 1;
+    return 0;
+}
+
 int scheduler_setpgid(int pid, int pgid) {
     struct sched_process *p = live_slot(pid);
     if (!p || pgid < 1) return 0;
@@ -154,7 +165,7 @@ int scheduler_setpgid(int pid, int pgid) {
     // Without the second half a typo drops a process into a group
     // nothing will ever signal, which is indistinguishable from Ctrl-C
     // being broken.
-    if (pgid != pid && !scheduler_pgid_live(pgid)) return 0;
+    if (pgid != pid && !pgid_has_member(pgid)) return 0;
     p->pgid = pgid;
     return 1;
 }

@@ -79,6 +79,17 @@ struct tosh {
     // `alias`'s table, sorted by name, grown on demand.
     struct tosh_alias *aliases;
     int nalias, aliascap;
+    // `$$`: the shell's pid, which a forked subshell keeps (POSIX).
+    int shell_pid;
+    // This process is a FORKED SUBSHELL -- `( list )`, `a && b &`, a
+    // backgrounded builtin. Job control is off in one, as in bash: what
+    // it runs joins its own group, it never moves the terminal, and it
+    // keeps no job table. It ends when its list does; the front end
+    // never sees it.
+    int subshell;
+    // A job job_backgrounded() added and has yet to announce: `[1] 4`
+    // waits until the line's `>` is undone, or it would go in the file.
+    int bg_announce;
 };
 
 void tosh_init(struct tosh *sh, tosh_out_fn out, void *ctx);

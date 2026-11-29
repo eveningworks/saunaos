@@ -1593,8 +1593,16 @@ is friendlier for `rm *.bak` with no backups and hostile to every
 `find -name *.c` typed out of habit. `tools/hostchecks/glob_hostcheck.py`
 holds both functions to glibc's answers.
 
-**Declined:** backgrounding `a && b &` or a builtin. Both need a second
-copy of the shell; `fork()` exists now (`sys_fork()`), so this is a
-roadmap item rather than a wall, but a forked tosh would also have to
-give up the terminal and its job table correctly, which is its own
-piece of work.
+**Subshells fork; programs still spawn** (2026-11-29). `( list )`,
+`a && b &` and a backgrounded builtin need a second copy of the
+shell, and `fork()` is that copy for free: the tokens, the aliases and
+the variables are already in it. Spawning `/bin/tosh -c TEXT` instead
+(PowerShell's `Start-Job` shape) was declined: the line would be
+re-joined and re-parsed, quoting has to survive the trip, and this
+session's aliases do not cross. The fork is used ONLY for those three;
+a program is still `SYS_SPAWN` with the group on the call, because
+spawn's atomic `SPAWN_FOREGROUND` hand-over has no race to close and a
+pure-program pipeline behind `&` gains nothing from a copy of the shell.
+A builtin behind `&` follows POSIX -- it runs and changes nothing here
+(`cd /tmp &`) -- rather than being refused as a likely typo: every
+other shell gives that answer.

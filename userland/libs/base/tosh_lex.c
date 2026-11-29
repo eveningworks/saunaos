@@ -54,6 +54,8 @@ static int op_at(const char *p, int *kind) {
     case '|': *kind = p[1] == '|' ? T_OR : T_PIPE;    return p[1] == '|' ? 2 : 1;
     case '&': *kind = p[1] == '&' ? T_AND : T_AMP;    return p[1] == '&' ? 2 : 1;
     case ';': *kind = T_SEMI;                          return 1;
+    case '(': *kind = T_LPAREN;                        return 1;
+    case ')': *kind = T_RPAREN;                        return 1;
     case '<': *kind = T_IN;                            return 1;
     case '>': *kind = p[1] == '>' ? T_APPEND : T_OUT;  return p[1] == '>' ? 2 : 1;
     default:  return 0;
@@ -324,7 +326,7 @@ static int dollar(struct tosh *sh, const char *raw, int *i, struct xbuf *x,
                   unsigned char mask) {
     const char *p = raw + *i + 1;
     if (*p == '?') { xnum(x, sh->last_status, mask); *i += 2; return 0; }
-    if (*p == '$') { xnum(x, sys_getpid(), mask); *i += 2; return 0; }
+    if (*p == '$') { xnum(x, sh->shell_pid ? sh->shell_pid : sys_getpid(), mask); *i += 2; return 0; }
     if (*p == '!') {
         if (sh->last_bg_pid > 0) xnum(x, sh->last_bg_pid, mask);
         *i += 2;

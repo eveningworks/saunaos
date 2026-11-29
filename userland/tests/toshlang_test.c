@@ -1,7 +1,8 @@
 // tosh's command language, through the library a shell runs lines with:
 // `;` `&&` `||`, variables and `export`/`unset`, a command's own
-// `NAME=value`, globbing, aliases, comments, ~/.toshrc, and lines,
-// argument lists and pipelines past the sizes the shell used to cap.
+// `NAME=value`, globbing, aliases, comments, ~/.toshrc, subshells
+// (`( list )`, `a && b &`, a backgrounded builtin), and lines, argument
+// lists and pipelines past the sizes the shell used to cap.
 //
 // What each command saw is read back as BYTES, from a file it wrote --
 // and the argument split through /tests/argv_test, which prints one
@@ -14,8 +15,10 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include "base/tosh.h"
+#include "base/tosh_jobs.h"   // tosh_jobs_any
 #include "base/utmppath.h"
 #include "base/utest.h"
+#include "rt/sys.h"   // sys_getpgid, sys_sleep_ms
 
 static char g_out[8192];   // what the shell itself printed, this line
 static int g_len;
@@ -60,6 +63,19 @@ static const char *out_of(const char *line) {
     return file_text();
 }
 
+// Runs a line ending in `&`, then reaps until its job reports `Done` or
+// `Exit N` (bounded), and answers what it wrote to $F. g_out keeps the
+// `[1] pid` and the report.
+static const char *bg_out(const char *line) {
+    unlink(g_file);
+    run(line);
+    for (int i = 0; i < 250 && !strstr(g_out, "Done") && !strstr(g_out, "Exit "); i++) {
+        sys_sleep_ms(20);
+        tosh_reap_jobs(&g_sh);
+    }
+    return file_text();
+}
+
 static void touch(const char *name) {
     char p[400];
     snprintf(p, sizeof p, "%s/%s", g_dir, name);
@@ -98,9 +114,6 @@ int main(void) {
     utest_checkf(rc == TOSH_ST_SYNTAX && strstr(g_out, "ends after"), "a line ending in && is refused (%s)", g_out);
     rc = run("echo a ;; echo b");
     utest_checkf(rc == TOSH_ST_SYNTAX, "`;;` is refused (rc %d)", rc);
-    rc = run("echo a && echo b &");
-    utest_checkf(rc == TOSH_ST_SYNTAX && strstr(g_out, "subshell"),
-                 "`a && b &` is refused, not half backgrounded (%s)", g_out);
     rc = run("echo a ; ");
     utest_checkf(rc == 0, "a trailing ; is allowed (rc %d, %s)", rc, g_out);
     got = out_of("echo kept > $F # echo lost > $F");
@@ -139,7 +152,7 @@ int main(void) {
     utest_checkf(strstr(g_out, "export TL_A='one two'\n") != 0, "export lists, quoted to type back in");
     setenv("HOME", g_dir, 1);
     got = out_of("echo ~ ~/x a~ > $F");
-    char want[700];
+    static char want[700];
     snprintf(want, sizeof want, "%s %s/x a~", g_dir, g_dir);
     utest_checkf(!strcmp(got, want), "~ is $HOME at a word's start only (got '%s')", got);
     got = out_of("echo $$ > $F");
@@ -148,7 +161,7 @@ int main(void) {
     // --- globbing -------------------------------------------------------
     run("cd /");
     touch("b.c"); touch("a.c"); touch(".h.c"); touch("x.h"); touch("sp ace.c");
-    char line[700];
+    static char line[700];
     snprintf(line, sizeof line, "cd %s && /tests/argv_test *.c > $F", g_dir);
     got = out_of(line);
     utest_checkf(!strcmp(got, "argc=4|[a.c]|[b.c]|[sp ace.c]"),
@@ -190,6 +203,94 @@ int main(void) {
                  "alias lists them (%s)", g_out);
     rc = run("unalias tl tlnew tlpre tlw tlnb");
     utest_checkf(rc == 0 && run("unalias tl") == TOSH_ST_ERROR, "unalias removes, then reports not found");
+
+    // --- subshells -------------------------------------------------------
+    run("unalias -a");
+    snprintf(line, sizeof line, "cd %s", g_dir);
+    run(line);
+    got = bg_out("cd /no/such && echo x > $F || echo y > $F &");
+    int bgpid = g_sh.last_bg_pid;
+    utest_checkf(!strcmp(got, "y") && bgpid > 0 && bgpid != getpid(),
+                 "`a && b || c &` runs the whole list behind the prompt (got '%s', $! %d)", got, bgpid);
+    snprintf(want, sizeof want, "[1] %d\n", bgpid);
+    utest_checkf(strstr(g_out, want) && strstr(g_out, "Done"),
+                 "...as ONE job, announced and reaped (%s)", g_out);
+    got = bg_out("cd /no/such && echo x > $F &");
+    utest_checkf(!got[0] && strstr(g_out, "Exit 1"), "a failed list reports Exit 1 (%s)", g_out);
+    unlink(g_file);
+    run("/bin/sleep 1 && echo late > $F &");
+    bgpid = g_sh.last_bg_pid;
+    int pg = sys_getpgid(bgpid);
+    utest_checkf(pg == bgpid, "the background subshell leads its own group (pgid %d, pid %d)", pg, bgpid);
+    utest_checkf(!file_text()[0], "...and the prompt is back before it is done");
+    for (int i = 0; i < 250 && !strstr(g_out, "Done"); i++) { sys_sleep_ms(20); tosh_reap_jobs(&g_sh); }
+    utest_checkf(!strcmp(file_text(), "late"), "...which it then finishes (%s)", g_out);
+
+    // Builtins behind `&` run, and change nothing here.
+    got = bg_out("cd / &");
+    char *here = getcwd(0, 0);
+    utest_checkf(here && !strcmp(here, g_dir) && strstr(g_out, "Done"),
+                 "`cd / &` runs in a subshell; this shell stays in %s (%s)", here ? here : "?", g_out);
+    free(here);
+    bg_out("export TL_BG=1 &");
+    utest_check(!getenv("TL_BG"), "`export X=1 &` sets nothing here");
+    bg_out("exit 3 &");
+    utest_checkf(!g_sh.exit_requested && strstr(g_out, "Exit 3"), "`exit 3 &` ends only its subshell (%s)", g_out);
+    got = bg_out("/bin/echo prog > $F &");
+    utest_checkf(!strcmp(got, "prog") && strstr(g_out, "[1] "),
+                 "`cmd > f &` says `[1] pid` on the terminal, not in f (got '%s')", got);
+    got = bg_out("pwd > $F &");
+    utest_checkf(!strcmp(got, g_dir), "`pwd > f &` prints (got '%s')", got);
+    got = bg_out("pwd | /bin/cat > $F &");
+    utest_checkf(!strcmp(got, g_dir), "a builtin stage of a backgrounded pipeline runs (got '%s')", got);
+    bg_out("cd / | /bin/cat &");
+    here = getcwd(0, 0);
+    utest_checkf(here && !strcmp(here, g_dir), "...and changes nothing here (%s)", here ? here : "?");
+    free(here);
+    got = out_of("/bin/sleep 0 & echo $! > $F");
+    utest_checkf(atoi(got) == g_sh.last_bg_pid && g_sh.last_bg_pid > 0, "$! is the last job's pid (got '%s')", got);
+    for (int i = 0; i < 100 && tosh_jobs_any(); i++) { sys_sleep_ms(20); tosh_reap_jobs(&g_sh); }
+
+    // ( list )
+    got = out_of("(cd / && pwd > $F)");
+    here = getcwd(0, 0);
+    utest_checkf(!strcmp(got, "/") && here && !strcmp(here, g_dir),
+                 "`(cd / && pwd)` runs there and leaves this shell where it was (got '%s')", got);
+    free(here);
+    got = out_of("(echo a; echo b) > $F");
+    utest_checkf(!strcmp(got, "a|b"), "a redirection takes the group's whole output (got '%s')", got);
+    got = out_of("(echo a; echo b) | /bin/cat > $F");
+    utest_checkf(!strcmp(got, "a|b"), "a group as a pipeline's first stage (got '%s')", got);
+    got = out_of("echo in | (/bin/cat; echo two) > $F");
+    utest_checkf(!strcmp(got, "in|two"), "...and as its last, reading the pipe (got '%s')", got);
+    got = out_of("echo a | (/bin/cat | /bin/cat) | /bin/cat > $F");
+    utest_checkf(!strcmp(got, "a"), "a pipeline inside a group inside a pipeline (got '%s')", got);
+    got = out_of("(exit 7); echo $? > $F");
+    utest_checkf(!strcmp(got, "7"), "`(exit 7)` is the group's status, not this shell's end (got '%s')", got);
+    utest_check(!g_sh.exit_requested, "...and this shell stays");
+    got = out_of("((echo nested)) > $F");
+    utest_checkf(!strcmp(got, "nested"), "groups nest (got '%s')", got);
+    got = out_of("(export TL_SUB=1; echo $TL_SUB > $F); echo \"[$TL_SUB]\" >> $F");
+    utest_checkf(!strcmp(got, "1|[]"), "a group's variables stay in it (got '%s')", got);
+    run("alias tl='echo aliased'");
+    got = out_of("(tl) > $F");
+    utest_checkf(!strcmp(got, "aliased"), "an alias applies inside a group (got '%s')", got);
+    run("unalias tl");
+    got = out_of("(echo $$ > $F)");
+    utest_checkf(atoi(got) == getpid(), "$$ in a subshell is the shell's pid, as POSIX (got '%s')", got);
+    got = out_of("(echo a;) > $F");
+    rc = run("(/bin/sleep 0 &)");
+    utest_checkf(!strcmp(got, "a") && rc == 0, "a group may end in its `;` or `&` (got '%s', rc %d)", got, rc);
+    struct { const char *line, *why; } bad[] = {
+        { "( )", "near `)`" }, { "(echo a", "ends inside" }, { "echo a )", "near `)`" },
+        { "(echo a) b", "near `b`" }, { "echo (a)", "near `(`" }, { "(echo a |)", "near `)`" },
+        { 0, 0 } };
+    for (int i = 0; bad[i].line; i++) {
+        rc = run(bad[i].line);
+        utest_checkf(rc == TOSH_ST_SYNTAX && strstr(g_out, bad[i].why),
+                     "`%s` is a syntax error (rc %d, %s)", bad[i].line, rc, g_out);
+    }
+    run("cd /");
 
     // --- sizes the shell used to cap -------------------------------------
     {

@@ -947,14 +947,26 @@ redirection's file are expanded as ONE string -- never split or globbed.
 
 **THERE IS ONE KIND OF VARIABLE.** `NAME=value` and `export` both
 `setenv()`, and `$NAME` is `getenv()`; `NAME=value cmd` is set around
-the spawn and put back after (`env_push()`/`env_pop()`), which is what a
-fork-less shell can do. `docs/decisions/shell.md` has why.
+the spawn and put back after (`env_push()`/`env_pop()`) -- a program is
+spawned, not forked, so there is no child side to set it in. `docs/decisions/shell.md` has why.
 
-**`&` after `&&` or `||` is refused**, before anything on the line runs:
-POSIX backgrounds the whole and-or list in a subshell, tosh makes none,
-and running only part of it behind the prompt would be a different
-command. `a & b` and `a; b &` are fine -- the background unit is a
-pipeline. **And a Ctrl-C ends the whole line**: a job that died of
+**A SUBSHELL IS A `fork()` OF tosh; A PROGRAM IS STILL A SPAWN.** `( list )`,
+`a && b &` and a builtin behind `&` fork (`subshell_fork()` in
+`tosh.c`): the copy has the tokens, aliases and variables already, and
+ends in `subshell_exit()`, never back in the front end's loop.
+**Job control is the parent's**: with it on, both sides `setpgid()` and
+hand over the terminal (neither knows which runs first), and inside
+`sh->subshell` turns it off -- spawns join the subshell's group, nothing
+moves the terminal, and a stop is waited through, so Ctrl-Z and `fg`
+move the whole job. **The child resets SIGINT**, which the interactive
+shell ignores and fork keeps, or Ctrl-C would end only the program it
+was running and the list would run on. **Its output is fd 1**, not the
+front end's sink, which lives in the parent's memory. **A forked stage
+closes every other pipe end** it inherited, or a later stage never sees
+EOF. A pure-program pipeline behind `&` still spawns -- one group,
+no fork (`toshlang_test`, `toshsubshell_test`). **And `[1] pid` is
+printed after the line's `>` is undone** (`announce_bg()`), or `ls > f
+&` writes it into `f`. **And a Ctrl-C ends the whole line**: a job that died of
 SIGINT stops the list, as bash does, so `sleep 9; rm x` interrupted
 never reaches the `rm` (`tools/tests/sweep/ctrlc_test.py`). **So does a
 program that exits 130 by itself**: this kernel's status is one int, so

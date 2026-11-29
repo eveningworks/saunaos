@@ -100,6 +100,12 @@ void tosh_jobs_remove(int id) {
     }
 }
 
+void tosh_jobs_clear(void) {
+    for (int i = 0; i < g_cap; i++)
+        if (g_jobs[i] && g_jobs[i]->id) tosh_jobs_remove(g_jobs[i]->id);
+    g_current = g_previous = 0;
+}
+
 int tosh_jobs_any(void) {
     for (int i = 0; i < g_cap; i++) if (g_jobs[i] && g_jobs[i]->id) return 1;
     return 0;
