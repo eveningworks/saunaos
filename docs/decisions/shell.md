@@ -1555,5 +1555,46 @@ values and says so in the log.
 
 **Declined for now:** `/etc/paths.d`, which would let the opt-in
 compiler add `/usr/bin` only when installed -- `/usr/bin` on `PATH` with
-nothing in it costs a failed lookup, not a wrong answer; and a shell
-profile, which nothing here needs yet (no aliases or prompt to set).
+nothing in it costs a failed lookup, not a wrong answer. A shell
+profile came later for what only a shell needs: an interactive tosh
+runs `~/.toshrc` (aliases, exports for that shell's children), while
+the values every process of the session needs stay here.
+
+## tosh's variables are its environment, and its globbing is libc's
+
+Finishing tosh's language (2026-11-29: `;`/`&&`/`||`, `$NAME`,
+`export`, globbing, aliases) raised three choices a later session would
+otherwise reopen.
+
+**One kind of variable.** POSIX shells keep two: shell variables, and
+the exported ones children inherit; bash, dash and zsh all do, so a
+script's scratch values stay out of what it runs. tosh runs no scripts
+-- a file with no `#!` goes to `system.shell`, dash by default -- so the
+only thing a second table could do at a `$` prompt is make `X=1; env`
+print nothing, which surprises the person far more often than it
+protects them. So `NAME=value` and `export NAME=value` both `setenv()`,
+`$NAME` is `getenv()`, and `export NAME` alone is a no-op. PowerShell's
+`$env:` and cmd.exe's `set` are the same single table. If tosh ever
+interprets scripts, the second table comes back with them.
+
+**`NAME=value cmd` is set around the spawn.** A forking shell sets it in
+the child between `fork()` and `exec()`; tosh spawns, so it sets the
+variable in itself, spawns (the child copies `environ`), and puts the
+old value back. A builtin sees it the same way.
+
+**Globbing is `glob()` in tolibc, not a matcher inside tosh.** bash and
+dash carry their own (dash's `expmeta`), because they predate a
+dependable libc one; musl and glibc both ship `fnmatch()`/`glob()`, and a
+port expects them. A private matcher would be written a second time the
+first time a port called `fnmatch()`. tosh calls `glob()` with the
+quoted characters escaped, and keeps the word as typed when nothing
+matches -- POSIX and bash; zsh and fish refuse the line instead, which
+is friendlier for `rm *.bak` with no backups and hostile to every
+`find -name *.c` typed out of habit. `tools/hostchecks/glob_hostcheck.py`
+holds both functions to glibc's answers.
+
+**Declined:** backgrounding `a && b &` or a builtin. Both need a second
+copy of the shell; `fork()` exists now (`sys_fork()`), so this is a
+roadmap item rather than a wall, but a forked tosh would also have to
+give up the terminal and its job table correctly, which is its own
+piece of work.

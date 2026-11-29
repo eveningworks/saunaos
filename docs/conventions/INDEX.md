@@ -1320,6 +1320,8 @@ whenever a headline here tells you something you did not already know.
   HOLDS THE ROLE**
 - **QUOTING IS DECIDED TWICE -- tosh's LEXER AND THE KERNEL'S SPLIT OF
   THE STRING FORM -- AND THE TWO MUST AGREE**
+- **tosh EXPANDS A PIPELINE JUST BEFORE IT RUNS, AND ITS VARIABLES ARE
+  ITS ENVIRONMENT** -- aliases at read time; only an unquoted expansion splits; `a && b &` refused
 - **A `/bin` TOOL A PERSON READS DATES OR SIZES FROM CALLS
   `setlocale(LC_ALL, "")`; A LOG, A FILENAME AND AN INPUT FORMAT STAY
   ISO**

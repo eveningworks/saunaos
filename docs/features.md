@@ -871,7 +871,10 @@ under the C names, so a ring-3 `strlen` and the kernel's `k_strlen`
 cannot diverge — and the same rule gives ring 3 the kernel's own
 allocator as `malloc`/`free`, its line editor, and its ANSI parser — so
 both shells agree about what Ctrl-A does, and the console and a Terminal
-window agree about what `ESC[4;12H` means. Adding a program is a
+window agree about what `ESC[4;12H` means. `/bin/tosh`, the shell every
+boot reaches, runs pipelines and `;`/`&&`/`||` lists with job control,
+expands `$NAME`, `~` and `*.c` globs, and keeps `export`ed variables and
+aliases, reading `~/.toshrc` at start. Adding a program is a
 `.c` file with no Makefile edit. Beside that sits **tolibc**
 ([docs/libc-design.md](libc-design.md)) — stdio, math, time,
 dirent, setjmp and scanf — which is the one part of this tree that aims

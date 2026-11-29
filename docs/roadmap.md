@@ -122,23 +122,23 @@ and job control is what a terminal on that TTY makes possible.
 - [x] ~~Ring 3 cannot ask which filesystem is mounted~~ DONE 2026-08-20 -- `QUERY_FSINFO`, a provider rather than a wider `SYS_SYSINFO`
 - [x] ~~Tunables: the non-persisting `struct setting`~~ DONE 2026-08-20 -- `kernel.heap_debug`, `kernel.ata_nodma`, `kernel.kstack_track`
 - [x] ~~`heap`, `ata` and `kstack` still builtins~~ DONE 2026-08-20 -- `/bin` programs over their query classes and tunables
-- [ ] Directory lookup is O(n) -- measured 2026-08-20 with `mkfiles`: creates stay flat to 5,000 entries, lookups grow with position
 - [x] ~~An environment passed to a child~~ DONE 2026-08-21 -- `SYS_SPAWN` carries it explicitly; `environ` and inheritance are libc's
 - [x] ~~Ctrl-C~~ DONE 2026-08-22 -- each job in its own group, `tcsetpgrp` around it
 - [x] ~~**`#!` handling**, which is the loader's job, not the shell's~~ DONE 2026-09-13 -- `build_image()`, for spawn and exec
 - [x] ~~`|` pipes between two commands~~ DONE 2026-08-19 -- N stages, not two
-- [ ] `&&`/`||`/`;`, globbing, aliases, and `$?`/`$1` EXPANSION -- `$?`'s value is already tracked
+- [x] ~~`&&`/`||`/`;`, globbing, aliases, and `$?`/`$1` EXPANSION~~ DONE 2026-11-29 -- `$1` stays empty: tosh runs no scripts
 - [x] ~~Line editing~~ DONE -- `kernel/lib/klineedit.c`, compiled twice so both rings edit with the same code
 - [x] ~~`>`/`<`/`>>` redirection~~ DONE 2026-08-19 -- in `/bin/tosh` and the GUI Terminal
 - [x] ~~`Ctrl-Z`, `jobs` and `fg`~~ DONE 2026-08-22 -- a job table in the shell, over a STOPPED process in the kernel
 - [x] ~~Background jobs (`&`) and `bg`~~ DONE 2026-08-22 -- with `SIGTTIN`, so a background reader stops instead of stealing keys
 - [x] ~~Tab completion (commands, then paths)~~ done
-- [ ] Globbing (`*`, `?`) expanded by the shell, not each command
-- [ ] An `export` builtin -- the environment itself is done (a `SYS_SPAWN` blob, `getenv`/`setenv`, `/tests/env_test`); no shell can SET one
-- [ ] `&&`, `||`, `;` command sequencing
+- [x] ~~Globbing (`*`, `?`) expanded by the shell, not each command~~ DONE 2026-11-29 -- libc `glob()`/`fnmatch()`, no match kept as typed
+- [x] ~~An `export` builtin~~ DONE 2026-11-29 -- with `unset`, `$NAME`/`${NAME}` and `NAME=value cmd`; one kind of variable
+- [x] ~~`&&`, `||`, `;` command sequencing~~ DONE 2026-11-29 -- the line checked before any of it runs; Ctrl-C ends the line
 - [x] ~~Quoting/escaping (`"..."`, `'...'`, `\`)~~ DONE 2026-09-10 -- one lexer, and `SPAWN_ARGV` carries the words whole
 - [x] ~~`#!` handling in the LEGACY `run` loader~~ DONE 2026-11-09 -- `run` spawns, so it goes through `build_image()` like a bare name
-- [ ] Aliases
+- [x] ~~Aliases~~ DONE 2026-11-29 -- POSIX's rules, `~/.toshrc` read at an interactive start
+- [ ] `a && b &` and a backgrounded builtin, in a forked subshell -- refused today
 
 ## Phase 2 -- memory
 
@@ -488,6 +488,7 @@ No dependency on the phases above; ordered among themselves.
 - [x] ~~GPT/MBR partition table parsing~~ done
 - [x] ~~Mounting a filesystem from a partition, and writing a table (`mkpart`)~~ done
 - [ ] LBA48 addressing
+- [ ] Directory lookup is O(n) -- measured 2026-08-20 with `mkfiles`: creates stay flat to 5,000 entries, lookups grow with position
 - [ ] TFS3's bitmap barrier, traded for replay reconciling the bitmaps -- a create pays one extra disk flush, a batch one
 - [x] ~~Disks past 2 TiB~~ DONE 2026-10-07 -- 64-bit block layer, AHCI/NVMe/virtio, GPT and TFS3; `bigdisk_test.py`
 - [x] ~~TFS3 volumes past 512 GiB~~ DONE 2026-10-20 -- v3: a volume-sized descriptor table, lazy groups, cached bitmaps

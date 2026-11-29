@@ -383,7 +383,7 @@ this the obvious way), not from how much history it accumulated.
   ucomplete.c` is `/bin/tosh`'s. **The two are NOT parity, and should
   not be** -- most of the kernel shell's argument sets are for commands
   that only exist at a `#` prompt (`color`, `debug`, `fontface`), and
-  tosh has six builtins plus one rule: `cd` offers
+  tosh has its few builtins plus one rule: `cd` offers
   DIRECTORIES ONLY. An argument completer returns a
   `enum completion_domain` rather than a bool, which is what lets
   "directories only" be a domain instead of every caller filtering.
@@ -478,7 +478,8 @@ and each cut it silently:
 
 - `tosh_run_line()` staged the whole line in `char work[TOSH_PATH_MAX]`
   -- 64 bytes. Anything past 63 characters was cut before the shell
-  even parsed it. `TOSH_CMD_MAX` (1024) is what it uses now.
+  even parsed it. Nothing caps it now: the line is lexed into tokens
+  allocated to fit, and the editor in front of it has no ceiling either.
 - The kernel's `sys_spawn` copied a program's ARGUMENTS with
   `FS_PATH_MAX`, so every spawned program's arguments were cut at 63
   characters -- a long URL to `wget`, a long string to `echo`.
@@ -510,11 +511,13 @@ for the same reason.
 
 ## A BUILTIN MUST NOT SHADOW A `/bin` PROGRAM THAT DOES MORE
 
-**`/bin/tosh` HAS SIX BUILTINS AND EACH ONE HAS TO BE ONE:** `cd`
-changes the SHELL's own directory, so a program could not do it; `pwd`
-and `help` have no `/bin` twin; and `jobs`/`fg`/`bg` read and write the
-shell's own job table, which a separate process could neither see nor
-act on. Everything else is a program.
+**EVERY `/bin/tosh` BUILTIN HAS TO BE ONE** (`stage_is_builtin()` in `tosh.c` is the list): `cd`
+changes the SHELL's own directory, so a program could not do it;
+`exit` ends the shell; `export`, `unset`, `alias` and `unalias` change
+its variables and aliases; `pwd` and `help` have no `/bin` twin; and
+`jobs`/`fg`/`bg` read and write the shell's own job table, which a
+separate process could neither see nor act on. Everything else is a
+program.
 
 **The test is not "is it small" -- it is "could a program do this
 better".** The three job-control builtins pass it for a different reason
@@ -882,11 +885,12 @@ keeps the last `UHIST_MAX` lines for free.
 
 ## QUOTING IS DECIDED TWICE -- tosh's LEXER AND THE KERNEL'S SPLIT OF THE STRING FORM -- AND THE TWO MUST AGREE
 
-`/bin/tosh` splits a line ONCE (`lex()` in `userland/libs/base/tosh.c`) into
-words and operators, and quoting is resolved there for everything that
-shell runs: `"a b"` and `'a b'` are one word, `\ ` is a space, a quoted
-`|` or `>` is a character. Everything after -- redirections, pipeline
-stages, `&`, the command word -- works on that list. It replaced three
+`/bin/tosh` splits a line ONCE (`tosh_lex()` in `userland/libs/base/tosh_lex.c`) into
+words and operators, and where a word ends is decided there for
+everything that shell runs: `"a b"` and `'a b'` are one word, `\ ` is a
+space, a quoted `|` or `>` is a character. Everything after --
+redirections, pipeline stages, `;`, `&&`, `&`, the command word -- works
+on that list, and the quotes come off when the word is expanded. It replaced three
 scans of the raw string, each of which would have had to learn quoting
 on its own and drifted. dash and bash have the same shape.
 
@@ -918,11 +922,43 @@ the vector form through one probe, and `kernel/proc/elf_test.c` checks
 the splitter directly. Add a quoting rule to one and the other's cases
 are where it shows.
 
-Two limits worth knowing. An operator needs no spaces now (`ls >f`),
-and `&` is still trailing-only -- `a & b` is refused, not half-run,
-until `;`-style sequencing exists. And the shell's diagnostics go to
-its stdout (its sink), so a `tosh -c` with a bad line writes the error
-where the output would have gone.
+Two limits worth knowing. An operator needs no spaces (`ls >f`). And
+the shell's diagnostics go to its stdout (its sink), so a `tosh -c` with
+a bad line -- or `cmd > f` with no `cmd` -- writes the error where the
+output would have gone.
+
+## tosh EXPANDS A PIPELINE JUST BEFORE IT RUNS, AND ITS VARIABLES ARE ITS ENVIRONMENT
+
+The lexer (`tosh_lex.c`) only finds where words and operators are, and
+replaces aliases as it reads -- POSIX's timing, so an alias defined on a
+line applies from the NEXT line, as in bash. Everything else waits:
+`run_tokens()` in `tosh.c` expands a pipeline's words immediately before
+running it, so `cd /tmp; ls *` globs in `/tmp` and `false; echo $?`
+sees the 1. Expanding the whole line up front is the obvious version and
+gets both wrong.
+
+**Each byte remembers where it came from** (`X_LIT`, `X_QUOTED`,
+`X_EXP` in `tosh_expand()`), because the later steps depend on it: only
+an UNQUOTED EXPANSION is split at blanks, and only an unquoted byte can
+be a glob character. The glob pattern escapes every quoted `*?[]` and
+every backslash, so `"*".c` matches only a file named `*.c`; a pattern
+that matches nothing is passed on as typed. An assignment's value and a
+redirection's file are expanded as ONE string -- never split or globbed.
+
+**THERE IS ONE KIND OF VARIABLE.** `NAME=value` and `export` both
+`setenv()`, and `$NAME` is `getenv()`; `NAME=value cmd` is set around
+the spawn and put back after (`env_push()`/`env_pop()`), which is what a
+fork-less shell can do. `docs/decisions/shell.md` has why.
+
+**`&` after `&&` or `||` is refused**, before anything on the line runs:
+POSIX backgrounds the whole and-or list in a subshell, tosh makes none,
+and running only part of it behind the prompt would be a different
+command. `a & b` and `a; b &` are fine -- the background unit is a
+pipeline. **And a Ctrl-C ends the whole line**: a job that died of
+SIGINT stops the list, as bash does, so `sleep 9; rm x` interrupted
+never reaches the `rm` (`tools/tests/sweep/ctrlc_test.py`). **So does a
+program that exits 130 by itself**: this kernel's status is one int, so
+the shell cannot tell the two apart (bash can, with `WIFSIGNALED`).
 
 ## A `/bin` TOOL A PERSON READS DATES OR SIZES FROM CALLS `setlocale(LC_ALL, "")`; A LOG, A FILENAME AND AN INPUT FORMAT STAY ISO
 

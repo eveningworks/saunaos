@@ -1201,26 +1201,22 @@ are the roadmap's next line.
 
 ### Shell pipes & job control
 
-**Most of this milestone is BUILT.** What follows was written when none
-of it was, and is corrected here rather than left to be re-derived: `|`
-pipes (N stages, not two), `>`/`<`/`>>` redirection, `Ctrl-C`, and
-`Ctrl-Z`/`jobs`/`fg` all landed, in `userland/libs/base/tosh.c` and
-`userland/libs/base/tosh_jobs.c`. The original scoping note's premise -- that
-this needed a real process model first -- held exactly: every piece of
-it arrived after `SYS_SPAWN`, process groups and the tty layer, and none
-of it needed `fork()`.
+**The milestone is BUILT** (2026-11-29), all of it in
+`userland/libs/base/tosh.c`, `tosh_lex.c` and `tosh_jobs.c`: `|`
+pipelines of any length, `>`/`<`/`>>`, Ctrl-C and Ctrl-Z, `jobs`/`fg`/
+`bg` and `&` with `SIGTTIN`, quoting, `;`/`&&`/`||`, `$NAME` with
+`export`/`unset`, globbing through libc's `glob()`, and aliases with
+`~/.toshrc`. Its premise held exactly: every piece arrived after
+`SYS_SPAWN`, process groups and the tty layer, and none of it needed
+`fork()`.
 
-What is left, and the one thing worth knowing about it:
-
-- **Background jobs (`&`) and `bg`.** Not merely "the same thing without
-  the wait". A background job that READS the terminal competes with the
-  shell for the keyboard, which is the invisible-second-reader bug the
-  init milestone already paid for once -- so `&` needs `SIGTTIN`/
-  `SIGTTOU` (a background process touching the terminal is STOPPED, not
-  served) in the same change, or it reintroduces it.
-- Quoting, globbing, `&&`/`||`/`;`, `$?`, aliases -- the shell LANGUAGE,
-  which is a separate problem from the process plumbing above and does
-  not depend on any of it.
+**What is left is one thing that does want a second copy of the shell**:
+`a && b &` and a backgrounded builtin, which POSIX runs in a subshell.
+Both are refused today, before anything on the line runs. `fork()`
+exists now, so a forked tosh can do it -- but the child must leave the
+terminal and the job table alone, which is the real work.
+`docs/conventions/shell.md`, "tosh EXPANDS A PIPELINE JUST BEFORE IT
+RUNS", has the rest of the shape.
 
 ### Init & service supervision
 
@@ -4288,47 +4284,14 @@ Ctrl-C, which is most of what makes it a terminal.
 
 ## Shell pipes & job control
 
-**Needs:** Signals & process control (signals) and TTY / virtual terminals (the process groups
-job control suspends and resumes).
-
-**Read this as "make `tosh` a real shell".** `userland/libs/base/tosh.c` (Milestone
-41) already runs in ring 3 and spawns programs with their output piped
-back, so this milestone is no longer hypothetical -- it is the specific
-list of things standing between that and something bash-shaped. Each
-item below says whether it needs KERNEL work or is purely the shell's,
-because that is the distinction that decides what can be done today:
-
-**Needs new kernel support first:**
-
-**Purely the shell's own work, doable now:**
-
-**Needs both:**
+**BUILT** (2026-11-29) -- the summary is the section of the same name
+above; nothing is left here but the subshell item on `docs/roadmap.md`.
 
 ## Layer 3 -- Storage
 
 The filesystem is real and journalled already; what is left is
 durability and structure -- integrity checking, snapshots, mount points
 -- none of which the layers above can add for it.
-
-**Items, in full.**
-
-- [ ] **stdin redirection in `SYS_SPAWN`.** It takes an stdout fd today and nothing else, so a child can be read FROM but never written TO. `|`, `<` and any interactive child all need this, and it is the single highest-value item here -- one more argument.
-
-- [ ] **`dup`/`dup2`-style fd plumbing**, so the shell can wire an arbitrary fd to 0/1/2 rather than the two special cases spawn hardcodes. The general form of the item above.
-
-- [ ] **A per-process cwd.** `tosh` keeps its own, and a spawned child does not inherit it -- so `cd /bin` then `hello` finds the program only because PATH is absolute. Also listed under POSIX compatibility.
-
-- [ ] **An environment passed to a child.** `crt0.asm` already reads `envp` off the stack per SysV; the kernel always passes an empty one. `export` cannot mean anything until a child receives it.
-
-- [ ] `&&`/`||`/`;`, globbing, aliases, `$?`/`$1`, and a history buffer. All parsing and string work over syscalls that already exist. Quoting landed 2026-09-10 and needed one kernel change after all: `SYS_SPAWN` took a space-joined string, so a quoted argument was re-split at the kernel until `SPAWN_ARGV` carried a vector.
-
-- [ ] Line editing. Worth noting `kernel/lib/klineedit.c` is freestanding and could be compiled for userland through the shared-source rule (`build/userland/shared/`) rather than reimplemented -- the same trick that keeps one arithmetic engine behind both Calculators.
-
-- [ ] Background jobs (`&`) and `fg`/`bg`/`jobs` -- the shell tracks the table, but "which job is in the foreground" is also what Ctrl-C needs, and a background child writing to a terminal that has moved on needs the TTY layer (TTY / virtual terminals) to arbitrate.
-
-- [x] ~~Tab completion (commands, then paths)~~ -- done, see the commit that added it (commands, paths, and per-command argument sets, shared by both shells)
-
-- [ ] Environment variables + `export` -- note `PATH` already exists as a config key read at shell startup (`/etc/saunaos.conf`, see `kernel/shell/shell_path.c`); this item is the general mechanism, of which PATH would become one instance
 
 ## Storage hardening
 
