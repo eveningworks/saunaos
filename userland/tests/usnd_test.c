@@ -287,6 +287,11 @@ static void check_refusals(void) {
     memcpy(head, "RIFF____WAVE____", 16);
     check("probe accepts a RIFF/WAVE header", usnd_probe(head, 16), "probe said no");
     check("probe rejects other bytes", !usnd_probe("not audio at all", 16), "probe said yes");
+    check("a RIFF/WAVE header is a sound file", usnd_probe_sound(head, 16), "said no");
+    // A video's soundtrack plays, but a list of sound files leaves it out.
+    memcpy(head, "RIFF____AVI LIST", 16);
+    check("probe accepts a video, for its sound", usnd_probe(head, 16), "probe said no");
+    check("...which is not a sound file", !usnd_probe_sound(head, 16), "said yes");
 }
 
 // --- MP3 -------------------------------------------------------------

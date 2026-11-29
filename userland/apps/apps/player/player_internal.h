@@ -33,7 +33,9 @@ extern int g_shuffle, g_repeat;
 
 // Lists the playable files of `dir` (by probe, never by extension),
 // sorted by name, with their tags. Returns the count.
-int  pl_scan(const char *dir);
+// `keep`: a file named by the person, listed even if it is a video
+// (its soundtrack plays); NULL for none.
+int  pl_scan(const char *dir, const char *keep);
 int  pl_index_of(const char *name);
 char *pl_path(int i);   // track i's path, the caller's to free(); NULL when it cannot be had
 // The track after (dir > 0) or before `cur` in PLAY order -- shuffled

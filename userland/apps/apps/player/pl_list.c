@@ -26,14 +26,17 @@ int g_shuffle, g_repeat;
 
 static int *g_order;   // play position -> track index, g_track_count of them
 
-static int playable(const char *dir, const struct ulist_entry *e) {
+// SOUND FILES, not videos: a video's soundtrack plays, but a folder's
+// videos are not its tracks -- unless the person named that one.
+static int playable(const char *dir, const struct ulist_entry *e, const char *keep) {
     if (e->is_dir) return 0;
     char *path = upath_join(dir, e->name);
     if (!path) return 0;
     uint8_t head[16];
     size_t got = ufile_read_head(path, head, sizeof head);
     free(path);
-    return got >= 12 && usnd_probe(head, got);
+    if (got < 12) return 0;
+    return keep && !strcmp(e->name, keep) ? usnd_probe(head, got) : usnd_probe_sound(head, got);
 }
 
 static void describe_track(const char *dir, struct pl_track *t) {
@@ -61,7 +64,7 @@ static void describe_track(const char *dir, struct pl_track *t) {
     free(path);
 }
 
-int pl_scan(const char *dir) {
+int pl_scan(const char *dir, const char *keep) {
     // Listed under its own name, and g_dir moved only with the tracks:
     // running out keeps the old folder WHOLE, not its names in a new one.
     char *want = strdup(dir);   // `dir` may BE g_dir
@@ -69,7 +72,7 @@ int pl_scan(const char *dir) {
     struct ulist_entry *all = 0;
     int n = ulistdir(want, &all), count = 0;
     for (int i = 0; i < n; i++)
-        if (playable(want, &all[i])) all[count++] = all[i];
+        if (playable(want, &all[i], keep)) all[count++] = all[i];
     dirsort(all, count, DIRSORT_NAME, 0);
     // Built aside and swapped in, so running out keeps the old list.
     struct pl_track *tracks = calloc((size_t)(count ? count : 1), sizeof *tracks);

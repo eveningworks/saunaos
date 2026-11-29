@@ -148,8 +148,13 @@ struct usnd_stream {
 };
 
 // Does any codec claim these bytes? 16 bytes is more than any probe
-// here needs.
+// here needs. A VIDEO file is claimed too, sound or not (usnd_play()
+// plays its soundtrack, and a silent one fails at open) -- so a list of
+// sound FILES asks usnd_probe_sound() instead.
 int usnd_probe(const void *data, size_t n);
+
+// A sound file: what usnd_probe() claims, less a video's soundtrack.
+int usnd_probe_sound(const void *data, size_t n);
 
 // Header only, from a path. Cheap: no samples are decoded.
 int usnd_load_info(const char *path, struct usnd_info *out);

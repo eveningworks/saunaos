@@ -242,7 +242,7 @@ static void step(int dir) {
 }
 
 static void load_folder(const char *dir, const char *select) {
-    pl_scan(dir);
+    pl_scan(dir, select && select[0] ? select : NULL);
     uui_table_set_rows(&g_list, g_track_count);
     int i = select && select[0] ? pl_index_of(select) : -1;
     g_cur = -1;
@@ -261,7 +261,7 @@ static int keep_audio(void *ctx, const char *dir, const struct ulist_entry *e) {
     uint8_t head[16];
     size_t got = ufile_read_head(path, head, sizeof head);
     free(path);
-    return got >= 12 && usnd_probe(head, got);
+    return got >= 12 && usnd_probe_sound(head, got);
 }
 
 // CHOSEN MEANS PLAY IT: the folder becomes the playlist, the file plays.

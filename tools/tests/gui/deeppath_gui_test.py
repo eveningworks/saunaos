@@ -206,11 +206,13 @@ def check_apps(dbg, res):
         ok, why = logged(dbg, "imgview", "imgview: shown photo.jpg")
         res.check("...and shows the picture named", ok, why)
     # A file named to the Audio Player is selected, not played: its
-    # folder listed by its whole path, with tracks in it, is the proof.
+    # folder listed by its whole path, with its ONE track in it, is the
+    # proof -- clip.avi has a soundtrack, and a video is not a track.
     if start("player", "song.mp3", f"player: listing {ADEEP} -- "):
         log = dbg.tsh("cat /var/tmp/deep_player.log") or ""
         m = re.search(re.escape(f"listing {ADEEP} -- ") + r"(\d+) track", log)
-        res.check("...and finds the track there", bool(m) and int(m.group(1)) >= 1, log[-200:])
+        res.check("...and finds the one track there, not the video", bool(m) and int(m.group(1)) == 1,
+                  log[-200:])
     start("video", "clip.avi", f"video: playing {ADEEP}/clip.avi")
 
     # Paint saves BACK by the whole path: Ctrl+S on a picture it opened.

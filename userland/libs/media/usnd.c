@@ -53,6 +53,11 @@ int usnd_probe(const void *data, size_t n) {
     return codec_for((const uint8_t *)data, n) != 0;
 }
 
+int usnd_probe_sound(const void *data, size_t n) {
+    const struct usnd_codec *c = codec_for((const uint8_t *)data, n);
+    return c && c != &usnd_codec_vid;
+}
+
 // --- opening ----------------------------------------------------------
 
 static int open_stream(const char *path, struct usnd_stream *s, int info_only) {
