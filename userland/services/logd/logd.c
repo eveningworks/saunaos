@@ -42,6 +42,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <time.h>
 #include "rt/sys.h"
@@ -97,10 +98,21 @@ static unsigned long long g_boot;      // this boot's number
 static int g_capped;                   // this boot filled its budget
 static int g_dirty;                    // written since the last fsync
 
+// SIGTERM is how init stops a service at shutdown. Dying of it left the
+// file at the last once-a-second drain -- on hardware the whole shutdown
+// fits inside one poll, so it was all lost. The handler only sets this:
+// with no SA_RESTART it also ends the sleep, and the loop drains, says
+// so and syncs (journald's last flush on SIGTERM).
+static volatile sig_atomic_t g_term;
+static void on_term(int sig) { (void)sig; g_term = 1; }
+
+// A tag is padded to TAG_W but may be longer (an application ring tag is
+// up to APPLOG_TAG_MAX), so the prefix is sized for the longest.
 static void emit(const char *tag, const char *line, unsigned len) {
     if (g_fd < 0 || !len) return;
-    char pre[TAG_W + 4];
+    char pre[APPLOG_TAG_MAX + 4];
     int n = snprintf(pre, sizeof pre, "[%-*s] ", TAG_W, tag);
+    if (n >= (int)sizeof pre) n = (int)sizeof pre - 1;
     if (n > 0) { write(g_fd, pre, (unsigned)n); g_written += (unsigned)n; }
     write(g_fd, line, len);
     write(g_fd, "\n", 1);
@@ -287,12 +299,19 @@ static struct {
     unsigned long long cs;   // the stamp of the line's FIRST fragment
 } g_frag[FRAG_TAGS];
 
+// ONE FILE LINE PER LINE OF TEXT: a single write may carry several, and
+// a line after the first would otherwise reach the file with no tag.
 static void frag_flush(unsigned i) {
     if (!g_frag[i].len) return;
     char line[sizeof g_frag[0].text + 24];
-    int n = snprintf(line, sizeof line, "[%llu.%02llu] %s",
-                     g_frag[i].cs / 100, g_frag[i].cs % 100, g_frag[i].text);
-    if (n > 0) emit(g_frag[i].tag, line, (unsigned)n);
+    for (char *p = g_frag[i].text; *p;) {
+        char *nl = strchr(p, '\n');
+        unsigned len = nl ? (unsigned)(nl - p) : (unsigned)strlen(p);
+        int n = snprintf(line, sizeof line, "[%llu.%02llu] %.*s",
+                         g_frag[i].cs / 100, g_frag[i].cs % 100, (int)len, p);
+        if (n > 0 && len) emit(g_frag[i].tag, line, (unsigned)n);
+        p += len + (nl ? 1 : 0);
+    }
     g_frag[i].len = 0;
     g_frag[i].tag[0] = '\0';
 }
@@ -435,6 +454,11 @@ static void file_panic(const char *path, unsigned long long boot) {
 }
 
 int main(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_term;   // no SA_RESTART: the poll's sleep must end
+    sigaction(SIGTERM, &sa, 0);
+
     if (!cap_bytes()) {
         // 0 means the maintainer asked for no logging. Exiting cleanly
         // is the honest answer -- init reports a one-shot that returned
@@ -504,6 +528,16 @@ int main(void) {
         // more coming this second, so write what is held.
         for (unsigned i = 0; i < FRAG_TAGS; i++) frag_flush(i);
         budget_check();
+        if (g_term) {
+            // THE LAST LINE OF A CLEAN SHUTDOWN, so a file that ends
+            // without it ended in a cut or a hang. What is logged after
+            // this (the services init stops later, its final kill, the
+            // power-off) only the serial console sees.
+            static const char bye[] = "logd: stopping (SIGTERM) -- this boot's log ends here";
+            emit("logd", bye, sizeof bye - 1);
+            log_sync();
+            return 0;
+        }
         if (++polls >= SYNC_POLLS) { log_sync(); polls = 0; }
         sys_sleep_ms(POLL_MS);
     }

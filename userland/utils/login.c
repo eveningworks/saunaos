@@ -17,6 +17,7 @@
 #include "setting_abi.h"
 #include "syscall_abi.h"   // SPAWN_FD_LOG
 #include <errno.h>
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,6 +76,19 @@ static void revert_settings(void) {
     sys_setting(&m);
 }
 
+// WHY the account's identity could not be read. privd may accept a
+// password for a name the account file does not hold -- an install made
+// before accounts existed has no /etc/passwd, and an update never makes
+// one -- so the file is named rather than a bare "cannot sign in".
+static void cannot_sign_in(const char *acct) {
+    if (access("/etc/passwd", F_OK) < 0)
+        fprintf(stderr, "login: there is no /etc/passwd, so no account can sign in\n");
+    else if (!getpwnam(acct))
+        fprintf(stderr, "login: /etc/passwd has no account named %s\n", acct);
+    else
+        fprintf(stderr, "login: %s cannot sign in here (its groups or memory)\n", acct);
+}
+
 // The account's shell on this terminal, as the account; its exit code.
 // A session's values already live -- the desktop's, locked, or another
 // text sign-in's -- are left as they are, and not reverted after; this
@@ -91,7 +105,7 @@ static int run_shell(const char *acct) {
     sys_spawn_opts_init(&o);
     struct ulogin_creds c;
     if (ulogin_creds(acct, f_seat ? CRED_SEAT : 0, &o, &c) < 0) {
-        fprintf(stderr, "login: %s cannot sign in here\n", acct);
+        cannot_sign_in(acct);
         if (mine) revert_settings();
         return 1;
     }

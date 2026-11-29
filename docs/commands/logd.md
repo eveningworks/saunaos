@@ -34,7 +34,15 @@ not when `logd` drained it, which can be a second later.
 **A record is a write, not a line**, and several programs here build one
 line from several writes -- `cmd_fail_err()` sends five. `logd` joins
 fragments per tag until a record says it ended the line, so the file
-carries whole messages rather than the pieces they were sent in.
+carries whole messages rather than the pieces they were sent in; a write
+carrying several lines becomes several, each with its tag.
+
+**A clean shutdown ends the file with `logd: stopping (SIGTERM) -- this
+boot's log ends here`.** init's SIGTERM makes `logd` drain both rings
+and sync before it exits, so the shutdown's `init: stopping ...` lines
+up to its own are kept. A file that ends without that line ended in a
+cut, a reset or a hang. The services init stops after `logd`, its final
+kill and the power-off reach only the serial console.
 
 Nothing is reformatted. The kernel's `[0.90]` is boot-relative and is the
 most reliable clock the machine has early on, before anything has set the
