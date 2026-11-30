@@ -144,6 +144,8 @@ and job control is what a terminal on that TTY makes possible.
 - [x] ~~`a && b &` and a backgrounded builtin, in a forked subshell~~ DONE 2026-11-29 -- with `( list )`; job control stays the parent's
 - [x] ~~Tab completion quotes what the shell would split~~ DONE 2026-11-30 -- `\`, or inside the quote already open
 - [x] ~~`&` inside a subshell: SIGINT ignored, stdin on /dev/null~~ DONE 2026-11-30 -- a spawn keeps an ignored signal
+- [ ] Tab completion expands `~` and `$NAME` in the word first, as bash does -- `cat ~/Do<Tab>` finds nothing today
+- [ ] `$!` after `a | b &` inside a subshell names the forked tosh, not the last stage (bash's); a lone command is already exact
 
 ## Phase 2 -- memory
 
