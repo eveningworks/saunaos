@@ -452,6 +452,7 @@ int main(int argc, char **argv) {
     // below), but a signal that arrives some other way must not be
     // fatal either. Belt and braces, cheaply.
     sys_signal(SIGINT, (sighandler_t)SIG_IGN);
+    g_sh.spawn_sigdefault = 1u << SIGINT;   // ...but not for what it runs
 
     // AND THE TERMINAL IS PUT IN RAW MODE, because this shell edits for
     // itself (klineedit.c above) and would otherwise be fighting the

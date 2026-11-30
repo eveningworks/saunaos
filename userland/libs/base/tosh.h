@@ -87,6 +87,15 @@ struct tosh {
     // keeps no job table. It ends when its list does; the front end
     // never sees it.
     int subshell;
+    // Signals (bit N = signal N) the FRONT END ignores for this shell's
+    // own sake -- SIGINT, interactively -- and so puts back to the
+    // default in what it runs. A front end that ignores a signal MUST
+    // name it here, or every job inherits the ignore (a spawn keeps
+    // SIG_IGN, as exec does). 0 in a subshell.
+    unsigned spawn_sigdefault;
+    // A forked `&` job whose whole text is one simple command EXECS it
+    // rather than spawning and waiting, so `$!` is the command's pid.
+    int exec_in_place;
     // A job job_backgrounded() added and has yet to announce: `[1] 4`
     // waits until the line's `>` is undone, or it would go in the file.
     int bg_announce;

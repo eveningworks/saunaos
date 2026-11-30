@@ -506,13 +506,13 @@ int spawn_from_fs(const char *path, const char *argvec, size_t argvec_len,
     // last one's class. Nice inherited, as posix_spawn does; RT never.
     sched_class_reset(slot, current_index);
     procs[slot].vruntime = 0;   // sched_publish() joins it to its queue's pack
-    // NOTHING IS PENDING AND NOTHING IS IGNORED for a fresh process --
-    // reset rather than inherited, and both matter. A slot is reused, so
-    // a leftover pending bit would kill the NEXT tenant on its first
-    // instruction; and dispositions do not survive an exec on Unix
-    // either (an ignored signal is the documented exception there, and
-    // this kernel has no fork/exec pair to make that distinction from).
+    // NOTHING IS PENDING AND NOTHING IS CAUGHT for a fresh process -- a
+    // slot is reused, so a leftover pending bit would kill the NEXT tenant
+    // on its first instruction. What the spawner IGNORES is the exception,
+    // as across exec(): `cmd &` in a subshell relies on it
+    // (SPAWN_SIGDEFAULT, abi/syscall_abi.h).
     signal_state_reset(slot);
+    sched_spawn_inherit_ignored(slot);
     sched_spawn_stop_if_armed(slot);
     // Nothing has announced anything yet. See the field's comment: this
     // is the same slot-reuse hazard signal_state_reset() covers.

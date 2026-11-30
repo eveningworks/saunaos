@@ -330,6 +330,7 @@ void signal_state_reset(int slot) {
     procs[slot].blocked       = 0;
     procs[slot].sigsuspend_saved = 0;
     procs[slot].sigsuspend_armed = 0;
+    procs[slot].spawn_sigdefault = 0;
     for (int i = 0; i <= SIGNAL_MAX; i++)
         procs[slot].actions[i] = (struct k_sigaction){ 0, 0, 0, 0 };
     procs[slot].stopped       = 0;
@@ -444,6 +445,23 @@ void sched_spawn_stop_if_armed(int slot) {
         procs[slot].stop_reported = 1;
         return;
     }
+}
+
+void scheduler_set_spawn_sigdefault(uint32_t mask) {
+    if (current_index >= 0) procs[current_index].spawn_sigdefault = mask;
+}
+
+// The spawn path's half, after signal_state_reset(): what the spawner
+// IGNORES the child ignores too, bar SPAWN_SIGDEFAULT's mask. A kernel-
+// context spawn has no spawner and passes nothing on.
+void sched_spawn_inherit_ignored(int slot) {
+    int me = current_index;
+    if (me < 0) return;
+    uint32_t reset = procs[me].spawn_sigdefault;
+    const struct k_sigaction *acts = procs[leader_index(me)].actions;
+    for (int i = 1; i <= SIGNAL_MAX; i++)
+        if (acts[i].handler == SIG_IGN && !(reset & (1u << i)))
+            procs[slot].actions[i] = (struct k_sigaction){ .handler = SIG_IGN };
 }
 
 int scheduler_stopped(int pid) {

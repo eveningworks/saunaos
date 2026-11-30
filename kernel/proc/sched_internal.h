@@ -304,6 +304,10 @@ struct sched_process {
     // stack straight into its guard page.
     uint32_t blocked;
 
+    // SPAWN_SIGDEFAULT's mask for a spawn THIS thread is making, else 0
+    // (scheduler_set_spawn_sigdefault()).
+    uint32_t spawn_sigdefault;
+
     // What `blocked` was before a sigsuspend swapped it, and whether one
     // is in flight. On the PROCESS rather than on a kernel frame because
     // the wait does not always end where it began: a parked process is
@@ -663,6 +667,7 @@ void vr_place_on(int rot, int core);   // no further back than a slice behind co
 // kernel context), SCHED_OTHER regardless -- see `policy` above.
 void sched_class_reset(int slot, int parent);
 void sched_spawn_stop_if_armed(int slot);   // sched_job.c, SPAWN_STOPPED
+void sched_spawn_inherit_ignored(int slot); // sched_job.c, the spawner's SIG_IGNs
 int find_next_runnable(int start);         // this core's queue held: picked and claimed
 int scheduler_test_pick_locked(int start); // ...picked only
 void trace_sched(const char *what, int idx);

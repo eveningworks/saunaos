@@ -1327,6 +1327,7 @@ void sys_spawn_opts_init(struct sys_spawn_opts *o) {
     o->ngroups = 0;
     o->cred_flags = 0;
     o->session = 0;
+    o->sigdefault = 0;
 }
 
 int sys_cred_grant(int pid, const char *path, char *const *argv, char **env) {
@@ -1391,8 +1392,17 @@ int sys_spawn_opts(const char *path, const struct sys_spawn_opts *o) {
     msg.cred_flags = o->cred_flags;
     msg.session = o->session;
     if (o->session && (flags & SPAWN_CREDS)) flags |= SPAWN_SESSION;
+    msg.sigdefault = o->sigdefault;
+    if (o->sigdefault) flags |= SPAWN_SIGDEFAULT;
     msg.flags = flags;
     int64_t rc = syscall1(SYS_SPAWN, (uint64_t)(uintptr_t)&msg);
+    // A KERNEL THAT PREDATES SPAWN_SIGDEFAULT refuses it the same way, and
+    // resets every signal at a spawn anyway: drop the flag and go on.
+    if (rc == -EINVAL && (flags & SPAWN_SIGDEFAULT)) {
+        flags &= ~(unsigned)SPAWN_SIGDEFAULT;
+        msg.flags = flags;
+        rc = syscall1(SYS_SPAWN, (uint64_t)(uintptr_t)&msg);
+    }
 
     // A KERNEL THAT PREDATES SPAWN_ARGV REFUSES THE FLAG (-EINVAL, its
     // rule for unknown bits). Fall back to the string form it does

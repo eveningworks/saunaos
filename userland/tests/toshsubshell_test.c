@@ -19,6 +19,12 @@
 //     The shell-level check rarely loses that race (the parent's own
 //     setpgid usually beats `true`'s exit); the raw setpgid() check at
 //     the end is the one that goes red without the kernel's rule.
+//   - A plain program gets Ctrl-C although the shell ignores it -- a
+//     spawn that passed the shell's SIG_IGN on would leave it running.
+//   - `&` inside a subshell ignores SIGINT and reads /dev/null (job
+//     control off, POSIX): without it Ctrl-C ends the job with the
+//     foreground one, and `cat` waits on the terminal. A `<` still wins,
+//     and `$!` names the command itself (a lone command execs).
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -104,11 +110,53 @@ int main(void) {
     utest_check(mark >= 0, "the shell prompts");
     if (mark < 0) mark = 0;
 
+    int at;
+    // --- a plain program still gets the Ctrl-C the shell ignores ---------
+    put(master, "/bin/sleep 30; echo P$?Q\n");
+    sys_sleep_ms(700);
+    put(master, "\003");
+    at = command(master, mark, "echo s$?t\n", "s130t");
+    utest_check(at >= 0, "Ctrl-C ends a plain `sleep`: the shell's ignored SIGINT is not passed on");
+    if (at > 0) mark = at;
+
+    // --- `&` inside a subshell: job control off --------------------------
+    // The job shares the foreground group, so POSIX has it ignore SIGINT
+    // -- and the sleep it spawns ignores it too, or this prints A130B.
+    put(master, "((/bin/sleep 2; echo A$?B) & /bin/sleep 30)\n");
+    sys_sleep_ms(700);
+    put(master, "\003");
+    at = command(master, mark, "echo s$?t\n", "s130t");
+    utest_check(at >= 0, "Ctrl-C ends `( job & sleep 30 )`'s foreground sleep");
+    if (at > 0) mark = at;
+    at = waited(master, "A0B", mark, 5000);
+    utest_check(at >= 0, "...but not the job behind `&`, nor the sleep it spawned");
+    if (at > 0) mark = at;
+    // ...and reads /dev/null: from the terminal, cat would wait for a line
+    // and then stop on SIGTTIN once the subshell left the front.
+    at = command(master, mark, "((/bin/cat; echo C$?E) & /bin/sleep 1)\n", "C0E");
+    utest_check(at >= 0, "`( cat & )` reads /dev/null and ends at once, typing nothing");
+    if (at > 0) mark = at;
+    // ...unless the command says otherwise.
+    if ((at = command(master, mark, "echo R$?S > /tmp/toshsub_in; echo W$?X\n", "W0X")) > 0)
+        mark = at;
+    at = command(master, mark, "(/bin/cat < /tmp/toshsub_in &)\n", "R0S");
+    utest_check(at >= 0, "...while a `<` on it still wins");
+    if (at > 0) mark = at;
+    sys_unlink("/tmp/toshsub_in");
+    // `$!` is the command, not a copy of the shell waiting on it -- which
+    // `kill $!` would end, leaving the command running. ps's row for $!
+    // must name the sleep (G0H), not a tosh (G1H).
+    at = command(master, mark,
+                 "(/bin/sleep 3 & /bin/ps | /bin/grep \"^ *$! .*sleep$\"; echo G$?H)\n",
+                 "G0H");
+    utest_check(at >= 0, "`$!` inside a subshell is the command `&` started");
+    if (at > 0) mark = at;
+
     // --- Ctrl-C ends a foreground group whole --------------------------
     put(master, "(/bin/sleep 30; echo N$?O)\n");
     sys_sleep_ms(700);
     put(master, "\003");
-    int at = waited(master, "^C", mark, 5000);
+    at = waited(master, "^C", mark, 5000);
     utest_check(at >= 0, "Ctrl-C on `( sleep; echo )` prints ^C");
     if (at > 0) mark = at;
     if ((at = waited(master, PROMPT, mark, 5000)) > 0) mark = at;
@@ -195,6 +243,8 @@ int main(void) {
     put(master, "/bin/true | (/bin/sleep 30; echo L$?M)\n");
     sys_sleep_ms(1000);
     put(master, "\003");
+    // Weaker than it looks: the editor repaints `/$ ` on every key, and
+    // `echo s$?t` here does not read s130t, at HEAD too (docs/bugs.md).
     at = waited(master, PROMPT, mark, 5000);
     utest_check(at >= 0, "Ctrl-C reaches `(sleep)` after `true |` has exited");
     if (at > 0) mark = at;

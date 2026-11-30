@@ -1117,6 +1117,11 @@ int scheduler_continue(int pid);
 int scheduler_arm_spawn_stopped(void);
 void scheduler_disarm_spawn_stopped(void);
 
+// SPAWN_SIGDEFAULT's mask, set on the CALLING thread before its spawn and
+// put back to 0 after it: the signals its child starts at SIG_DFL even
+// though the caller ignores them.
+void scheduler_set_spawn_sigdefault(uint32_t mask);
+
 // NICE (-20..19, a SCHED_OTHER weight) and the SCHEDULING CLASS
 // (SCHED_OTHER, or SCHED_FIFO/SCHED_RR at 1..99) -- abi/syscall_abi.h's
 // SYS_SETPRIORITY and SYS_SCHED_SETSCHEDULER have the rules. 0, or

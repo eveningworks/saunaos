@@ -1186,6 +1186,9 @@ struct sys_spawn_opts {
     unsigned        ngroups;
     unsigned        cred_flags;   // CRED_* (abi/cred_abi.h), with SPAWN_CREDS
     unsigned        session;      // with SPAWN_CREDS: the login session (abi/cred_abi.h); 0 keeps the caller's
+    // Signals (bit N = signal N) the child starts at SIG_DFL although we
+    // ignore them; every other ignored one it ignores too (SPAWN_SIGDEFAULT).
+    unsigned        sigdefault;
 };
 
 // The -1s that a zeroed struct would get wrong. Call it, then override.

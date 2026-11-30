@@ -380,7 +380,11 @@ static int subshell_fork(struct tosh *sh, int pgid, int foreground) {
         sh->subshell = 1;
         // What the interactive shell ignores or catches, a subshell
         // leaves at the default, so Ctrl-C ends it along with its job.
-        sig_default(SIGINT);
+        // A signal ignored for any other reason stays ignored -- `&`
+        // below a subshell is one.
+        for (int s = 1; s < 32; s++)
+            if (sh->spawn_sigdefault & (1u << s)) sig_default(s);
+        sh->spawn_sigdefault = 0;
         sig_default(SIGCHLD);
         sig_default(SIGWINCH);
         tosh_jobs_clear();
@@ -459,6 +463,13 @@ static int report_spawn_failure(struct tosh *sh, const char *what,
 
 static int run_external(struct tosh *sh, const char *path, const char **argv,
                         const char *label, int background) {
+    // A forked `&` job's lone command takes the job's place (fork, then
+    // exec, as POSIX shells run one), keeping its ignored SIGINT and
+    // /dev/null. A file exec refuses -- a script with no `#!` -- spawns.
+    if (sh->exec_in_place) {
+        sh->exec_in_place = 0;
+        execve(path, (char *const *)argv, environ);
+    }
 
     // **THE CHILD INHERITS THIS SHELL'S fd 1, ALWAYS.** It used to be
     // captured through a pipe and re-emitted through `sh->out`, because
@@ -492,6 +503,7 @@ static int run_external(struct tosh *sh, const char *path, const char **argv,
     o.env = environ;
     o.pgid = sh->subshell ? 0 : PGID_NEW;   // a subshell's job is its group
     o.flags = background || sh->subshell ? 0 : SPAWN_FOREGROUND;
+    o.sigdefault = sh->spawn_sigdefault;
     int argc_n = 0;
     while (argv[argc_n]) argc_n++;
     int pid = spawn_or_script(path, (const char *const *)argv, argc_n, &o);
@@ -1276,6 +1288,7 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
         // has already put in front or behind.
         o.pgid = sh->subshell ? 0 : job_pgid > 0 ? job_pgid : PGID_NEW;
         o.flags = job_pgid > 0 || background || sh->subshell ? 0 : SPAWN_FOREGROUND;
+        o.sigdefault = sh->spawn_sigdefault;
         st[i].pid = spawn_or_script(path, argv, argc, &o);
         int spawn_err = sys_errno();
         env_pop(sv, st[i].assign.n);
@@ -1685,10 +1698,33 @@ static int run_and_or(struct tosh *sh, int first, int last, int background) {
 // `a && b &`: the whole and-or list in ONE background subshell -- POSIX,
 // and the only reading in which `&` means what it says. One job, so
 // `fg` and Ctrl-Z move all of it.
+//
+// **EVERY `&` INSIDE A SUBSHELL COMES HERE TOO**, where job control is
+// off: the job stays in the subshell's group, which may be in front of
+// the terminal, so POSIX has it ignore SIGINT and read /dev/null --
+// or Ctrl-C would end it with the foreground job and it would take the
+// keys. Ignoring is enough: spawns pass an ignored signal on. A `<` on
+// the command still wins, applied after this. (SIGQUIT cannot be
+// ignored here, abi/signal_abi.h.)
 static int run_background_list(struct tosh *sh, int first, int last) {
+    int async_nojc = sh->subshell;
     int pid = subshell_fork(sh, 0, 0);
     if (pid < 0) return TOSH_ST_ERROR;
-    if (pid == 0) subshell_exit(sh, run_and_or(sh, first, last, 0));
+    if (pid == 0) {
+        if (async_nojc) {
+            int simple = 1;
+            for (int i = first; i < last; i = next_tok(sh, i)) {
+                int k = sh->toks[i].kind;
+                if (k == T_AND || k == T_OR || k == T_PIPE || k == T_LPAREN) simple = 0;
+            }
+            sh->exec_in_place = simple;
+            struct k_sigaction ign = { .handler = SIG_IGN };
+            sys_sigaction(SIGINT, &ign, 0);
+            int nul = sys_open("/dev/null", 0);
+            if (nul >= 0 && nul != 0) { sys_dup2(nul, 0); sys_close(nul); }
+        }
+        subshell_exit(sh, run_and_or(sh, first, last, 0));
+    }
     char *label = make_label(sh, first, last, 1);
     job_backgrounded(sh, pid, &pid, 1, label ? label : "");
     announce_bg(sh);
@@ -1707,7 +1743,7 @@ static int run_list(struct tosh *sh, int first, int last) {
         int end = find_op(sh, i, last, T_SEMI, T_AMP);
         int background = end < last && sh->toks[end].kind == T_AMP;
         if (end > i) {
-            if (background && find_op(sh, i, end, T_AND, T_OR) < end) {
+            if (background && (sh->subshell || find_op(sh, i, end, T_AND, T_OR) < end)) {
                 code = run_background_list(sh, i, end);
                 sh->last_status = code;
             } else {

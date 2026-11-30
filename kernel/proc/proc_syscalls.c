@@ -934,10 +934,13 @@ int sys_spawn(struct syscall_ctx *c) {
             spawn_rc = cr_arm;
         else if (stop_arm < 0)
             spawn_rc = stop_arm;
-        else
+        else {
+            scheduler_set_spawn_sigdefault((msg.flags & SPAWN_SIGDEFAULT) ? msg.sigdefault : 0);
             pid = scheduler_spawn_group(a.path, a.args, a.args_len, stdout_desc,
                                         stdin_desc, stderr_desc, a.env, msg.pgid,
                                         c->pml4);
+            scheduler_set_spawn_sigdefault(0);
+        }
         strace_disarm();
         sandbox_disarm();
         cred_disarm();

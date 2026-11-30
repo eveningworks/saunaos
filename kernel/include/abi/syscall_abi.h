@@ -988,6 +988,10 @@ struct spawn_msg {
     // Not read without the flag -- a caller built before the field has no
     // such bytes -- and the child stays in its spawner's.
     uint32_t session;
+    // With SPAWN_SIGDEFAULT: a mask of signals (bit N = signal N) the
+    // child starts at SIG_DFL even if this process ignores them. Not read
+    // without the flag.
+    uint32_t sigdefault;
 };
 
 // The child is TRACED: every syscall it makes is written as records into
@@ -1101,11 +1105,19 @@ struct spawn_msg {
 // so `sudo runuser` from a desktop does not leave the desktop's.
 #define SPAWN_SESSION 4096
 
+// A SPAWNED CHILD KEEPS WHAT ITS SPAWNER IGNORES, as across exec() and
+// posix_spawn(); a caught signal starts at its default. This flag resets
+// `sigdefault`'s signals too -- POSIX_SPAWN_SETSIGDEF -- which is how an
+// interactive shell ignoring SIGINT for itself still gives its jobs a
+// Ctrl-C. Without the flag nothing is reset.
+#define SPAWN_SIGDEFAULT 8192
+
 // Every flag this kernel knows. Anything outside it is -EINVAL.
 #define SPAWN_FLAGS_ALL (SPAWN_TRACE | SPAWN_FOREGROUND | SPAWN_ARGV | SPAWN_SETSID | \
                          SPAWN_STDERR | SPAWN_DETACH | SPAWN_TRACE_RING | \
                          SPAWN_TRACE_FOLLOW | SPAWN_SANDBOX | SPAWN_STOPPED | \
-                         SPAWN_CREDS | SPAWN_ELEVATED | SPAWN_SESSION)
+                         SPAWN_CREDS | SPAWN_ELEVATED | SPAWN_SESSION | \
+                         SPAWN_SIGDEFAULT)
 
 #define SYS_WNOHANG 1
 
