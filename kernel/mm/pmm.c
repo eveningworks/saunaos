@@ -247,13 +247,16 @@ static uint64_t reserve_policy(uint64_t dma32_total, uint64_t high_total) {
 }
 
 uint64_t pmm_dma32_reserve_frames(void) { return dma32_reserve; }
+uint64_t pmm_dma32_reserve_policy_frames(void) {
+    return reserve_policy(zone_total[0], zone_total[1]);
+}
 
 // min_free_kbytes = sqrt(16 x RAM in KiB), clamped to [128 KiB, 64 MiB]:
 // ~1.4 MiB on 128 MiB, ~5.7 MiB on 2 GiB, ~11 MiB on 8 GiB.
 static uint64_t user_reserve_policy(uint64_t total_frames) {
     uint64_t kib = total_frames * (FRAME_SIZE / 1024) * 16;
     uint64_t r = 0;
-    while ((r + 1) * (r + 1) <= kib) r++;   // once, at boot: r < 64 Ki
+    while ((r + 1) * (r + 1) <= kib) r++;   // boot and `auto` only: r < 64 Ki
     uint64_t frames = r / (FRAME_SIZE / 1024);
     if (frames < 32) frames = 32;
     if (frames > 16384) frames = 16384;
@@ -261,6 +264,9 @@ static uint64_t user_reserve_policy(uint64_t total_frames) {
 }
 
 uint64_t pmm_user_reserve_frames(void) { return user_reserve; }
+uint64_t pmm_user_reserve_policy_frames(void) {
+    return user_reserve_policy(zone_total[0] + zone_total[1]);
+}
 void pmm_set_user_reserve_frames(uint64_t frames) { user_reserve = frames; }
 uint64_t pmm_user_refusals(void) { return user_refusals; }
 void pmm_set_dma32_reserve_frames(uint64_t frames) { dma32_reserve = frames; }

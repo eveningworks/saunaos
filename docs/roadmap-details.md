@@ -4128,7 +4128,8 @@ sixteenth of DMA32, clamped to [16 MiB, 128 MiB] -- which a caller that
 NAMED DMA32 ignores. Linux's equivalent is `lowmem_reserve_ratio`. It is
 zero on a machine with no high zone, which is why the `mm` check for it
 runs on the ORDINARY 256 MiB boot and skips at 8 GiB: enforcement only
-fires when the fallback runs at all.
+fires when the fallback runs at all. The floor is a runtime tunable,
+`kernel.dma32_reserve_kb` (2026-11-30).
 
 **Stage 4 -- MMIO. BUILT 2026-09-02, not as planned.** The refusals in
 virtio-pci, xHCI and AHCI are gone, but the mapper is `ioremap`, not an

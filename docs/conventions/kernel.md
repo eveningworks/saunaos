@@ -702,7 +702,8 @@ this the obvious way), not from how much history it accumulated.
   a sixteenth of DMA32 clamped to [16 MiB, 128 MiB], zero on a machine
   with no high zone, and a caller that NAMED `DMA32` ignores it
   (Linux's `lowmem_reserve_ratio`); `meminfo` prints it beside what is
-  left below 4 GiB. And **the checks that prove any of it SKIP on the
+  left below 4 GiB, and `kernel.dma32_reserve_kb` sets it at runtime
+  (`auto` = the policy; the user reserve is `kernel.min_free_kb`). And **the checks that prove any of it SKIP on the
   ordinary boot**: the `mm` and `paging` above-4-GiB tests need
   `ktest_run.py --mem 8192`, which is what `tools/tests/sweep/highmem_test.py` runs
   and refuses to count as passed if they skipped -- with the DMA32

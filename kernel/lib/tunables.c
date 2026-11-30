@@ -1,16 +1,16 @@
 // The kernel's runtime tunables.
 //
 // A tunable is a SETTING whose `apply` writes a live kernel variable
-// (docs/settings-and-queries.md's vocabulary), and these three
-// deliberately do NOT survive a reboot: they declare
+// (docs/settings-and-queries.md's vocabulary), and these deliberately
+// do NOT survive a reboot (bar kernel.usb.recover): they declare
 // CONFIG_PATH_RUNTIME as their file, which puts them in the `kernel`
 // namespace with nothing to persist. `kernel.heap_debug` reads the way
 // sysctl's `kernel.printk` does, and for the same reason -- these are
 // machine knobs, not preferences.
 //
 // WHY THEY ARE HERE AND NOT IN THEIR SUBSYSTEMS, which is the usual
-// rule for a provider. Each of these is three lines over an API that
-// already exists (heap.h, ata.h, scheduler.h) and none needs anything
+// rule for a provider. Each of these is a few lines over an API that
+// already exists (heap.h, ata.h, scheduler.h, pmm.h...) and none needs anything
 // private to its subsystem -- putting them beside the code they poke
 // would mean heap.c, ata.c and scheduler.c each growing a settings
 // dependency to gain nothing. If a tunable ever needs a subsystem's
@@ -45,6 +45,7 @@
 #include "panic_store.h"   // panic_store_clear() -- kernel.panic_record
 #include "block_cache.h"   // bcache_drop() -- kernel.drop_caches
 #include "oom.h"           // oom_set_kill_allocating() -- kernel.oom_kill_allocating_task
+#include "pmm.h"           // the two floors -- kernel.dma32_reserve_kb, kernel.min_free_kb
 
 #define TUNABLE_CATEGORY "Kernel"
 
@@ -663,6 +664,88 @@ static const struct setting oom_alloc_setting = {
     .apply = oom_alloc_apply,
 };
 
+// ---- kernel.dma32_reserve_kb / kernel.min_free_kb ---------------------
+//
+// pmm's two floors (api/pmm.h) -- Linux's lowmem_reserve_ratio and
+// min_free_kbytes -- as the KiB in force, so the value reads back as
+// meminfo's row. `auto` puts the boot policy back. Runtime only: a floor
+// wrong for the machine must not outlive a restart.
+
+// `auto`, or whole frames in KiB up to `max_frames` -- a figure that is
+// not a whole number of frames is refused, so what was set reads back.
+static int parse_floor_kb(const char *v, uint64_t policy, uint64_t max_frames,
+                          uint64_t *frames) {
+    if (v && k_strcmp(v, "auto") == 0) { *frames = policy; return 1; }
+    const uint64_t per = pmm_frame_size() / 1024;
+    uint64_t kib;
+    if (!k_parse_u64(v, &kib) || kib % per || kib / per > max_frames) return 0;
+    *frames = kib / per;
+    return 1;
+}
+
+static void dma32_reserve_get(char *out, uint32_t cap) {
+    k_snprintf(out, cap, "%llu",
+               (unsigned long long)(pmm_dma32_reserve_frames() * (pmm_frame_size() / 1024)));
+}
+
+// At most half of DMA32, the policy's own ceiling: past it the floor
+// stops being a reserve and becomes most of the zone.
+static uint64_t dma32_reserve_ceiling(void) {
+    // No high zone: nothing falls back FROM, so any floor would only
+    // throttle every allocation -- 0 is the one value, as the policy says.
+    if (pmm_zone_total_frames(PMM_ZONE_ANY) == 0) return 0;
+    return pmm_zone_total_frames(PMM_ZONE_DMA32) / 2;
+}
+
+static int dma32_reserve_apply(const char *value) {
+    uint64_t frames;
+    if (!parse_floor_kb(value, pmm_dma32_reserve_policy_frames(),
+                        dma32_reserve_ceiling(), &frames))
+        return SETTING_INVALID;
+    pmm_set_dma32_reserve_frames(frames);
+    return SETTING_SAVED;
+}
+
+static const struct setting dma32_reserve_setting = {
+    .name = "dma32_reserve_kb",
+    .label = "DMA32 reserve (KiB)",
+    .type = SETTING_TYPE_STRING,
+    .file = CONFIG_PATH_RUNTIME,
+    .category = TUNABLE_CATEGORY,
+    .group = "Memory",
+    .get = dma32_reserve_get,
+    .apply = dma32_reserve_apply,
+};
+
+static void min_free_get(char *out, uint32_t cap) {
+    k_snprintf(out, cap, "%llu",
+               (unsigned long long)(pmm_user_reserve_frames() * (pmm_frame_size() / 1024)));
+}
+
+// At most half of all memory: a larger floor would refuse user pages on
+// an idle machine and hand every fault to the OOM killer. Loose on
+// purpose, as min_free_kbytes is -- a floor above what is free NOW does
+// the same until something exits.
+static int min_free_apply(const char *value) {
+    uint64_t frames;
+    if (!parse_floor_kb(value, pmm_user_reserve_policy_frames(),
+                        pmm_total_frames() / 2, &frames))
+        return SETTING_INVALID;
+    pmm_set_user_reserve_frames(frames);
+    return SETTING_SAVED;
+}
+
+static const struct setting min_free_setting = {
+    .name = "min_free_kb",
+    .label = "Kept from user pages (KiB)",
+    .type = SETTING_TYPE_STRING,
+    .file = CONFIG_PATH_RUNTIME,
+    .category = TUNABLE_CATEGORY,
+    .group = "Memory",
+    .get = min_free_get,
+    .apply = min_free_apply,
+};
+
 // ---- kernel.timeslice_ms ----------------------------------------------
 //
 // How long a process runs before the scheduler rotates, when something
@@ -996,6 +1079,8 @@ void tunables_register(void) {
     setting_register(&intel_cycle_setting);
     setting_register(&heap_debug_setting);
     setting_register(&oom_alloc_setting);
+    setting_register(&dma32_reserve_setting);
+    setting_register(&min_free_setting);
     setting_register(&hda_tone_setting);
     setting_register(&usb_reset_setting);
     setting_register(&usb_replug_setting);

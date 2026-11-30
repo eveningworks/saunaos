@@ -234,8 +234,14 @@ its PFN database is flat and a driver asks for below-4GB memory
 explicitly through `MmAllocateContiguousMemorySpecifyCache`, which is
 the same bargain reached from the other side.
 
-The value is SETTABLE (`pmm_set_dma32_reserve_frames()`), which is what
-makes the refusal testable: enforcement only fires when the fallback
+The value is SETTABLE (`pmm_set_dma32_reserve_frames()`), and since
+2026-11-30 a runtime tunable, `kernel.dma32_reserve_kb` -- KiB rather
+than Linux's ratio, because the clamp means a ratio set is not the floor
+you get, and a figure in KiB reads back as `meminfo`'s row. `auto` puts
+the policy back; nothing persists, so a wrong floor dies with the boot.
+With no high zone only 0 is accepted, for the reason the policy is 0.
+The user reserve got the same knob, `kernel.min_free_kb`. Settable is
+also what makes the refusal testable: enforcement only fires when the fallback
 runs, and a machine with a high zone almost never runs it. The `mm`
 KTEST jams the floor to four frames below what is free and requires the
 next `ANY` request to be refused while the same request naming `DMA32`

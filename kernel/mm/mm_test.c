@@ -16,6 +16,9 @@
 #include "syscall_abi.h"  // SYS_PROT_*
 #include "klimit.h"
 #include "klog.h"
+#include "setting.h"      // the floors' tunables
+#include "kfmt.h"
+#include "string.h"
 
 KTEST("mm", "pmm contiguous alloc/free (legacy selftest)") {
     KTEST_ASSERT(pmm_selftest() == 1);
@@ -334,6 +337,59 @@ KTEST("mm", "a user frame stops at the user reserve, a kernel one does not") {
     KTEST_ASSERT(refusals1 == refusals0 + 1);
     KTEST_ASSERT(kern != 0);              // the kernel may dip below it
     KTEST_ASSERT(after != 0);             // restoring the policy undoes it
+}
+
+// The floors as TUNABLES, read back through pmm rather than through the
+// setting's own get(): a value set is the floor in force, `auto` is the
+// boot value again, and a figure that is not whole frames or is past the
+// ceiling is refused with the floor left where it was.
+static void floor_tunable_case(struct ktest_ctx *ctx, const char *name, uint64_t (*now)(void),
+                               uint64_t (*policy)(void), void (*set)(uint64_t),
+                               uint64_t ceiling_frames) {
+    const uint64_t per = pmm_frame_size() / 1024;
+    uint64_t saved = now();
+    // A value that differs from what is in force where the ceiling
+    // allows one (with no high zone the DMA32 ceiling is 0).
+    uint64_t want = saved < ceiling_frames ? saved + 1 : (saved ? saved - 1 : 0);
+    char value[32], got[32], odd[32], huge[32];
+    k_snprintf(value, sizeof value, "%llu", (unsigned long long)(want * per));
+    k_snprintf(odd, sizeof odd, "%llu", (unsigned long long)(want * per + 1));
+    k_snprintf(huge, sizeof huge, "%llu", (unsigned long long)((ceiling_frames + 1) * per));
+
+    enum setting_result r_set = setting_set(name, value);
+    uint64_t in_force = now();
+    int read_ok = setting_get(name, got, sizeof got);
+    enum setting_result r_odd = setting_set(name, odd);
+    enum setting_result r_huge = setting_set(name, huge);
+    enum setting_result r_word = setting_set(name, "lots");
+    uint64_t after_refusals = now();
+    enum setting_result r_auto = setting_set(name, "auto");
+    uint64_t back = now();
+    set(saved);
+
+    KTEST_ASSERT_EQ(r_set, SETTING_SAVED);
+    KTEST_ASSERT_EQ(in_force, want);
+    KTEST_ASSERT(read_ok && k_strcmp(got, value) == 0);
+    KTEST_ASSERT_EQ(r_odd, SETTING_INVALID);   // not a whole frame
+    KTEST_ASSERT_EQ(r_huge, SETTING_INVALID);  // past the ceiling
+    KTEST_ASSERT_EQ(r_word, SETTING_INVALID);
+    KTEST_ASSERT_EQ(after_refusals, want);     // refusals changed nothing
+    KTEST_ASSERT_EQ(r_auto, SETTING_SAVED);
+    KTEST_ASSERT_EQ(back, policy());           // auto == the boot policy
+}
+
+KTEST("mm", "kernel.dma32_reserve_kb sets the DMA32 floor, auto restores it") {
+    uint64_t ceiling = pmm_zone_total_frames(PMM_ZONE_ANY)
+                     ? pmm_zone_total_frames(PMM_ZONE_DMA32) / 2 : 0;
+    floor_tunable_case(ctx, "kernel.dma32_reserve_kb", pmm_dma32_reserve_frames,
+                       pmm_dma32_reserve_policy_frames, pmm_set_dma32_reserve_frames,
+                       ceiling);
+}
+
+KTEST("mm", "kernel.min_free_kb sets the user reserve, auto restores it") {
+    floor_tunable_case(ctx, "kernel.min_free_kb", pmm_user_reserve_frames,
+                       pmm_user_reserve_policy_frames, pmm_set_user_reserve_frames,
+                       pmm_total_frames() / 2);
 }
 
 KTEST("mm", "heap alloc/free/coalesce (legacy selftest)") {

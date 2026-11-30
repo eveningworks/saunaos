@@ -48,10 +48,12 @@ uint64_t pmm_alloc_frame(enum pmm_zone zone);
 uint64_t pmm_alloc_user_frame(void);
 
 // The reserve itself, set at pmm_init() from Linux's min_free_kbytes
-// formula (sqrt(16 x RAM in KiB) KiB, clamped), and settable for a test
-// that wants to reach it quickly. `refusals` counts every
+// formula (sqrt(16 x RAM in KiB) KiB, clamped) -- what `_policy_`
+// recomputes -- and settable: `kernel.min_free_kb` at runtime, or a
+// test that wants to reach it quickly. `refusals` counts every
 // pmm_alloc_user_frame() that said no, since boot.
 uint64_t pmm_user_reserve_frames(void);
+uint64_t pmm_user_reserve_policy_frames(void);
 void pmm_set_user_reserve_frames(uint64_t frames);
 uint64_t pmm_user_refusals(void);
 // Frames pmm_alloc_user_frame() could still hand out before refusing.
@@ -120,9 +122,12 @@ void pmm_free_contiguous(uint64_t phys_addr, uint64_t count);
 // above 4 GiB, where there is nothing to fall back from.
 //
 // Settable so the floor is a knob rather than a constant -- Linux's
-// equivalent, lowmem_reserve_ratio, is a sysctl. pmm_init() sets the
-// policy value; the `mm` KTEST drives it to prove the refusal fires.
+// equivalent, lowmem_reserve_ratio, is a sysctl, and this one is
+// `kernel.dma32_reserve_kb`. pmm_init() sets the policy value, which
+// `_policy_` recomputes; the `mm` KTEST drives it to prove the refusal
+// fires.
 uint64_t pmm_dma32_reserve_frames(void);
+uint64_t pmm_dma32_reserve_policy_frames(void);
 void pmm_set_dma32_reserve_frames(uint64_t frames);
 
 // For an auditor comparing page tables against the allocator (see

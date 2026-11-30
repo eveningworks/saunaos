@@ -180,7 +180,7 @@ is the bookkeeping that makes any other kind of mapping possible.
 - [x] ~~Stage 3: user pages, mmap fault-ins and window buffers take frames from ANY~~ DONE 2026-09-02 -- page tables too
 - [x] ~~Stage 4: lift the "above 4 GiB" refusals in virtio-pci, xHCI and AHCI~~ DONE 2026-09-02 -- `paging_map_device()` is an ioremap
 - [x] ~~Stage 5: a test that consumes past 4 GiB, and About reading usable == installed~~ DONE 2026-09-02 -- `highmem_consume.py`
-- [ ] Expose the DMA32 reserve as a `kernel.` tunable, the way `vm.lowmem_reserve_ratio` is a sysctl
+- [x] ~~Expose the DMA32 reserve as a `kernel.` tunable~~ DONE 2026-11-30 -- `kernel.dma32_reserve_kb`, `kernel.min_free_kb` too
 
 ### Returning memory to a hypervisor
 **Needs:** nothing -- free page reporting built 2026-10-22.
