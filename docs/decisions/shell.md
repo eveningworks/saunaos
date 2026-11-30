@@ -1606,3 +1606,46 @@ pure-program pipeline behind `&` gains nothing from a copy of the shell.
 A builtin behind `&` follows POSIX -- it runs and changes nothing here
 (`cd /tmp &`) -- rather than being refused as a likely typo: every
 other shell gives that answer.
+
+## A spawn keeps what its spawner ignores, and an interactive shell says which to reset
+
+POSIX has `&` with job control off -- inside a subshell -- start the
+command with SIGINT and SIGQUIT ignored and stdin on `/dev/null`: the job
+shares the foreground group, so Ctrl-C would otherwise end it with the
+foreground job and it would read the keys. A forking shell sets SIG_IGN
+in the child and execs, and exec keeps an ignored signal. This kernel's
+spawn reset every disposition, so tosh had no way to hand the ignore on.
+
+Chosen 2026-11-30: **`SYS_SPAWN` keeps the spawner's SIG_IGN dispositions**,
+as exec and `posix_spawn()` do on Linux (and as Windows passes
+`CREATE_NEW_PROCESS_GROUP`'s disabled Ctrl+C to grandchildren), and
+`SPAWN_SIGDEFAULT` names signals to reset instead -- POSIX_SPAWN_SETSIGDEF.
+The interactive tosh, which ignores SIGINT for its own sake, passes
+SIGINT there on every spawn; a subshell passes nothing, so `( (a; b) & )`
+carries the ignore down through any depth with no bookkeeping. libc's
+`posix_spawn()` became right for free: its no-fork path dropped an ignored
+signal, a quiet difference from POSIX.
+
+Declined: a spawn field "start with these ignored" -- smaller, touching
+no other spawner, but a knob no real system has, and it would have left
+`posix_spawn()` wrong. The cost of the POSIX shape is that a program
+ignoring a signal passes it on to whatever it spawns -- Linux's
+behaviour, and the reason Python's `subprocess` grew `restore_signals`.
+SIGQUIT is not ignorable here at all (`abi/signal_abi.h`), so only
+SIGINT's half of POSIX's rule applies.
+
+## Tab completion quotes in the shell's own syntax: a backslash, or the quote already open
+
+A name holding a space, `;&|()<>`, a quote, `$`, a glob character, or a
+leading `#`/`~` cannot be typed bare, and completion used to insert it
+bare -- and split the line at spaces only, so it could not read back a
+word it would have to write escaped. Chosen 2026-11-30, bash's and zsh's
+shape (fish's too): outside quotes each such byte gets a `\`
+(`My\ Documents/`); after an opening `'` or `"` the word continues inside
+that quote and the quote is closed after the one complete file. PowerShell
+and cmd.exe wrap the whole word in quotes instead, which reads badly
+when the path goes on past a folder and when half the word was typed
+bare. The engine reads the line with POSIX's rules (operators end a word
+and start a command; a word after `<`/`>` is a file) only when the
+ring's env sets `shell_syntax` -- tosh and dash -- since the rescue shell
+has no quoting to escape with.
