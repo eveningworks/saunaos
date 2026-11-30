@@ -1282,6 +1282,23 @@ one helper, `sched_class_reset()`, at all three sites, and `prio_test`
 covers the reuse through a real spawn, since only a real spawn reuses a
 slot.
 
+## A DRIVER ASKS THE PARK WHETHER IT MAY SLEEP, NEVER `isr_in_progress()`
+
+**`isr_in_progress()` IS TRUE INSIDE EVERY SYSCALL**: one enters
+`isr_dispatch()` as vector 128, which raises `isr_depth`. A device wait
+that tests it before trying to park never sleeps from a syscall, and
+the poll runs holding the kernel lock -- under `smp=run` every other
+core's syscalls queue behind it. `nvme.c` did this until 2026-11-30: on
+the X99, a `stat` on ramfs `/tmp` waited up to 9 ms behind each NVMe
+flush, and only kernel threads ever slept on the disk. So a wait calls
+`scheduler_block_kernel_until()` FIRST -- it returns 0 for a caller
+with nowhere to park (no slot, the preemption guard up) -- and only
+then may `isr_in_progress()` choose between polling and `hlt`, as
+`ahci.c`'s `wait_command()` and `ata.c`'s `wait_dma_irq()` do. **A wait
+that polls still completes every I/O**, so nothing goes red: the
+evidence is `delay_test`'s disk check (the caller's `delay_disk_ns`),
+which `nvme_test.py` runs on an NVMe guest.
+
 ## A BOUNDED WAIT USES A DEADLINE WHERE THE CLOCK ADVANCES WITH INTERRUPTS OFF, AND A POLL COUNT WHERE IT DOES NOT
 
 **A POLL COUNT IS NOT A TIMEOUT.** `XHCI_POLL_BACKSTOP` spins take

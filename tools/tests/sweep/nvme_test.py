@@ -29,6 +29,10 @@ THE CHECKS, and what a broken version would still pass
      asserted too -- without it, the shrink passes vacuously.
   5. No command timed out, no controller failure, and no misaligned
      transfer was logged.
+  6. A SYSCALL's wait on the disk sleeps: delay_test's disk check, which
+     is 0 when the wait polls. Its KTESTs cannot see this -- a KTEST runs
+     outside any syscall -- and a polled wait still completes every I/O,
+     holding the kernel lock from every other core while it does.
 
     python3 tools/tests/sweep/nvme_test.py
     echo $?
@@ -51,6 +55,7 @@ ROOT = os.path.dirname(HERE)
 from qmp_test import guarded_boot_args  # noqa: E402
 from multidisk_test import Result, connect, kill  # noqa: E402
 from harness import copy_disk  # noqa: E402
+from vm import parse_framed  # noqa: E402
 
 NS2_MB = 1024
 PAYLOAD = "/bin/ls"
@@ -80,7 +85,9 @@ def sum_of(sh, path):
     out = sh.run(f"sum {path}")
     for line in out.splitlines():
         parts = line.split()
-        if parts and path in line and parts[0].isalnum() and parts[0] != "sum":
+        # Not the console's echo of the command: `sh sum PATH` names the
+        # path too, and its "sh" once made every sum match every other.
+        if parts and path in line and parts[0].isalnum() and parts[0] not in ("sum", "sh"):
             return parts[0]
     return None
 
@@ -136,6 +143,22 @@ def main():
         with open(os.path.join(ROOT, "kernel", "drivers", "nvme_test.c")) as f:
             want = f.read().count('KTEST("nvme"')
         res.check(f"every nvme KTEST ran ({want})", f"{want} run" in kt, kt[-200:])
+
+        # The test's own verdict file, polled until its last line says how
+        # it ended. Read as ONE FRAME (`readfile`): `cat` through the
+        # console tears lines (usertest_run.py's read_verdict()).
+        sh.run("spawn /tests/delay_test")
+        dt, until, done = "", time.time() + 120, False
+        while not done and time.time() < until:
+            raw = sh.verb("readfile /tmp/delay_test.out")
+            dt = parse_framed(raw) or ""
+            done = "delay_test: all checks passed" in dt or "delay_test: FAILED" in dt
+            if not done:
+                time.sleep(0.5)  # sleep-ok: paces a poll on the verdict file, the artifact it waits on
+        res.check("delay_test finished", done, dt[-300:] or "no verdict file in 120 s")
+        disk = next((ln for ln in dt.splitlines() if " disk: " in ln), "no disk line")
+        res.check("a syscall's wait on the NVMe disk sleeps (delay_test)",
+                  done and "ok" in disk.split(" disk: ")[0], disk)
 
         sh.run(f"cp {PAYLOAD} /nvme_probe")
         sums["orig"] = sum_of(sh, PAYLOAD)

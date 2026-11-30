@@ -29,7 +29,6 @@
 #include "paging.h"
 #include "pmm.h"
 #include "irq.h"
-#include "idt.h"
 #include "kmutex.h"
 #include "scheduler.h"
 #include "clocksource.h"
@@ -247,9 +246,15 @@ static int all_done(const struct nvme_queue *q, int n) {
 // Waits for command ids 0 .. n-1 on `q`. A scheduled caller with an
 // interrupt SLEEPS until the handler wakes it; anything else polls the
 // completion queue. 1 when all are done, 0 on a timeout.
+//
+// **THE PARK DECIDES WHO MAY SLEEP, NOT isr_in_progress()**, which is
+// true inside EVERY syscall (one enters isr_dispatch() as vector 128).
+// Gating on it made every syscall's wait poll holding the kernel lock,
+// stalling all other cores' syscalls for a flush at a time; ahci.c's
+// sleep_command() has the same shape.
 static int wait_for(struct nvme_queue *q, int n) {
     uint64_t deadline = clocksource_now_ns() + TIMEOUT_NS;
-    if ((g_irq || g_msi_vector) && !isr_in_progress()) {
+    if (__atomic_load_n(&g_irq, __ATOMIC_ACQUIRE) || g_msi_vector) {
         for (;;) {
             scheduler_wait_arm(&g_chan);
             reap(q);

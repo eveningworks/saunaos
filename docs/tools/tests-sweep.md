@@ -1873,6 +1873,12 @@ report is ON only after `enter_gui()`").
   proves MSI-X delivers: a dead vector fails no read, because a
   sleeping waiter wakes at its deadline and reaps anyway. The control
   that turned it red was a handler that never counted.
+  `delay_test`, spawned on the NVMe root, proves a SYSCALL's wait
+  sleeps rather than polling under the kernel lock (its disk check: the
+  caller's `delay_disk_ns` grew); red with `nvme.c`'s old
+  `isr_in_progress()` gate put back. Its `sum` once matched the
+  console's echo of the command (`sh`), so every copy compared `sh` to
+  `sh`; it skips the echo now.
 - **`bigdisk_test.py`** -- a **sparse 2200 GiB disk past 2 TiB**,
   attached as a second disk on virtio-blk, AHCI and NVMe in turn beside
   the IDE root (pinned with `root=ata0p3` via `add_boot_word()`; the

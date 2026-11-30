@@ -360,15 +360,18 @@ Each ships on its own, and each is measured on
     What is left is the op's work before its commit, under the lock.
   - **5d -- the evidence. TAKEN 2026-11-11 on the ASUS and under KVM,
     and 2026-11-30 on the X99 (Samsung SM961 NVMe) in place of the
-    Lenovo.** The X99, same probe, 3 runs: `batched` (20 GiB load -- NVMe
-    finishes a smaller RND4K-write inside the 6 s probe) average 61-67 us,
-    p99 1.4-1.5 ms, worst 3.5-5.0 ms, the ASUS's shape. `strict` under the
-    default `smp=run` averaged 0.5-1.3 ms with a 12 ms worst -- but a
-    `stat` on ramfs `/tmp` stalled as long, and under `smp=park` the same
-    run waits 1 us average and 0.6 ms worst on `/etc` (3 us on `/tmp`). So
-    the volume lock is not what waits; the KERNEL lock under SMP is
-    (`docs/bugs.md`, the strict-write entry). The ASUS figures below
-    predate `smp=run` as the default. The soak:
+    Lenovo.** The X99, same probe: `strict` (1 GiB load, 3 runs) average
+    1-22 us, p99 8-37 us, worst 58 us-1.0 ms; `batched` (20 GiB -- NVMe
+    finishes a smaller RND4K-write inside the 6 s probe; 2 runs) average
+    137-141 us, p99 1.9 ms, worst 5.4-5.5 ms, the ASUS's shape. **What it
+    found first**: under `smp=run` every NVMe wait from a syscall POLLED
+    holding the kernel lock -- `nvme.c` asked `isr_in_progress()`, true in
+    every syscall, before trying to park -- so a `stat` on ramfs `/tmp`
+    stalled up to 9 ms and `strict` on `/etc` averaged 0.5-1.3 ms (12 ms
+    worst), while `smp=park` was clean. Parking costs `batched`
+    RND4K-write some throughput there (205 -> 177 MB/s; its stat average
+    was 61-67 us while it polled). The ASUS figures below predate
+    `smp=run` as the default. The soak:
     `kvm_soak.py -n 10` at d73b7065 passed 10 rounds in 10, and the same
     tree with `mount_lock()`/`_unlock()`/`_trylock()` made no-ops went red
     2 rounds in 10 (System Settings never reporting its layout, one round
