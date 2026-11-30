@@ -581,7 +581,7 @@ python3 tools/dev/remote.py --host <ip> exec \
 ```
 
 `fslat: during RND4K-write held no` (exit 1) means the probe outlived
-the phase: raise `--size` (diskbench's random profiles move 1/8 of it).
+the phase: raise `--size` (diskbench's random profiles move 1/8 of it). An NVMe disk needs far more: under `batched` the X99's SM961 finished a 1 GiB RND4K-write in 4.8 s, so its runs use `--size 20G`.
 `fslat: calls N avg-us A p99-us P max-us M` is the stat() wait beside
 the load; run the same line with no load for the quiet figure, and
 compare arms, never absolutes. `stalls reset` before and `stalls` after

@@ -10,8 +10,9 @@ other at all?**
 **Status (2026-09-24): stages 0-2, 3a, 3b and 4a are BUILT; 4b was
 built, measured and DROPPED. What is left is stage 5 -- journal commits
 off the volume lock -- planned in four parts (5a-5d); 5a, 5b, 5c-1 and 5c-2 BUILT,
-and 5d's evidence taken on the ASUS and under KVM (2026-11-11) -- the Lenovo's
-run is what is left. Each entry below says what it did and what it measured.**
+and 5d's evidence taken on the ASUS and under KVM (2026-11-11) and on the
+X99's NVMe (2026-11-30): stage 5 is DONE. Each entry below says what it did
+and what it measured.**
 
 ## Why, in one measurement
 
@@ -357,8 +358,17 @@ Each ships on its own, and each is measured on
     average 4.8-4.9 ms -> 79-118 us, p99 4.7-4.9 ms, worst 8.1, 8.1 and
     34 ms against 5c-1's 8.2-8.5 ms with one run in three at 135-165 ms.
     What is left is the op's work before its commit, under the lock.
-  - **5d -- the evidence. TAKEN 2026-11-11 on the ASUS and under KVM;
-    the Lenovo was off the network and its run is left.** The soak:
+  - **5d -- the evidence. TAKEN 2026-11-11 on the ASUS and under KVM,
+    and 2026-11-30 on the X99 (Samsung SM961 NVMe) in place of the
+    Lenovo.** The X99, same probe, 3 runs: `batched` (20 GiB load -- NVMe
+    finishes a smaller RND4K-write inside the 6 s probe) average 61-67 us,
+    p99 1.4-1.5 ms, worst 3.5-5.0 ms, the ASUS's shape. `strict` under the
+    default `smp=run` averaged 0.5-1.3 ms with a 12 ms worst -- but a
+    `stat` on ramfs `/tmp` stalled as long, and under `smp=park` the same
+    run waits 1 us average and 0.6 ms worst on `/etc` (3 us on `/tmp`). So
+    the volume lock is not what waits; the KERNEL lock under SMP is
+    (`docs/bugs.md`, the strict-write entry). The ASUS figures below
+    predate `smp=run` as the default. The soak:
     `kvm_soak.py -n 10` at d73b7065 passed 10 rounds in 10, and the same
     tree with `mount_lock()`/`_unlock()`/`_trylock()` made no-ops went red
     2 rounds in 10 (System Settings never reporting its layout, one round
