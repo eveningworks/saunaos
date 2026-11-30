@@ -267,8 +267,9 @@ control; `tools/tests/manual/kvm_soak.py --cpus N` is the soak
 `virtio-balloon-pci,free-page-reporting=on`; the KTEST machine does NOT,
 so the `virtio-balloon` KTESTs skip in the gate, and
 `tools/tests/sweep/balloon_test.py` is what runs them (with the host's
-`guest-stats` and `mem.host.held`). `vm.py --balloon` opts a guest in, as
-`balloon0` for QOM paths. The oracle is the host: `VmRSS` in
+`guest-stats` and `mem.host.held`, QMP `balloon` and deflate-on-oom).
+`vm.py --balloon` opts a guest in, as `balloon0` for QOM paths;
+`--balloon-oom` adds `deflate-on-oom=on`. The oracle is the host: `VmRSS` in
 `/proc/<qemu pid>/status` while `memtest 400` runs and after it exits
 (back down within ~3 s; a guest without the balloon stays up), and HMP
 `info virtio-queue-status <path> 3` -- the reporting queue's `used_idx`

@@ -307,7 +307,7 @@ Full entries: [`docs/tools/tests-sweep.md`](tools/tests-sweep.md).
 - `audio_loopback_test.py` -- Measure what the G6 actually PLAYS, by recording it back on line in
 - `audio_rate_test.py` -- a card's rate follows what plays, judged
 - `audio_test.py` -- AC97 and the PCM stream, end to end, judged
-- `balloon_test.py` -- virtio-balloon end to end: free page reporting, and the host reading the guest's stats
+- `balloon_test.py` -- virtio-balloon end to end: free page reporting, the host's size requests, and its stats
 - `bigdisk_test.py` -- a disk past 2 TiB, through each 64-bit driver
 - `boot_entry_test.py` -- A one-shot GRUB entry is taken ONCE, and GRUB is what ends it
 - `boot_splash_test.py` -- The boot splash: the logo from the framebuffer's first moment to the

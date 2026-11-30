@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""virtio-balloon end to end: free page reporting, and the host reading the guest's stats.
+"""virtio-balloon end to end: free page reporting, the host's size requests, and its stats.
 
 Every other runner boots without a balloon, so the `virtio-balloon`
 KTESTs SKIP there and a broken driver stays green. This boots one
@@ -13,14 +13,24 @@ things, each from a side the others cannot see:
     `meminfo`'s, free memory close to it, and the tags the kernel has no
     source for (swap, page faults) absent rather than zero;
   - the books: `mem.host.held` (what the host holds now) must drop while
-    a process holds memory and come back once it exits.
+    a process holds memory and come back once it exits;
+  - a size request: QMP `balloon` to half the guest must lend exactly the
+    difference (`query-balloon` agrees), take it OUT of the guest's total
+    (Linux's rule) and the host's `stat-total-memory`, and asking for the
+    whole size again must give it all back.
+
+A SECOND guest has `deflate-on-oom=on` (`vm.py --balloon-oom`): most of
+its memory is lent, then a process asks for more than is left. It must
+get it -- the lent memory comes back, `mem.host.lent_oom` counts it --
+and the OOM killer must end nothing.
 
     python3 tools/tests/sweep/balloon_test.py
     python3 tools/tests/sweep/balloon_test.py --instance 3
 """
 
 # Boots its own guest with a balloon; every other runner's has none.
-RUNNER = {"covers": "virtio-balloon: free page reporting and the stats queue"}
+RUNNER = {"covers": "virtio-balloon: free page reporting, inflate/deflate, deflate-on-oom, "
+                     "the stats queue"}
 
 import argparse
 import os
@@ -61,6 +71,90 @@ def wait_for(fn, ok, timeout):
     return seen["v"]
 
 
+def balloon_to(qmp, mib):
+    qmp._cmd({"execute": "balloon", "arguments": {"value": mib * MIB}})
+
+
+def actual_mib(qmp):
+    return qmp._cmd({"execute": "query-balloon"}).get("return", {}).get("actual", 0) // MIB
+
+
+def check_resize(r, con, qmp, mem):
+    """QMP `balloon` to half the guest, then back to all of it."""
+    fb = number(con, "mem.frame.bytes") or 4096
+    total0 = (number(con, "mem.frame.total") or 0) * fb
+    half = mem // 2
+    balloon_to(qmp, half)
+    want = (mem - half) * MIB
+    lent = wait_for(lambda: number(con, "mem.host.lent") or 0, lambda v: v == want, 60)
+    r.check("QMP balloon to half the guest lends exactly the difference",
+            lent == want, f"lent {lent // MIB} MiB, asked {want // MIB}")
+    r.check("...and query-balloon says the guest is that size", actual_mib(qmp) == half,
+            f"actual {actual_mib(qmp)} MiB, asked {half}")
+    total1 = (number(con, "mem.frame.total") or 0) * fb
+    r.check("...and it is out of the guest's total (no deflate-on-oom)",
+            total0 - total1 == want and number(con, "mem.host.lent_in_total") == 0,
+            f"total {total0 // MIB} -> {total1 // MIB} MiB")
+    st = wait_for(lambda: guest_stats(qmp).get("stats", {}),
+                  lambda v: v.get("stat-total-memory") == total1, 15)
+    r.check("...and out of the host's stat-total-memory",
+            st.get("stat-total-memory") == total1, f"host {st.get('stat-total-memory')}")
+    balloon_to(qmp, mem)
+    lent = wait_for(lambda: number(con, "mem.host.lent"), lambda v: v == 0, 60)
+    total2 = (number(con, "mem.frame.total") or 0) * fb
+    r.check("asking for the whole size again gives every frame back",
+            lent == 0 and total2 == total0 and actual_mib(qmp) == mem,
+            f"lent {lent}, total {total2 // MIB} MiB, actual {actual_mib(qmp)} MiB")
+
+
+def check_deflate_on_oom(r, vm, args):
+    """Lend most of a deflate-on-oom guest, then outgrow what is left."""
+    if subprocess.run(vm + ["start"], cwd=REPO).returncode != 0:
+        r.check("a deflate-on-oom guest starts", False)
+        return
+    qmp = None
+    try:
+        con = DebugConsole(args.sock, timeout=60.0)
+        qmp = QMPSession(port=args.qmp_port)
+        fb = number(con, "mem.frame.bytes") or 4096
+        total0 = (number(con, "mem.frame.total") or 0) * fb
+        balloon_to(qmp, 128)   # more than it can lend: it stops at the user reserve
+        last = [-1]
+
+        def settled(v):   # most of it lent, and no longer growing
+            done = v >= args.mem * MIB // 2 and v == last[0]
+            last[0] = v
+            return done
+        lent = wait_for(lambda: number(con, "mem.host.lent") or 0, settled, 120)
+        r.check("deflate-on-oom: most of the guest is lent",
+                lent >= args.mem * MIB // 2, f"lent {lent // MIB} MiB of {args.mem}")
+        total1 = (number(con, "mem.frame.total") or 0) * fb
+        r.check("...and it stays in the total, as used",
+                total1 == total0 and number(con, "mem.host.lent_in_total") == 1,
+                f"total {total0 // MIB} -> {total1 // MIB} MiB")
+        kills0 = number(con, "mem.oom.kills")
+        free = (number(con, "mem.frame.free") or 0) * fb
+        ask = free // MIB + 128
+        out = con.send(f"sh /tests/memtest {ask}", timeout=240) or ""
+        r.check(f"a process asking {ask} MiB, 128 more than is free, gets it",
+                f"got {ask * 1024} KiB" in out, out.strip()[-160:])
+        back = number(con, "mem.host.lent_oom") or 0
+        r.check("...because lent memory came back under pressure",
+                back >= 64 * MIB, f"taken back {back // MIB} MiB")
+        r.check("...and the OOM killer ended nothing",
+                kills0 is not None and number(con, "mem.oom.kills") == kills0,
+                f"kills {kills0} -> {number(con, 'mem.oom.kills')}")
+    finally:
+        if qmp:
+            qmp.close()
+        subprocess.run(vm + ["stop"], cwd=REPO, capture_output=True)
+
+
+def guest_stats(qmp):
+    return qmp._cmd({"execute": "qom-get", "arguments": {
+        "path": DEV, "property": "guest-stats"}}).get("return", {})
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -78,6 +172,7 @@ def main():
     if subprocess.run(vm + ["start"], cwd=REPO).returncode != 0:
         print("balloon_test: FAIL -- could not start a guest")
         return 1
+    qmp = None
     try:
         con = DebugConsole(args.sock, timeout=60.0)
 
@@ -95,8 +190,7 @@ def main():
             "path": DEV, "property": "guest-stats-polling-interval", "value": 1}})
 
         def stats():
-            return qmp._cmd({"execute": "qom-get", "arguments": {
-                "path": DEV, "property": "guest-stats"}}).get("return", {})
+            return guest_stats(qmp)
 
         first = stats().get("last-update", 0)
         s = wait_for(stats, lambda v: v.get("last-update", 0) >= first + 2, 15)
@@ -133,8 +227,16 @@ def main():
         back = wait_for(lambda: host_held(0), lambda v: v >= held - 64 * MIB, 60)
         r.check("...and once it exits, the host has it again",
                 back >= held - 64 * MIB, f"held {back // MIB} MiB, was {held // MIB}")
+
+        check_resize(r, con, qmp, args.mem)
     finally:
+        # QMP closed BEFORE the guest stops, on every path: when QEMU closes
+        # first, its port sits in TIME_WAIT and the next guest's check refuses.
+        if qmp:
+            qmp.close()
         subprocess.run(vm + ["stop"], cwd=REPO, capture_output=True)
+
+    check_deflate_on_oom(r, [a if a != "--balloon" else "--balloon-oom" for a in vm], args)
     print("\n" + r.summary("balloon_test"))
     return 1 if r.failed() else 0
 

@@ -10353,6 +10353,25 @@ before the scheduler exists. Swap and page-fault tags are left out, not
 sent as 0: there is no source for them, and QEMU reports an absent tag
 as missing rather than as a confident zero.
 
+**Lent memory is counted by Linux's rule, and pressure takes it back
+before anything is killed** (chosen 2026-11-30). When the host asks for
+a size (QMP `balloon`), `[vballoon]` allocates frames as user pages --
+so never below the user reserve the OOM killer relies on -- and names
+them on the inflate queue. Linux takes them out of `MemTotal`
+(`adjust_managed_page_count()`) unless `DEFLATE_ON_OOM` was negotiated,
+when they may come back and so stay in it as used; SaunaOS reports the
+same way (`host_managed_frames()`, `query_meminfo.host_lent_*`) and
+leaves pmm's own total alone, which the reserves were sized from.
+Counting them always in, or always out, were the alternatives turned
+down: always-in hides a request the host will never undo; always-out
+makes the total move by itself under pressure. With `DEFLATE_ON_OOM`
+the OOM killer asks one reclaimer (`oom_reclaimer_register()`, Linux's
+OOM notifier) for 256 frames at a time before choosing a victim, and the
+balloon then stops chasing the host's target until the host changes it
+-- Linux's rule, or the worker and the faulting process trade the same
+frames. Deflate tells the host before a frame is reused, whether or not
+`MUST_TELL_HOST` was negotiated.
+
 **It needs memory to reach the frame allocator.** A `kfree()` used to
 return nothing to pmm, which left a deleted `/tmp` file resident on the
 host; see "The kernel heap gives a region back once a free empties it".

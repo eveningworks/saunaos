@@ -51,6 +51,33 @@ uint64_t page_report_held_bytes(void) {
 }
 int page_report_active(void) { return g_fn && !g_dead; }
 
+static int64_t g_lent, g_lent_high;   // frames, the balloon's count
+static int g_lent_in_total;
+
+void host_lent_adjust(int64_t frames, int64_t high_frames) {
+    __atomic_add_fetch(&g_lent, frames, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_lent_high, high_frames, __ATOMIC_RELAXED);
+}
+uint64_t host_lent_frames(void) {
+    int64_t v = __atomic_load_n(&g_lent, __ATOMIC_RELAXED);
+    return v > 0 ? (uint64_t)v : 0;
+}
+uint64_t host_lent_high_frames(void) {
+    int64_t v = __atomic_load_n(&g_lent_high, __ATOMIC_RELAXED);
+    return v > 0 ? (uint64_t)v : 0;
+}
+void host_lent_set_in_total(int in_total) { g_lent_in_total = in_total ? 1 : 0; }
+int host_lent_in_total(void) { return g_lent_in_total; }
+uint64_t host_managed_frames(void) {
+    uint64_t total = pmm_total_frames(), lent = g_lent_in_total ? 0 : host_lent_frames();
+    return total > lent ? total - lent : 0;
+}
+uint64_t host_managed_high_frames(void) {
+    uint64_t total = pmm_zone_total_frames(PMM_ZONE_ANY);
+    uint64_t lent = g_lent_in_total ? 0 : host_lent_high_frames();
+    return total > lent ? total - lent : 0;
+}
+
 static int busy_take(void) { return !__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQUIRE); }
 static void busy_drop(void) { __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE); }
 

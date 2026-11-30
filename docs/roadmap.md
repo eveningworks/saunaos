@@ -183,12 +183,12 @@ is the bookkeeping that makes any other kind of mapping possible.
 - [x] ~~Expose the DMA32 reserve as a `kernel.` tunable~~ DONE 2026-11-30 -- `kernel.dma32_reserve_kb`, `kernel.min_free_kb` too
 
 ### Returning memory to a hypervisor
-**Needs:** nothing -- free page reporting built 2026-10-22.
+**Needs:** nothing -- free page reporting built 2026-10-22; the rest 2026-11-30.
 
 - [x] ~~Free page reporting via virtio-balloon: freed 2 MiB blocks go back to the host~~ DONE 2026-10-22, on in `make run`
 - [x] ~~The kernel heap returns empty regions to pmm, so freed kmalloc memory reaches the host too~~ DONE 2026-10-22
 - [x] ~~Memory reported to the host in `meminfo` and Task Manager~~ DONE 2026-11-30 -- `Returned to host`, `mem.host.held`
-- [ ] Classic balloon inflate/deflate, so the host can ask for a size (QMP `balloon`)
+- [x] ~~Classic balloon inflate/deflate, so the host can ask for a size (QMP `balloon`)~~ DONE 2026-11-30 -- deflate-on-oom too
 - [x] ~~The balloon's stats queue, so the host's `guest-stats` reads the guest's own numbers~~ DONE 2026-11-30 -- the `[vballoon]` thread
 
 ### Swap / paging to disk

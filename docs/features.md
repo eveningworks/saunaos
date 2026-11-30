@@ -62,7 +62,9 @@ rather than left to GRUB), **`virtio-input`**, and **`virtio-balloon`
 free page reporting**, which hands memory SaunaOS has freed back to the
 host so a VM costs what it is using -- shown as `Returned to host` in Task
 Manager and `meminfo` -- with the guest's own memory numbers on the stats
-queue for the host's `guest-stats`. One transport, so the
+queue for the host's `guest-stats`, and the host's size requests (QMP
+`balloon`) met by lending it memory -- given back under pressure, before
+anything is killed, when the host allows it (`deflate-on-oom`). One transport, so the
 next device is a driver rather than a bring-up project. On real
 hardware, **an Intel display driver** for a laptop's Broadwell GPU. It
 reads the panel's **EDID** over the DisplayPort AUX channel and

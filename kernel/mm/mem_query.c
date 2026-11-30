@@ -29,13 +29,13 @@ static int meminfo_fill(int index, void *out) {
     if (index != 0) return 0; // scalar: nothing else exists to report
     struct query_meminfo *m = out;
     k_memset(m, 0, sizeof *m);
-    m->frame_total      = pmm_total_frames();
+    m->frame_total      = host_managed_frames();   // less what a balloon lent out of it
     m->frame_free       = pmm_free_frames();
     m->frame_bytes      = pmm_frame_size();
     m->heap_total_bytes = heap_total_bytes();
     m->heap_used_bytes  = heap_used_bytes();
     m->phys_usable_bytes = pmm_firmware_bytes();
-    m->frame_total_high = pmm_zone_total_frames(PMM_ZONE_ANY);
+    m->frame_total_high = host_managed_high_frames();
     m->frame_free_high  = pmm_zone_free_frames(PMM_ZONE_ANY);
     m->frame_reserve_dma32 = pmm_dma32_reserve_frames();
     m->shm_bytes        = shm_total_bytes();
@@ -52,6 +52,9 @@ static int meminfo_fill(int index, void *out) {
     m->host_report_on      = (uint64_t)page_report_active();
     m->host_held_bytes     = page_report_held_bytes();
     m->host_reported_bytes = page_report_reported_bytes();
+    m->host_lent_bytes     = host_lent_frames() * pmm_frame_size();
+    m->host_lent_in_total  = (uint64_t)host_lent_in_total();
+    m->host_lent_oom_bytes = oom_reclaimed_frames() * pmm_frame_size();
     return 1;
 }
 
@@ -84,6 +87,9 @@ static const struct query_field meminfo_fields[] = {
     QUERY_FIELD_AS(struct query_meminfo, host_report_on, "host.report_on", QUERY_TYPE_U64),
     QUERY_FIELD_AS(struct query_meminfo, host_held_bytes, "host.held", QUERY_TYPE_BYTES),
     QUERY_FIELD_AS(struct query_meminfo, host_reported_bytes, "host.reported", QUERY_TYPE_BYTES),
+    QUERY_FIELD_AS(struct query_meminfo, host_lent_bytes, "host.lent", QUERY_TYPE_BYTES),
+    QUERY_FIELD_AS(struct query_meminfo, host_lent_in_total, "host.lent_in_total", QUERY_TYPE_U64),
+    QUERY_FIELD_AS(struct query_meminfo, host_lent_oom_bytes, "host.lent_oom", QUERY_TYPE_BYTES),
 };
 
 static const struct query_provider meminfo_provider = {

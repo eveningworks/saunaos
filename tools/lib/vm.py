@@ -217,7 +217,7 @@ def _wait_startup(timeout, log_file=None):
 # command is built. The recording keeps its own reflinked copy of the disk
 # (FILE.disk.img) and the flags it ran with (FILE.json): a replay against
 # an image that changed since -- a rebuild -- diverges at the first read.
-RR_KEYS = ("iso", "boot", "mem", "machine", "net", "vga", "balloon", "virtio_input",
+RR_KEYS = ("iso", "boot", "mem", "machine", "net", "vga", "balloon", "balloon_oom", "virtio_input",
            "hostfwd", "cpu", "pci_fill", "usb", "reboot", "kdebug", "kdebug_net", "acpi_table")
 
 
@@ -435,8 +435,9 @@ def cmd_start(args):
     # --vga virtio exists for the GPU.
     # A virtio-balloon with free page reporting, which `make run` attaches
     # by default; opt-in here so existing tests keep their machine.
-    if getattr(args, "balloon", False):
-        cmd += ["-device", "virtio-balloon-pci,id=balloon0,free-page-reporting=on"]
+    if getattr(args, "balloon", False) or getattr(args, "balloon_oom", False):
+        oom = ",deflate-on-oom=on" if getattr(args, "balloon_oom", False) else ""
+        cmd += ["-device", f"virtio-balloon-pci,id=balloon0,free-page-reporting=on{oom}"]
     # N inert PCI devices (pci-testdev: no driver here wants one) behind
     # PCI-to-PCI bridges, 31 a bridge -- slot 0 is left alone -- so a
     # guest sees more devices than its default handful. What a device
@@ -1335,6 +1336,9 @@ def main():
                          "is the multi-NIC case; none means no card at all")
     ap.add_argument("--balloon", action="store_true",
                     help="attach virtio-balloon with free page reporting, as make run does")
+    ap.add_argument("--balloon-oom", action="store_true",
+                    help="the same balloon with deflate-on-oom=on: memory pressure takes "
+                         "lent memory back before the OOM killer runs")
     ap.add_argument("--acpi-table", action="append", default=[], metavar="AML",
                     help="append a compiled ACPI table (an SSDT) to QEMU's own -- the "
                          "fake battery and lid of tools/tests/fixtures/acpi/")

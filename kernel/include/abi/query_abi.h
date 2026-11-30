@@ -1124,6 +1124,15 @@ struct query_meminfo {
     uint64_t host_report_on;
     uint64_t host_held_bytes;
     uint64_t host_reported_bytes;
+    // Memory LENT to the host because it asked for a size (a balloon's
+    // inflate), APPENDED. When host_lent_in_total is 0 it is already
+    // OUT of frame_total (Linux's rule); when 1 -- the host may hand it
+    // back under pressure (deflate-on-OOM) -- it stays in frame_total
+    // and is counted as used, not free. Then the frames the OOM path got
+    // back from it since boot.
+    uint64_t host_lent_bytes;
+    uint64_t host_lent_in_total;
+    uint64_t host_lent_oom_bytes;
 };
 
 // QUERY_FSINFO's record.

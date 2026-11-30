@@ -168,6 +168,9 @@ def layout(dbg):
         m = re.search(r"taskmgr: stats (.*)$", line)
         if m:
             out["stats"] = m.group(1).split("|")
+        m = re.search(r"taskmgr: subtitle (.*)$", line)
+        if m:
+            out["subtitle"] = m.group(1)
     return out
 
 
@@ -837,6 +840,37 @@ def main():
             check("selecting the card shows Ethernet and its connection log",
                   lay.get("device") == (3, "Ethernet") and "connlog" in lay,
                   f"device={lay.get('device')}")
+
+            # The host asks for a quarter of the guest (QMP balloon): the
+            # lent memory leaves the total, as Linux counts it, and gets a
+            # row. A quarter, so the GUI guest keeps room and nothing is
+            # ended -- checked, or every later check runs on a changed machine.
+            size = qmp._cmd({"execute": "query-balloon"}).get("return", {}).get("actual", 0)
+
+            def config_num(key):
+                out = dbg.send(f"sh config get {key}") or ""
+                return next((int(t) for t in out.split() if t.isdigit()), None)
+
+            def lent():
+                return config_num("mem.host.lent")
+            kills = config_num("mem.oom.kills")
+            qmp._cmd({"execute": "balloon", "arguments": {"value": size - size // 4}})
+            check("the host's request for a quarter of the guest is met",
+                  harness.poll(lambda: lent() == size // 4, 60), f"lent={lent()}")
+            click((dv[0] + dv[2] // 2, dv[1] + ih + ih // 2))
+            lay = wait_layout(dbg, lambda l: "Lent to host" in l.get("stats", []))
+            sub = lay.get("subtitle", "")
+            m = re.match(r"([\d.]+) (KiB|MiB|GiB) usable", sub)
+            usable = float(m.group(1)) * {"KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30}[m.group(2)] \
+                if m else size
+            check("lent to the host: a Lent to host row, and the usable total drops by it",
+                  "Lent to host" in lay.get("stats", []) and "lent to the host" in sub
+                  and usable <= size * 0.8,
+                  f"stats={lay.get('stats')} subtitle={sub!r} guest {size >> 20} MiB")
+            qmp._cmd({"execute": "balloon", "arguments": {"value": size}})
+            check("...and the host gives it all back, having ended nothing",
+                  harness.poll(lambda: lent() == 0, 60) and config_num("mem.oom.kills") == kills,
+                  f"lent={lent()} kills {kills} -> {config_num('mem.oom.kills')}")
 
         # --- Services -----------------------------------------------------
         click((rail[0] + rail[2] // 2, rail[1] + 2 * rh + rh // 2))

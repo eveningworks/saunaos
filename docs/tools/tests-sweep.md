@@ -2496,8 +2496,15 @@ report is ON only after `enter_gui()`").
   `meminfo`'s exactly and its free memory within 64 MiB, and swap and
   page-fault tags must read as ABSENT rather than 0. Last, the books:
   `mem.host.held` must drop by 128 MiB+ while `/tests/memtest 256` runs
-  and come back after. Red on a driver that never re-posts the stats
-  buffer (`last-update` stands still). ~1 min. `--instance N`.
+  and come back after; then QMP `balloon` to half the guest must lend
+  exactly the difference, take it out of the guest's total and the
+  host's `stat-total-memory`, and give it all back on the whole size.
+  A SECOND guest (`--balloon-oom`) lends most of itself, then a
+  `memtest` asks 128 MiB more than is free: it must get it, with
+  `mem.host.lent_oom` counting what came back and no OOM kill. Red on a
+  driver that never re-posts the stats buffer (`last-update` stands
+  still), and on one that registers no OOM reclaimer (0 back, 1 kill).
+  ~3 min. `--instance N`.
 - **`highmem_test.py`** -- the WHOLE KTEST suite on an 8 GiB guest
   (`ktest_run.py --mem 8192`), failing if an above-4-GiB check skipped
   rather than ran, which is what those do on every other runner's

@@ -274,22 +274,37 @@ int main(int argc, char **argv) {
 
     // Free memory a hypervisor's balloon took back (free page reporting):
     // a part of `free` above, which costs the host nothing until used.
-    if (m.host_report_on || m.host_reported_bytes) {
+    // And memory LENT to it because it asked for a size (its balloon's
+    // inflate): out of `total` above, or -- when pressure can take it back
+    // -- counted there as used.
+    if (m.host_report_on || m.host_reported_bytes || m.host_lent_bytes) {
         char now[16], ever[16];
         human_size(now, sizeof now, m.host_held_bytes);
         human_size(ever, sizeof ever, m.host_reported_bytes);
         snprintf(line, sizeof line, "Returned to the host\n  now:        %s%s\n  since boot: %s\n",
                  now, m.host_report_on ? "" : " (reporting stopped)", ever);
         sys_print(line);
+        if (m.host_lent_bytes || m.host_lent_oom_bytes) {
+            human_size(now, sizeof now, m.host_lent_bytes);
+            snprintf(line, sizeof line, "  lent:       %s, %s\n", now,
+                     m.host_lent_in_total ? "counted as used (comes back under pressure)"
+                                          : "out of the total");
+            sys_print(line);
+        }
+        if (m.host_lent_oom_bytes) {
+            human_size(ever, sizeof ever, m.host_lent_oom_bytes);
+            snprintf(line, sizeof line, "  taken back under pressure: %s\n", ever);
+            sys_print(line);
+        }
     }
 
     // The four rows Task Manager draws, summing to `used` above.
     struct umem_comp c;
     if (umem_comp_read(&c)) {
-        static const char *const label[4] = { "apps:", "shared:", "graphics:", "kernel:" };
-        const uint64_t val[4] = { c.apps, c.shared, c.graphics, c.kernel };
+        static const char *const label[5] = { "apps:", "shared:", "graphics:", "kernel:", "lent:" };
+        const uint64_t val[5] = { c.apps, c.shared, c.graphics, c.kernel, c.lent };
         sys_print("In use, by kind\n");
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < (c.lent ? 5 : 4); i++) {
             human_size(u, sizeof u, val[i]);
             snprintf(line, sizeof line, "  %-10s %s\n", label[i], u);
             sys_print(line);

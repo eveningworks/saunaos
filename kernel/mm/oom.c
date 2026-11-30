@@ -135,11 +135,32 @@ static int sigkill_pending(void) {
     return (scheduler_signal_pending(scheduler_current_pid()) >> SIGKILL) & 1;
 }
 
+static oom_reclaim_fn g_reclaim;
+static const char *g_reclaim_name;
+static uint64_t g_reclaimed;
+
+int oom_reclaimer_register(const char *name, oom_reclaim_fn fn) {
+    if (g_reclaim || !fn) return 0;
+    g_reclaim_name = name;
+    g_reclaim = fn;
+    klog_printf("oom: %s gives memory back before anything is ended\n", name);
+    return 1;
+}
+
+uint64_t oom_reclaimed_frames(void) { return __atomic_load_n(&g_reclaimed, __ATOMIC_RELAXED); }
+
 // 1 room was made, 0 the current process must end, -1 cannot act here.
 static int make_room(int me) {
     uint64_t start = clocksource_now_ns();
     for (;;) {
         if (pmm_user_room()) return 1;
+        if (g_reclaim) {
+            uint64_t got = g_reclaim();
+            if (got) {
+                __atomic_add_fetch(&g_reclaimed, got, __ATOMIC_RELAXED);
+                continue;
+            }
+        }
         // CHOSEN WHILE WAITING: another faulter's killer picked this one,
         // and a context parked mid-call dies on its way out -- so it must
         // leave now, or its frames stay held for the rest of the wait.

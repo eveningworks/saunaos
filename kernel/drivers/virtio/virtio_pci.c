@@ -372,6 +372,11 @@ void virtio_cfg_write8(const struct virtio_device *d, uint32_t off, uint8_t v) {
     *(volatile uint8_t *)(d->cfg + off) = v;
 }
 
+void virtio_cfg_write32(const struct virtio_device *d, uint32_t off, uint32_t v) {
+    if (!d || !d->cfg || off + 4 > d->cfg_len) return;
+    mmio_w32(d->cfg, off, v);
+}
+
 uint8_t virtio_cfg_read8(const struct virtio_device *d, uint32_t off) {
     if (!d || !d->cfg || off >= d->cfg_len) return 0;
     return mmio_r8(d->cfg, off);

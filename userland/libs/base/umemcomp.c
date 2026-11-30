@@ -11,7 +11,8 @@ void umem_comp_from(const struct query_meminfo *m, uint64_t apps, struct umem_co
     out->apps = apps;
     out->shared = m->shm_bytes;
     out->graphics = m->graphics_bytes;
-    uint64_t known = out->apps + out->shared + out->graphics;
+    out->lent = m->host_lent_in_total ? m->host_lent_bytes : 0;
+    uint64_t known = out->apps + out->shared + out->graphics + out->lent;
     out->kernel = out->in_use > known ? out->in_use - known : 0;
 }
 

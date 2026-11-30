@@ -501,9 +501,10 @@ static const struct uui_widget_ops devlist_ops = {
 
 #define STATS 12
 static struct uui_label g_title, g_subtitle, g_spacer;
-// Memory's composition: four rows summing to In use (base/umemcomp.h).
+// Memory's composition: four rows summing to In use (base/umemcomp.h),
+// and a fifth only while a balloon's lent memory counts in the total.
 static struct uui_stackbar g_comp;
-enum { COMP_APPS, COMP_SHARED, COMP_GRAPHICS, COMP_KERNEL };
+enum { COMP_APPS, COMP_SHARED, COMP_GRAPHICS, COMP_KERNEL, COMP_LENT, COMP_COUNT };
 
 static void fill_comp(void) {
     // From the theme on every fill, so a theme change follows.
@@ -511,13 +512,19 @@ static void fill_comp(void) {
     g_comp.seg[COMP_SHARED].color = ugfx_blend(UTHEME_WHITE, UTHEME_ACCENT, 110);
     g_comp.seg[COMP_GRAPHICS].color = utheme_action(UTHEME_ACT_ARRANGE);
     g_comp.seg[COMP_KERNEL].color = ugfx_blend(UTHEME_TEXT, UTHEME_WHITE, 70);
-    const unsigned long long v[4] = { g_mem_comp.apps, g_mem_comp.shared,
-                                      g_mem_comp.graphics, g_mem_comp.kernel };
-    for (int i = 0; i < 4; i++) {
+    g_comp.seg[COMP_LENT].color = utheme_action(UTHEME_ACT_VIEW);
+    const unsigned long long v[COMP_COUNT] = { g_mem_comp.apps, g_mem_comp.shared,
+                                               g_mem_comp.graphics, g_mem_comp.kernel,
+                                               g_mem_comp.lent };
+    int count = g_mem_comp.lent ? COMP_COUNT : COMP_LENT;
+    int relayout = g_comp.count != count;   // a legend row more or less
+    g_comp.count = count;                   // first: _set() ignores an index past it
+    for (int i = 0; i < count; i++) {
         char t[16];
         human_size_iec(t, sizeof t, v[i]);
         uui_stackbar_set(&g_comp, i, v[i], t);
     }
+    if (relayout) tm_relayout();
 }
 static char g_title_text[32], g_subtitle_text[64];
 static struct uui_label g_key[STATS], g_val[STATS];
@@ -675,19 +682,34 @@ static void fill_stats(void) {
     }
     case DEV_MEM: {
         strlcpy(g_title_text, "Memory", sizeof g_title_text);
-        human_size_iec(a, sizeof a, g_mem_total);
-        snprintf(g_subtitle_text, sizeof g_subtitle_text, "%s usable", a);
+        struct query_meminfo mi;
+        int have = sys_query_record(QUERY_MEMINFO, 0, &mi, sizeof mi) >= (int)sizeof mi;
+        // The total from the same read as the lent figure: the sampled
+        // one can be a tick old, from before the host's request.
+        human_size_iec(a, sizeof a, have ? mi.frame_total * mi.frame_bytes : g_mem_total);
+        if (have && mi.host_lent_bytes) {
+            // Lent memory is out of the total (Linux's rule), or in it as
+            // used while pressure can take it back.
+            human_size_iec(b, sizeof b, mi.host_lent_bytes);
+            snprintf(g_subtitle_text, sizeof g_subtitle_text,
+                     mi.host_lent_in_total ? "%s usable, %s of it lent to the host"
+                                           : "%s usable (%s lent to the host)", a, b);
+        } else {
+            snprintf(g_subtitle_text, sizeof g_subtitle_text, "%s usable", a);
+        }
         fill_comp();
         human_size_iec(a, sizeof a, g_mem_used);
         add_stat("In use", "%s", a);
         human_size_iec(a, sizeof a, g_mem_total - g_mem_used);
         add_stat("Available", "%s", a);
-        struct query_meminfo mi;
-        if (sys_query_record(QUERY_MEMINFO, 0, &mi, sizeof mi) >= (int)sizeof mi) {
-            // Part of Available, so it costs the host nothing until used.
-            if (mi.host_report_on) {
+        if (have) {
+            if (mi.host_report_on) {   // part of Available: costs the host nothing until used
                 human_size_iec(a, sizeof a, mi.host_held_bytes);
                 add_stat("Returned to host", "%s", a);
+            }
+            if (mi.host_lent_bytes) {   // NOT available: out of the total, or in use
+                human_size_iec(a, sizeof a, mi.host_lent_bytes);
+                add_stat("Lent to host", "%s", a);
             }
             human_size_iec(a, sizeof a, mi.heap_used_bytes);
             human_size_iec(b, sizeof b, mi.heap_total_bytes);
@@ -872,6 +894,7 @@ static void select_dev(int i) {
         strlcat(keys, g_key_text[k], sizeof keys);
     }
     ulogf("taskmgr: stats %s\n", keys);
+    ulogf("taskmgr: subtitle %s\n", g_subtitle_text);
 }
 
 static int on_widget(struct uapp *a, int id, int reason) {
@@ -976,6 +999,8 @@ void tm_perf_init(struct tm_page *page) {
     uui_stackbar_add(&g_comp, "Shared (window buffers)", 0);
     uui_stackbar_add(&g_comp, "Graphics", 0);
     uui_stackbar_add(&g_comp, "Kernel", 0);
+    uui_stackbar_add(&g_comp, "Lent to host", 0);
+    g_comp.count = COMP_LENT;   // the fifth only while lent memory counts in the total
     SIDE_ITEMS[2] = (struct uui_item){ .ops = &uui_stackbar_ops, .widget = &g_comp,
                                         .name = "memcomp", .flags = UUI_FILL_W, .hidden = 1 };
     SIDE_ITEMS[3] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &STATS_GRID,

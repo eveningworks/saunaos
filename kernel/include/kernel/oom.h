@@ -38,6 +38,16 @@ int oom_fault_take(void);
 //      caller fails the fault exactly as it would have without this
 int oom_recover_fault(uint64_t pml4_phys, uint64_t vaddr, uint64_t err);
 
+// ONE RECLAIMER, asked before any process is chosen: frees what it can
+// give back without ending anything -- a hypervisor's balloon with
+// deflate-on-OOM (Linux's register_oom_notifier(), which the balloon is
+// the classic user of) -- and returns the frames it freed, 0 for none.
+// Called from the faulting context, which may sleep. A second register
+// is refused, as page_report.h's second reporter is.
+typedef uint64_t (*oom_reclaim_fn)(void);
+int oom_reclaimer_register(const char *name, oom_reclaim_fn fn);
+uint64_t oom_reclaimed_frames(void);   // freed by it since boot
+
 // Since boot: processes the killer ended, and the last one's pid, name
 // and size. For meminfo and the oom test.
 uint64_t oom_kills(void);

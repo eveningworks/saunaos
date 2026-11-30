@@ -105,8 +105,10 @@ static const char *const KIND_DETAIL[KINDS] = {
 };
 
 static void fill_kinds(void) {
-    const unsigned long long bytes[KINDS] = { g_mem_comp.kernel, g_mem_comp.graphics,
-                                             g_mem_comp.shared };
+    // Lent memory counted as used (a balloon with deflate-on-oom) stays in
+    // the Kernel row here, so the column still sums to In use.
+    const unsigned long long bytes[KINDS] = { g_mem_comp.kernel + g_mem_comp.lent,
+                                             g_mem_comp.graphics, g_mem_comp.shared };
     for (int k = 0; k < KINDS; k++) {
         struct tm_proc *p = &g_kind[k];
         memset(p, 0, sizeof *p);

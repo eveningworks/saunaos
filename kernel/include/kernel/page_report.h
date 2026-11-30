@@ -70,6 +70,23 @@ int page_report_walk_for_test(page_report_fn fn);
 int page_report_hold_for_test(uint64_t timeout_ns);
 void page_report_release_for_test(void);
 
+// --- memory LENT to the host: a balloon's inflate --------------------
+//
+// Frames a balloon driver allocated and handed to the host because the
+// host asked for a size. The driver keeps the count; how it is reported
+// follows Linux (virtio_balloon's adjust_managed_page_count()): out of
+// the managed total, unless the host may hand them back under pressure
+// (deflate-on-OOM), when they stay in it as used.
+void host_lent_adjust(int64_t frames, int64_t high_frames);   // high: those above 4 GiB
+uint64_t host_lent_frames(void);
+uint64_t host_lent_high_frames(void);
+void host_lent_set_in_total(int in_total);
+int host_lent_in_total(void);
+// The total every report gives (QUERY_MEMINFO, the host's own stats):
+// pmm's managed frames, less what was lent out of it.
+uint64_t host_managed_frames(void);
+uint64_t host_managed_high_frames(void);   // the same, for frames above 4 GiB
+
 // --- pmm.c's half: the books only it can touch -----------------------
 
 // Isolates up to PAGE_REPORT_BATCH_BLOCKS wholly free, unreported blocks

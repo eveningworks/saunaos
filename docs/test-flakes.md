@@ -24,6 +24,7 @@ intermittent, and a cause nobody established said plainly.
 <tool>` lists every run of a tool and when it last failed -- ask it
 before writing a rate here, and before believing an old one.
 
+- [ ] **`taskmgr_test`'s "...and High again, saved" FAILED 1 OF 3 RUNS** (2026-11-30, while virtio-balloon inflate/deflate was built: its first failure in the local history; the two runs after passed). That change added a QMP `balloon` step to the Memory page check that runs before it, so the change is NOT ruled out; cause NOT established.
 - [ ] **`taskmgr_test`'s "clicking it again REVERSES it" (the PID column's sort) FAILED 2 OF 76 RUNS** since its first failure (2026-11-20 at 64bc0cf0+, then 2026-11-30 at 7a0ae469+ with a deliberately broken Memory page, which it does not touch: the order list came back empty). Cause NOT established.
 - [ ] **`taskmgr_test`'s "Paused is chosen" AND `w16_gui_test`'s "...and goes on onto the main window below it" EACH FAILED 1 FULL `gui_regress.py` RUN, THEN PASSED ALONE** (2026-11-28 at 083ea7b1 plus uACPI 4e, which touches neither Task Manager's Update speed menu nor w16's popups: 89/89 and 378/378 alone straight after). The first failure of either check in the local history; causes NOT established.
 - [ ] **`browser_test`'s "...and Esc closes it" FAILED 1 FULL `gui_regress.py` RUN, THEN PASSED 3 OF 3 ALONE** (2026-11-28 at 5b3035a0, round 4 C's gate: `open 1`). Its first failure in the local history; cause NOT established.

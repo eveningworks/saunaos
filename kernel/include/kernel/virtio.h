@@ -323,6 +323,8 @@ uint8_t virtio_isr_read(const struct virtio_device *d);
 // rest of the window then reports. See virtio_pci.c.
 void virtio_cfg_write8(const struct virtio_device *d, uint32_t off, uint8_t v);
 
+// A 32-bit field: virtio-balloon's `actual`, which the driver writes.
+void virtio_cfg_write32(const struct virtio_device *d, uint32_t off, uint32_t v);
 uint8_t  virtio_cfg_read8 (const struct virtio_device *d, uint32_t off);
 uint16_t virtio_cfg_read16(const struct virtio_device *d, uint32_t off);
 uint32_t virtio_cfg_read32(const struct virtio_device *d, uint32_t off);
