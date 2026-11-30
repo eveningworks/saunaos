@@ -362,8 +362,10 @@ static void sig_default(int sig) {
 }
 
 // 0 in the child, the child's pid in the parent, -1 after saying why.
-// `pgid` is the job's group to join, 0 to lead a new one.
-static int subshell_fork(struct tosh *sh, int pgid, int foreground) {
+// `pgid` is the job's group to join, 0 to lead a new one. `tty_fd` is
+// the terminal to put that group in front of, -1 for none -- NOT always
+// fd 0: a pipeline stage's fd 0 is already its pipe.
+static int subshell_fork(struct tosh *sh, int pgid, int tty_fd) {
     int pid = fork();
     if (pid < 0) {
         emit(sh, "tosh: cannot start a subshell: ");
@@ -375,7 +377,7 @@ static int subshell_fork(struct tosh *sh, int pgid, int foreground) {
     if (pid == 0) {
         if (jobctl) {
             setpgid(0, pgid > 0 ? pgid : PGID_SELF);
-            if (foreground) sys_tcsetpgrp(0, sys_getpgid(0));
+            if (tty_fd >= 0) sys_tcsetpgrp(tty_fd, sys_getpgid(0));
         }
         sh->subshell = 1;
         // What the interactive shell ignores or catches, a subshell
@@ -396,7 +398,7 @@ static int subshell_fork(struct tosh *sh, int pgid, int foreground) {
     }
     if (jobctl) {
         setpgid(pid, pgid > 0 ? pgid : pid);
-        if (foreground) sys_tcsetpgrp(0, pgid > 0 ? pgid : pid);
+        if (tty_fd >= 0) sys_tcsetpgrp(tty_fd, pgid > 0 ? pgid : pid);
     }
     return pid;
 }
@@ -1036,7 +1038,7 @@ static int run_simple(struct tosh *sh, const char **argv, int argc,
     // **A BACKGROUNDED BUILTIN RUNS IN A SUBSHELL**, so `cd /tmp &`
     // changes nothing here -- POSIX, and every shell's answer.
     if (background && stage_is_builtin(cmd)) {
-        int pid = subshell_fork(sh, 0, 0);
+        int pid = subshell_fork(sh, 0, -1);
         if (pid < 0) return TOSH_ST_ERROR;
         if (pid == 0) subshell_exit(sh, run_simple(sh, argv, argc, label, 0));
         job_backgrounded(sh, pid, &pid, 1, label);
@@ -1229,7 +1231,10 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
             int saved_in = -1, saved_out = -1;
             if (st[i].in_fd  >= 0) { saved_in  = sys_dup(0); sys_dup2(st[i].in_fd, 0); }
             if (st[i].out_fd >= 0) { saved_out = sys_dup(1); sys_dup2(st[i].out_fd, 1); }
-            int pid = subshell_fork(sh, job_pgid, !background && job_pgid <= 0);
+            // The group's FIRST member takes the terminal -- through the
+            // shell's own fd 0, saved above when the pipe replaced it.
+            int tty_fd = background || job_pgid > 0 ? -1 : saved_in >= 0 ? saved_in : 0;
+            int pid = subshell_fork(sh, job_pgid, tty_fd);
             if (pid == 0) {
                 // EVERY OTHER PIPE END GOES: a copy held here is a writer
                 // that would keep a later stage from ever seeing EOF.
@@ -1273,8 +1278,11 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
             continue; // its stage simply produces nothing
         }
 
-        int saved_in = -1, saved_out = -1;
-        if (st[i].in_fd  >= 0) { saved_in  = sys_dup(0); sys_dup2(st[i].in_fd, 0); }
+        // ITS PIPE IS THE SPAWN'S stdin_fd, never this shell's fd 0: a
+        // stage that leads the group -- behind a builtin, run last, or a
+        // command not found -- takes the terminal through fd 0, which must
+        // still be the terminal (SPAWN_FOREGROUND).
+        int saved_out = -1;
         if (st[i].out_fd >= 0) { saved_out = sys_dup(1); sys_dup2(st[i].out_fd, 1); }
 
         // The FIRST stage leads the group and -- unless backgrounded --
@@ -1289,6 +1297,7 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
         o.pgid = sh->subshell ? 0 : job_pgid > 0 ? job_pgid : PGID_NEW;
         o.flags = job_pgid > 0 || background || sh->subshell ? 0 : SPAWN_FOREGROUND;
         o.sigdefault = sh->spawn_sigdefault;
+        o.stdin_fd = st[i].in_fd;
         st[i].pid = spawn_or_script(path, argv, argc, &o);
         int spawn_err = sys_errno();
         env_pop(sv, st[i].assign.n);
@@ -1302,11 +1311,12 @@ static int run_pipeline(struct tosh *sh, struct tosh_stage *st, int n,
             if (i == n - 1) last_code = why;
         }
 
+        // PGID_NEW names the group after the leader, which may already
+        // have exited -- and getpgid() of a zombie answers nothing.
         if (st[i].pid > 0 && job_pgid <= 0)
-            job_pgid = sys_getpgid(st[i].pid);
+            job_pgid = sh->subshell ? sys_getpgid(0) : st[i].pid;
 
         free(path);
-        if (saved_in  >= 0) { sys_dup2(saved_in, 0);  sys_close(saved_in); }
         if (saved_out >= 0) { sys_dup2(saved_out, 1); sys_close(saved_out); }
     }
 
@@ -1708,7 +1718,7 @@ static int run_and_or(struct tosh *sh, int first, int last, int background) {
 // ignored here, abi/signal_abi.h.)
 static int run_background_list(struct tosh *sh, int first, int last) {
     int async_nojc = sh->subshell;
-    int pid = subshell_fork(sh, 0, 0);
+    int pid = subshell_fork(sh, 0, -1);
     if (pid < 0) return TOSH_ST_ERROR;
     if (pid == 0) {
         if (async_nojc) {

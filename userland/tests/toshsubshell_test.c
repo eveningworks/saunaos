@@ -13,12 +13,14 @@
 //   - `a && b &` gives the prompt back at once and reports `Done` later.
 //   - A background `(cat) &` is reported Stopped: SIGTTIN stops the
 //     reader's whole group, so the subshell stops with it.
+//   - A stage that leads the group from behind a pipe -- `pwd |`'s
+//     builtin runs last -- still gets the terminal, forked or spawned: a
+//     handover through fd 0, which is the pipe by then, left the shell in
+//     front and Ctrl-C reaching nobody.
 //   - A forked stage joins its pipeline's group after the first stage
 //     has exited (a zombie is still a member): without that,
-//     `true | (sleep 30)` left the sleep where Ctrl-C does not reach.
-//     The shell-level check rarely loses that race (the parent's own
-//     setpgid usually beats `true`'s exit); the raw setpgid() check at
-//     the end is the one that goes red without the kernel's rule.
+//     `echo x | (sleep 30)` left the sleep where Ctrl-C does not reach.
+//     The raw setpgid() check at the end is the kernel's half.
 //   - A plain program gets Ctrl-C although the shell ignores it -- a
 //     spawn that passed the shell's SIG_IGN on would leave it running.
 //   - `&` inside a subshell ignores SIGINT and reads /dev/null (job
@@ -74,6 +76,55 @@ static int waited(int master, const char *needle, int from, int ms) {
 static void put(int fd, const char *s) { sys_write(fd, s, strlen(s)); }
 
 static const char PROMPT[] = "/$ ";
+
+// Waits for a job to take the terminal from the shell, then drains what
+// came before: the answer is where to look for the prompt that follows
+// the job, or -1. `/$ ` alone is no sign the job ended -- the editor
+// repaints it on every key -- and a line typed while the job still reads
+// goes to the job, or is dropped as the shell restores raw mode.
+static int job_in_front(int master, int shell) {
+    for (int t = 0; t <= 5000; t += 20) {
+        int fg = sys_tcgetpgrp(master);
+        if (fg > 0 && fg != shell) {
+            sys_sleep_ms(300);   // the job at its first read, not still starting
+            drain(master);
+            return acc_len;
+        }
+        sys_sleep_ms(20);
+    }
+    return -1;
+}
+
+// ...and for the shell to hold it again and print a prompt after `from`.
+static int back_in_front(int master, int shell, int from) {
+    for (int t = 0; t <= 5000; t += 20) {
+        if (sys_tcgetpgrp(master) == shell) return waited(master, PROMPT, from, 5000);
+        sys_sleep_ms(20);
+    }
+    return -1;
+}
+
+static int command(int master, int mark, const char *line, const char *want);
+
+// Ctrl-C on a foreground `line` once it holds the terminal, then
+// `echo s$?t`: 130 says the SIGINT reached the job's group.
+static int ctrl_c_status(int master, int shell, const char *line) {
+    put(master, line);
+    int from = job_in_front(master, shell);
+    if (from < 0) {
+        utest_notef("`%.*s` never took the terminal from the shell (%d)",
+                    (int)strlen(line) - 1, line, shell);
+        return -1;
+    }
+    put(master, "\003");
+    int at = back_in_front(master, shell, from);
+    if (at < 0) {
+        utest_notef("after `%.*s`: the terminal's group is %d, the shell's %d",
+                    (int)strlen(line) - 1, line, sys_tcgetpgrp(master), shell);
+        return -1;
+    }
+    return command(master, at, "echo s$?t\n", "s130t");
+}
 
 // Sends `line`, waits for `want` in what follows, then for the prompt
 // after it. Answers the new mark, or -1 (and the caller's check fails).
@@ -198,9 +249,7 @@ int main(void) {
     utest_check(at >= 0, "`(cat)` reads what is typed and writes it back");
     if (at > 0) mark = at;
     put(master, "\004");
-    // The prompt FIRST: a line typed ahead of it reaches cat, or is
-    // dropped as the shell puts the terminal back in raw mode.
-    if ((at = waited(master, PROMPT, mark, 5000)) > 0) mark = at;
+    if ((at = back_in_front(master, pid, acc_len)) > 0) mark = at;
     at = command(master, mark, "echo c$?d\n", "c0d");
     utest_check(at >= 0, "...ends at Ctrl-D with status 0, never stopped by SIGTTIN");
     if (at > 0) mark = at;
@@ -233,24 +282,33 @@ int main(void) {
     if (at > 0) mark = at;
     if ((at = waited(master, PROMPT, mark, 5000)) > 0) mark = at;
     put(master, "fg\n");
-    sys_sleep_ms(500);
+    int from = job_in_front(master, pid);
     put(master, "\004");
-    at = waited(master, PROMPT, mark, 5000);
+    if ((at = from < 0 ? -1 : back_in_front(master, pid, from)) > 0) mark = at;
+    at = at < 0 ? -1 : command(master, mark, "echo f$?g\n", "f0g");
     utest_check(at >= 0, "...and fg gives it the terminal, where Ctrl-D ends it");
     if (at > 0) mark = at;
 
-    // --- a stage forked after the first has gone ------------------------
-    put(master, "/bin/true | (/bin/sleep 30; echo L$?M)\n");
-    sys_sleep_ms(1000);
-    put(master, "\003");
-    // Weaker than it looks: the editor repaints `/$ ` on every key, and
-    // `echo s$?t` here does not read s130t, at HEAD too (docs/bugs.md).
-    at = waited(master, PROMPT, mark, 5000);
-    utest_check(at >= 0, "Ctrl-C reaches `(sleep)` after `true |` has exited");
+    // --- a group led by a stage that is not the pipeline's first --------
+    // `pwd`'s stage is a builtin, run after the others, so the forked or
+    // spawned stage behind it leads the group -- with its pipe already
+    // on fd 0, which is no way to reach the terminal. (So does one behind
+    // a command not found: this check began as `/bin/true |`, and there
+    // is no /bin/true.)
+    at = ctrl_c_status(master, pid, "pwd | (/bin/sleep 30; echo L$?M)\n");
+    utest_check(at >= 0, "Ctrl-C reaches `pwd | (sleep)`, which leads the group: $? is 130");
+    if (at > 0) mark = at;
+    at = ctrl_c_status(master, pid, "pwd | /bin/sleep 30\n");
+    utest_check(at >= 0, "Ctrl-C reaches `pwd | sleep`, spawned to lead the group: $? is 130");
+    if (at > 0) mark = at;
+    // `echo` exits at once, and the forked stage joins its group after.
+    at = ctrl_c_status(master, pid, "/bin/echo x | (/bin/sleep 30; echo L$?M)\n");
+    utest_check(at >= 0, "Ctrl-C reaches `(sleep)` after `echo |` has exited: $? is 130");
     if (at > 0) mark = at;
     sys_sleep_ms(300);
     drain(master);
-    utest_check(find_from("L0M", 0) < 0 && find_from("L130M", 0) < 0, "...and ends it whole");
+    utest_check(find_from("L0M", 0) < 0 && find_from("L130M", 0) < 0,
+                "...and each `( sleep; echo )` ends whole");
 
     put(master, "exit\n");
     sys_sleep_ms(300);
