@@ -161,7 +161,7 @@ is the bookkeeping that makes any other kind of mapping possible.
 - [x] ~~The fault handler consults the region list instead of one range~~ DONE 2026-08-28 -- `uheap_fault()`'s arena branch
 - [x] ~~A `pmap`-style command showing one process's mappings~~ DONE 2026-08-28 -- `/bin/pmap`, over QUERY_PROCMAP
 - [x] ~~Task Manager memory that adds up: private per process, a Kernel row and a Shared row~~ DONE 2026-10-04
-- [ ] Lazy zero-filling: one shared zero page mapped read-only until first write
+- [ ] Lazy zero-filling: one shared zero page mapped read-only until first write -- MEASURED: moot while calloc memsets
 - [x] ~~File-backed `mmap`~~ DONE 2026-08-28 -- the fault-in REFUSES inside an FS_OP; see `docs/decisions.md`
 - [x] ~~Shared read-only text pages between instances of the same binary~~ DONE 2026-11-04 -- `kernel/mm/imgcache.c`, `/tests/imgshare_test`
 - [x] ~~A per-frame reference count~~ DONE 2026-09-11 -- `pmm_frame_ref()`, and `pmm_free_frame()` decrements
