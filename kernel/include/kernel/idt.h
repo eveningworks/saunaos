@@ -30,12 +30,14 @@ typedef void (*ring3_fault_hook_fn)(uint64_t vector, uint64_t error_code, uint64
 void idt_set_ring3_fault_hook(ring3_fault_hook_fn hook);
 
 // True while isr_dispatch() is anywhere on the current call stack --
-// i.e. we're inside a hardware-IRQ handler OR a syscall, both of
-// which run with interrupts disabled (IF=0: an interrupt gate's
-// automatic behaviour, and FMASK's for SYSCALL -- see idt.c).
-// Exists so a driver that wants to genuinely block-with-interrupts-on
-// (build 430's ata.c, waiting on a DMA-completion IRQ) can tell whether
-// doing so here would be safe.
+// i.e. we're inside a hardware-IRQ handler OR a syscall (vector 128).
+// A syscall runs with interrupts ON unless `syscall_irq=off`.
+//
+// **IT IS NOT "MAY I SLEEP?"** -- that is scheduler_block_kernel_until()
+// returning 0. A wait that tests this BEFORE trying to park never sleeps
+// from a syscall and polls holding the kernel lock (nvme.c did, until
+// 82689c4b1). Ask it only once the park refused, to choose between
+// polling and `hlt` (ahci.c's wait_command(), ata.c's wait_dma_irq()).
 //
 // It is NOT safe to `sti` then block (`hlt` or otherwise) when this
 // returns true -- but the REASON changed, and the old one is worth not
@@ -52,11 +54,7 @@ void idt_set_ring3_fault_hook(ring3_fault_hook_fn hook);
 // 0 now (a spinlock, kernel/mm/heap_os.c), so a tick landing
 // mid-kmalloc no longer hands the free list to a second walker, and
 // query.c guards its providers at the one place every caller passes
-// through. What actually holds the trap gate today is measured and
-// different: it makes desktop latency under disk I/O twenty times
-// WORSE, because `FS_OP()` still holds preemption off for a whole
-// backend call -- see docs/blocking-design.md. Until a caller can
-// yield inside one, this still means "poll, do not block".
+// through. The rest is docs/blocking-design.md's.
 int isr_in_progress(void);
 
 // Resets the isr_in_progress() depth counter to 0. Only meaningful
