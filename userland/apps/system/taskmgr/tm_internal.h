@@ -70,9 +70,8 @@ struct tm_proc {
     struct uprocio_rate io;   // disk and file I/O, rates and totals (base/uprocio.h)
 };
 
-// Sized from sys_proc_max() at startup; g_proc_cap is that size.
+// Grown at each refresh to the processes running.
 extern struct tm_proc *g_proc;
-extern int g_proc_cap;
 extern int g_nproc;
 extern int g_desktop_pid;          // the compositor's pid, or 0
 extern unsigned g_cpu_pm;          // the whole machine, per mille

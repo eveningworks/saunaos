@@ -50,6 +50,7 @@
 #include "ui/uui_menubar.h"
 #include "ui/uui_focus.h"
 #include "base/human.h"
+#include "base/ugrow.h"
 #include "media/icon_cache.h"
 #include "keyboard.h"
 #include "apps/system/taskmgr/tm_internal.h"
@@ -65,7 +66,8 @@ static const char *const VIEW_NAMES[] = { "Grouped", "Tree", "List" };
 
 // --- rows ----------------------------------------------------------------
 
-static int *g_rows;   // g_proc index per table row; g_proc_cap of them
+static int *g_rows;   // g_proc index per table row, grown in rebuild_rows()
+static int g_rows_cap;
 static int g_nrows;
 static int g_group_count[TM_GROUPS];
 static int g_sel_pid;              // the selection, by pid; 0 = none, < 0 a kind row
@@ -82,7 +84,8 @@ static int g_show = TM_SHOW_ALL;
 static unsigned g_me;   // geteuid(), read once per rebuild_rows()
 
 // Folded parents, by pid, for the same reason the selection is a pid.
-static int *g_folded;   // g_proc_cap of them
+static int *g_folded;
+static int g_folded_cap;
 static int g_nfolded;
 
 // THE KIND ROWS: what no process owns -- the kernel, the screen's
@@ -137,7 +140,13 @@ static int is_folded(int pid) {
 static void toggle_fold(int pid) {
     for (int i = 0; i < g_nfolded; i++)
         if (g_folded[i] == pid) { g_folded[i] = g_folded[--g_nfolded]; return; }
-    if (g_nfolded < g_proc_cap) g_folded[g_nfolded++] = pid;
+    // Exited pids go first: they would grow the list for the session, and
+    // fold whatever process is given the pid next.
+    for (int i = 0; i < g_nfolded;)
+        if (tm_proc_row(g_folded[i]) < 0) g_folded[i] = g_folded[--g_nfolded];
+        else i++;
+    if (UGROW(g_folded, g_folded_cap, g_nfolded + 1)) g_folded[g_nfolded++] = pid;
+    else ulogf("taskmgr: out of memory -- cannot fold pid %d\n", pid);
 }
 
 // --- the table ----------------------------------------------------------
@@ -555,12 +564,20 @@ static void rebuild_rows(void) {
     // process rather than them (they still SORT last, compare_rows), and
     // out of the caption's count, which counts processes.
     fill_kinds();
-    for (int k = 0; k < KINDS; k++)
+    // Short of memory the table keeps its old size and shows fewer rows;
+    // the group counts still count every process.
+    static int short_logged;
+    int grew = UGROW(g_rows, g_rows_cap, g_nproc + KINDS);
+    if (!grew && !short_logged)
+        ulogf("taskmgr: out of memory -- the table shows %d of %d rows\n", g_rows_cap,
+              g_nproc + KINDS);
+    short_logged = !grew;
+    for (int k = 0; k < KINDS && g_nrows < g_rows_cap; k++)
         if (matches(&g_kind[k], needle) && shown(&g_kind[k])) g_rows[g_nrows++] = -1 - k;
     for (int i = 0; i < g_nproc; i++) {
         if (!matches(&g_proc[i], needle) || !shown(&g_proc[i])) continue;
-        g_rows[g_nrows++] = i;
         g_group_count[g_proc[i].group]++;
+        if (g_nrows < g_rows_cap) g_rows[g_nrows++] = i;
     }
     // The selection FOLLOWS ITS PID; a process that exited leaves none.
     int r = row_of_pid(g_sel_pid);
@@ -870,8 +887,7 @@ static int focusables(struct uui_focusable *out, int cap) {
 }
 
 void tm_procs_init(struct tm_page *page) {
-    g_rows = calloc((size_t)g_proc_cap + KINDS, sizeof *g_rows);
-    g_folded = calloc((size_t)g_proc_cap, sizeof *g_folded);
+    (void)UGROW(g_rows, g_rows_cap, KINDS);   // non-NULL now: tm_procs_set_show() reads it as "initialised"
     uui_table_init(&g_table, 0, 0, 100, 100, COLUMNS, COL_COUNT, cell, 0);
     uui_table_set_seek_col(&g_table, COL_NAME);
     uui_table_set_compare(&g_table, compare_rows);

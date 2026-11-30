@@ -45,7 +45,7 @@
 // --- the process model -------------------------------------------------
 
 struct tm_proc *g_proc;
-int g_proc_cap;
+static int g_proc_cap;
 int g_nproc;
 int g_desktop_pid;
 unsigned g_cpu_pm;
@@ -63,11 +63,14 @@ static int g_core_cap;
 // indexing by row would charge one process's time to whichever landed
 // in its slot -- nonsense exactly when the table is busiest.
 static struct prev { int pid; unsigned long long cpu; } *g_prev;
+static int g_prev_cap;
 static int g_nprev;
 static unsigned long long g_prev_ns;
 static unsigned long long g_load_proc, g_load_kernel;
 
 static struct proc_info *g_info;
+static int g_info_cap;
+static int g_grow_failed;   // logged once per failure, not every tick
 
 int tm_proc_row(int pid) {
     for (int i = 0; i < g_nproc; i++)
@@ -216,11 +219,22 @@ static void refresh_model(void) {
     unsigned long long elapsed = now - g_prev_ns;
     read_cores();
 
-    int ninfo = 0;
-    for (int i = 0; ninfo < g_proc_cap && sys_proc_info(i, &g_info[ninfo]) == 0; i++) {
-        if (g_info[ninfo].pid == 0) continue;   // an empty slot: skip, do not stop
-        ninfo++;
+    // THE TABLES GROW TO WHAT IS RUNNING, never to the process limit:
+    // sized to sys_proc_max() they were calloc'd -- every page written --
+    // for thousands of slots on a machine running a few dozen.
+    int ninfo = 0, short_of_memory = 0;
+    struct proc_info slot;
+    for (int i = 0; sys_proc_info(i, &slot) == 0; i++) {   // -1 past the table's end
+        if (slot.pid == 0) continue;   // an empty slot: skip, do not stop
+        if (!UGROW(g_info, g_info_cap, ninfo + 1)) { short_of_memory = 1; break; }
+        g_info[ninfo++] = slot;
     }
+    // A process per entry at most; a table that cannot grow shows fewer.
+    if (!UGROW(g_proc, g_proc_cap, ninfo)) { short_of_memory = 1; ninfo = g_proc_cap; }
+    if (!UGROW(g_prev, g_prev_cap, ninfo)) { short_of_memory = 1; ninfo = g_prev_cap; }
+    if (short_of_memory && !g_grow_failed)
+        ulogf("taskmgr: out of memory -- showing %d processes and threads\n", ninfo);
+    g_grow_failed = short_of_memory;
     g_threads = ninfo;
 
     int n = 0;
@@ -648,15 +662,6 @@ static void on_size(int *w, int *h) {
 }
 
 int main(void) {
-    // The tables are as big as the process limit, which depends on the RAM.
-    g_proc_cap = sys_proc_max();
-    g_proc = g_proc_cap > 0 ? calloc((size_t)g_proc_cap, sizeof *g_proc) : NULL;
-    g_prev = g_proc_cap > 0 ? calloc((size_t)g_proc_cap, sizeof *g_prev) : NULL;
-    g_info = g_proc_cap > 0 ? calloc((size_t)g_proc_cap, sizeof *g_info) : NULL;
-    if (!g_proc || !g_prev || !g_info) {
-        sys_eprint("taskmgr: cannot size the process table\n");
-        return 1;
-    }
     // Never freed: the menu rows live in the builder.
     struct uui_builder *menus = uui_builder_load("taskmgr", MENU_NAMES,
                                                 (int)(sizeof MENU_NAMES / sizeof MENU_NAMES[0]));

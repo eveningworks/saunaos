@@ -656,9 +656,10 @@ int sys_getrandom(void *buf, unsigned long n);
 // calling THREAD, for a program reading its own delay totals.
 int sys_proc_info(int index, struct proc_info *out);
 
-// How many processes and threads may exist at once (QUERY_PROCLIMITS),
-// so a per-process table is sized at startup; 0 if the kernel did not
-// say. There is no compile-time count: the limit depends on the RAM.
+// How many processes and threads may exist at once (QUERY_PROCLIMITS);
+// 0 if the kernel did not say. There is no compile-time count: the
+// limit depends on the RAM. A LIMIT, not a table size -- grow a
+// per-process table to what sys_proc_info() finds (base/ugrow.h).
 int sys_proc_max(void);
 
 // The settings and config-file registries (abi/setting_abi.h). ONE call
