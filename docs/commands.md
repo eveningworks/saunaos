@@ -142,6 +142,15 @@ only exist at a `#` prompt (`run`, `color`, `debug`, `keyboard`,
 console app registry. **`/bin/tosh`** has its handful of builtins and one argument
 rule: `cd` offers **directories only**, as bash and zsh do.
 
+At a `$` prompt a word is read as the shell will read it, so `~` and
+`$NAME` are expanded to find the folder: `cat ~/Do` lists `$HOME`, and
+the line keeps the `~` (bash's and zsh's default; bash's `direxpand`
+rewrites it, tosh does not). A `$NAME` still being typed completes to an
+environment variable's name -- `$HO` to `$HOME/`, a `/` after one whose
+value is a folder and `}` inside `${`. In `'...'` or after `\` a `$` or
+`~` is itself. dash expands its own variables the same way but does not
+complete their names.
+
 The two also LIST differently, and that is deliberate. `tosh` fits the
 columns to the real terminal width, which it can ask for with
 `SYS_TCGETWINSZ`; the kernel shell prints a fixed four columns of

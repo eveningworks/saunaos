@@ -71,6 +71,31 @@ static enum completion_domain uc_arg_domain(struct completion_collector *c,
 
 static void *uc_alloc(uint32_t bytes) { return malloc(bytes); }
 
+// tosh's variables ARE the environment (`export` and `NAME=value` both
+// set it), so these are the whole of them. dash keeps its own table and
+// swaps in a getvar reading it (glue/histedit_shim.c).
+static const char *uc_getvar(const char *name) { return getenv(name); }
+
+static void uc_list_vars(void (*cb)(const char *name)) {
+    extern char **environ;
+    char *name = 0;
+    size_t cap = 0;
+    for (char **e = environ; e && *e; e++) {
+        const char *eq = strchr(*e, '=');
+        size_t len = eq ? (size_t)(eq - *e) : strlen(*e);
+        if (len + 1 > cap) {
+            char *g = realloc(name, len + 1);
+            if (!g) break;
+            name = g;
+            cap = len + 1;
+        }
+        memcpy(name, *e, len);
+        name[len] = '\0';
+        cb(name);
+    }
+    free(name);
+}
+
 static const struct completion_env UC_ENV = {
     .commands   = TOSH_BUILTINS,
     .path_count = upath_dir_count,
@@ -79,6 +104,8 @@ static const struct completion_env UC_ENV = {
     .list_dir   = uc_list_dir,
     .resolve    = uc_resolve,
     .arg_domain = uc_arg_domain,
+    .getvar     = uc_getvar,
+    .list_vars  = uc_list_vars,
     .alloc      = uc_alloc,
     .release    = free,
     .shell_syntax = 1,   // tosh's and dash's lexers both quote

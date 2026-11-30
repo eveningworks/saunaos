@@ -11,13 +11,18 @@ set (ring 3: tosh and dash), it must:
     after `<`/`>` a file whatever the command;
   - quote what it inserts in the quoting open at the cursor -- `\\ `
     outside quotes, `'\\''` inside single ones, `\\"` inside double ones --
-    and close that quote after the one complete candidate.
+    and close that quote after the one complete candidate;
+  - expand `~` and `$NAME`/`${NAME}` before the word's last `/` to find the
+    folder (keeping what was typed), but not inside '...' or after `\\`;
+  - complete a `$NAME` the cursor is still in to a variable's name, with
+    `/` after one whose value is a folder and `}` inside `${`.
 
 Without it (the ring-0 rescue shell, which has no quoting) a space-split
 word is completed and nothing is quoted, as before.
 
-`--positive-control` takes away the insert's quoting and, separately, the
-operators as word ends; each must go RED.
+`--positive-control` takes away, one at a time, the insert's quoting, the
+operators as word ends, the expansion and the name completion; each must
+go RED.
 """
 
 # completion.c's shell-syntax reading and quoting, against a fake in-memory
@@ -44,8 +49,10 @@ DRIVER = r"""
 #include "completion.h"
 
 /* The fake disk: a directory, then its entries ('/' ends a directory). */
-static const char *const FS[][8] = {
-    { "/", "My Documents/", "it's.txt", "a&b", "plain.txt", "t/", "bin/", 0 },
+static const char *const FS[][10] = {
+    { "/", "My Documents/", "it's.txt", "a&b", "plain.txt", "t/", "bin/", "home/", 0 },
+    { "/home", "Documents/", "notes.txt", 0 },
+    { "/home/Documents", "report.txt", 0 },
     { "/My Documents", "a b.txt", 0 },
     { "/t", "~tilde", 0 },
     { "/bin", "cat", "cd", 0 },
@@ -88,10 +95,24 @@ static enum completion_domain domain(struct completion_collector *c, const char 
 }
 static void *alloc(uint32_t n) { return malloc(n); }
 
+/* The environment: NAME, value. */
+static const char *const VARS[][2] = {
+    { "HOME", "/home" }, { "HOSTNAME", "box" }, { "D", "/home/Documents" },
+    { "HOS.T", "x" },   /* no shell name: never offered */
+};
+#define NVARS (int)(sizeof VARS / sizeof VARS[0])
+static const char *getvar(const char *name) {
+    for (int i = 0; i < NVARS; i++) if (!k_strcmp(VARS[i][0], name)) return VARS[i][1];
+    return 0;
+}
+static void list_vars(void (*cb)(const char *)) {
+    for (int i = 0; i < NVARS; i++) cb(VARS[i][0]);
+}
+
 static struct completion_env g_env = {
     .path_count = path_count, .path_dir = path_dir, .is_dir = is_dir,
     .list_dir = list_dir, .resolve = resolve, .arg_domain = domain,
-    .alloc = alloc, .release = free,
+    .alloc = alloc, .release = free, .getvar = getvar, .list_vars = list_vars,
 };
 
 /* stdin: "syntax<TAB>cwd<TAB>line" per case; stdout: "count<TAB>insert<TAB>space". */
@@ -137,6 +158,27 @@ CASES = [
     (1, "/", "echo pl", 0, "", 0, "echo offers nothing (the control for the line above)"),
     (1, "/", "echo hi 2>&1 pl", 0, "", 0, "`2>&1` is a redirection, not `&`: still echo's argument"),
     (1, "/", "echo hi >&2; ca", 1, "t", 1, "...and `;` after it starts a command"),
+    (1, "/", "cat ~/Do", 1, "cuments/", 0, "`~/` lists $HOME, and `~` stays"),
+    (1, "/", "cat ~/no", 1, "tes.txt", 1, "...a file in it too"),
+    (1, "/", "cd ~", 1, "/", 0, "`~` alone is its folder"),
+    (1, "/t", "cat ~", 2, "", 0, "...beside a `~tilde` in the folder, which tosh reads literally"),
+    (1, "/", "cat $HOME/Do", 1, "cuments/", 0, "`$NAME/` lists its value"),
+    (1, "/", "cat ${HOME}/Do", 1, "cuments/", 0, "`${NAME}/` too"),
+    (1, "/", 'cat "$HOME"/Do', 1, "cuments/", 0, "...and inside \"...\""),
+    (1, "/", "cat $D/re", 1, "port.txt", 1, "a value with `/` in it"),
+    (1, "/", "cat $NOPE/pl", 1, "ain.txt", 1, "an unset name is nothing, as tosh expands it"),
+    (1, "/", "cat '$HOME'/Do", 0, "", 0, "inside '...' a `$` is itself"),
+    (1, "/", r"cat \$HOME/Do", 0, "", 0, "...and after `\\`"),
+    (1, "/", r"cat \~/Do", 0, "", 0, "an escaped `~` is itself"),
+    (1, "/", "cat x~/Do", 0, "", 0, "`~` only starts a word"),
+    (1, "/", "cat $?/Do", 0, "", 0, "`$?` is not expanded here, so nothing is listed"),
+    (1, "/", "echo $HO", 2, "", 0, "a `$NAME` being typed offers names, whatever the command"),
+    (1, "/", "echo $HOM", 1, "E/", 0, "a name whose value is a folder gets `/`"),
+    (1, "/", "echo $HOS", 1, "TNAME", 1, "...any other name a space, and `HOS.T` is no name"),
+    (1, "/", "echo ${HOM", 1, "E}", 1, "`${` gets its `}`"),
+    (1, "/", 'echo "$HOS', 1, 'TNAME"', 1, "inside \"...\" the quote is closed"),
+    (1, "/", "echo '$HOS", 0, "", 0, "inside '...' no name is offered"),
+    (1, "/", "cat $HOME/$HOS", 1, "TNAME", 1, "a name after a `/`"),
     (0, "/", "cat My", 1, " Documents/", 0, "rescue shell: nothing quoted, as before"),
     (0, "/", "cat 'My", 0, "", 0, "rescue shell: a quote is part of the word"),
 ]
@@ -148,6 +190,12 @@ CONTROLS = [
     ("operators do not end a word",
      "        } else if (is_blank(c) || is_op(c)) {",
      "        } else if (is_blank(c)) {"),
+    ("nothing is expanded",
+     "        if (d == COMPLETION_PATHS)    complete_path(env, &c, word, w.expanded, 0);",
+     "        if (d == COMPLETION_PATHS)    complete_path(env, &c, word, 0, 0);"),
+    ("no name is completed",
+     "    } else if (w.var_at >= 0) {",
+     "    } else if (0) {"),
 ]
 
 
@@ -181,7 +229,7 @@ def run(exe, quiet):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--positive-control", action="store_true", help="break two rules; each must go RED")
+    ap.add_argument("--positive-control", action="store_true", help="break four rules; each must go RED")
     args = ap.parse_args()
     if args.positive_control:
         red = []

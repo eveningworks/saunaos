@@ -12,8 +12,9 @@
 // So this asserts the RING-3 environment (userland/libs/base/ucomplete.c):
 // that its filesystem hooks reach real directories through ulistdir()
 // and sys_stat(), that its builtin list is offered in first position,
-// and that `cd` filters to directories -- the one command-specific rule
-// tosh has.
+// that `cd` filters to directories -- the one command-specific rule
+// tosh has -- and that its variable hooks read the real environment:
+// `~/` and `$NAME/` list the folder, `$NA` completes the name.
 //
 // It builds its own fixture rather than assuming the disk: a test that
 // completes against whatever happens to be in / passes or fails on
@@ -23,6 +24,7 @@
 #include "rt/sys.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "base/ucomplete.h"
 
 #include "base/utest.h"
@@ -163,6 +165,26 @@ int main(void) {
         }
         sys_unlink("/ct_probe_many");
     }
+
+    // 10. `~` AND `$NAME` FIND THE FOLDER THROUGH getenv(), and what was
+    // typed stays: `cat ~/ct_probe_f` lists $HOME, here the root.
+    setenv("HOME", "/", 1);
+    setenv("CT_PROBE_VAR", "/", 1);
+    run("cat ~/ct_probe_f");
+    snprintf(detail, sizeof detail, "count %d, insert '%s'", g_r.count, g_r.insert);
+    check("`~/` lists $HOME and keeps the `~`",
+          g_r.count == 1 && has("~/ct_probe_file") && !strcmp(g_r.insert, "ile"), detail);
+    run("cat $CT_PROBE_VAR/ct_probe_f");
+    snprintf(detail, sizeof detail, "count %d, insert '%s'", g_r.count, g_r.insert);
+    check("`$NAME/` lists its value", g_r.count == 1 && has("$CT_PROBE_VAR/ct_probe_file"), detail);
+
+    // 11. A NAME BEING TYPED completes from environ, with `/` after one
+    // whose value is a folder.
+    run("echo $CT_PROBE_V");
+    snprintf(detail, sizeof detail, "count %d, insert '%s'", g_r.count, g_r.insert);
+    check("`$NA` completes a variable's name from the environment",
+          g_r.count == 1 && !strcmp(g_r.insert, "AR/"), detail);
+    unsetenv("CT_PROBE_VAR");
 
     fixture_remove();
 

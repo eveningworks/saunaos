@@ -25,6 +25,22 @@
 #include "histsearch.h"   // the SHARED reverse-search loop
 #include "rt/sys.h"   // sys_tty_raw/_tcgetattr/_tcsetattr
 
+// tosh's completion env, but with dash's own variables: dash keeps them
+// in its table, not in `environ`, so getenv() would miss `D=/etc` set at
+// its prompt. Names are not completed here -- listvars() allocates on
+// dash's stack, which a line-editor callback must not touch.
+char *lookupvar(const char *);
+static const char *dash_getvar(const char *name) { return lookupvar(name); }
+static const struct completion_env *dash_complete_env(void) {
+    static struct completion_env env;
+    if (!env.alloc) {
+        env = *ucomplete_env();
+        env.getvar = dash_getvar;
+        env.list_vars = 0;
+    }
+    return &env;
+}
+
 #define HIST_DEFAULT 500
 
 static void put_str(const char *s) {
@@ -418,7 +434,7 @@ const char *el_gets(EditLine *el, int *count) {
             case KLINE_COMPLETE: {
                 // Reused: each run releases the last one's candidates.
                 static struct completion_result cr;
-                if (!completion_run_env(ucomplete_env(), el->ed.buf,
+                if (!completion_run_env(dash_complete_env(), el->ed.buf,
                                         el->ed.cursor, &cr))
                     break;
                 if (cr.insert[0]) kline_insert_str(&el->ed, cr.insert);

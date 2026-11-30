@@ -113,6 +113,15 @@ struct completion_env {
     enum completion_domain (*arg_domain)(struct completion_collector *c,
                                           const char *cmd, int arg_index);
 
+    // The shell's variables, for a word that names one: `$HOME/Do` and
+    // `~/Do` list the folder they expand to (what is typed stays, as in
+    // bash and zsh), and `$HO` completes to `$HOME`. Optional, read only
+    // with shell_syntax; absent, `~` and `$` are plain characters.
+    // `getvar` answers NULL for an unset name; `list_vars` hands over
+    // every name, NUL-terminated, one at a time.
+    const char *(*getvar)(const char *name);
+    void (*list_vars)(void (*cb)(const char *name));
+
     // The ring's heap -- kmalloc/kfree, malloc/free -- since this file
     // may name neither. Both REQUIRED.
     void *(*alloc)(uint32_t bytes);
@@ -138,6 +147,9 @@ struct completion_env {
 //     filesystem paths resolved against the shell's current directory
 //   - with shell_syntax, a word after `<`/`>` -> paths, and a word after
 //     any other operator is a first word again
+//   - with getvar/list_vars, a `$NAME` the cursor is still in -> the
+//     variables' names, wherever the word is; `~` and a `$NAME` before
+//     the word's last `/` expand to find the folder to list
 // Candidates are always the names UNQUOTED; only `insert` is quoted.
 int completion_run_env(const struct completion_env *env, const char *line,
                         int cursor, struct completion_result *out);

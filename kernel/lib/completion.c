@@ -212,15 +212,33 @@ static void list_cb(const char *name, uint32_t size, int is_dir) {
 // shell's cwd), the part after it is the prefix to match. Candidates
 // come back as whole words (directory part included) so the caller can
 // treat them uniformly with every other domain.
+//
+// `expanded` is the word with its `~`/`$NAME` expanded, or NULL: the
+// folder is found through it, the candidates keep what was typed. Both
+// end in the same literal file part (read_shell() expands nothing past
+// the last '/'), so splitting each at its last '/' splits them alike.
 static void complete_path(const struct completion_env *env,
                            struct completion_collector *c, const char *word,
-                           int dirs_only) {
+                           const char *expanded, int dirs_only) {
     int last_slash = -1;
     for (int i = 0; word[i]; i++) if (word[i] == '/') last_slash = i;
+    if (expanded && last_slash < 0) {
+        // `~` alone: its folder, as `~/` -- and a `~tilde` here as well,
+        // since tosh reads `~` before anything but `/` literally.
+        char *home = env->alloc(COMPLETION_PATH_MAX);
+        if (!home) { c->out->truncated = 1; return; }
+        if (env->resolve(expanded, home, COMPLETION_PATH_MAX) && env->is_dir(home))
+            add_candidate_parts(c, word, word, "", "/");
+        env->release(home);
+        expanded = 0;
+    }
+    const char *src = expanded ? expanded : word;
+    int src_slash = -1;
+    for (int i = 0; src[i]; i++) if (src[i] == '/') src_slash = i;
 
     // dlen keeps the leading '/' for a root-relative word.
-    int dlen = last_slash < 0 ? 0 : last_slash == 0 ? 1 : last_slash;
-    char *dir_part = dup_n(env, word, (size_t)dlen);
+    int dlen = src_slash < 0 ? 0 : src_slash == 0 ? 1 : src_slash;
+    char *dir_part = dup_n(env, src, (size_t)dlen);
     char *dir_prefix = dup_n(env, word, (size_t)(last_slash + 1));
     char *resolved = env->alloc(COMPLETION_PATH_MAX);
     if (!dir_part || !dir_prefix || !resolved) {
@@ -254,6 +272,57 @@ out:
     if (dir_part) env->release(dir_part);
     if (dir_prefix) env->release(dir_prefix);
     if (resolved) env->release(resolved);
+}
+
+// ---- variable names ----
+
+static int name_start(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+static int name_char(char c) { return name_start(c) || (c >= '0' && c <= '9'); }
+
+static const char *g_var_head;   // the word up to and including `$` or `${`
+static int g_var_braced;
+
+// A name the env lists: `}` after it in `${`, and `/` when its value is
+// a folder (bash's), so the next Tab goes on into it.
+//
+// An environment key the shell cannot name (`A.B`, `A-B`) is not offered:
+// `$A.B` expands `$A`.
+static void var_cb(const char *name) {
+    struct completion_collector *c = g_active;
+    if (!name_start(name[0])) return;
+    for (int i = 1; name[i]; i++) if (!name_char(name[i])) return;
+    if (k_strncmp(name, c->prefix, (int)c->prefix_len) != 0) return;
+    const char *suffix = "";
+    if (g_var_braced) {
+        suffix = "}";
+    } else {
+        const char *v = c->env->getvar(name);
+        if (v && v[0] == '/' && c->env->is_dir(v)) suffix = "/";
+    }
+    add_candidate_parts(c, name, g_var_head, name, suffix);
+}
+
+// The `$NAME` the cursor is in, at byte `var_at` of `word`.
+static void complete_vars(const struct completion_env *env, struct completion_collector *c,
+                          const char *word, int var_at, int braced) {
+    if (!env->list_vars || !env->getvar) return;
+    size_t hl = (size_t)var_at + 1 + (size_t)braced;
+    char *head = dup_n(env, word, hl);
+    if (!head) { c->out->truncated = 1; return; }
+    struct completion_collector inner = *c;
+    inner.prefix = word + hl;
+    inner.prefix_len = (uint32_t)k_strlen(word + hl);
+    g_active = &inner;
+    g_var_head = head;
+    g_var_braced = braced;
+    env->list_vars(var_cb);
+    g_active = 0;
+    *c = inner;
+    c->prefix = word;
+    c->prefix_len = (uint32_t)k_strlen(word);
+    env->release(head);
 }
 
 // Everything a bare name can resolve to: whatever the env declares as
@@ -295,6 +364,11 @@ struct word_at {
     char quote;      // the quote open at the cursor: '\'', '"' or 0
     int escaped;     // a `\` was typed last, so it escapes what comes next
     int started;     // anything of the word is typed, a quote included
+    // `value` with its `~` and `$NAME` expanded, when the word has one
+    // before its last '/' (or is `~`); NULL otherwise.
+    char *expanded;
+    int var_at;      // the `$` of a name the cursor is still in, -1 for none
+    int var_braced;  // ...written `${`
 };
 
 // Words split at spaces only -- the rescue shell's syntax, which has no
@@ -324,15 +398,106 @@ static int is_op(char c) {
     return c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>';
 }
 
+// A string grown through the env's heap; `oom` once it could not grow.
+struct sbuf {
+    const struct completion_env *env;
+    char *p;
+    uint32_t n, cap;
+    int oom;
+};
+
+static void sb_put(struct sbuf *b, const char *s, uint32_t len) {
+    if (b->oom) return;
+    if (b->n + len + 1 > b->cap) {
+        uint32_t cap = b->cap ? b->cap * 2 : 64;
+        while (cap < b->n + len + 1) cap *= 2;
+        char *g = b->env->alloc(cap);
+        if (!g) { b->oom = 1; return; }
+        if (b->p) { k_memcpy(g, b->p, b->n); b->env->release(b->p); }
+        b->p = g;
+        b->cap = cap;
+    }
+    k_memcpy(b->p + b->n, s, len);
+    b->n += len;
+    b->p[b->n] = '\0';
+}
+
+// One word being read: the text with its quoting removed, and beside it
+// the same text with `~` and `$NAME` expanded.
+struct word_read {
+    char *buf;      // unquoted; sized to the line, which unquoting only shortens
+    int n;
+    struct sbuf x;  // expanded
+    int exp_end;    // bytes of buf up to the end of the last expansion, -1 none
+    int exp_bad;    // a `$` tosh expands and this cannot (`$?`): expand nothing
+};
+
+static void wr_put(struct word_read *r, char c) {
+    r->buf[r->n++] = c;
+    sb_put(&r->x, &c, 1);
+}
+
+static void wr_reset(struct word_read *r) {
+    r->n = 0;
+    r->x.n = 0;
+    r->exp_end = -1;
+    r->exp_bad = 0;
+}
+
+// The `$` at line[i], read as tosh_lex()'s dollar() reads it: `$NAME` or
+// `${NAME}` is expanded, one the cursor is still in is marked for name
+// completion. Returns the index of its last byte.
+static int read_dollar(const struct completion_env *env, const char *line, int i, int cursor,
+                       struct word_read *r, struct word_at *w) {
+    int j = i + 1, braced = 0;
+    if (j < cursor && line[j] == '{') { braced = 1; j++; }
+    int ns = j;
+    if (j < cursor && name_start(line[j])) {
+        j++;
+        while (j < cursor && name_char(line[j])) j++;
+    }
+    int len = j - ns;
+    if (j == cursor) {   // still typing the name
+        w->var_at = r->n;
+        w->var_braced = braced;
+        for (int k = i; k < j; k++) wr_put(r, line[k]);
+        return j - 1;
+    }
+    if (braced ? len > 0 && line[j] == '}' : len > 0) {
+        if (braced) j++;
+        for (int k = i; k < j; k++) r->buf[r->n++] = line[k];
+        char *name = dup_n(env, line + ns, (size_t)len);
+        if (!name) { r->x.oom = 1; return j - 1; }   // the word stays; nothing expands
+        const char *v = env->getvar(name);   // unset: nothing, as tosh
+        env->release(name);
+        if (v) sb_put(&r->x, v, (uint32_t)k_strlen(v));
+        r->exp_end = r->n;
+        return j - 1;
+    }
+    // `$?`, `$$`, `${1}`: tosh expands them and this does not; a `$`
+    // before anything else is itself.
+    if (braced || (line[j] && k_strchr("?$!#@*-0123456789", line[j]))) r->exp_bad = 1;
+    wr_put(r, '$');
+    return i;
+}
+
 // POSIX shell syntax, read as tosh_lex() and dash read it: a word ends at
 // an unquoted blank or operator, quotes and `\` are removed, and an
 // operator other than a redirection starts a new command -- so
 // `ls; ca<TAB>` completes a command, and `sort < da<TAB>` a file.
+//
+// With env->getvar, `~` and `$NAME` are also expanded as tosh expands
+// them, into w->expanded -- only when they lie before the word's last
+// '/', which is all a path needs: the folder to list.
 static int read_shell(const struct completion_env *env, const char *line, int cursor,
                       struct word_at *w) {
-    char *buf = env->alloc((uint32_t)cursor + 1);   // unquoting only shortens
-    if (!buf) return 0;
-    int n = 0, words = 0, redir = 0, redir_op = 0;
+    struct word_read r = { 0 };
+    r.buf = env->alloc((uint32_t)cursor + 1);
+    if (!r.buf) return 0;
+    r.x.env = env;
+    r.exp_end = -1;
+    int words = 0, redir = 0, redir_op = 0, tilde_alone = 0;
+    int vars = env->getvar != 0;
     char q = 0;
     w->started = 0;
     for (int i = 0; i < cursor; i++) {
@@ -340,19 +505,20 @@ static int read_shell(const struct completion_env *env, const char *line, int cu
         int after_redir_op = redir_op;
         redir_op = 0;
         if (q == '\'') {
-            if (c == '\'') q = 0; else buf[n++] = c;
+            if (c == '\'') q = 0; else wr_put(&r, c);
             continue;
         }
         if (q == '"') {
             if (c == '"') q = 0;
             else if (c == '\\' && i + 1 < cursor && k_strchr("\"\\$`", line[i + 1]))
-                buf[n++] = line[++i];
-            else buf[n++] = c;
+                wr_put(&r, line[++i]);
+            else if (c == '$' && vars) i = read_dollar(env, line, i, cursor, &r, w);
+            else wr_put(&r, c);
             continue;
         }
         if (c == '\\') {
             w->started = 1;
-            if (i + 1 < cursor) buf[n++] = line[++i];
+            if (i + 1 < cursor) wr_put(&r, line[++i]);
             else w->escaped = 1;
         } else if (c == '\'' || c == '"') {
             w->started = 1;
@@ -366,12 +532,18 @@ static int read_shell(const struct completion_env *env, const char *line, int cu
                 } else {
                     if (words == 0) {
                         if (w->cmd) env->release(w->cmd);
-                        w->cmd = dup_n(env, buf, (size_t)n);
-                        if (!w->cmd) { env->release(buf); return 0; }
+                        w->cmd = dup_n(env, r.buf, (size_t)r.n);
+                        if (!w->cmd) {
+                            env->release(r.buf);
+                            if (r.x.p) env->release(r.x.p);
+                            return 0;
+                        }
                     }
                     words++;
                 }
-                n = 0;
+                wr_reset(&r);
+                w->var_at = -1;
+                tilde_alone = 0;
                 w->started = 0;
             }
             if (c == '<' || c == '>') {
@@ -381,13 +553,37 @@ static int read_shell(const struct completion_env *env, const char *line, int cu
                 words = 0;
                 redir = 0;
             }
+        } else if (c == '$' && vars) {
+            w->started = 1;
+            i = read_dollar(env, line, i, cursor, &r, w);
+        } else if (c == '~' && vars && !w->started && (i + 1 == cursor || line[i + 1] == '/')) {
+            // `~` alone or before a `/`: $HOME, as tosh_lex()'s fill().
+            w->started = 1;
+            const char *home = env->getvar("HOME");
+            if (home) {
+                r.buf[r.n++] = '~';
+                sb_put(&r.x, home, (uint32_t)k_strlen(home));
+                r.exp_end = r.n;
+                tilde_alone = i + 1 == cursor;
+            } else {
+                wr_put(&r, c);
+            }
         } else {
             w->started = 1;
-            buf[n++] = c;
+            wr_put(&r, c);
         }
     }
-    buf[n] = '\0';
-    w->value = buf;
+    r.buf[r.n] = '\0';
+    w->value = r.buf;
+    if (r.exp_end >= 0 && !r.exp_bad && !r.x.oom && w->var_at < 0) {
+        int last_slash = -1;
+        for (int k = 0; k < r.n; k++) if (r.buf[k] == '/') last_slash = k;
+        if ((tilde_alone && r.n == 1) || (last_slash >= 0 && r.exp_end <= last_slash)) {
+            w->expanded = r.x.p;
+            r.x.p = 0;
+        }
+    }
+    if (r.x.p) env->release(r.x.p);
     w->quote = q;
     w->is_file = redir;
     w->arg_index = words;
@@ -470,6 +666,7 @@ int completion_run_env(const struct completion_env *env, const char *line,
                         int cursor, struct completion_result *out) {
     struct completion_collector c;
     struct word_at w = { 0 };
+    w.var_at = -1;
 
     if (cursor < 0) cursor = 0;
     int ok = env->shell_syntax ? read_shell(env, line, cursor, &w)
@@ -479,8 +676,10 @@ int completion_run_env(const struct completion_env *env, const char *line,
     collector_init(&c, env, out, word);
     if (!ok) {
         out->truncated = 1;   // out of memory: nothing offered, and said so
+    } else if (w.var_at >= 0) {
+        complete_vars(env, &c, word, w.var_at, w.var_braced);
     } else if (w.is_file) {
-        complete_path(env, &c, word, 0);
+        complete_path(env, &c, word, w.expanded, 0);
     } else if (w.arg_index == 0) {
         if (env->commands)
             for (int i = 0; env->commands[i]; i++) add_candidate(&c, env->commands[i]);
@@ -488,8 +687,8 @@ int completion_run_env(const struct completion_env *env, const char *line,
     } else {
         enum completion_domain d = COMPLETION_PATHS;
         if (env->arg_domain) d = env->arg_domain(&c, w.cmd, w.arg_index);
-        if (d == COMPLETION_PATHS)    complete_path(env, &c, word, 0);
-        else if (d == COMPLETION_DIRS) complete_path(env, &c, word, 1);
+        if (d == COMPLETION_PATHS)    complete_path(env, &c, word, w.expanded, 0);
+        else if (d == COMPLETION_DIRS) complete_path(env, &c, word, w.expanded, 1);
         // FILLED and NONE both leave the collector as the env left it.
     }
 
@@ -497,5 +696,6 @@ int completion_run_env(const struct completion_env *env, const char *line,
     if (ok && env->shell_syntax) quote_insert(env, out, &w);
     if (w.value) env->release(w.value);
     if (w.cmd) env->release(w.cmd);
+    if (w.expanded) env->release(w.expanded);
     return out->count;
 }
