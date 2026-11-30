@@ -10328,13 +10328,30 @@ what fails a single-frame allocation -- a large contiguous run can still
 find a stretch split for the moment a batch is out. Interrupts go off
 per block, not for the walk.
 
-**Why STATS_VQ and FREE_PAGE_HINT are negotiated and never driven.**
+**Why STATS_VQ and FREE_PAGE_HINT are negotiated whenever offered.**
 The spec numbers queues densely, skipping absent ones; QEMU creates the
 stats queue always and the hinting queue whenever it offers hinting.
 Taking both whenever offered makes the two numberings agree -- the
 reporting queue is 3, or 4 with `free-page-hint=on` -- where a fixed 3
-silently reported into the hinting queue. An unanswered hint request
-costs a migration only the pages it would have skipped.
+silently reported into the hinting queue. The hinting queue is never
+driven: an unanswered hint request costs a migration only the pages it
+would have skipped. The stats queue is driven since 2026-11-30 (below).
+
+**The stats queue is answered by a kernel thread the device's interrupt
+wakes, not from the idle loop** (chosen 2026-11-30). The queue holds one
+buffer the host keeps until it polls; giving it back IS the request, and
+the guest refills and re-adds it. Linux answers from a workqueue its
+interrupt schedules (`stats_request()` -> `update_balloon_stats_func()`;
+before 2012 a `vballoon` kthread, the name kept here). The idle loop,
+which runs page reporting's walk, was the smaller choice and was turned
+down: a guest busy on every core never reaches it, so the host would read
+stale numbers exactly when they matter, and stage 2's inflate needs a
+context that may sleep anyway. Only MSI-X wakes it; without MSI-X the
+thread polls once a second rather than routing an INTx line for one
+queue. It starts at `INIT_THREADS`, a level added for it: `probe()` runs
+before the scheduler exists. Swap and page-fault tags are left out, not
+sent as 0: there is no source for them, and QEMU reports an absent tag
+as missing rather than as a confident zero.
 
 **It needs memory to reach the frame allocator.** A `kfree()` used to
 return nothing to pmm, which left a deleted `/tmp` file resident on the

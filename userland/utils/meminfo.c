@@ -272,6 +272,17 @@ int main(int argc, char **argv) {
         sys_print(line);
     }
 
+    // Free memory a hypervisor's balloon took back (free page reporting):
+    // a part of `free` above, which costs the host nothing until used.
+    if (m.host_report_on || m.host_reported_bytes) {
+        char now[16], ever[16];
+        human_size(now, sizeof now, m.host_held_bytes);
+        human_size(ever, sizeof ever, m.host_reported_bytes);
+        snprintf(line, sizeof line, "Returned to the host\n  now:        %s%s\n  since boot: %s\n",
+                 now, m.host_report_on ? "" : " (reporting stopped)", ever);
+        sys_print(line);
+    }
+
     // The four rows Task Manager draws, summing to `used` above.
     struct umem_comp c;
     if (umem_comp_read(&c)) {

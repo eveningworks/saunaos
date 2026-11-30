@@ -237,6 +237,13 @@ int virtio_msix_enable(struct virtio_device *d, void (*handler)(uint64_t *regs))
     return 1;
 }
 
+void virtio_msix_disable(struct virtio_device *d) {
+    if (!d || !d->pci || !d->msix_vector) return;
+    pci_msix_disable(d->pci);
+    lapic_free_vector(d->msix_vector);
+    d->msix_vector = 0;
+}
+
 int virtio_irq_is_ours(const struct virtio_device *d) {
     if (!d) return 0;
     if (d->msix_vector) return 1;   // a vector is never shared

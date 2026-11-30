@@ -684,6 +684,11 @@ static void fill_stats(void) {
         add_stat("Available", "%s", a);
         struct query_meminfo mi;
         if (sys_query_record(QUERY_MEMINFO, 0, &mi, sizeof mi) >= (int)sizeof mi) {
+            // Part of Available, so it costs the host nothing until used.
+            if (mi.host_report_on) {
+                human_size_iec(a, sizeof a, mi.host_held_bytes);
+                add_stat("Returned to host", "%s", a);
+            }
             human_size_iec(a, sizeof a, mi.heap_used_bytes);
             human_size_iec(b, sizeof b, mi.heap_total_bytes);
             add_stat("Kernel heap", "%s of %s", a, b);
@@ -861,6 +866,12 @@ static void select_dev(int i) {
     uui_chart_glide(&g_dev[i].chart, sys_monotonic_ns());
     if (disk) uui_chart_glide(&g_ops_chart, sys_monotonic_ns());
     ulogf("taskmgr: device %d %s\n", i, g_dev[i].name);
+    char keys[STATS * 24 + 1] = "";   // the rows shown, for a test: once per switch
+    for (int k = 0; k < g_nstats; k++) {
+        if (k) strlcat(keys, "|", sizeof keys);
+        strlcat(keys, g_key_text[k], sizeof keys);
+    }
+    ulogf("taskmgr: stats %s\n", keys);
 }
 
 static int on_widget(struct uapp *a, int id, int reason) {

@@ -4,6 +4,8 @@
 // right times. Each test ends with pmm_report_forget_all(): the marks a
 // fake report set are cleared, so the real reporter's next walk (after
 // its usual gate) re-reports those blocks rather than skipping them.
+// Each holds the live reporter off first: on a guest with a balloon its
+// walk would otherwise mark and count blocks under the test.
 #include "page_report.h"
 #include "pmm.h"
 #include "ktest.h"
@@ -13,6 +15,7 @@
 
 static struct page_report_run g_seen[MAX_SEEN];
 static int g_nseen, g_record, g_bad, g_ret;
+static uint64_t g_bytes;
 
 static int fake(const struct page_report_run *runs, int n) {
     if (n < 1 || n > PAGE_REPORT_BATCH_BLOCKS) g_bad |= 4;
@@ -23,11 +26,18 @@ static int fake(const struct page_report_run *runs, int n) {
             if (!pmm_frame_is_managed(p) || !pmm_frame_is_used(p)) { g_bad |= 2; break; }
         if (g_record && g_nseen < MAX_SEEN) g_seen[g_nseen] = runs[i];
         g_nseen++;
+        g_bytes += runs[i].len;
     }
     return g_ret;
 }
 
-static void reset(int ret, int record) { g_nseen = 0; g_bad = 0; g_ret = ret; g_record = record; }
+static void reset(int ret, int record) {
+    g_nseen = 0; g_bad = 0; g_ret = ret; g_record = record; g_bytes = 0;
+}
+
+#define HOLD() do { \
+        if (!page_report_hold_for_test(1000000000ull)) KTEST_SKIP("the live walk did not finish"); \
+    } while (0)
 
 static int seen_contains(uint64_t phys) {
     for (int i = 0; i < g_nseen && i < MAX_SEEN; i++)
@@ -37,7 +47,9 @@ static int seen_contains(uint64_t phys) {
 
 KTEST("page-report", "a walk hands out isolated whole blocks and gives every frame back") {
     if (!pmm_report_blocks()) KTEST_SKIP("no whole 2 MiB block under management");
+    HOLD();
     uint64_t held = pmm_alloc_frame(PMM_ZONE_ANY);   // in use: no run may cover it
+    if (!held) page_report_release_for_test();
     KTEST_ASSERT(held != 0);
     pmm_report_forget_all();
     reset(PAGE_REPORT_TAKEN, 1);
@@ -48,6 +60,7 @@ KTEST("page-report", "a walk hands out isolated whole blocks and gives every fra
     int held_marked = pmm_report_block_reported(held);
     pmm_free_frame(held);
     pmm_report_forget_all();
+    page_report_release_for_test();
 
     KTEST_ASSERT(batches > 0);
     KTEST_ASSERT(g_nseen > 0);
@@ -59,6 +72,7 @@ KTEST("page-report", "a walk hands out isolated whole blocks and gives every fra
 
 KTEST("page-report", "an allocation in a reported block makes it reportable again") {
     if (!pmm_report_blocks()) KTEST_SKIP("no whole 2 MiB block under management");
+    HOLD();
     pmm_report_forget_all();
     reset(PAGE_REPORT_TAKEN, 1);
     page_report_walk_for_test(fake);
@@ -76,6 +90,7 @@ KTEST("page-report", "an allocation in a reported block makes it reportable agai
     int reported_again = run && seen_contains(blk);
     pmm_report_forget_all();
 
+    page_report_release_for_test();
     KTEST_ASSERT(run != 0);
     KTEST_ASSERT(was_reported);
     KTEST_ASSERT(!marked_after_alloc);
@@ -84,6 +99,7 @@ KTEST("page-report", "an allocation in a reported block makes it reportable agai
 
 KTEST("page-report", "a refused report gives the frames back unreported") {
     if (!pmm_report_blocks()) KTEST_SKIP("no whole 2 MiB block under management");
+    HOLD();
     pmm_report_forget_all();
     reset(PAGE_REPORT_REFUSED, 1);
     uint64_t before = pmm_free_frames();
@@ -92,8 +108,38 @@ KTEST("page-report", "a refused report gives the frames back unreported") {
     int marked = g_nseen ? pmm_report_block_reported(g_seen[0].phys) : 1;
     pmm_report_forget_all();
 
+    page_report_release_for_test();
     KTEST_ASSERT(batches == 1);   // a refusal ends the walk
     KTEST_ASSERT(g_bad == 0);
     KTEST_ASSERT(after == before);
     KTEST_ASSERT(!marked);
+}
+
+KTEST("page-report", "the held count follows the marks: set by a taken report, dropped by an allocation") {
+    if (!pmm_report_blocks()) KTEST_SKIP("no whole 2 MiB block under management");
+    HOLD();
+    pmm_report_forget_all();
+    uint64_t zero = pmm_report_held_blocks();
+    reset(PAGE_REPORT_TAKEN, 1);
+    int batches = page_report_walk_for_test(fake);
+    uint64_t held = pmm_report_held_blocks();
+
+    // A frame inside a reported block clears that block's mark, once.
+    uint64_t run = pmm_alloc_contiguous(2 * PAGE_REPORT_BLOCK_FRAMES, PMM_ZONE_ANY);
+    uint64_t after_alloc = pmm_report_held_blocks();
+    if (run) pmm_free_contiguous(run, 2 * PAGE_REPORT_BLOCK_FRAMES);
+    pmm_report_forget_all();
+    uint64_t after_forget = pmm_report_held_blocks();
+    page_report_release_for_test();
+
+    KTEST_ASSERT(batches > 0);
+    KTEST_ASSERT(zero == 0);
+    KTEST_ASSERT(g_bytes > 0);
+    KTEST_ASSERT(held == g_bytes / BLOCK_BYTES);
+    KTEST_ASSERT(run != 0);
+    // Two blocks' worth of frames cover one whole aligned block and touch
+    // at most two more; each block touched loses its mark, once.
+    int64_t cleared = (int64_t)held - (int64_t)after_alloc;
+    KTEST_ASSERT(cleared >= 1 && cleared <= 3);
+    KTEST_ASSERT(after_forget == 0);
 }

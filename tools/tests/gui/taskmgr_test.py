@@ -49,9 +49,11 @@ Usage (the VM must already be up):
 """
 
 RUNNER = {
-    "covers": "the table widget, resize reflow, ending a process, the per-CPU chart",
-    # Four vCPUs: the CPU page needs cores for two spinners and idle ones beside.
-    "vm": ["--cpus", "4"],
+    "covers": "the table widget, resize reflow, ending a process, the per-CPU chart, "
+              "memory returned to the host",
+    # Four vCPUs: the CPU page needs cores for two spinners and idle ones
+    # beside; a balloon, for Memory's Returned to host row.
+    "vm": ["--cpus", "4", "--balloon"],
 }
 
 
@@ -163,6 +165,9 @@ def layout(dbg):
         m = re.search(r"taskmgr: device (\d+) (\w+)", line)
         if m:
             out["device"] = (int(m.group(1)), m.group(2))
+        m = re.search(r"taskmgr: stats (.*)$", line)
+        if m:
+            out["stats"] = m.group(1).split("|")
     return out
 
 
@@ -811,6 +816,14 @@ def main():
                     check("...in meminfo's proportions (each part within 4 px)",
                           all(abs(w - x) <= 4 for w, x in zip(widths, want)),
                           f"widths={widths} want={[round(x) for x in want]}")
+            # Free page reporting is on (RUNNER vm --balloon), so Memory
+            # says how much of Available the host holds.
+            lay = wait_layout(dbg, lambda l: "Returned to host" in l.get("stats", []))
+            stats = lay.get("stats", [])
+            check("Memory shows Returned to host, after Available",
+                  "Available" in stats and "Returned to host" in stats
+                  and stats.index("Returned to host") == stats.index("Available") + 1,
+                  f"stats={stats}")
             # Disk: bytes AND operations, and who is doing it (base/uprocio.h).
             click((dv[0] + dv[2] // 2, dv[1] + 2 * ih + ih // 2))
             lay = wait_layout(dbg, lambda l: l.get("device", (0,))[0] == 2

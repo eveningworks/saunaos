@@ -12,6 +12,7 @@
 #include "clockevent.h"
 #include "klog.h"
 #include "kfmt.h"
+#include "pmm.h"
 
 #define DELAY_NS          2000000000ull
 #define BATCHES_PER_PASS  8
@@ -24,7 +25,8 @@
 static page_report_fn g_fn;
 static const char *g_name;
 static int g_max_runs;     // the reporter's capacity, at most a batch
-static int g_busy;         // a walk is running; refuses a nested one
+static int g_busy;         // a walk is running; taken by exchange, any core's idle may try
+static int g_test_hold;    // a KTEST owns the books: the live walk stands aside
 static int g_dead;         // the device stopped answering
 static int g_first_done;
 static uint64_t g_due_ns;  // 0: no walk pending
@@ -44,6 +46,13 @@ int page_report_register(const char *name, page_report_fn fn, int max_runs) {
 
 const char *page_report_name(void) { return g_fn ? g_name : 0; }
 uint64_t page_report_reported_bytes(void) { return g_reported_bytes; }
+uint64_t page_report_held_bytes(void) {
+    return pmm_report_held_blocks() * PAGE_REPORT_BLOCK_FRAMES * pmm_frame_size();
+}
+int page_report_active(void) { return g_fn && !g_dead; }
+
+static int busy_take(void) { return !__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQUIRE); }
+static void busy_drop(void) { __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE); }
 
 // Up to `batches` batches from *cursor, in runs of at most `max_runs`.
 // Returns 1 when the walk is over -- it reached the end, or the reporter
@@ -82,7 +91,7 @@ static int walk(page_report_fn fn, uint64_t *cursor, int max_runs, int live, int
 }
 
 void page_report_idle(void) {
-    if (!g_fn || g_dead || g_busy) return;
+    if (!g_fn || g_dead || __atomic_load_n(&g_test_hold, __ATOMIC_ACQUIRE)) return;
     uint64_t now = clocksource_now_ns();
     if (!g_due_ns) {
         if (pmm_report_freed() < PAGE_REPORT_BLOCK_FRAMES) return;
@@ -92,7 +101,11 @@ void page_report_idle(void) {
         clockevent_idle_wake_by(g_due_ns);
         return;
     }
-    g_busy = 1;
+    if (!busy_take()) return;
+    if (__atomic_load_n(&g_test_hold, __ATOMIC_ACQUIRE)) {   // a KTEST took hold meanwhile
+        busy_drop();
+        return;
+    }
     if (walk(g_fn, &g_cursor, g_max_runs, 1, BATCHES_PER_PASS, 0)) {
         g_cursor = 0;
         g_due_ns = 0;
@@ -104,15 +117,33 @@ void page_report_idle(void) {
     } else {
         clockevent_idle_wake_by(now);  // more to walk: the next idle pass
     }
-    g_busy = 0;
+    busy_drop();
 }
 
 int page_report_walk_for_test(page_report_fn fn) {
-    if (g_busy) return -1;
-    g_busy = 1;
+    if (!busy_take()) return -1;
     uint64_t cursor = 0;
     int batches = 0;
     while (!walk(fn, &cursor, PAGE_REPORT_BATCH_BLOCKS, 0, BATCHES_PER_PASS, &batches)) {}
-    g_busy = 0;
+    busy_drop();
     return batches;
+}
+
+int page_report_hold_for_test(uint64_t timeout_ns) {
+    __atomic_store_n(&g_test_hold, 1, __ATOMIC_SEQ_CST);
+    // A live walk already past the hold check finishes its pass first.
+    uint64_t deadline = clocksource_now_ns() + timeout_ns;
+    while (!busy_take()) {
+        if (clocksource_now_ns() >= deadline) {
+            __atomic_store_n(&g_test_hold, 0, __ATOMIC_RELEASE);
+            return 0;
+        }
+        __builtin_ia32_pause();
+    }
+    busy_drop();
+    return 1;
+}
+
+void page_report_release_for_test(void) {
+    __atomic_store_n(&g_test_hold, 0, __ATOMIC_RELEASE);
 }

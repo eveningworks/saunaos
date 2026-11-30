@@ -21,6 +21,7 @@
 #include "display.h"
 #include "oom.h"
 #include "imgcache.h"
+#include "page_report.h"
 
 static int meminfo_count(void) { return 1; }
 
@@ -48,6 +49,9 @@ static int meminfo_fill(int index, void *out) {
     m->imgcache_files     = ic.files;
     m->imgcache_fallbacks = ic.fallbacks;
     m->imgcache_unhooked  = ic.unhooked;
+    m->host_report_on      = (uint64_t)page_report_active();
+    m->host_held_bytes     = page_report_held_bytes();
+    m->host_reported_bytes = page_report_reported_bytes();
     return 1;
 }
 
@@ -77,6 +81,9 @@ static const struct query_field meminfo_fields[] = {
     QUERY_FIELD_AS(struct query_meminfo, imgcache_files, "imgcache.files", QUERY_TYPE_U64),
     QUERY_FIELD_AS(struct query_meminfo, imgcache_fallbacks, "imgcache.fallbacks", QUERY_TYPE_U64),
     QUERY_FIELD_AS(struct query_meminfo, imgcache_unhooked, "imgcache.unhooked", QUERY_TYPE_U64),
+    QUERY_FIELD_AS(struct query_meminfo, host_report_on, "host.report_on", QUERY_TYPE_U64),
+    QUERY_FIELD_AS(struct query_meminfo, host_held_bytes, "host.held", QUERY_TYPE_BYTES),
+    QUERY_FIELD_AS(struct query_meminfo, host_reported_bytes, "host.reported", QUERY_TYPE_BYTES),
 };
 
 static const struct query_provider meminfo_provider = {

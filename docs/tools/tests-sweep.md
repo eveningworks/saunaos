@@ -2488,6 +2488,16 @@ report is ON only after `enter_gui()`").
   the install must unmount it and finish -- red before (the table was
   rewritten under the mount, the format failed, "unknown state"), green
   after.
+- **`balloon_test.py`** -- virtio-balloon end to end, on its own guest
+  with `vm.py --balloon` (every other runner boots without one, so the
+  `virtio-balloon` KTESTs SKIP there). Runs that suite and `page-report`
+  with NOTHING skipped; then the host's side through QMP: `guest-stats`
+  must refresh while polled (`last-update` moves), its total must be
+  `meminfo`'s exactly and its free memory within 64 MiB, and swap and
+  page-fault tags must read as ABSENT rather than 0. Last, the books:
+  `mem.host.held` must drop by 128 MiB+ while `/tests/memtest 256` runs
+  and come back after. Red on a driver that never re-posts the stats
+  buffer (`last-update` stands still). ~1 min. `--instance N`.
 - **`highmem_test.py`** -- the WHOLE KTEST suite on an 8 GiB guest
   (`ktest_run.py --mem 8192`), failing if an above-4-GiB check skipped
   rather than ran, which is what those do on every other runner's

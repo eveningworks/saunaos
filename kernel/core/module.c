@@ -466,10 +466,15 @@ static int load_into(struct kmodule *m, const char *name, const void *image, uin
 
     // Its initcalls in level order, as kernel_main() walked the image's;
     // then any unclaimed device its drivers match.
-    for (int level = 0; level < INIT_LEVELS; level++)
+    // INIT_THREADS waits for the rebind, as the image's waits for its
+    // bind: a driver starts its thread for a device its probe found.
+    for (int level = 0; level < INIT_THREADS; level++)
         for (int i = 0; i < ninits; i++)
             if (inits[i].fn && inits[i].level == (uint32_t)level) inits[i].fn();
     int bound = m->npci ? pci_rebind() : 0;
+    for (int level = INIT_THREADS; level < INIT_LEVELS; level++)
+        for (int i = 0; i < ninits; i++)
+            if (inits[i].fn && inits[i].level == (uint32_t)level) inits[i].fn();
     klog_printf("module: %s loaded at %#llx (%u KiB text, %u KiB data)%s\n",
                 name, (unsigned long long)base,
                 (unsigned)(text_bytes / 1024), (unsigned)(data_bytes / 1024),

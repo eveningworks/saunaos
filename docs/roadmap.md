@@ -187,9 +187,9 @@ is the bookkeeping that makes any other kind of mapping possible.
 
 - [x] ~~Free page reporting via virtio-balloon: freed 2 MiB blocks go back to the host~~ DONE 2026-10-22, on in `make run`
 - [x] ~~The kernel heap returns empty regions to pmm, so freed kmalloc memory reaches the host too~~ DONE 2026-10-22
-- [ ] Memory reported to the host in `meminfo` and Task Manager
+- [x] ~~Memory reported to the host in `meminfo` and Task Manager~~ DONE 2026-11-30 -- `Returned to host`, `mem.host.held`
 - [ ] Classic balloon inflate/deflate, so the host can ask for a size (QMP `balloon`)
-- [ ] The balloon's stats queue, so the host's `guest-stats` reads the guest's own numbers
+- [x] ~~The balloon's stats queue, so the host's `guest-stats` reads the guest's own numbers~~ DONE 2026-11-30 -- the `[vballoon]` thread
 
 ### Swap / paging to disk
 **Needs:** Demand paging & shared memory -- swap is demand paging with a backing store. Designed in `docs/swap-design.md`.

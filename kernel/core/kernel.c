@@ -478,6 +478,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     fs_threads_start();
     acpi_uacpi_start();   // kacpid loads the AML namespace unless acpi=noaml (docs/aml-design.md, 4a)
     vt_start();   // Ctrl+Alt+F1..F4's switch is a kernel thread's work
+    initcalls_run(INIT_THREADS); // drivers' own kernel threads (virtio-balloon's worker)
     smp_start_scheduling();   // smp=run: the other cores take processes from here
 
     // Boot is over; stop putting kernel log lines on top of whatever the

@@ -59,6 +59,7 @@ static uint16_t *refs;
 // PageReported(), per block.
 static uint8_t *reported;
 static uint64_t report_blocks = 0;
+static uint64_t reported_held = 0;      // blocks whose bit is set: the host has them now
 static uint64_t freed_since_report = 0; // frames; page_report.c's gate
 static uint64_t max_frames = 0;    // frames the bitmaps cover
 static uint64_t bitmap_bytes = 0;  // per bitmap
@@ -99,7 +100,10 @@ static inline int bit_is_used(uint64_t frame) {
 
 static inline void unreport(uint64_t frame) {
     uint64_t b = frame / PAGE_REPORT_BLOCK_FRAMES;
-    if (b < report_blocks) reported[b / 8] &= (uint8_t)~(1u << (b % 8));
+    if (b < report_blocks && (reported[b / 8] & (1u << (b % 8)))) {
+        reported[b / 8] &= (uint8_t)~(1u << (b % 8));
+        reported_held--;
+    }
 }
 
 static inline uint64_t align_up(uint64_t v)   { return (v + FRAME_SIZE - 1) & ~((uint64_t)FRAME_SIZE - 1); }
@@ -658,13 +662,17 @@ void pmm_report_release(const struct page_report_run *runs, int n, int was_repor
         zone_free[zone_of(f0)] += count;
         for (uint64_t b = f0 / PAGE_REPORT_BLOCK_FRAMES;
              b < (f0 + count) / PAGE_REPORT_BLOCK_FRAMES; b++) {
-            if (was_reported && b < report_blocks) reported[b / 8] |= (uint8_t)(1u << (b % 8));
+            if (was_reported && b < report_blocks && !(reported[b / 8] & (1u << (b % 8)))) {
+                reported[b / 8] |= (uint8_t)(1u << (b % 8));
+                reported_held++;
+            }
         }
     }
     spin_unlock_irqrestore(&g_pmm_lock, flags);
 }
 
 uint64_t pmm_report_blocks(void) { return report_blocks; }
+uint64_t pmm_report_held_blocks(void) { return reported_held; }
 
 uint64_t pmm_report_freed(void) { return freed_since_report; }
 void pmm_report_reset_freed(void) { freed_since_report = 0; }
@@ -674,7 +682,10 @@ int pmm_report_block_reported(uint64_t phys) {
 }
 
 void pmm_report_forget_all(void) {
+    uint64_t flags = spin_lock_irqsave(&g_pmm_lock);
     if (report_blocks) k_memset(reported, 0, (report_blocks + 7) / 8);
+    reported_held = 0;
+    spin_unlock_irqrestore(&g_pmm_lock, flags);
 }
 
 // See pmm.h's doc comment. Checks the bitmap and the free count

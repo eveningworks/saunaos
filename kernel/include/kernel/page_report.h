@@ -57,11 +57,18 @@ void page_report_idle(void);
 
 const char *page_report_name(void);       // NULL when nothing registered
 uint64_t page_report_reported_bytes(void); // cumulative, a block counted each time
+uint64_t page_report_held_bytes(void);     // reported and not allocated since: the host has it now
+int page_report_active(void);              // a reporter is registered and still answering
 
 // FOR THE KTEST ONLY: one whole walk through `fn` instead of the
 // registered reporter, run now. Returns the number of batches, or -1
 // when a walk was already in progress.
 int page_report_walk_for_test(page_report_fn fn);
+// FOR THE KTESTS: keep the live reporter's walk off the books until
+// release, so a test's marks and counts are its own. 0 when a live pass
+// did not finish within `timeout_ns` (nothing is held then).
+int page_report_hold_for_test(uint64_t timeout_ns);
+void page_report_release_for_test(void);
 
 // --- pmm.c's half: the books only it can touch -----------------------
 
@@ -76,6 +83,7 @@ int pmm_report_isolate(uint64_t *cursor, struct page_report_run *runs, int max_r
 // Frees isolated runs again, marking each block reported when `reported`.
 void pmm_report_release(const struct page_report_run *runs, int n, int reported);
 uint64_t pmm_report_blocks(void);         // blocks the walk covers
+uint64_t pmm_report_held_blocks(void);    // blocks marked reported now
 uint64_t pmm_report_freed(void);          // frames freed since the last reset
 void pmm_report_reset_freed(void);
 int pmm_report_block_reported(uint64_t phys);

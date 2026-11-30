@@ -71,7 +71,10 @@ the boot. So it takes no kmutex and does not enumerate what hangs off
 the device: bring the controller up and leave the rest to an
 `INIT_SETTLE` initcall and the driver's idle work, as xHCI leaves its
 port scan (`scan_pending`, `xhci_first_scans()`) -- Linux's PCI probe
-leaves its ports to the hub thread likewise.
+leaves its ports to the hub thread likewise. A driver that needs a
+kernel thread starts it from an `INIT_THREADS` initcall, after init took
+pid 1 (`virtio_balloon.c`'s `[vballoon]`): the bind runs before the
+scheduler exists.
 
 **`probe()` returns 0 when it drives the device, and DECLINES with
 `return pci_probe_decline(dev, "why");`** -- not its model, no medium, a

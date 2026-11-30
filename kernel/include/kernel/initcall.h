@@ -24,6 +24,8 @@ enum init_level {
     INIT_FS,       // the filesystem
     INIT_CONFIG,   // readers of /etc -- needs INIT_FS
     INIT_QUERY,    // SYS_QUERY providers -- before settings_init()
+    INIT_THREADS,  // a driver's kernel threads -- after init took pid 1, since a
+                   // kthread takes a slot; the bind ran before the scheduler
     INIT_LEVELS,
 };
 

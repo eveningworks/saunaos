@@ -3285,7 +3285,9 @@ GDT/IDT, LAPIC, clocks, the heap, the console) and then calls
   AHCI, xHCI, the virtio devices, NICs, sound cards), `INIT_SETTLE` (what
   a probe left for after it: USB's first port scans, before the root
   mounts), `INIT_FS`, `INIT_CONFIG` (readers of `/etc`), `INIT_QUERY`
-  (providers, before `settings_init()`). Link order is
+  (providers, before `settings_init()`), `INIT_THREADS` (a driver's kernel
+  threads, once init holds pid 1 -- the bind runs before the scheduler, so
+  `probe()` cannot start one; virtio-balloon's `[vballoon]`). Link order is
   `find | sort` -- deterministic, and a rename reorders it -- so a real
   dependency gets a level, never a filename.
 - **DO NOT ALSO CALL IT.** `tools/checks/check_initcalls.py` fails the build on

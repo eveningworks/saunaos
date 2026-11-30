@@ -288,6 +288,9 @@ void virtio_intx_enable(struct virtio_device *d);
 // at different CPUs, and every AP here is offline. See
 // docs/roadmap.md's per-queue item.
 int virtio_msix_enable(struct virtio_device *d, void (*handler)(uint64_t *regs));
+// Undoes it, for a probe that declines after enabling: the vector is
+// freed and the device stops signalling. Nothing when it was never on.
+void virtio_msix_disable(struct virtio_device *d);
 
 // "Is this interrupt mine, and does it need servicing?" -- ask this
 // rather than virtio_isr_read() directly.

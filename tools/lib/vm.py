@@ -436,7 +436,7 @@ def cmd_start(args):
     # A virtio-balloon with free page reporting, which `make run` attaches
     # by default; opt-in here so existing tests keep their machine.
     if getattr(args, "balloon", False):
-        cmd += ["-device", "virtio-balloon-pci,free-page-reporting=on"]
+        cmd += ["-device", "virtio-balloon-pci,id=balloon0,free-page-reporting=on"]
     # N inert PCI devices (pci-testdev: no driver here wants one) behind
     # PCI-to-PCI bridges, 31 a bridge -- slot 0 is left alone -- so a
     # guest sees more devices than its default handful. What a device

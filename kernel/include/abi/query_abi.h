@@ -1116,6 +1116,14 @@ struct query_meminfo {
     uint64_t imgcache_files;
     uint64_t imgcache_fallbacks;
     uint64_t imgcache_unhooked;
+    // Free page reporting's books, APPENDED (a hypervisor's balloon,
+    // kernel/page_report.h): 1 while a reporter is registered and
+    // answering; the bytes the host holds NOW -- reported and not
+    // allocated since, so a part of frame_free; and every byte ever
+    // reported, a block counted again each time it comes back free.
+    uint64_t host_report_on;
+    uint64_t host_held_bytes;
+    uint64_t host_reported_bytes;
 };
 
 // QUERY_FSINFO's record.
