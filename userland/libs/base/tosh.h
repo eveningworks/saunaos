@@ -93,9 +93,9 @@ struct tosh {
     // name it here, or every job inherits the ignore (a spawn keeps
     // SIG_IGN, as exec does). 0 in a subshell.
     unsigned spawn_sigdefault;
-    // A forked `&` job whose whole text is one simple command EXECS it
-    // rather than spawning and waiting, so `$!` is the command's pid.
-    int exec_in_place;
+    // fd 0 as it was before a subshell's `&` pointed it at /dev/null,
+    // while that job is being started; -1 otherwise.
+    int async_saved_in;
     // A job job_backgrounded() added and has yet to announce: `[1] 4`
     // waits until the line's `>` is undone, or it would go in the file.
     int bg_announce;

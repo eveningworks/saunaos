@@ -72,6 +72,7 @@ void tosh_init(struct tosh *sh, tosh_out_fn out, void *ctx) {
     sh->out = out;
     sh->ctx = ctx;
     sh->shell_pid = sys_getpid();
+    sh->async_saved_in = -1;
 }
 
 void tosh_emit(struct tosh *sh, const char *s) {
@@ -380,6 +381,10 @@ static int subshell_fork(struct tosh *sh, int pgid, int tty_fd) {
             if (tty_fd >= 0) sys_tcsetpgrp(tty_fd, sys_getpgid(0));
         }
         sh->subshell = 1;
+        if (sh->async_saved_in >= 0) {   // the starter's fd 0, not this copy's
+            sys_close(sh->async_saved_in);
+            sh->async_saved_in = -1;
+        }
         // What the interactive shell ignores or catches, a subshell
         // leaves at the default, so Ctrl-C ends it along with its job.
         // A signal ignored for any other reason stays ignored -- `&`
@@ -412,6 +417,46 @@ static void subshell_exit(struct tosh *sh, int code) {
 }
 
 static int run_list(struct tosh *sh, int first, int last);
+
+// **AN `&` WITH JOB CONTROL OFF** -- every `&` inside a subshell -- stays
+// in the subshell's group, which may be in front of the terminal, so
+// POSIX has it ignore SIGINT and read /dev/null, or Ctrl-C would end it
+// with the foreground job and it would take the keys. Ignoring is
+// enough: spawns and forks pass an ignored signal on. A `<` on the
+// command still wins, applied after this. (SIGQUIT cannot be ignored
+// here, abi/signal_abi.h.) `restore` keeps what to put back, for a shell
+// that goes on running after it has spawned the job.
+// The saved fd 0 is also sh->async_saved_in while the job is started,
+// so a stage forked meanwhile closes its copy (subshell_fork()).
+struct async_saved {
+    int restore;
+    struct k_sigaction intr;
+    int in_fd;      // fd 0 before /dev/null, -1 if it was not replaced
+    int close_in;   // fd 0 was closed before: close /dev/null again
+};
+
+static struct async_saved async_nojc_begin(struct tosh *sh, int restore) {
+    struct async_saved sv = { .restore = restore, .in_fd = -1 };
+    struct k_sigaction ign = { .handler = SIG_IGN };
+    sys_sigaction(SIGINT, &ign, restore ? &sv.intr : 0);
+    int nul = sys_open("/dev/null", 0);
+    if (nul == 0) {
+        sv.close_in = 1;
+    } else if (nul > 0) {
+        if (restore) sh->async_saved_in = sv.in_fd = sys_dup(0);
+        sys_dup2(nul, 0);
+        sys_close(nul);
+    }
+    return sv;
+}
+
+static void async_nojc_end(struct tosh *sh, struct async_saved *sv) {
+    if (!sv->restore) return;
+    sys_sigaction(SIGINT, &sv->intr, 0);
+    if (sv->in_fd >= 0) { sys_dup2(sv->in_fd, 0); sys_close(sv->in_fd); }
+    else if (sv->close_in) sys_close(0);
+    sh->async_saved_in = -1;
+}
 
 // Defined below, beside the other command-resolution helpers; declared
 // here because run_external() is above them and both spawn sites use
@@ -465,14 +510,6 @@ static int report_spawn_failure(struct tosh *sh, const char *what,
 
 static int run_external(struct tosh *sh, const char *path, const char **argv,
                         const char *label, int background) {
-    // A forked `&` job's lone command takes the job's place (fork, then
-    // exec, as POSIX shells run one), keeping its ignored SIGINT and
-    // /dev/null. A file exec refuses -- a script with no `#!` -- spawns.
-    if (sh->exec_in_place) {
-        sh->exec_in_place = 0;
-        execve(path, (char *const *)argv, environ);
-    }
-
     // **THE CHILD INHERITS THIS SHELL'S fd 1, ALWAYS.** It used to be
     // captured through a pipe and re-emitted through `sh->out`, because
     // the GUI Terminal hosted this library, drew into a window and had
@@ -1708,37 +1745,31 @@ static int run_and_or(struct tosh *sh, int first, int last, int background) {
 // `a && b &`: the whole and-or list in ONE background subshell -- POSIX,
 // and the only reading in which `&` means what it says. One job, so
 // `fg` and Ctrl-Z move all of it.
-//
-// **EVERY `&` INSIDE A SUBSHELL COMES HERE TOO**, where job control is
-// off: the job stays in the subshell's group, which may be in front of
-// the terminal, so POSIX has it ignore SIGINT and read /dev/null --
-// or Ctrl-C would end it with the foreground job and it would take the
-// keys. Ignoring is enough: spawns pass an ignored signal on. A `<` on
-// the command still wins, applied after this. (SIGQUIT cannot be
-// ignored here, abi/signal_abi.h.)
 static int run_background_list(struct tosh *sh, int first, int last) {
     int async_nojc = sh->subshell;
     int pid = subshell_fork(sh, 0, -1);
     if (pid < 0) return TOSH_ST_ERROR;
     if (pid == 0) {
-        if (async_nojc) {
-            int simple = 1;
-            for (int i = first; i < last; i = next_tok(sh, i)) {
-                int k = sh->toks[i].kind;
-                if (k == T_AND || k == T_OR || k == T_PIPE || k == T_LPAREN) simple = 0;
-            }
-            sh->exec_in_place = simple;
-            struct k_sigaction ign = { .handler = SIG_IGN };
-            sys_sigaction(SIGINT, &ign, 0);
-            int nul = sys_open("/dev/null", 0);
-            if (nul >= 0 && nul != 0) { sys_dup2(nul, 0); sys_close(nul); }
-        }
+        if (async_nojc) async_nojc_begin(sh, 0);
         subshell_exit(sh, run_and_or(sh, first, last, 0));
     }
     char *label = make_label(sh, first, last, 1);
     job_backgrounded(sh, pid, &pid, 1, label ? label : "");
     announce_bg(sh);
     free(label);
+    return 0;
+}
+
+// `a | b &` INSIDE A SUBSHELL is spawned from the subshell itself, as bash
+// does, so `$!` is the last stage and not a tosh waiting on it. Only an
+// and-or list still needs a forked copy (run_background_list). Its status
+// is 0, POSIX's for an asynchronous list, even when a stage was not found.
+static int run_async_nojc(struct tosh *sh, int first, int last) {
+    struct async_saved sv = async_nojc_begin(sh, 1);
+    int code = run_and_or(sh, first, last, 1);
+    async_nojc_end(sh, &sv);
+    if (code == TOSH_INTERRUPTED) return code;
+    sh->last_status = 0;
     return 0;
 }
 
@@ -1753,9 +1784,11 @@ static int run_list(struct tosh *sh, int first, int last) {
         int end = find_op(sh, i, last, T_SEMI, T_AMP);
         int background = end < last && sh->toks[end].kind == T_AMP;
         if (end > i) {
-            if (background && (sh->subshell || find_op(sh, i, end, T_AND, T_OR) < end)) {
+            if (background && find_op(sh, i, end, T_AND, T_OR) < end) {
                 code = run_background_list(sh, i, end);
                 sh->last_status = code;
+            } else if (background && sh->subshell) {
+                code = run_async_nojc(sh, i, end);
             } else {
                 code = run_and_or(sh, i, end, background);
             }

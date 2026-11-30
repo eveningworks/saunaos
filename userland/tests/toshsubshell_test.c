@@ -26,7 +26,8 @@
 //   - `&` inside a subshell ignores SIGINT and reads /dev/null (job
 //     control off, POSIX): without it Ctrl-C ends the job with the
 //     foreground one, and `cat` waits on the terminal. A `<` still wins,
-//     and `$!` names the command itself (a lone command execs).
+//     and `$!` names the command itself, or a pipeline's last stage --
+//     spawned from the subshell, not from a forked copy of it.
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -201,6 +202,13 @@ int main(void) {
                  "(/bin/sleep 3 & /bin/ps | /bin/grep \"^ *$! .*sleep$\"; echo G$?H)\n",
                  "G0H");
     utest_check(at >= 0, "`$!` inside a subshell is the command `&` started");
+    if (at > 0) mark = at;
+    // ...and after a pipeline, its LAST stage, spawned from the subshell
+    // itself (bash's) -- not a forked tosh running the pipeline (K1L).
+    at = command(master, mark,
+                 "(/bin/sleep 3 | /bin/cat & /bin/ps | /bin/grep \"^ *$! .*cat$\"; echo K$?L)\n",
+                 "K0L");
+    utest_check(at >= 0, "`$!` after `a | b &` inside a subshell is the last stage");
     if (at > 0) mark = at;
 
     // --- Ctrl-C ends a foreground group whole --------------------------
