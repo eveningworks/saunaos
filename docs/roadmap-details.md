@@ -582,6 +582,22 @@ because it touches every `txn_commit()` caller and the mount path.
 
 ### Kernel test harness
 
+**The gate's guests side by side.** Measured 2026-11-30 on the dev host
+(8 cores, TCG), an ordinary `preflight.sh` of ~490 s: `make clean &&
+make all` + `make iso` ~50 s, the NOGPL build ~45 s (~5 min only after a
+change to a header everything includes), static checks + host checks +
+the boot-free gate tools ~45 s, `boot_smoke_test` 10 s, `ktest_run`
+121 s, `usertest_run` 222 s. Running `ktest_run` and `usertest_run` at
+once would take that stretch from ~340 s to ~222 s. Two things to design
+around: `ktest_run` writes its persistent tests to the real `disk.img`
+(`ata0p3`) while `usertest_run` boots a COPY of it taken at its start, so
+the copy must be taken before `ktest_run` writes; and each needs its own
+`--instance` slot. **Tried and dropped the same day: keeping the NOGPL
+tree between runs and building it beside the guests** -- 461 s against
+~490 s, because the NOGPL build was never on the critical path; and inside
+the gate the kept tree still recompiled ~1,900 objects a run (by hand,
+after a main clean rebuild, ~8 -- what triggers it was not found).
+
 **Done** (2026-08-13) -- see the commit that added it. Kept
 here because the reasoning is still the reference for adding tests.
 

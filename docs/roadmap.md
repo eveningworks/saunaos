@@ -1708,6 +1708,7 @@ hand as a throwaway probe during a real hunt (see roadmap-details).
 - [x] ~~`klineedit_test.c`'s 12 oversized-frame warnings bury the frame budget's signal in that file~~ GONE 2026-09-12 -- 0 today
 - [x] ~~`gfxdemo_test`'s two scene-restore checks fail under heavy parallel load~~ DONE 2026-08-19 -- it polls for the log line now
 - [ ] `flake_hunt.py` does not reset `disk.img` between runs, so any rate involving the filesystem is contaminated
+- [ ] The gate's guests side by side: `ktest_run` and `usertest_run` are ~340 s of a ~490 s preflight, one after the other
 - [x] ~~The ATA fault-injection KTESTs leak a failed write into the NEXT test~~ DONE 2026-11-21 -- no leak; a flush gets 15 s
 - [x] ~~The debug console as its own tty on COM2, so no tool's reply shares a wire with the kernel log~~ DONE 2026-09-27
 - [ ] Per-test timing, so a test that quietly becomes slow is visible
