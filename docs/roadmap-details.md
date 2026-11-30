@@ -9414,7 +9414,7 @@ a `sigsuspend()` on another core is the first thing to check.
 per 4 KiB page, twice for a hit (the page, then the counters), and moves
 an inactive page to the active list on its second use. Under four copies
 of `syscall_bench dir /var/tmp reads` on KVM's four vCPUs 39-74% of its
-takes waited, the busiest run 30% held. Linux's page cache looks pages up
+takes waited, the busiest run 30% held; on the ASUS 42-48%, 25-27% held. Linux's page cache looks pages up
 in an xarray under RCU and takes no lock for a hit; the smaller step here
 is a lock per hash bucket with the counters per core, and the LRU move
 batched or skipped for a page already active.

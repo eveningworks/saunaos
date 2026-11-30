@@ -110,7 +110,7 @@ futexes, swap, sandboxes and the image cache all arrived single-core.
 | preemption guard | `scheduler_preempt_disable()`: **73 sites in 24 files** (was 11 in 4) -- heap, klog, pipes, futex, sockets, tcp, shm, imgcache, sandbox, oom, vga, win_surface, usb, pci, tty, flock, module, kslots | turning preemption off on ONE core stops nothing on another. Every one is a critical section that needs a real lock |
 | interrupts off | `irq_save()`: **93 sites in 25 files**, not counted in 2026-08 | the same hole: `cli` excludes this core's IRQs only. These are the `spin_lock_irqsave` candidates |
 | sleeping locks | DONE (stage 4) -- `kmutex`'s owner/depth/handoff state is under its own `wait_lock` spinlock, taken irqsave; futexes are still `irq_save()` | -- |
-| filesystem | one sleeping lock per MOUNT (`docs/fslock-design.md`), a `kmutex`, so two volumes are independent; inside one volume tfs3 is serialised by that lock | the right SHAPE already, but only as safe as `kmutex` (the row above): it is fixed when `kmutex` gains its inner spinlock, with the 13 other non-test files that use one (block, ata, ahci, nvme, usb_storage, userfs, mmap, query...) |
+| filesystem | one sleeping lock per MOUNT (`docs/fslock-design.md`), a `kmutex`, so two volumes are independent; inside one volume tfs3 is serialised by that lock -- but a cached read takes it SHARED since 2026-11-30 (stage 7 below) | the right SHAPE already, but only as safe as `kmutex` (the row above): it is fixed when `kmutex` gains its inner spinlock, with the 13 other non-test files that use one (block, ata, ahci, nvme, usb_storage, userfs, mmap, query...) |
 | kernel heap | DONE (stage 7) -- one free list + bins (`kernel/lib/heap_core.c`) behind its own irqsave spinlock in `heap_os_lock()`/`heap_os_unlock()` (`kernel/mm/heap_os.c`) | -- |
 | physical frames | DONE (stage 7) -- `kernel/mm/pmm.c`'s bitmap, zone counters and frame refcounts behind its own irqsave spinlock, taken after the heap's | -- |
 | descriptor tables | DONE (stage 7) -- `kernel/proc/syscall_fd.c`: the fd lock over the description pool, then each table's own spinlock (Linux's `file_lock`) | -- |
@@ -1326,8 +1326,16 @@ readers on one boot (three pairs, `kernel.lockless_syscalls` on / off):
 | 64 B read, median | 2.2, 2.4, 6.1 us | 9.4, 9.6, 5.3 us |
 | 4 KiB read, median | 3.2, 2.3, 3.4 us | 4.5, 6.3, 5.1 us |
 
+On the ASUS (UX305FA, two cores and four threads), the same load, two
+pairs: the kernel lock held 0.7-2.7% against 92%, `read` taking it 777
+and 5577 times against ~490 k; a 64 B read 6.8 and 6.3 us against 16.5
+and 15.1, 4 KiB 5.3 and 3.9 against 16.5 and 12.9. One reader alone
+gains less (a 64 B read 2.8-3.1 us lock-free, 3.7-4.2 with
+`kernel.lockless_syscalls off`, which sends `lseek` through the lock too;
+2.75 before the change, one sample); on KVM 0.87-1.31 against 1.14.
+
 **What waits now is the disk cache's one lock**: 39-74% of its takes
-under four readers. Proven, each red on its own control under KVM's four
+under four readers on KVM, 42-48% on the ASUS. Proven, each red on its own control under KVM's four
 vCPUs: `lockless_rw_test`'s disk phases (a cached `/var/tmp` read counted
 lock-free; every word right after `kernel.drop_caches`; readers sharing a
 description; readers beside a writer overwriting two-block records in

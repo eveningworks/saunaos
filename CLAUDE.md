@@ -170,7 +170,8 @@ it, so an editing key goes in the core's keymap, never one front end.
   with interrupts off and no scheduler slot** -- that spins forever
   behind a sleeping holder. Lock order: parent mount before child. A
   quiet disk across several calls is `fs_exclusive_begin()`, never the
-  preemption guard.
+  preemption guard. A cached read takes it SHARED, with interrupts off,
+  and writes nothing of the volume's (`kernel/fs/CLAUDE.md`).
 - **There is no `fs_read()`**: `fs_read_into(path, buf, cap)`, which
   refuses an oversized file, or `fs_read_range()` -- which answers 0 for
   an ERROR as for EOF and may come back short, so check what it returned
