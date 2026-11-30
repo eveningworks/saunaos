@@ -1,6 +1,6 @@
 // read() and write() without the kernel lock (docs/smp-design.md, stage 7):
-// a pipe answered, parked and woken by MPSAFE handlers on any core, and a
-// ramfs file read.
+// a pipe answered, parked and woken by MPSAFE handlers on any core, a
+// ramfs file read and written, and a disk file read from the disk cache.
 //
 // What a broken version would still pass, and the check that catches it:
 //   - the rows flagged but the fast path never taken: QUERY_BKLSTAT's
@@ -20,8 +20,8 @@
 //
 // And a ramfs file (/tmp) read the same way, trylocking the position and
 // mount locks (fs_read_range_lockless()):
-//   - the read row counts a /tmp file's reads as LOCKLESS, and a disk
-//     file's (/var/tmp) and a read past the interrupts-off bound as TAKES;
+//   - the read row counts a /tmp file's reads as LOCKLESS, and a read past
+//     the interrupts-off bound as TAKES;
 //   - two readers sharing one description each move the position under
 //     its lock: threads read one numbered word at a time from ONE fd, and
 //     every word must arrive exactly once, whole (no position lock: a word
@@ -29,6 +29,13 @@
 //   - a mount and unmount beside the file while threads read it: every
 //     read answers its whole word (the walk inside the mount table's
 //     sequence count; a torn walk answers 0, which reads as EOF);
+//   - a disk file (/var/tmp, tfs3) read from the disk cache
+//     (read_range_nowait()): counted LOCKLESS once cached, every word right
+//     after the cache is dropped (a miss that answered anything but a
+//     decline reads garbage), readers sharing one description as above,
+//     and readers beside a writer overwriting two-block records in place
+//     never see one torn (a nowait read that went past the writer's inode
+//     lock: one block new, the other old);
 //   - and written: counted the same way, read back word for word;
 //     writers sharing one description each take the next position, and
 //     appenders with a description each land at the end -- every word
@@ -378,19 +385,40 @@ static int on_ramfs(const char *path) {
     return ram;
 }
 
+// After `kernel.drop_caches`, each first read of a block misses: the
+// lock-free call must DECLINE and the locked path read the disk. One word
+// per block, twice over, every one checked.
+static void check_dropped_cache(void) {
+    int fd = open(DISK_FILE, O_RDONLY);
+    if (fd < 0) { utest_check(0, "the disk file opens"); return; }
+    int dropped = tunable_set("kernel.drop_caches", "drop");
+    unsigned bad = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (uint32_t word = 3; word < WORDS; word += 1024) {   // one in each 4 KiB block
+            uint32_t w = ~0u;
+            lseek(fd, (off_t)word * 4, SEEK_SET);
+            if (read(fd, &w, 4) != 4 || w != word) bad++;
+        }
+    }
+    close(fd);
+    utest_checkf(dropped && !bad, "after the disk cache is dropped, every disk-file read answers its word: "
+                 "%u wrong", bad);
+}
+
 static void check_file_counted(void) {
     if (!make_file(RAM_FILE) || !make_file(DISK_FILE)) {
         utest_check(0, "the test files are written");
         return;
     }
     count_reads("a /tmp file is read without the kernel lock", RAM_FILE, 64, 1);
-    int disk = !on_ramfs(DISK_FILE);
-    if (disk) count_reads("a /var/tmp (disk) file's read takes the kernel lock", DISK_FILE, 64, 0);
+    if (!on_ramfs(DISK_FILE)) {
+        count_reads("a cached /var/tmp (disk) file is read without the kernel lock", DISK_FILE, 64, 1);
+        check_dropped_cache();
+    }
     count_reads("a read past the lock-free bound takes the kernel lock", RAM_FILE, BIG_READ, 0);
     tunable_set(TUNABLE, "off");
     count_reads("turned off, a /tmp read takes the kernel lock again", RAM_FILE, 64, 0);
     tunable_set(TUNABLE, "on");
-    unlink(DISK_FILE);
 }
 
 // One description, READERS threads: each read takes the next word.
@@ -410,12 +438,12 @@ static void *shared_reader(void *arg) {
     }
 }
 
-static void check_shared_position(void) {
+static void check_shared_position(const char *path) {
     g_phase = "readers sharing one description";
     unsigned twice = 0, missed = 0;
     for (int round = 0; round < 4; round++) {
         memset(g_seen, 0, sizeof g_seen);
-        g_shared_fd = open(RAM_FILE, O_RDONLY);
+        g_shared_fd = open(path, O_RDONLY);
         if (g_shared_fd < 0) { utest_check(0, "the shared file opens"); return; }
         pthread_t t[READERS];
         for (int i = 0; i < READERS; i++) pthread_create(&t[i], 0, shared_reader, 0);
@@ -427,8 +455,77 @@ static void check_shared_position(void) {
         }
     }
     utest_checkf(!twice && !missed && !g_torn,
-                 "readers sharing one description each get the next word: "
-                 "%u read twice, %u missed, %u torn", twice, missed, g_torn);
+                 "readers sharing one description of %s each get the next word: "
+                 "%u read twice, %u missed, %u torn", path, twice, missed, g_torn);
+}
+
+// A writer OVERWRITES two-block records in place -- a run tfs3 writes with
+// the mount's lock dropped, holding the file's inode lock -- while readers
+// read them back whole. A record is REC bytes of one generation; any other
+// mix is a read that slipped between the writer's two cache pages.
+#define REC 8192u
+#define RECS 8u
+static volatile int g_rec_stop;
+static volatile unsigned g_rec_torn, g_rec_reads, g_rec_writes, g_rec_fail;
+
+static void fill_rec(uint32_t *r, uint32_t gen) {
+    for (uint32_t k = 0; k < REC / 4; k++) r[k] = gen;
+}
+
+static void *rec_writer(void *arg) {
+    (void)arg;
+    static uint32_t r[REC / 4];
+    int fd = open(DISK_FILE, O_WRONLY);
+    if (fd < 0) { g_rec_fail++; return 0; }
+    for (uint32_t gen = 1; !g_rec_stop; gen++) {
+        fill_rec(r, gen);
+        lseek(fd, (off_t)(gen % RECS) * REC, SEEK_SET);
+        if (write(fd, r, REC) != (ssize_t)REC) { g_rec_fail++; break; }
+        g_rec_writes++;
+        g_progress++;
+    }
+    close(fd);
+    return 0;
+}
+
+static void *rec_reader(void *arg) {
+    uint32_t r[REC / 4];
+    unsigned seed = (unsigned)(uintptr_t)arg * 2654435761u;
+    int fd = open(DISK_FILE, O_RDONLY);
+    if (fd < 0) { g_rec_fail++; return 0; }
+    while (!g_rec_stop) {
+        seed = seed * 1103515245u + 12345u;
+        lseek(fd, (off_t)((seed >> 8) % RECS) * REC, SEEK_SET);
+        if (read(fd, r, REC) != (ssize_t)REC) { g_rec_fail++; break; }
+        for (uint32_t k = 1; k < REC / 4; k++)
+            if (r[k] != r[0]) { g_rec_torn++; break; }
+        g_rec_reads++;
+        g_progress++;
+    }
+    close(fd);
+    return 0;
+}
+
+static void check_overwritten_records(void) {
+    g_phase = "disk-file reads beside an overwriting writer";
+    static uint32_t r[REC / 4];
+    int fd = open(DISK_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int ok = fd >= 0;
+    fill_rec(r, 0);
+    for (uint32_t i = 0; ok && i < RECS; i++) ok = write(fd, r, REC) == (ssize_t)REC;
+    if (fd >= 0) close(fd);
+    if (!ok) { utest_check(0, "the records file is written"); return; }
+    pthread_t w, t[READERS - 1];
+    pthread_create(&w, 0, rec_writer, 0);
+    for (int i = 0; i < READERS - 1; i++) pthread_create(&t[i], 0, rec_reader, (void *)(uintptr_t)(i + 1));
+    unsigned long long until = now_ms() + 3000;
+    while (now_ms() < until) sys_sleep_ms(50);
+    g_rec_stop = 1;
+    pthread_join(w, 0);
+    for (int i = 0; i < READERS - 1; i++) pthread_join(t[i], 0);
+    utest_checkf(!g_rec_fail && g_rec_writes > 10 && g_rec_reads > 100 && !g_rec_torn,
+                 "readers beside a writer overwriting two-block records never see one torn: "
+                 "%u reads, %u writes, %u torn, %u failed", g_rec_reads, g_rec_writes, g_rec_torn, g_rec_fail);
 }
 
 // --- writes ------------------------------------------------------------------
@@ -607,7 +704,12 @@ int main(void) {
     check_many_writers();
     check_close_wakes();
     check_file_counted();
-    check_shared_position();
+    check_shared_position(RAM_FILE);
+    if (!on_ramfs(DISK_FILE)) {
+        check_shared_position(DISK_FILE);
+        check_overwritten_records();
+    }
+    unlink(DISK_FILE);
     check_mount_churn();
     check_write_counted();
     check_writers(0);

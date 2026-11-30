@@ -11,7 +11,7 @@ clock by syscall and from the clock page, lseek, yield, a
 one-byte pipe write+read, a two-process round trip and the switch derived
 from it, the median start of /bin/hello (C library only) and /bin/ls (the
 toolkit libraries too) -- spawn to waitpid, which is what a program's
-DT_NEEDED list costs -- and read/write of 64 B .. 1 MiB against a /tmp file beside two
+DT_NEEDED list costs -- and read/write of 64 B .. 1 MiB against a /tmp file (or --dir's) beside two
 ring-3 memcpys of the same size -- the copy floor, so what is left over is
 the kernel's own per-call work (the bounce buffer, the fs path).
 
@@ -63,6 +63,11 @@ def sizes(args):
     return " ".join(v for v in args.sizes.split(",") if v.strip())
 
 
+def bench_args(args):
+    return (f"dir {args.dir} " if args.dir else "") + f"{args.calls} {sizes(args)}"
+
+
+
 def parse(text):
     res = {"rows": {}, "sizes": {}}
     for line in text.splitlines():
@@ -90,7 +95,7 @@ def run_vm(args, disk):
             _, out = vm(args, "exec", before)
             print(f"sys_bench: before: {before}: {out.strip()[-200:]}")
         # SPAWNED, so it has a scheduler slot to fork from; its output lands in dmesg.
-        vm(args, "exec", f"spawn /tests/syscall_bench {args.calls} {sizes(args)}")
+        vm(args, "exec", f"spawn /tests/syscall_bench {bench_args(args)}")
         deadline = time.monotonic() + args.timeout
         while time.monotonic() < deadline:
             time.sleep(2)
@@ -106,7 +111,7 @@ def run_host(args):
     rc, out = remote(args, "put", ELF, "/tmp/syscall_bench")
     if rc != 0:
         sys.exit(f"sys_bench: could not copy the program to {args.host}:\n{out[-2000:]}")
-    _, out = remote(args, "--timeout", str(args.timeout), "exec", f"/tmp/syscall_bench {args.calls} {sizes(args)}",
+    _, out = remote(args, "--timeout", str(args.timeout), "exec", f"/tmp/syscall_bench {bench_args(args)}",
                     timeout=args.timeout + 30)
     remote(args, "exec", "rm /tmp/syscall_bench")
     if "syscall_bench: done" not in out:
@@ -134,6 +139,8 @@ def main():
     ap.add_argument("--calls", type=int, default=1000000, help="getpid, clock and lseek calls; the other rows take a tenth")
     ap.add_argument("--sizes", default="", help="read/write sizes in bytes, comma-separated "
                     "(default 64 B .. 1 MiB)")
+    ap.add_argument("--dir", default="", help="the folder for the read/write file (default /tmp, ramfs; "
+                    "/var/tmp is on the disk)")
     ap.add_argument("--label", default="build")
     ap.add_argument("--settle", type=float, default=8.0, help="seconds after boot before measuring")
     ap.add_argument("--timeout", type=float, default=600.0, help="seconds the program may take")

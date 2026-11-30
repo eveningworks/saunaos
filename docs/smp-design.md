@@ -1289,6 +1289,58 @@ Five rounds of the race tests, `sleep_test` and `samepage_test` under
 ASUS reading taken while a soak's `diskbench` was still writing showed
 the kernel lock held 48% of the time, and looked like a regression.
 
+**Built 2026-11-30: a disk file's cached read without the kernel lock,
+the mount's lock shared.** Measured first (KVM, four vCPUs, `--cpu
+host,+invtsc`; `syscall_bench dir /var/tmp`, the new `dir` and `reads`
+words): a 64 B tfs3 read cost 1143 ns against ramfs's lock-free 499,
+and four copies reading and writing a tfs3 file held the kernel lock
+94.9% of the time, `read` 1.2 s and `write` 2.0 s of 4 s; on the ASUS
+87.6%, `read` 2.6 s of 4 s. Linux's `IOCB_NOWAIT` is the shape
+(`docs/decisions/kernel.md`):
+
+- **`fs_ops.read_range_nowait`**: a disk backend answers from memory or
+  returns -1 -- a disk-cache miss (`blkdev_read_cached()`, which touches
+  no device), an inode a writer holds, more than `T3_NOWAIT_READS` reads
+  -- and the locked path reads. tfs3's is `tfs3_read_range_nowait()`.
+- **The disk cache has its own spinlock** (`bcache` in `lockstat`); it
+  was `irq_save()` under the kernel lock.
+- **The mount's lock is taken SHARED for it** (`mount_read_trylock()`):
+  a reader count taken only while the mutex is free, drained by every
+  exclusive take. So the read writes nothing of the volume's -- per-core
+  scratch (`struct cpu`'s `fs_nowait`), no cache filled, no inode hold
+  recorded -- and holds interrupts off from the count to its release.
+- **The locked `fs_read_range()` tries it first**, up to 64 KiB.
+- **`open()` marks read and write apart** (`FS_LOCKLESS_READ`,
+  `FS_LOCKLESS_WRITE`): a tfs3 file's write still declines to the lock.
+
+The first build trylocked the mount's lock exclusive, as ramfs's read
+does: one reader gained (64 B 1143 -> 894 ns, 4 KiB 1311 -> 871), but
+with four, 3.23 M of 3.5 M tries failed the trylock and fell into a
+convoy on it. Shared, with the locked path joining in, four cached
+readers on one boot (three pairs, `kernel.lockless_syscalls` on / off):
+
+| | lock-free | through the lock |
+|---|---|---|
+| kernel lock held | 0.1-0.2% | 90-94% |
+| `read` calls taking it | 26-136 of 0.4-1.2 M | all |
+| 64 B read, median | 2.2, 2.4, 6.1 us | 9.4, 9.6, 5.3 us |
+| 4 KiB read, median | 3.2, 2.3, 3.4 us | 4.5, 6.3, 5.1 us |
+
+**What waits now is the disk cache's one lock**: 39-74% of its takes
+under four readers. Proven, each red on its own control under KVM's four
+vCPUs: `lockless_rw_test`'s disk phases (a cached `/var/tmp` read counted
+lock-free; every word right after `kernel.drop_caches`; readers sharing a
+description; readers beside a writer overwriting two-block records in
+place -- 46 torn in 162 k reads with the writer's inode hold ignored),
+the `fs` KTEST of a nowait hit and a miss that reads no device (a miss
+answering anything: red), the `smp` KTESTs of a taker waiting out a
+shared holder (no drain: red) and every core using the disk cache at once
+(no lock: a hang). The locked path first called it with interrupts on: a
+reader switched out while counted left a taker draining for it with the
+kernel lock held -- a hard lockup within four runs of the load, both
+times -- so the shared take now refuses with interrupts on (the KTEST is
+red without the `irq_save()`), and six alternating runs were clean.
+
 The plan as written:
 
 The order comes from the table above, and each split is its own change

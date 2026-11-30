@@ -90,6 +90,11 @@ struct mount {
     // mount_io_drain().
     int io_gaps;
 
+    // Lock-free NOWAIT READS inside this mount right now, holding its lock
+    // SHARED (mount_read_trylock()). One starts only while `lock` is free,
+    // and every take of `lock` waits for them to leave -- they never sleep.
+    int readers;
+
     // The op running under the lock asked FS_OP to run it again: it had
     // to wait for a per-object lock (mount_wait()), and waiting released
     // the volume lock, so what it looked up may have changed.
@@ -143,6 +148,16 @@ void mount_unlock(const struct mount *m);
 // which must never wait: the kernel context cannot sleep, so a blocking
 // take there spins behind a holder in a disk wait.
 int mount_trylock(const struct mount *m);
+// The lock SHARED, for a backend's read_range_nowait() (fs_ops.h): only if
+// it is free -- no holder, none handed on -- and then every exclusive take
+// waits until mount_read_unlock(). **INTERRUPTS OFF FROM ONE TO THE
+// OTHER**, and refused (0, logged once) when they are on: a holder
+// switched out would leave a taker spinning for it, perhaps holding the
+// kernel lock the holder needs to run again. It
+// neither sleeps nor writes any of the backend's volume state, and is
+// invisible to lockdep. FreeBSD's shared vnode lock, at mount size.
+int mount_read_trylock(const struct mount *m);
+void mount_read_unlock(const struct mount *m);
 
 // ---- device I/O without the mount's lock (fslock stage 3) ------------
 //

@@ -2355,3 +2355,28 @@ tested before the op, or, like the fswatch note, sent afterwards under
 the kernel lock (`fs_note_watchers()`). `docs/decisions/kernel.md` has
 why the locks are trylocked rather than slept on.
 
+## A `read_range_nowait()` WRITES NOTHING OF ITS VOLUME, AND ITS SHARED TAKE OF THE MOUNT'S LOCK HOLDS INTERRUPTS OFF THROUGHOUT
+
+A disk backend that sets `fs_ops.read_range_nowait` (tfs3) answers a read
+from memory or returns -1 -- a disk-cache miss (`blkdev_read_cached()`
+touches no device), an inode a writer holds, more work than its length --
+and the locked path reads instead. It is called by every cached read of
+64 KiB or less, the locked `fs_read_range()`'s too, **holding the mount's
+lock SHARED with other cores' reads** (`mount_read_trylock()`), so:
+
+- **it writes no volume state**: scratch comes from this core's
+  `struct cpu`'s `fs_nowait`, never the mount's buffers; it fills no
+  cache (path, name, inode, pointer table) and records no inode hold --
+  it checks for a writer's and declines. A new helper on its path that
+  writes `sbi` asks `t3_nw(sbi)` first and takes the scratch, or skips
+  the write;
+- **interrupts stay off from the shared take to its release**, and
+  `mount_read_trylock()` refuses otherwise: a reader switched out while
+  counted leaves an exclusive taker draining for it, perhaps holding the
+  kernel lock the reader needs back -- the hard lockup the first build hit;
+- **every exclusive take of a mount's lock goes through `mount.c`'s
+  `lock_slot()`, `mount_trylock()` or `exclusive_take()`**, which drain the
+  readers. A new way to take it must drain them too.
+
+`docs/decisions/kernel.md` has why it is shared rather than trylocked.
+

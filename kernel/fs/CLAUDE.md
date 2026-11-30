@@ -65,6 +65,15 @@ which keeps the rules that bite callers elsewhere.
   `gen` -- changes inside `mt_write_begin()`/`_end()`**, or it walks a
   half-written slot; it reads nothing else of a slot (`fs`, `flags`,
   `dev`) until it holds the slot's lock with the generation unchanged.
+- **A `read_range_nowait()` (tfs3) RUNS UNDER THE MOUNT'S LOCK TAKEN
+  SHARED -- several cores at once -- so its path WRITES NOTHING OF THE
+  VOLUME'S**: scratch from `t3_nw(sbi)` (this core's), no cache filled,
+  no inode hold recorded. A helper you add to tfs3's read path that
+  writes `sbi` breaks it silently. Every cached `fs_read_range()` of 64
+  KiB or less goes through it first. **The shared take holds interrupts
+  off to its release, and every exclusive take drains it** (`lock_slot()`,
+  `mount_trylock()`, `exclusive_take()`; a new way to take the lock must
+  drain too) -- `docs/conventions/storage.md`.
 - **THERE IS NO `fs_read()`. A whole-file read goes into memory the
   caller owns: `fs_read_into(path, buf, cap)`**, which REFUSES an
   oversized file rather than truncating; a file that may be large is

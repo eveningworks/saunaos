@@ -27,6 +27,11 @@ struct block_device;
 // 1 = the whole range was cached and is now in `buf`. `disk`/`alba` are
 // the normalised key (block.c's resolve); a miss changes nothing.
 int bcache_read(const struct block_device *disk, uint64_t alba, int count, void *buf);
+// The same, counting a hit but not a miss: for a read that will be tried
+// again on the locked path (blkdev_read_cached()), which counts the miss.
+int bcache_probe(const struct block_device *disk, uint64_t alba, int count, void *buf);
+// 0 under `nodiskcache`: nothing is ever held.
+int bcache_enabled(void);
 
 // Around a device READ that missed: a ticket before, then the data after.
 // The fill is DROPPED if any of its sectors was written in between --

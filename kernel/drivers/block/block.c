@@ -793,6 +793,22 @@ int blkdev_read_partial(const struct block_device *dev, uint64_t lba, int count,
     return ok;
 }
 
+// The disk cache's copy alone, never the device: no stat, no charge, no
+// alignment needed (the cache holds 512-byte sectors). Declines while an
+// injector is armed, since the device path would have consumed it, and
+// under `diskcache=verify`, whose oracle is a device read.
+int blkdev_read_cached(const struct block_device *dev, uint64_t lba, int count, void *buf) {
+    if (!dev || count <= 0 || !buf || fault_any_armed() || bcache_verify()) return 0;
+    uint64_t alba = 0;
+    const struct block_device *disk = cache_key(dev, lba, &alba);
+    return disk && bcache_probe(disk, alba, count, buf);
+}
+
+int blkdev_cached(const struct block_device *dev) {
+    uint64_t alba;
+    return dev && bcache_enabled() && !bcache_verify() && cache_key(dev, 0, &alba) != NULL;
+}
+
 int blkdev_write_partial(const struct block_device *dev, uint64_t lba, int count, const void *buf) {
     if (!dev || count <= 0 || !buf) return 0;
     uint32_t spb = blkdev_block_sectors(dev);

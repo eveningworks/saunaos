@@ -42,6 +42,8 @@
 #include "initcall.h"
 #include "fs_defer.h" // the fd layer's calls, settled at close
 #include "timer.h"    // coarse_ticks(): how long a change has gone unsettled
+#include "irqflags.h" // read_nowait(): a counted reader is never switched out
+#include "iowatch.h"  // ...and a read it answered is noted, as a locked take is
 
 // EVERY backend call runs inside its MOUNT's lock, and a contender SLEEPS.
 //
@@ -896,12 +898,35 @@ uint64_t fs_size(const char *path) {
     return FS_OP(r.m, r.gen, size, r.sub);
 }
 
+static int read_nowait(const char *path, uint64_t offset, void *buf, uint32_t len);
+
 uint32_t fs_read_range(const char *path, uint64_t offset, void *buf, uint32_t len) {
+    // FROM MEMORY FIRST, with the lock shared (read_nowait()), as a
+    // lock-free read() is: a locked read taking the lock exclusive shuts
+    // those out (docs/decisions/kernel.md). Only a miss takes it exclusive.
+    // A caller already holding it (an fs_list() callback) fails the shared
+    // take and recurses as before. Interrupts are off for all of it, hence
+    // the lock-free bound.
+    if (len <= FS_LOCKLESS_MAX && !cachesim_on()) {
+        int n = read_nowait(path, offset, buf, len);
+        if (n >= 0) return (uint32_t)n;
+    }
     struct resolved r;
     if (!resolve(path, &r)) return 0;
     uint32_t n = FS_OP(r.m, r.gen, read_range, r.sub, offset, buf, len);
     cachesim_file_read(path, offset, n);
     return n;
+}
+
+// What a lock-free call may do on `m`: FS_LOCKLESS_READ and _WRITE for an
+// mpsafe backend with no volume, _READ alone for one that can answer
+// without blocking (read_range_nowait()) on a disk still present.
+static unsigned lockless_mask(const struct mount *m) {
+    if (m->fs->mpsafe && !m->dev) return FS_LOCKLESS_READ | FS_LOCKLESS_WRITE;
+    // A disk the cache never holds could only ever decline, after a walk.
+    if (m->fs->read_range_nowait && !(m->flags & MNT_GONE) && blkdev_cached(m->dev))
+        return FS_LOCKLESS_READ;
+    return 0;
 }
 
 // FS_OP() for a caller with no kernel lock: TRYLOCKED, else a decline --
@@ -913,26 +938,53 @@ uint32_t fs_read_range(const char *path, uint64_t offset, void *buf, uint32_t le
 // every slot, open files or not), and `fs` is zeroed with it. Once held
 // with the generation unchanged, the slot cannot change: every clear is
 // under exclusion, which holds every mount's lock.
-static const struct mount *lock_lockless(const char *path, const char **sub) {
+static const struct mount *lock_lockless(const char *path, const char **sub, unsigned need) {
     uint32_t gen;
     const struct mount *m = mount_resolve_lockless(path, sub, &gen);
     if (!m || !mount_trylock(m)) return 0;
-    if (m->used && m->gen == gen && m->fs->mpsafe && !m->dev) return m;
+    if (m->used && m->gen == gen && (lockless_mask(m) & need) == need) return m;
     mount_unlock(m);
     return 0;
 }
 
-int fs_mpsafe_at(const char *path) {
+unsigned fs_lockless_at(const char *path) {
     const struct mount *m = mount_resolve(path, 0);
-    return m && m->fs->mpsafe && !m->dev;
+    return m ? lockless_mask(m) : 0;
 }
 
-int fs_read_range_lockless(const char *path, uint64_t offset, void *buf, uint32_t len) {
-    if (cachesim_on()) return -1;
+// A disk file's lock-free read: the mount's lock SHARED with every other
+// one (mount_read_trylock()), so readers on several cores do not queue on
+// the volume (docs/decisions/kernel.md). The slot rule above holds the
+// same way: an exclusion clearing it drains the readers first.
+//
+// **INTERRUPTS OFF FROM THE COUNT TO ITS RELEASE**, whoever calls: a reader
+// switched out while counted would leave an exclusive taker draining for
+// it -- holding the kernel lock, which the reader needs to run again. The
+// locked fs_read_range() comes here with them on, and did exactly that.
+static int read_nowait(const char *path, uint64_t offset, void *buf, uint32_t len) {
+    uint32_t gen;
     const char *sub;
-    const struct mount *m = lock_lockless(path, &sub);
+    uint64_t f = irq_save();
+    const struct mount *m = mount_resolve_lockless(path, &sub, &gen);
+    int n = -1;
+    if (m && mount_read_trylock(m)) {
+        if (m->used && m->gen == gen && !m->fs->mpsafe && (lockless_mask(m) & FS_LOCKLESS_READ))
+            n = m->fs->read_range_nowait(m->state, sub, offset, buf, len);
+        if (n >= 0) iowatch_note(m->point);   // a decline is noted by the locked path
+        mount_read_unlock(m);
+    }
+    irq_restore(f);
+    return n;
+}
+
+int fs_read_range_lockless(const char *path, uint64_t offset, void *buf, uint32_t len, unsigned kind) {
+    if (cachesim_on()) return -1;
+    if (!(kind & FS_LOCKLESS_WRITE)) return read_nowait(path, offset, buf, len);
+    const char *sub;
+    const struct mount *m = lock_lockless(path, &sub, FS_LOCKLESS_READ);
     if (!m) return -1;
-    int n = (int)m->fs->read_range(m->state, sub, offset, buf, len);
+    int n = m->fs->mpsafe ? (int)m->fs->read_range(m->state, sub, offset, buf, len)
+                          : m->fs->read_range_nowait(m->state, sub, offset, buf, len);
     if (m->fs->op_end) m->fs->op_end(m->state);
     if (m->restart) { ((struct mount *)m)->restart = 0; n = -1; }
     mount_unlock(m);
@@ -965,7 +1017,7 @@ int fs_write_range_lockless(const char *path, uint64_t offset, const void *buf, 
                             uint64_t *size_out) {
     if (cachesim_on() || imgcache_may_hold(path)) return -1;
     const char *sub;
-    const struct mount *m = lock_lockless(path, &sub);
+    const struct mount *m = lock_lockless(path, &sub, FS_LOCKLESS_WRITE);
     if (!m) return -1;
     int ok = -1;
     // The backend vets it first: a write whose cost is not bounded by `len`

@@ -21,6 +21,10 @@
 #include "kfmt.h"
 #include "fs_defer.h"   // the lock-free read and write
 #include "fswatch.h"
+#include "smp.h"          // the shared lock, held on another core
+#include "clocksource.h"
+#include "barrier.h"      // cpu_relax()
+#include "irqflags.h"
 
 // A mount point NEXT TO /mnt whose name starts with the same letters.
 // This is rule 1's whole point: a prefix match that does not stop at a
@@ -142,7 +146,7 @@ KTEST("mount", "a lock-free write owes a watcher its note, and declines what it 
     int far = fs_write_range_lockless("/mnt/a", 64ull << 30, "x", 1, &size);
     uint64_t size_far = fs_size("/mnt/a");
     // A disk root only: on a ramfs root (no disk) the same write is cheap.
-    int disk_root = !fs_mpsafe_at("/");
+    int disk_root = !(fs_lockless_at("/") & FS_LOCKLESS_WRITE);
     int disk = -1, disk_exists = 0;
     if (disk_root && fs_touch("/.ktest_lockless_w")) {
         disk = fs_write_range_lockless("/.ktest_lockless_w", 0, "x", 1, &size);
@@ -404,4 +408,52 @@ KTEST("mount", "the mount table grows past its first sixteen slots") {
     KTEST_ASSERT_EQ(mounted, N);
     KTEST_ASSERT_EQ(own, N);
     KTEST_ASSERT_EQ(removed, N);
+}
+
+// The lock SHARED (mount_read_trylock()), what a disk file's lock-free read
+// holds: an exclusive take must wait for a reader already inside, since
+// that reader may be walking the volume's state, and no reader gets in
+// while the lock is held. Another core holds the read side for a few ms;
+// this one takes the lock meanwhile and must see the reader GONE by then.
+static const struct mount *volatile g_rd_mount;
+static volatile int g_rd_in, g_rd_left;
+
+static void hold_read_side(void *arg) {
+    (void)arg;
+    if (!mount_read_trylock(g_rd_mount)) { g_rd_in = -1; return; }
+    g_rd_in = 1;
+    uint64_t until = clocksource_now_ns() + 5000000ull;   // 5 ms
+    while (clocksource_now_ns() < until) cpu_relax();
+    g_rd_left = 1;
+    mount_read_unlock(g_rd_mount);
+}
+
+KTEST("smp", "a take of a mount's lock waits for the reader holding it shared, and shuts new ones out") {
+    if (smp_cpu_count() < 2) KTEST_SKIP("one core");
+    KTEST_ASSERT(mnt_ramfs("/mnt"));
+    g_rd_mount = mount_resolve("/mnt/x", 0);
+    g_rd_in = g_rd_left = 0;
+    int called = smp_call(1, hold_read_side, 0, 0);
+    uint64_t give_up = clocksource_now_ns() + 2000000000ull;
+    while (called && !g_rd_in && clocksource_now_ns() < give_up) cpu_relax();
+    mount_lock(g_rd_mount);
+    int reader_gone = g_rd_left;
+    uint64_t f = irq_save();   // a shared take needs them off (mount.h)
+    int shut_out = !mount_read_trylock(g_rd_mount);
+    irq_restore(f);
+    mount_unlock(g_rd_mount);
+    f = irq_save();
+    int after = mount_read_trylock(g_rd_mount);
+    if (after) mount_read_unlock(g_rd_mount);
+    irq_restore(f);
+    int on = mount_read_trylock(g_rd_mount);   // interrupts on: refused
+    if (on) mount_read_unlock(g_rd_mount);
+    if (called) smp_call_wait(1, 30000);
+    KTEST_ASSERT(mount_remove("/mnt", 0));
+    KTEST_ASSERT(called);
+    KTEST_ASSERT_EQ(g_rd_in, 1);
+    KTEST_ASSERT(reader_gone);   // the take waited the reader out
+    KTEST_ASSERT(shut_out);      // no reader while it is held
+    KTEST_ASSERT(after);         // ...and one again once it is not
+    KTEST_ASSERT(!on);           // never with interrupts on
 }

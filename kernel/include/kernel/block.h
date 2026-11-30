@@ -469,6 +469,16 @@ uint32_t blkdev_block_sectors(const struct block_device *dev);
 int blkdev_read_partial(const struct block_device *dev, uint64_t lba, int count, void *buf);
 int blkdev_write_partial(const struct block_device *dev, uint64_t lba, int count, const void *buf);
 
+// 1 when the disk cache holds all `count` sectors and they are now in
+// `buf`; 0 for a miss, having touched NO device -- a read that must not
+// sleep (a filesystem's read_range_nowait()). Any alignment. Safe with no
+// kernel lock and interrupts off.
+int blkdev_read_cached(const struct block_device *dev, uint64_t lba, int count, void *buf);
+// Whether the disk cache can ever hold `dev`'s sectors: a registered,
+// persistent disk with the cache on and not verifying. A filesystem asks
+// before offering a read that only the cache could answer.
+int blkdev_cached(const struct block_device *dev);
+
 // ATA DATA SET MANAGEMENT's payload: 512-byte blocks of 64 eight-byte
 // entries, each a 48-bit LBA and a 16-bit count. Fills ONE block from
 // `r`, resuming at run *ri, sector *done within it, and returns how many

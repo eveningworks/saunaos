@@ -29,6 +29,8 @@
 #include "klog.h"
 #include "heap.h"
 #include "scheduler.h" // the inode locks: whose op, and the wake
+#include "percpu.h"   // struct cpu.fs_nowait: a nowait read's scratch
+#include "irqflags.h" // ...decided with interrupts off
 
 // The journal staging and the per-call scratch used to live here, at
 // file scope; they are in struct t3_state now (see its last section).
@@ -51,6 +53,45 @@ void t3_ncache_flush(struct t3_state *sbi) {
 }
 
 // ---- volume I/O ----------------------------------------------------------
+
+// ---- a read that must not block (fs_ops.read_range_nowait) ---------------
+//
+// SEVERAL AT ONCE, ONE PER CORE, under the mount's lock taken SHARED: so it
+// writes NOTHING of the volume's -- its scratch is this struct, each core's
+// own, and the caches it reads it never fills. A disk-cache miss, a busy
+// inode lock or more than T3_NOWAIT_READS reads marks the call "would
+// block"; never an error. Interrupts are off for the whole call, which is
+// what makes "this core's" mean this call's.
+#define T3_NOWAIT_READS 64
+struct t3_nowait {
+    const struct t3_state *sbi;   // the volume this core is reading; NULL: none
+    int missed, reads;
+    uint8_t blk[T3_BLOCK];                       // in place of sbi->blk
+    uint8_t table[T3_RCACHE_LEVELS][T3_BLOCK];   // a pointer table sbi->rcache lacks
+    char norm[T3_PATH_BUF];                      // in place of sbi->pb.lookup_norm
+    char norm_scratch[KPATH_SCRATCH_FOR(T3_PATH_BUF)];
+};
+
+// This core's nowait read of `sbi`, or NULL -- for every other caller, an op
+// on this volume inside a mount_io_begin() gap on another core included.
+// Decided with interrupts off: a caller that migrated in the middle would
+// otherwise read another core's, which may be reading this very volume.
+static struct t3_nowait *t3_nw(const struct t3_state *sbi) {
+    uint64_t f = irq_save();
+    struct t3_nowait *nw = this_cpu_raw()->fs_nowait;
+    if (nw && nw->sbi != sbi) nw = NULL;
+    irq_restore(f);
+    return nw;
+}
+
+// A nowait call's device read: the disk cache's copy, or "would block".
+static int nowait_dev_read(struct t3_state *sbi, struct t3_nowait *nw, uint64_t lba, int count,
+                           void *buf) {
+    if (nw->reads-- > 0 && blkdev_read_cached(sbi->vol.dev, sbi->vol.base_lba + lba, count, buf))
+        return 1;
+    nw->missed = 1;
+    return 0;
+}
 
 // A STAGED SECTOR IS READ FROM THE TRANSACTION, NOT FROM THE DISK.
 //
@@ -96,7 +137,12 @@ int t3_vol_read_sectors(struct t3_state *sbi, uint64_t lba, int count, void *buf
     }
     // Partial: a one-sector metadata read (t3_read_inode(), the superblock)
     // is less than a block on a 4K-sector disk. Whole blocks pass through.
-    if (!blkdev_read_partial(sbi->vol.dev, sbi->vol.base_lba + lba, count, buf)) return 0;
+    struct t3_nowait *nw = t3_nw(sbi);
+    if (nw) {
+        if (!nowait_dev_read(sbi, nw, lba, count, buf)) return 0;
+    } else if (!blkdev_read_partial(sbi->vol.dev, sbi->vol.base_lba + lba, count, buf)) {
+        return 0;
+    }
     // ...and a run that only PARTLY covers a block the open transaction
     // holds takes that block's staged bytes: a directory's blocks stay
     // staged across calls under `batched` (create_entry_ex()). The
@@ -163,6 +209,8 @@ static int vol_read_run(struct t3_state *sbi, uint64_t lba, int count, void *buf
                 return t3_vol_read_sectors(sbi, lba, count, buf);
         }
     }
+    struct t3_nowait *nw = t3_nw(sbi);
+    if (nw) return nowait_dev_read(sbi, nw, lba, count, buf);   // no gap: nothing waits
     const struct block_device *dev = sbi->vol.dev;
     uint64_t at = sbi->vol.base_lba + lba;   // 64 bits: a 32-bit one wrapped at 2 TiB
     struct mount_io g;
@@ -267,6 +315,8 @@ void t3_rcache_drop(struct t3_state *sbi) {
 static const uint8_t *rcache_get(struct t3_state *sbi, int level, uint32_t blk) {
     if (level < 0 || level >= T3_RCACHE_LEVELS || !blk) return NULL;
     if (sbi->rcache[level].blk == blk) return sbi->rcache[level].buf;
+    struct t3_nowait *nw = t3_nw(sbi);   // reads the cache, never fills it
+    if (nw) return t3_read_block(sbi, blk, nw->table[level]) ? nw->table[level] : NULL;
     if (!t3_read_block(sbi, blk, sbi->rcache[level].buf)) {
         sbi->rcache[level].blk = 0;
         return NULL;
@@ -564,7 +614,7 @@ int t3_read_inode(struct t3_state *sbi, uint64_t ino, struct t3_inode *out) {
         }
     }
     int ok = read_inode_uncached(sbi, ino, out);
-    if (ok && ino && out->type == T3_TYPE_DIR) {
+    if (ok && ino && out->type == T3_TYPE_DIR && !t3_nw(sbi)) {
         int s = sbi->icache_next;
         sbi->icache_next = (sbi->icache_next + 1) % T3_ICACHE;
         sbi->icache[s].ino = ino;
@@ -682,19 +732,21 @@ static uint64_t dir_lookup(struct t3_state *sbi, uint64_t dir_ino, const struct 
             }
         }
     }
+    struct t3_nowait *nw = t3_nw(sbi);
+    uint8_t *db = nw ? nw->blk : sbi->blk;
     uint32_t nblocks = t3_dir_blocks(dir->size);
     for (uint32_t b = 0; b < nblocks; b++) {
         uint32_t blk;
-        if (!t3_block_for_index(sbi, dir, b, &blk) || !blk || !t3_read_block(sbi, blk, sbi->blk)) return 0;
+        if (!t3_block_for_index(sbi, dir, b, &blk) || !blk || !t3_read_block(sbi, blk, db)) return 0;
         uint32_t off = 0;
         while (off + 8 <= T3_BLOCK) {
-            uint32_t e_ino = rd32(sbi->blk + off);
-            uint16_t rec_len = rd16(sbi->blk + off + 4);
-            uint8_t nl = sbi->blk[off + 6];
+            uint32_t e_ino = rd32(db + off);
+            uint16_t rec_len = rd16(db + off + 4);
+            uint8_t nl = db[off + 6];
             if (t3_dirent_bad(off, rec_len, nl)) break; // corrupt chain -- stop, don't loop
             if (e_ino != 0 && nl == name_len &&
-                k_memcmp(sbi->blk + off + 7, name, name_len) == 0) {
-                if (dir_ino && name_len < T3_NCACHE_NAME) {
+                k_memcmp(db + off + 7, name, name_len) == 0) {
+                if (dir_ino && name_len < T3_NCACHE_NAME && !nw) {
                     int s = sbi->ncache_next;
                     sbi->ncache_next = (sbi->ncache_next + 1) % T3_NCACHE;
                     sbi->ncache[s].dir = dir_ino;
@@ -745,7 +797,9 @@ static int resolve_walk(struct t3_state *sbi, const char *norm, uint64_t *out_in
 
 int t3_normalize(struct t3_state *sbi, const char *path, char *out /* T3_PATH_BUF */) {
     if (!path) return 0;
-    struct kpath_scratch sc = { sbi->norm_scratch, sizeof sbi->norm_scratch };
+    struct t3_nowait *nw = t3_nw(sbi);
+    struct kpath_scratch sc = { nw ? nw->norm_scratch : sbi->norm_scratch,
+                                nw ? sizeof nw->norm_scratch : sizeof sbi->norm_scratch };
     return k_path_normalize(path, out, T3_PATH_BUF, &sc) == 0 ? 0 : 1;
 }
 
@@ -813,7 +867,7 @@ int t3_resolve(struct t3_state *sbi, const char *norm, uint64_t *out_ino) {
     uint64_t ino = lcache_get(sbi, norm);
     if (ino) { *out_ino = ino; return 1; }
     if (!resolve_walk(sbi, norm, &ino)) return 0;
-    lcache_put(sbi, norm, ino);
+    if (!t3_nw(sbi)) lcache_put(sbi, norm, ino);
     *out_ino = ino;
     return 1;
 }
@@ -859,6 +913,14 @@ static void t3_release(struct t3_state *sbi, int me, int depth) {
 // So every call site is `if (!t3_lock(...)) return <failure>;` BEFORE it
 // has changed anything.
 int t3_lock(struct t3_state *sbi, uint64_t ino, int excl) {
+    // A nowait read records no hold (it writes nothing of the volume's)
+    // and waits for none: a writer holding the inode declines it.
+    struct t3_nowait *nw = t3_nw(sbi);
+    if (nw) {
+        if (!excl && !t3_conflict(sbi, ino, 0, scheduler_current_pid())) return 1;
+        nw->missed = 1;
+        return 0;
+    }
     int depth = mount_op_depth(sbi);
     if (depth <= 0) return 1;      // a scratch state: nothing else can reach it
     int me = scheduler_current_pid();
@@ -882,7 +944,7 @@ int t3_lock(struct t3_state *sbi, uint64_t ino, int excl) {
 }
 
 int t3_lock_room(struct t3_state *sbi) {
-    if (mount_op_depth(sbi) <= 0) return 1;
+    if (mount_op_depth(sbi) <= 0 || t3_nw(sbi)) return 1;   // a nowait read takes no slot
     for (unsigned i = 0; i < sizeof sbi->holds / sizeof sbi->holds[0]; i++)
         if (!sbi->holds[i].used) return 1;
     if (!mount_can_wait(sbi)) return 0;
@@ -922,7 +984,8 @@ int tfs3_locks_held(void *st) {
 }
 
 static int lookup(struct t3_state *sbi, const char *path, uint64_t *out_ino, struct t3_inode *out_node) {
-    char *const norm = sbi->pb.lookup_norm; // per-function, see t3_normalize()
+    struct t3_nowait *nw = t3_nw(sbi);
+    char *const norm = nw ? nw->norm : sbi->pb.lookup_norm; // per-function, see t3_normalize()
     if (!sbi->mounted || !t3_normalize(sbi, path, norm)) return 0;
 
     uint64_t reads0 = 0;
@@ -943,9 +1006,11 @@ static int lookup(struct t3_state *sbi, const char *path, uint64_t *out_ino, str
 
     uint64_t reads1 = 0;
     blk_stat_get(BLK_STAT_READ, &reads1, NULL, NULL, NULL);
-    g_lookup_calls++;
-    g_lookup_reads += reads1 - reads0;
-    g_lookup_ns += clocksource_now_ns() - t0;
+    // Atomic: a nowait read (tfs3_read_range_nowait()) counts from a
+    // core holding no kernel lock.
+    __atomic_add_fetch(&g_lookup_calls, 1, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_lookup_reads, reads1 - reads0, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_lookup_ns, clocksource_now_ns() - t0, __ATOMIC_RELAXED);
     return ok;
 }
 
@@ -1421,8 +1486,10 @@ static uint32_t read_range_impl(struct t3_state *sbi, const struct t3_inode *nod
             if (sbi->free_gen != freed) break;
             continue;
         } else {
-            if (!t3_read_block(sbi, blk, sbi->blk)) break;
-            k_memcpy(dst + total, sbi->blk + within, chunk);
+            struct t3_nowait *nw = t3_nw(sbi);
+            uint8_t *bb = nw ? nw->blk : sbi->blk;
+            if (!t3_read_block(sbi, blk, bb)) break;
+            k_memcpy(dst + total, bb + within, chunk);
         }
         total += chunk;
     }
@@ -1447,6 +1514,31 @@ static uint32_t tfs3_read_range(void *st, const char *path, uint64_t offset, voi
     // of this file waits for the read, so a read sees whole writes.
     if (!t3_lock(sbi, ino, 0)) return 0;
     return read_range_impl(sbi, &node, offset, buf, len);
+}
+
+// fs_ops.read_range_nowait: tfs3_read_range() answered from memory --
+// the disk cache, the open transaction, the inode and table caches -- or
+// -1 when it would have to wait: a cache miss, a busy inode lock, or more
+// than T3_NOWAIT_READS reads (struct t3_nowait). Under the mount's lock
+// held shared (fs_ops.h); a read changes nothing, so the locked path
+// simply runs it again.
+static int tfs3_read_range_nowait(void *st, const char *path, uint64_t offset, void *buf, uint32_t len) {
+    struct t3_state *sbi = st;
+    uint64_t f = irq_save();   // already off from a lock-free read(); a KTEST's is not
+    struct cpu *c = this_cpu_raw();
+    struct t3_nowait *nw = c->fs_nowait;
+    if (!nw) nw = c->fs_nowait = kzalloc(sizeof *nw);
+    int n = -1;
+    if (nw && !nw->sbi) {
+        nw->missed = 0;
+        nw->reads = T3_NOWAIT_READS;
+        nw->sbi = sbi;
+        n = (int)tfs3_read_range(st, path, offset, buf, len);
+        nw->sbi = NULL;
+        if (nw->missed) n = -1;
+    }
+    irq_restore(f);
+    return n;
 }
 
 struct t3_read_step {
@@ -1868,6 +1960,7 @@ const struct fs_ops tfs3_ops = {
     .del = tfs3_delete,
     .size = tfs3_size,
     .read_range = tfs3_read_range,
+    .read_range_nowait = tfs3_read_range_nowait,   // a lock-free read(): only from memory
     .write_range = tfs3_write_range,
     .write_range_begin = tfs3_write_range_begin,
     .write_range_step = tfs3_write_range_step,

@@ -146,18 +146,27 @@ and of `/bin/ls /` (the toolkit libraries too) -- the cost of a program's
 same size. `/tests/syscall_bench calls [N]` runs the first four rows
 alone -- `getpid`, the clock both ways, and `lseek` -- for several copies
 at once: what a lock-free call buys only shows when the cores contend (`docs/smp-design.md`, stage 7).
+`dir DIR` (`--dir`) puts the read/write file in DIR instead of `/tmp` --
+`/var/tmp` is the disk's, a tfs3 file -- and `reads` drops the write
+column, a read-only load for several copies at once.
 
     python3 tools/bench/sys_bench.py --kvm
     python3 tools/bench/sys_bench.py --kvm --runs 3 --label before --json out.jsonl
     python3 tools/bench/sys_bench.py --kvm --sizes 49152,61440,65536   # find a step
     python3 tools/bench/sys_bench.py --host <asus-ip>
     python3 tools/bench/sys_bench.py --kvm --cpus 1 --before 'trace start syscall'
+    python3 tools/bench/sys_bench.py --kvm --dir /var/tmp                # a disk file's calls
 
 `--before CMD` runs a guest command before the program (repeatable) --
 an instrument armed, to measure what it costs -- and `--cpus N` boots
 that many cores (one keeps another core's work out of the numbers).
 `--disk` boots another build's image, which is how two builds are
-compared from one checkout.
+compared from one checkout. **Start several copies from ONE ring-3
+shell** (`spawn /bin/dash load.sh`, each copy `&`), not with one `spawn`
+each from the debug console while the others load the disk: that spawn
+reads its program on the kernel context, which can hang behind the
+mount's lock (`docs/bugs.md`). Poll each copy's `syscall_bench: done`
+rather than `wait` (also there).
 
 **THE `copy` COLUMN IS A REFERENCE, NOT A FLOOR**: below ~256 KiB the
 kernel's `rep movsb` path beats two ring-3 copies, so `read-copy` goes

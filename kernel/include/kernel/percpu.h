@@ -142,6 +142,11 @@ struct cpu {
     // user on this core fall back to the heap rather than share it.
     void *bounce;
     int bounce_busy;
+    // THIS CORE'S NOWAIT FILESYSTEM READ (fs_ops.read_range_nowait):
+    // its scratch, since readers on several cores share the mount's lock
+    // and so cannot share the volume's (tfs3.c's struct t3_nowait). Owned
+    // by the backend, allocated at first use; one at a time per core.
+    void *fs_nowait;
     // Held by the kernel debugger (smp_hold_others()): the frame it was
     // interrupted at, while dbg_held says so.
     volatile uint32_t dbg_held;

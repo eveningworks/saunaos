@@ -25,6 +25,8 @@
 #include "kthread.h"   // a second op, run alongside the test
 #include "clockevent.h" // clockevent_idle_wake_take()
 #include "errno.h"
+#include "fs_defer.h"     // fs_read_range_lockless(): a nowait read
+#include "block_cache.h"  // bcache_drop()
 
 #define VOL_SECTORS 8192u           // 4 MiB
 #define VOL_BYTES   (VOL_SECTORS * 512u)
@@ -4145,4 +4147,47 @@ KTEST("tfs3", "more streams than the first eight slots begin and finish") {
 
     KTEST_ASSERT_EQ(begun, N);
     KTEST_ASSERT_EQ(done, N);
+}
+
+// fs_ops.read_range_nowait, what a lock-free read() calls on a tfs3 file:
+// the disk cache's bytes, or -1 having touched no device.
+KTEST("fs", "a nowait read answers from the disk cache, and declines on a miss without the disk") {
+    if (!fs_is_persistent()) KTEST_SKIP("RAM-only boot, no disk");
+    const struct mount *rm = mount_root();
+    if (!rm || rm->fs != &tfs3_ops) KTEST_SKIP("the root is not TFS3");
+    const char *path = "/.ktest_nowait";
+    fs_delete(path);
+    static uint32_t w[4096], got[4096];   // 16 KiB: four blocks
+    for (uint32_t i = 0; i < 4096; i++) w[i] = i * 2654435761u;
+    KTEST_ASSERT(fs_write_range(path, 0, w, sizeof w));
+    KTEST_ASSERT_EQ(fs_read_range(path, 0, got, sizeof got), (uint32_t)sizeof got);   // cached now
+
+    k_memset(got, 0, sizeof got);
+    int hit = fs_read_range_lockless(path, 4, got, 9000, FS_LOCKLESS_READ);   // unaligned, across three blocks
+    int same = k_memcmp(got, (const uint8_t *)w + 4, 9000) == 0;
+    int past = fs_read_range_lockless(path, sizeof w, got, 64, FS_LOCKLESS_READ);
+    int missing = fs_read_range_lockless("/.ktest_nowait_none", 0, got, 64, FS_LOCKLESS_READ);
+
+    bcache_drop();
+    uint64_t r0 = 0, r1 = 0;
+    blk_stat_get(BLK_STAT_READ, &r0, NULL, NULL, NULL);
+    int miss = fs_read_range_lockless(path, 0, got, 64, FS_LOCKLESS_READ);
+    blk_stat_get(BLK_STAT_READ, &r1, NULL, NULL, NULL);
+    int locked = fs_read_range(path, 0, got, 64) == 64;   // reads the disk, fills the cache
+    int again = fs_read_range_lockless(path, 0, got, 64, FS_LOCKLESS_READ);
+    const struct t3_state *sbi = rm->state;
+    int locks_left = 0, me = scheduler_current_pid();   // ours: the nowait calls ran as us
+    for (unsigned i = 0; i < sizeof sbi->holds / sizeof sbi->holds[0]; i++)
+        locks_left += sbi->holds[i].used && sbi->holds[i].pid == me;
+    fs_delete(path);
+
+    KTEST_ASSERT_EQ(hit, 9000);
+    KTEST_ASSERT(same);
+    KTEST_ASSERT_EQ(past, 0);      // EOF, not a decline
+    KTEST_ASSERT_EQ(missing, 0);   // no such file: answered from the cached folder
+    KTEST_ASSERT_EQ(miss, -1);
+    KTEST_ASSERT_EQ(r1, r0);       // the decline read nothing from the device
+    KTEST_ASSERT(locked);
+    KTEST_ASSERT_EQ(again, 64);
+    KTEST_ASSERT_EQ(locks_left, 0);   // no inode lock left behind
 }

@@ -32,7 +32,7 @@
 How contended the kernel's counted spinlocks are, the shape of Linux's
 `/proc/lock_stat`: for the kernel lock, each core's run queue (`rq0`,
 `rq1`, ...), the realtime list (`rt`), the clock, the heap, the frame
-allocator and the descriptor pool (`fd`),
+allocator, the descriptor pool (`fd`) and the disk cache (`bcache`),
 how often each was taken, how many of those takes had to wait, the total
 and longest wait and hold, and the share of the time it was held
 (`QUERY_LOCKSTAT`, `kernel/proc/lockstat.c`).

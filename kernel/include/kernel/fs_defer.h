@@ -15,9 +15,12 @@ int fs_write_range_deferred(const char *path, uint64_t offset, const void *buf, 
 
 // fs_read_range() from a lock-free SYS_READ (no kernel lock, interrupts
 // off): the bytes read, or -1 to DECLINE having changed nothing -- a
-// backend that is not fs_ops.mpsafe, a mount table mid-change, a busy
-// mount lock, or the cache simulator on. Never sleeps.
-int fs_read_range_lockless(const char *path, uint64_t offset, void *buf, uint32_t len);
+// backend neither fs_ops.mpsafe nor with a read_range_nowait() that could
+// answer, a mount table mid-change, a busy mount lock, or the cache
+// simulator on. Never sleeps. `kind` is the file's fs_lockless_at(): with
+// FS_LOCKLESS_WRITE (an mpsafe backend) the mount's lock is trylocked,
+// without it taken shared for a read_range_nowait().
+int fs_read_range_lockless(const char *path, uint64_t offset, void *buf, uint32_t len, unsigned kind);
 
 // fs_write_range_deferred() from a lock-free SYS_WRITE: -1 to DECLINE
 // having changed nothing (the read's reasons, a read-only mount, a path
@@ -28,9 +31,16 @@ int fs_read_range_lockless(const char *path, uint64_t offset, void *buf, uint32_
 // file's size after the write, read under the same mount lock.
 int fs_write_range_lockless(const char *path, uint64_t offset, const void *buf, uint32_t len,
                             uint64_t *size_out);
-// Whether `path` is on an fs_ops.mpsafe mount with no device, for open()'s
-// hint (open_file.file.lockless). Under the kernel lock.
-int fs_mpsafe_at(const char *path);
+// What a lock-free call may try on `path`'s mount, for open()'s hint
+// (open_file.file.lockless): FS_LOCKLESS_READ for an fs_ops.mpsafe mount
+// with no device or a backend with read_range_nowait(), FS_LOCKLESS_WRITE
+// too for the first. Under the kernel lock.
+// The longest call either path takes lock-free: interrupts are off for all
+// of it -- a latency bound, not a size limit.
+#define FS_LOCKLESS_MAX   (64u * 1024u)
+#define FS_LOCKLESS_READ  1u
+#define FS_LOCKLESS_WRITE 2u
+unsigned fs_lockless_at(const char *path);
 // The fswatch note a lock-free write owed, under the kernel lock.
 void fs_note_watchers(const char *path);
 

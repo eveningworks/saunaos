@@ -232,9 +232,18 @@ static struct kmutex *slot_lock(struct mount *m) {
     return &m->lock;
 }
 
+// EVERY EXCLUSIVE TAKE ENDS HERE: a nowait reader that got in while the
+// lock was free is still reading (mount_read_trylock()). It runs with
+// interrupts off and never sleeps, so the wait is the length of one read,
+// and none can start now -- the lock is held.
+static void drain_readers(struct mount *m) {
+    while (__atomic_load_n(&m->readers, __ATOMIC_ACQUIRE)) cpu_relax();
+}
+
 static void lock_slot(struct mount *m) {
     iowatch_note(m->point);
     kmutex_lock_nested(slot_lock(m), LOCKDEP_ENABLED ? depth_of(m) : 0);
+    drain_readers(m);
 }
 
 // The lock is mutable state in an otherwise read-mostly table; callers
@@ -245,8 +254,38 @@ int mount_trylock(const struct mount *m) {
     // Counted when TAKEN: a lock-free call that fails it declines and
     // comes back through lock_slot(), which counts it then.
     int got = kmutex_trylock_nested(slot_lock((struct mount *)m), LOCKDEP_ENABLED ? depth_of(m) : 0);
-    if (got) iowatch_note(m->point);
+    if (got) {
+        iowatch_note(m->point);
+        drain_readers((struct mount *)m);
+    }
     return got;
+}
+
+// The count moves under the lock's own wait_lock, which is what makes
+// "free" and "a reader in" one step: a take sets the depth under that
+// lock, so a reader counted before it is drained, and one after it sees
+// the lock held.
+int mount_read_trylock(const struct mount *m) {
+    struct mount *mm = (struct mount *)m;
+    uint64_t f;
+    __asm__ volatile ("pushfq; popq %0" : "=r"(f));
+    if (f & (1u << 9)) {   // interrupts on: refused, and said once (mount.h)
+        static int said;
+        if (!said) {
+            said = 1;
+            klog_printf(KLOG_ERR "mount: a shared take of %s with interrupts on, refused -- "
+                        "a reader switched out would hang a taker\n", m->point);
+        }
+        return 0;
+    }
+    if (!kmutex_unheld_begin(&mm->lock, &f)) return 0;
+    __atomic_add_fetch(&mm->readers, 1, __ATOMIC_ACQ_REL);
+    kmutex_unheld_end(&mm->lock, f);
+    return 1;   // not iowatch_note()d: a read that declines is noted once, at lock_slot()
+}
+
+void mount_read_unlock(const struct mount *m) {
+    __atomic_sub_fetch(&((struct mount *)m)->readers, 1, __ATOMIC_RELEASE);
 }
 
 // EVERY SLOT, used or not, so the set released is the set taken even if
@@ -323,7 +362,10 @@ static void exclusive_take(void) {
         order[j] = v;
     }
     // Many of one class at once, serialised by g_excl (lockdep.h).
-    for (int i = 0; i < cap; i++) kmutex_lock_nest_lock(slot_lock(mt(order[i])), &g_excl);
+    for (int i = 0; i < cap; i++) {
+        kmutex_lock_nest_lock(slot_lock(mt(order[i])), &g_excl);
+        drain_readers(mt(order[i]));
+    }
     // AND NOTHING AT THE DISK: a call that dropped its lock for device
     // I/O is still in the driver (mount_io_begin()).
     for (int i = 0; i < mt_cap(); i++) if (mt(i)->used) drain(mt(i));

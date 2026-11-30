@@ -1222,6 +1222,8 @@ whenever a headline here tells you something you did not already know.
   block is discarded; a disk name is one path component)
 - **AN `fs_ops.mpsafe` BACKEND'S READ, WRITE AND SIZE NEVER WAIT, AND A
   LOCK-FREE CALL NEVER DECLINES ONCE THE BACKEND HAS WRITTEN**
+- **A `read_range_nowait()` WRITES NOTHING OF ITS VOLUME, AND ITS SHARED
+  TAKE OF THE MOUNT'S LOCK HOLDS INTERRUPTS OFF THROUGHOUT**
 - **`/boot` IS READABLE FROM INSIDE SaunaOS NOW, AND IT IS THE ESP**
 - **SAUNAOS BOOTS FROM ITS OWN DISK, AND `/boot` IS FAT32 BECAUSE GRUB
   CANNOT READ TFS3**

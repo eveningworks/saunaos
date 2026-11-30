@@ -356,7 +356,7 @@ int sys_open(struct syscall_ctx *c) {
                 // flag on a reader would be state nobody could see.
                 nf->file.append = (uint8_t)(want_write && want_append);
                 // LAST, and RELEASE: what a lock-free call reads first.
-                __atomic_store_n(&nf->file.lockless, (uint8_t)fs_mpsafe_at(name), __ATOMIC_RELEASE);
+                __atomic_store_n(&nf->file.lockless, (uint8_t)fs_lockless_at(name), __ATOMIC_RELEASE);
                 c->regs[14] = (uint64_t)fd;
             }
         }
@@ -1124,18 +1124,13 @@ int sys_sync(struct syscall_ctx *c) {
 
 // --- an open file as a descriptor ------------------------------------
 
-// A lock-free read or write runs with INTERRUPTS OFF throughout, so a
-// bigger one takes the locked path, where they are on -- a latency bound,
-// not a size limit: either path moves all of it.
-#define LOCKLESS_RW_MAX (64u * 1024u)
-
 // file_fd_write() with no kernel lock, on the read's terms
 // (file_fd_read_lockless()) until the backend has written: from then on
 // the call is answered, never declined (fs_write_range_lockless()).
 static int file_fd_write_lockless(struct syscall_ctx *c, struct open_file *f,
                                   uint64_t buf_ptr, uint64_t len) {
-    if (!__atomic_load_n(&f->file.lockless, __ATOMIC_ACQUIRE) ||
-        !fd_mode_writes(f->file.mode) || len > LOCKLESS_RW_MAX) return SYSCALL_DECLINE;
+    if (!(__atomic_load_n(&f->file.lockless, __ATOMIC_ACQUIRE) & FS_LOCKLESS_WRITE) ||
+        !fd_mode_writes(f->file.mode) || len > FS_LOCKLESS_MAX) return SYSCALL_DECLINE;
     char *tmp = fd_bounce_get(c, &len);
     if (!tmp) return SYSCALL_DECLINE;
     int r = SYSCALL_DECLINE;
@@ -1228,19 +1223,21 @@ static int file_fd_write(struct syscall_ctx *c, struct open_file *f,
     return 0;
 }
 
-// file_fd_read() with no kernel lock: from an fs_ops.mpsafe backend, or a
-// decline. NOTHING CHANGES BEFORE THE LAST DECLINE: the position moves
+// file_fd_read() with no kernel lock: from an fs_ops.mpsafe backend or a
+// disk backend's read_range_nowait(), or a decline. NOTHING CHANGES BEFORE THE LAST DECLINE: the position moves
 // only once the bytes are in the caller's buffer, so the locked path may
-// begin again from scratch. Every lock is trylocked (fs_read_range_lockless()).
+// begin again from scratch. Every lock is trylocked or taken shared
+// (fs_read_range_lockless()).
 static int file_fd_read_lockless(struct syscall_ctx *c, struct open_file *f,
                                  uint64_t buf_ptr, uint64_t len) {
-    if (!__atomic_load_n(&f->file.lockless, __ATOMIC_ACQUIRE) ||
-        !fd_mode_reads(f->file.mode) || len > LOCKLESS_RW_MAX) return SYSCALL_DECLINE;
+    unsigned kind = __atomic_load_n(&f->file.lockless, __ATOMIC_ACQUIRE);
+    if (!(kind & FS_LOCKLESS_READ) || !fd_mode_reads(f->file.mode) || len > FS_LOCKLESS_MAX)
+        return SYSCALL_DECLINE;
     char *kbuf = fd_bounce_get(c, &len);
     if (!kbuf) return SYSCALL_DECLINE;
     int r = SYSCALL_DECLINE;
     if (kmutex_trylock(&f->file.pos_lock)) {
-        int n = fs_read_range_lockless(f->file.name, f->file.pos, kbuf, (uint32_t)len);
+        int n = fs_read_range_lockless(f->file.name, f->file.pos, kbuf, (uint32_t)len, kind);
         if (n >= 0 && vmm_copy_to_user_nofault(c->pml4, buf_ptr, kbuf, (uint64_t)n)) {
             f->file.pos += (uint64_t)n;
             c->regs[14] = (uint64_t)n;
@@ -1358,8 +1355,9 @@ static void file_fd_release(struct open_file *f) {
 
 const struct fd_ops file_fd_ops = {
     .name = "file",
-    // Its read and write run lock-free on an fs_ops.mpsafe mount and
-    // decline on any other.
+    // Its read and write run lock-free on an fs_ops.mpsafe mount, its
+    // read on a disk whose backend can answer without blocking
+    // (read_range_nowait()), and they decline on any other.
     .flags = FD_OPS_MPSAFE,
     .read = file_fd_read, .write = file_fd_write,
     .seek = file_fd_seek, .stat = file_fd_stat,

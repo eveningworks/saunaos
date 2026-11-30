@@ -23,7 +23,8 @@
 //                libraries -- the two rows differ by what the loader maps
 //                and binds. Each is the MEDIAN of its runs, its output
 //                drained through a pipe so the console is not the cost
-//   read/write N one call of N bytes against a /tmp (ramfs) file; the
+//   read/write N one call of N bytes against a /tmp (ramfs) file, or a
+//                file in `dir`'s folder -- /var/tmp is the disk's; the
 //                `copy` column is two ring-3 memcpys of N, the floor
 //                for a call that copies through a kernel bounce buffer
 //
@@ -36,6 +37,9 @@
 //     spawn /tests/syscall_bench [CALLS [SIZE...]]   (default 1000000;
 //                                     SIZE in bytes, up to 1 MiB)
 //     spawn /tests/syscall_bench calls [CALLS]    the first four rows only
+//     spawn /tests/syscall_bench dir DIR ...      the scratch file in DIR, not /tmp
+//     spawn /tests/syscall_bench [dir DIR] reads ...   no write column: a
+//                                     read-only load for several copies
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -46,7 +50,8 @@
 #define say(...) fprintf(stderr, __VA_ARGS__)
 
 // Per process, so several copies at once do not truncate each other's.
-static char g_scratch[48];
+static char *g_scratch;
+static int g_reads_only;   // `reads`: the size rows time no writes
 #define SIZE_MAX_BYTES (1024 * 1024)
 
 static inline uint64_t tsc(void) {
@@ -216,7 +221,8 @@ static void size_rows(const size_t *sizes, unsigned count) {
         // ~64 MiB a row, so a 64-byte call and a 1 MiB one both outlast the clock's grain.
         long reps = (long)((64u << 20) / g_size);
         if (reps > 100000) reps = 100000;
-        struct cost r = measure(do_read, reps), w = measure(do_write, reps), c = measure(do_copy, reps);
+        struct cost r = measure(do_read, reps), c = measure(do_copy, reps);
+        struct cost w = g_reads_only ? (struct cost){ 0, 0 } : measure(do_write, reps);
         char label[16];
         snprintf(label, sizeof label, "%zu", g_size);
         say("syscall_bench: %-12s %10.0f %10.0f %10.0f %10.2f\n", label, r.ns, w.ns, c.ns,
@@ -229,6 +235,9 @@ int main(int argc, char **argv) {
     // what a lock-free getpid buys shows only when the cores contend.
     int calls_only = argc > 1 && strcmp(argv[1], "calls") == 0;
     if (calls_only) { argc--; argv++; }
+    const char *dir = "/tmp";
+    if (argc > 2 && strcmp(argv[1], "dir") == 0) { dir = argv[2]; argc -= 2; argv += 2; }
+    if (argc > 1 && strcmp(argv[1], "reads") == 0) { g_reads_only = 1; argc--; argv++; }
     long n = argc > 1 ? atol(argv[1]) : 1000000;
     if (n < 1000) n = 1000;
     print_machine();
@@ -243,7 +252,11 @@ int main(int argc, char **argv) {
     row("monotonic", measure(do_monotonic, n));
     // sys_monotonic_ns(): from the clock page when the TSC is the source.
     row("clock page", measure(do_clock_page, n));
-    snprintf(g_scratch, sizeof g_scratch, "/tmp/syscall_bench.%d.dat", (int)sys_getpid());
+    size_t cap = strlen(dir) + 40;
+    g_scratch = malloc(cap);
+    if (!g_scratch) { say("syscall_bench: out of memory\n"); return 1; }
+    snprintf(g_scratch, cap, "%s/syscall_bench.%d.dat", dir, (int)sys_getpid());
+    say("syscall_bench: scratch file %s\n", g_scratch);
     // Skipped, not fatal, where /tmp cannot be written: the rows above
     // are what a contention run of `calls` is for.
     g_sfd = sys_open(g_scratch, SYS_O_WRITE | SYS_O_CREAT | SYS_O_TRUNC);

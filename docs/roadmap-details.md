@@ -9366,18 +9366,66 @@ first, with what is written) and `update` a closing line.
 `base/ubootrefresh.h` is the write, shared with `install --bootloader`;
 `docs/decisions/build.md` has why.
 
-## A disk filesystem's `read`/`write` without the kernel lock: a lock-free handler that sleeps mid-call
+## A disk file's `read` that misses the cache, and its `write`, without the kernel lock: a lock-free handler that sleeps mid-call
 
-ramfs went lock-free 2026-11-22 by TRYLOCKING its position and mount
-locks and declining on a busy one (`docs/decisions/kernel.md`), which
-works because a ramfs op never waits. A disk filesystem's op sleeps in a
-disk wait holding its mount's lock, so its caller needs a real mid-call
-park without the kernel lock -- at depth 0, with the lock-free park's
-take-first hand-over the first shape to try -- and tfs3's per-inode
-locks, journal commits and `mount_io_begin()` gaps audited for anything
-the kernel lock still covers. Still declining for every file, too:
-strace and a sandboxed process, and the stall and kstack tables are
+What is left after the cached read went lock-free (2026-11-30,
+`docs/smp-design.md` stage 7): a read the disk cache cannot answer
+declines to the kernel lock, as every tfs3 and FAT32 write does. Both
+sleep -- a disk wait, a commit wait, an inode lock -- so the caller needs
+a real mid-call park without the kernel lock, at depth 0, with the
+lock-free park's take-first hand-over the first shape to try, and the
+block layer and each driver's submit and completion off the kernel lock
+under it (FreeBSD's Giant removal went driver by driver). A write also
+stages into the running transaction, allocates, and owes fswatch, image
+cache and dirgen notes, each to audit. Still declining for every file,
+too: strace and a sandboxed process, and the stall and kstack tables are
 written under the kernel lock.
+
+## The debug console's `spawn` can hang the machine while processes queue on the root mount's lock
+
+Seen 2026-11-30 while measuring the cached-read work (KVM, four vCPUs,
+`--cpu host,+invtsc`): four `spawn /tests/syscall_bench dir /var/tmp
+2000 64 ...` from the debug console, each reading and writing its own
+`/var/tmp` file, with `kernel.lockless_syscalls off`. The console stopped
+answering. QEMU's `info registers -a` (resolved by hand against
+`kernel.bin` at the boot's slide): cores 1-3 spinning in `spinlock.c`'s
+`take()` on `g_bkl`; core 0 in `kmutex_lock()` and
+`scheduler_wait_arm()` with the root mount's lock (`g_slots0`) in RBX
+and `bin_path` -- the console's `spawn` -- in R14. The mutex read `depth
+1, handed 1`, its owner changing between samples. `kmutex.c` says it of
+itself: a spinner that cannot sleep "spins HOLDING THE KERNEL LOCK", and
+a holder on another core needs that lock to finish. Once in three such
+loads; starting the copies from one ring-3 shell (`spawn /bin/dash`)
+has not hung since. Not run on HEAD.
+
+## `dash`'s `wait` never returns after its background children exit
+
+Seen 2026-11-30 (KVM, four vCPUs): `spawn /bin/dash /tmp/load.sh`, the
+script four `/tests/syscall_bench ... 2>/tmp/bN &`, then `lockstat -i 3
+-e > /tmp/ls.txt`, then `wait`, then `echo LOADDONE > /tmp/done`. `ps`
+afterwards: `dash` `block(signal)`, its four children `zombie` with
+their output complete; `/tmp/done` never written. Both launches did it
+(two boots of the same build). Not run on HEAD; whether SIGCHLD reaches
+a `sigsuspend()` on another core is the first thing to check.
+
+## The disk cache's one lock split -- 39-74% of its takes wait under four cached readers
+
+`block_cache.c`'s spinlock (2026-11-30, `bcache` in `lockstat`) is taken
+per 4 KiB page, twice for a hit (the page, then the counters), and moves
+an inactive page to the active list on its second use. Under four copies
+of `syscall_bench dir /var/tmp reads` on KVM's four vCPUs 39-74% of its
+takes waited, the busiest run 30% held. Linux's page cache looks pages up
+in an xarray under RCU and takes no lock for a hit; the smaller step here
+is a lock per hash bucket with the counters per core, and the LRU move
+batched or skipped for a page already active.
+
+## FAT32 and exFAT answering a cached read lock-free as tfs3 does (`read_range_nowait()`)
+
+Only tfs3 sets `fs_ops.read_range_nowait`; `/boot` and a stick's files
+still read through the kernel lock. The rules are the convention's
+(`docs/conventions/storage.md`, "A `read_range_nowait()` writes nothing
+of its volume"): `blkdev_read_cached()` for every sector, per-core scratch
+in place of the mount's sector buffer, no FAT-chain cache filled.
 
 ## A lock-free scheduler event switching into a context that holds the kernel lock
 

@@ -15,13 +15,13 @@
 // inactive and leaves the bitmaps, inode tables and program images that
 // are read again where they are.
 //
-// THE LOCK IS irq_save() under the kernel lock (one core in the kernel at
-// a time, smp=run included), held for one page at a time:
-// never across a device command, which can sleep.
+// ONE SPINLOCK, irqsave, held for one page at a time: never across a
+// device command, which can sleep, and never around an allocation. A
+// lock-free read (blkdev_read_cached()) reaches it with no kernel lock.
 #include "block_cache.h"
 #include "block.h"
 #include "heap.h"
-#include "irqflags.h"
+#include "lockstat.h"
 #include "klog.h"
 #include "kfmt.h"
 #include "multiboot.h"
@@ -63,6 +63,7 @@ struct state {
     uint8_t **chunks;      // cap / CHUNK_PAGES of them, NULL until needed
 };
 
+SPINLOCK_COUNTED(g_lock, "bcache");
 static struct state *g_st;
 static int g_off = -1;      // -1 = not decided yet; 1 = `nodiskcache`
 static uint32_t g_budget_mib;   // 0 = automatic
@@ -224,10 +225,10 @@ static struct state *state(void) {
     uint32_t cap = budget_pages();
     struct state *s = state_new(cap);
     if (!s) return 0;
-    uint64_t f = irq_save();
+    uint64_t f = spin_lock_irqsave(&g_lock);
     int mine = !g_st;
     if (mine) g_st = s;
-    irq_restore(f);
+    spin_unlock_irqrestore(&g_lock, f);
     if (!mine) { state_free(s); return g_st; }
     klog_printf("block: disk cache %u MiB%s\n", (unsigned)(cap / (1024 * 1024 / PAGE_BYTES)),
                 g_budget_mib ? "" : " (automatic)");
@@ -239,14 +240,14 @@ static struct state *state(void) {
 static void grow(struct state *s) {
     // Checked under the lock: a budget change may have freed `s` since
     // the caller looked it up.
-    uint64_t f = irq_save();
+    uint64_t f = spin_lock_irqsave(&g_lock);
     int want = g_st == s && s->free == NIL && s->backed < s->cap;
-    irq_restore(f);
+    spin_unlock_irqrestore(&g_lock, f);
     if (!want) return;
     uint8_t *mem = kmalloc(CHUNK_PAGES * PAGE_BYTES);
     if (!mem) return;   // a fragmented heap: the cache stops growing and evicts instead
-    f = irq_save();
-    if (g_st != s || s->backed >= s->cap) { irq_restore(f); kfree(mem); return; }
+    f = spin_lock_irqsave(&g_lock);
+    if (g_st != s || s->backed >= s->cap) { spin_unlock_irqrestore(&g_lock, f); kfree(mem); return; }
     uint32_t c = s->backed / CHUNK_PAGES;
     s->chunks[c] = mem;
     for (uint32_t k = 0; k < CHUNK_PAGES; k++) {
@@ -256,7 +257,7 @@ static void grow(struct state *s) {
         s->e[i].next = s->free;
         s->free = i;
     }
-    irq_restore(f);
+    spin_unlock_irqrestore(&g_lock, f);
 }
 
 // ---- the calls block.c makes -------------------------------------------------
@@ -274,28 +275,29 @@ static uint8_t span(uint64_t page, uint64_t alba, int count,
     return (uint8_t)(((1u << *n) - 1) << *first);
 }
 
-int bcache_read(const struct block_device *disk, uint64_t alba, int count, void *buf) {
+static int lookup_range(const struct block_device *disk, uint64_t alba, int count, void *buf,
+                        int count_miss) {
     struct state *s = state();
     if (!s || count <= 0) return 0;
     for (uint64_t p = alba / PAGE_SECT; p <= (alba + (uint64_t)count - 1) / PAGE_SECT; p++) {
         uint32_t first, n;
         uint64_t off;
         uint8_t need = span(p, alba, count, &first, &n, &off);
-        uint64_t f = irq_save();
+        uint64_t f = spin_lock_irqsave(&g_lock);
         uint32_t i = g_st == s ? lookup(s, disk, p) : NIL;
         if (i == NIL || (s->e[i].mask & need) != need) {
-            g_stats.misses++;
-            irq_restore(f);
+            if (count_miss) g_stats.misses++;
+            spin_unlock_irqrestore(&g_lock, f);
             return 0;   // the caller reads the whole range from the device
         }
         k_memcpy((uint8_t *)buf + off, s->e[i].data + first * SECT, n * SECT);
         if (s->e[i].list == L_INACTIVE) touch(s, i);
-        irq_restore(f);
+        spin_unlock_irqrestore(&g_lock, f);
     }
-    uint64_t f = irq_save();
+    uint64_t f = spin_lock_irqsave(&g_lock);
     g_stats.hits++;
     g_stats.hit_sectors += (uint64_t)count;
-    irq_restore(f);
+    spin_unlock_irqrestore(&g_lock, f);
     return 1;
 }
 
@@ -308,9 +310,9 @@ static uint64_t gen_sum(const struct block_device *disk, uint64_t alba, int coun
 
 uint64_t bcache_ticket(const struct block_device *disk, uint64_t alba, int count) {
     if (count <= 0) return 0;
-    uint64_t f = irq_save();
+    uint64_t f = spin_lock_irqsave(&g_lock);
     uint64_t t = gen_sum(disk, alba, count);
-    irq_restore(f);
+    spin_unlock_irqrestore(&g_lock, f);
     return t;
 }
 
@@ -323,11 +325,11 @@ void bcache_fill(const struct block_device *disk, uint64_t alba, int count,
         uint64_t off;
         uint8_t got = span(p, alba, count, &first, &n, &off);
         grow(s);
-        uint64_t f = irq_save();
-        if (g_st != s) { irq_restore(f); return; }
+        uint64_t f = spin_lock_irqsave(&g_lock);
+        if (g_st != s) { spin_unlock_irqrestore(&g_lock, f); return; }
         if (gen_sum(disk, alba, count) != ticket) {
             g_stats.dropped_fills++;   // a write landed during the read
-            irq_restore(f);
+            spin_unlock_irqrestore(&g_lock, f);
             return;
         }
         uint32_t i = lookup(s, disk, p);
@@ -336,19 +338,19 @@ void bcache_fill(const struct block_device *disk, uint64_t alba, int count,
             k_memcpy(s->e[i].data + first * SECT, (const uint8_t *)buf + off, n * SECT);
             s->e[i].mask |= got;
         }
-        irq_restore(f);
+        spin_unlock_irqrestore(&g_lock, f);
     }
-    uint64_t f = irq_save();
+    uint64_t f = spin_lock_irqsave(&g_lock);
     g_stats.fills++;
-    irq_restore(f);
+    spin_unlock_irqrestore(&g_lock, f);
 }
 
 void bcache_write_begin(const struct block_device *disk, uint64_t alba, int count) {
     if (count <= 0) return;
-    uint64_t f = irq_save();
+    uint64_t f = spin_lock_irqsave(&g_lock);
     for (uint64_t p = alba / PAGE_SECT; p <= (alba + (uint64_t)count - 1) / PAGE_SECT; p++)
         (*gen_of(disk, p))++;
-    irq_restore(f);
+    spin_unlock_irqrestore(&g_lock, f);
 }
 
 void bcache_write_end(const struct block_device *disk, uint64_t alba, int count,
@@ -360,7 +362,7 @@ void bcache_write_end(const struct block_device *disk, uint64_t alba, int count,
         uint64_t off;
         uint8_t got = span(p, alba, count, &first, &n, &off);
         if (s && ok && buf) grow(s);
-        uint64_t f = irq_save();
+        uint64_t f = spin_lock_irqsave(&g_lock);
         // THE PAGE'S UPDATE AND ITS SECOND BUMP ARE ONE STEP: a fill that
         // read the old bytes cannot slip in between and put them back.
         (*gen_of(disk, p))++;
@@ -377,25 +379,37 @@ void bcache_write_end(const struct block_device *disk, uint64_t alba, int count,
                 if (!s->e[i].mask) release(s, i);
             }
         }
-        irq_restore(f);
+        spin_unlock_irqrestore(&g_lock, f);
     }
 }
 
 void bcache_forget(const struct block_device *disk) {
-    uint64_t f = irq_save();
+    uint64_t f = spin_lock_irqsave(&g_lock);
     struct state *s = g_st;
     for (uint32_t i = 0; s && i < s->backed; i++)
         if (s->e[i].list != L_FREE && s->e[i].disk == disk) release(s, i);
-    irq_restore(f);
+    spin_unlock_irqrestore(&g_lock, f);
 }
 
+int bcache_read(const struct block_device *disk, uint64_t alba, int count, void *buf) {
+    return lookup_range(disk, alba, count, buf, 1);
+}
+
+// A nowait read's try: its miss is the locked read's to count, which
+// follows it.
+int bcache_probe(const struct block_device *disk, uint64_t alba, int count, void *buf) {
+    return lookup_range(disk, alba, count, buf, 0);
+}
+
+int bcache_enabled(void) { return !is_off(); }
+
 void bcache_set_budget_mib(uint32_t mib) {
-    uint64_t f = irq_save();
+    uint64_t f = spin_lock_irqsave(&g_lock);
     struct state *old = g_st;
     g_st = 0;
     g_budget_mib = mib;
-    irq_restore(f);
-    // Nobody holds a pointer into `old` across an irq_restore(), so it
+    spin_unlock_irqrestore(&g_lock, f);
+    // Nobody holds a pointer into `old` across an unlock, so it
     // is unreachable now; the next read builds the new one.
     state_free(old);
 }
@@ -411,14 +425,14 @@ int bcache_verify(void) {
 }
 
 void bcache_stats(struct bcache_stats *out) {
-    uint64_t f = irq_save();
+    uint64_t f = spin_lock_irqsave(&g_lock);
     *out = g_stats;
     struct state *s = g_st;
     out->on = !is_off();
     out->cap_pages = s ? s->cap : (out->on ? budget_pages() : 0);
     out->pages = s ? s->l[L_INACTIVE].n + s->l[L_ACTIVE].n : 0;
     out->active = s ? s->l[L_ACTIVE].n : 0;
-    irq_restore(f);
+    spin_unlock_irqrestore(&g_lock, f);
 }
 
 // ---- QUERY_DISKCACHE ---------------------------------------------------------

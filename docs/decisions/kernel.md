@@ -11360,6 +11360,53 @@ watch without writing anything (`fswatch_watching()`) and takes the lock
 for the note alone (`fs_note_watchers()`), as a last put takes it for a
 release.
 
+## A disk file's cached read takes its mount's lock shared and reads only from memory, declining on a miss
+
+Picked 2026-11-30 (`docs/smp-design.md`, stage 7; `kernel/fs/vfs.c`'s
+`read_nowait()`, `kernel/fs/mount.c`'s `mount_read_trylock()`,
+`kernel/fs/tfs3.c`'s `tfs3_read_range_nowait()`, `fs_ops.read_range_nowait`).
+
+**A read that would block declines instead of sleeping** -- Linux's
+`IOCB_NOWAIT` (`RWF_NOWAIT`, io_uring's inline try), which returns
+`-EAGAIN` rather than wait and lets a path that may sleep run it. A disk
+filesystem sleeps in its disk waits, and a lock-free call cannot: its
+sleep needs the kernel lock, and a real mid-call park without it (FreeBSD's
+Giant removal, the block layer and every driver off the lock) is several
+changes away. Served from the disk cache, a tfs3 read never waits, so a
+miss in the cache, an inode a writer holds, or more device reads than a
+bound (`T3_NOWAIT_READS`) answers -1 and the locked path reads.
+
+**The mount's lock is taken SHARED for it** (FreeBSD's shared vnode lock;
+Linux takes no filesystem lock for a cached read at all). The first build
+trylocked the lock exclusive, as ramfs's lock-free read does: one reader
+was 22-34% faster, but with four readers on one volume 3.23 M of 3.5 M
+lock-free tries failed the trylock and fell into a convoy on it -- a
+contended `kmutex` hands the lock to a SLEEPING waiter, so it stays held
+across a wakeup and more trylocks fail. A reader count beside the mutex,
+taken only while the mutex is free and drained by every exclusive take,
+lets readers on every core in at once. **So a nowait read writes nothing
+of the volume's**: its scratch is per core (`struct cpu`'s `fs_nowait`),
+it inserts into none of the path, name, inode and table caches, and it
+records no inode hold -- it only checks that no writer holds one.
+
+**The locked `fs_read_range()` tries the shared read first**, up to the
+lock-free read's 64 KiB. Without it, every read that declined took the
+lock exclusive and shut the shared readers out: 38% of four readers'
+calls kept declining. With it the kernel lock went from 80% held to under
+1% under four cached readers.
+
+**A shared holder runs with interrupts off from the count to its release,
+and `mount_read_trylock()` refuses otherwise.** Built first with the
+locked path calling it with interrupts on, a reader was switched out
+while counted, and an exclusive taker drained for it holding the kernel
+lock -- which the reader needed to run again: a hard lockup, within
+four runs of a four-reader load under KVM, both times it was tried.
+
+The alternatives: an adaptive spin on the exclusive lock (Linux's mutex
+optimistic spinning) stops the convoy but still runs one reader per
+volume at a time; a seqcount over tfs3's state with retries (Linux's
+RCU-walk) needs every cache write to bump it.
+
 ## A sign-in and a sign-out hold the last frame, armed by the compositor that is leaving
 
 2026-11-26. Between the greeter's compositor going and the session's

@@ -6,6 +6,8 @@
 #include "block.h"
 #include "block_cache.h"
 #include "heap.h"
+#include "lockstat.h"
+#include "smp.h"
 #include "string.h"
 
 static const struct block_device g_fake;   // never registered; only an address
@@ -121,6 +123,102 @@ KTEST("blkcache", "a page read twice survives a scan bigger than the cache") {
     KTEST_ASSERT(cap > 0);
     KTEST_ASSERT(kept);
     KTEST_ASSERT(scan_head_gone);
+}
+
+// ---- every core at once (the "smp" suite boots four) ------------------------
+//
+// A lock-free read() reaches the cache with no kernel lock
+// (blkdev_read_cached()), so its own lock is all that keeps two cores'
+// list and hash edits apart. Each core writes and reads its OWN fake disk's
+// pages -- a hit must be exactly the version that core wrote last -- over
+// more pages than a 4 MiB cache holds, so all of them evict each other's.
+// An smp_call() fn may allocate and log nothing (smp.h): the caller hands
+// each core its buffers, and backs every page of the cache first, so no
+// insert on another core grows it.
+
+#define HAM_PAGES 1536u    // 6 MiB a core
+#define HAM_ROUNDS 6000
+#define HAM_CORES 8        // one fake disk each; more cores sit it out
+static const struct block_device g_ham_disk[HAM_CORES];
+static volatile uint32_t g_ham_bad, g_ham_hits;
+
+struct ham_arg {
+    uint32_t me;
+    uint32_t *buf;   // one page
+    uint32_t *ver;   // HAM_PAGES: the version this core wrote last
+};
+
+static uint32_t ham_word(uint32_t me, uint32_t page, uint32_t ver, uint32_t k) {
+    return (me << 28) ^ (page << 12) ^ (ver * 0x9E3779B1u) ^ k;
+}
+
+static void cache_hammer(void *argp) {
+    struct ham_arg *a = argp;
+    const struct block_device *d = &g_ham_disk[a->me];
+    uint64_t seed = 0x9E3779B97F4A7C15ull * (a->me + 1);
+    for (int r = 0; r < HAM_ROUNDS; r++) {
+        seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+        uint32_t page = (uint32_t)(seed >> 33) % HAM_PAGES;
+        if (seed & 1) {
+            uint32_t v = ++a->ver[page];
+            for (uint32_t k = 0; k < 1024; k++) a->buf[k] = ham_word(a->me, page, v, k);
+            bcache_write_begin(d, (uint64_t)page * 8, 8);
+            bcache_write_end(d, (uint64_t)page * 8, 8, a->buf, 1);
+        } else if (bcache_read(d, (uint64_t)page * 8, 8, a->buf)) {
+            __atomic_fetch_add(&g_ham_hits, 1, __ATOMIC_RELAXED);
+            for (uint32_t k = 0; k < 1024; k++) {
+                if (a->buf[k] == ham_word(a->me, page, a->ver[page], k)) continue;
+                __atomic_fetch_add(&g_ham_bad, 1, __ATOMIC_RELAXED);
+                break;
+            }
+        }
+    }
+}
+
+static int bcache_row(void) {
+    for (int i = 0; i < lockstat_count(); i++)
+        if (k_strcmp(lockstat_at(i)->name, "bcache") == 0) return i;
+    return -1;
+}
+
+KTEST("smp", "every core using the disk cache at once reads back exactly what it wrote") {
+    NEED_CACHE();
+    if (smp_cpu_count() < 2) KTEST_SKIP("one core");
+    KTEST_ASSERT(bcache_row() >= 0);
+    int cores = smp_cpu_count() < HAM_CORES ? smp_cpu_count() : HAM_CORES;
+    static struct ham_arg args[HAM_CORES];
+    int ok = 1;
+    for (int i = 0; i < cores; i++) {
+        args[i].me = (uint32_t)i;
+        args[i].buf = kmalloc(4096);
+        args[i].ver = kzalloc(HAM_PAGES * sizeof *args[i].ver);
+        if (!args[i].buf || !args[i].ver) ok = 0;
+    }
+    uint32_t was = bcache_budget_mib();
+    bcache_set_budget_mib(4);
+    // Every page backed now, on this core: a full scan, then let go.
+    struct bcache_stats st;
+    bcache_stats(&st);
+    for (uint64_t p = 0; ok && p < st.cap_pages; p++) fill(p * 8, 8, g_a);
+    bcache_forget(D);
+    uint64_t cont = lockstat_at(bcache_row())->contended;
+    g_ham_bad = g_ham_hits = 0;
+    int ran = 1;
+    for (int i = 1; ok && i < cores; i++) ran += smp_call(i, cache_hammer, &args[i], 0);
+    if (ok) cache_hammer(&args[0]);
+    for (int i = 1; ok && i < cores; i++) smp_call_wait(i, 60000);
+    for (int i = 0; i < cores; i++) {
+        bcache_forget(&g_ham_disk[i]);
+        kfree(args[i].buf);
+        kfree(args[i].ver);
+    }
+    bcache_set_budget_mib(was);
+    KTEST_ASSERT(ok);
+    KTEST_ASSERT(ran > 1);
+    KTEST_ASSERT_EQ(g_ham_bad, 0u);
+    KTEST_ASSERT(g_ham_hits > 0);
+    // It was really contended: otherwise the test proved nothing.
+    KTEST_ASSERT(lockstat_at(bcache_row())->contended > cont);
 }
 
 // ---- through block.c: a fake PERSISTENT disk and a partition on it ----------

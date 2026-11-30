@@ -174,6 +174,18 @@ struct fs_ops {
     // interrupts off (a big table grown, a file created), so the locked
     // path does it. NULL: every lock-free write declines.
     int (*lockless_write_ok)(void *st, const char *path, uint64_t offset, uint32_t len);
+    // A read that WOULD NOT BLOCK, for a backend that is not mpsafe -- a
+    // disk filesystem answering from what is already in memory, Linux's
+    // IOCB_NOWAIT. Called with no kernel lock and interrupts off, on a
+    // mount whose device is present, holding its lock SHARED with other
+    // nowait reads on other cores (mount_read_trylock()) -- so it WRITES
+    // NOTHING of the volume's state, not even a cache insert, and keeps
+    // its scratch per core (struct cpu's fs_nowait): the bytes read, or
+    // -1 for "it would have to wait" -- a
+    // miss in the disk cache, a busy lock, more work than its length --
+    // and the locked path reads instead, so a -1 may come after any
+    // amount of reading but never after a change. NULL: never.
+    int (*read_range_nowait)(void *st, const char *path, uint64_t offset, void *buf, uint32_t len);
 
     // ---- per-mount state ---------------------------------------
     //

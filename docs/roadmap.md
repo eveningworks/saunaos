@@ -1661,7 +1661,10 @@ measurement of what is single-core in the tree today.
 - [x] ~~A lock-free park, and a pipe's `read`/`write` without the kernel lock~~ DONE 2026-11-22 -- the park takes it first when needed
 - [x] ~~`read`/`write` of ramfs without the kernel lock~~ DONE 2026-11-22 -- every sleeping lock trylocked, a busy one declines
 - [x] ~~Per-core allocation caches, so a lock-free call's bounce buffer does not queue on the heap lock~~ DONE 2026-11-22 -- one per core
-- [ ] A disk filesystem's `read`/`write` without the kernel lock: a lock-free handler that sleeps mid-call
+- [x] ~~A disk file's cached `read` without the kernel lock~~ DONE 2026-11-30 -- the mount's lock shared, `read_range_nowait()`
+- [ ] A disk file's `read` that misses the cache, and its `write`, without the kernel lock: a lock-free handler that sleeps mid-call
+- [ ] The disk cache's one lock split -- 39-74% of its takes wait under four cached readers
+- [ ] FAT32 and exFAT answering a cached read lock-free as tfs3 does (`read_range_nowait()`)
 - [ ] A lock-free scheduler event switching into a context that holds the kernel lock -- the park's take-first shape is the candidate
 - [ ] An audit of everything currently assuming single-threaded -- stage 7, split the BKL in measured order
 
