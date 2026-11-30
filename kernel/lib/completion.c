@@ -284,53 +284,218 @@ static void complete_executables(const struct completion_env *env,
     *c = inner;
 }
 
+// ---- reading the line ----
+
+// The word under the cursor, as the shell will read it.
+struct word_at {
+    char *value;     // its text so far with the quoting removed: what to match
+    char *cmd;       // its command's first word, unquoted; NULL in first position
+    int arg_index;   // 0 = the command itself, 1 = its first argument, ...
+    int is_file;     // the target of a `<`/`>`: a path, whatever the command
+    char quote;      // the quote open at the cursor: '\'', '"' or 0
+    int escaped;     // a `\` was typed last, so it escapes what comes next
+    int started;     // anything of the word is typed, a quote included
+};
+
+// Words split at spaces only -- the rescue shell's syntax, which has no
+// quoting and no operators.
+static int read_plain(const struct completion_env *env, const char *line, int cursor,
+                      struct word_at *w) {
+    int start = cursor;
+    while (start > 0 && line[start - 1] != ' ') start--;
+    w->value = dup_n(env, line + start, (size_t)(cursor - start));
+
+    // Skipping runs of spaces, so "cat   /et<TAB>" behaves like "cat /et<TAB>".
+    int i = 0, words = 0;
+    while (i < start) {
+        while (i < start && line[i] == ' ') i++;
+        if (i >= start) break;
+        int wstart = i;
+        while (i < start && line[i] != ' ') i++;
+        if (words == 0) w->cmd = dup_n(env, line + wstart, (size_t)(i - wstart));
+        words++;
+    }
+    w->arg_index = words;
+    return w->value && (words == 0 || w->cmd);
+}
+
+static int is_blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+static int is_op(char c) {
+    return c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>';
+}
+
+// POSIX shell syntax, read as tosh_lex() and dash read it: a word ends at
+// an unquoted blank or operator, quotes and `\` are removed, and an
+// operator other than a redirection starts a new command -- so
+// `ls; ca<TAB>` completes a command, and `sort < da<TAB>` a file.
+static int read_shell(const struct completion_env *env, const char *line, int cursor,
+                      struct word_at *w) {
+    char *buf = env->alloc((uint32_t)cursor + 1);   // unquoting only shortens
+    if (!buf) return 0;
+    int n = 0, words = 0, redir = 0, redir_op = 0;
+    char q = 0;
+    w->started = 0;
+    for (int i = 0; i < cursor; i++) {
+        char c = line[i];
+        int after_redir_op = redir_op;
+        redir_op = 0;
+        if (q == '\'') {
+            if (c == '\'') q = 0; else buf[n++] = c;
+            continue;
+        }
+        if (q == '"') {
+            if (c == '"') q = 0;
+            else if (c == '\\' && i + 1 < cursor && k_strchr("\"\\$`", line[i + 1]))
+                buf[n++] = line[++i];
+            else buf[n++] = c;
+            continue;
+        }
+        if (c == '\\') {
+            w->started = 1;
+            if (i + 1 < cursor) buf[n++] = line[++i];
+            else w->escaped = 1;
+        } else if (c == '\'' || c == '"') {
+            w->started = 1;
+            q = c;
+        } else if (c == '&' && after_redir_op) {
+            // `>&2`, `2>&1`: dash's descriptor copy, still the redirection
+        } else if (is_blank(c) || is_op(c)) {
+            if (w->started) {
+                if (redir) {
+                    redir = 0;             // that word was the file
+                } else {
+                    if (words == 0) {
+                        if (w->cmd) env->release(w->cmd);
+                        w->cmd = dup_n(env, buf, (size_t)n);
+                        if (!w->cmd) { env->release(buf); return 0; }
+                    }
+                    words++;
+                }
+                n = 0;
+                w->started = 0;
+            }
+            if (c == '<' || c == '>') {
+                redir = 1;
+                redir_op = 1;
+            } else if (is_op(c)) {
+                words = 0;
+                redir = 0;
+            }
+        } else {
+            w->started = 1;
+            buf[n++] = c;
+        }
+    }
+    buf[n] = '\0';
+    w->value = buf;
+    w->quote = q;
+    w->is_file = redir;
+    w->arg_index = words;
+    if (words == 0 && w->cmd) { env->release(w->cmd); w->cmd = 0; }
+    return 1;
+}
+
+// Needs a `\` outside quotes to stay one literal character of one word.
+// `#` and `~` mean something only where a word starts.
+static int needs_escape(char c, int word_start) {
+    switch (c) {
+    case ' ': case '\t': case '\n': case ';': case '&': case '|': case '(': case ')':
+    case '<': case '>': case '\'': case '"': case '\\': case '$': case '`':
+    case '*': case '?': case '[':
+        return 1;
+    case '#': case '~':
+        return word_start;
+    default:
+        return 0;
+    }
+}
+
+// Rewrites out->insert in the quoting open at the cursor -- `\ ` outside
+// quotes, `'\''` inside single ones, `\"` inside double ones -- and
+// closes that quote after the one candidate that is complete (bash's and
+// zsh's shape). A `\` typed last has already escaped the first byte.
+static void quote_insert(const struct completion_env *env, struct completion_result *out,
+                         const struct word_at *w) {
+    const char *raw = out->insert;
+    int close = out->add_space && w->quote;
+    if (w->escaped && !raw[0]) out->add_space = 0;   // `\` + space is not a separator
+    if (!raw[0] && !close) return;
+
+    uint32_t len = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        char *d = 0;
+        if (pass) {
+            d = env->alloc(len + 1);
+            if (!d) {   // nothing typed rather than something unquoted
+                if (raw != g_none) env->release((void *)raw);
+                out->insert = g_none;
+                out->add_space = 0;
+                out->truncated = 1;
+                return;
+            }
+        }
+        uint32_t o = 0;
+        for (int k = 0; raw[k]; k++) {
+            char c = raw[k];
+            int raw_first = k == 0 && w->escaped;
+            const char *esc = 0;
+            if (w->quote == '\'') {
+                if (c == '\'') esc = "'\\''";
+            } else if (w->quote == '"') {
+                if (!raw_first && k_strchr("\"\\$`", c)) esc = "\\";
+            } else if (!raw_first && needs_escape(c, k == 0 && !w->started)) {
+                esc = "\\";
+            }
+            if (esc && esc[1]) {   // replaces the byte
+                for (int j = 0; esc[j]; j++) { if (pass) d[o] = esc[j]; o++; }
+                continue;
+            }
+            if (esc) { if (pass) d[o] = '\\'; o++; }
+            if (pass) d[o] = c;
+            o++;
+        }
+        if (close) { if (pass) d[o] = w->quote; o++; }
+        if (pass) {
+            d[o] = '\0';
+            if (raw != g_none) env->release((void *)raw);
+            out->insert = d;
+        }
+        len = o;
+    }
+}
+
 // ---- entry point ----
 
 int completion_run_env(const struct completion_env *env, const char *line,
                         int cursor, struct completion_result *out) {
     struct completion_collector c;
+    struct word_at w = { 0 };
 
     if (cursor < 0) cursor = 0;
-    // Find the word under the cursor: back up to the previous space.
-    int start = cursor;
-    while (start > 0 && line[start - 1] != ' ') start--;
+    int ok = env->shell_syntax ? read_shell(env, line, cursor, &w)
+                               : read_plain(env, line, cursor, &w);
+    const char *word = w.value ? w.value : "";
 
-    char *word = dup_n(env, line + start, (size_t)(cursor - start));
-
-    // Which argument is this? Count the words before it, skipping runs
-    // of spaces so "cat   /et<TAB>" behaves like "cat /et<TAB>".
-    char *cmd = 0;
-    int arg_index = 0;
-    {
-        int i = 0, words = 0;
-        while (i < start) {
-            while (i < start && line[i] == ' ') i++;
-            if (i >= start) break;
-            int wstart = i;
-            while (i < start && line[i] != ' ') i++;
-            if (words == 0) cmd = dup_n(env, line + wstart, (size_t)(i - wstart));
-            words++;
-        }
-        arg_index = words; // 0 = the command itself, 1 = first argument, ...
-    }
-
-    collector_init(&c, env, out, word ? word : "");
-    if (!word || (arg_index > 0 && !cmd)) {
+    collector_init(&c, env, out, word);
+    if (!ok) {
         out->truncated = 1;   // out of memory: nothing offered, and said so
-    } else if (arg_index == 0) {
+    } else if (w.is_file) {
+        complete_path(env, &c, word, 0);
+    } else if (w.arg_index == 0) {
         if (env->commands)
             for (int i = 0; env->commands[i]; i++) add_candidate(&c, env->commands[i]);
         complete_executables(env, &c);
     } else {
         enum completion_domain d = COMPLETION_PATHS;
-        if (env->arg_domain) d = env->arg_domain(&c, cmd, arg_index);
+        if (env->arg_domain) d = env->arg_domain(&c, w.cmd, w.arg_index);
         if (d == COMPLETION_PATHS)    complete_path(env, &c, word, 0);
         else if (d == COMPLETION_DIRS) complete_path(env, &c, word, 1);
         // FILLED and NONE both leave the collector as the env left it.
     }
 
     collector_finish(&c);
-    if (word) env->release(word);
-    if (cmd) env->release(cmd);
+    if (ok && env->shell_syntax) quote_insert(env, out, &w);
+    if (w.value) env->release(w.value);
+    if (w.cmd) env->release(w.cmd);
     return out->count;
 }

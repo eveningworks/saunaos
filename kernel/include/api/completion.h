@@ -117,6 +117,13 @@ struct completion_env {
     // may name neither. Both REQUIRED.
     void *(*alloc)(uint32_t bytes);
     void (*release)(void *p);
+
+    // 1: the line is POSIX shell syntax (tosh, dash) -- words end at an
+    // unquoted blank or `;&|()<>`, quotes and `\` are read through, and
+    // what is inserted is quoted to match, so `My Documents` arrives as
+    // `My\ Documents/`. 0: words split at spaces and nothing is quoted --
+    // the rescue shell, which has no quoting to escape with.
+    int shell_syntax;
 };
 
 // Fills *out for the word under `cursor` in `line` (`cursor` is a byte
@@ -129,6 +136,9 @@ struct completion_env {
 //     executable in env->path_*
 //   - a later word -> whatever env->arg_domain says, defaulting to
 //     filesystem paths resolved against the shell's current directory
+//   - with shell_syntax, a word after `<`/`>` -> paths, and a word after
+//     any other operator is a first word again
+// Candidates are always the names UNQUOTED; only `insert` is quoted.
 int completion_run_env(const struct completion_env *env, const char *line,
                         int cursor, struct completion_result *out);
 

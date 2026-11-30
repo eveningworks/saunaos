@@ -443,6 +443,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `browser_hostcheck.py` -- Lay out the same pages with NetSurf on SaunaOS and on the host, and compare
 - `caret_hostcheck.py` -- Check userland/libs/ui/uui_caret.c -- the one blink every text caret shares --
 - `cff_hostcheck.py` -- CFF outlines and font collections in ttf.c, against FreeType and the TrueType originals, on the HOST
+- `completion_hostcheck.py` -- Tab completion's shell syntax (kernel/lib/completion.c), on the HOST
 - `components_hostcheck.py` -- The optional components' build half, on the HOST: the check, the staging, the manifest tags
 - `cpu16_hostcheck.py` -- Check w16's 16-bit CPU interpreter against the real CPU, and its JIT against the interpreter
 - `cxx_headers_hostcheck.py` -- Every header the SDK ships outside libc -- the toolkit's base/ net/

@@ -1079,6 +1079,15 @@ the rest in the sweep. Each stays a standalone script with its own
   HarfBuzz splits an old `kern` value over both glyphs. `--positive-control`
   swaps a class pair's classes and matches a ligature one position early;
   each must go RED. About seven seconds.
+- **`completion_hostcheck.py`** (gate) -- Tab completion's shell
+  syntax (`kernel/lib/completion.c`) against a fake in-memory filesystem:
+  with `shell_syntax` the word under the cursor is read through `\`,
+  '...' and "...", ends at a blank or `;&|()<>`, a word after an operator
+  is a command and one after `<`/`>` a file; the insert is quoted in the
+  quoting open at the cursor and a complete quoted word is closed. Without
+  it (the rescue shell) nothing is quoted, as before. `--positive-control`
+  drops the insert's quoting and, separately, operators as word ends;
+  each must go RED. About a second.
 - **`grapheme_hostcheck.py`** (gate) -- grapheme clusters
   (`kernel/lib/kgrapheme.c`) against PERL's `\X`, an independent UAX #29:
   every emoji-test.txt sequence between letters, letters with marks in

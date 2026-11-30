@@ -81,6 +81,7 @@ static const struct completion_env UC_ENV = {
     .arg_domain = uc_arg_domain,
     .alloc      = uc_alloc,
     .release    = free,
+    .shell_syntax = 1,   // tosh's and dash's lexers both quote
 };
 
 const struct completion_env *ucomplete_env(void) { return &UC_ENV; }
