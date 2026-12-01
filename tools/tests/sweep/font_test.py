@@ -159,7 +159,7 @@ def fontd(dbg):
     """
     out = dbg.send("diag font") or ""
     r = {"raw": out.strip()}
-    m = re.search(r"size (\d+)px, generation (\d+)", out)
+    m = re.search(r"size (\d+)px(?: at \d+%)?, generation (\d+)", out)
     if m:
         r["px"], r["gen"] = int(m.group(1)), int(m.group(2))
     fam = None
@@ -518,7 +518,7 @@ def font_glyph(dbg, arg, flags=""):
     quietest way a probe like this can lie.
     """
     _probe_seq[0] += 1
-    path = f"/fontprobe{_probe_seq[0]}.txt"
+    path = f"/tmp/fontprobe{_probe_seq[0]}.txt"   # the session's user cannot write /
     dbg.send(f"gui spawn /bin/tosh -c font glyph {arg} {flags} > {path}".strip())
     # The spawn is asynchronous and the file does not exist until the
     # child has run. Polled on the ARTIFACT rather than slept on, so a
