@@ -687,7 +687,8 @@ the palette, whose mapping is not yet measured.
 
 ## Not planned
 
-- Running DOS programs (V86 mode, a DOS API) -- a different layer.
+- Running DOS programs here: a layer of its own on this CPU, planned in
+  `docs/design/dos-design.md` (routed 2026-12-01).
 - Shipping any Microsoft file. Programs and fonts are the user's own.
 - 32-bit Windows (Win32s, PE): another API, another project. **A Watcom
   Win386 program is not one**: it is an NE whose 16-bit supervisor builds
