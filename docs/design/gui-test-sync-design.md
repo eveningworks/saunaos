@@ -5,8 +5,9 @@
 **Stages 1 and 2 BUILT** (`userland/apps/system/toywm/wm_debug_wait.c`
 and `wm_debug_queue.c`'s `gui input`; `gui_debug.py`'s `wait*()`, `input()`,
 `tap()`; `tools/tests/gui/wait_test.py`, `input_test.py`); stage 3's diagnosis is done and its `sh` fix
-BUILT (left: the four unread flakes); the app-busy protocol BUILT
-2026-11-18; stage 4 PLANNED. Asked for on
+BUILT; the app-busy protocol BUILT 2026-11-18; the frame record,
+the same-code flaky filter, animations off for the suite, a test clock
+and stage 4 PLANNED (the roadmap's items). Asked for on
 2026-11-05 after a measurement of the GUI suite's flakes (below); the
 alternative, a test runner inside the OS, was put after this because
 the measurement did not point at the transport.
@@ -125,8 +126,11 @@ host sleeps the same way.
   `input_test.py` moves the real pointer during its held drag so its
   check can tell the two apart (green without the re-delivery otherwise).
 - **BUILT**: `gui_debug.py`'s `input(steps)` and `tap()`; `switcher`'s
-  taps, `pins`' held drag and `paint`'s spray converted. `snap` and
-  `drag_image` are not yet.
+  taps, `pins`' held drag and `paint`'s spray converted. `snap` needs
+  nothing: its drags are `gui drag`, which the WM paces. `drag_image`
+  stays on QMP deliberately: it holds the button across a host
+  screendump, and a hold that runs long under load is still a hold --
+  the tap that became a hold was the failure, not a long hold.
 - **NOT a cure for the animation checks in D** (`smooth_scroll`,
   `network_tray`'s icon, `gfxdemo`, `live_wallpaper`): those sample
   frames with host screendumps. They want the WM's own frame record (a
@@ -162,8 +166,11 @@ state at all.**
   deadlines on heavy guest work, fixed**: `scale` (10 s for fontd to
   re-render every font), `quick` (3 s for a `sh config get` value, which
   also left the step before half done).
-- **Not yet read**: `window_geometry`, `scroll`, `hover_sweep`, `fm_back`
-  -- one each.
+- **Never read, and gone**: `window_geometry`, `scroll`, `hover_sweep`,
+  `fm_back` -- one each in 2026-11; each passed its last 8 runs when
+  checked on 2026-12-01. So did `corners` and `help`, at 29% and 15% over
+  the 14 days before: a stretch of real breakage, not a flake, which is
+  why `--flaky` should count only a fail and a pass on the same code.
 
 So the idle-tracking protocol below is NOT built: no flake read so far
 needed it -- every one explained was a host deadline or a race in the

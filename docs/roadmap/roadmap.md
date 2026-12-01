@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 41 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 191 | 310 |
+| [The GUI](#the-gui) | 195 | 310 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **618** | **1025** |
+| **Total** | **622** | **1025** |
 <!-- END at-a-glance -->
 
 
@@ -483,8 +483,12 @@ The desktop is in ring 3 already. These are what it still lacks.
 ### GUI tests that wait for state, not time
 **Needs:** `docs/design/gui-test-sync-design.md`, which measures the flakes and stages this.
 
-- [ ] `snap` and `drag_image` onto `gui input`; the animation checks onto the WM's own frame record
-- [ ] Read the flakes still open in docs/roadmap/bugs.md, by rate (`test_history.py --flaky`)
+- [ ] The animation checks onto the WM's own frame record -- a per-window present count and content hash in `gui`, not host screendumps
+- [ ] `test_history.py --flaky` counts a check flaky only when it failed AND passed on the same code -- Chromium's and Mozilla's definition
+- [ ] Read the flakes still open in docs/roadmap/test-flakes.md, by rate (`test_history.py --flaky --clean`)
+- [ ] Mark the work slow checks wait on -- File Manager operations, Hex Viewer's clipboard, Device Manager's `devctl` (`uapp_work_begin()`)
+- [ ] The GUI suite runs with `desktop.animations` off, and a test about motion turns it on -- Android's rule for Espresso
+- [ ] A test clock: the frame time `uui_anim` pins, steppable from `gui`, so an animation check lands on an exact frame -- GTK's frame clock
 - [ ] Measure the suite again, by the same classification
 
 *4 done -- [roadmap-done.md](roadmap-done.md#gui-tests-that-wait-for-state-not-time)*
