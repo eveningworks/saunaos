@@ -78,7 +78,8 @@ reader pays for them):
    `Release-note:` trailer for anything a person can see or do. A new
    command needs its `docs/commands/` page in the same change. Roadmap
    items are one line (detail in `roadmap-details.md`, same title);
-   urgency is `**NEXT**` + `gen_next_up.py`. A `docs/decisions.md` entry
+   urgency is `**NEXT**` + `gen_next_up.py`; a shipped item is ticked,
+   then `gen_roadmap.py --write` moves it to `roadmap-done.md`. A `docs/decisions.md` entry
    only for a "why this way" a future session would re-litigate. **When
    everything is shipped, SWEEP THE DOCS for what went stale** (roadmap,
    features, conventions, design/spec, tools; CLAUDE.md's rule) and

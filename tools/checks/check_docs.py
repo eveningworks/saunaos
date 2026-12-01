@@ -114,7 +114,8 @@ MILESTONE_PROSE_BASELINE = {
     "docs/filesystem-layout.md": 7,
     "docs/live-cd-design.md": 1,
     "docs/process-isolation.md": 3,
-    "docs/roadmap-details.md": 10,
+    "docs/roadmap-details.md": 2,
+    "docs/roadmap-details-done.md": 8,
     "docs/roadmap.md": 2,
     "docs/testing.md": 2,
     "docs/tfs2-spec.md": 1,
@@ -141,7 +142,7 @@ def check_milestones_are_named(problems):
     """Milestones are titles, not numbers -- that is what stopped the
     renumbering treadmill. A heading that reintroduces a number starts
     it again."""
-    for rel in ("docs/roadmap.md", "docs/roadmap-details.md"):
+    for rel in ROADMAP_FILES:
         for i, line in enumerate(read(rel).split("\n"), 1):
             if re.match(r"^#+ (~~)?Milestone \d", line):
                 problems.append(f"{rel}:{i}: milestone heading is numbered -- "
@@ -152,6 +153,11 @@ def check_milestones_are_named(problems):
 # lines to ~750). Long enough that the ordering is readable at a glance
 # is the entire point of it; the reasoning lives in roadmap-details.md.
 ROADMAP_ITEM_MAX = 140
+
+# The roadmap's open half (hand-edited) and the done half
+# tools/gen/gen_roadmap.py moves ticked items and their long form into.
+ROADMAP_FILES = ("docs/roadmap.md", "docs/roadmap-details.md",
+                 "docs/roadmap-done.md", "docs/roadmap-details-done.md")
 
 
 def check_roadmap_items_are_one_line(problems):
@@ -193,8 +199,9 @@ def check_roadmap_items_are_one_line(problems):
 
 
 def check_roadmap_details_headings_resolve(problems):
-    """Every `###` in roadmap-details.md must name something that still
-    exists: a roadmap SECTION, a roadmap ITEM, or a bugs.md or
+    """Every `###` in roadmap-details.md (and roadmap-details-done.md)
+    must name something that still exists: a roadmap SECTION, a roadmap
+    ITEM (open, or done in roadmap-done.md), or a bugs.md or
     test-flakes.md entry.
 
     The pairing by TITLE is the whole mechanism -- CLAUDE.md sends a
@@ -217,7 +224,8 @@ def check_roadmap_details_headings_resolve(problems):
         return _re.sub(r"\s*--\s*done\b.*$", "", t)
 
     targets = set()
-    for rel in ("docs/roadmap.md", "docs/bugs.md", "docs/test-flakes.md"):
+    for rel in ("docs/roadmap.md", "docs/roadmap-done.md", "docs/bugs.md",
+                "docs/test-flakes.md"):
         for line in read(rel).split("\n"):
             if line.startswith("## ") or line.startswith("### "):
                 targets.add(norm(line.lstrip("# ")))
@@ -226,18 +234,53 @@ def check_roadmap_details_headings_resolve(problems):
                 n = norm(m.group(1))
                 targets.add(n)
                 targets.add(n.split(" -- ")[0].strip())
+                # gen_roadmap.item_keys: a struck `~~Title~~ DONE ...` is its title
+                s = _re.match(r"^~~(.+?)~~", m.group(1).strip())
+                if s:
+                    targets.add(norm(s.group(1)))
     targets.discard("")
 
-    for i, line in enumerate(read("docs/roadmap-details.md").split("\n"), 1):
-        if not line.startswith("### "):
-            continue
-        n = norm(line[4:])
-        if any(n == t or (len(t) > 25 and (n.startswith(t[:60]) or t.startswith(n[:60])))
-               for t in targets):
-            continue
-        problems.append(f"docs/roadmap-details.md:{i}: heading matches no "
-                        f"roadmap section, roadmap item, bugs.md or test-flakes.md entry -- "
-                        f"rename it to match, or delete it\n      {line[:90]}")
+    for rel in ("docs/roadmap-details.md", "docs/roadmap-details-done.md"):
+        for i, line in enumerate(read(rel).split("\n"), 1):
+            if not line.startswith("### "):
+                continue
+            n = norm(line[4:])
+            if any(n == t or (len(t) > 25 and (n.startswith(t[:60]) or t.startswith(n[:60])))
+                   for t in targets):
+                continue
+            problems.append(f"{rel}:{i}: heading matches no "
+                            f"roadmap section, roadmap item, bugs.md or test-flakes.md entry -- "
+                            f"rename it to match, or delete it\n      {line[:90]}")
+
+
+def check_roadmap_done_sections_paired(problems):
+    """roadmap-done.md keeps roadmap.md's `##`/`###` headings, and
+    gen_roadmap.py finds a section's done half by its exact title: a
+    section renamed in one file and not the other strands its done items
+    with no pointer to them. Rename the two together."""
+    have = {l.strip() for l in read("docs/roadmap.md").split("\n")
+            if l.startswith("## ") or l.startswith("### ")}
+    for i, line in enumerate(read("docs/roadmap-done.md").split("\n"), 1):
+        if (line.startswith("## ") or line.startswith("### ")) and line.strip() not in have:
+            problems.append(f"docs/roadmap-done.md:{i}: section has no heading of "
+                            f"the same title in docs/roadmap.md -- rename it to "
+                            f"match\n      {line[:90]}")
+
+
+def check_roadmap_split_is_current(problems):
+    """roadmap.md lists only what is NOT built: a ticked item, its long
+    form, the per-section done counts and the At a glance table are all
+    gen_roadmap.py's to move and write. A `- [x]` left in roadmap.md is
+    the file growing back into the one nobody could read."""
+    gen = toolpath.tool("gen_roadmap.py")
+    r = subprocess.run([sys.executable, gen, "--check"],
+                       capture_output=True, text=True, cwd=REPO)
+    if r.returncode == 1:
+        problems.append("docs/roadmap.md and its done files are stale (a ticked "
+                        "item not moved, or a count) -- run "
+                        "tools/gen/gen_roadmap.py --write")
+    elif r.returncode != 0:
+        problems.append(f"tools/gen/gen_roadmap.py --check failed:\n{r.stderr.strip()[-600:]}")
 
 
 def check_no_duplicate_roadmap_entries(problems):
@@ -245,7 +288,7 @@ def check_no_duplicate_roadmap_entries(problems):
     deleted three, all silently: nothing tests documentation, and a
     slice-replacement that lands on the wrong boundary looks fine in a
     diff nobody reads closely."""
-    for rel in ("docs/roadmap.md", "docs/roadmap-details.md"):
+    for rel in ROADMAP_FILES:
         text = read(rel)
         for kind, pattern in (("heading", r"^#{2,3} .+$"),
                               ("checkbox", r"^\s*- \[[ x]\] \*\*.+$")):
@@ -261,6 +304,7 @@ def check_no_duplicate_roadmap_entries(problems):
 # Docs big enough that a bulk edit is done with a script rather than by
 # hand -- which is where the duplication risk lives.
 BULK_EDITED = ("CLAUDE.md", "docs/roadmap.md", "docs/roadmap-details.md",
+               "docs/roadmap-done.md", "docs/roadmap-details-done.md",
                "docs/decisions.md", "README.md", "kernel/shell/README.md",
                ".claude/skills/saunaos-feature-workflow/SKILL.md")
 
@@ -743,6 +787,8 @@ def main():
                   check_no_duplicate_roadmap_entries,
                   check_roadmap_details_headings_resolve,
                   check_roadmap_items_are_one_line,
+                  check_roadmap_done_sections_paired,
+                  check_roadmap_split_is_current,
                   check_no_duplicated_sections,
                   check_decisions_index_is_current,
                   check_keyboard_layout_names,

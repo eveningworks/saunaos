@@ -236,7 +236,8 @@ no tracked source or a program directory without its `component.mk`.
   cause -> `docs/test-flakes.md`, same rules; a fixed bug is DELETED, an intermittent one
   gives its RATE, an unestablished cause is said plainly, and
   PRE-EXISTING means MEASURED. What is NOT BUILT -> `docs/roadmap.md`
-  (its "Known limitations" is for things working as designed).
+  (its "Known limitations" is for things working as designed); a ticked
+  item moves to `roadmap-done.md` by `tools/gen/gen_roadmap.py --write`.
 - **A COMMIT MESSAGE IS PROBLEM, THEN CHANGE, THEN FILES** -- imperative
   subject under ~72 chars with an area prefix (`settings:`, `wm:`,
   `kernel:`); a paragraph or two on what was wrong and why; a bullet per

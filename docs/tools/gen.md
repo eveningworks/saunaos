@@ -38,6 +38,21 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   named prerequisite and `.PRECIOUS` or make deletes it as an
   intermediate, and `kernel/arch/x86_64/linker.ld`'s `.krelocs` must stay after `.data`.
   See `docs/decisions.md`.
+- **`gen_roadmap.py`** -- keeps `docs/roadmap.md` to the work NOT yet
+  built. `--write` moves every ticked (`- [x]`) item to
+  `docs/roadmap-done.md` under the same `##`/`###` headings, moves the
+  `docs/roadmap-details.md` block about it to
+  `docs/roadmap-details-done.md`, writes each section's `*N done -- ...*`
+  pointer and the "At a glance" table, and refreshes Next up.
+  `check_docs.py` runs it with `--check`.
+
+  **THE TRAP: a details block moves on a fuzzy title match** (the
+  loose rule `check_docs.py` uses for "a reader can find it"). A block
+  matching anything still OPEN stays, and a prefix only counts toward a
+  move when both titles are over 25 characters -- so a mistake leaves a
+  done block behind, never moves an open one away. Rename a section in
+  `roadmap.md` and `roadmap-done.md` together; `check_docs.py` pairs
+  them by exact title.
 - **`gen_next_up.py`** -- regenerates the "Next up" section at the top
   of `docs/roadmap.md` from the `**NEXT**` markers on the items
   themselves.

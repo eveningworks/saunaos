@@ -445,8 +445,9 @@ short version.
 
    Update
    `docs/roadmap.md` (checkbox list, `- [ ]`/`- [x]`) if this session
-   only planned something rather than building it, striking it through
-   once it actually ships; update `docs/features.md`'s description of that area
+   only planned something rather than building it, ticking it once it
+   actually ships and running `tools/gen/gen_roadmap.py --write`, which
+   moves it to `docs/roadmap-done.md`; update `docs/features.md`'s description of that area
    instead if it actually got built (README.md is a front page: its Highlights
    change only for a headline-level capability). See `references/doc-templates.md` for the
    exact shapes and real excerpts to copy the tone from -- don't

@@ -23,6 +23,7 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
 | `docs/boot-flags.md` | every kernel command-line word -- matched by SUBSTRING with no registry, so this table is the only list |
 | `docs/settings-and-queries.md` | facts vs settings vs tunables |
 | `docs/commands.md` | the INDEX over `docs/commands/` |
+| `docs/roadmap-done.md` / `docs/roadmap-details-done.md` | the roadmap's BUILT half and its long form -- written by `tools/gen/gen_roadmap.py`, never by hand |
 | `docs/bugs.md` / `docs/roadmap.md` / `docs/roadmap-details.md` | what is broken, what is not built yet, and the long form of both |
 | `docs/test-flakes.md` | tests that go red with the cause not established -- test or OS; an entry moves to `bugs.md` once a cause is the OS's |
 
@@ -45,3 +46,8 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
   1-4 a dependency chain, then tracks that depend on nothing. **EVERY
   ITEM IS ONE LINE**; detail goes to `docs/roadmap-details.md` under the
   SAME title.
+- **`docs/roadmap.md` LISTS ONLY WHAT IS NOT BUILT**: tick an item
+  (`- [x]`), then `tools/gen/gen_roadmap.py --write`, which moves it to
+  `docs/roadmap-done.md` and its details block to
+  `docs/roadmap-details-done.md`, and rewrites the counts. A `- [x]` left
+  in `roadmap.md` fails `check_docs.py`.

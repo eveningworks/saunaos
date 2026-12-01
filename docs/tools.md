@@ -660,6 +660,7 @@ Full entries: [`docs/tools/gen.md`](tools/gen.md).
 - `gen_music.py` -- the music files that ship with SaunaOS: MP3s, and
 - `gen_ne.py` -- build a Win16 (NE) executable from one NASM source
 - `gen_next_up.py` -- regenerate the "Next up" section of docs/roadmap.md
+- `gen_roadmap.py` -- keep docs/roadmap.md to the work NOT yet built
 - `gen_saver_thumbs.py` -- Draw each screensaver's gallery picture: data/wm/savers/<name>.jpg
 - `gen_sf2.py` -- the built-in General MIDI SoundFont, toy-gm.sf2
 - `gen_signames.py` -- signames.c for the dash port, from SAUNAOS's signal numbers
