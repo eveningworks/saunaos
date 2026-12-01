@@ -3,7 +3,6 @@
 // the layout.
 #include "wm_debug_internal.h"
 #include "gui_apps.h"
-#include "apps/system/toywm/wm_rawin.h"
 #include "apps/system/toywm/wm_priv.h"
 
 // ---------------------------------------------------------------------
@@ -406,7 +405,7 @@ int run_click(struct dbg_out *o, char *p) {
     }
     dbg_out_printf(o, cmd_button_click(x, y, 1u << (btn - 1))
                  ? "gui: queued button-%d click at (%d,%d)\r\n"
-                 : "gui: input queue full, click at (%d,%d) DROPPED\r\n",
+                 : "gui: input queue full, button-%d click at (%d,%d) DROPPED\r\n",
                  btn, x, y);
     return 1;
 }
