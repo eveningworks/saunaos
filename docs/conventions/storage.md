@@ -578,6 +578,26 @@ invalidation disabled. Create a second file in between to claim that
 inode first. See `docs/decisions.md`.
 
 
+## A FOLDER'S OWNER AND MODE ARE CACHED BY PATH, AND A NEW WAY TO CHANGE ONE MUST FORGET IT
+
+The permission walk (`kernel/fs/fsperm.c`) asks `fs_perm_attrs()`, which
+answers a folder from the VFS's directory-attribute cache
+(`kernel/include/kernel/dirattr.h`) with no lock. **An operation you add
+that changes a folder's mode, owner or path calls `dirattr_forget_all()`
+-- or `dirattr_forget(path)` when only that path's own entry can be
+wrong, as for a delete -- AFTER the change lands.** `fs_chmod`,
+`fs_chown`, `fs_rename*`, `fs_delete` and `fs_exclusive_end()` do; a
+mount or unmount moves the epoch every entry is stamped with.
+
+**A backend something else can change under the kernel, or whose names
+fold case, leaves `fs_ops.attrs_local` 0** -- userfs, whose server
+answers for a share; FAT32 and exFAT, where one folder has several
+spellings -- and is asked every time. A forget runs whether the
+operation succeeded or not: a failure may have half landed. A fill reads the counters BEFORE asking the
+backend (`dirattr_stamp()`), so a change that lands while it waits on
+the disk leaves its entry stale on arrival; a new fill path keeps that
+order. A hit fills only mode, uid, gid and `is_dir`: it is no `stat()`.
+
 ## `sync` IS `fs_sync()`, IT FLUSHES EVERY MOUNT, AND ZERO SECTORS IS NORMAL
 
 Two stages: write back a driver's software cache (only ATA has one),

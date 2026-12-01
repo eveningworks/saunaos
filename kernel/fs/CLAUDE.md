@@ -74,6 +74,12 @@ which keeps the rules that bite callers elsewhere.
   off to its release, and every exclusive take drains it** (`lock_slot()`,
   `mount_trylock()`, `exclusive_take()`; a new way to take the lock must
   drain too) -- `docs/conventions/storage.md`.
+- **A FOLDER'S MODE AND OWNER ARE CACHED BY PATH, WITH NO LOCK**
+  (`kernel/include/kernel/dirattr.h`), for the permission walk: a new
+  operation that changes a folder's mode, owner or path calls
+  `dirattr_forget_all()` (or `dirattr_forget(path)` for that path alone)
+  after it lands, or a 0700 folder keeps answering as it was
+  (`docs/conventions/storage.md`).
 - **THERE IS NO `fs_read()`. A whole-file read goes into memory the
   caller owns: `fs_read_into(path, buf, cap)`**, which REFUSES an
   oversized file rather than truncating; a file that may be large is

@@ -4883,3 +4883,53 @@ pointer-motion event -- was a bug of its own, but fixing only the storm
 would have hidden the corruption until something else interleaved two
 file reads. When a pathological workload triggers a crash, fix the crash
 first and the workload second.
+
+## A folder's owner and mode are cached by path for the permission walk
+
+2026-12-01. Users stage C made every path call check search permission
+on each folder above the path, and each check was a stat under that
+folder's mount lock -- so `fs_generation_of()`, the cheapest "did it
+change?" question a program can ask, waited behind any commit on `/`.
+The io watch counted ~880 of 1239 calls in the desktop's first tour.
+
+**What real systems do.** Linux walks a path under RCU over the dentry
+cache, each inode's mode in memory, takes no filesystem lock unless a
+name is missing, and retries the walk if the global `rename_lock`
+sequence moved; a network filesystem revalidates its dentries
+(`d_revalidate()`) because its server can change them. Windows skips the
+check altogether: "Bypass traverse checking" is granted to Everyone.
+
+**SaunaOS caches the one answer the walk needs**: path to {mode, uid,
+gid}, folders only, direct-mapped with a sequence count per slot, filled
+by a miss. Three counters decide whether an entry is good -- a global
+one bumped by chmod, chown, every rename and the end of exclusion; a
+per-path bucket bumped by a delete; and the mount epoch. The key is the
+whole path: FNV is not collision resistant, and a folder named to
+collide with a private one would answer its check. Linux's dentry tree
+is the bigger shape; a flat cache is enough because no symlink is
+followed mid-path, no folder has a hard link and no volume is mounted
+twice, so a folder has one path.
+
+**A delete bumps its path's bucket, not the global counter** (the
+maintainer's pick). A deleted folder is empty, so no cached folder sits
+below it; a global bump per delete would keep the cache cold through a
+build or an `rm -r`, exactly when `/` is most contended. Telling a
+folder from a file first would put a locked call back on every delete.
+**A rename bumps the global counter whatever it moved** -- a folder's
+rename moves every path below it, and asking which it was costs a lock.
+
+**userfs is never cached** (`fs_ops.attrs_local` 0): its server can
+change a share's modes behind the kernel, Linux's `d_revalidate()` case.
+**Nor are FAT32 and exFAT**: their names fold case, so one folder could
+sit in the cache under two spellings and a delete forgets only one.
+Their modes are made up from the mount anyway, and a walk through a
+stick is not the hot path. A forget runs whatever the operation
+answered -- a failure may have half landed -- and at both ends of an
+exclusive stretch, so a walk during fsck or a resize waits it out as
+it always did.
+
+**Declined.** A tfs3 `stat` under the mount lock taken shared, the
+cached read's shape (5445b39c): it still waits whenever `/` is held
+exclusive, which is the wait this removes. Windows' shape, no traverse
+check: it changes what a 0700 folder means.
+

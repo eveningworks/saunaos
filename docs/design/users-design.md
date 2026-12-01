@@ -227,7 +227,8 @@ is right and this is what it does:
   threads run with root's credentials for the same reason.
 - **The rule is Linux's `generic_permission()`**: the FIRST class that
   matches (owner, a group of the cred's, other) decides; SEARCH on every
-  folder above the path; root reads and writes anything and runs a file
+  folder above the path, each folder's answer cached with no lock once
+  seen (`kernel/include/kernel/dirattr.h`, 2026-12-01); root reads and writes anything and runs a file
   only if some x bit is set. The STICKY bit: in a 1777 folder only the
   file's owner or the folder's removes or replaces it. chmod and an
   explicit utime are the owner's; "now" is a writer's. chown: root gives

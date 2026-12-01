@@ -47,6 +47,7 @@ them by title.
 - [x] ~~Let a create join the deferred transaction under `batched`, as a write does~~ DONE 2026-10-31 -- handles, fslock stage 5b
 - [x] ~~**Interruptible syscalls**~~ DONE 2026-11-14 -- the default; `syscall_irq=off` opts out
 - [x] ~~Bound how long a frame can block on I/O~~ DONE 2026-11-29 -- enforced: the WM's frame makes no filesystem call
+- [x] A path walk that takes no volume lock -- `stat` and `fs_generation_of` walk under `/`'s lock for the permission check
 
 ### Signals & process control
 

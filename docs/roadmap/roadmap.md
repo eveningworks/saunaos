@@ -25,7 +25,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 
 | Area | Open | Done |
 |---|---:|---:|
-| [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 96 |
+| [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 97 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 32 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 40 | 87 |
@@ -38,7 +38,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **618** | **1023** |
+| **Total** | **618** | **1024** |
 <!-- END at-a-glance -->
 
 
@@ -65,10 +65,10 @@ and job control is what a terminal on that TTY makes possible.
 ### Scheduler: blocking, priorities, classes
 
 - [ ] Turn the panel on at screen-on without holding a frame -- a nonblocking display commit
-- [ ] A path walk that takes no volume lock -- `stat` and `fs_generation_of` walk under `/`'s lock for the permission check
+- [ ] fs_generation_of with no kernel lock -- an MPSAFE row, now that its walk takes no mount lock
 - [ ] w16's launch request starts its program off the WM's frame
 
-*15 done -- [roadmap-done.md](roadmap-done.md#scheduler-blocking-priorities-classes)*
+*16 done -- [roadmap-done.md](roadmap-done.md#scheduler-blocking-priorities-classes)*
 
 ### Signals & process control
 **Needs:** nothing -- every stage of `docs/design/signals-design.md` is BUILT.

@@ -959,7 +959,7 @@ whenever a headline here tells you something you did not already know.
 - [A WIDGET'S OWN LOGIC IS TESTED ON THE HOST, AND THE GUI TOOL ABOVE IT KEEPS ONE END-TO-END CHECK](gui-testing.md#a-widgets-own-logic-is-tested-on-the-host-and-the-gui-tool-above-it-keeps-one-end-to-end-check)
 - [A NEW SCROLLING VIEW IS TESTED FOR SCROLLING, AND A TOP-BASED POSITION IS NEVER PASSED TO THE PAINTER RAW](gui-testing.md#a-new-scrolling-view-is-tested-for-scrolling-and-a-top-based-position-is-never-passed-to-the-painter-raw)
 
-### Storage, the filesystem, and /etc -- [`conventions/storage.md`](storage.md) (160)
+### Storage, the filesystem, and /etc -- [`conventions/storage.md`](storage.md) (161)
 
 - ASK FOR A SCRATCH PATH, NEVER SPELL ONE: `tmppath(buf, sizeof buf, TMP_VOLATILE | TMP_PERSISTENT, "name")`
 - `/tmp` IS IN RAM AND `/var/tmp` IS THE DISK, AND PICKING THE WRONG ONE FAILS SILENTLY
@@ -997,6 +997,7 @@ whenever a headline here tells you something you did not already know.
 - Shrinking a file, or anything else that stops referencing a block, commits the pointer change BEFORE freeing the bit
 - `/etc` on the persistent filesystem is the config-file convention
 - [A RESOLVED PATH IS CACHED, AND `ncache_flush()` IS WHAT INVALIDATES IT](storage.md#a-resolved-path-is-cached-and-ncache_flush-is-what-invalidates-it)
+- [A FOLDER'S OWNER AND MODE ARE CACHED BY PATH, AND A NEW WAY TO CHANGE ONE MUST FORGET IT](storage.md#a-folders-owner-and-mode-are-cached-by-path-and-a-new-way-to-change-one-must-forget-it)
 - [`sync` IS `fs_sync()`, IT FLUSHES EVERY MOUNT, AND ZERO SECTORS IS NORMAL](storage.md#sync-is-fs_sync-it-flushes-every-mount-and-zero-sectors-is-normal)
 - [`fsync(fd)` IS SCOPED TO THE VOLUME, NOT THE FILE](storage.md#fsyncfd-is-scoped-to-the-volume-not-the-file)
 - [`storage.sync = batched` HOLDS A TRANSACTION OPEN, AND THESE THINGS MUST KEEP IT HONEST](storage.md#storagesync-batched-holds-a-transaction-open-and-these-things-must-keep-it-honest)
@@ -1239,4 +1240,4 @@ whenever a headline here tells you something you did not already know.
 - [A TEST'S FOLDER IS ITS RUNNER, AND A TOOL IS NAMED BY BASENAME, NEVER BY A PATH BUILT FROM ITS FOLDER](build.md#a-tests-folder-is-its-runner-and-a-tool-is-named-by-basename-never-by-a-path-built-from-its-folder)
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 
-<!-- 1163 conventions. -->
+<!-- 1164 conventions. -->
