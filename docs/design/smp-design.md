@@ -13,7 +13,7 @@ default since 2026-11-20, `smp=park` the way back); STAGE 7 IS UNDER
 WAY (2026-11-21: `lockstat`, a per-core guard and the heap and frame
 locks, then the first syscalls off the kernel lock and the clock page,
 then the run-queue lock; 2026-11-22: the descriptor tables' locks and a
-lock-free `lseek`);
+lock-free `lseek`; 2026-12-01: a lock-free `fs_generation_of`);
 RE-MEASURED AND RE-SIZED 2026-11-19.** The ACPI table walk and the MADT's processor list exist
 (`kernel/acpi/`, read by `/bin/acpi` and `/bin/lscpu`), the Local APIC is
 enabled and carries MSI-X for seven drivers, the tick runs on the LAPIC
@@ -1351,6 +1351,22 @@ reader switched out while counted left a taker draining for it with the
 kernel lock held -- a hard lockup within four runs of the load, both
 times -- so the shared take now refuses with interrupts on (the KTEST is
 red without the `irq_save()`), and six alternating runs were clean.
+
+**Built 2026-12-01: `fs_generation_of` as an MPSAFE row**
+(`generation_of_lockless()`, `kernel/fs/fs_syscalls.c`), the poll every
+config cache makes. It answers the common case and declines the rest
+before writing anything: an absolute path under 192 bytes (no cwd, which a
+sibling's `chdir` writes under the lock), copied by
+`vmm_copy_string_from_user_nofault()` before anything else, whose folders
+are all searchable from the directory-attribute cache alone
+(`fsperm_may_search_cached()`: a miss or a refusal declines, so the locked
+path fills and logs). The creds are read as they are -- set at spawn,
+never replaced -- and the cache's hit and miss counters are per core
+(`struct cpu`), one shared line no longer. Proven by `lockless_test` (as
+root: counted lock-free, the locked path's answer, moves with a new file,
+a relative path through the lock) and `pathwalk_test` (as uid 1000, 5000
+warm calls all lock-free), both red with the row unflagged, on one vCPU
+and four.
 
 The plan as written:
 

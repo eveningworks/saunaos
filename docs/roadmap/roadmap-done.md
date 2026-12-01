@@ -50,6 +50,9 @@ them by title.
 - [x] A path walk that takes no volume lock -- `stat` and `fs_generation_of` walk under `/`'s lock for the permission check
 - [x] Turn the panel on at screen-on without holding a frame -- a nonblocking display commit
 - [x] The first screen-on after boot renders ~100 ms with ~50 filesystem calls on the frame -- which calls is not established
+- [x] fs_generation_of with no kernel lock -- an MPSAFE row, now that its walk takes no mount lock
+- [x] w16's launch request starts its program off the WM's frame
+- [x] The lock screen blurs the wallpaper on the frame at every lock -- ~50 ms on the ASUS
 
 ### Signals & process control
 

@@ -2712,51 +2712,6 @@ There are no KTESTs for the loader at all. All of that is tolerable
 while every ELF is one this build produced; it stops being tolerable
 the moment loading ring-3 apps is the ordinary path.
 
-### Scheduler: blocking, priorities, classes
-
-**Where this came from.** A user-reported desktop freeze (2026-08-17)
-turned out to have three causes, and the third was structural: any
-ring-3 app doing file I/O could corrupt a kernel-side filesystem
-operation, because the backends keep module-level scratch state and the
-kernel context is preemptible. That was fixed where the damage was. The
-question it raised -- "what change stops this happening again for any
-ring-3 app?" -- is what this milestone is.
-
-**What is actually wrong today, in order of what it costs.**
-
-1. **No blocking state.** This is the gap everything else hangs off.
-   `uapp_desc.tick_ms` exists precisely because an app without a cadence
-   has nothing to wait ON, so it polls; the WM waits for the disk by
-   halting inside a rotation participant. Wait queues fix the CPU waste,
-   make `tick_ms` optional, and stop a busy app degrading the desktop.
-2. **No priorities.** The compositor and a background demo are peers.
-   Every real desktop ranks the compositor above ordinary apps.
-3. **The kernel context is itself a rotation participant** (`ROT_KERNEL`
-   in `scheduler.c`), which is unusual, load-bearing today, and
-   DISAPPEARS with The GUI in ring 3 stage 4. Strong argument not to build
-   scheduler features that assume it.
-
-**On "make the scheduler pluggable, like Linux".** Worth being precise,
-because the premise is a common misreading: Linux does not swap
-schedulers. It has scheduling CLASSES -- stop, deadline, RT,
-CFS/EEVDF, idle -- queried in a fixed priority order and compiled in.
-Pluggable schedulers were proposed repeatedly and explicitly rejected
-for years; the runtime-swappable mechanism (`sched_ext`, BPF) only
-landed in 6.12 and is an escape hatch for experimentation, not how Linux
-schedules. So the model worth copying here is classes, not plugins.
-
-**And a plugin interface would be actively wrong for this project right
-now**, by its own standing rule: a seam with exactly one implementation
-is UNVALIDATED (see `docs/decisions.md` on `struct win_transport`). A
-scheduler plugin API with one scheduler behind it is that trap with more
-surface area. Two concrete classes with two real users is the honest
-version of the same idea; a plugin interface can come later if a genuine
-third policy ever turns up.
-
-**Suggested order:** wait queues first (biggest win, subsumes the
-workarounds), then the two classes, then convert the preemption guard to
-a sleeping lock. Only then consider anything pluggable.
-
 ### Backlog
 
 VFS: multiple filesystem backends mounted at once, not just one chosen at
@@ -3180,51 +3135,6 @@ anything that would.
 **Items, in full.**
 
 - [ ] A real spinlock primitive, plus an audit of everything currently assuming single-threaded: `tfs.c`'s static scratch buffers, `heap_core.c`'s free list, `vga.c`'s cursor state
-
-
-## Scheduler: blocking, priorities, classes
-
-Today's scheduler is a preemptive round-robin over `procs[]` with the
-KERNEL CONTEXT as one of the rotation participants, no priorities, and
-**no blocking state at all**. Nothing can sleep until an event; it can
-only spin. Everything below follows from that one gap, and the staging
-matters more than the individual items -- see the Details entry.
-
-Prompted by a real bug (2026-08-17): a ring-3 app doing ordinary file
-I/O could freeze the desktop for seconds and silently corrupt
-kernel-side filesystem operations. Both were fixed at the point of
-damage (a preemption guard in `vfs.c`, `fs_read_into()`, a lost-wakeup
-race in `ata.c`), and none of those fixes address the shape that let it
-happen.
-
-**Sequencing:** do this AFTER the GUI's move to ring 3, stage 4. Moving the WM to
-ring 3 deletes the scheduler's strangest case -- the kernel context as a
-rotation participant (`ROT_KERNEL`) -- and it would be a waste to design
-priorities and wait queues around a participant that is about to stop
-existing.
-
-**Items, in full.**
-
-- [x] ~~**Blocking + wait queues.**~~ DONE 2026-08-20 -- a wait channel is an ADDRESS, so a wake reaches one pipe or one client rather than a category. The roadmap ticked this and this list did not, which is the drift a duplicated item always produces.
-
-- [x] **Retire `uapp_desc.tick_ms` as a REQUIREMENT.** DONE 2026-10-10: a `tick_ms` of 0 arms a 33 ms timer, and the polling loop is `UAPP_POLL`'s, which DOOM and `fsclient` set. It exists because an app with no cadence otherwise polls with `sys_yield()` at full speed; Control Panel omits it and burns 100% of every slice it is given. With wait queues it becomes an optimisation rather than the difference between a well-behaved app and a spinning one.
-
-- [x] **Two scheduling classes, Linux-shaped.** DONE 2026-10-10: `SCHED_FIFO`/`SCHED_RR` (1..99) above `SCHED_OTHER`, nice a CFS weight rather than a rank, a per-process watchdog and a work-conserving throttle, and only init may raise anything -- services ask through `CPUSchedulingPolicy=`; toywm runs `SCHED_RR 1` and snddrv `SCHED_FIFO 20`. Under four busy ordinary processes the compositor's worst frame-wake lateness went from 975 us to 30-34 us (KVM, `latency_under_io.py --load cpu`). Built before the GUI's ring-3 stage 4 after all: the kernel context simply takes part in the fair class at nice 0, so nothing here assumes `ROT_KERNEL` stays. `docs/decisions/kernel-processes.md`, "Two scheduling classes: realtime above fair, and nice is a share".
-
-- [x] **Realtime for a program started by hand.** DONE 2026-10-16: a program asks init over its control channel (`INITCTL_REALTIME`, `uinitctl_realtime()`, `chrt`), and init grants it only when the target pid's PROGRAM -- the kernel's exec-path record -- is a loaded service's `Exec=` with a realtime `CPUSchedulingPolicy=`, or an `/etc/realtime.d` entry's, at no more than the listed priority. An exec now ends a granted class, and `chrt`'s launch form spawns its program `SPAWN_STOPPED` so a refused one never runs. A hand-started `snddrv` asks for itself and serves `SCHED_FIFO 20`. `docs/decisions/kernel-processes.md`, "Realtime for a program started by hand: init checks the PROGRAM".
-
-- [x] ~~**Replace the preemption guard with a real sleeping lock.**~~ DONE 2026-09-18 (69c02656), and its payoff landed 2026-09-23 when `ata.c`'s DMA and cache-flush waits started sleeping under it. What that took, and the convoy it exposed, is `docs/design/blocking-design.md`'s "What stage 2 found".
-
-- [x] **Journal commits off the volume lock.** DONE 2026-11-30: 5d's last run was taken on the X99 (NVMe) in place of the Lenovo -- `strict` worst 58 us-1.0 ms, `batched` 5.4-5.5 ms, the ASUS's shape -- after the fix the run found: every NVMe wait from a syscall polled holding the kernel lock, which stalled every core's syscalls under `smp=run`. **Status 2026-11-01: 5a (kernel threads), 5b (handles on one running transaction), 5c-1 (the commit thread's commits in a lock gap) and 5c-2 (an op's own commit in one, 61436c7c) are BUILT** -- on the ASUS under `strict` a `stat` during RND4K-write averages 79-118 us against 4.8 ms, worst 8-34 ms against 135-165 ms; `kvm_soak.py -n 10` clean. **5d's evidence, 2026-11-11, all but the Lenovo**: `kvm_soak.py -n 10` clean 10 in 10 at d73b7065 and red 2 in 10 with the mount lock made a no-op; on the ASUS a `stat /etc` timed inside RND4K-write by `fslat_bench --during` waits at worst 117-119 us under `strict` (the quiet figure) and 2.5-5.4 ms under `batched`. The design doc has each part. The rest of `docs/design/fslock-design.md`, whose stages 0-4a are BUILT (2026-09-23/24): explicit mount state; the journal and scratch per mount and one lock per mount (a `/tmp` stat under disk load on `/` ~10 ms -> ~70 us); data reads and in-place overwrites with the volume lock dropped (an `/etc` stat during diskbench's overwrite phase 12.4-13.1 ms -> 53-83 us); per-inode locks that no op holds while waiting. 4b -- allocating writes unlocked -- was built, won nothing measurable and was dropped; the design doc has why. What still holds a volume longest is a metadata COMMIT: journal images, targets and two device-cache flushes, 25-225 ms each on the ASUS under load. **Measured 2026-09-28 on both laptops** (`docs/roadmap/bugs.md`, the `stat` entry): a `stat` on `/` during `diskbench` waits 146-181 ms at worst under `strict` and 8-75 ms under the default `batched`, so under the default what this stage buys is those tails; it does not touch the per-create lock hold (a create's own commit and metadata work), which the create trims and the directory inode cache cut instead. jbd2's shape is the plan: stage into a running transaction under a short journal lock, commit (flushes included) while the next one fills. The batched transaction is its seed, and it is exactly what the design doc's "honest risk" is about: a missing lock passes every TCG test, so the evidence is `kvm_soak.py -n 10` with a lock-removed control, and `fs_isolation.py --during` for the win.
-
-- [x] ~~**Bound how long a frame can block on I/O.**~~ **DONE 2026-11-29 -- by construction, and enforced.** The kernel's IO WATCH (`kernel/include/kernel/iowatch.h`, f2670ad3, Android StrictMode's disk check in the kernel): a thread that asks with `PR_SET_IOWATCH` has every take of a mount's lock counted (`proc_info`'s `iowatch_hits`) and the first 8 logged (`iowatch:` in dmesg, the call and its path); the WM watches its frame thread from its first frame. `frameio_test`'s tour holds that count at ZERO across an app launched, dragged and closed, a desktop file come and gone, a setting flipped and the Start menu -- red at 2394 calls with the frame not trusting the config cache. The first tour, before the moves, counted 1239 calls in a minute: ~880 were uconf's freshness check (`fs_generation_of()`, whose search-permission walk takes `/`'s lock -- the kernel-wide cost is "A path walk that takes no volume lock"), 24 page faults into the WM's own libraries, the rest the sites below. **What moved off the frame**: the frame trusts uconf's cache (`uconf_trust_cache()`) and the worker's refresh keeps it fresh, and the settings library answers it from a snapshot of every kernel setting's INFO (`usetting_kernel_prefetch()`: a kernel getter such as the time zone's reads its file, and INFO reads the stored value); the cache is warmed at start (`uconf_warm()`), and the libraries read in (`mlockall(MCL_CURRENT)`, the new `SYS_MLOCKALL`); a new icon draws its letter tile and decodes on the worker (`icon_cache_defer()`), the tray's own `tray-*` set decoded at start so a state change never shows one; every launch spawns on the worker (`wm_spawn.h`, GIO's `g_spawn_async`); config and setting writes are written behind (`wm_conf_set()`, `wm_setting_set()`, dconf's writer), a queued value answered at once; the Desktop folder's listing and its launchers' parse, its New folder, rename, Add to desktop and Recycle Bin check, its thumbnails and folder previews, the drives tray's usage poll, the live background's program lookup, the zone and region (`newlocale()` there, `uselocale()` here), the theme's path and the screenshot card's picture are the worker's (`uworker_call()`). **Left, each its own item**: the screen-on panel power-up ("Turn the panel on at screen-on without holding a frame"), w16's `WIN_REQ_LAUNCH` (its reply carries the pid), and `gui spawn` (a test lever). The history: delay accounting first (2026-11-12, the maintainer's "measure first"), whose numbers -- one 2.15 s frame in `desktop_entries` in eight ASUS boots, all lock wait -- moved the app-list reload, config re-reads, icon decodes and the wallpaper to a worker on 2026-11-14.
-- [x] ~~**Turn the panel on at screen-on without holding a frame.**~~ **DONE 2026-12-01 -- the waits sleep, and the WM asks from its worker.** The only frame stall the delay accounting found besides the app-list reload was 296-301 ms in `clients` at every screen-on on the ASUS. The cause was bigger than the frame: `SYS_DISPLAY_POWER` BUSY-WAITED through the eDP power-up (the power-cycle wait, T1+T3 padded to 210 ms, training, T8) under the kernel lock, so every core's syscalls waited too. Now each wait of a millisecond or more sleeps (`scheduler_msleep()`, Linux's `msleep()`), sequences are serialised (`display.c`'s and `intel_modeset.c`'s locks), `edp_light()` reads the plane's address just before the pipe comes back so a flip made meanwhile is what lights, and toywm's `screen_wake()` sends the call to its `uworker`. On the ASUS, before: `SLOW FRAME 301 ms -- worst phase 'clients' 297 ms`; after: no screen-on frame over 40 ms in six cycles over two boots bar each boot's first (its ~100 ms render predates the change: "The first screen-on after boot renders ~100 ms with ~50 filesystem calls on the frame"), the panel back trained each time, and the same for a screen turned off from a shell. Rejected: DRM's `ATOMIC_NONBLOCK` shape (a kernel thread and a request queue for one caller that already has a worker) -- `docs/decisions/gui-compositor.md`, "Screen-on sleeps in the driver and is asked from the WM's worker, not a nonblocking commit". Left on the frame: the screen OFF, 50-70 ms while it goes dark.
-- [x] ~~**A path walk that takes no volume lock.**~~ **DONE 2026-12-01 -- a VFS directory-attribute cache** (`kernel/include/kernel/dirattr.h`, `kernel/fs/dirattr.c`). `stat()` and `fs_generation_of()` checked search permission on every folder of the path (users stage C) by asking the backend under the mount's sleeping lock, so a program's cheapest "did it change?" question waited behind any commit on `/` -- the io watch found ~880 of 1239 calls in the desktop's first tour were uconf's freshness checks. Now a permission check asks `fs_perm_attrs()`, which answers a folder it has seen from a path-keyed cache of {mode, uid, gid}, read under a per-slot sequence count with no lock; a miss runs the locked `fs_attrs()` and fills. Measured by `/tests/pathwalk_test` as uid 1000: a warm `fs_generation_of()` seven folders deep takes **0** mount-lock takes (one per folder, 7, with the cache off), a warm `stat()` one -- its own entry's. An entry is good while three counters are where its fill read them BEFORE asking the backend: a global one (`fs_chmod`, `fs_chown`, `fs_rename*`, the end of exclusion), its path's bucket (`fs_delete` -- the maintainer's pick over a global bump per delete, which would keep the cache cold through a build or an `rm -r`) and the mount epoch. Keyed by the whole path, not its hash (FNV is forgeable); a backend opts in with `fs_ops.attrs_local`, and userfs (its server can change a share's modes) and FAT32/exFAT (names fold case, so a folder has several spellings) do not. Rejected: a tfs3 `stat` under the mount lock taken shared, the cached read's shape (5445b39c) -- it still waits whenever `/` is held exclusive; and Windows' shape, no traverse check at all ("Bypass traverse checking" for Everyone), which would change POSIX semantics. The why is in `docs/decisions/storage.md`, "A folder's owner and mode are cached by path for the permission walk". Left: "fs_generation_of with no kernel lock".
-
-- [ ] **fs_generation_of with no kernel lock.** Its permission walk now takes no mount lock once the folders are cached, and the counter it returns is an atomic load -- so `SYS_FS_GENERATION_OF` could be an MPSAFE row (`kernel/proc/syscall_table.c`), answering a poll on any core without the kernel lock. What stands in the way is `resolve_user_path()`: the cwd, the sandbox's unveil walk, the monitor ring's note and the kpath buffers would each have to be shown lock-free first, and a cache miss would decline to the locked path, as a ramfs read does. The cache's hit and miss counters (`kernel/fs/dirattr.c`) are one shared cache line today, harmless while every filesystem call holds the kernel lock; on that row they would bounce between cores, and want to be per core.
-- [ ] **w16's launch request starts its program off the WM's frame.** `WIN_REQ_LAUNCH` (`wm_launch.c`) spawns `/bin/w16` on the frame thread because its reply carries the pid; deferring the reply until a worker spawn finishes needs the protocol to answer later. Rare (a Win16 program starting another), and the one launch left on the frame bar `gui spawn`, a test lever.
-- [x] ~~**The first screen-on after boot renders ~100 ms with ~50 filesystem calls on the frame.**~~ **DONE 2026-12-01 -- the lock screen's first draw, prepared on the worker.** `guictl frameio trace on` named them on the ASUS: the first wake is the first LOCK, and its frame read `/etc/passwd` twice (`lock_on_resume()`'s and `pick_account()`'s `getpwuid()`, 10 calls in 'clients', with privd's has-a-password probe beside them) and rasterized the hero clock face from `liberation-sans-bold.ttf` (39 calls in 'render': `ugfx_font_hero()`, a whole face at four times the session's height, ~110 ms of CPU -- 0 ms waited). The Leave page's display-size face cost the same way, 53 ms, at its first open. Now the WM builds the three sized bold faces on its worker at start and after a font change (`ugfx_font_sized_build()`/`_install()`, `wm_fonts_prepare()`), and looks up its own account and whether it has a password on the worker at start, when the screen goes dark, when the saver starts and after an unlock (`wm_login_prepare()`) -- prepared when the lock begins, not at wake, as a Linux screen locker is started at idle. On the ASUS, before: `SLOW FRAME 116 ms -- render 111 ms; filesystem calls 49`; after: `SLOW FRAME 51 ms -- render 50 ms; filesystem calls 0`. `frameio_test`'s first-lock round holds it (Super+L and a saver's end: no call, no face rasterized by a draw, three installed by the worker), red with the start-time prepares removed. What is left is per lock, not per boot: "The lock screen blurs the wallpaper on the frame at every lock".
-- [ ] **The lock screen blurs the wallpaper on the frame at every lock.** `wm_login.c`'s `snapshot()` draws the wallpaper into a full-screen buffer, blurs and darkens it inside the first frame of every lock -- ~50 ms on the ASUS at 1920x1080 (`SLOW FRAME 51 ms -- worst phase 'render' 50 ms; filesystem calls 0`, 2026-12-01). It could be made when the screen goes dark, as the account now is, but `desktop_draw_background_into()` reads the desktop's wallpaper state, which is the frame thread's: the worker would need its own copy of the decoded picture.
 
 
 ## SIMD & the FPU
