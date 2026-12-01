@@ -114,6 +114,33 @@ make run NODISK=1       # no disk attached at all
 make run LIVE=1         # the Live CD, no disk attached
 ```
 
+### What the flags hide
+
+Moved from the root CLAUDE.md (2026-12-01).
+
+**ONE RUN TARGET; every way to boot is a variable on it** -- never add a
+target for a combination. Check with `make -n run <FLAGS>`: `KVM=1
+VIRTIO=1 AUDIO=1 NOGRAPHIC=1 MENU=1 MEM=512 CPUS=4 BALLOON=0`, `DISK=`/`VGA=`/`INPUT=virtio`,
+`WINDOW=full|fit` (sdl cannot scale; `fit` alone helps a bigger guest
+mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk`, `STRIP=0`,
+`COMPRESS=0`, `KDEBUG=1|net` (the kernel's GDB stub on localhost:1235;
+`net` needs `tools/dev/kdebug_bridge.py` running).
+
+- **`VIRTIO=1` MEANS EVERY DEVICE CLASS** -- disk, GPU and input; a
+  per-class value overrides it.
+- **`BOOT` IS DERIVED**: the disk, when `disk.img` carries GRUB and the
+  kernel.
+- **Boot flags bake into the media**: `make iso KCMDLINE="video=1920x1080
+  nokaslr"`; every word is in `docs/reference/boot-flags.md`. **`video=` only does
+  something on a MODESETTING driver.**
+- **A CFLAGS change is not dependency-tracked** -- `make clean` after one;
+  source discovery is recursive, so a new directory needs no Makefile edit.
+- **`strace <binary>`** beats temporary `klog_write()` calls (`-e`
+  filters, `-c` counts); it is a `/bin` program, so `spawn` it at a `#`
+  prompt, where its trace lands in `dmesg`.
+- **GDB**: `make debug` (QEMU's stub) or the kernel's own, `make run
+  KDEBUG=1`, which works on bare metal (`docs/guides/testing.md`).
+
 ## Configuring the build
 
 **`build.conf`**, at the top of the tree, is how this checkout is built:

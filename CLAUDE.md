@@ -29,7 +29,8 @@ programs written against the SDK (`docs/design/cc-design.md`).
   Anything drawn adds `docs/gui-guidelines.md`, which is binding.
 - **Rules that matter only while a file is open live in `.claude/rules/`**
   (docs editing, the Makefile, GDB, the skills' layout, USB audio, the
-  design-doc list) and load when a matching file is read or edited, as
+  design-doc list, the shared toolkit, drawing, the line editor, the
+  sandbox, writing a QMP test) and load when a matching file is read or edited, as
   `userland/`, `kernel/fs/` and `kernel/lib/` have their own CLAUDE.md.
 - **THE CODE WINS OVER A DOC THAT DISAGREES WITH IT.** Believe the code,
   FIX THE DOC in the same change, and say plainly in your response that
@@ -94,74 +95,23 @@ indexed by headline in the next section.
 
 ### The shared toolkit
 
-**Check `kernel/lib/` before hand-rolling a digit loop, a formatter, a
-path join or a rasteriser.** Reachable through `kapi.h`, each with
-KTESTs: `string.h`, `knum.h`, `kfmt.h`, `kpath.h`, `fixed.h`, `geom.h`,
-`krandom.h`, `hid_parse.h`, `kgrapheme.h` (UAX #29 clusters -- what a caret
-steps over). **In ring 3, check
-`docs/reference/toolkit.md` first** -- every `userland/libs/{base,net,media,ui}/`
-header in one line, GENERATED from the headers (`gen_toolkit_index.py`;
-a new header needs a top comment saying what it is). **THE RING-3
-TOOLKIT IS FOUR LIBRARIES IN AN ORDER, base < net < media < ui, and a
-module goes in the LOWEST its needs allow** -- strings, files, settings,
-IPC, the shell in `libbase`; DHCP/DNS/SMB in `libnet`; anything calling
-an image, sound or font codec in `libmedia`; anything naming a widget or
-`uapp` in `libui`. The build fails on an edge pointing right
-(`userland/CLAUDE.md`, `docs/conventions/build.md`). What bites:
+**Check `kernel/lib/` (through `kapi.h`) and, in ring 3,
+`docs/reference/toolkit.md` before hand-rolling a digit loop, a
+formatter, a path join or a rasteriser**; a ring-3 module goes in the
+LOWEST of base < net < media < ui its needs allow. The rest -- what each
+`kernel/lib/` header hides, `k_strlcpy`, ALLOCATE AND GROW, SHARED FROM
+THE START -- is `.claude/rules/toolkit.md`, loaded with `kernel/` and
+`userland/` files.
 
-- **Each `kernel/lib/` header's traps are in `kernel/lib/CLAUDE.md`** --
-  read them before CALLING one too: `kfmt.h` is two files, `fixed.h`'s
-  angles are TURNS (no floating point in the kernel), `geom.h` is no 3D
-  engine, `krandom.h` is no CSPRNG. `ttf.h` parses untrusted input, in
-  ring 3 only (`userland/CLAUDE.md`).
-- **Draw through `uui_canvas` in ring 3, and `gfx_fill_circle()` in the
-  kernel** -- the one shape ring 0 draws; bind another in `gfx.c` when a
-  kernel caller needs it. Not `geom_*` directly. `geom.c` compiles TWICE
-  from one source, so it may name nothing kernel-only; `geom.h` draws
-  through a callback, never into a framebuffer. **Code with no ring-0
-  caller lives in a toolkit library** (`userland/libs/base/` for
-  `rubberband.c`, `icon_grid.c`), not shared.
-- **No `k_strcpy`: `k_strlcpy` with the DESTINATION's size**, never
-  guessed. The `write_dec`/`write_hex` chains are FROZEN per file by
-  `tools/checks/check_chains.py`, a ratchet; new number formatting is
-  `vga_printf()`/`klog_printf()`.
-- **A formatter that doesn't fit writes NOTHING; a parser REJECTS rather
-  than guesses.**
-- **SIZE IT TO THE DATA: ALLOCATE AND GROW, NEVER INVENT A CAP**
-  (2026-10-19) -- a list or string from the user, disk or network is
-  allocated to fit, not a `static x[SOME_MAX]`; mirror a bound only when
-  a protocol, ABI or the hardware sets it; the kernel keeps fixed tables
-  only where it may not allocate. A cap that must stay LOGS when hit.
-  `docs/conventions/kernel.md`.
-- **SHARED FROM THE START WHEN IT IS GENERIC BY NATURE** -- its job
-  names no app's data (a desktop-entry lookup, a find bar, a path
-  helper) -- even with one caller; APP-SHAPED logic stays in the app. A
-  second caller is a signal, not a gate (it was a gate until
-  2026-10-02; `docs/decisions/workflow.md`). **Fix as touched**: a
-  change to an app moves that app's generic helpers into the lowest
-  toolkit library they fit (`userland/libs/{base,net,media,ui}/`).
+### Widgets, drawing and the line editor
 
-### Widgets and layout
-
-**In `userland/CLAUDE.md`**, which loads when working under `userland/`:
-`ops->hit` is a boolean, ops tables are the contract, layouts overflow
-rather than shrink. `tools/checks/check_widget_ops.py` enforces the first.
-
-### Anything drawn
-
-**Follows `docs/gui-guidelines.md`, which is binding; the rules that
-bite most are in `userland/CLAUDE.md`** (a new scrolling view is TESTED
-for scrolling, among them). The one that bites outside it:
-`gfx_draw_string()` does not clip -- `gfx_draw_string_clipped()` in any
-fixed box. **A widget's own logic is tested ON THE HOST**
-(`tools/hostchecks/uitest/`, in every preflight), its GUI tool keeping one
-end-to-end check (`docs/conventions/gui.md`).
-
-### The line editor
-
-**ONE LINE EDITOR, COMPILED TWICE** (`kernel/lib/klineedit.c`, also in
-`libbase`): `/bin/tosh`, the GUI Terminal and the physical shell share
-it, so an editing key goes in the core's keymap, never one front end.
+Loaded with the files they are about: `userland/CLAUDE.md` (`ops->hit`
+is a boolean, ops tables are the contract, layouts overflow rather than
+shrink -- `tools/checks/check_widget_ops.py` enforces the first),
+`.claude/rules/drawing.md`
+(`docs/gui-guidelines.md` is binding; `gfx_draw_string()` does not
+clip) and `.claude/rules/line-editor.md` (ONE line editor, compiled
+twice -- an editing key goes in the core's keymap).
 
 ### The filesystem
 
@@ -185,10 +135,8 @@ it, so an editing key goes in the core's keymap, never one front end.
   reads settings unveils `/etc/settings.d` and the setting's `File=`.
   A syscall from a group it gave up kills it (SIGSYS, a crash report
   naming the call). `ps --sandbox` shows what each process kept.
-- **A program parsing hostile input pledges before the first byte**, or
-  refuses to run (`docs/conventions/kernel.md`, `abi/sandbox_abi.h`).
-- **`shm_unlink` is the CREATOR's alone** (-EPERM otherwise), and a
-  uchan server adopts a ring only from the pid that made it.
+- Pledging before hostile input, and whose `shm_unlink` it is:
+  `.claude/rules/sandbox.md`, loaded with `kernel/` and `userland/` files.
 
 ### The static checks that fail the build
 
@@ -356,17 +304,11 @@ make live-iso / usb-image / debug
 ```
 
 **ONE RUN TARGET; every way to boot is a variable on it** -- never add a
-target for a combination. Check with `make -n run <FLAGS>`: `KVM=1
-VIRTIO=1 AUDIO=1 NOGRAPHIC=1 MENU=1 MEM=512 CPUS=4 BALLOON=0`, `DISK=`/`VGA=`/`INPUT=virtio`,
-`WINDOW=full|fit` (sdl cannot scale; `fit` alone helps a bigger guest
-mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk`, `STRIP=0`,
-`COMPRESS=0`, `KDEBUG=1|net` (the kernel's GDB stub on localhost:1235;
-`net` needs `tools/dev/kdebug_bridge.py` running).
+target for a combination; check with `make -n run <FLAGS>`. The
+variables and what each hides (`VIRTIO=1`, a derived `BOOT`,
+`KCMDLINE`, an untracked CFLAGS change, `strace`, GDB) are
+`docs/guides/building.md`, "Every way to boot it".
 
-- **`VIRTIO=1` MEANS EVERY DEVICE CLASS** -- disk, GPU and input; a
-  per-class value overrides it.
-- **`BOOT` IS DERIVED**: the disk, when `disk.img` carries GRUB and the
-  kernel.
 - **Editing the Makefile** -- definitions are DEFERRED (`=`, `$(if ...)`),
   but **a rule's PREREQUISITE list expands when the rule is READ**, so a
   variable defined further down is empty there: `.claude/rules/makefile.md`,
@@ -375,11 +317,6 @@ mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk
   AND AN EXTRAS IMAGE IS NOT YOURS TO PUBLISH.** It fetches
   differently-licensed material after showing its licence
   (`LICENSE=agree` for CI; no terminal = refused).
-- **Boot flags bake into the media**: `make iso KCMDLINE="video=1920x1080
-  nokaslr"`; every word is in `docs/reference/boot-flags.md`. **`video=` only does
-  something on a MODESETTING driver.**
-- **A CFLAGS change is not dependency-tracked** -- `make clean` after one;
-  source discovery is recursive, so a new directory needs no Makefile edit.
 - **`make all` without `make iso` leaves the whole suite testing the
   PREVIOUS build**, as a clean PASS; `tools/lib/iso_guard.py` refuses that.
 - **Every automated test runs TCG, so a green suite says nothing about
@@ -399,17 +336,12 @@ mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk
   prove it isn't yours. **A test that applies a setting changes the
   machine for every later tool** (`settings_test`'s pointer speed made
   unrelated hover tools fail).
-- **`strace <binary>`** beats temporary `klog_write()` calls (`-e`
-  filters, `-c` counts); it is a `/bin` program, so `spawn` it at a `#`
-  prompt, where its trace lands in `dmesg`.
 - **READ THE ABI COMMENT OF ANY CALL YOU SWAP IN** -- the ring-3 GUI
   port swapped a non-blocking `scheduler_poll()` for `sys_waitpid()`,
   whose first line said **BLOCKS**.
 - **A MECHANISM THAT EXPLAINS THE SYMPTOMS IS NOT THE MECHANISM THAT
   CAUSED THEM** -- do the cheap disproving check, and prefer a
   discriminating experiment over a plausible story.
-- **GDB**: `make debug` (QEMU's stub) or the kernel's own, `make run
-  KDEBUG=1`, which works on bare metal (`docs/guides/testing.md`).
 - **TWO OR THREE FAILED FIXES MEAN THE MODEL OF THE BUG IS WRONG** --
   revert each failed attempt before the next (never stack them), and
   after the third STOP and bring it to the user with what was ruled
@@ -417,11 +349,10 @@ mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk
 
 ## Testing in QEMU headlessly, via QMP
 
-**Is it a GUI change at all?** If not, `tools/lib/vm.py` is faster and gives
-text. Cheapest first: `boot_smoke_test.py` -> `make test`/`vm.py exec` ->
-QMP. `docs/guides/testing.md` has the `QMPSession`/`GuiFlow` API and its gotchas.
+**Writing or extending a QMP/GUI test**: `.claude/rules/qmp-testing.md`,
+loaded with `tools/` files (vm.py before QMP, `qmp_test.py`,
+`gui_debug.py`'s `settle()`). What bites while only RUNNING one:
 
-- **Use `tools/lib/qmp_test.py`, don't rederive it**; extend the module.
 - **Never `pkill -f qemu-system-x86_64`** -- it cannot tell your guest
   from the user's window. Kill only the PID your launch wrote to
   `-pidfile`.
@@ -438,8 +369,6 @@ QMP. `docs/guides/testing.md` has the `QMPSession`/`GuiFlow` API and its gotchas
   <pid>`, `--file PATH`). **Never match a process by NAME**: the
   waiter's own command line contains it, so it can never exit (`[f]oo`
   does not save it).
-- **Prefer `tools/lib/gui_debug.py` to pixels** for anything not about
-  rendering; call `DebugConsole.settle()`, never a fixed sleep.
 - **Screenshots are a TESTING TOOL, not a deliverable** -- a scratch
   directory, never `screenshots/`; show one only when seeing it is the
   answer.
