@@ -1161,6 +1161,7 @@ them by title.
 - [x] ~~Send a file to the machine through the debugger~~ DONE 2026-09-28 -- `remote put`, written by `/bin/kdfiled`
 - [x] Process Monitor stage 1: the monitor ring -- every process's calls with path, result and duration (`procmon-design.md`)
 - [x] Process Monitor stage 2: `uui_filterbar`, removable "Field is value" pills
+- [x] Process Monitor stage 3: the app -- class chips, the filter bar, the event table, a Properties pane
 
 ### Programming on the machine
 

@@ -1,0 +1,6 @@
+# Process Monitor -- see this directory's README.md for the format.
+Name=Process Monitor
+Exec=/bin/wm/system/procmon
+Category=system
+Comment=What every process asks the system, live
+Icon=procmon

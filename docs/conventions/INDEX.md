@@ -496,7 +496,7 @@ whenever a headline here tells you something you did not already know.
   - Never in an NMI path
   - A ring is replaced only after every core has run a cross-core call that moves its own pointer
 
-### GUI: the compositor and the window manager -- [`conventions/gui-compositor.md`](gui-compositor.md) (207)
+### GUI: the compositor and the window manager -- [`conventions/gui-compositor.md`](gui-compositor.md) (208)
 
 - A TITLE-BAR BUTTON IS A DISC, AND EVERY GLYPH CENTRES ON THE SAME PIXEL AS IT
 - A HELD BUTTON FREEZES THE HOVERED WINDOW: no leave, no enter, until the release
@@ -563,6 +563,7 @@ whenever a headline here tells you something you did not already know.
   - A SCROLL GLIDES AS A DISPLACEMENT OF THE DRAWN CONTENT, NEVER OF THE POSITION -- AND A WIDGET ARMS IT, THE HELPER DOES NOT GUESS
   - AN APP LOGS THROUGH `ulog()`/`ulogf()`, not a hand-rolled `logf_`
   - THE TOOLKIT OWNS THE KEYBOARD FOCUS RING: set `uapp_desc.focus`
+  - A FIELD THE APP FEEDS KEYS TO (`uui_findbar`) IS OUTSIDE THE RING, SO WHILE IT HAS THE KEYS THE RING HOLDS NO FOCUS
   - A WIDGET DESCRIBES ITSELF, AND THE LAYOUT LOG HAS ONE VOCABULARY: `<prefix>: layout <name>[.<part>] [i [j]] x y w h`
   - AN IMAGE IS DECODED IN RING 3, AND `media/uimg.h`'s CODEC TABLE IS THE EXTENSION POINT
   - AN IMAGE IS ALSO ENCODED IN RING 3, AND THE TWO FORMATS ARE FOR DIFFERENT THINGS
@@ -1237,4 +1238,4 @@ whenever a headline here tells you something you did not already know.
 - [A TEST'S FOLDER IS ITS RUNNER, AND A TOOL IS NAMED BY BASENAME, NEVER BY A PATH BUILT FROM ITS FOLDER](build.md#a-tests-folder-is-its-runner-and-a-tool-is-named-by-basename-never-by-a-path-built-from-its-folder)
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 
-<!-- 1161 conventions. -->
+<!-- 1162 conventions. -->

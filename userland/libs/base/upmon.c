@@ -5,7 +5,9 @@
 #include "syscall_abi.h"
 #include "setting_abi.h"
 #include "pmon_abi.h"
+#include "proc_info.h"
 #include <errno.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -235,4 +237,159 @@ const char *upmon_detail(const struct pmon_rec *r, char *out, size_t cap) {
         break;
     }
     return out;
+}
+
+// --- who each pid was ---------------------------------------------------------
+
+static char g_unknown[] = "?";
+static char g_empty[] = "";
+
+static void set_str(char **f, const char *s, size_t n, char *fallback) {
+    if (*f != g_unknown && *f != g_empty) free(*f);
+    char *d = n ? malloc(n + 1) : 0;
+    if (d) { memcpy(d, s, n); d[n] = '\0'; }
+    *f = d ? d : fallback;
+}
+
+// pid -> the slot of its NEWEST entry: open addressing, a quarter full at most.
+static int map_find(const struct upmon_procs *t, int pid) {
+    if (!t->map_cap) return -1;
+    for (size_t i = (unsigned)pid * 2654435761u & (t->map_cap - 1);; i = (i + 1) & (t->map_cap - 1)) {
+        int s = t->map[i];
+        if (s < 0) return -1;
+        if (t->p[s].pid == pid) return s;
+    }
+}
+
+static int map_put(struct upmon_procs *t, int pid, int slot) {
+    if ((t->n + 1) * 4 > t->map_cap) {
+        size_t cap = t->map_cap ? t->map_cap * 2 : 256;
+        int *m = malloc(cap * sizeof *m);
+        if (!m) return 0;
+        for (size_t i = 0; i < cap; i++) m[i] = -1;
+        free(t->map);
+        t->map = m;
+        t->map_cap = cap;
+        // Every pid's newest entry again: the oldest first, so newer win.
+        for (size_t k = 0; k < t->n; k++) {
+            if ((int)k == slot) continue;
+            size_t i = (unsigned)t->p[k].pid * 2654435761u & (cap - 1);
+            while (m[i] >= 0 && t->p[m[i]].pid != t->p[k].pid) i = (i + 1) & (cap - 1);
+            m[i] = (int)k;
+        }
+    }
+    size_t i = (unsigned)pid * 2654435761u & (t->map_cap - 1);
+    while (t->map[i] >= 0 && t->p[t->map[i]].pid != pid) i = (i + 1) & (t->map_cap - 1);
+    t->map[i] = slot;
+    return 1;
+}
+
+// A new entry for `pid`, which becomes its newest; its slot, or -1.
+static int add(struct upmon_procs *t, int pid) {
+    if (t->n == t->cap) {
+        size_t cap = t->cap ? t->cap * 2 : 64;
+        struct upmon_proc *n = realloc(t->p, cap * sizeof *n);
+        if (!n) return -1;
+        t->p = n;
+        t->cap = cap;
+    }
+    struct upmon_proc *e = &t->p[t->n];
+    memset(e, 0, sizeof *e);
+    e->pid = pid;
+    e->ppid = e->uid = -1;
+    e->name = g_unknown;
+    e->program = g_empty;
+    if (!map_put(t, pid, (int)t->n)) return -1;
+    return (int)t->n++;
+}
+
+// The program's file name: what a person calls the process.
+static void name_from_path(struct upmon_proc *e, const char *s, size_t n) {
+    const char *base = s;
+    for (size_t i = 0; i < n; i++) if (s[i] == '/') base = s + i + 1;
+    set_str(&e->name, base, (size_t)(s + n - base), g_unknown);
+    set_str(&e->program, s, n, g_empty);
+}
+
+static void copy_from(struct upmon_proc *e, const struct upmon_proc *from) {
+    set_str(&e->name, from->name, strlen(from->name), g_unknown);
+    set_str(&e->program, from->program, strlen(from->program), g_empty);
+}
+
+void upmon_procs_learn(struct upmon_procs *t, const struct pmon_rec *r) {
+    if (r->op == PMON_OP_EXIT) {
+        int s = upmon_procs_slot(t, r->tgid);
+        if (s >= 0) { t->p[s].exited = 1; t->p[s].status = (int64_t)r->d[0]; }
+        return;
+    }
+    if (upmon_failed(r)) return;
+    if (r->op != SYS_SPAWN && r->op != SYS_FORK && r->op != SYS_EXEC) return;
+    size_t n;
+    const char *str = upmon_str(r, 0, &n);
+    if (r->op == SYS_EXEC && !n) return;
+    // The parent's slot: for an exec, the process before it.
+    int ps = upmon_procs_slot(t, r->tgid);
+    int child = r->op == SYS_SPAWN ? (int)r->d[0] : r->op == SYS_FORK ? (int)r->result : r->tgid;
+    if (child <= 0) return;
+    // A NEW ENTRY, never a rename: the events before it keep the entry they
+    // were stored with (upmon_procs_slot()), so an exec or a cycled pid
+    // does not rename what that pid did earlier.
+    int s = add(t, child);
+    if (s < 0) return;
+    struct upmon_proc *e = &t->p[s];
+    const struct upmon_proc *parent = ps >= 0 ? &t->p[ps] : 0;
+    if (r->op == SYS_EXEC) {   // the same process, a new program
+        if (parent) {
+            e->ppid = parent->ppid;
+            e->uid = parent->uid;
+            e->started_ns = parent->started_ns;
+        }
+        name_from_path(e, str, n);
+        return;
+    }
+    e->ppid = r->tgid;
+    e->started_ns = r->time_ns;
+    e->uid = parent ? parent->uid : -1;
+    if (r->op == SYS_SPAWN) name_from_path(e, str, n);
+    else if (parent) copy_from(e, parent);   // a fork's child is its parent's copy until it execs
+}
+
+int upmon_procs_slot(struct upmon_procs *t, int pid) {
+    int s = map_find(t, pid);
+    if (s >= 0) return s;
+    s = add(t, pid);
+    if (s < 0) return -1;
+    struct upmon_proc *e = &t->p[s];
+    struct proc_info p;
+    for (int i = 0; sys_proc_info(i, &p) == 0; i++) {
+        if (p.pid != pid) continue;
+        set_str(&e->name, p.name, strnlen(p.name, sizeof p.name), g_unknown);
+        e->ppid = p.ppid;
+        e->uid = (int)p.uid;
+        break;
+    }
+    return s;
+}
+
+const struct upmon_proc *upmon_procs_at(const struct upmon_procs *t, int slot) {
+    return slot >= 0 && (size_t)slot < t->n ? &t->p[slot] : 0;
+}
+
+const struct upmon_proc *upmon_procs_get(struct upmon_procs *t, int pid) {
+    return upmon_procs_at(t, upmon_procs_slot(t, pid));
+}
+
+const char *upmon_procs_name(struct upmon_procs *t, int pid) {
+    const struct upmon_proc *e = upmon_procs_get(t, pid);
+    return e ? e->name : g_unknown;
+}
+
+void upmon_procs_free(struct upmon_procs *t) {
+    for (size_t i = 0; i < t->n; i++) {
+        set_str(&t->p[i].name, 0, 0, g_unknown);
+        set_str(&t->p[i].program, 0, 0, g_empty);
+    }
+    free(t->p);
+    free(t->map);
+    memset(t, 0, sizeof *t);
 }

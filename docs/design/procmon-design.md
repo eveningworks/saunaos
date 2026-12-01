@@ -149,19 +149,57 @@ remove button, "+ Add" opening a small field/relation/value editor; the
 app supplies the fields. Host widget test (`uitest_hostcheck.py`'s
 `filterbar` case).
 
-### Stage 3 -- the app
+### Stage 3 -- the app -- BUILT 2026-12-01
 
 `userland/apps/system/procmon/`: P2's window, capture / autoscroll /
 clear, class chips (`uui_chips`) with live counts, the filter bar, the
 table (`uui_table`, rows kept in a growing buffer the app caps by
-bytes, oldest dropped), the Properties pane (`uui_fileinfo`'s section
-shape), the status panes. Draining on the wakeword and a timer.
+bytes, oldest dropped), the Properties pane, the status panes.
+
+**As built** (the maintainer's picks of the day): the ring is drained by
+a 100 ms TIMER on the main thread, not on the wakeword -- with a monitor
+armed the machine is never quiet (toywm alone makes calls several times a
+second), so a wakeword would wake it as often, and a reader thread would
+add a locked hand-off for nothing; paused, the tick slows to 500 ms. The
+STORE (`pm_store.c`) copies each record whole into 1 MiB chunks and
+frees the oldest chunk past the history size, which File > Options sets
+(32 MiB by default, `~/.config/procmon.conf` -- `/etc`'s when elevated);
+events are numbered, and the VIEW (`pm_view.c`) is a sorted list of
+event numbers, so the selection follows its event through trims and
+filters. The Properties pane is `uui_props`, whose values were grown to
+heap strings for it (a long path is shown whole, wrapped). The extras
+picked: a cell's right-click Include / Exclude, Copy (Ctrl+C) and Copy
+shown events, Find (Ctrl+F, F3), the column chooser on the header
+(Thread, Class and Detail hidden by default). WHO A PID WAS moved into
+`base/upmon.h` (`upmon_procs`, shared with `/bin/pmon`) and learns a
+fork's child and an exec's new program as well as a spawn: a shell that
+execs its last command is that program, not "sh". It elevates itself
+(`upriv_elevate_self()`), as Disks does: `SYS_PMON` is an admin row.
+
+The window is laid out in C, not in `procmon.ui` (which holds the menus
+and the Options page): the chips and the pills wrap, so each is sized
+with `*_height_for()` at the width it gets, the pills beside the chips
+while they have a third of the width. Tested on the host
+(`procmon_app`, the case playing the kernel through `uitest_pmon_put()`)
+and on the guest (`procmon_test.py`). The "uapp hands Ctrl+A/C/V to the
+app before an overlay" gap noted after stage 2 did not reproduce: a
+control code is not a shortcut (`uui_key_is_shortcut()`), so the filter
+editor's overlay gets it first -- `procmon_test.py` copies and pastes in
+its field on the guest's clipboard. What did bite was the FIND field,
+which is outside the focus ring: its keys also reached the focused
+widget, so the app clears the ring's focus while Find has the keys.
+
+A process the kernel started (the debug console's `as`) shows as `?`:
+no syscall spawned it, so the ring never named it, and it is gone before
+it is asked.
 
 ### Later
 
 A user stack per event (the frame-pointer walk the crash reports
 already do), filters pushed down to the kernel ("drop filtered"),
-saving a capture to a file and opening it again, boot-time logging.
+saving a capture to a file and opening it again, boot-time logging,
+text selection in the Properties pane (`uui_props` copies only through
+its section's Copy link today).
 
 ## The case against
 

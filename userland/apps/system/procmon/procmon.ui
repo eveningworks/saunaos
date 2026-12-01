@@ -1,0 +1,44 @@
+// Process Monitor's menus and its Options window. The window itself is
+// laid out by procmon.c: the class chips and the filter bar wrap, so their
+// heights come from the width they get. Which rows are ticked or greyed is
+// the program's, asked each time a menu draws; the language is
+// docs/design/ui-files-design.md. Read when the program starts -- edit
+// this on the disk (/usr/share/ui/procmon.ui) and reopen it.
+
+menu #bar {
+    menu "File" {
+        item "Capture events" command=capture accel="Ctrl+E"
+        separator
+        item "Options..." command=options
+        separator
+        item "Exit" command=exit accel="Alt+F4"
+    }
+    menu "Edit" {
+        item "Copy" command=copy accel="Ctrl+C"
+        item "Copy shown events" command=copy_all
+        separator
+        item "Find..." command=find accel="Ctrl+F"
+        item "Find next" command=find_next accel="F3"
+        item "Find previous" command=find_prev accel="Shift+F3"
+        separator
+        item "Clear" command=clear
+    }
+    menu "Filter" {
+        item "Add filter..." command=add_filter
+        item "Include this process" command=include_process
+        item "Exclude this process" command=exclude_process
+        separator
+        item "Clear filters" command=clear_filters
+    }
+    menu "View" {
+        item "Autoscroll" command=autoscroll
+        item "Properties" command=properties
+    }
+}
+
+// Each key= is a setting in ~/.config/procmon.conf (pm_conf.c's table).
+options #options title="Process Monitor Options" {
+    page #capture "Capture" {
+        number #history caption="Keep up to:" key=history_mib unit=MiB step=8
+    }
+}

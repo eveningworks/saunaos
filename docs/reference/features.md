@@ -412,6 +412,21 @@ every name or value holding the text. A right-click on a value or a
 branch selects it and opens its menu; a double-click on a branch opens
 or closes it, as in every tree on the desktop.
 
+**Process Monitor** (Start > System): what every process asks the
+system, live -- Sysinternals' Process Monitor in shape. Each file,
+process, settings, network and IPC call is a row with its time,
+process, operation, path, result and how long it took; class chips
+count each class and pick one, filter pills ("Process is notepad",
+"Result is not SUCCESS") narrow the rows, and the selected event's
+Properties sit on the right (the call, the process that made it, its
+parent and user). A right-click on a cell includes or excludes its
+value; Find (Ctrl+F, F3) goes to the next event holding a text; Ctrl+C
+copies an event, Edit > Copy shown events every row. Capture (Ctrl+E)
+pauses and resumes, Autoscroll keeps the newest in view, and File >
+Options sets how much history is kept (32 MiB by default; the oldest
+go first). It is an administrator's tool: it asks to run elevated, as
+Disks does, and only one monitor runs at a time (`pmon` or this).
+
 **Pinned taskbar apps**: File Manager, Web Browser and Terminal are
 pinned to the taskbar out of the box. A pin is its app's icon until the
 app runs; then the app's window button stands in its place. Unpinned

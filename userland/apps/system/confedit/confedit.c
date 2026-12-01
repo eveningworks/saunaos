@@ -313,7 +313,10 @@ static void update_details(void) {
         uui_props_row(&g_details, "Machine", "%s  (%s)", o.has_machine ? o.machine : "--", have ? s.file : "?");
         uui_props_row(&g_details, "Default", "%s", have && s.def[0] ? s.def : "(empty)");
     }
-    char acc[UUI_PROPS_VALUE];
+    // A LENGTH TO SHOW, not a buffer to fit: accepted() writes the choices
+    // that fit whole and then counts the rest ("and 400 more"), so this is
+    // how much of a list the row reads before it counts.
+    char acc[120];
     accepted(acc, sizeof acc);
     if (acc[0]) uui_props_row(&g_details, "Accepts", "%s", acc);
     if (in->declared && in->scope == USCHEMA_SCOPE_USER && in->person)

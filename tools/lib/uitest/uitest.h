@@ -131,6 +131,19 @@ void uitest_fact(const char *name, unsigned long long value);
 int uitest_file(const char *path, const char *text);
 // The guest file's text into `out` ("" when absent). 1 when it was read.
 int uitest_read_file(const char *path, char *out, size_t cap);
+// THE MONITOR RING (SYS_PMON, abi/pmon_abi.h), the case playing the kernel:
+// a program's PMON_START is answered with the ring it made (EBUSY while
+// uitest_pmon_busy is set), and uitest_pmon_put() writes one event into it
+// as kernel/proc/pmon.c does -- a pad before a record that would cross a
+// page, dropped and counted when the ring is full. 1 written, 0 dropped or
+// no monitor. uitest_pmon_classes() is what the monitor armed, -1 when none runs.
+extern int uitest_pmon_busy;
+int uitest_pmon_put(int cls, int op, int tgid, long long result, unsigned long long dur_ns,
+                    const char *s0, const char *s1, unsigned long long d0);
+int uitest_pmon_classes(void);
+// The effective uid geteuid() answers; -1 (the default) is the host's own.
+// A case running an administrator tool sets 0, as privd's elevated spawn would.
+extern int uitest_euid;
 // What the process has logged (base/ulog.h): a mark now, then the LAST
 // line after it containing `needle`, copied to `out`. 0 when none.
 size_t uitest_log_mark(void);

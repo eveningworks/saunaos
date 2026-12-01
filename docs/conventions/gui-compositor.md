@@ -1206,6 +1206,15 @@ real scanout hardware does. Do not write a pixel assertion for one.
   hand-roll `uui_focus_click`/`uui_focus_key` in `on_press`/`on_key`;
   `on_key` still fires so an app can re-read a widget the ring changed.
 
+- **A FIELD THE APP FEEDS KEYS TO (`uui_findbar`) IS OUTSIDE THE RING, SO
+  WHILE IT HAS THE KEYS THE RING HOLDS NO FOCUS.** The ring gets every
+  key before `on_key`, so with a widget still focused a word typed into
+  Find also reaches it -- Process Monitor's Enter opened the filter
+  editor the ring had focused, and every letter fed the table's
+  type-ahead. Opening the bar does `uui_focus_set(&ring, -1)`; a press
+  elsewhere, or Tab into the ring, lets the field go
+  (`userland/apps/system/procmon/procmon.c`, `find_has_keys()`).
+
 - **A WIDGET DESCRIBES ITSELF, AND THE LAYOUT LOG HAS ONE VOCABULARY:
   `<prefix>: layout <name>[.<part>] [i [j]] x y w h`.** An app names a
   widget with `uui_item.name` and calls `uapp_log_layout(a, prefix)`

@@ -49,48 +49,12 @@ static volatile int g_stop;
 static FILE *g_out;
 static void on_int(int sig) { (void)sig; g_stop = 1; }
 
-// pid -> name, from proc_info, kept so a process that exits still has one.
-struct pname { int pid; char name[PROC_NAME_MAX]; };
-static struct pname *g_names;
-static size_t g_nnames, g_capnames;
+// Who each pid was, kept so a process that exits still has a name.
+static struct upmon_procs g_procs;
 
-static struct pname *name_slot(int pid) {
-    for (size_t i = 0; i < g_nnames; i++) if (g_names[i].pid == pid) return &g_names[i];
-    if (g_nnames == g_capnames) {
-        size_t cap = g_capnames ? g_capnames * 2 : 64;
-        struct pname *n = realloc(g_names, cap * sizeof *n);
-        if (!n) return 0;
-        g_names = n;
-        g_capnames = cap;
-    }
-    struct pname *s = &g_names[g_nnames++];
-    s->pid = pid;
-    s->name[0] = '\0';
-    return s;
-}
+static const char *name_of(int pid) { return upmon_procs_name(&g_procs, pid); }
 
-static const char *name_of(int pid) {
-    struct pname *s = name_slot(pid);
-    if (!s) return "?";
-    if (!s->name[0]) {
-        struct proc_info p;
-        for (int i = 0; sys_proc_info(i, &p) == 0; i++)
-            if (p.pid == pid) { snprintf(s->name, sizeof s->name, "%s", p.name); break; }
-        if (!s->name[0]) snprintf(s->name, sizeof s->name, "?");
-    }
-    return s->name;
-}
-
-// A spawn names its child before the child's first call: the program's file name.
-static void learn_spawn(const struct pmon_rec *r) {
-    if (r->op != SYS_SPAWN || upmon_failed(r) || !r->d[0]) return;
-    size_t n;
-    const char *s = upmon_str(r, 0, &n);
-    const char *base = s;
-    for (size_t i = 0; i < n; i++) if (s[i] == '/') base = s + i + 1;
-    struct pname *slot = name_slot((int)r->d[0]);
-    if (slot) snprintf(slot->name, sizeof slot->name, "%.*s", (int)(s + n - base), base);
-}
+static void learn(const struct pmon_rec *r) { upmon_procs_learn(&g_procs, r); }
 
 static int wanted(const struct pmon_rec *r) {
     if (g_failed && !upmon_failed(r)) return 0;
@@ -285,7 +249,7 @@ int main(int argc, char **argv) {
         uint32_t seen = word;
         const struct pmon_rec *r;
         while ((r = upmon_next(&m)) != 0) {
-            learn_spawn(r);
+            learn(r);
             if (!wanted(r)) continue;
             if (g_summary) count(r);
             else print(r, start);
@@ -298,7 +262,7 @@ int main(int argc, char **argv) {
     // What is left in the ring when Ctrl-C, -t or SIGTERM came is counted
     // too -- not past -n, which is a limit.
     for (const struct pmon_rec *r; !limited && (r = upmon_next(&m)) != 0;) {
-        learn_spawn(r);
+        learn(r);
         if (wanted(r) && g_summary) count(r);
     }
     uint64_t dropped = upmon_dropped(&m), events = m.h->events;

@@ -187,6 +187,18 @@ CONTROLS = [
      "    return o->has_user ? USCHEMA_FROM_USER :",
      "    return 0 ? USCHEMA_FROM_USER :",
      ["confedit_app"]),
+    # Process Monitor's store keeping everything past its history size:
+    # the oldest event kept never moves.
+    ("userland/apps/system/procmon/pm_store.c",
+     "        while (g_ch_n && g_bytes + size > g_cap) drop_oldest();",
+     "",
+     ["procmon_app"]),
+    # Its find field sharing the keys with the focus ring: Enter typed into
+    # Find opens the filter editor the ring had focused.
+    ("userland/apps/system/procmon/procmon.c",
+     "    uui_focus_set(&g_focus, -1);\n    find_count();",
+     "    find_count();",
+     ["procmon_app"]),
     # The tree's chevron back in the muted grey, its hover chip gone, and
     # a double-click on a row that toggles nothing -- the three picks of
     # 2026-11-25 for every uui_tree.
@@ -270,7 +282,7 @@ CONTROLS = [
     ("userland/libs/ui/uui_filterbar.c",
      "            if (cx >= rx) p = UUI_FB_REMOVE;",
      "            if (0) p = UUI_FB_REMOVE;",
-     ["filterbar"]),
+     ["filterbar", "procmon_app"]),
 ]
 
 

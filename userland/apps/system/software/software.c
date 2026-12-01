@@ -1017,9 +1017,10 @@ static void on_widget(struct uapp *a, int id, int reason) {
     }
     case ID_PROPS:
         if (uui_props_take_action(&g_props) >= 0) {
-            static char text[2048];
-            int n = uui_props_text(&g_props, text, sizeof text);
-            say(n > 0 && uclip_set_text(text, n) ? "Copied the details" : "The details did not fit on the clipboard");
+            char *text = uui_props_text_dup(&g_props);
+            say(text && uclip_set_text(text, (int)strlen(text)) ? "Copied the details"
+                                                                : "The details could not be copied");
+            free(text);
         }
         break;
     case ID_DIALOG:

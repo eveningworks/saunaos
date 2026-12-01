@@ -110,7 +110,16 @@ the rest in the sweep. Each stays a standalone script with its own
   registry: From for each of its four answers, an edit read back from BOTH
   files' bytes, a refused value keeping the dialog, Reset, both panes
   past their rows, Find, a double-click on a branch, the right-click
-  menus and a row of each run), and four for the C++ layer: `counterxx_app`,
+  menus and a row of each run), `procmon_app` (Process Monitor with the
+  case playing the kernel: `uitest_pmon_put()` writes events into the
+  program's monitor ring as `kernel/proc/pmon.c` lays them out and
+  `uitest_euid = 0` stands for privd's elevated spawn -- the chips'
+  counts, a row's process named by the spawn, fork or exec before it,
+  Include and Exclude from a cell's menu, a pill removed, Ctrl+A in the
+  filter editor's field, Find not leaking its keys to the focused
+  widget, Pause, and 12 000 events through an 8 MiB history with the
+  oldest dropped; red with the store keeping everything, and with the
+  find field sharing the focus ring's keys), and four for the C++ layer: `counterxx_app`,
   `widgetsxx_app` (the value widgets' `on_change`, input only),
   `notesxx_app` (menus, bound shortcuts, timers on the harness's clock, a
   busy bar, tabbed pages) and `throwxx_app` (a throwing `on_click`

@@ -2284,6 +2284,17 @@ from the default (a sound card, a USB mouse, `--reboot`).
   branch's table and over the tree after View > Expand all. The person's
   own value is put back if they had one. Red (31 of 35) with a person's
   write routed to `/etc`: the editor then greys Edit for the key.
+- **`procmon_test.py`** -- Process Monitor (`userland/apps/system/procmon/`)
+  on the real desktop: it starts elevated through privd (`gui prompt
+  allow`) and `pmon` beside it is refused, so its ring is running; a
+  `cat` of a missing file run as the desktop's account is found with
+  Find and named `cat` with NAME NOT FOUND (red, as `sh`, before an
+  exec renamed its pid); the table's class dots and the Properties
+  pane's text are on screen; Ctrl+A, Ctrl+C, End, Ctrl+V in the filter
+  editor's field read "abcabc" on the guest's clipboard; the table
+  scrolls (`scroll_test.check_view()`) over the quietest class chip
+  with a few screens of rows, capture paused; closing it frees the
+  monitor for `pmon`.
 - **`devmgr_test.py`** -- the Device Manager (`userland/apps/system/devmgr/devmgr.c`
   over `base/udevice.c`): the tree is DRAWN with its icons, "By connection"
   keeps the selection, and Disable/Enable on the network card round-trip

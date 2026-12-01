@@ -46,6 +46,47 @@ int upmon_failed(const struct pmon_rec *r);   // a result shown as a failure
 // A class name back to its number (case-insensitive: "file", "net"), 0 if none.
 int upmon_class_lookup(const char *name);
 
+// WHO A PID WAS, kept after it exits -- a monitor names the process of
+// every event, and many of them are gone before anyone looks. Learned from
+// the ring (a spawn names its child before the child's first call, a fork's
+// child is its parent's copy, an exec is the same pid running a new
+// program; an exit says it ended) and, for a process that was running
+// before the capture, from SYS_PROC_INFO the first time it is asked.
+//
+// EACH OF THOSE MAKES A NEW ENTRY, a SLOT that never changes: a viewer
+// keeps an event's slot from when it arrived (upmon_procs_slot()), so an
+// exec or a cycled pid never renames what that pid did before. A pid
+// answers with its newest slot.
+struct upmon_proc {
+    int pid, ppid;             // ppid -1: not known
+    int uid;                   // -1: not known
+    char *name;                // never NULL: "?" until known; OWNED by the table
+    char *program;             // the path it was spawned from, or "" when not seen; OWNED
+    uint64_t started_ns;       // the spawn's time (pmon_rec.time_ns); 0 when not seen
+    int exited;                // 1 once its exit went by
+    int64_t status;            // the exit's status
+};
+struct upmon_procs {
+    struct upmon_proc *p;      // OWNED, grown; a slot is an index here
+    size_t n, cap;
+    int *map;                  // OWNED: pid -> its newest slot, open addressing
+    size_t map_cap;
+};
+// Learns from one event: a successful spawn, fork or exec, an exit. Anything
+// else is ignored. Call it BEFORE taking the event's slot.
+void upmon_procs_learn(struct upmon_procs *t, const struct pmon_rec *r);
+// `pid`'s newest slot, made (and asked of the kernel) on first sight; -1
+// only when memory is out.
+int upmon_procs_slot(struct upmon_procs *t, int pid);
+// A slot's entry, NULL out of range. Valid until the next call that learns
+// or makes a slot (the table grows); the strings stay until upmon_procs_free().
+const struct upmon_proc *upmon_procs_at(const struct upmon_procs *t, int slot);
+// `pid`'s newest entry; NULL only when memory is out.
+const struct upmon_proc *upmon_procs_get(struct upmon_procs *t, int pid);
+// Its name, "?" when unknown or memory is out.
+const char *upmon_procs_name(struct upmon_procs *t, int pid);
+void upmon_procs_free(struct upmon_procs *t);
+
 #ifdef __cplusplus
 }
 #endif

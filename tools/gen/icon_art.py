@@ -571,6 +571,18 @@ def confedit():
     return finish(shadow(im))
 
 
+def procmon():
+    # Process Monitor: a window of events, each row a class dot (File,
+    # Settings, Process) and its path, the window's bar the mockup's blue.
+    im, m = window(bar=(50, 90, 160))
+    d = D4(im)
+    for y, col, x1 in [(24, (47, 93, 156), 50), (32, (107, 75, 184), 44), (40, (44, 122, 61), 48),
+                       (47, (47, 93, 156), 40)]:
+        d.ellipse((11, y - 0.5, 14.5, y + 3), fill=col + (255,))
+        d.rounded_rectangle((18, y, x1, y + 2.4), radius=1.2, fill=(150, 162, 184, 255))
+    return finish(shadow(im))
+
+
 def bootmgr():
     im, m = window(bar=(72, 96, 160))
     d = D4(im)
@@ -1135,7 +1147,7 @@ ART = {
     "imgview": imgview, "player": player, "video": video, "settings": settings, "taskmgr": taskmgr,
     "mines": mines, "screenshot": screenshot, "about": about, "help": help_app, "browser": browser,
     "logview": logview, "crashreports": crashreports, "shapes": shapes, "fontdemo": fontdemo, "charmap": charmap, "hexview": hexview, "disks": disks, "win16": win16, "themeedit": themeedit, "paint": paint,
-    "uidemo": uidemo, "doom": doom, "devmgr": devmgr, "confedit": confedit, "bootmgr": bootmgr, "installer": installer,
+    "uidemo": uidemo, "doom": doom, "devmgr": devmgr, "confedit": confedit, "procmon": procmon, "bootmgr": bootmgr, "installer": installer,
     "sysupdate": sysupdate, "software": software, "diskmark": diskmark, "properties": properties,
     "folder": plain_folder, "file": plain_file, "drive": drive, "drive-ram": drive_ram,
     "drive-network": drive_network, "drive-usb": drive_usb, "drive-cd": drive_cd, "lock": lock,

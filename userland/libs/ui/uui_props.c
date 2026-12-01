@@ -2,11 +2,13 @@
 #include "ui/uui_props.h"
 #include <stdio.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 #include "ui/utheme.h"
 #include "ui/uui_widget.h"
 #include "ui/uui_primitives.h"
 #include "media/icon_cache.h"
+#include "base/uutf8.h"
 
 // The theme's when the app left it unset, looked up per paint
 // (ui/utheme.h's UUI_COLOR), so a theme switch reaches it.
@@ -20,6 +22,23 @@ static int hdr_h(void) { return lh() + pad(); }
 
 // --- building ----------------------------------------------------------------
 
+// The empty string a field holds when no allocation is wanted or one failed.
+static char g_none[1];
+
+static char *dup_str(const char *t) {
+    if (!t || !*t) return g_none;
+    char *d = strdup(t);
+    return d ? d : g_none;
+}
+
+static void drop_str(char *t) { if (t && t != g_none) free(t); }
+
+static void clear_all(struct uui_props *w) {
+    for (int i = 0; i < w->nrow; i++) { drop_str(w->row[i].key); drop_str(w->row[i].val); }
+    for (int i = 0; i < w->nsec; i++) { drop_str(w->sec[i].title); drop_str(w->sec[i].action); }
+    w->nsec = w->nrow = 0;
+}
+
 void uui_props_init(struct uui_props *w) {
     memset(w, 0, sizeof *w);
     w->laid_w = -1;
@@ -27,18 +46,41 @@ void uui_props_init(struct uui_props *w) {
     w->hot = w->armed = w->action = -1;
 }
 
+void uui_props_free(struct uui_props *w) {
+    clear_all(w);
+    free(w->sec);
+    free(w->row);
+    w->sec = 0;
+    w->row = 0;
+    w->sec_cap = w->row_cap = 0;
+}
+
 void uui_props_begin(struct uui_props *w, int keep_scroll) {
-    w->nsec = w->nrow = 0;
+    clear_all(w);
+    w->orphan = 0;
     w->laid_w = -1;
     w->hot = w->armed = -1;
     if (!keep_scroll) w->scroll = 0;
 }
 
+// Room for one more of `n` elements of `size` in *arr; 0 when memory is out.
+static int grow(void **arr, int *cap, int n, size_t size) {
+    if (n < *cap) return 1;
+    int want = *cap ? *cap * 2 : 8;
+    void *m = realloc(*arr, (size_t)want * size);
+    if (!m) return 0;
+    *arr = m;
+    *cap = want;
+    return 1;
+}
+
 int uui_props_section(struct uui_props *w, const char *title, int kind) {
-    if (w->nsec >= UUI_PROPS_SECTIONS) return -1;
+    if (!grow((void **)&w->sec, &w->sec_cap, w->nsec, sizeof *w->sec)) { w->orphan = 1; return -1; }
+    w->orphan = 0;
     struct uui_props_section *s = &w->sec[w->nsec];
     memset(s, 0, sizeof *s);
-    snprintf(s->title, sizeof s->title, "%s", title);
+    s->title = dup_str(title);
+    s->action = g_none;
     s->kind = kind;
     s->first = w->nrow;
     w->laid_w = -1;
@@ -47,17 +89,24 @@ int uui_props_section(struct uui_props *w, const char *title, int kind) {
 
 void uui_props_set_action(struct uui_props *w, int section, const char *link) {
     if (section < 0 || section >= w->nsec) return;
-    snprintf(w->sec[section].action, sizeof w->sec[section].action, "%s", link ? link : "");
+    drop_str(w->sec[section].action);
+    w->sec[section].action = dup_str(link);
 }
 
 void uui_props_row(struct uui_props *w, const char *key, const char *fmt, ...) {
-    if (!w->nsec || w->nrow >= UUI_PROPS_ROWS) return;
+    // A row before any section, or one a failed section would own, has no
+    // place on the page.
+    if (!w->nsec || w->orphan) return;
+    if (!grow((void **)&w->row, &w->row_cap, w->nrow, sizeof *w->row)) return;
     struct uui_props_row *r = &w->row[w->nrow++];
-    snprintf(r->key, sizeof r->key, "%s", key ? key : "");
+    r->key = dup_str(key);
+    r->lines = 1;
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(r->val, sizeof r->val, fmt, ap);
+    char *v = 0;
+    if (vasprintf(&v, fmt, ap) < 0) v = 0;
     va_end(ap);
+    r->val = v ? v : g_none;
     w->sec[w->nsec - 1].nrows++;
     w->laid_w = -1;
 }
@@ -97,13 +146,7 @@ static int key_w(const struct uui_props *w, int width) {
 // does not. Measured word by word, so a line costs a width per word.
 // Returns the line count (at most MAX_LINES).
 static int prefix_w(const char *text, int from, int to) {
-    char buf[UUI_PROPS_VALUE];
-    int n = to - from;
-    if (n <= 0) return 0;
-    if (n > (int)sizeof buf - 1) n = (int)sizeof buf - 1;
-    memcpy(buf, text + from, (size_t)n);
-    buf[n] = '\0';
-    return ugfx_text_width(buf);
+    return to > from ? ugfx_text_width_n(text + from, to - from) : 0;
 }
 
 static int wrap(const char *text, int width, int starts[MAX_LINES]) {
@@ -118,9 +161,17 @@ static int wrap(const char *text, int width, int starts[MAX_LINES]) {
             brk = k;
         }
         if (brk > at) { at = brk + 1; continue; }
-        // One word wider than the column: as much of it as fits.
-        int fit = at + 1;
-        while (fit < len && prefix_w(text, at, fit + 1) <= width) fit++;
+        // One word wider than the column: as many whole CHARACTERS as fit
+        // (UTF-8: a cut inside one draws two replacement glyphs).
+        int k, fit = at;
+        uutf8_decode(text + fit, len - fit, &k);
+        fit += k > 0 ? k : 1;
+        while (fit < len) {
+            uutf8_decode(text + fit, len - fit, &k);
+            int next = fit + (k > 0 ? k : 1);
+            if (prefix_w(text, at, next) > width) break;
+            fit = next;
+        }
         at = fit;
     }
     return n;
@@ -149,22 +200,22 @@ static void layout(const struct uui_props *cw, int width) {
             struct uui_props_row *r = &w->row[s->first + k];
             int st[MAX_LINES];
             int n = wrap(r->val, notice ? notice_text_w(width) : value_w(w, width, r), st);
-            w->lines[s->first + k] = (unsigned char)n;
+            r->lines = n;
             h += n * lh();
         }
-        w->sec_h[i] = h;
+        s->h = h;
     }
 }
 
 static int section_h(const struct uui_props *w, int i) {
     layout(w, w->w);
-    return w->sec_h[i];
+    return w->sec[i].h;
 }
 
 int uui_props_height(const struct uui_props *w, int width) {
     layout(w, width);
     int h = pad();
-    for (int i = 0; i < w->nsec; i++) h += w->sec_h[i];
+    for (int i = 0; i < w->nsec; i++) h += w->sec[i].h;
     if (width != w->w) ((struct uui_props *)w)->laid_w = -1;   // measured for a caller's width
     return h + pad();
 }
@@ -268,21 +319,37 @@ int uui_props_text(const struct uui_props *w, char *out, int cap) {
     return len;
 }
 
+char *uui_props_text_dup(const struct uui_props *w) {
+    size_t need = 1;
+    for (int i = 0; i < w->nsec; i++) {
+        const struct uui_props_section *s = &w->sec[i];
+        need += strlen(s->title) + 2;
+        for (int k = 0; k < s->nrows; k++) {
+            const struct uui_props_row *r = &w->row[s->first + k];
+            need += strlen(r->key) + strlen(r->val) + 6;
+        }
+    }
+    char *out = malloc(need);
+    if (out && uui_props_text(w, out, (int)need) < 0) { free(out); out = 0; }
+    return out;
+}
+
 // --- drawing -----------------------------------------------------------------
 
 static void draw_wrapped(struct ugfx_surface *s, int x, int y, int width, const char *text,
                          uint32_t fg, uint32_t bg) {
     int st[MAX_LINES];
     int n = wrap(text, width, st);   // only rows on screen get here
-    char buf[UUI_PROPS_VALUE];
     for (int l = 0; l < n; l++) {
-        int end = l + 1 < n ? st[l + 1] : (int)strlen(text);
-        int len = end - st[l];
-        memcpy(buf, text + st[l], (size_t)len);
-        buf[len] = '\0';
         // The last line keeps whatever is left, elided if it still runs over.
-        if (l + 1 == n) ugfx_draw_string_elided(s, x, y + l * lh(), width, text + st[l], fg, bg);
-        else ugfx_draw_string_clipped(s, x, y + l * lh(), width, buf, fg, bg);
+        if (l + 1 == n) { ugfx_draw_string_elided(s, x, y + l * lh(), width, text + st[l], fg, bg); break; }
+        int len = st[l + 1] - st[l];
+        char *line = malloc((size_t)len + 1);
+        if (!line) break;
+        memcpy(line, text + st[l], (size_t)len);
+        line[len] = '\0';
+        ugfx_draw_string_clipped(s, x, y + l * lh(), width, line, fg, bg);
+        free(line);
     }
 }
 
@@ -313,7 +380,7 @@ void uui_props_draw(struct ugfx_surface *s, const struct uui_props *w) {
             int ty = y + p, tx = bx + 2 * p + isz;
             for (int k = 0; k < sec->nrows; k++) {
                 draw_wrapped(s, tx, ty, notice_text_w(w->w), w->row[sec->first + k].val, t->text, fill);
-                ty += w->lines[sec->first + k] * lh();
+                ty += w->row[sec->first + k].lines * lh();
             }
             continue;
         }
@@ -337,7 +404,7 @@ void uui_props_draw(struct ugfx_surface *s, const struct uui_props *w) {
             if (r->key[0]) ugfx_draw_string_clipped(s, w->x + 2 * p, y, kw - p, r->key, t->outline, bg);
             if (y + lh() > w->y && y < w->y + w->h)
                 draw_wrapped(s, vx, y, value_w(w, w->w, r), r->val, t->text, bg);
-            y += w->lines[sec->first + k] * lh();
+            y += r->lines * lh();
         }
     }
     // Taller than the window: a slim thumb at the right edge says so.

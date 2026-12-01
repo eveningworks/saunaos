@@ -33,12 +33,12 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Storage](#storage) | 96 | 86 |
 | [The GUI](#the-gui) | 191 | 310 |
 | [Hardware](#hardware) | 132 | 211 |
-| [Tooling and docs](#tooling-and-docs) | 57 | 107 |
+| [Tooling and docs](#tooling-and-docs) | 57 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 44 | 21 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **614** | **1021** |
+| **Total** | **614** | **1022** |
 <!-- END at-a-glance -->
 
 
@@ -704,7 +704,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] w16: the hooks besides WH_CALLWNDPROC called -- WH_MSGFILTER, WH_KEYBOARD, WH_GETMESSAGE kept, never called
 - [ ] w16: count 3.1's HC_GETNEXT asks per event on real 3.11 -- modelled as two while a menu has the keyboard, from one hook
 - [ ] w16: Alt alone on a window with no menu bar -- 3.1 lit the control-menu box; w16 does nothing
-- [ ] GUI: selectable, copyable text in the read-only widgets -- `uui_markdown` and the labels have no selection (Help Viewer has)
+- [ ] GUI: selectable, copyable text in the read-only widgets -- `uui_markdown`, `uui_props`, the labels have none (Help Viewer has)
 - [ ] GUI: a drag after a double or triple click extends by words or lines (Windows, KDE) -- it keeps the selection as it is
 - [ ] w16: popup menus at a point -- TrackPopupMenu shows nothing and answers FALSE
 - [ ] w16: Help Viewer's rest -- bookmarks and annotations
@@ -1033,9 +1033,9 @@ split. One line per pair here; the site lists are in roadmap-details.
 - [ ] Live kernel memory inspection without halting, drgn's shape, over `remote.py` -- `docs/design/kdebug-design.md` stage 1
 - [ ] A hardware watchdog on the machines without a TCO v2: AMD's FCH (Linux `sp5100_tco`), Skylake and later (iTCO v4+), ACPI's WDAT
 - [ ] A service watchdog: init restarts a service that stops answering, not only one that exits -- systemd's `WatchdogSec=`
-- [ ] Process Monitor stage 3: the app -- class chips, the filter bar, the event table, a Properties pane
+- [ ] Process Monitor, later: a user stack per event, filters pushed to the kernel, captures saved and reopened -- procmon-design
 
-*23 done -- [roadmap-done.md](roadmap-done.md#crash-reporting--postmortem-debugging)*
+*24 done -- [roadmap-done.md](roadmap-done.md#crash-reporting--postmortem-debugging)*
 
 ### Programming on the machine
 

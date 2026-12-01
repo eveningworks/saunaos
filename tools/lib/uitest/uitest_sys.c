@@ -26,6 +26,7 @@
 #include "caltime.h"
 #include "win_proto.h"
 #include "query_abi.h"
+#include "pmon_abi.h"
 #include "uitest.h"
 #include "uitest_host.h"
 
@@ -161,8 +162,11 @@ int sys_chmod(const char *path, unsigned mode) { (void)path; (void)mode; return 
 // as on a kernel from before SYS_STATX.
 // SYS_QUERY's field ops, which a shared library makes through sys_call()
 // (base/usetting_tree.c), answered from uitest_fact()'s table below.
+static int64_t pmon_call(struct pmon_msg *m);
+
 int64_t sys_call(uint64_t num, uint64_t a1, uint64_t a2, uint64_t a3) {
     (void)a2; (void)a3;
+    if (num == SYS_PMON && a1) return pmon_call((struct pmon_msg *)(uintptr_t)a1);
     if (num != SYS_QUERY || !a1) return -38;
     struct query_msg *m = (struct query_msg *)(uintptr_t)a1;
     int rc;
@@ -699,4 +703,104 @@ int sys_setting(struct setting_msg *m) {
         g_errno = 38;   // ENOSYS
         return -1;
     }
+}
+
+// --- the monitor ring, as kernel/proc/pmon.c writes it ------------------------
+
+int uitest_pmon_busy;
+static struct pmon_ring_hdr *g_pmon;    // the running monitor's ring, or NULL
+static unsigned g_pmon_classes;
+
+static int64_t pmon_call(struct pmon_msg *m) {
+    switch (m->op) {
+    case PMON_START: {
+        if (uitest_pmon_busy || g_pmon) return -16;   // EBUSY
+        struct shm_obj *o = m->ring ? shm_find(m->ring) : NULL;
+        if (!o || o->bytes < 2 * 4096) return -22;
+        struct pmon_ring_hdr *h = o->mem;
+        if (h->magic != PMON_RING_MAGIC) return -22;
+        h->version = PMON_VERSION;
+        h->head = h->tail = h->events = h->dropped = 0;
+        h->size = o->bytes - 4096;
+        h->start_ns = g_now_ns;
+        g_pmon = h;
+        g_pmon_classes = m->classes;
+        return 0;
+    }
+    case PMON_CLASSES:
+        if (!g_pmon) return -3;   // ESRCH
+        g_pmon_classes = m->classes;
+        return 0;
+    case PMON_STOP:
+        g_pmon = NULL;
+        return 0;
+    default:
+        return -22;
+    }
+}
+
+int uitest_pmon_classes(void) { return g_pmon ? (int)g_pmon_classes : -1; }
+
+int uitest_pmon_put(int cls, int op, int tgid, long long result, unsigned long long dur_ns,
+                    const char *s0, const char *s1, unsigned long long d0) {
+    struct pmon_ring_hdr *h = g_pmon;
+    if (!h || !(g_pmon_classes & (1u << cls))) return 0;
+    size_t n0 = s0 ? strlen(s0) : 0, n1 = s1 ? strlen(s1) : 0;
+    size_t len = (sizeof(struct pmon_rec) + n0 + n1 + 7) & ~(size_t)7;
+    uint64_t head = h->head, tail = __atomic_load_n(&h->tail, __ATOMIC_ACQUIRE);
+    uint64_t in_page = head % 4096, pad = in_page + len > 4096 ? 4096 - in_page : 0;
+    if (head + pad + len - tail > h->size) { h->dropped++; return 0; }
+    uint8_t *data = (uint8_t *)h + 4096;
+    if (pad) {
+        struct pmon_rec *p = (struct pmon_rec *)(data + head % h->size);
+        memset(p, 0, 8);
+        p->len = (uint16_t)pad;
+        p->type = PMON_REC_PAD;
+        head += pad;
+    }
+    struct pmon_rec *r = (struct pmon_rec *)(data + head % h->size);
+    memset(r, 0, len);
+    r->len = (uint16_t)len;
+    r->type = PMON_REC_EVENT;
+    r->cls = (uint8_t)cls;
+    r->op = (uint16_t)op;
+    r->seq = h->events;
+    r->time_ns = g_now_ns;
+    r->dur_ns = dur_ns;
+    r->tgid = r->tid = tgid;
+    r->result = result;
+    r->d[0] = d0;
+    r->s0_len = (uint16_t)n0;
+    r->s1_len = (uint16_t)n1;
+    if (n0) memcpy(r + 1, s0, n0);
+    if (n1) memcpy((char *)(r + 1) + n0, s1, n1);
+    h->events++;
+    __atomic_store_n(&h->head, head + len, __ATOMIC_RELEASE);
+    return 1;
+}
+
+// --- who the program runs as ------------------------------------------------------
+
+int uitest_euid = -1;
+
+unsigned getuid(void);   // the host's: the harness runs as whoever ran it
+
+unsigned geteuid(void) { return uitest_euid >= 0 ? (unsigned)uitest_euid : getuid(); }
+
+// --- processes: one, which starts nothing ------------------------------------------
+
+void sys_spawn_opts_init(struct sys_spawn_opts *o) { memset(o, 0, sizeof *o); }
+int sys_spawn_opts(const char *path, const struct sys_spawn_opts *o) { (void)path; (void)o; return fail(-38); }
+int sys_waitpid(int pid, int *out_code) { (void)pid; (void)out_code; return fail(-10); }   // ECHILD
+
+// The names a decoder shows beside a failure, for the codes a case's events
+// carry (rt/sys.c has the whole table, which only the guest links).
+const char *sys_errname(int e) {
+    static const struct { int e; const char *n; } T[] = {
+        { 1, "EPERM" }, { 2, "ENOENT" }, { 5, "EIO" }, { 9, "EBADF" }, { 12, "ENOMEM" }, { 13, "EACCES" },
+        { 16, "EBUSY" }, { 17, "EEXIST" }, { 20, "ENOTDIR" }, { 21, "EISDIR" }, { 22, "EINVAL" },
+        { 28, "ENOSPC" }, { 38, "ENOSYS" },
+    };
+    for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) if (T[i].e == e) return T[i].n;
+    return 0;
 }
