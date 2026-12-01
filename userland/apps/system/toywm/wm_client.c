@@ -2178,6 +2178,7 @@ int wm_client_handle_event(const struct win_event *ev) {
         // unconditional rather than damage-limited.
         ugfx_font_init();
         wm_render_reset();
+        wm_fonts_prepare();
         wm_logf("wm: font changed -- %dx%d cell\n", ugfx_char_w(), ugfx_char_h());
         // And every client's, which the kernel told only this process.
         broadcast_state(WIN_EV_FONT, 0, 0, WM_PEND_FONT);

@@ -931,36 +931,78 @@ int ugfx_font_load(const char *path, int px, int bold,
 // Falls back to the session's bold weight when the file will not load.
 struct sized_bold { struct ugfx_font f; void *arena; int px, ok; };
 
-static const struct ugfx_font *bold_at(struct sized_bold *s, int px) {
+#define SIZED_BOLD_PATH "/usr/share/fonts/liberation-sans-bold.ttf"
+enum { SIZED_DISPLAY, SIZED_HERO, SIZED_CAPTION, SIZED_COUNT };
+static struct sized_bold g_sized[SIZED_COUNT];
+static unsigned g_sized_inline, g_sized_installed;
+
+// Each size from the SESSION's line height, never the current font's:
+// asked while one of these is selected, ugfx_char_h() would scale the scale.
+static int sized_px(int which, int line_h) {
+    int px;
+    switch (which) {
+    case SIZED_DISPLAY: px = line_h * 2;     return px < 16 ? 16 : px;
+    case SIZED_HERO:    px = line_h * 4;     return px < 32 ? 32 : px > UGFX_FONT_PX_MAX ? UGFX_FONT_PX_MAX : px;
+    default:            px = line_h * 2 / 3; return px < 9 ? 9 : px;
+    }
+}
+
+// Rasterizes into `s`, which holds nothing yet. Touches no ugfx state.
+static void sized_load(struct sized_bold *s, int px) {
+    s->px = px;
+    unsigned long need = ugfx_font_arena_size(px);
+    s->arena = malloc(need);
+    s->ok = s->arena && ugfx_font_load(SIZED_BOLD_PATH, px, 0, &s->f, s->arena, need);
+}
+
+static const struct ugfx_font *bold_at(int which) {
+    struct sized_bold *s = &g_sized[which];
+    int px = sized_px(which, ugfx_font_session(UGFX_FONT_REGULAR)->line_h);
     if (px != s->px) {
-        s->px = px;
         free(s->arena);
-        unsigned long need = ugfx_font_arena_size(px);
-        s->arena = malloc(need);
-        s->ok = s->arena && ugfx_font_load("/usr/share/fonts/liberation-sans-bold.ttf",
-                                           px, 0, &s->f, s->arena, need);
+        sized_load(s, px);
+        g_sized_inline++;
     }
     return s->ok ? &s->f : ugfx_font_session(UGFX_FONT_BOLD);
 }
 
-// Sizes are taken from the SESSION font, never the current one: asked
-// while one of these is selected, ugfx_char_h() would scale the scale.
-const struct ugfx_font *ugfx_font_display(void) {
-    static struct sized_bold s;
-    int px = ugfx_font_session(UGFX_FONT_REGULAR)->line_h * 2;
-    return bold_at(&s, px < 16 ? 16 : px);
+const struct ugfx_font *ugfx_font_display(void) { return bold_at(SIZED_DISPLAY); }
+const struct ugfx_font *ugfx_font_hero(void)    { return bold_at(SIZED_HERO); }
+const struct ugfx_font *ugfx_font_caption(void) { return bold_at(SIZED_CAPTION); }
+
+struct ugfx_sized_fonts { int line_h; struct sized_bold s[SIZED_COUNT]; };
+
+int ugfx_font_sized_line(void) { return ugfx_font_session(UGFX_FONT_REGULAR)->line_h; }
+
+struct ugfx_sized_fonts *ugfx_font_sized_build(int line_h) {
+    struct ugfx_sized_fonts *set = calloc(1, sizeof *set);
+    if (!set) return 0;
+    set->line_h = line_h;
+    for (int i = 0; i < SIZED_COUNT; i++) sized_load(&set->s[i], sized_px(i, line_h));
+    return set;
 }
 
-const struct ugfx_font *ugfx_font_hero(void) {
-    static struct sized_bold s;
-    int px = ugfx_font_session(UGFX_FONT_REGULAR)->line_h * 4;
-    return bold_at(&s, px < 32 ? 32 : px > UGFX_FONT_PX_MAX ? UGFX_FONT_PX_MAX : px);
+void ugfx_font_sized_install(struct ugfx_sized_fonts *set) {
+    if (!set) return;
+    // Built for a height the session has since left, or a size already
+    // made on demand meanwhile: dropped, and the slot keeps what it has.
+    int current = set->line_h == ugfx_font_sized_line();
+    for (int i = 0; i < SIZED_COUNT; i++) {
+        struct sized_bold *have = &g_sized[i], *got = &set->s[i];
+        if (current && (got->px != have->px || (got->ok && !have->ok))) {
+            free(have->arena);
+            *have = *got;
+            got->arena = 0;
+            g_sized_installed++;
+        }
+        free(got->arena);
+    }
+    free(set);
 }
 
-const struct ugfx_font *ugfx_font_caption(void) {
-    static struct sized_bold s;
-    int px = ugfx_font_session(UGFX_FONT_REGULAR)->line_h * 2 / 3;
-    return bold_at(&s, px < 9 ? 9 : px);
+void ugfx_font_sized_stats(unsigned *inline_built, unsigned *installed) {
+    if (inline_built) *inline_built = g_sized_inline;
+    if (installed) *installed = g_sized_installed;
 }
 
 // The character a value kerns as: a cluster's first (its letter), a tagged

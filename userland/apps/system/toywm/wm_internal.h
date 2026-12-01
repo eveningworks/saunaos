@@ -1018,4 +1018,8 @@ void wm_iowatch_start(void);
 int wm_iowatch_on(void);
 int wmwd_trace(int on);    // `gui frameio trace on|off`: log each phase's calls; the state now
 
+// THE SIZED BOLD FACES (ugfx_font_hero() and its siblings) built on the
+// worker and installed between frames -- at start-up and after a font change.
+void wm_fonts_prepare(void);
+
 #endif

@@ -771,7 +771,9 @@ gui frameio [trace on|off]
                          what the WM's own thread read -- config files, icon
                          decodes, and fs_calls: EVERY filesystem call (the
                          kernel's io watch, PR_SET_IOWATCH) -- refreshes, the
-                         worker's queue, the wallpaper. `trace on` logs each
+                         worker's queue, the wallpaper, and the sized bold
+                         faces a draw rasterized itself (fonts_inline) or the
+                         worker built (fonts_installed). `trace on` logs each
                          frame phase's calls and has dmesg's `iowatch:` lines
                          name every one
 gui pingtimeout [<ticks>] not-responding timeout -- a TEST LEVER, see below

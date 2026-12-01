@@ -53,7 +53,9 @@
 #include "base/uworker.h" // mlockall on the worker
 #include "media/icon_cache.h" // icon_cache_defer()
 #include <sys/mman.h>     // mlockall
+#include <stdlib.h>
 #include "apps/system/toywm/wm_log.h"
+#include "wm_login.h"     // wm_login_prepare()
 
 // 150 ms: comfortably above any ordinary frame (a full 1280x720 repaint
 // measures well under a millisecond) and far below the multi-second
@@ -156,8 +158,41 @@ static void lock_run(struct uworker_job *j) {
 }
 static struct uworker_job g_lock_job = { lock_run, 0, 0 };
 
+// THE SIZED BOLD FACES (ugfx_font_hero() and its siblings), rasterized on
+// the worker -- frame prep too: each is a whole face read from its .ttf,
+// which the lock screen's clock did inside its first frame. From start-up
+// and again after a font change; one build in flight at a time.
+struct fonts_job { int line; struct ugfx_sized_fonts *set; };
+static int g_fonts_busy, g_fonts_again;
+
+static void fonts_run(void *ctx) {
+    struct fonts_job *j = ctx;
+    j->set = ugfx_font_sized_build(j->line);
+}
+
+static void fonts_done(void *ctx) {
+    struct fonts_job *j = ctx;
+    ugfx_font_sized_install(j->set);
+    free(j);
+    g_fonts_busy = 0;
+    if (g_fonts_again) {
+        g_fonts_again = 0;
+        wm_fonts_prepare();
+    }
+}
+
+void wm_fonts_prepare(void) {
+    if (g_fonts_busy) { g_fonts_again = 1; return; }
+    struct fonts_job *j = calloc(1, sizeof *j);
+    if (!j) return;
+    j->line = ugfx_font_sized_line();
+    if (!uworker_call(fonts_run, fonts_done, j)) { free(j); return; }
+    g_fonts_busy = 1;
+}
+
 void wm_iowatch_start(void) {
     uworker_submit(&g_lock_job);
+    wm_login_prepare();
     // From here the frame reads config from the cache alone; the worker's
     // refresh keeps it fresh (wm_watch.c, base/uconf.h).
     uconf_trust_cache(1);

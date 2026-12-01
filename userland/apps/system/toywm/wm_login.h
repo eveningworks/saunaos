@@ -15,6 +15,13 @@
 extern int wm_login_open;
 
 void wm_login_show(int mode);
+// THE SESSION'S OWN ACCOUNT -- its name, full name and whether it has a
+// password -- looked up on the worker, so a lock never reads /etc/passwd
+// or asks privd on the frame. At start, and again whenever the screen
+// goes dark or the saver starts, so a lock on return uses a fresh answer.
+void wm_login_prepare(void);
+// Whether the session's account has a password: 1, 0, or -1 not known yet.
+int  wm_login_self_has_password(void);
 // Each frame: the sign-in's answer from its worker, and the clock.
 void wm_login_poll(void);
 

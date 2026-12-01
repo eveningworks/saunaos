@@ -25,7 +25,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 
 | Area | Open | Done |
 |---|---:|---:|
-| [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 98 |
+| [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 99 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 23 | 54 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
@@ -38,7 +38,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **638** | **1026** |
+| **Total** | **638** | **1027** |
 <!-- END at-a-glance -->
 
 
@@ -66,9 +66,9 @@ and job control is what a terminal on that TTY makes possible.
 
 - [ ] fs_generation_of with no kernel lock -- an MPSAFE row, now that its walk takes no mount lock
 - [ ] w16's launch request starts its program off the WM's frame
-- [ ] The first screen-on after boot renders ~100 ms with ~50 filesystem calls on the frame -- which calls is not established
+- [ ] The lock screen blurs the wallpaper on the frame at every lock -- ~50 ms on the ASUS
 
-*17 done -- [roadmap-done.md](roadmap-done.md#scheduler-blocking-priorities-classes)*
+*18 done -- [roadmap-done.md](roadmap-done.md#scheduler-blocking-priorities-classes)*
 
 ### Signals & process control
 **Needs:** nothing -- every stage of `docs/design/signals-design.md` is BUILT.

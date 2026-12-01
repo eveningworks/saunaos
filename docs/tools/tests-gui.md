@@ -1876,6 +1876,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Recycle Bin hidden and shown by its setting, the Start menu opened and
   closed -- each shown to have happened -- and NO filesystem call through
   all of it. Red with the frame not trusting the config cache: 2394 calls.
+  **First, the lock**: Super+L's lock screen and a screensaver's end make
+  no call, `gui frameio`'s `fonts_installed` shows the worker built the
+  sized faces, and `fonts_inline` does not move -- the hero clock face was
+  not rasterized by the lock's draw. Red with the start-time
+  prepares removed: 17 calls and a face rasterized by the draw.
   A red names its calls: `gui frameio trace on`, then dmesg's `iowatch:`
   lines. In `gui_regress.py`; ~2 minutes.
 - **`settings_gallery_test.py`** -- System Settings' cursor theme

@@ -31,6 +31,7 @@
 #include "base/upriv.h"
 #include "base/usetting.h"
 #include "base/uusers.h"
+#include "base/uworker.h"
 #include "ui/uui_caret.h"
 #include "ui/uui_textbox.h"
 #include "ui/uui_widget.h"
@@ -114,11 +115,74 @@ static void set_account(const char *name, const char *real) {
     if (comma) *comma = '\0';
 }
 
+// --- the session's own account, looked up on the worker --------------------
+
+struct self_job { char *name, *real; int has_pw; };
+static char *g_self_name, *g_self_real;
+static int g_self_has_pw = -1;
+static int g_self_busy, g_self_again;
+
+static void self_run(void *ctx) {
+    struct self_job *j = ctx;
+    struct passwd pw, *res = 0;
+    char *buf = 0;
+    for (size_t cap = 512; ; cap *= 2) {   // getpwuid_r() answers ERANGE for a short buffer
+        char *nb = realloc(buf, cap);
+        if (!nb) break;
+        buf = nb;
+        if (getpwuid_r(getuid(), &pw, buf, cap, &res) != ERANGE) break;
+    }
+    j->has_pw = -1;
+    if (res) {
+        j->name = strdup(res->pw_name);
+        j->real = strdup(res->pw_gecos ? res->pw_gecos : "");
+        if (j->name) j->has_pw = upriv_has_password(j->name);
+    }
+    free(buf);
+}
+
+static void self_done(void *ctx) {
+    struct self_job *j = ctx;
+    if (j->name && j->real) {
+        free(g_self_name);
+        free(g_self_real);
+        g_self_name = j->name;
+        g_self_real = j->real;
+        g_self_has_pw = j->has_pw;
+    } else {
+        free(j->name);
+        free(j->real);
+    }
+    free(j);
+    g_self_busy = 0;
+    if (g_self_again) {
+        g_self_again = 0;
+        wm_login_prepare();
+    }
+}
+
+void wm_login_prepare(void) {
+    if (wm_greeter) return;   // the greeter locks nobody's session
+    if (g_self_busy) { g_self_again = 1; return; }
+    struct self_job *j = calloc(1, sizeof *j);
+    if (!j) return;
+    if (!uworker_call(self_run, self_done, j)) { free(j); return; }
+    g_self_busy = 1;
+}
+
+// Not known while a lookup is in flight: the last one may predate a
+// password set since, and a lock skipped on that would be the stale answer.
+int wm_login_self_has_password(void) { return g_self_name && !g_self_busy ? g_self_has_pw : -1; }
+
 // The account the screen is for: when locking, our own; in the greeter,
 // the person who signed in last, else the first in /etc/passwd.
 static void pick_account(void) {
     people_free();
-    if (g_mode == WM_LOGIN_LOCK) {
+    if (g_mode == WM_LOGIN_LOCK && g_self_name) {
+        set_account(g_self_name, g_self_real);
+        return;
+    }
+    if (g_mode == WM_LOGIN_LOCK) {   // asked before the worker answered: read it here
         struct passwd *pw = getpwuid(getuid());
         set_account(pw ? pw->pw_name : "", pw ? pw->pw_gecos : "");
         return;
@@ -227,6 +291,7 @@ static void answered(void) {
             wm_logf("login: unlocked\n");
             wm_login_open = 0;
             uinitctl_lock(0);
+            wm_login_prepare();   // a name changed meanwhile shows at the next lock
         } else {
             // init stops this compositor and starts the session's.
             wm_logf("login: %s signed in\n", g_account);

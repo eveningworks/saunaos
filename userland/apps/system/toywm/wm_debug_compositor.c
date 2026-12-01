@@ -430,11 +430,15 @@ int run_frameio(struct dbg_out *o, char *p) {
     // every filesystem call however it was made; -1 before it is on.
     struct proc_info pi;
     long fs = sys_proc_info(PROC_INFO_SELF, &pi) == 0 && wm_iowatch_on() ? (long)pi.iowatch_hits : -1;
+    // fonts_inline: sized bold faces a draw rasterized itself; fonts_installed: built on the worker.
+    unsigned fonts_inline, fonts_installed;
+    ugfx_font_sized_stats(&fonts_inline, &fonts_installed);
     dbg_out_printf(o, "{\"conf_reads\":%llu,\"icon_decodes\":%lu,\"refreshes\":%lu,"
                    "\"refresh_read\":%d,\"conf_cached\":%d,\"pending\":%d,\"wallpaper\":\"%s\","
-                   "\"fs_calls\":%ld}\r\n",
+                   "\"fs_calls\":%ld,\"fonts_inline\":%u,\"fonts_installed\":%u}\r\n",
                    uconf_thread_reads(), icon_cache_inline_decodes(), refreshes, last,
-                   uconf_cache_slots(), uworker_pending(), desktop_wallpaper_shown(), fs);
+                   uconf_cache_slots(), uworker_pending(), desktop_wallpaper_shown(), fs,
+                   fonts_inline, fonts_installed);
     return 1;
 }
 

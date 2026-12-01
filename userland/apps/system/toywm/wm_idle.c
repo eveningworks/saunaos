@@ -63,13 +63,15 @@ static void adopt_settings(void) {
 }
 
 // desktop.lock_on_resume, and only for an account that HAS a password: a
-// lock that opens on an empty Enter protects nothing. privd answers the
-// question at once (UPRIV_PROBE); asked only when a saver or a dark
-// screen is ended, never per frame.
+// lock that opens on an empty Enter protects nothing. The worker asked
+// privd (UPRIV_PROBE) when the screen went dark or the saver started
+// (wm_login_prepare()); only an answer not in yet is asked here.
 static int lock_on_resume(void) {
     if (wm_greeter || wm_login_open) return 0;
     char v[8] = "";
     if (uconf_get_layered(DESKTOP_CONF, "lock_on_resume", v, sizeof v) && !strcmp(v, "off")) return 0;
+    int has = wm_login_self_has_password();
+    if (has >= 0) return has;
     struct passwd *pw = getpwuid(getuid());
     if (!pw) return 0;
     return upriv_has_password(pw->pw_name) == 1;
@@ -115,6 +117,7 @@ static void start_saver(void) {
     g_saver_starting = 1;
     g_saver_cancel = 0;
     wm_spawn(path, 0, saver_started, 0);
+    wm_login_prepare();
 }
 
 static void saver_started(int pid, void *ctx) {
@@ -186,6 +189,7 @@ static int screen_off_now(void) {
     }
     g_screen_off = 1;
     wm_logf("wm: screen off\n");
+    wm_login_prepare();
     return 1;
 }
 

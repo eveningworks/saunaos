@@ -3648,6 +3648,13 @@ suite red rather than stalling a desktop on a busy disk. What to use:
   fresh; a file the cache cannot hold is read on the worker;
 - an icon: `icon_get()` as before -- a new one draws the caller's letter
   tile and lands a frame later;
+- a sized bold face (`ugfx_font_display()`, `_hero()`, `_caption()`): as
+  before -- each is a whole face rasterized from its `.ttf` on first use,
+  so the WM builds all three on the worker (`wm_fonts_prepare()`, at start
+  and after a font change); a NEW sized face joins
+  `ugfx_font_sized_build()`, or its first draw reads the file on the frame;
+- the session's own account (a lock, a name shown): `wm_login_prepare()`'s
+  answer, never `getpwuid()` on the frame;
 - anything else (a listing, a stat, a small file written, a decode):
   `uworker_call(run, done, ctx)` (`base/uworker.h`), or a job of your own
   with `uworker_submit()`/`uworker_take()`.

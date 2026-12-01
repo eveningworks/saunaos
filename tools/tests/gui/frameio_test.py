@@ -25,6 +25,10 @@ library's read, a spawn, a page fault. It must stay where it was across an
 app launched, dragged and closed, a desktop file come and gone, a setting
 flipped and back, and the Start menu.
 
+THE FIRST LOCK, before anything else locks this WM: Super+L's lock screen
+and a screensaver's end make no filesystem call either, and the lock
+screen's hero clock face was built on the worker, not by the draw.
+
 Usage (the VM must already be up):
 
     python3 tools/lib/vm.py start
@@ -32,7 +36,7 @@ Usage (the VM must already be up):
     python3 tools/lib/vm.py stop
 """
 
-RUNNER = {"name": "frameio", "covers": "no filesystem call on the WM's thread: config, icons, wallpaper, launches, the desktop folder"}
+RUNNER = {"name": "frameio", "covers": "no filesystem call on the WM's thread: config, icons, wallpaper, launches, the desktop folder, the first lock"}
 
 import argparse
 import os
@@ -161,6 +165,63 @@ def watch_tour_check(dbg):
           f"`iowatch:` lines name them")
 
 
+def login_state(dbg):
+    try:
+        return dbg.json("gui login") or {}
+    except (ValueError, OSError):
+        return {}
+
+
+def lock_check(dbg):
+    """THE FIRST LOCK reads nothing on the WM's thread. Its account came from
+    /etc/passwd and privd on the frame, and its hero-size clock face was
+    rasterized there from the .ttf on first use -- the first screen-on's slow
+    frame on the ASUS. Both are the worker's now (wm_login_prepare(),
+    wm_fonts_prepare()). A face already made would pass by itself, so the
+    counters must also show the worker built them and the lock's draw did not."""
+    dbg.settle()
+    f0 = frameio(dbg)
+    if not check("the io watch is on for the WM's thread", f0.get("fs_calls", -1) >= 0, str(f0)):
+        return
+    check("the sized bold faces were built on the worker", f0.get("fonts_installed", 0) >= 1, str(f0))
+    dbg.key("0x6c", mods="super")
+    locked = wait_for(lambda: login_state(dbg).get("open") and login_state(dbg).get("mode") == "lock")
+    if not check("lock: Super+L shows the lock screen", locked, str(login_state(dbg))[:160]):
+        return
+    dbg.settle()
+    f1 = frameio(dbg)
+    check("...drawn with no face rasterized by the draw", f1["fonts_inline"] == f0["fonts_inline"],
+          f"{f1['fonts_inline'] - f0['fonts_inline']} built inline")
+    check("...and no filesystem call on the WM's thread", f1["fs_calls"] == f0["fs_calls"],
+          f"{f1['fs_calls'] - f0['fs_calls']} call(s) -- `gui frameio trace on` and dmesg name them")
+    dbg.key("0x0a")   # the account has no password here: an empty Enter unlocks
+    if not check("lock: ...and an empty Enter unlocks", wait_for(lambda: not login_state(dbg).get("open")),
+                 str(login_state(dbg))[:160]):
+        return   # every later check would be typing into the lock screen
+
+    # The saver's end asks lock_on_resume() whether the account has a
+    # password: answered by the worker when the saver started.
+    dbg.send("sh config set desktop.screensaver.idle 10")   # the harness boots with none
+    try:
+        if not check("saver: configured", wait_for(lambda: (dbg.json("gui idle") or {}).get("minutes", 0) > 0)):
+            return
+        dbg.send("gui idle start")
+        if not check("saver: it starts", wait_for(lambda: (dbg.json("gui idle") or {}).get("pid", 0) > 0)):
+            return
+        dbg.settle()
+        f2 = frameio(dbg)
+        dbg.key(ord("a"))
+        check("saver: ...and a key ends it", wait_for(lambda: (dbg.json("gui idle") or {}).get("pid", 1) == 0))
+        dbg.settle()
+        f3 = frameio(dbg)
+        check("...with no filesystem call on the WM's thread as it decides whether to lock",
+              f3["fs_calls"] == f2["fs_calls"], f"{f3['fs_calls'] - f2['fs_calls']} call(s)")
+        check("...and no lock: the account has no password", not login_state(dbg).get("open"),
+              str(login_state(dbg))[:160])
+    finally:
+        dbg.send("sh config set desktop.screensaver.idle 0")
+
+
 def wallpaper_check(dbg):
     first = frameio(dbg)["wallpaper"]
     other = "dusk" if first != "dusk" else "slate"
@@ -221,6 +282,7 @@ def main():
     f = frameio(dbg)
     if not check("`gui frameio` answers", "conf_reads" in f, str(f)[:200]):
         return _res.finish("frameio_test")
+    lock_check(dbg)
     settings_check(dbg)
     icons_check(dbg)
     wallpaper_check(dbg)

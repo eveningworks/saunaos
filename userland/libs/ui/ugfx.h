@@ -504,6 +504,21 @@ const struct ugfx_font *ugfx_font_hero(void);
 // re-rasterized when the session's height changes, never NULL.
 const struct ugfx_font *ugfx_font_caption(void);
 
+// THE THREE SIZES ABOVE, BUILT AHEAD OF THEIR FIRST DRAW. Each is a whole
+// face read and rasterized from the .ttf, a long frame on a slow CPU, so a
+// loop that owes frames builds them on a worker:
+//   line = ugfx_font_sized_line();            // the drawing thread
+//   set  = ugfx_font_sized_build(line);       // ANY thread: no ugfx state
+//   ugfx_font_sized_install(set);             // the drawing thread, between draws
+// Install takes `set` (NULL is fine) and keeps only what still fits the
+// session's height; again after a font change. Stats count the faces
+// rasterized on demand by a draw, and those installed.
+struct ugfx_sized_fonts;
+int ugfx_font_sized_line(void);
+struct ugfx_sized_fonts *ugfx_font_sized_build(int line_h);
+void ugfx_font_sized_install(struct ugfx_sized_fonts *set);
+void ugfx_font_sized_stats(unsigned *inline_built, unsigned *installed);
+
 // Bytes ugfx_font_load() needs at `px`. Sized for the worst case at
 // that size, so a caller can allocate before knowing which face it will
 // get -- a face whose glyphs turn out narrower simply uses less.

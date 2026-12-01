@@ -1396,6 +1396,7 @@ void wm_run(void) {
         sys_eprint("wm: cannot enter GUI mode -- the server refused the font\n");
         return;
     }
+    wm_fonts_prepare();   // the sized faces on the worker, ahead of the first lock
 
     screen_w = g_wm_screen.back.w;
     screen_h = g_wm_screen.back.h;
@@ -1714,6 +1715,7 @@ void wm_run(void) {
             // draws is derived from the cell FRESH each frame, so one
             // unconditional repaint is the whole of it.
             wm_render_reset();
+            wm_fonts_prepare();
             // A SCALE CHANGE reaches no client any other way: it is a
             // ring-3 setting, so the kernel sends no WIN_EV_FONT for it.
             // Sent now, after fontd has published at the new size.
