@@ -1,5 +1,7 @@
 # A kernel debugger
 
+**Status: Partly built**
+
 A staged plan, in the shape `docs/design/fslock-design.md` and
 `docs/design/smp-design.md` use. It answers one question: **how does a real
 `gdb` stop a SaunaOS machine that no emulator is standing behind, set a

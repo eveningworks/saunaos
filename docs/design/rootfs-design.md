@@ -1,6 +1,8 @@
 # The root filesystem: a partitioned drive, or RAM
 
-**Status: BUILT (stages 1-4), 2026-08-25.** Stage 5 -- the live CD
+**Status: Built**
+
+**BUILT (stages 1-4), 2026-08-25.** Stage 5 -- the live CD
 unpacking into ramfs -- is deliberately not done; see below. What
 follows is the design as it was written, with a "what actually shipped"
 section at the end recording where the build disagreed with it.

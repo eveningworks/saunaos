@@ -1,5 +1,7 @@
 # Themes
 
+**Status: Built**
+
 A THEME is one file that sets every colour the desktop draws with, the
 look of the window frame, and a handful of the settings that make up a
 desktop's appearance. Picked in System Settings > Appearance, made or

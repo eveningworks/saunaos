@@ -1,6 +1,8 @@
 # Users and privilege: who a process is, and what that lets it do
 
-**Status: stages A, B and C BUILT (2026-11-24); stage D's plan decided 2026-11-25, D1 BUILT 2026-11-25, D2 (D2a, D2b, D2c below) BUILT 2026-11-25, D3a (several people, the login screen's list) BUILT 2026-11-26, D3b1 (the machine's settings root's, asked through privd) BUILT 2026-11-26, D3b2a (`/etc` and `/var/lib` root's, the desktop's writes there routed), D3b2b (a Standard account's change signed by an administrator in the prompt) and D3c (the kernel's person's settings applied at sign-in, `fontd` per session) BUILT 2026-11-27.** The maintainer
+**Status: Built**
+
+**Stages A, B and C BUILT (2026-11-24); stage D's plan decided 2026-11-25, D1 BUILT 2026-11-25, D2 (D2a, D2b, D2c below) BUILT 2026-11-25, D3a (several people, the login screen's list) BUILT 2026-11-26, D3b1 (the machine's settings root's, asked through privd) BUILT 2026-11-26, D3b2a (`/etc` and `/var/lib` root's, the desktop's writes there routed), D3b2b (a Standard account's change signed by an administrator in the prompt) and D3c (the kernel's person's settings applied at sign-in, `fontd` per session) BUILT 2026-11-27.** The maintainer
 picked the shape on 2026-11-23: four stages, stage A first, a ROOT
 BROKER for elevation (no setuid bits), ONE user account before several.
 Roadmap: "Multi-user & file permissions".

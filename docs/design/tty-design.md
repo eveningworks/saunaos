@@ -1,5 +1,7 @@
 # A TTY layer, pseudo-terminals, and one implementation of `Ctrl-C`
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/signals-design.md` and
 `docs/design/query-design.md` used. It answers the question that document left
 open: **`Ctrl-C` works on the physical console and does nothing in the

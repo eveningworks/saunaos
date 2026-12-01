@@ -1,5 +1,7 @@
 # A write-back page cache, and the `fsync()` that makes it safe
 
+**Status: Partly built**
+
 A staged plan, in the shape `docs/design/signals-design.md` and
 `docs/design/init-design.md` used. It answers the question the storage
 measurements of 2026-09-04 left open: **SaunaOS pays for durability on

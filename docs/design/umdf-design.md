@@ -1,5 +1,7 @@
 # A driver in ring 3
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/winserver-ring3-design.md` used. It
 answers "what would it take to run a device driver as a process here,
 what does that actually buy, and which driver goes first?"

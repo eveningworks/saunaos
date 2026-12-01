@@ -1,5 +1,7 @@
 # Process isolation
 
+**Status: Built**
+
 > **Note on milestone numbers:** this document predates the current
 > `docs/roadmap/roadmap.md` numbering and every "Milestone N" below refers to
 > the original pre-v0.1.0 scheme recorded in the git history.

@@ -1,5 +1,7 @@
 # The WM in ring 3 -- finishing Milestone 41
 
+**Status: Built**
+
 **READ THIS AS A RECORD OF A FINISHED MILESTONE, not as a description of
 the code.** Two things it describes at length were deleted afterwards:
 the ring-0 presentation layer it registers through (`struct

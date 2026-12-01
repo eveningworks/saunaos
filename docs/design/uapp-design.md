@@ -1,9 +1,13 @@
 # uapp design -- an app model for ring-3 GUI clients
 
-**Status: DESIGN, not implemented.** Written the way
-`docs/design/tfs3-design.md` was: decide the shape and the arguments first,
-build it in named stages afterwards. Nothing in `userland/` implements
-any of this yet.
+**Status: Built**
+
+Written before any code, the way `docs/design/tfs3-design.md` was:
+decide the shape and the arguments first, build it in named stages
+afterwards. **The app model is BUILT** -- `userland/libs/ui/uapp.h`, which
+every ring-3 GUI program runs on; where the API that was built departs
+from the sketches below, the section says so ("What a small app looks
+like"), and `docs/guides/gui-app-tutorial.md` walks through the real thing.
 
 **Naming, settled since this was written:** the protocol is **TWP**
 (Toy Window Protocol), the server implementing it is **TWS**, and the

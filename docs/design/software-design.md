@@ -1,5 +1,7 @@
 # Software: optional components in the update stream, and an app to choose them
 
+**Status: Built**
+
 STAGES 1-5 BUILT (2026-11-09), and the installer's Software step after
 them; "What was built" at the end says where it departed from this plan. The picks this follows are the maintainer's, made
 on the Design canvas (store cards S1 with S2's list and details as a

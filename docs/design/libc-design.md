@@ -1,5 +1,7 @@
 # tolibc -- a real C library for SaunaOS
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/init-design.md` and
 `docs/design/signals-design.md` used. It answers the question
 `docs/roadmap/roadmap.md` has carried since Phase 4 was written -- **what is

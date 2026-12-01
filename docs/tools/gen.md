@@ -38,6 +38,12 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   named prerequisite and `.PRECIOUS` or make deletes it as an
   intermediate, and `kernel/arch/x86_64/linker.ld`'s `.krelocs` must stay after `.data`.
   See `docs/decisions.md`.
+- **`gen_design_index.py`** -- writes `docs/design/README.md`, the
+  design docs grouped by the `**Status: Planned | Partly built | Built |
+  Superseded**` line each opens with (right under its title; the doc's
+  own prose and stage headings say which stages). `check_docs.py` runs
+  `--check`: a stale index or a doc without a valid line fails. Python's
+  PEP 0, generated from each PEP's Status header, is the shape.
 - **`gen_roadmap.py`** -- keeps `docs/roadmap/roadmap.md` to the work NOT yet
   built. `--write` moves every ticked (`- [x]`) item to
   `docs/roadmap/roadmap-done.md` under the same `##`/`###` headings, moves the

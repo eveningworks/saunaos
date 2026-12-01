@@ -1,6 +1,8 @@
 # Window files: a window's widgets declared in a `.ui` file
 
-**Status: stages 1, 4a and 5 BUILT, and 4b's menus, `menubar`,
+**Status: Partly built**
+
+**Stages 1, 4a and 5 BUILT, and 4b's menus, `menubar`,
 `segmented` and controls in a toolbar** -- the language
 (`userland/libs/base/udecl.h`), the builder
 (`userland/libs/ui/uui_builder.h`), seven programs' windows on it --

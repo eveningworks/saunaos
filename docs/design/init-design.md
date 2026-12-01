@@ -1,5 +1,7 @@
 # init, a process tree, and the shell in ring 3
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/wm-ring3-design.md` used for moving
 the window manager: what exists today (measured, not remembered), what
 is genuinely missing, and an order to build it in where each stage is

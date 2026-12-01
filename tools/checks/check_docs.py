@@ -386,6 +386,19 @@ def check_next_up_is_current(problems):
                         "tools/gen/gen_next_up.py --write")
 
 
+def check_design_index_is_current(problems):
+    """Every design doc opens with a `**Status: ...**` line, and
+    docs/design/README.md groups them by it (gen_design_index.py): a
+    doc saying "not implemented" over code the whole desktop runs on is
+    what this replaced."""
+    gen = toolpath.tool("gen_design_index.py")
+    r = subprocess.run([sys.executable, gen, "--check"],
+                       capture_output=True, text=True, cwd=REPO)
+    if r.returncode != 0:
+        problems.append(r.stderr.strip() or "docs/design/README.md is stale -- "
+                        "run tools/gen/gen_design_index.py --write")
+
+
 def check_toolkit_index_is_current(problems):
     """docs/reference/toolkit.md is generated from the ring-3 toolkit headers' top
     comments. Stale, it hides exactly the helper a session was about to
@@ -793,6 +806,7 @@ def main():
                   check_decisions_index_is_current,
                   check_keyboard_layout_names,
                   check_next_up_is_current,
+                  check_design_index_is_current,
                   check_toolkit_index_is_current,
                   check_internal_doc_links,
                   check_tools_are_documented,

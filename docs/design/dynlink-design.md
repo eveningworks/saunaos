@@ -1,5 +1,7 @@
 # Dynamic linking for SaunaOS
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/libc-design.md` and
 `docs/design/signals-design.md` used. It answers the milestone
 `docs/roadmap/roadmap.md` has carried since Phase 4 -- **what would it take to

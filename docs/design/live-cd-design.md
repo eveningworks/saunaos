@@ -1,6 +1,8 @@
 # Booting from the ISO alone -- a Live CD for SaunaOS
 
-**Status: BUILT 2026-08-16** -- stages A, B and C all landed in one
+**Status: Built**
+
+**BUILT 2026-08-16** -- stages A, B and C all landed in one
 pass; see "What actually shipped" at the bottom. The design below stands
 as written, with two corrections recorded there.
 

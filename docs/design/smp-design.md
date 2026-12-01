@@ -1,6 +1,8 @@
 # SMP: more than one core, staged
 
-**Status: STAGE 1 IS BUILT (2026-08-30); STAGE 2 IS BUILT IN FULL (the
+**Status: Partly built**
+
+**STAGE 1 IS BUILT (2026-08-30); STAGE 2 IS BUILT IN FULL (the
 Local APIC 2026-08-30, its TIMER 2026-09-06, the I/O APIC and the MADT
 interrupt source overrides 2026-09-10); STAGE 3 IS BUILT (2026-11-19:
 the APs started and parked); STAGE 4 IS BUILT (2026-11-19: a ticket

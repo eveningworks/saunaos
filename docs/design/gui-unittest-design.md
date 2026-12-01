@@ -1,5 +1,7 @@
 # GUI unit tests: the toolkit and its apps tested in-process, KTEST-style
 
+**Status: Partly built**
+
 A staged plan for a FAST test layer under `gui_regress.py`: widgets and
 then whole apps driven in memory, with no guest, no compositor and no QMP
 -- what KTESTs are to the kernel. **The maintainer's pick, 2026-11-17, after

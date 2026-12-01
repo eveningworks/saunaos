@@ -1,5 +1,7 @@
 # Syscall tracing in ring 3, and what a debugger needs beside it
 
+**Status: Partly built**
+
 A staged plan, in the shape `docs/design/netstack-design.md` used. It answers
 "should `strace`'s decoding leave the kernel, what would it take, and
 how much of it does a ring-3 debugger share?" -- and it RE-ARGUES a

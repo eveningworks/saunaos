@@ -1,5 +1,7 @@
 # Kernel state without a filesystem: the query registry
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/init-design.md` used. It answers the
 question `docs/design/init-design.md` left open as **R10** -- how the kernel
 shell's ~15 introspection commands (`meminfo`, `heap`, `kstack`,

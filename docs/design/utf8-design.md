@@ -1,5 +1,7 @@
 # UTF-8
 
+**Status: Partly built**
+
 A staged plan to carry UTF-8 in every string SaunaOS keeps, decoded only
 where text is drawn or edited -- the move past Latin-1's 191 characters
 that `docs/decisions/drivers.md` ("Nordic keyboard/character support:

@@ -1,5 +1,7 @@
 # Remote desktop: VNC and RDP servers
 
+**Status: Partly built**
+
 Another computer sees this screen and uses its keyboard and mouse.
 Chosen from mockups on 2026-10-08: **both protocols**, a Settings page
 with **one card per protocol**, a **corner notice** that asks before an

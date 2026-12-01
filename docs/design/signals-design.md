@@ -1,5 +1,7 @@
 # Signals, a terminal, and what `Ctrl-C` actually needs
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/init-design.md` and
 `docs/design/query-design.md` used. It answers the question `docs/roadmap/roadmap.md`
 has carried since Phase 1 was written -- **how does `Ctrl-C` stop a

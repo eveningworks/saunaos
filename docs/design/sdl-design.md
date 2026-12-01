@@ -1,5 +1,7 @@
 # SDL as the platform layer for ported programs
 
+**Status: Built**
+
 A staged plan for SDL on SaunaOS: one library that games and media
 programs written for Linux, Windows or macOS already speak, so a port
 is a recompile and not a new backend each time. ScummVM is the first

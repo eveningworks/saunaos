@@ -1,5 +1,7 @@
 # A C and C++ compiler that runs on SaunaOS: GCC
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/libc-design.md` and
 `docs/design/dynlink-design.md` used. It answers one question -- **can you
 write a C or C++ program on this machine, compile it on this machine, and run

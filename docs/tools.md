@@ -648,6 +648,7 @@ Full entries: [`docs/tools/gen.md`](tools/gen.md).
 - `gen_commands_index.py` -- regenerate docs/commands/README.md's index
 - `gen_cursors.py` -- Generate the cursor themes into data/cursors/<theme>/
 - `gen_decisions_index.py` -- regenerate docs/decisions.md from docs/decisions/
+- `gen_design_index.py` -- docs/design/README.md, from each design doc's Status line
 - `gen_emoji.py` -- which characters are drawn as EMOJI by default
 - `gen_emojidata.py` -- the emoji the picker and Character Map list
 - `gen_grapheme.py` -- the Unicode tables text is segmented and composed by

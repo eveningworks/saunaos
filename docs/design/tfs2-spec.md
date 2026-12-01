@@ -1,5 +1,7 @@
 # TFS2 on-disk format (v3 -- block-addressed)
 
+**Status: Superseded**
+
 > **TFS2 IS NO LONGER IMPLEMENTED, AND NOTHING GUARDS AGAINST IT.** The
 > kernel backend (`kernel/fs/tfs.c`), the host tool
 > (`tools/tfs2_writer.py`) and the recognise-and-refuse check that briefly

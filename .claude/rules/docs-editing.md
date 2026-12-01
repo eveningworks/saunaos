@@ -36,6 +36,10 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
   level keeps only the indexes over the other folders, `architecture.md`
   and the binding `gui-guidelines.md`. A file keeps its NAME when it
   moves: prose all over the tree names docs bare.
+- **A DESIGN DOC OPENS WITH ITS STATUS** -- the line under its title is
+  `**Status: Planned | Partly built | Built | Superseded**`; change it
+  when a stage lands, then `tools/gen/gen_design_index.py --write`
+  (`docs/design/README.md` is generated from it).
 
 - **A new convention goes in `docs/conventions/<area>.md` AND its
   headline in `INDEX.md`**, or it is invisible to the next session.

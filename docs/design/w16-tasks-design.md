@@ -1,6 +1,8 @@
 # w16: several Windows programs in one w16 -- a shared VDM
 
-**Status: DESIGN ONLY (2026-11-15).** Nothing here is built; the
+**Status: Planned**
+
+**DESIGN ONLY (2026-11-15).** Nothing here is built; the
 maintainer asked for this document before choosing whether, and how far,
 to build it. `docs/design/w16-design.md` is the w16 this changes.
 

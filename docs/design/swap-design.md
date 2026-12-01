@@ -1,5 +1,7 @@
 # Swap: page reclaim, and a backing store the fault path can reach
 
+**Status: Partly built**
+
 A staged plan, in the shape `docs/design/pagecache-design.md` and
 `docs/design/signals-design.md` used.
 

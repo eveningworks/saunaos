@@ -1,5 +1,7 @@
 # Error codes: giving a failed syscall a reason
 
+**Status: Built**
+
 **BUILT, 2026-08-19.** All five stages landed together. This file is now
 the record of what was decided and what was deliberately left out; the
 staging below is kept because the exit criteria are what the work was

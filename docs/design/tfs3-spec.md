@@ -1,5 +1,7 @@
 # TFS3 on-disk format (v1-v3 -- block groups + inodes)
 
+**Status: Built**
+
 What is actually on a TFS3 disk, byte by byte, as shipped in
 `kernel/fs/tfs3.c` and mirrored by `tools/build/tfs3_writer.py`. This is the
 sibling of `docs/design/tfs2-spec.md` and follows its conventions; the design

@@ -1,5 +1,7 @@
 # The window server out of the kernel
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/query-design.md` and
 `docs/design/wm-ring3-design.md` used. It answers "what is still in ring 0 that
 belongs to the compositor, and in what order does it leave?"

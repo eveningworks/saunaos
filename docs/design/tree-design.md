@@ -1,5 +1,7 @@
 # The source tree: roles, manifests and named libraries
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/cc-design.md` used. It answers one
 question -- **does the source tree say what the OS is made of, and can a
 new part be added without editing a 3,000-line Makefile?** -- and it

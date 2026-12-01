@@ -1,5 +1,7 @@
 # A JIT for w16's 32-bit code, and the executable memory it needs
 
+**Status: Partly built**
+
 A staged plan, in the shape `docs/design/trace-design.md` used. It answers "what
 would it take to run a Win386 program's 32-bit code translated rather
 than interpreted, and what must the kernel give a sandboxed process

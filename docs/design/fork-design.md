@@ -1,5 +1,7 @@
 # fork() and exec(): a copy-on-write process model beside spawn
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/swap-design.md` and
 `docs/design/signals-design.md` used.
 

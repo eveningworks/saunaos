@@ -1,6 +1,8 @@
 # Lock-order checking (lockdep)
 
-**Status: BUILT 2026-11-21, behind `option lockdep` (off by default, on
+**Status: Built**
+
+**BUILT 2026-11-21, behind `option lockdep` (off by default, on
 in `configs/debug.conf`).** `kernel/proc/lockdep.c`, its header
 `kernel/include/kernel/lockdep.h`, its KTESTs `kernel/proc/lockdep_test.c`
 (suite `lockdep`), the readout [`lockstat order`](../commands/lockstat.md)

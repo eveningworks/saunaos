@@ -1,6 +1,8 @@
 # TFS3 design (block groups + inodes)
 
-**Status: IMPLEMENTED (2026-08-14) -- see `docs/design/tfs3-spec.md` for the
+**Status: Built**
+
+**IMPLEMENTED (2026-08-14) -- see `docs/design/tfs3-spec.md` for the
 byte-exact format as shipped.** This file remains the record of the
 design decisions and their reasoning; where the implementation
 deliberately revised the design mid-build, the section carries a note

@@ -1,5 +1,7 @@
 # A C++ layer over the toolkit: `uixx`
 
+**Status: Partly built**
+
 C++ classes over libui, in gtkmm's shape: a window is a class whose
 widgets are its members, a button's click is a lambda, and a widget of
 your own is a subclass that overrides `draw()`. The C library stays the

@@ -1,5 +1,7 @@
 # Direct scanout: a fullscreen state, and the display leased to one client
 
+**Status: Partly built**
+
 A staged plan, in the shape `docs/design/swap-design.md` and
 `docs/design/fork-design.md` used.
 

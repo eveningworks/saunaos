@@ -1,5 +1,7 @@
 # A file manager, and the directory listing four things already draw
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/tty-design.md` and
 `docs/design/init-design.md` used.
 

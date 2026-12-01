@@ -1,5 +1,7 @@
 # USB mass storage
 
+**Status: Partly built**
+
 A staged plan for USB sticks, card readers and USB disks: both
 transports, a disk that can disappear, quick removal, exFAT, auto-mount
 with Eject, and a root filesystem on the stick.

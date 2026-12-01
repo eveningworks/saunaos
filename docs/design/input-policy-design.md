@@ -1,5 +1,7 @@
 # Keyboard layouts and pointer acceleration: which side of the line
 
+**Status: Partly built**
+
 A staged plan, in the shape `docs/design/netstack-design.md` used. It answers
 "should keymap translation and pointer acceleration leave the kernel for
 the compositor, as they do on a Wayland desktop?" -- and it re-argues two

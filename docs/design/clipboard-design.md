@@ -1,6 +1,8 @@
 # The clipboard past one page
 
-**Status: BUILT 2026-11-28, option B1, all three stages** (94dbc5862,
+**Status: Built**
+
+**BUILT 2026-11-28, option B1, all three stages** (94dbc5862,
 d83ae8c53, aee3d0d07). Written 2026-11-27 as fixed tables round 4, track
 D (`docs/roadmap/roadmap.md`, "The clipboard past one 64 KiB page"). The
 maintainer's answers to the open questions, all as recommended: B1, the

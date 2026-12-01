@@ -1,5 +1,7 @@
 # A web browser
 
+**Status: Built**
+
 A staged plan for a Web Browser app: NetSurf's engine behind a SaunaOS
 window. It answers "port or write our own, what does a port actually
 need from this system, and in what order is it worth building?"

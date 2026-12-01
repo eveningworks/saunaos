@@ -1,5 +1,7 @@
 # The network stack in ring 3
 
+**Status: Planned**
+
 A staged plan, in the shape `docs/design/umdf-design.md` used. It answers
 "should ARP, IPv4, ICMP, UDP and TCP leave the kernel, what would it
 take, and what does it buy?" -- and it RE-ARGUES a decision rather than

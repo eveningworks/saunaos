@@ -1,5 +1,7 @@
 # Finer filesystem locking
 
+**Status: Built**
+
 A staged plan, in the shape `docs/design/blocking-design.md` and
 `docs/design/smp-design.md` used. It answers the question stage 2 of the
 blocking work left open: **once the holder of the filesystem lock can

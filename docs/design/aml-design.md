@@ -1,5 +1,7 @@
 # AML: a namespace this kernel can walk, staged
 
+**Status: Partly built**
+
 **2026-11-28: STAGES 4a AND 4b ARE BUILT -- uACPI 7.0.0 VENDORED AND
 LOADED, AND THE EMBEDDED CONTROLLER SERVED; ON BY DEFAULT SINCE
 2026-11-29 (`acpi=noaml` turns it off; `acpi=uacpi` is ignored).** The

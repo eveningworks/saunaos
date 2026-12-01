@@ -1,5 +1,7 @@
 # w16: running 16-bit Windows programs
 
+**Status: Partly built**
+
 A staged plan for `/bin/w16`, a ring-3 program that loads a Windows 3.x
 executable (the NE format), runs its 16-bit code on an emulated CPU, and
 implements the Win16 API it calls -- KERNEL, USER, GDI -- on top of

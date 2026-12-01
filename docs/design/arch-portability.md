@@ -1,5 +1,7 @@
 # Architecture portability
 
+**Status: Partly built**
+
 An assessment of what it would take to make SaunaOS buildable for a
 second CPU architecture (RISC-V 64 is used as the running example
 throughout, since it's the most common "second arch" hobby-OS choice
