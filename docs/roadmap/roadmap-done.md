@@ -175,8 +175,6 @@ them by title.
 
 ### `fork()`/`exec()`-style process model
 
-- [x] ~~Hardware floating point / SSE for ring-3 processes~~ done
-- [x] ~~`memcpy`/`memset`/`memmove` a byte at a time, in both rings~~ DONE 2026-10-18 -- `rep movsb`/`stosb`, `cld` on every entry
 - [x] ~~`fork()`-style address-space duplication (copy-on-write)~~ DONE 2026-09-11 -- `SYS_FORK`, `/tests/fork_test`
 - [x] ~~`exec()`-style in-place process replacement~~ DONE 2026-09-11 -- `SYS_EXEC` takes `struct spawn_msg`; loads before it tears down
 - [x] ~~`wait()`/exit-status reporting for a parent process~~ DONE -- `SYS_WAITPID` takes an out-parameter for the exit code
@@ -342,6 +340,14 @@ them by title.
 - [x] ~~Toykit's `klineedit` wired into dash's read-a-line seam~~ DONE 2026-09-13 -- a libedit shim; `set -o emacs`
 - [x] ~~Sessions, so a nested shell can take job control of its terminal~~ DONE 2026-09-13 -- `setsid`/`getsid`, `SPAWN_SETSID`
 - [x] ~~A `system.shell` setting~~ DONE 2026-09-13 -- Terminal and `system()` ask it; console and telnet run the passwd shell
+
+
+## Tracks -- no dependency on the phases above
+
+### SIMD & the FPU
+
+- [x] ~~Hardware floating point / SSE for ring-3 processes~~ done
+- [x] ~~`memcpy`/`memset`/`memmove` a byte at a time, in both rings~~ DONE 2026-10-18 -- `rep movsb`/`stosb`, `cld` on every entry
 
 
 ## Storage

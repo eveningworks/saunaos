@@ -3490,3 +3490,47 @@ all, gives System Update an info bar with "Update boot loader..." (asked
 first, with what is written) and `update` a closing line.
 `base/ubootrefresh.h` is the write, shared with `install --bootloader`;
 `docs/decisions/build.md` has why.
+
+### `fork()`/`exec()`-style process model
+
+**BUILT 2026-09-11: `fork()`, `exec()` and copy-on-write are in**, and
+`docs/design/fork-design.md` is the design and the record of what each stage
+found. The breakdown below is kept as it was written. Every item in it
+is built: real PID allocation landed 2026-10-02 (`pid_alloc()` in
+`kernel/proc/scheduler.c`; pids cycle and the table is sized from RAM,
+so the `MAX_PROCS = 4` the text quotes is long gone).
+
+New milestone, lightly scoped. Today's only way to start a ring-3 process
+is `spawn_from_fs()`/`elf_run_from_fs()` -- load a fresh ELF from disk and
+jump straight to its entry point; there's no way for a running process to
+duplicate itself or replace its own image. A real Unix-style shell (job
+control in Shell pipes & job control, `run` as it exists today) eventually wants the
+`fork()`+`exec()` split instead: a first rough breakdown --
+
+- `fork()`-style address-space duplication -- copy a process's page tables
+  (copy-on-write to avoid a full physical copy up front; `vmm.c`'s
+  per-process PML4 model already gives each process an isolated address
+  space, so this is "duplicate and mark pages read-only + a fault handler
+  that copies on write," not a new isolation mechanism).
+- `exec()`-style in-place replacement -- tear down a process's current
+  address space and load a new ELF into it without allocating a fresh
+  scheduler slot, unlike `spawn_from_fs()` today.
+- `wait()`/exit-status reporting -- a parent process needs to learn its
+  child exited and with what code; `scheduler_on_exit()` today discards
+  the exit code entirely (see its own comment: "no exit-code tracking
+  yet").
+- Real PID allocation -- `scheduler.c`'s `MAX_PROCS = 4` fixed-slot table
+  reuses slot indices as "PIDs" today; a real fork/exec model wants PIDs
+  that don't get reused the instant a slot frees up, so a parent's
+  `wait(pid)` can't accidentally match the wrong process.
+- Larger/growable user stack -- DONE 2026-08-23. It went 1 page -> 4
+  pages -> this. A process now reserves 8 MiB of stack address space
+  (`UADDR_STACK_MAX_PAGES`, deliberately Linux's default `RLIMIT_STACK`)
+  and the loader maps four pages of it; everything below arrives on
+  fault through the same hook that faults in heap pages, which is Linux's
+  `expand_downwards()`. Any fault in the reservation grows it, however
+  far below the bottom (since 2026-11-11, Linux 4.20's rule; a 64 KiB
+  refusal was the first design), with a 1 MiB guard below the floor.
+  `userland/tests/stackgrow_test.c` walks ~1.6 MiB down and verifies each
+  frame on the way back out; no KTEST can see any of this, since the map
+  macros are correct whether or not the handler grows anything.

@@ -27,13 +27,13 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 |---|---:|---:|
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 98 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
-| [Phase 3 -- the process model](#phase-3----the-process-model) | 32 | 56 |
-| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 40 | 87 |
-| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 4 | 0 |
+| [Phase 3 -- the process model](#phase-3----the-process-model) | 23 | 54 |
+| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 41 | 87 |
+| [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
 | [The GUI](#the-gui) | 191 | 310 |
 | [Hardware](#hardware) | 132 | 211 |
-| [Tooling and docs](#tooling-and-docs) | 57 | 108 |
+| [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
@@ -129,19 +129,9 @@ Needs phase 2: copy-on-write is what `fork()` actually is, and it is the
 only expensive part of it.
 
 ### `fork()`/`exec()`-style process model
-**Needs:** nothing -- `fork()` and `exec()` landed 2026-09-11 (`docs/design/fork-design.md`); what is left below is the FP/PID work that shares the heading.
+**Needs:** nothing -- all built (`docs/design/fork-design.md`). The FPU and SIMD work once filed here is "SIMD & the FPU", under Tracks.
 
-- [ ] A `kernel_fpu_begin()`/`kernel_fpu_end()` bracket
-- [ ] SIMD pixel loops: SSE2 first, SSE3-SSE4.2 behind a runtime CPUID check -- glass DONE 2026-10-18; what is left is the SIMD lines below
-- [ ] SIMD: the blur's `box_h` pass two rows a step -- the last glass pass still a pixel at a time
-- [ ] SIMD: `upix_over`, Paint's layer composite, paste and text layers -- measure on the ASUS first
-- [ ] SIMD: the scaled image draw (`ugfx_blit_scaled_alpha`, `uimg_scale`) -- Image Viewer, thumbnails, the wallpaper
-- [ ] SIMD: the JPEG and MPEG-1 IDCTs (`uimg_jpeg.c`, `uvid_mpeg1.c`)
-- [ ] AVX/XSAVE support -- AVX/AVX2 fault today (FXSAVE state only, CR4.OSXSAVE off); all four test machines have AVX2
-- [ ] GCC on the machine rebuilt with the 2026-11-19 specs (heap trampolines, the `%fs:0x28` guard) -- `make native-toolchain`
-- [ ] A `/dev` that lists and `stat()`s -- the devices are names `sys_open()` knows, so `ls /dev` is empty and `stat("/dev/null")` ENOENT
-
-*16 done -- [roadmap-done.md](roadmap-done.md#forkexec-style-process-model)*
+*14 done -- [roadmap-done.md](roadmap-done.md#forkexec-style-process-model)*
 
 ### Multi-user & file permissions
 
@@ -198,6 +188,7 @@ everything libc-shaped is waiting on it. Full plan and staging:
 - [ ] `getaddrinfo()` and `<netdb.h>` in tolibc -- names are libnet's today, above libc; `socket()`/`connect()` take IPv4 literals
 - [ ] `g_next_kernel_rsp` reentrancy fixed properly
 - [ ] `wintest` made non-modal
+- [ ] A `/dev` that lists and `stat()`s -- the devices are names `sys_open()` knows, so `ls /dev` is empty and `stat("/dev/null")` ENOENT
 - [ ] Bind a shortcut to an ARBITRARY command, not just a named action -- a second mechanism beside the registry
 - [ ] A compiled index of `/etc/settings.d`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled`
 - [ ] Terminal tabs past the strip's width run off its right edge -- a scrolling strip (Ctrl+PgUp/PgDn still reach them)
@@ -270,6 +261,19 @@ Ordered within each track, unordered between them.
 - [ ] Count what every `/bin` command and daemon start costs (`strace -c`), and fix what reads far more than its job needs
 - [ ] Count what the idle desktop does per second -- disk reads, file opens, syscalls, wakes -- and make every poll earn its place
 - [ ] A ceiling test for each hot path found, as `tests/settingcost_test` does for one setting -- counted, never timed
+
+### SIMD & the FPU
+**Needs:** nothing -- SSE2 is on for ring 3 and FXSAVE carries it across a switch; an AVX2 path needs the XSAVE item first.
+
+- [ ] A `kernel_fpu_begin()`/`kernel_fpu_end()` bracket
+- [ ] SIMD pixel loops: SSE2 first, SSE3-SSE4.2 behind a runtime CPUID check -- glass DONE 2026-10-18; what is left is the SIMD lines below
+- [ ] SIMD: the blur's `box_h` pass two rows a step -- the last glass pass still a pixel at a time
+- [ ] SIMD: `upix_over`, Paint's layer composite, paste and text layers -- measure on the ASUS first
+- [ ] SIMD: the scaled image draw (`ugfx_blit_scaled_alpha`, `uimg_scale`) -- Image Viewer, thumbnails, the wallpaper
+- [ ] SIMD: the JPEG and MPEG-1 IDCTs (`uimg_jpeg.c`, `uvid_mpeg1.c`)
+- [ ] AVX/XSAVE support -- AVX/AVX2 fault today (FXSAVE state only, CR4.OSXSAVE off); all four test machines have AVX2
+
+*2 done -- [roadmap-done.md](roadmap-done.md#simd--the-fpu)*
 
 
 ## Storage
@@ -1048,6 +1052,7 @@ the design doc says why in its first section.
 - [ ] The wide-string and wide-I/O families in tolibc, so libstdc++ can be built with `wchar_t` (`std::wstring`, `std::wcout`)
 - [ ] An in-tree C++ program -- the build compiles C only; a `.cpp` component needs the cross toolchain, which is optional
 - [ ] A debugger for ring-3 programs -- `ptrace`'s job, or the kdebug stub's protocol aimed at one pid, gdbserver's shape
+- [ ] GCC on the machine rebuilt with the 2026-11-19 specs (heap trampolines, the `%fs:0x28` guard) -- `make native-toolchain`
 
 *24 done -- [roadmap-done.md](roadmap-done.md#programming-on-the-machine)*
 

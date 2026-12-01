@@ -558,49 +558,6 @@ page granularity, with a `norandmaps`-style switch for debugging; a PIE
 main program is a later step, since `cc-design.md` emits `ET_EXEC` at a
 fixed base.
 
-### `fork()`/`exec()`-style process model
-
-**BUILT 2026-09-11: `fork()`, `exec()` and copy-on-write are in**, and
-`docs/design/fork-design.md` is the design and the record of what each stage
-found. The breakdown below is kept as it was written; the first two
-items were the ones it got right, and "real PID allocation" is still
-open. Note `MAX_PROCS` is 64 now, not the 4 the text quotes.
-
-New milestone, lightly scoped. Today's only way to start a ring-3 process
-is `spawn_from_fs()`/`elf_run_from_fs()` -- load a fresh ELF from disk and
-jump straight to its entry point; there's no way for a running process to
-duplicate itself or replace its own image. A real Unix-style shell (job
-control in Shell pipes & job control, `run` as it exists today) eventually wants the
-`fork()`+`exec()` split instead: a first rough breakdown --
-
-- `fork()`-style address-space duplication -- copy a process's page tables
-  (copy-on-write to avoid a full physical copy up front; `vmm.c`'s
-  per-process PML4 model already gives each process an isolated address
-  space, so this is "duplicate and mark pages read-only + a fault handler
-  that copies on write," not a new isolation mechanism).
-- `exec()`-style in-place replacement -- tear down a process's current
-  address space and load a new ELF into it without allocating a fresh
-  scheduler slot, unlike `spawn_from_fs()` today.
-- `wait()`/exit-status reporting -- a parent process needs to learn its
-  child exited and with what code; `scheduler_on_exit()` today discards
-  the exit code entirely (see its own comment: "no exit-code tracking
-  yet").
-- Real PID allocation -- `scheduler.c`'s `MAX_PROCS = 4` fixed-slot table
-  reuses slot indices as "PIDs" today; a real fork/exec model wants PIDs
-  that don't get reused the instant a slot frees up, so a parent's
-  `wait(pid)` can't accidentally match the wrong process.
-- Larger/growable user stack -- DONE 2026-08-23. It went 1 page -> 4
-  pages -> this. A process now reserves 8 MiB of stack address space
-  (`UADDR_STACK_MAX_PAGES`, deliberately Linux's default `RLIMIT_STACK`)
-  and the loader maps four pages of it; everything below arrives on
-  fault through the same hook that faults in heap pages, which is Linux's
-  `expand_downwards()`. Any fault in the reservation grows it, however
-  far below the bottom (since 2026-11-11, Linux 4.20's rule; a 64 KiB
-  refusal was the first design), with a 1 MiB guard below the floor.
-  `userland/tests/stackgrow_test.c` walks ~1.6 MiB down and verifies each
-  frame on the way back out; no KTEST can see any of this, since the map
-  macros are correct whether or not the handler grows anything.
-
 ### Crash reporting & postmortem debugging
 
 **BUILT 2026-09-25**, as planned below except where the record lands:
@@ -3269,10 +3226,10 @@ existing.
 - [ ] **The first screen-on after boot renders ~100 ms with ~50 filesystem calls on the frame.** Seen on the ASUS 2026-12-01 at the first wake of a boot, on the build before the panel-on change and on the one after: `SLOW FRAME 118 ms -- worst phase 'render' 116 ms; ... filesystem calls 52` (before: 397 ms, of which the panel's 'clients' 298, with 57 calls). Later wakes in the same boot render in under 40 ms with none, so it is something the first full repaint after a long idle reads, not the panel. Not established which calls: the io watch logs only its first 8 hits, all at the WM's start. Reproduce with `guictl watchdog 40`, `guictl idle screenoff`, `guictl move X Y` right after a boot, then `log | grep SLOW`; a reset of the io watch's logged count (or `guictl frameio trace on`) before the wake would name them.
 
 
-## `fork
+## SIMD & the FPU
 
-**Needs:** Demand paging & shared memory (shared memory / copy-on-write is what makes
-`fork()` cheap rather than a full copy).
+**Needs:** nothing. These items sat under the `fork()`/`exec()` milestone until
+2026-12-01, because ring-3 floating point was first planned as part of it.
 
 **Items, in full.**
 
