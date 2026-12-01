@@ -14,6 +14,7 @@
 #include "base/uconf.h"
 #include "base/uworker.h"
 #include "setting_abi.h"   // SETTING_OP_COUNT
+#include "base/uchange.h"   // uchange_settings()
 #include "base/utrash.h"
 #include "base/udatadir.h"
 
@@ -51,6 +52,8 @@ static uint64_t raw_gen(enum wm_topic t) {
 }
 
 static uint32_t raw_kgen(void) {
+    uint32_t g = uchange_settings();   // the clock page's copy, once a frame for free
+    if (g) return g;
     struct setting_msg msg;
     memset(&msg, 0, sizeof msg);
     msg.op = SETTING_OP_COUNT;   // any op fills `generation`; COUNT has no arguments

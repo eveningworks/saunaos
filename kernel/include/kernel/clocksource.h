@@ -103,6 +103,12 @@ int clocksource_snap_fold(const struct clock_snap *cur, uint64_t raw,
 // kernel is identity-mapped, so its address is its physical one.
 uint64_t clocksource_page_phys(void);
 
+// The clock page's change counters (abi/clock_abi.h): shm.c on every
+// change to the shm namespace, the settings registry with its generation.
+// Callable from any context.
+void clock_page_shm_moved(void);
+void clock_page_setting_moved(uint32_t generation);
+
 // The current source, or NULL before any is registered. For `lscpu`-
 // style reporting and for the KTESTs, which need to know which one they
 // are actually measuring -- a test that cannot say whether it ran

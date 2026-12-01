@@ -761,6 +761,15 @@ static void stop_strays(void) {
 // signing in -- every worker of the last one is stopped first, so no
 // person's share outlives their session.
 static int follow_session(void) {
+    // The seat's uid and /etc/passwd unchanged: the same answer as last
+    // time, without reading the file every second.
+    static uint64_t seat_seen;
+    static long long passwd_seen = -1;
+    uint64_t seat = uusername_seat_key();
+    long long passwd = sys_fs_generation_of("/etc/passwd");
+    if (passwd > 0 && passwd == passwd_seen && seat == seat_seen) return 0;
+    seat_seen = seat;
+    passwd_seen = passwd;
     unsigned uid = 0, gid = 0;
     char now[64] = "";
     struct passwd *pw = uusername_session(&uid, &gid) ? getpwuid(uid) : NULL;

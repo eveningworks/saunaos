@@ -36,10 +36,13 @@ void futex_wakeword_release(uint64_t pml4_phys);
 // physical address.
 uint64_t futex_wakeword_phys(int pid);
 
-// Device changes (SYS_DEV_WATCH): a process with a wakeword asks to have
-// it bumped on every device event. -ENOENT without a wakeword. The
-// subscription ends with the wakeword. Callable from any context.
-int futex_devwatch(int pid, int on);
-void futex_note_devwatchers(void);
+// Watches: a process with a wakeword asks to have it bumped on every
+// event of a kind -- a device change (SYS_DEV_WATCH), a settings change
+// (SETTING_OP_WATCH). -ENOENT without a wakeword. The subscription ends
+// with the wakeword. Callable from any context.
+#define FUTEX_WATCH_DEV     0x1
+#define FUTEX_WATCH_SETTING 0x2
+int futex_watch(int pid, int what, int on);
+void futex_note_watchers(int what);
 
 #endif

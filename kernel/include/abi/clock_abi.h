@@ -35,6 +35,8 @@
 // How ring 3 reads the raw counter a snapshot was taken against (Linux's
 // vdso_clock_mode). Anything but the TSC -- the ACPI PM timer's port, the
 // PIT's tick count -- is out of ring 3's reach, so it takes the syscall.
+#define CLOCK_PAGE_F_COUNTERS 0x1u   // `shm_gen` and `setting_gen` are kept
+
 #define CLOCK_MODE_SYSCALL 0u
 #define CLOCK_MODE_TSC     1u
 
@@ -53,8 +55,27 @@ struct clock_page {
     uint32_t magic;       // CLOCK_PAGE_MAGIC
     uint32_t version;     // CLOCK_PAGE_VERSION
     volatile uint32_t seq;
-    uint32_t pad;
+    // CLOCK_PAGE_F_*. A flag rather than a new version: a program built
+    // against version 1 checks `version` exactly and would drop to the
+    // syscall clock, so what is appended says so here.
+    uint32_t features;
     struct clock_snap snap[2];
+
+    // THE MACHINE'S CHANGE COUNTERS (CLOCK_PAGE_F_COUNTERS), NT's KUSER_SHARED_DATA
+    // beside the time: "did anything change since I last looked?" answered
+    // with a load, so a loop that wakes anyway asks the slow way only when
+    // the answer can differ. Compare for equality only; 0 means "unknown",
+    // and a reader that sees it asks the slow way.
+    //
+    // `shm_gen` moves when a NAMED shm object is created, unlinked
+    // (a dead creator's names included), granted, or freed -- every
+    // change to what a name resolves to or who may map it. A uchan peer's
+    // liveness and a server's ring scan depend on nothing else.
+    // `setting_gen` is the settings registry's generation, as every
+    // SYS_SETTING reply carries it (SETTING_OP_TOUCH moves it for ring 3's
+    // settings).
+    volatile uint32_t shm_gen;
+    volatile uint32_t setting_gen;
 };
 
 // The time `raw` stands for under snapshot `s`.

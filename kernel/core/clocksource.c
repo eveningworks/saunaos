@@ -38,7 +38,7 @@ static uint64_t g_max_idle_ns;
 static union {
     struct clock_page page;
     uint8_t bytes[4096];
-} g_clock __attribute__((aligned(4096)));
+} g_clock __attribute__((aligned(4096))) = { .page = { .features = CLOCK_PAGE_F_COUNTERS, .shm_gen = 1, .setting_gen = 1 } };
 static const struct clocksource *g_snap_cs[2];
 
 // The writer's: a retake of the snapshot (the boot core's tick, a source
@@ -203,6 +203,16 @@ uint64_t clocksource_now_ns(void) {
         if (stale) retake_if_free();
         return ns;
     }
+}
+
+// The change counters ride the page (abi/clock_abi.h). Lock-free: a
+// reader compares for equality, so all that matters is that it moves.
+void clock_page_shm_moved(void) {
+    __atomic_fetch_add(&g_clock.page.shm_gen, 1, __ATOMIC_RELEASE);
+}
+
+void clock_page_setting_moved(uint32_t generation) {
+    __atomic_store_n(&g_clock.page.setting_gen, generation, __ATOMIC_RELEASE);
 }
 
 uint64_t clocksource_page_phys(void) { return (uint64_t)(uintptr_t)&g_clock; }

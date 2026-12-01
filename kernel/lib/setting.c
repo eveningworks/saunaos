@@ -28,6 +28,8 @@
 #include "fs.h"
 #include "heap.h"     // a person's values, one entry each
 #include "win_role.h" // win_server_setting_changed() -- the push
+#include "futex.h"       // futex_note_watchers() -- SETTING_OP_WATCH's wake
+#include "clocksource.h" // clock_page_setting_moved() -- the counter ring 3 reads free
 
 // Defined below, beside the three choice sources it asks about.
 static int setting_has_choices(const struct setting *s);
@@ -46,7 +48,9 @@ static uint32_t g_generation = 1;
 // TOLD rather than having to ask (WIN_EV_SETTING, abi/win_proto.h).
 static uint32_t bump_generation(void) {
     ++g_generation;
+    clock_page_setting_moved(g_generation);   // before the wakes, which read it
     win_server_setting_changed(g_generation);
+    futex_note_watchers(FUTEX_WATCH_SETTING);
     return g_generation;
 }
 
@@ -923,6 +927,10 @@ int setting_dispatch(struct setting_msg *msg) {
 
     case SETTING_OP_PERSON_COUNT:
         msg->count = setting_person_count();
+        return 1;
+
+    // The subscription itself is sys_setting()'s: it needs the caller.
+    case SETTING_OP_WATCH:
         return 1;
 
     default:

@@ -37,6 +37,8 @@
 #include "heap.h"
 #include "string.h"
 #include "kslots.h"
+#include "clocksource.h"
+#include "clock_abi.h"   // struct clock_page, for the KTEST // clock_page_shm_moved() -- every namespace change, AFTER it
 #include "initcall.h"
 #include "ktest.h"
 #include <stddef.h>
@@ -203,6 +205,7 @@ void shm_unlink_named(const char *name) {
     int idx = lookup_locked(name);
     if (idx >= 0) obj(idx)->unlinked = 1;
     tunlock();
+    if (idx >= 0) clock_page_shm_moved();
 }
 
 // An object with no name, for a kernel subsystem that maps both sides
@@ -225,6 +228,7 @@ void shm_get(int idx) {
 static uint64_t *put_locked(int idx, uint32_t *npages) {
     struct shm_object *o = obj(idx);
     if (!o || !o->refs || --o->refs) return 0;
+    if (!o->anon) clock_page_shm_moved();   // a name never unlinked goes now
     uint64_t *frames = o->frames;
     *npages = o->npages;
     k_memset(o, 0, sizeof *o);
@@ -360,12 +364,18 @@ void shm_process_gone(uint64_t pml4) {
     // first, and the new client's ring is read by nobody (docs/roadmap/bugs.md).
     //
     // The frames still go at the last reference; only the name goes now.
+    int named = 0;
     tlock();
     for (int i = 0; i < kslots_cap(&g_objs); i++) {
         struct shm_object *o = obj(i);
-        if (o && o->refs && o->creator_mm == pml4) o->unlinked = 1;
+        if (o && o->refs && o->creator_mm == pml4 && !o->unlinked) {
+            o->unlinked = 1;
+            named |= !o->anon;
+        }
     }
     tunlock();
+    // How a peer that never asks by name notices the death (abi/clock_abi.h).
+    if (named) clock_page_shm_moved();
 }
 
 // --- the syscalls ----------------------------------------------------
@@ -434,6 +444,7 @@ static int obj_create(const char *name, uint64_t npages, int pid, uint64_t pml4,
     }
     tunlock();
     if (rc) { free_frames(frames, (uint32_t)npages); return rc; }
+    if (!anon) clock_page_shm_moved();
     return i;
 }
 
@@ -544,8 +555,12 @@ int sys_shm_grant(struct syscall_ctx *c) {
         for (int g = 0; g < o->ngrants; g++) have |= o->granted[g] == target;
         if (!have && o->ngrants >= SHM_GRANTS_MAX) ret = -ENOSPC;
         else if (!have) o->granted[o->ngrants++] = target;
+        // A server's scan that found the ring before the grant could not
+        // map it, and must look again.
+        if (!have && !ret) ret = 1;
     }
     tunlock();
+    if (ret == 1) { ret = 0; clock_page_shm_moved(); }
 out:
     c->regs[14] = (uint64_t)ret;
     return 0;
@@ -573,6 +588,7 @@ int sys_shm_unlink(struct syscall_ctx *c) {
     // makes "no new openers" expressible.
     obj(idx)->unlinked = 1;
     tunlock();
+    clock_page_shm_moved();
     ret = 0;
 out:
     c->regs[14] = (uint64_t)ret;
@@ -680,6 +696,27 @@ KTEST("shm", "an object outlives its unlink while somebody holds it") {
     KTEST_ASSERT_EQ((int)shm_npages(idx), 2);
     shm_put(idx);
     KTEST_ASSERT_EQ((int)shm_npages(idx), 0);     // last holder freed it
+}
+
+// The clock page's counter (abi/clock_abi.h) is what lets a uchan peer
+// skip asking by name; a change it misses is a dead server called alive.
+static uint32_t shm_gen(void) {
+    const struct clock_page *pg = (const struct clock_page *)(uintptr_t)clocksource_page_phys();
+    return __atomic_load_n(&pg->shm_gen, __ATOMIC_ACQUIRE);
+}
+
+KTEST("shm", "every change to the namespace moves the clock page's counter") {
+    uint32_t g0 = shm_gen();
+    int idx = obj_create("ktest-gen", 1, 0, 0, 0, 0, 0);
+    KTEST_ASSERT(idx >= 0);
+    uint32_t g1 = shm_gen();
+    shm_unlink_named("ktest-gen");
+    uint32_t g2 = shm_gen();
+    shm_put(idx);
+    uint32_t g3 = shm_gen();
+    KTEST_ASSERT(g1 != g0);          // made
+    KTEST_ASSERT(g2 != g1);          // unlinked
+    KTEST_ASSERT(g3 != g2);          // freed
 }
 
 KTEST("shm", "two frames of one object are distinct and zeroed") {

@@ -38,6 +38,7 @@
 #include "base/uconf.h"   // /etc in ring 3, over the shared parser
 #include "media/usndfmt.h" // each card's rate policy and width
 #include "base/ugrow.h"
+#include "base/uchange.h"   // the shm namespace's counter: a rescan only when it moved
 #include "rt/sys.h"
 #include "sound_abi.h"
 #include "syscall_abi.h"
@@ -371,6 +372,12 @@ static void gains_poll(int force) {
     apply_gains();
 }
 
+static int any_client(void) {
+    for (int i = 0; i < g_cl_cap; i++)
+        if (g_cl[i].ctl) return 1;
+    return 0;
+}
+
 // --- the roster ------------------------------------------------------
 //
 // Published into the BEACON, which was a 4 KiB object with nothing in
@@ -419,6 +426,12 @@ static void publish_roster(void) {
 // here can wake on a namespace change -- the same reason netd polls for
 // a card appearing.
 static void rescan(void) {
+    // NOTHING CAN HAVE COME OR GONE if no shm name moved since the last
+    // whole walk (base/uchange.h) -- unless that walk left a ring for
+    // later: one not ready to adopt, or a snapshot short of memory.
+    static uint32_t walked;
+    uint32_t shm = uchange_shm();
+    if (shm && shm == walked) return;
     // Snapshotted rather than walked twice: the namespace can change
     // between the two passes below, and a client adopted in one and
     // reported missing by the other would be dropped the same pass.
@@ -454,9 +467,13 @@ static void rescan(void) {
             drop(&g_cl[i]);
         }
     }
-    int adopted = 0;
-    for (int j = 0; j < nseen; j++)
-        if (!find(seen[j]) && adopt(seen[j])) adopted = 1;
+    int adopted = 0, waiting = 0;
+    for (int j = 0; j < nseen; j++) {
+        if (find(seen[j])) continue;
+        if (adopt(seen[j])) adopted = 1;
+        else waiting = 1;
+    }
+    walked = short_of_memory || waiting ? 0 : shm;
     // A NEW CLIENT NEEDS ITS GAIN BEFORE ITS FIRST CHUNK, and the file
     // has not changed, so the mtime poll would not have looked. Only a
     // SUCCESSFUL adoption: a ring not ready yet is retried every pass.
@@ -627,11 +644,14 @@ int main(void) {
     int stalled = 0;
     for (;;) {
         rescan();
-        gains_poll(0);
         answer_rates();
         publish_roster();
 
         int playing = anyone_playing();
+        // Only while there is a client: its gain is mixed and published in
+        // the roster the volume popup's sliders read. With none, the file
+        // is not looked at, and the first adoption reads it (rescan()).
+        if (playing || g_open || any_client()) gains_poll(0);
         if (playing) {
             g_idle_since = 0;
             // A CLIENT CAN ARRIVE WHILE THE CARD IS RELEASED, which is

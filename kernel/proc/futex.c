@@ -123,7 +123,7 @@ struct wakeword {
     int pid;
     uint64_t phys;   // 0 = this process registered none
     uint64_t pml4;   // whose it is, so a teardown can drop it
-    int devwatch;    // bumped on every device event (SYS_DEV_WATCH)
+    int watches;     // FUTEX_WATCH_*: bumped on every such event
     int pinned;      // the frame holds our reference -- drop it with the word
 };
 static struct wakeword *g_wakeword;
@@ -163,22 +163,25 @@ void futex_wakeword_release(uint64_t pml4_phys) {
             g_wakeword[i].pid = 0;
             g_wakeword[i].phys = 0;
             g_wakeword[i].pml4 = 0;
-            g_wakeword[i].devwatch = 0;
+            g_wakeword[i].watches = 0;
         }
 }
 
-int futex_devwatch(int pid, int on) {
+int futex_watch(int pid, int what, int on) {
     int s = ww_slot(pid);
     if (s < 0 || !g_wakeword[s].phys) return -ENOENT;   // nothing to bump
-    g_wakeword[s].devwatch = on ? 1 : 0;
+    // ATOMIC: two threads of one process may subscribe to two kinds at once.
+    if (on) __atomic_fetch_or(&g_wakeword[s].watches, what, __ATOMIC_RELAXED);
+    else __atomic_fetch_and(&g_wakeword[s].watches, ~what, __ATOMIC_RELAXED);
     return 0;
 }
 
 // A walk over the process limit per device event: events are a plug or
 // a driver binding, not a stream.
-void futex_note_devwatchers(void) {
+void futex_note_watchers(int what) {
     for (int i = 0; i < g_ww_cap; i++)
-        if (g_wakeword[i].devwatch && g_wakeword[i].phys) futex_note_ready(g_wakeword[i].pid);
+        if ((__atomic_load_n(&g_wakeword[i].watches, __ATOMIC_RELAXED) & what) && g_wakeword[i].phys)
+            futex_note_ready(g_wakeword[i].pid);
 }
 
 static void ww_set(int pid, uint64_t phys, uint64_t pml4) {
@@ -199,7 +202,7 @@ static void ww_set(int pid, uint64_t phys, uint64_t pml4) {
     g_wakeword[s].pid = phys ? pid : 0;
     g_wakeword[s].phys = phys;
     g_wakeword[s].pml4 = phys ? pml4 : 0;
-    if (!phys) g_wakeword[s].devwatch = 0;
+    if (!phys) g_wakeword[s].watches = 0;
 }
 
 int sys_wakeword(struct syscall_ctx *c) {
@@ -423,7 +426,7 @@ KTEST("futex", "a DEVICE event bumps a subscriber's wakeword, and only a subscri
 
     devevent_add(QUERY_DEVEV_ADDED, "blk:ktest", "ktest", "not subscribed");
     uint32_t v0 = *(volatile uint32_t *)(uintptr_t)f.frame;
-    int sub = futex_devwatch(pid, 1);
+    int sub = futex_watch(pid, FUTEX_WATCH_DEV, 1);
     uint32_t seq = devevent_seq();
     devevent_add(QUERY_DEVEV_ADDED, "blk:ktest", "ktest", "subscribed");
     uint32_t v1 = *(volatile uint32_t *)(uintptr_t)f.frame;
@@ -432,7 +435,7 @@ KTEST("futex", "a DEVICE event bumps a subscriber's wakeword, and only a subscri
     futex_wakeword_release(f.as);
     devevent_add(QUERY_DEVEV_REMOVED, "blk:ktest", "ktest", "released");
     uint32_t v2 = *(volatile uint32_t *)(uintptr_t)f.frame;
-    int no_word = futex_devwatch(pid, 1);
+    int no_word = futex_watch(pid, FUTEX_WATCH_DEV, 1);
 
     owner_release(slot);
     futex_fixture_down(&f);

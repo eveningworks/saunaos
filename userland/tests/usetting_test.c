@@ -25,6 +25,8 @@
 #include "base/usetting_schema.h"
 #include "base/uconf.h"
 #include "base/utest.h"
+#include "base/uchange.h"
+#include "rt/sys.h"
 #include "apps/system/toywm/wm_taskbar.h" // TASKBAR_H_MIN/MAX/STEP -- the twins
 
 #define DESKTOP_CONF "/etc/desktop.conf"
@@ -100,6 +102,14 @@ int main(void) {
     utest_check(usetting_set("desktop.icon_size", "enormous") == SETTING_INVALID,
                 "an enum value that is not a choice is refused");
 
+    // --- the watch: a wakeword bumped on a change, and the free counter --
+    // fontd sleeps on exactly this; a watch that never bumped would leave
+    // the desktop's fonts at their old size until a reboot.
+    static volatile uint32_t word;
+    utest_check(sys_wakeword(&word) == 0 && uchange_settings_watch(1) == 0,
+                "a process with a wakeword may watch the settings");
+    uint32_t word_before = word;
+
     // --- the round trip, through an independent path -----------------
     uint32_t before = generation();
     int rc = usetting_set("desktop.taskbar.height", "56");
@@ -115,6 +125,20 @@ int main(void) {
     utest_checkf(after != before,
                  "the generation moved (%u -> %u), so a consumer notices",
                  before, after);
+    utest_checkf(word != word_before, "...the watcher's wakeword was bumped (%u -> %u)",
+                 word_before, word);
+    // Bracketed, not equal: anything else on the machine may move it too.
+    uint32_t lo = generation(), page = uchange_settings(), hi = generation();
+    utest_checkf(page >= after && page >= lo && page <= hi,
+                 "...and the clock page's counter says the same, with no call (%u in %u..%u)",
+                 page, lo, hi);
+    uchange_settings_watch(0);
+    uint32_t unwatched = word;
+    utest_check(usetting_set("desktop.taskbar.height", "48") == SETTING_SAVED &&
+                    usetting_set("desktop.taskbar.height", "56") == SETTING_SAVED,
+                "two more writes after the watch ends");
+    utest_checkf(word == unwatched, "...bump the wakeword no more (%u)", unwatched);
+    sys_wakeword(0);
 
     // AND DOES NOT MOVE FOR A WRITE THAT CHANGES NOTHING. Without this
     // a slider applying on every pointer motion wakes every consumer,

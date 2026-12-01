@@ -48,11 +48,16 @@ from harness import Results  # noqa: E402
 from pmon_capture import HARNESS, PmonCapture, PmonError, assert_budget, table, total  # noqa: E402
 
 # Measured 2026-12-01 (TCG, a fresh image, three runs), then given headroom:
-# idle 459-478 calls in 5 s, toywm's file calls 0 (its frame makes none,
-# frameio_test; the worker's refreshes need a change to run); Notepad's
-# start 174 file calls, 21 failed, all three runs.
+# idle 42-47 calls in 5 s once the liveness checks and settings polls read
+# the clock page's counters (base/uchange.h; 459-478 before), toywm 4 (a
+# recheck after the harness's own processes move the shm namespace), fontd
+# 0 (it sleeps until a setting or a diag request); toywm's file calls 0
+# (its frame makes none, frameio_test; the worker's refreshes need a
+# change to run); Notepad's start 170 file calls, 21-22 failed.
 BUDGET = {
-    "idle_all": 700,           # every process, 5 s idle
+    "idle_all": 80,            # every process, 5 s idle
+    "idle_wm": 10,             # toywm's calls of every class, 5 s idle
+    "idle_fontd": 0,           # fontd's: asleep, nothing to do
     "idle_wm_file": 5,         # toywm's file calls, 5 s idle
     "notepad_file": 230,       # Notepad's file calls, spawn to window
     "notepad_failed": 28,      # ...of which failed
@@ -108,13 +113,18 @@ def idle_check(dbg, args):
     check("the idle capture counted something (the ring was armed)", cap.header.get("events", 0) > 0,
           str(cap.header))
     if args.measure:
-        print(f"idle: all {total(cap.rows, exclude=HARNESS)}, toywm file {total(cap.rows, process='toywm', cls='File')}")
+        print(f"idle: all {total(cap.rows, exclude=HARNESS)}, toywm {total(cap.rows, process='toywm')}, "
+              f"toywm file {total(cap.rows, process='toywm', cls='File')}, fontd {total(cap.rows, process='fontd')}")
         return
     # Without the harness's own sh/cat/kill: the desktop's idle, not the test's polling.
     assert_budget(lambda ok, msg: check(msg, ok), cap, "idle, every process", budget("idle_all", args),
                   exclude=HARNESS)
+    assert_budget(lambda ok, msg: check(msg, ok), cap, "idle, toywm's calls",
+                  budget("idle_wm", args), process="toywm")
     assert_budget(lambda ok, msg: check(msg, ok), cap, "idle, toywm's file calls",
                   budget("idle_wm_file", args), process="toywm", cls="File")
+    assert_budget(lambda ok, msg: check(msg, ok), cap, "idle, fontd's calls",
+                  budget("idle_fontd", args), process="fontd")
 
 
 def notepad_check(dbg, args):

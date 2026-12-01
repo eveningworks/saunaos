@@ -72,6 +72,15 @@ int uusername_desktop(unsigned *uid, unsigned *gid) {
     return 1;
 }
 
+uint64_t uusername_seat_key(void) {
+    struct proc_info pi;
+    uint64_t h = 1469598103934665603ull;   // FNV-1a over the uids, in order
+    for (int i = 0; sys_proc_info(i, &pi) == 0; i++)
+        if (pi.pid && pi.uid >= 1000 && (pi.cred_flags & CRED_SEAT))
+            h = (h ^ (uint64_t)pi.uid) * 1099511628211ull;
+    return h;
+}
+
 int uusername_session(unsigned *uid, unsigned *gid) {
     struct proc_info pi;
     for (int i = 0; sys_proc_info(i, &pi) == 0; i++) {

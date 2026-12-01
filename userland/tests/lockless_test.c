@@ -225,7 +225,7 @@ static void check_page_read_only(void) {
     if (!g_page) return;
     int pid = fork();
     if (pid == 0) {
-        *(volatile uint32_t *)&g_page->pad = 1;
+        *(volatile uint32_t *)&g_page->features = 1;
         _exit(0);
     }
     int code = -1;
@@ -238,7 +238,7 @@ static void check_page_read_only(void) {
     if (pipe(p) != 0) { utest_check(0, "a pipe opens"); return; }
     (void)!write(p[1], "x", 1);
     errno = 0;
-    ssize_t n = read(p[0], (void *)(uintptr_t)&g_page->pad, 1);
+    ssize_t n = read(p[0], (void *)(uintptr_t)&g_page->features, 1);
     utest_check(n < 0 && errno == EFAULT, "a read() aimed at the clock page fails with EFAULT");
     close(p[0]);
     close(p[1]);

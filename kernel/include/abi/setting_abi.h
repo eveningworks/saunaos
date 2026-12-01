@@ -248,6 +248,14 @@ enum setting_op {
     // a session's. /bin/login asks before applying a text sign-in's, so a
     // VT sign-in behind a locked desktop leaves the desktop's alone.
     SETTING_OP_PERSON_COUNT = 13,
+
+    // In: `index` = 1 to have this process's WAKEWORD bumped on every move
+    // of the generation, 0 to stop. -ENOENT with no wakeword registered;
+    // the watch ends with it. SYS_DEV_WATCH's shape for settings -- dconf's
+    // change signal, Windows' RegNotifyChangeKeyValue: a service with
+    // nothing else to do sleeps until a setting moves, and reads the
+    // clock page's `setting_gen` to tell that wake from its others.
+    SETTING_OP_WATCH      = 14,
 };
 
 struct setting_msg {

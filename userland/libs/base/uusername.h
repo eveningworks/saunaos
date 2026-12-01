@@ -1,6 +1,8 @@
 #ifndef ULIB_UUSERNAME_H
 #define ULIB_UUSERNAME_H
 
+#include <stdint.h>
+
 // A user id's NAME for a listing -- `ps --user`'s and Task Manager's User
 // column: getpwuid() once per uid, then from a cache, since <pwd.h> reads
 // /etc/passwd on every call and a listing has a few uids across many rows.
@@ -33,6 +35,12 @@ int uusername_desktop(unsigned *uid, unsigned *gid);
 // One session at a time (users D3a), so any such process names it. A walk
 // of the process table: call it every second or so, not per frame.
 int uusername_session(unsigned *uid, unsigned *gid);
+
+// A fingerprint of the uids of every process at the seat with uid 1000 and
+// up, in table order: what uusername_session()'s answer follows, taken
+// without reading /etc/passwd. With sys_fs_generation_of("/etc/passwd") it
+// is the cheap "has the session changed?" a once-a-second poller asks first.
+uint64_t uusername_seat_key(void);
 
 #ifdef __cplusplus
 }

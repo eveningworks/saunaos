@@ -47,6 +47,7 @@
 #include <time.h>
 #include "rt/sys.h"
 #include "base/usetting.h"
+#include "base/uchange.h"   // the settings generation, for free
 #include "base/utmppath.h"
 #include "query_abi.h"
 #include "applog.h"
@@ -128,18 +129,29 @@ static void log_sync(void) {
     g_dirty = 0;
 }
 
-// The cap is read EACH TIME rather than cached: lowering it on a machine
-// that is filling up should take effect without restarting the daemon.
+// The cap is read again whenever the settings generation moved (or every
+// time, from a kernel that publishes none): lowering it on a machine that
+// is filling up takes effect without restarting the daemon.
 static unsigned long long cap_bytes(void) {
+    static uint32_t seen;
+    static unsigned long long cached;
+    uint32_t now = uchange_settings();
+    if (now && now == seen) return cached;
     int mib = 0;
     if (!usetting_get_int("storage.log.max", &mib)) mib = 8;
-    return (unsigned long long)mib * 1024 * 1024;
+    seen = now;
+    return cached = (unsigned long long)mib * 1024 * 1024;
 }
 
 static int keep_count(void) {
+    static uint32_t seen;
+    static int cached;
+    uint32_t now = uchange_settings();
+    if (now && now == seen) return cached;
     int n = 0;
     if (!usetting_get_int("storage.log.keep", &n) || n < 1) n = KEEP_DEFAULT;
-    return n;
+    seen = now;
+    return cached = n;
 }
 
 // ONE FILE PER BOOT, journald's shape: /var/log/boot/<n>.log, numbered by

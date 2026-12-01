@@ -189,7 +189,7 @@ int ubulk_client_wait_change(struct ubulk_client *c, uint32_t *seen, int timeout
 
 void ubulk_client_kick(struct ubulk_client *c) { uchan_client_kick(&c->ch); }
 
-int ubulk_client_server_alive(const struct ubulk_client *c) { return uchan_client_server_alive(&c->ch); }
+int ubulk_client_server_alive(struct ubulk_client *c) { return uchan_client_server_alive(&c->ch); }
 
 // --- server ----------------------------------------------------------
 

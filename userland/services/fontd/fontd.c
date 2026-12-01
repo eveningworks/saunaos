@@ -43,6 +43,7 @@
 #include "base/usetting.h"
 #include "base/ufile.h"
 #include "base/uconf.h"   // uconf_user_path() -- the person's display.scale
+#include "base/uchange.h" // the settings watch and its counter
 
 #define FONT_DIR   "/usr/share/fonts/"
 #define POLL_MS    250
@@ -421,11 +422,25 @@ int main(void) {
     // the session down over a cosmetic problem.
     sys_notify_ready();
 
+    // ASLEEP UNTIL THERE IS SOMETHING TO DO: the kernel bumps this word on
+    // a settings change (SETTING_OP_WATCH) and on a diag request, and the
+    // clock page's counter says which. A kernel without the watch is
+    // polled every POLL_MS, as before it.
+    static volatile uint32_t word;
+    int watching = sys_wakeword(&word) == 0 && uchange_settings_watch(1) == 0 && uchange_settings();
+    uint32_t seen = 0;   // the first pass reads again: a change since the read above
     for (;;) {
-        mask = settings_changed();
-        if (mask || g_scale_moved) publish_and_bump(mask);
+        // The word BEFORE the look, so a bump during it ends the wait at once.
+        uint32_t w = __atomic_load_n(&word, __ATOMIC_ACQUIRE);
+        uint32_t now = uchange_settings();
+        if (!watching || now != seen) {
+            seen = now;
+            mask = settings_changed();
+            if (mask || g_scale_moved) publish_and_bump(mask);
+        }
         answer_diag();
-        sys_sleep_ms(POLL_MS);
+        if (watching) sys_futex_wait(&word, w, 0);
+        else sys_sleep_ms(POLL_MS);
     }
     return 0;
 }

@@ -68,12 +68,17 @@ struct uchan_server {
     // already holding the client's message) is adopted only by the next
     // scan -- so the wait must not park until that scan has run.
     int                rescan;
+    // uchange_shm() as the last whole walk began, or 0 to walk next scan
+    // whatever it says: a scan that left something for later (a ring kept
+    // or left unadopted) must not be skipped as "nothing changed".
+    uint32_t           walked_shm;
 };
 
 struct uchan_client {
     struct uchan_beacon *beacon;
     struct uchan_ring   *ring;
     char                 ring_name[32];
+    uint32_t             alive_shm;   // uchange_shm() when last found alive, 0 none
 };
 
 // --- server ----------------------------------------------------------
@@ -89,7 +94,8 @@ struct uchan_client {
 int uchan_server_open(struct uchan_server *s, const char *name);
 
 // Adopts any client ring that has appeared and drops any whose client
-// has gone. Cheap enough to call once a frame; it walks QUERY_SHM.
+// has gone. Free when the shm namespace has not moved since the last walk
+// (base/uchange.h); otherwise it walks QUERY_SHM and opens each ring by name.
 //
 // **RETURNS HOW MANY CLIENTS DEPARTED**, and writes their connection ids
 // into `gone` (at most `gone_cap`; pass NULL to ignore them). A server that
@@ -212,9 +218,10 @@ uint32_t uchan_client_dropped(const struct uchan_client *c);
 // Is the server this ring was opened against still there? Its beacon
 // is unlinked when it dies and re-made by a successor with a new pid,
 // so "the name resolves" is not enough: the pid has to be the one the
-// ring was granted to. Cheap enough to ask on a wait timeout, not on
-// every wake.
-int uchan_client_server_alive(const struct uchan_client *c);
+// ring was granted to. Free while the shm namespace has not moved since
+// the server was last found alive (base/uchange.h); otherwise it opens the
+// beacon by name.
+int uchan_client_server_alive(struct uchan_client *c);
 
 #ifdef __cplusplus
 }

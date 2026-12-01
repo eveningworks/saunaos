@@ -7,6 +7,7 @@
 #include "query_abi.h"
 #include "base/ugrow.h"
 #include "base/ulog.h"
+#include "base/uchange.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,6 +121,12 @@ int uchan_server_scan(struct uchan_server *s, int *gone, int gone_cap) {
     // it). Pid alone could not tell them apart.
     for (int i = 0; i < s->count; i++) s->c[i].replaced = 0;
     __atomic_store_n(&s->rescan, 0, __ATOMIC_RELEASE);
+    // NOTHING CAN HAVE CHANGED if no name was made, dropped or granted
+    // since the last walk began: every answer below is read from the
+    // namespace. Sampled BEFORE the walk, so a change during it walks again.
+    uint32_t shm = uchange_shm();
+    if (shm && shm == s->walked_shm) return 0;
+    int again = 0;   // something left for the next scan
     char prefix[UCHAN_NAME_MAX + 2];
     snprintf(prefix, sizeof prefix, "%s.", s->name);
     size_t plen = strlen(prefix);
@@ -152,8 +159,11 @@ int uchan_server_scan(struct uchan_server *s, int *gone, int gone_cap) {
         // engine as the Browser itself, to /bin/webnet.
         if (rec.creator_pid != pid) continue;
 
+        // NOT ADOPTED NOW IS LOOKED AT AGAIN NEXT SCAN: the client grants
+        // the ring before it writes the magic, and nothing moves the
+        // counter after that.
         struct uchan_ring *r = map_from(rec.name, RING_BYTES, pid);
-        if (!r) continue;
+        if (!r) { again = 1; continue; }
         // A ring whose header does not agree is one this build cannot
         // read. Dropped rather than guessed at -- the client is still
         // writing into it and would see its messages vanish either way,
@@ -161,6 +171,7 @@ int uchan_server_scan(struct uchan_server *s, int *gone, int gone_cap) {
         if (r->magic != UCHAN_MAGIC || r->slot_bytes != UCHAN_SLOT_BYTES ||
             r->slots != UCHAN_SLOTS) {
             unmap(r, RING_BYTES);
+            again = 1;
             continue;
         }
         if (!UGROW(s->c, s->cap, s->count + 1)) {
@@ -171,6 +182,7 @@ int uchan_server_scan(struct uchan_server *s, int *gone, int gone_cap) {
                 ulogf("uchan: %s: no memory for client %d's ring -- it waits\n", s->name, pid);
             }
             unmap(r, RING_BYTES);
+            again = 1;
             continue;
         }
         // A further ring's id is past every pid; wrapping back to the
@@ -205,15 +217,19 @@ int uchan_server_scan(struct uchan_server *s, int *gone, int gone_cap) {
         // `gone` KEEPS its ring, so the next scan reports it: dropping
         // the ring unreported lost the death for good, and its windows
         // with it.
-        if (gone && ngone >= gone_cap) { k++; continue; }
+        if (gone && ngone >= gone_cap) { k++; again = 1; continue; }
         if (gone) gone[ngone] = s->c[k].conn;
         ngone++;
         // Only a DROPPED replaced ring frees its name's successor for the
         // next scan; one kept for want of `gone` room still blocks it.
-        if (s->c[k].replaced) __atomic_store_n(&s->rescan, 1, __ATOMIC_RELEASE);
+        if (s->c[k].replaced) {
+            __atomic_store_n(&s->rescan, 1, __ATOMIC_RELEASE);
+            again = 1;
+        }
         unmap(s->c[k].ring, RING_BYTES);
         s->c[k] = s->c[--s->count];
     }
+    s->walked_shm = again ? 0 : shm;
     return ngone;
 }
 
@@ -465,8 +481,12 @@ uint32_t uchan_client_dropped(const struct uchan_client *c) {
     return c->ring ? c->ring->in_dropped : 0;
 }
 
-int uchan_client_server_alive(const struct uchan_client *c) {
+int uchan_client_server_alive(struct uchan_client *c) {
     if (!c->beacon) return 0;
+    // A server that died or closed took its beacon's name with it, which
+    // moved the counter: unmoved, it is the one last found alive.
+    uint32_t shm = uchange_shm();
+    if (shm && shm == c->alive_shm) return 1;
     // THE NAME, NOT THE MAPPING: this process's view of the beacon is
     // the old page whatever happened, so the live object is opened
     // afresh and its pid compared. A successor compositor has a new
@@ -481,5 +501,6 @@ int uchan_client_server_alive(const struct uchan_client *c) {
     if (!b) return 0;
     int alive = b->magic == UCHAN_MAGIC && b->server_pid == c->beacon->server_pid;
     unmap(b, sizeof *b);
+    c->alive_shm = alive ? shm : 0;
     return alive;
 }

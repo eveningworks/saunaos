@@ -13,6 +13,7 @@
 #include "kfmt.h"      // klog_printf
 #include "vmm.h"
 #include "scheduler.h"
+#include "futex.h"       // futex_watch() -- SETTING_OP_WATCH
 #include "vga.h"
 #include "pmm.h"
 #include "fs.h"
@@ -201,6 +202,10 @@ int sys_setting(struct syscall_ctx *c) {
     if ((msg.op == SETTING_OP_RELOAD || msg.op == SETTING_OP_REVERT) && !priv_is_root()) {
         c->regs[14] = (uint64_t)(int64_t)-EACCES;
         return 0;
+    }
+    if (msg.op == SETTING_OP_WATCH) {
+        int rc = futex_watch(scheduler_current_pid(), FUTEX_WATCH_SETTING, msg.index != 0);
+        if (rc < 0) { c->regs[14] = (uint64_t)(int64_t)rc; return 0; }
     }
     setting_on(c->regs, c->pml4, c->a0, &msg);
     return 0;

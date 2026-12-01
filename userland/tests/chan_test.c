@@ -22,6 +22,7 @@
 #include "syscall_abi.h"
 #include "base/uchan.h"
 #include "base/utest.h"
+#include "base/uchange.h"
 
 #define SERVICE "chantest"
 
@@ -109,6 +110,15 @@ static int reopen_main(void) {
     return 0;
 }
 
+// Serves SERVICE "srv" and waits to be killed -- a server for the
+// client-side liveness check.
+static int server_main(void) {
+    struct uchan_server s;
+    if (uchan_server_open(&s, SERVICE "srv") != 0) return 1;
+    sys_sleep_ms(60000);
+    return 0;
+}
+
 // Connects and waits to be killed -- a client for the deaths check.
 static int idle_main(void) {
     struct uchan_client c;
@@ -122,6 +132,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "idle")) return idle_main();
     if (argc > 1 && !strcmp(argv[1], "two")) return two_main();
     if (argc > 1 && !strcmp(argv[1], "reopen")) return reopen_main();
+    if (argc > 1 && !strcmp(argv[1], "server")) return server_main();
 
     utest_begin("chan_test", "a message channel between two processes",
                 UTEST_VERDICT_FILE);
@@ -315,6 +326,37 @@ int main(int argc, char **argv) {
         if (s.count) sys_sleep_ms(10);
     }
     utest_checkf(s.count == 0, "...and all seventy rings are dropped when closed (%d left)", s.count);
+
+    // NOTHING CHANGED, NOTHING ASKED: a scan or a liveness check with the
+    // shm namespace unmoved answers from what it found last time
+    // (base/uchange.h). The counter must move when a peer DIES, or the
+    // shortcut would call a dead server alive forever -- the check below
+    // that goes red without shm_process_gone()'s bump.
+    // The rest of the machine makes names too: settled is a scan that
+    // found the counter where its walk left it.
+    for (int t = 0; t < 50; t++) {
+        uchan_server_scan(&s, 0, 0);
+        if (s.walked_shm && s.walked_shm == uchange_shm()) break;
+        sys_sleep_ms(10);
+    }
+    utest_checkf(s.walked_shm != 0 && s.walked_shm == uchange_shm(),
+                 "an idle scan remembers the namespace it walked (%u, now %u)",
+                 s.walked_shm, uchange_shm());
+    int srv = sys_spawn("/tests/chan_test", "server", -1);
+    struct uchan_client to;
+    int up = 0;
+    for (int i = 0; i < 200 && !(up = uchan_client_open(&to, SERVICE "srv") == 0); i++) sys_sleep_ms(10);
+    utest_check(up, "a client reaches a second server");
+    if (up) {
+        int a1 = uchan_client_server_alive(&to);
+        int a2 = uchan_client_server_alive(&to);
+        utest_checkf(a1 && a2 && to.alive_shm != 0,
+                     "...which is alive, the second answer from the counter (%u)", to.alive_shm);
+        sys_kill(srv, SIGKILL);
+        sys_waitpid(srv, &code);
+        utest_check(!uchan_client_server_alive(&to), "...and dead the moment it is reaped");
+        uchan_client_close(&to);
+    }
 
     uchan_server_close(&s);
     return utest_end();

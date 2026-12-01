@@ -101,7 +101,7 @@ void ubulk_client_wait(struct ubulk_client *c, int timeout_ms);
 // the loop it wakes still owns the ring.
 int  ubulk_client_wait_change(struct ubulk_client *c, uint32_t *seen, int timeout_ms);
 void ubulk_client_kick(struct ubulk_client *c);
-int  ubulk_client_server_alive(const struct ubulk_client *c);
+int  ubulk_client_server_alive(struct ubulk_client *c);
 
 // --- server ----------------------------------------------------------
 
