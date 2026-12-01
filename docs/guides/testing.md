@@ -794,6 +794,9 @@ gui tooltip | peek | login | osk [key CAP] | emoji | icons   the desktop's other
 gui calendar | volume | brightness | network | drives        the tray's other flyouts
 gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present [full|hold on|off]
 gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
+gui watch X Y W H | ID | off ID|all   a rect of the COMPOSED frame, hashed after every
+                         frame that drew into it, a change recorded with its frame
+                         and time -- `DebugConsole.pictures()`, for a test about motion
 gui pinginterval [<ticks>] how often every client is asked -- a TEST LEVER
 gui help                 every subcommand, grouped -- the same table that dispatches them
 ```

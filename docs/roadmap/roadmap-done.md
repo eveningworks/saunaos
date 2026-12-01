@@ -566,6 +566,7 @@ them by title.
 - [x] ~~Input timed by the guest~~ DONE 2026-11-05 -- `gui input`; switcher, pins and paint converted
 - [x] ~~Stage 3's diagnosis~~ DONE 2026-11-05 -- host deadlines behind `sh`, not app state; `sh` gets 60 s
 - [x] ~~An app-busy protocol~~ DONE 2026-11-18 -- a sync waits for the app to be idle; settle() lost its grace
+- [x] ~~The animation checks onto the WM's own frame record~~ DONE 2026-12-01 -- `gui watch`, a rect of the composed frame; `dbg.pictures()`
 
 ### GUI unit tests: the toolkit and apps in-process
 

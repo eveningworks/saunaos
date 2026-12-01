@@ -5,8 +5,8 @@
 **Stages 1 and 2 BUILT** (`userland/apps/system/toywm/wm_debug_wait.c`
 and `wm_debug_queue.c`'s `gui input`; `gui_debug.py`'s `wait*()`, `input()`,
 `tap()`; `tools/tests/gui/wait_test.py`, `input_test.py`); stage 3's diagnosis is done and its `sh` fix
-BUILT; the app-busy protocol BUILT 2026-11-18; the frame record,
-the same-code flaky filter, animations off for the suite, a test clock
+BUILT; the app-busy protocol BUILT 2026-11-18; the frame record
+(`gui watch`) BUILT 2026-12-01; the same-code flaky filter, animations off for the suite, a test clock
 and stage 4 PLANNED (the roadmap's items). Asked for on
 2026-11-05 after a measurement of the GUI suite's flakes (below); the
 alternative, a test runner inside the OS, was put after this because
@@ -132,9 +132,19 @@ host sleeps the same way.
   screendump, and a hold that runs long under load is still a hold --
   the tap that became a hold was the failure, not a long hold.
 - **NOT a cure for the animation checks in D** (`smooth_scroll`,
-  `network_tray`'s icon, `gfxdemo`, `live_wallpaper`): those sample
-  frames with host screendumps. They want the WM's own frame record (a
-  per-window count of presents and their content) -- a separate item.
+  `network_tray`'s icon, `gfxdemo`, `live_wallpaper`): those sampled
+  frames with host screendumps. **BUILT 2026-12-01 as `gui watch`**, a
+  rect of the COMPOSED frame rather than the per-window present count
+  first written here: the tray icon is the WM's own drawing and the live
+  wallpaper a background client, so a record of windows' presents would
+  have reached two of the four. The WM hashes the rect of its back buffer
+  after every frame whose damage touches it and records each change with
+  its frame and time (`wm_debug_watch.c`); `DebugConsole.pictures()`
+  counts them. `network_tray`, `gfxdemo` and `live_wallpaper` use it;
+  `smooth_scroll` already read the File Manager's own per-frame layout
+  lines and needed nothing. A dead watch turned all five motion checks
+  red, and a tray that kept animating with animations off turned its
+  stillness check red.
 
 ## Stage 3: diagnosis first -- what E actually was
 

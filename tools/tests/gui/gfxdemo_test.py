@@ -241,6 +241,13 @@ class Shapes:
         # changes, does not dilute either measurement.
         return img.crop((x0 + 2, y0 + 2, x0 + cw - 2, y0 + ch - 2))
 
+    def canvas_pictures(self, span, want=0):
+        """gui_debug's pictures() over the canvas, inset by its border."""
+        cx, cy, cw, ch = self.canvas
+        x0 = self.win["content"]["x"] + cx + 2
+        y0 = self.win["content"]["y"] + cy + 2
+        return self.dbg.pictures(x0, y0, cw - 4, ch - 4, span, want)
+
     @staticmethod
     def differing_fraction(a, b):
         pa, pb = a.load(), b.load()
@@ -399,14 +406,14 @@ def check_cube(d):
             "speed 0 with the angle unchanged it must be pixel-identical")
 
     # The animation pair, which needs the angle to move.
-    d.key(K_2)
-    time.sleep(0.3)
+    got = d.key_until(K_2, "gfxdemo: scene cube")
+    d.check_log("2 goes to the cube", got, "gfxdemo: scene cube")
+    d.dbg.settle()   # its first frame composed, or the switch is a picture
+    n = d.canvas_pictures(1.0)
+    d.check("at speed 0 the cube holds still: one composed picture", n == 1, f"{n} pictures")
     d.check("speed returns for the cube", d.set_speed(4))
-    a = d.canvas_image("cube-spin-a")
-    time.sleep(0.7)
-    b = d.canvas_image("cube-spin-b")
-    d.check("the cube is rotating", d.differing_fraction(a, b) > 0.01,
-            "the cube did not move between frames")
+    n = d.canvas_pictures(3.0, want=3)
+    d.check("the cube is rotating: several composed pictures", n >= 3, f"{n} pictures")
 
     # LIT, not merely filled: one base colour, so only a light can make
     # the big faces differ from one moment to the next as it turns.

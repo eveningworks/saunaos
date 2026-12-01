@@ -19,6 +19,7 @@
 #include "ui/uui_anim.h"     // the frame's pinned instant (wm_frame_ns())
 #include "volume_popup.h"
 #include "wm_overlay.h"
+#include "wm_debug.h"   // wm_debug_frame_watch() -- `gui watch`
 #include "confirm_dialog.h"
 #include "leave_page.h"
 #include "wm_login.h"
@@ -2824,6 +2825,7 @@ static void render_frame(int mx, int my) {
                      &prev_cursor_box_w, &prev_cursor_box_h);
     }
 
+    wm_debug_frame_watch(g_scene_frames);   // before the present consumes the damage box
     int st = wm_stage(WMS_PRESENT);
     ugfx_screen_present(&g_wm_screen);
     wm_stage(st);
@@ -2890,5 +2892,6 @@ void wm_render_cursor_move(int mx, int my) {
                      &prev_cursor_box_x, &prev_cursor_box_y,
                      &prev_cursor_box_w, &prev_cursor_box_h);
     }
+    wm_debug_frame_watch(g_scene_frames);   // a sprite-only present is a frame too
     ugfx_screen_present(&g_wm_screen);
 }

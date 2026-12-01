@@ -934,6 +934,58 @@ class DebugConsole:
     def state(self):
         return self.json("gui state --json")
 
+    def watch(self, x, y, w, h):
+        """Arm `gui watch` on a screen rect and return its id: the WM records
+        the rect's hash after every composed frame that changes it. Sent
+        ONCE through send(), not json(): json() re-asks on a spliced reply,
+        and re-asking this arms a second watch. A reply that lost its id
+        line turns off whatever it armed (matched by rect) before raising."""
+        out = self.send(f"gui watch {x} {y} {w} {h}")
+        for line in reversed(out.splitlines()):
+            m = re.search(r'\{"id":(\d+),"rect"', line)
+            if m:
+                return int(m.group(1))
+        for line in reversed(self.send("gui watch").splitlines()):
+            try:
+                for wt in _json.loads(line):
+                    if wt["rect"] == [x, y, w, h]:
+                        self.send(f"gui watch off {wt['id']}")
+                break
+            except (ValueError, TypeError, KeyError):
+                continue
+        raise RuntimeError(f"gui watch {x} {y} {w} {h} armed nothing: {out!r}")
+
+    def watched(self, wid, off=False):
+        """The watch's record: `frames` that drew anything since it was
+        armed, `hashed` (those that drew into the rect), `changes` -- how
+        many different pictures, the one at arming counted -- and `recent`,
+        the last few with their frame and time. `off` removes it after
+        reading."""
+        try:
+            return self.json(f"gui watch {wid}")
+        finally:
+            if off:
+                self.send(f"gui watch off {wid}")
+
+    def pictures(self, x, y, w, h, span, want=0):
+        """How many DIFFERENT pictures a screen rect showed over `span`
+        seconds, as the compositor composed them -- for a test about motion,
+        where two host screendumps a sleep apart sample a moving picture at
+        the host's pace and miss it under load. With `want`, returns as soon
+        as that many were seen; without, it is a stillness check over the
+        whole span. Park the pointer outside the rect first: a
+        software-drawn sprite is part of the picture."""
+        wid = self.watch(x, y, w, h)
+        try:
+            end = time.time() + span
+            rec = self.watched(wid)
+            while time.time() < end and not (want and rec["changes"] >= want):
+                time.sleep(0.1)  # sleep-ok: stillness is measured over a span; motion returns early
+                rec = self.watched(wid)
+            return rec["changes"]
+        finally:
+            self.send(f"gui watch off {wid}")
+
     def cursor(self):
         """Where the kernel thinks the REAL cursor is, as (x, y).
 

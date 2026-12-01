@@ -102,6 +102,16 @@ this the obvious way), not from how much history it accumulated.
   itself for this reason, announcing each step so a reply can be
   attributed to the command that produced it.
 
+- **A TEST ABOUT MOTION COUNTS COMPOSED PICTURES, NEVER TWO SCREENDUMPS A
+  SLEEP APART** -- `DebugConsole.pictures(x, y, w, h, span, want)`, which
+  arms `gui watch` on the rect and reads back how many different
+  pictures the compositor drew there. Host screendumps sample a moving
+  picture at the host's pace, and under load two of them landed on the
+  same frame (`network_tray`'s icon, 2 runs in 25). Ask for `want` to
+  return as soon as motion is seen; a stillness check runs the whole
+  span. The rect is the COMPOSED frame, so a software cursor inside it is
+  a change: park the pointer elsewhere.
+
 ## A TEST MUST NOT DERIVE GEOMETRY THE APP ALREADY KNOWS.
 
 A row's origin, the row under the pointer, whether a button is up: the

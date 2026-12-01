@@ -118,4 +118,7 @@ int run_pingtimeout(struct dbg_out *o, char *p);
 int run_pinginterval(struct dbg_out *o, char *p);
 int run_evline(struct dbg_out *o, char *p);
 
+// wm_debug_watch.c
+int run_watch(struct dbg_out *o, char *p);
+
 #endif

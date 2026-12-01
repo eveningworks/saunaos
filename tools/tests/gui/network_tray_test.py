@@ -337,19 +337,11 @@ def switched_on(qmp, dbg, dev):
           f"ip={m['ip']} asking={m['asking']}")
 
 
-def tray_pictures(qmp, dbg, path, count, gap=0.06):
-    """How many DIFFERENT pictures the tray item showed over `count`
-    unsettled shots -- an animation never settles, so a settled one
-    would wait it out."""
-    from PIL import Image
+def tray_pictures(dbg, span, want=0):
+    """How many different pictures the tray item showed (gui_debug's
+    pictures(): composed frames, not screendumps)."""
     t = net(dbg)["tray"]
-    seen = set()
-    for _ in range(count):
-        qmp.screenshot(path, stable=False)
-        im = Image.open(path).convert("RGB")
-        seen.add(im.crop((t["x"], t["y"], t["x"] + t["w"], t["y"] + t["h"])).tobytes())
-        time.sleep(gap)
-    return len(seen)
+    return dbg.pictures(t["x"], t["y"], t["w"], t["h"], span, want)
 
 
 def connecting(qmp, dbg, dev, shot):
@@ -376,12 +368,12 @@ def connecting(qmp, dbg, dev, shot):
         m = wait_for(lambda m: m["connecting"], 20)
         check("netd says it is asking, and the item is connecting",
               m["asking"] and m["connecting"], f"asking={m['asking']} connecting={m['connecting']}")
-        n = tray_pictures(qmp, dbg, shot("net_connecting.png"), 14)
+        n = tray_pictures(dbg, 3.0, want=3)
         check("...and the tray icon MOVES: several different pictures", n >= 3, f"{n} pictures")
 
         dbg.send("sh config set desktop.animations off")
         time.sleep(1.5)
-        n = tray_pictures(qmp, dbg, shot("net_connecting_still.png"), 6)
+        n = tray_pictures(dbg, 1.5)
         check("with animations off it is one still picture", n == 1, f"{n} pictures")
         dbg.send("sh config set desktop.animations on")
 
@@ -390,7 +382,7 @@ def connecting(qmp, dbg, dev, shot):
               not m["connecting"] and m["asking"] and m["asking_ms"] >= 30000,
               f"connecting={m['connecting']} asking={m['asking']} ip={m['ip']} "
               f"asking_ms={m['asking_ms']}")
-        n = tray_pictures(qmp, dbg, shot("net_asking.png"), 6)
+        n = tray_pictures(dbg, 1.5)
         check("...one picture again", n == 1, f"{n} pictures")
     finally:
         dbg.send("sh config set desktop.animations on")

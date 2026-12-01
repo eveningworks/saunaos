@@ -944,7 +944,7 @@ whenever a headline here tells you something you did not already know.
 - [THE FILE MANAGER'S LEFT-PANE MENU ACTS ON THE ROW CLICKED, NEVER THE SELECTION](gui-desktop.md#the-file-managers-left-pane-menu-acts-on-the-row-clicked-never-the-selection)
 - [A WIN16 CALL'S HANDLER CARRIES ITS DOCUMENTATION BLOCK -- THE BUILD FAILS WITHOUT IT](gui-desktop.md#a-win16-calls-handler-carries-its-documentation-block----the-build-fails-without-it)
 
-### GUI: testing the desktop -- [`conventions/gui-testing.md`](gui-testing.md) (12)
+### GUI: testing the desktop -- [`conventions/gui-testing.md`](gui-testing.md) (13)
 
 - THE LAYOUT LOG IS OFF UNLESS A TEST TURNS IT ON, AND DEDUPED WHEN IT IS
 - A TEST THAT STAGES A CHANGE IN SYSTEM SETTINGS MUST APPLY OR RESET IT BEFORE IT NAVIGATES
@@ -954,6 +954,7 @@ whenever a headline here tells you something you did not already know.
 - AND THE KLOG IS NOT ON THAT WIRE
 - A GUI tool that needs the compositor role must ASK WHO HOLDS IT
 - A client that needs raw input without a desktop cannot be driven by keystrokes
+- A TEST ABOUT MOTION COUNTS COMPOSED PICTURES, NEVER TWO SCREENDUMPS A SLEEP APART
 - [A TEST MUST NOT DERIVE GEOMETRY THE APP ALREADY KNOWS](gui-testing.md#a-test-must-not-derive-geometry-the-app-already-knows)
 - [A PERSISTED VIEW STATE IS INHERITED BY EVERY LATER RUN](gui-testing.md#a-persisted-view-state-is-inherited-by-every-later-run)
 - [A WIDGET'S OWN LOGIC IS TESTED ON THE HOST, AND THE GUI TOOL ABOVE IT KEEPS ONE END-TO-END CHECK](gui-testing.md#a-widgets-own-logic-is-tested-on-the-host-and-the-gui-tool-above-it-keeps-one-end-to-end-check)
@@ -1240,4 +1241,4 @@ whenever a headline here tells you something you did not already know.
 - [A TEST'S FOLDER IS ITS RUNNER, AND A TOOL IS NAMED BY BASENAME, NEVER BY A PATH BUILT FROM ITS FOLDER](build.md#a-tests-folder-is-its-runner-and-a-tool-is-named-by-basename-never-by-a-path-built-from-its-folder)
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 
-<!-- 1164 conventions. -->
+<!-- 1165 conventions. -->

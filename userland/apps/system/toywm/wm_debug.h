@@ -143,6 +143,11 @@ int wm_debug_next_input(int *out_x, int *out_y, uint8_t *out_buttons);
 // clock, or 0 -- the frame loop waits no longer than that.
 uint64_t wm_debug_paced_due_ns(void);
 
+// `gui watch`'s rects, hashed from the back buffer once the frame is
+// drawn and before it is presented (wm_debug_watch.c); `frame` is
+// wm_scene_frames(). Nothing to do, and returns at once, with none armed.
+void wm_debug_frame_watch(uint32_t frame);
+
 // Same idea for keys: returns the next injected key code, or 0 if none.
 int wm_debug_next_key(void);
 

@@ -106,6 +106,11 @@ def raw(qmp, shot, name, box):
     return Image.open(path).convert("RGB").crop(box).tobytes()
 
 
+def pictures(dbg, box, span, want=0):
+    """gui_debug's pictures() over an (x0, y0, x1, y1) box."""
+    return dbg.pictures(box[0], box[1], box[2] - box[0], box[3] - box[1], span, want)
+
+
 def run(dbg, qmp, shot):
     sample, strip = boxes(dbg)
     set_setting(dbg, "desktop.wallpaper.type", "picture")
@@ -120,12 +125,12 @@ def run(dbg, qmp, shot):
     st = wait_bg(dbg, lambda s: s.get("shown") == 1)
     check("Live starts /bin/wm/wallpapers/aurora and shows its frames",
           st.get("shown") == 1 and st.get("program") == "/bin/wm/wallpapers/aurora", f"{st}")
-    a, ta = raw(qmp, shot, "lw_live_a.png", sample), raw(qmp, shot, "lw_live_a.png", strip)
-    time.sleep(2.0)
-    b, tb = raw(qmp, shot, "lw_live_b.png", sample), raw(qmp, shot, "lw_live_b.png", strip)
-    check("the background moves between two captures", a != b)
-    check("...and the taskbar strip does not (the control)", ta == tb)
-    check("...and it is not the picture", a != picture and b != picture)
+    n = pictures(dbg, sample, 4.0, want=3)
+    still = pictures(dbg, strip, 2.0)   # the whole span, the wallpaper still moving
+    check("the background moves: several composed pictures", n >= 3, f"{n} pictures")
+    check("...and the taskbar strip does not (the control)", still == 1, f"{still} pictures")
+    a = raw(qmp, shot, "lw_live_a.png", sample)
+    check("...and it is not the picture", a != picture)
 
     # --- 4. paused under a screensaver, resumed after -----------------
     set_setting(dbg, "desktop.screensaver.idle", "5")
@@ -172,20 +177,16 @@ def run(dbg, qmp, shot):
     st = wait_bg(dbg, lambda s: s.get("shown") == 1 and "players/gif" in s.get("program", ""))
     check("Live `rain` (a GIF in /usr/share/wallpapers/animated) plays through the player",
           st.get("program") == "/bin/wm/wallpapers/players/gif" and st.get("shown") == 1, f"{st}")
-    a = raw(qmp, shot, "lw_gif_a.png", sample)
-    time.sleep(0.5)
-    b = raw(qmp, shot, "lw_gif_b.png", sample)
-    check("...and it moves", a != b)
+    n = pictures(dbg, sample, 3.0, want=3)
+    check("...and it moves", n >= 3, f"{n} pictures")
 
     # --- 6b. so is a VIDEO, played silent and looping ------------------
     set_setting(dbg, "desktop.wallpaper.live", "dusk")
     st = wait_bg(dbg, lambda s: s.get("shown") == 1 and "players/video" in s.get("program", ""))
     check("Live `dusk` (a video in /usr/share/wallpapers/animated) plays through the video player",
           st.get("program") == "/bin/wm/wallpapers/players/video" and st.get("shown") == 1, f"{st}")
-    a = raw(qmp, shot, "lw_video_a.png", sample)
-    time.sleep(1.0)
-    b = raw(qmp, shot, "lw_video_b.png", sample)
-    check("...and it moves", a != b)
+    n = pictures(dbg, sample, 3.0, want=3)
+    check("...and it moves", n >= 3, f"{n} pictures")
     set_setting(dbg, "desktop.wallpaper.type", "picture")
     st = wait_bg(dbg, lambda s: s.get("pid") == 0)
     check("...and Picture stops it", st.get("pid") == 0, f"{st}")

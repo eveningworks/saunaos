@@ -324,6 +324,16 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   around it -- settled captures, and a REST frame with the pointer
   parked somewhere real, since the cursor sprite is part of the screen.
 
+  **`pictures(x, y, w, h, span, want=0)` counts the DIFFERENT pictures a
+  screen rect showed, as the compositor composed them** (`gui watch`,
+  `userland/apps/system/toywm/wm_debug_watch.c`) -- for a test about
+  motion: a tray icon, a live wallpaper, a demo's spinning canvas. Two host
+  screendumps a sleep apart sample a moving picture at the host's pace and
+  miss it under load; the WM hashes the rect after every frame that drew
+  into it. With `want` it returns once that many were seen; without, it
+  is a stillness check over the whole span. `watch()` and `watched()`
+  are the raw arm and read. Park the pointer outside the rect.
+
   **`drag_real(qmp, x0, y0, x1, y1)` is the only drag a ring-3 CLIENT
   actually sees**, and neither of the two obvious ones works on one.
   `gui drag` queues injected positions the WM consumes one per
