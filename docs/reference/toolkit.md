@@ -257,6 +257,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_filedialog.h` | --- the file chooser, as a window ------------------------------------ |
 | `uui_fileinfo.h` | uui_fileinfo -- a file's preview and facts, drawn from a struct ufileinfo (media/ufileinfo.h): a HERO (its picture on a stage tinted by it, else its type's icon; the name and a one-line summary; a... |
 | `uui_fileview.h` | --- fileview: a directory, as a widget ------------------------------- |
+| `uui_filterbar.h` | uui_filterbar -- A ROW OF FILTER PILLS, "Field relation value" ("Process is notepad", "Result is not SUCCESS", "Path begins with /home"), each with an x that removes it, then "+ Add". |
 | `uui_findbar.h` | uui_findbar -- a find control: a lens, a query field, an "N of M" readout, previous / next, and close. |
 | `uui_focus.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
 | `uui_fontpick.h` | uui_fontpick -- A FONT, CHOSEN: the family from what /usr/share/fonts holds, a size in pixels, Bold and Italic -- Windows 11 Paint's text bar and every word processor's. |

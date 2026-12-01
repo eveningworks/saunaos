@@ -260,6 +260,17 @@ CONTROLS = [
      "    uui_textbox_init_max(&fv->rename_box, e->name, UUI_TEXTBOX_NAME_MAX);\n",
      "    uui_textbox_init(&fv->rename_box, e->name);\n",
      ["listcaps"]),
+    # A filter bar whose positives on one field AND instead of OR: each is
+    # its own group, so "Process is notepad" and "is fontd" match nothing.
+    ("userland/libs/ui/uui_filterbar.c",
+     "        for (int j = i; j < b->count && !any; j++) {",
+     "        for (int j = i; j <= i && !any; j++) {",
+     ["filterbar"]),
+    # The x's hit area gone: a click on it edits the pill instead.
+    ("userland/libs/ui/uui_filterbar.c",
+     "            if (cx >= rx) p = UUI_FB_REMOVE;",
+     "            if (0) p = UUI_FB_REMOVE;",
+     ["filterbar"]),
 ]
 
 

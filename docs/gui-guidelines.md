@@ -82,6 +82,7 @@ app; one shaped around an app's data stays in that app (CLAUDE.md).
 | `uui_radio_list` | A few mutually-exclusive options, all visible |
 | `uui_segmented` | Two to four SHORT mutually-exclusive choices side by side; a view switch |
 | `uui_chips` | A FILTER over a list, one chip per group with its count ("All 50", "USER 26"), as many as the data has; they wrap |
+| `uui_filterbar` | CONDITIONS over a list, as removable pills "Field relation value" ("Process is **notepad**") and "+ Add": a click edits one in a small field / relation / value editor under it, the x removes it, its right-click menu disables it; they wrap. The app declares the fields (text, or a list of choices); `uui_filterbar_match()` applies Process Monitor's rule (one field's positives OR'd, fields AND'd, negatives AND'd); drain `uui_filterbar_take()` in `on_widget` |
 | `uui_dropdown` | Many mutually-exclusive options, one visible |
 | `uui_slider` | An ORDERED enum, where "more" and "less" is the point |
 | `uui_gallery` | A few choices whose difference is SEEN -- a card per choice, its picture painted by the caller (a cursor theme's shapes; a wallpaper) |
