@@ -138,8 +138,9 @@ def run(dbg, qmp, res, pixels):
     widths = []
     n = 0
     while n < MAX_SPAWN:
-        dbg.send("gui spawn " + NOTEPAD)
-        dbg.settle()
+        # Waits for the window itself: settle() waits for the apps that
+        # are running, and the new one may not have mapped yet.
+        spawn_notepads(dbg, 1)
         n += 1
         tb = strip(dbg)
         widths.append(tb["buttons"][0]["w"] if tb["buttons"] else 0)
@@ -399,7 +400,7 @@ def check_combine(dbg, res):
     tb = strip(dbg)
     counts = [b["count"] for b in tb["buttons"]]
     res.check("combine=always: two Notepads share one button",
-              counts == [2] and "notepad" in tb["buttons"][0]["label"],
+              counts == [2] and "notepad" in tb["buttons"][0]["label"].lower(),
               f"combine={tb.get('combine')} counts={counts} "
               f"labels={[b['label'] for b in tb['buttons']]}")
     if counts == [2]:

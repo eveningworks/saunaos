@@ -100,7 +100,7 @@ def is_page(raw, i):
 
 
 FIXTURE = "/tests/sample.txt"          # 401 numbered lines -- trap 1
-PROBE = "/probe.txt"
+PROBE = "/tmp/probe.txt"   # the Terminal's shell runs as the desktop's account: not / 
 
 results = []
 
@@ -142,12 +142,14 @@ class Terminal:
         # tab bar (and the menu bar, when shown) above it is a light full-width band
         # that read as a pager's status bar, and the scrollbar beside it
         # is not background. Both edges are the app's own layout line.
-        chrome, bar_x = None, None
+        chrome, bar_x, self.rows = None, None, 0
         for _ in range(20):
             for l in reversed(dbg.logs("uterm: layout", clear=False)):
                 f = l.split()
                 if chrome is None and "chrome" in f:
                     chrome = int(f[f.index("chrome") + 1])
+                if not self.rows and "rows" in f:
+                    self.rows = int(f[f.index("rows") + 1])
                 if bar_x is None and l.split("uterm: layout ")[-1].startswith("bar "):
                     bar_x = int(f[f.index("bar") + 1])
             if chrome is not None and bar_x is not None:
@@ -215,16 +217,17 @@ class Terminal:
         w = self.box[2] - self.box[0]
         h = self.box[3] - self.box[1]
         stride = w * 3
-        inked = 0
+        # As TEXT rows: the grid's height in bands of its own row count
+        # (the layout line's `rows`), each counted once it holds any ink --
+        # a glyph inks only part of its row's pixels.
+        rows = self.rows or max(1, h // 16)
+        bands = set()
         for y in range(h):
             base = y * stride
             row = raw[base:base + stride]
             if any(not is_page(row, i) for i in range(0, len(row) - 2, 9)):
-                inked += 1
-        # Rows are pixels; report them as TEXT rows so the number in a
-        # failure means something to a person reading it.
-        cell = 16   # a glyph is ~16px tall at the default font
-        return inked // cell, h // cell
+                bands.add(y * rows // h)
+        return len(bands), rows
 
     def bar_run(self, raw):
         """The longest horizontal run of near-white pixels.
@@ -423,11 +426,11 @@ def probe_pixels(t, tmp):
     t.key("q")
     t.dbg.settle()
     time.sleep(1.5)
-    t.dbg.send("sh rm /qprobe.txt")
-    time.sleep(0.3)
-    t.type("echo q > /qprobe.txt")
+    t.dbg.send("sh rm /tmp/qprobe.txt")
+    time.sleep(0.3)   # sleep-ok: the pager's own pacing, as above
+    t.type("echo q > /tmp/qprobe.txt")
     t.enter()
-    out = t.dbg.send("sh cat /qprobe.txt") or ""
+    out = t.dbg.send("sh cat /tmp/qprobe.txt") or ""
     check("`q` quits the pager and the shell is back",
           "q" in out and "no such file" not in out,
           "the shell did not run a command after q")
@@ -474,8 +477,12 @@ def probe_pixels(t, tmp):
     # Ctrl-L must CLEAR, not scroll by a line. Both move a lot of
     # pixels, so the discriminator is what is left: a cleared screen is
     # nearly all background.
+    # A screen of text is mostly background, so a clear moves only its
+    # glyphs' pixels (~9% at the default face): scaled by the typing
+    # control rather than a fixed share of the area.
     cleared = t.moved(tmp, "ctrl_l", lambda: t.key(CTRL["l"]))
-    check("Ctrl-L repaints the screen", cleared > 10.0, f"{cleared:.2f}% moved")
+    check("Ctrl-L repaints the screen", cleared > typing * 10,
+          f"{cleared:.2f}% moved (typing alone moves {typing:.2f}%)")
     after = t.frame(tmp, "after_clear")
     blank = sum(1 for i in range(0, len(after) - 2, 21) if is_page(after, i))
     frac = 100.0 * blank / max(1, len(after) // 21)
