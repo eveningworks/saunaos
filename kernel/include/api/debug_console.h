@@ -3,7 +3,7 @@
 
 // A tiny interactive command console over a serial port -- COM2 when a
 // second UART is present, COM1 otherwise, and ONLY when `debugcon` is on
-// the boot line (docs/boot-flags.md; it is an unauthenticated root shell),
+// the boot line (docs/reference/boot-flags.md; it is an unauthenticated root shell),
 // independent of the VGA/keyboard physical shell and the GUI's
 // keyboard focus -- so kernel state (memory, the filesystem, PCI
 // devices) is inspectable over a second connection (e.g. QEMU's

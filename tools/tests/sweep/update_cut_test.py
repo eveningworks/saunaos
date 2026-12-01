@@ -8,7 +8,7 @@ or the manifest's NEW ones (never torn, never missing), and finish the job
 on the next `update`. The design promises exactly that much: "not an
 atomic update", but verify-everything-then-commit, each file renamed over
 its target, and a boot-time apply that a power cut leaves for the boot
-after (docs/update-design.md).
+after (docs/design/update-design.md).
 
 HOW. A damaged image is made once: files the harness never runs (documents,
 a demo binary, /bin/hello, /lib/libhello.so -- staged for the boot) are

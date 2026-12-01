@@ -5,7 +5,7 @@ WHAT THIS COVERS
 ----------------
 A Live CD boot: GRUB hands the kernel a TFS3 image as a module, the
 kernel mounts it through a RAM block device, and the system comes up
-with a real /bin and a real /usr (docs/live-cd-design.md). QEMU is
+with a real /bin and a real /usr (docs/design/live-cd-design.md). QEMU is
 launched with NO -drive at all, which is the point -- an empty disk
 image would let the ordinary disk path run and prove nothing.
 

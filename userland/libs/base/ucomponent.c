@@ -1,4 +1,4 @@
-// See base/ucomponent.h, and docs/software-design.md for the why.
+// See base/ucomponent.h, and docs/design/software-design.md for the why.
 #include "base/ucomponent.h"
 #include "base/uconf.h"
 #include "base/ulistdir.h"
@@ -277,7 +277,7 @@ int ucomponent_state_set_at(const char *root, const char *id, int removed) {
     }
     if (in) fclose(in);
     if (!had_header && removed)
-        fputs("# The optional components removed here (docs/software-design.md); `component add` undoes one.\n", out);
+        fputs("# The optional components removed here (docs/design/software-design.md); `component add` undoes one.\n", out);
     if (removed) fprintf(out, "removed %s\n", id);
     int bad = ferror(out) != 0;
     if (fclose(out) != 0) bad = 1;

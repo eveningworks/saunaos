@@ -1,7 +1,7 @@
 // The HD Audio codec graph -- api/hda_codec.h.
 //
 // Compiled twice: into the kernel for kernel/drivers/sound/hda.c, and
-// into /bin/lscodec and /lib/snd/hda.so for ring 3 (docs/umdf-design.md stage 3). It names
+// into /bin/lscodec and /lib/snd/hda.so for ring 3 (docs/design/umdf-design.md stage 3). It names
 // nothing kernel-only and allocates nothing; the transport is the
 // caller's callback and the graph lives in the caller's struct, which
 // is the same rule ttf.c follows for the same reason.

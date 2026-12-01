@@ -1,5 +1,5 @@
 // SYS_DEV_MAP_BAR's validation, and the memory type a register file
-// gets. Stage 1 of docs/umdf-design.md.
+// gets. Stage 1 of docs/design/umdf-design.md.
 //
 // **WHAT A BROKEN VERSION WOULD STILL PASS**, which is what these are
 // shaped around:

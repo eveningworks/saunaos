@@ -1,4 +1,4 @@
-# docs/tree-design.md, stage 5a: userland/lib/ and userland/ui/ into the four named libraries,
+# docs/design/tree-design.md, stage 5a: userland/lib/ and userland/ui/ into the four named libraries,
 # and the C library's three directories under userland/libs/ beside them.
 # The ASSIGNMENT is computed, not chosen: a symbol graph over libuapp's objects (`nm -g`,
 # 320 modules, 1,008 edges) plus each file's #includes of another module's header (74

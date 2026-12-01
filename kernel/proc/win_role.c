@@ -473,7 +473,7 @@ void win_server_client_gone(int pid) {
     // a table here; they are the compositor's now, and it learns of the
     // death from its own channel scan -- the client's ring is an shm
     // object the kernel unlinks with every other one this process owned
-    // (docs/winserver-ring3-design.md, stage 6b).
+    // (docs/design/winserver-ring3-design.md, stage 6b).
 }
 
 // --- cross-process buffer sharing (see win_role.h) --------------------

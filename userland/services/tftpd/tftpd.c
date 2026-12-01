@@ -351,7 +351,7 @@ static void do_write(uint32_t ip, uint16_t port, const char *path,
             // last window boundary, which the sender already holds: the
             // stale ACK moved nothing, the sender waited on, and after
             // RETRIES we gave up with every block but the lost one
-            // received (docs/bugs.md had it as `remote.py flash` failing).
+            // received (docs/roadmap/bugs.md had it as `remote.py flash` failing).
             if (++tries > RETRIES) break;
             stalls++;
             if (acked == 0 && expect == 1) sys_sendto(tid, first, first_len, ip, port);

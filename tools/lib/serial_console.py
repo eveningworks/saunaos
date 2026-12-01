@@ -77,7 +77,7 @@ def launch_cmd(iso, disk, port, virtio_disk=None, memory=256, ahci_disk=None, cp
         "-m", str(memory),
         "-smp", str(cpus),
         # KVM runs the cores at speed, which is what an SMP race needs
-        # (docs/smp-design.md, "Testing"); TCG stays the default.
+        # (docs/design/smp-design.md, "Testing"); TCG stays the default.
         *(["-enable-kvm", "-cpu", "host"] if kvm else []),
         "-display", "none",
         # `server` WITHOUT `nowait` on purpose -- see the module

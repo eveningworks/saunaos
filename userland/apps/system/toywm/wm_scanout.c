@@ -1,5 +1,5 @@
 // The lease policy: which client, if any, is handed the display's own
-// scanouts to draw into directly (docs/scanout-design.md).
+// scanouts to draw into directly (docs/design/scanout-design.md).
 //
 // Decided once per rendered frame, as a Wayland compositor assigns
 // surfaces to planes each frame and falls back to composition the

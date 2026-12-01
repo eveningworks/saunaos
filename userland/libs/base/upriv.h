@@ -1,7 +1,7 @@
 #ifndef ULIB_UPRIV_H
 #define ULIB_UPRIV_H
 // Administrator rights through privd, the root broker -- polkit's and
-// UAC's shape, never setuid (docs/users-design.md, stage B). A program
+// UAC's shape, never setuid (docs/design/users-design.md, stage B). A program
 // that is not root asks privd for ONE thing: an ACTION from its fixed
 // table, or an ELEVATED SPAWN of exactly one command line. privd checks
 // who is asking, asks the person through the desktop's prompt, and
@@ -85,7 +85,7 @@ extern "C" {
 // device's id ("pci:00:1b.0"), and "1" to keep it disabled after a
 // restart (/etc/devices.conf), else "0".
 #define UPRIV_ACT_DEVICE    "device"
-// An account's password (docs/users-design.md, D2a): account, its current
+// An account's password (docs/design/users-design.md, D2a): account, its current
 // password, the new one ("" removes it). Root may set any account's and
 // sends no current one; anyone else only their own, with the current one
 // ("" when it has none). Never prompted: the current password is the proof.

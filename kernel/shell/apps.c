@@ -40,7 +40,7 @@ void app_list(void (*cb)(const char *name, const char *description)) {
 //
 // init starts whatever /etc/services.d names for the boot target, and
 // on `text` and `graphical` alike that includes /bin/tosh on the console
-// (docs/init-design.md's stage 4) -- parked behind the desktop on
+// (docs/design/init-design.md's stage 4) -- parked behind the desktop on
 // `graphical`, which is what *Exit to shell* lands in. Two shells
 // draining one key ring is exactly the bug keyboard_claim_console()
 // exists for -- but that claim is taken by the

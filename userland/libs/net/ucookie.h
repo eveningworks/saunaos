@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 // ucookie -- an HTTP cookie jar, RFC 6265: what /bin/webnet keeps for
-// the Web Browser (docs/browser-design.md, stage 5). Set-Cookie parsed
+// the Web Browser (docs/design/browser-design.md, stage 5). Set-Cookie parsed
 // as section 5.2 says (Expires in the 5.1.1 date grammar, Max-Age
 // winning over it, Domain and Path defaulted), the Cookie header built
 // as 5.4 says (longer paths first), and a public suffix refused as a

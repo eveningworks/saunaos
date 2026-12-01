@@ -1,6 +1,6 @@
 // The application processors: found in the MADT, started with
 // INIT-SIPI-SIPI one at a time, set up like the BSP and PARKED
-// (docs/smp-design.md, stage 3). Nothing is scheduled on them yet -- a
+// (docs/design/smp-design.md, stage 3). Nothing is scheduled on them yet -- a
 // parked core sits in `cli; hlt` and runs no kernel code, which is why
 // the kernel debugger needs no roundup until stage 5. It wakes only for
 // smp_call(), which is how the BSP hands it work (stage 4's tests, the
@@ -701,7 +701,7 @@ void smp_init(void) {
         }
     }
     // `smp=run`, the default, schedules on the APs once boot is over;
-    // `smp=park` leaves them parked (docs/boot-flags.md).
+    // `smp=park` leaves them parked (docs/reference/boot-flags.md).
     if (multiboot_cmdline_value("smp=", word, sizeof word)) {
         if (!k_strcmp(word, "park")) g_run_wanted = 0;
         else if (k_strcmp(word, "run"))

@@ -271,7 +271,7 @@ static int corb_rirb_init(struct hda_ctrl *h) {
 // --- the codec graph ---------------------------------------------------
 //
 // THE WALK ITSELF IS IN kernel/lib/hda_codec.c, compiled into ring 3 as
-// well (docs/umdf-design.md stage 3). What stays here is the half that
+// well (docs/design/umdf-design.md stage 3). What stays here is the half that
 // WRITES -- routing, amplifiers, pin control -- and the klog dump.
 
 static int want_dump(void) {
@@ -766,7 +766,7 @@ static int hda_probe(const struct pci_device *d) {
     return 0;
 }
 
-// What makes HDA claimable from ring 3 (docs/umdf-design.md stage 2).
+// What makes HDA claimable from ring 3 (docs/design/umdf-design.md stage 2).
 // The first remove() on a BUILT-IN driver; the two NIC modules already
 // had one, since a module cannot be unloaded without it. Order matters twice: the core
 // is told before the registers go, because its stop() writes to them;

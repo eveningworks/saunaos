@@ -8,7 +8,7 @@ Each tool's `RUNNER` header says how: `parallel`, `needs` (a
 precondition from `tools/lib/preconditions.py`; missing is a SKIP),
 `shared_vm`, `args`.
 
-- **`cross_gcc_test.py`** -- `docs/cc-design.md` stage 1's exit
+- **`cross_gcc_test.py`** -- `docs/design/cc-design.md` stage 1's exit
   criterion: `x86_64-saunaos-gcc -O2 hello.c -o hello`, NO other flags,
   gives an `ET_EXEC` whose entry is `_start` at `0x8000000000` -- DYNAMIC
   ("Dynamic by default"): `PT_INTERP` `/lib/ld-toy.so`, `libc.so` NEEDED
@@ -36,7 +36,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   spec losing `crt0.o`) and must fail. A SKIP (77) without a toolchain
   (`needs: cross_gcc`); `TOOLCHAIN=`/`--toolchain` names another prefix,
   which is then pointed at this checkout's `build/sysroot`.
-- **`native_cc_test.py`** -- `docs/cc-design.md` stage 3's exit
+- **`native_cc_test.py`** -- `docs/design/cc-design.md` stage 3's exit
   criterion, ON the guest: an image seeded after `make native-toolchain`
   boots (slot 6 by default, a COPY of `disk.img`), the sources go in with
   `vm.py put`, and `/usr/bin/cc` and `/usr/bin/c++` compile them THERE --
@@ -54,7 +54,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   guest. `--positive-control` adds `-nostartfiles` to every guest compile
   and must fail. A SKIP (77) unless the seed tree carries `/usr/bin/cc`
   (`needs: native_cc`).
-- **`native_corpus_test.py`** -- `docs/cc-design.md` stage 5's exit
+- **`native_corpus_test.py`** -- `docs/design/cc-design.md` stage 5's exit
   criterion: a CORPUS compiled ON the machine and by the host's
   `x86_64-saunaos-gcc`/`g++` -- one GCC built twice -- must agree the way
   GCC's own bootstrap compares its stages. Three suites: its own programs
@@ -83,7 +83,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   Without `--full` it runs a sample (`--every torture=10,libstdc++=40`);
   `--full` is a night: 10.3 hours on the ASUS, nearly all of it
   libstdc++ (the 1,681 torture tests take minutes). A KVM guest slows
-  over hours of compiling (`docs/bugs.md`) and had done only about 80% of
+  over hours of compiling (`docs/roadmap/bugs.md`) and had done only about 80% of
   it in 9 hours, twice, so run it in two parts: stop it (Ctrl-C) once
   the rate falls, `--collect` the same `--work` into a report, then
   `--skip-done` that report with a new `--work`, a fresh guest, which
@@ -100,10 +100,10 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   `--positive-control objects` (the machine compiles with `-fno-ident`)
   and `--positive-control known` (the list ignored) must fail. A guest
   powers itself off (`reboot --poweroff`) before the host reads its
-  image: `vm.py stop`'s ACPI request is not heard (`docs/bugs.md`). A
+  image: `vm.py stop`'s ACPI request is not heard (`docs/roadmap/bugs.md`). A
   SKIP (77) without the native toolchain on the image (`needs:
   native_cc`); the GCC suites are left out, said so, without the tarball.
-- **`native_make_test.py`** -- `docs/cc-design.md` stage 4's exit
+- **`native_make_test.py`** -- `docs/design/cc-design.md` stage 4's exit
   criterion: GNU make ON the guest drives `cc` and `c++` through one
   Makefile (a two-file C program with header dependencies, a C++ program
   by make's built-in rules, a `$(MAKE) -C sub`), in steps -- `make calc`,
@@ -121,7 +121,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   was built and must still rebuild (file times finer than a second); the
   older steps' `sleep 2`s predate that. A SKIP (77) unless the seed tree carries
   `/usr/bin/make` and `cc` (`needs: native_make`).
-- **`cross_gxx_test.py`** -- `docs/cc-design.md` stage 2's exit
+- **`cross_gxx_test.py`** -- `docs/design/cc-design.md` stage 2's exit
   criterion, `cross_gcc_test.py`'s shape for C++: `x86_64-saunaos-g++
   -std=c++17 -O2 main.cpp thrower.cpp`, no other flags, run on a guest
   (slot 6 by default) and compared line for line with the host g++'s build
@@ -227,7 +227,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   the kernel's read-ahead window answers), `open smb://...` mounts a
   session share and saves nothing, and the
   1500-entry folder is walked (`cp -r`) to its last entry, since `ls`
-  stops at one listing on every filesystem (`docs/bugs.md`). The
+  stops at one listing on every filesystem (`docs/roadmap/bugs.md`). The
   positive control saves a wrong hash. `ondemand_sweep.py`, serial.
 - **`fm_network_test.py`** -- the File Manager's Network rows: a share
   row found by its icon's teal pixels, Sign in drawn (the window dims,
@@ -351,7 +351,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   window's layout line) and then on the console, and ends with `#\n#`
   under `OPOST` on and off -- column 1 of the next row, then column 2.
   The `ESC[0A` check fails, every run and at HEAD e269f10e too: the
-  console never presents the last mark (`docs/bugs.md`). `--instance N`.
+  console never presents the last mark (`docs/roadmap/bugs.md`). `--instance N`.
   Run on demand.
 - **`sanitize_run.py`** -- builds a COPY of the tree (tracked files
   plus new ones, uncommitted edits included) with `make UBSAN=1 KASAN=1
@@ -674,7 +674,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
   touching the scheduler's parentage, reaping, `SYS_SLEEP`, the target
   setting, the service descriptors or readiness. **It currently fails 12
   of its checks, deterministically and pre-existing** -- see
-  `docs/bugs.md`; a run that reports 19/31 is the known-good state, not
+  `docs/roadmap/bugs.md`; a run that reports 19/31 is the known-good state, not
   a regression.
 **`enter_gui()` TURNS THE LAYOUT LOG ON**, once, for every tool that
 calls it. Toykit apps report their widget geometry so a test can drive
@@ -686,7 +686,7 @@ launched -- which is what that function is for. A tool that opens a
 window without going through it will find its layout polls timing out.
 It goes back off at exit only if this process turned it on, and only
 through `atexit` -- a killed run on the bare-metal machines leaves it on,
-where it costs real frames (`docs/testing.md`, beside "An app's layout
+where it costs real frames (`docs/guides/testing.md`, beside "An app's layout
 report is ON only after `enter_gui()`").
 - **`terminal_probe.py`** -- **the GUI Terminal, asked what it actually
   does**: the editing keys, paging, scrolling and clearing. Written
@@ -824,7 +824,7 @@ report is ON only after `enter_gui()`").
   it has to speak while a command runs.
 - **`ctrlc_test.py`** -- **`Ctrl-C` interrupts the foreground JOB and
   nothing else**, end to end through the real keyboard (stages 0-2 of
-  `docs/signals-design.md`). Boots the `text` target twice, the same way
+  `docs/design/signals-design.md`). Boots the `text` target twice, the same way
   `console_shell_test.py` does and for the same reasons, because a real
   ring-3 shell on the physical keyboard is the only place this feature
   exists -- the GUI Terminal reads keys as window events, owns no
@@ -903,7 +903,7 @@ report is ON only after `enter_gui()`").
   green, which is what says the new one is measuring something none of
   them could.
 - **`vt_test.py`** -- the virtual terminals on `Ctrl+Alt+F1..F4`, on a
-  `text` boot (`docs/tty-design.md`, "The virtual terminals"). Boots twice,
+  `text` boot (`docs/design/tty-design.md`, "The virtual terminals"). Boots twice,
   like `console_shell_test.py`: the first sets the target and the US
   layout. Every check reads SETTLED frames and waits on the state it
   asserts (the `vt: ttyN shown` log line, a process gone, a frame that
@@ -926,7 +926,7 @@ report is ON only after `enter_gui()`").
   itself. Files a VT's shell makes go in `/tmp`: it is the person's shell.
 
 - **`console_shell_test.py`** -- a `text` boot reaches a RING-3 shell
-  prompt and the kernel shell is not involved (`docs/init-design.md`'s
+  prompt and the kernel shell is not involved (`docs/design/init-design.md`'s
   stage 4). Eleven checks: init is what started `/bin/tosh`, an idle
   tosh is BLOCKED rather than spinning, a typed line spawns a program
   (asserted through the FILESYSTEM -- `file_test` writes
@@ -986,7 +986,7 @@ report is ON only after `enter_gui()`").
   microseconds, read from the ping every client is already sent
   (`gui compositor --json`'s `ping_us_last/max/avg`). Attaches to a
   running guest, opens three apps and waits for a dozen answers. It
-  exists because stage 8 of `docs/winserver-ring3-design.md` moved a
+  exists because stage 8 of `docs/design/winserver-ring3-design.md` moved a
   client's events off a kernel queue onto its own ring, and the one
   thing a kernel wake is plausibly better at is latency -- so the move
   carries a number on each side. Quote DIFFERENCES on one host; the
@@ -999,7 +999,7 @@ report is ON only after `enter_gui()`").
   spawns `/bin/diskbench` and samples again while it runs -- waiting on
   the benchmark's own `done` line rather than on a sleep, since a guest
   under load takes as long as it takes. It is the yardstick
-  `docs/roadmap.md`'s interruptible-syscall work is measured against, so
+  `docs/roadmap/roadmap.md`'s interruptible-syscall work is measured against, so
   the point is a BEFORE and an AFTER on one host, never an absolute.
   Exit 1 only when it collected nothing; no threshold on the latency
   itself, because there is no baseline to pick one from yet.
@@ -1024,7 +1024,7 @@ report is ON only after `enter_gui()`").
   rather than the best, and the tool says so in words. On demand
   (`ondemand_sweep.py`).
 - **`fs_isolation.py`** -- DOES I/O ON ONE PATH SLOW THE FILESYSTEM DOWN
-  ON ANOTHER? The yardstick for `docs/fslock-design.md`, whose stages
+  ON ANOTHER? The yardstick for `docs/design/fslock-design.md`, whose stages
   are each a claim about who stops waiting for whom -- which
   `latency_under_io.py` cannot see, since the compositor's reads all
   land on `/`. Times a PROBE (`/tests/fslat_bench`: one `stat()` per
@@ -1316,7 +1316,7 @@ report is ON only after `enter_gui()`").
   reports for a glyph against what a CLIENT draws and require a match --
   which stopped being true when the kernel's font path was deleted, so
   they are red BY DESIGN and no build can turn them green.
-  `docs/bugs.md` carries the owed rewrite (ask fontd what the session
+  `docs/roadmap/bugs.md` carries the owed rewrite (ask fontd what the session
   font is; wait on the beacon rather than on `WIN_EV_FONT`). Until then
   it is off the standard gate rather than dropped, because the ~20
   checks around them still test real things -- a gate that always cries
@@ -1325,7 +1325,7 @@ report is ON only after `enter_gui()`").
   reading must not stop the MACHINE. It attaches a client to the serial
   socket, goes deliberately deaf, asks the guest for several KB
   (`sh dmesg`), and requires the taskbar clock to keep ticking. Written
-  after the entry `docs/bugs.md` carried as "a filesystem write during
+  after the entry `docs/roadmap/bugs.md` carried as "a filesystem write during
   the desktop's STARTUP stalls the clock", which was neither the
   filesystem's fault nor the compositor's: `serial_putc()` waited
   unbounded on a THRE bit that QEMU's socket chardev stops setting when
@@ -1456,7 +1456,7 @@ report is ON only after `enter_gui()`").
   contention. `blank_window_test.py` covers "it draws" in the gate,
   since that one opens every app in the registry.
 - **`sdl_audio_test.py`** -- **SDL's audio through SaunaOS's own driver,
-  judged on the HOST** (`docs/sdl-design.md`, stage 2). Two boots with an
+  judged on the HOST** (`docs/design/sdl-design.md`, stage 2). Two boots with an
   AC97, each recorded by QEMU's wav audiodev and measured with
   `audio_test.py`'s `measure()` and `segments()`: `/tests/sdltone_test`
   (SDL3, 1 kHz as mono float at 44.1 kHz into an `SDL_AudioStream`) and
@@ -1582,7 +1582,7 @@ report is ON only after `enter_gui()`").
   Hz. **Pitch by INTERPOLATED zero crossings over one continuous run** --
   `audio_test.py`'s `measure()` counts within 50 ms windows and reads ~1%
   low, too coarse here. The no-daemon run's length is only reported: its
-  start loses ~50 ms on the commit before this too (docs/bugs.md). On
+  start loses ~50 ms on the commit before this too (docs/roadmap/bugs.md). On
   demand (`ondemand_sweep.py`: `audio_rate`, `audio_rate97`).
 - **`usb_audio_test.py`** -- USB Audio Class 1.0 playback, on the same
   host-side oracle `audio_test.py` uses, pointed at a different bus. The
@@ -1617,7 +1617,7 @@ report is ON only after `enter_gui()`").
   headphone out into the motherboard's line in, so the analogue output
   of a passed-through DAC can be recorded and counted. Everything else
   in this section measures what the driver DID; this measures what came
-  out. It exists because `docs/bugs.md` records `usbaudio.so` as
+  out. It exists because `docs/roadmap/bugs.md` records `usbaudio.so` as
   "crackles", which is not a measurement, in an entry that is itself a
   warning about trusting the wrong number -- packets per second went UP
   while the audio got worse.
@@ -1676,7 +1676,7 @@ report is ON only after `enter_gui()`").
 
   **`--crackle` is the A/B the bug needed**, and it is one mode rather
   than a second tool because the finding IS a comparison -- a number
-  from one driver alone is what misled `docs/bugs.md` for weeks. It
+  from one driver alone is what misled `docs/roadmap/bugs.md` for weeks. It
   encodes a steady 1 kHz tone as an MP3 (the DECODER has to be in the
   producer; a WAV of the same tone is pristine through both drivers and
   measures nothing), boots a guest with the G6 passed through, and plays
@@ -1699,7 +1699,7 @@ report is ON only after `enter_gui()`").
   the clock must read back 44100. **Not through a guest**: QEMU's USB
   passthrough breaks packets whose length varies -- 364 jumps in 398
   windows under TCG, 398 under KVM, 0 on the ASUS and 0 from Linux
-  (docs/testing.md). It SKIPS when
+  (docs/guides/testing.md). It SKIPS when
   the G6 bound UAC1 at full speed (48 kHz only): replug it. **`--ring3`**
   runs it through `/lib/snd/usbaudio.so` instead, stopping the machine's
   own `snddrv` service for the leg and starting it again after -- the
@@ -1710,7 +1710,7 @@ report is ON only after `enter_gui()`").
   output back afterwards.
 - **`devclaim_test.py`** -- a ring-3 process takes the sound card OFF
   THE KERNEL, reads its registers, and gives it back (stage 2 of
-  `docs/umdf-design.md`). It boots its own guest with an
+  `docs/design/umdf-design.md`). It boots its own guest with an
   `ich9-intel-hda` because `hda` is the only driver whose device the
   default headless boot both HAS and can let go of -- so this is the
   only run in which the kernel actually releases a device it was
@@ -1741,7 +1741,7 @@ report is ON only after `enter_gui()`").
   to the bus it reads `pci: 32 device(s) found` and eight USB devices.
 - **`hdacodec_test.py`** -- a ring-3 driver reads the HD Audio codec
   graph and has to reach the SAME ANSWER the kernel does (stage 3 of
-  `docs/umdf-design.md`). It boots its own guest with an
+  `docs/design/umdf-design.md`). It boots its own guest with an
   `ich9-intel-hda`, for the same reason `devclaim_test.py` does, and
   runs `/bin/lscodec`: claim, map BAR0, take a DMA buffer for the
   command ring, bring the controller up, walk the graph, release with
@@ -1868,7 +1868,7 @@ report is ON only after `enter_gui()`").
   filter fails); the `sum`s after a reboot; and TRIM measured from the
   HOST, asserting the 4K image GREW by the 40 MiB written before it
   asserts the delete shrank it -- without the growth, the shrink passes
-  vacuously (`docs/roadmap-details.md` has the tool where that
+  vacuously (`docs/roadmap/roadmap-details.md` has the tool where that
   happened). The KTEST `a completion raises the interrupt` is what
   proves MSI-X delivers: a dead vector fails no read, because a
   sleeping waiter wakes at its deadline and reaps anyway. The control
@@ -2613,7 +2613,7 @@ report is ON only after `enter_gui()`").
   ON DEMAND: it needs `openssl` to make the certificates and SKIPS
   cleanly without it.
 - **`component_test.py`** -- `/bin/component` end to end
-  (`docs/software-design.md`, stage 2), against `update_server.py`'s
+  (`docs/design/software-design.md`, stage 2), against `update_server.py`'s
   handler in-process on a loopback port, as `update_test.py` is. Remove
   `demos`: its files go (read back with `ls`), `/tests/nsmonkey` stays
   (the Web page engine's, a longer path), the state file says `removed
@@ -2797,7 +2797,7 @@ report is ON only after `enter_gui()`").
   overflow thresholds, fma's exact ties. The error is the distance
   between the two results' bit patterns, the worst per function is
   printed, and `MATH_BOUNDS` is the documented accuracy it fails above
-  (`docs/libc-design.md`, stage 13). A sign of zero, a NaN against a
+  (`docs/design/libc-design.md`, stage 13). A sign of zero, a NaN against a
   number, or any integer output that differs (an exponent, `remquo`'s
   quotient bits, `lrint`) fails whatever the bound. **The oracle is
   glibc, not the truth**: its `cbrt` is 2 ulp off where ours is right,
@@ -2833,7 +2833,7 @@ report is ON only after `enter_gui()`").
   **One case is deliberately not run**, and it is named in the file as
   `HANGS_THE_GUEST`: a pipeline whose reader fails to exec spins the
   writer at 100% CPU forever and the guest stops answering at all
-  (`docs/bugs.md`). It becomes an ordinary case the day the pipe path
+  (`docs/roadmap/bugs.md`). It becomes an ordinary case the day the pipe path
   reports the failure.
 
   A **warm-up** command runs before the table and its output is thrown
@@ -2849,7 +2849,7 @@ report is ON only after `enter_gui()`").
   refuses. Needs gcc and nothing else.
 
   **It exists because the requirement list kept being DERIVED, and was
-  wrong in both directions twice.** `docs/roadmap.md` named `getrlimit`,
+  wrong in both directions twice.** `docs/roadmap/roadmap.md` named `getrlimit`,
   `getpwnam`, `sysconf`, `times`, `fnmatch` and `glob` -- every one an
   `AC_CHECK_FUNCS` probe dash has a fallback for and never needs -- and
   named none of the ten missing headers, `SIGPIPE`, `uid_t`/`gid_t`,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""w16 running Win16 programs in toywm (docs/w16-design.md), checked by pixel.
+"""w16 running Win16 programs in toywm (docs/design/w16-design.md), checked by pixel.
 
 The programs are the project's own NASM samples (userland/utils/w16/samples/,
 built by tools/gen/gen_ne.py), so the test ships with the tree; no Microsoft

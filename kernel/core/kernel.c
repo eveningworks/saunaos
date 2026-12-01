@@ -289,7 +289,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     // nothing here fails.
     clockevent_init_lapic();
 
-    // The other cores, started and PARKED (docs/smp-design.md, stage 3):
+    // The other cores, started and PARKED (docs/design/smp-design.md, stage 3):
     // after the LAPIC (IPIs), cpu_info (the INIT delay depends on the
     // CPU) and a clocksource that times microseconds; after the display
     // too, so the PAT and MTRRs each core copies include the
@@ -304,7 +304,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     // having the same origin is one less thing to reason about.
     ktime_init();
 
-    // Entropy (Milestone 2, docs/roadmap.md). Has to be after
+    // Entropy (Milestone 2, docs/roadmap/roadmap.md). Has to be after
     // cpu_info_init() -- it asks CPUID for RDSEED/RDRAND through
     // cpu_info -- and after idt_init(), because with neither
     // instruction it falls back to timing jitter measured against the
@@ -450,7 +450,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
     // how Linux does it.
     //
     // AFTER debug_console_init(), and that ordering is load-bearing now
-    // that init starts the desktop itself (docs/init-design.md stage 2):
+    // that init starts the desktop itself (docs/design/init-design.md stage 2):
     // spawning first meant the desktop was loading its font, cursor
     // theme and nine desktop entries off the disk while the console was
     // still coming up, and `tools/tests/gate/ktest_run.py` timed out waiting for
@@ -476,7 +476,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
 
     // AFTER init, which must be pid 1: a kernel thread takes a slot too.
     fs_threads_start();
-    acpi_uacpi_start();   // kacpid loads the AML namespace unless acpi=noaml (docs/aml-design.md, 4a)
+    acpi_uacpi_start();   // kacpid loads the AML namespace unless acpi=noaml (docs/design/aml-design.md, 4a)
     vt_start();   // Ctrl+Alt+F1..F4's switch is a kernel thread's work
     initcalls_run(INIT_THREADS); // drivers' own kernel threads (virtio-balloon's worker)
     smp_start_scheduling();   // smp=run: the other cores take processes from here

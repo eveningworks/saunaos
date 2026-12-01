@@ -14,7 +14,7 @@ struct block_device;
 // recursion the preemption guard cannot see. So this layer knows a
 // `struct block_device` and an LBA and nothing else, and a swap FILE --
 // when there is one -- becomes an extent list resolved ONCE at swapon,
-// which is what Linux's swap extents are for. See docs/swap-design.md.
+// which is what Linux's swap extents are for. See docs/design/swap-design.md.
 //
 // SLOT 0 IS THE HEADER AND IS NEVER HANDED OUT. That is two things at
 // once: the area has to say it is one (an unrecognised device is

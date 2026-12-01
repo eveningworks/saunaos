@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/fetch/fetch_scummvm.py -- the ScummVM, zlib, libogg, libvorbis, libpng and FreeType source tarballs.
 
-ScummVM (docs/sdl-design.md, stage 4) is FETCHED, NOT VENDORED, as GNU
+ScummVM (docs/design/sdl-design.md, stage 4) is FETCHED, NOT VENDORED, as GNU
 make is: its source is 212 MiB compressed, and what this repository
 holds is our part -- `userland/third_party/scummvm/patches/` and
 tools/build/build_scummvm.sh. zlib, libogg, libvorbis, libpng and

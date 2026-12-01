@@ -87,7 +87,7 @@ enum setting_result {
 // unordered set. Ring 3 sets it and ORDERS SETTING_OP_CHOICE by it
 // (base/usetting.c), so every front end lists the same order.
 #define SETTING_ABI_SF_SORTED   (1u << 2)
-// WHO MAY CHANGE IT (users D3b, docs/users-design.md). Neither bit: the
+// WHO MAY CHANGE IT (users D3b, docs/design/users-design.md). Neither bit: the
 // MACHINE's, root's alone -- a SET or UNSET from anyone else is refused
 // with EACCES, and a UI asks privd. PERSON: any account's -- a schema key
 // with Scope=user in the person's file; a kernel one (pointer, keyboard,
@@ -191,7 +191,7 @@ enum setting_op {
     // were REJECTED by their owner -- a typo in a hand-edited file,
     // which must be reported rather than look like the setting simply
     // not working. Unprivileged: settings are the machine's, in /etc,
-    // until stage D of docs/users-design.md splits out each person's.
+    // until stage D of docs/design/users-design.md splits out each person's.
     SETTING_OP_RELOAD     = 7,
 
     // In: `name`. Removes the key from its file, so the setting falls

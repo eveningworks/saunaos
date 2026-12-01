@@ -1,4 +1,4 @@
-// What an identity may do -- docs/users-design.md, stage B. The rules
+// What an identity may do -- docs/design/users-design.md, stage B. The rules
 // are in kernel/privilege.h; this file is the gate the dispatcher asks,
 // the seat's mount rule, the kill rule, and SYS_CRED_GRANT's grants.
 #include "privilege.h"

@@ -54,7 +54,7 @@ void idt_set_ring3_fault_hook(ring3_fault_hook_fn hook);
 // 0 now (a spinlock, kernel/mm/heap_os.c), so a tick landing
 // mid-kmalloc no longer hands the free list to a second walker, and
 // query.c guards its providers at the one place every caller passes
-// through. The rest is docs/blocking-design.md's.
+// through. The rest is docs/design/blocking-design.md's.
 int isr_in_progress(void);
 
 // Resets the isr_in_progress() depth counter to 0. Only meaningful

@@ -3,7 +3,7 @@
 #include "ui/ugfx.h"
 
 // Every index is a BYTE offset on a character boundary; the text is
-// UTF-8, decoded a character at a time (docs/utf8-design.md).
+// UTF-8, decoded a character at a time (docs/design/utf8-design.md).
 void utextflow_line(const char *s, int n, int start, int wrap_w, struct utextflow_line *out) {
     int x = 0, run = -1, run_x = 0, cand_end = -1, cand_next = -1, cand_w = 0;
     for (int i = start, nx; i < n; i = nx) {

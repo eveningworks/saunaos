@@ -23,7 +23,7 @@ not need one.
 **The bar for an entry:** it answers "why this way and not the obvious
 way", and a future session would plausibly re-litigate it. What changed
 goes in the commit message, how a mechanism works goes in a comment
-beside the code, and what is broken goes in `docs/roadmap.md`.
+beside the code, and what is broken goes in `docs/roadmap/roadmap.md`.
 
 If you are a Claude session or a contributor about to ask "wait, why is
 this built this way instead of the more obvious way?" -- check here

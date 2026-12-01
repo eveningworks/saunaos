@@ -2,7 +2,7 @@
 """Prove the kernel still mounts and uses a TFS3 **v1** image.
 
 TFS3 got a second on-disk layout (v2: a 32-slot journal, GDT at 42,
-group 0 at 58 -- see docs/tfs3-spec.md). v1 images stay mountable
+group 0 at 58 -- see docs/design/tfs3-spec.md). v1 images stay mountable
 read/write on purpose, and NOT out of politeness: a probe that answered
 "not mine" would hand the image to the VFS's blank-disk policy, which
 formats it. Refusing to read an old format is a way of destroying it.
@@ -88,7 +88,7 @@ def main():
     # test doesn't vary with volume size.
     #
     # PARTITIONED, because the kernel refuses a whole-disk volume now
-    # (kernel/fs/vfs.c, docs/rootfs-design.md) -- a flat v1 image would
+    # (kernel/fs/vfs.c, docs/design/rootfs-design.md) -- a flat v1 image would
     # boot to ramfs and every check below would fail for a reason that
     # has nothing to do with v1. The layout is one data partition: this
     # image is data, booted from the ISO, so it needs no boot partition.

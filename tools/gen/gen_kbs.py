@@ -20,7 +20,7 @@ DEAD_KEYS, and its dead keys fit the kernel's fixed accent table
 (KB_DEAD_MAX, KB_DEAD_PAIRS_MAX in kernel/lib/keyboard_layout.c, which
 may not allocate). `--check` re-measures that against the host's XKB data
 and names what breaks it. A character is a CODEPOINT since
-docs/utf8-design.md's step 2 -- Latin-1 was the limit before, which held
+docs/design/utf8-design.md's step 2 -- Latin-1 was the limit before, which held
 back Estonian, Latvian, Polish and Romanian.
 
 WHAT A FILE CARRIES:

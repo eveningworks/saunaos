@@ -2,7 +2,7 @@
 //
 // This is the call every program here should reach for before fork():
 // one syscall, no address-space copy, and the child's streams and
-// group named up front (docs/fork-design.md).
+// group named up front (docs/design/fork-design.md).
 //
 // **TWO PATHS, ONE CONTRACT.** With no file actions and no attribute
 // flags -- what most callers pass -- it is that one SYS_SPAWN. Anything

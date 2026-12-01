@@ -1,7 +1,7 @@
 # toolchain/ -- the x86_64-saunaos cross compiler
 
 GCC (C and C++) and binutils, taught a target named `x86_64-saunaos`, built
-on the host (`docs/cc-design.md`, stages 1 and 2), and the same two built to
+on the host (`docs/design/cc-design.md`, stages 1 and 2), and the same two built to
 run on SaunaOS (stage 3), with GNU make beside them (stage 4). Only
 `patches/` and this file are tracked.
 
@@ -19,7 +19,7 @@ run on SaunaOS (stage 3), with GNU make beside them (stage 4). Only
 | `build/` | `build.log` of the last build (the build trees are deleted once installed) | no |
 | `build-native/` | `build.log` of the last `make native-toolchain` (`tools/build/build_native_toolchain.sh`; `--keep` keeps its tree) | no |
 | `build-native-make/` | `build.log` of the last make build (`tools/build/build_native_make.sh`) | no |
-| `native/` | the compiler that runs ON SaunaOS, staged as the image's `/usr` (`docs/cc-design.md`, stage 3): `usr/bin/{cc,c++,gcc,g++,as,ld,...}`, `usr/bin/make` (stage 4), `usr/libexec/gcc/x86_64-saunaos/16.2.0/{cc1,cc1plus,collect2}`, libgcc and libstdc++ in `usr/lib`, the C++ headers in `usr/include/c++`, the licences in `usr/share/licenses`. While it exists, every image this checkout seeds carries it; delete it and the next seed takes it off again | no |
+| `native/` | the compiler that runs ON SaunaOS, staged as the image's `/usr` (`docs/design/cc-design.md`, stage 3): `usr/bin/{cc,c++,gcc,g++,as,ld,...}`, `usr/bin/make` (stage 4), `usr/libexec/gcc/x86_64-saunaos/16.2.0/{cc1,cc1plus,collect2}`, libgcc and libstdc++ in `usr/lib`, the C++ headers in `usr/include/c++`, the licences in `usr/share/licenses`. While it exists, every image this checkout seeds carries it; delete it and the next seed takes it off again | no |
 | `local/` | the prefix: `bin/x86_64-saunaos-{gcc,g++}`, libstdc++ in `x86_64-saunaos/{lib,include/c++}`, and `x86_64-saunaos/sysroot`, a symlink to `../../../build/sysroot` (`make sdk`) | no |
 
 All of it is OUTSIDE `build/`, so `make clean` keeps it. The patches are

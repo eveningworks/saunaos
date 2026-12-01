@@ -3,7 +3,7 @@
 //
 // This is what a LIVE BOOT mounts: GRUB loads a filesystem image as a
 // module, the kernel points this at it, and TFS3 mounts it through the
-// same code path a disk uses (docs/live-cd-design.md). Reads and writes
+// same code path a disk uses (docs/design/live-cd-design.md). Reads and writes
 // are a memcpy each way, which is the whole implementation.
 //
 // **Writes go to memory and die with the power**, and that is what a

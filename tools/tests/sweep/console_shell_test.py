@@ -4,7 +4,7 @@ not involved.
 
 WHAT IS UNDER TEST
 ------------------
-Stage 4 of docs/init-design.md. On the `text` target init starts
+Stage 4 of docs/design/init-design.md. On the `text` target init starts
 /bin/tosh from /etc/services.d, and kernel/shell/apps.c's kernel shell stands
 down instead of racing it for the keyboard. Four properties, each with a
 failure the others would not catch:
@@ -606,7 +606,7 @@ def main():
         # ring-3 binary now that draws with ANSI escapes on fd 1, asks
         # SYS_TCGETWINSZ how big the screen is, and reads a raw fd 0 --
         # which is only possible because a terminal is an object with a
-        # size and a termios (docs/tty-design.md).
+        # size and a termios (docs/design/tty-design.md).
         #
         # ASSERTED THROUGH THE FILESYSTEM, never through the screen: a
         # full-screen program's display is exactly the thing a screenshot

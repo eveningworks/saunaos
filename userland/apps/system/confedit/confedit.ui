@@ -1,7 +1,7 @@
 // Configuration Editor's menus.
 // Read when the program starts -- edit this on the disk (/usr/share/ui/confedit.ui)
 // and reopen it. Which rows are greyed is the program's, asked each time a
-// menu draws; the language is docs/ui-files-design.md.
+// menu draws; the language is docs/design/ui-files-design.md.
 
 menu #bar {
     menu "File" {

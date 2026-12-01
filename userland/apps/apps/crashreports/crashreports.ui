@@ -1,5 +1,5 @@
 // Crash Reports' three windows (crashreports.c says which opens when).
-// The language: docs/ui-files-design.md. Read when the program starts --
+// The language: docs/design/ui-files-design.md. Read when the program starts --
 // edit this on the disk (/usr/share/ui/crashreports.ui) and reopen it.
 
 // The list: reports newest first, one's details beside them. Edge to

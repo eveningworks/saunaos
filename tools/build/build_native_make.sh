@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/build/build_native_make.sh -- GNU make that RUNS ON SaunaOS.
 #
-# docs/cc-design.md, stage 4: GNU make, cross-built by the x86_64-saunaos
+# docs/design/cc-design.md, stage 4: GNU make, cross-built by the x86_64-saunaos
 # cross toolchain (`make toolchain`) against the SDK, into the SAME staged
 # tree the compiler is in (toolchain/native/usr/bin/make), so the seed
 # step that carries the compiler to /usr carries make with it. `make

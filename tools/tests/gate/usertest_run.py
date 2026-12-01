@@ -145,7 +145,7 @@ TESTS = [
     # spawns /bin/fsck and waits for it.
     ("fscheck_test", None, None, None),
     # A process mapping a device's register file and READING it --
-    # stage 1 of docs/umdf-design.md. The KTESTs beside dev_bar_check()
+    # stage 1 of docs/design/umdf-design.md. The KTESTs beside dev_bar_check()
     # cover every refusal and cannot cover this one: they run on the
     # kernel context, which has no address space to map into.
     #
@@ -671,7 +671,7 @@ TESTS = [
     ("cjson_test", 0, None, None),
     # SDL3 over tolibc with its dummy video and disk audio drivers -- the
     # renderer's pixels, the audio thread's samples and the glue's paths
-    # read back (docs/sdl-design.md, stage 0) -- and SDL2's API through
+    # read back (docs/design/sdl-design.md, stage 0) -- and SDL2's API through
     # sdl2-compat, which dlopen()s libSDL3 and binds it symbol by symbol.
     ("sdl3_test", 0, None, None),
     ("sdl2_test", 0, None, None),
@@ -755,7 +755,7 @@ EXCLUDED = [
     # NetSurf's headless front end: a DRIVER, not a self-checking test.
     # It reads monkey commands on stdin and prints what it would draw;
     # the browser plan's stage 1 compares that with the same NetSurf
-    # built on the host (docs/browser-design.md).
+    # built on the host (docs/design/browser-design.md).
     ("nsmonkey",         "a driver, not a test: it takes NetSurf monkey commands "
                           "on stdin; browser stage 1's host comparison runs it"),
     # The two BENCHMARKS. Both are real programs under /tests and both
@@ -790,7 +790,7 @@ EXCLUDED = [
     ("uimg_bench",       "a benchmark, not a test: a decode beside a first touch, and a "
                           "thumbnail scale; `spawn /tests/uimg_bench FILE [REPS]`, read dmesg"),
     ("smallfile_bench",  "a benchmark, not a test: small files phase by phase with the block "
-                          "counters (docs/pagecache-design.md); `spawn /tests/smallfile_bench [N [SIZE]]`"),
+                          "counters (docs/design/pagecache-design.md); `spawn /tests/smallfile_bench [N [SIZE]]`"),
     ("crash_test",       "faults on purpose; the point is the kernel's recovery"),
     ("abortmsg_test",    "aborts on purpose; tools/tests/sweep/faulttest_run.py reads its report"),
     ("nx_test",          "faults on purpose (jumps into a data page) -- see faulttest_run.py"),

@@ -1,5 +1,5 @@
 """tools/tests/gui/sdl_stage3_test.py -- what an SDL port reaches for beyond
-a window and sound (docs/sdl-design.md, stage 3), over `/tests/sdlmisc_test`.
+a window and sound (docs/design/sdl-design.md, stage 3), over `/tests/sdlmisc_test`.
 
 Asserted:
 

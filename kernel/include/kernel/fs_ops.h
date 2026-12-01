@@ -140,7 +140,7 @@ struct fs_ops {
     // which are the MBR and the GPT header.
     //
     // TFS2 is gone, but the hazard belongs to ANY backend that reaches
-    // past blk_*, and FAT32 is next (docs/roadmap.md). The guard costs
+    // past blk_*, and FAT32 is next (docs/roadmap/roadmap.md). The guard costs
     // one int and one `continue` in try_partitions(), which reads it on
     // every candidate -- a slot nobody consults is the other failure
     // this codebase keeps finding, so it is consulted.
@@ -278,7 +278,7 @@ struct fs_ops {
     int (*write_range)(void *st, const char *path, uint64_t offset, const void *buf, uint32_t len);
 
     // Steppable write -- Phase 2 of the async-I/O roadmap item (see
-    // docs/roadmap.md). Same effect as write_range above, but split so
+    // docs/roadmap/roadmap.md). Same effect as write_range above, but split so
     // a caller can advance it one block at a time instead of blocking
     // to completion in one call. `void *` here (not fs.h's own opaque
     // handle type) since this header is backend-agnostic and doesn't

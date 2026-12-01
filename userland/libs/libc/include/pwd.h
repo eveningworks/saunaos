@@ -22,7 +22,7 @@ extern "C" {
 
 struct passwd {
     char  *pw_name;
-    char  *pw_passwd;   // "x": there are no passwords yet (docs/users-design.md, stage D)
+    char  *pw_passwd;   // "x": there are no passwords yet (docs/design/users-design.md, stage D)
     uid_t  pw_uid;
     gid_t  pw_gid;
     char  *pw_gecos;

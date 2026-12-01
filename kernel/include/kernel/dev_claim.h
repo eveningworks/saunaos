@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-// WHICH PROCESS HAS TAKEN A PCI DEVICE -- docs/umdf-design.md stage 2,
+// WHICH PROCESS HAS TAKEN A PCI DEVICE -- docs/design/umdf-design.md stage 2,
 // and the other half of pci_driver.h's binding: that says which ring-0
 // driver was handed a device, this says which ring-3 process holds it
 // instead. Both live in the bus's record of the device
@@ -82,7 +82,7 @@ int dev_claim_dma_take(int index, uint64_t pml4, uint64_t pages, uint64_t base,
 int dev_claim_dma_drop(int index, uint64_t pml4);
 
 // Route the device's interrupt to its holder's WAKEWORD -- stage 4 of
-// docs/umdf-design.md. The ring-0 stub masks the line and bumps the
+// docs/design/umdf-design.md. The ring-0 stub masks the line and bumps the
 // word; the holder services the device and calls the ack, which is
 // what unmasks it. See abi/syscall_abi.h on why the mask is not
 // optional for a level-triggered line.

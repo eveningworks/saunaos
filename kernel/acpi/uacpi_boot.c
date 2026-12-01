@@ -1,4 +1,4 @@
-// Bringing uACPI up: `kacpid`, on unless `acpi=noaml` (docs/aml-design.md,
+// Bringing uACPI up: `kacpid`, on unless `acpi=noaml` (docs/design/aml-design.md,
 // stage 4: the namespace, the embedded controller, the power button and
 // S5).
 //

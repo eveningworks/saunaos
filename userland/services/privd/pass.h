@@ -1,6 +1,6 @@
 #ifndef PRIVD_PASS_H
 #define PRIVD_PASS_H
-// Passwords: /etc/shadow and yescrypt, privd's alone (docs/users-design.md,
+// Passwords: /etc/shadow and yescrypt, privd's alone (docs/design/users-design.md,
 // D2a). Nothing else on the system links a password hash, so this is the
 // one place a password is ever compared -- LSASS's shape.
 

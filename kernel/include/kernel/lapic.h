@@ -16,7 +16,7 @@
 // a virtio driver.
 //
 // WHAT THIS IS NOT. It is not SMP: nothing here starts another
-// processor, and `docs/smp-design.md` still owns that. It is not an
+// processor, and `docs/design/smp-design.md` still owns that. It is not an
 // I/O APIC either -- the 8259 PIC still routes every legacy line, and
 // the ACPI MADT's I/O APIC entry is still only reported. What this adds
 // is the LAPIC itself, the vectors above the PIC's, and one device
@@ -52,7 +52,7 @@
 //
 // `nomsi` on the GRUB line skips it entirely, which leaves every device
 // on the PIC exactly as before. That word is the one-line answer to
-// "did the APIC break this?", and docs/boot-flags.md carries it.
+// "did the APIC break this?", and docs/reference/boot-flags.md carries it.
 void lapic_init(void);
 
 // Is the Local APIC up? 0 means every driver must stay on INTx.

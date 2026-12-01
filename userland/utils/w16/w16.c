@@ -1,4 +1,4 @@
-// w16.c -- run a 16-bit Windows program (docs/w16-design.md). Its parts
+// w16.c -- run a 16-bit Windows program (docs/design/w16-design.md). Its parts
 // live in userland/utils/w16/; this is main() and the MAIN thread's half of a
 // running program: the toywm window -- undecorated, because frame16.c
 // draws the Windows 3.1 frame -- and input turned into Win16 messages.

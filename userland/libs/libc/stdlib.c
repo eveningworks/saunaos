@@ -1,7 +1,7 @@
 // exit(), atexit() and abort() -- the part of <stdlib.h> that has to
 // exist the moment stdio does.
 //
-// WHY THIS IS NOT STAGE 3's PROBLEM (docs/libc-design.md lists atexit
+// WHY THIS IS NOT STAGE 3's PROBLEM (docs/design/libc-design.md lists atexit
 // there): buffering means output written is not output emitted, and the
 // one thing that guarantees a program's last printf() reaches the
 // screen is exit() flushing on the way out. A stdio that shipped

@@ -1,5 +1,5 @@
 // A PROCESS READS A DEVICE'S REGISTERS -- stage 1 of
-// docs/umdf-design.md, from the side that matters.
+// docs/design/umdf-design.md, from the side that matters.
 //
 // The KTESTs beside `dev_bar_check()` cover every refusal and cannot
 // cover this: they run on the kernel context, which has no address

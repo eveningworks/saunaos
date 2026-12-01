@@ -131,7 +131,7 @@ this the obvious way), not from how much history it accumulated.
   never a mystery. **A kernel panic writes NOTHING
   here**: `/var/crash` is processes that faulted while the kernel
   carried on, and a panic's record is a separate mechanism (a RAM store
-  recovered on the next boot, planned in `docs/roadmap.md`'s
+  recovered on the next boot, planned in `docs/roadmap/roadmap.md`'s
   crash-reporting milestone), kept apart so a list of crashes never
   conflates the system working with the system failing. The buffers are
   statics, not locals: the writer runs on the faulting process's kernel
@@ -159,7 +159,7 @@ this the obvious way), not from how much history it accumulated.
   desktop.**
 - **THE KERNEL DEBUGGER'S STOPPED PATH TAKES NO LOCK, ALLOCATES NOTHING
   AND DOES NOT LOG.** `kernel/debug/` (armed by `kdebug=ttySN`,
-  `docs/kdebug-design.md`) runs with interrupts off at whatever
+  `docs/design/kdebug-design.md`) runs with interrupts off at whatever
   instruction the trap landed on -- inside `kmalloc`, holding a mount
   lock, halfway through a klog line -- so anything it shared with the
   running kernel could be the thing that is broken, or the thing it
@@ -247,7 +247,7 @@ this the obvious way), not from how much history it accumulated.
   because it returns a POINTER and a small negative would be a plausible
   wrong address. And **adding a code needs a handler that genuinely
   distinguishes it** -- not because POSIX has a name for it.
-  `/tests/errno_test` is the check. See `docs/errno-design.md`.
+  `/tests/errno_test` is the check. See `docs/design/errno-design.md`.
 - **RING 3 ENTERS THROUGH `syscall`, AND AN INLINE STUB CLOBBERS RCX AND
   R11.** The instruction writes the return address into RCX and RFLAGS
   into R11, so a stub that leaves them out of its clobber list corrupts
@@ -355,9 +355,9 @@ this the obvious way), not from how much history it accumulated.
   used frame nothing references) -- page tables, the heap, the kernel
   image and DMA buffers all hold frames no page table points at, so that
   direction needs every owner to declare its frames; see
-  `docs/roadmap.md`.
+  `docs/roadmap/roadmap.md`.
 - **THERE IS A PROCESS TREE: `ppid`, reparenting, and `waitpid(-1)`.**
-  Stage 0 of `docs/init-design.md`. Four things to know. **ppid 0 means
+  Stage 0 of `docs/design/init-design.md`. Four things to know. **ppid 0 means
   the KERNEL spawned it** (`scheduler_current_pid()` is 0 in kernel
   context), which is every process started by `spawn`, `gui` or a
   KTEST. **A dying process's children are reparented to 0 rather than
@@ -558,7 +558,7 @@ this the obvious way), not from how much history it accumulated.
   `PAGE_PRESENT` set -- the obvious way to write the entry, since the
   slot needs somewhere to live -- makes it a present mapping of a freed
   frame, which the existing audit correctly calls `dangling`. Nothing
-  evicts yet; see `docs/swap-design.md` for the stage that will.
+  evicts yet; see `docs/design/swap-design.md` for the stage that will.
 - **A HIDDEN (`PROT_NONE`) PAGE IS A NON-PRESENT PTE THAT STILL HOLDS
   ITS FRAME, AND A WALKER THAT READS ONE AS A HOLE LEAKS IT.**
   `mprotect(PROT_NONE)` on a touched page clears `PAGE_PRESENT` and sets
@@ -837,7 +837,7 @@ this the obvious way), not from how much history it accumulated.
   list, but its `main()` is
   `userland/apps/system/toywm/toywm.c` and it links dynamically like any other
   GUI program (`readelf -d build/userland/apps/system/toywm/toywm.elf` names
-  two `NEEDED`); `docs/roadmap.md` carries the papercut. A bare name at the `#` prompt is spawn-and-wait now
+  two `NEEDED`); `docs/roadmap/roadmap.md` carries the papercut. A bare name at the `#` prompt is spawn-and-wait now
   (`shell_exec_name()`), which is what lets a dynamic `cat` work
   there. Four things to know. **A foreground job's terminal handoff
   rides ON the spawn** -- `SPAWN_FOREGROUND` (musl's
@@ -1328,7 +1328,7 @@ still has to terminate the loop somehow.
 **THE GAP THIS EXPOSES: there is no free-running FALLBACK.** A machine
 without an invariant TSC has only the tick counter, so nothing there can
 bound a wait by time. Linux has HPET and the ACPI PM timer between its
-TSC and `jiffies`; `docs/roadmap.md` carries the PM timer, which is the
+TSC and `jiffies`; `docs/roadmap/roadmap.md` carries the PM timer, which is the
 cheap one because the FADT already gives the address.
 
 ## THERE IS A LOCAL APIC NOW, AND A DEVICE MAY BE ON A VECTOR INSTEAD OF A LINE
@@ -1455,7 +1455,7 @@ the I/O APIC on every boot, which is the check.
 
 ## EVERY ROUTE TO RING 3 SWAPS GS, AND A PARKED CORE TOUCHES NOTHING SHARED
 
-Since SMP stage 3 (`docs/smp-design.md`) GS.base is the kernel's
+Since SMP stage 3 (`docs/design/smp-design.md`) GS.base is the kernel's
 per-core pointer (`kernel/include/kernel/percpu.h`, `this_cpu()`), and
 `swapgs` trades it for ring 3's at each crossing. Three things follow:
 
@@ -1504,7 +1504,7 @@ per-core pointer (`kernel/include/kernel/percpu.h`, `this_cpu()`), and
 
 (And an AP's scheduler event that needs none of it -- the second bullet.)
 
-Since SMP stage 4 (`docs/smp-design.md`) one core at a time is in the
+Since SMP stage 4 (`docs/design/smp-design.md`) one core at a time is in the
 kernel: `isr_dispatch()` takes the big kernel lock (`bkl.h`) on entry
 and releases it when its depth reaches 0, which is the return to ring 3.
 The core owns it and it nests; the DEPTH travels with the context
@@ -1568,7 +1568,7 @@ through `switch_to()`.
 
 ## RUN STATE IS WRITTEN UNDER A CORE'S QUEUE LOCK AND THE SLOT'S OWN, AFTER THE KERNEL LOCK
 
-There is no global scheduler lock (since stage 7's 2b, `docs/smp-design.md`):
+There is no global scheduler lock (since stage 7's 2b, `docs/design/smp-design.md`):
 each core has a run queue (`struct sched_rq`, `kernel/proc/sched_rq.c`) with
 a lock, the realtime class one global list under `rt_lock`, and each slot a
 `pi_lock` -- Linux's rq lock, `p->pi_lock` and `task_rq_lock()`.
@@ -1646,7 +1646,7 @@ a lock, the realtime class one global list under `rt_lock`, and each slot a
   is on it unlisted, and the counts agree.
 ## A LOCK INSIDE A STRUCT IS NAMED WHERE IT IS SET UP, AND TWO OF ONE CLASS NEST ONLY ANNOTATED
 
-Lock-order checking (`option lockdep`, `docs/lockdep-design.md`) gives
+Lock-order checking (`option lockdep`, `docs/design/lockdep-design.md`) gives
 every spinlock and kmutex a CLASS and learns the order classes are taken
 in. A file-scope static is its own class and needs nothing.
 
@@ -1671,7 +1671,7 @@ in. A file-scope static is its own class and needs nothing.
 
 ## WHAT RUNS IS PER CORE, AND A PROCESS MAY BE RUNNING SOMEWHERE ELSE
 
-Since SMP stage 5 (`smp=run`, the default since 2026-11-20; `docs/smp-design.md`)
+Since SMP stage 5 (`smp=run`, the default since 2026-11-20; `docs/design/smp-design.md`)
 another core may be running a process while this one is in the kernel.
 
 - **`current_index`, `rotation_pos` AND `g_need_resched` ARE THIS
@@ -1744,7 +1744,7 @@ another core may be running a process while this one is in the kernel.
 
 ## A PAGE-TABLE CHANGE FLUSHES THROUGH `tlb.h`, AND EVERY CR3 LOAD IS RECORDED
 
-Since SMP stage 6 (`docs/smp-design.md`) another core may hold a
+Since SMP stage 6 (`docs/design/smp-design.md`) another core may hold a
 mapping in its TLB, and it is flushed only if the change says so.
 
 - **A CHANGE TO A PRESENT USER LEAF ENDS IN `tlb_flush_user_page()`**
@@ -1778,7 +1778,7 @@ has delivered.
 The reason it is a registry rather than an `if`: the PIT delivers ONE
 interrupt for the whole machine, so an application processor would have
 nothing to preempt it with. A per-core timer is what
-`docs/smp-design.md`'s stage 3 needs, and the clockevent is the object
+`docs/design/smp-design.md`'s stage 3 needs, and the clockevent is the object
 each core gets one of. Six things to know:
 
 - **THE TICK BODY LIVES IN `clockevent_tick()`, not in a device's
@@ -1950,7 +1950,7 @@ driver: enumeration, a claim and a detach all go through
 
 `kernel/drivers/net/rtl_usb.c` drives the Realtek USB parts in their
 own configuration, because the UE300's standards-based one does not
-receive and neither does Linux's `cdc_ether` there (`docs/bugs.md`).
+receive and neither does Linux's `cdc_ether` there (`docs/roadmap/bugs.md`).
 **It is a TRANSPORT CORE plus a chip file per part** -- `rtl8153.c` for
 the 8153 "A" steppings, `rtl8156.c` for the 2.5G RTL8156/8156B -- each
 a `struct rtl_usb_ops` (init, reset-and-thresholds, advertise, a
@@ -2017,7 +2017,7 @@ from the syscall; a driver that may touch registers only from its poll
 queues the request there. Without the op the switch is the flag alone.
 **A NEW ONE IS PROVED OFF AND BACK ON, ON THE HARDWARE, FIRST**: the
 RTL8153's BMCR power-down left it dead until a replug, so `rtl_usb.c`
-has none. `docs/driver-guide.md` has the per-driver detail.
+has none. `docs/guides/driver-guide.md` has the per-driver detail.
 
 ## A DEVICE CANNOT REGISTER BEFORE ITS CORE'S init(), AND NOW IT IS TOLD SO
 
@@ -2192,7 +2192,7 @@ motion, while an absolute device is already saying where the pointer IS.
 
 `api/keyboard.h`. What the keyboard delivers -- to the console's queue,
 in a `WIN_EV_KEY`, through a `struct keycombo` -- is either a character,
-a Unicode codepoint up to U+10FFFF (docs/utf8-design.md, step 2), or a
+a Unicode codepoint up to U+10FFFF (docs/design/utf8-design.md, step 2), or a
 `KEY_*` special at 0xF780-0xF79F or 0xF880-0xF888 (every low byte a C1
 control, so a mistaken truncation is inert). **Store it in an `int` or a
 `uint32_t`, never a `uint8_t`, a `uint16_t` or a `char`**: a byte
@@ -2493,7 +2493,7 @@ line and each asks its own device whether it was the source. Registering
 the same handler twice is a no-op rather than a double call.
 
 Not MSI-X: MSI is a memory write to a Local APIC, and this kernel is
-8259-only. See `docs/roadmap.md`.
+8259-only. See `docs/roadmap/roadmap.md`.
 
 
 ## THE KERNEL STORES NO ENVIRONMENT, AND `SYS_SPAWN` TAKES A STRUCT
@@ -2625,7 +2625,7 @@ whose prompt went to a log file would answer nothing.
 ## A SIGNAL SETS A BIT; THE KERNEL ACTS ON IT WHEN IT IS SAFE TO.
 
 `abi/signal_abi.h` for the numbers, `kernel/signal.h` for the policy,
-`docs/signals-design.md` for the staged plan, every stage of which is
+`docs/design/signals-design.md` for the staged plan, every stage of which is
 built. Twelve signals, POSIX's numbers, no realtime signals, no
 queuing.
 
@@ -2863,7 +2863,7 @@ exactly that reason. See `docs/decisions.md`.
 `SPAWN_TRACE` + `SPAWN_TRACE_RING` on `SYS_SPAWN`'s `struct spawn_msg`
 (`abi/syscall_abi.h`), `kernel/proc/strace.c` for the records,
 `userland/libs/base/utrace.h` for the text, `userland/utils/strace.c` for the
-program. FreeBSD's ktrace/kdump split; `docs/trace-design.md` is the plan.
+program. FreeBSD's ktrace/kdump split; `docs/design/trace-design.md` is the plan.
 
 **TRACING IS THE KERNEL'S, SO A TRACER ONLY HAS TO NAME A PROCESS.**
 Every ring-3 syscall funnels through one dispatcher, so hooks in
@@ -2963,7 +2963,7 @@ discipline's job, and that the decision would move when a discipline
 existed. It did: `kernel/tty/ldisc.c`. The driver produces keystrokes;
 the TERMINAL decides what one MEANS -- which is what lets a Terminal
 window have the same `Ctrl-C` as the physical keyboard rather than a
-second answer to the same question. See `docs/tty-design.md`, and
+second answer to the same question. See `docs/design/tty-design.md`, and
 **this section is now about the console specifically: the state it
 describes is per TERMINAL**, reached through `tty_owner()` /
 `tty_fg_pgid()` with the console-shaped names kept as one-liners over
@@ -3074,7 +3074,7 @@ ring implements for itself (`api/heap_os.h`):
 - **Ring 0: preemption off** (`kernel/mm/heap_os.c`), not a lock: it
   was a no-op until the syscall gate became a trap gate, and it is
   correct under the big kernel lock; it **ends at SMP stage 7** --
-  `docs/smp-design.md` names the kernel heap as split #1,
+  `docs/design/smp-design.md` names the kernel heap as split #1,
   and these two bodies are the slot it fills.
 
 **THE RACE IS REAL BY INSPECTION AND WAS NOT REPRODUCIBLE.** The control
@@ -3128,7 +3128,7 @@ the USB2 number -- so the USB3 port is EMPTY and "look at the companion"
 finds nothing. What the companion is good for is `PORTSC.WPR`, the only
 lever that re-runs link training; a USB2 hot reset cannot. That runs
 when a USB2 port gives up, and it is an EXPERIMENT rather than a fix:
-one observation, no rate (`docs/bugs.md`).
+one observation, no rate (`docs/roadmap/bugs.md`).
 
 ## AN INTEL xHCI'S USB2 PORTS MAY BE ROUTED TO AN EHCI, AND SWITCHING THEM IS A SECOND QUIRK
 
@@ -3371,7 +3371,7 @@ kept, not broadcast -- nothing in ring 3 listens for a device event yet.
 ## A PROCESS CAN TAKE A PCI DEVICE OFF THE KERNEL, THE GATE IS THE DRIVER'S `remove()`, AND A DRIVER CALLBACK RUNS WITH INTERRUPTS ON
 
 `SYS_DEV_CLAIM` / `SYS_DEV_RELEASE` (`kernel/drivers/dev_claim.c`) --
-stage 2 of `docs/umdf-design.md`. A process claims a PCI device by its
+stage 2 of `docs/design/umdf-design.md`. A process claims a PCI device by its
 enumeration index; the kernel unbinds the ring-0 driver, records the
 holder, and `SYS_DEV_MAP_BAR` then REQUIRES that claim, so an unbound
 device is not a free-for-all either. `lspci -k` prints who has what.
@@ -3410,7 +3410,7 @@ being accepted, not the link being ready.
 
 ## A CLAIMED DEVICE CANNOT REACH MEMORY UNTIL `SYS_DEV_DMA_ALLOC`, AND THE TEARDOWN CLEARS BUS MASTERING BEFORE IT FREES ANYTHING
 
-Stage 3 of `docs/umdf-design.md`. A BAR grant hands over a register
+Stage 3 of `docs/design/umdf-design.md`. A BAR grant hands over a register
 file, and a register file moves no data: a ring-3 driver needs a buffer
 whose PHYSICAL address it can give the card. `SYS_DEV_DMA_ALLOC`
 (`sys_dev_dma_alloc()` in `kernel/mm/mmap.c`, frames in
@@ -3485,7 +3485,7 @@ its two `0 skipped` assertions go back to skipping and say so.
 ## A CLAIMED DEVICE'S INTERRUPT BECOMES A WAKEWORD BUMP, AND THE LINE STAYS MASKED UNTIL THE HOLDER ACKS
 
 `SYS_DEV_IRQ_ENABLE` / `SYS_DEV_IRQ_ACK` (`kernel/drivers/dev_claim.c`)
--- stage 4 of `docs/umdf-design.md`. The handler stays in ring 0
+-- stage 4 of `docs/design/umdf-design.md`. The handler stays in ring 0
 because it must: it runs in interrupt context. It does two things --
 mask the line and bump the holder's WAKEWORD -- and the driver services
 the device and asks for the unmask.
@@ -3605,11 +3605,11 @@ bounce buffer, table or status byte. So a timeout is never "log and return
 endpoint -- and only a command confirmed gone frees its buffers; one that
 cannot be taken back marks the device dead (`drive_dead()`, virtio-blk's
 `g_dead`, usb-storage's `dma_pinned`). NVMe's `nvme_fail()` was the first.
-From audit area 6 (`docs/roadmap-details.md`).
+From audit area 6 (`docs/roadmap/roadmap-details.md`).
 
 ## WHAT CROSSES TO RING 3 IS ZEROED FIRST, AND WHAT COMES BACK IS CHECKED AS A USER ADDRESS
 
-Rules from the syscall-boundary audit (`docs/roadmap-details.md`, "The
+Rules from the syscall-boundary audit (`docs/roadmap/roadmap-details.md`, "The
 syscall boundary and the sandbox audited"); each fired before it was a
 rule.
 
@@ -4259,7 +4259,7 @@ reboot, with nothing having re-latched. That third result is the
 informative one -- **the source that wakes it is not asserting when the
 sleep is prepared**, so no single-instant measurement can find it, and
 only `_PRW` separates a real wake source from one that will bounce the
-machine. `docs/aml-design.md` stages that; `docs/bugs.md` carries the
+machine. `docs/design/aml-design.md` stages that; `docs/roadmap/bugs.md` carries the
 two-press cost until it lands.
 
 **The sleep write is TWO writes**, the type first and the enable second,
@@ -4289,7 +4289,7 @@ DECLARATIONS -- a `Name` holding constants is data with a fixed grammar
 uACPI evaluates it. Anything needing AML *evaluated* -- `_PRT`,
 battery, thermal zones, S3, GPE dispatch, the embedded controller --
 goes through the vendored uACPI (`kernel/acpi/uacpi_*.c`), never a new
-hand-rolled reader: `docs/aml-design.md`, stage 4 (`aml.c`'s walk went
+hand-rolled reader: `docs/design/aml-design.md`, stage 4 (`aml.c`'s walk went
 in 4d).
 
 **The scan REFUSES rather than guesses**, and a refusal is a supported
@@ -4309,7 +4309,7 @@ PANIC (`BOOT_SUB_ACPI`), not a NULL, because "no such table" and "the
 walk has not run" are otherwise the same answer and want opposite
 responses.
 
-**The MADT is `docs/smp-design.md`'s Stage 1** -- the processor list,
+**The MADT is `docs/design/smp-design.md`'s Stage 1** -- the processor list,
 which `lscpu` counts (CPUID cannot: it describes the core executing the
 instruction); whether each entry is online and scheduling comes from
 the later stages. **Testing the
@@ -4321,7 +4321,7 @@ q35 has no legacy IDE, so it implies `--disk-kind ahci`.
 
 `/bin/telnetd` (a shell on a pty, run per connection by `inetd`) and
 `/bin/tftpd` (RFC 1350 file transfer, both directions) exist so the
-BARE-METAL machine can be worked on -- half of `docs/bugs.md` is
+BARE-METAL machine can be worked on -- half of `docs/roadmap/bugs.md` is
 hardware-only and needed somebody sitting at it. `tools/dev/remote.py` is the
 host side. Six things:
 
@@ -4521,7 +4521,7 @@ and this one had a comment at the assignment saying why.
 ## A DRIVER CAN BE A MODULE, `build.conf` SAYS WHICH, AND A MODULE MAY LINK ONLY AGAINST `kernel/core/kexports.c`
 
 `kernel/include/kernel/module.h`, `kernel/core/module.c`,
-`docs/modules-design.md`. A module is the driver's own `.c` compiled to
+`docs/design/modules-design.md`. A module is the driver's own `.c` compiled to
 a relocatable `.ko` (`-mcmodel=large -fno-pic`, otherwise the kernel's
 flags) and linked into the running kernel by the loader: sections laid
 out in fresh frames, relocations applied against its own sections and
@@ -4806,7 +4806,7 @@ Five things to know.
   and link M/N into an `edid_timing` and a pixel clock, and says whether
   they are the EDID's preferred timing. The decoders are pure and
   KTESTed; the comparison is the proof the register map is understood
-  before stage 3 writes any of it. `docs/roadmap-details.md`'s "Intel
+  before stage 3 writes any of it. `docs/roadmap/roadmap-details.md`'s "Intel
   modesetting" carries the stages.
 - **STAGE 3 IS BUILT ONE MECHANISM PER FLASH BEHIND A WRITE-ONLY
   TUNABLE, `kernel.intel_cycle`** (`intel_modeset.c`; `config set
@@ -5207,7 +5207,7 @@ with W cleared and `PAGE_COW` (PTE bit 11) set in BOTH, the frame's
 refcount raised -- the WHOLE descriptor table (`fd_clone()`; there is
 no `CLOEXEC`), the cwd, the group, the dispositions and the thread
 pointer; nothing pending, nothing stopped. The parent gets the child's
-pid, the child gets 0 in the same trapframe. `docs/fork-design.md` is
+pid, the child gets 0 in the same trapframe. `docs/design/fork-design.md` is
 the design and the table of what is copied.
 
 **Three traps.** A write fault on a PRESENT page reaches
@@ -5391,7 +5391,7 @@ Since 2026-11-11 the line discipline processes OUTPUT for every
 terminal -- `OPOST`, `ONLCR` and `TAB3` in `kernel/tty/ldisc.c`, Linux's
 n_tty shape -- and both renderers have xterm's semantics: `uvterm.c` and
 `vga_putc_console()` move DOWN on LF and keep the column; only CR goes
-to column 0. `docs/tty-design.md`, "Output processing and the scrolling
+to column 0. `docs/design/tty-design.md`, "Output processing and the scrolling
 region". What bites:
 
 - **ANYTHING THAT WRITES INTO A RENDERER WITHOUT A TTY SENDS `\r\n`
@@ -5749,7 +5749,7 @@ to allow it -- folding alone would widen an allow on tfs3, where `/tmp/x`
 and `/tmp/X` are two files (`tests/unveilcase_test`). The cost is a name
 that differs only by case from a hidden one being refused on a
 case-sensitive volume too. Not past ASCII yet: exFAT folds every letter
-(`docs/roadmap.md`). OpenBSD checks the resolved vnode inside `namei`
+(`docs/roadmap/roadmap.md`). OpenBSD checks the resolved vnode inside `namei`
 and never meets this.
 
 ## UNDER `unveil`, A FOLDER THAT IS THERE CAN ANSWER `mkdir` WITH `EACCES` -- ASK `stat` FIRST
@@ -5832,7 +5832,7 @@ the completion callback, which runs inside the event drain).
 ## A KERNEL TRACE POINT IS `KTRACE()`, ITS ARGUMENTS FREE WHILE DISARMED, AND IT TAKES NO LOCK
 
 The kernel event trace (`kernel/include/kernel/ktrace.h`,
-`docs/trace-design.md`, "The kernel event ring") is written at fixed
+`docs/design/trace-design.md`, "The kernel event ring") is written at fixed
 points: `KTRACE(group, event, a0, a1, a2, a3)`. Disarmed, the macro is
 one load of `g_ktrace_mask` and a branch, and the four argument
 expressions are NOT EVALUATED -- so an argument may read `procs[]` or the
@@ -5860,7 +5860,7 @@ computes its arguments before the macro has thrown that away.
 
 ## AN ADMIN CALL ANSWERS `-EPERM` TO ANYONE BUT ROOT, AND A PROGRAM GOES TO PRIVD -- `upriv_action()` FOR ONE CALL, `upriv_elevate_self()` FOR AN ADMINISTRATOR TOOL -- NEVER AROUND IT
 
-Since stage B of `docs/users-design.md` (2026-11-24) the `PROMISE_ADMIN`
+Since stage B of `docs/design/users-design.md` (2026-11-24) the `PROMISE_ADMIN`
 rows need euid 0, checked in the dispatcher (`kernel/proc/privilege.c`);
 the seat's few exceptions -- power, screen off, mounts under `/media/`
 and `/net/` -- are listed there. The desktop and everything it starts
@@ -5887,7 +5887,7 @@ console's `gui prompt allow` is the harness's, held in memory only.
 
 ## A PATH SYSCALL ASKS ITS FILE-PERMISSION QUESTION THROUGH `resolve_user_path()`'s `ask`, AND THE KERNEL'S OWN FILE CALLS ARE NEVER ASKED
 
-Users stage C (`kernel/fsperm.h`, `docs/users-design.md`). A new syscall
+Users stage C (`kernel/fsperm.h`, `docs/design/users-design.md`). A new syscall
 that takes a path names its question where it copies the path in --
 `FSP_ASK_SEARCH` for a stat, `_READ`, `_WRITE`, `_EXEC`, `_CREATE`,
 `_DELETE`, `_OWN` -- or `FSP_ASK_NONE` and asks for itself once it knows

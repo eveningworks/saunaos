@@ -68,7 +68,7 @@ def build(version, base, quiet=True):
 
 # What each suite runs and how it reports. usertest is here because
 # ktest never hung on 8.2.2 while the ring-3 suite deadlocked the
-# EMULATOR 3 runs in 4 (docs/bugs.md): the two suites drive the disk
+# EMULATOR 3 runs in 4 (docs/roadmap/bugs.md): the two suites drive the disk
 # differently, so a clean ktest row says nothing about the other.
 SUITES = {
     "ktest":    (["tools/tests/gate/ktest_run.py", "-v"], "ktest: ", ("PASSED", "FAILED")),

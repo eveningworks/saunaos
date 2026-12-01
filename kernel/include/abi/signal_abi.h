@@ -8,7 +8,7 @@
 // Shared with userland (`/bin/kill`, `/bin/tosh`, the GUI Terminal), so
 // it lives in abi/ rather than in a kernel header. The kernel-side API
 // is kernel/signal.h; the plan this implements, and what it deliberately
-// leaves out, is docs/signals-design.md.
+// leaves out, is docs/design/signals-design.md.
 //
 // WHY SIGNALS AT ALL, when SYS_KILL could already end a process: because
 // `Ctrl-C` cannot be a kill. A key arrives in an interrupt handler, and

@@ -405,7 +405,7 @@ void window_invalidate(struct window *win);
 // wm_run()'s main loop polls it once per frame via
 // fs_write_range_step() instead of blocking, so a slow disk write no
 // longer freezes the whole desktop (Milestone 1 phase 3, see
-// docs/roadmap.md). Returns 1 if accepted, 0 if a write is already
+// docs/roadmap/roadmap.md). Returns 1 if accepted, 0 if a write is already
 // pending (WM-global single slot -- see wm_internal.h's pending_write;
 // the caller should treat 0 the same as window_write_pending()
 // returning true and not start a second write). `win` is notified of
@@ -425,7 +425,7 @@ int window_write_pending(void);
 // as the window manager's pending read -- wm_run()'s main loop polls it
 // once per frame via fs_read_range_step() instead of blocking, mirroring
 // window_start_write()/window_write_pending() above exactly (Milestone 1
-// phase 4, see docs/roadmap.md). Returns 1 if accepted, 0 if a read is
+// phase 4, see docs/roadmap/roadmap.md). Returns 1 if accepted, 0 if a read is
 // already pending (a separate WM-global single slot from the write one --
 // see wm_internal.h's pending_read). `win` is notified of the outcome via
 // gui_apps.h's on_read_complete callback, called once the read reaches
@@ -441,7 +441,7 @@ int window_read_pending(void);
 // manager's pending process -- wm_run()'s main loop polls it once per
 // frame via scheduler_poll() instead of the caller ever blocking on it,
 // same shape as window_start_write()/window_start_read() above
-// (Milestone 1 phase 4b, see docs/roadmap.md). Returns 1 if accepted, 0
+// (Milestone 1 phase 4b, see docs/roadmap/roadmap.md). Returns 1 if accepted, 0
 // if a process is already pending (a separate WM-global single slot
 // from the write/read ones -- see wm_internal.h's pending_proc). Unlike
 // the I/O pair, the spawned process's own output reaches `win`'s

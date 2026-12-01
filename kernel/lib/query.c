@@ -1,6 +1,6 @@
 // The query registry: what FACTS the kernel can report about itself.
 //
-// The design and the reasoning are in docs/query-design.md; the header
+// The design and the reasoning are in docs/design/query-design.md; the header
 // (api/query.h) carries the contract. What is here is the table, the
 // name resolution, and the one read path everything else goes through.
 //

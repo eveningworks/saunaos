@@ -1,4 +1,4 @@
-# The optional component DOOM (docs/software-design.md). Staged to
+# The optional component DOOM (docs/design/software-design.md). Staged to
 # /usr/share/components/ with Size= and Files= added by
 # tools/build/stage_components.py; the Software app and `component` read it.
 Name=DOOM

@@ -4,7 +4,7 @@ r"""Do two builds contain the same code? The check after a source-tree move.
     tools/dev/code_identity.py OLD_BUILD_DIR [NEW_BUILD_DIR]   # default: build/
     tools/dev/code_identity.py OLD --rename 'userland/gui/(.*)/(\w+)\.elf=userland/apps/\1/\2/\2.elf'
 
-docs/tree-design.md's stages move files without changing them, so every
+docs/design/tree-design.md's stages move files without changing them, so every
 binary must carry the same code. A byte compare is too strict: a moved
 file's `__FILE__` string grows, which shifts `.rodata` and every
 RIP-relative `lea` into it, and a changed link order (`find | sort` over

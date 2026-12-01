@@ -1,5 +1,5 @@
 """tools/tests/gui/sdl_window_test.py -- an SDL3 program's window on the
-desktop: drawn, scaled, driven, closed (docs/sdl-design.md, stage 1).
+desktop: drawn, scaled, driven, closed (docs/design/sdl-design.md, stage 1).
 
 `/tests/sdlwin_test` opens a 160x100 SDL window, paints red | blue |
 green bands in POINTS, and logs every event SDL hands it. Asserted, at

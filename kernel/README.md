@@ -63,7 +63,7 @@ and "where does this go?" had exactly one answer, so it kept growing.
 Three specific things the split buys:
 
 - **`arch/x86_64/` makes the portability question real.**
-  `docs/arch-portability.md` discusses what's x86-specific, and a
+  `docs/design/arch-portability.md` discusses what's x86-specific, and a
   RISC-V port is in the roadmap's backlog; before this, that meant
   reading 19 files to find out which ones. Now it's a directory. The
   rule to hold the line: nothing outside `arch/` should contain `inb`/

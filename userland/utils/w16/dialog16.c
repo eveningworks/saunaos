@@ -265,7 +265,7 @@ struct w16_wnd *w16_dlg_add(struct w16 *w, struct w16_wnd *d, const char *cls, u
 }
 
 // Dialog units to pixels AS 3.11 MAPPED THEM, measured off its Open and
-// Find (docs/w16-design.md): an x from the template's own position, each
+// Find (docs/design/w16-design.md): an x from the template's own position, each
 // end truncated -- Find Next (182 at 30) at 371 - 52 = 319, Open's name
 // field (6 at 36) at 73 - 63 = 10, half a pixel each going opposite ways;
 // a y rounded, as MulDiv rounds (Find's Cancel at 37, its radio buttons at

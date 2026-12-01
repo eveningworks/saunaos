@@ -9,7 +9,7 @@ add something new.
 **This is the small half of the system now.** Real programs are ring-3
 processes under `userland/`, with their own address spaces, and that is
 where anything new should go unless it genuinely has to run inside the
-kernel. A desktop app starts at `docs/gui-app-tutorial.md`. What is left here is what does: the shell (it is what the kernel
+kernel. A desktop app starts at `docs/guides/gui-app-tutorial.md`. What is left here is what does: the shell (it is what the kernel
 starts), the `edit` command, and the one-line launcher that spawns the
 desktop.
 
@@ -133,7 +133,7 @@ spawns `/bin/wm/system/toywm` and waits for it. When the desktop exits
 -- normally, killed, or faulting -- that call returns and the shell
 redraws the console.
 
-To write a GUI app, see `docs/uapp-design.md` and `userland/apps/`: an app
+To write a GUI app, see `docs/design/uapp-design.md` and `userland/apps/`: an app
 is a `.c` file there with a `struct uapp_desc`, and needs no Makefile
 edit.
 

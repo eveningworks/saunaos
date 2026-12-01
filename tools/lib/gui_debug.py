@@ -110,7 +110,7 @@ def _as_desktop_config(command):
     """`sh config ...` run as the desktop's account (`as user config ...`).
 
     A `Scope=user` setting is the PERSON's (users stage D1b,
-    docs/users-design.md): read from ~/.config/<file> over /etc/<file>, and
+    docs/design/users-design.md): read from ~/.config/<file> over /etc/<file>, and
     root -- `sh` -- has no ~/.config, so its `config set` would write the
     machine's default under a value the desktop may already shadow. A test
     means the desktop's setting, as `adb shell settings` means the current
@@ -346,7 +346,7 @@ class DebugConsole:
         self._s.sendall((command + "\n").encode())
         # A GUEST PROGRAM GETS A GENEROUS DEADLINE: `sh devctl` or `sh mkfiles
         # 600` under the parallel suite ran past the console's 6 s, and the
-        # check then parsed an EMPTY reply (docs/gui-test-sync-design.md,
+        # check then parsed an EMPTY reply (docs/design/gui-test-sync-design.md,
         # stage 3's diagnosis).
         wait_s = timeout or (SH_TIMEOUT_S if command.startswith(("sh ", "tsh ", "as ")) else self.timeout)
         t0 = time.time()
@@ -494,7 +494,7 @@ class DebugConsole:
     def user_dir(self, path, account=DESKTOP_ACCOUNT):
         """A fresh folder at `path` shaped like a home: owned by `account`
         and mode 4755, so what root makes in it is `account`'s too
-        (fs_new_attrs()'s SUIDDIR rule, docs/users-design.md). For a
+        (fs_new_attrs()'s SUIDDIR rule, docs/design/users-design.md). For a
         test's scaffold where the account could not make a folder itself
         (`/`); a file in /tmp is made with as_user() instead."""
         self.send(f"sh rm -r {path}")
@@ -690,7 +690,7 @@ class DebugConsole:
             time.sleep(0.01)
         return False
 
-    # --- waits the WM decides (docs/gui-test-sync-design.md) -----------
+    # --- waits the WM decides (docs/design/gui-test-sync-design.md) -----------
 
     def wait(self, what, timeout=SPAWN_TIMEOUT_S):
         """`gui wait <what>`, then ask after its ticket until it is decided.

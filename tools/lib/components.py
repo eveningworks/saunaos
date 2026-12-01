@@ -1,4 +1,4 @@
-"""The optional components (docs/software-design.md), read and checked on the host.
+"""The optional components (docs/design/software-design.md), read and checked on the host.
 
 One module for the three readers that must agree: the seed step
 (tools/build/stage_components.py, which stages them with their sizes),

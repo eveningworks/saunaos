@@ -17,7 +17,7 @@ lscodec [-v] [-d INDEX] [--tone [SECONDS]]
   connection list. Without it only the summary and the routes are
   printed.
 - `--tone [SECONDS]` -- **play a 440 Hz tone from ring 3**, 2 seconds by
-  default and at most 10. This is stage 5 of `docs/umdf-design.md`: the
+  default and at most 10. This is stage 5 of `docs/design/umdf-design.md`: the
   program routes the codec itself, writes a sine into the DMA buffer it
   was granted, and programs the controller's stream descriptor to read
   it. **It takes the card away from the audio stack while it runs** --
@@ -36,7 +36,7 @@ It is the first ring-3 driver in this tree. It takes the controller off
 the kernel (`SYS_DEV_CLAIM`), maps its registers (`SYS_DEV_MAP_BAR`),
 takes a DMA buffer for its command ring (`SYS_DEV_DMA_ALLOC`), brings
 the controller out of reset, drives the CORB and RIRB itself, walks the
-graph, and hands the controller back. `docs/umdf-design.md` stage 3 is
+graph, and hands the controller back. `docs/design/umdf-design.md` stage 3 is
 the plan it implements and why. **A claim is root's** (it unbinds the
 kernel's driver), so from a person's shell it runs as `sudo lscodec`.
 
@@ -84,7 +84,7 @@ playback driver, and is why it is behind a flag.
 applications talk to; this claims the card out from under it. A ring-3
 driver that the SYSTEM uses would have to register as a sound device so
 `soundd` could mix on top of it, and nothing does that yet --
-`docs/umdf-design.md` says where that stands.
+`docs/design/umdf-design.md` says where that stands.
 
 **It is not a second parser.** `kernel/lib/hda_codec.c` is compiled
 twice, into the kernel and into this binary, so what it prints is what

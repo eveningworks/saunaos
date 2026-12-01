@@ -44,7 +44,7 @@ const char *keyboard_layout_current(void);
 // Unicode codepoint 1..0x10FFFF, or a DEAD KEY at KB_SYM_DEAD_BASE + n.
 // THE DEAD KEYS SIT PAST THE LAST CODEPOINT so no character can be
 // mistaken for one -- they were at 0x100, exactly where the letters past
-// Latin-1 begin (docs/utf8-design.md, step 2).
+// Latin-1 begin (docs/design/utf8-design.md, step 2).
 #define KB_SYM_DEAD_BASE 0x110000
 #define KB_SYM_DEAD(n)   (KB_SYM_DEAD_BASE + (n))
 #define KB_SYM_IS_DEAD(s) ((s) >= KB_SYM_DEAD_BASE)

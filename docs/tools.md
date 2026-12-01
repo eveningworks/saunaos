@@ -291,7 +291,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `uterm_test.py` -- Drive the RING-3 Terminal (userland/apps/apps/terminal/terminal.c) and assert on it
 - `video_test.py` -- the Video Player, on a machine with NO SOUND
 - `volume_test.py` -- The taskbar's volume flyout: the slider, mute, the wheel and the
-- `w16_gui_test.py` -- w16 running Win16 programs in toywm (docs/w16-design.md), checked by pixel
+- `w16_gui_test.py` -- w16 running Win16 programs in toywm (docs/design/w16-design.md), checked by pixel
 - `wait_test.py` -- `gui wait` / `gui waited` and `gui sync TITLE`: conditions the window manager decides
 - `wallpaper_mode_test.py` -- `desktop.wallpaper.mode`: does fit differ from fill, and is the
 - `winclient_test.py` -- Drive the ring-3 client window (userland/tests/winclient.c) and assert on it
@@ -525,7 +525,7 @@ Full entries: [`docs/tools/checks.md`](tools/checks.md).
 - `check_font_state.py` -- Refuse a function that SELECTS a font and does not put back the one it found
 - `check_initcalls.py` -- an init that is both an INITCALL and a
 - `check_key_routing.py` -- Refuse a GUI app that declares a key-taking widget and routes no keys
-- `check_layout.py` -- Verify disk.img's directory layout matches docs/filesystem-layout.md
+- `check_layout.py` -- Verify disk.img's directory layout matches docs/reference/filesystem-layout.md
 - `check_libc_imports.py` -- a shared library takes no NEW runtime call
 - `check_licenses.py` -- Every vendored port, shipped font, palette and notice file is named in LICENSE
 - `check_optional_components.py` -- The optional components in data/components/ are well-formed, disjoint and GPL-complete
@@ -543,7 +543,7 @@ Full entries: [`docs/tools/checks.md`](tools/checks.md).
 Full entries: [`docs/tools/lib.md`](tools/lib.md).
 
 - `cffgen.py` -- write CFF-outline OpenType fonts (and a collection of
-- `components.py` -- The optional components (docs/software-design.md), read and checked on the host
+- `components.py` -- The optional components (docs/design/software-design.md), read and checked on the host
 - `failure_bundle.py` -- the guest's state at a test's FIRST
 - `fresh_disk.py` -- A pristine disk image, and whether an existing one has drifted
 - `gcc_testsuite.py` -- GCC's own run tests as a corpus: gcc.c-torture/execute and libstdc++'s `dg-do run` tests
@@ -644,7 +644,7 @@ Full entries: [`docs/tools/build.md`](tools/build.md).
 Full entries: [`docs/tools/gen.md`](tools/gen.md).
 
 - `gen_audio.py` -- the WAV files that ship with SaunaOS
-- `gen_bootwords.py` -- build/gen/bootwords.h: every kernel boot word, from docs/boot-flags.md
+- `gen_bootwords.py` -- build/gen/bootwords.h: every kernel boot word, from docs/reference/boot-flags.md
 - `gen_commands_index.py` -- regenerate docs/commands/README.md's index
 - `gen_cursors.py` -- Generate the cursor themes into data/cursors/<theme>/
 - `gen_decisions_index.py` -- regenerate docs/decisions.md from docs/decisions/
@@ -659,13 +659,13 @@ Full entries: [`docs/tools/gen.md`](tools/gen.md).
 - `gen_mp3_tables.py` -- regenerate userland/libs/media/usnd_mp3_tables.h
 - `gen_music.py` -- the music files that ship with SaunaOS: MP3s, and
 - `gen_ne.py` -- build a Win16 (NE) executable from one NASM source
-- `gen_next_up.py` -- regenerate the "Next up" section of docs/roadmap.md
-- `gen_roadmap.py` -- keep docs/roadmap.md to the work NOT yet built
+- `gen_next_up.py` -- regenerate the "Next up" section of docs/roadmap/roadmap.md
+- `gen_roadmap.py` -- keep docs/roadmap/roadmap.md to the work NOT yet built
 - `gen_saver_thumbs.py` -- Draw each screensaver's gallery picture: data/wm/savers/<name>.jpg
 - `gen_sf2.py` -- the built-in General MIDI SoundFont, toy-gm.sf2
 - `gen_signames.py` -- signames.c for the dash port, from SAUNAOS's signal numbers
 - `gen_syms.py` -- Bake the kernel's function symbol table into the image, for panics
-- `gen_toolkit_index.py` -- Generate docs/toolkit.md: every ring-3 toolkit header, one line each
+- `gen_toolkit_index.py` -- Generate docs/reference/toolkit.md: every ring-3 toolkit header, one line each
 - `gen_tools_index.py` -- Regenerate docs/tools.md's folder index: every tool, by folder, in one line each
 - `gen_unicode_names.py` -- the Unicode NAMES and BLOCKS of every
 - `gen_video.py` -- the video files that ship with SaunaOS, and the

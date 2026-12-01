@@ -11,7 +11,7 @@
 ## Description
 
 `/bin/privd` is the root broker: the one way an ordinary account gets
-administrator rights (`docs/users-design.md`, stage B -- polkit's and
+administrator rights (`docs/design/users-design.md`, stage B -- polkit's and
 UAC's shape, never a setuid program). init starts it as root from
 `/etc/services.d/privd`; it takes no arguments, and serves the uchan
 channel `privd` (`base/upriv.h`).
@@ -57,7 +57,7 @@ LESS it is asked, with the password even under `consent`; to one that
 asks more it is the seat's without asking.
 
 **privd is the only program that reads `/etc/shadow` or links a
-password hash** (yescrypt; `docs/users-design.md`, D2a) -- LSASS's
+password hash** (yescrypt; `docs/design/users-design.md`, D2a) -- LSASS's
 shape, since there is no setuid `unix_chkpwd`. A wrong password is
 answered two seconds later, without holding up anyone else's request,
 and the desktop's prompt takes three tries before refusing.

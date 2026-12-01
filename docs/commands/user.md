@@ -44,7 +44,7 @@ administrator signs on the desktop's prompt, from Settings > Users.
 
 One command with verbs, as `component` and `part` are, rather than
 shadow-utils' `useradd`/`userdel`/`usermod`, whose flags differ
-between the three (`docs/users-design.md`, D3a). The files are Linux's
+between the three (`docs/design/users-design.md`, D3a). The files are Linux's
 own: a line in `/etc/passwd`, a group of the same name in `/etc/group`,
 `wheel` for an administrator, a line in `/etc/shadow`.
 

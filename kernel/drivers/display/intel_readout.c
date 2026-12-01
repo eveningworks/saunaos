@@ -1,7 +1,7 @@
 // What the firmware programmed for the panel, read back and decoded:
 // the transcoder timings, the pipe source, the DDI function, the port
 // clock and the link M/N -- then compared against the EDID's preferred
-// timing. Stage 2 of the modesetting plan (docs/roadmap-details.md):
+// timing. Stage 2 of the modesetting plan (docs/roadmap/roadmap-details.md):
 // the check that the register map is understood before any of it is
 // written. Nothing here writes a register.
 //
@@ -90,7 +90,7 @@ static const char *ddi_mode_name(uint32_t mode) {
 }
 
 // The SECOND universal plane and the watermarks, read and logged --
-// stage 0 of the sprite plane (docs/scanout-design.md). Nothing here
+// stage 0 of the sprite plane (docs/design/scanout-design.md). Nothing here
 // writes, for the same reason the timing readout above does not: the
 // register map has to be shown to be understood before any of it is
 // programmed, and on this machine a wrong guess is a panel nobody can

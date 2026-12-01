@@ -2,7 +2,7 @@
 #define ABI_CRED_ABI_H
 // Who a process is: its user and group ids, read whole by SYS_GETCRED
 // and set for a child by SYS_SPAWN's SPAWN_CREDS (abi/syscall_abi.h).
-// docs/users-design.md has the plan; stage A carries the identity and
+// docs/design/users-design.md has the plan; stage A carries the identity and
 // enforces nothing but who may start a process as someone else.
 //
 // Unix's shape -- real, effective and saved ids, getresuid(2)'s three --
@@ -23,7 +23,7 @@ struct cred_info {
 // CRED_SEAT: the process belongs to the person AT the machine -- the
 // desktop, the console shell, a VT shell, and everything they start.
 // It is what lets an ordinary account use the SEAT RIGHTS (power off,
-// screen off, removable drives; docs/users-design.md, stage B) without
+// screen off, removable drives; docs/design/users-design.md, stage B) without
 // asking, and what privd requires before it asks at all. Windows'
 // INTERACTIVE group in the token; Linux asks logind which session is
 // active. Set only through SPAWN_CREDS, so only by root (init's Seat=).

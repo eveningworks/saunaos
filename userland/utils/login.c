@@ -1,5 +1,5 @@
 // login -- sign in at a text terminal: an account and its password, then
-// that account's shell (users D2c, docs/users-design.md). Linux's login(1)
+// that account's shell (users D2c, docs/design/users-design.md). Linux's login(1)
 // in the place getty and telnetd start it, run as ROOT: it checks nothing
 // itself -- privd does (base/upriv.h) -- and starts the shell with the
 // account's identity and login variables (base/ulogin.h).

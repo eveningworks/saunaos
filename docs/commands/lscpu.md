@@ -68,7 +68,7 @@ firmware enabled is brought up, and each runs processes, so a four-core
 guest (`make run CPUS=4`) reads `4 (4 enabled by firmware, 4 online)`.
 Booted with `smp=park` the others are started but run nothing, and the
 line adds `scheduling on 1`. `nosmp` or `maxcpus=N` on the kernel
-command line starts fewer (`docs/smp-design.md`). `acpi` prints the per-core detail.
+command line starts fewer (`docs/design/smp-design.md`). `acpi` prints the per-core detail.
 
 ## Load on each core
 

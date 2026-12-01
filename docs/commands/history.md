@@ -21,4 +21,4 @@ entries and is why there is no append/evict logic.
 
 History belongs to the FRONT END, not to the shared line editor, so
 `/bin/tosh` keeps its own ring in memory and does not yet persist it
-(`docs/roadmap.md`).
+(`docs/roadmap/roadmap.md`).

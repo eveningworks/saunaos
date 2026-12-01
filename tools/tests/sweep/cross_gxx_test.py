@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The host's x86_64-saunaos-g++ builds a C++ program that runs on SaunaOS.
 
-docs/cc-design.md, stage 2's exit criterion: a C++ program cross-built with NO
+docs/design/cc-design.md, stage 2's exit criterion: a C++ program cross-built with NO
 flags runs on a guest, and its output matches the host g++'s build of the same
 source LINE FOR LINE -- a global whose constructor prints (and destructor
 prints at exit), exceptions thrown across two functions and across two
@@ -16,7 +16,7 @@ and -static must match too. A second program does `import std` (-std=c++23 -fmod
 And every header in the sysroot compiles as C++ on its own, and a C++
 program calling into libbase, libmedia and libui -- a window opened, drawn
 and closed -- runs on the guest, and so does Counter written over the C++
-layer (uixx/app.hpp, docs/uixx-design.md) and the layer's other examples:
+layer (uixx/app.hpp, docs/design/uixx-design.md) and the layer's other examples:
 clicks and keys reach the C++ lambdas behind them, and Notes opens and
 answers its About box.
 
@@ -265,7 +265,7 @@ int main() {
                   << " hypot " << std::hypot(3.0f, (float)d) << " sizeof " << sizeof(std::round(f))
                   << std::endl;
         // Printed as doubles: tolibc's printf has no %Lg yet, which
-        // iostream's long double output calls (docs/roadmap.md). ulp(1) is
+        // iostream's long double output calls (docs/roadmap/roadmap.md). ulp(1) is
         // 2^-63, a 64-bit mantissa's, which no double function could give.
         std::cout << std::setprecision(17) << "cxx: cmath long double: sqrt "
                   << (double)std::sqrt(l) << " ulp(1) " << (double)(std::nextafter(1.0L, l) - 1.0L)
@@ -406,7 +406,7 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-# The C++ layer's examples (docs/uixx-design.md), each spawned on the guest:
+# The C++ layer's examples (docs/design/uixx-design.md), each spawned on the guest:
 # (source directory, window title, the names its widget map must report,
 # then steps). A step clicks a named widget, sends a key code, waits for a
 # window by title, or waits for a log line -- which comes from a lambda the
@@ -597,7 +597,7 @@ def run(args, gxx, tmp):
     res.check("a C++ program using base, media, ui and the kernel lib compiles and links",
               tb.returncode == 0 and not tb.stderr.strip(), (tb.stdout + tb.stderr).strip()[:1200])
 
-    # 3d. The C++ layer over the toolkit (docs/uixx-design.md): Counter from
+    # 3d. The C++ layer over the toolkit (docs/design/uixx-design.md): Counter from
     # the SDK's uixx/ headers, built here, clicked on the guest below. The
     # host's uitest case (counterxx_app) tests what it does; this, that the
     # SDK carries the layer and its window works on the real compositor.

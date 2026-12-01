@@ -1,4 +1,4 @@
-// ui/uvterm.h's grid as UTF-8 (docs/utf8-design.md, step 2): what the
+// ui/uvterm.h's grid as UTF-8 (docs/design/utf8-design.md, step 2): what the
 // terminal does with the bytes a program writes, without a window, a pty
 // or a reader thread -- uvterm_write() is the parser's whole input.
 //

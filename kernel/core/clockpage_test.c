@@ -1,5 +1,5 @@
 // KTESTs for the clock page and the syscalls that run without the kernel
-// lock (docs/smp-design.md, stage 7): a retake's arithmetic, the page
+// lock (docs/design/smp-design.md, stage 7): a retake's arithmetic, the page
 // mapped read-only in every address space and surviving their teardown,
 // readers on every core while the boot core retakes, and which rows are
 // MPSAFE. The cross-core one is in the "smp" suite, which ktest_run.py

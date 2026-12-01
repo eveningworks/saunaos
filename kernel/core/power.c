@@ -135,7 +135,7 @@ void system_poweroff(void) {
 // SYS_RST clear: INIT# alone) leaves it and RAM. Linux's reboot=warm also
 // writes the BIOS warm-boot word at 0x472 -- the unmapped null page here,
 // so it is not written. (The ASUS keeps panics at 32 MiB, measured
-// 2026-11-21; docs/roadmap-details.md, the panic store.)
+// 2026-11-21; docs/roadmap/roadmap-details.md, the panic store.)
 //
 // BUS MASTERING GOES OFF FIRST: INIT# resets the CPU and nothing else, so
 // a controller still running its DMA rings would write into RAM the

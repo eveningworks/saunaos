@@ -3,7 +3,7 @@
 
 WHAT IS UNDER TEST
 ------------------
-docs/tty-design.md, "The virtual terminals". Each check names a failure
+docs/design/tty-design.md, "The virtual terminals". Each check names a failure
 the others would not catch:
 
 1. **A switch shows another screen.** Ctrl+Alt+F2 logs `vt: tty2 shown`

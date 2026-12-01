@@ -37,7 +37,7 @@ one needs:
      clipboardd made for it (`clipboard/<n>`), and the text pasted into
      a new document and saved must hash the same as pci.ids -- a
      clipboard that cut the copy at the page fails the hash.
-  6. **The clipboard is UTF-8, always** (docs/utf8-design.md, step 1).
+  6. **The clipboard is UTF-8, always** (docs/design/utf8-design.md, step 1).
      A LATIN-1 file copied whole and pasted into an empty one saves as
      that text's UTF-8 -- each stray byte re-encoded as its letter -- read
      back by `sum -a sha256` against Python's own encoding. Before step 1

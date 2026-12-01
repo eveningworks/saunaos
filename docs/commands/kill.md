@@ -95,5 +95,5 @@ ordinary non-zero exit.
 `service` for starting and stopping the things init supervises, which
 is `kill -HUP 1` with a request behind it. `ps` for pids and groups. `Ctrl-C` at a shell prompt is the same
 mechanism with no typing: it sends `INT` to the console's foreground
-group — see `docs/signals-design.md`. `Ctrl-Z` is `-TSTP` the same way,
+group — see `docs/design/signals-design.md`. `Ctrl-Z` is `-TSTP` the same way,
 and `jobs`/`fg`/`bg` in `/bin/tosh` are `-CONT` with bookkeeping.

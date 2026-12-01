@@ -3,7 +3,7 @@
 // The scheduler-side bookkeeping has KTESTs (kernel/proc/proctree_test.c);
 // this is the syscall on top of it, which is the half a KTEST cannot
 // reach. It matters because wait-any is what an init's whole main loop
-// is (docs/init-design.md), and because a caller has to tell the two
+// is (docs/design/init-design.md), and because a caller has to tell the two
 // negative answers apart: -1 means "no children at all" and is
 // permanent, where a still-running child blocks (or answers SYS_RETRY
 // under WNOHANG).

@@ -1513,7 +1513,7 @@ void wm_run(void) {
         //
         // What it bought is smaller than it sounds -- 42% of a host core
         // to 37% over an idle 30 s -- because the kernel's idle context
-        // spins rather than halting (docs/roadmap.md).
+        // spins rather than halting (docs/roadmap/roadmap.md).
         //
         // READINESS, not delivery: sys_wait_ready() consumes nothing, so
         // wm_rawin_pump() below still drains the whole queue. A wait that
@@ -1830,7 +1830,7 @@ void wm_run(void) {
         }
 
         // Per-frame poll for a pending process (Milestone 1 phase 4b,
-        // docs/roadmap.md) -- same pending_proc_win accuracy guarantee
+        // docs/roadmap/roadmap.md) -- same pending_proc_win accuracy guarantee
         // from bring_to_front()/close_window() as the two blocks above.
         // Unlike those, this poll isn't what makes the process's own
         // output appear -- that already streams straight into the
@@ -1874,7 +1874,7 @@ void wm_run(void) {
         //
         // The calendar still forces one -- it derives its `<`/`>` hover
         // the old way, and doing to it what was done to the menu is the
-        // same three steps (docs/roadmap.md).
+        // same three steps (docs/roadmap/roadmap.md).
         // EVERY OVERLAY'S HOVER, from one table (wm_overlay.h). This
         // used to name three of the six popups here and two more forty
         // lines down, each with its own idea of when to damage -- and

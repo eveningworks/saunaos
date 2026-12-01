@@ -314,7 +314,7 @@ static int port_start(volatile uint8_t *p) {
 //
 // UNEXERCISED BY ANY TEST HERE, and deliberately said out loud: the
 // bounds check refuses a bad LBA before the drive ever sees one, and
-// QEMU produces no media errors. See docs/roadmap.md.
+// QEMU produces no media errors. See docs/roadmap/roadmap.md.
 // 1 when the port is the driver's again -- the engine stopped, by a
 // COMRESET if not otherwise -- and 0 when the HBA may still be moving data
 // through our buffers: the caller must then never reuse them (the drive

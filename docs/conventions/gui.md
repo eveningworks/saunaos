@@ -327,7 +327,7 @@ this the obvious way), not from how much history it accumulated.
   - **`ink NONE` is the point.** A glyph that rasterised to nothing is
     pixel-identical to a space, to a character the font does not carry,
     and to a font that failed to load; telling those apart had no answer
-    anywhere, and the ambiguity cost a hunt (`docs/bugs.md`'s
+    anywhere, and the ambiguity cost a hunt (`docs/roadmap/bugs.md`'s
     session-font cell that read as blank while 101/101 glyphs had been
     built). **`peak` is the harder half** -- a glyph can have ink and
     still be far too faint to read, which no yes/no flag expresses.
@@ -638,13 +638,13 @@ this the obvious way), not from how much history it accumulated.
   fits a Win16 game's 640 x 480 there; the window menu offers it only
   for a resizable window, and **Alt+Space reaches that menu in fullscreen**, which has
   no title bar and hides the taskbar. Never persisted (`wm_geometry_save()` stores the saved rect).
-  See `docs/scanout-design.md`.
+  See `docs/design/scanout-design.md`.
 - **A FULLSCREEN CLIENT MAY BE LEASED THE DISPLAY'S OWN SCANOUTS, AND
   WHILE IT HOLDS THEM THE COMPOSITOR DRAWS NOTHING.**
   `WIN_REQ_FB_LEASE` (`kernel/proc/win_surface.c`) maps the grant's
   three buffers into the client at `WIN_FB_VADDR` and lets it
   `WIN_REQ_FB_PRESENT` for itself -- a KMS lease, never an import of
-  the client's scattered write-back buffer (`docs/scanout-design.md`).
+  the client's scattered write-back buffer (`docs/design/scanout-design.md`).
   `wm_scanout.c` decides once per frame: topmost, fullscreen, adopted,
   `WIN_HINT_SCANOUT` (`UAPP_SCANOUT`: the app draws WRITE-ONLY -- the
   buffers are write-combining, and a widget that blends reads them),
@@ -691,7 +691,7 @@ this the obvious way), not from how much history it accumulated.
   client. Layout (`uui_layout.h`) means an app writes no coordinates:
   declare a column/row/grid, and the window sizes itself from the
   content. Resize, focus and wheel all arrive for free.
-  `docs/uapp-design.md` is the full design.
+  `docs/design/uapp-design.md` is the full design.
 - **TERMINAL IS A TERMINAL EMULATOR, NOT A SHELL WITH A WINDOW.**
 
   It opens a pty (`SYS_OPENPTY`), spawns `/bin/tosh` on the slave, writes
@@ -1964,7 +1964,7 @@ this the obvious way), not from how much history it accumulated.
   `uapp.c`, never copied beside them. A second copy is how a dialog's
   dropdown went unshown (0572ecce). uapp's files share
   `ui/uapp_internal.h`, all of it HIDDEN visibility, so `libui.so`
-  exports only the `uapp_*` API (`docs/uapp-design.md`, "Where it lives
+  exports only the `uapp_*` API (`docs/design/uapp-design.md`, "Where it lives
   now").
 - **A TERMINAL IS `ui/uvterm.h` -- the GUI Terminal hosts one per tab
   and never touches a grid itself.** Each terminal owns its grid,
@@ -2378,7 +2378,7 @@ this the obvious way), not from how much history it accumulated.
   synthesise input into another" holds by construction.
 - **A CLIENT'S EVENTS ARRIVE ON ITS OWN RING, THE KERNEL QUEUE IS THE
   COMPOSITOR'S ALONE, AND A STATE THE INBOX CANNOT TAKE IS RE-SENT.**
-  Stage 8 of `docs/winserver-ring3-design.md`. Linux keeps evdev in the
+  Stage 8 of `docs/design/winserver-ring3-design.md`. Linux keeps evdev in the
   kernel and gives every Wayland client a socket the compositor writes;
   Windows keeps a per-thread message queue IN the kernel, which is what
   SaunaOS had. Now: `win_input.c` is the one queue and it serves the one
@@ -2618,7 +2618,7 @@ this the obvious way), not from how much history it accumulated.
   focuses an existing window -- the WM can't enforce single-instance on
   a ring-3 program, and shouldn't; the APP refuses a second copy of
   itself instead), and **a real ring-3 app is seeded to `/bin`, not
-  `/tests`** -- see `docs/filesystem-layout.md`, and note that moving a
+  `/tests`** -- see `docs/reference/filesystem-layout.md`, and note that moving a
   seeded file needs an explicit delete since `sync` is additive.
 - **There is no limit on open windows** -- `windows[]` is a grown-on-
   demand block (`wm_windows_reserve()`), not a fixed array. Two rules
@@ -2650,7 +2650,7 @@ this the obvious way), not from how much history it accumulated.
   anything else painting the screen". There used to be a second kind, a
   registered ring-0 presentation layer, with a narrower
   `win_server_active()` beside it; that layer and that predicate were
-  deleted in stage 6c (`docs/winserver-ring3-design.md`). **The pair is
+  deleted in stage 6c (`docs/design/winserver-ring3-design.md`). **The pair is
   worth remembering as a shape rather than as an API**: two KTESTs
   guarded themselves with the narrow one so they would SKIP while the
   desktop was up, and quietly stopped skipping the moment the desktop
@@ -4190,7 +4190,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   synthetic `..` row and descend-on-activate. No real toolkit ships four
   (Windows has one `SysListView32`, Qt one `QFileSystemModel`, GTK one
   `GtkFileChooser`). **Image Viewer and Notepad are converted; the WM's
-  file picker is NOT** (`docs/roadmap.md` carries it) -- and it is the
+  file picker is NOT** (`docs/roadmap/roadmap.md` carries it) -- and it is the
   awkward one, since it is the compositor's rather than an app's.
   Seven things to know:
   - **It COMPOSES `uui_table`** rather than reimplementing rows,
@@ -4277,7 +4277,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   menus, the commands, input and `main()`; `userland/apps/apps/files/` holds the view,
   the job queue, the tree, the thumbnails and the modal, sharing state
   directly through `fm_internal.h`. Every `.c` in the program's
-  directory is linked in (`component.mk`, docs/tree-design.md) -- so a
+  directory is linked in (`component.mk`, docs/design/tree-design.md) -- so a
   stray `.c` dropped there is absorbed rather than failing to link, the
   trade a directory-per-program makes.
   Then:
@@ -4851,7 +4851,7 @@ it is refused.
 
 ## A STRING IS UTF-8: STEP IT BY CHARACTER, AND EVERY INDEX IS A BYTE OFFSET ON A CHARACTER BOUNDARY.
 
-Since UTF-8 step 1 (`docs/utf8-design.md`) every ring-3 `char *` is
+Since UTF-8 step 1 (`docs/design/utf8-design.md`) every ring-3 `char *` is
 UTF-8, decoded where it is drawn or edited. A byte that starts no valid
 sequence is ONE character, drawn as its Latin-1 letter -- so text from
 before UTF-8 draws as it did -- and never U+FFFD. Three things follow:
@@ -5233,7 +5233,7 @@ Four things to know:
   happens to move. Notepad is the worked example. The toolkit fix --
   stop the walk at an overlay, and resolve the app's request per frame
   -- was written, verified in QEMU, and WITHDRAWN when it crash-looped
-  `toywm` on bare metal with no mechanism established (`docs/bugs.md`,
+  `toywm` on bare metal with no mechanism established (`docs/roadmap/bugs.md`,
   `docs/decisions/gui.md`, and the roadmap item). Read those before
   attempting it again, and delete the per-app gates when it lands.
 - **`uui_dialog_take_code()` RETURNS -1 ON EVERY PRESS**, because
@@ -5672,7 +5672,7 @@ fileview inherits the deferral only if it copies that too.
 
 Between WINDOWS is the compositor's, not the toolkit's -- the pointer
 leaves the source client's surface -- as `wl_data_device` is Wayland's;
-`docs/roadmap.md` has it. `tools/checks/check_widget_ops.py` refuses a `drop`
+`docs/roadmap/roadmap.md` has it. `tools/checks/check_widget_ops.py` refuses a `drop`
 without a `drag_over` and a `drag_start` without a `drag_end`.
 
 ## AN EMPTY-SPACE CLICK DESELECTS, AND THE RUBBER BAND WORKS IN EVERY VIEW
@@ -5713,7 +5713,7 @@ a reload happens. The File Manager reloads on a tick whenever
 second or so (service logs are files), so marks vanished about half a
 second after they were made unless the user happened to be mid-band.
 That was the whole of the "marking files does nothing" cluster in
-`docs/bugs.md`: Insert marked the row, the next tick unmarked it, and
+`docs/roadmap/bugs.md`: Insert marked the row, the next tick unmarked it, and
 the tool read the second state. Found with a return-address log in
 `clear_marks()`, resolved through `pmap` and `addr2line`.
 
@@ -6760,13 +6760,13 @@ program keeps its builder for as long as the bar or context menu can
 show. Freeing it after `uui_menubar_init()` leaves the bar drawing freed
 labels, and nothing fails until a menu opens. Log Viewer keeps its window
 in C and only its menus in `logview.ui`; ticks and greying stay
-`item_flags`, asked on every draw (`docs/ui-files-design.md`).
+`item_flags`, asked on every draw (`docs/design/ui-files-design.md`).
 
 
 ## A WINDOW DECLARED IN A `.ui` FILE IS LOOKED UP BY NAME, CHECKED ONCE, AND HIDDEN BEFORE `uui_builder_window()`.
 
 A program whose windows are a `.ui` file (`userland/libs/ui/uui_builder.h`,
-`docs/ui-files-design.md`; the language is the shipped guide page
+`docs/design/ui-files-design.md`; the language is the shipped guide page
 `data/usr/share/doc/guide/ui-files.md`) keeps its behaviour in C and finds
 its widgets with `uui_builder_widget(b, window, name, "table")` -- the
 type's WORD, because a composite's object is not its item's widget.
@@ -6815,7 +6815,7 @@ name, so renaming one in the file renames it for the tests that drive it.
 
 ## A `.ui` WINDOW IS MEASURED BEFORE `on_open`, AND A CONVERSION IS MEASURED WITH `ui_snapshot.py`.
 
-Moving a window from C to a `.ui` file (`docs/ui-files-design.md`) is
+Moving a window from C to a `.ui` file (`docs/design/ui-files-design.md`) is
 meant to change nothing a person sees; what bites while doing it:
 
 - **A widget the builder has no type for is an `app #name` place**, its

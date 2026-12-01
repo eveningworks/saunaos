@@ -3,10 +3,10 @@
 // Read kernel/signal.h first -- it states the idea this file exists to
 // implement (sending and acting are different moments) and why. What is
 // here is the consequence of that split, plus the small amount of policy
-// stage 0-2 of docs/signals-design.md actually has.
+// stage 0-2 of docs/design/signals-design.md actually has.
 //
 // WHAT HANDLERS ADDED, and it is the second half of this file. Until
-// stage 3 of docs/signals-design.md there were two dispositions and the
+// stage 3 of docs/design/signals-design.md there were two dispositions and the
 // whole policy was "SIGCHLD is ignored, stop and continue suspend and
 // resume, everything else terminates" -- one function, no table. A
 // handler makes delivery a THIRD thing: build a frame on the user

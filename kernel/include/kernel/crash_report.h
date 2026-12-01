@@ -13,7 +13,7 @@
 // file.
 //
 // THIS IS ONLY EVER A PROCESS THAT FAULTED; a kernel panic writes
-// nothing here (docs/roadmap.md's crash-reporting milestone keeps the
+// nothing here (docs/roadmap/roadmap.md's crash-reporting milestone keeps the
 // two apart on purpose, and a kernel panic's record is a RAM store
 // recovered on the next boot, not built yet).
 //

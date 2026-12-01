@@ -2,7 +2,7 @@
 """USB sticks on QEMU: bulk-only transport, quick removal, a pull, a re-plug.
 
 kernel/drivers/usb/usb_storage.c and the removal model in block.h
-(docs/usb-storage-design.md), end to end on QEMU's usb-storage -- the
+(docs/design/usb-storage-design.md), end to end on QEMU's usb-storage -- the
 same bulk-only transport every real stick speaks. Two emulated sticks:
 a FAT32 one built on the host with a known file, and a blank one with
 4096-byte logical blocks.

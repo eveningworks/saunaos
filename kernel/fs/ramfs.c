@@ -4,7 +4,7 @@
 // this existed, a diskless boot mounted NOTHING while announcing
 // `fs: active backend: tfs3 (RAM-only)` -- a label on an absence, with
 // every fs_* call failing and two comments in the tree pointing at each
-// other about a mode neither implemented. See docs/rootfs-design.md.
+// other about a mode neither implemented. See docs/design/rootfs-design.md.
 //
 // WHY NOT TFS3 ON A RAM DISK, which the live CD already does through
 // block_ram.c: that means running a real on-disk format over memory --
@@ -21,7 +21,7 @@
 // moment to start calling it tmpfs. What is missing is not the mount,
 // it is that nothing can evict these chunks: they are whole frames now,
 // as tmpfs's are pages, but there is no swap to page them to. See
-// docs/swap-design.md, stage 6.
+// docs/design/swap-design.md, stage 6.
 //
 // ---- the three decisions worth knowing before editing ----
 //

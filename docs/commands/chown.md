@@ -24,7 +24,7 @@ group.
 
 **Giving a file away is root's** -- `sudo chown user /some/file`. A file's
 owner may only move it into a group it belongs to; anyone else gets
-`Operation not permitted` (Linux's rule, `docs/users-design.md`, stage C).
+`Operation not permitted` (Linux's rule, `docs/design/users-design.md`, stage C).
 
 **A volume with no owners on disk** -- FAT32, exFAT, ISO 9660, a network
 share -- has none to change, and says so:

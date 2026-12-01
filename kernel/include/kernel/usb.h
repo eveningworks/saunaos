@@ -9,7 +9,7 @@
 // WHAT THIS IS. One xHCI host controller driver -- driving EVERY xHCI
 // controller the machine has, as Linux gives each its own bus -- the
 // device enumeration on top of it, and the hub driver. See
-// docs/roadmap.md's USB section for what is deliberately left out.
+// docs/roadmap/roadmap.md's USB section for what is deliberately left out.
 //
 // THE CLASS DRIVERS ARE NOT IN kernel/drivers/usb/. A driver lives with
 // the registry it plugs into, so USB HID is in drivers/input/, USB
@@ -266,7 +266,7 @@ void usb_dump(void);
 
 // `config set kernel.usb.reset <port>`: force a root port through a
 // real reset and re-enumerate it, without touching the cable. A
-// DIAGNOSTIC for the intermittent enumeration failure in docs/bugs.md,
+// DIAGNOSTIC for the intermittent enumeration failure in docs/roadmap/bugs.md,
 // whose known cure is a replug -- and a replug both re-connects the
 // port and power-cycles the device, where this does only the first. So
 // a success implicates the port state and a failure clears it.
@@ -290,7 +290,7 @@ int usb_diag_replug_port(unsigned hc, unsigned port);
 // (TATTDB), and a DIAGNOSTIC lever: resetting a port whose connection
 // has not settled is the documented way to lose the high-speed chirp,
 // and a device that loses it comes up FULL-speed -- which is the
-// signature of the enumeration failure in docs/bugs.md. Settable to 0
+// signature of the enumeration failure in docs/roadmap/bugs.md. Settable to 0
 // so that failure can be provoked on demand instead of waited for.
 void usb_set_attach_delay_ms(unsigned ms);
 unsigned usb_attach_delay_ms(void);
@@ -299,7 +299,7 @@ unsigned usb_attach_delay_ms(void);
 // see their link drop instead of being cut off mid-transfer. Called
 // from kernel/core/power.c on both the reboot and the poweroff path.
 // A no-op on a machine with no xHC. See xhci.c for why this is the one
-// lever docs/bugs.md's enumeration failure had never been given.
+// lever docs/roadmap/bugs.md's enumeration failure had never been given.
 void usb_shutdown(void);
 
 // Re-initialise every controller (kernel.usb.hcreset). See xhci_port.c.

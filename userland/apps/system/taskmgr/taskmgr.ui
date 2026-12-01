@@ -1,7 +1,7 @@
 // Task Manager's menu bar (taskmgr.c lays out the rest).
 // Read when the program starts -- edit this on the disk (/usr/share/ui/taskmgr.ui)
 // and reopen it. Which rows are ticked is the program's, asked each time a
-// menu draws; the language is docs/ui-files-design.md.
+// menu draws; the language is docs/design/ui-files-design.md.
 
 menu #bar {
     menu "File" {

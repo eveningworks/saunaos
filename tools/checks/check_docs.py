@@ -20,7 +20,7 @@ WHAT IT DOES NOT CHECK, on purpose
 ----------------------------------
 `Milestone N` references in prose. They are dead numbers, but they
 appear throughout `docs/decisions.md` and in source comments as
-HISTORICAL references, and `docs/roadmap-details.md` ends with a legend
+HISTORICAL references, and `docs/roadmap/roadmap-details.md` ends with a legend
 for resolving them. Flagging those would be noise, and the noise would
 be what makes someone stop running this.
 
@@ -80,7 +80,7 @@ def check_no_changelog_pointers(problems):
 
 def check_roadmap_has_no_versions(problems):
     """Target versions were removed: the maintainer picks at release time."""
-    rel = "docs/roadmap.md"
+    rel = "docs/roadmap/roadmap.md"
     for i, line in enumerate(read(rel).split("\n"), 1):
         if line.startswith("### ") and re.search(r"target v[0-9]", line):
             problems.append(f"{rel}:{i}: milestone heading carries a target "
@@ -111,18 +111,18 @@ MILESTONE_PROSE_BASELINE = {
     "docs/decisions/kernel.md": 18,
     "docs/decisions/shell.md": 4,
     "docs/decisions/storage.md": 9,
-    "docs/filesystem-layout.md": 7,
-    "docs/live-cd-design.md": 1,
-    "docs/process-isolation.md": 3,
-    "docs/roadmap-details.md": 2,
-    "docs/roadmap-details-done.md": 8,
-    "docs/roadmap.md": 2,
-    "docs/testing.md": 2,
-    "docs/tfs2-spec.md": 1,
-    "docs/tfs3-design.md": 10,
-    "docs/tfs3-spec.md": 2,
-    "docs/uapp-design.md": 15,
-    "docs/wm-ring3-design.md": 11,
+    "docs/reference/filesystem-layout.md": 7,
+    "docs/design/live-cd-design.md": 1,
+    "docs/design/process-isolation.md": 3,
+    "docs/roadmap/roadmap-details.md": 2,
+    "docs/roadmap/roadmap-details-done.md": 8,
+    "docs/roadmap/roadmap.md": 2,
+    "docs/guides/testing.md": 2,
+    "docs/design/tfs2-spec.md": 1,
+    "docs/design/tfs3-design.md": 10,
+    "docs/design/tfs3-spec.md": 2,
+    "docs/design/uapp-design.md": 15,
+    "docs/design/wm-ring3-design.md": 11,
 }
 MILESTONE_REF = re.compile(r"Milestone [0-9]+|\bM[0-9]{2}\b")
 
@@ -135,7 +135,7 @@ def check_milestone_prose_frozen(problems):
         b = MILESTONE_PROSE_BASELINE.get(rel, 0)
         if n > b:
             problems.append(f"{rel}: {n} `Milestone N` reference(s), frozen at {b} -- "
-                            f"name the milestone (docs/roadmap.md) instead")
+                            f"name the milestone (docs/roadmap/roadmap.md) instead")
 
 
 def check_milestones_are_named(problems):
@@ -156,8 +156,8 @@ ROADMAP_ITEM_MAX = 140
 
 # The roadmap's open half (hand-edited) and the done half
 # tools/gen/gen_roadmap.py moves ticked items and their long form into.
-ROADMAP_FILES = ("docs/roadmap.md", "docs/roadmap-details.md",
-                 "docs/roadmap-done.md", "docs/roadmap-details-done.md")
+ROADMAP_FILES = ("docs/roadmap/roadmap.md", "docs/roadmap/roadmap-details.md",
+                 "docs/roadmap/roadmap-done.md", "docs/roadmap/roadmap-details-done.md")
 
 
 def check_roadmap_items_are_one_line(problems):
@@ -167,7 +167,7 @@ def check_roadmap_items_are_one_line(problems):
     roadmap-details.md -- is exactly the kind nobody remembers, so it is
     checked rather than stated: every convention this project has lost
     was one nothing verified."""
-    text = read("docs/roadmap.md")
+    text = read("docs/roadmap/roadmap.md")
     lines = text.split("\n")
     # THE GENERATED "Next up" BLOCK IS EXEMPT. gen_next_up.py copies each
     # marked item and appends its section name, so a hand-written item
@@ -189,11 +189,11 @@ def check_roadmap_items_are_one_line(problems):
         # item -- which is how a paragraph gets in.
         nxt = lines[i] if i < len(lines) else ""
         if nxt.startswith("  ") and nxt.strip():
-            problems.append(f"docs/roadmap.md:{i}: roadmap item wraps onto a "
+            problems.append(f"docs/roadmap/roadmap.md:{i}: roadmap item wraps onto a "
                             f"second line -- move the detail to "
                             f"roadmap-details.md\n      {line.strip()[:90]}")
         elif len(line) > ROADMAP_ITEM_MAX:
-            problems.append(f"docs/roadmap.md:{i}: roadmap item is "
+            problems.append(f"docs/roadmap/roadmap.md:{i}: roadmap item is "
                             f"{len(line)} chars (max {ROADMAP_ITEM_MAX})"
                             f"\n      {line.strip()[:90]}")
 
@@ -224,8 +224,8 @@ def check_roadmap_details_headings_resolve(problems):
         return _re.sub(r"\s*--\s*done\b.*$", "", t)
 
     targets = set()
-    for rel in ("docs/roadmap.md", "docs/roadmap-done.md", "docs/bugs.md",
-                "docs/test-flakes.md"):
+    for rel in ("docs/roadmap/roadmap.md", "docs/roadmap/roadmap-done.md", "docs/roadmap/bugs.md",
+                "docs/roadmap/test-flakes.md"):
         for line in read(rel).split("\n"):
             if line.startswith("## ") or line.startswith("### "):
                 targets.add(norm(line.lstrip("# ")))
@@ -240,7 +240,7 @@ def check_roadmap_details_headings_resolve(problems):
                     targets.add(norm(s.group(1)))
     targets.discard("")
 
-    for rel in ("docs/roadmap-details.md", "docs/roadmap-details-done.md"):
+    for rel in ("docs/roadmap/roadmap-details.md", "docs/roadmap/roadmap-details-done.md"):
         for i, line in enumerate(read(rel).split("\n"), 1):
             if not line.startswith("### "):
                 continue
@@ -258,12 +258,12 @@ def check_roadmap_done_sections_paired(problems):
     gen_roadmap.py finds a section's done half by its exact title: a
     section renamed in one file and not the other strands its done items
     with no pointer to them. Rename the two together."""
-    have = {l.strip() for l in read("docs/roadmap.md").split("\n")
+    have = {l.strip() for l in read("docs/roadmap/roadmap.md").split("\n")
             if l.startswith("## ") or l.startswith("### ")}
-    for i, line in enumerate(read("docs/roadmap-done.md").split("\n"), 1):
+    for i, line in enumerate(read("docs/roadmap/roadmap-done.md").split("\n"), 1):
         if (line.startswith("## ") or line.startswith("### ")) and line.strip() not in have:
-            problems.append(f"docs/roadmap-done.md:{i}: section has no heading of "
-                            f"the same title in docs/roadmap.md -- rename it to "
+            problems.append(f"docs/roadmap/roadmap-done.md:{i}: section has no heading of "
+                            f"the same title in docs/roadmap/roadmap.md -- rename it to "
                             f"match\n      {line[:90]}")
 
 
@@ -276,7 +276,7 @@ def check_roadmap_split_is_current(problems):
     r = subprocess.run([sys.executable, gen, "--check"],
                        capture_output=True, text=True, cwd=REPO)
     if r.returncode == 1:
-        problems.append("docs/roadmap.md and its done files are stale (a ticked "
+        problems.append("docs/roadmap/roadmap.md and its done files are stale (a ticked "
                         "item not moved, or a count) -- run "
                         "tools/gen/gen_roadmap.py --write")
     elif r.returncode != 0:
@@ -303,8 +303,8 @@ def check_no_duplicate_roadmap_entries(problems):
 
 # Docs big enough that a bulk edit is done with a script rather than by
 # hand -- which is where the duplication risk lives.
-BULK_EDITED = ("CLAUDE.md", "docs/roadmap.md", "docs/roadmap-details.md",
-               "docs/roadmap-done.md", "docs/roadmap-details-done.md",
+BULK_EDITED = ("CLAUDE.md", "docs/roadmap/roadmap.md", "docs/roadmap/roadmap-details.md",
+               "docs/roadmap/roadmap-done.md", "docs/roadmap/roadmap-details-done.md",
                "docs/decisions.md", "README.md", "kernel/shell/README.md",
                ".claude/skills/saunaos-feature-workflow/SKILL.md")
 
@@ -373,7 +373,7 @@ def check_keyboard_layout_names(problems):
 
 
 def check_next_up_is_current(problems):
-    """docs/roadmap.md's "Next up" section is generated from the `**NEXT**`
+    """docs/roadmap/roadmap.md's "Next up" section is generated from the `**NEXT**`
     markers on the items themselves. A stale section is exactly what the
     generator exists to prevent: urgency claimed in one place and the
     work living in another, drifting the moment an item is reworded or
@@ -382,19 +382,19 @@ def check_next_up_is_current(problems):
     r = subprocess.run([sys.executable, gen, "--check"],
                        capture_output=True, text=True, cwd=REPO)
     if r.returncode != 0:
-        problems.append("docs/roadmap.md's Next up section is stale -- run "
+        problems.append("docs/roadmap/roadmap.md's Next up section is stale -- run "
                         "tools/gen/gen_next_up.py --write")
 
 
 def check_toolkit_index_is_current(problems):
-    """docs/toolkit.md is generated from the ring-3 toolkit headers' top
+    """docs/reference/toolkit.md is generated from the ring-3 toolkit headers' top
     comments. Stale, it hides exactly the helper a session was about to
     rewrite -- the reason it exists (gen_toolkit_index.py)."""
     gen = toolpath.tool("gen_toolkit_index.py")
     r = subprocess.run([sys.executable, gen, "--check"],
                        capture_output=True, text=True, cwd=REPO)
     if r.returncode != 0:
-        problems.append("docs/toolkit.md is stale or a header has no top comment -- "
+        problems.append("docs/reference/toolkit.md is stale or a header has no top comment -- "
                         "run tools/gen/gen_toolkit_index.py (" + r.stdout.strip().splitlines()[0] + ")")
 
 
@@ -464,7 +464,7 @@ COMMAND_PAGE_EXEMPT = {
 
 
 def check_every_driver_is_listed(problems):
-    """Every DRIVER_DECLARE has a row in docs/devices.md.
+    """Every DRIVER_DECLARE has a row in docs/reference/devices.md.
 
     A hand-written inventory drifts -- LICENSE's did, twice, which is
     why check_licenses.py exists. This is the same guard for the driver
@@ -472,9 +472,9 @@ def check_every_driver_is_listed(problems):
     the driver is true, because nothing static can read a match table
     and know what hardware it means.
     """
-    page = read("docs/devices.md")
+    page = read("docs/reference/devices.md")
     if page is None:
-        problems.append("docs/devices.md is missing")
+        problems.append("docs/reference/devices.md is missing")
         return
     for rel in tracked_files():
         if not rel.startswith("kernel/") or not rel.endswith(".c"):
@@ -485,7 +485,7 @@ def check_every_driver_is_listed(problems):
         for name in re.findall(r'DRIVER_DECLARE\(\s*"([^"]+)"', body):
             if f"`{name}`" not in page:
                 problems.append(f"{rel}: driver `{name}` has no row in "
-                                f"docs/devices.md")
+                                f"docs/reference/devices.md")
 
 
 def shell_commands():
@@ -539,7 +539,7 @@ def check_every_command_has_a_page(problems):
     THE HALF THAT MATTERS IS THE FIRST ONE. A command that ships with no
     documentation is not discovered by anybody reading the docs -- it is
     discovered by somebody typing `help` and finding a name nothing
-    explains. docs/roadmap.md has wanted "a check that every builtin
+    explains. docs/roadmap/roadmap.md has wanted "a check that every builtin
     actually has a page" since the man-pages milestone was written.
 
     The second half catches the opposite drift: a page for a command
@@ -634,7 +634,7 @@ def usage_string(body):
 def command_sources():
     """(name, path) of every /bin command's main() source: userland/utils/<name>.c,
     and <name>.c in each program directory under utils/ and services/
-    (docs/tree-design.md, stage 4). Sorted by name."""
+    (docs/design/tree-design.md, stage 4). Sorted by name."""
     out = []
     utils = os.path.join(REPO, "userland", "utils")
     for top in (utils, os.path.join(REPO, "userland", "services")):

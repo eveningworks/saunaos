@@ -47,7 +47,7 @@ extern "C" {
 // "Somebody is reading": init publishes its status file (/run's) from
 // now on, and writes it on this pass. What the SIGHUP doorbell meant to
 // a reader -- a signal to init is root's now (the kill rule, stage B of
-// docs/users-design.md), and any account may ask this.
+// docs/design/users-design.md), and any account may ask this.
 #define INITCTL_STATUS   6
 // START A SESSION for the account `name` (users D2b): what GDM asks of
 // logind once the greeter's password was right. ROOT ONLY -- privd sends

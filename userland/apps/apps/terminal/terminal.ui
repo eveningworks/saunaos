@@ -2,7 +2,7 @@
 // Each key= is a setting in ~/.config/terminal.conf -- term_conf.c's table says
 // its type and range -- and a choice's value= is spelt as that file spells
 // it. The colour schemes, the shell list and the Screen effect page are
-// the program's. The language: docs/ui-files-design.md. Read when the
+// the program's. The language: docs/design/ui-files-design.md. Read when the
 // Terminal starts: edit /usr/share/ui/terminal.ui and reopen it.
 options #options title="Terminal Options" size=118x36 {
     page "Appearance" {

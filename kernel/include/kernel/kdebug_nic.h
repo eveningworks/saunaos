@@ -1,7 +1,7 @@
 #ifndef KDEBUG_NIC_H
 #define KDEBUG_NIC_H
 
-// A NIC the kernel debugger OWNS (docs/kdebug-design.md, stage 3): taken
+// A NIC the kernel debugger OWNS (docs/design/kdebug-design.md, stage 3): taken
 // from the PCI bus before any driver binds it, and driven by polling
 // alone. No interrupts, no locks, no allocation after claim(), because
 // recv() and send() run with the machine stopped at any instruction.

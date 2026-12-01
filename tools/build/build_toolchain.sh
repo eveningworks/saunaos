@@ -4,7 +4,7 @@
 # GCC and binutils, taught the x86_64-saunaos target by
 # toolchain/patches/<pkg>/*.patch, built OFFLINE from the pinned tarballs
 # in toolchain/tarballs/ (fetched by `make toolchain EXTRAS=1`;
-# tools/fetch/fetch_toolchain.py) into toolchain/local/. docs/cc-design.md,
+# tools/fetch/fetch_toolchain.py) into toolchain/local/. docs/design/cc-design.md,
 # stages 1 and 2, is the plan; `make toolchain` is the way in. C and C++:
 # libstdc++ and libgcc are built static AND shared (libstdc++.so.6,
 # libgcc_s.so.1), against tolibc, and install in the prefix; the seed
@@ -26,7 +26,7 @@
 # patches, this script and the configure lines; any change rebuilds.
 #
 # GMP, MPFR and MPC are the HOST's libraries (the compiler runs on the
-# host); docs/development-setup.md names the packages.
+# host); docs/guides/development-setup.md names the packages.
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)

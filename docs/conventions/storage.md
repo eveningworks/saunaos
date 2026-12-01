@@ -145,7 +145,7 @@ this the obvious way), not from how much history it accumulated.
   fact, in either ring, cannot report different numbers.
 
   Three more, learned adding `QUERY_FSINFO`/`QUERY_MEMMAP`/
-  `QUERY_MMAUDIT` (`docs/query-design.md`'s stage 2). **A STRING CANNOT
+  `QUERY_MMAUDIT` (`docs/design/query-design.md`'s stage 2). **A STRING CANNOT
   BE A NAMED FIELD**: every `struct query_field` is 64 bits, so the
   filesystem's name lives in the RECORD and `config get fs.backend`
   cannot print it while `config get fs.used_bytes` works. That is the
@@ -166,7 +166,7 @@ this the obvious way), not from how much history it accumulated.
   **setting** is read/write and persisted to `/etc`. A **tunable** is a
   SETTING whose `apply` also writes a live kernel variable -- a kind of
   setting, not a third registry. Facts live in the query registry
-  (`docs/query-design.md`); settings and tunables live in the setting
+  (`docs/design/query-design.md`); settings and tunables live in the setting
   registry (`api/setting.h`) when the KERNEL applies them and in a
   declaration file when it does not (see below), and all three are
   BUILT. A
@@ -178,7 +178,7 @@ this the obvious way), not from how much history it accumulated.
   because with no file either it would hold its value nowhere.
   **Do not invent a fourth word** -- "property", "metric", "reading",
   "parameter". A codebase with four names for two concepts is one nobody
-  can grep. `docs/settings-and-queries.md`'s "The vocabulary" is the
+  can grep. `docs/reference/settings-and-queries.md`'s "The vocabulary" is the
   definition and the only copy of the table; point at it rather than
   restating it. The distinction that is easy to get wrong: a fact is NOT
   a setting with the write refused, which is why the two are separate
@@ -203,7 +203,7 @@ this the obvious way), not from how much history it accumulated.
   the compositor reads it on its generation poll -- so registering it in
   the kernel bought a validator and a file write, which is exactly what
   a declaration gives without the C. `data/etc/settings.d/README.md` is
-  the format; `docs/settings-and-queries.md` says which half owns what.
+  the format; `docs/reference/settings-and-queries.md` says which half owns what.
   **Do not add a persist-only `struct setting`** (an `apply` of 0): that
   is the shape this replaced, and twelve files of them were deleted at
   once.
@@ -226,7 +226,7 @@ this the obvious way), not from how much history it accumulated.
   for a machine nobody runs"; the old-name table, `api/etc_renamed.h`,
   went in the aliases' removal, db305cd2). A fact's field takes a dotted
   name with `QUERY_FIELD_AS()`, which keeps
-  the member's name as the old one. `docs/settings-and-queries.md`,
+  the member's name as the old one. `docs/reference/settings-and-queries.md`,
   "Names", has the rest.
 - **A CLIENT SIZES ITS SETTINGS TABLES FROM `SETTING_OP_COUNT`, AT EVERY
   READ -- THERE IS NO CAP TO MIRROR.** System Settings grows its tables
@@ -487,7 +487,7 @@ outstanding. **NCQ and 64-bit addressing are REPORTED, not used**, and
   the table up to the slot (`t3_itable_reserve()`) before marking it;
   `read_inode_uncached()` refuses anything past the mark, which may hold
   a previous filesystem's inode, checksum and all.
-  `docs/tfs3-spec.md` has the format.
+  `docs/design/tfs3-spec.md` has the format.
 - **AN IN-PLACE WRITE A TFS3 COMMIT DEPENDS ON IS FENCED BEFORE IT, AND
   ORDERING IS PROVEN BY `tfs3crash`.** A data write whose bytes a later
   size or pointer commit makes file data calls `data_unfenced()`, so that
@@ -533,7 +533,7 @@ outstanding. **NCQ and 64-bit addressing are REPORTED, not used**, and
   announces itself. That is what lets `SYS_SETTING` hand ring 3 the
   whole list, so System Settings is GENERATED and a setting added
   anywhere in the kernel gains a row there and a `config` entry with no
-  edit to either. **`docs/settings-and-queries.md` is the reference** --
+  edit to either. **`docs/reference/settings-and-queries.md` is the reference** --
   the vocabulary, names, `config`'s verbs, and the worked "Adding a
   setting". Five things worth knowing before you open it:
   - **Don't add a setting as a bare `etc_config_get`/`_set` pair** --
@@ -624,7 +624,7 @@ If you touch this, know these:
 
 - **AN APP'S OWN FILE IS NAMED BY ITS BARE NAME, AND A PERSON'S STATE
   BY `base/udatadir.h` -- NEVER AN `/etc` OR `/var/lib` PATH** (users
-  stage D1c, `docs/users-design.md`). `#define FOO_CONF "foo.conf"`, not
+  stage D1c, `docs/design/users-design.md`). `#define FOO_CONF "foo.conf"`, not
   `"/etc/foo.conf"`: `uconf_*()` then reads the person's keys over the
   machine's and writes `~/.config/foo.conf`, and root -- no person's
   layer -- uses `/etc`'s. A line-list file asks
@@ -836,7 +836,7 @@ direct `ata_*` calls that bypassed the block layer, so a partition
 device under it was simply ignored and its probe read the DISK's LBA 0
 — claiming a partition it had never looked at. TFS2 is gone, but the
 hazard is a property of *any* backend that reaches past `blk_*`, and
-FAT32 is next (`docs/roadmap.md`). A guard whose only cost is one `int`
+FAT32 is next (`docs/roadmap/roadmap.md`). A guard whose only cost is one `int`
 and one `continue` is worth keeping ahead of the backend that needs it;
 what is not worth keeping is a guard nobody consults, so
 `try_partitions()` reads it on every candidate.
@@ -914,7 +914,7 @@ signatures before formatting with the named one — so `fsformat ramfs
 confirm` would erase a working TFS3 superblock and then fail its own
 persistence check. A registry is not a neutral place to put something.
 
-See `docs/rootfs-design.md`.
+See `docs/design/rootfs-design.md`.
 
 ## `init()` IS THREE-VALUED, AND -1 IS WHY THE LOG STOPPED LYING
 
@@ -1060,7 +1060,7 @@ Five things:
   copied AND gets `removed <id>` in the target's
   `/var/lib/update/components`; skipping the files alone would hand the
   new machine's first update a component to fetch back. An install
-  that cannot write the line fails (`docs/software-design.md`).
+  that cannot write the line fails (`docs/design/software-design.md`).
 
 `tools/tests/sweep/install_test.py` runs BOTH media and boots each installed disk
 with NOTHING ELSE ATTACHED, because a guest with the ISO still in the
@@ -1244,7 +1244,7 @@ its kernel at ITS root too, so ONE `grub.cfg` (`multiboot2 /kernel.bin`)
 serves both media. **A path in grub.cfg is relative to the boot volume,
 never to SaunaOS's `/`** -- `/kernel.bin` there is `/boot/kernel.bin`
 here (`ubootcfg_check()` adds the `/boot`). Do not create a TFS3 `/boot`
-beside it; see `docs/filesystem-layout.md`.
+beside it; see `docs/reference/filesystem-layout.md`.
 
 ## NEVER LEAVE THE BOOT ORDER OUT OF A QEMU LINE, AND ASK `boot_medium()` WHICH ONE
 
@@ -1340,7 +1340,7 @@ Four things to know:
   (`t3_state.pb`), fat32's three sector buffers. That is correct only
   because ONE call runs per volume at a time. **Anything that drops the
   mount's lock mid-operation must not hold any of it across the gap**
-  -- the first question for stage 3 of `docs/fslock-design.md`.
+  -- the first question for stage 3 of `docs/design/fslock-design.md`.
 - **Nothing checks that a state struct is COMPLETE.** A per-volume field
   left outside it is shared by every mount, and the symptom is
   cross-volume corruption with no error anywhere. It has happened:
@@ -1355,7 +1355,7 @@ Four things to know:
 ## ONE LOCK PER MOUNT, TAKEN PARENT BEFORE CHILD, AND A SLOT IS NEVER ZEROED
 
 `vfs.c`'s `FS_OP(m, gen, op, ...)` takes `struct mount`'s own `lock`
-around the backend call (stage 2 of `docs/fslock-design.md`), so a
+around the backend call (stage 2 of `docs/design/fslock-design.md`), so a
 `/tmp` call does not wait behind a disk wait on `/`. Inside one volume
 it is still one call at a time. Four things to know:
 
@@ -2189,7 +2189,7 @@ partition windows and the mount table are read without a lock, so each
 grows by publishing a new pointer array and KEEPING the old one, and an
 entry or slot is recycled rather than freed: a reader racing a change
 gets a stale answer, never freed memory. Their WRITERS serialize (a
-recursive kmutex each; `mount_rescan_disk()` one rescan at a time). Docs: `docs/usb-storage-design.md`,
+recursive kmutex each; `mount_rescan_disk()` one rescan at a time). Docs: `docs/design/usb-storage-design.md`,
 "The removal model".
 
 ## A REMOVABLE DISK GETS QUICK REMOVAL: A CALL BY PATH IS SETTLED BEFORE IT RETURNS, A FILE WRITTEN THROUGH AN OPEN FILE AT ITS CLOSE
@@ -2253,7 +2253,7 @@ that must not queue on it.
 
 It runs on a scratch state of its own (`mount_scratch_own()`), which
 touches nothing a mount uses since every backend's working state moved
-into its state struct (`docs/fslock-design.md`, stage 2a). What it holds
+into its state struct (`docs/design/fslock-design.md`, stage 2a). What it holds
 is the VOLUME: vfs.c's `claim_volume()` checks under `fs_exclusive` that
 nothing has it mounted and marks it busy, and `mount_add()` refuses a
 busy volume under the same exclusion, so neither can slip between the

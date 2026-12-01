@@ -295,7 +295,7 @@ static int try_fact(const char *name) {
 
 // --- branches: `config get desktop.transparency` ----------------------
 //
-// A dotted name is a PATH (docs/settings-and-queries.md, "Names"):
+// A dotted name is a PATH (docs/reference/settings-and-queries.md, "Names"):
 // `desktop.transparency.taskbar` is a setting under the branch
 // `desktop.transparency`, which may hold a value of its own -- the
 // Windows registry's shape, a key with a default value -- and settings

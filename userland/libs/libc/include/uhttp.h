@@ -5,7 +5,7 @@
 //
 // It exists because there were about to be three copies of it. /bin/wget
 // had a URL parser, a header/blank-line scanner and a status scrape;
-// /bin/httpd has its own request-line parser; and docs/update-design.md
+// /bin/httpd has its own request-line parser; and docs/design/update-design.md
 // designs a /bin/update that fetches an HTTP manifest. The part that is
 // easy to get wrong is invisible in all three: a socket read returns at
 // most SYS_NET_STREAM_READ_MAX bytes whatever buffer it is handed, so the

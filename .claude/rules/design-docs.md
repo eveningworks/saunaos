@@ -8,7 +8,7 @@ paths:
 
 Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matching file is read or edited.
 
-**Design documents -- read the one for the area first**; each carries
+**Design documents (all in `docs/design/`) -- read the one for the area first**; each carries
 the finding that decides the scope, several the case AGAINST:
 `query-design.md` (BUILT), `errno-design.md`, `libc-design.md` (tolibc,
 BUILT -- before libc-shaped work), `tree-design.md` (the source tree by role, manifests, named libraries,

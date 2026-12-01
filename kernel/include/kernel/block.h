@@ -12,7 +12,7 @@
 // only thing a filesystem could live on, and it stops being fine the
 // moment one lives in RAM -- a Live CD mounts a filesystem image the
 // bootloader handed over as a GRUB module, with no ATA controller
-// involved at all (docs/live-cd-design.md).
+// involved at all (docs/design/live-cd-design.md).
 //
 // The alternative was an `if (live) ... else ...` at every call site,
 // which is the shape that rots: one path gets tested and the other is
@@ -100,7 +100,7 @@ struct block_device {
     // a filesystem backend cannot tell, it just reads and writes
     // sectors, and fs_is_persistent() reporting "yes" for a live
     // session would be the single most misleading thing this feature
-    // could do (see docs/live-cd-design.md).
+    // could do (see docs/design/live-cd-design.md).
     int persistent;
 
     unsigned caps;      // BLK_CAP_*

@@ -5,7 +5,7 @@
 // valid sequence is ONE character whose value is the byte -- its Latin-1
 // letter -- so decoding never fails and text written before UTF-8 (every
 // Latin-1 name and file on an old disk) reads as itself rather than as
-// U+FFFD. docs/utf8-design.md, "Decided here", 2.
+// U+FFFD. docs/design/utf8-design.md, "Decided here", 2.
 //
 // THE DECODER IS api/kutf8.h's, under ring-3 names: the kernel console,
 // the line editor and the terminal key decoder are compiled into both

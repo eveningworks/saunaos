@@ -4,7 +4,7 @@
 WHY THIS EXISTS
 ---------------
 tolibc's bar is COMPLETENESS -- the opposite of the rest of this repo --
-because its audience is code not yet written (docs/libc-design.md). A
+because its audience is code not yet written (docs/design/libc-design.md). A
 happy-path test cannot hold that bar: it checks the cases whoever wrote
 it thought of, which are the cases they got right. What catches an
 EXPECTATION being wrong is an oracle that shares no code.
@@ -434,7 +434,7 @@ MATH_SYMS = ([b + s for b in MATH_BASE1 + MATH_BASE2 + MATH_OTHER for s in ("", 
 # M = modf, Q = remquo, G = lgamma_r, X = nexttoward, N = nan.
 # A bound of 0 is EXACT, to the bit. "ld" bounds are the long double's.
 #
-# THE BOUNDS ARE THE DOCUMENTED ACCURACY (docs/libc-design.md, "What
+# THE BOUNDS ARE THE DOCUMENTED ACCURACY (docs/design/libc-design.md, "What
 # <math.h> measures"), set from a measurement and not above what was
 # measured by more than the next round number. Raising one is a change
 # to the documentation, not to the test.

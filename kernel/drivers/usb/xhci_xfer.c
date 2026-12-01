@@ -86,7 +86,7 @@ static int wait_completion(struct xhci_hc *hc, volatile struct xhci_completion *
 // A boot on the ASUS lost every USB device because exactly one command
 // ever completed and every command after it timed out, while port-change
 // events kept arriving -- so the event ring was alive and the command
-// ring was not (docs/bugs.md). Nothing in the log said which, because
+// ring was not (docs/roadmap/bugs.md). Nothing in the log said which, because
 // nothing read CRCR. This is the line that tells the two apart: CRR is
 // read-only and answers "is the ring still running", and the enqueue
 // index plus cycle state say where the DRIVER thinks it is, which is
@@ -1029,7 +1029,7 @@ void xhci_disable_slot(usb_dev_t dev) {
     // (CRR=1) and may write into them at any time -- and xhci_alloc_frame()
     // takes these from PMM_ZONE_DMA32, the same zone paging.c allocates
     // PAGE TABLES from. A late DMA into what has become a PML4 is an
-    // instant, unlogged reset, and docs/bugs.md records exactly that on
+    // instant, unlogged reset, and docs/roadmap/bugs.md records exactly that on
     // the bare-metal ASUS. Quarantining a few frames is the cheaper
     // failure by a very wide margin.
     int quarantine = (cc != XHCI_CC_SUCCESS);
@@ -1179,7 +1179,7 @@ void xhci_service_hc(struct xhci_hc *hc) {
             // took it, read the OLD command's slot id, and failed --
             // which is exactly the "address device (slot N) failed"
             // signature, and exactly why one port's stumble broke every
-            // port after it (docs/bugs.md's cascade). The command ring
+            // port after it (docs/roadmap/bugs.md's cascade). The command ring
             // and this matcher are per-CONTROLLER, which is how a
             // per-port fault crossed ports.
             if (src == hc->cmd_done.trb) {

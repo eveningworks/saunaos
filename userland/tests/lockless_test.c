@@ -1,5 +1,5 @@
 // Syscalls that skip the kernel lock, and the clock page ring 3 reads the
-// time from (docs/smp-design.md, stage 7; abi/clock_abi.h).
+// time from (docs/design/smp-design.md, stage 7; abi/clock_abi.h).
 //
 // What a broken version would still pass, and the check that catches it:
 //   - the flag set but the fast path never taken: QUERY_BKLSTAT's getpid

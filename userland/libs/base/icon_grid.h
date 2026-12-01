@@ -8,7 +8,7 @@ extern "C" {
 // A small reusable icon-grid geometry + drag-to-reposition helper.
 // First caller: the desktop icon grid (userland/apps/system/toywm/desktop.c); built as a
 // standalone widget (not desktop.c-local) so a future file manager's
-// icon view (docs/roadmap.md Milestone 13) can reuse the same cell
+// icon view (docs/roadmap/roadmap.md Milestone 13) can reuse the same cell
 // math and drag session instead of re-deriving it.
 //
 // Shared by the desktop and the File Manager's icon view. It is pure

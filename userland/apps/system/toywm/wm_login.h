@@ -1,7 +1,7 @@
 #ifndef WM_LOGIN_H
 #define WM_LOGIN_H
 // The login screen and the lock screen -- ONE full-screen overlay
-// (users D2b/D2c, docs/users-design.md; mockup L1): the clock, the
+// (users D2b/D2c, docs/design/users-design.md; mockup L1): the clock, the
 // account's picture, name and password, the computer's name, Restart and
 // Shut down. In the GREETER (toywm --greeter, the `greeter` account) it
 // signs in through privd, which asks init for the session; in the

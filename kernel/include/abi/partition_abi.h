@@ -28,7 +28,7 @@
 // Linux's BLKPG ioctl is shaped the same way (a partition description,
 // not sectors), and Windows' IOCTL_DISK_SET_DRIVE_LAYOUT_EX likewise.
 // Both also gate it on privilege, and so does SaunaOS now: SYS_MKPART is
-// a PROMISE_ADMIN row, euid 0's (docs/users-design.md, stage B).
+// a PROMISE_ADMIN row, euid 0's (docs/design/users-design.md, stage B).
 // MKPART_CONFIRM below is a speed bump on top, not the permission check.
 
 #define MKPART_KIND_MBR 1

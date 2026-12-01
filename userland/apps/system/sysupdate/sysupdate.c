@@ -3,7 +3,7 @@
 //
 // A WINDOW over userland/common/upd.c, the engine /bin/update also
 // runs; the design, and why a library update waits for a restart, is
-// docs/update-design.md. The layout is Windows Update's single page: a
+// docs/design/update-design.md. The layout is Windows Update's single page: a
 // status heading, the server, one overall bar, then What's new / Files /
 // Log as tabs (the mockups chosen 2026-09-30 and 2026-10-02). What's new
 // is the release notes the engine cut at this machine's build.
@@ -1237,7 +1237,7 @@ int main(int argc, char **argv) {
         g_page_items[1].ops = &uui_webview_ops;
         g_page_items[1].widget = &g_web;
     }
-    // The engine is an optional component (docs/software-design.md).
+    // The engine is an optional component (docs/design/software-design.md).
     ulogf("sysupdate: notes drawn by %s\n", g_web_on ? "the web page engine" : "uui_markdown");
     uui_tabs_init(&g_tabs, g_tab_list, PAGE_COUNT, 0);
     g_tabs.on_select = tab_selected;

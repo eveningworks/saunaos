@@ -126,7 +126,7 @@ static int report(const struct ubootcfg *c, const struct ubootcfg *before, const
         else risky = 1;
     }
     if (!block && risky && !g_force) {
-        printf(C_WARN "         see docs/boot-flags.md; --force writes it anyway" C_OFF "\n");
+        printf(C_WARN "         see docs/reference/boot-flags.md; --force writes it anyway" C_OFF "\n");
         block = 1;
     }
     return block;

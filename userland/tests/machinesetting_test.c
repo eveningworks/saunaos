@@ -1,4 +1,4 @@
-// WHO MAY CHANGE A SETTING (users D3b, docs/users-design.md): the
+// WHO MAY CHANGE A SETTING (users D3b, docs/design/users-design.md): the
 // machine's are root's alone -- the kernel's refused at SYS_SETTING, a
 // declared one in libbase -- a person's anyone's, a seat's the person at
 // the machine's; privd's `settings` action makes a machine change for an

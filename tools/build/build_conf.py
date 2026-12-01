@@ -70,7 +70,7 @@ OPTIONS = {
     "compress":     ("COMPRESS", "bool",
                      "gzip the live filesystem image into the ISO"),
     "cmdline":      ("KCMDLINE", "text",
-                     "boot words baked into both media (docs/boot-flags.md)"),
+                     "boot words baked into both media (docs/reference/boot-flags.md)"),
     "grub_timeout": ("GRUB_TIMEOUT", "int",
                      "seconds GRUB shows its menu; 0 boots straight through"),
     # THE ONLY OPTION HERE THAT REACHES THE NETWORK, which is why it is

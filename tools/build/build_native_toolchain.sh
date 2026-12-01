@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/build/build_native_toolchain.sh -- GCC and binutils that RUN ON SaunaOS.
 #
-# docs/cc-design.md, stage 3: a Canadian cross -- built on this Linux host,
+# docs/design/cc-design.md, stage 3: a Canadian cross -- built on this Linux host,
 # by the x86_64-saunaos cross toolchain (`make toolchain`), into programs
 # whose host AND target are x86_64-saunaos. `make native-toolchain` is the
 # way in; the result is a staged tree, toolchain/native/usr/..., that the

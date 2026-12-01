@@ -1,4 +1,4 @@
-// KTESTs for processes on more than one core (smp=run, docs/smp-design.md
+// KTESTs for processes on more than one core (smp=run, docs/design/smp-design.md
 // stage 5). Skipped on a boot that parks the other cores, which is the
 // default -- ktest_run.py's image built KCMDLINE=smp=run runs them.
 #include "ktest.h"
@@ -43,7 +43,7 @@ KTEST("smp", "smp=run: busy processes run on the other cores, not only this one"
     KTEST_ASSERT(aps >= 2);
 }
 
-// docs/smp-design.md, stage 7: more spinners than cores, so every AP's
+// docs/design/smp-design.md, stage 7: more spinners than cores, so every AP's
 // slice ends in a switch between two ring-3 contexts -- the case
 // scheduler_ap_event_lockless() takes with this core's queue lock alone.
 // Each must still run, die when killed, and never be resumed on two
@@ -91,7 +91,7 @@ KTEST("smp", "smp=run: oversubscribed spinners switch on the APs without the ker
     KTEST_ASSERT_EQ(scheduler_lock_faults(), slf0);
 }
 
-// docs/smp-design.md, stage 7 (2b): work piled on ONE core's queue
+// docs/design/smp-design.md, stage 7 (2b): work piled on ONE core's queue
 // spreads to the idle ones -- an idle core's steal, or the balancer on core
 // 0's tick, each enough alone. The positive control is both off
 // (`config set kernel.sched.steal off`, `... kernel.sched.balance off`):

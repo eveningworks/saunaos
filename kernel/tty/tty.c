@@ -1,6 +1,6 @@
 // The terminal object, its registry, and who owns one.
 //
-// See kernel/tty.h for what a terminal IS here, and docs/tty-design.md
+// See kernel/tty.h for what a terminal IS here, and docs/design/tty-design.md
 // for the staging. This file holds the object and the two questions
 // that are about a terminal rather than about the bytes crossing it:
 // who owns it, and which process group is in front of it. What happens

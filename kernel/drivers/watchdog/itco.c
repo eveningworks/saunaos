@@ -141,7 +141,7 @@ static int itco_probe(const struct pci_device *d) {
     // THE LAST RESET'S CAUSE survives in the resume well: said once,
     // then cleared, so the next boot reports only its own.
     // Not on the ASUS, whose firmware resets at the FIRST expiry and
-    // clears both status bits (docs/boot-flags.md, `watchdog=`).
+    // clears both status bits (docs/reference/boot-flags.md, `watchdog=`).
     uint16_t sts2 = inw((uint16_t)(g_tco + TCO2_STS));
     if (sts2 & TCO2_SECOND_TO)
         klog_write(KLOG_WARN "itco: THE LAST RESET WAS THIS WATCHDOG'S -- the machine "

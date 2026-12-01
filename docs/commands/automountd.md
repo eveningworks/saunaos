@@ -36,4 +36,4 @@ by polling. What it did goes to its standard output -- the system log.
 
 ## See also
 
-`eject`, `mount`, `lsblk`; `docs/usb-storage-design.md`.
+`eject`, `mount`, `lsblk`; `docs/design/usb-storage-design.md`.

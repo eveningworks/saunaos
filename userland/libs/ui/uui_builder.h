@@ -5,7 +5,7 @@
 // FILE when the app starts, instead of built in C. GtkBuilder's shape (Android's inflate):
 // the file holds the structure and the properties, the C keeps the
 // behaviour, and NAMES join them. The language is base/udecl.h's; the
-// widget types and every attribute are in docs/ui-files-design.md.
+// widget types and every attribute are in docs/design/ui-files-design.md.
 //
 //     static const struct uui_builder_name NAMES[] = {
 //         { "reports", ID_TABLE }, { "open", CMD_OPEN },

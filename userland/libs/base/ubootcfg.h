@@ -29,7 +29,7 @@ extern "C" {
 #define UBOOTCFG_PATH     96
 #define UBOOTCFG_PROBLEM  120
 #define UBOOTCFG_TRIAL    " (trial)"
-#define UBOOTCFG_MARK     "bootcfg.trial"  // a trial's own word (docs/boot-flags.md)
+#define UBOOTCFG_MARK     "bootcfg.trial"  // a trial's own word (docs/reference/boot-flags.md)
 
 struct ubootcfg_entry {
     char title[UBOOTMENU_TITLE];
@@ -93,7 +93,7 @@ int ubootcfg_remove(struct ubootcfg *c, int e);
 // --- bootpart= ------------------------------------------------------------
 // The kernel roots on the disk GRUB booted from when the boot line
 // carries `bootpart=$bootpart` and the entry probes it first (grub.cfg;
-// docs/boot-flags.md). How many editable entries lack it, and adding it
+// docs/reference/boot-flags.md). How many editable entries lack it, and adding it
 // to each: the probe lines go above the boot line and the word onto it.
 // An entry that is text-only is left alone. Returns how many were
 // changed, or -1 with c->why.

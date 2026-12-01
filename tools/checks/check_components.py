@@ -2,7 +2,7 @@
 """Refuse a program directory the build would misread.
 
 A program of several files is a directory with a component.mk
-(docs/tree-design.md, stages 3 and 4): a GUI program
+(docs/design/tree-design.md, stages 3 and 4): a GUI program
 userland/apps/<class>/<name>/, a service userland/services/<name>/, a
 command userland/utils/<name>/. Every .c in the directory is linked into
 it, <name>.c holds main(), and the manifest says only what the directory
@@ -32,7 +32,7 @@ program built wrongly:
      a GUI program links that program's parts on purpose:
      utils/screenshot.c and the Screenshot app's settings code.)
   6. The toolkit libraries are in an ORDER, base < net < media < ui
-     (userland/libs/<name>/, docs/tree-design.md): a library's file may
+     (userland/libs/<name>/, docs/design/tree-design.md): a library's file may
      include the headers of its own library and those to its LEFT. The
      LINK enforces the same order for symbols (each .so is checked by
      tools/build/check_lib_layers.py as it is built); this is the half a

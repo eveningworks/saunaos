@@ -1,4 +1,4 @@
-# docs/tree-design.md, stage 1: one directory per third-party port.
+# docs/design/tree-design.md, stage 1: one directory per third-party port.
 # upstream/ is the vendored source, untouched; patches/ our patch files;
 # glue/ our code that builds and binds it.
 userland/ports/cjson	userland/third_party/cjson/upstream

@@ -1495,7 +1495,7 @@ static void vc_emit(struct vc *v, char c, int raw, const struct vga_sink *sink) 
         return;
     }
 
-    // **THE CONSOLE DECODES UTF-8** (docs/utf8-design.md, "Decided here",
+    // **THE CONSOLE DECODES UTF-8** (docs/design/utf8-design.md, "Decided here",
     // 10): what reaches it from a program, and what the keyboard now
     // types, is UTF-8, while its font stays the baked Latin-1 one -- the
     // boot font has to exist before any process does, as Linux's VT font

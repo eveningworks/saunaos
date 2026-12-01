@@ -40,7 +40,7 @@
 // TFS2's own selftest, and it went with TFS2. TFS3 has the same three
 // indirect levels and the deepest thing exercised below is
 // SINGLE-indirect ("truncate cuts a file that uses indirect blocks",
-// 20 blocks). That is a real coverage gap and it is on docs/roadmap.md
+// 20 blocks). That is a real coverage gap and it is on docs/roadmap/roadmap.md
 // rather than pretended away -- a file large enough to reach the
 // double- and triple-indirect tables is tens of megabytes, which is
 // why it wants its own tool rather than a KTEST.
@@ -467,7 +467,7 @@ KTEST("fs", "a renamed-away path stops resolving") {
 // its removal is why the middle-level walk could be rewritten with the
 // whole suite staying green.
 //
-// This is the coverage `docs/roadmap.md` lists as missing. It is a
+// This is the coverage `docs/roadmap/roadmap.md` lists as missing. It is a
 // KTEST after all because SPARSENESS makes it cheap; the item assumed a
 // file of tens of megabytes and therefore a host-side tool.
 #define T3_BLK 4096u

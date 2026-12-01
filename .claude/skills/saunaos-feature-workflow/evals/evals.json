@@ -19,7 +19,7 @@
       "id": 3,
       "eval_name": "tmpfs-planning",
       "prompt": "I want to add a RAM disk / tmpfs for scratch files alongside TFS2. What would that take?",
-      "expected_output": "Recognizes this as a planning-only request (like the ELF/bin session), researches the VFS/TFS2 boundary, presents phasing/scope choices, and drafts a docs/roadmap.md checkbox entry (- [ ] ...) rather than starting to implement.",
+      "expected_output": "Recognizes this as a planning-only request (like the ELF/bin session), researches the VFS/TFS2 boundary, presents phasing/scope choices, and drafts a docs/roadmap/roadmap.md checkbox entry (- [ ] ...) rather than starting to implement.",
       "files": []
     }
   ]

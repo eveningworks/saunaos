@@ -20,7 +20,7 @@ Sets or changes ACCOUNT's password -- your own when none is named. It
 asks for the current password first (when the account has one), then
 the new one twice, all with echo off. **It is not setuid**: `privd`
 (`privd.md`) checks the current password and rewrites `/etc/shadow`,
-which only root may read (`docs/users-design.md`, D2a).
+which only root may read (`docs/design/users-design.md`, D2a).
 
 Only root may name another account, and root is not asked for its
 current password. An empty new password is refused: `passwd -d`

@@ -150,7 +150,7 @@ int  uclip_clear(void);
 // should say so to the person, since "nothing happened" is the one
 // outcome a Copy must never have.
 //
-// **THE CLIPBOARD IS UTF-8, ALWAYS** (docs/utf8-design.md, "Decided
+// **THE CLIPBOARD IS UTF-8, ALWAYS** (docs/design/utf8-design.md, "Decided
 // here", 8). A byte that does not start a valid sequence is taken as its
 // Latin-1 letter and stored as that letter's UTF-8 -- the same rule the
 // drawing uses -- so text copied out of an old Latin-1 file, or from the

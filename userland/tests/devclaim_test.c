@@ -1,5 +1,5 @@
 // A PROCESS TAKES A DEVICE OFF THE KERNEL -- stage 2 of
-// docs/umdf-design.md, from the side that matters. Stage 1 could only
+// docs/design/umdf-design.md, from the side that matters. Stage 1 could only
 // ever be handed a device no ring-0 driver wanted.
 //
 // **WHAT A BROKEN VERSION WOULD STILL PASS.** A claim that recorded

@@ -15,7 +15,7 @@
 // **WHAT A BROKEN VERSION WOULD STILL PASS: every run with interrupts
 // off in syscalls** (`syscall_irq=off`), and nearly every run with
 // them on -- the window is a few instructions. Evidence at the default
-// boot, red there with the window widened by hand (docs/roadmap-details.md, "Interruptible syscalls").
+// boot, red there with the window widened by hand (docs/roadmap/roadmap-details.md, "Interruptible syscalls").
 //
 // It must be SPAWNED, not `run` -- it has children and threads.
 #include <stdio.h>

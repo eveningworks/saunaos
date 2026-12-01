@@ -1,4 +1,4 @@
-// Passwords through privd, from ring 3 (docs/users-design.md, D2a): set,
+// Passwords through privd, from ring 3 (docs/design/users-design.md, D2a): set,
 // check, change and remove one; who may ask about whose; sudo's
 // password-as-consent; /etc/shadow's owner and mode; a hash made by
 // Linux's libxcrypt verifying here.

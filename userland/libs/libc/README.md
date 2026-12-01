@@ -15,7 +15,7 @@ the same sources build `/lib/libc.so` (a second `-fpic` compile --
 minus `pthread.c`, which stays static in `libc_nonshared.a` because
 its `__thread` state is TLS a library here may not carry), and every
 `/bin` and GUI program links it through `/lib/ld-toy.so`. See
-`docs/dynlink-design.md`, and `docs/decisions.md`'s "tolibc stays" for
+`docs/design/dynlink-design.md`, and `docs/decisions.md`'s "tolibc stays" for
 why this is tolibc and not musl.
 
 ## What is here
@@ -53,7 +53,7 @@ why this is tolibc and not musl.
 Every one sits on a call that already existed; what they add is the
 TRANSLATION between POSIX's shapes and this kernel's, which is the only
 thing `userland/tests/posix_test.c` tests. The rule they follow is
-`docs/libc-design.md`'s: **declare what can be honoured, and nothing
+`docs/design/libc-design.md`'s: **declare what can be honoured, and nothing
 else** -- so `sigprocmask()` is absent, a non-empty `sa_mask` is
 `EINVAL` rather than silently dropped, and `VMIN`/`VTIME` are
 undefined so that a polling read is a compile error naming the line
@@ -80,19 +80,19 @@ here, and this one serves code that has not been written yet.
 **What is still absent is absent for a REASON, not for lack of time**,
 and each says so in its header:
 
-- ~~**`fork`/`exec`**~~ -- present since 2026-09-11 (`docs/fork-design.md`),
+- ~~**`fork`/`exec`**~~ -- present since 2026-09-11 (`docs/design/fork-design.md`),
   built for a ported shell; `posix_spawn()` (`<spawn.h>`) over
   `SYS_SPAWN` is still what everything else should call.
 - **locales and wide characters** -- listed as deliberately not pursued
-  in `docs/roadmap-details.md`. The C locale's conversions are here
+  in `docs/roadmap/roadmap-details.md`. The C locale's conversions are here
   (`mbrtowc`, `wcrtomb`, `mbtowc`, `mbstowcs` and the rest); the
   wide-string and wide-I/O families are not, which is why libstdc++ is
-  built without `wchar_t` (`docs/cc-design.md`, stage 2). **Threads came
+  built without `wchar_t` (`docs/design/cc-design.md`, stage 2). **Threads came
   off this list** (2026-08-26): `<pthread.h>` is here now, over the
   kernel's four thread syscalls, and what it still lacks is named in its
   own header.
 - ~~**most of C99's `<math.h>`**~~ -- whole since 2026-11-08, in all
-  three types and measured in ULPs (`docs/libc-design.md`, stage 13).
+  three types and measured in ULPs (`docs/design/libc-design.md`, stage 13).
 - ~~**`tmpfile()`**~~ -- works since 2026-11-08, over the read-write
   descriptor GCC's port needed (stage 14).
 - ~~**`utime()`**~~ -- sets the modification time since 2026-11-09
@@ -102,7 +102,7 @@ and each says so in its header:
 - **`getaddrinfo()` and `alarm()`** -- names are resolved by libnet,
   above this library, and there is no per-process timer signal yet.
 
-`docs/libc-design.md` is the full plan and the record of what each stage
+`docs/design/libc-design.md` is the full plan and the record of what each stage
 found.
 
 ## Measuring it

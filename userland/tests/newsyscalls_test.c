@@ -197,7 +197,7 @@ int main(void) {
     //
     // The three outcomes have to be distinguishable, and they were not:
     // a missing directory and an empty one both came back as 0, so `ls`
-    // could not tell them apart (docs/bugs.md, fixed). An empty
+    // could not tell them apart (docs/roadmap/bugs.md, fixed). An empty
     // directory has to be MADE here rather than assumed -- /etc is
     // seeded, and a test that inherits its fixture from whatever ran
     // before it is the shape this repo has been bitten by.

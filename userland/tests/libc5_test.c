@@ -1,5 +1,5 @@
 // Stage 5 of the C library: time_t, struct tm, mktime, strftime
-// (docs/libc-design.md).
+// (docs/design/libc-design.md).
 //
 // EVERY DATE HERE IS A FIXED, KNOWN ONE -- nothing asserts against the
 // current clock, which would make the test pass or fail depending on

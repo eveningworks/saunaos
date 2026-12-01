@@ -21,7 +21,7 @@
 // decides whether it was Meta or a lone Esc.
 //
 // **THE LINE IS UTF-8 AND THE CURSOR MOVES BY CHARACTER**
-// (docs/utf8-design.md, step 2): `cursor` is still a BYTE offset, but
+// (docs/design/utf8-design.md, step 2): `cursor` is still a BYTE offset, but
 // only ever one on a character boundary -- Left, Backspace, Delete and
 // Ctrl-T step with kutf8_prev()/kutf8_next(), a typed key is inserted as
 // its UTF-8, and a word is a run of kutf8_isalnum() characters. A byte

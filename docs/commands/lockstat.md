@@ -74,14 +74,14 @@ each other. A maximum cannot be differenced, so with `-i` it is still
 the boot's.
 
 It is how SMP stage 7 picks what to take out of the kernel lock next
-(`docs/smp-design.md`): a syscall that waits often and holds briefly is
+(`docs/design/smp-design.md`): a syscall that waits often and holds briefly is
 one that needs none of what the lock protects.
 
 ## Lock order: `lockstat order`
 
 On a kernel built with `option lockdep`, every spinlock and kmutex take
 is checked against the order lock CLASSES have been taken in so far
-(`docs/lockdep-design.md`, Linux's lockdep). `order` prints the summary,
+(`docs/design/lockdep-design.md`, Linux's lockdep). `order` prints the summary,
 the shape of Linux's `/proc/lockdep_stats`, then each finding, oldest
 first (`QUERY_LOCKDEP`):
 
@@ -96,7 +96,7 @@ first (`QUERY_LOCKDEP`):
        now:    holding "@blk_register_over" (taken at gone_as+0x7e), took "@blk_part_create" at blk_part_release+0x22
        before: holding "@blk_part_create" (taken at blk_part_create+0x22), took the next at blk_track+0x29
 
-That finding is real (`docs/bugs.md`). A class is a lock's NAME (`mount`, `heap`, `file position`), a subclass
+That finding is real (`docs/roadmap/bugs.md`). A class is a lock's NAME (`mount`, `heap`, `file position`), a subclass
 after a slash (`mount/1`: a mount one level down), or `@function` for a
 static lock, after the function that first took it. A finding is
 reported once, in the kernel log as well (`dmesg`, with every edge of a

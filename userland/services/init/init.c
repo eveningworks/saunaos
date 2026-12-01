@@ -1,6 +1,6 @@
 // init -- pid 1, the process every other ring-3 process ends up under.
 //
-// Stage 2 of docs/init-design.md. It does two things, and the second is
+// Stage 2 of docs/design/init-design.md. It does two things, and the second is
 // what makes it an init rather than a reaper:
 //
 //   REAPS. A zombie is only ever cleared by somebody waiting for it, so

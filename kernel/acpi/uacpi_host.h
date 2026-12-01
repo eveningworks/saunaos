@@ -17,7 +17,7 @@ void uacpi_host_drain_work(void);
 void uacpi_host_wait_for_work(uint64_t deadline_ns);
 
 // The SCI handler uACPI asked for, HELD rather than installed:
-// acpi_sci.c owns the line (docs/aml-design.md, stage 4a) until 4d, and
+// acpi_sci.c owns the line (docs/design/aml-design.md, stage 4a) until 4d, and
 // its handler calls this one -- after taking the power button itself,
 // unless uACPI's fixed event has it (stage 4c). 1 when a
 // handler is held (and the line it asked for).

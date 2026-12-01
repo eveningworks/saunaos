@@ -10,7 +10,7 @@
 // **THIS FILE KNOWS OF NO WINDOW AND NO CLIENT**: a window's memory is
 // the client's own shm object, its geometry is the compositor's, and
 // its events ride the client's own channel ring;
-// see docs/winserver-ring3-design.md.
+// see docs/design/winserver-ring3-design.md.
 //
 // This header lives in api/ rather than kernel/ because userland/apps/system/toywm/ is the
 // thing that drives it, and kernel/ is deliberately off kernel/shell/'s
@@ -77,7 +77,7 @@ void win_server_client_died(int pid, int exit_code);
 // **THERE IS NO MAP/UNMAP PAIR.** A compositor opens a client's buffer
 // object by NAME and maps it itself, so the kernel has no window
 // mapping to make, revoke or poison -- see
-// docs/winserver-ring3-design.md's stage 5b. What the role still gates
+// docs/design/winserver-ring3-design.md's stage 5b. What the role still gates
 // is the framebuffer grant, the raw input stream and the `gui` channel.
 
 // Registers (or clears, with pid 0) the compositor: which process

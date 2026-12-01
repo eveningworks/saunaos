@@ -1,4 +1,4 @@
-# The optional component Demos and tests (docs/software-design.md): the
+# The optional component Demos and tests (docs/design/software-design.md): the
 # demo apps and /tests -- less /tests/nsmonkey, which is built from NetSurf
 # and so belongs to the Web page engine (the longer path wins).
 Name=Demos and tests

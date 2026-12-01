@@ -2,7 +2,7 @@
 #define _SHADOW_H
 
 // The password database, /etc/shadow -- root's and 0600, so these answer
-// nothing (NULL, errno EACCES) to anyone else (docs/users-design.md, D2).
+// nothing (NULL, errno EACCES) to anyone else (docs/design/users-design.md, D2).
 // Linux's nine colon-separated fields; an empty number is -1. An empty
 // hash is an account with no password, "!" or "*" one that cannot sign in
 // by password. Checking a password is privd's (base/upriv.h): no other

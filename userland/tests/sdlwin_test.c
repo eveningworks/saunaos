@@ -1,5 +1,5 @@
 // An SDL3 program in a SaunaOS window, for tools/tests/gui/sdl_window_test.py
-// (docs/sdl-design.md, stage 1). Not self-checking: it draws a picture
+// (docs/design/sdl-design.md, stage 1). Not self-checking: it draws a picture
 // the test reads back off the screen and logs, one line each, what SDL
 // told it -- the test drives the input and judges the lines.
 //

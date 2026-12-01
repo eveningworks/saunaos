@@ -1,4 +1,4 @@
-// The framebuffer LEASE (docs/scanout-design.md): the grant's scanouts
+// The framebuffer LEASE (docs/design/scanout-design.md): the grant's scanouts
 // mapped into a second process, which then presents instead of the
 // holder. On a fake holder and lessee, two address spaces nothing runs
 // in, so the real compositor -- if one is up -- is not disturbed; the

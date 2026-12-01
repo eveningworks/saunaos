@@ -35,7 +35,7 @@
 // and joins the same path. That translation table is the seam's only
 // piece of legacy, and it disappears when the layout files are re-keyed
 // to evdev codes -- which is a follow-on, not a prerequisite (see
-// docs/roadmap.md). The CONTRACT for anything new is evdev either way.
+// docs/roadmap/roadmap.md). The CONTRACT for anything new is evdev either way.
 
 // --- capabilities -----------------------------------------------------
 #define INPUT_CAP_KEYS  (1u << 0)  // reports keycodes

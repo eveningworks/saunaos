@@ -226,7 +226,7 @@ int main(void) {
 
     // --- ECHILD: permanent, and distinct from "not yet" ---------------
     // An init loop that confuses these two either spins forever or stops
-    // reaping (see docs/init-design.md), so the code matters more here
+    // reaping (see docs/design/init-design.md), so the code matters more here
     // than anywhere else in this file.
     utest_check(sys_waitpid(-1, 0) < 0, "waitpid(-1) with no children fails");
     check_errno(sys_errno(), ECHILD, "waitpid(-1) with no children at all");
@@ -274,7 +274,7 @@ int main(void) {
     utest_check(sys_errno() == before, "a successful call does NOT clear sys_errno()");
 
     // --- the flipped bucket: the calls whose failure was 0 -------------
-    // Converted in one commit with every caller (docs/errno-design.md's
+    // Converted in one commit with every caller (docs/design/errno-design.md's
     // leftover). 0 is success now, and the refusals carry reasons.
     utest_check(sys_unlink("/definitely/not/here.txt") == -1 && sys_errno() == ENOENT,
           "unlink() of a missing file is -1 ENOENT");

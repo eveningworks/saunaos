@@ -1,5 +1,5 @@
 // Install SaunaOS (installer.c): Welcome, Disk, Software, Ready,
-// Installing, Finished on a step rail. The language: docs/ui-files-design.md. Read
+// Installing, Finished on a step rail. The language: docs/design/ui-files-design.md. Read
 // when the program starts -- edit this on the disk
 // (/usr/share/ui/installer.ui) and reopen it.
 //

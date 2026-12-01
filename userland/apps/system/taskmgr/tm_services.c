@@ -162,7 +162,7 @@ void tm_services_read(void) {
 // knows a client by PID and keeps the ring it first mapped, so a client
 // that closed and reopened -- a new ring under the same name -- is not
 // heard until the server happens to notice the old one gone
-// (docs/bugs.md). A failed call drops the client, and the next verb
+// (docs/roadmap/bugs.md). A failed call drops the client, and the next verb
 // opens a fresh one.
 static struct uchan_client g_chan;
 static int g_chan_open;

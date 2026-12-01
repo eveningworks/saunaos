@@ -1,4 +1,4 @@
-// Calculator's window (calculator.c). The language: docs/ui-files-design.md.
+// Calculator's window (calculator.c). The language: docs/design/ui-files-design.md.
 // Read when the program starts -- edit this on the disk
 // (/usr/share/ui/calculator.ui) and reopen it.
 //

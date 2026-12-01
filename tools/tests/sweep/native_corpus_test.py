@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GCC ON SaunaOS against the cross compiler: a corpus built both ways, compared byte for byte.
 
-docs/cc-design.md, stage 5: a corpus compiled ON the guest by /usr/bin/cc
+docs/design/cc-design.md, stage 5: a corpus compiled ON the guest by /usr/bin/cc
 and c++ (`make native-toolchain`, then `make iso`) and the same sources
 compiled on the host by x86_64-saunaos-gcc/g++ -- one GCC, built twice --
 must agree, the way GCC's own bootstrap compares its stage 2 and stage 3
@@ -507,7 +507,7 @@ class VmTarget:
             # The host reads the image and writes into it next, so the guest
             # must shut itself down: `vm.py stop`'s ACPI request goes unheard
             # (no power-button handler), and an image whose VM was SIGTERMed
-            # has had offline writes clobbered at the next boot (docs/bugs.md).
+            # has had offline writes clobbered at the next boot (docs/roadmap/bugs.md).
             vm("exec", "sync", timeout=300)
             vm("exec", "spawn /bin/reboot --poweroff", timeout=60)
             if not poll(lambda: "not running" in vm("status"), 120, step=1):
@@ -582,7 +582,7 @@ class HostTarget:
         if name == "pass1":
             self.ex(f"rm -r -f {G}", timeout=1800)
         # --force: send everything rather than trust the machine's `sum`
-        # to say what it already has (docs/bugs.md).
+        # to say what it already has (docs/roadmap/bugs.md).
         rc, out = self.remote("sync", "--force", st.root + G, G, timeout=4 * 3600)
         if rc != 0:
             raise RuntimeError(f"remote.py sync failed:\n{out[-1500:]}")
@@ -896,7 +896,7 @@ def read_back(args, res, cases, run, host, native, need_lib, lib_shas, target, r
                         "out": rd.out(f"{c.shard}/r.{c.gid}") or ""}
         if guest[c.cid]["exe"] and host[c.cid]["ok"] and guest[c.cid]["exe"] != host[c.cid]["exe"]:
             # A copy that matches the machine's own sum, or a second fetch
-            # (its `sum` has been wrong before, docs/bugs.md), is the file;
+            # (its `sum` has been wrong before, docs/roadmap/bugs.md), is the file;
             # one that agrees with neither came back damaged and is never judged.
             data, seen = None, set()
             for _ in range(3):

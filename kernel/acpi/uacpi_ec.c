@@ -1,4 +1,4 @@
-// The embedded controller, on uACPI (docs/aml-design.md, stage 4b) --
+// The embedded controller, on uACPI (docs/design/aml-design.md, stage 4b) --
 // Linux's drivers/acpi/ec.c in polling mode. Two things the firmware's
 // AML needs from the host:
 //

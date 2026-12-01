@@ -183,7 +183,7 @@ static void fd_sink(void *ctx, const char *text, int len) {
 // sys_tcsetpgrp() answers EPERM there and every call below is a no-op.
 // Deliberately not guarded: the alternative is this library knowing
 // which front end it is inside, and the kernel already knows the answer.
-// Its Ctrl-C is a separate problem (docs/roadmap.md).
+// Its Ctrl-C is a separate problem (docs/roadmap/roadmap.md).
 //
 // The window nobody can close: between the spawn returning and the
 // tcsetpgrp below, a Ctrl-C signals the SHELL's group instead. POSIX has

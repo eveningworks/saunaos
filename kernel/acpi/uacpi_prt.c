@@ -1,4 +1,4 @@
-// PCI interrupt routing through uACPI (docs/aml-design.md, stage 4d):
+// PCI interrupt routing through uACPI (docs/design/aml-design.md, stage 4d):
 // `_PRT` EVALUATED, a link's `_CRS` with it, after `\_PIC(1)` has told
 // the firmware the I/O APIC delivers -- Linux's acpi_bus_init_irq() then
 // acpi_pci_irq_lookup(). pci_irq.c asks; kacpid says when it may.

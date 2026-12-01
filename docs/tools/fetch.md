@@ -45,7 +45,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 - **`fetch_scummvm.py`** -- the ScummVM 2026.4.0, zlib 1.3.1, libogg
   1.3.6, libvorbis 1.3.7, libpng 1.6.59 and FreeType 2.15.0 source
   tarballs (~219 MiB) into
-  `toolchain/tarballs/` for `make scummvm` (`docs/sdl-design.md`, stage
+  `toolchain/tarballs/` for `make scummvm` (`docs/design/sdl-design.md`, stage
   4), as the `scummvm` row in `fetch_extras.py`'s registry -- HOST-ONLY,
   like the toolchain's. Pinned by SHA-256 against each publisher's own
   checksum (ScummVM's `.sha256`, Xiph's `SHA256SUMS`, zlib 1.3.1's
@@ -124,7 +124,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 - **`netsurf_vendor.py`** -- vendors NetSurf and the libraries it is
   built from into `userland/third_party/<port>/upstream/` at the commits pinned in its `PINS`
   table, and expat at its release tag (`EXPAT`)
-  (`docs/browser-design.md`). Clones each from the netsurf-browser
+  (`docs/design/browser-design.md`). Clones each from the netsurf-browser
   GitHub mirrors, builds them ON THE HOST with upstream's own Makefiles
   (the libraries, then NetSurf's headless `monkey` front end), and copies
   exactly what that build compiled, read off the compiler's dependency
@@ -156,7 +156,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 - **`sdl_vendor.py`** -- vendors SDL 3 and sdl2-compat into
   `userland/third_party/sdl3/upstream/` and `.../sdl2compat/upstream/` from
   the release tarballs pinned in its `PINS` table, by SHA-256
-  (`docs/sdl-design.md`). Downloads each into `~/.cache/saunaos/sdl`,
+  (`docs/design/sdl-design.md`). Downloads each into `~/.cache/saunaos/sdl`,
   refuses a tarball whose hash differs, and copies the translation units
   SaunaOS's configuration compiles (`SDL3_UNITS`: SDL's CMake globs plus
   one directory per driver), every header they reach (`gcc -MM` with
@@ -171,7 +171,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   to release-assets.githubusercontent.com).
 - **`uacpi_vendor.py`** -- vendors uACPI, the kernel's AML interpreter,
   into `kernel/third_party/uacpi/upstream/` from the release tarball
-  pinned in its `PIN`, by SHA-256 (`docs/aml-design.md`, stage 4). The
+  pinned in its `PIN`, by SHA-256 (`docs/design/aml-design.md`, stage 4). The
   WHOLE release, its test suite included, byte for byte -- the
   configuration is `kernel/third_party/uacpi/glue/`, the callbacks
   `kernel/acpi/uacpi_*.c` -- then `kernel/third_party/uacpi/patches/*.patch`

@@ -1,4 +1,4 @@
-// read() and write() without the kernel lock (docs/smp-design.md, stage 7):
+// read() and write() without the kernel lock (docs/design/smp-design.md, stage 7):
 // a pipe answered, parked and woken by MPSAFE handlers on any core, a
 // ramfs file read and written, and a disk file read from the disk cache.
 //

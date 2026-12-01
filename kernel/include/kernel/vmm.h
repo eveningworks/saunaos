@@ -314,7 +314,7 @@ int vmm_fault_in(uint64_t pml4_phys, uint64_t vaddr, uint64_t err);
 
 // --- fork: sharing one address space's pages with a second ------------
 //
-// See docs/fork-design.md. The child gets every present leaf of the
+// See docs/design/fork-design.md. The child gets every present leaf of the
 // parent: a read-only page shared outright, a writable one shared with
 // W cleared and PAGE_COW set IN BOTH, the frame's refcount raised. A
 // BORROWED leaf is repeated only where the caller says so.

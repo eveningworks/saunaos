@@ -18,7 +18,7 @@
 // whole text, and the manual is a few hundred kilobytes.
 //
 // THE PAGE IS A WEB VIEW when the engine is installed (ui/uui_webview.h,
-// docs/browser-design.md stage 5): this app answers app:help/... with
+// docs/design/browser-design.md stage 5): this app answers app:help/... with
 // the page as HTML (base/umd.h's writer) in the document look, and a
 // link clicked in it is followed by the page itself -- the app hears
 // the new address and keeps its contents and history in step. A build
@@ -759,7 +759,7 @@ int main(void) {
     }
     doc->ops = g_web_on ? &uui_webview_ops : &uui_markdown_ops;
     doc->widget = g_web_on ? (void *)&g_web : (void *)&g_md;
-    // The Web page engine is an optional component (docs/software-design.md):
+    // The Web page engine is an optional component (docs/design/software-design.md):
     // without /bin/webcontent the pages are uui_markdown's, decided here.
     ulogf("help: pages drawn by %s\n", g_web_on ? "the web page engine" : "uui_markdown");
 

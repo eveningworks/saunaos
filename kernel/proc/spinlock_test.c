@@ -1,5 +1,5 @@
 // KTESTs for the ticket spinlock, the call IPI and the kernel lock
-// (docs/smp-design.md, stage 4). In the "smp" suite, which ktest_run.py
+// (docs/design/smp-design.md, stage 4). In the "smp" suite, which ktest_run.py
 // boots on four vCPUs; under multi-threaded TCG the cores really do run
 // at once, so a lock that does not exclude loses increments here.
 #include "spinlock.h"

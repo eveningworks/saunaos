@@ -49,13 +49,13 @@ naming what it found; it is in the gate the moment it is saved.
   rule this file already stated and nothing verified; it is deliberately
   a NAME check, so it says a tool is mentioned, not that what is written
   about it is still true. It does NOT flag `Milestone N` in prose
-  (historical, and `docs/roadmap-details.md` ends with a legend for
+  (historical, and `docs/roadmap/roadmap-details.md` ends with a legend for
   those); the noise would be what stopped anyone running it. In
   `preflight.sh` and CI.
 
   **It also checks that every command has a page** in `docs/commands/`
   -- every `/bin` program and every `dispatch()` builtin -- and that
-  every page documents something that exists. `docs/roadmap.md` had
+  every page documents something that exists. `docs/roadmap/roadmap.md` had
   wanted this since the man-pages milestone was written, and it is the
   half of a per-command docs folder that makes it stay true: a command
   shipping undocumented is not found by anyone reading the docs, it is
@@ -95,7 +95,7 @@ naming what it found; it is in the gate the moment it is saved.
   and nothing noticed -- a clean build can't observe a stale `.o`, so
   neither could CI. In `preflight.sh` and CI.
 - **`check_components.py`** -- refuses a program directory the build
-  would misread (docs/tree-design.md, stages 3 and 4). A program of
+  would misread (docs/design/tree-design.md, stages 3 and 4). A program of
   several files is `userland/apps/<class>/<name>/`,
   `userland/services/<name>/` or `userland/utils/<name>/` with a
   `component.mk`, which the Makefile `include`s -- so a mistake is not a
@@ -119,7 +119,7 @@ naming what it found; it is in the gate the moment it is saved.
   (`tools/build/check_lib_layers.py`) cannot see; shown red on a
   `media/upixel.h` including `ui/ugfx.h`.
 - **`check_layout.py`** -- verifies `disk.img`'s directory structure
-  matches `docs/filesystem-layout.md`'s table, which is the source of
+  matches `docs/reference/filesystem-layout.md`'s table, which is the source of
   truth for where things live on the OS's own filesystem. Runs in
   `preflight.sh` and CI. Fails in both directions (an undocumented
   directory on the image, or a documented-as-present one missing), and
@@ -147,11 +147,11 @@ naming what it found; it is in the gate the moment it is saved.
   on that warning**, and treat a test that still works after a file
   moved as evidence it is testing the old copy.
 - **`check_layout.py`** -- see CLAUDE.md's `docs/` section: verifies the built
-  image's directories against `docs/filesystem-layout.md`, and warns
+  image's directories against `docs/reference/filesystem-layout.md`, and warns
   about orphaned seeded files -- including a staged `/usr/share/ui/*.ui`
   with no `.ui` left under `userland/`. Runs in `preflight.sh` and CI.
 - **`check_optional_components.py`** -- the optional components in
-  `data/components/` (`docs/software-design.md`): each file well-formed
+  `data/components/` (`docs/design/software-design.md`): each file well-formed
   with no hand-written `Size=`, no path in two components (a LONGER path
   carves a file out of another's directory), every `Needs=` real and one
   level deep, and the GPL switch complete -- every program built from a
@@ -279,7 +279,7 @@ naming what it found; it is in the gate the moment it is saved.
   `ugfx_draw_char(.., x, ..)` with anything but a character literal,
   `ugfx_cp_advance()` / `ugfx_draw_cp()` / `ugfx_kern()` given a
   subscript (`s[i]`), and `ugfx_text_width_n(x, 1)`. Strings are UTF-8
-  (`docs/utf8-design.md`), so such a loop draws `é` as `Ã©`, and it
+  (`docs/design/utf8-design.md`), so such a loop draws `é` as `Ã©`, and it
   compiles and looks right on every ASCII string anyone tests with --
   the reason it is a ratchet rather than a review note. Step with
   `ugfx_text_decode()` instead. Waiver `text-loop-ok: <reason>`, whose

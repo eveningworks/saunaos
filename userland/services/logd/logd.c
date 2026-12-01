@@ -70,7 +70,7 @@
 // outlive the process. On the bare-metal ASUS, two boots that ended in
 // an unclean reset came back 0 bytes with no header before this and
 // 44 KiB each after -- and the first thing that log revealed was the
-// deterministic reset it had been hiding (docs/bugs.md).
+// deterministic reset it had been hiding (docs/roadmap/bugs.md).
 #define SYNC_POLLS 1
 #define KEEP_DEFAULT 10
 

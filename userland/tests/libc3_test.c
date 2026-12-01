@@ -1,5 +1,5 @@
 // Stage 3 of the C library: strtol, realloc, qsort/bsearch, ctype,
-// setjmp, dirent, errno-as-an-lvalue (docs/libc-design.md).
+// setjmp, dirent, errno-as-an-lvalue (docs/design/libc-design.md).
 //
 // THE CHECKS THAT ARE HARD TO FAKE:
 //

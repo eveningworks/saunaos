@@ -34,7 +34,7 @@
   each process runs as (its effective uid, named from `/etc/passwd`; a
   uid with no name, or a name too long for the column, prints as the
   number). The desktop, its apps and the shells are `user`; services
-  are `root` (`docs/users-design.md`).
+  are `root` (`docs/design/users-design.md`).
 - `-h`, `--help` -- the options.
 
 ## Description

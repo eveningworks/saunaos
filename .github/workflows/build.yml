@@ -104,7 +104,7 @@ jobs:
         run: python3 tools/checks/check_deps.py -v
 
       # Structural, not behavioural: does the seeded image's directory
-      # layout still match docs/filesystem-layout.md? Cheap (no boot),
+      # layout still match docs/reference/filesystem-layout.md? Cheap (no boot),
       # and it catches a directory added without being documented --
       # the kind of drift that is invisible until someone relies on the
       # doc being true.
@@ -147,7 +147,7 @@ jobs:
       # "block: virtio-blk active" lines, and the suite reported the
       # skip count of an ATA boot), so it changed nothing while adding
       # a second image and a second job. Diagnosing why belongs with
-      # the driver, not in CI. See docs/bugs.md.
+      # the driver, not in CI. See docs/roadmap/bugs.md.
       #
       # `sync` above stays: `make iso` hands grub-mkrescue a ~750 MB
       # image and the guest boots while those pages are still being

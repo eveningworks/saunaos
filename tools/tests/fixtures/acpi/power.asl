@@ -1,6 +1,6 @@
 /*
  * A battery, an AC adapter, a lid, a thermal zone and two wake devices for
- * QEMU, which emulates none of them (docs/aml-design.md, stage 4e).
+ * QEMU, which emulates none of them (docs/design/aml-design.md, stage 4e).
  * Compiled with iasl by the tests that use it (power_test, thermal_test)
  * and appended to QEMU's tables with `vm.py --acpi-table`.
  *

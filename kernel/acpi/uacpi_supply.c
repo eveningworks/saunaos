@@ -1,4 +1,4 @@
-// Batteries, the AC adapter and the lid, through uACPI (docs/aml-design.md,
+// Batteries, the AC adapter and the lid, through uACPI (docs/design/aml-design.md,
 // stage 4e): Linux's battery.c, ac.c and button.c in one file, as facts
 // QUERY_POWER/QUERY_POWER_SUPPLY hand to ring 3.
 //

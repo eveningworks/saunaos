@@ -278,7 +278,7 @@ static void draw_centred(int x, int y, int w, const char *s, uint32_t fg, uint32
 // arrangement the Start menu was rewritten out of, measured at 60 ms a
 // move on a 1280x720 TCG guest -- because its `<`/`>` hover was derived
 // from the live pointer inside the draw and nothing tracked it. This is
-// the three steps docs/roadmap.md asked for.
+// the three steps docs/roadmap/roadmap.md asked for.
 int calendar_hover_at(int mx, int my) {
     if (!calendar_open) return 0;
     struct calendar_geom g;

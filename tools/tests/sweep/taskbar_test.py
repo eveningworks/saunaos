@@ -6,7 +6,7 @@ WHAT THIS IS
 ------------
 The reported bug was a screenshot of thirteen windows with the last
 taskbar button clipped by the right edge and running under the clock
-(docs/bugs.md, fixed). The strip's layout is one function now --
+(docs/roadmap/bugs.md, fixed). The strip's layout is one function now --
 `taskbar_layout()` in userland/apps/system/toywm/wm_taskbar.c -- and this drives it past
 every threshold it has: natural width, shrink-to-fit, the floor, and
 grouping by application.
@@ -115,7 +115,7 @@ def screen_w(dbg):
     """The live screen width -- `gui state` knows it.
 
     NOT a hardcoded 1280. Two tools in this suite assume that resolution
-    and are the reason the default cannot be changed (docs/roadmap.md);
+    and are the reason the default cannot be changed (docs/roadmap/roadmap.md);
     there is no need for a third when the WM will just say.
     """
     return dbg.state()["screen"]["w"]
@@ -232,7 +232,7 @@ def run(dbg, qmp, res, pixels):
             # "it raised something".
             # `gui state`, not `gui windows`: with this many windows open
             # the full list exceeds WIN_DEBUG_REPLY_MAX and comes back
-            # truncated (docs/bugs.md). `front_pid` is the one fact
+            # truncated (docs/roadmap/bugs.md). `front_pid` is the one fact
             # needed and it is one number.
             before = dbg.state()["front_pid"]
             dbg.click(menu["x"] + menu["w"] // 2, rows[0]["cy"])

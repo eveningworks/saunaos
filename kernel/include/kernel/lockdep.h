@@ -1,7 +1,7 @@
 #ifndef KERNEL_LOCKDEP_H
 #define KERNEL_LOCKDEP_H
 
-// Lock-order checking, Linux's lockdep in miniature (docs/lockdep-design.md):
+// Lock-order checking, Linux's lockdep in miniature (docs/design/lockdep-design.md):
 // every spinlock and kmutex belongs to a CLASS, the order classes are
 // taken in is learned as a graph, and the first acquisition that closes a
 // cycle in it -- A then B somewhere, B then A here -- is reported once,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The host's x86_64-saunaos-gcc builds a program that runs on SaunaOS.
 
-docs/cc-design.md, stage 1's exit criterion: `x86_64-saunaos-gcc hello.c -o
+docs/design/cc-design.md, stage 1's exit criterion: `x86_64-saunaos-gcc hello.c -o
 hello`, with NO flags, gives a binary that `spawn`s and prints on a guest.
 The flags the tree passes by hand (Makefile's USERLAND_CFLAGS and its link
 lines) are the cross compiler's DEFAULTS now -- gcc/config/saunaos.h in
@@ -164,7 +164,7 @@ int main(void) {
 }
 """
 
-# No `0` flag on a float conversion: tolibc ignores it (docs/bugs.md), and
+# No `0` flag on a float conversion: tolibc ignores it (docs/roadmap/bugs.md), and
 # this test is about the compiler, not that.
 PROGRAM = r"""
 #include <errno.h>

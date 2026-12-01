@@ -1,4 +1,4 @@
-// Log Viewer's window and menus. The language: docs/ui-files-design.md.
+// Log Viewer's window and menus. The language: docs/design/ui-files-design.md.
 // Read when the program starts -- edit this on the disk
 // (/usr/share/ui/logview.ui) and reopen it. Which rows are ticked or
 // greyed, the counts in the Show segments and the labels of Only this,

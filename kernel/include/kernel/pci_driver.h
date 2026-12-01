@@ -84,7 +84,7 @@ const char *pci_device_declined(int index, const char **why);
 // --- handing a device back ---------------------------------------------
 //
 // The kernel LETTING GO of a device, so a ring-3 driver can take it
-// (docs/umdf-design.md stage 2). vfio-pci's unbind, without the sysfs.
+// (docs/design/umdf-design.md stage 2). vfio-pci's unbind, without the sysfs.
 //
 // A DRIVER WITHOUT remove() CAN NEVER LET GO, and that is the only gate
 // on the whole mechanism: this kernel has no uid to check, so a driver

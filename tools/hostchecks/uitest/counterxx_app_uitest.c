@@ -1,6 +1,6 @@
 // uitest-app: userland/libs/uixx/examples/counter
 //
-// The C++ layer (docs/uixx-design.md) end to end on the host: Counter
+// The C++ layer (docs/design/uixx-design.md) end to end on the host: Counter
 // rewritten over uixx/app.hpp, its real main(), headless. Each check is a
 // round trip on the window's pixels, so the C++ objects are proven to have
 // reached the C toolkit and back: an id that never reached a button, a

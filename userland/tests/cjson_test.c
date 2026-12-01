@@ -1,5 +1,5 @@
 // STAGE 6 OF THE C LIBRARY: a program nobody working on this repo wrote
-// (docs/libc-design.md).
+// (docs/design/libc-design.md).
 //
 // THIS FILE IS OURS; cJSON IS NOT. userland/third_party/cjson/upstream/ is upstream's
 // source, byte for byte -- and that is the entire point. Every other

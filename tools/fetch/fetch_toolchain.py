@@ -3,7 +3,7 @@
 
 WHY THIS IS FETCHED AND NOT VENDORED
 ------------------------------------
-The x86_64-saunaos cross toolchain (docs/cc-design.md, stage 1) is GCC
+The x86_64-saunaos cross toolchain (docs/design/cc-design.md, stage 1) is GCC
 and binutils with a few lines of target definition on top. The sources
 are ~136 MB compressed and millions of lines; they do not go in the
 repository. What does is OUR part: `toolchain/patches/<pkg>/*.patch`.

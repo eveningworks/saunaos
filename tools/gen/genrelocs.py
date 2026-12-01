@@ -32,7 +32,7 @@ ENTRY FORMAT
     Makefile passes -mcmodel=kernel, which makes every absolute
     reference a 32-bit sign-extended immediate and therefore pins the
     kernel's base to the low 2GiB regardless. A higher-half kernel is a
-    different and much larger change; see docs/roadmap.md.
+    different and much larger change; see docs/roadmap/roadmap.md.
 
 THE CHECK THAT MATTERS
     --verify re-extracts the relocations from the FINAL image and

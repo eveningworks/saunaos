@@ -54,13 +54,13 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   build.conf value by value, every comment kept, after a confirmation,
   and removes the local file. Every save is parsed by `build_conf.py`
   before it lands. Enter on `cmdline` opens a checklist of
-  `docs/boot-flags.md`'s words; the Drivers group runs `gen_modalias.py`'s
+  `docs/reference/boot-flags.md`'s words; the Drivers group runs `gen_modalias.py`'s
   export check on each built object, so it says which can be a module and
   refuses one that cannot; the Profiles group loads `configs/<name>.conf`
   into the session, and `w` writes the changes as a new one. Checked by
   `tools/hostchecks/menuconfig_hostcheck.py`.
 - **`build_native_toolchain.sh`** -- builds GCC and binutils that RUN
-  ON SaunaOS (`make native-toolchain`; `docs/cc-design.md`, stage 3): a
+  ON SaunaOS (`make native-toolchain`; `docs/design/cc-design.md`, stage 3): a
   Canadian cross, build = this host, host = target = `x86_64-saunaos`,
   compiled by the cross toolchain (`make toolchain`) against the SDK.
   GMP, MPFR and MPC (static, `--disable-assembly`), binutils and GCC's
@@ -82,7 +82,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `--disable-fixincludes` (no `alarm()`), `-DCODY_NETWORKING=0` (no
   `getaddrinfo()`), and gcc/configure's two no-PIE probes answered "no"
   (`-fno-PIE` cannot link above 4 GiB; `-pie` makes an `ET_DYN`).
-- **`build_scummvm.sh`** -- ScummVM for the machine (`docs/sdl-design.md`,
+- **`build_scummvm.sh`** -- ScummVM for the machine (`docs/design/sdl-design.md`,
   stage 4): zlib, libogg and libvorbis built static into a private prefix,
   then ScummVM's own `configure` (`--host=x86_64-saunaos --backend=sdl`,
   four engines, every optional library it does not need disabled BY NAME
@@ -96,7 +96,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   cross toolchain's stamp, so a second run is a no-op. `--keep` keeps the
   build tree (`toolchain/build-scummvm/`, with `build.log`).
 - **`build_native_make.sh`** -- GNU make 4.4.1 for the machine
-  (`docs/cc-design.md`, stage 4), cross-built by the same cross
+  (`docs/design/cc-design.md`, stage 4), cross-built by the same cross
   toolchain into the SAME staged tree, `toolchain/native/usr/bin/make`,
   with its licence beside the compiler's; `make native-toolchain` runs
   it after `build_native_toolchain.sh`, whose rebuild deletes the tree
@@ -113,7 +113,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   stamp makes a second run a no-op. About 5.5 minutes on the 16-thread
   dev host.
 - **`build_toolchain.sh`** -- builds the `x86_64-saunaos` cross
-  toolchain (`make toolchain`; `docs/cc-design.md`, stages 1 and 2): GCC
+  toolchain (`make toolchain`; `docs/design/cc-design.md`, stages 1 and 2): GCC
   (C and C++, with a static libstdc++ and the POSIX thread model) and
   binutils from the pinned tarballs, `toolchain/patches/<pkg>/*.patch`
   applied in name order, into `toolchain/local/` -- **OUTSIDE `build/`**,
@@ -130,17 +130,17 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   toolchain TOOLCHAIN=../other/toolchain/local`) is used, never built.
   GMP/MPFR/MPC are the host's. libstdc++ installs into the PREFIX
   (`toolchain/local/x86_64-saunaos/{lib,include/c++}`), never the sysroot,
-  which `make sdk` replaces whole. Timing and size: `docs/cc-design.md`,
+  which `make sdk` replaces whole. Timing and size: `docs/design/cc-design.md`,
   stage 2; the build tree is deleted once installed, the log
   (`toolchain/build/build.log`) kept -- and a FAILED build keeps the tree,
   so `make -C toolchain/build/gcc all-target-libstdc++-v3` resumes it.
 - **`stage_sdk.py`** -- stages the SDK into `build/sysroot` (`make sdk`,
   part of `make all`): the C library's headers, `rt/sys.h`, the toolkit's
   headers, the kernel headers those reach, the static archives, the runtime
-  objects and the linker scripts (`docs/filesystem-layout.md`'s `/usr/include`
+  objects and the linker scripts (`docs/reference/filesystem-layout.md`'s `/usr/include`
   and `/usr/lib` rows say where each lands). ONE TREE, TWO USES: the seed step
   copies it to the disk, and it is the host cross compiler's sysroot
-  (`docs/cc-design.md`). **Which kernel headers ship is the compiler's `-M`
+  (`docs/design/cc-design.md`). **Which kernel headers ship is the compiler's `-M`
   closure, not a list**, and they go FLAT into `/usr/include/saunaos/`, searched
   after `/usr/include` -- the tree's `-I` order, which matters because
   `string.h` and `errno.h` exist on both sides; it refuses the day two of
@@ -163,7 +163,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   corrupt (`--leak`, `--free-referenced`, `--bad-link-count`,
   `--smash-superblock`, `--stage-journal[-torn]` -- known damage for
   fsck/backup/journal-replay testing, same reasoning as
-  tfs2_writer's). Spec: `docs/tfs3-spec.md`; the kernel backend
+  tfs2_writer's). Spec: `docs/design/tfs3-spec.md`; the kernel backend
   (`kernel/fs/tfs3.c`) is kept in lockstep for v1/v2. **It does not
   read or write v3**, the kernel's lazy, volume-sized format (2026-10-20):
   a v3 volume is REFUSED BY NAME, never reported as "not TFS3", because
@@ -273,7 +273,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   writes the legacy table, which needs no BIOS boot partition
   (`core.img` goes in the pre-partition gap) and so gets two. **There is
   no `--flat` any more**: the kernel refuses a whole-disk volume
-  (`docs/rootfs-design.md`), so this tool has no way to write one, and
+  (`docs/design/rootfs-design.md`), so this tool has no way to write one, and
   even the live ISO's RAM image carries a table. An image that already
   IS flat is still seeded -- a host tool may legitimately want files in
   one -- with a loud warning that the kernel will not mount it. `--layout`

@@ -194,7 +194,7 @@ void klog_set_console_level(int level) {
 
 int klog_console_level(void) { return g_console_level; }
 
-// `loglevel=<0-7>` on the GRUB line (docs/boot-flags.md). Takes the
+// `loglevel=<0-7>` on the GRUB line (docs/reference/boot-flags.md). Takes the
 // string rather than calling multiboot_cmdline() itself, so this file
 // keeps depending on nothing above it.
 void klog_apply_cmdline(const char *cmdline) {

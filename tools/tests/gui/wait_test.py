@@ -2,7 +2,7 @@
 """`gui wait` / `gui waited` and `gui sync TITLE`: conditions the window manager decides.
 
 WHY THIS EXISTS. Most of the GUI suite's flakes were a test waiting on the wrong thing -- a window polled for
-with the host's clock, a widget read before its client reported it (docs/gui-test-sync-design.md). These
+with the host's clock, a widget read before its client reported it (docs/design/gui-test-sync-design.md). These
 commands let the window manager decide instead: `gui wait` answers a ticket at once (a `gui` command cannot
 block -- one kernel slot, about two seconds), the WM evaluates the condition every frame and on every
 `gui waited`, and a `--pid` that exits ends the wait at once.

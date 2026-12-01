@@ -20,7 +20,7 @@
 
 enum { ID_OPTIONS = 1 };
 
-// Real kernel words (docs/boot-flags.md), so the demo shows what the
+// Real kernel words (docs/reference/boot-flags.md), so the demo shows what the
 // widget was drawn for; nothing in the widget knows them.
 static struct uui_optlist_item g_opts[] = {
     { .name = "video",     .has_value = 1, .hint = "<W>x<H>",

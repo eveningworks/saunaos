@@ -5,7 +5,7 @@
 // (the 66 and 67 prefixes, SIB), FS and GS, and its 0F instructions --
 // and 32-bit SEGMENTS (the D and B bits), for the Watcom Win386 programs
 // whose 32-bit flat code runs in selectors DPMI made (dpmi16.c).
-// docs/w16-design.md says why it is emulated rather than run natively.
+// docs/design/w16-design.md says why it is emulated rather than run natively.
 //
 // THE PROGRAM IS UNTRUSTED. A segment register holds a SELECTOR into
 // w16's own table (struct cpu16_desc), never a host address, and every
@@ -107,7 +107,7 @@ typedef int (*cpu16_io_fn)(struct cpu16 *c, uint16_t port, unsigned size, int ou
 
 // A general register: `e` the 386's 32 bits (EAX), `w` its low word (AX), which a 16-bit write --
 // the API side's included -- replaces alone, keeping the high word, as a 386 does. One 32-bit slot
-// per register, so translated code (docs/w16-jit-design.md) reads EAX as one load. Little-endian:
+// per register, so translated code (docs/design/w16-jit-design.md) reads EAX as one load. Little-endian:
 // `w` IS the low half.
 union cpu16_gpr {
     uint32_t e;

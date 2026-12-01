@@ -4,7 +4,7 @@
 // `lspci` beside it, rather than a kernel shell builtin. Two reasons
 // that matters here: the same binary answers from the physical shell
 // (through PATH) and from the ring-3 Terminal, and it is the shape
-// docs/init-design.md's stage 5 wants every kernel-shell command to end
+// docs/design/init-design.md's stage 5 wants every kernel-shell command to end
 // up in -- so building it kernel-side would have been building
 // something that has to move again.
 //

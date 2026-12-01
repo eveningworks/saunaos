@@ -8,7 +8,7 @@
 // says which widget it actually hit.
 //
 // It moved out of the kernel in Milestone 41's stage 0
-// (docs/wm-ring3-design.md). That is the point of the port rather than
+// (docs/design/wm-ring3-design.md). That is the point of the port rather than
 // a side effect: this app is the test target for a widget set, and the
 // widget set that survives the milestone is `userland/libs/ui/`. Testing
 // apps/ui/ with it was testing the copy that is going away.
@@ -392,7 +392,7 @@ static void on_open(struct uapp *a) {
     // absent, on the grounds that a tab stop with no keyboard behaviour
     // is a stop that does nothing -- which was true of them and is the
     // reason a keyboard-only user could not toggle a checkbox at all.
-    // They have Space and the arrow keys now (docs/bugs.md, fixed), so
+    // They have Space and the arrow keys now (docs/roadmap/bugs.md, fixed), so
     // they belong in the ring like every other control.
     //
     // These three carry their FULL ops tables rather than a `_focus_ops`

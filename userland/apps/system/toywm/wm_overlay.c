@@ -340,7 +340,7 @@ void wm_overlay_reset(void) {
 // at the new anchor and the pixels at the old one stay on screen --
 // measured on the laptop as a 46 px jump (one tray item) and a 1 px one
 // (a clock digit), which is the tray panel's leftover band in
-// docs/bugs.md.
+// docs/roadmap/bugs.md.
 //
 // Called from the poll phase, BEFORE the frame's clip is derived, so
 // the repair lands on the same frame rather than the next one.

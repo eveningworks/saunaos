@@ -8,7 +8,7 @@
 // it. The per-process state (the pending mask, the ignore mask, the
 // group) lives in the process table and is reached through
 // api/scheduler.h; the numbers ring 3 passes are abi/signal_abi.h. The
-// staged plan is docs/signals-design.md.
+// staged plan is docs/design/signals-design.md.
 //
 // THE ONE IDEA HERE: SENDING AND ACTING ARE DIFFERENT MOMENTS.
 //

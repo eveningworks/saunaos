@@ -1,4 +1,4 @@
-# docs/tree-design.md, stage 4: services, utilities, the window manager, the sound plugins, w16.
+# docs/design/tree-design.md, stage 4: services, utilities, the window manager, the sound plugins, w16.
 # userland/bin/ is no SOURCE directory any more; every program still installs to /bin/<name>.
 # Rows name each file: a bare `bin` or `wm` is also the INSTALLED /bin and /bin/wm.
 # ~FROM is rewritten but not moved: build paths (.o, .elf) and paths relative to userland/.

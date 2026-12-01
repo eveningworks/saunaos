@@ -9,7 +9,7 @@
 // context_menu.c: shares the window manager's state through
 // wm_internal.h rather than being an independently-reasoned-about
 // module (see wm.c's top comment). Preliminary support, by explicit
-// request -- see docs/roadmap.md for what's deliberately NOT here yet:
+// request -- see docs/roadmap/roadmap.md for what's deliberately NOT here yet:
 // real wallpaper images (blocked on the not-yet-built image decoder --
 // this fills a plain color instead) and per-icon context menus (right-
 // clicking the desktop shows a quick-launch menu regardless of whether

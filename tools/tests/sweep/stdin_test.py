@@ -197,7 +197,7 @@ def main():
     # every `/` in this tool arrived as `-` until this line existed, and
     # the substring assertions passed anyway. `kbd=us` on the GRUB line
     # does the same thing for an ISO nobody can type at
-    # (docs/boot-flags.md); over a live console this is the cheap way.
+    # (docs/reference/boot-flags.md); over a live console this is the cheap way.
     # It PERSISTS to /etc, which is fine for the throwaway image this
     # tool already deletes a service descriptor from.
     dbg.send("sh keyboard us")
@@ -231,7 +231,7 @@ def main():
           f"state {tosh[0][2]}" if tosh else "no tosh row")
 
     print("a typed line reaches it")
-    # THE FIRST LINE AFTER A CONSOLE HANDOVER IS LOST (docs/bugs.md), so
+    # THE FIRST LINE AFTER A CONSOLE HANDOVER IS LOST (docs/roadmap/bugs.md), so
     # one is spent here and after Ctrl-D -- the spawn line this tool used
     # to type absorbed it unseen.
     spend_first_line(flow)

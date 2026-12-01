@@ -1,4 +1,4 @@
-// See ui/uui_builder.h; the language and every type in docs/ui-files-design.md.
+// See ui/uui_builder.h; the language and every type in docs/design/ui-files-design.md.
 //
 // ONE TABLE OF TYPES, below: a type is its word, its ops table, the size
 // of its struct, a function reading its own attributes and, when Tab

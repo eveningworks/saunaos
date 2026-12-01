@@ -1,7 +1,7 @@
 // See ubootwords.h.
 #include "base/ubootwords.h"
 #include <string.h>
-#include "bootwords.h"   // build/gen, from docs/boot-flags.md
+#include "bootwords.h"   // build/gen, from docs/reference/boot-flags.md
 
 #define NWORDS ((int)(sizeof UBOOTWORDS / sizeof UBOOTWORDS[0]))
 

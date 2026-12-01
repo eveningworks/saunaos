@@ -349,7 +349,7 @@ void shm_process_gone(uint64_t pml4) {
     // server has to notice the client is gone. It never does. The next
     // process to reuse that pid then unlinks a name it cannot free and
     // creates a SECOND object behind it, the server keeps mixing the
-    // first, and the new client's ring is read by nobody (docs/bugs.md).
+    // first, and the new client's ring is read by nobody (docs/roadmap/bugs.md).
     //
     // The frames still go at the last reference; only the name goes now.
     tlock();

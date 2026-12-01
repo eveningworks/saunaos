@@ -267,7 +267,7 @@ static int tty_fd_write(struct syscall_ctx *c, struct open_file *f,
 // wake site.
 //
 // THREE THINGS THIS DELIBERATELY DOES NOT DO, all of them the TTY
-// milestone's job (docs/roadmap.md):
+// milestone's job (docs/roadmap/roadmap.md):
 //   - No line discipline. Bytes arrive as typed; there is no cooked
 //     mode, no editing and no echo, so the reader echoes what it reads.
 //     That is a program in raw mode, which is what a shell wanting its

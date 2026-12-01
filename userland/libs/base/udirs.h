@@ -24,7 +24,7 @@ enum udir {
 #define UDIRS_CONF "user-dirs.conf"
 
 // THE PERSON'S HOME -- what a path that used to be spelled "/home" means
-// (users stage D1, docs/users-design.md): $HOME when it names a folder
+// (users stage D1, docs/design/users-design.md): $HOME when it names a folder
 // other than root's `/`, else the desktop account's home from
 // /etc/passwd (uusername_desktop()), so a ROOT service acting for the
 // person (a mount) finds the same folder the desktop does;

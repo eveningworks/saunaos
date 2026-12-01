@@ -1,6 +1,6 @@
 // /bin/strace -- run a program and print the syscalls it makes.
 //
-// THE KERNEL RECORDS, THIS DECODES (docs/trace-design.md): the program
+// THE KERNEL RECORDS, THIS DECODES (docs/design/trace-design.md): the program
 // is spawned with SPAWN_TRACE and a ring this process created, the
 // kernel writes an entry and an exit record per syscall into it
 // (abi/trace_abi.h), and base/utrace.h turns them into lines -- FreeBSD's

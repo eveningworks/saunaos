@@ -1216,7 +1216,7 @@ def check_env(dbg, qmp, res):
     res.check("e1. /etc/environment names PATH (the image ships it)",
               any(w.startswith("PATH=") for w in want), f"/etc/environment: {want}")
     # A User= service's HOME, USER, LOGNAME and SHELL come from its
-    # /etc/passwd line instead (docs/users-design.md): the desktop runs as
+    # /etc/passwd line instead (docs/design/users-design.md): the desktop runs as
     # `user`, whose HOME is /home/user.
     login = ("HOME=", "USER=", "LOGNAME=", "SHELL=")
     missing = [w for w in want if w not in got and not w.startswith(login)]
@@ -2026,7 +2026,7 @@ def type_layout(qmp, keys):
 
 
 def check_utf8(dbg, qmp, tmp, res):
-    """UTF-8 in the Terminal (docs/utf8-design.md, step 2): a name stored
+    """UTF-8 in the Terminal (docs/design/utf8-design.md, step 2): a name stored
     as UTF-8 is DRAWN as its letters, TYPED on a real layout, and a key
     past Latin-1 reaches the program as its UTF-8 bytes.
 

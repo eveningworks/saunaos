@@ -19,7 +19,7 @@ source reached, so nothing is copied that nothing includes.
 
 THE HOST BUILD IS ALSO STAGE 1'S ORACLE. The `nsmonkey` it leaves in the
 work directory is the same pinned source, built for Linux;
-docs/browser-design.md's stage 1 diffs its plot output against SaunaOS's.
+docs/design/browser-design.md's stage 1 diffs its plot output against SaunaOS's.
 
 **IT NEVER COPIES `testament.h`.** NetSurf generates it from the build
 host and it records the builder's user name, host name and checkout
@@ -288,7 +288,7 @@ README = """\
 edit it in place**: a change is a patch under
 `userland/third_party/{name}/patches/`, which the tool applies to the
 checkout before every copy; or change the C library, or our front end in
-`userland/third_party/netsurf/glue/`. `docs/browser-design.md` is the plan this
+`userland/third_party/netsurf/glue/`. `docs/design/browser-design.md` is the plan this
 serves.
 
 - **Upstream**: {url}

@@ -275,7 +275,7 @@ void lapic_dispatch_vector(uint8_t vector, uint64_t *regs) {
 
 // --- the LAPIC timer -------------------------------------------------
 //
-// A per-core tick, and the reason this file is part of docs/smp-design.md
+// A per-core tick, and the reason this file is part of docs/design/smp-design.md
 // rather than only of the MSI work: the PIT delivers one interrupt for
 // the whole machine, so an application processor started in stage 3
 // would have nothing to preempt it with.

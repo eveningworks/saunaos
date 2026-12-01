@@ -1,4 +1,4 @@
-// TLB shootdown (tlb.h; docs/smp-design.md, stage 6). Each target has a
+// TLB shootdown (tlb.h; docs/design/smp-design.md, stage 6). Each target has a
 // mailbox in its struct cpu -- the request, a sequence number, and the
 // number it last answered -- as smp_call()'s does; the kernel lock is
 // the one-sender rule, so no lock of its own.

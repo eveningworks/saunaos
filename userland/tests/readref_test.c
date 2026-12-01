@@ -16,7 +16,7 @@
 // cached read takes microseconds and the close lands after it. Wrong
 // with interrupts off in syscalls too, wherever the read waits for the
 // disk or a lock. Red with the read held open by hand
-// (docs/roadmap-details.md, "Interruptible syscalls").
+// (docs/roadmap/roadmap-details.md, "Interruptible syscalls").
 //
 // It must be SPAWNED, not `run` -- it runs a thread.
 #include <stdint.h>

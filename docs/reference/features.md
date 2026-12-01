@@ -1,0 +1,989 @@
+# What SaunaOS does
+
+The long version of [README.md](../../README.md)'s summary: what is built,
+how it works, and where the interesting decisions were. Ordered by
+layer, from the machine upwards.
+
+**Why this is not in the README.** It grew to a point where a first-time
+reader met three screens of feature bullets before reaching `make run`.
+The README keeps the pitch and the quick start; this file keeps the
+depth. `docs/decisions.md` answers "why this way and not the obvious
+way" for anything here, and `docs/roadmap/roadmap.md` says what is not built.
+
+---
+
+**Boot and hardware.** Multiboot2 via GRUB2, BIOS/CSM or UEFI (GRUB's EFI
+build at `EFI/BOOT/BOOTX64.EFI` on every boot medium and install, MBR
+included; Secure Boot off), with the 32→64-bit long-mode transition done
+by hand. Linear RGB framebuffer falling back
+to 80×25 VGA text. PS/2 keyboard and mouse sharing the 8042 through one
+dispatcher, with keyboard layouts as *data files* generated from Linux's
+own XKB data: 25 European layouts (`tools/gen/gen_kbs.py`'s `LAYOUTS`,
+Estonian, Latvian, Polish and Romanian among them), four levels
+with Shift+AltGr, and dead keys composed in the kernel behind every
+keyboard driver, Windows-style. Text is UTF-8 everywhere a person types
+or reads it: the GUI decodes every string (a stray Latin-1 byte draws
+as its letter), a typed key is a codepoint and reaches a terminal as
+its UTF-8, the Terminal's cells and the shell's line editor step by
+character, and the kernel console decodes UTF-8 onto its Latin-1 font
+(`?` past it). On disk too: FAT32, exFAT and SMB names
+cross as UTF-16 both ways. PIT, CMOS RTC, PC speaker, MBR/GPT partition parsing.
+The installed `grub.cfg` is edited from inside the OS by `bootcfg`
+(grubby's shape, plus a visudo-style `edit`), checked before it is saved
+-- unknown boot words, unclosed braces, a missing kernel -- with the old
+file kept as `grub.cfg.bak`; `bootcfg try` boots a change ONCE through
+GRUB's own `next_entry`, so a bad word costs one power-cycle. The same
+model is in a window twice: the Boot Manager (each entry's words as a
+checklist, the file as checked text) and System Settings > System > Boot
+menu for the default, the timeout and the next restart.
+On a display SaunaOS cannot set itself -- a VESA framebuffer, such as an
+NVIDIA card on a BIOS boot -- the **screen size GRUB sets is chosen from
+System Settings** (Display > Screen, "Restart to try") or `bootcfg
+resolution`: the size is booted ONCE, a "Keep this resolution?" countdown
+asks, and no answer restarts on the old size; a size the firmware refuses
+is remembered and marked "not offered". On a UEFI boot GRUB sets it through
+the card's GOP, so the monitor's native size (2560x1440 for an RTX's
+monitor) is on offer where the VESA list stopped short.
+
+Four block drivers behind one `block_device` registry the filesystems
+never look through: legacy IDE with Bus-Master DMA and a PIO fallback,
+**AHCI** off a mapped BAR5 with a per-page PRDT and interrupt-driven
+completion, virtio-blk, and a RAM device — which is what a live boot
+mounts, with no special case anywhere above it. The **virtio** stack
+underneath is PCI
+capability walking and 64-bit BAR decoding under a shared modern
+transport — `virtio-blk` as the preferred disk (~**10× ATA's write
+throughput under KVM**, because a virtqueue is shared memory with one
+doorbell where ATA is dense with port I/O and every one of those is a VM
+exit), `virtio-rng` feeding the entropy pool, **`virtio-gpu` as a real
+display driver** (resource, scanout, transfer-and-flush, its own cursor
+queue, and it programs the mode itself so `video=1920x1080` is honoured
+rather than left to GRUB), **`virtio-input`**, and **`virtio-balloon`
+free page reporting**, which hands memory SaunaOS has freed back to the
+host so a VM costs what it is using -- shown as `Returned to host` in Task
+Manager and `meminfo` -- with the guest's own memory numbers on the stats
+queue for the host's `guest-stats`, and the host's size requests (QMP
+`balloon`) met by lending it memory -- given back under pressure, before
+anything is killed, when the host allows it (`deflate-on-oom`). One transport, so the
+next device is a driver rather than a bring-up project. On real
+hardware, **an Intel display driver** for a laptop's Broadwell GPU. It
+reads the panel's **EDID** over the DisplayPort AUX channel and
+**re-programs the native mode itself** — the pipe cycle, the port clock
+and DP link training — rather than inheriting whatever the firmware lit;
+smaller modes are placed by the panel fitter under a `system.scaling`
+setting, and the resolution can be changed at runtime. It puts the
+pointer on the cursor plane, **page-flips across three scanouts** so a
+present never waits, and drives the backlight — `system.brightness`,
+with a slider in the tray.
+
+Keyboards, mice and tablets from PS/2, virtio and USB all feed one
+**input core** whose canonical event is evdev-shaped. Its diagnostic
+(`kernel.kbdtap`, off by default) is what `kbd` prints as all four
+encodings of one keypress — scancode, keycode, character, modifiers —
+which is how a key that works on one keyboard and not another stops
+being a mystery.
+
+**USB**, because nothing built since roughly Skylake has a PS/2 port and
+QEMU is the only reason that has not bitten yet. An **xHCI** driver —
+command ring, event ring, doorbells, per-device contexts — with
+enumeration on top and a **HID boot-protocol keyboard and mouse** that
+register with the same input core, so they need no layout table of their
+own. A **composite device binds every boot interface** (a wireless
+receiver is a keyboard and a mouse on one plug), **USB2 hubs** work
+(route strings, per-port power and reset, TT fields for a low-speed
+mouse behind a high-speed hub), and **hot-plug** does too. Interrupt-
+driven on an **MSI-X vector** where the controller offers one and on
+legacy INTx where it does not, with an always-on polled backup either
+way — a BIOS-reported INTx line can be plausible and dead. Two more
+device classes ride on it: **USB Ethernet** (CDC ECM by class, plus an
+RTL8153 vendor driver, because that adapter's ECM configuration does not
+receive), **USB Audio** (UAC1 and UAC2, on an isochronous endpoint)
+and **USB sticks** (bulk-only transport, as every stick speaks). A stick
+is mounted at `/media/<label>` as it arrives; the tray's USB item opens
+itself to show it, with Open and Eject -- a stick with several volumes
+is one row with its volumes under it, each with its own Open -- and the
+File Manager lists it under Removable with an Eject button of its own.
+Pulling one out WITHOUT ejecting loses nothing a finished copy put on
+it -- a file is on the stick once the program writing it has closed
+it, any other change before its call returns -- and the desktop says
+plainly when that happened.
+`/bin/lsusb` names what is attached, from the ID database and the
+device's own string descriptors under `-v`.
+Every xHCI controller is driven, each its own bus -- a desktop board
+commonly has one in the CPU and one in the chipset, and their ports all
+work. xHCI only, deliberately: UHCI and OHCI are a quarter of the code and run
+on nothing made this decade. `make run USB=xhci+mouse` reaches it —
+attaching a USB keyboard takes the keyboard *away* from PS/2, which is
+what makes its test suite self-controlling.
+
+**Networking, and the stack is in the kernel.** A `net_device` class
+with five drivers behind it — Intel `e1000`, Realtek RTL8111/8168 and
+RTL8101/8102, virtio-net, and two USB adapters — and above them ARP,
+IPv4, ICMP, UDP and client-side TCP. A socket is an ordinary file
+descriptor: a process opens it, reads and writes it, and a spawn can
+hand one to a child, which is what makes `inetd`'s handler an ordinary
+filter reading fd 0 and writing fd 1. The receive path is split across
+an interrupt, and a blocking receive parks on a channel with a deadline
+on the socket rather than a timer per wait.
+
+**Nothing invents an address.** A card comes up unconfigured and
+`/bin/netd` runs at boot to give it one: DHCP with real lease *renewal*
+rather than a fresh request each time, falling back to link-local when
+no server answers. Naming is a file, and an interface is named by what
+the card is rather than by where it is plugged in. `ntpd` sets the
+clock from a server; `SYS_SETTIME` takes nanoseconds so a sync does not
+land a second late.
+
+The programs on top: `ping`, `host`, `wget` (HTTP only — there is no
+TLS, and a URL naming `https` is refused by name rather than attempted),
+`netctl`, `httpd` serving this machine's own filesystem to a browser,
+and `netlog`, which says what this machine has connected to and which
+program opened it. **`telnetd` and `tftpd` ship disabled**, because
+neither authenticates and there is no privilege model here to
+authenticate against; `service enable telnetd` turns one on, and
+`tools/dev/remote.py` uses the pair to drive a bare-metal machine — commands,
+file transfer, and replacing the kernel on its own boot partition.
+
+**ACPI: the tables, and an interpreter behind a boot word.** The RSDP comes from the
+multiboot2 tag (with a BIOS-area scan behind it), the RSDT or XSDT is
+walked and every table checksummed, and the FADT and MADT are decoded —
+so **the machine powers off through its own firmware's numbers**: the
+sleep type from the DSDT's `_S5_` object, the port from its own FADT,
+which is what makes shutdown work on VirtualBox and real hardware
+instead of only under QEMU, where the old hardcoded `outw(0x604,
+0x2000)` was accidentally correct. `reboot` tries the FADT's reset
+register before the 8042 pulse. **The screen turns off after 10 idle minutes** (Display > Screen > Turn off the
+screen after): an Intel laptop panel powers down, other hardware drops
+the backlight, nothing is saved, and any key brings it back in about a
+quarter of a second; `display off|on|status` does it from a shell.
+**Shutting down shows what is
+happening** -- the boot's logo with "Stopping services... netd (7 of 14)",
+then "Saving files..." and "Powering off...", in place of the console's
+log and prompt; Esc shows the log. **The power button shuts the machine
+down** (except on a legacy-boot laptop with an embedded controller, which
+needs AML first): the kernel enters ACPI mode at boot, takes PM1's fixed
+power-button event on the SCI and sends init `SIGPWR`, and power-off
+hands ACPI mode back to firmware that booted without it, so S5 takes the
+firmware's own path. Both power ladders have a halt at the
+bottom, and each rung logs which one ran — the machine stops either way,
+so the log is the only thing that can tell you. The sleep type comes
+from a byte scan of `_S5_`: a `Name` holding a `Package` of constants
+is data with a fixed grammar, and the scan refuses any shape it does
+not recognise rather than guessing. **The firmware's AML can be run**
+by uACPI, vendored into the kernel, on by default (`acpi=noaml` turns it off): it
+loads the namespace and runs its `_STA`/`_INI` methods, serves the
+embedded controller (its address space and its `_Qxx` events: the lid
+and brightness keys on the ASUS), takes the power button as its fixed
+event, and powers off after the firmware's `_PTS(5)`, the old path kept
+as the fallback, and reads the BATTERIES, the AC ADAPTER and the LID --
+their charge, energy, design and cycles as kernel facts, re-read on the
+firmware's Notify and every 30 s, the machine shutting itself down
+cleanly at 3% on battery -- and the THERMAL ZONES: each read on its
+Notify and every 5 s, a clean shutdown at its critical trip, and passive
+cooling that caps every core's frequency (turbo off) by the ACPI formula
+while a zone is over its passive trip; the CPU's own sensors (coretemp)
+beside them; every `_PRW` device listed (`acpi --wake`), the buttons and
+lid that wake from soft off armed, and the firmware's runtime GPE methods
+running (`docs/design/aml-design.md`, stage 4). Task Manager shows a Temperature
+device under CPU, a line per sensor with the trips drawn across it, and
+the desktop says "Running hot" when passive cooling starts and "The
+computer is too hot" near the critical trip -- both on by default, and off
+with one switch on System Settings' Power page (`desktop.hot_notices`). `/bin/acpi`
+prints the lot, the interpreter's line, and the MADT's processor list
+with which cores the kernel started.
+
+**Multi-core.** Every core the firmware enables is brought up at boot
+(INIT-SIPI-SIPI), given its own GDT, TSS and stacks reached through
+GS.base and `swapgs`, and made to match the boot core's control
+registers and memory types; `lscpu`, `acpi` and Task Manager count it
+online, and `lscpu` and Task Manager's CPU page (a line per CPU, KDE's
+shape) show each core's load -- its graph gliding a pixel at a time
+between samples while it can be seen (`desktop.animations`), at the
+rate View > Update speed picks (High, Normal, Low or Paused). Programs run on every core: each picks ready processes from one
+run queue with its own LAPIC tick, under one kernel lock, with TLB
+shootdowns when a mapping changes. Device interrupts and the kernel's
+own work stay on the boot core (`docs/design/smp-design.md`). `smp=park` keeps
+the other cores idle; `nosmp` and `maxcpus=N` start fewer. A kernel fault
+on any core is a panic with the other cores stopped first, and `cpus`
+(`/bin/cpus`, also a debug-console command) reads each core's state.
+The calls that need nothing it protects -- `getpid`, `gettid`, the
+clocks, and `lseek` within a file -- skip that lock, so cores making them
+no longer queue behind one another, and a program reads the time from a read-only clock page every
+process shares, with no syscall at all where the TSC is the clock (Linux's
+vDSO shape).
+`lockstat` shows how contended the kernel lock, the heap, the frame
+allocator and the descriptor pool are -- takes, waits, and with `lockstat track on` hold times,
+by core and by syscall or interrupt, and the calls answered without the
+lock. `trace` records what every core did
+-- context switches, wakeups, interrupts, page faults, syscalls, lock
+waits -- into per-core rings while armed (`trace start`, or `trace run
+PROGRAM` around one program), shows them as text, and dumps them for
+`tools/dev/trace_view.py`, which opens them in Perfetto as a track per
+core; a panic with the trace armed keeps each core's last events in the
+panic record. A debug build (`option lockdep`,
+on in `PROFILE=debug`) checks every spinlock and kmutex take against the
+order lock classes have been taken in, Linux's lockdep, and reports an
+inversion or an interrupt-safety mix once; `lockstat order` lists them.
+
+**Memory hardening.** NX and W^X from each ELF segment's real `p_flags`,
+and the kernel's own identity map is W^X too — `.text` is the only
+executable range and is read-only, with CR0.WP set so ring 0 honours it.
+SMEP and SMAP wherever the CPU reports them, with kernel code reaching
+user memory only through copy helpers that go via the kernel's own map,
+so **EFLAGS.AC is never set anywhere** and there is no STAC/CLAC window.
+Guard pages below user stacks, thread stacks and kernel stacks, stack
+canaries random per boot in the kernel and per exec in each program, W^X
+everywhere bar a stack a program's ELF asks to run, heap red-zones behind a runtime switch, and **kernel ASLR** —
+the kernel relocates itself to a random base at boot and patches ~7,400
+of its own absolute references. A mapping records whether it OWNS its
+frame, so teardown cannot hand back memory somebody else is still using,
+and `meminfo audit` checks every live address space against the
+allocator. **Running out of memory ends the biggest process**, never
+init, a kernel thread or the compositor -- an OOM killer behind a user
+reserve that keeps the kernel's last frames its own. **One copy of every
+program's and library's code**, however many run: read-only pages of
+`/bin`, `/lib` and `/tests` come from a system image cache and are lent
+to each process (`meminfo --images` lists them), and the kernel refuses
+to write a read-only user page, so no process can change another's code.
+
+**Filesystems.** [TFS3](../design/tfs3-spec.md) is the root: block groups,
+128-byte checksummed inodes, hardlinks, atomic rename and truncation,
+32-slot journal transactions, ext-style superblock backups, ~590k files
+on a 9 GiB volume and volumes up to 16 TiB -- formatted in about a
+second whatever the size, ext4-style, since a group nobody has used is
+not written until it is, and with bitmaps cached rather than all held
+in memory. It scales files to gigabytes through direct and
+single/double/triple-indirect pointers, commits its journal with the volume's
+lock dropped (a `stat` answers while a save is flushing), batches ATA flushes, TRIMs freed
+blocks back to the host, and refuses to touch a disk whose superblock
+could not be read rather than destroying a possibly-good filesystem.
+exFAT is the third — read-write, Unicode names, contiguous files kept
+contiguous, judged against the host's `fsck.exfat` and an independent
+reader — so a stick from another computer mounts whatever its size.
+A **CD image** (an `.iso`, ISO 9660 with Joliet's long names) mounts
+read-only straight from its file -- `mount DISC.iso /some/folder`, or
+through `automountd` at `/media/<label>` -- every record bounds-checked,
+the image pinned while it is mounted.
+FAT32 is the second on-disk backend — read-write, with VFAT long names in any script —
+and exists because `/boot` is a FAT volume the machine boots from and
+could not read. It is a generic driver: nothing in it knows it holds a
+bootloader, and the read-only-by-default policy lives in the mount code,
+the same split Linux keeps between `fs/fat/` and an ESP in `fstab`.
+ramfs is the fourth, in whole frames of RAM, and is what a diskless boot
+gets for a root and what `/tmp` is. A mount table resolves a path to a
+backend by longest prefix at a component boundary, so all of them can be
+mounted at once.
+
+**Graphics and GUI.** Real fonts, two ways: eight sizes of JetBrains
+Mono baked to bitmaps at build time as the guaranteed fallback, and a
+fixed-point TrueType rasterizer that loads a `.ttf` from
+`/usr/share/fonts` at runtime — so any size works, and a proportional
+face gets genuine per-glyph advances and real kerning -- from the face's
+own GPOS or `kern` table, by glyph id, Greek and Cyrillic included. Text
+steps by **grapheme cluster**: a letter with its accents, a family emoji,
+a flag or a skin-toned hand is one character to draw, select, step over
+and delete, everywhere from a text field to the Terminal's cells and the
+shell's line editor, and a decomposed accent (a Mac's file names) is drawn
+as the face's own accented letter. Small text is
+light-hinted -- fitted to the pixel grid vertically only, the way
+FreeType's light autohinter and DirectWrite do it -- so 9-14 px text sits
+on whole rows instead of smearing across two. A face is a
+*family*: bold is a second file, or synthesized by thickening the
+regular outlines where a family has none, which is what GDI does.
+Because the whole UI is font-*derived*, changing the face or size
+reflows everything, live, without restarting anything.
+
+Fonts come in **two tiers**. The session font is rasterized once by
+`/bin/fontd`, a sandboxed ring-3 service, and mapped read-only into every window, so all text matches the
+desktop's setting by construction rather than by each app being
+careful. An app needing something that font cannot express rasterizes
+it *itself*, in ring 3, with the same rasterizer — what every Wayland
+client does. A GUI app's text past U+00FF (Greek, Cyrillic, box
+drawing) comes from a per-process glyph cache rasterized from the face's
+own `.ttf`, then the fallback list's faces in order -- Noto Sans, its
+Symbols, Symbols 2 and Math, Noto Sans CJK (Chinese, Japanese and Korean;
+an optional component, its Simplified Chinese member by default), DejaVu
+Sans Mono (`/etc/fonts/fallback.conf`) -- then an outlined box. Fonts with
+CFF outlines (`.otf`) and collections (`.ttc`) are read as well as
+TrueType ones. Emoji are drawn in colour from Twemoji's
+COLR layers, by SaunaOS's own rasterizer, in every app and in Character
+Map; ❤ is a text heart and ❤️ (with U+FE0F) the red one, as Unicode
+says -- in the Terminal's cells too. **Super+period** opens the emoji
+picker at the text caret, Windows 11's shape: search, category tabs,
+Recently used, and Enter or a click types the emoji into the focused
+window -- families, flags and keycaps included, and a right-click on a
+person or a hand offers its five skin tones. Character Map has an Emoji page, and typing `:hea` in a text
+field offers the emoji whose names hold it. The honest
+limits: the kernel console draws only the baked ASCII + Latin-1 set (a
+character past it is `?`), and
+kerning comes from the legacy `kern` table only, between two atlas
+characters.
+
+**Transparency.** The taskbar, Start, every menu (the desktop's and
+each app's) and, by choice, windows can be glass: clear, frosted (a live
+blur of whatever is behind, Windows 11's Acrylic) or the blurred
+wallpaper alone (Mica), each surface at its own opacity, with windows
+see-through by title bar, when inactive, always, or while dragged --
+each surface choosing its own kind. A client only marks where its glass is; the compositor owns the effect,
+as KDE's blur protocol has it. Off by default; Settings > Appearance >
+Transparency.
+
+**The taskbar** lists windows in the order they opened, drag to
+reorder, labelled or icon-only, left or centred, floating or not. Windows
+of one app combine into one counted button always, only when the strip
+is full (the default) or never (Settings > Desktop > Taskbar > Combine
+buttons); what still does not fit sits behind an overflow button whose
+list raises it. A window's menu and a grouped button's list offer
+**Close all N windows**: each is asked as Close asks one, and any that
+stay open (Notepad asking to save) are named on a card after a few
+seconds, with Show it and Force Quit.
+
+**The title bar's app icon** opens the window menu (Minimize, Maximize,
+Fullscreen, Always on Top, Close); double-click it to close the window,
+as on Windows. Double-clicking the rest of the title bar maximizes.
+
+**Alt+Tab** shows every window as a live thumbnail, most recently
+used first, with the previous one picked: Tab and Shift+Tab (or the
+arrows) move the pick, releasing Alt switches to it, Esc cancels, and a
+click on a thumbnail switches at once. A quick tap swaps to the last
+window without drawing the card. Minimized windows come last, and
+**Alt+`** walks only the focused app's windows.
+
+**Snapping**: drag a window to the left or right edge for that half, into
+a corner for a quarter, or to the top to maximize; a see-through sheet in
+the accent shows where it will land. Super+Left/Right take a half,
+Super+Up and Super+Down walk a half to its quarters and back, maximize,
+restore and minimize. Resting on Maximize opens **Snap layouts** -- six
+layouts (halves, half and quarters, quarters, thirds, two thirds) whose
+zones are targets (Super+Z by keyboard). After a half, or a zone of a
+layout, **Snap Assist** fills the rest with the other windows to pick
+from. Dragged off its zone, or restored, a window comes back at its own
+size.
+
+**Notifications** come through one service: any program -- a window
+or none, `notify` from a shell -- puts up a compact card above the tray
+(icon, title, body, link-style actions, a line that runs out with its
+time and holds while pointed at), and the card times out into the
+**bell**'s history in the tray, whose badge counts what arrived unseen.
+The bell's card has **Do not disturb** (for 1 hour, 4 hours or until
+turned off), Clear all, and each row's x; a click on a row opens what it
+was about. Critical ones (a remote desktop request, the windows a Close
+all could not close) show under Do Not Disturb and stay until answered.
+Crash, screenshot, USB eject and Undo cards are notifications too.
+Settings > Desktop > Notifications sets each app to On, History only or
+Off.
+
+**Quick Settings**: network, volume and brightness are one tray
+button, opening a card of tiles -- the network switch, Do not disturb,
+the keyboard layout (a click takes the next one), remote desktop, the
+on-screen keyboard, transparency -- with the volume and brightness
+sliders and All settings. A tile's chevron (and a slider's) opens that
+flyout as a page in the same place, under a header with Back. Settings > Desktop >
+Tray > Quick Settings off gives each its own icon again. On a laptop
+the BATTERY joins the group: its fill is the charge, a
+bolt while charging, amber under 15% and red under 5%; the card's footer
+says "78% · 4 h 53 min left" and opens a Battery page (the charge bar,
+power draw, energy, health, the pack); "Battery low" goes up once at 10%.
+**The lid**: closing it locks and turns the screen off -- Settings >
+Power > Lid and battery offers turning the screen off only, shutting
+down or nothing -- and opening it turns the screen back on.
+
+**Display scale**: Settings > Display > Screen > Scale makes the whole
+desktop 100%, 125%, 150%, 175% or 200% -- text, title bars, the
+taskbar, icons, menus, gaps and the pointer -- with a sample of a
+window and the taskbar at the chosen step and the step recommended for
+the screen. Open windows grow with it, and the pointer is redrawn art at
+every step, not the nearest whole size. First-boot setup asks too
+(Appearance), starting at the recommended step. The font size under Fonts
+is the text size at 100%.
+
+**Configuration Editor** (Start > System): every setting and every
+kernel fact as one dotted tree -- what `config get` walks -- branches on
+the left, the chosen branch's values in a table with where each comes
+from (You, Machine, Default or Kernel), and the details under it: label,
+description, each layer's value, what it accepts and where a change is
+saved. Edit value... (Enter, or a double-click) is checked as `config
+set` is, and a refused value keeps the dialog open with what would be
+accepted. A person's own value is saved in `~/.config` and Reset to
+machine's removes it; a kernel setting edits as System Settings does;
+a machine-wide value edits after the administrator prompt; facts are
+read-only. Find (Ctrl+F) lists
+every name or value holding the text. A right-click on a value or a
+branch selects it and opens its menu; a double-click on a branch opens
+or closes it, as in every tree on the desktop.
+
+**Pinned taskbar apps**: File Manager, Web Browser and Terminal are
+pinned to the taskbar out of the box. A pin is its app's icon until the
+app runs; then the app's window button stands in its place. Unpinned
+windows follow the pins. Right-click a window's button (or an app in
+Start) for Pin to taskbar, and a pin for Unpin from taskbar; drag a pin
+to reorder them. The order is kept in `~/.config/start-menu.conf`.
+
+**Windows reopen where they were**: each app's size and position, and
+whether it was maximized or snapped, are kept in `~/.config/windows.conf`,
+written when a move, resize, snap or maximize ends and at close. A
+window's menu has **Forget Saved Position**; Settings > Appearance >
+Windows > Remember window size and position turns it off.
+
+**Always on Top**, from a window's menu or Ctrl+Super+T: the window
+stays over every other while focus moves as ever, and its taskbar button
+carries a pin. A program can ask for it too -- Windows 3.1's Clock does.
+
+**The tray's flyouts are one card**, drawn by one kit: network (the
+adapter's state, a switch that takes it down, live traffic, its
+address, Copy / Renew / Details), volume (each application, the output
+device as a choice, Mute all) and brightness (the panel, its mode,
+Scaling). The **on-screen keyboard** floats over the desktop, dragged by
+its bar, and docks full width with one button.
+
+**Restart, Shut down and Exit to shell are one Leave page**, KDE's
+shape: big buttons over the desktop dimmed and blurred, "Restart into"
+any other GRUB entry, and **every app is asked to close first** -- one
+still open after a few seconds (Notepad asking whether to save) is
+listed, with Cancel back to it or "Shut down anyway". Nothing acts on a
+timer.
+
+**Every process says who it is.** The desktop, its apps and the shells
+run as `user` (uid 1000, in `wheel`), the services as `root` -- Unix's
+uids, read by `getuid()`, `id` and `whoami`, named in `/etc/passwd` and
+`/etc/group`, shown by `ps --user` and by Task Manager (a User column
+and View > Show: all, my or system processes).
+
+**Administrator rights are asked for, never setuid.** The calls that
+change the machine -- partitions, formats, mounts of the system's own
+disks, the boot loader, the clock, driver modules -- are root's; the
+person at the machine keeps power off, screen off and removable drives
+without asking. Everything else goes through `privd`, a root broker
+(polkit's and UAC's shape): Disks, the Installer, System Update, Boot
+Manager and Crash Test restart elevated, Date & Time, Device Manager and
+Task Manager ask for one action, and `sudo` runs one command -- after
+an Authentication Required dialog the desktop draws and no app can.
+A signal reaches only its sender's own processes. **The computer's own
+settings are an administrator's**: System Settings marks each with a
+shield, and Apply asks once, the prompt listing every change ("Time
+zone: Helsinki -> Stockholm"); the Configuration Editor and `config set`
+ask the same way. A person's own settings, and the volume, brightness,
+screen mode and scale for the person at the machine, never ask.
+`/etc` and `/var/lib` are root's alone: the desktop's icon positions, the
+themes you make and your saved network shares (`~/.config/mounts.d`,
+yours alone) are kept in your own home; a program's volume and a sound
+card's format go through `privd` without asking; remote desktop -- its
+password in a root-only file -- a network card's saved settings and
+Device Manager's Disable ask an administrator, Remote Desktop's page
+once per Apply with a row per change (its password replaced, or removed
+with Remove beside the field). Only root takes a device off its driver,
+and only root or the person at the machine switches a network card on or
+off (`sudo netctl` from a remote shell).
+
+**A password, a login screen and a lock -- when you want them.** With no
+password the computer starts straight to the desktop. Set one (Settings >
+Users, first-boot setup, or `passwd`; kept by `privd` in `/etc/shadow`,
+yescrypt) and it starts at a login screen drawn by a `greeter` account,
+`sudo` and the Authentication Required dialog ask for it -- or, if you
+choose so on Settings > Users, the dialog asks just Allow, always or for
+a few minutes after the password -- Win+L locks the
+desktop and the screen saver locks it when it ends, and Sign out on the
+Leave page goes back to the login screen. The text terminals and telnet
+ask too -- `/bin/login` -- whenever no session is on or it is locked
+(`docs/design/users-design.md`, stage D2). The login screen switches keyboard
+layout from its bottom-left Keyboard button, shows the network -- a
+Network button beside Restart opens its state and address -- every
+password field has an
+eye that shows what was typed, and signing in or out goes straight from
+one screen to the next without the text console flashing between.
+
+**Several people, one at a time.** An administrator adds and removes
+the people who use the computer -- Settings > Users' Other accounts, or
+`user add` / `user remove` -- each with a full name, an account name made
+from it, Standard or Administrator, an optional password and a home of
+their own made from `/etc/skel`. The login screen lists everyone
+bottom-left with the person who signed in last in the middle, as
+Windows 11's does; one session runs at a time (`docs/design/users-design.md`,
+stage D3a). Each person keeps their own pointer speed, scrolling,
+keyboard layouts, fonts and display scale: signing in applies theirs,
+and the login screen and the next person start from the computer's
+(stage D3c). The clipboard is the session's too: signing out empties it,
+and no other account's program can read it while it is on. A Standard account is asked rather than refused: whatever an
+administrator would approve -- a setting with a shield, an admin tool, an
+account change -- opens the same dialog with an Administrator drop-down,
+and one of them types their own password there, every time; with no
+administrator password set, the dialog says so and the change is
+refused (stage D3b2b).
+
+**Files have owners, and the kernel checks them.** Each file on the
+system volume carries an owner, a group and Unix permission bits, and
+every path a program names is checked against them -- owner, group,
+other; search on each folder above; the sticky bit on `/tmp`; root reads
+anything and runs only what is executable. The desktop owns its home, `/home/user`, where
+its look, region and shortcuts live (`~/.config`, over the machine's in
+`/etc`, which `config --machine` sets); the accounts, the services, `/bin` and
+`/lib` are root's, so changing them takes `sudo` or an elevated tool.
+`chown`, `chmod`, `umask` and `stat` show and change them; a USB stick or
+a network share belongs to the person at the machine. The checks are
+enforced; `fileperm=permissive` makes them LOG what they would refuse
+instead (`docs/design/users-design.md`, stage C).
+
+**Four virtual terminals, Ctrl+Alt+F1..F4**: the desktop on F1 and a
+text console with a shell of its own on each of F2-F4 -- a `login:`
+prompt instead while the login screen is up or the desktop is locked -- started the first
+time it is shown and restarted on a cleared screen after `exit`. The
+kernel takes the keys ahead of the desktop -- Windows' secure attention
+shape -- so a desktop that has stopped answering can still be left, and
+Ctrl+Alt+F1 brings it back as it was. Each VT keeps its own screen and
+its own history (Shift+PageUp/PageDown).
+
+**Screenshots are an overlay**, GNOME's shape: PrtSc freezes and dims
+the screen under a pill -- Region (a crosshair; drag, with the size
+beside the pointer, then resize by its handles), Screen, Window (the one
+under the pointer), the pointer, copy to the clipboard, a delay -- and
+the shutter leaves a card in the corner with the picture and Open / Copy
+/ Folder / Save as (the shared chooser; a copy, as .qoi or .png). `/bin/screenshot` does the same
+from a shell.
+
+**DOOM fetches its own game data**: with no IWAD its window offers
+Freedoom (free, BSD) or id's shareware episode, downloads the one chosen
+-- following GitHub's redirect, unpacking Freedoom's zip -- and refuses
+anything that does not match its pinned SHA-256; "Use a file..." takes
+one you have. A launcher page shows the data's own title picture, Start
+and the keys, and **F1 in a level** puts the same key sheet over the
+paused game; F1 again is DOOM's own help.
+
+**ScummVM plays classic adventure games** (an optional component, from
+`make scummvm`): ScummVM 2026.4.0 on its own SDL backend, over SaunaOS's
+SDL. With no game yet, the Start menu's ScummVM offers the four freeware
+games -- Beneath a Steel Sky, Flight of the Amazon Queen, Lure of the
+Temptress and Drascula with its music -- on the same card DOOM uses,
+several at once; each is checked against ScummVM's published SHA-256,
+added to ScummVM's list, and ScummVM's own launcher opens. Saves and
+settings live under `/home/user` (XDG's folders).
+
+**Windows 3.1 programs run in a window of their own** (`/bin/w16`, the
+shape of otvdm and Wine): an emulated 16-bit CPU in an ordinary ring-3
+process, and Windows' KERNEL, USER, GDI, COMMDLG, OLECLI and the rest
+written again in C. Minesweeper, Notepad, Solitaire, Hearts, Write,
+Calculator, Clock (its Always on Top too), Character Map, the Windows Tutorial (its whole Mouse lesson: demonstrations played back at 3.1's pace, the drag exercise's windows moved as 3.1 moved them; its whole Windows Basics lesson to the last page, a program's second windows and captioned inner windows framed, moved, sized, scrolled, minimized and maximized as 3.1's, and its drawing on the screen shown over them) and Paintbrush (drawing, filling, text with its caret, copy and paste as a bitmap and a metafile, View Picture full screen, .BMP files; at `colors=16`, 3.11's own VGA dither) from the user's own Windows 3.11 run -- none ships -- in 3.11's own fonts
+and pictures when drive C: has them, with 3.1's menus, dialogs and
+Application Error box. A program's popups and dialogs open where it puts
+them on its 640x480 screen -- a dialog where its template says -- and
+travel with its window when that is dragged. Write's TrueType text breaks its lines where
+3.11's did, to the pixel; its documents round-trip with real 3.11, and
+the pictures and OLE objects in them are drawn from their stored
+picture. Text copies both ways through SaunaOS's clipboard. A program can
+wear the Terminal's CRT screen effect over its client area -- a scanline
+per 3.1 row -- set in Retro Launcher or from its control menu's Screen
+effect cascade. A program's
+floating point runs on a real x87 -- the computer's own, an instruction
+at a time -- so Calculator's sines and logarithms are 3.11's to the last
+digit, its "Cannot divide by zero." included. Programs built for the
+386 run too (32-bit registers in 16-bit code, as MSVC's /G3 made them),
+with WinG's pictures, their own sound buffers (waveOut, MS and IMA ADPCM
+decoded as Windows' sound mapper did) and CD-ROM drives found through
+MSCDEX by their label -- DK's CD-ROM encyclopaedias start and draw their
+menus, from a disc copied to a folder named after it or straight from
+its `.iso`, mounted as the program starts, and play their videos (MCI's
+AVIVideo device, Indeo 3 decoded by SaunaOS, with their sound). Watcom
+**Win386** programs run as well -- 32-bit code in flat segments their
+16-bit supervisor gets from DPMI, as on 3.1 in enhanced mode: Sierra's
+Lighthouse installs from its CD with its own Setup and plays its intro,
+full screen at the screen's height with its 4:3 kept. Their hot 32-bit
+code is TRANSLATED to the machine's own as it runs (a JIT, the `jit`
+setting; the interpreter does the rest and stays the reference): ~53
+MIPS on a 2015 laptop's i5, against ~19 interpreted. **Retro
+Launcher** lists the programs found, as icons or a Details table, with a
+search box and an order (Name, Missing calls, Stand-ins, Last run... from a
+header click or View > Sort by), and for each one which Windows
+calls it uses, which w16 answers only in part and why. Its Run is a split
+button -- Run with trace, or Run, skipping missing calls (answered 0, a
+choice per program and in Options too) -- the footer saying how the last
+run went (how many calls were answered 0 and which, or the call that
+stopped it and Open the trace); a program's own INI file is shown with its
+first lines, opened in Notepad or made; and a CD-ROM drive is a sidebar
+row of its own (`D: DKMMSCIE`), its Type and Label set under Options >
+Drives, where a drive can be a folder or a disc image; a program can have
+a CD of its own (Its CD, As drive) over the drive every program has. **A program's
+Help opens in Help Viewer** (`/bin/wm/apps/hlpview`): Windows 3.x
+`.HLP` files read by `lib/uhlp` -- text in the file's own fonts, links
+and pop-ups, pictures (bitmaps and metafiles), tables, the fixed region at a
+topic's top in its own colour, Contents, a keyword Index, full-text Find,
+Back, a History list under its button, a help file's own macros (its
+Glossary button) and the browse sequence -- with
+text you can select and copy, a right-click menu and a zoom. F1 and the Help menu reach it through
+`WinHelp()`; with the Help setting at WINHELP.EXE, Windows' own Help runs
+under w16 instead, at the same topic. **Windows itself is installed from
+its own setup disks** -- a folder of their files, a folder per disk or the
+floppy images -- by Retro Launcher's **Tools > Install Windows 3.x from
+disks...** (a Disks, Check, Install, Done dialog; the launcher offers it
+in a bar while drive C: has none) or `w16 --install DISKS`: each file
+expanded from its COMPRESS.EXE `FILE.EX_` (`lib/umsexpand`, floppies read
+by `lib/ufatimg`) into the folder Windows' own Express Setup put it in,
+which `SETUP.INF` decides, its WIN.INI and SYSTEM.INI given the lines
+Setup wrote, Program Manager's groups made as Setup made them, and
+`C:\WINDOWS` added to the launcher's folders. **Windows' own Program
+Manager runs** (`PROGMAN.EXE`): its groups -- Setup's, and one for each of
+Retro Launcher's folders -- as windows inside its own (3.1's MDI: tile,
+cascade, the Window menu, one maximized into the menu bar, Ctrl+F6), each
+program's icon read out of its file, items dragged between groups, and an
+item starting its program in a window of its own, through the desktop.
+SysEdit's four files open as MDI windows too. **Windows'
+own Control Panel runs** (`CONTROL.EXE`), every applet's icon in it:
+Color (the schemes, a preview drawn as 3.11 drew it), Mouse (swapping the
+buttons, the double-click speed), Sound (assigning WAVs, Test plays
+them), Fonts (each font's sample and size on disk), Keyboard (a held key
+repeats at its delay and speed in every Windows program, a USB keyboard's
+too), Date/Time (Windows' own clock, while Control Panel runs) and
+International (WIN.INI's `[intl]`) work; Printers, Desktop and Ports
+open; Drivers lists SYSTEM.INI's and says it cannot load them.
+What they change is the Windows programs' own -- WIN.INI and w16's
+state, as Wine keeps it -- never SaunaOS's System Settings. In every
+Windows program a dialog's control-menu box works as 3.1's did, and the
+mouse wheel, which 3.1 never had, scrolls lists, drop-downs and
+documents.
+
+**The File Manager** opens where it was last left (Options: Last
+folder, Home or System), with **Quick access** -- pinned folders,
+recently opened files and the drives in three bands -- first in its
+Places column; its command
+bar follows what is chosen, as Windows 11's does: New, Paste and Open in
+Terminal with nothing selected, Cut, Copy, Rename, Delete and Compress
+with something. The details view **groups** by name, date, type or size,
+and its **columns** are chosen, moved and resized and kept per pane. A
+name clash shows the **two files side by side** -- their pictures, sizes
+and dates, with "newer" and "larger" badges -- and answers Replace, Keep
+newer, Skip or Keep both, for the rest too if asked. **Rename many**
+renames a set to a pattern in one undoable step. **Search** narrows by
+type, date and size and can look inside text files, showing the line it
+found, and copies, moves and deletes run in an **Operations panel**
+with the whole operation's bytes, the rate, the time left, Pause, and
+the ones waiting their turn. **A dragged file shows its icon and what a
+release does** -- "Move to Pictures", "Copy to Desktop" with Ctrl,
+"Cannot drop here" -- over any window and the desktop alike.
+**Ctrl+Shift+E** puts the keyboard in the left pane, as in Explorer.
+
+**Programs and scripts run from the File Manager**, KDE's way: a
+double-click on an app opens it, and on any other program or `#!`
+script asks first -- "Run backup.sh?" with the script's first lines and
+Run in Terminal, Run, Open in Notepad or Cancel, and "Always do this".
+A file without an execute bit is offered "Allow running, and run". The
+Terminal runs it in a tab of its own that stays open with the exit
+status (`uterm -e`); Shift+Enter skips the question; the desktop and
+`open` ask the same way, and File Manager > Options keeps the choice.
+
+**A CD image opens as a CD drive**, Windows 8's way: double-clicking an
+`.iso` in the File Manager (or "Mount as a CD drive" in its menu, or
+Mount in the details pane, which names the disc's label) mounts it
+read-only at `/media/<label>` and goes there. The drive is a row under
+This computer -- "CD", with an Eject button -- and in the tray's drives
+flyout with Open and Eject; its details say which file it came from.
+
+**Notepad** is a tabbed editor in Kate's and Windows 11 Notepad's shape:
+a colour-coded command bar, a line-number gutter with the caret's line
+tinted, find with every hit highlighted, a live Markdown preview beside
+the source that scrolls with it, and undo and redo -- which every text
+field on the desktop has, from one edit history in the toolkit. Undoing
+back to what was saved makes a document clean again. A double click
+selects a word and a triple click the line, here and in every text
+field (the whole field there). View > Invisible characters shows what
+draws nothing -- dots for spaces, arrows for tabs, a mark at each line's
+end, and a label for a hidden character (ZWSP, NBSP, a selector's VS16,
+a control's ESC) -- and names the character at the caret in the status
+bar: its code point, its Unicode name and its UTF-8 bytes. Its **Options**
+window (Edit > Options..., or the gear) keeps tab width and
+spaces-for-Tab, keep-the-indent, shown invisible characters, the text size, the
+bars, the preview's mode and side, reopening the last tabs, opening in
+a tab or a window, line endings for new files, trimming and a final
+newline on save, and how many recent files File > Recent keeps, across
+runs. **Disk Mark**
+draws the run as it happens -- four meter cards and GNOME Disks' graph
+of throughput over the run, its phases marked -- benchmarks any
+writable disk volume, or a folder chosen with Choose folder... (a
+network share's included, the last three kept), at 16 MiB to 1 GiB or
+a custom size (refusing one the volume cannot hold, and estimating the
+time from the last run),
+can be stopped, and keeps every run in a history compared with the one
+before.
+
+**Disks** shows every drive -- model, size, partition table -- and a
+map of its partitions and free space, GNOME Disks' shape. On any disk
+but the system's it makes a partition in free space (a new GPT on a
+blank disk), formats one tfs3 or FAT32, mounts and unmounts it under
+`/mnt`, grows a tfs3 or FAT32 partition into the free space after it
+and shrinks either to what its files need -- a Resize dialog with
+the partition's end dragged on a small map, its filesystem following
+it, as `part resize` does from a shell. tfs3 journals every move, so an
+interrupted resize leaves it clean at the old size or the new; FAT32
+has no journal, and both Disks and `part` warn that a resize cut short
+while its data moves loses the volume -- and deletes any
+that is not in use -- the others keep their numbers and names, as `part
+delete` keeps them. Those changes QUEUE, GParted's way: each goes on a
+pending list under the map, the map and facts show the disk as the list
+will leave it, Undo (Ctrl+Z) or a step's Remove takes one back, and
+Apply confirms the whole list and runs it in order, stopping at the
+first step that fails. A mounted partition's facts say it must be
+unmounted before it can be changed, with an Unmount beside the note, and
+a greyed toolbar button's tooltip gives its reason. Any mounted volume
+can be checked, and repaired when the check finds a problem, at once. A format or a
+check shows its stages as it runs. Every volume is titled by its label
+and says what it holds -- NTFS, exFAT, ext4, Btrfs and a dozen more,
+mounted or not, recognised by signature as `lsblk -f` does.
+
+**Software** adds and removes the system's OPTIONAL COMPONENTS --
+DOOM, the Web page engine (NetSurf) and the Web Browser, the compiler
+and GNU make when the build carries them, Windows 3.x support, the
+Chinese, Japanese and Korean fonts, the demos and `/tests` -- Windows' Optional features and ChromeOS's DLC in shape:
+each is a named set of the build's own files (`data/components/`), its
+licence on a badge, its size summed by the build. Store cards by
+default, a list with a details pane as a view; Install and Remove QUEUE,
+the footer names each change, and Apply runs them in order, as Disks'
+do -- every install in one download, and "Restart to finish" when a
+library in the set waits for the boot. A removed component stays removed through every update -- the
+machine keeps a difference list, `/var/lib/update/components`, and
+`update` leaves those files alone -- and Install fetches it back AT THE
+MACHINE'S OWN BUILD, from the channel the machine was updated from,
+never the channel's newest; a server that pruned that build says
+"update first, then add it".
+Needs= is followed both ways (the Browser goes with the engine, the
+engine comes with the Browser), and with the engine removed Help and
+System Update show their pages as Markdown. **Show GPL-licensed apps**
+(`software.show_gpl`, also System Settings > System > Software) hides
+GPL-licensed components' apps from the Start menu and the desktop
+without removing them. `component list`, `remove` and `add` are the
+same engine at a shell. **Installing chooses them too**: the Install
+SaunaOS window's Software step is a checklist of the components, ticked
+as the session has them, with the copy's size under it, and `install
+--without demos` (or `--only-system`) is the same choice -- what is left
+out is not copied, and the new machine's state says so, so its updates
+keep it out.
+
+**Character Map** finds any character the installed fonts can draw --
+by name ("arrow" finds the arrows as it is typed), by `U+2192`, or by
+pasting the character itself -- in a grid by Unicode block, with its
+name, code point, UTF-8 bytes and which fonts have it, and a line of
+text to build up and copy. Its **Fonts** page shows each family at a
+ladder of sizes with its files, coverage and licence, and sets it for
+the interface or for terminals. The names are Unicode's own, shipped
+for exactly the characters the fonts map.
+
+**Hex Viewer** shows any file's bytes -- offsets, hex in groups of eight
+and the text beside them, 16 or 32 to a row -- and a disk image of
+gigabytes scrolls, since the file is read a page at a time and never
+held. A **structure map** on the left says what the bytes ARE, recognised
+by their own signature: an ELF program's headers, segments, interpreter,
+notes and named sections, a DOOM WAD's lumps, a font's tables, a disk's
+MBR or GPT partitions, a FAT boot sector, a QOI or BMP header; each
+region's bytes are tinted in its colour, a click selects them, and the
+node under the cursor follows it. A **data inspector** on the right reads
+the bytes at the cursor as binary, integers of each width, floats and a
+UTF-8 character in either byte order, offers the value as an offset to
+go to, and copies or saves the selection. Find takes hex bytes or text,
+Go to takes `0x`, decimal or `+`/`-` relative offsets, and the selection
+copies as hex, as text or as a C array. It is read-only and runs in a
+sandbox: it reads anything, and writes only in the person's home.
+
+**Images are decoded in ring 3, and the kernel never sees one.** JPEG
+(baseline and progressive), PNG, QOI, BMP (every Windows and OS/2
+header, RLE and bit masks) and GIF sit behind a codec table keyed on
+magic bytes, so a format is a row and a file rather than a branch. An
+animated GIF plays in Image Viewer at its own frame delays, composited
+onto one canvas a frame at a time; `/usr/share/pictures` has samples of
+each. All fixed
+point, since there is no floating point in either ring. Files it cannot
+handle — arithmetic-coded, 12-bit, CMYK, a 16-bit PNG — are refused *by
+name*, which is a different answer from "corrupt" and reads as one.
+That is the opposite of the call made for fonts, which are parsed in
+ring 0 because the console needs glyphs before any process exists;
+nothing in ring 0 needs a picture. What proves it works is libjpeg
+itself: the same source file is compiled on the host and compared
+against libjpeg over a couple of hundred images, and a GUI tool checks
+the framebuffer against libjpeg's decode of the wallpaper pixel for
+pixel.
+
+Double-buffered rendering with damage-region clipping, and a compositor
+whose damage invariant is enforced by a verification mode that
+re-renders each frame unrestricted and reports any pixel that changed
+without being declared. A *client's* content is another process's
+memory with no buffer-release handshake to hold it still, so those
+pixels are masked out rather than judged — the difference between a
+check that finds real bugs and one that reports twenty-two imaginary
+ones. Apps declare a layout rather than coordinates, and a page too big
+for its window scrolls. A program's windows can be a **`.ui` file**
+read when it starts -- one node per line, GtkBuilder's model in a
+Blueprint-like syntax -- so a window is changed by editing
+`/usr/share/ui/<program>.ui` and reopening it, with no rebuild; a
+mistake opens a window naming the file and line (nine programs'
+windows, seven more's menus; the language is a Help page, *Window
+files*). An **Options window** is one too: each row names the setting it
+edits by its key in the program's settings file, which says its type and
+range (Notepad, the File Manager, the Terminal, Screenshot and Retro
+Launcher).
+
+**Sound.** An AC'97, an Intel HD Audio and a USB Audio Class driver
+behind a `sound_device` registry, and a PCM
+stream that is a **mapped ring** rather than a `write()` call — a control
+page plus 64 KiB of samples at a fixed address, the app writing ahead of
+the hardware and the kernel publishing the play position on each
+completion interrupt. Steady state costs **zero syscalls**, and the
+buffer is physically contiguous so the card's descriptors point straight
+into it. A consumed chunk is **zeroed before the position passes it**,
+which is the one rule that makes underruns free: zero is silence in
+signed PCM, so a stalled or killed app degrades to quiet instead of
+looping its last third of a second. The kernel stops there — it never
+mixes, exactly as ALSA's dmix, PulseAudio and Windows' audio engine
+never do it in kernel space. **A USB card is the second implementer of
+that registry**, on an isochronous OUT endpoint the xHCI driver grew
+for it — its formats are its alternate settings and its rates its
+clock's (or each UAC1 alternate's), 44.1 kHz paced as 44/45-frame
+packets, the deepest sample width it offers is taken unless chosen, the samples are copied into the
+driver's own packet frame because 192 bytes per USB frame divides
+neither the ring nor its chunks, and unplugging it mid-playback
+publishes `device_gone` so an app can tell that from being stopped.
+Which card plays is the first one discovered until somebody chooses in
+the tray's volume flyout, and that choice persists. **Each card has an output format** -- by default its rate
+follows what plays (a 44.1 kHz FLAC takes the card to 44.1 kHz, untouched;
+a second program at another rate is resampled to it), or a fixed rate,
+and a width -- set in System Settings' Sound > Output, a sound device's
+page in Device Manager, or `sndfmt`. Above the line,
+`userland/libs/media/usnd.h` is a
+codec table — WAV, **FLAC** (every depth to 32 bits, exact seeking) and
+**MP3** — and the whole path from a codec to the card is **32 bits
+wide**, so a 24-bit file reaches a 24-bit DAC whole and only a 16-bit
+card rounds it, in its own driver. The rate, channel and width
+conversion happening once in the library and never in a codec — a
+sixteen-voice mixer with stereo gains, and a sink interface whose second
+row is **`soundd`**: a supervised service that owns the card and mixes
+every program into it, so two can be audible at once. Its callers: an **Audio Player**, `/bin/aplay`, Minesweeper's
+effects, and **DOOM** — whose sound effects are WAD lumps decoded into
+voices, and whose **music is OPL synthesis**, Chocolate Doom's own
+emulated Yamaha chip driven by the WAD's GENMIDI instrument bank. All of
+it is judged on the host: QEMU records what the *device* emitted and the
+tests measure that, so a 44.1 kHz file played at the wrong pitch, a dead
+DMA engine and a broken zeroing each fail a different check.
+
+**Video** is a second codec table over the same sound path,
+`userland/libs/media/uvid.h`: MPEG-1 with MP2 in `.mpg`, and Motion JPEG
+or **Indeo Video 3** -- the codec of 1990s CD-ROMs, decoded by SaunaOS's
+own code to FFmpeg's every sample -- with PCM in AVI. Every decoder is
+written here and runs in ring 3, each picture shown when the SOUND says
+its time has come, so a slow frame is dropped rather than drifting. Its
+callers: the **Video Player** (a playlist, a floating bar of controls),
+`/bin/vplay`, a video as a live wallpaper, and Windows programs through
+w16's MCI.
+
+**Userland.** Every ring-3 program is just a `main()`: crt0 provides
+`_start` over the standard SysV stack layout, and libsys gives one typed
+wrapper per syscall. The shared kernel toolkit is compiled a second time
+under the C names, so a ring-3 `strlen` and the kernel's `k_strlen`
+cannot diverge — and the same rule gives ring 3 the kernel's own
+allocator as `malloc`/`free`, its line editor, and its ANSI parser — so
+both shells agree about what Ctrl-A does, and the console and a Terminal
+window agree about what `ESC[4;12H` means. `/bin/tosh`, the shell every
+boot reaches, runs pipelines, `;`/`&&`/`||` lists and `( ... )`
+subshells with job control,
+expands `$NAME`, `~` and `*.c` globs, and keeps `export`ed variables and
+aliases, reading `~/.toshrc` at start. Adding a program is a
+`.c` file with no Makefile edit. Beside that sits **tolibc**
+([docs/design/libc-design.md](../design/libc-design.md)) — stdio, math, time,
+dirent, setjmp and scanf — which is the one part of this tree that aims
+to be COMPLETE rather than minimal, because its audience is code that
+has not been written yet. It is also a **shared library**: the same
+sources build `/lib/libc.so` (a second `-fpic` compile, the
+compiled-twice pattern one axis over), the toolkit builds
+the toolkit's four (`libbase`, `libnet`, `libmedia`, `libui`) beside it,
+`/lib/ld-toy.so` loads what each needs into every
+`/bin` and GUI program -- thread-local data in a library included, a
+`dlopen()`ed one's too -- and it stays *ours* on purpose — porting
+musl was sized and declined, because musl is Linux-only by
+construction and the port is really a Linux-syscall-compat project
+(see `docs/decisions.md`). **The machine carries its own SDK**:
+`/usr/include` holds the C library's, the toolkit's and SDL's headers and
+`/usr/lib` the static archives, runtime objects, linker scripts and SDL's
+pkg-config files --
+the same tree the host's cross compiler uses as its sysroot, mirrored
+exactly so a stale header cannot linger (`docs/design/cc-design.md`, stage 0).
+**A cross compiler that knows SaunaOS**: `make toolchain EXTRAS=1` builds
+GCC 16.2 and binutils 2.47 as `x86_64-saunaos-gcc` on the host, whose
+defaults are this OS's ABI and link line, so `x86_64-saunaos-gcc hello.c
+-o hello` gives a program that runs on the machine (stage 1) -- DYNAMIC
+by default against `/lib/libc.so`, as `/bin`'s programs are, `-static`
+for the other kind -- and an SDL3 or SDL2 port builds with `pkg-config
+sdl3` or `sdl2-config`, as on Linux.
+**And C++**: `x86_64-saunaos-g++` with a shared libstdc++ (`/lib/libstdc++.so.6`,
+`-static-libstdc++` for a self-contained program) -- exceptions
+(found through `dl_iterate_phdr()`, so a throw crosses `libc.so`),
+the standard containers, iostream and `std::thread` on POSIX threads --
+and the toolkit callable from C++ (every SDK header carries `extern
+"C"`; a C++ program opens a `uapp` window with a lambda for `on_draw`),
+with a C++ layer over it in `uixx/app.hpp` -- a window class whose
+widgets are members, a lambda per button, an `on_change` per checkbox,
+switch, text field, dropdown, slider and list, a menu bar whose shown
+shortcuts are its bindings, tabbed pages, timers, a message box that
+answers a lambda, a `ui::Widget` subclass for your own drawing
+(`docs/design/uixx-design.md`) --
+over a runtime that runs constructors and destructors in glibc's order,
+for C's `__attribute__((constructor))` too, in static and dynamic
+programs alike (stage 2) -- and `<cmath>` whole and `import std`, because
+tolibc's `<math.h>` is all of C99: every function in `double`, `float`
+and real 80-bit `long double`, plus `<fenv.h>`, each one's accuracy
+MEASURED in ULPs against glibc (within 1 for nearly every elementary
+function; `fma`, `fmod`, `remquo` and the rounding family exact) and
+`sin(1e22)` right to the last bit (`docs/design/libc-design.md`, stage 13).
+**And the compiler ON the machine**: `make native-toolchain` builds the
+same GCC and binutils to run on SaunaOS, and an image made after it has
+`cc`, `c++`, `as`, `ld` and the rest in `/usr/bin` -- `cc hello.c -o
+hello && ./hello` and its C++ twin, compiled, assembled and linked on
+the machine, with output matching the host's build line for line
+(`docs/design/cc-design.md`, stage 3) -- and GNU make in `/usr/bin` beside it,
+so a Makefile builds there too: header dependencies, `touch` then
+`make` rebuilding only what changed, `make clean`, `make -j2` through
+the job server and `make -O` grouping each job's output (fcntl record
+locks), with every step running the same commands the host's make does
+-- and a header edited within the same second as its object is still
+newer, file times on the system disk and in `/tmp` being finer than a
+second (stage 4). `ar` makes static libraries there too. And it was
+put to GCC's own tests (stage 5): the whole `gcc.c-torture/execute`
+suite and libstdc++'s run tests, 5,154 cases compiled on the machine,
+every object byte-identical to the cross compiler's, each of the 39
+failures named -- and 18 of them fixed since, in the OS rather than the
+compiler (a stack that grows for any frame, merging mmaps, a stdio
+overrun, `/dev/null` and `/dev/urandom`, an exact `strtold`). Opt-in: a default image carries no compiler, and
+a `NOGPL=1` one never does. `/bin/sh` is dash, in every image.
+
+**Syscalls.** One table maps each number to its handler, and the handlers
+live with the subsystem that owns them — the shape Linux and NT both
+settled on. The same row carries what `strace` prints, so tracing and
+dispatch cannot disagree about which syscalls exist.
+
+**Introspection.** Kernel state reaches ring 3 through one self-describing
+registry rather than a `/proc` filesystem: a subsystem registers a
+provider for a fact, and a command formats it — `ps`, `df`, `lsblk`,
+`lspci`, `lsusb`, `lscpu`, `lsdrv`, `lsdisplay`, `lsshm`, `acpi`,
+`meminfo`, `pmap`, `kstack`, `tty`, `kbd`, `netctl`, `netlog`,
+`crashlog`, `service`. Answering *"what did the
+machine actually do?"* is treated as a first-class job, distinct from a
+test asserting it did the right thing: `strace` decodes a syscall per
+line, `meminfo audit` compares every live address space against the
+allocator, `tty` names who is holding the keyboard, and `kbd` prints a
+keypress at every stage at once — PS/2 scancode, evdev keycode, the
+character the layout produced, and the modifiers held — which is how a
+key that works on one keyboard and not another stops being a mystery.
+The log behind that last one is **off by default** and wipes when
+switched off, because there is no privilege model here and a buffer of
+recent keystrokes is not something to keep without being asked.
+
+
+**A hung machine restarts by itself and says why.** Linux's three lockup
+checks, for one CPU: a SOFT lockup (the kernel holding the CPU with
+preemption off for 20 s), a HARD one (no interrupt taken for 10 s, seen
+from an NMI the CPU's cycle counter raises) and a HUNG TASK (a process
+parked on a lock or a disk for two minutes). The first two panic by
+default, so the report -- the stuck code's function and a stack scan --
+lands in the panic store, and the panic restarts WARM (bus mastering off,
+a soft reset through 0xCF9) so that RAM, and the record, survive the
+reset on machines whose firmware asks for a hard one. Behind them, Intel's
+TCO watchdog (ICH9 to the 9-series PCH) resets a machine nothing feeds:
+init writes `/dev/watchdog` every two seconds, Linux's device contract,
+and the next boot says when the last reset was the watchdog's. `lockup=`,
+`hung_task=`, `watchdog=` and `panic_reset=` on the GRUB line;
+`kernel.crash soft-lockup|hard-lockup|hung-task` under `faultinject`
+provokes each. And `screenshot --scanout` copies what the panel is
+actually showing rather than a freshly rendered frame, so a fault in what
+reached the screen is caught instead of repaired by the capture.

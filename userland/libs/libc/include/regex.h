@@ -4,7 +4,7 @@
 // POSIX regular expressions for tolibc.
 //
 // WHY THIS IS IN THE LIBRARY AND NOT INSIDE /bin/grep. tolibc's bar is
-// the OPPOSITE of the rest of this project (see docs/libc-design.md):
+// the OPPOSITE of the rest of this project (see docs/design/libc-design.md):
 // complete rather than second-real-caller, because its audience is code
 // not yet written. `grep` is the first caller; `sed` and `awk` are the
 // obvious next ones, and a matcher private to one command is a matcher

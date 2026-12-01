@@ -192,7 +192,7 @@ playbook stays short; `session-testing.md` holds the longer lessons.
      throughput rather than QMP interaction) doesn't need to run to
      completion in-session to ship.** Measure the real rate at a small,
      fast scale first (e.g. a `stress 100` -- 100MB -- pass, timed), then
-     be honest in the commit message and `docs/roadmap.md` about what the
+     be honest in the commit message and `docs/roadmap/roadmap.md` about what the
      extrapolated full-scale time would be and that it wasn't run. Real
      example: a `stress <mb>` shell command (real, non-sparse
      write/read/verify over `fs_write_range()`/`fs_read_range()`) was

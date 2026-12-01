@@ -42,7 +42,7 @@ unsigned tm_interval_ms(void);
 
 enum { TM_GROUP_APPS, TM_GROUP_BACKGROUND, TM_GROUP_SYSTEM, TM_GROUPS };
 
-// Task Manager's own options: the Processes columns (docs/filesystem-layout.md).
+// Task Manager's own options: the Processes columns (docs/reference/filesystem-layout.md).
 #define TM_CONF "taskmgr.conf"
 
 // A process's path as the kernel reports it (QUERY_PROCPATH): its record

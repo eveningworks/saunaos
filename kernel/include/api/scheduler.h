@@ -7,7 +7,7 @@
 #include "signal_abi.h" // struct k_sigaction -- the per-process action table below
 
 // Built as the ORIGINAL Milestone 16 (the old pre-v0.1.0 numbering used
-// by the git history, unrelated to docs/roadmap.md's current
+// by the git history, unrelated to docs/roadmap/roadmap.md's current
 // Milestone 16): a minimal preemptive round-robin scheduler for ring-3
 // processes, layered on TOP of the M8-M15 process-isolation work
 // without changing it. See scheduler.c for the full design writeup.
@@ -67,7 +67,7 @@ void scheduler_timer_event(uint64_t *regs, uint64_t now);
 // An AP's tick and reschedule IPI under smp=run: the rotation only.
 void scheduler_ap_event(uint64_t *regs);
 
-// **THE SAME WITHOUT THE KERNEL LOCK** (docs/smp-design.md, stage 7), for
+// **THE SAME WITHOUT THE KERNEL LOCK** (docs/design/smp-design.md, stage 7), for
 // an AP in ring 3 or in its idle loop: nothing to do, or a switch between
 // two contexts that hold none of it, under this core's queue lock alone.
 // Calls `ack` (the EOI and the timer's re-arm) once it has taken the
@@ -84,7 +84,7 @@ int  scheduler_block_current_lockless(uint64_t *regs, const void *chan, int reas
 int  scheduler_lockless_sched_enabled(void);
 void scheduler_lockless_sched_set(int on);
 unsigned scheduler_lock_faults(void);   // switches made without their queue lock (sched_internal.h)
-// PER-CORE RUN QUEUES (docs/smp-design.md, stage 7): an idle core steals a
+// PER-CORE RUN QUEUES (docs/design/smp-design.md, stage 7): an idle core steals a
 // slot waiting on another queue, and core 0's tick moves one from the
 // longest queue to the shortest. `kernel.sched.steal` and
 // `kernel.sched.balance` turn each off, for an A/B and a test's positive
@@ -286,13 +286,13 @@ int scheduler_thread_create(uint64_t entry, uint64_t user_rsp, uint64_t arg,
 // dispositions and thread pointer copied, its trapframe a copy of
 // `regs` (the caller's own, SCHED_TF_SLOTS words) with RAX = 0. Returns
 // the child's pid, or -errno. Only the calling THREAD is duplicated.
-// docs/fork-design.md.
+// docs/design/fork-design.md.
 int scheduler_fork(const uint64_t *regs);
 
 // exec(): replaces the CALLER's image with `path`, keeping its slot.
 // `argvec`/`env` as scheduler_spawn_group() takes them; `regs` is the
 // caller's trapframe, rewritten in place on success. 0, or -errno with
-// the caller untouched. docs/fork-design.md.
+// the caller untouched. docs/design/fork-design.md.
 int scheduler_exec(const char *path, const char *argvec, size_t argvec_len,
                    const char *env, uint64_t *regs);
 
@@ -848,7 +848,7 @@ int scheduler_wake_timers(uint64_t now_ns);
 //
 // A getter rather than a constant, so a boot with no /bin/init behaves
 // as it did before init existed instead of adopting orphans to a pid
-// nothing is running. Stage 1 of docs/init-design.md.
+// nothing is running. Stage 1 of docs/design/init-design.md.
 int scheduler_init_pid(void);
 void scheduler_set_init_pid(int pid);
 
@@ -1326,7 +1326,7 @@ enum sched_poll_result scheduler_poll_any(int parent_pid, int *out_pid,
 // hangs any walk of the tree).
 //
 // The counterpart of the automatic reparenting a dying process's
-// children get: adoption. Stage 1 of docs/init-design.md uses it to
+// children get: adoption. Stage 1 of docs/design/init-design.md uses it to
 // hand orphans to init.
 int scheduler_reparent(int pid, int new_ppid);
 
@@ -1347,7 +1347,7 @@ int scheduler_block_current(uint64_t *regs, const void *chan, int reason);
 // 0 means THERE WAS NOWHERE TO PARK -- the kernel context, a KTEST, the
 // legacy loader -- and the caller must fall back to polling rather than
 // assume it slept. Arm before testing the condition, exactly as the
-// entry-point version requires. See docs/blocking-design.md.
+// entry-point version requires. See docs/design/blocking-design.md.
 int scheduler_block_kernel(const void *chan, int reason);
 
 // The same, BOUNDED: the timer releases it once `wake_at_ns`

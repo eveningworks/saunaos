@@ -64,7 +64,7 @@
 
 // THE COLOURS 3.11 SHOWED AT VGA. Its driver programs the 16-colour
 // palette, so the dark colours and the greys reach the screen shifted --
-// measured off the reference (docs/w16-design.md): each 0x80 channel shows
+// measured off the reference (docs/design/w16-design.md): each 0x80 channel shows
 // as 0xA8, and the dark colours carry a 0x57 besides (Hearts' felt, asked
 // as 0x007F00, is 0x00A857 there; the reference grids show the rest, one
 // per dominant channel). A channel a step or two off 0x80 is the palette's

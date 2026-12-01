@@ -1,6 +1,6 @@
 // `gui wait` and `gui waited`: a CONDITION the compositor evaluates, for a
 // test that must wait for a state rather than a duration
-// (docs/gui-test-sync-design.md).
+// (docs/design/gui-test-sync-design.md).
 //
 // A TICKET, NOT A BLOCKING COMMAND: a `gui` command crosses one kernel
 // slot that gives up after about two seconds (kernel/core/diag.c), and

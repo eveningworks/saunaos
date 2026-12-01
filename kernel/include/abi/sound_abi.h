@@ -254,7 +254,7 @@ struct snd_roster {
 
 // --- a sound device implemented by a PROCESS --------------------------
 //
-// docs/umdf-design.md's end state: the DRIVER is a ring-3 program and
+// docs/design/umdf-design.md's end state: the DRIVER is a ring-3 program and
 // `soundd` mixes on top of it, unchanged. The kernel's sound core still
 // owns the ring, the exclusivity and the consumed-chunk zeroing -- what
 // moves out is the code that talks to the card.

@@ -280,10 +280,10 @@ void ata_idle(void);
 
 // How many DMA waits parked their caller rather than polling. Rises
 // only for a scheduled process inside a syscall; the kernel context and
-// the legacy loader still poll (docs/blocking-design.md).
+// the legacy loader still poll (docs/design/blocking-design.md).
 uint64_t ata_dma_sleeps(void);
 
-// Phase 1 of the async-I/O roadmap item (docs/roadmap.md): a
+// Phase 1 of the async-I/O roadmap item (docs/roadmap/roadmap.md): a
 // non-blocking start/poll pair for the DMA path, built alongside the
 // existing blocking ata_read_sectors()/ata_write_sectors() rather than
 // replacing them -- no filesystem uses this yet. Only usable

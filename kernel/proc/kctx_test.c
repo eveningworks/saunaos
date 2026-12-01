@@ -1,6 +1,6 @@
 // Two kernel contexts, two stacks, suspended and resumed mid-call.
 //
-// This is the assumption the whole of docs/blocking-design.md rests on:
+// This is the assumption the whole of docs/design/blocking-design.md rests on:
 // that a caller deep inside kernel code can be parked and picked up
 // again where it left off, which is what a sleeping lock needs and what
 // block_common() cannot do (it saves the RING-3 trapframe and the

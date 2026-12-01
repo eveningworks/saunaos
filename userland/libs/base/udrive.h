@@ -3,7 +3,7 @@
 // Removable drives -- USB sticks -- as the desktop shows them: each
 // volume on a removable disk, its name, what it holds and where it is
 // mounted; mounting one at /media/<name>; ejecting a disk; and asking the
-// auto-mount service to do either (docs/usb-storage-design.md, stage 5).
+// auto-mount service to do either (docs/design/usb-storage-design.md, stage 5).
 //
 // THE SERVICE OWNS THE DISK WORK. Mounting and ejecting wait on the
 // disk, and the compositor must never block, so the tray and the File

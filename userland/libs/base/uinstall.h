@@ -81,7 +81,7 @@ struct uinstall_plan {
 // whole. A left-out one's files -- its Paths=, by the longest-path rule,
 // so /tests/nsmonkey stays with the Web page engine -- are not copied,
 // and the TARGET's state file says `removed <id>`, so the new machine's
-// updates keep it out until `component add` (docs/software-design.md).
+// updates keep it out until `component add` (docs/design/software-design.md).
 //
 // `set`'s `removed` mark MEANS "LEFT OUT OF THIS INSTALL" here, so
 // ucomponent's closures keep Needs= whole both ways: leaving the engine

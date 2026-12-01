@@ -47,7 +47,7 @@ Usage (the VM must already be up):
 
 # OUT OF gui_regress.py since 2026-09-29, at the maintainer's request:
 # ~150 checks and ~6 minutes, the slowest tool there by far, with two
-# long-standing reds (docs/bugs.md) that made every suite run read as
+# long-standing reds (docs/roadmap/bugs.md) that made every suite run read as
 # failing. Run it after touching the File Manager or userland/apps/apps/files/.
 RUNNER = {"name": "files", "covers": "the File Manager: panes, marks, file ops", "shared_vm": True}
 
@@ -862,7 +862,7 @@ def setup_fixture(dbg):
     # used wrote NOTHING (spawn keeps the quotes), so the app opened as
     # an Explorer anyway and every commander check after the first
     # View toggle failed -- the runtime-dependent failure count filed in
-    # docs/bugs.md.
+    # docs/roadmap/bugs.md.
     if not dbg.write_lines(FILES_CONF, ["panes=2", "tree=0"]):
         print(f"filemanager_test: WARNING -- {FILES_CONF} did not reach the disk: "
               f"{dbg.send(f'sh cat {FILES_CONF}')!r}")
@@ -2951,7 +2951,7 @@ def run(dbg, qmp, tmp, res):
     # the warp after a click stops it changing), so the check measured
     # the harness rather than the widget. Left OUT rather than left
     # failing or weakened into something a broken range would pass --
-    # see docs/roadmap.md.
+    # see docs/roadmap/roadmap.md.
 
     # A plain click is what clears it again -- the half of Explorer's
     # model that a purely additive scheme gets wrong.

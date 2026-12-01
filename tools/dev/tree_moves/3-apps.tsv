@@ -1,4 +1,4 @@
-# docs/tree-design.md, stage 3: one directory per GUI program, userland/apps/<class>/<name>/.
+# docs/design/tree-design.md, stage 3: one directory per GUI program, userland/apps/<class>/<name>/.
 # The class directory is still the destination (/bin/wm/<class>/); every .c in a
 # program's directory is linked into it, its <name>.c has main().
 # The programs:

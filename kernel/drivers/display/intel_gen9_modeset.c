@@ -1,6 +1,6 @@
 // Gen9 HDMI modeset: the transcoder, the DDI port and its PLL turned off
 // and back on at a timing of our choosing -- stage 4 of the Kaby Lake
-// desktop's plan (docs/roadmap-details.md). Three nested levels, each a
+// desktop's plan (docs/roadmap/roadmap-details.md). Three nested levels, each a
 // kernel.intel_cycle mechanism verified on the hardware before the next
 // was trusted, the way the laptops' eDP modeset was built:
 //

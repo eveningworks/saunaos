@@ -37,4 +37,4 @@ the call that made it returns). What it can lose is a copy still running.
 
 ## See also
 
-`lsblk`, `mount`, `umount`; `docs/usb-storage-design.md`.
+`lsblk`, `mount`, `umount`; `docs/design/usb-storage-design.md`.

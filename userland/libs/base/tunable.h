@@ -4,7 +4,7 @@
 // Reading and writing a kernel TUNABLE from ring 3 -- the write half of
 // the commands whose read half is a query provider (`heap`, `ata`,
 // `kstack`). A tunable is a setting that applies live and is not
-// persisted; see docs/settings-and-queries.md's vocabulary.
+// persisted; see docs/reference/settings-and-queries.md's vocabulary.
 //
 // A header rather than three copies of the same twelve lines: /bin/heap,
 // /bin/ata and /bin/kstack each flip exactly one, which is the bar

@@ -2,7 +2,7 @@
 #define WEBCONTENT_WC_H
 
 // /bin/webcontent's own state, shared by its files -- the engine half
-// of docs/browser-design.md's stage 5. ONE page per process: NetSurf's
+// of docs/design/browser-design.md's stage 5. ONE page per process: NetSurf's
 // gui_window is a single static window, painted into a shm buffer the
 // embedding app maps (net/webview_proto.h), and told about the person's
 // input by that app's records.

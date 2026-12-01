@@ -1,7 +1,7 @@
 // <paths.h> -- the system's well-known paths, BSD's and glibc's header.
 //
 // Two only, each a fact about this system's layout
-// (docs/filesystem-layout.md) rather than a Unix's list copied over:
+// (docs/reference/filesystem-layout.md) rather than a Unix's list copied over:
 //
 //   _PATH_DEFPATH  the search path when PATH is unset -- the one init
 //                  gives every session, so execvp(), posix_spawnp() and

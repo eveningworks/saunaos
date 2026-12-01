@@ -2,7 +2,7 @@
 //
 // Named for what it shows, and deliberately NOT "Control Panel": that is
 // Windows' name, and this shows exactly the SETTINGS registry -- not
-// facts, not tunables (docs/settings-and-queries.md's "The vocabulary").
+// facts, not tunables (docs/reference/settings-and-queries.md's "The vocabulary").
 //
 // THE THING WORTH KNOWING ABOUT THIS APP: it contains no list of
 // settings, no list of categories, no list of pages, and no captions.

@@ -1,7 +1,7 @@
 // dpmi16.c -- INT 31h, the DOS Protected Mode Interface a Windows 3.1
 // program in enhanced mode could call: descriptors and linear memory, the
 // part a Watcom Win386 program's supervisor needs to build the 32-bit flat
-// segments its code runs in (docs/w16-design.md, "32-bit programs").
+// segments its code runs in (docs/design/w16-design.md, "32-bit programs").
 //
 // What real systems do: Windows 3.1 itself was the DPMI host (0.9, 32-bit
 // clients); Wine's 16-bit KERNEL answers INT 31h in krnl386's int31.c, on

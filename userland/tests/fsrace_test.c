@@ -1,5 +1,5 @@
 // A READ THAT DROPPED THE FILESYSTEM LOCK MUST NEVER RETURN ANOTHER
-// FILE'S BYTES -- fslock stage 3 (docs/fslock-design.md).
+// FILE'S BYTES -- fslock stage 3 (docs/design/fslock-design.md).
 //
 // tfs3 reads a run of whole blocks with its mount's lock DROPPED, so the
 // rest of the volume is not held up for a disk transfer. The hazard that

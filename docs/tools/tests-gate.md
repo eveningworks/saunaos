@@ -9,7 +9,7 @@ loop over this folder, then `boot_smoke_test`, `ktest_run` and
 it is saved.
 
 - **`boot_smoke_test.py`** -- fast non-GUI boot check — see
-  `docs/testing.md`
+  `docs/guides/testing.md`
 
 - **`ktest_run.py`** -- drives the in-kernel test suite over serial and
   turns it into an exit code -- what `make test` and CI run;

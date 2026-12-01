@@ -1,4 +1,4 @@
-// Lock-order checking (lockdep.h, docs/lockdep-design.md). Compiled into
+// Lock-order checking (lockdep.h, docs/design/lockdep-design.md). Compiled into
 // every kernel; everything but the stubs the KTESTs need is behind
 // `option lockdep` (SAUNAOS_LOCKDEP).
 //

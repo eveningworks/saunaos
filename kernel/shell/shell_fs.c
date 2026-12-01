@@ -21,7 +21,7 @@ static void *g_cat_buf = 0;
 
 // Reads via the stepped fs_read_range_begin()/fs_read_range_step() API
 // instead of a single blocking fs_read() -- Milestone 1 phase 4 (see
-// docs/roadmap.md), the shell-prompt half deferred when Phase 4's read
+// docs/roadmap/roadmap.md), the shell-prompt half deferred when Phase 4's read
 // side landed for the GUI (Notepad's Open...). keyboard_getchar()'s own
 // comment (kernel/drivers/keyboard.c) documents the gap this closes: a
 // blocking command doesn't get debug_console_poll()/vga_cursor_tick()
@@ -178,7 +178,7 @@ void cmd_rm(const char *name) {
 // below -- deliberately not shell_sys.c's `time` command's friendlier
 // "Aug 10, 2026" layout, since that one owns a MONTHS[] table this file
 // has no reason to duplicate just to print two extra fields. A real
-// browsing tool (see docs/tfs2-spec.md) reads the raw on-disk fields
+// browsing tool (see docs/design/tfs2-spec.md) reads the raw on-disk fields
 // directly rather than this formatting anyway.
 static void print_padded(uint32_t n, int width) {
     // Only ever called with width 2 or 4 here, both comfortably within

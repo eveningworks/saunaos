@@ -4,7 +4,7 @@
 // knew a process's page tables, its stack and its name, and nothing
 // about who started it. So there was no tree to walk, no way to adopt
 // an orphan, and no way to ask "has any child of mine died", which is
-// the question an init asks all day (docs/init-design.md, stage 0).
+// the question an init asks all day (docs/design/init-design.md, stage 0).
 //
 // These run against the scheduler's own API rather than through
 // syscalls, because the thing under test is the bookkeeping and not the

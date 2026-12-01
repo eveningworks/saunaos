@@ -100,7 +100,7 @@ Three are held back by one thing: `heap`, `ata` and `kstack` each have
 a *read* half and a *write* half (`heap debug on|off`, `ata nodma
 on|off`, `kstack track on|off`). Moving only the read half would put
 one command in two rings, which is the shape the `ls` wrapper had. The
-write halves want to be **tunables** — see `docs/query-design.md`'s
+write halves want to be **tunables** — see `docs/design/query-design.md`'s
 stage 3.
 
 **A program started by a bare name prints nothing extra when it
@@ -205,7 +205,7 @@ command: how a name is resolved, and the line-editing keys.
 
 ## See also
 
-- [boot-flags.md](boot-flags.md) — what you can put on the GRUB command
+- [boot-flags.md](reference/boot-flags.md) — what you can put on the GRUB command
   line (`nokaslr`, `nopat`, `live`).
-- [filesystem-layout.md](filesystem-layout.md) — what lives where on the
+- [filesystem-layout.md](reference/filesystem-layout.md) — what lives where on the
   OS's own disk, and the rules for adding to it.

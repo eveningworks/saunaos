@@ -28,7 +28,7 @@ numbers come from `SYS_GETCRED` (`abi/cred_abi.h`); the names from
 group naming it, as a fresh process started as it would get.
 
 The desktop, its apps and the shells run as `user` (uid 1000, in
-`wheel`); services run as `root` (`docs/users-design.md`). Nothing is
+`wheel`); services run as `root` (`docs/design/users-design.md`). Nothing is
 refused on the strength of either yet.
 
 A number with no name prints bare, and with `-n` is said on stderr and

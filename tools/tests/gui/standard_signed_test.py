@@ -4,7 +4,7 @@
     python3 tools/lib/vm.py start
     python3 tools/tests/gui/standard_signed_test.py
 
-WHAT IT CHECKS (users D3b2b, docs/users-design.md)
+WHAT IT CHECKS (users D3b2b, docs/design/users-design.md)
 --------------------------------------------------
 Aino, a STANDARD account, signs in and starts Disks, an administrator
 tool. privd no longer refuses her: the prompt asks an administrator to

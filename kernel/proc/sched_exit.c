@@ -64,7 +64,7 @@ static void notify_parent(int ppid) {
     futex_note_ready(ppid);
 }
 
-// **WHO FREED A CHILD SOMEBODY WAS WAITING FOR.** docs/bugs.md's
+// **WHO FREED A CHILD SOMEBODY WAS WAITING FOR.** docs/roadmap/bugs.md's
 // `block(child)` stall is a parent parked on a child that is no longer
 // in the table, and the one thing a `ps` after the fact cannot say is
 // which code path returned that slot. The legitimate reaper is the
@@ -532,7 +532,7 @@ void reparent_children(int dead_pid) {
 //
 // The general form of what reparent_children() does to a dying
 // process's children, and it exists as a public call because adoption
-// is the other half of the same idea: stage 1 of docs/init-design.md
+// is the other half of the same idea: stage 1 of docs/design/init-design.md
 // has init adopt orphans instead of leaving them parentless, and that
 // is this function with a different second argument.
 //

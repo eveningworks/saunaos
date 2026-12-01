@@ -46,7 +46,7 @@ KTEST("vga", "setting a style sticks; an out-of-range one is ignored") {
 }
 
 
-// THE CONSOLE'S DECODE (docs/utf8-design.md, step 2): a program, and the
+// THE CONSOLE'S DECODE (docs/design/utf8-design.md, step 2): a program, and the
 // keyboard, send it UTF-8, and its font is Latin-1. What vga_putc() does
 // with each byte, run here without the framebuffer: an a-umlaut split
 // across two writes is ONE cell drawn as 0xE4, a-ogonek is one '?', and a

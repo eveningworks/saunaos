@@ -40,7 +40,7 @@ port write and then halt.
 
 One line says whether the AML interpreter ran: `AML interpreter: off`
 with the boot word `acpi=noaml` or no ACPI tables, or -- uACPI, the
-vendored interpreter (`docs/aml-design.md`, stage 4) -- how many
+vendored interpreter (`docs/design/aml-design.md`, stage 4) -- how many
 namespace nodes and devices it loaded and how long it took, or which
 step failed with uACPI's status code. Under it, when the interpreter
 found one, the embedded controller (stage 4b): its path, where it was
@@ -93,7 +93,7 @@ second and was left off for the boot; `dmesg | grep ec:` names each event's
 The other half is the processor list, which comes from the MADT rather
 than from CPUID: CPUID describes the core running the instruction and
 cannot count the others. `online: yes` marks a core the kernel started,
-and every online core runs processes (`docs/smp-design.md`) -- unless
+and every online core runs processes (`docs/design/smp-design.md`) -- unless
 the boot said `smp=park` (the LAST `smp=` on the line wins) or the
 kernel could not start a core scheduling, when a line says how many do
 and which of the two it was. `nosmp` or `maxcpus=N` on the kernel
@@ -160,7 +160,7 @@ the firmware's _PTS(5)`), and the power button is uACPI's fixed event
 (`SCI 9, uACPI's fixed event`). Otherwise it reads the sleep types from
 a byte scan of the DSDT for the `_S5_` object, which accepts one
 encoding and **refuses** everything else rather than guessing -- a
-refusal shows up here as `poweroff: no` (`docs/aml-design.md`, stage 4c).
+refusal shows up here as `poweroff: no` (`docs/design/aml-design.md`, stage 4c).
 
 **It does not dump table bodies** in the summary; `--dump` is the way to
 the bytes.
@@ -171,7 +171,7 @@ power button, unless booted with `acpimode=legacy`; `(firmware booted in
 legacy mode)` after it means power-off hands ACPI mode back first.
 `power button: no -- left to the firmware` is a legacy-mode machine with
 an embedded controller, kept in legacy mode only with `acpi=noaml`;
-the interpreter runs the controller's AML (`docs/aml-design.md`).
+the interpreter runs the controller's AML (`docs/design/aml-design.md`).
 
 ## Output
 

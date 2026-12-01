@@ -1,4 +1,4 @@
-# The PCI sound card, driven from RING 3 (docs/umdf-design.md).
+# The PCI sound card, driven from RING 3 (docs/design/umdf-design.md).
 #
 # --pci: a USB DAC stays on the kernel's driver. The ring-3 one plays
 # 44.1 kHz since 2026-10-14; moving DACs to it is on the roadmap.

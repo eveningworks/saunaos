@@ -5,7 +5,7 @@
 // scalar kernel fact, by qualified name, in one sorted list -- what
 // `config get <branch>` walks and the Configuration Editor shows.
 // Settings and facts share the namespace, BSD sysctl's arrangement
-// (docs/settings-and-queries.md, "Names").
+// (docs/reference/settings-and-queries.md, "Names").
 //
 // THE ORDER IS THE TREE'S: names compare segment by segment, so a
 // branch's children follow it directly ("a.b", "a.b.c", "a.b-c"). Plain

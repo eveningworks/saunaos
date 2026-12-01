@@ -132,7 +132,7 @@ KTEST("reloc", "the table sits between its own linker symbols") {
 // The relocation must not land on a GRUB MODULE.
 //
 // This is the check that would have caught the Live CD blocker
-// (docs/live-cd-design.md): slot_usable() weighed the old image and the
+// (docs/design/live-cd-design.md): slot_usable() weighed the old image and the
 // multiboot info structure and knew nothing about modules, so a big
 // enough module in low memory could be overwritten by the relocated
 // kernel -- randomly, depending on the base, and never under `nokaslr`.

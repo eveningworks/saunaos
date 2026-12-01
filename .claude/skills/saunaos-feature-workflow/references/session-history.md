@@ -93,7 +93,7 @@ Where the project stands now, so a session does not re-derive it:
   `scheduler_kill()` refuses the CURRENT process) and `run` cannot start
   one (it was the legacy loader then; spawn is still the way). `ps` for the desktop's pid, `kill <pid>`
   then `spawn /bin/wm/system/toywm` kills and restarts it -- it was
-  `kill 1` until init took pid 1 (docs/init-design.md stage 1), which is
+  `kill 1` until init took pid 1 (docs/design/init-design.md stage 1), which is
   the argument for looking a pid up rather than assuming one.
 - **Settings are namespaced**: identity is (namespace, name), the
   namespace being the registered name of the file, so `system.font.size`.
@@ -172,7 +172,7 @@ titles; target versions predicted releases nobody had committed to; test
 counts in prose were wrong within weeks, twice. Name the thing, not its
 index: "see `uui_route.c`'s pointer grab", not "see build 412". The safe
 targets are the ones addressed by title -- a file or symbol, a
-`docs/decisions.md` section, a named milestone in `docs/roadmap.md`, a
+`docs/decisions.md` section, a named milestone in `docs/roadmap/roadmap.md`, a
 rule in CLAUDE.md or in this skill -- because a title survives edits and
 reordering. Each of those four has a bar for entry, though: decisions =
 why-this-way; roadmap = not built, or broken with a repro; CLAUDE.md = a
@@ -240,7 +240,7 @@ Where the project stands after it, so a session does not re-derive it:
   cheaper than a table until it isn't.
 - **Processes have a PARENT** (`ppid`), orphans are reparented, and
   `waitpid(-1)` reaps any child. That is stage 0 of
-  `docs/init-design.md`, which plans init as pid 1, the tree under it,
+  `docs/design/init-design.md`, which plans init as pid 1, the tree under it,
   and the shell moving to ring 3. Read it before starting any of that:
   it records that `fork()` is NOT a prerequisite (`SYS_SPAWN` is already
   `posix_spawn`-shaped) and that `/proc` needs a mount table the VFS
@@ -329,7 +329,7 @@ OUTSIDE it. Three things that came out of building it:
   the array was 3 sent the router one item past the end into a garbage
   ops pointer. Derive it (`sizeof a / sizeof a[0]`).
 
-**One process note.** A plan asked for first (`docs/init-design.md`)
+**One process note.** A plan asked for first (`docs/design/init-design.md`)
 changed itself in four places purely by measuring: no parent field
 existed at all, there is no stdin, `/proc` needs a mount table, and the
 roadmap's claim that init needs `fork()` was wrong. Half an hour of
@@ -435,7 +435,7 @@ outliving a crashed tool, a KTEST acting under a live compositor, and
 the laptop's wrong `sum`) in `session-testing.md`; and the one lesson
 that came from the maintainer's eyes rather than any tool -- the
 two-buffer flip that tore -- in `session-diagnosis.md`. What is next is
-marked `**NEXT**` on `docs/roadmap.md`: modesetting on the Intel
+marked `**NEXT**` on `docs/roadmap/roadmap.md`: modesetting on the Intel
 driver, EDID readout first.
 
 **2026-09-03 (Intel modesetting stages 1 and 2: EDID over eDP AUX, the
@@ -444,7 +444,7 @@ firmware readout).** The EDID is a display-layer fact now
 laptop's firmware timing matched its panel's EDID to the kHz. What the
 readout found, and what stage 3 (the native re-modeset, with DP link
 training) needs from it, is under "Intel modesetting" in
-`docs/roadmap-details.md`; the design calls are in
+`docs/roadmap/roadmap-details.md`; the design calls are in
 `references/session-design.md`. **Later the same day stage 3 landed too**:
 `intel_modeset.c` re-programs the native mode end to end (panel power,
 port clock, link training, the timings from the EDID) and the driver
@@ -484,7 +484,7 @@ Where the project stands after it, so a session does not re-derive it:
 - **A TERMINAL IS AN OBJECT** (`kernel/tty/`): an input queue, a LINE
   DISCIPLINE over it, an output sink, a `termios`, an owner and a
   foreground group. The physical console is `tty0`; a pty is the same
-  object with a different DRIVER. `docs/tty-design.md` is the plan.
+  object with a different DRIVER. `docs/design/tty-design.md` is the plan.
 - **`Ctrl-C` WORKS IN A TERMINAL WINDOW**, through the same code as the
   keyboard's. The GUI Terminal is a real terminal emulator running
   `/bin/tosh` on a pty, so the shell in a window is a real process.

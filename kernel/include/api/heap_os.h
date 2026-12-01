@@ -71,7 +71,7 @@ int heap_os_should_fail_alloc(void);
 //     kernel code -- the scheduler only ever switches ring-3 processes,
 //     and every syscall runs with interrupts off. That assumption is
 //     stated in heap_core.c's top comment and ENDS AT SMP: the kernel
-//     heap is split #1 in `docs/smp-design.md`, and this is the slot
+//     heap is split #1 in `docs/design/smp-design.md`, and this is the slot
 //     that gets filled in.
 //
 // NOT RECURSIVE, and malloc() is therefore not async-signal-safe -- a

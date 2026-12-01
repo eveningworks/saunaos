@@ -1,6 +1,6 @@
 // Who a process is, from ring 3: SYS_GETCRED through libc, SPAWN_CREDS,
 // its inheritance, proc_info's ids, and /etc/passwd + /etc/group through
-// <pwd.h>/<grp.h> (docs/users-design.md, stage A).
+// <pwd.h>/<grp.h> (docs/design/users-design.md, stage A).
 //
 // What a broken version would still pass, and what stops it here: a
 // getuid() that answered 0 forever passes every check made as root, so

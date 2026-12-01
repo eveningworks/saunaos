@@ -48,7 +48,7 @@ BASH = [
     ("allow", "sed -n 1,5p userland/libs/ui/ugfx.h"),
     ("allow", "grep -n foo kernel/core/kernel.c 2>&1 | head"),
     ("allow", "echo x > /tmp/tree_lock_probe.txt"),
-    ("allow", "echo x >> docs/roadmap.md"),
+    ("allow", "echo x >> docs/roadmap/roadmap.md"),
     ("allow", "make -n all > build/dry.txt 2>&1"),
     ("allow", "cat > $SCRATCH/x.txt <<'X'\nhi\nX"),
     ("allow", "python3 - <<'X'\nprint(open('Makefile').read()[:10])\nX"),
@@ -56,7 +56,7 @@ BASH = [
 ]
 EDITS = [
     ("deny", os.path.join(REPO, "userland", "libs", "ui", "ugfx.h")),
-    ("allow", os.path.join(REPO, "docs", "roadmap.md")),
+    ("allow", os.path.join(REPO, "docs", "roadmap", "roadmap.md")),
     ("allow", os.path.join(REPO, "tools", "lib", "vm.py")),
 ]
 

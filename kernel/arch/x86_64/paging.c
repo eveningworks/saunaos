@@ -752,7 +752,7 @@ static int mtrr_apply(uint64_t phys, uint64_t size) {
 // AP through the call IPI (paging_set_write_combining()). **ONE CORE AT
 // A TIME, NOT Linux's stop_machine() rendezvous**: the cores disagree
 // until the last one has replayed, harmless only while the APs touch no
-// memory -- stage 5 must make it a rendezvous (docs/smp-design.md).
+// memory -- stage 5 must make it a rendezvous (docs/design/smp-design.md).
 #define MSR_IA32_MTRR_FIX_64K   0x250u
 #define MSR_IA32_MTRR_FIX_16K   0x258u   // and 0x259
 #define MSR_IA32_MTRR_FIX_4K    0x268u   // through 0x26F

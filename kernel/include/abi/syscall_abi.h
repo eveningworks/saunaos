@@ -33,7 +33,7 @@
 //     negative code the reason, like everything else. The stragglers
 //     whose SUCCESS was a magic 1 (SYS_SET_COLOR, SYS_PCI_INFO,
 //     SYS_CPU_INFO, SYS_WIN_PRESENT, SYS_PIPE) return 0 now too.
-//     See docs/errno-design.md.
+//     See docs/design/errno-design.md.
 //
 // Stated once here rather than edited into two dozen comments that would
 // then have to be kept true individually.
@@ -467,7 +467,7 @@ struct listdir_request {
                        // field is left alone. Returns 0, or -ENODEV
                        // for a name no device answers to. There is no
                        // privilege check because this kernel has no
-                       // privilege model -- see docs/roadmap.md's
+                       // privilege model -- see docs/roadmap/roadmap.md's
                        // multi-user track, which is where one goes.
 
 #define SYS_NET_RENAME 98 // RDI = a `struct net_rename *`: an
@@ -676,7 +676,7 @@ struct getdents_request {
 
 // The first syscalls added specifically so a real disk-hosted ELF64
 // binary (not just a kernel-space shell built-in) can do something
-// other than file I/O -- see docs/roadmap.md's real-disk-hosted-ELF-
+// other than file I/O -- see docs/roadmap/roadmap.md's real-disk-hosted-ELF-
 // binaries entry and userland/lspci.c, the first program to use them.
 // Wrap pci_init()'s already-recorded device table (kernel/drivers/
 // pci.c) -- there's no live rescan here, same as the `lspci` shell
@@ -1085,7 +1085,7 @@ struct spawn_msg {
 
 // The child runs as `uid`/`gid`/`groups` (above) instead of as its
 // parent -- systemd's User=, and THE ONE WAY a process starts as someone
-// else (docs/users-design.md: no setuid bits). Only a caller whose
+// else (docs/design/users-design.md: no setuid bits). Only a caller whose
 // EFFECTIVE uid is 0 may ask; anyone else gets -EPERM and no child, and
 // more than CRED_GROUPS_MAX groups is -E2BIG -- never -EINVAL, which
 // libsys reads as a kernel from before a flag.
@@ -1251,10 +1251,10 @@ struct spawn_msg {
                           // holds its register state and holds nothing
                           // on its behalf. A target parked in a blocking
                           // syscall is woken with -EINTR so that it gets
-                          // there. See docs/signals-design.md.
+                          // there. See docs/design/signals-design.md.
                           //
                           // **WHO MAY SIGNAL WHOM IS LINUX'S RULE**
-                          // (kernel/privilege.h, docs/users-design.md
+                          // (kernel/privilege.h, docs/design/users-design.md
                           // stage B): root may signal anything; anyone
                           // else only a process whose REAL uid is the
                           // caller's real or effective uid, else
@@ -1266,7 +1266,7 @@ struct spawn_msg {
                           // Killing the WM is not a hole to be closed,
                           // it is the property stage 4 has to prove: the
                           // kernel must survive it. See
-                          // docs/wm-ring3-design.md.
+                          // docs/design/wm-ring3-design.md.
                           //
                           // This is the FORCE path. The polite one is
                           // the window close handshake (WIN_EV_CLOSE),
@@ -1691,7 +1691,7 @@ struct sys_statx {
                       //
                       // Reads a FACT: live kernel state, computed on
                       // every read and never persisted (see
-                      // docs/settings-and-queries.md's "The vocabulary").
+                      // docs/reference/settings-and-queries.md's "The vocabulary").
                       // One syscall with an information class rather
                       // than one syscall per fact, which is the growth
                       // SYS_SYSINFO / SYS_PROC_INFO / SYS_PCI_INFO /
@@ -1726,7 +1726,7 @@ struct sys_statx {
                           // init spends most of its life in exactly that
                           // state -- it blocks in waitpid(-1) while it
                           // has children and has nothing to block on
-                          // when it does not. See docs/init-design.md.
+                          // when it does not. See docs/design/init-design.md.
 
 #define SYS_SETPGID   56 // RDI = pid (0 = the caller), RSI = pgid
                           // (0 = the same value as `pid`, i.e. lead a
@@ -1773,7 +1773,7 @@ struct sys_statx {
                           // **THIS IS `sigaction` NOW.** It took
                           // (signal, SIG_DFL|SIG_IGN) and returned the
                           // previous disposition while a handler was
-                          // stage 3 of docs/signals-design.md and did
+                          // stage 3 of docs/design/signals-design.md and did
                           // not exist. A handler needs a restorer and
                           // flags beside it, which is four arguments in
                           // a three-register ABI -- so it takes POSIX's
@@ -1825,7 +1825,7 @@ struct sys_statx {
                        // /dev/pts/N; there are no device nodes here and
                        // vfs.c has no mount table to hang them on (the
                        // same reason there is no /proc -- see
-                       // docs/query-design.md). This is BSD's
+                       // docs/design/query-design.md). This is BSD's
                        // openpty(3) shape, and it deletes the
                        // setsid()+TIOCSCTTY dance with it: a process is
                        // HANDED a terminal rather than acquiring one by
@@ -1874,7 +1874,7 @@ struct sys_statx {
                             // child's output, and cannot sit blocked in
                             // either; with poll() it would wait on both
                             // at once, and that is the right answer and
-                            // a bigger project (docs/roadmap.md). Until
+                            // a bigger project (docs/roadmap/roadmap.md). Until
                             // then it drains on a tick, which costs a
                             // wakeup per frame and is honest about it.
                             //
@@ -2231,12 +2231,12 @@ struct sys_statx {
                            // ROOT ONLY (-EPERM): lets process `pid` make ONE
                            // spawn of that path and argv as root, with
                            // SPAWN_ELEVATED, within 30 s. privd's half of
-                           // "run as administrator" (docs/users-design.md,
+                           // "run as administrator" (docs/design/users-design.md,
                            // stage B); the grant dies with the process. The
                            // child's environment is the grant's, never the
                            // asker's. 0, -EINVAL, -EFAULT, -ENOENT or -ENOMEM.
 
-// FILE OWNERS (users stage C, docs/users-design.md).
+// FILE OWNERS (users stage C, docs/design/users-design.md).
 #define SYS_CHOWN 173      // RDI = path, RSI = uid, RDX = gid; SYS_OWNER_KEEP
                            // leaves one as it is. ROOT gives a file to anyone;
                            // its OWNER may move it into a group it is in, and
@@ -2725,7 +2725,7 @@ struct mmap_msg {
 //
 // It was 1024, a fixed size every buffer used, and a native compile
 // found it: a long `cc` or link line, or make's `sh -c` recipe, failed
-// to start with nothing said (docs/cc-design.md, stage 5).
+// to start with nothing said (docs/design/cc-design.md, stage 5).
 #define SPAWN_ARGS_MAX (256 * 1024)
 
 // The most the STRING form of a spawn's arguments (no SPAWN_ARGV: one
@@ -2747,7 +2747,7 @@ struct mmap_msg {
 // --- fork and exec ---------------------------------------------------
 //
 // The compatibility pair beside SYS_SPAWN, which stays the primitive
-// every program here uses (docs/fork-design.md). A ported POSIX shell
+// every program here uses (docs/design/fork-design.md). A ported POSIX shell
 // is what needs these, and tosh's subshells fork; nothing else should
 // reach for them.
 #define SYS_FORK 108 // No arguments. Returns the child's pid to the
@@ -2778,11 +2778,11 @@ struct mmap_msg {
 //
 // WHAT THIS IS NOT: containment. A process holding a card's registers
 // can program that card to DMA anywhere in physical memory, and this
-// machine has no IOMMU. docs/umdf-design.md says so at length; the
+// machine has no IOMMU. docs/design/umdf-design.md says so at length; the
 // value here is crash isolation and getting a PARSER out of ring 0.
 #define SYS_DEV_MAP_BAR 118
 
-// --- taking a device off the kernel (docs/umdf-design.md stage 2) ----
+// --- taking a device off the kernel (docs/design/umdf-design.md stage 2) ----
 //
 // SYS_DEV_MAP_BAR above could only ever grant a device NO ring-0 driver
 // wanted. These two are what make the kernel LET GO of one it had, and
@@ -2822,7 +2822,7 @@ struct mmap_msg {
                              // what a driver about to be restarted
                              // wants.
 
-// --- letting a claimed device DMA (docs/umdf-design.md stage 3) ------
+// --- letting a claimed device DMA (docs/design/umdf-design.md stage 3) ------
 //
 // SYS_DEV_MAP_BAR hands over a register file, and a register file alone
 // cannot move data: HDA's command ring, every descriptor ring and every
@@ -2842,7 +2842,7 @@ struct mmap_msg {
 // machine has no IOMMU, so a device told to write at this buffer's
 // physical address can equally be told to write anywhere else. The
 // buffer is a CONVENIENCE -- pinned, contiguous, below 4 GiB so a
-// 32-bit engine can reach it -- not a boundary. docs/umdf-design.md
+// 32-bit engine can reach it -- not a boundary. docs/design/umdf-design.md
 // stage 5 is where that is either fixed with VT-d or written down.
 #define SYS_DEV_DMA_ALLOC 121 // RDI = the device index, RSI = bytes
                               // (rounded up to whole pages, at most
@@ -2861,7 +2861,7 @@ struct mmap_msg {
                               // One buffer per device, on purpose: a
                               // driver that needs two rings carves them
                               // out of it, as hda.c does.
-// --- a claimed device's INTERRUPT (docs/umdf-design.md stage 4) ------
+// --- a claimed device's INTERRUPT (docs/design/umdf-design.md stage 4) ------
 //
 // THE HANDLER STAYS IN RING 0 because it must: it runs in interrupt
 // context. What it does is deliberately two things -- MASK the line and
@@ -2880,7 +2880,7 @@ struct mmap_msg {
 // a driver's loop is the same either way.
 // --- a sound device implemented by a process -------------------------
 //
-// The end of docs/umdf-design.md: a ring-3 driver becomes the machine's
+// The end of docs/design/umdf-design.md: a ring-3 driver becomes the machine's
 // sound device and `soundd` mixes on top of it without knowing. The
 // core keeps the ring, the exclusivity and the zeroing; the driver
 // programs the card.

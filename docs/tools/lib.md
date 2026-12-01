@@ -46,17 +46,17 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `hostchecks.py`.
 
 - **`qmp_test.py`** -- QEMU/QMP GUI testing helpers — see
-  `docs/testing.md`
+  `docs/guides/testing.md`
 
 - **`vm.py`** -- start a headless VM and run shell commands against it,
   getting text back; every disk it attaches says `werror=report,rerror=report`,
   so a host write that fails (a full `/tmp`) reaches the guest as a logged
   I/O error instead of QEMU's default silent pause; `start` is ready once init logs `startup finished`,
-  not when the console first answers (`docs/testing.md`), `--virtio-disk` likewise -- and `--extra-disk PATH
+  not when the console first answers (`docs/guides/testing.md`), `--virtio-disk` likewise -- and `--extra-disk PATH
   --extra-disk-kind virtio|ahci|nvme` puts that second disk on the
   controller a test needs; `--usb xhci|xhci+mouse` attaches an xHCI
   controller and USB HID devices, off by default because attaching a
-  `usb-kbd` takes the keyboard AWAY from PS/2 — see `docs/testing.md`
+  `usb-kbd` takes the keyboard AWAY from PS/2 — see `docs/guides/testing.md`
   (`xhci+crowd` is eleven devices, a hub of eight keyboards among them);
   `--cpus N` boots N vCPUs (1 by default; the kernel starts the others
   and, under the default `smp=run`, runs processes on them; `lscpu`
@@ -132,11 +132,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   (`gui_regress.py --logs DIR` sets `DIR/<tool>.bundle`), else the test
   history's `bundles/` (the newest 200 kept), and `test_history.py
   <check>` prints each run's `bundle:` line. `SAUNAOS_FAILURE_BUNDLE=off`
-  turns it off. Exists because `docs/bugs.md` filled with failures seen
+  turns it off. Exists because `docs/roadmap/bugs.md` filled with failures seen
   once whose guest was gone before anyone looked.
   `tools/hostchecks/failure_bundle_hostcheck.py`.
 - **`components.py`** -- the optional components on the host
-  (`docs/software-design.md`): `load()` the `data/components/` files,
+  (`docs/design/software-design.md`): `load()` the `data/components/` files,
   `check()` them (and a staging tree), `owner_map()` -- the LONGEST
   covering path owns a file -- and `sizes()`. One module for the seed step
   (`stage_components.py`), the static check and `update_server.py`'s
@@ -223,7 +223,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   instead of read as the owner's choice -- a machine once kept a caret
   that never blinked anywhere that way.
 
-  **Waits the WM decides, and input it times** (`docs/gui-test-sync-design.md`):
+  **Waits the WM decides, and input it times** (`docs/design/gui-test-sync-design.md`):
   `wait_window(title, pid=)`, `wait_widget(title, name)` and
   `wait_gone(title)` ask `gui wait` and follow its ticket with `gui waited`
   -- the compositor evaluates the condition, a `--pid` that exits ends the
@@ -453,7 +453,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `--kvm`, AHCI/NVMe, a second disk, sound, `--uefi`, a CD boot. Under
   record the UART runs at its baud rate, so `vm.py` waits for `startup
   finished` in the relay's file. GUI tests do not run under record yet:
-  a `gui ... --json` reply stops after 16 bytes (`docs/test-flakes.md`). A boot
+  a `gui ... --json` reply stops after 16 bytes (`docs/roadmap/test-flakes.md`). A boot
   plus two commands: 18 s recorded, 26 s replayed.
   `tools/tests/sweep/replay_test.py`.
 - **`vm.py --kdebug`** -- a THIRD port, COM3, as the unix socket
@@ -486,7 +486,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   booting a machine with no disk, which would read as a kernel bug.
 - **`vm.py --uefi`** -- OVMF instead of SeaBIOS, booting the disk's
   `EFI/BOOT/BOOTX64.EFI` (the Makefile's `UEFI=1`). Implies `--machine
-  q35`, because PIIX IDE DMA never completes under OVMF (`docs/bugs.md`);
+  q35`, because PIIX IDE DMA never completes under OVMF (`docs/roadmap/bugs.md`);
   the variable store is `.vm.N.ovmf_vars.fd`, one per slot. `--boot auto`
   asks `has_efi_loader()` instead of GRUB's boot sector.
 - **`vm.py put <host-file> [guest-path]`** -- copies a file INTO the
@@ -692,7 +692,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   never identical twice with a clock in it; and the kernel log comes
   from `dmesg` as a delta, since telnet is not the wire the klog is on.
   ONE session per process, given back at exit -- `inetd` serves four.
-  Driven by `gui_regress.py --host`; `docs/testing.md` has the worked
+  Driven by `gui_regress.py --host`; `docs/guides/testing.md` has the worked
   commands.
 - **`iso_guard.py`** -- refuses to boot a stale `saunaos.iso`, called
   from `vm.py` and `qmp_test.py`'s `launch_qemu_cmd()`. `make all`

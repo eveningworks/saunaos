@@ -124,7 +124,7 @@ def main():
         hz, ms = pitch(wav)
         res.check(f"{what}: the tone is 1 kHz", abs(hz - 1000) < 2, f"{hz:.2f} Hz")
         # 1500 ms of tone, every frame once. The no-daemon start loses
-        # ~50 ms on 2513429a too (docs/bugs.md), so it is only reported.
+        # ~50 ms on 2513429a too (docs/roadmap/bugs.md), so it is only reported.
         if whole:
             res.check(f"{what}: and 1500 ms of it", abs(ms - 1500) < 15, f"{ms:.1f} ms")
         else:

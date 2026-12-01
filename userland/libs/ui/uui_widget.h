@@ -13,7 +13,7 @@ extern "C" {
 // uui_widget_ops -- the ONE table a widget exports to be handled
 // generically: laid out, drawn, hit-tested, focused.
 //
-// **One table, not several.** The widget audit in docs/uapp-design.md
+// **One table, not several.** The widget audit in docs/design/uapp-design.md
 // warned that a widget declaring itself in two places is a widget whose
 // two declarations can drift -- and `hit` is the obvious casualty,
 // since a layout and a focus ring would each want it and they must
@@ -329,7 +329,7 @@ static inline int uui_key_is_shortcut(int key, unsigned mods) {
 // A KEY THAT TYPES A CHARACTER: IS_PRINTABLE_KEY -- ASCII and any
 // codepoint past it, except the Private Use Area, where the special keys
 // live (api/keyboard.h), and the surrogates, which are not characters. A
-// field inserts it as UTF-8 (docs/utf8-design.md).
+// field inserts it as UTF-8 (docs/design/utf8-design.md).
 static inline int uui_key_is_text(int key) { return IS_PRINTABLE_KEY(key); }
 
 #ifdef __cplusplus

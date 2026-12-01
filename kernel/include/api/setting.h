@@ -276,7 +276,7 @@ const char *setting_unavailable(const struct setting *s);
 // telling every persistence site here that there is nothing to write.
 //
 // Persistence is OPTIONAL for a tunable, not forbidden -- see
-// docs/settings-and-queries.md's vocabulary table. One that should
+// docs/reference/settings-and-queries.md's vocabulary table. One that should
 // survive a reboot simply names a real file instead, and needs nothing
 // else; that is the sysctl.conf model, and it is why this is a
 // predicate on the file rather than a flag on the setting.

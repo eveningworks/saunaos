@@ -6,7 +6,7 @@ WHY THIS EXISTS
 A blinking text cursor appeared on top of a desktop icon, and all 23 GUI
 tools passed while it was visibly on screen. It was the framebuffer
 CONSOLE's cursor: once init started the desktop at boot
-(docs/init-design.md stage 2) the physical shell sat at a prompt behind
+(docs/design/init-design.md stage 2) the physical shell sat at a prompt behind
 it, and the shell's idle loop kept calling `vga_cursor_tick()` and
 `vga_present()` -- console upkeep, published straight into the
 framebuffer the compositor owns.

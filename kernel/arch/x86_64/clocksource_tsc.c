@@ -57,7 +57,7 @@ static struct clocksource g_tsc_cs = {
 // path stays REACHABLE on a machine where the TSC would otherwise win.
 // Same rule as `ata nodma`, `nokaslr` and `nopat`: a fallback nobody can
 // execute is a guess, and here the fallback is what every CPU without an
-// invariant TSC actually runs. Documented in docs/boot-flags.md.
+// invariant TSC actually runs. Documented in docs/reference/boot-flags.md.
 static int notsc_requested(void) {
     const char *cmdline = multiboot_cmdline();
     return cmdline && k_strstr(cmdline, "notsc") ? 1 : 0;

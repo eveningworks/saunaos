@@ -1,4 +1,4 @@
-// SDL3 on SaunaOS, stage 0 (docs/sdl-design.md): /lib/libSDL3.so.0
+// SDL3 on SaunaOS, stage 0 (docs/design/sdl-design.md): /lib/libSDL3.so.0
 // loads, and the parts of it that need nothing from the desktop work.
 //
 // No window appears: SDL's "dummy" video driver keeps windows in memory

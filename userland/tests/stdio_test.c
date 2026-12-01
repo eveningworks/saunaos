@@ -1,5 +1,5 @@
 // The C library's stream layer: FILE, buffering, the printf family,
-// and exit() flushing on the way out (docs/libc-design.md, Stage 2).
+// and exit() flushing on the way out (docs/design/libc-design.md, Stage 2).
 //
 // THE CHECKS THAT ARE HARD TO FAKE, and why each is shaped the way it
 // is:
@@ -312,7 +312,7 @@ int main(void) {
     // --- sprintf and sscanf ------------------------------------------
     //
     // Both landed only when a PORTED program asked for them
-    // (docs/libc-design.md Stage 6), so they get direct checks here --
+    // (docs/design/libc-design.md Stage 6), so they get direct checks here --
     // cJSON exercises them, but only through paths where a wrong answer
     // can still produce valid output.
     sprintf(rb, "%s=%d/%x", "n", -5, 255);

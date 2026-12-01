@@ -130,7 +130,7 @@ uint64_t clocksource_max_idle_ns(void);
 // advances on a timer interrupt -- so every one of them was an infinite
 // loop anywhere that interrupt cannot land. That is not hypothetical:
 // it hung the machine when the xHCI recovery path called `power_ports()`
-// from a syscall (docs/bugs.md).
+// from a syscall (docs/roadmap/bugs.md).
 //
 // Falls back to ticks only when the current source cannot be read with
 // interrupts off, which is the one case where there is nothing better

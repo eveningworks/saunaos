@@ -5,7 +5,7 @@
 // shows a summary and a progress bar, and the log by level with -v, -vv
 // and -vvv (enum upd_log_level). Like apt and dnf it asks before it
 // installs, and -y answers for a run with no terminal.
-// docs/commands/update.md has the usage, docs/update-design.md the why.
+// docs/commands/update.md has the usage, docs/design/update-design.md the why.
 #include <stdio.h>
 #include <errno.h>
 #include <string.h>

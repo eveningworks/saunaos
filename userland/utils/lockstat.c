@@ -3,7 +3,7 @@
 // (QUERY_LOCKSTAT). `-e` adds who uses the kernel lock -- each core, and
 // the syscalls and vectors that held it longest, and the calls answered
 // without it, LOCKLESS (QUERY_BKLSTAT). What
-// SMP stage 7 splits next is read off these (docs/smp-design.md).
+// SMP stage 7 splits next is read off these (docs/design/smp-design.md).
 //
 // The counters are cumulative since boot; `-i N` samples twice, N
 // seconds apart, and prints the difference -- vmstat's shape, so nothing
@@ -16,7 +16,7 @@
 //
 // `lockstat order` is the other half of Linux's family (/proc/lockdep_stats
 // and lockdep's reports): what lock-order checking found, on a kernel
-// built with `option lockdep` (QUERY_LOCKDEP, docs/lockdep-design.md).
+// built with `option lockdep` (QUERY_LOCKDEP, docs/design/lockdep-design.md).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

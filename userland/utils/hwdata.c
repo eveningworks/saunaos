@@ -7,7 +7,7 @@
 //
 // **A COPY IS NOT REPLACED UNTIL A WHOLE ONE HAS ARRIVED.** The
 // download goes to a temporary name BESIDE the target and is renamed
-// over it only after it has been checked, which is `docs/update-design.md`'s
+// over it only after it has been checked, which is `docs/design/update-design.md`'s
 // shape and the reason this exists as a program rather than as advice
 // to run `wget -O /usr/share/hwdata/pci.ids`. That command works, and
 // opens the file with O_TRUNC: a download that dies halfway leaves a
@@ -42,7 +42,7 @@
 
 // Upstream, and the two are not the same shape: pci-ids.ucw.cz serves
 // https and linux-usb.org does not offer it at all. A default build
-// ships an EMPTY trust store (docs/filesystem-layout.md), so the pci
+// ships an EMPTY trust store (docs/reference/filesystem-layout.md), so the pci
 // fetch needs `make iso EXTRAS=1` or a `-k` the person chose --
 // which is why the failure says so rather than just failing.
 #define PCI_URL "https://pci-ids.ucw.cz/v2.2/pci.ids"

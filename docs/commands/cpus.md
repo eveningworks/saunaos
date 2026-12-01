@@ -25,7 +25,7 @@ said outright -- and how often the scheduler ran there: an AP's timer
 and reschedule events, the context switches each core made (an event
 that switches nothing found nothing better to run), and how many of an
 AP's events and yields needed no kernel lock (`kernel.lockless_sched`,
-`docs/smp-design.md`). A core that faulted says the vector; one stopped by
+`docs/design/smp-design.md`). A core that faulted says the vector; one stopped by
 another core's panic says `stopped`. Every core the kernel knows is
 listed, the ones that never started or failed included
 (`QUERY_CPUSTATE`, `kernel/arch/x86_64/smp_query.c`).

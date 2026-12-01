@@ -2,7 +2,7 @@
 #define ABI_UPDATE_ABI_H
 
 // The contract between /bin/update and the kernel for a replacement
-// staged across a reboot (docs/update-design.md, "Applying at boot").
+// staged across a reboot (docs/design/update-design.md, "Applying at boot").
 //
 // /bin/update downloads each file to `<target>` UPDATE_STAGED_SUFFIX,
 // verifies it, and appends `<target>\n` to UPDATE_PENDING_PATH. At the

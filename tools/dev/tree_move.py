@@ -5,7 +5,7 @@
     tools/dev/tree_move.py --dry-run MAP     # print the moves and the files to rewrite
     tools/dev/tree_move.py --check MAP       # only list old paths still referenced
 
-docs/tree-design.md's stages are each one run of this over one table. A
+docs/design/tree-design.md's stages are each one run of this over one table. A
 table line is `FROM<TAB>TO` (a tracked file or directory, relative to the
 repo root); `#` starts a comment, and a line `old-root<TAB>PREFIX` names
 a prefix that must not survive anywhere once the stage is done. Two
@@ -95,7 +95,7 @@ def boundary_re(moves):
 
 # The record of the moves is never rewritten: the tables name the old
 # paths on purpose, and so does the design doc's mapping.
-KEEP = (":!tools/dev/tree_moves", ":!tools/dev/tree_move.py", ":!docs/tree-design.md")
+KEEP = (":!tools/dev/tree_moves", ":!tools/dev/tree_move.py", ":!docs/design/tree-design.md")
 
 
 def text_files():

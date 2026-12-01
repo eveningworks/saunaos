@@ -43,7 +43,7 @@
 #include "input_keys.h"   // INPUT_KEY_ENTER -- a key by position
 // The front end -- launcher, game data, F1 sheet -- and which IWAD
 // (userland/apps/apps/doom/). WHERE AN IWAD LIVES is udatafetch's data folders
-// (DOOM_DATA), not d_iwad.c's search path: docs/filesystem-layout.md owns them.
+// (DOOM_DATA), not d_iwad.c's search path: docs/reference/filesystem-layout.md owns them.
 #include "apps/apps/doom/doom_internal.h"
 
 // WHERE SAVEGAMES GO, and why this is done with chdir() of all things.
@@ -60,7 +60,7 @@
 // root's (users D3b2a). Root, which has no data home, keeps FHS's
 // `/var/games/doom`. Doom then makes `.savegame/<iwad>/` underneath,
 // which is upstream's structure and not ours to tidy --
-// docs/filesystem-layout.md documents it as what it is.
+// docs/reference/filesystem-layout.md documents it as what it is.
 // Doom's argv cap. Three for `-iwad <path>` plus room for a handful of
 // switches; a longer command line is truncated rather than refused,
 // because the useful ones are one or two words.
@@ -560,7 +560,7 @@ int main(int argc, char **argv) {
         // opting in safe with no on_resize at all.
         // SCANOUT: the scaler stores every pixel of the content rect
         // and reads none back, so fullscreen may draw the display's own
-        // buffer (docs/scanout-design.md).
+        // buffer (docs/design/scanout-design.md).
         .flags  = UAPP_SINGLE_INSTANCE | UAPP_RESIZABLE | UAPP_SCANOUT | UAPP_POLL,
         // 640x480, not 640x400: see DOOM_ASPECT_W above. The default
         // window is the aspect-corrected size, so it fills exactly.

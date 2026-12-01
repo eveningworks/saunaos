@@ -7,7 +7,7 @@
 WHAT IT CHECKS
 --------------
 A setting that is neither a person's nor the seat's is root's to change
-(docs/users-design.md, D3b): the desktop's account asks privd, and privd
+(docs/design/users-design.md, D3b): the desktop's account asks privd, and privd
 asks the person through the desktop's prompt, listing every change. So:
 
   * `config set` of one, from a process at the machine (`gui spawn`),

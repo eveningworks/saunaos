@@ -5,7 +5,7 @@
 // mount's lock counted, and the first few logged with the call and its
 // path. A compositor marks its frame thread, so "the frame never waits on
 // a filesystem" is a number a test holds at zero rather than a list of
-// call sites someone reviewed (docs/roadmap-details.md, "Bound how long a
+// call sites someone reviewed (docs/roadmap/roadmap-details.md, "Bound how long a
 // frame can block on I/O").
 //
 // **A MOUNT'S LOCK, NOT A SYSCALL'S PROMISE GROUP**: an fs_generation poll

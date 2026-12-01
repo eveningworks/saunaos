@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS
 ---------------
-docs/fslock-design.md splits the filesystem's one lock in stages, and each
+docs/design/fslock-design.md splits the filesystem's one lock in stages, and each
 stage's claim is about WHO STOPS WAITING FOR WHOM: stage 2 (one lock per
 mount) says a call on /tmp no longer waits behind a disk wait on /;
 stages 3-4 say the same of two files on ONE volume. latency_under_io.py

@@ -6,7 +6,7 @@
 // The Bochs DISPI extension -- QEMU's `-vga std` and `bochs-display`,
 // and VirtualBox's VBoxVGA, as a MODESETTING display driver.
 //
-// **Why this exists.** `video=<W>x<H>` (docs/boot-flags.md) was inert on
+// **Why this exists.** `video=<W>x<H>` (docs/reference/boot-flags.md) was inert on
 // the one adapter every default boot and every headless test actually
 // uses: vesafb cannot set a mode, so the screen size was whatever GRUB
 // negotiated from boot.asm's multiboot2 request and nothing after boot

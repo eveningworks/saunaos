@@ -1,4 +1,4 @@
-// Stack-canary runtime support (Milestone 2, docs/roadmap.md) --
+// Stack-canary runtime support (Milestone 2, docs/roadmap/roadmap.md) --
 // __stack_chk_guard/__stack_chk_fail are never called by name from
 // anywhere in this codebase; GCC's own generated code (any function
 // -fstack-protector-strong decides to instrument, see the Makefile's

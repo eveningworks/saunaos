@@ -1,5 +1,5 @@
 // A tone through SDL3's audio, for tools/tests/sweep/sdl_audio_test.py
-// (docs/sdl-design.md, stage 2): 1.5 s of 1000 Hz, mono float at
+// (docs/design/sdl-design.md, stage 2): 1.5 s of 1000 Hz, mono float at
 // 44.1 kHz, pushed into an SDL_AudioStream -- SDL converts it to the
 // device's stereo S16 at 48 kHz. The host records what the sound card
 // emitted and measures the pitch; this only plays, and says so on the

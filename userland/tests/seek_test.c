@@ -1,5 +1,5 @@
 // lseek, fstat, and O_APPEND -- the three syscalls a buffered stdio
-// cannot be built without (docs/libc-design.md, Stage 0).
+// cannot be built without (docs/design/libc-design.md, Stage 0).
 //
 // WHY A /tests ELF RATHER THAN A KTEST. Every property here is about
 // what a PROCESS sees: its own fd's position, and what fstat reports

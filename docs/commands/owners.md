@@ -19,7 +19,7 @@
 ## Description
 
 Gives the system volume's files the owners and modes `/etc/owners.conf`
-says (`docs/users-design.md`, stage C). It runs at EVERY boot as the
+says (`docs/design/users-design.md`, stage C). It runs at EVERY boot as the
 `owners` service, first and before the desktop and the
 shells, because two things would otherwise go wrong:
 

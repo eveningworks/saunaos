@@ -1,4 +1,4 @@
-// /etc AND /var/lib ARE ROOT'S (users D3b2a, docs/users-design.md): the
+// /etc AND /var/lib ARE ROOT'S (users D3b2a, docs/design/users-design.md): the
 // desktop's account writes nothing there itself. What it changed there
 // went three ways -- the person's own things into their home, the seat's
 // through privd without a prompt, the machine's through privd asked of an

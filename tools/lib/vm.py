@@ -322,7 +322,7 @@ def cmd_start(args):
     # UEFI: OVMF instead of SeaBIOS, booting the ESP's EFI/BOOT/BOOTX64.EFI
     # (or the ISO's EFI image) -- the path a machine with CSM off takes.
     # On q35 unless asked: OVMF's own default chipset, and PIIX IDE DMA
-    # never completes under OVMF (docs/bugs.md).
+    # never completes under OVMF (docs/roadmap/bugs.md).
     if args.uefi:
         args.machine = args.machine or "q35"
         fw = ovmf.qemu_args(f".vm.{args.instance}.ovmf_vars.fd")
@@ -389,7 +389,7 @@ def cmd_start(args):
         # Plain TCG cannot reach it at all -- `-cpu max,+invtsc` warns
         # "TCG doesn't support requested feature" and clears the bit --
         # so that command line is the ONLY way to exercise TSC-backed
-        # timekeeping in this environment. See docs/boot-flags.md's
+        # timekeeping in this environment. See docs/reference/boot-flags.md's
         # `notsc`, which reaches the other path from the other side.
         cmd += ["-enable-kvm", "-cpu", args.cpu or "host"]
     elif args.cpu:
@@ -463,7 +463,7 @@ def cmd_start(args):
     # poll -- so from the moment kernel/drivers/usb/ polls that
     # endpoint, QMP `rel` events drive the USB mouse instead of the PS/2
     # one. That is exactly what a mouse test wants and exactly why this
-    # is not on by default (see docs/testing.md).
+    # is not on by default (see docs/guides/testing.md).
     #
     # Devices are given ids so a test can aim `input-send-event` at one
     # by name rather than relying on which handler QEMU picked.
@@ -992,7 +992,7 @@ def cmd_put(args):
     file in a VM meant seeding a disk image from the host and rebooting
     -- fine for a fixture decided before boot, useless for anything a
     test wants to put there mid-run. It cost the ld-toy.so ABI check its
-    automated test (docs/roadmap-details.md).
+    automated test (docs/roadmap/roadmap-details.md).
 
     The transfer is remote.py's, not a second copy of it: do_put() is
     the same TFTP client, already carrying the blksize/windowsize

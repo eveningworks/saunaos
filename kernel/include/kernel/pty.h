@@ -20,7 +20,7 @@
 // **NO /dev/ptmx, AND NO PATH AT ALL.** Linux hands out a master by
 // opening /dev/ptmx and names the slave /dev/pts/N; this OS has no
 // device nodes and vfs.c has no mount table to hang them on (the same
-// reason docs/query-design.md refused a /proc). SYS_OPENPTY returns BOTH
+// reason docs/design/query-design.md refused a /proc). SYS_OPENPTY returns BOTH
 // fds instead -- the shape of BSD's openpty(3) rather than posix_openpt
 // -- which also deletes the setsid()+TIOCSCTTY dance: a process is
 // HANDED its terminal rather than acquiring one by opening a path.
@@ -100,7 +100,7 @@ int64_t pty_master_write(int idx, const char *src, uint32_t len);
 // Returns `len`, -1 for WOULD BLOCK (the master is behind and the buffer
 // is full), or 0 when no master remains -- the write is discarded and
 // reported, the same answer pipe_write() gives with no readers (there is
-// no SIGHUP here; docs/roadmap.md carries it).
+// no SIGHUP here; docs/roadmap/roadmap.md carries it).
 //
 // **ALL OR NOTHING, and that is why it is separate from the echo path.**
 // Echo happens in the keyboard IRQ and cannot block, so it DROPS when

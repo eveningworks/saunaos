@@ -1,6 +1,6 @@
 // retrolauncher.c -- Retro Launcher: the Windows 3.x programs in a few folders,
 // each with its own icon and how far w16 runs it, run with a double click
-// and set up per program (docs/w16-design.md). The design is the
+// and set up per program (docs/design/w16-design.md). The design is the
 // "Win16 Programs launcher" canvas (its old name)'s L1 and S2: folders on the left,
 // program tiles or a Details table (searched from the toolbar, sorted by a
 // header or View > Sort by), a details panel with the program's own

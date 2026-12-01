@@ -5,7 +5,7 @@ guest with nothing to switch can show it.
 QEMU's display has no panel sequence and no backlight, so the kernel
 REFUSES -- and that refusal is the evidence: the desktop logs it only
 after it has really asked. The panel's own power-down and wake are
-checked on the Intel laptop by hand (docs/roadmap-details.md).
+checked on the Intel laptop by hand (docs/roadmap/roadmap-details.md).
 
 1. **The timer defaults to 10 minutes** (`gui idle`'s screen_minutes).
 2. **Zero means never**: the lever turns nothing off and asks nothing.

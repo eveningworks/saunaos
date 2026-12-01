@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS
 ---------------
-Stage 8 of docs/winserver-ring3-design.md moved a client's events off a
+Stage 8 of docs/design/winserver-ring3-design.md moved a client's events off a
 kernel queue and onto the client's own channel ring. The one thing a
 kernel-relayed queue is plausibly BETTER at is latency -- the kernel
 wakes the client directly -- so the move needed a number on each side

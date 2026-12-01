@@ -53,11 +53,11 @@
 // purely because this held preemption off for a whole backend call --
 // a process waiting on nothing at all still waited, because the
 // machine was not rotating at all. A lock stops only the contexts that
-// want the same thing. See docs/blocking-design.md.
+// want the same thing. See docs/design/blocking-design.md.
 //
 // The backends are not re-entrant and never were: tfs3.c walks
 // directories, inodes and file data through scratch buffers (per mount
-// since docs/fslock-design.md's stage 2), and fat32.c walks a FAT chain
+// since docs/design/fslock-design.md's stage 2), and fat32.c walks a FAT chain
 // through a per-mount sector buffer. That is fine for a filesystem only one thing
 // at a time uses, and this kernel is not that -- the kernel context is
 // a scheduler participant and a ring-3 process is preemptible inside a
@@ -74,7 +74,7 @@
 // in each backend.
 //
 // ONE LOCK PER MOUNT (mount.h's struct mount), since stage 2 of
-// docs/fslock-design.md: each backend keeps its scratch, caches and
+// docs/design/fslock-design.md: each backend keeps its scratch, caches and
 // journal in the mount's own state, so two volumes' calls can run at
 // once and a /tmp call does not wait behind a disk wait on /. Inside
 // one volume it is still one call at a time -- stages 3-4 go finer.
@@ -428,7 +428,7 @@ int fs_format_backend(const char *name) {
 //         silently stops persisting.
 //   /tmp  the one directory POSIX actually mandates by name (it says
 //         almost nothing else about layout -- see
-//         docs/filesystem-layout.md). Scratch space has to exist on any
+//         docs/reference/filesystem-layout.md). Scratch space has to exist on any
 //         disk, including one this build never seeded, which is why it
 //         is created rather than seeded. Deliberately NOT emptied here:
 //         fs_delete() refuses non-empty directories on purpose and
@@ -568,7 +568,7 @@ uint64_t fs_generation_of(const char *path) {
 // wider than POSIX promises.
 //
 // Per-file granularity would need the write-back page cache
-// docs/pagecache-design.md stages, which is precisely why that document
+// docs/design/pagecache-design.md stages, which is precisely why that document
 // puts fsync AFTER it.
 //
 // **THE DEVICE FLUSH HAPPENS UNDER THE MOUNT'S LOCK**, not after it. A
@@ -700,7 +700,7 @@ static int fs_sync_locked(uint32_t *wrote_out) {
     return ok;
 }
 
-// QUICK REMOVAL (docs/usb-storage-design.md): on a disk a person can
+// QUICK REMOVAL (docs/design/usb-storage-design.md): on a disk a person can
 // pull, a call by path that changed anything is on the device before it
 // returns -- the backend's own sync (a batched TFS3 commit), then a
 // device flush unless that sync says it ended in one. Passes `result`

@@ -640,7 +640,7 @@ static void log_refusal(usb_dev_t slot, const struct usb_audio_report *rep) {
 
 // A STRING OFF A USB DEVICE IS NOT TRUSTED TO BE TEXT. Both DACs on
 // the test laptop answer "?" for their PRODUCT while their MANUFACTURER
-// reads perfectly (docs/bugs.md has the mojibake entry), and "?" was
+// reads perfectly (docs/roadmap/bugs.md has the mojibake entry), and "?" was
 // what the tray's device list showed. Same ladder as usbaudio.so's.
 static int str_readable(const char *s) {
     if (!s[0] || s[0] == '?') return 0;

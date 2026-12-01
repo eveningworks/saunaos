@@ -51,7 +51,7 @@ static int virtio_drv_probe(void) {
     // THE LADDER FIRST, and the host's own preference only as a
     // fallback -- which is the opposite of what it looks like it should
     // be, so the reason matters. display_mode_candidate(0) IS
-    // `video=<W>x<H>` when that flag was given (docs/boot-flags.md), and
+    // `video=<W>x<H>` when that flag was given (docs/reference/boot-flags.md), and
     // a flag the user typed must not be silently overruled by what the
     // host happens to prefer. QEMU resizes its window to whatever
     // scanout the guest sets, so honouring the flag costs nothing here.

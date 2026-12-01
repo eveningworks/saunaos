@@ -27,7 +27,7 @@ What replaced it, and where each kind of thing goes now:
   code. This is what actually gets found by whoever edits it.
 - **Why this way and not the obvious way** -> `docs/decisions.md`,
   written out in full rather than as a pointer (template below).
-- **What is broken or not built yet** -> `docs/roadmap.md`, with a
+- **What is broken or not built yet** -> `docs/roadmap/roadmap.md`, with a
   reproduction precise enough to replay (template below).
 
 The commit body is where a real change earns its length. The shape that
@@ -99,12 +99,12 @@ Real example:
 > one character is one glyph cell; UTF-8 would break that assumption
 > everywhere a multi-byte Nordic letter crossed it...
 
-## docs/roadmap.md (forward-looking, not-built-yet items)
+## docs/roadmap/roadmap.md (forward-looking, not-built-yet items)
 
 For a change that was *planned but not built* (a "just plan it" answer
 to a scope question) -- this used to live in README.md's "Ideas for
 what's next" section, but that section moved to its own file,
-`docs/roadmap.md`, to keep README focused on "what SaunaOS can do
+`docs/roadmap/roadmap.md`, to keep README focused on "what SaunaOS can do
 today." Checkbox-list format, roughly grouped into "In progress / up
 next" and "Backlog" near the top (an "At a glance" section), with full
 detail further down:
@@ -123,17 +123,17 @@ that literally.
 
 For a change that was actually built (not just planned): extend the
 existing feature/capability description in place, wherever the repo
-already documents that area (`docs/features.md`, `kernel/shell/README.md` for
+already documents that area (`docs/reference/features.md`, `kernel/shell/README.md` for
 app-specific behavior, etc.) rather than appending a new paragraph
 somewhere else. README.md has been a short FRONT PAGE since 2026-10-02 --
 highlights, try it, status, docs, license -- with build and run detail in
-`docs/building.md`; touch its Highlights only for a headline-level
+`docs/guides/building.md`; touch its Highlights only for a headline-level
 capability, and its Known gaps when one closes. A reader looking up "what does the font system
 support" should find a new Nordic-glyph note right next to the rest of
 the font description, not in a separate location. README.md was
 trimmed down to focus on current capabilities -- if what you're adding
 feels more like background/rationale than "what SaunaOS does today," it
-likely belongs in `docs/decisions.md` or `docs/roadmap.md` instead of
+likely belongs in `docs/decisions.md` or `docs/roadmap/roadmap.md` instead of
 growing README further.
 
 ## A source comment -- before and after

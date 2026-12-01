@@ -457,7 +457,7 @@ int vmm_set_swap_entry(uint64_t pml4_phys, uint64_t vaddr, uint32_t slot) {
     if (!pmm_frame_is_managed(frame)) return 0;
     // A frame two address spaces share after a fork: the other owner's
     // PTE would keep pointing at a frame this call frees, and there is
-    // no reverse map to find it by. Not a candidate (docs/fork-design.md).
+    // no reverse map to find it by. Not a candidate (docs/design/fork-design.md).
     if (pmm_frame_refs(frame) > 1) return 0;
 
     pt[i] = swap_pte(slot);
@@ -809,7 +809,7 @@ static int unshare_for_write(uint64_t pml4_phys, uint64_t vaddr) {
 // symmetric: page tables, the kernel heap, the kernel image and any DMA
 // buffer all hold frames no page table references, so a sweep would
 // report every one of them. Answering that needs each owner to declare
-// its frames, which is a much larger job; see docs/roadmap.md.
+// its frames, which is a much larger job; see docs/roadmap/roadmap.md.
 //
 // Borrowed pages are audited too, and deliberately: a borrowed mapping
 // whose owner has already freed the frame is exactly the use-after-free
@@ -1008,7 +1008,7 @@ static uint64_t user_phys_of(uint64_t pml4_phys, uint64_t vaddr) {
 // a read-only page -- and a read-only page of /bin or /lib is ONE frame
 // mapped into every process (kernel/mm/imgcache.c), so one process could
 // rewrite every other's code. A COW page is un-shared first
-// (docs/fork-design.md); the frame may change, so the walk comes after.
+// (docs/design/fork-design.md); the frame may change, so the walk comes after.
 uint64_t vmm_user_phys_for_write(uint64_t pml4_phys, uint64_t vaddr) {
     if (!user_phys_of(pml4_phys, vaddr)) return 0;
     if (!unshare_for_write(pml4_phys, vaddr)) return 0;

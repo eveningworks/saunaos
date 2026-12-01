@@ -3,7 +3,7 @@
 // Commands in on stdin, one per line ("WINDOW NEW file:///a.html",
 // "WINDOW REDRAW 0", "QUIT"), and everything the engine does out on
 // stdout as text ("PLOT TEXT X 8 Y 52 STR Hello"). It is stage 1's test
-// oracle (docs/browser-design.md): the same pinned NetSurf built on the
+// oracle (docs/design/browser-design.md): the same pinned NetSurf built on the
 // host prints the same lines, so a difference is a port or libc bug.
 //
 // THIS FILE REPLACES upstream's frontends/monkey/main.c, which is not

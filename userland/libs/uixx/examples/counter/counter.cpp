@@ -1,6 +1,6 @@
 // Counter in C++ -- userland/apps/demos/counter/counter.c rewritten over
 // the C++ layer (uixx/app.hpp), the worked example of
-// docs/gui-app-tutorial.md's C++ section: a label, a bar drawn by a
+// docs/guides/gui-app-tutorial.md's C++ section: a label, a bar drawn by a
 // ui::Widget subclass, and two buttons in a row. Same window, same log
 // line, same keys.
 //

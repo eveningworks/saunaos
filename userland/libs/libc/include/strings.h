@@ -11,7 +11,7 @@ extern "C" {
 #endif
 
 // Compare ignoring ASCII case. ASCII only, and that is the whole story
-// here: there are no locales (docs/libc-design.md's "What this is NOT")
+// here: there are no locales (docs/design/libc-design.md's "What this is NOT")
 // and the font is indexed from ASCII 32, so a locale-aware fold would
 // have nothing to fold.
 // strcasecmp is <string.h>'s already (over kernel/lib's k_strcasecmp,

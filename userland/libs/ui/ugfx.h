@@ -35,7 +35,7 @@ extern "C" {
 //
 // Scope, honestly: rectangles, glyph-accurate text, and the metrics to
 // lay them out. There are no widgets here. Porting apps/ui/'s widget
-// set is a separate step (see docs/roadmap.md's Milestone 41) -- this
+// set is a separate step (see docs/roadmap/roadmap.md's Milestone 41) -- this
 // is the layer such a port would sit on.
 
 struct ugfx_surface {
@@ -270,7 +270,7 @@ struct ugfx_font {
     const unsigned char *c1_glyphs;
     const unsigned char *c1_advances;
 
-    // **WHERE A CHARACTER PAST THE ATLAS COMES FROM** (docs/utf8-design.md,
+    // **WHERE A CHARACTER PAST THE ATLAS COMES FROM** (docs/design/utf8-design.md,
     // "Decided here", 3): the .ttf this font was rasterized from, the em
     // size, the baseline row in the cell and the synthetic-bold smear, so
     // the glyph cache can draw any other character to line up with the
@@ -335,7 +335,7 @@ int ugfx_px(int n);
 // change at all when proportional faces became loadable.
 int ugfx_char_advance(char c);
 
-// --- characters, not bytes (docs/utf8-design.md) ----------------------
+// --- characters, not bytes (docs/design/utf8-design.md) ----------------------
 //
 // **EVERY STRING HERE IS UTF-8**, decoded where it is drawn or measured.
 // A byte that does not start a valid sequence is ONE character, drawn as
@@ -795,7 +795,7 @@ int ugfx_simd_set(const char *name);
 // A ring-3 COMPOSITOR's view of the real display: an ordinary
 // ugfx_surface to draw into, plus the publish path that gets those
 // pixels onto the glass. Milestone 41 stage 4b -- see
-// docs/wm-ring3-design.md's R1, which decided that the back buffer
+// docs/design/wm-ring3-design.md's R1, which decided that the back buffer
 // belongs to the compositor rather than staying in the kernel.
 //
 // Three things about this are not obvious and all three fail quietly:

@@ -239,7 +239,7 @@ with the binaries as their licenses require.
         are MIT, and every SaunaOS library those binaries link is MIT
         or, for Mbed TLS (/lib/libssl.so, reached for https), taken
         under its GPL-2.0-or-later option as stated above -- so each
-        binary is distributable under GPL-2.0. docs/browser-design.md
+        binary is distributable under GPL-2.0. docs/design/browser-design.md
         has the plan.
 
   The libraries NetSurf is built from, each under the MIT License,
@@ -273,7 +273,7 @@ with the binaries as their licenses require.
                           each directory.
 
         Built as /lib/libSDL3.so.0 and /lib/libSDL2-2.0.so.0, the
-        platform layer for ported programs (docs/sdl-design.md). The
+        platform layer for ported programs (docs/design/sdl-design.md). The
         zlib License asks that an altered version be plainly marked:
         SaunaOS's one change is the patch in
         userland/third_party/sdl3/patches/, named in that directory's
@@ -281,7 +281,7 @@ with the binaries as their licenses require.
         userland/third_party/sdl3/glue/, under the MIT License above.
 
   kernel/third_party/uacpi/upstream/   uACPI, the AML interpreter
-                          linked into the KERNEL (docs/aml-design.md,
+                          linked into the KERNEL (docs/design/aml-design.md,
                           stage 4), Copyright (c) 2022-2026 Daniil
                           Tatianin, under the MIT License. Full text:
                           kernel/third_party/uacpi/upstream/LICENSE.
@@ -307,7 +307,7 @@ with the binaries as their licenses require.
 
 Third-party code that is FETCHED, not vendored
 
-The x86_64-saunaos cross compiler (`make toolchain`, docs/cc-design.md)
+The x86_64-saunaos cross compiler (`make toolchain`, docs/design/cc-design.md)
 is built from two GNU programs whose source is NOT in this repository.
 `make toolchain EXTRAS=1` downloads their release tarballs, pinned by
 SHA-256 in tools/fetch/fetch_toolchain.py, after showing this licence;
@@ -363,7 +363,7 @@ as what they built.
         linked into it, and the rest is that program plus tolibc, which
         is MIT.
 
-ScummVM (`make scummvm`, docs/sdl-design.md, stage 4) is fetched the same
+ScummVM (`make scummvm`, docs/design/sdl-design.md, stage 4) is fetched the same
 way: `make scummvm EXTRAS=1` downloads the six release tarballs below,
 pinned by SHA-256 in tools/fetch/fetch_scummvm.py, after showing their
 licences, and tools/build/build_scummvm.sh cross-builds them into

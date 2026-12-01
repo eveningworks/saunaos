@@ -2,7 +2,7 @@
 """Fail the build on a BYTE of a string measured or drawn as a CHARACTER.
 
 Every string SaunaOS keeps is UTF-8, decoded where it is drawn or
-edited (docs/utf8-design.md). `ugfx_char_advance()` and
+edited (docs/design/utf8-design.md). `ugfx_char_advance()` and
 `ugfx_draw_char()` take ONE BYTE and treat it as a Latin-1 character --
 right for a literal ('n', '0', '-'), wrong for `s[i]` in a loop, which
 measures and draws `é` (C3 A9) as the two letters `Ã©`. A loop like

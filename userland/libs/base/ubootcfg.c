@@ -853,7 +853,7 @@ static void check_level(const struct ubootcfg *c, const struct ubootcfg *before,
             if (s)
                 add(out, max, n, e->boot, level, "\"%s\" is not a boot word -- did you mean \"%s\"?", key, s->key);
             else
-                add(out, max, n, e->boot, level, "\"%s\" is not a boot word (docs/boot-flags.md)", key);
+                add(out, max, n, e->boot, level, "\"%s\" is not a boot word (docs/reference/boot-flags.md)", key);
         }
         for (int j = 0; j < i; j++)
             if (!strcmp(c->entry[j].title, e->title))

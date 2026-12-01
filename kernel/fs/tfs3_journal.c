@@ -29,14 +29,14 @@
 // fsck reclaims), data blocks and a FRESH table (unreachable until the
 // inode that points at them commits, behind barrier 0). Bitmaps under the
 // leak rule keep an operation's transaction small with the same crash
-// guarantees TFS2 gives; docs/tfs3-spec.md's journal section records it.
+// guarantees TFS2 gives; docs/design/tfs3-spec.md's journal section records it.
 //
 // Commit discipline = persist_record()'s, generalized (see TFS2 for
 // the two-barrier reasoning): stage images + committed header, FLUSH,
 // write targets, FLUSH, clear header (no barrier -- a stale committed
 // header just replays idempotently).
 
-// ---- HANDLES on one RUNNING transaction (docs/fslock-design.md, 5b) ---
+// ---- HANDLES on one RUNNING transaction (docs/design/fslock-design.md, 5b) ---
 //
 // jbd2's shape: each mount has ONE running transaction, and an op stages
 // into it through a handle. t3_txn_begin() opens the handle -- joining

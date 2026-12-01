@@ -192,7 +192,7 @@ so at the top.
 
 There is no `Terminal=` key: every entry here is a GUI program, and a
 program that needs a terminal has no way to be launched from the desktop
-yet. See `docs/roadmap.md`.
+yet. See `docs/roadmap/roadmap.md`.
 
 ## TryExec
 

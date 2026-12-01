@@ -174,7 +174,7 @@ KTEST("tty", "erase rubs out a character, on the screen as well as in the line")
     KTEST_ASSERT(saw_rubout);
 }
 
-// UTF-8 (docs/utf8-design.md, step 2): a typed key past ASCII reaches the
+// UTF-8 (docs/design/utf8-design.md, step 2): a typed key past ASCII reaches the
 // line as its UTF-8, and ERASE takes the whole character -- Linux's IUTF8.
 KTEST("tty", "a typed a-umlaut is UTF-8, and erase takes all of it") {
     struct tty *t = scratch(TTY_ICANON | TTY_ECHO);

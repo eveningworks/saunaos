@@ -1,4 +1,4 @@
-// chown -- change who owns a file (users stage C, docs/users-design.md).
+// chown -- change who owns a file (users stage C, docs/design/users-design.md).
 //
 // GNU coreutils' shape: OWNER, OWNER:GROUP, :GROUP or OWNER: (the
 // owner's own group), each a name from /etc/passwd and /etc/group or a

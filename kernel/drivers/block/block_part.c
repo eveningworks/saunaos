@@ -6,7 +6,7 @@
 // at sector 0 and ends at the partition's end. That is the whole trick,
 // and it is why TFS3 needed no change to be mountable from a partition:
 // it was already volume-relative behind a {base_lba, sector_count} seam
-// (docs/tfs3-design.md, "Volumes and partitions"), and the volume it is
+// (docs/design/tfs3-design.md, "Volumes and partitions"), and the volume it is
 // handed is now genuinely the partition, so that seam stays at
 // {0, sector_count} and means the right thing.
 //

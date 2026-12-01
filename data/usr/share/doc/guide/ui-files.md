@@ -418,6 +418,6 @@ shipped. Keep a copy of anything you want to keep.
 ## See also
 
 Crash Reports, the Theme Editor, Calculator, the Windows installer, Log
-Viewer and the programs above, the ones with window files. In the source tree, `docs/ui-files-design.md` says why the
+Viewer and the programs above, the ones with window files. In the source tree, `docs/design/ui-files-design.md` says why the
 language is shaped like this, and each program's `.ui` file sits beside
 its code.

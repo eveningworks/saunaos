@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Help and System Update with no Web page engine: their pages drawn as Markdown, not a dead web view.
 
-docs/software-design.md, stage 3. The engine (/bin/webcontent, NetSurf) is
+docs/design/software-design.md, stage 3. The engine (/bin/webcontent, NetSurf) is
 an optional component a machine may remove, and Help and System Update's
 notes show their Markdown through it when it is there. Without it each
 must decide, AT START, to draw the page with uui_markdown -- a web view

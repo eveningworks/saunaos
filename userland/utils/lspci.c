@@ -1,4 +1,4 @@
-// The first real disk-hosted ELF64 program (see docs/roadmap.md's
+// The first real disk-hosted ELF64 program (see docs/roadmap/roadmap.md's
 // real-disk-hosted-ELF-binaries entry) -- a genuine syscall-driven
 // userland process, not a kernel-space shell built-in, that lists the
 // PCI devices pci_init() found at boot via the two syscalls added
@@ -140,7 +140,7 @@ static int update_ids(void) {
 }
 
 // WHO HAS EACH DEVICE, by enumeration index: the bound ring-0 driver
-// and the process that has claimed it (docs/umdf-design.md stage 2).
+// and the process that has claimed it (docs/design/umdf-design.md stage 2).
 // Read once into an array rather than queried per row, since the
 // listing walks devices and the query walks the same order.
 static struct query_pcidev *g_own;
@@ -290,7 +290,7 @@ int main(int argc, char **argv) {
         // `lspci -k`'s line, and the same fact Linux's prints: which
         // driver is in use. The second half is SaunaOS's own -- a device
         // a RING-3 process has taken off the kernel names that process
-        // instead (docs/umdf-design.md).
+        // instead (docs/design/umdf-design.md).
         if (kernel_drivers) {
             const struct query_pcidev *o = owner_of(r->index);
             put("           ");

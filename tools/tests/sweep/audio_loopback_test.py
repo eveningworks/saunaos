@@ -5,11 +5,11 @@ WHY THIS EXISTS
 ---------------
 Every USB audio tool in this directory judges the driver. None of them
 judge the SOUND. `usb_audio_test.py` cannot help -- QEMU's emulated
-`usb-audio` plays nothing (see `docs/bugs.md`), so the only device that
+`usb-audio` plays nothing (see `docs/roadmap/bugs.md`), so the only device that
 exercises the real path is a passed-through Creative G6, and a
 passed-through DAC plays out its own jack rather than into QEMU's wav
 capture. That left a person listening as the only oracle, which is how
-`docs/bugs.md` ended up recording "crackles" as a finding.
+`docs/roadmap/bugs.md` ended up recording "crackles" as a finding.
 
 "It crackles" is not a measurement, and the entry it sits in is a
 warning about exactly that: the packets-per-second number went UP while
@@ -73,7 +73,7 @@ capture digs the tone out of the line-in's broadband hiss.
 # THE ONLY TOOL HERE THAT JUDGES THE SOUND RATHER THAN THE DRIVER.
 # It records the G6's analogue output back on the motherboard's line
 # in and counts dropouts and clicks, which is what "it crackles" in
-# docs/bugs.md was missing. `serial` because it owns the G6, and
+# docs/roadmap/bugs.md was missing. `serial` because it owns the G6, and
 # `usb_audio` above passes that same device through to a guest --
 # the two must never overlap. It SKIPS when the cable is not patched
 # in, which is most of the time; see its docstring for why that is a
@@ -746,7 +746,7 @@ def crackle(args):
           f"ring-3 {b['click_rate']:7.2f}   ratio {b['click_rate']/max(a['click_rate'],1e-9):5.1f}x")
     print(f"   wall clock in-kernel {a['seconds']:7.1f} s ring-3 {b['seconds']:7.1f} s "
           f"for {args.seconds:.0f} s of material")
-    # A REPORT, NOT A GATE. The crackle is a known open bug (docs/bugs.md);
+    # A REPORT, NOT A GATE. The crackle is a known open bug (docs/roadmap/bugs.md);
     # a check that is permanently red is one people learn to ignore. What
     # this must catch is the rig going wrong, not the bug still existing.
     return 0

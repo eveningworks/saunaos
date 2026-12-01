@@ -80,7 +80,7 @@ first concrete milestone toward the TCP/IP prerequisites README.md's
 
 ## Nordic keyboard/character support: Latin-1, not UTF-8
 
-**SUPERSEDED BY UTF-8 (`docs/utf8-design.md`): a typed character is a
+**SUPERSEDED BY UTF-8 (`docs/design/utf8-design.md`): a typed character is a
 Unicode CODEPOINT since step 2 (2026-10-28), what crosses a TTY is its
 UTF-8, and the kernel console decodes UTF-8 onto this font, drawing a
 character past it as `?`.** Ring 3's GUI became UTF-8 in step 1; the
@@ -182,7 +182,7 @@ ran on was emulated, and this entry used to say an in-kernel stub was
 "simply unnecessary".
 
 **Bare metal made it necessary.** Two laptops now run SaunaOS, most of
-`docs/bugs.md` reproduces only on them, and no emulator stands behind a
+`docs/roadmap/bugs.md` reproduces only on them, and no emulator stands behind a
 real CPU. The only thing that can stop one is the kernel itself -- which
 is why Linux has KGDB and Windows KD, both in the kernel image and both
 off until the boot line asks (`kgdboc=`, `bcdedit /debug on`). So
@@ -217,7 +217,7 @@ netpoll-shaped transport (Linux's out-of-tree kgdboe) carries, and the
 one KDNET avoids by owning the hardware. Its datagrams carry HMAC-SHA256 and a
 rising sequence number but no cipher: KDNET encrypts, but a cipher costs
 a kernel implementation plus a third-party host package, while the MAC
-needs only Python's stdlib. `docs/kdebug-design.md` has the rest,
+needs only Python's stdlib. `docs/design/kdebug-design.md` has the rest,
 including KDNIC for the one-NIC ASUS. `-g` stays in
 `CFLAGS` at `-O2` for both stubs -- the same binary as every other
 build, at the cost of some locals showing "optimized out".
@@ -445,7 +445,7 @@ virtio device -- block, net, GPU, entropy, input -- speaks the same
 transport: the same PCI capability discovery, the same feature
 negotiation, the same ring. Only the payload differs. Writing that once
 means the next device is a `.c` file rather than a bring-up project,
-which is what `docs/roadmap.md` means by "every item below depends only
+which is what `docs/roadmap/roadmap.md` means by "every item below depends only
 on this". Linux splits it the same way (`drivers/virtio/` beneath the
 drivers that use it) and so does Windows' virtio-win (one `VirtIOLib`
 inside viostor and netkvm).
@@ -517,7 +517,7 @@ reasoning that a real installed system must not be quietly displaced.
 whenever a virtio disk is attached, and ATA is the fallback and the
 legacy path:
 
-- ~10x ATA's write throughput under KVM (`docs/testing.md` has the table)
+- ~10x ATA's write throughput under KVM (`docs/guides/testing.md` has the table)
 - the kernel test suite runs 6.4 s on virtio against 11.9 s on ATA
 - and it passed 3 runs in 3 where ATA passed 2 in 3, on a clean disk
   each time -- ATA's remaining flake being a host-I/O stall its ~1 s
@@ -773,7 +773,7 @@ The honest version of this is to SAY so, which is why `/bin/ahci`
 prints "offered by the HBA, not used" rather than leaving a reader to
 infer from `CAP.SNCQ` that queuing is happening. The prerequisite is an
 asynchronous block interface, not more AHCI code, and it is on
-`docs/roadmap.md` as such.
+`docs/roadmap/roadmap.md` as such.
 
 The same reasoning covers `CAP.S64A`: the HBA offers 64-bit DMA
 addresses and this driver's buffers come from `pmm_alloc_contiguous()`
@@ -1048,7 +1048,7 @@ so that a runtime mode change is possible on `-vga std`. See
 reasoning below about not re-programming a live console still holds
 and is why the adoption writes nothing.)*
 
-`video=<W>x<H>` (docs/boot-flags.md) existed for months and did nothing
+`video=<W>x<H>` (docs/reference/boot-flags.md) existed for months and did nothing
 on the adapter every default boot and every headless test actually uses.
 The reason is a layering fact that is easy to miss: `vesafb` is not a
 driver in the modesetting sense at all -- it reports the framebuffer GRUB
@@ -1331,7 +1331,7 @@ Three decisions taken together when `kernel/drivers/usb/` was written,
 because each is only defensible in the light of the others.
 
 **xHCI and nothing else.** UHCI, OHCI and EHCI are perhaps a quarter of
-the code between them, and `docs/roadmap-details.md` had recommended
+the code between them, and `docs/roadmap/roadmap-details.md` had recommended
 starting with UHCI as "dramatically simpler if the goal is first proving
 out the general model". That was rejected. The reason this driver exists
 at all is a machine with no PS/2 port, and Intel dropped the EHCI
@@ -1646,7 +1646,7 @@ go through the 8259, which is fine because virtual wire keeps them
 working and nothing else wants a vector yet. No per-queue vectors: the
 xHCI has sixteen interrupters and this uses one, because one device
 with one queue is what proves the mechanism. And nothing here starts
-another processor -- `docs/smp-design.md` still owns that, and the
+another processor -- `docs/design/smp-design.md` still owns that, and the
 LAPIC arriving does not change its staging.
 
 **The escape hatch is a boot flag, and it is the same argument `nopat`
@@ -2208,7 +2208,7 @@ budget nothing else is competing for.
 **What this is not.** It is not `/dev/bus/usb`: there is no way to ask
 the device something new, no string descriptors beyond the two
 enumeration already read, and no second configuration. Those all want a
-device-file interface, which wants a mount table (`docs/query-design.md`
+device-file interface, which wants a mount table (`docs/design/query-design.md`
 has the same argument for why this is not `/proc`).
 
 ## UAC2: the rate is a request, and the clock is asked rather than chosen
@@ -2320,7 +2320,7 @@ opposite. It exists because the standard did not work on the hardware.
 protocol as configuration 1 and CDC-ECM as configuration 2. In
 configuration 2, on a live segment, SaunaOS received zero frames -- and
 so did Linux's own `cdc_ether`, at SuperSpeed and again at high speed
-(`docs/bugs.md`). An oracle sharing none of this code failed
+(`docs/roadmap/bugs.md`). An oracle sharing none of this code failed
 identically, which is what turned "our driver is broken" into "this
 adapter's ECM is a compatibility checkbox its maker never exercised":
 Linux always binds `r8152` to configuration 1, so nothing selects
@@ -2362,7 +2362,7 @@ dead receive path produce the same symptom -- nothing arrives -- and the
 driver was written against hardware that had just spent a day producing
 exactly that symptom for a different reason. Since 2026-10-15 it is on,
 in 48 KiB buffers as ure(4) sizes them, and `rtl_agg=off`
-(`docs/boot-flags.md`) is what keeps the two failures distinguishable:
+(`docs/reference/boot-flags.md`) is what keeps the two failures distinguishable:
 one boot with the word, and a path that comes back points at the walk.
 A boot word rather than a build option for the reason `noncq` and
 `notrim` are -- the A/B has to be reachable on the machine that shows
@@ -2552,12 +2552,12 @@ the two agree; a CPU-mode machine will exercise the other branch.
 vblank needs the compositor to stop copying only its damage box (a
 second scanout would show pixels two frames old outside it) -- Wayland's
 `buffer_age`, a small protocol change over `WIN_REQ_FB_MAP`/`_PRESENT`
-that `docs/roadmap-details.md` designs and the roadmap marks NEXT.
+that `docs/roadmap/roadmap-details.md` designs and the roadmap marks NEXT.
 Screen blanking, modesetting and the blitter are roadmap items in the
 same section. An HDMI audio codec answers now that the power well is
 requested, and stays a sound-side item.
 
-**One finding on the way, recorded in `docs/bugs.md`:** `sum` on the
+**One finding on the way, recorded in `docs/roadmap/bugs.md`:** `sum` on the
 laptop disagrees with zlib's crc32 on a 5 MB file while agreeing on a
 10-byte one, though the bytes on disk are identical. The verified
 flash procedure is therefore `remote.py get` and a host-side compare,
@@ -2636,7 +2636,7 @@ vectors buy is two queues being serviced on two cores at once; Linux has
 `pci_alloc_irq_vectors_affinity()` for exactly that, and the MSI message
 address carries the destination LAPIC id in bits 19:12 to make it
 possible. Device interrupts all go to the boot core -- the other cores run
-processes (`docs/smp-design.md`, stage 5) but take no device
+processes (`docs/design/smp-design.md`, stage 5) but take no device
 interrupt -- so N vectors on this machine are N entries in a table all
 delivering to the same LAPIC,
 running the same handler on the same core. The extra table entries would
@@ -2754,7 +2754,7 @@ It is a roadmap item with a before/after to measure.
 
 ## A module is a relocatable object linked against one export list, and a config file says which drivers are built that way
 
-Loadable drivers (2026-09-10, `docs/modules-design.md`) forced four
+Loadable drivers (2026-09-10, `docs/design/modules-design.md`) forced four
 decisions the staged plan had left open or got wrong.
 
 **What real systems do.** Linux's `.ko` is an ELF relocatable linked
@@ -2818,7 +2818,7 @@ uACPI on by default the table is evaluated, and the reader below is
 deleted. The MADT half and the driver-facing shape stand.
 
 Routing the legacy lines through the I/O APIC (2026-09-10, the second
-half of `docs/smp-design.md`'s stage 2) forced three decisions.
+half of `docs/design/smp-design.md`'s stage 2) forced three decisions.
 
 **What real systems do.** Linux programs the redirection table from
 the MADT (ISA IRQ n -> GSI n unless a source override says otherwise),
@@ -2843,7 +2843,7 @@ sets. So the reader recognises those shapes, reads any name beginning
 `PIC` as 1, follows `Return (name)` references, and refuses everything
 else -- a link whose `_CRS` reads hardware included -- with the BIOS's
 `interrupt_line` as the fallback. The honest case against a `_PRT`
-interpreter (`docs/aml-design.md`) stands; this is not one. The cost is
+interpreter (`docs/design/aml-design.md`) stands; this is not one. The cost is
 stated in `acpi_prt.h`: a firmware that decides APIC routing through
 anything but that flag gets the fallback, silently correct on QEMU and
 merely PIC-shaped on hardware, and `acpi_prt`'s live KTEST says how
@@ -2858,7 +2858,7 @@ APIC input, so the BIOS's line IS the input. Making the reader execute
 
 ## A PCI pin is attached once the namespace is up, not at probe: a driver requests it
 
-**Decided 2026-11-29 (uACPI stage 4d, `docs/aml-design.md`), the
+**Decided 2026-11-29 (uACPI stage 4d, `docs/design/aml-design.md`), the
 maintainer's pick over two alternatives.** With the AML interpreter on
 by default, `_PRT` can be evaluated instead of read by shape -- but the
 interpreter starts in `kacpid`, after the PCI probes (`docs/decisions/kernel.md`,
@@ -2902,7 +2902,7 @@ for testing.
 
 ## A device claim is state on the DEVICE, its gate is the driver's `remove()`, and a probe runs with interrupts on
 
-Stage 2 of `docs/umdf-design.md` (2026-09-20) -- the kernel letting go
+Stage 2 of `docs/design/umdf-design.md` (2026-09-20) -- the kernel letting go
 of a device so a ring-3 driver can have it. Stage 1 could only ever
 grant a device no ring-0 driver wanted, which is every device that does
 not matter.
@@ -2937,7 +2937,7 @@ is a driver CAPABILITY standing in for a privilege check, and it is
 said plainly rather than dressed up as a permission model -- the same
 honesty `MKPART_CONFIRM` is written with. **Since 2026-11-27 a claim
 is also root's alone** (`SYS_DEV_CLAIM`, `SYS_USB_CLAIM`: -EPERM before
-the device is read), the uid having arrived with `docs/users-design.md`;
+the device is read), the uid having arrived with `docs/design/users-design.md`;
 `remove()` still decides what even root can take.
 
 **What it actually admits, measured rather than assumed:** `hda`, and
@@ -2977,7 +2977,7 @@ two modular drivers' probes do not sleep.
 
 ## A ring-3 driver's DMA buffer is what turns bus mastering on, and the parser it walks with is the kernel's own
 
-Stage 3 of `docs/umdf-design.md` put HD Audio's codec graph in a
+Stage 3 of `docs/design/umdf-design.md` put HD Audio's codec graph in a
 process (`/bin/lscodec`). Two calls it forced, both with an obvious
 wrong answer.
 
@@ -3144,7 +3144,7 @@ audio device" is not a stable phrase here.** `dev_alloc()` returns the first FRE
 entry in the kernel's device table, so unplugging anything moves the
 devices after it up: which DAC a host grabbed depended on what had
 been unplugged earlier in the boot. `--usb-id` is how a test says
-which path it exercised, which `docs/bugs.md` requires of any USB
+which path it exercised, which `docs/roadmap/bugs.md` requires of any USB
 audio result.
 
 **AND THE PLUGIN NAMES THE DEVICE IT TOOK**, `usb-<vid><pid>`, filled
@@ -3229,7 +3229,7 @@ completion on the submitting core** -- both of which need a second core
 to mean anything, and `QUERY_CPUS` has none online. So the shape is
 Linux's at a size of one: the queue is a real queue (a batch is up to 31
 commands behind one doorbell, through the block layer's
-`submit_batch`), and the per-CPU part waits for `docs/smp-design.md`,
+`submit_batch`), and the per-CPU part waits for `docs/design/smp-design.md`,
 at which point the queue count and `pci_msix_enable()`'s single entry
 grow together.
 
@@ -3407,7 +3407,7 @@ kHz format word replaced by 48 kHz's) records 1088.4 Hz.
 (1187.01 Hz, no phase jumps) -- not through a guest: QEMU's USB
 passthrough breaks isochronous packets whose length varies, under KVM
 (398 phase jumps in 398 5 ms windows) as under TCG (364), against 0 on
-the ASUS and 0 from Linux on the host (docs/testing.md).
+the ASUS and 0 from Linux on the host (docs/guides/testing.md).
 
 
 ## A driver that declines a device leaves it UNBOUND, and says why
@@ -3606,7 +3606,7 @@ per packet; `--pci` stays until the move is made and tested on a DAC --
 the roadmap's "USB DACs on the ring-3 driver by default".) **No card is a clean exit (0)**, so init reads it as "asked to
 stop" rather than a crash loop. **A crash is the restart's job**: a
 dying holder leaves the card unbound on purpose (stage 2 of
-`docs/umdf-design.md`), and the service claims it again in about
+`docs/design/umdf-design.md`), and the service claims it again in about
 100 ms.
 
 **THE RING-0 DRIVERS STAY AS THE FALLBACK** -- `service stop snddrv`
@@ -3616,7 +3616,7 @@ stops the service before the phases that are about the kernel's driver.
 
 ## A remote viewer's input enters the kernel's input core, not the compositor
 
-**Decided 2026-10-08, with the VNC server (`docs/remote-desktop-design.md`).**
+**Decided 2026-10-08, with the VNC server (`docs/design/remote-desktop-design.md`).**
 `/bin/remoted` feeds a viewer's keys and pointer through
 `SYS_INPUT_INJECT` into `kernel/input.h`'s reporting functions --
 `keyboard_key_event()`, the mouse state -- exactly where a USB or

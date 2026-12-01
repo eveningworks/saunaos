@@ -2,7 +2,7 @@
 // tables, painted into a shm buffer the embedding app maps, and driven by
 // the app's records (net/webview_proto.h).
 //
-// THE SURFACE (docs/browser-design.md, stage 5): a buffer the size of the
+// THE SURFACE (docs/design/browser-design.md, stage 5): a buffer the size of the
 // view's page area, made here and granted to the app. A FRAME tells the
 // app what moved (a scroll) and what to copy; nothing is painted again
 // until the app acks it, so the app never copies a half-drawn frame. A
@@ -581,7 +581,7 @@ struct gui_misc_table *wc_misc_table = &g_misc;
 static const char *ft_filetype(const char *path) { return ufileurl_mime(path); }
 
 // resource:<name> -- NetSurf's own stylesheets and pages, at
-// /usr/share/netsurf (docs/filesystem-layout.md).
+// /usr/share/netsurf (docs/reference/filesystem-layout.md).
 static struct nsurl *ft_resource_url(const char *path) {
     char full[512];
     struct stat st;

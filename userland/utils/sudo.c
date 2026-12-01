@@ -1,6 +1,6 @@
 // sudo -- run one command as root, through privd (base/upriv.h). NOT
 // setuid sudo: no sudoers file, no -u. Once the account has a password
-// (docs/users-design.md, D2a) it is asked for HERE, on the terminal, and
+// (docs/design/users-design.md, D2a) it is asked for HERE, on the terminal, and
 // privd checks it; without one privd asks the person -- on the desktop
 // when one is running, else this program asks y/N on its terminal. The
 // command then runs as this program's own child.

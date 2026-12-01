@@ -658,7 +658,7 @@ KTEST("input", "a source that is neither polled nor on an interrupt is refused")
 // The bug this covers: input.c registered the source with `lsdrv` and
 // never told it on the way out, so an unplugged HID device kept its row
 // and a REPLUG added a second one. That is the "phantom second mouse"
-// docs/bugs.md carried as an enumeration fault for weeks -- it was a
+// docs/roadmap/bugs.md carried as an enumeration fault for weeks -- it was a
 // reporting leak, and only the second half of the round trip was
 // missing. Asserting the count either side is what makes that visible.
 KTEST("input", "unregistering a source takes its `lsdrv` row with it") {

@@ -4,7 +4,7 @@
     python3 tools/lib/vm.py start
     python3 tools/tests/gui/users_page_test.py
 
-WHAT IT CHECKS (users D3a, docs/users-design.md)
+WHAT IT CHECKS (users D3a, docs/design/users-design.md)
 ------------------------------------------------
   * `user add` (as root) makes an account the Users page then lists under
     Other accounts, with its type drop-down and Remove...;

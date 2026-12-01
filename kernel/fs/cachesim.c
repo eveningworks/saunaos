@@ -1,5 +1,5 @@
 // The ghost caches behind QUERY_CACHESIM -- see cachesim.h for what a
-// ghost cache is and docs/pagecache-design.md for what it measures.
+// ghost cache is and docs/design/pagecache-design.md for what it measures.
 //
 // driver-none: a measurement over the VFS's and the block layer's reads
 #include "cachesim.h"

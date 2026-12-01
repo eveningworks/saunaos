@@ -114,7 +114,7 @@ void uschema_effective(const struct uschema *s, char *out, uint32_t cap);
 #define USCHEMA_DIR_SUBDIR 2
 
 // WHOSE VALUE IT IS -- `Scope=user` or `Scope=machine`, the default
-// (users stage D1b, docs/users-design.md). A USER key is read from the
+// (users stage D1b, docs/design/users-design.md). A USER key is read from the
 // person's half of `File=` first (base/uconf.h's uconf_user_path():
 // $XDG_CONFIG_HOME/<basename>), the machine's value its default, and is
 // written and unset there only; a MACHINE key reads and writes `File=`

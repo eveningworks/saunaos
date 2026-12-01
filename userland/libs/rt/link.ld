@@ -76,7 +76,7 @@ SECTIONS
         QUAD(MAX(ALIGNOF(.tdata), ALIGNOF(.tbss)));    /* align  */
     } :rodata
 
-    /* UNWIND TABLES, for C++ exceptions (docs/cc-design.md, stage 2).
+    /* UNWIND TABLES, for C++ exceptions (docs/design/cc-design.md, stage 2).
        KEEP because --gc-sections otherwise drops .eh_frame whole -- ld
        still trims the FDEs of functions it discarded. libgcc's unwinder
        finds them through dl_iterate_phdr() and .eh_frame_hdr's table;

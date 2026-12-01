@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ScummVM's free-games card, the download, and ScummVM starting on it.
 
-userland/apps/apps/scummvm/ (docs/sdl-design.md, stage 4): with no game
+userland/apps/apps/scummvm/ (docs/design/sdl-design.md, stage 4): with no game
 in /home/user/.local/share/games, the Start menu's ScummVM shows the card the four
 freeware games download from (ui/uui_datacard.h, several at once); a
 download is checked, unpacked, registered with ScummVM by ScummVM itself

@@ -54,7 +54,7 @@ extern "C" {
 
 // The X/Open constants. Not in C99 -- glibc, musl and the BSDs all
 // provide them anyway, and tolibc's bar is COMPLETENESS rather than
-// this project's usual second-real-caller rule (docs/libc-design.md).
+// this project's usual second-real-caller rule (docs/design/libc-design.md).
 #define M_E        2.7182818284590452354
 #define M_LOG2E    1.4426950408889634074
 #define M_LOG10E   0.43429448190325182765

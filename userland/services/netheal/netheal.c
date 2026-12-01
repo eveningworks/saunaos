@@ -3,7 +3,7 @@
 // THE FAULT THIS EXISTS FOR IS NOT A NETWORK FAULT. The USB NIC on the
 // bare-metal ASUS sometimes enumerates at FULL speed instead of high
 // speed, wedged, and `address device` then fails for the rest of the
-// boot (docs/bugs.md, "A SUPERSPEED DEVICE CAN LAND ON THE USB2
+// boot (docs/roadmap/bugs.md, "A SUPERSPEED DEVICE CAN LAND ON THE USB2
 // COMPANION PORT"). The machine boots perfectly and is simply
 // unreachable -- which is the expensive part, because it is headless
 // and nobody can look at it precisely when something is wrong.
@@ -78,7 +78,7 @@ static int attempts_read(void) {
 
 static void attempts_write(int v) {
     // /var/lib may not exist yet: it is created on first use, like
-    // /var/crash and /var/games beside it (docs/filesystem-layout.md).
+    // /var/crash and /var/games beside it (docs/reference/filesystem-layout.md).
     mkdir("/var/lib", 0755);
     int fd = open(STATE_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return;
@@ -181,7 +181,7 @@ int main(void) {
         // without getting an address has something this cannot fix, and
         // saying so once is more use than rebooting forever.
         fprintf(stderr, "netheal: still no address after %d reboot(s) -- "
-                        "giving up; see docs/bugs.md for the USB NIC wedge\n",
+                        "giving up; see docs/roadmap/bugs.md for the USB NIC wedge\n",
                 tries);
         return 1;
     }

@@ -5,7 +5,7 @@
     tools/t ui_push path/to/x.ui --instance 2
     tools/t ui_push themeedit --no-restart  # copy only
 
-A .ui file is read once, when its program starts (docs/ui-files-design.md),
+A .ui file is read once, when its program starts (docs/design/ui-files-design.md),
 so seeing an edit is: copy it to /usr/share/ui/, close the program's
 windows, wait until they are GONE, start it again. The wait is the trap --
 a single-instance program spawned while its old window is still up only

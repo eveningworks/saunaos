@@ -742,7 +742,7 @@ def main():
 
     # --- View > Show: whose processes ------------------------------------------
     #
-    # The desktop runs as `user` and init as root (docs/users-design.md),
+    # The desktop runs as `user` and init as root (docs/design/users-design.md),
     # so Mine (Task Manager's own user, the desktop's) keeps the desktop
     # and Task Manager and drops init and the kind rows; System the
     # reverse. A filter that read no uid would show both or neither.

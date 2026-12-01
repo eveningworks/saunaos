@@ -1,5 +1,5 @@
 // The module loader -- see kernel/include/kernel/module.h and
-// docs/modules-design.md.
+// docs/design/modules-design.md.
 //
 // One pass of VALIDATION over the file before anything is allocated,
 // then layout, copy, relocate, protect, register -- and every failure

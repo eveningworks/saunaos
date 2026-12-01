@@ -211,7 +211,7 @@ live volume claim your files were safe. It says
 
 `kernel/fs/tfs3.c` walked directories, inodes and file data through
 module-level scratch buffers (`g_blk`, `g_ptr_blk`; per mount since
-stage 2 of `docs/fslock-design.md`). That is fine for a
+stage 2 of `docs/design/fslock-design.md`). That is fine for a
 filesystem only one thing uses at a time, and this kernel is not that:
 the kernel context is a scheduler participant and a ring-3 process is
 preemptible inside a syscall, so the WM reading a file and an app
@@ -306,7 +306,7 @@ second mount from being between a load and its use -- but nothing
 dropped it between CALLS, only on writes, so a read on a second TFS3
 mount could be served the first's table at the same block number.
 `tfs3_test.c` reproduces it against the old code; stage 2 of
-`docs/fslock-design.md` moved it into the mount (12 KiB each).
+`docs/design/fslock-design.md` moved it into the mount (12 KiB each).
 
 **Invalidated by ANY write, in `vol_write_sectors()`.** This is the
 whole safety argument and it is deliberately blunt: an entry may only
@@ -463,7 +463,7 @@ must commit it first. The first version tested `owner != st` -- and
 `FS_OP` deactivates after every backend call by activating NULL, so that
 was true every single time and every write still committed. Nothing can
 reach the journal while no state is current, so a NULL activation is
-ignored. (Moot since stage 2 of `docs/fslock-design.md`: the journal is
+ignored. (Moot since stage 2 of `docs/design/fslock-design.md`: the journal is
 per mount, and nothing activates anything.)
 
 **Readers consult the staged image, at `vol_read_sectors()`.** The
@@ -904,7 +904,7 @@ conversion for anything else (no code anywhere computes "days since
 1970" or similar), so storing the same struct everything else already
 uses avoided adding one just for this feature; a host-side tool
 reading a TFS2 image converts to epoch seconds itself if it wants
-that instead (`docs/tfs2-spec.md`'s reference reader shows the
+that instead (`docs/design/tfs2-spec.md`'s reference reader shows the
 equivalent conversion via Python's `datetime`). **Updated at
 Milestone 15:** the "never needed a conversion" premise expired --
 `tz_rtc_to_epoch()`/`tz_epoch_to_rtc()` exist now (tz.c), the
@@ -1084,7 +1084,7 @@ replay/discard were verified without an actual power loss.
 ## `fs_ops`'s new steppable-write function pointers are required, not optional/NULLable
 
 The async-I/O roadmap item's Phase 2 (`fs_write_range_begin()`/
-`fs_write_range_step()`, see `docs/roadmap.md`) added two new function
+`fs_write_range_step()`, see `docs/roadmap/roadmap.md`) added two new function
 pointers to `struct fs_ops` (`kernel/include/kernel/fs_ops.h`) rather than a
 separate, optional side-interface a backend could leave unset. Every
 other entry in that struct is unconditionally required -- `vfs.c`'s
@@ -1127,7 +1127,7 @@ this is why `sync`'s `sync/` subtree policy reads the existing file
 back and SHA-256-compares it rather than checking timestamps.
 
 **Write scope is direct + single-indirect blocks only (~4.03 MB/file),
-not the full direct+single+double+triple scheme `docs/tfs2-spec.md`
+not the full direct+single+double+triple scheme `docs/design/tfs2-spec.md`
 documents for reading.** The tool refuses cleanly (clear error, no
 silent truncation) rather than write a partial file past that size.
 Everything this tool exists for -- ELF binaries, config/text seed
@@ -1145,13 +1145,13 @@ Getting a compiled ELF's bytes onto `disk.img` has no in-guest-compiler
 option -- something outside the OS has to place them there. Two ways
 were on the table (see the previous entry's roadmap plan): a host-side
 tool that writes directly into TFS2's on-disk format (informed by
-`docs/tfs2-spec.md`'s existing read-only reference parser, which would
+`docs/design/tfs2-spec.md`'s existing read-only reference parser, which would
 need a write-side counterpart built from scratch), or copying a GRUB
 module's bytes into `/bin` once, at boot, via code the kernel already
 has (`fs_write_range()`/`fs_touch()`, both already exercised by other
 callers). The user chose bootstrap-install for `lspci` now, with the
 host-side tool explicitly deferred to a later session (see
-`docs/roadmap.md`'s new backlog entry) rather than skipped -- the
+`docs/roadmap/roadmap.md`'s new backlog entry) rather than skipped -- the
 bootstrap path needs zero new tooling and was demonstrably enough to
 prove the whole `/bin`-loading pipeline end to end, while the
 host-side tool only pays for itself once a *second* binary needs
@@ -1207,7 +1207,7 @@ again.
 
 ## Real disk-hosted ELF binaries: an old plan re-verified before building, not built from the doc as written
 
-`docs/roadmap.md` already had a plan for this (split into (A) a real
+`docs/roadmap/roadmap.md` already had a plan for this (split into (A) a real
 syscall-based ELF program, (B) loading it from `/bin`), written in an
 earlier session as a pure planning pass. Before actually building it,
 that plan got re-checked against the current codebase rather than
@@ -1415,7 +1415,7 @@ Inverting the order makes the worst case the *opposite* failure: blocks
 marked allocated that nothing references. That's a space leak, it's
 detectable by walking every record's pointers, and it costs disk space
 rather than data. There's no fsck-style pass to reclaim them yet (see
-`docs/roadmap.md`'s Milestone 3) -- the ordering is chosen so that when
+`docs/roadmap/roadmap.md`'s Milestone 3) -- the ordering is chosen so that when
 something does go wrong, the recoverable failure is the one that
 happens.
 
@@ -1527,7 +1527,7 @@ new format. Every operation fits <= 3 of the journal's 4 slots, and
 directory growth runs as its own empty-block-first transaction
 (inserting the child's name into the grow block would have made the
 name visible one transaction before the child's inode existed). See
-`docs/tfs3-spec.md`'s journal section and the Stage C commits
+`docs/design/tfs3-spec.md`'s journal section and the Stage C commits
 entry.
 
 ## TFS3 v2 grew the journal by moving the layout, not by making it a log like ext4's
@@ -1579,7 +1579,7 @@ version's constants and rejects a disagreement.
 The reformat also has to erase the OTHER version's backup superblock
 sectors -- the wipefs rule one format version apart instead of one
 filesystem apart, and the same seance it was written for. See
-`docs/tfs3-spec.md`'s layout section.
+`docs/design/tfs3-spec.md`'s layout section.
 
 ## `fs_rename()` refuses an existing destination -- there is no atomic replace
 
@@ -1807,7 +1807,7 @@ write's return value, since believing that is precisely the mistake.
 
 ## The calendar arithmetic left `tz.c`, and `time()` is deliberately not UTC
 
-Two decisions from the C library's `<time.h>` (`docs/libc-design.md`
+Two decisions from the C library's `<time.h>` (`docs/design/libc-design.md`
 Stage 5), both about the same thing: not letting a library invent
 semantics the system does not have.
 
@@ -1933,7 +1933,7 @@ own way. A partition device serves any backend that goes through
 
 **It does not force a mount table.** The worry was `block.h`'s "one
 active device", which
-`docs/roadmap-details.md` had already flagged as being in mild tension
+`docs/roadmap/roadmap-details.md` had already flagged as being in mild tension
 with `partition.c` enumerating partitions nothing could mount. A
 partition device *replaces* its parent as the active device rather than
 sitting beside it, so the active device stays singular and "Real mount
@@ -2083,7 +2083,7 @@ the same reason: TFS2 was why it exists, but the hazard it guards — a
 backend that reaches past `blk_*` being offered a partition and reading
 the disk's LBA 0 instead — belongs to any such backend.
 
-**`docs/tfs2-spec.md` is kept.** A byte-level description of a frozen
+**`docs/design/tfs2-spec.md` is kept.** A byte-level description of a frozen
 format cannot go stale, and several entries in this file reason from it —
 TFS3's 32 KiB front reservation exists *because* TFS2's superblock
 collided with the MBR, and that argument is only checkable against the
@@ -2092,7 +2092,7 @@ spec.
 **What was lost, stated rather than glossed.** TFS2's `tfs_selftest()`
 was the only test exercising double- and triple-indirect addressing;
 TFS3 has the same three levels and nothing currently reaches past
-single-indirect. That is on `docs/roadmap.md` as a real gap.
+single-indirect. That is on `docs/roadmap/roadmap.md` as a real gap.
 ## The stock `disk.img` is partitioned, and a blank image is the only thing that decides
 
 `disk.img` was a flat TFS3 volume at LBA 0 — a "superfloppy", which is a
@@ -2130,7 +2130,7 @@ with a table looks bootable to SeaBIOS.
 
 **One thing this DOES NOT settle, and FAT32 will force.** The scan takes
 the first partition a backend claims. With one filesystem that is
-unambiguous. With FAT32 (`docs/roadmap.md`) a disk could hold a FAT32
+unambiguous. With FAT32 (`docs/roadmap/roadmap.md`) a disk could hold a FAT32
 ESP in partition 1 and TFS3 in partition 2, and "first claim wins" would
 make the ESP the root — which is wrong, and is why real systems name a
 root volume rather than discovering one (Linux's `root=`, and an
@@ -2509,9 +2509,9 @@ and saved a handle threaded through twenty signatures in ~5,800 lines.
 The argument for the handle was SMP, and that looked far off.
 
 It stopped being right before SMP arrived. Once the fs lock became a
-sleeping mutex and disk waits slept under it (docs/blocking-design.md),
+sleeping mutex and disk waits slept under it (docs/design/blocking-design.md),
 the next step -- dropping the lock across a data-block I/O, or one lock
-per mount (docs/fslock-design.md) -- lets a second caller run while
+per mount (docs/design/fslock-design.md) -- lets a second caller run while
 the first is asleep mid-operation. With a global "current mount" the
 sleeper resumes on whatever the other caller activated. Passing the
 state is what makes a lock that can be dropped possible at all, so it
@@ -2837,7 +2837,7 @@ indistinguishable from the file having been stale in the first place,
 which is the condition the person was trying to fix.
 
 So the download goes to `<path>.new` beside the target and is renamed
-over it only after it has been checked. `docs/update-design.md`
+over it only after it has been checked. `docs/design/update-design.md`
 prescribes exactly this shape for `/bin/update`, and a database refresh
 is a strict subset of its stage 3 -- one file, nothing mmaps it, no
 self-overwrite, no `/boot`.
@@ -3074,7 +3074,7 @@ creates waited no less -- because one `stat()` was FOUR fs calls, four
 lock acquisitions, each queued behind a create's. Making it one
 (`fs_stat()` reports type and size too; the separate calls remain only
 for the implicit root) halved to thirded the wait on both laptops
-(`docs/bugs.md`, the `stat` entry). The two flushes a create's commit
+(`docs/roadmap/bugs.md`, the `stat` entry). The two flushes a create's commit
 still pays are now half of what is left.
 
 ## Why `batched` defers the allocation bitmap too, and why that is safer
@@ -3109,7 +3109,7 @@ nothing else says which volume's bitmap to read.
 
 ## One lock per mount, per-mount scratch, and "exclusive" is every mount's lock
 
-**Decided 2026-09-24**, stage 2 of `docs/fslock-design.md`. The
+**Decided 2026-09-24**, stage 2 of `docs/design/fslock-design.md`. The
 filesystem had one sleeping lock, so a `/tmp` call waited behind a disk
 wait on `/` -- ~10 ms a call under `diskbench`, measured with
 `tools/tests/sweep/fs_isolation.py`. Each mount now has its own (`struct mount`'s
@@ -3149,7 +3149,7 @@ caller may be queued on it.
 
 ## Inode locks: release everything and restart, rather than a lock order
 
-**Decided 2026-09-24**, stage 4 of `docs/fslock-design.md`. tfs3 has a
+**Decided 2026-09-24**, stage 4 of `docs/design/fslock-design.md`. tfs3 has a
 per-inode shared/exclusive lock (a per-mount table of held locks), and
 an op that finds one busy has to wait for it without holding the volume
 lock -- the holder may need that lock to finish.
@@ -3201,7 +3201,7 @@ not this one.
 **Revisit it** only with a probe that shows allocating writes holding
 others up -- the one hint was that the measuring tool's own `cat` could
 not get through on a throttled disk without it, which a spawn-latency
-probe would settle. `docs/fslock-design.md` has the full account.
+probe would settle. `docs/design/fslock-design.md` has the full account.
 
 ## A path has THREE bounds, not one: what a call may be handed, what a struct may remember, and what one component may be
 
@@ -3445,7 +3445,7 @@ yet -- the batch has not returned.
 
 Measured the same day, and worth knowing before building more on it: the
 queue works and buys nothing measurable YET, because tfs3's commits
-carry about two target blocks each (`docs/roadmap-details.md`, "Bigger
+carry about two target blocks each (`docs/roadmap/roadmap-details.md`, "Bigger
 batches").
 
 ## Block-layer LBAs stay 512-byte units on a 4K-sector disk
@@ -3531,7 +3531,7 @@ argument through, and each caller's state became a struct -- and
 3, the new one 0 in 10).
 
 **What it does NOT fix:** anything outside a listing that a syscall
-reaches and a lock drop can interleave. `docs/smp-design.md`'s rule --
+reaches and a lock drop can interleave. `docs/design/smp-design.md`'s rule --
 no module-level buffer in anything a syscall reaches -- is the general
 form, and this was one instance of it.
 
@@ -3759,7 +3759,7 @@ two volumes never fight over `/mnt` itself. GNOME uses
 and labels are optional. A REMOVABLE disk's volumes are the exception:
 automountd mounts them at `/media/<label>` (FHS's place for them),
 because a stick is recognised by its label, and a person typing a path
-to it has the label in front of them (`docs/usb-storage-design.md`).
+to it has the label in front of them (`docs/design/usb-storage-design.md`).
 
 ## A check's progress is read without the volume's lock, and only a read-only check can be stopped
 
@@ -3804,13 +3804,13 @@ volume, so the first time a program runs its progress code it would
 wait for the very pass it reports. Disks draws its progress view once
 into a scratch surface, and `fsck` runs its stop and handler once,
 before the pass begins. The wider stall -- any program paging from that
-volume waits -- is a known limitation in `docs/roadmap.md`, not
+volume waits -- is a known limitation in `docs/roadmap/roadmap.md`, not
 something either can fix: the pass is ~0.35 s for `/` on the ASUS.
 
 Linux's online checkers lock less than this: `xfs_scrub` takes one
 allocation group at a time and the page cache serves faults without the
 filesystem's locks. Copying that means per-group locking inside tfs3,
-which nothing in `docs/fslock-design.md` plans yet.
+which nothing in `docs/design/fslock-design.md` plans yet.
 
 ## Network shares are a ring-3 client behind a FUSE-shaped bridge, one process per share
 
@@ -3826,7 +3826,7 @@ MD4, HMAC-MD5, HMAC-SHA256, AES-CMAC and SHA-512, all of which already
 exist in ring 3 (mbedTLS in `libssl.so`) and none in the kernel; and a
 client parses a server's bytes, which this project keeps out of ring 0
 wherever it can (the TrueType parser moved to `/bin/fontd` for the same
-reason, and `docs/netstack-design.md` plans the network stack's move).
+reason, and `docs/design/netstack-design.md` plans the network stack's move).
 A library in the gvfs shape was the cheaper build and the worse result:
 `cp`, `cat` and every app not ported would see nothing, which is
 exactly what the user asked to avoid ("mount these to the file
@@ -3882,7 +3882,7 @@ stay sequential, so most `read()`s never wake the daemon (the page
 cache's readahead, without a page cache); and a 64 KiB buffer in the
 shared copy loop. After: the same `cp` ~15 MB/s, `sum` ~14 MB/s, and a
 1.3 GB file hashed at no less than 14.5 MB/s, byte-exact. The rest is
-the TCP stack's (`docs/roadmap-details.md`'s USB NIC entry); a second
+the TCP stack's (`docs/roadmap/roadmap-details.md`'s USB NIC entry); a second
 READ in flight is on the roadmap for when it is not.
 
 **An address opens a share without saving it.** `smb://nas/media` in
@@ -3944,7 +3944,7 @@ where the players and the wallpaper picker already list it. Apps ask
   folder merged with the shipped samples -- was the third option, not
   taken: a virtual folder to build for a cosmetic gain.
 - **No accounts, so no `/home/<user>`**: `/home` is the one user's home
-  (`docs/filesystem-layout.md`); per-user homes are the roadmap's.
+  (`docs/reference/filesystem-layout.md`); per-user homes are the roadmap's.
 
 
 ## The installer is a live session's window over one engine, and setup pages travel instead of being asked twice
@@ -4006,7 +4006,7 @@ archinstall) was the larger alternative and waits for a text toolkit.
 
 ## The first read cache is a write-through DISK cache in the block layer, not a page cache above the VFS
 
-`docs/pagecache-design.md` planned a page cache above the VFS first
+`docs/design/pagecache-design.md` planned a page cache above the VFS first
 (its stage 1) and demoted it on a linear benchmark. Ghost caches over a
 real desktop session on the ASUS (`cachesim`) decided it the other way:
 the block level hit 95% at 64 MiB against the file level's 85%, and it
@@ -4192,7 +4192,7 @@ mistake one for blank and reformat it.
 
 ## exFAT writes its own up-case table, and keeps a file contiguous until it cannot
 
-Chosen 2026-10-22 (`kernel/fs/exfat*.c`, `docs/usb-storage-design.md`
+Chosen 2026-10-22 (`kernel/fs/exfat*.c`, `docs/design/usb-storage-design.md`
 stage 4).
 
 **The up-case table a format writes is GENERATED** -- the case pairs of
@@ -4538,7 +4538,7 @@ transaction, and undoes only itself").
 
 ## A handle joins the running transaction, and undoes only itself
 
-fslock stage 5b (2026-10-31; `docs/fslock-design.md`). Under `batched` a
+fslock stage 5b (2026-10-31; `docs/design/fslock-design.md`). Under `batched` a
 create used to begin a FRESH transaction, which committed whatever writes
 were deferred -- and then committed itself: two commits and four device
 flushes for one small file, about half of a create's cost. jbd2 has one
@@ -4590,7 +4590,7 @@ would stop every write with nothing depending on the failed commit.
 running transaction (fslock 5b), but a delete still committed on its own
 so it could free its blocks once the commit was durable: about three
 cache flushes a file, 2.6 ms a file on the ASUS against a create's 200 us
-(`docs/pagecache-design.md`, its last section).
+(`docs/design/pagecache-design.md`, its last section).
 
 **What real systems do.** jbd2 and ext4: a delete joins the running
 transaction, and mballoc keeps the freed extents on that transaction's

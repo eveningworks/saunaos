@@ -241,7 +241,7 @@ int display_write_combining(void);
 //
 // Defaults to the size the multiboot2 header asks GRUB for
 // (kernel/arch/x86_64/boot.asm), and is overridden by `video=<W>x<H>`
-// on the GRUB command line -- see docs/boot-flags.md.
+// on the GRUB command line -- see docs/reference/boot-flags.md.
 //
 // WHY THIS EXISTS: GRUB can only pick from the modes the firmware
 // offers, and a VESA BIOS with a short list (VirtualBox's VBoxVGA is

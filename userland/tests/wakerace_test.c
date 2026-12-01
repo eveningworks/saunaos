@@ -19,7 +19,7 @@
 // off in syscalls** (`syscall_irq=off`), where nothing can land
 // between the test and the park -- and nearly every run with them on,
 // because the gap is a few instructions. It is evidence at the default
-// boot, and it went red there only with the gap widened by hand (docs/roadmap-details.md, "Interruptible syscalls").
+// boot, and it went red there only with the gap widened by hand (docs/roadmap/roadmap-details.md, "Interruptible syscalls").
 //
 // It must be SPAWNED, not `run` -- a child needs a parent with a pid.
 #include <stdio.h>

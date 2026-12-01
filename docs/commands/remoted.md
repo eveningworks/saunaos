@@ -24,7 +24,7 @@
 computer -- TigerVNC, RealVNC, Remmina, macOS Screen Sharing -- sees this
 screen and uses its keyboard and mouse. System Settings > Network >
 Remote Desktop is where it is switched on; RDP is planned
-(`docs/remote-desktop-design.md`).
+(`docs/design/remote-desktop-design.md`).
 
 **Started always, idle until switched on.** The `remoted` service runs
 on every boot and reads `/etc/remote.conf` every few seconds; it listens

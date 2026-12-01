@@ -14,7 +14,7 @@
 // link shows up on the USB3 number; one that does not FALLS BACK to the
 // USB2 number, and the same adapter then reports a different port. That
 // is not cosmetic -- `ifconfig` printed one adapter as `usb3` or
-// `usb14` depending on which happened (docs/bugs.md).
+// `usb14` depending on which happened (docs/roadmap/bugs.md).
 //
 // **THE CONTROLLER DOES NOT SAY WHICH PAIRS WITH WHICH.** The Supported
 // Protocol capability gives two RANGES and no pairing; the authority is
@@ -108,7 +108,7 @@ static void reset_port(struct xhci_hc *hc, uint32_t p, int force) {
     // the intermittent enumeration failures is NOT established (an
     // always-skipped reset should fail every boot, and it does not), so
     // the behaviour is UNCHANGED and the skip is merely reported. See
-    // docs/bugs.md, and `config set kernel.usb.reset <port>` for the
+    // docs/roadmap/bugs.md, and `config set kernel.usb.reset <port>` for the
     // experiment that would settle it.
     if ((sc & XHCI_PORTSC_PED) && !force) {
         klog_printf("usb: port %u: arrived ENABLED (portsc 0x%x) -- "
@@ -121,7 +121,7 @@ static void reset_port(struct xhci_hc *hc, uint32_t p, int force) {
     // that re-trains the link and returns the device to Default. This
     // matters because a port the FIRMWARE enabled is in a state we
     // never put it in -- this controller comes from a BIOS handoff --
-    // and Address Device to such a device hangs it (docs/bugs.md).
+    // and Address Device to such a device hangs it (docs/roadmap/bugs.md).
     uint32_t rst = (hc->ports[p].speed == XHCI_SPEED_SUPER)
                  ? XHCI_PORTSC_WPR : XHCI_PORTSC_PR;
     portsc_write(hc, p, rst, XHCI_PORTSC_CSC);
@@ -174,7 +174,7 @@ static void reset_port(struct xhci_hc *hc, uint32_t p, int force) {
 // back. Linux retries port initialisation several times for the same
 // reason. Every failure measured on these machines is the same shape: a
 // device that does not answer GET_DESCRIPTOR(CONFIG) within a second
-// (docs/bugs.md), which is a device to ask again rather than a device
+// (docs/roadmap/bugs.md), which is a device to ask again rather than a device
 // that is not there.
 //
 // WHAT IT COSTS, since this is on the boot path: one more 1000 ms
@@ -312,7 +312,7 @@ static void warm_reset_companion(struct xhci_hc *hc, uint32_t p) {
 // DROP VBUS AND BRING IT BACK -- the software replug, and the lever a
 // warm reset is not.
 //
-// WHAT THE EVIDENCE SAYS (docs/bugs.md, three occurrences). A UE300
+// WHAT THE EVIDENCE SAYS (docs/roadmap/bugs.md, three occurrences). A UE300
 // lands on the USB2 half of its socket at FULL speed -- two tiers below
 // its class, so it failed SuperSpeed link training AND the USB2
 // high-speed chirp -- and then answers Address Device with a USB
@@ -487,7 +487,7 @@ static void attach_root_port(struct xhci_hc *hc, uint32_t p);
 // A STAGE MARKER, because the failure this exists to find is SILENCE.
 // The first attempt stopped somewhere between the restart and the scan
 // and printed nothing at all for 150 s, so "where" could not be read
-// off the log (docs/bugs.md). One line per stage makes the boundary
+// off the log (docs/roadmap/bugs.md). One line per stage makes the boundary
 // visible in a single run; they stay because a recovery nobody can
 // watch is how this cost two attempts already.
 #define HCSTAGE(name) klog_printf("usb: hcreset stage: " name "\n")
@@ -496,7 +496,7 @@ static void attach_root_port(struct xhci_hc *hc, uint32_t p);
 // need it and only one of them ever had it. A plug is a mechanical
 // event and a connection bounces; resetting inside the bounce is how
 // the high-speed chirp is lost, and a device that loses it comes up
-// FULL-speed -- docs/bugs.md's signature exactly. Linux waits for a
+// FULL-speed -- docs/roadmap/bugs.md's signature exactly. Linux waits for a
 // STABLE connection (hub_port_debounce_be_stable) before it touches
 // reset. Settable to 0 through kernel.usb.attach_delay, which is what
 // lets the failure be provoked rather than waited for at 1 boot in 50.
@@ -519,7 +519,7 @@ unsigned usb_attach_delay_ms(void) { return g_attach_delay_ms; }
 // QUIESCE THE CONTROLLER ON THE WAY OUT, which is the one place this
 // driver never acted. Every recovery it has is on the way IN -- a port
 // reset, a warm reset of the SuperSpeed companion, a mux cycle, a
-// controller re-init -- and docs/bugs.md records each of them failing
+// controller re-init -- and docs/roadmap/bugs.md records each of them failing
 // to rescue a device that came up wrong. What none of them address is
 // how the device got there: a warm reboot resets the CPU and leaves the
 // xHC running with its links up, so a device is cut off mid-transfer
@@ -664,7 +664,7 @@ static void attach_root_port(struct xhci_hc *hc, uint32_t p) {
         // SuperSpeed port that arrives ENABLED from a BIOS handoff was
         // otherwise never reset at all, not even on a retry. That is
         // the state in which Address Device hangs this controller
-        // (docs/bugs.md). Attempt 0 read the speed.
+        // (docs/roadmap/bugs.md). Attempt 0 read the speed.
         int force = attempt != 0;
         uint8_t was_speed = hc->ports[p].speed;
         reset_port(hc, p, force);
@@ -675,7 +675,7 @@ static void attach_root_port(struct xhci_hc *hc, uint32_t p) {
         if (!hc->ports[p].connected) return;
         // THE SPEED ON EVERY ATTEMPT, not just the first. A device that
         // comes up at the WRONG speed is the sharpest lead this bug has
-        // (docs/bugs.md): the gigabit adapter enumerated `full-speed` on
+        // (docs/roadmap/bugs.md): the gigabit adapter enumerated `full-speed` on
         // a failing boot and `high-speed` on working ones, which is a
         // high-speed CHIRP that did not happen during reset. The retry
         // used to log nothing, so nobody could see whether the forced
@@ -774,7 +774,7 @@ static void attach_root_port(struct xhci_hc *hc, uint32_t p) {
 //
 // It exists to settle one question and it is worth stating so that the
 // answer is not misread. The intermittent enumeration failure
-// (docs/bugs.md) survives a boot and is cured by REPLUGGING the device,
+// (docs/roadmap/bugs.md) survives a boot and is cured by REPLUGGING the device,
 // which points at the boot-time path -- but a replug does two things at
 // once: it gives the port a genuine connect, AND it power-cycles the
 // device. This does only the first. So:

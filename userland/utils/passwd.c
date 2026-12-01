@@ -1,5 +1,5 @@
 // passwd -- set, change or remove an account's password, through privd
-// (base/upriv.h; docs/users-design.md, D2a). Not setuid: privd checks the
+// (base/upriv.h; docs/design/users-design.md, D2a). Not setuid: privd checks the
 // current password and rewrites /etc/shadow, which nothing else may read.
 #include "base/uargs.h"
 #include "base/uaskpass.h"

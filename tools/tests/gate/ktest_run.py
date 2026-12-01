@@ -22,7 +22,7 @@ appeared within the timeout, or the kernel panicked on the way.
 A run that never got a verdict prints WHY as facts -- how long it
 waited, how many bytes arrived, whether QEMU is alive, what it last
 said. That is not decoration: this harness has a recorded intermittent
-(docs/bugs.md) whose two symptoms, a bare ConnectionResetError and a
+(docs/roadmap/bugs.md) whose two symptoms, a bare ConnectionResetError and a
 verdict-free timeout, measure nothing and used to look like unrelated
 problems.
 
@@ -130,7 +130,7 @@ def run():
                          "the suite runs with them scheduling, which one vCPU would leave untested.")
     ap.add_argument("--kvm", action="store_true",
                     help="boot under KVM: the gate runs TCG, and an smp=run image's "
-                         "races need cores at speed (docs/smp-design.md, \"Testing\")")
+                         "races need cores at speed (docs/design/smp-design.md, \"Testing\")")
     ap.add_argument("--qemu-log", default="ktest_qemu.log")
     ap.add_argument("-v", "--verbose", action="store_true", help="print the whole serial transcript")
     args = ap.parse_args()

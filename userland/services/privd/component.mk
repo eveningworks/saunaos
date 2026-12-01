@@ -1,4 +1,4 @@
-# services/privd/ -> /bin/privd, the root broker (docs/users-design.md,
+# services/privd/ -> /bin/privd, the root broker (docs/design/users-design.md,
 # stage B). Every .c here is linked in; privd.c has main(). Fields:
 # Makefile, "component manifests".
 # The password hash: privd is the one program that links it (pass.c).

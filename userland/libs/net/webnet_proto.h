@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 // The contract between /bin/webnet -- the network process, one per Web
-// Browser (docs/browser-design.md, stage 5) -- and its clients: each
+// Browser (docs/design/browser-design.md, stage 5) -- and its clients: each
 // content process, which fetches through it, and the browser app, which
 // asks it about cookies and downloads. Records over base/ubulk.h; webnet
 // is the server, on WEBNET_SERVICE_FMT. A record's `id` is the fetch a

@@ -1,5 +1,5 @@
 // What an SDL3 port reaches for beyond a window and sound, for
-// tools/tests/gui/sdl_stage3_test.py (docs/sdl-design.md, stage 3). Not
+// tools/tests/gui/sdl_stage3_test.py (docs/design/sdl-design.md, stage 3). Not
 // self-checking: one mode per run, each logging what SDL answered
 // ("sdlmisc[ <tag>]: ...") for the test to judge.
 //

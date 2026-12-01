@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""tools/gen/gen_roadmap.py -- keep docs/roadmap.md to the work NOT yet built.
+"""tools/gen/gen_roadmap.py -- keep docs/roadmap/roadmap.md to the work NOT yet built.
 
 The roadmap is read every session to answer "what is left", and done
 items had come to outnumber open ones, mixed into the same sections. So a ticked item does not stay: this moves it,
 and its long form, to the done files, keeping the pairing by TITLE that
 `check_docs.py` already enforces:
 
-    docs/roadmap.md               open items         (hand-edited)
-    docs/roadmap-details.md       their long form    (hand-edited)
-    docs/roadmap-done.md          done items         (written by this)
-    docs/roadmap-details-done.md  their long form    (written by this)
+    docs/roadmap/roadmap.md               open items         (hand-edited)
+    docs/roadmap/roadmap-details.md       their long form    (hand-edited)
+    docs/roadmap/roadmap-done.md          done items         (written by this)
+    docs/roadmap/roadmap-details-done.md  their long form    (written by this)
 
 What --write does, in order:
   1. every `- [x]` line in roadmap.md moves to roadmap-done.md under the
@@ -41,7 +41,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import gen_next_up  # noqa: E402
 
 REPO = toolpath.REPO
-DOCS = os.path.join(REPO, "docs")
+DOCS = os.path.join(REPO, "docs", "roadmap")
 ROADMAP = os.path.join(DOCS, "roadmap.md")
 DETAILS = os.path.join(DOCS, "roadmap-details.md")
 DONE = os.path.join(DOCS, "roadmap-done.md")

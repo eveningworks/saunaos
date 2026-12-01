@@ -1530,7 +1530,7 @@ static void do_paste(void) {
     int n = 0;
     const char *txt = uclip_text(&g_clip, &n);
     if (!txt || n == 0) { uclip_free(&g_clip); return; }
-    // THE CLIPBOARD IS UTF-8 AND SO IS THE TERMINAL (docs/utf8-design.md,
+    // THE CLIPBOARD IS UTF-8 AND SO IS THE TERMINAL (docs/design/utf8-design.md,
     // step 2): the bytes go to the program as they are, and its line
     // editor reads each sequence as one character.
     //

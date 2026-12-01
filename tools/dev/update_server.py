@@ -10,7 +10,7 @@
     python3 tools/dev/update_server.py --print [--channel stable]
     python3 tools/dev/update_server.py --throttle 300   # 300 KiB/s: watch the progress bar
 
-The PULL half of docs/update-design.md: a machine runs `update` (or the
+The PULL half of docs/design/update-design.md: a machine runs `update` (or the
 System Update window) and fetches from here; nothing listens on the
 machine. `remote.py flash` is the PUSH half and still the tool for a
 machine with no network configuration yet.
@@ -66,7 +66,7 @@ Each channel serves
                                 ONE BUILD, by its `# commit`, whatever the
                                 channel serves now: what `component add`
                                 fetches, at the machine's own build
-                                (docs/software-design.md). `main` and
+                                (docs/design/software-design.md). `main` and
                                 `release` look in every kept snapshot, `dev`
                                 answers only for the build it is serving;
                                 404 for a build pruned or never published
@@ -264,7 +264,7 @@ class Manifest:
         with self._lock:
             lines, files, seen, newest = [], {}, set(), 0.0
             # Each line names the optional component that holds it
-            # (docs/software-design.md), from the build's OWN definitions,
+            # (docs/design/software-design.md), from the build's OWN definitions,
             # so a published snapshot tags by the build it is.
             owner = components.owner_map(components.load(
                 os.path.join(self.staging, components.STAGED_DIR)))

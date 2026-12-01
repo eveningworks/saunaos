@@ -1,5 +1,5 @@
 // Help's window: the manual's contents on the left, the page on the right.
-// The language: docs/ui-files-design.md. Read when Help starts: edit this
+// The language: docs/design/ui-files-design.md. Read when Help starts: edit this
 // on the disk (/usr/share/ui/help.ui) and reopen it. The window's size and
 // the contents column's width are the program's -- the column fits its
 // widest heading, within bounds.

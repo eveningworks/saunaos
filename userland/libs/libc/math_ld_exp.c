@@ -16,7 +16,7 @@
 // double (hi + lo, ~120 bits) from an atanh series, the product with y
 // formed exactly, and only the final 2^f rounded.
 //
-// Measured accuracy per function: docs/libc-design.md.
+// Measured accuracy per function: docs/design/libc-design.md.
 #include "math_internal.h"
 #include "math_tables.h"
 

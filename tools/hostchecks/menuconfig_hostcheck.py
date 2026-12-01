@@ -196,7 +196,7 @@ def round2_checks():
             check("blk_register" in need, "block_ram needs blk_register exported to be a module")
             check(m.module_check("e1000")[0] in ([], None), "e1000, a module today, imports only exports")
         rows = mc.boot_words()
-        check(len(rows) >= 50, f"the picker reads docs/boot-flags.md's table ({len(rows)} rows)")
+        check(len(rows) >= 50, f"the picker reads docs/reference/boot-flags.md's table ({len(rows)} rows)")
         smp = next(r for r in rows if r.key == "smp")
         plain = next(r for r in rows if r.forms == ["nokaslr"])
         words = ["video=1920x1080"]

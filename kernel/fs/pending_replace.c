@@ -1,5 +1,5 @@
 // Staged file replacements, applied at boot before init -- see
-// abi/update_abi.h for the contract and docs/update-design.md for why
+// abi/update_abi.h for the contract and docs/design/update-design.md for why
 // the kernel, not init, does it: after the reboot the kernel is the one
 // component certain to be the new one, and init is itself a file the
 // list may be replacing.

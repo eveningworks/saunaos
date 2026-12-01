@@ -26,7 +26,7 @@ static const struct uargs_prog PROG = {
     .summary = "First-boot setup: the full-screen wizard a new machine shows once.",
     .cmds = CMDS,
     .notes = "The marker is " UFBS_MARKER ". The boot words fbs=on and fbs=off\n"
-             "show it, or never show it, whatever the marker says (docs/boot-flags.md).\n"
+             "show it, or never show it, whatever the marker says (docs/reference/boot-flags.md).\n"
              "A live session never shows it, and a machine `install` wrote skips the pages\n"
              "the live session already answered (" UFBS_ANSWERED ").",
 };

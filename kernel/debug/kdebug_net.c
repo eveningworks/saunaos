@@ -1,5 +1,5 @@
 // The kernel debugger's NETWORK transport -- stage 3 of
-// docs/kdebug-design.md, KDNET's shape. A NIC the debugger owns
+// docs/design/kdebug-design.md, KDNET's shape. A NIC the debugger owns
 // (kdebug_nic.h), its own ARP and UDP framing, and every datagram
 // authenticated with a key from the boot line.
 //
@@ -417,7 +417,7 @@ const struct kdb_transport *kdb_net_init(const char *v, int *wait) {
     static struct kdb_net_cfg cfg;   // holds a key: not on a stack that outlives it
     if (!kdb_net_parse(v, &cfg)) {
         klog_write(KLOG_WARN "kdebug: `kdebug=net,...` refused -- it needs ip=A.B.C.D and "
-                   "key= of at least 16 bytes in hex; see docs/boot-flags.md\n");
+                   "key= of at least 16 bytes in hex; see docs/reference/boot-flags.md\n");
         return 0;
     }
     // The LAST card a backend matches, unless nic= names one: the first

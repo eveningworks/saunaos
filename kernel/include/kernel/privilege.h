@@ -1,6 +1,6 @@
 #ifndef KERNEL_PRIVILEGE_H
 #define KERNEL_PRIVILEGE_H
-// What an identity may do -- stage B of docs/users-design.md: the
+// What an identity may do -- stage B of docs/design/users-design.md: the
 // PROMISE_ADMIN syscalls need euid 0, bar the SEAT RIGHTS the person at
 // the machine has (CRED_SEAT, abi/cred_abi.h); a signal needs the
 // target's owner; and privd's one-shot ELEVATED SPAWN (SYS_CRED_GRANT,

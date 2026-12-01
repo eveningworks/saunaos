@@ -269,7 +269,7 @@ void ugfx_blit_scaled_alpha(struct ugfx_surface *s, int x, int y, int w, int h,
     // for every pixel written, and the divisor is a runtime value so
     // nothing strength-reduces it. A full-size window ghost is ~910k
     // pixels, which measured as nearly all of a 19.6 ms animation frame
-    // on the bare-metal 1080p panel (docs/bugs.md).
+    // on the bare-metal 1080p panel (docs/roadmap/bugs.md).
     //
     // Bresenham produces the IDENTICAL floor((col0 + i) * sw / w) from
     // an add and a compare. The two divisions left seed the clipped

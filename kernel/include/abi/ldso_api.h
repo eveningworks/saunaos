@@ -48,7 +48,7 @@ struct ldso_api {
     void *(*dlsym)(void *handle, const char *name);
     int   (*dlclose)(void *handle);
     const char *(*dlerror)(void);
-    // Added with constructors (docs/cc-design.md, stage 2); a loader
+    // Added with constructors (docs/design/cc-design.md, stage 2); a loader
     // older than that leaves them NULL, and libc checks.
     //
     // run_init: every LIBRARY's DT_INIT then DT_INIT_ARRAY, a library's

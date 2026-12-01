@@ -182,7 +182,7 @@ extern void syscall_entry(void);
 
 // **INTERRUPTS ARE ON INSIDE A SYSCALL BY DEFAULT** (since 2026-11-14,
 // after the locking audit and a QEMU + ASUS soak; "Interruptible
-// syscalls" in docs/roadmap-details.md). `syscall_irq=off` keeps IF
+// syscalls" in docs/roadmap/roadmap-details.md). `syscall_irq=off` keeps IF
 // clear for the whole call -- the A/B for a race suspected of needing a
 // preemption inside a syscall. `syscall_irq=on` is still accepted and
 // changes nothing.

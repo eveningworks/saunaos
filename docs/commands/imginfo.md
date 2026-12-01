@@ -101,4 +101,4 @@ way its pixels are stored.
 `userland/libs/media/uimg.h` (why the decoder is a ring-3 library and not part
 of the kernel), Image Viewer (`/bin/wm/apps/imgview`),
 `tools/hostchecks/uimg_hostcheck.py` (the same decoder against libjpeg, on the
-host), `docs/filesystem-layout.md` (`/usr/share/wallpapers`).
+host), `docs/reference/filesystem-layout.md` (`/usr/share/wallpapers`).

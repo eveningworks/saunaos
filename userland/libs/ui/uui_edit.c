@@ -4,7 +4,7 @@
 #include "keyboard.h" // KEY_* codes, as delivered by WIN_EV_KEY
 #include "ui/uui_widget.h" // uui_key_is_shortcut
 #include "ui/uui_undo.h"
-#include "base/uutf8.h"   // stepping by CHARACTER: docs/utf8-design.md
+#include "base/uutf8.h"   // stepping by CHARACTER: docs/design/utf8-design.md
 #include "base/uemoji.h"  // which characters are drawn as emoji
 #include "kgrapheme.h"    // a step is a grapheme cluster
 #include "ui/ugfx.h"      // ugfx_font_codepage()

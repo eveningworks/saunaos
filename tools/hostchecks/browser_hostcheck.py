@@ -14,7 +14,7 @@ compared on what is the engine's real answer:
 
 monkey measures text at a fixed width per character, so no font enters
 it: a difference is the port's -- tolibc, the shims, a compiler flag --
-never the engine's. That is the stage-1 oracle of docs/browser-design.md.
+never the engine's. That is the stage-1 oracle of docs/design/browser-design.md.
 
 WHAT IT DOES NOT COMPARE, and why. Status lines ("Fetching, Loading",
 "Done (0.8s)") and their count depend on how fast each side ran; POLL
@@ -50,7 +50,7 @@ rebuilds it). Boots its own guest on a sparse copy of disk.img.
 """
 
 # NetSurf's layout on SaunaOS against the SAME pinned source built on
-# the host (docs/browser-design.md, stage 1). Its own guest on a copy
+# the host (docs/design/browser-design.md, stage 1). Its own guest on a copy
 # of disk.img, so wants_vm is False; the host build is the oracle,
 # and without it this is a skip -- tools/fetch/netsurf_vendor.py makes it.
 # The same with JavaScript on, both sides (stage 6): Duktape over

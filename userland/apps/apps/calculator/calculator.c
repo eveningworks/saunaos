@@ -34,7 +34,7 @@
 //      version recomputes BTN_W/BTN_H from gfx_char_w() on every draw
 //      so `fontsize` affects an open window; a client would need a
 //      "font changed" event to do the same, and there isn't one yet
-//      (see docs/roadmap.md's Milestone 41).
+//      (see docs/roadmap/roadmap.md's Milestone 41).
 #include <stdint.h>
 #include "base/ulog.h"
 #include "rt/sys.h"

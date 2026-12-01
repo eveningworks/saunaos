@@ -1,4 +1,4 @@
-// See uui_webview.h. docs/browser-design.md, stage 5, has the protocol's
+// See uui_webview.h. docs/design/browser-design.md, stage 5, has the protocol's
 // reasons; this file is the app's half of it.
 //
 // THREADS. The app's loop parks on the compositor's channel, so two

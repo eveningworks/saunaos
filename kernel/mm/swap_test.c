@@ -484,7 +484,7 @@ KTEST("swap", "a process that dies swapped gives its slots back") {
 }
 
 // A swapped page has no frame to share, and fork's walk refuses rather
-// than guessing (docs/fork-design.md): the child must be gone, the
+// than guessing (docs/design/fork-design.md): the child must be gone, the
 // parent whole, and the slot still the parent's to give back.
 KTEST("swap", "fork refuses an address space with a swapped page") {
     struct scratch s;

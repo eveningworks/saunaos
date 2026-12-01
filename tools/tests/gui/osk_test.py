@@ -246,7 +246,7 @@ def main():
         # THE DEAD KEY: acute, then e, is ONE character. A panel that never
         # composed types the accent and the e (two characters), and one
         # that swallowed the dead key types a bare e -- neither is `x\u00e9y`.
-        # The name is UTF-8 on disk since docs/utf8-design.md's step 2 (the
+        # The name is UTF-8 on disk since docs/design/utf8-design.md's step 2 (the
         # Terminal sends a typed character as UTF-8), and the listing is
         # UTF-8-decoded, so it reads as \u00e9; before, the lone Latin-1 byte
         # read as U+FFFD.

@@ -92,7 +92,7 @@ GRUB_TIMEOUT ?= $(if $(MENU),5,0)
 #
 # This exists so a boot flag can be tried without pressing `e` in the
 # GRUB menu and retyping it every boot. Every word the kernel looks for
-# is listed in docs/boot-flags.md; nothing here validates them, because
+# is listed in docs/reference/boot-flags.md; nothing here validates them, because
 # the kernel matches by substring and an unknown word is simply ignored.
 KCMDLINE ?=
 
@@ -171,14 +171,14 @@ ASM = nasm
 # the one subtlety this tracking requires upstream of it.
 # -g: DWARF debug info, for GDB -- attached to QEMU's own gdbstub
 # (`make debug`) or to the kernel's own stub (`make run KDEBUG=1`,
-# docs/kdebug-design.md). Without -g GDB only ever sees raw
+# docs/design/kdebug-design.md). Without -g GDB only ever sees raw
 # addresses -- no function names, no source lines. Kept
 # at -O2 (not dropped to -Og/-O0) deliberately -- same binary as
 # always, just now carrying symbols; some locals may show "optimized
 # out" in GDB, a tradeoff accepted in favor of not needing a second
 # build config to keep in sync.
 # -fstack-protector-strong + -mstack-protector-guard=global: stack
-# canaries (Milestone 2, docs/roadmap.md), explicitly off before now.
+# canaries (Milestone 2, docs/roadmap/roadmap.md), explicitly off before now.
 # `global` (a plain extern uintptr_t __stack_chk_guard, see
 # kernel/lib/stack_protector.c) instead of the default `tls` guard --
 # GCC's default reads the canary via %fs:0x28, and this kernel never
@@ -373,7 +373,7 @@ USERLAND_CFLAGS = -std=gnu11 -ffreestanding -fstack-protector-strong $(USERLAND_
 # -fno-asynchronous-unwind-tables: the tree's C programs carry no
 # .eh_frame. Nothing reads one -- ucrash.c backtraces by scanning the
 # stack against .symtab -- and keeping them cost every program ~14%
-# once link.ld began KEEPing .eh_frame for C++ (docs/cc-design.md,
+# once link.ld began KEEPing .eh_frame for C++ (docs/design/cc-design.md,
 # stage 2). EXCEPT libc, below: a C++ program throws THROUGH it, out of
 # a qsort()/bsearch() comparator or a pthread_once() routine, and an
 # unwinder that meets a frame with no table calls std::terminate().
@@ -426,7 +426,7 @@ $(BUILD)/userland/libs/rt/tls.o: USERLAND_CFLAGS += -fasynchronous-unwind-tables
 # and tests/ produce one ELF per .c file; apps/, services/ and the
 # directories under utils/ one ELF per directory with a component.mk.
 # No list to maintain -- which is the point. /bin vs /tests is a real
-# distinction docs/filesystem-layout.md enforces through
+# distinction docs/reference/filesystem-layout.md enforces through
 # tools/checks/check_layout.py, and it used to be restated here as two
 # hand-written lists plus 29 FOO_ELF variables that could drift from
 # them. Now the directory IS the statement.
@@ -435,7 +435,7 @@ $(BUILD)/userland/libs/rt/tls.o: USERLAND_CFLAGS += -fasynchronous-unwind-tables
 # directories name a DESTINATION, and those two exercise the windowing
 # protocol rather than being programs a user wants offered.
 
-# --- component manifests (docs/tree-design.md, stages 3 and 4) --------
+# --- component manifests (docs/design/tree-design.md, stages 3 and 4) --------
 #
 # A GUI program is a directory userland/apps/<class>/<name>/ holding a
 # component.mk, a service userland/services/<name>/ and a command of
@@ -616,7 +616,7 @@ USB_IDS = data/usb.ids
 # The one thing to know: a .c file anywhere under kernel/ is
 # now IN the kernel image. There's no "scratch file in the source tree"
 # that the build ignores -- put throwaway code somewhere else.
-# --- loadable modules (docs/modules-design.md) ----------------------
+# --- loadable modules (docs/design/modules-design.md) ----------------------
 # build.conf says which drivers are MODULES (a .ko in /lib/modules,
 # loaded at boot by PCI match, from /etc/modules, or by `modload`);
 # everything else is in the image. tools/build/build_conf.py resolves the
@@ -649,7 +649,7 @@ MODULE_ALIAS   := $(BUILD)/modules/modules.alias
 MODULE_CFLAGS = $(subst -mcmodel=kernel,-mcmodel=large,$(CFLAGS)) \
                 $(if $(filter 1,$(KASAN)),--param asan-globals=0)
 
-# uACPI, the vendored AML interpreter (docs/aml-design.md, stage 4):
+# uACPI, the vendored AML interpreter (docs/design/aml-design.md, stage 4):
 # upstream/ is the release byte for byte (tools/fetch/uacpi_vendor.py),
 # glue/ our configuration headers, and kernel/acpi/uacpi_*.c the
 # callbacks. Its own test suite runs on the HOST
@@ -726,7 +726,7 @@ KCONFIG_GEN := $(shell sh tools/build/gen_kconfig.sh '$(HZ)' '$(TICK)' '$(HIGHRE
 $(if $(findstring FAILED,$(KCONFIG_GEN)),$(error $(KCONFIG_GEN)))
 
 # THE BOOT WORDS bootcfg and the Boot Manager accept, as
-# build/gen/bootwords.h -- parsed out of docs/boot-flags.md's table, the
+# build/gen/bootwords.h -- parsed out of docs/reference/boot-flags.md's table, the
 # only list of them there is. Parse time for the reason kconfig.h is;
 # rewritten only when the table changed.
 BOOTWORDS_GEN := $(shell QUIET_LABEL=no python3 tools/gen/gen_bootwords.py --out $(BUILD)/gen/bootwords.h 2>&1 || echo FAILED)
@@ -781,10 +781,10 @@ help:
 	@echo "  V=1            On any of them: print every command as it runs (VERBOSE=1 too);"
 	@echo "                 by default each step is one short line, warnings and errors in full"
 	@echo "  NOGPL=1        On any of them: leave out every program built from GPL-only code"
-	@echo "                 (today DOOM) -- docs/building.md, \"A build with no GPL code\""
+	@echo "                 (today DOOM) -- docs/guides/building.md, \"A build with no GPL code\""
 	@echo ""
 	@echo " Any of the three ISO targets can BAKE IN boot flags, so they need not be"
-	@echo " typed into the GRUB menu every boot -- docs/boot-flags.md lists every word:"
+	@echo " typed into the GRUB menu every boot -- docs/reference/boot-flags.md lists every word:"
 	@echo "   make iso KCMDLINE=\"video=1920x1080 nokaslr\""
 	@echo "   video= goes up to 3840x2160 and works on EVERY VGA= below now (std"
 	@echo "   included, through the bochs driver). A WINDOW still caps at 1920x1080."
@@ -981,7 +981,7 @@ DEBUG_PREEMPT_DEFS = $(if $(filter 1,$(DEBUG_PREEMPT)),-DSAUNAOS_DEBUG_PREEMPT=1
 # --- LOCKDEP=1: lock-order checking, OFF by default --------------------
 # Linux's CONFIG_PROVE_LOCKING: every spinlock and kmutex take checked
 # against a learned order between lock classes, inversions and irq-safety
-# mixes reported once each (kernel/proc/lockdep.c, docs/lockdep-design.md).
+# mixes reported once each (kernel/proc/lockdep.c, docs/design/lockdep-design.md).
 # The kernel only; without it the hooks compile to nothing.
 LOCKDEP ?=
 LOCKDEP_DEFS = $(if $(filter 1,$(LOCKDEP)),-DSAUNAOS_LOCKDEP=1)
@@ -1040,7 +1040,7 @@ USERLAND_RT = $(BUILD)/userland/libs/rt/crt0.o $(BUILD)/userland/libs/rt/sys.o \
 
 # THE TOOLKIT LIBRARIES -- four, IN AN ORDER: base < net < media < ui.
 # A library may use the ones to its LEFT and never one to its right
-# (docs/tree-design.md, "Named libraries", which has how the modules
+# (docs/design/tree-design.md, "Named libraries", which has how the modules
 # were assigned and why four):
 #
 #   libbase   strings, UTF-8, paths, files, archives, settings,
@@ -1114,7 +1114,7 @@ TOOLKIT_A     = $(LIBUI_A) $(LIBMEDIA_A) $(LIBNET_A) $(LIBBASE_A)
 # headers: a /bin program links the C library and nothing else, while a
 # GUI app links the C library plus Toykit. One archive would have made
 # the libc's audience "SaunaOS apps" rather than "any C program", which
-# is the opposite of what docs/libc-design.md is aiming at -- and it is
+# is the opposite of what docs/design/libc-design.md is aiming at -- and it is
 # cheap to separate now and awkward once every program depends on the
 # merged shape.
 #
@@ -1232,7 +1232,7 @@ DOOM_PORT_OBJS = $(patsubst userland/%.c,%,$(DOOM_PORT_SRCS))
 # rule the rest of userland/ already follows.
 DOOM_BACKEND_SRCS = $(shell find userland/third_party/doom/glue -name '*.c' 2>/dev/null | sort)
 DOOM_BACKEND_OBJS = $(patsubst userland/%.c,%,$(DOOM_BACKEND_SRCS))
-# /bin/w16 runs 16-bit Windows programs (docs/w16-design.md): its parts
+# /bin/w16 runs 16-bit Windows programs (docs/design/w16-design.md): its parts
 # are userland/utils/w16/, listed by its component.mk.
 # hlpbroker saves a program's own screen effect for the sandboxed w16, through w16prefs.
 EXTRA_OBJS_hlpbroker = common/w16prefs
@@ -1291,7 +1291,7 @@ $(BUILD)/userland/third_party/doom/glue/%.o: USERLAND_CFLAGS += -Iuserland/third
 # tools/fetch/netsurf_vendor.py: upstream's files, plus OUR patches from
 # userland/third_party/<port>/patches/, applied by the tool -- never an edit
 # in place, which the next re-vendor deletes. userland/third_party/netsurf/glue/
-# is OURS. docs/browser-design.md is the plan.
+# is OURS. docs/design/browser-design.md is the plan.
 #
 # **NOT WILDCARDED, unlike DOOM, and for DOOM's own reason.** The file
 # list is upstream's, so it comes from upstream's build: the vendoring
@@ -1358,7 +1358,7 @@ $(BUILD)/userland/tests/nsmonkey.o: USERLAND_CFLAGS += -std=gnu11 -nostdinc \
         $(patsubst %,-Iuserland/third_party/%/upstream/include,$(NS_LIBS)) \
         -Iuserland/third_party/netsurf/glue/include $(NS_CORE_CFLAGS)
 
-# The headless engine: stage 1's test oracle (docs/browser-design.md).
+# The headless engine: stage 1's test oracle (docs/design/browser-design.md).
 # The http/https fetcher and the PNG/JPEG/QOI handler are ours but speak
 # NetSurf's core headers.
 $(BUILD)/userland/third_party/netsurf/glue/fetch_http.o $(BUILD)/userland/third_party/netsurf/glue/image_uimg.o: \
@@ -1369,7 +1369,7 @@ $(BUILD)/userland/third_party/netsurf/glue/fetch_http.o $(BUILD)/userland/third_
 
 EXTRA_OBJS_nsmonkey = $(NS_BACKEND_OBJS) $(NS_PORT_OBJS)
 
-# /bin/webcontent: a page's engine, one process per view (docs/browser-design.md,
+# /bin/webcontent: a page's engine, one process per view (docs/design/browser-design.md,
 # stage 5) -- the same engine WITHOUT monkey's front end, and ours in
 # userland/utils/webcontent/ (fonts, plotters, bitmaps, timers, the page),
 # which its component.mk links with the two lists below. The Web Browser
@@ -1394,7 +1394,7 @@ $(BUILD)/userland/utils/webcontent/%.o $(BUILD)/userland/utils/webcontent/webcon
         $(patsubst %,-Iuserland/third_party/%/upstream/include,$(NS_LIBS)) \
         -Iuserland/third_party/netsurf/glue/include $(NS_CORE_CFLAGS)
 
-# /bin/webnet: the Web Browser's network process (MIT; docs/browser-design.md,
+# /bin/webnet: the Web Browser's network process (MIT; docs/design/browser-design.md,
 # stage 5). It links ONE NetSurf library, libnspsl (MIT), for the public
 # suffix list its cookie jar refuses a Domain on.
 EXTRA_OBJS_webnet = third_party/libnspsl/upstream/src/nspsl
@@ -1526,7 +1526,7 @@ $(DASH_GEN)/.stamp: $(wildcard $(DASH_SRC)/*.c) $(DASH_SRC)/nodetypes \
 # THE ONE VENDORED PROGRAM. cjson_test is ours; userland/third_party/cjson/upstream/ is
 # upstream's source byte for byte (see its README), and it is linked in
 # per-binary rather than added to an archive so that nothing else can
-# accidentally depend on third-party code. docs/libc-design.md's Stage 6
+# accidentally depend on third-party code. docs/design/libc-design.md's Stage 6
 # is what it is for: a program nobody working on this repo wrote,
 # compiled against this C library.
 # System Update: one engine behind the command and the window (the
@@ -1706,7 +1706,7 @@ $(LIBC_NONSHARED): $(BUILD)/userland/libs/libc/pthread.o
 # Every program carried pthread.o anyway while libuapp.so was a direct
 # DT_NEEDED of all of them; this keeps that -- all of pthread.o in every
 # dynamic program, which grew with the keys, rwlocks and cancellation
-# libstdc++ needed (docs/cc-design.md, stage 2).
+# libstdc++ needed (docs/design/cc-design.md, stage 2).
 TOOLKIT_LINK = --as-needed $(TOOLKIT_SO) --no-as-needed \
                --whole-archive $(LIBC_NONSHARED) --no-whole-archive $(LIBC_SO)
 
@@ -1748,7 +1748,7 @@ $(BUILD)/userland/tests/dynlibc_test.elf: $(BUILD)/userland/tests/dynlibc_test.o
 #   (toywm is NOT in that set, whatever an earlier comment here said:
 #    its main() is userland/apps/system/toywm/toywm.c, so it matches the
 #    dynamic apps/%.elf rule below. `readelf -d` on the built ELF is the
-#    answer, not this list -- see docs/roadmap.md's papercut.)
+#    answer, not this list -- see docs/roadmap/roadmap.md's papercut.)
 $(BUILD)/userland/utils/%.elf: $(BUILD)/userland/utils/%.o $(USERLAND_RT) userland/libs/rt/link-dyn.ld $(TOOLKIT_SO) $(LIBC_NONSHARED) $(LIBC_SO) $(LDSO) $$(call uextra,$$*) $$(call ulibso,$$*)
 	$(DYN_LINK) -o $@ $(BUILD)/userland/libs/rt/crt0.o $< $(call uextra,$*) $(BUILD)/userland/libs/rt/sys.o $(BUILD)/userland/libs/rt/stack_chk.o $(BUILD)/userland/libs/rt/sigtramp.o $(BUILD)/userland/libs/rt/tls.o $(call ulibso,$*) $(TOOLKIT_LINK)
 
@@ -1764,7 +1764,7 @@ $(BUILD)/userland/services/init/init.elf: $(BUILD)/userland/services/init/init.o
 $(BUILD)/userland/utils/reboot.elf: $(BUILD)/userland/utils/reboot.o $(USERLAND_RT) userland/libs/rt/link.ld $(TOOLKIT_A) $(LIBC)
 	$(LD) -n --gc-sections --eh-frame-hdr -T userland/libs/rt/link.ld -nostdlib -o $@ $(BUILD)/userland/libs/rt/crt0.o $< $(BUILD)/userland/libs/rt/sys.o $(BUILD)/userland/libs/rt/stack_chk.o $(BUILD)/userland/libs/rt/sigtramp.o $(BUILD)/userland/libs/rt/tls.o $(TOOLKIT_A) $(LIBC)
 
-# --- dynamic linking (dynlink Stage 2, docs/dynlink-design.md) -------
+# --- dynamic linking (dynlink Stage 2, docs/design/dynlink-design.md) -------
 #
 # /lib/ld-toy.so is a fixed-base ET_EXEC at ELF_LDSO_BASE (its link.ld
 # and kernel/include/kernel/elf.h must agree), freestanding except for
@@ -1813,7 +1813,7 @@ all: $(LDSO) $(DYNLIBS) $(SND_PLUGINS) $(LIBC_SO) $(TOOLKIT_SO)
 
 # THE SDK -- what a program for SaunaOS is built against: the headers,
 # the static archives, the runtime objects and the linker scripts
-# (docs/cc-design.md, stage 0). ONE TREE FOR TWO USES: the seed step
+# (docs/design/cc-design.md, stage 0). ONE TREE FOR TWO USES: the seed step
 # copies it to the disk's /usr/include and /usr/lib, and it is the
 # sysroot the host's x86_64-saunaos-gcc is configured with, so both see
 # the same bytes. tools/build/stage_sdk.py decides the layout and which
@@ -1843,7 +1843,7 @@ $(SDK_STAMP): $(SDK_INPUTS)
 sdk: $(SDK_STAMP)
 all: $(SDK_STAMP)
 
-# THE x86_64-saunaos CROSS TOOLCHAIN (docs/cc-design.md, stage 1): GCC and
+# THE x86_64-saunaos CROSS TOOLCHAIN (docs/design/cc-design.md, stage 1): GCC and
 # binutils taught this OS by toolchain/patches/, built from pinned
 # tarballs into toolchain/local/ -- OUTSIDE $(BUILD), so `make clean`
 # keeps a build that takes minutes. Its sysroot is the SDK above, through
@@ -1857,7 +1857,7 @@ toolchain: $(SDK_STAMP)
 	$(if $(filter 1,$(EXTRAS)),SAUNAOS_LICENSE=$(LICENSE) python3 tools/fetch/fetch_extras.py --only toolchain,@true)
 	tools/build/build_toolchain.sh --prefix $(TOOLCHAIN) --sysroot $(SYSROOT)
 
-# THE COMPILER THAT RUNS ON SaunaOS (docs/cc-design.md, stage 3): the same
+# THE COMPILER THAT RUNS ON SaunaOS (docs/design/cc-design.md, stage 3): the same
 # GCC and binutils built by the cross toolchain FOR this OS, into a
 # staged /usr tree in toolchain/native/. OPT-IN: nothing builds it but
 # this target, and the seed step copies it to the image only when it
@@ -1876,7 +1876,7 @@ native-toolchain: toolchain
 	tools/build/build_native_toolchain.sh --cross $(TOOLCHAIN) --sysroot $(SYSROOT)
 	tools/build/build_native_make.sh --cross $(TOOLCHAIN) --sysroot $(SYSROOT)
 
-# SCUMMVM (docs/sdl-design.md, stage 4): ScummVM on its SDL2 backend,
+# SCUMMVM (docs/design/sdl-design.md, stage 4): ScummVM on its SDL2 backend,
 # cross-built by the toolchain above from a pinned tarball into a staged
 # /usr tree in toolchain/scummvm/, the native compiler's shape: OPT-IN,
 # carried to the image only while it exists, never under NOGPL=1.
@@ -2082,7 +2082,7 @@ $(LIBSMB_SO): $(LIBSMB_OBJS) $(LIBSSL_SO) $(LIBNET_SO) $(LIBBASE_SO) $(LIBC_SO) 
 
 # libSDL3.so.0 and libSDL2-2.0.so.0 -- SDL3, and SDL2's API over it
 # (sdl2-compat), as SaunaOS's platform layer for ported programs
-# (docs/sdl-design.md). Both zlib-licensed, so they ship in the base image.
+# (docs/design/sdl-design.md). Both zlib-licensed, so they ship in the base image.
 #
 # SaunaOS IS AN SDL "PRIVATE PLATFORM" (-DSDL_PLATFORM_PRIVATE): SDL reads
 # glue/SDL_build_config_private.h for its configuration and finds
@@ -2452,7 +2452,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	$(if $(KDEBUG),@echo '# kdebug: $(KDEBUG)' >> $(BUILD)/seed-overrides,@true)
 	mkdir -p $(SEED_DIR)/sync/bin $(SEED_DIR)/sync/tests
 	# The dynamic loader and the shared libraries -- /lib is theirs
-	# (docs/filesystem-layout.md).
+	# (docs/reference/filesystem-layout.md).
 	mkdir -p $(SEED_DIR)/sync/lib
 	cp $(LDSO) $(DYNLIBS) $(LIBC_SO) $(TOOLKIT_SO) $(SEED_DIR)/sync/lib/
 	# The sound drivers, one .so per chip (userland/libs/libc/include/snd_driver.h).
@@ -2460,7 +2460,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# nothing else changes.
 	mkdir -p $(SEED_DIR)/sync/lib/snd
 	cp $(SND_PLUGINS) $(SEED_DIR)/sync/lib/snd/
-	# The loadable modules and their alias table (docs/modules-design.md).
+	# The loadable modules and their alias table (docs/design/modules-design.md).
 	mkdir -p $(SEED_DIR)/sync/lib/modules
 	cp $(MODULE_KOS) $(MODULE_ALIAS) $(SEED_DIR)/sync/lib/modules/
 	# The SDK (the $(SDK_STAMP) rule). /usr/include and /usr/lib are the
@@ -2484,7 +2484,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# The shared C++ runtime, when this checkout's cross toolchain has one
 	# (`make toolchain`) and NOGPL is off: /lib/libstdc++.so.6 and
 	# /lib/libgcc_s.so.1, which every C++ program it builds links by
-	# default, as on Linux (docs/cc-design.md, "A shared C++ runtime").
+	# default, as on Linux (docs/design/cc-design.md, "A shared C++ runtime").
 	# REMOVED FIRST, and named in seed/exact below: a NOGPL image, or one
 	# after the toolchain is gone, must not keep the last build's copies.
 	rm -f $(SEED_DIR)/sync/lib/libstdc++.so.6 $(SEED_DIR)/sync/lib/libgcc_s.so.1
@@ -2538,7 +2538,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# numbers. Both exist because anything that pages, scrolls or edits
 	# needed a real subject and had to manufacture one -- and the usual
 	# way, repeating a line, produces content whose movement is
-	# pixel-identical. See docs/filesystem-layout.md.
+	# pixel-identical. See docs/reference/filesystem-layout.md.
 	# /install -- THE FOUR FILES `install` NEEDS TO MAKE A DISK BOOT,
 	# carried by every SaunaOS filesystem rather than read out of /boot.
 	#
@@ -2584,7 +2584,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# redirect, so a file a test needs on disk has to ship.
 	cp data/tests/shatter_pour.conf data/tests/shatter_explode.conf $(SEED_DIR)/sync/tests/
 	# Desktop entries -- what the Start menu and the desktop icons are
-	# built FROM (see docs/filesystem-layout.md). Hand-authored and
+	# built FROM (see docs/reference/filesystem-layout.md). Hand-authored and
 	# tracked under data/wm/, staged here for the same reason pci.ids is:
 	# sync/ is a build-staging tree `make clean` deletes wholesale.
 	mkdir -p $(SEED_DIR)/sync/usr/wm/applications $(SEED_DIR)/sync/usr/wm/startup
@@ -2599,7 +2599,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	@[ -e $(SEED_DIR)/sync/usr/bin/scummvm ] || rm -f $(SEED_DIR)/sync/bin/wm/apps/scummvm
 	# NOGPL=1: no entry for a program that was not built, and none of the
 	# program itself left in staging by an earlier full build (sync/ only
-	# adds, so a disk image needs `make clean-disk` too -- docs/building.md).
+	# adds, so a disk image needs `make clean-disk` too -- docs/guides/building.md).
 	$(if $(filter 1,$(NOGPL)),@for d in $(NOGPL_DROPS); do \
 	    n=$$(basename $$d .c); \
 	    for f in $(SEED_DIR)/sync/usr/wm/applications/*.desktop; do \
@@ -2647,11 +2647,11 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	mkdir -p $(SEED_DIR)/sync/usr/share/terminal
 	cp data/usr/share/terminal/*.scheme $(SEED_DIR)/sync/usr/share/terminal/
 	# Desktop themes -- one .theme per look (userland/libs/ui/utheme_file.h,
-	# docs/theme-design.md); /etc/themes holds the ones made here.
+	# docs/design/theme-design.md); /etc/themes holds the ones made here.
 	mkdir -p $(SEED_DIR)/sync/usr/share/themes $(SEED_DIR)/sync/etc/themes
 	cp data/usr/share/themes/*.theme $(SEED_DIR)/sync/usr/share/themes/
 	# Cursor themes -- one directory per theme, one file per shape (see
-	# docs/filesystem-layout.md). Generated by tools/gen/gen_cursors.py into
+	# docs/reference/filesystem-layout.md). Generated by tools/gen/gen_cursors.py into
 	# data/cursors/ and staged here for exactly the reason above: a file
 	# written straight into sync/ is gitignored and deleted by `make
 	# clean`, so it works on the machine that made it and exists nowhere
@@ -2662,7 +2662,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	    cp $$t* $(SEED_DIR)/sync/usr/share/cursors/$$(basename $$t)/; \
 	done
 	# Runtime-loadable fonts -- one .ttf per face (see
-	# docs/filesystem-layout.md and kernel/drivers/font_face.c). The face
+	# docs/reference/filesystem-layout.md and kernel/drivers/font_face.c). The face
 	# NAME is the filename without the extension, so adding a face is
 	# dropping a file into data/fonts/ and nothing else. Tracked (not
 	# copied from the host's installed fonts) deliberately: a build-time
@@ -2698,7 +2698,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	$(if $(filter 1,$(EXTRAS)),@if [ -f data/usr/share/licenses/extras.txt ]; then 	    mkdir -p $(SEED_DIR)/sync/usr/share/licenses; 	    cp data/usr/share/licenses/extras.txt $(SEED_DIR)/sync/usr/share/licenses/; 	fi,@true)
 	# Wallpapers -- one JPEG per background, named by filename without
 	# the extension exactly as a font face is (see
-	# docs/filesystem-layout.md). Generated by tools/gen/gen_imgdata.py into
+	# docs/reference/filesystem-layout.md). Generated by tools/gen/gen_imgdata.py into
 	# data/wallpapers/ and tracked, so a checkout with no Pillow still
 	# has backgrounds; staged here for the same reason everything above
 	# is, since sync/ is deleted by `make clean`. Adding one is dropping
@@ -2727,7 +2727,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# by tools/gen/gen_audio.py into data/usr/share/sounds/ and tracked, so a
 	# checkout has sound without regenerating anything. Every file is in
 	# a DIFFERENT format on purpose -- see that script's header.
-	# w16's sample programs (docs/w16-design.md): NE executables BUILT here
+	# w16's sample programs (docs/design/w16-design.md): NE executables BUILT here
 	# from userland/utils/w16/samples/*.asm by tools/gen/gen_ne.py -- the project
 	# ships no Microsoft file and tracks no generated binary for them. A
 	# source that says `;w16: library` is a DLL, and named .dll -- matched as gen_ne.py reads it.
@@ -2769,7 +2769,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# The pages tools/hostchecks/browser_hostcheck.py lays out on both sides.
 	mkdir -p $(SEED_DIR)/sync/tests/web
 	cp data/tests/web/* $(SEED_DIR)/sync/tests/web/
-	# The UTF-8 corpus (docs/utf8-design.md, "Testing"): every script the
+	# The UTF-8 corpus (docs/design/utf8-design.md, "Testing"): every script the
 	# fonts carry, a CJK line drawn as boxes, stray bytes, and a Latin-1
 	# file -- notepad_client_test.py opens them and reads the pixels.
 	mkdir -p $(SEED_DIR)/sync/tests/utf8
@@ -2783,7 +2783,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	   $(SEED_DIR)/sync/usr/share/unicode/
 	cp data/licenses/unicode.txt $(SEED_DIR)/sync/usr/share/licenses/
 	# NetSurf's run-time resources -- the user-agent stylesheets and its
-	# Messages -- straight from the vendored port (docs/browser-design.md),
+	# Messages -- straight from the vendored port (docs/design/browser-design.md),
 	# and left out with the port under NOGPL=1.
 	$(if $(filter 1,$(NOGPL)),@true,mkdir -p $(SEED_DIR)/sync/usr/share/netsurf)
 	$(if $(filter 1,$(NOGPL)),@true,cp userland/third_party/netsurf/upstream/resources/*.css userland/third_party/netsurf/upstream/generated/res/Messages data/usr/share/netsurf/* $(SEED_DIR)/sync/usr/share/netsurf/)
@@ -2810,7 +2810,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	mkdir -p $(SEED_DIR)/sync/usr/share/icons
 	cp data/icons/*.qoi $(SEED_DIR)/sync/usr/share/icons/
 	# Service descriptors -- what init starts, one file per service (see
-	# docs/init-design.md and data/etc/services.d/README.md). Tracked
+	# docs/design/init-design.md and data/etc/services.d/README.md). Tracked
 	# under data/ and staged here for the same reason pci.ids and the
 	# cursor themes are: sync/ is deleted by `make clean`.
 	# Every file but the README, so adding a service is dropping a file
@@ -2851,7 +2851,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# (userland/services/init/init.c, seed_environment()).
 	cp data/etc/environment $(SEED_DIR)/sync/etc/environment
 	# /etc/passwd and /etc/group: root, `user` and `greeter`, read by
-	# <pwd.h>/<grp.h> and by init's User= (docs/users-design.md) -- ONCE,
+	# <pwd.h>/<grp.h> and by init's User= (docs/design/users-design.md) -- ONCE,
 	# never synced, since the machine adds accounts (users D3a): a `make iso`
 	# must not take away the people added on it.
 	mkdir -p $(SEED_DIR)/once/etc
@@ -2972,7 +2972,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# tree. Nothing on SaunaOS reads DWARF; .symtab, which crash reports
 	# name functions from, is kept. tools/build/strip_staged.py says what is.
 	$(if $(filter 0,$(STRIP)),@echo "  STRIP=0: staged programs keep their debug info",python3 tools/build/strip_staged.py $(SEED_DIR)/sync)
-	# The optional components (docs/software-design.md), LAST so each
+	# The optional components (docs/design/software-design.md), LAST so each
 	# definition carries the size of what is staged; checked, and a
 	# problem fails the build (data/components/README.md).
 	python3 tools/build/stage_components.py $(SEED_DIR)/sync $(if $(filter 1,$(NOGPL)),--nogpl)
@@ -3018,7 +3018,7 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 #
 # The LIVE IMAGE: a small TFS3 filesystem carried inside the ISO and
 # handed to the kernel by GRUB as a module, so the OS can boot with no
-# disk at all (docs/live-cd-design.md). Built from the same seed tree
+# disk at all (docs/design/live-cd-design.md). Built from the same seed tree
 # disk.img is, by the same writer tool -- one format, one builder, and
 # the live path is the disk path with a different device underneath.
 #
@@ -3062,7 +3062,7 @@ LIVE_SEED   = $(if $(filter 0,$(LIVE_TESTS)),$(BUILD)/live-seed,$(SEED_DIR))
 
 # PARTITIONED, like every other volume this OS mounts. The kernel takes
 # a root from a partition and refuses a whole-disk volume (kernel/fs/
-# vfs.c, docs/rootfs-design.md), and a RAM image is not an exception to
+# vfs.c, docs/design/rootfs-design.md), and a RAM image is not an exception to
 # that -- it is mounted through the same block layer and the same probe.
 # An exemption would live in the one function whose whole job is to have
 # one rule.
@@ -3159,7 +3159,7 @@ live-iso: version $(KERNEL) $(USERLAND_ELVES) seed $(LIVE_IMG) $(BUILD)/.compres
 		exit 1; \
 	fi
 	$(GRUB_MKRESCUE) -o $(LIVE_ISO) iso-live
-	@echo "live-iso: $(LIVE_ISO) -- boots with no disk; see docs/live-cd-design.md"
+	@echo "live-iso: $(LIVE_ISO) -- boots with no disk; see docs/design/live-cd-design.md"
 
 # -vga std: explicit (matches QEMU's own default, but pinned here so the
 #   higher 1280x720 mode boot.asm requests isn't at the mercy of a
@@ -3238,7 +3238,7 @@ COMMA := ,
 MEM ?= 2048
 
 # vCPUs. QEMU's default is one; the kernel starts the others and, under
-# the default smp=run, runs processes on them (docs/smp-design.md), so
+# the default smp=run, runs processes on them (docs/design/smp-design.md), so
 # CPUS=4 is a four-core machine.
 CPUS ?= 1
 
@@ -3496,7 +3496,7 @@ QEMU_KDEBUG = $(if $(filter 1,$(KDEBUG)),$(QEMU_KDEBUG_ARGS))$(if $(filter net,$
 # store is this checkout's own copy (tools/build/ovmf.py), so a boot entry the
 # firmware writes outlives the run. No OVMF on the host is an error, not a
 # quiet BIOS boot. q35, OVMF's own default chipset, where `if=ide` is an
-# AHCI port: PIIX IDE DMA never completes under OVMF (docs/bugs.md).
+# AHCI port: PIIX IDE DMA never completes under OVMF (docs/roadmap/bugs.md).
 OVMF_VARS = $(BUILD)/ovmf_vars.fd
 QEMU_UEFI = $(if $(UEFI),-machine q35 $(or $(shell python3 tools/build/ovmf.py --qemu-args $(OVMF_VARS)),$(error UEFI=1: no OVMF on this host -- `python3 tools/build/ovmf.py` says where it looked)))
 
@@ -3519,7 +3519,7 @@ run: $(RUN_PREREQ)
 #
 # VGA -- WHICH ADAPTER, and therefore WHAT SCREEN SIZE IS REACHABLE.
 #   All three have a modesetting driver now, so `video=<W>x<H>` baked in
-#   with KCMDLINE (docs/boot-flags.md) is honoured whichever you pick:
+#   with KCMDLINE (docs/reference/boot-flags.md) is honoured whichever you pick:
 #   `std` through kernel/drivers/display/bochs.c (the Bochs DISPI
 #   register window, which QEMU's stdvga implements), `vmware` through
 #   vmsvga.c, `virtio` through the virtio-gpu driver. Before bochs

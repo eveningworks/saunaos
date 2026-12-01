@@ -2,7 +2,7 @@
 #define UPDATE_UPD_H
 
 // The System Update engine: one copy, behind /bin/update and the System
-// Update window (docs/update-design.md). A static HTTP server carries a
+// Update window (docs/design/update-design.md). A static HTTP server carries a
 // manifest and the files; this fetches the manifest, compares it with
 // the machine, downloads what differs to `<path>.upd`, verifies each,
 // and then commits -- in place when that is safe, or staged for the
@@ -119,7 +119,7 @@ struct upd_plan {
     int      notes_quiet;         // newer commits that are not the OS's (never shown)
     int      notes_since;         // 1: cut at this machine's build; 0: it was not in the list
 
-    // Optional components (docs/software-design.md). `skipped`: lines of
+    // Optional components (docs/design/software-design.md). `skipped`: lines of
     // the ones removed here, left alone.
     int      comp_skipped;
     int      no_record;           // upd_apply() leaves the record alone (an add, not an update)

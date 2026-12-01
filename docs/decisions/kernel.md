@@ -197,7 +197,7 @@ is what a machine with no reverse map can honestly say; the rmap is
 still deferred, now until page-out is real and a forked shell's pages
 are what it wants to evict (see "fork shares frames..." below).*
 
-See `docs/swap-design.md` for the staged plan this belongs to.
+See `docs/design/swap-design.md` for the staged plan this belongs to.
 
 ## An ANY allocation stops at a DMA32 floor rather than draining it
 
@@ -320,7 +320,7 @@ at init, and no allocator changed size class, hot/cold split, or
 scan strategy in a way this could regress. Replacing the whole
 allocator to solve a fragmentation problem no code in this kernel has
 actually hit yet was judged premature; it's flagged in
-`docs/roadmap.md` as the fix if that ever changes, not built now. See
+`docs/roadmap/roadmap.md` as the fix if that ever changes, not built now. See
 `pmm.h`'s top comment and the commit for build 410 for the
 full writeup, including `pmm_selftest()`'s boot-time verification
 (no consumer exists yet to exercise these functions any other way).
@@ -332,7 +332,7 @@ crashed *scheduled* ring-3 process doesn't halt the kernel, `ring3test`
 kept requiring a reboot anyway -- not because teardown didn't reach it,
 but because it intentionally drops to ring 3 via its own raw `iretq`
 instead of `process_run_ring3()`, so there's nowhere for the kernel to
-recover it *to*. See `process.h` and `docs/roadmap.md`.
+recover it *to*. See `process.h` and `docs/roadmap/roadmap.md`.
 
 `elftest` used to be this file's other example (same raw-`iretq`
 mechanism, via `hello.elf`) until the ELF64-to-`/bin` migration folded
@@ -516,7 +516,7 @@ that could drift out of agreement with it.
 
 See the commit that added it for the full writeup and how
 both directions were verified, `scheduler.c`'s `ROT_KERNEL` comment for
-the design, and `docs/roadmap.md`'s Milestone 41 for what this unblocks.
+the design, and `docs/roadmap/roadmap.md`'s Milestone 41 for what this unblocks.
 
 **An idle kernel's handover is a yield (2026-11-15).** Linux never has
 this problem: its idle task is a class of its own that runs only when
@@ -658,7 +658,7 @@ the compositor may still blit a slot whose frames the kernel has already
 freed, so the slot is remapped to a shared read-only page rather than
 left as a hole. A compositor that holds its own reference does not need
 that, which is the same answer `wl_buffer.release` gives. See
-`docs/winserver-ring3-design.md`'s stage 2.
+`docs/design/winserver-ring3-design.md`'s stage 2.
 
 ## A length that is not page-aligned makes munmap fail SILENTLY
 
@@ -1037,14 +1037,14 @@ then is that this seam is untested design, not proven design.
 Deliberately NOT built in this stage: the shared-memory ring. It is a
 performance item, not a prerequisite -- stage 4 needs the WM to talk
 over *something*, and the syscall path already does. See
-`docs/wm-ring3-design.md`'s "Scope DECIDED" note.
+`docs/design/wm-ring3-design.md`'s "Scope DECIDED" note.
 
 That scoping is still right for the stage it was written about, and it
 does NOT generalise: taking the window server's memory half out of ring 0
 needs a carriage that can carry a payload the 24-byte `struct win_event`
 has no room for, and one that does not make a per-frame present wait for
 the compositor. There the ring is the mechanism, not an optimisation.
-`docs/winserver-ring3-design.md` carries that argument.
+`docs/design/winserver-ring3-design.md` carries that argument.
 
 **HOW IT ACTUALLY ENDED (2026-09-09), which is the part worth keeping.**
 The real second implementation arrived, and it did not plug in here. It
@@ -1228,7 +1228,7 @@ something else.
 The honest consequence is that a client which ignores the request keeps
 its window. Force-closing an unresponsive one needs a "not responding"
 timeout and a way to kill a process, neither of which exists yet -- see
-`docs/roadmap.md`'s Milestone 41. Every real windowing system has the
+`docs/roadmap/roadmap.md`'s Milestone 41. Every real windowing system has the
 same handshake and the same escape hatch; SaunaOS has the handshake so
 far.
 
@@ -1573,7 +1573,7 @@ process independently claimed all of it. Measured after: a CPU-bound
 `spin_test` reads ~50% (the WM's kernel context takes the rest) while
 timer-paced clients read 0%, so the column discriminates. The upgrade,
 if precision is ever wanted, is a TSC delta per switch; it is in
-`docs/roadmap.md` rather than built.
+`docs/roadmap/roadmap.md` rather than built.
 
 **The test lesson is the reusable part.** The obvious assertion --
 billed must not EXCEED elapsed -- does not catch this, and the positive
@@ -2215,7 +2215,7 @@ The kernel-space Calculator is still there on purpose. Keeping both is
 what made the migration verifiable — the two were compared side by
 side, and the shared engine means they cannot disagree about
 arithmetic. Retiring the old one is a separate decision
-(`docs/roadmap.md`, Milestone 41).
+(`docs/roadmap/roadmap.md`, Milestone 41).
 
 ## Ring 3 gets the C names; the kernel keeps `k_`
 
@@ -2454,7 +2454,7 @@ Calculator, Notepad, Terminal (`uterm`) and Shapes are seeded to
 because that is where the first client landed and nobody moved them
 once they stopped being experiments.
 
-`docs/filesystem-layout.md` draws the line clearly -- `/tests` holds
+`docs/reference/filesystem-layout.md` draws the line clearly -- `/tests` holds
 "test/demo binaries, one kernel mechanism each... not things a user of
 the OS wants offered to them" -- and a program offered in the Start
 menu is user-facing by definition. The mechanism tests that remain in
@@ -2540,7 +2540,7 @@ The rule for app code is unchanged: `sys_print()` for output,
 Milestone 2's stack-canary item (the commit that added it)
 turns `-fstack-protector-strong` on for both `CFLAGS` and
 `USERLAND_CFLAGS` (previously explicit `-fno-stack-protector` in both,
-just a "not built yet" placeholder -- see this file's `docs/roadmap.md`
+just a "not built yet" placeholder -- see this file's `docs/roadmap/roadmap.md`
 excerpt for the original reasoning). Two things about the flags chosen
 are worth knowing if this is ever revisited:
 
@@ -3068,7 +3068,7 @@ allocations later, in an unrelated subsystem, or never.
 
 ## The kernel's relocation table is placed after `.data`, and the image that is VERIFIED is not the image that ships
 
-Kernel ASLR (`docs/roadmap.md` M2) needs the kernel to know every
+Kernel ASLR (`docs/roadmap/roadmap.md` M2) needs the kernel to know every
 ABSOLUTE reference in its own image, so it can adjust them if the image
 moves. `tools/gen/genrelocs.py` extracts those from a `ld --emit-relocs`
 link and emits a table the kernel carries; `kernel/arch/x86_64/reloc.c`
@@ -3308,7 +3308,7 @@ bytes, not even local echo, until the IER bit was added.
 an X-macro list `syscall_table.c` expands with each handler and
 `/bin/strace`'s decoder (`userland/libs/base/utrace.c`) expands without it --
 still ONE row per syscall, now readable by both rings, because decoding
-moved to ring 3 (`docs/trace-design.md`). Everything below about one
+moved to ring 3 (`docs/design/trace-design.md`). Everything below about one
 merged row still holds.
 
 `kernel/proc/syscall_table.c` holds one row per syscall number --
@@ -3354,7 +3354,7 @@ the cost of merging is that a row is wider; the cost of not merging was
 paid already.
 
 **Why it is hand-written and not generated.** The plan for this work
-(`docs/roadmap.md`, before it was struck through) called for generating
+(`docs/roadmap/roadmap.md`, before it was struck through) called for generating
 the table from `abi/syscall_abi.h`, following `gen_syms.py` and
 `genrelocs.py`, reasoning that generation preserves the compile-time
 guarantee that a number is defined exactly once. It does not buy that:
@@ -3453,7 +3453,7 @@ it, and `VM_PFNMAP` marks the ones that do not.
 **What this is NOT.** It is not refcounting, and it does not make a
 frame shareable between two owners -- `PAGE_BORROWED` says "somebody
 else frees this", not "count me". Copy-on-write and `MAP_SHARED` need a
-real per-frame refcount in `pmm`, and that is `docs/roadmap.md`'s
+real per-frame refcount in `pmm`, and that is `docs/roadmap/roadmap.md`'s
 demand-paging milestone. This is the narrower fact that had to be true
 first, and was not: an address space must not free what it does not
 own. `tools/tests/sweep/frame_balance.py` is the standing check, and
@@ -3534,7 +3534,7 @@ the kernel heap, the kernel image and any DMA buffer all hold frames no
 page table points at, so a naive sweep reports every one of them.
 Answering it needs each kernel-side owner to declare what it holds,
 which is roughly what a `struct page` array buys a real kernel, and is
-its own project (`docs/roadmap.md`). Claiming a "leak detector" that
+its own project (`docs/roadmap/roadmap.md`). Claiming a "leak detector" that
 only worked in one direction would be worse than naming the one it
 does.
 
@@ -3556,7 +3556,7 @@ that prints a report.
 
 ## init idles with SYS_SLEEP, and the alternatives were both worse
 
-Stage 1 of `docs/init-design.md` gives SaunaOS an init at pid 1 whose job
+Stage 1 of `docs/design/init-design.md` gives SaunaOS an init at pid 1 whose job
 is to reap orphans. The plan said it "reaps orphans in a `waitpid(-1)`
 loop and otherwise sleeps", and building it found that *there was no
 otherwise*: nothing in this ABI could sleep.
@@ -3757,7 +3757,7 @@ bitmap allocator with no buddy system, which fragmentation can refuse,
 silently and by design (a refusal is a normal protocol outcome,
 indistinguishable from a client declining). Raising the caps before
 buffers are non-contiguous would convert a hard limit into an
-intermittent silent failure, which is worse. See `docs/roadmap.md`.
+intermittent silent failure, which is worse. See `docs/roadmap/roadmap.md`.
 
 ## malloc is the KERNEL's allocator compiled twice, not a second one
 
@@ -4302,7 +4302,7 @@ per-thread later without the kernel knowing.
 
 So `libsys` holds the global (`userland/libs/rt/sys.c`). It is a plain `int`
 today and it is the one thing here with a known expiry -- when TLS lands
-(`docs/roadmap.md`) that declaration moves and nothing else does.
+(`docs/roadmap/roadmap.md`) that declaration moves and nothing else does.
 
 **Why Linux's actual numbers.** `EPERM` 1, `ENOENT` 2, `EBADF` 9. A
 private numbering would have to be learned by anyone reading this
@@ -4346,7 +4346,7 @@ so converting them piecemeal would have made `if (!sys_unlink(p))`
 callers read failures as SUCCESS -- silently, everywhere, at once. So
 they were skipped by the original conversion and flipped later as one
 atomic change: kernel handlers, the libsys wrappers, and every ring-3
-caller together (docs/errno-design.md's leftover section records what
+caller together (docs/design/errno-design.md's leftover section records what
 the flip found, including tolibc wrappers that had been quietly
 POSIX-inverted). This is the same rule the plan set for itself: alter
 only what a syscall REPORTS, never what it does.
@@ -4534,7 +4534,7 @@ to civil time at the boundary.
 ## Three words for system state: fact, setting, tunable
 
 Fixed as project vocabulary on 2026-08-19, while designing the query
-registry. Defined once in `docs/settings-and-queries.md`'s "The
+registry. Defined once in `docs/reference/settings-and-queries.md`'s "The
 vocabulary"; this entry is why those three and not others.
 
 **The problem a name solves here is telling apart things that look
@@ -4579,7 +4579,7 @@ the command's verbs per row, which is a registry wearing two shapes.
 
 ## Kernel state is a QUERY SYSCALL, not a `/proc`
 
-Built 2026-08-19 as stage 0 of `docs/query-design.md`, which has the
+Built 2026-08-19 as stage 0 of `docs/design/query-design.md`, which has the
 full staging. This entry is the decision.
 
 `/proc` is the obvious answer and is wrong here for three reasons that
@@ -4737,7 +4737,7 @@ ordinary run.
 
 The recurring proposal is to replace `vfs.c`'s
 `scheduler_preempt_disable()`/`_enable()` pair with a real mutex, so the
-machine keeps running during disk I/O. `docs/roadmap.md` carries it as
+machine keeps running during disk I/O. `docs/roadmap/roadmap.md` carries it as
 an item. It does not work, and the reason is worth writing down because
 the argument for it is superficially very strong.
 
@@ -4890,7 +4890,7 @@ the panic line.
 ## `lseek` made an fd's position mean something writes had been ignoring
 
 `SYS_LSEEK`, `SYS_FSTAT` and `SYS_O_APPEND` landed together as Stage 0
-of `docs/libc-design.md`, and adding the first one forced a change to
+of `docs/design/libc-design.md`, and adding the first one forced a change to
 the second-oldest assumption in the fd table.
 
 **A write to a file fd used to append unconditionally.** `struct
@@ -5133,7 +5133,7 @@ the discipline, the driver just produces keystrokes, and the payoff was
 the one this entry predicted: a Terminal window gets the SAME `Ctrl-C`
 rather than a second answer to the same question -- disabling
 `signal_char()` reddens the checks for both, and `Ctrl-Z` was later
-added to that one function and worked in a window with no further work. `docs/tty-design.md` has the whole staging;
+added to that one function and worked in a window with no further work. `docs/design/tty-design.md` has the whole staging;
 this entry is kept because the ORDER was the decision, and it was
 right.
 
@@ -5165,7 +5165,7 @@ has to come back to that pipe, so a real state has to remember which
 state it displaced and what channel that state was waiting on — and
 then `SIGCONT` has to put it back, correctly, into a state the test
 suite cannot reach. It cannot be reached because this kernel has no
-interruptible syscalls (`docs/roadmap.md`): there is no way to wake a
+interruptible syscalls (`docs/roadmap/roadmap.md`): there is no way to wake a
 blocked process in order to stop it, which is exactly the mechanism
 Linux's state transition exists to serve. Building the bookkeeping for a
 transition nothing can exercise is how a subtle bug gets a permanent
@@ -5922,7 +5922,7 @@ log — it resolved to a `/bin` lookup, found nothing, and failed.
 a sequence number so a reader can tell that records aged out. FreeBSD
 exposes the same ring through the `kern.msgbuf` **sysctl** — its general
 introspection registry — instead. The second shape is the one that ports
-here. There is no mount table, and `docs/query-design.md` is explicit
+here. There is no mount table, and `docs/design/query-design.md` is explicit
 that `SYS_QUERY` is deliberately not `/proc`; a device node would need
 infrastructure that does not exist in order to buy nothing the registry
 does not already give. `api/query.h`'s opening argument applies directly:
@@ -6163,7 +6163,7 @@ The second gate was also forced. init writing one ~120-byte file at
 0.8 s WEDGED THE COMPOSITOR -- it presented nothing at all, cursor
 included, while `ps` still showed the desktop ready and accruing CPU
 (3 runs in 3; a write at 1.5 s is harmless). That is a compositor bug
-and it is filed with its measurement in `docs/bugs.md`; deferring past
+and it is filed with its measurement in `docs/roadmap/bugs.md`; deferring past
 the startup is not a fix for it, and the entry says so. What made the
 deferral the right call anyway is that it is what the file MEANS: the
 same gate covers a desktop restarted with `service start`, which lands
@@ -6172,7 +6172,7 @@ in the same window.
 **Both live in `/tmp` because that is the only runtime directory here.**
 On a real system they would be under `/run`, whose one relevant property
 -- it is a tmpfs, so it is empty at boot -- `/tmp` does not have
-(`docs/filesystem-layout.md` says it is not emptied). So init deletes
+(`docs/reference/filesystem-layout.md` says it is not emptied). So init deletes
 the control file at startup: a request left behind by a machine that
 lost power is not a request, and obeying it would be a service stopping
 itself on the next boot for no visible reason.
@@ -6223,7 +6223,7 @@ check -- but it asserted `1 in ps`, and a zombie passes that.
 ## mmap is a fixed region list, its files are remembered by path, and MAP_FIXED refuses overlap
 
 `SYS_MMAP` (`kernel/mm/mmap.c`, 2026-08-28) is Stage 0 of
-`docs/dynlink-design.md`, built the way it is for four reasons a future
+`docs/design/dynlink-design.md`, built the way it is for four reasons a future
 session will want re-litigated.
 
 **The metadata is a fixed 16-slot array embedded in `struct sched_mm`,
@@ -6385,7 +6385,7 @@ will want to re-argue:
   this and every file read, but it needs a per-frame MAP COUNT (so a
   frame is freed when its last mapping goes) and EVICTION under
   pressure; the maintainer deferred a file page cache on 2026-10-17
-  (`docs/pagecache-design.md`). This cache instead never frees a frame
+  (`docs/design/pagecache-design.md`). This cache instead never frees a frame
   it has lent: honest only because its contents are bounded by the
   system image. The price, measured: text of a program that has EXITED
   stays resident until reboot -- about 200 KiB on an idle desktop,
@@ -6404,7 +6404,7 @@ will want to re-argue:
   page read while a write ran is refused rather than cached. Not
   covered: a HARD LINK from outside the policy to a file inside it
   (`ln /bin/x ~/x`, then a write to `~/x`), and a raw block write; the
-  first is a limitation recorded in `docs/roadmap.md`.
+  first is a limitation recorded in `docs/roadmap/roadmap.md`.
 - **A LOADED PAGE IS KEYED BY (path, segment, address), NOT BY FILE
   OFFSET.** Linux maps file pages, which needs a segment's offset and
   address congruent modulo the page size; the static `-n` binaries here
@@ -6437,7 +6437,7 @@ that already works -- `SYS_CLOSE` and process-exit cleanup have handled
 socket fds for free since the scaffolding landed, because neither ever
 looked at file-specific state.
 
-**RE-ARGUED 2026-10-07 in `docs/netstack-design.md`**: the channel, the
+**RE-ARGUED 2026-10-07 in `docs/design/netstack-design.md`**: the channel, the
 shared memory and the wakeword this paragraph found missing exist now,
 and what is left of the objection is what a socket's fd becomes.
 
@@ -6997,7 +6997,7 @@ and no measurement taken at one instant can find it.
 
 **What shipped is therefore the first version: disable everything and
 leave it masked.** That laptop then takes two presses to start
-(`docs/bugs.md`), and this entry used to blame the masked GPEs for it,
+(`docs/roadmap/bugs.md`), and this entry used to blame the masked GPEs for it,
 calling `_PRW` load-bearing. **Measured on 2026-10-09, that was wrong.**
 The machine's power button is the fixed PM1 button (FADT `PWR_BUTTON=0`,
 no `PNP0C0C` device in the DSDT), so no GPE mask can reach it. All 17 of
@@ -7102,7 +7102,7 @@ firmware booted in legacy mode AND has an embedded controller (an ECDT,
 or a PNP0C09 device) stays in legacy mode and has no power button**;
 `acpimode=boot` overrides it. QEMU has no EC and keeps the button. The
 real fix is running the EC's methods and `_PTS`, which is an AML
-interpreter: `docs/aml-design.md`.
+interpreter: `docs/design/aml-design.md`.
 
 **A press before init has its handler is dropped**: init cannot die of
 an unhandled signal (`do_default_action()`), so the kernel's SIGPWR is
@@ -7113,7 +7113,7 @@ power itself off.
 ## AML is run by a vendored uACPI, not ACPICA and not our own
 
 **Scheduled 2026-11-10, reversing "ACPI stops at the tables" below and
-`docs/aml-design.md`'s "stage 4 NOT SCHEDULED".** The power button needs
+`docs/design/aml-design.md`'s "stage 4 NOT SCHEDULED".** The power button needs
 ACPI mode, and the ASUS measured that a session in ACPI mode costs a
 second press at the next start unless the firmware's Methods run -- its
 embedded controller's `_Qxx` and `_PTS`. Battery, lid and thermal are
@@ -7134,11 +7134,11 @@ carry.
 **What it costs.** The first third-party code in the kernel, parsing
 AND RUNNING firmware in ring 0 (as Linux does), under userland's
 never-edited-upstream rule. Staged behind `acpi=uacpi` until the ASUS
-starts on one press with its button armed: `docs/aml-design.md`, stage 4.
+starts on one press with its button armed: `docs/design/aml-design.md`, stage 4.
 
 ## uACPI comes up in a kernel thread after the scheduler, not in `acpi_init()`
 
-**Decided 2026-11-28 (stage 4a, `docs/aml-design.md`).** The obvious
+**Decided 2026-11-28 (stage 4a, `docs/design/aml-design.md`).** The obvious
 place for an AML interpreter is beside the tables, in `acpi_init()`.
 That runs before the frame allocator and the heap, in the kernel
 context, which can park on nothing -- while uACPI allocates on every
@@ -7220,7 +7220,7 @@ uses it only around multi-byte accesses, and nothing here has needed it).
 
 ## The battery's critical shutdown is the kernel's, the lid's action the compositor's
 
-*2026-11-28, uACPI stage 4e (`docs/aml-design.md`).*
+*2026-11-28, uACPI stage 4e (`docs/design/aml-design.md`).*
 
 On Linux neither is the kernel's: `battery.c` and `button.c` publish
 facts (a `power_supply`, an `SW_LID` input switch), and UPower's
@@ -7258,7 +7258,7 @@ again at each reading instead (every 10 s for the first minute), as a
 
 ## A thermal zone is read on a timer, its passive cooling caps at base with turbo off, and the runtime GPEs run
 
-*2026-11-28, uACPI's thermal zones and `_PRW` (`docs/aml-design.md`, 4e).*
+*2026-11-28, uACPI's thermal zones and `_PRW` (`docs/design/aml-design.md`, 4e).*
 
 **Read on a timer, not on demand.** Linux evaluates `_TMP` on every read
 of `/sys/class/thermal/thermal_zoneN/temp`. Here a reader copies a
@@ -7347,7 +7347,7 @@ SET needs is a walk.
 
 The decision now is that SaunaOS gets a NAMESPACE WALK -- declarations
 parsed, every Method body skipped by its PkgLength, nothing executed --
-and still no interpreter. `docs/aml-design.md` stages it and carries the
+and still no interpreter. `docs/design/aml-design.md` stages it and carries the
 honest case against, including the part that has not changed: the
 things a person actually wants from ACPI on a laptop are all Methods,
 so a walk lands one wake set and stops at the same wall one level
@@ -7390,7 +7390,7 @@ why `tools/tests/sweep/poweroff_test.py` asserts on those lines rather than on t
 machine stopping.
 
 **The MADT is here for a different reason** -- it is
-`docs/smp-design.md`'s Stage 1, which wanted the table walk anyway.
+`docs/design/smp-design.md`'s Stage 1, which wanted the table walk anyway.
 Parsing it alongside the FADT costs one file and makes `lscpu` able to
 count cores at all, which CPUID cannot do. Nothing is started on them,
 and the list says `online: no` for every entry so that it reads as a
@@ -7427,7 +7427,7 @@ and leaves the range partly cached -- slow, never wrong -- rather than
 retyping whole pages, which was the bug.
 
 What the measurement then said about the blitter that prompted it is
-under "Intel blitter acceleration" in `docs/roadmap-details.md`.
+under "Intel blitter acceleration" in `docs/roadmap/roadmap-details.md`.
 
 
 ## A service's stdout goes to a second log ring, addressed by sequence, and a spawn names it with a sentinel
@@ -7802,7 +7802,7 @@ same shape as `clocksource`, `display_driver` and `block_device`.
 **Why a registry for two devices**, when this project's usual bar is a
 second real caller rather than a plausible one. There are two real
 implementations today, so the bar is met -- but the argument that
-decided it is stage 3 of `docs/smp-design.md`. A per-core timer means
+decided it is stage 3 of `docs/design/smp-design.md`. A per-core timer means
 one clockevent instance per core, and the thing an application processor
 needs at bringup is exactly "give me the tick device and let me start
 it". An `if (lapic_present())` in `idt_init()` would have had to become
@@ -7903,7 +7903,7 @@ one that filled it.
 
 ## The compositor opens a client's buffer by name, and the client is what grants it
 
-Stage 5b of `docs/winserver-ring3-design.md`. A window's pixels were the
+Stage 5b of `docs/design/winserver-ring3-design.md`. A window's pixels were the
 client's own shm object already (5a), but the KERNEL still mapped them
 into the compositor at an address it carved per (pid, window) --
 `comp_map()`, `WIN_REQ_MAP_WINDOW`, and the machinery that had grown
@@ -8102,7 +8102,7 @@ that starts afterwards. Either side alone is a half-closed race.
 **What this buys and what it does not.** It makes the buffer's
 manipulation atomic with respect to the scheduler, which is the whole
 hazard on one core. It is NOT a lock and will not survive SMP:
-`docs/smp-design.md`'s big-kernel-lock stage is where this becomes a
+`docs/design/smp-design.md`'s big-kernel-lock stage is where this becomes a
 real lock, and the guard is one of the places that has to be revisited
 then. It is also not the filesystem's guard — `FS_OP()` protects the
 backend's module-level scratch across a whole call; this protects one
@@ -8159,7 +8159,7 @@ two tokenisers would be two places to disagree about what a space is.
 
 ## fork shares frames through a refcount in `pmm`, and a shared frame is never swapped
 
-Asked and answered 2026-09-11, when `fork()` was built (`docs/fork-design.md`).
+Asked and answered 2026-09-11, when `fork()` was built (`docs/design/fork-design.md`).
 The obvious way to fork is to copy every page; the way every real
 system does it is copy-on-write, which needs to know how many address
 spaces reference a frame. Linux keeps that count in `struct page` and a
@@ -8211,7 +8211,7 @@ parked thread of the group has as its `wait_chan`. It is a list rather
 than a rule because the scheduler is the only thing that knows where its
 waiters are parked, and vmm should not learn. The cost is one extra
 page copy per parked waiter at fork time -- and the one hazard left is
-documented in `docs/fork-design.md`: until the child un-shares such a
+documented in `docs/design/fork-design.md`: until the child un-shares such a
 page, a wait in the child joins the parent's waiters, which is a
 spurious wakeup and not a lost one.
 
@@ -8314,7 +8314,7 @@ and on a hobby OS with a seeded image that is a `make clean-disk` away.
 
 ## The syscall stall histogram times with `rdtsc`, not with the clocksource
 
-The interruptible-syscall work in `docs/roadmap.md` needs a number for
+The interruptible-syscall work in `docs/roadmap/roadmap.md` needs a number for
 "the desktop feels slow under disk I/O". The compositor already reports
 the EFFECT (`gui latency`'s `wake` overshoot); what was missing was the
 attribution -- which syscall spent the time -- and the obvious way to
@@ -8745,7 +8745,7 @@ it properly.
 interrupt cannot land, every one of those loops is infinite. That is
 not hypothetical: it hung the machine when an xHCI recovery path called
 `xhci_power_ports()` -- whose spin was the naive kind -- from a syscall
-(docs/bugs.md). The failure has no symptom other than the machine
+(docs/roadmap/bugs.md). The failure has no symptom other than the machine
 stopping, which is the worst shape a wait can have.
 
 `clocksource_delay_ms()` is the one implementation now, and it is
@@ -8936,7 +8936,7 @@ stuttered, and the fixed one was clean at both speeds.
 
 `ata.c`'s DMA and cache-flush waits park the caller on IRQ14 instead of
 polling with interrupts off (2026-09-23), which is stage 2 of
-`docs/blocking-design.md`. The obvious version -- swap the poll for
+`docs/design/blocking-design.md`. The obvious version -- swap the poll for
 `scheduler_block_kernel()` and stop -- made the compositor WORSE:
 0.6-1.7 s frames under a disk benchmark, against 5-22 ms before. Each
 of these is why it now pays, and each is the obvious thing done
@@ -8974,7 +8974,7 @@ where the time was.
 What it did NOT fix is the convoy behind one global lock: a caller of
 the filesystem still waits one holder operation per call, which is why
 the compositor's config reads came off its frame path (next entry) and
-why `docs/fslock-design.md` exists.
+why `docs/design/fslock-design.md` exists.
 
 ## Within a level, whoever has run least runs next
 
@@ -9157,7 +9157,7 @@ fallback ten times finer. Two findings came with it:
   halted until the next tick. An idle kernel with a process ready now
   hands over at once (`clockevent_idle_halt()`). The periodic path still
   cannot -- nothing interrupts the halt early -- which is in
-  `docs/bugs.md`.
+  `docs/roadmap/bugs.md`.
 - **Under KVM without `+invtsc` idle host CPU rose (2.5% to ~4.5%)**,
   and the periodic 100 Hz build shows the same, so it is the CLOCK: the
   PM timer is an I/O port, and every read of it is a VM exit where the
@@ -9224,7 +9224,7 @@ are kernel log now, so `DebugConsole` reads the log socket on a thread
 into the buffer `logs()`/`events()` have always read -- the tools did
 not change.
 
-**And the console is opt-in** (`debugcon`, docs/boot-flags.md). It is an
+**And the console is opt-in** (`debugcon`, docs/reference/boot-flags.md). It is an
 unauthenticated root shell on a serial port. Linux listens on a serial
 line only when configured to (`kgdboc=`, a getty) and Windows' Special
 Administration Console only after `bcdedit /ems on`. `make iso` bakes
@@ -9311,7 +9311,7 @@ part that does not scale: every kind still has to be named in one
 central header, so a driver cannot define a stream in its own file.
 Linux's `f_op` and NT's `DriverObject->MajorFunction` both put the
 dispatch table's ADDRESS on the object for exactly this reason -- a
-`/dev` node or a driver-as-a-process (`docs/umdf-design.md`) supplies its
+`/dev` node or a driver-as-a-process (`docs/design/umdf-design.md`) supplies its
 ops without touching the descriptor layer. "Which kind is this" is then
 asked by identity, `f->ops == &pipe_write_fd_ops`, which is what Linux's
 `get_pipe_info()` does with `f_op == &pipefifo_fops`.
@@ -9558,7 +9558,7 @@ macOS names its crash frames on the machine; Linux's coredumpctl
 unwinds with elfutils; Windows' Reliability Monitor shows a module and
 an offset and leaves the rest to WinDbg. SaunaOS's executables carried no
 unwind tables then (`.eh_frame` was in the libraries only; every program
-carries libc's since `docs/cc-design.md` stage 2, 2026-11-08 -- the
+carries libc's since `docs/design/cc-design.md` stage 2, 2026-11-08 -- the
 rest of the tree's C still compiles without -- so a CFI unwind would
 reach libc frames only; not done) and no frame
 pointers, so the frames come from SCANNING the saved stack -- Google
@@ -9928,7 +9928,7 @@ stack.
   scheduler already sets per process; the user RSP waits in a scratch
   word for two instructions. Both live in the core's `struct cpu`,
   reached through `swapgs` and GS.base since SMP stage 3 (2026-11-19,
-  `docs/smp-design.md`) -- Linux's shape.
+  `docs/design/smp-design.md`) -- Linux's shape.
 - **FMASK clears IF, TF, DF, AC and NT.** IF keeps the `0xEE` gate's
   rule -- IF clear for the whole call -- so the two entries cannot
   differ in what may preempt a call. **Only NMI moves to an IST stack**:
@@ -10554,7 +10554,7 @@ the "explicit, demonstrative" form of `run`.
 1024 bytes (`SPAWN_ARGS_MAX`), and every buffer on the way -- libsys's
 flattening, the syscall's copy, the kernel's split of the string form --
 was that size, with the strings laid into the ONE top stack page. A
-native toolchain found it within minutes (`docs/cc-design.md`, stage 5):
+native toolchain found it within minutes (`docs/design/cc-design.md`, stage 5):
 a `cc` or link line, or make's `sh -c` recipe, past 1 KiB failed to start
 and said nothing. The cap is 256 KiB now, and nothing is that size: the
 kernel allocates what the call carried, maps as many top stack pages as
@@ -10639,7 +10639,7 @@ not a node.
 
 ## The kernel switches virtual terminals, ahead of the compositor
 
-Picked 2026-11-11, built 2026-11-13 (`docs/tty-design.md`, "The virtual
+Picked 2026-11-11, built 2026-11-13 (`docs/design/tty-design.md`, "The virtual
 terminals"). On Linux under Wayland the COMPOSITOR recognises
 Ctrl+Alt+Fn -- it holds the keyboard through logind -- and asks for the
 switch (`VT_ACTIVATE`); logind then revokes its DRM master and input
@@ -10671,7 +10671,7 @@ makes safe.
 
 ## W^X for every mapping, and executable memory a program wrote needs `prot_exec`
 
-Picked 2026-11-15, as stage 0 of `docs/w16-jit-design.md`: w16's JIT needs
+Picked 2026-11-15, as stage 0 of `docs/design/w16-jit-design.md`: w16's JIT needs
 executable memory in a sandboxed process, and `SYS_MMAP` (2026-08-28) had
 taken `PROT_WRITE | PROT_EXEC` on an anonymous mapping since it landed --
 W^X held for ELF segments and the kernel image, not for anonymous memory.
@@ -10865,14 +10865,14 @@ hard reset follows after half a second if the machine is
 still up. On the ASUS the 2026-11-15 run lost the record, but reading
 that as the boot path overwriting the range was wrong: 32 MiB survives a
 restart there, and two deliberate panics were kept on 2026-11-21
-(`docs/roadmap-details.md`, "THE ASUS KEEPS IT"); that run's leading
+(`docs/roadmap/roadmap-details.md`, "THE ASUS KEEPS IT"); that run's leading
 suspect is the TCO watchdog's hard reset landing at the same 20 s as the
 soft lockup. The warm reset stays the default because it costs nothing
 where it does not help and is what keeps RAM where nothing overwrites it.
 
 ## The other cores start at every boot, one at a time, and park until the scheduler can use them
 
-SMP stage 3 (2026-11-19, `docs/smp-design.md`): every core the MADT
+SMP stage 3 (2026-11-19, `docs/design/smp-design.md`): every core the MADT
 marks enabled is started with INIT-SIPI-SIPI through a trampoline below
 1 MiB, given its own GDT, TSS and stacks in a `struct cpu`, made to
 replay the BSP's CR0, CR4, EFER, SYSCALL MSRs, PAT and MTRRs, and
@@ -10901,7 +10901,7 @@ is always 0 here (`docs/conventions/kernel.md`).
 **The kernel debugger's NMI roundup waits for stage 5.** A parked core
 executes nothing while the debugger clears CR0.WP and writes a
 breakpoint, so stopping it buys nothing yet; it lands with the stage
-that runs code there (`docs/kdebug-design.md`).
+that runs code there (`docs/design/kdebug-design.md`).
 
 **The memory types are copied once, at bring-up.** A write-combining
 change after that reached the BSP alone -- harmless while the others
@@ -10909,7 +10909,7 @@ touch no memory; stage 4 replays it on every core through the call IPI.
 
 ## The kernel lock belongs to a core, and its depth travels with the context
 
-SMP stage 4 (2026-11-19, `docs/smp-design.md`): one big kernel lock
+SMP stage 4 (2026-11-19, `docs/design/smp-design.md`): one big kernel lock
 (`kernel/proc/bkl.c`) taken on every entry, a ticket spinlock under it,
 and a call IPI to hand a parked core work.
 
@@ -11092,7 +11092,7 @@ moment halts rather than racing it to the store.
 
 ## The kernel event trace writes per-core rings with no lock, and is read over a query after the fact
 
-Picked 2026-11-21 (`docs/trace-design.md`, "The kernel event ring";
+Picked 2026-11-21 (`docs/design/trace-design.md`, "The kernel event ring";
 `kernel/proc/ktrace.c`).
 
 **A ring PER CORE, not one shared buffer.** FreeBSD's KTR is one
@@ -11129,7 +11129,7 @@ left on the roadmap.
 
 ## Syscalls skip the kernel lock by a flag on their row, and the clock is a latched page every process shares
 
-Picked 2026-11-21 (`docs/smp-design.md`, stage 7; `kernel/proc/syscall.c`'s
+Picked 2026-11-21 (`docs/design/smp-design.md`, stage 7; `kernel/proc/syscall.c`'s
 `syscall_try_lockless()`, `abi/clock_abi.h`).
 
 **A flag on the row, not the lock pushed down into every handler.**
@@ -11177,7 +11177,7 @@ would fault, where the ask gets `-ENOSYS` and falls back to the syscall.
 
 ## The run queue has one lock beside the kernel lock, and a lock-free switch enters only a context that holds none of it
 
-Picked 2026-11-21 (`docs/smp-design.md`, stage 7;
+Picked 2026-11-21 (`docs/design/smp-design.md`, stage 7;
 `kernel/proc/scheduler.c`'s `sched_lock()` and
 `scheduler_ap_event_lockless()`).
 
@@ -11228,7 +11228,7 @@ walks the tables it changed.
 
 ## The descriptor tables each have a lock beside one pool lock, and a lock-free `lseek` moves the position without taking its mutex
 
-Picked 2026-11-22 (`docs/smp-design.md`, stage 7;
+Picked 2026-11-22 (`docs/design/smp-design.md`, stage 7;
 `kernel/proc/syscall_fd.c`, `fd_seek_lockless()`).
 
 **A lock per descriptor table, not one for all of them.** Linux's
@@ -11265,7 +11265,7 @@ function keeps the two paths' answers from drifting.
 
 ## A pipe is read and written without the kernel lock, and a lock-free park takes that lock first when the context it switches into holds it
 
-Picked 2026-11-22 (`docs/smp-design.md`, stage 7; `kernel/proc/pipe.c`,
+Picked 2026-11-22 (`docs/design/smp-design.md`, stage 7; `kernel/proc/pipe.c`,
 `kernel/proc/syscall_fd.c`'s `rw_lockless()`,
 `scheduler_block_current_lockless()`).
 
@@ -11312,7 +11312,7 @@ alone, as Linux defers a final `fput()` out of atomic context.
 
 ## A ramfs file's read and write trylock every sleeping lock and decline when one is busy, and the mount table is read inside a sequence count
 
-Picked 2026-11-22 (`docs/smp-design.md`, stage 7; `kernel/fs/fs_syscalls.c`'s
+Picked 2026-11-22 (`docs/design/smp-design.md`, stage 7; `kernel/fs/fs_syscalls.c`'s
 `file_fd_read_lockless()`/`file_fd_write_lockless()`, `kernel/fs/vfs.c`'s
 `fs_read_range_lockless()`/`fs_write_range_lockless()`,
 `mount_resolve_lockless()`).
@@ -11362,7 +11362,7 @@ release.
 
 ## A disk file's cached read takes its mount's lock shared and reads only from memory, declining on a miss
 
-Picked 2026-11-30 (`docs/smp-design.md`, stage 7; `kernel/fs/vfs.c`'s
+Picked 2026-11-30 (`docs/design/smp-design.md`, stage 7; `kernel/fs/vfs.c`'s
 `read_nowait()`, `kernel/fs/mount.c`'s `mount_read_trylock()`,
 `kernel/fs/tfs3.c`'s `tfs3_read_range_nowait()`, `fs_ops.read_range_nowait`).
 
@@ -11494,7 +11494,7 @@ answer for the person.
 
 ## File permissions are asked at the syscall boundary, and `/etc` stays the desktop's behind a sticky group bit until stage D
 
-Picked 2026-11-24 (`docs/users-design.md`, stage C; `kernel/fs/fsperm.c`,
+Picked 2026-11-24 (`docs/design/users-design.md`, stage C; `kernel/fs/fsperm.c`,
 `kernel/fs/fs_syscalls.c`'s `resolve_user_path()`, `data/etc/owners.conf`).
 
 **The check is a parameter of `resolve_user_path()`, not a call inside
@@ -11538,7 +11538,7 @@ the settings (the person's in `~/.config`), D3b1 routed the machine's
 through privd, and D3b2a moved or routed every file the desktop still
 wrote there -- the person's things into their home, the seat's through a
 privd action granted without a prompt, the machine's asked of an
-administrator (`docs/users-design.md`, D3b2a).
+administrator (`docs/design/users-design.md`, D3b2a).
 
 **Who owns what is a data file both the image seeder and the boot read**
 (`/etc/owners.conf`, systemd-tmpfiles' `z`/`Z` in shape) rather than a

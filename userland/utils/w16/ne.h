@@ -1,5 +1,5 @@
 // ne.h -- the NE ("new executable") format of Windows 3.x programs and
-// libraries, read for w16 (docs/w16-design.md). PARSES UNTRUSTED INPUT:
+// libraries, read for w16 (docs/design/w16-design.md). PARSES UNTRUSTED INPUT:
 // every offset is checked against the image before it is read, and a
 // malformed file is REJECTED with a reason, never guessed at. Nothing
 // here allocates; the caller owns the image and the struct.

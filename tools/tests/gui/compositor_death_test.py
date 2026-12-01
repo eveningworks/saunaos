@@ -123,7 +123,7 @@ TOYWM_SVC = "/etc/services.d/toywm"
 def unsupervise(dbg):
     """Take the desktop out of init's hands, so it can be killed and STAY dead.
 
-    Since init started supervising the desktop (docs/init-design.md stage
+    Since init started supervising the desktop (docs/design/init-design.md stage
     2) killing it is no longer the end of it: init restarts it with a
     ZERO backoff, because a desktop that had been up for more than two
     seconds is a restart rather than a crash loop. Every check below

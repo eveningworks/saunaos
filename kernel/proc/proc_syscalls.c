@@ -503,7 +503,7 @@ int sys_kill(struct syscall_ctx *c) {
                     signal_name(sig), scheduler_current_pid());
     }
     // 0 success / -ESRCH: converted with every caller in one commit
-    // (docs/errno-design.md's leftover bucket). ESRCH covers both an
+    // (docs/design/errno-design.md's leftover bucket). ESRCH covers both an
     // absent pid and an empty group, which is POSIX's answer too.
     c->regs[14] = reached ? 0 : (uint64_t)(int64_t)-ESRCH;
     return 0;

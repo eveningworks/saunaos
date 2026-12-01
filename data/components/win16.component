@@ -1,4 +1,4 @@
-# The optional component Windows 3.x support (docs/software-design.md): w16,
+# The optional component Windows 3.x support (docs/design/software-design.md): w16,
 # its Help broker, the Retro Launcher and the Windows installer.
 Name=Windows 3.x support
 Summary=w16, the Retro Launcher and the Windows installer

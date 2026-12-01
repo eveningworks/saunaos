@@ -229,7 +229,7 @@ void cmd_help(const char *args) {
 
 
 
-// Milestone 25 (docs/roadmap.md): "the simplest possible output" -- a
+// Milestone 25 (docs/roadmap/roadmap.md): "the simplest possible output" -- a
 // fixed tone, not a freq/duration-adjustable command, by explicit
 // request. 800Hz/200ms is just an audible, unremarkable beep, no
 // particular significance to the exact numbers.
@@ -427,7 +427,7 @@ void cmd_fsck(const char *args) {
 }
 
 // Real (non-sparse) multi-GB write/read/verify stress test over
-// fs_write_range()/fs_read_range() -- built to answer docs/roadmap.md's
+// fs_write_range()/fs_read_range() -- built to answer docs/roadmap/roadmap.md's
 // long-standing "full end-to-end multi-GB write/read pass hasn't been
 // run yet" item. TFS2's selftest (removed with the backend, ran on every
 // disk-backed boot) already proves triple-indirect *addressing* --
@@ -639,7 +639,7 @@ void cmd_stress(const char *args) {
 }
 
 // Proves ata_dma_nonblocking_selftest() (Phase 1 of the async-I/O
-// roadmap item -- see docs/roadmap.md and kernel/drivers/ata.c) from
+// roadmap item -- see docs/roadmap/roadmap.md and kernel/drivers/ata.c) from
 // the shell: read-only, so it's always safe to run, and reports how
 // many dma_transfer_poll() calls the non-blocking read needed to
 // complete, not just pass/fail. Defaults to LBA 0 (the very first

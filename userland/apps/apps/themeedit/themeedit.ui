@@ -1,6 +1,6 @@
 // The Theme Editor (themeedit.c): the roles on the left, the preview in
 // the middle, and on the right an inspector for the selected row -- one
-// of three pages in a stack. The language: docs/ui-files-design.md. Read
+// of three pages in a stack. The language: docs/design/ui-files-design.md. Read
 // when the program starts; edit /usr/share/ui/themeedit.ui and reopen it.
 //
 // #roles and #contrast are drawn by the app, and sized by it from its own

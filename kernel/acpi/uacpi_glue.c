@@ -1,5 +1,5 @@
 // uACPI's kernel API (uacpi/kernel_api.h), implemented on SaunaOS's
-// primitives -- the table in docs/aml-design.md, stage 4, is the map.
+// primitives -- the table in docs/design/aml-design.md, stage 4, is the map.
 //
 // WHERE THIS RUNS. In kacpid (uacpi_boot.c), a kernel thread: it may
 // park, but it runs with interrupts off, so it is never preempted. And

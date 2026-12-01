@@ -1,7 +1,7 @@
 // Minesweeper's menu. The level rows' accel is a reminder of the board, not a key.
 // Read when the program starts -- edit this on the disk (/usr/share/ui/mines.ui)
 // and reopen it. Which rows are ticked or greyed is the program's, asked
-// each time a menu draws; the language is docs/ui-files-design.md.
+// each time a menu draws; the language is docs/design/ui-files-design.md.
 
 menu #bar {
     menu "Game" {

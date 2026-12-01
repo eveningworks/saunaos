@@ -3,7 +3,7 @@
 
 WHAT IT CHECKS (tools/lib/components.py does the work, shared with the
 seed step that stages them and the update server that tags the manifest
-with them -- docs/software-design.md):
+with them -- docs/design/software-design.md):
 
   1. Every <id>.component has Name, Summary, Category, License and
      Paths, no unknown key, and no Size=/Files= (the seed step writes

@@ -7,7 +7,7 @@
 ONE TREE, TWO USES. `build/sysroot/usr/{include,lib}` is what the Makefile's
 seed step copies to the disk's `/usr/include` and `/usr/lib`, AND what the
 host's `x86_64-saunaos-gcc` is configured with as its sysroot
-(docs/cc-design.md, stages 0 and 1). A program cross-built on the host and one
+(docs/design/cc-design.md, stages 0 and 1). A program cross-built on the host and one
 compiled on the machine see the same bytes.
 
 THE INCLUDE ORDER IS THE TREE'S, AND IT IS LOAD-BEARING. The build compiles
@@ -30,7 +30,7 @@ list: it is the compiler's own `-M` closure over the headers above, so a new
 #include in a libc header ships its target with no edit here, and a kernel
 header nothing public reaches stays off the disk.
 
-DYNAMIC LINKING IS THE DEFAULT (docs/cc-design.md, "Dynamic by default").
+DYNAMIC LINKING IS THE DEFAULT (docs/design/cc-design.md, "Dynamic by default").
 The shared libraries live in /lib, where ld-toy finds them; /usr/lib holds a
 LINKER SCRIPT per library a program may name -- libc.so is `INPUT(/lib/libc.so)`,
 libSDL3.so is `INPUT(/lib/libSDL3.so.0)` -- the role a Linux distribution's
@@ -70,7 +70,7 @@ REPO = toolpath.REPO
 LIBC_INC = "userland/libs/libc/include"
 RT_SYS = "userland/libs/rt/sys.h"
 TOOLKIT = ("base", "net", "media", "ui")
-# The C++ layer (docs/uixx-design.md): headers only, and outside the -M
+# The C++ layer (docs/design/uixx-design.md): headers only, and outside the -M
 # closure below, which compiles as C -- everything it includes is ui/'s.
 UIXX = "userland/libs/uixx"
 KERNEL_DIRS = ("kernel/include/api", "kernel/include/abi")   # + <build>/gen

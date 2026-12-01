@@ -1,6 +1,6 @@
 // snddrv -- the sound driver host. One process per card.
 //
-// docs/umdf-design.md's end state. It claims a sound controller, loads
+// docs/design/umdf-design.md's end state. It claims a sound controller, loads
 // the driver for it out of /lib/snd/, and registers with the kernel's
 // sound core as a `sound_device` -- so `soundd` mixes into it and
 // `aplay`, the Audio Player and the per-application volume all work

@@ -38,7 +38,7 @@
 // THE INLINE AREA: a payload this size or smaller is copied into the page
 // itself, a memcpy under its lock. A larger one goes in an OBJECT of its
 // own, "clipboard/<n>", made to its size by clipboardd on request over
-// CLIP_SERVER_NAME (docs/clipboard-design.md, option B1). Every name is
+// CLIP_SERVER_NAME (docs/design/clipboard-design.md, option B1). Every name is
 // under "clipboard/", so one unveil("shm:clipboard") reaches the page,
 // the server and every object (sandbox.c's covers()).
 #define CLIP_BYTES 65536

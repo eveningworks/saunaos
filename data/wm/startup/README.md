@@ -9,6 +9,6 @@ for. The directory exists so that adding one is dropping a file rather
 than finding somewhere in `wm.c` to hardcode it -- which is the same
 argument the `desktop/` directory makes about the Start menu.
 
-A future service supervisor (docs/roadmap.md's Milestone 13) is the
+A future service supervisor (docs/roadmap/roadmap.md's Milestone 13) is the
 system-wide version of this idea and should not be confused with it:
 this one is per-desktop-session and starts GUI programs.

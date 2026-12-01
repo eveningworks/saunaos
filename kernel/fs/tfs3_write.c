@@ -306,7 +306,7 @@ static int do_write(struct t3_state *sbi, uint64_t ino, struct t3_inode *node, u
 // THE POINTER-TABLE READS DROP THE VOLUME'S LOCK. A 512 MiB file has
 // ~130 tables, and reading them locked made every other call on the
 // volume wait out ~130 disk commands: a stat on / waited 28-41 ms on
-// the laptops (docs/bugs.md). The file is past its commit and its inode
+// the laptops (docs/roadmap/bugs.md). The file is past its commit and its inode
 // locked, and its blocks stay allocated until freed here, so nobody
 // writes a table while it is read -- the argument fslock stage 3a makes
 // for data reads. ext4 and XFS likewise hold only the inode's and the

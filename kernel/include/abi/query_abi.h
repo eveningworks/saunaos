@@ -16,9 +16,9 @@
 #include "ktrace_abi.h"   // struct ktrace_rec: QUERY_KTRACE's payload
 
 // SYS_QUERY: reading FACTS -- live kernel state that is computed on
-// every read and never persisted. See docs/settings-and-queries.md's
+// every read and never persisted. See docs/reference/settings-and-queries.md's
 // "The vocabulary" for how a fact differs from a setting and a tunable;
-// docs/query-design.md for why this is a syscall and not a /proc.
+// docs/design/query-design.md for why this is a syscall and not a /proc.
 //
 // ONE SYSCALL, AN INFORMATION CLASS, A TYPED STRUCT. The shape is
 // Windows' NtQuerySystemInformation rather than Linux's filesystem,
@@ -155,7 +155,7 @@ struct query_msg {
 //
 // **IT WAS SCALAR FOR ONE COMMIT**, with a note saying it would become
 // a list when there was more than one terminal. There is: a pty per
-// Terminal window (docs/tty-design.md). This is the growth the registry
+// Terminal window (docs/design/tty-design.md). This is the growth the registry
 // is shaped for, and the reason nothing here was ever addressed as "the
 // console" by name.
 #define QUERY_TTY       13
@@ -182,7 +182,7 @@ struct query_msg {
 // pixel-identical to a space, to a missing character and to a font that
 // failed to load, and that has already cost one hunt here -- a client
 // read a session-font cell as entirely blank while the kernel had
-// logged 101/101 glyphs built (docs/bugs.md). "Is this glyph empty
+// logged 101/101 glyphs built (docs/roadmap/bugs.md). "Is this glyph empty
 // right now" had no answer anywhere. It does now, and `max_coverage`
 // answers the harder half: a glyph can have ink and still be too faint
 // to read, which no yes/no flag can distinguish.
@@ -265,7 +265,7 @@ _Static_assert(sizeof(struct query_fontglyph) <= 256,
 // see that records aged out); FreeBSD exposes the whole ring through
 // the kern.msgbuf SYSCTL instead. The second shape is the one that
 // ports: there is no mount table here and SYS_QUERY is deliberately not
-// /proc (docs/query-design.md), so a device node would need
+// /proc (docs/design/query-design.md), so a device node would need
 // infrastructure that does not exist to buy nothing this does not
 // already give.
 //
@@ -435,7 +435,7 @@ _Static_assert(sizeof(struct query_fontglyph) <= 256,
 // inode cache -- so this is a per-SYSCALL cost that a throughput figure
 // cannot separate from the data traffic beside it. It is counted rather
 // than inferred because inferring it failed: comparing path depths
-// disagreed with itself (docs/pagecache-design.md).
+// disagreed with itself (docs/design/pagecache-design.md).
 #define QUERY_FSSTAT 34
 
 struct query_fsstat {
@@ -467,7 +467,7 @@ struct query_fsstat {
 // and never from anything the process said. That is the one identity a
 // client cannot misdeclare, and the compositor keys single instance and
 // taskbar grouping on it -- which is why the window table stopped
-// holding a copy (docs/winserver-ring3-design.md, stage 6a). The kernel
+// holding a copy (docs/design/winserver-ring3-design.md, stage 6a). The kernel
 // is the only party that knows this; answering it here costs it no
 // window state.
 //
@@ -519,7 +519,7 @@ struct query_fsstat {
 #define QUERY_REMOTELOG 42
 
 // WHO HAS EACH PCI DEVICE: the ring-0 driver the bus bound, and the
-// ring-3 process that has taken it instead (docs/umdf-design.md stage
+// ring-3 process that has taken it instead (docs/design/umdf-design.md stage
 // 2). One record per enumerated device, in SYS_PCI_INFO's order, so
 // `index` is the number SYS_DEV_CLAIM and SYS_DEV_MAP_BAR take. A
 // LIST: `lspci -k` is the reader, the way Linux's `lspci -k` shows
@@ -626,7 +626,7 @@ struct query_remotelog {
 // see -- 4 KiB of a file, dropped when anything changes that file;
 // `block` is what a block cache under the filesystem would see,
 // metadata included, kept current by writes (write-through).
-// docs/pagecache-design.md says what the numbers decide.
+// docs/design/pagecache-design.md says what the numbers decide.
 #define QUERY_CACHESIM 54
 #define QUERY_CACHESIM_LEVEL 8
 
@@ -736,7 +736,7 @@ struct query_firmware {
 #define QUERY_KTRACE_CPU 66
 #define QUERY_KTRACE     67
 
-// WHAT LOCK-ORDER CHECKING FOUND (docs/lockdep-design.md), on a kernel
+// WHAT LOCK-ORDER CHECKING FOUND (docs/design/lockdep-design.md), on a kernel
 // built with `option lockdep`: record 0 is the summary (kind
 // QUERY_LOCKDEP_STATS, Linux's /proc/lockdep_stats), then one per
 // report, oldest first. A kernel without lockdep registers no provider,

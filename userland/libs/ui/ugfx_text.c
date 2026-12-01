@@ -16,7 +16,7 @@
 // a caret drifting by a pixel or two per scroll step.
 //
 // AND EVERY INDEX IS A BYTE OFFSET ON A CHARACTER BOUNDARY: the strings
-// are UTF-8 (docs/utf8-design.md), decoded here one GRAPHEME CLUSTER at a
+// are UTF-8 (docs/design/utf8-design.md), decoded here one GRAPHEME CLUSTER at a
 // time (api/kgrapheme.h), and a caller slices with what these return
 // rather than with `i + 1`.
 #include "ui/ugfx.h"

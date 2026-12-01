@@ -203,7 +203,7 @@ def main():
               f"taking it down for this run)")
         # DELETE THE DESCRIPTOR FIRST, or the kill below is undone before
         # the client has finished. init supervises the desktop since
-        # docs/init-design.md stage 2 and restarts it with a ZERO backoff,
+        # docs/design/init-design.md stage 2 and restarts it with a ZERO backoff,
         # and the restarted desktop CLAIMS THE ROLE BACK -- so this tool
         # took the role, lost it mid-run, and its client never reached
         # its own release/exit steps. Removing the descriptor makes init

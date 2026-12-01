@@ -1,4 +1,4 @@
-// JavaScript, decided per page -- docs/browser-design.md, stage 6.
+// JavaScript, decided per page -- docs/design/browser-design.md, stage 6.
 //
 // NetSurf reads one global option when it creates an HTML content
 // (html.c: `enable_scripting = nsoption_bool(enable_javascript)`), so the

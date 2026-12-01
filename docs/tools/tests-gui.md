@@ -155,7 +155,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   was logged after its own action, or the earlier opens pass it. It can
   see nothing about sound (auto-advance needs a card: checked by hand).
   In `gui_regress.py`.
-- **`software_test.py`** -- the Software app (`docs/software-design.md`,
+- **`software_test.py`** -- the Software app (`docs/design/software-design.md`,
   stage 5) against `update_server.py`'s handler in-process on a loopback
   port, geometry from the app's own `software: layout cards.button i`
   and `software: card i <id> <state>` lines: it opens on one card per
@@ -177,7 +177,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   `--positive-control` serves no per-build route: the install fails and
   its `sum` checks go red.
 - **`standard_signed_test.py`** -- a Standard account's change signed by
-  an administrator (`docs/users-design.md`, D3b2b): Aino (Standard) signs
+  an administrator (`docs/design/users-design.md`, D3b2b): Aino (Standard) signs
   in and starts Disks; the prompt says an administrator must approve and
   lists User and Mika in its Administrator drop-down, drawn (its text's
   pixels) and opened by a click; Mika chosen relabels the field, User's
@@ -299,14 +299,14 @@ from the default (a sound card, a USB mouse, `--reboot`).
   round trip, the keyboard and the press dragged off a button run on the
   HOST against Calculator's real main
   (`tools/hostchecks/uitest/calculator_app_uitest.c`, stage 2 of
-  `docs/gui-unittest-design.md`), with the same technique: **no OCR**,
+  `docs/design/gui-unittest-design.md`), with the same technique: **no OCR**,
   every check a pixel round trip. Geometry comes from the app's own
   layout lines, never re-derived.
 - **`uterm_test.py`** -- drives the RING-3 Terminal, which is a real
   TERMINAL EMULATOR now: a pty with `/bin/tosh` on the far end.
 
   **Its `u` block is UTF-8 end to end** (`--only utf8` runs just it;
-  docs/utf8-design.md, step 2): a folder `Kesä` made over the debug
+  docs/design/utf8-design.md, step 2): a folder `Kesä` made over the debug
   console is listed by `ls` in five cells, not `KesÃ¤/`'s six (ink per
   CELL, the sixth required empty); a double-click selects the word whole
   (`selbytes` 5); `cd Kesä` with the ä TYPED on the Finnish layout through
@@ -442,7 +442,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   reddens four of the five checks and leaves the empty-clipboard one
   green, which is the right split.
 - **`engineless_test.py`** -- Help and System Update with NO Web page
-  engine (`docs/software-design.md`, stage 3): `/bin/webcontent` moved
+  engine (`docs/design/software-design.md`, stage 3): `/bin/webcontent` moved
   away (and back in a `finally` -- removing the component would need a
   server to add it back), each app must SAY its pages are uui_markdown's
   (`help: pages drawn by ...`, `sysupdate: notes drawn by ...`, logged
@@ -506,7 +506,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   before trusting a clean run, same reasoning as `damage_sweep.py`'s
   `--positive-control`.
 - **`gpl_switch_test.py`** -- the GPL switch, `software.show_gpl`
-  (`docs/software-design.md`, stage 4), through the compositor's own
+  (`docs/design/software-design.md`, stage 4), through the compositor's own
   reports (`gui menu --json`'s apps, `gui icons --json`): on, the Start
   menu lists DOOM and the Web Browser and a DOOM launcher copied to the
   desktop is an icon; off -- with NOTHING in `/usr/wm/applications`
@@ -1051,7 +1051,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   is 300 keys and the wait 10 s. Shown red by sending input straight to
   the inbox again: 106 of 200 characters arrived. In `gui_regress.py`.
 - **`privd_prompt_test.py`** -- privd's Authentication Required prompt
-  (`docs/users-design.md`, stage B): Disks started as `user` asks to run
+  (`docs/design/users-design.md`, stage B): Disks started as `user` asks to run
   elevated; the dialog names it, Allow is drawn in the accent, Cancel
   keeps Disks away (no window, no process), Allow brings a Disks owned by
   root. It sets `gui prompt ask`, which every other tool's `enter_gui()`
@@ -1061,7 +1061,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   password" with its dots gone, the right one and Allow bring Disks as
   root; red with privd's `pass_check()` always 1.
 - **`machine_settings_test.py`** -- a machine setting asks (users D3b,
-  `docs/users-design.md`): `config set system.ntp.interval` from a process
+  `docs/design/users-design.md`): `config set system.ntp.interval` from a process
   at the machine (`gui spawn`) opens privd's prompt, which names the
   change as a row ("Sync every", "60 min -> 61 min"); Cancel leaves the
   value, Allow sets it as root. Then System Settings on that page: the
@@ -1096,7 +1096,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   accent), a wrong password is refused with the field emptied, and the
   right one starts the session again as `user`. Puts the machine back
   (no password, automatic sign-in on). Clicks in the dialog wait for a
-  settled frame: keys typed in the same moment were lost (`docs/test-flakes.md`).
+  settled frame: keys typed in the same moment were lost (`docs/roadmap/test-flakes.md`).
   Positive control: make privd's `pass_check()` always 1 -- the wrong
   password's two checks go red.
 - **`netheal_session_test.py`** -- netheal with a person at the machine
@@ -1313,7 +1313,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   process reads the best time back; removing the note's fill reddens
   that one check. **Its clicks are PACED** -- one, then the state line
   it produces -- because `gui click`s sent back to back are lost
-  (`docs/bugs.md`). In `gui_regress.py`.
+  (`docs/roadmap/bugs.md`). In `gui_regress.py`.
 - **`calendar_test.py`** -- the tray clock's calendar popup: opening,
   the grid, paging, `locale.week.start`, `locale.week.numbers` (the
   column's own pixels, not the flag) and the "Date & time settings..."
@@ -1761,7 +1761,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   a `disk.img` copy only when there is none; it used to stop the
   runner's and boot `disk.img` every time. Run by `gui_regress.py`.
 - **`fullscreen_test.py`** -- the fullscreen state and the display lease
-  (`docs/scanout-design.md`), on virtio-gpu because the lease needs a
+  (`docs/design/scanout-design.md`), on virtio-gpu because the lease needs a
   cursor plane. Spawns `/tests/fsclient`, a write-only client that goes
   fullscreen at once, and asserts the reported state and rect, the
   taskbar rows in the client's colour, `gui fb --json` naming the
@@ -2094,7 +2094,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   rewrite and served it stale, which was this tool's intermittent red.
   In `gui_regress.py`.
 - **`sdl_stage3_test.py`** -- what an SDL port reaches for beyond a window
-  and sound (`docs/sdl-design.md`, stage 3), over `/tests/sdlmisc_test`,
+  and sound (`docs/design/sdl-design.md`, stage 3), over `/tests/sdlmisc_test`,
   one mode per run, its answers on `sdlmisc:` lines. `SDL_GetPrefPath`
   under `/home/user/.local/share`, written and read back; a clipboard text set
   by one SDL program read back and heard by another as
@@ -2119,7 +2119,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   `finish()`, which clears them, a second answer needs a reply that opens
   the next box -- what `uapp`'s spent key now prevents. In `gui_regress.py`.
 - **`sdl_window_test.py`** -- an SDL3 program's window on the desktop
-  (`docs/sdl-design.md`, stage 1). Drives `/tests/sdlwin_test`, which
+  (`docs/design/sdl-design.md`, stage 1). Drives `/tests/sdlwin_test`, which
   paints red | blue | green bands in SDL points and logs every event SDL
   hands it (`sdlwin:` lines). At display.scale 100% and then 125% (held
   and put back): the content is the SDL size times the scale; the bands
@@ -2467,7 +2467,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   past uapp's eight static slots -- and every handle still names its
   window; the compositor lists all twelve.
 - **`scummvm_data_test.py`** -- ScummVM's front (`userland/apps/apps/scummvm/`,
-  `docs/sdl-design.md` stage 4): with no game, the free-games card
+  `docs/design/sdl-design.md` stage 4): with no game, the free-games card
   (`ui/uui_datacard.h`, several at once: a click ticks and unticks); a
   download from a mirror on loopback (`~/.config/scummvm-games.conf`'s
   `mirror=`) -- **the control first**: a zip with one byte flipped is
@@ -2689,7 +2689,7 @@ runs first**: a `doom1.wad` with one
   160-byte log line cut by vsnprintf() loses its newline); shown red by
   dropping the field's `uui_textbox_set_max()`.
 
-  **What outlives a content process** (`docs/browser-design.md`, after
+  **What outlives a content process** (`docs/design/browser-design.md`, after
   stage 5): a page's process is killed and Back goes back, in a new
   process, scrolled where the page was left, and Forward returns; the
   window closed and opened again restores the tab, scroll and both
@@ -2900,7 +2900,7 @@ runs first**: a `doom1.wad` with one
   one runs, refused. Seen red with the re-delivery and the waits each
   disabled (`mutate.py`). In `gui_regress.py`.
 - **`wait_test.py`** -- `gui wait`/`gui waited` and `gui sync TITLE`
-  (`docs/gui-test-sync-design.md`): a window wait ends `done` only once
+  (`docs/design/gui-test-sync-design.md`): a window wait ends `done` only once
   the window has presented; a `--pid` that exits ends it `exited` at once,
   not at the timeout; a widget that never comes ends `timeout` at the time
   asked; a widget wait and a `gone` wait end `done`; `gui sync TITLE` asks

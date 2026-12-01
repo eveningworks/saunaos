@@ -58,7 +58,7 @@ extern "C" {
 // itself -- the kernel neither allocates it nor maps it. The name
 // identifies the slot; the object in it is replaced on a resize, and
 // the old one stays alive under whoever still maps it until they let go
-// (docs/winserver-ring3-design.md, stage 5).
+// (docs/design/winserver-ring3-design.md, stage 5).
 #define UAPP_BUFS WIN_CLIENT_BUFS
 
 // ONE SURFACE THE COMPOSITOR SHOWS: the toplevel window in slot 0, a

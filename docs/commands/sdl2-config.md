@@ -13,7 +13,7 @@
 What a port's build system asks for SDL2, as on Linux:
 `cc game.c -o game $(sdl2-config --cflags --libs)`. `--cflags` is
 `-I=/usr/include/SDL2 -D_REENTRANT` and `--libs` is `-lSDL2`; SDL2 is
-sdl2-compat over SDL3 (`docs/sdl-design.md`), and the program needs
+sdl2-compat over SDL3 (`docs/design/sdl-design.md`), and the program needs
 `/lib/libSDL2-2.0.so.0` when it runs. `--version` is sdl2-compat's,
 `--prefix` and `--exec-prefix` are `/usr`.
 

@@ -4,7 +4,7 @@
 // THE KERNEL DEBUGGER: a GDB remote-protocol stub in the kernel itself
 // (kernel/debug/), so a real `gdb` can stop a bare-metal machine, set
 // breakpoints and watchpoints, read and write memory and continue --
-// Linux's KGDB, Windows' KD. docs/kdebug-design.md is the plan.
+// Linux's KGDB, Windows' KD. docs/design/kdebug-design.md is the plan.
 //
 // OFF UNLESS `kdebug=ttySN` IS ON THE BOOT LINE, and nothing reachable
 // from the running system can turn it on: whoever holds the port owns

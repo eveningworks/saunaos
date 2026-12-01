@@ -1,6 +1,6 @@
 // meminfo -- memory, read as a FACT through SYS_QUERY.
 //
-// The first consumer of the query registry (docs/query-design.md's stage
+// The first consumer of the query registry (docs/design/query-design.md's stage
 // 0), and the proof that the mechanism works: this program and the
 // kernel shell's own `meminfo` do not merely agree, they call the same
 // provider through the same query_read() -- one reader, so they cannot

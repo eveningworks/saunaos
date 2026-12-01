@@ -7,7 +7,7 @@ extern "C" {
 
 // ubookmarks -- a list of bookmarked pages, kept in one file: a line per
 // bookmark, "URL<tab>title", in the order they were added, readable with
-// `less`. The Web Browser's (docs/browser-design.md, stage 5), with
+// `less`. The Web Browser's (docs/design/browser-design.md, stage 5), with
 // nothing in it that is the browser's.
 
 struct ubookmark {

@@ -1,6 +1,6 @@
 #ifndef KERNEL_FSPERM_H
 #define KERNEL_FSPERM_H
-// FILE PERMISSIONS (users stage C, docs/users-design.md): may the
+// FILE PERMISSIONS (users stage C, docs/design/users-design.md): may the
 // CURRENT process do this to that path? Linux's inode_permission() and
 // may_delete(), asked at the syscall boundary -- kernel/fs/fs_syscalls.c
 // and the spawn path -- never inside the VFS, so the kernel's own reads
@@ -15,7 +15,7 @@
 // ROOT (euid 0) passes everything but executing a file with no x bit
 // at all. ENFORCED BY DEFAULT; `fileperm=permissive` logs what would
 // have been refused and allows it (SELinux's permissive mode),
-// `fileperm=off` asks nothing (docs/boot-flags.md), and a cred with
+// `fileperm=off` asks nothing (docs/reference/boot-flags.md), and a cred with
 // CRED_PERM_ENFORCE is enforced whatever the boot says.
 #include <stdint.h>
 

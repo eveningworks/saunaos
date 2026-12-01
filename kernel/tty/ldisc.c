@@ -20,7 +20,7 @@
 // off. That is Linux's arrangement too (readline sets raw mode), and it
 // was a deliberate choice rather than an oversight: a program that
 // knows nothing about terminals and just wants a line should get one
-// without linking an editor. docs/tty-design.md's "What this is NOT"
+// without linking an editor. docs/design/tty-design.md's "What this is NOT"
 // states it at length.
 #include "tty_internal.h"
 #include "scheduler.h"

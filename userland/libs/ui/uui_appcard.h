@@ -4,7 +4,7 @@
 // uui_appcard -- INSTALLABLE THINGS, each a card, a row or a checklist
 // row: an icon tile, a name and its kind, a summary, a licence badge, a
 // size, one button (or a checkbox) and a pending state ("Will be removed"). The Software app's store cards and
-// its list, the installer's Software step (docs/software-design.md);
+// its list, the installer's Software step (docs/design/software-design.md);
 // anything that lists what can be added or taken away -- GNOME Software's
 // and KDE Discover's tiles, Windows' Optional features list, Calamares'
 // netinstall checklist -- in the three layouts of one widget.

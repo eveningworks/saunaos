@@ -14,7 +14,7 @@
 // Local APIC timer (periodic or one-shot).
 // The LAPIC one is what SMP needs -- the PIT delivers ONE interrupt for
 // the whole machine, so a second core would have nothing to preempt it
-// (docs/smp-design.md, stage 2).
+// (docs/design/smp-design.md, stage 2).
 
 // Matching clocksource.h's scale, and for the same reason: a number a
 // reader can compare. The PIT is correct and machine-wide; the LAPIC

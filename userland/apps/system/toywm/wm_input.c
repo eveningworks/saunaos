@@ -1582,7 +1582,7 @@ void wm_update_title_btn_press(int mx, int my, uint8_t buttons) {
             // honest consequence of the handshake. Force-closing an
             // unresponsive client needs a "not responding" timeout and
             // a way to kill the process, neither of which exists yet --
-            // see docs/roadmap.md's Milestone 41.
+            // see docs/roadmap/roadmap.md's Milestone 41.
             //
             // That whole decision now lives in wm_request_close() rather
             // than here, because the X button was not the only way a

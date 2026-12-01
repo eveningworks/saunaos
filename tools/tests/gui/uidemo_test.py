@@ -377,7 +377,7 @@ def run(d, qmp):
     print("\n== Tab / Shift-Tab move focus ==")
     # Tab order is the app's array order: textbox, dropdown, listbox,
     # checkbox0, checkbox1, radio. The checkbox and radio list JOINED
-    # the ring when they gained keyboard behaviour (docs/bugs.md, fixed)
+    # the ring when they gained keyboard behaviour (docs/roadmap/bugs.md, fixed)
     # -- before that they were deliberately left out, on the grounds
     # that a stop with no keyboard behaviour is a stop that does
     # nothing, which was true and was also why a keyboard-only user
@@ -625,7 +625,7 @@ def check_focus_is_visible(d, qmp, tmp):
     the listbox, and it did. For a long time that was the whole story
     and the listbox drew nothing to say it -- Tab moved an invisible
     cursor, and the first thing typed went somewhere the user did not
-    choose (docs/roadmap.md's focus-indicator item). "It responds" is
+    choose (docs/roadmap/roadmap.md's focus-indicator item). "It responds" is
     not "it is drawn", for the fourth time in this project.
 
     Asserted as ACCENT pixels inside the widget's own rect, BOTH WAYS:

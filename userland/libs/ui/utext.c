@@ -10,7 +10,7 @@
 // interface face this spreads text at cell pitch with ragged gaps and
 // puts the caret nowhere near the click.
 //
-// **A CELL IS A CHARACTER, NOT A BYTE** (docs/utf8-design.md): the buffer
+// **A CELL IS A CHARACTER, NOT A BYTE** (docs/design/utf8-design.md): the buffer
 // is UTF-8 and every index is a byte offset on a character boundary, but
 // every column is counted by decoding -- one cell a character, two for
 // an East Asian Wide one (base/uwcwidth.h), a tab to its stop. A stray

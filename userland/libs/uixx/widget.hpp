@@ -3,7 +3,7 @@
 // virtuals (gtkmm's Gtk::Widget::on_draw shape). The C toolkit stays the
 // implementation: an Item IS a `struct uui_item` the C router walks, and
 // a Widget is one shared `uui_widget_ops` table whose slots call back
-// into the object. docs/uixx-design.md.
+// into the object. docs/design/uixx-design.md.
 #ifndef UIXX_WIDGET_HPP
 #define UIXX_WIDGET_HPP
 

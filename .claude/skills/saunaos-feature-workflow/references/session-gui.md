@@ -10,7 +10,7 @@ these are the incidents that produced several of its rules. `CLAUDE.md`
 carries the current form of the ones that generalised.
 
 **2026-08-15: the ring-3 GUI has a toolkit now -- do NOT hand-roll a
-client.** The whole `docs/uapp-design.md` plan was built this day
+client.** The whole `docs/design/uapp-design.md` plan was built this day
 (stages 0-4). What a session needs to know:
 
 - **The stack has names.** **TWP** = the Toy Window Protocol
@@ -170,7 +170,7 @@ SILENT, and three of them were in code I had just written.**
   286 was arithmetically only explicable one way, and that named the
   function.
 - **Check a stated blocker against the code before planning around it.**
-  `docs/wm-ring3-design.md` listed "a ring-3 allocator" as a stage-4
+  `docs/design/wm-ring3-design.md` listed "a ring-3 allocator" as a stage-4
   blocker because "the WM's per-window state is kmalloc'd". It is not
   and was not: the only `kmalloc` in `apps/wm/` was a COMMENT pointing
   at a file stage 0 had already deleted. A whole prerequisite evaporated
@@ -197,7 +197,7 @@ SILENT, and three of them were in code I had just written.**
   it finds nothing, so a value reported once vanishes. Accumulate across
   calls, or parse everything in one pass.
 - **I recorded a wrong diagnosis and had to withdraw it.** A slot-0
-  correlation for a flaky tool went into `docs/roadmap.md` inferred from
+  correlation for a flaky tool went into `docs/roadmap/roadmap.md` inferred from
   a neighbouring entry rather than observed -- and `--logs` did not
   record the slot, so it could not be checked afterwards. Write down
   what was MEASURED; if the tooling cannot answer the question, fix the
@@ -260,7 +260,7 @@ should mean "then try 1600x900", not "keep whatever GRUB left".
 `make iso KCMDLINE="video=1920x1080 nokaslr"` bakes boot words into the
 ISO (also `live-iso`), so trying a flag no longer means
 pressing `e` in the GRUB menu every boot. The `grub*.cfg` files carry a
-one-screen summary of `docs/boot-flags.md` for whoever reads them on the
+one-screen summary of `docs/reference/boot-flags.md` for whoever reads them on the
 ISO.
 
 **Cursor themes: the pointer's shapes are DATA FILES** (`data/cursors/

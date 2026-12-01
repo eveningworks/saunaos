@@ -22,7 +22,7 @@
 // were waiting on a QUESTION RING 3 COULD NOT ASK -- which filesystem
 // is mounted, what the firmware memory map says, what a page-table
 // audit found. The fix for that is a query provider, never a builtin
-// and never a syscall of its own. See docs/query-design.md's stage 2
+// and never a syscall of its own. See docs/design/query-design.md's stage 2
 // and docs/conventions/shell.md.
 #include "shell.h"
 #include "shell_internal.h"

@@ -91,7 +91,7 @@ resolution issues is attributed to the block layer along with the data
 traffic beside it. There is no inode cache, so each `read()`/`write()`
 resolves from the root again, and this is the only place that
 per-syscall cost is visible. Measured at **29-66% of all block reads**
-depending on profile, which is why `docs/pagecache-design.md` puts
+depending on profile, which is why `docs/design/pagecache-design.md` puts
 caching it first.
 
 **Each READ pass starts from an empty disk cache** (`kernel.drop_caches`),

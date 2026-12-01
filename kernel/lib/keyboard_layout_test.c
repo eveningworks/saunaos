@@ -190,7 +190,7 @@ KTEST("kblayout", "generated de/fr/es/se: AltGr, Latin-1 base keys, dead acute")
     KTEST_ASSERT_EQ(line, 0);
 }
 
-// PAST LATIN-1 (docs/utf8-design.md, step 2): a symbol is a codepoint,
+// PAST LATIN-1 (docs/design/utf8-design.md, step 2): a symbol is a codepoint,
 // and a dead key is past every codepoint -- it was at 0x100, exactly
 // where these letters begin.
 static const char WIDE_FIXTURE[] =

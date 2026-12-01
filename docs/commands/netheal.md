@@ -21,7 +21,7 @@ the same arrangement `ntpd` has beside it.
 **Not a network fault.** The USB NIC on the bare-metal test laptop
 sometimes enumerates at FULL speed instead of high speed, wedged, and
 `address device` then fails for the rest of the boot -- see
-`docs/bugs.md`, "A SUPERSPEED DEVICE CAN LAND ON THE USB2 COMPANION
+`docs/roadmap/bugs.md`, "A SUPERSPEED DEVICE CAN LAND ON THE USB2 COMPANION
 PORT". A second signature, seen 2026-11-03, has the adapter link at
 SuperSpeed and fail `address device` there (the UE300 entries beside
 it). The machine boots perfectly and is simply unreachable, which is

@@ -14,7 +14,7 @@ where "it is drawn" is the claim, against pixels:
      clipboard finds the same one character. The copy's own log line is
      not trusted to say the bytes were right. Twice: the arrow and
      e-acute both go as UTF-8 (the clipboard is UTF-8, always --
-     docs/utf8-design.md), two bytes for the e-acute.
+     docs/design/utf8-design.md), two bytes for the e-acute.
   4. A double-click adds it to the text line, which then has ink, and
      Backspace on the grid takes it off again.
   5. A letter typed on the focused Block list moves to Greek and Coptic

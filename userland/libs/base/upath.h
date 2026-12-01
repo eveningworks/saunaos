@@ -45,7 +45,7 @@ char *upath_resolve(const char *base, const char *input);
 // entry had it, and -1 if the search could not be COMPLETED (errno says
 // why: ENOMEM, or EMFILE from a probe). The third is not a shade of "no"
 // -- a machine with a full fd table once reported "not found" for a
-// command sitting right there. See docs/errno-design.md.
+// command sitting right there. See docs/design/errno-design.md.
 int upath_find_program(const char *name, char **out);
 
 // The search list, by index, for anything that has to ENUMERATE what a

@@ -17,7 +17,7 @@ from; TFS2 was removed and there is one backend to switch between at
 the moment. What survives is everything that was never really about
 having two formats -- the wipefs rule, the live reformat, the remount's
 mkdirs, and reboot persistence -- and those are the checks that caught
-real bugs. FAT32 (docs/roadmap.md) makes the switching half real again,
+real bugs. FAT32 (docs/roadmap/roadmap.md) makes the switching half real again,
 at which point `other` comes back and this tool goes back to its
 original shape rather than being written a second time.
 

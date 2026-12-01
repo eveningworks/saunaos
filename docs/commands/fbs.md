@@ -75,13 +75,13 @@ The list is written by the install, never worked out at boot: a machine
 somebody has used has settings stored everywhere, and `fbs again` there must
 still ask every page -- it removes the list along with the marker.
 
-**System Update writes it too**, where it is missing (`docs/update-design.md`):
+**System Update writes it too**, where it is missing (`docs/design/update-design.md`):
 a machine that is updated was set up already, so the update that brings
 First-boot setup does not show it.
 
 ## What it deliberately does not do
 
-- **No user account.** SaunaOS has no users or login yet (`docs/roadmap.md`);
+- **No user account.** SaunaOS has no users or login yet (`docs/roadmap/roadmap.md`);
   when it does, that page belongs here.
 - **No language.** The interface is English only; Region sets how dates,
   times and numbers are written.
@@ -91,4 +91,4 @@ First-boot setup does not show it.
 ## See also
 
 `bootcfg` (the boot words), `config` (every setting the wizard writes),
-`docs/boot-flags.md`.
+`docs/reference/boot-flags.md`.

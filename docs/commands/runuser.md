@@ -35,7 +35,7 @@ An unknown USER is refused (`runuser: user X does not exist`), never run
 as root. A COMMAND that is not found exits 127.
 
 The GUI tests make their fixtures with it, through the debug console's
-`as` (`docs/testing.md`), so a file an app changes belongs to the
+`as` (`docs/guides/testing.md`), so a file an app changes belongs to the
 account the app runs as.
 
     # runuser -u user touch /tmp/notes.txt

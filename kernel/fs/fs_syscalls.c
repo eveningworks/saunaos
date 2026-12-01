@@ -385,7 +385,7 @@ int sys_unlink(struct syscall_ctx *c) {
     if (err) {
         // 0 success / -errno failure since the polarity flip -- the
         // last of the boolean-returning syscalls converted, with every
-        // caller in the same commit (docs/errno-design.md).
+        // caller in the same commit (docs/design/errno-design.md).
         klog_write(KLOG_ERR "syscall: unlink() rejected -- invalid path pointer\n");
         c->regs[14] = (uint64_t)(int64_t)err;
     } else if (!fs_exists(name)) {

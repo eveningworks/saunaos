@@ -58,7 +58,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   a timing check that goes red there is measuring the host.
 - **`boot_rate.py`** -- reboots a BARE-METAL machine N times and counts
   how often a substring appears in its `dmesg`. An intermittent fault is
-  a RATE, and `docs/bugs.md` asks for exactly this by name for the USB
+  a RATE, and `docs/roadmap/bugs.md` asks for exactly this by name for the USB
   enumeration bug ("reboot that machine 5-10 times counting `dmesg |
   grep -c polls`"). Three things it gets right that doing it by hand
   does not: it waits for the machine to go DOWN and come back rather
@@ -145,7 +145,7 @@ and of `/bin/ls /` (the toolkit libraries too) -- the cost of a program's
 64 B .. 1 MiB against a `/tmp` file beside two ring-3 `memcpy`s of the
 same size. `/tests/syscall_bench calls [N]` runs the first four rows
 alone -- `getpid`, the clock both ways, and `lseek` -- for several copies
-at once: what a lock-free call buys only shows when the cores contend (`docs/smp-design.md`, stage 7).
+at once: what a lock-free call buys only shows when the cores contend (`docs/design/smp-design.md`, stage 7).
 `dir DIR` (`--dir`) puts the read/write file in DIR instead of `/tmp` --
 `/var/tmp` is the disk's, a tfs3 file -- and `reads` drops the write
 column, a read-only load for several copies at once.
@@ -165,7 +165,7 @@ compared from one checkout. **Start several copies from ONE ring-3
 shell** (`spawn /bin/dash load.sh`, each copy `&`), not with one `spawn`
 each from the debug console while the others load the disk: that spawn
 reads its program on the kernel context, which can hang behind the
-mount's lock (`docs/bugs.md`). Poll each copy's `syscall_bench: done`
+mount's lock (`docs/roadmap/bugs.md`). Poll each copy's `syscall_bench: done`
 rather than `wait` (also there).
 
 **THE `copy` COLUMN IS A REFERENCE, NOT A FLOOR**: below ~256 KiB the

@@ -35,7 +35,7 @@
 #define SHELL_PATH_KEY      "PATH"
 #define SHELL_PATH_MAX_DIRS 8
 // /tests comes LAST on purpose. The test binaries moved out of /bin
-// into /tests (see docs/filesystem-layout.md) so that `ls /bin` and tab
+// into /tests (see docs/reference/filesystem-layout.md) so that `ls /bin` and tab
 // completion lead with the three real programs instead of fourteen
 // mechanism exercises -- but `run nx_test`, `strace file_test` and
 // friends are referenced throughout the changelog, docs/decisions.md

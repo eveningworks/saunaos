@@ -1,5 +1,5 @@
-# The optional component ScummVM (docs/software-design.md), from
-# toolchain/scummvm when this checkout built it (docs/sdl-design.md,
+# The optional component ScummVM (docs/design/software-design.md), from
+# toolchain/scummvm when this checkout built it (docs/design/sdl-design.md,
 # stage 4); its four freeware games download separately, from its card.
 Name=ScummVM
 Summary=Plays classic adventure games. The four free games download separately

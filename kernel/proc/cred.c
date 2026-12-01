@@ -1,5 +1,5 @@
 // A process's identity -- SYS_GETCRED and SPAWN_CREDS (abi/cred_abi.h;
-// docs/users-design.md, stage A). kernel/cred.h has the rules: NULL is
+// docs/design/users-design.md, stage A). kernel/cred.h has the rules: NULL is
 // root, a cred is shared and never changed once made.
 #include "cred.h"
 #include "cred_abi.h"

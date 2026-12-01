@@ -52,4 +52,4 @@ kept; one set to *history only* is kept without a card.
 
 ## See also
 
-`docs/features.md` (Notifications), `config` (`desktop.notifications.dnd`).
+`docs/reference/features.md` (Notifications), `config` (`desktop.notifications.dnd`).

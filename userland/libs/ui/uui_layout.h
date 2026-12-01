@@ -19,7 +19,7 @@ extern "C" {
 // its neighbour's height, and the window's size from both -- a third
 // copy of the same numbers. Calculator's `button_rect()` and
 // `metrics_init()` were exactly that, and the "Hello button, World
-// label" example in docs/uapp-design.md still needed twelve lines of it
+// label" example in docs/design/uapp-design.md still needed twelve lines of it
 // for two controls.
 //
 // LAYOUT IS NOT RETAINED MODE

@@ -12,5 +12,5 @@ pass/fail table from `tools/runners/gui_regress.py`.
 The testing passes saved here until 2026-08-15 -- dated folders
 `2026-08-10/` to `2026-08-15/` and the early `v0.2.0/` to `v0.7.0/` --
 were removed on 2026-10-05, before the repository went public. Docs that
-name one of those files (`docs/decisions/gui.md`, `docs/roadmap-details.md`)
+name one of those files (`docs/decisions/gui.md`, `docs/roadmap/roadmap-details.md`)
 mean it as it was at 1927a61b: `git show 1927a61b:screenshots/<path>`.

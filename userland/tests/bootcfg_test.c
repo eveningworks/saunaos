@@ -42,7 +42,7 @@ static const char FIXTURE[] =
     "}\n"
     "\n"
     "menuentry \"SaunaOS\" --class os {\n"
-    "    # Boot words: see docs/boot-flags.md\n"
+    "    # Boot words: see docs/reference/boot-flags.md\n"
     "    multiboot2 /kernel.bin nokaslr video=1920x1080\n"
     "    boot\n"
     "}\n"
@@ -115,7 +115,7 @@ int main(void) {
     utest_checkf(g_minus == 1 && g_plus == 1 && !strcmp(g_last_plus,
                  "    multiboot2 /kernel.bin video=1280x720 loglevel=4"),
                  "one line changed, to the replaced words (-%d +%d: \"%s\")", g_minus, g_plus, g_last_plus);
-    utest_check(strstr(c.text, "# Boot words: see docs/boot-flags.md") != 0, "the comment survives");
+    utest_check(strstr(c.text, "# Boot words: see docs/reference/boot-flags.md") != 0, "the comment survives");
     const char *qw[] = { "nokaslr" };
     other = c;
     utest_check(ubootcfg_set_words(&c, 2, qw, 1) < 0 && c.why && !strcmp(c.text, other.text),

@@ -6,7 +6,7 @@
 #include "driver.h"
 #include "pci_driver.h"
 
-// LOADABLE KERNEL MODULES -- see docs/modules-design.md.
+// LOADABLE KERNEL MODULES -- see docs/design/modules-design.md.
 //
 // A module is an x86-64 RELOCATABLE object (a `.ko`, which is the `.o`
 // of one driver file compiled `-mcmodel=large -fno-pic`), linked into

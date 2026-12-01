@@ -1,6 +1,6 @@
 // Disk Mark's window and menus. Read when the program starts -- edit this
 // on the disk (/usr/share/ui/diskmark.ui) and reopen it; the language is
-// docs/ui-files-design.md. The cards' readings, the chart's samples, the
+// docs/design/ui-files-design.md. The cards' readings, the chart's samples, the
 // history's rows, which rows are ticked or greyed, and whether the cards
 // stand four in a row or two by two (as the window's width allows) are
 // the program's.

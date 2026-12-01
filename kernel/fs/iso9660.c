@@ -3,7 +3,7 @@
 // Linux's isofs and Windows' cdfs.sys read the same two formats. Neither
 // is mounted from a file directly -- Linux puts a loop device under it,
 // Windows a virtual DVD drive -- and SaunaOS has neither: the image is a
-// path, read with fs_read_range() (docs/roadmap-details.md, "ISO 9660,
+// path, read with fs_read_range() (docs/roadmap/roadmap-details.md, "ISO 9660,
 // and an .iso mounted as a virtual CD drive"). Rock Ridge is not read.
 //
 // THE IMAGE IS UNTRUSTED INPUT. Every record, extent and length is

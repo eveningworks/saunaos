@@ -334,7 +334,7 @@ static int entry_before(const struct gui_app_entry *a, const struct gui_app_entr
 }
 
 // The GPL switch's value the registry was last built with: a flip
-// (software.show_gpl, docs/software-design.md) is a reload even when the
+// (software.show_gpl, docs/design/software-design.md) is a reload even when the
 // directory did not change (gui_apps_view_stale()).
 static int g_view_gpl = -1;
 

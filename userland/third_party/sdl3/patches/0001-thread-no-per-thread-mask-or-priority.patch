@@ -5,7 +5,7 @@ pid and one mask), and tolibc has no pthread_sigmask(). Blocking SIGINT,
 SIGTERM and SIGHUP in each new thread, as SDL does elsewhere, would block
 them for the whole program. Thread priority is skipped the way SDL
 already skips it on RISC OS. Both come back with per-thread masks and a
-per-thread scheduling class (docs/sdl-design.md).
+per-thread scheduling class (docs/design/sdl-design.md).
 
 --- a/src/thread/pthread/SDL_systhread.c	2026-11-17 10:13:19.938273718 +0200
 +++ b/src/thread/pthread/SDL_systhread.c	2026-11-17 10:13:19.949053876 +0200

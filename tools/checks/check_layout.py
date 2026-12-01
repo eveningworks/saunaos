@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify disk.img's directory layout matches docs/filesystem-layout.md.
+"""Verify disk.img's directory layout matches docs/reference/filesystem-layout.md.
 
 The doc is the source of truth; this reads its table and compares it
 against a built image, failing on drift in EITHER direction:
@@ -48,7 +48,7 @@ the gate over harmless stale bytes is the fastest way to teach everyone
 to ignore the tool -- the same reasoning that made `optional` a status.
 
 Usage:
-    python3 tools/checks/check_layout.py [--disk disk.img] [--doc docs/filesystem-layout.md]
+    python3 tools/checks/check_layout.py [--disk disk.img] [--doc docs/reference/filesystem-layout.md]
 
 Exits 0 on match, 1 on drift, 2 if it couldn't run (no image, no doc).
 """
@@ -116,7 +116,7 @@ def image_format(disk, base_lba=0):
     """'tfs3' by magic -- same probe rule as the kernel and seed_disk.py.
 
     Kept as a lookup returning a NAME rather than collapsed to a
-    constant: FAT32 is the next backend (docs/roadmap.md) and will need
+    constant: FAT32 is the next backend (docs/roadmap/roadmap.md) and will need
     a second row here and a `fat_writer.py` beside the others, exactly
     as TFS3 did.
     """
@@ -270,7 +270,7 @@ def unsourced_staged_files(seed_root):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--disk", default=os.path.join(REPO, "disk.img"))
-    ap.add_argument("--doc", default=os.path.join(REPO, "docs/filesystem-layout.md"))
+    ap.add_argument("--doc", default=os.path.join(REPO, "docs/reference/filesystem-layout.md"))
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
 
@@ -312,7 +312,7 @@ def main():
             f"      it, or its row should say `reserved`.")
 
     if problems:
-        print("check_layout: FAIL -- disk.img and docs/filesystem-layout.md disagree\n")
+        print("check_layout: FAIL -- disk.img and docs/reference/filesystem-layout.md disagree\n")
         print("\n".join(problems))
         print("\nThe doc is the source of truth: decide what the layout SHOULD be,")
         print("write that down, then make the build match it.")

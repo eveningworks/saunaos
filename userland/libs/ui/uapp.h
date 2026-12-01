@@ -67,7 +67,7 @@ struct uui_focus;   // ui/uui_focus.h -- desc.focus is a pointer, so a
 // This app draws WRITE-ONLY -- it stores every pixel of every frame and
 // never reads its surface back (a game's scaler, a video decoder). While
 // fullscreen the compositor may then lend it the display's own buffers,
-// which are write-combining memory (docs/scanout-design.md). A widget
+// which are write-combining memory (docs/design/scanout-design.md). A widget
 // app must not set this: blending reads the destination.
 #define UAPP_SCANOUT   0x04
 // This app draws its OWN frame -- title bar, border, buttons -- and the
@@ -373,7 +373,7 @@ struct uapp_desc {
 
     // Return 0 to REFUSE the close; the default accepts. Refusing
     // politely is not the same problem as a client that never answers,
-    // which is TWS's to solve (see docs/roadmap.md's M41).
+    // which is TWS's to solve (see docs/roadmap/roadmap.md's M41).
     //
     // **AN APP THAT ASKS ON CLOSE IGNORES A CLOSE WHILE IT IS ASKING**:
     // the compositor may send one twice (Alt+F4 twice, a second Close
@@ -993,7 +993,7 @@ struct ugfx_surface *uapp_surface(struct uapp_draw *d);
 // the design predicted Terminal would need to drive its own loop, and
 // Terminal turned out to need only uapp_flush() -- to PAINT at a moment
 // of its choosing -- so the hatch had no caller. It came back for SDL
-// (docs/sdl-design.md), which genuinely owns its loop: an SDL program
+// (docs/design/sdl-design.md), which genuinely owns its loop: an SDL program
 // calls SDL_PollEvent from its own while, and SDL's video driver pumps
 // uapp from there. Anything that only needs to paint early still wants
 // uapp_flush(), not this.

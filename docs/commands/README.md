@@ -10,7 +10,7 @@ a `dispatch()` builtin with no page fails the build; so does a page that
 documents nothing that exists. The first half is the one that matters --
 a command shipping with no documentation is not found by someone reading
 the docs, it is found by someone typing `help` and meeting a name
-nothing explains. `docs/roadmap.md` had wanted that check since the
+nothing explains. `docs/roadmap/roadmap.md` had wanted that check since the
 man-pages milestone was written.
 
 **A page's Synopsis is checked; its prose is not.** Where a program

@@ -155,7 +155,7 @@ void gdt_init(void) {
 }
 
 // THIS core's TSS: the scheduler runs only on the BSP until stage 5 of
-// docs/smp-design.md, and then each core switches its own.
+// docs/design/smp-design.md, and then each core switches its own.
 void gdt_set_kernel_stack(uint64_t rsp0) {
     this_cpu()->tss.rsp0 = rsp0;
 }

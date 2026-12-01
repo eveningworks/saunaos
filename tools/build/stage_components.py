@@ -8,7 +8,7 @@ definition carries the size of what the image really holds: the
 data/components/<id>.component text, then `Size=<bytes>` and
 `Files=<n>` summed over that component's files in the tree -- the
 numbers the Software app shows are the build's, never a figure someone
-keeps true (docs/software-design.md, "The data").
+keeps true (docs/design/software-design.md, "The data").
 
 A component marked `Built=if-present` with none of its paths in the tree
 (the compiler, from a checkout with no toolchain/native) is NOT staged,

@@ -25,4 +25,4 @@ what is not offered applies here too.
 `cc1plus` is the largest program on the disk and the hungriest: about
 115 MB for an iostream hello world at `-O2`, against `cc1`'s 50 or so
 for a C file. A 256 MiB guest (`make run MEM=256`) still compiles it;
-`docs/cc-design.md`, stage 3, has the measurements.
+`docs/design/cc-design.md`, stage 3, has the measurements.

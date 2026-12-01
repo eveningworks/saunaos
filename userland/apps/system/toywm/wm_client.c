@@ -8,7 +8,7 @@
 // this owns the presentation (a slot in windows[], chrome, geometry,
 // z-order, input routing). Everything crossing between them is a typed
 // message from abi/win_proto.h, which is what makes the server movable
-// to ring 3 later (docs/roadmap.md's Milestone 41).
+// to ring 3 later (docs/roadmap/roadmap.md's Milestone 41).
 //
 // Why this is a separate file rather than more of wm.c: it's a distinct
 // concern with its own external contract, exactly the split that
@@ -1104,7 +1104,7 @@ static void on_window_pong(int pid, uint32_t id, uint32_t serial);
 //
 // Exported rather than deleted so the gap is stated once, here, instead
 // of surfacing as an unused-function warning that reads like dead code.
-// See docs/wm-ring3-design.md.
+// See docs/design/wm-ring3-design.md.
 int wm_client_debug_command(const char *line, char *out, int cap) {
     char buf[DIAG_CMD_LEN];
     k_strlcpy(buf, line ? line : "", sizeof buf);
@@ -1952,7 +1952,7 @@ void wm_client_chan_pump(void) {
     // death notification, arriving on the transport this process
     // already polls every frame. The kernel used to send an event,
     // which meant it had to know a window existed; it does not any more
-    // (docs/winserver-ring3-design.md, stage 6b).
+    // (docs/design/winserver-ring3-design.md, stage 6b).
     //
     // A SMALL FIXED CAP, because this runs every frame: the scan keeps
     // a death that does not fit and reports it next frame.

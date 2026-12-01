@@ -1,4 +1,4 @@
-// webnet -- the Web Browser's network process (docs/browser-design.md,
+// webnet -- the Web Browser's network process (docs/design/browser-design.md,
 // stage 5): WebKit's NetworkProcess, Chrome's Network Service. One per
 // browser, started by it with `--app <pid>`; it ends when the browser
 // does.

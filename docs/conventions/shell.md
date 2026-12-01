@@ -74,7 +74,7 @@ this the obvious way), not from how much history it accumulated.
   `scheduler_idle()` and nothing else** -- that is what polls the debug
   console, while `vga_cursor_tick()`/`vga_present()` are console upkeep
   belonging to whoever owns the screen. `tools/tests/sweep/console_shell_test.py` is
-  the check; `docs/init-design.md`'s stage 4.
+  the check; `docs/design/init-design.md`'s stage 4.
 - **RING 3 CAN READ THE CONSOLE -- fd 0, and it BLOCKS.**
   `sys_read(0, buf, n)` parks the caller on `SCHED_WAIT_KEY` and
   the console terminal's `tty_enqueue()` wakes it from the IRQ, the same
@@ -102,7 +102,7 @@ this the obvious way), not from how much history it accumulated.
   this OS defaults to `se`, where that key produces something else:
   every `/` typed arrived as `-`, so `touch /probe.txt` created a file
   genuinely called `-probe.txt` -- which a substring assertion passed.
-  `kbd=us` on the GRUB line (`docs/boot-flags.md`) or `sh keyboard us`
+  `kbd=us` on the GRUB line (`docs/reference/boot-flags.md`) or `sh keyboard us`
   over the debug console fixes it; porting the table per layout was
   rejected, since it would then be silently wrong for anyone who changed
   the setting. The general form is this file's existing rule about
@@ -254,7 +254,7 @@ this the obvious way), not from how much history it accumulated.
   `QUERY_MMAUDIT`) and both builtins were deleted. No syscall number
   was spent; that is the point of the registry
   (`docs/conventions/storage.md`'s "adding one is a PROVIDER, not a
-  syscall", and `docs/query-design.md`'s stage 2).
+  syscall", and `docs/design/query-design.md`'s stage 2).
 
   **So a builtin that survives should name the capability it is waiting
   on**, and that capability should be a provider nobody has written
@@ -338,7 +338,7 @@ this the obvious way), not from how much history it accumulated.
   wants to be a setting, and a toggle that must not survive a reboot
   wants the non-persisting flavour, a TUNABLE. Then the whole command
   moves: read a provider, write a tunable, no new syscall. See
-  `docs/query-design.md`'s stage 3. A write-triggered ACTION like
+  `docs/design/query-design.md`'s stage 3. A write-triggered ACTION like
   `heap check` has precedent too -- `/proc/sys/vm/drop_caches` and
   SLUB's `validate` are both "do it now" on write.
 
@@ -561,7 +561,7 @@ fallback here, because the GUI Terminal took keys as window events and
 its fd 0 was a console another process owned -- a child inheriting that
 blocked forever on a keyboard it would never be given, and the window
 hung. That is gone with the reason for it: the Terminal opens a pty and
-runs `/bin/tosh` on the slave (`docs/tty-design.md`).
+runs `/bin/tosh` on the slave (`docs/design/tty-design.md`).
 
 The hazard predates removing the builtin (`catin` reaches it too), but
 removing the builtin is what made it easy to hit -- and a positive
@@ -711,7 +711,7 @@ Seven things that bite:
 duplicates `klineedit.c`, which is one editor compiled twice and shared
 by all three shells -- so every shell here turns ICANON off, exactly as
 `readline` does on Linux. It exists for programs with no editor of their
-own. `docs/tty-design.md` states it at length; do not "fix" it by
+own. `docs/design/tty-design.md` states it at length; do not "fix" it by
 deleting one of the two.
 
 ## A JOB IS A PROCESS GROUP, AND THE JOB TABLE IS THE SHELL'S

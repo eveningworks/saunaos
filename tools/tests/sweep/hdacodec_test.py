@@ -2,7 +2,7 @@
 """tools/tests/sweep/hdacodec_test.py -- a ring-3 driver reads the codec graph and
 reaches the same answer the kernel does.
 
-Stage 3 of docs/umdf-design.md. The KTESTs beside `kernel/lib/
+Stage 3 of docs/design/umdf-design.md. The KTESTs beside `kernel/lib/
 hda_codec.c` drive the parser from a synthetic codec and need no
 hardware; `tools/tests/sweep/devclaim_test.py` covers the claim itself. Neither can
 cover what this stage exists for -- A PROCESS DRIVING A REAL

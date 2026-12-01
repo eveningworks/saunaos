@@ -1,6 +1,6 @@
 // Image Viewer's window and menus. Read when the program starts -- edit
 // this on the disk (/usr/share/ui/imgview.ui) and reopen it; the language
-// is docs/ui-files-design.md. The program draws the stage behind the
+// is docs/design/ui-files-design.md. The program draws the stage behind the
 // picture and the Properties panel's facts, sets the panel's width (19
 // lines, at most half the window) and the wallpaper buttons' height, and
 // places the slideshow's transport in the pill it paints.

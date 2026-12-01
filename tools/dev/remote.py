@@ -5,7 +5,7 @@ WHY THIS EXISTS
 ---------------
 `tools/lib/vm.py` drives a QEMU guest through its serial debug console. It
 cannot reach the BARE-METAL laptop, which has no serial console attached
-and is where half the open bugs in `docs/bugs.md` live -- a USB mouse
+and is where half the open bugs in `docs/roadmap/bugs.md` live -- a USB mouse
 that will not bind, a power button that needs two presses, a garbled
 product string. Those need a session to be able to type at that machine
 and to put a rebuilt binary on it.
@@ -1055,7 +1055,7 @@ def do_sync(host, telnet_port, tftp_port, local_dir, remote_dir, timeout,
     try:
         # `force` sends the whole tree, comparing nothing: the comparison
         # runs the MACHINE's `sum`, and the laptop's is wrong on large
-        # files (docs/bugs.md) -- a flash that trusts it can leave a
+        # files (docs/roadmap/bugs.md) -- a flash that trusts it can leave a
         # binary behind that the new kernel then cannot run.
         todo = sorted(want) if force else \
                _remote_mismatches(sess, host, tftp_port, remote_dir, want,
@@ -1363,7 +1363,7 @@ def _verify_offline(host, tftp_port, local, want, timeout,
 # **A LIBRARY THE MACHINE DOES NOT HAVE GOES FIRST, before /bin.** The
 # held session survives a new /bin only while the programs it runs --
 # `sum`, `mkdir`, `chmod` -- still find their libraries, and a new /bin
-# can need a library that is NEW: stage 5 of docs/tree-design.md split
+# can need a library that is NEW: stage 5 of docs/design/tree-design.md split
 # libuapp.so into libbase/libnet/libmedia/libui, so a machine flashed
 # across it got a /bin/sum needing a libbase.so it did not have, every
 # later comparison came back empty, and nothing after /bin was sent. A
@@ -1750,7 +1750,7 @@ def main():
     y.add_argument("--force", action="store_true",
                    help="send EVERY file, comparing nothing -- the machine's "
                         "`sum` is what the comparison trusts, and the "
-                        "laptop's is wrong on large files (docs/bugs.md)")
+                        "laptop's is wrong on large files (docs/roadmap/bugs.md)")
     y.add_argument("--delete", action="store_true",
                    help="also delete the machine's files the local tree "
                         "lacks (rsync --delete); see them first with "

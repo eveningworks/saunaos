@@ -4,7 +4,7 @@
 // A WEB PAGE IN A WIDGET, drawn by another process: each view starts its
 // own /bin/webcontent (NetSurf), which paints the page into shared memory
 // this widget copies from, and hears the person's input as records
-// (net/webview_proto.h). docs/browser-design.md, stage 5. WKWebView,
+// (net/webview_proto.h). docs/design/browser-design.md, stage 5. WKWebView,
 // WebView2, Android's WebView -- an embeddable view is a CLIENT of an
 // engine process, never the engine.
 //

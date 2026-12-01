@@ -2,7 +2,7 @@
 //
 // The protocol lives in /lib/libhttp.so (<uhttp.h>), not here: there
 // were about to be three copies of a URL parser and a header scan --
-// this, /bin/httpd, and the /bin/update that docs/update-design.md
+// this, /bin/httpd, and the /bin/update that docs/design/update-design.md
 // designs -- and the part that is easy to get wrong is invisible in all
 // three (a stream read returns at most SYS_NET_STREAM_READ_MAX bytes,
 // so the blank line ending the headers can straddle any two reads).

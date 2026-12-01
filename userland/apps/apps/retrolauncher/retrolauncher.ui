@@ -4,7 +4,7 @@
 // userland/common/w16prefs.c's table says its type -- and a choice's
 // value= is spelt as that file spells it. The font card, the sound table,
 // the drive and folder lists and the Screen effect page are the program's.
-// The language: docs/ui-files-design.md. Read when Retro Launcher starts:
+// The language: docs/design/ui-files-design.md. Read when Retro Launcher starts:
 // edit /usr/share/ui/retrolauncher.ui and reopen it.
 options #options title="Retro Launcher Options" size=118x30 {
     page "General" note="What programs are told, what happens when one fails or calls what w16 lacks, and what opening one in the File Manager does." {

@@ -445,7 +445,7 @@ static int item_width(int i) {
 // tray_clock_rect() all used to be separate copies of this loop in
 // spirit -- and the taskbar's own history says what that costs: window
 // buttons laid out against a separately-guessed tray width ran under
-// the clock (docs/bugs.md, fixed). `want` is the item whose rect the
+// the clock (docs/roadmap/bugs.md, fixed). `want` is the item whose rect the
 // caller is after, or -1 for "just tell me where the strip ends";
 // `visit` (nullable) is called for every active item in draw order.
 // Returns the leftmost x the tray occupies.

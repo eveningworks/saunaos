@@ -19,4 +19,4 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
   from the bind line first. **Two playbacks back to back are ONE
   stream** (soundd keeps the card 2 s idle), so a restart fault needs a
   longer gap. The driver's `usbaudio: start`/`stop` lines are the
-  evidence; `docs/bugs.md` has what is open.
+  evidence; `docs/roadmap/bugs.md` has what is open.

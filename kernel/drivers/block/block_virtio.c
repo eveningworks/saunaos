@@ -77,7 +77,7 @@ int blk_virtio_init(void) {
     // VIRTIO-BLK IS THE PREFERRED DISK when one is attached; ATA is the
     // fallback and the legacy path. That is the opposite of the rule
     // this shipped with, and the reason is measured rather than
-    // aesthetic: ~10x ATA's write throughput under KVM (docs/testing.md
+    // aesthetic: ~10x ATA's write throughput under KVM (docs/guides/testing.md
     // has the table), and the kernel test suite runs 6.4 s on virtio
     // against 11.9 s on ATA, passing 3 runs in 3 where ATA passed 2 in
     // 3. ATA's remaining flake is a host-I/O stall its ~1 s pre-issue

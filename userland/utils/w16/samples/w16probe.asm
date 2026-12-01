@@ -76,7 +76,7 @@
 ;           Mark=   DrawText of "&a&b" on a white bitmap: GetPixel's low word on the underline's row under
 ;                   the a, then under the b -- 3.1 underlined only a line's LAST prefixed letter (FFFF0000)
 ; Meant to run on real Windows 3.11 for Workgroups and on w16, the check of both: w16_gui_test.py reads
-; the file. (On the reference VM it has stopped finishing -- docs/bugs.md.) Its windows stay hidden. Its
+; the file. (On the reference VM it has stopped finishing -- docs/roadmap/bugs.md.) Its windows stay hidden. Its
 ; name sorts after fault.exe: tests index the samples by their place.
 ; Build: tools/gen/gen_ne.py.
 ;

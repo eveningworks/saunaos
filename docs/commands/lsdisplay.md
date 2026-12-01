@@ -31,7 +31,7 @@ desktop's idle timer).
 It does not change anything -- the mode is `config set resolution`, and
 the setting only offers what the driver lists. And it reads the EDID
 the kernel read at boot; a monitor plugged in later is not seen until
-hotplug exists (`docs/roadmap.md`).
+hotplug exists (`docs/roadmap/roadmap.md`).
 
 ## Where the EDID comes from
 

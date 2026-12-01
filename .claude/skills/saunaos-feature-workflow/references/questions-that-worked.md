@@ -26,7 +26,7 @@ loading from persistent disk at runtime, which needed filesystem
 changes first). The question that got asked wasn't generic ("small or
 large change?") but specific to what research found: build just one
 piece, build both, or just write up the plan. The user picked
-"just plan it," which is exactly why `docs/roadmap.md` exists -- it's
+"just plan it," which is exactly why `docs/roadmap/roadmap.md` exists -- it's
 the parking lot for exactly this kind of answer (this list used to
 live in README.md's "Ideas for what's next" heading, before README got
 trimmed down and the section moved out to its own file).
@@ -88,7 +88,7 @@ session (shipped, documented, committed, pushed as its own unit) before
 Phase 3 was even started -- in a *later* session, when the user asked
 for it by name ("Start Phase 3"). Two lessons: don't silently roll a
 deferred phase into the same delivery just because it's easy to keep
-going, and a `docs/roadmap.md` note naming the deferred phase precisely
+going, and a `docs/roadmap/roadmap.md` note naming the deferred phase precisely
 (not just "more compositor work later") is what let a fresh session
 pick it up cold with zero re-explaining needed.
 
@@ -390,7 +390,7 @@ questions rather than a guess.
    payoff is `lsdev` naming the controller), all the way to a typing
    keyboard (~1290), keyboard and mouse (~1400). Each option's preview
    was a stage table, so the cost was visible rather than described.
-2. *xHCI only, or UHCI first?* -- because `docs/roadmap-details.md`
+2. *xHCI only, or UHCI first?* -- because `docs/roadmap/roadmap-details.md`
    itself recommends UHCI as "dramatically simpler if the goal is
    first proving out the general model", and disagreeing with the
    repo's own written plan is a decision the maintainer should make,

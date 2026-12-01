@@ -166,7 +166,7 @@ static const struct uui_table_column COLUMNS[] = {
     { "PID",    6, UUI_TALIGN_RIGHT, "pid", 0 },
     { "Status", 18, UUI_TALIGN_LEFT, "status", 0 },
     // The EFFECTIVE user, procps' USER: root for the services, `user` for
-    // the desktop and what it starts (docs/users-design.md). Hidden: shown,
+    // the desktop and what it starts (docs/design/users-design.md). Hidden: shown,
     // it opened the window past a 1280-wide screen; the details pane's
     // subtitle names the selected process's.
     { "User", 9, UUI_TALIGN_LEFT, "user", UUI_TCOL_HIDDEN },

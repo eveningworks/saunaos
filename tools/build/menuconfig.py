@@ -21,7 +21,7 @@ build_conf.py would refuse: each save is parsed by it before it lands.
 
 Keys: arrows move, Tab or Left/Right changes pane, Space toggles or cycles
 a value, Enter edits a number or text (on `cmdline`, a checklist of
-docs/boot-flags.md's words), / searches, d lists the changes, s saves to
+docs/reference/boot-flags.md's words), / searches, d lists the changes, s saves to
 build.local.conf, S writes build.conf, w writes the changes as a profile
 (configs/<name>.conf), q quits. A driver shows whether it CAN be a module
 (gen_modalias.py's export check on its built object); the Profiles group
@@ -132,14 +132,14 @@ def profile_info(name):
     return desc, [(k, n, v) for k, n, v, _ln in bc.parse(path)]
 
 
-BOOT_FLAGS = os.path.join(REPO, "docs", "boot-flags.md")
+BOOT_FLAGS = os.path.join(REPO, "docs", "reference", "boot-flags.md")
 # update_server.py's PUBLISHABLE_PROFILES: `w` never writes one, so the
 # profile a release is built from changes only by a reviewed commit.
 PUBLISHED_PROFILES = {"release"}
 
 
 class BootWord:
-    """One row of docs/boot-flags.md's table: its forms (`smp=run`,
+    """One row of docs/reference/boot-flags.md's table: its forms (`smp=run`,
     `smp=park`; `nokaslr`; `loglevel=<0-7>`) and what it does."""
     def __init__(self, forms, desc):
         self.forms, self.desc = forms, desc
@@ -694,7 +694,7 @@ class UI:
         return c in ("y", "Y")
 
     def pick_boot_words(self, current):
-        """The cmdline as a checklist of docs/boot-flags.md's words. Returns
+        """The cmdline as a checklist of docs/reference/boot-flags.md's words. Returns
         the new line, or None for no change. A word the table does not
         know is kept as it is."""
         rows = boot_words()
@@ -706,7 +706,7 @@ class UI:
             sel = min(sel, max(0, len(shown) - 1))
             h, w = self.scr.getmaxyx()
             self.scr.erase()
-            self.put(0, 1, f"cmdline -- boot words (docs/boot-flags.md, {len(rows)})", curses.A_BOLD)
+            self.put(0, 1, f"cmdline -- boot words (docs/reference/boot-flags.md, {len(rows)})", curses.A_BOLD)
             if filt:
                 self.put(0, w - len(filt) - 12, f"/ filter: {filt}", self.attr(3, 0))
             body = h - 6

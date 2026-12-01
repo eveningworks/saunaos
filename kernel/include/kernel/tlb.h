@@ -1,7 +1,7 @@
 #ifndef KERNEL_TLB_H
 #define KERNEL_TLB_H
 
-// TLB shootdown (docs/smp-design.md, stage 6): a page-table change other
+// TLB shootdown (docs/design/smp-design.md, stage 6): a page-table change other
 // cores may have cached is flushed on THEM before it counts -- before a
 // frame it unmapped is freed, before a downgrade to read-only is relied
 // on. Linux's flush_tlb_mm_range(), NT's KeFlushEntireTb() in its first,

@@ -1,7 +1,7 @@
 #ifndef ULIB_UCOMPONENT_H
 #define ULIB_UCOMPONENT_H
 
-// The OPTIONAL COMPONENTS of this machine (docs/software-design.md): what
+// The OPTIONAL COMPONENTS of this machine (docs/design/software-design.md): what
 // each one is, whether it is installed, whose a file is, and removing one.
 // Shared by /bin/component, the Software app, /bin/update (which skips a
 // removed one) and the GPL switch's readers -- toywm's Start menu and

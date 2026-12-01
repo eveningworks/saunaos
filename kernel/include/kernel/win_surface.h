@@ -81,7 +81,7 @@ int win_surface_present(int pid, int x, int y, int w, int h, int *out_back);
 // Which pid holds the grant, or 0. For diagnostics (`gui compositor`).
 int win_surface_holder(void);
 
-// The lease (docs/scanout-design.md): the holder's scanouts mapped into
+// The lease (docs/design/scanout-design.md): the holder's scanouts mapped into
 // `pid`'s address space too, so that process may present. Geometry
 // answered as win_surface_grant() answers it; `*out_back` is the
 // buffer the lessee draws into first. Refused with no holder, with a

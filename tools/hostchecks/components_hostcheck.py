@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The optional components' build half, on the HOST: the check, the staging, the manifest tags.
 
-docs/software-design.md, stage 1. Three readers must agree about which
+docs/design/software-design.md, stage 1. Three readers must agree about which
 file is whose -- tools/lib/components.py (the check and the seed step),
 tools/build/stage_components.py, and tools/dev/update_server.py's
 manifest -- and this holds each against a staging tree it builds in a

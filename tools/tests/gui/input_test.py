@@ -2,7 +2,7 @@
 """`gui input`: a sequence of keys and pointer steps the window manager times, not the host.
 
 WHY THIS EXISTS. An Alt+Tab TAP sent as two `gui key` commands is timed by two serial round trips, and under
-the parallel suite that is past the switcher's 100 ms: the tap becomes a hold (docs/gui-test-sync-design.md,
+the parallel suite that is past the switcher's 100 ms: the tap becomes a hold (docs/design/gui-test-sync-design.md,
 14 of 77 flakes were input or animation timing). `gui input` takes the whole sequence at once and feeds each
 step when the GUEST's clock says it is due.
 

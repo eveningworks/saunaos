@@ -2,7 +2,7 @@
 #define KERNEL_BKL_H
 
 // The big kernel lock: one core in the kernel at a time, while ring 3
-// runs on all of them (docs/smp-design.md, stage 4). Linux 2.0's
+// runs on all of them (docs/design/smp-design.md, stage 4). Linux 2.0's
 // kernel_flag, in its shape: OWNED BY A CORE AND RECURSIVE, so an
 // interrupt on the holding core nests instead of deadlocking, with the
 // depth in that core's struct cpu.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The host widget harness: every tools/hostchecks/uitest/*_uitest.c, built
 against the REAL toolkit with the host gcc and run in seconds, no QEMU
-(docs/gui-unittest-design.md, stage 1).
+(docs/design/gui-unittest-design.md, stage 1).
 
 WHAT IT BUILDS. Every .c in userland/libs/{base,net,media,ui}/ and the
 kernel/lib sources ring 3 shares (read from the Makefile's
@@ -95,7 +95,7 @@ EXTRA = {   # per-source flags the Makefile adds
 # guest's positional initialisers and utest.h's bounded lines trip.
 CASE_FLAGS = ["-std=gnu11", "-ffreestanding", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
               "-Wno-missing-field-initializers", "-Wno-format-truncation"]
-# A C++ app (the uixx layer's, docs/uixx-design.md) is compiled HOSTED,
+# A C++ app (the uixx layer's, docs/design/uixx-design.md) is compiled HOSTED,
 # against glibc and the host's libstdc++: tolibc's headers cannot sit under
 # libstdc++'s, and the kernel's come AFTER the system's, since abi/ has an
 # errno.h of its own. Only the toolkit's headers are shared, and they lay

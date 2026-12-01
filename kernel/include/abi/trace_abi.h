@@ -14,7 +14,7 @@
 // A traced process's syscalls as RECORDS: the ring a tracer hands
 // SYS_SPAWN with SPAWN_TRACE_RING (abi/syscall_abi.h), which the kernel
 // fills with one record per syscall entry and exit -- FreeBSD's
-// ktrace(2) shape, decoded in ring 3. docs/trace-design.md has the plan.
+// ktrace(2) shape, decoded in ring 3. docs/design/trace-design.md has the plan.
 //
 // The ring is an shm object the TRACER created: a header page-slice,
 // then fixed-size records, so a record never straddles a page and the

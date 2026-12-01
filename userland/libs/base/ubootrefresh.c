@@ -34,7 +34,7 @@ char *ubootrefresh_record(void) {
 }
 
 // AN UPDATE THAT TOUCHED THE KERNEL STAGES EVERY FILE FOR THE NEXT BOOT,
-// /install's included (docs/update-design.md), so until that restart the
+// /install's included (docs/design/update-design.md), so until that restart the
 // live /install is the OLD payload: the staged copy is what to compare
 // against, and nothing may be written from either.
 static int payload_pending(void) {
@@ -156,7 +156,7 @@ static void sayf(void (*say)(void *, const char *), void *ctx, const char *fmt, 
 
 // grub.cfg's half: every SaunaOS entry gains the bootpart= lines the
 // payload's grub.cfg has, so the kernel roots on the disk GRUB booted from
-// (docs/boot-flags.md). EDITED, never replaced -- the file is the
+// (docs/reference/boot-flags.md). EDITED, never replaced -- the file is the
 // machine's own, bootcfg and the Boot Manager write it, and grubby's rule
 // is that a tool adds what it owns and leaves the rest. After the core
 // image, because only a core with `probe` can answer it; either half

@@ -8,7 +8,7 @@ WHAT A BROKEN VERSION WOULD STILL PASS, and what is asserted instead:
   - "the files exist" passes a stale disk: every file in build/sysroot is compared
     BYTE FOR BYTE with a fresh staging from the tree, and the image's two directories
     with build/sysroot -- in BOTH directions, so a header the tree deleted that is
-    still on the image fails (docs/cc-design.md: a program compiled against stale
+    still on the image fails (docs/design/cc-design.md: a program compiled against stale
     headers, with nothing to say so);
   - "the headers are there" passes an SDK that only compiles with the tree's -I
     flags: a program using stdio, malloc, setjmp, varargs, errno, unistd and a

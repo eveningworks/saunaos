@@ -1,5 +1,5 @@
 // fork() and exec(): the compatibility pair beside spawn
-// (docs/fork-design.md), proved from ring 3.
+// (docs/design/fork-design.md), proved from ring 3.
 //
 // What a broken version would still pass, and the check that stops it:
 // a fork that COPIED nothing would still return twice, so the child

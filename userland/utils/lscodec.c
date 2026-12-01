@@ -1,6 +1,6 @@
 // lscodec -- the HD Audio codec graph, read by a process.
 //
-// STAGE 3 of docs/umdf-design.md, and the first ring-3 driver in this
+// STAGE 3 of docs/design/umdf-design.md, and the first ring-3 driver in this
 // tree. It takes an HD Audio controller off the kernel, maps its
 // registers, drives its command ring itself, walks the codec graph, and
 // hands the controller back.

@@ -1,4 +1,4 @@
-// strace's RECORD RING (abi/trace_abi.h, docs/trace-design.md stage 1):
+// strace's RECORD RING (abi/trace_abi.h, docs/design/trace-design.md stage 1):
 // this program traces ITSELF, run as `tracering_test child`, into a one-page
 // ring it drains slowly, and checks what came back.
 //

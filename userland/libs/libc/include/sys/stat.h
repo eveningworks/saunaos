@@ -47,7 +47,7 @@ int mkdir(const char *path, mode_t mode);
 // (kernel/fs/tfs3_internal.h's T3_MODE_DEFAULT), with the mask taken off:
 // the mode open() and mkdir() are given does not reach the kernel yet,
 // because the tools that write programs (a shell's `>`, the updater)
-// never chmod what they write (docs/roadmap.md, Multi-user & file
+// never chmod what they write (docs/roadmap/roadmap.md, Multi-user & file
 // permissions).
 //
 // Returns the PREVIOUS mask, as POSIX says.

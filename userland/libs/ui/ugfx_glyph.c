@@ -1,5 +1,5 @@
 // The glyph cache: every character the session atlas lacks, rasterized
-// on first use and kept per process (docs/utf8-design.md, "Decided
+// on first use and kept per process (docs/design/utf8-design.md, "Decided
 // here", 3 and 4). ugfx.c asks it for anything past U+00FF.
 //
 // THE SHAPE IS PANGO'S AND DIRECTWRITE'S: glyphs rendered on demand,

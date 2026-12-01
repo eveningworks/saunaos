@@ -3,7 +3,7 @@
 
 // The kernel event trace: a ring of binary records per core, written at
 // fixed points and read in ring 3 -- Linux ftrace's per-CPU ring buffer,
-// ETW's per-CPU buffers (docs/trace-design.md, "The kernel event ring").
+// ETW's per-CPU buffers (docs/design/trace-design.md, "The kernel event ring").
 // The records, events and groups are abi/ktrace_abi.h's.
 //
 // **ARMED, OFF BY DEFAULT** (`kernel.trace`, `trace start`): disarmed, a

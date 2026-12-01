@@ -8,7 +8,7 @@ WHAT IT CHECKS
 --------------
 /etc/remote.conf and /etc/remote.secret are root's, so System Settings'
 Remote Desktop page STAGES its edits and Apply... sends them to privd as
-ONE request (docs/users-design.md, D3b2a):
+ONE request (docs/design/users-design.md, D3b2a):
 
   * three edits -- the port one up, a trusted address added, a password
     typed -- leave the file alone until Apply;

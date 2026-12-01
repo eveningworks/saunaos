@@ -71,7 +71,7 @@
 #define TF_RSP     20
 #define TF_SS      21
 
-// SCHED_ZOMBIE (Milestone 1 phase 4b, docs/roadmap.md): a process that
+// SCHED_ZOMBIE (Milestone 1 phase 4b, docs/roadmap/roadmap.md): a process that
 // has exited but hasn't been scheduler_poll()'d yet. Previously
 // scheduler_on_exit() freed a slot straight to SCHED_UNUSED and
 // discarded the exit code (nothing consumed it -- schedtest's own wait
@@ -324,7 +324,7 @@ struct sched_process {
     // state would have to remember which state it displaced and what
     // channel that state was waiting on -- bookkeeping for a transition
     // nothing here can even exercise, because this kernel has no
-    // interruptible syscalls (docs/roadmap.md) to wake a blocked
+    // interruptible syscalls (docs/roadmap/roadmap.md) to wake a blocked
     // process into a stop. As a flag it composes with all four states
     // for free: find_next_runnable() skips it, a wake still lands and
     // leaves the slot READY-but-stopped, and SIGCONT is one clear.
@@ -508,7 +508,7 @@ extern int g_slots_ready;  // slots that have a kernel stack (whole chunks)
 extern int g_init_pid;
 extern volatile int alive_count;
 
-// **WHAT RUNS IS PER CORE** (docs/smp-design.md, stage 5): these three
+// **WHAT RUNS IS PER CORE** (docs/design/smp-design.md, stage 5): these three
 // are this core's struct cpu fields, so 140 uses read the right core's
 // without each asking. Everything else in procs[] is shared and read
 // under the kernel lock.
@@ -541,7 +541,7 @@ static inline struct cpu *sched_here(void) {
 #define set_rotation_pos(v)     SCHED_HERE_SET(sched_rot, (v))
 #define set_need_resched(v)     SCHED_HERE_SET(sched_resched, (v))
 
-// ---- the run queues (sched_rq.c; docs/smp-design.md, stage 7, 2b) -----
+// ---- the run queues (sched_rq.c; docs/design/smp-design.md, stage 7, 2b) -----
 //
 // **ONE QUEUE PER CORE, Linux's struct rq**: a lock, the fair READY list,
 // its count, the floor its wakes are placed against. Realtime slots are on

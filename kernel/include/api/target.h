@@ -2,7 +2,7 @@
 #define TARGET_H
 
 // The BOOT TARGET: what this machine is for, and therefore what init
-// starts (docs/init-design.md's R7a, stage 2).
+// starts (docs/design/init-design.md's R7a, stage 2).
 //
 // Two values today -- `text` and `graphical` -- persisted as
 // /etc/saunaos.conf's `default_target` key and reachable from ring 3 as

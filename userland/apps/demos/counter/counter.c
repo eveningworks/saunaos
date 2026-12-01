@@ -1,6 +1,6 @@
-// Counter -- the worked example of docs/gui-app-tutorial.md, kept in the
+// Counter -- the worked example of docs/guides/gui-app-tutorial.md, kept in the
 // tree so it BUILDS: a tutorial whose code is only in prose describes an
-// API that no longer exists within a month (docs/uapp-design.md's sketch
+// API that no longer exists within a month (docs/design/uapp-design.md's sketch
 // did). Change this file and the tutorial together.
 //
 // A label, a bar drawn by hand, and two buttons in a row: the three

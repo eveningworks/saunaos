@@ -1,4 +1,4 @@
-# The login screen (users D2b, docs/users-design.md). Started by init
+# The login screen (users D2b, docs/design/users-design.md). Started by init
 # when the boot target is `graphical` and NO session is on: at boot when
 # `login.autologin` names no account, and again after a sign-out. The
 # compositor in greeter mode draws the login screen alone; privd checks

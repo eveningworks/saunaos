@@ -26,7 +26,7 @@
 
 void gui3_main(void) {
     // THE ROLE IS SINGLE. Since init started supervising the desktop
-    // (docs/init-design.md stage 2) a `graphical` boot already has one,
+    // (docs/design/init-design.md stage 2) a `graphical` boot already has one,
     // and a second toywm would come up, be refused the compositor role
     // by win_server.c, and exit -- silently, from the user's side, which
     // is the exact shape of bug this repo keeps writing up. Ask first.

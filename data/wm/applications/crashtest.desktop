@@ -6,7 +6,7 @@
 # lives where you go looking for it.
 #
 # The kernel half refuses unless booted with `faultinject` (see
-# docs/boot-flags.md); the app shows the buttons either way and says so.
+# docs/reference/boot-flags.md); the app shows the buttons either way and says so.
 Name=Crash Test
 Exec=/bin/wm/demos/crashtest
 Category=development

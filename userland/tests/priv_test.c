@@ -1,4 +1,4 @@
-// What an identity may DO, from ring 3 (docs/users-design.md, stage B):
+// What an identity may DO, from ring 3 (docs/design/users-design.md, stage B):
 // the admin rows and a device claim need euid 0, the seat may mount and unmount only under
 // /media/ and /net/, a signal needs the target's owner, and an elevated
 // spawn needs privd's grant for exactly that command line, once. netd

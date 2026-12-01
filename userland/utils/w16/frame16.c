@@ -2,7 +2,7 @@
 // into the toywm window (an undecorated one, WIN_HINT_NO_DECOR): the
 // sizing border with its corner notches, the caption, the control-menu
 // box and the minimize/maximize arrows. The look is the "Win16 windows in
-// toywm" mockup's L3 (docs/w16-design.md). It holds no program state,
+// toywm" mockup's L3 (docs/design/w16-design.md). It holds no program state,
 // which is why the main thread can draw it while the task runs.
 #include "w16_internal.h"
 

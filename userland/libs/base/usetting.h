@@ -112,7 +112,7 @@ int usetting_choices(const char *name, char (**value)[SETTING_ABI_VALUE_MAX],
 // which is the contract the kernel's own index already carried.
 int usetting_dispatch(struct setting_msg *m);
 
-// --- a person's kernel settings (users D3c, docs/users-design.md) -------
+// --- a person's kernel settings (users D3c, docs/design/users-design.md) -------
 //
 // The kernel's pointer, keyboard and font settings are a person's
 // (SETTING_ABI_SF_PERSON): a SET or UNSET of one here, by a process with
@@ -126,7 +126,7 @@ int usetting_dispatch(struct setting_msg *m);
 // the machine's back when the session ends (SETTING_OP_REVERT).
 int usetting_session_apply(void);
 
-// --- the machine's settings (users D3b, docs/users-design.md) ----------
+// --- the machine's settings (users D3b, docs/design/users-design.md) ----------
 //
 // A setting that is neither a person's (SETTING_ABI_SF_PERSON) nor the
 // seat's for a process at the machine is root's to change: a SET or UNSET

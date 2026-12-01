@@ -1666,7 +1666,7 @@ static void cmd_state(struct dbg_out *o, int json) {
         // The frontmost window, named by its client's pid, so "which
         // window is on top" can be asked WITHOUT pulling the whole
         // window list -- which is capped at WIN_DEBUG_REPLY_MAX and
-        // truncates past about twenty-five windows (docs/bugs.md).
+        // truncates past about twenty-five windows (docs/roadmap/bugs.md).
         // -1 when there are no windows at all.
         // The fontd generation this compositor has mapped and repainted
         // with -- what a test waits on after a font change, since fontd
@@ -1999,7 +1999,7 @@ static int cmd_rclick(int x, int y) {
 // is consumed per wm_run() iteration and the loop iterates as fast as it
 // can while input is pending, so 48 steps take about as long as 8. What
 // they buy is intermediate positions a hit region cannot be stepped
-// over -- see docs/roadmap-details.md's "Finer `gui drag`
+// over -- see docs/roadmap/roadmap-details.md's "Finer `gui drag`
 // interpolation".
 #define DRAG_STEPS 8
 #define DRAG_STEPS_MAX (INJECT_MAX - 4)  // room for the press and release
@@ -2091,7 +2091,7 @@ static int cmd_wheel(const char *s) {
     return parse_int(s, &delta) && delta != 0 && cmd_wheel_push(delta);
 }
 
-// --- `gui input`: a sequence the WM times (docs/gui-test-sync-design.md) ---
+// --- `gui input`: a sequence the WM times (docs/design/gui-test-sync-design.md) ---
 //
 // ONE COMMAND, THE GAPS IN GUEST TIME. A tap sent as two `gui key`s is
 // timed by the HOST -- two serial round trips -- and under load a tap

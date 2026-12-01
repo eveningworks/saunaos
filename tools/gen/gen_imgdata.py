@@ -11,7 +11,7 @@ same encoder settings to keep in step.
                 compares userland/libs/media/uimg_*.c's output against a
                 different implementation's, not against its own. A
                 decoder tested only against itself is the AES-with-a-
-                wrong-round-key problem docs/roadmap-details.md warns
+                wrong-round-key problem docs/roadmap/roadmap-details.md warns
                 about -- self-consistent and worthless.
 
                 THE QOI VECTORS ARE ENCODED BY PILLOW TOO, which matters

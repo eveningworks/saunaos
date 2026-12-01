@@ -157,7 +157,7 @@ The consequence nobody had connected: `preflight.sh` runs
 assert `r.leaked == 0`. So the gate booted the image, cut its power
 mid-write, and then failed a suite on the debris it had just created --
 reliably, on the FIRST run, on a freshly seeded disk. It was recorded in
-`docs/bugs.md` for three days as a filesystem defect, twice with the
+`docs/roadmap/bugs.md` for three days as a filesystem defect, twice with the
 wrong reproduction ("the SECOND consecutive preflight", then "one
 ordinary boot"), because every attempt to characterise it changed the
 timing and so changed the answer.
@@ -443,7 +443,7 @@ tools by a measured flake rate.
 
 ## Widgets are tested on the HOST against the real toolkit, with only the platform stubbed
 
-Chosen 2026-11-17 (`docs/gui-unittest-design.md`, stage 1), when the GUI
+Chosen 2026-11-17 (`docs/design/gui-unittest-design.md`, stage 1), when the GUI
 suite's 151 tools had grown to ~16.5 minutes and the time was measured
 to be inside them -- serial round trips, frame waits and pixel reads
 under TCG -- not in booting.
@@ -484,7 +484,7 @@ stage 2's offscreen uapp can run the app's real code.
 
 ## A whole app is tested headless by standing in for the COMPOSITOR at the syscall seam, not by a second uapp backend
 
-Chosen 2026-11-17 (`docs/gui-unittest-design.md`, stage 2), with the
+Chosen 2026-11-17 (`docs/design/gui-unittest-design.md`, stage 2), with the
 maintainer away and the Recommended route taken.
 
 **The obvious shape was a backend inside `uapp`** -- Qt's QPA plugin: an

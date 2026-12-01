@@ -427,7 +427,7 @@ out:
 
 // SYS_DEV_MAP_BAR -- a device's register file, mapped into a process.
 //
-// Stage 1 of docs/umdf-design.md. It lives here rather than in a driver
+// Stage 1 of docs/design/umdf-design.md. It lives here rather than in a driver
 // file because what it really is, is an mmap whose backing is a BAR:
 // the arena pick, the region slot and the teardown are all this file's,
 // and only the validation is new.

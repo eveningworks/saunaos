@@ -209,7 +209,7 @@ extern "C" {
 // by POSITION, untouched by any modifier, reads keyboard_try_get_physical()'s
 // stream through the compositor (abi/win_proto.h's WIN_EV_KEY_PHYS).
 
-// A typed character is a UNICODE CODEPOINT (docs/utf8-design.md, step
+// A typed character is a UNICODE CODEPOINT (docs/design/utf8-design.md, step
 // 2): ASCII, the Latin-1 Supplement, and everything past it a layout in
 // /usr/share/kbs types -- Polish a-ogonek is 0x105. What crosses a TTY is
 // its UTF-8 (api/termkey.h); a window receives the codepoint whole.
@@ -320,7 +320,7 @@ int keyboard_getchar_mods(uint8_t *out_mods);
 // typing. The non-blocking `keyboard_try_getchar*` below are untouched.
 //
 // It exists because init started supervising the desktop
-// (docs/init-design.md stage 2): the desktop is now up while the
+// (docs/design/init-design.md stage 2): the desktop is now up while the
 // physical shell is still sitting at a prompt behind it, and both were
 // draining the same ring. Whichever polled first won, so keys typed at
 // the desktop were being executed by an invisible shell -- measured, not
@@ -336,7 +336,7 @@ int keyboard_getchar_mods(uint8_t *out_mods);
 //
 // This is a placeholder for real console ownership, not the finished
 // article -- a per-TTY input queue with a foreground process is the TTY
-// milestone's job (docs/init-design.md's R9). What it buys today is that
+// milestone's job (docs/design/init-design.md's R9). What it buys today is that
 // exactly one thing reads the keyboard at a time.
 void keyboard_suspend_blocking(int on);
 

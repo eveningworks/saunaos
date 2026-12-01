@@ -1,4 +1,4 @@
-# The optional component Web Browser (docs/software-design.md). MIT, but
+# The optional component Web Browser (docs/design/software-design.md). MIT, but
 # every page is drawn by the Web page engine, so it Needs it.
 Name=Web Browser
 Summary=Websites and local pages, drawn by the Web page engine

@@ -32,7 +32,7 @@ Needs gcc with ASan/UBSan and nasm.
 """
 
 # w16's NE parser against tools/gen/gen_ne.py --dump, and fuzzed under
-# ASan/UBSan (docs/w16-design.md); gcc and nasm.
+# ASan/UBSan (docs/design/w16-design.md); gcc and nasm.
 RUNNER = {
     "name": "w16_host",
     "covers": "w16's NE parser vs gen_ne --dump, fuzzed; a placed point's round trip",

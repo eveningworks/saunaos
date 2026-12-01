@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Software app: its cards, the queue and Apply -- a component removed and added back -- the list, the GPL switch.
 
-docs/software-design.md, stage 5. Geometry is the app's own report
+docs/design/software-design.md, stage 5. Geometry is the app's own report
 (`software: layout cards.button i ...`, `software: card i <id> <state>`),
 the outcome is read by INDEPENDENT readers (`ls`, `sum`, `config get`),
 and what a broken version would still pass is named beside each check:

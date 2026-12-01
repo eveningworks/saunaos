@@ -3,7 +3,7 @@
 
 // udecl -- a small DECLARATIVE TREE file: one node per line, a block of
 // children in braces. The language under ui/uui_builder.h's .ui files
-// (docs/ui-files-design.md), and nothing in it names a widget:
+// (docs/design/ui-files-design.md), and nothing in it names a widget:
 //
 //     // a comment
 //     window #list title="Crash Reports" size=120x30 resizable {

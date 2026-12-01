@@ -305,7 +305,7 @@ static uint32_t selected_cp(void) {
     return g_grid.selected >= 0 && g_grid.selected < g_ncps ? g_cps[g_grid.selected] : 0;
 }
 
-// THE CLIPBOARD IS UTF-8, ALWAYS (docs/utf8-design.md): every character
+// THE CLIPBOARD IS UTF-8, ALWAYS (docs/design/utf8-design.md): every character
 // is copied as its UTF-8 and pastes as itself into any field. The old
 // "Latin-1 when it fits" rule retired with step 1 (docs/decisions/gui.md).
 static void copy_text(const uint32_t *cps, int n, const char *what) {

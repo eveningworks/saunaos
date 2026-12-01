@@ -13,7 +13,7 @@
 // that produce it are not, so their rounding is a huge fraction of the
 // result -- fdlibm's and musl's lgamma share this; glibc added special
 // code for it in 2.22. The harness measures lgamma away from those
-// zeros and says so. Measured accuracy: docs/libc-design.md.
+// zeros and says so. Measured accuracy: docs/design/libc-design.md.
 #include "math_internal.h"
 
 // --- erf, erfc --------------------------------------------------------

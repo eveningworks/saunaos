@@ -31,7 +31,7 @@
 // guessed: coding modes other than 0 and 10, a non-zero CB OFFSET, half-pel
 // motion, the 0xF8 fill code, a skipped block in an intra cell, the NULL
 // tree code's "skip" and its intra "copy", a run of blocks longer than its
-// cell. docs/roadmap.md lists them.
+// cell. docs/roadmap/roadmap.md lists them.
 #include "media/uvid_internal.h"
 #include "base/ubytes.h"
 #include "indeo3data.h"     // third_party/indeo3: vq_tab, FFmpeg's, LGPL

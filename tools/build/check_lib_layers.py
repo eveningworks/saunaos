@@ -7,7 +7,7 @@
         --search build/userland-pic/libs
 
 The toolkit is four libraries in an ORDER, base < net < media < ui
-(docs/tree-design.md, "Named libraries"): each may use the ones to its
+(docs/design/tree-design.md, "Named libraries"): each may use the ones to its
 left and never one to its right. The Makefile runs this after linking
 each one, and deletes the library when it fails, so an edge pointing
 right is a BUILD failure, not a review comment.
@@ -114,7 +114,7 @@ def main():
           "-- an edge pointing right (base < net < media < ui):", file=sys.stderr)
     for n in sorted(missing):
         print(f"  {n}" + (f"  (defined in {who[n]})" if n in who else ""), file=sys.stderr)
-    print("Move the caller up a library, or the callee down -- docs/tree-design.md.", file=sys.stderr)
+    print("Move the caller up a library, or the callee down -- docs/design/tree-design.md.", file=sys.stderr)
     return 1
 
 

@@ -46,7 +46,7 @@ int main(void) {
     // A CURSOR MOVE LAST, before the hold: the physical console presents
     // a character on the next tick or at a cursor op, and with nobody
     // reading the console the tail of a write is never presented at all
-    // (docs/bugs.md) -- which would hide the mark this test is about.
+    // (docs/roadmap/bugs.md) -- which would hide the mark this test is about.
     out("\033[22;1H");
 
     sys_eprint(have ? "ansiregion: painted, holding\n"

@@ -15,7 +15,7 @@ and arithmetic together without ever reading a digit -- and it is
 stricter than reading one, because it also catches a display that
 renders the right number in the wrong place.
 
-ONE END-TO-END PASS since stage 2 of docs/gui-unittest-design.md: the
+ONE END-TO-END PASS since stage 2 of docs/design/gui-unittest-design.md: the
 arithmetic, the keyboard, C's round trip and the press dragged off a
 button run on the HOST against Calculator's real main
 (tools/hostchecks/uitest/calculator_app_uitest.c). This keeps the

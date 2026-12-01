@@ -242,7 +242,7 @@ static int field_avail(const struct uui_textbox *f) {
 // kern BEFORE p is never in it, which is why a slice is not a running
 // total measured forward. Linear; re-measuring the slice per step was
 // cubic in glyph lookups and seconds per key on a field holding a long
-// URL. And it lands only on CHARACTER boundaries (docs/utf8-design.md):
+// URL. And it lands only on CHARACTER boundaries (docs/design/utf8-design.md):
 // a byte search could start the window inside a UTF-8 sequence.
 static int field_window_start(const struct uui_textbox *f, int avail) {
     const char *b = T(f);

@@ -23,7 +23,7 @@
 // in ACPI mode needs two presses to start the machine again, even with
 // S5 written the legacy way, where legacy mode throughout needs one
 // (docs/decisions.md). Linux runs the EC's methods, and so does this
-// kernel's AML interpreter (uacpi_ec.c, docs/aml-design.md stage 4b), which
+// kernel's AML interpreter (uacpi_ec.c, docs/design/aml-design.md stage 4b), which
 // lifts the exception; with `acpi=noaml` such a machine keeps the firmware
 // in charge and has no power button.
 #include "acpi.h"

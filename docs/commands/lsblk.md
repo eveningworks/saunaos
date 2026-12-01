@@ -95,4 +95,4 @@ and it should not read like the command failed.
 ## See also
 
 `parttable` for a disk's own table, `mount` for attaching one of these,
-`df` for what is mounted, and `docs/boot-flags.md` for `root=`.
+`df` for what is mounted, and `docs/reference/boot-flags.md` for `root=`.

@@ -7,7 +7,7 @@
 // no cache built. Each simulated cache is an LRU of KEYS ONLY -- no data
 // -- so its hit count is exactly the real cache's, at a fraction of the
 // memory (ZFS's ARC keeps ghost lists for the same reason; Linux's
-// workingset.c keeps shadow entries). docs/pagecache-design.md says
+// workingset.c keeps shadow entries). docs/design/pagecache-design.md says
 // what the numbers decide. Off unless the kernel booted with `cachesim`;
 // QUERY_CACHESIM reports them and /bin/cachesim prints them.
 

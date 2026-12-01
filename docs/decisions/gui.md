@@ -187,7 +187,7 @@ child.
 ## The ring-3 WM owns the back buffer, and its death drops you to a text shell
 
 Two forks settled while writing Milestone 41 stage 4's requirements
-(`docs/wm-ring3-design.md`, R1 and R7), both of which had a defensible
+(`docs/design/wm-ring3-design.md`, R1 and R7), both of which had a defensible
 cheaper answer.
 
 **The back buffer.** The cheaper option was to leave `gfx.c`'s surface,
@@ -754,7 +754,7 @@ two unrelated clocks that happens to look like a percentage.
 
 ## SYS_KILL is unprivileged, and killing the WM is the point
 
-**Superseded in part 2026-11-24** by stage B of `docs/users-design.md`:
+**Superseded in part 2026-11-24** by stage B of `docs/design/users-design.md`:
 the user model this entry waited for exists, and `SYS_KILL` now follows
 Linux's rule (root, or the target's real uid is the caller's). The WM's
 own kill is unchanged -- it runs as `user` and so do the clients it
@@ -805,7 +805,7 @@ its own buttons, so Calculator's keypad is untouched.
 
 What the group is still good for is a GRID of many buttons handled as
 one widget, which is genuinely less code than twenty layout items. It is
-on `docs/roadmap.md`'s list to retire once that is no longer worth a
+on `docs/roadmap/roadmap.md`'s list to retire once that is no longer worth a
 separate widget.
 
 ## A natural size must not depend on where the widget currently sits
@@ -1448,7 +1448,7 @@ as ESC followed by something.
 **Still not solved: an app that ignores the request keeps its window.**
 That is the honest consequence of a polite handshake, and force-quitting
 needs a not-responding timeout plus a way to kill the process. See
-`docs/roadmap.md`, Milestone 41.
+`docs/roadmap/roadmap.md`, Milestone 41.
 
 ## Not-responding is a PING, not a close timeout -- because "refused" and "wedged" look identical to a timer
 
@@ -1990,7 +1990,7 @@ geometry, would tighten that hitbox and change what currently works --
 a real (if minor) behavior change bundled into what should be a
 no-behavior-change refactor. Left for its own change if wanted; it's
 not blocked on anything (the "second real caller" bar is already met
-by `calculator.c`), see `docs/roadmap.md`.
+by `calculator.c`), see `docs/roadmap/roadmap.md`.
 
 **Two things above have since changed and are worth reading in the
 past tense.** Notepad's toolbar did get migrated to `ui_button_group`
@@ -2078,7 +2078,7 @@ restore what the previous one saved, so nothing is left behind. What it
 missed is a FULL frame landing while the cursor has already moved on --
 that frame damages the position before the cheap move and the position
 after it, never the one in between, and a cursor stays on screen. It was
-filed as a harmless inconsistency in `docs/roadmap.md` for weeks while
+filed as a harmless inconsistency in `docs/roadmap/roadmap.md` for weeks while
 its own symptom sat two entries above it, filed as an unexplained
 "resize" damage violation. See the commit that added it --
 including why a test driving this with `gui click` cannot catch it.
@@ -2436,7 +2436,7 @@ don't have any per-icon identity or state beyond "which
 `gui_app_registry` index am I" yet (no rename, no repositioning, no
 custom icon), so a per-icon menu would have nothing more useful to
 offer than the quick-launch menu already does. Revisit once icons gain
-real per-icon state worth a dedicated menu for. See `docs/roadmap.md`
+real per-icon state worth a dedicated menu for. See `docs/roadmap/roadmap.md`
 and the commit that added it (the desktop/context-menu
 bullet).
 
@@ -2681,7 +2681,7 @@ entry (search "tray damage-scoping regression"). The fix was simply to
 stop scoping tray damage at all, matching every other still-unscoped
 piece of WM chrome -- not to fix the two bugs while keeping the
 optimization. Scoping the tray/taskbar precisely is still a real,
-open piece of the Milestone 19 compositor plan (`docs/roadmap.md`), but
+open piece of the Milestone 19 compositor plan (`docs/roadmap/roadmap.md`), but
 it needs the pre-loop-damage and once-a-second-safety-net issues above
 solved properly first, not just reverted -- a future attempt should
 budget for both, not assume the first bug found is the only one.
@@ -2705,7 +2705,7 @@ behaviour actually hold instead of depending on a coincidence.
 
 Blunt on purpose: giving each overlay a real damage rect is the better
 end state and needs geometry that only `start_menu` exposes today (see
-`docs/roadmap.md`'s Milestone 12 entry). Correct-by-construction first,
+`docs/roadmap/roadmap.md`'s Milestone 12 entry). Correct-by-construction first,
 precise later -- the same order the compositor's other phases took. See
 the git history damage-sweep entry for the reproducer
 and the two further bugs the change uncovered underneath it.
@@ -2969,7 +2969,7 @@ otherwise every UI would carry its own copy of the fallback.
 
 **And the name.** *Control Panel* is Windows', and this app shows
 exactly the SETTINGS registry -- not facts, not tunables (see
-`docs/settings-and-queries.md`'s vocabulary). KDE and macOS both call it
+`docs/reference/settings-and-queries.md`'s vocabulary). KDE and macOS both call it
 System Settings, and the qualifier earns its keep because a
 per-application settings window is something SaunaOS may grow later,
 which is why GNOME's bare *Settings* was not taken.
@@ -3856,7 +3856,7 @@ full GUI suite staying green, since colours are used by every tool. Doing
 it before any variant exists is the point: a dark mode is then a
 `utheme_set()` swap that a green baseline can be diffed against, not a
 change tangled up with the mechanism that enables it. See
-`docs/roadmap.md`'s "Theme switching" for what a variant still needs
+`docs/roadmap/roadmap.md`'s "Theme switching" for what a variant still needs
 (`WIN_EV_THEME` to tell live clients, a dark value per role).
 
 ---
@@ -3966,7 +3966,7 @@ agreeing to 3 and agreeing to 4.
 
 A decoder tested against its own output is self-consistent, and so is a
 decoder with a wrong round constant -- the same trap
-`docs/roadmap-details.md` records for the encryption milestone. So
+`docs/roadmap/roadmap-details.md` records for the encryption milestone. So
 every check here compares against libjpeg:
 
 - **`tools/hostchecks/uimg_hostcheck.py`** compiles `uimg_jpeg.c` with the host gcc
@@ -4663,7 +4663,7 @@ The obvious build is an Explorer clone: a places sidebar, one content
 pane, icons, copy/paste. Measured against this tree that plan is blocked
 on two things SaunaOS does not have, and each of them is a milestone of
 its own: **there is no clipboard** and **there is no drag-and-drop**
-(both live in `docs/roadmap.md`'s "GUI clipboard + drag-and-drop",
+(both live in `docs/roadmap/roadmap.md`'s "GUI clipboard + drag-and-drop",
 unstarted). Copy/paste and drag-a-file-onto-a-window ARE Explorer's two
 primary verbs, so building that shape first means either shipping a file
 manager whose main actions are greyed out, or pulling an unrelated
@@ -4835,7 +4835,7 @@ to load. Nothing in this system could tell those four apart, and the
 ambiguity cost a hunt that was never resolved: a client read a
 session-font cell as entirely blank while the kernel had logged 101 of
 101 glyphs built, and the VM was gone before anyone could ask which had
-happened (`docs/bugs.md`).
+happened (`docs/roadmap/bugs.md`).
 
 **Why it inspects the RUNNING font rather than the file.** FreeType's
 `ftdump`/`ftview`, `otfinfo` and `fc-match` all inspect a font file or a
@@ -6496,7 +6496,7 @@ A link the driver KNOWS is down reads "Cable unplugged", except for 20
 seconds after the switch goes on (a 2.5G card took 8 to renegotiate), when it is renegotiating and reads
 "Connecting... Waiting for the link". An address held while netd asks
 is shown "(not confirmed)". The switch itself now reaches the hardware
-where the driver can (`set_admin`, docs/driver-guide.md -- r8169, aq,
+where the driver can (`set_admin`, docs/guides/driver-guide.md -- r8169, aq,
 e1000): off powers the PHY down, as Linux's `ip link set down` does, so
 on is a real renegotiation of a few seconds rather than a flag flipped
 back. NOT on the Realtek USB NICs: a BMCR power-down left the ASUS's
@@ -7333,7 +7333,7 @@ normals smooths the one thing a cube has, its edges.
 
 ## A client's events ride its own channel ring, and the kernel queue serves one reader
 
-Stage 8 of `docs/winserver-ring3-design.md` (2026-09-09). Before it,
+Stage 8 of `docs/design/winserver-ring3-design.md` (2026-09-09). Before it,
 the compositor delivered every key, motion, resize and close by asking
 the kernel to put it on the client's per-process queue
 (`WIN_REQ_EVENT_PUSH`), and the client parked in `SYS_WAIT_EVENT`.
@@ -7502,7 +7502,7 @@ shape, and offering the drag to a client's popup surfaces.
 
 The clipboard page held 64 KiB, which a path sized to fit (4096 bytes)
 filled sixteen times over. Four shapes were on the table
-(`docs/clipboard-design.md`, 2026-11-27); the maintainer took B1 on
+(`docs/design/clipboard-design.md`, 2026-11-27); the maintainer took B1 on
 2026-11-28.
 
 **A bigger page** is a cap again. **Wayland's whole shape** -- the
@@ -7577,7 +7577,7 @@ carry it and the submenu is a real second surface.
 ## A fullscreen client is leased the display's scanouts, not imported into the GGTT
 
 Asked and answered 2026-09-11, when direct scanout was built for the
-laptop's Intel display (`docs/scanout-design.md`). The obvious design
+laptop's Intel display (`docs/design/scanout-design.md`). The obvious design
 is Wayland's: import the client's buffer into KMS and put it on the
 primary plane. Here that buffer is a page list of scattered frames,
 write-back cached, with an unaligned stride -- scanning it out means a
@@ -7700,7 +7700,7 @@ it properly needs a TRANSIENT display-power control, because
 `system.brightness` is a persisted setting -- using it would overwrite
 what the user chose and leave a dark screen behind any crash that
 skipped the restore. That is DPMS, which is a different thing from
-brightness in every system that has both, and it is on `docs/roadmap.md`.
+brightness in every system that has both, and it is on `docs/roadmap/roadmap.md`.
 
 ## A saver's options are declared by a data file, not registered as settings
 
@@ -8132,7 +8132,7 @@ at (40,40,40) against `text` at (20,20,20), the menu bar's bar and popup
 grounds, its accel and disabled greys -- and mapping them to the nearest
 role would have silently restyled every menu and every table header in
 the same commit that claimed to change nothing. They stay literals, and
-`docs/roadmap.md` says so.
+`docs/roadmap/roadmap.md` says so.
 
 **The palette gained three roles rather than reusing one.** `outline`
 (150,155,165) appeared by hand in eight widgets and `selection_bg`
@@ -8713,7 +8713,7 @@ The change this describes crash-looped `toywm` on the bare-metal laptop
 with a general protection fault, cleanly A/B/A: good on the build
 before it, crash-looping with it, good again with the three files backed
 out. It never misbehaved in QEMU, where seven suites ran over it. The
-MECHANISM IS NOT ESTABLISHED -- see `docs/bugs.md` -- so what follows is
+MECHANISM IS NOT ESTABLISHED -- see `docs/roadmap/bugs.md` -- so what follows is
 the design to attempt again, not what the tree does today.
 
 Making a dialog modal happened in three separate pieces, and the gap
@@ -8757,7 +8757,7 @@ from `uui_router_cursor()` on every motion, nothing claims a cursor over
 the grid, so the first pointer movement inside the window replaces the
 shape `on_open` asked for with the arrow. Measured with
 `tools/dev/predates.py` at HEAD and after this change: the I-beam is absent
-in both, so it is a pre-existing bug (`docs/bugs.md`) rather than
+in both, so it is a pre-existing bug (`docs/roadmap/bugs.md`) rather than
 anything this touched -- and it is why the Terminal could not be used to
 demonstrate the fix.
 
@@ -9024,7 +9024,7 @@ window.open_seq`, stamped where a window is created, is the order.
 **Not built: Windows 11's grouped network-and-volume button.** The
 centred mockup showed the two as one target; this desktop has one
 flyout per tray item and no combined Quick Settings panel to open, so
-the tray stays per-item in every layout (`docs/roadmap.md`).
+the tray stays per-item in every layout (`docs/roadmap/roadmap.md`).
 
 ## Taskbar peek is content thumbnails, rescaled on present, held by open order
 
@@ -9941,7 +9941,7 @@ the commander's pane swap and F6 its Move, and both are older than the
 tree. The tree's own arrow keys move there, Enter opens the row, and
 Esc, Tab or a click elsewhere hands the keyboard back to the listing;
 its accent edge shows which has it. The command bar and breadcrumb are
-not reachable yet (`docs/roadmap.md`).
+not reachable yet (`docs/roadmap/roadmap.md`).
 
 ## ugfx's fills anti-alias by default, as Cairo's and Direct2D's do
 
@@ -11129,7 +11129,7 @@ of `top_*` input helpers serve both; the main window's extras (its draw
 hooks, button group, drag and drop, raw pointer callbacks) WRAP them.
 **No API changed** -- `uapp_window_*` and `uapp_*` are as they were --
 which is why it could land under every app at once. The file then split
-along the seams this exposed (`docs/uapp-design.md`).
+along the seams this exposed (`docs/design/uapp-design.md`).
 
 ## A live wallpaper is a background client, and not a window
 
@@ -11263,7 +11263,7 @@ the client: a Wayland client's own text rendering, at a client's own
 memory cost.
 
 **Copy puts UTF-8 on the clipboard, always** (since UTF-8 step 1,
-`docs/utf8-design.md`, "Decided here", 8). Until then text on this
+`docs/design/utf8-design.md`, "Decided here", 8). Until then text on this
 system was Latin-1, so the copy picked Latin-1 bytes when every
 character fitted and UTF-8 only when one did not -- one entry standing
 in for X11's `STRING` beside `UTF8_STRING` and Windows' `CF_TEXT` beside
@@ -11791,7 +11791,7 @@ private effect with no cache, which is the difference.
 byte shuffle, so SSSE3 would be a second copy of the SSE2 code; SSE2
 itself is part of x86-64, so the chain needs no CPUID test until AVX2,
 which needs the kernel to save YMM state (XSAVE) first
-(`docs/roadmap.md`, "AVX/XSAVE support").
+(`docs/roadmap/roadmap.md`, "AVX/XSAVE support").
 
 ## A client may draw its own frame and ask the compositor to run its drags
 
@@ -11803,7 +11803,7 @@ toywm -- `a` 0 to move, `WIN_EDGE_*` bits to resize -- honoured only
 while the button is down on that window, and the client then hears the
 button come up. uapp exposes both as `UAPP_NO_DECOR` and
 `uapp_move_start()`. The taskbar button, focus and Alt+F4 stay the
-compositor's. Built for w16 (`docs/w16-design.md`), whose windows look
+compositor's. Built for w16 (`docs/design/w16-design.md`), whose windows look
 like Windows 3.1's.
 
 **What real systems do.** Wayland's `xdg-decoration` lets a client ask
@@ -12278,7 +12278,7 @@ then running the instruction again.
 
 **The cost** is an FRSTOR/FNSAVE pair around every FPU instruction, and
 that w16's x87 is only as good as the host's: under QEMU's TCG it has no stack fault
-(`docs/testing.md`, "What the emulator does and does not model").
+(`docs/guides/testing.md`, "What the emulator does and does not model").
 
 ## A Win16 program's memory is one linear arena, and a 32-bit selector reaches only it
 
@@ -12308,7 +12308,7 @@ pointer into it stays good -- so its size is fixed (it logs when full).
 
 **Rejected.** A software page table (linear -> host per 64 KiB) would let
 memory live anywhere, at a lookup on every access the interpreter makes.
-Native LDT segments are route W2, rejected in `docs/w16-design.md` for
+Native LDT segments are route W2, rejected in `docs/design/w16-design.md` for
 the kernel surface. Host addresses as linear ones (the whole heap below
 4 GiB) would let a flat selector read w16's own data.
 
@@ -12397,7 +12397,7 @@ with `uapp_window_set_fullscreen()`, and opens resizable (toywm then made
 only such a one fullscreen). Any other second top-level window is
 an ordinary toywm window, framed as its style says -- since 2026-11-03 one
 that is no dialog is framed as the main window is, menu bar and caption
-buttons included (`w16_popup_framed()`, docs/w16-design.md).
+buttons included (`w16_popup_framed()`, docs/design/w16-design.md).
 
 ## A Win16 main window that covers the screen goes fullscreen, fitted to the screen at 4:3
 
@@ -12806,7 +12806,7 @@ the window tree, the atom table and DDE with the old. Windows NT offered
 the other shape too: a 16-bit program in a "separate memory space", an
 NTVDM of its own. Wine and otvdm keep 3.1's. w16 is built as NT's
 second shape from the start -- one program, one process, one window
-tree (`docs/w16-design.md`) -- so WinExec, ShellExecute and Program
+tree (`docs/design/w16-design.md`) -- so WinExec, ShellExecute and Program
 Manager's items start a SECOND w16. What that costs is what crosses
 between programs in 3.1: FindWindow of another's window, DDE, a program
 started hidden as an agent for others (Hearts' NETDDE.EXE is not started:
@@ -12854,7 +12854,7 @@ structure in the file, behaviour in code, and join the two by name.
 was changing a window FASTER: edit `/usr/share/ui/<program>.ui`, reopen
 the program, see it -- no rebuild, no reseed. A build-time compiler
 gives build-time errors instead, which is worth having, so it is a
-later OPTION over the same language (`docs/ui-files-design.md`, stage
+later OPTION over the same language (`docs/design/ui-files-design.md`, stage
 3), not the default. Reading costs one file and a parse per start,
 measured at 0.8-8 ms under TCG for Crash Reports' three windows
 (2026-11-05); the widgets built are the same structs the C made, so an open
@@ -13015,7 +13015,7 @@ a builder that keeps each widget by `#name` across a rebuild so the
 program's pointers stay valid -- a reconciler, kept forever, for a step
 the tool already removes. The edits are made on the host almost always;
 if editing on the OS itself becomes common, the shape is in
-`docs/ui-files-design.md`'s stage 2.
+`docs/design/ui-files-design.md`'s stage 2.
 
 **Spacing.** Converting the Windows installer met gaps the C derived
 from the font (`ugfx_char_h() / 2`, `ugfx_char_advance('n')`), which a
@@ -13177,7 +13177,7 @@ menu16/menubar16's two threads would become one.
 
 ## A Win386 program's 32-bit code is translated in w16 -- not run natively in an LDT segment
 
-Picked 2026-11-15 (`docs/w16-jit-design.md`). Lighthouse, a Win386
+Picked 2026-11-15 (`docs/design/w16-jit-design.md`). Lighthouse, a Win386
 program, ran ~21 MIPS in the interpreter on the ASUS and wants ~40-50;
 nearly all of it was its own 32-bit code, and an interpreter's cost is
 decode and dispatch on every instruction.
@@ -13272,7 +13272,7 @@ client on it is what Wayland deliberately avoids).
 
 **Left open:** the Tutorial's pages 33-37 photograph Write's Open
 dialog lit on 3.11 though the probes say SetFocus on its owner dims it
--- docs/bugs.md, and "w16: the Windows Tutorial traced on 3.11 itself"
+-- docs/roadmap/bugs.md, and "w16: the Windows Tutorial traced on 3.11 itself"
 on the roadmap.
 
 ## Small text: our own light autohinter, blended in sRGB, grayscale only
@@ -13510,7 +13510,7 @@ no offered face uses); general `liga` over shaped runs (artboard E: it
 helps only a face someone installs); GPOS mark attachment (lookup type 4)
 and contextual lookups; GDEF ligature carets.
 
-**Left open** (`docs/roadmap.md`): ligatures for an installed face, which
+**Left open** (`docs/roadmap/roadmap.md`): ligatures for an installed face, which
 need the run API; mark attachment for marks with no precomposed form; an
 emoji sequence at a terminal row's last column, which stays one cell; the
 ring-0 console, which still draws a cluster's parts.
@@ -13596,7 +13596,7 @@ walks a face (Character Map scrolled through every Han character holds
 most of the collection's 15.5 MB outline table). Private pages were the
 alternative: freed when the process exits, but paid again by every
 process. A map count in the cache would remove the price for code and
-fonts alike (`docs/pagecache-design.md`).
+fonts alike (`docs/design/pagecache-design.md`).
 
 **A font is paged in by path, so it changes at a restart**, as a library
 does: System Update stages a set that replaces or removes one for the
@@ -13638,7 +13638,7 @@ a `ui::Window` subclass holds its widgets as members, a `ui::Button`'s
 click is a lambda, a `ui::Widget` subclass overrides `draw()` -- and it
 is HEADERS ONLY, staged in the SDK's `/usr/include/uixx/` for
 `x86_64-saunaos-g++`. libui stays the implementation, in C, and no C
-caller changes (`docs/uixx-design.md`).
+caller changes (`docs/design/uixx-design.md`).
 
 **Why not rewrite libui in C++.** Two hundred C files embed its structs
 and fill its ops tables, the kernel compiles some of its code, and
@@ -13802,7 +13802,7 @@ would still meet two live rings of one pid.
 
 ## ScummVM links FreeType and libpng for its own theme, though the system font engine has neither
 
-Decided 2026-11-22 (`tools/build/build_scummvm.sh`, `docs/sdl-design.md`
+Decided 2026-11-22 (`tools/build/build_scummvm.sh`, `docs/design/sdl-design.md`
 stage 4). ScummVM's Remastered theme is PNG images and the TrueType
 fonts in `fonts.dat`, which ScummVM installs only when built with
 FreeType; built without both it could not load the theme and drew its

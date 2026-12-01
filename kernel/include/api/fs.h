@@ -113,7 +113,7 @@ int fs_rename(const char *oldpath, const char *newpath);
 //
 // A PROCESS THAT HAS THE OLD FILE MAPPED IS NOT PROTECTED. An mmap
 // region names a PATH, not an inode, so a replaced /lib library feeds
-// its not-yet-touched pages from the NEW file. docs/update-design.md
+// its not-yet-touched pages from the NEW file. docs/design/update-design.md
 // is why /bin/update stages a library replacement for the next boot.
 int fs_rename_replace(const char *oldpath, const char *newpath);
 
@@ -207,7 +207,7 @@ void fs_threads_start(void);
 int fs_write_range(const char *path, uint64_t offset, const void *buf, uint32_t len);
 
 // Steppable write -- Phase 2 of the async-I/O roadmap item (see
-// docs/roadmap.md), built on top of the same per-block work
+// docs/roadmap/roadmap.md), built on top of the same per-block work
 // fs_write_range() does, but split so a caller can advance it one
 // block at a time instead of blocking until the whole write finishes.
 // No real caller uses this yet (fs_write_range()/fs_write() are
@@ -237,7 +237,7 @@ enum fs_step_result { FS_STEP_PENDING = 0, FS_STEP_DONE = 1, FS_STEP_FAILED = 2 
 enum fs_step_result fs_write_range_step(void *handle);
 
 // Steppable read -- Phase 4 of the async-I/O roadmap item (see
-// docs/roadmap.md), mirroring the steppable write pair above exactly:
+// docs/roadmap/roadmap.md), mirroring the steppable write pair above exactly:
 // same opaque-handle/begin-then-step shape, same one-block-per-step
 // contract, same "handle already cleaned up on any terminal result"
 // rule. fs_read_range()/fs_read() are unchanged, still fully blocking.
@@ -536,7 +536,7 @@ int fs_mount_usage(const void *m, uint64_t *out_used_bytes, uint64_t *out_total_
 // Double-allocated blocks are always REPORTED, never repaired: two
 // records genuinely claim the same block, and choosing which one keeps
 // it is a data-destroying guess this can't make for you. The pass
-// COUNTS them and names no file yet (docs/roadmap.md).
+// COUNTS them and names no file yet (docs/roadmap/roadmap.md).
 //
 // Returns 1 on a completed pass, 0 when none ran -- RAM-only mode (no
 // persistent bitmap), or any refusal fs_check_at() names; use that one to

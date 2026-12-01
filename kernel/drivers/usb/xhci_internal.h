@@ -67,7 +67,7 @@ struct xhci_port_state {
     // is simply not going to enumerate cycles, re-attaches, fails and
     // cycles again for the life of the machine. Measured on a USB3
     // hub's USB2 half, where the loop starved the box badly enough to
-    // make the built-in keyboard unusable (docs/bugs.md).
+    // make the built-in keyboard unusable (docs/roadmap/bugs.md).
     uint8_t giveups;
     uint8_t oc_reported;   // over-current named once, not per poll
     // Warm resets since the last enumeration that WORKED -- cleared only
@@ -350,7 +350,7 @@ struct xhci_hc {
     // Command completions that named a TRB nobody was waiting for --
     // see the CMD_COMPLETION arm of xhci_service(). Non-zero means a
     // late completion arrived from a command this driver had already
-    // given up on, which is the shape docs/bugs.md's cascade needs.
+    // given up on, which is the shape docs/roadmap/bugs.md's cascade needs.
     uint32_t cmd_stale;
     uint32_t xfer_ok;
     uint32_t xfer_bad;

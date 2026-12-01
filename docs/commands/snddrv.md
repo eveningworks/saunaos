@@ -104,7 +104,7 @@ last column of `lssound` says which ring is driving it.
 new chip is a `.so` dropped into `/lib/snd/` — the split Windows UMDF
 has between `WUDFHost.exe` and a driver DLL, and DriverKit between its
 host and a `.dext`. `userland/libs/libc/include/snd_driver.h` is the contract a
-plugin implements; `docs/umdf-design.md` is why any of it exists.
+plugin implements; `docs/design/umdf-design.md` is why any of it exists.
 
 
 

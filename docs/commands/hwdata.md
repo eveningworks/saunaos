@@ -50,7 +50,7 @@ be paying for the fetch on every boot that never does one.
 ## The old file is not touched until a whole new one has arrived
 
 The download goes to `<path>.new` beside the target and is renamed over
-it only after it has been checked. That is `docs/update-design.md`'s
+it only after it has been checked. That is `docs/design/update-design.md`'s
 shape, and it is the reason this exists rather than a note in `lspci`'s
 page saying to run `wget -O /usr/share/hwdata/pci.ids <url>`.
 

@@ -286,7 +286,7 @@ void virtio_intx_enable(struct virtio_device *d);
 // One vector for the whole device, not one per queue: a per-queue
 // vector is only worth its table entries once messages can be steered
 // at different CPUs, and every AP here is offline. See
-// docs/roadmap.md's per-queue item.
+// docs/roadmap/roadmap.md's per-queue item.
 int virtio_msix_enable(struct virtio_device *d, void (*handler)(uint64_t *regs));
 // Undoes it, for a probe that declines after enabling: the vector is
 // freed and the device stops signalling. Nothing when it was never on.

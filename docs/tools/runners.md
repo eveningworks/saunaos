@@ -96,7 +96,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `time.sleep()` by call site (`tools/lib/sleep_profile.py` ranks them);
   `--repeat N` runs each picked tool N times, each on its own guest, and
   tallies them -- a flake's rate, measured on purpose. `--race-delay MS`
-  is the race amplifier (`docs/testing.md`): every app's background
+  is the race amplifier (`docs/guides/testing.md`): every app's background
   results held back MS ms, at most once a second, so a test racing one
   fails every run.
   This is the standard check

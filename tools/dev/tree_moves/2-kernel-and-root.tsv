@@ -1,4 +1,4 @@
-# docs/tree-design.md, stage 2: the kernel and the repo root.
+# docs/design/tree-design.md, stage 2: the kernel and the repo root.
 # /FROM is anchored at the repo root (never the tail of a longer path);
 # =FROM is moved but not rewritten (grub.cfg mostly means the INSTALLED file).
 # The ring-0 shell, edit and the desktop launcher (kapi.h only):

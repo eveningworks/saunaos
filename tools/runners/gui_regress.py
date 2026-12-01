@@ -305,7 +305,7 @@ def run_one(name, script, disk_src, timeout, keep_logs, slot, kvm=False):
         # intermittent failure is diagnosed after the fact from these
         # files, and "which slot was it on" is the first question asked
         # of one -- it was unanswerable once already, which is how a
-        # slot correlation ended up recorded in docs/roadmap.md on no
+        # slot correlation ended up recorded in docs/roadmap/roadmap.md on no
         # evidence and had to be withdrawn.
         with open(os.path.join(keep_logs, f"{name}.log"), "w") as f:
             f.write(f"# tool={name} slot={slot} qmp={4445 + slot} "

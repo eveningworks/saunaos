@@ -145,7 +145,7 @@ program, and says where the kernel's own copy is if `/bin` is gone.
 ## What it deliberately does not do
 
 It cannot CLEAR the log — there is no `dmesg -C` here. Filtering by
-SUBSYSTEM is still a separate item on `docs/roadmap.md` — `-l` filters by
+SUBSYSTEM is still a separate item on `docs/roadmap/roadmap.md` — `-l` filters by
 level, and `dmesg | grep usb:` is the answer for the other axis today.
 
 `-l` cannot show a line the kernel never logged. The console threshold

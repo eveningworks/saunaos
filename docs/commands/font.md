@@ -126,7 +126,7 @@ the interesting bug is about what got *into* the atlas. This is `xfd`
 shaped — a live server-side font — rather than `ftdump` shaped.
 
 It shows one glyph. A whole-set summary ("which glyphs are blank") would
-be a second feature; `docs/roadmap.md` has it.
+be a second feature; `docs/roadmap/roadmap.md` has it.
 
 It cannot change the font. `fontface` and `fontsize` do that.
 

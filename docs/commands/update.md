@@ -185,7 +185,7 @@ root, checked, then copied into `/boot` -- which is writable only for
 that copy and two renames -- with the running one kept as `kernel.old`,
 the GRUB rescue entry *SaunaOS (previous kernel)*. **After a rescue boot
 the running kernel IS `kernel.old`**: GRUB says so with the entry's
-`kernel=previous` word (`docs/boot-flags.md`), and `update` then keeps
+`kernel=previous` word (`docs/reference/boot-flags.md`), and `update` then keeps
 `kernel.old` and replaces only `kernel.bin`, the kernel that failed. The
 first kernel install on a machine whose `grub.cfg` predates this adds the
 word and `set fallback=` (the previous-kernel entry), so a `kernel.bin`
@@ -306,6 +306,6 @@ install leaves some files new and some old.
 
 ## See also
 
-`docs/update-design.md` for the design, `tools/dev/update_server.py` for
+`docs/design/update-design.md` for the design, `tools/dev/update_server.py` for
 the server (`docs/tools/dev.md`), `reboot` to finish a staged update, `sum` for the checksums
 it compares, `component` for the optional components.

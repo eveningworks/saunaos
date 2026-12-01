@@ -607,7 +607,7 @@ static int sleep_dma_irq(uint64_t budget_ticks) {
 //
 //   - A scheduled process (a ring-3 syscall, the usual case) SLEEPS in
 //     sleep_dma_irq(), and something else runs until IRQ14 wakes it.
-//     That is docs/blocking-design.md's stage 2. Everything below is
+//     That is docs/design/blocking-design.md's stage 2. Everything below is
 //     what is left for a context with nowhere to park -- the kernel
 //     context, the legacy loader, a preemption-guarded caller -- and is
 //     unchanged, split on what isr_in_progress() (idt.h) answers:
@@ -872,7 +872,7 @@ static int dma_transfer(uint32_t lba, int count, void *buf, int is_write,
 
 // ---------------------------------------------------------------------
 // Non-blocking start/poll pair (Phase 1 of the async-I/O roadmap item,
-// see docs/roadmap.md) -- built from the exact same dma_issue()/
+// see docs/roadmap/roadmap.md) -- built from the exact same dma_issue()/
 // dma_finish() halves dma_transfer() uses above, so this doesn't
 // duplicate the register-level protocol, just gives a second way to
 // wait on it. No real caller uses this yet: the filesystem still goes

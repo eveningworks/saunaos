@@ -187,7 +187,7 @@ def main():
         if not res.check("the serial console answers", dbg is not None):
             return 1
 
-        # IT SHIPS DISABLED (docs/bugs.md), so the tool turns it on
+        # IT SHIPS DISABLED (docs/roadmap/bugs.md), so the tool turns it on
         # rather than assuming a machine that has it running.
         dbg.send("sh service enable soundd")
         dbg.send("sh service start soundd")
@@ -234,7 +234,7 @@ def main():
         # on the LAPTOP, with a 78s track and a short effect over it. So
         # this is a cheap regression tripwire, not coverage -- provoking
         # it here needs fixtures of very different lengths, which is on
-        # docs/roadmap.md.
+        # docs/roadmap/roadmap.md.
         ps = dbg.send("sh ps") or ""
         res.check("both players exited instead of stalling",
                   "aplay" not in ps,

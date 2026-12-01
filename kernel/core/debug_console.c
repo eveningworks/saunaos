@@ -606,7 +606,7 @@ static void dbg_dispatch(char *line) {
 // `gui` drives the desktop, `readfile` reads any file -- so it listens
 // only when asked, the way Linux needs `kgdboc=` or a getty and Windows
 // needs `bcdedit /ems on`. `make iso` bakes the word into the dev and
-// test media; release media leave it out (docs/boot-flags.md). The
+// test media; release media leave it out (docs/reference/boot-flags.md). The
 // kernel LOG is unaffected: it only ever prints.
 static int g_enabled;
 

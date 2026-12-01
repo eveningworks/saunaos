@@ -191,4 +191,4 @@ all crash-looping can answer late).
 `ps` for the process table underneath it, `kill` for signalling a
 process directly, `dmesg` for init's own account of what it did.
 `data/etc/services.d/README.md` is the descriptor format;
-`docs/init-design.md` is why init is shaped the way it is.
+`docs/design/init-design.md` is why init is shaped the way it is.

@@ -3,7 +3,7 @@
 
 WHY THIS EXISTS
 ---------------
-`docs/roadmap.md`'s "A ported POSIX shell" list was DERIVED twice -- once
+`docs/roadmap/roadmap.md`'s "A ported POSIX shell" list was DERIVED twice -- once
 from BusyBox ash, then re-derived from dash -- and was wrong in both
 directions both times. It named `getrlimit`, `getpwnam`, `sysconf`,
 `times`, `fnmatch` and `glob`, every one of which is an `AC_CHECK_FUNCS`

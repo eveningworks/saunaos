@@ -114,7 +114,7 @@ they always did. A script or a test drives it exactly as before.
 
 ## Choosing the software
 
-The optional components (`docs/software-design.md`; `component list`) go
+The optional components (`docs/design/software-design.md`; `component list`) go
 on the disk as this session has them -- every one, less any removed here
 with `component remove` or the Software app -- unless the install leaves
 more out:
@@ -169,7 +169,7 @@ installer opens. An installed machine gets neither. The live ISO's boot menu
 also has an **Install SaunaOS** entry, which opens the window full screen at
 once (`installer=on`) with the launcher already on the desktop behind it, so
 "Keep trying SaunaOS" leaves a way back; `installer=off` offers nothing at all
-(`docs/boot-flags.md`).
+(`docs/reference/boot-flags.md`).
 
 ## What a live session's settings do
 
@@ -224,7 +224,7 @@ says the disk boots BIOS/CSM only.
 
 **`bootpart=` came before it.** It tells the kernel which disk
 GRUB booted from, so a second disk cannot take the root
-(`docs/boot-flags.md`). It needs BOTH halves: a core image with GRUB's `probe`
+(`docs/reference/boot-flags.md`). It needs BOTH halves: a core image with GRUB's `probe`
 module, and grub.cfg lines that use it — and System Update writes neither, so
 a machine installed before it gets it from this refresh. **grub.cfg is EDITED,
 not replaced**: each SaunaOS (`multiboot2`) entry that can be edited as words

@@ -44,7 +44,7 @@ FILES_CONF = "/home/user/.config/files.conf"
 ICON_DIR = "/usr/share/icons"
 THUMB_CACHE = "/home/user/.cache/thumbnails"
 # REAL STORAGE, not /tmp: this fixture is about mtimes on disk
-# (docs/filesystem-layout.md).
+# (docs/reference/filesystem-layout.md).
 STALE_DIR = "/var/tmp/thumbstale"
 
 # What the old count-per-tick could reach, and the bar this asserts.

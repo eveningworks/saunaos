@@ -3,7 +3,7 @@
 // wm_render_frame() finds no damage reported, the frame is a full-screen
 // repaint, and it is charged to every site that asked since the last
 // frame. `gui frames` lists them, worst first -- the instrument for
-// docs/roadmap.md's "Full repaints where a small rect would do", the
+// docs/roadmap/roadmap.md's "Full repaints where a small rect would do", the
 // shape perf and ETW give a profile: the cost, attributed to a line.
 //
 // A SITE IS A LINE OF CODE, so the table is bounded by the source, not

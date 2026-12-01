@@ -4,7 +4,7 @@ Loaded when working under `userland/`, where every widget and app lives.
 Moved here from the root CLAUDE.md so they cost nothing elsewhere; the
 root file's other rules still apply.
 
-**Before writing a helper or a widget in an app, read `docs/toolkit.md`**
+**Before writing a helper or a widget in an app, read `docs/reference/toolkit.md`**
 -- every `userland/libs/{base,net,media,ui}/` header in one generated line.
 **A new shared module goes in the LOWEST of the four its needs allow**
 (base < net < media < ui: a helper that decodes an image is libmedia's,

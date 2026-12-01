@@ -1,6 +1,6 @@
 // Bitmap-based physical frame allocator. One bit per 4KiB frame, 1 =
 // used/reserved, 0 = free, plus a 16-bit owner count per frame so two
-// address spaces can share one (docs/fork-design.md). Built once at
+// address spaces can share one (docs/design/fork-design.md). Built once at
 // boot from the Multiboot2 memory map (see multiboot.c) and never
 // resized -- deliberately simple: correct and easy to reason about,
 // not optimized.
@@ -49,7 +49,7 @@ static uint8_t *bitmap;   // 1 = used or reserved
 // (MMIO, a framebuffer) from an allocated one: both are a set bit.
 static uint8_t *managed;
 // Owners per frame, for a frame two address spaces share (copy-on-write
-// after a fork, docs/fork-design.md). 1 for an ordinary allocation, 0
+// after a fork, docs/design/fork-design.md). 1 for an ordinary allocation, 0
 // for a free frame and for one reserved at boot -- the image and the
 // books are "used, refcount 0" and can never be shared or freed.
 static uint16_t *refs;

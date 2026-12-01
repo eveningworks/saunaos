@@ -644,7 +644,7 @@ static void check_tabs(void) {
         fail("the margin keeps 3 rows below the caret", utext_top_line(&t, 40 * CW, 10 * CH), 2);
 }
 
-// UTF-8 (docs/utf8-design.md): the caret steps over a character's bytes,
+// UTF-8 (docs/design/utf8-design.md): the caret steps over a character's bytes,
 // Backspace and Delete take all of them, Up/Down keep the COLUMN, a wide
 // character is two cells and never straddles the wrap edge.
 static void check_utf8(void) {

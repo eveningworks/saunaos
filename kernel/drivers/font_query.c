@@ -6,7 +6,7 @@
 // has cost a hunt: a client read a session-font cell as entirely blank
 // while the kernel had logged 101 of 101 glyphs built, and the session
 // was destroyed before anything could ask which of the four it was
-// (docs/bugs.md). This is the provider that answers it.
+// (docs/roadmap/bugs.md). This is the provider that answers it.
 //
 // **IT REPORTS WHAT gfx.c WOULD DRAW, not what some font file says.**
 // The source is resolved exactly as active_atlas() resolves it -- a

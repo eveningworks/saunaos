@@ -5,7 +5,7 @@
 #include "tty_abi.h"   // TTY_VT_COUNT
 
 // THE VIRTUAL TERMINALS: four screens behind Ctrl+Alt+F1..F4, one shown
-// at a time (docs/tty-design.md, "The virtual terminals").
+// at a time (docs/design/tty-design.md, "The virtual terminals").
 //
 // VT1 is the kernel's console and tty0's: everything the kernel prints
 // lands there, whichever VT is on screen. VT2-4 are terminals of their

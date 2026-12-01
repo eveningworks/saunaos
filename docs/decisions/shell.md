@@ -331,7 +331,7 @@ entirely a free choice here.
 The choice made was a **trimmed FHS subset** -- familiar, and where
 ported software will look -- with the full table, the reserved-but-not-
 yet-created names, and the rules for adding to it in
-`docs/filesystem-layout.md` (which `tools/checks/check_layout.py` enforces
+`docs/reference/filesystem-layout.md` (which `tools/checks/check_layout.py` enforces
 against the built image, in `preflight.sh` and CI).
 
 Two decisions inside it are worth having recorded here rather than only
@@ -351,7 +351,7 @@ and Milestone 15 removed it: TFS2 capped a whole volume at 256 records
 with directories counting against it, while TFS3 (the only on-disk
 filesystem since 0adce467) has effectively no inode budget (~590k).
 What still binds is caller-side -- `FS_PATH_MAX` on a path. See
-`docs/filesystem-layout.md`'s budget section for the current rules.
+`docs/reference/filesystem-layout.md`'s budget section for the current rules.
 
 ## dmesg coverage: log from the one-shot call site, not the hot function itself
 
@@ -402,7 +402,7 @@ on 2026-09-08 -- `counter_a`/`counter_b`'s intentionally-infinite
 
 Introduced when the tree was split into `kernel/core/`, `kernel/drivers/`,
 and `apps/` (the commit \"Milestone 4\" -- the old
-pre-v0.1.0 numbering, not `docs/roadmap.md`'s current Milestone 4)
+pre-v0.1.0 numbering, not `docs/roadmap/roadmap.md`'s current Milestone 4)
 specifically so
 drivers could be reshuffled internally without every app needing an
 edit -- apps depend on the aggregated capability surface, never on a
@@ -552,7 +552,7 @@ at all, so the distinction that rule protected no longer exists.
 
 ## `strace` is a `/bin` program, and the trace goes to the tracer's terminal
 
-**SUPERSEDED IN PART, 2026-10-09** (`docs/trace-design.md`, stages 1-2): the
+**SUPERSEDED IN PART, 2026-10-09** (`docs/design/trace-design.md`, stages 1-2): the
 kernel now writes RECORDS into a ring the tracer created and `/bin/strace`
 decodes them and prints to its stderr -- fd 2 has been the terminal's since
 "stderr is the terminal's". The spawn flag and its arm, below, stand.
@@ -621,7 +621,7 @@ sink is still known.
 the design rather than a stub: relaying would mean the kernel handing
 every line to a ring-3 process through a channel that does not exist,
 for text `dmesg` already has. (That channel exists now -- the record
-ring, `SPAWN_TRACE_RING`, 2026-10-09 -- and `docs/trace-design.md`
+ring, `SPAWN_TRACE_RING`, 2026-10-09 -- and `docs/design/trace-design.md`
 re-argues this paragraph.) It also cannot attach to a running
 process, follow children, or filter by syscall -- all of which want
 `ptrace`, and none of which anything here has asked for.
@@ -1005,7 +1005,7 @@ crosses the ring boundary in both directions -- `SYS_SETTING` is how
 `config set system.font.size 16` works from ring 3 -- so a toggle wants
 to be a setting. The only thing missing is that these three must not
 survive a reboot, which is exactly the non-persisting flavour
-(`docs/query-design.md`'s stage 3). With it, each command moves whole:
+(`docs/design/query-design.md`'s stage 3). With it, each command moves whole:
 read a provider, write a tunable, no new syscall number spent.
 
 That stage was explicitly waiting for "a tunable somebody actually
@@ -1080,7 +1080,7 @@ into `reserved`'s place, and a `_Static_assert` now holds both true.
 
 ## A terminal is an OBJECT, and there is one implementation of `Ctrl-C`
 
-`docs/tty-design.md` is the plan and the staging; this is the part a
+`docs/design/tty-design.md` is the plan and the staging; this is the part a
 future session would otherwise re-litigate.
 
 **The tempting fix was to let the GUI Terminal notice `Ctrl-C` in its own
@@ -1106,7 +1106,7 @@ which is the clearest evidence the layer is real.
 **No `/dev/ptmx`, and no path at all.** Linux hands out a master by
 opening `/dev/ptmx` and names the slave `/dev/pts/N`. There are no device
 nodes here and `vfs.c` has no mount table to hang them on -- the same
-reason `docs/query-design.md` refused a `/proc` -- so `SYS_OPENPTY`
+reason `docs/design/query-design.md` refused a `/proc` -- so `SYS_OPENPTY`
 returns BOTH fds, which is BSD's `openpty(3)` shape. That deletes the
 `setsid()` + `TIOCSCTTY` dance with it: a process is HANDED a terminal
 rather than acquiring one by opening a path.
@@ -1250,7 +1250,7 @@ authenticate against — so a connection is a shell with the run of the
 machine, and anybody who can reach port 69 can replace any file.
 
 **Why that is the right trade here, and where the line is.** The reason
-these exist is that half the entries in `docs/bugs.md` are bare-metal
+these exist is that half the entries in `docs/roadmap/bugs.md` are bare-metal
 only — a USB mouse that will not bind, a power button that needs two
 presses, a garbled product string — and the only way to investigate one
 was a serial cable and somebody sitting at the machine. A lab machine on
@@ -1497,7 +1497,7 @@ check` moved its broken-file status from 2 to 3 to keep that apart.
 
 ## /bin/sh is dash, in every image
 
-**2026-11-09** (`docs/cc-design.md`, stage 4). GNU make runs a recipe
+**2026-11-09** (`docs/design/cc-design.md`, stage 4). GNU make runs a recipe
 with shell syntax in it -- `rm -f *.o`, `cd sub && ...` -- as
 `/bin/sh -c`, a path compiled into it, and a script's `#!/bin/sh` names
 the same file. There was no `/bin/sh`: the shells were `/bin/tosh`, the

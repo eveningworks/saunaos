@@ -239,7 +239,7 @@ void spin_lock(struct spinlock *l) {
     take(l, site, 0);
 }
 
-// The kernel lock is not a lockdep class (docs/lockdep-design.md): it is
+// The kernel lock is not a lockdep class (docs/design/lockdep-design.md): it is
 // held whenever the kernel runs, so it precedes everything. What is
 // checked is that a fresh take never happens holding a spinlock.
 void spin_lock_raw(struct spinlock *l, uintptr_t site) {

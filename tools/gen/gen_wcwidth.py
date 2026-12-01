@@ -4,7 +4,7 @@ measures with: which characters take TWO cells (wcwidth()'s rule).
 
 Writes userland/libs/base/uwcwidth_table.h, the ranges whose East_Asian_Width
 is W (Wide) or F (Fullwidth), merged and sorted for a binary search in
-userland/libs/base/uwcwidth.h. docs/utf8-design.md, "Decided here", 6.
+userland/libs/base/uwcwidth.h. docs/design/utf8-design.md, "Decided here", 6.
 
 THE SOURCE IS ON THIS MACHINE, NOTHING IS FETCHED: Python's own
 `unicodedata` carries the Unicode Character Database's

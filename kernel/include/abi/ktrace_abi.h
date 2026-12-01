@@ -17,7 +17,7 @@
 // page fault, a syscall, a contended spinlock, a kmutex sleep), armed by
 // `kernel.trace` and read through QUERY_KTRACE -- the shape of Linux
 // ftrace's per-CPU ring buffer and of ETW's per-CPU buffers, decoded in
-// ring 3 (`/bin/trace`, `tools/dev/trace_view.py`). docs/trace-design.md,
+// ring 3 (`/bin/trace`, `tools/dev/trace_view.py`). docs/design/trace-design.md,
 // "The kernel event ring". Not the strace ring: that is abi/trace_abi.h,
 // one process's syscalls in a buffer its tracer owns.
 #include <stdint.h>

@@ -153,7 +153,7 @@ second on-disk layout. Five things.**
 **Two documents now govern whole areas, and both are enforced, not
 advisory. Read the relevant one BEFORE writing code in its area:**
 
-- **`docs/filesystem-layout.md`** -- what lives where on the OS's own
+- **`docs/reference/filesystem-layout.md`** -- what lives where on the OS's own
   disk. `/bin` holds real programs only; the test binaries live in
   `/tests`; bundled data goes under `/usr/share/<category>/`; config in
   `/etc` via `etc_config_*`. `tools/checks/check_layout.py` compares the built
@@ -180,7 +180,7 @@ unreachable.**
   USER's path to the new thing is, not just whether it works.
 - **`/bin` vs `/tests` is a real distinction and it drifts.** Every
   ring-3 client landed in `/tests` because the first one did. Check
-  `docs/filesystem-layout.md` when adding a seeded binary, and remember
+  `docs/reference/filesystem-layout.md` when adding a seeded binary, and remember
   `sync` is ADDITIVE -- moving one needs an explicit
   `tfs3_writer.py delete` of the old path or the stale copy lives
   forever.
@@ -204,7 +204,7 @@ unreachable.**
 
 - **Two on-disk formats coexist.** `kernel/fs/tfs3.c` (block groups,
   real inodes, hardlinks, journal transactions, fsck, superblock
-  backups -- spec: `docs/tfs3-spec.md`) and `kernel/fs/tfs.c` (TFS2,
+  backups -- spec: `docs/design/tfs3-spec.md`) and `kernel/fs/tfs.c` (TFS2,
   format byte-for-byte unchanged). `vfs.c` probes superblock magics at
   boot and mounts whichever claims the disk; a BLANK disk gets the
   default, TFS3. An existing TFS2 `disk.img` keeps working untouched
@@ -266,7 +266,7 @@ out of date. What changed goes in the commit message (file-by-file, as
 before), how a mechanism works goes in a comment next to the code, why
 it is built that way goes in `docs/decisions.md` written out in full
 rather than as a pointer, and what is still broken goes in
-`docs/roadmap.md` with a replayable reproduction. The reason: the same
+`docs/roadmap/roadmap.md` with a replayable reproduction. The reason: the same
 reasoning was being written three times, and the changelog copy was the
 one nobody re-read -- it had reached ~12,000 lines across four files.
 They stay in the tree, frozen, because ~800 places point into them.
@@ -310,7 +310,7 @@ that each cost real time.**
 **2026-08-15 (same day, bug-fixing half): three more.**
 
 - **A recorded known issue can simply be gone, and measuring that is
-  the work.** `docs/roadmap.md`'s 205px damage violation named an exact
+  the work.** `docs/roadmap/roadmap.md`'s 205px damage violation named an exact
   repro (`damage_sweep.py --random 50 --seed 5`, step 47). Step 47 was
   still exactly the recorded interaction -- so the walk had not
   diverged -- and it no longer fired, three runs, plus five other seeds
@@ -341,7 +341,7 @@ that each cost real time.**
   seeds, fresh disk + own VM slot each, one table. Its `-j` defaults to
   1 on purpose: parallel VMs reported a violation the same seed does
   not reproduce serially, and that is recorded as undiagnosed in
-  `docs/roadmap.md` rather than fixed toward either hypothesis.
+  `docs/roadmap/roadmap.md` rather than fixed toward either hypothesis.
 
 **2026-08-15 (Milestone 2, second half): the user address space grew
 rules, and the CPU now enforces them. Five things, and the last two are
@@ -425,7 +425,7 @@ about testing rather than about this kernel.**
   7,189 needing fixup out of 19,136 (the rest are PC-relative and
   survive a move), `-mcmodel=kernel` was found to pin the base to the
   low 2 GiB, and `.bss`'s 13 MB back buffer was found to cut a 256 MB
-  guest to ~6.5 bits of entropy. All three are in `docs/roadmap.md` now.
+  guest to ~6.5 bits of entropy. All three are in `docs/roadmap/roadmap.md` now.
   Half an hour of measurement turned "the biggest item left" into a
   costed plan with a staging order -- do that before asking the user to
   choose a scope, not after.
@@ -513,7 +513,7 @@ Read this before assuming anything about the project's state.**
   repoint CR3 because `paging.c` reaches the page tables by LINKER
   SYMBOL -- forget it and W^X silently stops applying while **all six
   W^X KTESTs stay green**. Only a check that asks the CPU catches that.
-- **`docs/wm-ring3-design.md` is the staged plan for Milestone 41** --
+- **`docs/design/wm-ring3-design.md` is the staged plan for Milestone 41** --
   moving the WM itself to ring 3. Its load-bearing finding: all 13 GUI
   test tools drive the WM through `wm_debug.c`'s `gui` commands over the
   KERNEL's serial console, so the ~300 checks that prove the desktop
@@ -612,7 +612,7 @@ INVISIBLY): read this before touching the WM, the settings, or anything
 you intend to seed onto the disk.**
 
 - **Stage 4a is BUILT and stage 4's requirements are written up as
-  R1-R9** (`docs/wm-ring3-design.md`). R1 (the framebuffer grant), R4
+  R1-R9** (`docs/design/wm-ring3-design.md`). R1 (the framebuffer grant), R4
   (`SYS_FS_GENERATION`) and R5 (the idle-work owner) landed; R3 was
   REMOVED rather than deferred. What is left of Milestone 41 is 4b-4d:
   the WM binary itself.
@@ -654,7 +654,7 @@ the modesetting driver and the cursor plane are both unreachable under
 the default `std` adapter, the same shape as `--cpu max` for SMEP/SMAP.
 
 **THE BUG WORTH THE MOST HERE: a file written into `seed/sync/` is
-GITIGNORED and deleted by `make clean`.** `docs/filesystem-layout.md`
+GITIGNORED and deleted by `make clean`.** `docs/reference/filesystem-layout.md`
 rule 5 says so, and the cursor themes were generated straight into it
 anyway. They therefore existed only in the working tree that made them:
 never committed, absent from every other checkout, and the maintainer's
@@ -700,7 +700,7 @@ false: `git add -A` had skipped it.
 | a startup entry | `data/wm/startup/` |
 | an app icon | `tools/gen/gen_icons.py` -> `data/icons/` |
 | a font, wallpaper, cursor theme | `data/fonts/`, `data/wallpapers/`, `data/cursors/` |
-| a config file, sample data | `data/` (see `docs/filesystem-layout.md`) |
+| a config file, sample data | `data/` (see `docs/reference/filesystem-layout.md`) |
 | a program | nowhere -- the build discovers `.c` files |
 
 Then run `make iso`, which stages it into `seed/sync/` for you.
@@ -790,7 +790,7 @@ Where the project stands after it:
 - **A full pipe BLOCKS its writer.** `/bin/tosh` has `>`, `>>`, `<` and
   N-stage `|`.
 - **There are still no error codes.** Every syscall returns -1 and
-  writes the reason to the kernel log. `docs/errno-design.md` is the
+  writes the reason to the kernel log. `docs/design/errno-design.md` is the
   plan; it is the next objective.
 
 **THE DESIGN LESSON: ask what the mechanism is FOR before copying its
@@ -832,7 +832,7 @@ Check-and-park needs `scheduler_preempt_disable()` around it.
 
 ## Error codes: the polarity trap, and what a sentinel costs later (2026-08-19)
 
-The errno milestone (`docs/errno-design.md`) landed all five stages at
+The errno milestone (`docs/design/errno-design.md`) landed all five stages at
 once. Three design points worth carrying beyond this project.
 
 **A negative error code is TRUTHY, so polarity decides what can be
@@ -968,7 +968,7 @@ Where the project stands after it, so a session does not re-derive it:
 - **`make run` is one recipe with variables**, not twelve copies:
   `make run KVM=1 DISK=virtio VGA=vmware`. Do not add a target for a new
   combination.
-- **`docs/bugs.md` exists**, split out of the roadmap. A fixed bug is
+- **`docs/roadmap/bugs.md` exists**, split out of the roadmap. A fixed bug is
   DELETED from it, not struck through.
 - **GITHUB CI NO LONGER RUNS ON EVERY PUSH** -- release tags and
   `gh workflow run build.yml` only. The half worth keeping, a second
@@ -1279,7 +1279,7 @@ a boundary, since `<kernel/vmm.h>` would resolve too.
 ## 2026-08-22 -- signals, process groups, and a table pointing the wrong way
 
 **A PLAN'S PREMISE IS WORTH RE-MEASURING BEFORE BUILDING TO IT.**
-`docs/signals-design.md` said stage 1 needed the roadmap's
+`docs/design/signals-design.md` said stage 1 needed the roadmap's
 "Interruptible syscalls -- a trap gate plus retiring `g_next_kernel_rsp`".
 It did not. Blocking in this kernel already works by rewriting a parked
 process's SAVED TRAPFRAME, and resuming abandons the syscall's C frames
@@ -1951,7 +1951,7 @@ appear for the first time** -- and say which ones are deliberate.
 
 ## Dynamic linking landed in one day, and the plan's escape hatches were where the work went (2026-08-28)
 
-Dynlink Stages 0-3 (`docs/dynlink-design.md`): `mmap` with file-backed
+Dynlink Stages 0-3 (`docs/design/dynlink-design.md`): `mmap` with file-backed
 demand paging, `-fpie` userland at the same base, `/lib/ld-toy.so`, and
 tolibc as `/lib/libc.so` linked by every `/bin` and GUI program. The
 design calls that made it tractable, each recorded in
@@ -2185,7 +2185,7 @@ frame, or anything that reads a device right after enumeration.**
 - **The memory above 4 GiB is a plan, five stages, on the identity map
   EXTENDED** rather than a higher-half direct map: ~180 sites depend on
   physical == virtual and user space is already far above the low
-  range. `docs/roadmap-details.md`, "More than 4 GiB of RAM".
+  range. `docs/roadmap/roadmap-details.md`, "More than 4 GiB of RAM".
 - **A panic store must warm-reset the machine itself**: the maintainer
   power-cycles after a panic, and a power cycle loses the RAM pstore
   relies on. The roadmap item carries both halves.
@@ -2299,7 +2299,7 @@ firmware readout compared against it). Read before touching
   (138530), which is the proof the register map is understood before
   stage 3 writes it. The decoders are pure and KTESTed; only the walk
   needs the laptop.
-- **What the laptop told stage 3** is in `docs/roadmap-details.md`
+- **What the laptop told stage 3** is in `docs/roadmap/roadmap-details.md`
   under "Intel modesetting": DPCD 1.1, 2.7 Gbps x2 trained, the panel
   fitter already ON in pass-through, the sequencer's delays.
 - **A panel may have no 0xFC name descriptor** (AUO's did not); the

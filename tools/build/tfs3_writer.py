@@ -4,7 +4,7 @@
 The host-side TFS3 tool: gets files onto (or off of)
 a TFS3 disk image without booting SaunaOS, and is the reference
 implementation the kernel backend (kernel/fs/tfs3.c) is tested
-against. Format spec: docs/tfs3-design.md (block groups, 128-byte
+against. Format spec: docs/design/tfs3-design.md (block groups, 128-byte
 checksummed inodes, dirent blocks, epoch timestamps, superblock
 backups, everything volume-relative).
 

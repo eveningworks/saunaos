@@ -10,7 +10,7 @@
 // It is a provider rather than a syscall for the reason api/query.h
 // opens with: a syscall per information class grows the syscall number
 // by one per fact and leaves nothing able to answer "what facts exist?".
-// docs/roadmap.md's item is specifically "move the introspection
+// docs/roadmap/roadmap.md's item is specifically "move the introspection
 // commands onto it".
 #include "query.h"
 #include "klog.h"

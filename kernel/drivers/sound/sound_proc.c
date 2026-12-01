@@ -1,4 +1,4 @@
-// A SOUND DEVICE IMPLEMENTED BY A PROCESS -- docs/umdf-design.md's end
+// A SOUND DEVICE IMPLEMENTED BY A PROCESS -- docs/design/umdf-design.md's end
 // state, and abi/sound_abi.h carries the contract.
 //
 // WHAT MOVES AND WHAT DOES NOT. The core keeps the ring, the exclusive

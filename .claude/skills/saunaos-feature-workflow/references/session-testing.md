@@ -8,7 +8,7 @@ written, newest ideas not necessarily last.
 **The rule underneath almost every entry below: ask what a broken
 version would still pass.** Everything else is a variation on it.
 
-`CLAUDE.md` and `docs/testing.md` are the current reference and win over
+`CLAUDE.md` and `docs/guides/testing.md` are the current reference and win over
 anything here. These are lessons, not specifications.
 
 **Three testing lessons from that day, the first of which generalises
@@ -289,7 +289,7 @@ twice more.**
     cost one flake three sessions of anonymity. Reach for this first;
     drop to an individual tool only when one fails.
 - **`settle()` WAITS FOR THE APP TO BE IDLE, with no pause after**
-  (2026-11-18; `docs/testing.md`). What follows is its history.
+  (2026-11-18; `docs/guides/testing.md`). What follows is its history.
 - **`settle()` POLLS now** (`gui state`'s `pending` = the WM's
   undelivered-event count). Never replace it with a sleep: the loop is
   not a metronome -- a drag takes ~110ms normally and ~800ms under
@@ -385,7 +385,7 @@ twice more.**
   every `return 0` in the format path. Three prior guesses were wrong.
 - **A tool that fails once and passes on re-run is a KNOWN ISSUE, not
   noise.** `menubar_test.py` did that three times in one session; it is
-  recorded in `docs/roadmap.md` with what has NOT been established (the
+  recorded in `docs/roadmap/roadmap.md` with what has NOT been established (the
   failing check name), because "re-run it" is how an intermittent bug
   gets ignored for months.
 
@@ -1355,7 +1355,7 @@ the previous commit -- which at those counts does not distinguish the
 two (0 of 4 is what a 20% rate looks like 41% of the time). The
 plausible mechanism, that the injector arms the NEXT kmalloc and a
 concurrent kernel allocation eats it, is UNPROVEN and says so in
-`docs/bugs.md`. Resist the pull to either claim it pre-existing or
+`docs/roadmap/bugs.md`. Resist the pull to either claim it pre-existing or
 own it; the number is the honest answer.
 
 ## 2026-08-22 -- job control, and a test that read the state the code writes
@@ -1683,7 +1683,7 @@ Five sweep failures, all measured with `tools/dev/predates.py`:
 | tool | verdict |
 |---|---|
 | `taskbar` | PRE-EXISTING -- HEAD fails identically |
-| `init` | PRE-EXISTING (already in `docs/bugs.md`) |
+| `init` | PRE-EXISTING (already in `docs/roadmap/bugs.md`) |
 | `virtio_gpu` | PRE-EXISTING |
 | `ansi` | passes alone on BOTH sides -- contention flake |
 | `virtio_input` | passes alone on BOTH sides -- contention flake |
@@ -2421,7 +2421,7 @@ exactly: the ring-3 `/tests` programs preflight runs BETWEEN kernel
 suites leak the blocks. "It predates me" has to be measured with the
 runner that showed the failure, not a cheaper one that shares half of
 its steps. `make clean-disk` before the gate is the workaround; it is
-recorded in `docs/bugs.md`.
+recorded in `docs/roadmap/bugs.md`.
 
 ## A control that never reached the branch, again (2026-09-02)
 
@@ -2566,7 +2566,7 @@ LIED, and one measurement that cannot be automated.**
   checks. The menubar tool then failed once in that same contaminated
   guest and never again in four fresh boots plus two paired runs, with
   `predates.py` finding HEAD and the working tree both green. Recorded
-  in `docs/bugs.md` as unattributed. Reset what a probe changed, or run
+  in `docs/roadmap/bugs.md` as unattributed. Reset what a probe changed, or run
   the tool on a fresh guest, before believing a failure.
 - **A TOOL THAT PERSISTS A SETTING MUST RESTORE IT IN A `finally`.** The
   mode-change tool crashed once between switching to 1600x900 and
@@ -2583,7 +2583,7 @@ LIED, and one measurement that cannot be automated.**
 - **THE LAPTOP'S `sum` IS WRONG ON A LARGE FILE.** A flashed kernel's
   crc32 disagreed with the host's while a 10-byte file agreed;
   `remote.py get` plus `cmp` showed zero differing bytes. Verify a
-  flash by pulling it back, not by the checksum (`docs/bugs.md`).
+  flash by pulling it back, not by the checksum (`docs/roadmap/bugs.md`).
 
 **The measurement that cannot be automated:** tearing. `guictl fb`
 proves flips happen; only the maintainer dragging a window says
@@ -2596,7 +2596,7 @@ long gate, and say plainly in the commit that it was not measured.
 The first boot of the EDID-probe kernel never came back on the network
 and the session had no way to tell a hung display probe from the
 known 1-in-~9 boot that loses the whole xHCI enumeration
-(`docs/bugs.md`). It was the latter: the maintainer saw a desktop with
+(`docs/roadmap/bugs.md`). It was the latter: the maintainer saw a desktop with
 no mouse and no NIC, rebooted, and everything was there. Two things to
 do before concluding a flash broke boot: wait longer than one boot's
 worth, then ASK what the screen shows -- the question has three
@@ -2818,7 +2818,7 @@ artifact the run is already producing before reporting a run as
 healthy OR as stuck**, and prefer letting a background run write its
 full output to the task file over trimming it at the pipe. The same
 mistake destroyed a `remote.py flash` file list on 2026-09-16
-(`docs/bugs.md`), which is the second time a pipe has eaten the
+(`docs/roadmap/bugs.md`), which is the second time a pipe has eaten the
 evidence rather than the bug eating it.
 
 **And the reading error beside it: `grep -i FAILED` MATCHES `0
@@ -2924,7 +2924,7 @@ different tests), then 20/20 after both fixes.
 PRE-EXISTING, BECAUSE BOTH SIDES OF `predates.py` BOOT IT.** Four GUI
 tools failed deterministically (popup, shot, smooth, icons), stayed red
 alone, and `predates.py` called them pre-existing with identical counts
--- and `docs/bugs.md` already carried an entry saying so. Preflight had
+-- and `docs/roadmap/bugs.md` already carried an entry saying so. Preflight had
 printed the cause in passing: files on the image (`~/.config/windows.conf`,
 `/etc/desktop.conf`) that nothing in `seed/sync` places any more.
 `make clean-disk && make iso` turned three green; only the check with
@@ -2976,7 +2976,7 @@ that had never worked.**
   restore drag. Wait for the rect, and assert it.
 - **AN INJECTED GRIP DRAG CANNOT SET A SIZE; `gui resize W H` CAN.**
 - **A ONE-SECOND CLOCK TIES.** A cache rule of "entry not older than
-  source" served a same-second rewrite stale. Two `docs/bugs.md`
+  source" served a same-second rewrite stale. Two `docs/roadmap/bugs.md`
   entries had it as "cause not established". Any freshness test on
   whole-second mtimes needs a strict comparison, and so does its test
   fixture, which then needs a second's gap before the first look.
@@ -3125,7 +3125,7 @@ queued is a bug any client hits, and a person typing fast is one.
 
 And on the gate the same day: two GUI tools red once under the full
 parallel run, green alone on the same build -- recorded in
-`docs/bugs.md` with "1 in 1 full run, green alone", not explained away.
+`docs/roadmap/bugs.md` with "1 in 1 full run, green alone", not explained away.
 
 ## A sampler whose period is the signal's sees one phase (2026-10-14)
 

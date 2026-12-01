@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate docs/toolkit.md: every ring-3 toolkit header, one line each.
+"""Generate docs/reference/toolkit.md: every ring-3 toolkit header, one line each.
 
 WHY THIS EXISTS. The ring-3 libraries had no index, so a
 session writing an app could not find what already existed: Crash Reports
@@ -7,7 +7,7 @@ hand-rolled a fourth `.desktop` reader while `uconf` and Task Manager's
 loader sat one directory away. The headers already say what they are --
 their top comment is the best one-line description in the tree -- so the
 index is DERIVED from them and cannot go stale: `--check` (run by
-`tools/checks/check_docs.py`) fails when docs/toolkit.md differs from what this
+`tools/checks/check_docs.py`) fails when docs/reference/toolkit.md differs from what this
 would write, and a header with no top comment fails it too.
 
 THE ONE-LINER is the first sentence of a header's first comment
@@ -15,7 +15,7 @@ paragraph, markdown emphasis removed. An `_internal.h`/`_int.h` header is
 a module's private seam (CLAUDE.md, "split by concern") and is listed
 separately without a description.
 
-    python3 tools/gen/gen_toolkit_index.py          # write docs/toolkit.md
+    python3 tools/gen/gen_toolkit_index.py          # write docs/reference/toolkit.md
     python3 tools/gen/gen_toolkit_index.py --check  # exit 1 if stale
 """
 
@@ -26,13 +26,13 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 REPO = toolpath.REPO
-OUT = os.path.join(REPO, "docs", "toolkit.md")
+OUT = os.path.join(REPO, "docs", "reference", "toolkit.md")
 DIRS = [
     ("userland/libs/base", "libbase: strings, files, paths, settings, processes, IPC, logging, the shell"),
     ("userland/libs/net", "libnet: DHCP, DNS, network mounts, site data"),
     ("userland/libs/media", "libmedia: image, sound and video codecs, fonts"),
     ("userland/libs/ui", "libui: widgets, the theme and the app framework (`uapp`)"),
-    ("userland/libs/uixx", "uixx: the C++ layer over libui, header-only, for the SDK's g++ (`docs/uixx-design.md`)"),
+    ("userland/libs/uixx", "uixx: the C++ layer over libui, header-only, for the SDK's g++ (`docs/design/uixx-design.md`)"),
 ]
 MAX_LINE = 200
 
@@ -124,12 +124,12 @@ def main():
         for m in missing:
             print(f"gen_toolkit_index: {m} has no top comment saying what it is")
         if bad:
-            print("gen_toolkit_index: docs/toolkit.md is stale -- run "
+            print("gen_toolkit_index: docs/reference/toolkit.md is stale -- run "
                   "tools/gen/gen_toolkit_index.py")
         return 1 if bad or missing else 0
     with open(OUT, "w", encoding="utf-8") as fh:
         fh.write(text)
-    print("gen_toolkit_index: wrote docs/toolkit.md"
+    print("gen_toolkit_index: wrote docs/reference/toolkit.md"
           + (f" ({len(missing)} header(s) with no top comment)" if missing else ""))
     for m in missing:
         print(f"  {m}")

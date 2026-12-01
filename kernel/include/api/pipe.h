@@ -9,7 +9,7 @@
 // reading the output of a program it spawned. That is the first time
 // one process in this kernel has had to see another's stdout, and it is
 // the missing piece behind `fork`/`exec`-style process plumbing
-// generally (docs/roadmap.md's Milestone 10).
+// generally (docs/roadmap/roadmap.md's Milestone 10).
 //
 // BLOCKING IS THE POINT, and it reuses machinery that already exists
 // rather than inventing a second waiting mechanism. A read with no data

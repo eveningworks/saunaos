@@ -53,7 +53,7 @@ typedef long suseconds_t;
 
 #ifndef __ULIB_UID_T
 // A user and a group id: root is 0, the desktop's account 1000
-// (/etc/passwd, docs/users-design.md). Every process carries both, and
+// (/etc/passwd, docs/design/users-design.md). Every process carries both, and
 // every file on a volume with owners does (stat()'s st_uid/st_gid).
 #define __ULIB_UID_T
 typedef unsigned uid_t;

@@ -23,7 +23,7 @@ cachesim [-t] [-i SECONDS]
 
 How many 4 KiB reads a cache would have served, for caches of 4, 16, 64
 and 256 MiB. It measured the case for the DISK CACHE that now exists
-(`docs/pagecache-design.md`, "Stage 1b"), and still measures what a page
+(`docs/design/pagecache-design.md`, "Stage 1b"), and still measures what a page
 cache above the VFS would add on the workload the machine actually runs.
 
 The kernel keeps **ghost caches**: LRU lists of keys with no data

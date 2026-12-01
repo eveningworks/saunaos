@@ -286,7 +286,7 @@ int gfx_text_fit_chars(const char *s, int max_w);
 // or indexing A STRING with it.
 //
 // Milestone 37 (UTF-8) and Milestone 21 (proportional metrics) are the
-// two changes this is aimed at; see docs/uapp-design.md's "Text, and
+// two changes this is aimed at; see docs/design/uapp-design.md's "Text, and
 // Unicode later", including the two things that will still hurt
 // regardless (the ASCII-contiguous glyph lookup, and
 // ui_scrollback.c's one-byte cells).

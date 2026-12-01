@@ -1,4 +1,4 @@
-// KTESTs for SMP stage 7's first pieces (docs/smp-design.md): the lock
+// KTESTs for SMP stage 7's first pieces (docs/design/smp-design.md): the lock
 // counters, the per-core preemption guard, and the heap and frame
 // allocator excluding other cores on their own locks. In the "smp" suite,
 // which ktest_run.py boots on four vCPUs.

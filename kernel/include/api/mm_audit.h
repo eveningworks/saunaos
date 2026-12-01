@@ -15,7 +15,7 @@
 // It does NOT look for ordinary leaks (a used frame nothing references).
 // That direction needs every kernel-side owner of a frame to declare it
 // -- page tables, the heap, the kernel image, DMA buffers -- and is a
-// separate job; see docs/roadmap.md.
+// separate job; see docs/roadmap/roadmap.md.
 uint64_t mm_audit_report(void);
 
 // Registers QUERY_MMAUDIT, which reports the same walk to ring 3 as a

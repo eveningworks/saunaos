@@ -195,7 +195,7 @@ static uint64_t boot_entropy(void) {
 // It could, and nothing stopped it: this function checked the old image
 // and the multiboot info structure and nothing else, because there have
 // been no modules since it was written. A Live CD puts a multi-megabyte
-// filesystem image in low memory as a module (docs/live-cd-design.md),
+// filesystem image in low memory as a module (docs/design/live-cd-design.md),
 // and relocating the kernel over it corrupts it silently -- the failure
 // depends on the random base, so it reproduces on some boots and not
 // others, and `nokaslr` makes it vanish entirely. That reads as "the

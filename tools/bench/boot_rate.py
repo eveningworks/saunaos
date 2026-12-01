@@ -2,7 +2,7 @@
 """Reboot a bare-metal machine N times and count how often something appears.
 
 An intermittent fault is a RATE, and a rate is a count over boots. This
-is that loop, because `docs/bugs.md` asks for it by name -- "reboot that
+is that loop, because `docs/roadmap/bugs.md` asks for it by name -- "reboot that
 machine 5-10 times counting `dmesg | grep -c polls`" -- and doing it by
 hand is a dozen commands that are easy to get subtly wrong (reading
 dmesg before the boot finished, counting a line the previous boot left,
@@ -16,7 +16,7 @@ the point as much as the rate: an intermittent that clusters is a
 different animal from one that is evenly spread, and a total hides that.
 
 `--transfer PATH` sends a file over TFTP immediately before each reboot,
-which is the shape of the population `docs/bugs.md`'s enumeration failure
+which is the shape of the population `docs/roadmap/bugs.md`'s enumeration failure
 actually lives in: every recorded occurrence followed a `remote.py flash`,
 i.e. a reboot taken while the USB network adapter was carrying a transfer.
 A plain reboot loop measures the 0-in-43 population and will sit there
@@ -95,7 +95,7 @@ def main():
                          "each reboot, so the reboot happens while the USB "
                          "NIC is carrying traffic -- the population every "
                          "recorded occurrence of the enumeration failure "
-                         "came from (docs/bugs.md)")
+                         "came from (docs/roadmap/bugs.md)")
     ap.add_argument("--show", action="store_true",
                     help="print the matching lines, not just the count -- a "
                          "count alone cannot say WHICH thing matched")

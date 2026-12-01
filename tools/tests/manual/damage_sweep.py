@@ -187,7 +187,7 @@ def run_sequence(sw, inject=False):
     # and the per-application roster (anything that opens the stream), so
     # it grows and shrinks under an open panel and has to damage what the
     # LARGER one covered. The maintainer photographed a sliver left
-    # behind by exactly this on 2026-09-22 (docs/bugs.md); nothing in
+    # behind by exactly this on 2026-09-22 (docs/roadmap/bugs.md); nothing in
     # this sweep touched the tray until then.
     vol = dbg.json("gui volume --json")
     sw.step("volume-panel open", f"gui click {vol['tray']['cx']} {vol['tray']['cy']}")

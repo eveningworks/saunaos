@@ -1,6 +1,6 @@
 // Software -- the optional components, as a store: DOOM, the Web page
 // engine and the Browser, the compiler, Windows 3.x support, the demos
-// (docs/software-design.md). Cards by default (S1, chosen on the Design
+// (docs/design/software-design.md). Cards by default (S1, chosen on the Design
 // canvas 2026-11-09), a list with a details pane as a View option (S2);
 // categories on the left, search, the "Show GPL-licensed apps" switch and
 // Check server along the top.

@@ -1,4 +1,4 @@
-// ScummVM's front (docs/sdl-design.md, stage 4): what the Start menu's
+// ScummVM's front (docs/design/sdl-design.md, stage 4): what the Start menu's
 // ScummVM runs. With a free game here it hands over to /usr/bin/scummvm,
 // ScummVM's own launcher, at once, with no window of its own; with none,
 // or as `scummvm --games` (Free Adventure Games), it shows the card the

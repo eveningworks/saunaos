@@ -3,7 +3,7 @@
 One file per OPTIONAL COMPONENT of the system: a named set of the
 build's own files a machine may remove and add back -- Windows'
 Optional features, ChromeOS's DLC. Why, and what each part does with
-them: `docs/software-design.md`.
+them: `docs/design/software-design.md`.
 
 `<id>.component` is staged to `/usr/share/components/` by the seed step
 (`tools/build/stage_components.py`), which appends `Size=` and `Files=`

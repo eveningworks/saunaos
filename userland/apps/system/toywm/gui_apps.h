@@ -206,7 +206,7 @@ struct gui_app {
     // is where the app updates whatever UI told the user a save/write
     // was in progress. May be NULL for any app that never calls
     // window_start_write(). First (and currently only) user:
-    // apps/notepad.c's Save As... (Milestone 1 phase 3, docs/roadmap.md).
+    // apps/notepad.c's Save As... (Milestone 1 phase 3, docs/roadmap/roadmap.md).
     void (*on_write_complete)(struct window *win, int success);
 
     // Called once a read started via wm.h's window_start_read() reaches
@@ -218,7 +218,7 @@ struct gui_app {
     // mechanism, this is where the app updates its UI" contract as
     // on_write_complete above. May be NULL for any app that never calls
     // window_start_read(). First (and currently only) user:
-    // apps/notepad.c's Open... (Milestone 1 phase 4, docs/roadmap.md).
+    // apps/notepad.c's Open... (Milestone 1 phase 4, docs/roadmap/roadmap.md).
     void (*on_read_complete)(struct window *win, int success, uint32_t total);
 
     // Called once a process started via wm.h's window_start_process()
@@ -234,7 +234,7 @@ struct gui_app {
     // prompt again." May be NULL for any app that never calls
     // window_start_process(). First (and currently only) user:
     // apps/terminal.c's async `ls`/`run` (Milestone 1 phase 4b,
-    // docs/roadmap.md).
+    // docs/roadmap/roadmap.md).
     void (*on_process_exit)(struct window *win, int exit_code);
 
     // 1 (the common case) if the user can drag-resize and maximize this

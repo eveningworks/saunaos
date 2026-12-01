@@ -10,7 +10,7 @@
 
 ## Description
 
-GNU make 4.4.1, built for SaunaOS unmodified (`docs/cc-design.md`,
+GNU make 4.4.1, built for SaunaOS unmodified (`docs/design/cc-design.md`,
 stage 4): it reads `Makefile` in the current directory, works out from
 the files' times which targets are older than what they are made from,
 and runs only those recipes. Every option GNU make documents works as

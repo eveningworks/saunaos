@@ -22,7 +22,7 @@ extern "C" {
 // need no rebuild when `font_size` changes.
 //
 // This is the ONLY palette (apps/theme.h, the kernel-side copy, is
-// gone). A THEME (docs/theme-design.md) is a file of these roles,
+// gone). A THEME (docs/design/theme-design.md) is a file of these roles,
 // picked by the `desktop.theme` setting; a role it leaves out is the
 // default's.
 //

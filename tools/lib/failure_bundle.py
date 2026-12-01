@@ -8,7 +8,7 @@ failed check, kept while the guest still exists.
 
 A failure seen once in a full `gui_regress.py` run used to leave its
 log and nothing else: by the time anyone read it the guest was stopped
-and its image deleted, so `docs/bugs.md` filled with "cause not
+and its image deleted, so `docs/roadmap/bugs.md` filled with "cause not
 established". The bundle is what the next question would have asked
 of the live machine:
 

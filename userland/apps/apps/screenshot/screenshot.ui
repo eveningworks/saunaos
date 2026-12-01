@@ -3,7 +3,7 @@
 // shot_conf.c's table says its type -- and a choice's value= is spelt as
 // that file spells it. The Print Screen keys live in /etc/shortcuts.conf,
 // so their rows are the program's, as are the timer's sets, the folder,
-// the name template and the format. The language: docs/ui-files-design.md.
+// the name template and the format. The language: docs/design/ui-files-design.md.
 // Read when Screenshot starts: edit /usr/share/ui/screenshot.ui and press
 // Print Screen again.
 options #options title="Screenshot Options" {

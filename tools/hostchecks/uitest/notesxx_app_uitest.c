@@ -1,6 +1,6 @@
 // uitest-app: userland/libs/uixx/examples/notes
 //
-// The C++ layer's stage 3 (docs/uixx-design.md) through the Notes
+// The C++ layer's stage 3 (docs/design/uixx-design.md) through the Notes
 // example's real main(): menu shortcuts bound from the text the menu
 // shows, a greyed item whose shortcut does nothing, a menu opened and
 // committed from the keyboard, a timer on the toolkit's clock, a busy

@@ -1,5 +1,5 @@
 """tools/tests/sweep/sdl_audio_test.py -- SDL's audio, through SaunaOS's own
-driver, judged on the HOST (docs/sdl-design.md, stage 2).
+driver, judged on the HOST (docs/design/sdl-design.md, stage 2).
 
 Two boots, each with an AC97 and its own recording (QEMU's wav audiodev:
 what the CARD emitted, sharing no code with the guest -- audio_test.py's

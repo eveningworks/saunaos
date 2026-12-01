@@ -67,7 +67,7 @@ Result = Results
 # button. Clicked from these rather than from fixed pixels -- the fixed
 # ones missed every control once the pages were reorganised, which read
 # as "capture does not suppress the shortcut" and "Apply does not
-# persist" (docs/bugs.md) while the clicks landed on nothing.
+# persist" (docs/roadmap/bugs.md) while the clicks landed on nothing.
 CONTROL_RE = r"settings: control \d+ (\S+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) "
 BUTTON_RE = r"settings: layout button (\w+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)"
 

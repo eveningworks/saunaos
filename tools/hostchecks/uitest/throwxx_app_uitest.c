@@ -1,6 +1,6 @@
 // uitest-app: tools/hostchecks/uitest/throwxx
 //
-// The uixx exception guard (docs/uixx-design.md): a button's on_click
+// The uixx exception guard (docs/design/uixx-design.md): a button's on_click
 // throws. The toolkit is built with no unwind tables, here as on the
 // guest, so a throw that reached its frames would terminate the process
 // and this case would never report. Instead the window's loop must end,

@@ -1,7 +1,7 @@
 #ifndef BROWSER_NS_NET_H
 #define BROWSER_NS_NET_H
 
-// The Web Browser's network process, /bin/webnet (docs/browser-design.md,
+// The Web Browser's network process, /bin/webnet (docs/design/browser-design.md,
 // stage 5): started here, one per browser, and asked about what it owns
 // -- the cookies a site keeps, and the downloads (ns_download.h's list is
 // filled from what it reports).

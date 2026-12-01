@@ -82,7 +82,7 @@ characters on its keycaps.
 **A letter past Latin-1 is typed, and the physical console shows it as
 `?`.** A layout's characters are Unicode codepoints (Polish AltGr+a is
 `ą`, Romanian AltGr+s is `ș`) and reach a program as UTF-8
-(docs/utf8-design.md, step 2), so a desktop window and the Terminal show
+(docs/design/utf8-design.md, step 2), so a desktop window and the Terminal show
 them; the kernel console's baked font is ASCII and Latin-1, and draws
 anything past it as `?` -- the bytes the program received are the right
 ones either way.

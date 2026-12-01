@@ -30,7 +30,7 @@ true, and nobody kept it true.**
 - **Milestone numbers** encoded position, so inserting a milestone meant
   renumbering. That happened three times; the third moved eight at once
   and left a translation table from the original numbering that nobody
-  read. Milestones are named now, and `docs/roadmap.md`'s LAYERS carry
+  read. Milestones are named now, and `docs/roadmap/roadmap.md`'s LAYERS carry
   the ordering that numbers used to pretend to.
 - **Target versions** on roadmap items predicted which release the work
   would land in. Before that the convention was one milestone per minor
@@ -80,7 +80,7 @@ work and the two hardware ID databases `LICENSE` already names.
 copying and distribution; a script that downloads a file onto the
 maintainer's machine makes them the recipient, and nothing third-party
 enters this repository or its history. That is why `fetch_wad.py` exists
-at all and why `docs/filesystem-layout.md` marks `/usr/share/doom` as
+at all and why `docs/reference/filesystem-layout.md` marks `/usr/share/doom` as
 fetched rather than built.
 
 **What defeats that argument is publishing a built artifact**, and this
@@ -252,7 +252,7 @@ the actual asset/publish mechanics, corrected below:**
 - **Version-vs-milestone note:** v0.0.9 was cut *ahead of* Milestone 1
   on purpose (a pre-milestone testing snapshot the user explicitly
   asked for), not part of the `v0.1.0` = Milestone-1-done mapping
-  `docs/roadmap.md` otherwise uses. `tools/build/set_version.sh` doesn't
+  `docs/roadmap/roadmap.md` otherwise uses. `tools/build/set_version.sh` doesn't
   care either way -- it'll stamp whatever version string you give it.
 
 See `gh release create v0.2.0 toy-os.iso disk.img.gz run_release.sh
@@ -764,7 +764,7 @@ porting it showed the requirement was to PAINT at a chosen moment
 (`uapp_flush()`, one line), not to own the loop. "This app blocks" and
 "this app needs the loop" are not the same requirement.
 
-Full design and staging: `docs/uapp-design.md`.
+Full design and staging: `docs/design/uapp-design.md`.
 
 ## Parallel test VMs lease a slot, they don't derive one from their position
 
@@ -871,7 +871,7 @@ a rename cannot fail.
 
 ## The C library's headers get their own root, and the shared sources have it taken away
 
-`docs/libc-design.md`'s Stage 1. The C library's public headers live in
+`docs/design/libc-design.md`'s Stage 1. The C library's public headers live in
 `userland/libs/libc/include/` and are reached with angle brackets; `userland/lib/`
 keeps the saunaos-internal headers (`cmd.h`, `tosh.h`, `human.h`,
 `dirsort.h`) and the implementation.
@@ -926,7 +926,7 @@ rather than reasoned about.
 
 ## `printf` is built on a SINK, not on a scratch buffer -- and there is still one formatter
 
-`docs/libc-design.md`'s Stage 2. Giving ring 3 a `printf` meant deciding
+`docs/design/libc-design.md`'s Stage 2. Giving ring 3 a `printf` meant deciding
 where the bytes go while a conversion is being produced, and the obvious
 answer is the one the kernel already uses: `vga_printf()` and
 `klog_printf()` format into a fixed `KFMT_LINE_MAX` buffer and then
@@ -1249,7 +1249,7 @@ covers buffering, `ftell` across a boundary and the exit-time flush, but
 not this, because observing it needs a stream whose reader BLOCKS and a
 `stdout` a test can read back -- the console is neither. The
 reproduction is two lines of C at a `$` prompt, and
-`docs/roadmap.md`'s papercut list carries it.
+`docs/roadmap/roadmap.md`'s papercut list carries it.
 
 **`stdout` alone, not every line-buffered stream.** glibc HAS the
 general form (`_IO_flush_all_linebuffered`) and ships the narrow one,
@@ -1341,7 +1341,7 @@ only pattern matching in this OS was `strstr`.
 to the command. That is against this project's usual bar (a second real
 caller, not a plausible one) and *with* tolibc's, which is deliberately
 the opposite: complete rather than minimal, because its audience is code
-not yet written (`docs/libc-design.md`). `sed` and `awk` are the obvious
+not yet written (`docs/design/libc-design.md`). `sed` and `awk` are the obvious
 next callers and would each have reimplemented it.
 
 **The engine is a Thompson NFA, simulated, not a backtracker.** A
@@ -1473,7 +1473,7 @@ disagree, because there is nothing to disagree with.
 
 ## The toolkit is a shared library, and the measurement that decided it
 
-`docs/dynlink-design.md` argued, correctly, that a shared libc saves
+`docs/design/dynlink-design.md` argued, correctly, that a shared libc saves
 almost no memory here: `--gc-sections` strips each program to what it
 calls, and a `/bin` program calls little. The roadmap carried "decide
 whether the widget code becomes a shared library" as a note for months
@@ -2138,7 +2138,7 @@ three cannot check or save differently.
   an unknown word, timeout 0, the stanza gone) needs `--force`. Only a
   problem the edit INTRODUCES blocks, or a fresh machine with no
   `kernel.old` would need `--force` for everything.
-- **The word list is generated from `docs/boot-flags.md`**
+- **The word list is generated from `docs/reference/boot-flags.md`**
   (`tools/gen/gen_bootwords.py`), the only list there is -- a second
   hand-kept table would drift on the first new flag.
 - **The save is write-new, read back, keep `.bak`, rename in.** FAT32
@@ -2237,7 +2237,7 @@ keeps Docker out of `preflight.sh` (the mbedTLS entry above). The
 vendoring tool needs them; the build does not.
 
 **Why the host build is kept around.** The same pinned source built for
-Linux is stage 1's oracle (`docs/browser-design.md`): its `nsmonkey`
+Linux is stage 1's oracle (`docs/design/browser-design.md`): its `nsmonkey`
 prints what it would draw, so a difference from SaunaOS's is a port or
 C-library bug, not an engine one. The work directory lives outside
 `build/`, because the Makefile includes every `.d` file under `build/`.
@@ -2436,7 +2436,7 @@ snapshot would, with no QEMU line to keep matched.
 
 ## The compiler on the machine is GCC with binutils, because only GCC gives C++
 
-**2026-11-04.** The planned on-machine compiler (`docs/cc-design.md`)
+**2026-11-04.** The planned on-machine compiler (`docs/design/cc-design.md`)
 is GCC with binutils, given an `x86_64-saunaos` target by patch files
 and fetched at a pinned version, not TCC vendored in `userland/third_party/<port>/upstream/`.
 
@@ -2474,7 +2474,7 @@ on disk. It is still NOT self-hosting: `nasm`, the Python under
 **2026-11-04.** The source tree is being reorganised by role --
 `userland/{apps,services,utils,drivers,libs,subsystems,third_party,tests}`
 -- with a manifest per component and `libuapp` split into named
-libraries; `docs/tree-design.md` has the stages (stage 4 made w16 a
+libraries; `docs/design/tree-design.md` has the stages (stage 4 made w16 a
 command, `utils/w16/`, so there is no `subsystems/`). A vendored port is
 `userland/third_party/<port>/` with `upstream/` (the vendored source),
 `patches/` (our patch files) and `glue/` (our code that builds it).
@@ -2504,7 +2504,7 @@ rewritten.
 
 ## The cross compiler's defaults are the tree's ABI flags, and its sysroot is a symlink in its prefix
 
-**2026-11-08** (`docs/cc-design.md`, stage 1). `x86_64-saunaos-gcc`
+**2026-11-08** (`docs/design/cc-design.md`, stage 1). `x86_64-saunaos-gcc`
 with no flags compiles and links a program the way the Makefile builds
 a static `/bin` program: `gcc/config/saunaos.h`'s specs add `-fpie
 -mno-direct-extern-access -mstack-protector-guard=global
@@ -2552,7 +2552,7 @@ specs reach every path through `%R`, so they carry over unchanged.
 
 ## C++ runs on glibc's constructor order, registers its unwind tables from libc, and has POSIX threads
 
-**2026-11-08** (`docs/cc-design.md`, stage 2). Constructors, destructors
+**2026-11-08** (`docs/design/cc-design.md`, stage 2). Constructors, destructors
 and exception unwinding came in together, with `g++` and libstdc++ in
 the cross toolchain. Four choices a later session would otherwise
 re-argue.
@@ -2643,13 +2643,13 @@ runtime is what a large C++ port (a browser engine, Qt) assumes.
   anyway). A checkout without a toolchain builds no C++ program to need
   them.
 - **The compiler on the machine stays `--disable-shared`.** It is linked
-  `-static` by design (`docs/cc-design.md`, stage 3), and a program it
+  `-static` by design (`docs/design/cc-design.md`, stage 3), and a program it
   builds links libstdc++ statically.
 
 ## The compiler links dynamically by default, and libgcc FINDS unwind tables through dl_iterate_phdr()
 
-**2026-11-17** (`docs/cc-design.md`, "Dynamic by default"; asked for by
-SDL in the SDK, `docs/sdl-design.md` stage 3). Two picks of the
+**2026-11-17** (`docs/design/cc-design.md`, "Dynamic by default"; asked for by
+SDL in the SDK, `docs/design/sdl-design.md` stage 3). Two picks of the
 maintainer's, the second forced by the first.
 
 **Dynamic is the default, `-static` the way out** -- over a static
@@ -2684,7 +2684,7 @@ C99's `<math.h>` is every function three times, and the `long double`
 third is the odd one on x86-64: the type is the x87's 80-bit extended
 format (a 64-bit mantissa), which no SSE instruction touches. libstdc++
 needs all of it before `<cmath>` gets any of the C99 half
-(`docs/cc-design.md`, stage 2), so "leave `long double` out" was not on
+(`docs/design/cc-design.md`, stage 2), so "leave `long double` out" was not on
 offer. Two shapes were:
 
 - **Real 80-bit results.** glibc and musl both do this on x86-64. musl's
@@ -2756,7 +2756,7 @@ Older QEMUs are the matrix's question, not measured here.
 
 ## The compiler on the machine is opt-in, staged as /usr, and never in a NOGPL image
 
-**2026-11-08** (`docs/cc-design.md`, stage 3). GCC and binutils that run
+**2026-11-08** (`docs/design/cc-design.md`, stage 3). GCC and binutils that run
 ON SaunaOS are built by one target, `make native-toolchain`, into a
 gitignored staged tree, `toolchain/native/usr`. The seed step copies it
 to the image's `/usr` WHEN IT EXISTS and `NOGPL` is off; nothing else
@@ -2857,7 +2857,7 @@ releases are cut far less often than `main` is published).
 
 ## A removed optional component is a difference list, added back at the machine's own build
 
-**2026-11-09.** The Software design (`docs/software-design.md`) lets a
+**2026-11-09.** The Software design (`docs/design/software-design.md`) lets a
 machine remove DOOM, the web engine, the compiler, the demos -- files of
 the one build the update server publishes. Three choices decided how
 that state behaves, and each has an obvious alternative that breaks.
@@ -2898,7 +2898,7 @@ with `-DSDL_PLATFORM_PRIVATE`: our `SDL_build_config_private.h` in
 place of a CMake config, and SaunaOS's own modules and drivers in
 `userland/third_party/sdl3/glue/` under the names SDL looks up
 (`PRIVATE_bootstrap`, `PRIVATEAUDIO_bootstrap`, `SDL_TIME_PRIVATE`,
-`SDL_FILESYSTEM_PRIVATE`). `docs/sdl-design.md` has the stages.
+`SDL_FILESYSTEM_PRIVATE`). `docs/design/sdl-design.md` has the stages.
 
 **Why SDL3 and sdl2-compat, not SDL2 alone.** SDL2 is in maintenance;
 new platform work is SDL3's, and sdl2-compat runs SDL2 programs on it
@@ -2953,7 +2953,7 @@ other port would each need their own; SDL is that work once.
 
 ## ScummVM is fetched and cross-built, its libraries linked in, its data in the person's data folder
 
-*2026-11-17, the maintainer's picks (`docs/sdl-design.md`, stage 4).*
+*2026-11-17, the maintainer's picks (`docs/design/sdl-design.md`, stage 4).*
 
 **Fetched, not vendored, as GNU make is.** ScummVM's source is 212 MiB
 compressed and every engine's code; the four engines built use a small

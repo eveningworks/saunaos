@@ -2,8 +2,8 @@
 """Check w16's 16-bit CPU interpreter against the real CPU, and its JIT against the interpreter.
 
 WHAT IS UNDER TEST. userland/utils/w16/cpu16.c, the interpreter w16 runs a
-Windows 3.x program's code on (docs/w16-design.md, stage 1), and jit16*.c,
-the translator of its 32-bit flat code (docs/w16-jit-design.md, stage 1).
+Windows 3.x program's code on (docs/design/w16-design.md, stage 1), and jit16*.c,
+the translator of its 32-bit flat code (docs/design/w16-jit-design.md, stage 1).
 
 THE ORACLE IS THE HOST'S OWN CPU. tools/w16/cpu16_check.c puts a 16-bit
 code segment, a data segment and a stack segment in the process's LDT

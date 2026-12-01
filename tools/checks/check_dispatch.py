@@ -23,7 +23,7 @@ a PCI class table is data -- which is what waivers are for.
 
 WAIVING: put a comment containing `dispatch-ok:` and a reason within a
 few lines of the `switch` or the opening `if`. The reason is the point;
-"this is bounded by X" or "tracked in docs/roadmap.md" are both fine
+"this is bounded by X" or "tracked in docs/roadmap/roadmap.md" are both fine
 answers, and having to write one is the whole mechanism. A waiver is
 as cheap to add as a branch, which is accepted: the goal is a conscious
 decision, not a wall.

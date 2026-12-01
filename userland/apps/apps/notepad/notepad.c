@@ -2063,7 +2063,7 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
 
     // The I-beam over the text and nothing else, set on EVERY motion --
     // it is a state. Not under a modal (the toolkit walks through an
-    // overlay, docs/bugs.md), and not over the splitter, whose own
+    // overlay, docs/roadmap/bugs.md), and not over the splitter, whose own
     // resize cursor the toolkit names.
     if (!uui_filedialog_is_open(&g_fd) && in_editor(a, x, y)) {
         int over_text = x >= tx && x < tx + tw && y >= ty && y < ty + th &&

@@ -25,7 +25,7 @@ KTEST("mm", "pmm contiguous alloc/free (legacy selftest)") {
 }
 
 // The refcount is what makes a frame shareable between two address
-// spaces (docs/fork-design.md): the last owner's free is the one that
+// spaces (docs/design/fork-design.md): the last owner's free is the one that
 // frees. The double-free at the end is the case that was silent before
 // the count existed.
 KTEST("mm", "pmm frame refcount frees on the last drop") {
@@ -168,7 +168,7 @@ KTEST("mm", "a user address space's page tables come from the high zone") {
     vmm_destroy_address_space(as); // frees the mapped frame too
 }
 
-// The copy-on-write walk behind fork() (docs/fork-design.md), on two
+// The copy-on-write walk behind fork() (docs/design/fork-design.md), on two
 // synthetic address spaces: a writable page is shared with W cleared
 // in BOTH and the frame counted twice; a read-only page is shared as it
 // is; the first write-side break copies, the last owner's break only
@@ -484,7 +484,7 @@ KTEST("mm", "the heap's free lists agree with its blocks under churn") {
 // else allocates in between. That held for as long as `ktest` was
 // something you typed at a text console with no desktop running. It
 // stopped holding when init started the desktop at boot
-// (docs/init-design.md stage 2): a compositing desktop is a scheduled
+// (docs/design/init-design.md stage 2): a compositing desktop is a scheduled
 // process making kernel allocations, so the total moved under the test
 // and it failed on roughly one run in eight.
 //
@@ -501,7 +501,7 @@ KTEST("mm", "the heap's free lists agree with its blocks under churn") {
 // commit too (measured: 1 run in 15 with no desktop at all). Guarding it
 // the same way would not help: the window that matters there is between
 // the kfree and the scan, and the scan itself walks the whole heap. See
-// docs/roadmap.md.
+// docs/roadmap/roadmap.md.
 // The heap's own debug red-zones, tested by corrupting them on purpose.
 // Under KASAN=1 every such write is a report, and its quarantine holds a
 // freed block where these expect to find it back on the free list --

@@ -4,7 +4,7 @@
 // C's <signal.h> plus the POSIX half that SaunaOS can actually honour.
 //
 // THIS HEADER WAS ON THE "NOT" LIST AND ITS REASON EXPIRED.
-// docs/libc-design.md ruled it out with "a libc that ships a signal()
+// docs/design/libc-design.md ruled it out with "a libc that ships a signal()
 // which cannot deliver anything is worse than one that does not declare
 // it" -- correct when written, and signals were built afterwards
 // (sigaction with SA_RESTORER, SA_RESTART, SIGCHLD on a child's death,

@@ -11,7 +11,7 @@
 // console afterwards.
 //
 // There is no ring-0 desktop any more: `apps/wm/` was deleted once the
-// ring-3 one passed all 23 GUI tools. See docs/wm-ring3-design.md.
+// ring-3 one passed all 23 GUI tools. See docs/design/wm-ring3-design.md.
 void gui3_main(void);
 
 #endif

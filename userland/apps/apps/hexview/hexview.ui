@@ -1,7 +1,7 @@
 // Hex Viewer's menus: the bar, and #grid on a right-click in the bytes.
 // Read when the program starts -- edit this on the disk (/usr/share/ui/hexview.ui)
 // and reopen it. Which rows are ticked or greyed is the program's, asked
-// each time a menu draws; the language is docs/ui-files-design.md.
+// each time a menu draws; the language is docs/design/ui-files-design.md.
 
 menu #bar {
     menu "File" {

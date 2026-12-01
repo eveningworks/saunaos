@@ -1,6 +1,6 @@
 // A BENCHMARK, not a test: what SMALL FILES cost the filesystem, phase
 // by phase, with the block layer's own counters beside each -- the
-// measurement docs/pagecache-design.md asks for before a file page cache
+// measurement docs/design/pagecache-design.md asks for before a file page cache
 // (stage 1) or write-back (stage 2) is built. Not in the gate: a timing
 // varies with the machine.
 //

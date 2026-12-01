@@ -13,7 +13,7 @@
 // and the rest are defined here, where the C library is the caller.
 //
 // **ASCII ONLY, and that is not a temporary state.** There is no locale
-// and there will not be one (docs/roadmap-details.md lists locales as
+// and there will not be one (docs/roadmap/roadmap-details.md lists locales as
 // deliberately not pursued), so these answer for bytes 0..127 and
 // report everything above as "not a letter, not a digit, not printable
 // punctuation". A UTF-8 lead byte is not alphabetic here, which is the

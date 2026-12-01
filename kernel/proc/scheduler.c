@@ -1,6 +1,6 @@
 // Preemptive round-robin scheduler for ring-3 processes -- built as the
 // ORIGINAL Milestone 16 (the old numbering in the git history, not
-// docs/roadmap.md's current Milestone 16).
+// docs/roadmap/roadmap.md's current Milestone 16).
 //
 // DESIGN
 // ------
@@ -65,7 +65,7 @@
 //     refreshed every tick that finds no process running).
 //
 // SAFETY FOR M8-M15, AND EVERYTHING SPAWNED NEITHER BY schedtest NOR
-// Terminal's async run/ls (Milestone 1 phase 4b, docs/roadmap.md)
+// Terminal's async run/ls (Milestone 1 phase 4b, docs/roadmap/roadmap.md)
 // ---------------------------------------------------------------------
 // scheduler_armed is set true once, permanently, in scheduler_init()
 // ("continuously armed" -- the roadmap item this generalizes from
@@ -138,7 +138,7 @@ static uint64_t kernel_fs_base;
 // dispatch's own epilogue iretqs from the frame it arrived on. What
 // this replaced -- g_next_kernel_rsp, then a per-dispatch resume slot
 // with a deferred (slot, depth) nomination beside it -- is gone with
-// it; see docs/blocking-design.md.
+// it; see docs/design/blocking-design.md.
 
 // "/bin/wm/demos/uidemo" -> "uidemo". A task manager column is a few
 // characters wide, so the last component is the useful part and the
@@ -341,7 +341,7 @@ volatile int alive_count = 0;
 
 // On an AP (smp=run), "the kernel context" is that core's idle loop:
 // its own saved context and depths in struct cpu, never the BSP's
-// kernel_* above, and never a rotation participant (docs/smp-design.md,
+// kernel_* above, and never a rotation participant (docs/design/smp-design.md,
 // stage 5 -- everything the kernel context does stays on the BSP).
 static int on_ap(void) { return spin_cpu_index() != 0; }
 
@@ -664,7 +664,7 @@ static int running_rank(void) {
 }
 
 // An AP runs processes only: a kernel thread is kernel-context work,
-// which stays on the BSP (docs/smp-design.md, stage 5's picks).
+// which stays on the BSP (docs/design/smp-design.md, stage 5's picks).
 // READY and still live on a core is a context switched out a moment ago
 // whose core is still on its stack (ctx_on()'s comment): not yet.
 static int live_elsewhere(int slot) {
@@ -1103,7 +1103,7 @@ static uint64_t *offcpu_of(int from) {
 // a guarded section parks WITH IT RAISED -- and as one global that
 // left the whole machine unpreemptible for as long as somebody else
 // was running. It presented as three tty tests failing and the suite
-// taking 24s instead of 0.3s. docs/blocking-design.md names this as
+// taking 24s instead of 0.3s. docs/design/blocking-design.md names this as
 // the fourth instance of "a global describing a per-context property",
 // beside g_next_kernel_rsp, g_isr_depth and the old resume slot; this
 // is it being cured the same way they were. And PER CORE since SMP

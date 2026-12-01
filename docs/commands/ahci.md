@@ -53,7 +53,7 @@ waits for all of them. One request at a time -- almost everything --
 still goes out alone in slot 0. The counts say how often the queue was
 used, and `replayed one at a time` is how many batches the drive refused
 and the driver redid command by command. `noncq` on the boot line turns
-the batch path off (`docs/boot-flags.md`). A queued buffer above 4 GiB
+the batch path off (`docs/reference/boot-flags.md`). A queued buffer above 4 GiB
 is addressed with 64-bit PRDs when the HBA offers them.
 
 ## What it deliberately does not do
@@ -78,7 +78,7 @@ puts a SATA drive on an ICH9 controller in front of this command.
 **A drive listed here is not necessarily the one carrying the root.**
 `<- ahci0` names the block device a port's drive became; which disk
 carries the root is `lsblk`'s answer -- the disk GRUB booted from
-(`bootpart=` in `docs/boot-flags.md`), not the first drive.
+(`bootpart=` in `docs/reference/boot-flags.md`), not the first drive.
 
 **`waits that slept`** counts command waits that parked their caller so something else could run -- a process's disk wait sleeps on the controller's interrupt, INTx or MSI. The kernel context still halts or polls, so a count that stays at 0 while a program writes means the sleep path is not being reached.
 

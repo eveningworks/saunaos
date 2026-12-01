@@ -20,7 +20,7 @@
 // of the layer, and the test of whether it is real: if a shell has to
 // know which kind it is talking to, this has failed.
 //
-// See docs/tty-design.md for the staging and for what this deliberately
+// See docs/design/tty-design.md for the staging and for what this deliberately
 // is NOT (a /dev namespace, job control, a portable termios).
 //
 // **WHY NOT ONE CONSOLE ANY MORE.** This file used to hold two globals
@@ -115,7 +115,7 @@ const void *tty_wait_chan(const struct tty *t);
 // this is not part of one -- it is carried because the ring-0 GUI
 // readers cannot tell Shift-Tab from Tab without it, and dropping it
 // here would be a regression in something unrelated. A pty passes 0.
-// docs/tty-design.md's open questions records this as the one place the
+// docs/design/tty-design.md's open questions records this as the one place the
 // abstraction leaks.
 //
 // **CALLED FROM THE KEYBOARD IRQ**, so it may only fill buffers, flip

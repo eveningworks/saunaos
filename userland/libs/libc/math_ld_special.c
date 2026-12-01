@@ -9,7 +9,7 @@
 // would have to be fitted -- no source for one is on this host, and
 // fitting minimax rationals to 2^-64 is its own project -- and nothing
 // in this tree asks for more than double here. The measured error is in
-// docs/libc-design.md, and docs/decisions/build.md has the choice.
+// docs/design/libc-design.md, and docs/decisions/build.md has the choice.
 //
 // THE ARGUMENT IS NOT ROUNDED AWAY. A long double x is xd + d with xd
 // its nearest double, and f(x) = f(xd) + f'(xd)*d to far below a

@@ -85,7 +85,7 @@ static void ob_put(struct obuf *o, const char *s, int n) {
     o->n += n;
 }
 
-// **COLUMNS ARE CLUSTERS, NOT BYTES** (docs/utf8-design.md, step 2):
+// **COLUMNS ARE CLUSTERS, NOT BYTES** (docs/design/utf8-design.md, step 2):
 // `ä` is two bytes and one cell, a CJK character one character and two
 // cells. A character that would not fit at a row's end starts the next
 // row, as the terminal itself wraps it -- so a wide one never straddles.

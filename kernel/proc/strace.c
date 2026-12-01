@@ -5,7 +5,7 @@
 // that one function cover every call, and a syscall added later is
 // traced the moment its row exists (abi/syscall_rows.h).
 //
-// **THE KERNEL RECORDS; RING 3 DECODES** (docs/trace-design.md) --
+// **THE KERNEL RECORDS; RING 3 DECODES** (docs/design/trace-design.md) --
 // FreeBSD's ktrace/kdump split. A tracer hands SYS_SPAWN a ring it
 // created (SPAWN_TRACE_RING, abi/trace_abi.h), and this file writes one
 // record per syscall entry and exit into it. Names, argument formatting,

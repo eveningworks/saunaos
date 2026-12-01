@@ -5,7 +5,7 @@
 // A driver is a file dropped into /lib/snd/, which snddrv scans at
 // startup -- Windows UMDF's and DriverKit's split between a
 // system-provided host process and a per-device driver, done with
-// dlopen (docs/dynlink-design.md stage 4).
+// dlopen (docs/design/dynlink-design.md stage 4).
 //
 // WHAT THE HOST DOES AND THE DRIVER NEVER HAS TO: enumerate PCI, take
 // the claim, map the BARs, get the DMA grant, register with the kernel's

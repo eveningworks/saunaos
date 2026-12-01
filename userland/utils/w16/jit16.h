@@ -1,5 +1,5 @@
 // jit16.h -- w16's JIT: a Win386 program's hot 32-bit FLAT code translated to x86-64, one basic
-// block at a time (docs/w16-jit-design.md, stage 1). The interpreter (cpu16.c) stays the
+// block at a time (docs/design/w16-jit-design.md, stage 1). The interpreter (cpu16.c) stays the
 // reference and does everything a block does not: a block ends before the first instruction it
 // does not handle, and any access it cannot prove in bounds -- or a store into memory it was made
 // from -- leaves the block BEFORE that instruction, which the interpreter then runs and faults or

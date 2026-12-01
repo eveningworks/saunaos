@@ -37,7 +37,7 @@ NetSurf), the Web Browser (`browser`), the C and C++ compiler (`cc`) and
 GNU make (`make`) when the build carries them, Windows 3.x support
 (`win16`), and the demo apps and `/tests` (`demos`). The **Software**
 app (Start > System) is the same engine with cards and a queue of
-changes; `docs/software-design.md` is the why.
+changes; `docs/design/software-design.md` is the why.
 
     $ component list
       ID         Name                   Licence                 Size  State

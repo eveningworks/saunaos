@@ -8,7 +8,7 @@
 // state reset; a memory DC (CreateCompatibleDC) draws into the bitmap
 // selected into it.
 //
-// A display bitmap is 32-bit host pixels (docs/w16-design.md's choice):
+// A display bitmap is 32-bit host pixels (docs/design/w16-design.md's choice):
 // a program treats a device-dependent bitmap as opaque, so its depth is
 // GDI's business. A 1-bit bitmap keeps that it is one (`mono`), because
 // the colour conversions of a mask blit depend on it.
@@ -1351,7 +1351,7 @@ static void ellipse_widths(long a, long b, int *xm) {
 // How far each row of a W x H ellipse starts in from its box's left (and
 // ends from its right): the midpoint ellipse of radii (W - 1) / 2 and
 // (H - 1) / 2, an even size doubling its middle column or row -- 3.11's
-// Ellipse, row for row (Calculator's corners, docs/w16-design.md). insets
+// Ellipse, row for row (Calculator's corners, docs/design/w16-design.md). insets
 // holds H rows; 0 when out of memory.
 static int *ellipse_insets(int W, int H) {
     long a = (W - 1) / 2, b = (H - 1) / 2;

@@ -1,7 +1,7 @@
 // The kernel's runtime tunables.
 //
 // A tunable is a SETTING whose `apply` writes a live kernel variable
-// (docs/settings-and-queries.md's vocabulary), and these deliberately
+// (docs/reference/settings-and-queries.md's vocabulary), and these deliberately
 // do NOT survive a reboot (bar kernel.usb.recover): they declare
 // CONFIG_PATH_RUNTIME as their file, which puts them in the `kernel`
 // namespace with nothing to persist. `kernel.heap_debug` reads the way
@@ -512,7 +512,7 @@ static const struct setting hda_tone_setting = {
 // Write-only, like hda_tone: a PORT NUMBER (BUS-PORT on a controller
 // after the first) forces that root port through
 // a real reset and re-enumerates it, and it reads back as "off". The
-// experiment for docs/bugs.md's intermittent enumeration failure, whose
+// experiment for docs/roadmap/bugs.md's intermittent enumeration failure, whose
 // only known cure is replugging the device -- this does the re-connect
 // half without the power-cycle half, so which one matters becomes a
 // measurement instead of an argument.
@@ -604,7 +604,7 @@ static const struct setting usb_replug_setting = {
 // action.
 //
 // It exists as a knob for one reason: the enumeration failure in
-// docs/bugs.md happens on about 1 boot in 50, and a lever that provokes
+// docs/roadmap/bugs.md happens on about 1 boot in 50, and a lever that provokes
 // it turns a boot lottery into an experiment. Set it to 0, replug a
 // port in software, and see what speed the device negotiates.
 
@@ -845,7 +845,7 @@ static const struct setting rt_watchdog_setting = {
 // OFF by default, because the reset takes every USB device down with it
 // for a moment -- on a laptop that is the keyboard and the trackpad.
 //
-// It is on for the machine with the fault (docs/bugs.md) and off
+// It is on for the machine with the fault (docs/roadmap/bugs.md) and off
 // everywhere else, the same shape `system.net.recover` has: a headless
 // test machine wants a recovery a desktop would find alarming.
 //

@@ -24,7 +24,7 @@
 //
 // A FACT IS NOT A SETTING. It is computed on every read and has no
 // stored form, so there is deliberately no `set` here and no default to
-// reset to. See docs/settings-and-queries.md's "The vocabulary".
+// reset to. See docs/reference/settings-and-queries.md's "The vocabulary".
 //
 // THE TRAP, shared with the settings registry: a provider is stored by
 // POINTER, not copied, so anything registered must have static storage
@@ -85,7 +85,7 @@ struct query_field {
     { #member, (ty), (uint32_t)__builtin_offsetof(rec, member), 0 }
 
 // The same under a DOTTED name -- `mem.frame.free` -- the tree `config
-// get mem` walks (docs/settings-and-queries.md, "Names"). The member's
+// get mem` walks (docs/reference/settings-and-queries.md, "Names"). The member's
 // own name is kept as `was`, so a script that asked for mem.frame_free
 // still gets its answer.
 #define QUERY_FIELD_AS(rec, member, dotted, ty) \

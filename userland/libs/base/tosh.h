@@ -54,7 +54,7 @@ struct tosh {
     // the window hung. That is gone: the Terminal opens a pty and runs
     // /bin/tosh on the slave, so every shell using this library is on a
     // real terminal and its children should have it. See
-    // docs/tty-design.md.
+    // docs/design/tty-design.md.
     tosh_out_fn out;
     void *ctx;
     int last_status; // the last line's status: `$?`

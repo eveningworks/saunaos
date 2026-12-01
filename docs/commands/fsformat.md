@@ -21,5 +21,5 @@ partition and an EFI System Partition, so neither can become the active
 volume. See `docs/commands/mkpart.md`.
 
 `tfs3` is the only name today. It reads as a list of one because it is a
-list: FAT32 is the next backend (`docs/roadmap.md`), and TFS2 was the
+list: FAT32 is the next backend (`docs/roadmap/roadmap.md`), and TFS2 was the
 previous second name until it was removed.

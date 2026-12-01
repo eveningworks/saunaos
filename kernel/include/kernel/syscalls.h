@@ -330,7 +330,7 @@ int  fd_set_desc(uint64_t pml4, int fd, int di);
 void fd_inherit(uint64_t child, uint64_t parent);
 // A fork's table: the parent's WHOLE table, every description shared.
 // Unix's rule, and safe here only because a fork has a child side that
-// can close what it must not keep (docs/fork-design.md).
+// can close what it must not keep (docs/design/fork-design.md).
 void fd_clone(uint64_t child, uint64_t parent);
 // An exec's table: the same descriptors, now keyed by the new address
 // space. Nothing is opened or closed.

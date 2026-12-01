@@ -22,7 +22,7 @@ parser over the umask, which nothing here needed yet; the octal form says
 exactly what it sets.
 
 **Only the file's owner, or root, may change its mode** (`EPERM`
-otherwise, `docs/users-design.md`, stage C). A mount point's mode is its
+otherwise, `docs/design/users-design.md`, stage C). A mount point's mode is its
 mount's, in memory until it is unmounted -- what makes `/tmp` 1777.
 
 **A mode that is not one to four octal digits is REFUSED**, not guessed

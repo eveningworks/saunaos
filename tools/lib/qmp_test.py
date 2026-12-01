@@ -262,7 +262,7 @@ def launch_qemu_cmd(iso="saunaos.iso", disk="disk.img", serial_log="serial.log",
 # the same way -- the guest and the run go with it.
 _VIRTIO_STATUS_REFUSED = (
     "refused: `info virtio-status` / x-query-virtio-status segfault QEMU 11.1.2 "
-    "(docs/testing.md); `info virtio-queue-status <path> <queue>` is safe")
+    "(docs/guides/testing.md); `info virtio-queue-status <path> <queue>` is safe")
 
 
 class QMPSession:

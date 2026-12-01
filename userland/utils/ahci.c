@@ -46,7 +46,7 @@ static void print_drive(const struct query_ahci_port *p) {
            (unsigned long long)p->max_sectors_xfer,
            (p->flags & QUERY_AHCI_PORT_IRQ) ? "IRQ-driven" : "polled");
     // A wait from a process SLEEPS and lets the machine run; one from
-    // the kernel itself still halts or polls (docs/blocking-design.md).
+    // the kernel itself still halts or polls (docs/design/blocking-design.md).
     printf("    waits that slept: %llu\n", (unsigned long long)p->cmd_sleeps);
     // Stated rather than left as a flag, like `ata` does: TRIM is
     // about what happens to the HOST IMAGE, not to throughput.

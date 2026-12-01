@@ -17,7 +17,7 @@
 //
 // This is deliberately a MESSAGE FORMAT, not a set of syscall
 // signatures, and that distinction is the whole architectural bet (see
-// docs/roadmap.md's Milestone 41). The chosen shape is "kernel
+// docs/roadmap/roadmap.md's Milestone 41). The chosen shape is "kernel
 // compositor now, userspace display server later": the modularity worth
 // having comes from clients and the window server only ever talking
 // through defined messages, never by calling into each other. Get that
@@ -428,7 +428,7 @@
                             // yield, run it again -- which wakes a
                             // process 100 times a second to do work it
                             // wanted to do twice. Task Manager was the
-                            // worked example (see docs/roadmap.md).
+                            // worked example (see docs/roadmap/roadmap.md).
                             //
                             // ONE timer per window, not a set of them.
                             // A client wanting several derives them
@@ -720,7 +720,7 @@ struct win_event {
                            // The kernel answered this for one stage,
                            // which is why it kept an identity per
                            // window at all -- see
-                           // docs/winserver-ring3-design.md's stage 6a.
+                           // docs/design/winserver-ring3-design.md's stage 6a.
                            //
                            // The caller's own windows are skipped, or
                            // every single-instance app would refuse its
@@ -904,7 +904,7 @@ struct win_event {
 // else follows -- see WIN_REQ_FB_LEASE.
 #define WIN_REQ_FULLSCREEN 31 // window = which; a = 1 on, 0 off
 
-// A KMS-style LEASE of the framebuffer grant (docs/scanout-design.md):
+// A KMS-style LEASE of the framebuffer grant (docs/design/scanout-design.md):
 // the compositor lends its WIN_REQ_FB_MAP scanouts to ONE client, which
 // then draws into them at WIN_FB_VADDR and flips with WIN_REQ_FB_PRESENT
 // itself -- direct scanout, no copy. a = the client's pid, or 0 to end

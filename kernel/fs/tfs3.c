@@ -1,5 +1,5 @@
 // TFS3 -- block groups, inodes, dirent blocks. Format spec:
-// docs/tfs3-design.md; host mirror: tools/build/tfs3_writer.py, which reads and
+// docs/design/tfs3-design.md; host mirror: tools/build/tfs3_writer.py, which reads and
 // writes the same format from the host and is kept in lockstep with it.
 //
 // This file is the volume, its caches, the superblock, the READ path and
@@ -468,7 +468,7 @@ static int load_superblock(struct t3_state *sbi, int loud) {
     if (parse_superblock(sbi, sec)) { sbi->mounted_from_backup = 0; return 1; }
 
     // Primary readable but invalid -- try the backups, derived from
-    // the volume size (see docs/tfs3-spec.md "Superblock backups").
+    // the volume size (see docs/design/tfs3-spec.md "Superblock backups").
     // Which version wrote the disk is exactly what the unreadable
     // sector would have said, so try each version's group0_start:
     // there are only two, both compile-time constants, and a backup
@@ -811,7 +811,7 @@ int t3_normalize(struct t3_state *sbi, const char *path, char *out /* T3_PATH_BU
 // sometimes absorbs. That is plainly a per-syscall cost in the code,
 // and its SIZE was unknown -- an attempt to infer it by comparing path
 // depths disagreed with itself, because block allocation layout varies
-// between runs more than depth costs (docs/pagecache-design.md).
+// between runs more than depth costs (docs/design/pagecache-design.md).
 //
 // So it is measured at the source: bracket the resolve with the block
 // layer's own read counter and the delta is exactly the disk traffic

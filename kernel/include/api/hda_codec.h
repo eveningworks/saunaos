@@ -3,7 +3,7 @@
 //
 // COMPILED TWICE, like geom.c and klineedit.c -- kernel/lib/hda_codec.c
 // is built into the kernel for kernel/drivers/sound/hda.c and into
-// /bin/lscodec for ring 3 (docs/umdf-design.md stage 3). So it must name
+// /bin/lscodec for ring 3 (docs/design/umdf-design.md stage 3). So it must name
 // nothing kernel-only: the transport is a CALLBACK, which is how one
 // parser serves a CORB/RIRB in ring 0, another in ring 3, and a
 // synthetic codec in a KTEST.

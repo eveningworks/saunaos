@@ -11,7 +11,7 @@
 //
 // It is chosen by POLICY, never by probe(): ramfs_probe() always
 // answers 0, because there is no superblock to recognise. See
-// docs/rootfs-design.md.
+// docs/design/rootfs-design.md.
 extern const struct fs_ops ramfs_ops;
 
 // ---- the test seam ----

@@ -12,7 +12,7 @@ ticks advanced, the PIC was clean, the scheduler kept picking the
 compositor, and nothing ran. A klog burst inside an `FS_OP()` spun
 holding the preemption guard, which is what made it total.
 
-It reached `docs/bugs.md` as "a filesystem write during the desktop's
+It reached `docs/roadmap/bugs.md` as "a filesystem write during the desktop's
 STARTUP stalls the clock", because the only tool that could see it was
 `idle_desktop_test.py` -- the one tool that attaches a console, then
 sits idle for ~3 s asserting that the screen MOVES. The filesystem write

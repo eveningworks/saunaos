@@ -25,7 +25,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `base/uchan_page.h` with a field named `class`; both must FAIL.
   libc's headers are `cross_gxx_test.py`'s, against the cross compiler.
 - **`uitest_hostcheck.py`** (gate) -- THE HOST WIDGET HARNESS
-  (`docs/gui-unittest-design.md`, stage 1): every
+  (`docs/design/gui-unittest-design.md`, stage 1): every
   `tools/hostchecks/uitest/*_uitest.c`, each a widget tree drawn into
   memory and driven BY NAME through the real router
   (`tools/lib/uitest/uitest.h`: `uitest_window`, `uitest_click`,
@@ -115,7 +115,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `notesxx_app` (menus, bound shortcuts, timers on the harness's clock, a
   busy bar, tabbed pages) and `throwxx_app` (a throwing `on_click`
   reaches `main()`; its fixture is `uitest/throwxx/`). Each is a C++ app
-  over `docs/uixx-design.md`'s headers, whose `.cpp` is built with the HOST g++ against
+  over `docs/design/uixx-design.md`'s headers, whose `.cpp` is built with the HOST g++ against
   glibc and libstdc++ (tolibc's headers cannot sit under libstdc++'s;
   the kernel's go `-idirafter`, since abi/ has its own `errno.h`) and
   linked with g++, its argument-less `main` called from a C-linkage shim.
@@ -579,7 +579,7 @@ the rest in the sweep. Each stays a standalone script with its own
   spellings), not with `-D`. And one difference is glibc's, counted
   apart rather than failed: `%#g` whose rounding carries into a new
   power of ten prints `1.e+02` where C says `1.0e+02`
-  (`docs/libc-design.md`). Needs gcc, objcopy and nm.
+  (`docs/design/libc-design.md`). Needs gcc, objcopy and nm.
 - **`hid_parse_hostcheck.py`** -- `kernel/lib/hid_parse.c` against HID
   report descriptors CAPTURED off real devices, on the host. Run by
   `ondemand_sweep.py`; needs gcc and nothing else.
@@ -813,7 +813,7 @@ the rest in the sweep. Each stays a standalone script with its own
   ON DEMAND: it needs a host gcc, and the gate must not start requiring
   one.
 - **`browser_hostcheck.py`** -- NetSurf's layout on SaunaOS against the
-  SAME pinned source built on the host (`docs/browser-design.md`,
+  SAME pinned source built on the host (`docs/design/browser-design.md`,
   stage 1). Every page in `data/tests/web/` (`/tests/web` on the image)
   is opened and redrawn by the headless `monkey` front end on both
   sides, and the title, the laid-out extent and every PLOT line of the
@@ -1168,7 +1168,7 @@ the rest in the sweep. Each stays a standalone script with its own
   the WINDOW: the caret stays inside the field, the value never scrolls
   further than it must, and nothing is drawn past the inner edge.
 
-  **Every case is BYTES** since UTF-8 step 1 (`docs/utf8-design.md`):
+  **Every case is BYTES** since UTF-8 step 1 (`docs/design/utf8-design.md`):
   Polish, Greek, Cyrillic, box drawing, CJK, a Latin-1 word and broken
   sequences, decoded by an oracle written from RFC 3629 -- so every
   index must be a character boundary, and `ugfx_text_next/prev` are

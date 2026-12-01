@@ -39,7 +39,7 @@
 // asks for an object of its size on CLIP_SERVER_NAME, fills it itself and
 // commits the page naming it. The daemon MAKES the object so it owns the
 // name (shm_unlink is the creator's alone) and the memory outlives the
-// copier, and unlinks it once no page names it -- docs/clipboard-design.md,
+// copier, and unlinks it once no page names it -- docs/design/clipboard-design.md,
 // option B1. Its memory is charged to this daemon, not the copier, which
 // one object in flight per process bounds. Otherwise the loop notices a stuck lock and deletes the
 // files of pictures no clipboard names any more (CLIP_IMAGE_DIR_FMT).

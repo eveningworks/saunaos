@@ -3,7 +3,7 @@
 WHY THIS EXISTS
 ---------------
 "The desktop feels slow under disk I/O" is the premise of the
-interruptible-syscall work in docs/roadmap.md, and it had no number
+interruptible-syscall work in docs/roadmap/roadmap.md, and it had no number
 behind it. This is the yardstick that item asks for: the SAME workload,
 measured the same way, before and after -- so a change to the kernel's
 blocking paths can be shown to have moved something rather than argued

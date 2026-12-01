@@ -26,7 +26,7 @@ pool of kept-alive connections), the cookie jar, the certificates a
 person accepted anyway on NetSurf's warning page, and downloads, which
 it writes itself so a download goes on after the tab that started it
 closes. WebKit's NetworkProcess and Chrome's Network Service are the
-same split (`docs/browser-design.md`, stage 5).
+same split (`docs/design/browser-design.md`, stage 5).
 
 It keeps:
 

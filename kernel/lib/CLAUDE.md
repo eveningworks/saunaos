@@ -31,7 +31,7 @@ to one front end** -- add it to the core's keymap and all three gain it.
 Six things to know:
 
 - **THE LINE IS UTF-8 AND THE CURSOR MOVES BY CHARACTER**
-  (`docs/utf8-design.md`, step 2). `cursor` and `len` are BYTE offsets,
+  (`docs/design/utf8-design.md`, step 2). `cursor` and `len` are BYTE offsets,
   always on a character boundary: step with `kutf8_prev()`/`kutf8_next()`
   (`api/kutf8.h`), never `+ 1`; a typed key is a codepoint, inserted as
   its UTF-8; a front end's columns are characters (and widths), not

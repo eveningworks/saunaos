@@ -3,7 +3,7 @@
 // code (jit16.h). The x86 is jit16_x86.c's.
 //
 // THE ARENA IS FLUSHED WHOLE WHEN FULL, QEMU's tb_flush: a block's host code is never freed on
-// its own, so an invalidated block's bytes stay until the next flush (docs/w16-jit-design.md,
+// its own, so an invalidated block's bytes stay until the next flush (docs/design/w16-jit-design.md,
 // "Stage 1"). The flush and invalidation counters say whether a program churns enough for
 // per-page reclaim to be worth having.
 //

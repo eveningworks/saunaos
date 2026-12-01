@@ -1,4 +1,4 @@
-// privd -- the root broker (docs/users-design.md, stage B; base/upriv.h
+// privd -- the root broker (docs/design/users-design.md, stage B; base/upriv.h
 // has the protocol). polkit's shape: one long-running root service that
 // takes a NARROW request -- an action from a fixed table, or one exact
 // command line to run elevated -- decides by who is asking, and asks the

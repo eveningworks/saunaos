@@ -2,7 +2,7 @@
 """tools/tests/sweep/devclaim_test.py -- a ring-3 process takes the sound card off
 the kernel, reads its registers, and gives it back.
 
-Stage 2 of docs/umdf-design.md. The KTESTs beside `dev_claim_take()`
+Stage 2 of docs/design/umdf-design.md. The KTESTs beside `dev_claim_take()`
 cover the table and every refusal; `userland/tests/devclaim_test.c`
 covers the syscalls from a process. Neither can cover the one thing the
 stage exists for -- THE KERNEL LETTING GO OF A DEVICE IT WAS DRIVING --

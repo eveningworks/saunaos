@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GNU make ON SaunaOS: a Makefile builds, rebuilds and cleans as the host's make does.
 
-docs/cc-design.md, stage 4's exit criterion: on a guest, /usr/bin/make
+docs/design/cc-design.md, stage 4's exit criterion: on a guest, /usr/bin/make
 (`make native-toolchain`, then `make iso`) drives /usr/bin/cc and c++
 through one Makefile -- a two-file C program with a header dependency, a
 C++ program, and a sub-make -- and every step does what the HOST's GNU

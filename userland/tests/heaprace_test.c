@@ -15,7 +15,7 @@
 // around one in a million per call. The race is real by inspection and
 // essentially unreachable by scheduling. It stops being unreachable
 // under SMP, where two cores execute at once and the window is wall
-// time rather than a tick boundary (docs/smp-design.md).
+// time rather than a tick boundary (docs/design/smp-design.md).
 //
 // So what this file is FOR: it fails if the lock deadlocks, if the
 // allocator breaks under interleaved use, or if a future change widens

@@ -1,6 +1,6 @@
 // A freestanding userland test program that deliberately overflows a
 // local stack buffer, to prove the stack canary (Milestone 2,
-// docs/roadmap.md; userland/stack_chk.c's __stack_chk_fail) actually
+// docs/roadmap/roadmap.md; userland/stack_chk.c's __stack_chk_fail) actually
 // catches a real overflow instead of silently corrupting the stack --
 // not just "the kernel still boots with the flag on". Same shape as
 // crash_test.c's deliberate-fault self-test: an ordinary userland ELF

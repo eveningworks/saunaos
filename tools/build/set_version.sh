@@ -19,7 +19,7 @@
 #       and date, and that file was deleted on 2026-08-18 (see
 #       CLAUDE.md). Release notes come from `git log`, where every
 #       commit body already lists its changed files, and
-#       docs/release-notes-template.md gives the shape.
+#       docs/guides/release-notes-template.md gives the shape.
 #       Doesn't touch git at all --
 #       tagging (`git tag v0.2.0`) and pushing are still separate,
 #       deliberate steps, same as before.
@@ -56,7 +56,7 @@ case "$NEW" in
     *)
         echo "version: $OLD -> $NEW (released)"
         echo "next: write the release notes from 'git log' -- see"
-        echo "      docs/release-notes-template.md for the shape,"
+        echo "      docs/guides/release-notes-template.md for the shape,"
         echo "      then 'git tag v$NEW && git push origin main --tags' when ready"
         ;;
 esac

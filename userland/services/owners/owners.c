@@ -1,5 +1,5 @@
 // owners -- puts the system volume's files in the hands /etc/owners.conf
-// says (users stage C, docs/users-design.md), at every boot before the
+// says (users stage C, docs/design/users-design.md), at every boot before the
 // desktop starts: an old disk is root's throughout (an inode from before
 // stage C reads owner 0), and a file a root service makes in /etc must
 // still be the desktop's to rewrite. systemd-tmpfiles' `z`/`Z` lines, in

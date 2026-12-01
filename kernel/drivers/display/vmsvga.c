@@ -106,7 +106,7 @@ static int g_cursor_on = 1;
 //
 // The path where a hardware cursor genuinely works here is virtio-gpu
 // plus virtio-input (an absolute device), which is Milestone 27a --
-// see docs/roadmap.md.
+// see docs/roadmap/roadmap.md.
 static int g_cursor_enabled = 0;
 
 static void reg_write(uint32_t index, uint32_t value) {

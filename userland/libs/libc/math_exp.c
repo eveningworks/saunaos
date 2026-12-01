@@ -9,7 +9,7 @@
 // [sqrt(2)/2, sqrt(2)) -- then a polynomial whose leading terms are
 // added last, smallest first. Accuracy is measured per function by
 // tools/tests/sweep/libc_diff.py --only math; the numbers are in
-// docs/libc-design.md.
+// docs/design/libc-design.md.
 #include "math_internal.h"
 
 static const double

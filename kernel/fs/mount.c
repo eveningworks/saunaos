@@ -547,7 +547,7 @@ int fs_lock_owner_at(const char *path) {
 // **A SCRATCH OPERATION HOLDS THE FILESYSTEM LOCK**, like any backend
 // call: its state is private, but a backend's per-call scratch buffers
 // (and tfs3's journal staging) are module-level until stage 2 of
-// docs/fslock-design.md. Recursive, so a probe run from inside an
+// docs/design/fslock-design.md. Recursive, so a probe run from inside an
 // FS_OP nests.
 int mount_scratch_begin(const struct fs_ops *fs, struct fs_scratch *sc) {
     sc->fs = fs;
@@ -563,7 +563,7 @@ int mount_scratch_begin(const struct fs_ops *fs, struct fs_scratch *sc) {
 }
 
 // NO LOCK: every backend's working state has been its own since
-// docs/fslock-design.md's stage 2a, so a job on a scratch state touches
+// docs/design/fslock-design.md's stage 2a, so a job on a scratch state touches
 // nothing a mount uses. Holding every mount's lock for one froze every
 // filesystem call on the machine, the desktop's included, for the twelve
 // minutes a tfs3 shrink took on a USB stick (2026-10-30).
@@ -996,7 +996,7 @@ static void device_gone(const struct block_device *dev) {
 
 // A LIVE IMAGE: a filesystem the bootloader handed over as a module,
 // mounted from RAM through the same backend a disk uses. See
-// docs/live-cd-design.md for why it is a filesystem image rather than
+// docs/design/live-cd-design.md for why it is a filesystem image rather than
 // an archive -- one format, one mount path, no unpack step.
 //
 // WHEN it is used, and the rule is deliberately conservative: only when
@@ -1559,7 +1559,7 @@ static void mount_ramfs_root(const char *why_log) {
 }
 
 // Picks what to mount as the ROOT, and it is a TABLE of situations
-// rather than a fallthrough -- see docs/rootfs-design.md:
+// rather than a fallthrough -- see docs/design/rootfs-design.md:
 //
 //   a live module, and (`live` asked for, or no disk)  -> TFS3 in RAM
 //   a drive with a table, a partition somebody claims  -> that backend

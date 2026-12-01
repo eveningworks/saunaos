@@ -6,7 +6,7 @@
 //
 // It exists for tools/tests/sweep/fs_isolation.py, which asks whether I/O on one
 // path makes calls on another WAIT -- the claim each stage of
-// docs/fslock-design.md makes. A throughput figure cannot answer that:
+// docs/design/fslock-design.md makes. A throughput figure cannot answer that:
 // a lock wait of one disk operation hides inside an average of
 // thousands of microsecond calls. The MAXIMUM and the tail are the
 // evidence, so those are what it reports.

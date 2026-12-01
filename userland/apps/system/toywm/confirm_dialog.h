@@ -12,7 +12,7 @@
 // not just the one caller that motivated building it.
 //
 // First real caller: the Start menu's "Exit to shell" (start_menu.c),
-// per docs/roadmap.md's shutdown item -- that entry's own design notes
+// per docs/roadmap/roadmap.md's shutdown item -- that entry's own design notes
 // called for exactly this (a Yes/No confirm, built as a reusable piece,
 // not one-off code in wm.c). Second caller, same file: "Shutdown",
 // added once system_poweroff() (kernel/core/power.c) gave it something
@@ -62,7 +62,7 @@ void confirm_dialog_open_labelled(const char *message, const char *yes, const ch
                                    void (*on_yes)(void), void (*on_no)(void));
 
 // The DETAILED form -- privd's Authentication Required prompt (KDE's
-// polkit dialog; docs/users-design.md, stage B): a title strip, a lock,
+// polkit dialog; docs/design/users-design.md, stage B): a title strip, a lock,
 // a headline, a wrapped body and a grid of `nrows` key/value rows, with
 // the affirmative button in the accent. The strings ARE copied.
 // privd's change rows (UPRIV_PROMPT_ROWS) and its three of its own.

@@ -2,7 +2,7 @@
 #define UTHEME_FILE_H
 
 // Theme FILES: reading, writing and applying the `.theme` files a
-// `desktop.theme` setting names (docs/theme-design.md).
+// `desktop.theme` setting names (docs/design/theme-design.md).
 //
 // THREE FOLDERS, the first holding a stem winning: the PERSON'S
 // ($XDG_DATA_HOME/themes, ~/.local/share/themes -- where Save as, Import

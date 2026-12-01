@@ -427,7 +427,7 @@ int sys_usb_claim(struct syscall_ctx *c) {
 // has a guard page and is not identity-mapped) can be handed to it.
 //
 // A MODULE-LEVEL BUFFER REACHED FROM A SYSCALL is what
-// docs/smp-design.md says to read before adding, and the reason is
+// docs/design/smp-design.md says to read before adding, and the reason is
 // here: a ring-3 process is preemptible inside a syscall, so two
 // holders of two different devices would otherwise interleave through
 // this one page. The transfer runs under the same preemption guard

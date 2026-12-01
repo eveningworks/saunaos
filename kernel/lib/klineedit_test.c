@@ -312,7 +312,7 @@ KTEST("klineedit", "with an allocator the line grows past the inline buffer") {
 
 // WHAT A TERMINAL SENDS: bytes. A UTF-8 character arrives as two to four
 // of them and must be ONE character to the editor -- before step 2 of
-// docs/utf8-design.md each byte was a Latin-1 key, so `ä` became `Ã¤`
+// docs/design/utf8-design.md each byte was a Latin-1 key, so `ä` became `Ã¤`
 // and one Backspace left half of it.
 static void feed(struct kline_edit *e, struct termkey_state *st, const char *bytes) {
     for (; *bytes; bytes++) kline_feed(e, st, (unsigned char)*bytes);

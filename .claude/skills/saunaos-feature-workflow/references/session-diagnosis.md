@@ -21,7 +21,7 @@ below ("Debugging a crash, end to end"):
    any `sandbox: pid N refused` line. A pasted panic goes through
    `tools/lib/panic_resolve.py`, which checks the build id first.
 2. **Is it yours, and what changed?** `tools/lib/test_history.py
-   "<check>"`, `docs/bugs.md`, `tools/dev/predates.py`; one build of
+   "<check>"`, `docs/roadmap/bugs.md`, `tools/dev/predates.py`; one build of
    `HEAD` settles it. Then `git log` and `tools/dev/bisect_build.py`.
 3. **Reproduce it, as a RATE if it is intermittent** (`--runs N`,
    `gui_regress.py --race-delay 300`). It will not reproduce: arm a
@@ -40,10 +40,10 @@ below ("Debugging a crash, end to end"):
 8. **Revert a fix that did not work before trying the next; never stack
    them. After two or three, STOP**: the model of the bug is wrong, so
    bring it back to the user with what was ruled out.
-9. **A cause never established is said plainly** (`docs/bugs.md`), and
+9. **A cause never established is said plainly** (`docs/roadmap/bugs.md`), and
    what was ruled out is saved as a learning.
 
-`docs/roadmap.md` holds the live known issues; this file holds the
+`docs/roadmap/roadmap.md` holds the live known issues; this file holds the
 method.
 
 **2026-08-15 (same day, third half): that undiagnosed violation was
@@ -83,7 +83,7 @@ real, and finding it was mostly about not trusting green.**
 - **The mechanism was already written down, filed as harmless.** The
   cheap cursor path (`wm_render_cursor_move()`) drew the sprite without
   recording `prev_cursor_*`, so a later full frame erased the cursor
-  from the wrong place. `docs/roadmap.md` had that as a papercut naming
+  from the wrong place. `docs/roadmap/roadmap.md` had that as a papercut naming
   the exact function and missing bookkeeping -- two entries away from an
   unexplained report of its own symptom. **Before opening a hypothesis
   hunt, read the known-issues list for a mechanism that would produce
@@ -170,10 +170,10 @@ first generalises well past this repo.
   path permanently dead code. `nopat` on the GRUB line forces it, and
   both paths were then confirmed to boot and to report which mechanism
   they used -- the same rule `ata nodma` and `nokaslr` already follow.
-  New: `docs/boot-flags.md` is the ONE list of these words (matching is
+  New: `docs/reference/boot-flags.md` is the ONE list of these words (matching is
   by substring, spread across five files, no registry).
 - **Say plainly what you could not verify.** The speed claim itself went
-  to `docs/roadmap.md` with the exact command to settle it on the real
+  to `docs/roadmap/roadmap.md` with the exact command to settle it on the real
   machine, rather than being quietly implied by a green suite.
   **CORRECTION, from the next session:** this block's claim that it was
   "untestable in this environment" was WRONG, and the error is
@@ -264,7 +264,7 @@ about the second.
 - **Arm the capture for an intermittent BEFORE it fires.** The known
   `menubar_test.py` flake failed once in three full-suite runs this
   session, and that run had no `--logs`, so the failing check is still
-  unnamed after three sessions. `docs/roadmap.md` now says to pass
+  unnamed after three sessions. `docs/roadmap/roadmap.md` now says to pass
   `--logs DIR` on every full-suite run: it costs nothing green, and a
   failure too rare to reproduce on demand can only be diagnosed by a
   capture that was already running.
@@ -334,7 +334,7 @@ and the first is worth more than the rest.**
   ruled out the entire "it polls too much" theory the roadmap had
   already written down. Look for a claim the system makes that cannot be
   true, before looking for the mechanism.
-- **A recorded known issue can be confidently wrong.** `docs/roadmap.md`
+- **A recorded known issue can be confidently wrong.** `docs/roadmap/roadmap.md`
   said Task Manager's 100% was "accurate rather than wrong, which is why
   this is a papercut and not a bug". It was an artefact. The entry was
   DELETED rather than amended -- an amended known-issue entry still
@@ -346,7 +346,7 @@ and the first is worth more than the rest.**
   worktree-isolated session use `git stash push -u -m <unique-tag>`,
   capture the SHA, and `git stash apply <sha>` -- never a bare
   `stash`/`pop`, since the stack is shared with every other worktree.
-- **A red check: ask `test_history.py "<check>"` and grep `docs/bugs.md`
+- **A red check: ask `test_history.py "<check>"` and grep `docs/roadmap/bugs.md`
   for its NAME, before any theory** (2026-10-24). A `sched` KTEST went
   red at the gate. It had been filed ten days earlier with exactly the
   same signature, and I missed that entry. Two theories, each from one
@@ -356,7 +356,7 @@ and the first is worth more than the rest.**
   probe that DUMPS STATE at the failure: the process table showed
   spin_test charged a fair share and still not done. The `info jit`
   counters over a whole run ruled out the emulator recompiling code.
-  The fix was a register counter (`docs/testing.md`, TCG busy loops).
+  The fix was a register counter (`docs/guides/testing.md`, TCG busy loops).
 
 **A panic is diagnosable from a pasted log now** (`kernel/arch/x86_64/
 idt.c`): the relocation offset, the LINK-TIME RIP and a stack scan, all
@@ -559,7 +559,7 @@ bisect.
 The doc-slice hazard already recorded here bit again, in a new variant,
 and the line-count check is the only thing that caught it.
 
-Trimming a stray tail from `docs/roadmap-details.md`:
+Trimming a stray tail from `docs/roadmap/roadmap-details.md`:
 
 ```python
 start = s.index("## Backlog")     # intended: the "## Backlog" heading
@@ -614,7 +614,7 @@ wrong explanations that begin "it was probably already broken".
 
 ## 2026-08-19: verify a bulk doc edit against CONTENT, not a grep you typed
 
-Splitting `docs/bugs.md` out of the roadmap, I made the same class of
+Splitting `docs/roadmap/bugs.md` out of the roadmap, I made the same class of
 mistake three times in one session, and it is worth naming because each
 one FELT like careful checking.
 
@@ -845,7 +845,7 @@ real pre-existing bug -- a selected font face was never BUILT unless
 A preflight run on a dirty disk failed three KTESTs and I re-ran without
 capturing which. It passed clean, so the failures are CONSISTENT with
 the documented dirty-fixture pattern -- but that is inference, not a
-measurement, and `docs/bugs.md` says capture first for exactly this
+measurement, and `docs/roadmap/bugs.md` says capture first for exactly this
 reason.
 
 Recorded in the commit as inference rather than diagnosis. **The cost of
@@ -1024,7 +1024,7 @@ disabled answered it in 40 s. I had read four source files first.
 **A PARTIAL FIX IS NOT A FIX, AND SHIPPING ONE IS WORSE THAN NOTHING.**
 Guarding the WM's desktop-entry reload until the first composited frame
 took the failure from 1 distinct frame in 8 to 2 in 8. That is a real
-finding about the mechanism and it was written into `docs/bugs.md`; the
+finding about the mechanism and it was written into `docs/roadmap/bugs.md`; the
 code was REVERTED, because a half-fix in a file the change does not
 otherwise touch reads to the next session as a solved problem.
 
@@ -1039,7 +1039,7 @@ aged VM.
 STILL A REGRESSION, AND ONLY A RATE ON BOTH SIDES SHOWS IT.**
 
 A compositor change made `uterm_test`'s two `edit` checks fail. Those
-checks were ALREADY in `docs/bugs.md` as intermittent, cause never
+checks were ALREADY in `docs/roadmap/bugs.md` as intermittent, cause never
 established -- so "it predates me" was true and would have been the
 wrong conclusion. Measured on equally clean disks: **HEAD 1 run in 3,
 the change 6 in 6.** At a true rate of 1/3, six-for-six is p≈0.0014.
@@ -1154,7 +1154,7 @@ different instrument after theorizing had gone nowhere:
 
 Two measurements that kept the day honest: `predates.py` proved
 `ansi_cursor_test`'s 5/10 pre-existing (HEAD fails identically -- filed
-in docs/bugs.md, not chased), and the ktest `fsck r.leaked=12` cluster
+in docs/roadmap/bugs.md, not chased), and the ktest `fsck r.leaked=12` cluster
 was the documented dirty-disk.img fixture (clean-disk cleared it).
 
 **2026-08-29 (three audio bugs, and where each was actually found).**
@@ -1567,7 +1567,7 @@ worked. Between 206 and 544 s it was degraded (no ARP answers here),
 not dead. **A state you infer from silence is a hypothesis; say
 "degraded" until something has read the device.** The bug itself is
 real -- `xhci.c`'s halt recovery treats a bulk endpoint like an
-interrupt-IN one (docs/bugs.md).
+interrupt-IN one (docs/roadmap/bugs.md).
 
 **Two quieter findings from the same day, both "a queue that drops
 without saying so":** the e1000's 32-descriptor receive ring lost

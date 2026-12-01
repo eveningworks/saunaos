@@ -42,7 +42,7 @@ static const int k_transpose[]   = { 'a','b', CTRL('t') };
 // that had no case at all until it was rewritten as an in-place rotate.
 static const int k_transpose_w[] = { 'o','n','e',' ','t','w','o', ESC, 't' };
 
-// UTF-8 (docs/utf8-design.md, step 2): a typed key is a CODEPOINT and
+// UTF-8 (docs/design/utf8-design.md, step 2): a typed key is a CODEPOINT and
 // the line holds its UTF-8, so every edit below moves a whole CHARACTER.
 // a-umlaut U+00E4 is C3 A4, a-ogonek U+0105 C4 85, z-dot U+017C C5 BC.
 // The wanted strings are spelled in bytes so this file stays ASCII.

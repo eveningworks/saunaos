@@ -2,7 +2,7 @@
 #define KERNEL_SPINLOCK_H
 
 // A ticket spinlock: excludes other CORES, where irq_save() and the
-// preemption guard exclude only this one (docs/smp-design.md, stage 4).
+// preemption guard exclude only this one (docs/design/smp-design.md, stage 4).
 // FIFO by construction -- a test-and-set lock lets one waiter lose
 // every race, which under a hypervisor is a stall of milliseconds.
 //

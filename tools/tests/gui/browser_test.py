@@ -786,7 +786,7 @@ def saturated(p):
 
 
 def stopped_page(dbg, page, at, shot):
-    """The engine as a process (docs/browser-design.md, stage 5): a page's
+    """The engine as a process (docs/design/browser-design.md, stage 5): a page's
     content process KILLED leaves the app running and the C3 view up --
     the last frame greyed under a danger-tinted bar -- and Reload brings
     the page back in a NEW process. about:crash then faults the engine on

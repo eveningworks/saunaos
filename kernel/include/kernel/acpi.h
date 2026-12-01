@@ -7,7 +7,7 @@
 // turning the machine off, resetting it, and the fixed power button.
 //
 // **THE AML INTERPRETER IS uACPI, VENDORED, AND NOT THIS FILE'S**
-// (docs/aml-design.md, stage 4; its interface is the uACPI section
+// (docs/design/aml-design.md, stage 4; its interface is the uACPI section
 // below). What this file owns is a fixed-layout table walk -- RSDP,
 // RSDT/XSDT, FADT, MADT -- that runs before the heap, and one
 // exception kept until stage 4d moves it onto uACPI: a BYTE SCAN of the DSDT
@@ -225,7 +225,7 @@ void acpi_sci_rearm(void);
 // anywhere else. Logs `why`.
 void acpi_sci_ec_unserved(const char *why);
 
-// --- uACPI, the AML interpreter (docs/aml-design.md, stage 4) --------
+// --- uACPI, the AML interpreter (docs/design/aml-design.md, stage 4) --------
 //
 // On by default; `acpi=noaml` turns it off. acpi_uacpi_start() runs once
 // kernel threads exist (after the scheduler, beside fs_threads_start())

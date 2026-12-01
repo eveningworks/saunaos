@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GCC ON SaunaOS: C and C++ compiled on a guest run as the host's build does.
 
-docs/cc-design.md, stage 3's exit criterion: on the machine, `cc hello.c
+docs/design/cc-design.md, stage 3's exit criterion: on the machine, `cc hello.c
 -o hello && ./hello`, the same with `c++` (iostream and an exception), and a
 two-file C program -- every one COMPILED, ASSEMBLED AND LINKED on the guest
 by /usr/bin/cc and /usr/bin/c++ (`make native-toolchain`, then `make iso`).

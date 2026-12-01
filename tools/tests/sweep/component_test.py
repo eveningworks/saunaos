@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """/bin/component end to end: remove an optional component, update past it, add it back.
 
-docs/software-design.md, stage 2. WHAT IT PROVES, each against an
+docs/design/software-design.md, stage 2. WHAT IT PROVES, each against an
 INDEPENDENT reader (`ls`, `sum`, `cat`) rather than component's report:
 
   1. `component list` names the build's components, Demos and tests

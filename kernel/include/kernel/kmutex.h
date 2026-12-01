@@ -7,14 +7,14 @@
 // holding the machine still, which is the whole point of it existing.
 //
 // It replaces `vfs.c`'s blanket preemption guard, and the difference is
-// what `docs/blocking-design.md` is about: the guard stopped EVERY
+// what `docs/design/blocking-design.md` is about: the guard stopped EVERY
 // context for the length of a backend call, so a compositor waiting on
 // nothing at all still waited. A lock stops only the contexts that
 // actually want the same thing.
 //
 // **IT STARTED AS ONE LOCK OVER A NON-RE-ENTRANT SUBSYSTEM, Linux's
 // Big Kernel Lock** -- which took from 2.0 to 2.6.39 to remove. It is
-// one per MOUNT now (docs/fslock-design.md, stage 2), and one per
+// one per MOUNT now (docs/design/fslock-design.md, stage 2), and one per
 // volume is still a big lock over that volume.
 //
 // **ONE THING FROM THE BKL IS DELIBERATELY NOT COPIED: it was dropped

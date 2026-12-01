@@ -68,7 +68,7 @@ through the file: a `{` never closed, a quote never closed, an entry
 with no `multiboot2` line, a default naming no entry, the default
 entry's kernel missing from `/boot`. Never saved, `--force` or not.
 **Risky** -- it boots, but probably not as meant: a word
-`docs/boot-flags.md` does not list (with "did you mean" for a near
+`docs/reference/boot-flags.md` does not list (with "did you mean" for a near
 miss), `timeout 0` (no menu, and System Update then refuses kernel
 updates), the one-shot stanza removed, two entries with one title, a
 non-default entry's kernel missing. Saved only with `--force`.
@@ -183,5 +183,5 @@ cut there leaves GRUB at its prompt, where `configfile
 ## See also
 
 `reboot --entry` for a one-shot boot of an existing entry,
-`docs/boot-flags.md` for the words, the Boot Manager app and System
+`docs/reference/boot-flags.md` for the words, the Boot Manager app and System
 Settings > System > Boot menu for the same edits in a window.

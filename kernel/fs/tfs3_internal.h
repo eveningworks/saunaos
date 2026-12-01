@@ -25,7 +25,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// ---- format constants (docs/tfs3-design.md; tfs3_writer.py mirrors) ----
+// ---- format constants (docs/design/tfs3-design.md; tfs3_writer.py mirrors) ----
 
 #define T3_BLOCK        4096u
 // sectors per block. 64-BIT ON PURPOSE: `block * T3_SPB` is a sector
@@ -450,7 +450,7 @@ struct t3_state {
     //
     // Measured before building: path resolution was a fifth to two
     // thirds of every block read this filesystem issued
-    // (docs/pagecache-design.md).
+    // (docs/design/pagecache-design.md).
     struct {
         char path[T3_LCACHE_PATH];  // normalized; "" = empty slot
         uint64_t ino;
@@ -477,7 +477,7 @@ struct t3_state {
 
     // ---- THE JOURNAL, and everything a call uses as scratch --------
     //
-    // PER MOUNT since stage 2 of docs/fslock-design.md: two volumes'
+    // PER MOUNT since stage 2 of docs/design/fslock-design.md: two volumes'
     // operations must be able to run at once, so nothing one call
     // leaves here may be another volume's. Still ONE call per volume at
     // a time -- the mount's lock -- which is what lets the scratch be

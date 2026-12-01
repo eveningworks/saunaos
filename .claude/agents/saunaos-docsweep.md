@@ -11,10 +11,10 @@ the caller applies and commits them. Never edit, never commit.
 Start from the change: `git show --stat <range>` and the diff of what the
 brief names. Read `.claude/rules/docs-editing.md` (short) before judging.
 Then grep for what the change made stale:
-- `docs/roadmap.md` and `docs/roadmap-details.md`: an item now done, or a
+- `docs/roadmap/roadmap.md` and `docs/roadmap/roadmap-details.md`: an item now done, or a
   new limitation found
-- `docs/bugs.md`: a bug this change fixed is DELETED, not marked
-- `docs/features.md`, the area's `docs/*-design.md`, `docs/tools.md`
+- `docs/roadmap/bugs.md`: a bug this change fixed is DELETED, not marked
+- `docs/reference/features.md`, the area's `docs/design/*-design.md`, `docs/tools.md`
   (a new or changed tool), `docs/commands/<cmd>.md` (a changed command)
 - `docs/conventions/<area>.md`: a new trap or rule, plus its headline in
   `docs/conventions/INDEX.md` -- both halves or neither

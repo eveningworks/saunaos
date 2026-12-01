@@ -15,7 +15,7 @@ disk-backed filesystems (TFS3, plus FAT32 for `/boot`). The OS
 itself needs no cross-compiler -- host and target are both x86-64, so
 plain system `gcc`/`ld`/`nasm` with freestanding flags build it. The
 optional `make toolchain` builds an `x86_64-saunaos-gcc`/`g++` for
-programs written against the SDK (`docs/cc-design.md`).
+programs written against the SDK (`docs/design/cc-design.md`).
 
 ## Before you edit
 
@@ -25,7 +25,7 @@ programs written against the SDK (`docs/cc-design.md`).
   repo by headline -- then **`docs/conventions/<area>.md` for the area
   you are about to touch**, which carries the bodies, then
   `docs/decisions.md` for "why is it like this" (**its INDEX first**),
-  then `docs/roadmap.md` for whether the thing is already known broken.
+  then `docs/roadmap/roadmap.md` for whether the thing is already known broken.
   Anything drawn adds `docs/gui-guidelines.md`, which is binding.
 - **Rules that matter only while a file is open live in `.claude/rules/`**
   (docs editing, the Makefile, GDB, the skills' layout, USB audio, the
@@ -99,7 +99,7 @@ path join or a rasteriser.** Reachable through `kapi.h`, each with
 KTESTs: `string.h`, `knum.h`, `kfmt.h`, `kpath.h`, `fixed.h`, `geom.h`,
 `krandom.h`, `hid_parse.h`, `kgrapheme.h` (UAX #29 clusters -- what a caret
 steps over). **In ring 3, check
-`docs/toolkit.md` first** -- every `userland/libs/{base,net,media,ui}/`
+`docs/reference/toolkit.md` first** -- every `userland/libs/{base,net,media,ui}/`
 header in one line, GENERATED from the headers (`gen_toolkit_index.py`;
 a new header needs a top comment saying what it is). **THE RING-3
 TOOLKIT IS FOUR LIBRARIES IN AN ORDER, base < net < media < ui, and a
@@ -216,7 +216,7 @@ no tracked source or a program directory without its `component.mk`.
   `_internal.h`, record why in a top-of-file comment.
 - **PREFER FACTS THAT CANNOT GO STALE. Do not cite a number that some
   other file has to keep true.** Safe to point at, all by TITLE: a named
-  file or symbol, a `docs/decisions.md` section, a `docs/roadmap.md`
+  file or symbol, a `docs/decisions.md` section, a `docs/roadmap/roadmap.md`
   milestone, a rule here or in the feature-workflow skill. **For the
   PRESENT point at a title; for the PAST point at a COMMIT** -- a short
   SHA with what it did ("the poison-page fix (978ebf7)").
@@ -231,11 +231,11 @@ no tracked source or a program directory without its `component.mk`.
 - **THERE IS NO CHANGELOG.** What changed, file by file -> the COMMIT
   MESSAGE (`git log` is the record). How it works and its trap -> a
   comment by the code. Why this way -> `docs/decisions.md`, IN FULL.
-  What is BROKEN -> `docs/bugs.md`, one line each, repro in
-  `docs/roadmap-details.md` -- and a TEST going red with no established
-  cause -> `docs/test-flakes.md`, same rules; a fixed bug is DELETED, an intermittent one
+  What is BROKEN -> `docs/roadmap/bugs.md`, one line each, repro in
+  `docs/roadmap/roadmap-details.md` -- and a TEST going red with no established
+  cause -> `docs/roadmap/test-flakes.md`, same rules; a fixed bug is DELETED, an intermittent one
   gives its RATE, an unestablished cause is said plainly, and
-  PRE-EXISTING means MEASURED. What is NOT BUILT -> `docs/roadmap.md`
+  PRE-EXISTING means MEASURED. What is NOT BUILT -> `docs/roadmap/roadmap.md`
   (its "Known limitations" is for things working as designed); a ticked
   item moves to `roadmap-done.md` by `tools/gen/gen_roadmap.py --write`.
 - **A COMMIT MESSAGE IS PROBLEM, THEN CHANGE, THEN FILES** -- imperative
@@ -252,7 +252,7 @@ no tracked source or a program directory without its `component.mk`.
 
 ### Traps that only bite while testing
 
-Here rather than in `docs/testing.md` because each makes a broken thing
+Here rather than in `docs/guides/testing.md` because each makes a broken thing
 look fine.
 
 - **A PROBE THAT OUTRUNS THE LOG DESTROYS THE EVIDENCE IT GATHERS, AND A
@@ -333,16 +333,16 @@ the repo's identity or history.**
   commit carry the maintainer's real name or email. **A Claude Code
   CLOUD session commits as `Claude <noreply@anthropic.com>` instead**,
   which its signing key makes Verified on GitHub (2026-10-23,
-  `docs/decisions/build.md`). Commands: `docs/development-setup.md`.
+  `docs/decisions/build.md`). Commands: `docs/guides/development-setup.md`.
 - **A CLAUDE CODE CLOUD SESSION IS NOT THE CACHYOS BOX**: Ubuntu 24.04,
   nothing installed, its own global identity, no KVM, pushes to its
-  `claude/...` branch, no `gh`. Setup: `docs/development-setup.md`.
+  `claude/...` branch, no `gh`. Setup: `docs/guides/development-setup.md`.
 - Push ordinary verified work to `main` without asking; **confirm tags,
   Releases, force-pushes and history rewrites first** -- one-way.
 
 ## Building
 
-**`docs/testing.md` is the full testing reference; `docs/tools.md`
+**`docs/guides/testing.md` is the full testing reference; `docs/tools.md`
 covers every script.**
 
 ```
@@ -376,7 +376,7 @@ mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk
   differently-licensed material after showing its licence
   (`LICENSE=agree` for CI; no terminal = refused).
 - **Boot flags bake into the media**: `make iso KCMDLINE="video=1920x1080
-  nokaslr"`; every word is in `docs/boot-flags.md`. **`video=` only does
+  nokaslr"`; every word is in `docs/reference/boot-flags.md`. **`video=` only does
   something on a MODESETTING driver.**
 - **A CFLAGS change is not dependency-tracked** -- `make clean` after one;
   source discovery is recursive, so a new directory needs no Makefile edit.
@@ -409,7 +409,7 @@ mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk
   CAUSED THEM** -- do the cheap disproving check, and prefer a
   discriminating experiment over a plausible story.
 - **GDB**: `make debug` (QEMU's stub) or the kernel's own, `make run
-  KDEBUG=1`, which works on bare metal (`docs/testing.md`).
+  KDEBUG=1`, which works on bare metal (`docs/guides/testing.md`).
 - **TWO OR THREE FAILED FIXES MEAN THE MODEL OF THE BUG IS WRONG** --
   revert each failed attempt before the next (never stack them), and
   after the third STOP and bring it to the user with what was ruled
@@ -419,7 +419,7 @@ mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk
 
 **Is it a GUI change at all?** If not, `tools/lib/vm.py` is faster and gives
 text. Cheapest first: `boot_smoke_test.py` -> `make test`/`vm.py exec` ->
-QMP. `docs/testing.md` has the `QMPSession`/`GuiFlow` API and its gotchas.
+QMP. `docs/guides/testing.md` has the `QMPSession`/`GuiFlow` API and its gotchas.
 
 - **Use `tools/lib/qmp_test.py`, don't rederive it**; extend the module.
 - **Never `pkill -f qemu-system-x86_64`** -- it cannot tell your guest
@@ -481,7 +481,7 @@ ambiguous between the matrix and GitHub:
 
 **What each file in `docs/` is, and the rules for editing it** are in
 `.claude/rules/docs-editing.md`, which loads with any `docs/` file.
-**Design documents (`docs/*-design.md`): read the one for the area
+**Design documents (`docs/design/`): read the one for the area
 first** -- the list is `.claude/rules/design-docs.md`, loaded with
 `kernel/` and `userland/` files.
 
@@ -525,7 +525,7 @@ and push verified work.
 - **WHEN THE WORK IS DONE, SWEEP THE DOCS BEFORE THE HAND-OVER**
   (standing instruction, 2026-10-20): grep `docs/` and the CLAUDE.md
   files for what the change made stale -- a roadmap item now done or
-  newly found (`roadmap-details.md` too), `docs/features.md`, a
+  newly found (`roadmap-details.md` too), `docs/reference/features.md`, a
   convention for a new trap (+ its INDEX headline), a design or spec
   doc, `docs/tools.md`, any doc the code now CONTRADICTS -- and commit
   the fixes as a `docs:` commit. `check_docs.py` checks shapes, not

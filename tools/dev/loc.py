@@ -45,7 +45,7 @@ GENERATED = {
     "kernel/include/api/build_date.h",  # tools/build/gen_version.sh
     "kernel/include/api/build_stamp.h", # tools/build/gen_version.sh, every build
     "userland/libs/base/ubootwords.h",        # tools/gen/gen_bootwords.py, from
-                                        # docs/boot-flags.md
+                                        # docs/reference/boot-flags.md
     "userland/tests/uimg_vectors.h",    # tools/gen/gen_imgdata.py -- decoder vectors
     "userland/utils/w16/w16_names.c",         # tools/gen/gen_w16_ordinals.py, from
                                         # Wine's 16-bit .spec files

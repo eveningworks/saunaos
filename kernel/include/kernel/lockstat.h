@@ -4,7 +4,7 @@
 // Per-lock contention and hold times, Linux's lock_stat
 // (/proc/lock_stat) for the few spinlocks worth naming: the kernel lock,
 // the heap, the frame allocator. What SMP stage 7 splits next is chosen
-// from these numbers (docs/smp-design.md), and `lockstat` prints them
+// from these numbers (docs/design/smp-design.md), and `lockstat` prints them
 // over QUERY_LOCKSTAT.
 //
 // **EVERY FIELD IS WRITTEN BY THE LOCK'S HOLDER, UNDER THE LOCK**, so the

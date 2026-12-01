@@ -35,7 +35,7 @@ this the obvious way), not from how much history it accumulated.
   layer, the sound and music modules and the OPL driver that adapt
   `third_party/doom/upstream/` to this system;
   `tools/checks/check_licenses.py` reads every `upstream/` as a port
-  needing its own licence file, `docs/tree-design.md` the layout). Glue
+  needing its own licence file, `docs/design/tree-design.md` the layout). Glue
   is not under `libs/`,
   whose directories are each archived whole into a library -- Doom's
   objects are GPL and must reach exactly one binary. **The C library and
@@ -48,7 +48,7 @@ this the obvious way), not from how much history it accumulated.
   a command of several files under `utils/`), and the directory also
   says where it seeds** -- `apps/<class>/` to `/bin/wm/<class>/`,
   `services/` and `utils/` to `/bin`, `tests/` to
-  `/tests`, which is `docs/filesystem-layout.md`'s distinction stated
+  `/tests`, which is `docs/reference/filesystem-layout.md`'s distinction stated
   once instead of restated as a Makefile list that could drift from it.
   Only three programs' on-disk names differ from their file names
   (terminal->uterm and gfxdemo->shapes by `INSTALL_AS` in their
@@ -150,7 +150,7 @@ this the obvious way), not from how much history it accumulated.
   else. Convert with `-Wall -Wextra` in the loop and read every warning.
 
 - **THE POSIX HALF IS HEADERS OVER SYSCALLS THAT ALREADY EXIST**, and
-  the rule that governs it is `docs/libc-design.md`'s: **declare what
+  the rule that governs it is `docs/design/libc-design.md`'s: **declare what
   can be honoured, and nothing else.** `<signal.h>`, `<sys/wait.h>`,
   `<termios.h>`, `<fcntl.h>`, `<sys/types.h>`, `<strings.h>` and
   `getopt()` add no syscall -- what they add is a TRANSLATION, and
@@ -267,7 +267,7 @@ this the obvious way), not from how much history it accumulated.
 
   **A tolibc MATHS FUNCTION'S ACCURACY IS ITS ROW IN `MATH_BOUNDS`**
   (`libc_diff.py`): the worst ULPs from glibc it may reach, measured,
-  and the number `docs/libc-design.md` stage 13 publishes. A change that
+  and the number `docs/design/libc-design.md` stage 13 publishes. A change that
   needs a looser bound is a change to that documentation, said in the
   commit -- not a test edit. And the oracle is not the truth: where they
   differ by more than glibc's own error, compute the true value (an
@@ -338,7 +338,7 @@ this the obvious way), not from how much history it accumulated.
   link error by design. What does NOT exist, on purpose: a locale,
   threads, TLS. (`errno`
   DOES -- `sys_errno()`/`sys_strerror()` over `abi/errno.h`; the C
-  spelling is what is still missing. See `docs/libc-design.md`.)
+  spelling is what is still missing. See `docs/design/libc-design.md`.)
   Three traps, all of which fail quietly: a header named `string.h`
   including `"string.h"` finds ITSELF (hence the `<>`), an archive
   member cannot be named `string.o` twice (hence `cmem.c`), and
@@ -742,7 +742,7 @@ this the obvious way), not from how much history it accumulated.
   add, so an earlier build's DOOM would stay.
 - **A PROGRAM FROM A GPL-ONLY PORT GOES IN A GPL OPTIONAL COMPONENT, OR
   THE BUILD FAILS.** The optional components (`data/components/`,
-  `docs/software-design.md`) are what a machine may remove and what the
+  `docs/design/software-design.md`) are what a machine may remove and what the
   "Show GPL-licensed apps" switch hides, and the seed step checks them
   against what it staged (`tools/build/stage_components.py`, the same
   rules as `check_optional_components.py`): a program in
@@ -800,7 +800,7 @@ this the obvious way), not from how much history it accumulated.
   releases only, cut by hand after `set_version.sh` -- see
   `docs/decisions.md` for the full mechanics and commands.
 - **A GitHub Release's notes follow ONE shape, and it is terse.**
-  `docs/release-notes-template.md` is the worked example -- copy its
+  `docs/guides/release-notes-template.md` is the worked example -- copy its
   shape rather than re-deriving it. **Install first**, then one `##` per
   area that changed (Windowing / Filesystem / Memory protection /
   Process model / Testing / Structure), flat bullets under each, and
@@ -923,7 +923,7 @@ is the BUILD directory of `kernel/lib/`'s ring-3 copies.
 The toolkit is FOUR libraries, `userland/libs/{base,net,media,ui}/`,
 each `/lib/lib<name>.so` and an archive for the static programs, **in an
 ORDER: a library may use the ones to its left and never one to its
-right** (`docs/tree-design.md`, "Named libraries", has the assignment
+right** (`docs/design/tree-design.md`, "Named libraries", has the assignment
 and why four):
 
 | Library | Holds | Include as |
@@ -1117,7 +1117,7 @@ a refusal.
 **THE SYNC TRUSTS THE MACHINE'S `sum`, AND `--force` IS FOR WHEN IT
 SHOULD NOT.** `remote.py sync` and `flash` ask the machine to checksum
 its own tree and send only what differs. The laptop's `sum` is wrong
-(`docs/bugs.md`), and on 2026-09-10 that passed stale application
+(`docs/roadmap/bugs.md`), and on 2026-09-10 that passed stale application
 binaries as identical while the kernel and the toolkit library changed under
 them -- File Manager and Notepad then jumped through a garbage function
 pointer (`rip: 0xc` in `/var/crash`) and every service looped. `flash
@@ -1217,7 +1217,7 @@ HOSTED: they know `strlen`, `strcmp`, `strchr`, `strcpy`, `snprintf`,
 themselves -- libstdc++'s `<string>` calls `__builtin_strlen()`, its
 number formatting `__builtin_vsnprintf()` -- and a `static inline` in a
 header the calling file never included answers none of them. So since
-2026-11-08 (`docs/cc-design.md`, stage 2) every such function is out of
+2026-11-08 (`docs/design/cc-design.md`, stage 2) every such function is out of
 line in libc (`string.c`'s forwarders, `stdio.c`'s `snprintf`), and a
 new one goes there too.
 
@@ -1225,7 +1225,7 @@ new one goes there too.
 `AC_CHECK_FUNCS(getcwd)` declares `char getcwd();`, calls it, and links:
 a `static inline` in `<unistd.h>` answers "no", and the package then
 compiles its OWN `getcwd()` over the header's -- which is how GCC's and
-binutils' libiberty failed to build here (`docs/cc-design.md`, stage 3).
+binutils' libiberty failed to build here (`docs/design/cc-design.md`, stage 3).
 So since then EVERY standard name is out of line -- `<unistd.h>`'s POSIX
 layer in `libc/unistd.c`, the signal-set operations, `strerror`,
 `strlcpy`, `difftime`, `wait` -- and a `static inline` is kept only for a
@@ -1333,10 +1333,10 @@ home or `/tmp`, never `/`.
 
 A sleep before a look is a bet that the machine is as fast as it was
 when the number was picked, and under load it loses one run in a few:
-the commonest flake in `docs/bugs.md`. The waits that do not guess:
+the commonest flake in `docs/roadmap/bugs.md`. The waits that do not guess:
 `DebugConsole.settle()` -- the input delivered, then `gui sync` until
 the clients it reached have drawn it and the frame is composited
-(`docs/testing.md`); `wait_window`/`wait_widget`/`wait_gone`, which the
+(`docs/guides/testing.md`); `wait_window`/`wait_widget`/`wait_gone`, which the
 WM itself decides (never a host-clock `window()` loop), and `gui input`
 for a tap or a hold whose gap must be the guest's; `harness.poll(fn, timeout)` on the very condition
 the test then asserts, for work an app does after its frame;
@@ -1366,7 +1366,7 @@ did, each closed by a helper:
 An app's own background work is the toolkit's to count, not the test's:
 a one-shot job's thread starts with `uapp_thread_start()`, not
 `pthread_create()`; otherwise `uapp_work_begin()`, the wait cursor,
-`uapp_set_idle_check()` (`docs/testing.md`). `gui_regress.py --race-delay
+`uapp_set_idle_check()` (`docs/guides/testing.md`). `gui_regress.py --race-delay
 300` finds what is still uncounted: a racing test fails every run.
 **A long job is work until it ends**, so a test that acts WHILE one runs
 (Pause during a copy) passes `settle=False` to `key()`, `click()` and

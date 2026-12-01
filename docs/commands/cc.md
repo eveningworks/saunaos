@@ -12,7 +12,7 @@
 ## Description
 
 Compiles C on the machine: `cc hello.c -o hello && ./hello`. It is GCC
-16.2 with binutils 2.47, built for SaunaOS (`docs/cc-design.md`, stage
+16.2 with binutils 2.47, built for SaunaOS (`docs/design/cc-design.md`, stage
 3), and the same compiler the tree is built with -- every GCC option
 works as GCC documents it, `-c`, `-S`, `-E`, `-O2`, `-g`, `-Wall`,
 `-std=c23` included. `cc` runs `cc1`, then `as`, then `ld`, as child
@@ -40,7 +40,7 @@ marks the program as needing an executable stack, which it then gets.
   Python and the ISO tools, none of which are here (GNU make is:
   `docs/commands/make.md`, for programs' own Makefiles); the kernel's
   flags (`-mcmodel=kernel` and the rest) are a cross build's. This
-  compiles programs, not the system (`docs/cc-design.md`, "This is NOT
+  compiles programs, not the system (`docs/design/cc-design.md`, "This is NOT
   self-hosting").
 - **No C++ shared library**: libstdc++ is built for a program, not
   `-fpic`. A C one links with `-shared -fpic`.

@@ -204,7 +204,7 @@ static uint8_t clock_entity(void) {
     // depends on the device's own front-panel state -- so two runs of
     // the same build can exercise different clocks and sound
     // different. A result that does not say which clock it was on says
-    // less than it looks (docs/bugs.md).
+    // less than it looks (docs/roadmap/bugs.md).
     const char *want = getenv("USBAUDIO_CLOCK");
     if (want && want[0]) return (uint8_t)atoi(want);
     if (!g.s.clock_is_selector) return g.s.clock_id;
@@ -327,7 +327,7 @@ static int plan(uint32_t rate) {
     // its rate through a Clock Source entity and runs this conversion
     // at 8000 packets/s where UAC1 runs it at 1000. On real hardware at
     // high speed nearly all of that crackle goes away, so most of it is
-    // the EMULATOR's; the residue is in docs/bugs.md. The silent SECOND
+    // the EMULATOR's; the residue is in docs/roadmap/bugs.md. The silent SECOND
     // playback was stale completions -- see usbaudio_start().
     //
     // The stretch is the same fact twice: an isochronous endpoint
@@ -388,7 +388,7 @@ static int wanted(const struct query_usb *q, const char *sel) {
 
 // A STRING OFF A USB DEVICE IS NOT TRUSTED TO BE TEXT. Several devices
 // here return mojibake or a bare "?" for one descriptor while the next
-// one reads perfectly (docs/bugs.md), so a label falls back to the ids
+// one reads perfectly (docs/roadmap/bugs.md), so a label falls back to the ids
 // rather than showing rubbish in the tray.
 static int readable(const char *s) {
     if (!s[0] || s[0] == '?') return 0;

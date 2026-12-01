@@ -2503,7 +2503,7 @@ static uint32_t g_scene_frames;
 
 // --- what a frame COSTS ----------------------------------------------
 //
-// The number `docs/roadmap-details.md`'s blitter entry names as the
+// The number `docs/roadmap/roadmap-details.md`'s blitter entry names as the
 // condition for revisiting it ("a measured compositor frame time") and
 // that nothing here could measure until now. Same shape as the ping's
 // stats in wm_client.c -- last, worst and mean -- and for the same
@@ -2872,7 +2872,7 @@ void wm_render_cursor_move(int mx, int my) {
     //
     // Consecutive cheap moves hid it (each one restores what the last
     // saved), which is why this survived as "currently harmless" in
-    // docs/roadmap.md. It needs a FULL frame to land while the cursor
+    // docs/roadmap/roadmap.md. It needs a FULL frame to land while the cursor
     // has already moved on -- an injected event overrides the real mouse
     // for one iteration, so a `gui` test's cursor snaps back to the real
     // PS/2 position every other iteration and gets plenty of chances.

@@ -21,7 +21,7 @@ optionally sends one command first. That is the tool you want for:
     only exists on the serial wire);
   * boot output, including anything printed before the console is up;
   * watching a long-running or intermittent failure with a capture that
-    was already running, which `docs/roadmap.md` asks for by name.
+    was already running, which `docs/roadmap/roadmap.md` asks for by name.
 
 **Only one reader.** The serial socket delivers each byte once, so this
 and a `DebugConsole` cannot both be attached -- the second gets nothing

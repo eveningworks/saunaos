@@ -38,11 +38,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   named prerequisite and `.PRECIOUS` or make deletes it as an
   intermediate, and `kernel/arch/x86_64/linker.ld`'s `.krelocs` must stay after `.data`.
   See `docs/decisions.md`.
-- **`gen_roadmap.py`** -- keeps `docs/roadmap.md` to the work NOT yet
+- **`gen_roadmap.py`** -- keeps `docs/roadmap/roadmap.md` to the work NOT yet
   built. `--write` moves every ticked (`- [x]`) item to
-  `docs/roadmap-done.md` under the same `##`/`###` headings, moves the
-  `docs/roadmap-details.md` block about it to
-  `docs/roadmap-details-done.md`, writes each section's `*N done -- ...*`
+  `docs/roadmap/roadmap-done.md` under the same `##`/`###` headings, moves the
+  `docs/roadmap/roadmap-details.md` block about it to
+  `docs/roadmap/roadmap-details-done.md`, writes each section's `*N done -- ...*`
   pointer and the "At a glance" table, and refreshes Next up.
   `check_docs.py` runs it with `--check`.
 
@@ -54,7 +54,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `roadmap.md` and `roadmap-done.md` together; `check_docs.py` pairs
   them by exact title.
 - **`gen_next_up.py`** -- regenerates the "Next up" section at the top
-  of `docs/roadmap.md` from the `**NEXT**` markers on the items
+  of `docs/roadmap/roadmap.md` from the `**NEXT**` markers on the items
   themselves.
 
   **WHY THERE IS A SECOND AXIS.** The roadmap is ordered by DEPENDENCY,
@@ -127,7 +127,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   The table-to-module map is read from `task16.c`'s `w16_has()` and the
   names from `w16_names.c`, so a new table or module needs no edit here.
   `docs/conventions/gui.md` has the format.
-- **`gen_toolkit_index.py`** -- writes `docs/toolkit.md`, one row per
+- **`gen_toolkit_index.py`** -- writes `docs/reference/toolkit.md`, one row per
   `userland/libs/{base,net,media,ui}/` header, taken from the header's own
   top comment (its first sentence). `--check` fails when the file is
   stale or a header has no top comment, and `check_docs.py` runs it -- so
@@ -355,7 +355,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   needs it run.**
 - **`gen_bootwords.py`** -- `build/gen/bootwords.h`, the boot words
   `bootcfg` and the Boot Manager accept, parsed out of
-  `docs/boot-flags.md`'s table at Makefile PARSE time (as `kconfig.h`
+  `docs/reference/boot-flags.md`'s table at Makefile PARSE time (as `kconfig.h`
   is) and rewritten only when it changed. The table is the only list of
   boot words -- the kernel matches by substring with no registry -- so a
   word documented there is accepted on the next build and one that is

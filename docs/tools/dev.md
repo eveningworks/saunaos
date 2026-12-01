@@ -12,7 +12,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   the debug console — the failure mode that looks like success. The
   checksum is what turns "I got some hex" into "I got the table"; a
   single flipped byte breaks it. `--print` emits a C array ready to paste
-  into a KTEST, which is the point: `docs/aml-design.md` needs a real
+  into a KTEST, which is the point: `docs/design/aml-design.md` needs a real
   DSDT, and a hand-written one would only ever agree with the parser
   written beside it.
 - **`aml_walk.py`** -- a DSDT dump on the HOST, classified: how its
@@ -118,7 +118,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   **This is the tool for the BARE-METAL laptop**, which `vm.py` cannot
   reach: `vm.py` drives a QEMU guest through its serial debug console,
   and the laptop has no serial console attached. It is where half of
-  `docs/bugs.md` lives -- a USB mouse that will not bind, a power button
+  `docs/roadmap/bugs.md` lives -- a USB mouse that will not bind, a power button
   that needs two presses, a garbled product string -- and until this
   existed, investigating any of them meant sitting at the machine. The
   guest side is `/bin/telnetd` and `/bin/tftpd`, both shipped DISABLED
@@ -344,7 +344,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   still creates the root, because a correct refusal is not a directory.
 
   **It is a PUSH, and the pull is the better shape** -- see
-  `docs/update-design.md`, which argues for a `/bin/update` that fetches
+  `docs/design/update-design.md`, which argues for a `/bin/update` that fetches
   a manifest over HTTP so the machine needs nothing listening at all.
   `sync` still earns its place for a machine with no network
   configuration yet, and for a debug loop over one rebuilt binary.
@@ -404,7 +404,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   lacks is found after it, and opens the builder's error window (app id
   `uierror`, exit 1). Windows are matched by PID, never title (two
   Calculators share one). `--no-restart` copies only. Live reload was
-  deferred for it (`docs/ui-files-design.md`, stage 2).
+  deferred for it (`docs/design/ui-files-design.md`, stage 2).
 - **`ui_snapshot.py`** -- every rect and pixel of a window, to compare
   two builds: the measurement behind each "converted to a `.ui` file,
   identical to the C" claim, which every conversion had re-derived as a
@@ -492,7 +492,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `--publish` freezes them as `notes` in the snapshot, and an older
   snapshot answers 404. The manifest carries `# commit` for the same
   reason.
-  **Optional components** (`docs/software-design.md`): each manifest line
+  **Optional components** (`docs/design/software-design.md`): each manifest line
   carries `component=<id>` when a component holds it, from the build's
   own staged `/usr/share/components` (`tools/lib/components.py`'s
   longest-path rule), and **`GET <ch>/builds/<commit>/manifest`** and
@@ -522,7 +522,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   whose kernel already matched used to return before syncing `/bin`,
   `/lib`, `/tests` and `/usr`, printing `that kernel is already
   installed` -- a flash that silently changed nothing and read like
-  success (`docs/bugs.md`). It now leaves `/boot` alone and syncs the
+  success (`docs/roadmap/bugs.md`). It now leaves `/boot` alone and syncs the
   userland as usual, which is what makes an ordinary incremental flash
   send exactly the files that changed.
 - **`serial_capture.py`** -- read a running VM's serial console RAW,
@@ -653,7 +653,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   dirty FIXTURE measures as PRE-EXISTING. On 2026-09-30 four GUI tools
   measured pre-existing that way; after `make clean-disk && make iso`
   three passed and the fourth dropped to the one check already in
-  `docs/bugs.md`. Take the fresh image FIRST (CLAUDE.md's rule), then
+  `docs/roadmap/bugs.md`. Take the fresh image FIRST (CLAUDE.md's rule), then
   measure what is still red. A PRE-EXISTING verdict now lists what has
   drifted onto the image (`fresh_disk.drift()`), and `gui_regress.py`
   builds a fresh image by default, which removes the trap for it.
@@ -688,7 +688,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 - **`tree_move.py`** -- moves source paths and rewrites every reference
   to them, from a table in `tools/dev/tree_moves/` (`FROM<TAB>TO`, plus
   `old-root<TAB>PREFIX` lines naming what must not survive); each stage
-  of `docs/tree-design.md` is one run over one table. `git mv`s the most
+  of `docs/design/tree-design.md` is one run over one table. `git mv`s the most
   specific path first, rewrites tracked text files longest path first at
   a path boundary -- a `-I`/`-L` flag or a `\t` escape before a path
   still counts as one, which the first run got wrong -- and exits 1

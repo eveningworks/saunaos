@@ -1,4 +1,4 @@
-// The controlling terminal (docs/tty-design.md, "The controlling
+// The controlling terminal (docs/design/tty-design.md, "The controlling
 // terminal"): a session's terminal, opened again by its name, and what
 // happens to the session when its leader dies or the terminal does.
 //

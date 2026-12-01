@@ -110,7 +110,7 @@ at different problems.
 **The mount point must already exist and be a directory**, which is Linux's
 rule. Mounting onto nothing would create a path that exists only while
 mounted and that no listing of the parent could show. `/boot` and `/mnt` are
-created on every root at boot for exactly this (see `docs/filesystem-layout.md`).
+created on every root at boot for exactly this (see `docs/reference/filesystem-layout.md`).
 
 **Mounting over a non-empty directory is allowed, and hides it** — also Unix's
 rule. What was in the directory is untouched and comes back on `umount`.

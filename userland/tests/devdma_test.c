@@ -1,5 +1,5 @@
 // A CLAIMED DEVICE'S DMA BUFFER, from the side that owns it --
-// SYS_DEV_DMA_ALLOC, stage 3 of docs/umdf-design.md.
+// SYS_DEV_DMA_ALLOC, stage 3 of docs/design/umdf-design.md.
 //
 // **WHAT A BROKEN VERSION WOULD STILL PASS.** "The call returned an
 // address and the memory is writable" is satisfied by plain anonymous

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/build/build_scummvm.sh -- ScummVM, cross-built for SaunaOS.
 #
-# docs/sdl-design.md, stage 4: ScummVM 2026.4.0 on its stock SDL2
+# docs/design/sdl-design.md, stage 4: ScummVM 2026.4.0 on its stock SDL2
 # backend (sdl2-compat over SDL3, SaunaOS's platform layer), built by
 # the x86_64-saunaos cross toolchain (`make toolchain`) against the SDK,
 # with zlib, libogg, libvorbis, libpng and FreeType built first and linked

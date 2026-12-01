@@ -194,7 +194,7 @@ static void cache_sweep(void) {
 // broken one, so nothing here reports a failure.
 //
 // **THE MKDIR IS A RETRY, NOT A STARTUP STEP.** Deleting this directory
-// is allowed -- it is a cache (docs/filesystem-layout.md) -- so doing it
+// is allowed -- it is a cache (docs/reference/filesystem-layout.md) -- so doing it
 // once meant an `rm -r` stopped the caching silently for the life of the
 // process, with thumbnails still appearing and nothing to say they were
 // no longer being kept.

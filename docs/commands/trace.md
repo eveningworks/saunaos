@@ -102,4 +102,4 @@ boot's log (`kernel/panic_store.h`), after the log itself.
 
 [`strace`](strace.md) for one program's syscalls with their arguments
 decoded, [`lockstat`](lockstat.md) for lock contention as totals,
-`docs/trace-design.md` for the design.
+`docs/design/trace-design.md` for the design.

@@ -141,7 +141,7 @@ static void show_one(const struct query_netdev *d) {
 
     // WHERE the card is, beside what it is called. The name is an
     // identity that follows the card; this is the changeable half. For
-    // USB it is the controller's port, not the socket (docs/bugs.md).
+    // USB it is the controller's port, not the socket (docs/roadmap/bugs.md).
     char at[20] = "";
     if (d->location[0]) snprintf(at, sizeof at, "  at %s", d->location);
     printf("%s: %s  %02x:%02x:%02x:%02x:%02x:%02x%s  mtu %llu\n",

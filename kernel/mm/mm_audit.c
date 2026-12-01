@@ -13,7 +13,7 @@
 // problem and not the same cost: page tables, the kernel heap, the
 // kernel image and any DMA buffer all hold frames no page table points
 // at, so a naive sweep reports every one of them. Answering it needs
-// each owner to declare its frames; see docs/roadmap.md.
+// each owner to declare its frames; see docs/roadmap/roadmap.md.
 //
 // Lives here rather than in the shell because walking page tables is
 // not something kernel/shell/ may do -- kernel/include/kernel/ is off its

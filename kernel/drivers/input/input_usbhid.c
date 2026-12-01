@@ -392,7 +392,7 @@ static int hid_try_report_protocol(struct hid_dev *d, usb_dev_t slot, uint8_t if
     // and a per-device copy of a descriptor nobody keeps would be 256
     // bytes each for nothing. Static rather than on the stack because
     // it is a DMA target -- usb_enum.c's rule, and the overrun that
-    // broke it there cost a panic (docs/bugs.md).
+    // broke it there cost a panic (docs/roadmap/bugs.md).
     static uint8_t desc[256];
     uint8_t get[8] = { 0x81, 0x06, 0x00, 0x22, ifnum, 0,
                        (uint8_t)sizeof desc, (uint8_t)(sizeof desc >> 8) };

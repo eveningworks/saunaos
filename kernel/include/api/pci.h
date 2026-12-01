@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 // A minimal PCI config-space enumerator -- the bus every other device
-// driver here finds its hardware on (see docs/roadmap.md's hardware
+// driver here finds its hardware on (see docs/roadmap/roadmap.md's hardware
 // track). Legacy port-I/O config-space access
 // (CONFIG_ADDRESS/CONFIG_DATA, ports 0xCF8/0xCFC), not the newer
 // memory-mapped ECAM mechanism -- CF8/CFC is universally supported

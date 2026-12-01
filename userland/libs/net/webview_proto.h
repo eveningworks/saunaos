@@ -5,7 +5,7 @@
 
 // The contract between ui/uui_webview.h (in the embedding app) and
 // /bin/webcontent (the engine, one process per view) --
-// docs/browser-design.md, stage 5. Records over base/ubulk.h: the APP is
+// docs/design/browser-design.md, stage 5. Records over base/ubulk.h: the APP is
 // the server, on WEBVIEW_SERVICE_FMT, and each content process a client.
 // A record's `id` is unused here (one view per content process); a
 // string payload is its bytes WITHOUT a terminator.

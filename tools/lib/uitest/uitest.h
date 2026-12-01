@@ -1,7 +1,7 @@
 #ifndef UITEST_H
 #define UITEST_H
 
-// uitest -- the HOST widget harness (docs/gui-unittest-design.md, stage 1).
+// uitest -- the HOST widget harness (docs/design/gui-unittest-design.md, stage 1).
 //
 // A test builds the same `struct uui_item` array (and layout) an app
 // declares, draws it into an in-memory surface and drives it by widget

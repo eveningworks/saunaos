@@ -11,7 +11,7 @@
 // setter to change it; building one would mean test-only API, which is
 // worse than saying so. The end-to-end version of that case is a
 // background read being STOPPED rather than refused, and nothing in
-// this tree tests that either -- see docs/roadmap.md's test-harness
+// this tree tests that either -- see docs/roadmap/roadmap.md's test-harness
 // coverage item.
 #include "ktest.h"
 #include "scheduler.h"

@@ -1,4 +1,4 @@
-// What the NetSurf port needed from the C library (docs/browser-design.md,
+// What the NetSurf port needed from the C library (docs/design/browser-design.md,
 // stage 0): iconv, inet_pton/inet_ntop, realpath, scandir, the POSIX
 // clocks, strtof, the exact float maths, and the small ones.
 //

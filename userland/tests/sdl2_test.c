@@ -1,4 +1,4 @@
-// SDL2 programs on SaunaOS through sdl2-compat (docs/sdl-design.md).
+// SDL2 programs on SaunaOS through sdl2-compat (docs/design/sdl-design.md).
 //
 // /lib/libSDL2-2.0.so.0 is sdl2-compat: SDL2's API, carried out by
 // SDL3, which it dlopen()s by name ("libSDL3.so.0") and binds symbol by

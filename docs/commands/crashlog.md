@@ -65,7 +65,7 @@ which is the system working, and a list that mixed the two would train
 anyone to ignore it. A panic reaches a boot's log through the panic
 store (`kernel/panic_store.h`) only when a warm restart kept RAM -- on a
 machine where it does not, `panic_store=survey` finds a range that
-survives (`docs/boot-flags.md`).
+survives (`docs/reference/boot-flags.md`).
 
 ## Traps
 

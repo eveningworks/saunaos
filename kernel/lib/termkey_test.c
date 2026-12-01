@@ -79,7 +79,7 @@ KTEST("termkey", "a sequence longer than the buffer is refused, not cut") {
     KTEST_ASSERT_EQ(termkey_encode(KEY_SHIFT_ARROW_LEFT, buf, 2), 0);
 }
 
-// UTF-8 (docs/utf8-design.md, step 2): what crosses a terminal for a
+// UTF-8 (docs/design/utf8-design.md, step 2): what crosses a terminal for a
 // character past ASCII is its UTF-8, and it comes back as ONE key.
 KTEST("termkey", "a codepoint encodes to its UTF-8 and decodes back as one key") {
     static const int cps[] = { 0xE4, 0x105, 0x219, 0x20AC, 0x1F600 };

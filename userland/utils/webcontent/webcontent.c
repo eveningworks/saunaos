@@ -1,5 +1,5 @@
 // webcontent -- a web page's engine, ONE PROCESS PER VIEW
-// (docs/browser-design.md, stage 5): NetSurf parsing, laying out and
+// (docs/design/browser-design.md, stage 5): NetSurf parsing, laying out and
 // painting one page into shared memory for the app that embeds it
 // (ui/uui_webview.h), which starts it. Chrome's renderer, WebKit's
 // WebContent process.

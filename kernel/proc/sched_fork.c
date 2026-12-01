@@ -182,7 +182,7 @@ static int load_file(const char *path, uint64_t fsz, uint64_t as, uint64_t *entr
     return rc;
 }
 
-// THE IMAGE HALF OF A SPAWN, shared with exec (docs/fork-design.md):
+// THE IMAGE HALF OF A SPAWN, shared with exec (docs/design/fork-design.md):
 // read the ELF, create the address space, load it and its interpreter,
 // map the initial stack and lay argv/env/auxv out on it. On success (0)
 // `*out_as` holds an address space nothing else refers to yet; on
@@ -722,7 +722,7 @@ int scheduler_thread_create(uint64_t entry, uint64_t user_rsp, uint64_t arg,
 
 // --- fork ------------------------------------------------------------
 //
-// What a fork copies is stated once, in docs/fork-design.md's table;
+// What a fork copies is stated once, in docs/design/fork-design.md's table;
 // this function is that table in order. Two things are not obvious
 // from the table. THE FRAMES THE KERNEL HOLDS A PHYSICAL POINTER INTO
 // ARE COPIED EAGERLY, not shared: a futex waiter is parked on its

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The GPL switch: software.show_gpl off takes GPL-licensed apps out of the Start menu and off the desktop.
 
-docs/software-design.md, stage 4. A VIEW over the optional components:
+docs/design/software-design.md, stage 4. A VIEW over the optional components:
 toywm's own scan of /usr/wm/applications (gui_apps.c) and the desktop
 folder skip an entry whose file -- or whose program -- lies in a
 GPL-licensed component while the switch is off. Nothing is removed.

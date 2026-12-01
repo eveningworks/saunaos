@@ -58,7 +58,7 @@ extern "C" {
 // the top would still be clickable.
 //
 // WHAT IT DELIBERATELY IS NOT: horizontal. Nothing here needs it, a
-// second axis doubles every rule below, and `docs/roadmap.md` is where
+// second axis doubles every rule below, and `docs/roadmap/roadmap.md` is where
 // it goes when something does.
 
 struct uui_scrollview {

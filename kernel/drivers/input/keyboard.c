@@ -130,7 +130,7 @@ static uint8_t current_mods(void) {
 // **EVERY READ AND WRITE IS WITH INTERRUPTS OFF.** The producers are
 // IRQ handlers (PS/2, virtio-input) and polled sources run from
 // scheduler_idle() (USB HID), the reader is win_input_poll() and the
-// reset comes from a syscall -- all on one CPU (docs/smp-design.md), so
+// reset comes from a syscall -- all on one CPU (docs/design/smp-design.md), so
 // interrupts off is what serialises them. No lock: an IRQ cannot take one.
 struct edge_rec {
     uint32_t code;     // a codepoint (up to 0x10FFFF) or a KEY_*
@@ -301,7 +301,7 @@ static int pause_swallow;
 // terminal holds nothing stale when the keyboard comes back. `synthetic`
 // is a character with no key of its own (a dead key's accent), which goes
 // down and up at once. Runs with interrupts off (key_event()), the
-// terminal's echo included -- see docs/roadmap.md for moving that out.
+// terminal's echo included -- see docs/roadmap/roadmap.md for moving that out.
 static void emit(uint32_t c, int synthetic) {
     // The tap's view of the SAME push, so `kbd` can show a keycode and
     // the character it turned into on one line. Here rather than at the
@@ -496,7 +496,7 @@ static void key_event_body(uint16_t keycode, int down, uint16_t wire, int extend
 // ones run from scheduler_idle() (USB HID); one CPU, so this is what
 // serialises them -- an IRQ key must not re-enter tty_input() mid-echo.
 // The echo and the LED's i8042 wait are slow to hold interrupts for; a
-// bottom half is on docs/roadmap.md.
+// bottom half is on docs/roadmap/roadmap.md.
 static void key_event(uint16_t keycode, int down, uint16_t wire, int extended) {
     // Esc during the boot splash asks for the log (splash.h). HERE, where
     // the PS/2 wire and every keycode driver meet: PS/2 never passes

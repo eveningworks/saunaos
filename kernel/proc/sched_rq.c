@@ -1,5 +1,5 @@
 // The run queues: one per core, Linux's struct rq, and one global list
-// for the realtime class (docs/smp-design.md, stage 7, "per-core run
+// for the realtime class (docs/design/smp-design.md, stage 7, "per-core run
 // queues (2b)"). Split from scheduler.c, which picks and switches; this
 // file owns the queues, their locks, where a slot goes and moving one.
 //
@@ -280,7 +280,7 @@ static int core_load(int k);
 // schedules: core 0 takes the device interrupts and runs the kernel
 // context, which holds the kernel lock whenever it runs -- every return
 // to it from a process there retakes that lock, so work placed there
-// multiplies the kernel lock's waits (docs/smp-design.md, 2b).
+// multiplies the kernel lock's waits (docs/design/smp-design.md, 2b).
 // A hint of core 0 (a spawn from the kernel context, a slot that last ran
 // there) takes the least-loaded AP.
 static int least_loaded_ap(void) {

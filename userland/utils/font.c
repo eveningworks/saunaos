@@ -7,7 +7,7 @@
 // failed to load. That ambiguity has already cost a hunt here: a client
 // read a session-font cell as entirely blank while the kernel had
 // logged 101 of 101 glyphs built, and nothing could say which of the
-// four had happened (docs/bugs.md). Every such hunt has begun by
+// four had happened (docs/roadmap/bugs.md). Every such hunt has begun by
 // hand-writing a probe that dumps the cell. This is that probe, kept.
 //
 // It is `xfd` shaped rather than `ftdump` shaped, and the difference is

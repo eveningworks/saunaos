@@ -68,7 +68,7 @@ extern FILE *const stderr;
 // 16384 is measured, on HARDWARE: writing 64-byte records to a TFS3
 // disk it is 2.15x the throughput of 4096, and the sizes above it buy
 // +34% and then +7% for each doubling of that resident cost.
-// docs/libc-design.md has the curve and the two runs behind it.
+// docs/design/libc-design.md has the curve and the two runs behind it.
 //
 // **DO NOT RE-TUNE THIS UNDER QEMU.** An emulated disk made the same
 // sweep look flat above 4096 (+4%, against 12x on the real one), which
@@ -239,7 +239,7 @@ int asprintf(char **out, const char *fmt, ...)
 // as deliberately absent for exactly that reason -- a wrapper adding
 // nothing. That was the wrong bar and is now reversed: `tolibc` aims to
 // be COMPLETE, because its audience is code not yet written
-// (docs/libc-design.md), and code not yet written calls `remove()`. The
+// (docs/design/libc-design.md), and code not yet written calls `remove()`. The
 // first real caller was Doom's savegame handling, which is precisely the
 // "somebody else's program" case the argument is about.
 //

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Carry GDB to the kernel debugger's NETWORK transport.
 
-`kdebug=net,...` (docs/kdebug-design.md, stage 3) speaks GDB's protocol
+`kdebug=net,...` (docs/design/kdebug-design.md, stage 3) speaks GDB's protocol
 inside authenticated UDP datagrams: magic, a sequence number, 16 bytes of
 HMAC-SHA256 under the boot line's key, then the payload. GDB itself speaks
 plain RSP over TCP, so this sits between them -- the job WinDbg's own

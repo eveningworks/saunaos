@@ -1,7 +1,7 @@
 #ifndef KERNEL_SMP_H
 #define KERNEL_SMP_H
 
-// The other cores (docs/smp-design.md). Stage 3: each AP the MADT lists
+// The other cores (docs/design/smp-design.md). Stage 3: each AP the MADT lists
 // as enabled is started, set up like the BSP and PARKED -- halted,
 // running nothing but what smp_call() hands it. Stage 5's smp=run (below)
 // has them schedule processes; without it the scheduler runs on the BSP
@@ -49,7 +49,7 @@ int smp_call(int index, void (*fn)(void *), void *arg, int wait);
 int smp_call_wait(int index, uint32_t ms);    // a call made with wait = 0
 int smp_call_others(void (*fn)(void *), void *arg);   // every other core, waiting; how many ran it
 
-// smp=run (docs/smp-design.md, stage 5): the APs leave the park loop and
+// smp=run (docs/design/smp-design.md, stage 5): the APs leave the park loop and
 // schedule processes, each with its own LAPIC tick on SMP_SCHED_VECTOR,
 // which is also the reschedule IPI another core sends. Off by default
 // (`smp=park`): the APs stay parked and nothing below does anything.

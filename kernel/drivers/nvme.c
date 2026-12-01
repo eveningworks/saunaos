@@ -12,7 +12,7 @@
 // shares the vector as the spec allows.
 //
 // WHAT IS DELIBERATELY NOT HERE: a second I/O queue (nothing to run it
-// on until docs/smp-design.md lands), namespace management, a shutdown
+// on until docs/design/smp-design.md lands), namespace management, a shutdown
 // notification on power-off, and error recovery beyond "disable the
 // controller" -- see nvme_fail().
 //

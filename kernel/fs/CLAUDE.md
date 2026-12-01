@@ -54,7 +54,7 @@ which keeps the rules that bite callers elsewhere.
   inode lock (an unmount waits those out); fsck, a sync or the idle path
   waits holding it (`commit_wait()`). It does NOT make an
   `fs_list()` callback safe to call `fs_*` on the same mount (that is
-  recursion). Finer locking inside a volume: `docs/fslock-design.md`.
+  recursion). Finer locking inside a volume: `docs/design/fslock-design.md`.
 - **A BACKEND WITH `fs_ops.mpsafe` (ramfs) HAS ITS `read_range`,
   `write_range` AND `size` CALLED WITH NO KERNEL LOCK** and interrupts
   off, its mount's lock trylocked: they never sleep, never wait, never

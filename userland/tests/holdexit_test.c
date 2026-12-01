@@ -6,7 +6,7 @@
 // used to have the reader freed where it stood -- its frame, and the
 // fd_put() in it, never ran -- so the description kept a reference
 // forever: a pipe's read end stayed open, a socket never sent its FIN.
-// telnetd's sessions stopped closing exactly so (docs/bugs.md, fixed).
+// telnetd's sessions stopped closing exactly so (docs/roadmap/bugs.md, fixed).
 //
 // The child: stdin is a pipe's read end; a thread parks reading it and
 // the main thread exits. The parent then writes the pipe: with the

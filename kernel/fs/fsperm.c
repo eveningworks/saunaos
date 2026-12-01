@@ -14,7 +14,7 @@
 #include "scheduler.h"
 
 // What a kernel with no `fileperm=` word does; `fileperm=permissive` is
-// the way back (docs/boot-flags.md).
+// the way back (docs/reference/boot-flags.md).
 #ifndef FSPERM_DEFAULT
 #define FSPERM_DEFAULT FSPERM_ENFORCE
 #endif

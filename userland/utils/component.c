@@ -1,6 +1,6 @@
 // component -- list, remove and add back this machine's optional components.
 //
-// The command line of the Software app (docs/software-design.md), over
+// The command line of the Software app (docs/design/software-design.md), over
 // the same engine: base/ucomponent.h reads the definitions and the state
 // and removes, common/upd.h adds back -- fetched at the machine's OWN
 // build, as Windows' DISM /Enable-Feature takes a payload from Windows

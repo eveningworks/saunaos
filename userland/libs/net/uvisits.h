@@ -11,7 +11,7 @@ extern "C" {
 // shell's command history is base/uhistory.h): one entry per address, with
 // when it was last visited, how often, and its title. Kept in one file, a
 // line per page ("when<tab>visits<tab>URL<tab>title"), the Web Browser's
-// History list (docs/browser-design.md, stage 5).
+// History list (docs/design/browser-design.md, stage 5).
 //
 // Bounded the way NetSurf's URL database is: entries not visited in
 // UVISITS_KEEP_DAYS go at load, and past UVISITS_MAX the oldest go.

@@ -3,7 +3,7 @@
 
 WHAT IS UNDER TEST. kernel/acpi/ec_proto.c -- RD_EC, WR_EC and QR_EC over
 a command/status port and a data port, each wait polled with a bound
-(docs/aml-design.md, stage 4b) -- compiled with the host gcc beside a
+(docs/design/aml-design.md, stage 4b) -- compiled with the host gcc beside a
 simulated EC. QEMU has no embedded controller, so this and the ASUS are
 all that run it. The simulated EC takes each byte only some status reads
 after it was written, as a real one does, and records a PROTOCOL

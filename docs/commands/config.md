@@ -79,7 +79,7 @@ ambiguous name outright, because writing the wrong setting changes
 something you did not mean to change. `config list` prints the qualified
 form, which is the one that always works.
 
-**A name is a path** (`docs/settings-and-queries.md`, "Names"). A name
+**A name is a path** (`docs/reference/settings-and-queries.md`, "Names"). A name
 with a value of its own prints that value FIRST, alone on its line as a
 leaf's does, so a script reading the first line still reads the value:
 
@@ -100,4 +100,4 @@ leaf's does, so a script reading the first line still reads the value:
 
 A name from before the dotted names (`desktop.transparency_taskbar`)
 finds nothing, and a file line under one is not read
-(`docs/settings-and-queries.md`, "Names").
+(`docs/reference/settings-and-queries.md`, "Names").

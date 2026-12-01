@@ -32,4 +32,4 @@ commits the backend holding that file's path and flushes the device
 under it, leaving other mounts alone. A program that wants its own data
 durable at a moment of its choosing calls that; this command is for the
 whole machine. It matters most under `storage.sync = batched`, where a
-write returns before its commit -- see `docs/pagecache-design.md`.
+write returns before its commit -- see `docs/design/pagecache-design.md`.

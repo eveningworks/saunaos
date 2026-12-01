@@ -1,4 +1,4 @@
-// The clipboard past its 64 KiB page (docs/clipboard-design.md, B1): a
+// The clipboard past its 64 KiB page (docs/design/clipboard-design.md, B1): a
 // copy too large for the page goes into an object clipboardd makes, and
 // a paste maps it. 2,000 file paths and 1 MiB of text round trip whole;
 // a copier that exits before the paste leaves its clipboard behind; a

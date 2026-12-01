@@ -28,7 +28,7 @@
 // `lockless`, it may return SYSCALL_DECLINE having changed nothing, and
 // the locked path runs it again (lseek answers a file's SET/CUR with its
 // position free and declines the rest; read and write answer a pipe and
-// decline every other kind, docs/smp-design.md).
+// decline every other kind, docs/design/smp-design.md).
 // An expander that does not care is given the plain row.
 #ifndef SYSCALL_ROW_MPSAFE
 #define SYSCALL_ROW_MPSAFE(nr, name, fn, a0, a1, a2, r, pr) SYSCALL_ROW(nr, name, fn, a0, a1, a2, r, pr)

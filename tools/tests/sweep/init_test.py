@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """init as pid 1: the target, service supervision, adoption and reaping.
 
-Stages 1 and 2 of docs/init-design.md, asserted end to end. The exit
+Stages 1 and 2 of docs/design/init-design.md, asserted end to end. The exit
 criteria they encode, in the plan's own words: pid 1 is init on every
 boot, a spawned program nobody waits on is reaped rather than holding
 its slot for the rest of the boot, `kill 1` is refused, the target
@@ -84,7 +84,7 @@ KNOWN FAILING, AND PRE-EXISTING: twelve of these checks fail, and have
 since before the readiness work -- measured by stashing it, rebuilding
 HEAD and re-running (15 of 27 there, the same twelve). Partway through
 the run init stops reaping and stops starting services. See
-`docs/bugs.md` and its repro in `docs/roadmap-details.md`; 19/31 is the
+`docs/roadmap/bugs.md` and its repro in `docs/roadmap/roadmap-details.md`; 19/31 is the
 known-good state today, not a regression. Do not read a failure here as
 proof that a change broke something without checking that list first.
 
@@ -482,7 +482,7 @@ def main():
         # bug rather than a licence: the shell ran `/bin/spawn` under the
         # legacy loader, which has no scheduler slot, so the process it
         # spawned was parented to 0 and no init can adopt it. See
-        # docs/bugs.md. Its CHILDREN are still asserted -- they are
+        # docs/roadmap/bugs.md. Its CHILDREN are still asserted -- they are
         # init's, and they are what this check is about.
         leftover = {p: v for p, v in table.items()
                     if p not in baseline and v[2] != "orphan_test"}
@@ -533,7 +533,7 @@ def main():
             # "exited with code" anywhere in the log makes this check
             # pass on an unrelated earlier death -- which is not
             # hypothetical: an intermittent one was observed while
-            # writing this (see docs/roadmap.md), and the first version
+            # writing this (see docs/roadmap/roadmap.md), and the first version
             # of the check reported that exit as proof the kill worked.
             before = len(re.findall(r"init: toywm \(pid \d+\) exited", vm.sh("dmesg")))
             vm.sh(f"kill {wm_pid}")

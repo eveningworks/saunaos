@@ -222,7 +222,7 @@ def main():
     if not partitioned:
         print(f"seed_disk: WARNING -- {disk} is a WHOLE-DISK volume, and the "
               f"kernel will refuse to mount it: a root comes from a partition "
-              f"now (docs/rootfs-design.md). `make clean-disk && make iso` "
+              f"now (docs/design/rootfs-design.md). `make clean-disk && make iso` "
               f"rebuilds it partitioned, DESTROYING what is on it.")
 
     # An image built before the boot partition existed still WORKS -- it

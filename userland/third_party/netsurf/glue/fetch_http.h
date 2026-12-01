@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 // NetSurf's http: and https: fetcher, over /lib/libhttp.so (<uhttp.h>).
-// docs/browser-design.md's stage 2.
+// docs/design/browser-design.md's stage 2.
 //
 // EACH FETCH IS A THREAD, because a SaunaOS socket only blocks -- there is
 // no select() for NetSurf's fdset slot (left NULL) to fill. The thread

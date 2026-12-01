@@ -80,7 +80,7 @@ void input_unregister_source(const struct input_source *src) {
         // other class registry that can lose a device does this from its
         // unregister path (net.c, sound.c); this one did not, so an
         // unplugged HID device kept its row and a replug added a SECOND
-        // -- the "phantom second mouse" docs/bugs.md had recorded as an
+        // -- the "phantom second mouse" docs/roadmap/bugs.md had recorded as an
         // enumeration fault for weeks. It was a reporting leak.
         driver_unbound(src->driver, src->name);
         klog_printf("input: %s unregistered\n", src->name);

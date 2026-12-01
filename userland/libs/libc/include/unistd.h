@@ -16,7 +16,7 @@
 // seconds-remaining, because there is no case in which that number
 // could be anything else. fork() and exec*() ARE here (below), built
 // for a ported shell; SYS_SPAWN and <spawn.h> stay the way a program
-// written for SaunaOS starts another (docs/fork-design.md).
+// written for SaunaOS starts another (docs/design/fork-design.md).
 #include <stddef.h>
 #include <stdint.h>
 #include "rt/sys.h"
@@ -104,7 +104,7 @@ int getentropy(void *buf, size_t len);
 // fork() and exec*() exist for the program that cannot be written any
 // other way -- a ported POSIX shell. Everything else should keep using
 // sys_spawn()/posix_spawn(): one syscall, no address-space copy, and the
-// child's streams and group named up front (docs/fork-design.md).
+// child's streams and group named up front (docs/design/fork-design.md).
 // A fork shares memory copy-on-write and copies the WHOLE descriptor
 // table, close-on-exec marks included; an exec keeps the descriptors
 // (closing those marked FD_CLOEXEC), the cwd,
@@ -176,7 +176,7 @@ int unveil(const char *path, const char *permissions);
 // The process's identity (abi/cred_abi.h): real, effective and saved user
 // and group, root being 0. A process descended from the kernel without
 // a SPAWN_CREDS is root; the desktop and the shells run as `user`
-// (docs/users-design.md). <pwd.h> and <grp.h> turn the numbers into names.
+// (docs/design/users-design.md). <pwd.h> and <grp.h> turn the numbers into names.
 uid_t getuid(void);
 uid_t geteuid(void);
 gid_t getgid(void);

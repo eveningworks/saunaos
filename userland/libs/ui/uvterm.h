@@ -30,7 +30,7 @@ extern "C" {
 
 struct uapp;
 
-// ONE CELL OF THE GRID: a CHARACTER, not a byte (docs/utf8-design.md,
+// ONE CELL OF THE GRID: a CHARACTER, not a byte (docs/design/utf8-design.md,
 // step 2). An East Asian Wide character takes two cells -- the first
 // UVTERM_WIDE with the character, the second UVTERM_CONT with none -- so
 // the column arithmetic stays one cell per column. A character that EXTENDS

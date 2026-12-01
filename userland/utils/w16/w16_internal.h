@@ -1,4 +1,4 @@
-// w16_internal.h -- what w16's parts share (docs/w16-design.md). Split by
+// w16_internal.h -- what w16's parts share (docs/design/w16-design.md). Split by
 // concern, as userland/apps/system/toywm/ is:
 //   ne.c, ne_info.c   read the NE file; `--info`
 //   cpu16.c           the 16-bit CPU

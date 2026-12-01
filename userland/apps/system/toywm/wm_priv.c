@@ -1,4 +1,4 @@
-// The desktop as privd's AGENT (base/upriv.h; docs/users-design.md,
+// The desktop as privd's AGENT (base/upriv.h; docs/design/users-design.md,
 // stage B): privd sends the questions, this draws each as the detailed
 // confirm dialog -- the compositor's own layer, which no app can draw
 // over or click for the person -- and sends back Allow or Cancel.

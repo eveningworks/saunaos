@@ -31,7 +31,7 @@ and the reason both go through one `field_window_start()`.
 visible at every cursor position, must never scroll further than it has
 to, and must show nothing past the field's inner edge.
 
-**UTF-8 (docs/utf8-design.md).** Every case is BYTES, and several are
+**UTF-8 (docs/design/utf8-design.md).** Every case is BYTES, and several are
 Polish, Greek, Cyrillic, box drawing, CJK, a Latin-1 word and broken
 sequences. The oracle decodes them itself -- strict UTF-8, a stray byte
 one character with its Latin-1 value -- so every index the C returns
@@ -400,7 +400,7 @@ static int xeq(const char *a, const char *b) {
 """
 
 CASES = [
-    # --- UTF-8 (docs/utf8-design.md): BYTES, decoded by the oracle ---
+    # --- UTF-8 (docs/design/utf8-design.md): BYTES, decoded by the oracle ---
     "Zażółć gęślą jaźń",
     "żż",
     "AVż To",                   # kern pairs either side of a character past the atlas

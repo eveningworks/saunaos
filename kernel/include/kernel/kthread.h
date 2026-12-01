@@ -1,6 +1,6 @@
 // Kernel threads: a scheduler slot that runs a kernel function, never
 // ring 3 -- Linux's kthread_run(). jbd2's commit thread is the reason
-// they exist here (docs/fslock-design.md, stage 5a).
+// they exist here (docs/design/fslock-design.md, stage 5a).
 //
 // A kernel thread runs with INTERRUPTS OFF, as a syscall's ring-0 half
 // does, so it is never preempted: it gives the CPU up only by sleeping

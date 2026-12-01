@@ -156,7 +156,7 @@ def main():
     # Left as a gap rather than papered over: alternation is covered by
     # /tests/regex_test, which calls regexec() directly and needs no
     # shell. What is missing is only the ability to TYPE it, and that is
-    # on docs/roadmap.md as tosh quoting.
+    # on docs/roadmap/roadmap.md as tosh quoting.
     lines = run(term, dbg, f"grep -c ^000[12] {FIXTURE}")
     check("a bracketed alternative works (see the note on `|` above)",
           lines is not None and lines[0] == "2", f"got {lines!r}, expected 2")

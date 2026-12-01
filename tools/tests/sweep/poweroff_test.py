@@ -20,7 +20,7 @@ over, with the guest still stopping.
 The third line, `status cleared at 0x...`, says the PM1 EVENT block was
 parsed and the wake-status bits written before the sleep. What this
 CANNOT check is the bug that added it: a guest has no pending wake
-event, so skipping the clear breaks nothing here. See docs/bugs.md.
+event, so skipping the clear breaks nothing here. See docs/roadmap/bugs.md.
 
 TWO CHIPSETS, because one is not a sample. i440fx (QEMU's default)
 presents a revision-0 RSDP, an RSDT, a 116-byte FADT and NO reset
@@ -225,7 +225,7 @@ def main():
         # breaks anything, because a guest has no pending wake event to
         # come back up on. The bug it exists for is bare-metal only:
         # entering S5 with a wake pending reads as "it restarts instead
-        # of shutting down". See docs/bugs.md.
+        # of shutting down". See docs/roadmap/bugs.md.
         sts = next((ln for ln in t.splitlines() if STS_CLEARED in ln), "")
         addr = sts.split(STS_CLEARED)[-1].strip() if sts else ""
         check(f"{label}: the wake-status bits were cleared first",

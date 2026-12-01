@@ -211,7 +211,7 @@ static void add_row(const struct ubootword *kw, const char *word, int on) {
         if (eq && it->has_value) snprintf(it->value, sizeof it->value, "%s", eq + 1);
     } else {
         snprintf(g_row_name[r], sizeof g_row_name[r], "%s", word);
-        it->desc = "Not in docs/boot-flags.md -- the kernel does not read it";
+        it->desc = "Not in docs/reference/boot-flags.md -- the kernel does not read it";
         it->hint = "";
     }
     it->name = g_row_name[r];

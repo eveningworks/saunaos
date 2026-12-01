@@ -3,7 +3,7 @@
 One `<name>.scheme` per palette the GUI Terminal offers. The file name
 without the extension is the name; `~/.config/terminal.conf`'s `scheme=` key
 holds the chosen one. See `userland/apps/apps/terminal/term.h` for the format and
-`docs/filesystem-layout.md` for why they live here rather than beside
+`docs/reference/filesystem-layout.md` for why they live here rather than beside
 the binary.
 
 **`Color0`..`Color15` are in ANSI order** -- black, red, green, yellow,

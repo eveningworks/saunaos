@@ -57,7 +57,7 @@ talk you into looking for one.** The
 default path for a routine change is now: a commit message that lists
 every changed file with a one-line note, a comment beside the code for
 any mechanism or trap, a `docs/decisions.md` entry (self-contained, not
-a pointer) for a why-this-way question, and `docs/roadmap.md` for
+a pointer) for a why-this-way question, and `docs/roadmap/roadmap.md` for
 anything still broken. `VERSION` stays exactly where it is. The four
 changelog files stay in the tree, frozen, because ~800 references
 across the repo point into them. There's no per-change ceremony to run here anymore; that
@@ -83,7 +83,7 @@ BEFORE cutting the tag, alongside `preflight.sh`.
 
 Beside it, `python3 tools/tests/sweep/native_corpus_test.py --kvm
 --full` -- the machine's own GCC against the cross compiler over the
-whole corpus (`docs/cc-design.md`, stage 5). It runs for hours, so start
+whole corpus (`docs/design/cc-design.md`, stage 5). It runs for hours, so start
 it the evening before; a new disagreement is a report, as the matrix's.
 
 Why at a release specifically: the ISOs you are about to publish will
@@ -97,7 +97,7 @@ otherwise.
 disagreeing may be an emulator quirk rather than a bug in this OS.
 Bring the user: which versions differ, what the failure is, and whether
 it reproduces on the current QEMU. They decide whether it is worth
-fixing before the release, worth filing in `docs/bugs.md`, or worth
+fixing before the release, worth filing in `docs/roadmap/bugs.md`, or worth
 noting in the release notes as a known limitation. Do not delay a
 release on it by yourself, and do not quietly ignore it either.
 
@@ -384,7 +384,7 @@ Four things that make it safe rather than fast:
   thing the maintainer asked never to do. `kernel.new` costs 5 MB of
   63 and the swap is atomic enough at this scale.
 - **VERIFY BY PULLING IT BACK AND `cmp`, NEVER BY `sum`** -- the
-  laptop's crc32 is wrong on large files (`docs/bugs.md`).
+  laptop's crc32 is wrong on large files (`docs/roadmap/bugs.md`).
 - **REFRESH `kernel.old` FIRST**, from the kernel that is currently
   BOOTING, so the fallback is known-good rather than whatever a
   previous session left.
@@ -444,10 +444,10 @@ short version.
    must carry it verbatim; the prose is unchecked on purpose.
 
    Update
-   `docs/roadmap.md` (checkbox list, `- [ ]`/`- [x]`) if this session
+   `docs/roadmap/roadmap.md` (checkbox list, `- [ ]`/`- [x]`) if this session
    only planned something rather than building it, ticking it once it
    actually ships and running `tools/gen/gen_roadmap.py --write`, which
-   moves it to `docs/roadmap-done.md`; update `docs/features.md`'s description of that area
+   moves it to `docs/roadmap/roadmap-done.md`; update `docs/reference/features.md`'s description of that area
    instead if it actually got built (README.md is a front page: its Highlights
    change only for a headline-level capability). See `references/doc-templates.md` for the
    exact shapes and real excerpts to copy the tone from -- don't

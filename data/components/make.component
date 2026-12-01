@@ -1,5 +1,5 @@
-# The optional component GNU make (docs/software-design.md), from
-# toolchain/native when this checkout built one (docs/cc-design.md, stage 4).
+# The optional component GNU make (docs/design/software-design.md), from
+# toolchain/native when this checkout built one (docs/design/cc-design.md, stage 4).
 Name=GNU make
 Summary=Builds a project from its Makefile, rebuilding only what changed
 Project=GNU make

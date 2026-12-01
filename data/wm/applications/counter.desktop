@@ -1,4 +1,4 @@
-# Counter -- the worked example of docs/gui-app-tutorial.md. Development,
+# Counter -- the worked example of docs/guides/gui-app-tutorial.md. Development,
 # and the Start menu only: it is there to be read, not used.
 Name=Counter
 Exec=/bin/wm/demos/counter

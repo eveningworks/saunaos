@@ -363,7 +363,7 @@ int sys_mlockall(int flags);
 // a mode and sizes the object with a later ftruncate(); here the size is
 // fixed at creation, so the POSIX pair is not yet expressible and a
 // function with that name would take arguments meaning something else.
-// See docs/roadmap.md's IPC track.
+// See docs/roadmap/roadmap.md's IPC track.
 int sys_shm_open(const char *name, uint64_t length, int flags);
 // Opens an EXISTING object only if `pid` created it (SHM_FROM): the
 // kernel vouches for who made a beacon, not the beacon itself.
@@ -490,7 +490,7 @@ int sys_net_resolved(const char *name, uint32_t ip);
 int sys_pci_count(void);
 int sys_pci_info(int index, struct pci_device *out);
 // A device's register file, mapped into this process -- stage 1 of
-// docs/umdf-design.md. `index` is SYS_PCI_INFO's, `bar` is 0..5.
+// docs/design/umdf-design.md. `index` is SYS_PCI_INFO's, `bar` is 0..5.
 // Returns the address, or -1 with errno: EACCES when this process has
 // not CLAIMED the device, EBUSY when another one has (or a ring-0
 // driver still holds it), ENOTSUP for an I/O BAR, EINVAL for a BAR
@@ -683,7 +683,7 @@ int sys_sysinfo(struct sys_info *out);
 //
 // A FACT is live kernel state, computed on every read and never stored
 // -- as opposed to a SETTING, which is persisted and writable. See
-// docs/settings-and-queries.md's "The vocabulary".
+// docs/reference/settings-and-queries.md's "The vocabulary".
 //
 // Four thin wrappers over one syscall. Class 0 (QUERY_PROVIDERS) is the
 // registry describing itself, so a program needs to know exactly one

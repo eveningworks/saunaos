@@ -8,7 +8,7 @@
     tools/t ui_snapshot compare BEFORE AFTER
     tools/t ui_snapshot --list
 
-WHY. Moving a window from C to a .ui file (docs/ui-files-design.md) is
+WHY. Moving a window from C to a .ui file (docs/design/ui-files-design.md) is
 meant to change nothing a person sees, and "measured identical to the C"
 is the claim each conversion makes -- every rect in the layout report and
 every pixel, in each state the window has. Every conversion re-derived

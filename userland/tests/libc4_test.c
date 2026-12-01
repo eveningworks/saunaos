@@ -1,5 +1,5 @@
 // Stage 4 of the C library: %f/%e/%g, strtod, and the algebraic half of
-// <math.h> (docs/libc-design.md).
+// <math.h> (docs/design/libc-design.md).
 //
 // HOW THIS IS ASSERTED, and why it is not "the number looked right".
 // Every check compares the FORMATTED TEXT against a literal, because

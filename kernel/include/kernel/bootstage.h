@@ -29,7 +29,7 @@
 // would replace it with an order derived from link order -- which is
 // harder to read and does not, on its own, make a violation loud. The
 // loudness is the fix; the list is fine. See docs/decisions.md, and
-// docs/roadmap.md for when levels would start to earn their keep.
+// docs/roadmap/roadmap.md for when levels would start to earn their keep.
 //
 // A subsystem marks ITSELF up, at the end of its own init function --
 // never from `kernel_main()`. That way the flag cannot drift from the

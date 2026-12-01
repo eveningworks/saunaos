@@ -9,7 +9,7 @@
 // declares -- and the kernel's scalar facts. The data is
 // confedit_model.c; this file is the window.
 //
-// WHAT EDITS (docs/roadmap-details.md, the maintainer's picks): a value
+// WHAT EDITS (docs/roadmap/roadmap-details.md, the maintainer's picks): a value
 // of the person's own (`Scope=user`, written to ~/.config) and a setting
 // the kernel registered, both through the registry's SET -- validated
 // exactly as `config set` is, its three-way answer shown as it is. A

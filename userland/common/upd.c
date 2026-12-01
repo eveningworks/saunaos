@@ -1,4 +1,4 @@
-// See upd.h, and docs/update-design.md for the why.
+// See upd.h, and docs/design/update-design.md for the why.
 #include <stdarg.h>
 #include <stdio.h>
 #include "base/ugrow.h"
@@ -630,7 +630,7 @@ static void fetch_notes(struct upd_plan *p, const struct upd_hooks *h) {
 
 // ---- optional components ----------------------------------------------------
 //
-// THE MACHINE'S REMOVED COMPONENTS STAY REMOVED (docs/software-design.md):
+// THE MACHINE'S REMOVED COMPONENTS STAY REMOVED (docs/design/software-design.md):
 // their lines are neither compared nor fetched, and never stale. The
 // server tags each line; a manifest with no tag at all (an older server)
 // is tagged here from the machine's own definitions, so it cannot undo
@@ -1243,7 +1243,7 @@ static int apply_run(struct upd_plan *p, const struct upd_hooks *h) {
     // BOOT. A running process pages a library or a font in by PATH
     // (update_paged_by_path()), so replacing one under it mixes old and
     // new bytes; and a new kernel may change an ABI the new userland
-    // already assumes. docs/update-design.md.
+    // already assumes. docs/design/update-design.md.
     int kernel = -1, libs = 0;
     for (int i = 0; i < p->count; i++) {
         struct upd_file *f = &p->files[i];

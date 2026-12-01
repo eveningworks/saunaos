@@ -14,7 +14,7 @@ would freeze the desktop -- hence its stepped-read state machine). The
 ring-3 one just calls sys_read(). If that were wrong, the desktop would
 hang here rather than the test failing politely.
 
-UTF-8 (docs/utf8-design.md, step 1): Notepad opened on the corpus in
+UTF-8 (docs/design/utf8-design.md, step 1): Notepad opened on the corpus in
 /tests/utf8 is read by PIXELS against an oracle that shares no code
 with it -- Python counts the characters and their cells, and each line's
 rightmost ink must land in the cell of its LAST CHARACTER, not of its
@@ -559,7 +559,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
 
     # These assert the behaviour, not the mechanism, which is why they
     # survived the toolkit fix being withdrawn: Notepad gates its own
-    # I-beam on the modal now (docs/bugs.md). They go green again for
+    # I-beam on the modal now (docs/roadmap/bugs.md). They go green again for
     # free if the universal version ever lands.
     res.check("Notepad reports the rects the cursor check needs",
               cur_pt is not None,

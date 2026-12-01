@@ -24,7 +24,7 @@
 //    this before allocating -- getting it wrong corrupts the second
 //    call rather than the first.
 //
-// The last block is what GNU make needed (docs/cc-design.md, stage 4):
+// The last block is what GNU make needed (docs/design/cc-design.md, stage 4):
 // <pwd.h>'s one entry, getlogin(), confstr(), the fcntl locks,
 // <ar.h>, utime() and /bin/sh.
 //
@@ -249,7 +249,7 @@ int main(void) {
         }
     }
 
-    // --- what GNU make needed (docs/cc-design.md, stage 4) ---------------
+    // --- what GNU make needed (docs/design/cc-design.md, stage 4) ---------------
     // <pwd.h>: ONE entry, and every other name or uid finds nothing --
     // with errno untouched, which is what tells "no such user" from an
     // error. A database that answered every name would pass the first

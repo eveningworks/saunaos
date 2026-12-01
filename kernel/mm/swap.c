@@ -3,7 +3,7 @@
 //
 // Nothing in the tree evicts a page yet: this is the store, built and
 // tested on its own so that the reclaim path above it has something
-// known-good to sit on (docs/swap-design.md, stage 1).
+// known-good to sit on (docs/design/swap-design.md, stage 1).
 //
 // THE HEADER IS ONE SECTOR AND THE FIRST PAGE IS RESERVED. Reserving a
 // whole page for a 24-byte header wastes 4 KiB once and keeps every

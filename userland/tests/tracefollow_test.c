@@ -1,4 +1,4 @@
-// strace -f's kernel half (docs/trace-design.md stage 3): two traces at
+// strace -f's kernel half (docs/design/trace-design.md stage 3): two traces at
 // once, and SPAWN_TRACE_FOLLOW taking a traced program's children --
 // spawned and forked -- into the same ring.
 //

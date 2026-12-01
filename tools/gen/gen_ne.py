@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/gen/gen_ne.py -- build a Win16 (NE) executable from one NASM source.
 
-w16 (docs/w16-design.md) needs test programs, and the project ships no
+w16 (docs/design/w16-design.md) needs test programs, and the project ships no
 Microsoft binary and needs no foreign toolchain: a test program is a
 NASM source using userland/utils/w16/samples/ne16.inc, assembled once per
 segment, and this script lays the result out as an NE file -- an MZ

@@ -13,7 +13,7 @@
 ## Description
 
 ScummVM 2026.4.0 on its own SDL backend, which SaunaOS's SDL carries
-(`docs/sdl-design.md`, stage 4), built with four engines: `sky`
+(`docs/design/sdl-design.md`, stage 4), built with four engines: `sky`
 (Beneath a Steel Sky), `queen` (Flight of the Amazon Queen), `lure`
 (Lure of the Temptress) and `drascula` (Drascula: The Vampire Strikes
 Back). With no arguments it opens its own launcher, a window listing

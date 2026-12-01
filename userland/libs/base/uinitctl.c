@@ -29,7 +29,7 @@ int uinitctl_shutdown(int reboot) {
 
 // ONE CLIENT FOR THE LIFE OF THE PROCESS, never one per request: init
 // knows a client by pid and keeps the ring it first mapped, so a reopen
-// is not heard until it notices the old one gone (docs/bugs.md, the
+// is not heard until it notices the old one gone (docs/roadmap/bugs.md, the
 // uchan entry). A failed call drops it; the next opens a fresh one.
 static struct uchan_client g_rt;
 static int g_rt_open;

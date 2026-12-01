@@ -101,7 +101,7 @@ static int map_status(struct usmb *s, uint32_t st) {
 
 // ---- SaunaOS text <-> UTF-16LE ------------------------------------------
 //
-// SAUNAOS TEXT IS UTF-8 (docs/utf8-design.md), so every name goes out as
+// SAUNAOS TEXT IS UTF-8 (docs/design/utf8-design.md), so every name goes out as
 // UTF-8 -> UTF-16 and comes back as UTF-16 -> UTF-8 -- what Linux's cifs
 // does with `iocharset=utf8`. A byte that starts no valid sequence is its
 // Latin-1 letter on the way out (the transition rule, api/kutf8.h), so a

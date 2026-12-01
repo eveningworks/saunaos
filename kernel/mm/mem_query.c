@@ -8,7 +8,7 @@
 // there is no central table to edit.
 //
 // SCALAR: exactly one record, so count() reports 1 and index 0 is the
-// only valid index. See docs/settings-and-queries.md's "The vocabulary"
+// only valid index. See docs/reference/settings-and-queries.md's "The vocabulary"
 // for what makes this a fact rather than a setting -- nothing here is
 // stored, and every field is recomputed on each read.
 #include "query.h"

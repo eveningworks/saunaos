@@ -185,7 +185,7 @@ void term_conf_defaults(struct term_conf *c) {
     // **THE CARET DOES NOT BLINK BY DEFAULT, and the reason is
     // testability rather than taste.** A blinking caret makes a focused
     // terminal ANIMATE, and a settled-frame comparison -- the standard
-    // tool for judging anything drawn here (docs/testing.md) -- cannot
+    // tool for judging anything drawn here (docs/guides/testing.md) -- cannot
     // tell a real change from a caret in the other phase. xterm and VS
     // Code's terminal both ship it off too; Konsole and GNOME Terminal
     // ship it on, so this is a real split and not a lone opinion.

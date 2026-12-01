@@ -10,7 +10,7 @@
 // "how long the call took" from the caller's point of view -- it is how
 // long NOTHING ELSE ON THE MACHINE RAN. That is the number the desktop
 // feels as a late frame, and the one the interruptible-syscall work in
-// docs/roadmap.md has to move.
+// docs/roadmap/roadmap.md has to move.
 //
 // OFF BY DEFAULT, armed by kernel.syscall_stall. Armed it costs two
 // rdtsc reads per syscall; disarmed, one global compare -- the bar

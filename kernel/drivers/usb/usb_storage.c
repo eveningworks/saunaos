@@ -1,6 +1,6 @@
 // USB mass storage, bulk-only transport: sticks, card readers, USB disks.
 //
-// The shape every system shares (docs/usb-storage-design.md): a thin
+// The shape every system shares (docs/design/usb-storage-design.md): a thin
 // transport that carries SCSI command blocks, and the disk logic in
 // SCSI (kernel/lib/scsi.c). Bulk-only (the USB-IF's "BBB") is three
 // phases on two bulk endpoints -- a 31-byte Command Block Wrapper OUT, the

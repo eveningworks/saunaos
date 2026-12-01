@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-// The kernel's entropy source (Milestone 2, docs/roadmap.md) -- the gap
+// The kernel's entropy source (Milestone 2, docs/roadmap/roadmap.md) -- the gap
 // that blocked both a randomised stack canary and kernel ASLR, since
 // this kernel previously had no source of unpredictability at all.
 //

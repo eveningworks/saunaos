@@ -23,7 +23,7 @@ extern "C" {
 //
 // AN ICON IS A NAME, NOT A PATH -- "notepad", which is
 // /usr/share/icons/notepad.qoi. Same rule as a font face and a cursor
-// theme (docs/filesystem-layout.md), and it is freedesktop's: a
+// theme (docs/reference/filesystem-layout.md), and it is freedesktop's: a
 // .desktop file's Icon= key names an icon, and the lookup is the
 // system's business. A missing file is NOT an error here; it returns
 // NULL and the caller draws its letter tile, which is what Crash Test

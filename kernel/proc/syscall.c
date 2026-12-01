@@ -123,7 +123,7 @@ void syscall_lockless_set(int on) { g_lockless_on = on ? 1 : 0; }
 
 // FreeBSD's SYF_MPSAFE: a row that says its handler needs no kernel lock
 // is run here, BEFORE isr_dispatch() takes it, so a getpid on one core no
-// longer queues behind a read on another (docs/smp-design.md, stage 7).
+// longer queues behind a read on another (docs/design/smp-design.md, stage 7).
 //
 // **EVERYTHING THE LOCKED PATH DOES AROUND THE HANDLER IS EITHER ABSENT
 // HERE OR A REASON TO DECLINE**: strace anywhere (one word; the trace

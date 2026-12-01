@@ -11,7 +11,7 @@
 /toolchain/build-native/
 /toolchain/build-native-make/
 /toolchain/native/
-# ...and ScummVM (make scummvm, docs/sdl-design.md stage 4): its build
+# ...and ScummVM (make scummvm, docs/design/sdl-design.md stage 4): its build
 # tree and the staged /usr the seed step copies to the image.
 /toolchain/build-scummvm/
 /toolchain/scummvm/

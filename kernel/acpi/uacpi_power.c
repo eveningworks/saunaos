@@ -1,4 +1,4 @@
-// Power through uACPI (docs/aml-design.md, stage 4c): the fixed power
+// Power through uACPI (docs/design/aml-design.md, stage 4c): the fixed power
 // button as uACPI's fixed event, and S5 entered after the firmware's own
 // `_PTS(5)` -- the preparation whose absence made the ASUS need two
 // presses to start after an ACPI-mode shutdown (docs/decisions.md).

@@ -277,7 +277,7 @@ def demo_report(dbg, timeout=10.0):
             out[key] = body
         # `preview face` is logged last (after the per-size loads), so its
         # presence means the whole report landed -- waiting on the FIRST
-        # line and then requiring all of them is the flake docs/testing.md
+        # line and then requiring all of them is the flake docs/guides/testing.md
         # warns about.
         if "preview face" in out:
             return out
@@ -571,7 +571,7 @@ def check_glyph_probe(dbg):
     # passes every check above; a command that always said "blank"
     # passes this one. Only a probe that really reads the coverage
     # bytes passes both -- and telling a blank glyph from a drawn one
-    # is the entire reason this exists (docs/bugs.md's session-font
+    # is the entire reason this exists (docs/roadmap/bugs.md's session-font
     # cell that read as empty while 101/101 glyphs had been built).
     check("...and 'g' has ink in it", "ink  yes" in g)
     blank = font_glyph(dbg, "0x20", "--kernel")
@@ -653,7 +653,7 @@ def main():
     # the face and size below -- establish the state, do not inherit it.
     # WHAT IT WAS, so the end can put it back: a run that left its last
     # face behind was why consecutive runs failed more and more checks
-    # (docs/bugs.md).
+    # (docs/roadmap/bugs.md).
     orig = {k: config_get(dbg, k) for k in
             ("system.font.face", "system.font.size", "desktop.wallpaper.type")}
     set_setting(dbg, "desktop.wallpaper.type", "colour")

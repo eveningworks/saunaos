@@ -6,7 +6,7 @@
 //
 // Exists so the compositor can ask "what program is this client?"
 // without the kernel keeping the answer per WINDOW. See
-// docs/winserver-ring3-design.md's stage 6a.
+// docs/design/winserver-ring3-design.md's stage 6a.
 #include "query.h"
 #include "scheduler.h"
 #include "fs.h"        // FS_PATH_MAX, which the record's width tracks

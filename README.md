@@ -101,7 +101,7 @@ that turned out wrong. It boots on real hardware and under QEMU.
 - **Tested from the inside** — in-kernel tests with fault injection, ring-3
   diagnostics, and a GUI suite that drives the desktop and asserts on pixels.
 
-**[docs/features.md](docs/features.md) is the long version** — what each
+**[docs/reference/features.md](docs/reference/features.md) is the long version** — what each
 of those actually is, and where the interesting decisions were.
 
 ## Try it
@@ -116,9 +116,9 @@ or UEFI, with Secure Boot off.
 > **Running it is at your own risk, in a VM or on real hardware.** SaunaOS is a
 > hobby experiment and comes with no warranty: if running or installing it
 > breaks something, that is on you, not on this project. Read
-> [On real hardware](docs/building.md#running-a-release) first.
+> [On real hardware](docs/guides/building.md#running-a-release) first.
 
-**From source** (on Debian/Ubuntu; [other distributions](docs/building.md#dependencies)):
+**From source** (on Debian/Ubuntu; [other distributions](docs/guides/building.md#dependencies)):
 
 ```bash
 sudo apt install build-essential nasm grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools qemu-system-x86 python3
@@ -130,7 +130,7 @@ The desktop comes up on its own. *Exit to shell* in the Start menu drops
 to a prompt; `help` lists the commands and `doc <command>` reads a page.
 `make run KVM=1` is much faster where `/dev/kvm` exists.
 
-**[docs/building.md](docs/building.md)** has the rest — every `make run`
+**[docs/guides/building.md](docs/guides/building.md)** has the rest — every `make run`
 flag, `build.conf`, real hardware, testing a change and troubleshooting.
 
 ## Status
@@ -159,8 +159,8 @@ machine's own files.
 - **No privilege model** — no user accounts or permission checks.
 - Swap that pages nothing out yet.
 
-[docs/roadmap.md](docs/roadmap.md) tracks all of it, and
-[docs/bugs.md](docs/bugs.md) what is broken right now.
+[docs/roadmap/roadmap.md](docs/roadmap/roadmap.md) tracks all of it, and
+[docs/roadmap/bugs.md](docs/roadmap/bugs.md) what is broken right now.
 
 ## Documentation
 
@@ -169,20 +169,20 @@ including the decisions that turned out wrong.
 
 | Document | Contents |
 |---|---|
-| [docs/building.md](docs/building.md) | Dependencies, every way to boot it, build options, releases on real hardware, testing a change, troubleshooting. |
-| [docs/features.md](docs/features.md) | What is built, layer by layer, and where the interesting decisions were. |
+| [docs/guides/building.md](docs/guides/building.md) | Dependencies, every way to boot it, build options, releases on real hardware, testing a change, troubleshooting. |
+| [docs/reference/features.md](docs/reference/features.md) | What is built, layer by layer, and where the interesting decisions were. |
 | [docs/architecture.md](docs/architecture.md) | Which directory holds what, and why the boundaries are where they are. |
 | [docs/decisions.md](docs/decisions.md) | "Why is this built this way?", indexed by topic. **Start here when something looks odd.** |
-| [docs/roadmap.md](docs/roadmap.md) · [docs/bugs.md](docs/bugs.md) | What is not built yet, and what is broken — kept apart, because they are different questions. |
+| [docs/roadmap/roadmap.md](docs/roadmap/roadmap.md) · [docs/roadmap/bugs.md](docs/roadmap/bugs.md) | What is not built yet, and what is broken — kept apart, because they are different questions. |
 | [docs/commands.md](docs/commands.md) | The command index; each page also ships on the machine. |
-| [docs/testing.md](docs/testing.md) · [docs/tools.md](docs/tools.md) | Driving the OS headlessly, and every script in `tools/`. |
+| [docs/guides/testing.md](docs/guides/testing.md) · [docs/tools.md](docs/tools.md) | Driving the OS headlessly, and every script in `tools/`. |
 | [CLAUDE.md](CLAUDE.md) | The conventions every change is written under. |
 
 Reference material for one subsystem lives beside it —
-[driver-guide](docs/driver-guide.md) and [devices](docs/devices.md) for
+[driver-guide](docs/guides/driver-guide.md) and [devices](docs/reference/devices.md) for
 drivers, [gui-guidelines](docs/gui-guidelines.md) for the desktop,
-[tfs3-spec](docs/tfs3-spec.md) for the filesystem's byte layout,
-[boot-flags](docs/boot-flags.md) for the GRUB command line, and a design
+[tfs3-spec](docs/design/tfs3-spec.md) for the filesystem's byte layout,
+[boot-flags](docs/reference/boot-flags.md) for the GRUB command line, and a design
 document per staged subsystem.
 
 ## License

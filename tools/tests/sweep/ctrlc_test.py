@@ -4,7 +4,7 @@ nothing else.
 
 WHAT IS UNDER TEST
 ------------------
-Stages 0-2 of docs/signals-design.md, end to end and through the real
+Stages 0-2 of docs/design/signals-design.md, end to end and through the real
 keyboard: a key arrives in the IRQ handler, the kernel recognises it as
 INTR, signals the console's foreground process GROUP, and the members
 die at their next return to ring 3 -- while the shell that is waiting on
@@ -40,7 +40,7 @@ WHY NOT THE GUI TERMINAL
 ------------------------
 It reads keys as window events rather than from fd 0, so it owns no
 console and has no foreground group -- `Ctrl-C` there is a separate
-piece of work (docs/roadmap.md's TTY track). This tool takes the desktop
+piece of work (docs/roadmap/roadmap.md's TTY track). This tool takes the desktop
 out of the picture entirely by booting the `text` target, which is also
 the only way to get a real ring-3 shell on the physical keyboard.
 

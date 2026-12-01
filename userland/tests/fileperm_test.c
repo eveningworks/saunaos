@@ -1,4 +1,4 @@
-// File permissions from ring 3 (docs/users-design.md, stage C): the
+// File permissions from ring 3 (docs/design/users-design.md, stage C): the
 // owner, group and other classes, search on the folders above a path,
 // the sticky bit, who may chmod and chown, root's exec rule, the umask,
 // access(), and an owner on every new file.

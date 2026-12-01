@@ -1,6 +1,6 @@
 // The ACPI embedded controller's byte protocol (ACPI 6.5, 12.3): RD_EC,
 // WR_EC and QR_EC over a command/status port and a data port, each wait
-// POLLED WITH A BOUND (docs/aml-design.md, stage 4b): a spin of `busy_ns`,
+// POLLED WITH A BOUND (docs/design/aml-design.md, stage 4b): a spin of `busy_ns`,
 // then a poll after each `nap()` until `wait_ns` -- Linux's
 // drivers/acpi/ec.c in polling mode (a 550 us spin, then sleeps, 500 ms
 // in all), without its burst mode. The ASUS's EC took 934 us for a byte.
