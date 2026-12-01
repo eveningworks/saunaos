@@ -138,6 +138,9 @@ mode, and alone blurs the font), `LIVE=1`, `UEFI=1` (OVMF on q35), `BOOT=cd|disk
 - **`strace <binary>`** beats temporary `klog_write()` calls (`-e`
   filters, `-c` counts); it is a `/bin` program, so `spawn` it at a `#`
   prompt, where its trace lands in `dmesg`.
+- **`pmon -p NAME -f`** shows what a RUNNING program asks the system and
+  which calls failed -- the config it never found, the folder it may not
+  read -- without restarting it under strace (root, or `sudo`).
 - **GDB**: `make debug` (QEMU's stub) or the kernel's own, `make run
   KDEBUG=1`, which works on bare metal (`docs/guides/testing.md`).
 

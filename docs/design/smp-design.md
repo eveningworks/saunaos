@@ -703,7 +703,8 @@ clock page.** FreeBSD's `SYF_MPSAFE` in its `sysent` was the shape:
   from `isr_dispatch()` BEFORE the lock is taken, interrupts off, for
   `getpid`, `gettid`, `ticks`, `monotonic_ns` and `clock_page`. It
   declines, touching nothing, whenever the locked path has work around
-  the call: strace on anywhere, a sandboxed process, a re-issue, a
+  the call: strace on anywhere (and, since 2026-12-01, a monitor ring,
+  `pmon_any()`), a sandboxed process, a re-issue, a
   deliverable signal or a reschedule (`scheduler_lockless_ok()`).
   Nothing can become due during the call without an interrupt: a remote
   wake or signal kicks the core, and the kick lands when SYSRET reopens
