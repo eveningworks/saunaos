@@ -50,7 +50,7 @@ stay green. Verified: 2 of 11 red, which is the right two -- the init
 identity, unkillability and SYS_SLEEP checks are not testing adoption
 and must not move.
 
-The stage-2 half has its own control: in init.c's service_failed(), drop
+The stage-2 half has its own control: in init_supervise.c's service_failed(), drop
 the `fast_failures >= SVC_MAX_FAST` give-up. The "given up on" check must
 go red while "the desktop survives its neighbour" stays green.
 
@@ -811,7 +811,7 @@ def main():
             # thing it is ordered after became ready" has a number
             # behind it rather than a reading of the transcript.
             #
-            # POSITIVE CONTROL for whoever changes this: in init.c's
+            # POSITIVE CONTROL for whoever changes this: in init_supervise.c's
             # start_due(), drop the svc_waiting_on_deps() line. The two
             # "waits for" checks must go red and the two "is ready" /
             # "timeout is reported" checks must stay green -- they are

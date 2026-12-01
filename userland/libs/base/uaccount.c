@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The same list as init's creds_for() (userland/services/init/init.c),
+// The same list as init's creds_for() (userland/services/init/init_supervise.c),
 // which keeps its own copy because init links no libraries.
 static int is_login_var(const char *e) {
     static const char *const V[] = { "HOME=", "USER=", "LOGNAME=", "SHELL=", "XDG_CONFIG_HOME=",

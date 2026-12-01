@@ -262,7 +262,7 @@ static void settle_and_report(const char *name, const char *from) {
 
 // WHY THE STATUS CAN BE ABSENT WITH INIT PERFECTLY HEALTHY, and why
 // saying so matters. init publishes on demand and only when the machine
-// has SETTLED (see init.c's write_status): nothing is written until
+// has SETTLED (see init_control.c's write_status): nothing is written until
 // somebody rings the doorbell, and nothing is written while a service is
 // still starting or in a restart backoff. read_status() rings and waits,
 // so reaching here means the wait expired -- which on a freshly booted

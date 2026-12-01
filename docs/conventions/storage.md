@@ -2075,7 +2075,7 @@ desktop, which took the kernel suite's desktop stop with it. Write
 `x.new`, then `rename("x.new", "x")`: libc's `rename()` REPLACES, and on
 TFS3 it is one journal transaction, so a reader sees the old file or the
 new one and never neither. (Before 2026-09-30 it refused an existing
-destination, which is why `tftpd.c` and `init.c`'s `write_status()` move
+destination, which is why `tftpd.c` and `init_control.c`'s `write_status()` move
 `x` aside to `x.old` first; that still works, with an instant of "none"
 a reader already retries.)
 

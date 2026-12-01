@@ -1758,8 +1758,8 @@ $(BUILD)/userland/services/%.elf: $(BUILD)/userland/services/%.o $(USERLAND_RT) 
 $(BUILD)/userland/apps/%.elf: $(BUILD)/userland/apps/%.o $(USERLAND_RT) userland/libs/rt/link-dyn.ld $(TOOLKIT_SO) $(LIBC_NONSHARED) $(LIBC_SO) $(LDSO) $$(call uextra,$$*) $$(call ulibso,$$*)
 	$(DYN_LINK) -o $@ $(BUILD)/userland/libs/rt/crt0.o $< $(call uextra,$*) $(BUILD)/userland/libs/rt/sys.o $(BUILD)/userland/libs/rt/stack_chk.o $(BUILD)/userland/libs/rt/sigtramp.o $(BUILD)/userland/libs/rt/tls.o $(call ulibso,$*) $(TOOLKIT_LINK)
 
-$(BUILD)/userland/services/init/init.elf: $(BUILD)/userland/services/init/init.o $(USERLAND_RT) userland/libs/rt/link.ld $(TOOLKIT_A) $(LIBC)
-	$(LD) -n --gc-sections --eh-frame-hdr -T userland/libs/rt/link.ld -nostdlib -o $@ $(BUILD)/userland/libs/rt/crt0.o $< $(BUILD)/userland/libs/rt/sys.o $(BUILD)/userland/libs/rt/stack_chk.o $(BUILD)/userland/libs/rt/sigtramp.o $(BUILD)/userland/libs/rt/tls.o $(TOOLKIT_A) $(LIBC)
+$(BUILD)/userland/services/init/init.elf: $(BUILD)/userland/services/init/init.o $(call uextra,init) $(USERLAND_RT) userland/libs/rt/link.ld $(TOOLKIT_A) $(LIBC)
+	$(LD) -n --gc-sections --eh-frame-hdr -T userland/libs/rt/link.ld -nostdlib -o $@ $(BUILD)/userland/libs/rt/crt0.o $< $(call uextra,init) $(BUILD)/userland/libs/rt/sys.o $(BUILD)/userland/libs/rt/stack_chk.o $(BUILD)/userland/libs/rt/sigtramp.o $(BUILD)/userland/libs/rt/tls.o $(TOOLKIT_A) $(LIBC)
 
 $(BUILD)/userland/utils/reboot.elf: $(BUILD)/userland/utils/reboot.o $(USERLAND_RT) userland/libs/rt/link.ld $(TOOLKIT_A) $(LIBC)
 	$(LD) -n --gc-sections --eh-frame-hdr -T userland/libs/rt/link.ld -nostdlib -o $@ $(BUILD)/userland/libs/rt/crt0.o $< $(BUILD)/userland/libs/rt/sys.o $(BUILD)/userland/libs/rt/stack_chk.o $(BUILD)/userland/libs/rt/sigtramp.o $(BUILD)/userland/libs/rt/tls.o $(TOOLKIT_A) $(LIBC)

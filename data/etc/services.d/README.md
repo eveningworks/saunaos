@@ -1,6 +1,7 @@
 # `/etc/services.d` -- one file per service
 
-init (`userland/services/init/init.c`) scans this directory at boot and starts
+init (`userland/services/init/`; the descriptors are read in
+`init_service.c`) scans this directory at boot and starts
 every service whose `Target=` matches the boot target
 (`system.default_target`, see `kernel/include/api/target.h`). The format
 is the same `name=value` with `#` comments every other config file here
@@ -29,7 +30,7 @@ so there is no second format to maintain.
 | `NoSessionExec`, `NoSessionArgs` | no | With `User=@session`: what runs, AS ROOT, while NO session is on -- `/bin/login --seat` on the console and the virtual terminals, so a text terminal asks for an account while the login screen is up. init stops the one form and starts the other at a session's start and end. Absent: the service waits for a session. |
 | `NoSessionUser` | no | With `User=@session`: the account the service's own `Exec=` runs as while NO session is on -- `greeter` for `fontd`, so the login screen has the machine's fonts (users D3c). Unlike `NoSessionExec=`, a lock does not switch it. While one form stops for the other it is not ready, so a service ordered after it (the desktop, `After=fontd`) waits for the new one. |
 | `Seat` | no | `yes` or `no` (the default): with `User=`, the service is the person AT the machine -- the desktop and the console shells. It and everything it starts get the seat rights (power off, screen off, removable drives under `/media/`) and may ask `privd` for administrator rights; a network service never says it (`docs/design/users-design.md`, stage B). |
-| `Session` | no | `none`: runs only while NO session is on -- the greeter (users D2b). init stops it when a session begins and starts it again at a sign-out. |
+| `Session` | no | `none`: runs only while NO session is on -- the greeter (users D2b). init stops it when a session begins and starts it again at a sign-out. Any other value is said in the log and ignored. |
 | `TTY` | no | `vt`: a TEMPLATE, never started itself -- one instance, `<Name>@ttyN`, runs on each text virtual terminal (Ctrl+Alt+F2..F4) from the first time it is shown, with that VT as its 0/1/2 and a session of its own. `autovt` is the one there is. |
 
 **`Args=` UNDERSTANDS TWO SPECIFIERS, `%T` AND `%V`.** They expand to the
