@@ -133,11 +133,12 @@ lseek 230, the read 930-960, the write 1060-1090. Capturing roughly
 doubles a call; disarmed it is two loads of `g_pmon_armed` per call,
 not measured apart from the run-to-run spread.
 
-### Stage 2 -- `uui_filterbar`
+### Stage 2 -- `uui_filterbar` -- BUILT 2026-12-01
 
-Pills "Field is value" with a remove button, "+ Add" opening a small
-field/relation/value editor; the app supplies the fields. Host widget
-test (`uitest_hostcheck.py`).
+`ui/uui_filterbar.h`: pills "Field is value" with a
+remove button, "+ Add" opening a small field/relation/value editor; the
+app supplies the fields. Host widget test (`uitest_hostcheck.py`'s
+`filterbar` case).
 
 ### Stage 3 -- the app
 

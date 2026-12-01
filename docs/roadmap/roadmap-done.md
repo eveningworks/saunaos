@@ -1160,6 +1160,7 @@ them by title.
 - [x] ~~Symbols for kernel modules and user programs in the debugger, and memory per thread~~ DONE 2026-09-27 -- `toy-symbols`
 - [x] ~~Send a file to the machine through the debugger~~ DONE 2026-09-28 -- `remote put`, written by `/bin/kdfiled`
 - [x] Process Monitor stage 1: the monitor ring -- every process's calls with path, result and duration (`procmon-design.md`)
+- [x] Process Monitor stage 2: `uui_filterbar`, removable "Field is value" pills
 
 ### Programming on the machine
 
