@@ -5939,17 +5939,6 @@ loads; starting the copies from one ring-3 shell (`spawn /bin/dash`)
 has not hung since. Not run on HEAD.
 
 
-## `dash`'s `wait` never returns after its background children exit
-
-Seen 2026-11-30 (KVM, four vCPUs): `spawn /bin/dash /tmp/load.sh`, the
-script four `/tests/syscall_bench ... 2>/tmp/bN &`, then `lockstat -i 3
--e > /tmp/ls.txt`, then `wait`, then `echo LOADDONE > /tmp/done`. `ps`
-afterwards: `dash` `block(signal)`, its four children `zombie` with
-their output complete; `/tmp/done` never written. Both launches did it
-(two boots of the same build). Not run on HEAD; whether SIGCHLD reaches
-a `sigsuspend()` on another core is the first thing to check.
-
-
 ## The disk cache's one lock split -- 39-74% of its takes wait under four cached readers
 
 `block_cache.c`'s spinlock (2026-11-30, `bcache` in `lockstat`) is taken
