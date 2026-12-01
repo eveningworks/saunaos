@@ -1410,6 +1410,9 @@ struct spawn_msg {
                          // and comes back, and system.brightness is never
                          // written. The desktop's idle timer and `display`
                          // use it; unprivileged, as SYS_POWEROFF is.
+                         // BLOCKS through a panel's power sequence (~300
+                         // ms back on, on an eDP laptop), so a loop that
+                         // owes a frame asks from a worker.
 #define SYS_SHUTDOWN_STATUS 162 // RDI = SHUTDOWN_OP_*, RSI = a `struct
                           // shutdown_status`. What the SHUTDOWN SCREEN says:
                           // SET (init alone, -EPERM otherwise) starts it

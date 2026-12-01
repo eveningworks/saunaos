@@ -213,7 +213,8 @@ int  display_backlight_set(int percent);
 // written to system.brightness, whose stored zero would be a black
 // screen at the next boot. A brightness set while off is kept for the
 // way back. set returns 1 when the screen is in the state asked for, 0
-// when there is nothing here to switch; get is 1 on, 0 off.
+// when there is nothing here to switch; get is 1 on, 0 off. set SLEEPS
+// through a panel's power sequence (~300 ms back on, on the ASUS).
 int  display_power_set(int on);
 int  display_power_get(void);
 // Scanouts. Without DISPLAY_CAP_FLIP the count is 1, index 0 is the

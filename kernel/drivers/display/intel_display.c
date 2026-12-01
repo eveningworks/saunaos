@@ -321,6 +321,10 @@ static void intel_cursor_move(int x, int y) {
     wr(CURBASE(g_pipe), g_cursor_ggtt);
 }
 
+uint32_t intel_display_cursor_cntr(uint32_t saved) {
+    return g_cursor_ok ? (g_cursor_on ? CURCNTR_64_ARGB : 0) : saved;
+}
+
 static void intel_cursor_show(int on) {
     if (!g_cursor_ok) return;
     g_cursor_on = on ? 1 : 0;

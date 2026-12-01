@@ -8,6 +8,8 @@
 #include "driver.h" // driver_bound() -- which driver owns the screen
 #include "edid.h"
 #include "gfx.h"     // gfx_back_buffer_bytes() -- the Graphics row
+#include "kmutex.h"
+#include "panic.h"   // panic_owned_here()
 
 // driver-none: the display class registry itself
 
@@ -351,7 +353,21 @@ int display_backlight_set(int percent) {
 
 int display_power_get(void) { return !g_dark; }
 
+// A panel's way back SLEEPS (intel_modeset.c), so a second caller can
+// arrive mid-sequence: one turning it off then would read g_dark as
+// "already off" and be lost. A panic takes nothing, as the driver's.
+static struct kmutex g_power_lock;
+static int power_set(int on);
+
 int display_power_set(int on) {
+    int held = !panic_owned_here();
+    if (held) kmutex_lock(&g_power_lock);
+    int r = power_set(on);
+    if (held) kmutex_unlock(&g_power_lock);
+    return r;
+}
+
+static int power_set(int on) {
     if (!g_active) return 0;
     if (on == !g_dark) return 1;
     if (!on) {

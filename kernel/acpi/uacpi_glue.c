@@ -231,14 +231,10 @@ void uacpi_kernel_stall(uacpi_u8 usec) {
     while (clocksource_now_ns() < until) cpu_relax();
 }
 
-// AML's Sleep(): parked where there is a thread to park, a busy wait in
-// the kernel context. Woken early by nothing -- the channel is private.
+// AML's Sleep().
 void uacpi_kernel_sleep(uacpi_u64 msec) {
-    static char sleep_chan;
-    uint64_t until = clocksource_now_ns() + msec * 1000000ull;
-    while (clocksource_now_ns() < until) {
-        if (!scheduler_block_kernel_until(&sleep_chan, SCHED_WAIT_TIMER, until)) cpu_relax();
-    }
+    for (; msec > 0xFFFFFFFFull; msec -= 0xFFFFFFFFull) scheduler_msleep(0xFFFFFFFFu);
+    scheduler_msleep((uint32_t)msec);
 }
 
 // --- semaphores: a count under a spinlock, waited on by address -------

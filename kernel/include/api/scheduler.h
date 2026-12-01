@@ -1357,6 +1357,13 @@ int scheduler_block_kernel(const void *chan, int reason);
 // 0 for wake_at_ns means unbounded.
 int scheduler_block_kernel_until(const void *chan, int reason, uint64_t wake_at_ns);
 
+// SLEEP AT LEAST `ms` MILLISECONDS MID-CALL -- Linux's msleep(): parked
+// where there is somewhere to park (the CPU and the kernel lock free
+// meanwhile), a busy wait where there is not -- the kernel context, a
+// KTEST, a raised guard, a panic. For a hardware delay a sequence must
+// sit out; nothing wakes it early.
+void scheduler_msleep(uint32_t ms);
+
 // TSC ticks the CURRENT context has spent switched away, summed since
 // it started. A difference across a stretch of its own code is how
 // long SOMEBODY ELSE had the CPU inside it -- which syscall_stall.c

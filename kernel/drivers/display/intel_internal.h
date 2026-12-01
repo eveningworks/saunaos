@@ -218,6 +218,9 @@ int  intel_modeset_panel_power(int on);
 // fit() re-places a mode: pipe off, PIPESRC = w x h, the fitter window
 // at x,y of ww x wh, pipe on. The link and panel power are untouched.
 int  intel_modeset_fit(uint32_t w, uint32_t h, uint32_t x, uint32_t y, uint32_t ww, uint32_t wh);
+// The cursor plane's CURCNTR as the driver last asked for it -- `saved`
+// when the driver has no cursor plane. intel_display.c.
+uint32_t intel_display_cursor_cntr(uint32_t saved);
 #define PF_CTL(p)      (0x68080 + (p) * 0x800)
 #define PF_WIN_POS(p)  (0x68070 + (p) * 0x800)
 #define PF_WIN_SZ(p)   (0x68074 + (p) * 0x800)

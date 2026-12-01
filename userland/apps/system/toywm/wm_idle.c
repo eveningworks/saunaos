@@ -13,6 +13,7 @@
 #include "wm_rawin.h"
 #include "rt/sys.h"
 #include "base/usaver.h"
+#include "base/uworker.h"
 #include "string.h"
 #include <stdio.h>
 
@@ -38,6 +39,7 @@ static char g_saver[64] = SCREENSAVER_DEFAULT;
 #define SCREEN_OFF_DEFAULT 10   // minutes; Windows' on mains power
 static int g_off_minutes = SCREEN_OFF_DEFAULT;
 static int g_screen_off;        // we turned it off
+static int g_waking;            // a screen-on is on the worker
 static int g_off_refused;       // the hardware cannot: not asked again until the setting moves
 
 // COARSE_HZ ticks a second (api/timer.h), which is what sys_ticks() counts.
@@ -146,19 +148,33 @@ static void screen_redraw(void) {
     WM_REDRAW();
 }
 
+// ON, OFF THE FRAME: a panel's power-up is ~300 ms in the call (the
+// ASUS's eDP), so the worker asks and the frame draws on -- what it
+// presents meanwhile is what lights up (intel_modeset.c's edp_light()).
+// The worker runs jobs in order, and the kernel serialises a screen-off
+// asked meanwhile behind it.
+static void power_on_run(void *ctx) { (void)ctx; sys_display_power(1); }
+static void power_on_done(void *ctx) { (void)ctx; g_waking = 0; }
+
+static void power_on(const char *why) {
+    wm_logf("wm: screen on%s\n", why);
+    g_waking = 1;
+    if (!uworker_call(power_on_run, power_on_done, 0)) {
+        sys_display_power(1);
+        g_waking = 0;
+    }
+    screen_redraw();
+}
+
 // Input: on again, whoever turned it off. `quiet` is how long nothing
 // came before this input -- `display off` from a shell leaves no trace
 // here, so after a pause the kernel is asked.
 static void screen_wake(uint64_t quiet) {
     if (g_screen_off) {
         g_screen_off = 0;
-        sys_display_power(1);
-        wm_logf("wm: screen on\n");
-        screen_redraw();
-    } else if (quiet > 2u * TICKS_PER_SEC && sys_display_power(2) == 0) {
-        sys_display_power(1);
-        wm_logf("wm: screen on (it was turned off outside the desktop)\n");
-        screen_redraw();
+        power_on("");
+    } else if (!g_waking && quiet > 2u * TICKS_PER_SEC && sys_display_power(2) == 0) {
+        power_on(" (it was turned off outside the desktop)");
     }
 }
 

@@ -9,6 +9,13 @@
 // state bit, the frame counter, the panel's lane status -- never "the
 // panel looks right".
 //
+// A WAIT OF A MILLISECOND OR MORE SLEEPS (scheduler_msleep(), i915's
+// msleep()): a panel power-up is ~300 ms, which spun under the kernel
+// lock held every core's syscalls. So a sequence can be parked half
+// way, and g_seq is what keeps a second one (the screen off, a fit, the
+// native mode) out of it; the flips that may land meanwhile are why
+// edp_light() re-reads the plane's address.
+//
 // THE TRAP: the panel is on the EDP transcoder, so the enable bit that
 // matters is TRANSCONF_EDP's, not pipe A's PIPECONF -- which reads as
 // state-only on this machine and would take a write silently.
@@ -27,10 +34,23 @@
 #include "clocksource.h"
 #include "klog.h"
 #include "kfmt.h"
+#include "kmutex.h"
+#include "panic.h"   // panic_owned_here()
+#include "scheduler.h"   // scheduler_msleep()
 
 // driver-none: part of intel-display (intel_display.c declares it)
 
 #define STATE_SPINS 8000000
+
+// One sequence at a time. A panic takes nothing: it may be the one that
+// interrupted a parked holder, and nothing else runs after it.
+static struct kmutex g_seq;
+static int seq_lock(void) {
+    if (panic_owned_here()) return 0;
+    kmutex_lock(&g_seq);
+    return 1;
+}
+static void seq_unlock(int held) { if (held) kmutex_unlock(&g_seq); }
 
 #define DDI_BUF_ENABLE        (1u << 31)
 #define DDI_BUF_TRANS_SEL(n)  ((uint32_t)(n) << 24)
@@ -147,7 +167,16 @@ static int read_link_config(uint8_t *cfg, uint8_t *power, const char *when) {
     return n == 16 && m == 1;
 }
 
+static int modeset_pipe_cycle(void);
+
 int intel_modeset_pipe_cycle(void) {
+    int held = seq_lock();
+    int r = modeset_pipe_cycle();
+    seq_unlock(held);
+    return r;
+}
+
+static int modeset_pipe_cycle(void) {
     struct pipe_state st;
     if (!begin(&st, "pipe cycle")) return 0;
     int off = pipe_off(&st);
@@ -257,7 +286,16 @@ static int train(uint32_t buf, uint32_t tp, int lanes, uint8_t bw, int enhanced)
     return ok;
 }
 
+static int modeset_link_retrain(void);
+
 int intel_modeset_link_retrain(void) {
+    int held = seq_lock();
+    int r = modeset_link_retrain();
+    seq_unlock(held);
+    return r;
+}
+
+static int modeset_link_retrain(void) {
     struct pipe_state st;
     if (!begin(&st, "link retrain")) return 0;
     uint8_t cfg[16] = { 0 }, power = 0;
@@ -315,10 +353,11 @@ int intel_modeset_link_retrain(void) {
 // is 500 ms on this panel), bounded by count as well.
 static int wait_pp(uint32_t mask, uint32_t want) {
     uint32_t v = 0;
-    for (int i = 0; i < 2000; i++) {
+    uint64_t t0 = clocksource_now_ns();
+    for (int i = 0; i < 2000 && clocksource_now_ns() - t0 < 2000000000ull; i++) {
         v = intel_rd(PCH_PP_STATUS_R);
         if ((v & mask) == want) return 1;
-        intel_udelay(1000);
+        scheduler_msleep(1);
     }
     klog_printf("intel-display: panel power status %#x never reached %#x/%#x\n", v, mask, want);
     return 0;
@@ -387,7 +426,7 @@ static int edp_down(struct edp_link *l) {
 // port clock, panel power, T1+T3, the sink's link block, training.
 static int edp_up_link(struct edp_link *l, int *pp_on_out) {
     int cycled = wait_pp(PP_STATUS_CYCLE, 0);
-    intel_udelay(20000);
+    scheduler_msleep(20);
     intel_wr(PORT_CLK_SEL_A_R, l->clk);
     intel_udelay(20);
     intel_wr(PCH_PP_CONTROL_R, pp_control() | PP_ON | PP_RESET);
@@ -398,7 +437,7 @@ static int edp_up_link(struct edp_link *l, int *pp_on_out) {
     // observable is the DPCD answering, polled up to twice that.
     int aux_ready = 0, aux_ms = 0;
     for (; aux_ms < 420 && !aux_ready; aux_ms += 10) {
-        intel_udelay(10000);
+        scheduler_msleep(10);
         uint8_t rev = 0;
         aux_ready = intel_aux_native_read(0x000, &rev, 1) == 1;
     }
@@ -410,7 +449,7 @@ static int edp_up_link(struct edp_link *l, int *pp_on_out) {
     // T1+T3 (210 ms by the spec) before it will train. Measured: the
     // DPCD block below survives the reset unchanged; rewriting it is
     // what i915 does and costs nothing, but the wait is the fix.
-    if (aux_ms < 210) intel_udelay((uint32_t)(210 - aux_ms) * 1000);
+    if (aux_ms < 210) scheduler_msleep((uint32_t)(210 - aux_ms));
     if (aux_ready) {
         uint8_t after[16] = { 0 }, pw = 0;
         read_link_config(after, &pw, "after power on");
@@ -430,15 +469,31 @@ static int edp_up_link(struct edp_link *l, int *pp_on_out) {
 }
 
 // Lit: the pipe, then T8 (the backlight's own delay, also zero in
-// PP_ON_DELAYS here), then the backlight.
+// PP_ON_DELAYS here), then the backlight. The plane's address and the
+// cursor's state are taken HERE, not where the sequence began: a flip or
+// a cursor shown while it slept is what to light (nothing sleeps from
+// here to pipe_on()'s write, so none lands between). CURCNTR is asked of
+// the driver -- pipe_off() wrote the register to 0.
 static int edp_light(struct edp_link *l) {
+    l->st.surf = intel_rd(DSPSURF(l->st.pipe));
+    l->st.curbase = intel_rd(CURBASE(l->st.pipe));
+    l->st.cur = intel_display_cursor_cntr(l->st.cur);
     int on = pipe_on(&l->st);
-    intel_udelay(50000);
+    scheduler_msleep(50);
     intel_wr(PCH_PP_CONTROL_R, pp_control() | PP_BLC_ENABLE);
     return on;
 }
 
+static int modeset_native(void);
+
 int intel_modeset_native(void) {
+    int held = seq_lock();
+    int r = modeset_native();
+    seq_unlock(held);
+    return r;
+}
+
+static int modeset_native(void) {
     struct edp_link l;
     if (!begin(&l.st, "native modeset")) return 0;
     const struct display_edid *e = display_edid();
@@ -502,13 +557,22 @@ int intel_modeset_native(void) {
 
 // THE SCREEN OFF AND BACK: the panel powered down through the halves
 // above, with the transcoder's timing untouched. The way back takes the
-// power-cycle delay and T1+T3 -- about half a second -- so it is for an
+// power-cycle delay and T1+T3 -- ~300 ms on the ASUS -- so it is for an
 // idle screen, not a blink. What scanned out while dark (a flip, the
 // cursor's image) is picked up from the registers, not the saved state.
 static struct edp_link g_dark;
 static int g_is_dark;
 
+static int panel_power(int on);
+
 int intel_modeset_panel_power(int on) {
+    int held = seq_lock();
+    int r = panel_power(on);
+    seq_unlock(held);
+    return r;
+}
+
+static int panel_power(int on) {
     if (on != g_is_dark) return 1;   // already there
     if (!on) {
         if (!begin(&g_dark.st, "panel off")) return 0;
@@ -516,8 +580,6 @@ int intel_modeset_panel_power(int on) {
         g_is_dark = 1;   // even if it stopped half way: the way back must run
         return edp_down(&g_dark);
     }
-    g_dark.st.surf = intel_rd(DSPSURF(g_dark.st.pipe));
-    g_dark.st.curbase = intel_rd(CURBASE(g_dark.st.pipe));
     int pp_on = 0;
     int trained = edp_up_link(&g_dark, &pp_on);
     int lit = edp_light(&g_dark);
@@ -533,7 +595,16 @@ int intel_modeset_panel_power(int on) {
 // enabled in pass-through by the firmware on this panel, so this is a
 // window change under a pipe cycle, and the eye sees a blink.
 
+static int modeset_fit(uint32_t w, uint32_t h, uint32_t x, uint32_t y, uint32_t ww, uint32_t wh);
+
 int intel_modeset_fit(uint32_t w, uint32_t h, uint32_t x, uint32_t y, uint32_t ww, uint32_t wh) {
+    int held = seq_lock();
+    int r = modeset_fit(w, h, x, y, ww, wh);
+    seq_unlock(held);
+    return r;
+}
+
+static int modeset_fit(uint32_t w, uint32_t h, uint32_t x, uint32_t y, uint32_t ww, uint32_t wh) {
     struct pipe_state st;
     if (!begin(&st, "fit")) return 0;
     int pipe = st.pipe;

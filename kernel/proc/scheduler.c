@@ -110,6 +110,8 @@
 #include "vga.h"
 #include "klog.h"
 #include "clocksource.h" // CPU time is measured, not counted -- bill_current()
+#include "barrier.h"     // cpu_relax()
+#include "panic.h"       // panic_owned_here() -- scheduler_msleep() never parks a panic
 #include "clockevent.h"  // clockevent_reprogram() on every switch, clockevent_in_idle()
 #include "random_hw.h"   // arch_rdtsc() -- off-CPU time, see context_load_globals()
 #include "debug_console.h"
@@ -2558,6 +2560,20 @@ int scheduler_block_kernel_until(const void *chan, int reason, uint64_t wake_at_
     procs[idx].parked_in_kernel = 0;
     irq_restore(irq);
     return 1;
+}
+
+void scheduler_msleep(uint32_t ms) {
+    static char chan;   // private: nothing wakes it early
+    uint64_t until = clocksource_now_ns() + (uint64_t)ms * 1000000ull;
+    // The busy wait is bounded by a count too: a PIT-backed clock does
+    // not advance with interrupts off (intel_udelay()'s ratio).
+    uint64_t spins = (uint64_t)ms * 4000000ull;
+    while (clocksource_now_ns() < until) {
+        if (!panic_owned_here() && scheduler_block_kernel_until(&chan, SCHED_WAIT_TIMER, until))
+            continue;
+        if (!spins--) return;
+        cpu_relax();
+    }
 }
 
 // One BLOCKED slot, made READY and answered -- the half of a wake that
