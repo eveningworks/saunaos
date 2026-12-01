@@ -3,6 +3,13 @@
 One entry per tool in `tools/dev/`: what it does, why it exists, and the traps it
 encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` finds a tool.
 
+- **`docsearch.py`** (`tools/t docs WORDS...`) -- is there already a doc
+  about it? Every word must appear in a HEADLINE: a heading, a roadmap
+  item or a convention's bold lead, across `docs/`, every CLAUDE.md and
+  `.claude/rules/`. Whole words rank above parts, titles above entries,
+  open work above done; `--body` falls back to prose lines, `--all`
+  lifts the 25-hit cap. The generated indexes are skipped -- they repeat
+  headlines already searched where they live.
 - **`acpi_dump.py`** — pulls an ACPI table out of a running guest (via
   `acpi --dump`) in RANGES and reassembles it, then checks the length the
   table declares and the ACPI checksum, which every table's bytes sum to

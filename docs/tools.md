@@ -582,6 +582,7 @@ Full entries: [`docs/tools/dev.md`](tools/dev.md).
 - `backup_repo.sh` -- Take a complete, restore-tested backup of the GitHub repository
 - `bisect_build.py` -- Which commit broke it? `git bisect run` in a SCRATCH WORKTREE, each
 - `code_identity.py` -- Do two builds contain the same code? The check after a source-tree move
+- `docsearch.py` -- is there already a doc about X? Searches every doc's headlines
 - `font_compare.py` -- small text from SaunaOS's rasterizer, beside a reference
 - `kdebug_bridge.py` -- Carry GDB to the kernel debugger's NETWORK transport
 - `loc.py` -- how big is this project, honestly

@@ -9,6 +9,7 @@ Read in order; stop when you have what you need.
 
 | To... | Read |
 |---|---|
+| find whether a doc already covers something | `tools/t docs <words>` -- every headline: headings, roadmap items, conventions |
 | understand what SaunaOS is | `../README.md`, [reference/features.md](reference/features.md), [architecture.md](architecture.md) |
 | build it and boot it | [guides/development-setup.md](guides/development-setup.md), [guides/building.md](guides/building.md), [reference/boot-flags.md](reference/boot-flags.md) |
 | prove a change works | [guides/testing.md](guides/testing.md), then [tools.md](tools.md) for the tool that answers your question |

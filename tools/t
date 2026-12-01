@@ -12,6 +12,7 @@
     tools/t list [PATTERN]        every tool: folder, name, what it is
     tools/t which NAME            a tool's path (`vm`, `vm.py`, `tools/vm.py` all work)
     tools/t lastfail [PATTERN]    when did this check last fail or pass (test_history.py)
+    tools/t docs WORDS...         is there already a doc about it? every headline (docsearch.py)
     tools/t NAME [ARGS...]        run any tool by name: `tools/t vm start`, `tools/t remote ...`
 
 Everything after the command is passed through untouched. Nothing here
@@ -130,6 +131,8 @@ def main(argv):
         return test(rest)
     if cmd == "lastfail":
         run(toolpath.tool("test_history.py"), rest)
+    if cmd == "docs":
+        run(toolpath.tool("docsearch.py"), rest)
     p = find(cmd)
     if not p:
         sys.exit(f"t: no command or tool called {cmd!r} -- `tools/t` lists the commands, "
