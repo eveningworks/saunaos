@@ -17,7 +17,7 @@ DIFFERENT files, each extended to its maximal run. So it finds
 copy-and-paste. It does NOT find the thing that usually matters more --
 the same idea written twice in different words, or one API read two
 different ways by its callers. The menubar sentinel that
-`docs/conventions/gui.md` now records was found by counting callers of
+`docs/conventions/INDEX.md` now records was found by counting callers of
 one function, not by this; treat a clean run as "no copy-paste", never
 as "no duplication".
 

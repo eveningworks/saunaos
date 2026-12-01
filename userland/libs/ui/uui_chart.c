@@ -686,7 +686,7 @@ frame:
         ugfx_draw_string_clipped(s, c->x + 4, c->y + 2, c->w - 8, c->label, ink, bg);
     if (c->value) {
         // MEASURED, never a character count times a width: the face is
-        // proportional (docs/conventions/gui.md).
+        // proportional (docs/conventions/INDEX.md).
         int vw = ugfx_text_width(c->value);
         int vx = c->x + c->w - 4 - vw;
         int floor_x = c->x + 4 + label_w + ugfx_char_advance('n');

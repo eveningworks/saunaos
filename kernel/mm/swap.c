@@ -15,7 +15,7 @@
 // A TRANSFER BUFFER IS NEVER ON THE STACK. The header buffer is
 // kmalloc'd because a block read is a DMA target on AHCI and virtio,
 // and a DMA write into a stack frame corrupts a saved register
-// somewhere else entirely (docs/conventions/kernel.md).
+// somewhere else entirely (docs/conventions/INDEX.md).
 #include "swap.h"
 #include "block.h"
 #include "heap.h"

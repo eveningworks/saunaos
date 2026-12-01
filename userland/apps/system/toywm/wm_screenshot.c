@@ -409,7 +409,7 @@ int wm_screenshot_capture(int from, int mode, unsigned flags,
     // The hidden window has to come BACK, and a bare redraw_pending is
     // not enough: it repaints everything only in a quiet frame, so
     // beside an animating client the render is clipped to that client's
-    // rect and the tool's window stays gone (docs/conventions/gui.md).
+    // rect and the tool's window stays gone (docs/conventions/INDEX.md).
     // Asked HERE, before any path below can return: the back buffer is
     // only read below, never redrawn, so asking early changes nothing
     // about the copy.

@@ -2200,7 +2200,7 @@ and would have been invisible on every other machine; the registry's
 sentence on a display without a scaler is the better answer to "why is
 this greyed out". The window maths is a pure function so it is KTESTed
 on every machine, and the arming order of the fitter's registers is the
-driver's trap, recorded in `docs/conventions/gui.md`.
+driver's trap, recorded in `docs/conventions/INDEX.md`.
 
 ## Motion is coalesced in the kernel queue, and a notification is never the event shed
 

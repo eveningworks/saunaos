@@ -1,9 +1,8 @@
-# GUI, Toykit and the desktop
+# GUI: the compositor and the window manager
 
-Toykit widgets, TWP/TWS, the compositor, the window manager and the
-cursor. `docs/gui-guidelines.md` is the separate, binding spec for how
-anything drawn should LOOK and BEHAVE; this file is how the machinery
-works and what breaks if you edit it the obvious way.
+Windows and their buffers, the window protocol, input routing, overlays, damage, the cursor and the display.
+
+`docs/gui-guidelines.md` is the separate, binding spec for how anything drawn should LOOK and BEHAVE; this file is how the machinery works and what breaks if you edit it the obvious way.
 
 These are the conventions indexed by headline in
 `docs/conventions/INDEX.md` but not carried in full there -- the index
@@ -19,147 +18,6 @@ INVARIANT (what must stay true) and the TRAP (what breaks if you edit
 this the obvious way), not from how much history it accumulated.
 
 ---
-
-- **MEASURE TEXT, NEVER MULTIPLY: `gfx_char_advance()` in the kernel,
-  `ugfx_char_advance()` in ring 3.** A face loaded from
-  `/usr/share/fonts` may be PROPORTIONAL, so `k_strlen(s) *
-  gfx_char_w()` is no longer a width -- it is the width of the widest
-  possible string of that length. Everything that measures or steps
-  through text is built on the advance:
-  `gfx_text_width()`/`gfx_text_fit_chars()` and their `ugfx` peers, and
-  the string-drawing functions. **The trap is that the wrong version
-  still LOOKS right on the default face**, because `dejavu-sans-mono`
-  is monospace and every advance equals the cell -- so a call site that
-  multiplies is invisible until somebody selects `liberation-sans`, at
-  which point its labels overlap. `tools/tests/sweep/font_test.py`'s one
-  load-bearing check exists for exactly this.
-
-  **THE FIVE CHOKEPOINTS, and `tools/checks/check_text_measure.py` FAILS THE
-  BUILD when something goes round them.** `ugfx_text_width()` for a
-  whole string, `ugfx_text_width_n()` for a prefix (a caret, a selection
-  edge), `ugfx_text_fit_chars()` for how much fits, and
-  `ugfx_text_index_at_x()` for the inverse -- which character a click
-  landed on. Reserving space for text that does not exist yet is the
-  fifth and is NOT a measurement: `ugfx_char_advance('0')` for a column
-  of digits, `('n')` for ordinary text. The check flags an arithmetic
-  use of the cell width whose other operand is a NAME rather than a
-  literal, because a variable paired with the cell is nearly always a
-  character count while a literal is a layout unit (`char_w / 2` of
-  padding is fine and always was). Waive with `text-measure-ok:
-  <reason>`; the legitimate reason is a monospace bracket.
-
-  **A SLICE IS MEASURED ON THE SLICE.** Kerning is counted between
-  adjacent characters, so the width of `str[start..i]` is not the
-  difference of two offsets into the whole string -- it includes a kern
-  pair the drawing of that slice never applies. `uui_textbox` measures
-  the exact `shown[]` buffer it draws, which is why its caret, its
-  selection and its hit test cannot drift apart.
-
-- **AND `UUI_COLOR_UNSET` IS A COLOUR UNTIL A WIDGET RESOLVES IT.** It
-  is `0xFF000000`, so a widget that passes `l->bg` straight to
-  `uui_state_bg()` draws opaque BLACK -- and not obviously: the hover
-  state of black is a dark grey bar that looks like a deliberate, if
-  ugly, choice. `uui_radio_list` and `uui_checkbox` both did this, and
-  it only surfaced when an app followed the convention below instead of
-  naming theme colours at build time the way System Settings does. If
-  you add a `bg`/`fg` pair to a widget, resolve it in `draw()`.
-
-- **A WIDGET RESOLVES ITS COLOURS WHEN IT DRAWS, NOT WHEN IT IS BUILT.**
-  `UUI_COLOR_UNSET` in an init means "ask the theme", and
-  `UUI_COLOR(v, UTHEME_ROLE)` at the draw is what asks. An init that
-  copied `UTHEME_*` into the widget would freeze whatever palette was
-  live at construction -- and every app builds its widgets once, at
-  open -- so a theme change would reach only widgets created afterwards.
-  GTK and Qt both resolve a style at paint for the same reason. An app
-  that sets a colour explicitly still wins, because any other value is
-  not the sentinel.
-
-- **AN APP NAMES A ROLE WITH `UUI_ROLE(field)`, NEVER A `UTHEME_*`
-  COPY -- AND `UTHEME_WHITE` IS NOT WHITE.** `list.sel_bg =
-  UUI_ROLE(accent)` (and `uui_button_init(..., UUI_ROLE(control_bg),
-  UUI_ROLE(text), ...)`) follows a theme switch; `= UTHEME_ACCENT` copies
-  today's value and keeps it. A field that can hold a role must reach
-  ugfx through `UUI_COLOR()`, or the tag draws as a wrong colour. A
-  hint's grey is `label.dim = 1`, never `fg = uui_state_bg(UTHEME_TEXT,
-  ...)`, which freezes it. `UTHEME_WHITE` is the FIELD role -- near-black
-  in Dark -- so anything that means literal white (text on a dark pill
-  over a picture, a print's border on the wallpaper, a pointer) is
-  `ugfx_rgb(255, 255, 255)`, and ink on the accent is
-  `UTHEME_ACCENT_TEXT`.
-
-  **THE PALETTE HAS THREE GREYS AND THEY ARE NOT INTERCHANGEABLE.**
-  `border` frames a window or a menu and is nearly black; `outline`
-  edges something you can click (a field, a scrollbar thumb); and
-  `separator` is a decorative rule (a table's grid lines). Drawing one
-  with another's colour is immediately wrong, and Qt separates them too
-  (WindowText against Mid/Dark). `selection_bg` is likewise not
-  `accent`: a selected row here is a pale wash under ordinary dark text,
-  while `accent` is the saturated colour a focus ring uses, and a dark
-  mode has to move them independently.
-
-- **`utext` IS A FIXED GRID, AND ITS CALLERS OWE IT A MONOSPACE FACE.**
-  It places every glyph at `col * ugfx_char_w()` and hit-tests by
-  dividing, which is a measurement only in a monospace face. Notepad's
-  `doc_font()` and `uui_textview.c`'s `grid_font()` are the two brackets
-  that pay that debt; `uui_textview` had no bracket at all until
-  2026-09-14, so it drew the proportional session face at cell pitch --
-  ragged text with a caret nowhere near the click. **And every early
-  return inside such a bracket leaks the face**, leaving the whole
-  process measuring in it.
-
-  Two related facts. `gfx_draw_char()` still paints the WHOLE cell,
-  background included, because the console depends on it (a character
-  replacing a wider one must leave nothing behind); string drawing
-  paints only the advance. And the CONSOLE stays fixed-cell on purpose
-  -- a terminal is monospace by definition -- so a proportional face
-  gets a cell as wide as its widest advance there.
-
-- **A CRT EFFECT IS RUN BY THE APP OVER ITS OWN PIXELS, AND A CURVE
-  MOVES WHAT IS UNDER THE POINTER.** `ucrt_apply()` goes last in the
-  app's paint, over the rect it drew, with anything that must stay crisp
-  (a scrollbar, a find bar, a menu) drawn after it. Under a curve the
-  cell under the pointer is where the GLASS shows it: every pointer
-  path of that rect goes through `ucrt_source_point()` (the Terminal's
-  is `point_at()`), and the content keeps `ucrt_margin()` from the edge
-  or the corners are cut. Flicker and noise make the window repaint
-  every frame, so they are never on by default -- the caret-blink rule.
-
-- **A SHARED GEOMETRY HELPER MEASURES IN WHATEVER FACE THE CALLER
-  CURRENTLY HAS SELECTED, AND `ugfx_set_font()` IS PER PROCESS.** Font
-  selection is a process-wide register, not an argument, so
-  `uui_scrollbar_natural_size()` and every other toolkit measurement
-  answers a different number depending on WHO IS ASKING and WHEN. An app
-  that switches faces mid-frame -- Terminal and Notepad both do, to draw
-  a document in the monospace family while their chrome stays in the
-  interface one -- must call each helper from INSIDE the same bracket
-  every time, or the two call sites disagree.
-
-  The failure is silent and asymmetric: a scrollbar DRAWN in one face and
-  HIT-TESTED in the other is a thumb that tracks the pointer at the wrong
-  rate (measured: 52px of travel per 60px dragged), and a chrome height
-  computed both ways clips a row. Neither looks like a font bug. The fix
-  is to pin the face inside the helper's own wrapper --
-
-  ```c
-  static int bar_w(void) {
-      const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_REGULAR));
-      int w = 0, h = 0;
-      uui_scrollbar_natural_size(&w, &h);
-      ugfx_set_font(was);
-      return w;
-  }
-  ```
-
-  -- so there is one answer rather than one per call site. A single-face
-  app never sees this, which is why it survived until the interface
-  became proportional.
-
-  **AND EVERY EARLY RETURN INSIDE A BRACKET LEAKS THE FACE**, leaving the
-  whole process measuring in the document's font until something else
-  sets it -- a handler's `if (!buttons) return;` is enough. Put the
-  acquire BELOW the exits that measure nothing, and restore on the ones
-  that remain; six of these were in the first version of Notepad's and
-  Terminal's brackets.
 
 - **A TITLE-BAR BUTTON IS A DISC, AND EVERY GLYPH CENTRES ON THE SAME
   PIXEL AS IT.** Adwaita's shape, chosen because a circle has no corners
@@ -184,49 +42,6 @@ this the obvious way), not from how much history it accumulated.
     leaves a 2px hole and stops reading as an outline; Adwaita, Plasma
     and Segoe MDL2 are all 1px here.
 
-- **AN ICON COLUMN IN A SIDEBAR IS PER SIDEBAR, NOT PER ROW.**
-  `uui_sidebar` reserves one gutter for every row when ANY heading has
-  an icon. Indenting only the rows that have one pushed the headings
-  right while their children stayed put, so the headings ended up
-  further right than the rows beneath them and the hierarchy read
-  backwards. An icon that only some rows carry cannot also be what sets
-  their indent. **And the gutter counts towards natural_size** -- it is
-  added to every row's text origin, so leaving it out asks for exactly
-  that much too little and clips the longest label.
-- **THE ICON CACHE IS THE TOOLKIT'S NOW, NOT THE WM'S, AND A SIDEBAR
-  HEADING CAN CARRY AN ICON.** `icon_get()` moved from `userland/apps/system/toywm/` to
-  `userland/libs/media/icon_cache.h` when `uui_sidebar` needed it -- a library
-  that logs through one app's helper is a library only that app can
-  link, so its `wm_logf()` became `ulogf()` and it dropped out of
-  toywm's own list of parts into the toolkit libraries. Three things:
-  - **AN ICON IS A NAME, NOT A PATH**, as everywhere else here:
-    `uui_sidebar_row.icon` is `"cat-input"` and resolves under
-    `/usr/share/icons`. A missing file means no icon and a plain row,
-    never an error -- which is what keeps it optional in fact.
-  - **HEADINGS ONLY.** A category is stable and there are a handful;
-    the rows under it come and go with what is registered, and an icon
-    per setting is twenty pieces of art whose generic answers read worse
-    than none. An icon on an ITEM is ignored rather than refused.
-  - **THE SIZE IS FONT-DERIVED** (`ugfx_char_h()`), and both the drawing
-    and the measuring ask the same helper for the indent -- a label
-    measured at one indent and drawn at another is the bug that shape
-    invites.
-- **A NEW OR REDESIGNED APP FOLLOWS THE APP DESIGN LANGUAGE** at the top
-  of `docs/gui-guidelines.md`: neutral grey chrome, a command bar coloured by
-  action role, the content as the hero, soft accent selection, rounded
-  shapes, colour by meaning, a full screen with floating controls. The
-  Image Viewer is the reference; mock a redesign up before coding it.
-- **A SEVERITY IS `utheme_severity()` AND A SHAPE, NEVER A HAND-PICKED
-  RED.** Error and warning are theme roles of their own, apart from the
-  action roles, and every place one is drawn adds a shape that differs
-  too (`uui_loglist`'s cross-in-a-disc and bar-in-a-triangle), so colour
-  is never the only signal. A log or a list of results reaches for
-  `ui/uui_loglist.h` over `base/ulogset.h` before drawing its own rows --
-  and `uui_table` is NOT a merge: its stable insertion sort is
-  quadratic, right for a few hundred rows and wrong for a long log --
-  the Log Viewer sorts its own lines (when the table also stopped
-  sorting at 256 rows, a long log's program lines came out of time
-  order).
 - **A HELD BUTTON FREEZES THE HOVERED WINDOW: no leave, no enter, until
   the release** (`wm_update_content_hover()`). Wayland's implicit grab.
   A leave reaches a client as a move to (-1,-1) with NO button held,
@@ -236,6 +51,7 @@ this the obvious way), not from how much history it accumulated.
   drags, which the router grabs, still worked. A test of a drag must
   park the pointer outside what it compares: the cursor sprite alone
   makes two frames differ.
+
 - **A WINDOW HAS THREE BUFFERS, AND A CLIENT DRAWS ONLY INTO ONE THE
   COMPOSITOR HAS RELEASED** (`WIN_EV_BUF_RELEASE`). A present names the
   new front; the compositor reads it on its OWN cadence -- the taskbar
@@ -282,303 +98,6 @@ this the obvious way), not from how much history it accumulated.
     machine gets. `winshare`'s "a present flips the buffer" KTEST writes
     a marker into the back buffer and asserts the compositor's front
     view cannot see it until the present.
-- **THE LAYOUT LOG IS OFF UNLESS A TEST TURNS IT ON, AND DEDUPED WHEN IT
-  IS.** Every Toykit app reports its widget geometry so a test can drive
-  it by asking rather than by guessing pixels
-  (`uapp_log_layout()`/`uapp_log_layout_line()`/`uapp_logf_layout()`),
-  and it used to write that report EVERY FRAME, unconditionally, to the
-  kernel log. Nine apps, twenty-odd lines a frame. `dmesg` on a machine
-  with a window open was mostly one app repeating itself, and `dmesg -w`
-  was a FEEDBACK LOOP -- printing a line moved the Terminal's caret,
-  which redrew, which logged the new caret, which printed a line. Four
-  things:
-  - **`desktop.layout_log` gates it**, off by default, the same call
-    `kernel.kbdtap` makes: the cost of recording is trivial, and the
-    default is about what the machine SHOWS.
-  - **READ ONCE, at first use.** A test sets it before launching what it
-    means to watch, which `enter_gui()` does for every tool at once --
-    re-reading per frame would put a syscall on the draw path to answer
-    a question that does not change during a run.
-  - **THE DEDUPE IS PER FRAME, NOT PER LINE.** An app emits several
-    lines a frame and each differs from the one before it, so line-wise
-    comparison would never match; what repeats is the whole BLOCK, which
-    is what an idle window produces over and over. The toolkit collects
-    the block during the draw and flushes it before `present()`, because
-    only the toolkit knows when a frame has ended.
-  - **AN ACTION IS NOT A LAYOUT LINE.** Notepad's `emit()` and uidemo's
-    `logline()` serve both; only the layout callers were moved behind
-    the gate. An action is an event a test waits for exactly once and
-    must never be suppressed.
-- **THE TERMINAL SCROLLS BY WHEEL AS WELL AS BY KEY, AND BOTH MOVE THE
-  SAME STATE.** `on_wheel` adjusts the one `g_sb_view` Page Up/Down
-  already moved, three lines per notch, clamped at both ends -- a
-  terminal that scrolled differently by wheel than by key would be two
-  notions of where the reader is. `uapp_desc.on_wheel` and
-  `WIN_EV_WHEEL` already existed; the app simply never implemented the
-  slot, which is CLAUDE.md's "a slot that is PRESENT and read by nobody"
-  from the other direction -- here the toolkit offered it and the app
-  declined.
-- **`font glyph <char>` SHOWS WHAT WILL ACTUALLY BE DRAWN, AND IT READS
-  BOTH SIDES.** `/bin/font` prints one glyph's coverage map, its line
-  box and whether it has any ink -- from ring 0 (`QUERY_FONTGLYPH`) and
-  from a client's own mapping of the atlas (`WIN_REQ_FONT`), and
-  compares them with an FNV-1a hash over the coverage bytes. Five things
-  to know:
-  - **`ink NONE` is the point.** A glyph that rasterised to nothing is
-    pixel-identical to a space, to a character the font does not carry,
-    and to a font that failed to load; telling those apart had no answer
-    anywhere, and the ambiguity cost a hunt (`docs/roadmap/bugs.md`'s
-    session-font cell that read as blank while 101/101 glyphs had been
-    built). **`peak` is the harder half** -- a glyph can have ink and
-    still be far too faint to read, which no yes/no flag expresses.
-  - **THE TWO VIEWS ARE DIFFERENT MEMORY, and the disagreement is the
-    diagnosis.** The hash is what makes that answerable without shipping
-    a bitmap across; "these two are identical" is not a question to
-    answer by eye.
-  - **THE PICTURES ARE DIFFERENT DEPTHS ON PURPOSE.** Client: 8-bit
-    coverage as a grayscale ramp, because how dark the ink is belongs to
-    whoever draws it and a collapsed anti-alias is present, non-blank
-    and unreadable. Kernel: a 1-bit ink map, because where the ink is
-    belongs to ring 0 -- and a query record is capped at 256 bytes
-    (`api/query.h`), which no cell's coverage bytes fit in.
-  - **THE CLIENT HALF NEEDS A COMPOSITOR** (`win_server_request()`
-    refuses everything with no role holder and no ring-0 presentation
-    layer) and a SCHEDULED process -- so with no compositor running (a `text`
-    boot) only the kernel view is reachable. It
-    says which refusal it hit rather than blaming the desktop.
-  - **A CODEPOINT IS ACCEPTED AS WELL AS A CHARACTER** (`0x20`, `U+0020`,
-    `32`), and that is not a convenience: a space cannot be passed as an
-    argument through any shell here, and a space is exactly what you
-    compare a suspected-blank glyph against.
-- **AN ATLAS IS THE 191 BAKED SLOTS, AND RING 3 DRAWS THE REST FROM A
-  GLYPH CACHE.** The boundary that surprises people who have just seen a
-  real TTF load. An atlas rasterizes exactly the set `tools/gen/genttf.py`
-  bakes -- ASCII 32-126 plus Latin-1 0xA0-0xFF (`font_ttf.h`'s
-  `FONT_TTF_GLYPH_COUNT`) -- so a face's other ~3,000 glyphs are not in
-  it, and the kernel console draws anything outside the set as `?`. That
-  set is deliberate: it is what makes an atlas a DROP-IN for a baked
-  variant everywhere from `gfx_draw_char()` to a client's own glyph
-  indexing. **Do not "fix" it by widening the atlas alone**: the slot
-  order is ABI, shared through `WIN_REQ_FONT`, so a client built against
-  the old count indexes into the wrong glyph rather than failing. In ring
-  3 a character past U+00FF is drawn by `ui/ugfx_glyph.c`'s per-process
-  cache (the font's `.ttf`, then the fallback list's faces, then a box) -- that is
-  the way past the ceiling, not a bigger atlas.
-
-  (A ring-3 PRIVATE font has the same 191 slots -- `PRIV_SLOTS` in
-  `ugfx.c` -- and records its file, so characters past them take the
-  cache path too.)
-
-- **A STEP IS A GRAPHEME CLUSTER, AND A CLUSTER IS ONE VALUE:
-  `ugfx_text_decode()` returns a code point (TAGGED `UGFX_CP_EMOJI`/
-  `UGFX_CP_TEXT` by a selector, COMPOSED when "e" U+0301 has a precomposed
-  form) or a `UGFX_CP_CLUSTER` token; a grid that keeps cells makes one
-  with `ugfx_cluster_token()`.** The clusters are UAX #29's
-  (`api/kgrapheme.h`, compiled into the kernel and libbase), so a letter
-  with its accents, ❤️, a ZWJ family, a flag and a skin-toned hand are each
-  one character to measure, draw, hit-test, step over and select -- in
-  `ugfx_text_prev()`/`_next()`, `uui_edit`, `utext`, `uvterm` and the shared
-  line editor (`klineedit.c`, whose `klineedit_cases.h` asserts it in both
-  rings). Two deliberate gaps: `\r\n` stays two characters (GB3 is not
-  applied) and an Indic conjunct is two (no GB9c). **A token's VALUE is past
-  U+10FFFF**, so a loop that masks `UGFX_CP_VALUE` and compares with `'\n'`
-  or a letter never mistakes a cluster for one; ask `ugfx_cluster_cps()`
-  for its code points. Every loop that measures AND draws through
-  `ugfx_text_decode()` agrees by construction; one that decodes with
-  `uutf8_decode()` and calls `ugfx_cp_advance()` on a bare value draws a
-  family as three people and nothing fails. **Backspace is not the reverse
-  of a step** (`ugfx_text_backspace()`, `kgrapheme_backspace()`, Pango's
-  rule): an emoji cluster goes whole, any other loses its last code point,
-  so a decomposed accent goes and its letter stays. **A fixed grid gives a
-  cluster `uwcwidth_cluster()`'s cells** -- an emoji sequence two, a
-  letter's marks none -- and the terminal and the line editor's columns
-  both count with it, so the caret the shell puts lands where the
-  terminal drew -- in the GUI Terminal, which says so with
-  `TERM_PROGRAM` (`base/uline.h`); on a kernel virtual terminal, which
-  draws each code point in its own cell, the painter counts code points. **With `utext`'s `show_ws` a character that draws nothing
-  TAKES ITS LABEL'S CELLS** ("ZWSP", "ESC", base/uunicode.h's
-  `uunicode_abbrev()`), and a selector folded into the character before
-  it adds its own ("VS16") -- `cells_at()` counts them, so the caret, a
-  click and a wrap agree with what is drawn. The wrap index is keyed on
-  `show_ws` and the tab width as well as the text, the width and the wrap
-  mode, since each changes how many cells a character takes. The
-  terminal joins a character that extends the one before it into that
-  cell (`uvterm.c`'s `join_prev()`), as VTE and kitty do.
-
-- **A WIDGET THAT DRAWS A TEXT CARET SAYS WHERE WITH `uui_caret_at()`,
-  EVERY FRAME, WHATEVER THE BLINK.** uapp brackets each window's paint
-  (`uui_caret_frame_begin()`/`_end()`) and sends the compositor the rect
-  when a frame moves it (`WIN_REQ_CARET_RECT`, text-input-v3's
-  `set_cursor_rectangle`); the emoji picker opens under it. `uui_textbox`
-  and `utext` do it. A caret drawn only in the blink's ON phase, or a new
-  editor that skips the call, reports "no caret" on alternate frames or
-  always, and the picker opens in the middle of the window -- nothing
-  fails. The rect is in the coordinates of the surface drawn on, so a
-  caret drawn into a separate popup surface is not the window's.
-
-- **`:name:` COMPLETION IS EVERY ROUTED `uui_textbox`'s; A FIELD WHOSE
-  TEXT IS A PATH, A COMMAND OR CODE SETS `no_complete`.** It lives in
-  `ui/uui_emojicomplete.h` and is off in a masked field. It opens only
-  for a field the router's overlay pass has drawn (`draw_overlay`), so a
-  field an app paints by hand, or a composite's inner field, never
-  completes -- and never has Enter or Tab taken by a list nobody can see.
-
-- **A GLYPH CELL IS SIZED FROM `ttf_glyph_extent()`, NEVER FROM THE
-  FONT'S ASCENT ALONE.** `ttf_render_glyph()` hints by default
-  (`media/ttf_hint.c`), and rounding the x-height up lifts the capitals
-  with it, so a Latin-1 capital's accent reaches past the font's own
-  ascent at many sizes -- by two rows at some. A cell whose top row is
-  the ascent silently loses the accent's top: nothing fails, the ring of
-  an Å is just gone. fontd's atlas (`font_atlas_plan()`) and
-  `ugfx_font_load()` grow the cell to the hinted ink of every slot; a new
-  caller that rasterizes into its own fixed cell does the same, or draws
-  unhinted (`ttf_set_hinting(f, 0)`) and says why.
-  `tools/hostchecks/ttf_hint_hostcheck.py` holds the extent to the ink.
-
-- **A FONT IS A HANDLE IN RING 3 AND A CONTEXT FLAG IN RING 0.** Ring 3
-  passes `const struct ugfx_font *`, and `ugfx_set_font()` returns the
-  previous one so save/restore is the shortest correct thing to write;
-  `uui_label` has a `font` field. Ring 0 has `gfx_set_bold()`, which
-  also returns the previous value. The asymmetry is deliberate -- ring
-  0's callers are a console and a handful of drawing sites, while a
-  widget tree is precisely where an unrestored global goes wrong, so the
-  toolkit never got a `ugfx_set_bold()`.
-
-  **A widget's font must be selected for MEASUREMENT as well as for
-  drawing.** `natural_size()` is asked by the layout, long before and
-  far away from any paint, so a bold label whose font is selected only
-  at paint time is measured in regular and laid out too narrow -- text
-  drawn into a box sized for a different font. That is why the font
-  lives on the widget rather than being something an app sets around its
-  draw call, and why `uui_label` wraps BOTH halves in a push/restore.
-
-- **THERE ARE TWO FONT TIERS, AND THE SHARED ONE CANNOT GROW TO COVER
-  THE OTHER.** `ugfx_font_session(weight)` is the desktop's face, mapped
-  by the server, free, shared, and it changes under a running app -- one
-  face, two weights, one size, and nothing else. Anything else is the
-  app's own: `ugfx_font_load()` rasterizes a `.ttf` into memory the app
-  owns, with the same `ttf.c` the kernel uses, at any size or face, and
-  follows no setting.
-
-  **The two tiers size their cell differently on purpose.** The session
-  font's cell is squeezed (`ascent*0.89 + descent*0.60`, `genttf.py`'s
-  formula) because it IS the layout grid and a looser one makes the whole
-  UI taller; it clips descenders slightly, as every fixed-cell terminal
-  font does. A private font is not a grid, so it uses the FULL ascent and
-  descent -- copying the squeeze there just clips a 'g' for no benefit,
-  which is what it did until somebody looked at a 24px heading.
-
-  **Do not "fix" this by teaching `WIN_REQ_FONT` to serve arbitrary
-  combinations.** An atlas is NEVER FREED -- clients hold the mappings
-  and nothing can ask them to let go -- so that change is really "an
-  unbounded product of faces, weights and sizes in a never-evicted ring-0
-  cache". See `docs/decisions.md`.
-
-- **THERE ARE TWO FONT FAMILIES: A PROPORTIONAL ONE FOR THE INTERFACE
-  AND A FIXED-CELL ONE FOR TERMINALS AND CODE.**
-  `system.font.face` and `system.font.mono`, both a face name, both
-  rasterized by `/bin/fontd` at the one shared `system.font.size`. GNOME
-  keeps `font-name` beside `monospace-font-name` and Windows pairs its
-  UI font with Consolas, for the same reason: no face is good at both
-  jobs, and a grid of cells drawn in a proportional face does not line
-  up.
-
-  **A WIDGET SAYS NOTHING AND GETS THE UI FAMILY.**
-  `ugfx_font_session(weight)` IS the UI family -- which is why adding
-  the second one changed no existing call site -- and
-  `ugfx_font_mono(weight)` is the other. Ask for mono only where a
-  fixed cell is part of the MEANING: a terminal grid, a hex dump, a
-  code view. Naming the unusual case is what makes a terminal silently
-  drawing proportional text a visible mistake rather than an inherited
-  default.
-
-  **THE SLOT IS `family * weights + weight`, ENCODED INTO THE OLD
-  NAME.** `font.0`/`font.1` still mean exactly what they meant -- the UI
-  family's two weights -- and mono was added at `font.2`/`font.3`, so
-  the ABI grew by addition and no client had to move.
-  `FONT_SHM_SLOT()` (`abi/font_shm.h`) and `UGFX_FONT_SLOT()`
-  (`ui/ugfx.h`) are the two sides of that arithmetic and must agree.
-  The `family` field was APPENDED to `struct font_shm` for the same
-  reason: every table in it is reached through an explicit offset, so a
-  reader that predates the field computes the same addresses and simply
-  never looks.
-
-  **THE KERNEL FALLBACK HAS NO FAMILIES AND DOES NOT NEED ANY.** Its
-  baked tables are monospace, so a mono slot falling back to them is
-  right and a UI slot falling back to them is what every client did
-  before this existed. Only the WEIGHT crosses that seam.
-
-  **NOTHING REFUSES A PROPORTIONAL FACE IN THE MONO SLOT** -- whether
-  every advance is equal is knowable only once the face is rasterized,
-  which happens in fontd -- but fontd says so in its log and the
-  published header carries a `monospace` flag for a client that wants
-  to check.
-
-- **BOLD IS A WEIGHT OF A FAMILY, AND A FAMILY IS A FILENAME RULE.**
-  `<name>.ttf` plus an optional `<name>-bold.ttf` is ONE face, listed
-  once, with both weights loaded and both mapped
-  (`win_font_vaddr(weight)`). A family with no bold file still HAS a
-  bold: the regular outlines are smeared (`ttf_embolden`) and every
-  advance grows to match, which is what GDI does. `vera-mono` ships
-  without a bold companion on purpose, so that path is exercised on
-  every image rather than merely written.
-
-  **Bold is not reliably WIDER, so do not test it that way.** On a
-  monospace face a designed bold has exactly the regular advances, so a
-  width probe reports a perfectly working bold as a fallback. What is
-  true of every bold is more INK in the same letter -- `fontdemo.c`'s
-  `glyph_ink()` reads it out of the atlas the client already has mapped.
-
-- **KERNING IS APPLIED BY EVERY TEXT PATH, AND MEASURING MUST MATCH
-  DRAWING.** `gfx_kern()`/`ugfx_kern()` give the pair adjustment, and
-  every width, fit-count and draw loop in both rings applies it. A path
-  that draws kerned and measures unkerned cuts a clipped string at a
-  different character from the one it draws -- which is why the clipped
-  ring-3 draw applies the kern ITSELF rather than leaving it to the
-  one-character `ugfx_draw_string()` calls it makes (a run of one
-  character has no preceding character, so its own loop always computes
-  0).
-
-  Only the legacy format-0 `kern` table is read; a GPOS-only face
-  renders unkerned, on purpose (doing it properly is a shaping engine).
-  `liberation-sans` and `liberation-serif` are the shipped faces that
-  kern, so **a kerning check on the default monospace face passes
-  vacuously** -- switch faces first.
-
-  **The overlap trap, and it exists only in ring 0.** A glyph cell there
-  is OPAQUE, so a negative kern makes the new cell's leading columns
-  erase the tail of the letter just drawn ("To" lost the tip of the T's
-  crossbar). `draw_glyph_kerned()` blends exactly those columns instead.
-  Ring 3 needs none of it -- `ugfx_draw_char()` already skips
-  fully-background pixels.
-
-- **THE FONT CAN CHANGE UNDER A RUNNING CLIENT, AND `WIN_EV_FONT` IS
-  HOW IT FINDS OUT.** A client maps the font once, at
-  `ugfx_font_init()`, and caches the cell size; a face or size change
-  makes every one of those numbers stale. The server broadcasts
-  `WIN_EV_FONT` to every window AND to the compositor, and `uapp`
-  handles it for an app that has never heard of fonts (re-map, re-run
-  the layout, repaint) exactly as it handles `WIN_EV_RESIZE`. **The
-  trap, which cost a debugging cycle: the compositor owns no window**,
-  so a broadcast that only walks the window table reaches every client
-  and misses the process that draws the chrome, the taskbar and the
-  icons -- and the symptom is indistinguishable from the event never
-  being delivered at all. `tell_compositor()` is a separate call, on
-  purpose.
-
-- **A FONT FACE IS NAMED BY ITS FILENAME, AND `builtin` IS NOT A
-  FACE.** `/usr/share/fonts/dejavu-sans-mono.ttf` is the face
-  `dejavu-sans-mono`, the same convention cursor themes use for
-  directories, so listing what is available is a directory listing and
-  nothing parses a font's internal `name` table. `builtin` names the
-  ABSENCE of a face -- the glyphs `tools/gen/genttf.py` baked into the
-  kernel image -- so "go back to the built-in font" is a value the
-  setting can hold and round-trip rather than a missing key. **The
-  baked font is the guaranteed fallback and is not optional**: it is
-  what draws before the filesystem is mounted, on the panic path, and
-  whenever a face is missing or malformed. A console that could not
-  draw text until a disk font loaded could not report why the disk font
-  did not load.
 
 - **THE SCREEN BOUNDS A WINDOW'S BUFFER; `WIN_CLIENT_MAX_W/H` IS ONLY
   THE CEILING, AND IT TRACKS THE DISPLAY'S.** `ui/uapp.c`'s
@@ -598,6 +117,7 @@ this the obvious way), not from how much history it accumulated.
   `tools/tests/sweep/hires_test.py` is the check, and it needs an ISO built with
   `KCMDLINE="video=..."` because at the default mode every assertion in
   it passes vacuously.
+
 - **A WINDOW HAS ROUNDED CORNERS UNLESS IT IS MAXIMIZED, AND THE CORNER
   IS BLENDED OVER WHAT IS REALLY BENEATH.** `wm_render.c` saves the
   pixels under each corner before a window paints and blends them back
@@ -620,6 +140,7 @@ this the obvious way), not from how much history it accumulated.
   than its index, which `bring_to_front()` moves, and uses the desktop
   icons' threshold. Both route through `wm_toggle_maximize()`, so a
   fixed-size window refuses all three the same way.
+
 - **"MAXIMIZED" STOPS AT THE TASKBAR AND KEEPS THE TITLE BAR; FULLSCREEN
   IS A FLAG BESIDE THE STATE, AND `window_has_chrome()` IS THE ONE PLACE
   IT MEANS "NO CHROME".** `wm_toggle_maximize()` and
@@ -639,6 +160,7 @@ this the obvious way), not from how much history it accumulated.
   for a resizable window, and **Alt+Space reaches that menu in fullscreen**, which has
   no title bar and hides the taskbar. Never persisted (`wm_geometry_save()` stores the saved rect).
   See `docs/design/scanout-design.md`.
+
 - **A FULLSCREEN CLIENT MAY BE LEASED THE DISPLAY'S OWN SCANOUTS, AND
   WHILE IT HOLDS THEM THE COMPOSITOR DRAWS NOTHING.**
   `WIN_REQ_FB_LEASE` (`kernel/proc/win_surface.c`) maps the grant's
@@ -662,184 +184,6 @@ this the obvious way), not from how much history it accumulated.
   it is freed (`win_surface_space_gone()` in `release_process_state()`),
   so the deferred unmap never writes freed tables.
 
-- **`apps/ui/` IS GONE, and the GUI toolkit is `userland/libs/ui/`.** The
-  last thing in it was `ui_scrollback.{c,h}`, which survived only
-  because the kernel's own `edit` drew with it; `edit` is `/bin/edit`
-  now, over the same `utext` model Notepad uses, so **the kernel image
-  contains no widget code at all.** A new widget goes in
-  `userland/libs/ui/`. There is no longer any such thing as a kernel-side
-  one. `apps/theme.h` is gone too: it named
-  colours for those widgets and outlived every one of them, and the
-  file it was said to still serve used no `THEME_*` name at all. **The
-  palette is `userland/libs/ui/utheme.c`, and it is the only one.**
-  Three rules the deleted widgets taught still apply to their ring-3
-  twins: draw a popup LAST (drawing is immediate-mode, so z-order is
-  call order); **route keys through the focus ring, never by trying each
-  widget in turn** -- the first one tried swallows every key it
-  recognises, which left a listbox next to a dropdown unreachable from
-  the keyboard; and **a widget's BEHAVIOUR belongs to it, not to the
-  app**. See `docs/gui-guidelines.md`'s "Behaviour belongs to the
-  component" for the escape hatch.
-- **Ring-3 GUI apps are written against Toykit's `uapp`, and a new one
-  is a directory in `userland/apps/<class>/` with a `component.mk` and
-  NO Makefile edit.** Describe
-  the app in a `struct uapp_desc` -- title, a `uui_layout`, callbacks --
-  and `uapp_run()` owns the TWP handshake and the event loop
-  (`userland/libs/ui/uapp.h`). Every callback is optional with a library
-  default, which is what lets TWS gain a feature without apps being
-  edited. Do not hand-roll a window handshake or an event loop in a new
-  client. Layout (`uui_layout.h`) means an app writes no coordinates:
-  declare a column/row/grid, and the window sizes itself from the
-  content. Resize, focus and wheel all arrive for free.
-  `docs/design/uapp-design.md` is the full design.
-- **TERMINAL IS A TERMINAL EMULATOR, NOT A SHELL WITH A WINDOW.**
-
-  It opens a pty (`SYS_OPENPTY`), spawns `/bin/tosh` on the slave, writes
-  keystrokes into the master and paints what comes out. The shell in a
-  Terminal window is a REAL PROCESS -- a pid, visible in `ps`, killable,
-  reaped when the window closes.
-
-  It used to link `tosh` as a LIBRARY and call `tosh_run_line()` from its
-  key handler. That is why `Ctrl-C` did nothing here for so long: a
-  window had no console, no foreground group and no terminal to have
-  them on. It works now for the SAME REASON it works on the physical
-  keyboard -- the key becomes the byte `0x03`, goes to a pty master, and
-  `kernel/tty/ldisc.c` recognises it as INTR. Disabling that one function
-  reddens the checks in `uterm_test.py` AND in `ctrlc_test.py`, which is
-  how "one implementation" is known rather than claimed.
-
-  Three things follow. **The window sends KEYS AS BYTES and decides
-  nothing** -- the shell has the line editor, so a Terminal that
-  interpreted Ctrl-A would be the second implementation `klineedit.c`
-  exists to prevent. **Its screen is a GRID of cells, not a character
-  stream**, which is what lets a full-screen program address it --
-  `/bin/edit` runs in a window because of this, and scrollback is made
-  of rows that scrolled off rather than of a stream. And **it drains its
-  child on a 30ms tick, because there is no `poll()`** --
-  `SYS_SET_NONBLOCK` is what makes that possible without freezing the
-  window, and the real answer is on the roadmap.
-
-- **AN APP'S OWN PREFERENCES ARE THE APP'S, NOT THE SETTINGS REGISTRY'S
-  -- `~/.config/terminal.conf` IS THE FIRST.**
-
-  Everything with a knob in this system registers a setting and gets a
-  row in System Settings for free (`api/setting.h`), and that stays
-  right for what the SYSTEM owns: the font, the wallpaper, the shell.
-  A terminal's palette is not one of those. Konsole, GNOME Terminal and
-  Windows Terminal all keep theirs in the application, because somebody
-  changing a scheme is changing that window and not the desktop --
-  and `setting_register()` is the KERNEL's, so following the registry
-  here would put a ring-3 app's appearance in ring 0.
-
-  The file is `etc_config`'s format through `base/uconf.h`, so `edit
-  ~/.config/terminal.conf` and `config` read it like any other and there is
-  no second parser. `userland/apps/apps/terminal/` holds it: the emulator is one
-  translation unit, the configuration and the dialog are two more, linked
-  in because every `.c` in a program's directory is (`component.mk`).
-
-  Four things to know.
-
-  **A COLOUR SCHEME IS A DATA FILE, NOT SIXTEEN CONTROLS.**
-  `/usr/share/terminal/<name>.scheme`, picked by name -- Konsole's
-  `.colorscheme`, GNOME Terminal's built-in schemes and Windows
-  Terminal's named JSON schemes are all this shape, and none of them
-  offers a grid of sixteen colour pickers as the primary UI. There is no
-  colour widget here anyway.
-
-  **THE FILE IS IN ANSI ORDER AND A CELL HOLDS A VGA INDEX.** `Color0`
-  is black, `Color1` is RED; `enum vga_color` has blue at 1 and red at
-  4. `term_scheme_load()` permutes through the kernel parser's own
-  `ansi_color()` so a published palette can be copied in verbatim --
-  **and `Foreground=`/`Background=` name a `Color<N>`, so they permute
-  too** (reading one as a VGA slot put Solarized Dark's foreground on
-  light red, which rendered perfectly and was the wrong colour).
-  `tools/hostchecks/term_scheme_hostcheck.py` is the host oracle for that, with a
-  positive control.
-
-  **CHANGING THE SCHEME REMAPS THE CELLS THAT ARE ALREADY THERE.** A
-  cell stores an index and has no "this is the default" bit, so moving
-  the default pair from 7-on-0 to 12-on-8 would otherwise leave the
-  whole scrollback drawn in two colours the new scheme reserves for
-  something else. The two halves move independently, because a coloured
-  `ls` leaves an explicit foreground over a default background.
-
-  **CLOSING A WINDOW WITH MORE THAN ONE TAB ASKS, WHICH MAKES Alt+F4
-  TWO-PHASE.** `wm_request_close()` takes 0 for "not yet" and a modal
-  answers frames later, so the refusal goes out first and the real
-  close is a `uapp_quit()` from the dialog's commit. **A TOOL THAT
-  CLOSES A TERMINAL CAN NO LONGER ASSUME Alt+F4 CLOSES IT** -- on a
-  multi-tab window the key puts a dialog up and nothing shuts;
-  `uterm_test.py` closes by PID for exactly that reason, having first
-  written a loop that closed nothing and reported it as a spawn
-  failure.
-
-  **THE GRID'S FONT IS THE TERMINAL'S AND THE CHROME'S IS THE
-  DESKTOP'S.** `font_size = 0` -- the default -- follows the desktop and
-  rasterizes nothing; any other value loads a private atlas
-  (`ugfx_font_load`, `ui/ugfx.h`'s tier 2). ugfx's font selection is per
-  PROCESS, so the grid measures with `cell_w()`/`cell_h()` and `draw()`
-  is the one place the selection moves -- the menu bar and tab strip are
-  the toolkit's and are drawn after `on_draw` in the session font.
-
-- **THE ANSI PARSER IS THE KERNEL'S, COMPILED TWICE.**
-  `kernel/lib/ansi.c` is a pure state machine that knows nothing about a
-  screen, so the physical console and the GUI Terminal resolve
-  `ESC[4;12H` through the same code -- the shared-source rule, as with
-  `geom.c` and `klineedit.c`. A second parser in ring 3 would be a second
-  set of answers to "what does `ESC[0m` clear", and the two would drift
-  the first time either was extended.
-
-  **Reverse video is resolved IN the parser**, which swaps `fg`/`bg`
-  before the caller sees them, so neither terminal has to know the
-  attribute exists. **And a background is a RECTANGLE, not a colour
-  argument**: `ugfx_draw_string()` blends the glyph's own pixels against
-  the background it is given and does not fill the cell, so a status bar
-  drawn without an explicit `ugfx_fill_rect()` comes out as dark letters
-  on black -- legible, plausible in a screenshot, and wrong. Found by
-  reading pixel values.
-
-- **`on_tick` BLOCKS between ticks; polling is `UAPP_POLL`, asked for by name.**
-  Every `on_tick` gets a TWS timer (`WIN_REQ_TIMER` -> `WIN_EV_TIMER`),
-  so it arrives as an event instead of the loop spinning: at
-  `uapp_desc.tick_ms`, or `UAPP_TICK_DEFAULT_MS` (33 ms) when that is 0.
-  Name the rate the app needs -- a clock or a list 500-1000, an
-  animation 16-33. The loop that runs `on_tick` on every pass and
-  yields is `UAPP_POLL`'s alone: a program keeping its own clock inside
-  `on_tick` (DOOM, and `fsclient` standing in for a game). Three rules:
-  the interval is in MILLISECONDS, kept by the compositor in
-  nanoseconds (a 16 ms timer is 16 ms, not the next kernel tick); the
-  next firing is computed from NOW so a slow client never accumulates a
-  backlog of overdue firings; and there is ONE timer per window. A
-  server that declines the timer gets the same rate kept by `uapp`
-  itself, in the same blocking wait. See `docs/decisions.md`.
-- **An app that SHOWS a setting follows it through `on_setting`, never
-  by reading it in `on_tick`.** `uapp_desc.on_setting` runs on
-  `WIN_EV_SETTING`, after the toolkit has re-read what it owns; like
-  Windows' `WM_SETTINGCHANGE` it does not say which setting, so the app
-  re-reads its own and compares. The Software app once read
-  `software.show_gpl` four times a second to follow the GPL switch.
-- **An app refuses its OWN second copy -- the launcher never does.** A
-  `uapp_desc` with `UAPP_SINGLE_INSTANCE` sends `WIN_REQ_ACTIVATE`
-  before creating anything: the compositor raises the twin and the
-  second copy exits 0 without ever appearing. Four things to know.
-  **The PROGRAM is never the asker's to name** -- the compositor asks
-  the kernel what program the ASKING pid is, so no string an app
-  declares can reach another program's windows (two apps declaring one
-  `app_id` used to raise each other's windows, and a "yes" means "exit
-  now", so the second app simply never appeared). The request carries
-  the asker's `app_id` only to pick WHICH APP OF THAT PROGRAM: a twin
-  has the same path-and-id key (`wm_app_key()`), so Retro Launcher's
-  calls window and Run card, the same binary, are not the launcher
-  (2026-11-13). **It is the one
-  channel message with a REPLY**, `uchan_call()`, and it is the only
-  round trip in the protocol; no channel and no answer both mean "no
-  twin", because a false yes hides an app and a false no shows a window
-  the user can close. `app_id` rides `WIN_REQ_CREATE`, labels a
-  taskbar group, picks an icon, and is matched only UNDER the program's
-  path, never alone. And **it is not a lock**: two
-  launches in the same instant can both be told "nobody there", which is
-  recorded rather than fixed because every launch path here is a human
-  clicking a menu. See `docs/decisions.md`.
 - **WHAT PROGRAM A CLIENT IS COMES FROM ITS SPAWN PATH, AND THE
   COMPOSITOR ASKS THE KERNEL FOR IT** -- `QUERY_PROCPATH`, one record
   per live process, interned to an int by `wm_client.c`'s
@@ -849,223 +193,7 @@ this the obvious way), not from how much history it accumulated.
   app exit without drawing. A path the kernel derives cannot be
   misdeclared, which is the property neither `app_id` nor a `.desktop`
   entry has. -1 (no path) matches nothing, which is the safe direction.
-- **`uui_table` sorts on a header click, and an app supplies only a
-  COMPARATOR.** `uui_table_set_compare()` + `uui_table_set_sort()`; the
-  widget owns the ordering (an `int order[]` permutation), the clickable
-  header, the arrow and the toggle-to-reverse rule, exactly as Win32's
-  `ListView_SortItems` and Qt's `lessThan` split it. **It cannot sort
-  the text it draws** -- cells are formatted strings, so "10" would come
-  before "9"; comparison has to be on the app's real values. Every
-  public row index on the widget is an APP row, not a screen position,
-  so a selection survives a re-sort. Two traps it exposed: a widget's
-  `ops->hit` must cover the WHOLE widget (routing on the row-only hit
-  meant header and scrollbar presses reached nothing), and anything
-  comparing `selected` against `top` is mixing an app row with a view
-  offset. See `docs/decisions.md`.
-- **A SCROLLBAR CAN LIE DOWN (`UUI_SCROLLBAR_HORIZ`), AND ITS OFFSET
-  THEN RUNS THE OTHER WAY.** One implementation serves both axes -- the
-  functions read `x`/`w` as the scrolled axis when the flag is set, and
-  `total_lines`/`visible_rows` as columns -- so a thumb cannot be drawn
-  in one place and hit-tested in another. **The direction is the trap.**
-  A vertical bar here is a SCROLLBACK: offset 0 is pinned to the NEWEST
-  text at the bottom, because that is what a terminal and an editor's
-  view want. Horizontally there is no "newest", so 0 is the LEFT MARGIN
-  as it is in every toolkit -- which means passing a vertical offset to
-  a horizontal bar puts the thumb at the wrong END, not merely
-  sideways. The zone names stay vertical (`UUI_SB_UP` is the LEFT
-  arrow); two enums for one set of answers would have been worse.
 
-- **A SCROLLBAR'S SHAPE IS A RADIUS THE APP CHOOSES, AND THE DEFAULT IS
-  A CAPSULE.** `struct uui_scrollbar_style` carries a `track_radius` and
-  a `thumb_radius` in pixels; `UUI_SB_CAPSULE` means half the short axis,
-  and any radius is clamped to that. `uui_scrollbar_draw()` is
-  `uui_scrollbar_draw_styled()` with `uui_scrollbar_style_default` --
-  capsule on both parts, which is Plasma's groove and handle
-  (`drawRoundedRect(rect, 0.5 * w, 0.5 * w)`) and what Konsole therefore
-  shows. A radius per part rather than a round/square flag because that
-  is what the systems this copies actually express: `border-radius` on
-  `::-webkit-scrollbar-thumb`, GTK's CSS, the radius a Qt style passes
-  its painter. **The arc is BLENDED against what is already on the
-  surface**, so a caller must paint under the bar in the same pass --
-  every one does (`uapp_window.c`'s `top_paint()` clears the window, and each container fills
-  its own rect first), and blending against a stale back buffer would
-  darken the corner a little every frame. Only the drawing knows about
-  the radius: `uui_scrollbar_hit()` and the drag maths still work on the
-  rectangle, as they do in every toolkit, so a click on a rounded-away
-  corner pixel still belongs to the bar.
-
-- **`utext` HAS A WRAP MODE, AND THE CALLER OWNS ITS STORAGE.**
-  `UTEXT_WRAP_WORD` breaks at a space, never mid-word, and falls back to
-  a hard break for a word wider than the view because such a word has
-  nowhere else to go; `UTEXT_WRAP_OFF` does not break at all and the
-  view scrolls SIDEWAYS instead, which is Windows Notepad's View > Word
-  wrap and why `utext` carries an `hscroll` at all. Four things to know.
-  **The buffer is the CALLER's** (`utext_init_buf`) -- utext allocates
-  nothing, so a small editor hands it a static `UTEXT_CAP` array and
-  Notepad sizes one to the file it is opening. **Wrapping is DERIVED,
-  never stored**, and what is cached is a sparse checkpoint index
-  rebuilt whenever the text, the width or the mode changes -- which is
-  what makes a 1.6 MB document cost a screenful of work per frame rather
-  than a documentful. **`line_span()` is the one place a break is
-  decided**, and draw, measure and hit-testing all walk it, because two
-  copies of that arithmetic is how a click lands one character off.
-  And **the horizontal bar is hidden while wrapping**, since a wrapped
-  document has nothing to the right of the view and the bar would be a
-  permanently full thumb taking a row off the page.
-
-- **A WIDGET WITH A SCROLLBAR ANSWERS `hit` WITH ITS WHOLE RECT, AND
-  `_hit()` KEEPS THE ROW QUESTION.** `uui_route.c` gates press AND wheel
-  on `ops->hit`, so a widget that routes on its row hit -- which
-  deliberately excludes the bar column, and in `uui_sidebar` every
-  heading too -- refuses input exactly where the scrollbar is. It does
-  not look like a routing bug: the rows scroll by wheel and select by
-  click, and only the bar is dead, so it reads as the scrollbar itself
-  being unimplemented. Answer `uui_hit(x, y, w, h, ...)` in the ops slot
-  and keep `_hit()` for "which row"; `>= 0` there is still right for a
-  widget with no bar. Five widgets shipped the conflation --
-  `uui_listbox`, `uui_table` and `uui_fileview` each fixed it, and
-  `uui_sidebar` and `uui_tree` carried it until 2026-09-03, which is why
-  `tools/checks/check_widget_ops.py` now fails the build on it (rule 5).
-- **A `uui_scrollview` NOTICES when its content's item list changes**
-  (`sv_children()` compares the `items` pointer and `count` against what
-  it last laid out). It used to re-lay-out only on its own rect or
-  offset moving, so an app that swapped a page's items left every NEW
-  widget at a ZERO RECT, invisible and unclickable, while widgets
-  carried over kept the PREVIOUS page's geometry -- which reads as a
-  broken layout, one layer away from the cause.
-  `uui_scrollview_content_changed()` is still the honest thing to call
-  at the point of change and is no longer load-bearing.
-- **A STRING SETTING GETS A TEXT FIELD IN SYSTEM SETTINGS, AND ITS
-  `staged` IS A CHANGED FLAG RATHER THAN AN INDEX.**
-  `SETTING_TYPE_STRING` used to draw an EMPTY `uui_radio_list` -- a row
-  that looks broken and could only be changed with `config set`, which
-  the app's own comment admitted. `CTRL_TEXT` wires `uui_textbox` in as
-  a fifth control kind, so every registry client with free text becomes
-  editable, not just the setting that prompted it.
-
-  **The trap is `struct slot`'s `staged`/`baseline` pair, which are
-  INTS.** A field has no choice list to index into, so it keeps
-  `baseline` at 0 and sets `staged` to 1 when the text differs from the
-  value the page opened with -- which leaves every `staged != baseline`
-  test on the page reading exactly as it did. Only `staged_value()`
-  knows the difference, which is what that pair was designed for.
-
-  Two things that had to move with it. **`UUI_TEXTBOX_MAX` is at least
-  `SETTING_ABI_VALUE_MAX`** (128 bytes now), with a `_Static_assert`
-  tying them together -- a shorter field would silently truncate what it
-  was handed, which is a wrong answer rather than a full field. A field
-  that needs more -- the Web Browser's address -- asks for it with
-  `uui_textbox_set_max()`, which moves its text to the heap; read any
-  field through `uui_textbox_text()`, never `.buf`. And **`uui_textbox`
-  grew a `disabled` flag**, because it was the only control here without
-  one: a setting the registry has made unavailable must READ as
-  unavailable, and every interactive slot checks it (pointer AND focus
-  ring, since refusing in one leaves the other way in).
-
-  **AND THE SIDEBAR'S PAGE CAP IS REAL.** `MAX_GROUPS` was 16 and one
-  new page made 17, which dropped the Kernel category's last page with
-  no word said -- caught only because `settings_test.py` asserts that
-  page by name. It is 24 now and an overflow is LOGGED, since a missing
-  page looks exactly like a setting nobody registered.
-
-- **`uui_spinbox` IS FOR A NUMBER; `uui_slider` IS FOR AN ORDERED ENUM.**
-  A slider shows a magnitude and cannot show or accept an exact value;
-  a spinbox does both. A setting gets one by declaring
-  `SETTING_TYPE_INT` with `min`/`max`/`step` -- System Settings reads
-  the range from the REGISTRY, so bounds that change in the kernel need
-  no edit in the app. **The registry enforces the range, not the
-  widget**: `config set` and a hand-edited /etc file never pass through
-  a control, and `/etc/settings.d` may override presentation but not
-  bounds. **Typing does not change the value until Enter or focus
-  loss** -- a half-typed "15" on the way to "150" must not be clamped
-  under the user's fingers -- while a stepper applies immediately.
-  A spinbox EMBEDS a `uui_textbox`, because there is one implementation
-  of what editing means.
-
-- **`uui_slider` is for an ORDERED enum** (`userland/libs/ui/uui_slider.h`)
-  -- discrete stops, one per choice, with the value an INDEX into the
-  same `options` array `uui_radio_list` and `uui_dropdown` take. So a
-  setting can switch between all three by changing `Widget=` in
-  `/etc/settings.d`, with no code change. It is deliberately NOT
-  continuous: the registry's only list-carrying type is an enum, so a
-  continuous slider would need a numeric setting type that does not
-  exist. A drag tracks x ONLY (leaving the track vertically must not
-  cancel it) and `press` returns non-zero on any hit, because the router
-  takes its pointer grab only when press does.
-
-- **A DRAG NEEDS THE BUTTON STILL DOWN, AND THE POINTER GRAB IS NOT
-  THAT FACT.** A widget holds the grab from its `press` to its
-  `release`, so a `dragging` flag only says the press was yours -- a
-  motion can arrive inside that window with nothing held, and a handler
-  that treats it as a drag moves the value to wherever the pointer is.
-  Test the `buttons` mask (`0x1` is primary, `abi/win_proto.h`), which
-  is what `uui_button` has always done. It cost a real check: a click on
-  the right of a volume scale set it to 100 on the press and a
-  button-up motion dragged it back to 0 before the release arrived, so
-  every click after the first reported 0 and the GEOMETRY looked wrong.
-  `uui_slider` had the identical shape and nothing drove it that way.
-
-- **`uui_scale` IS FOR A CONTINUOUS NUMBER; `uui_slider` IS FOR AN
-  ORDERED ENUM.** GTK's split -- `GtkScale` is a value on a range, and a
-  widget for named levels is a different control. `uui_slider`'s value is
-  an INDEX and it draws a tick per stop, which is exactly wrong for a
-  three-minute song; `uui_meter` is a READING and has no `hit`. So a
-  position bar, a volume control or a percentage takes
-  `userland/libs/ui/uui_scale.h`. **It carries NO LABEL** -- the readout is
-  text the app already formats, and reserving a row for it would make the
-  widget's height depend on which strings are set, which is the trap
-  `uui_meter` documents. **A drag reports EVERY motion and the app
-  decides what that means**: volume acts on `UUI_REASON_MOTION` and
-  follows the thumb live, a seek acts on `UUI_REASON_RELEASE` because
-  re-seeking a decoder per pixel is work nobody asked for. Clicking the
-  track JUMPS there, as on every scale outside a Win32 trackbar. Sizes
-  are font-derived, so the thumb is a text row tall rather than ten
-  pixels forever.
-- **ONE MENU WIDGET SERVES A BAR AND A CONTEXT MENU:
-  `uui_menubar_open_at()`.** A free-floating popup at (x, y), placed by
-  the same flip/slide/clamp arithmetic a dropdown uses and driven by the
-  same hit-testing, hover, submenus, `item_flags` and keyboard. Qt's
-  QMenu and GTK's GtkPopoverMenu are one class serving both, and the
-  reason is what a user notices when they are two: different padding, a
-  different tick gutter, arrows that work in one and not the other.
-
-  Two rules. **USE A SEPARATE INSTANCE, initialised with `count == 0`**
-  -- a context menu has no bar strip, and sharing one instance with a
-  real menu bar would let Left/Right walk out of the popup into the
-  bar's titles; with no titles there is nothing to walk to. And **OPEN
-  IT ON THE SECONDARY RELEASE, NOT THE PRESS**, which is Win32's
-  WM_RBUTTONUP and here is not a preference: `uui_router_release()` runs
-  for EVERY button (only the PRESS is filtered to the primary one), so a
-  menu opened during the press is handed that same gesture's release and
-  commits whichever row landed under the cursor. The menu bar's
-  open-on-press exception in `docs/gui-guidelines.md` is about the
-  primary button and does not carry over.
-
-- **A CORNER RADIUS COMES FROM `utheme_radius(group)`, NEVER A LITERAL.**
-  Five groups (`enum utheme_round`: control, popup, window, selection,
-  scrollbar) from `desktop.corners` -- a preset or Custom's
-  `desktop.corners_*` pixels, capped at 16. Controls draw their frame with
-  `uui_control_frame()`; a selection rounds with `uui_select_radius()`.
-  The value is cached; `utheme_settings_reload()` runs on WIN_EV_SETTING
-  in both uapp and the WM, so an open app changes at once. **A popup that
-  belongs to a control** (a dropdown's list) opens with
-  `UUI_POPUP_CONTROL`, carried to the WM as `WIN_POPUP_CONTROL`, and the
-  compositor cuts it at the CONTROLS radius instead of the popup one.
-  Pixels, not line heights: the groups are what the user sets in pixels,
-  Windows 11's own unit.
-- **A POPUP IS THE TOOLKIT'S CARD: PAINTED SQUARE INTO A SURFACE, CUT
-  ROUND BY THE COMPOSITOR.** `ui/uui_popup.h` owns the card's radius
-  (`uui_popup_radius()`, the Popups corner group's), ground and hairline, so a menu,
-  a dropdown list and a tooltip are one shape. A widget drawing into a
-  popup SURFACE paints a square card; `wm_render.c` saves what is under
-  the corners, composites the surface, and cuts the arc as it does a
-  window's -- reading the ring's colour off the middle of the surface's
-  TOP EDGE, so the arc continues whatever hairline that widget drew. A
-  widget drawing IN-WINDOW (no provider: the WM's own menus) rounds with
-  `uui_fill_round_rect()` itself. **Do not round inside a surface**: its
-  corner pixels would blend against the surface's stale buffer, not the
-  scene, and the compositor's cut would carry that blend. A popup's
-  shadow follows the radius but stays below its top edge (`wm_shadow.c`).
 - **A POPUP IS A SURFACE OF ITS CLIENT, PLACED BY THE COMPOSITOR, AND A
   PRESS OUTSIDE THE CLIENT'S SURFACES DISMISSES IT.** `WIN_REQ_POPUP`
   (`abi/win_proto.h`) opens a second window of the same client, anchored
@@ -1117,106 +245,7 @@ this the obvious way), not from how much history it accumulated.
     seam a second widget (the dropdown, the tooltip) plugs into; a
     refusal there means "draw it in the window", and every widget must
     keep that path.
-- **A DIALOG IS A SECOND TOPLEVEL OF ITS CLIENT, OWNED BY ONE OF ITS
-  WINDOWS, AND `uapp_window_open()` IS HOW AN APP GETS ONE.**
-  `WIN_REQ_DIALOG` (`abi/win_proto.h`) opens a window WITH chrome --
-  title, close button, dragged and stacked like any other -- centred on
-  its owner, always above it, and with no taskbar button of its own.
-  `UAPP_WIN_PLACED` (`WIN_REQ_DIALOG_PLACE`) puts it at an offset from
-  its owner's content instead and KEEPS it there as the owner moves --
-  a `wl_subsurface`'s offset, Mutter's attached dialogs; a drag of the
-  dialog itself is a new offset, told back through `on_placed`. w16 uses
-  it for a program's popups and dialog templates, whose screen is its
-  main window.
-  Win32's owned dialog, `xdg_toplevel.set_parent`, X11's
-  `WM_TRANSIENT_FOR`. With `WIN_DIALOG_MODAL` the owner takes no input:
-  a press on it raises the dialog instead, which is what KDE and Windows
-  both do. Seven things to know.
-  - **IT IS NOT A POPUP AND NOT `ui/uui_dialog.h`.** A popup has no
-    chrome, cannot be moved and is dismissed by the first press outside
-    it -- right for a menu, wrong for anything typed into. `uui_dialog`
-    is a modal drawn INSIDE the app's own window, which is right for a
-    question that fits there ("Save changes?") and wrong for one that
-    wants more room than its owner has. Qt ships both for the same
-    reason (`QMessageBox` against `QFileDialog`).
-  - **IT HAS ITS OWN WIDGET ARRAY, ROUTER AND FOCUS RING** -- a second
-    content area, not a second view of the first. `uapp_window_desc`
-    carries them; everything else (reaping, the ping, the font change,
-    the clipboard) is the PROCESS's and is already running.
-  - **`bring_to_front()` STILL LEAVES THE PROMOTED WINDOW LAST.** Four
-    call sites in `wm_input.c` index `window_count - 1` right after it
-    to start a drag or a resize, so raising a window's dialogs INSIDE it
-    silently broke those: the owner's title bar armed a drag and the
-    thing dragged was the dialog. `raise_with_dialogs()` is the version
-    that carries them, and the taskbar uses it -- the button is the only
-    handle a blocked window has left out there.
-  - **THE LAYOUT LOG IS PER SURFACE.** Set `uapp_window_desc.log_prefix`
-    and the toolkit emits the report itself (a dialog has no `on_draw`
-    for an app to call `uapp_log_layout()` from). The per-frame dedupe
-    keeps one previous block PER SURFACE, because a toplevel and a
-    dialog reporting alternately never match and the dedupe would be off
-    exactly when two windows are open.
-  - **MODAL BLOCKS THREE DOORS, NOT ONE**: the primary click, the
-    SECONDARY click, and MOTION. Blocking only the first leaves the
-    owner's context menu live and its menu bar lighting up under the
-    cursor -- controls advertising themselves on a window that refuses
-    every one of them. Win32 gets all three free by disabling the owner
-    HWND; here each is a `wm_dialog_blocker()` call, and the first
-    version had only one.
-  - **`gui windows --json` SAYS SO**: `dialog`, `owner`, `modal` beside
-    `popup`/`parent`. A dialog is a toplevel with chrome, so `popup`
-    cannot tell a test one from an ordinary window.
-  - **ONE LEVEL.** An OWNED dialog never owns a dialog -- the compositor
-    refuses it, because the owner chain is what `modal` is resolved
-    against. An UNOWNED one may (toywm's `wm_can_own()`): the window of
-    a `UAPP_NO_TOPLEVEL` app is a toplevel in all but name, and
-    `uapp_window_desc.owner` names it -- an SDL program's message box,
-    modal over the game it stops.
-  - **A DIALOG'S `on_draw` PAINTS AFTER THE PANEL GROUND AND BEFORE ITS
-    WIDGETS**, as the main window's does -- before 2026-11-17 the ground
-    was filled over it whenever the dialog had widgets.
-  - **BEFORE THE TOPLEVEL, A DIALOG HAS NO OWNER.** An app started with
-    `UAPP_NO_TOPLEVEL` runs its loop with no window (`on_start`, then
-    `uapp_open_toplevel()` when it has one -- GApplication's shape); a
-    `uapp_window_open()` until then is UNOWNED (`WIN_DIALOG_NO_OWNER`):
-    centred on the work area, a taskbar button of its own, never modal.
-    w16 runs this way, so a 16-bit program's start-up box comes before
-    its main window. Start the work that posts to the app in `on_start`,
-    not before `uapp_run()`: a post made before the loop goes to no one.
-- **THE FILE CHOOSER IS ONE WIDGET IN ONE WINDOW: `ui/uui_filedialog.h`,
-  AND THREE APPS OPEN IT.** Open, Save and Choose-a-folder, over
-  `uui_fileview` with a Places strip (Windows' Quick access, KDE's
-  Places) and a Details/Icons toggle. `uui_filedialog_open()` takes the
-  mode, a starting directory, a name and a FILTER -- the app's own, so
-  the chooser lists exactly what that app can open, by probe and never
-  by extension. The callback runs once, with the path or with NULL, and
-  the window is closed BEFORE it runs so it may open another.
 
-  It has a **"Files of type" combo** (`uui_filedialog_filter` rows,
-  Win32's `lpstrFilter`, KDE's Filter): each app declares its own rows
-  and ends with `UUI_FILEDIALOG_ALL_FILES`, written once here rather
-  than three times. **A DIRECTORY ALWAYS PASSES, WHATEVER THE ROW SAYS**
-  -- every app's filter answers "is this a file I can open" and so says
-  no to a folder, which is right for a sidebar pinned to one directory
-  and leaves a CHOOSER with an empty root and no way out; the gate is in
-  `uui_filedialog.c`, not asked of each caller. And **a form label needs
-  `UUI_FILL_H`**: its natural height is one text row, so without it the
-  box sits at the TOP of a taller row and the caption reads as belonging
-  to whatever is above. `uui_label` already centres its text in a taller
-  box -- the flag is what gives it one.
-
-  Three more things. **THE OUT-OF-PROCESS CHOOSER IS DELIBERATELY NOT
-  COPIED** (`xdg-desktop-portal`, macOS's panel service): it exists so a
-  sandboxed app that cannot read the filesystem can be handed one file,
-  and there is no such boundary here. **A NESTED LAYOUT NOW TAKES NO
-  MARGIN AT ALL** -- it used to read anything <= 0 as the font-derived
-  default, so three rows asking for no padding took a third of the
-  window's height (the `margin = 1` idiom was the workaround, and is no
-  longer needed). A layout laid out as a CHILD contributes nothing
-  unless it names a margin, which is Qt's rule for a sub-layout. And **the FILTER is what let
-  Image Viewer and Audio Player keep their pinned sidebars**: each is
-  still the filmstrip for one directory, and Open is how you reach a
-  different one -- which neither could do at all before.
 - **THERE IS A SYSTEM CLIPBOARD, IT IS A RING-3 SERVICE
   (`/bin/clipboardd`, `media/uclip.h`), IT HOLDS FILES OR TEXT, AND A
   PASTE COSTS NO SYSCALL.** Apps use `userland/libs/media/uclip.h` rather than
@@ -1261,111 +290,6 @@ this the obvious way), not from how much history it accumulated.
   warning rather than a crash, which is the only reason the struct is
   allowed to stay that shape.
 
-- **EVERY EDITABLE TEXT GETS THE CLIPBOARD KEYS AND A RIGHT-CLICK EDIT
-  MENU FROM THE TOOLKIT; A WIDGET FILLS `edit_target` AND NOTHING
-  ELSE.** `uui_edit_key()` takes `Ctrl+X/C/V` and the CUA trio
-  (`Shift+Delete`, `Ctrl+Insert`, `Shift+Insert`), so `uui_textbox`,
-  `utext` and everything built on them have them. The menu (Undo, Redo /
-  Cut, Copy, Paste, Delete / Select All -- `ui/uui_editmenu.h`) is ONE
-  per process and uapp's: a secondary press over a widget whose
-  `uui_widget_ops.edit_target` answers arms it, the release opens it,
-  the Menu key and `Shift+F10` open it at the focused field's caret,
-  and the router offers it every event first through its `extra` item
-  while it is up. The Win32 EDIT control and `QLineEdit` carry this menu
-  built in; before it, only Notepad had one.
-
-  Five things follow. **A COMPOSITE DELEGATES**: a find bar, spinbox,
-  path bar, option list, name template or file view's rename box
-  answers with `uui_textbox_edit_target()` on its inner field, and only
-  while the field is showing. **A FIELD THE APP DRAWS ITSELF IS FOUND
-  THROUGH THE FOCUS RING** (`uui_textbox_focus_ops` fills the slot too).
-  **THE SECONDARY CLICK IS THEN THE TOOLKIT'S** -- the app's
-  `on_press`/`on_release` do not hear it, as Qt's accepted
-  `contextMenuEvent` stops propagating, so a window's own right-click
-  menu cannot open on top. **A CHANGE THE MENU MADE REACHES THE APP AS
-  `UUI_REASON_KEY`** on the widget's id, exactly as typing does; an app
-  that hand-routes keys into a widget (Boot Manager's text) handles that
-  reason too. And **`UUI_EDIT_MASKED` refuses Cut and Copy, while
-  `UUI_EDIT_READONLY` leaves only Copy and Select All** -- a routed
-  `uui_textview` is read-only unless its app sets `editable`. A paste
-  into a field with no line ops takes the clipboard's FIRST LINE, as a
-  single-line Win32 EDIT does.
-
-  Not covered: the WM's own fields (the Start menu's search, a desktop
-  rename) have the keys but not the menu, because the compositor is not
-  a uapp client.
-
-- **A WIDGET'S OWN RIGHT-CLICK MENU IS `uui_widget_ops.context_menu`,
-  HOSTED BY uapp LIKE THE EDIT MENU.** The widget fills a
-  `struct uui_ctxmenu_src` (`ui/uui_ctxmenu.h`) -- its rows, a `flags`
-  callback for ticks and greying, a `run` callback -- for the point it
-  owns, and returns 0 elsewhere so the app's own `on_press` still hears
-  that click. One menu per process on the router's `extra` slot, asked
-  only when no editable text answered first. A row that changed the
-  widget reaches the app as `UUI_REASON_RELEASE` with `changed` set on
-  the widget's id, which is where it saves. A table header's column
-  chooser is the first (Qt's `contextMenuEvent`, `QHeaderView`'s menu).
-
-- **TABLE COLUMNS ARE CHOSEN AND MOVED IN `uui_table`, AND EVERY PUBLIC
-  COLUMN INDEX STAYS THE APP'S.** `uui_table_set_columns_mode()` turns on
-  the header's checklist and the drag -- `UUI_TABLE_COLS_COLUMN` lifts
-  the whole column (Task Manager), `_HEADER` floats only the title --
-  and the table keeps its own display order and hidden set, so `cell`,
-  `heat`, `compare` and `sort_col` never learn a column moved, as rows
-  work through `order`. Column 0 is locked first and shown. **AN ID IS A
-  SAVED FORMAT**: the layout saves as ids (`uui_table_columns_save()`),
-  so a column is never renamed in its id, and a new column takes a new
-  one; a string from an older version loads with the new columns after
-  it. Only a drag glides (`uui_anim_ms()`, the user's animation speed);
-  a resize or a menu choice moves columns at once. **THE USER SIZES
-  COLUMNS IN EVERY TABLE** -- a header divider dragged, or double-clicked
-  to fit -- and a width saves with the layout as `id:width`. **PAST THE
-  TABLE'S WIDTH THE COLUMNS SCROLL SIDEWAYS** (a bar along the bottom,
-  Shift+wheel; a held column scrolls them at an edge) and a stretching
-  column keeps ten digits rather than squeezing to nothing; size a
-  window's minimum from `uui_table_natural_size()` all the same, so the
-  bar is the exception.
-
-- **`uui_splitter` IS THE DRAGGABLE DIVIDER, AND IT OWNS A FRACTION
-  RATHER THAN A PIXEL COLUMN.** Qt's `QSplitter`, GTK's `GtkPaned`,
-  Explorer's navigation-pane divider. The value is per mille of the
-  travel (`UUI_SPLIT_SCALE`), which is what makes a window that got
-  wider keep the proportion the user chose instead of stranding one side
-  at the width it had when the window was small -- and what makes the
-  saved value survive a font change and a different screen. The APP
-  supplies the track (`uui_splitter_set_track`) on every layout pass,
-  because only the app knows what the two children are and what is left
-  after the chrome; the widget answers `pos`/`before`/`after` from one
-  piece of arithmetic, so a caller using two of them cannot disagree
-  with itself.
-
-  Four things to know. **A DRAG IS A DELTA FROM THE PRESS, never the
-  pointer's absolute position** -- the handle then follows the pointer
-  exactly whatever margins and gaps sit between the track's origin and
-  the band, which is what lets one widget serve File Manager's
-  hand-computed rects and System Settings' `uui_layout` row (where the
-  layout inserts a gap on each side of the band, and an absolute mapping
-  would offset every drag by one gap). **THE MINIMA ARE THE WIDGET'S,
-  not the app's to re-check**: a pane dragged to nothing leaves no
-  handle to drag back. **A DOUBLE CLICK RESETS IT** to `def_frac`, KDE's
-  escape hatch from a bad drag. And **the band is the HIT ZONE and is
-  wider than the line drawn in it** -- a one-pixel target is not a
-  target, which is why every real splitter's handle is a few pixels of
-  otherwise empty strip.
-
-- **A LAYOUT CHILD'S SIZE CAN BE PINNED FROM OUTSIDE: `uui_item.main_size`.**
-  Non-zero overrides what that child's `natural_size` asked for, along
-  the container's stacking axis only -- CSS's `flex-basis`, QSplitter's
-  `setSizes()`. It exists because a divider's whole job is to own a
-  size the widget beside it would otherwise choose, and the alternative
-  -- a `set_width()` on `uui_sidebar`, then on `uui_tree`, then on
-  `uui_listbox` -- is that one answer written once per widget type.
-  **It is the LAST field in `struct uui_item` on purpose**: six apps
-  initialise that struct positionally, so a field inserted in the middle
-  silently renumbers every one of them (and the compiler only says
-  `-Wmissing-field-initializers`, which is not the error it deserves).
-  Those arrays are designated-initialiser now, which is the real fix.
-
 - **A CLIENT MAY ASK FOR A RESIZE CURSOR NOW:
   `WIN_CURSOR_RESIZE_H`/`_RESIZE_V`.** They were the frame's alone --
   `abi/win_proto.h` said so -- until a client had a divider of its own to
@@ -1379,107 +303,6 @@ this the obvious way), not from how much history it accumulated.
   `cursor.shape` (`DebugConsole.cursor_shape()`) rather than trying to
   recognise a 15x21 sprite in a screenshot.
 
-- **A CONTROL BELOW THE FOLD IS UNREACHABLE, not merely hard to hit.**
-  A scroll view with a `hit` clips its children from ROUTING, so a press
-  never reaches a child outside the viewport -- correct, and the reason
-  a tool must scroll before clicking rather than aiming at unscrolled
-  coordinates, where it gets silence rather than an error. An app driven
-  by tools should report a control's rect whenever it MOVES (a page
-  change and a scroll alike), not only when a page changes. **And the
-  clip is at the VIEWPORT EDGE, so a control STRADDLING it is half
-  routable**: System Settings' mouse-speed spinbox stepped up and never
-  down for as long as a tool scrolled it until it was merely visible,
-  because its lower half -- the down stepper -- hung past the scroll
-  view. Scroll until the whole rect is inside, not until the top of it
-  is.
-- **A SCREENSAVER IS A PROGRAM IN `/bin/wm/savers`, AND THE COMPOSITOR
-  OWNS THE CLOCK.** `wm_idle.c` counts ticks since the last input and
-  spawns the configured saver as an ordinary FULLSCREEN CLIENT; a saver
-  is a directory in `userland/apps/savers/` (its `.c` and a
-  `component.mk`) with no Makefile edit, and
-  the setting's choice list IS that directory (`choice_dir`), so
-  dropping one in gives it a row in System Settings. Three things bite.
-  **A saver must declare a non-zero `w`/`h`**: `uapp_open()` refuses a
-  window with no size at all, and the symptom is a saver that quietly
-  stays a small box in the corner. (`UAPP_RESIZABLE` is no longer what
-  gets it fullscreen: a client's own request is honoured either way.)
-  **It is KILLED, never asked**, because `wm_request_close()` may be
-  refused and this is the one window where that must not be possible.
-  And **the timeout of zero is the enable**, so there is no second
-  switch to disagree with it. See `docs/decisions.md`.
-
-  **A saver that caches the screen size must re-read it**, because it
-  opens at its descriptor's size and is resized to the screen a frame
-  later -- two of them built their grid once and covered a 640x480
-  corner of a 1280x720 screen, which looks like a saver that half
-  works. And **a saver is spawned by anything, not only the idle
-  clock**: the compositor recognises a client by its SPAWN PATH and
-  adopts it, so System Settings' Test button and a shell prompt both
-  get dismiss-on-input for free, and neither can strand the screen.
-- **A SAVER'S OPTIONS ARE A DATA FILE BESIDE IT, AND SYSTEM SETTINGS
-  GENERATES THE CONTROLS FROM IT.** `/usr/wm/savers/<name>.saver`
-  declares what a saver lets you change and `~/.config/savers/<name>.conf`
-  holds what it is set to; `userland/libs/base/usaver.h` is the one parser,
-  compiled into the saver and into System Settings alike. Adding an
-  option is a line of text in the descriptor plus the code that reads
-  it -- there is nothing to register and nothing to edit in the settings
-  app. That is XScreenSaver's arrangement, where each hack ships an XML
-  descriptor of its options and `xscreensaver-settings` builds the
-  dialog from it; Windows' is the other one, where a `.scr` run with
-  `/c` draws its own dialog, and it puts a whole settings window in
-  every saver.
-
-  Five things to know.
-
-  **THE DESCRIPTORS ARE NOT IN `/bin/wm/savers`.** The screensaver
-  setting's choice list IS that directory (`choice_dir`), so a
-  `starfield.saver` sitting beside `starfield` would become a saver you
-  could select and which could not start.
-
-  **THE DESCRIPTOR NAMES ITS OPTIONS IN AN `Options=` LINE**, because
-  `etc_config` cannot enumerate a document's keys and hand-walking the
-  buffer would be a second parser beside the shared one. That line is
-  also the ORDER the controls appear in.
-
-  **AN OPTION IS A BOUNDED INT OR A NAMED CHOICE, AND DELIBERATELY NOT A
-  BOOL** -- the settings registry has neither a bool type nor a checkbox
-  control, so a toggle is `enum:off,on` and gets the two radio buttons
-  every other two-way choice here gets.
-
-  **A VALUE THE DESCRIPTOR DOES NOT ALLOW READS AS THE DEFAULT.** These
-  are ordinary text files `edit` can change, and the descriptor is the
-  only thing between a typo and a saver asked to draw nine million
-  stars. The refusal is in `usaver_load()`, so both callers get it.
-
-  **THE OPTIONS ARE NOT REGISTRY SETTINGS, and System Settings
-  SYNTHESISES rows for them** past the registry's own (settings.c's
-  `g_saver_base`). They cannot be registered: what a saver offers
-  depends on which saver is selected, and that changes while the page is
-  open. Only the choice list and the WRITE know an option from a
-  setting; everything else -- layout, staging, the focus ring -- is one
-  path. Two consequences a change here must keep: the rows are REBUILT
-  when the dropdown moves rather than the page being re-opened, or a
-  staged timeout above them is silently discarded; and the Test button
-  WRITES the staged options before it spawns, because a child process
-  reads a file and there is no channel for an unwritten value.
-
-  **And the Test button moved UP when this landed, to sit under the
-  chooser.** It was the LAST item on the page, which fitted while the
-  Screensaver page was two rows and put it below the fold -- unreachable
-  rather than merely awkward -- as soon as a saver's options appeared
-  above it. Under the dropdown is where Windows puts Preview anyway, and
-  being near the top is what keeps it clear of the fold whatever the
-  saver declares.
-
-  **The trap that cost two attempts: A ROOT-LAYOUT ITEM CANNOT CHANGE
-  VISIBILITY PER PAGE.** `uapp` runs `uapp_desc.layout` at startup, on a
-  resize and on a font change, and at no other time -- so an item there
-  whose `hidden` follows the open page is placed ONCE, while hidden, at
-  ZERO SIZE, and never placed again. A zero-sized button still draws its
-  label, so the symptom is a stray caption where a control should be,
-  which points at drawing rather than at layout. A widget whose
-  visibility changes with the page belongs in the page's own item list,
-  which IS rebuilt and re-run on every page change.
 - **A CLICK THAT MISSES THE WINDOW LANDS ON WHATEVER IS BEHIND IT, AND
   AT THE BOTTOM OF THE SCREEN THAT IS THE TASKBAR.** The taskbar's
   button for the focused window MINIMIZES it, and a minimized client
@@ -1490,211 +313,7 @@ this the obvious way), not from how much history it accumulated.
   else. A tool driving a window should REFUSE a point outside the
   content area rather than send it, naming the coordinate
   (`settings_test.py`'s `click()`).
-- **`on_draw` RUNS BEFORE THE WIDGETS; `on_draw_over` RUNS AFTER -- AND SO
-  DOES A REPORT OF WHERE A WIDGET IS.**
-  `uapp_window.c`'s `top_paint()` order is "clear, then the APP's own painting, then the
-  widgets, then overlays", and it is that way deliberately: an app whose
-  first line clears the surface -- the natural thing to write -- can
-  then only ever wipe its own backdrop, which is a bug that shipped
-  twice before the order was fixed. **So anything that must appear ON
-  TOP of a widget goes in `on_draw_over`.** System Settings' System
-  Information page painted from `on_draw`, the scroll view filled its
-  rect straight over it, and the page came up EMPTY with the title,
-  sidebar selection and status bar all still correct -- which reads as
-  a data problem, not a paint-order one. Its own comment had asserted
-  the opposite order, which is what made it invisible.
-  **A layout report goes in `on_draw_over` for the same reason**: a
-  `uui_scrollview` places its children AS IT DRAWS THEM (a glide's
-  displacement, `sv_children_begin()`), so rects logged from `on_draw` are
-  the frame before's -- and a glide's last step is reported only if
-  another frame follows. System Settings' gallery cards lagged so, and
-  `settings_gallery_test` sampled a settled screenshot one card row off
-  its rects. `uapp_log_layout()` called from `on_draw` has the same lag
-  for anything inside a scroll view.
 
-- **`uui_progress` IS A JOB'S PROGRESS; A NEGATIVE VALUE IS BUSY, NOT
-  ZERO.** `userland/libs/ui/uui_progress.h`: a track and a fill in per mille,
-  control-height, stretched by its row (`UUI_FILL_W`). Not `uui_meter`'s
-  bar, which is one row of a READING. A negative value is QProgressBar's
-  busy / Windows' marquee -- a sliding block for work whose total is not
-  known yet -- and it is distinct from 0, which says "none done"; call
-  `uui_progress_tick()` from `on_tick` to move it. No `hit`, and its
-  `describe` reports the value so a test can check the pixels against
-  it (System Update and `tools/tests/gui/sysupdate_test.py`).
-- **`uui_meter` IS THE READING WIDGET, AND IT RESERVES EVERY ROW IT
-  COULD USE.** A caption, a big number in its own font, a unit, an
-  optional detail line and an optional bar -- `userland/libs/ui/uui_meter.h`.
-  It takes no input (no `hit`), because a reading is not a control, and
-  the strings are POINTED AT rather than copied, like `uui_label`'s. The
-  rule to know: **its height does NOT depend on which strings are set**,
-  because a meter's content is a value that CHANGES -- counting the
-  non-NULL ones gave Disk Mark's tiles a two-row box at layout time and
-  four rows of content the moment a result arrived, drawn straight
-  through the border. The big number's font is a field on the widget for
-  the same reason `uui_label`'s is: `natural_size()` is asked long before
-  any painting, so a value measured in one font and drawn in another
-  lands in a box sized for something else.
-- **LONG WORK BELONGS IN A CHILD PROCESS, NOT IN A GUI CLIENT'S EVENT
-  LOOP.** The compositor pings every client
-  (`WM_PING_INTERVAL_DEFAULT` / `WM_PING_TIMEOUT_DEFAULT`), so a client
-  that blocks through a long job reads `(Not Responding)` for the
-  duration. **Slicing it across `on_tick` is NOT enough** -- a slice can
-  only be bounded between UNITS, and one unit here was a 1 MiB transfer,
-  which was 1024 syscalls against the 1 KiB `SYS_WRITE_MAX` of the time.
-  Disk Mark
-  shipped with a 120 ms slice budget that never got to run. Spawn a
-  `/bin` program and poll it (the File Manager's `/bin/cp` pattern);
-  the work is then also reachable from a shell, which is a different and
-  more honest measurement. Three consequences: **a polled report is a
-  SNAPSHOT, not a log** (`sys_read` carries 1 KiB, so appended results
-  land past where a poller ever reads -- that showed as "Done." with
-  empty tiles); **the poll is itself I/O**, so use ~500 ms rather than an
-  animation cadence, which halved the numbers; and `uapp_busy_begin()`
-  stays for work that is slow and SHORT.
-- **A WIDGET ARRAY IS DECLARED TWICE, AND BOTH ARE LOAD-BEARING:
-  `uapp_desc.layout` SIZES AND DRAWS, `uapp_desc.widgets` GETS INPUT.**
-  Declaring only the first is a window that renders perfectly and cannot
-  be clicked, with nothing anywhere to say so. Pass the SAME
-  `struct uui_item` array to both (the router recurses into nested
-  layouts through `uui_widget_ops.children`). And **a lone routed button
-  reports its CLICK through `on_action` with the button's CODE**, exactly
-  as a `uui_button_group` does -- never through `on_widget` (the next
-  section's rule).
-- **`uui_label` WRAPS ONLY IF ASKED, AND THE CALLER RESERVES THE ROWS.**
-  `uui_label_set_wrap(l, rows)` is Qt's `QLabel::setWordWrap` and
-  GtkLabel's `wrap` -- opt-in, because most labels are a word or two in
-  a control and wrapping one would look broken. The height still comes
-  from `rows`, NOT from the text: a real toolkit asks "how tall are you
-  at this width?" (Qt's `heightForWidth`) and needs a second measure
-  pass through the layout, which this does not have.
-
-  **RESERVING A ROW FOR EVERYONE IS NOT THE ANSWER.** Turning wrapping
-  on for every description with a flat two rows made nine descriptions
-  in ten a row taller than they need, and that was enough to push the
-  last control of a page BELOW THE SCROLL FOLD -- where it is
-  unreachable, not merely awkward. Compute the rows from the text and
-  the width instead.
-
-  **And that computation belongs to the APP, once per page.** It does
-  not break the `natural_size` rule, which forbids a widget measuring
-  itself from where it currently IS during layout; this is the app
-  deciding what to ask for before layout runs. Two wrong cadences were
-  tried first: every frame relayouts under the user and resets the
-  scroll position, so a long page cannot be scrolled at all; once per
-  APP fits only whichever page opened first, because every later page's
-  labels are laid out for the first time when it opens and so report a
-  width of 0. Once per PAGE is the one that works.
-
-- **`uui_label` is the caption widget** (`userland/libs/ui/uui_label.h`) --
-  one line of text the LAYOUT reserves a row for, with no behaviour and
-  **no `hit`**, so a click passes through to whatever is behind. Reach
-  for it instead of painting a caption in `on_draw`: that runs AFTER
-  the toolkit paints widgets, so hand-drawn text lands ON TOP of a
-  control, and reserving space by hand leaves content sliding under it
-  the moment the page scrolls. Its natural HEIGHT does not depend on
-  its text (`rows`), or a caption changing would reflow the page.
-- **`uui_sidebar` IS THE NAVIGATION WIDGET; `uui_tree` MODELS CONTAINMENT.**
-  They look alike and behave nothing alike. A sidebar's HEADING is a
-  caption: bold, no indent, and unreachable by mouse, hover, selection,
-  arrow keys or the focus ring -- five places that all route through one
-  `is_item()` predicate so they cannot drift apart. A tree's parent is a
-  destination that can be collapsed. Every desktop that ships a settings
-  sidebar (KDE, GNOME, macOS) ships a flat list with inert headers, not
-  an outline view; System Settings uses `uui_sidebar` for that reason.
-  A sidebar deliberately has no collapsing and no second level of
-  nesting; a HEADING may carry an icon (see the icon-cache entry).
-
-- **`uui_tree` models containment** (`userland/libs/ui/uui_tree.h`) --
-  rows at a DEPTH with collapsible parents. **The nodes are the app's
-  flat `const` array**, each carrying its depth; the widget derives
-  parent/child from the depth run, so there is no allocation, no
-  ownership and no teardown -- the same call `uui_menubar`'s const menu
-  trees make, and still right now that ring 3 has `malloc`. Five things
-  to know. **The easy path is three lines** (declare nodes, read
-  `uui_tree_selected_id()`): everything starts expanded with row 0
-  selected. **An app stores an ID, never a row** -- rows move as things
-  collapse -- and `uui_tree_select_id()` EXPANDS whatever was hiding the
-  node, because selecting something invisible looks exactly like doing
-  nothing. **Collapsed state is a BITMAP on the widget**, not a flag on
-  the node, since the nodes are the caller's `const` array -- and it
-  covers only the first `UUI_TREE_MAX_NODES`, so a longer outline
-  declares its parents (the lazy kinds below) and owns its expansion, as
-  the Hex Viewer's structure map does. **The
-  expander toggles without navigating**, because exploring a section is
-  not choosing it. And **`natural_size` counts every node, collapsed or
-  not** -- a tree that shrank when collapsed would make the layout
-  twitch under the user's own click.
-
-  **A LAZY tree declares its parents instead of deriving them.**
-  `UUI_TREE_CLOSED`/`UUI_TREE_OPEN` on `uui_tree_node.kind` mark a node
-  whose children are simply ABSENT from the array until the app puts
-  them there -- so parenthood cannot come from the depth run and has to
-  be said. An expander click on one reports through
-  `uui_tree_set_on_toggle()`'s callback and flips NOTHING: the app
-  relists, rebuilds the array and calls `uui_tree_set_nodes_keep()`
-  (set_nodes, but keeping the scroll position), and the new array's
-  `kind` is the new truth -- GtkTreeView's
-  test-expand-row/row-expanded split with the model left out. The
-  collapse bitmap and its 64-node cap apply only to derived
-  (`UUI_TREE_AUTO`) nodes, so a lazy tree may exceed
-  `UUI_TREE_MAX_NODES`. Re-selection after a rebuild is the APP's, by
-  its own key -- the File Manager keys on the PATH, because node ids
-  are slots and a rebuild renumbers every slot. See
-  `docs/decisions.md`.
-- **A SETTING DECLARES ITS CATEGORY, and the sidebar is generated from
-  it.** `struct setting.category` (`api/setting.h`) is a free string --
-  `"Appearance"`, `"Input"`, `"Startup"` -- carried to ring 3 on
-  `SETTING_OP_INFO`, with NULL becoming `SETTING_CATEGORY_DEFAULT` at
-  the ABI boundary rather than in each client. So a setting registered
-  anywhere in the kernel gets a sidebar home the same way it already
-  gets a System Settings row, and **System Settings holds no list of
-  categories any more than it holds a list of settings** -- a table in
-  the app is the second source of truth the whole app exists to avoid.
-- **Control Panel is now SYSTEM SETTINGS** --
-  `userland/apps/system/settings/settings.c`, `/bin/wm/system/settings`, driven by
-  `tools/tests/gui/settings_test.py`. Renamed because Control Panel is Windows'
-  name and this shows exactly the SETTINGS registry (not facts, not
-  tunables). The shape: a searchable `uui_sidebar` of category
-  headings and their pages on the left, the page as `uui_setting_row`
-  cards, and a footer with Reset and Apply. **The rename left a stale
-  `/bin/wm/system/cpanel` on any existing `disk.img`**, because `make
-  iso` re-seeds by SYNC -- `make clean-disk && make iso` for a fresh
-  image, or delete it by hand.
-- **SYSTEM SETTINGS PICKS A SETTING'S CONTROL FROM ITS VALUES**
-  (`pick_kind()` in `userland/apps/system/settings/set_page.c`): a `uui_switch` for
-  an on/off pair (on/off, yes/no, true/false, enabled/disabled, 1/0), a
-  `uui_segmented` for two to four names that fit side by side, a
-  `uui_radio_list` inside the card for a few long ones, a dropdown from
-  `CHOICES_DROPDOWN_MIN` up. `Widget=dropdown`, `Widget=slider` and
-  `Widget=gallery` in `/etc/settings.d` still win; `Widget=radio` now
-  means the same as `auto`. A number is a spinbox, a string a field, a key combination a
-  capture control, as before.
-- **A GALLERY'S PICTURE IS THE CALLER'S PAINTER, AND `Preview=` NAMES IT.**
-  `uui_gallery` draws the cards -- the soft accent selection (a FILL, no
-  edge), hover, the label, and the focus ring only after Tab or an arrow
-  key, never after a click (Windows' focus-visible rule) -- and calls `draw_tile(surface, i, x, y, w, h, ctx)` for each
-  tile, clipped to it; it knows nothing of what it shows. In System
-  Settings a `Widget=gallery` setting's `Preview=<word>` picks the
-  painter from `set_preview.c`'s table (`cursor`, `picture`, `live`,
-  `colour`, `saver`, `font`, `fontmono`, `winmove`, `winresize`,
-  `shadow`, `seethrough`, `theme`, `placement`, `iconsize`,
-  `menuspacing`, `corners` -- a new picker adds a row), read
-  by the app itself with
-  `uschema_text_word()` -- no ABI field carries it. A painter that
-  decodes anything CACHES it per page (`preview_reset()` from
-  `open_group()`): the page repaints on every hover. A gallery stages
-  like any choice control, so Apply/Reset are unchanged, and the app
-  logs `settings: gallery <slot> <name> card <i> x y w h tile <0|1>
-  shown <label>` (content-relative) for a test.
-- **A TEST THAT STAGES A CHANGE IN SYSTEM SETTINGS MUST APPLY OR RESET IT
-  BEFORE IT NAVIGATES.** Leaving a page with a change asks Apply /
-  Discard / Cancel (`settings: ask leave page changes N`), so a sidebar
-  click after an unfinished stage opens a question instead of the page,
-  and every check after it reads the wrong page.
-- **A FOCUSED `uui_button` PRESSES ON SPACE OR ENTER, AND A DISABLED ONE
-  REFUSES FOCUS.** A NULL `accepts_focus` means "yes", so a button with no
-  focus slots sat in rings it could neither show nor act on. Its ring is
-  drawn OUTSIDE the face, or an accent (primary) button hides it.
 - **UNDER A WM OVERLAY, NO WINDOW IS HOVERED.** `wm_update_content_hover()`
   asks `wm_overlay_under()` first: a point on an open context menu, Start
   menu, tray panel or on-screen keyboard (their `contains` op, else their
@@ -1702,59 +321,7 @@ this the obvious way), not from how much history it accumulated.
   beneath the "pointer left" move instead of the position -- a row lit up
   UNDER a menu was the window hovering what it could not show. A new
   overlay needs a `rect` or a `contains`, or it hides nothing.
-- **AN OUTLINED BUTTON AND A STRONG SELECTION ARE OPT-IN STYLES**:
-  `uui_button.outlined = 1` draws a 1px border darker than the face with
-  soft corners, and `uui_tree.sel_style = UUI_SEL_STRONG` fills the
-  selected row in the accent with its text colour and draws no focus ring
-  on it (the fill is the indicator, so a strong tree looks the same
-  focused or not) -- both the look of the
-  2026-09-28 Device Manager mockup, which uses them. The defaults (flat,
-  pale wash) are unchanged, so no existing app moved.
-- **`uui_table` is the multi-column widget** (`userland/libs/ui/uui_table.h`)
-  -- columns with per-column width (in CHARACTERS, or 0 to stretch) and
-  alignment, a header, selection, scrolling. **It PULLS its rows through
-  a callback and stores none of them**: Task Manager re-reads the
-  process table several times a second, so there is nothing cached to go
-  stale (ring 3 having `malloc` now changes nothing here). Sizing is
-  derived, so a resizable window reflows with no arithmetic in the app.
-  See `docs/decisions.md`.
-- **Editable text has ONE implementation of what editing means**
-  (`userland/libs/ui/uui_edit.h`): the caret, the selection and the keymap --
-  Ctrl+A, Shift+arrows, typing replaces the selection, Backspace and
-  Delete remove it -- with STORAGE delegated through four accessors, so
-  the single-line `uui_textbox` and the multi-line `utext` share
-  behaviour without sharing a buffer. Same split as
-  `kernel/lib/klineedit.c` kernel-side. Don't add a keymap to a widget:
-  add the accessors and call `uui_edit_key()`. It deliberately declines
-  Enter (a field commits, a document inserts a newline) and declines
-  Up/Down unless the caller supplies line accessors.
-- **A ring-3 app does NOT route mouse input to its widgets -- the
-  toolkit does** (`userland/libs/ui/uui_route.h`). Declare
-  `uapp_desc.widgets` (a `struct uui_item[]`, each with an app-chosen
-  `id`) and the library hit-tests them, delivers
-  press/motion/release/wheel, and holds a **pointer GRAB** so a drag
-  keeps reaching the widget that started it. The app gets
-  `on_widget(a, id, reason)` and reads the new value from the widget
-  (`uui_dropdown_selected()`, `cb.checked`, `list.selected`). **Do not
-  hand-dispatch input in a new app** -- a widget an app forgets to
-  forward is not an error: it draws perfectly and does nothing, which
-  is how `uui_listbox` shipped an undraggable scrollbar. Two things to
-  know: a widget with a popup declares `overlay_active` so it is
-  offered presses before anything is hit-tested (input order is the
-  reverse of draw order), and **the wheel goes to the widget under the
-  cursor**, so a test has to park the REAL cursor first
-  (`DebugConsole.warp_cursor()`; `gui move` lasts one WM iteration).
-- **The toolkit DRAWS the declared widgets too, popups last.** A widget
-  owns its colours (defaulted from the theme at init), exports a `draw`
-  slot, and `uapp` paints every item in `uapp_desc.widgets` before
-  calling `on_draw` -- which an app needs only for painting the toolkit
-  has no widget for. `uui_item.hidden` removes a widget from BOTH the
-  picture and hit-testing, which is how an app shows and hides a
-  control. Note `struct uui_item` is initialised with DESIGNATED
-  initialisers (`.ops`, `.widget`, `.id`): positional ones silently
-  re-bind when a field is added, and adding `hidden` did exactly that
-  -- every widget's id landed in `hidden`, and the compiler's
-  missing-initializer warning was the only thing that noticed.
+
 - **The GUI stack has names -- use them.** **TWP** (Toy Window Protocol,
   `abi/win_proto.h`) is the client<->server contract; **TWS** (Toy Window
   Server, `userland/apps/system/toywm/wm_client.c`, with `kernel/proc/win_role.c`
@@ -1787,6 +354,7 @@ this the obvious way), not from how much history it accumulated.
   `g_cursor_enabled = 0`, because a hw cursor over a relative PS/2 mouse
   makes the pointer jump), so it is unreachable on every configuration
   this OS boots.
+
 - **`ugfx` has a SCREEN surface now, and it is the compositor's**
   (`struct ugfx_screen`). `ugfx_screen_init()` takes ring 1's
   framebuffer grant and allocates a matching back buffer from sbrk;
@@ -1802,6 +370,7 @@ this the obvious way), not from how much history it accumulated.
   and a damage box** shared with ordinary window surfaces -- same
   contract as the kernel's, including that a non-positive w/h is an
   EMPTY clip rather than an absent one.
+
 - **The registered compositor can be GRANTED the real framebuffer**
   (`WIN_REQ_FB_MAP` / `WIN_REQ_FB_PRESENT`, owned by
   `kernel/proc/win_surface.c`). Writable and WRITE-COMBINING at
@@ -1816,16 +385,7 @@ this the obvious way), not from how much history it accumulated.
   required, not advisory**: `vmsvga` declares `DISPLAY_CAP_NEEDS_FLUSH`,
   where written pixels are invisible until the driver is told. See
   `docs/decisions.md`.
-- **`uui_radio_list` arms on press and COMMITS ON RELEASE**, restoring
-  the previous row if the pointer left the list -- the rule
-  `docs/gui-guidelines.md` states for every control. Two traps came out
-  of adding it. The router only names a widget to the app when that
-  widget HAS a `release` op; and `press` must return non-zero on ANY
-  hit, because the router takes its pointer grab only when press does --
-  with 0 for the already-selected row, that one row silently loses its
-  release. **An app must honour `reason`**: discarding it applies a
-  setting on every pointer-motion event, which froze the desktop for
-  seconds and exposed the `fs_read()` bug above.
+
 - **A WINDOW'S APPLICATION IDENTITY IS THE KERNEL'S, not the app's.**
   What a window's application IS comes from the full path its owning
   process was spawned from (`scheduler_exec_path()`), interned by the
@@ -1843,70 +403,6 @@ this the obvious way), not from how much history it accumulated.
   `win_request_msg.text` is 32 bytes and a path is 64 -- shipping it
   would truncate and re-create the collision. See `docs/decisions.md`.
 
-- **The TASKBAR'S LAYOUT IS ONE FUNCTION, and past a floor it groups by
-  app.** `taskbar_layout()` (`userland/apps/system/toywm/wm_taskbar.c`) decides which
-  buttons exist, how wide they are and what each stands for; the
-  renderer, both hit-tests in `wm_input.c` and the debug console all
-  read it. **Do not reintroduce a width constant** -- `win_btn_w()` was
-  one, three places walked the list with it, and buttons ran off the
-  screen edge and under the clock because no single place could shrink
-  them. The fourth walk, in the debug console, had already drifted eight
-  pixels, so tests were clicking beside the buttons they aimed at.
-  Buttons shrink to a font-derived floor, then windows of one
-  APPLICATION collapse into one counted button whose click opens a list
-  of them -- `desktop.taskbar.combine` (`always` | `full`, the default |
-  `never`) moves that point, Windows 11's "Combine taskbar buttons".
-  Anything that still will not fit goes behind an OVERFLOW button at the
-  end of the row (`taskbar_overflow()`, counted by `taskbar_hidden()`),
-  whose list raises any of them; never drawn off-screen. Grouping is by
-  `struct window.app_identity` (see above), which reaches the compositor
-  through `WIN_REQ_WINDOW_APPID`, asked once at create because
-  `WIN_REQ_WINDOW_INFO`'s single `text` is the title. A window with no
-  identity groups by client pid instead. See
-  `docs/decisions.md`, and `tools/tests/sweep/taskbar_test.py` for the thresholds.
-- **THE TASKBAR'S LAYOUT IS FOUR INDEPENDENT SETTINGS, AND EVERY RECT
-  COMES FROM `taskbar_geom()`.** `desktop.taskbar.buttons` = `labelled` |
-  `icons`, `desktop.taskbar.align` and `desktop.start.position` (shown
-  on the Desktop > Start page) = `left` | `center`, `desktop.taskbar.float` = `off` | `on` -- Plasma's shape,
-  where each is its own control -- and `desktop.taskbar.theme` = `dark` |
-  `light` picks `taskbar_palette()`. ONE `taskbar_layout()` places every
-  combination: Start first, taking its room out of the strip, then the
-  buttons sized for what is left and placed by alignment; a centred
-  Start over left-aligned buttons sits alone in the middle.
-  `draw_taskbar()` branches once per indicator. **Hit-test against the BAND,
-  draw inside the PANEL**: the screen's bottom edge hits the button
-  above it (Fitts), the Start button owns the corner when it is
-  leftmost (`taskbar_start_hit_rect()`), and the gap under a floating
-  panel is the strip's, not the desktop's. **A floating panel DEFLATES
-  while any window is maximized** -- `taskbar_h` never moves with the
-  panel's shape. **The strip lists and groups by `struct
-  window.task_rank`**, never `windows[]` order, which is z-order and
-  changes on every click; `open_seq` is a window's IDENTITY (peek, a
-  button's `key`), `task_rank` its PLACE. **A press on a button only
-  ARMS it**: the click acts on release, and 4px of movement first makes
-  it a drag, which `taskbar_layout()` itself turns into the live row
-  (`apply_drag()`) and the release commits into ranks. Buttons are
-  DRAWN at `taskbar_draw_x()` (a glide) and HIT at their layout x.
-  **A GROUP SAYS HOW MANY**: a labelled one in its label, under the
-  app's registry name ("Notepad (3)", never the app id); an icons-only
-  one in a count badge on the icon's top-right corner
-  (`taskbar_badge_rect()`, drawn in the strip's ink with the caption
-  font), because the running pill under the icon is taken by the focus.
-  `gui taskbar --json` reports all of it;
-  `tools/tests/gui/taskbar_style_test.py` checks each where it is drawn.
-- **EVERY PART OF THE TASKBAR ANSWERS A RIGHT-CLICK, EXCEPT THE TRAY**
-  (`taskbar_handle_right_click()`). A window button opens that window's
-  menu (a group, its list); the Start button its tools menu -- the
-  system programs by AppId, then Leave > through the Leave page, which
-  is Windows' Win+X shape; the empty strip Task Manager, the taskbar's
-  own settings as ticked choices, and Taskbar settings, which opens
-  System Settings on their page (`taskbar_menu.c`). **A choice row
-  WRITES THE SETTING and nothing else**: the taskbar adopts it on its
-  config poll exactly as it does a change made in System Settings, so
-  the two can never disagree, and the menu is rebuilt on every open so
-  its ticks say what is set NOW. A row for an app this system does not
-  have is left out, not greyed. The tray takes no right-click: its items
-  act on a left click, and one may want a menu of its own.
 - **ASKING SEVERAL WINDOWS TO CLOSE IS `close_batch.h`, HELD BY
   `open_seq`.** The Leave page and "Close all N windows" (the window menu
   and a grouped button's list, offered only when the app has more than
@@ -1927,6 +423,7 @@ this the obvious way), not from how much history it accumulated.
   Quit) that leaves by itself once those windows close; Show it, on
   either, unminimizes and raises the window. A third batch close uses
   the same tracker.
+
 - **A CLOSE WHILE AN APP IS ASKING SOMETHING IS IGNORED, AND A SINGLE
   CLOSE BRINGS A MODAL FORWARD** -- Windows' shape. A single close
   (`wm_request_close()`: the X, Alt+F4, the window menu, a double-click
@@ -1954,6 +451,7 @@ this the obvious way), not from how much history it accumulated.
   above). Wayland's
   `xdg_toplevel.close` is the same contract: a request, the client's to
   answer.
+
 - **A MAIN WINDOW AND A DIALOG WINDOW ARE ONE KIND OF TOPLEVEL --
   A FRAME OR INPUT PATH IS WRITTEN ONCE, IN `ui/uapp_window.c`.**
   `struct uapp_top` is what both are: the router, the focus ring, the
@@ -1966,47 +464,7 @@ this the obvious way), not from how much history it accumulated.
   `ui/uapp_internal.h`, all of it HIDDEN visibility, so `libui.so`
   exports only the `uapp_*` API (`docs/design/uapp-design.md`, "Where it lives
   now").
-- **A TERMINAL IS `ui/uvterm.h` -- the GUI Terminal hosts one per tab
-  and never touches a grid itself.** Each terminal owns its grid,
-  scrollback, alternate screen, parser, pty, reader thread and
-  selection, draws its rows (and, separately, its caret), and encodes
-  keys; `terminal.c` is tabs, menus, find, the Session panel, the screen
-  effect and sizing. A new terminal behaviour goes in the engine, so a
-  second host gets it (VteTerminal's line; `docs/decisions.md`).
-- **AN APP'S OPTIONS WINDOW IS `ui/uui_prefs.h`, AND ITS OPTIONS FILE
-  IS ONE `base/uprefs.h` TABLE.** A sidebar of pages, "Caption: control"
-  rows, Defaults / OK / Cancel, modal, nothing applied until OK. The file
-  is a table -- key, struct field, type, range or words, default -- that
-  load, save and Defaults all walk, so they cannot disagree; an option
-  that is only a key is then one table row and one BOUND window row
-  (`uui_prefs_check`/`_choice`/`_number`, by `offsetof`), which the
-  window fills, resets and reads back itself, with a value map where a
-  segment is not the value ("On | Off" over `wrap=1`). Only what a table
-  cannot say stays the app's: a gallery, a chooser, a key bound in
-  another file, a size whose 0 means "the desktop's". KDE's KConfigXT
-  and GNOME's `g_settings_bind()` are the shape. Checkboxes STACK, one
-  row each with an empty caption -- two side by side ran off the window
-  -- except a bound one `uui_prefs_also_check()` puts beside its
-  partner. A control with no caption that asks for `UUI_FILL_W` (a
-  list, a card) takes the page's whole width instead; add `UUI_FILL_H`
-  and it takes the spare height too, for the window is RESIZABLE: its
-  page scrolls below its natural height, so the floor is the widest
-  page's width by a few lines, and text fields and dropdowns stretch. Notepad, Screenshot, Terminal, the File
-  Manager and Retro Launcher all use it. A size for a monospace face
-  comes from `ui/umonofont.h`.
-  `tools/tests/gui/notepad_options_test.py`, `screenshot_options_test.py`.
-- **A POPUP CHOOSES ON THE RELEASE, AND ONE CLOSED UNDER A PRESS OWES
-  THAT PRESS A RELEASE.** `uui_dropdown` arms a row on the press and
-  picks it on the release (Windows', Qt's and GTK's combo boxes), which
-  also gives press-on-the-box, drag, release. It picked on the press and
-  closed its popup, and the compositor sends no release to a surface
-  that is gone (nor does `wl_pointer`) -- so the app heard the change
-  only at the next release anywhere, and System Settings' Apply stayed
-  dead until the background was clicked. uapp now remembers a primary
-  press on a popup (`g_press_slot`) and, if that popup closes before the
-  release, delivers the release itself AFTER the event that closed it
-  (`owed_release()`), never re-entering a widget mid-call.
-  `settings_test.py`'s "clicking a dropdown row stages it".
+
 - **A CLIENT IS TOLD FOCUS BY `wm_focus_sync()`, NEVER BY A MUTATION
   ASSUMING THE LAST SLOT.** It compares `wm_focus_index()`'s window, by
   `open_seq`, against the one last told and sends the loss and the gain;
@@ -2020,6 +478,7 @@ this the obvious way), not from how much history it accumulated.
   restore-to state the layout refit and the saved geometry read. Keys go
   to a popup only when it GRABS and hangs off the focused window.
   `tools/tests/gui/focus_state_test.py`.
+
 - **A WINDOW HELD ACROSS FRAMES IS HELD BY `open_seq`, OR ITS INDEX IS
   RENUMBERED IN `wm_windows_moving()`.** `windows[]` is z-order and two
   functions move entries: `close_window()` compacts it and
@@ -2034,22 +493,7 @@ this the obvious way), not from how much history it accumulated.
   `wm_window_by_seq()`. A NEW cached index joins one of the two.
   wlroots holds surface pointers with destroy listeners instead; the
   array is why this is needed here. `tools/tests/gui/window_identity_test.py`.
-- **TASKBAR PEEK IS AN OVERLAY THAT HOLDS WINDOWS BY `open_seq`.**
-  `userland/apps/system/toywm/wm_peek.c`, `desktop.taskbar.peek` = `off` | `preview` |
-  `highlight`: a card of box-averaged CONTENT thumbnails (no chrome),
-  rescaled on the client's present and at most every 200 ms, never per
-  frame. It opens after the tooltip's delay, switches between buttons at
-  once, survives a short grace crossing the gap to the card, and stays
-  shut after a click until the pointer leaves the button. **An x is not
-  that click**: it asks the window to close and leaves the card up; the
-  window drops out of the card once it has actually gone (a client that
-  asks "save first?" stays in it), and the card goes with its last
-  entry -- Windows 11's shape, so a group closes one x after another. Highlight is
-  drawn by `render_scene()`: every other window, a dim, then the lifted
-  one again through `draw_one_window()`. **A client buffer is
-  `0x00RRGGBB`** -- scale one through `uimg_scale()` with `has_alpha`
-  0, which reads alpha as opaque; the first build scaled every
-  thumbnail to black. `gui peek --json`; `tools/tests/gui/taskbar_peek_test.py`.
+
 - **ALT+TAB ENDS ON ALT'S RELEASE, AND THAT RELEASE STILL REACHES THE
   CLIENT.** `userland/apps/system/toywm/wm_switcher.c`: Tab with Alt held steps it
   (before the overlays, as Super+Space does, so the next Tab is not
@@ -2061,6 +505,7 @@ this the obvious way), not from how much history it accumulated.
   tap delay, so a quick Alt+Tab swaps without a flash. **A test sends
   Tab as `gui key 0x09 alt`** -- a bare `9` is the character.
   `gui switcher --json`; `tools/tests/gui/switcher_test.py`.
+
 - **A SNAPPED WINDOW'S `saved_*` IS ITS OWN RECT, TAKEN ONCE, AND FROM
   `wm_window_heading_size()`.** `struct window.snap` is the zone
   (`userland/apps/system/toywm/wm_snap.h`, sixths of the work area); `saved_*` keeps the
@@ -2073,59 +518,7 @@ this the obvious way), not from how much history it accumulated.
   zone and straight onto the top edge keeps the half. Resizing by hand
   clears `snap`; a work-area change re-lays every snapped window
   (`wm_snap_relayout()`). `tools/tests/gui/snap_test.py`.
-- **A FLYOUT ABSORBED INTO QUICK SETTINGS ANCHORS ON THE GROUP, AND
-  QUICK SETTINGS TAKES THE GROUP'S CLICK FIRST.** `tray_register_group()`
-  (`userland/apps/system/toywm/wm_tray.h`) makes network, volume and brightness one
-  button; an absorbed item is not drawn and its `tray_item_rect()` is
-  the GROUP's, so each flyout's own geometry already opens it over the
-  group as Quick Settings' page. That same rect means every member's
-  click-to-open would fire on the group: the `quick` row sits AHEAD of
-  them in `wm_overlay.c`'s table and consumes it. A new member exports an
-  open-as-page and whatever its tile does (`network_toggle()`,
-  `volume_slider()`), never a second copy of its card. A page that
-  closes itself ends Quick Settings (`wm_quick_is_open()` follows it).
-  `desktop.tray.quick off` ungroups them (`tray_group_set()`); **a tool
-  testing one of those flyouts calls `gui_debug.separate_tray_icons()`**,
-  or its click on "the tray icon" opens Quick Settings instead -- and a
-  hit test on the group uses `tray_item_rect()`'s answer, never a
-  fallback rect, which would sit over the icons it gave back.
-  `tools/tests/gui/quick_test.py`.
-- **A QUICK SETTINGS PAGE OPENS WITH A HEADER, AND BACK COVERS ITS
-  BADGE.** `wm_quick.c`'s `back_rect()` puts Back at the page's
-  `wm_flyout_hero()` badge -- `hero_h` down from the card's top, `pad` in
-  -- and knows nothing else about the page, so a flyout with no header
-  gets Back drawn over its first row (the keyboard-layout and
-  remote-desktop flyouts had none until 2026-11-02 and Back covered
-  "English (US)"). A new page draws `wm_flyout_hero()` + `wm_flyout_rule()`
-  at its top in BOTH places it opens, tray and page -- Windows 11's
-  Quick Settings sub-pages all start with a back arrow and a title.
-  `quick_test.py` checks Back ends above the first row.
-- **A FIXED PIXEL GOES THROUGH `ugfx_px()`; A MEASURE FROM THE FONT
-  MUST NOT.** `display.scale` reaches ring 3 twice: fontd rasterizes the
-  atlas at text size x scale, so anything from `ugfx_char_h()` already
-  follows, and the beacon carries the percent, so a constant -- a gap, a
-  pad, a radius, a band -- is written at 100% and wrapped
-  (`#define TB_GAP ugfx_px(4)`). Wrapping a font-derived value scales it
-  twice. A 1 px STROKE stays 1 px (the window frame, a control's
-  border). A ring-3 setting reaches no client by the kernel, so the WM
-  sends `WIN_EV_FONT` itself when its `ugfx_font_recheck()` sees the
-  scale move -- after fontd has republished -- re-reads the taskbar's
-  height, the cursor set and the desktop's icons, and grows every normal
-  window by new/old (`wm_scale_changed()`). `tools/tests/gui/scale_test.py`.
-- **THE PINS LEAD THE STRIP, A RUNNING PIN'S WINDOWS STAND IN ITS
-  PLACE, AND A DRAG STAYS ON ITS OWN SIDE.** `taskbar_layout()` resolves
-  `start_store.h`'s `taskbar` list against the registry each layout
-  (`resolve_pins()`): a pin with no window is an icon-wide button with
-  `first == -1` and `pin_app` set -- so every reader of a button's
-  `first` (hit rects, hover, the renderer, `gui taskbar`) checks it --
-  and a running one's windows are emitted in its slot, flagged `pinned`.
-  Unpinned windows follow in `task_rank` order. `apply_drag()` keeps a
-  pinned button among the pins and the rest after them (KDE's "Keep
-  launchers separate"), because the next layout would move it back; a
-  drop writes the pins' order (`start_store_tb_reorder()`). A pin's
-  hover token is `TASKBAR_HOVER_PIN(registry index)`. `gui taskbar
-  --json` lists window buttons in `buttons` and every pin in `pins`;
-  `gui pins set` sets them for a test. `tools/tests/gui/pins_test.py`.
+
 - **EVERY CARD IN THE CORNER IS A NOTIFICATION, AND GOES THROUGH
   `wm_notify_note()` FIRST.** `userland/apps/system/toywm/crash_notice.c` draws the
   cards; a new kind sets `app`, `urgency` and `transient` on its `struct
@@ -2137,6 +530,7 @@ this the obvious way), not from how much history it accumulated.
   keeps it. A program sends through `ui/unotify.h` (`WIN_REQ_NOTIFY`),
   never `WIN_REQ_NOTICE`, which stays for the file and remote cards.
   `tools/tests/gui/notify_test.py`.
+
 - **A WINDOW'S PLACEMENT IS SAVED WHEN A CHANGE ENDS, AND A RESTORED
   STATE WAITS FOR THE CLIENT'S HINTS.** `userland/apps/system/toywm/wm_geometry.c`
   writes `~/.config/windows.conf` at a drag's and a resize's end, on a snap
@@ -2147,6 +541,7 @@ this the obvious way), not from how much history it accumulated.
   the window is `resizable` -- a client says so in `WIN_REQ_HINTS`,
   after the create that restored it, so applying at create alone
   maximizes nothing. `tools/tests/gui/window_geometry_test.py`.
+
 - **The WM has a SLOW-FRAME WATCHDOG** (`userland/apps/system/toywm/wm_watchdog.c`): it
   times each `wm_run()` iteration by phase and logs anything over a
   threshold (150ms by default). The design point worth preserving: it
@@ -2159,17 +554,7 @@ this the obvious way), not from how much history it accumulated.
   fast WM if it was armed. The attribution trap: `wmwd_phase()` names
   the phase ABOUT TO START, so the interval it closes belongs to the
   PREVIOUS one.
-- **There is a Crash Test app** (`userland/apps/demos/crashtest/crashtest.c`,
-  Start menu only -- no desktop icon on purpose). Ring-3 buttons fault
-  in the app's own code and prove the desktop survives; Ring-0 buttons
-  ask the KERNEL to panic and are **refused unless booted with
-  `faultinject`**. The kernel owns the fault list (`api/crashtest.h`),
-  so adding a kind there gives the app a button with no edit -- and
-  `tools/tests/gui/crashtest_test.py` is safe in `gui_regress` precisely because
-  the dangerous half is disarmed by default. To exercise a real panic:
-  `make iso KCMDLINE="faultinject"`. **"crash the desktop" sends toywm a
-  `SIGSEGV`**, so the test ends on a restarted desktop -- run it LAST in
-  anything that keeps state across checks.
+
 - **A CRASH IS TOLD FROM `QUERY_CRASH`, NEVER INFERRED FROM A WINDOW
   VANISHING** -- a clean exit vanishes too. `userland/apps/system/toywm/crash_notice.c`
   polls the kernel's ring of this boot's last eight ring-3 crashes and
@@ -2187,6 +572,7 @@ this the obvious way), not from how much history it accumulated.
   a clean exit or a `SIGTERM` gets the console back at once. `gui state`
   reports the newest card and its button rects as `notice`;
   `tools/tests/gui/crashtest_test.py` drives all of it.
+
 - **THE KERNEL CONSOLE STOPS PRESENTING WHILE A COMPOSITOR OWNS THE
   SCREEN, AND KEEPS BUFFERING.** `vga_present()` returns early when
   `win_server_any()`; the console still draws into its own back buffer,
@@ -2206,6 +592,7 @@ this the obvious way), not from how much history it accumulated.
   DRAWING**, only from publishing -- the back buffer is kernel-owned and
   nobody is looking at it, so the cost is nothing and the text survives
   to be repainted. `tools/tests/sweep/console_bleed_test.py`.
+
 - **The cursor's shapes are DATA FILES, and a theme is a directory.**
   `/usr/share/cursors/<theme>/<shape>` (`CURSOR_SHAPE_COUNT` names in
   `cursor_theme.c`'s `g_names[]`), generated by `tools/gen/gen_cursors.py`
@@ -2239,6 +626,7 @@ this the obvious way), not from how much history it accumulated.
   `CURSOR_THEME_DEFAULT`), painted over ONE geometry in
   `tools/gen/gen_cursors.py` -- the masks are the format's and the
   built-ins', no longer any set's. See `docs/decisions.md`.
+
 - **A CLIENT NAMES ITS POINTER SHAPE, AND THE COMPOSITOR CLAMPS IT TO
   THE CONTENT AREA.** `WIN_REQ_CURSOR` (`abi/win_proto.h`) carries a
   `WIN_CURSOR_*` -- `DEFAULT`, `TEXT`, `WAIT`, the two resize shapes,
@@ -2275,6 +663,7 @@ this the obvious way), not from how much history it accumulated.
   `uapp_set_cursor()` is the escape hatch for a surface that is not a
   widget -- Notepad's document, the Terminal's grid (named ONCE at open,
   since the whole grid is text). `tools/tests/sweep/cursor_ibeam_test.py`.
+
 - **THE BUSY POINTER HAS TWO SOURCES, AND ONLY ONE OF THEM IS THE APP.**
   A client brackets work that is slow ON PURPOSE with
   `uapp_busy_begin()`/`uapp_busy_end()` -- the toolkit remembers what to
@@ -2289,6 +678,7 @@ this the obvious way), not from how much history it accumulated.
   this is the case only the compositor can report. The two are
   distinguishable and a test must keep them apart: `/tests/hangclient`
   has a `b` key that is busy AND alive for exactly that reason.
+
 - **MOUSE MOTION IS A STATE, NOT A BACKLOG, AND A FULL EVENT QUEUE SHEDS
   INPUT BEFORE A NOTIFICATION.** `win_input_push()` -- the compositor's
   kernel queue, the only one there is since stage 8 -- merges a move
@@ -2310,6 +700,7 @@ this the obvious way), not from how much history it accumulated.
   driver reported it (`mouse_try_get_button_edge()`); the WM replays each
   edge a frame at a time with that position and the modifiers held then
   (`wm_rawin_pointer_mods()`), and does not park while one is queued.
+
 - **EVERY CLIENT IS PINGED ON A CADENCE, not just one being closed.**
   `WM_PING_INTERVAL_DEFAULT` (2s) beside the existing
   `WM_PING_TIMEOUT_DEFAULT` (3s), both in `wm_internal.h`, both with a
@@ -2326,6 +717,7 @@ this the obvious way), not from how much history it accumulated.
   user never touched would be worse than the hang. And **the cost is one
   wakeup per client per interval**, since a ping is an event and an
   event wakes a client blocked in `sys_wait_event()`.
+
 - **The cursor's drawn extent is DERIVED, not a constant.**
   `cursor_rect()` (`userland/apps/system/toywm/wm_render.c`) is the one place that
   answers "what box does the pointer occupy", and the save/restore pair
@@ -2335,6 +727,7 @@ this the obvious way), not from how much history it accumulated.
   stale-sprite bug this file's comments record paying for twice. The
   previous box is STORED rather than recomputed, because the shape under
   the old position may not be the shape there now.
+
 - **THE POINTER RIDES THE HARDWARE CURSOR PLANE WHEN THE DRIVER HAS
   ONE, AND THE HANDOVER IS PER SHAPE** -- `userland/apps/system/toywm/wm_hwcursor.c`
   over `WIN_REQ_FB_CURSOR` (compositor-gated, beside the framebuffer
@@ -2353,6 +746,7 @@ this the obvious way), not from how much history it accumulated.
   asserting it failed (`tools/tests/sweep/virtio_gpu_test.py`'s oracle: a pure
   pointer move repaints NOTHING). The plane belongs to the ROLE and is
   hidden wherever the compositor role dies. See `docs/decisions.md`.
+
 - **A compositor's view of a dead window stays MAPPED, by its own
   reference**: the compositor's mapping holds the window's shm object,
   and `WIN_REQ_UNMAP_WINDOW` releases it -- Wayland's `wl_buffer.release`.
@@ -2366,6 +760,7 @@ this the obvious way), not from how much history it accumulated.
   replaces a PRESENT entry** -- unmap first, or a reader sees the old
   frame. See `docs/decisions/gui-compositor.md`, "A dead window's pixels
   are kept alive by whoever is reading them".
+
 - **A ring-3 compositor delivers events by WRITING THEM, not by calling
   the kernel.** `wm_client.c` writes a `struct win_event` into the
   client's channel ring (`uchan_server_send()`, the inbox in
@@ -2375,6 +770,7 @@ this the obvious way), not from how much history it accumulated.
   kernel queue. Access control did not weaken, it moved: a client's
   inbox is a page only the compositor was granted, so "a client cannot
   synthesise input into another" holds by construction.
+
 - **A CLIENT'S EVENTS ARRIVE ON ITS OWN RING, THE KERNEL QUEUE IS THE
   COMPOSITOR'S ALONE, AND A STATE THE INBOX CANNOT TAKE IS RE-SENT.**
   Stage 8 of `docs/design/winserver-ring3-design.md`. Linux keeps evdev in the
@@ -2414,18 +810,7 @@ this the obvious way), not from how much history it accumulated.
   next scan (`chan_test`). **A buffer is re-mapped before the old mapping
   goes** (`map_buf()`): a refused replacement of the buffer on screen
   keeps the last good frame (`bad_present_test.py`).
-- **`SYS_FS_GENERATION` is how ring 3 asks "has the filesystem
-  changed?" -- and `SYS_FS_GENERATION_OF(path)` asks it of ONE
-  directory, which is what a watcher of one directory should use.** No
-  arguments for the first, the counter in RAX; a free poll is the
-  entire reason it exists instead of a directory scan. But it moves for
-  EVERY change on the disk -- every line `logd` writes -- so a reader
-  that rescans on it rescans constantly: `init` re-read all twelve
-  service descriptors per wake until 2026-09-28. The scoped one moves
-  only when that path or a direct child changes (a hash collision can
-  move it spuriously; nothing can make it miss). The compositor itself
-  uses `SYS_FS_WATCH` events now. Either says something changed, never
-  what.
+
 - **A ring-3 process can own a real window** (`userland/apps/system/toywm/wm_client.c` +
   `kernel/proc/win_role.c`, protocol in
   `kernel/include/abi/win_proto.h`). Two rules matter before touching
@@ -2461,173 +846,18 @@ this the obvious way), not from how much history it accumulated.
   never copied** (`build/userland/shared/`): the two builds use
   different code models so the objects can't be shared, but the source
   can. Only freestanding files qualify.
-- **`Exec=builtin:` is GONE, and ring 0 contains no applications.**
-  An entry still naming that form is refused loudly rather than shown as
-  a row that does nothing -- an entry file can outlive the mechanism it
-  names. One live consequence: the WM's live-`.desktop`-reload deferral
-  (`userland/apps/system/toywm/wm.c`) is now UNREACHABLE, because it triggers on a
-  window holding a `gui_app_registry[]` pointer and only a kernel-space
-  app ever held one. The guard is kept and correct;
-  `desktop_entries_test.py` asserts the property that makes it
-  unreachable, so a kernel-space app coming back turns that check red
-  instead of producing a mystery rebinding bug.
-- **The Start menu is built from FILES**, one `.desktop`-style entry
-  per app in `/usr/wm/applications/` (source of truth:
-  `data/wm/applications/`, format documented in its README). `gui_apps.c`
-  scans that directory at desktop startup, so **adding an app is
-  dropping a file there**, not editing a table -- and it is picked up
-  LIVE, no restart: the WM watches `fs_generation()` and re-reads the
-  directory when it moves. **One directory feeds the Start menu and the
-  desktop menu's Open > submenu**, with `ShowIn=desktop startmenu`
-  choosing which; the desktop's own icons come from `/home/user/Desktop`
-  (the entry above), never from here. **Anything positional
-  must go through `gui_app_visible_count()`/`_at()`** -- the Start
-  menu's rows are indexed by position, so filtering the draw while
-  hit-testing the unfiltered registry lands every click on the wrong app
-  and looks correct in a screenshot. Windowed binaries live under
-  `/bin/wm/{system,apps,demos}/` -- the class is the SOURCE directory
-  (`userland/apps/<class>/`) and the Makefile derives the destination,
-  same rule that makes `userland/services` and `userland/utils` mean `/bin`.
-- **A GUI TOOL REACHES A MACHINE THROUGH `QMPSession` AND
-  `DebugConsole`, AND NOWHERE ELSE** -- which is what lets
-  `SAUNAOS_REMOTE_HOST` point the whole suite at the bare-metal machine
-  without touching a tool (`tools/lib/remote_gui.py`,
-  `gui_regress.py --host`). A tool that opens its own socket, shells out
-  to `vm.py`, or hardcodes `.vm.serial` can only ever drive a VM. What
-  hardware cannot do is REFUSED BY NAME (`RemoteUnsupported`: the
-  monitor, a held button, relative motion) and reported as N/A rather
-  than as a failure.
-- **ON HARDWARE, ONE TELNET SESSION PER PROCESS, GIVEN BACK AT EXIT.**
-  `inetd` serves four children (`userland/services/inetd/inetd.c`), so a leaked
-  session is a quarter of the machine's capacity and the next connection
-  is refused as `connection closed` -- in whatever command happened to
-  be in flight, which reads as the desktop being gone. Same shape as the
-  VM rule that two `DebugConsole`s on one serial socket steal each
-  other's replies.
-- **AND THE KLOG IS NOT ON THAT WIRE.** A VM's debug console shares the
-  serial port the kernel logs to, so `logs()`/`events()` see an app's
-  layout report for free; over telnet they are fetched from `dmesg` as a
-  delta. A tool that reads app output through the console works on both
-  because of that, not by accident.
-- **THE START MENU SHOWS ONE FOLDER AT A TIME**, from the entries'
-  `Category=` key: a rail of the categories actually present, the
-  selected one's apps beside it as two-line rows (name and `Comment=`),
-  a header with the search field and a settings button, and the system
-  actions as labelled buttons in a footer (Plasma's Kickoff in shape).
-  Three things follow. **A folder
-  exists exactly when something is in it** -- the sidebar is derived
-  from the registry, so an empty folder is unrepresentable and an
-  unknown key becomes its own folder rather than losing the app.
-  **The app column scrolls past `SM_MAX_ROWS`** (the wheel, the keyboard,
-  or a drag of its overlay scrollbar -- thin at rest, the shared uui_scrollbar
-  while the pointer is on it), so a folder that outgrows
-  the screen still fits. And **a row that is not drawn has no geometry** -- a test
-  reaching an app in another folder opens that folder first
-  (`DebugConsole.menu_app_row()` does it), which is why `gui menu
-  --json` reports every app's folder beside the drawn rows.
-- **THE SIDEBAR'S FIRST FOLDERS ARE NOT CATEGORIES.** Favourites,
-  Recent and All Apps come before the `Category=` ones, and the first
-  two exist only when they hold something -- the same "a folder exists
-  when something is in it" rule the categories follow. By default the
-  menu opens on the first of them, so it opens on what you use
-  (Kickoff's default) and on All Apps on a machine where nothing has
-  been pinned or launched yet; `desktop.start.opens` can name Recent,
-  All Apps or the last folder used instead.
-- **WHAT IS PINNED AND WHAT HAS BEEN LAUNCHED IS KEYED BY APP ID**, in
-  `~/.config/start-menu.conf` (`userland/apps/system/toywm/start_store.h`). Not by name and
-  not by row: both move -- a rename, and every reload's re-sort -- and
-  the desktop's Name-keyed icon positions already pay that price. A
-  launch is recorded in `open_app()`, the ONE place a launcher starts
-  anything, so the desktop's icons and the context menu's Open count too.
-- **THE APP COLUMN SCROLLS, AND A ROW INDEX IS NOT A SCREEN POSITION.**
-  The pane is capped (`SM_MAX_ROWS` detailed rows of height) and shows a
-  window onto the list: `pane_count()` is the list in ITEMS,
-  `pane_lines()` in LINES (a grid's row of cells), `L.pane_rows` is the
-  window in lines, `scroll` is the first line shown, and `item_at()`
-  turns a screen item into a list index. Anything PERSISTED -- the keyboard selection, what a
-  click launches -- is in LIST coordinates, and every place that
-  conflates the two is a bug. The keyboard scrolls its selection into
-  view, or the highlight walks off the bottom while Enter goes on
-  launching something invisible.
-- **AND ITS SCROLLBAR IS AN OVERLAY** -- a thin thumb over the rows'
-  right end that widens, animated, into `uui_scrollbar`'s groove and
-  thumb while the pointer is on it or a drag holds it; the thumb drags
-  and a click on the groove pages. Drawn and hit-tested with the shared
-  `uui_scrollbar_*` helpers rather than a second implementation, and it
-  counts LINES, so a grid scrolls by its rows.
-- **THE START MENU'S SETTINGS ARE READ ONCE PER OPEN**
-  (`read_settings()`, the Desktop > Start page): `desktop.start.list`
-  (detailed | compact | grid), `start_opens`, `start_recent`,
-  `start_hover`, `start_power`. A change applies at the next open, so
-  nothing re-lays-out under the pointer. Every list style keeps the
-  DETAILED height cap, and Detailed and Grid its width; COMPACT fits its
-  names, so its card narrows to what the footer's buttons need. `start_power` offers a TAIL of
-  `wm_system_actions[]` -- `foot_count()`/`foot_action()` -- to the
-  footer AND to search. `start_recent=off` FORGETS: launches are
-  unrecorded and the stored ones removed (`start_menu_recent_on()`,
-  asked by `open_app()` before it records). Hover opens a folder after a
-  150 ms DWELL, so a hand crossing the rail does not switch folders.
-- **A GRID'S KEYS ARE TWO-LEVEL**: with no cell selected Left/Right move
-  the folder (as in a list); Down selects the first cell, then the
-  arrows move between cells, and Up from the top line goes back to no
-  selection.
-- **TEXT THAT DOES NOT FIT IS MARKED, NOT JUST CUT** --
-  `ugfx_draw_string_elided()`, which draws what fits and then `..`. The
-  mark is two ASCII dots and NOT U+2026, because the atlas is ASCII +
-  Latin-1: the glyph cache can draw U+2026 now, but a face without one
-  draws a box, where `..` reads the same in every face. The desktop's
-  icon captions have always done this; the Start menu's strip and rows
-  do now, and anything new that clips should.
-- **THE PANEL HAS A TOOLTIP, AND IT TAKES NO INPUT** --
-  `userland/apps/system/toywm/wm_tooltip.h`, a row in the overlay table placed FIRST so
-  it paints last and lands on top. Its click op always returns 0: a
-  tooltip that consumed the click the person was about to make is the
-  classic way to get this wrong. It appears on a DELAY
-  (`UUI_TOOLTIP_DELAY_TICKS`, the toolkit's own, so the desktop does not
-  feel like two systems), a move to another row re-arms it from zero
-  rather than swapping the text under a box already up, and it is
-  cancelled by whatever it describes going away. `uui_toolbar`'s is the
-  widget version for a ring-3 app and cannot be reused: the panel has no
-  widget tree and no surfaces of its own.
-- **AND EVERY PATH THAT CLOSES THE START MENU GOES THROUGH
-  `start_menu_close()`.** Three did it by clearing the flag inline, so
-  the one thing a close has to tidy was done in one of them and
-  forgotten in the others -- measured: a launch left the tooltip on
-  screen over a menu that had gone.
-- **SEARCH RANKS: exact, then prefix, then substring**, ties keeping the
-  list's own order. "te" offers Terminal before Crash Test, which is
-  what a person typing three letters means and what a plain substring
-  match gets wrong.
-- **TYPING GOES TO THE SEARCH FIELD WHENEVER THE MENU IS OPEN**, with no
-  click into it, because it is the only thing in the popup that takes
-  text -- Windows' and KDE's behaviour, and there is deliberately no
-  focus to move. Search spans every folder AND the system actions
-  (typing "shut" finds Shutdown), matching is case-insensitive
-  SUBSTRING and deliberately not fuzzy, and Esc clears the query before
-  it closes anything -- one level at a time, as a menu's Esc always is.
-  The field is a real `uui_textbox` (`bare`: the menu draws its frame):
-  a blinking caret, Shift+arrow and drag selection, the clipboard keys,
-  a click that places the caret, and the I-beam over it. Left/Right/
-  Home/End edit the query while there is one, and move the selection
-  only while it is empty.
-- **A Start-menu entry launches a RING-3 program**, named by `exec_path`
-  on the registry entry (`apps/gui_apps.h`): `open_app()` spawns it and
-  the process makes its own window through the windowing protocol. Two
-  consequences before adding one: a launcher always SPAWNS (it never
-  focuses an existing window -- the WM can't enforce single-instance on
-  a ring-3 program, and shouldn't; the APP refuses a second copy of
-  itself instead), and **a real ring-3 app is seeded to `/bin`, not
-  `/tests`** -- see `docs/reference/filesystem-layout.md`, and note that moving a
-  seeded file needs an explicit delete since `sync` is additive.
+
 - **There is no limit on open windows** -- `windows[]` is a grown-on-
   demand block (`wm_windows_reserve()`), not a fixed array. Two rules
   follow from it MOVING when it grows: never hold a `struct window *`
   across anything that can open a window, and index rather than cache.
   `WM_WINDOWS_INITIAL` is a starting capacity, not a limit.
+
 - **Super/Win toggles the Start menu, and Alt+F4 closes a window** --
   both are WM shortcuts consumed before keys reach the focused window,
   so a full-screen app cannot swallow either. `KEY_SUPER` comes from the
   0xE0-prefixed 0x5B/0x5C scancodes; left and right send the same code.
+
 - **A window may be dragged off the left/right/bottom edges and UNDER
   the taskbar**, keeping 8 character-widths of title bar grabbable and
   never above the top edge (every other edge is recoverable by dragging
@@ -2636,6 +866,7 @@ this the obvious way), not from how much history it accumulated.
   when its taskbar button is clicked -- this desktop has no
   Alt+Space/Win+arrow escape, so that button is the only handle such a
   window has.
+
 - **The window manager lives in `userland/apps/system/toywm/`** -- the core event
   loop/input/render split (`wm.c`/`wm_input.c`/`wm_render.c`, sharing
   state through `wm_internal.h`'s `extern`s) plus the pieces that grew
@@ -2643,6 +874,7 @@ this the obvious way), not from how much history it accumulated.
   `context_menu.c`, `confirm_dialog.c`, `wm_tray.c`,
   `cursor_theme.c`, `wm_client.c`. Split by concern for readability --
   it's still one tightly-coupled event loop, not decoupled components.
+
 - **THERE IS ONE KIND OF WINDOW SERVER, AND `win_server_any()` IS HOW
   YOU ASK FOR IT.** It means "a ring-3 compositor holds the role", which
   is what `win_server_request()` gates on and what `vga.c` means by "is
@@ -2655,6 +887,7 @@ this the obvious way), not from how much history it accumulated.
   desktop was up, and quietly stopped skipping the moment the desktop
   became a process. A predicate named for what used to be the only
   implementation is worth re-reading whenever that stops being true.
+
 - **THE DESKTOP IS A RING-3 PROCESS.** `/bin/wm/system/toywm` is
   `userland/apps/system/toywm/` compiled as a ring-3 program, spawned and waited on by
   `kernel/shell/gui3.c`; `gui` starts it. It claims the compositor role, takes
@@ -2662,6 +895,7 @@ this the obvious way), not from how much history it accumulated.
   windows and answers the `gui` debug console. There is exactly ONE
   window manager, and `kernel/shell/` holds no GUI at all: the shell, the
   editor, the demo, and `gui3.c`.
+
 - **Killing the desktop is survivable, and that is the milestone's exit
   criterion**: killing it at the shell (`ps` for the `toywm` pid, then
   `kill <pid>`) revokes the framebuffer grant, ASKS each client window
@@ -2673,17 +907,7 @@ this the obvious way), not from how much history it accumulated.
   refuses the CURRENT process), and `run` cannot start one (the legacy
   loader is not a scheduled process, so its `win_request()` is refused).
   `compositor_death_test.py` asserts the whole cycle.
-- **A GUI tool that needs the compositor role must ASK WHO HOLDS IT**
-  (`gui compositor --json`). The role is SINGLE, so a tool that spawns
-  its own stand-in evicts the desktop and then asks questions of a
-  client that does not implement them -- which is how three tools failed
-  the moment the desktop became a process. Each picks its scenario from
-  that answer now.
-- **A client that needs raw input without a desktop cannot be driven by
-  keystrokes** -- with no WM the physical shell owns the keyboard, so
-  injected keys go there. `screenclient auto` runs its whole sequence
-  itself for this reason, announcing each step so a reply can be
-  attributed to the command that produced it.
+
 - **Four things a ring-0 component loses the moment it becomes a
   process:** (1) **`hlt` is PRIVILEGED** -- `sys_yield()` replaces it
   (and busy-waits, see the roadmap). (2) **The font is not free**:
@@ -2743,8 +967,6 @@ dimensions. Ignoring the event leaves the same stale frame.
 is rewritten from the frame on every close. A `gui resize` on a
 fixed-size app, or a font change moving its natural size, would reopen
 it that way for ever.
-
-
 
 ## `-vga virtio` IS A REAL DISPLAY DRIVER, and nothing else boots it
 
@@ -4539,55 +2761,6 @@ real scanout hardware does. Do not write a pixel assertion for one.
   what is typed, matched and stored, and nothing parses a display name
   back. See `docs/decisions.md`.
 
-## A WORKER THREAD MAY TOUCH NOTHING IN TOYKIT EXCEPT `uapp_post()`.
-
-Every real toolkit has this rule and none of them enforce it: AppKit is
-main-thread-only, Qt widgets are main-thread-only, GTK the same. Toykit
-is no different and cannot be -- the widget tree, the canvas and the
-window buffer are all plain process memory that the main thread may be
-reading at the instant a worker writes.
-
-So the division is: **a worker computes into memory it owns and posts
-two numbers; the main thread runs the callback and touches the widgets.**
-`uapp_post(a, a0, a1)` wakes this program's own event loop and
-`uapp_desc.on_user` receives the pair on the main thread. Two numbers
-rather than a pointer because an event is a MESSAGE -- fixed-layout and
-readable in a log, the same reason the protocol spells every other event
-out field by field. A worker with a bigger result puts it somewhere both
-threads agreed on and posts an index.
-
-**The wake is why this exists at all.** A Toykit app blocks in
-`SYS_WAIT_EVENT`, so without a post a worker's completion is only
-noticed on the next `tick_ms` -- which trades one polling cadence for
-another, and the cadence is the thing worth deleting. Qt's `postEvent`,
-GTK's `g_idle_add`, Win32's `PostMessage` and the eventfd a Wayland
-client puts in its poll set are all the same mechanism.
-
-**POSTS AND THE COMPOSITOR'S EVENTS TAKE TURNS** when both are waiting
-(`next_event()` in `uapp.c`). Posts used to go first every time, and a
-worker posting faster than the main thread handled them held the user's
-input back -- w16 playing a program's recorded pointer moves kept a
-click waiting until the playback paused. A worker that posts a stream
-should still post the LATEST state and not a queue of them (w16's
-`w16_post_pointer()`): turns keep input moving, they do not make a
-backlog cheap.
-
-**A CLIENT MAY POST ONLY TO ITSELF, AND ONLY `WIN_EV_USER`.**
-`WIN_REQ_EVENT_PUSH` is otherwise compositor-only, because it is the one
-request that reaches across processes and a client synthesising a
-keystroke into another program would be the end of the protocol's access
-control. Restricting the TYPE as well as the target is what keeps that
-true of a client's own queue too: a stray self-post can never be
-mistaken for input.
-
-**AND LONG WORK STILL USUALLY BELONGS IN A CHILD PROCESS.** This does
-not replace the `/bin` pattern -- Disk Mark spawning `/bin/diskbench`
-and the File Manager spawning `/bin/cp` are still right, because a
-`/bin` program is independently useful and independently testable where
-a thread is neither. The case for a thread is work whose RESULT must
-live in the app's own memory: a decoded image is the example, since
-handing one back through a pipe that carries 1 KiB a read is absurd.
-
 ## `windows[]` IS ACTIVATION ORDER; WHAT IS ON TOP COMES FROM `wm_stacking()`.
 
 Since Always on Top (`docs/decisions/gui-compositor.md`, "Always on Top is a
@@ -4627,396 +2800,6 @@ always followed, and the reason a Wayland client cannot grab a key.
 - **A CONTROL THAT RECORDS A SHORTCUT MUST HOLD
   `uapp_inhibit_shortcuts()`** while it listens, or the compositor spends
   the very keys it is waiting for. It lapses on focus loss by design.
-
-## AN APP HANDED A FILE MUST SELECT IT, NOT JUST ITS FOLDER.
-
-Image Viewer and Music Player both browse a DIRECTORY and show the
-selected row (imgview.c's header says why), so a path argument is used
-twice: `k_path_dirname()` picks the folder and the basename picks the
-row. Both apps did only the first, and `uui_fileview_set_dir()` selects
-row 0 -- so opening a picture from the File Manager opened the
-alphabetically first picture in its folder instead. It shipped in two
-apps because the second was written from the first.
-
-**The selection goes AFTER `set_dir()`**, which clears whatever was
-selected before, and the name survives the `reload()` in `on_open()`
-because reload preserves a selection BY NAME. A file that the app's own
-filter rejects simply misses and row 0 stands, which is the right
-answer for "open this .txt with the Image Viewer".
-
-**And the regression test must LAUNCH WITH AN ARGUMENT.** Every check in
-`tools/tests/gui/imgview_test.py` started the app bare and then clicked, so all of
-them passed with the bug present -- the argument path had no coverage at
-all. Name a file that is NOT first in its directory, or the broken
-version passes.
-
-## A MENU BAR IN AN APP WITH ROUTED WIDGETS MUST BE `uui_menubar_ops`.
-
-`uui_menubar` has two interfaces now and picking the wrong one is a
-silent bug rather than a style choice.
-
-The HAND-ROUTED one is what Minesweeper uses: the app owns its
-`on_press`/`on_motion`/`on_release` and calls `uui_menubar_press()` and
-friends from them. That is correct for an app whose other controls are
-hand-drawn -- Minesweeper's board is a grid it paints itself -- and it
-declares no routed widgets at all. Notepad was the other one and is not
-any more; its bars and its file dialog are routed now.
-
-**AN APP THAT DECLARES `uapp_desc.widgets` MUST USE THE OPS TABLE
-INSTEAD** -- `tools/checks/check_key_routing.py` fails the build on the other
-pair now, after Image Viewer and Player shipped it (a click on a popup
-row re-selected the list row beneath and decoded the file again) --
-because a popup drops down OVER whatever is below the bar and
-`uui_router_press()` runs before the app's own `on_press` (`uapp.c`).
-Hand-routing there means a click on the File menu's first row ALSO lands
-on the widget underneath it -- in Terminal, on a tab. That is the exact
-problem `uui_widget_ops.overlay_active` exists to solve: a widget
-claiming an overlay is offered every press first, with no hit test. The
-popup is painted from `draw_overlay`, which `uui_router_draw()` runs
-after every widget's `draw`, so the z-order comes out right with nothing
-for the app to sequence by hand.
-
-The one wrinkle is how a commit gets out. The ops `release` slot returns
-only "did anything change", so there is nowhere for a code to come back
-through: the widget PARKS it, and the app takes it with
-`uui_menubar_take_code()` when the router names the widget through
-`uapp_desc.on_widget`. Taken once and cleared, because a redraw must not
-replay a command.
-
-**KEYS ARE STILL THE APP'S.** There is no `key` slot on the table, so
-F10 and the arrows are handled in the app's own `on_key` through
-`uui_menubar_key()` -- which also means an app is free to decide that an
-open menu outranks whatever else wants the keyboard. Terminal needs that
-ordering explicitly: every key it does not claim is a byte for the shell.
-
-**A HIDEABLE MENU BAR NEEDS A WAY BACK, AND F10 IS IT.** Terminal's
-menu bar is HIDDEN by default and View > Menu Bar hides it again once
-shown (in a terminal a row of chrome is a row of the product), and F10
-REVEALS a hidden bar as well as opening it, so the toggle is never a
-one-way door. The bar's ☰ button holds every menu command, so a hidden
-menu bar hides none of them. Konsole's own
-Ctrl+Shift+M is unavailable here: Ctrl folds `M` to 0x0D, so the binding
-would be indistinguishable from Shift+Enter (`api/keyboard.h`).
-
-## A TOOLBAR PRESENTS THE MENU'S COMMANDS, AND ONE `item_flags` ANSWERS FOR BOTH.
-
-`userland/libs/ui/uui_toolbar.h`. An item is an icon name, a tooltip and a
-CODE -- the same code its menu item commits -- and enabled/latched
-state is asked through the SAME `item_flags(int code)` callback the
-menu bar uses, so a latched button and a ticked menu item cannot
-disagree (Qt hosts one QAction in both places; this is that shape
-without the object -- see `docs/decisions.md`). A checked item draws
-PRESSED-IN via `uui_state_bg()`, the latched look every desktop gives
-a view toggle; a disabled one takes no hover and no click, but KEEPS
-its tooltip -- Windows' and Qt's do -- with the app's `why(code)`, when
-it sets one, as a second line saying what stands in the way (Disks:
-`refusal()`, "Unmount it first").
-
-**Tooltips ride the app's tick.** Hover records when it started,
-`uui_toolbar_tick()` called from `on_tick` says when to repaint, and
-the tip draws from `draw_overlay`, slid inward at the surface's edges.
-An app that never ticks gets working buttons and no tooltips. Commits
-are PARKED (`uui_toolbar_take_code()`), the menu bar's arrangement and
-for the same reason -- the ops `release` slot can only say "changed".
-First caller: the File Manager (Up/Refresh and the four View toggles,
-with Up greyed at the root through the same flags callback).
-
-## A CONTROL THAT CANNOT ACT IS GREYED, NOT OFFERED -- AND `item_flags` ANSWERS FOR EVERY COMMAND THAT CAN FAIL TO APPLY.
-
-A button, a toolbar icon or a menu row that is clickable and then does
-nothing is a small lie, and the commonest one a new app tells. Help
-Viewer's magnifier kept offering "larger text" after the text could grow
-no more (2026-10-21): the click did nothing, and nothing said why. The
-answer is the one Windows' menus and Qt's `QAction::setEnabled` give --
-the control reads disabled, takes no hover and no click -- and here it is
-the `item_flags(int code)` callback the toolbar and the menu bar share
-(the section above), asked on every draw.
-
-**For each command in a new app, ask "when can this not act?" and say it
-in `item_flags`.** The usual answers: Back and Forward with no history;
-Up at the root; Save and Revert with nothing changed; Copy and Cut with
-nothing selected; a command about the selected thing with nothing
-selected; Zoom in and out at their limits, and Reset zoom at 100%;
-Delete on an empty list; Undo and Redo with nothing to undo or redo. A
-bound that clamps silently (`set_zoom()` clamping) is the same bug one
-layer down: grey the control that reaches it.
-
-`tools/checks/check_control_states.py` enforces the half it can see: every
-`uui_toolbar_init()` / `uui_menubar_init()` given its items needs an
-`item_flags` assignment in the same file, one per bar (a context menu
-built later, `uui_menubar_init(&ctx, 0, 0)`, is not counted). It fails on
-a bar with none. The waiver is `flags-ok: <why every command always
-applies>` -- a REASON, not a comment. What it cannot see is whether the
-callback answers for every command that can fail to apply; that is for
-the person writing the app and the reviewer reading it. Audited when it
-was written: Theme Editor (Save and Revert, when not dirty), Device
-Manager (the device commands without a device, Load and Unload by what
-the driver allows) and Crash Reports (Open, Copy and Delete with no
-report) had it wrong.
-
-## TEXT A PERSON READS IS SELECTABLE AND COPYABLE -- THE TEXT CURSOR OVER IT, THE HAND OVER A LINK, A RIGHT-CLICK MENU.
-
-If an app puts a body of text on screen -- a document, a topic, a log, a
-manual page, a details pane -- the person looking at it can drag over
-part of it, press Ctrl+A for all of it, press Ctrl+C, and right-click for
-a menu. Read-only is not a reason: a browser's page, a PDF and Help are
-all read-only and all selectable. Help Viewer (`ui/uui_helpview.c`) is
-the worked example; the parts that were not obvious:
-
-- **SELECT IN READING ORDER, BY LINE -- NOT BY `y`.** Items on one line
-  differ in `y` with their font (a smaller `F1` in a sentence sits lower),
-  so sorting by `y` put it after the full stop and the copy lost it. Give
-  every laid-out item its LINE's top (`ly`) and sort by (region, line, x).
-- **A press on a link follows it on release; a DRAG from the same press
-  selects.** Arm the link on press, cancel it once the pointer has moved
-  past a few pixels, and let the release follow only an armed link
-  (`docs/gui-guidelines.md`, "Press, then commit on release").
-- **THE POINTER**: the text cursor (`WIN_CURSOR_TEXT`) over text, the hand
-  over a link and NOT the text cursor there, the arrow elsewhere. Verified
-  by `DebugConsole.cursor_shape()` after `warp_cursor()`, which gives the
-  compositor's RESOLVED shape (text 4, hand 7) -- a screenshot of the
-  sprite is not a test.
-- **THE MENU is the widget's own, through its `context_menu` slot**
-  (`ui/uui_ctxmenu.h`): Copy (greyed with no selection), Select All, and
-  over a link Open first. Rows that are about the app -- Back, Forward --
-  are handed to it with a `take_command()` after the widget reports a
-  change, so the widget does not know what history is.
-- **Copy with no selection copies the whole document** from the toolbar
-  button and Ctrl+C; paragraphs go on separate lines and a wrapped line
-  joins with a space. A drag past the top or bottom scrolls.
-
-The read-only widgets that still have no selection are on the roadmap
-(`uui_markdown` and the labels among them): a new app uses one that has,
-or adds it to the widget, rather than shipping unselectable text.
-
-## A TEXT FIELD OWES THE TEXT CURSOR, A BLINKING CARET AND ENTER -- WHEREVER IT IS DRAWN, THE COMPOSITOR'S TOO.
-
-Three things a person expects of every field and every dialog, in a
-window or drawn by the compositor itself (the login and lock screen, the
-Authentication Required dialog, the Start menu's search). Each shipped
-missing once from a field the toolkit did not draw (users D2, 2026-11-25):
-
-- **THE TEXT CURSOR OVER THE FIELD**, the arrow off it. A window's widget
-  names `WIN_CURSOR_TEXT` itself; **a compositor overlay with a field
-  fills its `text_at` slot** (`toywm/wm_overlay.h`), which
-  `client_cursor_at()` asks before any other overlay rule.
-- **THE CARET BLINKS** (`ui/uui_caret.h`'s one phase, solid after ten
-  idle seconds). uapp wakes a window for the flip by itself; the
-  compositor wakes for an overlay's only because the same `text_at` slot
-  puts it in `wm_overlay_caret_wait_ms()` -- an overlay drawn with a
-  caret and no `text_at` shows it SOLID, forever.
-- **ENTER IN A FIELD ANSWERS THE DIALOG** with its default button (OK,
-  Set, Rename), as Windows' `DM_GETDEFID` and Qt's `setDefault()` do;
-  greyed, it does nothing; a focused button keeps its own Enter. A uapp
-  dialog window names it in **`uapp_window_desc.default_button`** -- not
-  an `on_key` that tests for `'\n'`; `uui_dialog` has its own
-  `default_button`. A dialog whose Enter means something more particular
-  (a file dialog opening a folder, a renamer committing in place) keeps
-  its own handler and says why.
-
-And a picture on a compositor surface is the THEME's icon (`icon_get()`,
-tinted), not a glyph built from circles and bars: the login screen's
-hand-drawn Restart arrow was the odd one out beside the Leave page's.
-
-Tested: `tools/hostchecks/uitest/default_button_uitest.c` (the rule),
-`tools/tests/gui/login_test.py` (all three on the lock screen, Enter in
-Settings > Users; the blink check red with the wait hook removed).
-
-## THE SELECTED FONT IS THE PROCESS'S: A FUNCTION THAT SELECTS ONE PUTS BACK THE ONE IT FOUND.
-
-`ugfx_set_font()` is not a widget's setting, it is the whole process's:
-whatever a widget leaves selected is what the NEXT widget measures and
-draws in. Help Viewer's topic widget selected its zoomed face to draw and
-returned without restoring, and the magnifier zoomed the toolbar, the
-tree and the status bar with it (2026-10-21) -- a bug that reads as "the
-whole window zoomed" and sits nowhere near the line that caused it.
-
-The idioms, all in the toolkit already: `was = ugfx_set_font(f); ...;
-ugfx_set_font(was)`; `saved = ugfx_font_current()` and the same back; a
-push helper that RETURNS the old font (`return ugfx_set_font(f)`) with the
-caller restoring; or ending on `ugfx_set_font(NULL)`, the session's
-regular face. Put the restore before EVERY return -- an early return
-inside a draw was where it kept getting lost.
-
-`tools/checks/check_font_state.py` fails a function in `userland/` that calls
-`ugfx_set_font()` and does none of those. Setting a variable back counts
-only under the toolkit's own names for a saved font (`was`, `saved`,
-`prev`, `prior`, `old`, `orig`, `restore`): `f = font_for(...)` then
-`ugfx_set_font(f)` is the selection, which is the bug. The waiver,
-`font-ok: <whose job the restore is>`, is for a helper its callers
-bracket, or a screensaver that owns the whole screen. `--positive-control`
-takes the restores out of the widget that shipped the bug and checks that
-it is refused.
-
-## A STRING IS UTF-8: STEP IT BY CHARACTER, AND EVERY INDEX IS A BYTE OFFSET ON A CHARACTER BOUNDARY.
-
-Since UTF-8 step 1 (`docs/design/utf8-design.md`) every ring-3 `char *` is
-UTF-8, decoded where it is drawn or edited. A byte that starts no valid
-sequence is ONE character, drawn as its Latin-1 letter -- so text from
-before UTF-8 draws as it did -- and never U+FFFD. Three things follow:
-
-- **Step with `ugfx_text_decode()`, `ugfx_text_next()` and
-  `ugfx_text_prev()`, never `i + 1`**, and measure or draw the
-  codepoint (`ugfx_cp_advance()`, `ugfx_draw_cp()`).
-  `ugfx_char_advance()`/`ugfx_draw_char()` take one byte as Latin-1 --
-  right for `'n'`, wrong for `s[i]`, which draws `ż` as `Å¼`.
-  `tools/checks/check_text_loops.py` fails the build on that shape.
-- **Every index the text calls take or return is a BYTE offset**, on a
-  boundary: `ugfx_text_width_n(s, n)` is the first `n` bytes,
-  `ugfx_text_fit_chars()` returns bytes. A cut for a buffer goes through
-  `uutf8_cut()` (`base/uutf8.h`), or the last character is split and its
-  lead byte draws as a stray letter.
-- **A font with its own 0x7F-0x9F cells is a CODE-PAGE font** (w16's
-  Windows-1252) and is decoded one byte per character
-  (`ugfx_font_codepage()`). Text drawn in it must already be in that
-  code page; convert at the edge, as w16's clipboard does.
-
-The clipboard follows the same rule: `uclip_set_text()` stores UTF-8,
-re-encoding a stray Latin-1 byte as its letter, and an edge that needs
-another encoding converts at its own border (w16 to Windows-1252, VNC to
-Latin-1). The Terminal takes it as it is: since step 2 its cells hold
-characters and the shell's line editor reads UTF-8.
-
-## A TAB IS A SESSION, AND `uui_tabs` IS THE STRIP.
-
-`userland/libs/ui/uui_tabs.c` draws a row of tabs and reports clicks; it
-knows nothing about what a tab CONTAINS. **The caller owns the array**,
-exactly as `uui_fileview` owns its entries, and a label is a pointer the
-caller must keep alive -- which is what lets Terminal point one at its
-session's own title buffer and have a shell's OSC title appear with
-nothing copied.
-
-Three things the widget decides, because getting them wrong is what
-makes a tab strip annoying rather than broken:
-
-- **Natural width, capped, packed LEFT; equal shares only once they no
-  longer fit.** Konsole's, Windows Terminal's and Chrome's strip -- one
-  tab does not stretch across the window. The cost of a width that
-  tracks its title is a close box that moves while the pointer travels
-  to it, and Chrome's answer is the one taken: **widths are FROZEN while
-  the pointer is inside the strip** and recomputed when it leaves or the
-  count changes. `UUI_TABS_FREEZE_MAX` caps the table because the widget
-  owns no memory; past it the strip simply does not freeze.
-- **`hit` is a BOOLEAN.** Returning the index would make tab 0 -- the
-  one whose index is falsey -- report as not hit, which is CLAUDE.md's
-  standing widget trap and would silently make the first tab unclickable.
-- **Close commits on RELEASE**, like every other control here, and it
-  matters more than usual because the action destroys something: a press
-  dragged off the close box does nothing.
-
-**IN TERMINAL, A TAB IS ITS OWN pty, SHELL, GRID, SCROLLBACK, ALTERNATE
-SCREEN AND TITLE** -- Konsole's model, and GNOME Terminal's and Windows
-Terminal's. The strip belongs to the application because only the
-application can give a tab a terminal's state; WM-level window tabbing
-(KDE has it) would make each tab a whole process and could show neither
-a shell's title nor its scrollback. Per-tab job control is free: each
-shell is spawned `PGID_NEW`, so `Ctrl-C` reaches the job in the tab you
-are looking at.
-
-**THE SELECTED TAB IS A LIGHT LIFT WITH AN ACCENT BAR ON TOP.** It
-takes the theme's FIELD colour, rounds its top corners and carries a 2px
-accent along its TOP edge, the way VS Code marks one
-(`tab.activeBorderTop`). **Resting tabs are filled with the theme's
-`tab_rest` colour** (`UTHEME_TAB_REST`), darker than the strip's own
-ground and than the control face, so the strip reads as wells with one
-tab raised out of them.
-
-Both of those are corrections and the reasons are worth keeping. The
-accent sat on the BOTTOM edge, where it is a thin line directly above a
-terminal's black page and has the least contrast of anywhere it could
-be; and resting tabs were left the strip's own colour, so the selected
-one was lifted by TWENTY units out of 255 -- which shipped, and was
-reported as hard to tell apart with three tabs open. Fifty is the
-current lift (resting tabs took a theme colour of their own on
-2026-09-02, at the maintainer's request for darker resting tabs) and
-`uterm_test`'s c17 has its floor at twenty-five, above what was
-reported, because a check that accepts twenty accepts the bug.
-
-**A NEW TAB IS APPENDED, AND THE STRIP'S ORDER IS NOT SLOT ORDER.**
-Terminal keeps sessions in a fixed array and RECYCLES slots, so a strip
-built by walking that array appends only by accident -- it does so while
-slots fill 0,1,2, and stops the moment a middle tab is closed, because
-the next new tab takes the freed slot and reappears in the hole halfway
-along. `g_tab_slot` is the order of record and `open_tab()` appends to
-it, which is what every terminal and every browser does.
-
-**The selection follows the SLOT, not the index**, for the same reason:
-closing a tab to the left of the selected one shifts every index right
-of it, so clamping an index silently moves the selection onto a
-different shell. Only when the selected tab is the one that WENT does
-its index become the right answer -- it then lands on whatever took its
-place, which is Konsole's behaviour and every browser's.
-
-**And a session's default title carries no number**: it is `Shell`, not
-`Shell 3`. The strip numbers by POSITION and the slot is recycled, so
-the two disagreed as soon as a middle tab was closed -- the third tab
-would read `3: Shell 1`.
-
-**THE TABS ARE NUMBERED WHEN THERE IS MORE THAN ONE**
-(`uui_tabs.numbered`): `1: label`, Konsole's `%n: %d` and iTerm2's. It
-answers two questions at once -- the highest number is how many there
-are, the lit one is where you are -- and it earns its place because
-terminal labels COLLIDE by default: every tab in the same directory
-reports the same title, and three tabs reading `/` are indistinguishable
-however they are shaded. The widget draws it rather than the caller
-baking it into a label, because a label is not owned and a shell
-rewrites its own asynchronously. The number goes FIRST and the label
-takes what is left, so a long title clips and the number never does.
-
-Filling the selected tab with the PAGE's own colour instead -- Windows
-Terminal's and Konsole's merged tab -- was built and rejected: against
-near-white chrome a terminal's black page makes the selected tab a black
-block. See `docs/decisions.md`. Every colour here is the theme's,
-which is what that version could not be, since the page colour had to
-come from the caller.
-
-**THE `+` IS PINNED AT THE RIGHT END, AND IT TAKES ITS WIDTH BEFORE THE
-TABS SHARE WHAT IS LEFT.** `uui_tabs.show_new` plus `on_new`, off by
-default -- GtkNotebook's action widget and QTabBar's corner widget, and
-the placement GNOME Terminal and macOS Terminal use. Pinned rather than
-riding after the last tab (Chrome's, Windows Terminal's) because on an
-equal-share strip a button that walks rightward as tabs open is a target
-you have to look for. Subtracting its width FIRST is what keeps it off
-the last tab's close box.
-
-**ONE TAB STILL SHOWS THE STRIP**, which is a deliberate reversal of
-Konsole's default: the strip carries the `+`, and a control that only
-appears once you already have what it creates is not a control. The cost
-is a row of chrome on a single-shell window; what is bought is a
-geometry that does not jump when a second tab opens.
-
-**EACH SESSION HAS A READER THREAD, AND IT TOUCHES ONLY ITS RING.**
-Before tabs, Terminal polled one master every 30 ms; N tabs would have
-been N polls. A thread per session blocks in a real read, copies into a
-single-producer/single-consumer ring and calls `uapp_post()`; the MAIN
-thread drains every ring and feeds the parsers. **There is no `tick_ms`
-and no `on_tick` left at all** -- the window blocks and wakes only when
-something has actually happened. A full ring makes the reader WAIT
-rather than drop: dropping would corrupt a screen in a way nobody could
-diagnose from the result.
-
-## A TITLE COMES FROM THE SHELL, AS AN OSC.
-
-`ESC]0;<text>BEL` is what every terminal has taken as "set your title"
-since xterm defined it. `kernel/lib/ansi.c` resolves it to `ANSI_OSC`
-with the text in `p->osc` (api/ansi.h), and `/bin/tosh` emits one **per
-directory change** -- not per prompt, because `prompt()` is called
-several times per repaint and a title emitted there would put an escape
-sequence between every keystroke and its echo.
-
-**A CONSUMER MAY IGNORE IT, AND THE PHYSICAL CONSOLE DOES.** The
-sequence is swallowed either way (`vga.c`'s `default:` case), so a shell
-that sets a title is correct on a terminal with nowhere to put one --
-the same contract the alternate screen already has.
-
-Two parser rules worth knowing before extending it: **an OSC with no
-`;` is DROPPED rather than guessed at**, because "which string is this"
-has no safe default; and a code the terminal does not implement (a
-hyperlink, a clipboard write) is **swallowed, not reported**, or every
-one of them would rename the tab. The title itself is TRUNCATED at
-`ANSI_OSC_MAX` rather than refused -- the one place this parser guesses,
-and deliberately, since a title is decoration and losing its tail beats
-losing the whole thing.
 
 ## DIAGNOSTICS ARE A NAMED REGISTRY: THE COMPOSITOR IS THE PROVIDER `gui`
 
@@ -5187,153 +2970,6 @@ same CPU seconds and only the STATE moves, `ready` to `block(event)`.
 `tools/bench/idle_cpu.py` is the instrument, and only its DIFFERENCES mean
 anything.
 
-## `uui_dialog` IS THE MODAL QUESTION, AND IT SWALLOWS EVERY KEY WHILE IT IS UP.
-
-A title, up to six rows of text and up to six buttons, centred in the
-bounds the app hands it. It draws through `draw_overlay` and declares
-`overlay_active`, so it lands on top of the app's widgets without the
-app ordering anything, and `uui_dialog_take_code()` hands back the
-button's code once.
-
-Four things to know:
-
-- **Its `key` op returns 1 for EVERY key**, not just the ones it uses.
-  Behind a File Manager dialog is a listing where a letter seeks and
-  Enter descends, so a keystroke let through is a modal that is not one.
-- **It commits on RELEASE, and only on the button the press armed** --
-  this GUI's rule for every control, `docs/gui-guidelines.md`.
-- **A press ANYWHERE is consumed, including outside the box**, and a
-  click outside does NOT dismiss. These ask questions whose default
-  answer is not obvious, and a stray click is not an answer.
-- **`rows` are caller-owned pointers** and must outlive the dialog being
-  up; point them at the app's own buffers.
-- **`.margin = 0` MEANS "UNSET", NOT "NONE"** -- `uui_layout_margin()`
-  tests `> 0`, so a container asking for zero gets the font-derived
-  default anyway. A nested layout gets none because `nested` is set,
-  not because anyone wrote 0. **AND A SCROLL VIEW'S CONTENT IS NESTED**:
-  it is run directly rather than through the ops table, so it used to
-  keep the outermost default and the page inside one paid the margin
-  TWICE -- once for the window, once again inside it. Task Manager's
-  Overview sat 29 px in where its own tab strip sat 14.
-- **A ROW IS NOT A GRID. `UUI_GRID` is** -- uniform cells, `cols`
-  across, a partial last row simply leaving cells empty. A column of
-  rows sizes each row's height independently and shares each row's
-  leftover width among whatever declares `UUI_FILL_W`, so a last row
-  holding one tile and a spacer gives that tile its natural width PLUS
-  half the leftover -- wider than the cards above it, never the same
-  twice, and no spacer needed once it is a real grid.
-- **AN ACTIVE OVERLAY DOES NOT YET OWN THE CURSOR, and an app that
-  names its own must test for a modal itself.** `uui_router_cursor()`
-  falls THROUGH an overlay to the widgets behind it, so the I-beam of a
-  text area nobody can click shows over a modal. **So an app that names
-  its own cursor must gate it on `uui_dialog_is_open()` itself**, in
-  `on_motion` AND where it opens the dialog -- Alt+F4 and the X move no
-  pointer, so a motion-only gate leaves the caret until the mouse
-  happens to move. Notepad is the worked example. The toolkit fix --
-  stop the walk at an overlay, and resolve the app's request per frame
-  -- was written, verified in QEMU, and WITHDRAWN when it crash-looped
-  `toywm` on bare metal with no mechanism established (`docs/roadmap/bugs.md`,
-  `docs/decisions.md`, and the roadmap item). Read those before
-  attempting it again, and delete the per-app gates when it lands.
-- **`uui_dialog_take_code()` RETURNS -1 ON EVERY PRESS**, because
-  `on_widget` runs for the press as well as the release and the dialog
-  parks its code only on the release. A `switch` whose `default` acts --
-  clearing state, cancelling, closing -- therefore acts on the press,
-  half an event before the answer arrives. Take the code, `break` on a
-  negative, and only then switch; the menu bar's `if (code > 0)` is the
-  same guard. This cost a real bug in Notepad: the press wiped the
-  parked action and Don't Save closed nothing, while Cancel looked
-  perfectly fine because "do nothing" is what Cancel means anyway.
-
-Its buttons are equal-width, sized to the widest label and then CLAMPED
-so the row fits the box -- the row is right-aligned, so an unclamped
-sixth button pushes the FIRST one off the left edge and it draws as a
-fragment of its own label.
-
-## A LONG FILE OPERATION RUNS ON A WORKER THREAD, AND ITS QUESTIONS COME BACK AS POSTS.
-
-`userland/apps/apps/files/fm_jobs.c` drives `base/ufileop.h` on a `pthread`, because
-the alternatives both fail: a loop on the event loop freezes the window
-(this file's long-work rule), and a spawned `/bin/cp` cannot report
-progress, be cancelled, or be asked anything.
-
-**The worker touches NOTHING in Toykit.** It writes progress into a
-block under `g_lock` and calls `uapp_post()`; every widget, every draw
-and every decision happens on the main thread. A conflict is posted the
-same way and the worker then BLOCKS until the main thread answers.
-
-**The wait is `sys_sleep_ms(30)`, a poll of two ints, not a condition
-variable.** It was chosen while `pthread_cond_wait` spun on `sys_yield()`
-(until d9369aa9), when a worker parked on one burned a core for as long
-as a person took to read a dialog; the condition variable parks on a
-futex now, so this call site may move onto one when `fm_jobs.c` is next
-touched.
-
-**A no-answer sentinel of `-1` is TRUTHY**, so `while (!answer)` falls
-through instantly and the copy proceeds while the question is still on
-screen. Write `< 0`.
-
-**A test must not count keystrokes to reach a button.** The app reports
-`layout dialog <open> <hot>` for exactly that: stepping one arrow at a
-time and confirming `hot` each time is the difference between testing
-the dialog and testing keystroke delivery -- one dropped arrow otherwise
-commits the button beside the intended one, which passes as the wrong
-behaviour rather than failing.
-
-## A WIDGET IS NAMED BY ITS ID, NEVER BY ITS POSITION IN THE ARRAY.
-
-`g_widgets[]` is an app's widget list and `uui_item.id` is what names an
-entry. An index derived from the array's LENGTH -- `(g_widget_count -
-3)` -- is a number a different file has to keep true, which is the shape
-CLAUDE.md's "prefer facts that cannot go stale" rule exists to stop.
-
-It shipped in the File Manager: appending `uui_dialog` shifted three
-macros at once, so hiding the tree hid the tree SPLITTER, and hiding the
-pane splitter hid the CONTEXT MENU. The visible results were a tree
-drawn over the menu bar and a right-click that did nothing in
-single-pane view -- neither of them anywhere near the array.
-
-**`tools/checks/check_widget_ops.py` fails the build on it now**, chained forms
-included, waivable with `widget-ops-ok: <reason>`. The replacement is a
-linear `widget_by_id()` over a dozen entries.
-
-## A TEST MUST NOT DERIVE GEOMETRY THE APP ALREADY KNOWS.
-
-A row's origin, the row under the pointer, whether a button is up: the
-app has each of these exactly, and a test that recomputes one is
-measuring its own arithmetic. The File Manager reports `layout rowy`
-(where row 0 starts, past the column header), `layout hoverv` (the
-hovered row as a VIEW position, since `hover` is a source row a test
-cannot map back), `layout dim` and `layout cancel` for this reason.
-
-**The failure is quiet, which is why it earns a rule.** "Pane top plus
-n rows" is off by the header and lands on the neighbouring row -- a
-perfectly plausible thing to have clicked, so the test reports the
-feature as broken rather than the aim as missed. That cost four full
-runs in one session.
-
-Two things follow. **Confirm the aim, don't just take it** --
-`DebugConsole.warp_confirmed()` re-warps until the app agrees what is
-under the pointer, and `warp_cursor()` alone is not that (it confirms
-the POSITION, a different claim). And **poll with `layout_now()`, not
-`wait_layout()`, when nothing needs to change**: the block is emitted
-only when it CHANGES, so waiting on a predicate after a no-op warp sees
-no frame at all and times out.
-
-## A PERSISTED VIEW STATE IS INHERITED BY EVERY LATER RUN.
-
-Anything an app writes to its `/etc/<app>.conf` -- the File Manager's
-pane count, tree visibility and view mode -- is state the next boot
-starts in, so a test that never sets it only ever exercises one value.
-The whole GUI suite was green while right-click was dead in single-pane
-view, because no check had ever turned the second pane off.
-
-**Visit each value of every persisted toggle**, and restore what you
-changed: a test that leaves the app in single-pane mode hands the next
-section a layout it did not expect. That is also why `make clean-disk`
-can "fix" a bug -- it resets the config, not the code.
-
-
 ## A WINDOW'S SIZE BELONGS TO ITS BUFFER, AND THE COMPOSITOR ADOPTS IT ON THE PRESENT.
 
 A client owns its pixels, so a resize is a proposal it answers
@@ -5397,7 +3033,6 @@ goes black -- needs a client slow enough to repaint that the gap is
 visible, which is why it is checked in `imgview_test.py` and not in
 `uapp_test.py` (winclient repaints instantly, and the check passes there
 with the bug present).
-
 
 ## A DRAG'S APPEARANCE IS A SETTING, AND `auto` LEARNS RATHER THAN GUESSES.
 
@@ -5632,165 +3267,6 @@ the bar names and a pending dead key.
   same `resize_ask()` the grip does, so it drives the real path
   (propose, the client answers, adopt) rather than a second one.
 
-## A DRAG IS A ROUTER SESSION BETWEEN A SOURCE AND THE WIDGET UNDER THE POINTER, AND IT STAYS INSIDE ONE WINDOW
-
-`uui_route.c`'s third rule (2026-09-10). A press is a click until the
-pointer moves `UUI_DRAG_THRESHOLD` with the button held; then the grab
-holder is asked `drag_start` ONCE, and if it fills a `struct uui_drag`
-the grab becomes a drag: every motion goes to the widget under the
-pointer as `drag_over` (with a leave, `UUI_NOWHERE`, to the one being
-left), the release becomes `drop` on a target whose last `drag_over`
-accepted, the source hears `drag_end`, and the app is told with
-`on_widget(id, UUI_REASON_DROP)` naming the TARGET -- it reads the
-payload with `uapp_drag()` and where from the widget
-(`uui_fileview_drop_target()`, `uui_tree_drop_id()`). Esc cancels.
-Qt's QDrag/QDropEvent and GTK's drag-motion/drag-drop have this shape.
-
-**THREE THINGS THAT ARE NOT THE APP'S.** The copy/move bit: `d->copy`
-is Ctrl held, set by the router, so every source and target agree
-(Explorer's rule; Dolphin asks with a menu on drop, which a target is
-free to do instead). The ghost: the source's `drag_draw`, painted after
-every overlay, because there is no drag cursor shape -- EXCEPT a FILES
-drag uapp has exported, whose image is the compositor's everywhere
-(`ghost_elsewhere`; below). And the threshold, so a sloppy click never
-moves a file.
-
-**A DROP TARGET NAMES WHERE A DROP LANDS, OR THE DRAG IMAGE SAYS
-NOTHING THERE.** The compositor's chip reads "Move to Pictures" from the
-window under the pointer (`WIN_REQ_DRAG_FEEDBACK`, uapp sends it), and
-the name comes from the accepting widget's optional `drop_name` op --
-the file view's target folder, the tree's folder row. A new target that
-takes files fills it, or a drop there is accepted with no words under
-the icon (`docs/decisions/gui-compositor.md`, "The drag image is the compositor's").
-
-**THE TRAP IS THE PRESS.** A plain press used to clear the marked set
-on the way DOWN, so a drag could never carry more than one file. The
-fileview defers that clear to a release that turned out to be a click
-(`deferred_clear`); `drag_start` cancels it. A widget copied from the
-fileview inherits the deferral only if it copies that too.
-
-Between WINDOWS is the compositor's, not the toolkit's -- the pointer
-leaves the source client's surface -- as `wl_data_device` is Wayland's;
-`docs/roadmap/roadmap.md` has it. `tools/checks/check_widget_ops.py` refuses a `drop`
-without a `drag_over` and a `drag_start` without a `drag_end`.
-
-## AN EMPTY-SPACE CLICK DESELECTS, AND THE RUBBER BAND WORKS IN EVERY VIEW
-
-A plain press on a fileview's empty space clears the marks AND the
-cursor row (`selected = -1`, an already-legal state) -- Explorer's and
-Dolphin's rule -- and arms a band; Ctrl or Shift keeps the set and
-makes the band ADD. Decided at the PRESS (`fv_empty_press()`), not at
-`rb_end()`, which is what makes it identical in Details and List: those
-views had no band and so no band-clear to fall out of. The band's rects
-there are the table's rows (`tb_rb_rect()`), the same rubberband.h
-engine as the icons grid.
-
-## THE FOLDER TREE FOLLOWS A NAVIGATION, NEVER A TOGGLE
-
-`tree_reveal_path()` (userland/apps/apps/files/fm_tree.c) opens every ANCESTOR of
-the active pane's new directory, rebuilds, selects the node and
-`uui_tree_select_id()` scrolls it into view. It runs from
-`on_pane_dir()` and nowhere else. The first version was reverted for
-fighting a branch the user collapsed while standing in it; the fix is
-the trigger, not the mechanism: a collapse changes no directory, so the
-collapse stays until the next navigation re-reveals -- which is what
-Dolphin's folder panel does, and what Explorer's "expand to current
-folder" option does when it is on. The node itself is NOT opened, only
-its ancestors.
-
-## MARKS SURVIVE A RELOAD BY PATH, BECAUSE THE VOLUME'S GENERATION NEVER STOPS MOVING
-
-`uui_fileview_reload()` remembers every marked row's PATH (no cap: an
-operation on 300 marked files must not run on the 64 a reload kept),
-the selected row's path and an empty selection, re-reads the rows, and
-marks the same paths again. PATHS, not names: a search's results and
-Recent hold rows of one name from several folders, and a name snapped
-the selection to the first of them. It used to clear the set, on the sound reasoning that a mark
-names a row and the rows are being replaced; what that missed is WHEN
-a reload happens. The File Manager reloads on a tick whenever
-`SYS_FS_GENERATION` moved, and on a running desktop it moves every
-second or so (service logs are files), so marks vanished about half a
-second after they were made unless the user happened to be mid-band.
-That was the whole of the "marking files does nothing" cluster in
-`docs/roadmap/bugs.md`: Insert marked the row, the next tick unmarked it, and
-the tool read the second state. Found with a return-address log in
-`clear_marks()`, resolved through `pmap` and `addr2line`.
-
-**THE TRAP THAT REMAINS**: a caller acting on marks still snapshots the
-paths before a long operation (`queue_from()` does) -- a name can be
-re-marked on a row that no longer means the same file only if the
-file was replaced under the same name, which is the case a snapshot
-cannot help with either.
-
-## A QUESTION ACTS ON WHAT IT WAS ASKED ABOUT, NOT ON WHAT IS SELECTED WHEN IT IS ANSWERED
-
-A dialog about files -- Delete, Rename, New folder, Compress, Extract
-to... -- keeps what it was opened on (the paths, or the folder, pane and
-item count) and checks it when answered; it never reads the selection
-again at that moment. The panes stay live behind a question: the
-listing reloads every second or so (the entry above), a selected file
-that went away hands the selection to the first row, the title-bar tabs
-are the compositor's and outside the dialog's scrim, and a folder
-chooser is a window of its own. Read late, a Rename typed for one file
-renamed whichever row had taken its place. The File Manager's Delete
-card keeps the paths (`g_del_ops`); its prompts keep the folder and name
-and refuse with "the folder changed -- nothing was done"; a tab click
-is ignored while a question is up.
-
-## A VIRTUAL FOLDER IS A `uui_fileview` SOURCE, RESOLVED FROM ITS NAME ON EVERY RELOAD
-
-A listing that is not a directory -- the Recycle Bin (`trash:/`),
-search results (`search:<dir>`), an archive's inside (`zip:<file>`) and
-Recent (`recent:/`) -- is a
-`struct uui_fileview_source` (KDE's KIO worker, a Windows shell
-folder): the caller's rows, its own details columns (the name first),
-and each entry's REAL path. The view's `dir` is the folder's name, and
-`uui_fileview_set_resolver()` maps a name to its source on every reload,
-so Back, Forward, a saved pane folder and the breadcrumb
-(`uui_pathbar_set_scheme()`) reach it with no special case of their own.
-
-**Every path accessor answers the REAL path** (`fv_entry_path()`):
-open, copy, Properties, thumbnails and the details pane must never join
-`trash:/` with a name. **A source's rows are its own** -- the widget's
-filter is skipped, so an entry's index is the position the source wrote
-it at, valid for its `path`/`cell`/`compare` until the next reload; no
-"..", no drag out, no drop in, and activating a folder reports
-`on_open` instead of descending unless the source `descends` (an
-archive's folders are themselves names it resolves; `up` says where
-Backspace goes). **A source may band its rows** (`group`/`group_title`,
-details view only -- the icon grid has no caption tile) **and name the
-sort it opens with** (`sort_col`/`sort_dir`; leaving goes back to Name),
-which is how Recent is newest first under Today and Yesterday. **A watcher polls what the source is
-built from** (`fm_watch_path()`), since `SYS_FS_GENERATION_OF("trash:/")`
-is an error, and an error compared with itself never reports a change.
-
-## THE DESKTOP'S ICON SIZE IS A NAMED SETTING, THE ICONS ARE CENTRED, AND A CAPTION IS TWO LINES
-
-`desktop.icon_size` = `small` | `medium` | `large` (32/48/64 px),
-declared by `/etc/settings.d/desktop.icon_size`, read by
-the desktop on the same generation poll as the wallpaper and applied
-at once by the context menu. Named sizes rather than a pixel count
-because a menu can list three names with a tick and System Settings
-draws an ordered enum unaided (Windows' View > Large/Medium/Small
-icons; KDE names its steps too). The pixel value of a name is the
-DESKTOP's, not the registry's. **A SIZE CHANGE REFLOWS ONLY WHAT NO
-LONGER FITS**: a saved cell is a (column, row), and rows that fit at 48
-px do not at 64, so a full column's tail went under the taskbar on the
-laptop. `reflow_overflow()` moves those icons to the nearest free cell
-above the taskbar (`nearest_free_cell()` is bounded by
-`rows_that_fit()` now) and saves them; everything that still fits stays.
-
-The icon sits centred in its column and the caption is up to two
-word-wrapped lines under it, centred, the second cut with `..` when
-the name runs on -- KDE's and Windows' default -- through the toolkit's
-`uui_label_wrap_next()`. The File Manager's icon view does the same
-with the same helper. `icon_box()` is the ONE function that says where
-an icon is: drawing, the hit test, the rubber band and `gui icons
---json` all read it, which is what lets a test click what the desktop
-reports instead of hardcoding a 48 px tile at (16, 16). The cell's own
-x stays the column's left edge, which is what the grid, the drag and
-the saved positions speak; only the drawing and the hit box are offset.
-
 ## A POPUP OPENED FROM ANOTHER OVERLAY NAMES IT AS ITS PARENT, AND `close_others()` SPARES BOTH
 
 `wm_overlay_set_parent(name)` before opening the child; the child clears
@@ -5840,20 +3316,6 @@ on nothing beneath. The worked example is `users_page_test`'s
 `keyboard_over_people()`; an overlay's own lit state goes into its `gui`
 debug JSON (`gui login`'s `hot`) for it.
 
-## A DEFAULT ICON CELL IS CHOSEN AFTER THE SAVED ONES, NOT BEFORE
-
-`desktop_load_positions()` runs in two passes. Pass 1 places only the
-cells the user actually chose and parks everything else OFF-GRID; pass 2
-gives each remaining icon the first FREE cell in the default
-column-major order. It used to default every icon to its index's cell
-and then overwrite that from `desktop.conf`, so a NEW icon's default
-could be a cell a saved position already owned -- with nothing checking.
-A launcher added from the Start menu landed ON TOP of another icon.
-
-The off-grid park is what makes pass 2 work: without it "not placed yet"
-and "placed at 0,0" are the same value. `gui icons --json` reports every
-icon's rect, so two sharing one is assertable.
-
 ## A SELECTION CHANGE MUST DAMAGE THE RECTS IT CHANGED, NOT JUST SET `redraw_pending`
 
 `redraw_pending` with no damage repaints everything only in a QUIET
@@ -5868,119 +3330,6 @@ damages every icon whose state moved.
 **THE TEST FOR THIS CLASS IS A PIXEL, NOT A REPORT.** `icons_test.py`
 asserts both halves and the pixel half is the one that reddens -- its
 positive control leaves the JSON check green.
-
-## THE WM CONTEXT MENU IS `uui_menubar`, WITH THE PANEL'S ITEM MODEL OVER IT, AND THE DESKTOP'S MENU IS WINDOWS' SHAPE
-
-`context_menu.c` opens a `struct uui_menubar` through
-`uui_menubar_open_at()` with `count == 0`, so the widget draws and
-hit-tests and this file only supplies rows. `struct context_menu_item`
-keeps `label`/`on_select`/`ctx` -- a caller packs a `gui_app *` or a
-window index into `ctx`, which the widget's `int code` cannot carry;
-the code maps back to the row here -- plus the optional `sub`,
-`sub_count`, `checked`, `separator`, and the widget's row extras:
-`icon`/`tint` (an action role), `accel`, `strip`, `disabled`. `checked`
-and `disabled` are answered through the widget's `item_flags`, so they
-follow the caller's live struct with nothing to keep in sync.
-
-**It has NO COLOURS OF ITS OWN**: the WM's menus are the toolkit's card
-(`ui/uui_popup.h`), so a desktop menu and an app's are one design.
-Submenus nest TWO deep (Open > Category > app) out of one pool of rows.
-**It takes the keyboard** through the overlay registry's `key` op
-(`context_menu_key()`): the widget's keymap, a commit running the row
-exactly as a click does. A separator is a `NULL` label. `gui ctxmenu
---json` reports each row's own rect (`x`, `w`, `cx` -- a strip button's
-are its own), `disabled`, the open submenu under `sub` and the one below
-it under `sub2`, all from `uui_menubar_item_rect()`.
-
-It works inside the compositor because `uui_popup_open()` is a no-op
-with no provider and the panel installs none for its own surface, so
-every level draws into `wm_surface()` -- clamped against the rectangle
-`wm_popup_place()` defines, handed to the widget as its bounds.
-
-The desktop's background menu is Open > (by the Start menu's
-categories), New folder, Paste (greyed with nothing to paste), Refresh,
-Sort by name, Icon size > (ticked), System Settings; an icon's is a
-strip of Cut, Copy, Rename, Delete, then Open and Properties -- Windows
-11's. Each row's icon is coloured by what it does.
-
-**THE TRAP FOR A TEST**: a real-mouse click after a `warp_cursor()`
-onto a submenu row did not land (`icons_test.py` measured it); the
-injected `dbg.click(x, y)` at the reported row centre does.
-
-**THE RESIZE CURSOR IS RASTERISED ANALYTICALLY, NOT STEPPED ALONG ITS
-AXIS.** For each pixel, how far ALONG the arrow (u) and how far ACROSS
-it (v) decides whether it is filled -- which is solid in any direction
-and makes the three one arrow rotated. Stepping along the axis sets only
-the pixels whose `x + y` is even on a DIAGONAL, so the corner cursor came
-out a checkerboard and read as bigger and different from the edge ones;
-`RZ_DIAG` (256/sqrt(2)) is what keeps a diagonal arrow 19 px long rather
-than 27. `wm_render.c`'s `draw_resize_cursor()` is the BUILT-IN
-fallback only: since Classic was redrawn (2026-10-01) every shipped
-theme is an image theme over `tools/gen/gen_cursors.py`'s one supersampled
-geometry, and the generator no longer ports this arithmetic (it was
-`resize_shape()`). The shape is CENTRED on its hotspot, so
-`cursor_rect()` gives it a centred box: the other built-ins draw down
-and right from theirs.
-
-## THE DESKTOP'S SELECTION IS GLASS, ITS HOVER ASKS `wm_point_on_desktop()`, AND A CAPTION RENAMES IN PLACE
-
-The selection and the hover are `uui_glass_round_rect()` over the
-wallpaper (white at a per-state alpha, a rounded edge when selected),
-drawn in `icon_hl_rect()` so what is painted and what is damaged stay
-one rect. **The hover is fed from `wm.c` with the WM's own answer to
-"is the bare desktop under the pointer"** (`wm_point_on_desktop()`: no
-overlay, no taskbar, no window), because the desktop cannot see what
-is on top of it -- asking only `icon_hit_test()` lights an icon through
-a window. It is a REGISTRY index like the selection, so a reload resets
-it.
-
-**Rename is in place**: `begin_rename()` puts a `uui_textbox` over the
-caption with the name -- not the extension -- selected (the File
-Manager's rule), `desktop_handle_key()` takes every key while it is up,
-and `desktop_rename_click()` runs FIRST for every left click, consuming
-one on the field and committing on any other. A file goes through
-`sys_rename()`, which refuses an existing name; a LAUNCHER's caption is
-its `Name=`, rewritten line by line with the rest of the file kept, so
-the file name, its saved position and its AppId do not move. `gui icons
---json` reports `hovered` and `renaming` per icon.
-
-## THE DESKTOP IS `/home/user/Desktop` AND NOTHING ELSE: A `.desktop` FILE THERE IS A LAUNCHER, THE APPLICATION DATABASE IS `/usr/wm/applications`, AND EVERY VERB IS A CHILD PROCESS
-
-Every icon in `userland/apps/system/toywm/desktop.c` is an entry of `/home/user/Desktop`, in
-name order, directories first -- KDE's Folder View and the Windows
-desktop are folders with the shortcuts in them. A `.desktop` file there
-is drawn as the launcher it describes (`gui_app_read_entry()`, the same
-parser the application database uses) and opens through the registry
-entry with its `AppId`, or runs its `Exec=` directly when the database
-no longer has one. It is cut, copied, dragged and deleted like any
-file. **The application database (`/usr/wm/applications`, formerly
-`/usr/wm/desktop`) puts NOTHING on the desktop**: it feeds the Start
-menu and the desktop menu's Open > submenu, and a Start menu row's
-right-click offers "Add to desktop", which writes `<app_id>.desktop`
-into the folder. Five launchers are seeded ONCE (`seed/once/`, copied
-only when missing), so deleting one sticks across `make iso`. The
-folder is re-listed on the same generation poll as the wallpaper, and
-a change re-derives the grid (positions are saved under
-`file:<filename>`, so a launcher keeps its cell whatever its `Name=`).
-A plain file opens through `/bin/open` (its association), a directory
-in the File Manager.
-
-**THE COMPOSITOR DOES NO FILE WORK.** Copy and Cut put the selected
-files' paths on the system clipboard (`media/uclip.h`, the File
-Manager's own carrier, so the two exchange freely: Ctrl+C on a desktop
-icon then Ctrl+V in a pane, or Ctrl+C in a pane then Paste on the
-desktop). Paste spawns `/bin/cp -r` or `/bin/mv` per item with an argv;
-Delete asks through the WM's confirm dialog and spawns `/bin/rm -r`;
-only "New folder" is a syscall, because `mkdir` is one. A long
-operation in the compositor's loop would freeze every window
-(docs/conventions/gui.md, "LONG WORK BELONGS IN A CHILD PROCESS").
-
-**The desktop is the keyboard focus when no window is** (`wm.c`'s
-dispatch): Ctrl+C/X/V and Delete reach `desktop_handle_key()` there and
-nowhere else. And a right-click over an icon SELECTS it first and opens
-that icon's menu -- Open for a launcher; Open, Cut, Copy, Delete for a
-file -- the rule every file manager has. The per-icon identity
-`desktop.h` once said was missing is a file's path.
 
 ## A DRAG BETWEEN WINDOWS IS BROKERED BY THE COMPOSITOR, AND ITS PAYLOAD RIDES A SLOT BESIDE THE CLIPBOARD
 
@@ -6184,95 +3533,6 @@ file two levels down needs its own topic (that is why `~/.config/effects` is
 separate from `/etc`). Hand edits are covered by the directory watch;
 the registry's own writes arrive both ways, which is harmless.
 
-## THE TEXT CARET BLINKS FROM ONE PHASE PER PROCESS (`ui/uui_caret.h`), AND STOPS SOLID TEN SECONDS AFTER THE LAST INPUT
-
-A widget that draws a caret asks `uui_caret_visible()` at the moment it
-draws it -- `uui_textbox` and `utext` (so `uui_textview`, Notepad) do --
-and never keeps a blink timer of its own. The call also RECORDS that a
-caret was drawn in this phase, and `uapp`'s wait loop wakes for the next
-flip only then; a key or a press anywhere in the process restarts the
-cycle on. Windows, Qt and GTK all blink one caret per app, and GTK's
-`gtk-cursor-blink-timeout` is copied: after ten seconds of no input the
-caret stays SOLID, so an idle window sits still
-(`docs/gui-guidelines.md`, "An idle screen must SIT STILL").
-`desktop.caret_blink` turns it off. The Terminal's grid cursor keeps its
-own `cursor_blink`, since a terminal's cursor is the program's, not a
-field's.
-
-**THE TRAP: a flip is due, the repaint draws NO caret (its field lost
-focus), and the loop asks for the repaint again forever** -- 100% CPU
-in every window that had once had a caret. `uui_caret_wait_ms()` returns
-0 ONCE per phase for that reason; a caller must act on the 0 it gets
-rather than asking twice.
-
-## "SHOW ADVANCED SETTINGS" APPEARS ONLY ON A PAGE THAT HAS ONE
-
-System Settings' disclosure is shown when the open page declares an
-`Advanced=1` setting, not whenever `g_show_advanced` is set: that flag
-is global, and testing it put the checkbox on every page once it had
-been ticked on one. No stock setting is `Advanced=1` now --
-`system.cursor.style`, the only one, is a plain setting on the Console
-page -- so the checkbox appears only for a setting a user adds.
-
-## `uui_table` GROUPS AND ITS TREE ARE ORDERINGS, AND THE FOLDED STATE IS THE APP'S
-
-`uui_table_set_groups()` and `uui_table_set_tree()` add to the sort, in
-one `order`: groups outermost (ascending, never re-sorted), then the
-parent tree, then the comparator among SIBLINGS -- so a sorted tree keeps
-each child under its parent, as GtkTreeView and KDE System Monitor do. A
-group's caption is a VIEW row with no app row: `uui_table_source_row()`
-answers -1 for it, keys step over it and nothing selects it. A parent in
-another group does not nest, and a cycle is cut rather than followed.
-
-**The table never stores whether a parent is folded.** It asks
-`collapsed(row)` and leaves an expander click, or Left/Right, in
-`toggled` for `uui_table_take_toggled()`; the app flips its own state,
-keyed by what the row IS (Task Manager: the pid), and calls set_rows(). A
-row index moves on every refresh, so a table that remembered "row 7 is
-folded" would fold whichever process slid into row 7. Cell HEAT
-(`uui_table_set_heat()`, 0..255) is shaded in the theme's accent, and
-selection outranks it. `tools/hostchecks/uitest/table_tree_uitest.c` covers all of
-it with a fixture stored out of screen order.
-
-## A BUTTON'S CLICK IS `on_action`; `on_widget` NEVER CARRIES A COMMAND, AND A HOVER REACHES IT ONLY IF ASKED
-
-`uapp` tells an app about its widgets through two callbacks, and keeps
-them apart (`ui/uapp_window.c`'s `tell_app()`). **A lone `uui_button`'s
-COMMIT** -- released over itself while armed, or Space/Enter on it --
-arrives as `on_action(a, code)` with the button's code; its press, hover
-and drag-off reach the app not at all. **Every other widget's change**
-arrives as `on_widget(a, id, reason)`. Three rules follow.
-
-- **MOTION reaches `on_widget` only while a button is HELD** (a drag, a
-  scrollbar thumb), or for an item flagged `UUI_TRACK_HOVER` -- Qt's
-  `setMouseTracking()`, for the one view that needs hover changes (Task
-  Manager's table, whose highlight follows its pid across a refresh).
-- **Widget ids are UNIQUE.** `uapp` finds the item behind an id to decide
-  which callback it is, so an app declaring one twice is refused at
-  startup (`uapp: BUG ... declares widget id N twice`).
-- **A lone button needs an `on_action`**, or it is refused the same way
-  -- a button nobody hears is a button that silently does nothing.
-
-Before this, buttons reported press, motion and release through
-`on_widget` and every app had to filter the reason: Task Manager's
-first build sent SIGSTOP four times per click, Settings' options dialog
-closed on the hover that opened it, and Crash Reports' table (id 1)
-equalled its Open command (1), so every row the pointer crossed opened
-a Notepad. `tools/tests/gui/hover_sweep_test.py` hovers every widget of every app
-and fails on anything appearing.
-
-## A CLIENT HOLDS ITS OWN MINIMUM: `uapp` CLAMPS A PROPOSED SIZE TO `min_w`/`min_h`
-
-TWS clamps a resize proposal to the minimum a client declared in its
-hints -- but a size remembered in `~/.config/windows.conf` is proposed at
-CREATE, before those hints arrive, so it can be anything. `uapp`'s
-`WIN_EV_RESIZE` handler therefore raises a proposal to `desc.min_w` and
-`min_h` before resizing; the client commits its own size (Wayland's
-configure rule), and the frame follows the buffer it presents. Task
-Manager sets its minimum from the font in `on_size()` (so the minimum is
-font-derived), which is why its `uapp_desc` is a static rather than
-main()'s local.
-
 ## TRANSPARENCY IS GLASS THE COMPOSITOR PAINTS: A SURFACE'S GROUND GOES THROUGH `wm_glass_paint()`, FROSTED GLASS IS PART OF ITS RECT'S DAMAGE, AND A CLIENT ONLY MARKS WHERE ITS GLASS IS
 
 `userland/apps/system/toywm/wm_glass.h` is the model; `docs/decisions/gui-drawing.md`
@@ -6309,191 +3569,6 @@ main()'s local.
   frosted rect every time, and a hash of it decides whether the last
   blur can be reused. Do not skip that repaint to save time; it is what
   makes the hash a measurement.
-
-## A TRAY FLYOUT IS A `wm_flyout` CARD, AND ITS ACTIONS RUN AS CHILD PROCESSES
-
-- **Draw a flyout with `userland/apps/system/toywm/wm_flyout.h`**: `wm_flyout_card()`,
-  `_hero()`, `_rule()`, `_caption()`, `_kv()`, the footer `_button()`s,
-  `_switch()`, `_radio_row()`. Lay it out from `wm_flyout_metrics()` in
-  the flyout's OWN `*_geometry()`, which stays the one answer drawing,
-  hit-testing and `gui <name> --json` ask. Text at rest passes
-  `wm_flyout_ink()` (`UGFX_TRANSPARENT`) as its `bg` -- a flat colour
-  there is wrong on the footer band and on glass, and a placeholder 0
-  blends every glyph edge toward black (it shipped that way for one
-  build and read as smeared text).
-- **An open flyout is on glass**: its rect goes in
-  `wm_glass_frosted_rects()`, and `wm_flyout_card()` already casts the
-  hollow shadow.
-- **An action that waits on a daemon runs as a CHILD** (`sys_spawn`),
-  never a blocking call from the compositor: the network card runs
-  `/bin/netctl`, and its once-a-second read shows the outcome. A control
-  whose effect lags shows what was asked for a few seconds rather than
-  flicking back. A request to a SERVICE's channel that is only queued
-  (`base/udrive.h`'s `udrive_ask_eject()`) is the same rule: send, never
-  wait, and read the reply on the next poll.
-
-## A FLYOUT THAT OPENS ITSELF CLOSES ITSELF, AND NEVER TAKES THE CLICK THAT CLOSES IT
-
-- **A flyout the person did not open** -- the USB item's, on a stick
-  plugged in (`drives_popup.c`, KDE's Device Notifier) -- opens only
-  when no menu or dialog is up (`wm_overlay_any_open()`), closes itself
-  after a few seconds untouched, and the pointer over it holds it.
-- **IT ANSWERS AN EVENT THE PERSON CAUSED, NOT A STATE IT NOTICED.** A
-  stick in the port at boot is mounted after the desktop starts, so "a
-  volume newly mounted" opened the flyout on every boot; it opens only
-  for a disk whose `QUERY_DEVEV_ADDED` came after the desktop started,
-  once per plug-in (`g_plugged`).
-- **A click outside it closes it AND GOES THROUGH** to what is under
-  the pointer. Every flyout the person opened eats its dismissing click
-  (`*_handle_click()` returns 1); a self-opened one returning 1 swallowed
-  the first click on the window the person was working in, and the test
-  found it as an Eject in the File Manager that did nothing.
-- **A flyout closes with its tray icon**: an item that hides (the last
-  stick ejected) takes its open card with it.
-
-## EDITABLE TEXT HAS ONE HISTORY: `uui_undo`, RECORDED BY `uui_edit`
-
-- **Every change to editable text goes through `uui_edit_insert()` /
-  `_insert_text()` / `_erase()`**, which record into `uui_edit.undo`
-  when it is set. A widget's own entry points call these, never its raw
-  ops -- a raw insert is an edit the history never saw, and its undo
-  then lands every later step in the wrong place. utext and uui_textbox
-  both do; a new editable widget must.
-- **The storage is the caller's** (utext's rule). A `uui_textbox` embeds
-  512 bytes; Notepad gives each tab 256 KiB. A full history forgets its
-  OLDEST steps whole; one edit bigger than it empties it.
-- **A load is not an edit**: `utext_clear()`, `_putc()` and `_set()`
-  forget the history, and an app that writes the buffer behind utext's
-  back calls `uui_undo_reset()` itself (Notepad's load).
-- **Dirty is a POSITION**: `uui_undo_mark_clean()` at a save,
-  `uui_undo_is_clean()` for the title's star -- never a flag set by
-  edits, which cannot be cleared by undoing them.
-
-## `utext` DRAWS A GUTTER, THE CARET'S LINE AND MARKS -- AND EVERY CALL WITH A BOX KNOWS
-
-- **`gutter`, `line_highlight` and `marks` are fields, off by default.**
-  Every utext call taking `(x, y, w, h)` subtracts the gutter itself
-  (`text_box()`), so draw, hit-test, metrics and reveal cannot disagree;
-  a caller passes the same box whether or not it is on.
-- **Marks are the caller's sorted, non-overlapping array** (find hits);
-  the selection outranks a mark, a mark outranks the caret's line.
-
-## ONE SCROLLBAR LOOK: `uui_scrollbar_draw_overlay()`
-
-- **A scrolling view draws the OVERLAY bar** (docs/gui-guidelines.md's
-  scrollbar section, rule 0), through `uui_sbar` (next) or, for the few
-  that predate it (the Start menu, Notepad, `uui_markdown`, the grid, the
-  log and media lists), directly. Hover is `wide` 0..255;
-  `UUI_SCROLLBAR_HELD` while a drag holds the thumb.
-- **The column under an overlay bar is the PAGE's colour**, painted by
-  the app: the bar draws only its thumb and groove.
-- **The bar is FLUSH with its strip's far edge at every width.** An inset
-  there left a one-pixel column of field that a whole-widget focus ring
-  painted only while the selection was scrolled away -- a gap that came
-  and went with the scroll position. `tools/tests/gui/corners_test.py` checks it.
-- **`utheme_scrollbars_always()` changes the SHAPE, never the hover**:
-  under Always the geometry is the wide one at rest and `wide` only
-  darkens the thumb, so a test of hover still sees it.
-
-## A SCROLLING VIEW EMBEDS `uui_sbar`, AND ROUTES ITS POINTER THROUGH IT FIRST
-
-- **The widget owns the position; `uui_sbar` owns the bar** -- its strip
-  (`uui_sbar_width()`, reserved while `uui_sbar_shown()`), hover and its
-  eased widening, the thumb grab, trough paging. A widget fills it
-  (`uui_sbar_place()` + `uui_sbar_set()`, positions from the START) before
-  every draw and every event, offers press/motion/release to it first,
-  and reads `top` back when an answer carries `UUI_SBAR_MOVED`. All nine
-  list-shaped widgets and the Terminal do; `sbar_uitest.c` holds it to the
-  guidelines.
-- **Draw from a COPY in a const draw**: fill a local `struct uui_sbar`
-  from the widget's and draw that -- the easing is a function of time
-  since the last hover change, so the copy reads it right. A widget with
-  a scroll glide passes PIXELS to the draw (the displacement folded into
-  `top`) and rows to the input, which is safe because the grab is a
-  screen offset.
-- **Place it in the interface face** -- the width is captured at
-  `uui_sbar_place()`, from the face selected then.
-
-## CHROME IS MEASURED IN THE INTERFACE FACE, EVEN INSIDE A DOCUMENT'S
-
-- **Every toolkit size is font-derived from the CURRENT face** -- bar
-  heights, the scrollbar strip, the splitter's band. Code that runs with
-  a document face selected (Notepad's `doc_font()`) must measure the
-  chrome in the interface face (Notepad's `IN_UI_FONT`), or the drawing
-  and the hit-testing disagree by a few pixels: Notepad's text started
-  4 px low and its thumb was cut to 1 px under the splitter.
-
-## `uui_chart` HAS A RUN MODE: `uui_chart_set_fit()`
-
-- **A run, not a monitor**: the whole history across the width, a line
-  per series (`uui_chart_set_series()`), labelled phase marks
-  (`uui_chart_add_mark()`). Full, it halves its resolution and averages
-  `stride` pushes per sample, so the time axis stays uniform. Disk Mark
-  is the first caller; Task Manager's monitors stay in the default mode.
-
-## `uui_chart` OVERLAID LINES: `uui_chart_set_lines()`, one ring per line
-
-- **Several live series at once, each its own line, colour and ring**
-  -- KDE System Monitor's per-core graph; Task Manager's CPU page is the
-  first caller. ALLOCATED, as many as the caller's data has (a
-  sixteen-thread machine is sixteen lines), never `UUI_CHART_SERIES`'
-  four, which is fit mode's run tags and a different thing.
-- **The time axis is FIXED**: a full ring spans the plot, so a resize
-  stretches the trace and a line with fewer samples starts further
-  right. The main series is not drawn but still filled -- the device
-  list's sparkline reads it.
-- **Colours are the theme's action palette, resolved at DRAW time**
-  (`uui_chart_line_color()`), never a hex chosen per caller; the legend
-  under the plot shows each line's name and the caller's reading, with
-  `legend_widest` reserving room so it does not reflow. Its describe op
-  reports `lines`, `legend` rects and `legend_value` for a test.
-  `tools/hostchecks/uitest/chart_lines_uitest.c` is the host test.
-- **The legend is MEASURED ONCE** (`legend_memo`) and kept until the
-  size, the font, `legend_widest` or a line's words change -- so a
-  reading changed IN PLACE must go through `uui_chart_set_line_label()`,
-  or the legend keeps the width it had. Every legend rect, the plot and
-  the draw ask for it; measuring per ask was n squared a frame.
-- **In lines mode no main-series column is hovered**: `uui_chart_drawn()`
-  is 0 and `uui_chart_hover_index()` -1. The sample under the pointer is
-  `uui_chart_hover_back()` (pushes ago, counting the glide), read with
-  `uui_chart_line_recent()`.
-
-## A LIVE CHART GLIDES BY WHOLE PIXELS, ONE SAMPLE BEHIND, ON ITS OWNER'S CLOCK
-
-- **`uui_chart_set_smooth()`**: between samples the trace moves left a
-  WHOLE PIXEL at a time, by the share of the interval that has passed;
-  the right edge is the PREVIOUS sample's time, so the newest slides in
-  and nothing is extrapolated. The value text still shows the newest
-  reading. Off is stepped exactly as before.
-- **The chart keeps no clock and asks for no frames.** Its owner calls
-  `uui_chart_glide(c, now)` when `uui_chart_glide_next_ms()` says the
-  offset moves, and repaints when it returned 1 -- never on a frame
-  timer, never `uui_anim_request()`. A chart nobody can see costs
-  nothing because nobody calls it.
-- **Only a column of two pixels or more glides**
-  (`UUI_CHART_GLIDE_MIN_Q16`): a narrower one would move its pixel just
-  before the sample that moves it anyway. So the main series (a pixel a
-  sample), a narrow chart and fit mode step; overlaid lines glide, and a
-  caller's own trace through `uui_chart_glide_px()` /
-  `uui_chart_glide_wait_ms()` with its own column.
-- **It follows `desktop.animations`** (`uui_anim_ms()`, re-read in
-  `on_setting`), and stops while the window is SUSPENDED (below) or the
-  view is not shown. Task Manager is the first caller: one timer re-armed
-  for the next sample or glide step, whichever is sooner. The describe
-  op's `glides` is the moves between the last two samples -- once a
-  sample, so a test sees the motion without a log line a frame.
-
-## A PARTIAL REPAINT IS `uapp_redraw_rect()`: THE FRAME ON SCREEN, THEN THE RECT
-
-- **For a widget that changes on its own, often** (a gliding plot): the
-  back buffer is the front one copied AROUND the rect, the paint is
-  clipped to it, `uui_router_paint_rect()` skips every widget wholly
-  outside it (four pixels' grace for a focus ring), and the present
-  DECLARES the rect as its damage -- exact by construction, so it is not
-  measured. GTK's buffer-age repaint.
-- **A whole frame always wins**: any `uapp_redraw()`, an event that
-  repaints, a lease, a size change or no frame to copy makes it whole.
-  Input-driven changes keep calling `uapp_redraw()`.
 
 ## A WINDOW OUT OF SIGHT IS TOLD: `WIN_EV_SUSPENDED`, AND AN APP THAT ANIMATES STOPS
 
@@ -6544,297 +3619,6 @@ main()'s local.
   appears fullscreen -- xdg-shell's initial configure. `gui windows`
   reports `first_frame`; `fullscreen_test.py` asserts it. Asked later, a
   fullscreen is an ordinary resize.
-
-## A TREE IS FILTERED BY `uui_tree_set_filter()`, AND A FILTERED TREE IS FULLY OPEN
-
-A search field over a tree (Device Manager's "Find a device"; Windows
-11 Settings and KDE System Settings put one over their sidebars) hands
-its text to `uui_tree_set_filter(tree, text, match, ctx)`. A node shows
-when it matches, when something under it does (the path to the match),
-or when it sits under a match ("Sound" finds the sound devices). While
-a filter is set the tree is FULLY OPEN, whatever was collapsed -- a match
-in a closed branch would be no match at all -- and the matching run of
-each label is marked in Notepad's find-hit colour. `match` is how an app
-searches more than the label (Device Manager's ids, drivers, vendors);
-NULL matches the label, case-insensitively. **The filter survives
-`uui_tree_set_nodes()`** and is re-run, so an app that relists keeps it;
-a selection the filter hides moves to the first match, so the page
-beside the tree never shows something the tree does not.
-
-## A PROPERTIES PAGE IS `uui_props`, FILLED FROM A LIST THE COMMAND LINE PRINTS TOO
-
-`userland/libs/ui/uui_props.h`: titled sections of key/value rows in one
-scrolling column, a NOTICE box for a problem the page leads with, an
-action link per section ("Copy details"), and SLOTS for an app's own
-controls -- shown only while the whole slot is in view, never drawn over
-the page's edge. **What it shows comes from a library list, not from the
-app's draw code**: Device Manager fills it from `udevice_props()`, which
-is also what Copy details copies, what `devctl show` prints and what the
-hardware report writes -- four readers of one list cannot disagree,
-where a pane that formats its own rows drifts from the command line the
-first time either is touched. Values wrap at spaces (four lines, then
-elide); the layout is measured once per width. Properties' and the File
-Manager's `uui_fileinfo` predates it and draws its own sections -- moving
-it onto `uui_props` is on the roadmap.
-
-## A DOUBLE CLICK IS JUDGED BY `base/udclick.h`, NEVER BY A WIDGET'S OWN CONSTANT
-
-How soon a second click must follow the first is ONE value,
-`system.double_click` (Input > Mouse), read through `udclick_ms()` /
-`udclick_ticks()` / `udclick_ns()` -- Windows' `GetDoubleClickTime()`.
-Eight widgets and windows once carried their own number, at 300 ms and
-400 ms, so the same pair of clicks opened a desktop icon and not a
-File Manager row. The value is cached per process and dropped on every
-`WIN_EV_SETTING` (uapp) and every settings change the compositor hears
-(`wm_watch_setting()`), so nothing re-reads `/etc` on a click. A widget
-whose first click does slow work before the second is looked at adds
-SLACK to the time, never a time of its own (the File Manager's folder
-tree). DOOM's double-click "use" is the game's own and stays so.
-
-## A RUN OF CLICKS IS `udclick_count()`, AND A DOUBLE CLICK'S WORD STARTS AT THE CHARACTER UNDER THE POINTER
-
-Text counts its clicks with `udclick_count()` (base/udclick.h): within
-the double-click time and 4 px of the last (Windows' SM_CXDOUBLECLK),
-1, 2, 3, then 1 again. Two selects a word, three the line with its
-break (`uui_edit_select_word()`/`_line()`, KDE's and Windows' gestures;
-a single-line field takes itself whole, and a PASSWORD field always
-does -- a word of it would show where its punctuation is). **The word
-starts at the character UNDER the pointer, not at the caret boundary a
-single click rounds to**: `utext_char_at_point()`,
-`ugfx_text_char_at_x()`. The rounding one hands the right half of a
-letter, a tab or an emoji to the character AFTER it, so a double click
-on the last letter of a word selected the space beyond it, and past a
-wrapped row's end it took the next row's first word. A drag after a
-double or triple click leaves the selection alone; extending it word by
-word is not built.
-
-## THE DESKTOP FOLLOWS THE FILE MANAGER'S FOLDER OPTIONS (`base/ufolderopts.h`)
-
-Single click, thumbnails and their size cap, hidden files, extensions
-and asking before a delete are ONE table in `~/.config/files.conf`, which the
-File Manager's Options window edits and the desktop only reads --
-Explorer's Folder Options, which set both. Add an option the desktop
-should obey to that table, not to the File Manager's own `struct
-fm_options` or a `desktop.*` setting, and say so on its Options page
-(`uui_prefs_desc.notes`). A name as SHOWN is `ufiletype_display_name()`
-for both views, so "hide extensions" cannot mean two things.
-
-
-## A DIALOG THAT ASKS FOR MORE THAN ONE THING HAS ONE `uui_form` BODY
-
-`uui_dialog` routes keys to ONE focused body item and spends Tab on its
-own buttons, so a body made of separate field items could never move
-between them from the keyboard. `ui/uui_form.h` is one widget that owns
-its fields (text, password, checkbox, note), moves between them on Tab
-and declines Return, so the dialog's default button still commits.
-Labels sit ABOVE fields (Windows 11's and GNOME's dialogs), so a narrow
-dialog needs no label column. A password row is masked, is never the
-edit menu's target (nothing copies it), and `uui_form_wipe_passwords()`
-clears it once it has been sent. Sign in and Add network share
-(`ui/uui_netshare.h`) are the first two.
-
-## THE FILE MANAGER'S LEFT-PANE MENU ACTS ON THE ROW CLICKED, NEVER THE SELECTION
-
-A right-click anywhere in the tree opens `userland/apps/apps/files/fm_places.c`'s menu
-for that KIND of row (a named place, Recent, the Recycle Bin, a pin, a
-volume, a share, a folder, a heading or the empty pane), and the row is
-NOT selected -- Explorer's and Dolphin's rule: the pane stays where it
-is. So its commands are their own, `CMD_PL_*`, run by
-`places_command()` on the path `places_ctx_items()` copied when the menu
-opened; the file commands (`CMD_OPEN`, `CMD_PROPERTIES`) act on the
-active pane's selection and would act on the wrong thing. A tree rebuild
-renumbers rows, which is why the path is copied rather than the row kept.
-A new kind of row gets a case in `kind_of()` and its own menu there.
-**Places is ONE list** (`base/upins.h`): Recent, Home, the personal
-folders and the Recycle Bin are default ENTRIES, unpinned like any pin
-and brought back by "Restore default places". The list reorders by drag
-(`uui_tree_set_reorder()`, a line in the accent where it will land); a
-folder dropped in a GAP is pinned there, one dropped ONTO a row moves
-into that folder -- the tree tells them apart by how near the row's edge
-the pointer is. A drag of a row is `UUI_DRAG_ROW` and never leaves its
-window: uapp announces only a FILES drag to the compositor. **The volumes
-and the shares reorder too, each within its own group** (`group_of()`),
-saved as `dev:` lines in the same file and applied by
-`uui_places_refresh()`, so the file dialog shows the same order.
-
-## A VERB'S ICON AND COLOUR COME FROM `ui/uui_verbs.h`, IN EVERY MENU
-
-Copy is `UUI_VI_COPY` in `UUI_VT_COPY` wherever a menu offers it -- the
-File Manager's pane, left-pane and command-bar menus and the desktop's
--- through `UUI_MENU_VERB(label, code, accel, COPY)` (and
-`UUI_STRIP_VERB()` for Windows 11's leading strip), or `.icon =
-UUI_VI_COPY, .tint = UUI_VT_COPY` in the compositor's own menus. Names,
-not a lookup, because a menu is a static array. A new verb gets its pair
-there first; an icon spelled out at a menu is one that drifts from the
-next menu's. Tests pick a context-menu row BY LABEL (the File Manager
-logs `files: ctxmenu rows` and `files: placemenu`), never by index: the
-strip moves every row below it.
-
-## A WIN16 CALL'S HANDLER CARRIES ITS DOCUMENTATION BLOCK -- THE BUILD FAILS WITHOUT IT
-
-Every handler in one of w16's API tables (`{ ordinal, api_Name }`) has,
-directly above it, the call's signature line and two fields:
-
-```c
-// IsIconic(hWnd) -> BOOL
-// Windows: Says whether a window is minimized ...
-// w16: Always says no, even while the window is minimized.
-```
-
-**An API table stays in ORDINAL ORDER.** `w16_has()` and `w16_api_call()` find a
-call by BISECTION, so one entry out of place is a call reported "not
-implemented" while its handler sits in the file: thirty-six calls added at
-the head of a table made BitBlt, SelectObject and SetMessageQueue vanish
-(2026-10-21). `gen_w16_calls.py --check` fails on a table that is not
-ascending, in the build and in `check_docs.py`.
-
-A STAND-IN (`task16.c`'s `PARTLY`) adds `Why:`, `Notice:` and `Whole:` --
-why only that, what a program may notice, what would make it whole, with
-the roadmap line that would. One handler serving several calls gives each
-its own signature line; signatures in a row share the fields after them.
-`tools/gen/gen_w16_calls.py` generates `/usr/share/doc/windows/calls.md` and
-`stand-ins.md` from these at seed time -- what Help, Retro Launcher's
-About and Why? and `w16 --why` show -- and fails the build, as
-`check_docs.py` does, on a call without its block or a stand-in without
-its three. **Write `Windows:` in your own words** -- never Microsoft's
-documentation's -- and `w16:` as what the CODE does, read from it: a
-promise the handler does not keep is worse than none. A trap the code
-needs still goes above the signature, as a comment of its own; the
-generator shows only the block. **A call w16 does not answer** may have
-a block in `userland/utils/w16/missing16.c` -- `// MODULE.ORD Name(args) -> T`,
-`Windows:`, `Why:` (why it is not there), `By:` (which of Windows 3.11's
-own programs import it) -- generated into `missing.md`, Retro Launcher's
-What?; **implementing a call moves its block onto the handler**, as
-`Windows:` and `w16:`, and the generator refuses one left behind. When a handler changes what it does, its
-`w16:` line changes in the same commit, and a stand-in made whole leaves
-`PARTLY` and loses its three fields together (`--check`'s Partly and the
-page then agree).
-
-## A WIDGET'S OWN LOGIC IS TESTED ON THE HOST, AND THE GUI TOOL ABOVE IT KEEPS ONE END-TO-END CHECK
-
-**The rule.** What a widget decides by itself -- a hit test, a layout, focus, an edit, a scroll position, the colour
-of its selected state -- and what an APP decides by itself (its rules, its handlers, what a click on its widgets
-draws: `// uitest-app:`, its real main headless) is a case in `tools/hostchecks/uitest/` (`tools/lib/uitest/uitest.h`): the widget tree an
-app declares, drawn into memory and driven by NAME through the real router, in seconds, in every preflight. A GUI
-tool in `tools/tests/gui/` is for what needs the real stack: the compositor, the protocol, real input, several
-windows, the app's own logic and files. When a check moves down, the tool KEEPS one end-to-end check of the same
-behaviour (`scroll_test.py` keeps the Retro Launcher's grid), because a stand-in can lie.
-
-**The traps** are the host check's to refuse, not the case's to remember: a glibc call whose struct differs from
-tolibc's (`ABI_UNSAFE`), a raw `syscall` instruction, a `sys_*` nobody stubbed (a link error). Two that are the
-case's: **one frame after a key that glides is the glide's first** -- read pixels after `uitest_settle()`, never
-`uitest_frame()` -- and **a widget's zero field may mean "my default"** (`uui_radio_list.row_h`): measure from its
-bounds, not its struct. `docs/tools/hostchecks.md` has the rest.
-
-## A NEW SCROLLING VIEW IS TESTED FOR SCROLLING, AND A TOP-BASED POSITION IS NEVER PASSED TO THE PAINTER RAW
-
-**What happened.** In the Retro Launcher, a folder of hundreds of programs gave the program grid something to
-scroll, and its scrollbar thumb sat at the foot with the view at the top, moved up as the view moved on, and a
-click below the thumb or a drag of it ran backwards. `uui_scrollbar_draw_overlay()` and its hit tests count a
-vertical bar's offset **from the bottom** (a terminal's scrollback: 0 is the newest line); `uui_grid`,
-`uui_medialist` and `uui_loglist` passed their own from-the-top position raw. Every view with room for all its
-rows has no bar, so nothing had ever looked.
-
-**The rule.** A view whose position counts from the top **embeds `uui_sbar`** (it converts once, inside), or
-passes `uui_scrollbar_flip(total, visible, position)` on the way in -- to the painter, the hit test and the thumb
-rectangle -- and again on the offset a drag returns (it is its own inverse and clamps). **And a new scrolling view
-is tested before it is called done**: `tools/hostchecks/uitest/scroll_uitest.c` builds it, on the host, with more rows
-than fit and checks, from the thumb's own pixels with the pointer parked off the bar, that it opens at the top, that the wheel down moves the
-thumb down and the wheel up moves it back, that a click in the trough below pages down and above pages up, and that
-dragging the thumb down moves the view down. Where the view takes Home and End the test uses them; where it takes no
-keys (the Launcher's grid takes none: roadmap) the independent fact is that it opens at the top. Add the new view to
-that file -- a fixture and one `check_view()` call. `tools/tests/gui/scroll_test.py` keeps the Launcher's grid END
-TO END in the guest; add a view there too only when its APP's wiring is the risk (a view the app feeds or places by
-hand).
-
-**Why from pixels.** A wheel check on the content passes when the thumb is wrong, and a thumb check on a view that
-fits passes because there is none. The mirrored thumb was visible only as a picture.
-
-
-## A `.ui` FILE'S MENUS ARE A TOP-LEVEL `menu #name`, AND THE BUILDER OUTLIVES THE BAR.
-
-`uui_builder_menu(b, "bar", &count)` returns rows the builder allocated --
-the same `struct uui_menu_item` tree `UUI_MENU` arrays were -- so a
-program keeps its builder for as long as the bar or context menu can
-show. Freeing it after `uui_menubar_init()` leaves the bar drawing freed
-labels, and nothing fails until a menu opens. Log Viewer keeps its window
-in C and only its menus in `logview.ui`; ticks and greying stay
-`item_flags`, asked on every draw (`docs/design/ui-files-design.md`).
-
-
-## A WINDOW DECLARED IN A `.ui` FILE IS LOOKED UP BY NAME, CHECKED ONCE, AND HIDDEN BEFORE `uui_builder_window()`.
-
-A program whose windows are a `.ui` file (`userland/libs/ui/uui_builder.h`,
-`docs/design/ui-files-design.md`; the language is the shipped guide page
-`data/usr/share/doc/guide/ui-files.md`) keeps its behaviour in C and finds
-its widgets with `uui_builder_widget(b, window, name, "table")` -- the
-type's WORD, because a composite's object is not its item's widget.
-What bites:
-
-- **Check `uui_builder_error()` ONCE, after every lookup and before using
-  any of them.** A missing name or a wrong type returns NULL and records
-  the error; `uui_builder_run_error()` then shows the file and line. A
-  dereference before the check crashes on exactly the edit a person was
-  testing.
-- **Hide what should not show BEFORE `uui_builder_window()`**: the
-  focus ring from `focus=` is built there, and skips a hidden widget.
-  Crash Reports hides Reopen for a service this way.
-- **A part that shows or hides and gives its room to the rest is `hidden`,
-  and the program re-runs `uui_layout_run()` at the top of `on_draw`**
-  (Log Viewer's details panel): uapp lays out at open and on a resize
-  only, and paints after `on_draw`. Its popups' room
-  (`uui_menubar_set_bounds()`, `uui_toolbar_set_bounds()`) is set there
-  too.
-- **Pages switched while the window is open are a `stack`**
-  (`ui/uui_stack.h`), never `hidden` on siblings: layout runs at open and
-  on a resize only, so a sibling shown later keeps stale places. Theme
-  Editor's frame page drew its three rows on one line that way. Look a
-  page up with `uui_builder_page()`, which checks it is the stack's.
-- **A dropdown's or listbox's item is read by its `id=`, never its index**
-  (`uui_builder_choice()`), and every id the app means is asked for at
-  start: the file is for people to reorder and relabel.
-- **Every `command=` is in the names table, and a declared bar still owes
-  its `item_flags`** -- set it on the looked-up widget.
-  `check_control_states.py` counts a `.ui` file's `toolbar`/`menubar`
-  lines against the directory's assignments.
-- **A spacing the C derived from the font is written in `lh`/`ch`, never
-  as today's pixels** -- `gap=0.5lh` for `ugfx_char_h() / 2`, `gap=1ch`
-  for `ugfx_char_advance('n')`. The pixel value is identical at the
-  default font and wrong at every other size, which no screenshot at the
-  default size shows. A size the app draws to (a `custom`'s) stays in C.
-- **A wizard is looked up with `uui_builder_wizard(b, window, name,
-  S_COUNT)`**, which refuses a file whose step count is not the
-  program's, and **a question dialog is a `dialog #name` line beside the
-  root**, never an item spliced into the builder's arrays: the builder's
-  named entries point into them.
-
-The file lives BESIDE the program's source, named after the program, and
-is seeded flat to `/usr/share/ui/`. A `#name` is also the layout log's
-name, so renaming one in the file renames it for the tests that drive it.
-
-## A `.ui` WINDOW IS MEASURED BEFORE `on_open`, AND A CONVERSION IS MEASURED WITH `ui_snapshot.py`.
-
-Moving a window from C to a `.ui` file (`docs/design/ui-files-design.md`) is
-meant to change nothing a person sees; what bites while doing it:
-
-- **A widget the builder has no type for is an `app #name` place**, its
-  ops and widget given through `uui_builder_item()` BEFORE
-  `uui_builder_window()`, which refuses one left empty (Help's page, the
-  Installer's disk cards) -- never a `custom` the program paints a widget
-  into.
-- **A builder window is MEASURED BEFORE `on_open`**: uapp lays it out at
-  open, before the session font reaches the program, so every widget in
-  it -- an `app` place's too -- must survive a measurement at load. A
-  program that built its tree in `on_open` gives its own widgets a safe
-  init at load and their font-derived sizes in `on_open`; the Installer's
-  zeroed `uui_grid` divided by its 0 cell width there.
-- **An Options window's row names its setting by `key=`**, and the
-  program hands its uprefs tables to `uui_builder_options()` at start,
-  beside the lookups -- so a misspelt key is the error window then, not a
-  row that saves nothing.
-- **A conversion is MEASURED, not looked at**: `tools/dev/ui_snapshot.py
-  boot` on the build before and after, then `compare` -- every rect and
-  pixel, with the noise of two snapshots of one build printed first.
 
 ## THE WM'S FRAME THREAD MAKES NO FILESYSTEM CALL -- A FILE, A FOLDER, A SPAWN OR A SETTING WRITE GOES TO THE WORKER
 

@@ -70,7 +70,7 @@ static const struct uimg *start_mark(int *out_size) {
 //
 // Measured, not multiplied, for the word: ugfx_text_width() rather than
 // length * char_w, since a proportional face makes those disagree (see
-// docs/conventions/gui.md's first GUI rule). The old form was wrong the
+// docs/conventions/INDEX.md's first GUI rule). The old form was wrong the
 // day runtime fonts landed and merely looked right on a monospace one.
 int start_btn_w(void) {
     int size = 0;

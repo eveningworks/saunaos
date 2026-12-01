@@ -156,7 +156,7 @@ them (ScummVM) is the component.
   SDL's own Linux scancode table), the typed character as SDL text while
   the program has text input on, all five buttons -- chords included,
   which needed the WM to track a press as a SET of buttons
-  (`docs/conventions/gui.md`, "A chord is one press") -- the wheel, the
+  (`docs/conventions/INDEX.md`, "A chord is one press") -- the wheel, the
   pointer leaving (`uapp_window_desc.on_leave`, new), focus (focus lost
   releases every key, uapp's rule). The title bar's close is
   `SDL_EVENT_WINDOW_CLOSE_REQUESTED`: a request the program decides.

@@ -406,7 +406,7 @@ Qt's figure) and the thumb moves with it, so a notch reads as motion
 rather than a cut. The thumb under a held button follows the cursor
 1:1 (rule 2) and never eases. `desktop.smooth_scroll` turns the glide
 off system-wide. The mechanism is `ui/uui_scrollanim.h`; the rule for
-what animates and what does not is `docs/conventions/gui.md`'s "A
+what animates and what does not is `docs/conventions/INDEX.md`'s "A
 SCROLL GLIDES AS A DISPLACEMENT".
 
 **Looks, as distinct from the nine behaviours above: the SHAPE is the
@@ -429,7 +429,7 @@ vertical bar's offset from the BOTTOM (a terminal's scrollback), so a view that 
 raw draws the thumb mirrored and runs the trough and the drag backwards -- the Retro Launcher's grid, the Log
 Viewer's list and the media list all did, unseen until a folder of hundreds of programs gave the grid something
 to scroll. `tools/tests/gui/scroll_test.py` reads the thumb's pixels and checks all of this; **a new scrolling view is
-not finished until it has been run there** (userland/CLAUDE.md, rule 10; `docs/conventions/gui.md`).
+not finished until it has been run there** (userland/CLAUDE.md, rule 10; `docs/conventions/INDEX.md`).
 
 ## Rubber-band selection: what a real one does
 
@@ -868,7 +868,7 @@ isn't a button group.
 ## What every app owes a person: greyed commands, selectable text, a font put back
 
 Four things a new app is checked for, each learned from a bug (the
-reasoning and the worked example are in `docs/conventions/gui.md`):
+reasoning and the worked example are in `docs/conventions/gui-toolkit.md`):
 
 - **A control that cannot act is greyed, not offered.** A magnifier at its
   limit, Back with no history, Save with nothing changed, Copy with nothing
@@ -992,7 +992,7 @@ there is nothing beside them to fall on. `desktop.shadows` turns them
 off system-wide.
 
 Three rules that follow from it: a window's damage is its rect PLUS the
-shadow (`wm_damage_window_rect()`, `docs/conventions/gui.md`); anything
+shadow (`wm_damage_window_rect()`, `docs/conventions/INDEX.md`); anything
 new that draws a floating panel into the compositor's scene draws
 `wm_shadow_draw()` under it first and pads its damage the same way; and
 a shadow is never hand-tinted -- it is black at a per-kind alpha,

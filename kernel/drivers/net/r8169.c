@@ -55,7 +55,7 @@ DRIVER_DECLARE("r8169", "net", "Realtek RTL8169/8168 PCIe Ethernet");
 // Long enough for an MDIO cycle (tens of microseconds) and a chip
 // reset (a few hundred), a COUNT rather than a deadline because probe
 // runs before anything guarantees a deadline-capable clocksource --
-// see docs/conventions/kernel.md on which bound belongs where.
+// see docs/conventions/INDEX.md on which bound belongs where.
 #define POLL_LIMIT 200000
 
 struct r8169 {

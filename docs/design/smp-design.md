@@ -46,7 +46,7 @@ by subsystem, in the order the measurements below give.
 
 ## What has just landed, and why it matters here
 
-Threads (`docs/conventions/kernel.md`, "A THREAD IS A SLOT WHOSE `tgid`
+Threads (`docs/conventions/kernel-processes.md`, "A THREAD IS A SLOT WHOSE `tgid`
 NAMES SOMEBODY ELSE") are the prerequisite this project already paid
 for. Not because SMP needs threads -- it does not -- but because the
 scheduler entity is now the right shape: a slot is a schedulable thing
@@ -214,7 +214,7 @@ and `irq.c` migrates every unmasked line off the 8259 (virtual wire
 mode retired, LINT0 closed), and PCI INTx pins are routed by the
 firmware's `_PRT` (since 2026-11-29 evaluated by uACPI,
 `kernel/acpi/uacpi_prt.c`) -- see
-`docs/conventions/kernel.md` and `docs/decisions/drivers.md`.
+`docs/conventions/INDEX.md` and `docs/decisions/drivers.md`.
 
 This is worth landing alone even if SMP stops here: it is what MSI-X
 needs (`docs/roadmap/roadmap.md`'s Local APIC item), it gives more than 16
@@ -244,7 +244,7 @@ which is exactly the class `tools/runners/qemu_matrix.py` exists to catch.
   reaches the BSP alone; harmless while the APs are parked, and a
   roadmap item before stage 5 (`docs/roadmap/roadmap.md`, SMP).
 
-**The trap it found, now a convention** (`docs/conventions/kernel.md`,
+**The trap it found, now a convention** (`docs/conventions/kernel-scheduling.md`,
 "EVERY ROUTE TO RING 3 SWAPS GS"): an AP must touch no shared kernel
 state before stage 4. The first version's AP logged a line; the racing
 preemption count stayed raised and the boot locked up.
@@ -488,7 +488,7 @@ debug console's `cpus` over `QUERY_CPUSTATE` (`smp_query.c`) -- what had
 to be read through QEMU's gdbstub before (`docs/commands/cpus.md`).
 
 **`make DEBUG_PREEMPT=1` checks every per-core read** (2026-11-20),
-Linux's `CONFIG_DEBUG_PREEMPT` (`docs/conventions/kernel.md`).
+Linux's `CONFIG_DEBUG_PREEMPT` (`docs/conventions/INDEX.md`).
 
 **The kdebug roundup is built** (2026-11-22, `docs/design/kdebug-design.md`,
 "Every core stops"): a stop NMIs every other core into
@@ -1268,7 +1268,7 @@ runs in 16 (main: 0 in 6) -- with every process on an AP, an AP was
 often in its interrupt path's wait for the kernel lock when the lseek
 KTEST's hammer call arrived, ran it nested there holding its ticket,
 and the hammer looped until core 0, queued behind that ticket, said
-stop. The hammer is a bounded burst now (`docs/conventions/kernel.md`,
+stop. The hammer is a bounded burst now (`docs/conventions/kernel-scheduling.md`,
 "An `smp_call()` function never waits on another core"): 8 in 8 green,
 and red on `moved` with the lseek's table lock dropped before its seek. And
 `sleep_test` failed every run (a 1 ms sleep 19-41 ms late, main on time):

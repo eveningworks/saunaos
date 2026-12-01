@@ -538,7 +538,7 @@ per-CPU pointer is exercised by every syscall on one core before any
 second core runs code on it. The entry rule is Linux's: the saved CS
 decides on an ordinary entry, and NMI, #DB, #BP, #DF and #MC take a
 paranoid entry that reads GS.base -- possible because ring 3's GS.base
-is always 0 here (`docs/conventions/kernel.md`).
+is always 0 here (`docs/conventions/INDEX.md`).
 
 **The kernel debugger's NMI roundup waits for stage 5.** A parked core
 executes nothing while the debugger clears CR0.WP and writes a

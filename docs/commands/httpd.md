@@ -89,5 +89,5 @@ or, headless, `python3 tools/lib/vm.py --hostfwd tcp::8080-:80 start`. Then
 
 `inetd` for running it once per connection, `wget` for the client side,
 `netctl` for the address it is serving on,
-and `docs/conventions/kernel.md`'s TCP entry for what the stack under it
+and `docs/conventions/INDEX.md`'s TCP entry for what the stack under it
 does and does not do.

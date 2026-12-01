@@ -113,7 +113,7 @@ void lapic_dispatch_vector(uint8_t vector, uint64_t *regs);
 // The LAPIC timer's measured count rate, and how many ticks it has
 // delivered. Both 0 until clockevent_init_lapic() hands it the tick --
 // which is what makes the second one a DELIVERY check rather than a
-// configuration one (see docs/conventions/kernel.md on MSI testing).
+// configuration one (see docs/conventions/INDEX.md on MSI testing).
 uint32_t lapic_timer_rate(void);
 // THIS core's timer, every `ms` on `vector`, from the BSP's
 // calibration (an AP's own tick under smp=run). Registers only: an AP

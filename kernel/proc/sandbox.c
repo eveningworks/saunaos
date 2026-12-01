@@ -121,7 +121,7 @@ static struct sandbox *writable(void) {
 // loading the program: keyed by process, a sibling's spawn meanwhile took
 // the narrowing for its own child, or its disarm wiped it and this child
 // started with the parent's whole sandbox. Slots are taken under the
-// guard (docs/conventions/kernel.md, a pool slot is claimed in one step).
+// guard (docs/conventions/INDEX.md, a pool slot is claimed in one step).
 #define ARMS 8
 static struct { int tid; uint32_t promises; } g_arm[ARMS];
 

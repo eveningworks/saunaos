@@ -17,4 +17,4 @@ for scrolling, among them). The one that bites outside it:
 `gfx_draw_string()` does not clip -- `gfx_draw_string_clipped()` in any
 fixed box. **A widget's own logic is tested ON THE HOST**
 (`tools/hostchecks/uitest/`, in every preflight), its GUI tool keeping one
-end-to-end check (`docs/conventions/gui.md`).
+end-to-end check (`docs/conventions/gui-testing.md`).

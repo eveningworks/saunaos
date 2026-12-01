@@ -10,7 +10,7 @@
 //
 // It is also the honest answer for this system today, which is
 // Latin-1 end to end: the console draws one glyph per byte and the
-// fonts carry 101 of them (docs/conventions/gui.md). When the UTF-8
+// fonts carry 101 of them (docs/conventions/INDEX.md). When the UTF-8
 // migration happens these functions become real conversions and every
 // caller keeps compiling -- which is the point of having them take
 // mbstate_t now rather than later.

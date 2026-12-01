@@ -586,7 +586,7 @@ this the obvious way), not from how much history it accumulated.
   records it beside `UBSAN` and `KASAN`, so toggling it rebuilds every
   object. `make iso DEBUG_PREEMPT=1` re-seeds `disk.img` with a debug
   kernel: build the ordinary one again before anything is published.
-  What it reports is `docs/conventions/kernel.md`'s per-core rule.
+  What it reports is `docs/conventions/INDEX.md`'s per-core rule.
   **`LOCKDEP=1` (`option lockdep`) is the same shape** --
   `SAUNAOS_LOCKDEP` through `LOCKDEP_DEFS`, the same stamp, the kernel
   only -- and what it reports is read with `lockstat order`.

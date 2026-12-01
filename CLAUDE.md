@@ -260,8 +260,8 @@ look fine.
 
 **Everything above fires UNANNOUNCED; the other conventions -- several
 hundred -- are indexed by headline in `docs/conventions/INDEX.md`**, the
-bodies in `kernel.md`, `gui.md`, `storage.md`, `shell.md` and
-`build.md`. Skim the index before editing an area, then open the area
+bodies in `kernel-*.md` and `gui-*.md` (by topic), `storage.md`, `shell.md`
+and `build.md`. Skim the index before editing an area, then open the area
 file. **A new convention goes in its area file under a bold headline,
 then `tools/gen/gen_conventions_index.py --write`** -- the index is
 generated.

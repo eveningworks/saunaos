@@ -3032,7 +3032,7 @@ adding the other is a separate, named run.
 
 The full installer still writes both loaders onto a NEW disk: there is no
 existing boot path to preserve, and a machine whose GOP is small is covered
-by the Intel driver taking the panel's own size (`docs/conventions/kernel.md`,
+by the Intel driver taking the panel's own size (`docs/conventions/INDEX.md`,
 the Intel display entry) -- on any other GPU, `bootcfg resolution` and
 `videoinfo` are the remedy.
 

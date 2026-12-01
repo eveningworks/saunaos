@@ -3250,7 +3250,7 @@ report is ON only after `enter_gui()`").
   **What it cannot see, said plainly because a clean run is the most
   misreadable kind of result**: the same idea written twice in different
   words, and an API read two different ways by its callers. The menubar
-  sentinel in `docs/conventions/gui.md` -- six apps, three readings, one
+  sentinel in `docs/conventions/INDEX.md` -- six apps, three readings, one
   latent keyboard-only bug -- was found by COUNTING CALLERS of one
   function, not by this. A clean run means "no copy-paste", never "no
   duplication".

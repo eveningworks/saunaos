@@ -2796,7 +2796,7 @@ int main(int argc, char **argv) {
     // HANDED A FILE, open its FOLDER with the file selected -- Explorer's
     // `/select,` and Dolphin's --select, which is what Task Manager's
     // "Open file location" means. Opened as a folder, a file listed as
-    // an error. The selection goes after the goto (docs/conventions/gui.md,
+    // an error. The selection goes after the goto (docs/conventions/INDEX.md,
     // "AN APP HANDED A FILE MUST SELECT IT").
     char *start_dir = 0;   // select_name points into argv, not into this
     const char *select_name = 0;

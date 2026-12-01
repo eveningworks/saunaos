@@ -137,7 +137,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `check_docs.py` runs, `--missing` lists every problem by file and line.
   The table-to-module map is read from `task16.c`'s `w16_has()` and the
   names from `w16_names.c`, so a new table or module needs no edit here.
-  `docs/conventions/gui.md` has the format.
+  `docs/conventions/INDEX.md` has the format.
 - **`gen_toolkit_index.py`** -- writes `docs/reference/toolkit.md`, one row per
   `userland/libs/{base,net,media,ui}/` header, taken from the header's own
   top comment (its first sentence). `--check` fails when the file is

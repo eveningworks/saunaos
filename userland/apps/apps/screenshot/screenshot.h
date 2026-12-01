@@ -8,7 +8,7 @@
 
 struct uapp;
 
-#define SHOT_CONF         "screenshot.conf"   // the app's own (docs/conventions/gui.md)
+#define SHOT_CONF         "screenshot.conf"   // the app's own (docs/conventions/INDEX.md)
 #define SHOT_DEFAULT_DIR  udir_path(UDIR_SCREENSHOTS)   // Pictures/Screenshots (base/udirs.h)
 #define SHOT_DEFAULT_NAME "shot-<date>-<time>"
 // THE COMPOSITOR'S CARD CARRIES A PATH OF AT MOST 124 BYTES

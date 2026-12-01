@@ -61,7 +61,7 @@ int heap_os_should_fail_alloc(void);
 // correct for their ring:
 //
 //   - **Ring 3: a real lock.** A process can have several threads
-//     (`docs/conventions/kernel.md`) and they are preempted at any
+//     (`docs/conventions/INDEX.md`) and they are preempted at any
 //     instruction, so two of them in malloc() would corrupt the list.
 //   - **Ring 0: preemption off**, not a lock. It was a no-op until the
 //     syscall gate stopped running with interrupts masked; see

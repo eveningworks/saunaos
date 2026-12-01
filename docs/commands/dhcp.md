@@ -189,7 +189,7 @@ claim, so neither is the end of the run.
 
 `netctl` for what it changed, `service` for whether the boot-time run
 worked, `host` for what the nameserver is for, and
-`docs/conventions/kernel.md`'s networking entry for the layering.
+`docs/conventions/INDEX.md`'s networking entry for the layering.
 
 ## Its diagnostics go to the kernel log when it is a service
 

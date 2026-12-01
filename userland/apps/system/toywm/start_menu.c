@@ -1080,7 +1080,7 @@ void start_menu_open_now(void) {
     sel_row = -1;
     scroll = 0;
     // Always focused: nothing else in the popup takes text, so typing
-    // goes here with no click (docs/conventions/gui.md).
+    // goes here with no click (docs/conventions/INDEX.md).
     uui_textbox_init(&g_search, "");
     g_search.placeholder = "Search";
     g_search.bg = g_search.border = UTHEME_WHITE;   // the card draws the frame

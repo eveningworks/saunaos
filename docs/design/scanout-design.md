@@ -31,7 +31,7 @@ overlay plane is the next stage, not this one.
   measurement declined (`docs/roadmap/roadmap-details.md`).
 - **There was no fullscreen state.** "Maximized" kept the title bar and
   stopped at the taskbar; nothing removed chrome and no client could
-  ask. `docs/conventions/gui.md` said so, and now says otherwise.
+  ask. `docs/conventions/INDEX.md` said so, and now says otherwise.
 - **The lease policy's inputs already exist**: the topmost toplevel
   (`wm_focus_index()`), the overlay table (`wm_overlay.c`), the popup
   flag, and whether the pointer is on the hardware cursor plane

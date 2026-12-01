@@ -2140,7 +2140,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   to 1 (plain bilinear) each fail their one check; no `on_leave` fails
   the leave check; no restore after fullscreen fails both return
   checks; the WM's old one-button press failed the chord check. Then
-  the chord rules (`docs/conventions/gui.md`): the middle held with the
+  the chord rules (`docs/conventions/INDEX.md`): the middle held with the
   left, a right pressed over a SECOND SDL window (`tag=B`) going to the
   first, a left drag off the edge being no leave, an event watcher that
   repaints never running inside itself, the locale kept as "C" under a

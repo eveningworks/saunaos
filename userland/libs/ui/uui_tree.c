@@ -563,7 +563,7 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
         }
 
         // ugfx_blit_alpha(), never ugfx_blit(): an icon's corners are
-        // transparent (docs/conventions/gui.md).
+        // transparent (docs/conventions/INDEX.md).
         int tx = row_text_x(t, node);
         int isz = ugfx_char_h(), ix = tx - icon_gutter(t), iy = ry + (rh - isz) / 2;
         if (t->nodes[node].icon) {

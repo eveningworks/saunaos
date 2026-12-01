@@ -921,7 +921,7 @@ that is not caution — the grid, the scrollback and the parser are read
 by the painter on every frame, so a reader writing into them would be
 racing the frame it is trying to cause. Bytes cross on the ring and the
 main thread does every parse. The same rule every UI toolkit has, stated
-in `docs/conventions/gui.md`.
+in `docs/conventions/INDEX.md`.
 
 **A full ring makes the reader WAIT.** Dropping output would corrupt a
 screen in a way nobody could diagnose from the result — a missing escape
@@ -3408,7 +3408,7 @@ Explorer's single step, and what a toast or a menu row can name.
 move or rename; the Recycle Bin for a copy or a new item, never a
 delete (Explorer's rule: undoing a copy recycles the copy); `trash
 restore /old/path` for a delete, which names the LATEST delete of that
-path. The compositor touches no file itself (`docs/conventions/gui.md`,
+path. The compositor touches no file itself (`docs/conventions/INDEX.md`,
 long work belongs in a child process), and a rename it does do in
 place is undone the same way.
 

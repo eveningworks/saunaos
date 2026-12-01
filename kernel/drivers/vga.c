@@ -1151,7 +1151,7 @@ void vga_reflow(void) {
     // desktop has on screen. `fontsize` at a running desktop wiped the
     // top two thirds of it, and the console the user cannot see is the one
     // that does not need clearing. Same reasoning as the suspended keyboard
-    // reader (win_server_set_compositor()); see docs/conventions/gui.md.
+    // reader (win_server_set_compositor()); see docs/conventions/INDEX.md.
     if (!win_server_any() || !vc_shown(VC_KERNEL)) {
         vc_redraw(g_fg);
         vga_present();

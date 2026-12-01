@@ -11,7 +11,7 @@
 //
 // 1 on success; 0 when memory is out, and then `arr` and `cap` are BOTH
 // UNCHANGED -- the old array is still whole, so a caller keeps what it
-// had and says so (docs/conventions/kernel.md, "Size it to the data").
+// had and says so (docs/conventions/kernel-interfaces.md, "Size it to the data").
 // Parallel arrays each take their own `cap`, so one failing leaves the
 // others consistent with theirs.
 //

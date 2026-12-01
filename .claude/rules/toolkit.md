@@ -46,7 +46,7 @@ an image, sound or font codec in `libmedia`; anything naming a widget or
   allocated to fit, not a `static x[SOME_MAX]`; mirror a bound only when
   a protocol, ABI or the hardware sets it; the kernel keeps fixed tables
   only where it may not allocate. A cap that must stay LOGS when hit.
-  `docs/conventions/kernel.md`.
+  `docs/conventions/kernel-interfaces.md`.
 - **SHARED FROM THE START WHEN IT IS GENERIC BY NATURE** -- its job
   names no app's data (a desktop-entry lookup, a find bar, a path
   helper) -- even with one caller; APP-SHAPED logic stays in the app. A

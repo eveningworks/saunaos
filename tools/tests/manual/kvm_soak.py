@@ -184,7 +184,7 @@ def drive_workload(dbg, qmp, rounds, themes=()):
     (`settings: control ... kind ...`). A change is made with the
     KEYBOARD on a focused spinbox, radio list or slider and committed
     with the Apply button the app also reports -- a key-driven change is
-    reported and committed like a click (docs/conventions/gui.md), and
+    reported and committed like a click (docs/conventions/INDEX.md), and
     a Down arrow needs no knowledge of where the choice rows are. The
     first version clicked rows at a hardcoded pitch and broke the day
     the sidebar became a tree.

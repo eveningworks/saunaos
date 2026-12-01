@@ -404,7 +404,7 @@ naming what it found; it is in the gate the moment it is saved.
   Revert, Device Manager's device commands and Crash Reports' list
   commands offered with nothing to act on. It checks that the callback
   EXISTS; that it answers for every command that can fail to apply is for
-  a person (`docs/conventions/gui.md`). A program with a `.ui` file
+  a person (`docs/conventions/INDEX.md`). A program with a `.ui` file
   (`userland/libs/ui/uui_builder.h`) is counted by DIRECTORY: its
   `toolbar`/`menubar` lines plus its C's inits, against the assignments
   in its C. `--positive-control` removes every `item_flags` from Help

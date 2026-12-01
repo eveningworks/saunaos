@@ -419,7 +419,7 @@ def check_glide(dbg, qmp, win, tmp):
     dbg.key(KEY_F5)
     check("Refresh now (F5) samples once while Paused", wait_log(dbg, "taskmgr: refreshed", 2.0))
     # Normal last: the reopen below must bring it back (a persisted view
-    # state is visited and restored -- docs/conventions/gui.md).
+    # state is visited and restored -- docs/conventions/INDEX.md).
     mark()
     ok = choose_speed(dbg, cx, cy, 1)
     check("Normal is chosen", ok and wait_log(dbg, "taskmgr: update speed normal, interval 1000 ms", 2.0))

@@ -57,7 +57,7 @@
 // **THE READER TOUCHES NOTHING BUT ITS RING.** It copies bytes into a
 // single-producer/single-consumer ring and posts; the MAIN thread
 // drains every ring and feeds the parsers. That is the toolkit's rule
-// (docs/conventions/gui.md) and it is not a formality here: the grid,
+// (docs/conventions/INDEX.md) and it is not a formality here: the grid,
 // the scrollback and the parser are read by the painter on every frame.
 //
 // **A TITLE COMES FROM THE SHELL.** `ESC]0;text BEL` sets the tab's
@@ -394,7 +394,7 @@ static int g_rename_slot = -1;
 //
 // **IT MAKES CLOSING TWO-PHASE, and that is why it cannot just return
 // the answer.** `wm_request_close()` ASKS this client and takes 0 for
-// "no" (docs/conventions/gui.md), while a modal's answer arrives
+// "no" (docs/conventions/INDEX.md), while a modal's answer arrives
 // frames later through on_widget -- so the refusal goes out first and
 // the real close is a uapp_quit() from the dialog's commit.
 static struct uui_dialog g_quit_ask;
@@ -1118,7 +1118,7 @@ static void log_layout(void) {
     //
     // THROUGH uapp_log_layout_line(), NEVER ulogf(): that call is what
     // the `desktop.layout_log` gate and the per-frame dedupe hang off
-    // (docs/conventions/gui.md), and a raw log here would write this
+    // (docs/conventions/INDEX.md), and a raw log here would write this
     // whole block on every frame with a window open.
     //
     // **AND ONLY WHEN THE CHROME ACTUALLY MOVED.** The dedupe is per
@@ -1959,7 +1959,7 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     }
 
     // The PRIMARY button only. A secondary click inside the content area
-    // is the client's (docs/conventions/gui.md) and this app has no
+    // is the client's (docs/conventions/INDEX.md) and this app has no
     // context menu yet -- it must not clear a selection somebody is
     // about to reach for.
     if (!(WIN_MOUSE_BUTTONS(buttons) & 0x1)) return;
@@ -2019,7 +2019,7 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     if (!ses->t.selecting) return;
     // **A MOTION WITH NO BUTTON HELD IS IGNORED, NOT TREATED AS A
     // RELEASE**, and the difference is the whole of why drag-select did
-    // not work at first. `docs/conventions/gui.md` says to test the
+    // not work at first. `docs/conventions/INDEX.md` says to test the
     // buttons mask, and it is right that a button-up motion must not
     // move anything -- but ENDING the drag on one is wrong here,
     // because the compositor sends exactly such a motion immediately

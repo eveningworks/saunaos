@@ -110,7 +110,7 @@ struct uimg_codec {
 };
 
 // ERRORS ARE NEGATIVE ERRNOS, the same convention a failed syscall
-// follows here (see docs/conventions/kernel.md), and the three that
+// follows here (see docs/conventions/INDEX.md), and the three that
 // matter are DISTINCT ON PURPOSE:
 //
 //   -EINVAL   the bytes are malformed, truncated, or not an image at

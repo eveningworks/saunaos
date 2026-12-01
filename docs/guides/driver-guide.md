@@ -1,7 +1,7 @@
 # Writing a driver
 
 What to do when you have a piece of hardware and no driver for it. The
-rules are scattered across `docs/conventions/kernel.md` by topic and
+rules are scattered across `docs/conventions/INDEX.md` by topic and
 `docs/decisions/drivers.md` by rationale; this is the same material
 ordered by the task, and it stops where those begin.
 
@@ -284,7 +284,7 @@ is how to prove it before fixing it.
 
 USB devices bind through `USB_DRIVER()` (`kernel/include/kernel/usb_driver.h`),
 PCI_DRIVER()'s shape per INTERFACE — see `rtl_usb.c`'s and
-`net_usb_ecm.c`'s, and `docs/conventions/kernel.md`'s USB entries.
+`net_usb_ecm.c`'s, and `docs/conventions/INDEX.md`'s USB entries.
 virtio devices sit on a shared transport and register with their class
 separately; `net_virtio.c` is forty lines because `virtio_net.c` does
 the work. Neither changes anything above about DMA, interrupts or

@@ -381,5 +381,5 @@ Build it on the host and copy it in:
 - `userland/apps/demos/uidemo/uidemo.c` -- every stock widget in one window.
 - `userland/libs/ui/uapp.h` -- every callback and flag, with the reason for each.
 - `docs/design/uixx-design.md` -- the C++ layer, and how it maps onto the C one.
-- `docs/gui-guidelines.md` and `docs/conventions/gui.md` -- how things
+- `docs/gui-guidelines.md` and `docs/conventions/INDEX.md` -- how things
   must look and behave, and why.

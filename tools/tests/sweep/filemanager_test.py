@@ -851,7 +851,7 @@ def setup_fixture(dbg):
     # tool drives the commander layout -- copy between panes, the active
     # pane's strip, Tab -- and it used to get it by default. The app
     # opens as an Explorer now (one pane, the tree; see
-    # docs/conventions/gui.md), so nineteen checks failed on a change to
+    # docs/conventions/INDEX.md), so nineteen checks failed on a change to
     # a DEFAULT, which is CLAUDE.md's rule arriving the hard way: a test
     # must state the precondition it needs.
     #

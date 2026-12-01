@@ -244,7 +244,7 @@ and an app that sorts is otherwise unchanged.
 
 The mapping was a fixed `int order[256]` while Toykit had no
 allocator, the tail past it shown unsorted. Since 2026-10-19 it grows
-with the rows (`docs/conventions/kernel.md`, "Size it to the data"):
+with the rows (`docs/conventions/kernel-interfaces.md`, "Size it to the data"):
 a Win16 program's 262 imports was the table that crossed it. Out of
 memory, the rows show in the app's own order -- a visible oddity
 rather than a dropped row.
@@ -1303,7 +1303,7 @@ feature was a widget that had not been written yet.
 
 So the rule is a rule about the APP, not about the widget:
 `uapp_desc.widgets` non-empty means use the table. That is stated in
-`docs/conventions/gui.md`, and it is the kind of thing a future session
+`docs/conventions/INDEX.md`, and it is the kind of thing a future session
 would otherwise re-derive by shipping the click-through bug once.
 
 **The commit code is parked rather than returned** because the ops
@@ -1441,7 +1441,7 @@ the list is the control answering the arrow keys, so two lists side by
 side say nothing about which one is listening. Windows greys an
 unfocused ListView's selection and GTK dims it for the same reason.
 
-See `docs/conventions/gui.md` for the rule, and
+See `docs/conventions/INDEX.md` for the rule, and
 `tools/hostchecks/uitest/focusring_uitest.c` for the assertion -- each widget checked both
 ways, because a one-sided check passes on a control that rings itself
 unconditionally.
@@ -2032,7 +2032,7 @@ been a round trip per frame to say "yes, again".
 
 **Why a registry setting.** `desktop.smooth_scroll` is read at each
 `arm()`. Smooth scrolling is toolkit-wide, so it is the SYSTEM's knob
-and not an app's (`docs/conventions/gui.md`, "AN APP'S OWN PREFERENCES
+and not an app's (`docs/conventions/gui-desktop.md`, "AN APP'S OWN PREFERENCES
 ARE THE APP'S"); Windows and GNOME expose the same switch as "animation
 effects", macOS as "reduce motion". It lives on a new Appearance >
 Effects page, where the window effects' toggles will join it.

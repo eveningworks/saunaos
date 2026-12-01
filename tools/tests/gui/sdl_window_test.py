@@ -28,7 +28,7 @@ display.scale 100% and then 125%:
   * the title bar's close is SDL_EVENT_WINDOW_CLOSE_REQUESTED, and the
     program, which exits on it, is gone.
 
-A CHORD IS ONE PRESS (docs/conventions/gui.md), checked at 100%:
+A CHORD IS ONE PRESS (docs/conventions/INDEX.md), checked at 100%:
 
   * left held, the MIDDLE's press and release are SDL's middle only --
     the left is not released early (toywm sent the middle's up as 0);

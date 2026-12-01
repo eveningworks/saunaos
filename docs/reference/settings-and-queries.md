@@ -58,13 +58,13 @@ obvious-looking wrong answer:
 **A tunable can also be a DIAGNOSTIC ACTION: `kernel.hda_tone`** reads
 as `off` and, set `on`, plays three seconds of a kernel-generated tone
 through the HD Audio controller with no app in the loop (see
-`docs/conventions/kernel.md`'s HDA entry). Write-only and never
+`docs/conventions/INDEX.md`'s HDA entry). Write-only and never
 persisted; it is the write half of a probe, the same shape as the
 others.
 
 `kernel.intel_cycle` is the same shape with four words: `pipe`, `link`
 and `native` each run one mechanism of the Intel display's modeset (see
-`docs/conventions/kernel.md`'s EDID entry) and log every readback --
+`docs/conventions/INDEX.md`'s EDID entry) and log every readback --
 on gen8 the eDP panel's, on gen9 the HDMI port's (`link` there cycles
 the DDI buffer, `native` the PLL too);
 `off` does nothing, and the value always reads back as `off`.

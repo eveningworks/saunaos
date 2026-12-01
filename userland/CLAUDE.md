@@ -20,7 +20,7 @@ includes; `docs/conventions/build.md`).
 
 ## Widgets and layout
 
-`docs/conventions/gui.md` carries the reasoning; these fire first.
+`docs/conventions/INDEX.md` carries the reasoning; these fire first.
 
 - **A widget's `ops->hit` is a BOOLEAN, and a widget whose own `_hit()`
   returns a ROW INDEX must convert it.** The router tests
@@ -94,7 +94,7 @@ most often:
 8. **Text a person reads is SELECTABLE AND COPYABLE** -- drag, Ctrl+A,
    Ctrl+C, a right-click menu, the text cursor over it and the HAND (not
    the text cursor) over a link. Read-only is no excuse
-   (`docs/conventions/gui.md`; `ui/uui_helpview.c` is the worked example).
+   (`docs/conventions/gui-toolkit.md`; `ui/uui_helpview.c` is the worked example).
 9. **The selected font is the PROCESS's** -- a function that calls
    `ugfx_set_font()` puts back the one it found, before every return, or
    every widget drawn after it is in the wrong face
@@ -119,7 +119,7 @@ most often:
     with a field fills its `text_at` slot, which gives it the I-beam AND
     the blink (without it the caret sits solid). Its pictures are the
     theme's icons (`icon_get()`), not glyphs drawn from shapes
-    (`docs/conventions/gui.md`).
+    (`docs/conventions/gui-toolkit.md`).
 
 **Interaction states come from `enum ui_state` / `ui_state_bg()`**,
 which derives hover/pressed from the control's own colour: don't

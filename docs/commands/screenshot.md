@@ -57,7 +57,7 @@ smaller than the raw pixels.
 
 It does not edit, annotate or scale. It does not put the image on the
 clipboard -- the clipboard here carries files and text, so the Screenshot
-app's Copy button copies the saved FILE (`docs/conventions/gui.md`).
+app's Copy button copies the saved FILE (`docs/conventions/INDEX.md`).
 
 And it cannot capture while a fullscreen program holds the display: that
 program is drawing straight into the display's own buffers and the
@@ -76,5 +76,5 @@ written.
 `lsdisplay` for what the screen actually is; the Screenshot overlay
 (`/bin/wm/apps/screenshot`, or PrtSc) for a region you drag and resize,
 a window you point at, a delay, and a card with Open / Copy / Folder /
-Save as afterwards; `docs/conventions/gui.md` for how the
+Save as afterwards; `docs/conventions/INDEX.md` for how the
 capture reaches a client at all.

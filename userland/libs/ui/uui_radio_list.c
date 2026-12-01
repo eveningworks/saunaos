@@ -68,7 +68,7 @@ void uui_radio_list_set_geometry(struct uui_radio_list *l, int x, int y) {
 void uui_radio_list_draw(struct ugfx_surface *s, const struct uui_radio_list *l) {
     int selected = l->selected, hovered = l->hovered;
     // RESOLVED HERE, NOT WHEN THE WIDGET WAS BUILT -- the rule
-    // docs/conventions/gui.md states for every widget. Without it
+    // docs/conventions/INDEX.md states for every widget. Without it
     // UUI_COLOR_UNSET reaches uui_state_bg() as the opaque black it
     // literally is, and the hovered and selected rows draw as dark grey
     // bars on a near-white panel.

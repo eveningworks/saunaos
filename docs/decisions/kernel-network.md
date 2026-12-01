@@ -131,7 +131,7 @@ lost the tail of every such burst from QEMU's SLIRP, and the USB
 adapters' 16-slot transmit rings reported full with no completion ever
 reaped while `net_tx()` waited. Both are fixed (a 64-descriptor ring;
 the transmit op calling `xhci_service()` before it says full), and the
-rule they add is in `docs/conventions/kernel.md`.
+rule they add is in `docs/conventions/INDEX.md`.
 
 ## UDP's port demux is the kernel's; DHCP and DNS are not
 

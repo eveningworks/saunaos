@@ -484,10 +484,10 @@ static int dlg_press(void *w, int cx, int cy, unsigned mods) {
 static int dlg_motion(void *w, int cx, int cy, unsigned buttons) {
     struct uui_dialog *d = w;
     if (!d->open) return 0;
-    // A DRAG NEEDS THE BUTTON STILL DOWN (docs/conventions/gui.md): a
+    // A DRAG NEEDS THE BUTTON STILL DOWN (docs/conventions/INDEX.md): a
     // motion with none held is not a drag, and treating it as one
     // leaves the box following the pointer after the release.
-    // **A LEAVE CARRIES NO POSITION** (docs/conventions/gui.md), and a
+    // **A LEAVE CARRIES NO POSITION** (docs/conventions/INDEX.md), and a
     // motion with no button held is ignored rather than treated as a
     // release -- the drag ends on the RELEASE and nowhere else. Both
     // matter here: dragging a box towards an edge sends the pointer out

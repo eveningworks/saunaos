@@ -199,7 +199,7 @@ char *getlogin(void);
 // here.** vfork promised a cheaper fork by sharing the parent's address
 // space and suspending it until exec -- an optimisation for systems
 // without copy-on-write. This fork IS copy-on-write
-// (docs/conventions/kernel.md), so the promise is already kept, and the
+// (docs/conventions/INDEX.md), so the promise is already kept, and the
 // dangerous half of vfork's contract (a child that must touch nothing
 // before exec) would buy nothing in exchange. POSIX removed it in 2008.
 pid_t vfork(void);

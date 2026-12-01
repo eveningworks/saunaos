@@ -118,7 +118,7 @@ it is saved.
   `atomic_context`, fails the run if `dmesg` holds any `kmutex ... taken
   from atomic context` line** -- such a take only HANGS when its holder
   happens to be asleep, so a green run is no evidence
-  (`docs/conventions/kernel.md`, "A KMUTEX IS NEVER TAKEN FROM A CONTEXT
+  (`docs/conventions/kernel-scheduling.md`, "A KMUTEX IS NEVER TAKEN FROM A CONTEXT
   THAT CAN NEITHER SLEEP NOR BE ROTATED AWAY").
 - **`/bin/mkfiles`** (a guest program, not a host tool, but this is
   where anyone looks for it) -- fills a directory with N files to test

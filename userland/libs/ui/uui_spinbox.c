@@ -143,7 +143,7 @@ static int stepper_at(const struct uui_spinbox *s, int cx, int cy) {
 
 // A small filled triangle, drawn rather than spelled with a character so
 // it does not depend on the font having one (the atlas is 101 glyphs --
-// see docs/conventions/gui.md).
+// see docs/conventions/INDEX.md).
 //
 // `cy` is the TOP of the glyph and rows run downward for both, which is
 // what makes the direction a property of the WIDTH sequence and nothing

@@ -731,7 +731,7 @@ commit once.
 
 A zoom button zoomed the whole window; the same button went on offering a
 zoom it could not do; copied text lost a word. Each is now a convention
-(`docs/conventions/gui.md`) and the first two a check:
+(`docs/conventions/INDEX.md`) and the first two a check:
 
 - **The selected font is the PROCESS's.** A widget that selects its
   zoomed face and returns without restoring changes what every widget
@@ -751,7 +751,7 @@ zoom it could not do; copied text lost a word. Each is now a convention
   does not move the drawn sprite, so a screenshot shows the wrong cursor.
 - **A child inherits its parent's sandbox**, so a pledged launcher starts
   a viewer that cannot open a window. `hlpbroker` is unsandboxed on
-  purpose (`docs/conventions/kernel.md`).
+  purpose (`docs/conventions/INDEX.md`).
 - **`natural_size` writes BOTH out-pointers**: pass a scratch int for the
   dimension you do not want. `uui_segmented_natural_size(&sg, &w, NULL)`
   was a page fault at startup, found from the crash report with

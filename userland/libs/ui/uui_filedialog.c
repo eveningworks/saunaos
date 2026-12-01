@@ -942,7 +942,7 @@ struct uapp_window *uui_filedialog_open(struct uapp *a, struct uui_filedialog *f
     // A COLUMN of four rows. The body is the only thing that grows, so
     // it carries both FILL flags and everything else keeps its natural
     // height -- which is what stops the button row being pushed off the
-    // bottom of a short window (docs/conventions/gui.md).
+    // bottom of a short window (docs/conventions/INDEX.md).
     fd->body_items[0] = (struct uui_item){ .ops = &uui_places_ops, .widget = &fd->places,
                                            .flags = UUI_FILL_H, .id = ID_PLACES,
                                            .main_size = ugfx_char_w() * 15, .name = "places" };

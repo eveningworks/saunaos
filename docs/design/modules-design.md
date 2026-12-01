@@ -6,7 +6,7 @@
 is the loader, `kernel/core/kexports.c` the export list, `build.conf`
 says which drivers are modules (`e1000` and `r8169` by default), and
 `modload`/`modunload`/`lsmod` are the commands. The rule is in
-`docs/conventions/kernel.md` ("A DRIVER CAN BE A MODULE...") and the
+`docs/conventions/INDEX.md` ("A DRIVER CAN BE A MODULE...") and the
 decisions in `docs/decisions/drivers.md`. Two things below were WRONG
 when this was designed and are corrected in place, marked **(corrected)**;
 the rest is the research that shaped it, kept so it is not re-derived.
@@ -69,7 +69,7 @@ text first.
 
 **Code model.** The kernel is `-mcmodel=kernel`: every reference is a
 32-bit PC-relative or sign-extended absolute within 2 GiB of the image.
-`kmalloc` memory may sit above 4 GiB (`docs/conventions/kernel.md`), so
+`kmalloc` memory may sit above 4 GiB (`docs/conventions/INDEX.md`), so
 a module placed there cannot reach the kernel by `R_X86_64_PC32`. Two
 answers: a dedicated module VA range within 2 GiB of the kernel (what
 Linux does, `MODULES_VADDR`), or compile modules with `-mcmodel=large

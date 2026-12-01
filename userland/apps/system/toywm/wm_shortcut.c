@@ -123,7 +123,7 @@ const char *wm_shortcut_match(int key, unsigned mods) {
     return a ? a->command : 0;
 }
 
-// THE ACTION A TEST WAITS FOR, once (docs/conventions/gui.md), when the
+// THE ACTION A TEST WAITS FOR, once (docs/conventions/INDEX.md), when the
 // program has started. It names the COMMAND rather than the key, because
 // what a test asserts is that the right program started. `a` is a table
 // row: it outlives the spawn.

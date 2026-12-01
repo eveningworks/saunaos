@@ -33,7 +33,7 @@ at all. `/bin/cat` copies fd 0 to fd 1, which makes
 a real echo server, with no networking code in `cat`.
 
 It works because **only fds 0, 1 and 2 cross a spawn** — see
-`docs/conventions/kernel.md`'s file-descriptor entry. There is no
+`docs/conventions/INDEX.md`'s file-descriptor entry. There is no
 `fork()` here to redirect in between, so the connection is named in the
 spawn itself (`stdin_fd`/`stdout_fd` on `struct spawn_msg`) rather than
 `dup2`'d beforehand.
@@ -97,5 +97,5 @@ nothing else running.
 
 `httpd` for the handler above and `-1` for the mode that fits here,
 `cat` for the simplest possible service, `service` for running `inetd`
-itself at boot, and `docs/conventions/kernel.md`'s TCP entry for what
+itself at boot, and `docs/conventions/INDEX.md`'s TCP entry for what
 the stack under it does and does not do.

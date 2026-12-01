@@ -330,7 +330,7 @@ static struct uui_sidebar_row g_rail_rows[PAGE_COUNT];
 static struct uui_sidebar g_rail;
 
 // The one context menu, a second uui_menubar with no bar of its own
-// (docs/conventions/gui.md). The Processes and Services pages fill it.
+// (docs/conventions/INDEX.md). The Processes and Services pages fill it.
 struct uui_menubar g_ctx;
 
 // The menu bar, taskmgr.ui's: File, and View with Refresh now and

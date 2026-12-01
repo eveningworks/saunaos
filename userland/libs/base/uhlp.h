@@ -18,7 +18,7 @@ extern "C" {
 // file is checked against the file before use, a B+ tree walk is bounded
 // by the page count, and the decompressors write to a buffer sized from
 // the stream they read, never from a size the file claims. The caller
-// pledges before the first byte (docs/conventions/kernel.md).
+// pledges before the first byte (docs/conventions/INDEX.md).
 //
 // **NOTHING IS CAPPED.** Topics, fonts, links, runs and pictures are
 // grown to fit what the file holds.

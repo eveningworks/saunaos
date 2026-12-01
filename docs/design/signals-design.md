@@ -280,7 +280,7 @@ foreground group. That is a roadmap item, not an oversight.
 stack, and `SYS_SIGRETURN` to unwind it. This is the stage with the
 genuinely hard part in it: the frame must be restored exactly -- FPU/SSE
 state included, which the frame carries as an FXSAVE image since
-2026-11-14 (`docs/conventions/kernel.md`) -- and a handler that faults
+2026-11-14 (`docs/conventions/INDEX.md`) -- and a handler that faults
 must not corrupt the interrupted state.
 
 **WHAT LANDED, and the five places it differs from the plan above.**

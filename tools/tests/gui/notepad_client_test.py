@@ -335,7 +335,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # group, so `ls`'s order is not the list's order and an index derived
     # from it lands on a directory. Re-deriving the list's order here
     # would be the same mistake in a longer form -- the app already knows
-    # it (docs/conventions/gui.md).
+    # it (docs/conventions/INDEX.md).
     #
     # ONE letter, not the whole name: uui_seek's window is
     # UUI_SEEK_WINDOW_MS between keystrokes, so a multi-letter search

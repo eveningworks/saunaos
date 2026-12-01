@@ -100,7 +100,7 @@ before any of their code.
    call is inside.
 
 The device table and the mount table become allocated and growing
-(`docs/conventions/kernel.md`, "Size it to the data").
+(`docs/conventions/kernel-interfaces.md`, "Size it to the data").
 
 ## Quick removal
 

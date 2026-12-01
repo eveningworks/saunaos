@@ -109,7 +109,7 @@ static void set_field(uint32_t o, uint32_t mask, uint32_t val) {
 // handshake is bounded by a COUNT of register reads (each one a PCIe
 // round trip, so roughly a microsecond); a firmware boot that takes
 // seconds is bounded in milliseconds of clocksource_delay_ms(), which
-// needs no interrupt (docs/conventions/kernel.md on which bound
+// needs no interrupt (docs/conventions/INDEX.md on which bound
 // belongs where).
 //
 // THE CONDITION IS EVALUATED ONCE PER TRY AND THAT RESULT RETURNED --

@@ -183,7 +183,7 @@ uint32_t DG_GetTicksMs(void) {
     // Monotonic, never wall clock -- Doom measures INTERVALS with this,
     // and a clock that can step backwards over an NTP-shaped correction
     // would make the game run backwards for a frame. That distinction is
-    // one of this kernel's own conventions (docs/conventions/kernel.md).
+    // one of this kernel's own conventions (docs/conventions/INDEX.md).
     return (uint32_t)(sys_monotonic_ns() / 1000000ULL);
 }
 

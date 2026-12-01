@@ -127,4 +127,4 @@ Records already in the ring are kept.
 
 `netctl` for the per-device counters, `ping` and `wget` for things
 that make entries, `config` for the setting, and
-`docs/conventions/kernel.md`'s connection-log entry for the layering.
+`docs/conventions/INDEX.md`'s connection-log entry for the layering.

@@ -685,7 +685,7 @@ def test_button(dbg, qmp, args):
     cx, cy = win["content"]["x"], win["content"]["y"]
     # INSIDE THE WINDOW, or the click goes somewhere else entirely --
     # the page is a scroll view, and a control below its fold is
-    # unreachable rather than merely hard to hit (docs/conventions/gui.md).
+    # unreachable rather than merely hard to hit (docs/conventions/INDEX.md).
     ch = win["content"]["h"]
     if not check("...and it is inside the window, not below the fold",
                  0 <= y and y + bh <= ch, f"button at y={y}+{bh}, content h={ch}"):

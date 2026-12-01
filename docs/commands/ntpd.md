@@ -174,4 +174,4 @@ answer.
 
 `time` for what the clock now reads, `config` for the three settings,
 `dhcp` for where the nameserver comes from, and
-`docs/conventions/kernel.md`'s entry on the wall clock for the layering.
+`docs/conventions/INDEX.md`'s entry on the wall clock for the layering.

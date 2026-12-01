@@ -97,7 +97,7 @@ static const int PRESET_MIB[] = { 16, 64, 256, 512, 1024 };
 #define CUSTOM_MAX_MIB (1 << 24)   // 16 TiB; the volume's room bounds it first
 
 // The remembered choices, in the app's own options file
-// (docs/conventions/gui.md) -- a size or a place picked once is the one
+// (docs/conventions/INDEX.md) -- a size or a place picked once is the one
 // next time. `location` is a volume's mount point or one of the folders.
 #define DISKMARK_CONF "diskmark.conf"
 #define FOLDERS_MAX 3

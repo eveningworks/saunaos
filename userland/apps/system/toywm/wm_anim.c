@@ -287,7 +287,7 @@ static void button_rect(int idx, int *x, int *y, int *w, int *h) {
 //   GLIDE   travels to the button at 60%, fading, with no distortion
 // The grid and the motion this ghost will use, fixed at start with the
 // effect and for the same reason. Defaults stand in until the settings
-// that choose them are wired (docs/conventions/gui.md).
+// that choose them are wired (docs/conventions/INDEX.md).
 static void shatter_grid_of(struct anim *a) {
     switch (g_shatter_pieces) {
     case PIECES_FINE:   a->cols = 16; a->rows = 12; break;

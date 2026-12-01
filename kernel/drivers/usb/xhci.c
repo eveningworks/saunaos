@@ -747,7 +747,7 @@ static int usb_probe(const struct pci_device *d) {
     //
     // Everything the interrupt handler reads must be in place before the
     // controller is allowed to assert. This ordering is the rule in
-    // docs/conventions/kernel.md, and it exists because getting it
+    // docs/conventions/INDEX.md, and it exists because getting it
     // backwards hung this guest 3 boots in 3 under KVM and never once
     // under TCG.
     // MSI FIRST, THE PIN AS A FALLBACK. This controller is the one

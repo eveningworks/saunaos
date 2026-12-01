@@ -286,7 +286,7 @@ them has its own checks:
   lies wholly inside it -- compare `gui widgets` rects against their
   container and look at a screenshot of each bar on the real machine's
   font. Disk Mark's dropdowns stuck out of its toolbar with every test
-  green (`docs/conventions/gui.md`, "A control placed on a bar").
+  green (`docs/conventions/gui-compositor.md`, "A control placed on a bar").
 - **A new or redesigned GUI app is checked for these, by hand, before it
   ships** (maintainer, 2026-10-21; each one cost a bug in Help Viewer):
   every command that CANNOT act is greyed through `item_flags` (Back with
@@ -303,7 +303,7 @@ them has its own checks:
   and Enter in it answering the dialog through its named default button
   (`uapp_window_desc.default_button`; an overlay fills `text_at`) --
   maintainer, 2026-11-25, after the login screen shipped without all
-  three (`docs/conventions/gui.md`, "A text field owes...").
+  three (`docs/conventions/gui-toolkit.md`, "A text field owes...").
 - **LOOK AT WHAT YOU DREW, ENLARGED, BEFORE THE HAND-OVER** (maintainer,
   2026-11-26, after the login screen's keyboard button and menu shipped
   with every test green): crop each new or changed control from a

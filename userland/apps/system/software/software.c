@@ -71,7 +71,7 @@ static int g_cat = CAT_ALL;          // the sidebar's selection
 static int g_show_gpl = 1;           // software.show_gpl, as last read
 static int g_view = UUI_APPCARD_CARDS;
 // The view is REMEMBERED in the app's own options file (a uprefs table,
-// docs/conventions/gui.md) -- not /etc/software.conf, which is the
+// docs/conventions/INDEX.md) -- not /etc/software.conf, which is the
 // settings registry's file for software.show_gpl.
 #define SOFTWARE_PREFS "software-app.conf"
 static const char *const VIEW_WORDS[] = { "cards", "list" };   // UUI_APPCARD_* order

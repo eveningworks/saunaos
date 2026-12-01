@@ -863,7 +863,7 @@ int crash_notice_handle_click(int mx, int my) {
             if (uclip_add(0, n.path)) uclip_commit(0);
         } else if (b == BTN_C) {
             // Handed the FILE, the File Manager opens its folder with it
-            // selected (docs/conventions/gui.md).
+            // selected (docs/conventions/INDEX.md).
             wm_spawn("/bin/wm/apps/files", n.path, 0, 0);
         } else if (b == BTN_D) {
             // The compositor cannot hold a chooser: Screenshot opens one

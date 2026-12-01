@@ -233,7 +233,7 @@ def main():
     # --- every IMAGE theme loads, and paints its OWN colours ----------
     #
     # Only the SOFTWARE sprite is in a screendump -- the hardware plane
-    # is not (docs/conventions/gui.md) -- so this needs a guest whose
+    # is not (docs/conventions/INDEX.md) -- so this needs a guest whose
     # display has no cursor plane, and says so rather than passing.
     state = dbg.state() or {}
     hw = bool(state.get("hwcursor"))

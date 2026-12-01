@@ -736,7 +736,7 @@ unsigned long ugfx_font_arena_size(int px) {
     // 2 * px and its cell well under 2 * px tall, so this is roughly 4x
     // what a real face needs -- and that costs almost nothing, because
     // sys_sbrk RESERVES address space and pages arrive on touch (see
-    // docs/conventions/kernel.md). The untouched remainder of an
+    // docs/conventions/INDEX.md). The untouched remainder of an
     // over-sized arena is never backed by a frame. Asking the caller to
     // allocate exactly enough would mean measuring the face first, i.e.
     // opening the file twice.

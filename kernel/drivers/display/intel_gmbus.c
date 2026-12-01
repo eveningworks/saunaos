@@ -5,7 +5,7 @@
 // read), four bytes per HW_RDY, then a STOP.
 //
 // THE PROBE RUNS BEFORE THE TIMER, so every wait is an iteration-bounded
-// spin (docs/conventions/kernel.md). At 100 kHz a 128-byte block is
+// spin (docs/conventions/INDEX.md). At 100 kHz a 128-byte block is
 // ~12 ms of bus time.
 #include "intel_internal.h"
 #include "barrier.h"

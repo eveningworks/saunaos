@@ -495,7 +495,7 @@ struct query_fsstat {
 // EMPTY when tracking is off, the same shape and for the same reason as
 // QUERY_KSTACK_SYSCALL above.
 //
-// A syscall handler runs with interrupts off (docs/conventions/kernel.md),
+// A syscall handler runs with interrupts off (docs/conventions/INDEX.md),
 // so its duration IS the stall it imposed on everything else: nothing
 // else runs, no timer tick lands, and a compositor waiting on a frame
 // deadline simply wakes late. That makes this the attribution half of

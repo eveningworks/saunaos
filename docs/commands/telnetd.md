@@ -98,4 +98,4 @@ stops an abandoned job holding the machine.
 ## See also
 
 `inetd`, `tosh`, `tftpd` — the pair to this one, for moving files.
-`docs/conventions/kernel.md` on terminals and process groups.
+`docs/conventions/INDEX.md` on terminals and process groups.

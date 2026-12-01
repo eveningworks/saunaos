@@ -2245,7 +2245,7 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
 // or `/bin/mv` spawned with an argv, a delete is `/bin/trash put` (to the
 // Recycle Bin; Shift+Delete is `/bin/rm -r`, for good), an open
 // is `/bin/open` -- the compositor must not block on a file operation,
-// and those programs already exist (docs/conventions/gui.md, "long
+// and those programs already exist (docs/conventions/INDEX.md, "long
 // work belongs in a child process"). Only mkdir is a syscall, because
 // it is one.
 
@@ -3087,7 +3087,7 @@ int desktop_handle_key(int key, unsigned mods) {
 //
 // OVER AN ICON the menu is that icon's -- Open, Cut, Copy, Delete,
 // a launcher being a file too -- and the click SELECTS it first (the rule every file
-// manager has, docs/conventions/gui.md), so the verbs act on what was
+// manager has, docs/conventions/INDEX.md), so the verbs act on what was
 // pointed at. That is the per-icon identity desktop.h's top comment
 // once said was missing: a file has one, a launcher's is "open it".
 

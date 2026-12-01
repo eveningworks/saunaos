@@ -362,7 +362,7 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_dialog_ops,    .widget = &g_ask,       .id = ID_ASK,     .name = "ask-save" },
 };
 
-// By ID, never by index (docs/conventions/gui.md).
+// By ID, never by index (docs/conventions/INDEX.md).
 static struct uui_item *item_by_id(struct uui_item *items, int n, int id) {
     for (int i = 0; i < n; i++) if (items[i].id == id) return &items[i];
     return NULL;
@@ -1594,7 +1594,7 @@ static void begin_close(struct uapp *a) {
 
 static void do_command(struct uapp *a, int code) {
     // An ACTION is an event a test waits for exactly once, so it is
-    // never a layout line (docs/conventions/gui.md).
+    // never a layout line (docs/conventions/INDEX.md).
     ulogf("notepad: action %d\n", code);
     // dispatch-ok: THE SET IS THE APP'S OWN CMD_* LIST, which the menu,
     // the command bar and the key table all name -- the File Manager's

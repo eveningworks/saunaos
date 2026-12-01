@@ -35,7 +35,7 @@ void osk_toggle(void);
 // What `gui osk` reports. A test asks for a keycap BY LABEL rather than
 // working out where it is: the panel is font-derived, so a test that
 // computed a cap's centre would be a second layout implementation and
-// would drift from this one (docs/conventions/gui.md).
+// would drift from this one (docs/conventions/INDEX.md).
 struct osk_report {
     int x, y, w, h;                      // the panel
     int tray_x, tray_y, tray_w, tray_h;  // the item that toggles it

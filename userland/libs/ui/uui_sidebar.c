@@ -269,7 +269,7 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
         // THE HEADING'S ICON, before the label and at the label's own
         // height. ugfx_blit_alpha(), never ugfx_blit(): an icon's
         // corners are transparent and a plain blit lands them as black
-        // squares (docs/conventions/gui.md).
+        // squares (docs/conventions/INDEX.md).
         if (heading && s->rows[row].icon) {
             int isz = icon_px();
             const struct uimg *ic = icon_get(s->rows[row].icon, isz);

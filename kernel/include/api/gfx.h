@@ -72,7 +72,7 @@ int gfx_glyph_index(int c);
 //
 // With the baked font (no face loaded) this has NO EFFECT: the baked
 // tables carry one weight, and gfx_bold() will report what was asked
-// for while the glyphs stay regular. See docs/conventions/gui.md.
+// for while the glyphs stay regular. See docs/conventions/INDEX.md.
 int gfx_set_bold(int on);
 int gfx_bold(void);
 
