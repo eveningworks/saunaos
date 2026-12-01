@@ -1659,6 +1659,8 @@ stage 5.
 
 ### Observability
 
+- [ ] **Idle polling `pmon_watch.py` found: fontd reads settings ~28 times a second (a fifth fail), toywm opens privd's object ~10 a second.** Seen again in Process Monitor on the ASUS (2026-12-01): toywm's rows are mostly `Shm open privd` / `Close privd` and `Shm open toywm.<pid>` / `Close toywm.<pid>` pairs. Both are LIVENESS CHECKS BY NAME, run on every pass of the compositor's loop: `wm_priv_poll()` (`userland/apps/system/toywm/wm_priv.c`, from `wm.c`'s loop) ends with `ubulk_client_server_alive()` -> `uchan_client_server_alive()` (`userland/libs/base/uchan.c`), which opens privd's beacon afresh to compare its pid; and the uchan SERVER's scan (`uchan.c`, "A CLIENT THAT DIED TAKES ITS NAME WITH IT") opens every client's ring by name (`toywm.<client pid>`) to notice a dead one. Harmless -- nothing fails -- but each is a syscall pair per frame per client, the idle desktop's biggest share in `callbudget_test.py`. Directions for the fix: check at a slower cadence (a second), or have the kernel tell the server a peer died (the wakeword bump `futex_note_ready()` already gives; Linux's pidfd, Wayland's socket hang-up); fontd's ~28 setting reads a second are the same shape. The idle budgets in `callbudget_test.py` drop with the fix.
+
 Every debugging tool this project has is either a print statement or an
 external debugger. `dmesg` is genuinely good, the `debug` flags are
 genuinely useful, and GDB works -- but there's no way to ask the running
