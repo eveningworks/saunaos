@@ -847,7 +847,7 @@ def main():
                 # NAMED, not `shatter options`: the descriptor's token is
                 # the author's word and a title bar shows a name.
                 # `owner` is a window INDEX and -1 is the sentinel
-                # (wm_debug.c) -- 0 is a real owner, System Settings
+                # (wm_debug_windows.c) -- 0 is a real owner, System Settings
                 # itself, which an `owner != 0` test called no owner.
                 check("effects: it is a MODAL dialog owned by the page",
                       bool(dlg.get("dialog")) and bool(dlg.get("modal")) and

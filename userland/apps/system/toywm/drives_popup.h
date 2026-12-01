@@ -43,7 +43,7 @@ int  drives_rect(int *x, int *y, int *w, int *h);
 void drives_close(void);
 int  drives_tray_hidden(void);
 
-// For `gui drives --json` (wm_debug.c): the rows, a button's rect
+// For `gui drives --json` (wm_debug_tray.c): the rows, a button's rect
 // (UUI_DRIVE_OPEN / UUI_DRIVE_EJECT; 0 when the row has none), and
 // whether the open flyout opened itself.
 int  drives_count(void);

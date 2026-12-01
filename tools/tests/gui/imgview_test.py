@@ -931,7 +931,7 @@ def restore_window_size(dbg, was):
     if not now:
         return
     # `gui resize`, not a grip drag: an INJECTED drag is not tracked
-    # across frames (wm_debug.c's `gui resize`), and sometimes left the
+    # across frames (wm_debug_drive.c's `gui resize`), and sometimes left the
     # viewer clamped to the screen with no desktop beside it.
     dbg.send(f"gui resize {was['content']['w']} {was['content']['h']}")
     deadline = time.time() + 10

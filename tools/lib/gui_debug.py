@@ -1391,7 +1391,7 @@ class DebugConsole:
         return self.input(f"key {k}{m}; wait {hold_ms}; keyup {k}{m}")
 
     def key(self, k, settle=True, mods=""):
-        # `mods` is the wm_debug.c word list -- "ctrl", "shift ctrl".
+        # `mods` is wm_debug_drive.c's key_parse() word list -- "ctrl", "shift ctrl".
         # It sets the KEY_MOD_* bits the WM delivers ALONGSIDE the key
         # and does not re-encode it, which is what a real keyboard does.
         self.send(f"gui key {k} {mods}".rstrip())

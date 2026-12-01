@@ -3,7 +3,7 @@
 **Status: Partly built**
 
 **Stages 1 and 2 BUILT** (`userland/apps/system/toywm/wm_debug_wait.c`
-and `wm_debug.c`'s `gui input`; `gui_debug.py`'s `wait*()`, `input()`,
+and `wm_debug_queue.c`'s `gui input`; `gui_debug.py`'s `wait*()`, `input()`,
 `tap()`; `tools/tests/gui/wait_test.py`, `input_test.py`); stage 3's diagnosis is done and its `sh` fix
 BUILT (left: the four unread flakes); the app-busy protocol BUILT
 2026-11-18; stage 4 PLANNED. Asked for on

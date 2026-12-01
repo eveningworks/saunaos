@@ -509,7 +509,7 @@ int wm_client_ev_backlog(int pid);
 extern int wm_ping_interval_ticks;
 
 void wm_client_ping(struct window *win);
-// `gui sync` (wm_debug.c): WIN_EV_SYNC with `serial` to `win`'s client.
+// `gui sync` (wm_debug_windows.c): WIN_EV_SYNC with `serial` to `win`'s client.
 // 1 when its inbox took it.
 int wm_client_send_sync(const struct window *win, uint32_t serial);
 
@@ -532,7 +532,7 @@ int wm_pid_is_program(int pid, const char *path);   // spawned from exactly `pat
 void wm_launch_forget(int pid);
 
 // Read back the launch table: slot i's pid (0 = free), and how many
-// slots there are. Only wm_debug.c's `gui state` uses these.
+// slots there are. Only wm_debug_windows.c's `gui state` uses these.
 int wm_launched_pid(int slot);
 int wm_launched_max(void);
 
@@ -588,7 +588,7 @@ void wm_client_ping_reset(void);
 // dialog), or -1.
 int wm_client_check_liveness(void);
 
-// Last frame's damage rect, for wm_debug.c's `gui state`. w/h <= 0
+// Last frame's damage rect, for wm_debug_windows.c's `gui state`. w/h <= 0
 // means "no damage reported -- full-screen repaint".
 void wm_debug_damage(int *out_x, int *out_y, int *out_w, int *out_h);
 

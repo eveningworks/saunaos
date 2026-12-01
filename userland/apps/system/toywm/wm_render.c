@@ -1927,7 +1927,7 @@ static void compute_window_damage(void) {
 }
 
 // The damage box as it stood at the end of the last frame, for
-// apps/wm/wm_debug.c's `gui state`. Reports w/h <= 0 when nothing was
+// wm_debug_windows.c's `gui state`. Reports w/h <= 0 when nothing was
 // damaged (a full-screen repaint) rather than pretending to a rect --
 // that distinction is exactly what someone debugging a repaint wants.
 void wm_debug_damage(int *out_x, int *out_y, int *out_w, int *out_h) {
@@ -2391,7 +2391,7 @@ static void render_scene(int mx, int my, int has_damage) {
 // Any differing pixel is one the damage-limited path got wrong, and its
 // coordinates say where to look. Off by default (it renders every frame
 // twice and costs a full-screen buffer); `gui damage verify on` enables
-// it -- see apps/wm/wm_debug.c.
+// it -- see wm_debug_compositor.c.
 static int first_frame = 1;
 static int prev_cursor_x = -1, prev_cursor_y = -1;
 // The box the cursor was last DRAWN in, recorded beside the position

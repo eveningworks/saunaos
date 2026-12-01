@@ -42,7 +42,7 @@ int  battery_rect(int *x, int *y, int *w, int *h);
 void battery_close(void);
 void battery_open_page(void);         // Quick Settings' Battery page
 
-// For `gui battery --json` (wm_debug.c).
+// For `gui battery --json` (wm_debug_tray.c).
 struct battery_debug {
     int batteries, percent, charging, discharging, plugged;
     long long seconds;

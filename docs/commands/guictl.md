@@ -49,12 +49,12 @@ compositor: pid 3  pending 0  dropped 0
 
 **The vocabulary is the window manager's, not this program's.**
 `guictl` joins its arguments with spaces and sends the line; it parses
-nothing. `guictl help` lists what the WM currently answers --
-`windows`, `probe`, `menu`, `tooltip`, `ctxmenu`, `dialog`, `taskbar`, `calendar`,
-`volume`, `state`, `compositor`, `icons`, `apps`, `damage`, `watchdog`,
+nothing. `guictl help` lists every subcommand the WM answers, grouped,
+from the same table that dispatches them -- among them `windows`,
+`probe`, `menu`, `taskbar`, `state`, `compositor`, the tray's flyouts,
 `sync`, `wait`, `waited`, and the input verbs `click`, `rclick`, `drag`,
 `move`, `warp`, `key`, `input`, `open`, `close`, `kill`, `spawn`. Most take
-`--json`. A subcommand added to
+`--json`. A subcommand added to the table in
 `userland/apps/system/toywm/wm_debug.c` works here the day it lands, with no edit to
 this program.
 

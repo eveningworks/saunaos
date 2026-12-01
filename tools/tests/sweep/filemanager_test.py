@@ -87,7 +87,7 @@ K_CTRL_C, K_CTRL_X, K_CTRL_V, K_TAB = "0x03", "0x18", "0x16", "0x09"
 K_CTRL_L = "0x0c"
 K_ENTER = "0x0d"
 
-# `gui key` takes a character or a code (userland/apps/system/toywm/wm_debug.c), which
+# `gui key` takes a character or a code (userland/apps/system/toywm/wm_debug_drive.c), which
 # is why nothing here depends on the guest's keyboard layout -- the trap
 # every QMP-typing tool here has paid for at least once.
 K_TAB, K_ENTER, K_ESC, K_BACKSPACE = "0x09", "0x0a", "0x1b", "0x08"

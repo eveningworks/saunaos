@@ -1732,7 +1732,7 @@ void wm_run(void) {
         }
 
         // Synthetic input from the serial debug console's `gui click` /
-        // `gui drag` (apps/wm/wm_debug.c), consumed at most one event
+        // `gui drag` (wm_debug_drive.c), consumed at most one event
         // per iteration so each becomes its own tick -- which is what
         // puts a press and its release on separate frames, as every
         // arm-on-press/commit-on-release control here requires.

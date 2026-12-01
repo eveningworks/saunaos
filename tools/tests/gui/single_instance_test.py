@@ -30,7 +30,7 @@ exactly that check while leaving 1 and 2 green.
 HOW "IT WAS RAISED" IS ASSERTED
 -------------------------------
 `gui windows --json` reports z-order bottom to top, so the LAST entry is
-frontmost and focused (see wm_debug.c's cmd_windows). The test buries
+frontmost and focused (see wm_debug_windows.c's cmd_windows). The test buries
 Task Manager under a second window first, then launches it again and
 requires it to be back on top. Asserting focus without burying it first
 would pass against an implementation that does nothing at all, since a

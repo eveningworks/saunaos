@@ -36,7 +36,7 @@ int  layout_switch_step(int dir);
 int  layout_switching(void);
 void layout_switch_commit(void);
 
-// For `gui layout --json` (wm_debug.c).
+// For `gui layout --json` (wm_debug_tray.c).
 int  layout_count(void);
 // On the login screen: 1 once when a click outside the list closed it --
 // that press's release must not also act on what it landed on.

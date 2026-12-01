@@ -38,7 +38,7 @@ QEMU itself:
     there is no monitor in front of real hardware.
   * `mouse_down()` / `mouse_up()` / `key_down()` / `key_up()` -- a HELD
     button or key. The compositor's injection queue has no press
-    without its release (wm_debug.c's cmd_click is one indivisible
+    without its release (wm_debug_drive.c's gui click is one indivisible
     move-press-hold-release), so holding cannot be expressed. Use
     `drag()`, which the WM does implement as one gesture.
   * `move_rel()` -- relative motion with no absolute target. `goto()`

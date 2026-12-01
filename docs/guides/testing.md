@@ -702,7 +702,9 @@ process's stdout goes into its parent's pipe.
 
 **`tools/lib/gui_debug.py` -- ask the WM what it's doing, instead of
 measuring a screenshot.** The serial debug console has a `gui` command
-family now (`userland/apps/system/toywm/wm_debug.c`), live while the desktop is up:
+family now (`userland/apps/system/toywm/wm_debug.c`'s `DEBUG_CMDS` table, which
+`gui help` prints; each handler lives in the `wm_debug_*.c` file for its concern),
+live while the desktop is up:
 
 ```
 gui windows [--json]     rects, content rects, z-order, focus
@@ -780,7 +782,20 @@ gui endtask PID          Task Manager's End Task: PID's windows asked to close,
 gui resize W H           the FOCUSED window's CONTENT size, by the configure/ack
                          path -- the one way a test can SET a size: an injected
                          grip drag is not tracked across frames and lands short
-gui click X Y | gui rclick X Y | gui drag X1 Y1 X2 Y2 [STEPS [HZ]] | gui key <c> [alt|ctrl|shift]
+gui click X Y | gui rclick X Y | gui drag X1 Y1 X2 Y2 [STEPS [HZ]]
+gui key <c|0xNN> [up] [shift|ctrl|alt|altgr|super]
+gui move X Y             a hover point for ONE frame; `gui warp X Y` PARKS the real pointer
+gui wheel N              wheel notches, + up / - down
+gui input STEP; STEP...  a sequence the WM times in guest time, answered as a ticket
+gui sync [TITLE]         the clients the input reached answer once it is presented
+gui wait ... | gui waited TICKET   a condition the compositor decides, as a ticket
+gui close N | gui apps   close window N politely; the app registry
+gui tooltip | peek | login | osk [key CAP] | emoji | icons   the desktop's other surfaces
+gui calendar | volume | brightness | network | drives        the tray's other flyouts
+gui latency [reset] | frames [reset] | pacing [on|vblank|refresh|off] | present [full|hold on|off]
+gui idle [start|stop|screenoff] | background   the idle clock and saver; the live-wallpaper client
+gui pinginterval [<ticks>] how often every client is asked -- a TEST LEVER
+gui help                 every subcommand, grouped -- the same table that dispatches them
 ```
 
 **`gui pingtimeout` exists to make a test faster, and that is a

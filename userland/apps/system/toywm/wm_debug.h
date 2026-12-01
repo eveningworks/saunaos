@@ -48,7 +48,7 @@
 // `gui spawn`, the WM's during `gui open`, a damage-verify report --
 // would be swallowed into the reply instead of reaching the serial log,
 // silently breaking every test that reads them (DebugConsole.logs(),
-// damage_bugs()). With a sink, only this file's own output is captured
+// damage_bugs()). With a sink, only the `gui` commands' own output is captured
 // and the kernel log is untouched.
 struct dbg_out {
     char *buf;
@@ -82,7 +82,7 @@ void wm_debug_sync_frame(int owed);
 void wm_debug_wait_cmd(struct dbg_out *o, char *args);
 void wm_debug_waited_cmd(struct dbg_out *o, char *args);
 void wm_debug_waits_frame(void);
-// `gui input`'s sequence `id` has delivered its last event (wm_debug.c),
+// `gui input`'s sequence `id` has delivered its last event (wm_debug_queue.c),
 // and a wait ticket that completes then (wm_debug_wait.c).
 int wm_debug_input_done(unsigned id);
 void wm_debug_wait_input(struct dbg_out *o, unsigned id);
@@ -164,7 +164,7 @@ int wm_debug_next_wheel(void);
 
 // Undelivered injected events of every kind, so a test can wait for its
 // own input to drain rather than sleep a guessed interval -- reported by
-// `gui state` as `pending`. See the function's comment in wm_debug.c for
+// `gui state` as `pending`. See the function's comment in wm_debug_queue.c for
 // why a fixed sleep was the wrong shape (the WM loop's frame rate is not
 // a constant, and `gui damage verify on` in particular slows it by
 // roughly an order of magnitude).

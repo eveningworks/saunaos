@@ -339,8 +339,10 @@ this the obvious way), not from how much history it accumulated.
   was deleted in stage 6c, having only ever had the one implementation.
   Two things still follow. The `gui` debug commands are protocol messages
   (`WIN_REQ_DEBUG_CMD`/`WIN_EV_DEBUG_OUT`), so `debug_console.c` does
-  NOT call into `userland/apps/system/toywm/` -- add a new `gui` subcommand in
-  `wm_debug.c` as before, but write its output through its `struct
+  NOT call into `userland/apps/system/toywm/` -- add a new `gui` subcommand as
+  one row of `wm_debug.c`'s `DEBUG_CMDS` table, with its help line (that
+  table IS `gui help`), its handler in the `wm_debug_*.c` file for its
+  concern, and write its output through the `struct
   dbg_out` sink, **never `klog_write()`** (a stray klog call still
   reaches the serial port, so it silently vanishes from the reply). And
   the seam has exactly ONE implementation, which by this repo's own
