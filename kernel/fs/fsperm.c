@@ -141,6 +141,27 @@ int fsperm_may_search(const char *path) {
     return verdict("search above", path, search_above(cred_current(), path));
 }
 
+int fsperm_may_search_cached(const char *path) {
+    int m = __atomic_load_n(&g_mode, __ATOMIC_RELAXED);
+    if (m < 0) return 0;              // fsperm_mode() would read the command line and log
+    if (m == FSPERM_OFF) return 1;
+    struct cred *c = cred_current();   // set at spawn and never replaced: no lock needed
+    if (cred_euid(c) == 0) return 1;
+    if (m != FSPERM_ENFORCE && !(cred_flags(c) & CRED_PERM_ENFORCE)) return 1;
+    char dir[256];
+    size_t n = k_strlen(path);
+    if (n >= sizeof dir) return 0;
+    for (size_t i = 0; i < n; i++) {
+        if (path[i] != '/') continue;
+        size_t len = i ? i : 1;
+        k_memcpy(dir, path, len);
+        dir[len] = '\0';
+        struct fs_stat_info st;
+        if (!dirattr_get(dir, &st) || !allowed(c, &st, FSP_X)) return 0;
+    }
+    return 1;
+}
+
 int fsperm_may(const char *path, unsigned want) {
     if (fsperm_mode() == FSPERM_OFF) return 0;
     struct cred *c = cred_current();

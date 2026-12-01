@@ -147,6 +147,10 @@ struct cpu {
     // and so cannot share the volume's (tfs3.c's struct t3_nowait). Owned
     // by the backend, allocated at first use; one at a time per core.
     void *fs_nowait;
+    // The directory-attribute cache's answers here (kernel/fs/dirattr.c):
+    // a lock-free permission walk asks it on every core at once, and one
+    // shared counter would bounce between them.
+    uint64_t dirattr_hits, dirattr_misses;
     // Held by the kernel debugger (smp_hold_others()): the frame it was
     // interrupted at, while dbg_held says so.
     volatile uint32_t dbg_held;

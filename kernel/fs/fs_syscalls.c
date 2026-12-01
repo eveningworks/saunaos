@@ -576,7 +576,29 @@ int sys_fs_watch(struct syscall_ctx *c) {
     return 0;
 }
 
+// THE LOCK-FREE ANSWER (an MPSAFE row): the poll every config cache
+// makes, on any core at once. Only the common case -- an absolute path
+// under LOCKLESS_PATH bytes (on the stack: the frame stays under 1 KiB) whose folders are all in the directory-attribute cache
+// and searchable -- and nothing it reads needs the kernel lock: the
+// string through the no-fault copy FIRST (no lock may come between its
+// walk and its read, vmm.h), no cwd (a sibling's chdir writes it under
+// the lock), creds set at spawn, the counters atomic. The dispatcher has
+// already declined for strace, a monitor ring and a sandbox, which the
+// locked resolve consults. Everything else declines, before any write.
+#define LOCKLESS_PATH 192
+static int generation_of_lockless(struct syscall_ctx *c) {
+    char raw[LOCKLESS_PATH], out[LOCKLESS_PATH], scratch[KPATH_SCRATCH_FOR(LOCKLESS_PATH)];
+    if (!vmm_copy_string_from_user_nofault(c->pml4, raw, c->a0, sizeof raw) || raw[0] != '/')
+        return SYSCALL_DECLINE;
+    struct kpath_scratch sc = { scratch, sizeof scratch };
+    if (!k_path_resolve("/", raw, out, sizeof out, &sc) || !fsperm_may_search_cached(out))
+        return SYSCALL_DECLINE;
+    c->regs[14] = fs_generation_of(out);
+    return 0;
+}
+
 int sys_fs_generation_of(struct syscall_ctx *c) {
+    if (c->lockless) return generation_of_lockless(c);
     char *path = kpath_get();
     if (!path) { c->regs[14] = (uint64_t)(int64_t)-ENOMEM; return 0; }
     int rc = resolve_user_path(c->pml4, c->a0, path, UNVEIL_R, FSP_ASK_SEARCH);   // the VFS's own spelling

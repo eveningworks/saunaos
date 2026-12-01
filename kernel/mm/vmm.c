@@ -1134,6 +1134,21 @@ int vmm_copy_to_user_nofault(uint64_t pml4_phys, uint64_t uaddr, const void *src
     return copy_nofault(pml4_phys, uaddr, (void *)(uintptr_t)src, len, COPY_TO_USER);
 }
 
+int vmm_copy_string_from_user_nofault(uint64_t pml4_phys, char *dst, uint64_t uaddr, uint64_t max) {
+    uint64_t i = 0;
+    while (i < max) {
+        uint64_t phys = user_phys_of_walk(pml4_phys, uaddr + i);
+        if (!phys) return 0;
+        uint64_t in_page = 4096 - ((uaddr + i) & 0xFFF);
+        const char *u = (const char *)(uintptr_t)phys;
+        for (uint64_t j = 0; j < in_page && i < max; j++, i++) {
+            dst[i] = u[j];
+            if (!u[j]) return 1;
+        }
+    }
+    return 0;
+}
+
 int vmm_copy_string_from_user(uint64_t pml4_phys, char *dst, uint64_t uaddr, uint64_t max) {
     if (max == 0) return 0;
 

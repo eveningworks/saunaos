@@ -408,6 +408,10 @@ int vmm_copy_to_user(uint64_t pml4_phys, uint64_t uaddr, const void *src, uint64
 int vmm_user_range_nofault(uint64_t pml4_phys, uint64_t uaddr, uint64_t len, int write);
 int vmm_copy_from_user_nofault(uint64_t pml4_phys, void *dst, uint64_t uaddr, uint64_t len);
 int vmm_copy_to_user_nofault(uint64_t pml4_phys, uint64_t uaddr, const void *src, uint64_t len);
+// A NUL-terminated string the same way: 1 when the terminator was found
+// within `max` bytes, 0 for an unmapped byte OR a string that does not
+// fit -- never truncated, since the locked path decides what to do then.
+int vmm_copy_string_from_user_nofault(uint64_t pml4_phys, char *dst, uint64_t uaddr, uint64_t max);
 
 // A NUL-terminated string, copied byte at a time (the length isn't known
 // until the terminator is found) and always NUL-terminated in `dst`,

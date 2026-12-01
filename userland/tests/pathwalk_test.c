@@ -2,7 +2,9 @@
 // it has seen (kernel/dirattr.h): asked by uid 1000, whose every path
 // call checks search on each folder above it.
 //
-//   free     a warm fs_generation_of() three folders deep takes no lock
+//   free     a warm fs_generation_of() three folders deep takes no lock --
+//            neither a mount's nor the kernel's (an MPSAFE row, answered
+//            from the cache with interrupts off)
 //   stat     a warm stat() takes ONE: its own entry's, none for the walk
 //   refused  a 0700 folder of root's still refuses below it, cold and warm
 //   changed  root opens that folder (chmod 0755): the child's next call,
@@ -25,12 +27,23 @@
 #include "rt/sys.h"
 #include "syscall_abi.h"
 #include "base/utest.h"
+#include "query_abi.h"
 
 #define SELF   "/tests/pathwalk_test"
 #define D      "/var/tmp/pathwalk"
 #define DEEP   D "/a/b/c"
 #define SHUT   D "/shut"
 #define ROUNDS 50
+#define LOCKLESS_CALLS 5000
+
+// fs_generation_of's lock-free answers so far (QUERY_BKLSTAT's row).
+static uint64_t lockless_gens(void) {
+    struct query_bklstat r;
+    QUERY_FOREACH(QUERY_BKLSTAT, r, i) {
+        if (r.kind == QUERY_BKLSTAT_SYSCALL && r.id == SYS_FS_GENERATION_OF) return r.lockless;
+    }
+    return 0;
+}
 
 static uint32_t hits(void) {
     struct proc_info pi;
@@ -68,6 +81,15 @@ static int child_main(const char *phase) {
     }
     if (gen_takes != 0) return 3;
     if (stat_takes != ROUNDS) return 4;
+    // NOR THE KERNEL'S: the count is the whole machine's, and the desktop's
+    // pollers add to it meanwhile -- so many calls that theirs, a few a
+    // second, cannot make up the number if this process's took the lock.
+    uint64_t l0 = lockless_gens();
+    for (int i = 0; i < LOCKLESS_CALLS; i++) (void)sys_fs_generation_of(DEEP "/x");
+    uint64_t lockless = lockless_gens() - l0;
+    printf("pathwalk: %d warm generation_of calls, %llu answered lock-free\n", LOCKLESS_CALLS,
+           (unsigned long long)lockless);
+    if (lockless < LOCKLESS_CALLS) return 6;
     errno = 0;
     int a = sys_fs_generation_of(SHUT "/x") < 0 && errno == EACCES;
     errno = 0;
@@ -108,7 +130,7 @@ int main(int argc, char **argv) {
                 "the fixture: three open folders deep, and a 0700 one of root's");
 
     int code = run_as_1000("--child");
-    utest_checkf(code == 0, "as 1000: warm walks take no lock, a stat one, a shut folder refuses "
+    utest_checkf(code == 0, "as 1000: warm walks take no lock (nor the kernel's), a stat one, a shut folder refuses "
                             "(first wrong check %d)", code);
     utest_check(chmod(SHUT, 0755) == 0, "root opens the shut folder");
     code = run_as_1000("--after");

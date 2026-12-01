@@ -17,7 +17,10 @@
 //     LSEEK row's LOCKLESS and TAKES each move for the one they should;
 //   - a lock-free lseek moving a description closed under it: threads
 //     seek one descriptor while the main thread closes it and reopens
-//     another file, whose first byte must be the one at 0.
+//     another file, whose first byte must be the one at 0;
+//   - fs_generation_of answered lock-free but wrongly: its answer must
+//     equal the locked one, MOVE when a file is made in the folder, and a
+//     relative path (the cwd is the lock's) must take the lock.
 #include <stdint.h>
 #include <stdio.h>
 #include <errno.h>
@@ -25,6 +28,7 @@
 #include <signal.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include "rt/sys.h"
 #include "query_abi.h"
 #include "clock_abi.h"
@@ -385,6 +389,55 @@ static void check_lseek_close_race(void) {
     utest_checkf(moved == 0, "a file opened beside a closed descriptor starts at 0: %u moved", moved);
 }
 
+// ---- fs_generation_of -----------------------------------------------
+
+#define GEN_DIR  "/tmp/llgen"
+#define GEN_FILE GEN_DIR "/f"
+
+static void check_generation_of(void) {
+    mkdir(GEN_DIR, 0755);
+    unlink(GEN_FILE);
+    long long g0 = sys_fs_generation_of(GEN_DIR);   // warms the folders' cache entries
+    uint64_t t0, l0, t1, l1;
+    syscall_row(SYS_FS_GENERATION_OF, &t0, &l0);
+    int same = 1;
+    for (int i = 0; i < CALLS / 10; i++) same &= sys_fs_generation_of(GEN_DIR) == g0;
+    syscall_row(SYS_FS_GENERATION_OF, &t1, &l1);
+    char d[96];
+    snprintf(d, sizeof d, "lockless +%llu, takes +%llu", (unsigned long long)(l1 - l0),
+             (unsigned long long)(t1 - t0));
+    utest_check_detail(l1 - l0 >= CALLS / 10, "fs_generation_of is answered without the kernel lock", d);
+    utest_check(g0 > 0 && same, "...and gives the same answer every time while nothing changes");
+
+    tunable_set(TUNABLE, "off");
+    long long locked = sys_fs_generation_of(GEN_DIR);
+    tunable_set(TUNABLE, "on");
+    utest_checkf(locked == g0, "...the answer the kernel lock's path gives: %lld, %lld", g0, locked);
+
+    int fd = open(GEN_FILE, O_CREAT | O_WRONLY, 0644);
+    if (fd >= 0) close(fd);
+    long long g1 = sys_fs_generation_of(GEN_DIR);
+    utest_checkf(fd >= 0 && g1 != g0, "a file made in the folder moves it: %lld -> %lld", g0, g1);
+
+    // RELATIVE: resolved against the cwd, which a sibling's chdir writes
+    // under the lock -- so it is the locked path's.
+    char cwd[256];
+    int moved = getcwd(cwd, sizeof cwd) && chdir("/tmp") == 0;
+    // The rows are the whole machine's, and other processes poll this call
+    // lock-free on other cores meanwhile: count TAKES, which only a
+    // locked call adds, over enough calls that a few others' do not matter.
+    syscall_row(SYS_FS_GENERATION_OF, &t0, &l0);
+    int rel_same = 1;
+    for (int i = 0; i < CALLS / 20; i++) rel_same &= sys_fs_generation_of("llgen") == g1;
+    syscall_row(SYS_FS_GENERATION_OF, &t1, &l1);
+    if (moved) chdir(cwd);
+    utest_checkf(moved && rel_same && t1 - t0 >= CALLS / 20,
+                 "a relative path takes the kernel lock and answers the same: takes +%llu of %d",
+                 (unsigned long long)(t1 - t0), CALLS / 20);
+    unlink(GEN_FILE);
+    rmdir(GEN_DIR);
+}
+
 int main(void) {
     utest_begin("lockless_test", "kernel/proc/syscall.c's lock-free path, abi/clock_abi.h", UTEST_VERDICT_FILE);
     check_counted();
@@ -400,6 +453,7 @@ int main(void) {
     tunable_set(TUNABLE, "on");   // what they measure; check_counted() restored the boot's
     check_lseek_counted();
     check_lseek_close_race();
+    check_generation_of();
     tunable_set(TUNABLE, was);
     unlink(SEEK_FILE);
     unlink(SEEK_FILE2);

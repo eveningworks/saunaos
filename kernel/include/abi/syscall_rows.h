@@ -110,7 +110,7 @@ SYSCALL_ROW(SYS_SLEEP, "sleep", sys_sleep, A_INT, A_END, A_END, R_DEC, PROMISE_S
 SYSCALL_ROW(SYS_SETTING, "setting", sys_setting, A_HEX, A_END, A_END, R_DEC, PROMISE_SETTINGS)
 SYSCALL_ROW(SYS_SYSINFO, "sysinfo", sys_sysinfo, A_HEX, A_END, A_END, R_DEC, PROMISE_QUERY)
 SYSCALL_ROW(SYS_FS_GENERATION, "fs_generation", sys_fs_generation, A_END, A_END, A_END, R_DEC, PROMISE_RPATH)
-SYSCALL_ROW(SYS_FS_GENERATION_OF, "fs_generation_of", sys_fs_generation_of, A_PATH, A_END, A_END, R_DEC, PROMISE_RPATH)
+SYSCALL_ROW_MPSAFE(SYS_FS_GENERATION_OF, "fs_generation_of", sys_fs_generation_of, A_PATH, A_END, A_END, R_DEC, PROMISE_RPATH)
 SYSCALL_ROW(SYS_MKPART, "mkpart", sys_mkpart, A_HEX, A_END, A_END, R_DEC, PROMISE_ADMIN)
 SYSCALL_ROW(SYS_PARTEDIT, "partedit", sys_partedit, A_HEX, A_END, A_END, R_DEC, PROMISE_ADMIN)
 SYSCALL_ROW(SYS_INSTALL_BOOT, "install_boot", sys_install_boot, A_HEX, A_END, A_END, R_DEC, PROMISE_ADMIN)

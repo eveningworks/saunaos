@@ -8,6 +8,8 @@
 #include "fswatch.h"   // fswatch_hash()
 #include "mount.h"     // mount_epoch()
 #include "string.h"
+#include "percpu.h"    // this_cpu_add()
+#include "smp.h"       // smp_cpu_at(), for the sums
 
 #define SLOTS 256
 #define PATH_INLINE 224   // a 256-byte slot; a longer folder is never cached
@@ -24,7 +26,7 @@ struct slot {
 static struct slot g_slot[SLOTS];
 static uint64_t g_bucket[SLOTS];   // dirattr_forget(), one per slot
 static uint32_t g_gen;             // dirattr_forget_all()
-static uint64_t g_hits, g_misses, g_fills, g_too_long;
+static uint64_t g_fills, g_too_long;   // hits and misses are per core (percpu.h)
 
 static unsigned slot_of(const char *path) {
     uint64_t h;
@@ -46,7 +48,7 @@ int dirattr_get(const char *path, struct fs_stat_info *out) {
     struct slot *e = &g_slot[i];
     uint32_t s = __atomic_load_n(&e->seq, __ATOMIC_ACQUIRE);
     if (len >= PATH_INLINE || (s & 1) || e->len != len || k_memcmp(e->path, path, len)) {
-        count(&g_misses);
+        this_cpu_add(dirattr_misses, 1);
         return 0;
     }
     uint16_t mode = e->mode;
@@ -57,7 +59,7 @@ int dirattr_get(const char *path, struct fs_stat_info *out) {
     dirattr_stamp(path, &now);
     if (__atomic_load_n(&e->seq, __ATOMIC_RELAXED) != s || at.gen != now.gen ||
         at.epoch != now.epoch || at.bucket != now.bucket) {
-        count(&g_misses);
+        this_cpu_add(dirattr_misses, 1);
         return 0;
     }
     k_memset(out, 0, sizeof *out);
@@ -66,7 +68,7 @@ int dirattr_get(const char *path, struct fs_stat_info *out) {
     out->gid = gid;
     out->is_dir = 1;
     out->nlink = 1;
-    count(&g_hits);
+    this_cpu_add(dirattr_hits, 1);
     return 1;
 }
 
@@ -98,8 +100,13 @@ void dirattr_forget(const char *path) {
 }
 
 void dirattr_counts(struct dirattr_counts *out) {
-    out->hits = __atomic_load_n(&g_hits, __ATOMIC_RELAXED);
-    out->misses = __atomic_load_n(&g_misses, __ATOMIC_RELAXED);
+    out->hits = out->misses = 0;
+    for (int i = 0; i < smp_cpu_count(); i++) {   // each core's may move under the sum
+        const struct cpu *c = smp_cpu_at(i);
+        if (!c) continue;
+        out->hits += __atomic_load_n(&c->dirattr_hits, __ATOMIC_RELAXED);
+        out->misses += __atomic_load_n(&c->dirattr_misses, __ATOMIC_RELAXED);
+    }
     out->fills = __atomic_load_n(&g_fills, __ATOMIC_RELAXED);
     out->too_long = __atomic_load_n(&g_too_long, __ATOMIC_RELAXED);
 }

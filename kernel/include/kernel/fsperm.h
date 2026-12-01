@@ -25,6 +25,11 @@
 
 int fsperm_may(const char *path, unsigned want);   // FSP_* on the path itself
 int fsperm_may_search(const char *path);           // only the directories above it
+// The same for a lock-free syscall, from the directory-attribute cache
+// alone: 1 allowed, 0 CANNOT SAY -- a folder not cached, a refusal (the
+// locked path refuses and logs it), the mode not read yet. Takes no
+// lock, never sleeps, allocates nothing; `path` shorter than 256 bytes.
+int fsperm_may_search_cached(const char *path);
 int fsperm_may_create(const char *path);           // write + search on its parent
 int fsperm_may_delete(const char *path);           // the same, plus the sticky bit's rule
 int fsperm_may_own(const char *path);              // its owner, or root: chmod, utime
