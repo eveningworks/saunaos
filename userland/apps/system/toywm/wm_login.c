@@ -60,9 +60,20 @@ static volatile int g_done;
 static int g_rc, g_errno;
 static char *g_try;
 
+// The backdrop: the wallpaper blurred and darkened, made on the worker
+// (snap_prepare()) and kept between locks while the wallpaper and the
+// screen's size stay as they were.
 static uint32_t *g_snap;
 static int g_snap_w, g_snap_h, g_snap_ok;
 static uint32_t g_snap_gen;
+static int g_snap_radius;          // the blur's, from the display scale
+static int g_snap_busy, g_snap_again;
+static int g_snap_failed;          // out of memory or no worker: no retry per frame
+static int snap_current(void);
+static void snap_prepare(void);
+static void self_prepare(void);
+static unsigned g_snap_made;       // backdrops the worker finished
+static const char *g_snap_at_open = "none";   // for `gui login`: ready, stale or none
 static int g_minute = -1;
 
 // C_NETCARD is the open card: hit-tested FIRST, so it lights and clicks
@@ -157,17 +168,25 @@ static void self_done(void *ctx) {
     g_self_busy = 0;
     if (g_self_again) {
         g_self_again = 0;
-        wm_login_prepare();
+        self_prepare();
     }
 }
 
-void wm_login_prepare(void) {
+static void self_prepare(void) {
     if (wm_greeter) return;   // the greeter locks nobody's session
     if (g_self_busy) { g_self_again = 1; return; }
     struct self_job *j = calloc(1, sizeof *j);
     if (!j) return;
     if (!uworker_call(self_run, self_done, j)) { free(j); return; }
     g_self_busy = 1;
+}
+
+// The account first: the worker runs jobs in order, and the blur behind it
+// is the long one.
+void wm_login_prepare(void) {
+    self_prepare();
+    g_snap_failed = 0;   // a moment worth trying again
+    snap_prepare();
 }
 
 // Not known while a lookup is in flight: the last one may predate a
@@ -233,7 +252,10 @@ void wm_login_show(int mode) {
     g_err[0] = '\0';
     g_busy = g_signed_in = 0;
     g_net_open = 0;
-    g_snap_ok = 0;
+    g_snap_at_open = !g_snap_ok || g_snap_w != screen_w || g_snap_h != screen_h ? "none"
+                     : !snap_current() ? "stale" : "ready";
+    g_snap_failed = 0;
+    snap_prepare();   // a stale one shows until its replacement is in
     wm_overlay_close_others(0);
     wm_login_open = 1;
     // The text terminals change to their login form while it is up.
@@ -314,6 +336,9 @@ static void answered(void) {
 }
 
 void wm_login_poll(void) {
+    // Kept current while unlocked too, so a lock after a new wallpaper or
+    // resolution shows the right picture from its first frame.
+    if (g_snap_ok && !g_snap_failed && !snap_current()) snap_prepare();
     if (!wm_login_open) return;
     if (g_busy && __atomic_load_n(&g_done, __ATOMIC_ACQUIRE)) answered();
     time_t t = time(0);
@@ -322,43 +347,100 @@ void wm_login_poll(void) {
         g_minute = tm.tm_min;
         WM_REDRAW();
     }
-    if (g_snap_ok && desktop_background_gen() != g_snap_gen) {   // the wallpaper arrived
-        g_snap_ok = 0;
-        WM_REDRAW();
-    }
 }
 
 // --- drawing ---------------------------------------------------------------
 
-static void snapshot(int w, int h) {
-    size_t n = (size_t)w * (size_t)h;
-    if (!g_snap || g_snap_w != w || g_snap_h != h) {
-        free(g_snap);
-        g_snap = malloc(n * 4);
-        g_snap_w = g_snap ? w : 0;
-        g_snap_h = g_snap ? h : 0;
-    }
-    if (!g_snap) return;
+// THE BLUR RUNS ON THE WORKER, never in a frame: a whole-screen blur is
+// ~50 ms on the ASUS at 1920x1080. Only the copy of the wallpaper is the
+// frame thread's -- the desktop's picture is its state -- and that is a
+// blit. The scratch is the worker's own: ugfx_blur_rect()'s is the main
+// thread's, which the glass and the Leave page use meanwhile.
+struct snap_job { uint32_t *bg, *out; int w, h, radius; uint32_t gen; };
+static struct ugfx_blur_scratch g_worker_scratch;
+
+static void snap_run(void *ctx) {
+    struct snap_job *j = ctx;
+    size_t n = (size_t)j->w * (size_t)j->h;
     struct ugfx_surface bg;
     memset(&bg, 0, sizeof bg);
-    bg.pixels = malloc(n * 4);
-    bg.w = w;
-    bg.h = h;
-    for (size_t i = 0; i < n; i++) g_snap[i] = ugfx_rgb(20, 30, 42);
-    if (bg.pixels) {
-        g_snap_gen = desktop_background_gen();
-        desktop_draw_background_into(&bg);
-        ugfx_blur_rect(&bg, 0, 0, w, h, u(), g_snap);
-        free(bg.pixels);
-    }
+    bg.pixels = j->bg;
+    bg.w = j->w;
+    bg.h = j->h;
+    for (size_t i = 0; i < n; i++) j->out[i] = ugfx_rgb(20, 30, 42);
+    ugfx_blur_rect_scratch(&g_worker_scratch, &bg, 0, 0, j->w, j->h, j->radius, j->out);
     // Darkened toward the mockup's slate, so white text reads on any picture.
     for (size_t i = 0; i < n; i++) {
-        uint32_t p = g_snap[i];
+        uint32_t p = j->out[i];
         uint32_t r = ((p >> 16) & 0xFF) * 45 / 100 + 10, g = ((p >> 8) & 0xFF) * 45 / 100 + 16,
                  b = (p & 0xFF) * 45 / 100 + 24;
-        g_snap[i] = r << 16 | g << 8 | b;
+        j->out[i] = r << 16 | g << 8 | b;
     }
-    g_snap_ok = 1;
+    free(j->bg);
+    j->bg = 0;
+}
+
+static void snap_done(void *ctx) {
+    struct snap_job *j = ctx;
+    g_snap_busy = 0;
+    if (j->w == screen_w && j->h == screen_h) {
+        free(g_snap);
+        g_snap = j->out;
+        g_snap_w = j->w;
+        g_snap_h = j->h;
+        g_snap_gen = j->gen;
+        g_snap_radius = j->radius;
+        g_snap_ok = 1;
+        g_snap_made++;
+        if (wm_login_open) {
+            wm_damage_rect(0, 0, screen_w, screen_h);
+            WM_REDRAW();
+        }
+    } else {
+        free(j->out);   // the screen changed size meanwhile
+    }
+    free(j);
+    if (g_snap_again) {
+        g_snap_again = 0;
+        snap_prepare();
+    }
+}
+
+// Starts a backdrop for the wallpaper as it is now, unless the one held
+// is already that. At start, when the screen goes dark or the saver
+// starts, after an unlock, and when the wallpaper changes under the lock.
+static int snap_current(void) {
+    return g_snap_ok && g_snap_w == screen_w && g_snap_h == screen_h &&
+           g_snap_gen == desktop_background_gen() && g_snap_radius == u();
+}
+
+static void snap_prepare(void) {
+    if (g_snap_busy) { g_snap_again = 1; return; }
+    int w = screen_w, h = screen_h;
+    if (w <= 0 || h <= 0 || snap_current()) return;
+    size_t n = (size_t)w * (size_t)h;
+    struct snap_job *j = calloc(1, sizeof *j);
+    if (!j) { g_snap_failed = 1; return; }
+    j->bg = malloc(n * 4);
+    j->out = malloc(n * 4);
+    if (!j->bg || !j->out) { free(j->bg); free(j->out); free(j); g_snap_failed = 1; return; }
+    j->w = w;
+    j->h = h;
+    j->radius = u();
+    j->gen = desktop_background_gen();
+    struct ugfx_surface bg;
+    memset(&bg, 0, sizeof bg);
+    bg.pixels = j->bg;
+    bg.w = w;
+    bg.h = h;
+    desktop_draw_background_into(&bg);
+    if (!uworker_call(snap_run, snap_done, j)) {
+        free(j->bg); free(j->out); free(j);
+        g_snap_failed = 1;
+        return;
+    }
+    g_snap_busy = 1;
+    g_snap_failed = 0;
 }
 
 static void text_c(struct ugfx_surface *s, int cx, int y, const char *t, uint32_t c) {
@@ -511,9 +593,13 @@ void wm_login_draw(int mx, int my) {
     (void)mx; (void)my;
     if (!wm_login_open) return;
     struct ugfx_surface *s = wm_surface();
-    if (!g_snap_ok || g_snap_w != s->w || g_snap_h != s->h) snapshot(s->w, s->h);
-    if (g_snap_ok) ugfx_blit(s, 0, 0, g_snap_w, g_snap_h, g_snap, g_snap_w);
-    else ugfx_fill_rect(s, 0, 0, s->w, s->h, ugfx_rgb(20, 30, 42));
+    // None at this size yet (the greeter's first frames, a new resolution):
+    // the slate until the worker's is in.
+    if (g_snap_ok && g_snap_w == s->w && g_snap_h == s->h) ugfx_blit(s, 0, 0, g_snap_w, g_snap_h, g_snap, g_snap_w);
+    else {
+        ugfx_fill_rect(s, 0, 0, s->w, s->h, ugfx_rgb(20, 30, 42));
+        if (!g_snap_failed) snap_prepare();
+    }
     layout();
     int ch = ugfx_char_h(), cx = screen_w / 2;
 
@@ -773,6 +859,12 @@ int wm_login_state(int *mode, const char **account, const char **err, int *busy,
     *busy = g_busy;
     *typed = (int)strlen(uui_textbox_text(&g_pw));
     return 1;
+}
+
+void wm_login_backdrop(const char **at_open, unsigned *made, int *busy) {
+    *at_open = g_snap_at_open;
+    *made = g_snap_made;
+    *busy = g_snap_busy;
 }
 
 // What the pointer lights, in wm_login_control()'s numbering; -1 none.

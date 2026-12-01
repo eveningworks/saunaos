@@ -27,7 +27,8 @@ flipped and back, and the Start menu.
 
 THE FIRST LOCK, before anything else locks this WM: Super+L's lock screen
 and a screensaver's end make no filesystem call either, and the lock
-screen's hero clock face was built on the worker, not by the draw.
+screen's hero clock face was built on the worker, not by the draw, as was
+its blurred wallpaper.
 
 Usage (the VM must already be up):
 
@@ -188,6 +189,12 @@ def lock_check(dbg):
     locked = wait_for(lambda: login_state(dbg).get("open") and login_state(dbg).get("mode") == "lock")
     if not check("lock: Super+L shows the lock screen", locked, str(login_state(dbg))[:160]):
         return
+    # Its blurred wallpaper was made on the worker before the lock: the draw
+    # would otherwise blur the whole screen in the lock's first frame
+    # (~50 ms on the ASUS), or show the plain slate until the worker's is in.
+    bd = login_state(dbg).get("backdrop", {})
+    check("...over a blurred wallpaper the worker made before the lock",
+          bd.get("at_open") == "ready" and bd.get("made", 0) >= 1, str(bd))
     dbg.settle()
     f1 = frameio(dbg)
     check("...drawn with no face rasterized by the draw", f1["fonts_inline"] == f0["fonts_inline"],

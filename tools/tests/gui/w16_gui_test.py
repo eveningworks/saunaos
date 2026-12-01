@@ -119,7 +119,8 @@ file is involved.
 21. **MDI** (`mdi`, mdi.exe, mdi16.c): two documents, the last made active (its caption navy, the
    first's white); Ctrl+F6 activates the first; Window > Maximize gives the frame "MDI test - [One]"
    and its bar the document's control-menu box and Restore; Window > Restore takes them away; Run
-   Hello's WinExec opens hello.exe's window, a second w16 the compositor started.
+   Hello's WinExec opens hello.exe's window, a second w16 the compositor started -- with no filesystem
+   call on the WM's thread for it (its file's check and the spawn are the spawn thread's).
 22. **Program Manager's groups** (`groups`, grp16.c): `w16 --groups` makes none without a PROGMAN.EXE
    on drive C:, then RL1.GRP for the samples' folder, listed once in PROGMAN.INI however often it runs.
 23. **Full windows** (`fullwin`, fullwin.exe): FrameRgn's width, an icon's VGA colours and its 16-colour
@@ -1666,10 +1667,16 @@ def mdi(dbg, qmp, res, tmp):
                   f"{im.getpixel((x0 + r - 1, mid))} left {im.getpixel((x0 + l, mid))} top {at((l + r) // 2, t)}")
     # Run Hello: WinExec starts a second w16 through the compositor (WIN_REQ_LAUNCH), a window of its own.
     dbg.close_window(HELLO_TITLE)
+    dbg.settle()
+    fs0 = dbg.json("gui frameio").get("fs_calls", -1)   # the io watch: every take of a volume's lock
     dbg.key("w", mods="alt")
     dbg.key("h")
     res.check("WinExec starts hello.exe as a second w16, its window its own", wait_title(dbg, HELLO_TITLE, 10.0),
               f"{[w['title'] for w in dbg.windows()]}")
+    # The file's check and the spawn ran on the WM's spawn thread, the answer on a later frame.
+    fs1 = dbg.json("gui frameio").get("fs_calls", -1)
+    res.check("...with no filesystem call on the WM's thread for it", fs0 >= 0 and fs1 == fs0,
+              f"{fs0} -> {fs1} -- `gui frameio trace on` and dmesg name them")
     dbg.close_window(HELLO_TITLE)
     dbg.close_window(MDI_TITLE)
 

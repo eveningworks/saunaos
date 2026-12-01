@@ -52,6 +52,7 @@ extern "C" {
 #define UAPP_HIDDEN __attribute__((visibility("hidden")))
 
 #define UAPP_CALL_TIMEOUT_MS 1000
+#define UAPP_LAUNCH_TIMEOUT_MS 10000   // WIN_REQ_LAUNCH: answered once the program has started
 
 // THE CLIENT'S OWN WINDOW MEMORY. A buffer is a named shm object this
 // process creates and GRANTS to the compositor, which opens the name
@@ -230,6 +231,8 @@ UAPP_HIDDEN int  wmchan_send(uint32_t type, uint32_t window, int aa, int bb, int
 UAPP_HIDDEN int  wmchan_send_text(uint32_t type, uint32_t window, int aa, int bb, const char *text);
 UAPP_HIDDEN int  wmchan_call(uint32_t type, uint32_t window, int aa, int bb, int cc,
                              const char *text, int fail);
+UAPP_HIDDEN int  wmchan_call_ms(uint32_t type, uint32_t window, int aa, int bb, int cc,
+                                const char *text, int fail, int timeout_ms);
 UAPP_HIDDEN int  wmchan_send_damage(uint32_t type, uint32_t window, int aa, int bb, int cc,
                                     const char *text, const struct win_damage *dmg);
 UAPP_HIDDEN void clamp_to_screen(int *w, int *h);

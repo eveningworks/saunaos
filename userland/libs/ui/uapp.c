@@ -478,6 +478,11 @@ int uapp_notice(struct uapp *a, int kind, unsigned flags, const char *path) {
 // both of which the callers read as a refusal.
 int wmchan_call(uint32_t type, uint32_t window, int aa, int bb, int cc,
                        const char *text, int fail) {
+    return wmchan_call_ms(type, window, aa, bb, cc, text, fail, UAPP_CALL_TIMEOUT_MS);
+}
+
+int wmchan_call_ms(uint32_t type, uint32_t window, int aa, int bb, int cc,
+                   const char *text, int fail, int timeout_ms) {
     if (!wmchan()) return fail;
     struct wmchan_msg m, r;
     memset(&m, 0, sizeof m);
@@ -487,8 +492,7 @@ int wmchan_call(uint32_t type, uint32_t window, int aa, int bb, int cc,
     m.b = bb;
     m.c = cc;
     if (text) snprintf(m.text, sizeof m.text, "%s", text);
-    if (uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r,
-                   UAPP_CALL_TIMEOUT_MS) < 0) return fail;
+    if (uchan_call(&g_wmchan, &m, sizeof m, &r, sizeof r, timeout_ms) < 0) return fail;
     return r.a;
 }
 
@@ -758,7 +762,11 @@ int uapp_launch(struct uapp *a, char *const argv[]) {
             if (!wmchan_send(WIN_REQ_LAUNCH, 0, i, 0, 0, part)) return -EIO;
         }
     }
-    return wmchan_call(WIN_REQ_LAUNCH, 0, WIN_LAUNCH_END, 0, 0, 0, -EIO);
+    // ANSWERED WHEN THE SPAWN IS DONE, on the compositor's spawn thread and
+    // behind any launch queued there: a cold disk under TCG takes seconds,
+    // and an answer arriving after a call gave up would be taken as the
+    // NEXT call's.
+    return wmchan_call_ms(WIN_REQ_LAUNCH, 0, WIN_LAUNCH_END, 0, 0, 0, -EIO, UAPP_LAUNCH_TIMEOUT_MS);
 }
 
 static void reap_children(void) {

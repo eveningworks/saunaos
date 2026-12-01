@@ -7,8 +7,10 @@
 // spawning thread is one started from the frame thread, at its priority.
 // Requests run in the order asked, so two launches start in the order
 // they were clicked.
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "wm_internal.h"
 #include "wm_spawn.h"
 #include <pthread.h>
@@ -23,6 +25,7 @@ struct req {
     char **argv;              // one block: the pointers, then the strings; or
     char *path, *args;        // ...sys_spawn()'s path and argument string
     char *const *env;
+    int file_arg;             // > 0: argv[file_arg] must be a regular file
     wm_spawn_done done;
     void *ctx;
     int pid;
@@ -34,6 +37,11 @@ static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
 static int g_started, g_waiting;   // the thread is up; requests not yet run
 
 static void run(struct req *r) {
+    if (r->file_arg > 0) {
+        struct stat st;
+        if (stat(r->argv[r->file_arg], &st) != 0) { r->pid = -ENOENT; return; }
+        if (!S_ISREG(st.st_mode)) { r->pid = -EPERM; return; }
+    }
     struct sys_spawn_opts o;
     sys_spawn_opts_init(&o);
     o.env = r->env ? (char **)r->env : environ;
@@ -111,6 +119,17 @@ static void enqueue(struct req *r, wm_spawn_done done, void *ctx) {
 }
 
 void wm_spawn_argv(char *const *argv, char *const *env, wm_spawn_done done, void *ctx) {
+    wm_spawn_argv_file(argv, env, 0, done, ctx);
+}
+
+void wm_spawn_argv_file(char *const *argv, char *const *env, int file_arg, wm_spawn_done done,
+                        void *ctx) {
+    int n = 0;
+    while (argv && argv[n]) n++;
+    if (file_arg >= n) {   // no such argument to check: refused, not read past the end
+        if (done) done(-EINVAL, ctx);
+        return;
+    }
     struct req *r = argv && argv[0] ? calloc(1, sizeof *r) : 0;
     char **v = r ? copy_argv(argv) : 0;
     if (!v) {
@@ -121,6 +140,7 @@ void wm_spawn_argv(char *const *argv, char *const *env, wm_spawn_done done, void
     }
     r->argv = v;
     r->env = env;
+    r->file_arg = file_arg;
     enqueue(r, done, ctx);
 }
 

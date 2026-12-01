@@ -22,23 +22,40 @@
 #define PASSES   3
 #define HALF_AT  6               // radii from here blur at half resolution
 
-static uint32_t g_a[MAX_LINE], g_b[MAX_LINE];   // main-thread only, as every ugfx call is
-static uint32_t g_sum[4 * MAX_LINE];            // a box_v's scratch (ugfx_pix.h)
-static uint32_t *g_w, *g_w2;                    // the working picture, two copies
-static size_t g_cap;
+static struct ugfx_blur_scratch g_main;          // ugfx_blur_rect()'s: main-thread only
 
-static int grow(size_t n) {
-    if (n <= g_cap) return 1;
-    uint32_t *a = realloc(g_w, n * 4), *b = a ? realloc(g_w2, n * 4) : 0;
-    if (a) g_w = a;
+static int grow(struct ugfx_blur_scratch *sc, size_t n) {
+    if (!sc->a) {
+        sc->a = malloc(MAX_LINE * 4);
+        sc->b = malloc(MAX_LINE * 4);
+        sc->sum = malloc(4 * MAX_LINE * 4);   // a box_v's scratch (ugfx_pix.h)
+        if (!sc->a || !sc->b || !sc->sum) {
+            free(sc->a); free(sc->b); free(sc->sum);
+            sc->a = sc->b = sc->sum = 0;
+            return 0;
+        }
+    }
+    if (n <= sc->cap) return 1;
+    uint32_t *a = realloc(sc->w, n * 4), *b = a ? realloc(sc->w2, n * 4) : 0;
+    if (a) sc->w = a;
     if (!b) return 0;
-    g_w2 = b;
-    g_cap = n;
+    sc->w2 = b;
+    sc->cap = n;
     return 1;
+}
+
+void ugfx_blur_scratch_free(struct ugfx_blur_scratch *sc) {
+    free(sc->a); free(sc->b); free(sc->sum); free(sc->w); free(sc->w2);
+    memset(sc, 0, sizeof *sc);
 }
 
 void ugfx_blur_rect(const struct ugfx_surface *s, int x, int y, int w, int h,
                     int radius, uint32_t *out) {
+    ugfx_blur_rect_scratch(&g_main, s, x, y, w, h, radius, out);
+}
+
+void ugfx_blur_rect_scratch(struct ugfx_blur_scratch *sc, const struct ugfx_surface *s,
+                            int x, int y, int w, int h, int radius, uint32_t *out) {
     if (!s || !s->pixels || !out || w <= 0 || h <= 0) return;
     int x0 = x, y0 = y, x1 = x + w, y1 = y + h;
     if (x0 < 0) x0 = 0;
@@ -57,7 +74,7 @@ void ugfx_blur_rect(const struct ugfx_surface *s, int x, int y, int w, int h,
     int f = radius >= HALF_AT && n > 1 && m > 1 ? 2 : 1;
     int r = radius / f;
     int dn = (n + f - 1) / f, dm = (m + f - 1) / f;
-    if (!grow((size_t)dn * (size_t)dm)) return;
+    if (!grow(sc, (size_t)dn * (size_t)dm)) return;
     size_t stride = (size_t)s->w;
 
     // In, a row at a time -- each f x f block averaged -- with the row
@@ -66,18 +83,18 @@ void ugfx_blur_rect(const struct ugfx_surface *s, int x, int y, int w, int h,
     for (int j = 0; j < dm; j++) {
         const uint32_t *r0 = s->pixels + (size_t)(y0 + j * f) * stride + x0;
         const uint32_t *r1 = (f == 2 && y0 + j * f + 1 < y1) ? r0 + stride : r0;
-        if (f == 2) px->down2(r0, r1, g_a, n);
-        else memcpy(g_a, r0, (size_t)n * 4);
-        uint32_t *src = g_a, *dst = g_b;
+        if (f == 2) px->down2(r0, r1, sc->a, n);
+        else memcpy(sc->a, r0, (size_t)n * 4);
+        uint32_t *src = sc->a, *dst = sc->b;
         for (int p = 0; p < PASSES; p++) {
             px->box_h(src, dst, dn, r);
             uint32_t *t = src; src = dst; dst = t;
         }
-        memcpy(g_w + (size_t)j * dn, src, (size_t)dn * 4);
+        memcpy(sc->w + (size_t)j * dn, src, (size_t)dn * 4);
     }
-    uint32_t *src = g_w, *dst = g_w2;
+    uint32_t *src = sc->w, *dst = sc->w2;
     for (int p = 0; p < PASSES; p++) {
-        px->box_v(src, dst, dn, dm, r, g_sum);
+        px->box_v(src, dst, dn, dm, r, sc->sum);
         uint32_t *t = src; src = dst; dst = t;
     }
 

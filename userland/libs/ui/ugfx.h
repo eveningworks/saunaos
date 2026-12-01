@@ -1,6 +1,7 @@
 #ifndef UGFX_H
 #define UGFX_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "win_proto.h"
 #include "geom.h" // enum geom_aa -- the geometry module is SHARED with the kernel
@@ -782,6 +783,14 @@ void ugfx_blit_genie(struct ugfx_surface *s, int y0, int h,
 // WHOLE rect whenever any of it changes (wm_glass.c does).
 void ugfx_blur_rect(const struct ugfx_surface *s, int x, int y, int w, int h,
                     int radius, uint32_t *out);
+
+// The same with the caller's working memory. ugfx_blur_rect()'s own is
+// the MAIN THREAD's; a worker thread blurs with a scratch of its own
+// (zeroed to start, grown on demand, ugfx_blur_scratch_free() to drop).
+struct ugfx_blur_scratch { uint32_t *a, *b, *sum, *w, *w2; size_t cap; };
+void ugfx_blur_rect_scratch(struct ugfx_blur_scratch *sc, const struct ugfx_surface *s,
+                            int x, int y, int w, int h, int radius, uint32_t *out);
+void ugfx_blur_scratch_free(struct ugfx_blur_scratch *sc);
 
 // The surface's own pixels in the rect laid at `alpha` OVER `backdrop`
 // (a surface-sized buffer, as above) -- a see-through window over what

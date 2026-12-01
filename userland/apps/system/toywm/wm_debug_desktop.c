@@ -321,7 +321,11 @@ static void cmd_login(struct dbg_out *o) {
     dbg_out_jstr(o, acct);
     dbg_out_write(o, "\",\"message\":\"");
     dbg_out_jstr(o, err);
-    dbg_out_printf(o, "\",\"busy\":%s,\"typed\":%d,\"controls\":[", busy ? "true" : "false", typed);
+    const char *bd_open; unsigned bd_made; int bd_busy;
+    wm_login_backdrop(&bd_open, &bd_made, &bd_busy);
+    dbg_out_printf(o, "\",\"busy\":%s,\"typed\":%d,\"backdrop\":{\"at_open\":\"%s\",\"made\":%u,"
+                   "\"making\":%s},\"controls\":[", busy ? "true" : "false", typed, bd_open, bd_made,
+                   bd_busy ? "true" : "false");
     const char *name; int x, y, w, h, hot = wm_login_hot();
     for (int i = 0; wm_login_control(i, &name, &x, &y, &w, &h); i++)
         dbg_out_printf(o, "%s{\"name\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"cx\":%d,\"cy\":%d,\"hot\":%s}",

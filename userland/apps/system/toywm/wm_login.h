@@ -19,6 +19,8 @@ void wm_login_show(int mode);
 // password -- looked up on the worker, so a lock never reads /etc/passwd
 // or asks privd on the frame. At start, and again whenever the screen
 // goes dark or the saver starts, so a lock on return uses a fresh answer.
+// The blurred wallpaper behind the screen is made there too, also on the
+// worker, and again whenever the wallpaper or the screen's size changes.
 void wm_login_prepare(void);
 // Whether the session's account has a password: 1, 0, or -1 not known yet.
 int  wm_login_self_has_password(void);
@@ -50,6 +52,9 @@ int  wm_keys_private(void);
 // For `gui login --json`: the mode, the account shown, the error line,
 // BUSY, the characters typed, and each control's rect by name.
 int  wm_login_state(int *mode, const char **account, const char **err, int *busy, int *typed);
+// The backdrop: whether the last open found it ready, stale or none,
+// how many the worker has made, and whether one is being made.
+void wm_login_backdrop(const char **at_open, unsigned *made, int *busy);
 int  wm_login_hot(void);   // the lit control or person, wm_login_control()'s index; -1 none
 int  wm_login_control(int i, const char **name, int *x, int *y, int *w, int *h);
 

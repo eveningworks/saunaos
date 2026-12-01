@@ -526,8 +526,10 @@ void wm_client_chan_wait(int timeout_ms);
 // scheduler slot per open/close and the desktop stopped launching
 // anything after four.
 void wm_track_launched(int pid);
-// wm_launch.c: WIN_REQ_LAUNCH's pieces from client `pid`; 1 with *reply when the last came.
+// wm_launch.c: WIN_REQ_LAUNCH's pieces from client `pid`; 1 with *reply when the last came and
+// was refused. One it started is answered later, by wm_client_launch_answer() (wm_client.c).
 int wm_launch_piece(int pid, int a, const char *text, int *reply);
+void wm_client_launch_answer(int conn, int pid);
 int wm_pid_is_program(int pid, const char *path);   // spawned from exactly `path` (the kernel says)
 void wm_launch_forget(int pid);
 

@@ -1585,15 +1585,19 @@ static void req_notify(int from, struct wmchan_msg *m) {
     uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
 
-// A program started for the client (WIN_REQ_LAUNCH, wm_launch.c); the last piece is answered.
-static void req_launch(int from, struct wmchan_msg *m) {
-    int pid = 0;
-    if (!wm_launch_piece(from, m->a, m->text, &pid)) return;
+// A program started for the client (WIN_REQ_LAUNCH, wm_launch.c); the last piece is answered --
+// at once when refused, else when the spawn thread is done.
+void wm_client_launch_answer(int conn, int pid) {
     struct wmchan_msg r;
     k_memset(&r, 0, sizeof r);
     r.type = WIN_REQ_LAUNCH;
     r.a = pid;
-    uchan_server_reply(&g_chan, from, &r, sizeof r);
+    uchan_server_reply(&g_chan, conn, &r, sizeof r);
+}
+
+static void req_launch(int from, struct wmchan_msg *m) {
+    int pid = 0;
+    if (wm_launch_piece(from, m->a, m->text, &pid)) wm_client_launch_answer(from, pid);
 }
 
 // WIN_REQ_LEAVE: a root program's Restart, run through the Leave page so
