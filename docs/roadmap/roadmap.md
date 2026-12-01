@@ -28,17 +28,17 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 3 | 98 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 23 | 54 |
-| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 41 | 87 |
+| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 194 | 311 |
+| [The GUI](#the-gui) | 206 | 311 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **621** | **1026** |
+| **Total** | **638** | **1026** |
 <!-- END at-a-glance -->
 
 
@@ -180,6 +180,11 @@ everything libc-shaped is waiting on it. Full plan and staging:
 ### Runtime + interop
 
 - [ ] AF_UNIX sockets, the portable spelling of the same thing -- what ported software expects
+- [ ] `poll()` and `select()`: one wait over several descriptors -- the kernel waits on one at a time; every ported event loop needs it
+- [ ] `socketpair()` and descriptor passing (`sendmsg`/`recvmsg`, `SCM_RIGHTS`) -- how a parent hands a child its channel and shared memory
+- [ ] Socket options (`setsockopt`/`getsockopt`) and `shutdown()` -- absent, not stubbed
+- [ ] `MAP_SHARED` over a regular file -- only a shared-memory object maps shared today
+- [ ] `sigaltstack()`, and a handler's `ucontext_t` whose registers it may change -- what a JIT's fault handler needs
 - [ ] POSIX `shm_open(3)` in tolibc, which needs `ftruncate` on an shm fd -- a size is fixed at creation today
 - [ ] Setting a file's time on FAT32 and exFAT -- TFS3 and ramfs only today (ENOTSUP)
 - [ ] `flock()`, OFD locks (`F_OFD_SETLK`) and `F_SETLKW` deadlock detection -- fcntl's POSIX locks only today
@@ -652,6 +657,22 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Browser: opacity between 0 and 1 -- drawn opaque; 0 hides only a form control
 
 *17 done -- [roadmap-done.md](roadmap-done.md#a-web-browser)*
+
+### Firefox: what a port needs
+**Needs:** from Runtime + interop, `poll()`/`select()`, AF_UNIX with `socketpair()` and descriptor passing, socket options, `getaddrinfo()`, `MAP_SHARED` over a file, `madvise`/`MAP_FIXED` and `sigaltstack()`; `pthread_sigmask()` and `<semaphore.h>` (SDL); IPv6 (Networking). NetSurf stays the browser meanwhile.
+
+- [ ] A Rust target and `std` for SaunaOS (`x86_64-unknown-saunaos`, a `libc` crate binding) -- Firefox does not build without Rust
+- [ ] SpiderMonkey's `js` shell cross-built and run with the JIT off -- the cheapest proof of the C++ and libc coverage
+- [ ] NSPR's platform layer for SaunaOS, from its Linux one
+- [ ] Firefox's IPC layer (`ipc/chromium`'s POSIX half) over socketpairs and descriptor passing -- single-process mode is test-only
+- [ ] A SaunaOS target in Firefox's build configuration, cross-built on the host, its seccomp sandbox off
+- [ ] A `widget/saunaos` backend over the toolkit -- windows, events, input, clipboard, drag and drop, file picker; headless is the template
+- [ ] Software WebRender's frames presented in a toolkit window -- no GPU needed
+- [ ] Fonts through Android's path (in-tree FreeType, `gfxFT2FontList`), not fontconfig
+- [ ] A cubeb backend over SaunaOS sound -- silent until then
+- [ ] `libxul.so`'s load measured on `ld-toy.so` -- over 100 MB, every symbol bound at load
+- [ ] SpiderMonkey's JIT on: pledge's `"prot_exec"`, and WebAssembly's bounds traps on `sigaltstack()`
+- [ ] Content processes sandboxed with pledge/unveil, as NetSurf's are
 
 ### SDL: a platform layer for ported programs
 

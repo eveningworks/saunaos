@@ -6139,3 +6139,48 @@ close hangs up the pty's foreground group (`pty_close_master()`), and
 could reach the test's own group. Neither is established; the next step
 is a `dmesg` trace of which pid `pty_close_master()` and
 `tty_session_leader_gone()` signal.
+
+
+## Firefox: what a port needs
+
+Surveyed 2026-12-01, against the code rather than the docs. The C++
+side is not the obstacle any more: GCC with libstdc++ shared, `dlopen`
+with TLS in libraries (`userland/libs/ldso/ldso.c`), pthreads on
+futexes, `fork`/`exec`/`posix_spawn`, shared-memory objects, SMP and
+more than 4 GiB. What stands in the way is three projects, each large
+on its own:
+
+1. **Rust.** Mandatory for Firefox. A tier-3 target, a `libc` crate
+   binding and a `std` port (threads, files, net, time) -- what Redox
+   and Haiku each did.
+2. **The POSIX depth a large port assumes**, all listed under Runtime +
+   interop. The one that blocks the most is `poll()`: `sys/select.h`
+   says the kernel cannot wait on several descriptors at once, and
+   NSPR's `PR_Poll`, Necko's socket thread and the IPC layer's libevent
+   loop are all built on it. Next is AF_UNIX `socketpair()` with
+   `SCM_RIGHTS`: the parent and content processes talk over a socket
+   pair and send each other shared-memory descriptors. Firefox's
+   single-process mode is test-only, so this is not optional.
+   mozjemalloc wants `madvise` and `MAP_FIXED` over a reservation;
+   SpiderMonkey's WebAssembly traps out-of-bounds access in a SIGSEGV
+   handler that rewrites the faulting context.
+3. **A front end.** Firefox's widget layer has GTK, Cocoa, Windows,
+   Android, UIKit and headless backends. Porting GTK3 means glib, cairo,
+   pango, fontconfig and a Wayland or X11 GDK backend; a native
+   `widget/saunaos` over the toolkit is smaller and is what an OS that
+   is not Linux-shaped does. Software WebRender (SWGL) is what Firefox
+   already runs on an unsupported GPU, so no GL is needed.
+
+**What real systems do.** FreeBSD and OpenBSD run Firefox because they
+are near-Linux: POSIX, X11/Wayland and GTK already there. The hobby
+systems mostly took another road: Haiku ported WebKit, SerenityOS wrote
+LibWeb (now Ladybird), Redox runs NetSurf. SaunaOS follows NetSurf for
+now (`docs/design/browser-design.md`); this section records what the
+other road costs, so it is chosen with the size known.
+
+**Order.** The kernel and libc items first -- `poll()` and AF_UNIX pay
+for themselves in every other port. Then the Rust target, proven with
+small programs. Then SpiderMonkey's shell with the JIT off, the cheapest
+check of the C++ and libc coverage. Then headless Firefox loading a
+page, then the widget backend. Firefox is cross-built on the host;
+building it on SaunaOS is not a goal.
