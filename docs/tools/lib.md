@@ -95,6 +95,14 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   4.1 s against a cold boot's 6.6 s, which is why the GUI suite does not
   use it (`docs/decisions/build.md`, the tools/ folders entry).
 
+- **`pmon_capture.py`** -- `PmonCapture(dbg, process=, classes=,
+  by_path=)`: `/bin/pmon --summary --tsv` over a `with` block, its table
+  read back as rows (`count`, `failed`, `total_us`, `max_us`, `process`,
+  `class`, `op`, `path`); `total()` sums the matching ones and
+  `assert_budget()` holds them to a number. **ARMED BEFORE THE BLOCK
+  RUNS** (it waits for pmon's `#pmon armed` line), and a ring that
+  dropped events fails the budget rather than passing on a low count.
+  `pmon_watch.py` and `callbudget_test.py` use it.
 - **`harness.py`** -- what every test tool had written for itself: a
   results table (`Results`: `.check()`/`.ok()` returning the verdict,
   `.passes`/`.fails`, `.rows`, `.failed()`, `.skip(name, why)` for a

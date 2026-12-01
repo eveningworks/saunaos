@@ -133,6 +133,15 @@ lseek 230, the read 930-960, the write 1060-1090. Capturing roughly
 doubles a call; disarmed it is two loads of `g_pmon_armed` per call,
 not measured apart from the run-to-run spread.
 
+**Then, the same day (maintainer's pick): counts and budgets.** `pmon
+--summary` (`--by-path`, `--tsv`, `-o`) counts by process and operation
+-- Procmon's Count Occurrences; `tools/dev/pmon_watch.py` prints that
+table from a running guest, the diagnosis loop's first look at "slow",
+"never idle" or "too many requests"; and `callbudget_test.py` holds the
+idle desktop (every process; toywm's file calls) and Notepad's start to
+budgets measured when they were set. Its first run found idle polling in
+fontd, toywm and smbfsd (the roadmap's papercuts).
+
 ### Stage 2 -- `uui_filterbar` -- BUILT 2026-12-01
 
 `ui/uui_filterbar.h`: pills "Field is value" with a

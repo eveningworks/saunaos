@@ -29,7 +29,10 @@ below ("Debugging a crash, end to end"):
 4. **Find the layer before the line.** Log what enters and leaves each
    boundary once -- ring 3, syscall, fs, block device; client,
    compositor, scanout -- with `strace` or a rate-limited probe, to see
-   WHERE it breaks.
+   WHERE it breaks. **Slow, never idle, "too many requests", a missing
+   file**: `tools/dev/pmon_watch.py --instance N [-p NAME] [--by-path]`
+   counts every process's calls by operation and path (`-f` the failures
+   alone), from a running guest, before any probe is written.
 5. **Compare with a working sibling** -- another driver, app or path
    doing the same job -- and list every difference, however small.
 6. **One hypothesis, written down, and the cheapest experiment that

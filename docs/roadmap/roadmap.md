@@ -35,10 +35,10 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 107 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
-| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 41 | 21 |
+| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 44 | 21 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **611** | **1021** |
+| **Total** | **614** | **1021** |
 <!-- END at-a-glance -->
 
 
@@ -1079,6 +1079,9 @@ Things this OS does not do yet, or does in a way worth improving --
 this to be better?".
 
 - [ ] `SYS_PROC_INFO` takes the caller's size -- an older binary's buffer is overrun by an appended field
+- [ ] Idle polling `pmon_watch.py` found: fontd reads settings ~28 times a second (a fifth fail), toywm opens privd's object ~10 a second
+- [ ] smbfsd opens, stats and reads a file twice a second while idle, and Notepad's start makes 5 failing `mkdir`s (`pmon_watch.py`)
+- [ ] toywm's locale load after start opens the missing `locale.conf` 12 times, six from each of `~/.config` and `/etc` (`pmon_watch.py`)
 - [ ] A release's upstream GPL source kept once, in one shared source Release, not re-uploaded per release
 - [ ] The legacy ATA driver probes the PRIMARY channel only -- a disk QEMU places on `ide.1` (an `ide-hd` with no `bus=`) is not found
 - [ ] The kernel console's squeezed baked cell clips a capital's accent -- A-acute and A-diaeresis look alike there

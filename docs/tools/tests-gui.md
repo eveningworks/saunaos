@@ -1850,6 +1850,14 @@ from the default (a sound card, a USB mouse, `--reboot`).
   with it run inline. Counted from the WM's `N desktop entries` line:
   `gui apps` stops printing at a couple of hundred rows. In
   `gui_regress.py`; ~5 minutes more for the bulk part.
+- **`callbudget_test.py`** -- CALL BUDGETS: the idle desktop's calls
+  over 5 s (every process, and toywm's file calls) and Notepad's from
+  spawn to window (its file calls, and the failed ones), counted by the
+  monitor ring (`pmon_capture.py`) and held to numbers measured when they
+  were set. A red is a question -- did the change mean these calls? --
+  answered by raising the budget in the same commit or fixing the loop.
+  `--measure` prints the tables; `--positive-control` holds every budget
+  to 0 and must go red.
 - **`frameio_test.py`** -- nothing the desktop does on a change waits
   on the disk from the WM's own thread. COUNTED, not timed, from `gui
   frameio`: config files the WM's thread read (an unrelated `/etc` write

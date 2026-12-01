@@ -10,13 +10,11 @@
 #include <string.h>
 #include <strings.h>
 
-// SYS_PMON from the library itself: rt is linked into each program, so a
-// wrapper there would be missing from every program built before it
+// SYS_PMON through sys_call(), which every program exports: a new rt
+// wrapper would be missing from programs built before it
 // (tools/build/lib_exe_symbols.txt).
 static int pmon_call(struct pmon_msg *msg) {
-    int64_t ret;
-    __asm__ volatile ("syscall" : "=a"(ret) : "a"((uint64_t)SYS_PMON), "D"((uint64_t)(uintptr_t)msg),
-                      "S"(0ull), "d"(0ull) : "rcx", "r11", "memory");
+    int64_t ret = sys_call(SYS_PMON, (uint64_t)(uintptr_t)msg, 0, 0);
     if (ret < 0) { errno = (int)-ret; return -1; }
     return (int)ret;
 }

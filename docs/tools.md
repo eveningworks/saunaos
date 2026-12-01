@@ -69,6 +69,7 @@ replace `dirname(dirname(__file__))`, whose depth is now per folder.
 | What was the guest doing when a check failed? | the failure bundle a failed check takes by itself (`failure_bundle.py`): klog, dmesg, `ps`, `cpus`, `lockstat`, windows, CPU registers, screen -- path on the `failure bundle:` line and in `test_history.py <check>` |
 | Which checks flake, and how often? | `test_history.py --flaky 7 --clean`; measure one with `gui_regress.py --repeat N -k <tool>` |
 | Does a GUI test race an app's background work? | `gui_regress.py --race-delay 300` -- a racing test fails every run |
+| What is the guest busy doing -- who polls, who makes too many calls, which file is missing? | `pmon_watch.py --instance N [-p NAME] [--by-path] [-f]` -- every process's calls counted, from a running guest |
 | Where does the GUI suite's time go? | `gui_regress.py --sleep-profile DIR`, then `sleep_profile.py DIR` |
 | WHICH COMMIT broke it? | `bisect_build.py GOOD BAD -- <test>` -- a scratch worktree, each commit built clean, both ends tested first, `--runs N` for a flake |
 | Can my test SEE the break? | `mutate.py --edit FILE OLD NEW -- <test>` -- restores and rebuilds itself |
@@ -141,6 +142,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `browser_test.py` -- The Web Browser: NetSurf's pages drawn in a SaunaOS window, and driven
 - `calculator_client_test.py` -- Drive the RING-3 Calculator (userland/apps/apps/calculator/calculator.c) and assert on it
 - `calendar_test.py` -- The taskbar clock's calendar popup: opening, the grid, and week_start
+- `callbudget_test.py` -- Call budgets: how many file, settings and IPC calls the idle desktop
 - `caption_corner_test.py` -- a maximized window's close button owns
 - `caret_blink_test.py` -- The text caret blinks, stops solid, and costs nothing once it stops
 - `charmap_test.py` -- Character Map (userland/apps/apps/charmap/charmap.c)
@@ -557,6 +559,7 @@ Full entries: [`docs/tools/lib.md`](tools/lib.md).
 - `otl.py` -- read a TrueType face's cmap, kern table, glyph names and
 - `panic_resolve.py` -- Resolve a pasted panic into function names and source lines
 - `pixel_probe.py` -- Read exact pixel values out of a screenshot, and compare them across
+- `pmon_capture.py` -- Capture what processes ask the system, from a running guest: `/bin/pmon
 - `port_guard.py` -- Refuse to start a guest on a QMP or VNC port another guest already holds
 - `preconditions.py` -- Can a test run on this machine at all? -- the `needs` keys of a RUNNER header
 - `preflight_stamp.py` -- A record that preflight passed on THIS tree, and a check against it
@@ -587,6 +590,7 @@ Full entries: [`docs/tools/dev.md`](tools/dev.md).
 - `kdebug_bridge.py` -- Carry GDB to the kernel debugger's NETWORK transport
 - `loc.py` -- how big is this project, honestly
 - `mutate.py` -- A positive control, done safely: break the code on purpose, show the test goes red
+- `pmon_watch.py` -- What is the guest busy doing? Every process's file, process, settings,
 - `predates.py` -- Did this failure exist before my changes? Measure it, don't guess
 - `remote.py` -- Drive a SaunaOS machine over the network: run commands, move files
 - `samba_server.py` -- A throwaway Samba server in Docker, for testing the SMB client

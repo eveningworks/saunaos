@@ -567,6 +567,15 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   reconnect gdb. "no answer ... is it armed, and is this its key?"
   means the hello got nothing back. `UdpLink` is socket-shaped, which is
   how `kdebug_test.py --net` puts its protocol client on it.
+- **`pmon_watch.py`** -- what the guest is busy doing: every process's
+  file, process, settings, network and IPC calls over `-s SECS` (10),
+  counted by process and operation (`--by-path` a row per path too),
+  failures and time spent beside each -- Procmon's Count Occurrences on
+  the monitor ring (`docs/design/procmon-design.md`). The first look at
+  "this app is slow", "the desktop never idles", "who keeps reading that
+  file": `pmon_watch.py --instance N -p notepad --by-path`, do the thing,
+  read the table. A non-zero `dropped` means the counts are low. Runs
+  `/bin/pmon` as root through the debug console; one monitor at a time.
 - **`wait_for.sh`** -- wait for a PID to exit or a file to appear, with a
   MANDATORY timeout. It exists because the hand-rolled version has a
   failure mode that outlives the session: `while ps aux | grep -q
