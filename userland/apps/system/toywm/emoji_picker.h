@@ -13,7 +13,7 @@
 // it is not a window, so it never takes focus from the field it types into;
 // and the characters go out through wm_client_send_key(), as 32-bit code
 // points, so no ring-3 program gains a way to type into another
-// (docs/decisions/gui.md). Where it opens comes from the client's
+// (docs/decisions.md). Where it opens comes from the client's
 // WIN_REQ_CARET_RECT (abi/win_proto.h); with no caret known it centres in
 // the window's lower half.
 extern int emoji_picker_open;

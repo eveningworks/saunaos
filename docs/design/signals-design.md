@@ -378,7 +378,7 @@ them; what was left here was stop/continue and the shell's half.
   promptly -- a mechanism this kernel does not have. As a flag it
   composes with BLOCKED for free, which is the case that decides it: a
   process suspended mid-read must come back to that read.
-  `docs/decisions/kernel.md` has the full argument.
+  `docs/decisions/kernel-processes.md` has the full argument.
 - **Stop and continue do not go through the pending set at all**, so
   this stage did not weaken the invariant stage 1 established. They are
   applied at send time, which is also what makes `Ctrl-Z` safe from the

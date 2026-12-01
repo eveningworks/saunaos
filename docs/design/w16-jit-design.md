@@ -24,7 +24,7 @@ of code SCI runs -- so the laptop is 3-4x short.
 the numbers above predate both:
 
 - the scheduler gave a lone busy process HALF the CPU (the idle kernel
-  handed the CPU back to itself; `docs/decisions/kernel.md`, "An idle
+  handed the CPU back to itself; `docs/decisions.md`, "An idle
   kernel's hand-over is a yield") -- a lone process's work doubled under
   KVM;
 - `PeekMessage` slept a millisecond on every empty answer, ~7% of
@@ -47,7 +47,7 @@ everything (TCG).
 `SYS_MMAP` took `PROT_WRITE | PROT_EXEC` on an anonymous mapping, the
 weakest shape there is, and w16 is the worst process to give it to: a
 Win16 program is untrusted CODE and w16 pledges. Stage 0 closed it the
-way OpenBSD does (`docs/decisions/kernel.md`, "W^X for every mapping, and
+way OpenBSD does (`docs/decisions/kernel-memory.md`, "W^X for every mapping, and
 executable memory a program wrote needs `prot_exec`").
 
 ## What real systems do for a JIT's memory

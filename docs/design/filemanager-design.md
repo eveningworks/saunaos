@@ -111,7 +111,7 @@ Checked against the tree before this was written.
 - **Sorting is the widget's; comparison is the app's.** Win32's
   `ListView_SortItems`, Qt's `QSortFilterProxyModel::lessThan`, GTK's
   `GtkTreeSortable`. `uui_table` already made this split, and
-  `docs/decisions/gui.md` records why.
+  `docs/decisions.md` records why.
 - **Copying is a long-running, cancellable, progress-reporting job.**
   GNOME Files and Explorer both run it asynchronously with a progress
   UI, because a synchronous copy freezes the window. SaunaOS has no

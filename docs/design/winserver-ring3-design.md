@@ -68,7 +68,7 @@ widening it. A 32-byte title does not fit, so the kernel holds it and
 answers a second round trip.
 
 **The transport seam has one implementation and is therefore
-unvalidated**, which `win_transport.h` and `docs/decisions/kernel.md`
+unvalidated**, which `win_transport.h` and `docs/decisions.md`
 both say in those words, naming batching and reply-ownership as what is
 most likely wrong with it.
 
@@ -329,7 +329,7 @@ declare it.
 ### Stage 5 -- the client allocates its own buffer -- DONE 2026-09-08
 
 `win_buffer_vaddr(id)` derived the client's buffer address from the
-window id, which `docs/decisions/kernel.md` recorded as deliberate --
+window id, which `docs/decisions.md` recorded as deliberate --
 "there is no address to re-negotiate when the transport changes". The
 client creates the shm object itself and names it to the compositor
 now, so the address is whatever `mmap` returned, and both carved
@@ -492,7 +492,7 @@ existing thing explicit:
   the new object; the one it was reading stays alive under its own
   mapping until it lets go. (Since 2026-10-04 it also carries what
   CHANGED -- `struct win_damage` in the `text` field, a zeroed one
-  meaning the whole surface; `docs/decisions/gui.md`, "A window is drawn
+  meaning the whole surface; `docs/decisions/gui-compositor.md`, "A window is drawn
   only where it can be seen".)
 
 **That last property is not a lucky accident -- it is what `shm_unlink`

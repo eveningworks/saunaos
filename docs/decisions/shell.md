@@ -104,7 +104,7 @@ See `kernel/include/api/keyboard.h`'s "Ctrl and Alt" comment,
 **Since 2026-09-29 this is a TERMINAL's encoding only.** A window gets
 Ctrl+letter as the same control code, but Alt and Ctrl-with-a-non-letter
 as the key plus a modifier bit, and the ESC prefix is added by
-`tty_input()` and the GUI Terminal -- see `docs/decisions/gui.md`, "Ctrl
+`tty_input()` and the GUI Terminal -- see `docs/decisions/gui-compositor.md`, "Ctrl
 and Alt reach a window as bits, and a game reads keys by position".
 
 ## PATH lives in the shell, not the kernel -- and builtins win over it
@@ -1649,3 +1649,68 @@ bare. The engine reads the line with POSIX's rules (operators end a word
 and start a command; a word after `<`/`>` is a file) only when the
 ring's env sets `shell_syntax` -- tosh and dash -- since the rescue shell
 has no quoting to escape with.
+
+## The shell is called `tosh`, and the name covers the language, not a binary
+
+`tosh` = t + OS + h, contracting "SaunaOS shell" the way `bash` contracts
+"Bourne-again shell". It was unnamed until 2026-08-15, which was fine
+while there was one command line and no reason to refer to it.
+
+**What the name covers.** The shell LANGUAGE and behaviour -- the
+builtins, the command-line editing, the way a line is dispatched --
+which today has two front ends: `kernel/shell/shell.c` in the kernel and
+`userland/libs/base/tosh.c` in ring 3. `sh` names a language rather than one
+binary, and this follows that. It is deliberately NOT the terminal:
+`uterm` is the terminal emulator, and a terminal that is not a shell is
+a distinction every real system keeps.
+
+**Four names were rejected for collisions**, which is most of the
+reasoning worth recording, because each looks obviously right until you
+search for it:
+
+- `toysh` -- toybox's actual shell.
+- `hush` -- busybox's actual shell.
+- `tsh` -- the CS:APP shell lab, assigned to enormous numbers of
+  students, so the name is unsearchable.
+- `tush` -- reads as crude Finnish slang, which the maintainer
+  (Finnish) would have to explain forever.
+
+`wish` (Tcl), `posh` and `ion` (Redox) were ruled out the same way.
+`tosh` is British slang for "nonsense", which is the one live objection
+and was accepted deliberately: for a hobby OS's shell it reads as
+self-aware rather than rude, and no software owns the name.
+
+**`/bin/tosh` exists now** (`userland/utils/tosh.c`), and is the thin
+`main()` `tosh.h` has promised since it was written: `tosh_init()` plus
+a read loop. The shell itself is still a LIBRARY, because its other
+caller is a GUI terminal that owns its own event loop and cannot sit
+blocked in a `read()`.
+
+What it was waiting for was an interactive stdin, which is why this
+entry used to say the binary did not exist rather than that nobody had
+written it. That is [fd 0](kernel-interfaces.md#fd-0-is-the-console-it-blocks-and-the-first-ring-3-reader-takes-the-keyboard).
+
+## The ring-3 terminal runs its own shell, not the kernel's
+
+`userland/apps/terminal.c` links `userland/libs/base/tosh.c` -- a shell implemented over
+syscalls -- rather than calling the kernel's `shell_dispatch()` through
+some new "run this command line" syscall.
+
+The syscall version would have been much less work and is a defensible
+thing to build. It was rejected because it moves the WINDOW to ring 3
+while leaving the shell in the kernel, which is the part that actually
+matters: the kernel shell's builtins (`fsck`, `ktest`, `fsformat`,
+`timezone`) reach directly into the filesystem, the test harness and
+driver state. Exposing them through one syscall would re-export the
+kernel's internals under a new name and call it a migration.
+
+So `tosh` has the builtins a shell can honestly implement over the file
+API, and spawns everything else through `SYS_SPAWN` with its output
+piped back. The kernel shell is still reachable -- `Esc` leaves the
+desktop for the physical one -- which is the honest division: the
+ring-3 terminal does what a terminal does, and kernel-only operations
+stay in a kernel-only shell.
+
+The cost is real and worth stating: `tosh` is less capable than the
+kernel Terminal today. That is a consequence of the boundary being
+drawn honestly rather than a defect to paper over.

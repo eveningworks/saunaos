@@ -1260,7 +1260,7 @@ static struct uui_listedit g_drives;         // Options' Drives list (its page i
 
 // --- ADD FILE...: the DLL a program cannot start without -------------------------------------
 //
-// SaunaOS ships no vendor runtime (docs/decisions/gui.md, "Windows' own DLLs are w16's code; a
+// SaunaOS ships no vendor runtime (docs/decisions/gui-w16.md, "Windows' own DLLs are w16's code; a
 // program's redistributables run as shipped"), so the person supplies it. The file is copied into
 // the program's drive C: WINDOWS\SYSTEM under the name the program imports -- where the loader looks
 // after the program's own folder -- and `w16 --check` asked again: this app never reads a Windows

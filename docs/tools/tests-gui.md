@@ -1151,7 +1151,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   client was repainting it. **The pane moving is the control** -- frames
   that differ from the one before -- since a scroll that never happened
   would pass on a still picture. Guards the buffer handback
-  (`WIN_EV_BUF_RELEASE`, `docs/decisions/gui.md`). **It captures until
+  (`WIN_EV_BUF_RELEASE`, `docs/decisions.md`). **It captures until
   40 frames have MOVED** (up to 960), not a fixed count: the power is
   in the moved frames, and a fixed 240 fell under the control's floor
   beside fifteen other guests. Positive control: `surf_back()` drawing

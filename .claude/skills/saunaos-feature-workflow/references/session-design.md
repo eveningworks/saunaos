@@ -1385,7 +1385,7 @@ read as globals." That prediction is what made the refactor cheap a
 month later -- the accessors already existed, so nothing above them
 changed. Two other comments in the same area (`keyboard.c`'s "this
 belongs to a line discipline, and there is not one yet", and
-`docs/decisions/kernel.md`'s "putting it in the driver first and moving
+`docs/decisions.md`'s "putting it in the driver first and moving
 it later is the right order") were both discharged in the same change.
 
 **Three things a design doc got wrong, all found by building:**
@@ -2099,7 +2099,7 @@ caller needs" is a bug waiting for a second caller.** Zero the whole
 object, or write every field on every path.
 
 **Two design calls worth not re-litigating** (both in
-`docs/decisions/kernel.md` in full): the stack is IN THE KERNEL because
+`docs/decisions.md` in full): the stack is IN THE KERNEL because
 sockets would otherwise become IPC to a daemon and this OS has no IPC
 that can carry them; and an ICMP socket is a PING socket rather than a
 raw one, because a raw socket is what `CAP_NET_RAW` gates on Linux and
@@ -2176,12 +2176,12 @@ frame, or anything that reads a device right after enumeration.**
   to front -- no shape mask, no hit-test change, and only pixels inside
   the clip may be touched or a corner drifts each frame. Half the line
   height, one outline colour (the theme's border) all the way round; a
-  maximized window is square. `docs/decisions/gui.md`.
+  maximized window is square. `docs/decisions/gui-drawing.md`.
 - **A crash report is a text header plus the raw stack**, written to
   `/var/crash` by the fault handler before teardown and refused under
   an FS_OP; `panic_resolve.py --crash` scans the stack for return
   addresses. A kernel panic writes nothing there, on purpose. Verified
-  on the laptop across a reboot. `docs/decisions/kernel.md`.
+  on the laptop across a reboot. `docs/decisions/kernel-debugging.md`.
 - **The memory above 4 GiB is a plan, five stages, on the identity map
   EXTENDED** rather than a higher-half direct map: ~180 sites depend on
   physical == virtual and user space is already far above the low
@@ -2214,7 +2214,7 @@ driver that hands an address to a device.**
   at 768 GiB -- inside the ring-3 half -- so a BAR up there can never
   be identity-mapped. `paging_map_device()` is `ioremap`: an uncached
   slot in the top 32 GiB of PML4[0], and the driver keeps the POINTER.
-  `docs/decisions/kernel.md` ("The physical map is the identity map,
+  `docs/decisions/kernel-memory.md` ("The physical map is the identity map,
   extended") carries the correction under the original decision.
 - **The kernel heap is on `ANY`, so `kmalloc` memory is not a DMA
   target for a 32-bit engine any more.** Audited before moving it: ATA
@@ -2342,7 +2342,7 @@ one mechanism per flash). Read before touching `intel_modeset.c`.**
   a registered setting**, not in the driver: it gets a Settings row,
   persistence, `config set` and the sentence for free, and the boot-time
   resolution is placed the way the user chose before any compositor
-  exists. `docs/decisions/gui.md`.
+  exists. `docs/decisions.md`.
 - **A register that reads back as written can still be doing nothing:
   ask which write ARMS it.** The Intel fitter took `PF_WIN_SZ` as its
   arming write, so control-last programming left it inert -- scaling
@@ -2371,7 +2371,7 @@ one mechanism per flash). Read before touching `intel_modeset.c`.**
   discriminator was `guictl state` saying 1366x768 while `lsdisplay`
   said 1280x1024, then `guictl compositor` showing drops. Motion now
   coalesces in the kernel (Windows' one `WM_MOUSEMOVE`) and overflow
-  sheds input before anything else. `docs/decisions/gui.md`. Ask what
+  sheds input before anything else. `docs/decisions.md`. Ask what
   the compositor BELIEVES before blaming what the hardware was told.
 - **The settings registry was full** (28 real + 4 KTEST scratch = 32):
   a new setting would have reddened two tests about something else, as
@@ -2382,7 +2382,7 @@ split to 4 KiB).**
 
 - **Write-combining is typed per 4 KiB page now**: a partly covered
   2 MiB page is split from a small pool and only its covered leaves are
-  typed; a whole one stays huge. `docs/decisions/kernel.md` has why the
+  typed; a whole one stays huge. `docs/decisions.md` has why the
   paging side rather than aligning allocations.
 - **The blitter is declined at 1080p by measurement**: fill 1.0 ms,
   full-screen copy 1.6 ms once the bug was fixed, against a 16.7 ms
@@ -2416,7 +2416,7 @@ split to 4 KiB).**
 
 What landed, each with its decisions entry: IPv4 fragmentation and
 reassembly (a 64 KiB buffer and a bitmap per datagram, four at once --
-docs/decisions/kernel.md); TCP window scaling with a heap receive ring,
+docs/decisions/kernel-network.md); TCP window scaling with a heap receive ring,
 then RFC 5681 congestion control with a heap send ring and ONE
 preemption guard over every TCP entry point ("TCP throughput");
 `/bin/speedtest` against speedtest.net's HTTP test servers; and

@@ -56,7 +56,7 @@ The exit status is 0 when both directions produced a number.
 **The link AND this machine's TCP stack.** On a fast link the number is
 as likely to be the stack's ceiling as the line's: a 256 KiB receive
 window, NewReno congestion control, no SACK, and on a USB adapter the
-driver's own rings (`docs/decisions/kernel.md`, "TCP throughput").
+driver's own rings (`docs/decisions/kernel-network.md`, "TCP throughput").
 `--url` against a server on the same LAN is how to tell the two apart --
 a LAN has no internet in it.
 

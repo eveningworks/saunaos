@@ -259,7 +259,7 @@ this the obvious way), not from how much history it accumulated.
   that says so (`/tests/int80_test`). The frame `syscall_entry.asm`
   builds is an interrupt's, so everything past the entry treats a
   syscall like any trap. `/tests/syscall_bench` times it.
-  `docs/decisions/kernel.md`, "System calls enter through SYSCALL".
+  `docs/decisions/kernel-interfaces.md`, "System calls enter through SYSCALL".
 - **FILE DESCRIPTORS ARE TWO LEVELS, AND 0/1/2 ARE ORDINARY ENTRIES.**
   A DESCRIPTION is what a stream is (file, pipe end, console, kernel
   log) and is refcounted; a DESCRIPTOR is a number one address space
@@ -277,7 +277,7 @@ this the obvious way), not from how much history it accumulated.
   down a layer, delete the old one**: `SYS_SPAWN` kept its
   `pipe_add_writer()` after the child began taking a reference to the
   description, counted the child twice, and the pipe never reached EOF.
-  See `docs/decisions/kernel.md`.
+  See `docs/decisions.md`.
 - **A KIND OF STREAM IS A `struct fd_ops`, DEFINED BESIDE ITS OWNER.**
   Linux's `file_operations`: the description carries `ops`, and
   `syscall_fd.c` only dispatches through it -- a file's are in
@@ -311,7 +311,7 @@ this the obvious way), not from how much history it accumulated.
   end the shell holds, so a pipeline never sees EOF -- the reading stage
   is itself a writer of the pipe it reads. 0/1/2 is what
   `posix_spawn()` and `STARTUPINFO` pass, and for this reason. See
-  `docs/decisions/kernel.md` for the shell-side ordering, where builtins
+  `docs/decisions.md` for the shell-side ordering, where builtins
   run LAST and the capture drain sits between them and the waits -- each
   a deadlock, not a preference.
 - **One process can run another and read its output**: `SYS_PIPE` +
@@ -2228,7 +2228,7 @@ refused; `win_input_poll()` reads each source only while input's share
 has room, leaves the rest queued, and gives each slot to the key stream
 not served last. The streams are emptied on EVERY compositor
 role change (`keyboard_events_attach()`), and are touched only with
-interrupts off. docs/decisions/gui.md, "One ordered key stream", has why.
+interrupts off. docs/decisions/gui-compositor.md, "One ordered key stream", has why.
 
 ## THE KERNEL KEEPS A ROLLING LOG OF KEY EVENTS, AND `kbd` PRINTS IT
 
@@ -3206,7 +3206,7 @@ their other programs must reach by name (the clipboard page and its
 objects) is `SHM_USER`: public would let another account's telnet login
 read it. A sandboxed process reaches either kind only through its unveil
 list. `lsshm`'s OPEN column says which an object is, and a refused open
-is `EPERM` (`docs/decisions/kernel.md`, "An account's shared memory is a
+is `EPERM` (`docs/decisions/kernel-memory.md`, "An account's shared memory is a
 third mode").
 
 ## THERE IS A SOUND CLASS, ITS STREAM IS EXCLUSIVE, AND THE RING IS SHARED MEMORY.
@@ -3897,7 +3897,7 @@ driver never learns what a packet means.
   `ipv4_frag.c` holds at most four datagrams in progress, each a 64 KiB
   buffer and a bitmap of 8-byte blocks, for 30 s; a partial overlap
   drops the whole datagram. DF is never set: there is no Path MTU
-  Discovery to make it pay. `docs/decisions/kernel.md` has the why.
+  Discovery to make it pay. `docs/decisions.md` has the why.
 - **A SOCKET IS A PING SOCKET, NOT A RAW ONE.** `AF_INET` +
   `SOCK_DGRAM` + `IPPROTO_ICMP` is the whole supported set, and THE
   KERNEL OWNS THE ICMP HEADER -- an app sends and receives payload. That
@@ -5615,7 +5615,7 @@ sets `tcp = -1`) BEFORE `kslots_free()`. **An object never moves**, so
 holding a pointer across another `kslots_alloc()` is fine; holding the
 INDEX ARRAY is not, which is why there is no accessor for it. Walk with
 `for (i = 0; i < kslots_cap(t); i++) if ((x = kslots_at(t, i)))`.
-`docs/decisions/kernel.md` has why it never frees.
+`docs/decisions.md` has why it never frees.
 
 ## A SYSCALL ROW NAMES ITS SANDBOX GROUP, AND A HANDLER ASKS FOR A SECOND BY ARGUMENT
 
@@ -5661,7 +5661,7 @@ anonymous memory only, and `munmap()` spans the regions it split). A
 sandboxed process needs the `prot_exec` promise for executable memory it
 could have written -- anonymous, or a file outside `/bin`, `/lib` and
 `/tests` -- and is killed with SIGSYS without it, as for any other group.
-Why each rule: `docs/decisions/kernel.md`, "W^X for every mapping, and
+Why each rule: `docs/decisions/kernel-memory.md`, "W^X for every mapping, and
 executable memory a program wrote needs `prot_exec`".
 
 ## A SANDBOXED APP'S TOOLKIT CAN SPAWN ON ITS BEHALF -- OPEN THE FILE DIALOG WITH `no_mount`
@@ -5729,7 +5729,7 @@ reached`). The floor is what the fixed table used to hold; the hard
 ceiling is a cost RAM does not see (a scan on every write, an index
 type). A ceiling kept fixed on purpose is `KLIMIT_FIXED` with the
 reason by its definition (mmap regions, a linear scan per fault). No
-sysctl and no rlimit (docs/decisions/kernel.md, "Kernel limits are sized
+sysctl and no rlimit (docs/decisions/kernel-memory.md, "Kernel limits are sized
 from RAM, not settings or rlimits"). A KTEST reaches a ceiling with
 `klimit_test_set()` and checks the line with `klimit_test_logged()`,
 rather than allocating up to it.

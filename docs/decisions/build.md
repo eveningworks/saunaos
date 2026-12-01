@@ -1132,7 +1132,7 @@ does nothing with, which looks exactly like an unbound control.
 **Since 2026-09-29 the copies are gone**: Doom reads keys by position
 (`on_phys_key`), and an evdev keycode (`abi/input_keys.h`, `INPUT_KEY_*`)
 is a third vocabulary neither header defines, so nothing crosses the
-seam that needs copying -- see `docs/decisions/gui.md`, "Ctrl and Alt
+seam that needs copying -- see `docs/decisions/gui-compositor.md`, "Ctrl and Alt
 reach a window as bits, and a game reads keys by position".
 
 ### Enter is 0x0A here and 0x0D in Doom, and the first test could not see it
@@ -2524,7 +2524,7 @@ that reaches data through the GOT). The specs are the one place GCC
 lets a target say that, and they travel with the driver to stage 3.
 (2026-11-19: the guard became GCC's default `%fs:0x28` in the tree and
 the specs alike, and `-ftrampoline-impl=heap` joined the defaults --
-docs/decisions/kernel.md has both.)
+docs/decisions.md has both.)
 `-fpie` is a CC1 default rather than `--enable-default-pie`, because the
 latter also makes the DRIVER pass `-pie`, and the kernel loads only
 `ET_EXEC`.

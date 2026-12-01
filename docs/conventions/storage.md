@@ -2352,7 +2352,7 @@ partial, and the locked path running it again would append it twice --
 so it is answered `-EIO` instead. A new reason for a lock-free write to
 fall back to the locked path (a hook that needs the kernel lock) is
 tested before the op, or, like the fswatch note, sent afterwards under
-the kernel lock (`fs_note_watchers()`). `docs/decisions/kernel.md` has
+the kernel lock (`fs_note_watchers()`). `docs/decisions.md` has
 why the locks are trylocked rather than slept on.
 
 ## A `read_range_nowait()` WRITES NOTHING OF ITS VOLUME, AND ITS SHARED TAKE OF THE MOUNT'S LOCK HOLDS INTERRUPTS OFF THROUGHOUT
@@ -2378,5 +2378,5 @@ lock SHARED with other cores' reads** (`mount_read_trylock()`), so:
   `lock_slot()`, `mount_trylock()` or `exclusive_take()`**, which drain the
   readers. A new way to take it must drain them too.
 
-`docs/decisions/kernel.md` has why it is shared rather than trylocked.
+`docs/decisions.md` has why it is shared rather than trylocked.
 

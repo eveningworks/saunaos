@@ -439,7 +439,7 @@ exposed the next:
 
 - **The allocator was quadratic** -- `heap_core.c`'s first-fit walk over
   every block; an article never finished laying out. Fixed in the
-  allocator (`docs/decisions/kernel.md`, "The heap keeps its free blocks
+  allocator (`docs/decisions/kernel-memory.md`, "The heap keeps its free blocks
   in size classes").
 - **`calloc(0, n)` answered NULL**, and NetSurf's flex layout read it as
   out of memory for any empty `display: flex` box -- Wikipedia's Main
@@ -634,7 +634,7 @@ address field's red "Not secure" says what happened.
 Chosen 2026-10-16: OpenBSD's `pledge`/`unveil` shape in the kernel, the
 app reading `file:` pages, a broken promise killing the process, and
 fontd and the thumbnailer sandboxed in the same change.
-`docs/decisions/kernel.md`, "A sandbox is a promise set and a path
+`docs/decisions/kernel-processes.md`, "A sandbox is a promise set and a path
 list", has the comparison with seccomp, Capsicum and Windows.
 
 - **`uui_webview` spawns `/bin/webcontent` with `SPAWN_SANDBOX`**,
@@ -686,7 +686,7 @@ executable at once, which a V8 or SpiderMonkey sandbox has to allow.
 Two gaps it found below the engine: tolibc had no out-of-line `sqrt()`
 (GCC calls one for a negative argument, to set errno), and the wall
 clock, `stdio`'s by the sandbox's own definition, was behind `query`
-(`docs/decisions/kernel.md`, the sandbox entry).
+(`docs/decisions.md`, the sandbox entry).
 
 **Decided per page, by the engine.** NetSurf reads one global option
 when it creates an HTML content, so `wc_js.c` wraps
@@ -739,7 +739,7 @@ Duktape gets one garbage collection, and a second failure in a row exits
 the process, the stopped bar saying "This page ran out of memory."
 Duktape left alone would compact every live object on each failed
 allocation and spin for minutes. Chrome's "Out of Memory" page;
-`docs/decisions/kernel.md`, "A process's memory is limited where it
+`docs/decisions/kernel-memory.md`, "A process's memory is limited where it
 asks", has the kernel half. A DOM loop is stopped by the script timeout
 first (300 MiB); a string doubled past the limit ends the page too.
 

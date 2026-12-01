@@ -39,10 +39,21 @@ MARKER = "## Index"
 # editorial -- foundations first, then what sits on them -- so it is
 # stated here rather than derived from a directory listing.
 ORDER = [
-    ("kernel.md",   "Kernel, memory & processes"),
+    ("kernel-memory.md",     "Kernel: memory"),
+    ("kernel-processes.md",  "Kernel: processes, signals, init & users"),
+    ("kernel-scheduling.md", "Kernel: scheduling, blocking & SMP"),
+    ("kernel-interfaces.md", "Kernel: system calls, files & IPC"),
+    ("kernel-network.md",    "Kernel: networking"),
+    ("kernel-hardware.md",   "Kernel: hardware, time & power"),
+    ("kernel-debugging.md",  "Kernel: crashes, diagnostics & debugging"),
     ("storage.md",  "Filesystem & storage"),
     ("drivers.md",  "Drivers & hardware"),
-    ("gui.md",      "GUI: window manager, compositor & widgets"),
+    ("gui-compositor.md", "GUI: the compositor & the window protocol"),
+    ("gui-toolkit.md",    "GUI: the toolkit & its widgets"),
+    ("gui-drawing.md",    "GUI: drawing, text, images & themes"),
+    ("gui-desktop.md",    "GUI: the desktop & its applications"),
+    ("gui-w16.md",        "GUI: Windows 3.x programs (w16)"),
+    ("gui-testing.md",    "GUI: testing the desktop"),
     ("shell.md",    "Shell, apps & console"),
     ("build.md",    "Build, versioning & project docs"),
     ("workflow.md", "Workflow, testing & tooling"),

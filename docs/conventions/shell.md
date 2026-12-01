@@ -461,7 +461,7 @@ this the obvious way), not from how much history it accumulated.
   differ.** Both SPAWN a real scheduled process and wait for it (gui3.c's
   hlt loop); `run` used to keep the legacy blocking loader (pid 0, no
   slot, refused `PT_INTERP`), until a lock taken on its context hung
-  the gate -- `docs/decisions/kernel.md`, "`run` spawns a real process".
+  the gate -- `docs/decisions/kernel-processes.md`, "`run` spawns a real process".
   They RESOLVE through the same function, which is the guarantee that
   matters and the reason that function exists; reporting is a separate
   axis. Do not "fix" the inconsistency by silencing `run`: `tools/tests/gate/usertest_run.py` drives `run <name>` and
@@ -912,7 +912,7 @@ file"` was two arguments the same way. So the split resolves quotes by
 tosh's rules, and an unterminated quote FAILS the spawn rather than
 inventing a word. That is Windows' shape -- `CommandLineToArgvW` splits
 a command line at the edge -- and deliberately not POSIX's, which has
-no string form for the kernel to split; `docs/decisions/kernel.md` has
+no string form for the kernel to split; `docs/decisions.md` has
 why SaunaOS keeps one.
 
 **THE COST IS TWO IMPLEMENTATIONS OF ONE RULE**, which is exactly the

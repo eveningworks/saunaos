@@ -88,7 +88,7 @@ for space.
 
 | | |
 |---|---|
-| **A. Stop the tracee on its way back to ring 3 (recommended)** | Mark it, and park it at the return edge -- one of the two places signals already deliver (`docs/decisions/kernel.md`, "Signals deliver on the way back to ring 3") -- until the tracer drains the ring and bumps its wakeword. Nothing is lost, which is what `ktrace` gets by writing synchronously. |
+| **A. Stop the tracee on its way back to ring 3 (recommended)** | Mark it, and park it at the return edge -- one of the two places signals already deliver (`docs/decisions/kernel-processes.md`, "Signals deliver on the way back to ring 3") -- until the tracer drains the ring and bumps its wakeword. Nothing is lost, which is what `ktrace` gets by writing synchronously. |
 | B. Drop, and count | `perf`'s and ETW's choice: a LOST record says how many. Never slows the tracee, and a trace with holes in it is a worse `strace`. |
 
 ### 3. Where the decode table lives

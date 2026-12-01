@@ -21,7 +21,7 @@ Checked against the tree rather than assumed. Each of these changed the
 plan.
 
 - **The process model is `posix_spawn`-shaped on purpose**, and four
-  entries in `docs/decisions/kernel.md` say why: a spawned child inherits
+  entries in `docs/decisions.md` say why: a spawned child inherits
   fds 0/1/2 so the shell redirects ITSELF around the spawn; the process
   group is an argument because there is no child side to `setpgid()` in;
   the kernel stores no environment because the syscall is `execve` and
@@ -47,7 +47,7 @@ plan.
 - **The copy helpers are a second entry point.** `copy_user()`
   (`kernel/mm/vmm.c`) writes through the identity map, so `read(fd,
   buf, n)` into a shared page never faults -- the same class of bug
-  demand paging had to close twice (`docs/decisions/kernel.md`). It
+  demand paging had to close twice (`docs/decisions/kernel-memory.md`). It
   un-shares a COW leaf and refuses a leaf without W
   (`vmm_user_phys_for_write()`, 5de3f7d3): the image cache's read-only
   frames are lent to every process, so a write the hardware would have

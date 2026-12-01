@@ -711,7 +711,7 @@ file is read in ring 3 through `base/urange.h`'s page cache -- open, lseek,
 read, never held -- so a disk image of gigabytes scrolls; Find scans it on
 a worker thread. Read-only, and sandboxed: `hexview_sandbox()` reads
 everywhere and writes only in the person's home (Save selection as...). Why this
-shape: `docs/decisions/gui.md`, "The Hex Viewer: decoders in lib,
+shape: `docs/decisions/gui-desktop.md`, "The Hex Viewer: decoders in lib,
 read-only first, a sandbox that still saves". Left: the two items below.
 
 ### An archive viewer that browses and extracts .zip and .tar
@@ -940,7 +940,7 @@ own reservations plus whatever a partial 2 MiB granule cost -- not a
 zone SaunaOS declines to use.
 
 **Planned 2026-09-02, after a code audit.** The decision, and the
-reason it is not Linux's layout, is in `docs/decisions/kernel.md`
+reason it is not Linux's layout, is in `docs/decisions/kernel-memory.md`
 ("The physical map is the identity map, extended"). The shape:
 
 *This is not a constant to raise -- it is a structural property of how
@@ -1046,7 +1046,7 @@ subtraction) is in.
 ### Returning memory to a hypervisor
 
 **Free page reporting BUILT 2026-10-22**; the reasoning is in
-`docs/decisions/kernel.md` ("Free memory goes back to a hypervisor by
+`docs/decisions/kernel-memory.md` ("Free memory goes back to a hypervisor by
 free page reporting, walked from the idle loop").
 
 - [x] ~~**The kernel heap returns empty regions to pmm.**~~ DONE 2026-10-22.
@@ -1056,7 +1056,7 @@ free page reporting, walked from the idle loop").
   ones kept while the free cushion is under 256 KiB), and ramfs's file
   data is whole frames rather than kmalloc. The same `/tmp` fill and
   delete now drops RSS from 289 to 151 MiB within 3 s. Why this shape:
-  `docs/decisions/kernel.md`, "The kernel heap gives a region back once
+  `docs/decisions/kernel-memory.md`, "The kernel heap gives a region back once
   a free empties it".
 
 ### Shrink a FAT32 volume
@@ -1802,7 +1802,7 @@ Proven red first: 4 (the shm-first data limit, the FPU frame, the ignored SIGCHL
 - **A non-canonical RIP, RSP or FS_BASE from ring 3 faulted in ring 0**: `SYS_SET_TLS`, a thread's entry, stack and tls, a signal handler or restorer, a forged sigreturn frame. One unprivileged call stopped the machine under KVM (`PANIC: General protection fault`). `uaddr_is_user()` refuses each; a forged frame kills only its program. `canon_test` (the sigreturn probe is evidence under `--kvm`).
 - **A `/tmp` write at 8 TiB spun the kernel forever**; other huge offsets indexed a NULL chunk table or aliased chunk 0. `RAMFS_MAX_BYTES`, Linux's `s_maxbytes`. `bigoff_test`.
 - **`SYS_PROC_INFO`, `SYS_LISTDIR` and `SYS_QUERY` copied kernel stack out** in a name's tail, padding and a record's unused end: 50 of 50, 3200 of 3200 and 8 of 392 dirty. Zeroed before they are filled. `leak_test`.
-- **A read-only private anonymous mapping escaped `RLIMIT_DATA`**, and so did **shm objects**; an **`mmap` near 2^64** wrapped into an unfindable region, and an **`munmap` whose length wraps** was accepted. `mmlimit_test`; `docs/decisions/kernel.md`'s data-limit entry has the widened rule.
+- **A read-only private anonymous mapping escaped `RLIMIT_DATA`**, and so did **shm objects**; an **`mmap` near 2^64** wrapped into an unfindable region, and an **`munmap` whose length wraps** was accepted. `mmlimit_test`; `docs/decisions.md`'s data-limit entry has the widened rule.
 - **An ELF with two segments over the same pages** replaced and leaked frames. Refused; nothing the toolchain builds shares a page (566 ELFs checked). `zerolen_test`.
 - **A zero-byte `read` popped a byte from a pipe.** A zero count is answered with 0 before any op runs. `zerolen_test`.
 - **Unveil was matched case-sensitively** while FAT32 resolves names without case: `/boot/GRUB/grub.cfg` passed a hidden `/boot/grub`. Matched both ways, and both must allow. `unveilcase_test`.
@@ -2469,7 +2469,7 @@ Stages, each compared with the 3.11 reference VM:
    opens, and every later page lags the reference by one click (Write's caption on a click on the
    Tutorial's window is that entry's "Left"). **2026-11-15: the keyboard
    menus built** (3.1's WM_SYSKEY* path and DefWindowProc's SC_KEYMENU, one
-   bar for every window -- decisions/gui.md "A Win16 program hears Alt as
+   bar for every window -- decisions/gui-w16.md "A Win16 program hears Alt as
    3.1's system keys"): the Tutorial's played Alt lights Write's File and
    its Downs drop it. **Matched through page 31 the same day**, and the
    one-page lag gone, after three fixes, each a `menukeys` check red
@@ -2591,7 +2591,7 @@ the border, and in Write's caption after a click on the outline.
 ### w16: ask for a program's missing runtime DLL (VBRUN300.DLL...)
 
 The maintainer's idea, 2026-11-15: w16 never ships a vendor's runtime
-(`docs/decisions/gui.md`, "Windows' own DLLs are w16's code; a program's
+(`docs/decisions/gui-w16.md`, "Windows' own DLLs are w16's code; a program's
 redistributables run as shipped"), so a program that assumes one is
 installed -- most Visual Basic shareware assumed VBRUN300.DLL -- must ask
 for it. Today w16 exits with one log line (`needs VBRUN300.DLL, which is

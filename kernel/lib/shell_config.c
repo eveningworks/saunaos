@@ -17,7 +17,7 @@
 //
 // **REGISTERED HERE THOUGH RING 0 NEVER APPLIES IT** -- the one exception
 // to "a setting the kernel does not apply is declared by a file"
-// (docs/decisions/kernel.md). libc's system() reads it, and libc reaches
+// (docs/decisions/kernel-interfaces.md). libc's system() reads it, and libc reaches
 // settings only through SYS_SETTING, never /etc/settings.d's merge
 // (base/usetting.h is the toolkit's, not the C library's); and a
 // declaration could not refuse a path that does not exist.

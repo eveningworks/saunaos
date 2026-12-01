@@ -405,7 +405,7 @@ uint8_t *w16_read_file(const char *path, uint32_t *size) {
 
 // --- a DLL that is not there -------------------------------------------------------
 
-// The redistributables a 3.x program commonly needs and SaunaOS does not ship (docs/decisions/gui.md,
+// The redistributables a 3.x program commonly needs and SaunaOS does not ship (docs/decisions/gui-w16.md,
 // "Windows' own DLLs are w16's code; a program's redistributables run as shipped").
 static const struct { const char *mod, *what, *who; } REDIST[] = {
     { "VBRUN100", "Visual Basic 1.0 runtime", "Microsoft" },

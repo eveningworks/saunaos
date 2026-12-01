@@ -702,7 +702,7 @@ by what QEMU happens to be showing. `GET_DISPLAY_INFO`'s preferred rect
 is the last resort instead. QEMU resizes its window to whatever scanout
 the guest sets, so honouring the flag costs nothing.
 
-**The cursor plane is real and (since 2026-08-29) the compositor is its consumer** -- see `docs/decisions/gui.md`'s hardware-cursor entry for the protocol and the handover rules. The paragraph below records the state it was built into. virtio-gpu's
+**The cursor plane is real and (since 2026-08-29) the compositor is its consumer** -- see `docs/decisions.md`'s hardware-cursor entry for the protocol and the handover rules. The paragraph below records the state it was built into. virtio-gpu's
 second queue carries `UPDATE_CURSOR`/`MOVE_CURSOR`, and this driver
 implements them -- but the ring-3 compositor draws a software sprite, so
 `gfx_hw_cursor_*()` had ZERO callers and had had none since vmsvga
@@ -1044,7 +1044,7 @@ boot-time only, and that needs a driver for the card.
 *(Superseded in part on 2026-09-02: it now CLAIMS by adopting GRUB's
 mode without a register write when nothing better is on the ladder,
 so that a runtime mode change is possible on `-vga std`. See
-`docs/decisions/gui.md`, "A mode change is a kernel setting". The
+`docs/decisions/gui-compositor.md`, "A mode change is a kernel setting". The
 reasoning below about not re-programming a live console still holds
 and is why the adoption writes nothing.)*
 
@@ -2861,7 +2861,7 @@ APIC input, so the BIOS's line IS the input. Making the reader execute
 **Decided 2026-11-29 (uACPI stage 4d, `docs/design/aml-design.md`), the
 maintainer's pick over two alternatives.** With the AML interpreter on
 by default, `_PRT` can be evaluated instead of read by shape -- but the
-interpreter starts in `kacpid`, after the PCI probes (`docs/decisions/kernel.md`,
+interpreter starts in `kacpid`, after the PCI probes (`docs/decisions/kernel-hardware.md`,
 "uACPI comes up in a kernel thread"), so the answer a driver used to get
 at probe does not exist yet when it asks.
 

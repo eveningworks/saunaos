@@ -56,7 +56,7 @@ extern "C" {
 // theme's near-white chrome a terminal's black page makes the selected
 // tab a black block in a light strip, and the merge is not worth it.
 // Every colour here is the THEME's, so a dark mode moves the strip with
-// everything else -- see docs/decisions/gui.md.
+// everything else -- see docs/decisions.md.
 
 // What the widget needs to know about one tab. Deliberately not a
 // "session" or a "page": this widget draws a strip and reports clicks,

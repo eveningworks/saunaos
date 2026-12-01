@@ -623,7 +623,7 @@ widget's keymap, through the overlay registry's `key` op.
 
 Settings > Appearance > Transparency turns the taskbar, Start, every
 menu and (by choice) windows into glass -- Windows 11's Acrylic and
-Mica, KDE's Blur and Translucency (`docs/decisions/gui.md` has the
+Mica, KDE's Blur and Translucency (`docs/decisions.md` has the
 comparison). Three rules for anything drawn on it:
 
 - **The ground is the compositor's** (`wm_glass_paint()`; a client menu
@@ -1343,7 +1343,7 @@ the order they bite:
   abandoned elsewhere. **The one exception is a cursor that IS the
   program's content**, not SaunaOS's UI: a Win16 program's own cursor
   resources, which w16 hands toywm through `uapp_cursor_image()`
-  (`docs/decisions/gui.md`, "A client's own cursor image"). A SaunaOS app
+  (`docs/decisions/gui-compositor.md`, "A client's own cursor image"). A SaunaOS app
   wanting a shape the theme lacks asks for a new theme shape instead.
 - **The built-in shapes are the floor.** A theme file that is missing or
   malformed costs its own shape and nothing else. The pointer must never

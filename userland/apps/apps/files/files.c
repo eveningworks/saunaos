@@ -3,7 +3,7 @@
 // The window is a command bar, a breadcrumb and a search box, Places
 // and Devices down the left, the listing, and a details pane; a second
 // pane (Norton Commander's, with its F5/F6/F7/F8, Tab and Enter) is one
-// View row away and keeps its whole keymap. docs/decisions/gui.md ("The
+// View row away and keeps its whole keymap. docs/decisions/gui-desktop.md ("The
 // file manager is a commander, and it opens as an Explorer") has why
 // each part is the shape it is.
 //

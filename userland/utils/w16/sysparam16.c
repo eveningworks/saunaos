@@ -2,7 +2,7 @@
 // Windows 3.1 read them from WIN.INI at start and kept them in USER; a
 // program set one for the session, or for good with SPIF_UPDATEINIFILE.
 // w16 keeps them in WIN.INI too, and only there: they are the emulated
-// Windows' settings, never SaunaOS's (docs/decisions/gui.md, Wine's
+// Windows' settings, never SaunaOS's (docs/decisions.md, Wine's
 // shape), and Control Panel is what changes them.
 //
 // THE KEYS AND DEFAULTS ARE 3.1's: a WIN.INI made from WIN.SRC holds a

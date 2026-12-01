@@ -26,7 +26,7 @@
 // and the resampler in uimg.c is 16.16.
 //
 // Chroma is upsampled with libjpeg's triangle filter
-// (docs/decisions/gui.md says why that is about testability as much as
+// (docs/decisions/gui-drawing.md says why that is about testability as much as
 // quality). What is still deliberately absent is IDCT shortcuts beyond
 // the flat-block and DC-only-column ones below.
 #include "media/uimg.h"

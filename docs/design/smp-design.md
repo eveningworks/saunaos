@@ -471,7 +471,7 @@ a stale "which core am I" in `shoot()` made a migrated sender wait for
 itself, and the 1 s timeout wrote a live core off. Fixed with the flag
 restore, decisions on the core taken with interrupts off, no write-off of
 a scheduling core, and a contended lock under a call yielded by a
-preemption to the AP's idle context (`docs/decisions/kernel.md`). Proven
+preemption to the AP's idle context (`docs/decisions.md`). Proven
 by nine loaded TCG suites (three guests at once) that had failed 12 in
 12, and 60 runs of the `thread` KTESTs under load that had broken by run
 16-21.
@@ -479,7 +479,7 @@ by nine loaded TCG suites (three guests at once) that had failed 12 in
 **A kernel fault on an AP panics as the boot core's does** (2026-11-20):
 the same report with `on core N`, no kernel lock taken for it, and every
 other core stopped by an NMI first (`panic_begin()`, `smp_stop_others()`;
-`docs/decisions/kernel.md`). It used to halt that core with `cli; hlt`
+`docs/decisions.md`). It used to halt that core with `cli; hlt`
 and no word, a running process with it. `panic_store_test.py --kind
 ap-gp-fault`, on a scheduling and a parked core.
 
@@ -779,7 +779,7 @@ one that outlasts its core's ticket leaves that lock held with no holder
 **Built 2026-11-21 (later still): the scheduler lock, and an AP's
 scheduling without the kernel lock.** FreeBSD 5's `sched_lock` beside
 Giant, and NT's dispatcher lock, are the shape
-(`docs/decisions/kernel.md`):
+(`docs/decisions.md`):
 
 - **One run-queue lock** (`sched_lock()`, `sched_internal.h`; `sched` in
   `lockstat`), after the kernel lock and never before it, recursive per
@@ -920,7 +920,7 @@ Under 3 x `syscall_bench` on KVM, `lseek` left the kernel lock's holders;
 
 **Built 2026-11-22 (later): a lock-free park, and a pipe's `read` and
 `write` without the kernel lock.** FreeBSD's pipe mutex and its MPSAFE
-`msleep()` are the shape (`docs/decisions/kernel.md`):
+`msleep()` are the shape (`docs/decisions.md`):
 
 - **`read` and `write` are MPSAFE rows**, and a kind of description
   whose ops may run without the lock says so (`FD_OPS_MPSAFE`; a pipe's
@@ -986,7 +986,7 @@ rows and runs:
 
 **Built 2026-11-22 (later still): a ramfs file's `read` and `write`
 without the kernel lock.** Linux's RCU path walk, which hands over to
-ref-walk on any trouble, is the shape (`docs/decisions/kernel.md`):
+ref-walk on any trouble, is the shape (`docs/decisions.md`):
 
 - **Every sleeping lock is TRYLOCKED, and a busy one declines** --
   the description's position lock and the mount's
@@ -1298,7 +1298,7 @@ words): a 64 B tfs3 read cost 1143 ns against ramfs's lock-free 499,
 and four copies reading and writing a tfs3 file held the kernel lock
 94.9% of the time, `read` 1.2 s and `write` 2.0 s of 4 s; on the ASUS
 87.6%, `read` 2.6 s of 4 s. Linux's `IOCB_NOWAIT` is the shape
-(`docs/decisions/kernel.md`):
+(`docs/decisions.md`):
 
 - **`fs_ops.read_range_nowait`**: a disk backend answers from memory or
   returns -1 -- a disk-cache miss (`blkdev_read_cached()`, which touches

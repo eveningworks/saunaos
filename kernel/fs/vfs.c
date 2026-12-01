@@ -903,7 +903,7 @@ static int read_nowait(const char *path, uint64_t offset, void *buf, uint32_t le
 uint32_t fs_read_range(const char *path, uint64_t offset, void *buf, uint32_t len) {
     // FROM MEMORY FIRST, with the lock shared (read_nowait()), as a
     // lock-free read() is: a locked read taking the lock exclusive shuts
-    // those out (docs/decisions/kernel.md). Only a miss takes it exclusive.
+    // those out (docs/decisions.md). Only a miss takes it exclusive.
     // A caller already holding it (an fs_list() callback) fails the shared
     // take and recurses as before. Interrupts are off for all of it, hence
     // the lock-free bound.
@@ -954,7 +954,7 @@ unsigned fs_lockless_at(const char *path) {
 
 // A disk file's lock-free read: the mount's lock SHARED with every other
 // one (mount_read_trylock()), so readers on several cores do not queue on
-// the volume (docs/decisions/kernel.md). The slot rule above holds the
+// the volume (docs/decisions.md). The slot rule above holds the
 // same way: an exclusion clearing it drains the readers first.
 //
 // **INTERRUPTS OFF FROM THE COUNT TO ITS RELEASE**, whoever calls: a reader

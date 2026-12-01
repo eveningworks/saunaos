@@ -23,7 +23,7 @@ one, which keeps root's remoted from holding one person's clipboard into
 the next session. A non-root client opens the page with `SHM_USER` (the
 kernel refuses one that is not its own account's) and root checks that
 init's `/bin/clipboardd` made it, so a name another account took first
-in the restart's gap is refused. `docs/decisions/kernel.md`, "An account's shared memory is
+in the restart's gap is refused. `docs/decisions/kernel-memory.md`, "An account's shared memory is
 a third mode".
 
 **Two things below were wrong about the kernel, and the build fixed

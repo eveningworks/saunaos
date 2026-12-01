@@ -17,7 +17,7 @@
 // image -- it GROWS to fit it (no frame cap: a fixed 512 filled before
 // /lib's read-only pages alone did, and every later page silently went
 // private). Not a general page cache: that needs per-frame refcounts and
-// eviction, docs/decisions/kernel.md.
+// eviction, docs/decisions.md.
 //
 // **A LENT FRAME IS NEVER FREED.** A borrowed mapping holds no reference,
 // so nothing says when the last process stopped using it; a forgotten

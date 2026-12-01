@@ -605,7 +605,7 @@ this the obvious way), not from how much history it accumulated.
   `corners_round()`), so the edge is anti-aliased against the wallpaper
   or the window below rather than a guessed colour. It works because
   the compositor repaints everything under the damage box back to
-  front (`docs/decisions/gui.md`); nothing else knows a corner is
+  front (`docs/decisions.md`); nothing else knows a corner is
   transparent, and nothing needs to. **The radius is the Windows corner
   group's** (`utheme_radius(UTHEME_R_WINDOW)`, 8 px at Small; Square
   makes it 0 and nothing is saved), and **a maximized window is
@@ -1972,7 +1972,7 @@ this the obvious way), not from how much history it accumulated.
   selection, draws its rows (and, separately, its caret), and encodes
   keys; `terminal.c` is tabs, menus, find, the Session panel, the screen
   effect and sizing. A new terminal behaviour goes in the engine, so a
-  second host gets it (VteTerminal's line; `docs/decisions/gui.md`).
+  second host gets it (VteTerminal's line; `docs/decisions.md`).
 - **AN APP'S OPTIONS WINDOW IS `ui/uui_prefs.h`, AND ITS OPTIONS FILE
   IS ONE `base/uprefs.h` TABLE.** A sidebar of pages, "Caption: control"
   rows, Defaults / OK / Cancel, modal, nothing applied until OK. The file
@@ -2787,7 +2787,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   so chrome scales with `font.size`. A new colour is a role, not a fresh
   `ugfx_rgb()`; a control's default size is a metric, not a literal. The
   split (palette vs metrics) is Qt's QPalette vs QStyle -- see
-  `docs/decisions/gui.md`. A dark mode / accent is a `utheme_set()` swap.
+  `docs/decisions.md`. A dark mode / accent is a `utheme_set()` swap.
   **A widget's DEFAULT colour is `UUI_COLOR_UNSET`, resolved against a
   role at draw time -- never a copy of the role's current value.** The
   greys are a ladder; a widget that had copied a rung as a literal fell
@@ -2894,7 +2894,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   under the damage box, never once per region rect. `gui damage verify
   on`'s reference render culls nothing, so a wrong cull is a reported
   miss; `gui compositor --json` counts windows drawn and culled;
-  `tools/tests/gui/occlusion_test.py` is the check (`docs/decisions/gui.md`, "A
+  `tools/tests/gui/occlusion_test.py` is the check (`docs/decisions/gui-compositor.md`, "A
   window is drawn only where it can be seen").
 
 - **A COMPOSITOR DRAW READS THE FRAME'S CLOCK, `wm_frame_ns()`, NEVER
@@ -2909,7 +2909,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   damage. The check: `gui damage verify skew <ms>` (0..100, cleared by
   `verify off`) takes the reference render that much later, so a draw
   on the clock differs on every animated frame (`glass_test.py` runs
-  skewed; `docs/decisions/gui.md`, "Drawing reads one clock per frame").
+  skewed; `docs/decisions/gui-drawing.md`, "Drawing reads one clock per frame").
 
 - **A PRESENT CARRIES ITS DAMAGE, AND UAPP MEASURES IT.** `struct
   win_damage` rides the present's `text` field (`abi/win_proto.h`);
@@ -4058,7 +4058,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   both edges, no repeats, alongside the translated keys; it gets no
   releases for keys held when focus leaves, so `on_focus(0)` releases
   them. `gui key` injects TRANSLATED keys only -- drive a physical-key
-  client through QMP. See `docs/decisions/gui.md`.
+  client through QMP. See `docs/decisions.md`.
 - **A SECONDARY CLICK IS THE CLIENT'S INSIDE ITS CONTENT AREA, AND THE
   WM'S EVERYWHERE ELSE.** A right-click on a window's own pixels is
   delivered as `WIN_EV_MOUSE_DOWN` with button bit `0x2`
@@ -4591,7 +4591,7 @@ handing one back through a pipe that carries 1 KiB a read is absurd.
 
 ## `windows[]` IS ACTIVATION ORDER; WHAT IS ON TOP COMES FROM `wm_stacking()`.
 
-Since Always on Top (`docs/decisions/gui.md`, "Always on Top is a
+Since Always on Top (`docs/decisions/gui-compositor.md`, "Always on Top is a
 stacking layer"), the window table's last toplevel is the FOCUSED window
 but not necessarily the topmost one. **A loop that asks "what is drawn
 over what" or "what is under the pointer" walks `wm_stacking()`**
@@ -4967,7 +4967,7 @@ takes what is left, so a long title clips and the number never does.
 Filling the selected tab with the PAGE's own colour instead -- Windows
 Terminal's and Konsole's merged tab -- was built and rejected: against
 near-white chrome a terminal's black page makes the selected tab a black
-block. See `docs/decisions/gui.md`. Every colour here is the theme's,
+block. See `docs/decisions.md`. Every colour here is the theme's,
 which is what that version could not be, since the page colour had to
 come from the caller.
 
@@ -5234,7 +5234,7 @@ Four things to know:
   stop the walk at an overlay, and resolve the app's request per frame
   -- was written, verified in QEMU, and WITHDRAWN when it crash-looped
   `toywm` on bare metal with no mechanism established (`docs/roadmap/bugs.md`,
-  `docs/decisions/gui.md`, and the roadmap item). Read those before
+  `docs/decisions.md`, and the roadmap item). Read those before
   attempting it again, and delete the per-app gates when it lands.
 - **`uui_dialog_take_code()` RETURNS -1 ON EVERY PRESS**, because
   `on_widget` runs for the press as well as the release and the dialog
@@ -5472,7 +5472,7 @@ being typed into, and the keystroke is a direct `wm_client_send_key()`
 call, so no ring-3 program gains the ability to type into another one --
 the hole X11's XTEST leaves open and `virtual-keyboard-v1` was written
 to close. The cost is that the compositor contains a keyboard; see
-`docs/decisions/gui.md`.
+`docs/decisions.md`.
 
 Four things to know before editing it:
 
@@ -5662,7 +5662,7 @@ window under the pointer (`WIN_REQ_DRAG_FEEDBACK`, uapp sends it), and
 the name comes from the accepting widget's optional `drop_name` op --
 the file view's target folder, the tree's folder row. A new target that
 takes files fills it, or a drop there is accepted with no words under
-the icon (`docs/decisions/gui.md`, "The drag image is the compositor's").
+the icon (`docs/decisions/gui-compositor.md`, "The drag image is the compositor's").
 
 **THE TRAP IS THE PRESS.** A plain press used to clear the marked set
 on the way DOWN, so a drag could never carry more than one file. The
@@ -6276,7 +6276,7 @@ main()'s local.
 
 ## TRANSPARENCY IS GLASS THE COMPOSITOR PAINTS: A SURFACE'S GROUND GOES THROUGH `wm_glass_paint()`, FROSTED GLASS IS PART OF ITS RECT'S DAMAGE, AND A CLIENT ONLY MARKS WHERE ITS GLASS IS
 
-`userland/apps/system/toywm/wm_glass.h` is the model; `docs/decisions/gui.md`
+`userland/apps/system/toywm/wm_glass.h` is the model; `docs/decisions/gui-drawing.md`
 ("Transparency is glass the compositor paints") has why.
 
 - **A glass surface paints its ground with `wm_glass_paint(surface, ...)`,
@@ -6864,5 +6864,5 @@ worker's refresh publishes it**, not on the next call -- so a test that
 writes a setting and acts at once waits for the desktop to report the new
 value (`gui idle`, `gui frameio`'s `refreshes`) before acting. **A red names its calls**: `gui frameio trace on` logs each
 frame phase's count, and dmesg's `iowatch:` lines name every call and
-its path. The decision: `docs/decisions/kernel.md`, "The desktop's frame
+its path. The decision: `docs/decisions/gui-compositor.md`, "The desktop's frame
 is held at zero filesystem calls".

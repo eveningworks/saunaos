@@ -5,7 +5,7 @@
 //
 // MEASURED, NOT DERIVED FROM A SPECIFICATION: 23 colours set in Paintbrush's
 // Edit Colors on the reference VM, every pixel of each swatch matching, 9 of
-// them held out of the fitting (docs/decisions/gui.md has the rule's
+// them held out of the fitting (docs/decisions.md has the rule's
 // derivation). The rule, in 64ths of a pixel block, each channel c' =
 // (c + 1) >> 2:
 //   - every channel at most 32 (128): the dark cube, split by its sorted

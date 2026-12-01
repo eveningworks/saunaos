@@ -1,5 +1,5 @@
 // Transparency: the glass behind the taskbar, Start, menus and windows.
-// wm_glass.h has the model; docs/decisions/gui.md has why it is built
+// wm_glass.h has the model; docs/decisions.md has why it is built
 // this way.
 #include "wm_internal.h"
 #include "wm_prof.h"

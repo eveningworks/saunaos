@@ -1,0 +1,898 @@
+# Decisions: GUI: running Windows 3.x programs (w16)
+
+How w16 maps Win16 windows, fonts, DLLs and drawing onto SaunaOS.
+
+Part of **[docs/decisions.md](../decisions.md)**, which indexes every
+decision in this project and is GENERATED from these files -- run
+`tools/gen/gen_decisions_index.py` after adding an entry here, or
+`tools/checks/check_docs.py` will fail.
+
+Write the reasoning HERE, in full: an entry that cannot be understood
+without opening something else is not finished.
+
+---
+
+## A Win16 dialog is an owned window w16 paints, its controls w16's own
+
+Chosen 2026-10-19 from the "Minesweeper in w16" mockups, over drawing
+it in a toolkit popup as the Application Error box is.
+
+A 3.1 dialog was a top-level window OWNED by the program's: above it,
+the owner frozen while it was up, a click elsewhere doing nothing, no
+taskbar entry. Wine keeps that shape, and so does w16: a dialog is a
+uapp dialog window (`UAPP_WIN_MODAL`, toywm's owned windows) with no
+chrome of toywm's (`UAPP_WIN_NO_DECOR`), and w16 paints the dialog frame
+and the controls itself, as it paints the program's own frame. A popup
+would have been less code, but a press outside it dismisses it -- a
+Cancel 3.1 never did -- and it cannot be moved. The owned window is also
+the first half of the "several top-level windows per uapp process"
+item Notepad and Write need.
+
+THE CONTROLS ARE W16'S, IN C. BUTTON, STATIC and EDIT were USER's own
+window classes on Windows; w16 writes them the same way, on the task
+thread, telling the program's dialog procedure what happened with
+WM_COMMAND. Since 2026-10-19 they are child windows of the window tree
+("A Win16 window tree...", below) that paint themselves into the
+dialog's buffer, and the main thread only copies that buffer and draws
+the frame. 3.1's dialog keyboard (Tab, Enter, Esc, mnemonics) is
+IsDialogMessage's, reading the Shift and Alt each queued key message
+carries.
+
+OPENING A MENU IS A ROUND TRIP. Windows sends WM_INITMENU and
+WM_INITMENUPOPUP before a popup shows, so a program can tick and grey
+its items; the program runs on the task thread, so the main thread asks
+the task (a w16-internal message GetMessage consumes), the task sends
+those, and only then is the popup built from the menu as it now stands.
+Opening it straight away would show last time's ticks.
+
+## A Win16 window tree: every HWND in one table, a child painting into its top-level window
+
+Chosen 2026-10-19 from the "Win16 Notepad" canvas (one window tree,
+over letting only w16's own controls be children), when Notepad -- an
+EDIT filling its main window -- needed a child window at all.
+
+Windows 3.1 had one tree: every window had a parent (or an owner), a
+child had no surface of its own but a rectangle of its top-level's, and
+a WM_PAINT went to a parent before its children so they drew over what
+it erased. Wine keeps that shape with an X or Wayland surface per
+top-level window only. So does w16: the main window, a dialog and every
+child -- a program's class or w16's BUTTON, EDIT, LISTBOX -- are one
+table of `struct w16_wnd` with parents; a top-level window has a
+client buffer, and a child's window DC draws into that buffer at the sum
+of its ancestors' places, clipped to each one's client area. A built-in
+class is a C window procedure in the class table, called by
+SendMessage exactly where a program's far pointer would be, so a
+program cannot tell a w16 control from its own.
+
+ALL CLIENT PAINTING MOVED TO THE TASK THREAD, controls included. Before,
+the main thread drew a dialog's controls from state the task kept; now
+it only copies buffers and draws frames. The reason is the next
+paragraph: an EDIT's text lives in the program's memory, which the task
+may move (LocalReAlloc) while the main thread draws, and the main
+thread must never read it.
+
+AN EDIT KEEPS ITS TEXT IN THE PROGRAM'S LOCAL HEAP, as Windows' did.
+Notepad asks for it with EM_GETHANDLE, reads a whole file straight into
+the block, and hands it back with EM_SETHANDLE; a copy in w16's memory
+would not see a byte of that. So the local heap grew two things it
+lacked: it GROWS (it sits after the stack, and the segment's limit
+rises toward 64 KiB -- Notepad's NE header asks for a 2 KiB heap and
+counts on that), and a MOVEABLE handle is a real one, a four-byte entry
+the block's offset lives in, so a handle survives its block moving.
+
+A PROGRAM SEES DRIVE C: AND DRIVE Z:, Wine's shape: C: is the Win16
+folder (its WINDOWS holds the INI files), Z: is the whole SaunaOS tree.
+The sandbox follows: the tree read-only, `/home` and drive C:
+writable. Letting a Windows program change system files would buy
+nothing a user asks for and is exactly what a hostile one would want;
+Wine gives Z: full access because it has no sandbox to keep. A DOS
+handle opened for reading and writing is TWO SaunaOS descriptors with a
+position w16 keeps, because a SaunaOS descriptor reads or writes, never
+both (`fcntl.h`).
+
+## Win16's fonts and pictures come from the user's own Windows files, else SaunaOS's own
+
+Chosen 2026-10-20, from the "Win16 real fonts option" canvas (A + B,
+every .FON), after a pixel comparison with a real Windows for Workgroups
+3.11 showed text and COMMDLG's folder pictures as the last differences.
+
+Windows 3.x drew in bitmap fonts -- VGASYS.FON's System, VGAFIX.FON's
+Fixedsys, SSERIFE.FON's MS Sans Serif -- and its Open dialog's folders
+and drives came from a bitmap in COMMDLG.DLL. Wine does what this does:
+it uses a Windows folder's own fonts when they are there (through
+FreeType, whose `winfnt` driver reads .FON) and draws its own otherwise.
+
+**No Microsoft font or picture is in SaunaOS, not even as code that
+reproduces it.** A pixel-for-pixel copy is still a copy of the artwork,
+however it is stored or generated. So w16 reads the user's own files
+from drive C:'s `WINDOWS\SYSTEM` at run time -- `.FON` through
+`lib/winfnt` (checked against FreeType by `tools/hostchecks/winfnt_hostcheck.py`),
+COMMDLG.DLL's bitmap 576 through w16's own NE parser -- inside its
+sandbox, since both are input from outside. Without them it draws
+saunaos's own: Liberation and DejaVu at 3.11's cells (16, 13, 15) and
+units (8x16, 7x13), and folders in the same manner (a yellow dither, a
+grey foot, a black edge) but of its own shapes. The comparison
+measurements behind every other pixel are facts about how 3.11 laid
+things out -- sizes, places, rules -- which w16 follows; they are not
+artwork.
+
+Each missing font falls back on its own: a drive C: with only
+VGASYS.FON still gets the real System font. The `fonts` setting (global
+and per program) chooses stand-ins outright.
+
+## The launcher is Retro Launcher: no "Windows" in an app's own name
+
+Chosen 2026-10-20, renaming "Win16 Programs" (7f9a32bb). Its source sat
+in `userland/win16/` beside w16's `userland/utils/w16/`, one letter apart and
+saying neither what they were. The maintainer's first pick was "Windows
+3.x Programs"; it changed after this:
+
+**"Windows" is Microsoft's trademark, and a product NAMED with it is what
+Microsoft has acted on** -- it sued Lindows, which became Linspire. Using
+the word to DESCRIBE what something runs is ordinary (Wine's own pages
+do), so the rule here is: no "Windows" in an app's title, binary, app id
+or source folder; "Windows 3.x" in descriptive text only (the Start
+menu's Comment=, the run card's "a Windows 3.x program"). "Win16" stays
+the API's name in docs and code, as WOW was never used (w16-design.md).
+The emulator keeps its name, `w16`, and its settings files keep theirs
+(`~/.config/win16.conf`), so the rename moved no setting.
+
+## A Win16 window shows its last complete frame, as a Wayland surface shows its last commit
+
+Chosen 2026-10-20, after resizing Solitaire flashed its cards and showed
+the deck under them. w16 has two threads: the program's paints into a
+top-level window's buffer, and the main thread composes that buffer into
+the toywm window whenever toywm asks for a frame -- every frame of a
+resize drag. It read the buffer halfway through a repaint: the felt
+erased, a pile's lower cards drawn, the top ones still to come (4 of 12
+mid-drag frames in a probe).
+
+The obvious fixes are a lock held over the whole repaint (the main thread
+then stalls behind the emulated CPU, and a program that paints outside
+WM_PAINT never releases it at a good moment) or double-buffering by
+swapping at the end of WM_PAINT (Win16 programs draw through GetDC at any
+time, so there is no "end of the paint"). Wayland's answer is the one
+that fits: a surface's content changes only on `wl_surface.commit`, which
+the client sends when the frame is whole. w16's commit point is where a
+Windows program is idle by definition -- it asks for its next message
+with no WM_PAINT owed (`w16_gdi_flush()`) -- and then each top-level's
+buffer is copied to the frame the main thread draws. A program that is
+never idle (a busy queue) commits between messages, at most every 30 ms,
+still never while a paint is owed. Measured after: 0 of 12.
+
+## A Win16 program's own DLL is bound by w16's loader, its exports' prologues patched
+
+Chosen 2026-10-20 for Hearts and CARDS.DLL. A DLL could have been
+answered in C, as Windows' own modules are; but a program's DLL is the
+program's code (Hearts' card drawing), so it is loaded as Windows loaded
+one: its segments get selectors, its relocations bind through the same
+code as the program's (Windows' modules to one thunk selector each, a
+by-name import through w16_names), its LibEntry runs, its local heap is
+its own -- a KERNEL local-heap call works on the heap in DS's segment,
+swapped in for the call -- and every exported entry flagged for shared
+data has its `push ds; pop ax` (or `mov ax, ds`) rewritten to `mov ax,
+DGROUP`, which is what Windows' and Wine's loaders do so that a call from
+the program arrives with the DLL's data segment rather than the caller's.
+A DLL is loaded once and kept until the program ends: FreeLibrary counts,
+nothing unloads, because no program w16 runs depends on a library going
+away and an unload would have to prove no far pointer into it survives.
+
+## Windows' own DLLs are w16's code; a program's redistributables run as shipped
+
+Chosen by the maintainer 2026-11-15, while WinTune 2.0 (a Visual Basic 3
+program) was being brought up. Wine draws the same line: the DLLs that
+ship WITH Windows (KERNEL, USER, GDI, COMMDLG, SHELL, MMSYSTEM, TOOLHELP,
+VER...) are its own builtin reimplementations, and third-party
+redistributables -- VB runtimes, MFC and VC runtimes, VBX and OCX
+controls -- run as the vendor's native DLL, installed beside the program
+or by `winetricks`. w16 follows it: a module a Windows 3.11 installation
+provides is answered in C; a DLL a program brings is loaded as it is
+(the entry above).
+
+The case against writing our own VBRUN300.DLL is its size, not its
+interface: it exports three entry points (WEP, VARPTR, THUNRTMAIN) yet
+holds the whole VB3 runtime -- ~390 KB of p-code interpreter and forms
+engine in an undocumented format -- while running Microsoft's costs only
+the calls it imports (300, most already answered). Neither is shipped in
+SaunaOS or fetched by it: a program carries its runtime, as WinTune does,
+and one that assumes it is installed is to ASK for the file (roadmap).
+
+## Win16 calls are documented in their handler's comment
+
+Retro Launcher's calls window lists every Windows call a program imports,
+and the maintainer asked for each to say -- at length, on demand -- what
+it does and how w16 answers it: an **About** on a call that works, a
+**Why?** on a stand-in. That is 285 calls today, and one more with almost
+every program w16 learns to run.
+
+**The text lives in the C file, as a fixed comment block above each
+handler, and the pages are generated from it.** `// Name(args) -> type`,
+`// Windows: ...`, `// w16: ...`, and for a stand-in `Why:`, `Notice:`,
+`Whole:`; `tools/gen/gen_w16_calls.py` turns them into
+`/usr/share/doc/windows/calls.md` and `stand-ins.md` at seed time, and the
+build fails on a call without its block. Wine does exactly this: each
+exported function carries a comment block in a set shape and Wine's API
+reference is generated from it (`tools/c2man.pl`). The reason is the one
+CLAUDE.md gives for preferring facts that cannot go stale: a description
+beside the code it describes is read whenever the code is, and changed in
+the same diff; a page elsewhere is changed when someone remembers.
+
+**The calls w16 does NOT answer were added 2026-10-23, in the same
+shape, in `userland/utils/w16/missing16.c`** -- a C file with no code, beside
+the handlers, so implementing a call moves its block a few lines rather
+than across formats (the generator refuses a block left behind for a
+call an API table now answers). Rather than all of the roughly 1,680
+missing exports Wine's spec names, the blocks cover the 431 that Windows
+3.11's own 225 programs and DLLs import, measured over them; any other
+missing call gets a card made of what w16 knows (its kind, or that an
+export with no name is a DLL's own), so the What? cell never opens on
+nothing. Many of the 431 are Windows' internals -- USER's calls into
+KERNEL, a driver's into GDI -- which a program never makes; saying so is
+the explanation.
+
+**Why not the obvious hand-written page.** The stand-ins page shipped
+first as hand-written Markdown (9410a0a8) -- 18 sections, fine at that
+size. At 285, a page apart from the code is a second copy of every
+handler's behaviour, and nothing but care keeps them equal; checking that
+each call HAS a section (as check_docs did) says nothing about whether
+the section is still true. The stand-ins moved into the C files in the
+same change, so there is one source.
+
+**Why not a field in the API table** (`{ 121, api_SetWindowsHook, "..." }`):
+the strings would ship inside `/bin/w16` for every run of every program,
+and a table row of prose is unreadable as code. A comment costs the binary
+nothing.
+
+**This is a deliberate exception to "a comment's length tracks how
+surprising the code is"** (CLAUDE.md). A two-line block on a handler as
+plain as `lstrlen` says nothing a programmer needs -- but it is not
+written for the programmer: it is the user-facing documentation, kept in
+the one place it cannot drift from. A trap the code needs still goes
+above the signature as an ordinary comment, which the generator does not
+show.
+
+**The words are our own.** `Windows:` describes what Windows 3.1 did in
+saunaos's own words, never Microsoft's documentation's text, and `w16:`
+is read from the handler, not from what it was meant to do: several
+blocks written for this change found behaviour the old one-line comments
+did not say (GlobalAlloc refuses a block over 64 KB; InvalidateRect marks
+the whole window; dashed pens draw solid; GetKeyState knows only Shift,
+Ctrl and Alt).
+
+## A Win16 TrueType face is the user's own .TTF, else a metric twin, laid out by its device tables
+
+Chosen 2026-10-20 from the "Write: TrueType in w16" canvas, built from
+screenshots of Write running: T2 over T1 (Liberation always) and over
+3.11's bitmap faces at the nearest size (what w16 did before).
+
+A Write document names its faces -- Arial, Times New Roman, Courier
+New -- and was laid out in them, so a substitute must have the SAME
+ADVANCES or every line breaks somewhere else. Wine and every Linux
+desktop answer with the metric twins (Liberation Sans and Serif, made
+for exactly this; DejaVu Sans Mono for Courier New's fixed pitch), and
+w16 does too when drive C: has no fonts. When it has them, the `fonts`
+setting that already takes 3.11's .FON files from C: takes its .TTF files
+as well: the outlines are Microsoft's, so the text is the program's own
+type, drawn by SaunaOS's ttf.c (3.11's hinter is not reproduced; stems are
+softer than the real one's).
+
+**Advances come from the font's DEVICE tables, not its outlines.**
+GDI laid out TrueType text by the hinted widths the font stores per size
+(hdmx) and a cell per size (VDMX), and never kerned. Scaling the design
+advances instead -- what a modern text stack does -- can miss a glyph's
+hinted width by a pixel, and the misses add up along a line until a word
+wraps differently; with hdmx and VDMX w16's lines matched real 3.11's to
+the pixel on the reference VM. A font without the tables falls back to
+scaled advances.
+
+**Why not the bitmap faces, as before.** 3.11's .FON files stop at a few
+sizes and have no Arial; Write offers a TrueType face at any size, so a
+bitmap stand-in turned a document's layout into a guess.
+
+## A Win16 OLE object is kept as its bytes and drawn from its picture, never served
+
+Chosen 2026-10-20 for Write: "Objects drawn, not editable", over running
+the object's server (Paintbrush, Sound Recorder) as a second Win16
+program.
+
+OLE 1.0 is two programs talking over DDE: the container keeps the
+object's bytes and a picture of it, and to edit it starts the server
+named in the registration database and hands it the native data. w16
+does the container's half only. OLECLI reads the object from the
+program's stream in [MS-OLEDS] 2.2's persistent format and KEEPS EVERY
+BYTE IT READ, so saving writes the object back unchanged -- a document
+opened in w16 and saved goes back into real 3.11 whole, which was
+checked byte for byte. It draws from the presentation the object carries
+(a metafile, a DIB, a device bitmap), or for Paintbrush, which stores
+none, from the BMP that is its native data.
+
+**Why no server.** Editing needs DDE between two w16 tasks, SHELL's
+registration database filled from the user's own REG.DAT, and the
+server programs themselves -- Paintbrush and Sound Recorder are the
+user's copies, untested in w16. That is a stage of its own; drawing is
+what makes a document READABLE, and it costs none of that. The
+registration database answers as empty, so Insert Object lists nothing
+rather than offering a server that cannot start. A picture pasted from
+saunaos arrives as a static object, which needs no server in Windows
+either.
+
+**Why one shared metafile decoder.** A metafile is how OLE objects and
+the clipboard carry pictures, and a hostile document can hold any
+bytes; `userland/libs/media/uwmf.c` parses records (bounds-checked, fuzzed by
+`uwmf_hostcheck.py`), and w16's PlayMetaFile replays them through its
+own GDI calls, so one parser serves anything else that ever reads a
+.WMF.
+
+## A Win16 program's x87 is the host's own, an instruction at a time
+
+Chosen 2026-10-20 for Calculator ("Host FPU per op", over a softfloat
+and over C doubles). A Windows 3.1 program does its floating point in
+x87 instructions -- real ones in the file, with OSFIXUP relocations
+Windows used only to turn them into emulator interrupts when there was
+no coprocessor -- so w16's CPU needs an 80-bit x87 with a 387's rounding,
+transcendentals and exception responses.
+
+**What others do.** Windows 3.1 ran the instructions on the machine's
+FPU, or emulated them in WIN87EM. Wine ignores the fixups and lets the
+real FPU run them. DOSBox's x86 build runs each guest FPU instruction on
+the host's x87 (its `FPU_X86` core); its portable core uses `double`.
+QEMU and Bochs carry a softfloat floatx80.
+
+**w16 copies DOSBox's x86 shape.** The program's state is an FNSAVE
+image; each instruction is FRSTOR, the one instruction from a stub
+(`ESC [rax]` on a host buffer for a memory operand), FNSAVE
+(`cpu16_x87.c`). SaunaOS and its development host are both x86-64, so the
+host's x87 is always there, and being a real one is the whole point: the
+results are a 387's to the last bit, which `cpu16_hostcheck.py` holds to
+the CPU it runs on. A softfloat is thousands of lines whose FPTAN, FYL2X
+and F2XM1 would each need their own approximation to match; `double`
+loses the 80-bit format the programs store and print from.
+
+**The host never traps, and that is load-bearing.** An x87 exception
+traps at the NEXT waiting instruction, and FNSAVE does not wait, so the
+instruction runs with the program's real masks and the hardware itself
+gives every unmasked response a 387 gave (no result for a zero divide, a
+biased one for an overflow into a register). A state with an unmasked
+flag set is never loaded before a waiting instruction (that does trap,
+measured): cpu16 raises INT 75h first -- IRQ 13, where a PC's
+coprocessor reported -- and w16's INT 75h is 3.11's WIN87EM, far-calling
+the handler the C runtime gave `_fpMath` with AL saying which exception,
+then running the instruction again.
+
+**The cost** is an FRSTOR/FNSAVE pair around every FPU instruction, and
+that w16's x87 is only as good as the host's: under QEMU's TCG it has no stack fault
+(`docs/guides/testing.md`, "What the emulator does and does not model").
+
+## A Win16 program's memory is one linear arena, and a 32-bit selector reaches only it
+
+Chosen 2026-11-14 for Lighthouse, a Watcom Win386 program. Until then a
+w16 selector was a host pointer and a limit: no selector had a LINEAR
+address, so DPMI could not hand out memory by address and a Win386
+supervisor -- which turns a 16:16 pointer into a flat one by subtracting
+selector bases, and sets a data selector's limit to 4 GiB -- had nothing
+to compute with.
+
+**What others do.** Windows 3.1 in enhanced mode gave every selector a
+32-bit linear base in one address space, and a flat selector reached all
+of it. Wine runs 16-bit code natively in LDT entries over its own process
+memory and answers INT 31h itself (krnl386's `int31.c`). otvdm emulates
+the CPU, with the guest's memory in the host's address space.
+
+**w16 keeps one reserved arena** (`lin16.c`) and allocates every byte a
+selector can reach from it -- NE segments, the global heap, the PSP,
+DPMI's blocks -- so a selector's linear base is `0x80000000` plus its
+offset in the arena. A descriptor whose base was SET as an address
+(DPMI 0007h, SetSelectorBase) reaches the arena modulo 2^32, as a 386's
+segment wrapped, and every access is bounded to the arena: a 4 GiB flat
+selector still cannot reach w16's own memory, which is the sandbox's
+point (`cpu16.h`, "THE PROGRAM IS UNTRUSTED"). The arena is an anonymous
+mapping that is reserved, not committed, and NEVER MOVES -- a host
+pointer into it stays good -- so its size is fixed (it logs when full).
+
+**Rejected.** A software page table (linear -> host per 64 KiB) would let
+memory live anywhere, at a lookup on every access the interpreter makes.
+Native LDT segments are route W2, rejected in `docs/design/w16-design.md` for
+the kernel surface. Host addresses as linear ones (the whole heap below
+4 GiB) would let a flat selector read w16's own data.
+
+## A Win16 popup the size of the screen goes fullscreen, centred on black at the program's scale
+
+A Windows 3.x program sees a 640 x 480 screen (GetSystemMetrics), and a
+top-level `WS_POPUP` that size at 0, 0 is how it says "cover the
+screen": Paintbrush's View Picture is one. SaunaOS's screen is bigger, so
+there was a choice (the "w16 Paintbrush View Picture" canvas, 2026-10-22,
+picked by the maintainer): the 640 x 480 at the program's scale, centred,
+black round it (V1); scaled up to fill the screen's height (V2); or a
+borderless window over the desktop at the program's place (V3).
+
+**What others do.** DOSBox in fullscreen keeps the guest's 4:3 screen
+whole with black bars round it, as a game's 4:3 mode shows on a 16:9
+panel; Wine reports the host's own screen size to GetSystemMetrics, so a
+program's screen-sized popup there is the host's size, which a Win16
+program never planned for.
+
+**SaunaOS takes V1.** Every other w16 window is drawn at the program's
+scale, so the picture is the size it was in Paintbrush's own window and
+pixel-exact; V2's fractional step blurs a pixel-art picture through the
+smoothing; V3 is not what 3.1 showed. The popup is a toywm window of its
+own on the dialogs' machinery (`w16_popup_new`), asked for fullscreen
+with `uapp_window_set_fullscreen()`, and opens resizable (toywm then made
+only such a one fullscreen). Any other second top-level window is
+an ordinary toywm window, framed as its style says -- since 2026-11-03 one
+that is no dialog is framed as the main window is, menu bar and caption
+buttons included (`w16_popup_framed()`, docs/design/w16-design.md).
+
+## A Win16 main window that covers the screen goes fullscreen, fitted to the screen at 4:3
+
+Asked for 2026-11-14 for Lighthouse ("fullscreen but correct aspect
+ratio"). A Sierra game or setup makes its MAIN window a captionless
+`WS_POPUP` shown `SW_SHOWMAXIMIZED` -- on 3.1 the whole 640 x 480 screen.
+Under w16 that was a 640 x 480 box in a corner of a 1920 x 1080 desktop.
+
+**What others do.** DOSBox scales a full-screen game to the display
+keeping 4:3 (`aspect=true`), black at the sides. Wine runs a maximized
+popup as a window the size of its virtual desktop, unscaled. KWin and
+Mutter centre a fixed-size client that asks to be fullscreen on black.
+
+**SaunaOS fits it, which View Picture's popup deliberately does not**
+(the entry above, V1). There the picture is the user's own pixel art,
+and its pixel-exact size was the point; here it is the program's whole
+world, and filling the screen is the point. So: the largest QUARTER step
+that keeps 4:3 (2.25x on a 1080-line panel, 1.5x on 720), centred on
+black, through the program's scaling method (Sharp by default, which
+blurs only the seams). The program's scale BECOMES that step while no
+dialog has a window of its own, so its dialogs open over the picture at
+the picture's scale, placed from its origin (Sierra's Setup); it is put
+back on leaving. Two smaller changes made it possible: w16 maximizes a
+main window toywm cannot size itself, through WM_GETMINMAXINFO as 3.1's
+USER did, and toywm and uapp honour a client's OWN fullscreen request
+whatever its flags -- the window menu's toggle stays for resizable
+windows. Integer steps only (2x, with wider bars) were not taken: the
+user asked for the screen filled.
+
+## Windows 3.11's 16-colour dither, measured rather than looked up
+
+At 16 colours (a program's `colors=16`), 3.11's VGA driver drew a brush
+of any colour it had not got as an 8x8 pattern of the colours it had.
+w16 reproduces it in `userland/utils/w16/dither16.c`, and the rule there was
+FITTED TO MEASUREMENTS, not taken from a document: no description of
+the 3.x VGA driver's dither was consulted, so the reference VM is the
+only authority it has.
+
+**How it was measured.** Paintbrush's Edit Colors shows the brush it
+would paint as a swatch; the reference VM, which runs 3.11 at 16
+colours, was driven through it by keyboard (each channel set on its
+scroll bar: Home, then Right that many times) and each swatch read as
+a pattern by screen x % 8 and y % 8. 14 colours fixed the rule; 9 more,
+picked afterwards and not used in the fitting (light-grey neighbours,
+near-primaries, a dark blue-violet), matched it on every pixel; and
+Paintbrush's whole 28-colour palette, drawn by w16 at 16 colours, is
+pixel-identical to the reference's.
+
+**The rule** (`dither16.c`'s top comment has it exactly). In 64ths,
+each channel as `(c + 1) >> 2`. A colour with no channel above 128 is
+split by its sorted channels between black, a dark primary, a dark
+secondary and dark grey -- the tetrahedral split of the dark cube. Any
+other colour is split in the whole cube between black, a primary, a
+secondary and white, and then black is paired off: with white into dark
+grey first, then with the secondary, then with the primary, each pair
+becoming that colour at half intensity. The counts fill the standard
+8x8 Bayer matrix in the order of the colours' VGA palette indices, the
+matrix laid on the SCREEN at an offset of (5, 7); light grey appears
+only for (192, 192, 192) itself.
+
+**What it does not cover.** Pens and text take the nearest of the 16 by
+RGB distance -- an assumption, not a measurement -- and a DIB's colours
+are not mapped yet; both are on the roadmap ("16 colours' pens, text and
+DIBs measured").
+
+## Windows 3.x is installed by SaunaOS's own Setup, from Microsoft's SETUP.INF
+
+Chosen 2026-10-24 from the "Install Windows 3.x in w16" canvas (the A step
+dialog, folders AND floppy images, Retro Launcher plus `w16 --install`),
+before Control Panel: Control Panel looks for its applets in
+`C:\WINDOWS\SYSTEM`, and a tree copied by hand had them in `WINDOWS`.
+
+MICROSOFT'S SETUP CANNOT RUN HERE. 3.11's `SETUP.EXE` is a DOS program
+that installs the DOS half and then starts Windows to run `WINSETUP.EXE`
+inside it; w16 runs Windows programs, not DOS, and has no Windows to
+start. DOSBox runs the real thing because it emulates the PC underneath.
+Wine is the model instead: `wineboot` builds the fake `C:\windows`
+itself, and winetricks installs Microsoft's components by unpacking
+their original media and placing each file where Windows would -- so
+saunaos reads Microsoft's own instructions, `SETUP.INF`, and does what
+they say (`userland/libs/base/uwinsetup.c`).
+
+WHAT IS COPIED IS MEASURED, NOT INFERRED. An INF lists every option for
+every machine; which ones Express Setup picks is decided by what it
+detected. The rules here -- the DOS lists, the `#section, 0:system`
+references, the accessories, VGA's driver and fonts and grabber, the
+PS/2 mouse, the code page's and language's files, KBDUS.DLL never --
+were written against Express Setup's own `C:\WINDOWS` on the reference
+VM, until the plan matched it file for file (256 of 256 copied files, in
+the same folder, every byte as libmspack expands it). What Setup MADE
+rather than copied -- WIN.COM, REG.DAT, the swap file, the .PIFs -- is not
+made: w16 needs none of it. The Program Manager groups were not either
+until Program Manager ran (2026-11-03); they are written now as Setup's
+DDE made them (`userland/utils/w16/grp16.c`), the launcher's folder list a
+group per folder beside them (`C:\WINDOWS` joins it as Windows).
+
+THE DISKS ARE CONTAINERS, NOT NUMBERS. A file is found by its name in
+any folder or image given, so a flat folder, a folder per disk, the
+floppy images or a mix all install alike; the INF's disk number is only
+what a message names. The disks are untrusted: they are read by `w16`
+(pledged, writing only drive C:), never by the dialog, which reads
+`w16 --install`'s lines. The INI files are kept when drive C: has them,
+as Setup's upgrade did; `--replace-ini` makes them afresh.
+
+## A Win16 program starts another through the compositor, as a w16 of its own
+
+Chosen 2026-11-03 when Program Manager ran under w16 and its items had to
+start programs ("New w16 process" over one w16 holding several tasks, and
+"toywm portal" over giving w16 `proc` or a broker of its own).
+
+Windows 3.1 ran every program in one address space with one USER:
+WinExec loaded the module into the same system and the new task shared
+the window tree, the atom table and DDE with the old. Windows NT offered
+the other shape too: a 16-bit program in a "separate memory space", an
+NTVDM of its own. Wine and otvdm keep 3.1's. w16 is built as NT's
+second shape from the start -- one program, one process, one window
+tree (`docs/design/w16-design.md`) -- so WinExec, ShellExecute and Program
+Manager's items start a SECOND w16. What that costs is what crosses
+between programs in 3.1: FindWindow of another's window, DDE, a program
+started hidden as an agent for others (Hearts' NETDDE.EXE is not started:
+nothing could reach it). One w16 holding many tasks would keep all of
+that, at the price of the task model, the single queue and the sandbox
+being per program; that is a larger change than Program Manager needs.
+
+THE NEW w16 IS NOT SPAWNED BY THE OLD ONE. w16 parses hostile files, so
+it pledges without `proc` and locks its unveil list; a child would
+inherit that list and could not unveil its own sound ring
+(`shm:snd.<pid>`) or another program's drive C:, so it would refuse to
+run. Three ways out were weighed. `proc` and an `x` unveil of /bin/w16
+with the kernel letting a child unveil on top of an inherited list:
+smallest, but `proc` is also signals to every other process, and the
+sandbox would have a hole shaped like a feature. A broker process forked
+before the sandbox, Chromium's shape: one more process per w16 for a
+call most programs never make. A request to the compositor, which may
+spawn -- the shape of Flatpak's xdg-desktop-portal: WIN_REQ_LAUNCH, an
+argument vector in pieces, answered with the pid. Its policy is an
+allow-list of one both ways, in `userland/apps/system/toywm/wm_launch.c`: only a client
+the kernel says is /bin/w16 may ask (QUERY_PROCPATH, never what the
+client says -- a sandboxed parser of hostile input could otherwise
+start programs and learn which paths exist), and only
+`/bin/w16 -- <an existing regular file>` is started (`--` so no option,
+`--trace` least of all, can be smuggled in). The main thread of w16
+asks (`uapp_launch()`), the task waits for the answer, which carries
+its launch's number so a late one cannot answer the next.
+
+## Win16 video plays through w16's own MCI, over SaunaOS's video library
+
+Chosen 2026-11-05, for DK's encyclopaedias, whose 42 videos (Indeo 3.2 in
+AVI, 15 fps) are opened through MMSYSTEM's Media Control Interface. On
+Windows 3.1, MMSYSTEM loaded a driver per device type from SYSTEM.INI's
+[mci] -- MCIAVI.DRV for AVIVideo -- and MCIAVI decoded through Video for
+Windows' MSVIDEO.DLL and an installable codec (IR32.DLL for Indeo 3).
+DK ships all of them. Running them under w16 was the faithful option:
+installable drivers, MSVIDEO's codec interface, and a driver task beside
+the program -- which w16 does not have (one program per w16) -- and it
+would play only for programs that bring Video for Windows.
+
+Wine's answer was taken instead: winmm answers MCI itself with built-in
+drivers (mciavi, mciwave). w16's `mci16.c` answers mciSendCommand and
+mciSendString with an AVIVideo device over `media/uvid_play.h` -- the
+picture from SaunaOS's own decoders, the sound on usnd's streaming voice
+and the clock the pictures follow -- drawn on the task thread into the
+window MCI_WINDOW names (DK's) or the device's own (a host class, as
+MCIAVI's AVIWnd). MCIAVI's conventions are kept because programs depend
+on them: the time format starts as frames, MCI_PUT's rectangle is an
+origin and an extent, and a stopped seek shows the frame it moved to.
+
+**A video frame is committed at once**, an exception to "a Win16 window
+shows its last complete frame": DK polls MCI_STATUS in a loop of its own
+and is never idle, so its pictures would never be seen. The commit is
+skipped while the program is inside a paint, which keeps the rule's
+point -- no half-drawn repaint on screen.
+
+**The pictures are SaunaOS's own decoders'**, so the Video Player plays the
+same files: Indeo 3 is the decision "Indeo Video 3: our decoder from the
+format, FFmpeg's tables, 4:1:0 kept".
+
+## A Win16 program's drawing on the screen lies over its own popups in an overlay
+
+Chosen 2026-11-08 for the Windows Tutorial, whose Windows Basics lesson
+draws its sizing exercise's tip and flashing outline with `GetDC(0)`
+over its own Write window. Windows 3.1 had one framebuffer: a screen DC
+drew over every window, and the drawing stayed until the window under
+it repainted. Under w16 each popup is a toywm window of its own over the
+main window's buffer, and the screen DC was the main window's DC, so the
+drawing went under the popup and nobody saw it.
+
+**What others do.** X11 under a compositor broke the same way: drawing
+on the root with `IncludeInferiors` no longer shows over redirected
+windows, and the Composite extension's overlay window, a surface over
+every window, is the fix. Wayland gives a client no way to draw on the
+screen at all. Wine draws the screen DC onto the host's root, which shows
+over its windows only where the host does not composite.
+
+**SaunaOS takes the overlay's shape, per popup** (option 1 of three
+offered; the maintainer picked it). A screen-DC call that reaches a popup
+is drawn on the main window's buffer with each popup laid on as the
+screen shows it, so a ROP or a read sees the screen; what it changed on a
+popup goes into that popup's overlay, and the main window's own pixels
+are put back. A pixel drawn back to the popup's own value clears it,
+which is how a program's save-under or a second XOR takes its drawing
+away. The overlay is cleared where the window's background is erased (BeginPaint's erase over the update region); a program that swallows its erase keeps it, as 3.1's screen did. A move, a
+size or a hide drops it. Writing into the popups' client buffers instead
+was smaller but loses anything drawn on a frame or a caption, which the
+Tutorial's tips cross; one overlay for the whole screen would need
+toywm to show one program's surface over another's windows, which a
+ring-3 client cannot ask for, and would cover other programs' windows
+as well.
+
+**Not modelled:** 3.1 copied a moved window's screen bits along with it;
+here the overlay is dropped and the program draws again. A frame
+repainted on activation does not clear what lies on it.
+
+## A Win16 program hears Alt as 3.1's system keys, and its menus open from DefWindowProc
+
+Chosen 2026-11-15 for the Windows Tutorial, whose Windows Basics lesson
+opens Write's File menu by playing Alt and Down arrows through a
+`WH_JOURNALPLAYBACK` hook into Write -- a second top-level window of the
+Tutorial's own. Until then w16's main thread caught Alt+letter, Alt+Space,
+Alt+- and F10 itself and opened the menu, so the program never heard
+those keys; a journal's keys went straight to the program as
+WM_KEYDOWN, never past the menus; Alt alone did nothing; and a second
+window's bar had no keyboard at all.
+
+**What others do.** Windows 3.1 sends a key pressed with Alt held (and
+F10, and Alt itself) as WM_SYSKEYDOWN, its character as WM_SYSCHAR, and
+DefWindowProc turns Alt+character into `WM_SYSCOMMAND SC_KEYMENU` with
+it, and Alt or F10 pressed and released with nothing between into
+`SC_KEYMENU 0`; the menu loop then runs on the program's own task,
+reading the queue -- which is where a journal's played keys land. A
+letter no title has is asked of the window as WM_MENUCHAR, which is how
+an MDI frame's Alt+- opens the active document's control menu. Wine's
+user32 is the same, DefWindowProc and all (its `iMenuSysKey`, and a held
+Alt's repeat cancelling it).
+
+**SaunaOS follows 3.1's path, but keeps the menus on w16's main thread**
+(the maintainer's pick, over handing played keys to the main thread as
+typed ones, and over moving the menu loop onto the task). Keys reach the
+program as WM_SYSKEY*/WM_SYSCHAR (input16.c); DefWindowProc makes
+SC_KEYMENU, matches a letter against the bar and asks WM_MENUCHAR
+(user16.c); the main thread lights or drops the bar of the window it was
+asked for (barmode16.c, ONE bar for the main window and every framed
+popup). While the menus have the keyboard, `menu_keys` tells the task to
+hand a played key to the main thread rather than the program; the task
+sets it itself as it asks for SC_KEYMENU, so the next played key cannot
+overtake the ask. A program that takes WM_SYSKEYDOWN first, an
+accelerator naming Alt, a dialog's Alt+mnemonic (IsDialogMessage on
+WM_SYSCHAR) and a combo box's Alt+Down all behave as on 3.1.
+
+**Alt alone is a physical key.** toywm sends no key event for a
+modifier by itself, so w16 hears it from `WIN_EV_KEY_PHYS`. toywm also
+takes some Alt combinations (Alt+F4, Alt+Tab) before w16 sees the key,
+but their physical presses still arrive; when one came between, w16
+sends a held Alt's repeat before the release, which tells DefWindowProc
+that Alt was not pressed alone, as the keyboard's own repeat would.
+
+**3.1's menu loop as the program saw it.** Three things a program could
+observe of that loop are kept although the loop is w16's main thread's:
+a journal's next event is asked for TWICE while the menus have the
+keyboard (its peek, then its removal; the Tutorial's hook moves on at
+every ask and turns its page only so -- modelled from that hook, roadmap
+"count 3.1's HC_GETNEXT asks per event on real 3.11"); an open menu is
+on the screen a program reads back (screen_copy() lays it on); and the
+title SC_KEYMENU lights is drawn lit at once (`menu_lit`, set by the
+task) -- the Tutorial photographs Write straight after.
+
+**Moving the menu loop onto the task** -- WM_MENUSELECT, WM_ENTERIDLE,
+MSGF_MENU filter hooks, a played CLICK on a menu -- is its own round:
+menu16/menubar16's two threads would become one.
+
+## A Win386 program's 32-bit code is translated in w16 -- not run natively in an LDT segment
+
+Picked 2026-11-15 (`docs/design/w16-jit-design.md`). Lighthouse, a Win386
+program, ran ~21 MIPS in the interpreter on the ASUS and wants ~40-50;
+nearly all of it was its own 32-bit code, and an interpreter's cost is
+decode and dispatch on every instruction.
+
+**What real systems do.** QEMU translates every guest block the first
+time it runs (TCG), into one code buffer it flushes whole when full,
+with lazy condition codes and patched jumps between blocks. DOSBox's
+dynamic cores do the same for the 32-bit games this is about, beside an
+interpreter, and drop a page's blocks when a store hits them. LuaJIT
+and HotSpot put a hot counter in front of an interpreter. Wine runs
+Win16 and Win32s code NATIVELY: an LDT descriptor per segment
+(`modify_ldt`), the CPU in compatibility mode, and every call into
+Windows a fault or a thunk.
+
+**Why not Wine's way here.** A compatibility-mode segment reaches only
+linear addresses below 4 GiB, and in every SaunaOS process that is
+PML4[0], the kernel's identity map -- user memory starts at 512 GiB
+(`kernel/uaddr.h`). Native execution needs a higher-half kernel first,
+then per-process LDTs switched on every context switch and every thunk
+and `INT 21h` turned from a #GP into a signal w16 handles: a different
+project, and the faster one, kept as the alternative.
+
+**What w16 does: LuaJIT's counter, QEMU's shape, the interpreter as the
+reference.**
+- A block start is counted when control arrives (~50 arrivals), and
+  the block's instructions are re-emitted AS THEMSELVES with their
+  operands moved, so the host's flags are the guest's; they stay lazy
+  in the host's until something needs `c->flags`.
+- Every access is checked BEFORE the instruction does anything, and a
+  failed check leaves the block there: the interpreter runs that
+  instruction, so a fault is always reported as the interpreter reports
+  it. Translated code never faults.
+- An instruction the translator lacks is CALLED OUT -- the interpreter
+  runs it from inside the block -- unless it can run the program's code
+  again (a far call into Windows, an interrupt, the x87's error
+  interrupt): a nested run may translate and flush the arena under the
+  waiting block, so those end the block instead.
+- One arena flushed whole when full (QEMU's `tb_flush`), not reclaimed
+  per page: Lighthouse made 2,926 blocks (~1 MiB) and invalidated 14 in
+  a minute, no churn to reclaim from.
+- W^X by `mprotect` flips, under the `prot_exec` promise, kept only
+  while the JIT is on (`docs/decisions/kernel.md`, "W^X for every
+  mapping").
+- The oracle is the interpreter, which `cpu16_hostcheck.py` holds to
+  the CPU: the JIT's cases are compared with it, not with the CPU.
+
+## A Win16 program's window is activated inside its own call, its caption through WM_NCACTIVATE
+
+Chosen 2026-11-16, after a code review of the Windows Basics work. A
+Win16 program asks for an activation (SetFocus into another top-level
+window, ShowWindow, CreateDialog) and may read the screen in the very
+next call -- the Windows Tutorial photographs Write straight after
+SetFocus. w16's windows are toywm's, and toywm grants a focus change
+later, on its main thread, so w16 had been lighting captions when toywm
+answered: too late for the photograph, and racy, since an answer for an
+earlier request could dim a window the program had just activated.
+
+**What others do.** Windows 3.1 does it all inside the call. Its
+SetFocus walks to the top-level window and, if that is not the active
+window, activates it; the activation sends WM_NCACTIVATE(FALSE) to the
+window losing it -- which may refuse by answering FALSE -- and
+WM_NCACTIVATE(TRUE) to the new one, and DefWindowProc draws the caption
+from that (read from 3.11's USER.EXE: SetFocus at 0x381d, the activation
+at 0x3514; DefDlgProc passes WM_NCACTIVATE on). When the activation
+raises a window over another, the synchronous paint after SetWindowPos
+erases every window's owed background before WM_PAINT; an activation
+that raises nothing erases nothing (syscolor.exe on 3.11). Wine follows
+the same order. Wayland has no client-driven activation at all -- a
+compositor decides, and a client hears it later -- which is toywm's
+position too.
+
+**SaunaOS keeps 3.1's order in the program's world and lets toywm catch
+up.** `w16_activate()` makes the program's active window (`active_top`,
+3.1's hwndActive) change inside the call, raises it among the program's
+windows, and sends the two WM_NCACTIVATEs, so a program that answers
+them itself keeps its caption; DefWindowProc lights or dims any
+top-level window from them, the main window's too. toywm is asked to
+bring the window forward, and until it reports that window, its other
+focus reports are dropped as stale (`w16_activate_reported()`, half a
+second at most): a late report would undo the program's activation and
+its DefWindowProc's SetFocus would ask toywm back. toywm's own changes
+-- a click -- reach the program as W16_WM_ACTIVATE, popups and dialogs
+as well as the main window, so a person's click and a program's call
+both go through WM_NCACTIVATE.
+
+**Not chosen:** captions set directly from toywm's focus (what w16 did:
+a stale answer dims a window the program has just activated, and a
+program cannot keep its caption lit); making toywm's focus change
+synchronous (the compositor is a separate process, and blocking a
+client on it is what Wayland deliberately avoids).
+
+**Left open:** the Tutorial's pages 33-37 photograph Write's Open
+dialog lit on 3.11 though the probes say SetFocus on its owner dims it
+-- docs/roadmap/bugs.md, and "w16: the Windows Tutorial traced on 3.11 itself"
+on the roadmap.
+
+## Windows Help files are read by a library and shown by a sandboxed viewer; WINHELP.EXE is the option, not the way
+
+Chosen 2026-10-21, when a Win16 program's F1 only said that w16 cannot
+show Help files. A Windows 3.x program asks for its `.HLP` through
+`WinHelp()`, and real Windows answered by running WINHELP.EXE, a separate
+program the caller messaged. Wine rewrote it as `winhlp32`; Linux has no
+equivalent; Windows itself stopped shipping it after Vista.
+
+The two routes were a native viewer and Microsoft's own WINHELP.EXE under
+w16. The second looks exactly right and cannot be the default: the binary
+is Microsoft's and this repository ships none, and w16 has no way yet for
+one program to find and message another (every program is its own w16).
+So the viewer is native: `lib/uhlp` reads the format (the B+ trees,
+LZ77 topic blocks, phrase compression, the paragraph format -- written from
+the documentation Wine's `winhlp32` and `helpdeco` give, not copied),
+`ui/uui_helpview` draws a topic, and `/bin/wm/apps/hlpview` is the
+window. WINHELP.EXE is an option for a machine that has it, the Help
+setting in Retro Launcher's Options and per program, never a replacement:
+w16 runs it as it runs any Windows program and `hlpbroker` starts that
+(`WINHELP` lines), the viewer when it is not found.
+
+**WINHELP.EXE is told its topic by a context ID the library invents.** Its
+command line takes an ID string (`-iNAME`) and the file keeps only the
+HASH of each, and a HELP_CONTEXT number or a keyword reaches a topic by
+hash. Running Windows' own Help at a topic therefore needs a string that
+hashes where the topic is. The hash is `h = h * 43 + value` per character
+over 32 bits, and 43 is odd, so it can be run backwards: `uhlp_id_for_hash()`
+meets in the middle -- every four-letter prefix's hash, sorted, against
+every four-letter suffix's contribution -- and finds eight lower-case letters
+in about 13 ms (`yceoaard` is "Finding Text" in Notepad's help). The string
+is never shown; it is the way a number is spoken to a program that only
+takes names. The alternative, a WM_WINHELP message from one w16 to another,
+needs programs to find each other, which w16 does not have.
+
+Three choices that were not obvious:
+
+**The viewer is a separate process and pledges before the first byte.** A
+help file is a compiled binary from anywhere, parsed by code that took a
+pointer from the file for every field. Every offset is checked against the
+file, nothing is capped, the decompressors size their output from the
+stream, and the process gives up everything but reading and the window
+(`stdio rpath shm window settings query`) before it opens the file --
+OpenBSD's habit for a program that parses hostile input, the rule
+`webcontent`, `fontd` and `thumb` already follow.
+
+**Contents is a tree made from the links**, because a help file has no
+outline: its contents page is a topic of jumps. Each topic goes under the
+first topic that links to it, found breadth first, so it appears once; what
+nothing links to is listed last under its own heading.
+
+**Fonts are the toolkit's, scaled, not the file's.** The file names Helv,
+Tms Rmn and a size in half-points. The viewer maps the family to Liberation
+Sans, Liberation Serif or DejaVu Mono and scales so a 10-point face is as
+tall as the interface font -- the look of a SaunaOS app, with Zoom for the
+rest -- rather than rasterising 3.11's bitmap fonts, which the w16 programs
+do but a viewer of any program's Help should not need.
+
+## A Win16 program's screen effect is saved by hlpbroker, not by widening w16's sandbox
+
+Chosen 2026-11-02, with the control menu's Screen effect cascade, which
+saves a choice as the running program's own setting in
+`~/.config/win16/<program>.conf`. The sandboxed `w16` may write only `/home`,
+drive C:, its state folder and its trace; the obvious fix, unveiling
+`~/.config/win16` (or the one file) `rwc`, was found to be an escape across
+runs: a program's file also holds `drive_c`, so a `w16` taken over could
+set `drive_c=/` for its next run, which unveils drive C: `rwc` -- the
+whole tree. Flatpak's answer to "an app saves its settings" is its own
+config folder, writable because nothing in it widens the next run; here
+the same file holds keys that do.
+
+So the save goes through the broker `w16` already starts before its
+sandbox closes (the entry above). The broker's FIRST line, written by a
+`w16` still trusted, names the program (`PROGRAM\t<path>`) and is never
+taken again; `EFFECT\t<off or a preset's word>` then writes that
+program's eight effect keys through `w16_prefs_save_effect()` and nothing
+else. A compromised `w16` can change its own program's CRT look. One
+broker with two narrow requests rather than a second process: each is a
+fixed verb with checked words, and a second pipe and process per program
+would buy no further narrowing.
+
+## A Win16 program's FindWindow sees its Help window through hlpbroker's answers
+
+Chosen by the maintainer 2026-11-15, for WinBench 3.1, which opens its
+licence with `WinHelp(..., "WINBENCH.HLP>License")` and then loops on
+`FindWindow(NULL, "Ziff-Davis Licensing Agreement")` until the window
+appears and again until it closes. On Windows and under Wine FindWindow
+searches every top-level window on the desktop (Wine through
+wineserver); a sandboxed `w16` sees only its own, and Help Viewer is
+another process that hlpbroker starts.
+
+So the broker answers back: a second pipe, on its standard output, where
+it writes `CLOSED\tN` when Help window N is gone. Every OPEN and WINHELP
+line is numbered in the order received, so a late close of a replaced
+window cannot read as the newer one closing, and a refused or failed
+start is answered at once. FindWindow answers an even handle (no `w16`
+window's is) while the last window sent is unanswered, matched by Help's
+class MS_WINHELP, the help file's title, or the secondary window's
+caption read from the .HLP. The rejected alternative -- answer the window
+as present once and gone the next time -- needs no channel, but a
+program that relies on the wait would run on while Help is still open.
+
+Two mechanisms it needed: the broker has no `poll()`, so each window it
+starts gets a thread blocked in `waitpid` that reports its exit (and is
+the child's only reaper; the broker used to leave zombies); and `w16`
+reads its end with `O_NONBLOCK`, which pipes now honour -- before
+2026-11-15 `fcntl` accepted the flag and a pipe read parked anyway.

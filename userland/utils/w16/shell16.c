@@ -8,7 +8,7 @@
 // from here: w16 is sandboxed, and a child would inherit an unveil list it could not add its own
 // paths to. The main thread asks the compositor to start it (uapp_launch(), WIN_REQ_LAUNCH), which
 // starts nothing but /bin/w16 with an .EXE that exists -- the shape of a desktop portal (Flatpak's
-// xdg-desktop-portal). docs/decisions/gui.md, "A Win16 program starts another through the
+// xdg-desktop-portal). docs/decisions/gui-w16.md, "A Win16 program starts another through the
 // compositor".
 #include "w16_internal.h"
 #include "common/w16prefs.h"     // W16_PATH_MAX: a DOS path, as 3.1 bounded one

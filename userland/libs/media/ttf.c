@@ -287,7 +287,7 @@ static int kern_table_units(const struct ttf_font *f, int left_gid, int right_gi
 
 // --- OpenType layout: GPOS pair kerning, GSUB ligatures ----------------
 //
-// THE SMALL SUBSET OF A SHAPER THIS OS USES (docs/decisions/gui.md,
+// THE SMALL SUBSET OF A SHAPER THIS OS USES (docs/decisions/gui-drawing.md,
 // "Grapheme clusters, pair kerning and emoji sequences"): a PairPos lookup's
 // XAdvance between two glyphs, and a ligature lookup over a few glyphs. No
 // contextual lookups, no mark positioning, no lookup flags -- a lookup that

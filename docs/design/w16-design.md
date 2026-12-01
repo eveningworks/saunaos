@@ -122,7 +122,7 @@ LOUDLY and by name (below), never as a silent zero.
   next thing on its to-do list.
 - **A DLL the program imports that is nowhere is ASKED FOR, before
   anything is loaded** (`w16_missing_dll()`, `needdll16.c`): SaunaOS ships
-  no vendor runtime (`docs/decisions/gui.md`, "Windows' own DLLs are w16's
+  no vendor runtime (`docs/decisions/gui-w16.md`, "Windows' own DLLs are w16's
   code; a program's redistributables run as shipped"), so the person
   chooses the file and it is copied into drive C:'s `WINDOWS\SYSTEM`.
   Asked first because a load that failed halfway cannot be undone;
@@ -140,7 +140,7 @@ LOUDLY and by name (below), never as a silent zero.
   child in one table with parents. A child has no pixels of its own --
   it paints into its top-level window's buffer at its place, clipped to
   its ancestors -- and w16's classes are C window procedures reached by
-  SendMessage like a program's. `docs/decisions/gui.md`, "A Win16 window
+  SendMessage like a program's. `docs/decisions/gui-w16.md`, "A Win16 window
   tree".
 - **Two drives** (`file16.c`): C: is the Win16 folder, Z: the whole
   SaunaOS tree, names matched without case; a program starts in its own
@@ -180,7 +180,7 @@ LOUDLY and by name (below), never as a silent zero.
   section. The calls NOT answered that Windows 3.11's own programs import
   have blocks too, in the code-less `userland/utils/w16/missing16.c`
   (`missing.md`, the launcher's What?). The build, and `check_docs.py`, fail a call without its block:
-  `docs/decisions/gui.md`, "Win16 calls are documented in their handler's
+  `docs/decisions/gui-w16.md`, "Win16 calls are documented in their handler's
   comment".
 - **Fonts** (`font16.c`): 3.11's raster faces from drive C:'s .FON files,
   and its TrueType ones -- Arial, Times New Roman, Courier New -- from
@@ -461,7 +461,7 @@ the palette, whose mapping is not yet measured.
    (`dialog16.c`): DialogBox from a DIALOG resource, BUTTON, STATIC and
    EDIT as w16's own classes, 3.1's dialog keyboard, MessageBox and
    ShellAbout; a dialog is an owned, modal toywm window of its own
-   (`dlgwin16.c`, uapp's pixel dialog windows) -- `docs/decisions/gui.md`,
+   (`dlgwin16.c`, uapp's pixel dialog windows) -- `docs/decisions/gui-w16.md`,
    "A Win16 dialog is an owned window w16 paints". KERNEL's constants `__AHSHIFT`, `__AHINCR` and `__WINFLAGS`
    are patched at load. **Notepad,
    2026-10-19**: ONE WINDOW TREE (`wnd16.c`) -- every HWND, a child
@@ -472,7 +472,7 @@ the palette, whose mapping is not yet measured.
    bars), IsDialogMessage and modeless dialogs, a local heap that grows
    and has real moveable handles (`mem16.c`), KERNEL's and DOS's file
    calls on drives C: and Z: (`file16.c`), and COMMDLG (`commdlg16.c`)
-   -- `docs/decisions/gui.md`, "A Win16 window tree". **Fractional
+   -- `docs/decisions/gui-w16.md`, "A Win16 window tree". **Fractional
    scales** (1.25x to 3x, `scale16.c`): a program's world is still drawn
    at 1x and scaled once, by the method its settings name -- Sharp,
    Pixels or Smooth. `w16 --trace FILE` logs every call into KERNEL, USER and
@@ -551,7 +551,7 @@ the palette, whose mapping is not yet measured.
    is sized or hides. And a mouse event toywm keeps on the window it was
    pressed in, falling outside it, goes to the program's window under the
    point when no capture is taken (`input16.c`'s `top_under()`), as 3.1
-   sent each to the window under the pointer. A resize repaints all of a window's client only for a class with CS_HREDRAW (a new width) or CS_VREDRAW (a new height), as 3.1 did; otherwise only the strips it uncovered (`dialog16.c`'s `resize_owed()`). ShowWindow with SW_SHOW, SW_SHOWNORMAL, SW_SHOWMAXIMIZED or SW_RESTORE on a popup already shown, and SetActiveWindow, activate it (`W16_POST_ACTIVATE`, toywm's `WIN_REQ_ACTIVATE_OWN`). SetFocus into another top-level window activates it too, and INSIDE THE CALL, as 3.1's did: `w16_activate()` makes it the program's active window (`active_top`, 3.1's hwndActive), raises it, and sends WM_NCACTIVATE to the window that was and to it, whose DefWindowProc dims and lights the captions -- the main window's too -- and when it RAISES a window over another every window's owed background is erased at once (`w16_erase_owed()`, 3.1's synchronous paint after SetWindowPos; an activation that raises nothing erases nothing, syscolor.exe) before toywm hears; a program reading the screen straight after sees what 3.11 showed. "Another" is judged against `active_top`, so focus given back to the active window activates nothing; toywm's focus changes reach the program as W16_WM_ACTIVATE, and those older than the program's own activation are dropped (`w16_activate_reported()`) -- decisions/gui.md, "A Win16 program's window is activated inside its own call". A placed point (SetCursorPos) goes up by the ceiling, `w16_point_up()`, so it reads back as itself at 1.25x and 2.25x. A child with a
+   sent each to the window under the pointer. A resize repaints all of a window's client only for a class with CS_HREDRAW (a new width) or CS_VREDRAW (a new height), as 3.1 did; otherwise only the strips it uncovered (`dialog16.c`'s `resize_owed()`). ShowWindow with SW_SHOW, SW_SHOWNORMAL, SW_SHOWMAXIMIZED or SW_RESTORE on a popup already shown, and SetActiveWindow, activate it (`W16_POST_ACTIVATE`, toywm's `WIN_REQ_ACTIVATE_OWN`). SetFocus into another top-level window activates it too, and INSIDE THE CALL, as 3.1's did: `w16_activate()` makes it the program's active window (`active_top`, 3.1's hwndActive), raises it, and sends WM_NCACTIVATE to the window that was and to it, whose DefWindowProc dims and lights the captions -- the main window's too -- and when it RAISES a window over another every window's owed background is erased at once (`w16_erase_owed()`, 3.1's synchronous paint after SetWindowPos; an activation that raises nothing erases nothing, syscolor.exe) before toywm hears; a program reading the screen straight after sees what 3.11 showed. "Another" is judged against `active_top`, so focus given back to the active window activates nothing; toywm's focus changes reach the program as W16_WM_ACTIVATE, and those older than the program's own activation are dropped (`w16_activate_reported()`) -- decisions/gui-w16.md, "A Win16 program's window is activated inside its own call". A placed point (SetCursorPos) goes up by the ceiling, `w16_point_up()`, so it reads back as itself at 1.25x and 2.25x. A child with a
    caption has 3.1's frame, caption and buttons as its non-client area
    since the same day: its scroll bars inside that frame and under the caption (`scroll16.c`'s `bar_box()`); a press there is WM_NCLBUTTONDOWN with the part's
    hit code, which DefWindowProc turns into WM_SYSCOMMAND -- moved and sized
@@ -586,7 +586,7 @@ the palette, whose mapping is not yet measured.
    groups into. SHELL's ExtractIcon family, FindExecutable and
    ShellExecute by WIN.INI's `[extensions]`, and WinExec starting a
    second w16 through the compositor (`shell16.c`, toywm's
-   `WIN_REQ_LAUNCH`: `docs/decisions/gui.md`, "A Win16 program starts
+   `WIN_REQ_LAUNCH`: `docs/decisions/gui-w16.md`, "A Win16 program starts
    another through the compositor"). `w16 --install` writes Setup's
    groups and `w16 --groups` one per Retro Launcher folder (`grp16.c`,
    3.1's "PMCC" format, the checksum Program Manager checks), each run
@@ -602,7 +602,7 @@ the palette, whose mapping is not yet measured.
    x87 (`cpu16_x87.c`) -- each ESC instruction run ON THE HOST'S x87
    between an FRSTOR and an FNSAVE of the program's state, so results,
    rounding and unmasked-exception responses are a real 387's
-   (`docs/decisions/gui.md`, "A Win16 program's x87 is the host's own")
+   (`docs/decisions/gui-w16.md`, "A Win16 program's x87 is the host's own")
    -- and WIN87EM (`win87em16.c`): `_fpMath`'s thirteen functions as
    3.11's WIN87EM.DLL answers them (read from its code), and an unmasked
    exception raising INT 75h at the next waiting instruction, which
@@ -646,7 +646,7 @@ the palette, whose mapping is not yet measured.
    on its first sound forever. It runs FULLSCREEN: a captionless main
    window covering the 640 x 480 (Lighthouse's, Setup's backdrop) is fitted
    to SaunaOS's screen at the largest quarter step that keeps 4:3, centred
-   on black, its dialogs at the same scale (`docs/decisions/gui.md`); w16
+   on black, its dialogs at the same scale (`docs/decisions.md`); w16
    maximizes a main window toywm cannot size, through WM_GETMINMAXINFO. Its
    own pointer only: LoadCursor of a cursor the module lacks is NULL, as on
    3.1, and SCI answers WM_SETCURSOR with SetCursor(NULL) -- which w16 now
@@ -677,7 +677,7 @@ the palette, whose mapping is not yet measured.
    GetProcAddress answering a KERNEL constant as FFFF:value, resource
    lookup through RT_NAMETABLE, WinHelp's `FILE.HLP>window` form, and
    FindWindow finding Help's window through hlpbroker's answers
-   (`docs/decisions/kernel.md`). `__WINFLAGS` and GetWinFlags say a 486
+   (`docs/decisions.md`). `__WINFLAGS` and GetWinFlags say a 486
    (0x0429). A Visual Basic 3 program (WinTune 2.0) starts: resource
    padding past the file's end accepted, the Global* calls answering a
    module's own segments, LocalInit heaps in global blocks, AccessResource

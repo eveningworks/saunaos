@@ -1195,7 +1195,7 @@ static void slice_restart(void) {
 // short of it, the slice is cut to it. Without this a deadline kept to
 // the microsecond was followed by up to a slice of waiting for the CPU.
 // ONLY for deadlines: an interrupt-driven wake keeps the strictly-better
-// rule in wake_slot() (docs/decisions/kernel.md, "A wake preempts only
+// rule in wake_slot() (docs/decisions/kernel-scheduling.md, "A wake preempts only
 // from a better level"), since one armed deadline cannot be "every
 // interrupt".
 #define WAKE_GRAN_NS 1000000ull
@@ -1872,7 +1872,7 @@ static int lockless_rotate(uint64_t *regs, int yielding, void (*ack)(uint64_t *)
     // **ONLY INTO A CONTEXT THAT HOLDS NONE OF THE KERNEL LOCK** -- one
     // this path switched out, or the idle loop saved by it. Taking the
     // lock at the end of the switch for one that does was tried and
-    // panicked the KTEST suite 2 runs in 2 (docs/decisions/kernel.md): the core then
+    // panicked the KTEST suite 2 runs in 2 (docs/decisions.md): the core then
     // waits for the lock on the outgoing context's stack, with the
     // incoming one already RUNNING. So it declines, and the ordinary
     // path takes the event.

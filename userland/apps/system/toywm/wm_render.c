@@ -1123,7 +1123,7 @@ int wm_cursor_shape_changed(int mx, int my) {
 // A window that is not maximized has its four corners rounded, KDE
 // Plasma's and Windows 11's frame; a maximized one is square, as both
 // make it. The compositor repaints everything under the damage box
-// back to front (docs/decisions/gui.md), so what lies under a corner --
+// back to front (docs/decisions.md), so what lies under a corner --
 // wallpaper or a lower window -- is already on the surface when this
 // window paints. The corner pixels are SAVED before the window draws
 // and blended back afterwards by the arc's coverage, which is what

@@ -1289,7 +1289,7 @@ binaries, no per-binary kernel harness. Two didn't:
   `USERLAND_MARKER_ADDR` for `hello.elf` to write to, and the generic
   path doesn't -- see [hello.c stopped faulting on purpose and started
   faulting by
-  accident](#helloc-stopped-faulting-on-purpose-and-started-faulting-by-accident).
+  accident](kernel-debugging.md#helloc-stopped-faulting-on-purpose-and-started-faulting-by-accident).
 
 `ring3test` itself was never a candidate to fold in -- it uses no ELF
 file whatsoever, there's nothing to seed.
@@ -4842,3 +4842,44 @@ adds no way for `malloc()` to fail.
 a long name past 63 bytes by its 8.3 alias; `libc`'s `struct dirent`
 keeps `d_type` at 0 and `d_name` at 1 because libstdc++ in the
 toolchains was compiled against that layout.
+
+## A whole-file read is not re-entrant, and the VFS refuses the second one
+
+`fs_read()` returns a pointer into the backend's own staging buffer.
+Every backend implements it identically (`g_read_buf` in `tfs3.c` and
+`tfs.c`): free the shared buffer, allocate one the size of the file,
+then do a BLOCKING read into it.
+
+The kernel context is a scheduler participant, so the WM can be
+preempted in the middle of that read. A ring-3 process then makes a
+syscall that also reads a file -- `etc_config_get()` on a setting, say
+-- which frees the buffer the suspended read is still writing into and
+allocates a smaller one for itself. The first read resumes and writes
+past the end of somebody else's allocation.
+
+That is not a theory. `heap debug on` caught it as a red-zone violation
+on a 96-byte block whose right red-zone contained `ame=Calc` -- the tail
+of `Name=Calculator`, from a `.desktop` file the desktop was loading
+while Control Panel wrote a setting. The panic itself landed in
+`split_block()`, allocating from the free list the overflow had already
+corrupted, which is why the RIP pointed nowhere near the culprit.
+
+**`fs_read()` refuses a nested call** (`vfs.c`), returning NULL as it
+already does for a missing file. One guard, both backends, and it turns
+silent corruption into a logged refusal. The alternatives were weighed:
+a buffer per caller removes the class of bug rather than guarding it,
+but it is a different API and every caller changes -- worth doing if
+whole-file reads ever become common, not worth doing in the change that
+stops a crash.
+
+**The cost, stated because a caller cannot see it**: a refusal is
+indistinguishable from "no such file" at the call site, so a caller that
+reports "missing" may now be reporting "busy". Hence the klog line.
+
+**The lesson that generalises past this kernel**: hundreds of small
+writes should be survivable, and on Linux or Windows they are. The
+storm that exposed this -- a UI applying a setting on every
+pointer-motion event -- was a bug of its own, but fixing only the storm
+would have hidden the corruption until something else interleaved two
+file reads. When a pathological workload triggers a crash, fix the crash
+first and the workload second.

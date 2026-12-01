@@ -374,7 +374,7 @@ handler that issues QR_EC (0x84) and runs the `_Qxx` it names --
   - **The acceptance passed and the control did not discriminate**: the
     ASUS started on one press after both shutdowns, and ALSO with `_PTS`
     skipped, with no interpreter at all, and with no interpreter and no
-TCO watchdog driver (`docs/decisions/kernel.md`,
+TCO watchdog driver (`docs/decisions.md`,
     the embedded-controller entry) -- the two-press start did not
     reproduce on this build. The ASUS booted `acpi=uacpi` for daily use; **the project default
     FLIPPED 2026-11-29**, after one day rather than the planned few --
@@ -388,7 +388,7 @@ TCO watchdog driver (`docs/decisions/kernel.md`,
   - **uACPI's fixed-event handler runs under the SCI's lock**, so the
     press is noted there and SIGPWR sent after the dispatch returns.
 - **4d -- retire what it replaces. BUILT 2026-11-29.** PCI drivers probe
-  at `INIT_BUS`, before `kacpid` can exist (`docs/decisions/kernel.md`,
+  at `INIT_BUS`, before `kacpid` can exist (`docs/decisions/kernel-hardware.md`,
   "uACPI comes up in a kernel thread"), so a driver now REQUESTS its pin
   (`pci_intx_request()`, `kernel/drivers/pci/pci_irq.c`) and one made
   before the namespace is up is queued, the device polled; kacpid calls
@@ -441,7 +441,7 @@ TCO watchdog driver (`docs/decisions/kernel.md`,
   firmware's `_Lxx`/`_Exx` run. Neither runs in the KTEST's inline
   instance. The desktop's half: Task Manager's Temperature device and the
   hot notices (`wm_thermal.c`, `desktop.hot_notices`, on by default). Why each is shaped so:
-  `docs/decisions/kernel.md`, "A thermal zone is read on a timer...".
+  `docs/decisions/kernel-hardware.md`, "A thermal zone is read on a timer...".
 
 **Testing.** uACPI's own suite (`tests/run_tests.py`, AML test cases
 against a host runner) as a host check, `tools/hostchecks/uacpi_hostcheck.py`

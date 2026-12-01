@@ -5,7 +5,7 @@
 A staged plan, in the shape `docs/design/umdf-design.md` used. It answers
 "should ARP, IPv4, ICMP, UDP and TCP leave the kernel, what would it
 take, and what does it buy?" -- and it RE-ARGUES a decision rather than
-starting from nothing: `docs/decisions/kernel.md`, "The network stack is
+starting from nothing: `docs/decisions/kernel-network.md`, "The network stack is
 in the kernel, and a socket is a ping socket".
 
 **NOTHING HERE IS BUILT (written 2026-10-07).** The stage markers go on

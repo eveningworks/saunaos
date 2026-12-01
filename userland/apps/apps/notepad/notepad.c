@@ -949,7 +949,7 @@ static void update_indicators(void) {
 
 // --- the clipboard ----------------------------------------------------
 //
-// **THE KEYS ARE THIS APP'S, NOT THE WM's** (docs/decisions/gui.md):
+// **THE KEYS ARE THIS APP'S, NOT THE WM's** (docs/decisions.md):
 // Ctrl+C is INTR in a terminal, so a compositor that grabbed it would
 // take interrupt away from the GUI Terminal.
 

@@ -110,7 +110,7 @@ never was on a Linux machine with decades of mixed files.
   `emit(uint16_t)`.
 - **The clipboard is untagged bytes in two encodings**: Character Map
   copies Latin-1 when the text fits and UTF-8 when it does not
-  (`docs/decisions/gui.md`); VNC assumes UTF-8.
+  (`docs/decisions.md`); VNC assumes UTF-8.
 - **Width**: the key event is already an `int` (`WIN_EV_KEY`'s `a`), and
   the special keys were moved into the Private Use Area precisely so a
   codepoint could share the stream (`api/keyboard.h`). Dead keys,
@@ -382,11 +382,11 @@ Each step's checks go red on the build before it (the positive control):
 Right-to-left text and bidirectional layout; shaping (Arabic joining,
 Indic scripts); normalisation of what is STORED (names compare bytewise,
 Linux's rule, not macOS's -- a decomposed name is only DRAWN composed,
-since 2026-11-18's grapheme clusters, docs/decisions/gui.md); input
+since 2026-11-18's grapheme clusters, docs/decisions/gui-drawing.md); input
 methods; translations. **A CJK font** was not shipped at first
 (DejaVu and Liberation have no CJK, and Noto Sans CJK is tens of
 megabytes a weight); since 2026-11-19 Noto Sans CJK Regular ships as an
-optional component and a fallback face (docs/decisions/gui.md, "Chinese,
+optional component and a fallback face (docs/decisions/gui-drawing.md, "Chinese,
 Japanese and Korean from one Noto Sans CJK collection").
 
 ## Answered (2026-10-28)

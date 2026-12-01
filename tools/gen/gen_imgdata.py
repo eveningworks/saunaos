@@ -157,7 +157,7 @@ def build_vectors():
 
         `exif` turns the reference the way Pillow's own
         ImageOps.exif_transpose() does. The decoder applies the
-        orientation tag (docs/decisions/gui.md), so a reference that did
+        orientation tag (docs/decisions.md), so a reference that did
         not would fail every rotated file and pass a decoder that
         ignored the tag -- the assertion backwards.
         """

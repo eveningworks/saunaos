@@ -242,7 +242,7 @@ static inline enum ttf_script ttf_script_for(uint32_t cp) {
 // From the GPOS `kern` feature's PairPos lookups (formats 1 and 2, the first
 // glyph's XAdvance) when the face's GPOS has one for `script`, else the old
 // format-0 `kern` table. That is ALL of OpenType positioning this reads: no
-// contextual kerning, no mark attachment (docs/decisions/gui.md, "Grapheme
+// contextual kerning, no mark attachment (docs/decisions/gui-drawing.md, "Grapheme
 // clusters, pair kerning and emoji sequences").
 int ttf_pair_kern_units(const struct ttf_font *f, enum ttf_script script,
                         int left_gid, int right_gid);

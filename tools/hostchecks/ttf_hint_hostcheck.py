@@ -3,7 +3,7 @@
 
 `userland/libs/media/ttf_hint.c` fits a glyph to the pixel grid vertically
 only, built to match FreeType's latin autohinter in LIGHT mode
-(docs/decisions/gui.md, "Small text: our own light autohinter, blended
+(docs/decisions/gui-drawing.md, "Small text: our own light autohinter, blended
 in sRGB, grayscale only"). This
 compiles the tree's ttf.c and ttf_hint.c with the host gcc and checks:
 

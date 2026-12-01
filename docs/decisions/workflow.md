@@ -272,7 +272,7 @@ made the audio *worse*, because prioritising the last stage starved the
 two that fill the ring, so the driver posted a full-rate stream of an
 empty one. (The HOW was found later: each wake of a better-level driver
 restarted the round-robin just past its slot. The picker now gives the
-CPU back to the process it preempted -- docs/decisions/kernel.md, "A wake
+CPU back to the process it preempted -- docs/decisions/kernel-scheduling.md, "A wake
 preempts only from a better level, and the preempted process resumes
 first".) That was already recorded as a warning. What was not noticed
 is that the same metric had also chosen the buffer depth: judged by

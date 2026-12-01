@@ -362,6 +362,6 @@ blocking is moved to the ordinary class and logged
 (`kernel.sched.rt.watchdog_ms`), and all realtime work together gets
 `kernel.sched.rt.runtime_ms` of each second while anything ordinary
 wants the CPU. What the service starts is ordinary: realtime is never
-inherited. `docs/decisions/kernel.md`, "Two scheduling classes", has
+inherited. `docs/decisions/kernel-processes.md`, "Two scheduling classes", has
 why.
 `grep CPUScheduling /etc/services.d/*` lists which services use it.

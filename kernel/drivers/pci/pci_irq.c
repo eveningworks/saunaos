@@ -3,7 +3,7 @@
 //
 // THE ORDER IS LINUX'S: the firmware's `_PRT` is evaluated by the AML
 // interpreter, which comes up in kacpid after the probes have run
-// (docs/decisions/kernel.md, "uACPI comes up in a kernel thread"). So a
+// (docs/decisions/kernel-hardware.md, "uACPI comes up in a kernel thread"). So a
 // request made before then is QUEUED, the device polls meanwhile, and
 // kacpid attaches it once the namespace is up (pci_intx_routing_known()).
 // With no interpreter coming -- `acpi=noaml`, no tables, the 8259 -- the

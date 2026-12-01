@@ -12,7 +12,7 @@ five programs' Options windows -- Notepad, the File Manager, the
 Terminal, Screenshot and Retro Launcher (each `<program>.ui` beside its
 source). Stage 2 is deferred
 for a host tool, `tools/dev/ui_push.py`. The rest of the stages below are PLANNED. Why it is shaped like this, against the
-other ways it could have gone, is `docs/decisions/gui.md`, "A window's
+other ways it could have gone, is `docs/decisions/gui-toolkit.md`, "A window's
 widgets can live in a .ui file, read when the program starts".
 
 ## The problem

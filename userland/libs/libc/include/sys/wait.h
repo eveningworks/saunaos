@@ -51,7 +51,7 @@ extern "C" {
 // send time and never enters the pending set, so there is no moment at
 // which a waiter could observe it. A WIFCONTINUED() that always
 // returned 0 would be a question with a wrong answer rather than no
-// question. See docs/decisions/kernel.md on stop and continue.
+// question. See docs/decisions.md on stop and continue.
 
 // Wait for `pid` (or -1 for any child). Returns the pid that reported,
 // 0 with WNOHANG when nothing has, or -1 with errno. `status` may be

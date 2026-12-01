@@ -516,7 +516,7 @@ Where the project stands after it:
 - **A PROCESS CAN BE STOPPED**, and `stopped` is a FLAG beside its
   state, not a fifth `sched_state`. One line in `find_next_runnable()`
   honours it. `SIGSTOP`/`SIGTSTP`/`SIGCONT`/`SIGTTIN` exist;
-  `docs/decisions/kernel.md` has why, and when to revisit.
+  `docs/decisions.md` has why, and when to revisit.
 - **STOP AND CONTINUE NEVER TOUCH THE PENDING SET.** They act at SEND
   time, which keeps `pending != 0` meaning "must die" with no policy
   lookup and makes `Ctrl-Z` safe from the keyboard IRQ. The cost: a

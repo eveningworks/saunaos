@@ -1,6 +1,6 @@
 // The sandbox -- SYS_PLEDGE and SYS_UNVEIL, OpenBSD's pledge(2) and
 // unveil(2) in shape and in name (abi/sandbox_abi.h has the contract;
-// docs/decisions/kernel.md, "A sandbox is a promise set and a path list",
+// docs/decisions/kernel-processes.md, "A sandbox is a promise set and a path list",
 // has why this shape and not seccomp's or Capsicum's).
 //
 // A process's sandbox lives in its LEADER's slot (sched_slot_ext), read

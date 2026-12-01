@@ -99,7 +99,7 @@ proves the whole mechanism with none of the extent bookkeeping.
 
 **And the I/O is POLLED, not blocking**, because the fault handler runs
 with IF clear. That is not a new mechanism —
-`docs/decisions/kernel.md`'s "Blocking I/O waits: hlt when safe, poll
+`docs/decisions/kernel-scheduling.md`'s "Blocking I/O waits: hlt when safe, poll
 when inside a syscall" is the same rule, and the swap path is simply
 always on the second branch.
 

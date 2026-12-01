@@ -2,7 +2,7 @@
 #define ABI_SANDBOX_ABI_H
 // A process's SANDBOX: what it has PROMISED to use (SYS_PLEDGE) and which
 // paths it can still see (SYS_UNVEIL) -- OpenBSD's pledge(2) and
-// unveil(2), the shape and the names. docs/decisions/kernel.md, "A
+// unveil(2), the shape and the names. docs/decisions/kernel-processes.md, "A
 // sandbox is a promise set and a path list", has why this shape.
 //
 // **PROMISES ONLY SHRINK; THE UNVEIL LIST IS OPEN UNTIL IT IS LOCKED**

@@ -14,7 +14,7 @@
 // page as a column of cards -- one per setting, its control on the right
 // (Windows 11, GNOME, Plasma 6). CHANGES ARE STAGED, KDE's model: the
 // footer counts what is not applied yet and holds Reset and Apply, and
-// leaving a page with changes asks first. docs/decisions/gui.md has why.
+// leaving a page with changes asks first. docs/decisions.md has why.
 //
 // This file is the app -- callbacks, navigation, the root layout; the
 // rest is userland/apps/system/settings/ (settings_internal.h names the parts).

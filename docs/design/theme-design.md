@@ -6,7 +6,7 @@ A THEME is one file that sets every colour the desktop draws with, the
 look of the window frame, and a handful of the settings that make up a
 desktop's appearance. Picked in System Settings > Appearance, made or
 changed in the Theme Editor. Chosen 2026-10-12 as "B, a global theme"
-from three scopes (the canvas is linked from `docs/decisions/gui.md`'s
+from three scopes (the canvas is linked from `docs/decisions.md`'s
 entry on it).
 
 ## What real systems do

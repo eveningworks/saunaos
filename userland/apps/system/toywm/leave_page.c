@@ -3,7 +3,7 @@
 //
 // **THE BACKDROP IS ONE SNAPSHOT**, blurred and dimmed when the page
 // first draws and copied each frame after: a full-screen blur is far too
-// slow to redo per frame in software (docs/decisions/gui.md's
+// slow to redo per frame in software (docs/decisions.md's
 // transparency entry measured a cached Start menu alone at 3.4 ms), and
 // the page asks for full-screen damage while it is up.
 #include "leave_page.h"

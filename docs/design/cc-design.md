@@ -750,7 +750,7 @@ default, as on Linux; `-static-libstdc++ -static-libgcc` opts out, and
 - **Thread-local storage in shared objects.** libstdc++ keeps its
   exception globals and `call_once` state in `__thread` variables, and
   `/lib/ld-toy.so` applied no TLS relocation until the loader commit
-  before this one (`docs/decisions/kernel.md`, "Shared libraries hold
+  before this one (`docs/decisions/kernel-memory.md`, "Shared libraries hold
   thread-local data, with a DTV and blocks mapped on first use").
 - **No forced `-ftls-model`.** The specs used to force local-exec on a
   program and initial-exec on `-fpic` code, because the loader had

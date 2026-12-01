@@ -1,5 +1,5 @@
 // The emoji picker (Super+period). See emoji_picker.h for what it is and
-// why it is an overlay; docs/decisions/gui.md for the shape.
+// why it is an overlay; docs/decisions.md for the shape.
 #include "wm_internal.h"
 #include "wm_overlay.h"
 #include "wm_flyout.h"

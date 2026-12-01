@@ -1,6 +1,6 @@
 // needdll16.c -- "<program> needs a file": the dialog w16 shows, before the program is loaded, when
 // a DLL it imports is nowhere the loader looks (w16_missing_dll(), module16.c). SaunaOS ships no
-// vendor runtime and fetches none (docs/decisions/gui.md, "Windows' own DLLs are w16's code; a
+// vendor runtime and fetches none (docs/decisions/gui-w16.md, "Windows' own DLLs are w16's code; a
 // program's redistributables run as shipped"), so the person supplies it: Choose file... opens the
 // toolkit's file chooser, the file is checked to be an NE library and copied into drive C:'s
 // WINDOWS\SYSTEM under the name the program imports, and the load goes on; Cancel ends w16 as a

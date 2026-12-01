@@ -7,7 +7,7 @@
 // The table itself grows on demand; the ceiling only stops one runaway
 // spending the kernel heap on metadata. There is no setting and no
 // rlimit behind it -- the number follows the machine, as Linux's
-// fs.file-max and inotify's max_user_watches do (docs/decisions/kernel.md,
+// fs.file-max and inotify's max_user_watches do (docs/decisions/kernel-memory.md,
 // "Kernel limits are sized from RAM, not settings or rlimits").
 //
 //     static struct klimit g_lim = KLIMIT("fswatch: path watches", 64,

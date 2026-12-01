@@ -338,7 +338,7 @@ struct sched_process {
     // process always runs before any SCHED_OTHER one, best `rt_prio`
     // (1..99, HIGHER wins) first; SCHED_OTHER shares what is left by
     // weighted vruntime, `nice` (-20..19) being the weight and never a
-    // rank. docs/decisions/kernel.md, "Two scheduling classes: realtime
+    // rank. docs/decisions/kernel-processes.md, "Two scheduling classes: realtime
     // above fair, and nice is a share".
     //
     // **RT IS NEVER INHERITED** (SCHED_RESET_ON_FORK, always on), so a

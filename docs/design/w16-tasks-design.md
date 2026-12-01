@@ -8,7 +8,7 @@ to build it. `docs/design/w16-design.md` is the w16 this changes.
 
 ## The finding that shapes the plan
 
-w16 runs ONE program per process (`docs/decisions/gui.md`, "A Win16
+w16 runs ONE program per process (`docs/decisions/gui-w16.md`, "A Win16
 program starts another through the compositor, as a w16 of its own") --
 Windows NT's "separate memory space" for every program. That was enough
 for Program Manager, and is the reason a crash, a sandbox and a trace are

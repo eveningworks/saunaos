@@ -2,7 +2,7 @@
 
 The first vendored code in the kernel: [uACPI](https://github.com/uACPI/uACPI),
 release **7.0.0**, MIT. Why uACPI and not ACPICA or our own, and how it
-is staged: `docs/design/aml-design.md`, stage 4, and `docs/decisions/kernel.md`,
+is staged: `docs/design/aml-design.md`, stage 4, and `docs/decisions/kernel-hardware.md`,
 "AML is run by a vendored uACPI".
 
 | Directory | What it is |

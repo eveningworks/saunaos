@@ -3063,7 +3063,7 @@ struct usb_control_msg {
 // process created, in bytes. Past it sbrk answers -1, mmap and
 // shm_open -ENOMEM, so a process that
 // runs away gets malloc()'s NULL instead of taking the machine's last
-// frame -- which kills whoever faults next (docs/decisions/kernel.md,
+// frame -- which kills whoever faults next (docs/decisions/kernel-memory.md,
 // "A process's memory is limited where it asks"). Inherited by fork,
 // spawn and exec; a new process starts with no limit.
 #define SYS_GETRLIMIT 149  // RDI = a SYS_RLIMIT_*, RSI = a `struct

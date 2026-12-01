@@ -87,7 +87,7 @@ of these changed it.
 - **`malloc`/`calloc`/`free`/`realloc` are done**, as
   `kernel/lib/heap_core.c` compiled twice over `SYS_SBRK`, with a
   size-class slab in front for requests up to 1 KiB
-  (`userland/libs/libc/malloc.c`; `docs/decisions/kernel.md`, "The heap keeps
+  (`userland/libs/libc/malloc.c`; `docs/decisions/kernel-memory.md`, "The heap keeps
   its free blocks in size classes"). `free()`
   still does not return memory to the kernel: `mmap`/`munmap` exist now
   (they landed with dynamic linking), so the barrier is no longer their
@@ -862,7 +862,7 @@ the first caller of two things:
 And one below the C library: `clock_gettime(CLOCK_REALTIME)` -- which
 Duktape's `Date` reads through `gettimeofday()` -- killed a sandboxed
 process holding only `stdio`, as the clock is a query record. The
-kernel now asks `query` by record class (`docs/decisions/kernel.md`,
+kernel now asks `query` by record class (`docs/decisions.md`,
 the sandbox entry).
 
 ## Stage 13 -- C99's `<math.h>` whole, for C++ (2026-11-08)

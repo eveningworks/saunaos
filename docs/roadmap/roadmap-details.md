@@ -605,7 +605,7 @@ control in Shell pipes & job control, `run` as it exists today) eventually wants
 
 **BUILT 2026-09-25**, as planned below except where the record lands:
 logd appends it to the DEAD boot's log rather than `/var/crash`, which
-the layout reserves for ring-3 reports (`docs/decisions/kernel.md`, "A
+the layout reserves for ring-3 reports (`docs/decisions/kernel-debugging.md`, "A
 panic keeps its log in RAM at a fixed address, and logd files it").
 `tools/tests/sweep/panic_store_test.py` proves it in QEMU with a cold-restart
 positive control.
@@ -892,7 +892,7 @@ rather than imply otherwise.
 
 - [x] **A display scale for the whole desktop.** BUILT 2026-10-29 from the "SaunaOS display scale" canvas (M1, S2): `display.scale` (Display > Screen, 100/125/150/175/200 as steps, a live `uui_scalesample` and the step recommended from EDID's size, or the width alone without one -- recalibrated the same day to the maintainer's 125% on both the ASUS and the X99; First-boot setup's Appearance page starts at it). fontd rasterizes at text size x scale and publishes the scale in its beacon; ring 3 multiplies a fixed pixel through `ugfx_px()` (radii, gaps, pads, the focus ring, the taskbar's height, resize bands, popup margins, desktop icons); the cursor takes its exact in-between set (`arrow@1.25x.qoi` .. `@1.75x`, the same day), else the nearest whole one; open windows grow by new/old, as Windows' WM_DPICHANGED suggests. **Strokes stay 1 px** -- the window frame and a control's border -- as Windows 11's window border does: the frame's 1 px is spelled `x + 1` / `w - 2` through the WM and the content-size protocol. Open: icon art above 64 px; window sizes remembered in pixels.
 
-- [x] **A thin-at-rest scrollbar that costs no column.** DONE 2026-10-10 for the Terminal, the maintainer's ask the same day: at rest the 3 px thumb sits inside the margin, the grid takes the column back, and under the pointer the bar widens over the last column. Lists keep the reserved strip -- their rows run to the edge with no margin to hide a resting thumb in (`docs/decisions/gui.md`, "Every scrollbar is one shared state in a reserved strip").
+- [x] **A thin-at-rest scrollbar that costs no column.** DONE 2026-10-10 for the Terminal, the maintainer's ask the same day: at rest the 3 px thumb sits inside the margin, the grid takes the column back, and under the pointer the bar widens over the last column. Lists keep the reserved strip -- their rows run to the edge with no margin to hide a resting thumb in (`docs/decisions/gui-toolkit.md`, "Every scrollbar is one shared state in a reserved strip").
 
 ~~Basic image support~~ -- done: a BASELINE JPEG decoder in RING 3
 (`userland/libs/media/uimg_jpeg.c`, behind `uimg.h`'s codec table), with
@@ -1186,7 +1186,7 @@ rasterizes a TrueType face in fixed point, `kernel/drivers/font_face.c`
 is the `/usr/share/fonts` registry, `fontface`/`fontsize` switch face and
 size (any size, not just a baked one), and text is MEASURED through
 `gfx_char_advance()`/`ugfx_char_advance()` rather than multiplied.
-`docs/decisions/drivers.md` and `docs/decisions/gui.md` carry the
+`docs/decisions/drivers.md` and `docs/decisions.md` carry the
 reasoning; what follows is only what is still missing, and why each piece
 is where it is.
 
@@ -1211,7 +1211,7 @@ the API, where "an app might want a different font" never quite did.
 **Hinting: BUILT 2026-11-16.** A light, vertical-only autohinter
 (`media/ttf_hint.c`), FreeType's latin autohinter in light mode cut down;
 why this shape and not the font's own instructions, and why sRGB and
-grayscale: docs/decisions/gui.md, "Small text: our own light autohinter,
+grayscale: docs/decisions/gui-drawing.md, "Small text: our own light autohinter,
 blended in sRGB, grayscale only". `tools/dev/font_compare.py` draws it
 beside FreeType's.
 
@@ -1456,7 +1456,7 @@ What remains, and what each needs:
   formats first (`text` vs `files`), since a paste has to know what it
   is getting.
 - **Drag-and-drop within one window** -- BUILT 2026-09-10 as a router
-  session (`docs/conventions/gui.md`, `docs/decisions/gui.md`): a row
+  session (`docs/conventions/gui.md`, `docs/decisions.md`): a row
   press past a threshold is a drag, empty space is still the band, a
   target highlights in the accent, move by default and copy with Ctrl.
   `filemanager_test.py` drives it with a confirmed row aim and a
@@ -1465,7 +1465,7 @@ What remains, and what each needs:
   carries the payload state, offers `WIN_EV_DRAG_OVER/LEAVE/DROP` to the
   window under the held pointer, and the desktop is a source and a
   target. The payload rides a DRAG SLOT beside the clipboard in the
-  same page (`docs/decisions/gui.md`), not the clipboard itself.
+  same page (`docs/decisions.md`), not the clipboard itself.
 - **A clipboard history ring**, once there is more than one format.
 
 ### Runtime + interop
@@ -1833,7 +1833,7 @@ ACPI PM timer, which plain TCG has) it is ONE-SHOT, armed for the next
 deadline, and it stops in the idle helper. Measured on a quiet TCG
 desktop at `option hz = 1000`: the tick stopped ~95% of the time, ~70
 timer interrupts a second, sleeps ending within ~60 us of their
-deadline. `docs/decisions/kernel.md` has why it is not simply a faster
+deadline. `docs/decisions.md` has why it is not simply a faster
 tick. What is left is listed under this milestone: TSC-deadline mode, a
 one-shot PIT for machines without a LAPIC, and nanosecond waits in the
 ABI (every wait is still asked for in whole milliseconds).
@@ -1852,7 +1852,7 @@ CPUID leaf 15H is still not read; 16H answers where it exists.
 **Leave the PIT unprogrammed when nothing needs it.** Once the tick is
 on the LAPIC timer and the clock is the TSC or the PM timer -- and
 calibration no longer counts PIT ticks -- the PIT's channel 0 is started
-at boot only to be masked (`docs/decisions/kernel.md`, "the PIT is
+at boot only to be masked (`docs/decisions.md`, "the PIT is
 masked rather than stopped"). Linux has skipped initialising it since
 about 5.3 when `apic_needs_pit()` says so. Here that means `pit_init()`
 only on the paths that use it: no LAPIC, `nomsi`, `clocksource=pit`,
@@ -2855,7 +2855,7 @@ pointer grab TWS does not have), and resizing.
   at build time, or supplied by the user) is a licensing question as
   much as a size one. **Settled:** fetched at build time only with
   `EXTRAS=1`, or by DOOM's own game-data card at the user's request,
-  pinned by SHA-256 (`docs/decisions/gui.md`).
+  pinned by SHA-256 (`docs/decisions.md`).
 - **The backend**, `DG_Init`/`DG_DrawFrame`/`DG_SleepMs`/`DG_GetTicksMs`/
   `DG_GetKey` over `uapp`, plus a palette-to-RGB conversion and an
   integer scale from 320x200.
@@ -3170,7 +3170,7 @@ measuring it.** Either can be done at any point, including first.
 
 - [x] ~~Shared read-only text pages between instances of the same binary~~ DONE 2026-11-04. The loader (`kernel/proc/elf.c`) maps a read-only PT_LOAD page of a file under `/bin`, `/lib` or `/tests` from the system image cache (`kernel/mm/imgcache.c`), BORROWED; a writable segment stays private. The cached page is keyed by (path, segment, address) and built exactly as a private one, so it covers the static `-n` binaries whose file offsets are not page-congruent. Measured under KVM: a second or third Notepad costs 858 frames where it cost 882, and `spawn hello` went from about 0.21 to 0.17 ms. On the ASUS (bare metal, `sys_bench.py --host`, 3 runs): `spawn hello` 0.49 -> 0.27 ms and `spawn ls` 1.02 -> 0.78 ms, and after three Notepads the cache held 893 pages of 43 files with 0 not shared. A Notepad's memory there is dominated by its window buffers (~1,800 frames an instance), so the code saving does not show in free-frame counts on hardware. What it costs: the text of a program that has EXITED stays cached until reboot (the cache never evicts; that needs a per-frame map count) -- an idle desktop holds about 200 KiB more than before, mostly boot-time programs. `/tests/imgshare_test` is the check, in `usertest_run.py`.
 
-- [x] ~~Shared text pages across processes using the same library, which is most of the point~~ DONE with the `/lib` image cache (2026-08-28; `docs/decisions/kernel.md`). Until 2026-11-04 it was a fixed 512 frames, which `/lib`'s read-only pages alone outgrew after the library split -- every later page silently went private per process, with no log and no counter; it now grows to fit, looks pages up by hash, and counts and logs a page that should have been shared and was not (`meminfo`'s `not shared`).
+- [x] ~~Shared text pages across processes using the same library, which is most of the point~~ DONE with the `/lib` image cache (2026-08-28; `docs/decisions.md`). Until 2026-11-04 it was a fixed 512 frames, which `/lib`'s read-only pages alone outgrew after the library split -- every later page silently went private per process, with no log and no counter; it now grows to fit, looks pages up by hash, and counts and logs a page that should have been shared and was not (`meminfo`'s `not shared`).
 
 - [ ] **A per-frame reference count.** Nothing in this kernel has one. `PAGE_BORROWED` says "somebody else frees this", NOT "count me", so it cannot express two owners -- which is what every item below needs. Roughly what Linux's `struct page` array buys, and the same structure the one-directional `meminfo audit` would need to find ordinary leaks
 
@@ -3191,7 +3191,7 @@ measuring it.** Either can be done at any point, including first.
   adjusted by `oom_score_adj`, -1000 exempting one) and kills it while
   the faulter waits; a service here would want an `OOMScoreAdjust=`.
   After direct reclaim (stage 4), which is what should be tried first.
-  `RLIMIT_DATA` (`docs/decisions/kernel.md`, "A process's memory is
+  `RLIMIT_DATA` (`docs/decisions/kernel-memory.md`, "A process's memory is
   limited where it asks") keeps a program that sets one from getting
   here; nothing else does.
 
@@ -3240,9 +3240,9 @@ existing.
 
 - [x] **Retire `uapp_desc.tick_ms` as a REQUIREMENT.** DONE 2026-10-10: a `tick_ms` of 0 arms a 33 ms timer, and the polling loop is `UAPP_POLL`'s, which DOOM and `fsclient` set. It exists because an app with no cadence otherwise polls with `sys_yield()` at full speed; Control Panel omits it and burns 100% of every slice it is given. With wait queues it becomes an optimisation rather than the difference between a well-behaved app and a spinning one.
 
-- [x] **Two scheduling classes, Linux-shaped.** DONE 2026-10-10: `SCHED_FIFO`/`SCHED_RR` (1..99) above `SCHED_OTHER`, nice a CFS weight rather than a rank, a per-process watchdog and a work-conserving throttle, and only init may raise anything -- services ask through `CPUSchedulingPolicy=`; toywm runs `SCHED_RR 1` and snddrv `SCHED_FIFO 20`. Under four busy ordinary processes the compositor's worst frame-wake lateness went from 975 us to 30-34 us (KVM, `latency_under_io.py --load cpu`). Built before the GUI's ring-3 stage 4 after all: the kernel context simply takes part in the fair class at nice 0, so nothing here assumes `ROT_KERNEL` stays. `docs/decisions/kernel.md`, "Two scheduling classes: realtime above fair, and nice is a share".
+- [x] **Two scheduling classes, Linux-shaped.** DONE 2026-10-10: `SCHED_FIFO`/`SCHED_RR` (1..99) above `SCHED_OTHER`, nice a CFS weight rather than a rank, a per-process watchdog and a work-conserving throttle, and only init may raise anything -- services ask through `CPUSchedulingPolicy=`; toywm runs `SCHED_RR 1` and snddrv `SCHED_FIFO 20`. Under four busy ordinary processes the compositor's worst frame-wake lateness went from 975 us to 30-34 us (KVM, `latency_under_io.py --load cpu`). Built before the GUI's ring-3 stage 4 after all: the kernel context simply takes part in the fair class at nice 0, so nothing here assumes `ROT_KERNEL` stays. `docs/decisions/kernel-processes.md`, "Two scheduling classes: realtime above fair, and nice is a share".
 
-- [x] **Realtime for a program started by hand.** DONE 2026-10-16: a program asks init over its control channel (`INITCTL_REALTIME`, `uinitctl_realtime()`, `chrt`), and init grants it only when the target pid's PROGRAM -- the kernel's exec-path record -- is a loaded service's `Exec=` with a realtime `CPUSchedulingPolicy=`, or an `/etc/realtime.d` entry's, at no more than the listed priority. An exec now ends a granted class, and `chrt`'s launch form spawns its program `SPAWN_STOPPED` so a refused one never runs. A hand-started `snddrv` asks for itself and serves `SCHED_FIFO 20`. `docs/decisions/kernel.md`, "Realtime for a program started by hand: init checks the PROGRAM".
+- [x] **Realtime for a program started by hand.** DONE 2026-10-16: a program asks init over its control channel (`INITCTL_REALTIME`, `uinitctl_realtime()`, `chrt`), and init grants it only when the target pid's PROGRAM -- the kernel's exec-path record -- is a loaded service's `Exec=` with a realtime `CPUSchedulingPolicy=`, or an `/etc/realtime.d` entry's, at no more than the listed priority. An exec now ends a granted class, and `chrt`'s launch form spawns its program `SPAWN_STOPPED` so a refused one never runs. A hand-started `snddrv` asks for itself and serves `SCHED_FIFO 20`. `docs/decisions/kernel-processes.md`, "Realtime for a program started by hand: init checks the PROGRAM".
 
 - [x] ~~**Replace the preemption guard with a real sleeping lock.**~~ DONE 2026-09-18 (69c02656), and its payoff landed 2026-09-23 when `ata.c`'s DMA and cache-flush waits started sleeping under it. What that took, and the convoy it exposed, is `docs/design/blocking-design.md`'s "What stage 2 found".
 
@@ -3461,7 +3461,7 @@ Listed with the honest reason each is or isn't attractive.
 
 - [x] ~~NIC driver~~ -- the roadmap said "rtl8139 first", which predated anyone measuring what the emulator offers. QEMU's default `pc` machine has always attached an **e1000 with user-mode networking** when no `-net` option is given, so every guest this project ever booted had an unclaimed NIC on the bus; that made it the card a driver can assume. **virtio-net landed in the same change**, because an interface with one implementer gets shaped around that implementer and the previous four registries here all had to be re-cut for exactly that reason -- see `docs/decisions/drivers.md`.
 
-- [x] ~~Ethernet/ARP/IP stack~~ -- `kernel/net/`, in the kernel rather than a ring-3 service: sockets would otherwise become IPC to a daemon and this OS has no IPC that can carry them (no unix sockets, `PIPE_MAX` is 8 kernel-wide, a pipe carries no credentials). Fragments are reassembled and an over-MTU datagram is split (`ipv4_frag.c`, 2026-09-30); routing is two rules per device. `docs/decisions/kernel.md` has the full argument including the case against.
+- [x] ~~Ethernet/ARP/IP stack~~ -- `kernel/net/`, in the kernel rather than a ring-3 service: sockets would otherwise become IPC to a daemon and this OS has no IPC that can carry them (no unix sockets, `PIPE_MAX` is 8 kernel-wide, a pipe carries no credentials). Fragments are reassembled and an over-MTU datagram is split (`ipv4_frag.c`, 2026-09-30); routing is two rules per device. `docs/decisions.md` has the full argument including the case against.
 
 - [x] ~~ICMP echo + a `ping` command~~ -- `/bin/ping` and `/bin/ifconfig`. The proof is `tools/tests/sweep/net_test.py`, whose oracles are both on the HOST: SLIRP answers the echoes and shares no code with the guest, and every frame is dumped to a pcap and decoded with the IPv4 and ICMP checksums recomputed there.
 
@@ -3471,7 +3471,7 @@ Listed with the honest reason each is or isn't attractive.
 
 - [x] ~~DNS resolver~~ -- `userland/libs/net/uresolv.c`, shared by `/bin/host` and `/bin/ping`, with the server read from `/etc/resolv.conf` (Unix's path, this repo's `key=value`). The parser is the interesting half: a DNS name can end in a POINTER to an earlier offset, which lets a reply point a name at itself, so every walk carries a jump budget; and every answer is examined rather than the first, because a CNAME answers with the alias record *and* the address record.
 
-- [x] ~~**A blocking receive**~~ -- the wakeup question is answered by having the driver's ISR wake ONE channel for the whole stack and the woken reader run `net_poll()` itself, so protocol code still never runs in interrupt context. `scheduler_block_current_until()` is the new general primitive (Linux's `schedule_timeout()`), and the deadline lives on the SOCKET because a blocking syscall here is re-run rather than resumed. Four clients lost their poll loops. It also exposed a pre-existing bug worth knowing: `fd_desc_alloc()` did not zero the slot, so `nonblock` survived a close and was inherited by the next program's socket -- see `docs/decisions/kernel.md`.
+- [x] ~~**A blocking receive**~~ -- the wakeup question is answered by having the driver's ISR wake ONE channel for the whole stack and the woken reader run `net_poll()` itself, so protocol code still never runs in interrupt context. `scheduler_block_current_until()` is the new general primitive (Linux's `schedule_timeout()`), and the deadline lives on the SOCKET because a blocking syscall here is re-run rather than resumed. Four clients lost their poll loops. It also exposed a pre-existing bug worth knowing: `fd_desc_alloc()` did not zero the slot, so `nonblock` survived a close and was inherited by the next program's socket -- see `docs/decisions.md`.
 
 - [x] ~~**TCP**~~ -- client side. `kernel/net/tcp.c`: an active open, an in-order byte stream, retransmission with exponential backoff, and an orderly close. `/bin/wget` is the proof, and `tools/tests/sweep/net_test.py`'s tenth phase fetches from python's own `http.server` on the host -- an implementation that will not complete a handshake this OS gets wrong.
 
@@ -3507,7 +3507,7 @@ Listed with the honest reason each is or isn't attractive.
 
 - [ ] An ICMP error reaching the socket that caused it -- reports are SENT (`icmp_send_error`), and one that arrives is dropped, because a socket has nowhere to put an asynchronous failure. An error queue is the same missing machinery the blocking receive needs, so the two arrive together or not at all.
 
-- [ ] Path MTU Discovery -- RFC 1191: set DF, treat ICMP "fragmentation needed" as the next hop's MTU, cache it per destination, and size TCP's MSS and UDP's fragments from it. NOT built on purpose with fragmentation (2026-09-30), because DF without it is a black hole on any smaller link; `docs/decisions/kernel.md`, "IPv4 fragments are reassembled in a bitmap". Needs the ICMP error path above first: an arriving Frag Needed is dropped today.
+- [ ] Path MTU Discovery -- RFC 1191: set DF, treat ICMP "fragmentation needed" as the next hop's MTU, cache it per destination, and size TCP's MSS and UDP's fragments from it. NOT built on purpose with fragmentation (2026-09-30), because DF without it is a black hole on any smaller link; `docs/decisions/kernel-network.md`, "IPv4 fragments are reassembled in a bitmap". Needs the ICMP error path above first: an arriving Frag Needed is dropped today.
 
 - [ ] Download over a USB NIC -- **measured 2026-09-30** with `speedtest` (4 streams, RETN Helsinki, 7.5 ms): the ASUS over its RTL8153 downloads 199-233 Mbit/s and uploads 50, where Linux on the dev host, same line, same server, 4 `curl` streams, gets ~810 down and ~53 up. Upload is the LINE's; download is this machine's. What is known: raising `NET_RX_QUEUE` from 64 to 256 took it from 161 to ~230 and the queue's drops from 1753 to 43 a test, so the software receive queue was one limit and is no longer the main one. What is NOT established: which of the remaining suspects is -- the RTL8153's receive buffers were one (4 KiB, one frame each; receive aggregation in 48 KiB took a LAN `wget` from ~30.6 to ~38.4 MB/s on 2026-10-15), then the wake-to-run latency of the reader (a blocked process resumes at the next tick), or per-segment CPU in `tcp_input()` on one core. Measure before choosing: `ifconfig`'s drop counter after a run, and the same test with `-n 1` and `-n 6`.
 
@@ -3617,7 +3617,7 @@ case where the second fault does not occur.
 
 **THE DRY RUNS WERE SCHEDULING, AND ARE FIXED** (2026-09-23): a wake
 of a better-level process now preempts, the preempted process resumes
-first, and `snddrv` runs at -10 (docs/decisions/kernel.md, "A wake
+first, and `snddrv` runs at -10 (docs/decisions/kernel-scheduling.md, "A wake
 preempts only from a better level, and the preempted process resumes
 first"). 0 dry and clean by ear at both speeds, against 161-227 dry at
 `--prio 0` under the same disturbance.
@@ -4046,7 +4046,7 @@ caller is a test.
 
 - [ ] **A clipboard per session when several sessions run at once: a page name per session.** One session holds the seat at a time today (users-design, "ONE SESSION AT A TIME"), so the page keeps the one name `clipboard` and `SHM_USER` keeps other accounts out. Concurrent sessions (a second seat, an RDP-style session) need a page per session -- Windows' `\Sessions\N\BaseNamedObjects` -- which every client and the sandboxes' `unveil("shm:clipboard")` would have to follow; two sessions of ONE account would also share a page until then.
 
-- [x] **The kernel's resource tables, grown to a ceiling sized from RAM.** DONE 2026-10-28. Each grows on demand to a ceiling computed from RAM at first use and logs ONE line when it is reached (`kernel/klimit.h`; docs/decisions/kernel.md, "Kernel limits are sized from RAM, not settings or rlimits"): open-file descriptions and each process's descriptor table (which now grows by doubling from 64), ramfs nodes (bounded by the mount's byte budget alone), the compositor's path watches (kslots; the event queue folds watches past 16 into one overflow notice), userfs shares, and strace's traces, arms and traced address spaces (bounded by the ring memory they pin). The mmap region list keeps its fixed 1024 and now logs it -- see "mmap regions in a tree". No setting and no rlimit, by choice.
+- [x] **The kernel's resource tables, grown to a ceiling sized from RAM.** DONE 2026-10-28. Each grows on demand to a ceiling computed from RAM at first use and logs ONE line when it is reached (`kernel/klimit.h`; docs/decisions/kernel-memory.md, "Kernel limits are sized from RAM, not settings or rlimits"): open-file descriptions and each process's descriptor table (which now grows by doubling from 64), ramfs nodes (bounded by the mount's byte budget alone), the compositor's path watches (kslots; the event queue folds watches past 16 into one overflow notice), userfs shares, and strace's traces, arms and traced address spaces (bounded by the ring memory they pin). The mmap region list keeps its fixed 1024 and now logs it -- see "mmap regions in a tree". No setting and no rlimit, by choice.
 
 - [x] ~~**Config files read at their own size, past 4 KiB.**~~ DONE 2026-10-29. `struct etc_config_buf`'s `data` is a pointer the LOAD allocates at the file's size, through a `struct etc_config_mem` the buffer remembers (`etc_config_kmem` in the kernel, `uconf_mem` in ring 3, since the shared parser can name neither allocator), and `etc_config_buf_free()` releases it; every call site in both rings frees on every return path. `ETC_CONFIG_BUF_MAX` and `ETC_CONFIG_MAX` are gone: `ETC_CONFIG_FILE_MAX` (1 MiB) is a sanity bound, over which a load is REFUSED and logged once, and a rewrite of a file that exists but cannot be read whole now refuses rather than replacing it with one key (it used to start from an empty document). A rewrite is sized by `etc_config_buf_set_room()`, or made by `etc_config_buf_set_alloc()`, whose NULL is a refusal and whose empty buffer is an emptied file. The kernel's 8-slot load cache and ring 3's `uconf.c` cache (a table that grows with the files it holds, since 2026-11-14) keep each document at its own size under a 256 KiB total-bytes cap that evicts least-recently-used and logs the first time it is hit; the three kernel globals (`klog_config.c`, `mouse_config.c`, `storage_config.c`) were statics only for the frame budget and are locals now. `check_config_size.py` checks the shipped files against the bound. KTESTs and `etc_config_test` read 3, 5 and 64 KiB files whole, grow one with a set, refuse one past the bound, log the cap once and check the heap over N loads.
 
@@ -4236,8 +4236,8 @@ The whole plan, the routes and the case against each are in `docs/design/w16-des
 - [ ] **w16: Help Viewer's rest.** BUILT 2026-10-21 (History list, 2026-10-21: a popup under the History button, newest first, session only): `lib/uhlp` reads WinHelp 3.0/3.1 files (every .HLP of Windows 3.11 opens, every link resolves, ASan/UBSan clean; `tools/hostchecks/uhlp_hostcheck.py` checks it against written files and a fuzz of mutated ones), `ui/uui_helpview` draws a topic, `/bin/wm/apps/hlpview` is the A2 viewer (Contents as the links' tree, keyword Index, full-text Find, Back/Forward, browse sequence, pop-ups, zoom, copy), and `WinHelp()` opens it through `/bin/hlpbroker`. Picked 2026-10-21: everything, the setting in Retro Launcher's Options + per program, and WINHELP.EXE as an option. Windows' own WINHELP.EXE also runs under w16 now (thirty-six more calls) and is the Help setting's other choice. Macros built 2026-10-21 (`lib/uhlpmac`: jumps, pop-ups, commands, marks, `IfThen`, buttons under the contents list; the Glossary button of 28 of Windows 3.11's 41 files); not built: `Annotate`, `Print`, `SetContents`, secondary windows, menus a file adds (each says so in the log); `ExecProgram` is refused on purpose. Built 2026-10-21 from the side-by-side with WINHELP.EXE (under w16 and on the real 3.11 VM): WMF pictures (`ui/uwmf_draw`, MSMAIL.HLP's Expand/Collapse strip; sized from HIMETRIC at 96 dpi), the non-scrolling region found by record address (it was never found) and drawn in the file's main-window colour (RASPHONE.HLP's grey), window names and captions from the right offsets, a hanging header row's border from its first line, the topic's top margin, plain hidden hotspots, and a damaged last |TOPIC block kept up to the damage (the Finnish PACKAGER.HLP opened nowhere before). Still to build: bookmarks, annotations. Not built on purpose: 3.1 "new font" tables -- no 3.11 file, English or Finnish, has one to check a reader against.
 
 - [x] ~~**Stage 1: the 16-bit CPU interpreter.** The foreign check needs the host kernel's `modify_ldt` (`CONFIG_MODIFY_LDT_SYSCALL`); a host without it skips the check and says so, it does not pass.~~ DONE 2026-10-18: about 600k random instructions match the host CPU, undefined flags masked; x87 is not emulated (a fault that says so).
-- [x] ~~**Stage 2: toywm's undecorated windows and client-started move/resize.** A new layer boundary: the client, not the WM, draws the frame of such a window, and asks the WM to run the drag. The taskbar button, focus and Alt+F4 stay the WM's.~~ DONE 2026-10-18 -- `docs/decisions/gui.md`, "A client may draw its own frame and ask the compositor to run its drags".
-- [x] ~~**w16: a fault or an unimplemented call as a crash report.**~~ DONE 2026-10-19: the Windows 3.1 Application Error box in the program's window, then `abort()` with `set_abort_message()` naming the call or the fault, CS:IP and the registers as the fault found them -- `docs/decisions/kernel.md`, "A program's last words are an address, read at the crash". `/usr/share/w16/fault.exe` faults on a click and calls ExitWindows on a right click.
+- [x] ~~**Stage 2: toywm's undecorated windows and client-started move/resize.** A new layer boundary: the client, not the WM, draws the frame of such a window, and asks the WM to run the drag. The taskbar button, focus and Alt+F4 stay the WM's.~~ DONE 2026-10-18 -- `docs/decisions/gui-compositor.md`, "A client may draw its own frame and ask the compositor to run its drags".
+- [x] ~~**w16: a fault or an unimplemented call as a crash report.**~~ DONE 2026-10-19: the Windows 3.1 Application Error box in the program's window, then `abort()` with `set_abort_message()` naming the call or the fault, CS:IP and the registers as the fault found them -- `docs/decisions/kernel-debugging.md`, "A program's last words are an address, read at the crash". `/usr/share/w16/fault.exe` faults on a click and calls ExitWindows on a right click.
 - [x] ~~**w16: INI files on drive C:, and the Win16 Programs launcher with per-program settings.**~~ DONE 2026-10-19: the profile calls read and write real INI files below `drive_c` (`/home/user/Win16`; a bare name is in its `WINDOWS`, as 3.1 put it). `/etc/win16.conf` holds the defaults -- scale, frame, the version GetVersion answers, what a fault does, trace, drive C: and the folders the launcher looks in -- and `/etc/win16/<program>.conf` the first six for one program, keyed by its path, as Windows' compatibility settings are keyed by the executable. The launcher (`/bin/wm/apps/win16`) learns each program's description, icon and how much of what it imports `w16` has from `w16 --check`, so it parses no program itself, and shows the last run from `/var/lib/win16/<program>.last`.
 - [x] ~~**w16: a program's missing calls in a window of their own, with names and kinds for every Win16 DLL.**~~ DONE 2026-10-19: `win16 --calls FILE` (the details panel's Missing calls... button) lists module, ordinal, function and kind with a chip per module (`ui/uui_chips.h`), a search, Copy, Save as text and Show all imports -- Dependency Walker's shape. The name table covers COMMDLG, SHELL, KEYBOARD, SOUND, SYSTEM, TOOLHELP, MMSYSTEM, DDEML, OLECLI, OLESVR, LZEXPAND, VER and WIN87EM beside KERNEL, USER and GDI, and KERNEL's constants; each export's kind comes from the generator's `KIND_RULES`. `uui_table` sorts any number of rows now (it stopped at 256, and Write imports 262).
 - [x] ~~**w16: the menu bar from the MENU resource, accelerators, dialogs from DIALOG resources, MessageBox.**~~ DONE 2026-10-19: Minesweeper's Game and Help menus, Best Times, Custom Field and About all work; `/usr/share/w16/dialog.exe` is the committed sample `w16_gui_test.py` drives. The choices that day: a dialog is an owned window (not a toolkit popup), ShellAbout in 3.1's layout with SaunaOS where 3.1 named itself, and WinHelp saying it cannot show a .HLP file.
@@ -4255,8 +4255,8 @@ The whole plan, the routes and the case against each are in `docs/design/w16-des
 - [x] ~~**w16: the launcher's Run with trace.**~~ DONE 2026-11-01: the details panel's split Run button runs a program with a trace, and after a stop its footer's Open the trace opens the file in Log Viewer.
 - [ ] **w16: Move and Size on the control menu.** 3.1 moved and sized a window from the keyboard after these items (arrow keys, Enter); `WIN_REQ_MOVE_START` is honoured only while a button is held, so toywm needs a keyboard-driven drag first -- KWin's and Windows' Alt+F7/Alt+F8 are the same feature. Greyed until then.
 - [ ] **Several top-level windows per uapp process.** (Owned dialogs done 2026-10-19: `uapp_window_desc` gained `on_draw`, pointer hooks and `UAPP_WIN_NO_DECOR`, which is what w16's dialogs are.) `uapp_window_open()` opens only widget dialogs owned by the main window, one level deep, with no pixel `on_draw`; a Win16 program may create any number of top-level windows and owned popups.
-- [ ] **w16: Lighthouse playable.** Sierra's 1996 adventure (the user's CDs, local only) installs with its own Setup and plays its intro since 2026-11-14 (`docs/design/w16-design.md`, stage 4). **2026-11-15: the JIT (`docs/design/w16-jit-design.md`, stage 1) runs it 53 MIPS on the ASUS (19 interpreted), its recommended machine's range; whether its rooms play well there is the open part.** What is left was measured, not guessed: the interpreter ran 20 MIPS under KVM on the dev host (`--trace`'s every-16M-instructions line gives the rate), ~29 after the descriptor cache. **On the ASUS, 2026-11-15** (a timing build: wall time, and time inside each module's calls): ~11 MIPS, ~90% of it the program's own code; the scheduler then gave a lone busy process half the CPU, `PeekMessage` slept 1 ms per empty answer and the CPU's small copies were calls -- all three fixed the same day, and it runs ~21 MIPS. The rest is the interpreter: `docs/design/w16-jit-design.md`. SCI decodes its Robot and VMD videos and its pictures in its own 32-bit code, so scene changes take seconds. It runs fullscreen, fitted at 4:3 (`docs/decisions/gui.md`). The intro is drawn interlaced (alternate rows black) -- most likely SCI32's own "black-lined" video, which ScummVM offers as an option; NOT established against the real thing. Disc 2 needs a CD change (its own item). Test with `../saunaos-other/scripts/lhvm.py` (slot 6, both images staged in seconds now that `tfs3_writer` writes a file in one pass): `start`, `game`, `qclick X Y` (the REAL pointer: the debug console's injected click is gone after one event, and the game follows the pointer), `shot NAME`.
-- [x] ~~**`mprotect()` and W^X for anonymous memory, with a `prot_exec` pledge promise.**~~ DONE 2026-11-15: `SYS_MPROTECT` (anonymous memory only; regions split as `munmap` does and fold back when a run of one protection rejoins), PROT_WRITE with PROT_EXEC refused with -EACCES by `SYS_MMAP`, `SYS_MPROTECT` and the ELF loader (a W+X segment; none of the 3,786 ELFs the build stages has one), and the `prot_exec` promise for executable memory a program could have written -- anonymous, or a file outside `/bin`, `/lib` and `/tests` (`docs/decisions/kernel.md`, "W^X for every mapping, and executable memory a program wrote needs `prot_exec`"). `PROT_NONE` followed on 2026-11-19 (`docs/decisions/kernel.md`, "`PROT_NONE` keeps the data, costs nothing until made accessible, and the arena is 64 TiB"). KTESTs in `kernel/mm/mprotect_test.c`, ring 3 in `mmap_test.c` and `sandbox_test.c`. Found 2026-11-15: `SYS_MMAP` (2026-08-28, after the W^X work above) takes `PROT_WRITE | PROT_EXEC` together on an anonymous mapping and the fault path maps the page writable AND executable, so W^X does not hold for anonymous memory -- in any process, sandboxed ones included; there is no `mprotect()` and no promise covering exec. The plan: `SYS_MPROTECT` on anonymous regions (split as `munmap` does, rewrite W/NX, flush), W|X refused by both calls (-EACCES, OpenBSD's), a promise for `PROT_EXEC` on anonymous memory, KTESTs (W|X refused, RW->RX runs, RX->write faults, a pledged process without the promise refused). Check first that nothing maps W|X today (the dynamic loader maps file segments R+X).
+- [ ] **w16: Lighthouse playable.** Sierra's 1996 adventure (the user's CDs, local only) installs with its own Setup and plays its intro since 2026-11-14 (`docs/design/w16-design.md`, stage 4). **2026-11-15: the JIT (`docs/design/w16-jit-design.md`, stage 1) runs it 53 MIPS on the ASUS (19 interpreted), its recommended machine's range; whether its rooms play well there is the open part.** What is left was measured, not guessed: the interpreter ran 20 MIPS under KVM on the dev host (`--trace`'s every-16M-instructions line gives the rate), ~29 after the descriptor cache. **On the ASUS, 2026-11-15** (a timing build: wall time, and time inside each module's calls): ~11 MIPS, ~90% of it the program's own code; the scheduler then gave a lone busy process half the CPU, `PeekMessage` slept 1 ms per empty answer and the CPU's small copies were calls -- all three fixed the same day, and it runs ~21 MIPS. The rest is the interpreter: `docs/design/w16-jit-design.md`. SCI decodes its Robot and VMD videos and its pictures in its own 32-bit code, so scene changes take seconds. It runs fullscreen, fitted at 4:3 (`docs/decisions.md`). The intro is drawn interlaced (alternate rows black) -- most likely SCI32's own "black-lined" video, which ScummVM offers as an option; NOT established against the real thing. Disc 2 needs a CD change (its own item). Test with `../saunaos-other/scripts/lhvm.py` (slot 6, both images staged in seconds now that `tfs3_writer` writes a file in one pass): `start`, `game`, `qclick X Y` (the REAL pointer: the debug console's injected click is gone after one event, and the game follows the pointer), `shot NAME`.
+- [x] ~~**`mprotect()` and W^X for anonymous memory, with a `prot_exec` pledge promise.**~~ DONE 2026-11-15: `SYS_MPROTECT` (anonymous memory only; regions split as `munmap` does and fold back when a run of one protection rejoins), PROT_WRITE with PROT_EXEC refused with -EACCES by `SYS_MMAP`, `SYS_MPROTECT` and the ELF loader (a W+X segment; none of the 3,786 ELFs the build stages has one), and the `prot_exec` promise for executable memory a program could have written -- anonymous, or a file outside `/bin`, `/lib` and `/tests` (`docs/decisions/kernel-memory.md`, "W^X for every mapping, and executable memory a program wrote needs `prot_exec`"). `PROT_NONE` followed on 2026-11-19 (`docs/decisions/kernel-memory.md`, "`PROT_NONE` keeps the data, costs nothing until made accessible, and the arena is 64 TiB"). KTESTs in `kernel/mm/mprotect_test.c`, ring 3 in `mmap_test.c` and `sandbox_test.c`. Found 2026-11-15: `SYS_MMAP` (2026-08-28, after the W^X work above) takes `PROT_WRITE | PROT_EXEC` together on an anonymous mapping and the fault path maps the page writable AND executable, so W^X does not hold for anonymous memory -- in any process, sandboxed ones included; there is no `mprotect()` and no promise covering exec. The plan: `SYS_MPROTECT` on anonymous regions (split as `munmap` does, rewrite W/NX, flush), W|X refused by both calls (-EACCES, OpenBSD's), a promise for `PROT_EXEC` on anonymous memory, KTESTs (W|X refused, RW->RX runs, RX->write faults, a pledged process without the promise refused). Check first that nothing maps W|X today (the dynamic loader maps file segments R+X).
 - [x] ~~**w16: a JIT for 32-bit code.**~~ DONE 2026-11-15, stage 1 of `docs/design/w16-jit-design.md`: blocks of a Win386 program's 32-bit flat code re-emitted as x86-64 with lazy flags, every access checked before it acts, what the translator lacks called out to the interpreter from inside the block, stores into translated code dropping it by 64-byte line; one arena flushed when full, W^X by `mprotect` under `prot_exec`. The `jit` setting, `--no-jit`, `--jit-threshold`, `--stats`. Lighthouse 19.3 -> 53.3 MIPS over its own time on the ASUS (61 -> 159 under KVM on the dev host); `cpu16_hostcheck.py` runs the 32-bit cases and sequences of them through it against the interpreter.
 - [ ] **w16: the JIT's blocks chained.** Stage 2 of `docs/design/w16-jit-design.md`: a block's direct jump patched to the next block's code, an indirect one through a small hash, so control stays in translated code. Measured 2026-11-15: blocks average ~5.3 instructions and the ASUS ran 680 million of them in 75 s of Lighthouse, a table lookup and a guard check between every two. A patched jump must be unpatched when its target is dropped (invalidation, a flush).
 - [ ] **w16: an installer's Program Manager groups as Retro Launcher entries.** Picked 2026-11-14: w16 answers PROGMAN's DDE commands (`[CreateGroup(...)]`, `[AddItem(cmd,title,icon)]`) by adding the programs to Retro Launcher's list, as Wine's Program Manager DDE server turned them into menu entries. Sierra's Setup now shows a "DdeConnect returned 400A" box per item and goes on.
@@ -4765,7 +4765,7 @@ before and after is the case for it or against it.
 
 **Measured 2026-09-03 on the laptop** (`gfxbench 20`, 1920x1080, PAT
 write-combining), before and after the write-combining split fix
-(`docs/decisions/kernel.md`):
+(`docs/decisions.md`):
 
 | | before | after |
 |---|---|---|
@@ -5276,7 +5276,7 @@ from that day, kept so the direction of travel can be measured later.
   records `damage_hunt.py` already losing this once.
 - `Milestone N` in prose. `check_milestones_are_named` rejects numbered
   headings in the two roadmap files only. About 50 numbered references
-  survive: `docs/decisions/gui.md` (16), `kernel.md` (13),
+  survive: `docs/decisions.md` (16), `kernel.md` (13),
   `storage.md` (8), `docs/reference/filesystem-layout.md` (6), `docs/guides/testing.md`.
   Either extend the check to prose across `docs/` or convert them
   through the legend at the end of this file.
@@ -5570,7 +5570,7 @@ straight through an active overlay to the widgets behind it, so a text
 field nobody can reach still answers the I-beam.
 
 The shape of the fix, from the attempt that was withdrawn (see
-`docs/decisions/gui.md`, kept and marked WITHDRAWN): stop the cursor
+`docs/decisions.md`, kept and marked WITHDRAWN): stop the cursor
 walk at an active overlay rather than falling through, and have `uapp`
 keep what the app ASKED for separate from what the compositor was TOLD,
 re-resolving the two every frame. **Per frame rather than per motion**

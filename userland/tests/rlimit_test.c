@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
                 "a private writable mmap() past it is ENOMEM -- it counts as data");
     // A read-only ANONYMOUS one counts too, unlike Linux: no shared zero
     // page here, so every page of it touched is a frame of its own
-    // (docs/decisions/kernel.md, the data-limit entry, widened 2026-11-12).
+    // (docs/decisions.md, the data-limit entry, widened 2026-11-12).
     errno = 0;
     void *ro = map(64 * MIB, PROT_READ);
     utest_check(ro == MAP_FAILED && errno == ENOMEM,

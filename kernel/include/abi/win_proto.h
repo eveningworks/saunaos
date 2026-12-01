@@ -1727,7 +1727,7 @@ struct win_shot {
 // app of the program the window is. The compositor keys on the program's
 // spawn PATH plus this id (userland/apps/system/toywm/gui_apps.h's wm_app_key()), so
 // two programs can never collide on an id; the price, a moved binary
-// forgetting its remembered size, is docs/decisions/gui.md's.
+// forgetting its remembered size, is docs/decisions.md's.
 #define WIN_APP_ID_LEN WIN_TITLE_LEN
 
 // A TITLE OR TAB LABEL LONGER THAN ONE MESSAGE travels in pieces of
