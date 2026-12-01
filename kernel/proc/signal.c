@@ -288,7 +288,8 @@ static int push_signal_frame(int pid, int sig, const struct k_sigaction *act,
     // rather than tidy: without it a signal arriving during its own
     // handler re-enters it, and a 4-page user stack does not survive
     // many rounds of that (kernel/uaddr.h).
-    scheduler_signal_set_blocked(pid, f.blocked | (1u << sig));
+    // And sa_mask's (struct k_sigaction's `mask`) with it.
+    scheduler_signal_set_blocked(pid, f.blocked | (1u << sig) | act->mask);
 
     regs[SCHED_TF_RSP] = sp;
     regs[SCHED_TF_RIP] = act->handler;
@@ -486,7 +487,7 @@ int signal_deliver_pending(int pid, uint64_t *regs, int at_syscall_entry) {
             // The frame now carries `saved` as its restore-on-sigreturn
             // mask; give the HANDLER the one the caller suspended under.
             if (was_suspended)
-                scheduler_signal_set_blocked(pid, suspend_mask | (1u << sig));
+                scheduler_signal_set_blocked(pid, suspend_mask | (1u << sig) | act.mask);
             return 1;
         }
         // Fell through: no room for a frame. The process is told the
@@ -511,8 +512,9 @@ int signal_deliver_fault(int pid, int sig, uint64_t *regs) {
     // effect here is the same and the reasoning is the one that matters
     // -- re-entering a handler that just faulted produces a loop that
     // ends in a stack overflow rather than a diagnosis.
+    // (Or inside another handler whose sa_mask holds it -- blocked either way.)
     if (scheduler_signal_blocked(pid) & (1u << sig)) {
-        klog_printf("signal: pid %d faulted inside its own SIG%s handler\n",
+        klog_printf("signal: pid %d faulted with SIG%s blocked -- in its own handler, or one masking it\n",
                     pid, signal_name(sig));
         return 0;
     }

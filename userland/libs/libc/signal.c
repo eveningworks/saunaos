@@ -17,16 +17,6 @@ __sighandler_t signal(int sig, __sighandler_t h) {
 int sigaction(int sig, const struct sigaction *act, struct sigaction *old) {
     struct k_sigaction kact, kold;
 
-    // A NON-EMPTY MASK IS REFUSED, not ignored. There is no syscall to
-    // block a signal outside its own handler, so honouring `sa_mask`
-    // is impossible -- and a call that returned 0 having quietly not
-    // done it would leave the caller believing a critical section is
-    // protected when it is not. Refusing names the gap at the call site.
-    if (act && act->sa_mask != 0) {
-        *__errno_location() = EINVAL;
-        return -1;
-    }
-
     if (act) {
         kact.handler  = (uint64_t)act->sa_handler;
         // THE RESTORER IS OURS TO SUPPLY, and only with a real handler:
@@ -35,14 +25,14 @@ int sigaction(int sig, const struct sigaction *act, struct sigaction *old) {
         // return anywhere so they must not carry one.
         kact.restorer = SIG_IS_HANDLER(kact.handler) ? (uint64_t)__sigrestore : 0;
         kact.flags    = (uint32_t)(act->sa_flags & SA_RESTART);
-        kact._pad     = 0;
+        kact.mask     = (uint32_t)act->sa_mask;   // the kernel blocks it while the handler runs
     }
 
     if (sys_sigaction(sig, act ? &kact : 0, old ? &kold : 0) < 0) return -1;
 
     if (old) {
         old->sa_handler = (__sighandler_t)kold.handler;
-        old->sa_mask    = 0;   // nothing was ever blocked -- see above
+        old->sa_mask    = kold.mask;
         old->sa_flags   = (int)kold.flags;
     }
     return 0;

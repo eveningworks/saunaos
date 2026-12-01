@@ -150,8 +150,9 @@ struct k_sigaction {
                        // handler, ignored (and reported back as 0) for
                        // the two sentinels
     uint32_t flags;    // SA_* below
-    uint32_t _pad;     // explicit, so the struct's layout is the same
-                       // in both rings with no packing to argue about
+    uint32_t mask;     // POSIX's sa_mask: blocked, besides the signal
+                       // itself, while the handler runs (1u << sig each;
+                       // SIGKILL and SIGSTOP dropped). 0 for the two sentinels
 };
 
 // A SIGNAL THAT INTERRUPTS A BLOCKING SYSCALL RESTARTS IT rather than

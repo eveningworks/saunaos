@@ -122,6 +122,10 @@ int sys_sigaction(struct syscall_ctx *c) {
             c->regs[14] = (uint64_t)(int64_t)-EINVAL;
             return 0;
         }
+        // Kept whatever the disposition, so it reads back as given; used
+        // only beside a handler. SIGKILL and SIGSTOP cannot be blocked
+        // (POSIX), so they are dropped, not refused.
+        act.mask &= ~((1u << SIGKILL) | (1u << SIGSTOP));
     }
 
     // -1 means the caller has no scheduler slot: the legacy

@@ -54,8 +54,7 @@ Every one sits on a call that already existed; what they add is the
 TRANSLATION between POSIX's shapes and this kernel's, which is the only
 thing `userland/tests/posix_test.c` tests. The rule they follow is
 `docs/design/libc-design.md`'s: **declare what can be honoured, and nothing
-else** -- so `sigprocmask()` is absent, a non-empty `sa_mask` is
-`EINVAL` rather than silently dropped, and `VMIN`/`VTIME` are
+else** -- so `VMIN`/`VTIME` are
 undefined so that a polling read is a compile error naming the line
 rather than a program that hangs.
 

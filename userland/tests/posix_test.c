@@ -52,6 +52,16 @@ static void checkf(const char *what, int ok, long got, long want) {
 static volatile sig_atomic_t g_hits;
 static void on_term(int sig) { (void)sig; g_hits++; }
 
+// sa_mask's proof: SIGTERM's handler, with SIGUSR1 in its mask, raises
+// SIGUSR1 and records whether that handler had run by the time it returns.
+static volatile sig_atomic_t g_usr1, g_usr1_inside;
+static void on_usr1(int sig) { (void)sig; g_usr1++; }
+static void on_term_raising(int sig) {
+    (void)sig;
+    raise(SIGUSR1);
+    g_usr1_inside = g_usr1;
+}
+
 int main(void) {
     utest_begin("posix_test", "the POSIX headers over the syscalls", UTEST_KLOG);
 
@@ -118,14 +128,32 @@ int main(void) {
         raise(SIGTERM);
         checkf("raise() reaches the handler installed through sigaction", g_hits == 1, g_hits, 1);
 
-        // A NON-EMPTY MASK IS REFUSED RATHER THAN IGNORED. This is the
-        // check that would fail if someone later "helpfully" dropped
-        // the mask on the floor to make more code compile.
+        // SA_MASK IS BLOCKED WHILE THE HANDLER RUNS -- raised, and ending
+        // a sigsuspend() (a shell's `wait`), which sets the mask its own way.
+        signal(SIGUSR1, on_usr1);
         memset(&act, 0, sizeof act);
-        act.sa_handler = on_term;
-        sigaddset(&act.sa_mask, SIGINT);
-        check("a non-empty sa_mask is refused, not silently dropped",
-              sigaction(SIGTERM, &act, 0) == -1 && errno == EINVAL, 0);
+        act.sa_handler = on_term_raising;
+        sigaddset(&act.sa_mask, SIGUSR1);
+        check("a non-empty sa_mask is accepted", sigaction(SIGTERM, &act, 0) == 0, 0);
+        memset(&old, 0, sizeof old);
+        check("...and read back", sigaction(SIGTERM, 0, &old) == 0 &&
+              sigismember(&old.sa_mask, SIGUSR1) == 1, 0);
+        g_usr1 = g_usr1_inside = 0;
+        raise(SIGTERM);
+        checkf("a signal in it waits while the handler runs", g_usr1_inside == 0, g_usr1_inside, 0);
+        checkf("...and is delivered once the handler returns", g_usr1 == 1, g_usr1, 1);
+        sigset_t hold, none;
+        sigemptyset(&hold);
+        sigaddset(&hold, SIGTERM);
+        sigemptyset(&none);
+        g_usr1 = g_usr1_inside = 0;
+        sigprocmask(SIG_BLOCK, &hold, 0);
+        raise(SIGTERM);              // pending: sigsuspend() delivers it
+        sigsuspend(&none);
+        sigprocmask(SIG_UNBLOCK, &hold, 0);
+        checkf("a handler that ends a sigsuspend() keeps its sa_mask", g_usr1_inside == 0, g_usr1_inside, 0);
+        checkf("...and the masked signal follows it", g_usr1 == 1, g_usr1, 1);
+        signal(SIGUSR1, SIG_DFL);
 
         signal(SIGTERM, SIG_DFL);
     }

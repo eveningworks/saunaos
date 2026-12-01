@@ -194,8 +194,10 @@ was "cannot deliver", not "signals are out of scope", so the header
 followed the capability the moment there was one (Stage 9 below). The
 reasoning is worth keeping precisely because it is the rule that let the
 exclusion be lifted without re-litigating anything: **declare what can
-be honoured, and nothing else.** Two things in Stage 8 are still refused
-under it -- `sigprocmask()` and a non-empty `sa_mask`.
+be honoured, and nothing else.** The two things Stage 8 refused under
+it have both been lifted the same way since: `sigprocmask()` once
+`SYS_SIGPROCMASK` existed, and a non-empty `sa_mask` once the kernel
+blocked it at delivery (`struct k_sigaction`'s `mask`, 2026-12-01).
 
 ## Staging
 
@@ -688,7 +690,8 @@ looks exactly like the call underneath working, which it is.
   would leave a caller believing a critical section is protected. That
   is this file's own rule ("declare what can be honoured") applied
   inside a function rather than to a header, and it is the same instinct
-  as `kernel/lib`'s parsers rejecting rather than guessing.
+  as `kernel/lib`'s parsers rejecting rather than guessing. (Both lifted
+  since, as the capability arrived -- see above.)
 - **The kernel's `struct sigaction` became `struct k_sigaction`.**
   POSIX's has different field names and carries `sa_mask`; the two
   cannot be one structure. **glibc makes this exact split** and calls

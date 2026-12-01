@@ -63,9 +63,8 @@ int sigismember(const sigset_t *s, int n);
 
 // --- dispositions -----------------------------------------------------
 
-// POSIX's action. `sa_mask` is DECLARED and REFUSED rather than
-// silently ignored: sigaction() returns -1/EINVAL for a non-empty one
-// (see the .c file). A parser rejects rather than guesses; so does this.
+// POSIX's action. `sa_mask` is blocked, besides the signal itself,
+// while the handler runs, and restored when it returns.
 struct sigaction {
     __sighandler_t sa_handler;
     sigset_t       sa_mask;
@@ -86,8 +85,8 @@ struct sigaction {
 __sighandler_t signal(int sig, __sighandler_t h);
 
 // Install and/or read back an action. Either pointer may be NULL.
-// Returns 0, or -1 with errno -- EINVAL for an unknown signal or a
-// non-empty `sa_mask`, EPERM for the three that cannot be caught.
+// Returns 0, or -1 with errno -- EINVAL for an unknown signal, EPERM
+// for the three that cannot be caught.
 int sigaction(int sig, const struct sigaction *act, struct sigaction *old);
 
 // SIGKILL and SIGSTOP are DROPPED from whatever you ask for rather than

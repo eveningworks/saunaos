@@ -38,7 +38,7 @@ which is what a fix is supposed to look like.
 # at an image with no test scripts on it.
 RUNNER = {
     "name": "dash_shell",
-    "covers": "dash behaves like a shell: 18 constructs",
+    "covers": "dash behaves like a shell: constructs, a caught signal, wait for a running child",
     "parallel": True,
 }
 
@@ -135,6 +135,15 @@ CASES = [
     ("trap-exit",
      "trap 'echo trapped' EXIT\necho before-exit\n",
      ["before-exit", "trapped"]),
+    # A CAUGHT SIGNAL: dash's handlers carry a full sa_mask.
+    ("trap-signal",
+     "trap 'echo caught' USR1\nkill -USR1 $$\necho after\n",
+     ["caught", "after"]),
+    # `wait` FOR A CHILD STILL RUNNING parks in sigsuspend() until
+    # SIGCHLD, which needs dash's handler installed.
+    ("wait-running",
+     "/tests/spin_test 20 &\nwait\necho waited $?\n",
+     ["waited 0"]),
 
     # **THIS ONE USED TO WEDGE THE MACHINE**, and it is in the table
     # rather than in a comment because that is what a fix looks like: a

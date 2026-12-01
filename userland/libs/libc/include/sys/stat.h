@@ -32,8 +32,8 @@ extern "C" {
 // dishonoured.** There are no permission bits on this filesystem at all,
 // so 0755 does not fail to be applied -- there is nothing for it to
 // mean. That is why this does not follow CLAUDE.md's usual rule of
-// REFUSING what it cannot honour (a non-empty `sa_mask` is `EINVAL`,
-// <termios.h>'s VMIN/VTIME are undefined on purpose): those refuse
+// REFUSING what it cannot honour (<termios.h>'s VMIN/VTIME are
+// undefined on purpose): those refuse
 // because obeying halfway would change behaviour a caller depends on.
 // Here the caller depends on a directory existing, and it does.
 //
