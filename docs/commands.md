@@ -19,7 +19,7 @@ current directory, so the final character is the whole difference.
 
 It matters more than tidiness: **`Ctrl-C` only works at a `$` prompt.**
 The kernel shell has no scheduler slot, so nothing owns the console and
-there is no foreground group to signal (`kernel/tty.h`).
+there is no foreground group to signal (`kernel/include/kernel/tty.h`).
 
 They used to be indistinguishable -- the kernel shell and the GUI
 Terminal both drew `<cwd>> `, and the kernel shell introduced itself as

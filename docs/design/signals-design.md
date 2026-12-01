@@ -246,7 +246,7 @@ into it: a pipeline is several processes, and interrupting only the last
 stage leaves the others running with the shell still waiting on them --
 so `cat big | grep x | less` would hang on `Ctrl-C` rather than stop.
 Process groups turned out to be an int per process and a field compare,
-which is a smaller thing than the plan assumed. `kernel/tty.h` holds the
+which is a smaller thing than the plan assumed. `kernel/include/kernel/tty.h` holds the
 console's owner and its foreground group; `SYS_TCSETPGRP`/`SYS_TCGETPGRP`
 move it, and only the owner may.
 
@@ -412,7 +412,7 @@ over every keystroke. There is deliberately no `SIGTTOU` -- see
   serve.
 - **Where does the INTR character get recognised?** ANSWERED as
   predicted: in `keyboard.c`, and written down as temporary in
-  `kernel/tty.h` rather than left to be discovered. It moves into a line
+  `kernel/include/kernel/tty.h` rather than left to be discovered. It moves into a line
   discipline when there is one.
 - **NEW, and it cost a leak before it was noticed:** "not the running
   process" and "not the loaded address space" are different questions.

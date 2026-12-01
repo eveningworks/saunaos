@@ -42,7 +42,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   top (what `make menuconfig` saves); `--options` then names them in a
   comment, which `update_server.py --publish` refuses and `preflight.sh`
   reports, and `--overrides` lists them. `--profile NAME` reads
-  `configs/NAME.conf` instead of the local file (`make PROFILE=NAME`);
+  `configs/NAME.conf` instead of the local file (`make PROFILE=NAME`); <!-- path-ok: placeholder -->
   publish's profile check passes only `release` (the preflight stamp still
   wants `--force` for one: preflight tests the debug-console build).
 - **`menuconfig.py`** -- `make menuconfig`: build.conf's options and

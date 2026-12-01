@@ -19,7 +19,7 @@ this the obvious way), not from how much history it accumulated.
 ---
 
 - **Monotonic time is an INTERFACE, and wall clock is not one of its
-  implementations.** `kernel/clocksource.h` -- sources register like
+  implementations.** `kernel/include/kernel/clocksource.h` -- sources register like
   `display_driver`s, best rating wins (PIT 110, TSC 300), and the core
   converts a raw counter with a mult/shift pair so the overflow
   reasoning lives in one audited place. The WALL clock stays out of it:
@@ -174,7 +174,7 @@ this the obvious way), not from how much history it accumulated.
   TELL THE WATCHDOGS, OR IT IS REPORTED AS A HANG.** The lockup detector
   panics after 10 s with no interrupt taken (where the CPU has a cycle
   counter) and the hardware watchdog resets an unfed machine
-  (`kernel/lockup.h`, `kernel/watchdog.h`). The two that exist say so:
+  (`kernel/include/kernel/lockup.h`, `kernel/include/kernel/watchdog.h`). The two that exist say so:
   the kernel debugger's `stop()` brackets itself with
   `watchdog_debugger_hold(1/0)`, which both honour, and `panic_finish()`
   calls `lockup_panic_stop()` before its countdown and feeds the
@@ -223,7 +223,7 @@ this the obvious way), not from how much history it accumulated.
   ATA and zeroed the NEXT SLOT'S saved trapframe, so the window manager
   `iretq`'d into CS=0. **Do not grow a kernel stack dynamically** -- no
   mainstream kernel does; the reasoning is in `docs/decisions.md`.
-  **There are TWO owners and they share `kernel/kstack.h`**: the
+  **There are TWO owners and they share `kernel/include/kernel/kstack.h`**: the
   scheduler's per-slot stacks and `process.c`'s LEGACY loader stack,
   which a KTEST's `elf_run_from_fs()` still uses (it was what `run` and
   `config set` at the physical shell used) -- fixing only the first left
@@ -337,7 +337,7 @@ this the obvious way), not from how much history it accumulated.
   stops running the current process bills BEFORE changing
   `current_index`** -- missing the kernel-context case charged one
   process 9.51 seconds across a 300ms window. **`SYS_KILL` follows
-  Linux's owner rule since stage B** (`kernel/privilege.h`). See
+  Linux's owner rule since stage B** (`kernel/include/kernel/privilege.h`). See
   `docs/decisions.md`.
 - **`meminfo audit` COMPARES PAGE TABLES AGAINST THE ALLOCATOR.**
   The invariant: every frame a live mapping points at must be one pmm
@@ -663,7 +663,7 @@ this the obvious way), not from how much history it accumulated.
   A DEMAND fault site (heap, stack, mmap, a COW break) that finds no
   frame calls `oom_note()` before returning its failure, which is how
   the #PF handler and the copy helpers tell "out of memory" from a wild
-  pointer -- the killer (`kernel/oom.h`) then ends the process with the
+  pointer -- the killer (`kernel/include/kernel/oom.h`) then ends the process with the
   most PRIVATE memory (what its end frees),
   never init, a kernel thread or the compositor, and retries the fault.
   A site that returns failure without the note reads as a crash.
@@ -875,7 +875,7 @@ this the obvious way), not from how much history it accumulated.
   header's LAST field. Break either and the failure is silent, on the
   freeing path. See `docs/decisions.md`.
 - **A KTEST'S LEAK CHECK COUNTS ITS OWN CONTEXT'S ALLOCATIONS
-  (`kernel/heap_track.h`), NEVER `heap_used_bytes()` across a window.**
+  (`kernel/include/kernel/heap_track.h`), NEVER `heap_used_bytes()` across a window.**
   The used total is the whole machine's: with processes on every core,
   another context's `kmalloc` inside the window reads as the test's
   leak, and the preemption guard holds only this core.
@@ -1767,7 +1767,7 @@ mapping in its TLB, and it is flushed only if the change says so.
 
 ## THE TICK IS A CLOCKEVENT, AND ON A MACHINE WITH A LAPIC IT IS NOT THE PIT
 
-`kernel/clockevent.h` is the device that decides WHEN to interrupt --
+`kernel/include/kernel/clockevent.h` is the device that decides WHEN to interrupt --
 Linux's `clock_event_device`, and the other half of the split
 `clocksource.h` describes. A clocksource is READ; a clockevent FIRES.
 Two implementations: `pit` (rating 100, every machine) and
@@ -2624,7 +2624,7 @@ whose prompt went to a log file would answer nothing.
 
 ## A SIGNAL SETS A BIT; THE KERNEL ACTS ON IT WHEN IT IS SAFE TO.
 
-`abi/signal_abi.h` for the numbers, `kernel/signal.h` for the policy,
+`abi/signal_abi.h` for the numbers, `kernel/include/kernel/signal.h` for the policy,
 `docs/design/signals-design.md` for the staged plan, every stage of which is
 built. Twelve signals, POSIX's numbers, no realtime signals, no
 queuing.
@@ -2944,7 +2944,7 @@ and `true | (sleep 30)`'s `true` may be gone by then.
 
 ## THE CONSOLE HAS AN OWNER AND A FOREGROUND GROUP, AND THE INTR KEY IS TEMPORARY WHERE IT IS.
 
-`kernel/tty.h`. The owner is the first process to read fd 0; the
+`kernel/include/kernel/tty.h`. The owner is the first process to read fd 0; the
 foreground group is what `Ctrl-C` interrupts, moved by `SYS_TCSETPGRP`
 and settable only by the owner. Setting an owner puts that owner's own
 group in front, so the console is never in the state "owned, with
@@ -3574,7 +3574,7 @@ with the fix (green), and remove it.
 
 ## AN ADDRESS SPACE'S REGIONS, BREAK AND FAULT-INS ARE UNDER ITS LOCK, TAKEN AFTER ANY MOUNT'S
 
-`struct sched_mm` carries a sleeping lock (`mm_lock()`, `kernel/mm/mmap.h`;
+`struct sched_mm` carries a sleeping lock (`mm_lock()`, `kernel/include/kernel/mmap.h`;
 Linux's `mmap_lock` without its readers' side). mmap, munmap, the break,
 the DMA and BAR maps, a fork's copy and every fault-in in the mmap arena
 hold it: without it a sibling's fault re-mapped a page munmap had just
@@ -5716,11 +5716,11 @@ an error the caller sees -- never a silent drop. Existing fixed tables
 are converted as their code is touched (CLAUDE.md, "fix as touched");
 the ones kept on purpose are on the roadmap ("The ring-3 tables kept for now").
 In the kernel, a table of objects addressed by index -- pipes, sockets,
-ttys, ptys, shm objects, modules -- is `kernel/kslots.h`: objects never
+ttys, ptys, shm objects, modules -- is `kernel/include/kernel/kslots.h`: objects never
 move and a freed slot's memory is kept, so a pointer held across a
 preemption reads a dead object, not freed memory.
 
-**A kernel table's CEILING is sized from RAM, through `kernel/klimit.h`,
+**A kernel table's CEILING is sized from RAM, through `kernel/include/kernel/klimit.h`,
 never a constant and never a setting.** `KLIMIT(what, fraction, entry
 bytes, floor, hard ceiling)` beside the table: RAM / fraction / entry,
 clamped, computed at first use; `klimit_hit()` where a request is
@@ -5887,7 +5887,7 @@ console's `gui prompt allow` is the harness's, held in memory only.
 
 ## A PATH SYSCALL ASKS ITS FILE-PERMISSION QUESTION THROUGH `resolve_user_path()`'s `ask`, AND THE KERNEL'S OWN FILE CALLS ARE NEVER ASKED
 
-Users stage C (`kernel/fsperm.h`, `docs/design/users-design.md`). A new syscall
+Users stage C (`kernel/include/kernel/fsperm.h`, `docs/design/users-design.md`). A new syscall
 that takes a path names its question where it copies the path in --
 `FSP_ASK_SEARCH` for a stat, `_READ`, `_WRITE`, `_EXEC`, `_CREATE`,
 `_DELETE`, `_OWN` -- or `FSP_ASK_NONE` and asks for itself once it knows

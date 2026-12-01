@@ -4478,7 +4478,7 @@ to UEFI in place (`install --bootloader confirm`) and back.
 
 ## A removable disk settles a file written through an open file at its close, not at every call
 
-Chosen 2026-10-31 (`kernel/fs/vfs.c`'s `owe()`, `kernel/fs_defer.h`,
+Chosen 2026-10-31 (`kernel/fs/vfs.c`'s `owe()`, `kernel/include/kernel/fs_defer.h`,
 `file_fd_release()`).
 
 **Quick removal used to settle every mutating call** -- the backend's

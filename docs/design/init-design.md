@@ -53,7 +53,7 @@ Better than expected, and it changes what the work is.
   `scheduler_idle()` and pushes events onto a process's queue, waking
   it. That is the pattern a TTY read should copy -- note it runs in
   ORDINARY KERNEL CONTEXT, not in the IRQ handler.
-- **The keyboard is already buffered.** `kernel/drivers/keyboard.c`
+- **The keyboard is already buffered.** `kernel/drivers/input/keyboard.c`
   has a 256-entry IRQ-filled ring, so a blocking read has something to
   pop from and does not need to touch the hardware.
 - **Console OUTPUT from ring 3 already works.** `SYS_WRITE` on fd 1

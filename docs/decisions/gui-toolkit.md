@@ -2599,7 +2599,7 @@ highlighting them live as it sweeps and un-highlighting them when pulled
 back -- Windows' and KDE's behaviour. Two decisions made it worth its
 own entry.
 
-**Where it lives: `kernel/lib/rubberband.c`, compiled TWICE.** The
+**Where it lives: `userland/libs/base/rubberband.c`, compiled TWICE.** The
 desktop is kernel-side today and a file manager will be ring-3, so the
 obvious options were "build it in `apps/ui/` and port it later" or
 "build it in `userland/libs/ui/` and the desktop waits". Both produce two

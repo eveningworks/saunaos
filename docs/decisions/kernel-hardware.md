@@ -166,7 +166,7 @@ setting to gate them and listen the moment they run.
 
 ## Clocksources: timekeeping is an interface, and CPU time is measured not counted
 
-`kernel/clocksource.h` registers sources of monotonic time the way
+`kernel/include/kernel/clocksource.h` registers sources of monotonic time the way
 `display_driver` registers cards: several may exist, the best-rated one
 wins, and no caller names the hardware. Two exist -- the 100Hz PIT
 (rating 110) and the TSC (300) -- and the scheduler bills CPU time by
@@ -1219,7 +1219,7 @@ does not have.
 ## The tick is a registry, not an `if`, and the PIT is masked rather than stopped
 
 The tick moved from the 8259-routed PIT to the LAPIC timer behind
-`kernel/clockevent.h` -- a device with a `start`/`stop`/`rating`, the
+`kernel/include/kernel/clockevent.h` -- a device with a `start`/`stop`/`rating`, the
 same shape as `clocksource`, `display_driver` and `block_device`.
 
 **Why a registry for two devices**, when this project's usual bar is a
@@ -1478,7 +1478,7 @@ precision on one-shot deadlines. Raising the rate alone is the answer
 Linux gave up: 2.6.0 shipped 1000 Hz and 2.6.13 went to 250 for the
 cost, before NO_HZ existed.
 
-**So SaunaOS follows that shape** (`kernel/clockevent.h`):
+**So SaunaOS follows that shape** (`kernel/include/kernel/clockevent.h`):
 
 - **One-shot.** With a LAPIC timer and a clocksource that runs without
   the tick, the timer is armed for the earliest of a blocked process's

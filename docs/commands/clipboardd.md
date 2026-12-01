@@ -40,7 +40,7 @@ copier that died, after a minute).
 
 ## Why it is a program and not part of the kernel
 
-The clipboard used to be a buffer inside `kernel/proc/win_server.c`,
+The clipboard used to be a buffer inside `kernel/proc/win_server.c`, <!-- path-ok: history -->
 reached by a syscall. That put untrusted user data, and a piece of
 desktop policy -- what a clipboard is, what a cut means, how big one
 may be -- in ring 0. Every system that has thought about it puts the

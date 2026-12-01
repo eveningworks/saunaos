@@ -42,7 +42,7 @@ whenever a headline here tells you something you did not already know.
   FOR AN ADMINISTRATOR TOOL -- NEVER AROUND IT** (`base/upriv.h`)
 - **A PATH SYSCALL ASKS ITS FILE-PERMISSION QUESTION THROUGH
   `resolve_user_path()`'s `ask`, AND THE KERNEL'S OWN FILE CALLS ARE
-  NEVER ASKED** (`kernel/fsperm.h`)
+  NEVER ASKED** (`kernel/include/kernel/fsperm.h`)
 - **AN OVERLAY ANSWERS WHERE IT IS; THE CORE DAMAGES IT**
 - **AN OVERLAY THAT REFRESHES ONLY WHILE OPEN GETS AN `on_open`, AND
   THE CORE FIRES IT**
@@ -169,7 +169,7 @@ whenever a headline here tells you something you did not already know.
   SHELL'S BARE NAME SPAWNS**
 - **The kernel heap has a debug mode, and it is a RUNTIME toggle**
 - **A KTEST'S LEAK CHECK COUNTS ITS OWN CONTEXT'S ALLOCATIONS
-  (`kernel/heap_track.h`), NEVER `heap_used_bytes()` across a window.**
+  (`kernel/include/kernel/heap_track.h`), NEVER `heap_used_bytes()` across a window.**
 - **The kernel RELOCATES ITSELF at boot -- it is not running where it
   was linked.**
 - **A BLOCKED PROCESS WAITS ON A CHANNEL, AND A CHANNEL IS AN ADDRESS.**
@@ -680,7 +680,7 @@ whenever a headline here tells you something you did not already know.
 - **The cursor's drawn extent is DERIVED, not a constant.**
 - **THE POINTER RIDES THE HARDWARE CURSOR PLANE WHEN THE DRIVER HAS
   ONE**
-- **A compositor's view of a dead window is POISONED, not unmapped**
+- **A compositor's view of a dead window stays MAPPED, by its own reference**
 - **A ring-3 compositor delivers events by WRITING THEM, not by calling
   the kernel.**
 - **`SYS_FS_GENERATION` is how ring 3 asks "has the filesystem
@@ -1402,7 +1402,7 @@ whenever a headline here tells you something you did not already know.
   empty**: test it with `$(filter 1,...)`.
   **`build.local.conf` (`make menuconfig`'s saves) is read on top and
   untracked**; publish refuses a build made with it. **`PROFILE=name`
-  reads `configs/name.conf` instead of it**; publish's profile check passes only `release`.
+  reads `configs/name.conf` instead of it**; publish's profile check passes only `release`. <!-- path-ok: placeholder -->
   An unknown option FAILS THE BUILD by name. **Its include is at the TOP
   of the Makefile and that is load-bearing**
 - **`STRIP=0` KEEPS THE KERNEL'S DEBUG INFO IN `kernel.bin` AND

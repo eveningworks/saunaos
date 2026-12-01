@@ -392,6 +392,42 @@ def check_next_up_is_current(problems):
                         "tools/gen/gen_next_up.py --write")
 
 
+# Docs a session follows as CURRENT instructions. Decision entries, the
+# roadmap's details and done halves, and design docs are records: "this
+# lived in kernel/fs/tfs.c" is true there after the file is gone.
+LIVE_DOCS = ("CLAUDE.md", "*/CLAUDE.md", "*/*/CLAUDE.md", ".claude/rules/*.md",
+             ".claude/skills/*.md", ".claude/skills/*/*.md", ".claude/skills/*/*/*.md",
+             "docs/README.md", "docs/architecture.md", "docs/gui-guidelines.md",
+             "docs/conventions/*.md", "docs/guides/*.md", "docs/reference/*.md",
+             "docs/tools/*.md", "docs/commands/*.md", "docs/roadmap/roadmap.md",
+             "docs/roadmap/bugs.md", "docs/roadmap/test-flakes.md")
+NAMED_PATH = re.compile(r"`((?:kernel|userland|tools|docs|data|configs)/"
+                        r"[\w./-]+\.(?:c|h|py|sh|md|mk|conf|S|asm))`")
+
+
+def check_named_paths_exist(problems):
+    """A file a live doc names in backticks must exist. 94 did not when
+    this was written, and some of them carried the doc's whole claim with
+    them: a convention still citing the compositor's poison page two
+    months after it was deleted. A history or a placeholder on purpose
+    waives its line with `<!-- path-ok: <why> -->`."""
+    import fnmatch
+    tracked = set(subprocess.check_output(["git", "ls-files"], cwd=REPO,
+                                          text=True).split("\n"))
+    for rel in sorted(tracked):
+        if not rel.endswith(".md") or not any(fnmatch.fnmatchcase(rel, g) for g in LIVE_DOCS):
+            continue
+        for i, line in enumerate(read(rel).split("\n"), 1):
+            if "path-ok:" in line:
+                continue
+            for m in NAMED_PATH.finditer(line):
+                path = m.group(1)
+                if path not in tracked and not os.path.exists(os.path.join(REPO, path)):
+                    problems.append(f"{rel}:{i}: `{path}` does not exist -- point at where "
+                                    f"it lives now, or waive a history with "
+                                    f"<!-- path-ok: why -->")
+
+
 def check_design_index_is_current(problems):
     """Every design doc opens with a `**Status: ...**` line, and
     docs/design/README.md groups them by it (gen_design_index.py): a
@@ -813,6 +849,7 @@ def main():
                   check_keyboard_layout_names,
                   check_next_up_is_current,
                   check_design_index_is_current,
+                  check_named_paths_exist,
                   check_toolkit_index_is_current,
                   check_internal_doc_links,
                   check_tools_are_documented,

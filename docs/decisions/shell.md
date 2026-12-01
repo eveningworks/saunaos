@@ -628,7 +628,7 @@ process, follow children, or filter by syscall -- all of which want
 
 *The two headers became one.* `api/strace.h` existed to give `apps/` the
 arm/disarm/count half; with no `apps/` caller left, the audience split
-it embodied is gone and `kernel/strace.h` is what remains. `kapi.h` no
+it embodied is gone and `kernel/include/kernel/strace.h` is what remains. `kapi.h` no
 longer mentions tracing at all.
 
 
@@ -1030,7 +1030,7 @@ terminal on stdin (`/dev/pts/3`) and nothing else. SaunaOS has no device
 nodes, so the only path this command could print would be one it made
 up, and a fabricated `/dev/console` is worse than no answer: it looks
 like something a program could open. What it prints instead is the state
-`kernel/tty.h` and `api/keyboard.h` actually hold -- the console's
+`kernel/include/kernel/tty.h` and `api/keyboard.h` actually hold -- the console's
 owner, its foreground group, and which of the two reasons has stood the
 ring-0 reader down. On Linux that is `ps -o tpgid` plus `fuser
 /dev/tty`, i.e. no single command, because there is a filesystem to ask
@@ -1087,7 +1087,7 @@ future session would otherwise re-litigate.
 key handler and signal the child it spawned.** It knows the pid; it would
 have worked; it would have been about ten lines. It was refused because
 it would have made the Terminal a THIRD place that decides what `Ctrl-C`
-means, beside the keyboard driver and `kernel/tty.h` -- the exact shape
+means, beside the keyboard driver and `kernel/include/kernel/tty.h` -- the exact shape
 this repo has spent several changes deleting (the `ls` wrapper builtin
 died for it). The question is not "how does the Terminal send SIGINT". It
 is **what is a terminal in this OS**, and the answer has to serve the
@@ -1692,7 +1692,7 @@ written it. That is [fd 0](kernel-interfaces.md#fd-0-is-the-console-it-blocks-an
 
 ## The ring-3 terminal runs its own shell, not the kernel's
 
-`userland/apps/terminal.c` links `userland/libs/base/tosh.c` -- a shell implemented over
+`userland/apps/apps/terminal/terminal.c` links `userland/libs/base/tosh.c` -- a shell implemented over
 syscalls -- rather than calling the kernel's `shell_dispatch()` through
 some new "run this command line" syscall.
 

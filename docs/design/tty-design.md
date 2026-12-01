@@ -33,7 +33,7 @@ terminal gets on a real system, and is honest.
 The tempting fix is to let the Terminal notice `Ctrl-C` in its own key
 handler and signal the child it spawned. It knows the pid; it would
 work. It would also make the Terminal a THIRD place that decides what
-`Ctrl-C` means, beside the keyboard driver and `kernel/tty.h` -- and
+`Ctrl-C` means, beside the keyboard driver and `kernel/include/kernel/tty.h` -- and
 this repo has spent several changes deleting exactly that shape (see
 `docs/decisions/shell.md`'s "A command with a read half and a write half
 moves as one piece"). The `ls` wrapper builtin died for it.
@@ -49,7 +49,7 @@ Checked against the tree before this was written, the same way
 
 - **There is one console and its state is two globals.**
   `kernel/proc/tty.c` holds `g_owner_pid` and `g_fg_pgid`, reached only
-  through functions -- `kernel/tty.h` says outright that when multiple
+  through functions -- `kernel/include/kernel/tty.h` says outright that when multiple
   terminals land "this state becomes per terminal, which is
   bookkeeping". That prediction is what makes stage 1 cheap.
 - **INTR recognition is one line in the keyboard IRQ.**

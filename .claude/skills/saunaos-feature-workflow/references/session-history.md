@@ -358,7 +358,7 @@ Where the project stands after it:
   `pmm_alloc_contiguous()` and `WIN_CLIENT_MAX_W/H` still bound it.
 - **`malloc`/`free` in ring 3 are the KERNEL's allocator compiled
   twice** (`kernel/lib/heap_core.c` + `api/heap_os.h`), the same
-  shared-source rule as `geom.c`. `kernel/mm/heap.c` no longer exists.
+  shared-source rule as `geom.c`. `userland/utils/heap.c` no longer exists.
 - **The roadmap is ordered by what to build FIRST** -- four dependency
   phases, then tracks that depend on nothing. Every item is ONE LINE;
   detail goes to `roadmap-details.md` under the same heading. Keep it

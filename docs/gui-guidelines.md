@@ -290,7 +290,7 @@ placing a text cursor, focusing a field.
 
 The reference implementation is the title bar
 (`wm_update_title_btn_press()`), which has worked this way all along;
-`userland/apps/system/cpanel.c` is the app-side version of the same shape.
+`userland/libs/ui/uui_button.c` is the toolkit's version of the same shape.
 
 For a control in a `ui_button_group`, all of that is already done:
 **`ui_button_group_release()` returns the released button's code, or

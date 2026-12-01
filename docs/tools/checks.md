@@ -31,7 +31,12 @@ naming what it found; it is in the gate the moment it is saved.
   a number or a target version, a DUPLICATED roadmap entry, a roadmap item
   that WRAPS onto a second line or runs past 140 characters, a
   roadmap-details HEADING that names no roadmap item or bug any more, a
-  stale decisions index, a link to a doc that does not exist, a tool
+  stale decisions index, a link to a doc that does not exist, a file a
+  LIVE doc (CLAUDE.md files, rules, skills, conventions, guides,
+  reference, commands, the open roadmap) names in backticks that does
+  not exist -- a history or placeholder waives its line with
+  `<!-- path-ok: why -->`; decisions, design docs and the done halves
+  are records and exempt -- a tool
   in `tools/` that CLAUDE.md never mentions, and a command whose
   `base/uargs.h` table names a usage form, option or command its
   `docs/commands` page does not (every command's `main()`, flat in

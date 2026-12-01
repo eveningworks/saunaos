@@ -112,7 +112,7 @@ first.
 - `kernel/core/timer.c` (PIT + CMOS/RTC, port I/O) -- RISC-V has
   neither; needs a CLINT (timer) driver plus a separate RTC story
   (QEMU `virt` has no built-in RTC the way PC BIOS does).
-- `kernel/drivers/i8042.c`/`keyboard.c`/`mouse.c` (PS/2, port I/O) --
+- `kernel/drivers/input/i8042.c`/`keyboard.c`/`mouse.c` (PS/2, port I/O) --
   no RISC-V PS/2 controller exists on `virt`; would need a different
   input path entirely (e.g. virtio-input), which is a real driver
   project on its own, independent of everything else in this list.

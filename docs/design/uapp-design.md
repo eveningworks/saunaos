@@ -49,7 +49,7 @@ way out. Setting the title is a hand-written bounded copy loop into
 byte-at-a-time `for` loop written out in four of them. Three clients
 (`winclient.c`, `uiclient.c`, `calculator.c`) additionally define their
 own private `win_request()`, `clear_req()` and `wait_event()` -- the
-same three functions, copied, even though `userland/sys.c` has carried
+same three functions, copied, even though `userland/libs/rt/sys.c` has carried
 `sys_win_request()`/`sys_wait_event()` since it was written. That
 divergence is itself the tell: the newer clients found the library, the
 older ones never got updated, and nothing made them.
@@ -69,7 +69,7 @@ In `winclient.c` -- the smallest client, whose entire job is "fill the
 window with a colour and cycle on a keypress" -- that machinery is
 roughly 55 of 141 lines.
 
-This is exactly the duplication `userland/crt0.asm` and `userland/sys.c`
+This is exactly the duplication `userland/libs/rt/crt0.asm` and `userland/libs/rt/sys.c`
 already deleted one layer down, where twenty programs each hand-rolled
 an `int $0x80` stub. The bar `CLAUDE.md` sets for a new abstraction is a
 second real caller. There are five.
@@ -140,7 +140,7 @@ A client describes itself and supplies callbacks; `uapp_run()` owns the
 loop. Everything a window can do is a function on the app handle rather
 than a message the app assembles.
 
-## API sketch (`userland/uapp.h`)
+## API sketch (`userland/libs/ui/uapp.h`)
 
 Illustrative, not final -- the point is the shape. Types come from
 `ugfx.h`, `uui.h` and `win_proto.h`; nothing here is new kernel surface.

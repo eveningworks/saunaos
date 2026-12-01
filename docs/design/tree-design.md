@@ -20,7 +20,7 @@ libraries, below) are built.
 
 ## What is wrong today, measured (2026-11-04)
 
-1. **An app lives in two places.** Notepad is `userland/gui/apps/notepad.c`
+1. **An app lives in two places.** Notepad is `userland/apps/apps/notepad/notepad.c`
    plus `userland/notepad/`; File Manager is `files.c` plus
    `userland/fm/`; Settings is `gui/system/settings.c` plus
    `userland/settings/`. Most apps of more than one file are split this way.
@@ -459,7 +459,7 @@ every stage:
   `subsystems/w16/`.
 - **`wm.h`** is toywm's own header: no GUI app includes it (CLAUDE.md's
   bullet calling it a peer-level boundary was false and is removed; the
-  ring-3 GUI boundary is `userland/ui/uapp.h`). One test includes
+  ring-3 GUI boundary is `userland/libs/ui/uapp.h`). One test includes
   `wm_taskbar.h` for two constants.
 - **`userland/include/`** became `libs/libc/include/` at stage 5. It
   still holds the dynlib libraries' public headers too (`<uhttp.h>`,

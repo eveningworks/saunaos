@@ -4029,7 +4029,7 @@ Three things about it worth keeping:
 
 ## Calculator's engine is shared source compiled twice, not copied
 
-`userland/apps/calculator.c` is a port of `apps/calculator.c`, but
+`userland/apps/apps/calculator/calculator.c` is a port of `apps/calculator.c`, but
 `apps/calc_engine.c` is NOT ported. The same file is compiled a second
 time with `USERLAND_CFLAGS` (Makefile, `build/userland/shared/`) and
 linked into the ring-3 binary. `kernel/lib/string.c` and `knum.c` ride

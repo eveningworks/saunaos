@@ -261,7 +261,7 @@ Each ships on its own, and each is measured on
   committing op's own lock gap** -- so it starts with the thing jbd2
   has and SaunaOS did not: a thread to run the commit. Four parts, each
   shipped and measured on its own:
-  - **5a, BUILT 2026-10-31 -- kernel threads** (`kernel/kthread.h`). A
+  - **5a, BUILT 2026-10-31 -- kernel threads** (`kernel/include/kernel/kthread.h`). A
     scheduler slot with a ring-0 entry, the kernel's page table, its own kernel stack and no ring-3 anything (no
     fds, no signals, no parent to reap it); `ps` shows it bracketed, as
     Linux does. It sleeps through `scheduler_block_kernel()`, the call a

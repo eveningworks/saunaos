@@ -216,7 +216,7 @@ the systems named, not a measurement here.
   `tools/w16/cpu16_check.c` does through `modify_ldt` -- but a
   compatibility-mode segment reaches only linear addresses below 4 GiB,
   and in every SaunaOS process that is PML4[0], the kernel's identity
-  map (`kernel/uaddr.h`: user memory starts at 512 GiB). So it needs a
+  map (`kernel/include/kernel/uaddr.h`: user memory starts at 512 GiB). So it needs a
   higher-half kernel first, then per-process LDTs switched on every
   context switch, and every thunk and `INT 21h` turned from a #GP into a
   signal w16 handles. Faster than any JIT, and a different project.

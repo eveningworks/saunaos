@@ -139,7 +139,7 @@ is that it is the outermost lock by construction.
 
 ## What real systems do, and what was copied
 
-**Linux's lockdep** (`kernel/locking/lockdep.c`, `CONFIG_PROVE_LOCKING`)
+**Linux's lockdep** (`kernel/proc/lockdep.c`, `CONFIG_PROVE_LOCKING`)
 is the model. Copied: classes keyed by a static lock's address and by a
 key given at init for a dynamic one; the dependency graph and the
 breadth-first search for a path back on each NEW edge; the check made

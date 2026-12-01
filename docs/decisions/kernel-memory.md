@@ -116,7 +116,7 @@ kstacks" -- true when written, false the moment those changed. `run` and
 `config set` typed at the physical shell go through THAT path, so
 `config set cursor_size normal` double-faulted the kernel on committed
 `HEAD`, with the panic itself faulting on the way out. Both owners share
-`kernel/kstack.h` now, which exists precisely so the next size or policy
+`kernel/include/kernel/kstack.h` now, which exists precisely so the next size or policy
 change cannot apply to one and not the other. **When a comment asserts
 two things are the same size, check whether anything enforces it.**
 
@@ -1245,7 +1245,7 @@ back buffer was a single lifetime allocation that is never freed.
 
 The obvious implementation is a small `malloc` in `userland/lib/`. This
 repo's standing rule says otherwise, and an allocator is the worst place
-to break it: `kernel/mm/heap.c` (as it then was) was already a
+to break it: `userland/utils/heap.c` (as it then was) was already a
 first-fit, address-ordered,
 coalescing free list with red-zones and use-after-free poisoning behind a
 runtime toggle, all of it covered by KTESTs. A second implementation

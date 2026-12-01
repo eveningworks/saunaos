@@ -202,10 +202,10 @@ unreachable.**
 **2026-08-14 (later): the filesystem is plural now -- TFS3 landed
 (Milestone 15), TFS2 stayed, and the VFS chooses by probe.**
 
-- **Two on-disk formats coexist.** `kernel/fs/tfs3.c` (block groups,
+- **TFS3 is the only native on-disk format.** `kernel/fs/tfs3.c` (block groups,
   real inodes, hardlinks, journal transactions, fsck, superblock
-  backups -- spec: `docs/design/tfs3-spec.md`) and `kernel/fs/tfs.c` (TFS2,
-  format byte-for-byte unchanged). `vfs.c` probes superblock magics at
+  backups -- spec: `docs/design/tfs3-spec.md`); TFS2's `kernel/fs/tfs.c` <!-- path-ok: removed -->
+  is gone (`docs/design/tfs2-spec.md` says what it was). `vfs.c` probes superblock magics at
   boot and mounts whichever claims the disk; a BLANK disk gets the
   default, TFS3. An existing TFS2 `disk.img` keeps working untouched
   -- `make clean-disk && make iso` (or `fsformat tfs3 confirm` in the
@@ -534,7 +534,7 @@ obvious wrong answer:**
   "has anything changed?" free per frame, where re-listing on a timer
   means a real disk read every few seconds forever on an idle machine.
 - **A widget two surfaces will want is SHARED SOURCE compiled twice**,
-  not built kernel-side and ported later. `kernel/lib/rubberband.c`
+  not built kernel-side and ported later. `userland/libs/base/rubberband.c`
   takes `geom.c`'s path into both the kernel and `libbase`. The
   alternative produces two implementations that drift, which this repo
   has paid for three times. It must stay freestanding to qualify.
@@ -544,7 +544,7 @@ now contains NO applications. Read this before touching settings, the
 Toykit widgets, or believing a green test run.**
 
 - **`Exec=builtin:` is GONE and `apps/` holds no apps at all.** Control
-  Panel was the last one; it is `userland/apps/system/cpanel.c` now. The
+  Panel was the last one; it became System Settings, `userland/apps/system/settings/`. The
   builtin table, its lookup and its struct are deleted from
   `gui_apps.c`. Stage 4's prerequisite list is CLOSED -- what remains is
   the WM itself.
@@ -1034,7 +1034,7 @@ the one direction nothing notices -- its COMMENTS.
 
 It had gone stale in a way that actively misled: "no runtime
 rasterization involved", written when that was true, still sitting there
-after `kernel/lib/ttf.c` shipped. The tempting fix is to edit the
+after `userland/libs/media/ttf.c` shipped. The tempting fix is to edit the
 header, which works perfectly until somebody who DOES have the font
 regenerates and silently reverts it.
 
@@ -1378,7 +1378,7 @@ implementations that merely agreed would fail separately. **Design a
 control that can only pass if the claim is true**, and run it.
 
 **A HEADER THAT PREDICTS ITS OWN FUTURE IS WORTH WRITING.**
-`kernel/tty.h` held two globals and a comment saying that with several
+`kernel/include/kernel/tty.h` held two globals and a comment saying that with several
 terminals "this state becomes per terminal, which is bookkeeping,
 because everything below is already asked through functions rather than
 read as globals." That prediction is what made the refactor cheap a

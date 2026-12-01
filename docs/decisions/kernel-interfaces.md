@@ -466,7 +466,7 @@ freestanding build. Ring 3 has the opposite need — GCC may EMIT calls to
 assignment or an array initialiser, and those calls need real symbols
 under exactly those names. Nothing in the tree provided them, which was
 a latent link failure rather than a bug anyone had hit. So those four
-are real functions (`userland/lib/cmem.c`) and everything else is a
+are real functions (`userland/libs/libc/cmem.c`) and everything else is a
 `static inline` wrapper — that split is the rule, not a per-function
 judgment.
 
@@ -1761,13 +1761,13 @@ grant, and it reveals nothing. The others are checked like any path.
 opening one is INIT'S ALONE: a VT's keys belong to whoever sits at it,
 and only the service manager starts a session there (on Linux, root and
 the logged-in user's). A VT that has never been shown answers `ENXIO`,
-which is how init asks where a shell is wanted -- `kernel/vt.h`. An open
+which is how init asks where a shell is wanted -- `kernel/include/kernel/vt.h`. An open
 of a VT no session holds hangs it up and clears it, as getty's
 `vhangup()` does: the last session's descriptors then fail as Linux's do.
 
 **`/dev/watchdog`** (2026-11-15) is listed only while a hardware watchdog
 registered, and takes one opener at a time -- Linux's contract, init its
-feeder (`kernel/watchdog.h`).
+feeder (`kernel/include/kernel/watchdog.h`).
 
 **What a name table cannot do**, kept on the roadmap rather than
 pretended: `stat("/dev/null")` is ENOENT (only the descriptor exists),

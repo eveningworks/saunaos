@@ -15,7 +15,7 @@ client.** The whole `docs/design/uapp-design.md` plan was built this day
 
 - **The stack has names.** **TWP** = the Toy Window Protocol
   (`abi/win_proto.h`, the client<->server contract), **TWS** = the Toy
-  Window Server (`kernel/proc/win_server.c` + `userland/apps/system/toywm/wm_client.c`),
+  Window Server (`userland/apps/system/toywm/wm_client.c`, in ring 3 since the window server left the kernel),
   **Toykit** = the ring-3 toolkit (`userland/libs/ui/`). Roughly Wayland, its
   compositor, and GTK. Use the names.
 - **A new ring-3 GUI app is a directory `userland/apps/<class>/<name>/`

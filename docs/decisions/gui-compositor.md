@@ -219,7 +219,7 @@ CALL and the capability stays.
 dispatched command can be `sh cat big`, which blocks on the filesystem,
 and an interrupt handler must not. Nothing is lost by waiting for a
 normal context -- COM1's receive is already interrupt-driven into a ring
-buffer (`kernel/serial.h`), so the bytes are safe there and only the
+buffer (`kernel/include/kernel/serial.h`), so the bytes are safe there and only the
 line assembly is deferred.
 
 **Console upkeep is deliberately NOT part of it.** `vga_cursor_tick()`

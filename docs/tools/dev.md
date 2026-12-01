@@ -453,7 +453,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   enables it under `systemd --user`; `journalctl --user -u
   saunaos-update` is then the access log. **The unit names the script's PATH**, so
   one installed before the tools moved into `tools/dev/` (f662b8e3) still
-  runs the old `tools/update_server.py` -- a copy no edit reaches. Check
+  runs the old `tools/dev/update_server.py` -- a copy no edit reaches. Check
   `systemctl --user cat saunaos-update | grep ExecStart`; rerunning
   `--install-service` rewrites it and restarts. `GET /` lists the channels; a
   request for a path outside them answers 404 naming them, which the

@@ -410,7 +410,7 @@ that is not hypothetical for `floor(1e300)`. **The transcendentals were
 deliberately absent** at this stage, and arrived in stage 7; all of
 C99's `<math.h>`, measured function by function, is stage 13.
 
-Not to be confused with `kernel/lib/fixed.h`, which is the KERNEL's
+Not to be confused with `kernel/include/api/fixed.h`, which is the KERNEL's
 Q16.16 maths and exists precisely because ring 0 has no floating point.
 Its angles are in turns. The two never meet.
 

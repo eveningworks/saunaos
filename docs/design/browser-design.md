@@ -368,7 +368,7 @@ match and scrolls to the current one -- with the bar's "N of M" counted
 by a LINK-TIME HOOK rather than an edit to the vendored source: NetSurf
 keeps its match list private, so the browser links with
 `--wrap=content_textsearch_add_match` and counts each match a new
-search adds (`userland/apps/apps/browser/ns_find.c`). NetSurf's search stops at
+search adds (`userland/utils/webcontent/ns_find.c`). NetSurf's search stops at
 either end; the bar wraps, as Chrome's and Firefox's do. Two things are
 upstream's and stay so: a match draws in the SELECTION's colours (no
 yellow, no distinct current match), and a text box shows only its first
@@ -448,7 +448,7 @@ exposed the next:
   `browser_hostcheck.py` on it.
 - **`box_coords()` dereferenced a float's missing container** when an
   image finished after layout (a slow network's order). A second
-  link-time hook, `--wrap=box_coords` (`userland/apps/apps/browser/ns_boxfix.c`),
+  link-time hook, `--wrap=box_coords` (`userland/utils/webcontent/ns_boxfix.c`),
   takes the parent instead. The vendored source stays untouched, as for
   find. `tools/dev/web_server.py`'s `image_delay` gives a test that order.
 

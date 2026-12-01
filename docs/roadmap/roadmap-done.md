@@ -73,7 +73,7 @@ them by title.
 - [x] ~~SIGWINCH, so a resize reaches the program in the window~~ DONE 2026-09-07 -- on the foreground group, only when the size MOVED
 - [x] ~~`Ctrl+Z` as a terminal signal~~ DONE 2026-08-22 -- SUSP in the line discipline, beside INTR
 - [x] ~~`Ctrl+D` as a terminal signal~~ DONE 2026-08-22 -- `VEOF`; no Unix sends a signal for it, a reader gets `read() == 0`
-- [x] ~~The concept of a foreground process for a terminal~~ DONE 2026-08-22 -- a foreground GROUP, `kernel/tty.h`, physical console only
+- [x] ~~The concept of a foreground process for a terminal~~ DONE 2026-08-22 -- a foreground GROUP, `kernel/include/kernel/tty.h`, physical console only
 - [x] ~~Multiple virtual terminals on `Ctrl+Alt+F1..F4`~~ DONE 2026-11-13 -- the desktop on F1, a shell on F2-F4 from their first switch
 - [x] ~~Scrollback per virtual terminal~~ DONE 2026-11-13 -- Shift+PageUp/PageDown, each VT its own ring
 - [x] ~~The GUI Terminal app and the physical console as two clients of the same TTY layer~~ DONE 2026-08-22
@@ -166,7 +166,7 @@ them by title.
 
 - [x] ~~Stage 0: the page table can say "swapped", and every walker reads it~~ DONE 2026-09-06
 - [x] ~~Stage 1: the swap area -- a formatted block device, slots, and a page in each direction~~ DONE 2026-09-06
-- [x] ~~An out-of-memory killer -- running out ends the biggest process, not whoever faults next~~ DONE 2026-11-03 -- `kernel/oom.h`
+- [x] ~~An out-of-memory killer -- running out ends the biggest process, not whoever faults next~~ DONE 2026-11-03 -- `kernel/include/kernel/oom.h`
 
 
 ## Phase 3 -- the process model
@@ -212,7 +212,7 @@ them by title.
 - [x] ~~File Manager's Properties shows the owner~~ DONE 2026-11-27 -- Owner and Group above the boxes, greyed when not yours
 - [x] ~~A minimal user/group model~~ DONE 2026-11-24 -- root and `user` in `/etc/passwd`, `wheel` in `/etc/group`
 - [x] ~~Per-file owner + permission bits~~ DONE 2026-11-24 -- TFS3's inode at 100/104, ramfs per node, a mount's for FAT
-- [x] ~~Permission checks on file access~~ DONE 2026-11-24 -- at the syscall boundary (`kernel/fsperm.h`)
+- [x] ~~Permission checks on file access~~ DONE 2026-11-24 -- at the syscall boundary (`kernel/include/kernel/fsperm.h`)
 - [x] ~~A login prompt (even single-user-by-default)~~ DONE 2026-11-25 -- the greeter (D2b), opt-in with a password
 - [x] ~~Lock on resume: waking from the screensaver asks for the password~~ DONE 2026-11-25 (users D2c)
 - [x] ~~Password hashing + an `/etc/passwd`-shaped file~~ DONE 2026-11-25 -- `/etc/shadow`, yescrypt, privd (D2a)
@@ -417,7 +417,7 @@ them by title.
 - [x] ~~`mount`/`umount` shell commands~~ done -- `/bin` programs, over `SYS_MOUNT`/`SYS_UMOUNT`
 - [x] ~~Mount a second TFS3 image alongside the first~~ done -- per-mount state, handed to every `fs_ops` op
 - [x] ~~Mount a FAT volume read-only (needs Runtime + interop's FAT driver)~~ done -- the ESP at `/boot`, read-only by default
-- [x] ~~Decide the lookup rule up front, including what shadowing means~~ done -- five rules, `kernel/mount.h`
+- [x] ~~Decide the lookup rule up front, including what shadowing means~~ done -- five rules, `kernel/include/kernel/mount.h`
 - [x] ~~Mounting over a non-empty directory -- allow and hide, or refuse~~ done -- allow and hide, Unix's rule
 - [x] ~~Refuse to unmount a filesystem with open files, or handle it deliberately~~ done -- refuse, and no lazy/force
 - [x] ~~Per-mount flags, read-only first~~ done -- `MNT_RDONLY`
@@ -578,7 +578,7 @@ them by title.
 
 ### Runtime font loading & text metrics
 
-- [x] ~~Load a TTF from disk at runtime, not only the glyphs `tools/gen/genttf.py` bakes in~~ DONE 2026-08-20 -- `kernel/lib/ttf.c`
+- [x] ~~Load a TTF from disk at runtime, not only the glyphs `tools/gen/genttf.py` bakes in~~ DONE 2026-08-20 -- `userland/libs/media/ttf.c`
 - [x] ~~A real glyph cache, since rasterizing per frame is not viable~~ DONE 2026-08-20 -- an atlas per (face, size)
 - [x] ~~Per-glyph advance widths, instead of one fixed cell per character~~ DONE 2026-08-20 -- `gfx_char_advance()`/`ugfx_char_advance()`
 - [x] ~~A face's glyphs past the 191-slot atlas are unreachable~~ DONE 2026-10-28 in ring 3 -- `ui/ugfx_glyph.c` draws them
@@ -1036,7 +1036,7 @@ them by title.
 ### SMP
 
 - [x] ~~Discover other cores via MADT~~ DONE 2026-08-30 -- `kernel/acpi/`, `/bin/acpi`
-- [x] ~~The tick on the LAPIC timer, not the PIT~~ DONE 2026-09-06 -- `kernel/clockevent.h`, rating `pit` against `lapic-timer`
+- [x] ~~The tick on the LAPIC timer, not the PIT~~ DONE 2026-09-06 -- `kernel/include/kernel/clockevent.h`, rating `pit` against `lapic-timer`
 - [x] ~~Bring up application processors (INIT-SIPI-SIPI)~~ DONE 2026-11-19 -- stage 3, started and parked; `nosmp`, `maxcpus=`
 - [x] ~~Per-core GDT/IDT/stack~~ DONE 2026-11-19 -- `struct cpu` through GS.base, `swapgs` on every entry
 - [x] ~~A later memory-type change reaches every core, not only the BSP~~ DONE 2026-11-19 -- stage 4, replayed through the call IPI

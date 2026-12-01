@@ -863,7 +863,7 @@ than the first.
 
 SaunaOS had no line discipline -- fd 0 was raw, with no echo control and
 no cooked mode. The recognition therefore lived in `keyboard.c`, which
-is the one place a key arrives, and `kernel/tty.h` said plainly that it
+is the one place a key arrives, and `kernel/include/kernel/tty.h` said plainly that it
 belonged somewhere else. Putting it in the driver first and moving it
 later is the right order; discovering it later as a layering mistake
 would not be.
@@ -989,7 +989,7 @@ this tree starts through `crt0.o` and links `libsys` -- that is what
 means, and there is no dynamic linker, no foreign toolchain and no
 third-party binary for the "linked no C runtime" case to describe. So
 the vDSO would buy a guarantee against a hazard that cannot arise, and
-charge a page of address space, a slot in `kernel/uaddr.h`'s map, and a
+charge a page of address space, a slot in `kernel/include/kernel/uaddr.h`'s map, and a
 kernel-owned executable mapping in every process for it.
 
 **What is actually given up, stated rather than glossed:** the kernel

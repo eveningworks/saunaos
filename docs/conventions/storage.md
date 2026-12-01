@@ -70,7 +70,7 @@ this the obvious way), not from how much history it accumulated.
   answers a failed exec by trying the file as a SCRIPT, so the symptom
   was `Syntax error: ")" unexpected` from a perfectly good ELF rather
   than anything mentioning the path. The helper is shared now, declared
-  in `kernel/syscalls.h`; a syscall that takes a path and does not call
+  in `kernel/include/kernel/syscalls.h`; a syscall that takes a path and does not call
   it is the bug.
   **`tosh` no longer resolves anything**: `k_path_resolve()` handles
   `..` and `.` below the syscall where every caller reaches it. And
@@ -1285,7 +1285,7 @@ backend registry and the boot policy; `kernel/fs/vfs.c` implements
 `api/fs.h` by resolving a path to a mount and forwarding. Neither half
 wants to be read while working on the other.
 
-**FIVE RULES, and they are in `kernel/mount.h` in full.** Summarised,
+**FIVE RULES, and they are in `kernel/include/kernel/mount.h` in full.** Summarised,
 because getting any of them wrong is silent:
 
 1. **Longest prefix wins, at a COMPONENT BOUNDARY.** `/boot` claims
@@ -2203,7 +2203,7 @@ mutating `fs_*` wraps its `FS_OP` in `settle()`** like the others, or
 it is the one call a pull can lose.
 
 The fd layer's calls (create at open, truncate at open, `write(2)`) go
-through `kernel/fs_defer.h` instead, which marks the mount OWED
+through `kernel/include/kernel/fs_defer.h` instead, which marks the mount OWED
 (`settle_owed`) and settles at the last close of the file
 (`file_fd_release()`, a process's exit included), or on the first
 write a second after the change it owes -- Linux's vfat `flush` shape,

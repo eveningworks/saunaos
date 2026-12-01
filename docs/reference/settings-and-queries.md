@@ -74,7 +74,7 @@ panics the machine the named way -- Linux's sysrq `c` -- with the kinds
 the Crash Test app lists (`kernel/core/crashtest.c`), and is refused,
 with the reason, unless `faultinject` is on the GRUB line.
 `kernel.panic_record=clear` acknowledges the previous boot's panic record
-(`QUERY_PANIC`, `kernel/panic_store.h`); logd sets it once it has
+(`QUERY_PANIC`, `kernel/include/kernel/panic_store.h`); logd sets it once it has
 appended the record to the dead boot's log, which is what deleting a file
 under Linux's `/sys/fs/pstore` does.
 `kernel.drop_caches=drop` empties the disk cache (`block_cache.h`), so

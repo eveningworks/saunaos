@@ -711,7 +711,7 @@ Windows a fault or a thunk.
 **Why not Wine's way here.** A compatibility-mode segment reaches only
 linear addresses below 4 GiB, and in every SaunaOS process that is
 PML4[0], the kernel's identity map -- user memory starts at 512 GiB
-(`kernel/uaddr.h`). Native execution needs a higher-half kernel first,
+(`kernel/include/kernel/uaddr.h`). Native execution needs a higher-half kernel first,
 then per-process LDTs switched on every context switch and every thunk
 and `INT 21h` turned from a #GP into a signal w16 handles: a different
 project, and the faster one, kept as the alternative.

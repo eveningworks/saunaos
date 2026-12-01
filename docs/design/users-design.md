@@ -218,7 +218,7 @@ B makes the privileged CALLS ask; stage C makes the files hold.
 is right and this is what it does:
 
 - **The check is at the SYSCALL BOUNDARY, not inside `vfs.c`**
-  (`kernel/fs/fsperm.c`, `kernel/fsperm.h`). Every path syscall names its
+  (`kernel/fs/fsperm.c`, `kernel/include/kernel/fsperm.h`). Every path syscall names its
   question as a parameter of `resolve_user_path()`, beside the sandbox's
   -- search, read, write, exec, create, delete, own -- and `open()`,
   `rename()`, `chown()` and the descriptor calls ask theirs where they

@@ -96,7 +96,7 @@ machine you are debugging, not as a matter of course.
 
 At a kernel panic with the trace armed, the newest ~32 records of each
 core are decoded into the panic record the next boot files with the dead
-boot's log (`kernel/panic_store.h`), after the log itself.
+boot's log (`kernel/include/kernel/panic_store.h`), after the log itself.
 
 ## See also
 

@@ -426,7 +426,7 @@ change tangled up with the mechanism that enables it. See
 ## An image decoder is a RING-3 LIBRARY, and the kernel never sees a JPEG
 
 The obvious place for a JPEG decoder in this project is beside
-`kernel/lib/ttf.c`: both parse a complicated file format, both feed
+`userland/libs/media/ttf.c`: both parse a complicated file format, both feed
 something drawn, and the font parser is already in ring 0 with every
 read bounds-checked. Putting the image decoder there would have been
 consistent, and it would have been wrong.

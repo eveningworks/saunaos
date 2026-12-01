@@ -386,7 +386,7 @@ absolute clamped position plus a button bitmask, and `wm.c` derives
 presses and releases by comparing against its own `prev_mx/prev_my/
 prev_buttons`. The wheel is a read-and-reset accumulator
 (`mouse_get_wheel_delta()`). Only the keyboard is a real queue -- a
-256-entry ring in `kernel/drivers/keyboard.c` packed as
+256-entry ring in `kernel/drivers/input/keyboard.c` packed as
 `key | (mods << 16)`, drained one key per iteration by
 `keyboard_try_getchar_mods()`. The only event struct in the tree,
 `struct win_event`, is *post*-routing and per-client. So stage 2 either
@@ -867,7 +867,7 @@ exit criterion is that killing the WM is survivable, not invisible.
   version has the same hazard with a longer gap between the two halves.
 
 **R8. What compiles twice, and what moves outright.** `apps/ui/`,
-`userland/libs/ui/utheme.h` and `kernel/lib/rubberband.h` are all already
+`userland/libs/ui/utheme.h` and `userland/libs/base/rubberband.h` are all already
 mirrored or shared-source; `gui_apps.c` (the `.desktop` scan) moves
 wholesale and becomes an ordinary ring-3 consumer of `SYS_LISTDIR` --
 note its 32-entry-per-call cap is a real constraint on a desktop
@@ -1194,7 +1194,7 @@ into (`wm_surface()`, over one process-wide `ugfx_screen`); the screen
 lifecycle maps onto `ugfx_screen_init`/`_present` and the verify trio;
 the widget calls are `uui_*`, with `uui_textbox` moved to the ring-3
 model where the widget owns its geometry and colours; `icon_grid` became
-SHARED SOURCE (`kernel/lib/icon_grid.c` + `kernel/include/api/`,
+SHARED SOURCE (`userland/libs/base/icon_grid.c` + `kernel/include/api/`,
 compiled twice like `rubberband.c`) rather than a second copy, since it
 is pure geometry with no drawing or kernel state.
 

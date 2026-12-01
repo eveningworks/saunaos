@@ -107,4 +107,4 @@ could not report why the disk font did not load.
 
 `fontsize` (the size, which any face can be rasterized at),
 `docs/reference/filesystem-layout.md` (what lives in `/usr/share/fonts`),
-`kernel/drivers/font_face.c`.
+`kernel/lib/font_faces.c` (which faces exist; ring 0 opens no font).

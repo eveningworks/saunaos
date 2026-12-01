@@ -43,7 +43,7 @@ part: getting it into git history correctly.
 not a per-change build number** -- this replaced an earlier
 `BUILD_NUMBER`/`tools/bump_build.sh <fix|feature|major>` scheme (see
 `docs/decisions.md`'s versioning entry for the full history and why).
-If you see `BUILD_NUMBER` or `tools/bump_build.sh` referenced anywhere
+If you see `BUILD_NUMBER` or `tools/bump_build.sh` referenced anywhere <!-- path-ok: removed -->
 including in this skill's older text, that's stale -- `VERSION` and
 `tools/build/set_version.sh` are current. Re-check `CLAUDE.md` if in doubt;
 conventions here have changed before without every doc catching up
@@ -268,7 +268,7 @@ them has its own checks:
   Notepad and Terminal exist on BOTH sides deliberately, so name which
   one you changed.
 - **Never hand-roll a `syscall` stub** in a new userland program --
-  `userland/sys.h` has a typed wrapper per syscall. `sys_call()` is the
+  `userland/libs/rt/sys.h` has a typed wrapper per syscall. `sys_call()` is the
   raw hatch and is only for the `/tests` diagnostics that poke the ABI
   on purpose.
 - A file needed by both sides is COMPILED TWICE via

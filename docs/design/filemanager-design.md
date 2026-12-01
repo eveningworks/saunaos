@@ -80,7 +80,7 @@ Checked against the tree before this was written.
   scrollbar, keyboard motion, and font-derived column widths. What it
   does not know is what a *file* is.
 - **The icon view's kit is built and has ONE caller.**
-  `kernel/include/api/icon_grid.h` and `api/rubberband.h` were written
+  `userland/libs/base/icon_grid.h` and `api/rubberband.h` were written
   for `apps/system/toywm/desktop.c` with a future file manager named as the second
   caller; `docs/roadmap/roadmap.md` records the single-caller state honestly.
 - **`/bin` has no `cp`.** It has `ls mkdir mv rm stat touch df ln cat

@@ -428,7 +428,7 @@ precondition from `tools/lib/preconditions.py`; missing is a SKIP),
 - **`oom_test.py`** -- running OUT of memory, on purpose, on a 384 MiB
   desktop. One `/tests/memtest` (the VICTIM) takes all but 16 MiB of
   what a user page can get and holds it (`memtest <MiB> <seconds>`); a
-  second (the ASKER) then wants 48 MiB. The OOM killer (`kernel/oom.h`)
+  second (the ASKER) then wants 48 MiB. The OOM killer (`kernel/include/kernel/oom.h`)
   must end the VICTIM, the biggest, and let the asker finish and verify
   its pattern -- with init and the compositor the same pids afterwards,
   `meminfo --audit` clean and the frames back. **THE CONTROL IS THE
@@ -2028,7 +2028,7 @@ report is ON only after `enter_gui()`").
   repaints no framebuffer pixels), because a device-composited cursor
   is handed to the display client out of band and never appears in a
   `screendump` at all. On demand, not in the gate.
-- **`panic_store_test.py`** -- the panic store (`kernel/panic_store.h`):
+- **`panic_store_test.py`** -- the panic store (`kernel/include/kernel/panic_store.h`):
   a kernel panic's log survives the warm reset that follows it, and
   logd appends it to the DEAD boot's file. **IT PANICS ITS GUEST ON
   PURPOSE**, through `config set kernel.crash gp-fault` on a disk COPY
@@ -2079,7 +2079,7 @@ report is ON only after `enter_gui()`").
   (`SAUNAOS_RR_NO_RELAY`), the shape that failed first -- an unread log
   replays as an empty one; red. About 45 s.
 - **`lockup_test.py`** -- the hang kit: the lockup detector
-  (`kernel/lockup.h`) and the hardware watchdog (`kernel/watchdog.h`).
+  (`kernel/include/kernel/lockup.h`) and the hardware watchdog (`kernel/include/kernel/watchdog.h`).
   **IT HANGS AND RESETS ITS GUEST ON PURPOSE**, three times, on a q35
   disk COPY (QEMU's ICH9 carries the Intel TCO) whose GRUB line gains
   `faultinject watchdog=40 hung_task=15`. `kernel.crash hung-task` must be

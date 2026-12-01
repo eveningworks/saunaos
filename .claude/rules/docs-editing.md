@@ -36,6 +36,10 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
   level keeps only the indexes over the other folders, `architecture.md`
   and the binding `gui-guidelines.md`. A file keeps its NAME when it
   moves: prose all over the tree names docs bare.
+- **A FILE A LIVE DOC NAMES MUST EXIST** (`check_docs.py`): when code
+  moves, repoint the docs that name it; a line telling history on
+  purpose ("used to be in `x.c`") carries `<!-- path-ok: history -->`.
+  Decisions, design docs and the roadmap's details are records, exempt.
 - **A DESIGN DOC OPENS WITH ITS STATUS** -- the line under its title is
   `**Status: Planned | Partly built | Built | Superseded**`; change it
   when a stage lands, then `tools/gen/gen_design_index.py --write`

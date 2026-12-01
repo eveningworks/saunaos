@@ -2353,20 +2353,19 @@ this the obvious way), not from how much history it accumulated.
   asserting it failed (`tools/tests/sweep/virtio_gpu_test.py`'s oracle: a pure
   pointer move repaints NOTHING). The plane belongs to the ROLE and is
   hidden wherever the compositor role dies. See `docs/decisions.md`.
-- **A compositor's view of a dead window is POISONED, not unmapped**
-  (`comp_poison()` in `kernel/proc/win_server.c`). The invariant: while
-  a compositor is registered, a window buffer's slot in its address
-  space is never a HOLE -- frames that go away are replaced by one
-  shared read-only zero page. A compositor is a PROCESS: it learns a
-  window died from a queued event and may blit the slot once more before
-  it drains that, and a hole there is a page fault, i.e. the desktop
-  dying (which is exactly what Force Quit did). The frames really are
-  freed, so this is not a use-after-free; the mapping that stays live
-  IS one. **The trap: `vmm_map_user_page_type()` does NOT invalidate the
-  TLB when it replaces a PRESENT entry**, so poison has to be unmapped
-  (`comp_unpoison()`, from `comp_map()`) before real frames go over it,
-  or a live compositor reads zeros from a window that draws perfectly.
-  See `docs/decisions.md`.
+- **A compositor's view of a dead window stays MAPPED, by its own
+  reference**: the compositor's mapping holds the window's shm object,
+  and `WIN_REQ_UNMAP_WINDOW` releases it -- Wayland's `wl_buffer.release`.
+  The invariant: a slot the compositor may still blit is never a HOLE. A
+  compositor is a PROCESS: it learns a window died from a queued event
+  and may blit the slot once more before it drains that, and a hole
+  there is a page fault, i.e. the desktop dying (which is exactly what
+  Force Quit once did). The poison page that used to fill the slot went
+  with the derived window address (2310d8d67). **The trap that outlived
+  it: `vmm_map_user_page_type()` does NOT invalidate the TLB when it
+  replaces a PRESENT entry** -- unmap first, or a reader sees the old
+  frame. See `docs/decisions/gui-compositor.md`, "A dead window's pixels
+  are kept alive by whoever is reading them".
 - **A ring-3 compositor delivers events by WRITING THEM, not by calling
   the kernel.** `wm_client.c` writes a `struct win_event` into the
   client's channel ring (`uchan_server_send()`, the inbox in
@@ -3941,7 +3940,7 @@ real scanout hardware does. Do not write a pixel assertion for one.
   `fontface` and cursor themes follow); a one-character value is the
   LETTER fallback instead, and a name whose file is missing falls back to
   it too -- Crash Test ships with no icon file so that path runs on every
-  boot. **Ask `icon_get(name, size)`** (`userland/apps/system/toywm/icon_cache.h`),
+  boot. **Ask `icon_get(name, size)`** (`userland/libs/media/icon_cache.h`),
   never `uimg_load()` at a draw site: it decodes and scales ONCE per
   (name, size), and a draw site that re-decoded would spend milliseconds
   per repaint producing last frame's pixels. **Blit with
@@ -4608,7 +4607,7 @@ owner, so a click into the owner makes it the focused window -- last in
 ## A GLOBAL SHORTCUT IS THE COMPOSITOR'S, AND SUPER IS NOW A MODIFIER.
 
 Bindings are registry settings under the `shortcuts` namespace
-(`kernel/lib/shortcut_actions.c` holds the action table, which the
+(`userland/libs/base/ushortcut_actions.c` holds the action table, which the
 compositor reads too). `userland/apps/system/toywm/wm_shortcut.c` matches every key
 before routing, so **no app can shadow one** -- the same rule Alt+F4 has
 always followed, and the reason a Wayland client cannot grab a key.

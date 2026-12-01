@@ -699,7 +699,7 @@ Seven things that bite:
   (`kernel/lib/klineedit.c`) so they turn ICANON and ECHO off at
   startup -- `sys_tty_raw(0)` in ring 3, `keyboard_console_set_raw(1)`
   in `kernel/shell/shell.c` -- exactly as `readline` does on Linux. **The ring-0
-  call goes through `api/keyboard.h`, not `kernel/tty.h`**, because
+  call goes through `api/keyboard.h`, not `kernel/include/kernel/tty.h`**, because
   `kernel/shell/` is not on the internal include path; that is the boundary
   working, not a workaround.
 - **A SHELL DOES NOT KNOW WHICH KIND OF TERMINAL IT IS ON.**

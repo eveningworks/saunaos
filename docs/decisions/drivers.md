@@ -1160,7 +1160,7 @@ machine. And `WIN_REQ_FONT` exists precisely so every GUI client shares
 ONE font with the desktop; a client-side rasterizer would put a copy of
 the font in every process and let each one drift.
 
-So the mitigation had to go in the parser instead. `kernel/lib/ttf.c`
+So the mitigation had to go in the parser instead. `userland/libs/media/ttf.c`
 touches the file buffer only through `rd_u8`/`rd_u16`/`rd_i16`/`rd_u32`,
 each of which bounds-checks against the file length and answers 0 rather
 than reading past it; there is no pointer arithmetic into the file
@@ -1701,7 +1701,7 @@ refusal, which is a worse outcome than resampling and a much better one
 than a resampler nobody tests.
 
 **The samples are copied, and the class comment already allowed for
-it.** `kernel/sound.h` said a card that cannot scatter-gather over one
+it.** `kernel/include/kernel/sound.h` said a card that cannot scatter-gather over one
 buffer "copies in ITS half; the ABI does not move" -- this is that
 card. 192 bytes per frame divides neither the 64 KiB ring nor its 2 KiB
 chunks, and an xHCI TRB may not cross a 64 KiB boundary, so a zero-copy
