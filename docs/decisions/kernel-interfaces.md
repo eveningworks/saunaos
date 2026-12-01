@@ -1773,3 +1773,57 @@ feeder (`kernel/include/kernel/watchdog.h`).
 pretended: `stat("/dev/null")` is ENOENT (only the descriptor exists),
 `ls /dev` lists nothing, and a new device means a line in the table,
 not a node.
+
+## "Has anything changed?" is a counter in the clock page, and "wake me when it does" a watch on the wakeword
+
+**2026-12-01**, after `pmon_watch.py` counted the idle desktop: ~89 calls
+a second on QEMU and ~210 on the ASUS, nearly all of them a loop asking
+the same question by name -- fontd reading four settings every 250 ms,
+toywm opening privd's beacon on every frame to compare its pid, every
+uchan server opening each client's ring by name to see whether it had
+died, soundd checking `sound.conf` 50 times a second with nothing
+playing.
+
+**Two mechanisms, because they answer different questions.** The
+COUNTER is the state: the clock page (`abi/clock_abi.h`), already mapped
+read-only into every process for the time, carries `shm_gen` (every
+change to the shm namespace -- a named object made, unlinked, granted or
+freed, a dead creator's names included) and `setting_gen` (the settings
+registry's generation). A loop that wakes anyway -- a compositor frame, a
+server's scan, a client's wait timeout, logd's one-second drain -- reads
+it with a load (`base/uchange.h`) and does its by-name work only when it
+moved. The WATCH is the event: `SETTING_OP_WATCH` bumps the caller's
+wakeword on a settings change, as `SYS_DEV_WATCH` does for devices, so a
+service with nothing else to do (fontd) sleeps until a setting moves or
+a diag request arrives, and reads the counter to tell which.
+
+**Why not only the watch** (Linux's eventfd/pidfd, Windows' process
+handle and `RegNotifyChangeKeyValue`): a wake says "something happened",
+never what -- a process with one wakeword and several sources needs a
+cheap way to tell them apart, which is the counter. And the uchan
+liveness checks all run in loops that already wake for other reasons,
+so a per-peer exit watch would add a registry and buy nothing; it is on
+the roadmap for the first process that must SLEEP until a peer dies.
+
+**Why not only the counter**: a service with nothing else to do would
+still wake a few times a second to read it -- free of calls, not of
+wakeups, which a laptop pays for.
+
+**Why the clock page and not a page of its own**: NT's
+`KUSER_SHARED_DATA` carries its tick count and its system-wide state
+side by side; one page every process already maps costs nothing new,
+where a second page costs a mapping in every address space. Linux's
+vvar holds only time data, and Linux answers the same question with
+inotify and netlink instead. The counters are APPENDED and announced by
+a bit in `features` rather than a new `version`: a program built
+against the old page checks the version exactly, and a bump would have
+sent every such program back to the syscall clock.
+
+**The invariant the uchan shortcut rests on**: every answer a scan or a
+liveness check computes is read from the namespace, so an unmoved
+counter means an unchanged answer -- PROVIDED the kernel moves it on
+every change. A grant is one (a ring found before it could not be
+mapped), and a dead creator's names are another; missing the second
+calls a dead server alive for ever, which `chan_test` checks. A scan
+that leaves something for later (a ring not ready, out of memory, a
+death `gone` could not hold) forces the next walk itself.

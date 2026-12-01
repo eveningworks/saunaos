@@ -36,6 +36,7 @@
 | `ucapture.h` | ucapture -- run a program and take what it prints: popen("r") without a shell. |
 | `uchan.h` | uchan -- a message channel between two ring-3 processes. |
 | `uchan_page.h` | uchan -- the shared page layout for a message channel between two ring-3 processes. |
+| `uchange.h` | The machine's change counters, read from the clock page with no syscall (abi/clock_abi.h): "did anything change since I last looked?" for a loop that wakes anyway -- a compositor frame, a server's... |
 | `ucharset.h` | Latin-1 (ISO 8859-1) and Windows-1252 to and from UTF-8, for a protocol or format older than UTF-8 meeting SaunaOS's text: RFB's cut text, an ID3v1 tag, a Windows program's ANSI text. |
 | `uclip_page.h` | The clipboard's shared page: the contract between every app's media/uclip.c and /bin/clipboardd, and between no other two things. |
 | `uclock.h` | The smallest non-zero gap the monotonic clock will actually show. |

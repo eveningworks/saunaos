@@ -1851,7 +1851,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   `gui apps` stops printing at a couple of hundred rows. In
   `gui_regress.py`; ~5 minutes more for the bulk part.
 - **`callbudget_test.py`** -- CALL BUDGETS: the idle desktop's calls
-  over 5 s (every process, and toywm's file calls) and Notepad's from
+  over 5 s (every process; toywm's, all and file; fontd's, which sleeps
+  and must make none) and Notepad's from
   spawn to window (its file calls, and the failed ones), counted by the
   monitor ring (`pmon_capture.py`) and held to numbers measured when they
   were set. A red is a question -- did the change mean these calls? --

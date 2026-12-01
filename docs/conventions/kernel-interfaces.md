@@ -522,3 +522,15 @@ Real systems split the same way: Linux allocates (`kmalloc`, `krealloc`,
 `xarray`) and keeps fixed arrays to the paths that cannot sleep; GLib's
 and KDE's application lists are heap lists rebuilt when the directory
 changes.
+
+## A LOOP THAT WAKES ANYWAY ASKS THE CLOCK PAGE'S COUNTER BEFORE ASKING BY NAME
+
+2026-12-01. `base/uchange.h`: `uchange_shm()` before re-opening
+a peer's beacon or walking `QUERY_SHM`, `uchange_settings()` before
+re-reading a setting; 0 means the kernel publishes none, so ask. A
+service with nothing else to do SLEEPS on its wakeword
+(`uchange_settings_watch()`) rather than polling the counter. A new
+kind of namespace change in the kernel calls `clock_page_shm_moved()`
+AFTER it, or every shortcut calls a dead peer alive. What it costs when
+missed: `callbudget_test.py` (docs/decisions/kernel-interfaces.md, "Has
+anything changed?" is a counter in the clock page).

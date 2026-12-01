@@ -200,7 +200,7 @@ whenever a headline here tells you something you did not already know.
 - [A DRIVER WHOSE WAIT SLEEPS SERIALISES ITS OWN HARDWARE WITH ITS OWN LOCK](kernel-scheduling.md#a-driver-whose-wait-sleeps-serialises-its-own-hardware-with-its-own-lock)
 - [A CONTEXT PARKED MID-CALL DIES ON ITS WAY OUT, NOT WHERE IT SLEEPS](kernel-scheduling.md#a-context-parked-mid-call-dies-on-its-way-out-not-where-it-sleeps)
 
-### The kernel: system calls, files and queries -- [`conventions/kernel-interfaces.md`](kernel-interfaces.md) (29)
+### The kernel: system calls, files and queries -- [`conventions/kernel-interfaces.md`](kernel-interfaces.md) (30)
 
 - A FAILED SYSCALL RETURNS `-ERRNO`, AND `-1` IS `-EPERM`
 - RING 3 ENTERS THROUGH `syscall`, AND AN INLINE STUB CLOBBERS RCX AND R11
@@ -231,6 +231,7 @@ whenever a headline here tells you something you did not already know.
 - [THE MACHINE'S NAME IS `QUERY_SMBIOS`, AND SERIAL NUMBERS ARE NEVER READ](kernel-interfaces.md#the-machines-name-is-query_smbios-and-serial-numbers-are-never-read)
 - [A TABLE OF KERNEL OBJECTS ADDRESSED BY INDEX IS A `kslots`, NOT A FIXED ARRAY WITH AN `in_use` FLAG](kernel-interfaces.md#a-table-of-kernel-objects-addressed-by-index-is-a-kslots-not-a-fixed-array-with-an-in_use-flag)
 - [SIZE IT TO THE DATA: ALLOCATE AND GROW, DON'T INVENT A CAP](kernel-interfaces.md#size-it-to-the-data-allocate-and-grow-dont-invent-a-cap)
+- [A LOOP THAT WAKES ANYWAY ASKS THE CLOCK PAGE'S COUNTER BEFORE ASKING BY NAME](kernel-interfaces.md#a-loop-that-wakes-anyway-asks-the-clock-pages-counter-before-asking-by-name)
 
 ### The kernel: networking -- [`conventions/kernel-network.md`](kernel-network.md) (96)
 
@@ -1238,4 +1239,4 @@ whenever a headline here tells you something you did not already know.
 - [A TEST'S FOLDER IS ITS RUNNER, AND A TOOL IS NAMED BY BASENAME, NEVER BY A PATH BUILT FROM ITS FOLDER](build.md#a-tests-folder-is-its-runner-and-a-tool-is-named-by-basename-never-by-a-path-built-from-its-folder)
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 
-<!-- 1162 conventions. -->
+<!-- 1163 conventions. -->

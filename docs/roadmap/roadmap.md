@@ -35,10 +35,10 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
-| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 44 | 21 |
+| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **614** | **1022** |
+| **Total** | **618** | **1023** |
 <!-- END at-a-glance -->
 
 
@@ -1079,8 +1079,12 @@ Things this OS does not do yet, or does in a way worth improving --
 this to be better?".
 
 - [ ] `SYS_PROC_INFO` takes the caller's size -- an older binary's buffer is overrun by an appended field
-- [ ] Idle polling `pmon_watch.py` found: fontd reads settings ~28 times a second (a fifth fail), toywm opens privd's object ~10 a second
-- [ ] smbfsd opens, stats and reads a file twice a second while idle, and Notepad's start makes 5 failing `mkdir`s (`pmon_watch.py`)
+- [ ] Notepad's start makes 5 failing `mkdir`s (`pmon_watch.py`)
+- [ ] A process-exit watch (pidfd's shape): a wakeword bumped when a named pid exits -- no caller needs it yet
+- [ ] inetd, remoted, telnetd and tftpd wake once a second each while idle, on an `accept`/receive with a 1 s timeout
+- [ ] soundd still wakes every 20 ms with the card released -- no calls now, but it could sleep on its beacon's word
+- [ ] A telnet sign-in (or `pmon` starting) sets off one full toywm settings refresh, ~300 calls -- which watch fires is not known
+- [ ] A hand edit of a ring-3 setting's file reaches fontd and logd only at the next settings change -- both wait on the generation
 - [ ] toywm's locale load after start opens the missing `locale.conf` 12 times, six from each of `~/.config` and `/etc` (`pmon_watch.py`)
 - [ ] A release's upstream GPL source kept once, in one shared source Release, not re-uploaded per release
 - [ ] The legacy ATA driver probes the PRIMARY channel only -- a disk QEMU places on `ide.1` (an `ide-hd` with no `bus=`) is not found
@@ -1124,7 +1128,7 @@ this to be better?".
 - [ ] **Interfaces that exist with exactly ONE implementation are the same problem seen from the other side
 - [ ] Keep shaped, do not build (one implementation each)
 
-*21 done -- [roadmap-done.md](roadmap-done.md#known-limitations-and-papercuts-unscheduled)*
+*22 done -- [roadmap-done.md](roadmap-done.md#known-limitations-and-papercuts-unscheduled)*
 
 
 ## Backlog

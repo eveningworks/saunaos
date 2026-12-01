@@ -1238,6 +1238,7 @@ them by title.
 - [x] ~~Full repaints where a small rect would do~~ DONE 2026-10-28 -- `gui frames`; four sites cut, 16 -> 1 in ~500
 - [x] ~~Kernel-side `fsformat tfs3` writes ~73 MB of zeroed inode tables~~ DONE 2026-10-20 -- tfs3 v3 formats lazily
 - [x] ~~`block.h` still has ONE ACTIVE DEVICE~~ DONE 2026-10-07 -- `blk_root()` names it; the active-device I/O calls are gone
+- [x] Idle polling `pmon_watch.py` found: fontd reads settings ~28 times a second (a fifth fail), toywm opens privd's object ~10 a second
 
 
 ## Backlog
