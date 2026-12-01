@@ -147,6 +147,13 @@ int main(int argc, char **argv) {
                  "a wrong one is wrong, answered after the fail delay (%llu ms)",
                  (unsigned long long)ms);
     utest_check(denied(upriv_auth("root", ""), EACCES), "root, locked, matches no password");
+    t0 = sys_monotonic_ns();
+    int has = upriv_has_password("nosuch");
+    rc = upriv_auth("nosuch", "");
+    ms = (sys_monotonic_ns() - t0) / 1000000;
+    utest_checkf(has == 1 && denied(rc, EACCES) && ms >= UPRIV_FAIL_DELAY_MS - 100,
+                 "an account that does not exist answers as a locked one: a password, and \"\" "
+                 "wrong after the fail delay (%d, %llu ms)", has, (unsigned long long)ms);
 
     int pid = spawn_as_user("--user");
     int code = pid > 0 ? wait_code(pid) : -3000;

@@ -468,7 +468,10 @@ static void on_action(struct uapp *a, int code) {
 // below the fold is unreachable to a test that does not know where it went. Reported from
 // on_draw_over, AFTER the widgets: a gliding page places its children as it draws them, so a
 // report from on_draw gave the frame before's rects -- and none at all for a glide's last step.
+// Gated by the layout log (off by default): each scroll step writes a
+// line per control.
 static void report_controls(void) {
+    if (!uapp_layout_log_on()) return;
     int moved = g_slot_count != g_last_reported_count;
     for (int i = 0; i < g_slot_count && !moved; i++) {
         int x, y, w, hh;

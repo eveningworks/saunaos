@@ -79,8 +79,8 @@ static void peek_draw(struct ugfx_surface *s, const void *w) {
     const struct ugfx_font *was = ugfx_set_font(peek_font());
     int ch = ugfx_char_h();
     for (int i = 0; i < g_peek.lines; i++)
-        ugfx_draw_string_clipped(s, g_peek.x + PEEK_PAD + 2, g_peek.y + PEEK_PAD + i * ch,
-                                 g_peek.w - 2 * PEEK_PAD - 2, g_info.head[i], UTHEME_TEXT, UTHEME_WHITE);
+        ugfx_draw_string_elided(s, g_peek.x + PEEK_PAD + 2, g_peek.y + PEEK_PAD + i * ch,
+                                g_peek.w - 2 * PEEK_PAD - 2, g_info.head[i], UTHEME_TEXT, UTHEME_WHITE);
     ugfx_set_font(was);
 }
 static const struct uui_widget_ops g_peek_ops = {

@@ -851,9 +851,13 @@ static void handle_auth(const struct ubulk_msg *m, uint32_t flags, struct req *r
     if (r->nstrs < 2) { answer(m->conn, m->id, -EINVAL); return; }
     const char *acct = r->strs[0], *pw = r->strs[1];
     if (w->euid != 0 && !own(acct, w)) { answer(m->conn, m->id, -EPERM); return; }
-    if (flags & UPRIV_PROBE) { answer(m->conn, m->id, pass_has(acct) ? -EACCES : 0); return; }
+    // NO SUCH ACCOUNT ANSWERS AS A LOCKED ONE -- "has a password", and a
+    // wrong one after the same delay -- so neither "no password" nor a
+    // quick refusal tells anyone which names exist.
+    int known = getpwnam(acct) != 0;
+    if (flags & UPRIV_PROBE) { answer(m->conn, m->id, !known || pass_has(acct) ? -EACCES : 0); return; }
     if (penalized(w->uid, m->conn)) { answer(m->conn, m->id, -EAGAIN); return; }
-    if (pass_check(acct, pw)) answer(m->conn, m->id, 0);
+    if (known && pass_check(acct, pw)) answer(m->conn, m->id, 0);
     else wrong(m->conn, m->id, w->uid, acct);
 }
 

@@ -92,6 +92,8 @@ void uapp_logf_layout(const char *fmt, ...) {
     uapp_log_layout_line(line);
 }
 
+int uapp_layout_log_on(void) { return layout_log_enabled(); }
+
 void uapp_log_layout_line(const char *line) {
     if (!layout_log_enabled()) return;
     for (const char *p = line; *p; p++) {

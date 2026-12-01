@@ -749,6 +749,10 @@ void uapp_log_layout_line(const char *line);
 // per-frame dedupe.
 void uapp_logf_layout(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+// Whether layout logging is on (`desktop.layout_log`, read once): the gate
+// for a report too long for the per-frame block, written with ulogf().
+int uapp_layout_log_on(void);
+
 // Draw and present NOW, if anything is dirty, instead of waiting for
 // the loop to come round. For a handler that is about to BLOCK and
 // wants what it has already produced on screen first -- Terminal echoes
