@@ -1,6 +1,7 @@
 // Ending a process: exit, kill, reaping a zombie, and handing orphans
 // to init. Split out of scheduler.c; sched_internal.h has the map.
 
+#include "pmon.h"   // a process's exit, for the monitor ring
 #include "tty.h"          // tty_session_leader_gone()
 #include "sched_internal.h"
 #include "futex.h"
@@ -261,6 +262,7 @@ void scheduler_exit_group(int code) {
         group_release_threads_but(leader, me);
         if (me != leader) leader_dying(leader, code);
         scheduler_preempt_enable();
+        pmon_process_exit(scheduler_current_tgid(), scheduler_current_pid(), code);
         syscall_process_exit_cleanup(vmm_current_pml4());
         scheduler_on_exit(code);
         return;
@@ -653,6 +655,7 @@ int scheduler_kill(int pid, int exit_code) {
     scheduler_preempt_enable();   // the teardown below may sleep
 
     remote_log_session_closed(pid);   // killed counts as ended
+    pmon_process_exit(procs[slot].pid, procs[slot].pid, exit_code);   // and lets go of a monitor ring it held
 
     // Exactly the teardown scheduler_on_exit() does, and for the same
     // reasons -- see its comments. A killed client's windows must come

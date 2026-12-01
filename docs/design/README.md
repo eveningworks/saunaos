@@ -4,17 +4,16 @@
 
 A staged plan per area: what exists (measured), what is missing, the order to build it in, and often the case against. Read the one for an area before changing it. Each doc's first line says how far it got; its stage headings say which stages.
 
-## Planned (3)
+## Planned (2)
 
 *designed, nothing built*
 
 | Document | About |
 |---|---|
 | [netstack-design.md](netstack-design.md) | The network stack in ring 3 |
-| [procmon-design.md](procmon-design.md) | Process Monitor: what every process asked the system, live |
 | [w16-tasks-design.md](w16-tasks-design.md) | w16: several Windows programs in one w16 -- a shared VDM |
 
-## Partly built (19)
+## Partly built (20)
 
 *some stages built, more planned*
 
@@ -28,6 +27,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [input-policy-design.md](input-policy-design.md) | Keyboard layouts and pointer acceleration: which side of the line |
 | [kdebug-design.md](kdebug-design.md) | A kernel debugger |
 | [pagecache-design.md](pagecache-design.md) | A write-back page cache, and the `fsync()` that makes it safe |
+| [procmon-design.md](procmon-design.md) | Process Monitor: what every process asked the system, live |
 | [remote-desktop-design.md](remote-desktop-design.md) | Remote desktop: VNC and RDP servers |
 | [scanout-design.md](scanout-design.md) | Direct scanout: a fullscreen state, and the display leased to one client |
 | [smp-design.md](smp-design.md) | SMP: more than one core, staged |

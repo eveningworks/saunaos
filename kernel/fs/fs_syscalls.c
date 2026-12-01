@@ -6,6 +6,7 @@
 // The fd TABLE is not here -- it belongs to the process, not to the
 // filesystem, and sockets and pipes share it (kernel/proc/syscall_fd.c).
 // What is here is everything that takes a path.
+#include "pmon.h"      // resolve_user_path() names the path to the monitor ring
 #include "syscalls.h"
 #include "syscall_abi.h"
 #include "errno.h"
@@ -650,8 +651,9 @@ int resolve_user_path(uint64_t pml4, uint64_t uaddr, char *out, unsigned need, e
         // path names a different file, which is the failure mode worth
         // avoiding.
         rc = -ENAMETOOLONG;
-    } else if (need) {
-        rc = sandbox_path(out, need);
+    } else {
+        if (pmon_any()) pmon_note_path(out);   // refused or not, the monitor names it
+        if (need) rc = sandbox_path(out, need);
     }
     if (!rc && ask != FSP_ASK_NONE) rc = fsperm_ask(out, ask);
     kpath_scratch_put(&sc);

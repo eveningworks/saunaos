@@ -137,7 +137,7 @@ whenever a headline here tells you something you did not already know.
   - A library helper below an app
 - [A PATH SYSCALL ASKS ITS FILE-PERMISSION QUESTION THROUGH `resolve_user_path()`'s `ask`, AND THE KERNEL'S OWN FILE CALLS ARE NEVER ASKED](kernel-processes.md#a-path-syscall-asks-its-file-permission-question-through-resolve_user_paths-ask-and-the-kernels-own-file-calls-are-never-asked)
 
-### The kernel: scheduling, waiting and locks -- [`conventions/kernel-scheduling.md`](kernel-scheduling.md) (59)
+### The kernel: scheduling, waiting and locks -- [`conventions/kernel-scheduling.md`](kernel-scheduling.md) (60)
 
 - The kernel's idle work has ONE owner: `scheduler_idle()`
 - `SYS_SLEEP` exists, and a caller with no scheduler slot gets -1
@@ -152,6 +152,7 @@ whenever a headline here tells you something you did not already know.
   - AN `smp_call()` FUNCTION NEVER WAITS ON ANOTHER CORE
 - [THE KERNEL LOCK IS TAKEN ON EVERY ENTRY BUT AN MPSAFE SYSCALL'S, AND A NEW ROUTE TO RING 3 DROPS IT](kernel-scheduling.md#the-kernel-lock-is-taken-on-every-entry-but-an-mpsafe-syscalls-and-a-new-route-to-ring-3-drops-it)
   - A ROW MARKED `SYSCALL_ROW_MPSAFE` NEVER TAKES IT
+  - EVERY CALL TAKES THE LOCKED PATH WHILE `strace` OR A MONITOR RING RUNS
   - A LOCK-FREE HANDLER COPIES USER MEMORY ONLY WITH THE `_nofault` COPIES, AND TAKES NO LOCK BETWEEN A CHECK AND ITS COPY
   - AN AP'S SCHEDULER EVENT, OR A YIELD, THAT NEEDS NONE OF IT TAKES NONE
   - A HAND-ROLLED ROUTE TO RING 3 CALLS `bkl_drop_all()` FIRST
@@ -1236,4 +1237,4 @@ whenever a headline here tells you something you did not already know.
 - [A TEST'S FOLDER IS ITS RUNNER, AND A TOOL IS NAMED BY BASENAME, NEVER BY A PATH BUILT FROM ITS FOLDER](build.md#a-tests-folder-is-its-runner-and-a-tool-is-named-by-basename-never-by-a-path-built-from-its-folder)
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 
-<!-- 1160 conventions. -->
+<!-- 1161 conventions. -->

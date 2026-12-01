@@ -10,6 +10,7 @@
 // absolute path rather than by pinning the fd, and MAP_FIXED refuses
 // overlap instead of replacing.
 
+#include "pmon.h"     // pmon_note_image(): an executable file mapping
 #include "oom.h"   // oom_note()
 #include "syscalls.h"
 #include "syscall_abi.h"
@@ -410,6 +411,8 @@ int sys_mmap(struct syscall_ctx *c) {
 
     ret = (int64_t)base;
     populate = r->kind == MMAP_KIND_FILE && mm->mlock_future;
+    if (pmon_any() && r->kind == MMAP_KIND_FILE && (m.prot & SYS_PROT_EXEC))
+        pmon_note_image(m.fd, m.length);   // an image load, for the monitor ring
 out:
     if (locked) mm_unlock(mm);
     // MCL_FUTURE: read it in now, with the lock let go (a fault takes it).

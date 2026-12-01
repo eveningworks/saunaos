@@ -255,6 +255,14 @@ int shm_creator(int idx) {
     return c;
 }
 
+void shm_name_copy(int idx, char *out) {
+    tlock();
+    struct shm_object *o = obj(idx);
+    if (o && o->refs) k_strlcpy(out, o->name, SHM_NAME_MAX);
+    else out[0] = '\0';
+    tunlock();
+}
+
 uint64_t shm_total_bytes(void) {
     uint64_t pages = 0;
     tlock();

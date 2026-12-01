@@ -1,6 +1,6 @@
 # Process Monitor: what every process asked the system, live
 
-**Status: Planned**
+**Status: Partly built**
 
 A staged plan for a Sysinternals-Process-Monitor-shaped tool: a live,
 filterable list of what each process does to files, processes,
@@ -99,7 +99,7 @@ the kernel event ring's question, not this one's.
 
 ## The stages
 
-### Stage 1 -- the ring and every class's records
+### Stage 1 -- the ring and every class's records -- BUILT 2026-12-01
 
 `SYS_PMON` (start with a ring and a class mask, stop), the hooks in
 both dispatch paths, the path notes from `resolve_user_path()`, the
@@ -109,6 +109,29 @@ names and shm names from their handlers. A `pmon` command dumps the
 ring as text -- the test lever, and the tool for a text console. A
 KTEST for the ring's wrap, pad and drop; a `/tests` program asserting a
 known call sequence arrives in order with its paths and results.
+
+**As built** (`kernel/proc/pmon.c`, `abi/pmon_abi.h`, `base/upmon.h`,
+`/bin/pmon`): which calls are recorded is a table built at the start
+from the rows' promise groups, plus `g_rules` for the stdio rows that
+act on a descriptor (a `read` of a file is File, of a socket Network, of
+a pipe or terminal nothing), the queries left out and each call's
+details. **While a monitor runs, no call takes the lock-free path**
+(`syscall_try_lockless()` declines, as under strace), so every hook is
+in `syscall_dispatch()` under the kernel lock and may read a descriptor
+and allocate the per-thread note buffer. `SYS_PMON` is an ADMIN row,
+like Procmon. A spawn's own two images (the program and `ld-toy.so`) are
+named by the spawn, which runs in the SPAWNER; the libraries the loader
+maps show as `Load image` from the child's executable `mmap`.
+`pmon_test` (KTEST, 4) and `/tests/pmon_test` were each seen red on a
+mutant: no pad (three KTESTs), no path note (the order check, 0 of 9).
+
+**Measured** (KVM, i7-11700, `--cpu host,+invtsc`, `syscall_bench
+300000 64 4096`, two runs each, one boot): disarmed, getpid 56 ns,
+lseek 92, a 64-byte `/tmp` read 450, a 4 KiB write 680-834. With a
+monitor armed for File: getpid 113 (the lock-free path steps aside),
+lseek 230, the read 930-960, the write 1060-1090. Capturing roughly
+doubles a call; disarmed it is two loads of `g_pmon_armed` per call,
+not measured apart from the run-to-run spread.
 
 ### Stage 2 -- `uui_filterbar`
 

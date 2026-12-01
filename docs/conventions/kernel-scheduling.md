@@ -216,6 +216,12 @@ through `switch_to()`.
   call into locked state must lose the mark in the same change.
   `kernel.lockless_syscalls off` is the A/B, and `lockstat -e`'s
   `LOCKLESS` column shows which path ran.
+- **EVERY CALL TAKES THE LOCKED PATH WHILE `strace` OR A MONITOR RING
+  RUNS** (`strace_any()`, `pmon_any()` in `syscall_try_lockless()`'s
+  decline): both record around the handler in `syscall_dispatch()` alone,
+  reading descriptors and allocating as they go. A new lock-free route
+  into a handler declines on the same words, or those calls vanish from
+  the trace and from Process Monitor.
 - **A LOCK-FREE HANDLER COPIES USER MEMORY ONLY WITH THE `_nofault`
   COPIES, AND TAKES NO LOCK BETWEEN A CHECK AND ITS COPY**
   (`vmm_copy_to_user_nofault()`): they refuse rather than fault a page in

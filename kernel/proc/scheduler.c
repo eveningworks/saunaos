@@ -120,6 +120,7 @@
 #include "irqflags.h" // per-process I/O counters, charged from any context
 #include "ktrace.h"   // the trace's switch and wakeup points
 #include "iowatch.h"  // iowatch_slot_reset() as a slot starts
+#include "pmon.h"     // pmon_slot_reset(), the same
 
 _Static_assert(SCHED_READY == KTRACE_STATE_READY && SCHED_RUNNING == KTRACE_STATE_RUNNING &&
                SCHED_ZOMBIE == KTRACE_STATE_ZOMBIE && SCHED_BLOCKED == KTRACE_STATE_BLOCKED,
@@ -1043,6 +1044,7 @@ void proc_start_context(int slot, const uint64_t *tf) {
     procs[slot].delay_tsc[0] = procs[slot].delay_tsc[1] = procs[slot].delay_tsc[2] = 0;
     procs[slot].delay_why = SCHED_DELAY_NONE;
     iowatch_slot_reset(slot);
+    pmon_slot_reset(slot);
     procs[slot].offcpu_tsc = 0;
     procs[slot].left_tsc = 0;
 }

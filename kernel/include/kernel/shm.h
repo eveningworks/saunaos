@@ -44,6 +44,10 @@ void shm_unlink_named(const char *name);
 // to hand over somebody else's memory to be mapped to the compositor.
 int shm_creator(int idx);
 
+// Its name into `out` (SHM_NAME_MAX), "" for a nameless or free one -- the
+// monitor ring's, naming what a descriptor holds.
+void shm_name_copy(int idx, char *out);
+
 // +1 / -1 on the object's reference count. `shm_put` frees its frames
 // at zero, so every `shm_get` must be paired.
 void shm_get(int idx);

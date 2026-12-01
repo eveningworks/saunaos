@@ -2282,6 +2282,15 @@ struct sys_statx {
 #define MCL_CURRENT 1   // Linux's numbers
 #define MCL_FUTURE  2
 
+// SYS_PMON -- RDI = struct pmon_msg * (abi/pmon_abi.h): the MONITOR RING,
+// every process's file, process, settings, network and IPC calls into an
+// shm object the caller created (Process Monitor's source; Procmon's
+// driver, fanotify's shape). One monitor at a time, and the machine's
+// business: an admin row. 0; -EBUSY when another monitor holds it;
+// -ENOENT/-EPERM/-EINVAL for a ring that is missing, not the caller's or
+// not a ring; -ESRCH for a STOP or CLASSES from a non-holder.
+#define SYS_PMON 179
+
 #define ACPI_EVAL_PATH_MAX 64
 #define ACPI_EVAL_ARGS_MAX 7     // ACPI's own limit on a method's arguments
 #define ACPI_EVAL_INTEGER  1     // `type`: the result was an Integer, in `value`

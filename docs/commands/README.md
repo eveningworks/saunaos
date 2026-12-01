@@ -141,6 +141,7 @@ a command), and the `gui3`/`nano` aliases.
 - [`parttable`](parttable.md)
 - [`passwd`](passwd.md)
 - [`pmap`](pmap.md)
+- [`pmon`](pmon.md)
 - [`privd`](privd.md)
 - [`ps`](ps.md)
 - [`runuser`](runuser.md)

@@ -960,7 +960,9 @@ provider for a fact, and a command formats it — `ps`, `df`, `lsblk`,
 `crashlog`, `service`. Answering *"what did the
 machine actually do?"* is treated as a first-class job, distinct from a
 test asserting it did the right thing: `strace` decodes a syscall per
-line, `meminfo audit` compares every live address space against the
+line, `pmon` prints every process's file, process, settings, network
+and IPC calls with path, result and duration as they happen (Process
+Monitor's source), `meminfo audit` compares every live address space against the
 allocator, `tty` names who is holding the keyboard, and `kbd` prints a
 keypress at every stage at once — PS/2 scancode, evdev keycode, the
 character the layout produced, and the modifiers held — which is how a

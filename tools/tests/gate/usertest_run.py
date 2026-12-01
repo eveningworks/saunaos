@@ -521,6 +521,9 @@ TESTS = [
     # history past its bound is trimmed to whole lines. SPAWNED, as above.
     ("uhist_test", None, None, None),
     ("append_test", None, None, None),
+    # The monitor ring (SYS_PMON): a child's calls arrive in order with
+    # their resolved paths and results; the monitor's own never do.
+    ("pmon_test", None, None, None),
     # lib/rubberband: the desktop's and the File Manager's drag selection.
     # A KTEST until the module left the kernel, its bodies unchanged.
     ("rubberband_test", 0, None, None),

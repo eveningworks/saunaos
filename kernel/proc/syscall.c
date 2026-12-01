@@ -35,6 +35,7 @@
 #include "bkl.h"       // bkl_note_lockless()
 #include "irqflags.h"
 #include "lockdep.h"
+#include "pmon.h"      // the monitor ring
 #include "iowatch.h"   // a watched thread's call, named in its hits
 #include <stddef.h>
 
@@ -127,7 +128,7 @@ void syscall_lockless_set(int on) { g_lockless_on = on ? 1 : 0; }
 //
 // **EVERYTHING THE LOCKED PATH DOES AROUND THE HANDLER IS EITHER ABSENT
 // HERE OR A REASON TO DECLINE**: strace anywhere (one word; the trace
-// table is the lock's), a sandboxed process (its `struct sandbox` is
+// table is the lock's), a monitor ring running (kernel/pmon.h), a sandboxed process (its `struct sandbox` is
 // swapped by a sibling's pledge and freed under the lock, so only the
 // pointer may be looked at here), the signal and
 // re-issue checks at entry and the reschedule and delivery at exit
@@ -147,7 +148,7 @@ int syscall_try_lockless(uint64_t *regs) {
     int yield = nr == SYS_YIELD && scheduler_lockless_sched_enabled();
     if (!d || !d->fn || (!yield && !(d->flags & SYSCALL_F_MPSAFE)) || !g_lockless_on) return 0;
     uint64_t f = irq_save();
-    if (strace_any() || sandbox_active() || !scheduler_lockless_ok()) {
+    if (strace_any() || pmon_any() || sandbox_active() || !scheduler_lockless_ok()) {
         irq_restore(f);
         return 0;
     }
@@ -256,9 +257,11 @@ void syscall_dispatch(uint64_t *regs) {
     int denied = d && d->fn && d->promise == PROMISE_ADMIN && priv_admin_check(nr);
     struct syscall_stall_mark stall = syscall_stall_begin();
     if (iowatch_any()) iowatch_call_begin(nr, d, c.a0);
+    if (pmon_any()) pmon_call_begin(nr, d, &c);
     if (denied) c.regs[14] = (uint64_t)(int64_t)-EPERM;
     else if (d && d->fn) blocked = d->fn(&c);
     else c.regs[14] = (uint64_t)(int64_t)-ENOSYS;
+    if (pmon_any()) pmon_call_end(nr, &c, blocked);
     if (iowatch_any()) iowatch_call_end();
     syscall_stall_end((int)nr, stall);
     // AN ARM NEVER OUTLIVES THE CALL THAT MADE IT. A wait arms before

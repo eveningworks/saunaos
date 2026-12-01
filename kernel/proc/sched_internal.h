@@ -176,6 +176,17 @@ struct sched_process {
     int16_t  iowatch_nr;
     uint32_t iowatch_hits;  // mount-lock takes while watched; proc_info's
     uint64_t iowatch_a0;
+    // THE MONITOR RING (kernel/pmon.h), the call in flight: its class (0:
+    // not recorded), when it began, the strings noted so far (`pmon_buf`,
+    // two PMON_STR_MAX halves, allocated on a first note and freed when
+    // the slot starts again) and details its handler left.
+    uint8_t  pmon_cls, pmon_flags, pmon_image;
+    uint16_t pmon_len[2];
+    uint16_t pmon_nr;     // the call it began on, and under which start
+    uint32_t pmon_gen;
+    uint64_t pmon_t0;
+    uint64_t pmon_d[3];
+    char    *pmon_buf;
     int isr_depth;       // how deep this context is inside
                           // isr_dispatch() -- see idt.h's
                           // isr_depth_get(); travels with kernel_rsp

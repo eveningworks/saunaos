@@ -245,6 +245,7 @@ SYSCALL_ROW(SYS_STATX, "statx", sys_statx, A_PATH, A_FD, A_HEX, R_DEC, PROMISE_S
 SYSCALL_ROW(SYS_ACPI_EVAL, "acpi_eval", sys_acpi_eval, A_HEX, A_END, A_END, R_DEC, PROMISE_ADMIN)
 // Reads in the caller's own file mappings: its own memory, stdio's.
 SYSCALL_ROW(SYS_MLOCKALL, "mlockall", sys_mlockall, A_HEX, A_END, A_END, R_DEC, PROMISE_STDIO)
+SYSCALL_ROW(SYS_PMON, "pmon", sys_pmon, A_HEX, A_END, A_END, R_DEC, PROMISE_ADMIN)
 
 #ifdef SYSCALL_ROW_MPSAFE_DEFAULTED
 #undef SYSCALL_ROW_MPSAFE
