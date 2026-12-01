@@ -262,8 +262,9 @@ look fine.
 hundred -- are indexed by headline in `docs/conventions/INDEX.md`**, the
 bodies in `kernel.md`, `gui.md`, `storage.md`, `shell.md` and
 `build.md`. Skim the index before editing an area, then open the area
-file. **A new convention goes in its area file AND gets its headline in
-the index.**
+file. **A new convention goes in its area file under a bold headline,
+then `tools/gen/gen_conventions_index.py --write`** -- the index is
+generated.
 
 ## This checkout, and the repo it pushes to
 

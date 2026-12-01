@@ -45,8 +45,11 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
   when a stage lands, then `tools/gen/gen_design_index.py --write`
   (`docs/design/README.md` is generated from it).
 
-- **A new convention goes in `docs/conventions/<area>.md` AND its
-  headline in `INDEX.md`**, or it is invisible to the next session.
+- **A new convention goes in `docs/conventions/<area>.md`, opening with
+  its BOLD HEADLINE** (a top-level `- **...**` bullet, or a `## ` section),
+  then `tools/gen/gen_conventions_index.py --write` -- `INDEX.md`'s list is
+  generated from those headlines, so the headline is the rule as a reader
+  meets it there.
 - **A decision entry** goes in its area's file, then
   `tools/gen/gen_decisions_index.py` (the index is GENERATED and
   `check_docs.py` fails when stale; a NEW file joins the script's

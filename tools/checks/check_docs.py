@@ -428,6 +428,18 @@ def check_named_paths_exist(problems):
                                     f"<!-- path-ok: why -->")
 
 
+def check_conventions_index_is_current(problems):
+    """docs/conventions/INDEX.md lists every convention's headline,
+    generated from the area files: the hand-kept list had drifted until
+    about a third of the headlines were in no index at all."""
+    gen = toolpath.tool("gen_conventions_index.py")
+    r = subprocess.run([sys.executable, gen, "--check"],
+                       capture_output=True, text=True, cwd=REPO)
+    if r.returncode != 0:
+        problems.append(r.stderr.strip() or "docs/conventions/INDEX.md is stale -- "
+                        "run tools/gen/gen_conventions_index.py --write")
+
+
 def check_design_index_is_current(problems):
     """Every design doc opens with a `**Status: ...**` line, and
     docs/design/README.md groups them by it (gen_design_index.py): a
@@ -849,6 +861,7 @@ def main():
                   check_keyboard_layout_names,
                   check_next_up_is_current,
                   check_design_index_is_current,
+                  check_conventions_index_is_current,
                   check_named_paths_exist,
                   check_toolkit_index_is_current,
                   check_internal_doc_links,

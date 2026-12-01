@@ -646,6 +646,7 @@ Full entries: [`docs/tools/gen.md`](tools/gen.md).
 - `gen_audio.py` -- the WAV files that ship with SaunaOS
 - `gen_bootwords.py` -- build/gen/bootwords.h: every kernel boot word, from docs/reference/boot-flags.md
 - `gen_commands_index.py` -- regenerate docs/commands/README.md's index
+- `gen_conventions_index.py` -- docs/conventions/INDEX.md's list, from the area files
 - `gen_cursors.py` -- Generate the cursor themes into data/cursors/<theme>/
 - `gen_decisions_index.py` -- regenerate docs/decisions.md from docs/decisions/
 - `gen_design_index.py` -- docs/design/README.md, from each design doc's Status line
