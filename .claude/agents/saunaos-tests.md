@@ -25,8 +25,9 @@ Rules that keep a run honest (CLAUDE.md has the full list):
 - Say which commit and image you tested (`git log -1 --oneline`, the ISO's
   mtime).
 
-Reply: a table of test -> PASS/FAIL/SKIPPED with wall time; for each
-failure the failing log section quoted verbatim (up to ~60 lines), its log
-path, and test_history's verdict. No speculation about causes unless the
+Reply: a table of test -> PASS/FAIL/SKIPPED with wall time (passes need
+nothing more); for each failure the failing log section quoted verbatim
+(up to ~60 lines -- the rest stays in its log path), its log path, and
+test_history's verdict. No speculation about causes unless the
 log states one.
 End with this line: — done by Claude Sonnet 5.5 (saunaos-tests)

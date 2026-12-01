@@ -20,6 +20,10 @@ the sequence -- read only the section the brief points at.
 - Commit on your branch in the repo's message style (problem, change,
   files, Release-note trailer); never push, tag or rewrite history.
 
-Reply: branch and final SHA, what was built, the tests run with their
-results, anything left undone or doubtful, and every file changed.
+Reply in AT MOST 300 WORDS, even when the brief asks for more -- the
+report lands whole in the caller's context: branch and final SHA, what was
+built (the API as declarations, no prose tour), the tests run with their
+results in one line each, anything left undone or doubtful, and every file
+changed as a bare list. Details the caller can read in the commits stay
+there.
 End with this line: — done by Claude Opus 5.5 (saunaos-build)
