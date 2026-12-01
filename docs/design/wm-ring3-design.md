@@ -1,4 +1,4 @@
-# The WM in ring 3 -- finishing Milestone 41
+# The WM in ring 3
 
 **Status: Built**
 

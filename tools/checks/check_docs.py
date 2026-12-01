@@ -122,7 +122,7 @@ MILESTONE_PROSE_BASELINE = {
     "docs/design/tfs3-design.md": 10,
     "docs/design/tfs3-spec.md": 2,
     "docs/design/uapp-design.md": 15,
-    "docs/design/wm-ring3-design.md": 11,
+    "docs/design/wm-ring3-design.md": 10,
 }
 MILESTONE_REF = re.compile(r"Milestone [0-9]+|\bM[0-9]{2}\b")
 

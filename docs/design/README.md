@@ -74,7 +74,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [update-design.md](update-design.md) | Updating a machine over the network: a manifest, and a client that pulls |
 | [users-design.md](users-design.md) | Users and privilege: who a process is, and what that lets it do |
 | [winserver-ring3-design.md](winserver-ring3-design.md) | The window server out of the kernel |
-| [wm-ring3-design.md](wm-ring3-design.md) | The WM in ring 3 -- finishing Milestone 41 |
+| [wm-ring3-design.md](wm-ring3-design.md) | The WM in ring 3 |
 
 ## Superseded (1)
 
