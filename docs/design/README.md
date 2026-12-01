@@ -4,13 +4,14 @@
 
 A staged plan per area: what exists (measured), what is missing, the order to build it in, and often the case against. Read the one for an area before changing it. Each doc's first line says how far it got; its stage headings say which stages.
 
-## Planned (2)
+## Planned (3)
 
 *designed, nothing built*
 
 | Document | About |
 |---|---|
 | [netstack-design.md](netstack-design.md) | The network stack in ring 3 |
+| [procmon-design.md](procmon-design.md) | Process Monitor: what every process asked the system, live |
 | [w16-tasks-design.md](w16-tasks-design.md) | w16: several Windows programs in one w16 -- a shared VDM |
 
 ## Partly built (19)

@@ -1033,6 +1033,9 @@ split. One line per pair here; the site lists are in roadmap-details.
 - [ ] Live kernel memory inspection without halting, drgn's shape, over `remote.py` -- `docs/design/kdebug-design.md` stage 1
 - [ ] A hardware watchdog on the machines without a TCO v2: AMD's FCH (Linux `sp5100_tco`), Skylake and later (iTCO v4+), ACPI's WDAT
 - [ ] A service watchdog: init restarts a service that stops answering, not only one that exits -- systemd's `WatchdogSec=`
+- [ ] Process Monitor stage 1: the monitor ring -- every process's file, process, settings, network and IPC calls, with path, result and duration (`docs/design/procmon-design.md`)
+- [ ] Process Monitor stage 2: `uui_filterbar`, removable "Field is value" pills
+- [ ] Process Monitor stage 3: the app -- class chips, the filter bar, the event table, a Properties pane
 
 *21 done -- [roadmap-done.md](roadmap-done.md#crash-reporting--postmortem-debugging)*
 
