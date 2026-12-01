@@ -48,6 +48,7 @@ them by title.
 - [x] ~~**Interruptible syscalls**~~ DONE 2026-11-14 -- the default; `syscall_irq=off` opts out
 - [x] ~~Bound how long a frame can block on I/O~~ DONE 2026-11-29 -- enforced: the WM's frame makes no filesystem call
 - [x] A path walk that takes no volume lock -- `stat` and `fs_generation_of` walk under `/`'s lock for the permission check
+- [x] Turn the panel on at screen-on without holding a frame -- a nonblocking display commit
 
 ### Signals & process control
 

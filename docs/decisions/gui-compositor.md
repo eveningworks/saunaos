@@ -4555,3 +4555,42 @@ worker, as dconf's writer does.
   (`notify_test`, `screen_off_test`).
 - **`MCL_FUTURE` for the WM**: a font face is mapped lazily on the frame,
   and a CJK face would be read whole (tens of MB) inside that frame.
+
+## Screen-on sleeps in the driver and is asked from the WM's worker, not a nonblocking commit
+
+**Decided 2026-12-01** (the maintainer's pick for "Turn the panel on at
+screen-on without holding a frame"). The ASUS's eDP power-up is ~300 ms
+of hardware delays: the power-cycle wait, T1+T3 padded to 210 ms, link
+training, T8. `intel_modeset.c` busy-waited through all of it inside
+`SYS_DISPLAY_POWER`, which is not an MPSAFE row, so the KERNEL LOCK was
+held the whole time. That stalled every core's syscalls, the WM's own
+flips among them, and not only the frame that asked. Measured on the
+ASUS: a 301 ms frame, 297 ms of it in `clients`, at every wake.
+
+**What was built.** Every wait of a millisecond or more in the eDP
+sequence sleeps (`scheduler_msleep()`, Linux's `msleep()`: it parks, or
+busy-waits where nothing can park, as during a panic). Because a
+sequence can now be parked halfway, a lock in `display.c` (the on/off
+state) and one in `intel_modeset.c` (panel power, the fitter, the native
+mode) keep a second caller out. `edp_light()` reads the plane's address
+just before the pipe comes back, so a flip made during the sleep is the
+frame that lights up. toywm's `screen_wake()` sends the call to its
+`uworker` and keeps drawing. After: no screen-on frame over 40 ms on the
+ASUS except the first after a boot, whose ~100 ms render predates this
+change and is its own roadmap item. The panel comes back trained every
+time.
+
+**Why not DRM's shape.** Linux's compositors commit with
+`DRM_MODE_ATOMIC_NONBLOCK`: the kernel runs the commit tail on a
+workqueue and signals a fence. The equivalent here would be a "turn on,
+don't wait" op, a kernel thread, a request queue, and a state for "off
+asked while on is in flight", all for one caller that already has a
+worker. The sleeping waits were needed either way, since a kernel thread
+that spins for 300 ms holds a core. Doing the wait in ring 3 is GIO's
+shape and needs no new kernel machinery. If a second caller ever needs
+the screen on without waiting, that is when the nonblocking op becomes
+worth building.
+
+**Left on the frame:** the screen OFF (50-70 ms in `input` on the ASUS).
+The screen is going dark when it happens, and its answer ("this hardware
+cannot") is what `screen_off_test` reads.

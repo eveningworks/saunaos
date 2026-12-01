@@ -24,8 +24,9 @@ power sequence goes down (backlight, then the link, then panel power);
 elsewhere the backlight goes to 0. Either way `system.brightness` is
 never written, a reboot comes up lit, and **any key or motion at the
 desktop turns the screen back on** -- as does `display on`, which takes
-about half a second while the panel powers up and its link retrains. A
-panic turns it on to show itself.
+about 300 ms while the panel powers up and its link retrains (the
+desktop keeps drawing meanwhile; the call sleeps). A panic turns it on
+to show itself.
 
 Hardware with nothing to switch -- a virtual machine's display, a
 monitor on a driver without a backlight -- says
