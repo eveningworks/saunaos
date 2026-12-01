@@ -437,6 +437,7 @@ static int iso_truncate(void *st, const char *p, uint64_t s) { (void)st; (void)p
 
 const struct fs_ops iso9660_ops = {
     .name = "iso9660",
+    .attrs_local = 1,   // modes and owners change only through fs_* (kernel/dirattr.h)
     .caps = 0,
     .volume_relative = 0,
     .max_mounts = FS_MOUNTS_ANY,

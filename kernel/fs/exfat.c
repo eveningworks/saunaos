@@ -865,6 +865,7 @@ static void exfat_state_free(void *st) {
 
 const struct fs_ops exfat_ops = {
     .name = "exfat",
+    .attrs_local = 0,   // names fold case: one folder, several cached paths (kernel/dirattr.h)
     .caps = 0,                // no inodes, links, modes or epoch times -- FAT32's answer
     .volume_relative = 1,
     .max_mounts = FS_MOUNTS_ANY,

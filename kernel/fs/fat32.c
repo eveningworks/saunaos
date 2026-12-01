@@ -2162,6 +2162,7 @@ static void fat32_state_free(void *st) {
 
 const struct fs_ops fat32_ops = {
     .name = "fat32",
+    .attrs_local = 0,   // names fold case: one folder, several cached paths (kernel/dirattr.h)
     // A GROW, AND NOTHING ELSE. FAT has no inodes (fat32_stat()
     // synthesises an ino from the first cluster, which is 0 for every
     // empty file), no link counts, no symlinks, and its timestamps are

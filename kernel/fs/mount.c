@@ -28,6 +28,7 @@
 #include "syscalls.h" // fd_desc[] -- the open-file check in mount_remove()
 #include "scheduler.h" // the drain's park and wake
 #include "barrier.h"   // cpu_relax()
+#include "dirattr.h"  // dirattr_forget_all() at the end of exclusion
 #include "heap.h"      // choose_root_disk()'s candidate list
 #include "imgcache.h"  // a mount changes what every path under its point names
 #include "iowatch.h"   // a watched thread's every take of a mount's lock
@@ -317,6 +318,8 @@ static char g_excl_wait;   // an address to park on; mount_locks_released() wake
 void mount_locks_released(void) { scheduler_wake(&g_excl_wait, 0); }
 
 void fs_exclusive_begin(void) {
+    // A walk during the stretch asks the backend, and so waits it out.
+    dirattr_forget_all();
     int me = scheduler_current_pid();
     int nested = kmutex_held(&g_excl) && kmutex_owner(&g_excl) == me;
     kmutex_lock(&g_excl);
@@ -509,6 +512,9 @@ int mount_io_end(struct mount_io *g) {
 }
 
 void fs_exclusive_end(void) {
+    // What an exclusive holder did -- fsck, a replay, a resize -- went
+    // round fs_chmod() and friends, so no folder's cached mode is trusted.
+    dirattr_forget_all();
     exclusive_release();
     kmutex_unlock(&g_excl);
 }
@@ -522,7 +528,8 @@ uint32_t mount_epoch(void) { return g_epoch; }
 // Empty a slot. NOT a memset: the lock may have callers queued on it,
 // and `gen` is how they find out the mount they resolved has gone.
 static void slot_clear(struct mount *m) {
-    if (m->used) g_epoch++;
+    int was = m->used;
+    if (was) g_epoch++;
     struct kmutex lock = m->lock;
     uint32_t gen = m->gen + 1;
     mt_write_begin();
@@ -530,6 +537,9 @@ static void slot_clear(struct mount *m) {
     m->lock = lock;
     m->gen = gen;
     mt_write_end();
+    // AFTER the slot is gone: a fill stamped with the new epoch could
+    // still have resolved the old mount and cached its root.
+    if (was) dirattr_forget_all();
 }
 
 int fs_lock_held_at(const char *path) {

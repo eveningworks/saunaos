@@ -44,6 +44,7 @@
 #include "timer.h"    // coarse_ticks(): how long a change has gone unsettled
 #include "irqflags.h" // read_nowait(): a counted reader is never switched out
 #include "iowatch.h"  // ...and a read it answered is noted, as a locked take is
+#include "dirattr.h"  // folders' owners and modes, forgotten where they change
 
 // EVERY backend call runs inside its MOUNT's lock, and a contender SLEEPS.
 //
@@ -862,7 +863,11 @@ int fs_delete(const char *path) {
         }
     }
     if (backs_a_mount("delete", path)) return 0;
-    return changed(settle(&r, FS_OP(r.m, r.gen, del, r.sub)), path);
+    int ok = changed(settle(&r, FS_OP(r.m, r.gen, del, r.sub)), path);
+    // An empty folder has no cached folders below it: its own entry is
+    // all. Whatever the op answered -- a failure may have half landed.
+    dirattr_forget(path);
+    return ok;
 }
 
 uint32_t fs_read_into(const char *path, void *buf, uint32_t cap) {
@@ -1207,7 +1212,12 @@ int fs_rename(const char *oldpath, const char *newpath) {
     // BOTH names change meaning, and changed2() forgets both: an updated
     // /lib file arrives by rename-into-place (tftpd's, dpkg's shape), so
     // the DESTINATION is the one the image cache must drop.
-    return changed2(settle(&a, FS_OP(a.m, a.gen, rename, a.sub, b.sub)), oldpath, newpath);
+    // A folder renamed moves every cached folder below it, so every
+    // entry goes -- Linux's rename_lock is one global count too. Failed
+    // or not: a failure may have half landed.
+    int ok = changed2(settle(&a, FS_OP(a.m, a.gen, rename, a.sub, b.sub)), oldpath, newpath);
+    dirattr_forget_all();
+    return ok;
 }
 
 int fs_path_has(const char *path, uint32_t cap) {
@@ -1224,7 +1234,9 @@ int fs_rename_replace(const char *oldpath, const char *newpath) {
     if (!writable(&a, "rename", oldpath)) return 0;
     if (backs_a_mount("rename", oldpath) || backs_a_mount("rename over", newpath)) return 0;
     if (!a.m->fs->rename_replace) return 0;   // no atomic swap: refused, never emulated
-    return changed2(settle(&a, FS_OP(a.m, a.gen, rename_replace, a.sub, b.sub)), oldpath, newpath);
+    int ok = changed2(settle(&a, FS_OP(a.m, a.gen, rename_replace, a.sub, b.sub)), oldpath, newpath);
+    dirattr_forget_all();
+    return ok;
 }
 
 int fs_truncate(const char *path, uint64_t size) {
@@ -1295,19 +1307,35 @@ int fs_stat(const char *path, struct fs_stat_info *out) {
     return ok;
 }
 
+static int attrs_of(const struct resolved *r, struct fs_stat_info *out) {
+    if (is_mount_root(r)) {
+        out->is_dir = 1;
+        out->nlink = 1;
+        fill_owner(r, out);
+        return 1;
+    }
+    int ok = FS_OP(r->m, r->gen, stat, r->sub, out);
+    if (ok) fill_owner(r, out);
+    return ok;
+}
+
 int fs_attrs(const char *path, struct fs_stat_info *out) {
     struct resolved r;
     k_memset(out, 0, sizeof *out);
-    if (!resolve(path, &r)) return 0;
-    if (is_mount_root(&r)) {
-        out->is_dir = 1;
-        out->nlink = 1;
-        fill_owner(&r, out);
-        return 1;
-    }
-    int ok = FS_OP(r.m, r.gen, stat, r.sub, out);
-    if (ok) fill_owner(&r, out);
-    return ok;
+    return resolve(path, &r) && attrs_of(&r, out);
+}
+
+// The stamp before the resolve: an unmount or a change that lands while
+// the backend is asked leaves the fill stale on arrival (dirattr.h).
+int fs_perm_attrs(const char *path, struct fs_stat_info *out) {
+    if (dirattr_get(path, out)) return 1;
+    struct dirattr_stamp s;
+    dirattr_stamp(path, &s);
+    struct resolved r;
+    k_memset(out, 0, sizeof *out);
+    if (!resolve(path, &r) || !attrs_of(&r, out)) return 0;
+    if (r.m->fs->attrs_local) dirattr_put(path, out, &s);
+    return 1;
 }
 
 void fs_new_attrs(uint16_t default_mode, int is_dir, const struct fs_parent_attrs *parent,
@@ -1339,11 +1367,13 @@ int fs_chown(const char *path, uint32_t uid, uint32_t gid) {
         if (uid != FS_OWNER_KEEP) __atomic_store_n(&m->uid, uid, __ATOMIC_RELAXED);
         if (gid != FS_OWNER_KEEP) __atomic_store_n(&m->gid, gid, __ATOMIC_RELAXED);
         mount_unlock(m);
+        dirattr_forget_all();
         return 0;
     }
     if (!r.m->fs->chown) return -ENOTSUP;
     if (!writable(&r, "chown", path)) return -EROFS;
     int rc = FS_OP(r.m, r.gen, chown, r.sub, uid, gid);
+    dirattr_forget_all();
     if (rc == 0) settle(&r, 1);
     return rc;
 }
@@ -1356,6 +1386,7 @@ int fs_chmod(const char *path, uint16_t mode) {
         mount_lock(m);
         __atomic_store_n(&m->root_mode, (uint16_t)(mode & 07777), __ATOMIC_RELAXED);
         mount_unlock(m);
+        dirattr_forget_all();
         return 0;
     }
     // A backend with nowhere to keep permission bits leaves the slot
@@ -1364,6 +1395,7 @@ int fs_chmod(const char *path, uint16_t mode) {
     // PERMISSIONS ONLY. The type bits are the filesystem's, and a chmod
     // that could rewrite them would be a corruption primitive.
     int rc = FS_OP(r.m, r.gen, chmod, r.sub, (uint16_t)(mode & 07777));
+    dirattr_forget_all();
     if (rc == 0) settle(&r, 1);   // chmod's success is 0, not a count
     return rc;
 }

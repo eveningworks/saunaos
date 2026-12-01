@@ -169,6 +169,15 @@ struct fs_ops {
     // (never asking FS_OP to re-run them), nor touch state outside their
     // mount's. ramfs: memory, and kmalloc and frames under their own locks.
     int mpsafe;
+    // **1: A FOLDER'S MODE, OWNER AND PATH CHANGE ONLY THROUGH THIS
+    // KERNEL'S fs_* CALLS, AND A FOLDER HAS ONE SPELLING**, so the
+    // directory-attribute cache may keep them by path (kernel/dirattr.h).
+    // 0 for a backend something else can change under it -- userfs,
+    // whose server answers for a share (Linux's d_revalidate() case) --
+    // and for one whose names fold case (FAT32, exFAT): a delete under
+    // one spelling forgets only that spelling's entry. A read-only one
+    // (iso9660) may fold: nothing there changes while it is mounted.
+    int attrs_local;
     // An mpsafe backend's veto of one lock-free write, under the mount's
     // lock before it: 0 when it would cost more than its `len` with
     // interrupts off (a big table grown, a file created), so the locked

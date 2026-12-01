@@ -2,6 +2,7 @@
 // other, as Linux's generic_permission(); root passes but for exec.
 #include "fsperm.h"
 #include "fs.h"
+#include "dirattr.h"   // fs_perm_attrs(): a folder's answer from the cache
 #include "cred.h"
 #include "cred_abi.h"   // CRED_PERM_ENFORCE
 #include "errno.h"
@@ -113,9 +114,9 @@ static int allowed(const struct cred *c, const struct fs_stat_info *st, unsigned
 // the operation fails on its own terms.
 static int search_above(const struct cred *c, const char *path) {
     if (cred_euid(c) == 0) return 0;
-    // ONLY WHEN IT CAN REFUSE: the walk is a stat per folder above the
-    // path, each under its volume's lock, and a permissive boot that is
-    // only taking an inventory logs the path's own refusals without it.
+    // ONLY WHEN IT CAN REFUSE: a folder the cache has not seen is a stat
+    // under its volume's lock, and a permissive boot that is only taking
+    // an inventory logs the path's own refusals without the walk.
     if (!enforced()) return 0;
     char *dir = kpath_get();
     if (!dir) return -ENOMEM;
@@ -128,7 +129,7 @@ static int search_above(const struct cred *c, const char *path) {
         k_memcpy(dir, path, len);
         dir[len] = '\0';
         struct fs_stat_info st;
-        if (!fs_attrs(dir, &st) || !st.is_dir) break;
+        if (!fs_perm_attrs(dir, &st) || !st.is_dir) break;
         if (!allowed(c, &st, FSP_X)) rc = -EACCES;
     }
     kpath_put(dir);
@@ -145,7 +146,7 @@ int fsperm_may(const char *path, unsigned want) {
     struct cred *c = cred_current();
     int rc = search_above(c, path);
     struct fs_stat_info st;
-    if (!rc && fs_attrs(path, &st) && !allowed(c, &st, want)) rc = -EACCES;
+    if (!rc && fs_perm_attrs(path, &st) && !allowed(c, &st, want)) rc = -EACCES;
     return verdict(want & FSP_W ? "write" : want & FSP_X ? "exec" : "read", path, rc);
 }
 
@@ -163,7 +164,7 @@ static int may_in_parent(const char *path, int deleting, const char *what) {
     char *dir = rc ? 0 : parent_of(path);
     if (!rc && !dir) rc = -ENOMEM;
     struct fs_stat_info pst;
-    if (!rc && fs_attrs(dir, &pst)) {
+    if (!rc && fs_perm_attrs(dir, &pst)) {
         if (!allowed(c, &pst, FSP_W | FSP_X)) {
             rc = -EACCES;
         } else if (deleting && (pst.mode & 01000) && cred_euid(c) != 0) {
@@ -171,7 +172,7 @@ static int may_in_parent(const char *path, int deleting, const char *what) {
             // file's owner or the folder's may remove or rename it.
             struct fs_stat_info st;
             uint32_t uid = cred_euid(c);
-            if (fs_attrs(path, &st) && uid != st.uid && uid != pst.uid) rc = -EPERM;
+            if (fs_perm_attrs(path, &st) && uid != st.uid && uid != pst.uid) rc = -EPERM;
         }
     }
     if (dir) kpath_put(dir);
@@ -184,7 +185,7 @@ static int may_in_parent(const char *path, int deleting, const char *what) {
 int fsperm_may_create(const char *path) {
     if (fsperm_mode() == FSPERM_OFF) return 0;
     struct fs_stat_info st;
-    if (fs_attrs(path, &st)) return fsperm_may_search(path);
+    if (fs_perm_attrs(path, &st)) return fsperm_may_search(path);
     return may_in_parent(path, 0, "create");
 }
 int fsperm_may_delete(const char *path) { return may_in_parent(path, 1, "delete"); }
@@ -196,7 +197,7 @@ int fsperm_may_touch(const char *path) {
     struct cred *c = cred_current();
     int rc = search_above(c, path);
     struct fs_stat_info st;
-    if (!rc && cred_euid(c) != 0 && fs_attrs(path, &st) && st.uid != cred_euid(c) &&
+    if (!rc && cred_euid(c) != 0 && fs_perm_attrs(path, &st) && st.uid != cred_euid(c) &&
         !allowed(c, &st, FSP_W))
         rc = -EACCES;
     return verdict("touch", path, rc);
@@ -207,7 +208,7 @@ int fsperm_may_own(const char *path) {
     struct cred *c = cred_current();
     int rc = search_above(c, path);
     struct fs_stat_info st;
-    if (!rc && cred_euid(c) != 0 && fs_attrs(path, &st) && st.uid != cred_euid(c)) rc = -EPERM;
+    if (!rc && cred_euid(c) != 0 && fs_perm_attrs(path, &st) && st.uid != cred_euid(c)) rc = -EPERM;
     return verdict("change", path, rc);
 }
 
@@ -216,7 +217,7 @@ int fsperm_may_chown(const char *path, uint32_t uid, uint32_t gid) {
     struct cred *c = cred_current();
     int rc = search_above(c, path);
     struct fs_stat_info st;
-    if (!rc && cred_euid(c) != 0 && fs_attrs(path, &st)) {
+    if (!rc && cred_euid(c) != 0 && fs_perm_attrs(path, &st)) {
         // Linux's chown_ok()/chgrp_ok(): giving a file away is root's,
         // and an owner may move it only into a group it is in.
         if (st.uid != cred_euid(c)) rc = -EPERM;

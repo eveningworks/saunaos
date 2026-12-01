@@ -307,6 +307,10 @@ TESTS = [
     # path, the sticky bit, chmod and chown rights, the umask, access()
     # and root's exec rule, asked by a child started as 1000. SPAWNED.
     ("fileperm_test", None, None, None),
+    # The directory-attribute cache (kernel/dirattr.h): a warm permission
+    # walk takes no mount lock, and a chmod reaches the next walk. Asked
+    # by a child started as 1000. SPAWNED.
+    ("pathwalk_test", None, None, None),
     # What an identity may do (kernel/privilege.h): the admin rows need
     # euid 0, the seat's unmounts only under /media/ and /net/, the kill
     # rule, and an elevated spawn only on privd's grant, once and for one

@@ -905,6 +905,7 @@ static void ramfs_state_free(void *st) {
 
 const struct fs_ops ramfs_ops = {
     .name = "ramfs",
+    .attrs_local = 1,   // modes and owners change only through fs_* (kernel/dirattr.h)
     // No FS_CAP_INODES: the ino is the node index, not something a
     // format carries. No FS_CAP_HARDLINKS, and .link stays NULL to
     // match -- one fact stated twice, which vfs.c's caps_are_honest()

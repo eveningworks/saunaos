@@ -1930,6 +1930,7 @@ static void tfs3_idle(void *st) {
 
 const struct fs_ops tfs3_ops = {
     .name = "tfs3",
+    .attrs_local = 1,   // modes and owners change only through fs_* (kernel/dirattr.h)
     // Format truths, not implementation status: inodes and epoch
     // timestamps are live already; hardlinks/symlinks are carried by
     // the format (link counts, type 2) with their ops still to come --
