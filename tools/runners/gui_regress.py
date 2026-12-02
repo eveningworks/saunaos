@@ -70,9 +70,11 @@ tools drive whatever is already on the image.
 import argparse
 import atexit
 import concurrent.futures as cf
+import contextlib
 import os
 import queue
 import shutil
+import threading
 import subprocess
 import sys
 import tempfile
@@ -83,6 +85,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
 import fresh_disk  # noqa: E402
+import gui_remote  # noqa: E402
 import install_grub  # noqa: E402
 import iso_guard  # noqa: E402
 from harness import copy_disk  # noqa: E402
@@ -188,7 +191,19 @@ def pick_order(picked):
 
 
 def run_one(name, script, disk_src, timeout, keep_logs, slot, kvm=False):
-    """Run one tool against its own image, in VM slot `slot`.
+    """Run one tool in VM slot `slot` and record its history row:
+    (status, seconds, summary)."""
+    r = run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm)
+    if r["rc"] is None:
+        return ("SKIP", 0.0, r["summary"])
+    _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"slot {slot}")
+    return (status_of(r["rc"]), r["secs"], r["summary"])
+
+
+def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=""):
+    """Run one tool against its own image, in VM slot `slot`, recording
+    NOTHING: {rc, secs, summary, out}, rc None for a tool that is not
+    there. The caller records -- here, or the runner a --serve answers.
 
     Everything that could collide between two concurrently running
     tools is derived from `slot`: vm.py's pidfile/serial socket/QMP
@@ -201,7 +216,7 @@ def run_one(name, script, disk_src, timeout, keep_logs, slot, kvm=False):
     """
     tool = toolpath.tool(script)
     if not os.path.exists(tool):
-        return ("SKIP", 0.0, f"no such tool: {script}")
+        return {"rc": None, "secs": 0.0, "summary": f"no such tool: {script}", "out": ""}
 
     img = os.path.join(tempfile.gettempdir(), f"gui_regress_{name}.img")
     vm = toolpath.tool("vm.py")
@@ -246,9 +261,9 @@ def run_one(name, script, disk_src, timeout, keep_logs, slot, kvm=False):
                               timeout=120)
         if boot.returncode != 0:
             why = (boot.stderr or boot.stdout or "").strip().splitlines()
-            return ("FAIL", time.time() - started,
-                    "the guest never started: "
-                    + (why[0] if why else f"vm.py exited {boot.returncode}"))
+            return {"rc": 1, "secs": time.time() - started, "out": boot.stderr or boot.stdout or "",
+                    "summary": "the guest never started: "
+                    + (why[0] if why else f"vm.py exited {boot.returncode}")}
         # -u, because the partial output below is the whole diagnosis
         # and without it there is none. A captured child's stdout is a
         # pipe, so Python block-buffers it: a tool killed by the guard
@@ -308,7 +323,7 @@ def run_one(name, script, disk_src, timeout, keep_logs, slot, kvm=False):
         # slot correlation ended up recorded in docs/roadmap/roadmap.md on no
         # evidence and had to be withdrawn.
         with open(os.path.join(keep_logs, f"{name}.log"), "w") as f:
-            f.write(f"# tool={name} slot={slot} qmp={4445 + slot} "
+            f.write(f"# tool={name} slot={slot}{where} qmp={4445 + slot} "
                     f"serial={'.vm.serial' if slot == 0 else f'.vm.{slot}.serial'}\n")
             f.write(out)
 
@@ -325,8 +340,7 @@ def run_one(name, script, disk_src, timeout, keep_logs, slot, kvm=False):
 
     if rc == EXIT_SKIP:
         summary = "nothing judged -- " + summary
-    _record_tool(script, rc, time.time() - started, summary, out, f"slot {slot}")
-    return (status_of(rc), time.time() - started, summary)
+    return {"rc": rc, "secs": time.time() - started, "summary": summary, "out": out}
 
 
 # --sleep-profile DIR: every tool's sleeps timed by call site
@@ -508,6 +522,66 @@ def run_one_remote(name, script, host, timeout, keep_logs):
     return (status_of(rc), time.time() - started, summary)
 
 
+def serve(args):
+    """--serve: this host is another runner's --remote (tools/lib/gui_remote.py).
+    Its tools arrive on stdin and its results leave on stdout, so nothing
+    else here may print to stdout once the READY line is out."""
+    import signal
+    import socket
+    # THE TASK CHANNEL IS STDIN, AND EVERY CHILD WOULD INHERIT IT: a tool or
+    # its helper that reads stdin would swallow task lines, and their runs
+    # would never answer. The loop keeps a private copy; fd 0 is /dev/null.
+    sys.stdin = os.fdopen(os.dup(0), "r")
+    devnull = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(devnull, 0)
+    os.close(devnull)
+
+    disk = os.path.abspath(args.disk)
+    logs = os.path.abspath(args.logs) if args.logs else None
+    if logs:
+        shutil.rmtree(logs, ignore_errors=True)       # the last run's, already fetched
+        os.makedirs(logs)
+    busy = set()                                      # slots with a guest, for abort()
+
+    def abort():
+        for slot in list(busy):
+            subprocess.run([sys.executable, toolpath.tool("vm.py"), "--instance", str(slot),
+                            "stop"], cwd=REPO, capture_output=True)
+        os.killpg(0, signal.SIGKILL)                  # the tools, and this process
+
+    ready = {"qemu": "", "jobs": 0}
+    if shutil.which("qemu-system-x86_64") is None or not os.path.exists(disk):
+        ready["why"] = f"no {disk}" if shutil.which("qemu-system-x86_64") else "no QEMU"
+        gui_remote.serve_loop(None, ready, abort)
+        return 2
+    q = subprocess.run(["qemu-system-x86_64", "--version"], capture_output=True, text=True)
+    ready["qemu"] = q.stdout.splitlines()[0] if q.stdout else ""
+    # THE MEDIA WERE CHECKED BY THE RUNNER THAT COPIED THEM, and rsync -a
+    # kept their mtimes: the token, not a second walk of the tree.
+    os.environ.update(iso_guard.mirror_env(medium=install_grub.boot_medium(disk, None, uefi=False)))
+    jobs = args.jobs if args.jobs > 0 else DEFAULT_JOBS
+    with contextlib.redirect_stdout(sys.stderr):      # space_guard's message is not a result
+        ready["jobs"] = space_guard(jobs, tempfile.gettempdir())
+    where = f" host={socket.gethostname()}"
+
+    def handle(task):
+        name, slot = task["name"], task["slot"]
+        if task.get("vm"):
+            EXTRA_VM_ARGS[name] = task["vm"]
+        busy.add(slot)
+        try:
+            r = run_tool(name, task["script"], disk, args.timeout, logs, slot,
+                         task.get("kvm", False), where)
+        finally:
+            busy.discard(slot)
+        if r["summary"].startswith("the guest never started"):
+            r["infra"] = True        # a launch this host refused: the runner's own slot retries it
+        return r
+
+    gui_remote.serve_loop(handle, ready, abort)
+    return 0
+
+
 def acquire_run_lock():
     """Refuse a SECOND concurrent suite run. Returns (handle, holder).
 
@@ -639,6 +713,15 @@ def run():
                     help=f"run N tools concurrently, each in its own VM slot "
                          f"(default: {DEFAULT_JOBS}). -j1 is the old serial "
                          f"behaviour, one VM at a time in slot 0.")
+    ap.add_argument("--remote", metavar="HOST", default=None,
+                    help=f"also run tools on this second Linux host (an ssh destination with "
+                         f"QEMU; tools/lib/gui_remote.py), both hosts taking from one queue. "
+                         f"Default: ${gui_remote.ENV}; 'none' turns it off. An unreachable or "
+                         f"busy host leaves the run local")
+    ap.add_argument("--remote-jobs", type=int, default=0, metavar="N",
+                    help="guests at once on --remote (default: what -j defaults to "
+                         "there, fewer if its /tmp is short)")
+    ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--first-slot", type=int, default=0, metavar="N",
                     help="lease VM slots from N upwards instead of 0 -- for a run "
                          "beside another checkout's tests, whose slots start at 0 "
@@ -682,6 +765,8 @@ def run():
     import tree_lock
     tree_lock.hold()   # the fresh disk and every tool read this build
 
+    if args.serve:
+        return serve(args)
     if args.host:
         return run_remote_suite(picked, args)
 
@@ -730,8 +815,44 @@ def run():
     jobs = space_guard(jobs, tempfile.gettempdir())
     if not jobs:
         return 2
+
+    remote = None
+    host = gui_remote.configured(args.remote)
+    if host and SLEEP_PROFILE:
+        print("gui_regress: --sleep-profile times this host's tools only -- not using " + host)
+    elif host:
+        remote = gui_remote.Remote(host, args.remote_jobs)
+        if not remote.start(disk, args):
+            remote = None
+    clean = False
+    try:
+        rc = _run_pool(picked, args, disk, fresh_dir, jobs, remote)
+        clean = True
+        return rc
+    finally:
+        if remote:
+            remote.finish(args.logs, clean)
+
+
+def _collect(futures, done, ran_on, rjobs):
+    """Print each tool's result as it finishes, into `done` and `ran_on`."""
+    # as_completed, not map: results print the moment each tool
+    # finishes rather than in submission order, so one slow tool
+    # doesn't hold up everything behind it. The summary table below
+    # is rebuilt in the original (dependency) order regardless.
+    for fut in cf.as_completed(futures):
+        name, what, slot, status, secs, summary = fut.result()
+        print(f"=== {name}: {what}  [{slot}]\n"
+              f"    {status}  ({secs:.0f}s)  {summary}\n", end="\n")
+        done[name] = (status, secs, summary)
+        ran_on[name] = slot.split()[0] if rjobs and not slot.startswith("slot ") else ""
+
+
+def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
+    rjobs = remote.jobs if remote else 0
     print(f"gui_regress: {len(picked)} tool(s), each on its own copy of "
-          f"{'a fresh image' if fresh_dir else os.path.basename(disk)}, {jobs} at a time\n")
+          f"{'a fresh image' if fresh_dir else os.path.basename(disk)}, {jobs} at a time"
+          + (f" here and {rjobs} on {remote.host}" if rjobs else "") + "\n")
 
     # Each concurrent tool gets a VM slot, and the slot is what keeps
     # two of them from sharing a pidfile, a serial socket or a QMP port
@@ -747,41 +868,68 @@ def run():
     # died on a broken pipe and the fifth died on a screenshot that was
     # never written. Neither traceback pointed anywhere near the
     # scheduling. A lease is held for exactly as long as the VM exists.
-    free_slots = queue.Queue()
+    #
+    # THE REMOTE HOST'S SLOTS ARE IN THE SAME POOL, ranked after this
+    # host's: the longest tools start first and take the faster local
+    # cores, and a free remote slot takes whatever is next. A slot of a
+    # session that died is dropped rather than returned, and the tool it
+    # held goes back round to the next free slot -- a local one in the end.
+    free_slots = queue.PriorityQueue()
+    seq = iter(range(1 << 30))
     for s in range(jobs):
-        free_slots.put(args.first_slot + s)
+        free_slots.put((0, next(seq), ("", args.first_slot + s)))
+    for s in range(rjobs):
+        free_slots.put((1, next(seq), (remote.host, s)))
+
+    # Ctrl-C reaches only this thread: the pool's queued tools would all
+    # still run (and a dead remote session's be taken back here) without it.
+    stopping = threading.Event()
 
     def work(name, script, what):
-        slot = free_slots.get()
-        try:
-            status, secs, summary = run_one(name, script, disk, args.timeout,
-                                            args.logs, slot, args.kvm)
-        finally:
-            free_slots.put(slot)
-        return (name, what, slot, status, secs, summary)
+        while True:
+            if stopping.is_set():
+                return (name, what, "-", "SKIP", 0.0, "interrupted")
+            prio, _n, (where, slot) = free_slots.get()
+            if not where:
+                try:
+                    status, secs, summary = run_one(name, script, disk, args.timeout,
+                                                    args.logs, slot, args.kvm)
+                finally:
+                    free_slots.put((prio, next(seq), (where, slot)))
+                return (name, what, f"slot {slot}", status, secs, summary)
+            if not remote.alive:
+                continue
+            r = remote.run(name, script, slot, EXTRA_VM_ARGS.get(name, []), args.kvm)
+            if remote.alive:
+                free_slots.put((prio, next(seq), (where, slot)))
+            if r is None:
+                continue
+            if r["rc"] is None:
+                return (name, what, f"{where} {slot}", "SKIP", 0.0, r["summary"])
+            _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"{where} slot {slot}")
+            return (name, what, f"{where} {slot}", status_of(r["rc"]), r["secs"], r["summary"])
 
     done = {}
-    with cf.ThreadPoolExecutor(max_workers=jobs) as pool:
+    ran_on = {}
+    with cf.ThreadPoolExecutor(max_workers=jobs + rjobs) as pool:
         # Submitted longest-first (pick_order), not in declaration
         # order: a ThreadPoolExecutor starts tasks in submission order,
         # so this is what keeps the slowest tool from being the tail.
         futures = [pool.submit(work, *t) for t in pick_order(picked)]
-        # as_completed, not map: results print the moment each tool
-        # finishes rather than in submission order, so one slow tool
-        # doesn't hold up everything behind it. The summary table below
-        # is rebuilt in the original (dependency) order regardless.
-        for fut in cf.as_completed(futures):
-            name, what, slot, status, secs, summary = fut.result()
-            print(f"=== {name}: {what}  [slot {slot}]\n"
-                  f"    {status}  ({secs:.0f}s)  {summary}\n", end="\n")
-            done[name] = (status, secs, summary)
+        try:
+            _collect(futures, done, ran_on, rjobs)
+        except KeyboardInterrupt:
+            stopping.set()
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
 
     results = [(name, *done[name]) for name, _s, _w in picked if name in done]
     _RAN.append(results)
 
     print("gui_regress: summary")
     for name, status, secs, summary in results:
-        print(f"  {status:<5} {name:<12} {secs:5.0f}s  {summary}")
+        on = f"[{ran_on[name]}] " if ran_on.get(name) else ""
+        print(f"  {status:<5} {name:<12} {secs:5.0f}s  {on}{summary}")
 
     report_skips(results)
     if args.repeat > 1:

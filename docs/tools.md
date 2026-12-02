@@ -554,6 +554,7 @@ Full entries: [`docs/tools/lib.md`](tools/lib.md).
 - `gcc_testsuite.py` -- GCC's own run tests as a corpus: gcc.c-torture/execute and libstdc++'s `dg-do run` tests
 - `gui_debug.py` -- talk to SaunaOS's serial debug console, and to
 - `gui_flow.py` -- named, composable QMP click-flows on top of
+- `gui_remote.py` -- a second Linux host that runs part of gui_regress
 - `harness.py` -- What every test tool here had written for itself: a results table, a
 - `hostcheck.py` -- The build half every `*_hostcheck.py` had written for itself
 - `iso_guard.py` -- Refuse to boot a stale saunaos.iso

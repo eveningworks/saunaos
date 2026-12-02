@@ -134,7 +134,14 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   long as the VM lives rather than derived from the tool's position in
   the list. **`--first-slot N` leases from N up** -- the run lock is
   per checkout, so a suite in a worktree beside another checkout's
-  tests (whose slots start at 0) needs it. Use `--instance` yourself any time you need a second
+  tests (whose slots start at 0) needs it. **`--remote HOST` (or
+  `SAUNAOS_GUI_REMOTE=HOST`) adds a second Linux host's slots** to the
+  same queue -- an ssh destination with QEMU, mirrored and driven over
+  one session by `tools/lib/gui_remote.py`; `--remote-jobs N` sets its
+  guests, `--remote none` turns the variable off. It is opt-in and
+  cannot fail a run by being absent: unreachable, busy or failing, its
+  tools run here. Its rows read `[host]` in the summary and `host slot
+  N` in the history. Use `--instance` yourself any time you need a second
   headless VM alongside one that's already up -- **`--instance auto` takes the lowest FREE slot and
   prints which one**, the right thing when a `gui_regress.py` may be
   running in another terminal. It prints because a slot that differs

@@ -205,6 +205,13 @@ def checked_env(repo: Path = REPO, iso_name: str = "saunaos.iso", medium: str = 
     return {CHECKED_ENV: _media_token(repo, iso_name, medium)}
 
 
+def mirror_env(repo: Path = REPO, iso_name: str = "saunaos.iso", medium: str = "cd"):
+    """checked_env() WITHOUT the check, for a COPY of a tree that the runner
+    which made it checked first (gui_remote.py's rsync -a keeps the mtimes
+    the token is made of). Never for a tree that was built where it is."""
+    return {CHECKED_ENV: _media_token(repo, iso_name, medium)}
+
+
 # Trees that feed NO seeded artifact, and so must not make the seed look
 # stale -- the guard's own rule applied to a new tree: pair each tree
 # with the artifact it actually feeds, because a guard that false-alarms

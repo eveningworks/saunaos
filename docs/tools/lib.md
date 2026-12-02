@@ -196,6 +196,21 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `/etc/saunaos.conf` too, and so does a test that changes a setting, so a
   name cannot say which. `predates.py` names it beside a PRE-EXISTING
   verdict, where it could change the answer.
+- **`gui_remote.py`** -- a SECOND LINUX HOST that takes part of
+  `gui_regress.py`'s tools (`--remote HOST`, or `SAUNAOS_GUI_REMOTE`).
+  ONE ssh session: the host is locked (`flock ~/.saunaos-runner.lock`),
+  gets an rsync mirror of the checkout in `~/saunaos-runner` (build
+  output included -- it never builds; `EXCLUDES` keeps out history, the
+  toolchain, caches and `local_info.txt`) and the run's fresh image, then
+  runs `gui_regress.py --serve`, which takes a tool per stdin line and
+  answers each with its whole result on stdout. Both hosts' slots lease
+  from one longest-first queue, so the split balances itself; the history
+  rows and the summary are written on THIS host. **Optional by
+  construction**: an unreachable or busy host, a session that dies, or
+  three results the host caused (a launch it refused, an exception) send
+  its tools back to the local slots -- never a FAIL. **A slower host is
+  also a slower GUEST**, and some tools are speed-sensitive: the Xeon
+  runner's first runs are in `docs/roadmap/test-flakes.md`.
 - **`preflight_stamp.py`** -- `preflight.sh` writes `build/.preflight-pass`
   on PASS: the git TREE hash of every tracked and untracked
   non-ignored file (built in a scratch index; `.claude/` and `.mcp.json`

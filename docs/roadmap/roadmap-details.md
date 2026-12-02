@@ -2894,6 +2894,22 @@ unplayed audio after up to a ring (341 ms), by which time the app has
 finished and stopped the stream. Starting the new card at the old one's
 position is the obvious fix and not tried.
 
+### Seven GUI tools go red on a slower host that are green on the dev host
+
+On the Xeon runner (`local_info.txt`, `ssh xeon`), from the mirror
+`gui_remote.py` keeps there:
+
+    ssh xeon 'cd saunaos-runner && python3 tools/runners/gui_regress.py --remote none \
+        -k anim -k entries -k above -k frameio -k video -k taskmgr -k settings \
+        --disk ../saunaos-runner-work/fresh.img -j 1'
+
+(`-j 14 --repeat 2` for the loaded case). The image is the last
+`--remote` run's fresh one. Each tool's log names its failed checks; the
+same tools passed on the dev host in the same hour. The next step per
+tool is to find the wait whose exit condition is weaker than what the
+check after it reads (CLAUDE.md, "A poll whose exit condition is weaker
+...").
+
 ### `font_test.py`'s `...and notices that 'g' paints below its line` FAILS
 
 `make iso`, `python3 tools/lib/vm.py start`, `python3 tools/tests/sweep/font_test.py`:
