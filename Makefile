@@ -2736,6 +2736,14 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 		ext=exe; grep -Eq '^[[:space:]]*;w16:[[:space:]]*library([[:space:]]|$$)' $$s && ext=dll; \
 		python3 tools/gen/gen_ne.py $$s -o $(SEED_DIR)/sync/usr/share/w16/$$(basename $$s .asm).$$ext || exit 1; \
 	done
+	# Its DOS programs (docs/design/dos-design.md): .COM and MZ files assembled here from
+	# userland/utils/w16/samples/dos/*.asm by nasm; a source that says `;dos: exe` writes its own
+	# MZ header and is named .exe.
+	mkdir -p $(SEED_DIR)/sync/usr/share/w16/dos
+	for s in userland/utils/w16/samples/dos/*.asm; do \
+		ext=com; grep -Eq '^[[:space:]]*;dos:[[:space:]]*exe([[:space:]]|$$)' $$s && ext=exe; \
+		nasm -f bin $$s -o $(SEED_DIR)/sync/usr/share/w16/dos/$$(basename $$s .asm).$$ext || exit 1; \
+	done
 	# ...and the guard (tools/lib/iso_guard.py) judges userland/ against build/userland, where no sample lands:
 	# a stamp there says the samples were built after their source changed.
 	touch build/userland/.w16-samples

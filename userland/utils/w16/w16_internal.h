@@ -1234,6 +1234,8 @@ int w16_listbox_dir(struct w16 *w, struct w16_wnd *x, unsigned attr, const char 
 extern const struct w16_api g_commdlg_api[];
 extern const unsigned g_commdlg_api_n;
 int w16_dos_file(struct w16 *w, struct cpu16 *c);  // INT 21h's file calls; -1 not one
+// dosapp16.c: run a DOS program (mz.h's mz_is_dos()) in a window of its own; its exit code, or 1.
+int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char *tail);
 int w16_file_open_at(const char *host, uint32_t pos); // a DOS handle reading host from pos, or -1
 struct w16_lheap *w16_seg_heap(struct w16 *w, uint16_t sel, int create);   // a global block's heap, or 0
 int w16_bios_time(struct cpu16 *c);                 // INT 1Ah 00h/02h/04h; -1 another function

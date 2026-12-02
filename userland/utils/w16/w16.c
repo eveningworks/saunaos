@@ -36,6 +36,7 @@
 #include "ui/ugfx.h"
 #include "ui/uui_anim.h"
 #include "utils/w16/w16_internal.h"
+#include "utils/w16/mz.h"
 #include "common/w16prefs.h"
 #include "base/udirs.h"
 
@@ -1125,6 +1126,13 @@ static int pick_scale(void) {
     return w16_prefs_auto_q();
 }
 
+static int run_dos(const uint8_t *img, uint32_t size) {
+    g_w16_q = pick_scale();
+    g_w16_method = g_w16_prefs.method;
+    w16_dos_start(g_exe);
+    return w16_dos_run(g_exe, img, size, g_tail);
+}
+
 static int run(const char *path, const uint8_t *img, uint32_t size) {
     struct w16 *w = &g_w16;
     g_w16_q = pick_scale();
@@ -1760,8 +1768,20 @@ int main(int argc, char **argv) {
         if ((size_t)snprintf(g_tail + len, sizeof g_tail - len, "%s%s", len ? " " : "", arg) >= sizeof g_tail - len)
             return uargs_error(&PROG, "the command line is longer than DOS's 126 characters");
     }
+    // A DOS program is w16's too (docs/design/dos-design.md): NTVDM's one VDM, not a second binary.
+    int dos = mz_is_dos(img, size, path);
     if (g_check) return check(img, size, path);
-    if (!g_info) return run(path, img, size);
+    if (!g_info) return dos ? run_dos(img, size) : run(path, img, size);
+    if (dos) {
+        struct mz_image mz;
+        int e = mz_open(img, size, &mz);
+        if (e < 0) {
+            fprintf(stderr, "w16: %s: %s\n", path, mz_strerror(e));
+            return 1;
+        }
+        mz_print_info(&mz, img);
+        return 0;
+    }
     static struct ne_module m;
     int err = ne_parse(img, size, &m);
     if (err < 0) {

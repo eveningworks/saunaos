@@ -1,0 +1,315 @@
+// dos16_check.c -- the driver tools/hostchecks/dos16_hostcheck.py builds
+// beside w16's DOS machine (cpu16.c in real mode, mz.c, dos16.c, bios16.c,
+// vga16.c), with the host's gcc under ASan and UBSan.
+//
+//   dos16_check real               real mode's unit cases; prints "ok N" or FAIL lines
+//   dos16_check mz FILE            mz_parse()/mz_com() as `w16 --info` prints it
+//   dos16_check run FILE [TAIL]    load and run headless: the end, the exit code, the screen's rows
+//   dos16_check render OUT.ppm     a made screen through vga16_render_text(), for the pixel checks
+//   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 20000 steps
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cpu16.h"
+#include "dos16.h"
+#include "lin16.h"
+#include "mz.h"
+
+static struct dos16 g_d;
+
+static uint8_t *slurp(const char *path, uint32_t *size) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    uint8_t *buf = 0;
+    size_t n = 0, cap = 0;
+    for (;;) {
+        if (n == cap && !(buf = realloc(buf, cap = cap ? cap * 2 : 4096))) exit(2);
+        size_t got = fread(buf + n, 1, cap - n, f);
+        if (!got) break;
+        n += got;
+    }
+    fclose(f);
+    *size = (uint32_t)n;
+    return buf;
+}
+
+static int parse(const uint8_t *img, uint32_t size, const char *path, struct mz_image *m) {
+    if (!mz_is_dos(img, size, path)) return MZ_E_NOT_MZ;
+    return mz_open(img, size, m);
+}
+
+// --- real mode ------------------------------------------------------------------
+
+static int g_fails, g_oks, g_bop_n = -1;
+
+static void expect(int ok, const char *what) {
+    if (ok) g_oks++;
+    else { g_fails++; printf("FAIL real: %s\n", what); }
+}
+
+static int bop_seen(struct cpu16 *c, uint8_t n) { (void)c; g_bop_n = n; return 0; }
+
+// A machine with `code` at 1000:0100 and SS:SP at 2000:0000; runs until HLT (a fault here) or `steps`.
+static struct cpu16 *machine(const uint8_t *code, size_t n) {
+    struct cpu16 *c = &g_d.cpu;
+    static struct cpu16_desc *desc;
+    if (!desc) desc = calloc(CPU16_MAX_DESC, sizeof *desc);
+    memset(c, 0, sizeof *c);
+    c->desc = desc;
+    memset(desc, 0, CPU16_MAX_DESC * sizeof *desc);
+    if (lin16_init_at(c, 0, DOS16_MEM_SIZE) < 0) exit(2);
+    memset(c->lin, 0, DOS16_MEM_SIZE);
+    cpu16_set_real(c, 1);
+    c->bop = bop_seen;
+    memcpy(c->lin + 0x10100, code, n);
+    c->sreg[S_CS] = 0x1000;
+    c->ip = 0x100;
+    c->sreg[S_SS] = 0x2000;
+    c->r[R_SP].w = 0;
+    c->flags = 0x0202;
+    return c;
+}
+
+// Run to the HLT that ends each case: the fault it raises is the case's end, not a failure.
+static int run_to_hlt(struct cpu16 *c) {
+    cpu16_run(c, 10000);
+    int ended = c->fault == FAULT_HLT;
+    if (!ended) printf("  (stopped by %s: %s at %04x:%04x)\n", cpu16_fault_name(c->fault), c->fault_why,
+                       c->fault_cs, (unsigned)c->fault_ip);
+    return ended;
+}
+
+static void real_cases(void) {
+    struct cpu16 *c;
+    // A segment is a paragraph: DS=1234h, [0010h] is linear 12350h.
+    {
+        static const uint8_t code[] = { 0xB8, 0x34, 0x12, 0x8E, 0xD8, 0xA1, 0x10, 0x00, 0xF4 };   // mov ax,1234h; mov ds,ax; mov ax,[10h]; hlt
+        c = machine(code, sizeof code);
+        c->lin[0x12350] = 0xCD; c->lin[0x12351] = 0xAB;
+        expect(run_to_hlt(c) && c->r[R_AX].w == 0xABCD, "DS:0010 with DS=1234h reads linear 12350h");
+    }
+    // A word at offset FFFFh crosses the 64 KiB limit: the 386 faults (#GP), it does not wrap.
+    {
+        static const uint8_t code[] = { 0xA1, 0xFF, 0xFF, 0xF4 };    // mov ax,[FFFFh]
+        c = machine(code, sizeof code);
+        cpu16_run(c, 100);
+        expect(c->fault == FAULT_GP, "a word at DS:FFFF faults rather than wrapping");
+        // ...while a byte there is fine.
+        static const uint8_t code2[] = { 0xA0, 0xFF, 0xFF, 0xF4 };   // mov al,[FFFFh]
+        c = machine(code2, sizeof code2);
+        c->sreg[S_DS] = 0x3000;
+        c->lin[0x3FFFF] = 0x5A;
+        expect(run_to_hlt(c) && (c->r[R_AX].w & 0xFF) == 0x5A, "a byte at DS:FFFF is linear seg*16+FFFFh");
+    }
+    // Far jump and far call/return between paragraphs.
+    {
+        static const uint8_t code[] = { 0x9A, 0x00, 0x00, 0x00, 0x30, 0xF4 };    // call far 3000:0000; hlt
+        c = machine(code, sizeof code);
+        static const uint8_t far[] = { 0xB8, 0x11, 0x22, 0xCB };                  // mov ax,2211h; retf
+        memcpy(c->lin + 0x30000, far, sizeof far);
+        expect(run_to_hlt(c) && c->r[R_AX].w == 0x2211 && c->sreg[S_CS] == 0x1000 && c->r[R_SP].w == 0,
+               "a far call into 3000:0000 and its RETF come back to 1000:0105");
+        static const uint8_t jmp[] = { 0xEA, 0x00, 0x00, 0x00, 0x40 };            // jmp far 4000:0000
+        c = machine(jmp, sizeof jmp);
+        static const uint8_t there[] = { 0x8C, 0xC8, 0xF4 };                      // mov ax,cs; hlt
+        memcpy(c->lin + 0x40000, there, sizeof there);
+        expect(run_to_hlt(c) && c->r[R_AX].w == 0x4000, "a far jump loads CS with the paragraph");
+    }
+    // INT n through the vector table: FLAGS, CS, IP pushed, IF cleared, IRET back with the old flags.
+    {
+        static const uint8_t code[] = { 0xFB, 0xCD, 0x60, 0x9C, 0x5A, 0xF4 };     // sti; int 60h; pushf; pop dx; hlt
+        c = machine(code, sizeof code);
+        c->lin[0x60 * 4] = 0x00; c->lin[0x60 * 4 + 1] = 0x00;
+        c->lin[0x60 * 4 + 2] = 0x00; c->lin[0x60 * 4 + 3] = 0x50;                 // vector 60h -> 5000:0000
+        static const uint8_t isr[] = { 0x9C, 0x5B, 0xB8, 0x34, 0x12, 0xCF };      // pushf; pop bx; mov ax,1234h; iret
+        memcpy(c->lin + 0x50000, isr, sizeof isr);
+        expect(run_to_hlt(c) && c->r[R_AX].w == 0x1234, "INT 60h runs the handler its vector names");
+        expect(!(c->r[R_BX].w & F_IF), "the handler runs with IF clear");
+        expect((c->r[R_DX].w & F_IF) && c->r[R_SP].w == 0, "IRET restores IF and the stack");
+    }
+    // A program can hook a vector and chain to the old one with a far jump.
+    {
+        static const uint8_t code[] = { 0xCD, 0x61, 0xF4 };                       // int 61h; hlt
+        c = machine(code, sizeof code);
+        c->lin[0x61 * 4 + 3] = 0x50;                                              // 61h -> 5000:0000, the hook
+        static const uint8_t hook[] = { 0xBB, 0x01, 0x00, 0xEA, 0x00, 0x00, 0x00, 0x60 };   // mov bx,1; jmp far 6000:0000
+        memcpy(c->lin + 0x50000, hook, sizeof hook);
+        static const uint8_t old[] = { 0xB9, 0x02, 0x00, 0xCF };                  // mov cx,2; iret
+        memcpy(c->lin + 0x60000, old, sizeof old);
+        expect(run_to_hlt(c) && c->r[R_BX].w == 1 && c->r[R_CX].w == 2 && c->sreg[S_CS] == 0x1000,
+               "a hooked vector chains on to the old handler and returns");
+    }
+    // The BOP: C4 C4 nn calls the host with nn, in real mode.
+    {
+        static const uint8_t code[] = { 0xC4, 0xC4, 0x5A, 0xF4 };
+        c = machine(code, sizeof code);
+        g_bop_n = -1;
+        expect(run_to_hlt(c) && g_bop_n == 0x5A && c->ip == 0x104, "C4 C4 5A is BOP 5Ah and resumes after it");
+    }
+    // LDS and the stack in real mode: segments from memory; SP wraps within its 64 KiB.
+    {
+        static const uint8_t code[] = { 0xC5, 0x36, 0x00, 0x02, 0x50, 0xF4 };     // lds si,[0200h]; push ax; hlt
+        c = machine(code, sizeof code);
+        c->sreg[S_DS] = 0x1000;
+        c->r[R_AX].w = 0xBEEF;
+        uint8_t *p = c->lin + 0x10200;
+        p[0] = 0x78; p[1] = 0x56; p[2] = 0x34; p[3] = 0x12;
+        expect(run_to_hlt(c) && c->sreg[S_DS] == 0x1234 && c->r[R_SI].w == 0x5678, "LDS loads a paragraph");
+        expect(c->r[R_SP].w == 0xFFFE && c->lin[0x2FFFE] == 0xEF && c->lin[0x2FFFF] == 0xBE,
+               "a push at SP=0 lands at SS:FFFE");
+    }
+    // A20 is on: FFFF:0010 is linear 100000h, the HMA, not 00000h.
+    {
+        static const uint8_t code[] = { 0xB8, 0xFF, 0xFF, 0x8E, 0xC0, 0x26, 0xA0, 0x10, 0x00, 0xF4 };   // mov es,FFFFh; mov al,es:[10h]
+        c = machine(code, sizeof code);
+        c->lin[0x100000] = 0x77;
+        c->lin[0] = 0x11;
+        expect(run_to_hlt(c) && (c->r[R_AX].w & 0xFF) == 0x77, "FFFF:0010 reaches the HMA");
+    }
+    // Protected mode is untouched: C4 C4 is an LES with a register operand there, undefined.
+    {
+        static const uint8_t code[] = { 0xC4, 0xC4, 0x5A, 0xF4 };
+        c = machine(code, sizeof code);
+        cpu16_set_real(c, 0);
+        static uint8_t seg[0x200];
+        memcpy(seg, code, sizeof code);
+        uint16_t cs = cpu16_alloc(c, D_CODE, seg, sizeof seg - 1, 1);
+        uint16_t ss = cpu16_alloc(c, D_DATA, seg, sizeof seg - 1, 2);
+        c->sreg[S_CS] = cs;
+        c->sreg[S_SS] = ss;
+        c->ip = 0;
+        c->r[R_SP].w = 0x100;
+        g_bop_n = -1;
+        cpu16_run(c, 100);
+        expect(c->fault == FAULT_UD && g_bop_n == -1, "protected mode's C4 C4 stays undefined, never a BOP");
+    }
+    // A divide error is INT 0, IP at the DIV: a handler that hooked it runs (and here steps past it).
+    {
+        static const uint8_t code[] = { 0xB8, 0x0A, 0x00, 0xB3, 0x00, 0xF6, 0xF3, 0xF4 };   // mov ax,10; mov bl,0; div bl; hlt
+        c = machine(code, sizeof code);
+        c->lin[3] = 0x50;                                                         // vector 0 -> 5000:0000
+        static const uint8_t isr[] = { 0x8B, 0xEC, 0x83, 0x46, 0x00, 0x02, 0xB9, 0x77, 0x00, 0xCF };   // add word [bp],2; mov cx,77h; iret
+        memcpy(c->lin + 0x50000, isr, sizeof isr);
+        cpu16_run_for(c, 100);
+        expect(c->fault == FAULT_HLT && c->r[R_CX].w == 0x77 && c->r[R_SP].w == 0,
+               "a divide error in real mode runs the program's own INT 0 handler");
+    }
+    // Real mode's machine status word: no PE bit, or a DOS extender thinks it is under V86.
+    {
+        static const uint8_t code[] = { 0x0F, 0x01, 0xE0, 0xF4 };                 // smsw ax; hlt
+        c = machine(code, sizeof code);
+        expect(run_to_hlt(c) && c->r[R_AX].w == 0x0010, "SMSW in real mode has PE clear");
+    }
+    // A slice ends without a fault: cpu16_run_for() is a host's time slice.
+    {
+        static const uint8_t code[] = { 0xEB, 0xFE };                             // jmp $
+        c = machine(code, sizeof code);
+        expect(cpu16_run_for(c, 1000) == 0 && !c->fault && c->steps == 1000, "a 1000-step slice ends cleanly");
+    }
+    printf("ok %d\n", g_oks);
+}
+
+// --- the machine --------------------------------------------------------------------
+
+static int run_file(const char *path, const char *tail) {
+    uint32_t size;
+    uint8_t *img = slurp(path, &size);
+    if (!img) { printf("error cannot read %s\n", path); return 1; }
+    struct mz_image m;
+    int err = parse(img, size, path, &m);
+    if (err < 0) { printf("error %s\n", mz_strerror(err)); return 1; }
+    if (dos16_init(&g_d) < 0) { printf("error no memory\n"); return 1; }
+    if (dos16_load(&g_d, img, size, &m, "C:\\PROGRAM.EXE", tail) < 0) { printf("stopped %s\n", g_d.stop); return 0; }
+    enum dos16_state st = dos16_run(&g_d, 10000000);
+    if (st == DOS16_RUNNING) printf("running after 10000000 steps\n");
+    else if (st == DOS16_ENDED) printf("ended %d\n", g_d.exit_code);
+    else printf("stopped %s\n", g_d.stop);
+    struct dos16_screen s;
+    dos16_snapshot(&g_d, &s);
+    printf("cursor %d %d\n", s.row, s.col);
+    for (int r = 0; r < DOS16_ROWS; r++) {
+        char line[DOS16_COLS + 1];
+        dos16_row_text(&s, r, line, sizeof line);
+        if (line[0]) printf("row %d %s\n", r, line);
+    }
+    free(img);
+    return 0;
+}
+
+static int info(const char *path) {
+    uint32_t size;
+    uint8_t *img = slurp(path, &size);
+    if (!img) return 1;
+    struct mz_image m;
+    int err = parse(img, size, path, &m);
+    if (err < 0) { printf("error %s\n", mz_strerror(err)); return 1; }
+    mz_print_info(&m, img);
+    free(img);
+    return 0;
+}
+
+// A made screen: what the pixel checks look at (dos16_hostcheck.py says which cell is which).
+static int render(const char *out) {
+    static struct dos16_screen s;
+    for (int i = 0; i < DOS16_COLS * DOS16_ROWS; i++) { s.cells[i * 2] = ' '; s.cells[i * 2 + 1] = 0x07; }
+    static const uint8_t row0[][2] = { { 'A', 0x1F }, { 0xC4, 0x07 }, { 0xB3, 0x07 }, { 'B', 0x8E }, { 0xDB, 0x4E } };
+    for (int i = 0; i < 5; i++) { s.cells[i * 2] = row0[i][0]; s.cells[i * 2 + 1] = row0[i][1]; }
+    s.row = 1; s.col = 0; s.cur_start = 13; s.cur_end = 14;
+    static uint32_t px[DOS16_PIX_W * DOS16_PIX_H];
+    FILE *f = fopen(out, "wb");
+    if (!f) return 1;
+    for (unsigned frame = 0; frame < 2; frame++) {          // frame 0: all lit; frame 24: cursor and blink off
+        vga16_render_text(&s, frame ? 24 : 0, px);
+        fprintf(f, "P6\n%d %d\n255\n", DOS16_PIX_W, DOS16_PIX_H);
+        for (int i = 0; i < DOS16_PIX_W * DOS16_PIX_H; i++) {
+            uint8_t rgb[3] = { (uint8_t)(px[i] >> 16), (uint8_t)(px[i] >> 8), (uint8_t)px[i] };
+            fwrite(rgb, 1, 3, f);
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
+static uint32_t g_seed;
+static uint32_t rnd(void) { g_seed = g_seed * 1103515245u + 12345u; return g_seed >> 8; }
+
+static int fuzz(const char *path, int n, unsigned seed) {
+    uint32_t size;
+    uint8_t *img = slurp(path, &size);
+    if (!img) return 1;
+    g_seed = seed;
+    int loaded = 0, ran = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t len = rnd() % 4 ? size : rnd() % (size + 1);
+        uint8_t *m8 = malloc(len ? len : 1);
+        memcpy(m8, img, len);
+        for (unsigned k = rnd() % 8 + 1; k && len; k--) m8[rnd() % len] = (uint8_t)rnd();
+        // Half the time the header's numbers themselves: sizes, counts and offsets the loader trusts least.
+        if (len >= 0x1C && rnd() % 2) { unsigned at = 2 + rnd() % 13 * 2; m8[at] = (uint8_t)rnd(); m8[at + 1] = (uint8_t)rnd(); }
+        struct mz_image m;
+        if (parse(m8, len, path, &m) == 0) {
+            if (dos16_init(&g_d) < 0) return 2;
+            if (dos16_load(&g_d, m8, len, &m, "C:\\FUZZ.EXE", "a b") == 0) {
+                loaded++;
+                if (dos16_run(&g_d, 20000) != DOS16_RUNNING) ran++;
+                struct dos16_screen s;
+                dos16_snapshot(&g_d, &s);
+            }
+        }
+        free(m8);
+    }
+    printf("fuzz %d loaded %d ended %d\n", n, loaded, ran);
+    free(img);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc >= 2 && !strcmp(argv[1], "real")) { real_cases(); return g_fails ? 1 : 0; }
+    if (argc == 3 && !strcmp(argv[1], "mz")) return info(argv[2]);
+    if (argc >= 3 && !strcmp(argv[1], "run")) return run_file(argv[2], argc > 3 ? argv[3] : "");
+    if (argc == 3 && !strcmp(argv[1], "render")) return render(argv[2]);
+    if (argc == 5 && !strcmp(argv[1], "fuzz")) return fuzz(argv[2], atoi(argv[3]), (unsigned)atoi(argv[4]));
+    fprintf(stderr, "usage: dos16_check real | mz FILE | run FILE [TAIL] | render OUT | fuzz FILE N SEED\n");
+    return 2;
+}

@@ -11,6 +11,9 @@ struct cpu16;
 // Reserve the arena (once per process) and point the CPU's linear fields at
 // it. 0, or -1 when it cannot be mapped.
 int lin16_init(struct cpu16 *c);
+// The same for a DOS run: linear `origin` is the arena's first byte, and its first `reserved`
+// bytes -- conventional memory, the upper memory area and the HMA -- are the program's, never a block.
+int lin16_init_at(struct cpu16 *c, uint32_t origin, uint32_t reserved);
 
 // Zeroed bytes in the arena, aligned to `align` (at least 16); NULL when full.
 void *lin16_alloc(uint32_t size, uint32_t align);

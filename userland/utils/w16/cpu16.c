@@ -98,6 +98,26 @@ static const struct cpu16_desc *desc_of(struct cpu16 *c, uint16_t sel) {
     return &c->desc[i];
 }
 
+// A real-mode segment's hidden descriptor (cpu16.h), written into `slot`.
+static const struct cpu16_desc *rm_fill(struct cpu16 *c, struct cpu16_desc *slot, uint16_t seg) {
+    *slot = (struct cpu16_desc){ .lin = c->lin_origin + ((uint32_t)seg << 4), .limit = 0xFFFF, .kind = D_DATA,
+                                 .flags = CPU16_DF_LIN };
+    return slot;
+}
+
+// What `sel` names for the C side: a table entry, or in real mode the segment itself.
+static const struct cpu16_desc *sel_desc(struct cpu16 *c, uint16_t sel) {
+    return c->real ? rm_fill(c, &c->rm_tmp, sel) : desc_of(c, sel);
+}
+
+void cpu16_set_real(struct cpu16 *c, int on) {
+    c->real = (uint8_t)(on != 0);
+    for (int s = 0; s < CPU16_SREGS; s++) c->segc[s] = 0;
+    c->fetch_sel = 0;
+    c->fetch_host = 0;
+    cpu16_desc_changed(c);
+}
+
 uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len) {
     uint32_t rel = lin - c->lin_origin;
     if (!c->lin || len == 0 || rel >= c->lin_size || c->lin_size - rel < len) return 0;
@@ -105,7 +125,7 @@ uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len) {
 }
 
 int cpu16_linear_base(struct cpu16 *c, uint16_t sel, uint32_t *out) {
-    const struct cpu16_desc *d = desc_of(c, sel);
+    const struct cpu16_desc *d = sel_desc(c, sel);
     if (!d || !c->lin) return -1;
     if (d->flags & CPU16_DF_LIN) { *out = d->lin; return 0; }
     if (!d->base || d->base < c->lin || d->base >= c->lin + c->lin_size) return -1;
@@ -137,7 +157,7 @@ static uint8_t *seg_bytes(struct cpu16 *c, const struct cpu16_desc *d, uint32_t 
 static inline const struct cpu16_desc *seg_desc(struct cpu16 *c, int s) {
     uint16_t sel = c->sreg[s];
     if (c->segc_sel[s] != sel || !c->segc[s]) {
-        c->segc[s] = desc_of(c, sel);
+        c->segc[s] = c->real ? rm_fill(c, &c->rm[s], sel) : desc_of(c, sel);
         c->segc_sel[s] = sel;
     }
     return c->segc[s];
@@ -202,15 +222,16 @@ static uint8_t *mem_slow(struct cpu16 *c, int s, const struct cpu16_desc *d, uin
 }
 
 uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, int write) {
-    const struct cpu16_desc *d = desc_of(c, sel);
+    const struct cpu16_desc *d = sel_desc(c, sel);
     uint8_t *p = d && (d->kind == D_DATA || (d->kind == D_CODE && !write)) && len ? seg_bytes(c, d, off, len) : 0;
-    if (!p) cpu16_set_fault(c, FAULT_API, "a Windows call was passed a bad pointer");
+    if (!p) cpu16_set_fault(c, FAULT_API, c->real ? "a DOS call was passed a bad pointer"
+                                                  : "a Windows call was passed a bad pointer");
     else if (write && c->jit_lines) cpu16_jit_store(c, p, len);   // every C-side write into the program's memory
     return p;
 }
 
 uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write) {
-    const struct cpu16_desc *d = desc_of(c, sel);
+    const struct cpu16_desc *d = sel_desc(c, sel);
     if (!d || !(d->kind == D_DATA || (d->kind == D_CODE && !write)) || off > d->limit) return 0;
     uint64_t room = (uint64_t)d->limit - off + 1;
     if (d->flags & CPU16_DF_LIN) {               // a flat DPMI limit reaches past the arena: stop where it does
@@ -232,7 +253,7 @@ uint8_t *cpu16_ptr(struct cpu16 *c, uint16_t sel, uint16_t off, uint32_t len, in
 }
 
 int cpu16_str(struct cpu16 *c, uint16_t sel, uint16_t off, char *out, unsigned cap) {
-    const struct cpu16_desc *d = desc_of(c, sel);
+    const struct cpu16_desc *d = sel_desc(c, sel);
     if (!d || (d->kind != D_DATA && d->kind != D_CODE)) return -1;
     unsigned n = 0;
     for (uint32_t o = off; o <= d->limit; o++) {
@@ -276,7 +297,7 @@ static void wrw(struct cpu16 *c, int s, uint32_t off, int w, uint32_t v) {
 // The stack pointer as SS's B bit has it: ESP in a 32-bit stack segment, SP
 // (its high word kept) in a 16-bit one.
 static int ss_big(struct cpu16 *c) {
-    const struct cpu16_desc *d = desc_of(c, c->sreg[S_SS]);
+    const struct cpu16_desc *d = seg_desc(c, S_SS);
     return d && (d->flags & CPU16_DF_BIG);
 }
 static uint32_t sp_get(struct cpu16 *c) {
@@ -342,12 +363,12 @@ static void ip_add(struct cpu16 *c, unsigned n) { c->ip = c->cs32 ? c->ip + n : 
 // fetch goes the checked way, mem(), and faults as it always did. Built at the start of an
 // instruction whenever CS or a descriptor changed; CS's D bit comes with it.
 static void fetch_window(struct cpu16 *c) {
-    const struct cpu16_desc *d = desc_of(c, c->sreg[S_CS]);
+    const struct cpu16_desc *d = c->real ? seg_desc(c, S_CS) : desc_of(c, c->sreg[S_CS]);
     c->fetch_sel = c->sreg[S_CS];
     c->fetch_gen = c->desc_gen;
     c->fetch_host = 0;
     c->cs32 = d && (d->flags & CPU16_DF_BIG);
-    if (!d || d->kind != D_CODE) return;
+    if (!d || (d->kind != D_CODE && !c->real)) return;
     if (!(d->flags & CPU16_DF_LIN)) {
         if (!d->base) return;
         c->fetch_host = d->base;
@@ -403,6 +424,10 @@ const uint8_t *cpu16_code_at(struct cpu16 *c, uint32_t ip, uint32_t *avail) {
 
 int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel) {
     if (s == S_CS) { cpu16_set_fault(c, FAULT_UD, "mov to CS"); return -1; }
+    if (c->real) {                                 // any paragraph: the hidden descriptor follows (seg_desc())
+        c->sreg[s] = sel;
+        return 0;
+    }
     const struct cpu16_desc *d = desc_of(c, sel);
     if (cpu16_index(sel) == 0 && s != S_SS) {      // the null selector: legal until used
         c->sreg[s] = sel;
@@ -691,6 +716,14 @@ static void far_return(struct cpu16 *c, unsigned pop);
 // The offset is 32 bits only into a 32-bit code segment, or one whose
 // limit is past 64 KiB; anything else must fit 16.
 static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
+    if (c->real) {
+        if (off > 0xFFFF) { cpu16_set_fault(c, FAULT_GP, "far transfer past the code segment"); return; }
+        c->sreg[S_CS] = sel;
+        c->ip = off;
+        c->cs32 = 0;
+        c->jit_probe = 1;
+        return;
+    }
     const struct cpu16_desc *d = desc_of(c, sel);
     if (!d) {
         char why[64];
@@ -732,6 +765,7 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
 // A Windows call is entered and left through a 16-bit frame only (its Pascal
 // return pops one), so a 32-bit frame's transfer into a thunk is a fault.
 static void far_jump32(struct cpu16 *c, uint16_t sel, uint32_t off) {
+    if (c->real) { far_jump(c, sel, off); return; }
     const struct cpu16_desc *d = desc_of(c, sel);
     if (d && d->kind != D_CODE) {
         cpu16_set_fault(c, FAULT_GP, d->kind == D_THUNK ? "a 32-bit far transfer into Windows"
@@ -777,7 +811,21 @@ static void jump_near(struct cpu16 *c, const struct insn *in, uint32_t target) {
     c->jit_probe = 1;
 }
 
+// Real mode's INT n: FLAGS, CS and IP pushed, IF and TF cleared, CS:IP from the vector at 0000:n*4.
+static void interrupt_real(struct cpu16 *c, uint8_t n) {
+    const uint8_t *v = cpu16_linear_ptr(c, c->lin_origin + n * 4u, 4);
+    if (!v) { cpu16_set_fault(c, FAULT_GP, "the interrupt vector table is outside memory"); return; }
+    uint16_t off = (uint16_t)(v[0] | v[1] << 8), seg = (uint16_t)(v[2] | v[3] << 8);
+    cpu16_push(c, (uint16_t)((c->flags & 0x0FD5) | 0x0002));
+    cpu16_push(c, c->sreg[S_CS]);
+    cpu16_push(c, (uint16_t)c->ip);
+    if (c->fault) return;
+    c->flags &= (uint16_t)~(F_IF | F_TF);
+    far_jump(c, seg, off);
+}
+
 static void interrupt(struct cpu16 *c, uint8_t n) {
+    if (c->real) { interrupt_real(c, n); return; }
     if (!c->intr || c->intr(c, n) < 0) {
         char why[48];
         // AH names the function for the DOS and BIOS services, so a
@@ -1082,7 +1130,7 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
     case 0x01:                                            // sgdt sidt lgdt lidt smsw lmsw
         decode_modrm(c, in, &m);
         if (m.reg == 4) {                                 // smsw: Open Watcom's C start-up asks
-            rm_set(c, &m, 1, 0x0013);                     // PE MP ET, as 3.11 answers (reference VM)
+            rm_set(c, &m, 1, c->real ? 0x0010 : 0x0013);   // ET; MP and PE in 3.11's protected mode (reference VM)
             return;
         }
         cpu16_set_fault(c, FAULT_HLT, "system-table instruction (0F 01)");
@@ -1415,6 +1463,17 @@ static void step(struct cpu16 *c) {
     }
     case 0xC3: jump_near(c, &in, popw(c, wd)); return;
     case 0xC4: case 0xC5:                                 // les, lds
+        if (op == 0xC4 && c->real && rd8(c, S_CS, c->ip) == 0xC4) {   // the BOP (cpu16.h)
+            ip_add(c, 1);
+            uint8_t n = fetch8(c);
+            if (c->fault) return;
+            if (!c->bop || c->bop(c, n) < 0) {
+                char why[48];
+                snprintf(why, sizeof why, "host call %02Xh failed", n);
+                cpu16_set_fault(c, FAULT_API, why);
+            }
+            return;
+        }
         decode_modrm(c, &in, &m);
         load_far(c, &in, &m, op == 0xC4 ? S_ES : S_DS);
         return;
@@ -1606,7 +1665,28 @@ int cpu16_run(struct cpu16 *c, uint64_t max_steps) {
     return c->fault ? -1 : 0;
 }
 
+int cpu16_run_for(struct cpu16 *c, uint64_t n) {
+    uint64_t until = c->steps + n;
+    while (cpu16_run(c, until - c->steps) < 0) {
+        // Real mode's divide error is INT 0 with IP at the DIV, as the 8086 raised it: a runtime that
+        // hooked the vector reports it itself; the BIOS's default stops the program (bios16.c).
+        if (c->real && c->fault == FAULT_DE && c->steps < until) {
+            c->fault = FAULT_NONE;
+            c->fault_why[0] = 0;
+            c->ip = c->fault_ip;
+            interrupt_real(c, 0);
+            if (!c->fault) continue;
+        }
+        if (c->fault != FAULT_LIMIT) return -1;
+        c->fault = FAULT_NONE;
+        c->fault_why[0] = 0;
+        return 0;
+    }
+    return 0;
+}
+
 int cpu16_call_far(struct cpu16 *c, uint16_t sel, uint16_t off) {
+    if (c->real) { cpu16_set_fault(c, FAULT_API, "a host call into real-mode code"); return -1; }
     if (!c->sentinel || desc_of(c, c->sentinel) == 0 || desc_of(c, c->sentinel)->kind != D_SENTINEL)
         c->sentinel = cpu16_alloc(c, D_SENTINEL, 0, 0xFFFF, 0);
     uint16_t sentinel = c->sentinel;

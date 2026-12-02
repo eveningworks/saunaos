@@ -45,7 +45,10 @@ static struct {
     int warned;
 } g_lin;
 
-int lin16_init(struct cpu16 *c) {
+int lin16_init(struct cpu16 *c) { return lin16_init_at(c, LIN16_ORIGIN, 0x10000); }
+
+int lin16_init_at(struct cpu16 *c, uint32_t origin, uint32_t reserved) {
+    if (reserved < 0x10000 || reserved >= LIN16_SIZE) return -1;
     if (!g_lin.base) {
         void *p = mmap(0, LIN16_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (p == MAP_FAILED) return -1;
@@ -54,12 +57,12 @@ int lin16_init(struct cpu16 *c) {
         g_lin.base = p;
         g_lin.cap = 64;
         g_lin.n = 1;
-        // The first 64 KiB are never handed out: linear ORIGIN itself is no block's.
-        g_lin.ext[0] = (struct lin16_ext){ 0x10000, LIN16_SIZE - 0x10000, 0 };
+        // The first 64 KiB at least are never handed out: linear ORIGIN itself is no block's.
+        g_lin.ext[0] = (struct lin16_ext){ reserved, LIN16_SIZE - reserved, 0 };
     }
     c->lin = g_lin.base;
     c->lin_size = LIN16_SIZE;
-    c->lin_origin = LIN16_ORIGIN;
+    c->lin_origin = origin;
     return 0;
 }
 

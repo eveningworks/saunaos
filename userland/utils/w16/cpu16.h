@@ -104,6 +104,11 @@ typedef int (*cpu16_int_fn)(struct cpu16 *c, uint8_t n);
 // IN or OUT of `size` bytes (1, 2 or 4) at `port`: an IN sets *val. Return 0, or negative after
 // setting a fault. Without one, port I/O is a fault.
 typedef int (*cpu16_io_fn)(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *val);
+// REAL MODE's host call: the BOP (NTVDM's name), C4 C4 nn -- an LES with a register operand, which
+// no real 386 runs -- planted in the guest's own memory where the BIOS and DOS would be, so a
+// program that hooks a vector and chains on still reaches the host (dos16.c). Return 0, or
+// negative after setting a fault. Protected mode never asks: there C4 C4 is the #UD it always was.
+typedef int (*cpu16_bop_fn)(struct cpu16 *c, uint8_t n);
 
 // A general register: `e` the 386's 32 bits (EAX), `w` its low word (AX), which a 16-bit write --
 // the API side's included -- replaces alone, keeping the high word, as a 386 does. One 32-bit slot
@@ -124,6 +129,7 @@ struct cpu16 {
     cpu16_thunk_fn thunk;
     cpu16_int_fn intr;
     cpu16_io_fn io;
+    cpu16_bop_fn bop;
     void *user;
     int fault;
     uint16_t fault_cs;
@@ -152,6 +158,14 @@ struct cpu16 {
     uint32_t fetch_lo, fetch_n, fetch_gen, desc_gen;
     uint16_t fetch_sel;
     uint16_t sentinel;           // cpu16_call_far()'s return selector, 0 until the first call
+
+    // REAL MODE (cpu16_set_real()): a segment register holds a paragraph, not a selector. Loading
+    // one fills its HIDDEN descriptor as a 386 does in real mode -- linear base sel << 4 from
+    // lin_origin, limit FFFFh, any access -- so mem(), the fetch window and the stack run unchanged
+    // through segc[]. `rm_tmp` answers the C side's sel:off pointers. INT n goes through the
+    // vector table at linear 0. A20 is on: FFFF:0010 is the HMA, not a wrap to 0.
+    uint8_t real;
+    struct cpu16_desc rm[CPU16_SREGS], rm_tmp;
 
     // THE JIT (jit16.c), or NULL: 32-bit flat code translated to x86-64. The interpreter stays the
     // reference -- a translated block that meets anything it does not handle hands the instruction
@@ -210,6 +224,11 @@ int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel);
 // Run until the program exits, faults, or a cpu16_call_far() at this
 // depth returns. max_steps 0: no budget.
 int cpu16_run(struct cpu16 *c, uint64_t max_steps);
+// Run at most n instructions as a host's time slice: 0 when they ran or the program exited, -1 on a
+// fault. Unlike cpu16_run()'s budget, the slice ending is not a fault.
+int cpu16_run_for(struct cpu16 *c, uint64_t n);
+// Enter or leave real mode; the segment registers' hidden descriptors are rebuilt on next use.
+void cpu16_set_real(struct cpu16 *c, int on);
 
 // One instruction (its prefixes included). Negative after a fault.
 int cpu16_step(struct cpu16 *c);
