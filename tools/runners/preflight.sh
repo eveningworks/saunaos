@@ -27,11 +27,12 @@
 #   2c. tools/runners/hostchecks.py --gate -- the host checks whose RUNNER
 #       header says `gate`, in parallel.
 #   2d. every tools/tests/gate/ test that boots nothing, found by folder.
-#   3.tools/tests/gate/boot_smoke_test.py -- confirms the built ISO boots cleanly.
+#   3. 3a and 3c on three guests SIDE BY SIDE, each on its own disk copy, then 3b alone:
+#   3a. tools/tests/gate/boot_smoke_test.py -- confirms the built ISO boots cleanly.
 #   3b. tools/tests/gate/ktest_run.py -- runs the in-kernel test suite and fails
 #       the whole preflight if any test failed. "Does it boot" and
 #       "does it work" are different questions; this asks the second.
-#   3c. tools/tests/gate/usertest_run.py -- the same question one ring out. The
+#   3c. tools/tests/gate/usertest_run.py, in two shards -- the same question one ring out. The
 #       KTESTs run INSIDE the kernel and so cannot tell whether a
 #       /tests binary still links, loads and passes its own checks;
 #       that gap is what libc_test was written into, and without this
@@ -95,17 +96,28 @@ pf_log="$(mktemp "${TMPDIR:-/tmp}/preflight.$$.XXXXXX")"
 exec 3>&1 4>&2
 exec > >(tee -a "$pf_log") 2>&1
 pf_tee=$!
+guests=""
 pf_exit() {
   local rc=$?
+  # Interrupted while its guests ran: they and their disk copies go too, or they keep slots 2-3,
+  # ktest's port and two images' worth of /tmp. SIGINT, not SIGTERM: each tool stops its own QEMU
+  # in a `finally`, which Python runs for a KeyboardInterrupt and not for a TERM.
+  for p in ${pid_smoke:-} ${pid_user0:-} ${pid_user1:-}; do
+    kill -INT "$p" 2>/dev/null && wait "$p" 2>/dev/null
+  done
+  [ -n "$guests" ] && rm -rf "$guests"
   rm -f "$repo_root/.test-lock.d/$$"
   exec 1>&3 2>&4
   wait "$pf_tee" 2>/dev/null
   SAUNAOS_TEST_HISTORY_PARENT="" python3 tools/lib/test_history.py record --id "$pf_id" \
     --tool preflight --rc "$rc" --duration "$(( $(date +%s) - pf_start ))" \
-    --argv "$pf_args" --log "$pf_log" ${pf_reason:+--failure "$pf_reason"}
+    --argv="$pf_args" --log "$pf_log" ${pf_reason:+--failure "$pf_reason"}
   rm -f "$pf_log"
 }
 trap pf_exit EXIT
+# A signal is an exit too, so the trap above still runs (bash runs it on SIGTERM only if told).
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 step() { echo "== $1 =="; }
 fail() { pf_reason="$1"; echo "preflight: FAIL -- $1"; exit 1; }
@@ -235,19 +247,43 @@ while IFS=$'\t' read -r rel name covers; do
   python3 "$rel" || fail "$name"
 done < <(python3 tools/lib/runner_meta.py --folder tests/gate)
 
-step "boot_smoke_test.py"
-python3 tools/tests/gate/boot_smoke_test.py || fail "boot smoke test"
+# THREE GUESTS SIDE BY SIDE, THEN KTEST ALONE: boot smoke and the ring-3
+# /tests in two shards at once, each on its OWN copy of disk.img (two
+# QEMUs on one image fight over its write lock) and its own ports --
+# smoke a unix QMP socket, the shards vm.py slots 2 and 3 -- their output
+# printed in a fixed order once all have ended. ktest stays on a QUIET
+# host: with all four guests at once the kernel suite went red 3 runs in
+# 7 against 1 in 22 in series, each time a KTEST reading machine-wide
+# state another guest's load disturbs (docs/roadmap/test-flakes.md; the
+# commit that split this has the numbers). What sits above stays in
+# series too: a -j16 build beside guests is the same kind of load.
+step "boot smoke and the ring-3 /tests (two shards), side by side"
+guests="$(mktemp -d "${TMPDIR:-/tmp}/preflight-guests.$$.XXXXXX")" || fail "a temporary directory for the guests"
+cp --reflink=auto --sparse=always disk.img "$guests/smoke.img" || fail "copying disk.img for the guests"
+python3 tools/tests/gate/boot_smoke_test.py --disk "$guests/smoke.img" \
+  --serial-log smoke_serial.log --qemu-log smoke_qemu.log >"$guests/smoke.out" 2>&1 &
+pid_smoke=$!
+python3 tools/tests/gate/usertest_run.py --shard 0/2 --instance 2 >"$guests/user0.out" 2>&1 &
+pid_user0=$!
+python3 tools/tests/gate/usertest_run.py --shard 1/2 --instance 3 >"$guests/user1.out" 2>&1 &
+pid_user1=$!
+failed=""
+for g in smoke:"boot smoke test" user0:"ring-3 userland tests (shard 0)" user1:"ring-3 userland tests (shard 1)"; do
+  name="${g%%:*}"
+  eval "pid=\$pid_$name"
+  wait "$pid"
+  rc=$?
+  echo "-- ${g#*:} --"
+  cat "$guests/$name.out"
+  [ "$rc" -eq 0 ] || failed="${failed:+$failed, }${g#*:}"
+done
+rm -rf "$guests"
+guests=""
+pid_smoke="" pid_user0="" pid_user1=""
+[ -z "$failed" ] || fail "$failed"
 
-step "ktest (in-kernel test suite)"
+step "ktest (in-kernel test suite), alone"
 python3 tools/tests/gate/ktest_run.py || fail "kernel test suite"
-
-# The ring-3 side of the same question. ktest runs INSIDE the kernel, so
-# it cannot see whether a /tests binary still links and runs at all --
-# which is exactly the gap libc_test was written into. Boots once more
-# against a temporary copy of disk.img; see the tool's docstring for
-# what it deliberately does NOT run and why.
-step "usertest_run.py (ring-3 /tests diagnostics)"
-python3 tools/tests/gate/usertest_run.py || fail "ring-3 userland tests"
 
 step "git status --short (informational -- compare against your delivery file list)"
 git status --short || true

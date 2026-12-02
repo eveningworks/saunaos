@@ -18,6 +18,7 @@
 #include "klog.h"
 #include "setting.h"      // the floors' tunables
 #include "kfmt.h"
+#include "heap_track.h"   // the self-test's own allocations, beside the machine's
 #include "string.h"
 
 KTEST("mm", "pmm contiguous alloc/free (legacy selftest)") {
@@ -393,7 +394,16 @@ KTEST("mm", "kernel.min_free_kb sets the user reserve, auto restores it") {
 }
 
 KTEST("mm", "heap alloc/free/coalesce (legacy selftest)") {
-    KTEST_ASSERT(heap_selftest() == 1);
+    uint64_t before = heap_used_bytes();
+    heap_track_begin();
+    int ok = heap_selftest();
+    int64_t own = heap_track_end();
+    // The self-test compares the MACHINE's total, which another context's kmalloc moves too: a red
+    // says whose bytes they were, the evidence test-flakes' entry is waiting for.
+    if (!ok)
+        klog_printf("heap selftest red: this context's net %lld, the machine's %llu -> %llu\n", (long long)own,
+                    (unsigned long long)before, (unsigned long long)heap_used_bytes());
+    KTEST_ASSERT(ok == 1);
 }
 
 KTEST("mm", "kzalloc returns zeroed memory") {

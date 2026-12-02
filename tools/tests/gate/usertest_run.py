@@ -33,6 +33,7 @@ Usage:
     python3 tools/tests/gate/usertest_run.py -k libc         # only matching tests
     python3 tools/tests/gate/usertest_run.py --list          # what's in it, and what isn't
     python3 tools/tests/gate/usertest_run.py --instance 2    # alongside another VM
+    python3 tools/tests/gate/usertest_run.py --shard 0/2 --instance 2   # half the tests
 
 Works against a COPY of disk.img by default (several of these write
 files), so it never disturbs an image the user has a QEMU open on.
@@ -1078,6 +1079,10 @@ def main():
                          "not -- a program's own console output is NOT on the serial log")
     ap.add_argument("-k", metavar="SUBSTR", default="",
                     help="only tests whose name contains SUBSTR")
+    ap.add_argument("--shard", default=None, metavar="I/N",
+                    help="run every Nth selected test from the Ith (0-based) on a guest of its own -- "
+                         "GoogleTest's GTEST_SHARD_INDEX/TOTAL_SHARDS; preflight runs two at once. "
+                         "So no test may rely on one before it: each shard boots a fresh image")
     ap.add_argument("--list", action="store_true",
                     help="print what is run and what is deliberately not")
     args = ap.parse_args()
@@ -1093,6 +1098,18 @@ def main():
         return 0
 
     selected = [t for t in TESTS if args.k in t[0]]
+    if args.shard:
+        try:
+            i, n = (int(v) for v in args.shard.split("/"))
+            if not 0 <= i < n:
+                raise ValueError
+        except ValueError:
+            print(f"usertest_run: --shard takes I/N with 0 <= I < N, not {args.shard!r}")
+            return 2
+        selected = selected[i::n]
+        if not selected:
+            print(f"usertest_run: shard {i}/{n} has no tests")
+            return 2
     if not selected:
         print(f"usertest_run: no test matches -k {args.k!r}")
         return 2

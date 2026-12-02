@@ -5,7 +5,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 
 Run by `tools/runners/preflight.sh`, every gate: the boot-free ones by a
 loop over this folder, then `boot_smoke_test`, `ktest_run` and
-`usertest_run` in that order. A new test here is in the gate the moment
+`usertest_run` (as two `--shard`s) side by side on three guests, each on
+its own copy of `disk.img` and its own ports -- so no `/tests` program
+may rely on one run before it -- and then `ktest_run` ALONE: beside the
+other guests the kernel suite's machine-wide checks went red far more
+often (`docs/roadmap/test-flakes.md`). A new test here is in the gate the moment
 it is saved.
 
 - **`boot_smoke_test.py`** -- fast non-GUI boot check — see
@@ -52,7 +56,9 @@ it is saved.
   judged per file and by the second instance's SHARED vs private
   bytes -- and more) as one
   pass/fail table, asserting BOTH an
-  exit code and required output. In `preflight.sh`. **It runs `ls /lib`
+  exit code and required output. In `preflight.sh`, as two shards
+  (`--shard 0/2 --instance 2`, `--shard 1/2 --instance 3`: every Nth
+  selected test from the Ith, GoogleTest's sharding) on guests of their own. **It runs `ls /lib`
   first and stops at once, with the kernel log's loader lines, when the
   guest cannot start a dynamic program** -- otherwise every test waits
   out its 90 s verdict deadline, three hours of silence (a7d276b7). Its

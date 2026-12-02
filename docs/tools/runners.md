@@ -54,8 +54,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `tools/checks/`, `check_deps.py` and `check_layout.py` among them) +
   `genttf.py --check` + `runners/hostchecks.py --gate` + every
   boot-free test in `tools/tests/gate/` (found by folder) +
-  `boot_smoke_test.py` + `ktest_run.py` + `usertest_run.py`
-  + a `git status --short` summary (`fs_switch_test.py` is NOT in it --
+  `boot_smoke_test.py` + `usertest_run.py` (two shards) SIDE BY SIDE on
+  their own disk copies, then `ktest_run.py` alone on a quiet host (the
+  kernel suite's machine-wide checks went red beside other guests; the
+  steps above stay in series for the same reason); an interrupted run
+  stops its guests and removes their copies + a `git status --short` summary (`fs_switch_test.py` is NOT in it --
   that one needs a disk copy and a longer boot cycle, run it yourself
   after `kernel/fs/` changes), so
   "am I safe to deliver?" is one call instead of three run by hand.
