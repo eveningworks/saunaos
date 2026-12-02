@@ -58,10 +58,17 @@ def close_all(dbg):
         time.sleep(0.8)
 
 
-def open_win(dbg, name, icon):
+def open_win(dbg, name, icon, timeout=20.0):
+    """Open `name` and wait for ITS window, found by its icon. open_app()
+    returns at the first change to the window list, and on a slow guest
+    that can come before the window carries its icon."""
     dbg.open_app(name)
-    dbg.settle(1.0)
-    return find(dbg, icon)
+    deadline = time.time() + timeout
+    while True:
+        dbg.settle(1.0)
+        w = find(dbg, icon)
+        if w or time.time() > deadline:
+            return w
 
 
 def overlap(a, b):

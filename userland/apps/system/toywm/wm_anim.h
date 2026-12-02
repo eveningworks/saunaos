@@ -28,6 +28,9 @@ void wm_anim_poll_config(void);
 int  wm_anim_enabled(void);
 
 int  wm_anim_active(void);   // how many ghosts are in flight
+unsigned wm_anim_started(void);  // ghosts started since boot
+unsigned wm_anim_last_ms(void);  // the last finished ghost's lifetime, timed here
+unsigned wm_anim_last_seq(void); // ...and its number: wm_anim_started() at its start
 // A base duration through `desktop.animation_speed`, for anything else
 // that animates (the Start menu's scrollbar): 0 when animations are off
 // or instant, so a tween of that length simply lands.
@@ -37,6 +40,12 @@ unsigned wm_anim_ms(unsigned base_ms);
 // test can ask where a ghost is instead of racing a screenshot.
 #define WM_ANIM_MAX 8
 int  wm_anim_rect(int i, int *x, int *y, int *w, int *h, int *alpha);
+// The LAST FINISHED ghost's rect and alpha per frame that moved it, entry
+// `i` of up to WM_ANIM_PATH (a longer flight keeps its final one last):
+// its kind, or 0 past the end. `gui state --json` reports it as `anim_last`.
+#define WM_ANIM_PATH 32
+int  wm_anim_last_path(int i, int *x, int *y, int *w, int *h, int *alpha);
+int  wm_anim_last_pieces(void);  // and how many pieces it was drawn as
 
 // How many PIECES ghost `i` is drawn as -- 1 for every effect except
 // `shatter`, which breaks the window into tiles. Reported through

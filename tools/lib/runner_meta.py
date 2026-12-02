@@ -21,6 +21,8 @@ plain literal: a dict, or a list of dicts for a tool run more than once
                default: the file name without `_test.py`/`_hostcheck.py`/`.py`
     args       extra arguments for this entry
     vm         gui: extra `vm.py` flags for this tool's guest (`--audio hda`)
+    local      gui: why it runs only on THIS host, never `--remote`'s -- a
+               timing or performance bound a slower guest fails by design
     parallel   sweep/hostchecks: may run beside others (default: alone)
     needs      sweep/hostchecks: [precondition key, why it skips] --
                the keys are `ondemand_sweep.precondition_met()`'s
@@ -45,7 +47,7 @@ FOLDERS = {
     "tests/manual": None,
     "hostchecks": "hostchecks.py",
 }
-KEYS = {"covers", "name", "args", "vm", "parallel", "needs", "shared_vm", "gate", "manual"}
+KEYS = {"covers", "name", "args", "vm", "local", "parallel", "needs", "shared_vm", "gate", "manual"}
 _SUFFIXES = ("_test.py", "_hostcheck.py", ".py", ".sh")
 
 
@@ -60,6 +62,7 @@ class Entry:
         self.name = d.get("name") or _stem(self.script)
         self.args = list(d.get("args", []))
         self.vm = list(d.get("vm", []))
+        self.local = d.get("local")
         self.parallel = bool(d.get("parallel", False))
         self.needs = tuple(d["needs"]) if d.get("needs") else None
         self.shared_vm = bool(d.get("shared_vm", False))

@@ -154,8 +154,13 @@ def taskbar_box(w, h):
 def run(dbg, qmp, shot):
     # ESTABLISH the picture and the mode rather than inheriting whatever
     # the last tool left: wallpaper and wallpaper_mode both persist.
+    dbg.logs()
     set_setting(dbg, "desktop.wallpaper", "aurora")
     set_setting(dbg, "desktop.wallpaper.mode", "fill")
+    # ITS DECODE, not a pause: a slow guest photographed the old picture for
+    # "fill" and the new one for "fit". The fresh image's default is another
+    # picture, so the line comes; a hand run already on aurora waits it out.
+    wait_decoded(dbg, "aurora", timeout=30)
 
     # --- 1. the premise: at 16:9 the two modes are INDISTINGUISHABLE --
     # Asserted, not assumed. If a future wallpaper or default mode makes

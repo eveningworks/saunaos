@@ -115,6 +115,10 @@ def run(dbg, qmp, res):
             if w.get("title", "").startswith("Run "):
                 dbg.key(K_ESC)
                 gone(w["title"])
+        # A MENU LEFT OPEN by a step that failed takes the next one's keys.
+        if any(w.get("popup") for w in dbg.windows()):
+            dbg.key(K_ESC)
+            dbg.settle()
         sh(f"rm {MARK}")
         dbg.logs("uterm:", clear=True)
 

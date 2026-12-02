@@ -134,12 +134,14 @@ def file_size(dbg, path):
     return -1
 
 
-def wait_for_reload(dbg, want, present, timeout=6.0):
+def wait_for_reload(dbg, want, present, timeout=30.0):
     """Poll the menu until `want` is (or isn't) among its labels.
 
     Polls rather than sleeping a fixed interval for the same reason
     settle() does: the reload is debounced (~500ms) and gated on the
-    desktop being idle, so the delay is a range, not a constant.
+    desktop being idle, so the delay is a range, not a constant -- and on
+    a slow, busy guest the idle gate alone passed 6 s. Every caller waits
+    for the state it then asserts, so the bound costs nothing when it lands.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -348,10 +350,11 @@ def main():
     dbg.send(f"sh rm {TEST_FILE}")
     wait_for_reload(dbg, TEST_NAME, present=False)
     dbg.open_app("System Settings")
-    dbg.settle()
-    time.sleep(1.2)
-
-    win = dbg.window("System Settings")
+    deadline = time.time() + 20
+    win = None
+    while win is None and time.time() < deadline:
+        dbg.settle()
+        win = dbg.window("System Settings")
     if win is None:
         check("a reload lands while an app window is open", False,
               "System Settings did not open")

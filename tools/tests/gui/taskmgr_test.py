@@ -174,7 +174,16 @@ def layout(dbg):
     return out
 
 
-def wait_layout(dbg, ok, timeout=5.0):
+# THE FLOOR UNDER EVERY wait_log(), and wait_layout()'s default: each
+# returns the moment its answer arrives, so the bound costs nothing on
+# success -- and the per-call 1-4 s
+# bounds failed on a slow, busy guest (a 2.6 GHz host with 14 guests) with
+# the line still on its way. A check that something does NOT happen uses
+# log_has() after its own pause instead.
+LOG_WAIT_S = 15.0
+
+
+def wait_layout(dbg, ok, timeout=LOG_WAIT_S):
     deadline = time.time() + timeout
     while True:
         lay = layout(dbg)
@@ -183,7 +192,7 @@ def wait_layout(dbg, ok, timeout=5.0):
         time.sleep(0.05)
 
 
-def wait_log(dbg, needle, timeout=4.0):
+def wait_log(dbg, needle, timeout=LOG_WAIT_S):
     """True once a line containing `needle` has been seen since the last
     call to mark(). Keeps every line in _lines, so layout() loses nothing."""
     deadline = time.time() + timeout
@@ -212,6 +221,13 @@ def meminfo_kinds(dbg):
 
 def mark():
     _lines.clear()
+
+
+def log_has(dbg, needle):
+    """Whether a line containing `needle` has come since mark(), NOW --
+    for a check that something did not happen."""
+    layout(dbg)
+    return any(needle in l for l in _lines)
 
 
 def window(dbg, title="Task Manager"):
@@ -372,12 +388,12 @@ def check_glide(dbg, qmp, win, tmp):
     # --- desktop.animations off: stepped, as before -------------------------
     mark()
     dbg.send("sh config set desktop.animations off")
-    check("desktop.animations off reaches it (WIN_EV_SETTING)", wait_log(dbg, "taskmgr: animations off", 4.0))
+    check("desktop.animations off reaches it (WIN_EV_SETTING)", wait_log(dbg, "taskmgr: animations off"))
     seen = glides_seen(dbg, 2.0)
     check("...and the chart no longer glides", not any(g > 0 for g in seen), f"glides reported {seen}")
     mark()
     dbg.send("sh config set desktop.animations on")
-    check("back on, it glides again", wait_log(dbg, "taskmgr: glide on", 4.0))
+    check("back on, it glides again", wait_log(dbg, "taskmgr: glide on"))
 
     # --- minimized: no glide; restored: again --------------------------------
     tb = dbg.taskbar()
@@ -388,25 +404,25 @@ def check_glide(dbg, qmp, win, tmp):
         dbg.send(f"gui click {b['cx']} {b['cy']}")
         dbg.settle()
         check("minimized, the window is told (WIN_EV_SUSPENDED) and stops gliding",
-              wait_log(dbg, "suspended 1", 3.0) and wait_log(dbg, "taskmgr: glide off", 3.0))
+              wait_log(dbg, "suspended 1") and wait_log(dbg, "taskmgr: glide off"))
         mark()
         dbg.send(f"gui click {b['cx']} {b['cy']}")
         dbg.settle()
         check("...restored, it glides again",
-              wait_log(dbg, "suspended 0", 3.0) and wait_log(dbg, "taskmgr: glide on", 3.0))
+              wait_log(dbg, "suspended 0") and wait_log(dbg, "taskmgr: glide on"))
 
     # --- View > Update speed -------------------------------------------------
     mark()
     ok = choose_speed(dbg, cx, cy, 2)
     lay = wait_layout(dbg, lambda l: l.get("perfchart.interval") == 4000)
     check("View > Update speed > Low: the chart's interval is 4 s",
-          ok and wait_log(dbg, "taskmgr: update speed low, interval 4000 ms", 2.0)
+          ok and wait_log(dbg, "taskmgr: update speed low, interval 4000 ms")
           and lay.get("perfchart.interval") == 4000, f"interval={lay.get('perfchart.interval')}")
     check("...saved in /home/user/.config/taskmgr.conf", "update_speed=low" in (dbg.send("sh cat /home/user/.config/taskmgr.conf") or ""))
 
     mark()
     ok = choose_speed(dbg, cx, cy, 3)
-    check("Paused is chosen", ok and wait_log(dbg, "taskmgr: update speed paused", 2.0))
+    check("Paused is chosen", ok and wait_log(dbg, "taskmgr: update speed paused"))
     chart = _layout.get("perfchart")
     if chart:
         box = (cx + chart[0], cy + chart[1], cx + chart[0] + chart[2], cy + chart[1] + chart[3])
@@ -417,12 +433,12 @@ def check_glide(dbg, qmp, win, tmp):
         check("...and the chart stands still: two frames 1.2 s apart are the same", a == b2)
     mark()
     dbg.key(KEY_F5)
-    check("Refresh now (F5) samples once while Paused", wait_log(dbg, "taskmgr: refreshed", 2.0))
+    check("Refresh now (F5) samples once while Paused", wait_log(dbg, "taskmgr: refreshed"))
     # Normal last: the reopen below must bring it back (a persisted view
     # state is visited and restored -- docs/conventions/INDEX.md).
     mark()
     ok = choose_speed(dbg, cx, cy, 1)
-    check("Normal is chosen", ok and wait_log(dbg, "taskmgr: update speed normal, interval 1000 ms", 2.0))
+    check("Normal is chosen", ok and wait_log(dbg, "taskmgr: update speed normal, interval 1000 ms"))
 
 
 def finish():
@@ -548,7 +564,7 @@ def main():
         click((_layout["table.col0"][0] + 4 + indent + indent // 2, row_y(d)))
         folded = wait_layout(dbg, lambda l: victim_pid not in l.get("order", [victim_pid]))
         check("clicking the desktop's expander folds its children away",
-              wait_log(dbg, f"toggled pid {desktop_pid}", 1.0)
+              wait_log(dbg, f"toggled pid {desktop_pid}")
               and victim_pid not in folded.get("order", []),
               f"order={folded.get('order')}")
         # AN ARM MUST NOT FOLLOW A MOVED SELECTION. With the desktop
@@ -560,12 +576,12 @@ def main():
         lo = wait_layout(dbg, lambda l: victim_pid in l.get("order", []))
         mark()
         click((_layout["table"][0] + 60, row_y(lo["order"].index(victim_pid))))
-        wait_log(dbg, f"selected pid {victim_pid}", 2.0)
+        wait_log(dbg, f"selected pid {victim_pid}")
         click(centre(_layout["btn_kill"]))
-        armed = wait_log(dbg, f"armed kill pid {victim_pid}", 2.0)
+        armed = wait_log(dbg, f"armed kill pid {victim_pid}")
         set_view(1, "Tree")
         check("an armed Force Quit is DROPPED when folding moves the selection",
-              armed and wait_log(dbg, f"disarmed, selection moved to pid {desktop_pid}", 2.0),
+              armed and wait_log(dbg, f"disarmed, selection moved to pid {desktop_pid}"),
               f"armed={armed}")
         order = wait_layout(dbg, lambda l: l.get("viewmode") == "Tree").get("order", order)
         d = order.index(desktop_pid)
@@ -616,7 +632,7 @@ def main():
     if victim_pid in order:
         click((_layout["table"][0] + 60, row_y(order.index(victim_pid))))
     if not check("clicking its row selects it",
-                 wait_log(dbg, f"selected pid {victim_pid}", 2.0), f"order={order}"):
+                 wait_log(dbg, f"selected pid {victim_pid}"), f"order={order}"):
         return finish()
 
     # The keyboard reaches the table: an arrow moves off the row, and a
@@ -624,18 +640,18 @@ def main():
     at_end = order.index(victim_pid) == len(order) - 1
     mark()
     dbg.key(K_UP if at_end else K_DOWN)
-    check("an arrow key reaches the table", wait_log(dbg, "selected pid ", 2.0))
+    check("an arrow key reaches the table", wait_log(dbg, "selected pid "))
     mark()
     dbg.key("u")
     check("typing a letter seeks by NAME",
-          wait_log(dbg, f"selected pid {victim_pid}", 2.0), "`u` did not select uidemo")
+          wait_log(dbg, f"selected pid {victim_pid}"), "`u` did not select uidemo")
 
     # --- Stop and Continue ---------------------------------------------------
     stop = _layout.get("btn_stop")
     if check("it reported its buttons", stop and "btn_kill" in _layout):
         mark()
         click(centre(stop))
-        wait_log(dbg, f"stopped pid {victim_pid}", 2.0)
+        wait_log(dbg, f"stopped pid {victim_pid}")
         time.sleep(0.5)
         layout(dbg)
         check("Stop stops it (ps says so)", proc_state(dbg, victim_pid) == "stopped",
@@ -644,7 +660,7 @@ def main():
               sum(1 for l in _lines if f"stopped pid {victim_pid}" in l) == 1,
               f"{sum(1 for l in _lines if f'stopped pid {victim_pid}' in l)} lines")
         click(centre(stop))
-        wait_log(dbg, f"continued pid {victim_pid}", 2.0)
+        wait_log(dbg, f"continued pid {victim_pid}")
         check("the same button now continues it", proc_state(dbg, victim_pid) not in (None, "stopped"),
               f"ps state {proc_state(dbg, victim_pid)}")
 
@@ -661,7 +677,7 @@ def main():
             time.sleep(0.05)
         check("the second click ends the process",
               dbg.json("gui windows --json")["count"] == before_count - 1)
-        check("...and says so in the log", wait_log(dbg, f"killed pid {victim_pid}", 1.0))
+        check("...and says so in the log", wait_log(dbg, f"killed pid {victim_pid}"))
 
     # --- the context menu's "Go to service" -----------------------------
     #
@@ -688,7 +704,7 @@ def main():
         dbg.key("0x0a")
         lay = wait_layout(dbg, lambda l: l.get("page") == 2, timeout=3.0)
         check("'Go to service' opens Services WITH that service selected",
-              lay.get("page") == 2 and wait_log(dbg, "service selected netd", 2.0),
+              lay.get("page") == 2 and wait_log(dbg, "service selected netd"),
               f"page={lay.get('page')} netd={netd} row={lay['order'].index(netd)} "
               f"log: {[l.split('] ')[-1] for l in _lines if 'taskmgr:' in l and 'layout' not in l][-6:]}")
         rail = _layout.get("rail")
@@ -732,12 +748,13 @@ def main():
     if -1 in order and "btn_kill" in _layout:
         mark()
         click((_layout["table"][0] + 60, row_y(order.index(-1))))
-        check("the Kernel row can be selected", wait_log(dbg, "selected pid -1", 2.0))
+        check("the Kernel row can be selected", wait_log(dbg, "selected pid -1"))
         mark()
         click(centre(_layout["btn_kill"]))
         click(centre(_layout["btn_kill"]))
-        time.sleep(0.5)
-        armed = wait_log(dbg, "armed kill pid -1", 0.5) or wait_log(dbg, "killed pid -1", 0.5)
+        dbg.settle(1.0)
+        time.sleep(1.0)
+        armed = log_has(dbg, "armed kill pid -1") or log_has(dbg, "killed pid -1")
         check("Force Quit does nothing to a kind row", not armed)
 
     # --- View > Show: whose processes ------------------------------------------
@@ -886,7 +903,7 @@ def main():
                 + _layout["svctable.row_h"] // 2
             mark()
             click((st[0] + 40, y))
-            check(f"clicking {SERVICE}'s row selects it", wait_log(dbg, f"service selected {SERVICE}", 2.0))
+            check(f"clicking {SERVICE}'s row selects it", wait_log(dbg, f"service selected {SERVICE}"))
             mark()
             click(centre(_layout["svc_stop"]))
             deadline = time.time() + 5.0
@@ -894,7 +911,7 @@ def main():
                 time.sleep(0.2)
             check("Stop stops the service (`service list` says so)",
                   service_state(dbg, SERVICE) == "stopped", service_state(dbg, SERVICE))
-            wait_log(dbg, f"service stop {SERVICE}", 2.0)
+            wait_log(dbg, f"service stop {SERVICE}")
             time.sleep(0.5)   # a duplicate would follow within the same click
             layout(dbg)
             check("...with ONE request per click",
@@ -902,7 +919,7 @@ def main():
                   "; ".join(l for l in _lines if "service stop" in l))
             # Task Manager's own view must have caught up, or Start is
             # still greyed out and the click is rightly ignored.
-            wait_log(dbg, f"service {SERVICE} state stopped", 3.0)
+            wait_log(dbg, f"service {SERVICE} state stopped")
             click(centre(_layout["svc_start"]))
             deadline = time.time() + 5.0
             while service_state(dbg, SERVICE) != "running" and time.time() < deadline:
@@ -997,13 +1014,13 @@ def main():
           w is not None and bk[0] + bk[2] <= w["content"]["w"],
           f"Force Quit ends at {bk[0] + bk[2]} of {w and w['content']['w']}")
     check("...and its update speed: Normal, chosen before it closed",
-          wait_log(dbg, "taskmgr: update speed normal, interval 1000 ms", 3.0))
+          wait_log(dbg, "taskmgr: update speed normal, interval 1000 ms"))
     # High again, as every later run expects.
     if w:
         mark()
         ok = choose_speed(dbg, w["content"]["x"], w["content"]["y"], 0)
         check("...and High again, saved",
-              ok and wait_log(dbg, "taskmgr: update speed high", 2.0)
+              ok and wait_log(dbg, "taskmgr: update speed high")
               and "update_speed=high" in (dbg.send("sh cat /home/user/.config/taskmgr.conf") or ""))
     # The columns chosen above came back with it: PID still hidden, CPU
     # still after Write.

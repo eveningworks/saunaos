@@ -134,9 +134,16 @@ def run(dbg, qmp, shot):
 
     # --- 4. paused under a screensaver, resumed after -----------------
     set_setting(dbg, "desktop.screensaver.idle", "5")
+    # ADOPTED BEFORE IT IS USED: `gui idle start` refuses ("did not start")
+    # while the WM still has no screensaver timeout, which a slow guest had
+    # not read yet -- and nothing paused, because nothing ran.
+    deadline = time.time() + 30
+    while (dbg.json("gui idle") or {}).get("minutes") != 5 and time.time() < deadline:
+        time.sleep(0.3)   # sleep-ok: a guest-side change, polled
     f0 = bg(dbg).get("frames", 0)
-    dbg.send("gui idle start")
-    st = wait_bg(dbg, lambda s: s.get("paused") == 1, timeout=8)
+    started = dbg.send("gui idle start") or ""
+    check("the screensaver starts", "screensaver started" in started, started.strip())
+    st = wait_bg(dbg, lambda s: s.get("paused") == 1, timeout=30)
     # Pausing stops the TIMER events (wm_background.c), so one sent just
     # before it is still drawn and counted after: read the count once
     # that in-flight frame has landed, then demand it stands still.
@@ -147,7 +154,7 @@ def run(dbg, qmp, shot):
     check("a screensaver pauses it: no frames while it runs",
           st.get("paused") == 1 and f2 == f1, f"paused={st.get('paused')} frames {f0}->{f1}->{f2}")
     dbg.send("gui idle stop")
-    st = wait_bg(dbg, lambda s: s.get("paused") == 0, timeout=8)
+    st = wait_bg(dbg, lambda s: s.get("paused") == 0, timeout=30)
     time.sleep(2.0)
     f3 = bg(dbg).get("frames", 0)
     check("...and it resumes after (the counter moves again)",
@@ -156,7 +163,7 @@ def run(dbg, qmp, shot):
     # --- 5. a crash falls back to the picture, then restarts ----------
     pid = bg(dbg).get("pid", 0)
     dbg.send(f"sh kill {pid}")
-    st = wait_bg(dbg, lambda s: s.get("pid") != pid and s.get("shown") == 0, timeout=6)
+    st = wait_bg(dbg, lambda s: s.get("pid") != pid and s.get("shown") == 0, timeout=30)
     shown_picture = qmp.stable_pixels(shot("lw_crashed.png"), box=sample)
     check("a killed client leaves the picture showing",
           st.get("shown") == 0 and shown_picture == picture, f"{st}")

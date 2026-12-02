@@ -41,7 +41,10 @@ and 4 go red. Done once by hand when this was written; do it again
 before trusting a green run after any change to the handshake.
 """
 
-RUNNER = {"covers": "the TWP resize handshake"}
+RUNNER = {
+    "covers": "the TWP resize handshake",
+    "local": "`auto` live/outline resize turns on a lag bound in ms",
+}
 
 
 import argparse

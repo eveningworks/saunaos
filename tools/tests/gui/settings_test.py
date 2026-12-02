@@ -1468,10 +1468,17 @@ def main():
                     return None
                 mark_t = len(drain(dbg))
                 click(tg[0] + tg[2] // 2, tg[1] + tg[3] // 2)
-                deadline = time.time() + 4
-                while time.time() < deadline and not _since(mark_t, r"settings: show_debug"):
-                    time.sleep(0.2)
+                # THE TOGGLE AND THE ROWS IT REPORTS AFTER IT, then idle for
+                # the rest of the burst: 4 s for the toggle alone missed both
+                # on a slow, busy guest.
+                deadline = time.time() + 20
+                while time.time() < deadline:
                     drain(dbg)
+                    if _since(mark_t, r"settings: show_debug") and parse_rows(_log[mark_t:]):
+                        break
+                    time.sleep(0.2)
+                dbg.settle()
+                drain(dbg)
                 return parse_rows(_log[mark_t:])
 
             shown = flip_debug()

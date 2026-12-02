@@ -141,7 +141,13 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   guests, `--remote none` turns the variable off. It is opt-in and
   cannot fail a run by being absent: unreachable, busy or failing, its
   tools run here. Its rows read `[host]` in the summary and `host slot
-  N` in the history. Use `--instance` yourself any time you need a second
+  N` in the history. **A slower host is a slower guest**, and it finds
+  waits that only hold on a fast one -- the first Haswell runs turned
+  over a dozen tools red, most of them the test's own wait. **A tool whose
+  check is a TIMING OR PERFORMANCE BOUND says `local` in its RUNNER
+  header** (why, in a phrase) and only ever runs on this host's slots:
+  a frame rate or a lag in ms tuned to the dev host fails on a slower
+  guest by design, not by bug. Use `--instance` yourself any time you need a second
   headless VM alongside one that's already up -- **`--instance auto` takes the lowest FREE slot and
   prints which one**, the right thing when a `gui_regress.py` may be
   running in another terminal. It prints because a slot that differs

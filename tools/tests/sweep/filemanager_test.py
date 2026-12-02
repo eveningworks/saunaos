@@ -750,7 +750,13 @@ def ctx_mark(dbg):
     return len(_ALL_BUF)
 
 
-def ctx_rows(dbg, mark, timeout=6.0):
+# A context menu's report on a slow, busy guest took longer than the 6 s
+# these once waited, with the menu already open. Both return the moment
+# it is in, so the bound costs nothing on success.
+CTX_WAIT_S = 20.0
+
+
+def ctx_rows(dbg, mark, timeout=CTX_WAIT_S):
     """The labels of the context menu that opened after `mark`
     (ctx_mark()), from the app's `files: ctxmenu rows a|b|-|c` line ("-"
     a separator), or None. A row is picked BY LABEL, never by position:
@@ -766,7 +772,7 @@ def ctx_rows(dbg, mark, timeout=6.0):
     return None
 
 
-def ctx_pick(dbg, qmp, win, rows, label, timeout=6.0):
+def ctx_pick(dbg, qmp, win, rows, label, timeout=CTX_WAIT_S):
     """Click the open context menu's row `label` (rows: ctx_rows()), at the
     rect the menu itself reports. The layout it was aimed from, or None."""
     if not rows or label not in rows:

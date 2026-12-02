@@ -50,10 +50,23 @@ struct anim {
     unsigned char motion;
     short cols, rows;
     int bx, by, bw, bh;           // the taskbar button, for the genie's mouth
+    unsigned long long t0;        // sys_monotonic_ns() at start, for the lifetime report
+    unsigned seq;                 // g_started at start, for the report
+    int path[WM_ANIM_PATH][5];    // its rect and alpha per frame that moved it, for the report
+    int path_n;
 };
 
 static struct anim g_anims[WM_ANIM_MAX];
 static int g_enabled = 1;
+// For `gui state`: ghosts started since boot, and the last one to finish
+// its flight -- its number (g_started at its start), lifetime and PATH as
+// wm_anim_step() drew it. A fast ghost can be shorter than one debug-console
+// round trip on a slow guest, so a test asserts from this record instead
+// of sampling a ghost it cannot keep up with. A ghost cut short (replaced,
+// or animations turned off) is not recorded: its path is not the motion.
+static unsigned g_started, g_last_ms, g_last_seq;
+static int g_last_path[WM_ANIM_PATH][5], g_last_path_n, g_last_kind, g_last_pieces;
+static int pieces_of(const struct anim *a);
 static uint32_t g_seen_generation;
 static uint64_t g_seen_fsgen;
 
@@ -166,6 +179,17 @@ struct ugfx_surface *g_wm_surface_override;
 
 int wm_anim_enabled(void) { return g_enabled; }
 
+unsigned wm_anim_started(void) { return g_started; }
+unsigned wm_anim_last_ms(void) { return g_last_ms; }
+unsigned wm_anim_last_seq(void) { return g_last_seq; }
+
+int wm_anim_last_path(int i, int *x, int *y, int *w, int *h, int *alpha) {
+    if (i < 0 || i >= g_last_path_n) return 0;
+    *x = g_last_path[i][0]; *y = g_last_path[i][1];
+    *w = g_last_path[i][2]; *h = g_last_path[i][3]; *alpha = g_last_path[i][4];
+    return g_last_kind;
+}
+
 int wm_anim_active(void) {
     int n = 0;
     for (int i = 0; i < WM_ANIM_MAX; i++) if (g_anims[i].kind) n++;
@@ -215,6 +239,15 @@ static void finish(struct anim *a) {
                             w->x, w->y, w->w, w->h, a->cx, a->cy, a->cw, a->ch);
             wm_damage_window_rect(w->x, w->y, w->w, w->h);
         }
+    if (a->t0 && !utween_active(&a->tw)) {
+        g_last_seq = a->seq;
+        g_last_ms = (unsigned)((sys_monotonic_ns() - a->t0) / 1000000ULL);
+        g_last_path_n = a->path_n;
+        memcpy(g_last_path, a->path, sizeof g_last_path);
+        g_last_kind = (int)a->kind;
+        g_last_pieces = pieces_of(a);
+    }
+    a->t0 = 0;
     free(a->snap);
     a->snap = 0;
     a->kind = NONE;
@@ -252,6 +285,7 @@ static int snapshot(struct anim *a, int idx) {
 static void start(struct anim *a, enum kind kind, int pid, uint32_t win) {
     a->kind = kind; a->pid = pid; a->win = win;
     a->has_last = 0;
+    a->path_n = 0;
     // TRAVEL EASES IN AND OUT; something appearing in place eases OUT.
     // A minimize crosses the screen, and ease-out starts it at full
     // speed, which reads as the window being thrown at the taskbar
@@ -259,8 +293,9 @@ static void start(struct anim *a, enum kind kind, int pid, uint32_t win) {
     // ease-out is right and is what every toolkit uses.
     enum utween_curve curve = (kind == MINIMIZE || kind == RESTORE)
                             ? UTWEEN_EASE_IN_OUT : UTWEEN_EASE_OUT;
-    utween_start_curve(&a->tw, 0, PROGRESS, anim_duration_ms(),
-                       sys_monotonic_ns(), curve);
+    a->t0 = sys_monotonic_ns();
+    a->seq = ++g_started;
+    utween_start_curve(&a->tw, 0, PROGRESS, anim_duration_ms(), a->t0, curve);
     wm_anim_step();
 }
 
@@ -471,6 +506,16 @@ void wm_anim_step(void) {
         damage_ghost(a, x, y, w, h);
         a->cx = x; a->cy = y; a->cw = w; a->ch = h; a->ca = al;
         a->cv = v;
+        // A FULL PATH KEEPS ITS LAST SLOT CURRENT, so the record always
+        // ends where the ghost did.
+        {
+            const int cur[5] = { x, y, w, h, al };
+            int last = (a->path_n < WM_ANIM_PATH ? a->path_n : WM_ANIM_PATH) - 1;
+            if (last < 0 || memcmp(a->path[last], cur, sizeof cur)) {
+                int k = a->path_n < WM_ANIM_PATH ? a->path_n++ : WM_ANIM_PATH - 1;
+                memcpy(a->path[k], cur, sizeof cur);
+            }
+        }
         a->has_last = 1;
         if (!utween_active(&a->tw)) { finish(a); continue; }
         any = 1;
@@ -574,12 +619,17 @@ static int shatter_tile(const struct anim *a, int i, int q,
 // Reported through `gui state --json` so a test can tell a shatter from
 // a scale -- both move one bounding box toward the same button, so
 // nothing else about the report distinguishes them.
-int wm_anim_pieces(int i) {
-    if (i < 0 || i >= WM_ANIM_MAX || !g_anims[i].kind) return 0;
-    const struct anim *a = &g_anims[i];
+static int pieces_of(const struct anim *a) {
     if (a->effect != EFFECT_SHATTER) return 1;
     return (a->kind == MINIMIZE || a->kind == RESTORE) ? a->cols * a->rows : 1;
 }
+
+int wm_anim_pieces(int i) {
+    if (i < 0 || i >= WM_ANIM_MAX || !g_anims[i].kind) return 0;
+    return pieces_of(&g_anims[i]);
+}
+
+int wm_anim_last_pieces(void) { return g_last_pieces; }
 
 void wm_anim_draw(void) {
     for (int i = 0; i < WM_ANIM_MAX; i++) {

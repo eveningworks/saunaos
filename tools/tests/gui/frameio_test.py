@@ -185,6 +185,15 @@ def lock_check(dbg):
     if not check("the io watch is on for the WM's thread", f0.get("fs_calls", -1) >= 0, str(f0)):
         return
     check("the sized bold faces were built on the worker", f0.get("fonts_installed", 0) >= 1, str(f0))
+    # THE PRECONDITION: the worker's blur exists before the lock. A slow guest
+    # can still be making it when the test arrives, and the lock then shows
+    # the plain slate until it is in -- as designed, and not what this asks.
+    def backdrop_made():
+        bd = login_state(dbg).get("backdrop", {})
+        return bd.get("made", 0) >= 1 and not bd.get("making")
+    if not check("the worker has made the lock's blurred wallpaper", wait_for(backdrop_made),
+                 str(login_state(dbg).get("backdrop"))):
+        return
     dbg.key("0x6c", mods="super")
     locked = wait_for(lambda: login_state(dbg).get("open") and login_state(dbg).get("mode") == "lock")
     if not check("lock: Super+L shows the lock screen", locked, str(login_state(dbg))[:160]):

@@ -2894,21 +2894,19 @@ unplayed audio after up to a ring (341 ms), by which time the app has
 finished and stopped the stream. Starting the new card at the old one's
 position is the obvious fix and not tried.
 
-### Seven GUI tools go red on a slower host that are green on the dev host
+### `animation_test`'s "glide pacing: the app's maximized frame is not held back by the glide" fails on a slow guest
 
 On the Xeon runner (`local_info.txt`, `ssh xeon`), from the mirror
-`gui_remote.py` keeps there:
+`gui_remote.py` keeps there, after any `--remote` run:
 
     ssh xeon 'cd saunaos-runner && python3 tools/runners/gui_regress.py --remote none \
-        -k anim -k entries -k above -k frameio -k video -k taskmgr -k settings \
-        --disk ../saunaos-runner-work/fresh.img -j 1'
+        -k anim --disk ../saunaos-runner-work/fresh.img -j 1'
 
-(`-j 14 --repeat 2` for the loaded case). The image is the last
-`--remote` run's fresh one. Each tool's log names its failed checks; the
-same tools passed on the dev host in the same hour. The next step per
-tool is to find the wait whose exit condition is weaker than what the
-check after it reads (CLAUDE.md, "A poll whose exit condition is weaker
-...").
+`glide pacing: the app's maximized frame is not held back by the glide`
+reports `present ms on [...] vs off [...]`: ~300 against ~180 there,
+~110 against ~100 on the dev host. `maximize_ms.present` is timed inside
+the WM (click to the app's present at the new size). The next step is a
+trace of the glide's frames against the app's run time on that guest.
 
 ### `font_test.py`'s `...and notices that 'g' paints below its line` FAILS
 

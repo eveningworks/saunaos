@@ -520,7 +520,18 @@ void cmd_state(struct dbg_out *o, int json) {
                      wm_hwcursor_active() ? "true" : "false");
         // Ghosts in flight (wm_anim.h): a test that reads pixels waits
         // for zero, the same way it waits for `pending`.
-        dbg_out_printf(o, "\"anims\":%d,", wm_anim_active());
+        dbg_out_printf(o, "\"anims\":%d,\"anims_started\":%u,\"anim_last_ms\":%u,",
+                     wm_anim_active(), wm_anim_started(), wm_anim_last_ms());
+        // The last finished ghost's whole path, as drawn: on a slow guest a
+        // ghost can start and land between two of a test's polls.
+        dbg_out_printf(o, "\"anim_last\":[");
+        for (int i = 0; ; i++) {
+            int x, y, w, h, al;
+            if (!wm_anim_last_path(i, &x, &y, &w, &h, &al)) break;
+            dbg_out_printf(o, "%s[%d,%d,%d,%d,%d]", i ? "," : "", x, y, w, h, al);
+        }
+        dbg_out_printf(o, "],\"anim_last_pieces\":%d,\"anim_last_seq\":%u,",
+                       wm_anim_last_pieces(), wm_anim_last_seq());
         // `gui sync`'s last serial and the last one complete.
         dbg_out_printf(o, "\"sync\":{\"serial\":%u,\"done\":%u},", g_sync_serial, g_sync_done);
         // Where each ghost is this frame, so a test can watch one move

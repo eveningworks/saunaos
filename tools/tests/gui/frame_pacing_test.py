@@ -34,6 +34,7 @@ Usage (the VM must already be up):
 RUNNER = {
     "name": "pacing",
     "covers": "frames paced to the refresh: a fast drag capped, unpaced it is not, a lone press waits for nothing",
+    "local": "counts composed frames a second against the refresh rate",
 }
 
 import argparse

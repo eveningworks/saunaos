@@ -69,7 +69,7 @@ tools drive whatever is already on the image.
 
 import argparse
 import atexit
-import concurrent.futures as cf
+import collections
 import contextlib
 import os
 import queue
@@ -143,6 +143,9 @@ FIRST = ("uidemo", "uiclient", "winclient", "gfxdemo")
 _ENTRIES.sort(key=lambda e: (FIRST.index(e.name) if e.name in FIRST else len(FIRST), e.name))
 TOOLS = [(e.name, e.script, e.covers) for e in _ENTRIES]
 EXTRA_VM_ARGS = {e.name: e.vm for e in _ENTRIES if e.vm}
+# Never sent to --remote: a timing or performance bound tuned to this host
+# (the RUNNER header's `local` says which).
+LOCAL_ONLY = {e.name for e in _ENTRIES if e.local}
 
 
 def _measured_costs(rows=None):
@@ -834,20 +837,6 @@ def run():
             remote.finish(args.logs, clean)
 
 
-def _collect(futures, done, ran_on, rjobs):
-    """Print each tool's result as it finishes, into `done` and `ran_on`."""
-    # as_completed, not map: results print the moment each tool
-    # finishes rather than in submission order, so one slow tool
-    # doesn't hold up everything behind it. The summary table below
-    # is rebuilt in the original (dependency) order regardless.
-    for fut in cf.as_completed(futures):
-        name, what, slot, status, secs, summary = fut.result()
-        print(f"=== {name}: {what}  [{slot}]\n"
-              f"    {status}  ({secs:.0f}s)  {summary}\n", end="\n")
-        done[name] = (status, secs, summary)
-        ran_on[name] = slot.split()[0] if rjobs and not slot.startswith("slot ") else ""
-
-
 def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
     rjobs = remote.jobs if remote else 0
     print(f"gui_regress: {len(picked)} tool(s), each on its own copy of "
@@ -858,70 +847,97 @@ def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
     # two of them from sharing a pidfile, a serial socket or a QMP port
     # (see vm.py's _apply_instance and run_one above).
     #
-    # Slots are LEASED from a pool, not derived from the tool's position
-    # in the list. Position looks equivalent and is not: with `-j4` and
-    # seven tools, task 4 also maps to slot 0, but it starts as soon as
-    # ANY worker frees up -- which is routinely while task 0 is still
-    # running on slot 0. Written that way first, and the symptom was
-    # ugly and misleading: the fifth tool's `vm.py --instance 0 stop`
-    # killed the first tool's VM out from under it, so the FIRST tool
-    # died on a broken pipe and the fifth died on a screenshot that was
-    # never written. Neither traceback pointed anywhere near the
-    # scheduling. A lease is held for exactly as long as the VM exists.
+    # ONE WORKER THREAD PER SLOT, which runs its tools one after another,
+    # so a slot is held for exactly as long as its VM exists. A slot once
+    # derived from the tool's position in the list looked equivalent and
+    # was not: with `-j4` and seven tools, task 4 also mapped to slot 0
+    # while task 0 still ran there, and its `vm.py --instance 0 stop`
+    # killed that VM -- the first tool died on a broken pipe, the fifth on
+    # a screenshot never written, and neither pointed at the scheduling.
     #
-    # THE REMOTE HOST'S SLOTS ARE IN THE SAME POOL, ranked after this
-    # host's: the longest tools start first and take the faster local
-    # cores, and a free remote slot takes whatever is next. A slot of a
-    # session that died is dropped rather than returned, and the tool it
-    # held goes back round to the next free slot -- a local one in the end.
-    free_slots = queue.PriorityQueue()
-    seq = iter(range(1 << 30))
-    for s in range(jobs):
-        free_slots.put((0, next(seq), ("", args.first_slot + s)))
-    for s in range(rjobs):
-        free_slots.put((1, next(seq), (remote.host, s)))
-
-    # Ctrl-C reaches only this thread: the pool's queued tools would all
-    # still run (and a dead remote session's be taken back here) without it.
+    # ONE QUEUE, LONGEST FIRST (pick_order), TAKEN FROM BOTH ENDS: this
+    # host's slots take from the long end and --remote's from the short
+    # end, skipping LOCAL_ONLY tools -- the standard split for a fast and
+    # a slow machine, since a long tool started on the slower host became
+    # the run's tail (paint, 266 s there). A tool a dead session hands
+    # back goes to the FRONT, for this host, and this host's workers wait
+    # while any remote tool is still out, since one may yet come back.
+    tasks = collections.deque(pick_order(picked))
+    cv = threading.Condition()
+    out = queue.Queue()
+    inflight = [0]                    # tools out on the remote host
+    # Ctrl-C reaches only the main thread: without this, every worker
+    # would go on taking tools from the queue.
     stopping = threading.Event()
 
-    def work(name, script, what):
+    def is_local_only(name):
+        return name in LOCAL_ONLY or name.rsplit(".", 1)[0] in LOCAL_ONLY
+
+    def local_worker(slot):
         while True:
-            if stopping.is_set():
-                return (name, what, "-", "SKIP", 0.0, "interrupted")
-            prio, _n, (where, slot) = free_slots.get()
-            if not where:
-                try:
-                    status, secs, summary = run_one(name, script, disk, args.timeout,
-                                                    args.logs, slot, args.kvm)
-                finally:
-                    free_slots.put((prio, next(seq), (where, slot)))
-                return (name, what, f"slot {slot}", status, secs, summary)
-            if not remote.alive:
-                continue
+            with cv:
+                while not tasks and inflight[0] and not stopping.is_set():
+                    cv.wait()
+                if not tasks or stopping.is_set():
+                    return
+                name, script, what = tasks.popleft()
+            status, secs, summary = run_one(name, script, disk, args.timeout,
+                                            args.logs, slot, args.kvm)
+            out.put((name, what, f"slot {slot}", status, secs, summary))
+
+    def remote_worker(slot):
+        while True:
+            with cv:
+                t = next((t for t in reversed(tasks) if not is_local_only(t[0])), None)
+                if t is None or stopping.is_set() or not remote.alive:
+                    return
+                tasks.remove(t)
+                inflight[0] += 1
+            name, script, what = t
             r = remote.run(name, script, slot, EXTRA_VM_ARGS.get(name, []), args.kvm)
-            if remote.alive:
-                free_slots.put((prio, next(seq), (where, slot)))
+            with cv:
+                inflight[0] -= 1
+                if r is None and not stopping.is_set():
+                    tasks.appendleft(t)
+                cv.notify_all()
             if r is None:
+                if not remote.alive:
+                    return
                 continue
+            where = f"{remote.host} {slot}"
             if r["rc"] is None:
-                return (name, what, f"{where} {slot}", "SKIP", 0.0, r["summary"])
-            _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"{where} slot {slot}")
-            return (name, what, f"{where} {slot}", status_of(r["rc"]), r["secs"], r["summary"])
+                out.put((name, what, where, "SKIP", 0.0, r["summary"]))
+                continue
+            _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"{remote.host} slot {slot}")
+            out.put((name, what, where, status_of(r["rc"]), r["secs"], r["summary"]))
+
+    workers = [threading.Thread(target=local_worker, args=(args.first_slot + s,), daemon=True)
+               for s in range(jobs)]
+    workers += [threading.Thread(target=remote_worker, args=(s,), daemon=True) for s in range(rjobs)]
+    for w in workers:
+        w.start()
 
     done = {}
     ran_on = {}
-    with cf.ThreadPoolExecutor(max_workers=jobs + rjobs) as pool:
-        # Submitted longest-first (pick_order), not in declaration
-        # order: a ThreadPoolExecutor starts tasks in submission order,
-        # so this is what keeps the slowest tool from being the tail.
-        futures = [pool.submit(work, *t) for t in pick_order(picked)]
-        try:
-            _collect(futures, done, ran_on, rjobs)
-        except KeyboardInterrupt:
+    try:
+        # Printed the moment each tool finishes; the summary table below is
+        # rebuilt in the original (dependency) order regardless.
+        while len(done) < len(picked):
+            try:
+                name, what, slot, status, secs, summary = out.get(timeout=0.5)
+            except queue.Empty:
+                if not any(w.is_alive() for w in workers) and out.empty():
+                    break
+                continue
+            print(f"=== {name}: {what}  [{slot}]\n"
+                  f"    {status}  ({secs:.0f}s)  {summary}\n", end="\n")
+            done[name] = (status, secs, summary)
+            ran_on[name] = slot.split()[0] if rjobs and not slot.startswith("slot ") else ""
+    except KeyboardInterrupt:
+        with cv:
             stopping.set()
-            pool.shutdown(wait=False, cancel_futures=True)
-            raise
+            cv.notify_all()
+        raise
 
     results = [(name, *done[name]) for name, _s, _w in picked if name in done]
     _RAN.append(results)

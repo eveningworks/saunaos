@@ -31,7 +31,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 
 - **`runner_meta.py`** -- what runs each test, read from the test: a
   test's FOLDER names its runner and its `RUNNER = {...}` literal says the
-  rest (`covers`, and optionally `name`, `args`, `vm`, `parallel`,
+  rest (`covers`, and optionally `name`, `args`, `vm`, `local`, `parallel`,
   `needs`, `shared_vm`, `gate`, `manual` -- the module docstring has each
   key). Read with `ast.literal_eval`, never imported, so it must stay a
   plain literal; a list of dicts runs one tool more than once
@@ -203,8 +203,10 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   output included -- it never builds; `EXCLUDES` keeps out history, the
   toolchain, caches and `local_info.txt`) and the run's fresh image, then
   runs `gui_regress.py --serve`, which takes a tool per stdin line and
-  answers each with its whole result on stdout. Both hosts' slots lease
-  from one longest-first queue, so the split balances itself; the history
+  answers each with its whole result on stdout. Both hosts take from one
+  longest-first queue -- this host's slots from the long end, the
+  remote's from the short end, so a long tool never becomes the tail on
+  the slower machine -- and the split balances itself; the history
   rows and the summary are written on THIS host. **Optional by
   construction**: an unreachable or busy host, a session that dies, or
   three results the host caused (a launch it refused, an exception) send

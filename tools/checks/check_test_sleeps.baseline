@@ -36,7 +36,7 @@
 12 tools/tests/gui/cursor_theme_test.py
 1 tools/tests/sweep/debug_tty_test.py
 5 tools/tests/gui/desktop_drop_test.py
-6 tools/tests/gui/desktop_entries_test.py
+5 tools/tests/gui/desktop_entries_test.py
 2 tools/tests/gui/desktop_many_test.py
 15 tools/tests/gui/desktop_menu_test.py
 2 tools/tests/sweep/devclaim_test.py

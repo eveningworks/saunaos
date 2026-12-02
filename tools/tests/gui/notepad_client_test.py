@@ -38,6 +38,7 @@ RUNNER = {"name": "notepad", "covers": "Notepad in ring 3"}
 
 import argparse
 import os
+import re
 import tempfile
 import sys
 import time
@@ -607,9 +608,12 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # away -- so it must NOT ask. Closing a tab is the discard now, and
     # it asks for a modified one and not for a clean one.
     def tabs():
+        # BY PATTERN: on a slow guest another writer's line (`SLOW ...`) can
+        # land inside this one, and a field read by position then crashed.
         for l in reversed(dbg.logs("notepad: layout tabcount", clear=False)):
-            n = l.split("tabcount")[1].split()
-            return int(n[0]), int(n[2])
+            m = re.search(r"tabcount (\d+) \S+ (\d+)", l)
+            if m:
+                return int(m.group(1)), int(m.group(2))
         return None
 
     n0, cur0 = tabs() or (1, 0)

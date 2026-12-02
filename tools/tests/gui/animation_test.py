@@ -25,6 +25,7 @@ later tool (CLAUDE.md).
 RUNNER = {
     "name": "anim",
     "covers": "open/close/minimize/restore ghosts, and desktop.animations turns them off",
+    "local": "glide pacing times the app's maximized frame against the taskbar glide",
 }
 
 import argparse
@@ -76,36 +77,53 @@ def kill_app(dbg):
     time.sleep(0.6)
 
 
-def run_change(dbg, qmp, tmp, res, name, action, rect_fn, expect_anim):
-    """Perform `action`, watch the WM's ghost report while it runs, then settle.
+# How long a change may take to happen at all (a spawned app's first frame
+# on a slow guest), and how long after it is on screen a ghost may still
+# start before "none came" is the answer.
+CHANGE_WAIT_S = 20.0
+GHOST_GRACE_S = 0.5
 
-    THE WM IS ASKED WHERE THE GHOST IS (`anim_rects` in `gui state
-    --json`) rather than photographed: a QMP screenshot takes tens of
-    milliseconds under TCG and a 150 ms ghost is easily over before one
-    lands, which read a working animation as none. The report is
-    polled as fast as the console answers; two distinct rects or alphas
-    are the motion, and every rect must lie between the window's rect
-    and the ghost's destination -- so a report that merely repeated one
-    rect, or one that jumped somewhere else, would both fail.
+
+def run_change(dbg, qmp, tmp, res, name, action, rect_fn, expect_anim, done_fn):
+    """Perform `action`, wait for its ghost to fly and land, then settle.
+
+    THE WM IS ASKED WHAT THE GHOST DID rather than photographed or
+    sampled: `gui state --json` counts ghosts started (`anims_started`) and
+    keeps the last finished one's path as drawn (`anim_last`, a rect and
+    alpha per frame that moved it). Sampling `anim_rects` raced it: on a
+    slow, busy guest a console round trip outlasts a whole ghost. Two distinct entries are
+    the motion, and every rect must lie on screen and within the window's
+    size -- a path that merely repeated one rect, or jumped off screen,
+    would both fail.
+
+    WAITED ON UNTIL THE CHANGE HAS HAPPENED, NOT FOR A FIXED SPAN: a
+    spawned app maps its window when its first frame is ready, which on a
+    slow guest is past any fixed window. So it polls until a ghost has
+    started and landed, or `done_fn()` says the change is on screen and
+    none started within GHOST_GRACE_S of it.
     """
     before = shot(qmp, os.path.join(tmp, f"{name}_before.png"))
+    n0 = dbg.state().get("anims_started", 0)
     action()
-    seen = []          # (x, y, w, h, alpha) per poll while a ghost is in flight
-    peak = 0
-    deadline = time.time() + 0.6
+    started, path, done_at = 0, [], None
+    deadline = time.time() + CHANGE_WAIT_S
     while time.time() < deadline:
         st = dbg.state()
-        a = st.get("anims") or 0
-        peak = max(peak, a)
-        for r in st.get("anim_rects", []):
-            t = (r["x"], r["y"], r["w"], r["h"], r["alpha"])
-            if not seen or seen[-1] != t:
-                seen.append(t)
-        if seen and a == 0:
+        started = st.get("anims_started", 0) - n0
+        # THIS change's ghost, landed: a record numbered after n0.
+        if started and not st.get("anims") and st.get("anim_last_seq", 0) > n0:
+            path = st.get("anim_last") or []
             break
-        if not expect_anim and time.time() > deadline - 0.3:
-            break
-        time.sleep(0.005)
+        if not started:
+            if done_at is None and done_fn():
+                done_at = time.time()
+            if done_at is not None and time.time() - done_at > GHOST_GRACE_S:
+                break
+        time.sleep(0.02)
+    seen = []
+    for t in (tuple(p) for p in path):
+        if not seen or seen[-1] != t:
+            seen.append(t)
     dbg.settle(1.0)
     time.sleep(0.3)
     after = shot(qmp, os.path.join(tmp, f"{name}_after.png"))
@@ -113,7 +131,7 @@ def run_change(dbg, qmp, tmp, res, name, action, rect_fn, expect_anim):
     settled = anims_now(dbg)
     d_after = diff_in(before, after, rect) if rect else -1
     if expect_anim:
-        res.check(f"{name}: the WM reports a ghost in flight", peak >= 1, f"anims peak={peak}")
+        res.check(f"{name}: the WM reports a ghost in flight", started >= 1, f"started={started}")
         res.check(f"{name}: ...and none once settled", settled == 0, f"anims={settled}")
         res.check(f"{name}: the ghost MOVED -- at least two distinct rects or alphas reported",
                   len(seen) >= 2, f"seen={seen}")
@@ -129,8 +147,8 @@ def run_change(dbg, qmp, tmp, res, name, action, rect_fn, expect_anim):
         res.check(f"{name}: the screen changed inside the window's rect", d_after > 20,
                   f"rect={rect} before-vs-after={d_after}")
     else:
-        res.check(f"{name}: animations off -- the WM reports no ghost", peak == 0 and not seen,
-                  f"anims peak={peak} seen={seen}")
+        res.check(f"{name}: animations off -- the WM reports no ghost", started == 0,
+                  f"started={started} path={seen}")
         res.check(f"{name}: animations off -- the screen still changed inside the window's rect",
                   d_after > 20, f"rect={rect} before-vs-after={d_after}")
     return after
@@ -159,9 +177,18 @@ def run(dbg, qmp, tmp, res):
     for setting, expect in (("on", True), ("off", False)):
         dbg.send(f"sh config set desktop.animations {setting}")
         time.sleep(0.4)
+        def state_is(want):
+            w = win()
+            return (w is None) if want is None else (w is not None and w["state"] == want)
+
+        def opened():          # mapped AND drawn: the open ghost starts at the first frame
+            w = win()
+            return (w is not None and w["state"] == "normal"
+                    and (w.get("first_frame") or {}).get("w", 0) > 0)
+
         # OPEN
         run_change(dbg, qmp, tmp, res, f"open[{setting}]",
-                   lambda: dbg.send(f"gui spawn {SPAWN}"), rect_of_window, expect)
+                   lambda: dbg.send(f"gui spawn {SPAWN}"), rect_of_window, expect, opened)
         w = win()
         res.check(f"open[{setting}]: the window is up and normal", w is not None and w["state"] == "normal")
         if not w:
@@ -172,40 +199,53 @@ def run(dbg, qmp, tmp, res):
         if b:
             # MINIMIZE: a click on the focused window's button.
             run_change(dbg, qmp, tmp, res, f"minimize[{setting}]",
-                       lambda: dbg.send(f"gui click {b['cx']} {b['cy']}"), rect_last, expect)
+                       lambda: dbg.send(f"gui click {b['cx']} {b['cy']}"), rect_last, expect,
+                       lambda: state_is("minimized"))
             res.check(f"minimize[{setting}]: the window is minimized", win()["state"] == "minimized")
             # RESTORE
             run_change(dbg, qmp, tmp, res, f"restore[{setting}]",
-                       lambda: dbg.send(f"gui click {b['cx']} {b['cy']}"), rect_last, expect)
+                       lambda: dbg.send(f"gui click {b['cx']} {b['cy']}"), rect_last, expect,
+                       lambda: state_is("normal"))
             res.check(f"restore[{setting}]: the window is back", win()["state"] == "normal")
         # CLOSE: the client exits; the ghost outlives it.
         pid = [p["pid"] for p in dbg.processes() if p["name"] == "calculator"]
         run_change(dbg, qmp, tmp, res, f"close[{setting}]",
-                   lambda: dbg.send(f"sh kill {pid[0]}") if pid else None, rect_last, expect)
+                   lambda: dbg.send(f"sh kill {pid[0]}") if pid else None, rect_last, expect,
+                   lambda: state_is(None))
         res.check(f"close[{setting}]: the window is gone", win() is None)
         kill_app(dbg)
 
 
 def ghost_ms(dbg, label):
-    """How long a ghost stays in flight for one minimize, in ms, and
-    whether one appeared at all. Polls `anims` rather than pixels: this
-    is about DURATION, and a screenshot cannot time anything."""
+    """How long the ghost of one minimize lived, in ms, and how many ghosts
+    it started: the WM's own `anims_started` and `anim_last_ms` (gui
+    state), NOT a poll of `anims`. A fast ghost can be shorter than one
+    console round trip on a slow guest, so a poll could miss it whole and
+    its timing was the poll's as much as the ghost's."""
     tb = dbg.taskbar()
     buttons = tb.get("buttons") if isinstance(tb, dict) else tb
     b = next((x for x in (buttons or []) if "untitled" in str(x.get("title", ""))), None)
     if not b:
         return None, 0
-    t0 = time.time()
+    n0 = dbg.state().get("anims_started", 0)
     dbg.send(f"gui click {b['cx']} {b['cy']}")
-    peak, saw = 0, False
-    while time.time() - t0 < 4.0:
-        a = dbg.state().get("anims") or 0
-        peak = max(peak, a)
-        if a:
-            saw = True
-        elif saw:
+    started, ms, done_at = 0, None, None
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        st = dbg.state()
+        started = st.get("anims_started", 0) - n0
+        if started and not st.get("anims") and st.get("anim_last_seq", 0) > n0:
+            ms = st.get("anim_last_ms")
             break
-    ms = (time.time() - t0) * 1000.0
+        # No ghost yet: once the window IS minimized, one that has not
+        # started within a moment is not coming (instant).
+        if not started:
+            if done_at is None and any(w["title"] == "untitled" and w["state"] == "minimized"
+                                       for w in dbg.windows()):
+                done_at = time.time()
+            if done_at is not None and time.time() - done_at > 0.5:
+                break
+        time.sleep(0.02)   # sleep-ok: a guest-side change, polled
     dbg.settle(0.8)
     tb = dbg.taskbar()
     buttons = tb.get("buttons") if isinstance(tb, dict) else tb
@@ -213,7 +253,7 @@ def ghost_ms(dbg, label):
     if b:
         dbg.send(f"gui click {b['cx']} {b['cy']}")   # restore, for the next round
         dbg.settle(0.8)
-    return (ms if saw else None), peak
+    return ms, started
 
 
 def run_speed(dbg, res):
@@ -244,14 +284,14 @@ def run_speed(dbg, res):
         for sp in ("instant", "fast", "normal", "slow"):
             dbg.send(f"sh config set desktop.animation_speed {sp}")
             dbg.settle(1.2)
-            ms, peak = ghost_ms(dbg, sp)
+            ms, started = ghost_ms(dbg, sp)
             got[sp] = ms
             if sp == "instant":
                 res.check("speed instant: no ghost is created at all",
-                          peak == 0, f"anims peaked at {peak}")
+                          started == 0, f"{started} ghost(s) started")
             else:
-                res.check(f"speed {sp}: a ghost flies", ms is not None,
-                          "no ghost seen")
+                res.check(f"speed {sp}: a ghost flies", started >= 1 and ms is not None,
+                          f"{started} started, lifetime {ms} ms")
     finally:
         dbg.send("sh config set desktop.animation_speed normal")
         dbg.settle(0.8)
@@ -261,9 +301,9 @@ def run_speed(dbg, res):
                   got["fast"] < got["normal"] < got["slow"],
                   f"fast={got['fast']:.0f} normal={got['normal']:.0f} "
                   f"slow={got['slow']:.0f} ms")
-        # Slow is 2x normal by construction; allow wide margins for the
-        # poll and for TCG, but a knob that moved by 10% would be one
-        # nobody can feel.
+        # Slow is 2x normal by construction. Timed inside the WM, but a
+        # ghost ends on a frame, which lands late under TCG: a wide margin,
+        # though a knob that moved by 10% would be one nobody can feel.
         res.check("speed: slow is markedly longer than fast",
                   got["slow"] > got["fast"] * 2.0,
                   f"fast={got['fast']:.0f} slow={got['slow']:.0f} ms")
@@ -380,23 +420,22 @@ def run_effects(dbg, qmp, tmp, res):
                 res.check(f"effect {name}: a taskbar button to click", False)
                 continue
 
-            rects, peak, saw, pieces = set(), 0, False, 0
+            # The WM's record of the ghost, not samples of it (run_change).
+            n0 = dbg.state().get("anims_started", 0)
+            started, rects, pieces = 0, set(), 0
             t0 = time.time()
             dbg.send(f"gui click {b['cx']} {b['cy']}")
-            while time.time() - t0 < 4.0:
+            while time.time() - t0 < CHANGE_WAIT_S:
                 st = dbg.state()
-                a = st.get("anims") or 0
-                peak = max(peak, a)
-                for r in st.get("anim_rects", []):
-                    rects.add((r["x"], r["y"], r["w"], r["h"]))
-                    pieces = max(pieces, r.get("pieces", 0))
-                if a:
-                    saw = True
-                elif saw:
+                started = st.get("anims_started", 0) - n0
+                if started and not st.get("anims") and st.get("anim_last_seq", 0) > n0:
+                    rects = {tuple(p[:4]) for p in st.get("anim_last") or []}
+                    pieces = st.get("anim_last_pieces", 0)
                     break
+                time.sleep(0.02)   # sleep-ok: a guest-side change, polled
             res.check(f"effect {name}: a ghost flies and MOVES",
-                      peak >= 1 and len(rects) >= 2,
-                      f"anims peak={peak} distinct rects={len(rects)}")
+                      started >= 1 and len(rects) >= 2,
+                      f"started={started} distinct rects={len(rects)}")
             # THE ONE CHECK A FALLBACK CANNOT PASS. Everything else here
             # is satisfied by any effect that moves a box to the button.
             want = "many" if eff == "shatter" else "one"

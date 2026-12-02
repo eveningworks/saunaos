@@ -253,7 +253,23 @@ def run(dbg, qmp, tmp, res):
     time.sleep(1.5)
     dbg.settle()
     win = dbg.window("Video Player") or {}
-    lay = wait_layout(dbg, win.get("content", content), lambda l: l.has("pill"), timeout=6)
+    # THE BAR IS SHOWN ON MOVEMENT AND HIDES HIDE_MS AFTER IT while playing
+    # (video.c), so a guest slow enough to spend that long past F11 read a
+    # layout it had already hidden. Each look follows a REAL move, to a
+    # point other than the last, with no settle in between.
+    lay = None
+    if win:
+        mx, my = win["x"] + win["w"] // 2, win["y"] + win["h"] // 3
+        deadline = time.time() + 15
+        for i in range(30):
+            x = mx + (i % 2) * 16
+            dbg.warp_cursor(qmp, x, my, settle=False)
+            dbg.send(f"gui move {x} {my}")
+            lay = wait_layout(dbg, win["content"], lambda l: l.has("pill"), timeout=1.0)
+            if lay.has("pill") or time.time() > deadline:
+                break
+    else:
+        lay = wait_layout(dbg, content, lambda l: l.has("pill"), timeout=1.0)
     res.check("F11 makes the window the whole screen",
               any("video: full screen on" in l for l in since(mark)) and win.get("w") == st["screen"]["w"],
               f"window w {win.get('w')}")

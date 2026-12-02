@@ -38,7 +38,7 @@ call), `gen/`, `fetch/`, `runners/`. Data directories (`docker/`, `gdb/`,
 `systemd/`, `w16/`) stay where their users expect them.
 
 **A test says the rest in a `RUNNER = {...}` literal near its top**
-(`covers` always; `vm`, `needs`, `parallel`, `shared_vm`, `args`, `gate`,
+(`covers` always; `vm`, `local`, `needs`, `parallel`, `shared_vm`, `args`, `gate`,
 `manual` when they apply -- `tools/lib/runner_meta.py` has each key). It
 is read with `ast.literal_eval`, so a tool is in its runner from the
 moment it is saved, and `checks/check_runners.py` refuses a test outside
