@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 213 | 311 |
+| [The GUI](#the-gui) | 214 | 312 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **642** | **1030** |
+| **Total** | **643** | **1031** |
 <!-- END at-a-glance -->
 
 
@@ -748,15 +748,18 @@ The desktop is in ring 3 already. These are what it still lacks.
 *61 done -- [roadmap-done.md](roadmap-done.md#running-16-bit-windows-programs-w16)*
 
 ### Running DOS programs (the DOS layer)
-**Needs:** the maintainer's answers in `docs/design/dos-design.md`'s "Still to choose" -- the plan, routed 2026-12-01: our own layer on w16's CPU.
+**Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stage 0 is built: our own layer on w16's CPU, inside `w16`.
 
-- [ ] DOS stage 0: MZ and .COM loading, real mode in cpu16, the PSP -- a NASM hello.com prints through INT 21h
+- [ ] A DOS program runs flat out with no speed budget (DOSBox's cycles), so one that loops waiting holds a core until its window closes
 - [ ] DOS stage 1: text programs -- INT 21h console and memory, INT 10h/16h, the PIC, port 60h, B800 drawn in CP437
 - [ ] DOS stage 2: CGA, EGA and VGA graphics -- planar modes, mode 13h and mode X, the DAC
 - [ ] DOS stage 3: sound -- the speaker, a Sound Blaster with DMA, an OPL synthesizer
 - [ ] DOS stage 4: protected-mode games -- DPMI 0.9 complete, XMS, the JIT on DOS/4GW code; DOOM's DOS executable
 - [ ] DOS stage 5: DOS programs in Retro Launcher -- D2, the sidebar split by system, each program's own settings
+- [ ] `w16 --check` still calls a DOS program foreign, so the File Manager and Retro Launcher say "cannot run here"
 - [ ] DOS stage 6: the JIT for 16-bit real-mode code
+
+*1 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 
 ## Hardware

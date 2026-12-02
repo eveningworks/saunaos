@@ -14,6 +14,14 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   is not installed -- the v2.304 release reproduces the committed tables
   byte for byte
 
+- **`gen_vgafont.py`** -- bakes the IBM VGA's 8x16 text-mode font
+  (code page 437) into `userland/utils/w16/vgafont16.c`, for w16's DOS
+  screen, from `Bm437_IBM_VGA_8x16.FON` of VileR's Ultimate Oldschool PC
+  Font Pack v2.2 (CC BY-SA 4.0, `tools/CC-BY-SA-4.0.txt`). The pack is
+  not in the tree and never fetched by the build: run it by hand with the
+  .FON as its argument; the file's sha256 is checked, and the FONTDIR's
+  copy of the header (no glyphs) is passed over.
+
 - **`gen_kbs.py`** -- generates the `seed/sync/usr/share/kbs/<layout>`
   keyboard-layout data files, dead keys included, from Linux's own XKB
   data; `--all` for every layout in its `LAYOUTS` table, `--check` to

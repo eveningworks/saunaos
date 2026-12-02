@@ -831,6 +831,10 @@ them by title.
 - [x] ~~w16's fixed tables grown on demand: the message queue, GDI objects, timers~~ DONE 2026-10-28 -- and resources
 - [x] ~~w16: fractional scales (1.25x to 3x) with a choice of Sharp, Pixels or Smooth~~ DONE 2026-10-19
 
+### Running DOS programs (the DOS layer)
+
+- [x] DOS stage 0: MZ and .COM loading, real mode in cpu16, the PSP -- a NASM hello.com prints through INT 21h
+
 
 ## Hardware
 

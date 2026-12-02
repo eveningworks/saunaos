@@ -896,3 +896,49 @@ starts gets a thread blocked in `waitpid` that reports its exit (and is
 the child's only reaper; the broker used to leave zombies); and `w16`
 reads its end with `O_NONBLOCK`, which pipes now honour -- before
 2026-11-15 `fcntl` accepted the flag and a pipe read parked anyway.
+
+## DOS programs run inside w16, with DOS and the BIOS in the host behind BOP stubs
+
+Chosen by the maintainer 2026-12-02, the four open questions of
+`docs/design/dos-design.md` answered at once, each the recommended way.
+Real systems split here: NTVDM ran DOS and Windows programs in ONE
+virtual DOS machine, serviced INT 21h and the BIOS in 32-bit host code,
+and reached them through a reserved opcode (the BOP) planted in the
+guest's vector table; DOSBox carries its own DOS and shell in the host;
+dosemu2 boots a real DOS kernel (FreeDOS) in the guest.
+
+- **One binary.** `w16` learns MZ and `.COM` files (`mz.c`'s
+  `mz_is_dos()`: an MZ header naming no NE, PE or LE behind it, or a
+  `.COM` name) and runs them in a window of their own (`dosapp16.c`),
+  sharing the CPU, the arena, drives, the scaler, sound, preferences and
+  the sandbox. A sibling `/bin/dos16` would have needed w16 split into a
+  library first. `lin16_init_at()` gives a DOS run linear 0 at the
+  arena's base and keeps the first 1 MiB and the HMA out of the
+  allocator.
+- **DOS in the host, reached by BOP.** Every vector starts at its own
+  stub in F000h, `C4 C4 01 nn CF` (LES with a register operand, which no
+  386 runs, then IRET), so a program can read, replace and chain any
+  vector and the chain still ends in C; protected mode keeps C4 C4 the
+  #UD it was. A service returns its flags into the FLAGS word the INT
+  pushed (`bios16_ret_flag()`, DOSBox's CALLBACK_SCF) because the stub's
+  IRET restores those. Rejected: FreeDOS in the guest, which needs INT
+  13h disks and a boot path the design does not plan.
+- **Real mode as the 386 has it.** A segment load fills the register's
+  HIDDEN descriptor -- base `sel << 4`, limit FFFFh -- so the
+  interpreter's descriptor cache, fetch window and stack run unchanged;
+  a word at offset FFFFh faults rather than wraps, and A20 is on.
+- **Our own shell** for `.BAT` files and the DOS prompt (stage 1), as
+  DOSBox's, not FreeCOM (GPL, and a guest program needing most of INT
+  21h first). **Nuked-OPL3 vendored** for FM (stage 3): cycle-exact,
+  LGPL-2.1, what DOSBox Staging and ScummVM use; our own OPL would sound
+  subtly wrong with no chip to compare against.
+- **The window and the font**, from mockups: W2, the screen over a
+  status bar, the window staying when the program ends with Run again
+  and Close (Windows 3.1's PIF "Close window on exit" unticked; a program
+  that prints and exits would otherwise flash). F1, the IBM VGA's own
+  8x16 glyphs in 9-dot cells, the ninth repeated for C0h-DFh -- VileR's
+  conversion, CC BY-SA 4.0, baked into C by `tools/gen/gen_vgafont.py`
+  as JetBrains Mono's bitmaps are (LICENSE says so). Rejected: W1 (the
+  screen alone: nowhere to say how it ended), W3 (a toolbar over a
+  game), F2 (DejaVu Sans Mono, already shipped, whose box lines break
+  between cells).

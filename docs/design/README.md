@@ -4,17 +4,16 @@
 
 A staged plan per area: what exists (measured), what is missing, the order to build it in, and often the case against. Read the one for an area before changing it. Each doc's first line says how far it got; its stage headings say which stages.
 
-## Planned (3)
+## Planned (2)
 
 *designed, nothing built*
 
 | Document | About |
 |---|---|
-| [dos-design.md](dos-design.md) | DOS: running DOS programs and games on w16's CPU |
 | [netstack-design.md](netstack-design.md) | The network stack in ring 3 |
 | [w16-tasks-design.md](w16-tasks-design.md) | w16: several Windows programs in one w16 -- a shared VDM |
 
-## Partly built (20)
+## Partly built (21)
 
 *some stages built, more planned*
 
@@ -23,6 +22,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [aml-design.md](aml-design.md) | AML: a namespace this kernel can walk, staged |
 | [arch-portability.md](arch-portability.md) | Architecture portability |
 | [blocking-design.md](blocking-design.md) | Blocking inside the kernel, and the lock that needs it |
+| [dos-design.md](dos-design.md) | DOS: running DOS programs and games on w16's CPU |
 | [gui-test-sync-design.md](gui-test-sync-design.md) | GUI tests that wait for the right thing |
 | [gui-unittest-design.md](gui-unittest-design.md) | GUI unit tests: the toolkit and its apps tested in-process, KTEST-style |
 | [input-policy-design.md](input-policy-design.md) | Keyboard layouts and pointer acceleration: which side of the line |

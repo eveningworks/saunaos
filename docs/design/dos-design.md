@@ -1,14 +1,15 @@
 # DOS: running DOS programs and games on w16's CPU
 
-**Status: Planned**
+**Status: Partly built**
 
 A staged plan for DOS programs -- text-mode tools and the games of the
 VGA and Sound Blaster years -- on SaunaOS, launched from Retro Launcher
 beside the Windows 3.x programs. Asked for and **routed 2026-12-01: our
 own DOS layer on w16's emulated CPU**, NTVDM's shape, over the
-recommended port of DOSBox Staging (below, "The routes"). This document
-is the design to review; nothing here is built, and the questions in
-"Still to choose" are the maintainer's.
+recommended port of DOSBox Staging (below, "The routes"). The questions
+once in "Still to choose" were answered 2026-12-02 (below, "Chosen");
+**stage 0 is BUILT** (2026-12-02): `w16 HELLO.COM` runs a .COM or MZ
+program in a window of its own.
 
 ## The finding that shapes the plan
 
@@ -87,7 +88,7 @@ that already exists.
 ## How it fits together
 
 ```
-  Retro Launcher ── spawns ──> w16 (or a sibling binary, "Still to choose")
+  Retro Launcher ── spawns ──> w16 (one binary: mz.c's mz_is_dos() picks the DOS window)
                                 │
      ┌──────────────────────────┴──────────────────────────────┐
      │ cpu16 + jit16   + REAL MODE: a mode flag, seg<<4,       │
@@ -134,68 +135,81 @@ that already exists.
   host.
 - **Sound.** The speaker from PIT channel 2 gated by port 61h; the Sound
   Blaster's DSP fed by DMA into the same sink `wave16.c` uses; OPL2/OPL3
-  FM from an emulator ("Still to choose").
+  FM from Nuked-OPL3, vendored ("Chosen").
 - **Files and the sandbox.** Drives as w16's preferences give them; a
   program pledges before its first byte and unveils as w16 does.
 
-## Still to choose
+## Chosen
 
-Each is the maintainer's; a mockup canvas carries the launcher's.
+Answered by the maintainer 2026-12-02, each the recommended way; the
+reasons are `docs/decisions/gui-w16.md`, "DOS programs run inside w16,
+with DOS and the BIOS in the host behind BOP stubs".
 
-- **One binary or two**: `w16` learns MZ and `.COM` (NTVDM's one VDM),
-  or a sibling `/bin/dos16` sharing the CPU and devices as a library.
-- **DOS in the host or in the guest**: INT 21h in C (NTVDM, DOSBox), or
-  a FreeDOS kernel booted inside (dosemu2). The host is recommended --
-  it is what `file16.c` already is.
-- **The shell for `.BAT` files**: a small one of our own (DOSBox's), or
-  FreeDOS's FreeCOM (GPL).
-- **The FM synthesizer**: Nuked-OPL3 vendored (LGPL-2.1, cycle-exact),
-  or our own OPL2/OPL3.
-- ~~**The launcher**~~ **Picked 2026-12-01: D2** ("DOS programs in
-  Retro Launcher" canvas) -- the sidebar split into WINDOWS 3.X and
+- **One binary**: `w16` learns MZ and `.COM` (NTVDM's one VDM); the DOS
+  code lives in files of its own (`mz.c`, `dos16.c`, `bios16.c`,
+  `vga16.c`, `dosapp16.c`), not a sibling `/bin/dos16`.
+- **DOS in the host**: INT 21h in C, reached by BOP stubs in the vector
+  table, not a FreeDOS kernel in the guest.
+- **The shell**: a small one of our own (DOSBox's), not FreeCOM.
+- **The FM synthesizer**: Nuked-OPL3 vendored (LGPL-2.1).
+- **The launcher**: D2 (picked 2026-12-01) from the "DOS programs in
+  Retro Launcher" canvas -- the sidebar split into WINDOWS 3.X and
   MS-DOS sections, each with its own "All" and folders, the grid showing
   one system's programs, a DOS program's panel carrying its settings
   (speed, sound card, memory, scale, screen effect, drive C:) and "Open
   DOS prompt here". A `.BAS` file is an entry run through QBasic. Not
   picked: D1, one list with both kinds mixed; D3, a game folder as one
   entry with its start program and setup (Boxer's shape).
+- **The window**: W2 from the "DOS text window in w16" canvas -- the
+  screen over a status bar ("Running" / "Ended, exit code N" / "Stopped:
+  why, at CS:IP"), Run again and Close once the program has ended. Not
+  picked: W1, the screen alone; W3, a toolbar above it.
+- **The text font**: F1, the IBM VGA's 8x16 glyphs in 9-dot cells
+  (VileR's conversion, CC BY-SA 4.0, `userland/utils/w16/vgafont16.c`
+  from `tools/gen/gen_vgafont.py`). Not picked: F2, DejaVu Sans Mono.
 
-## Stages
+## Stage 0 as built (2026-12-02)
 
-0. **The format and real mode.** An MZ parser with its relocations and a
-   `.COM` loader (fuzzed, as `ne.c` is); `w16 --info` for both; real mode
-   in `cpu16` with host checks for its addressing, wrap and the IVT; the
-   PSP; a NASM-built `hello.com` and `hello.exe` printing through INT 21h
-   into a text window.
-1. **Text programs.** INT 21h's console, memory (48h/49h/4Ah), EXEC and
-   IOCTL; INT 10h's text modes and teletype; INT 16h; the PIC with IRQ0
-   and IRQ1, port 60h; `B800` drawn with a CP437 font. Targets: MS-DOS
-   6.22's EDIT, QBASIC and MSD.
-2. **Graphics.** CGA, EGA and VGA planar modes, mode 13h and unchained
-   mode X, the DAC, retrace from the timing. Targets: QBasic's GORILLA
-   and NIBBLES, a mode 13h sample.
-3. **Sound.** Speaker, Sound Blaster (DSP, DMA, IRQ), OPL. Targets: a
-   NASM sample per device, then the games below.
-4. **Protected-mode games.** DPMI 0.9 complete -- DOS memory,
-   vectors, real-mode calls and the mode switch -- XMS, and the JIT on
-   DOS/4GW's flat code. Target: DOOM's shareware DOS executable.
-5. **The launcher.** DOS entries in Retro Launcher with their settings
-   (speed, sound card, memory, display), last run and run card, from
-   the mockups.
-6. **Speed.** The JIT grown to 16-bit real-mode code, for the 286 and
-   386 games that never left it.
-
-## Testing
-
-- **Host checks**: `cpu16`'s real mode against expected results; the MZ
-  parser fuzzed.
-- **A NASM sample per stage**, run by a ring-3 test with pixel and
-  sound checks, so the corpus needs no foreign toolchain -- w16's
-  `samples/` shape.
-- **The reference machine**: MS-DOS 6.22 in QEMU, the base of w16's
-  Windows 3.11 reference VM, compared side by side as w16's standing
-  rule requires. MS-DOS's own programs are the maintainer's, local only;
-  anything shipped for tests is NASM-built or freely licensed (FreeDOS).
+- **Real mode in `cpu16`** (`cpu16_set_real()`): a segment load fills
+  the register's hidden descriptor (base `sel << 4`, limit FFFFh), so
+  `mem()`, the fetch window and the stack run unchanged; INT n pushes
+  FLAGS, CS, IP and clears IF and TF, from the vector at 0000:n*4; a
+  word at offset FFFFh faults; A20 is on (FFFF:0010 is the HMA);
+  `cpu16_run_for()` runs a slice that ends without a fault. The JIT is
+  not used for DOS.
+- **Memory**: the IVT, the BDA at 0040h, the first MCB at 0100h, 640
+  KiB to A000h, B800h's text page, the BIOS segment's stubs at F000h:
+  `C4 C4 01 nn CF` per vector (BOP INT nn, IRET) and the CP/M entry
+  that a PSP's `CALL F01D:FEF0` reaches through INT 30h's far jump.
+- **The loader** (`mz.c`, `dos16.c`): a .COM (at most FEFEh bytes, so
+  the stack's first word is its own) takes the largest block, an
+  MZ file its load module plus minalloc to maxalloc; the environment
+  (PATH, COMSPEC and the program's full name), a DOS 5 PSP, the
+  relocations applied with every site bounded to the program's block,
+  and DOS 5's starting registers.
+- **INT 21h**: 00h, 02h, 06h (output; input answers "no key"), 09h,
+  19h, 25h, 30h (5.00), 33h, 35h, 40h (handles 0-2 are the console, 3
+  and 4 -- AUX and PRN -- take the bytes and drop them, any other is
+  error 6: no file can be open yet), 48h, 49h, 4Ah over the MCB chain
+  (a chain the program overwrote fails with error 7), 4Ch, 4Dh, 50h,
+  51h, 62h. **The BIOS**: INT 10h 00h (modes 2 and 3), 02h, 03h, 0Eh,
+  0Fh; 11h; 12h; the hardware vectors, 1Ch, 28h, 2Fh and 33h just
+  return. A divide error is INT 0 with IP at the DIV, so a runtime that
+  hooked it reports it; unhooked, it stops the program. SMSW reads PE
+  clear. Anything else STOPS the program, naming the call and the
+  program's own INT (`not implemented at 0F00:0102`).
+- **The screen**: `vga16.c` draws B800h's 80x25 cells at 720x400 from
+  the VGA font, the ninth dot repeated for C0h-DFh, blinking attributes
+  and the cursor at the VGA's 70 Hz rate; the window shows it through
+  w16's scaler. No keyboard yet, no speed budget: a program runs flat
+  out until it ends (roadmap).
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` (real mode's cases,
+  the samples run headless with the screen read back as text, the
+  screen's pixels against the font, a fuzz of the parser, loader and
+  interpreter under ASan) and `tools/tests/gui/dos16_window_test.py`
+  (the window's screen dot for dot, Run again, Close). Samples:
+  `userland/utils/w16/samples/dos/hello.asm` and `helloexe.asm`, assembled
+  into `/usr/share/w16/dos`.
 
 ## Not planned
 

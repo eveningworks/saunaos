@@ -2735,6 +2735,14 @@ runs first**: a `doom1.wad` with one
   PNG its own colour, with the page beside them white -- decoded in a
   thread, as both are over `image_uimg.c`'s in-place threshold. Shown
   red by never asking for the redraw when the decode finishes.
+- **`dos16_window_test.py`** -- a DOS program's window in w16
+  (`docs/design/dos-design.md`, stage 0): `hello.com` and
+  `helloexe.exe one two` at scale 1, the window's 720x400 screen equal
+  DOT FOR DOT to the rows rendered here from `vgafont16.c` (pointer
+  parked off it); the end shows Run again and Close; Run again runs it
+  afresh (its `(run 2)` log line) and ends with the same screen; Close
+  shuts the window. Shown red by a w16 that draws each cell's neighbouring
+  glyph (the three screen checks).
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;

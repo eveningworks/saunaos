@@ -166,6 +166,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `devmgr_test.py` -- The Device Manager: its tree is drawn, its views switch, and Disable works
 - `dialog_test.py` -- verify the confirm dialog's Yes/No buttons
 - `doom_data_test.py` -- DOOM's game data and key sheet: the downloader, the launcher, F1
+- `dos16_window_test.py` -- A DOS program in w16's window (docs/design/dos-design.md, stage 0), checked by pixel
 - `drag_image_test.py` -- The compositor's drag image: one image wherever the pointer is, saying
 - `editmenu_test.py` -- Clipboard keys and the shared right-click edit menu, in a text field
 - `emoji_picker_test.py` -- The emoji picker (Super+period) types an emoji into the focused window, and Character Map lists them in colour
@@ -453,6 +454,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `cxx_headers_hostcheck.py` -- Every header the SDK ships outside libc -- the toolkit's base/ net/
 - `des_hostcheck.py` -- Check userland/libs/base/udes.c against OpenSSL's DES, on the HOST
 - `divti3_hostcheck.py` -- Check tolibc's 128-bit division helpers against Python bignums, on the HOST
+- `dos16_hostcheck.py` -- Check w16's DOS machine headless: real mode, the MZ loader, DOS's calls and the text screen
 - `ec_hostcheck.py` -- The embedded controller's byte protocol against a simulated EC, on the host
 - `emoji_hostcheck.py` -- Colour emoji (COLR v0 over CPAL) against FreeType's, and the emoji table, on the HOST
 - `exfat_hostcheck.py` -- SaunaOS's exFAT, judged by the host: fsck.exfat and an independent reader
@@ -676,6 +678,7 @@ Full entries: [`docs/tools/gen.md`](tools/gen.md).
 - `gen_toolkit_index.py` -- Generate docs/reference/toolkit.md: every ring-3 toolkit header, one line each
 - `gen_tools_index.py` -- Regenerate docs/tools.md's folder index: every tool, by folder, in one line each
 - `gen_unicode_names.py` -- the Unicode NAMES and BLOCKS of every
+- `gen_vgafont.py` -- Bake the VGA's text-mode font into userland/utils/w16/vgafont16.c
 - `gen_video.py` -- the video files that ship with SaunaOS, and the
 - `gen_w16_calls.py` -- the pages that say what each Windows call w16
 - `gen_w16_ordinals.py` -- the Win16 API's ordinals and names, for w16
