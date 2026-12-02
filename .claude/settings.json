@@ -42,7 +42,14 @@
       "Bash(xxd *)",
       "Bash(ffprobe *)",
       "Bash(shellcheck *)",
-      "Bash(trail *)"
+      "Bash(trail *)",
+      "Bash(tools/dev/wait_for.sh *)",
+      "Bash(tools/t which *)",
+      "Bash(tools/t docs *)",
+      "Bash(tools/t lastfail *)",
+      "Bash(tools/t list *)",
+      "Bash(tools/t list)",
+      "mcp__claude-artifacts__read_file"
     ]
   }
 }
