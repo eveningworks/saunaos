@@ -160,6 +160,12 @@ static int bop(struct cpu16 *c, uint8_t n) {
         c->ip = (uint16_t)(c->ip + 1);
         return command16_bop(d, *v);
     }
+    if (n == DOS16_BOP_MOUSE) {
+        const uint8_t *v = cpu16_ptr(c, c->sreg[S_CS], (uint16_t)c->ip, 1, 0);
+        if (!v) return -1;
+        c->ip = (uint16_t)(c->ip + 1);
+        return mouse16_bop(d, *v);
+    }
     cpu16_set_fault(c, FAULT_INT, n == DOS16_BOP_CPM ? "the CP/M call (CALL 5) is not implemented"
                                                        : "an unknown host call");
     return -1;
@@ -185,6 +191,7 @@ int dos16_init(struct dos16 *d) {
     c->bop = bop;
     cpu16_set_real(c, 1);
     pc16_init(d);
+    mouse16_init(d);
     bios16_init(d);
     dos_data_init(d);
     // INT 30h's slot holds a far jump to the CP/M entry, which a PSP's CALL F01D:FEF0 reaches through
@@ -435,6 +442,7 @@ void dos16_exit(struct dos16 *d, int code) {
 
 void dos16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     vga16_snapshot(d, s);            // the picture and the cursor, as the card scans them out
+    mouse16_snapshot(d, s);          // the mouse's cursor over it, as the driver would have drawn it
     // The program's name from its MCB; none for a shell -- ours by its state, or by its name before its
     // first instruction has made that.
     memset(s->prog, 0, sizeof s->prog);
@@ -1270,6 +1278,7 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     if (how != DOS16_END_RESIDENT) {
         close_handles(d);
         fcb16_ended(d, psp);
+        mouse16_ended(d, psp, parent);
         free_owned(d, psp);
     }
     d->psp = parent;

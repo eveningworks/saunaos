@@ -2736,7 +2736,7 @@ runs first**: a `doom1.wad` with one
   thread, as both are over `image_uimg.c`'s in-place threshold. Shown
   red by never asking for the redraw when the decode finishes.
 - **`dos16_window_test.py`** -- a DOS program's window in w16
-  (`docs/design/dos-design.md`, stages 0, 1, 1b and 2): `hello.com` and
+  (`docs/design/dos-design.md`, stages 0, 1, 1b and 2, the mouse): `hello.com` and
   `helloexe.exe one two` at scale 1, the window's 720x400 screen equal
   DOT FOR DOT to the rows rendered here from `vgafont16.c` (pointer
   parked off it); the end shows Run again and Close; Run again runs it
@@ -2754,10 +2754,17 @@ runs first**: a `doom1.wad` with one
   4:3 picture, its palette swatches the VGA's default colours at their
   4:3 places; a key, and mode 12h's 16 bars (write mode 2) are the EGA
   colours edge for edge; a key, and the window is 720x400 again with
-  "VGA demo done." dot for dot. Shown red by a w16 that draws each
-  cell's neighbouring glyph (the three screen checks), by one whose
-  window drops its keys (the two typing checks), and by one whose
-  graphics picture is 640x400 (the 4:3 check).
+  "VGA demo done." dot for dot. Then the mouse, with `mousedemo.com`:
+  the real pointer parked over cell (40,12) makes its top row say so dot
+  for dot, the compositor's pointer shape is none and the pixels where
+  its arrow would fall are the black screen while the driver's cell is
+  inverted, a QEMU click is counted, Ctrl+F10's lock turns QEMU's
+  relative motion into a higher column while the real pointer stays put,
+  and letting go puts the pointer on the DOS mouse's cell. Shown red by
+  a w16 that draws each cell's neighbouring glyph (the three screen
+  checks), by one whose window drops its keys (the two typing checks),
+  by one whose graphics picture is 640x400 (the 4:3 check), and by one
+  that never hides the pointer over the picture (the pointer check).
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;

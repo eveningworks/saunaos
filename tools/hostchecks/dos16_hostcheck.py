@@ -51,8 +51,14 @@ What it asserts:
   - MS-DOS 6.22's OWN TOOLS, when ~/CodingProjects/saunaos-other's reference VM
     is here (local only; skipped with a line otherwise): TREE /F /A draws the
     folder, DEBUG loads, edits and writes a file, EXPAND turns CALC.EX_ into the
-    reference's CALC.EXE byte for byte, and QBasic's File Open lists and opens a
-    .BAS file
+    reference's CALC.EXE byte for byte, QBasic's File Open lists and opens a
+    .BAS file, and EDIT's File menu opens on a mouse click (and not without one)
+  - the MOUSE (mouse16.c, pc16.c's slave PIC): tools/w16/dos/mousetest.asm on a
+    timeline of host input -- an INT 33h handler on IRQ 12 hearing a click where
+    it was, 03h/05h/0Bh agreeing, the PS/2 BIOS's packets with their sign and
+    button bits, the picture spanning a narrowed range, 04h clamped -- and the
+    cursor drawn into the snapshot: its text cell inverted, the arrow's pixels in
+    mode 13h through its screen and cursor masks
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -93,13 +99,14 @@ W311 = os.path.expanduser(os.environ.get("SAUNAOS_W311", "~/CodingProjects/sauna
 REF_IMG = os.path.join(os.path.dirname(W311), "win311-vm", "win311.img")
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
-           "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c"]
+           "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
-           "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm"]
+           "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
+           "tools/w16/dos/mousetest.asm"]
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
@@ -148,8 +155,8 @@ CONTROLS = [
     ("a read never loads the latches", "vgacard16.c", "    for (int p = 0; p < 4; p++) v->latch[p] = v->planes[p][off];\n",
      "    (void)off;\n", "gfx2"),
     ("mode X ignores the start address", "vgacard16.c",
-     "            unsigned line = y >= lc_row ? (y - lc_row) * off : (k == K_256 ? start * 4 : start) + y * off;",
-     "            unsigned line = y >= lc_row ? (y - lc_row) * off : (k == K_256 ? start * 4 : 0) + y * off;", "gfxX"),
+     "(sc->k == K_256 ? sc->start * 4 : sc->start) + y * sc->off;",
+     "(sc->k == K_256 ? sc->start * 4 : 0) + y * sc->off;", "gfxX"),
     ("CGA's odd lines read from the even half", "vgacard16.c", "return TEXT + (y & 1) * 0x2000u + (y >> 1) * 80u + x_byte;",
      "return TEXT + (y >> 1) * 80u + x_byte;", "gfx4"),
     ("a part record keeps the DTA's old bytes", "fcb16.c", "    memset(p + got, 0, *done * rs - (uint32_t)got);\n",
@@ -162,7 +169,22 @@ CONTROLS = [
      "(void)upper;", "fcbtest"),
     ("a 40-column mode reads 80 a row", "dos16.c", "col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * s->cols + col) * 2];",
      "col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * 80 + col) * 2];", "gfxT"),
+    ("IRQ 12 never reaches the slave PIC", "pc16.c", "    else d->pic.s.irr |= (uint8_t)(1u << (irq - 8));",
+     "    else (void)irq;", "mouse"),
+    ("the picture spans the virtual screen, not the range", "mouse16.c",
+     "    int nx = m->minx + (int)((long)x * (m->maxx - m->minx + 1) / w);", "    int nx = (int)((long)x * 640 / w);",
+     "mouse"),
+    ("a PS/2 packet's y counts down", "mouse16.c", "    if (mdx || mdy) ps2_queue(d, mdx, -mdy);",
+     "    if (mdx || mdy) ps2_queue(d, mdx, mdy);", "mouse"),
+    ("the text cursor is never drawn", "mouse16.c", "        w = (uint16_t)((w & sm) ^ cm);", "        (void)sm; (void)cm;",
+     "mouse"),
+    ("the arrow ignores its screen mask", "mouse16.c", "            col = (keep ? col : 0) ^ (flip ? all : 0);",
+     "            col = col ^ (flip ? all : 0);", "mouseG"),
 ]
+
+# The mouse's timeline (tools/w16/dos/mousetest.asm says what each is for).
+MOUSE_SCRIPT = ("100 at 540 300 720 400;130 btn 1;160 btn 0;300 move 10 -5;330 btn 2;360 move -4 3;390 btn 0;"
+                "450 at 360 200 720 400")
 
 # name: (end, the screen's rows, the cursor, extra arguments)
 EXPECT = {
@@ -433,6 +455,35 @@ def gfx_checks(exe, path):
     return fails
 
 
+def mouse_checks(exe, path):
+    """mousetest.com's own checks, the text cursor's cell, and the arrow's pixels in mode 13h."""
+    fails = []
+    out = subprocess.run([exe, "run", path, "--mouse", MOUSE_SCRIPT, "--cell", "6,25;6,24", "--ms", "3000"],
+                         capture_output=True, text=True, errors="replace")
+    lines = out.stdout.splitlines()
+    # (200,48) is row 6, column 25: grey on black under the mask becomes black on grey; 24 untouched
+    want = ["ended 0", "cell 6 25 20 70", "cell 6 24 20 07", "row 0 MOUSE OK"]
+    if out.returncode or [ln for ln in lines if not ln.startswith(("ms ", "cursor "))] != want:
+        fails.append(("mouse", "mouse: ran as " + " / ".join(lines + out.stderr.splitlines()[-3:]) +
+                      ", not " + " / ".join(want)))
+    else:
+        print("  ok  mouse: the handler, 03h/05h/0Bh, PS/2 packets, the ranges, and the cursor's cell inverted")
+    # The arrow's tip at (100,50) over colour 1: its first row cleared, its second white past the edge,
+    # a pixel the masks keep, and one outside it.
+    want = {(100, 50): "000000", (101, 51): "ffffff", (100, 51): "000000", (102, 50): "0000aa", (99, 50): "0000aa"}
+    out = subprocess.run([exe, "run", path, "G", "--probe", ";".join(f"{x},{y}" for x, y in want)],
+                         capture_output=True, text=True, errors="replace")
+    got = {(int(m.group(1)), int(m.group(2))): m.group(3)
+           for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in out.stdout.splitlines()) if m}
+    bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in want.items() if got.get((x, y)) != c]
+    if out.returncode or "ended 0" not in out.stdout or bad:
+        first = out.stdout.splitlines()[0] if out.stdout else "no output"
+        fails.append(("mouseG", f"mouseG: {first}; " + "; ".join(bad)))
+    else:
+        print(f"  ok  mouseG: the arrow in mode 13h, {len(want)} pixels through its masks")
+    return fails
+
+
 def read_ppms(path):
     data = open(path, "rb").read()
     frames, at = [], 0
@@ -489,7 +540,7 @@ def screen(exe, path, keys, ms, at=None):
 
 
 def msdos_tools(exe, tmp, fail):
-    """MS-DOS 6.22's TREE, DEBUG, EXPAND and QBasic from the reference VM, when it is here."""
+    """MS-DOS 6.22's TREE, DEBUG, EXPAND, QBasic and EDIT from the reference VM, when it is here."""
     calc_ex_, calc = os.path.join(W311, "en", "install", "CALC.EX_"), os.path.join(W311, "en", "expanded", "CALC.EXE")
     missing = [p for p in (REF_IMG, calc_ex_, calc) if not os.path.exists(p)] or \
         ([] if shutil.which("mcopy") else ["mtools' mcopy"])
@@ -538,6 +589,18 @@ def msdos_tools(exe, tmp, fail):
         fail("msdos", "QBasic's File Open did not list and open PROG.BAS:\n  " + "\n  ".join(rows[:12]))
     else:
         print("  ok  QBasic's File Open lists PROG.BAS and opens it (29h, finds in capitals)")
+
+    # EDIT is QBasic's editor: a click on its File menu (column 2 of the top row) must open it, and the
+    # same run with the pointer there but no click must not.
+    def edit(script):
+        out = subprocess.run([exe, "run", qb, "/EDITOR prog.bas", "--mouse", script, "--ms", "5000"],
+                             capture_output=True, text=True, errors="replace").stdout
+        return any("Open..." in ln for ln in out.splitlines())
+    clicked, still = edit("3000 at 22 8 720 400;3100 btn 1;3200 btn 0"), edit("3000 at 22 8 720 400")
+    if not clicked or still:
+        fail("msdos", f"EDIT's File menu: opened by a click {clicked}, opened with no click {still}")
+    else:
+        print("  ok  EDIT's File menu opens on a mouse click, and not without one (INT 33h)")
 
 
 def check(exe, files, tmp, msdos=True):
@@ -607,6 +670,8 @@ def check(exe, files, tmp, msdos=True):
     else:
         print("  ok  div: an unhooked divide error goes through INT 0 and stops the program at its DIV")
 
+    for key, msg in mouse_checks(exe, files["mousetest"]):
+        fail(key, msg)
     pf = pixel_checks(exe, tmp)
     for f in pf:
         fail("pixels", f)

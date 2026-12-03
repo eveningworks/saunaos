@@ -619,6 +619,10 @@ void uapp_set_pointer(struct uapp *a, int x, int y) {
     if (a && a->running) wmchan_send(WIN_REQ_SET_POINTER, a->window, x, y, 0, 0);
 }
 
+void uapp_lock_pointer(struct uapp *a, int on) {
+    if (a && a->running) wmchan_send(WIN_REQ_POINTER_LOCK, a->window, on ? 1 : 0, 0, 0, 0);
+}
+
 void uapp_set_maximized(struct uapp *a, int on) {
     if (a && a->running)
         wmchan_send(WIN_REQ_WINDOW_STATE, a->window, on ? WIN_STATE_MAXIMIZE : WIN_STATE_RESTORE, 0, 0, 0);
@@ -1245,6 +1249,10 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
                 a->top.dirty = 1;
             }
         }
+        break;
+
+    case WIN_EV_MOUSE_REL:
+        if (d->on_rel_motion) d->on_rel_motion(a, ev->a, ev->b);
         break;
 
     case WIN_EV_WHEEL:

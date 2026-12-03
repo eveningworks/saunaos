@@ -1,0 +1,616 @@
+// mouse16.c -- the mouse driver a DOS program finds (dos16.h): MS MOUSE.COM's
+// INT 33h and the PS/2 BIOS's INT 15h C2h, in the host as DOSBox's is.
+//
+// Positions are the driver's VIRTUAL screen's, as MOUSE.COM reports them: 640
+// across in every mode (a 320-pixel mode's x is doubled, a text cell 8 wide,
+// 16 in 40 columns), as many down as the mode has lines (a text row is 8).
+// The window gives the pointer as a place in its picture -- the desktop's
+// pointer IS the mouse there -- or as motion while it holds a pointer lock;
+// mickeys are made from either, so a program counting mickeys (0Bh, a
+// handler's SI/DI, the PS/2 packets) sees motion both ways.
+//
+// A program's handlers run from IRQ 12's guest stub (bios16_init()): the stub
+// asks mouse16_bop() whether to call INT 33h's handler and with what, then
+// the PS/2 BIOS's. THE CURSOR IS NEVER WRITTEN INTO VIDEO MEMORY: the driver
+// keeps its state and mouse16_snapshot() draws it into the picture the window
+// shows, so a program reading the screen back never finds it there.
+#include "dos16.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define BDA(o) (DOS16_BDA_SEG * 16u + (o))
+
+// What happened since a handler last ran: 0Ch's condition bits.
+enum { EV_MOVE = 1, EV_LDOWN = 2, EV_LUP = 4, EV_RDOWN = 8, EV_RUP = 16, EV_MDOWN = 32, EV_MUP = 64 };
+
+// MOUSE.COM's arrow: the screen mask, then the cursor mask, hot spot at its tip.
+static const uint16_t g_arrow[32] = {
+    0x3FFF, 0x1FFF, 0x0FFF, 0x07FF, 0x03FF, 0x01FF, 0x00FF, 0x007F,
+    0x003F, 0x001F, 0x01FF, 0x10FF, 0x30FF, 0xF87F, 0xF87F, 0xFC7F,
+    0x0000, 0x4000, 0x6000, 0x7000, 0x7800, 0x7C00, 0x7E00, 0x7F00,
+    0x7F80, 0x7C00, 0x6C00, 0x4600, 0x0600, 0x0300, 0x0300, 0x0000,
+};
+
+static uint16_t rd16(const struct dos16 *d, uint32_t a) { return (uint16_t)(d->mem[a] | d->mem[a + 1] << 8); }
+static void wr16(struct dos16 *d, uint32_t a, uint16_t v) {
+    d->mem[a] = (uint8_t)v;
+    d->mem[a + 1] = (uint8_t)(v >> 8);
+}
+static uint32_t at(uint16_t seg, uint16_t off) { return (uint32_t)seg * 16u + off; }
+
+// The current mode as the driver sees it: its virtual screen, and the shifts from a position to a
+// pixel (graphics) or a cell (text).
+struct vscreen {
+    int text;
+    int w, h;
+    unsigned xshift, yshift;
+};
+
+static void vscreen_of(const struct dos16 *d, struct vscreen *v) {
+    uint8_t mode = d->mem[BDA(0x49)];
+    v->text = !vga16_graphics(d);
+    v->w = 640;
+    if (v->text) {
+        v->h = DOS16_ROWS * 8;
+        v->xshift = d->mem[BDA(0x4A)] == 40 ? 4 : 3;
+        v->yshift = 3;
+        return;
+    }
+    v->xshift = mode == 4 || mode == 5 || mode == 0x0D || mode == 0x13;
+    v->yshift = 0;
+    v->h = mode == 0x0F || mode == 0x10 ? 350 : mode == 0x11 || mode == 0x12 ? 480 : 200;
+}
+
+// A position as programs are given it: a cell's or a doubled pixel's first (DOSBox's granularity).
+static int16_t gran_x(const struct dos16 *d, int16_t x) {
+    struct vscreen v;
+    vscreen_of(d, &v);
+    return (int16_t)(x & ~((1 << v.xshift) - 1));
+}
+static int16_t gran_y(const struct dos16 *d, int16_t y) {
+    struct vscreen v;
+    vscreen_of(d, &v);
+    return (int16_t)(y & ~((1 << v.yshift) - 1));
+}
+
+static int16_t clamp(int v, int lo, int hi) { return (int16_t)(v < lo ? lo : v > hi ? hi : v); }
+
+// The ranges the whole screen, the mouse kept inside them.
+static void full_ranges(struct dos16 *d) {
+    struct dos16_mouse *m = &d->mouse;
+    struct vscreen v;
+    vscreen_of(d, &v);
+    m->minx = 0;
+    m->maxx = (int16_t)(v.w - 1);
+    m->miny = 0;
+    m->maxy = (int16_t)(v.h - 1);
+    m->x = clamp(m->x, m->minx, m->maxx);
+    m->y = clamp(m->y, m->miny, m->maxy);
+}
+
+// 00h and 21h: the driver as it starts, in the mode on screen, the buttons as they are held.
+static void reset(struct dos16 *d) {
+    struct dos16_mouse *m = &d->mouse;
+    uint8_t held = m->buttons, q_on = m->ps2_on;
+    uint16_t ps2_off = m->ps2_off, ps2_seg = m->ps2_seg, warps = m->warps;
+    memset(m, 0, offsetof(struct dos16_mouse, ps2_on));
+    m->buttons = held;
+    m->ps2_on = q_on;
+    m->ps2_off = ps2_off;
+    m->ps2_seg = ps2_seg;
+    m->warps = warps;
+    m->used = 1;
+    m->owner = d->psp;
+    m->show = -1;
+    m->ratio_x = 8;
+    m->ratio_y = 16;
+    m->sens_x = m->sens_y = m->dspeed = 50;
+    m->scr_mask = 0x77FF;
+    m->cur_mask = 0x7700;
+    memcpy(m->gmask, g_arrow, sizeof g_arrow);
+    full_ranges(d);
+    m->x = (int16_t)((m->maxx + 1) / 2);
+    m->y = (int16_t)((m->maxy + 1) / 2);
+}
+
+void mouse16_init(struct dos16 *d) {
+    memset(&d->mouse, 0, sizeof d->mouse);
+    reset(d);
+    d->mouse.used = 0;
+    d->mouse.owner = 0;
+    d->mouse.ps2_rate = 100;
+    d->mouse.ps2_res = 2;
+}
+
+void mouse16_mode(struct dos16 *d) {
+    full_ranges(d);
+    d->mouse.excl_on = 0;
+}
+
+void mouse16_ended(struct dos16 *d, uint16_t psp, uint16_t parent) {
+    struct dos16_mouse *m = &d->mouse;
+    if (!psp || m->owner != psp) return;
+    // Its handlers point into memory DOS has just freed: MOUSE.COM would call them. Back at the
+    // prompt its cursor goes too; back in a parent that uses the mouse, the parent keeps it.
+    m->mask = m->h_off = m->h_seg = 0;
+    memset(m->alt, 0, sizeof m->alt);
+    m->ps2_on = 0;
+    m->ps2_off = m->ps2_seg = 0;
+    m->qn = 0;
+    m->events = 0;
+    if (command16_is_shell(d, parent)) {
+        m->show = -1;
+        m->used = 0;
+        m->owner = 0;
+    } else {
+        m->owner = parent;
+    }
+}
+
+// --- input from the window ----------------------------------------------------
+
+// IRQ 12 raised when a handler has something to hear.
+static void kick(struct dos16 *d) {
+    struct dos16_mouse *m = &d->mouse;
+    int want = m->qn && m->ps2_on && (m->ps2_off || m->ps2_seg);
+    if (!m->disabled && m->events) {
+        want |= (m->h_off || m->h_seg) && (m->events & m->mask);
+        for (int i = 0; i < 3; i++) want |= (m->alt[i].off || m->alt[i].seg) && (m->events & m->alt[i].mask & 0x1F);
+    }
+    if (want) pc16_irq(d, 12);
+}
+
+// PS/2 packets for this much motion (y up, as the device counts it), each axis at most 255 a packet.
+static void ps2_queue(struct dos16 *d, int dx, int dy) {
+    struct dos16_mouse *m = &d->mouse;
+    if (!m->ps2_on) return;
+    do {
+        int px = dx > 255 ? 255 : dx < -255 ? -255 : dx, py = dy > 255 ? 255 : dy < -255 ? -255 : dy;
+        dx -= px;
+        dy -= py;
+        if (m->qn == MOUSE16_PS2Q) return;           // the program is not reading them: the oldest stay
+        unsigned i = (m->qhead + m->qn++) % MOUSE16_PS2Q;
+        m->q[i].st = (uint8_t)(0x08 | (m->buttons & 1) | (m->buttons & 2) | (m->buttons & 4) |
+                               (px < 0 ? 0x10 : 0) | (py < 0 ? 0x20 : 0));
+        m->q[i].x = (uint8_t)px;
+        m->q[i].y = (uint8_t)py;
+    } while (dx || dy);
+}
+
+// The mouse at (nx, ny) after `mdx`, `mdy` mickeys.
+static void moved(struct dos16 *d, int nx, int ny, int mdx, int mdy) {
+    struct dos16_mouse *m = &d->mouse;
+    m->mick_x = (int16_t)(m->mick_x + mdx);
+    m->mick_y = (int16_t)(m->mick_y + mdy);
+    m->raw_x = (int16_t)(m->raw_x + mdx);
+    m->raw_y = (int16_t)(m->raw_y + mdy);
+    if (nx != m->x || ny != m->y || mdx || mdy) m->events |= EV_MOVE;
+    m->x = (int16_t)nx;
+    m->y = (int16_t)ny;
+    if (mdx || mdy) ps2_queue(d, mdx, -mdy);
+    kick(d);
+}
+
+void mouse16_at(struct dos16 *d, int x, int y, int w, int h) {
+    struct dos16_mouse *m = &d->mouse;
+    if (w <= 0 || h <= 0) return;
+    x = clamp(x, 0, w - 1);
+    y = clamp(y, 0, h - 1);
+    // The whole picture spans the program's ranges, as DOSBox maps an unlocked pointer: a range the
+    // program narrowed (a game's 0-319) is still reached from edge to edge.
+    int nx = m->minx + (int)((long)x * (m->maxx - m->minx + 1) / w);
+    int ny = m->miny + (int)((long)y * (m->maxy - m->miny + 1) / h);
+    moved(d, nx, ny, (nx - m->x) * m->ratio_x / 8, (ny - m->y) * m->ratio_y / 8);
+}
+
+void mouse16_move(struct dos16 *d, int dx, int dy) {
+    struct dos16_mouse *m = &d->mouse;
+    int mdx = dx * m->sens_x / 50, mdy = dy * m->sens_y / 50;
+    int fx = m->fx + mdx * 8, fy = m->fy + mdy * 8;
+    int sx = fx / (m->ratio_x ? m->ratio_x : 8), sy = fy / (m->ratio_y ? m->ratio_y : 16);
+    m->fx = (int16_t)(fx - sx * (m->ratio_x ? m->ratio_x : 8));
+    m->fy = (int16_t)(fy - sy * (m->ratio_y ? m->ratio_y : 16));
+    moved(d, clamp(m->x + sx, m->minx, m->maxx), clamp(m->y + sy, m->miny, m->maxy), mdx, mdy);
+}
+
+void mouse16_buttons(struct dos16 *d, unsigned held) {
+    struct dos16_mouse *m = &d->mouse;
+    held &= 7;
+    unsigned changed = held ^ m->buttons;
+    if (!changed) return;
+    m->buttons = (uint8_t)held;
+    for (int i = 0; i < 3; i++) {
+        if (!(changed & (1u << i))) continue;
+        if (held & (1u << i)) {
+            m->presses[i]++;
+            m->press_x[i] = m->x;
+            m->press_y[i] = m->y;
+            m->events |= (uint16_t)(EV_LDOWN << (2 * i));
+        } else {
+            m->releases[i]++;
+            m->rel_x[i] = m->x;
+            m->rel_y[i] = m->y;
+            m->events |= (uint16_t)(EV_LUP << (2 * i));
+        }
+    }
+    ps2_queue(d, 0, 0);
+    kick(d);
+}
+
+// --- IRQ 12's stub -----------------------------------------------------------------
+
+static void far_ptr(struct dos16 *d, uint16_t where, uint16_t off, uint16_t seg) {
+    wr16(d, at(DOS16_BIOS_SEG, where), off);
+    wr16(d, at(DOS16_BIOS_SEG, (uint16_t)(where + 2)), seg);
+}
+
+int mouse16_bop(struct dos16 *d, uint8_t n) {
+    struct cpu16 *c = &d->cpu;
+    struct dos16_mouse *m = &d->mouse;
+    c->r[R_BP].w = 0;
+    if (n == 0) {                                     // INT 33h's handler, or one of 18h's for the keys held
+        uint16_t ev = m->events;
+        m->events = 0;
+        if (m->disabled || !ev) return 0;
+        uint8_t kb = d->mem[BDA(0x17)];
+        uint16_t keys = (uint16_t)((kb & 3 ? 0x20 : 0) | (kb & 4 ? 0x40 : 0) | (kb & 8 ? 0x80 : 0));
+        uint16_t off = 0, seg = 0, cond = 0;
+        for (int i = 0; i < 3 && keys; i++)
+            if ((m->alt[i].off || m->alt[i].seg) && (m->alt[i].mask & 0xE0) == keys && (ev & m->alt[i].mask & 0x1F)) {
+                off = m->alt[i].off;
+                seg = m->alt[i].seg;
+                cond = ev & m->alt[i].mask & 0x1F;
+                break;
+            }
+        if (!cond && (m->h_off || m->h_seg) && (ev & m->mask)) {
+            off = m->h_off;
+            seg = m->h_seg;
+            cond = ev & m->mask;
+        }
+        if (!cond) return 0;
+        far_ptr(d, DOS16_MOUSE_H33, off, seg);
+        c->r[R_AX].w = cond;
+        c->r[R_BX].w = m->buttons;
+        c->r[R_CX].w = (uint16_t)gran_x(d, m->x);
+        c->r[R_DX].w = (uint16_t)gran_y(d, m->y);
+        c->r[R_SI].w = (uint16_t)m->raw_x;
+        c->r[R_DI].w = (uint16_t)m->raw_y;
+        c->r[R_BP].w = 1;
+        return 0;
+    }
+    if (n == 1) {                                     // the PS/2 BIOS's handler: one packet an interrupt
+        if (!m->qn || !m->ps2_on || !(m->ps2_off || m->ps2_seg)) return 0;
+        unsigned i = m->qhead;
+        m->qhead = (m->qhead + 1) % MOUSE16_PS2Q;
+        m->qn--;
+        far_ptr(d, DOS16_MOUSE_HPS2, m->ps2_off, m->ps2_seg);
+        c->r[R_AX].w = m->q[i].st;
+        c->r[R_BX].w = m->q[i].x;
+        c->r[R_CX].w = m->q[i].y;
+        c->r[R_DX].w = 0;
+        c->r[R_BP].w = 1;
+        if (m->qn) pc16_irq(d, 12);                   // the rest after this one's EOI
+        return 0;
+    }
+    cpu16_set_fault(c, FAULT_INT, "an unknown mouse host call");
+    return -1;
+}
+
+// --- INT 33h -------------------------------------------------------------------------
+
+#define AX (c->r[R_AX].w)
+#define BX (c->r[R_BX].w)
+#define CX (c->r[R_CX].w)
+#define DX (c->r[R_DX].w)
+
+static void f00(struct dos16 *d, struct cpu16 *c) {   // reset: installed, two buttons
+    reset(d);
+    AX = 0xFFFF;
+    BX = 2;
+}
+static void f01(struct dos16 *d, struct cpu16 *c) {
+    (void)c;
+    if (d->mouse.show < 0) d->mouse.show++;
+    d->mouse.excl_on = 0;
+}
+static void f02(struct dos16 *d, struct cpu16 *c) { (void)c; d->mouse.show--; }
+static void f03(struct dos16 *d, struct cpu16 *c) {
+    BX = d->mouse.buttons;
+    CX = (uint16_t)gran_x(d, d->mouse.x);
+    DX = (uint16_t)gran_y(d, d->mouse.y);
+}
+static void f04(struct dos16 *d, struct cpu16 *c) {
+    struct dos16_mouse *m = &d->mouse;
+    m->x = clamp((int16_t)CX, m->minx, m->maxx);
+    m->y = clamp((int16_t)DX, m->miny, m->maxy);
+    m->warps++;                                       // the window puts the desktop's pointer there too
+}
+// 05h and 06h: button BX's presses or releases since the last ask, and where the last one was.
+static void presses(struct dos16 *d, struct cpu16 *c, uint16_t *count, int16_t *xs, int16_t *ys) {
+    unsigned b = BX < 3 ? BX : 0;
+    AX = d->mouse.buttons;
+    BX = count[b];
+    CX = (uint16_t)gran_x(d, xs[b]);
+    DX = (uint16_t)gran_y(d, ys[b]);
+    count[b] = 0;
+}
+static void f05(struct dos16 *d, struct cpu16 *c) { presses(d, c, d->mouse.presses, d->mouse.press_x, d->mouse.press_y); }
+static void f06(struct dos16 *d, struct cpu16 *c) { presses(d, c, d->mouse.releases, d->mouse.rel_x, d->mouse.rel_y); }
+static void f07(struct dos16 *d, struct cpu16 *c) {
+    struct dos16_mouse *m = &d->mouse;
+    int16_t a = (int16_t)CX, b = (int16_t)DX;
+    m->minx = a < b ? a : b;
+    m->maxx = a < b ? b : a;
+    m->x = clamp(m->x, m->minx, m->maxx);
+}
+static void f08(struct dos16 *d, struct cpu16 *c) {
+    struct dos16_mouse *m = &d->mouse;
+    int16_t a = (int16_t)CX, b = (int16_t)DX;
+    m->miny = a < b ? a : b;
+    m->maxy = a < b ? b : a;
+    m->y = clamp(m->y, m->miny, m->maxy);
+}
+static void f09(struct dos16 *d, struct cpu16 *c) {   // the graphics cursor: hot spot, then ES:DX's 32 words
+    d->mouse.hot_x = (int16_t)BX;
+    d->mouse.hot_y = (int16_t)CX;
+    for (unsigned i = 0; i < 32; i++) d->mouse.gmask[i] = rd16(d, at(c->sreg[S_ES], (uint16_t)(DX + i * 2)));
+}
+static void f0a(struct dos16 *d, struct cpu16 *c) {
+    d->mouse.text_hw = BX == 1;
+    if (BX != 1) {
+        d->mouse.scr_mask = CX;
+        d->mouse.cur_mask = DX;
+    }
+}
+static void f0b(struct dos16 *d, struct cpu16 *c) {
+    CX = (uint16_t)d->mouse.mick_x;
+    DX = (uint16_t)d->mouse.mick_y;
+    d->mouse.mick_x = d->mouse.mick_y = 0;
+}
+static void f0c(struct dos16 *d, struct cpu16 *c) {
+    d->mouse.mask = CX;
+    d->mouse.h_off = DX;
+    d->mouse.h_seg = c->sreg[S_ES];
+    d->mouse.owner = d->psp;
+    d->mouse.events = 0;                              // a handler hears what happens from now on
+}
+static void f0f(struct dos16 *d, struct cpu16 *c) {
+    if (CX) d->mouse.ratio_x = CX;
+    if (DX) d->mouse.ratio_y = DX;
+}
+static void f10(struct dos16 *d, struct cpu16 *c) {   // the cursor hidden while it is in this area
+    struct dos16_mouse *m = &d->mouse;
+    int16_t x1 = (int16_t)CX, y1 = (int16_t)DX, x2 = (int16_t)c->r[R_SI].w, y2 = (int16_t)c->r[R_DI].w;
+    m->excl[0] = x1 < x2 ? x1 : x2;
+    m->excl[1] = y1 < y2 ? y1 : y2;
+    m->excl[2] = x1 < x2 ? x2 : x1;
+    m->excl[3] = y1 < y2 ? y2 : y1;
+    m->excl_on = 1;
+}
+static void f13(struct dos16 *d, struct cpu16 *c) { (void)c; d->mouse.dspeed = DX ? DX : 64; }
+static void f14(struct dos16 *d, struct cpu16 *c) {   // a handler swapped in, the old one handed back
+    struct dos16_mouse *m = &d->mouse;
+    uint16_t mask = m->mask, off = m->h_off, seg = m->h_seg;
+    f0c(d, c);
+    CX = mask;
+    DX = off;
+    c->sreg[S_ES] = seg;
+}
+static void f15(struct dos16 *d, struct cpu16 *c) { (void)d; BX = (uint16_t)sizeof(struct dos16_mouse); }
+static void f16(struct dos16 *d, struct cpu16 *c) {
+    uint32_t a = at(c->sreg[S_ES], DX);
+    if (a + sizeof d->mouse <= DOS16_MEM_SIZE) memcpy(d->mem + a, &d->mouse, sizeof d->mouse);
+}
+static void f17(struct dos16 *d, struct cpu16 *c) {
+    uint32_t a = at(c->sreg[S_ES], DX);
+    if (a + sizeof d->mouse > DOS16_MEM_SIZE) return;
+    // INT 33h's state only: what is held now, who owns the driver, the window's count of moves and
+    // the PS/2 BIOS's side stay as they are, whatever the saved bytes say.
+    struct dos16_mouse now = d->mouse;
+    memcpy(&d->mouse, d->mem + a, offsetof(struct dos16_mouse, ps2_on));
+    d->mouse.buttons = now.buttons;
+    d->mouse.used = now.used;
+    d->mouse.owner = now.owner;
+    d->mouse.warps = now.warps;
+    d->mouse.events = 0;
+}
+static void f18(struct dos16 *d, struct cpu16 *c) {   // a handler for a Shift/Ctrl/Alt combination
+    struct dos16_mouse *m = &d->mouse;
+    uint16_t keys = CX & 0xE0;
+    int free_slot = -1;
+    for (int i = 0; i < 3; i++) {
+        if ((m->alt[i].off || m->alt[i].seg) && (m->alt[i].mask & 0xE0) == keys) { free_slot = i; break; }
+        if (free_slot < 0 && !m->alt[i].off && !m->alt[i].seg) free_slot = i;
+    }
+    if (!keys || free_slot < 0) {
+        AX = 0xFFFF;                                  // no room, or no keys named
+        return;
+    }
+    m->alt[free_slot].mask = CX;
+    m->alt[free_slot].off = DX;
+    m->alt[free_slot].seg = c->sreg[S_ES];
+    m->owner = d->psp;
+    m->events = 0;
+    AX = 0x0018;
+}
+static void f19(struct dos16 *d, struct cpu16 *c) {
+    struct dos16_mouse *m = &d->mouse;
+    for (int i = 0; i < 3; i++)
+        if ((m->alt[i].off || m->alt[i].seg) && (m->alt[i].mask & 0xE0) == (CX & 0xE0)) {
+            CX = m->alt[i].mask;
+            DX = m->alt[i].off;
+            BX = m->alt[i].seg;
+            return;
+        }
+    CX = 0;
+}
+static void f1a(struct dos16 *d, struct cpu16 *c) {
+    d->mouse.sens_x = BX >= 1 && BX <= 100 ? BX : 50;
+    d->mouse.sens_y = CX >= 1 && CX <= 100 ? CX : 50;
+    d->mouse.dspeed = DX >= 1 && DX <= 100 ? DX : 50;
+}
+static void f1b(struct dos16 *d, struct cpu16 *c) {
+    BX = d->mouse.sens_x;
+    CX = d->mouse.sens_y;
+    DX = d->mouse.dspeed;
+}
+static void f1d(struct dos16 *d, struct cpu16 *c) { d->mouse.page = BX; }
+static void f1e(struct dos16 *d, struct cpu16 *c) { BX = d->mouse.page; }
+static void f1f(struct dos16 *d, struct cpu16 *c) {   // disabled: the old INT 33h vector handed back, as MOUSE.COM's
+    d->mouse.disabled = 1;
+    AX = 0x001F;
+    BX = rd16(d, 0x33 * 4);
+    c->sreg[S_ES] = rd16(d, 0x33 * 4 + 2);
+}
+static void f20(struct dos16 *d, struct cpu16 *c) { (void)c; d->mouse.disabled = 0; }
+static void f21(struct dos16 *d, struct cpu16 *c) {   // the software reset: 00h without the hardware
+    reset(d);
+    AX = 0xFFFF;
+    BX = 2;
+}
+static void f22(struct dos16 *d, struct cpu16 *c) { d->mouse.language = BX; }
+static void f23(struct dos16 *d, struct cpu16 *c) { BX = d->mouse.language; }
+static void f24(struct dos16 *d, struct cpu16 *c) {   // version 8.05, a PS/2 mouse (its IRQ reads 0)
+    (void)d;
+    BX = 0x0805;
+    CX = 0x0400;
+}
+static void f26(struct dos16 *d, struct cpu16 *c) {   // enabled, and the virtual screen's corner
+    struct vscreen v;
+    vscreen_of(d, &v);
+    BX = d->mouse.disabled ? 0xFFFF : 0;
+    CX = (uint16_t)(v.w - 1);
+    DX = (uint16_t)(v.h - 1);
+}
+static void nop33(struct dos16 *d, struct cpu16 *c) { (void)d; (void)c; }   // the light pen (0Dh/0Eh), 1Ch's rate
+
+static void (*const g_f33[])(struct dos16 *, struct cpu16 *) = {
+    f00, f01, f02, f03, f04, f05, f06, f07, f08, f09, f0a, f0b, f0c, nop33, nop33, f0f,
+    f10, 0, 0, f13, f14, f15, f16, f17, f18, f19, f1a, f1b, nop33, f1d, f1e, f1f,
+    f20, f21, f22, f23, f24, 0, f26,
+};
+
+int mouse16_int33(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint16_t fn = AX;
+    if (fn < sizeof g_f33 / sizeof g_f33[0] && g_f33[fn]) {
+        g_f33[fn](d, c);
+        return 0;
+    }
+    // MOUSE.COM leaves a call it does not know alone; a program probing for another driver's (a
+    // version string, a wheel) reads its registers back unchanged. Said once each, for the log.
+    static uint8_t said[256];
+    if (!said[fn & 0xFF]++) fprintf(stderr, "w16: INT 33h function %04Xh is not implemented, left alone\n", fn);
+    return 0;
+}
+
+// --- INT 15h C2h ---------------------------------------------------------------------
+
+// The pointing device as the PS/2 BIOS drives it: CF and AH say how a call went (00h, or 01h a bad
+// function, 02h bad input, 05h no handler for an enable).
+static int ps2_ret(struct dos16 *d, uint8_t ah) {
+    struct cpu16 *c = &d->cpu;
+    AX = (uint16_t)(ah << 8 | (AX & 0xFF));
+    bios16_ret_flag(d, F_CF, ah != 0);
+    return 0;
+}
+
+int mouse16_int15(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    struct dos16_mouse *m = &d->mouse;
+    uint8_t bh = (uint8_t)(BX >> 8);
+    switch (AX & 0xFF) {
+    case 0x00:                                        // enable (BH 1) or disable (0)
+        if (bh > 1) return ps2_ret(d, 0x02);
+        if (bh && !m->ps2_off && !m->ps2_seg) return ps2_ret(d, 0x05);
+        m->ps2_on = bh;
+        m->qn = 0;
+        if (bh) m->used = 1;
+        return ps2_ret(d, 0);
+    case 0x01:                                        // reset: disabled, the defaults, its ID and AAh
+        m->ps2_on = 0;
+        m->qn = 0;
+        m->ps2_rate = 100;
+        m->ps2_res = 2;
+        m->ps2_scale = 0;
+        BX = 0x00AA;
+        return ps2_ret(d, 0);
+    case 0x02: m->ps2_rate = bh; return ps2_ret(d, 0);
+    case 0x03:
+        if (bh > 3) return ps2_ret(d, 0x02);
+        m->ps2_res = bh;
+        return ps2_ret(d, 0);
+    case 0x04: BX = (uint16_t)(BX & 0xFF); return ps2_ret(d, 0);   // a standard mouse: ID 00h
+    case 0x05:                                        // initialised for BH-byte packets: disabled
+        if (bh < 1 || bh > 8) return ps2_ret(d, 0x02);
+        m->ps2_on = 0;
+        m->qn = 0;
+        return ps2_ret(d, 0);
+    case 0x06:
+        if (bh == 0) {                                // the status: buttons, scaling, enabled; resolution, rate
+            BX = (uint16_t)((m->buttons & 2 ? 1 : 0) | (m->buttons & 1 ? 4 : 0) | (m->buttons & 4 ? 2 : 0) |
+                            (m->ps2_scale ? 0x10 : 0) | (m->ps2_on ? 0x20 : 0));
+            CX = m->ps2_res;
+            DX = m->ps2_rate;
+            return ps2_ret(d, 0);
+        }
+        if (bh > 2) return ps2_ret(d, 0x02);
+        m->ps2_scale = bh == 2;
+        return ps2_ret(d, 0);
+    case 0x07:                                        // the handler, ES:BX (0000:0000 none)
+        m->ps2_off = BX;
+        m->ps2_seg = c->sreg[S_ES];
+        m->owner = d->psp;
+        return ps2_ret(d, 0);
+    default:
+        return ps2_ret(d, 0x01);
+    }
+}
+
+// --- the cursor in the picture ---------------------------------------------------
+
+void mouse16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
+    const struct dos16_mouse *m = &d->mouse;
+    s->mouse_used = m->used;
+    s->mouse_warps = m->warps;
+    s->mouse_at[0] = (uint16_t)(m->x - m->minx);
+    s->mouse_at[1] = (uint16_t)(m->y - m->miny);
+    s->mouse_span[0] = (uint16_t)(m->maxx - m->minx + 1);
+    s->mouse_span[1] = (uint16_t)(m->maxy - m->miny + 1);
+    if (m->show < 0 || m->disabled) return;
+    if (m->excl_on && m->x >= m->excl[0] && m->x <= m->excl[2] && m->y >= m->excl[1] && m->y <= m->excl[3]) return;
+    struct vscreen v;
+    vscreen_of(d, &v);
+    if (v.text != !s->gfx) return;                    // the snapshot and the BDA disagree mid mode set
+    if (!s->gfx) {
+        // A cell's character and attribute through the screen mask, then the cursor mask. The
+        // hardware cursor (0Ah type 1) is shown the software way.
+        unsigned col = (unsigned)m->x >> v.xshift, row = (unsigned)m->y >> v.yshift;
+        if (col >= s->cols || row >= DOS16_ROWS) return;
+        uint8_t *cell = s->cells + (row * s->cols + col) * 2;
+        uint16_t w = (uint16_t)(cell[0] | cell[1] << 8);
+        uint16_t sm = m->text_hw ? 0x77FF : m->scr_mask, cm = m->text_hw ? 0x7700 : m->cur_mask;
+        w = (uint16_t)((w & sm) ^ cm);
+        cell[0] = (uint8_t)w;
+        cell[1] = (uint8_t)(w >> 8);
+        return;
+    }
+    // 16x16 pixels from the hot spot: kept or cleared by the screen mask, then flipped by the cursor
+    // mask -- in the colour memory holds, before the attribute controller, as MOUSE.COM drew it.
+    unsigned all = s->colours >= 256 ? 0x0F : s->colours - 1u;
+    int x0 = (m->x >> v.xshift) - m->hot_x, y0 = m->y - m->hot_y;
+    for (int r = 0; r < 16; r++) {
+        int y = y0 + r;
+        if (y < 0 || y >= s->h) continue;
+        for (int b = 0; b < 16; b++) {
+            int x = x0 + b;
+            if (x < 0 || x >= s->w) continue;
+            unsigned keep = m->gmask[r] >> (15 - b) & 1, flip = m->gmask[16 + r] >> (15 - b) & 1;
+            if (keep && !flip) continue;
+            unsigned col = vga16_raw_get(d, (unsigned)x, (unsigned)y);
+            col = (keep ? col : 0) ^ (flip ? all : 0);
+            s->idx[y * s->w + x] = vga16_raw_index(d, col);
+        }
+    }
+}

@@ -13,6 +13,9 @@
 //                                  TEXT is typed from MS (100) on, a key each 30 ms: ^C is Ctrl-C,
 //                                  \r Enter, \b Backspace, \e Esc, {up} {down} {left} {right} {f1}.
 //                                  C: is DIR (the program's folder), its current folder the program's.
+//                                  --mouse "MS at X Y W H;MS move DX DY;MS btn B" gives the mouse its
+//                                  input at emulated millisecond MS (mouse16_at/_move/_buttons);
+//                                  --cell R,C prints a text cell's character and attribute as shown.
 //   dos16_check render OUT.ppm     a made screen through vga16_render_text(), for the pixel checks
 //   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 8 ms each,
 //                                  with no drive to touch
@@ -369,7 +372,7 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
 }
 
 static int run_file(int argc, char **argv) {
-    const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0;
+    const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "";
     unsigned at_ms = 100, max_ms = 5000;
     int shell = 0;
     for (int i = 3; i < argc; i++) {
@@ -380,6 +383,8 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--c") && i + 1 < argc) snprintf(g_drive_c, sizeof g_drive_c, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--probe") && i + 1 < argc) probe = argv[++i];
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];   // the picture, to look at
+        else if (!strcmp(argv[i], "--mouse") && i + 1 < argc) mouse = argv[++i];
+        else if (!strcmp(argv[i], "--cell") && i + 1 < argc) cells = argv[++i];
         else tail = argv[i];
     }
     char host[1024];
@@ -438,6 +443,20 @@ static int run_file(int argc, char **argv) {
             if (k->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 0);
             if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 0);
         }
+        for (const char *p = mouse; *p;) {             // this millisecond's mouse input
+            unsigned when;
+            int a, b, w, h, n = 0;
+            char what[8];
+            if (sscanf(p, "%u %7s %n", &when, what, &n) == 2 && when == ms) {
+                p += n;
+                if (!strcmp(what, "at") && sscanf(p, "%d %d %d %d", &a, &b, &w, &h) == 4) mouse16_at(&g_d, a, b, w, h);
+                else if (!strcmp(what, "move") && sscanf(p, "%d %d", &a, &b) == 2) mouse16_move(&g_d, a, b);
+                else if (!strcmp(what, "btn") && sscanf(p, "%d", &a) == 1) mouse16_buttons(&g_d, (unsigned)a);
+            }
+            p = strchr(p, ';');
+            if (!p) break;
+            p++;
+        }
         uint32_t still;
         st = dos16_run_ms(&g_d, &still);
         idle += still;
@@ -475,6 +494,15 @@ static int run_file(int argc, char **argv) {
         return 0;
     }
     printf("cursor %d %d\n", s.row, s.col);
+    for (const char *p = cells; *p;) {
+        unsigned r, c;
+        if (sscanf(p, "%u,%u", &r, &c) != 2) break;
+        if (!s.gfx && r < DOS16_ROWS && c < s.cols)
+            printf("cell %u %u %02x %02x\n", r, c, s.cells[(r * s.cols + c) * 2], s.cells[(r * s.cols + c) * 2 + 1]);
+        p = strchr(p, ';');
+        if (!p) break;
+        p++;
+    }
     for (int r = 0; r < DOS16_ROWS; r++) {
         char line[DOS16_COLS + 1];
         dos16_row_text(&s, r, line, sizeof line);

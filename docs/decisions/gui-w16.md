@@ -1017,6 +1017,38 @@ nests inside the shell's call.
   its icon): Windows 3.1's MS-DOS Prompt, named without Microsoft's
   product name, since the layer is ours and only reports 6.22.
 
+## A DOS program's mouse is the desktop's pointer, with Ctrl+F10's lock, and its cursor is drawn into the picture
+
+Chosen by the maintainer 2026-12-03, each the recommended option
+(`docs/design/dos-design.md`, "The mouse as built").
+
+- **Seamless, not captured on a click.** DOSBox captures the pointer at
+  the first click and Ctrl+F10 lets go; that suits a game and fights a
+  program used like a desktop one (EDIT, QBasic), where the pointer
+  vanishing into the window at every click is in the way. NTVDM in a
+  window followed the Windows pointer and never locked, so a game
+  turning with the mouse stops at the window's edge. Here the desktop's
+  pointer is the DOS mouse over the picture, and Ctrl+F10 -- DOSBox's
+  key, kept for people who know it -- takes a pointer lock when a game
+  needs endless motion. Focus loss lets go, as DOSBox's capture does.
+- **The picture spans the program's ranges** (DOSBox's unlocked
+  mapping), not MOUSE.COM's whole virtual screen: a game that narrows x
+  to 0-319 would otherwise stop the cursor halfway across the window
+  while the hidden desktop pointer went on.
+- **The cursor is drawn into the snapshot, not into video memory.**
+  MOUSE.COM and DOSBox write it into B800/A000 and save what was under
+  it, which is why a DOS program hides the cursor before it draws; a
+  program that forgets leaves smears, and one that reads the screen
+  back reads the cursor. Drawing it where the window reads the picture
+  keeps memory the program's own and costs the faithful smears nothing
+  a person wants. The masks still apply in the colour memory holds,
+  before the attribute controller, so an inverted cell or an XORed
+  arrow looks as MOUSE.COM's did.
+- **A program's handlers go at its end.** MOUSE.COM kept a handler
+  pointing into a program DOS had freed, and the next movement called
+  it; here the owner's end removes them and hides its cursor. A program
+  that stays resident (31h) keeps both.
+
 ## A DOS graphics mode is shown at 4:3 in one 640x480 picture, and only a planar mode's memory is trapped
 
 Chosen by the maintainer 2026-12-03, with DOS stage 2 (`docs/design/dos-design.md`,

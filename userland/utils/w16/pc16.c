@@ -24,51 +24,71 @@
 
 uint64_t pc16_now_ns(const struct dos16 *d) { return d->ms * 1000000ull + (uint64_t)d->pos * 1000000ull / d->cycles; }
 
-// --- the 8259 ---------------------------------------------------------------------
+// --- the 8259s ------------------------------------------------------------------
 
-void pc16_irq(struct dos16 *d, int irq) { d->pic.irr |= (uint8_t)(1u << irq); }
-
-void pc16_eoi(struct dos16 *d) {
-    for (int i = 0; i < 8; i++)
-        if (d->pic.isr & (1u << i)) { d->pic.isr &= (uint8_t)~(1u << i); return; }
+void pc16_irq(struct dos16 *d, int irq) {
+    if (irq < 8) d->pic.m.irr |= (uint8_t)(1u << irq);
+    else d->pic.s.irr |= (uint8_t)(1u << (irq - 8));
 }
 
-// The vector of the interrupt to take now -- the highest priority one raised, unmasked and above
-// any in service -- acknowledged; or -1.
-static int pic_ack(struct dos16 *d, int peek) {
-    uint8_t want = d->pic.irr & (uint8_t)~d->pic.imr;
+static void eoi(struct pc16_8259 *p) {
+    for (int i = 0; i < 8; i++)
+        if (p->isr & (1u << i)) { p->isr &= (uint8_t)~(1u << i); return; }
+}
+
+void pc16_eoi(struct dos16 *d) { eoi(&d->pic.m); }
+// Only what is in service: a software INT 7xh, with no slave line in service, must not end the
+// master's interrupt that is (the timer's, under an INT 1Ch hook).
+void pc16_eoi_slave(struct dos16 *d) {
+    if (!d->pic.s.isr) return;
+    eoi(&d->pic.s);
+    d->pic.m.isr &= (uint8_t)~4;
+}
+
+// The line of the chip's interrupt to take now -- the highest priority one raised, unmasked and above
+// any in service -- acknowledged unless `peek`; or -1. `irr` is what the chip sees raised.
+static int chip_ack(struct pc16_8259 *p, uint8_t irr, int peek) {
+    uint8_t want = irr & (uint8_t)~p->imr;
     for (int i = 0; i < 8; i++) {
-        if (d->pic.isr & (1u << i)) return -1;      // in service: it and everything below wait for its EOI
+        if (p->isr & (1u << i)) return -1;          // in service: it and everything below wait for its EOI
         if (!(want & (1u << i))) continue;
         if (!peek) {
-            d->pic.irr &= (uint8_t)~(1u << i);
-            d->pic.isr |= (uint8_t)(1u << i);
+            p->irr &= (uint8_t)~(1u << i);
+            p->isr |= (uint8_t)(1u << i);
         }
-        return d->pic.base + i;
+        return i;
     }
     return -1;
 }
 
-static void pic_out(struct dos16 *d, uint16_t port, uint8_t v) {
+// The vector of the interrupt to take now, acknowledged unless `peek`; or -1. The slave's request
+// reaches the master as IRQ 2, the cascade, and the slave names the vector.
+static int pic_ack(struct dos16 *d, int peek) {
     struct pc16_pic *p = &d->pic;
-    if (port == 0xA1) { p->slave_imr = v; return; }
-    if (port == 0xA0) return;
-    if (port == 0x20) {
-        if (v & 0x10) {                              // ICW1: start again; ICW2 (and 3, 4) follow at 21h
+    int cascade = chip_ack(&p->s, p->s.irr, 1) >= 0;
+    int i = chip_ack(&p->m, (uint8_t)(p->m.irr | (cascade ? 4 : 0)), peek);
+    if (i != 2 || !cascade) return i < 0 ? -1 : p->m.base + i;
+    p->m.irr &= (uint8_t)~4;                         // IRQ 2 has no device of its own here
+    return p->s.base + chip_ack(&p->s, p->s.irr, peek);
+}
+
+static void chip_out(struct pc16_8259 *p, int cmd, uint8_t v) {
+    if (cmd) {
+        if (v & 0x10) {                              // ICW1: start again; ICW2 (and 3, 4) follow
             p->icw_step = 1;
             p->icw4 = v & 1;
             p->isr = p->irr = p->imr = 0;
             return;
         }
-        if (v & 0x08) {                              // OCW3: which register 20h reads
+        if (v & 0x08) {                              // OCW3: which register the command port reads
             if (v & 2) p->read_isr = v & 1;
             return;
         }
-        if ((v & 0xE0) == 0x20) pc16_eoi(d);         // OCW2: non-specific EOI
+        if ((v & 0xE0) == 0x20) eoi(p);              // OCW2: non-specific EOI
         else if ((v & 0xE0) == 0x60) p->isr &= (uint8_t)~(1u << (v & 7));   // specific EOI
         return;
     }
-    switch (p->icw_step) {                           // 21h
+    switch (p->icw_step) {
     case 1: p->base = v & 0xF8; p->icw_step = 2; return;
     case 2: p->icw_step = p->icw4 ? 3 : 0; return;
     case 3: p->icw_step = 0; return;
@@ -76,13 +96,13 @@ static void pic_out(struct dos16 *d, uint16_t port, uint8_t v) {
     }
 }
 
+static void pic_out(struct dos16 *d, uint16_t port, uint8_t v) {
+    chip_out(port >= 0xA0 ? &d->pic.s : &d->pic.m, !(port & 1), v);
+}
+
 static uint8_t pic_in(struct dos16 *d, uint16_t port) {
-    switch (port) {
-    case 0x20: return d->pic.read_isr ? d->pic.isr : d->pic.irr;
-    case 0x21: return d->pic.imr;
-    case 0xA1: return d->pic.slave_imr;
-    default: return 0;
-    }
+    struct pc16_8259 *p = port >= 0xA0 ? &d->pic.s : &d->pic.m;
+    return port & 1 ? p->imr : p->read_isr ? p->isr : p->irr;
 }
 
 // --- the 8254 ---------------------------------------------------------------------
@@ -310,9 +330,10 @@ int pc16_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *va
 
 void pc16_init(struct dos16 *d) {
     d->cycles = DOS16_CYCLES_DEFAULT;
-    d->pic.base = 0x08;
-    d->pic.imr = 0xB8;                               // what the AT's BIOS left: timer, keyboard, cascade, FDC open
-    d->pic.slave_imr = 0xFF;
+    d->pic.m.base = 0x08;
+    d->pic.m.imr = 0xB8;                             // what the AT's BIOS left: timer, keyboard, cascade, FDC open
+    d->pic.s.base = 0x70;
+    d->pic.s.imr = 0xEF;                             // and the PS/2 mouse's IRQ 12, as a loaded driver leaves it
     for (unsigned ch = 0; ch < 3; ch++) {
         d->pit[ch] = (struct pc16_pit){ .reload = 0x10000, .mode = 3, .access = 3 };
     }

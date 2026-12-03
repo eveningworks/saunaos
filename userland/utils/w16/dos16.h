@@ -50,7 +50,14 @@ enum {
     DOS16_BOP_INT = 0x01,    // C4 C4 01 nn CF: interrupt nn's default handler, then IRET
     DOS16_BOP_CPM = 0x02,    // the CP/M entry a PSP's CALL 5 reaches
     DOS16_BOP_SHELL = 0x03,  // C4 C4 03 nn: COMMAND.COM's stub asking the shell in the host (command16.c)
+    DOS16_BOP_MOUSE = 0x04,  // C4 C4 04 nn: the mouse's IRQ 12 stub asking which handler to call (mouse16.c)
 };
+
+// The mouse's IRQ 12 handler, guest code in the BIOS segment (bios16_init()), and the far pointers it
+// calls through: INT 33h's handler, then the PS/2 BIOS's (mouse16_bop() fills them in).
+#define DOS16_MOUSE_STUB 0x0720u
+#define DOS16_MOUSE_H33  0x0770u
+#define DOS16_MOUSE_HPS2 0x0774u
 
 // A DOS run's end, for the window and the host check.
 enum dos16_state { DOS16_RUNNING, DOS16_ENDED, DOS16_STOPPED };
@@ -59,11 +66,14 @@ enum dos16_state { DOS16_RUNNING, DOS16_ENDED, DOS16_STOPPED };
 // default, about a 286 at 12 MHz).
 #define DOS16_CYCLES_DEFAULT 3000u
 
-// The 8259 interrupt controller (pc16.c): the master's IRQ 0-7. The slave's ports keep a mask
-// and raise nothing.
-struct pc16_pic {
+// One 8259 interrupt controller (pc16.c). The AT's two: the master's IRQ 0-7, the slave's 8-15
+// cascaded into the master's IRQ 2.
+struct pc16_8259 {
     uint8_t irr, isr, imr, base;
-    uint8_t icw_step, icw4, read_isr, slave_imr;
+    uint8_t icw_step, icw4, read_isr;
+};
+struct pc16_pic {
+    struct pc16_8259 m, s;
 };
 
 // One of the 8254's counters (pc16.c), counting at 1.193182 MHz from when its count was written.
@@ -109,6 +119,41 @@ struct vga16 {
 };
 
 struct dos16_shell;
+
+// The mouse driver (mouse16.c), MS MOUSE.COM's INT 33h and the PS/2 BIOS's INT 15h C2h, in the host.
+// Positions are the driver's VIRTUAL screen's (640 wide; a 320-pixel mode's x is doubled, a text
+// cell is 8x8). A program's handlers run from the IRQ 12 stub in the BIOS segment.
+#define MOUSE16_PS2Q 32
+struct dos16_mouse {
+    uint8_t used;               // a program reset the driver: the window hides the desktop's pointer
+    uint8_t disabled;           // 1Fh
+    uint16_t owner;             // the PSP that installed a handler: its end removes them
+    int16_t show;               // 0 shown, below 0 hidden (01h/02h)
+    int16_t x, y, minx, maxx, miny, maxy;
+    int16_t fx, fy;             // what mickeys moved short of a whole position, in 1/8 mickeys
+    uint8_t buttons;            // bit 0 left, 1 right, 2 middle
+    uint16_t presses[3], releases[3];
+    int16_t press_x[3], press_y[3], rel_x[3], rel_y[3];
+    int16_t mick_x, mick_y;     // since the last 0Bh
+    int16_t raw_x, raw_y;       // running counts, for a handler's SI and DI
+    uint16_t ratio_x, ratio_y;  // mickeys per 8 positions (0Fh)
+    uint16_t sens_x, sens_y, dspeed;   // 1Ah's
+    uint16_t mask, h_off, h_seg;       // 0Ch's handler
+    struct { uint16_t mask, off, seg; } alt[3];   // 18h's, each for a Shift/Ctrl/Alt combination
+    uint16_t events;            // conditions since a handler last ran (0Ch's bits)
+    uint8_t text_hw;            // 0Ah's type: 1 the hardware cursor
+    uint16_t scr_mask, cur_mask;       // 0Ah's software text cursor
+    int16_t hot_x, hot_y;
+    uint16_t gmask[32];         // 09h's graphics cursor: the screen mask, then the cursor mask
+    int16_t excl[4];            // 10h's area, x1 y1 x2 y2; excl_on while it is in force
+    uint8_t excl_on;
+    uint16_t page, language, warps;   // 1Dh, 22h; warps counts 04h's moves, for the window
+    // INT 15h C2h: the pointing device as the BIOS drives it, its handler, and packets waiting.
+    uint8_t ps2_on, ps2_rate, ps2_res, ps2_scale;
+    uint16_t ps2_off, ps2_seg;
+    struct { uint8_t st, x, y; } q[MOUSE16_PS2Q];
+    unsigned qhead, qn;
+};
 
 // A keyboard layout as the BIOS's INT 9 types it -- KEYB's job on DOS. kbd16.c reads it; keyb16.c
 // fills it from SaunaOS's layout. Per set-1 scan code and level (plain, Shift, AltGr, Shift+AltGr), a
@@ -169,6 +214,7 @@ struct dos16 {
     struct pc16_kbc kbc;
     uint8_t cmos_index;
     struct vga16 vga;
+    struct dos16_mouse mouse;
 
     // The keyboard as the BIOS keeps it (kbd16.c), beyond the BDA: the key held down for typematic.
     uint8_t rep_code[3], rep_len;       // its make bytes (an E0 prefix included)
@@ -210,6 +256,9 @@ struct dos16_screen {
     uint8_t row, col;           // the cursor (BDA 40:50)
     uint8_t cur_start, cur_end; // its scan lines (BDA 40:60), in a 16-line cell
     char prog[9];               // the running program's name, its MCB's ("" for a shell): the title's
+    uint8_t mouse_used;         // a program uses the mouse: the window hides the desktop's pointer
+    uint16_t mouse_warps;       // the program moved the mouse (04h) this many times: the window follows
+    uint16_t mouse_at[2], mouse_span[2];   // where the mouse is within its ranges (x, y), and their sizes
     uint32_t pal[256];          // 0xRRGGBB: text's 16 attributes, or graphics' indices
     uint8_t idx[DOS16_GFX_MAX];
 };
@@ -240,9 +289,11 @@ uint64_t dos16_next_event_ms(const struct dos16 *d);
 // Emulated time now, in nanoseconds.
 uint64_t pc16_now_ns(const struct dos16 *d);
 void pc16_init(struct dos16 *d);
-// The PIC's line `irq` raised (edge-triggered); a non-specific EOI.
+// The PICs' line `irq` (0-15) raised (edge-triggered); a non-specific EOI to the master, and to the
+// slave with the master's cascade (an IRQ 8-15 handler's pair) when a slave line is in service.
 void pc16_irq(struct dos16 *d, int irq);
 void pc16_eoi(struct dos16 *d);
+void pc16_eoi_slave(struct dos16 *d);
 int pc16_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *val);
 // Port 60h read as a program reads it: the byte, the output buffer then empty.
 uint8_t pc16_kbc_read(struct dos16 *d);
@@ -348,6 +399,22 @@ void command16_ended(struct dos16 *d, uint16_t psp);    // that shell's PSP is g
 void command16_free(struct dos16 *d);
 #define DOS16_COMSPEC "Z:\\COMMAND.COM"
 
+// mouse16.c: the mouse driver. Input from the window, between milliseconds: the pointer at (x, y) of a
+// w x h picture (the window's seamless mode), moved by (dx, dy) screen pixels (its pointer lock), and
+// the buttons held (bit 0 left, 1 right, 2 middle).
+void mouse16_init(struct dos16 *d);
+void mouse16_at(struct dos16 *d, int x, int y, int w, int h);
+void mouse16_move(struct dos16 *d, int dx, int dy);
+void mouse16_buttons(struct dos16 *d, unsigned held);
+int mouse16_int33(struct dos16 *d);
+int mouse16_int15(struct dos16 *d);              // AH = C2h
+int mouse16_bop(struct dos16 *d, uint8_t n);     // the IRQ 12 stub's questions
+void mouse16_mode(struct dos16 *d);              // a mode set: the ranges are the new screen's
+void mouse16_ended(struct dos16 *d, uint16_t psp, uint16_t parent);   // a program gone, its memory freed
+// The cursor drawn into a snapshot, as the driver would have drawn it into video memory, and where
+// the mouse is for the window.
+void mouse16_snapshot(const struct dos16 *d, struct dos16_screen *s);
+
 // vga16.c: the screen as pixels. Text as 720x400 -- 9x16 cells (a 40-column
 // mode's twice as wide), CP437 from the VGA's font (vgafont16.c), the
 // palette's 16 colours, blinking text as it is on `frame` (a count at the
@@ -371,6 +438,10 @@ int vga16_port_in(struct dos16 *d, uint16_t port, uint8_t *v);    // 1 when the 
 int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t v);
 int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear);
 void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s);
+// A graphics snapshot's pixel (x, y) as `colour` before the attribute controller maps it -- what the
+// mode's memory holds, given back by vga16_raw_get() -- through the palette as the scan-out would.
+unsigned vga16_raw_get(const struct dos16 *d, unsigned x, unsigned y);
+uint8_t vga16_raw_index(const struct dos16 *d, unsigned colour);
 // The BIOS's graphics: a pixel set (AL's bit 7 XORs it) and read in the current mode, and a
 // character drawn in the BIOS's font for the mode's lines (8x8, 8x14 or 8x16) at a cell, BIOS-style:
 // `fg` its colour, bit 7 XOR; 256-colour modes paint the background in `bg`.

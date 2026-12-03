@@ -10,9 +10,15 @@
 // paced to the wall clock (pc16.c's d->cycles instructions to the
 // millisecond); every few it copies the screen out under the lock, and the
 // window draws only those copies (uapp_post()'s rule: a worker never
-// touches the window). Keys by position go the other way, through a queue
-// the thread drains between milliseconds. A machine that is halted -- a
-// program waiting for a key -- sleeps until its next timer tick or a key.
+// touches the window). Keys by position and the mouse go the other way,
+// through a queue the thread drains between milliseconds. A machine that is
+// halted -- a program waiting for a key -- sleeps until its next timer tick
+// or input.
+//
+// THE MOUSE IS SEAMLESS (the maintainer's pick): over the picture the
+// desktop's pointer is the DOS mouse, hidden once a program uses it so only
+// the DOS cursor shows. Ctrl+F10 locks the pointer for a game that steers by
+// motion, and again lets go; so do losing the focus and the program's end.
 #include "w16_internal.h"
 #include "dos16.h"
 #include "mz.h"
@@ -22,6 +28,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include "input_keys.h"   // INPUT_KEY_F10: Ctrl+F10, the lock
 #include "ui/uapp.h"
 #include "ui/ugfx.h"
 #include "ui/uui_button.h"
@@ -33,9 +40,10 @@
 #define SHOT_MS 10               // emulated milliseconds between screen copies
 #define TICK_MS 16               // the window looks for a new copy, and the blink's phase, this often
 #define BEHIND_MS 100            // further behind the wall clock than this, the lost time is let go
-#define KEYQ 64
+#define INQ 64
 
 enum { POST_ENDED = 1 };
+enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN };
 enum { ID_AGAIN = 1, ID_CLOSE = 2 };
 
 static struct {
@@ -55,11 +63,11 @@ static struct {
     int quit;                     // set (atomically) to stop the thread between slices: the window is closing
     struct timespec t0;
 
-    // The CPU thread's copies, and the keys for it, under `lock`; `wake` is signalled with a key.
+    // The CPU thread's copies, and the input for it, under `lock`; `wake` is signalled with input.
     pthread_mutex_t lock;
     pthread_cond_t wake;
-    struct { int code, down; } keys[KEYQ];
-    unsigned nkeys;
+    struct in_ev { int kind, a, b, c, d; } in[INQ];   // IN_*: a key (code, down), the mouse
+    unsigned nin;
     char layout[32];              // the session's keyboard layout, and whether the thread is yet to take it
     int relayout;
     struct dos16_screen shot;
@@ -83,7 +91,17 @@ static struct {
     char shown_prog[9];           // the prompt's title names this program
     int held[16], nheld;          // the main thread's: keys down, released when the focus goes
     int focused;                  // only the focused window's cursor blinks
+    int mouse_used;               // the shown snapshot's: a program uses the mouse, the pointer hidden
+    unsigned shown_warps;         // the program's 04h moves the pointer has followed
+    uint16_t mouse_at[2], mouse_span[2];   // where the DOS mouse is in its ranges, x and y
+    int inside;                   // the desktop's pointer is over the picture
+    int locked;                   // Ctrl+F10's pointer lock
+    int f10_eaten;                // Ctrl+F10 went down: its F10's release is not the program's either
+    unsigned btns;                // the buttons the machine was told are held
 } g = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
+
+static void pointer_shape(struct uapp *a);
+static void pointer_to_mouse(struct uapp *a);
 
 static double since(const struct timespec *t0) {
     struct timespec t;
@@ -117,8 +135,14 @@ static void *cpu_main(void *arg) {
         pthread_mutex_lock(&g.lock);
         if (g.relayout && !g.d.keyb.chosen) keyb16_load(&g.d, g.layout);   // KEYB's choice outranks it
         g.relayout = 0;
-        for (unsigned i = 0; i < g.nkeys; i++) dos16_key(&g.d, g.keys[i].code, g.keys[i].down);
-        g.nkeys = 0;
+        for (unsigned i = 0; i < g.nin; i++) {
+            const struct in_ev *e = &g.in[i];
+            if (e->kind == IN_KEY) dos16_key(&g.d, e->a, e->b);
+            else if (e->kind == IN_AT) mouse16_at(&g.d, e->a, e->b, e->c, e->d);
+            else if (e->kind == IN_MOVE) mouse16_move(&g.d, e->a, e->b);
+            else mouse16_buttons(&g.d, (unsigned)e->a);
+        }
+        g.nin = 0;
         pthread_mutex_unlock(&g.lock);
         uint32_t idle;
         enum dos16_state st = dos16_run_ms(&g.d, &idle);
@@ -144,7 +168,7 @@ static void *cpu_main(void *arg) {
         // millisecond (waiting for a key) sleeps on to its next timer tick, or until a key comes.
         uint64_t now = mono_ns(), due = base + g.d.ms * 1000000ull;
         if (now > due + BEHIND_MS * 1000000ull) base = now - g.d.ms * 1000000ull;   // too slow: let it go
-        else if (!g.nkeys && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {
+        else if (!g.nin && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {
             if (idle == g.d.cycles) {                  // at most BEHIND_MS / 2, or waking would count as falling behind
                 uint64_t next = dos16_next_event_ms(&g.d), cap = g.d.ms + BEHIND_MS / 2;
                 if (next > cap) next = cap;
@@ -173,7 +197,9 @@ static int start(void) {
     pthread_mutex_lock(&g.lock);
     g.state = DOS16_RUNNING;
     g.stop[0] = 0;
-    g.nkeys = 0;
+    g.nin = 0;
+    g.shown_warps = 0;
+    g.btns = 0;
     dos16_snapshot(&g.d, &g.shot);
     g.gen++;
     pthread_mutex_unlock(&g.lock);
@@ -224,7 +250,10 @@ static int on_close(struct uapp *a) {
 static void status(void) {
     pthread_mutex_lock(&g.lock);
     enum dos16_state st = g.state;
-    if (st == DOS16_RUNNING) {
+    if (st == DOS16_RUNNING && g.locked) {
+        snprintf(g.pane_state, sizeof g.pane_state, "Mouse locked \xC2\xB7 Ctrl+F10 releases it");
+        snprintf(g.pane_info, sizeof g.pane_info, "%s", g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25");
+    } else if (st == DOS16_RUNNING) {
         snprintf(g.pane_state, sizeof g.pane_state, "Running");
         snprintf(g.pane_info, sizeof g.pane_info, "%s", g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25");
     } else if (st == DOS16_ENDED) {
@@ -311,6 +340,16 @@ static int on_tick(struct uapp *a) {
     s = g.shot;
     g.shown_gen = g.gen;
     pthread_mutex_unlock(&g.lock);
+    if (s.mouse_used != g.mouse_used) {               // a program took the mouse up, or ended: the pointer's shape
+        g.mouse_used = s.mouse_used;
+        pointer_shape(a);
+    }
+    memcpy(g.mouse_at, s.mouse_at, sizeof g.mouse_at);
+    memcpy(g.mouse_span, s.mouse_span, sizeof g.mouse_span);
+    if (s.mouse_warps != g.shown_warps) {             // 04h: the pointer follows, if it is over the picture
+        g.shown_warps = s.mouse_warps;
+        if (g.inside && g.focused && !g.locked && !ended) pointer_to_mouse(a);
+    }
     if (g.kind == W16_DOS_PROMPT && strcmp(s.prog, g.shown_prog)) {   // "HELLO - DOS Prompt" while it runs
         snprintf(g.shown_prog, sizeof g.shown_prog, "%s", s.prog);
         if (s.prog[0]) snprintf(g.title, sizeof g.title, "%s - DOS Prompt", s.prog);
@@ -341,21 +380,96 @@ static int on_tick(struct uapp *a) {
     return 1;
 }
 
-// A key by position, for the program: queued for the CPU thread, which wakes for it. The keys held
-// are remembered, so losing the focus can let them go -- the next window hears their releases.
-static void key_to_machine(int code, int down) {
+// Input for the program, queued for the CPU thread, which wakes for it. Room is kept for a release
+// (a key's up, a button state): a lost one is held for ever. Motion merges into motion before it.
+static void to_machine(int kind, int a, int b, int c, int d) {
     pthread_mutex_lock(&g.lock);
-    if (g.nkeys < (down ? KEYQ - 16 : KEYQ)) {         // room kept for releases: a lost one repeats for ever
-        g.keys[g.nkeys].code = code;
-        g.keys[g.nkeys].down = down;
-        g.nkeys++;
-    }
+    struct in_ev *last = g.nin ? &g.in[g.nin - 1] : 0;
+    if (last && last->kind == kind && kind == IN_AT) *last = (struct in_ev){ kind, a, b, c, d };
+    else if (last && last->kind == kind && kind == IN_MOVE) last->a += a, last->b += b;
+    else if (g.nin < (kind == IN_BTN || (kind == IN_KEY && !b) ? INQ : INQ - 16))
+        g.in[g.nin++] = (struct in_ev){ kind, a, b, c, d };
     pthread_cond_signal(&g.wake);
     pthread_mutex_unlock(&g.lock);
 }
 
+// A key by position. The keys held are remembered, so losing the focus can let them go -- the next
+// window hears their releases.
+static void key_to_machine(int code, int down) { to_machine(IN_KEY, code, down, 0, 0); }
+
+// --- the mouse ---------------------------------------------------------------------
+
+// The pointer's shape: none over the picture while a running program uses the mouse (it shows its
+// own cursor, or none) or while it is locked.
+static void pointer_shape(struct uapp *a) {
+    pthread_mutex_lock(&g.lock);
+    int running = g.cpu_on && g.state == DOS16_RUNNING;
+    pthread_mutex_unlock(&g.lock);
+    uapp_set_cursor(a, running && (g.locked || (g.inside && g.mouse_used)) ? WIN_CURSOR_NONE : WIN_CURSOR_DEFAULT);
+}
+
+// The desktop's pointer put where the DOS mouse is: when the lock lets go, and when the program
+// moved the mouse (04h) -- a game recentring it each frame reads motion from there. The first pixel
+// mouse16_at() maps back to the same position (rounded up), so the warp's own motion moves nothing.
+static int to_pixel(unsigned at, unsigned span, int size) {
+    return span ? (int)(((uint64_t)at * (unsigned)size + span - 1) / span) : 0;
+}
+static void pointer_to_mouse(struct uapp *a) {
+    uapp_set_pointer(a, to_pixel(g.mouse_at[0], g.mouse_span[0], pic_w()), to_pixel(g.mouse_at[1], g.mouse_span[1], pic_h()));
+}
+
+static void set_locked(struct uapp *a, int on) {
+    pthread_mutex_lock(&g.lock);
+    int running = g.cpu_on && g.state == DOS16_RUNNING;
+    pthread_mutex_unlock(&g.lock);
+    if (on && !running) return;
+    if (on == g.locked) return;
+    g.locked = on;
+    uapp_lock_pointer(a, on);
+    if (!on && g.focused) pointer_to_mouse(a);
+    pointer_shape(a);
+    status();
+    place(uapp_width(a), uapp_height(a));
+    uapp_redraw(a);
+}
+
+static void buttons_to_machine(unsigned held) {
+    held &= 7;
+    if (held == g.btns) return;
+    g.btns = held;
+    if (g.cpu_on) to_machine(IN_BTN, (int)held, 0, 0, 0);
+}
+
+static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
+    unsigned held = WIN_MOUSE_BUTTONS(buttons) & 7;
+    g.inside = x >= 0 && y >= 0 && x < pic_w() && y < pic_h();
+    if (!g.locked && g.cpu_on && (g.inside || (held && g.btns)))   // a drag out of the picture keeps going
+        to_machine(IN_AT, x, y, pic_w(), pic_h());
+    pointer_shape(a);
+}
+
+static void on_rel_motion(struct uapp *a, int dx, int dy) {
+    (void)a;
+    if (g.locked && g.cpu_on) to_machine(IN_MOVE, dx, dy, 0, 0);
+}
+
+static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
+    (void)a;
+    if (!g.locked && (x < 0 || y < 0 || x >= pic_w() || y >= pic_h())) return;   // the status bar's, or the margin's
+    buttons_to_machine(g.btns | (buttons & 7));
+}
+
+static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
+    (void)a; (void)x; (void)y;
+    buttons_to_machine(WIN_MOUSE_BUTTONS(buttons));
+}
+
 static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
-    (void)a; (void)mods;
+    if (code == INPUT_KEY_F10 && (down ? (mods & KEY_MOD_CTRL) != 0 : g.f10_eaten)) {   // the lock's key
+        if (down) set_locked(a, !g.locked);
+        g.f10_eaten = down;
+        return;
+    }
     int i = 0;
     while (i < g.nheld && g.held[i] != code) i++;
     if (down && i == g.nheld && g.nheld < (int)(sizeof g.held / sizeof g.held[0])) g.held[g.nheld++] = code;
@@ -368,6 +482,8 @@ static void on_focus(struct uapp *a, int focused) {
     g.focused = focused;
     uapp_redraw(a);                                    // the cursor solid, or blinking again
     if (focused) return;
+    set_locked(a, 0);
+    buttons_to_machine(0);
     while (g.nheld) {
         int code = g.held[--g.nheld];
         if (g.cpu_on) key_to_machine(code, 0);
@@ -377,10 +493,12 @@ static void on_focus(struct uapp *a, int focused) {
 static int on_user(struct uapp *a, int code, int arg) {
     (void)arg;
     if (code != POST_ENDED) return 0;
+    set_locked(a, 0);
     if (g.cpu_on) {
         pthread_join(g.cpu, 0);
         g.cpu_on = 0;
     }
+    pointer_shape(a);                                  // the desktop's pointer back over the last screen
     // Each end in the log, so dmesg says what a program did when the window is gone.
     pthread_mutex_lock(&g.lock);
     enum dos16_state st = g.state;
@@ -477,6 +595,11 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
         .on_draw = on_draw,
         .on_phys_key = on_phys_key,
         .on_focus = on_focus,
+        .on_motion = on_motion,
+        .on_press = on_press,
+        .on_release = on_release,
+        .on_rel_motion = on_rel_motion,
+        .flags = UAPP_EVERY_RELEASE,
     };
     int r = uapp_run(&desc);
     stop_cpu();                                        // the compositor gone: nothing closed it first

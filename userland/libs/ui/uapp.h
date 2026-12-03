@@ -422,6 +422,11 @@ struct uapp_desc {
     // collecting data -- and asks uapp_suspended() when it re-arms. Last
     // in the struct, so a program built before it keeps its layout.
     void (*on_suspend)(struct uapp *a, int suspended);
+
+    // While uapp_lock_pointer() is in force: the pointer moved by (dx, dy)
+    // screen pixels, and stayed where it is. After on_suspend for the same
+    // reason.
+    void (*on_rel_motion)(struct uapp *a, int dx, int dy);
 };
 
 // The ordinary path: open, run until closed, clean up. Returns the
@@ -842,6 +847,9 @@ void uapp_set_above(struct uapp *a, int on);
 // The pointer put at (x, y) of the window's content -- honoured only while
 // the window has the focus and the point is inside it (WIN_REQ_SET_POINTER).
 void uapp_set_pointer(struct uapp *a, int x, int y);
+// A POINTER LOCK on the main window: uapp_window_lock_pointer()'s, the
+// motion arriving at desc.on_rel_motion. Hide the cursor yourself. 0 lets go.
+void uapp_lock_pointer(struct uapp *a, int on);
 int  uapp_maximized(const struct uapp *a);    // as the last proposal said
 
 // Ask the compositor for a notice about `path`, a file this app just

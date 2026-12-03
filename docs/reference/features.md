@@ -578,13 +578,16 @@ the BIOS serviced in the host behind stubs a program can hook, and the
 text screen drawn in the IBM VGA's own font. The keyboard (INT 9, INT
 16h, the console's line input, Ctrl+C), the timer and interrupt
 controller a program can reprogram, files on w16's drives, and a speed
-like DOSBox's (`docs/design/dos-design.md`, stages 0, 1, 1b and 2): MS-DOS
+like DOSBox's (`docs/design/dos-design.md`, stages 0, 1, 1b and 2, and the mouse): MS-DOS
 6.22's own FIND, FC, SORT, CHOICE, ATTRIB, MEM, TREE, DEBUG and EXPAND run,
 FCB calls and all. **Graphics**: a
 VGA with CGA's, EGA's and VGA's modes -- 320x200 in 4 or 256 colours,
 640x350 and 640x480 in 16, the planes and latches, mode X, the palette
 -- so QBasic's SCREEN modes draw; every graphics mode is shown at 4:3 in
-a 640x480 picture, as a VGA monitor showed it. A program runs
+a 640x480 picture, as a VGA monitor showed it. **The mouse**: a
+MOUSE.COM-compatible driver and the PS/2 BIOS, the desktop's pointer
+being the DOS mouse over the picture and Ctrl+F10 locking it for a game
+-- EDIT's menus open with a click. A program runs
 under our own COMMAND.COM, so it can start another (EXEC) and shell
 out; `.BAT` files run, with IF, GOTO, FOR, CALL, SHIFT, `%VAR%`,
 redirection and pipes. **DOS Prompt** (Start, Utilities; `w16 --prompt`)

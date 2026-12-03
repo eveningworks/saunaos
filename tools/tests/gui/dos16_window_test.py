@@ -37,6 +37,11 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    a-umlaut and @ in code page 437, dot for dot: the whole chain from the
    layout file to the BIOS's buffer, which the host check fakes. Then Up
    recalls the line (DOSKEY) and runs it again.
+8. **The File Manager's Open** (`open FILE`, uopen as the File Manager
+   calls it): helloexe.exe goes through Retro Launcher, which runs it at
+   once because `w16 --check` says `dos`; hello.com through the hidden DOS
+   entry -- each opens its DOS window and ends. A broken version (the card,
+   or "nothing opens") opens no such window.
 9. **Graphics** (stage 2): vgademo.com sets mode 13h -- the window grows
    to the 640x480 4:3 picture (G3) -- and swatches of its 16x16 palette grid
    are the VGA's default DAC colours where 320x200 lands at 4:3 (x2, x2.4),
@@ -46,11 +51,16 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    720x400 and the screen equals the font's "VGA demo done.". A card that
    drew nothing, a wrong palette, a squashed picture or a window that never
    resized each fail a different check.
-8. **The File Manager's Open** (`open FILE`, uopen as the File Manager
-   calls it): helloexe.exe goes through Retro Launcher, which runs it at
-   once because `w16 --check` says `dos`; hello.com through the hidden DOS
-   entry -- each opens its DOS window and ends. A broken version (the card,
-   or "nothing opens") opens no such window.
+10. **The mouse** (mouse16.c, seamless): mousedemo.com shows the driver's
+   cursor; the REAL pointer parked over cell (40,12) makes its top row read
+   "column 40, row 12" dot for dot, the compositor draws NO pointer there
+   (the shape is none and the pixels where its arrow would be are the black
+   screen) while that cell is the driver's inverted one, and a click through
+   QEMU's PS/2 mouse is counted. Ctrl+F10 locks the pointer: QEMU's relative
+   motion moves the DOS mouse to a higher column while the real pointer stays
+   put; Ctrl+F10 again lets go and puts the real pointer where the DOS mouse
+   is -- the top row then names the cell under it. Esc ends the program and
+   the pointer is drawn again.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
@@ -59,7 +69,7 @@ tools/hostchecks/dos16_hostcheck.py.
 RUNNER = {"name": "dos16_window",
           "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
                     "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager, "
-                    "VGA graphics at 4:3"}
+                    "VGA graphics at 4:3, the mouse (seamless, Ctrl+F10's lock)"}
 
 import argparse
 import os
@@ -81,7 +91,7 @@ GREY, BLACK = (170, 170, 170), (0, 0, 0)
 
 
 def expected(rows, cursor):
-    """The text screen as vga16.c draws a grey-on-black one at its first frame: the cursor lit."""
+    """The text screen as vga16.c draws a grey-on-black one at its first frame: the cursor lit (None: off)."""
     from PIL import Image
     g = font()
     im = Image.new("RGB", (W, H), BLACK)
@@ -95,8 +105,8 @@ def expected(rows, cursor):
                         px[c * 9 + x, r * 16 + y] = GREY
                 if 0xC0 <= ch <= 0xDF and bits & 1:
                     px[c * 9 + 8, r * 16 + y] = GREY
-    cr, cc = cursor
-    for y in (13, 14):
+    cr, cc = cursor or (0, 0)
+    for y in ((13, 14) if cursor else ()):
         for x in range(9):
             px[cc * 9 + x, cr * 16 + y] = GREY
     return im
@@ -115,8 +125,8 @@ def differs(a, b):
     """How many pixels differ, and the first one."""
     pa, pb = a.load(), b.load()
     n, first = 0, None
-    for y in range(H):
-        for x in range(W):
+    for y in range(min(a.size[1], b.size[1])):
+        for x in range(min(a.size[0], b.size[0])):
             if pa[x, y] != pb[x, y]:
                 n += 1
                 first = first or (x, y, pa[x, y], pb[x, y])
@@ -303,6 +313,67 @@ def graphics(dbg, qmp, res, tmp):
     dbg.close_window(title)
 
 
+def row_band(im, r):
+    return im.crop((0, r * 16, W, r * 16 + 16))
+
+
+def mouse(dbg, qmp, res, tmp):
+    prog, title = "mousedemo.com", "MOUSEDEMO.COM - DOS"
+    dbg.as_user(f"printf 'scale=1\\n' > {CONF.format(prog)}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window", win is not None, "no window")
+    if not win:
+        return
+    c = win["content"]
+    def top(col, row, clicks):
+        return f"Mouse at column {col}, row {row}. Buttons 0, clicks {clicks}."
+
+    def top_is(text):
+        want = row_band(expected([text], None), 0)
+        return differs(row_band(screen_of(dbg, qmp, win, tmp, "mouse"), 0), want)[0] == 0
+
+    # Cell (40,12)'s middle: 364 of 720 is position 323 of 640, column 40; 200 of 400 is row 12.
+    dbg.warp_cursor(qmp, c["x"] + 364, c["y"] + 200)
+    at = poll(lambda: top_is(top(40, 12, 0)), 10)
+    res.check("the real pointer over cell (40,12) is the DOS mouse there: the top row says so, dot for dot", at,
+              "top row differs")
+    shape = dbg.cursor_shape()
+    im = screen_of(dbg, qmp, win, tmp, "mouse_cell")
+    cell = im.getpixel((40 * 9 + 1, 12 * 16 + 1))
+    arrow = [im.getpixel((x, y)) for x in range(369, 377) for y in range(201, 219)]   # column 41: blank
+    res.check("over the picture the compositor draws no pointer (shape none, black where its arrow would be) "
+              "and the driver's cell is inverted", shape == dbg.CURSOR_NONE and cell == GREY and
+              all(p == BLACK for p in arrow), f"shape {shape}, cell {cell}, arrow area {set(arrow)}")
+    qmp.click()
+    res.check("a click through QEMU's mouse is counted", poll(lambda: top_is(top(40, 12, 1)), 10), "not counted")
+
+    before = dbg.cursor()
+    qmp.combo(["ctrl", "f10"])
+    dbg.settle()
+    qmp.move_rel(60, 0)
+    dbg.settle()
+
+    def moved_on():                                    # some column past 40 on row 12, whatever the speed
+        return any(top_is(top(col, 12, 1)) for col in range(41, 80))
+    on = poll(moved_on, 10)
+    res.check("Ctrl+F10 locks the pointer: relative motion moves the DOS mouse on, the real pointer stays put",
+              on and dbg.cursor() == before, f"moved on {on}, pointer {before} -> {dbg.cursor()}")
+    qmp.combo(["ctrl", "f10"])
+    dbg.settle()
+    px, py = dbg.cursor()
+    col = (px - c["x"]) * 640 // 720 // 8
+    res.check("Ctrl+F10 again lets go and puts the real pointer where the DOS mouse is",
+              (px, py) != before and poll(lambda: top_is(top(col, 12, 1)), 10),
+              f"pointer {before} -> {(px, py)}, column {col}")
+    qmp.send_key("esc")
+    ended = poll(lambda: "close" in dbg.widgets(title), 10)
+    dbg.warp_cursor(qmp, c["x"] + 300, c["y"] + 300)
+    res.check("Esc ends the program, and the pointer is drawn over the picture again",
+              ended and dbg.cursor_shape() == dbg.CURSOR_NORMAL, f"ended {ended}, shape {dbg.cursor_shape()}")
+    dbg.as_user(f"rm -f {CONF.format(prog)}")
+    dbg.close_window(title)
+
+
 def from_files(dbg, res):
     for prog in ("helloexe.exe", "hello.com"):
         title = prog.upper() + " - DOS"
@@ -356,6 +427,7 @@ def main():
         prompt(dbg, qmp, res, args.tmp)
         from_files(dbg, res)
         graphics(dbg, qmp, res, args.tmp)
+        mouse(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

@@ -18,7 +18,9 @@ and so is **the prompt's polish** -- DIR's switches, one folder a drive
 for the machine, the template keys and DOSKEY's, INT 2Eh, KEYB and
 Ctrl+Break (below, "The prompt's polish as built"). **Stage 2 --
 CGA, EGA and VGA graphics -- is BUILT** the same day (below, "Stage 2
-as built"): MS-DOS 6.22's QBasic draws in every SCREEN mode.
+as built"): MS-DOS 6.22's QBasic draws in every SCREEN mode. **The
+mouse** -- INT 33h, the PS/2 BIOS, seamless with Ctrl+F10's lock -- is
+built the same day (below, "The mouse as built").
 
 ## The finding that shapes the plan
 
@@ -566,6 +568,70 @@ program plus MS-DOS's tools when the reference VM is here.
   reference VM is here, MS-DOS 6.22's TREE `/F /A`, a DEBUG session that
   loads, edits and writes a file, EXPAND making Windows 3.11's CALC.EXE
   byte for byte, and QBasic's File Open listing and opening a `.BAS`.
+
+## The mouse as built (2026-12-03)
+
+Picked 2026-12-03, each the recommended option, over stage 3's sound,
+the speed setting and the JIT's A000 trap.
+
+- **What real systems do.** MS MOUSE.COM is a TSR on INT 33h and IRQ 12
+  (or a serial port's IRQ 4) that draws its own cursor into video memory
+  and calls a program's handler from the interrupt. DOSBox has the same
+  driver in the host, its handler run from an IRQ 12 stub, the cursor
+  drawn into emulated memory, and the pointer captured on a click
+  (Ctrl+F10 releases; Staging adds a "seamless" mode). NTVDM in a window
+  followed the Windows pointer and drew no DOS cursor at all.
+- **Seamless, with Ctrl+F10's lock** (`dosapp16.c`). Over the picture the
+  desktop's pointer IS the DOS mouse: the picture spans the program's
+  ranges (DOSBox's mapping, so a game's narrowed 0-319 is still reached
+  edge to edge), and mickeys are made from the moves. Once a program
+  resets the driver the desktop's pointer is hidden over the picture,
+  so only the DOS cursor shows -- or none, for a program drawing its
+  own. Ctrl+F10 takes a pointer lock (`uapp_lock_pointer()`, new to the
+  toolkit's main window) for a game that steers by motion -- the status
+  bar says "Mouse locked · Ctrl+F10 releases it" -- and again lets go,
+  as do losing the focus and the program's end; letting go puts the
+  desktop's pointer where the DOS mouse is, and so does a program's own
+  04h while the pointer is over the picture, so a game recentring it each
+  frame reads motion from there. Rejected: a lock on the first click
+  (DOSBox's default), awkward for EDIT; seamless alone (NTVDM), where
+  a game turning with the mouse stops at the window's edge.
+- **The cursor is drawn into the picture, never into video memory**
+  (`mouse16_snapshot()`): the driver keeps the show count, 0Ah's text
+  masks and 09h's graphics masks, and the snapshot applies them -- a
+  text cell through its screen and cursor masks, 16x16 pixels in the
+  colour memory holds, before the attribute controller, as MOUSE.COM
+  drew them (`vga16_raw_get()`). A program reading the screen back never
+  finds the cursor in it. Rejected: drawing into B800/A000 with what was
+  under it saved (MOUSE.COM's, DOSBox's), faithful down to the smears a
+  program that forgot to hide it left; the desktop's pointer only
+  (NTVDM's), which loses a program's own shapes.
+- **The driver** (`mouse16.c`): INT 33h 00h-24h and 26h -- reset, show
+  and hide, position and buttons, press and release counts, ranges, the
+  cursors, mickeys, 0Ch's handler and 14h's swap, 18h's handlers for a
+  Shift/Ctrl/Alt combination, the state saved and restored, sensitivity,
+  1Fh/20h, version 8.05 on a PS/2 mouse. Positions are MOUSE.COM's
+  virtual screen's, 640 across, given to a program in its granularity
+  (a text cell's, a doubled pixel's). A call it does not know is left
+  alone, as MOUSE.COM's, with a line in the log. INT 15h C2h is the PS/2
+  BIOS: enable, reset, rate, resolution, type, status and scaling, and
+  a handler hearing three-byte packets (status, x, y, with y counting
+  up). **A program's handlers are removed at its end**, and its cursor
+  hidden: they point into memory DOS has just freed.
+- **IRQ 12 is a real slave 8259** (`pc16.c`): the AT's second
+  controller, cascaded into the master's IRQ 2, base 70h, IRQ 12 open as
+  a loaded driver leaves it. Its handler (74h) is guest code in the BIOS
+  segment around a BOP that says whether to call INT 33h's handler and
+  with what, then the PS/2 BIOS's with its four words pushed, then the
+  EOI to both chips; the other slave lines' default handlers send the
+  pair of EOIs too.
+- **Not built**: 0Ah's hardware text cursor (drawn the software way),
+  13h's double speed, and the wheel (CuteMouse's WheelAPI).
+- **Tests**: `tools/w16/dos/mousetest.asm` in `dos16_hostcheck.py`, on a
+  timeline of host input (`run --mouse`), with five positive controls;
+  MS-DOS 6.22's EDIT opening its File menu on a click (local only); and
+  `dos16_window_test.py`'s mouse case through QEMU's PS/2 mouse, with the
+  sample `mousedemo.com`.
 
 ## Not planned
 

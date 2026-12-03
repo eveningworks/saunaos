@@ -46,6 +46,24 @@ void bios16_init(struct dos16 *d) {
                                      0xCF };
     memcpy(bios + INT08_OFF, int08, sizeof int08);
     wr16(d, 0x08 * 4, INT08_OFF);
+    // The mouse's IRQ 12, guest code too: a program's handler is a far call from it, INT 33h's with the
+    // registers the BOP set (BP nonzero: call it), then the PS/2 BIOS's with its four words pushed.
+    static const uint8_t int74[] = {
+        0x1E, 0x06, 0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55,    // push ds es ax bx cx dx si di bp
+        0xC4, 0xC4, DOS16_BOP_MOUSE, 0x00,                        // BOP: INT 33h's handler?
+        0x85, 0xED, 0x74, 0x05,                                   // test bp,bp; jz +5
+        0x2E, 0xFF, 0x1E, DOS16_MOUSE_H33 & 0xFF, DOS16_MOUSE_H33 >> 8,     // call far [cs:H33]
+        0xC4, 0xC4, DOS16_BOP_MOUSE, 0x01,                        // BOP: the PS/2 BIOS's?
+        0x85, 0xED, 0x74, 0x0C,                                   // test bp,bp; jz +12
+        0x50, 0x53, 0x51, 0x52,                                   // push ax bx cx dx: status, x, y, 0
+        0x2E, 0xFF, 0x1E, DOS16_MOUSE_HPS2 & 0xFF, DOS16_MOUSE_HPS2 >> 8,   // call far [cs:HPS2]
+        0x83, 0xC4, 0x08,                                         // add sp,8
+        0xB0, 0x20, 0xE6, 0xA0, 0xE6, 0x20,                       // mov al,20h; out A0h,al; out 20h,al
+        0x5D, 0x5F, 0x5E, 0x5A, 0x59, 0x5B, 0x58, 0x07, 0x1F,    // pop bp di si dx cx bx ax es ds
+        0xCF };
+    _Static_assert(DOS16_MOUSE_STUB + sizeof int74 <= DOS16_MOUSE_H33, "the IRQ 12 stub fits below its pointers");
+    memcpy(bios + DOS16_MOUSE_STUB, int74, sizeof int74);
+    wr16(d, 0x74 * 4, DOS16_MOUSE_STUB);
     memcpy(bios + FONT_OFF, vga16_font, sizeof vga16_font);
     memcpy(bios + FONT14_OFF, vga16_font14, sizeof vga16_font14);
     memcpy(bios + FONT8_OFF, vga16_font8, sizeof vga16_font8);
@@ -558,6 +576,7 @@ static int int15(struct dos16 *d) {
     switch (c->r[R_AX].w >> 8) {
     case 0x4F: bios16_ret_flag(d, F_CF, 1); return 0;           // the keyboard intercept: keep the key
     case 0x88: c->r[R_AX].w = 0; bios16_ret_flag(d, F_CF, 0); return 0;   // no extended memory
+    case 0xC2: return mouse16_int15(d);                         // the PS/2 pointing device
     default:
         c->r[R_AX].w = (uint16_t)(0x8600 | (c->r[R_AX].w & 0xFF));
         bios16_ret_flag(d, F_CF, 1);
@@ -610,13 +629,15 @@ static int int00(struct dos16 *d) {
     cpu16_set_fault(&d->cpu, FAULT_INT, "divide error, and the program did not hook INT 0");
     return -1;
 }
+// The slave PIC's lines nobody hooked: the end of the interrupt, to both chips, as the AT BIOS's.
+static int irq_slave(struct dos16 *d) { pc16_eoi_slave(d); return 0; }
 // INT 24h, the critical-error handler nobody installed: fail the call.
 static int int24(struct dos16 *d) { d->cpu.r[R_AX].w = (uint16_t)((d->cpu.r[R_AX].w & 0xFF00) | 3); return 0; }
 
 // The vectors with a service. The hardware's and the hooks a program is told to chain to (the
-// timer tick 1Ch, idle 28h, the network 2Ah and the multiplexer 2Fh -- nothing installed answers, AL stays 00h --
-// and the mouse driver 33h, absent: AX stays 0000h) just return; everything else stops the
-// program, naming the call, rather than guessing at an answer.
+// timer tick 1Ch, idle 28h, the network 2Ah and the multiplexer 2Fh -- nothing installed answers, AL
+// stays 00h) just return; everything else stops the program, naming the call, rather than guessing
+// at an answer. INT 33h is the mouse driver (mouse16.c); IRQ 12's 74h is guest code (bios16_init()).
 static int (*const g_vec[256])(struct dos16 *) = {
     [0x00] = int00,
     [0x08] = int08, [0x09] = int09, [0x0A] = nothing, [0x0B] = nothing,
@@ -624,9 +645,9 @@ static int (*const g_vec[256])(struct dos16 *) = {
     [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x15] = int15, [0x16] = int16, [0x1A] = int1a,
     [0x1B] = dos16_int1b, [0x1C] = nothing,
     [0x20] = int20, [0x21] = dos16_int21, [0x23] = nothing, [0x24] = int24,
-    [0x28] = nothing, [0x2A] = nothing, [0x2F] = nothing, [0x33] = nothing,
-    [0x70] = nothing, [0x71] = nothing, [0x72] = nothing, [0x73] = nothing,
-    [0x74] = nothing, [0x75] = nothing, [0x76] = nothing, [0x77] = nothing,
+    [0x28] = nothing, [0x2A] = nothing, [0x2F] = nothing, [0x33] = mouse16_int33,
+    [0x70] = irq_slave, [0x71] = irq_slave, [0x72] = irq_slave, [0x73] = irq_slave,
+    [0x74] = irq_slave, [0x75] = irq_slave, [0x76] = irq_slave, [0x77] = irq_slave,
 };
 
 int bios16_int(struct dos16 *d, uint8_t n) {

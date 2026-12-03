@@ -350,6 +350,7 @@ int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     wr16(d, 0x43 * 4 + 2, DOS16_BIOS_SEG);
     wr16(d, 0x1F * 4, FONT8_OFF + 128 * 8);
     wr16(d, 0x1F * 4 + 2, DOS16_BIOS_SEG);
+    mouse16_mode(d);                                             // MOUSE.COM hooks INT 10h for this
     return 0;
 }
 
@@ -506,6 +507,64 @@ static uint32_t dac_rgb(const struct vga16 *v, uint8_t i) {
     return r << 16 | g << 8 | b;
 }
 
+// How the CRTC scans a graphics mode out: what vga16_snapshot() and the mouse's cursor read pixels by.
+struct scan {
+    int k;
+    unsigned w, h, start, lc_row, off, pan;
+};
+
+static void scan_of(const struct dos16 *d, struct scan *sc) {
+    const struct vga16 *v = &d->vga;
+    sc->k = kind_of(v);
+    sc->start = (unsigned)(v->crtc[0x0C] << 8 | v->crtc[0x0D]);
+    if (sc->k == K_CGA2 || sc->k == K_CGA1) {
+        sc->w = sc->k == K_CGA2 ? 320 : 640;
+        sc->h = 200;
+        return;
+    }
+    // The size from the CRTC: display end in lines, each row repeated by the maximum scan line and
+    // the double scan; 8 dots a character clock, two a pixel in the 256-colour modes.
+    unsigned vde = v->crtc[0x12] | (v->crtc[7] & 0x02) << 7 | (v->crtc[7] & 0x40) << 3;
+    unsigned rep = ((v->crtc[9] & 0x1F) + 1u) * (v->crtc[9] & 0x80 ? 2u : 1u);
+    unsigned lc = v->crtc[0x18] | (v->crtc[7] & 0x10) << 4 | (v->crtc[9] & 0x40) << 3;
+    sc->w = (v->crtc[1] + 1u) * (sc->k == K_PLANAR ? 8u : 4u);
+    sc->h = (vde + 1u) / rep;
+    if (sc->w > 1024) sc->w = 1024;
+    if (!sc->h) sc->h = 1;
+    if (sc->w * sc->h > DOS16_GFX_MAX) sc->h = DOS16_GFX_MAX / sc->w;
+    sc->lc_row = (lc + rep) / rep;
+    sc->off = sc->k == K_256 ? v->crtc[0x13] * 8u : line_bytes(v);   // 256 colours: the chained byte address
+    sc->pan = sc->k == K_PLANAR ? v->attr[0x13] & 7 : (v->attr[0x13] >> 1) & 3;
+}
+
+// Pixel (x, y)'s colour as memory holds it: a CGA mode's 2 or 1 bits, the planes' 4, or a byte.
+static inline unsigned raw_at(const struct dos16 *d, const struct scan *sc, unsigned x, unsigned y) {
+    const struct vga16 *v = &d->vga;
+    if (sc->k == K_CGA2) return (unsigned)(d->mem[cga_at(x / 4, y)] >> (6 - 2 * (x & 3)) & 3);
+    if (sc->k == K_CGA1) return (unsigned)(d->mem[cga_at(x / 8, y)] >> (7 - (x & 7)) & 1);
+    unsigned line = y >= sc->lc_row ? (y - sc->lc_row) * sc->off : (sc->k == K_256 ? sc->start * 4 : sc->start) + y * sc->off;
+    unsigned px = x + (y >= sc->lc_row ? 0 : sc->pan);
+    if (sc->k == K_256) return d->mem[WIN + ((line + px) & 0xFFFF)];
+    if (sc->k == K_MODEX) return v->planes[px & 3][(line + px / 4) & 0xFFFF];
+    unsigned a = (line + px / 8) & 0xFFFF, b = 7 - (px & 7), c = 0;
+    for (int p = 0; p < 4; p++) c |= (unsigned)(v->planes[p][a] >> b & 1) << p;
+    return c;
+}
+
+// A colour as memory holds it, to the DAC's index the scan-out sends.
+static inline uint8_t raw_index(const struct vga16 *v, int k, unsigned c) {
+    if (k == K_256 || k == K_MODEX) return (uint8_t)c;
+    return attr_dac(v, k == K_PLANAR ? c & v->attr[0x12] : c);
+}
+
+unsigned vga16_raw_get(const struct dos16 *d, unsigned x, unsigned y) {
+    struct scan sc;
+    scan_of(d, &sc);
+    return sc.k == K_TEXT || x >= sc.w || y >= sc.h ? 0 : raw_at(d, &sc, x, y);
+}
+
+uint8_t vga16_raw_index(const struct dos16 *d, unsigned colour) { return raw_index(&d->vga, kind_of(&d->vga), colour); }
+
 void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     const struct vga16 *v = &d->vga;
     int k = kind_of(v);
@@ -529,47 +588,13 @@ void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     for (unsigned i = 0; i < 256; i++) s->pal[i] = dac_rgb(v, (uint8_t)i);
     uint8_t mode = d->mem[BDA(0x49)];
     memcpy(s->card, mode >= 4 && mode <= 6 ? "CGA" : mode >= 0x0D && mode <= 0x10 ? "EGA" : "VGA", 4);
-    unsigned w, h;
-    if (k == K_CGA2 || k == K_CGA1) {
-        w = k == K_CGA2 ? 320 : 640;
-        h = 200;
-        s->colours = k == K_CGA2 ? 4 : 2;
-        for (unsigned y = 0; y < h; y++)
-            for (unsigned x = 0; x < w; x++) {
-                unsigned c = k == K_CGA2 ? (unsigned)(d->mem[cga_at(x / 4, y)] >> (6 - 2 * (x & 3)) & 3)
-                                         : (unsigned)(d->mem[cga_at(x / 8, y)] >> (7 - (x & 7)) & 1);
-                s->idx[y * w + x] = attr_dac(v, c);
-            }
-    } else {
-        // The size from the CRTC: display end in lines, each row repeated by the maximum scan line and
-        // the double scan; 8 dots a character clock, two a pixel in the 256-colour modes.
-        unsigned vde = v->crtc[0x12] | (v->crtc[7] & 0x02) << 7 | (v->crtc[7] & 0x40) << 3;
-        unsigned rep = ((v->crtc[9] & 0x1F) + 1u) * (v->crtc[9] & 0x80 ? 2u : 1u);
-        unsigned lc = v->crtc[0x18] | (v->crtc[7] & 0x10) << 4 | (v->crtc[9] & 0x40) << 3;
-        w = (v->crtc[1] + 1u) * (k == K_PLANAR ? 8u : 4u);
-        h = (vde + 1u) / rep;
-        if (w > 1024) w = 1024;
-        if (!h) h = 1;
-        if (w * h > DOS16_GFX_MAX) h = DOS16_GFX_MAX / w;
-        unsigned lc_row = (lc + rep) / rep, off = line_bytes(v);
-        s->colours = k == K_PLANAR ? ((v->attr[0x12] & 0x0F) == 1 ? 2 : 16) : 256;
-        if (k == K_256) off = v->crtc[0x13] * 8u;                // doubleword: the chained byte address
-        unsigned pan = k == K_PLANAR ? v->attr[0x13] & 7 : (v->attr[0x13] >> 1) & 3;
-        for (unsigned y = 0; y < h; y++) {
-            unsigned line = y >= lc_row ? (y - lc_row) * off : (k == K_256 ? start * 4 : start) + y * off;
-            uint8_t *o = s->idx + y * w;
-            for (unsigned x = 0; x < w; x++) {
-                unsigned px = x + (y >= lc_row ? 0 : pan);
-                if (k == K_256) o[x] = d->mem[WIN + ((line + px) & 0xFFFF)];
-                else if (k == K_MODEX) o[x] = v->planes[px & 3][(line + px / 4) & 0xFFFF];
-                else {
-                    unsigned a = (line + px / 8) & 0xFFFF, b = 7 - (px & 7), c = 0;
-                    for (int p = 0; p < 4; p++) c |= (unsigned)(v->planes[p][a] >> b & 1) << p;
-                    o[x] = attr_dac(v, c & v->attr[0x12]);
-                }
-            }
-        }
+    struct scan sc;
+    scan_of(d, &sc);
+    s->colours = k == K_CGA2 ? 4 : k == K_CGA1 ? 2 : k == K_PLANAR ? ((v->attr[0x12] & 0x0F) == 1 ? 2 : 16) : 256;
+    for (unsigned y = 0; y < sc.h; y++) {
+        uint8_t *o = s->idx + y * sc.w;
+        for (unsigned x = 0; x < sc.w; x++) o[x] = raw_index(v, k, raw_at(d, &sc, x, y));
     }
-    s->w = (uint16_t)w;
-    s->h = (uint16_t)h;
+    s->w = (uint16_t)sc.w;
+    s->h = (uint16_t)sc.h;
 }
