@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 218 | 325 |
+| [The GUI](#the-gui) | 219 | 325 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **647** | **1044** |
+| **Total** | **648** | **1044** |
 <!-- END at-a-glance -->
 
 
@@ -751,6 +751,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 are built (2026-12-03): our own layer on w16's CPU, inside `w16`.
 
 - [ ] DOS's FCB calls (0Fh-17h, 21h-24h, 29h) are missing, so MS-DOS's TREE stops at 11h; 26h (create a PSP) stops DEBUG
+- [ ] INT 21h 60h (TRUENAME, a path made canonical) is missing, so MS-DOS 6.22's EXPAND.EXE stops before expanding anything
 - [ ] A DOS program's speed is fixed at 3000 instructions a millisecond: no "as fast as possible" and no setting till stage 5
 - [ ] DOS stage 3: sound -- the speaker, a Sound Blaster with DMA, an OPL synthesizer
 - [ ] A DOS program has no mouse: INT 33h answers "no driver", so a game wanting one cannot be played
