@@ -3055,13 +3055,14 @@ desktop with no shortcuts. Alt+F4 is deliberately NOT inhibited: it stays
 the break combination, which costs the ability to rebind Alt+F4 itself
 and buys a window holding the inhibitor always being closeable.
 
-**What this keyboard cannot express, and why the Task Manager default is
-not Windows'.** The driver drops Ctrl with anything that is not a letter,
-and folds Ctrl+letter to a control code before anyone sees it. So
-Ctrl+Shift+Esc can never be delivered -- it was the first default here
-and could never have fired -- while Ctrl+Alt+Delete can, because Delete
-is pushed before the Ctrl fold. `keycombo_matches()` undoes the fold so
-that nothing above it has to know any of this.
+**Task Manager is Super+Esc and Ctrl+Shift+Esc, Windows' keys** (since
+2026-12-03). The driver folds Ctrl+letter to a control code before anyone
+sees it, and `keycombo_matches()` undoes that fold so nothing above it has
+to know; Ctrl with any other key arrives as the key plus `KEY_MOD_CTRL`.
+It once dropped Ctrl with a non-letter, which made Ctrl+Shift+Esc a
+default that could never fire, and Ctrl+Alt+Delete stood in for it until
+then. Ctrl+Alt+Delete is left unbound: on Windows it is the secure
+attention key, a screen of its own, not a launcher for one program.
 
 ## Five mouse buttons, and the app decides what the extra ones mean
 

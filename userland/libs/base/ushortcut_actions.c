@@ -47,12 +47,9 @@ static const struct shortcut_action ACTIONS[] = {
     { "screenshot.region", "Screenshot of a region",   "Open the screenshot tool ready to drag an area",
       "/bin/wm/apps/screenshot", "", "--mode region" },
     { "task_manager", "Task Manager",  "Open the task manager",
-      "/bin/wm/system/taskmgr",  "Ctrl+Alt+Delete", 0 },
-    // ^ NOT Windows' Ctrl+Shift+Esc, and not by preference: this
-    // keyboard driver DROPS Ctrl with anything that is not a letter
-    // (kernel/drivers/input/keyboard.c), and Esc comes off the layout
-    // rather than the special-key table, so Ctrl+Shift+Esc can never
-    // reach anyone. Delete is pushed before the Ctrl fold, so it can.
+      "/bin/wm/system/taskmgr",  "Super+Esc, Ctrl+Shift+Esc", 0 },
+    // ^ Windows' Ctrl+Shift+Esc. Ctrl+Alt+Delete is a secure-attention
+    // key there, a screen of its own, not a launcher for this.
 };
 #define ACTION_COUNT ((int)(sizeof ACTIONS / sizeof ACTIONS[0]))
 

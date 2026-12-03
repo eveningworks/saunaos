@@ -4,5 +4,5 @@ Scope=user
 Label=Task Manager
 Category=Shortcuts
 Group=Applications
-Default=Ctrl+Alt+Delete
+Default=Super+Esc, Ctrl+Shift+Esc
 Description=Open the task manager

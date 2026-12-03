@@ -55,7 +55,8 @@ DEFAULTS = [
     ("screenshot",   "Print Screen",  "gui key 0xf888",           "/bin/wm/apps/screenshot"),
     ("screenshot.screen", "Shift+Print Screen", "gui key 0xf888 shift", "/bin/wm/apps/screenshot"),
     ("screenshot.window", "Alt+Print Screen",   "gui key 0xf888 alt",   "/bin/wm/apps/screenshot"),
-    ("task_manager", "Ctrl+Alt+Del",  "gui key 0xf788 ctrl alt",  "/bin/wm/system/taskmgr"),
+    ("task_manager", "Super+Esc",     "gui key 0x1b super",       "/bin/wm/system/taskmgr"),
+    ("task_manager", "Ctrl+Shift+Esc", "gui key 0x1b ctrl shift", "/bin/wm/system/taskmgr"),
 ]
 
 
@@ -282,9 +283,9 @@ def run_rebinding(dbg, qmp, res):
               "stored and reloaded but the key does nothing")
 
     dbg.logs("wm: shortcut ->", clear=True)
-    dbg.send("gui key 0xf788 ctrl alt")
+    dbg.send("gui key 0x1b ctrl shift")
     res.check("...and the OLD key no longer does", not fired(dbg),
-              "Ctrl+Alt+Delete still launches the task manager")
+              "Ctrl+Shift+Esc still launches the task manager")
 
     dbg.send(f"sh rm {CONF}")        # leave the machine as it was found
 
