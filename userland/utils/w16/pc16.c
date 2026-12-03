@@ -254,6 +254,8 @@ uint8_t pc16_cmos(uint8_t reg) {
 // --- ports ------------------------------------------------------------------------
 
 static uint8_t in8(struct dos16 *d, uint16_t port) {
+    uint8_t v;
+    if (port >= 0x3B4 && port <= 0x3DA && vga16_port_in(d, port, &v)) return v;   // the VGA's (vgacard16.c)
     switch (port) {
     case 0x20: case 0x21: case 0xA0: case 0xA1: return pic_in(d, port);
     case 0x40: case 0x41: case 0x42: return pit_in(d, port - 0x40u);
@@ -278,6 +280,7 @@ static uint8_t in8(struct dos16 *d, uint16_t port) {
 }
 
 static void out8(struct dos16 *d, uint16_t port, uint8_t v) {
+    if (port >= 0x3B4 && port <= 0x3DA && vga16_port_out(d, port, v)) return;
     switch (port) {
     case 0x20: case 0x21: case 0xA0: case 0xA1: pic_out(d, port, v); return;
     case 0x40: case 0x41: case 0x42: case 0x43: pit_out_port(d, port, v); return;

@@ -994,7 +994,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `vga16.c`, `command16.c` and `conline16.c` with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `vga16.c`, `vgacard16.c`, `command16.c` and `conline16.c` with
   `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
@@ -1009,7 +1009,10 @@ the rest in the sweep. Each stays a standalone script with its own
   text, the clock's milliseconds and idle share asserted, and a program
   calling a missing function stopping with its name at the program's own
   INT; the screen's pixels against `vgafont16.c` (a glyph, the ninth dot,
-  blinking, the cursor); and 3000 mutated copies of each sample through
+  blinking, the cursor); the VGA a mode a run (`tools/w16/dos/gfxtest.asm`:
+  13h, 12h's latches and write modes, mode X, CGA mode 4, 40 columns), each
+  picture probed pixel by pixel (`run --probe "x,y;..."`, and `--ppm FILE`
+  to look at one); and 3000 mutated copies of each sample through
   the parser, loader and 8 emulated ms with no drive to touch. Under our
   COMMAND.COM (`run --shell`, a `.BAT`, or a folder: a prompt there):
   `exectest` (EXEC, 4Dh answered once, the child's memory freed, standard

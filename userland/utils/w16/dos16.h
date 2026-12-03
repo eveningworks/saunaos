@@ -1,7 +1,7 @@
 // dos16.h -- a DOS machine on w16's CPU (docs/design/dos-design.md): the
 // first megabyte at linear 0 of the arena, a vector table the program can
 // hook, the BIOS (bios16.c) and DOS (dos16.c) serviced in C through BOP stubs
-// in the BIOS segment, and the text screen drawn from B800 (vga16.c).
+// in the BIOS segment, and a VGA (vgacard16.c) drawn once a frame (vga16.c).
 //
 // None of it knows a window: w16's DOS window (dosapp16.c) runs the CPU on a
 // thread and draws snapshots, and the host check runs the same machine
@@ -19,7 +19,8 @@
 #define DOS16_BDA_SEG    0x0040u     // the BIOS data area
 #define DOS16_FIRST_MCB  0x0100u     // DOS's memory starts here: everything below is the IVT, BDA and DOS's data
 #define DOS16_MEM_TOP    0xA000u     // 640 KiB: the first paragraph past conventional memory
-#define DOS16_TEXT_SEG   0xB800u     // colour text mode's page 0
+#define DOS16_GFX_SEG    0xA000u     // the EGA/VGA graphics modes' window
+#define DOS16_TEXT_SEG   0xB800u     // colour text mode's page 0, and the CGA graphics modes' memory
 #define DOS16_BIOS_SEG   0xF000u     // the stubs every default vector points at
 #define DOS16_MEM_SIZE   0x110000u   // the first megabyte and the HMA: what real mode can address with A20 on
 
@@ -88,6 +89,25 @@ struct pc16_kbc {
     uint8_t port61;
 };
 
+// The VGA (vgacard16.c): its registers as a program programs them, and its 256 KiB as four planes.
+// CHAINED MODES ARE PLAIN MEMORY: text and CGA modes at B800 and mode 13h at A000 live in the arena
+// and are drawn from it; only while a mode is PLANAR (EGA's 16 colours, mode X) is A000's window the
+// CPU's mmio window, its bytes these planes behind the latches. Switching between the two copies the
+// picture across (mode 13h's byte a is plane a & 3, offset a >> 2).
+struct vga16 {
+    uint8_t misc;
+    uint8_t seq_i, seq[5];
+    uint8_t gc_i, gc[9];
+    uint8_t crtc_i, crtc[0x19];
+    uint8_t attr_i, attr_data, attr[0x15];   // attr_data: 3C0h's flip-flop expects a value next
+    uint8_t dac[256][3];                     // 6 bits a component
+    uint8_t pel_mask, dac_w, dac_r, dac_c, dac_reading;
+    uint8_t dac_part[3];
+    uint8_t latch[4];
+    uint8_t planar;                          // A000's window is the mmio window
+    uint8_t planes[4][65536];
+};
+
 struct dos16_shell;
 
 // A keyboard layout as the BIOS's INT 9 types it -- KEYB's job on DOS. kbd16.c reads it; keyb16.c
@@ -148,6 +168,7 @@ struct dos16 {
     struct pc16_pit pit[3];
     struct pc16_kbc kbc;
     uint8_t cmos_index;
+    struct vga16 vga;
 
     // The keyboard as the BIOS keeps it (kbd16.c), beyond the BDA: the key held down for typematic.
     uint8_t rep_code[3], rep_len;       // its make bytes (an E0 prefix included)
@@ -174,11 +195,21 @@ enum { DOS16_END_NORMAL = 0, DOS16_END_CTRL_C = 1, DOS16_END_CRITICAL = 2, DOS16
 
 // A snapshot of the screen as the program left it after a slice: what the
 // window draws, copied out so the CPU thread never shares a buffer with it.
+// Graphics are copied as the card would scan them out -- a colour index a
+// pixel and the palette -- so the window needs nothing of the card's.
+#define DOS16_GFX_MAX (640 * 480)
 struct dos16_screen {
+    uint8_t gfx;                // 0 text (cells), 1 graphics (idx)
+    uint8_t cols;               // text: 40 or 80 columns
+    uint8_t blink;              // text: attribute bit 7 blinks; 0, a bright background
+    uint16_t w, h, colours;     // graphics: the picture, and how many colours its mode has
+    char card[4];               // graphics: "CGA", "EGA" or "VGA", as the status bar names the mode
     uint8_t cells[DOS16_COLS * DOS16_ROWS * 2];
     uint8_t row, col;           // the cursor (BDA 40:50)
     uint8_t cur_start, cur_end; // its scan lines (BDA 40:60), in a 16-line cell
     char prog[9];               // the running program's name, its MCB's ("" for a shell): the title's
+    uint32_t pal[256];          // 0xRRGGBB: text's 16 attributes, or graphics' indices
+    uint8_t idx[DOS16_GFX_MAX];
 };
 
 // Reserve the arena (once) and build a powered-on machine: the IVT with a stub
@@ -303,13 +334,40 @@ void command16_ended(struct dos16 *d, uint16_t psp);    // that shell's PSP is g
 void command16_free(struct dos16 *d);
 #define DOS16_COMSPEC "Z:\\COMMAND.COM"
 
-// vga16.c: the screen as 720x400 pixels -- 9x16 cells, CP437 from the VGA's
-// font (vgafont16.c), the 16 colours, blinking text as it is on `frame` (a
-// count at the VGA's 70 Hz: every 32 frames), and the cursor lit or not --
-// the window blinks it at the desktop caret's pace, not the VGA's 16 frames.
+// vga16.c: the screen as pixels. Text as 720x400 -- 9x16 cells (a 40-column
+// mode's twice as wide), CP437 from the VGA's font (vgafont16.c), the
+// palette's 16 colours, blinking text as it is on `frame` (a count at the
+// VGA's 70 Hz: every 32 frames), and the cursor lit or not -- the window
+// blinks it at the desktop caret's pace, not the VGA's 16 frames. Graphics
+// as s->w x s->h, each index through the palette; the window shows that at
+// 4:3 (DOS16_GFX_W x DOS16_GFX_H), as a VGA monitor did.
 #define DOS16_PIX_W (DOS16_COLS * 9)
 #define DOS16_PIX_H (DOS16_ROWS * 16)
+#define DOS16_GFX_W 640
+#define DOS16_GFX_H 480
 void vga16_render_text(const struct dos16_screen *s, unsigned frame, int cursor_on, uint32_t *px);
-extern const uint8_t vga16_font[256 * 16];
+void vga16_render_gfx(const struct dos16_screen *s, uint32_t *px);
+extern const uint8_t vga16_font[256 * 16], vga16_font14[256 * 14], vga16_font8[256 * 8];
+
+// vgacard16.c: the card. A powered-on VGA in mode 3; its ports (3B4h-3DAh, pc16.c sends them); a
+// BIOS mode set -- the registers, the DAC and the memory as IBM's VGA BIOS leaves them, -1 for a
+// mode it has no table for; the screen copied out as the CRTC would scan it (dos16_snapshot()).
+void vga16_init(struct dos16 *d);
+int vga16_port_in(struct dos16 *d, uint16_t port, uint8_t *v);    // 1 when the port is the card's
+int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t v);
+int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear);
+void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s);
+// The BIOS's graphics: a pixel set (AL's bit 7 XORs it) and read in the current mode, and a
+// character drawn in the BIOS's font for the mode's lines (8x8, 8x14 or 8x16) at a cell, BIOS-style:
+// `fg` its colour, bit 7 XOR; 256-colour modes paint the background in `bg`.
+int vga16_graphics(const struct dos16 *d);   // the current mode draws pixels
+void vga16_pixel_put(struct dos16 *d, unsigned page, unsigned x, unsigned y, uint8_t colour);
+uint8_t vga16_pixel_get(struct dos16 *d, unsigned page, unsigned x, unsigned y);
+void vga16_glyph(struct dos16 *d, unsigned page, unsigned row, unsigned col, uint8_t ch, uint8_t fg, uint8_t bg);
+// The current mode's character cell height: 8, 14 or 16 lines.
+unsigned vga16_char_h(const struct dos16 *d);
+// A graphics mode's window on `page` scrolled (INT 10h 06h/07h), cells as text has them, the gap in `colour`.
+void vga16_scroll(struct dos16 *d, unsigned page, unsigned top, unsigned left, unsigned bottom, unsigned right,
+                  unsigned n, int dir, uint8_t colour);
 
 #endif

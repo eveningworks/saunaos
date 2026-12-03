@@ -681,7 +681,7 @@ Full entries: [`docs/tools/gen.md`](tools/gen.md).
 - `gen_toolkit_index.py` -- Generate docs/reference/toolkit.md: every ring-3 toolkit header, one line each
 - `gen_tools_index.py` -- Regenerate docs/tools.md's folder index: every tool, by folder, in one line each
 - `gen_unicode_names.py` -- the Unicode NAMES and BLOCKS of every
-- `gen_vgafont.py` -- Bake the VGA's text-mode font into userland/utils/w16/vgafont16.c
+- `gen_vgafont.py` -- Bake the VGA's ROM fonts into userland/utils/w16/vgafont16.c
 - `gen_video.py` -- the video files that ship with SaunaOS, and the
 - `gen_w16_calls.py` -- the pages that say what each Windows call w16
 - `gen_w16_ordinals.py` -- the Win16 API's ordinals and names, for w16

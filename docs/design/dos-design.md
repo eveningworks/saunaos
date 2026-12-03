@@ -16,7 +16,9 @@ COMMAND.COM, .BAT files, redirection and pipes, and a DOS Prompt in the
 Start menu -- is BUILT** the same day (below, "Stage 1b as built"),
 and so is **the prompt's polish** -- DIR's switches, one folder a drive
 for the machine, the template keys and DOSKEY's, INT 2Eh, KEYB and
-Ctrl+Break (below, "The prompt's polish as built").
+Ctrl+Break (below, "The prompt's polish as built"). **Stage 2 --
+CGA, EGA and VGA graphics -- is BUILT** the same day (below, "Stage 2
+as built"): MS-DOS 6.22's QBasic draws in every SCREEN mode.
 
 ## The finding that shapes the plan
 
@@ -175,6 +177,14 @@ with DOS and the BIOS in the host behind BOP stubs".
   compact so it never grows -- reserving full-height buttons made it
   half again as tall for the whole run. Not picked: B2, a thin bar that
   grows when the program ends.
+- **Graphics in the window**: G3 from the "DOS window in graphics
+  modes" mockups (2026-12-03) -- text keeps its 720x400, every graphics
+  mode is drawn in one 640x480 picture at 4:3, as a VGA monitor showed
+  320x200 and 640x350 alike, and the window resizes only between text
+  and graphics. Not picked: G2, one 720x540 4:3 screen for every mode,
+  text included (DOSBox Staging's default: text 35% taller than the
+  window already liked); G1, the window fitting each mode in square
+  pixels (classic DOSBox: a resize at every mode set, pictures 17% flat).
 - **The text font**: F1, the IBM VGA's 8x16 glyphs in 9-dot cells
   (VileR's conversion, CC BY-SA 4.0, `userland/utils/w16/vgafont16.c`
   from `tools/gen/gen_vgafont.py`). Not picked: F2, DejaVu Sans Mono.
@@ -419,6 +429,93 @@ DIR's switches, the drive table, INT 2Eh and Ctrl+Break in one round.
   `/S`, `/P` and `DIRCMD`, two drives' folders, INT 2Eh
   (`tools/w16/dos/int2e.asm`) and Ctrl+Break in a batch, each with a
   positive control.
+
+## Stage 2 as built (2026-12-03)
+
+Picked 2026-12-03, each the recommended option: all of stage 2 in one
+round; planar memory through one range check; the picture read once a
+frame; and the window's G3 (above, "Chosen").
+
+- **The card** is `vgacard16.c`: the sequencer, graphics controller,
+  CRTC (its lock on registers 0-7 kept), attribute controller with its
+  3C0h flip-flop (reset by reading 3DAh) and the DAC's read and write
+  indices, behind ports 3B4h-3DAh (`pc16.c` hands them over). The
+  modes are IBM's VGA BIOS parameter tables: 0-6 (0, 2 and 5 as their
+  colour twins), 0Dh, 0Eh, 10h, 11h, 12h and 13h; 7 and 0Fh, the
+  monochrome ones, stop the program by name. A mode set loads the DAC
+  the BIOS loads for its kind: the 200-line table (bit 4 intensity) for
+  the CGA modes and 0Dh/0Eh, the EGA's rgbRGB for text and the 350- and
+  480-line modes, the VGA's 256 for 13h.
+- **Chained modes are plain memory, planar ones are trapped** --
+  QEMU's split. Text and CGA at B800 and mode 13h at A000 are arena
+  bytes the program writes at the interpreter's full speed. While a
+  mode is planar (graphics, chain-4 off, odd/even off, A000's map),
+  A000-AFFF is the CPU's mmio window (`cpu16.h`'s `mmio_*`): `rd*`/`wr*`
+  in `cpu16.c` test one range and send the byte through the latches,
+  write modes 0-3, the rotate and logical function, the bit mask and
+  the map mask, or read modes 0 and 1. Turning chain-4 off copies the
+  picture into the planes (byte a is plane a & 3, offset a >> 2,
+  DOSBox's layout) and back on copies it out. **Only the interpreter's
+  accesses see the window**: the C side's pointers and the JIT's stores
+  reach the arena, so stage 4's JIT on DOS/4GW code must trap A000 too
+  before a planar game runs translated.
+- **The picture is read once a frame, from the registers as they
+  stand**: the size from the CRTC's display end, maximum scan line and
+  double scan; each line from the offset, the start address (page
+  flipping, scrolling) and the line compare (a split screen); the
+  colours through the attribute controller -- colour plane enable,
+  P5/P4 and the colour select -- and the DAC with the pel mask. So
+  320x240 mode X, a split screen and palette fades are drawn as set up;
+  a change in the middle of a frame shows whole on the next. The
+  snapshot carries an index a pixel and the 256-colour palette; the
+  window converts and scales (`w16_scaler_show_to()`: each axis its own
+  scale, Sharp's seam blend on 2.4x).
+- **Text through the palette too**: an attribute's colour is the
+  attribute controller's register, then the DAC -- a program's fade in
+  text mode works -- and bit 7 blinks or, after 1003h or a cleared
+  mode-control bit 3, is a bright background. 40-column modes draw each
+  dot twice as wide. **The cursor is the CRTC's**: the BIOS writes
+  0Eh/0Fh (where) and 0Ah/0Bh (its lines) whenever it moves or reshapes
+  it, so a program hiding it through port 3D5h hides it; INT 10h 01h
+  translates a CGA program's 8-line shape (the VGA BIOS's emulation).
+- **INT 10h's graphics**: pixels (0Ch/0Dh, bit 7 XORs) in every mode,
+  pages (05h moves the start address), the teletype, 09h/0Ah and the
+  scroll in graphics modes in the BIOS's font for the mode's lines --
+  8x8, 8x14 or 8x16, all from the VGA's ROM (`vgafont16.c`, baked by
+  `gen_vgafont.py`), drawn from whatever INT 43h points at (1Fh's for
+  the CGA modes' upper half) so a program's own font is used; 0Bh's CGA
+  palettes; 10h's attribute palette, DAC registers and blocks, colour
+  select and grey sum; 11h's 20h-24h and 30h; 12h's 30h-36h; and 1Bh's
+  state table. 08h in a graphics mode answers 0 (no glyph matching).
+  A pixel's bit 7 XORs except in the 256-colour modes, whose colours
+  use all eight bits; 05h does nothing in the modes with one page.
+  A DOS read (3Fh) into a planar mode's window goes through the card.
+  The probes a VGA without them answers by leaving the registers alone
+  return at once: VESA's 4Fh, a Video7's 6Fh, MSHERC's EFh, EGA.SYS's
+  FAh, DESQview's FEh/FFh -- and INT 2Ah, the network, joins the
+  vectors that just return. QBasic asks for three of them.
+- **The window** (G3): text 720x400, graphics one 640x480 picture; a
+  mode set between them resizes it (`uapp_resize()`), and the status
+  bar names the mode: "VGA 320x200, 256 colours", "EGA 640x350, 16
+  colours", "CGA 320x200, 4 colours", "Text 40x25".
+- **A switch on w16's command line stays a switch**: an argument
+  starting with `/` becomes a DOS path only when that file exists, or
+  when it is a file to make in a folder that exists -- so
+  `w16 QBASIC.EXE /RUN GAME.BAS` passes QBasic its `/RUN`, and
+  `w16 EDIT.COM /home/user/new.txt` still gets a DOS name.
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` runs
+  `tools/w16/dos/gfxtest.asm` a mode a run -- 13h (the DAC's ports, the
+  BIOS's pixels, a glyph from the 8x8 font), 12h (write modes 1, 2 and
+  set/reset, read mode 1, the map mask, XOR with the latches, the
+  attribute palette, the 8x16 font), mode X (the trap with `REP STOSW`,
+  read map select, the start address), CGA mode 4 (the interleave, both
+  0Bh calls) and 40-column text -- each checking itself and then
+  probed pixel by pixel against the VGA's documented defaults; five
+  positive controls. `tools/tests/gui/dos16_window_test.py` runs
+  `vgademo.com` in the window: the 4:3 picture, the palette grid at its
+  4:3 places, mode 12h's bars, and back to text. MS-DOS 6.22's QBasic
+  (`SCREEN 13, 12, 9, 7, 1, 2`, then text) was run by hand, its copy
+  being the maintainer's own.
 
 ## Not planned
 

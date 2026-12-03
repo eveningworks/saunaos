@@ -1629,6 +1629,21 @@ static int install(const char *src) {
     return rc;
 }
 
+// A command-line word that names a SaunaOS path: one that exists, or one below the root whose
+// folder exists (a file to be made). "/RUN" names neither -- the root has no such file -- and stays
+// a switch.
+static int is_host_path(const char *arg) {
+    if (arg[0] != '/') return 0;
+    if (access(arg, F_OK) == 0) return 1;
+    const char *slash = strrchr(arg, '/');
+    if (slash == arg) return 0;
+    char *dir = strndup(arg, (size_t)(slash - arg));
+    struct stat st;
+    int yes = dir && stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
+    free(dir);
+    return yes;
+}
+
 int main(int argc, char **argv) {
     struct uargs a;
     if (uargs_parse(&a, &PROG, argc, argv)) return a.status;
@@ -1803,10 +1818,12 @@ int main(int argc, char **argv) {
     }
     // What follows the program is its command line -- a document to open,
     // most often -- and a SaunaOS path in it becomes the DOS one the
-    // program can open (Z:\tests\sample.txt).
+    // program can open (Z:\tests\sample.txt). A switch looks the same
+    // (QBasic's /RUN, COMMAND's /C) and must reach the program as typed, so
+    // only a path that exists, or a file to make in a folder that does.
     for (int i = 1; i < a.argc; i++) {
         char dos[W16_PATH_MAX * 2];
-        const char *arg = a.argv[i][0] == '/' && w16_host_to_dos(a.argv[i], dos, sizeof dos) == 0 ? dos : a.argv[i];
+        const char *arg = is_host_path(a.argv[i]) && w16_host_to_dos(a.argv[i], dos, sizeof dos) == 0 ? dos : a.argv[i];
         size_t len = strlen(g_tail);
         if ((size_t)snprintf(g_tail + len, sizeof g_tail - len, "%s%s", len ? " " : "", arg) >= sizeof g_tail - len)
             return uargs_error(&PROG, "the command line is longer than DOS's 126 characters");

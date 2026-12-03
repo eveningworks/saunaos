@@ -148,6 +148,13 @@ struct cpu16 {
     // The linear arena (lin16.c), or NULL: the CPU runs without one (the host check).
     uint8_t *lin;
     uint32_t lin_size, lin_origin;
+    // A DEVICE'S MEMORY WINDOW: while mmio_len is non-zero, the interpreter's loads and stores at
+    // arena offsets [mmio_lo, mmio_lo + mmio_len) go to mmio_rd/mmio_wr a byte at a time instead of
+    // the arena -- DOS's planar VGA (vgacard16.c), whose bytes live in four planes behind latches.
+    // THE C SIDE'S POINTERS (cpu16_ptr*) AND THE JIT'S STORES STILL REACH THE ARENA.
+    uint32_t mmio_lo, mmio_len;
+    uint8_t (*mmio_rd)(struct cpu16 *c, uint32_t off);
+    void (*mmio_wr)(struct cpu16 *c, uint32_t off, uint8_t v);
 
     // THE 386'S DESCRIPTOR CACHE, in w16's shape (cpu16.c). Each segment register's descriptor
     // is found once, when the register's value changes, not on every access -- the entry is

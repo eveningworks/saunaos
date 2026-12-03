@@ -434,12 +434,7 @@ void dos16_exit(struct dos16 *d, int code) {
 }
 
 void dos16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
-    memcpy(s->cells, d->mem + DOS16_TEXT_SEG * 16u, sizeof s->cells);
-    const uint8_t *bda = d->mem + DOS16_BDA_SEG * 16u;
-    s->col = bda[0x50] < DOS16_COLS ? bda[0x50] : DOS16_COLS - 1;
-    s->row = bda[0x51] < DOS16_ROWS ? bda[0x51] : DOS16_ROWS - 1;
-    s->cur_end = bda[0x60] & 0x1F;
-    s->cur_start = bda[0x61];        // bit 5 set: the cursor is off
+    vga16_snapshot(d, s);            // the picture and the cursor, as the card scans them out
     // The program's name from its MCB; none for a shell -- ours by its state, or by its name before its
     // first instruction has made that.
     memset(s->prog, 0, sizeof s->prog);
@@ -454,7 +449,7 @@ void dos16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
 
 void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap) {
     unsigned n = 0;
-    for (int col = 0; col < DOS16_COLS && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * DOS16_COLS + col) * 2];
+    for (int col = 0; col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * s->cols + col) * 2];
     while (n && out[n - 1] == ' ') n--;
     out[n] = 0;
 }
@@ -753,10 +748,18 @@ static int adopt(struct dos16 *d, unsigned fh) {
 static int file_call(struct dos16 *d, int sft) {
     struct cpu16 *c = &d->cpu;
     uint16_t bx = c->r[R_BX].w;
+    int reading = (c->r[R_AX].w >> 8) == 0x3F;
     c->r[R_BX].w = (uint16_t)(sft + 2);
     int r = w16_dos_file(c);
     c->r[R_BX].w = bx;
     if (r < 0) return r;
+    // A read into a planar VGA's window landed in the arena behind it (file16.c writes through
+    // cpu16_ptr, which the mmio window does not see): through the card, as the CPU's stores would go.
+    if (reading && c->mmio_len && !(c->flags & F_CF)) {
+        uint32_t at = (uint32_t)c->sreg[S_DS] * 16u + c->r[R_DX].w;
+        for (uint32_t i = 0; i < c->r[R_AX].w; i++)
+            if (at + i - c->mmio_lo < c->mmio_len) c->mmio_wr(c, at + i, d->mem[at + i]);
+    }
     bios16_ret_flag(d, F_CF, (c->flags & F_CF) != 0);
     return 0;
 }

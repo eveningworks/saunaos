@@ -37,6 +37,15 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    a-umlaut and @ in code page 437, dot for dot: the whole chain from the
    layout file to the BIOS's buffer, which the host check fakes. Then Up
    recalls the line (DOSKEY) and runs it again.
+9. **Graphics** (stage 2): vgademo.com sets mode 13h -- the window grows
+   to the 640x480 4:3 picture (G3) -- and swatches of its 16x16 palette grid
+   are the VGA's default DAC colours where 320x200 lands at 4:3 (x2, x2.4),
+   the status bar unchanged below; a key sets mode 12h, whose 16 bars --
+   written through the latches with write mode 2 -- are the EGA colours,
+   pixel for pixel; a key sets text mode again, the window shrinks back to
+   720x400 and the screen equals the font's "VGA demo done.". A card that
+   drew nothing, a wrong palette, a squashed picture or a window that never
+   resized each fail a different check.
 8. **The File Manager's Open** (`open FILE`, uopen as the File Manager
    calls it): helloexe.exe goes through Retro Launcher, which runs it at
    once because `w16 --check` says `dos`; hello.com through the hidden DOS
@@ -49,7 +58,8 @@ tools/hostchecks/dos16_hostcheck.py.
 
 RUNNER = {"name": "dos16_window",
           "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
-                    "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager"}
+                    "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager, "
+                    "VGA graphics at 4:3"}
 
 import argparse
 import os
@@ -223,6 +233,76 @@ def prompt(dbg, qmp, res, tmp):
     dbg.as_user(f"rm -f {conf}")
 
 
+GW, GH = 640, 480                                      # every graphics mode's picture (dosapp16.c, G3)
+# The VGA's default 256-colour DAC (documented, not read from w16): index -> RRGGBB.
+DAC13 = {1: "0000aa", 4: "aa0000", 14: "ffff55", 15: "ffffff", 28: "b6b6b6", 32: "0000ff", 40: "ff0000", 255: "000000"}
+EGA16 = ["000000", "0000aa", "00aa00", "00aaaa", "aa0000", "aa00aa", "aa5500", "aaaaaa",
+         "555555", "5555ff", "55ff55", "55ffff", "ff5555", "ff55ff", "ffff55", "ffffff"]
+
+
+def graphics(dbg, qmp, res, tmp):
+    from PIL import Image
+    prog, title = "vgademo.com", "VGADEMO.COM - DOS"
+    dbg.as_user(f"printf 'scale=1\\n' > {CONF.format(prog)}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window", win is not None, "no window")
+    if not win:
+        return
+
+    def content():
+        w = dbg.window(title)
+        return w["content"] if w else None
+
+    grew = poll(lambda: content() and content()["w"] == GW and content()["h"] > GH, 15)
+    c = content()
+    res.check("mode 13h gives the window the 640x480 4:3 picture (G3), the status bar below it", grew,
+              f"content {c and (c['w'], c['h'])}")
+    if not grew:
+        return
+    dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+    path = os.path.join(tmp, "dos16_gfx.png")
+
+    def shot():
+        qmp.screenshot(path)
+        with Image.open(path) as im:
+            return im.convert("RGB").crop((c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]))
+
+    def hexat(im, x, y):
+        return "%02x%02x%02x" % im.getpixel((x, y))
+
+    def swatch(i):                                     # its centre in 320x200, where 4:3 puts it
+        sx, sy = (i % 16) * 20 + 10, (i // 16) * 12 + 6
+        return sx * GW // 320, sy * GH // 200
+
+    poll(lambda: hexat(shot(), *swatch(15)) == "ffffff", 15)
+    im = shot()
+    bad = [f"{i} at {swatch(i)} is {hexat(im, *swatch(i))}, not {want}" for i, want in DAC13.items()
+           if hexat(im, *swatch(i)) != want]
+    bar = hexat(im, 4, GH + 10)
+    res.check("mode 13h's grid: each swatch the VGA's default colour at its 4:3 place, the status bar intact",
+              not bad and bar not in ("000000",), "; ".join(bad[:4]) + f"; bar {bar}")
+    qmp.send_key("x")
+    poll(lambda: hexat(shot(), 4 * 40 + 20, 240) == EGA16[4], 15)
+    im = shot()
+    bad = [f"bar {i} is {hexat(im, i * 40 + 20, 240)}, not {want}" for i, want in enumerate(EGA16)
+           if hexat(im, i * 40 + 20, 240) != want]
+    edges = [hexat(im, i * 40 + 39, 300) == EGA16[i] and hexat(im, i * 40 + 40, 300) == EGA16[(i + 1) % 16]
+             for i in range(15)]
+    res.check("mode 12h: 16 bars through write mode 2, each its EGA colour, edges pixel for pixel",
+              not bad and all(edges) and content()["w"] == GW, "; ".join(bad[:4]) + f"; edges {edges.count(False)} off")
+    qmp.send_key("x")
+    back = poll(lambda: content() and content()["w"] == W and "close" in dbg.widgets(title), 15)
+    res.check("text mode again: the window back to 720x400, the program ended", back, f"content {content()}")
+    if back:
+        c = content()
+        dbg.settle()
+        n, first = differs(screen_of(dbg, qmp, dbg.window(title), tmp, "gfxdone"), expected(["VGA demo done."], (1, 0)))
+        res.check("the text screen after graphics equals the font's 'VGA demo done.', dot for dot", n == 0,
+                  f"{n} pixels differ, first {first}")
+    dbg.as_user(f"rm -f {CONF.format(prog)}")
+    dbg.close_window(title)
+
+
 def from_files(dbg, res):
     for prog in ("helloexe.exe", "hello.com"):
         title = prog.upper() + " - DOS"
@@ -275,6 +355,7 @@ def main():
         typing(dbg, qmp, res, args.tmp)
         prompt(dbg, qmp, res, args.tmp)
         from_files(dbg, res)
+        graphics(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

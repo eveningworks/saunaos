@@ -1,5 +1,6 @@
 // bios16.c -- the PC BIOS a DOS program finds (dos16.h): the vector table,
-// the BIOS data area, and the services DOS's console and a text program use.
+// the BIOS data area, and the services DOS's console and a program use --
+// INT 10h's text and graphics over the card in vgacard16.c.
 //
 // Every vector starts out pointing at its own stub in the BIOS segment,
 // `C4 C4 01 nn CF` -- BOP INT nn, then IRET -- so a program can read a vector,
@@ -15,7 +16,11 @@
 #define STUB_OFF 0x0100u            // F000:0100 + n*5: vector n's stub
 #define CPM_OFF  0x0080u            // F000:0080: the CP/M entry
 #define INT08_OFF 0x0700u           // F000:0700: the timer's handler, in guest code (bios16_init())
-#define FONT_OFF 0xA000u            // F000:A000: the 8x16 font, where INT 10h 1130h points
+#define FONT_OFF 0xA000u            // F000:A000: the ROM's 8x16 font, then its 8x14 and 8x8 (vgacard16.c's too)
+#define FONT14_OFF 0xB000u
+#define FONT8_OFF 0xC000u
+#define FUNC_OFF 0xD000u            // F000:D000: INT 10h 1Bh's functionality table
+#define ALT_OFF  0xD020u            // F000:D020: 1130h's 9-dot alternate tables, empty -- one 00h
 #define BDA(o)   (DOS16_BDA_SEG * 16u + (o))
 
 static uint8_t *lin(struct dos16 *d, uint32_t a) { return d->mem + a; }
@@ -42,6 +47,12 @@ void bios16_init(struct dos16 *d) {
     memcpy(bios + INT08_OFF, int08, sizeof int08);
     wr16(d, 0x08 * 4, INT08_OFF);
     memcpy(bios + FONT_OFF, vga16_font, sizeof vga16_font);
+    memcpy(bios + FONT14_OFF, vga16_font14, sizeof vga16_font14);
+    memcpy(bios + FONT8_OFF, vga16_font8, sizeof vga16_font8);
+    // What the card can do (1Bh): modes 0-6 and 0Dh, 0Eh, 10h-13h (7 and 0Fh, the monochrome ones,
+    // are not here), 200/350/400 scan lines, 8 font blocks, the palette and DAC, and the rest.
+    static const uint8_t func[16] = { 0x7F, 0x60, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x07, 0x02, 0x08, 0xFF, 0x0E };
+    memcpy(bios + FUNC_OFF, func, sizeof func);
     uint8_t *cpm = bios + CPM_OFF;
     cpm[0] = 0xC4; cpm[1] = 0xC4; cpm[2] = DOS16_BOP_CPM;
     bios[0xFFFE] = 0xFC;                           // the model byte: an AT
@@ -70,10 +81,7 @@ void bios16_init(struct dos16 *d) {
         wr16(d, BDA(0x6E), (uint16_t)(t >> 16));
     }
     kbd16_init(d);
-    for (unsigned i = 0; i < DOS16_COLS * DOS16_ROWS; i++) {
-        d->mem[DOS16_TEXT_SEG * 16u + i * 2] = ' ';
-        d->mem[DOS16_TEXT_SEG * 16u + i * 2 + 1] = 0x07;
-    }
+    vga16_init(d);                                 // mode 3: its registers, DAC, memory, and the BDA's video half
 }
 
 int bios16_wait(struct dos16 *d) {
@@ -96,33 +104,53 @@ void bios16_ret_flag(struct dos16 *d, uint16_t flag, int on) {
     f[1] = (uint8_t)(v >> 8);
 }
 
-// --- the text screen ------------------------------------------------------
+// --- the screen -------------------------------------------------------------
 
-static uint8_t *cell(struct dos16 *d, unsigned row, unsigned col) {
-    return lin(d, DOS16_TEXT_SEG * 16u + (row * DOS16_COLS + col) * 2);
+// The mode's text geometry, as the BDA has it: 40 or 80 columns, its rows, the page shown.
+static unsigned cols(struct dos16 *d) { return d->mem[BDA(0x4A)] == 40 ? 40u : DOS16_COLS; }
+static unsigned rows(struct dos16 *d) {
+    unsigned r = d->mem[BDA(0x84)] + 1u;
+    return r >= 1 && r <= 60 ? r : DOS16_ROWS;
 }
+static unsigned page_now(struct dos16 *d) { return d->mem[BDA(0x62)] & 7; }
+static unsigned page_size(struct dos16 *d) { return rd16(d, BDA(0x4C)); }
 
-static void cursor_get(struct dos16 *d, unsigned *row, unsigned *col) {
-    *col = d->mem[BDA(0x50)];
-    *row = d->mem[BDA(0x51)];
-    if (*col >= DOS16_COLS) *col = DOS16_COLS - 1;
-    if (*row >= DOS16_ROWS) *row = DOS16_ROWS - 1;
+static uint8_t *cell_on(struct dos16 *d, unsigned page, unsigned row, unsigned col) {
+    return lin(d, DOS16_TEXT_SEG * 16u + ((page * page_size(d) + (row * cols(d) + col) * 2) & 0x7FFF));
 }
+static uint8_t *cell(struct dos16 *d, unsigned row, unsigned col) { return cell_on(d, page_now(d), row, col); }
 
-static void cursor_set(struct dos16 *d, unsigned row, unsigned col) {
-    d->mem[BDA(0x50)] = (uint8_t)col;
-    d->mem[BDA(0x51)] = (uint8_t)row;
+static void cursor_get_on(struct dos16 *d, unsigned page, unsigned *row, unsigned *col) {
+    *col = d->mem[BDA(0x50 + page * 2)];
+    *row = d->mem[BDA(0x51 + page * 2)];
+    if (*col >= cols(d)) *col = cols(d) - 1;
+    if (*row >= rows(d)) *row = rows(d) - 1;
 }
+static void cursor_get(struct dos16 *d, unsigned *row, unsigned *col) { cursor_get_on(d, page_now(d), row, col); }
+
+// The cursor kept in the BDA and, for the page shown, in the CRTC -- which is where the screen
+// (vgacard16.c's snapshot) and a program reading port 3D5h find it.
+static void cursor_set_on(struct dos16 *d, unsigned page, unsigned row, unsigned col) {
+    d->mem[BDA(0x50 + page * 2)] = (uint8_t)col;
+    d->mem[BDA(0x51 + page * 2)] = (uint8_t)row;
+    if (page != page_now(d)) return;
+    unsigned pos = rd16(d, BDA(0x4E)) / 2 + row * cols(d) + col;
+    d->vga.crtc[0x0E] = (uint8_t)(pos >> 8);
+    d->vga.crtc[0x0F] = (uint8_t)pos;
+}
+static void cursor_set(struct dos16 *d, unsigned row, unsigned col) { cursor_set_on(d, page_now(d), row, col); }
 
 void bios16_cursor_get(struct dos16 *d, unsigned *row, unsigned *col) { cursor_get(d, row, col); }
 void bios16_cursor_set(struct dos16 *d, unsigned row, unsigned col) { cursor_set(d, row, col); }
 
 // INT 10h 06h/07h: the window from (top, left) to (bottom, right) scrolled up (dir 1) or down (-1)
-// by n lines, those uncovered blank in `attr`; n 0 (or past its height) blanks it all.
+// by n lines, those uncovered blank in `attr` (a graphics mode's colour); n 0 (or past its height)
+// blanks it all.
 static void scroll(struct dos16 *d, unsigned top, unsigned left, unsigned bottom, unsigned right, unsigned n,
                    int dir, uint8_t attr) {
-    if (right >= DOS16_COLS) right = DOS16_COLS - 1;
-    if (bottom >= DOS16_ROWS) bottom = DOS16_ROWS - 1;
+    if (vga16_graphics(d)) { vga16_scroll(d, page_now(d), top, left, bottom, right, n, dir, attr); return; }
+    if (right >= cols(d)) right = cols(d) - 1;
+    if (bottom >= rows(d)) bottom = rows(d) - 1;
     if (top > bottom || left > right) return;
     unsigned h = bottom - top + 1, w = right - left + 1;
     if (!n || n > h) n = h;
@@ -134,12 +162,12 @@ static void scroll(struct dos16 *d, unsigned top, unsigned left, unsigned bottom
     }
 }
 
-static void scroll_up(struct dos16 *d, uint8_t attr) { scroll(d, 0, 0, DOS16_ROWS - 1, DOS16_COLS - 1, 1, 1, attr); }
-
-// The IBM BIOS's teletype: BEL, BS, LF and CR act, anything else is drawn with the attribute already
-// in its cell, and a line fed past the bottom scrolls with the attribute under the cursor.
-void bios16_tty(struct dos16 *d, uint8_t ch) {
-    unsigned row, col;
+// The IBM BIOS's teletype: BEL, BS, LF and CR act, anything else is drawn -- in text with the
+// attribute already in its cell, in a graphics mode in colour `fg` -- and a line fed past the bottom
+// scrolls, with the attribute under the cursor (colour 0 in graphics).
+static void tty(struct dos16 *d, uint8_t ch, uint8_t fg) {
+    unsigned row, col, page = page_now(d);
+    int gfx = vga16_graphics(d);
     cursor_get(d, &row, &col);
     switch (ch) {
     case 7: return;                                 // BEL: the speaker is stage 3's
@@ -147,18 +175,21 @@ void bios16_tty(struct dos16 *d, uint8_t ch) {
     case 10: row++; break;
     case 13: col = 0; break;
     default:
-        cell(d, row, col)[0] = ch;
-        if (++col == DOS16_COLS) { col = 0; row++; }
+        if (gfx) vga16_glyph(d, page, row, col, ch, fg, 0);
+        else cell(d, row, col)[0] = ch;
+        if (++col == cols(d)) { col = 0; row++; }
     }
-    if (row == DOS16_ROWS) {
-        scroll_up(d, cell(d, DOS16_ROWS - 1, col)[1]);
-        row = DOS16_ROWS - 1;
+    if (row == rows(d)) {
+        scroll(d, 0, 0, rows(d) - 1, cols(d) - 1, 1, 1, gfx ? 0 : cell(d, rows(d) - 1, col)[1]);
+        row = rows(d) - 1;
     }
     cursor_set(d, row, col);
 }
 
+void bios16_tty(struct dos16 *d, uint8_t ch) { tty(d, ch, 0x07); }
+
 void bios16_cls(struct dos16 *d) {
-    scroll(d, 0, 0, DOS16_ROWS - 1, DOS16_COLS - 1, 0, 1, 0x07);
+    scroll(d, 0, 0, rows(d) - 1, cols(d) - 1, 0, 1, vga16_graphics(d) ? 0 : 0x07);
     cursor_set(d, 0, 0);
 }
 
@@ -171,100 +202,337 @@ int bios16_not_implemented(struct dos16 *d, uint8_t n) {
     return -1;
 }
 
-static int int10(struct dos16 *d) {
+// INT 10h 01h: the cursor's scan lines. The VGA BIOS's cursor emulation: a shape a CGA program sets
+// in its 8-line cell (an underline at 6-7) becomes the same shape in the 16-line one.
+static void cursor_shape(struct dos16 *d, uint8_t start, uint8_t end) {
+    wr16(d, BDA(0x60), (uint16_t)(start << 8 | end));
+    if (!(start & 0x20) && start < 8 && end < 8 && start <= end) {
+        if (end >= 6 && end - start <= 1) { start = 0x0D; end = 0x0E; }
+        else { start = (uint8_t)(start * 2); end = (uint8_t)(end * 2 + 1); }
+    }
+    d->vga.crtc[0x0A] = start & 0x3F;
+    d->vga.crtc[0x0B] = end & 0x1F;
+}
+
+// INT 10h 10h: the attribute controller's palette and the DAC.
+static int palette(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
-    uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8), al = (uint8_t)c->r[R_AX].w;
-    unsigned row, col;
-    switch (ah) {
-    case 0x00:                                      // set mode: text mode 3 (and 2, its grey twin) only
-        if ((al & 0x7F) != 3 && (al & 0x7F) != 2) return bios16_not_implemented(d, 0x10);
-        d->mem[BDA(0x49)] = al & 0x7F;
-        if (!(al & 0x80))
-            for (unsigned i = 0; i < DOS16_COLS * DOS16_ROWS; i++) { cell(d, 0, i)[0] = ' '; cell(d, 0, i)[1] = 0x07; }
-        cursor_set(d, 0, 0);
-        return 0;
-    case 0x01:                                      // the cursor's scan lines
-        wr16(d, BDA(0x60), c->r[R_CX].w);
-        return 0;
-    case 0x05:                                      // the page shown: one page here, as an MDA had
-        return 0;
-    case 0x06: case 0x07:
-        scroll(d, c->r[R_CX].w >> 8, c->r[R_CX].w & 0xFF, c->r[R_DX].w >> 8, c->r[R_DX].w & 0xFF, al,
-               ah == 0x06 ? 1 : -1, (uint8_t)(c->r[R_BX].w >> 8));
-        return 0;
-    case 0x08:                                      // the character and attribute at the cursor
-        cursor_get(d, &row, &col);
-        c->r[R_AX].w = (uint16_t)(cell(d, row, col)[1] << 8 | cell(d, row, col)[0]);
-        return 0;
-    case 0x09: case 0x0A: {                         // AL CX times from the cursor (09h in BL's attribute); it stays put
-        cursor_get(d, &row, &col);
-        unsigned at = row * DOS16_COLS + col;
-        for (unsigned i = 0; i < c->r[R_CX].w && at + i < DOS16_COLS * DOS16_ROWS; i++) {
-            cell(d, 0, at + i)[0] = al;
-            if (ah == 0x09) cell(d, 0, at + i)[1] = (uint8_t)c->r[R_BX].w;
+    struct vga16 *v = &d->vga;
+    uint8_t al = (uint8_t)c->r[R_AX].w, bl = (uint8_t)c->r[R_BX].w, bh = (uint8_t)(c->r[R_BX].w >> 8);
+    uint16_t bx = c->r[R_BX].w, cx = c->r[R_CX].w;
+    switch (al) {
+    case 0x00: if (bl < 0x10) v->attr[bl] = bh & 0x3F; return 0;
+    case 0x01: v->attr[0x11] = bh; return 0;
+    case 0x02: case 0x09: {                         // all 16 and the overscan: set, or read
+        uint8_t *p = cpu16_ptr(c, c->sreg[S_ES], c->r[R_DX].w, 17, al == 0x02 ? 0 : 1);
+        if (!p) return -1;
+        for (int i = 0; i < 16; i++) {
+            if (al == 0x02) v->attr[i] = p[i] & 0x3F;
+            else p[i] = v->attr[i];
         }
+        if (al == 0x02) v->attr[0x11] = p[16];
+        else p[16] = v->attr[0x11];
         return 0;
     }
-    case 0x0B:                                      // the CGA's palette: graphics are stage 2's
+    case 0x03:                                      // bit 7 of an attribute: 0 a bright background, 1 blink
+        v->attr[0x10] = (uint8_t)((v->attr[0x10] & ~0x08) | (bl & 1) << 3);
+        d->mem[BDA(0x65)] = (uint8_t)((d->mem[BDA(0x65)] & ~0x20) | (bl & 1) << 5);
         return 0;
-    case 0x10:                                      // the palette and the DAC: 03h is blinking or bright backgrounds
-        if (al == 0x03) d->mem[BDA(0x65)] = (uint8_t)((d->mem[BDA(0x65)] & ~0x20) | ((c->r[R_BX].w & 1) << 5));
+    case 0x07: if (bl < 0x15) c->r[R_BX].w = (uint16_t)(v->attr[bl] << 8 | bl); return 0;
+    case 0x08: c->r[R_BX].w = (uint16_t)(v->attr[0x11] << 8 | bl); return 0;
+    case 0x10:
+        v->dac[bx & 0xFF][0] = (uint8_t)(c->r[R_DX].w >> 8) & 0x3F;
+        v->dac[bx & 0xFF][1] = (uint8_t)(cx >> 8) & 0x3F;
+        v->dac[bx & 0xFF][2] = (uint8_t)cx & 0x3F;
         return 0;
-    case 0x11:                                      // fonts: 1130h says which, the rest keep the VGA's
-        if (al == 0x30) {
-            c->r[R_CX].w = 16;
-            c->r[R_DX].w = (uint16_t)((c->r[R_DX].w & 0xFF00) | (DOS16_ROWS - 1));
-            c->sreg[S_ES] = DOS16_BIOS_SEG;
-            c->r[R_BP].w = FONT_OFF;
-        }
-        return 0;
-    case 0x12:
-        if ((c->r[R_BX].w & 0xFF) == 0x10) {        // EGA information: colour, 256 KiB, its switches
-            c->r[R_BX].w = 0x0003;
-            c->r[R_CX].w = 0x0009;
-        }
-        return 0;
-    case 0x13: {                                    // a string: ES:BP, CX characters (AL bit 1: with attributes)
-        unsigned r0 = c->r[R_DX].w >> 8, c0 = c->r[R_DX].w & 0xFF, keep_row, keep_col;
-        cursor_get(d, &keep_row, &keep_col);
-        cursor_set(d, r0 < DOS16_ROWS ? r0 : DOS16_ROWS - 1, c0 < DOS16_COLS ? c0 : DOS16_COLS - 1);
-        int attrs = (al & 2) != 0;
-        for (unsigned i = 0; i < c->r[R_CX].w; i++) {
-            const uint8_t *p = cpu16_ptr(c, c->sreg[S_ES], (uint16_t)(c->r[R_BP].w + i * (attrs ? 2 : 1)), attrs ? 2 : 1, 0);
-            if (!p) return -1;
-            cursor_get(d, &row, &col);
-            if (p[0] >= 32) cell(d, row, col)[1] = attrs ? p[1] : (uint8_t)c->r[R_BX].w;
-            bios16_tty(d, p[0]);
-        }
-        if (!(al & 1)) cursor_set(d, keep_row, keep_col);
+    case 0x12: case 0x17: {                         // a block of DAC registers: set, or read
+        if (!cx) return 0;
+        uint8_t *p = cpu16_ptr(c, c->sreg[S_ES], c->r[R_DX].w, cx * 3u, al == 0x12 ? 0 : 1);
+        if (!p) return -1;
+        for (unsigned i = 0; i < cx; i++)
+            for (int k = 0; k < 3; k++) {
+                if (al == 0x12) v->dac[(bx + i) & 0xFF][k] = p[i * 3 + k] & 0x3F;
+                else p[i * 3 + k] = v->dac[(bx + i) & 0xFF][k];
+            }
         return 0;
     }
-    case 0x1A:                                      // the display combination: VGA with a colour display
-        if (al == 0x00) {
-            c->r[R_AX].w = (uint16_t)((c->r[R_AX].w & 0xFF00) | 0x1A);
-            c->r[R_BX].w = 0x0008;
+    case 0x13:                                      // the colour select: 4 pages of 64, or 16 of 16
+        if (bl == 0) v->attr[0x10] = (uint8_t)((v->attr[0x10] & 0x7F) | (bh & 1) << 7);
+        else v->attr[0x14] = v->attr[0x10] & 0x80 ? (bh & 0x0F) : (uint8_t)((bh & 3) << 2);
+        return 0;
+    case 0x15:
+        c->r[R_DX].w = (uint16_t)(v->dac[bl][0] << 8 | (c->r[R_DX].w & 0xFF));
+        c->r[R_CX].w = (uint16_t)(v->dac[bl][1] << 8 | v->dac[bl][2]);
+        return 0;
+    case 0x18: v->pel_mask = bl; return 0;
+    case 0x19: c->r[R_BX].w = (uint16_t)((bx & 0xFF00) | v->pel_mask); return 0;
+    case 0x1A:
+        c->r[R_BX].w = (uint16_t)((v->attr[0x10] & 0x80 ? v->attr[0x14] & 0x0F : v->attr[0x14] >> 2 & 3) << 8 |
+                                  v->attr[0x10] >> 7);
+        return 0;
+    case 0x1B:                                      // to grey: 30% red, 59% green, 11% blue
+        for (unsigned i = 0; i < cx; i++) {
+            uint8_t *e = v->dac[(bx + i) & 0xFF];
+            uint8_t g = (uint8_t)((e[0] * 77 + e[1] * 151 + e[2] * 28 + 128) >> 8);
+            e[0] = e[1] = e[2] = g > 63 ? 63 : g;
         }
-        return 0;
-    case 0x02:                                      // set the cursor (page 0 only)
-        if (c->r[R_BX].w >> 8) return 0;
-        cursor_set(d, (c->r[R_DX].w >> 8) < DOS16_ROWS ? c->r[R_DX].w >> 8 : DOS16_ROWS - 1,
-                   (c->r[R_DX].w & 0xFF) < DOS16_COLS ? c->r[R_DX].w & 0xFF : DOS16_COLS - 1);
-        return 0;
-    case 0x03:                                      // the cursor and its shape
-        cursor_get(d, &row, &col);
-        c->r[R_DX].w = (uint16_t)(row << 8 | col);
-        c->r[R_CX].w = rd16(d, BDA(0x60));
-        return 0;
-    case 0x0E:
-        bios16_tty(d, al);
-        return 0;
-    case 0x0F:                                      // the mode, columns and page
-        c->r[R_AX].w = (uint16_t)(DOS16_COLS << 8 | d->mem[BDA(0x49)]);
-        c->r[R_BX].w &= 0x00FF;
         return 0;
     default:
-        return bios16_not_implemented(d, 0x10);
+        return 0;                                   // the rest (border pulses, video DAC states): nothing to do
     }
+}
+
+// INT 10h 11h: the fonts. Text mode keeps the VGA's own; the graphics modes' font is INT 43h's
+// (a program's, or the ROM's 8x8, 8x14 or 8x16), and 1130h says where each is.
+static int fonts(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint8_t al = (uint8_t)c->r[R_AX].w, bl = (uint8_t)c->r[R_BX].w;
+    static const uint16_t rom[3] = { FONT8_OFF, FONT14_OFF, FONT_OFF };
+    static const uint8_t rom_h[3] = { 8, 14, 16 };
+    switch (al) {
+    case 0x20:
+        wr16(d, 0x1F * 4, c->r[R_BP].w);
+        wr16(d, 0x1F * 4 + 2, c->sreg[S_ES]);
+        return 0;
+    case 0x21: case 0x22: case 0x23: case 0x24: {
+        unsigned h = al == 0x21 ? c->r[R_CX].w : rom_h[al == 0x23 ? 0 : al == 0x22 ? 1 : 2];
+        if (al == 0x21) {
+            wr16(d, 0x43 * 4, c->r[R_BP].w);
+            wr16(d, 0x43 * 4 + 2, c->sreg[S_ES]);
+        } else {
+            wr16(d, 0x43 * 4, rom[al == 0x23 ? 0 : al == 0x22 ? 1 : 2]);
+            wr16(d, 0x43 * 4 + 2, DOS16_BIOS_SEG);
+        }
+        if (h == 8 || h == 14 || h == 16) wr16(d, BDA(0x85), (uint16_t)h);
+        unsigned lines = vga16_graphics(d) && d->vga.crtc[0x12] == 0xDF ? 480 : d->vga.crtc[0x12] == 0x5D ? 350 : 200;
+        unsigned r = bl == 1 ? 14 : bl == 2 ? 25 : bl == 3 ? 43 : bl == 0 ? (c->r[R_DX].w & 0xFF) + 1u : lines / h;
+        if (r >= 1 && r <= 60) d->mem[BDA(0x84)] = (uint8_t)(r - 1);
+        return 0;
+    }
+    case 0x30: {
+        unsigned which = c->r[R_BX].w >> 8, off = FONT_OFF, seg = DOS16_BIOS_SEG;
+        if (which <= 1) {                           // what INT 1Fh and INT 43h point at
+            unsigned vec = which ? 0x43 : 0x1F;
+            off = rd16(d, vec * 4);
+            seg = rd16(d, vec * 4 + 2);
+        } else if (which == 2) off = FONT14_OFF;
+        else if (which == 3) off = FONT8_OFF;
+        else if (which == 4) off = FONT8_OFF + 128 * 8;
+        else if (which == 5 || which == 7) off = ALT_OFF;   // the 9-dot alternates: an empty list (its 00h end)
+        c->r[R_CX].w = rd16(d, BDA(0x85));
+        c->r[R_DX].w = (uint16_t)((c->r[R_DX].w & 0xFF00) | d->mem[BDA(0x84)]);
+        c->sreg[S_ES] = (uint16_t)seg;
+        c->r[R_BP].w = (uint16_t)off;
+        return 0;
+    }
+    default:
+        return 0;                                   // a text-mode font loaded: the VGA's stays
+    }
+}
+
+// INT 10h 1Bh: the state, as a 64-byte table at ES:DI -- the mode, the geometry, the cursors and
+// what the card can do (a static table in the BIOS segment, IBM's layout).
+static int state_info(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    if ((c->r[R_BX].w) != 0) return 0;
+    uint8_t *p = cpu16_ptr(c, c->sreg[S_ES], c->r[R_DI].w, 64, 1);
+    if (!p) return -1;
+    memset(p, 0, 64);
+    p[0] = (uint8_t)FUNC_OFF; p[1] = (uint8_t)(FUNC_OFF >> 8);
+    p[2] = (uint8_t)DOS16_BIOS_SEG; p[3] = (uint8_t)(DOS16_BIOS_SEG >> 8);
+    p[4] = d->mem[BDA(0x49)];
+    memcpy(p + 5, lin(d, BDA(0x4A)), 2);
+    memcpy(p + 7, lin(d, BDA(0x4C)), 4);
+    memcpy(p + 11, lin(d, BDA(0x50)), 16);
+    memcpy(p + 27, lin(d, BDA(0x60)), 2);           // the cursor's lines, the BDA's word as it is
+    p[29] = d->mem[BDA(0x62)];
+    memcpy(p + 30, lin(d, BDA(0x63)), 2);
+    p[32] = d->mem[BDA(0x65)]; p[33] = d->mem[BDA(0x66)];
+    p[34] = (uint8_t)rows(d);
+    memcpy(p + 35, lin(d, BDA(0x85)), 2);
+    p[37] = 0x08;                                   // the display: VGA, colour
+    uint8_t mode = d->mem[BDA(0x49)];
+    unsigned ncol = mode == 0x13 ? 256 : mode == 4 || mode == 5 ? 4 : mode == 6 || mode == 0x11 ? 2 : 16;
+    p[39] = (uint8_t)ncol; p[40] = (uint8_t)(ncol >> 8);
+    p[41] = mode <= 3 ? 8 : mode == 0x0D ? 8 : mode == 0x0E ? 4 : mode == 0x10 ? 2 : 1;   // pages
+    p[42] = d->vga.crtc[0x12] == 0xDF ? 3 : d->vga.crtc[0x12] == 0x5D ? 1 : mode <= 3 ? 2 : 0;   // 480, 350, 400, 200
+    p[49] = 0x03;                                   // 256 KiB of video memory
+    c->r[R_AX].w = (uint16_t)((c->r[R_AX].w & 0xFF00) | 0x1B);
+    return 0;
+}
+
+// INT 10h, a function per AH (g_int10 below). The registers as each one reads them.
+#define AL ((uint8_t)d->cpu.r[R_AX].w)
+#define BL ((uint8_t)d->cpu.r[R_BX].w)
+#define BH ((uint8_t)(d->cpu.r[R_BX].w >> 8))
+
+static int v_set_mode(struct dos16 *d) {           // 00h: bit 7 keeps the memory as it is
+    if (vga16_set_mode(d, AL & 0x7F, !(AL & 0x80)) < 0) return bios16_not_implemented(d, 0x10);
+    cursor_set(d, 0, 0);
+    return 0;
+}
+
+static int v_shape(struct dos16 *d) {
+    cursor_shape(d, (uint8_t)(d->cpu.r[R_CX].w >> 8), (uint8_t)d->cpu.r[R_CX].w);
+    return 0;
+}
+
+static int v_cursor_set(struct dos16 *d) {         // 02h: on page BH
+    unsigned r = d->cpu.r[R_DX].w >> 8, k = d->cpu.r[R_DX].w & 0xFF;
+    cursor_set_on(d, BH & 7, r < rows(d) ? r : rows(d) - 1, k < cols(d) ? k : cols(d) - 1);
+    return 0;
+}
+
+static int v_cursor_get(struct dos16 *d) {         // 03h: the cursor and its shape
+    unsigned row, col;
+    cursor_get_on(d, BH & 7, &row, &col);
+    d->cpu.r[R_DX].w = (uint16_t)(row << 8 | col);
+    d->cpu.r[R_CX].w = rd16(d, BDA(0x60));
+    return 0;
+}
+
+static int v_page(struct dos16 *d) {               // 05h: the page shown, the CRTC's start address
+    uint8_t m = d->mem[BDA(0x49)];
+    if ((m >= 4 && m <= 6) || m >= 0x11) return 0;   // one page in these: nothing to show but it
+    d->mem[BDA(0x62)] = AL & 7;
+    unsigned start = (AL & 7u) * page_size(d), row, col;
+    wr16(d, BDA(0x4E), (uint16_t)start);
+    if (!vga16_graphics(d)) start /= 2;             // text counts in cells
+    d->vga.crtc[0x0C] = (uint8_t)(start >> 8);
+    d->vga.crtc[0x0D] = (uint8_t)start;
+    cursor_get(d, &row, &col);
+    cursor_set(d, row, col);
+    return 0;
+}
+
+static int v_scroll(struct dos16 *d) {             // 06h up, 07h down
+    struct cpu16 *c = &d->cpu;
+    scroll(d, c->r[R_CX].w >> 8, c->r[R_CX].w & 0xFF, c->r[R_DX].w >> 8, c->r[R_DX].w & 0xFF, AL,
+           (c->r[R_AX].w >> 8) == 0x06 ? 1 : -1, BH);
+    return 0;
+}
+
+static int v_read_cell(struct dos16 *d) {          // 08h: the character and attribute at the cursor
+    unsigned row, col;
+    cursor_get_on(d, BH & 7, &row, &col);
+    if (vga16_graphics(d)) d->cpu.r[R_AX].w = 0;   // a graphics mode's: no glyph matching here
+    else d->cpu.r[R_AX].w = (uint16_t)(cell_on(d, BH & 7, row, col)[1] << 8 | cell_on(d, BH & 7, row, col)[0]);
+    return 0;
+}
+
+static int v_write_cells(struct dos16 *d) {        // 09h/0Ah: AL CX times from the cursor (09h in BL's attribute)
+    unsigned row, col;
+    int gfx = vga16_graphics(d), attr = (d->cpu.r[R_AX].w >> 8) == 0x09;
+    cursor_get_on(d, BH & 7, &row, &col);
+    unsigned at = row * cols(d) + col, n = cols(d) * rows(d);
+    for (unsigned i = 0; i < d->cpu.r[R_CX].w && at + i < n; i++) {
+        unsigned r = (at + i) / cols(d), k = (at + i) % cols(d);
+        if (gfx) { vga16_glyph(d, BH & 7, r, k, AL, BL, 0); continue; }
+        cell_on(d, BH & 7, r, k)[0] = AL;
+        if (attr) cell_on(d, BH & 7, r, k)[1] = BL;
+    }
+    return 0;
+}
+
+static int v_cga_palette(struct dos16 *d) {        // 0Bh: the background, or which of the CGA's two sets
+    struct vga16 *v = &d->vga;
+    int gfx = vga16_graphics(d);
+    uint8_t cga = d->mem[BDA(0x66)];
+    if (BH == 0) {
+        cga = (uint8_t)((cga & 0xE0) | (BL & 0x1F));
+        uint8_t col = (uint8_t)((BL & 7) | (BL & 8 ? 0x10 : 0));
+        if (gfx && d->mem[BDA(0x49)] == 6) v->attr[1] = col;   // 640x200: the colour of its 1s, black stays
+        else {
+            v->attr[0x11] = col;
+            if (gfx) v->attr[0] = col;
+        }
+    } else {
+        cga = (uint8_t)((cga & ~0x20) | (BL & 1) << 5);
+    }
+    d->mem[BDA(0x66)] = cga;
+    if (gfx && d->mem[BDA(0x49)] >= 4 && d->mem[BDA(0x49)] <= 5)
+        for (int i = 1; i < 4; i++) v->attr[i] = (uint8_t)((cga & 0x20 ? 2 * i + 1 : 2 * i) | (cga & 0x10));
+    return 0;
+}
+
+static int v_pixel_put(struct dos16 *d) {
+    if (vga16_graphics(d)) vga16_pixel_put(d, BH, d->cpu.r[R_CX].w, d->cpu.r[R_DX].w, AL);
+    return 0;
+}
+
+static int v_pixel_get(struct dos16 *d) {
+    uint8_t px = vga16_graphics(d) ? vga16_pixel_get(d, BH, d->cpu.r[R_CX].w, d->cpu.r[R_DX].w) : 0;
+    d->cpu.r[R_AX].w = (uint16_t)((d->cpu.r[R_AX].w & 0xFF00) | px);
+    return 0;
+}
+
+static int v_tty(struct dos16 *d) { tty(d, AL, BL); return 0; }
+
+static int v_mode_get(struct dos16 *d) {           // 0Fh: the mode (bit 7: kept its memory), columns and page
+    d->cpu.r[R_AX].w = (uint16_t)(cols(d) << 8 | d->mem[BDA(0x49)] | (d->mem[BDA(0x87)] & 0x80));
+    d->cpu.r[R_BX].w = (uint16_t)(page_now(d) << 8 | BL);
+    return 0;
+}
+
+static int v_alt(struct dos16 *d) {                // 12h: the alternate functions
+    struct cpu16 *c = &d->cpu;
+    if (BL == 0x10) {                               // EGA information: colour, 256 KiB, its switches
+        c->r[R_BX].w = 0x0003;
+        c->r[R_CX].w = 0x0009;
+    } else if (BL >= 0x30 && BL <= 0x36) {          // scan lines, palette loading, the display: done
+        c->r[R_AX].w = (uint16_t)((c->r[R_AX].w & 0xFF00) | 0x12);
+    }
+    return 0;
+}
+
+static int v_string(struct dos16 *d) {             // 13h: ES:BP, CX characters (AL bit 1: with attributes)
+    struct cpu16 *c = &d->cpu;
+    unsigned r0 = c->r[R_DX].w >> 8, c0 = c->r[R_DX].w & 0xFF, keep_row, keep_col, row, col;
+    uint8_t al = AL, bl = BL;
+    int gfx = vga16_graphics(d), attrs = (al & 2) != 0;
+    cursor_get(d, &keep_row, &keep_col);
+    cursor_set(d, r0 < rows(d) ? r0 : rows(d) - 1, c0 < cols(d) ? c0 : cols(d) - 1);
+    for (unsigned i = 0; i < c->r[R_CX].w; i++) {
+        const uint8_t *p = cpu16_ptr(c, c->sreg[S_ES], (uint16_t)(c->r[R_BP].w + i * (attrs ? 2 : 1)), attrs ? 2 : 1, 0);
+        if (!p) return -1;
+        uint8_t at = attrs ? p[1] : bl;
+        cursor_get(d, &row, &col);
+        if (p[0] >= 32 && !gfx) cell(d, row, col)[1] = at;
+        tty(d, p[0], at);
+    }
+    if (!(al & 1)) cursor_set(d, keep_row, keep_col);
+    return 0;
+}
+
+static int v_dcc(struct dos16 *d) {                // 1Ah: the display combination, VGA with a colour display
+    if (AL == 0x00) {
+        d->cpu.r[R_AX].w = (uint16_t)((d->cpu.r[R_AX].w & 0xFF00) | 0x1A);
+        d->cpu.r[R_BX].w = 0x0008;
+    }
+    return 0;
+}
+
+// What a VGA without the thing asked about answers: nothing, the registers as they were -- 1Ch's
+// state save, VESA (AL not 4Fh), a Video7's 6Fh, MSHERC's Hercules probe EFh and EGA.SYS's FAh
+// (QBasic asks both), DESQview's shadow buffer FEh/FFh.
+static int v_absent(struct dos16 *d) { (void)d; return 0; }
+
+#undef AL
+#undef BL
+#undef BH
+
+static int (*const g_int10[256])(struct dos16 *) = {
+    [0x00] = v_set_mode, [0x01] = v_shape, [0x02] = v_cursor_set, [0x03] = v_cursor_get, [0x05] = v_page,
+    [0x06] = v_scroll, [0x07] = v_scroll, [0x08] = v_read_cell, [0x09] = v_write_cells, [0x0A] = v_write_cells,
+    [0x0B] = v_cga_palette, [0x0C] = v_pixel_put, [0x0D] = v_pixel_get, [0x0E] = v_tty, [0x0F] = v_mode_get,
+    [0x10] = palette, [0x11] = fonts, [0x12] = v_alt, [0x13] = v_string, [0x1A] = v_dcc, [0x1B] = state_info,
+    [0x1C] = v_absent, [0x4F] = v_absent, [0x6F] = v_absent, [0xEF] = v_absent, [0xFA] = v_absent,
+    [0xFE] = v_absent, [0xFF] = v_absent,
+};
+
+static int int10(struct dos16 *d) {
+    int (*f)(struct dos16 *) = g_int10[d->cpu.r[R_AX].w >> 8];
+    return f ? f(d) : bios16_not_implemented(d, 0x10);
 }
 
 // The timer's tick (the IBM BIOS's INT 8 less its INT 1Ch and EOI, which the guest half does):
@@ -346,7 +614,7 @@ static int int00(struct dos16 *d) {
 static int int24(struct dos16 *d) { d->cpu.r[R_AX].w = (uint16_t)((d->cpu.r[R_AX].w & 0xFF00) | 3); return 0; }
 
 // The vectors with a service. The hardware's and the hooks a program is told to chain to (the
-// timer tick 1Ch, idle 28h, the multiplexer 2Fh -- nothing installed answers, AL stays 00h --
+// timer tick 1Ch, idle 28h, the network 2Ah and the multiplexer 2Fh -- nothing installed answers, AL stays 00h --
 // and the mouse driver 33h, absent: AX stays 0000h) just return; everything else stops the
 // program, naming the call, rather than guessing at an answer.
 static int (*const g_vec[256])(struct dos16 *) = {
@@ -356,7 +624,7 @@ static int (*const g_vec[256])(struct dos16 *) = {
     [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x15] = int15, [0x16] = int16, [0x1A] = int1a,
     [0x1B] = dos16_int1b, [0x1C] = nothing,
     [0x20] = int20, [0x21] = dos16_int21, [0x23] = nothing, [0x24] = int24,
-    [0x28] = nothing, [0x2F] = nothing, [0x33] = nothing,
+    [0x28] = nothing, [0x2A] = nothing, [0x2F] = nothing, [0x33] = nothing,
     [0x70] = nothing, [0x71] = nothing, [0x72] = nothing, [0x73] = nothing,
     [0x74] = nothing, [0x75] = nothing, [0x76] = nothing, [0x77] = nothing,
 };

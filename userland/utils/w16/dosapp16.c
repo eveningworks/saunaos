@@ -1,4 +1,4 @@
-// dosapp16.c -- a DOS program's window (docs/design/dos-design.md): the text
+// dosapp16.c -- a DOS program's window (docs/design/dos-design.md): the
 // screen at w16's scale over a status bar saying whether the program runs
 // and how it ended, with Run again and Close once it has -- a program that
 // prints and exits at once stays readable (Windows 3.1's PIF "Close window
@@ -71,10 +71,12 @@ static struct {
 
     // The main thread's.
     unsigned shown_gen, shown_phase;
-    uint32_t px[DOS16_PIX_W * DOS16_PIX_H];
+    uint32_t px[DOS16_GFX_MAX];   // text's 720x400, or a graphics mode's pic_w x pic_h
+    int shown_gfx, pic_w, pic_h;  // what px holds; the window is sized for text or for graphics
+    char mode_desc[48];           // the status bar's "VGA 320x200, 256 colours"
     struct w16_scaler sc;
     struct uui_statusbar sb;
-    char pane_state[200], pane_info[32];
+    char pane_state[200], pane_info[48];
     struct uui_button again, close;
     struct uui_item items[2];
     char title[48];
@@ -224,7 +226,7 @@ static void status(void) {
     enum dos16_state st = g.state;
     if (st == DOS16_RUNNING) {
         snprintf(g.pane_state, sizeof g.pane_state, "Running");
-        snprintf(g.pane_info, sizeof g.pane_info, "Text 80\xC3\x97" "25");
+        snprintf(g.pane_info, sizeof g.pane_info, "%s", g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25");
     } else if (st == DOS16_ENDED) {
         snprintf(g.pane_state, sizeof g.pane_state, "Ended, exit code %d", g.exit_code);
         snprintf(g.pane_info, sizeof g.pane_info, "%.2f s", g.secs);
@@ -263,9 +265,14 @@ static void place(int w, int h) {
     uui_statusbar_set_geometry(&g.sb, 0, y, g.items[0].hidden ? w : right - cw - gap - aw - gap, bar);
 }
 
+// The picture's size on the screen: text's 720x400 at w16's scale, or -- the maintainer's pick, G3 --
+// every graphics mode at 4:3 in one 640x480 box, as a VGA monitor showed 320x200 and 640x350 alike.
+static int pic_w(void) { return w16_up(g.shown_gfx ? DOS16_GFX_W : DOS16_PIX_W); }
+static int pic_h(void) { return w16_up(g.shown_gfx ? DOS16_GFX_H : DOS16_PIX_H); }
+
 static void on_size(int *w, int *h) {
-    *w = w16_up(DOS16_PIX_W);
-    *h = w16_up(DOS16_PIX_H) + bar_height();
+    *w = pic_w();
+    *h = pic_h() + bar_height();
 }
 
 static void on_open(struct uapp *a) {
@@ -310,9 +317,27 @@ static int on_tick(struct uapp *a) {
         else snprintf(g.title, sizeof g.title, "DOS Prompt");
         uapp_set_title(a, g.title);
     }
-    if (!fresh && (phase == g.shown_phase || ended)) return 0;
+    if (!fresh && (phase == g.shown_phase || ended || s.gfx)) return 0;
     g.shown_phase = phase;
-    vga16_render_text(&s, ended ? 0 : frame, ended || lit, g.px);   // an ended program's screen holds still
+    char desc[sizeof g.mode_desc];
+    if (s.gfx) snprintf(desc, sizeof desc, "%s %u\xC3\x97%u, %u colours", s.card, s.w, s.h, s.colours);
+    else snprintf(desc, sizeof desc, "Text %u\xC3\x97" "25", s.cols);
+    if (strcmp(desc, g.mode_desc)) {                 // a mode set: the bar says so, and text <-> graphics resizes
+        snprintf(g.mode_desc, sizeof g.mode_desc, "%s", desc);
+        if (s.gfx != g.shown_gfx) {
+            g.shown_gfx = s.gfx;
+            uapp_resize(a, pic_w(), pic_h() + bar_height());
+        }
+        status();
+        place(uapp_width(a), uapp_height(a));
+    }
+    if (s.gfx) {
+        vga16_render_gfx(&s, g.px);
+        g.pic_w = s.w;
+        g.pic_h = s.h;
+    } else {
+        vga16_render_text(&s, ended ? 0 : frame, ended || lit, g.px);   // an ended program's screen holds still
+    }
     return 1;
 }
 
@@ -394,7 +419,8 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     struct ugfx_surface *s = uapp_surface(dr);
     int room = uapp_height(a) - bar_height();
     ugfx_fill_rect(s, 0, 0, s->w, room > 0 ? room : 0, 0);     // black round the picture in a larger window
-    w16_scaler_show(&g.sc, s, 0, 0, g.px, DOS16_PIX_W, DOS16_PIX_H);
+    if (g.shown_gfx && g.pic_w > 0) w16_scaler_show_to(&g.sc, s, 0, 0, g.px, g.pic_w, g.pic_h, pic_w(), pic_h());
+    else w16_scaler_show(&g.sc, s, 0, 0, g.px, DOS16_PIX_W, DOS16_PIX_H);
     uui_statusbar_draw(s, &g.sb);
 }
 

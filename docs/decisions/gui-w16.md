@@ -1016,3 +1016,39 @@ nests inside the shell's call.
   menu's **DOS Prompt** in Utilities, Retro Launcher's window family for
   its icon): Windows 3.1's MS-DOS Prompt, named without Microsoft's
   product name, since the layer is ours and only reports 6.22.
+
+## A DOS graphics mode is shown at 4:3 in one 640x480 picture, and only a planar mode's memory is trapped
+
+Chosen by the maintainer 2026-12-03, with DOS stage 2 (`docs/design/dos-design.md`,
+"Stage 2 as built"), each the recommended option.
+
+- **The window: text keeps 720x400; every graphics mode is one 640x480
+  picture at 4:3** (G3 of three mockups). A VGA monitor showed 320x200,
+  640x350 and 640x480 at the same 4:3 size, so a DOS game drew its
+  circles for pixels 20% taller than wide (320x200) -- in square pixels
+  they come out flat. The window resizes only when a program crosses
+  between text and graphics. Rejected: G2, every mode, text included, in
+  one 720x540 4:3 screen (DOSBox Staging's default) -- text 35% taller
+  than the window already picked; G1, the window fitting each mode in
+  square pixels (classic DOSBox's `aspect=false`) -- a resize at every
+  mode set, and every picture flat. NTVDM, the shape the DOS layer
+  follows, never drew graphics in a window at all: a graphics mode
+  switched the console to full screen.
+- **Chained memory stays plain; a planar mode's window is trapped by one
+  range check.** QEMU's `vga.c` maps chain-4 memory as RAM and sends
+  only planar access through its data path; DOSBox keeps a handler per
+  4 KiB page of the first megabyte and swaps the VGA's on a mode set.
+  Here the interpreter's `rd*`/`wr*` compare the arena offset with one
+  window, set only while the mode is planar -- one compare per access,
+  nothing at all for a Windows program. The page table would be
+  general (EMS's page frame could use it) but costs a lookup on every
+  access to buy what nothing needs yet. The trap reaches the
+  interpreter only: the JIT must learn it before it runs DOS/4GW code
+  (stage 4).
+- **The picture is read once a frame, not line by line.** DOSBox draws
+  each scan line as emulated time reaches it, so a palette change
+  mid-frame (copper bars, a status bar in other colours) shows where it
+  happened; here the whole frame reads the registers as they stand at
+  the snapshot, and such a change shows whole on the next frame. Cheaper,
+  and nothing in the timing loop; line by line can follow if a program
+  that needs it turns up.

@@ -1,0 +1,575 @@
+// vgacard16.c -- the VGA a DOS program programs (dos16.h): the sequencer,
+// graphics controller, CRTC, attribute controller and DAC behind their
+// ports, the four planes behind the latches, and the modes IBM's VGA BIOS
+// sets (bios16.c's INT 10h asks for them here).
+//
+// CHAINED MODES ARE PLAIN MEMORY (dos16.h's struct vga16): text and CGA
+// modes at B800 and mode 13h at A000 are arena bytes the program writes
+// at full speed and the snapshot reads. A PLANAR mode -- EGA's 16 colours,
+// or mode 13h with chain-4 turned off (mode X) -- makes A000's window the
+// CPU's mmio window (cpu16.h), and each byte goes through the write modes,
+// the logical function, the bit mask and the map mask, or the read modes,
+// as the chip's data path does. QEMU's vga.c draws the same line.
+//
+// THE PICTURE IS READ ONCE A FRAME, FROM THE REGISTERS AS THEY STAND: its
+// size from the CRTC's display end and scan doubling, its lines from the
+// offset, start address and line compare, its colours through the
+// attribute controller and the DAC. So a program that tweaks a mode
+// (320x240 mode X, a split screen, page flipping, palette fades) is drawn
+// as it set it up -- but a change in the middle of a frame shows whole on
+// the next (the maintainer's pick: not line by line).
+#include "dos16.h"
+
+#include <string.h>
+
+#define WIN  (DOS16_GFX_SEG * 16u)      // A0000: the graphics window, a 64 KiB plane each
+#define TEXT (DOS16_TEXT_SEG * 16u)     // B8000: text and CGA memory, 32 KiB
+#define BDA(o) (DOS16_BDA_SEG * 16u + (o))
+
+// Where bios16.c put the ROM fonts (F000:xxxx), so a mode set can point INT 43h at the right one.
+#define FONT16_OFF 0xA000u
+#define FONT14_OFF 0xB000u
+#define FONT8_OFF  0xC000u
+
+// --- the modes -------------------------------------------------------------------
+
+enum { DAC_CGA, DAC_EGA, DAC_VGA };     // the 64-colour 200-line table, the 64-colour EGA one, the 256
+
+// A BIOS mode as IBM's VGA BIOS programs it (its parameter table), and what the BDA says of it.
+struct vmode {
+    uint8_t mode, misc, seq[4], crtc[25], attr[21], gc[9];
+    uint8_t dac, cols, rows, char_h, cga_mode, cga_pal;
+    uint16_t page;
+};
+
+#define TEXT_ATTR  { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x14, 0x07, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, \
+                     0x0C, 0x00, 0x0F, 0x08, 0x00 }
+#define EGA_ATTR   { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x14, 0x07, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, \
+                     0x01, 0x00, 0x0F, 0x00, 0x00 }
+#define LOW_ATTR   { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, \
+                     0x01, 0x00, 0x0F, 0x00, 0x00 }
+#define CRTC_40    { 0x2D, 0x27, 0x28, 0x90, 0x2B, 0xA0, 0xBF, 0x1F, 0x00, 0x4F, 0x0D, 0x0E, 0x00, 0x00, 0x00, 0x00, \
+                     0x9C, 0x8E, 0x8F, 0x14, 0x1F, 0x96, 0xB9, 0xA3, 0xFF }
+#define CRTC_80    { 0x5F, 0x4F, 0x50, 0x82, 0x55, 0x81, 0xBF, 0x1F, 0x00, 0x4F, 0x0D, 0x0E, 0x00, 0x00, 0x00, 0x00, \
+                     0x9C, 0x8E, 0x8F, 0x28, 0x1F, 0x96, 0xB9, 0xA3, 0xFF }
+#define CRTC_480   { 0x5F, 0x4F, 0x50, 0x82, 0x54, 0x80, 0x0B, 0x3E, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \
+                     0xEA, 0x8C, 0xDF, 0x28, 0x00, 0xE7, 0x04, 0xE3, 0xFF }
+#define TEXT_GC    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x0E, 0x00, 0xFF }
+#define PLANAR_GC  { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x0F, 0xFF }
+
+static const struct vmode g_modes[] = {
+    { 0x01, 0x67, { 0x08, 0x03, 0x00, 0x02 }, CRTC_40, TEXT_ATTR, TEXT_GC, DAC_EGA, 40, 25, 16, 0x28, 0x30, 0x0800 },
+    { 0x03, 0x67, { 0x00, 0x03, 0x00, 0x02 }, CRTC_80, TEXT_ATTR, TEXT_GC, DAC_EGA, 80, 25, 16, 0x29, 0x30, 0x1000 },
+    { 0x04, 0x63, { 0x09, 0x03, 0x00, 0x02 },
+      { 0x2D, 0x27, 0x28, 0x90, 0x2B, 0x80, 0xBF, 0x1F, 0x00, 0xC1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x9C, 0x8E, 0x8F, 0x14, 0x00, 0x96, 0xB9, 0xA2, 0xFF },
+      { 0x00, 0x13, 0x15, 0x17, 0x02, 0x04, 0x06, 0x07, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x01, 0x00, 0x03, 0x00, 0x00 },
+      { 0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x0F, 0x00, 0xFF }, DAC_CGA, 40, 25, 8, 0x2A, 0x30, 0x4000 },
+    { 0x06, 0x63, { 0x01, 0x01, 0x00, 0x06 },
+      { 0x5F, 0x4F, 0x50, 0x82, 0x54, 0x80, 0xBF, 0x1F, 0x00, 0xC1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x9C, 0x8E, 0x8F, 0x28, 0x00, 0x96, 0xB9, 0xC2, 0xFF },
+      { 0x00, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17, 0x17,
+        0x01, 0x00, 0x01, 0x00, 0x00 },
+      { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0D, 0x00, 0xFF }, DAC_CGA, 80, 25, 8, 0x1E, 0x3F, 0x4000 },
+    { 0x0D, 0x63, { 0x09, 0x0F, 0x00, 0x06 },
+      { 0x2D, 0x27, 0x28, 0x90, 0x2B, 0x80, 0xBF, 0x1F, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x9C, 0x8E, 0x8F, 0x14, 0x00, 0x96, 0xB9, 0xE3, 0xFF }, LOW_ATTR, PLANAR_GC, DAC_CGA, 40, 25, 8, 0x29, 0x30, 0x2000 },
+    { 0x0E, 0x63, { 0x01, 0x0F, 0x00, 0x06 },
+      { 0x5F, 0x4F, 0x50, 0x82, 0x54, 0x80, 0xBF, 0x1F, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x9C, 0x8E, 0x8F, 0x28, 0x00, 0x96, 0xB9, 0xE3, 0xFF }, LOW_ATTR, PLANAR_GC, DAC_CGA, 80, 25, 8, 0x29, 0x30, 0x4000 },
+    { 0x10, 0xA3, { 0x01, 0x0F, 0x00, 0x06 },
+      { 0x5F, 0x4F, 0x50, 0x82, 0x54, 0x80, 0xBF, 0x1F, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x83, 0x85, 0x5D, 0x28, 0x0F, 0x63, 0xBA, 0xE3, 0xFF }, EGA_ATTR, PLANAR_GC, DAC_EGA, 80, 25, 14, 0x29, 0x30, 0x8000 },
+    { 0x11, 0xE3, { 0x01, 0x0F, 0x00, 0x06 }, CRTC_480,
+      { 0x00, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F,
+        0x01, 0x00, 0x01, 0x00, 0x00 }, PLANAR_GC, DAC_EGA, 80, 30, 16, 0x29, 0x30, 0xA000 },
+    { 0x12, 0xE3, { 0x01, 0x0F, 0x00, 0x06 }, CRTC_480, EGA_ATTR, PLANAR_GC, DAC_EGA, 80, 30, 16, 0x29, 0x30, 0xA000 },
+    { 0x13, 0x63, { 0x01, 0x0F, 0x00, 0x0E },
+      { 0x5F, 0x4F, 0x50, 0x82, 0x54, 0x80, 0xBF, 0x1F, 0x00, 0x41, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x9C, 0x8E, 0x8F, 0x28, 0x40, 0x96, 0xB9, 0xA3, 0xFF },
+      { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+        0x41, 0x00, 0x0F, 0x00, 0x00 },
+      { 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x05, 0x0F, 0xFF }, DAC_VGA, 40, 25, 8, 0x29, 0x30, 0xFA00 },
+};
+
+// Modes 0, 2 and 5 are 1, 3 and 4 with the colour burst off: a VGA shows them in colour all the same.
+static const struct vmode *mode_of(uint8_t m) {
+    if (m == 0x00 || m == 0x02) m++;
+    else if (m == 0x05) m = 0x04;
+    for (unsigned i = 0; i < sizeof g_modes / sizeof g_modes[0]; i++)
+        if (g_modes[i].mode == m) return &g_modes[i];
+    return 0;
+}
+
+// The DAC as the BIOS loads it for each kind of mode, 6 bits a component.
+static void dac_load(struct vga16 *v, int kind) {
+    memset(v->dac, 0, sizeof v->dac);
+    if (kind == DAC_VGA) {
+        // The VGA's default 256: the 16 EGA colours, 16 greys, then 9 rings of 24 hues -- three
+        // intensities, each at three saturations -- and 8 blacks.
+        static const uint8_t grey[16] = { 0, 5, 8, 11, 14, 17, 20, 24, 28, 32, 36, 40, 45, 50, 56, 63 };
+        static const uint8_t ring[3][4] = { { 63, 0, 31, 45 }, { 28, 0, 14, 20 }, { 16, 0, 8, 11 } };
+        for (int i = 0; i < 16; i++) {
+            int r = (i & 4 ? 42 : 0) + (i & 8 ? 21 : 0), g = (i & 2 ? 42 : 0) + (i & 8 ? 21 : 0),
+                b = (i & 1 ? 42 : 0) + (i & 8 ? 21 : 0);
+            if (i == 6) g = 21;                                  // brown, not dark yellow
+            v->dac[i][0] = (uint8_t)r; v->dac[i][1] = (uint8_t)g; v->dac[i][2] = (uint8_t)b;
+            v->dac[16 + i][0] = v->dac[16 + i][1] = v->dac[16 + i][2] = grey[i];
+        }
+        int n = 32;
+        for (int k = 0; k < 3; k++)
+            for (int sat = 1; sat < 4; sat++) {
+                int hi = ring[k][0], lo = ring[k][sat], s[5];
+                for (int j = 0; j < 5; j++) s[j] = lo + (hi - lo) * j / 4;
+                // blue, round through magenta, red, yellow, green and cyan, back to blue
+                static const uint8_t hue[24][3] = {
+                    { 0, 0, 4 }, { 1, 0, 4 }, { 2, 0, 4 }, { 3, 0, 4 }, { 4, 0, 4 }, { 4, 0, 3 }, { 4, 0, 2 }, { 4, 0, 1 },
+                    { 4, 0, 0 }, { 4, 1, 0 }, { 4, 2, 0 }, { 4, 3, 0 }, { 4, 4, 0 }, { 3, 4, 0 }, { 2, 4, 0 }, { 1, 4, 0 },
+                    { 0, 4, 0 }, { 0, 4, 1 }, { 0, 4, 2 }, { 0, 4, 3 }, { 0, 4, 4 }, { 0, 3, 4 }, { 0, 2, 4 }, { 0, 1, 4 } };
+                for (int h = 0; h < 24; h++, n++)
+                    for (int c = 0; c < 3; c++) v->dac[n][c] = (uint8_t)s[hue[h][c]];
+            }
+        return;
+    }
+    for (int i = 0; i < 64; i++) {
+        int r, g, b;
+        if (kind == DAC_EGA) {                                   // rgbRGB: a third and two thirds
+            r = (i & 4 ? 42 : 0) + (i & 32 ? 21 : 0);
+            g = (i & 2 ? 42 : 0) + (i & 16 ? 21 : 0);
+            b = (i & 1 ? 42 : 0) + (i & 8 ? 21 : 0);
+        } else {                                                 // the 200-line modes': bit 4 intensity
+            int in = i & 16 ? 21 : 0;
+            r = (i & 4 ? 42 : 0) + in;
+            g = (i & 2 ? 42 : 0) + in;
+            b = (i & 1 ? 42 : 0) + in;
+            if ((i & 0x17) == 6) g = 21;                         // brown
+        }
+        v->dac[i][0] = (uint8_t)r; v->dac[i][1] = (uint8_t)g; v->dac[i][2] = (uint8_t)b;
+    }
+}
+
+// --- the memory ------------------------------------------------------------------
+
+static int is_planar(const struct vga16 *v) {
+    return (v->gc[6] & 1) && !(v->seq[4] & 0x08) && (v->seq[4] & 0x04) && (v->gc[6] >> 2 & 3) <= 1;
+}
+
+// The mmio window on or off as the registers now say, the picture copied across when it changes.
+static void remap(struct dos16 *d) {
+    struct vga16 *v = &d->vga;
+    int p = is_planar(v);
+    if (p == v->planar) return;
+    uint8_t *w = d->mem + WIN;
+    if (p) for (uint32_t a = 0; a < 0x10000; a++) v->planes[a & 3][a >> 2] = w[a];
+    else for (uint32_t a = 0; a < 0x10000; a++) w[a] = v->planes[a & 3][a >> 2];
+    v->planar = (uint8_t)p;
+    d->cpu.mmio_lo = WIN;
+    d->cpu.mmio_len = p ? 0x10000u : 0;
+}
+
+static uint8_t ror8(uint8_t v, unsigned n) { return (uint8_t)(n ? (v >> n | v << (8 - n)) : v); }
+
+static uint8_t plane_read(struct vga16 *v, uint32_t off) {
+    for (int p = 0; p < 4; p++) v->latch[p] = v->planes[p][off];
+    if (!(v->gc[5] & 0x08)) return v->latch[v->gc[4] & 3];      // read mode 0: one plane
+    uint8_t r = 0xFF;                                            // read mode 1: the colour compare
+    for (int p = 0; p < 4; p++)
+        if (v->gc[7] >> p & 1) r &= (uint8_t)~(v->latch[p] ^ (v->gc[2] >> p & 1 ? 0xFF : 0x00));
+    return r;
+}
+
+static void plane_write(struct vga16 *v, uint32_t off, uint8_t val) {
+    uint8_t out[4], mask = v->gc[8];
+    unsigned mode = v->gc[5] & 3, fn = v->gc[3] >> 3 & 3;
+    switch (mode) {
+    case 1:                                                      // the latches, as they are
+        for (int p = 0; p < 4; p++)
+            if (v->seq[2] >> p & 1) v->planes[p][off] = v->latch[p];
+        return;
+    case 2:                                                      // the byte's low 4 bits, a colour
+        for (int p = 0; p < 4; p++) out[p] = val >> p & 1 ? 0xFF : 0x00;
+        break;
+    case 3:                                                      // set/reset's colour, the byte a mask
+        mask &= ror8(val, v->gc[3] & 7);
+        for (int p = 0; p < 4; p++) out[p] = v->gc[0] >> p & 1 ? 0xFF : 0x00;
+        break;
+    default:
+        val = ror8(val, v->gc[3] & 7);
+        for (int p = 0; p < 4; p++) out[p] = v->gc[1] >> p & 1 ? (v->gc[0] >> p & 1 ? 0xFF : 0x00) : val;
+        break;
+    }
+    for (int p = 0; p < 4; p++) {
+        if (!(v->seq[2] >> p & 1)) continue;
+        uint8_t x = out[p], l = v->latch[p];
+        if (fn == 1) x &= l;
+        else if (fn == 2) x |= l;
+        else if (fn == 3) x ^= l;
+        v->planes[p][off] = (uint8_t)((x & mask) | (l & ~mask));
+    }
+}
+
+static uint8_t mmio_rd(struct cpu16 *c, uint32_t at) {
+    struct dos16 *d = c->user;
+    return plane_read(&d->vga, at - WIN);
+}
+
+static void mmio_wr(struct cpu16 *c, uint32_t at, uint8_t v) {
+    struct dos16 *d = c->user;
+    plane_write(&d->vga, at - WIN, v);
+}
+
+// --- the ports -------------------------------------------------------------------
+
+static const uint8_t g_seq_n = 5, g_gc_n = 9, g_crtc_n = 0x19;
+
+int vga16_port_in(struct dos16 *d, uint16_t port, uint8_t *out) {
+    struct vga16 *v = &d->vga;
+    switch (port) {
+    case 0x3C0: *out = (uint8_t)(v->attr_i); return 1;
+    case 0x3C1: *out = v->attr_i % 32 < 0x15 ? v->attr[v->attr_i % 32] : 0; return 1;
+    case 0x3C2: *out = 0x10; return 1;                           // input status 0: the switch sense
+    case 0x3C4: *out = v->seq_i; return 1;
+    case 0x3C5: *out = v->seq_i < g_seq_n ? v->seq[v->seq_i] : 0; return 1;
+    case 0x3C6: *out = v->pel_mask; return 1;
+    case 0x3C7: *out = v->dac_reading ? 0x03 : 0x00; return 1;
+    case 0x3C8: *out = v->dac_w; return 1;
+    case 0x3C9:
+        *out = v->dac[v->dac_r][v->dac_c];
+        if (++v->dac_c == 3) { v->dac_c = 0; v->dac_r++; }
+        return 1;
+    case 0x3CA: *out = 0; return 1;                              // the feature control
+    case 0x3CC: *out = v->misc; return 1;
+    case 0x3CE: *out = v->gc_i; return 1;
+    case 0x3CF: *out = v->gc_i < g_gc_n ? v->gc[v->gc_i] : 0; return 1;
+    case 0x3B4: case 0x3D4: *out = v->crtc_i; return 1;
+    case 0x3B5: case 0x3D5: *out = v->crtc_i < g_crtc_n ? v->crtc[v->crtc_i] : 0; return 1;
+    case 0x3BA: case 0x3DA: v->attr_data = 0; return 0;          // the flip-flop to its index; pc16.c the bits
+    default: return 0;
+    }
+}
+
+int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t val) {
+    struct vga16 *v = &d->vga;
+    switch (port) {
+    case 0x3C0:
+        if (!v->attr_data) v->attr_i = val & 0x3F;
+        else if ((v->attr_i & 0x1F) < 0x15) v->attr[v->attr_i & 0x1F] = val;
+        v->attr_data ^= 1;
+        return 1;
+    case 0x3C2: v->misc = val; return 1;
+    case 0x3C4: v->seq_i = val & 7; return 1;
+    case 0x3C5:
+        if (v->seq_i < g_seq_n) v->seq[v->seq_i] = val;
+        if (v->seq_i == 4) remap(d);
+        return 1;
+    case 0x3C6: v->pel_mask = val; return 1;
+    case 0x3C7: v->dac_r = val; v->dac_c = 0; v->dac_reading = 1; return 1;
+    case 0x3C8: v->dac_w = val; v->dac_c = 0; v->dac_reading = 0; return 1;
+    case 0x3C9:
+        v->dac_part[v->dac_c] = val & 0x3F;
+        if (++v->dac_c == 3) {
+            memcpy(v->dac[v->dac_w], v->dac_part, 3);
+            v->dac_c = 0;
+            v->dac_w++;
+        }
+        return 1;
+    case 0x3CE: v->gc_i = val & 0x0F; return 1;
+    case 0x3CF:
+        if (v->gc_i < g_gc_n) v->gc[v->gc_i] = val;
+        if (v->gc_i == 6) remap(d);
+        return 1;
+    case 0x3B4: case 0x3D4: v->crtc_i = val & 0x3F; return 1;
+    case 0x3B5: case 0x3D5:
+        if (v->crtc_i >= g_crtc_n) return 1;
+        if ((v->crtc[0x11] & 0x80) && v->crtc_i <= 7) {          // registers 0-7 locked, but for line compare's bit
+            if (v->crtc_i == 7) v->crtc[7] = (uint8_t)((v->crtc[7] & ~0x10) | (val & 0x10));
+            return 1;
+        }
+        v->crtc[v->crtc_i] = val;
+        return 1;
+    default: return 0;
+    }
+}
+
+// --- the BIOS's modes and drawing ------------------------------------------------
+
+static void wr16(struct dos16 *d, uint32_t a, uint16_t val) {
+    d->mem[a] = (uint8_t)val;
+    d->mem[a + 1] = (uint8_t)(val >> 8);
+}
+
+void vga16_init(struct dos16 *d) {
+    d->cpu.mmio_rd = mmio_rd;
+    d->cpu.mmio_wr = mmio_wr;
+    d->cpu.mmio_lo = WIN;
+    d->cpu.mmio_len = 0;
+    vga16_set_mode(d, 3, 1);
+}
+
+int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
+    const struct vmode *m = mode_of(mode);
+    if (!m) return -1;
+    struct vga16 *v = &d->vga;
+    v->misc = m->misc;
+    v->seq[0] = 0x03;
+    memcpy(v->seq + 1, m->seq, 4);
+    memcpy(v->crtc, m->crtc, sizeof v->crtc);
+    memcpy(v->attr, m->attr, sizeof v->attr);
+    memcpy(v->gc, m->gc, sizeof v->gc);
+    v->attr_i = 0x20;                                            // the palette loaded: the screen shown
+    v->attr_data = 0;
+    v->pel_mask = 0xFF;
+    v->dac_w = v->dac_r = v->dac_c = v->dac_reading = 0;
+    dac_load(v, m->dac);
+    remap(d);
+    if (clear) {
+        memset(d->mem + WIN, 0, 0x10000);
+        memset(v->planes, 0, sizeof v->planes);
+        if (!(m->gc[6] & 1))
+            for (uint32_t i = 0; i < 0x8000; i += 2) { d->mem[TEXT + i] = ' '; d->mem[TEXT + i + 1] = 0x07; }
+        else memset(d->mem + TEXT, 0, 0x8000);
+    }
+    d->mem[BDA(0x49)] = mode & 0x7F;
+    wr16(d, BDA(0x4A), m->cols);
+    wr16(d, BDA(0x4C), m->page);
+    wr16(d, BDA(0x4E), 0);
+    memset(d->mem + BDA(0x50), 0, 16);                           // every page's cursor home
+    d->mem[BDA(0x62)] = 0;
+    wr16(d, BDA(0x60), m->gc[6] & 1 ? 0x0000 : 0x0D0E);
+    if (!(m->gc[6] & 1)) { v->crtc[0x0A] = 0x0D; v->crtc[0x0B] = 0x0E; }
+    else v->crtc[0x0A] = 0x20;
+    d->mem[BDA(0x65)] = m->cga_mode;
+    d->mem[BDA(0x66)] = m->cga_pal;
+    d->mem[BDA(0x84)] = (uint8_t)(m->rows - 1);
+    wr16(d, BDA(0x85), m->char_h);
+    d->mem[BDA(0x87)] = (uint8_t)(0x60 | (clear ? 0 : 0x80));
+    // INT 43h: the font for this many lines; INT 1Fh: the 8x8 font's upper half, as the CGA modes draw it.
+    uint16_t font = m->char_h == 8 ? FONT8_OFF : m->char_h == 14 ? FONT14_OFF : FONT16_OFF;
+    wr16(d, 0x43 * 4, font);
+    wr16(d, 0x43 * 4 + 2, DOS16_BIOS_SEG);
+    wr16(d, 0x1F * 4, FONT8_OFF + 128 * 8);
+    wr16(d, 0x1F * 4 + 2, DOS16_BIOS_SEG);
+    return 0;
+}
+
+// What kind of picture the registers make.
+enum { K_TEXT, K_CGA2, K_CGA1, K_PLANAR, K_256, K_MODEX };
+
+static int kind_of(const struct vga16 *v) {
+    if (!(v->gc[6] & 1)) return K_TEXT;
+    if (!(v->crtc[0x17] & 1)) return v->gc[5] & 0x20 ? K_CGA2 : K_CGA1;   // CGA's interleaved lines
+    if (v->attr[0x10] & 0x40) return v->seq[4] & 0x08 ? K_256 : K_MODEX;
+    return K_PLANAR;
+}
+
+int vga16_graphics(const struct dos16 *d) { return kind_of(&d->vga) != K_TEXT; }
+
+unsigned vga16_char_h(const struct dos16 *d) {
+    unsigned h = (unsigned)(d->mem[BDA(0x85)] | d->mem[BDA(0x86)] << 8);
+    return h == 8 || h == 14 || h == 16 ? h : 16;
+}
+
+static unsigned line_bytes(const struct vga16 *v) { return v->crtc[0x13] * 2u; }
+
+static uint32_t cga_at(unsigned x_byte, unsigned y) { return TEXT + (y & 1) * 0x2000u + (y >> 1) * 80u + x_byte; }
+
+// Bit 7 of `colour` XORs, as the BIOS has it -- but not in the 256-colour modes, whose colours use
+// all eight bits.
+void vga16_pixel_put(struct dos16 *d, unsigned page, unsigned x, unsigned y, uint8_t colour) {
+    struct vga16 *v = &d->vga;
+    int k = kind_of(v), xor = (colour & 0x80) && k != K_256 && k != K_MODEX;
+    switch (k) {
+    case K_CGA2: {
+        if (x >= 320 || y >= 200) return;
+        uint8_t *b = d->mem + cga_at(x / 4, y);
+        unsigned sh = 6 - 2 * (x & 3);
+        uint8_t bits = (uint8_t)((colour & 3) << sh);
+        *b = xor ? (uint8_t)(*b ^ bits) : (uint8_t)((*b & ~(3u << sh)) | bits);
+        return;
+    }
+    case K_CGA1: {
+        if (x >= 640 || y >= 200) return;
+        uint8_t *b = d->mem + cga_at(x / 8, y), bit = (uint8_t)(0x80 >> (x & 7));
+        if (xor) { if (colour & 1) *b ^= bit; }
+        else *b = colour & 1 ? (uint8_t)(*b | bit) : (uint8_t)(*b & ~bit);
+        return;
+    }
+    case K_PLANAR: {
+        uint32_t off = page * (uint32_t)(d->mem[BDA(0x4C)] | d->mem[BDA(0x4D)] << 8) + y * line_bytes(v) + x / 8;
+        if (off >= 0x10000) return;
+        uint8_t bit = (uint8_t)(0x80 >> (x & 7));
+        for (int p = 0; p < 4; p++) {
+            uint8_t *b = &v->planes[p][off];
+            int on = colour >> p & 1;
+            if (xor) { if (on) *b ^= bit; }
+            else *b = on ? (uint8_t)(*b | bit) : (uint8_t)(*b & ~bit);
+        }
+        return;
+    }
+    case K_256: {
+        if (x >= 320 || y >= 200) return;
+        uint8_t *b = d->mem + WIN + y * 320u + x;
+        *b = xor ? (uint8_t)(*b ^ colour) : colour;
+        return;
+    }
+    case K_MODEX: {
+        uint32_t off = y * line_bytes(v) + x / 4;
+        if (off >= 0x10000) return;
+        uint8_t *b = &v->planes[x & 3][off];
+        *b = xor ? (uint8_t)(*b ^ colour) : colour;
+        return;
+    }
+    default: return;
+    }
+}
+
+uint8_t vga16_pixel_get(struct dos16 *d, unsigned page, unsigned x, unsigned y) {
+    struct vga16 *v = &d->vga;
+    switch (kind_of(v)) {
+    case K_CGA2: return x < 320 && y < 200 ? (uint8_t)(d->mem[cga_at(x / 4, y)] >> (6 - 2 * (x & 3)) & 3) : 0;
+    case K_CGA1: return x < 640 && y < 200 ? (uint8_t)(d->mem[cga_at(x / 8, y)] >> (7 - (x & 7)) & 1) : 0;
+    case K_PLANAR: {
+        uint32_t off = page * (uint32_t)(d->mem[BDA(0x4C)] | d->mem[BDA(0x4D)] << 8) + y * line_bytes(v) + x / 8;
+        if (off >= 0x10000) return 0;
+        uint8_t c = 0;
+        for (int p = 0; p < 4; p++) c |= (uint8_t)((v->planes[p][off] >> (7 - (x & 7)) & 1) << p);
+        return c;
+    }
+    case K_256: return x < 320 && y < 200 ? d->mem[WIN + y * 320u + x] : 0;
+    case K_MODEX: {
+        uint32_t off = y * line_bytes(v) + x / 4;
+        return off < 0x10000 ? v->planes[x & 3][off] : 0;
+    }
+    default: return 0;
+    }
+}
+
+// A glyph's rows from the font INT 43h points at (a program may point it at its own); the CGA
+// modes' upper 128 characters from INT 1Fh's, as their BIOS drew them.
+static const uint8_t *glyph_of(struct dos16 *d, uint8_t ch, unsigned h) {
+    int cga = kind_of(&d->vga) == K_CGA1 || kind_of(&d->vga) == K_CGA2;
+    unsigned vec = cga && ch >= 0x80 ? 0x1F : 0x43;
+    uint16_t off = (uint16_t)(d->mem[vec * 4] | d->mem[vec * 4 + 1] << 8);
+    uint16_t seg = (uint16_t)(d->mem[vec * 4 + 2] | d->mem[vec * 4 + 3] << 8);
+    unsigned idx = vec == 0x1F ? ch - 0x80u : ch;
+    uint32_t a = (uint32_t)seg * 16u + off + idx * h;
+    static const uint8_t blank[16];
+    return a + h <= DOS16_MEM_SIZE ? d->mem + a : blank;
+}
+
+void vga16_glyph(struct dos16 *d, unsigned page, unsigned row, unsigned col, uint8_t ch, uint8_t fg, uint8_t bg) {
+    unsigned h = vga16_char_h(d);
+    const uint8_t *g = glyph_of(d, ch, h);
+    int k = kind_of(&d->vga), xor = (fg & 0x80) && k != K_256 && k != K_MODEX;
+    for (unsigned y = 0; y < h; y++)
+        for (unsigned x = 0; x < 8; x++) {
+            int on = g[y] >> (7 - x) & 1;
+            if (xor) { if (on) vga16_pixel_put(d, page, col * 8 + x, row * h + y, fg); }
+            else vga16_pixel_put(d, page, col * 8 + x, row * h + y, on ? fg : bg);
+        }
+}
+
+void vga16_scroll(struct dos16 *d, unsigned page, unsigned top, unsigned left, unsigned bottom, unsigned right,
+                  unsigned n, int dir, uint8_t colour) {
+    unsigned h = vga16_char_h(d), cols = d->mem[BDA(0x4A)], rows = d->mem[BDA(0x84)] + 1u;
+    int k = kind_of(&d->vga);
+    uint8_t keep = k == K_256 || k == K_MODEX ? 0xFF : 0x7F;   // never the XOR bit, in the modes that have one
+    if (right >= cols) right = cols - 1;
+    if (bottom >= rows) bottom = rows - 1;
+    if (top > bottom || left > right) return;
+    unsigned lines = (bottom - top + 1) * h, x0 = left * 8, x1 = (right + 1) * 8, shift = n * h;
+    if (!n || n > bottom - top) shift = lines;
+    for (unsigned i = 0; i < lines; i++) {
+        unsigned y = dir > 0 ? top * h + i : (bottom + 1) * h - 1 - i;
+        if (i + shift < lines) {
+            unsigned from = dir > 0 ? y + shift : y - shift;
+            for (unsigned x = x0; x < x1; x++) vga16_pixel_put(d, page, x, y, vga16_pixel_get(d, page, x, from) & keep);
+        } else {
+            for (unsigned x = x0; x < x1; x++) vga16_pixel_put(d, page, x, y, colour & keep);
+        }
+    }
+}
+
+// --- the picture -----------------------------------------------------------------
+
+// A 4-bit (or 2-, 1-bit) pixel through the attribute controller: its DAC index.
+static uint8_t attr_dac(const struct vga16 *v, unsigned c) {
+    uint8_t a = v->attr[c & 15], hi = (uint8_t)((v->attr[0x14] & 0x0C) << 4);
+    if (v->attr[0x10] & 0x80) return (uint8_t)(hi | (v->attr[0x14] & 3) << 4 | (a & 0x0F));
+    return (uint8_t)(hi | (a & 0x3F));
+}
+
+static uint32_t dac_rgb(const struct vga16 *v, uint8_t i) {
+    const uint8_t *c = v->dac[i & v->pel_mask];
+    uint32_t r = (uint32_t)(c[0] << 2 | c[0] >> 4), g = (uint32_t)(c[1] << 2 | c[1] >> 4), b = (uint32_t)(c[2] << 2 | c[2] >> 4);
+    return r << 16 | g << 8 | b;
+}
+
+void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
+    const struct vga16 *v = &d->vga;
+    int k = kind_of(v);
+    unsigned start = (unsigned)(v->crtc[0x0C] << 8 | v->crtc[0x0D]);
+    if (k == K_TEXT) {
+        s->gfx = 0;
+        s->cols = d->mem[BDA(0x4A)] == 40 ? 40 : 80;
+        s->blink = (v->attr[0x10] & 0x08) != 0;
+        for (unsigned i = 0; i < 16; i++) s->pal[i] = dac_rgb(v, attr_dac(v, i));
+        unsigned n = s->cols * DOS16_ROWS * 2u, at = (start * 2u) & 0x7FFF;
+        for (unsigned i = 0; i < n; i++) s->cells[i] = d->mem[TEXT + ((at + i) & 0x7FFF)];
+        // The cursor where the CRTC has it, as the screen shows it (the BIOS keeps it there too).
+        unsigned pos = (unsigned)(v->crtc[0x0E] << 8 | v->crtc[0x0F]) - start;
+        s->row = (uint8_t)(pos / s->cols < DOS16_ROWS ? pos / s->cols : DOS16_ROWS);   // off the screen: hidden
+        s->col = (uint8_t)(pos % s->cols);
+        s->cur_start = v->crtc[0x0A] & 0x3F;
+        s->cur_end = v->crtc[0x0B] & 0x1F;
+        return;
+    }
+    s->gfx = 1;
+    for (unsigned i = 0; i < 256; i++) s->pal[i] = dac_rgb(v, (uint8_t)i);
+    uint8_t mode = d->mem[BDA(0x49)];
+    memcpy(s->card, mode >= 4 && mode <= 6 ? "CGA" : mode >= 0x0D && mode <= 0x10 ? "EGA" : "VGA", 4);
+    unsigned w, h;
+    if (k == K_CGA2 || k == K_CGA1) {
+        w = k == K_CGA2 ? 320 : 640;
+        h = 200;
+        s->colours = k == K_CGA2 ? 4 : 2;
+        for (unsigned y = 0; y < h; y++)
+            for (unsigned x = 0; x < w; x++) {
+                unsigned c = k == K_CGA2 ? (unsigned)(d->mem[cga_at(x / 4, y)] >> (6 - 2 * (x & 3)) & 3)
+                                         : (unsigned)(d->mem[cga_at(x / 8, y)] >> (7 - (x & 7)) & 1);
+                s->idx[y * w + x] = attr_dac(v, c);
+            }
+    } else {
+        // The size from the CRTC: display end in lines, each row repeated by the maximum scan line and
+        // the double scan; 8 dots a character clock, two a pixel in the 256-colour modes.
+        unsigned vde = v->crtc[0x12] | (v->crtc[7] & 0x02) << 7 | (v->crtc[7] & 0x40) << 3;
+        unsigned rep = ((v->crtc[9] & 0x1F) + 1u) * (v->crtc[9] & 0x80 ? 2u : 1u);
+        unsigned lc = v->crtc[0x18] | (v->crtc[7] & 0x10) << 4 | (v->crtc[9] & 0x40) << 3;
+        w = (v->crtc[1] + 1u) * (k == K_PLANAR ? 8u : 4u);
+        h = (vde + 1u) / rep;
+        if (w > 1024) w = 1024;
+        if (!h) h = 1;
+        if (w * h > DOS16_GFX_MAX) h = DOS16_GFX_MAX / w;
+        unsigned lc_row = (lc + rep) / rep, off = line_bytes(v);
+        s->colours = k == K_PLANAR ? ((v->attr[0x12] & 0x0F) == 1 ? 2 : 16) : 256;
+        if (k == K_256) off = v->crtc[0x13] * 8u;                // doubleword: the chained byte address
+        unsigned pan = k == K_PLANAR ? v->attr[0x13] & 7 : (v->attr[0x13] >> 1) & 3;
+        for (unsigned y = 0; y < h; y++) {
+            unsigned line = y >= lc_row ? (y - lc_row) * off : (k == K_256 ? start * 4 : start) + y * off;
+            uint8_t *o = s->idx + y * w;
+            for (unsigned x = 0; x < w; x++) {
+                unsigned px = x + (y >= lc_row ? 0 : pan);
+                if (k == K_256) o[x] = d->mem[WIN + ((line + px) & 0xFFFF)];
+                else if (k == K_MODEX) o[x] = v->planes[px & 3][(line + px / 4) & 0xFFFF];
+                else {
+                    unsigned a = (line + px / 8) & 0xFFFF, b = 7 - (px & 7), c = 0;
+                    for (int p = 0; p < 4; p++) c |= (unsigned)(v->planes[p][a] >> b & 1) << p;
+                    o[x] = attr_dac(v, c & v->attr[0x12]);
+                }
+            }
+        }
+    }
+    s->w = (uint16_t)w;
+    s->h = (uint16_t)h;
+}

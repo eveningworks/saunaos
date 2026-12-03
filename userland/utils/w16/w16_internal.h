@@ -1535,13 +1535,16 @@ struct tap;
 struct w16_scaler {
     uint32_t *prev, *out;          // the last 1x frame; the scaled one
     struct tap *tx, *ty;           // each screen column's and row's source pixels
-    int w, h, W, H, q, method;
+    int w, h, W, H, method;
 };
 void w16_scaler_show(struct w16_scaler *sc, struct ugfx_surface *dst, int dx, int dy, const uint32_t *cur,
                      int w, int h);
 // The same at `q` quarters rather than the program's scale (a fullscreen main window's fit).
 void w16_scaler_show_q(struct w16_scaler *sc, struct ugfx_surface *dst, int dx, int dy, const uint32_t *cur,
                        int w, int h, int q);
+// The same onto W x H, each axis its own scale (a DOS graphics mode's 4:3 picture).
+void w16_scaler_show_to(struct w16_scaler *sc, struct ugfx_surface *dst, int dx, int dy, const uint32_t *cur,
+                        int w, int h, int W, int H);
 void w16_scaler_free(struct w16_scaler *sc);
 // Where a fullscreen main window's picture starts on the screen (w16.c); 0, 0 when it is not fullscreen.
 void w16_full_origin(int *ox, int *oy);

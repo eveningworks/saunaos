@@ -267,23 +267,57 @@ int cpu16_str(struct cpu16 *c, uint16_t sel, uint16_t off, char *out, unsigned c
     return -1;    // runs off the end of its segment
 }
 
-static uint8_t rd8(struct cpu16 *c, int s, uint32_t off) { return *mem(c, s, off, 1, 0); }
+// The window's arena offset of `p`, or -1 when `p` is not in it (cpu16.h's mmio_*).
+static inline int64_t mmio_at(const struct cpu16 *c, const uint8_t *p) {
+    uintptr_t rel = (uintptr_t)p - (uintptr_t)c->lin - c->mmio_lo;
+    return rel < c->mmio_len ? (int64_t)(rel + c->mmio_lo) : -1;
+}
+
+static uint8_t rd8(struct cpu16 *c, int s, uint32_t off) {
+    uint8_t *p = mem(c, s, off, 1, 0);
+    if (__builtin_expect(c->mmio_len != 0, 0)) {
+        int64_t at = mmio_at(c, p);
+        if (at >= 0) return c->mmio_rd(c, (uint32_t)at);
+    }
+    return *p;
+}
 static uint16_t rd16(struct cpu16 *c, int s, uint32_t off) {
     uint8_t *p = mem(c, s, off, 2, 0);
+    if (__builtin_expect(c->mmio_len != 0, 0) && mmio_at(c, p) >= 0)
+        return (uint16_t)(rd8(c, s, off) | rd8(c, s, off + 1) << 8);
     return (uint16_t)(p[0] | p[1] << 8);
 }
 static uint32_t rd32(struct cpu16 *c, int s, uint32_t off) {
     uint8_t *p = mem(c, s, off, 4, 0);
+    if (__builtin_expect(c->mmio_len != 0, 0) && mmio_at(c, p) >= 0)
+        return (uint32_t)rd16(c, s, off) | (uint32_t)rd16(c, s, off + 2) << 16;
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
-static void wr8(struct cpu16 *c, int s, uint32_t off, uint8_t v) { *mem(c, s, off, 1, 1) = v; }
+static void wr8(struct cpu16 *c, int s, uint32_t off, uint8_t v) {
+    uint8_t *p = mem(c, s, off, 1, 1);
+    if (__builtin_expect(c->mmio_len != 0, 0)) {
+        int64_t at = mmio_at(c, p);
+        if (at >= 0) { c->mmio_wr(c, (uint32_t)at, v); return; }
+    }
+    *p = v;
+}
 static void wr16(struct cpu16 *c, int s, uint32_t off, uint16_t v) {
     uint8_t *p = mem(c, s, off, 2, 1);
+    if (__builtin_expect(c->mmio_len != 0, 0) && mmio_at(c, p) >= 0) {
+        wr8(c, s, off, (uint8_t)v);
+        wr8(c, s, off + 1, (uint8_t)(v >> 8));
+        return;
+    }
     p[0] = (uint8_t)v;
     p[1] = (uint8_t)(v >> 8);
 }
 static void wr32(struct cpu16 *c, int s, uint32_t off, uint32_t v) {
     uint8_t *p = mem(c, s, off, 4, 1);
+    if (__builtin_expect(c->mmio_len != 0, 0) && mmio_at(c, p) >= 0) {
+        wr16(c, s, off, (uint16_t)v);
+        wr16(c, s, off + 2, (uint16_t)(v >> 16));
+        return;
+    }
     for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i);
 }
 static uint32_t rdw(struct cpu16 *c, int s, uint32_t off, int w) {

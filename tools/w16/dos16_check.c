@@ -369,7 +369,7 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
 }
 
 static int run_file(int argc, char **argv) {
-    const char *path = argv[2], *tail = "", *keys = "";
+    const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0;
     unsigned at_ms = 100, max_ms = 5000;
     int shell = 0;
     for (int i = 3; i < argc; i++) {
@@ -378,6 +378,8 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--at") && i + 1 < argc) at_ms = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--ms") && i + 1 < argc) max_ms = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--c") && i + 1 < argc) snprintf(g_drive_c, sizeof g_drive_c, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--probe") && i + 1 < argc) probe = argv[++i];
+        else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];   // the picture, to look at
         else tail = argv[i];
     }
     char host[1024];
@@ -445,8 +447,33 @@ static int run_file(int argc, char **argv) {
     else printf("stopped %s\n", g_d.stop);
     printf("ms %llu idle %llu%%\n", (unsigned long long)g_d.ms,
            (unsigned long long)(g_d.ms ? idle * 100 / ((uint64_t)g_d.ms * g_d.cycles) : 0));
-    struct dos16_screen s;
+    static struct dos16_screen s;
     dos16_snapshot(&g_d, &s);
+    if (s.gfx) {
+        // A graphics mode: its size, and each --probe "x,y;x,y" pixel as the window would draw it.
+        static uint32_t px[DOS16_GFX_MAX];
+        vga16_render_gfx(&s, px);
+        printf("gfx %s %ux%u %u\n", s.card, s.w, s.h, s.colours);
+        FILE *f = ppm ? fopen(ppm, "wb") : 0;
+        if (f) {
+            fprintf(f, "P6\n%u %u\n255\n", s.w, s.h);
+            for (unsigned i = 0; i < (unsigned)s.w * s.h; i++) {
+                uint8_t rgb[3] = { (uint8_t)(px[i] >> 16), (uint8_t)(px[i] >> 8), (uint8_t)px[i] };
+                fwrite(rgb, 1, 3, f);
+            }
+            fclose(f);
+        }
+        for (const char *p = probe; *p;) {
+            unsigned x, y;
+            if (sscanf(p, "%u,%u", &x, &y) != 2) break;
+            if (x < s.w && y < s.h) printf("pixel %u %u %06x\n", x, y, (unsigned)px[y * s.w + x]);
+            p = strchr(p, ';');
+            if (!p) break;
+            p++;
+        }
+        free(img);
+        return 0;
+    }
     printf("cursor %d %d\n", s.row, s.col);
     for (int r = 0; r < DOS16_ROWS; r++) {
         char line[DOS16_COLS + 1];
@@ -475,12 +502,16 @@ static int info(const char *path) {
 }
 
 // A made screen: what the pixel checks look at (dos16_hostcheck.py says which cell is which).
+// A powered-on machine's mode 3 with a row of cells written to B800 and the cursor set the BIOS's
+// way, snapshotted as the window does: the card's own palette, blink bit and CRTC cursor.
 static int render(const char *out) {
+    static struct dos16 d;
     static struct dos16_screen s;
-    for (int i = 0; i < DOS16_COLS * DOS16_ROWS; i++) { s.cells[i * 2] = ' '; s.cells[i * 2 + 1] = 0x07; }
+    if (dos16_init(&d) < 0) return 1;
     static const uint8_t row0[][2] = { { 'A', 0x1F }, { 0xC4, 0x07 }, { 0xB3, 0x07 }, { 'B', 0x8E }, { 0xDB, 0x4E } };
-    for (int i = 0; i < 5; i++) { s.cells[i * 2] = row0[i][0]; s.cells[i * 2 + 1] = row0[i][1]; }
-    s.row = 1; s.col = 0; s.cur_start = 13; s.cur_end = 14;
+    for (int i = 0; i < 5; i++) { d.mem[0xB8000 + i * 2] = row0[i][0]; d.mem[0xB8000 + i * 2 + 1] = row0[i][1]; }
+    bios16_cursor_set(&d, 1, 0);
+    dos16_snapshot(&d, &s);
     static uint32_t px[DOS16_PIX_W * DOS16_PIX_H];
     FILE *f = fopen(out, "wb");
     if (!f) return 1;

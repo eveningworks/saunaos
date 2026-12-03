@@ -36,6 +36,13 @@ What it asserts:
     table (dead keys, AltGr, Caps), DIR's /O /A /S /P and DIRCMD, a second drive's
     own folder, INT 2Eh's line run by the first shell (tools/w16/dos/int2e.asm),
     Ctrl+Break in a batch, and Alt with keypad digits (132 is 84h; 321 wraps)
+  - the VGA (vgacard16.c, stage 2): tools/w16/dos/gfxtest.asm a mode a run --
+    13h, 12h planar, mode X, CGA mode 4, 40-column text -- each checking the
+    card's data paths itself (the latches, write and read modes, the map mask,
+    the DAC's ports, the BIOS's pixels), then `run --probe` reading its picture
+    pixel by pixel against the VGA's documented default colours and the BIOS
+    font's glyph bytes read here. `run --ppm FILE` writes a graphics picture
+    out, to look at.
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -74,13 +81,13 @@ import hostcheck  # noqa: E402
 ROOT = hostcheck.ROOT
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
-           "pc16.c", "kbd16.c", "dosfs16.c", "vga16.c", "vgafont16.c", "command16.c", "conline16.c"]
+           "pc16.c", "kbd16.c", "dosfs16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
-           "tools/w16/dos/int2e.asm"]
+           "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm"]
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
@@ -89,8 +96,8 @@ CONTROLS = [
      "helloexe"),
     ("results miss the IRET's FLAGS", "bios16.c", "    uint8_t *f = cpu16_ptr(c, c->sreg[S_SS], (uint16_t)(c->r[R_SP].w + 4), 2, 1);",
      "    uint8_t *f = 0;", "memtest"),
-    ("the ninth dot always blank", "vga16.c", "o[8] = in_cur || (ninth && (bits & 1)) ? ink : bg;",
-     "o[8] = in_cur || (ninth && 0) ? ink : bg;", "pixels"),
+    ("the ninth dot always blank", "vga16.c", "in_cur || (ninth && (bits & 1));",
+     "in_cur || (ninth && 0);", "pixels"),
     ("the relocation table unbounded", "mz.c", " || 4u * m->nrelocs > size - m->reloc_off", "", "fuzz"),
     ("INT 9 sends no EOI", "kbd16.c", "        if (w) buf_put(d, w);\n        break;\n    }\n    pc16_eoi(d);",
      "        if (w) buf_put(d, w);\n        break;\n    }", "keytest"),
@@ -124,6 +131,17 @@ CONTROLS = [
     ("Ctrl+Break never reaches DOS", "dos16.c", "    d->break_pending = 1;\n    return 0;", "    (void)d;\n    return 0;",
      "kbatch"),
     ("DIR ignores /O", "command16.c", "    if (op->order[0] && n > 1) {", "    if (0 && op->order[0] && n > 1) {", "dirs"),
+    ("the DAC ignores port 3C9h", "vgacard16.c", "            memcpy(v->dac[v->dac_w], v->dac_part, 3);\n",
+     "            (void)v->dac_part;\n", "gfx1"),
+    ("a read never loads the latches", "vgacard16.c", "    for (int p = 0; p < 4; p++) v->latch[p] = v->planes[p][off];\n",
+     "    (void)off;\n", "gfx2"),
+    ("mode X ignores the start address", "vgacard16.c",
+     "            unsigned line = y >= lc_row ? (y - lc_row) * off : (k == K_256 ? start * 4 : start) + y * off;",
+     "            unsigned line = y >= lc_row ? (y - lc_row) * off : (k == K_256 ? start * 4 : 0) + y * off;", "gfxX"),
+    ("CGA's odd lines read from the even half", "vgacard16.c", "return TEXT + (y & 1) * 0x2000u + (y >> 1) * 80u + x_byte;",
+     "return TEXT + (y >> 1) * 80u + x_byte;", "gfx4"),
+    ("a 40-column mode reads 80 a row", "dos16.c", "col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * s->cols + col) * 2];",
+     "col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * 80 + col) * 2];", "gfxT"),
 ]
 
 # name: (end, the screen's rows, the cursor, extra arguments)
@@ -336,6 +354,64 @@ def font():
     return [vals[i * 16:i * 16 + 16] for i in range(256)]
 
 
+def font_of(array, h):
+    """`array` (vga16_font8, vga16_font14...) from vgafont16.c, h bytes a glyph."""
+    text = open(os.path.join(ROOT, W16, "vgafont16.c")).read()
+    at = text.index(f"const uint8_t {array}[")
+    body = text[text.index("{", at) + 1:text.index("};", at)]
+    vals = [int(v, 16) for v in re.findall(r"0x([0-9a-f]{2})", body)]
+    assert len(vals) == 256 * h
+    return [vals[i * h:i * h + h] for i in range(256)]
+
+
+# gfxtest.asm, a mode a run: (its tail, what `run` says of the picture, {(x, y): RRGGBB}, the glyph drawn by
+# the BIOS -- (its font, height, top line, colour) -- or None). The colours are the VGA's documented defaults:
+# the 256-colour DAC's first 16, the EGA table's rgbRGB, the 200-line table's intensity bit, as a program sets
+# them; never read from the card's own tables.
+GFX = {
+    "gfx1": ("1", "gfx VGA 320x200 256", {(0, 0): "aa0000", (10, 10): "ff8200", (5, 0): "5555ff", (11, 10): "000000"},
+             ("vga16_font8", 8, 16, "ffff55")),
+    "gfx2": ("2", "gfx VGA 640x480 16", {(0, 0): "aa00aa", (1, 0): "000000", (8, 0): "aa00aa", (9, 0): "000000",
+                                         (7, 1): "00aaaa", (6, 1): "000000", (0, 2): "55ffff", (7, 2): "55ffff",
+                                         (8, 2): "000000", (20, 0): "ffffff"},
+             ("vga16_font", 16, 48, "ffff55")),
+    "gfxX": ("X", "gfx VGA 320x200 256", {(6, 2): "ffffff", (1, 0): "000000", (6, 3): "000000", (5, 2): "000000"}, None),
+    "gfx4": ("4", "gfx CGA 320x200 4", {(0, 0): "aa5500", (1, 0): "aa0000", (2, 0): "00aa00", (3, 0): "0000aa",
+                                        (0, 1): "aa5500", (1, 1): "0000aa", (4, 0): "aa0000"}, None),
+}
+
+
+def gfx_checks(exe, path):
+    fails = []
+    for key, (tail, mode, want, glyph) in GFX.items():
+        want = dict(want)
+        if glyph:
+            g = font_of(glyph[0], glyph[1])[ord("A")]
+            for y in range(glyph[1]):
+                for x in range(8):
+                    want[(x, glyph[2] + y)] = glyph[3] if g[y] >> (7 - x) & 1 else "000000"
+        probe = ";".join(f"{x},{y}" for x, y in want)
+        out = subprocess.run([exe, "run", path, tail, "--probe", probe], capture_output=True, text=True,
+                             errors="replace")
+        lines = out.stdout.splitlines()
+        got = {(int(m.group(1)), int(m.group(2))): m.group(3)
+               for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
+        bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in want.items() if got.get((x, y)) != c]
+        if out.returncode or "ended 0" not in lines or mode not in lines or bad:
+            fails.append((key, f"{key}: mode {tail} ran as " + " / ".join(ln for ln in lines if not ln.startswith("pixel"))
+                          + (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")
+                          + "".join(out.stderr.splitlines()[-3:])))
+        else:
+            print(f"  ok  {key}: {mode[4:]}, its checks passed and {len(want)} pixels are as drawn")
+    out = subprocess.run([exe, "run", path, "T"], capture_output=True, text=True, errors="replace").stdout.splitlines()
+    want = ["ended 0", "cursor 1 7", "row 0 Forty", "row 1 columns"]
+    if [ln for ln in out if not ln.startswith("ms ")] != want:
+        fails.append(("gfxT", "gfxT: 40-column text ran as " + " / ".join(out) + ", not " + " / ".join(want)))
+    else:
+        print("  ok  gfxT: 40 columns, the BDA and 0Fh say so, the rows read as printed")
+    return fails
+
+
 def read_ppms(path):
     data = open(path, "rb").read()
     frames, at = [], 0
@@ -455,6 +531,8 @@ def check(exe, files, tmp):
         fail("pixels", f)
     if not pf:
         print("  ok  pixels: a glyph dot for dot, the ninth dot, blinking text, the cursor")
+    for key, msg in gfx_checks(exe, files["gfxtest"]):
+        fail(key, msg)
 
     for name in ("hello", "helloexe"):
         fz = subprocess.run([exe, "fuzz", files[name], "3000", "11"], capture_output=True, text=True, errors="replace")

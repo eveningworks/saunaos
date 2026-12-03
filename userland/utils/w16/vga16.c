@@ -1,37 +1,42 @@
-// vga16.c -- the VGA's text mode as pixels (dos16.h): what the card's
-// attribute controller and character generator made of B800 in mode 3.
-// Each cell is 9 dots wide: the font's 8, and a ninth that repeats the
-// eighth for the line-drawing characters C0h-DFh (the "line graphics"
+// vga16.c -- the VGA's picture as pixels (dos16.h), from a snapshot of the
+// card (vgacard16.c): what its attribute controller and character
+// generator made of text, and the DAC of a graphics mode's indices.
+//
+// Text: each cell is 9 dots wide -- the font's 8, and a ninth that repeats
+// the eighth for the line-drawing characters C0h-DFh (the "line graphics"
 // bit, on in mode 3) and is blank for the rest -- so box lines join and
-// letters keep their gap. Attribute bit 7 blinks the character (the
-// default; it is not a bright background until a program asks).
+// letters keep their gap. A 40-column mode's dots are twice as wide.
+// Attribute bit 7 blinks the character, or is a bright background once a
+// program has turned blinking off (INT 10h 1003h, the mode control's bit 3).
 #include "dos16.h"
 
-static const uint32_t g_pal[16] = {
-    0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
-    0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
-};
-
 void vga16_render_text(const struct dos16_screen *s, unsigned frame, int cursor_on, uint32_t *px) {
-    int text_on = !(frame & 16);
+    int text_on = !(frame & 16), cols = s->cols == 40 ? 40 : DOS16_COLS, dw = cols == 40 ? 2 : 1;
     // The cursor: scan lines start..end of its cell; bit 5 of the start, or a start past the end, hides it.
     int cs = s->cur_start & 0x1F, ce = s->cur_end & 0x1F;
     int show_cursor = cursor_on && !(s->cur_start & 0x20) && cs <= ce && cs < 16;
     for (int r = 0; r < DOS16_ROWS; r++)
-        for (int c = 0; c < DOS16_COLS; c++) {
-            uint8_t ch = s->cells[(r * DOS16_COLS + c) * 2], at = s->cells[(r * DOS16_COLS + c) * 2 + 1];
-            uint32_t fg = g_pal[at & 15], bg = g_pal[at >> 4 & 7];
-            if ((at & 0x80) && !text_on) fg = bg;
+        for (int c = 0; c < cols; c++) {
+            uint8_t ch = s->cells[(r * cols + c) * 2], at = s->cells[(r * cols + c) * 2 + 1];
+            uint32_t fg = s->pal[at & 15], bg = s->pal[s->blink ? at >> 4 & 7 : at >> 4];
+            if (s->blink && (at & 0x80) && !text_on) fg = bg;
             const uint8_t *g = vga16_font + ch * 16;
             int ninth = ch >= 0xC0 && ch <= 0xDF;
             int cur = show_cursor && r == s->row && c == s->col;
             for (int y = 0; y < 16; y++) {
-                uint32_t *o = px + (r * 16 + y) * DOS16_PIX_W + c * 9;
+                uint32_t *o = px + (r * 16 + y) * DOS16_PIX_W + c * 9 * dw;
                 int in_cur = cur && y >= cs && y <= ce;      // the cursor: every dot, in the cell's colour
                 uint8_t bits = in_cur ? 0xFF : g[y];
-                uint32_t ink = in_cur ? g_pal[at & 15] : fg;
-                for (int x = 0; x < 8; x++) o[x] = bits >> (7 - x) & 1 ? ink : bg;
-                o[8] = in_cur || (ninth && (bits & 1)) ? ink : bg;
+                uint32_t ink = in_cur ? s->pal[at & 15] : fg;
+                for (int x = 0; x < 9; x++) {
+                    int on = x < 8 ? bits >> (7 - x) & 1 : in_cur || (ninth && (bits & 1));
+                    for (int k = 0; k < dw; k++) o[x * dw + k] = on ? ink : bg;
+                }
             }
         }
+}
+
+void vga16_render_gfx(const struct dos16_screen *s, uint32_t *px) {
+    unsigned n = (unsigned)s->w * s->h;
+    for (unsigned i = 0; i < n; i++) px[i] = s->pal[s->idx[i]];
 }
