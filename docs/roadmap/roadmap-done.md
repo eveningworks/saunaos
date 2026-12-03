@@ -836,6 +836,7 @@ them by title.
 - [x] DOS stage 0: MZ and .COM loading, real mode in cpu16, the PSP -- a NASM hello.com prints through INT 21h
 - [x] A DOS program runs flat out with no speed budget (DOSBox's cycles), so one that loops waiting holds a core until its window closes
 - [x] DOS stage 1: text programs -- INT 21h console and memory, INT 10h/16h, the PIC, port 60h, B800 drawn in CP437
+- [x] DOS stage 1b: EXEC (21h 4Bh) and our own small shell
 
 
 ## Hardware

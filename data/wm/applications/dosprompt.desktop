@@ -1,0 +1,8 @@
+# DOS Prompt -- see this directory's README.md for the format.
+Name=DOS Prompt
+Exec=/bin/w16 --prompt
+Category=utility
+Comment=Runs DOS programs and .BAT files at a C:\> prompt
+Icon=dosprompt
+# The window calls itself this (w16's DOS prompt), not w16.
+AppId=dosprompt

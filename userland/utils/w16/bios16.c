@@ -154,6 +154,11 @@ void bios16_tty(struct dos16 *d, uint8_t ch) {
     cursor_set(d, row, col);
 }
 
+void bios16_cls(struct dos16 *d) {
+    scroll(d, 0, 0, DOS16_ROWS - 1, DOS16_COLS - 1, 0, 1, 0x07);
+    cursor_set(d, 0, 0);
+}
+
 // --- the services -----------------------------------------------------------
 
 int bios16_not_implemented(struct dos16 *d, uint8_t n) {
@@ -326,7 +331,7 @@ static int int1a(struct dos16 *d) {
 
 static int int11(struct dos16 *d) { d->cpu.r[R_AX].w = rd16(d, BDA(0x10)); return 0; }
 static int int12(struct dos16 *d) { d->cpu.r[R_AX].w = rd16(d, BDA(0x13)); return 0; }
-static int int20(struct dos16 *d) { dos16_exit(d, 0); return 0; }
+static int int20(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_NORMAL); return 0; }
 static int nothing(struct dos16 *d) { (void)d; return 0; }
 // INT 0 that nothing hooked: a divide error stops the program, named (DOS printed "Divide overflow" and
 // ended it). Not FAULT_DE, which real mode would deliver through INT 0 again (cpu16_run_for()).

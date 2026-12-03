@@ -578,9 +578,13 @@ the BIOS serviced in the host behind stubs a program can hook, and the
 text screen drawn in the IBM VGA's own font. The keyboard (INT 9, INT
 16h, the console's line input, Ctrl+C), the timer and interrupt
 controller a program can reprogram, files on w16's drives, and a speed
-like DOSBox's (`docs/design/dos-design.md`, stages 0 and 1): MS-DOS
-6.22's own FIND, FC, SORT, CHOICE, ATTRIB and MEM run. The samples are
-in `/usr/share/w16/dos`.
+like DOSBox's (`docs/design/dos-design.md`, stages 0, 1 and 1b): MS-DOS
+6.22's own FIND, FC, SORT, CHOICE, ATTRIB and MEM run. A program runs
+under our own COMMAND.COM, so it can start another (EXEC) and shell
+out; `.BAT` files run, with IF, GOTO, FOR, CALL, SHIFT, `%VAR%`,
+redirection and pipes. **DOS Prompt** (Start, Utilities; `w16 --prompt`)
+opens a `C:\>` prompt with COMMAND.COM's built-in commands. The samples
+are in `/usr/share/w16/dos`.
 
 **Windows 3.1 programs run in a window of their own** (`/bin/w16`, the
 shape of otvdm and Wine): an emulated 16-bit CPU in an ordinary ring-3

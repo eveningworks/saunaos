@@ -12,9 +12,11 @@
 #include "dosfs16.h"
 #include "lin16.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 enum { E_FUNC = 1, E_TOO_MANY = 4, E_MCB = 7, E_MEMORY = 8, E_BLOCK = 9 };
 
@@ -22,6 +24,10 @@ enum { E_FUNC = 1, E_TOO_MANY = 4, E_MCB = 7, E_MEMORY = 8, E_BLOCK = 9 };
 #define MCB_OWNER_DOS  0x0008u
 
 static void dos_data_init(struct dos16 *d);
+
+// A handle's byte in the JFT (below, "handles"): 0 AUX, 1 CON, 2 PRN, from 3 a file of dosfs16.c's.
+enum { SFT_AUX = 0, SFT_CON = 1, SFT_PRN = 2, SFT_FILE = 3, SFT_NONE = 0xFF };
+static uint8_t *jft(struct dos16 *d, unsigned h);
 
 static uint32_t at(uint16_t seg, uint16_t off) { return (uint32_t)seg * 16 + off; }
 static uint16_t rd16(struct dos16 *d, uint32_t a) { return (uint16_t)(d->mem[a] | d->mem[a + 1] << 8); }
@@ -148,6 +154,12 @@ static int bop(struct cpu16 *c, uint8_t n) {
         c->ip = (uint16_t)(c->ip + 1);
         return bios16_int(d, *v);
     }
+    if (n == DOS16_BOP_SHELL) {
+        const uint8_t *v = cpu16_ptr(c, c->sreg[S_CS], (uint16_t)c->ip, 1, 0);
+        if (!v) return -1;
+        c->ip = (uint16_t)(c->ip + 1);
+        return command16_bop(d, *v);
+    }
     cpu16_set_fault(c, FAULT_INT, n == DOS16_BOP_CPM ? "the CP/M call (CALL 5) is not implemented"
                                                        : "an unknown host call");
     return -1;
@@ -155,6 +167,9 @@ static int bop(struct cpu16 *c, uint8_t n) {
 
 int dos16_init(struct dos16 *d) {
     struct cpu16_desc *desc = d->cpu.desc;
+    command16_free(d);
+    free(d->boot_path);
+    free(d->boot_tail);
     memset(d, 0, sizeof *d);
     struct cpu16 *c = &d->cpu;
     if (lin16_init_at(c, 0, DOS16_MEM_SIZE) < 0) return -1;
@@ -187,42 +202,73 @@ static int load_fail(struct dos16 *d, const char *why) {
     return -1;
 }
 
-// The environment block: PATH and COMSPEC, then the program's own full name after a count of 1.
-static uint16_t make_env(struct dos16 *d, const char *dos_path) {
-    static const char vars[] = "PATH=Z:\\\0COMSPEC=Z:\\COMMAND.COM\0";   // ends in the block's empty string
-    size_t n = sizeof vars + 2 + strlen(dos_path) + 1;
+// The PSP's fields EXEC and a program's end use. PSP_DTA is ours, in DOS's reserved bytes: the DTA
+// a parent had when it started a child, given back when the child ends.
+enum { PSP_END = 0x02, PSP_INT22 = 0x0A, PSP_PARENT = 0x16, PSP_ENV = 0x2C, PSP_SAVE_SP = 0x2E,
+       PSP_SAVE_SS = 0x30, PSP_DTA = 0x44 };
+#define ENV_MAX 0x8000u                                // DOS's bound on an environment
+
+// A copy of environment `src` (0: the first program's, PATH and COMSPEC), then the program's own full
+// name after a count of 1, in a block of at least `room` bytes -- what SET has to grow into.
+static uint16_t make_env(struct dos16 *d, uint16_t src, const char *dos_path, unsigned room) {
+    static const char vars[] = "PATH=Z:\\\0COMSPEC=" DOS16_COMSPEC "\0";   // ends in the block's empty string
+    const uint8_t *from = (const uint8_t *)vars;
+    size_t strings = sizeof vars;
+    if (src) {                                         // up to its empty string, bounded by memory and 32 KiB
+        uint32_t a = at(src, 0);
+        size_t i = 0;
+        while (a + i + 1 < DOS16_MEM_TOP * 16u && i + 1 < ENV_MAX && (d->mem[a + i] || d->mem[a + i + 1])) i++;
+        from = d->mem + a;
+        strings = i + 2;                               // empty: its two zeros
+    }
+    size_t n = strings + 2 + strlen(dos_path) + 1;
+    size_t block = n > room ? n : room;
     int err;
     uint16_t largest;
-    uint16_t seg = mem_alloc(d, (uint16_t)((n + 15) / 16), MCB_OWNER_DOS, &err, &largest);
+    uint16_t seg = mem_alloc(d, (uint16_t)((block + 15) / 16), MCB_OWNER_DOS, &err, &largest);
     if (!seg) return 0;
     uint8_t *p = d->mem + at(seg, 0);
-    memcpy(p, vars, sizeof vars);
-    p += sizeof vars;
+    memset(p, 0, (block + 15) / 16 * 16);
+    memmove(p, from, strings);
+    p += strings;
     *p++ = 1;
     *p++ = 0;
     memcpy(p, dos_path, strlen(dos_path) + 1);
     return seg;
 }
 
-// An empty FCB: drive 0 (the default), a blank name. COMMAND.COM parses the first two arguments into them; stage 1.
+// An empty FCB: drive 0 (the default), a blank name.
 static void blank_fcb(uint8_t *f) {
     f[0] = 0;
     memset(f + 1, ' ', 11);
 }
 
-static void make_psp(struct dos16 *d, uint16_t psp, uint16_t end, uint16_t env, const char *tail) {
+// A PSP. `parent` 0 is the first program's (its own parent, COMMAND.COM's way); a child's handles are
+// its parent's first 20, each file shared as DOS shared them.
+static void make_psp(struct dos16 *d, uint16_t psp, uint16_t end, uint16_t env, uint16_t parent,
+                     const uint8_t *tail, unsigned tail_len) {
     uint8_t *p = d->mem + at(psp, 0);
     memset(p, 0, 0x100);
     p[0] = 0xCD; p[1] = 0x20;                          // INT 20h
-    wr16(d, at(psp, 2), end);                          // the first paragraph past the program's block
+    wr16(d, at(psp, PSP_END), end);                    // the first paragraph past the program's block
     static const uint8_t call5[5] = { 0x9A, 0xF0, 0xFE, 0x1D, 0xF0 };   // CALL F01D:FEF0, the CP/M entry
     memcpy(p + 5, call5, 5);
-    memcpy(p + 0x0A, d->mem + 0x22 * 4, 12);           // INT 22h, 23h and 24h as they were
-    wr16(d, at(psp, 0x16), psp);                       // the parent: none, so itself (COMMAND.COM's own)
-    static const uint8_t jft[20] = { 1, 1, 1, 0, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-                                     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
-    memcpy(p + 0x18, jft, sizeof jft);
-    wr16(d, at(psp, 0x2C), env);
+    memcpy(p + PSP_INT22, d->mem + 0x22 * 4, 12);      // INT 22h, 23h and 24h as they are
+    wr16(d, at(psp, PSP_PARENT), parent ? parent : psp);
+    static const uint8_t first_jft[20] = { 1, 1, 1, 0, 2, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                                           0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+    memcpy(p + 0x18, first_jft, sizeof first_jft);
+    if (parent) {
+        uint16_t saved = d->psp;
+        d->psp = parent;
+        for (unsigned h = 0; h < 20; h++) {
+            uint8_t *j = jft(d, h);
+            p[0x18 + h] = j ? *j : SFT_NONE;
+            if (j && *j >= SFT_FILE && *j != SFT_NONE) d->sft_refs[*j]++;
+        }
+        d->psp = saved;
+    }
+    wr16(d, at(psp, PSP_ENV), env);
     wr16(d, at(psp, 0x32), 20);
     wr16(d, at(psp, 0x34), 0x18);
     wr16(d, at(psp, 0x36), psp);
@@ -232,82 +278,133 @@ static void make_psp(struct dos16 *d, uint16_t psp, uint16_t end, uint16_t env, 
     p[0x50] = 0xCD; p[0x51] = 0x21; p[0x52] = 0xCB;    // INT 21h; RETF
     blank_fcb(p + 0x5C);
     blank_fcb(p + 0x6C);
-    // The tail as COMMAND.COM leaves it: the blank that separated it from the name, the words, a CR
-    // not counted. 126 bytes at most; w16 refuses a longer command line before it gets here.
-    size_t n = strlen(tail);
-    uint8_t *t = p + 0x81;
-    if (n) {
-        if (n > 125) n = 125;
-        *t++ = ' ';
-        memcpy(t, tail, n);
-        t += n;
-        n++;
-    }
-    p[0x80] = (uint8_t)n;
-    *t = 0x0D;
+    // The tail as COMMAND.COM leaves it: its count, the bytes (the blank before the words included),
+    // a CR not counted. 126 bytes at most.
+    if (tail_len > 126) tail_len = 126;
+    p[0x80] = (uint8_t)tail_len;
+    memcpy(p + 0x81, tail, tail_len);
+    p[0x81 + tail_len] = 0x0D;
 }
 
-int dos16_load(struct dos16 *d, const uint8_t *img, uint32_t size, const struct mz_image *m,
-               const char *dos_path, const char *tail) {
-    struct cpu16 *c = &d->cpu;
-    if (m->load_off > size || m->load_size > size - m->load_off) return load_fail(d, "the program is shorter than its header says");
-    uint16_t env = make_env(d, dos_path);
-    if (!env) return load_fail(d, "no memory for the environment");
+// Where a loaded program starts.
+struct start { uint16_t cs, ip, ss, sp; };
+
+// A program into memory as EXEC loads one: its environment (a copy of `env_src`), its block -- a
+// .COM all there is, an MZ file its load module plus minalloc to maxalloc -- the PSP, the image with
+// its relocations. 0 and *psp, or a DOS error with *why; nothing is left allocated on an error.
+static int load(struct dos16 *d, const uint8_t *img, uint32_t size, const struct mz_image *m, const char *dos_path,
+                uint16_t env_src, unsigned env_room, uint16_t parent, const uint8_t *tail, unsigned tail_len,
+                uint16_t *psp_out, struct start *st, const char **why) {
+    *why = "the program is shorter than its header says";
+    if (m->load_off > size || m->load_size > size - m->load_off) return 11;
+    uint16_t env = make_env(d, env_src, dos_path, env_room);
+    *why = "not enough memory for the program";
+    if (!env) return E_MEMORY;
     int err;
     uint16_t largest;
-    // How many paragraphs: a .COM takes all there is (DOS gives it the largest block); an MZ file
-    // its PSP and load module, then minalloc to maxalloc more as memory allows.
     uint32_t image = (m->load_size + 15) / 16;
     uint32_t need = 0x10 + image + (m->com ? 0x10 : m->minalloc);   // a .COM's stack wants room too
     mem_alloc(d, 0xFFFF, MCB_OWNER_DOS, &err, &largest);              // asks only for the largest
-    if (need > largest) return load_fail(d, "not enough memory for the program");
     uint32_t want = m->com ? largest : 0x10 + image + m->maxalloc;
     if (want > largest) want = largest;
     if (want < need) want = need;
-    uint16_t psp = mem_alloc(d, (uint16_t)want, MCB_OWNER_DOS, &err, &largest);
-    if (!psp) return load_fail(d, "not enough memory for the program");
-    d->psp = psp;
+    uint16_t psp = need <= largest ? mem_alloc(d, (uint16_t)want, MCB_OWNER_DOS, &err, &largest) : 0;
+    if (!psp) {
+        mem_free(d, env);
+        return E_MEMORY;
+    }
+    uint16_t end = (uint16_t)(psp + want);
+    uint16_t load_seg = (uint16_t)(psp + 0x10);
+    for (unsigned i = 0; i < m->nrelocs; i++) {        // every site bounded before anything is written
+        uint16_t off, seg;
+        mz_reloc(m, img, i, &off, &seg);
+        uint32_t a = at((uint16_t)(load_seg + seg), 0) + off;   // the segment sum wraps as a 16-bit add did
+        if (a < at(load_seg, 0) || a + 2 > at(end, 0)) {
+            mem_free(d, psp);
+            mem_free(d, env);
+            *why = "a relocation points outside the program";
+            return 11;
+        }
+    }
     wr16(d, at((uint16_t)(env - 1), 1), psp);          // both blocks are the program's
     wr16(d, at((uint16_t)(psp - 1), 1), psp);
     mcb_name(d, psp, dos_path);
-    uint16_t end = (uint16_t)(psp + want);
-    make_psp(d, psp, end, env, tail);
-    w16_dos_set_dta((uint32_t)psp << 16 | 0x80);       // the DTA starts as the PSP's tail, as DOS left it
-
-    uint16_t load = (uint16_t)(psp + 0x10);
-    memcpy(d->mem + at(load, 0), img + m->load_off, m->load_size);
+    make_psp(d, psp, end, env, parent, tail, tail_len);
+    memcpy(d->mem + at(load_seg, 0), img + m->load_off, m->load_size);
     for (unsigned i = 0; i < m->nrelocs; i++) {
         uint16_t off, seg;
         mz_reloc(m, img, i, &off, &seg);
-        uint32_t a = at((uint16_t)(load + seg), 0) + off;   // the segment sum wraps as a 16-bit add did
-        if (a < at(load, 0) || a + 2 > at(end, 0)) return load_fail(d, "a relocation points outside the program");
-        wr16(d, a, (uint16_t)(rd16(d, a) + load));
+        uint32_t a = at((uint16_t)(load_seg + seg), 0) + off;
+        wr16(d, a, (uint16_t)(rd16(d, a) + load_seg));
     }
+    if (m->com) {
+        uint32_t top = (uint32_t)want * 16 < 0x10000 ? (uint32_t)want * 16 - 2 : 0xFFFE;
+        *st = (struct start){ psp, 0x100, psp, (uint16_t)top };
+        wr16(d, at(psp, (uint16_t)top), 0);            // a RET goes to PSP:0000, INT 20h
+    } else {
+        *st = (struct start){ (uint16_t)(load_seg + m->cs), m->ip, (uint16_t)(load_seg + m->ss), m->sp };
+    }
+    *psp_out = psp;
+    return 0;
+}
 
-    // The registers DOS 5 starts a program with.
+// The registers DOS 5 starts a program with.
+static void start_regs(struct dos16 *d, uint16_t psp, const struct start *st) {
+    struct cpu16 *c = &d->cpu;
     memset(c->r, 0, sizeof c->r);
     c->r[R_CX].w = 0x00FF;
     c->r[R_DX].w = psp;
     c->r[R_BP].w = 0x091C;
     c->flags = 0x0202;
     c->sreg[S_DS] = c->sreg[S_ES] = psp;
-    if (m->com) {
-        uint32_t top = (uint32_t)want * 16 < 0x10000 ? (uint32_t)want * 16 - 2 : 0xFFFE;
-        c->sreg[S_CS] = c->sreg[S_SS] = psp;
-        c->ip = 0x100;
-        c->r[R_SP].w = (uint16_t)top;
-        wr16(d, at(psp, (uint16_t)top), 0);            // a RET goes to PSP:0000, INT 20h
-    } else {
-        c->sreg[S_CS] = (uint16_t)(load + m->cs);
-        c->ip = m->ip;
-        c->sreg[S_SS] = (uint16_t)(load + m->ss);
-        c->r[R_SP].w = m->sp;
-    }
+    c->sreg[S_CS] = st->cs;
+    c->ip = st->ip;
+    c->sreg[S_SS] = st->ss;
+    c->r[R_SP].w = st->sp;
     c->r[R_SI].w = (uint16_t)c->ip;
     c->r[R_DI].w = c->r[R_SP].w;
     c->sreg[S_FS] = c->sreg[S_GS] = 0;
+}
+
+// The first program, with no parent: what the host check runs directly, and the shell's start.
+static int load_first(struct dos16 *d, const uint8_t *img, uint32_t size, const struct mz_image *m,
+                      const char *dos_path, const uint8_t *tail, unsigned tail_len, unsigned env_room) {
+    uint16_t psp;
+    struct start st;
+    const char *why;
+    if (load(d, img, size, m, dos_path, 0, env_room, 0, tail, tail_len, &psp, &st, &why)) return load_fail(d, why);
+    d->psp = psp;
+    w16_dos_set_dta((uint32_t)psp << 16 | 0x80);       // the DTA starts as the PSP's tail, as DOS left it
+    start_regs(d, psp, &st);
     d->state = DOS16_RUNNING;
     return 0;
+}
+
+int dos16_load(struct dos16 *d, const uint8_t *img, uint32_t size, const struct mz_image *m,
+               const char *dos_path, const char *tail) {
+    // w16 refuses a command line past 125 characters before it gets here.
+    uint8_t t[127];
+    size_t n = strlen(tail);
+    if (n > 125) n = 125;
+    if (n) {
+        t[0] = ' ';
+        memcpy(t + 1, tail, n);
+        n++;
+    }
+    return load_first(d, img, size, m, dos_path, t, (unsigned)n, 0);
+}
+
+int dos16_boot_shell(struct dos16 *d, const char *dos_path, const char *tail) {
+    free(d->boot_path);
+    free(d->boot_tail);
+    d->boot_path = d->boot_tail = 0;
+    if (dos_path && (!(d->boot_path = strdup(dos_path)) || !(d->boot_tail = strdup(tail ? tail : ""))))
+        return load_fail(d, "no memory for the command");
+    uint32_t size;
+    const uint8_t *img = command16_image(&size);
+    struct mz_image m;
+    mz_com(size, &m);
+    return load_first(d, img, size, &m, DOS16_COMSPEC, (const uint8_t *)"", 0, 1024);
 }
 
 void dos16_stopped(struct dos16 *d) {
@@ -341,6 +438,16 @@ void dos16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     s->row = bda[0x51] < DOS16_ROWS ? bda[0x51] : DOS16_ROWS - 1;
     s->cur_end = bda[0x60] & 0x1F;
     s->cur_start = bda[0x61];        // bit 5 set: the cursor is off
+    // The program's name from its MCB; none for a shell -- ours by its state, or by its name before its
+    // first instruction has made that.
+    memset(s->prog, 0, sizeof s->prog);
+    if (d->psp > DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP && !command16_is_shell(d, d->psp))
+        for (int i = 0; i < 8; i++) {
+            uint8_t ch = d->mem[at((uint16_t)(d->psp - 1), (uint16_t)(8 + i))];
+            if (ch < 0x21 || ch > 0x7E) break;
+            s->prog[i] = (char)ch;
+        }
+    if (!strcmp(s->prog, "COMMAND")) s->prog[0] = 0;
 }
 
 void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap) {
@@ -460,7 +567,7 @@ static int ctrl_c(struct dos16 *d) {
     d->conin_pos = d->conin_len = 0;
     uint16_t off = rd16(d, 0x23 * 4), seg = rd16(d, 0x23 * 4 + 2);
     if (seg == DOS16_BIOS_SEG && off == 0x0100u + 0x23 * 5) {
-        dos16_exit(d, 0);
+        dos16_terminate(d, 0, DOS16_END_CTRL_C);
         return 0;
     }
     c->ip = (uint16_t)(c->ip - 4);                     // the INT 21h call again, after the handler
@@ -630,8 +737,6 @@ static int f0c(struct dos16 *d) {                      // the buffer emptied, th
 // and from 3 a file of dosfs16.c's (its handle less 2). Dup'd handles share the entry, and so its
 // position, as DOS's did; `sft_refs` counts them, and the file closes with the last.
 
-enum { SFT_AUX = 0, SFT_CON = 1, SFT_PRN = 2, SFT_FILE = 3, SFT_NONE = 0xFF };
-
 static uint8_t *jft(struct dos16 *d, unsigned h) {
     uint16_t n = rd16(d, at(d->psp, 0x32));
     uint16_t off = rd16(d, at(d->psp, 0x34)), seg = rd16(d, at(d->psp, 0x36));
@@ -712,8 +817,8 @@ static int con_read(struct dos16 *d) {
     return ok(d);
 }
 
-void dos16_release(struct dos16 *d) {
-    if (!d->psp) return;
+// One program's handles closed, as DOS closed them when it ended.
+static void close_handles(struct dos16 *d) {
     for (unsigned h = 0;; h++) {
         uint8_t *j = jft(d, h);
         if (!j) break;
@@ -723,6 +828,15 @@ void dos16_release(struct dos16 *d) {
             drop_sft(d, sft);
         }
     }
+}
+
+// The machine's end: every file still open, whichever program of the chain holds it.
+void dos16_release(struct dos16 *d) {
+    for (unsigned sft = SFT_FILE; sft < SFT_NONE; sft++)
+        if (d->sft_refs[sft]) {
+            d->sft_refs[sft] = 0;
+            w16_file_close(sft + 2);
+        }
 }
 
 static int f3c(struct dos16 *d) {                      // create, open, create-new, extended open: a file into the JFT
@@ -867,7 +981,7 @@ static int f67(struct dos16 *d) {                      // more handles: a bigger
 
 // --- the rest ---------------------------------------------------------------------
 
-static int f00(struct dos16 *d) { dos16_exit(d, 0); return 0; }
+static int f00(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_NORMAL); return 0; }
 static int f0d(struct dos16 *d) { (void)d; return 0; }    // disk reset: nothing is cached
 static int f25(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
@@ -977,8 +1091,306 @@ static int f4a(struct dos16 *d) {
     if (c->sreg[S_ES] == d->psp) wr16(d, at(d->psp, 2), (uint16_t)(d->psp + c->r[R_BX].w));
     return ok(d);
 }
-static int f4c(struct dos16 *d) { dos16_exit(d, d->cpu.r[R_AX].w & 0xFF); return 0; }
-static int f4d(struct dos16 *d) { d->cpu.r[R_AX].w = 0; return 0; }   // no child has run
+static int f4c(struct dos16 *d) { dos16_terminate(d, (uint8_t)d->cpu.r[R_AX].w, DOS16_END_NORMAL); return 0; }
+static int f4d(struct dos16 *d) {                      // the last child's end, once
+    d->cpu.r[R_AX].w = d->ret_code;
+    d->ret_code = 0;
+    return ok(d);
+}
+static int f31(struct dos16 *d) {                      // stay resident: DX paragraphs of the PSP's block kept
+    struct cpu16 *c = &d->cpu;
+    uint16_t keep = c->r[R_DX].w < 6 ? 6 : c->r[R_DX].w, largest;
+    if (mem_resize(d, d->psp, keep, &largest) == 0) wr16(d, at(d->psp, PSP_END), (uint16_t)(d->psp + keep));
+    dos16_terminate(d, (uint8_t)c->r[R_AX].w, DOS16_END_RESIDENT);
+    return 0;
+}
+// --- EXEC and a program's end ------------------------------------------------------
+// A child runs in the memory its parent left, with its own PSP and a copy of the parent's first 20
+// handles. DOS keeps where the parent resumes in the child's PSP (INT 22h at 0Ah) and the parent's
+// SS:SP in the parent's PSP (2Eh): the stack there holds the frame of the parent's INT 21h, which a
+// child's end pops, as DOS's IRET to the INT 22h address did. Registers but SS:SP come back as the
+// child left them (DOS 3's rule); CF is clear.
+
+#define EXEC_FILE_MAX (DOS16_MEM_TOP * 16u)       // no program larger than conventional memory loads
+
+// An ASCIZ string at seg:off, at most cap-1 bytes; -1 when it does not end within them.
+static int far_string(struct dos16 *d, uint16_t seg, uint16_t off, char *out, size_t cap) {
+    for (size_t i = 0; i < cap; i++) {
+        const uint8_t *p = cpu16_ptr(&d->cpu, seg, (uint16_t)(off + i), 1, 0);
+        if (!p) return -1;
+        out[i] = (char)*p;
+        if (!*p) return 0;
+    }
+    return -1;
+}
+
+static uint8_t *read_program(const char *host, uint32_t *size) {
+    FILE *f = fopen(host, "rb");
+    if (!f) return 0;
+    uint8_t *buf = malloc(EXEC_FILE_MAX);
+    size_t n = buf ? fread(buf, 1, EXEC_FILE_MAX, f) : 0;
+    fclose(f);
+    *size = (uint32_t)n;
+    return buf;
+}
+
+static int ends_with(const char *s, const char *tail) {
+    size_t n = strlen(s), t = strlen(tail);
+    if (n < t) return 0;
+    for (size_t i = 0; i < t; i++) {
+        char a = s[n - t + i];
+        if (a >= 'a' && a <= 'z') a = (char)(a - 32);
+        if (a != tail[i]) return 0;
+    }
+    return 1;
+}
+
+// 4Bh: AL 00h load and run, 01h load only (a debugger's), 03h an overlay into the caller's memory.
+static int f4b(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint8_t al = (uint8_t)c->r[R_AX].w;
+    if (al != 0 && al != 1 && al != 3) return fail(d, E_FUNC);
+    char name[DOS_PATH], host[1024], full[DOS_PATH * 2];
+    if (far_string(d, c->sreg[S_DS], c->r[R_DX].w, name, sizeof name) < 0) return fail(d, E_FILE);
+    if (ends_with(name, ".BAT")) return fail(d, 11);   // COMMAND /C runs one; EXEC would run its text
+    uint8_t *img = 0;
+    const uint8_t *src;
+    uint32_t size;
+    int e = w16_dos_path(name, host, sizeof host, 0, full, sizeof full);
+    if (!e) {
+        if (!(img = read_program(host, &size))) return fail(d, E_FILE);
+        src = img;
+    } else if (ends_with(name, "\\COMMAND.COM") || ends_with(name, ":COMMAND.COM") || !strcasecmp(name, "COMMAND.COM")) {
+        src = command16_image(&size);                  // the shell, wherever a program looks for it
+        snprintf(full, sizeof full, "%s", DOS16_COMSPEC);
+    } else {
+        return fail(d, e == E_PATH ? E_PATH : E_FILE);
+    }
+    struct mz_image m;
+    if (mz_open(src, size, &m) < 0 || m.load_off > size || m.load_size > size - m.load_off) {
+        free(img);
+        return fail(d, 11);
+    }
+    uint16_t pb_seg = c->sreg[S_ES], pb = c->r[R_BX].w;
+    const uint8_t *p = cpu16_ptr(c, pb_seg, pb, al == 3 ? 4 : 14, 0);
+    if (!p) { free(img); return fail(d, E_FUNC); }
+    if (al == 3) {                                     // the image at the caller's segment, relocated by its factor
+        uint16_t seg = (uint16_t)(p[0] | p[1] << 8), factor = (uint16_t)(p[2] | p[3] << 8);
+        uint32_t base = at(seg, 0);
+        if (base + m.load_size > DOS16_MEM_SIZE) { free(img); return fail(d, E_MEMORY); }
+        for (unsigned i = 0; i < m.nrelocs; i++) {
+            uint16_t off, rs;
+            mz_reloc(&m, src, i, &off, &rs);
+            uint32_t a = at((uint16_t)(seg + rs), 0) + off;
+            if (a < base || a + 2 > base + m.load_size) { free(img); return fail(d, 11); }
+        }
+        memcpy(d->mem + base, src + m.load_off, m.load_size);
+        for (unsigned i = 0; i < m.nrelocs; i++) {
+            uint16_t off, rs;
+            mz_reloc(&m, src, i, &off, &rs);
+            uint32_t a = at((uint16_t)(seg + rs), 0) + off;
+            wr16(d, a, (uint16_t)(rd16(d, a) + factor));
+        }
+        free(img);
+        return ok(d);
+    }
+    uint8_t pbc[14], fcbs[2][12];                      // all of it before the load reuses memory
+    memcpy(pbc, p, sizeof pbc);
+    p = pbc;
+    for (unsigned i = 0; i < 2; i++) {
+        uint16_t fo = (uint16_t)(p[6 + i * 4] | p[7 + i * 4] << 8), fs = (uint16_t)(p[8 + i * 4] | p[9 + i * 4] << 8);
+        const uint8_t *fcb = cpu16_ptr(c, fs, fo, 12, 0);
+        if (fcb) memcpy(fcbs[i], fcb, 12);
+        else memcpy(fcbs[i], "\0           ", 12);    // drive 0, a blank name
+    }
+    uint16_t env = (uint16_t)(p[0] | p[1] << 8);
+    uint16_t toff = (uint16_t)(p[2] | p[3] << 8), tseg = (uint16_t)(p[4] | p[5] << 8);
+    const uint8_t *tcount = cpu16_ptr(c, tseg, toff, 1, 0);
+    unsigned tlen = tcount ? *tcount : 0;
+    if (tlen > 126) tlen = 126;
+    const uint8_t *tail = tlen ? cpu16_ptr(c, tseg, (uint16_t)(toff + 1), tlen, 0) : (const uint8_t *)"";
+    if (!tail) tlen = 0, tail = (const uint8_t *)"";
+    uint8_t tail_copy[127];                            // the tail may sit in memory the load reuses
+    memcpy(tail_copy, tail, tlen);
+    const uint8_t *frame = cpu16_ptr(c, c->sreg[S_SS], c->r[R_SP].w, 6, 0);
+    if (!frame) { free(img); return -1; }
+    uint16_t parent = d->psp;
+    uint8_t int22[4];
+    memcpy(int22, d->mem + 0x22 * 4, 4);
+    memcpy(d->mem + 0x22 * 4, frame, 4);               // the parent resumes after its INT 21h
+    uint16_t child;
+    struct start st;
+    const char *why;
+    e = load(d, src, size, &m, full, env ? env : rd16(d, at(parent, PSP_ENV)), 0, parent, tail_copy, tlen,
+             &child, &st, &why);
+    free(img);
+    if (e) {
+        memcpy(d->mem + 0x22 * 4, int22, 4);
+        return fail(d, e);
+    }
+    for (unsigned i = 0; i < 2; i++) memcpy(d->mem + at(child, (uint16_t)(0x5C + i * 0x10)), fcbs[i], 12);
+    wr16(d, at(parent, PSP_SAVE_SP), c->r[R_SP].w);
+    wr16(d, at(parent, PSP_SAVE_SS), c->sreg[S_SS]);
+    uint32_t dta = w16_dos_get_dta();
+    wr16(d, at(parent, PSP_DTA), (uint16_t)dta);
+    wr16(d, at(parent, PSP_DTA + 2), (uint16_t)(dta >> 16));
+    d->psp = child;
+    w16_dos_set_dta((uint32_t)child << 16 | 0x80);
+    if (al == 0) {
+        start_regs(d, child, &st);
+        c->r[R_AX].w = 0;                              // both FCBs' drives valid
+        return 0;
+    }
+    st.sp = (uint16_t)(st.sp - 2);                     // the child's AX on its stack, as DOS leaves it
+    wr16(d, at(st.ss, st.sp), 0);
+    uint8_t *out = cpu16_ptr(c, pb_seg, (uint16_t)(pb + 0x0E), 8, 1);
+    if (out) {
+        out[0] = (uint8_t)st.sp; out[1] = (uint8_t)(st.sp >> 8);
+        out[2] = (uint8_t)st.ss; out[3] = (uint8_t)(st.ss >> 8);
+        out[4] = (uint8_t)st.ip; out[5] = (uint8_t)(st.ip >> 8);
+        out[6] = (uint8_t)st.cs; out[7] = (uint8_t)(st.cs >> 8);
+    }
+    return ok(d);
+}
+
+// Every block `psp` owns given back, as DOS freed a program's memory when it ended.
+static void free_owned(struct dos16 *d, uint16_t psp) {
+    struct mcb m;
+    for (uint16_t seg = DOS16_FIRST_MCB; mcb_read(d, seg, &m) == 0;) {
+        if (m.owner == psp) mcb_write(d, seg, m.sig, MCB_OWNER_FREE, m.size);
+        if (m.sig == 'Z') break;
+        seg = (uint16_t)(seg + 1 + m.size);
+    }
+}
+
+void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
+    struct cpu16 *c = &d->cpu;
+    uint16_t psp = d->psp;
+    int valid = psp >= DOS16_FIRST_MCB && psp < DOS16_MEM_TOP - 0x10;
+    uint16_t parent = valid ? rd16(d, at(psp, PSP_PARENT)) : psp;
+    d->ret_code = (uint16_t)(how << 8 | code);
+    command16_ended(d, psp);
+    if (parent == psp || parent < DOS16_FIRST_MCB || parent >= DOS16_MEM_TOP - 0x10) {
+        dos16_exit(d, code);                           // the first program: the machine's end
+        return;
+    }
+    uint16_t ret_ip = rd16(d, at(psp, PSP_INT22)), ret_cs = rd16(d, at(psp, PSP_INT22 + 2));
+    memcpy(d->mem + 0x22 * 4, d->mem + at(psp, PSP_INT22), 12);   // 22h, 23h, 24h as the program found them
+    if (how != DOS16_END_RESIDENT) {
+        close_handles(d);
+        free_owned(d, psp);
+    }
+    d->psp = parent;
+    w16_dos_set_dta((uint32_t)rd16(d, at(parent, PSP_DTA + 2)) << 16 | rd16(d, at(parent, PSP_DTA)));
+    uint16_t ss = rd16(d, at(parent, PSP_SAVE_SS)), sp = rd16(d, at(parent, PSP_SAVE_SP));
+    const uint8_t *f = cpu16_ptr(c, ss, sp, 6, 0);
+    uint16_t flags = f ? (uint16_t)(f[4] | f[5] << 8) : 0x0202;
+    c->sreg[S_SS] = ss;
+    c->r[R_SP].w = (uint16_t)(sp + 6);
+    c->flags = (uint16_t)((flags & ~F_CF & 0x0FD5) | 0x0002);
+    c->sreg[S_CS] = ret_cs;
+    c->ip = ret_ip;
+    c->cs32 = 0;
+    c->jit_probe = 1;
+}
+
+// --- what the shell borrows --------------------------------------------------------
+
+void dos16_con_out(struct dos16 *d, uint8_t ch) { con_out(d, ch); }
+
+int dos16_read_line(struct dos16 *d, unsigned max) {
+    if (!d->line_active) {
+        d->line_active = 1;
+        d->line_len = 0;
+    }
+    for (;;) {
+        int ch = con_key(d, 0);
+        if (ch == KEY_NONE) { bios16_wait(d); return 0; }
+        if (ch == 3) {
+            con_str(d, "^C\r\n");
+            d->line_active = d->line_len = 0;
+            return -1;
+        }
+        if (line_key(d, ch, max)) {
+            d->line_active = 0;
+            con_out(d, '\n');
+            return 1;
+        }
+    }
+}
+
+int dos16_read_key(struct dos16 *d) {
+    int ch = con_key(d, 0);
+    if (ch == KEY_NONE) { bios16_wait(d); return -1; }
+    if (ch == 0) d->con_scan = -1;
+    return ch == 3 ? -2 : ch;
+}
+
+long dos16_write(struct dos16 *d, unsigned h, const void *buf, unsigned n) {
+    int sft = sft_of(d, h);
+    const uint8_t *b = buf;
+    if (sft < 0) return -1;
+    if (sft >= SFT_FILE) return w16_file_write((unsigned)sft + 2, buf, n);
+    if (sft == SFT_CON)
+        for (unsigned i = 0; i < n; i++) con_out(d, b[i]);
+    return n;
+}
+
+long dos16_read(struct dos16 *d, unsigned h, void *buf, unsigned n) {
+    int sft = sft_of(d, h);
+    if (sft < 0) return -1;
+    return sft >= SFT_FILE ? w16_file_read((unsigned)sft + 2, buf, n) : 0;
+}
+
+int dos16_redirect(struct dos16 *d, unsigned h, const char *dos_name, int how, uint8_t *saved) {
+    uint8_t *j = jft(d, h);
+    if (!j) return E_HANDLE;
+    char dev[9];
+    size_t n = 0;
+    const char *base = strrchr(dos_name, '\\');
+    base = base ? base + 1 : dos_name[0] && dos_name[1] == ':' ? dos_name + 2 : dos_name;
+    while (base[n] && base[n] != '.' && base[n] != ':' && n < 8) { dev[n] = (char)toupper((unsigned char)base[n]); n++; }
+    dev[n] = 0;
+    int sft;
+    if (!strcmp(dev, "CON")) sft = SFT_CON;
+    else if (!strcmp(dev, "NUL") || !strcmp(dev, "AUX") || !strncmp(dev, "COM", 3)) sft = SFT_AUX;   // nothing attached
+    else if (!strcmp(dev, "PRN") || !strncmp(dev, "LPT", 3)) sft = SFT_PRN;
+    else {
+        int fh = w16_open_dos(dos_name, how ? 1 : 0, how == 1, 0, 0);
+        if (fh < 0 && how == 2) fh = w16_open_dos(dos_name, 1, 1, 0, 0);   // >> to a file not there makes it
+        if (fh < 0) return -fh;
+        if (fh < 5 || fh - 2 >= SFT_NONE) { w16_file_close((unsigned)fh); return E_TOO_MANY; }
+        if (how == 2) w16_file_seek((unsigned)fh, 0, 2);
+        sft = fh - 2;
+    }
+    *saved = *j;                                       // its reference stays with *saved
+    *j = (uint8_t)sft;
+    if (sft >= SFT_FILE) d->sft_refs[sft]++;
+    return 0;
+}
+
+void dos16_unredirect(struct dos16 *d, unsigned h, uint8_t saved) {
+    uint8_t *j = jft(d, h);
+    if (!j) return;
+    if (*j != SFT_NONE) drop_sft(d, *j);
+    *j = saved;
+}
+
+int dos16_mem_resize(struct dos16 *d, uint16_t block, uint16_t paras) {
+    uint16_t largest;
+    if (mem_resize(d, block, paras, &largest)) return -1;
+    if (block == d->psp) wr16(d, at(d->psp, PSP_END), (uint16_t)(d->psp + paras));
+    return 0;
+}
+
+uint16_t dos16_mem_alloc(struct dos16 *d, uint16_t paras) {
+    int err;
+    uint16_t largest;
+    return mem_alloc(d, paras, d->psp, &err, &largest);
+}
+
+void dos16_mem_free(struct dos16 *d, uint16_t block) { mem_free(d, block); }
+
 static int f50(struct dos16 *d) { d->psp = d->cpu.r[R_BX].w; return 0; }
 static int f58(struct dos16 *d) {                      // the allocation strategy: first fit, and it stays
     struct cpu16 *c = &d->cpu;
@@ -1080,7 +1492,7 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x0A] = f0a, [0x0B] = f0b, [0x0C] = f0c, [0x0D] = f0d, [0x25] = f25, [0x30] = f30, [0x33] = f33,
     [0x34] = f34, [0x35] = f35, [0x37] = f37, [0x38] = f38, [0x3C] = f3c, [0x3D] = f3c, [0x3E] = f3e,
     [0x3F] = f3f, [0x40] = f3f, [0x42] = f42, [0x44] = f44, [0x45] = f45, [0x46] = f46, [0x48] = f48,
-    [0x49] = f49, [0x4A] = f4a, [0x4C] = f4c, [0x4D] = f4d, [0x50] = f50, [0x51] = f62, [0x52] = f52, [0x57] = f57,
+    [0x49] = f49, [0x4A] = f4a, [0x4B] = f4b, [0x4C] = f4c, [0x31] = f31, [0x4D] = f4d, [0x50] = f50, [0x51] = f62, [0x52] = f52, [0x57] = f57,
     [0x58] = f58, [0x5B] = f3c, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
     [0x6C] = f3c,
 };

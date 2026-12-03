@@ -11,7 +11,9 @@ once in "Still to choose" were answered 2026-12-02 (below, "Chosen");
 **stage 0 is BUILT** (2026-12-02): `w16 HELLO.COM` runs a .COM or MZ
 program in a window of its own; **stage 1 -- text programs: the
 keyboard, the timer, files and the speed -- is BUILT** (2026-12-03),
-picked that day (below, "Stage 1 as built").
+picked that day (below, "Stage 1 as built"); **stage 1b -- EXEC, our
+COMMAND.COM, .BAT files, redirection and pipes, and a DOS Prompt in the
+Start menu -- is BUILT** the same day (below, "Stage 1b as built").
 
 ## The finding that shapes the plan
 
@@ -275,6 +277,70 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
   and `filetest`, asserting the screens, the milliseconds and the idle
   share; `tools/tests/gui/dos16_window_test.py` types into `keys.com`
   through QEMU's keyboard.
+
+## Stage 1b as built (2026-12-03)
+
+Picked 2026-12-03: every program runs under our COMMAND.COM, as `/C`
+would run it (NTVDM's and real DOS's shape: the shell is the first
+process); all of 1b in one session; a **DOS Prompt** entry in the Start
+menu's Utilities, Retro Launcher's window family for its icon (I1 of the
+mockups; I2, Terminal's tile, and System's folder not picked).
+
+- **EXEC** (`dos16.c`, 4Bh 00h, 01h and 03h): the child gets a copy of
+  the parent's environment (or the block it names) with its own name
+  behind it, a PSP whose parent is the caller's, the first 20 handles
+  shared (one file position, as DOS shared them), and the FCBs and tail
+  the parameter block points at. The parent's SS:SP goes into its PSP
+  (2Eh) and the INT 21h's return address into the child's (0Ah, INT 22h),
+  so a child's end -- 4Ch, 00h, INT 20h, 31h, or Ctrl+C with INT 23h
+  unhooked -- closes its files, frees its blocks, puts 22h-24h back, pops
+  the parent's INT frame and resumes it with CF clear (DOS 3's rule:
+  registers but SS:SP are the child's). 4Dh answers once. The first
+  program's end is still the machine's. The DTA a parent had comes back
+  from its PSP (44h, in DOS's reserved bytes). A missing `COMMAND.COM`
+  anywhere is ours (DOSBox's `Z:\COMMAND.COM`); a `.BAT` given to EXEC is
+  refused (error 11) rather than run as code.
+- **The shell is the host's, reached through a stub** (`command16.c`):
+  23 bytes of guest code at PSP:0100 loop on BOP 03h -- start, step,
+  after a program -- and issue the real `INT 21h 4B00h` themselves with
+  the DS:DX and ES:BX a step left. A program the shell runs is therefore
+  the stub's child exactly as it was COMMAND.COM's, and the CPU thread
+  never nests a run loop inside a service (DOSBox's shell re-enters its
+  CPU loop; NTVDM ran a real COMMAND.COM). A step reads or runs ONE line,
+  so a `GOTO` loop still lets the timer and the keyboard in. A key or a
+  line to wait for rewinds the BOP (`bios16_wait()`), as the BIOS's waits
+  do. The shell shrinks itself to 1,280 bytes and keeps its environment
+  in a 1 KiB block (`/E:n`), which SET rewrites in guest memory; each
+  shell's host state is kept by its PSP, so `COMMAND` from a program, or
+  from the prompt, is a second one.
+- **The language**: the built-ins in `docs/commands/w16.md`; `.BAT`
+  files with `%0`-`%9`, `%NAME%`, `%%`, `@`, `ECHO ON/OFF`, `IF`,
+  `GOTO`, `FOR` (one at a time, wildcards expanded), `CALL` (a batch that
+  runs another without it is replaced, as DOS chained them), `SHIFT`,
+  `PAUSE`, and "Terminate batch job (Y/N)?" after a program ended by
+  Ctrl+C. Redirection points the shell's own JFT at a file for the length
+  of one command, which a program inherits; a pipe is DOS's temporary
+  file (`%PIPE1.$$$` in `TEMP` or `C:\`), so the stages run one after the
+  other. A typed name runs only as `.COM`, `.EXE` or `.BAT` (`README.TXT`
+  is "Bad command or file name", never code), and a wildcard matches the
+  FCB way: name and extension each (`A*` is A-names with no extension,
+  `*.*` everything). `DIR` sorts by name and lists the 8.3 columns, a
+  longer name whole; its free space is 36h's.
+- **The window**: `w16 PROG` boots the shell with the program as its
+  command (`dos16_boot_shell()`), its exit code the program's; a `.BAT`
+  the same. A program that cannot load (too big, not there, no DOS
+  program) stops the run with the reason, as before the shell. `w16 --prompt [FOLDER]` (the Start menu's entry: drive C:)
+  is a prompt whose window closes at EXIT and whose title names the
+  program running (`HELLO - DOS Prompt`, from its MCB).
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` runs
+  `tools/w16/dos/exectest.asm` (EXEC, 4Dh once, the child's memory freed,
+  standard output redirected into a child, a missing program's error 2)
+  and `batch.bat` (every construct above, a pipe through `upcase.asm`)
+  under the shell, a prompt session (MD, CD, COPY CON, REN, COPY, DIR /B,
+  DEL *.* asked, PROMPT, RD, Ctrl+C at the prompt), a nested shell's
+  environment, and Ctrl+C in a batch's program; positive controls break
+  the parent's resume, the freeing, the inherited handles, the pipe and
+  GOTO. `tools/tests/gui/dos16_window_test.py` types at a DOS prompt.
 
 ## Not planned
 

@@ -1222,8 +1222,11 @@ extern int g_w16_help_back;                       // w16.c: hlpbroker's answers 
 int w16_listbox_dir(struct w16 *w, struct w16_wnd *x, unsigned attr, const char *spec);
 extern const struct w16_api g_commdlg_api[];
 extern const unsigned g_commdlg_api_n;
-// dosapp16.c: run a DOS program (mz.h's mz_is_dos()) in a window of its own; its exit code, or 1.
-int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char *tail);
+// dosapp16.c: a DOS program (mz.h's mz_is_dos()) or .BAT file run under our COMMAND.COM in a window of
+// its own -- its exit code, or 1 -- or (W16_DOS_PROMPT) a DOS prompt in `path`'s folder, the window
+// closing at EXIT.
+enum { W16_DOS_PROGRAM, W16_DOS_BATCH, W16_DOS_PROMPT };
+int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char *tail, int kind);
 struct w16_lheap *w16_seg_heap(struct w16 *w, uint16_t sel, int create);   // a global block's heap, or 0
 void w16_bios_refresh(struct w16 *w);               // 0040:006C, the BIOS tick count, made current
 // OpenFile's work: the handle, HFILE_ERROR (the OFSTRUCT saying why), or -1 with the fault set.

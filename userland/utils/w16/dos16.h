@@ -45,6 +45,7 @@ enum {
 enum {
     DOS16_BOP_INT = 0x01,    // C4 C4 01 nn CF: interrupt nn's default handler, then IRET
     DOS16_BOP_CPM = 0x02,    // the CP/M entry a PSP's CALL 5 reaches
+    DOS16_BOP_SHELL = 0x03,  // C4 C4 03 nn: COMMAND.COM's stub asking the shell in the host (command16.c)
 };
 
 // A DOS run's end, for the window and the host check.
@@ -84,14 +85,22 @@ struct pc16_kbc {
     uint8_t port61;
 };
 
+struct dos16_shell;
+
 struct dos16 {
     struct cpu16 cpu;
     uint8_t *mem;               // linear 0: the arena's first byte (lin16.c)
     uint16_t psp;               // the running program's PSP segment
     uint8_t break_check;        // INT 21h 33h's Ctrl-Break flag
     enum dos16_state state;
-    int exit_code;              // INT 21h 4Ch's AL; 0 for INT 20h and 21h/00h
+    int exit_code;              // the first program's 4Ch AL (the machine's end); 0 for INT 20h and 21h/00h
     char stop[160];             // DOS16_STOPPED: why, with CS:IP
+    uint16_t ret_code;          // 4Dh: AH how the last child ended (DOS16_END_*), AL its code; read once
+
+    // command16.c: one shell per COMMAND.COM running (a program can start another), and the first
+    // one's command -- a program's DOS path and its tail, run as /C would -- or none for a prompt.
+    struct dos16_shell *shells;
+    char *boot_path, *boot_tail;
 
     // Emulated time (pc16.c): `cycles` instructions are one millisecond. `pos` counts this
     // millisecond's instructions so far.
@@ -119,12 +128,16 @@ struct dos16 {
     uint8_t sft_refs[256];      // the JFT entries naming each file (dos16.c)
 };
 
+// How a program ended, as 4Dh's AH says it.
+enum { DOS16_END_NORMAL = 0, DOS16_END_CTRL_C = 1, DOS16_END_CRITICAL = 2, DOS16_END_RESIDENT = 3 };
+
 // A snapshot of the screen as the program left it after a slice: what the
 // window draws, copied out so the CPU thread never shares a buffer with it.
 struct dos16_screen {
     uint8_t cells[DOS16_COLS * DOS16_ROWS * 2];
     uint8_t row, col;           // the cursor (BDA 40:50)
     uint8_t cur_start, cur_end; // its scan lines (BDA 40:60), in a 16-line cell
+    char prog[9];               // the running program's name, its MCB's ("" for a shell): the title's
 };
 
 // Reserve the arena (once) and build a powered-on machine: the IVT with a stub
@@ -136,6 +149,10 @@ int dos16_init(struct dos16 *d);
 // it. 0, or -1 with d->stop saying why.
 int dos16_load(struct dos16 *d, const uint8_t *img, uint32_t size, const struct mz_image *m,
                const char *dos_path, const char *tail);
+// The machine started with our COMMAND.COM (command16.c) as its first program: with `dos_path`, that
+// program run as COMMAND /C would, its tail `tail`, the shell ending with its exit code; with NULL, a
+// prompt. Also a .BAT file. 0, or -1 with d->stop saying why.
+int dos16_boot_shell(struct dos16 *d, const char *dos_path, const char *tail);
 // pc16.c: one emulated millisecond -- d->cycles instructions, the PIT's and the keyboard's interrupts
 // delivered between them. *idle (may be NULL) is how many of them the machine spent halted.
 enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle);
@@ -167,6 +184,7 @@ void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap
 void bios16_init(struct dos16 *d);
 int bios16_int(struct dos16 *d, uint8_t n);      // a default vector's service; 0, or -1 with a fault set
 void bios16_tty(struct dos16 *d, uint8_t ch);    // INT 10h 0Eh: the character at the cursor, then advance
+void bios16_cls(struct dos16 *d);                // the page blanked in grey on black, the cursor home
 // The service's result in the FLAGS the stub's IRET restores, as well as in the live ones.
 void bios16_ret_flag(struct dos16 *d, uint16_t flag, int on);
 // A service that must wait (a key, for INT 16h 00h): the BOP is run again once an interrupt has come,
@@ -189,9 +207,43 @@ void dos16_release(struct dos16 *d);
 
 // dos16.c: INT 20h and INT 21h.
 int dos16_int21(struct dos16 *d);
+// The running program's end, DOS's way (4Ch, INT 20h, 31h, Ctrl-C): its files closed and memory freed
+// (`how` DOS16_END_RESIDENT keeps both), and its parent resumed after its EXEC -- or, for the first
+// program, the machine's end with `code`.
+void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how);
 void dos16_exit(struct dos16 *d, int code);
 // A fault turned into the run's end: d->stop names it at the program's own INT.
 void dos16_stopped(struct dos16 *d);
+
+// What dos16.c lends the shell (command16.c), which runs in the host on the running PSP's behalf.
+void dos16_con_out(struct dos16 *d, uint8_t ch);
+// A line typed at the console into d->line (d->line_len), echoed and edited as 0Ah's: 1 when Enter
+// ended it, 0 waiting for a key (the BOP runs again), -1 Ctrl-C (shown as ^C; the line dropped).
+int dos16_read_line(struct dos16 *d, unsigned max);
+// A key from the console, no echo: its character (0 for an extended key, whose scan code is dropped),
+// -1 waiting (the BOP runs again), -2 Ctrl-C.
+int dos16_read_key(struct dos16 *d);
+// Handle `h` of the running program: bytes written, or read (a file's only), as 40h and 3Fh would.
+long dos16_write(struct dos16 *d, unsigned h, const void *buf, unsigned n);
+long dos16_read(struct dos16 *d, unsigned h, void *buf, unsigned n);
+// Handle `h` pointed at `dos_name` -- a device (CON, NUL, AUX, PRN) or a file opened for reading
+// (`how` 0), created (1) or appended to (2) -- what was there kept in *saved for dos16_unredirect().
+// 0, or a DOS error.
+int dos16_redirect(struct dos16 *d, unsigned h, const char *dos_name, int how, uint8_t *saved);
+void dos16_unredirect(struct dos16 *d, unsigned h, uint8_t saved);
+// The running program's own block resized (4Ah's), or a block for it (48h's): 0 / the segment, or 0 / -1.
+int dos16_mem_resize(struct dos16 *d, uint16_t block, uint16_t paras);
+uint16_t dos16_mem_alloc(struct dos16 *d, uint16_t paras);
+void dos16_mem_free(struct dos16 *d, uint16_t block);
+
+// command16.c: COMMAND.COM -- a stub in the guest (its PSP, its stack, the INT 21h 4Bh it makes) and
+// the shell itself here: the prompt, the built-in commands, .BAT files, redirection and pipes.
+const uint8_t *command16_image(uint32_t *size);
+int command16_bop(struct dos16 *d, uint8_t n);
+int command16_is_shell(const struct dos16 *d, uint16_t psp);
+void command16_ended(struct dos16 *d, uint16_t psp);    // that shell's PSP is gone: its state too
+void command16_free(struct dos16 *d);
+#define DOS16_COMSPEC "Z:\\COMMAND.COM"
 
 // vga16.c: the screen as 720x400 pixels -- 9x16 cells, CP437 from the VGA's
 // font (vgafont16.c), the 16 colours, and the blinking attributes and cursor

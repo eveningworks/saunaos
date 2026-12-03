@@ -324,6 +324,7 @@ static char *ds_dx_path(struct cpu16 *c) {
 static uint32_t g_dta;
 
 void w16_dos_set_dta(uint32_t far) { g_dta = far; }
+uint32_t w16_dos_get_dta(void) { return g_dta; }
 static char **g_find_dirs;
 static unsigned g_find_ndirs;
 

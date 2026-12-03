@@ -794,6 +794,30 @@ def win16():
     return finish(shadow(im))
 
 
+def dosprompt():
+    # Retro Launcher's window with a DOS screen in it: C:\> and a cursor, in strokes (not the VGA
+    # font's glyphs, which are CC BY-SA): DOS Prompt.
+    im = canvas()
+    frame = m_rr(6, 10, 58, 54, 3)
+    fill(im, frame, ((206, 206, 206), (172, 172, 172)))
+    edge(im, frame, (70, 70, 80))
+    cap = canvas()
+    fill(cap, m_rr(9, 13, 55, 23, 1.5), ((40, 60, 168), (0, 0, 128)))
+    im = Image.alpha_composite(im, cap)
+    body = canvas()
+    fill(body, m_rr(9, 25, 55, 51, 1.5), ((24, 24, 28), (8, 8, 10)))
+    im = Image.alpha_composite(im, body)
+    d = D4(im)
+    ink = (200, 200, 204, 255)
+    d.arc((13, 30, 20, 43), 40, 320, fill=ink, width=1.6)          # C
+    d.rectangle((23, 33, 24, 34), fill=ink)                         # :
+    d.rectangle((23, 39, 24, 40), fill=ink)
+    d.line([(27, 31), (33, 42)], fill=ink, width=1.6)              # \
+    d.line([(36, 31), (41, 36.5), (36, 42)], fill=ink, width=1.6)  # >
+    d.rectangle((44, 41, 50, 42), fill=ink)                         # the cursor
+    return finish(shadow(im))
+
+
 def installer():
     # A drive with an arrow going into it: Install SaunaOS.
     im = canvas()
@@ -1146,7 +1170,7 @@ ART = {
     "notepad": notepad, "files": files, "terminal": terminal, "calculator": calculator,
     "imgview": imgview, "player": player, "video": video, "settings": settings, "taskmgr": taskmgr,
     "mines": mines, "screenshot": screenshot, "about": about, "help": help_app, "browser": browser,
-    "logview": logview, "crashreports": crashreports, "shapes": shapes, "fontdemo": fontdemo, "charmap": charmap, "hexview": hexview, "disks": disks, "win16": win16, "themeedit": themeedit, "paint": paint,
+    "logview": logview, "crashreports": crashreports, "shapes": shapes, "fontdemo": fontdemo, "charmap": charmap, "hexview": hexview, "disks": disks, "win16": win16, "dosprompt": dosprompt, "themeedit": themeedit, "paint": paint,
     "uidemo": uidemo, "doom": doom, "devmgr": devmgr, "confedit": confedit, "procmon": procmon, "bootmgr": bootmgr, "installer": installer,
     "sysupdate": sysupdate, "software": software, "diskmark": diskmark, "properties": properties,
     "folder": plain_folder, "file": plain_file, "drive": drive, "drive-ram": drive_ram,

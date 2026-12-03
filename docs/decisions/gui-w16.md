@@ -975,3 +975,44 @@ timer ticks from the host's clock and catches up when it falls behind.
   stage 1 is measured with; a program written for 5.0 takes 6.22. A
   per-program table (SETVER's shape) is the answer if a program ever
   insists on an older one.
+
+## A DOS program runs under our COMMAND.COM, a guest stub stepping the host's shell
+
+Chosen by the maintainer 2026-12-03 (DOS stage 1b: every program under
+`COMMAND /C`, the recommended way; the shell itself was chosen as our own,
+DOSBox's, on 2026-12-02). Real systems split two ways here. MS-DOS and
+NTVDM run a real COMMAND.COM in the guest -- a DOS program that EXECs
+the next -- and NTVDM starts every program through it. DOSBox's shell is
+C++ in the host that starts a program by calling DOS's EXEC and then
+re-entering its own CPU loop until the program ends, so the emulation
+nests inside the shell's call.
+
+- **The shell is the first process, and a program is its child.** A
+  program that shells out (EXEC of `COMSPEC`), reads its parent's PSP, or
+  expects `COMSPEC` and `SET` to work finds them as on DOS, and `w16
+  GAME.BAT` is the same path. The cost is the shell's 1,280 bytes and
+  its 1 KiB environment below the program, which `MEM` shows -- as it
+  showed COMMAND.COM's resident part. Programs started directly, with
+  no parent, were rejected: nothing for a program to return to, and a
+  second way for `w16` to start one.
+- **The host's shell is reached through a stub, not a nested CPU loop.**
+  `w16` runs the machine an emulated millisecond at a time on one thread,
+  with keys and pacing between slices; a service that ran a whole child
+  program inside itself would hold that loop. So 23 bytes of guest code
+  ask the host for a step (a BOP), and when the step has set up a
+  program, the stub makes the real `INT 21h 4B00h` itself. The program is
+  then the stub's child exactly as it was COMMAND.COM's, its end resumes
+  the stub after the INT, and a step that must wait for a key rewinds its
+  BOP like any BIOS wait. One line a step keeps a batch loop from holding
+  the slice.
+- **Its state is the guest's where a program can see it**: the
+  environment `SET` writes is the shell's block in guest memory, which a
+  child copies, and redirection points the shell's own JFT at a file for
+  one command, which a child inherits -- DOS's mechanism, so a program's
+  own EXEC with redirected handles works the same way. A pipe is DOS's
+  temporary file, its stages run one after another (DOS had no
+  concurrency to do otherwise).
+- **A DOS prompt is a window of its own** (`w16 --prompt`, the Start
+  menu's **DOS Prompt** in Utilities, Retro Launcher's window family for
+  its icon): Windows 3.1's MS-DOS Prompt, named without Microsoft's
+  product name, since the layer is ours and only reports 6.22.

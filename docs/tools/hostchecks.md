@@ -992,7 +992,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c` and `vga16.c` with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `vga16.c` and `command16.c` with
   `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
@@ -1008,11 +1008,20 @@ the rest in the sweep. Each stays a standalone script with its own
   calling a missing function stopping with its name at the program's own
   INT; the screen's pixels against `vgafont16.c` (a glyph, the ninth dot,
   blinking, the cursor); and 3000 mutated copies of each sample through
-  the parser, loader and 8 emulated ms with no drive to touch.
-  `--positive-control` breaks eight things in copies (`sel << 3`, no
+  the parser, loader and 8 emulated ms with no drive to touch. Under our
+  COMMAND.COM (`run --shell`, a `.BAT`, or a folder: a prompt there):
+  `exectest` (EXEC, 4Dh answered once, the child's memory freed, standard
+  output redirected into a child, a missing program's error 2), `batch.bat`
+  (`%1`, SHIFT, SET and `%VAR%`, IF ERRORLEVEL/EXIST/==, a GOTO loop, FOR,
+  CALL, `>`, `>>`, `<` and a pipe through `upcase`), a prompt session (MD,
+  CD, COPY CON, REN, COPY, DIR /B, DEL *.* asked, PROMPT, RD, Ctrl+C), a
+  nested shell's own environment, and Ctrl+C in a batch's program.
+  `--positive-control` breaks thirteen things in copies (`sel << 3`, no
   relocations, flags not reaching the IRET's frame, the ninth dot blank,
   the relocation table unbounded, INT 9 with no EOI, the PIT at twice its
-  rate, a dup that opens the file afresh), each going red on its own check. Needs gcc and nasm. In
+  rate, a dup that opens the file afresh, a child's end ending the machine,
+  a child's memory kept, no inherited handles, a pipe's reader on the
+  console, GOTO finding no label), each going red on its own check. Needs gcc and nasm. In
   `ondemand_sweep.py`, as w16's other checks.
 - **`uadpcm_hostcheck.py`** -- `userland/libs/media/uadpcm.c`, the MS and IMA
   ADPCM block decoder w16's waveOut plays a program's compressed sounds

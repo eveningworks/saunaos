@@ -1,0 +1,195 @@
+; exectest.com -- EXEC (INT 21h 4Bh) from a DOS program, for
+; tools/hostchecks/dos16_hostcheck.py. Beside it in its C: is child.com. It
+; gives back what a .COM does not need, then:
+;   - runs CHILD.COM with the tail " one": the child's line reaches the screen,
+;     4Dh says errorlevel 42 (once: a second 4Dh says 0), and all the memory the
+;     child had is free again ("rc 002A then 0000, memory back")
+;   - runs it again with standard output pointed at OUT.TXT (dup, force-dup,
+;     the child inherits handle 1, then put back), and shows OUT.TXT
+;   - runs MISSING.COM: CF and error 2
+; then ends with 0; a step that fails names itself and ends with 1.
+        bits 16
+        org 0x100
+
+        mov sp, stack_top
+        mov ah, 4Ah                     ; keep 4 KiB: the rest is for the child
+        mov bx, 0x100
+        int 21h
+        mov dx, s_shrink
+        jc bad
+        call largest
+        mov [free0], bx
+
+        mov word [tail], tail1
+        call run_child
+        mov dx, s_exec
+        jc bad
+        mov ah, 4Dh                     ; the child's end: AH 0 (normal), AL 42
+        int 21h
+        mov [rc], ax
+        mov ah, 4Dh                     ; asked again: DOS answers once
+        int 21h
+        mov [rc2], ax
+        mov dx, s_rc
+        call puts
+        mov ax, [rc]
+        call hex
+        mov dx, s_then
+        call puts
+        mov ax, [rc2]
+        call hex
+        call largest
+        mov dx, s_leak
+        cmp bx, [free0]
+        jne bad
+        mov dx, s_back
+        call puts
+
+        mov ah, 3Ch                     ; OUT.TXT, and standard output pointed at it
+        xor cx, cx
+        mov dx, outname
+        int 21h
+        mov dx, s_create
+        jc bad
+        mov [fh], ax
+        mov ah, 45h
+        mov bx, 1
+        int 21h
+        mov [saved], ax
+        mov ah, 46h
+        mov bx, [fh]
+        mov cx, 1
+        int 21h
+        mov word [tail], tail2
+        call run_child
+        mov dx, s_exec
+        jc bad
+        mov ah, 46h                     ; standard output back
+        mov bx, [saved]
+        mov cx, 1
+        int 21h
+        mov ah, 3Eh
+        mov bx, [saved]
+        int 21h
+        mov ah, 3Eh
+        mov bx, [fh]
+        int 21h
+        mov ah, 3Dh                     ; and what the child wrote, shown
+        xor al, al
+        mov dx, outname
+        int 21h
+        mov dx, s_open
+        jc bad
+        mov bx, ax
+        mov ah, 3Fh
+        mov cx, 64
+        mov dx, buf
+        int 21h
+        mov cx, ax
+        push bx
+        mov dx, s_file
+        call puts
+        mov ah, 40h
+        mov bx, 1
+        mov dx, buf
+        int 21h
+        pop bx
+        mov ah, 3Eh
+        int 21h
+
+        mov ax, 4B00h                   ; a program that is not there
+        mov dx, missing
+        mov bx, pblock
+        int 21h
+        push cs
+        pop ds
+        mov dx, s_missing
+        jnc bad
+        cmp ax, 2
+        jne bad
+        mov dx, s_ok
+        call puts
+        mov ax, 4C00h
+        int 21h
+
+bad:    call puts
+        mov ax, 4C01h
+        int 21h
+
+; EXEC CHILD.COM with [tail]; DS and ES put back after (DOS keeps only SS:SP).
+run_child:
+        mov ax, [tail]
+        mov [pblock + 2], ax
+        mov [pblock + 4], cs
+        mov [pblock + 8], cs
+        mov [pblock + 12], cs
+        mov ax, 4B00h
+        mov dx, child
+        mov bx, pblock
+        push cs
+        pop es
+        int 21h
+        push cs
+        pop ds
+        push cs
+        pop es
+        ret
+
+largest:
+        mov ah, 48h
+        mov bx, 0xFFFF
+        int 21h
+        ret
+
+; DS:DX a string ending in 0, on the console.
+puts:   mov si, dx
+.c:     lodsb
+        test al, al
+        jz .e
+        mov dl, al
+        mov ah, 02h
+        int 21h
+        jmp .c
+.e:     ret
+
+hex:    mov cx, 4                       ; AX as four hex digits
+.d:     rol ax, 4
+        push ax
+        and al, 0Fh
+        add al, '0'
+        cmp al, '9'
+        jbe .p
+        add al, 7
+.p:     mov dl, al
+        mov ah, 02h
+        int 21h
+        pop ax
+        loop .d
+        ret
+
+pblock  dw 0, 0, 0, 0x5C, 0, 0x6C, 0
+tail    dw 0
+tail1   db 4, " one", 13
+tail2   db 4, " two", 13
+child   db "CHILD.COM", 0
+missing db "MISSING.COM", 0
+outname db "OUT.TXT", 0
+s_shrink db "shrink failed", 0
+s_exec  db "exec failed", 0
+s_leak  db "memory leaked", 0
+s_create db "create failed", 0
+s_open  db "open failed", 0
+s_missing db "a missing program ran", 0
+s_rc    db "rc ", 0
+s_then  db " then ", 0
+s_back  db ", memory back", 13, 10, 0
+s_file  db "OUT.TXT: ", 0
+s_ok    db "EXEC OK", 13, 10, 0
+free0   dw 0
+rc      dw 0
+rc2     dw 0
+fh      dw 0
+saved   dw 0
+buf     times 64 db 0
+        times 256 db 0
+stack_top:

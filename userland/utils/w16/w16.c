@@ -44,7 +44,7 @@ extern char **environ;
 
 #define W16_FILE_MAX (16u << 20)   // NE files are at most a few MiB
 
-static int g_info, g_check, g_fonts, g_sounds;
+static int g_info, g_check, g_fonts, g_sounds, g_prompt;
 static char g_tail[127];                 // the program's command line: DOS's 126 characters
 static const char *g_trace_path;
 static const char *g_why;                // --why CALL
@@ -55,6 +55,8 @@ static char g_exe[W16_PATH_MAX];         // the program, as an absolute path: it
 
 static const struct uargs_opt OPTS[] = {
     { "info", 'i', NULL, "print the program's segments and the functions it imports", &g_info, NULL },
+    { "prompt", 0, NULL, "open a DOS prompt in the folder FILE names (drive C: without one), in a window "
+      "that closes at EXIT", &g_prompt, NULL },
     { "check", 'c', NULL, "list what the program imports, which of it w16 has, its kind, and the icon",
       &g_check, NULL },
     { "fonts", 'f', NULL, "list Windows 3.11's own fonts found on drive C:, with a sample of each face",
@@ -89,9 +91,9 @@ static const struct uargs_opt OPTS[] = {
 
 static const struct uargs_prog PROG = {
     .name = "w16",
-    .usage = "FILE [ARGUMENT...]\n--info FILE\n--check FILE\n--fonts\n--sounds\n--why CALL\n"
+    .usage = "FILE [ARGUMENT...]\n--prompt [FOLDER]\n--info FILE\n--check FILE\n--fonts\n--sounds\n--why CALL\n"
              "--install DISKS [--dry-run] [--replace-ini]\n--groups",
-    .summary = "Run a 16-bit Windows (Windows 3.x) program in a window, or with --info\n"
+    .summary = "Run a 16-bit Windows (Windows 3.x) program or a DOS program in a window, or with --info\n"
                "list what an NE executable holds and the Windows functions it imports.\n"
                "Only a few functions are implemented so far: a program that calls one\n"
                "that is not ends, naming it.",
@@ -1126,11 +1128,16 @@ static int pick_scale(void) {
     return w16_prefs_auto_q();
 }
 
-static int run_dos(const uint8_t *img, uint32_t size) {
+static int run_dos(const uint8_t *img, uint32_t size, int kind) {
     g_w16_q = pick_scale();
     g_w16_method = g_w16_prefs.method;
     w16_dos_start(g_exe);
-    return w16_dos_run(g_exe, img, size, g_tail);
+    return w16_dos_run(g_exe, img, size, g_tail, kind);
+}
+
+static int ends_bat(const char *path) {
+    size_t n = strlen(path);
+    return n > 4 && !strcasecmp(path + n - 4, ".bat");
 }
 
 static int run(const char *path, const uint8_t *img, uint32_t size) {
@@ -1662,9 +1669,31 @@ int main(int argc, char **argv) {
         sounds_list();
         return 0;
     }
-    if (a.argc < 1 || ((g_info || g_check) && a.argc != 1)) return uargs_error(&PROG, "expected one FILE");
-    const char *path = a.argv[0];
-    if (path[0] == '/') snprintf(g_exe, sizeof g_exe, "%s", path);
+    if (g_prompt && (g_info || g_check || a.argc > 1)) return uargs_error(&PROG, "--prompt takes one FOLDER at most");
+    if (!g_prompt && (a.argc < 1 || ((g_info || g_check) && a.argc != 1))) return uargs_error(&PROG, "expected one FILE");
+    // A prompt's "program" is a COMMAND.COM in its folder: what its settings are kept by, and where it starts.
+    const char *path = a.argc ? a.argv[0] : "";
+    if (g_prompt) {
+        if (!path[0]) {                          // drive C:, made if it is not there yet
+            w16_prefs_load(&g_w16_prefs, 0);
+            mkdirs(g_w16_prefs.drive_c);
+            path = g_w16_prefs.drive_c;
+        }
+        struct stat st;
+        char *real = realpath(path, 0);
+        if (!real || stat(real, &st) != 0 || !S_ISDIR(st.st_mode)) {
+            fprintf(stderr, "w16: %s: no such folder\n", path);
+            free(real);
+            return 1;
+        }
+        int n = snprintf(g_exe, sizeof g_exe, "%s/COMMAND.COM", strcmp(real, "/") ? real : "");
+        free(real);
+        if (n < 0 || (size_t)n >= sizeof g_exe) {      // its settings' key, like a program's path
+            fprintf(stderr, "w16: %s: a folder's path holds at most %d characters\n", path, W16_PATH_MAX - 13);
+            return 1;
+        }
+        path = g_exe;
+    } else if (path[0] == '/') snprintf(g_exe, sizeof g_exe, "%s", path);
     else {
         char cwd[W16_PATH_MAX];
         snprintf(g_exe, sizeof g_exe, "%s/%s", getcwd(cwd, sizeof cwd) ? cwd : "", path);
@@ -1751,6 +1780,7 @@ int main(int argc, char **argv) {
                     w16_drive_is_cd(d) ? " (CD-ROM)" : "", label[0] ? label : "nothing");
         }
     }
+    if (g_prompt) return run_dos(0, 0, W16_DOS_PROMPT);
     uint32_t size = 0;
     uint8_t *img = slurp(path, &size);
     if (!img) {
@@ -1771,7 +1801,8 @@ int main(int argc, char **argv) {
     // A DOS program is w16's too (docs/design/dos-design.md): NTVDM's one VDM, not a second binary.
     int dos = mz_is_dos(img, size, path);
     if (g_check) return check(img, size, path);
-    if (!g_info) return dos ? run_dos(img, size) : run(path, img, size);
+    if (!g_info && ends_bat(path)) return run_dos(img, size, W16_DOS_BATCH);
+    if (!g_info) return dos ? run_dos(img, size, W16_DOS_PROGRAM) : run(path, img, size);
     if (dos) {
         struct mz_image mz;
         int e = mz_open(img, size, &mz);

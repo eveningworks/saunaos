@@ -54,6 +54,7 @@ RUNNER = {
 import argparse
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -66,16 +67,17 @@ import hostcheck  # noqa: E402
 ROOT = hostcheck.ROOT
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
-           "pc16.c", "kbd16.c", "dosfs16.c", "vga16.c", "vgafont16.c"]
+           "pc16.c", "kbd16.c", "dosfs16.c", "vga16.c", "vgafont16.c", "command16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
-           "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm"]
+           "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
+           "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm"]
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
     ("a segment is sel << 3", "cpu16.c", "((uint32_t)seg << 4)", "((uint32_t)seg << 3)", "real"),
-    ("relocations not applied", "dos16.c", "        wr16(d, a, (uint16_t)(rd16(d, a) + load));\n", "\n",
+    ("relocations not applied", "dos16.c", "        wr16(d, a, (uint16_t)(rd16(d, a) + load_seg));\n", "        (void)a;\n",
      "helloexe"),
     ("results miss the IRET's FLAGS", "bios16.c", "    uint8_t *f = cpu16_ptr(c, c->sreg[S_SS], (uint16_t)(c->r[R_SP].w + 4), 2, 1);",
      "    uint8_t *f = 0;", "memtest"),
@@ -84,6 +86,16 @@ CONTROLS = [
     ("the relocation table unbounded", "mz.c", " || 4u * m->nrelocs > size - m->reloc_off", "", "fuzz"),
     ("INT 9 sends no EOI", "kbd16.c", "        if (w) buf_put(d, w);\n        break;\n    }\n    pc16_eoi(d);",
      "        if (w) buf_put(d, w);\n        break;\n    }", "keytest"),
+    ("a child's end ends the machine", "dos16.c", "    if (parent == psp || parent < DOS16_FIRST_MCB",
+     "    if (1 || parent == psp || parent < DOS16_FIRST_MCB", "exectest"),
+    ("a child's memory is not freed", "dos16.c", "        close_handles(d);\n        free_owned(d, psp);\n",
+     "        close_handles(d);\n        (void)free_owned;\n", "exectest"),
+    ("a child inherits no handles", "dos16.c", "            p[0x18 + h] = j ? *j : SFT_NONE;",
+     "            p[0x18 + h] = h < 3 ? 1 : h == 4 ? 2 : h == 3 ? 0 : SFT_NONE;", "exectest"),
+    ("a pipe's reader gets the console", "command16.c",
+     "    const char *rin = in[0] ? in : sh->pipe_in[0] ? sh->pipe_in : 0;", "    const char *rin = in[0] ? in : 0;",
+     "batch"),
+    ("GOTO finds no label", "command16.c", "            if (!strcasecmp(lab, want)) {", "            if (!strcasecmp(lab, want) && 0) {", "batch"),
     ("the PIT runs at twice its rate", "pc16.c", "#define PIT_HZ 1193182ull", "#define PIT_HZ 2386364ull", "timertest"),
     ("dup'd handles do not share a position", "dos16.c",
      "    int h = new_handle(d, (uint8_t)sft);\n    if (h < 0) return fail(d, E_TOO_MANY);",
@@ -102,6 +114,45 @@ EXPECT = {
     "keys": ("ended 0", ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00",
                          "Bye."], (6, 0)),
     "filetest": ("ended 0", ["FILES OK"], (1, 0)),
+    "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
+                 (4, 0)),
+}
+
+# Under our COMMAND.COM (dos16_check run --shell, a .BAT, or a folder: a prompt there). name: (the
+# file or folder, its arguments, the end, the screen's rows that are not blank, in order)
+SHELL = {
+    "under the shell": ("helloexe", ["one two", "--shell"], "ended 7",
+                        ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"]),
+    "batch": ("batch", ["a b"], "ended 0",
+              ["start a b", "shifted b", "var [hi there]", "child: x env=hi there", "level 42", "not 43", "exists",
+               "equal", "loop xxx", "for a", "for b", "for c", "in sub arg", "back", "LINE ONE", "LINE TWO",
+               "LINE ONE", "LINE TWO", "done"]),
+    "prompt": ("prompt", ["--keys", "md sub\\rcd sub\\rcopy con a.txt\\rhello\\r^z\\rren a.txt b.txt\\rcopy b.txt c.txt\\r"
+                          "dir /b\\rdel *.*\\ryprompt $p$g$g\\rcd..\\rrd sub\\rabc^c", "--ms", "12000"],
+               "running after 12000 ms",
+               ["hello", "^Z", "        1 file(s) copied", "C:\\SUB>ren a.txt b.txt", "C:\\SUB>copy b.txt c.txt",
+                "        1 file(s) copied", "C:\\SUB>dir /b", "B.TXT", "C.TXT", "C:\\SUB>del *.*",
+                "All files in directory will be deleted!", "Are you sure (Y/N)?Y", "C:\\SUB>prompt $p$g$g",
+                "C:\\SUB>>cd..", "C:\\>>rd sub", "C:\\>>abc^C", "C:\\>>"]),
+    "nested shell": ("prompt", ["--keys", "set x=1\\rcommand /c set\\rcommand\\rset y=2\\rset\\rexit\\rset\\rexit\\r",
+                                "--ms", "9000"], "ended 0",
+                     ["PATH=Z:\\", "COMSPEC=Z:\\COMMAND.COM", "X=1", "C:\\>command",
+                      "SaunaOS DOS, MS-DOS 6.22 compatible",
+                      "Type HELP for the commands, EXIT to return to the program.", "C:\\>set y=2", "C:\\>set",
+                      "PATH=Z:\\", "COMSPEC=Z:\\COMMAND.COM", "X=1", "Y=2", "C:\\>exit", "C:\\>set", "PATH=Z:\\",
+                      "COMSPEC=Z:\\COMMAND.COM", "X=1", "C:\\>exit"]),
+    "names as DOS reads them": ("misc", ["--keys", "readme.txt\\rcopy readme.txt/v b.txt\\rtype b.txt\\rdel r*\\r"
+                                         "dir /b\\r", "--ms", "8000"], "running after 8000 ms",
+                                ["SaunaOS DOS, MS-DOS 6.22 compatible",
+                                 "Type HELP for the commands, EXIT to close this window.", "C:\\>readme.txt",
+                                 "Bad command or file name", "C:\\>copy readme.txt/v b.txt", "        1 file(s) copied",
+                                 "C:\\>type b.txt", "hi", "C:\\>del r*", "File not found", "C:\\>dir /b", "B.TXT",
+                                 "README.TXT", "C:\\>"]),
+    "Ctrl-C in a batch": ("kbatch", ["--keys", "^cn x", "--ms", "4000"], "ended 0",
+                          ["What is your name? ^C", "Terminate batch job (Y/N)? N", "after keys",
+                           "Press any key to continue . . .", "after pause"]),
+    "Ctrl-C ends a batch": ("kbatch", ["--keys", "^cy", "--ms", "4000"], "ended 0",
+                            ["What is your name? ^C", "Terminate batch job (Y/N)? Y"]),
 }
 ARGS = {
     "helloexe": ["one two"],
@@ -141,6 +192,30 @@ def assemble(tmp):
         path = os.path.join(folder, name + (".exe" if exe else ".com"))
         subprocess.run(["nasm", "-f", "bin", os.path.join(ROOT, s), "-o", path], check=True)
         out[name] = path
+    def beside(folder, *names):                    # programs a test runs from its own C:
+        for n in names:
+            shutil.copy(out[n], os.path.join(tmp, folder))
+    beside("exectest", "child")
+    for folder in ("batch", "prompt", "kbatch"):
+        os.makedirs(os.path.join(tmp, folder), exist_ok=True)
+    beside("batch", "child", "upcase")
+    for b in ("batch.bat", "sub.bat"):
+        shutil.copy(os.path.join(ROOT, "tools/w16/dos", b), os.path.join(tmp, "batch"))
+    out["batch"] = os.path.join(tmp, "batch", "batch.bat")
+    out["prompt"] = os.path.join(tmp, "prompt")
+    beside("kbatch", "keys")
+    with open(os.path.join(tmp, "kbatch", "k.bat"), "wb") as fh:
+        fh.write(b"@ECHO OFF\r\nKEYS\r\nECHO after keys\r\nPAUSE\r\nECHO after pause\r\n")
+    out["kbatch"] = os.path.join(tmp, "kbatch", "k.bat")
+    os.makedirs(os.path.join(tmp, "misc"), exist_ok=True)
+    with open(os.path.join(tmp, "misc", "readme.txt"), "wb") as fh:
+        fh.write(b"hi\r\n")
+    out["misc"] = os.path.join(tmp, "misc")
+    big = os.path.join(tmp, "big.exe")                 # minalloc FFFFh: more than conventional memory
+    with open(big, "wb") as fh:
+        fh.write(struct.pack("<2s13H", b"MZ", 48, 1, 0, 2, 0xFFFF, 0xFFFF, 0, 0x100, 0, 0, 0, 0x1C, 0)
+                 + b"\0" * 4 + bytes([0xB8, 0x00, 0x4C, 0xCD, 0x21]) + b"\0" * 11)
+    out["big"] = big
     stop = os.path.join(tmp, "stop.com")
     with open(stop, "wb") as fh:
         fh.write(bytes([0xB4, 0x26, 0xCD, 0x21]))      # mov ah,26h; int 21h: create a PSP, not here
@@ -259,6 +334,23 @@ def check(exe, files, tmp):
         else:
             print(f"  ok  {name}: {end}, the screen reads {rows[-1]!r}" +
                   (f", {timing.group(1)} ms {timing.group(2)}% idle" if name in TIMING else ""))
+
+    for name, (what, args, end, rows) in SHELL.items():
+        out = subprocess.run([exe, "run", files[what]] + args, capture_output=True, text=True, errors="replace")
+        got = [ln for ln in out.stdout.splitlines() if not ln.startswith(("ms ", "cursor "))]
+        got = [got[0] if got else ""] + [re.sub(r"^row \d+ ", "", ln) for ln in got[1:]]
+        want = [end] + rows
+        if out.returncode or got != want:
+            fail(what, f"{name}: ran as\n  " + "\n  ".join(got + out.stderr.splitlines()[-5:]) +
+                 "\nnot\n  " + "\n  ".join(want))
+        else:
+            print(f"  ok  {name}: {end}, the screen reads {rows[-1]!r}")
+
+    out = subprocess.run([exe, "run", files["big"], "--shell"], capture_output=True, text=True, errors="replace").stdout
+    if not re.search(r"^stopped not enough memory for the program$", out, re.M):
+        fail("big", f"big: a program that cannot load under the shell did not stop the run, saying why:\n{out}")
+    else:
+        print("  ok  big: a program too big to load stops the run, saying why, under the shell")
 
     out = subprocess.run([exe, "run", files["stop"]], capture_output=True, text=True, errors="replace").stdout
     if not re.search(r"^stopped unhandled interrupt at [0-9A-F]{4}:0102: INT 21h function 26h is not implemented$",

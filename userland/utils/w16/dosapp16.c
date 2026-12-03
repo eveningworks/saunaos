@@ -2,7 +2,9 @@
 // screen at w16's scale over a status bar saying whether the program runs
 // and how it ended, with Run again and Close once it has -- a program that
 // prints and exits at once stays readable (Windows 3.1's PIF "Close window
-// on exit" unticked).
+// on exit" unticked). The program runs under our COMMAND.COM, as /C would
+// run it (command16.c). A DOS prompt's window instead closes at EXIT, and
+// its title names the program running at the prompt.
 //
 // The CPU runs on a thread of its own, an emulated millisecond at a time,
 // paced to the wall clock (pc16.c's d->cycles instructions to the
@@ -44,6 +46,7 @@ static struct {
     struct mz_image m;
     char dos_path[W16_PATH_MAX * 2];
     const char *tail;
+    int kind;                     // W16_DOS_PROGRAM, _BATCH or _PROMPT
     struct uapp *a;
     pthread_t cpu;
     int cpu_on;
@@ -72,6 +75,7 @@ static struct {
     struct uui_button again, close;
     struct uui_item items[2];
     char title[48];
+    char shown_prog[9];           // the prompt's title names this program
     int held[16], nheld;          // the main thread's: keys down, released when the focus goes
 } g = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
 
@@ -151,7 +155,7 @@ static int start(void) {
         snprintf(g.stop, sizeof g.stop, "no memory for the DOS machine");
         return -1;
     }
-    if (dos16_load(&g.d, g.img, g.size, &g.m, g.dos_path, g.tail) < 0) {
+    if (dos16_boot_shell(&g.d, g.kind == W16_DOS_PROMPT ? 0 : g.dos_path, g.tail) < 0) {
         snprintf(g.stop, sizeof g.stop, "%s", g.d.stop);
         return -1;
     }
@@ -256,7 +260,6 @@ static void on_resize(struct uapp *a, int w, int h) {
 static unsigned frame_now(void) { return (unsigned)(since(&g.t0) * 70.0); }
 
 static int on_tick(struct uapp *a) {
-    (void)a;
     unsigned frame = frame_now(), phase = frame & 24;
     pthread_mutex_lock(&g.lock);
     int ended = g.state != DOS16_RUNNING, fresh = g.gen != g.shown_gen;
@@ -264,6 +267,12 @@ static int on_tick(struct uapp *a) {
     s = g.shot;
     g.shown_gen = g.gen;
     pthread_mutex_unlock(&g.lock);
+    if (g.kind == W16_DOS_PROMPT && strcmp(s.prog, g.shown_prog)) {   // "HELLO - DOS Prompt" while it runs
+        snprintf(g.shown_prog, sizeof g.shown_prog, "%s", s.prog);
+        if (s.prog[0]) snprintf(g.title, sizeof g.title, "%s - DOS Prompt", s.prog);
+        else snprintf(g.title, sizeof g.title, "DOS Prompt");
+        uapp_set_title(a, g.title);
+    }
     if (!fresh && (phase == g.shown_phase || ended)) return 0;
     g.shown_phase = phase;
     vga16_render_text(&s, ended ? 0 : frame, g.px);   // an ended program's screen holds still
@@ -310,9 +319,14 @@ static int on_user(struct uapp *a, int code, int arg) {
     }
     // Each end in the log, so dmesg says what a program did when the window is gone.
     pthread_mutex_lock(&g.lock);
-    if (g.state == DOS16_ENDED) fprintf(stderr, "w16: %s ended, exit code %d (run %u)\n", g.dos_path, g.exit_code, g.runs);
+    enum dos16_state st = g.state;
+    if (st == DOS16_ENDED) fprintf(stderr, "w16: %s ended, exit code %d (run %u)\n", g.dos_path, g.exit_code, g.runs);
     else fprintf(stderr, "w16: %s stopped: %s (run %u)\n", g.dos_path, g.stop, g.runs);
     pthread_mutex_unlock(&g.lock);
+    if (g.kind == W16_DOS_PROMPT && st == DOS16_ENDED) {   // EXIT at the prompt closes it
+        uapp_quit(a, 0);
+        return 0;
+    }
     status();
     place(uapp_width(a), uapp_height(a));
     g.shown_gen--;                                     // draw the last screen whatever the phase
@@ -345,16 +359,17 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     uui_statusbar_draw(s, &g.sb);
 }
 
-int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char *tail) {
+int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char *tail, int kind) {
     if (strlen(tail) > 125) {                          // PSP:80h counts the blank before it: 126 in all
         fprintf(stderr, "w16: a DOS program's command line holds 125 characters after its name\n");
         return 2;
     }
-    int err = mz_open(img, size, &g.m);
+    int err = kind == W16_DOS_PROGRAM ? mz_open(img, size, &g.m) : 0;
     if (err < 0) {
         fprintf(stderr, "w16: %s: %s\n", path, mz_strerror(err));
         return 1;
     }
+    g.kind = kind;
     g.img = img;
     g.path = path;
     g.size = size;
@@ -365,7 +380,8 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
     }
     for (char *p = g.dos_path; *p; p++) *p = (char)toupper((unsigned char)*p);
     const char *base = strrchr(g.dos_path, '\\');
-    snprintf(g.title, sizeof g.title, "%s - DOS", base ? base + 1 : g.dos_path);
+    if (kind == W16_DOS_PROMPT) snprintf(g.title, sizeof g.title, "DOS Prompt");
+    else snprintf(g.title, sizeof g.title, "%s - DOS", base ? base + 1 : g.dos_path);
 
     ugfx_font_init();
     uui_statusbar_init(&g.sb);
@@ -381,7 +397,7 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
     static struct uapp_desc desc;
     desc = (struct uapp_desc){
         .title = g.title,
-        .app_id = app ? app + 1 : path,
+        .app_id = kind == W16_DOS_PROMPT ? "dosprompt" : app ? app + 1 : path,
         .on_size = on_size,
         .tick_ms = TICK_MS,
         .widgets = g.items,

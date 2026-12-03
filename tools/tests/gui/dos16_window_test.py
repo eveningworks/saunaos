@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A DOS program in w16's window (docs/design/dos-design.md, stages 0 and 1), checked by pixel.
+"""A DOS program in w16's window (docs/design/dos-design.md, stages 0, 1 and 1b), checked by pixel.
 
 The programs are the project's own NASM samples (userland/utils/w16/samples/dos/,
 assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
@@ -26,13 +26,19 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    must equal the font's rendering of the echoed name, each key's scan code
    and character, and "Bye.", dot for dot, and the program must END (Esc
    reached it), not merely show text.
+6. **The DOS prompt** (`w16 --prompt`, the Start menu's DOS Prompt): typed
+   `hello` runs hello.com from the prompt's folder, and the screen equals the
+   banner, the command, its output and the next prompt, dot for dot; while
+   keys.com waits for a name the title names it (`KEYS - DOS Prompt`) and goes
+   back to `DOS Prompt` when it ends; `exit` closes the window.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
 """
 
 RUNNER = {"name": "dos16_window",
-          "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing"}
+          "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
+                    "the DOS prompt"}
 
 import argparse
 import os
@@ -139,6 +145,48 @@ def typing(dbg, qmp, res, tmp):
               f"{n} pixels differ, first {first}")
 
 
+def typed(qmp, text):
+    for ch in text:
+        qmp.send_key({"\r": "ret", " ": "spc"}.get(ch, ch))
+
+
+def prompt(dbg, qmp, res, tmp):
+    conf = CONF.format("COMMAND.COM")
+    dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+    title = "DOS Prompt"
+    win = dbg.spawn(f"/bin/w16 --prompt {DIR}", title)
+    res.check("w16 --prompt opens a window titled DOS Prompt", win is not None, "no window")
+    if not win:
+        return
+    c = win["content"]
+    dbg.settle()
+    typed(qmp, "hello\r")
+    here = "Z:\\USR\\SHARE\\W16\\DOS>"
+    rows = ["SaunaOS DOS, MS-DOS 6.22 compatible", "Type HELP for the commands, EXIT to close this window.", "",
+            here + "hello", "Hello from DOS on SaunaOS!", "This is DOS 6.22!", "", here]
+    want = expected(rows, (7, len(here)))
+    dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+    result = {}
+
+    def drawn():                                       # the program runs and ends within the poll
+        dbg.settle()
+        result["n"], result["first"] = differs(screen_of(dbg, qmp, win, tmp, "prompt"), want)
+        return result["n"] == 0
+    ok = poll(drawn, 15)
+    res.check("typed at the prompt, hello runs and the screen is the banner, the command, its output and the "
+              "next prompt, dot for dot", ok, f"{result.get('n')} pixels differ, first {result.get('first')}")
+    typed(qmp, "keys\r")
+    named = poll(lambda: dbg.window("KEYS - DOS Prompt") is not None, 10)
+    res.check("while keys.com runs, the title names it (KEYS - DOS Prompt)", named, "title unchanged")
+    typed(qmp, "a\r")
+    qmp.send_key("esc")
+    back = poll(lambda: dbg.window(title) is not None, 10)
+    res.check("when keys.com ends, the title is DOS Prompt again", back, "title not back")
+    typed(qmp, "exit\r")
+    res.check("exit closes the prompt's window", poll(lambda: dbg.window(title) is None, 10), "still open")
+    dbg.as_user(f"rm -f {conf}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -177,6 +225,7 @@ def main():
             qmp.click_at(x, y)
             res.check("Close shuts the window", poll(lambda: dbg.window(title) is None, 10), "still open")
         typing(dbg, qmp, res, args.tmp)
+        prompt(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

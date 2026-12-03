@@ -5,9 +5,11 @@
 //
 //   dos16_check real               real mode's unit cases; prints "ok N" or FAIL lines
 //   dos16_check mz FILE            mz_parse()/mz_com() as `w16 --info` prints it
-//   dos16_check run FILE [TAIL] [--keys TEXT] [--at MS] [--ms MAX] [--c DIR]
+//   dos16_check run FILE [TAIL] [--shell] [--keys TEXT] [--at MS] [--ms MAX] [--c DIR]
 //                                  load and run headless for at most MAX emulated ms (5000): the end,
 //                                  the exit code, the ms it took and how many idle, the screen's rows.
+//                                  --shell runs it under our COMMAND.COM, as the window does (a .BAT
+//                                  file too); FILE a folder is a DOS prompt there.
 //                                  TEXT is typed from MS (100) on, a key each 30 ms: ^C is Ctrl-C,
 //                                  \r Enter, \b Backspace, \e Esc, {up} {down} {left} {right} {f1}.
 //                                  C: is DIR (the program's folder), its current folder the program's.
@@ -17,6 +19,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
 
 #include "cpu16.h"
 #include "dos16.h"
@@ -296,8 +300,10 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
 static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "";
     unsigned at_ms = 100, max_ms = 5000;
+    int shell = 0;
     for (int i = 3; i < argc; i++) {
-        if (!strcmp(argv[i], "--keys") && i + 1 < argc) keys = argv[++i];
+        if (!strcmp(argv[i], "--shell")) shell = 1;
+        else if (!strcmp(argv[i], "--keys") && i + 1 < argc) keys = argv[++i];
         else if (!strcmp(argv[i], "--at") && i + 1 < argc) at_ms = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--ms") && i + 1 < argc) max_ms = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--c") && i + 1 < argc) snprintf(g_drive_c, sizeof g_drive_c, "%s", argv[++i]);
@@ -305,6 +311,9 @@ static int run_file(int argc, char **argv) {
     }
     char host[1024];
     if (!realpath(path, host)) { printf("error cannot find %s\n", path); return 1; }
+    struct stat sb;
+    int prompt = stat(host, &sb) == 0 && S_ISDIR(sb.st_mode);
+    if (prompt) strncat(host, "/COMMAND.COM", sizeof host - strlen(host) - 1);   // a prompt in the folder
     if (!g_drive_c[0]) {
         snprintf(g_drive_c, sizeof g_drive_c, "%s", host);
         char *sl = strrchr(g_drive_c, '/');
@@ -313,18 +322,24 @@ static int run_file(int argc, char **argv) {
     static struct typed typed[512];
     int ntyped = parse_keys(keys, typed, 512);
     if (ntyped < 0) { printf("error cannot type %s\n", keys); return 1; }
-    uint32_t size;
-    uint8_t *img = slurp(path, &size);
-    if (!img) { printf("error cannot read %s\n", path); return 1; }
+    uint32_t size = 0;
+    uint8_t *img = prompt ? 0 : slurp(path, &size);
+    if (!prompt && !img) { printf("error cannot read %s\n", path); return 1; }
+    size_t plen = strlen(path);
+    int bat = plen > 4 && !strcasecmp(path + plen - 4, ".bat");
     struct mz_image m;
-    int err = parse(img, size, path, &m);
+    int err = prompt || bat ? 0 : parse(img, size, path, &m);
     if (err < 0) { printf("error %s\n", mz_strerror(err)); return 1; }
     if (dos16_init(&g_d) < 0) { printf("error no memory\n"); return 1; }
     w16_dos_start(host);
     char dos_path[1100];
     if (w16_host_to_dos(host, dos_path, sizeof dos_path) < 0) snprintf(dos_path, sizeof dos_path, "C:\\PROGRAM.EXE");
     for (char *p = dos_path; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
-    if (dos16_load(&g_d, img, size, &m, dos_path, tail) < 0) { printf("stopped %s\n", g_d.stop); return 0; }
+    if (shell || prompt || bat ? dos16_boot_shell(&g_d, prompt ? 0 : dos_path, tail) < 0
+                               : dos16_load(&g_d, img, size, &m, dos_path, tail) < 0) {
+        printf("stopped %s\n", g_d.stop);
+        return 0;
+    }
     enum dos16_state st = DOS16_RUNNING;
     uint64_t idle = 0;
     // Each key: Shift or Ctrl down, the key down, then up 10 ms later; the next 30 ms after the last.

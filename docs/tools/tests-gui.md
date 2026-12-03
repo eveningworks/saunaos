@@ -2736,14 +2736,17 @@ runs first**: a `doom1.wad` with one
   thread, as both are over `image_uimg.c`'s in-place threshold. Shown
   red by never asking for the redraw when the decode finishes.
 - **`dos16_window_test.py`** -- a DOS program's window in w16
-  (`docs/design/dos-design.md`, stages 0 and 1): `hello.com` and
+  (`docs/design/dos-design.md`, stages 0, 1 and 1b): `hello.com` and
   `helloexe.exe one two` at scale 1, the window's 720x400 screen equal
   DOT FOR DOT to the rows rendered here from `vgafont16.c` (pointer
   parked off it); the end shows Run again and Close; Run again runs it
   afresh (its `(run 2)` log line) and ends with the same screen; Close
   shuts the window; `keys.com` typed into through QEMU's own keyboard
   (`ada`, Enter, `x`, F1, Esc), so it must END and its screen equal the
-  echoed name and each key's codes. Shown red by a w16 that draws each
+  echoed name and each key's codes; `w16 --prompt` typed into (`hello` --
+  the banner, command, output and next prompt dot for dot -- then `keys`,
+  the title `KEYS - DOS Prompt` while it runs and back after, and `exit`
+  closing the window). Shown red by a w16 that draws each
   cell's neighbouring glyph (the three screen checks), and by one whose
   window drops its keys (the two typing checks).
 - **`w16_gui_test.py`** -- w16 running the project's own samples in

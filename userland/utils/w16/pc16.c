@@ -379,7 +379,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         else if (c->steps == before) d->pos++;        // nothing ran, and nothing faulted: time still moves
     }
     if (c->fault) dos16_stopped(d);
-    else if (c->exited) d->state = DOS16_ENDED;
+    else if (c->exited && d->state == DOS16_RUNNING) d->state = DOS16_ENDED;   // a shell may have stopped it
     else d->ms++;
     if (d->state != DOS16_RUNNING) dos16_release(d);
     if (idle) *idle = still;

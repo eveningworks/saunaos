@@ -52,6 +52,7 @@ int w16_file_close(unsigned h);
 // that is not one of them (or a fault set).
 int w16_dos_file(struct cpu16 *c);
 void w16_dos_set_dta(uint32_t far);               // seg:off (sel:off): where a find writes, until 1Ah moves it
+uint32_t w16_dos_get_dta(void);                   // the DTA, segment:offset
 // INT 1Ah 00h/02h/04h from the host's clock (a Windows program's: its BIOS area is not a PC's); -1
 // for another function.
 int w16_bios_time(struct cpu16 *c);
