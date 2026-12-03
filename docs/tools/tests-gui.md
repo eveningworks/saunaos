@@ -2746,7 +2746,11 @@ runs first**: a `doom1.wad` with one
   echoed name and each key's codes; `w16 --prompt` typed into (`hello` --
   the banner, command, output and next prompt dot for dot -- then `keys`,
   the title `KEYS - DOS Prompt` while it runs and back after, and `exit`
-  closing the window). Shown red by a w16 that draws each
+  closing the window); and at that prompt `keyb fi`, then the keys at US
+  `; ' [`, the dead diaeresis with `a` and AltGr+2 echoing the Finnish
+  letters and `@` in code page 437, and Up recalling the line, dot for
+  dot -- the real layout file through `keyb16.c`, which the host check
+  fakes. Shown red by a w16 that draws each
   cell's neighbouring glyph (the three screen checks), and by one whose
   window drops its keys (the two typing checks).
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
