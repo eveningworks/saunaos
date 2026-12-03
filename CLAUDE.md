@@ -378,7 +378,7 @@ loaded with `tools/` files (vm.py before QMP, `qmp_test.py`,
 
 **`docs/tools.md` is the index** -- its top is a question-to-tool table
 (is it MINE, when did this check last fail, which commit broke it, can
-my test SEE the break, is it safe to commit), `docs/tools/<folder>.md`
+my test SEE the break, is it safe to push), `docs/tools/<folder>.md`
 the full reference, and **`tools/t` the front door** (`tools/t which
 vm`, `tools/t test fm`). **Ask `test_history.py` FIRST when a check goes
 red** -- the local record of every run; a failed test's guest state is

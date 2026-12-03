@@ -74,7 +74,7 @@ replace `dirname(dirname(__file__))`, whose depth is now per folder.
 | WHICH COMMIT broke it? | `bisect_build.py GOOD BAD -- <test>` -- a scratch worktree, each commit built clean, both ends tested first, `--runs N` for a flake |
 | Can my test SEE the break? | `mutate.py --edit FILE OLD NEW -- <test>` -- restores and rebuilds itself |
 | Does my window look the same as before -- every rect, every pixel? | `ui_snapshot.py boot OUT` before and after, then `compare` -- takes each twice to show the noise |
-| Is it safe to commit? | `preflight.sh` (**stop your `vm.py` guest first**) |
+| Is it safe to push and publish? | `preflight.sh` on the commit (**stop your `vm.py` guest or `make run` first**) |
 | Has the on-demand half rotted? | `ondemand_sweep.py` -- everything in `tests/sweep/` and the non-gate host checks |
 | Drive the BARE-METAL machine | `remote.py` (`exec`/`put`/`get`/`sync`/`flash`/`screenshot`/`shell`) |
 | Let a machine PULL a build | `update_server.py` (a user service: `/dev` live, `/stable` = `--publish`ed) |

@@ -479,8 +479,10 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   passed BEFORE the commit: it rebuilds from clean (`make clean all iso`,
   logs in the temp dir) so the build carries HEAD's id, and publishes --
   refusing unless the working tree is committed, the tree and the build
-  configuration match what preflight stamped, and no vm.py guest holds
-  `disk.img`. A few minutes of building instead of a whole preflight. **Two gates**: `--publish` refuses a build
+  configuration match what preflight stamped, and no guest holds
+  `disk.img` (`disk_guest.py`: a vm.py slot or a `make run` QEMU). About
+  a minute of building instead of a whole preflight; a rebuild that
+  fails puts preflight's pass back, so fix the cause and run it again. **Two gates**: `--publish` refuses a build
   `preflight_stamp.py` does not cover (`--force` overrides and says so),
   and `/dev` answers 503 while `build/.seeding` exists -- the Makefile's
   seed step creates it first and removes it last, so a half-written

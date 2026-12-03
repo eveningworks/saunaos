@@ -82,12 +82,14 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   a fork, who has every right to commit as themselves. The hazard is
   "you did not decide", not "you chose wrongly". In the gate rather than
   in a hook because `.git/hooks` is not cloned either.
-  **It REFUSES to start while a `vm.py` guest is running**, and that
-  guard is worth its four lines: `make iso` re-seeds `disk.img` while
+  **It REFUSES to start while a guest holds `disk.img`** -- a `vm.py`
+  slot, or a `make run` QEMU no pidfile records (`disk_guest.py`) -- and
+  that guard is worth it: `make iso` re-seeds `disk.img` while
   the guest holds a write lock on it, and the first thing to complain is
   `boot_smoke_test` with "qemu exited early" -- which reads as the
   kernel failing to boot, several minutes and a whole clean rebuild
-  after the actual mistake. Run `python3 tools/lib/vm.py stop` first.
+  after the actual mistake. Run `python3 tools/lib/vm.py stop`, or close
+  the window, first.
 - **`gui_regress.py`** -- runs every tool in `tools/tests/gui/` (found by
   folder; a tool's RUNNER header says what it covers and, as `vm`, any
   guest flags it needs), each against
@@ -208,7 +210,12 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   panic, a lost guest) or any unregistered one is refused, so a new
   regression never hides behind a retry -- Bazel's
   `--flaky_test_attempts`, opted into per flake. `--list` prints the
-  registered ones; `--selftest` runs in preflight.
+  registered ones; `--selftest` runs in preflight, through
+  `ktest_run.failed_tests()` on sample transcripts. That names a failed
+  test by its OWN start line only: a failure with no `FAIL:` line (a
+  kernel-lock fault) is named by its `FAILED`, a start line another
+  core's log split is `?`, and fewer names than the summary's
+  "N failed" adds a `?` -- each of which refuses the retry.
 - **`flake_hunt.py`** -- one GUI tool run N times, reporting which
   CHECKS failed and how often (`python3 tools/runners/flake_hunt.py menubar -n 6
   --keep /tmp/flake`). The sibling of `damage_hunt.py`: that one varies
