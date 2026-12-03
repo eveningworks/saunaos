@@ -1,22 +1,42 @@
 // dos16_check.c -- the driver tools/hostchecks/dos16_hostcheck.py builds
 // beside w16's DOS machine (cpu16.c in real mode, mz.c, dos16.c, bios16.c,
-// vga16.c), with the host's gcc under ASan and UBSan.
+// pc16.c, kbd16.c, dosfs16.c, vga16.c), with the host's gcc under ASan and
+// UBSan.
 //
 //   dos16_check real               real mode's unit cases; prints "ok N" or FAIL lines
 //   dos16_check mz FILE            mz_parse()/mz_com() as `w16 --info` prints it
-//   dos16_check run FILE [TAIL]    load and run headless: the end, the exit code, the screen's rows
+//   dos16_check run FILE [TAIL] [--keys TEXT] [--at MS] [--ms MAX] [--c DIR]
+//                                  load and run headless for at most MAX emulated ms (5000): the end,
+//                                  the exit code, the ms it took and how many idle, the screen's rows.
+//                                  TEXT is typed from MS (100) on, a key each 30 ms: ^C is Ctrl-C,
+//                                  \r Enter, \b Backspace, \e Esc, {up} {down} {left} {right} {f1}.
+//                                  C: is DIR (the program's folder), its current folder the program's.
 //   dos16_check render OUT.ppm     a made screen through vga16_render_text(), for the pixel checks
-//   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 20000 steps
+//   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 8 ms each,
+//                                  with no drive to touch
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "cpu16.h"
 #include "dos16.h"
+#include "dosfs16.h"
+#include "input_keys.h"
 #include "lin16.h"
 #include "mz.h"
 
 static struct dos16 g_d;
+
+// dosfs16.c's seams: C: is one folder (none at all while fuzzing), Z: none -- a test never reaches
+// the host's tree.
+static char g_drive_c[1024];
+FILE *g_w16_trace;
+const char *w16_drive_root(char d) { return (d == 'C' || d == 'c') && g_drive_c[0] ? g_drive_c : 0; }
+int w16_drive_label_of(char d, char *out, size_t cap) {
+    if (!w16_drive_root(d)) return 0;
+    snprintf(out, cap, "TESTDISK");
+    return 1;
+}
 
 static uint8_t *slurp(const char *path, uint32_t *size) {
     FILE *f = fopen(path, "rb");
@@ -74,7 +94,7 @@ static struct cpu16 *machine(const uint8_t *code, size_t n) {
 // Run to the HLT that ends each case: the fault it raises is the case's end, not a failure.
 static int run_to_hlt(struct cpu16 *c) {
     cpu16_run(c, 10000);
-    int ended = c->fault == FAULT_HLT;
+    int ended = c->fault == FAULT_HALT;
     if (!ended) printf("  (stopped by %s: %s at %04x:%04x)\n", cpu16_fault_name(c->fault), c->fault_why,
                        c->fault_cs, (unsigned)c->fault_ip);
     return ended;
@@ -191,8 +211,7 @@ static void real_cases(void) {
         c->lin[3] = 0x50;                                                         // vector 0 -> 5000:0000
         static const uint8_t isr[] = { 0x8B, 0xEC, 0x83, 0x46, 0x00, 0x02, 0xB9, 0x77, 0x00, 0xCF };   // add word [bp],2; mov cx,77h; iret
         memcpy(c->lin + 0x50000, isr, sizeof isr);
-        cpu16_run_for(c, 100);
-        expect(c->fault == FAULT_HLT && c->r[R_CX].w == 0x77 && c->r[R_SP].w == 0,
+        expect(cpu16_run_for(c, 100) == 1 && c->r[R_CX].w == 0x77 && c->r[R_SP].w == 0,
                "a divide error in real mode runs the program's own INT 0 handler");
     }
     // Real mode's machine status word: no PE bit, or a DOS extender thinks it is under V86.
@@ -207,12 +226,93 @@ static void real_cases(void) {
         c = machine(code, sizeof code);
         expect(cpu16_run_for(c, 1000) == 0 && !c->fault && c->steps == 1000, "a 1000-step slice ends cleanly");
     }
+    // HLT ends a slice as idle, not as a fault, with IP past it; a hardware interrupt then runs the
+    // vector's handler with IF cleared and returns past the HLT.
+    {
+        static const uint8_t code[] = { 0xFB, 0xF4, 0xB0, 0x55, 0xF4 };            // sti; hlt; mov al,55h; hlt
+        c = machine(code, sizeof code);
+        int r = cpu16_run_for(c, 100);
+        expect(r == 1 && !c->fault && c->ip == 0x102, "HLT in real mode ends the slice as halted");
+        c->lin[0x08 * 4 + 2] = 0x00; c->lin[0x08 * 4 + 3] = 0x50;                 // vector 8 -> 5000:0000
+        static const uint8_t isr[] = { 0xB3, 0x77, 0xCF };                         // mov bl,77h; iret
+        memcpy(c->lin + 0x50000, isr, sizeof isr);
+        cpu16_irq_real(c, 0x08);
+        expect(!(c->flags & F_IF), "a hardware interrupt clears IF");
+        r = cpu16_run_for(c, 100);
+        expect(r == 1 && (c->r[R_BX].w & 0xFF) == 0x77 && (c->r[R_AX].w & 0xFF) == 0x55 && (c->flags & F_IF),
+               "the handler runs, and its IRET returns past the HLT with IF back");
+    }
     printf("ok %d\n", g_oks);
 }
 
 // --- the machine --------------------------------------------------------------------
 
-static int run_file(const char *path, const char *tail) {
+// A character typed: its key and whether Shift is held, the US layout's. 0 for one not on it.
+static int key_of(char ch, int *shift) {
+    static const char row1[] = "1234567890-=", row1s[] = "!@#$%^&*()_+";
+    static const char *letters = "qwertyuiop[]\0\0asdfghjkl;'`\0\\zxcvbnm,./", *shifted = "QWERTYUIOP{}\0\0ASDFGHJKL:\"~\0|ZXCVBNM<>?";
+    *shift = 0;
+    for (int i = 0; i < 12; i++) {
+        if (ch == row1[i]) return INPUT_KEY_1 + i;
+        if (ch == row1s[i]) { *shift = 1; return INPUT_KEY_1 + i; }
+    }
+    for (int i = 0; i < 38; i++) {
+        if (letters[i] && ch == letters[i]) return INPUT_KEY_Q + i;
+        if (shifted[i] && ch == shifted[i]) { *shift = 1; return INPUT_KEY_Q + i; }
+    }
+    if (ch == ' ') return INPUT_KEY_SPACE;
+    return 0;
+}
+
+// The keys of TEXT, each a code with Shift or Ctrl held: -1 entries end it.
+struct typed { int code, shift, ctrl; };
+static int parse_keys(const char *t, struct typed *out, int cap) {
+    static const struct { const char *name; int code; } named[] = {
+        { "{up}", INPUT_KEY_UP }, { "{down}", INPUT_KEY_DOWN }, { "{left}", INPUT_KEY_LEFT },
+        { "{right}", INPUT_KEY_RIGHT }, { "{f1}", INPUT_KEY_F1 }, { "{home}", INPUT_KEY_HOME },
+        { "{end}", INPUT_KEY_END }, { "{pgdn}", INPUT_KEY_PAGEDOWN }, { "{f12}", INPUT_KEY_F12 },
+    };
+    int n = 0;
+    while (*t && n < cap) {
+        struct typed k = { 0, 0, 0 };
+        if (t[0] == '^' && t[1]) { k.ctrl = 1; k.code = key_of((char)(t[1] | 0x20), &k.shift); k.shift = 0; t += 2; }
+        else if (t[0] == '\\' && t[1]) {
+            k.code = t[1] == 'r' ? INPUT_KEY_ENTER : t[1] == 'b' ? INPUT_KEY_BACKSPACE : t[1] == 'e' ? INPUT_KEY_ESC
+                   : t[1] == 't' ? INPUT_KEY_TAB : 0;
+            t += 2;
+        } else if (t[0] == '{') {
+            for (unsigned i = 0; i < sizeof named / sizeof named[0]; i++)
+                if (!strncmp(t, named[i].name, strlen(named[i].name))) { k.code = named[i].code; t += strlen(named[i].name); break; }
+            if (!k.code) return -1;
+        } else {
+            k.code = key_of(*t++, &k.shift);
+        }
+        if (!k.code) return -1;
+        out[n++] = k;
+    }
+    return n;
+}
+
+static int run_file(int argc, char **argv) {
+    const char *path = argv[2], *tail = "", *keys = "";
+    unsigned at_ms = 100, max_ms = 5000;
+    for (int i = 3; i < argc; i++) {
+        if (!strcmp(argv[i], "--keys") && i + 1 < argc) keys = argv[++i];
+        else if (!strcmp(argv[i], "--at") && i + 1 < argc) at_ms = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--ms") && i + 1 < argc) max_ms = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--c") && i + 1 < argc) snprintf(g_drive_c, sizeof g_drive_c, "%s", argv[++i]);
+        else tail = argv[i];
+    }
+    char host[1024];
+    if (!realpath(path, host)) { printf("error cannot find %s\n", path); return 1; }
+    if (!g_drive_c[0]) {
+        snprintf(g_drive_c, sizeof g_drive_c, "%s", host);
+        char *sl = strrchr(g_drive_c, '/');
+        if (sl) *sl = 0;
+    }
+    static struct typed typed[512];
+    int ntyped = parse_keys(keys, typed, 512);
+    if (ntyped < 0) { printf("error cannot type %s\n", keys); return 1; }
     uint32_t size;
     uint8_t *img = slurp(path, &size);
     if (!img) { printf("error cannot read %s\n", path); return 1; }
@@ -220,11 +320,36 @@ static int run_file(const char *path, const char *tail) {
     int err = parse(img, size, path, &m);
     if (err < 0) { printf("error %s\n", mz_strerror(err)); return 1; }
     if (dos16_init(&g_d) < 0) { printf("error no memory\n"); return 1; }
-    if (dos16_load(&g_d, img, size, &m, "C:\\PROGRAM.EXE", tail) < 0) { printf("stopped %s\n", g_d.stop); return 0; }
-    enum dos16_state st = dos16_run(&g_d, 10000000);
-    if (st == DOS16_RUNNING) printf("running after 10000000 steps\n");
+    w16_dos_start(host);
+    char dos_path[1100];
+    if (w16_host_to_dos(host, dos_path, sizeof dos_path) < 0) snprintf(dos_path, sizeof dos_path, "C:\\PROGRAM.EXE");
+    for (char *p = dos_path; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
+    if (dos16_load(&g_d, img, size, &m, dos_path, tail) < 0) { printf("stopped %s\n", g_d.stop); return 0; }
+    enum dos16_state st = DOS16_RUNNING;
+    uint64_t idle = 0;
+    // Each key: Shift or Ctrl down, the key down, then up 10 ms later; the next 30 ms after the last.
+    for (unsigned ms = 0; ms < max_ms && st == DOS16_RUNNING; ms++) {
+        if (ms >= at_ms && (ms - at_ms) % 30 == 0 && (int)((ms - at_ms) / 30) < ntyped) {
+            struct typed *k = &typed[(ms - at_ms) / 30];
+            if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 1);
+            if (k->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 1);
+            dos16_key(&g_d, k->code, 1);
+        }
+        if (ms > at_ms && (ms - at_ms) % 30 == 10 && (int)((ms - at_ms) / 30) < ntyped) {
+            struct typed *k = &typed[(ms - at_ms) / 30];
+            dos16_key(&g_d, k->code, 0);
+            if (k->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 0);
+            if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 0);
+        }
+        uint32_t still;
+        st = dos16_run_ms(&g_d, &still);
+        idle += still;
+    }
+    if (st == DOS16_RUNNING) printf("running after %u ms\n", max_ms);
     else if (st == DOS16_ENDED) printf("ended %d\n", g_d.exit_code);
     else printf("stopped %s\n", g_d.stop);
+    printf("ms %llu idle %llu%%\n", (unsigned long long)g_d.ms,
+           (unsigned long long)(g_d.ms ? idle * 100 / ((uint64_t)g_d.ms * g_d.cycles) : 0));
     struct dos16_screen s;
     dos16_snapshot(&g_d, &s);
     printf("cursor %d %d\n", s.row, s.col);
@@ -292,7 +417,9 @@ static int fuzz(const char *path, int n, unsigned seed) {
             if (dos16_init(&g_d) < 0) return 2;
             if (dos16_load(&g_d, m8, len, &m, "C:\\FUZZ.EXE", "a b") == 0) {
                 loaded++;
-                if (dos16_run(&g_d, 20000) != DOS16_RUNNING) ran++;
+                enum dos16_state st = DOS16_RUNNING;
+                for (int ms = 0; ms < 8 && st == DOS16_RUNNING; ms++) st = dos16_run_ms(&g_d, 0);
+                if (st != DOS16_RUNNING) ran++;
                 struct dos16_screen s;
                 dos16_snapshot(&g_d, &s);
             }
@@ -307,9 +434,10 @@ static int fuzz(const char *path, int n, unsigned seed) {
 int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "real")) { real_cases(); return g_fails ? 1 : 0; }
     if (argc == 3 && !strcmp(argv[1], "mz")) return info(argv[2]);
-    if (argc >= 3 && !strcmp(argv[1], "run")) return run_file(argv[2], argc > 3 ? argv[3] : "");
+    if (argc >= 3 && !strcmp(argv[1], "run")) return run_file(argc, argv);
     if (argc == 3 && !strcmp(argv[1], "render")) return render(argv[2]);
     if (argc == 5 && !strcmp(argv[1], "fuzz")) return fuzz(argv[2], atoi(argv[3]), (unsigned)atoi(argv[4]));
-    fprintf(stderr, "usage: dos16_check real | mz FILE | run FILE [TAIL] | render OUT | fuzz FILE N SEED\n");
+    fprintf(stderr, "usage: dos16_check real | mz FILE | run FILE [TAIL] [--keys T] [--at MS] [--ms MAX] [--c DIR] | "
+                    "render OUT | fuzz FILE N SEED\n");
     return 2;
 }

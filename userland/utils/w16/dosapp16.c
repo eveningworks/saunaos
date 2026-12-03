@@ -4,10 +4,13 @@
 // prints and exits at once stays readable (Windows 3.1's PIF "Close window
 // on exit" unticked).
 //
-// The CPU runs on a thread of its own, in slices; after each it copies the
-// screen out under the lock, and the window draws only those copies
-// (uapp_post()'s rule: a worker never touches the window). The program has
-// no keyboard yet (stage 1), so the window takes no input but its buttons.
+// The CPU runs on a thread of its own, an emulated millisecond at a time,
+// paced to the wall clock (pc16.c's d->cycles instructions to the
+// millisecond); every few it copies the screen out under the lock, and the
+// window draws only those copies (uapp_post()'s rule: a worker never
+// touches the window). Keys by position go the other way, through a queue
+// the thread drains between milliseconds. A machine that is halted -- a
+// program waiting for a key -- sleeps until its next timer tick or a key.
 #include "w16_internal.h"
 #include "dos16.h"
 #include "mz.h"
@@ -24,8 +27,10 @@
 #include "ui/uui_widget.h"
 #include "common/w16prefs.h"   // W16_PATH_MAX
 
-#define SLICE 100000u            // instructions between screen copies: a millisecond or two interpreted
+#define SHOT_MS 10               // emulated milliseconds between screen copies
 #define TICK_MS 16               // the window looks for a new copy, and the blink's phase, this often
+#define BEHIND_MS 100            // further behind the wall clock than this, the lost time is let go
+#define KEYQ 64
 
 enum { POST_ENDED = 1 };
 enum { ID_AGAIN = 1, ID_CLOSE = 2 };
@@ -34,6 +39,7 @@ static struct {
     // Set before the thread starts, then read-only while it runs.
     struct dos16 d;
     const uint8_t *img;
+    const char *path;             // the program on the host: its folder is the current one at each start
     uint32_t size;
     struct mz_image m;
     char dos_path[W16_PATH_MAX * 2];
@@ -45,8 +51,11 @@ static struct {
     int quit;                     // set (atomically) to stop the thread between slices: the window is closing
     struct timespec t0;
 
-    // The CPU thread's copies, under `lock`.
+    // The CPU thread's copies, and the keys for it, under `lock`; `wake` is signalled with a key.
     pthread_mutex_t lock;
+    pthread_cond_t wake;
+    struct { int code, down; } keys[KEYQ];
+    unsigned nkeys;
     struct dos16_screen shot;
     unsigned gen;
     enum dos16_state state;
@@ -63,7 +72,8 @@ static struct {
     struct uui_button again, close;
     struct uui_item items[2];
     char title[48];
-} g = { .lock = PTHREAD_MUTEX_INITIALIZER };
+    int held[16], nheld;          // the main thread's: keys down, released when the focus goes
+} g = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
 
 static double since(const struct timespec *t0) {
     struct timespec t;
@@ -71,15 +81,39 @@ static double since(const struct timespec *t0) {
     return (double)(t.tv_sec - t0->tv_sec) + (t.tv_nsec - t0->tv_nsec) / 1e9;
 }
 
+static uint64_t mono_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+
+// Sleep until `until_ns` (CLOCK_MONOTONIC) or a key comes, whichever is first. Called with the lock.
+static void doze(uint64_t until_ns) {
+    struct timespec real;
+    clock_gettime(CLOCK_REALTIME, &real);
+    uint64_t now = mono_ns();
+    if (until_ns <= now) return;
+    uint64_t at = (uint64_t)real.tv_sec * 1000000000ull + (uint64_t)real.tv_nsec + (until_ns - now);
+    struct timespec ts = { (time_t)(at / 1000000000ull), (long)(at % 1000000000ull) };
+    pthread_cond_timedwait(&g.wake, &g.lock, &ts);
+}
+
 static void *cpu_main(void *arg) {
     (void)arg;
     static struct dos16_screen s;                     // the CPU thread's alone
+    uint64_t base = mono_ns();                        // the wall clock at emulated millisecond 0
     for (;;) {
         if (__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) return 0;   // never posts to a window going away
-        enum dos16_state st = dos16_run(&g.d, SLICE);
-        dos16_snapshot(&g.d, &s);
         pthread_mutex_lock(&g.lock);
-        if (memcmp(&s, &g.shot, sizeof s)) {
+        for (unsigned i = 0; i < g.nkeys; i++) dos16_key(&g.d, g.keys[i].code, g.keys[i].down);
+        g.nkeys = 0;
+        pthread_mutex_unlock(&g.lock);
+        uint32_t idle;
+        enum dos16_state st = dos16_run_ms(&g.d, &idle);
+        int shot = st != DOS16_RUNNING || g.d.ms % SHOT_MS == 0;
+        if (shot) dos16_snapshot(&g.d, &s);
+        pthread_mutex_lock(&g.lock);
+        if (shot && memcmp(&s, &g.shot, sizeof s)) {
             g.shot = s;
             g.gen++;
         }
@@ -89,16 +123,30 @@ static void *cpu_main(void *arg) {
             snprintf(g.stop, sizeof g.stop, "%s", g.d.stop);
             g.secs = since(&g.t0);
         }
-        pthread_mutex_unlock(&g.lock);
         if (st != DOS16_RUNNING) {
+            pthread_mutex_unlock(&g.lock);
             uapp_post(g.a, POST_ENDED, 0);
             return 0;
         }
+        // Keep to the wall clock: a millisecond ahead waits for it, and a machine idle for the whole
+        // millisecond (waiting for a key) sleeps on to its next timer tick, or until a key comes.
+        uint64_t now = mono_ns(), due = base + g.d.ms * 1000000ull;
+        if (now > due + BEHIND_MS * 1000000ull) base = now - g.d.ms * 1000000ull;   // too slow: let it go
+        else if (!g.nkeys && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {
+            if (idle == g.d.cycles) {                  // at most BEHIND_MS / 2, or waking would count as falling behind
+                uint64_t next = dos16_next_event_ms(&g.d), cap = g.d.ms + BEHIND_MS / 2;
+                if (next > cap) next = cap;
+                if (next > g.d.ms) due = base + next * 1000000ull;
+            }
+            if (due > now) doze(due);
+        }
+        pthread_mutex_unlock(&g.lock);
     }
 }
 
 // A fresh machine with the program loaded, and its thread started. 0, or -1 with g.stop saying why.
 static int start(void) {
+    w16_dos_start(g.path);                            // a run that changed folder leaves none behind
     if (dos16_init(&g.d) < 0) {
         snprintf(g.stop, sizeof g.stop, "no memory for the DOS machine");
         return -1;
@@ -110,6 +158,7 @@ static int start(void) {
     pthread_mutex_lock(&g.lock);
     g.state = DOS16_RUNNING;
     g.stop[0] = 0;
+    g.nkeys = 0;
     dos16_snapshot(&g.d, &g.shot);
     g.gen++;
     pthread_mutex_unlock(&g.lock);
@@ -126,6 +175,9 @@ static int start(void) {
 // The thread stopped and joined: before the window closes, so it never runs on, or posts, past the app.
 static void stop_cpu(void) {
     __atomic_store_n(&g.quit, 1, __ATOMIC_RELEASE);
+    pthread_mutex_lock(&g.lock);
+    pthread_cond_signal(&g.wake);
+    pthread_mutex_unlock(&g.lock);
     if (g.cpu_on) {
         pthread_join(g.cpu, 0);
         g.cpu_on = 0;
@@ -218,6 +270,37 @@ static int on_tick(struct uapp *a) {
     return 1;
 }
 
+// A key by position, for the program: queued for the CPU thread, which wakes for it. The keys held
+// are remembered, so losing the focus can let them go -- the next window hears their releases.
+static void key_to_machine(int code, int down) {
+    pthread_mutex_lock(&g.lock);
+    if (g.nkeys < (down ? KEYQ - 16 : KEYQ)) {         // room kept for releases: a lost one repeats for ever
+        g.keys[g.nkeys].code = code;
+        g.keys[g.nkeys].down = down;
+        g.nkeys++;
+    }
+    pthread_cond_signal(&g.wake);
+    pthread_mutex_unlock(&g.lock);
+}
+
+static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
+    (void)a; (void)mods;
+    int i = 0;
+    while (i < g.nheld && g.held[i] != code) i++;
+    if (down && i == g.nheld && g.nheld < (int)(sizeof g.held / sizeof g.held[0])) g.held[g.nheld++] = code;
+    if (!down && i < g.nheld) g.held[i] = g.held[--g.nheld];
+    if (g.cpu_on) key_to_machine(code, down);
+}
+
+static void on_focus(struct uapp *a, int focused) {
+    (void)a;
+    if (focused) return;
+    while (g.nheld) {
+        int code = g.held[--g.nheld];
+        if (g.cpu_on) key_to_machine(code, 0);
+    }
+}
+
 static int on_user(struct uapp *a, int code, int arg) {
     (void)arg;
     if (code != POST_ENDED) return 0;
@@ -273,6 +356,7 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
         return 1;
     }
     g.img = img;
+    g.path = path;
     g.size = size;
     g.tail = tail;
     if (w16_host_to_dos(path, g.dos_path, sizeof g.dos_path) < 0) {
@@ -309,6 +393,8 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
         .on_action = on_action,
         .on_close = on_close,
         .on_draw = on_draw,
+        .on_phys_key = on_phys_key,
+        .on_focus = on_focus,
     };
     int r = uapp_run(&desc);
     stop_cpu();                                        // the compositor gone: nothing closed it first

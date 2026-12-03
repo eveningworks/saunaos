@@ -75,6 +75,8 @@ enum cpu16_fault {
     FAULT_HLT,       // a privileged instruction
     FAULT_API,       // an import failed or is not implemented
     FAULT_LIMIT,     // the step budget ran out
+    FAULT_HALT,      // REAL MODE's HLT, or a BIOS service waiting (bios16.c): not an error -- the slice
+                     // ends idle, CS:IP past it, and cpu16_run_for() answers 1
 };
 
 // The x87 (cpu16_x87.c), a 387 as Windows 3.1 on a 386 had one. THE HOST'S
@@ -224,9 +226,13 @@ int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel);
 // Run until the program exits, faults, or a cpu16_call_far() at this
 // depth returns. max_steps 0: no budget.
 int cpu16_run(struct cpu16 *c, uint64_t max_steps);
-// Run at most n instructions as a host's time slice: 0 when they ran or the program exited, -1 on a
-// fault. Unlike cpu16_run()'s budget, the slice ending is not a fault.
+// Run at most n instructions as a host's time slice: 0 when they ran or the program exited, 1 when
+// real mode HALTED (FAULT_HALT, cleared: the machine is idle until an interrupt), -1 on a fault.
+// Unlike cpu16_run()'s budget, the slice ending is not a fault.
 int cpu16_run_for(struct cpu16 *c, uint64_t n);
+// REAL MODE's hardware interrupt, as the CPU takes one between instructions: FLAGS, CS and IP pushed,
+// IF and TF cleared, CS:IP from vector n. The caller checked IF.
+void cpu16_irq_real(struct cpu16 *c, uint8_t n);
 // Enter or leave real mode; the segment registers' hidden descriptors are rebuilt on next use.
 void cpu16_set_real(struct cpu16 *c, int on);
 

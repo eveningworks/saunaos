@@ -1,0 +1,387 @@
+// pc16.c -- the AT's chips a DOS program drives directly (dos16.h), and the
+// clock they run on: the 8259 interrupt controller, the 8254 timer, the 8042
+// keyboard controller, port 61h and the CMOS clock.
+//
+// TIME IS INSTRUCTIONS, DOSBox's "cycles": d->cycles instructions are one
+// emulated millisecond, and the PIT's counters run on that clock -- so a
+// run is the same every time for the same input, and the window paces the
+// milliseconds to the wall clock (dosapp16.c). A machine that halts (HLT,
+// or a BIOS service waiting for a key) skips to the next interrupt and
+// counts the rest of the millisecond as idle.
+//
+// INTERRUPTS ARE TAKEN BETWEEN SLICES: a slice runs to the next PIT event at
+// most, and while an interrupt waits on IF it runs a few instructions at a
+// time, so a CLI ... STI section delays it by a handful of instructions, as
+// on the chip.
+#include "dos16.h"
+
+#include <string.h>
+#include <time.h>
+
+#define PIT_HZ 1193182ull
+#define NS 1000000000ull
+#define IRQ_WAIT_STEPS 16        // a slice while an interrupt waits for IF
+
+uint64_t pc16_now_ns(const struct dos16 *d) { return d->ms * 1000000ull + (uint64_t)d->pos * 1000000ull / d->cycles; }
+
+// --- the 8259 ---------------------------------------------------------------------
+
+void pc16_irq(struct dos16 *d, int irq) { d->pic.irr |= (uint8_t)(1u << irq); }
+
+void pc16_eoi(struct dos16 *d) {
+    for (int i = 0; i < 8; i++)
+        if (d->pic.isr & (1u << i)) { d->pic.isr &= (uint8_t)~(1u << i); return; }
+}
+
+// The vector of the interrupt to take now -- the highest priority one raised, unmasked and above
+// any in service -- acknowledged; or -1.
+static int pic_ack(struct dos16 *d, int peek) {
+    uint8_t want = d->pic.irr & (uint8_t)~d->pic.imr;
+    for (int i = 0; i < 8; i++) {
+        if (d->pic.isr & (1u << i)) return -1;      // in service: it and everything below wait for its EOI
+        if (!(want & (1u << i))) continue;
+        if (!peek) {
+            d->pic.irr &= (uint8_t)~(1u << i);
+            d->pic.isr |= (uint8_t)(1u << i);
+        }
+        return d->pic.base + i;
+    }
+    return -1;
+}
+
+static void pic_out(struct dos16 *d, uint16_t port, uint8_t v) {
+    struct pc16_pic *p = &d->pic;
+    if (port == 0xA1) { p->slave_imr = v; return; }
+    if (port == 0xA0) return;
+    if (port == 0x20) {
+        if (v & 0x10) {                              // ICW1: start again; ICW2 (and 3, 4) follow at 21h
+            p->icw_step = 1;
+            p->icw4 = v & 1;
+            p->isr = p->irr = p->imr = 0;
+            return;
+        }
+        if (v & 0x08) {                              // OCW3: which register 20h reads
+            if (v & 2) p->read_isr = v & 1;
+            return;
+        }
+        if ((v & 0xE0) == 0x20) pc16_eoi(d);         // OCW2: non-specific EOI
+        else if ((v & 0xE0) == 0x60) p->isr &= (uint8_t)~(1u << (v & 7));   // specific EOI
+        return;
+    }
+    switch (p->icw_step) {                           // 21h
+    case 1: p->base = v & 0xF8; p->icw_step = 2; return;
+    case 2: p->icw_step = p->icw4 ? 3 : 0; return;
+    case 3: p->icw_step = 0; return;
+    default: p->imr = v; return;
+    }
+}
+
+static uint8_t pic_in(struct dos16 *d, uint16_t port) {
+    switch (port) {
+    case 0x20: return d->pic.read_isr ? d->pic.isr : d->pic.irr;
+    case 0x21: return d->pic.imr;
+    case 0xA1: return d->pic.slave_imr;
+    default: return 0;
+    }
+}
+
+// --- the 8254 ---------------------------------------------------------------------
+
+static uint64_t pit_clocks(const struct dos16 *d, const struct pc16_pit *t) {
+    uint64_t now = pc16_now_ns(d);
+    // 128 bits: ns times 1.19 MHz passes 2^64 after about four hours of a program left running
+    return now > t->start_ns ? (uint64_t)((unsigned __int128)(now - t->start_ns) * PIT_HZ / NS) : 0;
+}
+
+// The count as the counter holds it now: mode 3 counts down by two, twice a period.
+static uint16_t pit_count(const struct dos16 *d, const struct pc16_pit *t) {
+    uint64_t e = pit_clocks(d, t);
+    switch (t->mode) {
+    case 0: case 1: return (uint16_t)(t->reload - e);
+    case 3: return (uint16_t)((t->reload - (2 * e) % t->reload) & ~1u);
+    default: return (uint16_t)(t->reload - e % t->reload);
+    }
+}
+
+// The counter's OUT line: counter 2's reaches port 61h bit 5.
+static int pit_out(const struct dos16 *d, const struct pc16_pit *t) {
+    uint64_t e = pit_clocks(d, t);
+    switch (t->mode) {
+    case 0: case 1: return e >= t->reload;
+    case 3: return e % t->reload < t->reload / 2 + (t->reload & 1);
+    default: return e % t->reload != t->reload - 1;
+    }
+}
+
+// Counter 0's next IRQ 0, in emulated ns: the end of its next period (a one-shot mode fires once).
+static uint64_t pit0_due(const struct dos16 *d) {
+    const struct pc16_pit *t = &d->pit[0];
+    if ((t->mode == 0 || t->mode == 1) && t->fired) return UINT64_MAX;
+    unsigned __int128 clocks = (unsigned __int128)(t->fired + 1) * t->reload;
+    return t->start_ns + (uint64_t)((clocks * NS + PIT_HZ - 1) / PIT_HZ);
+}
+
+static void pit_load(struct dos16 *d, unsigned ch, uint32_t count) {
+    struct pc16_pit *t = &d->pit[ch];
+    t->reload = count ? count : 0x10000;
+    t->start_ns = pc16_now_ns(d);
+    t->fired = 0;
+}
+
+static void pit_out_port(struct dos16 *d, uint16_t port, uint8_t v) {
+    if (port == 0x43) {
+        unsigned ch = v >> 6;
+        if (ch == 3) return;                         // read-back: not kept
+        struct pc16_pit *t = &d->pit[ch];
+        if ((v & 0x30) == 0) {                       // latch the count
+            t->latch = pit_count(d, t);
+            t->latched = 1;
+            t->lo_next = 0;
+            return;
+        }
+        t->access = (v >> 4) & 3;
+        t->mode = (v >> 1) & 7;
+        if (t->mode > 5) t->mode &= 3;               // 6 and 7 are 2 and 3
+        t->lo_next = t->wlo_next = 0;
+        t->latched = 0;
+        return;
+    }
+    unsigned ch = port - 0x40u;
+    struct pc16_pit *t = &d->pit[ch];
+    if (t->access == 1) pit_load(d, ch, v);
+    else if (t->access == 2) pit_load(d, ch, (uint32_t)v << 8);
+    else if (!t->wlo_next) { t->wlo = v; t->wlo_next = 1; }
+    else { t->wlo_next = 0; pit_load(d, ch, (uint32_t)v << 8 | t->wlo); }
+}
+
+static uint8_t pit_in(struct dos16 *d, unsigned ch) {
+    struct pc16_pit *t = &d->pit[ch];
+    uint16_t v = t->latched ? t->latch : pit_count(d, t);
+    if (t->access == 1) { t->latched = 0; return (uint8_t)v; }
+    if (t->access == 2) { t->latched = 0; return (uint8_t)(v >> 8); }
+    if (!t->lo_next) {
+        t->lo_next = 1;
+        if (!t->latched) { t->latch = v; t->latched = 1; }   // the word read is one count, not two
+        return (uint8_t)v;
+    }
+    t->lo_next = 0;
+    t->latched = 0;
+    return (uint8_t)(v >> 8);
+}
+
+// Raise IRQ 0 for each period of counter 0 that has ended (several when a slice ran long).
+static void pit_update(struct dos16 *d) {
+    uint64_t now = pc16_now_ns(d);
+    while (pit0_due(d) <= now) {
+        d->pit[0].fired++;
+        pc16_irq(d, 0);
+    }
+}
+
+// --- the 8042 ---------------------------------------------------------------------
+
+static void kbq_push(struct dos16 *d, uint8_t b, int front) {
+    struct pc16_kbc *k = &d->kbc;
+    if (k->n == PC16_KBQ) return;                    // the keyboard's own buffer overran: dropped, as it did
+    if (front) { k->head = (k->head + PC16_KBQ - 1) % PC16_KBQ; k->q[k->head] = b; }
+    else k->q[(k->head + k->n) % PC16_KBQ] = b;
+    k->n++;
+}
+
+void pc16_key_bytes(struct dos16 *d, const uint8_t *b, unsigned n) {
+    for (unsigned i = 0; i < n; i++) kbq_push(d, b[i], 0);
+}
+
+// The next byte into the output buffer once the last was read, raising IRQ 1.
+static void kbc_update(struct dos16 *d) {
+    struct pc16_kbc *k = &d->kbc;
+    if (k->obf || !k->n) return;
+    k->out = k->q[k->head];
+    k->head = (k->head + 1) % PC16_KBQ;
+    k->n--;
+    k->obf = 1;
+    pc16_irq(d, 1);
+}
+
+uint8_t pc16_kbc_read(struct dos16 *d) {
+    d->kbc.obf = 0;
+    return d->kbc.out;                               // read again, the byte is still there
+}
+
+static void kbc_write60(struct dos16 *d, uint8_t v) {
+    struct pc16_kbc *k = &d->kbc;
+    if (k->cmd) { k->cmd = 0; return; }              // D1h's output port (A20 stays on), 60h's command byte
+    if (k->kbd_cmd) { k->kbd_cmd = 0; kbq_push(d, 0xFA, 1); return; }   // ED's LEDs, F3's rate: acknowledged
+    switch (v) {
+    case 0xED: case 0xF3: k->kbd_cmd = v; kbq_push(d, 0xFA, 1); return;
+    case 0xEE: kbq_push(d, 0xEE, 1); return;          // echo
+    case 0xF2: kbq_push(d, 0xFA, 0); kbq_push(d, 0xAB, 0); kbq_push(d, 0x83, 0); return;   // an MF2's ID
+    case 0xFF: kbq_push(d, 0xFA, 0); kbq_push(d, 0xAA, 0); return;   // reset: passed its self-test
+    default: kbq_push(d, 0xFA, 1); return;           // F4 enable, F5 disable, F6 defaults...
+    }
+}
+
+// --- the CMOS clock ---------------------------------------------------------------
+
+static uint8_t bcd(int v) { return (uint8_t)((v / 10) << 4 | (v % 10)); }
+
+uint8_t pc16_cmos(uint8_t reg) {
+    time_t t = time(0);
+    struct tm tm;
+    if (!localtime_r(&t, &tm)) memset(&tm, 0, sizeof tm);
+    switch (reg) {
+    case 0x00: return bcd(tm.tm_sec);
+    case 0x02: return bcd(tm.tm_min);
+    case 0x04: return bcd(tm.tm_hour);
+    case 0x06: return bcd(tm.tm_wday + 1);
+    case 0x07: return bcd(tm.tm_mday);
+    case 0x08: return bcd(tm.tm_mon + 1);
+    case 0x09: return bcd(tm.tm_year % 100);
+    case 0x32: return bcd(19 + tm.tm_year / 100);
+    case 0x0A: return 0x26;                       // 32.768 kHz, 1024 Hz; UIP clear
+    case 0x0B: return 0x02;                       // 24-hour, BCD, no interrupts
+    case 0x0D: return 0x80;                       // the battery is good
+    case 0x10: return 0x40;                       // one 1.44 MB floppy
+    case 0x14: return 0x0F;                       // a floppy, an FPU, VGA, keyboard
+    case 0x15: return 0x80;                       // base memory 0x0280 = 640 KB
+    case 0x16: return 0x02;
+    case 0x17: case 0x30: return 0x00;            // extended memory 0x3C00 = 15 MB
+    case 0x18: case 0x31: return 0x3C;
+    default: return 0;
+    }
+}
+
+// --- ports ------------------------------------------------------------------------
+
+static uint8_t in8(struct dos16 *d, uint16_t port) {
+    switch (port) {
+    case 0x20: case 0x21: case 0xA0: case 0xA1: return pic_in(d, port);
+    case 0x40: case 0x41: case 0x42: return pit_in(d, port - 0x40u);
+    case 0x60: return pc16_kbc_read(d);
+    case 0x64: return (uint8_t)(d->kbc.obf | 0x14);   // the system flag; the keyboard not inhibited
+    case 0x61: {
+        // Bit 4 toggles with each DRAM refresh (every 15 us; programs time short delays on it),
+        // bit 5 is counter 2's OUT.
+        uint64_t refresh = pc16_now_ns(d) / 15085;
+        return (uint8_t)((d->kbc.port61 & 0x0F) | (refresh & 1) << 4 | pit_out(d, &d->pit[2]) << 5);
+    }
+    case 0x71: return pc16_cmos(d->cmos_index & 0x7F);
+    case 0x3DA: case 0x3BA: {
+        // Input status 1: the retrace at 70 Hz from emulated time -- bit 3 for its ~1.1 ms of each
+        // 14.3 ms frame, bit 0 (display disabled) during it and each line's blanking.
+        uint64_t f = pc16_now_ns(d) % 14285714u;
+        int vr = f >= 14285714u - 1100000u;
+        return (uint8_t)(vr ? 0x09 : (f / 31778u) & 1);
+    }
+    default: return 0xFF;                            // no device: the bus floats high
+    }
+}
+
+static void out8(struct dos16 *d, uint16_t port, uint8_t v) {
+    switch (port) {
+    case 0x20: case 0x21: case 0xA0: case 0xA1: pic_out(d, port, v); return;
+    case 0x40: case 0x41: case 0x42: case 0x43: pit_out_port(d, port, v); return;
+    case 0x60: kbc_write60(d, v); return;
+    case 0x64:
+        if (v == 0xD1 || v == 0x60) d->kbc.cmd = v;
+        else if (v == 0xFE || (v & 0xF0) == 0xF0) {   // pulse the reset line
+            if (!(v & 1)) cpu16_set_fault(&d->cpu, FAULT_INT, "the program reset the machine");
+        }
+        return;
+    case 0x61: d->kbc.port61 = v; return;            // the speaker's gate and data bits: sound is stage 3's
+    case 0x70: d->cmos_index = v; return;
+    default: return;
+    }
+}
+
+int pc16_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *val) {
+    struct dos16 *d = c->user;
+    uint32_t v = 0;
+    for (unsigned i = 0; i < size; i++) {             // a word or dword is its bytes at port, port+1...
+        if (out) out8(d, (uint16_t)(port + i), (uint8_t)(*val >> (8 * i)));
+        else v |= (uint32_t)in8(d, (uint16_t)(port + i)) << (8 * i);
+    }
+    if (!out) *val = v;
+    return c->fault ? -1 : 0;
+}
+
+void pc16_init(struct dos16 *d) {
+    d->cycles = DOS16_CYCLES_DEFAULT;
+    d->pic.base = 0x08;
+    d->pic.imr = 0xB8;                               // what the AT's BIOS left: timer, keyboard, cascade, FDC open
+    d->pic.slave_imr = 0xFF;
+    for (unsigned ch = 0; ch < 3; ch++) {
+        d->pit[ch] = (struct pc16_pit){ .reload = 0x10000, .mode = 3, .access = 3 };
+    }
+    d->pit[1].reload = 18;                           // the refresh counter
+    d->pit[2].reload = 1331;                         // the BIOS's beep, 896 Hz
+    d->cpu.io = pc16_io;
+}
+
+uint64_t dos16_next_event_ms(const struct dos16 *d) {
+    uint64_t due = pit0_due(d), ms = due == UINT64_MAX ? UINT64_MAX : due / 1000000ull;
+    if (d->rep_len && d->rep_next_ms < ms) ms = d->rep_next_ms;   // a held key's next repeat
+    return ms;
+}
+
+// --- the run loop -----------------------------------------------------------------
+
+// The instruction count, from this millisecond's start, by which emulated time reaches `ns`;
+// d->cycles when that is past it.
+static uint32_t pos_at(const struct dos16 *d, uint64_t ns) {
+    uint64_t base = d->ms * 1000000ull;
+    if (ns <= base) return d->pos;
+    uint64_t p = ((ns - base) * d->cycles + 999999) / 1000000ull;
+    return p > d->cycles ? d->cycles : (uint32_t)p;
+}
+
+// The program's next instruction is HLT just after STI: the 8086 takes no interrupt between them
+// (STI's shadow), so the HLT runs first and the interrupt then wakes it rather than coming too early.
+static int sti_hlt(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    const uint8_t *p = cpu16_ptr(c, c->sreg[S_CS], (uint16_t)(c->ip - 1), 2, 0);
+    return p && p[0] == 0xFB && p[1] == 0xF4;
+}
+
+enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
+    struct cpu16 *c = &d->cpu;
+    uint32_t still = 0;
+    if (d->state != DOS16_RUNNING) return d->state;
+    kbd16_tick(d);
+    d->pos = 0;
+    while (d->pos < d->cycles) {
+        pit_update(d);
+        kbc_update(d);
+        int ready = pic_ack(d, 1) >= 0;
+        if (ready && (c->flags & F_IF) && !(sti_hlt(d) && !d->halted)) {
+            cpu16_irq_real(c, (uint8_t)pic_ack(d, 0));
+            d->halted = 0;
+            if (c->fault) break;
+        }
+        uint32_t next = pos_at(d, pit0_due(d));
+        if (next <= d->pos) next = d->pos + 1;
+        if (d->halted) {
+            if (!(c->flags & F_IF)) {
+                cpu16_set_fault(c, FAULT_INT, "HLT with interrupts off: the machine would stop for good");
+                break;
+            }
+            still += next - d->pos;
+            d->pos = next;
+            continue;
+        }
+        uint32_t n = next - d->pos;
+        if (ready && n > IRQ_WAIT_STEPS) n = IRQ_WAIT_STEPS;
+        uint64_t before = c->steps;
+        int r = cpu16_run_for(c, n);
+        d->pos += (uint32_t)(c->steps - before);
+        if (r < 0 || c->exited) break;
+        if (r == 1) d->halted = 1;
+        else if (c->steps == before) d->pos++;        // nothing ran, and nothing faulted: time still moves
+    }
+    if (c->fault) dos16_stopped(d);
+    else if (c->exited) d->state = DOS16_ENDED;
+    else d->ms++;
+    if (d->state != DOS16_RUNNING) dos16_release(d);
+    if (idle) *idle = still;
+    return d->state;
+}

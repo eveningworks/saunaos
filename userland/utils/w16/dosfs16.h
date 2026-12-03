@@ -1,0 +1,61 @@
+// dosfs16.h -- DOS's files on SaunaOS files (dosfs16.c): the drives, the
+// current folder, the handle table and INT 21h's file calls, for both
+// a Windows program (file16.c, kernel16.c) and a DOS one (dos16.c).
+#ifndef W16_DOSFS16_H
+#define W16_DOSFS16_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <time.h>
+#include "cpu16.h"
+
+#define DOS_PATH 128                  // OFSTRUCT's szPathName, and DOS's own bound on a path
+
+// DOS's error codes, what nErrCode and INT 21h's AX say.
+#define E_FILE   2
+#define E_PATH   3
+#define E_ACCESS 5
+#define E_HANDLE 6
+#define E_DRIVE  15
+
+// What the program it serves provides: the drives' folders on the host ("" for Z:, the root; NULL
+// for a letter that is no drive), a drive's volume label (0 when it has none), and the trace.
+const char *w16_drive_root(char d);
+int w16_drive_label_of(char d, char *out, size_t cap);
+extern FILE *g_w16_trace;
+
+// The full DOS path `dos` (relative to the current folder, or rooted) as a host path, matched without
+// case; the last component may be missing when `creating`. 0, or a DOS error; `full` (optional) gets
+// the full DOS path.
+int w16_dos_path(const char *dos, char *host, size_t cap, int creating, char *full, size_t full_cap);
+int w16_host_to_dos(const char *host, char *out, size_t cap);
+void w16_dos_start(const char *exe);              // the current folder: the program's own
+const char *w16_dos_cwd(void);                    // the current folder, a full DOS path
+int w16_dos_chdir(const char *dos);               // 0, or a DOS error
+const char *w16_dos_split(const char *spec, char *dir, size_t cap);   // a spec's folder; its last part
+int w16_dir_list(const char *dos, const char *pattern, unsigned attr, void (*add)(void *, const char *),
+                 void *ctx);                      // DlgDirList's entries of a folder
+
+// Handles. Open the DOS way -- mode 0 read, 1 write, 2 both; create truncates: a handle, or -(DOS error).
+int w16_open_dos(const char *dos, int mode, int create, char *full, size_t full_cap);
+// n bytes between handle h and the program's sel:off (real mode: seg:off), the DOS way: the count,
+// -1 for a bad handle or an I/O error, -2 with the CPU's fault set.
+long w16_file_rw(struct cpu16 *c, unsigned h, uint32_t far, unsigned n, int writing);
+int w16_file_open_at(const char *host, uint32_t pos); // a DOS handle reading host from pos, or -1
+long w16_file_read(unsigned h, void *buf, size_t n);
+long w16_file_write(unsigned h, const void *buf, size_t n);
+long w16_file_seek(unsigned h, long off, int origin);
+int w16_file_close(unsigned h);
+
+// INT 21h's file, folder, find and clock calls, with CF in the live FLAGS: 0, or -1 for a function
+// that is not one of them (or a fault set).
+int w16_dos_file(struct cpu16 *c);
+void w16_dos_set_dta(uint32_t far);               // seg:off (sel:off): where a find writes, until 1Ah moves it
+// INT 1Ah 00h/02h/04h from the host's clock (a Windows program's: its BIOS area is not a PC's); -1
+// for another function.
+int w16_bios_time(struct cpu16 *c);
+// The BIOS's ticks since midnight now, at the PIT's 1193180/65536 Hz, and the time they came from.
+uint32_t w16_bios_ticks_tm(struct tm *tm);
+
+#endif

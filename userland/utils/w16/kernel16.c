@@ -730,6 +730,6 @@ int w16_int(struct cpu16 *c, uint8_t n) {
         c->exited = 1;
         return 0;
     default:
-        return w16_dos_file(c->user, c);
+        return w16_dos_file(c);
     }
 }

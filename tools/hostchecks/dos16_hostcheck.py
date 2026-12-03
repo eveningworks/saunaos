@@ -66,9 +66,11 @@ import hostcheck  # noqa: E402
 ROOT = hostcheck.ROOT
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
-           "vga16.c", "vgafont16.c"]
-HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h"]
-SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", "tools/w16/dos/memtest.asm"]
+           "pc16.c", "kbd16.c", "dosfs16.c", "vga16.c", "vgafont16.c"]
+HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h"]
+SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
+           "tools/w16/dos/memtest.asm",
+           "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm"]
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
@@ -80,12 +82,38 @@ CONTROLS = [
     ("the ninth dot always blank", "vga16.c", "o[8] = in_cur || (ninth && (bits & 1)) ? ink : bg;",
      "o[8] = in_cur || (ninth && 0) ? ink : bg;", "pixels"),
     ("the relocation table unbounded", "mz.c", " || 4u * m->nrelocs > size - m->reloc_off", "", "fuzz"),
+    ("INT 9 sends no EOI", "kbd16.c", "        if (w) buf_put(d, w);\n        break;\n    }\n    pc16_eoi(d);",
+     "        if (w) buf_put(d, w);\n        break;\n    }", "keytest"),
+    ("the PIT runs at twice its rate", "pc16.c", "#define PIT_HZ 1193182ull", "#define PIT_HZ 2386364ull", "timertest"),
+    ("dup'd handles do not share a position", "dos16.c",
+     "    int h = new_handle(d, (uint8_t)sft);\n    if (h < 0) return fail(d, E_TOO_MANY);",
+     "    int fh = sft >= SFT_FILE ? w16_open_dos(\"TEST.TXT\", 1, 0, 0, 0) : -1;\n"
+     "    int h = fh >= 5 ? adopt(d, (unsigned)fh) : new_handle(d, (uint8_t)sft);\n"
+     "    if (h < 0) return fail(d, E_TOO_MANY);", "filetest"),
 ]
 
+# name: (end, the screen's rows, the cursor, extra arguments)
 EXPECT = {
-    "hello": ("ended 0", ["Hello from DOS on SaunaOS!", "This is DOS 5.00!"], (2, 0)),
+    "hello": ("ended 0", ["Hello from DOS on SaunaOS!", "This is DOS 6.22!"], (2, 0)),
     "helloexe": ("ended 7", ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"], (3, 0)),
     "memtest": ("ended 0", ["MEM OK"], (0, 6)),
+    "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
+    "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
+    "keys": ("ended 0", ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00",
+                         "Bye."], (6, 0)),
+    "filetest": ("ended 0", ["FILES OK"], (1, 0)),
+}
+ARGS = {
+    "helloexe": ["one two"],
+    # "hi!" (Shift and 1: four codes), Enter, F1: 12 scan codes; the wait after is 18 ticks, idle
+    "keytest": ["--keys", "hi!\\r{f1}"],
+    "keys": ["--keys", "ada\\rx{f1}\\e"],
+}
+# name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
+# up to the program's own few thousand instructions
+TIMING = {
+    "keytest": (1100, 1300, 95),
+    "timertest": (500, 505, 95),
 }
 
 
@@ -96,7 +124,10 @@ def build(tmp, control=None):
         srcs.append(hostcheck.stage(tmp, f"{W16}/{f}", edits=edits, apply=bool(edits), tool="dos16_hostcheck"))
     for h in HEADERS:
         hostcheck.stage(tmp, f"{W16}/{h}")
-    flags = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+    hostcheck.stage(tmp, "kernel/include/abi/input_keys.h")
+    # DOS's names and folders are cut to DOS's sizes on purpose (dosfs16.c), which -O1 warns of.
+    flags = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", "-fsanitize=address,undefined",
+             "-fno-sanitize-recover=all"]
     return hostcheck.compile(tmp, "dos16_check", srcs, flags=flags, includes=[tmp], tool="dos16_hostcheck")
 
 
@@ -105,12 +136,14 @@ def assemble(tmp):
     for s in SAMPLES:
         name = os.path.splitext(os.path.basename(s))[0]
         exe = name in ("helloexe",)
-        path = os.path.join(tmp, name + (".exe" if exe else ".com"))
+        folder = os.path.join(tmp, name)               # each its own C:, so filetest's file is its own
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name + (".exe" if exe else ".com"))
         subprocess.run(["nasm", "-f", "bin", os.path.join(ROOT, s), "-o", path], check=True)
         out[name] = path
     stop = os.path.join(tmp, "stop.com")
     with open(stop, "wb") as fh:
-        fh.write(bytes([0xB4, 0x01, 0xCD, 0x21]))      # mov ah,1; int 21h: keyboard input, not here yet
+        fh.write(bytes([0xB4, 0x26, 0xCD, 0x21]))      # mov ah,26h; int 21h: create a PSP, not here
     out["stop"] = stop
     div = os.path.join(tmp, "div.com")
     with open(div, "wb") as fh:
@@ -211,22 +244,28 @@ def check(exe, files, tmp):
             print(f"  ok  {name}: the header reads as Python reads it")
 
     for name, (end, rows, cursor) in EXPECT.items():
-        args = [exe, "run", files[name]] + (["one two"] if name == "helloexe" else [])
+        args = [exe, "run", files[name]] + ARGS.get(name, [])
         out = subprocess.run(args, capture_output=True, text=True, errors="replace")
         want = [end, f"cursor {cursor[0]} {cursor[1]}"] + [f"row {i} {t}" for i, t in enumerate(rows)]
-        got = out.stdout.splitlines()
+        got = [ln for ln in out.stdout.splitlines() if not ln.startswith("ms ")]
+        timing = re.search(r"^ms (\d+) idle (\d+)%$", out.stdout, re.M)
         if out.returncode or got != want:
             fail(name, f"{name}: ran as\n  " + "\n  ".join(got + out.stderr.splitlines()[-5:]) +
                  "\nnot\n  " + "\n  ".join(want))
+        elif name in TIMING and not (timing and TIMING[name][0] <= int(timing.group(1)) <= TIMING[name][1]
+                                     and int(timing.group(2)) >= TIMING[name][2]):
+            fail(name, f"{name}: took {timing.group(0) if timing else '?'}, not {TIMING[name][0]}-"
+                       f"{TIMING[name][1]} ms with {TIMING[name][2]}% idle")
         else:
-            print(f"  ok  {name}: {end}, the screen reads {rows[-1]!r}")
+            print(f"  ok  {name}: {end}, the screen reads {rows[-1]!r}" +
+                  (f", {timing.group(1)} ms {timing.group(2)}% idle" if name in TIMING else ""))
 
     out = subprocess.run([exe, "run", files["stop"]], capture_output=True, text=True, errors="replace").stdout
-    if not re.search(r"^stopped unhandled interrupt at [0-9A-F]{4}:0102: INT 21h function 01h is not implemented$",
+    if not re.search(r"^stopped unhandled interrupt at [0-9A-F]{4}:0102: INT 21h function 26h is not implemented$",
                      out, re.M):
         fail("stop", f"stop: a missing function did not stop the program by name:\n{out}")
     else:
-        print("  ok  stop: INT 21h 01h stops the program, named, at its CS:IP")
+        print("  ok  stop: INT 21h 26h stops the program, named, at its CS:IP")
     out = subprocess.run([exe, "run", files["div"]], capture_output=True, text=True, errors="replace").stdout
     if not re.search(r"^stopped unhandled interrupt at [0-9A-F]{4}:0105: divide error, and the program did not hook INT 0$",
                      out, re.M):

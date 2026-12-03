@@ -57,6 +57,7 @@ const char *cpu16_fault_name(int kind) {
     case FAULT_HLT:   return "privileged instruction";
     case FAULT_API:   return "Windows call failed";
     case FAULT_LIMIT: return "step budget exhausted";
+    case FAULT_HALT:  return "halted";
     default:          return "no fault";
     }
 }
@@ -1588,7 +1589,7 @@ static void step(struct cpu16 *c) {
         return;
     }
     case 0xEB: { int8_t d = (int8_t)fetch8(c); jump_near(c, &in, c->ip + (uint32_t)(int32_t)d); return; }
-    case 0xF4: cpu16_set_fault(c, FAULT_HLT, "hlt"); return;
+    case 0xF4: cpu16_set_fault(c, c->real ? FAULT_HALT : FAULT_HLT, "hlt"); return;
     case 0xF5: c->flags ^= F_CF; return;
     case 0xF6: case 0xF7:
         decode_modrm(c, &in, &m);
@@ -1677,13 +1678,16 @@ int cpu16_run_for(struct cpu16 *c, uint64_t n) {
             interrupt_real(c, 0);
             if (!c->fault) continue;
         }
-        if (c->fault != FAULT_LIMIT) return -1;
+        if (c->fault != FAULT_LIMIT && c->fault != FAULT_HALT) return -1;
+        int halted = c->fault == FAULT_HALT;
         c->fault = FAULT_NONE;
         c->fault_why[0] = 0;
-        return 0;
+        return halted;
     }
     return 0;
 }
+
+void cpu16_irq_real(struct cpu16 *c, uint8_t n) { interrupt_real(c, n); }
 
 int cpu16_call_far(struct cpu16 *c, uint16_t sel, uint16_t off) {
     if (c->real) { cpu16_set_fault(c, FAULT_API, "a host call into real-mode code"); return -1; }

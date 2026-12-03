@@ -52,6 +52,7 @@
 #include <stdint.h>
 
 #include "cpu16.h"
+#include "dosfs16.h"
 #include "lin16.h"
 #include "ne.h"
 #include "w16_names.h"
@@ -1214,41 +1215,21 @@ uint16_t w16_res_load(struct w16 *w, unsigned index);
 int w16_res_find(struct w16 *w, uint16_t type, const char *type_name, uint16_t id,
                  const char *name, struct ne_resource *out);
 
-// --- file16.c -----------------------------------------------------------------
+// --- file16.c (and dosfs16.h: DOS's paths, handles and INT 21h) ----------------
 
-// A DOS path (C: the Win16 folder, Z: the SaunaOS tree, else relative to
-// the current folder) as a host path, matched without case; the last
-// component may be missing when `creating`. 0, or a DOS error code;
-// `full` (optional) gets the full DOS path.
 extern int g_w16_help_fd;                         // w16.c: the pipe to hlpbroker, -1 none
 extern int g_w16_help_back;                       // w16.c: hlpbroker's answers (non-blocking), -1 none
-int w16_dos_path(const char *dos, char *host, size_t cap, int creating, char *full, size_t full_cap);
-int w16_host_to_dos(const char *host, char *out, size_t cap);
-void w16_dos_start(const char *exe);              // the current folder: the program's own
-const char *w16_dos_cwd(void);                    // the current folder, a full DOS path
-int w16_dos_chdir(const char *dos);               // 0, or a DOS error
-const char *w16_dos_split(const char *spec, char *dir, size_t cap);   // a spec's folder; its last part
-int w16_dir_list(const char *dos, const char *pattern, unsigned attr, void (*add)(void *, const char *),
-                 void *ctx);                      // DlgDirList's entries of a folder
 int w16_listbox_dir(struct w16 *w, struct w16_wnd *x, unsigned attr, const char *spec);
 extern const struct w16_api g_commdlg_api[];
 extern const unsigned g_commdlg_api_n;
-int w16_dos_file(struct w16 *w, struct cpu16 *c);  // INT 21h's file calls; -1 not one
 // dosapp16.c: run a DOS program (mz.h's mz_is_dos()) in a window of its own; its exit code, or 1.
 int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char *tail);
-int w16_file_open_at(const char *host, uint32_t pos); // a DOS handle reading host from pos, or -1
 struct w16_lheap *w16_seg_heap(struct w16 *w, uint16_t sel, int create);   // a global block's heap, or 0
-int w16_bios_time(struct cpu16 *c);                 // INT 1Ah 00h/02h/04h; -1 another function
 void w16_bios_refresh(struct w16 *w);               // 0040:006C, the BIOS tick count, made current
 // OpenFile's work: the handle, HFILE_ERROR (the OFSTRUCT saying why), or -1 with the fault set.
 void w16_prog_dir(struct w16 *w, char *out, size_t cap);
 const struct ne_module *w16_display_ne(struct w16 *w);   // VGA.DRV's resources: OEMBIN, OBM_ bitmaps
 int w16_open_file(struct w16 *w, uint32_t name, uint32_t ofs, uint16_t style);
-// A DOS handle in host memory, for LZEXPAND: a count, the new position, or -1; 0 or -1 for a close.
-long w16_file_read(unsigned h, void *buf, size_t n);
-long w16_file_write(unsigned h, const void *buf, size_t n);
-long w16_file_seek(unsigned h, long off, int origin);
-int w16_file_close(unsigned h);
 // lz16.c: LZEXPAND.DLL, COMPRESS.EXE's files read as if they were not compressed.
 extern const struct w16_api g_lz_api[];
 extern const unsigned g_lz_api_n;

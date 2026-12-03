@@ -9,6 +9,7 @@
 // Sound Blaster at 220h falls back to Windows' own sound. The first touch
 // of each such port is named in the trace (--trace).
 #include "w16_internal.h"
+#include "dos16.h"
 
 #include <stdio.h>
 #include <time.h>
@@ -18,36 +19,6 @@ static uint8_t g_pit_mode[3];          // the control word last written for each
 static uint8_t g_pit_latched[3], g_pit_lo_next[3];
 static uint16_t g_pit_latch[3];
 static uint8_t g_seen[65536 / 8];      // the unemulated ports already named in the trace
-
-static uint8_t bcd(int v) { return (uint8_t)((v / 10) << 4 | (v % 10)); }
-
-// The MC146818's registers: the time in BCD (status B: 24-hour, BCD), no update in progress, a
-// valid battery; and the AT's configuration bytes -- 640 KB base memory, 15 MB above it, as an 16 MB
-// machine said (a program reads them to size itself, never to use them).
-static uint8_t cmos(uint8_t reg) {
-    time_t t = time(0);
-    struct tm tm = *localtime(&t);
-    switch (reg) {
-    case 0x00: return bcd(tm.tm_sec);
-    case 0x02: return bcd(tm.tm_min);
-    case 0x04: return bcd(tm.tm_hour);
-    case 0x06: return bcd(tm.tm_wday + 1);
-    case 0x07: return bcd(tm.tm_mday);
-    case 0x08: return bcd(tm.tm_mon + 1);
-    case 0x09: return bcd(tm.tm_year % 100);
-    case 0x32: return bcd(19 + tm.tm_year / 100);
-    case 0x0A: return 0x26;                       // 32.768 kHz, 1024 Hz; UIP clear
-    case 0x0B: return 0x02;                       // 24-hour, BCD, no interrupts
-    case 0x0D: return 0x80;                       // the battery is good
-    case 0x10: return 0x40;                       // one 1.44 MB floppy
-    case 0x14: return 0x0F;                       // a floppy, an FPU, VGA, keyboard
-    case 0x15: return 0x80;                       // base memory 0x0280 = 640 KB
-    case 0x16: return 0x02;
-    case 0x17: case 0x30: return 0x00;            // extended memory 0x3C00 = 15 MB
-    case 0x18: case 0x31: return 0x3C;
-    default: return 0;
-    }
-}
 
 // The PIT's counters run at 1.193182 MHz from 65536 (mode 2 or 3, as the BIOS left counter 0),
 // read through a latch or straight, low byte then high.
@@ -72,7 +43,7 @@ static uint8_t pit_read(unsigned ch) {
 
 static uint8_t in8(uint16_t port) {
     switch (port) {
-    case 0x71: return cmos(g_cmos_index & 0x7F);
+    case 0x71: return pc16_cmos(g_cmos_index & 0x7F);   // the AT's clock, as a DOS program's (pc16.c)
     case 0x40: case 0x41: case 0x42: return pit_read(port - 0x40u);
     case 0x61: return 0x20;                       // the refresh toggle's bit; speaker off
     case 0x3BA: case 0x3DA: {                     // VGA input status 1: retrace about 1 time in 16

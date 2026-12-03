@@ -26,6 +26,21 @@
 #define DOS16_COLS 80
 #define DOS16_ROWS 25
 
+// DOS's own data below the first MCB (0050:0000 up): what INT 21h hands out pointers to.
+#define DOS16_DATA_SEG   0x0050u
+enum {
+    DOS16_DBCS_OFF = 0x0000,    // the DBCS lead-byte table: empty (a 0000h end mark)
+    DOS16_UPPER_OFF = 0x0010,   // 65h 02h/04h: the uppercase table, a count word then 128 bytes for 80h-FFh
+    DOS16_TERM_OFF = 0x00A0,    // 65h 05h: the filename terminators
+    DOS16_COLLATE_OFF = 0x00C0, // 65h 06h: the collating sequence, a count word then 256 bytes
+    DOS16_INDOS_OFF = 0x01C4,   // 34h: the InDOS flag
+    DOS16_CASEMAP_OFF = 0x01C6, // the country information's case map: a far routine
+    DOS16_LOL_OFF = 0x0200,     // 52h: the list of lists (its first MCB's segment at -2)
+    DOS16_SFT_OFF = 0x0280,     // its first system file table: the header, no entries kept
+    DOS16_CON_OFF = 0x0290,     // the CON and CLOCK$ device headers the NUL header chains to
+    DOS16_CLOCK_OFF = 0x02A2,
+};
+
 // The BOP numbers (cpu16.h's cpu16_bop_fn) the BIOS segment's stubs use.
 enum {
     DOS16_BOP_INT = 0x01,    // C4 C4 01 nn CF: interrupt nn's default handler, then IRET
@@ -35,14 +50,73 @@ enum {
 // A DOS run's end, for the window and the host check.
 enum dos16_state { DOS16_RUNNING, DOS16_ENDED, DOS16_STOPPED };
 
+// The speed: instructions per emulated millisecond (DOSBox's "cycles"; 3000 is its real-mode
+// default, about a 286 at 12 MHz).
+#define DOS16_CYCLES_DEFAULT 3000u
+
+// The 8259 interrupt controller (pc16.c): the master's IRQ 0-7. The slave's ports keep a mask
+// and raise nothing.
+struct pc16_pic {
+    uint8_t irr, isr, imr, base;
+    uint8_t icw_step, icw4, read_isr, slave_imr;
+};
+
+// One of the 8254's counters (pc16.c), counting at 1.193182 MHz from when its count was written.
+struct pc16_pit {
+    uint32_t reload;            // 1-65536 (a written 0 is 65536)
+    uint8_t mode, access;       // the control word's mode (0-5) and access (1 low, 2 high, 3 both)
+    uint8_t lo_next, wlo_next;  // reading, writing: the low byte of a word comes next
+    uint8_t latched;
+    uint8_t wlo;                // a word's low byte, written
+    uint16_t latch;
+    uint64_t start_ns;          // when counting began, in emulated time
+    uint64_t fired;             // counter 0: the periods whose IRQ 0 has been raised
+};
+
+// The 8042 keyboard controller (pc16.c): the bytes the keyboard sent, port 60h's output buffer.
+#define PC16_KBQ 64
+struct pc16_kbc {
+    uint8_t q[PC16_KBQ];
+    unsigned head, n;
+    uint8_t out, obf;           // port 60h's byte, and whether it is unread (64h bit 0)
+    uint8_t cmd;                // a controller command (64h) waiting for its byte at 60h
+    uint8_t kbd_cmd;            // a keyboard command (60h) waiting for its argument
+    uint8_t port61;
+};
+
 struct dos16 {
     struct cpu16 cpu;
     uint8_t *mem;               // linear 0: the arena's first byte (lin16.c)
     uint16_t psp;               // the running program's PSP segment
-    uint8_t break_check;        // INT 21h 33h's Ctrl-Break flag (kept; nothing raises Ctrl-Break yet)
+    uint8_t break_check;        // INT 21h 33h's Ctrl-Break flag
     enum dos16_state state;
     int exit_code;              // INT 21h 4Ch's AL; 0 for INT 20h and 21h/00h
     char stop[160];             // DOS16_STOPPED: why, with CS:IP
+
+    // Emulated time (pc16.c): `cycles` instructions are one millisecond. `pos` counts this
+    // millisecond's instructions so far.
+    uint32_t cycles;
+    uint64_t ms;
+    uint32_t pos;
+    uint8_t halted;             // HLT, or a service waiting: idle until an interrupt
+    struct pc16_pic pic;
+    struct pc16_pit pit[3];
+    struct pc16_kbc kbc;
+    uint8_t cmos_index;
+
+    // The keyboard as the BIOS keeps it (kbd16.c), beyond the BDA: the key held down for typematic.
+    uint8_t rep_code[3], rep_len;       // its make bytes (an E0 prefix included)
+    uint64_t rep_next_ms;
+    uint16_t rep_delay_ms, rep_period_ms;   // INT 16h 0305h's; the AT's power-on 500 ms and 10.9 a second
+
+    // DOS's console (dos16.c): an extended key's scan code still to hand out (01h/07h/08h give 00h
+    // first), the line being typed for 0Ah or a read of handle 0, and that read's leftover bytes.
+    int con_scan;
+    uint8_t line[256];
+    unsigned line_len, line_active;
+    uint8_t conin[258];
+    unsigned conin_pos, conin_len;
+    uint8_t sft_refs[256];      // the JFT entries naming each file (dos16.c)
 };
 
 // A snapshot of the screen as the program left it after a slice: what the
@@ -62,8 +136,29 @@ int dos16_init(struct dos16 *d);
 // it. 0, or -1 with d->stop saying why.
 int dos16_load(struct dos16 *d, const uint8_t *img, uint32_t size, const struct mz_image *m,
                const char *dos_path, const char *tail);
-// Run at most `n` instructions; the state says whether the program is still running.
-enum dos16_state dos16_run(struct dos16 *d, uint64_t n);
+// pc16.c: one emulated millisecond -- d->cycles instructions, the PIT's and the keyboard's interrupts
+// delivered between them. *idle (may be NULL) is how many of them the machine spent halted.
+enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle);
+// A key by position (abi/input_keys.h's evdev number), down or up: its set-1 scan codes into the
+// keyboard controller, as the keyboard would send them. Called between milliseconds.
+void dos16_key(struct dos16 *d, int code, int down);
+// A key still held: the typematic repeat for this millisecond, if one is due (kbd16.c).
+void kbd16_tick(struct dos16 *d);
+// The emulated millisecond of the next timer interrupt: how long a halted machine may sleep.
+uint64_t dos16_next_event_ms(const struct dos16 *d);
+// Emulated time now, in nanoseconds.
+uint64_t pc16_now_ns(const struct dos16 *d);
+void pc16_init(struct dos16 *d);
+// The PIC's line `irq` raised (edge-triggered); a non-specific EOI.
+void pc16_irq(struct dos16 *d, int irq);
+void pc16_eoi(struct dos16 *d);
+int pc16_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *val);
+// Port 60h read as a program reads it: the byte, the output buffer then empty.
+uint8_t pc16_kbc_read(struct dos16 *d);
+// Bytes from the keyboard, queued for port 60h one at a time.
+void pc16_key_bytes(struct dos16 *d, const uint8_t *b, unsigned n);
+// The CMOS clock's register `reg`, an AT's, from the host's time (also io16.c's).
+uint8_t pc16_cmos(uint8_t reg);
 void dos16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 // The cell text of row `r` as CP437 bytes, trailing blanks dropped -- the host check's view.
 void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap);
@@ -74,10 +169,29 @@ int bios16_int(struct dos16 *d, uint8_t n);      // a default vector's service; 
 void bios16_tty(struct dos16 *d, uint8_t ch);    // INT 10h 0Eh: the character at the cursor, then advance
 // The service's result in the FLAGS the stub's IRET restores, as well as in the live ones.
 void bios16_ret_flag(struct dos16 *d, uint16_t flag, int on);
+// A service that must wait (a key, for INT 16h 00h): the BOP is run again once an interrupt has come,
+// with IF set meanwhile as the BIOS's STI; HLT would. Answers 0, for the BOP to return.
+int bios16_wait(struct dos16 *d);
+int bios16_not_implemented(struct dos16 *d, uint8_t n);
+
+// kbd16.c: the BIOS's keyboard -- INT 9 turning scan codes into the BDA's buffer, and INT 16h.
+void kbd16_init(struct dos16 *d);
+int kbd16_int09(struct dos16 *d);
+int kbd16_int16(struct dos16 *d);
+// The next key in the BDA's buffer (scan code << 8 | character), or -1 when it is empty;
+// `take` removes it.
+int kbd16_peek(struct dos16 *d, int take);
+// The next key as INT 16h 00h hands it out (the enhanced-only ones dropped, a grey key's E0h as 00h),
+// taken; -1 when none is left.
+int kbd16_take_plain(struct dos16 *d);
+// The program's files closed, as DOS closed them when it ended: every JFT entry dropped.
+void dos16_release(struct dos16 *d);
 
 // dos16.c: INT 20h and INT 21h.
 int dos16_int21(struct dos16 *d);
 void dos16_exit(struct dos16 *d, int code);
+// A fault turned into the run's end: d->stop names it at the program's own INT.
+void dos16_stopped(struct dos16 *d);
 
 // vga16.c: the screen as 720x400 pixels -- 9x16 cells, CP437 from the VGA's
 // font (vgafont16.c), the 16 colours, and the blinking attributes and cursor

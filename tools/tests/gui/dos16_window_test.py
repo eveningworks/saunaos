@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A DOS program in w16's window (docs/design/dos-design.md, stage 0), checked by pixel.
+"""A DOS program in w16's window (docs/design/dos-design.md, stages 0 and 1), checked by pixel.
 
 The programs are the project's own NASM samples (userland/utils/w16/samples/dos/,
 assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
@@ -19,13 +19,20 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
 4. **Run again and Close**: Run again runs the program afresh -- w16 logs its
    second end, `(run 2)` -- and it ends with the same screen; Close shuts the
    window and w16 with it.
+5. **Keys reach the program**: keys.com is typed into through QEMU's own
+   keyboard -- `ada`, Enter, `x`, F1, Esc -- so each key takes the whole path:
+   the i8042, the kernel, the compositor's keys by position, w16's queue, the
+   machine's 8042 and INT 9, and INT 21h 0Ah's line or INT 16h. The screen
+   must equal the font's rendering of the echoed name, each key's scan code
+   and character, and "Bye.", dot for dot, and the program must END (Esc
+   reached it), not merely show text.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
 """
 
 RUNNER = {"name": "dos16_window",
-          "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close"}
+          "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing"}
 
 import argparse
 import os
@@ -110,6 +117,28 @@ def run_one(dbg, qmp, res, tmp, prog, args, rows, cursor):
     return win, title
 
 
+def typing(dbg, qmp, res, tmp):
+    prog, title = "keys.com", "KEYS.COM - DOS"
+    dbg.as_user(f"printf 'scale=1\\n' > {CONF.format(prog)}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window", win is not None, "no window")
+    if not win:
+        return
+    c = win["content"]
+    dbg.settle()
+    for k in ("a", "d", "a", "ret", "x", "f1", "esc"):   # the BIOS's buffer holds them until the program asks
+        qmp.send_key(k)
+    ended = poll(lambda: "close" in dbg.widgets(title), 10)
+    res.check("keys.com ends once Esc reaches it through the window (Run again and Close appear)", ended,
+              f"widgets {sorted(dbg.widgets(title))}")
+    dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+    dbg.settle()
+    rows = ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00", "Bye."]
+    n, first = differs(screen_of(dbg, qmp, win, tmp, "keys"), expected(rows, (6, 0)))
+    res.check("the typed name, each key's scan code and character, and the end, dot for dot", n == 0,
+              f"{n} pixels differ, first {first}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -126,7 +155,7 @@ def main():
     dbg.as_user("mkdir -p /home/user/.config/win16")
     try:
         run_one(dbg, qmp, res, args.tmp, "hello.com", "",
-                ["Hello from DOS on SaunaOS!", "This is DOS 5.00!"], (2, 0))
+                ["Hello from DOS on SaunaOS!", "This is DOS 6.22!"], (2, 0))
         got = run_one(dbg, qmp, res, args.tmp, "helloexe.exe", "one two",
                       ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"], (3, 0))
         if got:
@@ -147,7 +176,8 @@ def main():
             x, y = dbg.widget_center("close", title)
             qmp.click_at(x, y)
             res.check("Close shuts the window", poll(lambda: dbg.window(title) is None, 10), "still open")
-        for p in ("hello.com", "helloexe.exe"):
+        typing(dbg, qmp, res, args.tmp)
+        for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")
     finally:
