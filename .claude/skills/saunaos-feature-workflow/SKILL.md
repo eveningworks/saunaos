@@ -89,11 +89,15 @@ reader pays for them):
 6. **Ship.** **Review first** (`/code-review` on the uncommitted change,
    standing instruction 2026-11-24): check each finding against the code,
    fix the real ones ONCE, and do not review the fixes again.
-   Gate with `tools/runners/preflight.sh` (and `gui_regress.py --logs`
-   after anything userland or drawn), commit with plain `git`, push
+   **Commit locally FIRST, then gate** (2026-12-03): commit with plain
+   `git`, run `tools/runners/preflight.sh` (and `gui_regress.py --logs`
+   after anything userland or drawn) on the commit -- a red gate is
+   fixed with `git commit --amend`, nothing is pushed yet -- then push
    verified work to `main` without asking (tags, releases, force-pushes
    and history rewrites are confirmed first), and `update_server.py
-   --publish` so System Update offers it. In the hand-over: every file
+   --publish` so System Update offers it. The build then carries the
+   commit's id; a preflight that passed BEFORE the commit is published
+   with `--publish --restamp`, never by running preflight again. In the hand-over: every file
    added/edited, a **"try it yourself"** guide (flags, what to type, what
    to expect, or "nothing to see"), external hosts contacted, and the
    stack drawn if a layer boundary moved. Reusable tooling goes in

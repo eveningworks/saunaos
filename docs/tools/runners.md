@@ -62,6 +62,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   that one needs a disk copy and a longer boot cycle, run it yourself
   after `kernel/fs/` changes), so
   "am I safe to deliver?" is one call instead of three run by hand.
+  Run it on the COMMIT, before pushing: the build then carries the
+  commit's id, which `update_server.py --publish` wants. `ktest_run.py`
+  runs once more only when every failure is a flake `test-flakes.md`
+  registers for a retry (`flake_retry.py`), and the run then ends with
+  `FLAKE RETRIED` (its history record's summary says so too).
   `--skip-clean` skips the initial `make clean`. Every run is recorded
   in the local test history (`test_history.py`) with its whole output
   and the step that failed, and every tool it runs names it as parent.
@@ -195,6 +200,15 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   be mid-command; seven tools "failed" that way in one run here, none of
   them at fault. An flock rather than a pidfile check, so a run killed
   with -9 leaves nothing to clean up.
+- **`flake_retry.py`** -- whether a failed gate step may run once more:
+  only when every failure the step's run recorded in `test_history.py`
+  (under preflight's run id, `--parent`) is a check an open entry in
+  `docs/roadmap/test-flakes.md` registers with a
+  `` `retry: <tool>: <check name>` `` marker. A nameless failure (a
+  panic, a lost guest) or any unregistered one is refused, so a new
+  regression never hides behind a retry -- Bazel's
+  `--flaky_test_attempts`, opted into per flake. `--list` prints the
+  registered ones; `--selftest` runs in preflight.
 - **`flake_hunt.py`** -- one GUI tool run N times, reporting which
   CHECKS failed and how often (`python3 tools/runners/flake_hunt.py menubar -n 6
   --keep /tmp/flake`). The sibling of `damage_hunt.py`: that one varies

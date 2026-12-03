@@ -173,6 +173,11 @@ or say which result predates it.
   uncommitted work builds `<parent>-dirty` and its notes miss the change
   being shipped. `--publish` refuses that build (and one whose id is not
   HEAD) and says this order; `--force` is the override, not the habit.
+  **When preflight already passed on the same tree before the commit,
+  `--publish --restamp`** rebuilds from clean with the commit's id and
+  publishes -- it refuses unless the tree and the build configuration
+  match what preflight stamped. A red gate on an unpushed commit is
+  fixed with `git commit --amend`.
 - **Publish:** `git push origin main` (`--tags` if a tag was cut) and
   `gh release create`/`gh release upload` both work directly from the
   session -- confirmed by actually doing both (ordinary pushes, and

@@ -7,8 +7,8 @@
 # section) -- but that's three separate commands run by hand, and it's
 # easy to deliver after only re-running one of them, or after a stray
 # uncommitted file got left out. This wraps all of it into a single
-# pass/fail so there's one command to run right before committing, not
-# three to remember.
+# pass/fail so there's one command to run on the commit before pushing
+# it, not three to remember (CLAUDE.md: commit locally, then gate).
 #
 # What it checks, in order (stops at the first failure):
 #   1. make clean && make all -- full rebuild from scratch, no stale .o
@@ -32,6 +32,8 @@
 #   3b. tools/tests/gate/ktest_run.py -- runs the in-kernel test suite and fails
 #       the whole preflight if any test failed. "Does it boot" and
 #       "does it work" are different questions; this asks the second.
+#       It runs ONCE more only when every failure is a flake
+#       docs/roadmap/test-flakes.md registers for a retry, and says so.
 #   3c. tools/tests/gate/usertest_run.py, in two shards -- the same question one ring out. The
 #       KTESTs run INSIDE the kernel and so cannot tell whether a
 #       /tests binary still links, loads and passes its own checks;
@@ -90,6 +92,7 @@ export SAUNAOS_TEST_LOCK_HELD=$$
 pf_args="$*"
 pf_start=$(date +%s)
 pf_reason=""
+pf_summary=""
 pf_id="$(date +%Y%m%d-%H%M%S)-preflight-$$"
 export SAUNAOS_TEST_HISTORY_PARENT="$pf_id"
 pf_log="$(mktemp "${TMPDIR:-/tmp}/preflight.$$.XXXXXX")"
@@ -111,7 +114,7 @@ pf_exit() {
   wait "$pf_tee" 2>/dev/null
   SAUNAOS_TEST_HISTORY_PARENT="" python3 tools/lib/test_history.py record --id "$pf_id" \
     --tool preflight --rc "$rc" --duration "$(( $(date +%s) - pf_start ))" \
-    --argv="$pf_args" --log "$pf_log" ${pf_reason:+--failure "$pf_reason"}
+    --argv="$pf_args" --log "$pf_log" ${pf_reason:+--failure "$pf_reason"} ${pf_summary:+--summary "$pf_summary"}
   rm -f "$pf_log"
 }
 trap pf_exit EXIT
@@ -175,23 +178,12 @@ if { [ "$local_name" != "$conv_name" ] || [ "$local_email" != "$conv_email" ]; }
   echo "preflight: not this project's convention ($conv_name <$conv_email>)." >&2
 fi
 
-# Glob every instance's pidfile, not a hard-coded 0-3 list: vm.py
-# --instance goes to 15 and gui_regress uses up to 16 (DEFAULT_JOBS),
-# so a guest on any of those holds disk.img's write lock and must be
-# caught here -- the whole point of the check. `.vm.pid` is slot 0;
-# `.vm.N.pid` are the rest. nullglob via the `[ -f ]` guard: an unmatched
-# glob stays literal and is skipped.
-vm_pid_file=""
-for f in .vm.pid .vm.*.pid; do
-  [ -f "$f" ] || continue
-  if kill -0 "$(cat "$f" 2>/dev/null)" 2>/dev/null; then vm_pid_file="$f"; break; fi
-done
-if [ -n "$vm_pid_file" ]; then
-  echo "preflight: a vm.py guest is still running (pid $(cat "$vm_pid_file"), $vm_pid_file)." >&2
-  echo "preflight: it holds a write lock on disk.img, which \`make iso\`" >&2
-  echo "preflight: re-seeds -- the gate would fail several minutes from now" >&2
-  echo "preflight: in boot_smoke_test, looking like a boot failure." >&2
-  echo "preflight: run \`python3 tools/lib/vm.py stop\` first." >&2
+# A guest holding disk.img -- any vm.py slot, or a `make run` QEMU no
+# pidfile records -- makes `make iso`'s re-seed fail, and the gate would
+# fail several minutes from now in boot_smoke_test, looking like a boot
+# failure (tools/lib/disk_guest.py).
+if ! python3 tools/lib/disk_guest.py >&2; then
+  echo "preflight: it holds a write lock on disk.img, which \`make iso\` re-seeds." >&2
   exit 1
 fi
 
@@ -226,6 +218,7 @@ python3 tools/runners/checks.py || fail "static checks (the FAILED block above n
 
 step "test_history.py --selftest (the local run history records, reads and prunes)"
 python3 tools/lib/test_history.py --selftest || fail "test history selftest"
+python3 tools/runners/flake_retry.py --selftest || fail "flake_retry selftest"
 
 # The baked font's header is GENERATED, and regenerating it needs a font
 # most checkouts do not have installed -- so a hand-edit there survives
@@ -283,7 +276,17 @@ pid_smoke="" pid_user0="" pid_user1=""
 [ -z "$failed" ] || fail "$failed"
 
 step "ktest (in-kernel test suite), alone"
-python3 tools/tests/gate/ktest_run.py || fail "kernel test suite"
+# ONE MORE RUN, ONLY FOR A REGISTERED FLAKE: every failure must carry a
+# `retry: ktest_run: ...` marker in docs/roadmap/test-flakes.md
+# (tools/runners/flake_retry.py); anything else -- a new failure, a
+# panic, a lost guest -- fails here as before.
+flaky=""
+if ! python3 tools/tests/gate/ktest_run.py; then
+  python3 tools/runners/flake_retry.py --tool ktest_run --parent "$pf_id" || fail "kernel test suite"
+  step "ktest again: every failure above is a registered flake (FLAKE RETRIED, once)"
+  python3 tools/tests/gate/ktest_run.py || fail "kernel test suite, and its one retry for a registered flake"
+  flaky="kernel test suite"
+fi
 
 step "git status --short (informational -- compare against your delivery file list)"
 git status --short || true
@@ -343,6 +346,11 @@ echo
 python3 tools/lib/preflight_stamp.py --write || true   # what update_server.py --publish checks
 echo "preflight: PASS -- build, iso, boot smoke test, ktest and the"
 echo "preflight: ring-3 /tests diagnostics all clean."
+if [ -n "$flaky" ]; then
+  echo "preflight: FLAKE RETRIED -- the $flaky failed once on a registered"
+  echo "preflight: flake and passed its retry; the failed run is in test_history."
+  pf_summary="FLAKE RETRIED: $flaky"
+fi
 # A profile or build.local.conf (make menuconfig's saves) means this run
 # tested that configuration, not build.conf alone -- say which.
 local_over=$(sed -n 's/^# //p' build/seed-overrides 2>/dev/null)
@@ -355,6 +363,10 @@ if [ -z "$(git config user.name 2>/dev/null)" ]; then
   echo "preflight: WARNING -- no git identity configured. This repo commits"
   echo "preflight: as SaunaOS <noreply@saunaos.local>; set it before committing"
   echo "preflight: so a real name cannot leak into history (see CLAUDE.md)."
+elif [ -n "$(git status --porcelain -- . ':!.claude' ':!.mcp.json' 2>/dev/null)" ]; then
+  echo "preflight: the tree has uncommitted changes, so this build is not a commit:"
+  echo "preflight: commit them, then \`update_server.py --publish --restamp\` to"
+  echo "preflight: publish without running this again (CLAUDE.md: commit, then gate)."
 else
-  echo "preflight: safe to commit; push verified work (see CLAUDE.md)."
+  echo "preflight: safe to push and \`update_server.py --publish\` (see CLAUDE.md)."
 fi

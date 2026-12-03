@@ -36,6 +36,7 @@ RUNNER = {"covers": "the in-kernel test suite"}
 
 import argparse
 import os
+import re
 import sys
 import time
 
@@ -73,15 +74,40 @@ def fail(message, facts):
 _RUN = {"transcript": "", "failures": []}
 
 
+# A test's start line, "    name ... ". Its result is "ok", "skipped (...)" or "FAILED" -- on the
+# same line, or after whatever the test and the kernel's log printed in between.
+TEST_LINE = re.compile(r"^ {4}(\S.*?) \.\.\. ")
+SUMMARY = re.compile(r"^ktest: FAILED -- \d+ passed, (\d+) failed")
+
+
 def failed_tests(transcript):
-    """Each failed KTEST as "name (file:line)", from the report."""
-    lines = transcript.splitlines()
-    out = []
-    for i, line in enumerate(lines):
-        if line.strip().startswith("FAIL:") and i > 0:
-            name = lines[i - 1].split(" ... ")[0].strip()
-            at = lines[i + 1].strip() if i + 1 < len(lines) else ""
-            out.append(f"{name} ({at[3:]})" if at.startswith("at ") else name)
+    """Each failed KTEST as "name (file:line)", from the report. A test is named only by its own
+    start line: after a result or a suite header the name is forgotten, so a start line another
+    core's log split is "?", never the test before it. A failure with no FAIL: line (a kernel-lock
+    fault) is named by its FAILED; one nothing names counts against the summary's "N failed"."""
+    out, name, at, failing, count = [], None, "", False, None
+    for line in transcript.splitlines():
+        m = TEST_LINE.match(line)
+        if m:
+            name, at, failing = m.group(1), "", False
+        stripped = line.strip()
+        if stripped.startswith("ktest:"):
+            m = SUMMARY.match(stripped)
+            count = int(m.group(1)) if m else count
+            name = None
+        elif re.fullmatch(r"\[[\w.-]+\]", stripped):
+            name = None
+        elif stripped.startswith("FAIL:"):
+            failing = True
+        elif stripped.startswith("at ") and failing and not at:
+            at = stripped[3:]         # after the assertion's own lines ("expected 0, got 2")
+        elif stripped.endswith("FAILED"):
+            out.append(f"{name or '?'} ({at})" if at else (name or "?"))
+            name = None
+        elif stripped.endswith(" ok") or stripped == "ok" or re.search(r"(^|\s)skipped( \(.*\))?$", stripped):
+            name = None
+    if count is not None and count > len(out):
+        out += ["?"] * (count - len(out))
     if "KERNEL PANIC" in transcript:
         out.append("KERNEL PANIC")
     return out

@@ -110,6 +110,7 @@ Full entries: [`docs/tools/runners.md`](tools/runners.md).
 
 - `checks.py` -- Run the static checks: every tools/checks/ rule, in parallel, one verdict
 - `flake_hunt.py` -- Run a GUI test tool N times and report which checks fail, and how often
+- `flake_retry.py` -- May a failed gate step run once more? Only when every failure is a flake test-flakes.md registers
 - `gui_regress.py` -- run every GUI test tool, each on a fresh VM
 - `hostchecks.py` -- Run the host checks: SaunaOS code built with the HOST's gcc, judged by
 - `ondemand_sweep.py` -- Run the tools nothing else runs, and report which ones have rotted
@@ -549,6 +550,7 @@ Full entries: [`docs/tools/lib.md`](tools/lib.md).
 
 - `cffgen.py` -- write CFF-outline OpenType fonts (and a collection of
 - `components.py` -- The optional components (docs/design/software-design.md), read and checked on the host
+- `disk_guest.py` -- Is a guest running that `make iso` would pull disk.img out from under?
 - `failure_bundle.py` -- the guest's state at a test's FIRST
 - `fresh_disk.py` -- A pristine disk image, and whether an existing one has drifted
 - `gcc_testsuite.py` -- GCC's own run tests as a corpus: gcc.c-torture/execute and libstdc++'s `dg-do run` tests

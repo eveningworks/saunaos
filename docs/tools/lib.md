@@ -219,6 +219,21 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   left out). `why_not()` says whether that still covers the working
   tree AND whether the build has been re-seeded since. It is what
   `update_server.py --publish` checks, so a release is a tested build.
+  The stamp (JSON) also keeps the build CONFIGURATION -- a hash of
+  `build/conf.mk` and `build/seed-overrides`, and every BUILD knob the
+  environment or `MAKEFLAGS` (`make verify HZ=100`) set. `build_knobs()`
+  reads which from the Makefile: a name referenced above its run
+  section, never assigned (`NOGPL`, `MENU`) or only `?=`-assigned (`HZ`)
+  -- not what only `make run` reads (`MEM`, `UEFI`, `LIVE`), nor
+  `V`/`VERBOSE`. So `--publish --restamp` can rebuild a committed tree
+  from clean and refuse when anything but the commit id would differ,
+  naming the knob.
+- **`disk_guest.py`** -- is a guest running that `make iso` would pull
+  `disk.img` out from under? A live vm.py pidfile (any slot), or ANY
+  `qemu-system` process whose command line opens this checkout's
+  `disk.img` -- what `make run` starts, which no pidfile records.
+  `preflight.sh` and `update_server.py --publish --restamp` refuse while
+  one runs; exit 1 and a sentence naming it, 0 when none.
 - **`gui_debug.py`** -- `DebugConsole`, the connection to the guest's
   serial debug console, and the thing to reach for BEFORE pixels: it
   returns facts to assert on rather than an image to interpret.

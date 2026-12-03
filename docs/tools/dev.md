@@ -475,7 +475,12 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   snapshot's `# commit` and its release notes come from that id, and a
   build of uncommitted work ships notes that miss its own change. The
   order is commit, then `preflight.sh` (which rebuilds with the commit's
-  id), then `--publish`. **Two gates**: `--publish` refuses a build
+  id), then `--publish`. **`--publish --restamp`** is for a preflight that
+  passed BEFORE the commit: it rebuilds from clean (`make clean all iso`,
+  logs in the temp dir) so the build carries HEAD's id, and publishes --
+  refusing unless the working tree is committed, the tree and the build
+  configuration match what preflight stamped, and no vm.py guest holds
+  `disk.img`. A few minutes of building instead of a whole preflight. **Two gates**: `--publish` refuses a build
   `preflight_stamp.py` does not cover (`--force` overrides and says so),
   and `/dev` answers 503 while `build/.seeding` exists -- the Makefile's
   seed step creates it first and removes it last, so a half-written

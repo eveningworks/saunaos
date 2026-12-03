@@ -145,6 +145,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -154,6 +155,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import iso_guard          # noqa: E402
 import preflight_stamp    # noqa: E402
+import disk_guest         # noqa: E402
 from remote import USERLAND_TREES   # noqa: E402
 import fetch_toolchain    # noqa: E402
 import fetch_scummvm      # noqa: E402
@@ -684,7 +686,58 @@ def _local_conf_reason(stamp=None):
     return None
 
 
-def publish(staging, store, keep, force=False):
+def restamp():
+    """--restamp: rebuild, from clean, a committed tree preflight already passed, so the build
+    carries the commit's id -- instead of running preflight again for the id alone."""
+    if _uncommitted_reason() is None and preflight_stamp.why_not() is None:
+        print("update_server: the build is already HEAD's and preflight-passed: nothing to rebuild")
+        return
+    dirty = subprocess.run(["git", "status", "--porcelain", "--", ".", *preflight_stamp.EXCLUDE], cwd=REPO,
+                           capture_output=True, text=True).stdout.strip()
+    if dirty:
+        sys.exit("update_server: REFUSING to restamp: the working tree has changes HEAD does not -- commit\n"
+                 "  them (preflight's pass covers the tree, and a release is a commit)")
+    why = preflight_stamp.why_not(rebuild=True)
+    if why:
+        sys.exit(f"update_server: REFUSING to restamp: {why}")
+    guest = disk_guest.running()
+    if guest:
+        sys.exit(f"update_server: REFUSING to restamp: `make iso` re-seeds disk.img, and {guest}")
+    # `make clean` takes build/.preflight-pass with it, so every way out but success puts it back
+    # with its old mtime -- a pass lost to a failed rebuild would mean running preflight again,
+    # and an mtime of now would let a plain --publish ship a half-rebuilt staging tree.
+    stamp = preflight_stamp.read()
+    with open(preflight_stamp.STAMP, "rb") as fh:
+        saved = fh.read()
+    saved_mtime = os.stat(preflight_stamp.STAMP).st_mtime
+    done = False
+    try:
+        for target in ("clean", "all", "iso"):
+            log = os.path.join(tempfile.gettempdir(), f"restamp_{target}.log")
+            print(f"update_server: restamp: make {target}")
+            with open(log, "w") as fh:
+                if subprocess.run(["make", target], cwd=REPO, stdout=fh, stderr=subprocess.STDOUT).returncode:
+                    sys.exit(f"update_server: restamp: make {target} failed (see {log})")
+        diff = preflight_stamp.config_diff(stamp["config"], preflight_stamp.config_state())
+        if diff:
+            sys.exit(f"update_server: restamp: the rebuild was configured differently from preflight's: {diff}")
+        if preflight_stamp.write():
+            sys.exit("update_server: restamp: could not write build/.preflight-pass (no git tree hash)")
+        done = True
+    finally:
+        if not done:
+            os.makedirs(os.path.dirname(preflight_stamp.STAMP), exist_ok=True)
+            with open(preflight_stamp.STAMP, "wb") as fh:
+                fh.write(saved)
+            os.utime(preflight_stamp.STAMP, (saved_mtime, saved_mtime))
+            print("update_server: restamp: kept preflight's pass (build/.preflight-pass); "
+                  "fix the cause and run --restamp again", file=sys.stderr)
+    print(f"update_server: restamp: rebuilt {_commit()} -- the tree and configuration preflight passed")
+
+
+def publish(staging, store, keep, force=False, rebuild=False):
+    if rebuild:
+        restamp()
     why = _stale_reason(staging)
     if why:
         sys.exit(f"update_server: REFUSING to publish a stale build: {why}\n"
@@ -696,8 +749,9 @@ def publish(staging, store, keep, force=False):
     why = _uncommitted_reason()
     if why and not force:
         sys.exit(f"update_server: REFUSING to publish: {why}\n"
-                 "  The order is: commit, then tools/runners/preflight.sh (it rebuilds with the\n"
-                 "  commit's id), then --publish.  (--force publishes anyway)")
+                 "  The order is: commit, then tools/runners/preflight.sh, then --publish. When\n"
+                 "  preflight passed on this same tree before the commit, --publish --restamp\n"
+                 "  rebuilds with the commit's id instead.  (--force publishes anyway)")
     if why:
         print(f"update_server: publishing a build that is not a commit ({why})")
     # A RELEASE IS BUILT AS build.conf SAYS: build.local.conf (what `make
@@ -1010,6 +1064,9 @@ def main():
                     help="snapshot the current build and make it `main`")
     ap.add_argument("--force", action="store_true",
                     help="with --publish: publish a build preflight has not passed")
+    ap.add_argument("--restamp", action="store_true",
+                    help="with --publish: rebuild from clean so the build carries HEAD's id, when "
+                         "preflight passed on this same tree and configuration before the commit")
     ap.add_argument("--keep", type=int, default=5, metavar="N",
                     help="published builds to keep (default 5)")
     ap.add_argument("--list", action="store_true", help="list published builds")
@@ -1030,8 +1087,10 @@ def main():
         return promote(args.store, args.promote, args.to)
     if not os.path.isdir(args.staging):
         sys.exit(f"update_server: no {args.staging} -- run `make iso` first")
+    if args.restamp and not args.publish:
+        ap.error("--restamp goes with --publish")
     if args.publish:
-        return publish(args.staging, args.store, args.keep, args.force)
+        return publish(args.staging, args.store, args.keep, args.force, args.restamp)
 
     sources = {
         "dev": Manifest(args.staging, kernel=not args.no_kernel),
