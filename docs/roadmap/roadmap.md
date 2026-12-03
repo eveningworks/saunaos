@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 213 | 324 |
+| [The GUI](#the-gui) | 217 | 324 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **642** | **1043** |
+| **Total** | **646** | **1043** |
 <!-- END at-a-glance -->
 
 
@@ -759,6 +759,14 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS stage 6: the JIT for 16-bit real-mode code
 
 *13 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+
+### w16, DOS and Retro Launcher on Linux
+**Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.
+
+- [ ] Linux stage 0: the shim -- `rt/sys.h` on Linux, grown from the GUI test harness's stubs; `w16` runs DOS and Win16 samples headless
+- [ ] Linux stage 1: the host compositor -- each `uapp` window an SDL3 window, input back, popups and dialogs as their own windows
+- [ ] Linux stage 2: fonts, sound and settings on the shim, Retro Launcher spawning `w16`, desktop entries
+- [ ] Linux stage 3: kept current -- the Linux build and its smoke test in preflight, no platform `#ifdef`s in programs, AUR packages
 
 
 ## Hardware
