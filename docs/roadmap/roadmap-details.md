@@ -5884,6 +5884,19 @@ program has its own. Two programs sharing one DLL instance is a design
 question (several tasks in one w16), not a missing call.
 
 
+## DOS stage 1b: EXEC (21h 4Bh) and our own small shell
+
+Picked 2026-12-03 as the session after stage 1 (`docs/design/dos-design.md`).
+EXEC loads a child program into the memory its parent left, with its own
+PSP and JFT copied from the parent's, and 4Dh then gives its exit code;
+the shell is our own (DOSBox's shape, chosen 2026-12-02): COMMAND.COM's
+built-ins (DIR, CD, TYPE, COPY, DEL, SET, ECHO, VER...), `.BAT` files
+with their own small language, and redirection and pipes -- which MS-DOS
+6.22's MORE needs, reading only standard input, as `TYPE FILE | MORE` and
+`MORE < FILE`. EDIT is a 413-byte stub that EXECs `QBASIC /EDITOR`, so
+it is the first real program to reach for the pair.
+
+
 ## w16: count 3.1's HC_GETNEXT asks per event on real 3.11
 
 **Modelled 2026-11-15 as two asks an event while the menus have the

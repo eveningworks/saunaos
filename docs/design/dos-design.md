@@ -9,7 +9,9 @@ own DOS layer on w16's emulated CPU**, NTVDM's shape, over the
 recommended port of DOSBox Staging (below, "The routes"). The questions
 once in "Still to choose" were answered 2026-12-02 (below, "Chosen");
 **stage 0 is BUILT** (2026-12-02): `w16 HELLO.COM` runs a .COM or MZ
-program in a window of its own.
+program in a window of its own; **stage 1 -- text programs: the
+keyboard, the timer, files and the speed -- is BUILT** (2026-12-03),
+picked that day (below, "Stage 1 as built").
 
 ## The finding that shapes the plan
 
@@ -210,6 +212,69 @@ with DOS and the BIOS in the host behind BOP stubs".
   (the window's screen dot for dot, Run again, Close). Samples:
   `userland/utils/w16/samples/dos/hello.asm` and `helloexe.asm`, assembled
   into `/usr/share/w16/dos`.
+
+## Stage 1 as built (2026-12-03)
+
+Picked 2026-12-03: the input, the time and files this session, EXEC and
+the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
+
+- **The clock is instructions** (`pc16.c`): `d->cycles` instructions
+  (3000, DOSBox's real-mode default) are one emulated millisecond, and
+  the PIT counts in that time, so a run is the same every time for the
+  same keys -- what lets the host check assert "500 ms, 99% idle". The
+  window paces the milliseconds to the wall clock and lets go of time it
+  fell more than 100 ms behind. DOSBox's shape; NTVDM ticks from the host
+  clock and catches up, which a test cannot repeat (decisions,
+  "A DOS machine's clock is its instruction count").
+- **Interrupts between slices**: a slice runs to the next PIT event at
+  most; an interrupt waiting on IF gets slices of 16 instructions; STI;HLT
+  is honoured (the HLT runs first). `HLT` -- and a BIOS service with
+  nothing to give yet, which rewinds to its BOP with IF set -- ends the
+  slice HALTED (`FAULT_HALT`, `cpu16_run_for()` answering 1); the machine
+  then skips to its next event and counts the time as idle, and the
+  window sleeps until the next tick or a key. HLT with IF clear stops the
+  program, named.
+- **The chips** (`pc16.c`): the 8259 (ICW1-4, OCW2's EOIs, OCW3, the
+  mask; the slave keeps a mask and raises nothing), the 8254's three
+  counters (modes 0-5, latches, low/high access, counter 2's OUT in port
+  61h with the refresh toggle in bit 4), the 8042 (60h/64h, a keyboard's
+  replies to ED/F2/F3/FF, reset through 64h stops the program), the CMOS
+  clock (`io16.c` shares it) and the VGA's retrace bit from emulated time.
+- **The keyboard** (`kbd16.c`): keys by position from the compositor
+  become set-1 scan codes (evdev's 1-88 ARE them; the grey keys E0-
+  prefixed, Pause its six bytes), with typematic repeat made from emulated
+  time (500 ms, 10.9 a second, or INT 16h 0305h's). INT 9 keeps 40:17,
+  40:18 and 40:96 and the 16-key buffer at 40:1E with the IBM BIOS's
+  words, the US layout's characters; INT 16h 00h-03h, 05h, 09h-12h. The
+  timer's INT 8 is guest code around a BOP, so a 1Ch hook runs before the
+  EOI, as on the IBM BIOS; INT 1Ah's ticks are 40:6C's.
+- **DOS's console** (`dos16.c`): 01h, 06h, 07h, 08h, 0Ah (echo, BS, Esc,
+  ^X for a control character), 0Bh, 0Ch; a read of CON is a cooked line
+  with CR LF; Ctrl+C prints ^C and runs INT 23h -- unhooked it ends the
+  program, hooked its IRET restarts the call.
+- **Handles are the PSP's JFT** (`dos16.c`): a handle's byte is a system
+  file table entry -- 0 AUX, 1 CON, 2 PRN, from 3 a file of
+  `dosfs16.c`'s -- so dup (45h), force-dup (46h) and 67h's bigger table
+  share one position as DOS's did. **`dosfs16.c` is `file16.c`'s DOS
+  half**, split out so both machines and the host check use it: the
+  drives, paths, the handle table, find, and the clock.
+- **The rest of INT 21h a text tool asks**: 0Dh, 34h (InDOS), 37h, 38h and
+  65h (the United States, code page 437), 52h (the list of lists: the
+  MCB chain, NUL -> CON -> CLOCK$), 58h, 63h, 66h, and dosfs16's 0Eh,
+  19h, 1Ah, 2Ah-2Dh, 2Fh, 36h, 39h-3Bh, 41h, 43h, 47h, 4Eh/4Fh, 56h, 57h,
+  59h. **The version is 6.22** (stage 0 said 5.00): MS-DOS 6.22's own
+  tools refuse anything else, and a program for 5.0 takes 6.22. INT 10h
+  gained 01h, 05h, 06h/07h, 08h-0Bh, 10h, 1130h, 12h, 13h and 1Ah; INT
+  15h answers "not supported" but 88h and 4Fh.
+- **Measured against MS-DOS 6.22's own programs** (from the reference
+  VM, local only): FIND, FC, SORT (typed lines, ^Z), CHOICE (errorlevel),
+  ATTRIB and MEM run to their end. MORE takes only standard input, which
+  is the shell's; TREE needs the FCB finds, DEBUG 26h (roadmap).
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` types by scan code
+  into `keys.com` (a sample) and `tools/w16/dos/`'s `keytest`, `timertest`
+  and `filetest`, asserting the screens, the milliseconds and the idle
+  share; `tools/tests/gui/dos16_window_test.py` types into `keys.com`
+  through QEMU's keyboard.
 
 ## Not planned
 

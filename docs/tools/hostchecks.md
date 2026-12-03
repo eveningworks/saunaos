@@ -992,20 +992,27 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c` and `vga16.c` with `tools/w16/dos16_check.c`, under ASan and
-  UBSan. Real mode's unit cases (a segment is a paragraph, a word at FFFFh
-  faults, far transfers, INT through the vector table and a hooked vector
-  chaining on, the BOP, A20, protected mode's C4 C4 still undefined); each
-  sample's MZ header as `mz` prints it against a Python reading of the
-  bytes; `hello.com`, `helloexe.exe one two` and `tools/w16/dos/memtest.asm`
-  run to their end with the screen read back as text, and a program
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c` and `vga16.c` with
+  `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
+  (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
+  through the vector table and a hooked vector chaining on, the BOP, A20,
+  HLT as idle and a hardware interrupt waking it, protected mode's C4 C4
+  still undefined); each sample's MZ header as `mz` prints it against a
+  Python reading of the bytes; `hello.com`, `helloexe.exe one two`,
+  `keys.com` and `tools/w16/dos/`'s `memtest`, `keytest` (its own INT 9
+  and 1Ch chained, a typed line, a waited key, 18 idle ticks), `timertest`
+  (the PIT at 1000 Hz under its own INT 8, about 500 emulated ms) and
+  `filetest` (JFT handles, a dup sharing the position, find, delete) run
+  to their end with keys typed by scan code and the screen read back as
+  text, the clock's milliseconds and idle share asserted, and a program
   calling a missing function stopping with its name at the program's own
   INT; the screen's pixels against `vgafont16.c` (a glyph, the ninth dot,
   blinking, the cursor); and 3000 mutated copies of each sample through
-  the parser, loader and 20000 instructions. `--positive-control` breaks
-  five things in copies (`sel << 3`, no relocations, flags not reaching
-  the IRET's frame, the ninth dot blank, the relocation table unbounded),
-  each going red on its own check. Needs gcc and nasm. In
+  the parser, loader and 8 emulated ms with no drive to touch.
+  `--positive-control` breaks eight things in copies (`sel << 3`, no
+  relocations, flags not reaching the IRET's frame, the ninth dot blank,
+  the relocation table unbounded, INT 9 with no EOI, the PIT at twice its
+  rate, a dup that opens the file afresh), each going red on its own check. Needs gcc and nasm. In
   `ondemand_sweep.py`, as w16's other checks.
 - **`uadpcm_hostcheck.py`** -- `userland/libs/media/uadpcm.c`, the MS and IMA
   ADPCM block decoder w16's waveOut plays a program's compressed sounds

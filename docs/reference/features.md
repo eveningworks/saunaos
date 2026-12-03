@@ -572,12 +572,15 @@ several at once; each is checked against ScummVM's published SHA-256,
 added to ScummVM's list, and ScummVM's own launcher opens. Saves and
 settings live under `/home/user` (XDG's folders).
 
-**DOS programs start running** in `/bin/w16` too, a window of their
-own: a `.COM` or MZ file on the same emulated CPU in real mode, DOS 5
-and the BIOS serviced in the host behind stubs a program can hook, and
-the text screen drawn in the IBM VGA's own font. So far the calls a
-program needs to print and manage memory (`docs/design/dos-design.md`,
-stage 0); the samples are in `/usr/share/w16/dos`.
+**DOS text programs run** in `/bin/w16` too, a window of their own: a
+`.COM` or MZ file on the same emulated CPU in real mode, DOS 6.22 and
+the BIOS serviced in the host behind stubs a program can hook, and the
+text screen drawn in the IBM VGA's own font. The keyboard (INT 9, INT
+16h, the console's line input, Ctrl+C), the timer and interrupt
+controller a program can reprogram, files on w16's drives, and a speed
+like DOSBox's (`docs/design/dos-design.md`, stages 0 and 1): MS-DOS
+6.22's own FIND, FC, SORT, CHOICE, ATTRIB and MEM run. The samples are
+in `/usr/share/w16/dos`.
 
 **Windows 3.1 programs run in a window of their own** (`/bin/w16`, the
 shape of otvdm and Wine): an emulated 16-bit CPU in an ordinary ring-3

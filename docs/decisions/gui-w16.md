@@ -942,3 +942,36 @@ dosemu2 boots a real DOS kernel (FreeDOS) in the guest.
   screen alone: nowhere to say how it ended), W3 (a toolbar over a
   game), F2 (DejaVu Sans Mono, already shipped, whose box lines break
   between cells).
+
+## A DOS machine's clock is its instruction count, and it says it is DOS 6.22
+
+Chosen by the maintainer 2026-12-03 (DOS stage 1, the recommended way).
+Real systems split here: DOSBox runs a fixed number of instructions per
+emulated millisecond ("cycles") and schedules the PIC's events by
+instruction count, pacing the whole to the wall clock; NTVDM delivers
+timer ticks from the host's clock and catches up when it falls behind.
+
+- **Time is instructions** (`pc16.c`): `d->cycles` instructions (3000,
+  DOSBox's real-mode default, about a 286) are one millisecond, and the
+  PIT, the retrace bit and the refresh toggle count in that time. The
+  same keys give the same run, so the host check can assert a timer test
+  took 500 emulated milliseconds, idle; a game written for a slow PC
+  keeps its pace; and a program that falls behind loses time rather than
+  bursting interrupts to catch up (more than 100 ms behind, the window
+  lets it go). The wall clock (NTVDM's) was rejected: no headless run
+  repeats, and a 386 game runs at whatever the interpreter reaches.
+- **Waiting is halting.** HLT, and a BIOS or DOS service with nothing to
+  hand out yet (INT 16h 00h, 21h 01h/0Ah, a read of CON), end the slice
+  idle: the service rewinds to its own BOP with IF set, as the BIOS's
+  STI; HLT loop would, so the keyboard's IRQ is taken and the call runs
+  again. The window then sleeps until the next timer tick or a key -- a
+  program at a prompt costs 18 wake-ups a second, not a core.
+- **Handles are the PSP's job file table**, DOS's own shape, rather than
+  `dosfs16.c`'s numbers handed out directly (what a Windows program
+  gets): dup and force-dup must share one file position, and a program
+  may grow the table (67h) and read it.
+- **The version is 6.22**, where stage 0 said 5.00. MS-DOS 6.22's own
+  tools refuse any other version, and they are the reference programs
+  stage 1 is measured with; a program written for 5.0 takes 6.22. A
+  per-program table (SETVER's shape) is the answer if a program ever
+  insists on an older one.
