@@ -843,6 +843,9 @@ them by title.
 - [x] INT 2Eh (a program handing COMMAND.COM a line) is missing
 - [x] A DOS program types in the US layout whatever SaunaOS's keyboard layout is: the BIOS's INT 9 has no KEYB
 - [x] Ctrl+Break raises nothing (INT 1Bh, the break flag at 40:71); only Ctrl+C reaches a program reading the console
+- [x] ~~Alt with keypad digits (Alt+132 for a-umlaut) types nothing in a DOS program: the BIOS's INT 9 has no Alt-number entry~~ DONE 2026-12-03 -- INT 9 keeps the number in 40:19 and types it, mod 256, when Alt is let go
+- [x] ~~MEM's MSDOS row reads about 1,028K: the list of lists lacks the system blocks MEM sizes DOS by~~ DONE 2026-12-03 -- not the system blocks: MEM sizes IO.SYS as 0070h up to 52h's segment, which sat at 0050h; DOS's data is at 0080h now
+- [x] ~~`w16 --check` still calls a DOS program foreign, so the File Manager and Retro Launcher say "cannot run here"~~ DONE 2026-12-03 -- `--check` says `dos`, and the File Manager's Open runs a DOS .EXE, .COM or .BAT at once
 
 
 ## Hardware

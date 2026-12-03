@@ -170,7 +170,11 @@ with DOS and the BIOS in the host behind BOP stubs".
 - **The window**: W2 from the "DOS text window in w16" canvas -- the
   screen over a status bar ("Running" / "Ended, exit code N" / "Stopped:
   why, at CS:IP"), Run again and Close once the program has ended. Not
-  picked: W1, the screen alone; W3, a toolbar above it.
+  picked: W1, the screen alone; W3, a toolbar above it. The bar is
+  about the status bar's own height (B1, 2026-12-03): the two buttons are
+  compact so it never grows -- reserving full-height buttons made it
+  half again as tall for the whole run. Not picked: B2, a thin bar that
+  grows when the program ends.
 - **The text font**: F1, the IBM VGA's 8x16 glyphs in 9-dot cells
   (VileR's conversion, CC BY-SA 4.0, `userland/utils/w16/vgafont16.c`
   from `tools/gen/gen_vgafont.py`). Not picked: F2, DejaVu Sans Mono.

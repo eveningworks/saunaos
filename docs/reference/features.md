@@ -586,8 +586,9 @@ redirection and pipes. **DOS Prompt** (Start, Utilities; `w16 --prompt`)
 opens a `C:\>` prompt with COMMAND.COM's built-in commands -- DIR's
 `/P /S /O /A`, DOSKEY's history and line editing always on, DOS's F1-F5
 template keys -- and a DOS program types with the session's keyboard
-layout in code page 437 (`KEYB` changes it). The samples
-are in `/usr/share/w16/dos`.
+layout in code page 437 (`KEYB` changes it), Alt with keypad digits
+too. Opening a DOS `.EXE`, `.COM` or `.BAT` in the File Manager runs it.
+The samples are in `/usr/share/w16/dos`.
 
 **Windows 3.1 programs run in a window of their own** (`/bin/w16`, the
 shape of otvdm and Wine): an emulated 16-bit CPU in an ordinary ring-3
