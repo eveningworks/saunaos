@@ -2736,7 +2736,7 @@ runs first**: a `doom1.wad` with one
   thread, as both are over `image_uimg.c`'s in-place threshold. Shown
   red by never asking for the redraw when the decode finishes.
 - **`dos16_window_test.py`** -- a DOS program's window in w16
-  (`docs/design/dos-design.md`, stages 0, 1 and 1b): `hello.com` and
+  (`docs/design/dos-design.md`, stages 0, 1, 1b and 2): `hello.com` and
   `helloexe.exe one two` at scale 1, the window's 720x400 screen equal
   DOT FOR DOT to the rows rendered here from `vgafont16.c` (pointer
   parked off it); the end shows Run again and Close; Run again runs it
@@ -2750,9 +2750,14 @@ runs first**: a `doom1.wad` with one
   `; ' [`, the dead diaeresis with `a` and AltGr+2 echoing the Finnish
   letters and `@` in code page 437, and Up recalling the line, dot for
   dot -- the real layout file through `keyb16.c`, which the host check
-  fakes. Shown red by a w16 that draws each
-  cell's neighbouring glyph (the three screen checks), and by one whose
-  window drops its keys (the two typing checks).
+  fakes. Then `vgademo.com`: mode 13h grows the window to the 640x480
+  4:3 picture, its palette swatches the VGA's default colours at their
+  4:3 places; a key, and mode 12h's 16 bars (write mode 2) are the EGA
+  colours edge for edge; a key, and the window is 720x400 again with
+  "VGA demo done." dot for dot. Shown red by a w16 that draws each
+  cell's neighbouring glyph (the three screen checks), by one whose
+  window drops its keys (the two typing checks), and by one whose
+  graphics picture is 640x400 (the 4:3 check).
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;
