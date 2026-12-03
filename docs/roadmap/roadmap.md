@@ -750,7 +750,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 are built (2026-12-03): our own layer on w16's CPU, inside `w16`.
 
-- [ ] DOS's FCB calls (0Fh-17h, 21h-24h, 29h) are missing, so MS-DOS's TREE stops at 11h; 26h (create a PSP) stops DEBUG
+- [ ] DOS's FCB calls (0Fh-17h, 21h-24h, 29h, 26h) are missing: TREE stops at 11h, QBasic's File Open at 29h, DEBUG at 26h
 - [ ] INT 21h 60h (TRUENAME, a path made canonical) is missing, so MS-DOS 6.22's EXPAND.EXE stops before expanding anything
 - [ ] A DOS program's speed is fixed at 3000 instructions a millisecond: no "as fast as possible" and no setting till stage 5
 - [ ] DOS stage 3: sound -- the speaker, a Sound Blaster with DMA, an OPL synthesizer
