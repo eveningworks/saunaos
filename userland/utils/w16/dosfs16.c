@@ -344,8 +344,14 @@ int w16_file_close(unsigned h) { return close_handle(h); }
 
 // --- INT 21h: DOS's file calls ---------------------------------------------------------
 
+// The last call's error, for 59h: TREE asks it after a find runs out, and stops on anything but "no
+// more files".
+static int g_last_error;
+
+void w16_dos_set_error(int e) { g_last_error = e; }
+
 static void dos_ok(struct cpu16 *c) { c->flags &= (uint16_t)~F_CF; }
-static int dos_err(struct cpu16 *c, int e) { c->flags |= F_CF; c->r[R_AX].w = (uint16_t)e; return 0; }
+static int dos_err(struct cpu16 *c, int e) { c->flags |= F_CF; c->r[R_AX].w = (uint16_t)e; g_last_error = e; return 0; }
 
 static char *ds_dx_path(struct cpu16 *c) {
     char *s = malloc(DOS_PATH * 2);
@@ -474,6 +480,49 @@ int w16_dir_list(const char *dos, const char *pattern, unsigned attr, void (*add
 }
 
 
+int w16_dos_dir_id(const char *host) { return find_dir_id(host); }
+const char *w16_dos_dir_host(unsigned id) { return id < g_find_ndirs ? g_find_dirs[id] : 0; }
+
+// A component's '*' as '?'s to the end of its 8.3 field, as TRUENAME spells a pattern.
+static size_t star_field(const char *s, size_t n, size_t width, char *out) {
+    size_t k = 0;
+    for (size_t i = 0; i < n && k < width; i++) {
+        if (s[i] == '*') { while (k < width) out[k++] = '?'; break; }
+        out[k++] = upper(s[i]);
+    }
+    return k;
+}
+
+int w16_dos_truename(const char *dos, char *out, size_t cap) {
+    char f[DOS_PATH * 2];
+    if (!dos[0]) return E_PATH;
+    int e = full_dos(dos, f, sizeof f);
+    if (e) return e == E_DRIVE ? E_PATH : e;
+    size_t len = 0;
+    for (const char *p = f; *p; ) {
+        const char *end = strchr(p, '\\');
+        size_t n = end ? (size_t)(end - p) : strlen(p);
+        if (!memchr(p, '*', n)) {
+            if (len + n >= cap) return E_PATH;
+            for (size_t i = 0; i < n; i++) out[len++] = upper(p[i]);
+        } else {
+            char buf[16];
+            const char *dot = memchr(p, '.', n);
+            size_t nn = dot ? (size_t)(dot - p) : n, k = star_field(p, nn, 8, buf);
+            if (dot) { buf[k++] = '.'; k += star_field(dot + 1, n - nn - 1, 3, buf + k); }
+            if (len + k >= cap) return E_PATH;
+            memcpy(out + len, buf, k);
+            len += k;
+        }
+        if (!end) break;
+        if (len + 1 >= cap) return E_PATH;
+        out[len++] = '\\';
+        p = end + 1;
+    }
+    out[len] = 0;
+    return 0;
+}
+
 // Find-first with the volume-label bit in its attributes: the drive's label alone, as DOS answered,
 // named as a file -- a dot after its eighth character.
 static int find_label(struct cpu16 *c, char d) {
@@ -522,6 +571,7 @@ static int find_next(struct cpu16 *c) {
         uint32_t size = st.st_size > 0xFFFFFFFF ? 0xFFFFFFFFu : (uint32_t)st.st_size;
         memcpy(p + 26, &size, 4);
         snprintf((char *)p + 30, 13, "%s", de->d_name);
+        for (char *n = (char *)p + 30; *n; n++) *n = upper(*n);   // in capitals, as a FAT directory holds it
         closedir(d);
         dos_ok(c);
         return 0;
@@ -785,9 +835,13 @@ int w16_dos_file(struct cpu16 *c) {
         dos_ok(c);
         return 0;
     }
-    case 0x59:                                   // extended error: none to tell
-        c->r[R_AX].w = 0;
+    case 0x59: {                                 // extended error: the last one, its class, action and locus
+        int e = g_last_error, missing = e == E_FILE || e == E_PATH || e == 18;
+        c->r[R_AX].w = (uint16_t)e;
+        c->r[R_BX].w = !e ? 0 : missing ? 0x0803 : e == E_ACCESS ? 0x0303 : 0x0D03;   // BH class, BL action: abort
+        c->r[R_CX].w = (uint16_t)((c->r[R_CX].w & 0xFF) | (e ? 0x0200 : 0));           // CH locus: a disk
         return 0;
+    }
     default:
         return -1;
     }

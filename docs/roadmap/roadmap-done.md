@@ -847,6 +847,8 @@ them by title.
 - [x] ~~MEM's MSDOS row reads about 1,028K: the list of lists lacks the system blocks MEM sizes DOS by~~ DONE 2026-12-03 -- not the system blocks: MEM sizes IO.SYS as 0070h up to 52h's segment, which sat at 0050h; DOS's data is at 0080h now
 - [x] ~~`w16 --check` still calls a DOS program foreign, so the File Manager and Retro Launcher say "cannot run here"~~ DONE 2026-12-03 -- `--check` says `dos`, and the File Manager's Open runs a DOS .EXE, .COM or .BAT at once
 - [x] DOS stage 2: CGA, EGA and VGA graphics -- planar modes, mode 13h and mode X, the DAC
+- [x] ~~DOS's FCB calls (0Fh-17h, 21h-24h, 29h, 26h) are missing: TREE stops at 11h, QBasic's File Open at 29h, DEBUG at 26h~~ DONE 2026-12-03 -- `fcb16.c`; TREE, DEBUG and QBasic's File Open run, and 59h, 69h and capitals in a find came with them
+- [x] ~~INT 21h 60h (TRUENAME, a path made canonical) is missing, so MS-DOS 6.22's EXPAND.EXE stops before expanding anything~~ DONE 2026-12-03 -- EXPAND makes CALC.EXE byte for byte
 
 
 ## Hardware

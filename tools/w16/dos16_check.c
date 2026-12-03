@@ -313,7 +313,7 @@ static int key_of(char ch, int *shift) {
 // The keys of TEXT, each a code with Shift, Ctrl, Alt or AltGr (the right Alt) held: -1 entries end it.
 // {sh} {ctl} {alt} {ra} hold theirs for the key after; {kNN} is evdev key NN; {dNN} and {uNN} only
 // press it and only let it go, so a key stays down across the keys between (Alt with keypad digits);
-// {brk} Ctrl+Pause.
+// {brk} Ctrl+Pause; \r Enter, \b Backspace, \e Esc, \t Tab, \\ a backslash.
 struct typed { int code, shift, ctrl, alt, altgr, only; };   // only: 1 down alone, 2 up alone
 static int parse_keys(const char *t, struct typed *out, int cap) {
     static const struct { const char *name; int code; } named[] = {
@@ -351,7 +351,7 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
         } else if (t[0] == '^' && t[1]) { k.ctrl = 1; k.code = key_of((char)(t[1] | 0x20), &k.shift); k.shift = 0; t += 2; }
         else if (t[0] == '\\' && t[1]) {
             k.code = t[1] == 'r' ? INPUT_KEY_ENTER : t[1] == 'b' ? INPUT_KEY_BACKSPACE : t[1] == 'e' ? INPUT_KEY_ESC
-                   : t[1] == 't' ? INPUT_KEY_TAB : 0;
+                   : t[1] == 't' ? INPUT_KEY_TAB : t[1] == '\\' ? key_of('\\', &k.shift) : 0;
             t += 2;
         } else if (t[0] == '{') {
             for (unsigned i = 0; i < sizeof named / sizeof named[0]; i++)

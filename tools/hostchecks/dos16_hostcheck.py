@@ -43,6 +43,16 @@ What it asserts:
     pixel by pixel against the VGA's documented default colours and the BIOS
     font's glyph bytes read here. `run --ppm FILE` writes a graphics picture
     out, to look at.
+  - FCBs (fcb16.c) and their neighbours: tools/w16/dos/fcbtest.asm parses names with
+    29h, writes and reads a file record by record, at random and in blocks (read
+    back through a handle), reopens a copied FCB, finds with normal and extended
+    FCBs, renames and deletes by wildcard, and asks TRUENAME, 59h after a find,
+    69h and 26h; a handle find's name comes back in capitals
+  - MS-DOS 6.22's OWN TOOLS, when ~/CodingProjects/saunaos-other's reference VM
+    is here (local only; skipped with a line otherwise): TREE /F /A draws the
+    folder, DEBUG loads, edits and writes a file, EXPAND turns CALC.EX_ into the
+    reference's CALC.EXE byte for byte, and QBasic's File Open lists and opens a
+    .BAS file
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -55,7 +65,7 @@ pixels must go red), and the parser stops bounding the relocation table by the
 file (the fuzz must go red under ASan) -- and each check after those loses its
 mechanism the same way (CONTROLS).
 
-Needs gcc with ASan/UBSan and nasm.
+Needs gcc with ASan/UBSan and nasm; mtools for the MS-DOS tools' stage.
 """
 
 # w16's DOS machine headless: real mode, MZ/.COM, INT 21h, the screen; ASan/UBSan fuzz.
@@ -79,15 +89,17 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import hostcheck  # noqa: E402
 
 ROOT = hostcheck.ROOT
+W311 = os.path.expanduser(os.environ.get("SAUNAOS_W311", "~/CodingProjects/saunaos-other/win311"))
+REF_IMG = os.path.join(os.path.dirname(W311), "win311-vm", "win311.img")
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
-           "pc16.c", "kbd16.c", "dosfs16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c"]
+           "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
-           "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm"]
+           "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm"]
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
@@ -140,6 +152,14 @@ CONTROLS = [
      "            unsigned line = y >= lc_row ? (y - lc_row) * off : (k == K_256 ? start * 4 : 0) + y * off;", "gfxX"),
     ("CGA's odd lines read from the even half", "vgacard16.c", "return TEXT + (y & 1) * 0x2000u + (y >> 1) * 80u + x_byte;",
      "return TEXT + (y >> 1) * 80u + x_byte;", "gfx4"),
+    ("a part record keeps the DTA's old bytes", "fcb16.c", "    memset(p + got, 0, *done * rs - (uint32_t)got);\n",
+     "    (void)p;\n", "fcbtest"),
+    ("29h ignores the keep bits", "fcb16.c", "&wild) && !(mode & 4)) memset(f + F_NAME, ' ', 8);",
+     "&wild)) memset(f + F_NAME, ' ', 8);", "fcbtest"),
+    ("59h answers no error", "dosfs16.c", "        c->r[R_AX].w = (uint16_t)e;\n        c->r[R_BX].w = !e",
+     "        c->r[R_AX].w = 0;\n        c->r[R_BX].w = !e", "fcbtest"),
+    ("a find keeps the disk's case", "dosfs16.c", "for (char *n = (char *)p + 30; *n; n++) *n = upper(*n);",
+     "(void)upper;", "fcbtest"),
     ("a 40-column mode reads 80 a row", "dos16.c", "col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * s->cols + col) * 2];",
      "col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * 80 + col) * 2];", "gfxT"),
 ]
@@ -154,6 +174,7 @@ EXPECT = {
     "keys": ("ended 0", ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00",
                          "Bye."], (6, 0)),
     "filetest": ("ended 0", ["FILES OK"], (1, 0)),
+    "fcbtest": ("ended 0", ["FCB OK"], (1, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
@@ -321,7 +342,7 @@ def assemble(tmp):
     out["big"] = big
     stop = os.path.join(tmp, "stop.com")
     with open(stop, "wb") as fh:
-        fh.write(bytes([0xB4, 0x26, 0xCD, 0x21]))      # mov ah,26h; int 21h: create a PSP, not here
+        fh.write(bytes([0xB4, 0x5C, 0xCD, 0x21]))      # mov ah,5Ch; int 21h: record locking, not here
     out["stop"] = stop
     div = os.path.join(tmp, "div.com")
     with open(div, "wb") as fh:
@@ -459,7 +480,67 @@ def pixel_checks(exe, tmp):
     return fails
 
 
-def check(exe, files, tmp):
+def screen(exe, path, keys, ms, at=None):
+    """A run's rows that are not blank, as text, and its first line."""
+    args = [exe, "run", path, "--keys", keys, "--ms", str(ms)] + (["--at", str(at)] if at else [])
+    out = subprocess.run(args, capture_output=True, text=True, errors="replace").stdout.splitlines()
+    rows = [re.sub(r"^row \d+ ", "", ln).rstrip() for ln in out if ln.startswith("row ")]
+    return (out[0] if out else ""), [r for r in rows if r.strip()]
+
+
+def msdos_tools(exe, tmp, fail):
+    """MS-DOS 6.22's TREE, DEBUG, EXPAND and QBasic from the reference VM, when it is here."""
+    calc_ex_, calc = os.path.join(W311, "en", "install", "CALC.EX_"), os.path.join(W311, "en", "expanded", "CALC.EXE")
+    missing = [p for p in (REF_IMG, calc_ex_, calc) if not os.path.exists(p)] or \
+        ([] if shutil.which("mcopy") else ["mtools' mcopy"])
+    if missing:
+        print(f"  --  MS-DOS's own tools: SKIPPED -- {missing[0]} is not here (Microsoft's files stay local)")
+        return
+    c = os.path.join(tmp, "msdos")
+    for sub in ("sub/deeper", "other", "dest"):
+        os.makedirs(os.path.join(c, sub), exist_ok=True)
+    for name in ("TREE.COM", "DEBUG.EXE", "EXPAND.EXE", "QBASIC.EXE"):
+        subprocess.run(["mcopy", "-n", "-i", REF_IMG + "@@32256", "::/DOS/" + name, c], check=True)
+    shutil.copy(calc_ex_, c)
+    with open(os.path.join(c, "sub", "a.txt"), "wb") as fh:
+        fh.write(b"hello debug\r\n")
+    with open(os.path.join(c, "prog.bas"), "wb") as fh:
+        fh.write(b'PRINT "HI"\r\n')
+    open(os.path.join(c, "other", "b.dat"), "wb").close()
+
+    _, rows = screen(exe, c, "cls\\rtree sub /f /a\\r", 3000)
+    want = ["C:\\>tree sub /f /a", "Directory PATH listing for Volume TESTDISK", "C:SUB", "|   A.TXT", "|",
+            "\\---DEEPER", "C:\\>"]
+    rows = [r for r in rows if not r.startswith("Volume Serial Number is ")]
+    if rows != want:
+        fail("msdos", "TREE drew\n  " + "\n  ".join(rows) + "\nnot\n  " + "\n  ".join(want))
+    else:
+        print("  ok  TREE /F /A walks the folders (FCB finds for the label, 59h, 69h)")
+
+    _, rows = screen(exe, c, 'cls\\rdebug sub\\\\a.txt\\re 100 "J"\\rrcx\\r5\\rn out.txt\\rw\\rq\\rtype out.txt\\r', 6000)
+    if rows[-2:] != ["Jello", "C:\\>"] or "Writing 00005 bytes" not in rows:
+        fail("msdos", "DEBUG's load, edit and write ended as\n  " + "\n  ".join(rows))
+    else:
+        print("  ok  DEBUG loads a file, edits it and writes 5 bytes of it (26h)")
+
+    _, rows = screen(exe, c, "expand calc.ex_ dest\\\\calc.exe\\r", 15000)
+    out = [os.path.join(c, "dest", n) for n in os.listdir(os.path.join(c, "dest"))]
+    if len(out) != 1 or open(out[0], "rb").read() != open(calc, "rb").read():
+        fail("msdos", "EXPAND did not make the reference's CALC.EXE:\n  " + "\n  ".join(rows))
+    else:
+        print("  ok  EXPAND makes CALC.EXE byte for byte (TRUENAME)")
+
+    qb = os.path.join(c, "QBASIC.EXE")
+    _, rows = screen(exe, qb, "\\e{d56}{u56}fo", 5000, at=2500)
+    listed = any(re.search(r"PROG\.BAS +<b3>", r) for r in rows)
+    _, opened = screen(exe, qb, "\\e{d56}{u56}foprog.bas\\r", 8000, at=2500)
+    if not listed or not any("PROG.BAS" in r for r in opened[:2]) or not any('PRINT "HI"' in r for r in opened):
+        fail("msdos", "QBasic's File Open did not list and open PROG.BAS:\n  " + "\n  ".join(rows[:12]))
+    else:
+        print("  ok  QBasic's File Open lists PROG.BAS and opens it (29h, finds in capitals)")
+
+
+def check(exe, files, tmp, msdos=True):
     fails = {}
 
     def fail(key, msg):
@@ -514,11 +595,11 @@ def check(exe, files, tmp):
         print("  ok  big: a program too big to load stops the run, saying why, under the shell")
 
     out = subprocess.run([exe, "run", files["stop"]], capture_output=True, text=True, errors="replace").stdout
-    if not re.search(r"^stopped unhandled interrupt at [0-9A-F]{4}:0102: INT 21h function 26h is not implemented$",
+    if not re.search(r"^stopped unhandled interrupt at [0-9A-F]{4}:0102: INT 21h function 5Ch is not implemented$",
                      out, re.M):
         fail("stop", f"stop: a missing function did not stop the program by name:\n{out}")
     else:
-        print("  ok  stop: INT 21h 26h stops the program, named, at its CS:IP")
+        print("  ok  stop: INT 21h 5Ch stops the program, named, at its CS:IP")
     out = subprocess.run([exe, "run", files["div"]], capture_output=True, text=True, errors="replace").stdout
     if not re.search(r"^stopped unhandled interrupt at [0-9A-F]{4}:0105: divide error, and the program did not hook INT 0$",
                      out, re.M):
@@ -533,6 +614,8 @@ def check(exe, files, tmp):
         print("  ok  pixels: a glyph dot for dot, the ninth dot, blinking text, the cursor")
     for key, msg in gfx_checks(exe, files["gfxtest"]):
         fail(key, msg)
+    if msdos:                                          # no control breaks only it: run once
+        msdos_tools(exe, tmp, fail)
 
     for name in ("hello", "helloexe"):
         fz = subprocess.run([exe, "fuzz", files[name], "3000", "11"], capture_output=True, text=True, errors="replace")
@@ -555,7 +638,7 @@ def main():
             with tempfile.TemporaryDirectory() as tmp:
                 files = assemble(tmp)
                 exe = build(tmp, ctl)
-                fails = check(exe, files, tmp)
+                fails = check(exe, files, tmp, msdos=False)
                 hit = ctl[4] in fails
                 print(f"  {'RED  ' if hit else 'green'} {ctl[0]} -> {ctl[4]}")
                 red.append(hit)

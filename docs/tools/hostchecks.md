@@ -994,7 +994,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `vga16.c`, `vgacard16.c`, `command16.c` and `conline16.c` with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c` and `conline16.c` with
   `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
@@ -1025,7 +1025,15 @@ the rest in the sweep. Each stays a standalone script with its own
   with the check's own made Finnish table, DIR's orders, attributes, `/S`,
   `/P` and `DIRCMD`, a second drive (C:'s `DDRIVE`) keeping its own
   folder, and INT 2Eh (`tools/w16/dos/int2e.asm`) setting the master
-  environment and running a program. `--positive-control` breaks a thing
+  environment and running a program. `tools/w16/dos/fcbtest.asm` covers
+  the FCB calls (29h's parse, records in order, at random and in blocks
+  read back through a handle, a copied FCB, finds, wildcard rename and
+  delete of two files), TRUENAME, 59h after a find, 69h, 26h and a
+  handle find in capitals. With `~/CodingProjects/saunaos-other` here
+  (local only; a SKIPPED line otherwise) MS-DOS 6.22's own TREE `/F /A`,
+  DEBUG (load, edit, write), EXPAND (CALC.EX_ against the reference's
+  CALC.EXE) and QBasic's File Open run from the reference VM's `C:\DOS`
+  (mtools). `--positive-control` breaks a thing
   per check in copies (`sel << 3`, no
   relocations, flags not reaching the IRET's frame, the ninth dot blank,
   the relocation table unbounded, INT 9 with no EOI, the PIT at twice its
@@ -1033,7 +1041,9 @@ the rest in the sweep. Each stays a standalone script with its own
   a child's memory kept, no inherited handles, a pipe's reader on the
   console, GOTO finding no label, no history, a drive forgetting its
   folder, no dead-key composition, INT 2Eh's SET in the caller's copy,
-  Ctrl+Break unseen, DIR ignoring `/O`), each going red on its own check. Needs gcc and nasm. In
+  Ctrl+Break unseen, DIR ignoring `/O`, a part record's tail not zeroed,
+  29h's keep bits ignored, 59h saying nothing, a find in the disk's case),
+  each going red on its own check. Needs gcc and nasm. In
   `ondemand_sweep.py`, as w16's other checks.
 - **`uadpcm_hostcheck.py`** -- `userland/libs/media/uadpcm.c`, the MS and IMA
   ADPCM block decoder w16's waveOut plays a program's compressed sounds

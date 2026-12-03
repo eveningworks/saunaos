@@ -288,7 +288,8 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
 - **Measured against MS-DOS 6.22's own programs** (from the reference
   VM, local only): FIND, FC, SORT (typed lines, ^Z), CHOICE (errorlevel),
   ATTRIB and MEM run to their end. MORE takes only standard input, which
-  is the shell's; TREE needs the FCB finds, DEBUG 26h (roadmap).
+  is the shell's. TREE, DEBUG, EXPAND and QBasic's File Open came with
+  the FCB calls (below).
 - **Tests**: `tools/hostchecks/dos16_hostcheck.py` types by scan code
   into `keys.com` (a sample) and `tools/w16/dos/`'s `keytest`, `timertest`
   and `filetest`, asserting the screens, the milliseconds and the idle
@@ -516,6 +517,55 @@ frame; and the window's G3 (above, "Chosen").
   4:3 places, mode 12h's bars, and back to text. MS-DOS 6.22's QBasic
   (`SCREEN 13, 12, 9, 7, 1, 2`, then text) was run by hand, its copy
   being the maintainer's own.
+
+## The FCB calls and TRUENAME as built (2026-12-03)
+
+Picked 2026-12-03, both the recommended option: an open FCB's file is
+an entry of the system file table, as DOS's; and the tests are our own
+program plus MS-DOS's tools when the reference VM is here.
+
+- **The calls** (`fcb16.c`): 0Fh-17h, 21h-24h, 27h, 28h and 29h, an
+  extended FCB (FFh, the attributes) wherever a normal one goes. A
+  record is read or written at (block x 128 + record) x size, a part
+  record zero-filled (AL 3), 27h/28h in blocks with the random record
+  moved past them, 28h with no records cutting or growing the file;
+  results are in AL, never CF, as DOS's.
+- **An open FCB names an entry in its byte 18h** (DOS 3's place for it;
+  DOSBox keeps a handle there too). The entry is owned by the PSP that
+  opened it and closed at that program's end, as programs drop FCBs
+  unclosed. The FCB is the program's memory, so the byte counts only
+  when the entry was opened under the FCB's drive and name; otherwise
+  the file is opened again by name -- a copied FCB still reads.
+- **A search lives in the search FCB's reserved bytes** -- a tag, the
+  folder's index in `dosfs16.c`'s list, the next entry, the attributes
+  and whether the folder is a root -- as a handle find's lives in its
+  DTA. A find answers only names that fit 8.3, in capitals, folders only
+  when an extended FCB asks, no `.` or `..` in a root, and the volume
+  label alone for attribute 08h. 13h and 17h gather their matches
+  before deleting or renaming any, or the walk by index skips the entry
+  after each one changed.
+- **29h** follows DOS's parse: blanks skipped, one leading separator
+  with AL bit 0, a drive, `*` filling a field with `?`, characters past
+  eight passed over, `.` and `..` as names, and bits 1-3 keeping the
+  drive, name or extension the string does not give. A letter that is no
+  drive answers FFh.
+- **Their neighbours**: 26h (DEBUG's new PSP: the running one copied,
+  its own handle table, the running program its parent, DOSBox's
+  choice); 60h TRUENAME (`w16_dos_truename()`: capitals, `.` and `..`
+  out, `*` spelt as `?`s, nothing need exist), which the shell's
+  `TRUENAME` command now uses too; 69h, the serial number (the drive's
+  folder hashed, so it stays put) beside the label and `FAT16`; and 59h
+  answering the last error with its class -- TREE asks it when a find
+  runs out and stopped at its first folder while 59h said "none". **A
+  handle find's names come back in capitals** (4Eh/4Fh, for Windows
+  programs too), as a FAT directory holds them: QBasic lists `*.*` and
+  matches `*.BAS` itself, case and all, so a lower-case file was never
+  listed.
+- **Tests**: `tools/w16/dos/fcbtest.asm` in `dos16_hostcheck.py`, with
+  four positive controls; and, when `~/CodingProjects/saunaos-other`'s
+  reference VM is here, MS-DOS 6.22's TREE `/F /A`, a DEBUG session that
+  loads, edits and writes a file, EXPAND making Windows 3.11's CALC.EXE
+  byte for byte, and QBasic's File Open listing and opening a `.BAS`.
 
 ## Not planned
 

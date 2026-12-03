@@ -579,7 +579,8 @@ text screen drawn in the IBM VGA's own font. The keyboard (INT 9, INT
 16h, the console's line input, Ctrl+C), the timer and interrupt
 controller a program can reprogram, files on w16's drives, and a speed
 like DOSBox's (`docs/design/dos-design.md`, stages 0, 1, 1b and 2): MS-DOS
-6.22's own FIND, FC, SORT, CHOICE, ATTRIB and MEM run. **Graphics**: a
+6.22's own FIND, FC, SORT, CHOICE, ATTRIB, MEM, TREE, DEBUG and EXPAND run,
+FCB calls and all. **Graphics**: a
 VGA with CGA's, EGA's and VGA's modes -- 320x200 in 4 or 256 colours,
 640x350 and 640x480 in 16, the planes and latches, mode X, the palette
 -- so QBasic's SCREEN modes draw; every graphics mode is shown at 4:3 in

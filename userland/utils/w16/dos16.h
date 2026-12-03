@@ -188,6 +188,8 @@ struct dos16 {
     uint8_t conin[258];
     unsigned conin_pos, conin_len;
     uint8_t sft_refs[256];      // the JFT entries naming each file (dos16.c)
+    uint16_t fcb_owner[256];    // fcb16.c: the PSP whose FCB opened each file (0: a handle's)
+    uint8_t fcb_name[256][12];  // and the FCB's drive and name it was opened under
 };
 
 // How a program ended, as 4Dh's AH says it.
@@ -324,6 +326,18 @@ void dos16_unredirect(struct dos16 *d, unsigned h, uint8_t saved);
 int dos16_mem_resize(struct dos16 *d, uint16_t block, uint16_t paras);
 uint16_t dos16_mem_alloc(struct dos16 *d, uint16_t paras);
 void dos16_mem_free(struct dos16 *d, uint16_t block);
+
+// The system file table's entries, which handles and FCBs share: a file dosfs16.c opened (`fh`, its
+// handle) made an entry with one reference, or -1 with the file closed; an entry's dosfs16.c handle,
+// -1 when it is no open file; a reference dropped, the file closed with the last.
+int dos16_sft_adopt(struct dos16 *d, int fh);
+int dos16_sft_handle(const struct dos16 *d, int sft);
+void dos16_sft_drop(struct dos16 *d, int sft);
+
+// fcb16.c: DOS's file control blocks -- 0Fh-17h, 21h-24h, 27h-29h -- and the files a program's FCBs
+// still hold, closed at its end.
+int fcb16_int21(struct dos16 *d);
+void fcb16_ended(struct dos16 *d, uint16_t psp);
 
 // command16.c: COMMAND.COM -- a stub in the guest (its PSP, its stack, the INT 21h 4Bh it makes) and
 // the shell itself here: the prompt, the built-in commands, .BAT files, redirection and pipes.

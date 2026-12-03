@@ -39,6 +39,13 @@ int w16_dos_chdir(const char *dos);               // that drive's folder AND tha
 const char *w16_dos_split(const char *spec, char *dir, size_t cap);   // a spec's folder; its last part
 int w16_dir_list(const char *dos, const char *pattern, unsigned attr, void (*add)(void *, const char *),
                  void *ctx);                      // DlgDirList's entries of a folder
+// TRUENAME (INT 21h 60h): `dos` as a full path in capitals, "." and ".." taken out and a '*' spelt as
+// '?'s; nothing need exist. 0, or a DOS error.
+int w16_dos_truename(const char *dos, char *out, size_t cap);
+// The folders finds have walked, each kept once, so a find's state can name one in two bytes: its
+// index (-1 out of memory), and the host folder an index names (NULL for none).
+int w16_dos_dir_id(const char *host);
+const char *w16_dos_dir_host(unsigned id);
 
 // Handles. Open the DOS way -- mode 0 read, 1 write, 2 both; create truncates: a handle, or -(DOS error).
 int w16_open_dos(const char *dos, int mode, int create, char *full, size_t full_cap);
@@ -56,6 +63,7 @@ int w16_file_close(unsigned h);
 int w16_dos_file(struct cpu16 *c);
 void w16_dos_set_dta(uint32_t far);               // seg:off (sel:off): where a find writes, until 1Ah moves it
 uint32_t w16_dos_get_dta(void);                   // the DTA, segment:offset
+void w16_dos_set_error(int e);                    // the error 59h reports, for a call outside this file
 // INT 1Ah 00h/02h/04h from the host's clock (a Windows program's: its BIOS area is not a PC's); -1
 // for another function.
 int w16_bios_time(struct cpu16 *c);

@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 219 | 325 |
+| [The GUI](#the-gui) | 217 | 327 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **648** | **1044** |
+| **Total** | **646** | **1046** |
 <!-- END at-a-glance -->
 
 
@@ -750,8 +750,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 are built (2026-12-03): our own layer on w16's CPU, inside `w16`.
 
-- [ ] DOS's FCB calls (0Fh-17h, 21h-24h, 29h, 26h) are missing: TREE stops at 11h, QBasic's File Open at 29h, DEBUG at 26h
-- [ ] INT 21h 60h (TRUENAME, a path made canonical) is missing, so MS-DOS 6.22's EXPAND.EXE stops before expanding anything
 - [ ] A DOS program's speed is fixed at 3000 instructions a millisecond: no "as fast as possible" and no setting till stage 5
 - [ ] DOS stage 3: sound -- the speaker, a Sound Blaster with DMA, an OPL synthesizer
 - [ ] A DOS program has no mouse: INT 33h answers "no driver", so a game wanting one cannot be played
@@ -760,7 +758,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS stage 5: DOS programs in Retro Launcher -- D2, the sidebar split by system, each program's own settings
 - [ ] DOS stage 6: the JIT for 16-bit real-mode code
 
-*14 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*16 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

@@ -1485,10 +1485,8 @@ static enum run c_ctty(struct dos16 *d, struct dos16_shell *sh, char *a) {
 static enum run c_truename(struct dos16 *d, struct dos16_shell *sh, char *a) {
     (void)sh;
     a = skip_blanks(a);
-    char host[1024], full[DOS_PATH * 2];
-    int e = w16_dos_path(*a ? a : ".", host, sizeof host, 1, full, sizeof full);
-    if (e) { out(d, "Path not found\r\n"); return R_DONE; }
-    upcase(full);
+    char full[DOS_PATH];
+    if (w16_dos_truename(*a ? a : ".", full, sizeof full)) { out(d, "Path not found\r\n"); return R_DONE; }
     outf(d, "%s\r\n", full);
     return R_DONE;
 }

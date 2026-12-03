@@ -540,6 +540,7 @@ static void con_str(struct dos16 *d, const char *s) {
 
 static int fail(struct dos16 *d, int err) {
     d->cpu.r[R_AX].w = (uint16_t)err;
+    w16_dos_set_error(err);
     bios16_ret_flag(d, F_CF, 1);
     return 0;
 }
@@ -735,6 +736,18 @@ static void drop_sft(struct dos16 *d, int sft) {
     w16_file_close((unsigned)sft + 2);
 }
 
+int dos16_sft_adopt(struct dos16 *d, int fh) {
+    if (fh < 5 || fh - 2 >= SFT_NONE) { w16_file_close((unsigned)fh); return -1; }
+    d->sft_refs[fh - 2]++;
+    return fh - 2;
+}
+
+int dos16_sft_handle(const struct dos16 *d, int sft) {
+    return sft >= SFT_FILE && sft < SFT_NONE && d->sft_refs[sft] ? sft + 2 : -1;
+}
+
+void dos16_sft_drop(struct dos16 *d, int sft) { drop_sft(d, sft); }
+
 // A file dosfs16.c opened, given a handle in the JFT; -1 (and the file closed) when it is full.
 static int adopt(struct dos16 *d, unsigned fh) {
     if (fh < 5 || fh - 2 >= SFT_NONE) { w16_file_close(fh); return -1; }
@@ -813,6 +826,7 @@ void dos16_release(struct dos16 *d) {
             d->sft_refs[sft] = 0;
             w16_file_close(sft + 2);
         }
+    memset(d->fcb_owner, 0, sizeof d->fcb_owner);
 }
 
 static int f3c(struct dos16 *d) {                      // create, open, create-new, extended open: a file into the JFT
@@ -1255,6 +1269,7 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     memcpy(d->mem + 0x22 * 4, d->mem + at(psp, PSP_INT22), 12);   // 22h, 23h, 24h as the program found them
     if (how != DOS16_END_RESIDENT) {
         close_handles(d);
+        fcb16_ended(d, psp);
         free_owned(d, psp);
     }
     d->psp = parent;
@@ -1368,6 +1383,66 @@ uint16_t dos16_mem_alloc(struct dos16 *d, uint16_t paras) {
 void dos16_mem_free(struct dos16 *d, uint16_t block) { mem_free(d, block); }
 
 static int f50(struct dos16 *d) { d->psp = d->cpu.r[R_BX].w; return 0; }
+
+// A new PSP at DX (DEBUG's, for a program it has not loaded): the running one's copied with INT 22h-24h
+// as they are now and a table of its own for the first 20 handles, the running program its parent
+// (DOSBox's; it does not become the current PSP).
+static int f26(struct dos16 *d) {
+    uint16_t seg = d->cpu.r[R_DX].w;
+    if (seg < DOS16_FIRST_MCB || seg >= DOS16_MEM_TOP - 0x10 || seg == d->psp) return 0;
+    uint8_t *p = d->mem + at(seg, 0);
+    memmove(p, d->mem + at(d->psp, 0), 0x100);
+    memcpy(p + PSP_INT22, d->mem + 0x22 * 4, 12);
+    wr16(d, at(seg, PSP_PARENT), d->psp);
+    for (unsigned h = 0; h < 20; h++) {
+        uint8_t *j = jft(d, h);
+        p[0x18 + h] = j ? *j : SFT_NONE;
+        if (j && *j >= SFT_FILE && *j != SFT_NONE) d->sft_refs[*j]++;
+    }
+    wr16(d, at(seg, 0x32), 20);
+    wr16(d, at(seg, 0x34), 0x18);
+    wr16(d, at(seg, 0x36), seg);
+    return 0;
+}
+
+// The volume serial number (00h, into DS:DX: an info level, the number, the label, "FAT16   "); 01h
+// setting one is taken and forgotten. The number is the drive's folder hashed, so it stays put.
+static int f69(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint8_t al = (uint8_t)c->r[R_AX].w, bl = (uint8_t)c->r[R_BX].w;
+    char drv = bl ? (char)('A' + bl - 1) : w16_dos_cwd()[0], label[64];
+    const char *root = bl <= 26 ? w16_drive_root(drv) : 0;
+    if (!root) return fail(d, E_DRIVE);
+    if (al == 1) return ok(d);
+    if (al != 0) return fail(d, E_FUNC);
+    uint8_t *p = cpu16_ptr(c, c->sreg[S_DS], c->r[R_DX].w, 0x18, 1);
+    if (!p) return -1;
+    uint32_t serial = 2166136261u;
+    for (const char *s = root; *s; s++) serial = (serial ^ (uint8_t)*s) * 16777619u;
+    serial ^= (uint32_t)drv;
+    memset(p, 0, 0x18);
+    memcpy(p + 2, &serial, 4);
+    memset(p + 6, ' ', 11);
+    if (w16_drive_label_of(drv, label, sizeof label))
+        for (unsigned i = 0; i < 11 && label[i]; i++) p[6 + i] = (uint8_t)toupper((unsigned char)label[i]);
+    else
+        memcpy(p + 6, "NO NAME    ", 11);
+    memcpy(p + 0x11, "FAT16   ", 8);
+    return ok(d);
+}
+
+// TRUENAME: DS:SI's path made canonical into ES:DI's 128 bytes.
+static int f60(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    char in[DOS_PATH], out[DOS_PATH];
+    if (far_string(d, c->sreg[S_DS], c->r[R_SI].w, in, sizeof in) < 0) return fail(d, E_PATH);
+    int e = w16_dos_truename(in, out, sizeof out);
+    if (e) return fail(d, e);
+    uint8_t *p = cpu16_ptr(c, c->sreg[S_ES], c->r[R_DI].w, (uint32_t)strlen(out) + 1, 1);
+    if (!p) return -1;
+    memcpy(p, out, strlen(out) + 1);
+    return ok(d);
+}
 static int f58(struct dos16 *d) {                      // the allocation strategy: first fit, and it stays
     struct cpu16 *c = &d->cpu;
     uint8_t al = (uint8_t)c->r[R_AX].w;
@@ -1470,7 +1545,11 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x3F] = f3f, [0x40] = f3f, [0x42] = f42, [0x44] = f44, [0x45] = f45, [0x46] = f46, [0x48] = f48,
     [0x49] = f49, [0x4A] = f4a, [0x4B] = f4b, [0x4C] = f4c, [0x31] = f31, [0x4D] = f4d, [0x50] = f50, [0x51] = f62, [0x52] = f52, [0x57] = f57,
     [0x58] = f58, [0x5B] = f3c, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
-    [0x6C] = f3c,
+    [0x6C] = f3c, [0x26] = f26, [0x60] = f60, [0x69] = f69,
+    [0x0F] = fcb16_int21, [0x10] = fcb16_int21, [0x11] = fcb16_int21, [0x12] = fcb16_int21, [0x13] = fcb16_int21,
+    [0x14] = fcb16_int21, [0x15] = fcb16_int21, [0x16] = fcb16_int21, [0x17] = fcb16_int21, [0x21] = fcb16_int21,
+    [0x22] = fcb16_int21, [0x23] = fcb16_int21, [0x24] = fcb16_int21, [0x27] = fcb16_int21, [0x28] = fcb16_int21,
+    [0x29] = fcb16_int21,
 };
 
 int dos16_int1b(struct dos16 *d) {
