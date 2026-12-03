@@ -246,12 +246,12 @@ void command16_free(struct dos16 *d);
 #define DOS16_COMSPEC "Z:\\COMMAND.COM"
 
 // vga16.c: the screen as 720x400 pixels -- 9x16 cells, CP437 from the VGA's
-// font (vgafont16.c), the 16 colours, and the blinking attributes and cursor
-// as they are on `frame` (a count at the VGA's 70 Hz: the cursor blinks every
-// 16 frames, blinking text every 32).
+// font (vgafont16.c), the 16 colours, blinking text as it is on `frame` (a
+// count at the VGA's 70 Hz: every 32 frames), and the cursor lit or not --
+// the window blinks it at the desktop caret's pace, not the VGA's 16 frames.
 #define DOS16_PIX_W (DOS16_COLS * 9)
 #define DOS16_PIX_H (DOS16_ROWS * 16)
-void vga16_render_text(const struct dos16_screen *s, unsigned frame, uint32_t *px);
+void vga16_render_text(const struct dos16_screen *s, unsigned frame, int cursor_on, uint32_t *px);
 extern const uint8_t vga16_font[256 * 16];
 
 #endif

@@ -12,8 +12,8 @@ static const uint32_t g_pal[16] = {
     0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
 };
 
-void vga16_render_text(const struct dos16_screen *s, unsigned frame, uint32_t *px) {
-    int text_on = !(frame & 16), cursor_on = !(frame & 8);
+void vga16_render_text(const struct dos16_screen *s, unsigned frame, int cursor_on, uint32_t *px) {
+    int text_on = !(frame & 16);
     // The cursor: scan lines start..end of its cell; bit 5 of the start, or a start past the end, hides it.
     int cs = s->cur_start & 0x1F, ce = s->cur_end & 0x1F;
     int show_cursor = cursor_on && !(s->cur_start & 0x20) && cs <= ce && cs < 16;

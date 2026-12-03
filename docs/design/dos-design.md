@@ -204,7 +204,7 @@ with DOS and the BIOS in the host behind BOP stubs".
   program's own INT (`not implemented at 0F00:0102`).
 - **The screen**: `vga16.c` draws B800h's 80x25 cells at 720x400 from
   the VGA font, the ninth dot repeated for C0h-DFh, blinking attributes
-  and the cursor at the VGA's 70 Hz rate; the window shows it through
+  at the VGA's 70 Hz rate (the cursor too, until stage 1b); the window shows it through
   w16's scaler. No keyboard yet, no speed budget: a program runs flat
   out until it ends (roadmap).
 - **Tests**: `tools/hostchecks/dos16_hostcheck.py` (real mode's cases,
@@ -329,9 +329,20 @@ mockups; I2, Terminal's tile, and System's folder not picked).
 - **The window**: `w16 PROG` boots the shell with the program as its
   command (`dos16_boot_shell()`), its exit code the program's; a `.BAT`
   the same. A program that cannot load (too big, not there, no DOS
-  program) stops the run with the reason, as before the shell. `w16 --prompt [FOLDER]` (the Start menu's entry: drive C:)
-  is a prompt whose window closes at EXIT and whose title names the
-  program running (`HELLO - DOS Prompt`, from its MCB).
+  program) stops the run with the reason, as before the shell.
+  `w16 --prompt [FOLDER]` (the Start menu's entry: drive C:) is a prompt
+  whose window closes at EXIT and whose title names the program running
+  (`HELLO - DOS Prompt`, from its MCB).
+- **The cursor blinks at the desktop caret's pace** (500 ms, lit from
+  each key, solid when `desktop.caret_blink` is off;
+  `uui_caret_lit_endless()`), as Windows' console follows the system's
+  caret blink time; the VGA's own 16 frames (114 ms a phase, DOSBox's)
+  read as a flicker on a modern screen. Picked by the maintainer
+  2026-12-03: unlike a text field's caret it does not stop after ten
+  seconds, as a DOS program may wait at its prompt for as long as it
+  likes -- a deliberate exception to "an idle screen sits still"
+  (`docs/gui-guidelines.md`), kept small by blinking only while the
+  window has the focus. Blinking text keeps the VGA's rate.
 - **Tests**: `tools/hostchecks/dos16_hostcheck.py` runs
   `tools/w16/dos/exectest.asm` (EXEC, 4Dh once, the child's memory freed,
   standard output redirected into a child, a missing program's error 2)

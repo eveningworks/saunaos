@@ -25,6 +25,7 @@
 #include "ui/uapp.h"
 #include "ui/ugfx.h"
 #include "ui/uui_button.h"
+#include "ui/uui_caret.h"   // the cursor blinks at the desktop caret's pace
 #include "ui/uui_statusbar.h"
 #include "ui/uui_widget.h"
 #include "common/w16prefs.h"   // W16_PATH_MAX
@@ -77,6 +78,7 @@ static struct {
     char title[48];
     char shown_prog[9];           // the prompt's title names this program
     int held[16], nheld;          // the main thread's: keys down, released when the focus goes
+    int focused;                  // only the focused window's cursor blinks
 } g = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
 
 static double since(const struct timespec *t0) {
@@ -167,6 +169,7 @@ static int start(void) {
     g.gen++;
     pthread_mutex_unlock(&g.lock);
     clock_gettime(CLOCK_MONOTONIC, &g.t0);
+    uui_caret_reset();
     if (pthread_create(&g.cpu, 0, cpu_main, 0) != 0) {
         snprintf(g.stop, sizeof g.stop, "cannot start the program's thread");
         return -1;
@@ -242,6 +245,7 @@ static void on_size(int *w, int *h) {
 
 static void on_open(struct uapp *a) {
     g.a = a;
+    g.focused = 1;
     if (start() < 0) {
         pthread_mutex_lock(&g.lock);
         g.state = DOS16_STOPPED;
@@ -256,11 +260,19 @@ static void on_resize(struct uapp *a, int w, int h) {
     place(w, h);
 }
 
-// The blink's phase as the VGA has it at 70 frames a second: what vga16_render_text() reads of it.
+// Blinking text's phase as the VGA has it at 70 frames a second: what vga16_render_text() reads of it.
 static unsigned frame_now(void) { return (unsigned)(since(&g.t0) * 70.0); }
 
+// The cursor lit: the desktop caret's pace and setting (Windows' console follows the system caret's
+// blink time; the VGA's own 16 frames read as a flicker), lit from each key, and -- the maintainer's
+// pick -- never stopping while focused, as a DOS program may wait at its prompt for as long as it
+// likes. Solid while another window has the focus, so a background prompt sits still.
+static int cursor_lit(void) { return !g.focused || uui_caret_lit_endless(); }
+
 static int on_tick(struct uapp *a) {
-    unsigned frame = frame_now(), phase = frame & 24;
+    unsigned frame = frame_now();
+    int lit = cursor_lit();
+    unsigned phase = (frame & 16) | (unsigned)lit;
     pthread_mutex_lock(&g.lock);
     int ended = g.state != DOS16_RUNNING, fresh = g.gen != g.shown_gen;
     static struct dos16_screen s;                     // the main thread's alone
@@ -275,7 +287,7 @@ static int on_tick(struct uapp *a) {
     }
     if (!fresh && (phase == g.shown_phase || ended)) return 0;
     g.shown_phase = phase;
-    vga16_render_text(&s, ended ? 0 : frame, g.px);   // an ended program's screen holds still
+    vga16_render_text(&s, ended ? 0 : frame, ended || lit, g.px);   // an ended program's screen holds still
     return 1;
 }
 
@@ -297,12 +309,14 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
     int i = 0;
     while (i < g.nheld && g.held[i] != code) i++;
     if (down && i == g.nheld && g.nheld < (int)(sizeof g.held / sizeof g.held[0])) g.held[g.nheld++] = code;
+    if (down) uui_caret_reset();                       // typing: the cursor lit, its blink afresh
     if (!down && i < g.nheld) g.held[i] = g.held[--g.nheld];
     if (g.cpu_on) key_to_machine(code, down);
 }
 
 static void on_focus(struct uapp *a, int focused) {
-    (void)a;
+    g.focused = focused;
+    uapp_redraw(a);                                    // the cursor solid, or blinking again
     if (focused) return;
     while (g.nheld) {
         int code = g.held[--g.nheld];

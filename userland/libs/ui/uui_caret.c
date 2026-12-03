@@ -51,6 +51,16 @@ void uui_caret_reset(void) {
     g_asked = phase();
 }
 
+int uui_caret_lit_endless(void) {
+    unsigned long long now = sys_monotonic_ns();
+    if (g_blink < 0 || now - g_read_ns > 2000000000ULL) {   // a setting changed with no key typed
+        g_blink = read_setting();
+        g_read_ns = now;
+    }
+    if (!g_blink || !g_t0_ns) return 1;
+    return (now - g_t0_ns) / 1000000ULL / UUI_CARET_HALF_MS % 2 == 0;
+}
+
 int uui_caret_wait_ms(void) {
     int p = phase();
     if (g_drawn < 0) return -1;

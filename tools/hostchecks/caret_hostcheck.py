@@ -66,15 +66,28 @@ DRIVER = r"""
 static unsigned long long g_now;
 unsigned long long sys_monotonic_ns(void) { return g_now; }
 unsigned long long uui_anim_now_ns(void) { return g_now; }
+static const char *g_setting = "on";
 int usetting_get(const char *name, char *out, size_t cap) {
     (void)name;
-    strncpy(out, "on", cap);
+    strncpy(out, g_setting, cap);
     return 1;
 }
 // +1 ns: a t0 of exactly 0 means "no input yet" to the code under test.
 static void at(long ms) { g_now = (unsigned long long)ms * 1000000ull + 1; }
 
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "endless")) {   // uui_caret_lit_endless(): "ms lit" every 250 ms
+        g_setting = argv[2];
+        at(1000);
+        printf("before %d\n", uui_caret_lit_endless());   // no input yet: solid
+        at(0);
+        uui_caret_reset();
+        for (long ms = 0; ms <= 30000; ms += 250) {
+            at(ms + 10);
+            printf("%ld %d\n", ms, uui_caret_lit_endless());
+        }
+        return 0;
+    }
     if (argc < 4) return 2;
     long clock = atol(argv[1]), lose = atol(argv[2]), late = atol(argv[3]);
     const long end = """ + str(END_MS) + r""";
@@ -188,6 +201,19 @@ def main():
             if frozen:
                 fails.append(f"waking {late} ms late, the field does not blink with the "
                              f"clock's frame at {len(frozen)} of 200 offsets, e.g. +{frozen[0]} ms")
+
+        # A CONSOLE'S CURSOR (uui_caret_lit_endless(), w16's DOS window): the same 500 ms phases
+        # past the ten-second stop, solid with the setting off, solid before any input.
+        for setting in ("on", "off"):
+            checks += 1
+            out = subprocess.run([exe, "endless", setting], capture_output=True, text=True).stdout.split()
+            before, pairs = out[1], list(zip(out[2::2], out[3::2]))
+            want = [(str(ms), "1" if setting == "off" or (ms // HALF_MS) % 2 == 0 else "0")
+                    for ms in range(0, 30001, 250)]
+            if before != "1" or pairs != want:
+                bad = next(((a, b) for a, b in zip(pairs, want) if a != b), None)
+                fails.append(f"the endless blink with the setting {setting}: before input {before}, "
+                             f"first wrong (got, want) {bad}")
 
         # FOCUS LOST mid-blink (phase 3): one more ask at most, then quiet.
         checks += 1

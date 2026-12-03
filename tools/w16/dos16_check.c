@@ -400,7 +400,7 @@ static int render(const char *out) {
     FILE *f = fopen(out, "wb");
     if (!f) return 1;
     for (unsigned frame = 0; frame < 2; frame++) {          // frame 0: all lit; frame 24: cursor and blink off
-        vga16_render_text(&s, frame ? 24 : 0, px);
+        vga16_render_text(&s, frame ? 24 : 0, !frame, px);
         fprintf(f, "P6\n%d %d\n255\n", DOS16_PIX_W, DOS16_PIX_H);
         for (int i = 0; i < DOS16_PIX_W * DOS16_PIX_H; i++) {
             uint8_t rgb[3] = { (uint8_t)(px[i] >> 16), (uint8_t)(px[i] >> 8), (uint8_t)px[i] };
