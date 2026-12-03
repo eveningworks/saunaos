@@ -35,11 +35,53 @@ static struct dos16 g_d;
 // the host's tree.
 static char g_drive_c[1024];
 FILE *g_w16_trace;
-const char *w16_drive_root(char d) { return (d == 'C' || d == 'c') && g_drive_c[0] ? g_drive_c : 0; }
+// D: is C:'s DDRIVE folder, where a test made one: a second drive for each drive's own folder.
+const char *w16_drive_root(char d) {
+    static char drive_d[1100];
+    struct stat st;
+    if ((d == 'D' || d == 'd') && g_drive_c[0]) {
+        snprintf(drive_d, sizeof drive_d, "%s/DDRIVE", g_drive_c);
+        return stat(drive_d, &st) == 0 && S_ISDIR(st.st_mode) ? drive_d : 0;
+    }
+    return (d == 'C' || d == 'c') && g_drive_c[0] ? g_drive_c : 0;
+}
 int w16_drive_label_of(char d, char *out, size_t cap) {
     if (!w16_drive_root(d)) return 0;
     snprintf(out, cap, "TESTDISK");
     return 1;
+}
+
+// KEYB's seam: a made "FI" -- the Finnish keys' 437 letters, AltGr+2 '@', a dead diaeresis (Shift: a
+// dead circumflex) composing a-umlaut and o-umlaut, Caps Lock on the letters -- and US, the BIOS's.
+int keyb16_load(struct dos16 *d, const char *code) {
+    struct dos16_keyb *k = &d->keyb;
+    int fi = !strcasecmp(code, "FI") || !strcasecmp(code, "SU");
+    if (!fi && strcasecmp(code, "US")) return -1;
+    free(k->comp);
+    memset(k, 0, sizeof *k);
+    snprintf(k->code, sizeof k->code, "%s", fi ? "FI" : "US");
+    if (!fi) return 0;
+    static const struct { uint8_t sc, ch[4], dead, caps; } keys[] = {
+        { 0x03, { '2', '"', '@', 0 }, 0, 0 },
+        { 0x1A, { 0x86, 0x8F, 0, 0 }, 0, 1 },          // a-ring
+        { 0x1B, { '"', '^', '~', 0 }, 7, 0 },          // dead diaeresis, circumflex, tilde
+        { 0x27, { 0x94, 0x99, 0, 0 }, 0, 1 },          // o-umlaut
+        { 0x28, { 0x84, 0x8E, 0, 0 }, 0, 1 },          // a-umlaut
+    };
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+        memcpy(k->ch[keys[i].sc], keys[i].ch, 4);
+        k->mapped[keys[i].sc] = 1;
+        k->dead[keys[i].sc] = keys[i].dead;
+        k->caps[keys[i].sc] = keys[i].caps;
+    }
+    static const struct dos16_keyb_compose comp[] = {
+        { 0x1B, 0, 'a', 0x84 }, { 0x1B, 0, 'o', 0x94 }, { 0x1B, 0, 'u', 0x81 }, { 0x1B, 1, 'a', 0x83 },
+    };
+    k->comp = malloc(sizeof comp);
+    if (!k->comp) return -1;
+    memcpy(k->comp, comp, sizeof comp);
+    k->ncomp = sizeof comp / sizeof comp[0];
+    return 0;
 }
 
 static uint8_t *slurp(const char *path, uint32_t *size) {
@@ -268,18 +310,41 @@ static int key_of(char ch, int *shift) {
     return 0;
 }
 
-// The keys of TEXT, each a code with Shift or Ctrl held: -1 entries end it.
-struct typed { int code, shift, ctrl; };
+// The keys of TEXT, each a code with Shift, Ctrl, Alt or AltGr (the right Alt) held: -1 entries end it.
+// {sh} {ctl} {alt} {ra} hold theirs for the key after; {kNN} is evdev key NN; {brk} Ctrl+Pause.
+struct typed { int code, shift, ctrl, alt, altgr; };
 static int parse_keys(const char *t, struct typed *out, int cap) {
     static const struct { const char *name; int code; } named[] = {
         { "{up}", INPUT_KEY_UP }, { "{down}", INPUT_KEY_DOWN }, { "{left}", INPUT_KEY_LEFT },
         { "{right}", INPUT_KEY_RIGHT }, { "{f1}", INPUT_KEY_F1 }, { "{home}", INPUT_KEY_HOME },
         { "{end}", INPUT_KEY_END }, { "{pgdn}", INPUT_KEY_PAGEDOWN }, { "{f12}", INPUT_KEY_F12 },
+        { "{f2}", INPUT_KEY_F2 }, { "{f3}", INPUT_KEY_F3 }, { "{f4}", INPUT_KEY_F4 }, { "{f5}", INPUT_KEY_F5 },
+        { "{f6}", INPUT_KEY_F6 }, { "{f7}", INPUT_KEY_F7 }, { "{f8}", INPUT_KEY_F8 }, { "{f9}", INPUT_KEY_F9 },
+        { "{ins}", INPUT_KEY_INSERT }, { "{del}", INPUT_KEY_DELETE }, { "{pgup}", INPUT_KEY_PAGEUP },
     };
     int n = 0;
+    struct typed held = { 0, 0, 0, 0, 0 };
     while (*t && n < cap) {
-        struct typed k = { 0, 0, 0 };
-        if (t[0] == '^' && t[1]) { k.ctrl = 1; k.code = key_of((char)(t[1] | 0x20), &k.shift); k.shift = 0; t += 2; }
+        struct typed k = held;
+        if (!strncmp(t, "{sh}", 4) || !strncmp(t, "{ctl}", 5) || !strncmp(t, "{alt}", 5) || !strncmp(t, "{ra}", 4)) {
+            if (t[1] == 's') held.shift = 1;
+            else if (t[1] == 'c') held.ctrl = 1;
+            else if (t[1] == 'a') held.alt = 1;
+            else held.altgr = 1;
+            t = strchr(t, '}') + 1;
+            continue;
+        }
+        held = (struct typed){ 0, 0, 0, 0, 0 };
+        if (t[0] == '{' && t[1] == 'k' && t[2] >= '0' && t[2] <= '9') {
+            k.code = atoi(t + 2);
+            t = strchr(t, '}');
+            if (!t) return -1;
+            t++;
+        } else if (!strncmp(t, "{brk}", 5)) {
+            k.ctrl = 1;
+            k.code = INPUT_KEY_PAUSE;
+            t += 5;
+        } else if (t[0] == '^' && t[1]) { k.ctrl = 1; k.code = key_of((char)(t[1] | 0x20), &k.shift); k.shift = 0; t += 2; }
         else if (t[0] == '\\' && t[1]) {
             k.code = t[1] == 'r' ? INPUT_KEY_ENTER : t[1] == 'b' ? INPUT_KEY_BACKSPACE : t[1] == 'e' ? INPUT_KEY_ESC
                    : t[1] == 't' ? INPUT_KEY_TAB : 0;
@@ -289,7 +354,9 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
                 if (!strncmp(t, named[i].name, strlen(named[i].name))) { k.code = named[i].code; t += strlen(named[i].name); break; }
             if (!k.code) return -1;
         } else {
-            k.code = key_of(*t++, &k.shift);
+            int sh;
+            k.code = key_of(*t++, &sh);
+            k.shift |= sh;
         }
         if (!k.code) return -1;
         out[n++] = k;
@@ -348,11 +415,15 @@ static int run_file(int argc, char **argv) {
             struct typed *k = &typed[(ms - at_ms) / 30];
             if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 1);
             if (k->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 1);
+            if (k->alt) dos16_key(&g_d, INPUT_KEY_LEFTALT, 1);
+            if (k->altgr) dos16_key(&g_d, INPUT_KEY_RIGHTALT, 1);
             dos16_key(&g_d, k->code, 1);
         }
         if (ms > at_ms && (ms - at_ms) % 30 == 10 && (int)((ms - at_ms) / 30) < ntyped) {
             struct typed *k = &typed[(ms - at_ms) / 30];
             dos16_key(&g_d, k->code, 0);
+            if (k->altgr) dos16_key(&g_d, INPUT_KEY_RIGHTALT, 0);
+            if (k->alt) dos16_key(&g_d, INPUT_KEY_LEFTALT, 0);
             if (k->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 0);
             if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 0);
         }
@@ -371,7 +442,12 @@ static int run_file(int argc, char **argv) {
     for (int r = 0; r < DOS16_ROWS; r++) {
         char line[DOS16_COLS + 1];
         dos16_row_text(&s, r, line, sizeof line);
-        if (line[0]) printf("row %d %s\n", r, line);
+        if (!line[0]) continue;
+        printf("row %d ", r);                          // a character past ASCII as <hh>: 437 is no UTF-8
+        for (const char *p = line; *p; p++)
+            if ((unsigned char)*p >= 0x80) printf("<%02x>", (unsigned char)*p);
+            else putchar(*p);
+        putchar('\n');
     }
     free(img);
     return 0;

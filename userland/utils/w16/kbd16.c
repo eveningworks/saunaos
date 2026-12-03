@@ -5,8 +5,10 @@
 //
 // The path is the PC's own, so a game that hooks INT 9 and reads port 60h
 // sees every make and break code, and a program that reads the BDA's
-// buffer directly finds the keys there. THE CHARACTERS ARE THE US LAYOUT's,
-// as a BIOS without KEYB gave them (the roadmap has the host's layout).
+// buffer directly finds the keys there. THE CHARACTERS ARE KEYB'S: the
+// layout in d->keyb (SaunaOS's, or the one KEYB named) where it has the key,
+// else the US layout's, as a BIOS without KEYB gave them; the scan codes are
+// the key's position whatever the layout, as with DOS's KEYB.
 //
 // Typematic repeat is the keyboard's job, so it is made here from emulated
 // time: the AT's power-on 500 ms delay and 10.9 keys a second, or what INT
@@ -82,8 +84,14 @@ static int is_lock_or_shift(int code) {
 void dos16_key(struct dos16 *d, int code, int down) {
     if (code == INPUT_KEY_PAUSE) {                   // make only, and the whole sequence at once
         static const uint8_t pause[6] = { 0xE1, 0x1D, 0x45, 0xE1, 0x9D, 0xC5 };
-        if (down) pc16_key_bytes(d, pause, 6);
+        static const uint8_t brk[4] = { 0xE0, 0x46, 0xE0, 0xC6 };   // with Ctrl held: Break
+        if (down && d->ctrl_held) pc16_key_bytes(d, brk, 4);   // the keyboard knows, not the BIOS yet
+        else if (down) pc16_key_bytes(d, pause, 6);
         return;
+    }
+    if (code == INPUT_KEY_LEFTCTRL || code == INPUT_KEY_RIGHTCTRL) {
+        uint8_t bit = code == INPUT_KEY_LEFTCTRL ? 1 : 2;
+        d->ctrl_held = down ? (uint8_t)(d->ctrl_held | bit) : (uint8_t)(d->ctrl_held & ~bit);
     }
     uint8_t b[3];
     unsigned n = make_code(code, b);
@@ -174,6 +182,64 @@ static uint16_t key_word(int sc, uint8_t f, int e0) {
     return g_keys[sc][f & K_ALT ? 3 : f & K_CTRL ? 2 : shift ? 1 : 0];
 }
 
+static int buf_put(struct dos16 *d, uint16_t w);
+
+// KEYB's character for scan code `sc` with the shift states `f` (*dead: a dead key's accent), or -1 to
+// leave the key to the BIOS's own table: a key the layout lacks, Alt with it, Ctrl with no letter, AltGr
+// over nothing.
+static int keyb_char(struct dos16 *d, int sc, uint8_t f, int *dead, int *level) {
+    const struct dos16_keyb *k = &d->keyb;
+    *dead = 0;
+    if (!k->code[0] || sc >= DOS16_KEYB_KEYS || !k->mapped[sc]) return -1;
+    int shift = (f & (K_LSHIFT | K_RSHIFT)) != 0;
+    if ((d->mem[BDA(0x96)] & K3_RALT) || ((f & K_CTRL) && (f & K_ALT))) {   // AltGr, or Ctrl+Alt
+        int lv = shift && (k->ch[sc][3] || (k->dead[sc] & 8)) ? 3 : 2;      // level 4 falls back to 3
+        if (!k->ch[sc][lv]) return -1;
+        *dead = (k->dead[sc] >> lv) & 1;
+        *level = lv;
+        return k->ch[sc][lv];
+    }
+    if (f & K_ALT) return -1;
+    if (f & K_CTRL) {                                // Ctrl+letter by the letter the layout puts there
+        uint8_t c = k->ch[sc][0];
+        return c >= 'a' && c <= 'z' ? c - 0x60 : -1;
+    }
+    if ((f & K_CAPS) && k->caps[sc]) shift = !shift;
+    *dead = (k->dead[sc] >> shift) & 1;
+    *level = shift;
+    return k->ch[sc][shift];
+}
+
+// What the pending dead key makes of character ch: the composed character, or 0 for none.
+static uint8_t keyb_compose(const struct dos16_keyb *k, int ch) {
+    for (unsigned i = 0; i < k->ncomp; i++)
+        if (k->comp[i].sc == k->pending_sc && k->comp[i].level == k->pending_level && k->comp[i].base == ch)
+            return k->comp[i].out;
+    return 0;
+}
+
+// A character of the layout's typed: a dead key waits for the next, which it composes with if it can
+// -- otherwise its accent comes first (Windows' rule, and SaunaOS's: api/keyboard_layout.h).
+static void keyb_typed(struct dos16 *d, int sc, int ch, int dead, int level) {
+    struct dos16_keyb *k = &d->keyb;
+    if (k->pending) {
+        uint16_t accent = (uint16_t)(k->pending_sc << 8 | k->pending);
+        int same = dead && sc == k->pending_sc && level == k->pending_level;
+        uint8_t out = dead ? 0 : keyb_compose(k, ch);
+        k->pending = 0;
+        if (same || (!dead && ch == ' ')) { buf_put(d, accent); return; }   // the accent alone
+        if (out) { buf_put(d, (uint16_t)(sc << 8 | out)); return; }
+        buf_put(d, accent);
+    }
+    if (dead) {
+        k->pending = (uint8_t)ch;
+        k->pending_sc = (uint8_t)sc;
+        k->pending_level = (uint8_t)level;
+        return;
+    }
+    if (ch) buf_put(d, (uint16_t)(sc << 8 | ch));
+}
+
 static int buf_next(struct dos16 *d, uint16_t p) {
     uint16_t start = rd16(d, BDA(0x80)), end = rd16(d, BDA(0x82));
     p = (uint16_t)(p + 2);
@@ -218,6 +284,18 @@ int kbd16_int09(struct dos16 *d) {
     if (code == 0xE0) { *f3 |= K3_E0; pc16_eoi(d); return 0; }
     if (code == 0xE1 || code >= 0xFA) { pc16_eoi(d); return 0; }   // Pause's prefix, the keyboard's replies
     int up = code & 0x80, sc = code & 0x7F;
+    if (sc == 0x46 && (*f & K_CTRL)) {               // Ctrl+Break (Ctrl+Scroll Lock on an 84-key board)
+        if (!up) {                                   // the buffer emptied but for 0000h, 40:71's bit, INT 1Bh
+            wr16(d, BDA(0x1A), rd16(d, BDA(0x1C)));
+            buf_put(d, 0x0000);
+            d->mem[BDA(0x71)] |= 0x80;
+            pc16_eoi(d);
+            cpu16_irq_real(&d->cpu, 0x1B);
+            return 0;
+        }
+        pc16_eoi(d);
+        return 0;
+    }
     switch (sc) {
     case 0x2A: case 0x36:                            // the Shifts (E0 2A is the grey keys' fake one)
         if (!e0) {
@@ -244,7 +322,16 @@ int kbd16_int09(struct dos16 *d) {
     default:
         if (up) break;
         if (sc == 0x52 && !(*f & (K_ALT | K_CTRL))) *f ^= K_INSERT;
+        int dead, level = 0, ch = e0 ? -1 : keyb_char(d, sc, *f, &dead, &level);
+        if (ch >= 0) { keyb_typed(d, sc, ch, dead, level); break; }
         uint16_t w = key_word(sc, *f, e0);
+        if (w && d->keyb.pending) {                  // a dead key, then a key the layout left to the BIOS
+            uint8_t accent = d->keyb.pending, out = keyb_compose(&d->keyb, w & 0xFF);
+            d->keyb.pending = 0;
+            if (sc == 0x0E || sc == 0x01) break;     // Backspace or Esc takes the accent back
+            if (out && !(*f & (K_CTRL | K_ALT))) { buf_put(d, (uint16_t)(sc << 8 | out)); break; }
+            buf_put(d, (uint16_t)(d->keyb.pending_sc << 8 | accent));
+        }
         if (w) buf_put(d, w);
         break;
     }

@@ -114,6 +114,9 @@ static void cursor_set(struct dos16 *d, unsigned row, unsigned col) {
     d->mem[BDA(0x51)] = (uint8_t)row;
 }
 
+void bios16_cursor_get(struct dos16 *d, unsigned *row, unsigned *col) { cursor_get(d, row, col); }
+void bios16_cursor_set(struct dos16 *d, unsigned row, unsigned col) { cursor_set(d, row, col); }
+
 // INT 10h 06h/07h: the window from (top, left) to (bottom, right) scrolled up (dir 1) or down (-1)
 // by n lines, those uncovered blank in `attr`; n 0 (or past its height) blanks it all.
 static void scroll(struct dos16 *d, unsigned top, unsigned left, unsigned bottom, unsigned right, unsigned n,
@@ -351,7 +354,7 @@ static int (*const g_vec[256])(struct dos16 *) = {
     [0x08] = int08, [0x09] = int09, [0x0A] = nothing, [0x0B] = nothing,
     [0x0C] = nothing, [0x0D] = nothing, [0x0E] = nothing, [0x0F] = nothing,
     [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x15] = int15, [0x16] = int16, [0x1A] = int1a,
-    [0x1B] = nothing, [0x1C] = nothing,
+    [0x1B] = dos16_int1b, [0x1C] = nothing,
     [0x20] = int20, [0x21] = dos16_int21, [0x23] = nothing, [0x24] = int24,
     [0x28] = nothing, [0x2F] = nothing, [0x33] = nothing,
     [0x70] = nothing, [0x71] = nothing, [0x72] = nothing, [0x73] = nothing,

@@ -9,6 +9,7 @@
 #ifndef W16_DOS16_H
 #define W16_DOS16_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "cpu16.h"
 #include "mz.h"
@@ -87,11 +88,44 @@ struct pc16_kbc {
 
 struct dos16_shell;
 
+// A keyboard layout as the BIOS's INT 9 types it -- KEYB's job on DOS. kbd16.c reads it; keyb16.c
+// fills it from SaunaOS's layout. Per set-1 scan code and level (plain, Shift, AltGr, Shift+AltGr), a
+// CP437 character, 0 where the layout types nothing 437 has; which keys are dead, and what a dead
+// key makes of the character after it. A key the layout leaves alone types the BIOS's US character.
+#define DOS16_KEYB_KEYS 0x59
+struct dos16_keyb_compose { uint8_t sc, level, base, out; };   // dead key (sc, level), then `base`
+struct dos16_keyb {
+    char code[8];                       // KEYB's name for it ("FI"); "" the BIOS's own US keys
+    uint8_t ch[DOS16_KEYB_KEYS][4];
+    uint8_t mapped[DOS16_KEYB_KEYS];    // the layout has this key
+    uint8_t dead[DOS16_KEYB_KEYS];      // bit `level`: a dead key there, ch its accent typed alone
+    uint8_t caps[DOS16_KEYB_KEYS];      // Caps Lock acts as Shift on it: a letter
+    struct dos16_keyb_compose *comp;
+    unsigned ncomp;
+    int chosen;                         // KEYB set it: SaunaOS's layout switches no longer follow
+    uint8_t pending, pending_sc, pending_level;   // a dead key typed, waiting for its character
+};
+
+// A line being typed at the console (conline16.c): its template and the editor's place in it.
+struct dos16_line {
+    uint8_t tmpl[256];
+    unsigned tlen, tpos;        // the template (the line typed last), and where F1 copies from next
+    unsigned cur;               // the cursor in the line (DOSKEY's moves; DOS's stays at the end)
+    unsigned start, shown;      // where the line starts on the screen (row * 80 + col), and the cells it took
+    int doskey, insert, pending;
+    int hist_at;                // Up/Down's place in the history (nhist: past the newest)
+    char num[6];                // F9's number, as typed
+    unsigned numlen;
+    uint8_t saved_start, saved_end;   // the cursor's shape before Ins made it taller
+    char *prompt;               // the prompt, shown again after F7's list or F9's question
+};
+
 struct dos16 {
     struct cpu16 cpu;
     uint8_t *mem;               // linear 0: the arena's first byte (lin16.c)
     uint16_t psp;               // the running program's PSP segment
     uint8_t break_check;        // INT 21h 33h's Ctrl-Break flag
+    uint8_t break_pending;      // Ctrl+Break reached DOS's INT 1Bh: a Ctrl-C at DOS's next check
     enum dos16_state state;
     int exit_code;              // the first program's 4Ch AL (the machine's end); 0 for INT 20h and 21h/00h
     char stop[160];             // DOS16_STOPPED: why, with CS:IP
@@ -115,6 +149,8 @@ struct dos16 {
 
     // The keyboard as the BIOS keeps it (kbd16.c), beyond the BDA: the key held down for typematic.
     uint8_t rep_code[3], rep_len;       // its make bytes (an E0 prefix included)
+    struct dos16_keyb keyb;             // the layout INT 9 types with
+    uint8_t ctrl_held;                  // the keyboard's own: a Ctrl key down (bit 0 left, 1 right), for Pause
     uint64_t rep_next_ms;
     uint16_t rep_delay_ms, rep_period_ms;   // INT 16h 0305h's; the AT's power-on 500 ms and 10.9 a second
 
@@ -123,6 +159,9 @@ struct dos16 {
     int con_scan;
     uint8_t line[256];
     unsigned line_len, line_active;
+    struct dos16_line ln;
+    char **hist;                // DOSKEY's history at the prompt, the newest last: the machine's, as DOSKEY's was
+    int nhist;
     uint8_t conin[258];
     unsigned conin_pos, conin_len;
     uint8_t sft_refs[256];      // the JFT entries naming each file (dos16.c)
@@ -185,6 +224,8 @@ void bios16_init(struct dos16 *d);
 int bios16_int(struct dos16 *d, uint8_t n);      // a default vector's service; 0, or -1 with a fault set
 void bios16_tty(struct dos16 *d, uint8_t ch);    // INT 10h 0Eh: the character at the cursor, then advance
 void bios16_cls(struct dos16 *d);                // the page blanked in grey on black, the cursor home
+void bios16_cursor_get(struct dos16 *d, unsigned *row, unsigned *col);   // page 0's cursor (BDA 40:50)
+void bios16_cursor_set(struct dos16 *d, unsigned row, unsigned col);
 // The service's result in the FLAGS the stub's IRET restores, as well as in the live ones.
 void bios16_ret_flag(struct dos16 *d, uint16_t flag, int on);
 // A service that must wait (a key, for INT 16h 00h): the BOP is run again once an interrupt has come,
@@ -196,6 +237,11 @@ int bios16_not_implemented(struct dos16 *d, uint8_t n);
 void kbd16_init(struct dos16 *d);
 int kbd16_int09(struct dos16 *d);
 int kbd16_int16(struct dos16 *d);
+// keyb16.c (w16's; the host check has its own): the layout KEYB names -- DOS's code (SU, GR) or
+// SaunaOS's (fi, de) -- into d->keyb, a pending dead key dropped. 0, or -1 for a code no layout has.
+int keyb16_load(struct dos16 *d, const char *code);
+// keyb16.c: the session's layout, SaunaOS's name for it ("us" when none is set).
+int keyb16_session(char *out, size_t cap);
 // The next key in the BDA's buffer (scan code << 8 | character), or -1 when it is empty;
 // `take` removes it.
 int kbd16_peek(struct dos16 *d, int take);
@@ -205,8 +251,9 @@ int kbd16_take_plain(struct dos16 *d);
 // The program's files closed, as DOS closed them when it ended: every JFT entry dropped.
 void dos16_release(struct dos16 *d);
 
-// dos16.c: INT 20h and INT 21h.
+// dos16.c: INT 20h and INT 21h, and DOS's INT 1Bh (Ctrl+Break, kept for DOS's next Ctrl-C check).
 int dos16_int21(struct dos16 *d);
+int dos16_int1b(struct dos16 *d);
 // The running program's end, DOS's way (4Ch, INT 20h, 31h, Ctrl-C): its files closed and memory freed
 // (`how` DOS16_END_RESIDENT keeps both), and its parent resumed after its EXEC -- or, for the first
 // program, the machine's end with `code`.
@@ -217,9 +264,18 @@ void dos16_stopped(struct dos16 *d);
 
 // What dos16.c lends the shell (command16.c), which runs in the host on the running PSP's behalf.
 void dos16_con_out(struct dos16 *d, uint8_t ch);
-// A line typed at the console into d->line (d->line_len), echoed and edited as 0Ah's: 1 when Enter
-// ended it, 0 waiting for a key (the BOP runs again), -1 Ctrl-C (shown as ^C; the line dropped).
-int dos16_read_line(struct dos16 *d, unsigned max);
+// A line typed at the console into d->line (d->line_len), echoed and edited as 0Ah's -- with DOSKEY's
+// keys and history when `prompt` is the prompt the shell showed (NULL for a line a command asks for):
+// 1 when Enter ended it, 0 waiting for a key (the BOP runs again), -1 Ctrl-C (shown as ^C; dropped).
+int dos16_read_line(struct dos16 *d, unsigned max, const char *prompt);
+
+// conline16.c: the console's line editor. A line begun (with a template of the caller's, or NULL for
+// the last line typed; `doskey` for the prompt's keys), each key fed to it (a character, or 0 with the
+// scan code in d->con_scan) until it answers 1 for Enter, or ended early (Ctrl-C).
+void conline16_begin(struct dos16 *d, int doskey, const uint8_t *tmpl, unsigned tlen, const char *prompt);
+int conline16_key(struct dos16 *d, int ch, unsigned max);
+void conline16_end(struct dos16 *d);
+void conline16_free(struct dos16 *d);
 // A key from the console, no echo: its character (0 for an extended key, whose scan code is dropped),
 // -1 waiting (the BOP runs again), -2 Ctrl-C.
 int dos16_read_key(struct dos16 *d);

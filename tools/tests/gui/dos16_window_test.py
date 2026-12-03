@@ -31,6 +31,12 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    banner, the command, its output and the next prompt, dot for dot; while
    keys.com waits for a name the title names it (`KEYS - DOS Prompt`) and goes
    back to `DOS Prompt` when it ends; `exit` closes the window.
+7. **KEYB with a real layout**: at the prompt, `keyb fi` loads SaunaOS's
+   Finnish layout through keyb16.c, and the keys at US ; ' [ -- then the
+   dead diaeresis and a, then AltGr+2 -- echo o-umlaut, a-umlaut, a-ring,
+   a-umlaut and @ in code page 437, dot for dot: the whole chain from the
+   layout file to the BIOS's buffer, which the host check fakes. Then Up
+   recalls the line (DOSKEY) and runs it again.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
@@ -38,7 +44,7 @@ tools/hostchecks/dos16_hostcheck.py.
 
 RUNNER = {"name": "dos16_window",
           "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
-                    "the DOS prompt"}
+                    "the DOS prompt, KEYB with a real layout"}
 
 import argparse
 import os
@@ -150,6 +156,30 @@ def typed(qmp, text):
         qmp.send_key({"\r": "ret", " ": "spc"}.get(ch, ch))
 
 
+def keyb(dbg, qmp, res, tmp, win, here):
+    typed(qmp, "cls\r")
+    typed(qmp, "keyb fi\r")
+    typed(qmp, "echo ")
+    for k in ("semicolon", "apostrophe", "bracket_left", "bracket_right", "a"):   # o, a umlaut, a-ring, dead diaeresis + a
+        qmp.send_key(k)
+    qmp.combo(["alt_r", "2"])                          # AltGr+2: @
+    qmp.send_key("ret")
+    qmp.send_key("up")                                 # DOSKEY: the line again
+    qmp.send_key("ret")
+    word = "\u00f6\u00e4\u00e5\u00e4@"
+    rows = ["", here + "keyb fi", "", here + "echo " + word, word, "", here + "echo " + word, word, "", here]
+    want = expected(rows, (9, len(here)))
+    result = {}
+
+    def drawn():
+        dbg.settle()
+        result["n"], result["first"] = differs(screen_of(dbg, qmp, win, tmp, "keyb"), want)
+        return result["n"] == 0
+    ok = poll(drawn, 15)
+    res.check("keyb fi types the Finnish keys, a dead key and AltGr in code page 437, and Up recalls the line, "
+              "dot for dot", ok, f"{result.get('n')} pixels differ, first {result.get('first')}")
+
+
 def prompt(dbg, qmp, res, tmp):
     conf = CONF.format("COMMAND.COM")
     dbg.as_user(f"printf 'scale=1\\n' > {conf}")
@@ -175,6 +205,7 @@ def prompt(dbg, qmp, res, tmp):
     ok = poll(drawn, 15)
     res.check("typed at the prompt, hello runs and the screen is the banner, the command, its output and the "
               "next prompt, dot for dot", ok, f"{result.get('n')} pixels differ, first {result.get('first')}")
+    keyb(dbg, qmp, res, tmp, win, here)
     typed(qmp, "keys\r")
     named = poll(lambda: dbg.window("KEYS - DOS Prompt") is not None, 10)
     res.check("while keys.com runs, the title names it (KEYS - DOS Prompt)", named, "title unchanged")

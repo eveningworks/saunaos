@@ -31,8 +31,11 @@ extern FILE *g_w16_trace;
 int w16_dos_path(const char *dos, char *host, size_t cap, int creating, char *full, size_t full_cap);
 int w16_host_to_dos(const char *host, char *out, size_t cap);
 void w16_dos_start(const char *exe);              // the current folder: the program's own
-const char *w16_dos_cwd(void);                    // the current folder, a full DOS path
-int w16_dos_chdir(const char *dos);               // 0, or a DOS error
+const char *w16_dos_cwd(void);                    // the current drive's folder, a full DOS path
+const char *w16_dos_drive_cwd(char d);            // drive d's folder; NULL for a letter that is no drive
+int w16_dos_set_drive(char d);                    // d current, with the folder it had: 0, or E_DRIVE
+int w16_dos_cd(const char *dos);                  // 3Bh: that drive's folder, the current drive kept; 0, or a DOS error
+int w16_dos_chdir(const char *dos);               // that drive's folder AND that drive current; 0, or a DOS error
 const char *w16_dos_split(const char *spec, char *dir, size_t cap);   // a spec's folder; its last part
 int w16_dir_list(const char *dos, const char *pattern, unsigned attr, void (*add)(void *, const char *),
                  void *ctx);                      // DlgDirList's entries of a folder

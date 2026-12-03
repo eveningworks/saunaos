@@ -13,7 +13,10 @@ program in a window of its own; **stage 1 -- text programs: the
 keyboard, the timer, files and the speed -- is BUILT** (2026-12-03),
 picked that day (below, "Stage 1 as built"); **stage 1b -- EXEC, our
 COMMAND.COM, .BAT files, redirection and pipes, and a DOS Prompt in the
-Start menu -- is BUILT** the same day (below, "Stage 1b as built").
+Start menu -- is BUILT** the same day (below, "Stage 1b as built"),
+and so is **the prompt's polish** -- DIR's switches, one folder a drive
+for the machine, the template keys and DOSKEY's, INT 2Eh, KEYB and
+Ctrl+Break (below, "The prompt's polish as built").
 
 ## The finding that shapes the plan
 
@@ -320,7 +323,7 @@ mockups; I2, Terminal's tile, and System's folder not picked).
   `PAUSE`, and "Terminate batch job (Y/N)?" after a program ended by
   Ctrl+C. Redirection points the shell's own JFT at a file for the length
   of one command, which a program inherits; a pipe is DOS's temporary
-  file (`%PIPE1.$$$` in `TEMP` or `C:\`), so the stages run one after the
+  file (`%PIPE000.$$$` and on in `TEMP` or `C:\`), so the stages run one after the
   other. A typed name runs only as `.COM`, `.EXE` or `.BAT` (`README.TXT`
   is "Bad command or file name", never code), and a wildcard matches the
   FCB way: name and extension each (`A*` is A-names with no extension,
@@ -352,6 +355,66 @@ mockups; I2, Terminal's tile, and System's folder not picked).
   environment, and Ctrl+C in a batch's program; positive controls break
   the parent's resume, the freeing, the inherited handles, the pipe and
   GOTO. `tools/tests/gui/dos16_window_test.py` types at a DOS prompt.
+
+## The prompt's polish as built (2026-12-03)
+
+Picked 2026-12-03, all the recommended options: DOS's template keys in
+every line a program types plus DOSKEY's keys always on at the prompt;
+the session's keyboard layout with a `KEYB` to change it; and all of
+DIR's switches, the drive table, INT 2Eh and Ctrl+Break in one round.
+
+- **One current folder a drive, the machine's** (`dosfs16.c`'s
+  `g_cds`): DOS kept them in its current directory structure, shared by
+  every process, so a program's 3Bh or 0Eh holds at the prompt after
+  it -- not NT's per-process folders. 3Bh changes the folder of the
+  drive its path names without changing drives (`w16_dos_cd()`); a
+  Windows program's `w16_dos_chdir()` changes both, as its dialogs
+  expect. 47h answers DL's drive. The shell keeps no table of its own.
+- **DIR** takes 6.22's `/W /B /P /S /L /A /O` and `DIRCMD`, `/-X`
+  undoing one. Without `/O` the names come in the disk's order, which
+  tfs3's linear directories keep as FAT's did. Attributes are 43h's: a
+  folder 10h, a file 20h, none hidden, system or read-only. `/P` keeps
+  the listing and pages it a screen less two lines at a time, naming
+  the folder it is in at "(continuing ...)".
+- **The line editor** is `conline16.c`, one for INT 21h 0Ah, a read of
+  CON and the prompt. The template is the line typed last -- 0Ah's own
+  buffer when the caller left a line ending in CR there, as DOS read it.
+  DOSKEY's keys are on only for the prompt, as DOSKEY served
+  COMMAND.COM alone (INT 2Fh 4810h); the history is the machine's
+  (DOSKEY's was one TSR's), as many lines as NT's console kept,
+  insert the default (NT's; DOSKEY's was overtype) with a taller cursor
+  for overtype. A line whose cursor moves is redrawn whole from where it
+  starts, the start moved up when the teletype scrolled. Not SaunaOS's
+  own line editor (`klineedit`): that one is UTF-8 and has no template.
+- **INT 2Eh** is the first shell's: 45 bytes of stub at PSP:0117 keep
+  the caller's registers, take DS:SI's line and step it with BOPs as the
+  shell's own stub does, issuing the EXEC itself. The line runs in a
+  shell of its own whose block is the first shell's, so `SET` changes the
+  master environment and a program it runs inherits that, while the
+  handles and the PSP are the caller's. A program that calls it must
+  have memory free for what it runs, as on DOS.
+- **Ctrl+Break**: the keyboard sends E0 46 for Pause with Ctrl held (it
+  tracks Ctrl itself, before INT 9 has seen it); INT 9 empties the
+  buffer to a 0000h, sets 40:71's bit and calls INT 1Bh, whose default
+  -- DOS's -- marks a break that DOS's next check reads as Ctrl-C: the
+  console calls, or with `BREAK ON` any call but the three that end a
+  program. Ctrl+Scroll Lock does the same, as on an 84-key board.
+- **KEYB** (`keyb16.c`): the layout is read through the kernel's own
+  translator compiled into libbase, then flattened into what INT 9
+  reads -- per scan code and level a CP437 byte (`base/ucharset.h`), the
+  dead keys and what each composes, a key the layout leaves alone typing
+  the US one. AltGr is the right Alt or Ctrl+Alt; Ctrl with a letter key
+  uses the layout's letter. A dead key whose accent 437 lacks (acute,
+  diaeresis) types a nearby ASCII mark alone, as KEYB with code page 437
+  had to. The window loads the session's layout and takes a new one on a
+  settings change unless `KEYB` chose one; the CPU thread loads it,
+  because the translator is the process's.
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` -- DOSKEY's keys and
+  history, the template keys in `COPY CON`, KEYB with a made Finnish
+  table (the host check's own `keyb16_load()`), DIR's orders, attributes,
+  `/S`, `/P` and `DIRCMD`, two drives' folders, INT 2Eh
+  (`tools/w16/dos/int2e.asm`) and Ctrl+Break in a batch, each with a
+  positive control.
 
 ## Not planned
 

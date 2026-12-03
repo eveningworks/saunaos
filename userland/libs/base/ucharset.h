@@ -9,7 +9,8 @@ extern "C" {
 
 // Latin-1 (ISO 8859-1) and Windows-1252 to and from UTF-8, for a protocol
 // or format older than UTF-8 meeting SaunaOS's text: RFB's cut text, an
-// ID3v1 tag, a Windows program's ANSI text.
+// ID3v1 tag, a Windows program's ANSI text. Also code page 437, the IBM
+// PC's, a character at a time: what a DOS program types and shows.
 //
 // Both write NOTHING past `cap` and always terminate (a `cap` of 0 writes
 // nothing at all); both return the bytes written without the NUL, or -1
@@ -36,6 +37,11 @@ long ucharset_utf8_to_cp1252(char *dst, size_t cap, const char *src, size_t n, c
 // ONE code point's Windows-1252 byte, or -1 when it has none -- for a
 // typed key, which is a code point rather than a string.
 int ucharset_cp1252_byte(unsigned cp);
+
+// Code page 437: a byte's code point (0x00-0x7F themselves, the control
+// range as ASCII's), and one code point's byte, or -1 when 437 has none.
+unsigned ucharset_cp437_cp(unsigned char b);
+int ucharset_cp437_byte(unsigned cp);
 
 #ifdef __cplusplus
 }

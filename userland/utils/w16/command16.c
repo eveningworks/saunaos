@@ -8,6 +8,9 @@
 //         MOV AX,4B00h / INT 21h     an external program: the stub's own EXEC, with DS:DX and
 //         BOP 02          ES:BX the step left; then its end read, and back to the step
 //         JMP 0104
+//   0117  BOP 03          INT 2Eh, the first shell's: DS:SI's line taken, then stepped as above
+//         ...             (BOP 04, BOP 05 after a program) until it is done, then IRET -- the
+//                         caller's registers kept, which DOS's did not promise
 //
 // so a program the shell runs is the stub's child as it was COMMAND.COM's -- its PSP's parent, its
 // handles inherited, its end resuming the stub after the INT 21h -- and the CPU thread never nests.
@@ -40,7 +43,22 @@ static const uint8_t g_stub[] = {
     0xCD, 0x21,                          // 010F INT 21h
     0xC4, 0xC4, DOS16_BOP_SHELL, 0x02,   // 0111 BOP after the program
     0xEB, 0xED,                          // 0115 JMP 0104
+    0x1E, 0x06,                          // 0117 PUSH DS, ES: the caller's registers kept
+    0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55,   // 0119 PUSH AX BX CX DX SI DI BP
+    0xC4, 0xC4, DOS16_BOP_SHELL, 0x03,   // 0120 BOP INT 2Eh's line
+    0xC4, 0xC4, DOS16_BOP_SHELL, 0x04,   // 0124 BOP its step
+    0x3D, 0x01, 0x00,                    // 0128 CMP AX,1
+    0x72, 0xF7,                          // 012B JB 0124
+    0x77, 0x0B,                          // 012D JA 013A
+    0xB8, 0x00, 0x4B,                    // 012F MOV AX,4B00h
+    0xCD, 0x21,                          // 0132 INT 21h
+    0xC4, 0xC4, DOS16_BOP_SHELL, 0x05,   // 0134 BOP after its program
+    0xEB, 0xEA,                          // 0138 JMP 0124
+    0x5D, 0x5F, 0x5E, 0x5A, 0x59, 0x5B, 0x58,   // 013A POP BP DI SI DX CX BX AX
+    0x07, 0x1F,                          // 0141 POP ES, DS
+    0xCF,                                // 0143 IRET
 };
+#define INT2E_ENTRY 0x0117
 
 const uint8_t *command16_image(uint32_t *size) {
     *size = sizeof g_stub;
@@ -53,12 +71,12 @@ enum { SH_PARAS = 0x50, SH_PB = 0x180, SH_TAIL = 0x200, SH_PATH = 0x280, SH_SP =
 #define LINE_MAX 128                    // a typed line, as COMMAND.COM's buffer held it
 #define ENV_ROOM 1024                   // a started shell's environment, at least: what SET grows into
 
-// The step's answer to the stub (AX): run the program it prepared, or step again.
-enum { NEXT = 0, EXEC = 1 };
+// The step's answer to the stub (AX): step again, run the program it prepared, or (INT 2Eh's) done.
+enum { NEXT = 0, EXEC = 1, DONE = 2 };
 // A command's outcome.
 enum run { R_DONE, R_EXEC, R_WAIT, R_ENDED };
 // What a command is waiting for: a key or a line, typed at the console.
-enum wait { W_NONE, W_PAUSE, W_STOP_BATCH, W_DEL_ALL, W_COPY_CON, W_DATE, W_TIME };
+enum wait { W_NONE, W_PAUSE, W_STOP_BATCH, W_DEL_ALL, W_COPY_CON, W_DATE, W_TIME, W_MORE };
 
 struct batch {
     struct batch *up;                   // the batch that CALLed this one
@@ -70,14 +88,17 @@ struct batch {
 
 struct dos16_shell {
     struct dos16_shell *next;
-    uint16_t psp;
+    uint16_t psp;                       // its block: the environment, and EXEC's parameter block
+    int root;                           // the first shell, whose INT 2Eh runs a line
+    int in2e;                           // one of INT 2Eh's: its end is the IRET, not a terminate
+    struct dos16_shell *line2e;         // the root's: INT 2Eh's lines running, the latest first (each a
+                                        // shell of its own, its psp the root's; `next` links them)
     int echo, once, permanent;
     char *cmd;                          // /C's or /K's command, still to run
     char *boot_path, *boot_tail;        // the first shell's program, run as /C would (dos16_boot_shell)
     int errorlevel;
     struct batch *bat;
     int echo_before_batch;
-    char *drive_cwd[26];                // each drive's folder, as DOS kept one a drive
 
     // FOR's loop: one at a time (MS-DOS refused a nested FOR).
     struct { int on; char var; char **items; int n, i; char *cmd; } fo;
@@ -91,11 +112,15 @@ struct dos16_shell {
     char pipe_in[DOS_PATH], pipe_out[DOS_PATH];
 
     int prompted, gap;                  // the prompt shown; a blank line owed before the next one
+    char prompt[256];                   // the prompt shown (PROMPT_MAX), for the line editor to show again
     int booting;                        // the window's program is starting: a failure stops the run
     enum wait wait;
     char wait_arg[DOS_PATH];
     int copy_fh;
     long copy_bytes;
+    char *more;                         // DIR /P's text still to page, and the folder it is in
+    size_t more_len, more_pos;
+    char more_dir[DOS_PATH * 2];
 };
 
 // --- small things -------------------------------------------------------------------
@@ -178,7 +203,11 @@ static void commas(unsigned long long v, char *outp, size_t cap) {
 
 // --- the environment: the shell's block in guest memory --------------------------------
 
-static uint16_t env_seg(struct dos16 *d) { return rd16(d, at(d->psp, 0x2C)); }
+// The shell whose step runs: its block holds the environment the commands read and write -- under INT
+// 2Eh, the first shell's, as DOS's permanent COMMAND.COM kept the master environment.
+static struct dos16_shell *g_sh;
+
+static uint16_t env_seg(struct dos16 *d) { return rd16(d, at(g_sh ? g_sh->psp : d->psp, 0x2C)); }
 
 // The block's room in bytes, from its MCB.
 static unsigned env_room(struct dos16 *d, uint16_t seg) {
@@ -283,18 +312,19 @@ static int clock_set(struct dos16 *d, int date, uint16_t cx, uint16_t dx) {
 
 static const char *const g_days[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 
-static void show_prompt(struct dos16 *d) {
+// The prompt PROMPT asks for, into buf (256 bytes).
+#define PROMPT_MAX 256
+static void prompt_text(struct dos16 *d, char *buf) {
     const char *p = env_get(d, "PROMPT");
     if (!p || !*p) p = "$P$G";
-    char buf[256];
     size_t n = 0;
-    for (; *p && n < sizeof buf - 64; p++) {
+    for (; *p && n < PROMPT_MAX - 64; p++) {
         if (*p != '$' || !p[1]) { buf[n++] = *p; continue; }
         char k = (char)toupper((unsigned char)*++p);
         int y, m, dd, wd, h, mi, s;
         switch (k) {
         case 'P':                                      // in DOS's upper case, whatever the disk's
-            for (const char *q = w16_dos_cwd(); *q && n < sizeof buf - 64; q++) buf[n++] = (char)toupper((unsigned char)*q);
+            for (const char *q = w16_dos_cwd(); *q && n < PROMPT_MAX - 64; q++) buf[n++] = (char)toupper((unsigned char)*q);
             break;
         case 'N': buf[n++] = w16_dos_cwd()[0]; break;
         case 'G': buf[n++] = '>'; break;
@@ -305,19 +335,24 @@ static void show_prompt(struct dos16 *d) {
         case 'H': buf[n++] = 8; break;
         case 'E': buf[n++] = 27; break;
         case '_': buf[n++] = '\r'; buf[n++] = '\n'; break;
-        case 'V': n += (size_t)snprintf(buf + n, sizeof buf - n, "SaunaOS DOS, version 6.22"); break;
+        case 'V': n += (size_t)snprintf(buf + n, PROMPT_MAX - n, "SaunaOS DOS, version 6.22"); break;
         case 'D':
             date_now(d, &y, &m, &dd, &wd);
-            n += (size_t)snprintf(buf + n, sizeof buf - n, "%s %02d-%02d-%04d", g_days[wd % 7], m, dd, y);
+            n += (size_t)snprintf(buf + n, PROMPT_MAX - n, "%s %02d-%02d-%04d", g_days[wd % 7], m, dd, y);
             break;
         case 'T':
             time_now(d, &h, &mi, &s);
-            n += (size_t)snprintf(buf + n, sizeof buf - n, "%2d:%02d:%02d.00", h, mi, s);
+            n += (size_t)snprintf(buf + n, PROMPT_MAX - n, "%2d:%02d:%02d.00", h, mi, s);
             break;
         default: break;
         }
     }
     buf[n] = 0;
+}
+
+static void show_prompt(struct dos16 *d) {
+    char buf[PROMPT_MAX];
+    prompt_text(d, buf);
     con(d, buf);
 }
 
@@ -474,7 +509,7 @@ static void parse_fcb(const char *arg, uint8_t *fcb) {
 // The stub's EXEC prepared: DS:DX the program, ES:BX the parameter block, AX EXEC.
 static enum run prepare_exec(struct dos16 *d, const char *full, const char *tail) {
     struct cpu16 *c = &d->cpu;
-    uint16_t psp = d->psp;
+    uint16_t psp = g_sh ? g_sh->psp : d->psp;
     char name[DOS_PATH];
     if (strlen(full) >= sizeof name) {                 // DOS's bound on a path, which EXEC reads to
         outf(d, "Path too long for DOS: %s\r\n", full);
@@ -499,7 +534,7 @@ static enum run prepare_exec(struct dos16 *d, const char *full, const char *tail
     parse_fcb(words[0], d->mem + at(psp, 0x5C));
     parse_fcb(words[1], d->mem + at(psp, 0x6C));
     uint32_t pb = at(psp, SH_PB);
-    wr16(d, pb, 0);                                    // the shell's environment, copied
+    wr16(d, pb, rd16(d, at(psp, 0x2C)));               // the shell's environment, copied (INT 2Eh's caller's is not)
     wr16(d, pb + 2, SH_TAIL); wr16(d, pb + 4, psp);
     wr16(d, pb + 6, 0x5C); wr16(d, pb + 8, psp);
     wr16(d, pb + 10, 0x6C); wr16(d, pb + 12, psp);
@@ -680,13 +715,16 @@ static void take_redirections(char *cmd, char *in, char *outp, int *append) {
     trim_end(cmd);
 }
 
-static void pipe_name(struct dos16 *d, int n, char *outp) {
+static void pipe_name(struct dos16 *d, char *outp) {
     const char *tmp = env_get(d, "TEMP");
     char host[1024];
     struct stat st;
     if (!tmp || host_path(tmp, host, sizeof host, 0) || stat(host, &st) || !S_ISDIR(st.st_mode)) tmp = "C:\\";
+    // Unique to the pipe, not just the stage: a nested shell or an INT 2Eh line may run a pipeline of
+    // its own while this one's files are open, in the same TEMP.
+    static unsigned serial;
     char name[16];
-    snprintf(name, sizeof name, "%%PIPE%d.$$$", n);
+    snprintf(name, sizeof name, "%%PIPE%03u.$$$", serial++ % 1000);
     join(tmp, name, outp, DOS_PATH);
 }
 
@@ -724,6 +762,25 @@ static enum run run_command(struct dos16 *d, struct dos16_shell *sh, char *line)
 
 typedef enum run (*builtin_fn)(struct dos16 *, struct dos16_shell *, char *);
 
+// KEYB [code[,...]]: the layout INT 9 types with -- DOS's code (SU) or SaunaOS's (FI) -- for this
+// window's machine; without one, the layout in use. KEYB is a program on DOS; here, as in DOSBox, it
+// is the shell's.
+static enum run c_keyb(struct dos16 *d, struct dos16_shell *sh, char *a) {
+    (void)sh;
+    a = skip_blanks(a);
+    char code[16];
+    size_t n = 0;
+    while (a[n] && a[n] != ',' && a[n] != ' ' && a[n] != '\t' && a[n] != '/' && n < sizeof code - 1) { code[n] = a[n]; n++; }
+    code[n] = 0;
+    if (!code[0]) {
+        outf(d, "Current keyboard code: %s  code page: 437\r\n", d->keyb.code[0] ? d->keyb.code : "US");
+        return R_DONE;
+    }
+    if (keyb16_load(d, code)) { out(d, "Invalid keyboard code specified\r\n"); return R_DONE; }
+    d->keyb.chosen = 1;
+    return R_DONE;
+}
+
 static enum run c_ver(struct dos16 *d, struct dos16_shell *sh, char *a) {
     (void)sh; (void)a;
     out(d, "\r\nSaunaOS DOS, version 6.22\r\n");
@@ -756,46 +813,27 @@ static enum run c_pause(struct dos16 *d, struct dos16_shell *sh, char *a) {
 }
 
 static enum run c_cd(struct dos16 *d, struct dos16_shell *sh, char *a) {
+    (void)sh;
     a = skip_blanks(a);
     char cwd[DOS_PATH * 2];
     snprintf(cwd, sizeof cwd, "%s", w16_dos_cwd());
     upcase(cwd);
     if (!*a) { outf(d, "%s\r\n", cwd); return R_DONE; }
     if (a[1] == ':' && !a[2]) {                        // that drive's folder
-        int k = toupper((unsigned char)a[0]) - 'A';
-        if (k < 0 || k > 25 || !w16_drive_root((char)('A' + k))) { out(d, "Invalid drive specification\r\n"); return R_DONE; }
-        if (toupper((unsigned char)cwd[0]) == 'A' + k) outf(d, "%s\r\n", cwd);
-        else outf(d, "%s\r\n", sh->drive_cwd[k] ? sh->drive_cwd[k] : (char[]){ (char)('A' + k), ':', '\\', 0 });
+        const char *f = w16_dos_drive_cwd(a[0]);
+        if (!f) { out(d, "Invalid drive specification\r\n"); return R_DONE; }
+        snprintf(cwd, sizeof cwd, "%s", f);
+        upcase(cwd);
+        outf(d, "%s\r\n", cwd);
         return R_DONE;
     }
-    char host[1024], full[DOS_PATH * 2];
-    struct stat st;
-    if (w16_dos_path(a, host, sizeof host, 0, full, sizeof full) || stat(host, &st) || !S_ISDIR(st.st_mode)) {
-        out(d, "Invalid directory\r\n");
-        return R_DONE;
-    }
-    upcase(full);
-    if (toupper((unsigned char)full[0]) == toupper((unsigned char)cwd[0])) w16_dos_chdir(full);
-    else {                                             // another drive's: kept for when it is current
-        int k = toupper((unsigned char)full[0]) - 'A';
-        free(sh->drive_cwd[k]);
-        sh->drive_cwd[k] = strdup(full);
-    }
+    // Another drive's folder is kept for when that drive is current, as DOS's CD did.
+    if (w16_dos_cd(a)) out(d, "Invalid directory\r\n");
     return R_DONE;
 }
 
-static void change_drive(struct dos16 *d, struct dos16_shell *sh, char letter) {
-    int k = toupper((unsigned char)letter) - 'A';
-    const char *cwd = w16_dos_cwd();
-    if (k < 0 || k > 25 || !w16_drive_root((char)('A' + k))) { out(d, "Invalid drive specification\r\n"); return; }
-    int cur = toupper((unsigned char)cwd[0]) - 'A';
-    if (cur == k) return;
-    if (cur >= 0 && cur < 26) {
-        free(sh->drive_cwd[cur]);
-        sh->drive_cwd[cur] = strdup(cwd);
-    }
-    char root[4] = { (char)('A' + k), ':', '\\', 0 };
-    if (!sh->drive_cwd[k] || w16_dos_chdir(sh->drive_cwd[k])) w16_dos_chdir(root);
+static void change_drive(struct dos16 *d, char letter) {
+    if (w16_dos_set_drive(letter)) out(d, "Invalid drive specification\r\n");
 }
 
 static enum run c_md(struct dos16 *d, struct dos16_shell *sh, char *a) {
@@ -817,69 +855,210 @@ static enum run c_rd(struct dos16 *d, struct dos16_shell *sh, char *a) {
     return R_DONE;
 }
 
-// DIR [spec] [/W] [/B]: the names sorted; /P, /S, /A and /O are taken and change nothing.
-static enum run c_dir(struct dos16 *d, struct dos16_shell *sh, char *a) {
-    (void)sh;
-    int wide = 0, bare = 0;
-    char spec_s[DOS_PATH] = "";
-    for (char *p = a; *p;) {
-        p = skip_blanks(p);
+// --- DIR ------------------------------------------------------------------------------
+
+// DIR's switches: DIRCMD's first, then the command's; /-X undoes one. /A's attributes are DOS's
+// (10h a folder, 20h a file: every file is one to back up, none hidden, system or read-only, as
+// 43h answers).
+struct dir_opts {
+    int wide, bare, page, sub, lower;
+    uint8_t want, refuse;               // /A: attributes an entry must have, and must not
+    char order[12];                     // /O's keys in turn, each with its '-' ("" unsorted: the disk's order)
+};
+
+struct dir_ent { char *name; int dir; unsigned long long size; time_t mtime; };
+
+// One switch, its letter at p[0] (after '/' and a '-'): the opts changed.
+static void dir_switch(struct dir_opts *o, const char *p, int off) {
+    if (!*p) return;                                   // a bare "/" ends the line
+    char k = (char)toupper((unsigned char)*p++);
+    if (*p == ':') p++;
+    switch (k) {
+    case 'W': o->wide = !off; break;
+    case 'B': o->bare = !off; break;
+    case 'P': o->page = !off; break;
+    case 'S': o->sub = !off; break;
+    case 'L': o->lower = !off; break;
+    case 'A':
+        o->want = o->refuse = 0;
+        for (int neg = 0; !off && *p && *p != ' ' && *p != '/'; p++) {
+            if (*p == '-') { neg = 1; continue; }
+            char a = (char)toupper((unsigned char)*p);
+            uint8_t bit = a == 'D' ? 0x10 : a == 'A' ? 0x20 : a == 'H' ? 0x02 : a == 'S' ? 0x04 : a == 'R' ? 0x01 : 0;
+            if (neg) o->refuse |= bit;
+            else o->want |= bit;
+            neg = 0;
+        }
+        break;
+    case 'O': {
+        size_t n = 0;
+        o->order[0] = 0;
+        if (off) break;
+        for (; *p && *p != ' ' && *p != '/' && n + 2 < sizeof o->order; p++)
+            if (strchr("NESDG-", (char)toupper((unsigned char)*p))) o->order[n++] = (char)toupper((unsigned char)*p);
+        o->order[n] = 0;
+        if (!n) snprintf(o->order, sizeof o->order, "GN");   // /O alone: folders first, then by name
+        break;
+    }
+    default: break;
+    }
+}
+
+// The switches in `a` into *o; the first word that is no switch into spec (empty when none).
+static void dir_parse(const char *a, struct dir_opts *o, char *spec, size_t cap) {
+    for (const char *p = a; *p;) {
+        while (*p == ' ' || *p == '\t') p++;
         if (*p == '/') {
-            char k = (char)toupper((unsigned char)p[1]);
-            if (k == 'W') wide = 1;
-            if (k == 'B') bare = 1;
-            p += p[1] ? 2 : 1;
-            while (*p && *p != ' ' && *p != '/') p++;
+            int off = p[1] == '-';
+            dir_switch(o, p + 1 + off, off);
+            p++;
+            while (*p && *p != ' ' && *p != '\t' && *p != '/') p++;
             continue;
         }
-        char *s = p;
+        const char *s = p;
         while (*p && *p != ' ' && *p != '\t' && *p != '/') p++;
-        if (p > s && !spec_s[0]) snprintf(spec_s, sizeof spec_s, "%.*s", (int)(p - s), s);
+        if (spec && p > s && !spec[0]) snprintf(spec, cap, "%.*s", (int)(p - s), s);
     }
-    struct spec s;
-    if (spec_of(spec_s[0] ? spec_s : "*.*", &s)) { out(d, "Path not found\r\n"); return R_DONE; }
-    char **names = 0;
-    int n = 0;
-    list_names(&s, 1, &names, &n);
-    char label[64];
-    if (!bare) {
-        if (w16_drive_label_of(s.dir[0], label, sizeof label)) outf(d, "\r\n Volume in drive %c is %s\r\n", s.dir[0], label);
-        else outf(d, "\r\n Volume in drive %c has no label\r\n", s.dir[0]);
-        char shown[DOS_PATH * 2];
-        snprintf(shown, sizeof shown, "%s", s.dir);
-        upcase(shown);
-        outf(d, " Directory of %s\r\n\r\n", shown);
+}
+
+static const char *g_order;             // dir_cmp's keys: qsort passes no context
+
+static int dir_cmp(const void *pa, const void *pb) {
+    const struct dir_ent *a = pa, *b = pb;
+    for (const char *k = g_order; *k; k++) {
+        int rev = *k == '-';
+        if (rev && !*++k) break;
+        int r = 0;
+        switch (*k) {
+        case 'N': r = strcasecmp(a->name, b->name); break;
+        case 'E': {
+            const char *ea = strrchr(a->name, '.'), *eb = strrchr(b->name, '.');
+            r = strcasecmp(ea && ea != a->name ? ea : "", eb && eb != b->name ? eb : "");
+            break;
+        }
+        case 'S': r = a->size < b->size ? -1 : a->size > b->size; break;
+        case 'D': r = a->mtime < b->mtime ? -1 : a->mtime > b->mtime; break;
+        case 'G': r = b->dir - a->dir; break;
+        default: break;
+        }
+        if (r) return rev ? -r : r;
     }
-    int root = strlen(s.dir) <= 3, count = 0, col = 0;
-    unsigned long long bytes = 0;
-    if (!root && !bare && match(s.pat, ".")) {         // . and .. as DOS listed them below a root
+    return 0;
+}
+
+// What DIR writes: straight out, or kept for /P's pages.
+struct dir_out { struct dos16 *d; char *buf; size_t len, cap; int keep; };
+
+static void dir_put(struct dir_out *o, const char *fmt, ...) {
+    va_list ap, again;
+    va_start(ap, fmt);
+    va_copy(again, ap);
+    int n = vsnprintf(0, 0, fmt, ap);
+    va_end(ap);
+    if (n > 0 && o->len + (size_t)n + 1 > o->cap) {
+        size_t cap = (o->len + (size_t)n + 1) * 2;
+        char *g = realloc(o->buf, cap);
+        if (g) { o->buf = g; o->cap = cap; }
+    }
+    if (n > 0 && o->len + (size_t)n + 1 <= o->cap) {
+        vsnprintf(o->buf + o->len, (size_t)n + 1, fmt, again);
+        o->len += (size_t)n;
+        if (!o->keep) { out(o->d, o->buf); o->len = 0; }
+    }
+    va_end(again);
+}
+
+static void dir_time(struct dir_out *o, time_t t) {
+    struct tm *tm = localtime(&t);
+    if (!tm) { dir_put(o, "\r\n"); return; }
+    dir_put(o, "%02d-%02d-%02d  %2d:%02d%c\r\n", tm->tm_mon + 1, tm->tm_mday, tm->tm_year % 100,
+            (tm->tm_hour + 11) % 12 + 1, tm->tm_min, tm->tm_hour < 12 ? 'a' : 'p');
+}
+
+static void dir_case(char *s, int lower) {
+    for (; *s; s++) *s = (char)(lower ? tolower((unsigned char)*s) : toupper((unsigned char)*s));
+}
+
+struct dir_total { int files; unsigned long long bytes; int folders; };
+
+// One folder's listing: its matching entries; with /S, then each folder below it. *t sums them.
+static void dir_folder(struct dir_out *o, const struct dir_opts *op, const struct spec *s, int first,
+                       struct dir_total *t) {
+    DIR *dir = opendir(s->host);
+    if (!dir) return;
+    struct dir_ent *ents = 0;
+    int n = 0, cap = 0;
+    struct dirent *de;
+    while ((de = readdir(dir))) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || !match(s->pat, de->d_name)) continue;
+        char path[1400];
         struct stat st;
-        if (stat(s.host, &st) == 0) {
-            struct tm *tm = localtime(&st.st_mtime);
-            for (int i = 0; i < 2 && !wide; i++)
-                outf(d, "%-12s <DIR>        %02d-%02d-%02d  %2d:%02d%c\r\n", i ? ".." : ".", tm->tm_mon + 1, tm->tm_mday,
-                     tm->tm_year % 100, (tm->tm_hour + 11) % 12 + 1, tm->tm_min, tm->tm_hour < 12 ? 'a' : 'p');
-            if (wide) { outf(d, "%-16s%-16s", "[.]", "[..]"); col = 2; }
+        snprintf(path, sizeof path, "%s/%s", strcmp(s->host, "/") ? s->host : "", de->d_name);
+        if (stat(path, &st) != 0) continue;
+        uint8_t attr = S_ISDIR(st.st_mode) ? 0x10 : 0x20;
+        if ((attr & op->want) != op->want || (attr & op->refuse)) continue;
+        if (n == cap) {
+            struct dir_ent *g = realloc(ents, sizeof *ents * (size_t)(cap = cap * 2 + 16));
+            if (!g) break;
+            ents = g;
+        }
+        char *name = strdup(de->d_name);
+        if (!name) break;
+        ents[n++] = (struct dir_ent){ name, S_ISDIR(st.st_mode), S_ISDIR(st.st_mode) ? 0 : (unsigned long long)st.st_size,
+                                      st.st_mtime };
+    }
+    closedir(dir);
+    if (op->order[0] && n > 1) {
+        g_order = op->order;
+        qsort(ents, (size_t)n, sizeof *ents, dir_cmp);
+    }
+    // . and .. as DOS listed them below a root, ahead of the rest whatever the order
+    int dots = strlen(s->dir) > 3 && !op->bare && match(s->pat, ".") && !(op->refuse & 0x10) && !(op->want & ~0x10);
+    int count = 0, col = 0;
+    unsigned long long bytes = 0;
+    if (n || dots || !op->sub) {                       // under /S, only a folder with something to list
+        char shown[DOS_PATH * 2];
+        snprintf(shown, sizeof shown, "%s", s->dir);
+        upcase(shown);
+        if (!op->bare) dir_put(o, "%s Directory of %s\r\n\r\n", first ? "" : "\r\n", shown);
+        if (dots) {
+            struct stat st;
+            time_t mt = stat(s->host, &st) == 0 ? st.st_mtime : 0;
+            for (int i = 0; i < 2; i++) {
+                if (op->wide) {
+                    dir_put(o, "%-16s", i ? "[..]" : "[.]");
+                    col++;
+                } else {
+                    dir_put(o, "%-12s <DIR>        ", i ? ".." : ".");
+                    dir_time(o, mt);
+                }
+            }
             count += 2;
         }
     }
     for (int i = 0; i < n; i++) {
-        char path[1400];
-        struct stat st;
-        snprintf(path, sizeof path, "%s/%s", strcmp(s.host, "/") ? s.host : "", names[i]);
-        if (stat(path, &st)) continue;
+        const struct dir_ent *e = &ents[i];
         char up[DOS_PATH];
-        snprintf(up, sizeof up, "%s", names[i]);
-        upcase(up);
+        snprintf(up, sizeof up, "%s", e->name);
+        dir_case(up, op->lower);
         count++;
-        int isdir = S_ISDIR(st.st_mode);
-        if (bare) { outf(d, "%s\r\n", up); continue; }
-        if (wide) {
+        if (!e->dir) bytes += e->size;
+        if (op->bare) {
+            if (op->sub) {
+                char full[DOS_PATH * 2 + 2];
+                join(s->dir, up, full, sizeof full);
+                dir_case(full, op->lower);
+                dir_put(o, "%s\r\n", full);
+            } else {
+                dir_put(o, "%s\r\n", up);
+            }
+            continue;
+        }
+        if (op->wide) {
             char cellb[DOS_PATH + 2];
-            snprintf(cellb, sizeof cellb, isdir ? "[%s]" : "%s", up);
-            outf(d, "%-16s", cellb);
-            if (++col == 5) { out(d, "\r\n"); col = 0; }
-            if (!isdir) bytes += (unsigned long long)st.st_size;
+            snprintf(cellb, sizeof cellb, e->dir ? "[%s]" : "%s", up);
+            dir_put(o, "%-16s", cellb);
+            if (++col == 5) { dir_put(o, "\r\n"); col = 0; }
             continue;
         }
         // NAME     EXT: the 8.3 columns; a longer name is shown whole.
@@ -887,30 +1066,109 @@ static enum run c_dir(struct dos16 *d, struct dos16_shell *sh, char *a) {
         snprintf(nm, sizeof nm, "%s", up);
         char *dot = strrchr(nm, '.');
         if (dot && dot != nm) { snprintf(ext, sizeof ext, "%s", dot + 1); *dot = 0; }
-        char name83[DOS_PATH + 8];
+        char name83[DOS_PATH + 8], size[32];
         if (strlen(nm) <= 8 && strlen(ext) <= 3 && !strchr(nm, '.')) snprintf(name83, sizeof name83, "%-8s %-3s", nm, ext);
         else snprintf(name83, sizeof name83, "%s", up);
-        struct tm *tm = localtime(&st.st_mtime);
-        char size[32];
-        if (isdir) snprintf(size, sizeof size, "<DIR>       ");
-        else {
-            commas((unsigned long long)st.st_size, size, sizeof size);
-            bytes += (unsigned long long)st.st_size;
-        }
-        if (isdir) outf(d, "%-12s %s %02d-%02d-%02d  %2d:%02d%c\r\n", name83, size, tm->tm_mon + 1, tm->tm_mday, tm->tm_year % 100,
-                        (tm->tm_hour + 11) % 12 + 1, tm->tm_min, tm->tm_hour < 12 ? 'a' : 'p');
-        else outf(d, "%-12s %12s %02d-%02d-%02d  %2d:%02d%c\r\n", name83, size, tm->tm_mon + 1, tm->tm_mday, tm->tm_year % 100,
-                  (tm->tm_hour + 11) % 12 + 1, tm->tm_min, tm->tm_hour < 12 ? 'a' : 'p');
+        if (e->dir) snprintf(size, sizeof size, "<DIR>       ");
+        else commas(e->size, size, sizeof size);
+        dir_put(o, e->dir ? "%-12s %s " : "%-12s %12s ", name83, size);
+        dir_time(o, e->mtime);
     }
-    free_list(names, n);
-    if (wide && col) out(d, "\r\n");
-    if (bare) return R_DONE;
-    if (!count) { out(d, "File not found\r\n"); return R_DONE; }
-    char b[32], f[32];
-    commas(bytes, b, sizeof b);
-    commas(64ull * 512 * 0x7FFF, f, sizeof f);         // what 36h answers: the same disk
-    outf(d, "%9d file(s) %14s bytes\r\n%25s bytes free\r\n", count, b, f);
+    if (op->wide && col) dir_put(o, "\r\n");
+    if (count && !op->bare && op->sub) {               // each folder's own total under /S
+        char b[32];
+        commas(bytes, b, sizeof b);
+        dir_put(o, "%9d file(s) %14s bytes\r\n", count, b);
+    }
+    t->files += count;
+    t->bytes += bytes;
+    t->folders += count > 0;
+    for (int i = 0; i < n; i++) free(ents[i].name);
+    free(ents);
+    if (!op->sub) return;
+    // The folders below, whatever the pattern: in name order, each listed with the same pattern.
+    struct spec below = { .pat = "*.*" };
+    snprintf(below.dir, sizeof below.dir, "%s", s->dir);
+    snprintf(below.host, sizeof below.host, "%s", s->host);
+    char **subs = 0;
+    int ns = 0;
+    list_names(&below, 1, &subs, &ns);
+    for (int i = 0; i < ns; i++) {
+        struct spec c;
+        char path[1400];
+        struct stat st;
+        snprintf(path, sizeof path, "%s/%s", strcmp(s->host, "/") ? s->host : "", subs[i]);
+        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        if (strlen(s->dir) + strlen(subs[i]) + 2 > DOS_PATH) continue;   // past DOS's longest path
+        join(s->dir, subs[i], c.dir, sizeof c.dir);
+        snprintf(c.host, sizeof c.host, "%s", path);
+        snprintf(c.pat, sizeof c.pat, "%s", s->pat);
+        dir_folder(o, op, &c, first && !t->folders, t);
+    }
+    free_list(subs, ns);
+}
+
+// /P's next page of what DIR kept: a screen less two lines, then a key asked for. R_WAIT while
+// there is more, R_DONE (the text freed) at its end.
+static enum run more_page(struct dos16 *d, struct dos16_shell *sh) {
+    unsigned rows = d->mem[DOS16_BDA_SEG * 16u + 0x84] + 1u, lines = 0;
+    size_t start = sh->more_pos;
+    while (sh->more_pos < sh->more_len && lines + 2 < rows) {
+        const char *p = sh->more + sh->more_pos, *nl = memchr(p, '\n', sh->more_len - sh->more_pos);
+        size_t n = nl ? (size_t)(nl - p) + 1 : sh->more_len - sh->more_pos;
+        unsigned rows_of = n > 2 ? (unsigned)((n - 2 + DOS16_COLS - 1) / DOS16_COLS) : 1;   // a long name wraps
+        if (lines && lines + rows_of + 1 >= rows) break;
+        static const char head[] = " Directory of ";   // the folder "(continuing ...)" names
+        if (n > sizeof head && !memcmp(p, head, sizeof head - 1))
+            snprintf(sh->more_dir, sizeof sh->more_dir, "%.*s", (int)(n - (sizeof head - 1) - 2), p + sizeof head - 1);
+        sh->more_pos += n;
+        lines += rows_of;
+    }
+    dos16_write(d, 1, sh->more + start, (unsigned)(sh->more_pos - start));
+    if (sh->more_pos < sh->more_len) {
+        out(d, "Press any key to continue . . .");
+        sh->wait = W_MORE;
+        return R_WAIT;
+    }
+    free(sh->more);
+    sh->more = 0;
     return R_DONE;
+}
+
+// DIR [spec] [/W /B /P /S /L /A[:attrs] /O[:order]]; DIRCMD's switches come first.
+static enum run c_dir(struct dos16 *d, struct dos16_shell *sh, char *a) {
+    struct dir_opts op = { 0 };
+    char spec_s[DOS_PATH] = "";
+    const char *env = env_get(d, "DIRCMD");
+    if (env) dir_parse(env, &op, 0, 0);
+    dir_parse(a, &op, spec_s, sizeof spec_s);
+    struct spec s;
+    if (spec_of(spec_s[0] ? spec_s : "*.*", &s)) { out(d, "Path not found\r\n"); return R_DONE; }
+    struct dir_out o = { .d = d, .keep = op.page };
+    char label[64];
+    if (!op.bare) {
+        if (w16_drive_label_of(s.dir[0], label, sizeof label)) dir_put(&o, "\r\n Volume in drive %c is %s\r\n", s.dir[0], label);
+        else dir_put(&o, "\r\n Volume in drive %c has no label\r\n", s.dir[0]);
+    }
+    struct dir_total t = { 0 };
+    dir_folder(&o, &op, &s, 1, &t);
+    if (!op.bare) {
+        char b[32], f[32];
+        commas(t.bytes, b, sizeof b);
+        commas(64ull * 512 * 0x7FFF, f, sizeof f);     // what 36h answers: the same disk
+        if (!t.files) dir_put(&o, "File not found\r\n");
+        else if (op.sub) dir_put(&o, "\r\nTotal files listed:\r\n%9d file(s) %14s bytes\r\n%25s bytes free\r\n", t.files, b, f);
+        else dir_put(&o, "%9d file(s) %14s bytes\r\n%25s bytes free\r\n", t.files, b, f);
+    } else if (!t.files) {
+        dir_put(&o, "File not found\r\n");
+    }
+    if (!op.page) { free(o.buf); return R_DONE; }
+    sh->more = o.buf;
+    sh->more_len = o.len;
+    sh->more_pos = 0;
+    snprintf(sh->more_dir, sizeof sh->more_dir, "%s", s.dir);
+    upcase(sh->more_dir);
+    return more_page(d, sh);
 }
 
 static enum run c_type(struct dos16 *d, struct dos16_shell *sh, char *a) {
@@ -1409,7 +1667,7 @@ static const struct { const char *name; builtin_fn fn; const char *what; } g_bui
     { "CTTY", c_ctty, 0 },
     { "DATE", c_date, "Shows or sets the date" },
     { "DEL", c_del, "Deletes files (also ERASE)" },
-    { "DIR", c_dir, "Lists a folder's files: /W wide, /B names only" },
+    { "DIR", c_dir, "Lists files: /W wide, /B bare, /P pages, /S below, /O order, /A attributes" },
     { "ECHO", c_echo, "Shows a message, or turns command echo ON or OFF" },
     { "ERASE", c_del, 0 },
     { "EXIT", c_exit, "Ends this command interpreter" },
@@ -1417,6 +1675,7 @@ static const struct { const char *name; builtin_fn fn; const char *what; } g_bui
     { "GOTO", c_goto, "Jumps to a :label in a batch file" },
     { "HELP", c_help, "Lists these commands" },
     { "IF", c_if, "IF [NOT] ERRORLEVEL n, EXIST file or a==b, then a command" },
+    { "KEYB", c_keyb, "Shows or sets the keyboard layout: KEYB FI, KEYB SU, KEYB US" },
     { "LH", c_loadhigh, 0 },
     { "LOADFIX", c_loadhigh, 0 },
     { "LOADHIGH", c_loadhigh, 0 },
@@ -1454,7 +1713,7 @@ static enum run run_command(struct dos16 *d, struct dos16_shell *sh, char *line)
     while (*p == '@') p = skip_blanks(p + 1);
     if (!*p || *p == ':') return R_DONE;               // a label is no command
     if (isalpha((unsigned char)p[0]) && p[1] == ':' && (!p[2] || p[2] == ' ' || p[2] == '\t')) {
-        change_drive(d, sh, p[0]);
+        change_drive(d, p[0]);
         return R_DONE;
     }
     size_t n = 0;
@@ -1494,7 +1753,7 @@ static enum run run_stage(struct dos16 *d, struct dos16_shell *sh) {
     char in[DOS_PATH], to[DOS_PATH];
     int append;
     take_redirections(cmd, in, to, &append);
-    if (sh->stage + 1 < sh->nstages) pipe_name(d, sh->stage % 2 + 1, sh->pipe_out);
+    if (sh->stage + 1 < sh->nstages) pipe_name(d, sh->pipe_out);
     const char *rin = in[0] ? in : sh->pipe_in[0] ? sh->pipe_in : 0;
     const char *rout = to[0] ? to : sh->pipe_out[0] ? sh->pipe_out : 0;
     int e = 0;
@@ -1542,6 +1801,21 @@ static int answer_yes(int ch) { return ch == 'y' || ch == 'Y'; }
 
 // A command waiting at the console: a key (PAUSE, a question) or a line (COPY CON, DATE, TIME).
 static int waiting(struct dos16 *d, struct dos16_shell *sh) {
+    if (sh->wait == W_MORE) {                          // DIR /P between pages
+        int ch = dos16_read_key(d);
+        if (ch == -1) return 0;
+        sh->wait = W_NONE;
+        if (ch == -2) {
+            con(d, "^C\r\n");
+            free(sh->more);
+            sh->more = 0;
+        } else {
+            outf(d, "\r\n(continuing %s)\r\n", sh->more_dir);
+            if (more_page(d, sh) == R_WAIT) return 0;
+        }
+        if (sh->nstages) finish_stage(d, sh);
+        return 0;
+    }
     if (sh->wait == W_PAUSE || sh->wait == W_STOP_BATCH || sh->wait == W_DEL_ALL) {
         int ch = dos16_read_key(d);
         if (ch == -1) return 0;
@@ -1565,7 +1839,7 @@ static int waiting(struct dos16 *d, struct dos16_shell *sh) {
         if (sh->nstages) finish_stage(d, sh);
         return 0;
     }
-    int r = dos16_read_line(d, LINE_MAX);
+    int r = dos16_read_line(d, LINE_MAX, 0);
     if (r == 0) return 0;
     char line[LINE_MAX + 1];
     memcpy(line, d->line, r > 0 ? d->line_len : 0);
@@ -1625,6 +1899,11 @@ static int start(struct dos16 *d) {
         while (*p && *p != ' ' && *p != '\t' && *p != '/') p++;
     }
     uint16_t parent = rd16(d, at(psp, 0x16));
+    if (parent == psp) {                               // the first shell: INT 2Eh is its
+        sh->root = 1;
+        wr16(d, 0x2E * 4, INT2E_ENTRY);
+        wr16(d, 0x2E * 4 + 2, psp);
+    }
     if (parent == psp && d->boot_path) {               // the first shell, started for a program
         sh->boot_path = d->boot_path;
         sh->boot_tail = d->boot_tail;
@@ -1699,10 +1978,11 @@ static char *next_line(struct dos16 *d, struct dos16_shell *sh, int *from_batch,
     if (!sh->prompted) {
         if (sh->gap) con(d, "\r\n");
         sh->gap = 0;
-        show_prompt(d);
+        prompt_text(d, sh->prompt);
+        con(d, sh->prompt);
         sh->prompted = 1;
     }
-    int r = dos16_read_line(d, LINE_MAX);
+    int r = dos16_read_line(d, LINE_MAX, sh->prompt);
     if (r == 0) return 0;
     sh->prompted = 0;
     if (r < 0) return 0;                               // Ctrl-C: a new prompt
@@ -1711,6 +1991,54 @@ static char *next_line(struct dos16 *d, struct dos16_shell *sh, int *from_batch,
     memcpy(line, d->line, d->line_len);
     line[d->line_len] = 0;
     return line;
+}
+
+static struct dos16_shell *root_shell(struct dos16 *d) {
+    for (struct dos16_shell *s = d->shells; s; s = s->next)
+        if (s->root) return s;
+    return 0;
+}
+
+static void free_shell(struct dos16_shell *sh);
+
+// INT 2Eh: DS:SI's line (a count, then the text to its CR) run by a shell of its own whose block is
+// the first shell's -- its environment the master one, as DOS's permanent COMMAND.COM ran it.
+static int begin_2e(struct dos16 *d, struct dos16_shell *root) {
+    struct cpu16 *c = &d->cpu;
+    uint8_t *p = cpu16_ptr(c, c->sreg[S_DS], c->r[R_SI].w, 1, 0);
+    if (!p) return -1;
+    unsigned n = p[0];
+    uint8_t *t = n ? cpu16_ptr(c, c->sreg[S_DS], (uint16_t)(c->r[R_SI].w + 1), n, 0) : 0;
+    if (n && !t) return -1;
+    struct dos16_shell *x = calloc(1, sizeof *x);
+    char *line = malloc(n + 1);
+    if (!x || !line) {
+        free(x);
+        free(line);
+        cpu16_set_fault(c, FAULT_API, "no memory for INT 2Eh's line");
+        return -1;
+    }
+    unsigned k = 0;
+    while (k < n && t[k] != 0x0D) { line[k] = (char)t[k]; k++; }
+    line[k] = 0;
+    x->psp = root->psp;
+    x->echo = 1;
+    x->once = 1;
+    x->in2e = 1;
+    x->cmd = line;
+    x->next = root->line2e;
+    root->line2e = x;
+    return 0;
+}
+
+// INT 2Eh's line done: its redirections undone, its shell gone, the stub's IRET next.
+static int end_2e(struct dos16 *d, struct dos16_shell *sh) {
+    undo_redirections(d, sh);
+    struct dos16_shell *root = root_shell(d);
+    if (root && root->line2e == sh) root->line2e = sh->next;
+    free_shell(sh);
+    d->cpu.r[R_AX].w = DONE;
+    return 0;
 }
 
 static int step(struct dos16 *d, struct dos16_shell *sh) {
@@ -1745,14 +2073,14 @@ static int step(struct dos16 *d, struct dos16_shell *sh) {
     } else {
         int from_batch, ended;
         char *line = next_line(d, sh, &from_batch, &ended);
-        if (ended) return end_shell(d, sh);
+        if (ended) return sh->in2e ? end_2e(d, sh) : end_shell(d, sh);
         if (!line) return 0;
         start_line(d, sh, line, from_batch);
         free(line);
         if (sh->nstages) r = run_stage(d, sh);
     }
     if (r == R_EXEC) c->r[R_AX].w = EXEC;
-    if (r == R_ENDED) return end_shell(d, sh);
+    if (r == R_ENDED) return sh->in2e ? end_2e(d, sh) : end_shell(d, sh);
     return 0;
 }
 
@@ -1793,20 +2121,41 @@ static int after_exec(struct dos16 *d, struct dos16_shell *sh) {
 
 int command16_bop(struct dos16 *d, uint8_t n) {
     struct cpu16 *c = &d->cpu;
+    g_sh = 0;
     if (n == 0) return start(d);
-    struct dos16_shell *sh = shell_of(d, d->psp);
+    struct dos16_shell *sh;
+    if (n >= 3 && n <= 5) {                            // INT 2Eh's: the latest line the first shell runs
+        struct dos16_shell *root = root_shell(d);
+        if (!root) { cpu16_set_fault(c, FAULT_API, "INT 2Eh with no first shell"); return -1; }
+        if (n == 3) return begin_2e(d, root);
+        sh = root->line2e;
+    } else {
+        sh = shell_of(d, d->psp);
+    }
     if (!sh) {
         cpu16_set_fault(c, FAULT_API, "COMMAND.COM's stub ran under a PSP that is not a shell's");
         return -1;
     }
-    if (n == 1) return step(d, sh);
-    if (n == 2) return after_exec(d, sh);
-    cpu16_set_fault(c, FAULT_API, "an unknown shell call");
-    return -1;
+    g_sh = sh;
+    int r;
+    if (n == 1 || n == 4) r = step(d, sh);
+    else if (n == 2 || n == 5) r = after_exec(d, sh);
+    else {
+        cpu16_set_fault(c, FAULT_API, "an unknown shell call");
+        r = -1;
+    }
+    g_sh = 0;                                          // the step may have freed it
+    return r;
 }
 
 static void free_shell(struct dos16_shell *sh) {
+    while (sh->line2e) {
+        struct dos16_shell *x = sh->line2e;
+        sh->line2e = x->next;
+        free_shell(x);
+    }
     if (sh->wait == W_COPY_CON) w16_file_close((unsigned)sh->copy_fh);
+    free(sh->more);
     remove_file(sh->pipe_in);
     remove_file(sh->pipe_out);
     while (sh->bat) {
@@ -1820,7 +2169,6 @@ static void free_shell(struct dos16_shell *sh) {
     free(sh->cmd);
     free(sh->boot_path);
     free(sh->boot_tail);
-    for (int i = 0; i < 26; i++) free(sh->drive_cwd[i]);
     free(sh);
 }
 

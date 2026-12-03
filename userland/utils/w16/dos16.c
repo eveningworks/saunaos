@@ -168,6 +168,8 @@ static int bop(struct cpu16 *c, uint8_t n) {
 int dos16_init(struct dos16 *d) {
     struct cpu16_desc *desc = d->cpu.desc;
     command16_free(d);
+    conline16_free(d);
+    free(d->keyb.comp);
     free(d->boot_path);
     free(d->boot_tail);
     memset(d, 0, sizeof *d);
@@ -563,7 +565,8 @@ enum { KEY_NONE = -1, KEY_BREAK = -2 };
 static int ctrl_c(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     con_str(d, "^C\r\n");
-    d->line_active = d->line_len = 0;
+    conline16_end(d);
+    d->line_len = 0;
     d->conin_pos = d->conin_len = 0;
     uint16_t off = rd16(d, 0x23 * 4), seg = rd16(d, 0x23 * 4 + 2);
     if (seg == DOS16_BIOS_SEG && off == 0x0100u + 0x23 * 5) {
@@ -583,7 +586,13 @@ static int con_key(struct dos16 *d, int brk) {
         d->con_scan = -1;
         return s;
     }
-    int w = kbd16_take_plain(d);                       // what INT 16h 00h gives, as DOS's CON read it
+    if (brk && d->break_pending) {                     // Ctrl+Break, read as the Ctrl-C it is to DOS
+        d->break_pending = 0;
+        ctrl_c(d);
+        return KEY_BREAK;
+    }
+    int w;                                             // what INT 16h 00h gives, as DOS's CON read it --
+    do w = kbd16_take_plain(d); while (w == 0);        // not Ctrl+Break's 0000h, which is no key
     if (w < 0) return KEY_NONE;
     if (brk && (w & 0xFF) == 3) { ctrl_c(d); return KEY_BREAK; }
     if ((w & 0xFF) == 0) {
@@ -593,58 +602,16 @@ static int con_key(struct dos16 *d, int brk) {
     return w & 0xFF;
 }
 
-// One key's work on the line being typed: echo it, BS takes one back, Esc starts again, Enter
-// ends it. 1 when the line is done.
-static int line_key(struct dos16 *d, int ch, unsigned max) {
-    if (ch == 0) {                                     // an extended key: DOS's template keys, not kept
-        d->con_scan = -1;
-        return 0;
-    }
-    if (ch == '\r') {
-        con_out(d, '\r');
-        return 1;
-    }
-    if (ch == 8) {
-        if (d->line_len) {
-            d->line_len--;
-            con_str(d, "\b \b");
-        }
-        return 0;
-    }
-    if (ch == 27) {
-        con_str(d, "\\\r\n");
-        d->line_len = 0;
-        return 0;
-    }
-    if (d->line_len + 1 >= max || d->line_len + 1 >= sizeof d->line) {   // full: DOS beeped
-        bios16_tty(d, 7);
-        return 0;
-    }
-    d->line[d->line_len++] = (uint8_t)ch;
-    if (ch < 32 && ch != 9) {                          // a control character shows as ^X
-        con_out(d, '^');
-        con_out(d, (uint8_t)(ch + 64));
-    } else {
-        con_out(d, (uint8_t)ch);
-    }
-    return 0;
-}
-
-// Type a line of at most max-1 characters into d->line: 1 when Enter ended it, 0 when the call is
-// waiting for a key (or Ctrl-C was handled).
-static int read_line(struct dos16 *d, unsigned max) {
-    if (!d->line_active) {
-        d->line_active = 1;
-        d->line_len = 0;
-    }
+// Type a line of at most max-1 characters into d->line (conline16.c), with `tmpl` (NULL: the last line
+// typed) as its template: 1 when Enter ended it, 0 when the call is waiting for a key (or Ctrl-C was
+// handled).
+static int read_line(struct dos16 *d, unsigned max, const uint8_t *tmpl, unsigned tlen) {
+    if (!d->line_active) conline16_begin(d, 0, tmpl, tlen, 0);
     for (;;) {
         int ch = con_key(d, 1);
         if (ch == KEY_BREAK) return 0;
         if (ch == KEY_NONE) { bios16_wait(d); return 0; }
-        if (line_key(d, ch, max)) {
-            d->line_active = 0;
-            return 1;
-        }
+        if (conline16_key(d, ch, max)) return 1;
     }
 }
 
@@ -696,9 +663,12 @@ static int f0a(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint8_t *b = cpu16_ptr(c, c->sreg[S_DS], c->r[R_DX].w, 2, 1);
     if (!b) return -1;
-    unsigned max = b[0];
+    unsigned max = b[0], tlen = b[1];
     if (!max) return 0;
-    if (!read_line(d, max)) return 0;
+    // The buffer's own text is the template when it ends in its CR, as a caller reusing it left it.
+    uint8_t *t = !d->line_active && tlen && tlen < max ? cpu16_ptr(c, c->sreg[S_DS], c->r[R_DX].w, 3 + tlen, 0) : 0;
+    if (t && t[2 + tlen] != '\r') t = 0;
+    if (!read_line(d, max, t ? t + 2 : 0, t ? tlen : 0)) return 0;
     uint8_t *p = cpu16_ptr(c, c->sreg[S_DS], c->r[R_DX].w, 2 + d->line_len + 1, 1);
     if (!p) return -1;
     p[1] = (uint8_t)d->line_len;
@@ -793,7 +763,7 @@ static int file_call(struct dos16 *d, int sft) {
 static int con_read(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     if (d->conin_pos >= d->conin_len) {
-        if (!read_line(d, 128)) return 0;
+        if (!read_line(d, 128, 0, 0)) return 0;
         con_out(d, '\n');
         memcpy(d->conin, d->line, d->line_len);
         d->conin_len = d->line_len;
@@ -1269,6 +1239,7 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     int valid = psp >= DOS16_FIRST_MCB && psp < DOS16_MEM_TOP - 0x10;
     uint16_t parent = valid ? rd16(d, at(psp, PSP_PARENT)) : psp;
     d->ret_code = (uint16_t)(how << 8 | code);
+    d->break_pending = 0;                              // a break the program never read ends with it
     command16_ended(d, psp);
     if (parent == psp || parent < DOS16_FIRST_MCB || parent >= DOS16_MEM_TOP - 0x10) {
         dos16_exit(d, code);                           // the first program: the machine's end
@@ -1298,21 +1269,19 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
 
 void dos16_con_out(struct dos16 *d, uint8_t ch) { con_out(d, ch); }
 
-int dos16_read_line(struct dos16 *d, unsigned max) {
-    if (!d->line_active) {
-        d->line_active = 1;
-        d->line_len = 0;
-    }
+int dos16_read_line(struct dos16 *d, unsigned max, const char *prompt) {
+    if (!d->line_active) conline16_begin(d, prompt != 0, 0, 0, prompt);
     for (;;) {
-        int ch = con_key(d, 0);
+        int ch = d->break_pending ? 3 : con_key(d, 0);
         if (ch == KEY_NONE) { bios16_wait(d); return 0; }
-        if (ch == 3) {
+        if (ch == 3) {                                 // Ctrl-C, or Ctrl+Break
+            d->break_pending = 0;
             con_str(d, "^C\r\n");
-            d->line_active = d->line_len = 0;
+            conline16_end(d);
+            d->line_len = 0;
             return -1;
         }
-        if (line_key(d, ch, max)) {
-            d->line_active = 0;
+        if (conline16_key(d, ch, max)) {
             con_out(d, '\n');
             return 1;
         }
@@ -1320,6 +1289,7 @@ int dos16_read_line(struct dos16 *d, unsigned max) {
 }
 
 int dos16_read_key(struct dos16 *d) {
+    if (d->break_pending) { d->break_pending = 0; return -2; }
     int ch = con_key(d, 0);
     if (ch == KEY_NONE) { bios16_wait(d); return -1; }
     if (ch == 0) d->con_scan = -1;
@@ -1497,9 +1467,21 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x6C] = f3c,
 };
 
+int dos16_int1b(struct dos16 *d) {
+    d->break_pending = 1;
+    return 0;
+}
+
 int dos16_int21(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8);
+    // Ctrl+Break is seen by the console's calls, or with BREAK ON by every call -- not by the ones
+    // that end the program anyway.
+    if (d->break_pending && ah != 0x00 && ah != 0x31 && ah != 0x4C &&
+        (d->break_check || (ah >= 0x01 && ah <= 0x0C && ah != 0x06 && ah != 0x07))) {
+        d->break_pending = 0;
+        return ctrl_c(d);
+    }
     if (g_fn[ah]) return g_fn[ah](d);
     int r = w16_dos_file(c);
     if (r == 0) {

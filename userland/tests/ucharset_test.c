@@ -65,5 +65,16 @@ int main(void) {
                 "a key with a Windows-1252 byte is that byte (euro, S-caron, a-umlaut)");
     utest_check(ucharset_cp1252_byte(0x105) == -1 && ucharset_cp1252_byte(0x81) == -1,
                 "a-ogonek has no byte, and a C1 control is not a character");
+
+    // Code page 437, a DOS program's: a Finnish keyboard's letters and a box corner.
+    utest_check(ucharset_cp437_byte(0xE4) == 0x84 && ucharset_cp437_byte(0xF6) == 0x94 &&
+                ucharset_cp437_byte(0xC5) == 0x8F && ucharset_cp437_byte(0x250C) == 0xDA &&
+                ucharset_cp437_byte('a') == 'a',
+                "a-umlaut, o-umlaut, A-ring and a box corner have their 437 bytes; ASCII is itself");
+    utest_check(ucharset_cp437_byte(0x20AC) == -1 && ucharset_cp437_byte(0xC0) == -1,
+                "the euro and A-grave are not in 437");
+    int round = 1;
+    for (int b = 0; b < 256; b++) round &= ucharset_cp437_byte(ucharset_cp437_cp((unsigned char)b)) == b;
+    utest_check(round, "every 437 byte there and back");
     return utest_end();
 }

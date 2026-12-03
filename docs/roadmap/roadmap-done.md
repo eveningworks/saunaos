@@ -837,6 +837,12 @@ them by title.
 - [x] A DOS program runs flat out with no speed budget (DOSBox's cycles), so one that loops waiting holds a core until its window closes
 - [x] DOS stage 1: text programs -- INT 21h console and memory, INT 10h/16h, the PIC, port 60h, B800 drawn in CP437
 - [x] DOS stage 1b: EXEC (21h 4Bh) and our own small shell
+- [x] DIR's `/P`, `/S`, `/O` and `/A` are taken and change nothing; `DIR` always sorts by name
+- [x] A program's own CD (3Bh) and drive change (0Eh) share one current folder: only the shell keeps one a drive
+- [x] The prompt's line has BS and Esc only: no F1-F3 template keys, no DOSKEY history
+- [x] INT 2Eh (a program handing COMMAND.COM a line) is missing
+- [x] A DOS program types in the US layout whatever SaunaOS's keyboard layout is: the BIOS's INT 9 has no KEYB
+- [x] Ctrl+Break raises nothing (INT 1Bh, the break flag at 40:71); only Ctrl+C reaches a program reading the console
 
 
 ## Hardware

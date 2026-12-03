@@ -30,6 +30,11 @@ What it asserts:
   - the SCREEN's pixels against the font itself (vgafont16.c, read here): a
     glyph in its colours, the ninth dot repeated for C4h and blank for B3h, a
     blinking character gone in the off phase, the cursor's scan lines
+  - the PROMPT's polish (command16.c, conline16.c, kbd16.c, dosfs16.c): DOSKEY's
+    keys and history, DOS's template keys in COPY CON, KEYB with a made Finnish
+    table (dead keys, AltGr, Caps), DIR's /O /A /S /P and DIRCMD, a second drive's
+    own folder, INT 2Eh's line run by the first shell (tools/w16/dos/int2e.asm),
+    and Ctrl+Break in a batch
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -39,7 +44,8 @@ segment becomes sel << 3 (the unit cases must go red), the loader stops applying
 relocations (helloexe's run must go red), a service's result stops reaching the
 FLAGS the IRET restores (memtest must go red), the ninth dot is always blank (the
 pixels must go red), and the parser stops bounding the relocation table by the
-file (the fuzz must go red under ASan).
+file (the fuzz must go red under ASan) -- and each check after those loses its
+mechanism the same way (CONTROLS).
 
 Needs gcc with ASan/UBSan and nasm.
 """
@@ -67,12 +73,13 @@ import hostcheck  # noqa: E402
 ROOT = hostcheck.ROOT
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
-           "pc16.c", "kbd16.c", "dosfs16.c", "vga16.c", "vgafont16.c", "command16.c"]
+           "pc16.c", "kbd16.c", "dosfs16.c", "vga16.c", "vgafont16.c", "command16.c", "conline16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
-           "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm"]
+           "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
+           "tools/w16/dos/int2e.asm"]
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
@@ -102,6 +109,16 @@ CONTROLS = [
      "    int fh = sft >= SFT_FILE ? w16_open_dos(\"TEST.TXT\", 1, 0, 0, 0) : -1;\n"
      "    int h = fh >= 5 ? adopt(d, (unsigned)fh) : new_handle(d, (uint8_t)sft);\n"
      "    if (h < 0) return fail(d, E_TOO_MANY);", "filetest"),
+    ("DOSKEY keeps no history", "conline16.c", "        if (l->doskey) remember(d);", "        if (0) remember(d);", "edit"),
+    ("a drive forgets its folder", "dosfs16.c", "    g_cur = k;\n    return 0;", "    g_cur = k;\n    g_cds[k][0] = 0;\n    return 0;",
+     "dirs"),
+    ("a dead key never composes", "kbd16.c", "            return k->comp[i].out;", "            return 0;", "keyb"),
+    ("INT 2Eh's SET reaches the caller's copy", "command16.c",
+     "static uint16_t env_seg(struct dos16 *d) { return rd16(d, at(g_sh ? g_sh->psp : d->psp, 0x2C)); }",
+     "static uint16_t env_seg(struct dos16 *d) { return rd16(d, at(d->psp, 0x2C)); }", "shell2e"),
+    ("Ctrl+Break never reaches DOS", "dos16.c", "    d->break_pending = 1;\n    return 0;", "    (void)d;\n    return 0;",
+     "kbatch"),
+    ("DIR ignores /O", "command16.c", "    if (op->order[0] && n > 1) {", "    if (0 && op->order[0] && n > 1) {", "dirs"),
 ]
 
 # name: (end, the screen's rows, the cursor, extra arguments)
@@ -128,10 +145,10 @@ SHELL = {
                "equal", "loop xxx", "for a", "for b", "for c", "in sub arg", "back", "LINE ONE", "LINE TWO",
                "LINE ONE", "LINE TWO", "done"]),
     "prompt": ("prompt", ["--keys", "md sub\\rcd sub\\rcopy con a.txt\\rhello\\r^z\\rren a.txt b.txt\\rcopy b.txt c.txt\\r"
-                          "dir /b\\rdel *.*\\ryprompt $p$g$g\\rcd..\\rrd sub\\rabc^c", "--ms", "12000"],
+                          "dir /b /on\\rdel *.*\\ryprompt $p$g$g\\rcd..\\rrd sub\\rabc^c", "--ms", "12000"],
                "running after 12000 ms",
                ["hello", "^Z", "        1 file(s) copied", "C:\\SUB>ren a.txt b.txt", "C:\\SUB>copy b.txt c.txt",
-                "        1 file(s) copied", "C:\\SUB>dir /b", "B.TXT", "C.TXT", "C:\\SUB>del *.*",
+                "        1 file(s) copied", "C:\\SUB>dir /b /on", "B.TXT", "C.TXT", "C:\\SUB>del *.*",
                 "All files in directory will be deleted!", "Are you sure (Y/N)?Y", "C:\\SUB>prompt $p$g$g",
                 "C:\\SUB>>cd..", "C:\\>>rd sub", "C:\\>>abc^C", "C:\\>>"]),
     "nested shell": ("prompt", ["--keys", "set x=1\\rcommand /c set\\rcommand\\rset y=2\\rset\\rexit\\rset\\rexit\\r",
@@ -142,17 +159,62 @@ SHELL = {
                       "PATH=Z:\\", "COMSPEC=Z:\\COMMAND.COM", "X=1", "Y=2", "C:\\>exit", "C:\\>set", "PATH=Z:\\",
                       "COMSPEC=Z:\\COMMAND.COM", "X=1", "C:\\>exit"]),
     "names as DOS reads them": ("misc", ["--keys", "readme.txt\\rcopy readme.txt/v b.txt\\rtype b.txt\\rdel r*\\r"
-                                         "dir /b\\r", "--ms", "8000"], "running after 8000 ms",
+                                         "dir /b /on\\r", "--ms", "8000"], "running after 8000 ms",
                                 ["SaunaOS DOS, MS-DOS 6.22 compatible",
                                  "Type HELP for the commands, EXIT to close this window.", "C:\\>readme.txt",
                                  "Bad command or file name", "C:\\>copy readme.txt/v b.txt", "        1 file(s) copied",
-                                 "C:\\>type b.txt", "hi", "C:\\>del r*", "File not found", "C:\\>dir /b", "B.TXT",
+                                 "C:\\>type b.txt", "hi", "C:\\>del r*", "File not found", "C:\\>dir /b /on", "B.TXT",
                                  "README.TXT", "C:\\>"]),
     "Ctrl-C in a batch": ("kbatch", ["--keys", "^cn x", "--ms", "4000"], "ended 0",
                           ["What is your name? ^C", "Terminate batch job (Y/N)? N", "after keys",
                            "Press any key to continue . . .", "after pause"]),
     "Ctrl-C ends a batch": ("kbatch", ["--keys", "^cy", "--ms", "4000"], "ended 0",
                             ["What is your name? ^C", "Terminate batch job (Y/N)? Y"]),
+    "Ctrl+Break in a batch": ("kbatch", ["--keys", "{brk}n x", "--ms", "4000"], "ended 0",
+                              ["What is your name? ^C", "Terminate batch job (Y/N)? N", "after keys",
+                               "Press any key to continue . . .", "after pause"]),
+    "DOSKEY at the prompt": ("edit", ["--keys", "cls\\recho one\\r{f3}\\r{up}{home}{right}{right}{right}{right}{right}{del}{del}{del}"
+                                      "two\\rjunk\\eecho three\\r{f7}{f9}2\\r\\recho t{f8}\\rabc{brk}", "--ms", "20000"],
+                             "running after 20000 ms",
+                         ["C:\\>echo one", "one", "C:\\>echo two", "two", "C:\\>echo three", "three", "C:\\>",
+                          "1: cls", "2: echo one", "3: echo two", "4: echo three", "C:\\>", "Line number: 2",
+                          "C:\\>echo one", "one", "C:\\>echo three", "three", "C:\\>abc^C", "C:\\>"]),
+    "DOS's template keys": ("edit", ["--keys", "cls\\rcopy con a.txt\\rhello world\\r{f1}{f1}{f1}{f2}w{f3}\\r{f4}w{f3}\\r"
+                                     "xyz\\e{f3}{f5}{f3}\\r^z\\rtype a.txt\\r", "--ms", "16000"],
+                            "running after 16000 ms",
+                         ["C:\\>copy con a.txt", "hello world", "hello world", "world", "xyz\\", "world@", "world",
+                          "^Z", "        1 file(s) copied", "C:\\>type a.txt", "hello world", "hello world", "world",
+                          "world", "C:\\>"]),
+    "KEYB": ("keyb", ["--keys", "cls\\rkeyb\\rkeyb xx\\rkeyb su\\rkeyb\\recho {k39}{k40}{sh}{k40}{k26}{k27}a{k27}o{k27} {ra}{k3}"
+                      "{k27}{k27}{k27}x\\rkeyb us\\recho {k39}{k40}\\r", "--ms", "16000"], "running after 16000 ms",
+                         ["C:\\>keyb", "Current keyboard code: US  code page: 437", "C:\\>keyb xx",
+                          "Invalid keyboard code specified", "C:\\>keyb su", "C:\\>keyb",
+                          "Current keyboard code: FI  code page: 437", "C:\\>echo <94><84><8e><86><84><94>\" @\"\"x",
+                          "<94><84><8e><86><84><94>\" @\"\"x", "C:\\>keyb us", "C:\\>echo ;'", ";'", "C:\\>"]),
+    "DIR sorts": ("dirs", ["--keys", "cls\\rdir /b /o-sn\\rdir /b /s /on\\rdir /b /a:d /on\\r", "--ms", "8000"],
+                  "running after 8000 ms",
+                  ["C:\\>dir /b /o-sn", "BB.TXT", "A.TXT", "DDRIVE", "SUB", "C:\\>dir /b /s /on", "C:\\A.TXT", "C:\\BB.TXT",
+                   "C:\\DDRIVE", "C:\\SUB", "C:\\DDRIVE\\INNER", "C:\\SUB\\C.TXT", "C:\\>dir /b /a:d /on", "DDRIVE", "SUB",
+                   "C:\\>"]),
+    "DIR's DIRCMD": ("dirs", ["--keys", "cls\\rset dircmd=/b /oen\\rdir\\rdir /-b /w /on\\rdir /on /a-d\\r", "--ms", "8000"],
+                     "running after 8000 ms",
+                     ["C:\\>set dircmd=/b /oen", "C:\\>dir", "DDRIVE", "SUB", "A.TXT", "BB.TXT", "C:\\>dir /-b /w /on",
+                      " Volume in drive C is TESTDISK", " Directory of C:\\",
+                      "A.TXT           BB.TXT          [DDRIVE]        [SUB]", "        4 file(s)             13 bytes",
+                      "            1,073,709,056 bytes free", "C:\\>dir /on /a-d", "A.TXT", "BB.TXT", "C:\\>"]),
+    "DIR /P": ("many", ["--keys", "dir /b /on /p\\rx", "--ms", "6000"], "running after 6000 ms",
+                         ["F09.TXT", "F10.TXT", "F11.TXT", "F12.TXT", "F13.TXT", "F14.TXT", "F15.TXT", "F16.TXT",
+                          "F17.TXT", "F18.TXT", "F19.TXT", "F20.TXT", "F21.TXT", "F22.TXT",
+                          "Press any key to continue . . .", "(continuing C:\\)", "F23.TXT", "F24.TXT", "F25.TXT",
+                          "F26.TXT", "F27.TXT", "F28.TXT", "F29.TXT", "C:\\>"]),
+    "each drive's folder": ("dirs", ["--keys", "cls\\rd:\\rcd inner\\rc:\\rcd d:\\rcd sub\\rcd\\rd:\\rcd\\rcd c:\\r",
+                                     "--ms", "10000"], "running after 10000 ms",
+                         ["C:\\>d:", "D:\\>cd inner", "D:\\INNER>c:", "C:\\>cd d:", "D:\\INNER", "C:\\>cd sub",
+                          "C:\\SUB>cd", "C:\\SUB", "C:\\SUB>d:", "D:\\INNER>cd", "D:\\INNER", "D:\\INNER>cd c:",
+                          "C:\\SUB", "D:\\INNER>"]),
+    "INT 2Eh": ("shell2e", ["--keys", "cls\\rint2e\\rset\\r", "--ms", "8000"], "running after 8000 ms",
+                         ["C:\\>int2e", "child: via2e env=master", "back in the program", "C:\\>set", "PATH=Z:\\",
+                          "COMSPEC=Z:\\COMMAND.COM", "GREET=master", "C:\\>"]),
 }
 ARGS = {
     "helloexe": ["one two"],
@@ -204,6 +266,19 @@ def assemble(tmp):
     out["batch"] = os.path.join(tmp, "batch", "batch.bat")
     out["prompt"] = os.path.join(tmp, "prompt")
     beside("kbatch", "keys")
+    for folder in ("edit", "keyb", "dirs", "many", "shell2e"):
+        os.makedirs(os.path.join(tmp, folder), exist_ok=True)
+        out[folder] = os.path.join(tmp, folder)
+    for name, size in (("a.txt", 3), ("bb.txt", 10)):
+        with open(os.path.join(tmp, "dirs", name), "wb") as fh:
+            fh.write(b"x" * size)
+    os.makedirs(os.path.join(tmp, "dirs", "sub"), exist_ok=True)
+    with open(os.path.join(tmp, "dirs", "sub", "c.txt"), "wb") as fh:
+        fh.write(b"c")
+    os.makedirs(os.path.join(tmp, "dirs", "DDRIVE", "inner"), exist_ok=True)
+    for i in range(30):
+        open(os.path.join(tmp, "many", f"f{i:02d}.txt"), "wb").close()
+    beside("shell2e", "int2e", "child")
     with open(os.path.join(tmp, "kbatch", "k.bat"), "wb") as fh:
         fh.write(b"@ECHO OFF\r\nKEYS\r\nECHO after keys\r\nPAUSE\r\nECHO after pause\r\n")
     out["kbatch"] = os.path.join(tmp, "kbatch", "k.bat")

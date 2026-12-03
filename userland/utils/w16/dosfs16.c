@@ -33,12 +33,24 @@
 #define FIRST_HANDLE 5
 #define drive_root w16_drive_root
 
-static char g_cwd[DOS_PATH] = "C:\\";
+// THE CURRENT FOLDERS ARE THE MACHINE'S, ONE A DRIVE (DOS's current directory structure): a
+// program's CD or drive change holds for every later one, a nested COMMAND.COM's included, as on DOS.
+static char g_cds[26][DOS_PATH];                 // "" until the drive's folder is set: its root
+static int g_cur = 'C' - 'A';                    // the current drive
 static struct dosfile { int rfd, wfd; off_t pos; char *host; } *g_files;
 static int g_nfiles;
 
 // --- paths --------------------------------------------------------------------------
 static char upper(char c) { return c >= 'a' && c <= 'z' ? (char)(c - 32) : c; }
+
+static int drive_index(char c) { c = upper(c); return c >= 'A' && c <= 'Z' && drive_root(c) ? c - 'A' : -1; }
+
+static const char *folder_of(int k) {
+    if (!g_cds[k][0]) snprintf(g_cds[k], DOS_PATH, "%c:\\", 'A' + k);
+    return g_cds[k];
+}
+
+static const char *cur_folder(void) { return folder_of(g_cur); }
 
 static int same_ci(const char *a, const char *b) {
     while (*a && *b && upper(*a) == upper(*b)) { a++; b++; }
@@ -70,14 +82,14 @@ int w16_host_to_dos(const char *host, char *out, size_t cap) {
 static int full_dos(const char *dos, char *out, size_t cap) {
     char buf[2 * DOS_PATH + 4];
     if (dos[0] && dos[1] == ':') {
-        if (!drive_root(dos[0])) return E_DRIVE;
+        int k = drive_index(dos[0]);
+        if (k < 0) return E_DRIVE;
         if (dos[2] == '\\' || dos[2] == '/') snprintf(buf, sizeof buf, "%s", dos);
-        else if (upper(dos[0]) == upper(g_cwd[0])) snprintf(buf, sizeof buf, "%s\\%s", g_cwd, dos + 2);
-        else snprintf(buf, sizeof buf, "%c:\\%s", upper(dos[0]), dos + 2);
+        else snprintf(buf, sizeof buf, "%s\\%s", folder_of(k), dos + 2);   // relative to that drive's folder
     } else if (dos[0] == '\\' || dos[0] == '/') {
-        snprintf(buf, sizeof buf, "%c:%s", g_cwd[0], dos);
+        snprintf(buf, sizeof buf, "%c:%s", cur_folder()[0], dos);
     } else {
-        snprintf(buf, sizeof buf, "%s\\%s", g_cwd, dos);
+        snprintf(buf, sizeof buf, "%s\\%s", cur_folder(), dos);
     }
     // Components, one by one, "." and ".." resolved; never above the root.
     char *seg[64];
@@ -138,15 +150,36 @@ int w16_dos_path(const char *dos, char *host, size_t cap, int creating, char *fu
     return host_of(f, host, cap, creating);
 }
 
-const char *w16_dos_cwd(void) { return g_cwd; }
+const char *w16_dos_cwd(void) { return cur_folder(); }
 
-int w16_dos_chdir(const char *dos) {
+const char *w16_dos_drive_cwd(char d) {
+    int k = drive_index(d);
+    return k < 0 ? 0 : folder_of(k);
+}
+
+int w16_dos_set_drive(char d) {
+    int k = drive_index(d);
+    if (k < 0) return E_DRIVE;
+    g_cur = k;
+    return 0;
+}
+
+int w16_dos_cd(const char *dos) {
     char host[1024], full[DOS_PATH * 2];
     struct stat st;
     int e = w16_dos_path(dos, host, sizeof host, 0, full, sizeof full);
     if (e) return e;
     if (stat(host, &st) != 0 || !S_ISDIR(st.st_mode)) return E_PATH;
-    snprintf(g_cwd, sizeof g_cwd, "%s", full);
+    if (strlen(full) >= DOS_PATH) return E_PATH;
+    snprintf(g_cds[upper(full[0]) - 'A'], DOS_PATH, "%s", full);
+    return 0;
+}
+
+int w16_dos_chdir(const char *dos) {
+    int e = w16_dos_cd(dos);
+    if (e) return e;
+    char full[DOS_PATH * 2];
+    if (full_dos(dos, full, sizeof full) == 0) g_cur = upper(full[0]) - 'A';
     return 0;
 }
 
@@ -156,9 +189,13 @@ void w16_dos_start(const char *exe) {
     char *slash = strrchr(dir, '/');
     if (slash && slash != dir) *slash = 0;
     else snprintf(dir, sizeof dir, "/");
-    if (w16_host_to_dos(dir, g_cwd, sizeof g_cwd) < 0) snprintf(g_cwd, sizeof g_cwd, "C:\\");
-    size_t n = strlen(g_cwd);
-    if (n > 3 && g_cwd[n - 1] == '\\') g_cwd[n - 1] = 0;
+    memset(g_cds, 0, sizeof g_cds);
+    char cwd[DOS_PATH];
+    if (w16_host_to_dos(dir, cwd, sizeof cwd) < 0) snprintf(cwd, sizeof cwd, "C:\\");
+    size_t n = strlen(cwd);
+    if (n > 3 && cwd[n - 1] == '\\') cwd[n - 1] = 0;
+    g_cur = upper(cwd[0]) - 'A';
+    snprintf(g_cds[g_cur], DOS_PATH, "%s", cwd);
 }
 
 // --- handles --------------------------------------------------------------------
@@ -385,11 +422,12 @@ const char *w16_dos_split(const char *spec, char *dir, size_t cap) {
     const char *cut = strrchr(spec, '\\');
     int drive = spec[0] && spec[1] == ':';
     if (!cut && drive) {                         // that drive's current folder
-        if (upper(spec[0]) == upper(g_cwd[0])) snprintf(dir, cap, "%s", g_cwd);
+        const char *f = w16_dos_drive_cwd(spec[0]);
+        if (f) snprintf(dir, cap, "%s", f);
         else snprintf(dir, cap, "%c:\\", upper(spec[0]));
         return spec + 2;
     }
-    if (!cut) snprintf(dir, cap, "%s", g_cwd);
+    if (!cut) snprintf(dir, cap, "%s", cur_folder());
     else if (cut == spec || (drive && cut == spec + 2)) snprintf(dir, cap, "%.*s\\", (int)(cut - spec), spec);
     else snprintf(dir, cap, "%.*s", (int)(cut - spec), spec);
     return cut ? cut + 1 : spec;
@@ -579,15 +617,12 @@ static void dos_set_clock(struct cpu16 *c, int date) {
 int w16_dos_file(struct cpu16 *c) {
     uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8);
     switch (ah) { // dispatch-ok: bounded by DOS's INT 21h functions, the ABI
-    case 0x0E:                                   // select drive: C: or Z:
-        if (drive_root((char)('A' + (c->r[R_DX].w & 0xFF))) && (c->r[R_DX].w & 0xFF) < 26) {
-            char d = (char)('A' + (c->r[R_DX].w & 0xFF));
-            if (upper(g_cwd[0]) != d) snprintf(g_cwd, sizeof g_cwd, "%c:\\", d);
-        }
+    case 0x0E:                                   // select drive: its folder is the one it had
+        if ((c->r[R_DX].w & 0xFF) < 26) w16_dos_set_drive((char)('A' + (c->r[R_DX].w & 0xFF)));
         c->r[R_AX].w = (uint16_t)((c->r[R_AX].w & 0xFF00) | 26);
         return 0;
     case 0x19:                                   // the current drive
-        c->r[R_AX].w = (uint16_t)((c->r[R_AX].w & 0xFF00) | (upper(g_cwd[0]) - 'A'));
+        c->r[R_AX].w = (uint16_t)((c->r[R_AX].w & 0xFF00) | (upper(cur_folder()[0]) - 'A'));
         return 0;
     case 0x1A:                                   // set the DTA
         g_dta = (uint32_t)c->sreg[S_DS] << 16 | c->r[R_DX].w;
@@ -628,7 +663,7 @@ int w16_dos_file(struct cpu16 *c) {
             char *sl = strrchr(dos, '\\');
             int drive = dos[0] && dos[1] == ':';
             if (c->r[R_CX].w & 0x08) {             // the volume label
-                char d = drive ? upper(dos[0]) : upper(g_cwd[0]);
+                char d = drive ? upper(dos[0]) : upper(cur_folder()[0]);
                 free(dos);
                 return find_label(c, d);
             }
@@ -651,15 +686,18 @@ int w16_dos_file(struct cpu16 *c) {
             find_store(p, id, pattern, 0, (uint8_t)c->r[R_CX].w);
             return find_next(c);
         }
+        if (ah == 0x3B) {                        // chdir: that drive's folder, the current drive kept
+            e = w16_dos_cd(dos);
+            free(dos);
+            if (e) return dos_err(c, E_PATH);
+            dos_ok(c);
+            return 0;
+        }
         e = w16_dos_path(dos, host, sizeof host, ah == 0x39, full, sizeof full);
         free(dos);
         if (e) return dos_err(c, ah == 0x3B ? E_PATH : e);
         struct stat st;
         switch (ah) {
-        case 0x3B:                               // chdir
-            if (stat(host, &st) != 0 || !S_ISDIR(st.st_mode)) return dos_err(c, E_PATH);
-            snprintf(g_cwd, sizeof g_cwd, "%s", full);
-            break;
         case 0x39: if (mkdir(host, 0755) != 0) return dos_err(c, E_ACCESS); break;
         case 0x3A: if (unlink(host) != 0) return dos_err(c, E_ACCESS); break;
         case 0x41: if (unlink(host) != 0) return dos_err(c, E_ACCESS); break;
@@ -709,10 +747,13 @@ int w16_dos_file(struct cpu16 *c) {
         if ((c->r[R_AX].w & 0xFF) == 0) { c->r[R_DX].w = 0; dos_ok(c); return 0; }
         if ((c->r[R_AX].w & 0xFF) == 8) { c->r[R_AX].w = 1; dos_ok(c); return 0; }
         return dos_err(c, 1);
-    case 0x47: {                                 // the current folder, no drive or first '\'
+    case 0x47: {                                 // DL's drive's folder (0 the current), no drive or first '\'
+        uint8_t dl = (uint8_t)c->r[R_DX].w;
+        const char *f = dl ? (dl <= 26 ? w16_dos_drive_cwd((char)('A' + dl - 1)) : 0) : cur_folder();
+        if (!f) return dos_err(c, E_DRIVE);
         uint8_t *p = cpu16_ptr(c, c->sreg[S_DS], c->r[R_SI].w, 64, 1);
         if (!p) return -1;
-        snprintf((char *)p, 64, "%s", g_cwd + 3);
+        snprintf((char *)p, 64, "%s", f + 3);
         c->r[R_AX].w = 0x0100;                     // DOS's own (undocumented) answer: Write scans for AL's 0
         dos_ok(c);
         return 0;

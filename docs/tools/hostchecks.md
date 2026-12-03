@@ -994,7 +994,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `vga16.c` and `command16.c` with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `vga16.c`, `command16.c` and `conline16.c` with
   `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
@@ -1017,13 +1017,20 @@ the rest in the sweep. Each stays a standalone script with its own
   (`%1`, SHIFT, SET and `%VAR%`, IF ERRORLEVEL/EXIST/==, a GOTO loop, FOR,
   CALL, `>`, `>>`, `<` and a pipe through `upcase`), a prompt session (MD,
   CD, COPY CON, REN, COPY, DIR /B, DEL *.* asked, PROMPT, RD, Ctrl+C), a
-  nested shell's own environment, and Ctrl+C in a batch's program.
-  `--positive-control` breaks thirteen things in copies (`sel << 3`, no
+  nested shell's own environment, Ctrl+C and Ctrl+Break in a batch's
+  program; DOSKEY's keys and history, the template keys in COPY CON, KEYB
+  with the check's own made Finnish table, DIR's orders, attributes, `/S`,
+  `/P` and `DIRCMD`, a second drive (C:'s `DDRIVE`) keeping its own
+  folder, and INT 2Eh (`tools/w16/dos/int2e.asm`) setting the master
+  environment and running a program. `--positive-control` breaks a thing
+  per check in copies (`sel << 3`, no
   relocations, flags not reaching the IRET's frame, the ninth dot blank,
   the relocation table unbounded, INT 9 with no EOI, the PIT at twice its
   rate, a dup that opens the file afresh, a child's end ending the machine,
   a child's memory kept, no inherited handles, a pipe's reader on the
-  console, GOTO finding no label), each going red on its own check. Needs gcc and nasm. In
+  console, GOTO finding no label, no history, a drive forgetting its
+  folder, no dead-key composition, INT 2Eh's SET in the caller's copy,
+  Ctrl+Break unseen, DIR ignoring `/O`), each going red on its own check. Needs gcc and nasm. In
   `ondemand_sweep.py`, as w16's other checks.
 - **`uadpcm_hostcheck.py`** -- `userland/libs/media/uadpcm.c`, the MS and IMA
   ADPCM block decoder w16's waveOut plays a program's compressed sounds

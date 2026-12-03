@@ -60,6 +60,8 @@ static struct {
     pthread_cond_t wake;
     struct { int code, down; } keys[KEYQ];
     unsigned nkeys;
+    char layout[32];              // the session's keyboard layout, and whether the thread is yet to take it
+    int relayout;
     struct dos16_screen shot;
     unsigned gen;
     enum dos16_state state;
@@ -111,6 +113,8 @@ static void *cpu_main(void *arg) {
     for (;;) {
         if (__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) return 0;   // never posts to a window going away
         pthread_mutex_lock(&g.lock);
+        if (g.relayout && !g.d.keyb.chosen) keyb16_load(&g.d, g.layout);   // KEYB's choice outranks it
+        g.relayout = 0;
         for (unsigned i = 0; i < g.nkeys; i++) dos16_key(&g.d, g.keys[i].code, g.keys[i].down);
         g.nkeys = 0;
         pthread_mutex_unlock(&g.lock);
@@ -157,6 +161,9 @@ static int start(void) {
         snprintf(g.stop, sizeof g.stop, "no memory for the DOS machine");
         return -1;
     }
+    keyb16_session(g.layout, sizeof g.layout);        // the thread is not running: the layout is ours to load
+    keyb16_load(&g.d, g.layout);
+    g.relayout = 0;
     if (dos16_boot_shell(&g.d, g.kind == W16_DOS_PROMPT ? 0 : g.dos_path, g.tail) < 0) {
         snprintf(g.stop, sizeof g.stop, "%s", g.d.stop);
         return -1;
@@ -189,6 +196,20 @@ static void stop_cpu(void) {
         pthread_join(g.cpu, 0);
         g.cpu_on = 0;
     }
+}
+
+// A setting changed: a new keyboard layout (Super+Space, Settings) for the thread to take.
+static void on_setting(struct uapp *a) {
+    (void)a;
+    char name[sizeof g.layout];
+    keyb16_session(name, sizeof name);
+    pthread_mutex_lock(&g.lock);
+    if (strcmp(name, g.layout)) {
+        snprintf(g.layout, sizeof g.layout, "%s", name);
+        g.relayout = 1;
+        pthread_cond_signal(&g.wake);
+    }
+    pthread_mutex_unlock(&g.lock);
 }
 
 static int on_close(struct uapp *a) {
@@ -422,6 +443,7 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
         .on_user = on_user,
         .on_action = on_action,
         .on_close = on_close,
+        .on_setting = on_setting,
         .on_draw = on_draw,
         .on_phys_key = on_phys_key,
         .on_focus = on_focus,
