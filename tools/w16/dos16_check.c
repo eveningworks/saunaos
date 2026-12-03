@@ -311,8 +311,10 @@ static int key_of(char ch, int *shift) {
 }
 
 // The keys of TEXT, each a code with Shift, Ctrl, Alt or AltGr (the right Alt) held: -1 entries end it.
-// {sh} {ctl} {alt} {ra} hold theirs for the key after; {kNN} is evdev key NN; {brk} Ctrl+Pause.
-struct typed { int code, shift, ctrl, alt, altgr; };
+// {sh} {ctl} {alt} {ra} hold theirs for the key after; {kNN} is evdev key NN; {dNN} and {uNN} only
+// press it and only let it go, so a key stays down across the keys between (Alt with keypad digits);
+// {brk} Ctrl+Pause.
+struct typed { int code, shift, ctrl, alt, altgr, only; };   // only: 1 down alone, 2 up alone
 static int parse_keys(const char *t, struct typed *out, int cap) {
     static const struct { const char *name; int code; } named[] = {
         { "{up}", INPUT_KEY_UP }, { "{down}", INPUT_KEY_DOWN }, { "{left}", INPUT_KEY_LEFT },
@@ -323,7 +325,7 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
         { "{ins}", INPUT_KEY_INSERT }, { "{del}", INPUT_KEY_DELETE }, { "{pgup}", INPUT_KEY_PAGEUP },
     };
     int n = 0;
-    struct typed held = { 0, 0, 0, 0, 0 };
+    struct typed held = { 0, 0, 0, 0, 0, 0 };
     while (*t && n < cap) {
         struct typed k = held;
         if (!strncmp(t, "{sh}", 4) || !strncmp(t, "{ctl}", 5) || !strncmp(t, "{alt}", 5) || !strncmp(t, "{ra}", 4)) {
@@ -334,9 +336,11 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
             t = strchr(t, '}') + 1;
             continue;
         }
-        held = (struct typed){ 0, 0, 0, 0, 0 };
-        if (t[0] == '{' && t[1] == 'k' && t[2] >= '0' && t[2] <= '9') {
+        held = (struct typed){ 0, 0, 0, 0, 0, 0 };
+        if (t[0] == '{' && (t[1] == 'k' || t[1] == 'd' || t[1] == 'u') && t[2] >= '0' && t[2] <= '9') {
             k.code = atoi(t + 2);
+            k.only = t[1] == 'd' ? 1 : t[1] == 'u' ? 2 : 0;
+            if (k.only && (k.shift || k.ctrl || k.alt || k.altgr)) return -1;   // its one edge alone, nothing held
             t = strchr(t, '}');
             if (!t) return -1;
             t++;
@@ -410,16 +414,21 @@ static int run_file(int argc, char **argv) {
     enum dos16_state st = DOS16_RUNNING;
     uint64_t idle = 0;
     // Each key: Shift or Ctrl down, the key down, then up 10 ms later; the next 30 ms after the last.
+    // A {dNN} or {uNN} is its one event alone.
     for (unsigned ms = 0; ms < max_ms && st == DOS16_RUNNING; ms++) {
         if (ms >= at_ms && (ms - at_ms) % 30 == 0 && (int)((ms - at_ms) / 30) < ntyped) {
             struct typed *k = &typed[(ms - at_ms) / 30];
-            if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 1);
-            if (k->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 1);
-            if (k->alt) dos16_key(&g_d, INPUT_KEY_LEFTALT, 1);
-            if (k->altgr) dos16_key(&g_d, INPUT_KEY_RIGHTALT, 1);
-            dos16_key(&g_d, k->code, 1);
+            if (k->only) {
+                dos16_key(&g_d, k->code, k->only == 1);
+            } else {
+                if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 1);
+                if (k->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 1);
+                if (k->alt) dos16_key(&g_d, INPUT_KEY_LEFTALT, 1);
+                if (k->altgr) dos16_key(&g_d, INPUT_KEY_RIGHTALT, 1);
+                dos16_key(&g_d, k->code, 1);
+            }
         }
-        if (ms > at_ms && (ms - at_ms) % 30 == 10 && (int)((ms - at_ms) / 30) < ntyped) {
+        if (ms > at_ms && (ms - at_ms) % 30 == 10 && (int)((ms - at_ms) / 30) < ntyped && !typed[(ms - at_ms) / 30].only) {
             struct typed *k = &typed[(ms - at_ms) / 30];
             dos16_key(&g_d, k->code, 0);
             if (k->altgr) dos16_key(&g_d, INPUT_KEY_RIGHTALT, 0);

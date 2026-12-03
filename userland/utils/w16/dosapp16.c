@@ -239,22 +239,26 @@ static void status(void) {
     g.items[0].hidden = g.items[1].hidden = st == DOS16_RUNNING;
 }
 
-// The bar: the status bar's own height, or the buttons' with a margin when they are taller.
+// Run again and Close are compact -- the text's height and a little -- so the bar is the status
+// bar's own height, or barely more, whether they show or not: a full-height button would make the
+// bar thick through the whole run for two buttons that only appear at its end.
+static int button_h(void) { return ugfx_char_h() + ugfx_px(4); }
+
+// The hairline, then the focus ring's 2 px (drawn outside the face, uui_button.c) above and below.
+#define RING_PX 2
 static int bar_height(void) {
-    int bw, bh;
-    uui_button_natural_size(&g.again, &bw, &bh);
-    int h = uui_statusbar_height(&g.sb);
-    return h > bh + ugfx_px(4) ? h : bh + ugfx_px(4);
+    int h = uui_statusbar_height(&g.sb), need = 1 + RING_PX + button_h() + RING_PX;
+    return h > need ? h : need;
 }
 
 static void place(int w, int h) {
-    int bar = bar_height(), y = h - bar;
-    int aw, ah, cw, chh;
-    uui_button_natural_size(&g.again, &aw, &ah);
-    uui_button_natural_size(&g.close, &cw, &chh);
-    int gap = ugfx_px(6), right = w - ugfx_px(6);
-    uui_button_set_geometry(&g.close, right - cw, y + (bar - chh) / 2, cw, chh);
-    uui_button_set_geometry(&g.again, right - cw - gap - aw, y + (bar - ah) / 2, aw, ah);
+    int bar = bar_height(), y = h - bar, bh = button_h();
+    int aw, cw;
+    uui_button_natural_size(&g.again, &aw, 0);
+    uui_button_natural_size(&g.close, &cw, 0);
+    int gap = ugfx_px(6), right = w - ugfx_px(6), by = y + (bar - bh + 1) / 2;   // centred below the hairline
+    uui_button_set_geometry(&g.close, right - cw, by, cw, bh);
+    uui_button_set_geometry(&g.again, right - cw - gap - aw, by, aw, bh);
     // The panes stop short of the buttons, so a long "Stopped: ..." never runs under them.
     uui_statusbar_set_geometry(&g.sb, 0, y, g.items[0].hidden ? w : right - cw - gap - aw - gap, bar);
 }

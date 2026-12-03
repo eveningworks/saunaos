@@ -1277,6 +1277,19 @@ static int own_has(struct own_dll *const *dlls, unsigned i, unsigned ord) {
 }
 
 static int check(const uint8_t *img, uint32_t size, const char *path) {
+    // A DOS program or batch file runs here too, in a DOS window, and imports nothing to count:
+    // a `dos` line saying which is all there is (the launcher runs it straight away).
+    // One DOS cannot load (a damaged header) is foreign, as before, so the launcher's card says so.
+    if (ends_bat(path) || mz_is_dos(img, size, path)) {
+        struct mz_image mz;
+        int e = ends_bat(path) ? 0 : mz_open(img, size, &mz);
+        if (e < 0) {
+            printf("foreign a DOS program w16 cannot load\nerror %s\n", mz_strerror(e));
+            return 1;
+        }
+        printf("dos %s\n", ends_bat(path) ? "a DOS batch file" : "a DOS program");
+        return 0;
+    }
     static struct ne_module m;
     int err = ne_parse(img, size, &m);
     if (err < 0) {

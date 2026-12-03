@@ -30,6 +30,14 @@ enum {
 enum { K2_LCTRL = 0x01, K2_LALT = 0x02, K2_SCROLL_DOWN = 0x10, K2_NUM_DOWN = 0x20, K2_CAPS_DOWN = 0x40 };
 // BDA 40:96: the last code was E0h; a right Ctrl or Alt is down.
 enum { K3_E0 = 0x02, K3_RCTRL = 0x04, K3_RALT = 0x08 };
+// BDA 40:19: the number typed so far on the keypad with Alt held, the IBM BIOS's own work area.
+#define ALT_INPUT 0x19
+
+// The digit a keypad key (not a grey E0h one) types with Alt held, else -1.
+static int keypad_digit(int sc) {
+    static const signed char DIG[] = { 7, 8, 9, -1, 4, 5, 6, -1, 1, 2, 3, 0 };   // scan codes 47h-52h
+    return sc >= 0x47 && sc <= 0x52 ? DIG[sc - 0x47] : -1;
+}
 
 static uint16_t rd16(struct dos16 *d, uint32_t a) { return (uint16_t)(d->mem[a] | d->mem[a + 1] << 8); }
 static void wr16(struct dos16 *d, uint32_t a, uint16_t v) {
@@ -309,7 +317,18 @@ int kbd16_int09(struct dos16 *d) {
         *which = up ? (uint8_t)(*which & ~bit) : (uint8_t)(*which | bit);
         int on = (*f2 & left) || (*f3 & right);
         uint8_t both = sc == 0x1D ? K_CTRL : K_ALT;
+        if (sc == 0x38 && !up && !(*f & K_ALT)) d->mem[BDA(ALT_INPUT)] = 0;
         *f = on ? (uint8_t)(*f | both) : (uint8_t)(*f & ~both);
+        // Alt let go after digits on the keypad: the character they number, mod 256 and in the code
+        // page as it stands, with scan code 0 -- Alt+132 is a-umlaut in CP437. A 0 types nothing.
+        if (sc == 0x38 && up && !on && d->mem[BDA(ALT_INPUT)]) {
+            if (d->keyb.pending) {                   // a dead key's accent first, as before any key it cannot take
+                buf_put(d, (uint16_t)(d->keyb.pending_sc << 8 | d->keyb.pending));
+                d->keyb.pending = 0;
+            }
+            buf_put(d, d->mem[BDA(ALT_INPUT)]);
+            d->mem[BDA(ALT_INPUT)] = 0;
+        }
         break;
     }
     case 0x3A: case 0x45: case 0x46: {               // Caps, Num and Scroll Lock toggle on the press
@@ -321,6 +340,11 @@ int kbd16_int09(struct dos16 *d) {
     }
     default:
         if (up) break;
+        if ((*f & K_ALT) && !(*f & K_CTRL) && !e0 && keypad_digit(sc) >= 0) {   // whatever Num Lock says
+            d->mem[BDA(ALT_INPUT)] = (uint8_t)(d->mem[BDA(ALT_INPUT)] * 10 + keypad_digit(sc));
+            break;
+        }
+        if (*f & K_ALT) d->mem[BDA(ALT_INPUT)] = 0;  // any other key ends the number unsent
         if (sc == 0x52 && !(*f & (K_ALT | K_CTRL))) *f ^= K_INSERT;
         int dead, level = 0, ch = e0 ? -1 : keyb_char(d, sc, *f, &dead, &level);
         if (ch >= 0) { keyb_typed(d, sc, ch, dead, level); break; }

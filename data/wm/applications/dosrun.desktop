@@ -1,0 +1,12 @@
+# Runs a DOS .COM or .BAT file opened in the File Manager -- see this
+# directory's README.md for the format. Not in the Start menu: the menu's
+# DOS Prompt is dosprompt.desktop. A DOS .EXE is Retro Launcher's to open,
+# which runs it here too once `w16 --check` says it is DOS.
+Name=DOS
+Exec=/bin/w16
+Category=utility
+Comment=Runs a DOS program or .BAT file in a DOS window
+Icon=dosprompt
+Handles=.com .bat
+X-Details=/bin/wm/apps/retrolauncher --details %f
+NoDisplay=1

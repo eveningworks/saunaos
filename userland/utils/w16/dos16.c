@@ -461,6 +461,9 @@ void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap
 
 // --- DOS's data, below the first MCB ----------------------------------------------
 
+_Static_assert(DOS16_DATA_SEG > 0x0070u && DOS16_CLOCK_OFF + 18 <= (DOS16_FIRST_MCB - DOS16_DATA_SEG) * 16u,
+               "DOS's data lies above IO.SYS's 0070h and fits below the first MCB");
+
 // The tables INT 21h hands out pointers to: an empty DBCS table, the US code page 437's uppercase
 // table for 80h-FFh, the filename terminators and the collating sequence.
 static void dos_data_init(struct dos16 *d) {

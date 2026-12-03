@@ -37,6 +37,11 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    a-umlaut and @ in code page 437, dot for dot: the whole chain from the
    layout file to the BIOS's buffer, which the host check fakes. Then Up
    recalls the line (DOSKEY) and runs it again.
+8. **The File Manager's Open** (`open FILE`, uopen as the File Manager
+   calls it): helloexe.exe goes through Retro Launcher, which runs it at
+   once because `w16 --check` says `dos`; hello.com through the hidden DOS
+   entry -- each opens its DOS window and ends. A broken version (the card,
+   or "nothing opens") opens no such window.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
@@ -44,7 +49,7 @@ tools/hostchecks/dos16_hostcheck.py.
 
 RUNNER = {"name": "dos16_window",
           "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
-                    "the DOS prompt, KEYB with a real layout"}
+                    "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager"}
 
 import argparse
 import os
@@ -218,6 +223,18 @@ def prompt(dbg, qmp, res, tmp):
     dbg.as_user(f"rm -f {conf}")
 
 
+def from_files(dbg, res):
+    for prog in ("helloexe.exe", "hello.com"):
+        title = prog.upper() + " - DOS"
+        out = dbg.as_user(f"open {DIR}/{prog}")
+        opened = poll(lambda: dbg.window(title) is not None, 15)
+        ended = opened and poll(lambda: "close" in dbg.widgets(title), 10)
+        res.check(f"the File Manager's Open runs {prog} in its DOS window, which ends", opened and ended,
+                  f"window {opened}, ended {ended}, open said {out!r}")
+        if opened:
+            dbg.close_window(title)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -257,6 +274,7 @@ def main():
             res.check("Close shuts the window", poll(lambda: dbg.window(title) is None, 10), "still open")
         typing(dbg, qmp, res, args.tmp)
         prompt(dbg, qmp, res, args.tmp)
+        from_files(dbg, res)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

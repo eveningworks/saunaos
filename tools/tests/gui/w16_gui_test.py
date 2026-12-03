@@ -938,7 +938,8 @@ def from_file_manager(dbg, qmp, res):
               f"windows {[w['title'] for w in dbg.windows()]}")
     dbg.close_window("Run fault.exe?")
     dbg.send(f"gui spawn {LAUNCHER_BIN} /home/user/notwin.exe")
-    res.check("a DOS .exe gets the card that says it cannot run here", wait_title(dbg, "notwin.exe cannot run here"),
+    res.check("an MZ file DOS cannot load gets the card that says it cannot run here",
+              wait_title(dbg, "notwin.exe cannot run here"),
               f"windows {[w['title'] for w in dbg.windows()]}")
     dbg.close_window("notwin.exe cannot run here")
     sh(dbg, f"write {WIN16_CONF} from_files=ask")

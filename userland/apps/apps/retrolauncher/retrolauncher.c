@@ -83,6 +83,7 @@ struct prog {
     char *title;                     // what its tile says: w16_short_title()
     char *module;
     char *foreign;                   // not a Windows 3.x program: what it is ("a DOS program")
+    int dos;                         // ...and one w16 runs in a DOS window (`foreign` says which kind)
     int folder;                      // which folder it was found in
     int checked;                     // `w16 --check` has answered
     int ok;                          // ...and it is a Win16 program
@@ -323,6 +324,9 @@ static void check(struct prog *p) {
             p->ok = 1;
         } else if (!strncmp(line, "foreign ", 8)) {
             set_str(&p->foreign, line + 8);
+        } else if (!strncmp(line, "dos ", 4)) {
+            set_str(&p->foreign, line + 4);
+            p->dos = 1;
         } else if (!strncmp(line, "description ", 12)) {
             set_str(&p->name, line + 12);
         } else if (!strncmp(line, "imports ", 8)) {
@@ -2908,7 +2912,10 @@ static int details_main(const char *path) {
     if (!p.path) return 1;
     check(&p);
     int missing = p.imports - p.has;
-    if (!p.ok) {
+    if (p.dos) {
+        printf("Program\t%s\n", !strcmp(str(p.foreign), "a DOS batch file") ? "DOS batch file" : "DOS program");
+        printf("Runs\tYes, in a DOS window\n");
+    } else if (!p.ok) {
         printf("Program\t%s\n", p.foreign ? p.foreign : "not one w16 can read");
         printf("Runs\tNo\n");
     } else {
@@ -2957,6 +2964,12 @@ static int open_from_elsewhere(const char *path) {
     if (!p.path) return 1;
     check(&p);
     int missing = p.imports - p.has;
+    if (p.dos) {                                 // nothing to warn of, and no folder for the Windows grid
+        char *args[] = { "w16", (char *)path, 0 };
+        if (sys_spawn_argv(W16_BIN, args) >= 0) return 0;
+        fprintf(stderr, "retrolauncher: cannot start %s for %s\n", W16_BIN, path);
+        return 1;
+    }
     if (p.ok && (g_def.from_files == W16_FROM_RUN || (g_def.from_files == W16_FROM_CHECK && !missing))) {
         run_from_elsewhere(path, 0);
         return 0;

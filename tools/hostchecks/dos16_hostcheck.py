@@ -24,7 +24,8 @@ What it asserts:
     INT 10h's teletype), helloexe.asm (MZ: two relocations -- a data segment
     and a far call -- a stack only minalloc provides, the command tail from the
     PSP, errorlevel 7), tools/w16/dos/memtest.asm (shrink, an oversized ask
-    failing with CF and BX, allocate, free, set, get and call a vector), a
+    failing with CF and BX, allocate, free, set, get and call a vector, the
+    list of lists between IO.SYS's 0070h and the first MCB, as MEM reads it), a
     program calling a function w16 lacks, which must STOP naming it, and one
     dividing by zero with INT 0 unhooked, which must stop at its DIV
   - the SCREEN's pixels against the font itself (vgafont16.c, read here): a
@@ -34,7 +35,7 @@ What it asserts:
     keys and history, DOS's template keys in COPY CON, KEYB with a made Finnish
     table (dead keys, AltGr, Caps), DIR's /O /A /S /P and DIRCMD, a second drive's
     own folder, INT 2Eh's line run by the first shell (tools/w16/dos/int2e.asm),
-    and Ctrl+Break in a batch
+    Ctrl+Break in a batch, and Alt with keypad digits (132 is 84h; 321 wraps)
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -112,6 +113,10 @@ CONTROLS = [
     ("DOSKEY keeps no history", "conline16.c", "        if (l->doskey) remember(d);", "        if (0) remember(d);", "edit"),
     ("a drive forgets its folder", "dosfs16.c", "    g_cur = k;\n    return 0;", "    g_cur = k;\n    g_cds[k][0] = 0;\n    return 0;",
      "dirs"),
+    ("the list of lists below IO.SYS", "dos16.c", "static int f52(struct dos16 *d) {                      // the list of lists\n"
+     "    d->cpu.sreg[S_ES] = DOS16_DATA_SEG;", "static int f52(struct dos16 *d) {\n    d->cpu.sreg[S_ES] = 0x0050;", "memtest"),
+    ("Alt+keypad types nothing", "kbd16.c", "            buf_put(d, d->mem[BDA(ALT_INPUT)]);\n",
+     "            (void)buf_put;\n", "edit"),
     ("a dead key never composes", "kbd16.c", "            return k->comp[i].out;", "            return 0;", "keyb"),
     ("INT 2Eh's SET reaches the caller's copy", "command16.c",
      "static uint16_t env_seg(struct dos16 *d) { return rd16(d, at(g_sh ? g_sh->psp : d->psp, 0x2C)); }",
@@ -185,6 +190,11 @@ SHELL = {
                          ["C:\\>copy con a.txt", "hello world", "hello world", "world", "xyz\\", "world@", "world",
                           "^Z", "        1 file(s) copied", "C:\\>type a.txt", "hello world", "hello world", "world",
                           "world", "C:\\>"]),
+    # Alt held over keypad digits types the character they number when it is let go: 132 is 84h, 65 'A',
+    # 321 wraps to 'A'; 0 types nothing, and a letter between ends the number unsent.
+    "Alt+keypad": ("edit", ["--keys", "cls\\recho {d56}{k79}{k81}{k80}{u56}{d56}{k77}{k76}{u56}{d56}{k81}{k80}{k79}{u56}"
+                            "{d56}{k82}{u56}{d56}{k79}{k30}{u56}x\\r", "--ms", "6000"], "running after 6000 ms",
+                   ["C:\\>echo <84>AAx", "<84>AAx", "C:\\>"]),
     "KEYB": ("keyb", ["--keys", "cls\\rkeyb\\rkeyb xx\\rkeyb su\\rkeyb\\recho {k39}{k40}{sh}{k40}{k26}{k27}a{k27}o{k27} {ra}{k3}"
                       "{k27}{k27}{k27}x\\rkeyb us\\recho {k39}{k40}\\r", "--ms", "16000"], "running after 16000 ms",
                          ["C:\\>keyb", "Current keyboard code: US  code page: 437", "C:\\>keyb xx",

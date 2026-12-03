@@ -183,7 +183,10 @@ flags -- the line is split on spaces (`uopen_exec_argv()`, no quoting):
     Exec=/bin/wm/apps/scummvm --games
 
 `%f` is where a file opened with the entry goes, and a file dropped on
-a launcher without one goes last.
+a launcher without one goes last. **A file the File Manager opens through
+`Handles=` is the exception**: `Exec=` is taken whole as the program and
+the file is its one argument (`uopen_decision_argv()`), so an entry that
+Handles files names a bare binary -- no flags, no `%f`.
 
 `Exec=builtin:<name>` named a kernel-space app through a callback table
 and is GONE, along with the last kernel-space app -- the kernel image
