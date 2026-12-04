@@ -2754,7 +2754,11 @@ runs first**: a `doom1.wad` with one
   4:3 picture, its palette swatches the VGA's default colours at their
   4:3 places; a key, and mode 12h's 16 bars (write mode 2) are the EGA
   colours edge for edge; a key, and the window is 720x400 again with
-  "VGA demo done." dot for dot. Then the mouse, with `mousedemo.com`:
+  "VGA demo done." dot for dot. Then `dpmidemo.com`, a 32-bit program on
+  w16's DPMI host: mode X filled by translated MOV stores, each band's
+  middle its default DAC colour at 4:3 (a JIT writing past the VGA's
+  window leaves it black), then a key and "DPMI demo done." dot for dot.
+  Then the mouse, with `mousedemo.com`:
   the real pointer parked over cell (40,12) makes its top row say so dot
   for dot, the compositor's pointer shape is none and the pixels where
   its arrow would fall are the black screen while the driver's cell is

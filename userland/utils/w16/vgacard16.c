@@ -164,8 +164,7 @@ static void remap(struct dos16 *d) {
     if (p) for (uint32_t a = 0; a < 0x10000; a++) v->planes[a & 3][a >> 2] = w[a];
     else for (uint32_t a = 0; a < 0x10000; a++) w[a] = v->planes[a & 3][a >> 2];
     v->planar = (uint8_t)p;
-    d->cpu.mmio_lo = WIN;
-    d->cpu.mmio_len = p ? 0x10000u : 0;
+    cpu16_set_mmio(&d->cpu, WIN, p ? 0x10000u : 0);
 }
 
 static uint8_t ror8(uint8_t v, unsigned n) { return (uint8_t)(n ? (v >> n | v << (8 - n)) : v); }

@@ -60,7 +60,11 @@ bytes too many through, a store into translated code goes unnoticed, ADC
 loses its carry-in and INC claims to write CF, and in jit16.c a call-out
 runs on past the interpreter's fault (each red in `32 jit seq`) and the
 dispatcher runs blocks past the tick, which `32 jit`'s first case -- a
-translated loop polling a byte only the tick sets -- must catch.
+translated loop polling a byte only the tick sets -- must catch; and the
+device window's test (DOS's planar VGA) goes unasked, which `32 jit`'s
+second case -- a translated loop storing into and loading from an open
+window, every access due at the device, then the same loop with the window
+closed reaching memory -- must catch.
 
 A host whose kernel has no modify_ldt cannot run the oracle: the check
 says SKIPPED and does not claim a pass. A host whose FNSAVE no longer
@@ -133,6 +137,8 @@ CONTROLS = [
      "    if (c->fault || c->exited) { j->st.callout_exit++; return 0; }", "32 jit seq"),
     ("jit: translated code keeps the tick out", "userland/utils/w16/jit16.c",
      "    uint64_t stop = (c->steps | (CPU16_TICK_STEPS - 1)) + 1;", "    uint64_t stop = (uint64_t)-1;", "32 jit"),
+    ("jit: a device window's accesses not left to the interpreter", JIT, "    if (x->c->mmio_len) {",
+     "    if (0) {", "32 jit"),
     ("jit: INC claims to write CF", JIT, "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6 & ~F_CF);",
      "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6);", "32 jit seq"),
 ]

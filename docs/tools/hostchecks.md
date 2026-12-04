@@ -994,7 +994,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c` and `audio16.c` (with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c` and `xms16.c` (with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
   `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
@@ -1050,12 +1050,24 @@ the rest in the sweep. Each stays a standalone script with its own
   `tools/w16/dos/pwmtest.asm`, pulse-width sound on the speaker
   (RealSound's way: counter 2 in mode 0 re-armed from a 16 kHz interrupt),
   coming out as the 504 Hz square its widths make once the carrier is
-  averaged away. With
+  averaged away. `tools/w16/dos/dpmitest.asm` covers the DPMI host and
+  XMS: a 386's FLAGS, the free user vectors, an XMS block copied to and
+  back and locked, the switch as a 32-bit client, a descriptor, INT 21h
+  reflected and its results back, 0300h, IRQ 0 in protected mode, INT 1Ch
+  routed up and chained down, IRQ 0 coming up while a 0301h call waits
+  in real mode, a callback, a divide error caught and stepped over, DOS
+  and linear memory, the virtual interrupt flag and the raw switches
+  (`run --trace` logs every DOS, BIOS and DPMI call; `--cycles`,
+  `--no-jit` and `--jit-stats` as w16's). With
   `~/CodingProjects/saunaos-other` here (local only; a SKIPPED line
   otherwise) MS-DOS 6.22's own TREE `/F /A`, DEBUG (load, edit, write),
   EXPAND (CALC.EX_ against the reference's CALC.EXE), QBasic's File Open
   and EDIT's File menu opened by a click run from the reference VM's
-  `C:\DOS` (mtools). `--positive-control` breaks a thing
+  `C:\DOS` (mtools); Open Watcom's DOS/4GW (`openwatcom/`, `SAUNAOS_OW`)
+  runs a C program twice from a batch file; and DOOM 1.9's DOS executable
+  (`doom-dos/game/`, `SAUNAOS_DOOM_DOS`) starts a new game from the
+  keyboard -- its picture through the JIT equal to the interpreter's, byte
+  for byte, most of its instructions translated -- and quits to ENDOOM. `--positive-control` breaks a thing
   per check in copies (`sel << 3`, no
   relocations, flags not reaching the IRET's frame, the ninth dot blank,
   the relocation table unbounded, INT 9 with no EOI, the PIT at twice its
@@ -1107,11 +1119,14 @@ the rest in the sweep. Each stays a standalone script with its own
   with the same registers at the fault and the same memory. The fuzz
   runs again translated, each segment ending at a PROT_NONE page (ASan
   cannot see into generated code). `32 jit` first runs a translated
-  loop polling a byte only the tick sets, which must end. Seven JIT
-  controls: a limit check and the arena's bound 64 bytes late, a store
-  into translated code missed, ADC losing its carry, INC claiming CF, a
-  call-out running on past a fault, the dispatcher running past the
-  tick. Its driver,
+  loop polling a byte only the tick sets, which must end, then a
+  translated loop storing into and loading from an open device window
+  (DOS's planar VGA), every access due at the device, and the same loop
+  with the window closed reaching memory. Eight JIT controls: a limit
+  check and the arena's bound 64 bytes late, a store into translated
+  code missed, ADC losing its carry, INC claiming CF, a call-out running
+  on past a fault, the dispatcher running past the tick, the device
+  window left unasked. Its driver,
   `tools/w16/cpu16_check.c`, puts 16-bit code, data and stack segments in
   the process's LDT (`modify_ldt`, Wine's route), and runs each random
   instruction in the interpreter and natively, entered from 64-bit mode

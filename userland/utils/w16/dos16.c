@@ -10,6 +10,7 @@
 // the top of conventional memory, and fails the call (error 7) as DOS did.
 #include "dos16.h"
 #include "dosfs16.h"
+#include "jit16.h"
 #include "lin16.h"
 
 #include <ctype.h>
@@ -166,6 +167,17 @@ static int bop(struct cpu16 *c, uint8_t n) {
         c->ip = (uint16_t)(c->ip + 1);
         return mouse16_bop(d, *v);
     }
+    if (n == DOS16_BOP_DPMI || n == DOS16_BOP_PMVEC || n == DOS16_BOP_RMCB || n == DOS16_BOP_PMEXC) {
+        const uint8_t *v = cpu16_ptr32(c, c->sreg[S_CS], c->ip, 1, 0);
+        if (!v) return -1;
+        uint8_t sub = *v;
+        c->ip = c->real ? (uint16_t)(c->ip + 1) : c->ip + 1;
+        return dosdpmi16_bop(d, n, sub);
+    }
+    if (n == DOS16_BOP_XMS) {
+        c->ip = (uint16_t)(c->ip + 1);
+        return xms16_bop(d);
+    }
     cpu16_set_fault(c, FAULT_INT, n == DOS16_BOP_CPM ? "the CP/M call (CALL 5) is not implemented"
                                                        : "an unknown host call");
     return -1;
@@ -173,6 +185,9 @@ static int bop(struct cpu16 *c, uint8_t n) {
 
 int dos16_init(struct dos16 *d) {
     struct cpu16_desc *desc = d->cpu.desc;
+    if (d->cpu.jit) jit16_free(&d->cpu);              // a DPMI program's translations go with its run
+    dosdpmi16_free(d);
+    xms16_free(d);
     command16_free(d);
     conline16_free(d);
     free(d->keyb.comp);
@@ -1274,6 +1289,7 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     d->ret_code = (uint16_t)(how << 8 | code);
     d->break_pending = 0;                              // a break the program never read ends with it
     command16_ended(d, psp);
+    dosdpmi16_ended(d, psp);                           // a DPMI client's end: real mode, its selectors gone
     if (parent == psp || parent < DOS16_FIRST_MCB || parent >= DOS16_MEM_TOP - 0x10) {
         dos16_exit(d, code);                           // the first program: the machine's end
         return;
@@ -1293,7 +1309,7 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     uint16_t flags = f ? (uint16_t)(f[4] | f[5] << 8) : 0x0202;
     c->sreg[S_SS] = ss;
     c->r[R_SP].w = (uint16_t)(sp + 6);
-    c->flags = (uint16_t)((flags & ~F_CF & 0x0FD5) | 0x0002);
+    c->flags = (uint16_t)((flags & ~F_CF & 0x7FD5) | 0x0002);
     c->sreg[S_CS] = ret_cs;
     c->ip = ret_ip;
     c->cs32 = 0;
@@ -1389,9 +1405,17 @@ int dos16_mem_resize(struct dos16 *d, uint16_t block, uint16_t paras) {
 }
 
 uint16_t dos16_mem_alloc(struct dos16 *d, uint16_t paras) {
-    int err;
     uint16_t largest;
-    return mem_alloc(d, paras, d->psp, &err, &largest);
+    return dos16_mem_alloc_largest(d, paras, &largest);
+}
+
+uint16_t dos16_mem_alloc_largest(struct dos16 *d, uint16_t paras, uint16_t *largest) {
+    int err;
+    return mem_alloc(d, paras, d->psp, &err, largest);
+}
+
+int dos16_mem_resize_largest(struct dos16 *d, uint16_t block, uint16_t paras, uint16_t *largest) {
+    return mem_resize(d, block, paras, largest) ? -1 : 0;
 }
 
 void dos16_mem_free(struct dos16 *d, uint16_t block) { mem_free(d, block); }
@@ -1550,6 +1574,13 @@ static int f66(struct dos16 *d) {                      // the code page: 437, an
     return (c->r[R_AX].w & 0xFF) == 2 ? ok(d) : fail(d, E_FUNC);
 }
 
+// FFh: no DOS function, but where DOS extenders and TSRs ask whether they are resident (DOS/32A's
+// FF88h) -- nobody is: AL 00h, as MS-DOS answers a function it does not have.
+static int fff(struct dos16 *d) {
+    d->cpu.r[R_AX].w &= 0xFF00;
+    return 0;
+}
+
 // The functions by AH; a gap is dosfs16.c's (files, folders, finds, the clock) or, failing that,
 // stops the program naming the function.
 static int (*const g_fn[256])(struct dos16 *) = {
@@ -1559,7 +1590,7 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x3F] = f3f, [0x40] = f3f, [0x42] = f42, [0x44] = f44, [0x45] = f45, [0x46] = f46, [0x48] = f48,
     [0x49] = f49, [0x4A] = f4a, [0x4B] = f4b, [0x4C] = f4c, [0x31] = f31, [0x4D] = f4d, [0x50] = f50, [0x51] = f62, [0x52] = f52, [0x57] = f57,
     [0x58] = f58, [0x5B] = f3c, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
-    [0x6C] = f3c, [0x26] = f26, [0x60] = f60, [0x69] = f69,
+    [0x6C] = f3c, [0x26] = f26, [0x60] = f60, [0x69] = f69, [0xFF] = fff,
     [0x0F] = fcb16_int21, [0x10] = fcb16_int21, [0x11] = fcb16_int21, [0x12] = fcb16_int21, [0x13] = fcb16_int21,
     [0x14] = fcb16_int21, [0x15] = fcb16_int21, [0x16] = fcb16_int21, [0x17] = fcb16_int21, [0x21] = fcb16_int21,
     [0x22] = fcb16_int21, [0x23] = fcb16_int21, [0x24] = fcb16_int21, [0x27] = fcb16_int21, [0x28] = fcb16_int21,

@@ -908,8 +908,8 @@ guest's vector table; DOSBox carries its own DOS and shell in the host;
 dosemu2 boots a real DOS kernel (FreeDOS) in the guest.
 
 - **One binary.** `w16` learns MZ and `.COM` files (`mz.c`'s
-  `mz_is_dos()`: an MZ header naming no NE, PE or LE behind it, or a
-  `.COM` name) and runs them in a window of their own (`dosapp16.c`),
+  `mz_is_dos()`: an MZ header naming no NE or PE behind it -- a DOS
+  extender's LE or LX is DOS's to start -- or a `.COM` name) and runs them in a window of their own (`dosapp16.c`),
   sharing the CPU, the arena, drives, the scaler, sound, preferences and
   the sandbox. A sibling `/bin/dos16` would have needed w16 split into a
   library first. `lin16_init_at()` gives a DOS run linear 0 at the
@@ -919,7 +919,8 @@ dosemu2 boots a real DOS kernel (FreeDOS) in the guest.
   stub in F000h, `C4 C4 01 nn CF` (LES with a register operand, which no
   386 runs, then IRET), so a program can read, replace and chain any
   vector and the chain still ends in C; protected mode keeps C4 C4 the
-  #UD it was. A service returns its flags into the FLAGS word the INT
+  #UD it was, except from the DPMI host's own code selector (below, "A
+  32-bit DOS program runs on a DPMI host in w16"). A service returns its flags into the FLAGS word the INT
   pushed (`bios16_ret_flag()`, DOSBox's CALLBACK_SCF) because the stub's
   IRET restores those. Rejected: FreeDOS in the guest, which needs INT
   13h disks and a boot path the design does not plan.
@@ -1084,3 +1085,42 @@ Chosen by the maintainer 2026-12-03, with DOS stage 2 (`docs/design/dos-design.m
   the snapshot, and such a change shows whole on the next frame. Cheaper,
   and nothing in the timing loop; line by line can follow if a program
   that needs it turns up.
+
+## A 32-bit DOS program runs on a DPMI host in w16, not on an emulated 386's protected mode
+
+Chosen by the maintainer 2026-12-04, with stage 4 of
+`docs/design/dos-design.md`. A DOS extender -- DOS/4GW above all, DOOM's
+-- gets its program into protected mode one of two ways: it asks a DPMI
+host already there (INT 2Fh 1687h, then INT 31h for selectors, memory
+and vectors), or it switches the CPU itself (LGDT, LIDT, CR0) through
+XMS or VCPI. NTVDM's DOSX and dosemu2 are DPMI hosts; DOSBox emulates the
+whole 386 instead -- descriptor tables in guest memory, CR0, paging --
+and lets the extender do its own switch.
+
+- **The host, because cpu16 has no GDT to switch to.** w16's protected
+  mode is its own descriptor table, filled by the host (`dpmi16.c`
+  already answered a Win386 program's descriptor and memory calls);
+  there is no CR0, GDT or IDT in guest memory. Emulating them would
+  rework every segment load the Win386 path shares, for the extenders
+  that switch the CPU themselves -- DOS/32A among them, which stays a
+  known gap. DOS/4GW, the extender of most 32-bit DOS games, takes DPMI
+  whenever a host answers.
+- **Switches are frames in the run loop, never a nested `cpu16_run()`.**
+  A real-mode call from protected mode runs on the ordinary time-sliced
+  loop with a return address in the BIOS segment, so the PIT, keyboard
+  and Sound Blaster interrupt it as they would any code; a nested loop
+  would have frozen the machine's devices for the length of every DOS
+  call a DOS/4GW program makes through its transfer buffer.
+- **BOPs are the host's entry in both modes**, allowed in protected mode
+  from one host code selector only (`cpu16.h`'s `bop_cs`) -- the default
+  vectors a handler chains to, and every return address the host gives
+  out, are real code a program can jump to, as NTVDM's were.
+- **The JIT's VGA trap is compiled in only while a planar mode is set**,
+  and changing the window flushes all translations (QEMU's shape: memory
+  that is I/O takes the slow path). Chosen over a window test in every
+  translated access, which every Win386 program would pay for.
+- **Speed is DOSBox's `cycles=auto`**: real mode at the fixed 3000 a
+  millisecond a game of the 286's years was timed against, a DPMI
+  program as fast as the host goes -- it was written for a 386 or
+  better and times itself by the PIT -- with `--cycles` until stage 5's
+  panel gives each program its own.

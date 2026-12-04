@@ -54,6 +54,7 @@
 #include "cpu16.h"
 #include "dosfs16.h"
 #include "lin16.h"
+#include "dpmi16.h"
 #include "ne.h"
 #include "w16_names.h"
 #include "base/urgn.h"
@@ -541,6 +542,8 @@ extern struct w16 g_w16;
 #include <stdio.h>
 extern int g_w16_input_off;                       // EnableHardwareInput(FALSE): presses and moves dropped
 extern int g_w16_skip_missing;                    // --skip-missing or missing=zero: a call w16 lacks answers 0
+extern uint8_t g_w16_dos_speed;                  // --cycles: a DOS program's speed (dos16.h's enum dos16_speed)
+extern uint32_t g_w16_dos_cycles;                // ...and DOS16_SPEED_FIXED's count
 extern int g_w16_jit;                             // the `jit` setting, less --no-jit: translate 32-bit code
 extern unsigned g_w16_jit_threshold;              // --jit-threshold N (0: the JIT's own)
 
@@ -661,7 +664,6 @@ int w16_kernel(struct w16 *w, unsigned ordinal, struct w16_args *a);
 int w16_user(struct w16 *w, unsigned ordinal, struct w16_args *a);
 int w16_gdi(struct w16 *w, unsigned ordinal, struct w16_args *a);
 int w16_int(struct cpu16 *c, uint8_t n);
-int w16_dpmi(struct cpu16 *c);                   // INT 31h (dpmi16.c)
 int w16_port_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *val);   // IN/OUT (io16.c)
 
 // Scratch in the sysdata segment for a structure w16 hands the program

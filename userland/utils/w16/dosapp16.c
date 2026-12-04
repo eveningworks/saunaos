@@ -179,6 +179,23 @@ static void doze(uint64_t until_ns) {
     pthread_cond_timedwait(&g.wake, &g.lock, &ts);
 }
 
+// As fast as the host goes (DOSBox's cycles=max): the next millisecond's instruction count scaled so
+// one emulated millisecond takes MAX_BUSY_NS of a real one, the rest left for the snapshot, the sound
+// and the rest of the machine. A quarter of the way each time, so one slow millisecond (a page fault,
+// another process) does not halve the speed; a machine halted for most of it is waiting, not slow.
+#define MAX_BUSY_NS 850000ull
+static void max_pace(uint64_t spent_ns, uint32_t idle) {
+    uint64_t cyc = g.d.cycles;
+    if (idle * 2 > cyc) return;
+    if (spent_ns < 10000) spent_ns = 10000;
+    uint64_t want = cyc * MAX_BUSY_NS / spent_ns;
+    if (want > cyc * 2) want = cyc * 2;
+    uint64_t next = want > cyc ? cyc + (want - cyc) / 4 : cyc - (cyc - want) / 4;
+    if (next < DOS16_CYCLES_DEFAULT) next = DOS16_CYCLES_DEFAULT;
+    if (next > DOS16_CYCLES_MAX) next = DOS16_CYCLES_MAX;
+    g.d.cycles = (uint32_t)next;
+}
+
 static void *cpu_main(void *arg) {
     (void)arg;
     static struct dos16_screen s;                     // the CPU thread's alone
@@ -199,7 +216,9 @@ static void *cpu_main(void *arg) {
         g.nin = 0;
         pthread_mutex_unlock(&g.lock);
         uint32_t idle;
+        uint64_t t_run = mono_ns();
         enum dos16_state st = dos16_run_ms(&g.d, &idle);
+        if (st == DOS16_RUNNING && dos16_max_speed(&g.d)) max_pace(mono_ns() - t_run, idle);
         if (st == DOS16_RUNNING && g.d.audio.used) snd_feed(g.d.audio.frame);
         int shot = st != DOS16_RUNNING || g.d.ms % SHOT_MS == 0;
         if (shot) dos16_snapshot(&g.d, &s);
@@ -243,6 +262,10 @@ static int start(void) {
         snprintf(g.stop, sizeof g.stop, "no memory for the DOS machine");
         return -1;
     }
+    g.d.no_jit = !g_w16_jit;                          // a DPMI program's 32-bit code, translated as Win386's is
+    g.d.jit_threshold = g_w16_jit_threshold;
+    g.d.speed = g_w16_dos_speed;
+    g.d.speed_cycles = g_w16_dos_cycles;
     keyb16_session(g.layout, sizeof g.layout);        // the thread is not running: the layout is ours to load
     keyb16_load(&g.d, g.layout);
     g.relayout = 0;

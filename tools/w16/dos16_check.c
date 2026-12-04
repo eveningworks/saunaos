@@ -31,6 +31,7 @@
 #include <sys/stat.h>
 
 #include "cpu16.h"
+#include "jit16.h"
 #include "dos16.h"
 #include "dosfs16.h"
 #include "input_keys.h"
@@ -378,8 +379,8 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
 
 static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
-    const char *sf2 = 0;
-    int shape = 0;
+    const char *sf2 = 0, *cycles = 0;
+    int shape = 0, no_jit = 0, trace = 0, jit_stats = 0;
     unsigned at_ms = 100, max_ms = 5000;
     int shell = 0;
     for (int i = 3; i < argc; i++) {
@@ -395,6 +396,10 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];   // what it sounded like
         else if (!strcmp(argv[i], "--sf2") && i + 1 < argc) sf2 = argv[++i];
         else if (!strcmp(argv[i], "--shape")) shape = 1;   // the cursor's scan lines as shown
+        else if (!strcmp(argv[i], "--cycles") && i + 1 < argc) cycles = argv[++i];   // auto, max or a count
+        else if (!strcmp(argv[i], "--no-jit")) no_jit = 1;
+        else if (!strcmp(argv[i], "--trace")) trace = 1;   // DOS's and DPMI's calls to stderr
+        else if (!strcmp(argv[i], "--jit-stats")) jit_stats = 1;
         else tail = argv[i];
     }
     char host[1024];
@@ -419,7 +424,13 @@ static int run_file(int argc, char **argv) {
     int err = prompt || bat ? 0 : parse(img, size, path, &m);
     if (err < 0) { printf("error %s\n", mz_strerror(err)); return 1; }
     if (dos16_init(&g_d) < 0) { printf("error no memory\n"); return 1; }
+    if (trace) g_w16_trace = stderr;
     g_d.sb.midi_sf2 = sf2;
+    g_d.no_jit = (uint8_t)no_jit;
+    if (cycles && dos16_parse_speed(cycles, &g_d.speed, &g_d.speed_cycles) < 0) {
+        printf("error --cycles takes auto, max or a count\n");
+        return 1;
+    }
     w16_dos_start(host);
     char dos_path[1100];
     if (w16_host_to_dos(host, dos_path, sizeof dos_path) < 0) snprintf(dos_path, sizeof dos_path, "C:\\PROGRAM.EXE");
@@ -475,6 +486,7 @@ static int run_file(int argc, char **argv) {
         uint32_t still;
         st = dos16_run_ms(&g_d, &still);
         idle += still;
+        if (dos16_max_speed(&g_d)) g_d.cycles = DOS16_CYCLES_MAX_FIXED;   // no wall clock to pace to
         if (wf && st == DOS16_RUNNING) fwrite(g_d.audio.frame, sizeof g_d.audio.frame, 1, wf);
     }
     if (wf) {                                         // a canonical 16-bit stereo WAV
@@ -493,6 +505,10 @@ static int run_file(int argc, char **argv) {
     if (st == DOS16_RUNNING) printf("running after %u ms\n", max_ms);
     else if (st == DOS16_ENDED) printf("ended %d\n", g_d.exit_code);
     else printf("stopped %s\n", g_d.stop);
+    const struct jit16_stats *js = jit16_stats(&g_d.cpu);
+    if (js && jit_stats)
+        printf("jit %llu blocks, %llu of %llu instructions translated\n", (unsigned long long)js->blocks,
+               (unsigned long long)js->run_insns, (unsigned long long)g_d.cpu.steps);
     printf("ms %llu idle %llu%%\n", (unsigned long long)g_d.ms,
            (unsigned long long)(g_d.ms ? idle * 100 / ((uint64_t)g_d.ms * g_d.cycles) : 0));
     static struct dos16_screen s;

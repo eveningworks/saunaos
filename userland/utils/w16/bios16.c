@@ -9,6 +9,7 @@
 // BOP, so the INT 1Ch it calls is the program's to hook. A service returns its flags into the FLAGS word the INT
 // pushed (bios16_ret_flag()), since the stub's IRET restores those.
 #include "dos16.h"
+#include "dpmi16.h"   // g_w16_trace
 
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +36,10 @@ void bios16_init(struct dos16 *d) {
     for (unsigned n = 0; n < 256; n++) {
         uint8_t *s = bios + STUB_OFF + n * 5;
         s[0] = 0xC4; s[1] = 0xC4; s[2] = DOS16_BOP_INT; s[3] = (uint8_t)n; s[4] = 0xCF;
+        // The user vectors 60h-67h and F1h-FFh stay 0000:0000, as DOS leaves them: a program finds a
+        // free vector as a pair of equal ones (DOS/4GW searches down from BDh), and INT 67h's EMS
+        // driver is told absent by its null vector.
+        if ((n >= 0x60 && n <= 0x67) || n >= 0xF1) continue;
         wr16(d, n * 4, (uint16_t)(STUB_OFF + n * 5));
         wr16(d, n * 4 + 2, DOS16_BIOS_SEG);
     }
@@ -71,6 +76,8 @@ void bios16_init(struct dos16 *d) {
     // are not here), 200/350/400 scan lines, 8 font blocks, the palette and DAC, and the rest.
     static const uint8_t func[16] = { 0x7F, 0x60, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x07, 0x02, 0x08, 0xFF, 0x0E };
     memcpy(bios + FUNC_OFF, func, sizeof func);
+    dosdpmi16_stubs(bios);
+    xms16_stub(bios);
     uint8_t *cpm = bios + CPM_OFF;
     cpm[0] = 0xC4; cpm[1] = 0xC4; cpm[2] = DOS16_BOP_CPM;
     bios[0xFFFE] = 0xFC;                           // the model byte: an AT
@@ -635,6 +642,9 @@ static int int00(struct dos16 *d) {
 }
 // The slave PIC's lines nobody hooked: the end of the interrupt, to both chips, as the AT BIOS's.
 static int irq_slave(struct dos16 *d) { pc16_eoi_slave(d); return 0; }
+// INT 23h reached at its default -- a handler chaining on, a DPMI program's routed one included:
+// DOS's own ends the program, as Ctrl-C with nothing hooked does (dos16.c's ctrl_c()).
+static int int23(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_CTRL_C); return 0; }
 // INT 24h, the critical-error handler nobody installed: fail the call.
 static int int24(struct dos16 *d) { d->cpu.r[R_AX].w = (uint16_t)((d->cpu.r[R_AX].w & 0xFF00) | 3); return 0; }
 
@@ -648,13 +658,20 @@ static int (*const g_vec[256])(struct dos16 *) = {
     [0x0C] = nothing, [0x0D] = nothing, [0x0E] = nothing, [0x0F] = nothing,
     [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x15] = int15, [0x16] = int16, [0x1A] = int1a,
     [0x1B] = dos16_int1b, [0x1C] = nothing,
-    [0x20] = int20, [0x21] = dos16_int21, [0x23] = nothing, [0x24] = int24,
-    [0x28] = nothing, [0x2A] = nothing, [0x2F] = nothing, [0x33] = mouse16_int33,
+    [0x20] = int20, [0x21] = dos16_int21, [0x23] = int23, [0x24] = int24,
+    [0x28] = nothing, [0x2A] = nothing, [0x2F] = dosdpmi16_int2f, [0x33] = mouse16_int33,
     [0x70] = irq_slave, [0x71] = irq_slave, [0x72] = irq_slave, [0x73] = irq_slave,
     [0x74] = irq_slave, [0x75] = irq_slave, [0x76] = irq_slave, [0x77] = irq_slave,
 };
 
 int bios16_int(struct dos16 *d, uint8_t n) {
+    // --trace: each call that reaches a default vector, as Windows calls are logged -- not the
+    // timer's and idle's, which come hundreds of times a second.
+    if (g_w16_trace && n != 0x08 && n != 0x1C && n != 0x28) {
+        const struct cpu16 *c = &d->cpu;
+        fprintf(g_w16_trace, "INT %02Xh AX=%04x BX=%04x CX=%04x DX=%04x DS=%04x ES=%04x\n", n, c->r[R_AX].w,
+                c->r[R_BX].w, c->r[R_CX].w, c->r[R_DX].w, c->sreg[S_DS], c->sreg[S_ES]);
+    }
     if (!g_vec[n]) return bios16_not_implemented(d, n);
     return g_vec[n](d);
 }

@@ -120,14 +120,15 @@ REF_IMG = os.path.join(os.path.dirname(W311), "win311-vm", "win311.img")
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
-           "dma16.c", "sb16.c", "audio16.c"]
-HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h"]
+           "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c"]
+HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
-           "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm"]
+           "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
+           "tools/w16/dos/dpmitest.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -258,6 +259,23 @@ CONTROLS = [
     ("a port read sees the slice's start", "pc16.c",
      "    uint64_t pos = d->pos + (d->in_slice ? d->cpu.steps - d->slice_steps : 0);", "    uint64_t pos = d->pos;",
      "sound D"),
+    ("real mode holds IOPL clear, as a 286", "cpu16.c", "c->real ? 0x7FD5 : 0x0FD5", "c->real ? 0x0FD5 : 0x0FD5",
+     "dpmitest"),
+    ("the user vectors are BIOS stubs", "bios16.c", "if ((n >= 0x60 && n <= 0x67) || n >= 0xF1) continue;",
+     "if (n >= 0xF1) continue;", "dpmitest"),
+    ("an XMS move copies nothing", "xms16.c", "        memmove(to, from, len);", "        (void)from;", "dpmitest"),
+    ("a reflected interrupt's results are lost", "dosdpmi16.c",
+     "        for (int i = 0; i < 8; i++) if (i != R_SP) c->r[i].e = r[i];", "        (void)r;", "dpmitest"),
+    ("an IRQ in real mode stays there", "dosdpmi16.c", "    if (!p->pmvec[n].sel) { cpu16_irq_real(c, n); return; }",
+     "    if (1) { cpu16_irq_real(c, n); return; }", "dpmitest"),
+    ("a routed vector reflects up to itself", "dosdpmi16.c", "        if (ROUTED[k] == n && d->dpmi->route_old[k]) {",
+     "        if (0) {", "dpmitest"),
+    ("a callback's registers are not given back", "dosdpmi16.c",
+     "    regs_from(c, st);\n    c->sreg[S_CS] = g16(st, RS_CS);", "    c->sreg[S_CS] = g16(st, RS_CS);", "dpmitest"),
+    ("an exception never reaches the program's handler", "dosdpmi16.c", "    if (!p->exc[k].sel) return -1;",
+     "    return -1;", "dpmitest"),
+    ("the raw switch down stays in protected mode", "dosdpmi16.c", "    set_mode(c, !to_pm);", "    set_mode(c, 0);",
+     "dpmitest"),
     ("the SB Pro's master is not the SB16's", "sb16.c",
      "    if (pair) return (uint8_t)((b->mix[pair] & 0xF0) | b->mix[pair + 1] >> 4);", "    (void)pair;",
      "sound D"),
@@ -278,6 +296,7 @@ EXPECT = {
                          "Bye."], (6, 0)),
     "filetest": ("ended 0", ["FILES OK"], (1, 0)),
     "fcbtest": ("ended 0", ["FCB OK"], (1, 0)),
+    "dpmitest": ("ended 0", ["protected mode", "[]", "DPMI OK"], (3, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
@@ -725,6 +744,107 @@ def screen(exe, path, keys, ms, at=None):
     return (out[0] if out else ""), [r for r in rows if r.strip()]
 
 
+OW = os.path.expanduser(os.environ.get("SAUNAOS_OW", "~/CodingProjects/saunaos-other/openwatcom/ow"))
+DOOM_DOS = os.path.expanduser(os.environ.get("SAUNAOS_DOOM_DOS", "~/CodingProjects/saunaos-other/doom-dos/game"))
+DOS4GW_HELLO = rb"""#include <stdio.h>
+#include <stdlib.h>
+int main(int argc, char **argv) {
+    char *p = malloc(1 << 20);
+    printf("Hello from DOS/4GW, argc %d, malloc %s\n", argc, p ? "ok" : "failed");
+    return 3;
+}
+"""
+
+
+def extender_programs(exe, tmp, fail):
+    """32-bit programs under the DPMI host, when this machine has them (local only, as the MS-DOS tools
+    are): Open Watcom's DOS/4GW run twice from a batch file, and DOOM 1.9's DOS executable -- a new
+    game started from the keyboard, the JIT's picture against the interpreter's byte for byte, the
+    status bar as DOOM draws a new game's, and its quit to the ENDOOM screen."""
+    wcl = os.path.join(OW, "binl64", "wcl386")
+    if not os.path.exists(wcl) or not os.path.exists(os.path.join(OW, "binw", "dos4gw.exe")):
+        print(f"  --  DOS/4GW: SKIPPED -- no Open Watcom at {OW} (its DOS/4GW stays local)")
+    else:
+        c = os.path.join(tmp, "dos4gw")
+        os.makedirs(c, exist_ok=True)
+        with open(os.path.join(c, "hello.c"), "wb") as fh:
+            fh.write(DOS4GW_HELLO)
+        env = dict(os.environ, WATCOM=OW, INCLUDE=os.path.join(OW, "h"),
+                   PATH=os.path.join(OW, "binl64") + os.pathsep + os.environ.get("PATH", ""))
+        subprocess.run([wcl, "-q", "-bt=dos", "-l=dos4g", "hello.c"], cwd=c, env=env, check=True,
+                       capture_output=True)
+        shutil.copy(os.path.join(OW, "binw", "dos4gw.exe"), c)
+        with open(os.path.join(c, "twice.bat"), "wb") as fh:
+            fh.write(b"@echo off\r\nhello a\r\nhello b c\r\nif errorlevel 3 echo three\r\n")
+        out = subprocess.run([exe, "run", os.path.join(c, "twice.bat"), "--ms", "5000"], capture_output=True,
+                             text=True, errors="replace")
+        rows = [re.sub(r"^row \d+ ", "", ln) for ln in out.stdout.splitlines() if ln.startswith("row ")]
+        banner = ["DOS/4GW Protected Mode Run-time  Version 1.97", "Copyright (c) Rational Systems, Inc. 1990-1994"]
+        want = banner + ["Hello from DOS/4GW, argc 2, malloc ok"] + banner + ["Hello from DOS/4GW, argc 3, malloc ok",
+                                                                            "three"]
+        if out.returncode or rows != want:
+            fail("dos4gw", "DOS/4GW twice from a batch file ran as\n  " + "\n  ".join(rows + out.stderr.splitlines()[-5:]))
+        else:
+            print("  ok  DOS/4GW: a 32-bit C program twice from a batch file, the second client after the first's end")
+
+    if not all(os.path.exists(os.path.join(DOOM_DOS, f)) for f in ("DOOM.EXE", "DOOM1.WAD")):
+        print(f"  --  DOOM: SKIPPED -- no DOOM.EXE and DOOM1.WAD in {DOOM_DOS} (id's files stay local)")
+        return
+    d = os.path.join(tmp, "doom")
+    os.makedirs(d, exist_ok=True)
+    for f in ("DOOM.EXE", "DOOM1.WAD"):
+        shutil.copy(os.path.join(DOOM_DOS, f), d)
+    # Escape, then Enter three times: New Game, Knee-Deep in the Dead, the default skill.
+    newgame = ["--keys", "\\e\\r\\r\\r", "--at", "2300"]
+    pics = {}
+    for how in ("jit", "no-jit"):
+        ppm = os.path.join(tmp, f"doom-{how}.ppm")
+        out = subprocess.run([exe, "run", os.path.join(d, "DOOM.EXE"), "--ms", "3200", "--ppm", ppm] + newgame
+                             + (["--no-jit"] if how == "no-jit" else []), capture_output=True, text=True,
+                             errors="replace")
+        pics[how] = open(ppm, "rb").read() if os.path.exists(ppm) else b""
+        if out.returncode or not out.stdout.startswith("running after"):
+            fail("doom", f"DOOM ({how}) ran as\n  " + "\n  ".join(out.stdout.splitlines()[:6] + out.stderr.splitlines()[-5:]))
+    if pics["jit"] and pics["jit"] != pics["no-jit"]:
+        fail("doom", "DOOM's picture through the JIT is not the interpreter's")
+    elif pics["jit"]:
+        print("  ok  DOOM: the picture as the JIT runs it is the interpreter's, byte for byte, 3.2 s in")
+
+    ppm = os.path.join(tmp, "doom-game.ppm")
+    out = subprocess.run([exe, "run", os.path.join(d, "DOOM.EXE"), "--ms", "4300", "--ppm", ppm, "--jit-stats"] + newgame,
+                         capture_output=True, text=True, errors="replace")
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    stats = re.search(r"^jit (\d+) blocks, (\d+) of (\d+) instructions translated$", out.stdout, re.M)
+    if not frames or frames[-1][0] != 320:
+        fail("doom", "DOOM drew no game picture:\n  " + "\n  ".join(out.stdout.splitlines()[:6]))
+    else:
+        w, px = frames[-1]
+
+        def at(x, y):
+            i = (y * w + x) * 3
+            return tuple(px[i:i + 3])
+        # A level in the view, and the status bar below it.
+        bar = [at(x, 190) for x in range(0, 320, 8)]
+        view = {at(x, y) for x in range(0, 320, 4) for y in range(8, 160, 4)}
+        if len(set(bar)) < 4 or len(view) < 24:
+            fail("doom", f"DOOM's game picture is not a level and its status bar: {len(view)} colours in the view, "
+                         f"{len(set(bar))} along the bar")
+        elif not stats or int(stats.group(2)) * 10 < int(stats.group(3)) * 9:
+            fail("doom", "DOOM's code did not run translated: " + (stats.group(0) if stats else "no JIT stats"))
+        else:
+            print(f"  ok  DOOM: a new game from the keyboard, the level drawn ({len(view)} colours), "
+                  f"{int(stats.group(2)) * 100 // int(stats.group(3))}% of its instructions translated")
+
+    out = subprocess.run([exe, "run", os.path.join(d, "DOOM.EXE"), "--ms", "8000", "--keys", "{k68}y", "--at", "2600"],
+                         capture_output=True, text=True, errors="replace")
+    rows = [re.sub(r"^row \d+ ", "", ln) for ln in out.stdout.splitlines() if ln.startswith("row ")]
+    if out.returncode or not out.stdout.startswith("ended 0") or len(rows) < 2 or \
+            "DOOM: Knee-Deep in the Dead a hellish 3-D game by id Software." not in rows[1]:
+        fail("doom", "DOOM's quit (F10, Y) ended as\n  " + "\n  ".join(out.stdout.splitlines()[:4] + out.stderr.splitlines()[-5:]))
+    else:
+        print("  ok  DOOM: F10 and Y quit to its ENDOOM screen, back in real mode, exit 0")
+
+
 def msdos_tools(exe, tmp, fail):
     """MS-DOS 6.22's TREE, DEBUG, EXPAND, QBasic and EDIT from the reference VM, when it is here."""
     calc_ex_, calc = os.path.join(W311, "en", "install", "CALC.EX_"), os.path.join(W311, "en", "expanded", "CALC.EXE")
@@ -876,6 +996,7 @@ def check(exe, files, tmp, msdos=True):
         fail(key, msg)
     if msdos:                                          # no control breaks only it: run once
         msdos_tools(exe, tmp, fail)
+        extender_programs(exe, tmp, fail)
 
     for name in ("hello", "helloexe"):
         fz = subprocess.run([exe, "fuzz", files[name], "3000", "11"], capture_output=True, text=True, errors="replace")

@@ -19,6 +19,7 @@
 // the OPL's status for its 80-microsecond timer would never see it expire.
 #include "dos16.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -456,10 +457,30 @@ static int sti_hlt(struct dos16 *d) {
     return p && p[0] == 0xFB && p[1] == 0xF4;
 }
 
+int dos16_max_speed(const struct dos16 *d) {
+    return d->speed == DOS16_SPEED_MAX || (d->speed == DOS16_SPEED_AUTO && d->dpmi);
+}
+
+int dos16_parse_speed(const char *s, uint8_t *speed, uint32_t *cycles) {
+    if (!strcmp(s, "auto")) { *speed = DOS16_SPEED_AUTO; return 0; }
+    if (!strcmp(s, "max")) { *speed = DOS16_SPEED_MAX; return 0; }
+    char *end;
+    unsigned long v = strtoul(s, &end, 10);
+    if (!*s || *end || v < DOS16_CYCLES_MIN || v > DOS16_CYCLES_MAX) return -1;
+    *speed = DOS16_SPEED_FIXED;
+    *cycles = (uint32_t)v;
+    return 0;
+}
+
 enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     struct cpu16 *c = &d->cpu;
     uint32_t still = 0;
     if (d->state != DOS16_RUNNING) return d->state;
+    // The millisecond's instruction count, set only here, between milliseconds: pc16_now_ns() counts
+    // this one's instructions at its rate.
+    if (d->speed == DOS16_SPEED_FIXED) d->cycles = d->speed_cycles;
+    else if (!dos16_max_speed(d)) d->cycles = DOS16_CYCLES_DEFAULT;
+    else if (d->cycles < DOS16_CYCLES_MIN || d->cycles > DOS16_CYCLES_MAX) d->cycles = DOS16_CYCLES_DEFAULT;
     kbd16_tick(d);
     d->pos = 0;
     while (d->pos < d->cycles) {
@@ -469,7 +490,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         kbc_update(d);
         int ready = pic_ack(d, 1) >= 0;
         if (ready && (c->flags & F_IF) && !(sti_hlt(d) && !d->halted)) {
-            cpu16_irq_real(c, (uint8_t)pic_ack(d, 0));
+            dosdpmi16_irq(d, (uint8_t)pic_ack(d, 0));   // real mode's vector, or a DPMI program's handler
             d->halted = 0;
             if (c->fault) break;
         }
@@ -492,6 +513,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         int r = cpu16_run_for(c, n);
         d->in_slice = 0;
         d->pos += (uint32_t)(c->steps - before);
+        if (r < 0 && dosdpmi16_exception(d) == 0) r = 0;   // a DPMI program's own handler takes it
         if (r < 0 || c->exited) break;
         if (r == 1) d->halted = 1;
         else if (c->steps == before) d->pos++;        // nothing ran, and nothing faulted: time still moves

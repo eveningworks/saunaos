@@ -854,6 +854,8 @@ them by title.
 - [x] The DOS Sound Blaster lacks MIDI, ADPCM decoding and DMA identification; recording gives silence
 - [x] A DOS program's BEL (INT 10h's teletype, 07h) makes no beep: the BIOS's speaker beep is not built
 - [x] The DOS mouse lacks 0Ah's hardware text cursor (drawn the software way), 13h's double speed and the wheel (CuteMouse's WheelAPI)
+- [x] A planar VGA mode's memory is trapped only for the interpreter: the JIT must trap A000 before stage 4 runs DOS/4GW code
+- [x] DOS stage 4: protected-mode games -- DPMI 0.9 complete, XMS, the JIT on DOS/4GW code; DOOM's DOS executable
 
 
 ## Hardware

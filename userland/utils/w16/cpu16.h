@@ -109,7 +109,8 @@ typedef int (*cpu16_io_fn)(struct cpu16 *c, uint16_t port, unsigned size, int ou
 // REAL MODE's host call: the BOP (NTVDM's name), C4 C4 nn -- an LES with a register operand, which
 // no real 386 runs -- planted in the guest's own memory where the BIOS and DOS would be, so a
 // program that hooks a vector and chains on still reaches the host (dos16.c). Return 0, or
-// negative after setting a fault. Protected mode never asks: there C4 C4 is the #UD it always was.
+// negative after setting a fault. Protected mode asks only from bop_cs: elsewhere C4 C4 is the #UD it
+// always was.
 typedef int (*cpu16_bop_fn)(struct cpu16 *c, uint8_t n);
 
 // A general register: `e` the 386's 32 bits (EAX), `w` its low word (AX), which a 16-bit write --
@@ -151,7 +152,8 @@ struct cpu16 {
     // A DEVICE'S MEMORY WINDOW: while mmio_len is non-zero, the interpreter's loads and stores at
     // arena offsets [mmio_lo, mmio_lo + mmio_len) go to mmio_rd/mmio_wr a byte at a time instead of
     // the arena -- DOS's planar VGA (vgacard16.c), whose bytes live in four planes behind latches.
-    // THE C SIDE'S POINTERS (cpu16_ptr*) AND THE JIT'S STORES STILL REACH THE ARENA.
+    // THE C SIDE'S POINTERS (cpu16_ptr*) STILL REACH THE ARENA; translated code leaves its block for
+    // an access the window covers. Set through cpu16_set_mmio().
     uint32_t mmio_lo, mmio_len;
     uint8_t (*mmio_rd)(struct cpu16 *c, uint32_t off);
     void (*mmio_wr)(struct cpu16 *c, uint32_t off, uint8_t v);
@@ -175,6 +177,9 @@ struct cpu16 {
     // vector table at linear 0. A20 is on: FFFF:0010 is the HMA, not a wrap to 0.
     uint8_t real;
     struct cpu16_desc rm[CPU16_SREGS], rm_tmp;
+    // PROTECTED MODE's host calls: a BOP run from this code selector is one (a DPMI host's stubs,
+    // dosdpmi16.c); from any other it is the #UD it always was. 0: none.
+    uint16_t bop_cs;
 
     // THE JIT (jit16.c), or NULL: 32-bit flat code translated to x86-64. The interpreter stays the
     // reference -- a translated block that meets anything it does not handle hands the instruction
@@ -186,6 +191,10 @@ struct cpu16 {
     uint8_t *jit_lines;
     uint8_t jit_probe, jit_resume;
 };
+
+// The device window (mmio_*) opened at [lo, lo + len), or closed with len 0. Translated code
+// checks for the window only while one is open, so a change drops it all (jit16_flush()).
+void cpu16_set_mmio(struct cpu16 *c, uint32_t lo, uint32_t len);
 
 // A descriptor was changed in place (its base, limit or kind): CS's fetch window is rebuilt.
 static inline void cpu16_desc_changed(struct cpu16 *c) { c->desc_gen++; }
@@ -255,6 +264,8 @@ int cpu16_call_far(struct cpu16 *c, uint16_t sel, uint16_t off);
 // sets a fault and returns 0).
 void cpu16_push(struct cpu16 *c, uint16_t v);
 uint16_t cpu16_pop(struct cpu16 *c);
+void cpu16_push32(struct cpu16 *c, uint32_t v);
+uint32_t cpu16_pop32(struct cpu16 *c);
 uint16_t cpu16_arg(struct cpu16 *c, unsigned byte_off);   // SS:SP+4+byte_off
 uint8_t *cpu16_ptr(struct cpu16 *c, uint16_t sel, uint16_t off, uint32_t len, int write);
 uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, int write);   // a 32-bit offset

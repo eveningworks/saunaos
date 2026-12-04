@@ -455,6 +455,15 @@ static int check(struct jx *x, const struct seg *s, unsigned size, int write) {
     if (s->k) { b1(e, 0x05); b4(e, s->k); }                 // add eax, k (mod 2^32, as the linear address)
     b1(e, 0x3D); b4(e, x->c->lin_size - size);              // cmp eax, lin_size - size
     jcc32(x, 0x7);                                          // ja: outside w16's memory
+    if (x->c->mmio_len) {
+        // A device's window (DOS's planar VGA): an access touching it is the interpreter's, whose
+        // rd/wr go through the latches. Compiled in only while a window is open; opening or closing
+        // one flushes every block (cpu16_set_mmio()), so a block never outlives its answer.
+        uint32_t lo = x->c->mmio_lo - (size - 1);
+        b1(e, 0x8D); b1(e, 0x88); b4(e, (uint32_t)0 - lo);  // lea ecx, [rax - (lo - (size-1))]
+        b1(e, 0x81); b1(e, 0xF9); b4(e, x->c->mmio_len + size - 1);   // cmp ecx, len + size - 1
+        jcc32(x, 0x2);                                      // jb: overlaps the window
+    }
     if (write && x->lines) {
         // A store into a line translated code was made from: the interpreter does it, and drops them.
         b1(e, 0x89); b1(e, 0xC1);                           // mov ecx, eax

@@ -52,6 +52,11 @@ enum {
     DOS16_BOP_CPM = 0x02,    // the CP/M entry a PSP's CALL 5 reaches
     DOS16_BOP_SHELL = 0x03,  // C4 C4 03 nn: COMMAND.COM's stub asking the shell in the host (command16.c)
     DOS16_BOP_MOUSE = 0x04,  // C4 C4 04 nn: the mouse's IRQ 12 stub asking which handler to call (mouse16.c)
+    DOS16_BOP_DPMI = 0x05,   // C4 C4 05 nn: the DPMI host's entry points, in either mode (dosdpmi16.c)
+    DOS16_BOP_PMVEC = 0x06,  // C4 C4 06 nn: protected mode's default handler for vector nn
+    DOS16_BOP_RMCB = 0x07,   // C4 C4 07 nn: real-mode callback nn
+    DOS16_BOP_PMEXC = 0x08,  // C4 C4 08 nn: exception nn's default handler, which ends the program
+    DOS16_BOP_XMS = 0x09,    // C4 C4 09 00: the XMS driver's entry (xms16.c)
 };
 
 // The mouse's IRQ 12 handler, guest code in the BIOS segment (bios16_init()), and the far pointers it
@@ -64,8 +69,15 @@ enum {
 enum dos16_state { DOS16_RUNNING, DOS16_ENDED, DOS16_STOPPED };
 
 // The speed: instructions per emulated millisecond (DOSBox's "cycles"; 3000 is its real-mode
-// default, about a 286 at 12 MHz).
+// default, about a 286 at 12 MHz). AUTO is DOSBox's `cycles=auto`: that for real mode, and as fast as
+// the host goes while a DPMI program runs -- a protected-mode game was written for a 386 or better.
+// "As fast as the host goes" is the window's to measure (dosapp16.c sets d->cycles a millisecond at
+// a time); a machine with no wall clock, the host check, runs MAX at DOS16_CYCLES_MAX_FIXED.
 #define DOS16_CYCLES_DEFAULT 3000u
+#define DOS16_CYCLES_MIN 100u
+#define DOS16_CYCLES_MAX 2000000u
+#define DOS16_CYCLES_MAX_FIXED 100000u
+enum dos16_speed { DOS16_SPEED_AUTO, DOS16_SPEED_FIXED, DOS16_SPEED_MAX };
 
 // One 8259 interrupt controller (pc16.c). The AT's two: the master's IRQ 0-7, the slave's 8-15
 // cascaded into the master's IRQ 2.
@@ -301,6 +313,9 @@ struct dos16_line {
     char *prompt;               // the prompt, shown again after F7's list or F9's question
 };
 
+struct dos16_dpmi;
+struct dos16_xms;
+
 struct dos16 {
     struct cpu16 cpu;
     uint8_t *mem;               // linear 0: the arena's first byte (lin16.c)
@@ -320,6 +335,8 @@ struct dos16 {
     // Emulated time (pc16.c): `cycles` instructions are one millisecond. `pos` counts this
     // millisecond's instructions so far.
     uint32_t cycles;
+    uint8_t speed;              // enum dos16_speed, set by the caller after dos16_init()
+    uint32_t speed_cycles;      // DOS16_SPEED_FIXED's
     uint64_t ms;
     uint32_t pos;
     uint8_t halted;             // HLT, or a service waiting: idle until an interrupt
@@ -356,6 +373,12 @@ struct dos16 {
     uint8_t sft_refs[256];      // the JFT entries naming each file (dos16.c)
     uint16_t fcb_owner[256];    // fcb16.c: the PSP whose FCB opened each file (0: a handle's)
     uint8_t fcb_name[256][12];  // and the FCB's drive and name it was opened under
+
+    struct dos16_dpmi *dpmi;    // dosdpmi16.c: the DPMI client running, or NULL
+    struct dos16_xms *xms;      // xms16.c: extended memory's blocks, or NULL before the first
+    // Set by the caller after dos16_init(): no JIT for a 32-bit DPMI client, and its threshold (0 default).
+    uint8_t no_jit;
+    unsigned jit_threshold;
 };
 
 // How a program ended, as 4Dh's AH says it.
@@ -396,6 +419,11 @@ int dos16_load(struct dos16 *d, const uint8_t *img, uint32_t size, const struct 
 // program run as COMMAND /C would, its tail `tail`, the shell ending with its exit code; with NULL, a
 // prompt. Also a .BAT file. 0, or -1 with d->stop saying why.
 int dos16_boot_shell(struct dos16 *d, const char *dos_path, const char *tail);
+// The speed this millisecond wants: 1 as fast as the host goes (MAX, or AUTO with a DPMI program
+// running), else 0 and d->cycles is what dos16_run_ms() sets.
+int dos16_max_speed(const struct dos16 *d);
+// Parse `auto`, `max` or a count (DOS16_CYCLES_MIN-DOS16_CYCLES_MAX) into a speed: 0, or -1.
+int dos16_parse_speed(const char *s, uint8_t *speed, uint32_t *cycles);
 // pc16.c: one emulated millisecond -- d->cycles instructions, the PIT's and the keyboard's interrupts
 // delivered between them. *idle (may be NULL) is how many of them the machine spent halted.
 enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle);
@@ -543,6 +571,28 @@ void dos16_sft_drop(struct dos16 *d, int sft);
 // still hold, closed at its end.
 int fcb16_int21(struct dos16 *d);
 void fcb16_ended(struct dos16 *d, uint16_t psp);
+
+// dosdpmi16.c: the DPMI host. INT 2Fh in real mode (1687h, 1680h; XMS's are xms16_int2f()'s), the
+// stubs' BOPs, protected mode's INT n (cpu16's intr) and INT 31h, a hardware interrupt in either mode,
+// a fault offered to the program's exception handler (0: it took it), the client's end, its memory freed.
+int dosdpmi16_int2f(struct dos16 *d);
+int dosdpmi16_bop(struct dos16 *d, uint8_t bop, uint8_t n);
+int dosdpmi16_int(struct cpu16 *c, uint8_t n);
+int dosdpmi16_int31(struct dos16 *d);
+void dosdpmi16_irq(struct dos16 *d, uint8_t n);
+int dosdpmi16_exception(struct dos16 *d);
+void dosdpmi16_ended(struct dos16 *d, uint16_t psp);
+void dosdpmi16_free(struct dos16 *d);
+void dosdpmi16_stubs(uint8_t *bios);
+// What the DPMI host borrows of DOS's memory: a block, or its resize, with the largest free on failure.
+uint16_t dos16_mem_alloc_largest(struct dos16 *d, uint16_t paras, uint16_t *largest);
+int dos16_mem_resize_largest(struct dos16 *d, uint16_t block, uint16_t paras, uint16_t *largest);
+
+// xms16.c: the XMS 3.0 driver -- INT 2Fh 43h, its entry's BOP, and its blocks freed with the machine.
+int xms16_int2f(struct dos16 *d);
+int xms16_bop(struct dos16 *d);
+void xms16_free(struct dos16 *d);
+void xms16_stub(uint8_t *bios);
 
 // command16.c: COMMAND.COM -- a stub in the guest (its PSP, its stack, the INT 21h 4Bh it makes) and
 // the shell itself here: the prompt, the built-in commands, .BAT files, redirection and pipes.

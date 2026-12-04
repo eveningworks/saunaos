@@ -20,7 +20,10 @@ Ctrl+Break (below, "The prompt's polish as built"). **Stage 2 --
 CGA, EGA and VGA graphics -- is BUILT** the same day (below, "Stage 2
 as built"): MS-DOS 6.22's QBasic draws in every SCREEN mode. **The
 mouse** -- INT 33h, the PS/2 BIOS, seamless with Ctrl+F10's lock -- is
-built the same day (below, "The mouse as built").
+built the same day (below, "The mouse as built"). **Stage 3 -- sound --
+and stage 4 -- protected mode: a DPMI host, XMS, the JIT on DOS/4GW code
+-- are BUILT** (2026-12-04; below, "Stage 3 as built" and "Stage 4 as
+built"): DOOM 1.9's DOS executable plays.
 
 ## The finding that shapes the plan
 
@@ -750,6 +753,111 @@ reference VM.
   `tools/w16/dos/pwmtest.asm`'s pulse-width speaker, with positive
   controls; and `audio_test.py`'s DOS phase, the same program in w16's
   window through soundd and QEMU's AC97, recorded on the host.
+
+## Stage 4 as built (2026-12-04): protected mode
+
+Picked 2026-12-04, over stage 5 (Retro Launcher) and stage 6 (the
+real-mode JIT): a DPMI host in w16 rather than an emulated 386 protected
+mode; the JIT's A000 trap compiled in only while a planar mode is set;
+DOSBox's `cycles=auto` plus a `--cycles` switch now; and all of stage 4
+at once, DOOM's DOS executable included.
+
+- **What real systems do.** NTVDM's DOSX and dosemu2 are DPMI hosts
+  beside the DOS they run: a DOS extender finds one (INT 2Fh 1687h) and
+  asks it for selectors, memory and interrupt vectors. DOSBox has no host:
+  it emulates the 386 itself -- CR0, the GDT and IDT, paging -- and the
+  extender switches the CPU through XMS or VCPI as it would on bare DOS.
+  DOS/4GW takes DPMI when there is one. We follow NTVDM: protected mode
+  IS cpu16's descriptor table, which has no GDT, IDT or CR0 to switch, so
+  the host is the way in -- and the Win386 programs' `dpmi16.c` already
+  answers its descriptor and memory calls.
+- **The host** (`dosdpmi16.c`). 1687h's entry switches a 16- or 32-bit
+  client with CS, DS and SS made selectors of the same memory, ES the
+  PSP's and the PSP's environment a selector. One client at a time; its
+  end -- 4Ch reflected to DOS, Ctrl-C, a fault -- frees every selector
+  and block, puts the environment's segment back and leaves the CPU in
+  real mode, so a batch file runs two DOS/4GW programs in a row.
+- **Mode switches are frames, never nested CPU loops.** Going down to
+  real mode (a reflected interrupt, 0300h-0302h) saves the protected-mode
+  context, points the CPU at the real-mode code with a return address in
+  the BIOS segment, and lets the run loop go on -- so the timer, keyboard
+  and Sound Blaster keep interrupting a long DOS call. The BOP at the
+  return address pops the frame. Coming up (a hardware interrupt with a
+  protected-mode handler, a real-mode callback) is the same the other
+  way, on a 16 KiB locked stack; frames nest as deep as the program's
+  calls. The real-mode stack for a switch down is below the latest
+  real-mode context a frame holds, else the host's own (1687h's SI asks
+  the client for 4 KiB of it).
+- **The host's entry points are BOPs in both modes.** cpu16 runs a BOP
+  in protected mode only from `bop_cs`, a code selector over the BIOS
+  segment: protected mode's default vectors (a stub each), the
+  exceptions' defaults, the return addresses, the raw switches.
+  Elsewhere C4 C4 is still #UD.
+- **Interrupts.** INT n in protected mode goes to the program's handler
+  (0205h) or the host's default, which answers INT 31h and 2Fh's 1686h
+  and reflects anything else to real mode's vector -- the frame pushed
+  either way, as a handler chaining to the default expects. A hardware
+  interrupt goes to a protected-mode handler in either mode, else real
+  mode's vector. INT 1Ch, 23h and 24h, which real mode itself raises
+  (the BIOS's timer calls 1Ch), are routed up when hooked, and a handler
+  chaining down reaches the vector as it was before the route -- not the
+  route again, which looped. A routed 23h or 24h answers in its
+  registers and flags, as a reflected call does, and INT 23h's default,
+  reached by a handler chaining on, ends the program as DOS's does.
+- **INT 31h**: descriptors (0000h-000Ch, from `dpmi16.c`, with 0002h's
+  one selector a segment), DOS memory (0100h-0102h, a selector each 64
+  KiB), real- and protected-mode vectors, exception handlers for 00h,
+  06h, 0Ch and 0Dh (the faults the interpreter raises; DPMI 0.9's frame
+  on the locked stack, the handler's RETF resuming where the frame
+  says), 0300h-0306h (simulated interrupts, far and IRET calls with
+  stack words copied, 32 callbacks, raw switches, no state to save),
+  0400h, linear memory (0500h-0503h, the arena's, freed at the end),
+  locking and the page size, 0800h for the first megabyte and the HMA
+  (linear is physical there), 0900h-0902h on the FLAGS the INT 31h will
+  restore. `--trace` logs every call, and every DOS and BIOS call too.
+- **What the CPU and DOS needed.** Real mode keeps IOPL and NT in FLAGS,
+  as a 386's does: DOS/4GW tells a 286 by those bits and refuses one.
+  The user vectors 60h-67h and F1h-FFh are null, as DOS leaves them:
+  DOS/4GW looks for a free vector as two equal ones, and with a stub
+  each it searched forever. An INT through a null vector stops the
+  program by name rather than running the vector table as code. An LE or LX executable is DOS's to run (its
+  MZ stub starts the extender), and INT 21h FFh -- where extenders ask
+  if they are resident -- answers AL 00h. dpmi16.c's ES:EDI is 32 bits
+  for a 32-bit client though the call comes through the host's 16-bit
+  stub: cut to 16, DOOM read its free memory as 0.
+- **XMS 3.0** (`xms16.c`): blocks from the linear arena (a locked one's
+  address is where it is, as 0501h's), moves to and from real-mode
+  memory, locks, resizes, the 32-bit 88h-8Fh; A20 always on, the HMA
+  the first asker's, no UMBs.
+- **The JIT** starts when a 32-bit client switches (the `jit` setting
+  and `--no-jit` as for Win386) and translates its 32-bit flat code;
+  real mode stays interpreted (stage 6). While a planar mode is set, a
+  translated access checks the VGA window and leaves the block for the
+  interpreter, whose rd/wr go through the latches; opening or closing
+  the window flushes the translations (`cpu16_set_mmio()`). DOOM runs
+  94% of its instructions translated, eight times the interpreter's
+  speed.
+- **Speed** (`--cycles auto|max|N`): auto runs real mode at 3000
+  instructions an emulated millisecond and a DPMI program as fast as the
+  host goes -- the window scales the next millisecond's count so one
+  takes 85% of a real one; max does that always; N fixes it. The host
+  check, with no wall clock, runs max at 100000.
+- **Tests**: `tools/w16/dos/dpmitest.asm` in `dos16_hostcheck.py` -- the
+  386's FLAGS, free vectors, XMS's copy and lock, the switch, a
+  descriptor, reflection and its results, 0300h, IRQ 0 in protected
+  mode, INT 1Ch routed up and chained down, IRQ 0 coming up while a
+  0301h call waits in real mode, a callback, a divide error caught and
+  stepped over, DOS and linear memory, the interrupt flag, the raw
+  switches -- with a positive control each; `cpu16_hostcheck.py`'s
+  translated loop through an open and a closed device window; and,
+  local only, Open Watcom's DOS/4GW twice from a batch file and DOOM: a
+  new game from the keyboard, the JIT's picture against the
+  interpreter's byte for byte, its quit to ENDOOM.
+- **Not built**: an extender that switches the CPU itself rather than
+  ask DPMI -- DOS/32A goes to raw XMS when it finds XMS and stops at its
+  LGDT; EMS and VCPI; DPMI 1.0's functions; a physical mapping past the
+  first megabyte (a VESA linear frame buffer); several DPMI programs at
+  once; 000Dh's specific descriptors.
 
 ## Not planned
 

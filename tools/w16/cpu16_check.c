@@ -954,6 +954,73 @@ static int jit_tick_test(void) {
     return ok ? 0 : 1;
 }
 
+// A device window (DOS's planar VGA) reached from translated code: a loop storing into the window
+// and reading it back must reach mmio_wr and mmio_rd every time -- the arena's bytes never -- while
+// the JIT runs the loop; then, the window closed, the same loop must write the arena. 0 when so.
+static unsigned g_mmio_w, g_mmio_r;
+static void mmio_w(struct cpu16 *c, uint32_t off, uint8_t v) { (void)c; (void)v; if (off == 0x1010) g_mmio_w++; }
+static uint8_t mmio_r(struct cpu16 *c, uint32_t off) { (void)c; if (off == 0x1020) g_mmio_r++; return 0x5A; }
+static int jit_mmio_test(void) {
+    struct cpu16 *c = &g_jca;
+    static struct cpu16_desc desc[CPU16_MAX_DESC];
+    static const uint8_t loop[] = {
+        0xB9, 0x40, 0x00, 0x00, 0x00,               // mov ecx, 64
+        0x88, 0x0D, 0x10, 0x10, 0x00, 0x00,         // l: mov [1010h], cl     (the window)
+        0x8A, 0x05, 0x20, 0x10, 0x00, 0x00,         // mov al, [1020h]        (the window)
+        0x00, 0x05, 0x00, 0x20, 0x00, 0x00,         // add [2000h], al        (plain memory)
+        0x49,                                       // dec ecx
+        0x75, 0xEB,                                 // jnz l
+        0xF4 };                                     // hlt
+    int ok = 1;
+    for (int open = 1; open >= 0; open--) {
+        jit16_flush(c);
+        memset(g_arena_j, 0, JARENA);
+        memcpy(g_arena_j + 0x100, loop, sizeof loop);
+        desc[E_CODE] = (struct cpu16_desc){ .lin = 0x80000100u, .limit = sizeof loop - 1, .kind = D_CODE,
+                                            .flags = CPU16_DF_BIG | CPU16_DF_LIN, .owner = 1 };
+        desc[E_DATA] = (struct cpu16_desc){ .lin = 0x80000000u, .limit = 0xFFFFFFFFu, .kind = D_DATA,
+                                            .flags = CPU16_DF_LIN, .owner = 2 };
+        desc[E_STACK] = (struct cpu16_desc){ .base = g_jstack, .limit = 0xFFFF, .kind = D_DATA, .owner = 3,
+                                             .flags = CPU16_DF_BIG };
+        c->desc = desc;
+        c->lin = g_arena_j;
+        c->lin_size = JARENA;
+        c->lin_origin = 0x80000000u;
+        c->mmio_rd = mmio_r;
+        c->mmio_wr = mmio_w;
+        cpu16_set_mmio(c, 0, 0);
+        if (open) cpu16_set_mmio(c, 0x1000, 0x100);
+        c->sreg[S_CS] = SEL(E_CODE);
+        c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = SEL(E_DATA);
+        c->sreg[S_SS] = SEL(E_STACK);
+        c->r[R_SP].e = 0xF000;
+        c->flags = 0x0202;
+        c->ip = 0;
+        c->cs32 = 1;
+        c->fault = 0;
+        c->tick = 0;
+        for (int i = 0; i < CPU16_SREGS; i++) c->segc[i] = 0;
+        cpu16_desc_changed(c);
+        g_mmio_w = g_mmio_r = 0;
+        uint64_t ran = jit16_stats(c)->run_insns;
+        cpu16_run(c, 100000);
+        ran = jit16_stats(c)->run_insns - ran;
+        int done = c->fault == FAULT_HLT && c->ip == sizeof loop;
+        int good = open ? done && g_mmio_w == 64 && g_mmio_r == 64 && g_arena_j[0x1010] == 0 && g_arena_j[0x2000] == 0x80
+                        : done && g_mmio_w == 0 && g_mmio_r == 0 && g_arena_j[0x1010] == 1;
+        good = good && ran > 64;                    // the loop ran translated, not only interpreted
+        printf("%s jit: %s (%u stores and %u loads reached the device, %llu instructions translated)\n",
+               good ? "ok  " : "FAIL", open ? "an open device window takes every access"
+                                           : "a closed device window takes none",
+               g_mmio_w, g_mmio_r, (unsigned long long)ran);
+        ok = ok && good;
+    }
+    cpu16_set_mmio(c, 0, 0);
+    c->mmio_rd = 0;
+    c->mmio_wr = 0;
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "fuzz")) {
         g_rng = argc > 3 ? (uint32_t)atoi(argv[3]) * 2654435761u : 99;
@@ -983,7 +1050,7 @@ int main(int argc, char **argv) {
         if (jit16_init(&g_jc, 1) < 0 || jit16_init(&g_jca, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
         g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
     }
-    unsigned tick_bad = g_jit ? (unsigned)jit_tick_test() : 0;
+    unsigned tick_bad = g_jit ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() : 0;
     set_ldt(E_CODE, g_code, 1, g_use32);
     set_ldt(E_DATA, g_data, 0, 0);
     set_ldt(E_STACK, g_stack, 0, g_use32);

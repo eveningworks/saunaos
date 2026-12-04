@@ -37,6 +37,7 @@
 #include "ui/uui_anim.h"
 #include "utils/w16/w16_internal.h"
 #include "utils/w16/mz.h"
+#include "utils/w16/dos16.h"   // dos16_parse_speed(): --cycles
 #include "common/w16prefs.h"
 #include "base/udirs.h"
 
@@ -50,7 +51,9 @@ static const char *g_trace_path;
 static const char *g_why;                // --why CALL
 static const char *g_install;            // --install DISKS
 static int g_dry_run, g_replace_ini, g_groups, g_no_jit;
-static const char *g_jit_threshold, *g_stats_path;
+static const char *g_jit_threshold, *g_stats_path, *g_cycles;
+uint8_t g_w16_dos_speed;
+uint32_t g_w16_dos_cycles;
 static char g_exe[W16_PATH_MAX];         // the program, as an absolute path: its settings' key
 
 static const struct uargs_opt OPTS[] = {
@@ -81,6 +84,9 @@ static const struct uargs_opt OPTS[] = {
       "off does: for a program the translator breaks, and to tell whether it is the translator", &g_no_jit, NULL },
     { "jit-threshold", 0, "N", "translate a block of 32-bit code after N arrivals at it (default 50)",
       NULL, &g_jit_threshold },
+    { "cycles", 0, "N", "a DOS program's speed: `auto` (the default) runs real mode at 3000 instructions an "
+      "emulated millisecond and a protected-mode (DPMI) program as fast as the machine goes, `max` runs "
+      "everything that fast, a count from 100 to 2000000 runs everything at that", NULL, &g_cycles },
     { "trace-words", 0, "OFFS", "with --trace, log these words of the program's data segment beside each "
       "message it dispatches: hex offsets, comma-separated (a0c,21e) -- a program's own state, for "
       "following its logic", NULL, &g_w16_trace_words },
@@ -1654,6 +1660,8 @@ int main(int argc, char **argv) {
             return uargs_error(&PROG, "--jit-threshold takes a count from 1 to 1000000");
         g_w16_jit_threshold = (unsigned)v;
     }
+    if (g_cycles && dos16_parse_speed(g_cycles, &g_w16_dos_speed, &g_w16_dos_cycles) < 0)
+        return uargs_error(&PROG, "--cycles takes auto, max or a count from 100 to 2000000");
     if (g_fonts) {                               // drive C:'s WINDOWS\SYSTEM, read in the sandbox
         if (a.argc) return uargs_error(&PROG, "--fonts takes no FILE");
         w16_prefs_load(&g_w16_prefs, 0);

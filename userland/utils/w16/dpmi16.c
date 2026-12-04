@@ -13,7 +13,9 @@
 // error code in AX, as Windows' host did for the codes 0.9 left open. A
 // function w16 lacks fails the same way (8001h, unsupported) rather than
 // ending the program: a DPMI client is written to check CF.
-#include "w16_internal.h"
+#include "cpu16.h"
+#include "dpmi16.h"
+#include "lin16.h"
 
 #include <stdio.h>
 #include <string.h>

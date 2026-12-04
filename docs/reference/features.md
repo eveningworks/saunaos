@@ -578,7 +578,7 @@ the BIOS serviced in the host behind stubs a program can hook, and the
 text screen drawn in the IBM VGA's own font. The keyboard (INT 9, INT
 16h, the console's line input, Ctrl+C), the timer and interrupt
 controller a program can reprogram, files on w16's drives, and a speed
-like DOSBox's (`docs/design/dos-design.md`, stages 0, 1, 1b, 2 and 3, and the mouse): MS-DOS
+like DOSBox's (`docs/design/dos-design.md`, stages 0 to 4, and the mouse): MS-DOS
 6.22's own FIND, FC, SORT, CHOICE, ATTRIB, MEM, TREE, DEBUG and EXPAND run,
 FCB calls and all. **Graphics**: a
 VGA with CGA's, EGA's and VGA's modes -- 320x200 in 4 or 256 colours,
@@ -592,7 +592,11 @@ asks for CuteMouse's WheelAPI. **Sound**: a Sound Blaster 16 at
 220h (`BLASTER=A220 I7 D1 H5 P330 T6`) playing 8- and 16-bit samples and
 Creative's ADPCM through DMA, its OPL3 FM synthesizer (also AdLib's at
 388h), General MIDI from its MPU-401 at 330h through the system's
-SoundFont, the PC speaker and the BIOS's beep, through the sound daemon. A program runs
+SoundFont, the PC speaker and the BIOS's beep, through the sound daemon. **32-bit
+programs**: w16 is a DPMI 0.9 host and has an XMS driver, so DOS/4GW's
+protected-mode games run -- DOOM 1.9's DOS executable plays -- at the
+machine's full speed with their code translated to x86-64 (`w16 --cycles`
+sets the speed). A program runs
 under our own COMMAND.COM, so it can start another (EXEC) and shell
 out; `.BAT` files run, with IF, GOTO, FOR, CALL, SHIFT, `%VAR%`,
 redirection and pipes. **DOS Prompt** (Start, Utilities; `w16 --prompt`)

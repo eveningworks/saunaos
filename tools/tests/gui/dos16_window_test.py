@@ -51,7 +51,14 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    720x400 and the screen equals the font's "VGA demo done.". A card that
    drew nothing, a wrong palette, a squashed picture or a window that never
    resized each fail a different check.
-10. **The mouse** (mouse16.c, seamless): mousedemo.com shows the driver's
+10. **A 32-bit DOS program** (stage 4): dpmidemo.com switches to protected
+   mode through w16's DPMI host, makes a flat 32-bit segment and fills mode
+   X -- unchained, its four planes behind the latches -- with 16 bands by
+   plain MOV stores, which run translated: each band's middle is its default
+   DAC colour at 4:3 (a JIT that wrote past the VGA's window into the arena
+   leaves the picture black); a key, text mode, and "DPMI demo done." printed
+   through INT 21h from protected mode, dot for dot.
+11. **The mouse** (mouse16.c, seamless): mousedemo.com shows the driver's
    cursor; the REAL pointer parked over cell (40,12) makes its top row read
    "column 40, row 12" dot for dot, the compositor draws NO pointer there
    (the shape is none and the pixels where its arrow would be are the black
@@ -69,7 +76,7 @@ tools/hostchecks/dos16_hostcheck.py.
 RUNNER = {"name": "dos16_window",
           "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
                     "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager, "
-                    "VGA graphics at 4:3, the mouse (seamless, Ctrl+F10's lock)"}
+                    "VGA graphics at 4:3, a 32-bit DPMI program drawing mode X, the mouse (seamless, Ctrl+F10's lock)"}
 
 import argparse
 import os
@@ -313,6 +320,55 @@ def graphics(dbg, qmp, res, tmp):
     dbg.close_window(title)
 
 
+def dpmi(dbg, qmp, res, tmp):
+    """dpmidemo.com: DPMI's switch, a flat 32-bit segment, mode X filled by translated MOV stores."""
+    from PIL import Image
+    prog, title = "dpmidemo.com", "DPMIDEMO.COM - DOS"
+    dbg.as_user(f"printf 'scale=1\\n' > {CONF.format(prog)}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window", win is not None, "no window")
+    if not win:
+        return
+
+    def content():
+        w = dbg.window(title)
+        return w["content"] if w else None
+
+    grew = poll(lambda: content() and content()["w"] == GW and content()["h"] > GH, 15)
+    c = content()
+    res.check("the DPMI program's mode 13h gives the window its 4:3 picture", grew, f"content {c and (c['w'], c['h'])}")
+    if not grew:
+        return
+    dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+    path = os.path.join(tmp, "dos16_dpmi.png")
+
+    def shot():
+        qmp.screenshot(path)
+        with Image.open(path) as im:
+            return im.convert("RGB").crop((c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]))
+
+    def band(im, k):                                   # band k's middle row, at 4:3
+        return "%02x%02x%02x" % im.getpixel((GW // 2, (k * 200 // 16 + 6) * GH // 200))
+
+    # Colours 20h + k: the default DAC's hue circle -- blue, magenta, red, yellow every fourth band.
+    want = {0: "0000ff", 4: "ff00ff", 8: "ff0000", 12: "ffff00"}
+    poll(lambda: band(shot(), 12) == want[12], 20)
+    im = shot()
+    bad = [f"band {k} is {band(im, k)}, not {w}" for k, w in want.items() if band(im, k) != w]
+    res.check("mode X filled by 32-bit protected-mode stores: each band its colour, through the latches",
+              not bad, "; ".join(bad))
+    qmp.send_key("x")
+    back = poll(lambda: content() and content()["w"] == W and "close" in dbg.widgets(title), 15)
+    res.check("a key: text mode again, back in real mode, the program ended", back, f"content {content()}")
+    if back:
+        dbg.settle()
+        n, first = differs(screen_of(dbg, qmp, dbg.window(title), tmp, "dpmidone"), expected(["DPMI demo done."], (1, 0)))
+        res.check("its last line, printed through INT 21h from protected mode, equals the font's, dot for dot",
+                  n == 0, f"{n} pixels differ, first {first}")
+    dbg.as_user(f"rm -f {CONF.format(prog)}")
+    dbg.close_window(title)
+
+
 def row_band(im, r):
     return im.crop((0, r * 16, W, r * 16 + 16))
 
@@ -427,6 +483,7 @@ def main():
         prompt(dbg, qmp, res, args.tmp)
         from_files(dbg, res)
         graphics(dbg, qmp, res, args.tmp)
+        dpmi(dbg, qmp, res, args.tmp)
         mouse(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")

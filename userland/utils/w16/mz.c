@@ -66,15 +66,15 @@ void mz_reloc(const struct mz_image *m, const uint8_t *img, unsigned i, uint16_t
 
 int mz_is_dos(const uint8_t *img, uint32_t size, const char *path) {
     if (is_mz(img, size)) {
-        // A new-format header named at 3Ch makes it Windows', OS/2's or a 32-bit program, whatever its
+        // A new-format header named at 3Ch makes it Windows' or a 32-bit Windows program, whatever its
         // relocation offset says (some NE linkers write one below 40h); an old DOS program's 3Ch is code
-        // or relocations, and names one of those signatures only by accident.
+        // or relocations, and names one of those signatures only by accident. LE and LX are a DOS
+        // extender's -- DOS/4GW's, DOS/32A's -- whose MZ stub starts the extender: DOS runs the stub.
         if (size < 0x40) return 1;
         uint32_t at = rd16(img + 0x3C) | (uint32_t)rd16(img + 0x3E) << 16;
         if (at == 0 || at > size - 2) return 1;
         const uint8_t *sig = img + at;
-        return !((sig[0] == 'N' || sig[0] == 'P' || sig[0] == 'L') &&
-                 (sig[1] == 'E' || (sig[0] == 'L' && sig[1] == 'X')));
+        return !((sig[0] == 'N' || sig[0] == 'P') && sig[1] == 'E');
     }
     const char *dot = path ? strrchr(path, '.') : 0;
     return dot && !strcasecmp(dot, ".com");

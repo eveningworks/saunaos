@@ -119,6 +119,13 @@ void cpu16_set_real(struct cpu16 *c, int on) {
     cpu16_desc_changed(c);
 }
 
+void cpu16_set_mmio(struct cpu16 *c, uint32_t lo, uint32_t len) {
+    if (c->mmio_lo == lo && c->mmio_len == len) return;
+    c->mmio_lo = lo;
+    c->mmio_len = len;
+    if (c->jit) jit16_flush(c);
+}
+
 uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len) {
     uint32_t rel = lin - c->lin_origin;
     if (!c->lin || len == 0 || rel >= c->lin_size || c->lin_size - rel < len) return 0;
@@ -365,6 +372,9 @@ static uint32_t pop32(struct cpu16 *c) {
     sp_add(c, 4);
     return v;
 }
+
+void cpu16_push32(struct cpu16 *c, uint32_t v) { push32(c, v); }
+uint32_t cpu16_pop32(struct cpu16 *c) { return pop32(c); }
 
 // A push or pop of an operand's size: a word, or a dword under 66.
 static void pushw(struct cpu16 *c, int w, uint32_t v) {
@@ -846,12 +856,22 @@ static void jump_near(struct cpu16 *c, const struct insn *in, uint32_t target) {
     c->jit_probe = 1;
 }
 
+// The FLAGS bits a program can set and read back. Real mode keeps IOPL and NT as a 386 does -- how a
+// program tells a 386 from a 286, whose real mode holds them clear (DOS/4GW refuses a 286).
+static inline uint16_t fmask(const struct cpu16 *c) { return c->real ? 0x7FD5 : 0x0FD5; }
+
 // Real mode's INT n: FLAGS, CS and IP pushed, IF and TF cleared, CS:IP from the vector at 0000:n*4.
 static void interrupt_real(struct cpu16 *c, uint8_t n) {
     const uint8_t *v = cpu16_linear_ptr(c, c->lin_origin + n * 4u, 4);
     if (!v) { cpu16_set_fault(c, FAULT_GP, "the interrupt vector table is outside memory"); return; }
     uint16_t off = (uint16_t)(v[0] | v[1] << 8), seg = (uint16_t)(v[2] | v[3] << 8);
-    cpu16_push(c, (uint16_t)((c->flags & 0x0FD5) | 0x0002));
+    if (!off && !seg) {                    // a free vector: a PC would run the table as code, w16 names it
+        char why[64];
+        snprintf(why, sizeof why, "INT %02Xh has no handler: its vector is 0000:0000", n);
+        cpu16_set_fault(c, FAULT_INT, why);
+        return;
+    }
+    cpu16_push(c, (uint16_t)((c->flags & fmask(c)) | 0x0002));
     cpu16_push(c, c->sreg[S_CS]);
     cpu16_push(c, (uint16_t)c->ip);
     if (c->fault) return;
@@ -1458,8 +1478,8 @@ static void step(struct cpu16 *c) {
             interrupt(c, 0x75);
         }
         return;
-    case 0x9C: pushw(c, wd, (uint16_t)((c->flags & 0x0FD5) | 0x0002)); return;
-    case 0x9D: c->flags = (uint16_t)((popw(c, wd) & 0x0FD5) | 0x0002); return;
+    case 0x9C: pushw(c, wd, (uint16_t)((c->flags & fmask(c)) | 0x0002)); return;
+    case 0x9D: c->flags = (uint16_t)((popw(c, wd) & fmask(c)) | 0x0002); return;
     case 0x9E: c->flags = (uint16_t)((c->flags & 0xFF00) | (get8(c, 4) & 0xD5) | 0x02); return;
     case 0x9F: set8(c, 4, (uint8_t)((c->flags & 0xD5) | 0x02)); return;
     case 0xA0: case 0xA1: case 0xA2: case 0xA3: {         // mov to and from moffs
@@ -1498,7 +1518,7 @@ static void step(struct cpu16 *c) {
     }
     case 0xC3: jump_near(c, &in, popw(c, wd)); return;
     case 0xC4: case 0xC5:                                 // les, lds
-        if (op == 0xC4 && c->real && rd8(c, S_CS, c->ip) == 0xC4) {   // the BOP (cpu16.h)
+        if (op == 0xC4 && (c->real || (c->bop_cs && c->sreg[S_CS] == c->bop_cs)) && rd8(c, S_CS, c->ip) == 0xC4) {   // the BOP
             ip_add(c, 1);
             uint8_t n = fetch8(c);
             if (c->fault) return;
@@ -1551,7 +1571,7 @@ static void step(struct cpu16 *c) {
     case 0xCF: {                                          // iret, iretd
         uint32_t ip = popw(c, wd);
         uint16_t cs = (uint16_t)popw(c, wd);
-        c->flags = (uint16_t)((popw(c, wd) & 0x0FD5) | 0x0002);
+        c->flags = (uint16_t)((popw(c, wd) & fmask(c)) | 0x0002);
         if (c->fault) return;
         if (in.o32) far_jump32(c, cs, ip);
         else far_jump(c, cs, (uint16_t)ip);
