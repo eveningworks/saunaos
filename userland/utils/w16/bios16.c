@@ -669,6 +669,10 @@ static int (*const g_vec[256])(struct dos16 *) = {
     [0x74] = irq_slave, [0x75] = irq_slave, [0x76] = irq_slave, [0x77] = irq_slave,
 };
 
+int bios16_vector_default(struct dos16 *d, uint8_t n) {
+    return rd16(d, n * 4u) == STUB_OFF + n * 5u && rd16(d, n * 4u + 2) == DOS16_BIOS_SEG;
+}
+
 int bios16_int(struct dos16 *d, uint8_t n) {
     // --trace: each call that reaches a default vector, as Windows calls are logged -- not the
     // timer's and idle's, which come hundreds of times a second.

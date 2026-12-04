@@ -15,7 +15,8 @@
 #define JIT_NO_REL    0xFFFFFFFFu    // a block whose code is outside the arena (a test's segments)
 
 // A translated block, valid while CS, DS and SS are the selectors -- and the descriptors -- it
-// was made for: its memory accesses are compiled against their bases and limits.
+// was made for: its memory accesses are compiled against their bases and limits. A 16-bit one
+// (b16) is valid while CS is: it reads its segments' bases and limits as it runs (jit16.c).
 struct jblock {
     const uint8_t *host;             // the guest code's first byte
     uint32_t ip, len;                // its EIP and how many bytes of guest code it covers
@@ -30,6 +31,7 @@ struct jblock {
     struct jblock *all_next;         // every block, for the flush
     int16_t stop;                    // the opcode it ended BEFORE for want of it (0F xx: 256 + xx), or -1
     uint8_t live;
+    uint8_t b16;                     // 16-bit code: its accesses read c->jseg, and DS and SS are not its key
 };
 
 // A translated block's call into the interpreter for one instruction it lacks (at c->ip, flags

@@ -20,6 +20,8 @@
 #define DEPTH 64                          // nested calls and callbacks; deeper ones are not split
 
 int g_w16_stats_on;
+uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;
+uint64_t g_w16_stats_run_ns, g_w16_stats_slow_ms, g_w16_stats_cycles, g_w16_stats_idle;
 static FILE *g_f;
 static const char *g_path;
 static uint64_t g_t0, g_ref_tsc, g_mark;
@@ -99,6 +101,16 @@ static void write_all(struct cpu16 *c, const char *when) {
     fprintf(g_f, "w16 stats (%s): %.1f s, %llu instructions\n", when, wall, (unsigned long long)c->steps);
     fprintf(g_f, "MIPS %.1f over the wall clock, %.1f over the program's own time\n",
             (double)c->steps / wall / 1e6, own > 0 ? (double)c->steps / own / 1e6 : 0.0);
+    if (g_w16_stats_emulated_ms)                 // a DOS program's machine: how its own clock kept up
+        fprintf(g_f, "machine: %.1f s emulated (%.0f%% of the wall clock), %llu pictures changed (%.1f a second)\n",
+                (double)g_w16_stats_emulated_ms / 1000, 100 * (double)g_w16_stats_emulated_ms / 1000 / wall,
+                (unsigned long long)g_w16_stats_pictures, (double)g_w16_stats_pictures / wall);
+    if (g_w16_stats_emulated_ms)
+        fprintf(g_f, "machine: its milliseconds took %.1f s to run (%.0f%% over a wall millisecond), "
+                     "%.0f instructions each (%.0f%% halted)\n", (double)g_w16_stats_run_ns / 1e9,
+                100 * (double)g_w16_stats_slow_ms / (double)g_w16_stats_emulated_ms,
+                (double)g_w16_stats_cycles / (double)g_w16_stats_emulated_ms,
+                g_w16_stats_cycles ? 100 * (double)g_w16_stats_idle / (double)g_w16_stats_cycles : 0.0);
     for (int i = 0; i < g_nrow; i++) {
         double t = (double)g_row[i].tsc / hz;
         fprintf(g_f, "%-10s %8.2f s  %5.1f%%", g_row[i].name, t, 100 * t / wall);

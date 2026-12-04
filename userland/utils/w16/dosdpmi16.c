@@ -415,7 +415,7 @@ static int mode_switch(struct dos16 *d) {
     c->r[R_SP].e &= 0xFFFF;
     c->flags &= (uint16_t)~F_CF;
     c->intr = dosdpmi16_int;
-    if (p->bits32 && !c->jit && !d->no_jit) jit16_init(c, d->jit_threshold);   // the interpreter alone if not
+    if (!c->jit && !d->no_jit) jit16_init(c, d->jit_threshold);   // the interpreter alone if not
     return 0;
 }
 
@@ -473,10 +473,30 @@ void dosdpmi16_irq(struct dos16 *d, uint8_t n) {
 
 static int pm_int21(struct dos16 *d);
 
+// INT 33h's calls that carry no segment -- the position, the buttons, the counters, the ranges, show
+// and hide -- answered in protected mode by the driver itself, as DOS is (pm_int21()), while nothing
+// has hooked real mode's vector: a game polling the mouse every frame (Tyrian, ~300 times an emulated
+// millisecond) would otherwise switch modes down and back each time. A call with a pointer (a handler,
+// a cursor shape, saved state) still goes down.
+static int pm_mouse(struct dos16 *d) {
+    static const uint8_t plain[0x27] = {
+        [0x01] = 1, [0x02] = 1, [0x03] = 1, [0x04] = 1, [0x05] = 1, [0x06] = 1, [0x07] = 1, [0x08] = 1,
+        [0x0B] = 1, [0x0F] = 1, [0x1A] = 1, [0x1B] = 1, [0x1D] = 1, [0x1E] = 1, [0x24] = 1, [0x26] = 1,
+    };
+    uint16_t fn = d->cpu.r[R_AX].w;
+    if (fn >= sizeof plain || !plain[fn] || !bios16_vector_default(d, 0x33)) return 0;
+    mouse16_int33(d);
+    return 1;
+}
+
 // The host's default for vector n, its frame on the stack: INT 31h answered here, 2Fh's 1686h too,
-// anything else reflected to real mode's vector n.
+// INT 21h and INT 33h's plain calls in protected mode, anything else reflected to real mode's vector n.
 static int pm_default(struct dos16 *d, uint8_t n) {
     struct cpu16 *c = &d->cpu;
+    if (n == 0x33 && pm_mouse(d)) {
+        if (!c->fault) pm_iret(d, ARITH);
+        return c->fault ? -1 : 0;
+    }
     if (n == 0x31) {
         int r = dosdpmi16_int31(d);
         if (r <= 0 && !c->fault && d->dpmi) pm_iret(d, ARITH);   // 1: the call switched modes, its return irets

@@ -188,21 +188,34 @@ static void doze(uint64_t until_ns) {
     pthread_cond_timedwait(&g.wake, &g.lock, &ts);
 }
 
-// As fast as the host goes (DOSBox's cycles=max): the next millisecond's instruction count scaled so
-// one emulated millisecond takes MAX_BUSY_NS of a real one, the rest left for the snapshot, the sound
-// and the rest of the machine. A quarter of the way each time, so one slow millisecond (a page fault,
-// another process) does not halve the speed; a machine halted for most of it is waiting, not slow.
-#define MAX_BUSY_NS 850000ull
-static void max_pace(uint64_t spent_ns, uint32_t idle) {
-    uint64_t cyc = g.d.cycles;
-    if (idle * 2 > cyc) return;
-    if (spent_ns < 10000) spent_ns = 10000;
-    uint64_t want = cyc * MAX_BUSY_NS / spent_ns;
-    if (want > cyc * 2) want = cyc * 2;
-    uint64_t next = want > cyc ? cyc + (want - cyc) / 4 : cyc - (cyc - want) / 4;
-    if (next < DOS16_CYCLES_DEFAULT) next = DOS16_CYCLES_DEFAULT;
-    if (next > DOS16_CYCLES_MAX) next = DOS16_CYCLES_MAX;
-    g.d.cycles = (uint32_t)next;
+// As fast as the host goes (DOSBox's cycles=max): an emulated millisecond's instruction count set so
+// the machine's milliseconds -- running, the picture, the sound -- take MAX_BUSY_NS of a real one ON
+// AVERAGE OVER PACE_MS OF THEM, never each one's own (docs/decisions/gui-w16.md, "A DOS program at
+// full speed is paced on a window"). A window that ended late and further behind than it began is cut
+// by a quarter at least; one the machine spent mostly halted was waiting, not slow.
+#define MAX_BUSY_NS 900000ull
+#define PACE_MS 32
+#define PACE_LATE_NS 20000000ull     // behind the wall clock by this much at a window's end: late
+static struct { uint64_t busy_ns, cycles, idle, lag0_ns; unsigned ms; } g_pace;
+static void max_pace(uint64_t busy_ns, uint32_t idle, uint64_t lag_ns) {
+    if (!g_pace.ms) g_pace.lag0_ns = lag_ns;
+    g_pace.busy_ns += busy_ns;
+    g_pace.cycles += g.d.cycles;
+    g_pace.idle += idle;
+    if (++g_pace.ms < PACE_MS) return;
+    uint64_t cyc = g.d.cycles, busy = g_pace.busy_ns < 10000 ? 10000 : g_pace.busy_ns;
+    int waiting = g_pace.idle * 2 > g_pace.cycles;
+    // Late only if it lost ground: a window already catching up from an earlier one is not cut again.
+    int late = lag_ns > PACE_LATE_NS && lag_ns > g_pace.lag0_ns;
+    memset(&g_pace, 0, sizeof g_pace);
+    if (waiting && !late) return;
+    uint64_t want = cyc * (PACE_MS * MAX_BUSY_NS) / busy;
+    if (late && want > cyc * 3 / 4) want = cyc * 3 / 4;
+    if (want > cyc * 3 / 2) want = cyc * 3 / 2;               // up by half a window at most
+    if (want < cyc / 2) want = cyc / 2;
+    if (want < DOS16_CYCLES_DEFAULT) want = DOS16_CYCLES_DEFAULT;
+    if (want > DOS16_CYCLES_MAX) want = DOS16_CYCLES_MAX;
+    g.d.cycles = (uint32_t)want;
 }
 
 static void *cpu_main(void *arg) {
@@ -210,7 +223,10 @@ static void *cpu_main(void *arg) {
     static struct dos16_screen s;                     // the CPU thread's alone
     uint64_t base = mono_ns();                        // the wall clock at emulated millisecond 0
     for (;;) {
-        if (__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) return 0;   // never posts to a window going away
+        if (__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {           // never posts to a window going away
+            w16_stats_close(&g.d.cpu);
+            return 0;
+        }
         pthread_mutex_lock(&g.lock);
         if (g.relayout && !g.d.keyb.chosen) keyb16_load(&g.d, g.layout);   // KEYB's choice outranks it
         g.relayout = 0;
@@ -227,17 +243,30 @@ static void *cpu_main(void *arg) {
         uint32_t idle;
         uint64_t t_run = mono_ns();
         enum dos16_state st = dos16_run_ms(&g.d, &idle);
-        if (st == DOS16_RUNNING && dos16_max_speed(&g.d)) max_pace(mono_ns() - t_run, idle);
-        if (st == DOS16_RUNNING && g.d.audio.used) snd_feed(g.d.audio.frame);
+        uint64_t spent = mono_ns() - t_run;
+        g_w16_stats_run_ns += spent;
+        g_w16_stats_slow_ms += spent > 1000000;
+        g_w16_stats_cycles += g.d.cycles;
+        g_w16_stats_idle += idle;
+        w16_stats_tick(&g.d.cpu);
+        if (st == DOS16_RUNNING && g.d.audio.used) {
+            w16_stats_enter(W16_STATS_SOUND);
+            snd_feed(g.d.audio.frame);
+            w16_stats_leave();
+        }
         int shot = st != DOS16_RUNNING || g.d.ms % SHOT_MS == 0;
-        if (shot) dos16_snapshot(&g.d, &s);
         // g.shot is written by this thread alone, so it is compared without the lock: up to 5 MB a
         // shot in a 32-bit SVGA mode the window thread need not wait behind.
+        w16_stats_enter(W16_STATS_SCREEN);
+        if (shot) dos16_snapshot(&g.d, &s);
         int changed = shot && !dos16_screen_same(&s, &g.shot);
+        w16_stats_leave();
         pthread_mutex_lock(&g.lock);
+        g_w16_stats_emulated_ms = g.d.ms;
         if (changed) {
             dos16_screen_copy(&g.shot, &s);
             g.gen++;
+            g_w16_stats_pictures++;
         }
         if (st != DOS16_RUNNING) {
             g.state = st;
@@ -247,6 +276,7 @@ static void *cpu_main(void *arg) {
         }
         if (st != DOS16_RUNNING) {
             pthread_mutex_unlock(&g.lock);
+            w16_stats_close(&g.d.cpu);
             snd_flush();
             uapp_post(g.a, POST_ENDED, 0);
             return 0;
@@ -254,6 +284,8 @@ static void *cpu_main(void *arg) {
         // Keep to the wall clock: a millisecond ahead waits for it, and a machine idle for the whole
         // millisecond (waiting for a key) sleeps on to its next timer tick, or until a key comes.
         uint64_t now = mono_ns(), due = base + g.d.ms * 1000000ull;
+        if (dos16_max_speed(&g.d)) max_pace(now - t_run, idle, now > due ? now - due : 0);
+        else memset(&g_pace, 0, sizeof g_pace);   // a window starts afresh when full speed does
         if (now > due + BEHIND_MS * 1000000ull) base = now - g.d.ms * 1000000ull;   // too slow: let it go
         else if (!g.nin && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {
             if (idle == g.d.cycles) {                  // at most BEHIND_MS / 2, or waking would count as falling behind
@@ -261,7 +293,11 @@ static void *cpu_main(void *arg) {
                 if (next > cap) next = cap;
                 if (next > g.d.ms) due = base + next * 1000000ull;
             }
-            if (due > now) doze(due);
+            if (due > now) {
+                w16_stats_enter(W16_STATS_IDLE);
+                doze(due);
+                w16_stats_leave();
+            }
         }
         pthread_mutex_unlock(&g.lock);
     }
@@ -274,7 +310,8 @@ static int start(void) {
         snprintf(g.stop, sizeof g.stop, "no memory for the DOS machine");
         return -1;
     }
-    g.d.no_jit = !g_w16_jit;                          // a DPMI program's 32-bit code, translated as Win386's is
+    memset(&g_pace, 0, sizeof g_pace);                 // a window is this run's own
+    g.d.no_jit = !g_w16_jit;                          // a DPMI program's protected-mode code, translated
     g.d.jit_threshold = g_w16_jit_threshold;
     g.d.speed = g_w16_dos_speed;
     g.d.speed_cycles = g_w16_dos_cycles;

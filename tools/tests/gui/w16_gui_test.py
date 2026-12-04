@@ -184,6 +184,9 @@ file is involved.
     asked, as 3.1's list box made itself; an edit and a static keep the template's rectangle. Then which
     caption is lit: a second dialog opened dims the first and the main window, a click on the main
     window dims both dialogs, a click on the first dialog lights it again (dlgwin16.c's on_focus).
+36. **Translated is interpreted** (`jit_picture`, gdi.exe; jit16*.c): with every block of its 16-bit code
+    translated at its first arrival (`--jit-threshold 1`) gdi.exe's client is the interpreter's
+    (`--no-jit`) pixel for pixel, and its `--stats` file shows code ran translated.
 
 Every colour is compared with a tolerance of 0: the client buffer is
 32-bit and nothing between it and the screendump blends.
@@ -1392,6 +1395,39 @@ def colours16(dbg, qmp, res, tmp):
                   f"line {px(16, 50)}/{px(79, 50)} fill {px(30, 64)}")
         dbg.close_window(GDI_TITLE)
     sh(dbg, f"rm {GDI_CONF}")
+
+
+def jit_picture(dbg, qmp, res, tmp):
+    """gdi.exe's picture with its 16-bit code TRANSLATED (the JIT, every block at its first arrival:
+    `--jit-threshold 1`) is the interpreter's (`--no-jit`), pixel for pixel, timer square and all --
+    and the first run did run translated code (its `--stats` file says what share)."""
+    stats = "/home/user/Win16/jitstats"
+    sh(dbg, f"rm {stats}")                          # a file an earlier run left must not answer for this one
+    crops = {}
+    for how, flags in (("jit", f"--jit-threshold 1 --stats {stats}"), ("no-jit", "--no-jit")):
+        win = dbg.spawn(f"/bin/w16 {flags} /usr/share/w16/gdi.exe", GDI_TITLE)
+        res.check(f"gdi.exe opens ({how})", win is not None, "no window")
+        if not win:
+            return
+        ox, oy = win["x"] + FRAME, win["y"] + FRAME + CAPTION
+
+        def drawn():
+            im = shot(qmp, f"{tmp}/w16_jit_{how}.png")
+            return im if im.getpixel((ox + 103, oy + 53)) == GREEN else None
+        im = poll(drawn, 8, step=0.3)
+        res.check(f"gdi.exe drew its last thing, the timer's square ({how})", im is not None, "not green")
+        if not im:
+            dbg.close_window(GDI_TITLE)
+            return
+        crops[how] = im.crop((ox, oy, win["x"] + win["w"] - FRAME, win["y"] + win["h"] - FRAME)).tobytes()
+        dbg.close_window(GDI_TITLE)
+    res.check("gdi.exe's picture through the JIT is the interpreter's, pixel for pixel",
+              crops["jit"] == crops["no-jit"], "the pictures differ")
+    text = sh(dbg, f"cat {stats}")
+    m = re.search(r"([0-9.]+)% of instructions run translated", text)
+    res.check("...and its 16-bit code ran translated", m is not None and float(m.group(1)) > 0,
+              text.strip().splitlines()[-1] if text.strip() else "no stats")
+    sh(dbg, f"rm {stats}")
 
 
 def popup_window(dbg, qmp, res, tmp):
@@ -3274,6 +3310,7 @@ def main():
               ("border_rects", lambda: border_rects(dbg, qmp, res, TMP)),
               ("mci", lambda: mci(dbg, qmp, res, TMP)),
               ("colours16", lambda: colours16(dbg, qmp, res, TMP)),
+              ("jit_picture", lambda: jit_picture(dbg, qmp, res, TMP)),
               ("retro_round", lambda: retro_round(dbg, qmp, res)),
               ("missing_dll", lambda: missing_dll(dbg, qmp, res))]
     only = set(args.only.split(",")) if args.only else None

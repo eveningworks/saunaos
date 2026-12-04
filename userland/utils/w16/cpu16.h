@@ -188,7 +188,8 @@ struct cpu16 {
     // dosdpmi16.c); from any other it is the #UD it always was. 0: none.
     uint16_t bop_cs;
 
-    // THE JIT (jit16.c), or NULL: 32-bit flat code translated to x86-64. The interpreter stays the
+    // THE JIT (jit16.c), or NULL: protected-mode code translated to x86-64 -- 32-bit flat code, and
+    // 16-bit code (a Win16 program's, an RTM program's) -- real mode never. The interpreter stays the
     // reference -- a translated block that meets anything it does not handle hands the instruction
     // back here. `jit_lines` marks each 64-byte line of the arena that translated code was made
     // from: a store into a marked line (cpu16.c's mem(), cpu16_ptr32(), lin16's free) drops the
@@ -197,6 +198,20 @@ struct cpu16 {
     struct jit16 *jit;
     uint8_t *jit_lines;
     uint8_t jit_probe, jit_resume;
+    // THE SEGMENT REGISTERS AS TRANSLATED 16-BIT CODE SEES THEM (jit16.c's jseg_sync()): each one's base
+    // as an arena offset and how far a read and a write may reach (its limit + 1, cut at the arena's end;
+    // 0 for a register translated code may not use -- a null selector, a write to code, a segment
+    // outside the arena). READ AT EVERY ACCESS, not compiled in, so a segment load the interpreter does
+    // from inside a block (LES, POP ES) holds for the next instruction: jit16.c refreshes it before a
+    // block runs and after each call-out. Valid while jseg_sel is sreg and jseg_gen is desc_gen.
+    struct cpu16_jseg { uint32_t k, rend, wend; } jseg[CPU16_SREGS];
+    uint16_t jseg_sel[CPU16_SREGS];
+    uint32_t jseg_gen;
+    uint8_t jseg_valid, jseg_ss_big;   // ...and SS's B bit: translated stack code is SP's, never ESP's
+    // A block that loops to its own start runs on until c->steps would pass jit_stop (jit16.c sets it);
+    // jit_early says it left before an instruction it could not do, which the interpreter takes next.
+    uint64_t jit_stop;
+    uint8_t jit_early;
 };
 
 // The device window (mmio_*) opened at [lo, lo + len), or closed with len 0. Translated code

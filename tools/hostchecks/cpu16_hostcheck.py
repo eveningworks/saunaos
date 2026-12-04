@@ -3,7 +3,8 @@
 
 WHAT IS UNDER TEST. userland/utils/w16/cpu16.c, the interpreter w16 runs a
 Windows 3.x program's code on (docs/design/w16-design.md, stage 1), and jit16*.c,
-the translator of its 32-bit flat code (docs/design/w16-jit-design.md, stage 1).
+the translator of its protected-mode code, 32-bit flat and 16-bit
+(docs/design/w16-jit-design.md, stages 1 and 3).
 
 THE ORACLE IS THE HOST'S OWN CPU. tools/w16/cpu16_check.c puts a 16-bit
 code segment, a data segment and a stack segment in the process's LDT
@@ -46,6 +47,17 @@ with a data limit the operands reach; a FLAT data selector over an arena
 that ends where they do; an ordinary segment inside the arena with the code
 inside the data's reach, so a store can rewrite the running block. A case
 the interpreter faults on must fault the same, at the same instruction.
+Modes `16 jit` and `16 jit seq` do the same in a 16-BIT code segment, a
+Win16 or RTM program's shape, with the cases those programs are made of
+added -- near calls and returns, segment loads (PUSH DS/POP ES, MOV ES,AX,
+then an ES operand), MOV from a segment register, ES overrides, loops whose
+block branches back to its own start (LOOP, DEC/JNZ, one reading memory) -- and
+every segment inside an arena, since translated 16-bit code reads its
+segments from it: a data limit the operands reach; a 64 KiB segment by a
+linear base with a register moved near 64 KiB, so an address WRAPS; the
+code inside the data's reach. SP sometimes starts at 0-5 (a push wraps),
+ESP's high word is sometimes set (SP alone may move), and a quarter of
+the cases END the code segment's 64 KiB, so IP wraps to 0 after them.
 The fuzz runs a second time translated, each segment ending at a PROT_NONE
 page, because ASan cannot see into generated code.
 
@@ -64,7 +76,11 @@ translated loop polling a byte only the tick sets -- must catch; and the
 device window's test (DOS's planar VGA) goes unasked, which `32 jit`'s
 second case -- a translated loop storing into and loading from an open
 window, every access due at the device, then the same loop with the window
-closed reaching memory -- must catch.
+closed reaching memory -- must catch; and for 16-bit code, a 16-bit address
+stops wrapping at 64 KiB, a push moves ESP's high word, a segment load
+called out from inside a block goes unseen by the rest of it, a segment's
+limit is checked 64 bytes late, and a block ending at 64 KiB leaves IP at
+10000h (each red in `16 jit` or `16 jit seq`).
 
 A host whose kernel has no modify_ldt cannot run the oracle: the check
 says SKIPPED and does not claim a pass. A host whose FNSAVE no longer
@@ -77,7 +93,7 @@ comparison, and the driver says so. Needs gcc.
 # random code under ASan. gcc and a kernel with modify_ldt.
 RUNNER = {
     "name": "cpu16_host",
-    "covers": "w16's 16-bit CPU (8086-386) vs the real CPU, its JIT vs the interpreter, fuzzed",
+    "covers": "w16's 16-bit CPU (8086-386) vs the real CPU, its JIT (16- and 32-bit code) vs the interpreter, fuzzed",
     "parallel": True,
 }
 
@@ -139,12 +155,27 @@ CONTROLS = [
      "    uint64_t stop = (c->steps | (CPU16_TICK_STEPS - 1)) + 1;", "    uint64_t stop = (uint64_t)-1;", "32 jit"),
     ("jit: a device window's accesses not left to the interpreter", JIT, "    if (x->c->mmio_len) {",
      "    if (0) {", "32 jit"),
+    # 16-bit code through the JIT, in mode `16 jit` or `16 jit seq`.
+    ("jit16: a 16-bit address does not wrap at 64 KiB", JIT,
+     "    if (o->a16) { b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0); }", "    if (0) { }", "16 jit seq"),
+    ("jit16: a push moves ESP's high word too", JIT,
+     "op1(&x->e, x->b16 ? 1 : 2, 0x89, R8, &sp); }", "op1(&x->e, 2, 0x89, R8, &sp); }", "16 jit seq"),
+    ("jit16: a segment load called out is not seen by the rest of the block", "userland/utils/w16/jit16.c",
+     "    if (b16) jseg_sync(c);\n    return 0;", "    return 0;", "16 jit"),
+    ("jit16: a segment's limit checked 64 bytes late", JIT,
+     "b1(e, 0x48); b1(e, 0x8D); b1(e, 0x48); b1(e, size);    // lea rcx, [rax + size]",
+     "b1(e, 0x48); b1(e, 0x8D); b1(e, 0x48); b1(e, (uint8_t)(size - 64));", "16 jit seq"),
+    ("jit16: a block looping on itself counts no instruction", JIT,
+     "        b1(e, 0x41); b1(e, 0x81); b1(e, 0xC7); b4(e, n);    // add r15d, n",
+     "        b1(e, 0x41); b1(e, 0x81); b1(e, 0xC7); b4(e, 0);", "16 jit"),
+    ("jit16: a block ending at 64 KiB leaves IP at 10000h", JIT,
+     "exit_imm(x, x->b16 ? ip & 0xFFFF : ip, x->insn);", "exit_imm(x, ip, x->insn);", "16 jit"),
     ("jit: INC claims to write CF", JIT, "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6 & ~F_CF);",
      "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6);", "32 jit seq"),
 ]
-# The cases in 16-bit segments, then in 32-bit ones (cpu16_check.c); then the 32-bit ones again
-# through the JIT, one instruction a case and then sequences of them, against the interpreter.
-MODES = ("16", "32", "32 jit", "32 jit seq")
+# The cases in 16-bit segments, then in 32-bit ones (cpu16_check.c); then each again through the
+# JIT, one instruction a case and then sequences of them, against the interpreter.
+MODES = ("16", "32", "16 jit", "16 jit seq", "32 jit", "32 jit seq")
 
 
 def stage_all(tmp, edits=(), apply=False, where=CPU):

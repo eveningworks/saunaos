@@ -414,7 +414,7 @@ struct dos16 {
 
     struct dos16_dpmi *dpmi;    // dosdpmi16.c: the DPMI client running, or NULL
     struct dos16_xms *xms;      // xms16.c: extended memory's blocks, or NULL before the first
-    // Set by the caller after dos16_init(): no JIT for a 32-bit DPMI client, and its threshold (0 default).
+    // Set by the caller after dos16_init(): no JIT for a DPMI client's code, and its threshold (0 default).
     uint8_t no_jit;
     unsigned jit_threshold;
 
@@ -561,6 +561,7 @@ void audio16_end_ms(struct dos16 *d);
 // bios16.c: the vector table, the BDA, and the BIOS services DOS's console uses.
 void bios16_init(struct dos16 *d);
 int bios16_int(struct dos16 *d, uint8_t n);      // a default vector's service; 0, or -1 with a fault set
+int bios16_vector_default(struct dos16 *d, uint8_t n);   // vector n still the BIOS's own stub: nothing hooked it
 void bios16_tty(struct dos16 *d, uint8_t ch);    // INT 10h 0Eh: the character at the cursor, then advance
 void bios16_cls(struct dos16 *d);                // the page blanked in grey on black, the cursor home
 void bios16_cursor_get(struct dos16 *d, unsigned *row, unsigned *col);   // page 0's cursor (BDA 40:50)

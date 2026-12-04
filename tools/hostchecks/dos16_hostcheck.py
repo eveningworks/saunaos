@@ -1065,13 +1065,33 @@ def tyrian(exe, tmp, fail):
         fail("tyrian", "Tyrian's start ran as\n  " + "\n  ".join(out.stdout.splitlines()[:8] + out.stderr.splitlines()[-5:]))
         return
     print("  ok  Tyrian: RTM loads it and its own code runs in protected mode, 2.5 s in")
-    # 'n' answers December's "Activate Christmas?"; any other month it skips a logo. 16 s in, the demo.
-    ppm = os.path.join(tmp, "tyrian.ppm")
-    out = subprocess.run([exe, "run", os.path.join(d, "TYRIAN.EXE"), "--ms", "16000", "--keys", "n", "--at", "3000",
-                          "--ppm", ppm], capture_output=True, text=True, errors="replace")
-    frames = read_ppms(ppm) if os.path.exists(ppm) else []
-    if out.returncode or not out.stdout.startswith("running after") or not frames or frames[-1][0] != 320:
-        fail("tyrian", "Tyrian drew no game picture:\n  " + "\n  ".join(out.stdout.splitlines()[:6]))
+    # 'n' answers December's "Activate Christmas?"; any other month it skips a logo. 16 s in, the demo --
+    # its 16-bit protected-mode code through the JIT, and again interpreted: the same picture, byte for byte.
+    pics, stats = {}, None
+    for how in ("jit", "no-jit"):
+        ppm = os.path.join(tmp, f"tyrian-{how}.ppm")
+        out = subprocess.run([exe, "run", os.path.join(d, "TYRIAN.EXE"), "--ms", "16000", "--keys", "n", "--at", "3000",
+                              "--ppm", ppm] + (["--jit-stats"] if how == "jit" else ["--no-jit"]),
+                             capture_output=True, text=True, errors="replace")
+        pics[how] = open(ppm, "rb").read() if os.path.exists(ppm) else b""
+        if how == "jit":
+            stats = re.search(r"^jit (\d+) blocks, (\d+) of (\d+) instructions translated$", out.stdout, re.M)
+        if out.returncode or not out.stdout.startswith("running after") or not pics[how]:
+            fail("tyrian", f"Tyrian ({how}) drew no game picture:\n  " + "\n  ".join(out.stdout.splitlines()[:6]))
+            return
+    if pics["jit"] != pics["no-jit"]:
+        fail("tyrian", "Tyrian's picture through the JIT is not the interpreter's, 16 s in")
+        return
+    # Half: what the interpreter keeps is mostly REP's repetitions, each counted, and Borland's far
+    # calls and interrupts, which end a block (docs/design/w16-jit-design.md).
+    if not stats or int(stats.group(2)) * 2 < int(stats.group(3)):
+        fail("tyrian", "Tyrian's 16-bit code did not run translated: " + (stats.group(0) if stats else "no JIT stats"))
+        return
+    print(f"  ok  Tyrian: the picture as the JIT runs it is the interpreter's, byte for byte, 16 s in, "
+          f"{int(stats.group(2)) * 100 // int(stats.group(3))}% of its instructions translated")
+    frames = read_ppms(os.path.join(tmp, "tyrian-jit.ppm"))
+    if not frames or frames[-1][0] != 320:
+        fail("tyrian", "Tyrian drew no game picture")
         return
     w, px = frames[-1]
 

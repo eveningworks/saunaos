@@ -80,9 +80,9 @@ static const struct uargs_opt OPTS[] = {
       "where drive C: has them", &g_replace_ini, NULL },
     { "groups", 'g', NULL, "make Program Manager a group for each of Retro Launcher's folders, on drive C: "
       "(RL1.GRP...), and take away those of folders no longer in the list", &g_groups, NULL },
-    { "no-jit", 0, NULL, "run a Win386 program's 32-bit code in the interpreter only, as the `jit` setting "
+    { "no-jit", 0, NULL, "run a program's protected-mode code in the interpreter only, as the `jit` setting "
       "off does: for a program the translator breaks, and to tell whether it is the translator", &g_no_jit, NULL },
-    { "jit-threshold", 0, "N", "translate a block of 32-bit code after N arrivals at it (default 50)",
+    { "jit-threshold", 0, "N", "translate a block of protected-mode code after N arrivals at it (default 50)",
       NULL, &g_jit_threshold },
     { "cycles", 0, "N", "a DOS program's speed, over its `dos_speed` setting: `auto` runs real mode at 3000 "
       "instructions an emulated millisecond and a protected-mode (DPMI) program as fast as the machine goes, "

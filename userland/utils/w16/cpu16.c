@@ -1732,7 +1732,7 @@ int cpu16_run(struct cpu16 *c, uint64_t max_steps) {
         // instruction would cost the interpreted code a lookup each.
         if (c->jit_probe) {
             c->jit_probe = 0;
-            if (c->jit && c->cs32) {
+            if (c->jit && !c->real) {
                 uint64_t before = c->steps;
                 if (jit16_run(c, until)) {
                     for (uint64_t k = before / CPU16_TICK_STEPS; c->tick && k < c->steps / CPU16_TICK_STEPS; k++)

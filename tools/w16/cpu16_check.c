@@ -14,6 +14,10 @@
 // with a 32-bit stack (the D and B bits, what a Win386 program's flat code
 // runs in): the generator's 66 and 67 then mean the opposite, so it emits
 // each where the case wants the 16-bit size.
+//
+// `jit` after either runs each case through the JIT as well, against the
+// interpreter (jit_differs(), jit16_differs()); `seq` after that makes each
+// case a sequence of instructions whose flags are all defined.
 #define _GNU_SOURCE
 #include <asm/ldt.h>
 #include <cpuid.h>
@@ -521,6 +525,41 @@ static unsigned gen_body(uint8_t *b, uint16_t *undef, struct regs *in, unsigned 
         }
         break;
     }
+    case 20:                                              // call a ret, then jump over it
+        b[n++] = 0xE8; b[n++] = 2; b[n++] = 0;
+        b[n++] = 0xEB; b[n++] = 1;
+        b[n++] = 0xC3;
+        break;
+    case 21: {                                            // segment loads, and an access after one
+        unsigned r = rand_reg_not_sp();
+        switch (rnd() % 5) {
+        case 0: b[n++] = 0x1E; b[n++] = 0x07; break;                              // push ds; pop es
+        case 1: b[n++] = 0x16; b[n++] = 0x07; b[n++] = 0x26; b[n++] = 0x8B; n = mem_modrm(b, n, r); break;   // push ss; pop es; mov r, es:[m]
+        case 2: b[n++] = 0x8C; b[n++] = 0xD8; b[n++] = 0x8E; b[n++] = 0xC0; break;   // mov ax, ds; mov es, ax
+        case 3: b[n++] = 0x8C; n = mem_modrm(b, n, rnd() % 4); break;              // mov [m], es/cs/ss/ds
+        default: b[n++] = 0x8C; b[n++] = (uint8_t)(0xC0 | (rnd() % 4) << 3 | r); break;   // mov r, sreg
+        }
+        break;
+    }
+    case 23: {                                            // a loop: mov cx, 1-20, then the loop
+        static const uint8_t loops[][7] = {
+            { 4, 0x01, 0xD8, 0xE2, 0xFC },                   // l: add ax, bx; loop l
+            { 3, 0x49, 0x75, 0xFD },                         // l: dec cx; jnz l
+            { 6, 0x03, 0x07, 0x43, 0x43, 0xE2, 0xFA },       // l: add ax, [bx]; inc bx; inc bx; loop l
+        };
+        const uint8_t *l = loops[rnd() % 3];
+        b[n++] = 0xB9; b[n++] = (uint8_t)(1 + rnd() % 20); b[n++] = 0;
+        for (unsigned i = 1; i <= l[0]; i++) b[n++] = l[i];
+        break;
+    }
+    case 22: {                                            // an ES operand
+        static const uint8_t ops[] = { 0x8B, 0x89, 0x03, 0x29, 0x88, 0x3A };
+        uint8_t op = ops[rnd() % sizeof ops];
+        b[n++] = 0x26;
+        b[n++] = op;
+        n = mem_modrm(b, n, op & 1 ? rand_reg_not_sp() : rnd() % 8);
+        break;
+    }
     case 14: {                                            // enter/leave
         b[n++] = 0xC8;
         b[n++] = (uint8_t)(rnd() % 64);
@@ -556,10 +595,17 @@ static unsigned gen_body(uint8_t *b, uint16_t *undef, struct regs *in, unsigned 
 static int g_seq;                    // `32 jit seq`: Win386's shapes -- 32-bit addresses, no GS
 
 static unsigned gen(uint8_t *b, uint16_t *undef, struct regs *in) {
-    unsigned kind = rnd() % 20, n = 0;
+    // 16-bit code through the JIT adds what 16-bit programs are made of: near calls and returns,
+    // segment loads, ES operands, loops back to their own start -- without prefixes, which would
+    // make the call a 32-bit one.
+    unsigned kind = rnd() % (g_jit && !g_use32 ? 24 : 20), n = 0;
     *undef = 0;
+    if (kind >= 20) {
+        g_o32 = g_a32 = 0;
+        return gen_body(b, undef, in, kind);
+    }
     g_o32 = kind != 8 && rnd() % 3 == 0;                  // BCD has no operand size
-    g_a32 = g_seq || rnd() % 4 == 0;
+    g_a32 = g_seq ? g_use32 : rnd() % 4 == 0;             // sequences: the addresses their programs use
     if (g_a32) {                                          // what a 32-bit address may be made of
         in->rh[R_BX] = in->rh[R_SI] = in->rh[R_DI] = in->rh[R_BP] = 0;
         if (kind == 9 || kind == 11) in->rh[R_CX] = (uint16_t)(rnd() % 2);   // ECX counts under 67
@@ -743,8 +789,13 @@ static int fuzz(unsigned cases, int jit) {
         g_desc[1] = (struct cpu16_desc){ .base = code, .limit = sizeof s_code - 1, .kind = D_CODE, .owner = 1 };
         uint32_t dlim = sizeof s_data - 1 - (rnd() % 64);
         uint8_t *dseg = jj ? data + sizeof s_data - (dlim + 1) : data;   // its limit AT the guard page
+        // Translated 16-bit code reaches only segments inside the arena: half the time the data
+        // segment and the stack are there too, ending at its guard page.
+        int in_arena = jj && (rnd() & 1);
+        if (in_arena) dseg = arena + sizeof s_arena - (dlim + 1);
         g_desc[2] = (struct cpu16_desc){ .base = dseg, .limit = dlim, .kind = D_DATA, .owner = 2 };
-        g_desc[3] = (struct cpu16_desc){ .base = stack, .limit = sizeof s_stack - 1, .kind = D_DATA, .owner = 3 };
+        g_desc[3] = (struct cpu16_desc){ .base = in_arena ? arena + sizeof s_arena - sizeof s_stack : stack,
+                                         .limit = sizeof s_stack - 1, .kind = D_DATA, .owner = 3 };
         g_desc[4] = (struct cpu16_desc){ .base = 0, .limit = 0xFFFF, .kind = D_THUNK, .owner = 0 };
         g_desc[5] = (struct cpu16_desc){ .base = code, .limit = sizeof s_code - 1, .kind = D_CODE, .owner = 1 };
         // Half the cases in 32-bit segments, and a FLAT selector: a linear base anywhere, a 4 GiB limit,
@@ -892,7 +943,7 @@ static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len,
                memcmp(cj->fault_r, ci.fault_r, sizeof ci.fault_r) || memcmp(g_arena_j, g_arena_i, JARENA) ||
                memcmp(g_jdata, g_jidata, sizeof g_jdata) || memcmp(g_jstack, g_jistack, CMP_STACK);
     } else {
-        diff = cj->fault || cj->ip != ci.ip || ((cj->flags ^ ci.flags) & fmask) ||
+        diff = cj->fault || cj->ip != ci.ip || ((cj->flags ^ ci.flags) & fmask) || cj->steps != ci.steps ||
                memcmp(g_arena_j, g_arena_i, JARENA) || memcmp(g_jdata, g_jidata, sizeof g_jdata) ||
                memcmp(g_jstack, g_jistack, CMP_STACK);
         for (int i = 0; i < 8; i++) diff |= cj->r[i].e != ci.r[i].e;
@@ -917,6 +968,128 @@ static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len,
     first_difference("arena", g_arena_i, g_arena_j, JARENA);
     first_difference("data", g_jidata, g_jdata, sizeof g_jdata);
     first_difference("stack", g_jistack, g_jstack, CMP_STACK);
+    return 1;
+}
+
+// The case again through the JIT in a 16-BIT code segment (`16 jit`): a Win16 or RTM program's
+// shape, so every segment is inside an arena (translated 16-bit code reaches memory only through
+// c->jseg, which takes only those): the stack a 16-bit one at J16_STACK, the data one of three --
+//   0  a base-pointer segment whose limit the operands reach;
+//   1  a 64 KiB segment by a LINEAR base (DPMI's, RTM's) with BX, SI, DI or BP moved near 64 KiB,
+//      so an address WRAPS inside it;
+//   2  as 0, with the code inside the data's reach, so a store may rewrite the running block.
+// Sometimes SP starts at the bottom of the stack (a push wraps to FFFEh) and ESP's high word is
+// set (SP alone moves); sometimes the case ENDS the code segment's 64 KiB, so IP wraps to 0 after
+// it. Interpreted and translated over the same bytes; compared as jit_differs().
+#define J16_ARENA 0x40000u
+#define J16_STACK 0x30000u
+static uint8_t g16_arena_i[J16_ARENA], g16_arena_j[J16_ARENA];
+static struct cpu16 g_j16;           // the 16-bit cases' JIT: its code-line map over g16_arena_j
+static unsigned g_j16_shape[3], g_j16_long;
+
+static void jit16_case_setup(struct cpu16 *c, struct cpu16_desc *desc, int shape, uint32_t dlim, uint32_t at,
+                             uint32_t code_at, unsigned len, uint8_t *arena, uint8_t *code, const struct regs *in,
+                             const uint8_t *fin, uint32_t org) {
+    desc[E_CODE] = (struct cpu16_desc){ .base = code_at ? arena + code_at : code, .limit = code_at ? len - 1 : 0xFFFF,
+                                        .kind = D_CODE, .owner = 1 };
+    if (shape == 1)
+        desc[E_DATA] = (struct cpu16_desc){ .lin = 0x80000000u + at, .limit = 0xFFFF, .kind = D_DATA,
+                                            .flags = CPU16_DF_LIN, .owner = 2 };
+    else desc[E_DATA] = (struct cpu16_desc){ .base = arena + at, .limit = dlim, .kind = D_DATA, .owner = 2 };
+    desc[E_STACK] = (struct cpu16_desc){ .base = arena + J16_STACK, .limit = 0xFFFF, .kind = D_DATA, .owner = 3 };
+    c->desc = desc;
+    c->lin = arena;
+    c->lin_size = J16_ARENA;
+    c->lin_origin = 0x80000000u;
+    for (int i = 0; i < 8; i++) c->r[i].e = (uint32_t)in->rh[i] << 16 | in->r[i];
+    c->flags = in->flags;
+    c->sreg[S_CS] = SEL(E_CODE);
+    c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = SEL(E_DATA);
+    c->sreg[S_SS] = SEL(E_STACK);
+    c->cs32 = 0;
+    c->ip = org;
+    cpu16_x87_load(c, fin);
+}
+
+// Still inside the case at `org`, IP wrapping at 64 KiB?
+static int in_case(uint32_t ip, uint32_t org, unsigned len) { return ((ip - org) & 0xFFFF) < len; }
+
+static int jit16_differs(const struct regs *in0, const uint8_t *test, unsigned len, uint16_t undef,
+                         const uint8_t *fin) {
+    int shape = (int)(jrnd() % 3);
+    g_j16_shape[shape]++;
+    struct regs in = *in0;
+    if (shape == 1) {                                    // an address past 64 KiB, wrapped
+        static const int near_top[] = { R_BX, R_SI, R_DI, R_BP };
+        in.r[near_top[jrnd() % 4]] = (uint16_t)(0xFF00 + jrnd() % 0x100);
+    }
+    if (jrnd() % 8 == 0) in.r[R_SP] = (uint16_t)(jrnd() % 6);
+    if (jrnd() % 4 == 0) in.rh[R_SP] = (uint16_t)jrnd();
+    uint32_t at = jrnd() % 0x10000;
+    uint32_t dlim = shape == 1 ? 0xFFFF : 0x6000 + jrnd() % 0x2000;
+    int code_in_arena = shape == 2 && (jrnd() & 1);
+    uint32_t code_at = code_in_arena ? at + (in.r[jrnd() % 8] & 0x3FF0) + (jrnd() % 0x40) : 0;
+    uint32_t org = !code_at && jrnd() % 4 == 0 ? 0x10000 - len : 0;    // the case ends at 64 KiB
+
+    static struct cpu16 ci;
+    static struct cpu16_desc di[CPU16_MAX_DESC], dj[CPU16_MAX_DESC];
+    struct cpu16 *cj = &g_j16;
+    struct jit16 *j = cj->jit;
+    uint8_t *lines = cj->jit_lines;
+    memset(&ci, 0, sizeof ci);
+    memset(cj, 0, sizeof *cj);
+    cj->jit = j;
+    cj->jit_lines = lines;
+    cj->lin = g16_arena_j;
+    cj->lin_size = J16_ARENA;
+    jit16_flush(cj);
+
+    memset(g16_arena_i, 0, J16_ARENA);
+    memcpy(g16_arena_i + at, g_data, 0x10000);
+    memcpy(g16_arena_i + J16_STACK, g_stack, 0x10000);
+    uint8_t *code_i = code_at ? g16_arena_i + code_at : g_jicode;
+    if (!code_at) memset(code_i, 0xF4, 0x10000);
+    else code_i[len] = 0xF4;
+    memcpy(code_i + org, test, len);
+    memcpy(g16_arena_j, g16_arena_i, J16_ARENA);
+    memcpy(g_jcode, g_jicode, sizeof g_jcode);
+
+    jit16_case_setup(&ci, di, shape, dlim, at, code_at, len, g16_arena_i, g_jicode, &in, fin, org);
+    jit16_case_setup(cj, dj, shape, dlim, at, code_at, len, g16_arena_j, g_jcode, &in, fin, org);
+    // Room for the loop cases' few hundred instructions; a translated loop runs whole.
+    for (int k = 0; k < 4096 && in_case(ci.ip, org, len) && !ci.fault; k++) cpu16_step(&ci);
+    // A store that rewrote a loop's count can make it run for ever: the interpreter stops at its
+    // cap where a translated loop would not, so such a case is not compared (and is counted).
+    if (in_case(ci.ip, org, len) && !ci.fault) { g_j16_long++; return 0; }
+    uint64_t before = cj->steps;
+    if (jit16_run(cj, 0)) { g_jit_ran++; g_jit_insns += (unsigned)(cj->steps - before); }
+    for (int k = 0; k < 4096 && in_case(cj->ip, org, len) && !cj->fault; k++) cpu16_step(cj);
+
+    uint16_t fmask = (uint16_t)((F_CF | F_PF | F_AF | F_ZF | F_SF | F_DF | F_OF) & ~undef);
+    int diff;
+    if (ci.fault) {
+        diff = cj->fault != ci.fault || cj->fault_cs != ci.fault_cs || cj->fault_ip != ci.fault_ip ||
+               memcmp(cj->fault_r, ci.fault_r, sizeof ci.fault_r) || memcmp(g16_arena_j, g16_arena_i, J16_ARENA);
+    } else {
+        // ...and the same count of instructions, which a DOS program's clock is made of.
+        diff = cj->fault || cj->ip != ci.ip || ((cj->flags ^ ci.flags) & fmask) || cj->steps != ci.steps ||
+               memcmp(g16_arena_j, g16_arena_i, J16_ARENA) || memcmp(cj->sreg, ci.sreg, sizeof ci.sreg);
+        for (int i = 0; i < 8; i++) diff |= cj->r[i].e != ci.r[i].e;
+    }
+    if (!diff) return 0;
+    char d[24 * 6 * 3 + 1];
+    dis(test, len, d);
+    printf("FAIL jit16 (shape %d%s%s) %s\n  in   ", shape, code_in_arena ? ", code in the arena" : "",
+           org ? ", ending the segment" : "", d);
+    for (int i = 0; i < 8; i++) printf("%04x%04x ", in.rh[i], in.r[i]);
+    printf("fl %04x\n  w16  ", in.flags);
+    for (int i = 0; i < 8; i++) printf("%08x ", ci.r[i].e);
+    printf("fl %04x ip %x fault %d at %x\n  jit  ", ci.flags & fmask, (unsigned)ci.ip, ci.fault, (unsigned)ci.fault_ip);
+    for (int i = 0; i < 8; i++) printf("%08x ", cj->r[i].e);
+    printf("fl %04x ip %x fault %d at %x\n", cj->flags & fmask, (unsigned)cj->ip, cj->fault, (unsigned)cj->fault_ip);
+    printf("  instructions: w16 %llu jit %llu\n", (unsigned long long)ci.steps, (unsigned long long)cj->steps);
+    if (ci.fault) printf("  at the fault: w16 (%s) jit (%s)\n", ci.fault_why, cj->fault_why);
+    first_difference("arena", g16_arena_i, g16_arena_j, J16_ARENA);
     return 1;
 }
 
@@ -1038,19 +1211,25 @@ int main(int argc, char **argv) {
     g_stack = low_map(0x10000);
     g_lowstack = low_map(0x10000);
     g_use32 = argc > 3 && !strcmp(argv[3], "32");
-    g_jit = g_use32 && argc > 4 && !strcmp(argv[4], "jit");
+    g_jit = argc > 4 && !strcmp(argv[4], "jit");
     // `seq`: each case is 2-6 instructions whose flags are all defined, so the lazy flags carried
     // from one to the next must come out exactly; the interpreter is the oracle (the single cases
     // prove it against the CPU), and nothing runs natively.
     g_seq = g_jit && argc > 5 && !strcmp(argv[5], "seq");
-    if (g_jit) {
+    if (g_jit && !g_use32) {
+        g_j16.lin = g16_arena_j;
+        g_j16.lin_size = J16_ARENA;
+        g_j16.lin_origin = 0x80000000u;
+        if (jit16_init(&g_j16, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
+        g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
+    } else if (g_jit) {
         g_jca.lin = g_arena_j;
         g_jca.lin_size = JARENA;
         g_jca.lin_origin = 0x80000000u;
         if (jit16_init(&g_jc, 1) < 0 || jit16_init(&g_jca, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
         g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
     }
-    unsigned tick_bad = g_jit ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() : 0;
+    unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() : 0;
     set_ldt(E_CODE, g_code, 1, g_use32);
     set_ldt(E_DATA, g_data, 0, 0);
     set_ldt(E_STACK, g_stack, 0, g_use32);
@@ -1128,10 +1307,11 @@ int main(int argc, char **argv) {
         c.sreg[S_SS] = SEL(E_STACK);
         c.ip = 0;
         cpu16_x87_load(&c, fin);
-        for (int s = 0; s < 64 && c.ip < len && !c.fault; s++) cpu16_step(&c);
+        for (int s = 0; s < 4096 && c.ip < len && !c.fault; s++) cpu16_step(&c);   // the loop cases' room
         // The JIT's run before the skip: a case the interpreter faults on is exactly where a wrong
         // limit check would show, and the fault must come out the same.
-        if (g_jit && jit_differs(&in, test, len, undef, fin)) bad++;
+        if (g_jit && (g_use32 ? jit_differs(&in, test, len, undef, fin) : jit16_differs(&in, test, len, undef, fin)))
+            bad++;
         if (c.fault) {           // divide errors and the like: not run natively
             skipped++;
             continue;
@@ -1188,7 +1368,13 @@ int main(int argc, char **argv) {
             bad++;
         }
     }
-    if (g_jit)
+    if (g_jit && !g_use32)
+        printf("jit: %u cases entered translated code, %u instructions ran there (shapes %u %u %u), "
+               "%llu left before an access, %llu blocks dropped by a store into them, %u not compared (still "
+               "looping after 4096 instructions)\n", g_jit_ran, g_jit_insns,
+               g_j16_shape[0], g_j16_shape[1], g_j16_shape[2], (unsigned long long)jit16_stats(&g_j16)->exit_slow,
+               (unsigned long long)jit16_stats(&g_j16)->invalidated, g_j16_long);
+    else if (g_jit)
         printf("jit: %u cases entered translated code, %u instructions ran there (shapes %u %u %u), "
                "%llu left before an access, %llu blocks dropped by a store into them\n", g_jit_ran, g_jit_insns,
                g_jit_shape[0], g_jit_shape[1], g_jit_shape[2],
