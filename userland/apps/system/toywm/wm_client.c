@@ -346,6 +346,21 @@ static void adopt_content_size(struct window *win, int w, int h) {
     win->h = window_has_chrome(win) ? h + WM_TITLEBAR_H + 2 : h;
 }
 
+// A window its CLIENT grew stays inside the work area if it was all inside it before -- Mutter's
+// constrain_fully_onscreen -- moved up and left just enough. Not the person's own resize drag, a
+// maximized, snapped or fullscreen window, nor one without chrome (a popup its parent placed); and
+// not one the person had put partly off the screen.
+static void keep_in_work_area(int idx, int ox, int oy, int ow, int oh) {
+    struct window *win = &windows[idx];
+    int wa_h = screen_h - taskbar_h;
+    if (!window_has_chrome(win) || win->state != WIN_NORMAL || win->fullscreen || win->snap ||
+        resizing == idx || resize_ask_idx == idx)
+        return;
+    if (ox < 0 || oy < 0 || ox + ow > screen_w || oy + oh > wa_h) return;
+    if (win->x + win->w > screen_w) win->x = screen_w - win->w > 0 ? screen_w - win->w : 0;
+    if (win->y + win->h > wa_h) win->y = wa_h - win->h > 0 ? wa_h - win->h : 0;
+}
+
 static const char *identity_path(int identity);   // below, with the identity table
 static int identity_for_pid(int pid);
 
@@ -827,8 +842,10 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
     // window of black for the length of the client's repaint. See
     // abi/win_proto.h's configure/ack.
     if (w > 0 && h > 0 && (w != win->client_w || h != win->client_h)) {
-        wm_damage_window_rect(win->x, win->y, win->w, win->h);   // the rect being left
+        int ox = win->x, oy = win->y, ow = win->w, oh = win->h;
+        wm_damage_window_rect(ox, oy, ow, oh);   // the rect being left
         adopt_content_size(win, w, h);
+        if (!first) keep_in_work_area(idx, ox, oy, ow, oh);
         wm_damage_window_rect(win->x, win->y, win->w, win->h);
         win->client_damage_all = 0;   // the whole window, just now
         wm_maximize_presented(idx);

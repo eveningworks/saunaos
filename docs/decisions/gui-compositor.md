@@ -4595,3 +4595,33 @@ worth building.
 **Left on the frame:** the screen OFF (50-70 ms in `input` on the ASUS).
 The screen is going dark when it happens, and its answer ("this hardware
 cannot") is what `screen_off_test` reads.
+
+## A window its client grows is kept inside the work area
+
+Chosen by the maintainer 2026-12-04, with DOS's VESA modes
+(`docs/design/dos-design.md`, "VESA as built"), the recommended option.
+A DOS window switching from text to 1024x768 grew from where the text
+window stood, and its bottom -- the status bar with Run again and Close --
+went under the taskbar, where nothing moved it back.
+
+**What real systems do.** A Wayland client cannot place itself; the
+compositor answers for where a window is. Mutter's `constraints.c` keeps
+a window that was fully on screen fully on screen when it resizes
+(`constrain_fully_onscreen`), and KWin keeps one inside the work area
+the same way. X11 let a client move itself, which is why a toolkit there
+could do it instead.
+
+**What was built.** When a present brings a new size its client chose
+(toywm's present path, `keep_in_work_area()` in `wm_client.c`), a window
+that was all inside the work area before is moved up and left just
+enough to stay inside it. Not the person's own drag-resize (its edges are
+where the pointer put them), a maximized, snapped or fullscreen window, a
+window without chrome (a popup its parent placed), nor one the person had
+already put partly off the screen -- that is where they wanted it. A
+window larger than the work area keeps its top-left corner on screen.
+Every app that resizes itself gets it: a DOS window, a Windows program's.
+
+**Rejected: each app fitting itself.** uapp has no call to move a
+window, deliberately (Wayland's shape), and an app does not know the
+work area; the DOS window does shrink its picture to fit the screen's
+size, which is a size, not a place.
