@@ -11,6 +11,7 @@
 #include "paging.h"
 #include "vmm.h"
 #include "mmap.h"
+#include "shm.h"
 #include "scheduler.h"
 #include "uaddr.h"
 #include "syscall_abi.h"  // SYS_PROT_*
@@ -909,6 +910,23 @@ KTEST("mm", "an unserved fault gives its own reason, never one left from an earl
     drop_mm(guard);
     drop_mm(shm);
     vmm_destroy_address_space(as);
+}
+
+KTEST("mm", "a shared mapping at an offset shows the object's page there, not its first") {
+    uint64_t as = vmm_create_address_space();
+    uint64_t base = UADDR_MMAP_BASE;
+    int idx = shm_create_anon(4);
+    struct sched_mm *mm = one_region_mm(base, SYS_PROT_READ | SYS_PROT_WRITE, MMAP_KIND_SHM);
+    KTEST_ASSERT(as && idx >= 0 && mm);
+    mm->regions[0].shm_idx = idx;
+    mm->regions[0].file_off = 2 * 4096;
+    const char *why = 0;
+    KTEST_ASSERT(mmap_fault_try(mm, as, base + 8, &why) != 0);
+    KTEST_ASSERT_EQ(vmm_user_phys(as, base) & ~0xFFFull, shm_frame(idx, 2));
+    mm->regions[0].shm_idx = -1;   // the region took no reference: the test's own is dropped below
+    drop_mm(mm);
+    vmm_destroy_address_space(as);
+    shm_put(idx);
 }
 
 static int count_in(const char *hay, uint32_t n, const char *needle) {

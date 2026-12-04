@@ -394,7 +394,7 @@ struct mmap_region {
     uint8_t  prot;     // SYS_PROT_* bits
     uint8_t  kind;     // MMAP_KIND_*
     char     path[256]; // absolute; FS_PATH_STORED_MAX, asserted in scheduler.c
-    uint64_t file_off; // file offset backing `base`
+    uint64_t file_off; // file (or shm object) offset backing `base`
     int32_t  shm_idx;  // MMAP_KIND_SHM: which object (kernel/mm/shm.c)
     int32_t  reserved;
 };

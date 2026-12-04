@@ -2683,7 +2683,10 @@ struct openpty_msg {
                                // mapper sees one set of frames, so a
                                // write in one process is visible in
                                // another -- the only way two ring-3
-                               // processes share memory here.
+                               // processes share memory here. `offset`
+                               // is a page of the object, as of a
+                               // file: one object can show at several
+                               // places at once (w16's bank window).
 #define SYS_MAP_PRIVATE   0x02
 #define SYS_MAP_FIXED     0x10 // `addr` is a demand, not a hint; it must
                                // be page-aligned and inside the arena,

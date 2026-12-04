@@ -327,9 +327,11 @@ int sys_mmap(struct syscall_ctx *c) {
         f = fd_get_held(c->pml4, m.fd, &held);
         if (!f || f->ops != &shm_fd_ops) { ret = -EBADF; goto out; }
         shm_idx = f->shm.idx;
-        // The object's size is fixed at creation, so a mapping longer
-        // than it would have pages nothing can fault in.
-        if (npages > shm_npages(shm_idx)) { ret = -EINVAL; goto out; }
+        // The object's size is fixed at creation, so a mapping running
+        // past its end -- from `offset`, a page into it as for a file --
+        // would have pages nothing can fault in.
+        uint64_t have = shm_npages(shm_idx), first = m.offset / 4096;
+        if (first >= have || npages > have - first) { ret = -EINVAL; goto out; }
         f = 0; // not a file mapping; nothing below should treat it as one
     } else if (!(m.flags & SYS_MAP_ANONYMOUS)) {
         f = fd_get_held(c->pml4, m.fd, &held);
@@ -395,8 +397,9 @@ int sys_mmap(struct syscall_ctx *c) {
         if (shm_map_add(c->pml4, shm_idx, base, npages) != 0) {
             ret = -ENOMEM; goto out;
         }
-        r->kind    = MMAP_KIND_SHM;
-        r->shm_idx = shm_idx;
+        r->kind     = MMAP_KIND_SHM;
+        r->shm_idx  = shm_idx;
+        r->file_off = m.offset;   // the object's page `base` shows
     } else if (f) {
         // The region REMEMBERS this path to fault pages in from later,
         // so a truncated one would read a different file. fs.h's
@@ -1093,7 +1096,7 @@ static int fault_locked(struct sched_mm *mm, uint64_t pml4_phys, uint64_t page,
         // BORROWED: the frames belong to the object, not to this address
         // space, so teardown must walk past them. Writable regardless of
         // PROT_WRITE would be wrong; the prot is honoured like any other.
-        uint64_t f = shm_frame(r->shm_idx, (page - r->base) / 4096);
+        uint64_t f = shm_frame(r->shm_idx, (r->file_off + (page - r->base)) / 4096);
         if (!f) { *why = "the shared object has no page there"; return 0; }
         return vmm_map_user_fresh(pml4_phys, page, f,
                                   (r->prot & SYS_PROT_WRITE) != 0, 0, 1) != 0;
