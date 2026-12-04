@@ -12,6 +12,11 @@
 // that answer is all this reads. A folder is checked a few programs a
 // tick, so a big one fills in rather than holding the window shut.
 //
+// DOS PROGRAMS TOO (DOS stage 5, docs/design/dos-design.md): the sidebar is split by system, Windows
+// 3.x and MS-DOS, each with its own All and the folders that hold its programs (one folder list; a
+// folder holding both shows under both); a DOS program's panel has its machine's settings -- speed,
+// sound card, memory, EMS -- and what its last run used (dos.c).
+//
 // `retrolauncher FILE` runs that program and exits without a window: what the
 // File Manager's Open does for an .exe (Handles= in its desktop entry).
 // `retrolauncher --calls FILE` is the window listing what it imports
@@ -110,6 +115,10 @@ struct prog {
     char **needs, **needs_what;
     int nneeds;
     int bad_copy;                    // Add file... copied one and w16 still cannot use it
+    char *extender;                  // a DOS program's DOS extender ("DOS/4GW"), `w16 --check` says
+    char **used;                     // its last run's `used ...` lines, "used " taken off (w16prefs.h)
+    int nused;
+    int exit_code, has_exit;         // ...and the code it ended with
 };
 
 static struct prog *g_prog;
@@ -122,14 +131,15 @@ static struct uapp *g_app;
 
 enum { CMD_RUN = 1, CMD_PROPS, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_OPTIONS, CMD_EXIT, CMD_CALLS,
        CMD_CHANGE, CMD_RENAME, CMD_UP, CMD_DOWN, CMD_VIEW_ICONS, CMD_VIEW_DETAILS,
-       CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP,
+       CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP, CMD_PROMPT,
        CMD_SORT0 /* + a column: nine of them */ };
 enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VERSION, ID_FRAME,
        ID_TRACE, ID_RUN, ID_CALLS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC, ID_CTX,
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
-       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
+       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_SOUND, ID_DOS_MEMORY, ID_DOS_EMS, ID_PROMPT,
+       ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 
 static struct uui_menubar g_menu;
 static struct uui_menubar g_ctx;             // a folder's right-click menu
@@ -166,6 +176,9 @@ static struct uui_statusbar g_sb;
 static struct uui_dropdown g_dd[NSET];
 static struct uui_dropdown g_ddc;            // its drive C:, a folder rather than a choice
 static struct uui_dropdown g_dcd, g_dcl;     // its own CD, and the letter it is at
+#define NDOS 4                               // a DOS program's machine: DOS_SETTINGS below
+static struct uui_dropdown g_dos[NDOS];
+static struct uui_button g_prompt;           // "Open DOS prompt here", a DOS program's footer
 // RUN IS A SPLIT BUTTON, as Windows' and KDE's are: Run, and beside it a down arrow whose menu holds
 // the other ways to run -- two uui_buttons side by side and a uui_menubar popup, no widget of its own.
 static struct uui_button g_run, g_run_more;
@@ -195,9 +208,11 @@ static const char *str(const char *s) { return s ? s : ""; }
 
 static void prog_free(struct prog *p) {
     free(p->path); free(p->name); free(p->title); free(p->module); free(p->last_text); free(p->foreign);
-    free(p->stop_call); free(p->trace);
+    free(p->stop_call); free(p->trace); free(p->extender);
     for (int i = 0; i < p->nzeroed; i++) free(p->zeroed[i]);
     free(p->zeroed);
+    for (int i = 0; i < p->nused; i++) free(p->used[i]);
+    free(p->used);
     for (int i = 0; i < p->nmissing; i++) {
         free(p->missing[i]); free(p->mkey[i]); free(p->mname[i]); free(p->mkind[i]);
     }
@@ -222,6 +237,9 @@ static void read_last(struct prog *p) {
     free(p->trace); p->trace = 0;
     for (int i = 0; i < p->nzeroed; i++) free(p->zeroed[i]);
     free(p->zeroed); p->zeroed = 0; p->nzeroed = 0;
+    for (int i = 0; i < p->nused; i++) free(p->used[i]);
+    free(p->used); p->used = 0; p->nused = 0;
+    p->has_exit = 0;
     FILE *f = fopen(path, "r");
     if (!f) return;
     char *line = 0;
@@ -248,6 +266,14 @@ static void read_last(struct prog *p) {
             char *c = g ? strdup(line + nz) : 0;
             if (g) p->zeroed = g;
             if (c) p->zeroed[p->nzeroed++] = c;
+        } else if (!strncmp(line, W16_LAST_EXIT, strlen(W16_LAST_EXIT))) {
+            p->exit_code = atoi(line + strlen(W16_LAST_EXIT));
+            p->has_exit = 1;
+        } else if (!strncmp(line, W16_LAST_USED, strlen(W16_LAST_USED))) {
+            char **g = realloc(p->used, sizeof *p->used * (size_t)(p->nused + 1));
+            char *c = g ? strdup(line + strlen(W16_LAST_USED)) : 0;
+            if (g) p->used = g;
+            if (c) p->used[p->nused++] = c;
         }
     }
     free(line);
@@ -305,6 +331,7 @@ static void add_need(struct prog *p, const char *line) {
 // `w16 --check PATH`'s lines into `p`.
 static void check(struct prog *p) {
     p->checked = 1;
+    p->dos = 0;                                  // its name said DOS; only w16's `dos` line says it runs
     char *out = retro_check(p->path);
     if (!out) return;
     int icon_row = -1;
@@ -327,6 +354,8 @@ static void check(struct prog *p) {
         } else if (!strncmp(line, "dos ", 4)) {
             set_str(&p->foreign, line + 4);
             p->dos = 1;
+        } else if (!strncmp(line, "extender ", 9)) {
+            set_str(&p->extender, line + 9);
         } else if (!strncmp(line, "description ", 12)) {
             set_str(&p->name, line + 12);
         } else if (!strncmp(line, "imports ", 8)) {
@@ -361,7 +390,7 @@ static void check(struct prog *p) {
         line = nl ? nl + 1 : 0;
     }
     free(out);
-    if (!p->name || !p->name[0]) set_str(&p->name, file_name(p->path));
+    if (!p->name || !p->name[0] || p->dos) set_str(&p->name, file_name(p->path));
     // A tile is narrow: "Microsoft Windows Notepad Application (c)1990"
     // says "Notepad Application" there, and the panel keeps the whole name.
     free(p->title);
@@ -369,11 +398,6 @@ static void check(struct prog *p) {
     read_last(p);
 }
 
-static int is_exe(const char *name) {
-    size_t n = strlen(name);
-    return n > 4 && name[n - 4] == '.' && (name[n - 3] | 0x20) == 'e' && (name[n - 2] | 0x20) == 'x' &&
-           (name[n - 1] | 0x20) == 'e';
-}
 
 // A DRIVE THAT IS A DISC IMAGE: a file, an ISO 9660 image. Its folder is where it is mounted, asked of
 // automountd the first time the list is built; until it answers, the drive has a row and no programs.
@@ -433,6 +457,8 @@ static int add_prog(const char *path, int folder) {
     set_str(&p->name, file_name(path));
     set_str(&p->title, file_name(path));
     p->folder = folder;
+    p->dos = retro_dos_by_name(path);            // an .exe is known once checked
+    p->exit_code = -1;
     g_nprog++;
     return 1;
 }
@@ -440,7 +466,7 @@ static int add_prog(const char *path, int folder) {
 // A drive's walk: each .exe below its folder, unless a folder of the list has it already.
 static int drive_entry(void *ctx, const char *path, const struct ulist_entry *e) {
     if (e->is_dir) return 1;
-    if (!is_exe(e->name)) return 1;
+    if (!retro_is_program(e->name)) return 1;
     for (int i = 0; i < g_nprog; i++)
         if (!strcmp(g_prog[i].path, path)) return 1;
     return add_prog(path, *(const int *)ctx) ? 1 : -1;
@@ -455,7 +481,7 @@ static void find_programs(void) {
         struct ulist_entry *ents;
         int n = ulistdir(dir, &ents), more = 1;
         for (int i = 0; i < n && more; i++) {
-            if (!is_exe(ents[i].name)) continue;
+            if (!retro_is_program(ents[i].name)) continue;
             size_t len = strlen(dir) + strlen(ents[i].name) + 2;
             char *path = malloc(len);
             if (path) snprintf(path, len, "%s/%s", dir, ents[i].name);
@@ -485,13 +511,30 @@ static void find_programs(void) {
     }
 }
 
-// --- the sidebar: All programs, then each folder ---------------------------------
+// --- the sidebar: each system, its All, then the folders and drives holding its programs ----------
+//
+// ONE FOLDER LIST, TWO SECTIONS: a folder (or CD-ROM drive) is listed under each system it has programs
+// of, and under Windows 3.x while it has none of either -- the maintainer's pick over a system tag kept
+// per folder. A row's id is the folder's index (-1 All, DRIVE_ID0 + n a drive) under Windows 3.x, and
+// the same plus DOS_ID0 under MS-DOS; the headings' are below -1 and never selected.
+#define DOS_ID0 (1 << 20)
+enum { SYS_NONE = -1, SYS_WIN, SYS_DOS };
+static int side_id(int sys, int base) { return sys == SYS_DOS ? base + DOS_ID0 : base; }
+static int id_sys(int id) { return id >= DOS_ID0 - 1 ? SYS_DOS : SYS_WIN; }
+static int id_base(int id) { return id >= DOS_ID0 - 1 ? id - DOS_ID0 : id; }
 
-static struct uui_sidebar_row *g_rows;       // "All programs", then a row per folder
+// Which section a program is listed in: DOS by its name or once w16 says so, Windows until checked,
+// neither when it is some other program (a Win32 one).
+static int prog_sys(const struct prog *p) { return p->dos ? SYS_DOS : !p->checked || p->ok ? SYS_WIN : SYS_NONE; }
+
+static struct uui_sidebar_row *g_rows;       // each system's heading, All, then its folders and drives
+static unsigned char *g_side_has;            // per folder, then per drive: bit 1 Windows, 2 DOS programs
+static int g_side_slots;
 
 // What a folder is called: its own name, else the folder's.
 static const char *folder_label(const struct w16_folder *f) {
     if (f->name[0]) return f->name;
+    if (!strcmp(f->path, "/usr/share/w16/dos")) return "DOS samples";
     return !strcmp(f->path, "/usr/share/w16") ? "Samples" : file_name(f->path);
 }
 
@@ -503,22 +546,84 @@ static const char *folder_name(int id) {
 
 // Rebuilt whenever g_folders or the drives change: the labels point into them. A CD-ROM drive's row
 // is under a Drives heading, after the folders.
-static void build_sidebar(void) {
-    struct uui_sidebar_row *g = realloc(g_rows, sizeof *g_rows * (size_t)(g_nfolders + 2 + W16_DRIVES));
-    if (!g) return;
-    g_rows = g;
-    int n = 0;
-    g_rows[n++] = (struct uui_sidebar_row){ "All programs", UUI_SIDEBAR_TOP, 0, -1 };
-    for (int f = 0; f < g_nfolders; f++)
-        g_rows[n++] = (struct uui_sidebar_row){ folder_label(&g_folders[f]), UUI_SIDEBAR_TOP, 0, f };
-    for (int i = 0; i < W16_DRIVES; i++) {
-        if (!g_drive_name[i][0]) continue;
-        if (!is_drive_id(g_rows[n - 1].id))
-            g_rows[n++] = (struct uui_sidebar_row){ "Drives", UUI_SIDEBAR_HEADING, 0, -2 };
-        g_rows[n++] = (struct uui_sidebar_row){ g_drive_name[i], UUI_SIDEBAR_ITEM, 0, DRIVE_ID0 + i };
+// What each folder and drive holds, into `has` (g_nfolders + W16_DRIVES slots).
+static void side_holdings(unsigned char *has) {
+    memset(has, 0, (size_t)(g_nfolders + W16_DRIVES));
+    for (int i = 0; i < g_nprog; i++) {
+        int f = g_prog[i].folder, slot = is_drive_id(f) ? g_nfolders + f - DRIVE_ID0 : f;
+        // An .EXE not yet checked counts for neither: a DOS folder would flash under Windows 3.x first.
+        int sys = g_prog[i].checked || g_prog[i].dos ? prog_sys(&g_prog[i]) : SYS_NONE;
+        if (slot >= 0 && slot < g_nfolders + W16_DRIVES && sys != SYS_NONE) has[slot] |= sys == SYS_DOS ? 2 : 1;
     }
+}
+
+static void build_sidebar(void) {
+    int slots = g_nfolders + W16_DRIVES;
+    // The holdings first: g_rows is the sidebar's, so it moves only when the rows are set from it at once.
+    unsigned char *h = realloc(g_side_has, (size_t)slots);
+    if (!h) return;
+    g_side_has = h;
+    struct uui_sidebar_row *g = realloc(g_rows, sizeof *g_rows * (size_t)(2 * (slots + 2)));
+    if (!g) { g_side_slots = 0; return; }        // follows again next time
+    g_rows = g;
+    g_side_slots = slots;
+    side_holdings(h);
+    int n = 0;
+    static const struct { const char *heading, *icon, *all; int id, bit; } SYS[] = {
+        { "Windows 3.x", "win16", "All Windows programs", -2, 1 },
+        { "MS-DOS", "dosprompt", "All DOS programs", -3, 2 },
+    };
+    for (int s = SYS_WIN; s <= SYS_DOS; s++) {
+        g_rows[n++] = (struct uui_sidebar_row){ SYS[s].heading, UUI_SIDEBAR_HEADING, SYS[s].icon, SYS[s].id };
+        g_rows[n++] = (struct uui_sidebar_row){ SYS[s].all, UUI_SIDEBAR_ITEM, 0, side_id(s, -1) };
+        for (int k = 0; k < slots; k++) {
+            int drive = k >= g_nfolders, has = h[k], d = k - g_nfolders;
+            if (drive && !g_drive_name[d][0]) continue;
+            if (!(has & SYS[s].bit) && (s == SYS_DOS || has)) continue;   // nothing of either: Windows 3.x's
+            const char *label = drive ? g_drive_name[d] : folder_label(&g_folders[k]);
+            g_rows[n++] = (struct uui_sidebar_row){ label, UUI_SIDEBAR_ITEM, 0, side_id(s, drive ? DRIVE_ID0 + d : k) };
+        }
+    }
+    int top = g_side.top;                        // a rebuild under the checks keeps where it was scrolled
     uui_sidebar_set_rows(&g_side, g_rows, n);
     if (g_side.selected < 0) uui_sidebar_select_id(&g_side, -1);
+    else g_side.top = top;                       // clamped when drawn
+    // The rows, for a test to read, when they changed: "Windows 3.x: All Windows programs, Samples; MS-DOS: ...".
+    static char *was;
+    size_t cap = 64;
+    for (int i = 0; i < n; i++) cap += strlen(g_rows[i].label) + 2;
+    char *now = malloc(cap);
+    if (!now) return;
+    now[0] = 0;
+    for (int i = 0; i < n; i++) {
+        int head = g_rows[i].kind == UUI_SIDEBAR_HEADING;
+        size_t k = strlen(now);
+        snprintf(now + k, cap - k, "%s%s%s", head ? (i ? "; " : "") : (g_rows[i - 1].kind == UUI_SIDEBAR_HEADING ? "" : ", "),
+                 g_rows[i].label, head ? ": " : "");
+    }
+    if (!was || strcmp(was, now)) ulogf("retrolauncher: sidebar: %s\n", now);
+    free(was);
+    was = now;
+}
+
+// The checks found what some program is: the sidebar again when a folder's sections changed.
+static void sidebar_follow(void) {
+    if (g_side_slots != g_nfolders + W16_DRIVES) { build_sidebar(); return; }
+    unsigned char *now = malloc((size_t)g_side_slots);
+    if (!now) return;
+    side_holdings(now);
+    if (memcmp(now, g_side_has, (size_t)g_side_slots)) build_sidebar();
+    free(now);
+}
+
+// The section shown (Windows 3.x or MS-DOS), from the sidebar's choice.
+static int cur_sys(void) { return id_sys(uui_sidebar_selected_id(&g_side)); }
+
+// Folder `base` chosen in the section shown, else in the other one when it is listed only there.
+static void select_folder(int base) {
+    int sys = cur_sys();
+    uui_sidebar_select_id(&g_side, side_id(sys, base));
+    if (uui_sidebar_selected_id(&g_side) != side_id(sys, base)) uui_sidebar_select_id(&g_side, side_id(!sys, base));
 }
 
 // --- the order, the search, and the list's two views --------------------------------
@@ -554,6 +659,9 @@ static char g_applied[UUI_TEXTBOX_MAX];      // the search the list was last bui
 // grey when some are missing.
 static uint32_t badge_of(const struct prog *p) {
     int missing = p->imports - p->has;
+    // A DOS program has no calls to count: how its last run went, grey until it has run.
+    if (p->dos && p->checked && !p->nneeds && p->last != 2)
+        return p->last ? utheme_action(UTHEME_ACT_CREATE) : uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
     return !p->checked ? UTHEME_OUTLINE
          : p->nneeds ? utheme_severity(UTHEME_SEV_WARNING)
          : p->last == 2 ? utheme_severity(UTHEME_SEV_ERROR)
@@ -568,6 +676,9 @@ static void status_text(const struct prog *p, char *st, size_t cap) {
     if (!p->checked) snprintf(st, cap, "Checking...");
     else if (p->nneeds) snprintf(st, cap, "%d file%s missing", p->nneeds, p->nneeds == 1 ? "" : "s");
     else if (p->last == 2) snprintf(st, cap, "Stopped last time");
+    else if (p->dos && !p->last) snprintf(st, cap, "Not run yet");
+    else if (p->dos && !p->has_exit && !p->nused) snprintf(st, cap, "Ran last time");   // a record from before
+    else if (p->dos) retro_dos_summary(p->used, p->nused, st, cap);   // "VGA \xb7 Sound Blaster"
     else if (missing) snprintf(st, cap, p->last == 1 ? "Ran last time" : "%d missing", missing);
     else if (p->partly) snprintf(st, cap, "Runs \xb7 %d partly", p->partly);
     else snprintf(st, cap, "Runs");
@@ -583,6 +694,7 @@ static void when_text(const struct prog *p, char *out, size_t cap) {
 
 // How the Status column orders: worst last, programs not yet checked first.
 static int status_rank(const struct prog *p) {
+    if (p->dos && p->checked) return p->last == 2 || p->nneeds ? 4 : p->last ? 1 : 3;
     return !p->checked ? -1 : p->last == 2 || p->nneeds ? 4 : p->imports > p->has ? 3 : p->partly ? 2 : 1;
 }
 
@@ -634,6 +746,9 @@ static struct prog *cur(void) {
 
 static void select_row(int i) { g_grid.selected = g_table.selected = i; }
 
+// Run can start it: a Windows 3.x program w16 read, or a DOS one, with no file it cannot start without.
+static int runnable(const struct prog *p) { return p && (p->ok || (p->dos && p->checked)) && !p->nneeds; }
+
 // Whichever view was just used moved the selection; the other follows.
 static void sync_sel(void) {
     if (g_details) g_grid.selected = g_table.selected;
@@ -652,11 +767,12 @@ static void apply_sort(void) { uui_table_set_sort(&g_table, g_sort, g_sort_desc 
 // stays on the program at `keep` (a path) when it is still listed; else on the first one
 // of a search, so Enter runs the top hit, and on the nearest row otherwise.
 static void build_view_keep(const char *keep) {
-    int want = uui_sidebar_selected_id(&g_side), old = cur_index();
+    int id = uui_sidebar_selected_id(&g_side), sys = id_sys(id), want = id_base(id), old = cur_index();
     const char *q = uui_textbox_text(&g_search);
+    g_search.placeholder = sys == SYS_DOS ? "Search DOS programs" : "Search Windows programs";
     g_nview = g_nfolder_progs = 0;
     for (int i = 0; i < g_nprog; i++)
-        if ((want < 0 || g_prog[i].folder == want) && (!g_prog[i].checked || g_prog[i].ok)) {
+        if ((want < 0 || g_prog[i].folder == want) && prog_sys(&g_prog[i]) == sys) {
             g_nfolder_progs++;
             if (matches(&g_prog[i], q)) g_view[g_nview++] = i;
         }
@@ -768,6 +884,7 @@ static void table_cell(void *ctx, int row, int col, char *out, int cap) {
 static const struct uimg *table_icon(void *ctx, int row, int px) {
     (void)ctx;
     struct prog *p = &g_prog[g_view[row]];
+    if (p->dos) return icon_get(retro_dos_icon(p->path), px);
     if (!p->iw) return icon_get("win16", px);
     if (p->small.h != px) {
         uimg_free(&p->small);
@@ -823,6 +940,32 @@ static const struct { const char *caption; const char *const *names; int n; int 
 };
 
 #define FX_ROW 2                             // SETTINGS' screen effect row
+#define DOS_SHARED 3                         // ...and a DOS program has SETTINGS' first three: scale, method, effect
+
+// A DOS PROGRAM'S MACHINE, the "MS-DOS" choices (the canvas's S1: speed named for a machine of the day),
+// each with the short name its Default says.
+static const char *const DOS_SPEED_NAMES[W16_DOS_SPEED_COUNT] = {
+    "Auto: as fast as it needs", "Like an 8088, 4.77 MHz", "Like a 286, 12 MHz", "Like a 386SX, 16 MHz",
+    "Like a 386DX, 33 MHz", "Like a 486DX2, 66 MHz", "Like a Pentium, 90 MHz", "As fast as it goes" };
+static const char *const DOS_SPEED_SHORT[W16_DOS_SPEED_COUNT] = { "Auto", "8088", "286", "386SX", "386DX",
+                                                                  "486DX2", "Pentium", "Fastest" };
+static const char *const DOS_SOUND_NAMES[W16_DOS_SOUND_COUNT] = { "Sound Blaster 16", "Sound Blaster Pro 2",
+                                                                  "Sound Blaster 2.0", "AdLib only", "PC speaker only" };
+static const char *const DOS_MEM_NAMES[W16_DOS_MEM_COUNT] = { "4 MB", "8 MB", "16 MB", "32 MB", "64 MB" };
+static const char *const DOS_EMS_NAMES[] = { "Off", "On, as EMM386" };
+static const struct { const char *caption; const char *const *names, *const *dflt; int n; int bit; size_t field; }
+    DOS_SETTINGS[NDOS] = {
+    { "Speed",           DOS_SPEED_NAMES, DOS_SPEED_SHORT, W16_DOS_SPEED_COUNT, W16K_DOS_SPEED,
+      offsetof(struct w16_prefs, dos_speed) },
+    { "Sound card",      DOS_SOUND_NAMES, DOS_SOUND_NAMES, W16_DOS_SOUND_COUNT, W16K_DOS_SOUND,
+      offsetof(struct w16_prefs, dos_sound) },
+    { "Memory",          DOS_MEM_NAMES,   DOS_MEM_NAMES,   W16_DOS_MEM_COUNT,   W16K_DOS_MEMORY,
+      offsetof(struct w16_prefs, dos_memory) },
+    { "Expanded memory", DOS_EMS_NAMES,   DOS_EMS_NAMES,   2,                   W16K_DOS_EMS,
+      offsetof(struct w16_prefs, dos_ems) },
+};
+static char g_dos_dflt[NDOS][48];
+static const char *g_dos_items[NDOS][W16_DOS_SPEED_COUNT + 1];   // the longest list, plus "Default"
 
 // The effect as EFFECT_NAMES says it: Off, a preset, or Custom.
 static int fx_index(const struct w16_prefs *p) {
@@ -867,7 +1010,7 @@ static void fill_drive_c(const struct prog *p, unsigned mask, const struct w16_p
     g_dc_items[g_dc_n] = "Choose a folder..."; g_dc_kind[g_dc_n++] = DC_CHOOSE;
     uui_dropdown_set_items(&g_ddc, g_dc_items, g_dc_n);
     uui_dropdown_set_selected(&g_ddc, sel);
-    g_ddc.disabled = !p || !p->ok;
+    g_ddc.disabled = !p || !(p->ok || p->dos);
 }
 
 // `w16 --check` once more for `p`, from nothing: after a DLL was supplied or its drive C: changed.
@@ -1023,7 +1166,17 @@ static void fill_panel(void) {
         for (int k = 0; k < n; k++) g_dd_items[i][k + 1] = SETTINGS[i].names[k];
         uui_dropdown_set_items(&g_dd[i], g_dd_items[i], n + 1);
         uui_dropdown_set_selected(&g_dd[i], own ? v + 1 : 0);
-        g_dd[i].disabled = !p || !p->ok;
+        g_dd[i].disabled = !p || !(p->ok || (p->dos && i < DOS_SHARED));
+    }
+    for (int i = 0; i < NDOS; i++) {
+        int v = *(const int *)((const char *)&g_def + DOS_SETTINGS[i].field);
+        snprintf(g_dos_dflt[i], sizeof g_dos_dflt[i], "Default (%s)", DOS_SETTINGS[i].dflt[v]);
+        g_dos_items[i][0] = g_dos_dflt[i];
+        for (int k = 0; k < DOS_SETTINGS[i].n; k++) g_dos_items[i][k + 1] = DOS_SETTINGS[i].names[k];
+        uui_dropdown_set_items(&g_dos[i], g_dos_items[i], DOS_SETTINGS[i].n + 1);
+        int own = (mask & (1u << DOS_SETTINGS[i].bit)) != 0;
+        uui_dropdown_set_selected(&g_dos[i], own ? *(const int *)((const char *)&eff + DOS_SETTINGS[i].field) + 1 : 0);
+        g_dos[i].disabled = !p || !p->dos;
     }
     fill_drive_c(p, mask, &eff);
     fill_cd(p, mask, &eff);
@@ -1047,6 +1200,12 @@ static void save_panel(void) {
         unsigned bit = 1u << SETTINGS[i].bit;
         if (sel <= 0) mask &= ~bit;
         else { mask |= bit; *(int *)((char *)&eff + SETTINGS[i].field) = sel - 1; }
+    }
+    for (int i = 0; i < NDOS && p->dos; i++) {
+        int sel = uui_dropdown_selected(&g_dos[i]);
+        unsigned bit = 1u << DOS_SETTINGS[i].bit;
+        if (sel <= 0) mask &= ~bit;
+        else { mask |= bit; *(int *)((char *)&eff + DOS_SETTINGS[i].field) = sel - 1; }
     }
     w16_prefs_save_program(p->path, &eff, mask);
 }
@@ -1130,6 +1289,16 @@ static void run_as(const char *path, int how) {
 
 static void run(const char *path) { run_as(path, RUN_PLAIN); }
 
+// The DOS Prompt in a DOS program's folder (`w16 --prompt FOLDER`), as Windows' "Open command window here".
+static void open_prompt(const struct prog *p) {
+    char dir[W16_PATH_MAX];
+    prog_dir(p, dir, sizeof dir);
+    ulogf("retrolauncher: prompt %s\n", dir);
+    char *args[] = { "w16", "--prompt", dir, 0 };
+    int pid = sys_spawn_argv(W16_BIN, args);
+    if (pid > 0 && g_app) uapp_track_child(g_app, pid);
+}
+
 // Its INI file in Notepad -- made first, empty, when there is none: a program whose installer cannot run
 // here reads its settings from it all the same.
 static void open_ini(void) {
@@ -1207,7 +1376,7 @@ static void set_owned(char **to, const char *s) {
 static int count_programs(const char *dir) {
     struct ulist_entry *ents;
     int n = ulistdir(dir, &ents), k = 0;
-    for (int i = 0; i < n; i++) k += is_exe(ents[i].name);
+    for (int i = 0; i < n; i++) k += retro_is_program(ents[i].name);
     free(n >= 0 ? ents : 0);
     return k;
 }
@@ -1226,7 +1395,7 @@ static void folders_changed(int select) {
     groups_follow();
     find_programs();
     build_sidebar();
-    uui_sidebar_select_id(&g_side, select);
+    select_folder(select);
     build_view();
     fill_panel();
 }
@@ -1234,7 +1403,7 @@ static void folders_changed(int select) {
 // Which folder a Folder command is for: the one right-clicked, else the
 // sidebar's choice (-1 for All programs).
 static int g_ctx_folder = -1;
-static int target_folder(void) { return g_ctx_folder >= 0 ? g_ctx_folder : uui_sidebar_selected_id(&g_side); }
+static int target_folder(void) { return g_ctx_folder >= 0 ? g_ctx_folder : id_base(uui_sidebar_selected_id(&g_side)); }
 
 // --- choosing a folder, for whichever asked ----------------------------------------
 
@@ -1595,7 +1764,7 @@ static const char *drive_details(void *ctx, int row) {
         int k = ulistdir(root, &ents), np = 0;
         card_add(&t, &n, &cap, "Programs\t");
         for (int i = 0; i < k; i++)
-            if (is_exe(ents[i].name)) card_add(&t, &n, &cap, "%s%s", np++ ? ", " : "", ents[i].name);
+            if (retro_is_program(ents[i].name)) card_add(&t, &n, &cap, "%s%s", np++ ? ", " : "", ents[i].name);
         if (!np) card_add(&t, &n, &cap, "none");
         card_add(&t, &n, &cap, "\n");
         free(k >= 0 ? ents : 0);
@@ -1710,8 +1879,9 @@ static void opt_copy_folders(const struct w16_folder *from, int n) {
 }
 
 static void opt_defaults(void) {
-    const struct w16_folder DEF[] = { { "/usr/share/w16", "" }, { (char *)w16_default_drive_c(), "" } };
-    opt_copy_folders(DEF, 2);
+    const struct w16_folder DEF[] = { { "/usr/share/w16", "" }, { "/usr/share/w16/dos", "" },
+                                      { (char *)w16_default_drive_c(), "" } };
+    opt_copy_folders(DEF, 3);
     opt_folders_changed(-1);
     opt_drives_changed(-1);
     retro_sounds_mode(g_edit.sounds);
@@ -1919,9 +2089,10 @@ static void open_options(void) {
 static void command(struct uapp *a, int cmd) {
     struct prog *p = cur();
     switch (cmd) {
-    case CMD_RUN:     if (p && p->ok && !p->nneeds) run(p->path); break;
+    case CMD_RUN:     if (runnable(p)) run(p->path); break;
     case CMD_RUN_TRACE: if (p && p->ok && !p->nneeds) run_as(p->path, RUN_TRACE); break;
     case CMD_RUN_SKIP:  if (p && p->ok && !p->nneeds) run_as(p->path, RUN_SKIP); break;
+    case CMD_PROMPT:  if (p && p->dos) open_prompt(p); break;
     case CMD_CALLS:   if (p && p->ok) show_calls(p->path); break;
     case CMD_PROPS:   g_panel = !g_panel; break;
     case CMD_VIEW_ICONS: case CMD_VIEW_DETAILS: set_details(cmd == CMD_VIEW_DETAILS); break;
@@ -1975,7 +2146,7 @@ static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int
     int ix = x + (w - 32) / 2, iy = y + lh / 2;
     if (p->iw) ugfx_blit_alpha(s, ix + (32 - p->iw) / 2, iy + (32 - p->ih) / 2, p->iw, p->ih, p->icon, p->iw);
     else {
-        const struct uimg *ico = icon_get("win16", 32);
+        const struct uimg *ico = icon_get(p->dos ? retro_dos_icon(p->path) : "win16", 32);
         if (ico) ugfx_blit_alpha(s, ix, iy, ico->w, ico->h, ico->px, ico->w);
     }
     uint32_t badge = badge_of(p);
@@ -1996,7 +2167,8 @@ static void line(struct ugfx_surface *s, int x, int *y, int w, const char *t, ui
     *y += ugfx_char_h() + 3;
 }
 
-static int g_dd_y[NSET], g_ddc_y, g_dcd_y, g_dcl_y;
+static int g_dd_y[NSET], g_ddc_y, g_dcd_y, g_dcl_y, g_dos_y[NDOS];
+#define ROW_OFF (-(1 << 20))                 // a settings row this program does not have: never in view
 static struct uui_stackbar g_bar;            // works, partly, missing
 
 // Each "Partly there" row's Why? link and each "Missing:" line's What?,
@@ -2044,11 +2216,14 @@ static char g_need_text[320];
 static int add_w(void) { return ugfx_text_width("Add file...") + ugfx_char_w() * 3; }
 
 static int draw_need(struct ugfx_surface *s, const struct prog *p, int x, int y, int w) {
-    int pad = ugfx_char_w(), lh = ugfx_char_h(), rh = row_h();
+    int pad = ugfx_char_w(), lh = ugfx_char_h(), rh = p->dos ? -pad / 2 : row_h();   // a DOS program's has no button
     const char *what = p->needs_what[0];
     int a = !strncmp(what, "a ", 2) || !strncmp(what, "an ", 3);
-    int n = snprintf(g_need_text, sizeof g_need_text, "Needs %s, %s%s. %s", p->needs[0], a ? "" : "the ", what,
-                     p->bad_copy ? "The file chosen is not one w16 can load." : "SaunaOS does not include it.");
+    // Add file... copies a DLL to C:\WINDOWS\SYSTEM; QBasic is looked for elsewhere, so it is said where.
+    const char *fix = p->bad_copy ? "The file chosen is not one w16 can load."
+                    : p->dos ? "SaunaOS does not include it: put it in the program's folder, or in C:\\DOS."
+                    : "SaunaOS does not include it.";
+    int n = snprintf(g_need_text, sizeof g_need_text, "Needs %s, %s%s. %s", p->needs[0], a ? "" : "the ", what, fix);
     if (p->nneeds > 1 && n > 0 && n < (int)sizeof g_need_text)
         snprintf(g_need_text + n, sizeof g_need_text - (size_t)n, " %d more after it.", p->nneeds - 1);
     uint32_t hue = utheme_severity(UTHEME_SEV_WARNING), tint = ugfx_blend(UTHEME_WHITE, hue, 34);
@@ -2067,6 +2242,37 @@ static int draw_need(struct ugfx_surface *s, const struct prog *p, int x, int y,
     }
     g_add_y = ty + pad / 2;
     return y + h;
+}
+
+// A DOS program's part: what it is, the file it cannot start without, what its last run used and why it
+// stopped. Its settings follow, drawn as every program's are.
+static void draw_dos(struct ugfx_surface *s, const struct prog *p, int x, int *py, int w) {
+    int lh = ugfx_char_h(), y = *py;
+    uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
+    char t[200];
+    const char *kind = p->foreign && p->foreign[0] ? p->foreign : "a DOS program";
+    snprintf(t, sizeof t, "%c%s%s%s", kind[0] >= 'a' && kind[0] <= 'z' ? kind[0] - 32 : kind[0], kind + 1,
+             p->extender ? " -- 32-bit, " : "", p->extender ? p->extender : "");
+    line(s, x, &y, w, t, dim);
+    if (p->nneeds) {
+        y += lh / 2;
+        y = draw_need(s, p, x, y, w);
+    }
+    // Only a record w16 wrote since it keeps one for DOS: an older one has neither line.
+    if (p->last && (p->has_exit || p->nused)) {
+        char video[200], more[200];
+        retro_dos_used(p->used, p->nused, video, sizeof video, more, sizeof more);
+        y += lh / 2;
+        bold_line(s, x, &y, w, "What it used at its last run", utheme_action(UTHEME_ACT_EDIT));
+        line(s, x, &y, w, video, UTHEME_TEXT);
+        if (more[0]) line(s, x, &y, w, more, UTHEME_TEXT);
+    }
+    if (p->last == 2 && p->last_text && p->last_text[0]) {
+        y += lh / 3;
+        bold_line(s, x, &y, w, "Why it stopped", utheme_severity(UTHEME_SEV_ERROR));
+        line(s, x, &y, w, p->last_text, dim);
+    }
+    *py = y;
 }
 
 // The scrolling part: what the program is, its calls, its last run, its settings.
@@ -2154,19 +2360,33 @@ static void draw_details(struct ugfx_surface *s, const struct prog *p, int x, in
         int bw = ini_w();
         line(s, x, &y, w - bw - pad, g_ini_dos, UTHEME_TEXT);
         line(s, x, &y, w - bw - pad, g_ini_found ? g_ini_head : "None yet", dim);
+    } else if (p->dos) {
+        draw_dos(s, p, x, &y, w);
     } else if (p->checked) {
         line(s, x, &y, w, p->foreign ? p->foreign : "Not a Windows 3.x program w16 can read.", dim);
     }
     y += lh / 2;
     bold_line(s, x, &y, w, "This program's settings", utheme_action(UTHEME_ACT_EDIT));
-    for (int i = 0; i <= NSET + 2; i++) {
-        if (i < NSET) g_dd_y[i] = y;
-        else if (i == NSET) g_ddc_y = y;
-        else if (i == NSET + 1) g_dcd_y = y;
-        else g_dcl_y = y;
-        const char *cap = i < NSET ? SETTINGS[i].caption : i == NSET ? "Drive C:" : i == NSET + 1 ? "Its CD" : "As drive";
-        ugfx_draw_string_clipped(s, x, y + (row_h() - lh) / 2, w / 2, cap,
-                                 i == NSET + 2 && g_dcl.disabled ? dim : UTHEME_TEXT, UTHEME_PANEL_BG);
+    // The rows this program has, in order; the others' boxes stay out of view.
+    struct { const char *cap; int *at; int dim; } rows[NSET + 3 + NDOS];
+    int nr = 0;
+    for (int i = 0; i < NSET; i++) g_dd_y[i] = ROW_OFF;
+    for (int i = 0; i < NDOS; i++) g_dos_y[i] = ROW_OFF;
+    g_ddc_y = g_dcd_y = g_dcl_y = ROW_OFF;
+    if (p->dos) {
+        for (int i = 0; i < NDOS; i++) rows[nr++] = (__typeof__(rows[0])){ DOS_SETTINGS[i].caption, &g_dos_y[i], 0 };
+        for (int i = 0; i < DOS_SHARED; i++) rows[nr++] = (__typeof__(rows[0])){ SETTINGS[i].caption, &g_dd_y[i], 0 };
+        rows[nr++] = (__typeof__(rows[0])){ "Drive C:", &g_ddc_y, 0 };
+    } else {
+        for (int i = 0; i < NSET; i++) rows[nr++] = (__typeof__(rows[0])){ SETTINGS[i].caption, &g_dd_y[i], 0 };
+        rows[nr++] = (__typeof__(rows[0])){ "Drive C:", &g_ddc_y, 0 };
+        rows[nr++] = (__typeof__(rows[0])){ "Its CD", &g_dcd_y, 0 };
+        rows[nr++] = (__typeof__(rows[0])){ "As drive", &g_dcl_y, g_dcl.disabled };
+    }
+    for (int i = 0; i < nr; i++) {
+        *rows[i].at = y;
+        ugfx_draw_string_clipped(s, x, y + (row_h() - lh) / 2, w / 2, rows[i].cap, rows[i].dim ? dim : UTHEME_TEXT,
+                                 UTHEME_PANEL_BG);
         y += row_h() + pad / 2;
     }
     g_pcontent_h = y - y0 + pad * 2;
@@ -2212,6 +2432,9 @@ static void footer_text(const struct prog *p, int room, struct footer *f) {
         snprintf(f->link, sizeof f->link, "which?");
         f->kind = LINK_WHICH;
         return;
+    } else if (p->dos && p->has_exit && p->exit_code) {
+        snprintf(f->l1, sizeof f->l1, "Ran %s, exit code %d", when, p->exit_code);
+        if (!fits(f->l1, room)) snprintf(f->l1, sizeof f->l1, "Exit code %d", p->exit_code);
     } else {
         snprintf(f->l1, sizeof f->l1, "Ran %s", when);
     }
@@ -2230,6 +2453,7 @@ static const char *calls_label(const struct prog *p) {
     return p && p->imports > p->has ? "Missing calls..." : "Calls it imports...";
 }
 static int calls_w(const struct prog *p) { return ugfx_text_width(calls_label(p)) + ugfx_char_w() * 4; }
+static int prompt_w(void) { return ugfx_text_width("Open DOS prompt here") + ugfx_char_w() * 4; }
 static int ini_w(void) {
     int a = ugfx_text_width("Open in Notepad"), b = ugfx_text_width("Make one...");
     return (a > b ? a : b) + ugfx_char_w() * 2;
@@ -2266,8 +2490,9 @@ static void draw_panel(struct ugfx_surface *s) {
     int fy = g_py + g_ph - footer_h();
     ugfx_fill_rect(s, g_px + 1, fy, g_pw - 1, 1, UTHEME_SEPARATOR);
     g_flink_w = 0;
-    if (p->ok) {
-        int tx = g_px + pad * 4 + run_w() + 1 + run_more_w() + calls_w(p), room = g_px + g_pw - pad - tx;
+    if (p->ok || p->dos) {
+        int tx = p->dos ? g_px + pad * 4 + run_w() + prompt_w() : g_px + pad * 4 + run_w() + 1 + run_more_w() + calls_w(p);
+        int room = g_px + g_pw - pad - tx;
         footer_text(p, room, &g_foot);
         int lh = ugfx_char_h(), two = g_foot.l2[0] || g_foot.link[0];
         int ty = fy + (footer_h() - lh * (two ? 2 : 1)) / 2;
@@ -2400,6 +2625,7 @@ static struct uui_menu_item program_items[] = {
     UUI_MENU("Run with trace", CMD_RUN_TRACE, 0),
     UUI_MENU("Run, skipping missing calls", CMD_RUN_SKIP, 0),
     UUI_MENU("Calls it imports...", CMD_CALLS, 0),
+    UUI_MENU("Open DOS prompt here", CMD_PROMPT, 0),
     UUI_MENU("Refresh", CMD_REFRESH, "F5"),
     UUI_MENU_SEP,
     UUI_MENU("Exit", CMD_EXIT, "Alt+F4"),
@@ -2471,7 +2697,9 @@ static struct uui_toolbar_item tb_items[] = {
 
 static unsigned item_flags(int code) {
     const struct prog *p = cur();
-    if ((code == CMD_RUN || code == CMD_CALLS || code == CMD_RUN_TRACE || code == CMD_RUN_SKIP) && !(p && p->ok))
+    if (code == CMD_RUN) return runnable(p) ? 0 : UUI_MI_DISABLED;
+    if (code == CMD_PROMPT) return p && p->dos ? 0 : UUI_MI_DISABLED;
+    if ((code == CMD_CALLS || code == CMD_RUN_TRACE || code == CMD_RUN_SKIP) && !(p && p->ok))
         return UUI_MI_DISABLED;
     // A DLL it cannot start without: run it and w16 would only ask for the file the panel offers.
     if ((code == CMD_RUN || code == CMD_RUN_TRACE || code == CMD_RUN_SKIP) && p->nneeds) return UUI_MI_DISABLED;
@@ -2512,6 +2740,11 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_dropdown_ops,  .widget = &g_ddc,   .id = ID_DRIVEC,  .name = "drive-c" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dcd,   .id = ID_CD,      .name = "its-cd" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dcl,   .id = ID_CD_LETTER, .name = "cd-letter" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[0], .id = ID_DOS_SPEED, .name = "dos-speed" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[1], .id = ID_DOS_SOUND, .name = "dos-sound" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[2], .id = ID_DOS_MEMORY, .name = "dos-memory" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_EMS, .name = "dos-ems" },
+    { .ops = &uui_button_ops,    .widget = &g_prompt, .id = ID_PROMPT, .name = "prompt" },
     { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
     { .ops = &uui_button_ops,    .widget = &g_run_more, .id = ID_RUN_MORE, .name = "run-more" },
     { .ops = &uui_button_ops,    .widget = &g_calls, .id = ID_CALLS,   .name = "calls" },
@@ -2555,8 +2788,9 @@ static void layout(int cw, int ch) {
     g_py = top;
     g_ph = body_h;
     int lt = top, lh = body_h;
-    g_widgets[W_WINBAR].hidden = !g_no_windows;
-    if (g_no_windows) {                      // the list starts under the bar
+    int winbar = g_no_windows && cur_sys() != SYS_DOS;   // DOS programs need no Windows
+    g_widgets[W_WINBAR].hidden = !winbar;
+    if (winbar) {                            // the list starts under the bar
         int nbw, nb;
         uui_infobar_ops.natural_size(&g_winbar, &nbw, &nb);
         uui_infobar_ops.set_geometry(&g_winbar, sidew + 1, top, g_px - sidew - 1, nb);
@@ -2571,13 +2805,17 @@ static void layout(int cw, int ch) {
     // it is in the panel's scrolled view; Run and the calls button are the
     // footer's.
     const struct prog *p = cur();
-    int show = g_panel && p, ok = show && p->ok, rh = row_h();
+    int show = g_panel && p, ok = show && p->ok, dos = show && p->dos, rh = row_h();
     g_widgets[W_PSCROLL].hidden = !show;
     for (int i = 0; i <= NSET + 2; i++) {
         int y = i < NSET ? g_dd_y[i] : i == NSET ? g_ddc_y : i == NSET + 1 ? g_dcd_y : g_dcl_y;
         g_widgets[W_PANEL + i].hidden = !show || y < view_y() || y + rh > view_y() + view_h();
     }
-    item_of(&g_run)->hidden = item_of(&g_run_more)->hidden = item_of(&g_calls)->hidden = !ok;
+    for (int i = 0; i < NDOS; i++)
+        item_of(&g_dos[i])->hidden = !dos || g_dos_y[i] < view_y() || g_dos_y[i] + rh > view_y() + view_h();
+    item_of(&g_run_more)->hidden = item_of(&g_calls)->hidden = !ok;
+    item_of(&g_run)->hidden = !ok && !dos;
+    item_of(&g_prompt)->hidden = !dos;
     // The INI file's button beside its two lines, while both are in view.
     int iy = g_ini_y + ugfx_char_h() + 3 - rh / 2;
     item_of(&g_ini)->hidden = !ok || g_ini_y < 0 || iy < view_y() || iy + rh > view_y() + view_h();
@@ -2589,11 +2827,13 @@ static void layout(int cw, int ch) {
     uui_dropdown_set_geometry(&g_ddc, dx, g_ddc_y, dw, rh);
     uui_dropdown_set_geometry(&g_dcd, dx, g_dcd_y, dw, rh);
     uui_dropdown_set_geometry(&g_dcl, dx, g_dcl_y, dw, rh);
+    for (int i = 0; i < NDOS; i++) uui_dropdown_set_geometry(&g_dos[i], dx, g_dos_y[i], dw, rh);
     int bw = run_w(), mw = run_more_w();
     int by = g_py + g_ph - footer_h() + (footer_h() - rh) / 2;
     uui_button_set_geometry(&g_run, g_px + pad * 2, by, bw, rh);
     uui_button_set_geometry(&g_run_more, g_px + pad * 2 + bw + 1, by, mw, rh);
-    g_run.disabled = g_run_more.disabled = !ok || needs;   // it cannot start without the file
+    g_run.disabled = g_run_more.disabled = !runnable(p);   // it cannot start without the file
+    uui_button_set_geometry(&g_prompt, g_px + pad * 3 + bw, by, prompt_w(), rh);
     // The missing calls, or the whole list when none are.
     g_calls.label = calls_label(p);
     uui_button_set_geometry(&g_calls, g_px + pad * 3 + bw + 1 + mw, by, calls_w(p), rh);
@@ -2603,6 +2843,19 @@ static void layout(int cw, int ch) {
 
 static void status(void) {
     int runs = 0, need = 0, ok = 0;
+    if (cur_sys() == SYS_DOS) {                  // how many ran, and how many have yet to
+        for (int i = 0; i < g_nprog; i++) {
+            if (!g_prog[i].dos) continue;
+            ok++;
+            runs += g_prog[i].last == 1;
+            need += !g_prog[i].last;
+        }
+        if (g_applied[0]) snprintf(g_st_count, sizeof g_st_count, "%d of %d match", g_nview, g_nfolder_progs);
+        else snprintf(g_st_count, sizeof g_st_count, "%d DOS program%s", ok, ok == 1 ? "" : "s");
+        snprintf(g_st_runs, sizeof g_st_runs, "%d ran", runs);
+        snprintf(g_st_need, sizeof g_st_need, "%d not run yet", need);
+        return;
+    }
     for (int i = 0; i < g_nprog; i++) {
         if (!g_prog[i].ok) continue;
         ok++;
@@ -2640,6 +2893,14 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
             uapp_logf_layout("retrolauncher: layout zeroed %d %d %d %d %d\n", i - lp->npart - lp->nmissing, g_what_x,
                              g_why_y[i], g_what_w, ugfx_char_h());
     }
+    uapp_logf_layout("retrolauncher: layout side-row-h %d\n", uui_sidebar_row_h(&g_side));
+    // A DOS program's: what its last run used, as the panel says it, and the footer.
+    if (g_panel && lp && lp->dos) {
+        char video[200], more[200];
+        retro_dos_used(lp->used, lp->nused, video, sizeof video, more, sizeof more);
+        uapp_logf_layout("retrolauncher: layout dos %s %s|%s|%s\n", file_name(lp->path),
+                         lp->last && (lp->has_exit || lp->nused) ? video : "-", more, g_foot.l1);
+    }
     // What the footer says and where its link is; the INI file it found -- for a test to read and click.
     if (g_panel && lp && lp->ok) {
         uapp_logf_layout("retrolauncher: layout footer-text %s|%s%s\n", g_foot.l1, g_foot.l2, g_foot.link);
@@ -2660,8 +2921,8 @@ static void on_widget(struct uapp *a, int id, int reason) {
     (void)reason;
     int code;
     // A settings row's dropdown: the widget table knows which ids they are.
-    for (int i = 0; i < NSET; i++)
-        if (id == item_of(&g_dd[i])->id) {
+    for (int i = 0; i < NSET + NDOS; i++)
+        if (id == item_of(i < NSET ? &g_dd[i] : &g_dos[i - NSET])->id) {
             save_panel();
             fill_panel();
             uapp_redraw(a);
@@ -2712,6 +2973,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
 static void on_action(struct uapp *a, int code) {
     if (code == ID_RUN) command(a, CMD_RUN);
     if (code == ID_CALLS) command(a, CMD_CALLS);
+    if (code == ID_PROMPT) command(a, CMD_PROMPT);
     if (code == ID_INI && cur()) open_ini();
     if (code == ID_ADDFILE) pick_dll(cur());
     // The arrow's menu, opened on its release (as a context menu is) ABOVE Run: the footer is the
@@ -2770,8 +3032,10 @@ static int on_tick(struct uapp *a) {
         build_view();
         did = 1;
     }
-    for (int k = 0; k < 3 && g_next_check < g_nprog; k++, did++) check(&g_prog[g_next_check++]);
+    for (int k = 0; k < 3 && g_next_check < g_nprog; k++, did++)
+        if (!g_prog[g_next_check++].checked) check(&g_prog[g_next_check - 1]);   // a --show checks its own first
     if (did) {
+        sidebar_follow();
         build_view();
         fill_panel();
         uapp_redraw(a);
@@ -2816,8 +3080,10 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
         return;
     }
     int row = uui_sidebar_hit(&g_side, x, y);
-    if (row < 1 || row > g_nfolders) return;     // row 0 is All programs
-    g_ctx_folder = g_rows[row].id;
+    if (row < 0 || row >= g_side.count || g_rows[row].kind == UUI_SIDEBAR_HEADING) return;
+    int f = id_base(g_rows[row].id);
+    if (f < 0 || f >= g_nfolders) return;        // All, or a CD-ROM drive: no folder of the list
+    g_ctx_folder = f;
     uui_menubar_open_at(&g_ctx, folder_items + FOLDER_CTX_FIRST,
                         (int)(sizeof folder_items / sizeof folder_items[0]) - FOLDER_CTX_FIRST, x, y);
     uapp_redraw(a);
@@ -2885,7 +3151,15 @@ static void consume_show(void) {
         if (k < 0) k = remember_folder(line);
         if (k >= 0) {
             if (g_nfolders != had) folders_changed(k);
-            else { uui_sidebar_select_id(&g_side, k); build_view(); }
+            int sys = SYS_WIN;                   // shown in its own system's section
+            for (int i = 0; i < g_nprog; i++)
+                if (!strcmp(g_prog[i].path, line)) {
+                    if (!g_prog[i].checked) check(&g_prog[i]);
+                    sys = prog_sys(&g_prog[i]) == SYS_DOS ? SYS_DOS : SYS_WIN;
+                }
+            build_sidebar();
+            uui_sidebar_select_id(&g_side, side_id(sys, k));
+            build_view();
             for (int i = 0; i < g_nview; i++)
                 if (!strcmp(g_prog[g_view[i]].path, line)) select_row(i);
             fill_panel();
@@ -3068,6 +3342,8 @@ int main(int argc, char **argv) {
     uui_dropdown_init(&g_ddc, 0, 0, 0, 0, g_dc_items, 1);
     uui_dropdown_init(&g_dcd, 0, 0, 0, 0, g_cd_items, 1);
     uui_dropdown_init(&g_dcl, 0, 0, 0, 0, g_cdl_items, 1);
+    for (int i = 0; i < NDOS; i++) uui_dropdown_init(&g_dos[i], 0, 0, 0, 0, g_dos_items[i], 1);
+    uui_button_init(&g_prompt, 0, 0, 0, 0, "Open DOS prompt here", UUI_COLOR_UNSET, UUI_COLOR_UNSET, ID_PROMPT);
     static const char *const DRV_LABELS[] = { "Add drive...", "Change...", "Remove" };
     static const int DRV_CODES[] = { ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE };
     static const char *const DRV_NAMES[] = { "drive-add", "drive-change", "drive-remove" };

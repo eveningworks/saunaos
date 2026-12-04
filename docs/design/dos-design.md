@@ -925,6 +925,37 @@ words are `userland/common/w16prefs.h`'s, shared with the launcher.
   Blaster and Gravis Ultrasound; the SB Pro's output filter; a MOUNT of a
   disc image or a CD-ROM drive letter (stage 5's roadmap item).
 
+## Stage 5 as built (2026-12-04): Retro Launcher's DOS programs
+
+The launcher's half (`userland/apps/apps/retrolauncher/`, `dos.c` for the
+words), D2 as picked, with these choices made on the way:
+
+- **One folder list, two sections.** The sidebar's Windows 3.x and
+  MS-DOS sections each have an All row and the folders and CD-ROM drives
+  that hold their programs; a folder holding both is under both, one
+  holding neither under Windows 3.x. Picked over a `system=` tag per
+  folder, which asks once more per folder and hides half of a mixed one.
+  A `.COM`, `.BAT` or `.BAS` is DOS by its name, an `.EXE` once
+  `w16 --check` has said `dos`, so the sidebar follows the checks as they
+  land. The DOS samples (`/usr/share/w16/dos`) are a default folder.
+- **The panel**: what it is (its extender from `--check`'s `extender`
+  line), what its last run used (the record's `used` lines in words:
+  each graphics mode, the mouse, the sound, each memory's peak), why it
+  stopped, then Speed, Sound card, Memory, Expanded memory, and the three
+  display rows and Drive C: a Windows program has; Run and Open DOS prompt
+  here in the footer. Speed is named for a machine (S1); a cycles count
+  is `w16 --cycles`' alone.
+- **Options > MS-DOS** sets the defaults, as segments: a `.ui` choice is
+  always segmented, so the mockup's dropdowns became short labels, as
+  Scale's eight are.
+- **Icons by kind** (L1): the DOS Prompt's window for a program,
+  QBasic's blue screen for a `.BAS`, a sheet with a prompt for a `.BAT`
+  (`tools/gen/icon_art.py`'s `dosbasic` and `dosbatch`).
+
+Tests: `tools/hostchecks/retro_dos_hostcheck.py` (the words, in every
+preflight) and `tools/tests/gui/retro_dos_test.py` (the sections, the
+list, the icon, a setting, Run and the prompt end to end).
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

@@ -3,6 +3,8 @@
 #ifndef RETROLAUNCHER_H
 #define RETROLAUNCHER_H
 
+#include <stddef.h>
+
 #define W16_BIN "/bin/w16"
 
 // Everything `w16 --check PATH` printed, NUL-terminated, however long:
@@ -43,6 +45,17 @@ enum { RETRO_CALL_WORKS, RETRO_CALL_PARTLY, RETRO_CALL_MISSING };
 struct uapp;
 void retro_why_open(struct uapp *a, const char *module, unsigned ordinal, const char *name, const char *kind,
                     int status);
+
+// DOS programs (dos.c). A .COM, .BAT or .BAS is DOS by its name alone; an .EXE only once `w16 --check`
+// has said so. Its tile's icon by kind: dosprompt, dosbasic or dosbatch.
+int retro_dos_by_name(const char *path);
+int retro_is_program(const char *name);      // .exe, .com, .bat or .bas
+const char *retro_dos_icon(const char *path);
+// Its last run's `used ...` lines (the word "used " taken off) in words: `video` the modes it set and
+// the mouse ("VGA 320x200, 256 colours \xb7 the mouse"), `more` its sound and memory -- and the tile's
+// short form, "VGA \xb7 Sound Blaster".
+void retro_dos_used(char *const *lines, int n, char *video, size_t vcap, char *more, size_t mcap);
+void retro_dos_summary(char *const *lines, int n, char *out, size_t cap);
 
 // The window listing what `path` imports: `retrolauncher --calls PATH`.
 int retro_calls_main(const char *path);

@@ -578,7 +578,7 @@ the BIOS serviced in the host behind stubs a program can hook, and the
 text screen drawn in the IBM VGA's own font. The keyboard (INT 9, INT
 16h, the console's line input, Ctrl+C), the timer and interrupt
 controller a program can reprogram, files on w16's drives, and a speed
-like DOSBox's (`docs/design/dos-design.md`, stages 0 to 4, and the mouse): MS-DOS
+like DOSBox's (`docs/design/dos-design.md`, stages 0 to 5, and the mouse): MS-DOS
 6.22's own FIND, FC, SORT, CHOICE, ATTRIB, MEM, TREE, DEBUG and EXPAND run,
 FCB calls and all. **Graphics**: a
 VGA with CGA's, EGA's and VGA's modes -- 320x200 in 4 or 256 colours,
@@ -592,8 +592,9 @@ asks for CuteMouse's WheelAPI. **Sound**: a Sound Blaster 16 at
 220h (`BLASTER=A220 I7 D1 H5 P330 T6`) playing 8- and 16-bit samples and
 Creative's ADPCM through DMA, its OPL3 FM synthesizer (also AdLib's at
 388h), General MIDI from its MPU-401 at 330h through the system's
-SoundFont, the PC speaker and the BIOS's beep, through the sound daemon. **32-bit
-programs**: w16 is a DPMI 0.9 host and has an XMS driver, so DOS/4GW's
+SoundFont, the PC speaker and the BIOS's beep, through the sound daemon -- or, per program, a
+Sound Blaster Pro 2, a Sound Blaster 2.0, an AdLib or the speaker alone. **32-bit
+programs**: w16 is a DPMI 0.9 host and has XMS and LIM EMS 4.0 drivers (4 to 64 MB), so DOS/4GW's
 protected-mode games run -- DOOM 1.9's DOS executable plays -- at the
 machine's full speed with their code translated to x86-64 (`w16 --cycles`
 sets the speed). A program runs
@@ -604,8 +605,12 @@ opens a `C:\>` prompt with COMMAND.COM's built-in commands -- DIR's
 `/P /S /O /A`, DOSKEY's history and line editing always on, DOS's F1-F5
 template keys -- and a DOS program types with the session's keyboard
 layout in code page 437 (`KEYB` changes it), Alt with keypad digits
-too. Opening a DOS `.EXE`, `.COM` or `.BAT` in the File Manager runs it.
-The samples are in `/usr/share/w16/dos`.
+too; `MOUNT X folder` gives the window's session a drive. A `.BAS` runs
+through QBasic from drive C:. Opening a DOS `.EXE`, `.COM` or `.BAT` in
+the File Manager runs it. **Retro Launcher** lists DOS programs in an
+MS-DOS section of their own, each with its own speed (named for a machine
+of the day), sound card, memory and EMS, what its last run used, and Open
+DOS prompt here. The samples are in `/usr/share/w16/dos`.
 
 **Windows 3.1 programs run in a window of their own** (`/bin/w16`, the
 shape of otvdm and Wine): an emulated 16-bit CPU in an ordinary ring-3

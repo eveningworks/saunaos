@@ -818,6 +818,39 @@ def dosprompt():
     return finish(shadow(im))
 
 
+
+def dosbasic():
+    # The DOS window with QBasic's screen in it -- its grey menu line over a blue editor of white lines:
+    # a .BAS program in Retro Launcher, run through QBasic.
+    im = canvas()
+    frame = m_rr(6, 10, 58, 54, 3)
+    fill(im, frame, ((206, 206, 206), (172, 172, 172)))
+    edge(im, frame, (70, 70, 80))
+    cap = canvas()
+    fill(cap, m_rr(9, 13, 55, 23, 1.5), ((40, 60, 168), (0, 0, 128)))
+    im = Image.alpha_composite(im, cap)
+    body = canvas()
+    fill(body, m_rr(9, 25, 55, 51, 1.5), ((24, 40, 196), (0, 0, 160)))
+    fill(body, m_rr(9, 25, 55, 29, 0), ((200, 200, 204), (176, 176, 180)))
+    im = Image.alpha_composite(im, body)
+    lines(D4(im), 13, [(33, 40), (38, 47), (43, 36)], w=2.2, ink=(236, 236, 244, 255))
+    return finish(shadow(im))
+
+
+def dosbatch():
+    # A sheet of commands with the DOS screen's prompt over its corner: a .BAT file.
+    im, _ = page()
+    lines(D4(im), 20, [(16, 36), (23, 44), (30, 40)], ink=(120, 138, 170, 255))
+    scr = canvas()
+    fill(scr, m_rr(26, 34, 58, 58, 3), ((24, 24, 28), (8, 8, 10)))
+    edge(scr, m_rr(26, 34, 58, 58, 3), (70, 70, 80))
+    d = D4(scr)
+    ink = (200, 200, 204, 255)
+    d.line([(32, 40), (38, 46), (32, 52)], fill=ink, width=2.2)     # >
+    d.rectangle((42, 50, 51, 52), fill=ink)                         # the cursor
+    im = Image.alpha_composite(im, shadow(scr, dy=1, blur=1.2, alpha=80))
+    return finish(shadow(im))
+
 def installer():
     # A drive with an arrow going into it: Install SaunaOS.
     im = canvas()
@@ -1170,7 +1203,7 @@ ART = {
     "notepad": notepad, "files": files, "terminal": terminal, "calculator": calculator,
     "imgview": imgview, "player": player, "video": video, "settings": settings, "taskmgr": taskmgr,
     "mines": mines, "screenshot": screenshot, "about": about, "help": help_app, "browser": browser,
-    "logview": logview, "crashreports": crashreports, "shapes": shapes, "fontdemo": fontdemo, "charmap": charmap, "hexview": hexview, "disks": disks, "win16": win16, "dosprompt": dosprompt, "themeedit": themeedit, "paint": paint,
+    "logview": logview, "crashreports": crashreports, "shapes": shapes, "fontdemo": fontdemo, "charmap": charmap, "hexview": hexview, "disks": disks, "win16": win16, "dosprompt": dosprompt, "dosbasic": dosbasic, "dosbatch": dosbatch, "themeedit": themeedit, "paint": paint,
     "uidemo": uidemo, "doom": doom, "devmgr": devmgr, "confedit": confedit, "procmon": procmon, "bootmgr": bootmgr, "installer": installer,
     "sysupdate": sysupdate, "software": software, "diskmark": diskmark, "properties": properties,
     "folder": plain_folder, "file": plain_file, "drive": drive, "drive-ram": drive_ram,

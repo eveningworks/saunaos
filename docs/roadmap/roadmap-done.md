@@ -856,6 +856,9 @@ them by title.
 - [x] The DOS mouse lacks 0Ah's hardware text cursor (drawn the software way), 13h's double speed and the wheel (CuteMouse's WheelAPI)
 - [x] A planar VGA mode's memory is trapped only for the interpreter: the JIT must trap A000 before stage 4 runs DOS/4GW code
 - [x] DOS stage 4: protected-mode games -- DPMI 0.9 complete, XMS, the JIT on DOS/4GW code; DOOM's DOS executable
+- [x] A DOS program's speed is chosen only by `w16 --cycles`: no setting of a program's own till stage 5's panel
+- [x] DOS stage 5: DOS programs in Retro Launcher -- D2, the sidebar split by system, each program's own settings
+- [x] DOS has no drive C: of its own: a DOS C: setting with stage 5's panel, and DOSBox's MOUNT at the prompt
 
 
 ## Hardware

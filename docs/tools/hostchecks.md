@@ -367,6 +367,14 @@ the rest in the sweep. Each stays a standalone script with its own
   makes the folders above the file and not the file. Its positive
   control -- a lookup that skips the person's folder -- fails the order
   checks. In every preflight.
+- **`retro_dos_hostcheck.py`** -- Retro Launcher's words for a DOS
+  program's last run (`apps/apps/retrolauncher/dos.c`), against sentences
+  written out in the check: the panel's video line names each graphics
+  mode in order and says Text only when none was set, the second line the
+  sound and each memory's peak, the tile's short form the best card and the
+  main sound; a .COM, .BAT and .BAS are DOS by name with their own icons, a
+  bare `.bas` is no program. Its positive control -- the tile naming the
+  worst card -- fails. In every preflight.
 - **`ucolour_hostcheck.py`** -- `lib/ucolour`'s HSV and HSL conversions
   against Python's `colorsys`, over a 17-step RGB grid and random
   colours: to_hsv within 0.2 degrees and 0.002, keeping the caller's hue

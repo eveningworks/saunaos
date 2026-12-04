@@ -106,4 +106,34 @@ options #options title="Retro Launcher Options" size=118x30 {
         // Whether drive C: has WINHELP.EXE: the program says.
         label #help-note fill-w dim wrap rows=3
     }
+    // A DOS program's machine (DOS stage 5): segments, short, as Scale's are -- the details panel names
+    // each speed as the machine it is like.
+    page "MS-DOS" note="How fast a DOS program runs, the sound card and memory it finds. Each program can choose its own in its settings." {
+        choice #dos_speed caption="Speed" key=dos_speed {
+            item "Auto" value=auto
+            item "8088" value=8088
+            item "286" value=286
+            item "386SX" value=386sx
+            item "386DX" value=386dx
+            item "486" value=486
+            item "Pentium" value=pentium
+            item "Fastest" value=max
+        }
+        choice #dos_sound caption="Sound card" key=dos_sound {
+            item "SB16" value=sb16
+            item "SB Pro 2" value=sbpro2
+            item "SB 2.0" value=sb2
+            item "AdLib" value=adlib
+            item "Speaker" value=speaker
+        }
+        choice #dos_memory caption="Memory" key=dos_memory {
+            item "4 MB" value=4
+            item "8 MB" value=8
+            item "16 MB" value=16
+            item "32 MB" value=32
+            item "64 MB" value=64
+        }
+        check #dos_ems "Expanded memory (EMS), as EMM386 gave it" key=dos_ems
+        label #dos-note fill-w dim wrap rows=2 "Auto runs at a 386SX's pace and as fast as it goes once a program switches to 32 bits. Older games may want an older card, or 16 MB or less."
+    }
 }

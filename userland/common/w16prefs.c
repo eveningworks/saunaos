@@ -286,8 +286,9 @@ int w16_folders_load(struct w16_folder **out) {
             add_folder(&f, &n, v, name);
         }
     } else {
-        // Never saved: the samples and drive C.
+        // Never saved: the samples, Windows' and DOS', and drive C.
         add_folder(&f, &n, "/usr/share/w16", "");
+        add_folder(&f, &n, "/usr/share/w16/dos", "");
         add_folder(&f, &n, w16_default_drive_c(), "");
     }
     free(v);

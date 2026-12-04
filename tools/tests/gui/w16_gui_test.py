@@ -53,7 +53,7 @@ file is involved.
    I-beam over the text, an arrow over the scroll bar, and dragging the
    thumb onto the text keeps the arrow until the button is let go.
 10. **Drives and folders**: drive D: mapped to /home/user/w16d gets hello.exe's
-   D:\\HELLO.TXT; nine folders in /home/user/.config/win16.conf make ten sidebar rows (the
+   D:\\HELLO.TXT; nine folders in /home/user/.config/win16.conf make thirteen sidebar rows in two sections (the
    list had room for eight); a folder's right-click Move down is saved.
 11. **From the File Manager** (`retrolauncher FILE`, `--details`, the desktop
    entry's actions): hello.exe runs at once, fault.exe (a call missing)
@@ -107,7 +107,7 @@ file is involved.
    panel to them; the run card's "Run, skipping them" runs it so this once; the split Run button's arrow
    opens its three ways to run above it, Run with trace records the trace and the stop, and the footer's
    Open the trace opens Log Viewer; its INI file is "None yet" until Make one... makes it (and opens
-   Notepad), then its first lines; a CD-ROM drive is a sidebar row under Drives listing the program in its
+   Notepad), then its first lines; a CD-ROM drive is a sidebar row under Windows 3.x listing the program in its
    subfolder, and w16's trace names its label_d; Options has When a call is missing, and Drives saves a
    drive's Type and Label. No footer control sticks out of the panel or overlaps another.
 20. **The screen effect** (`screen_effect`, w16.c + ucrt): gdi.exe at 2x with scanlines in its own
@@ -878,17 +878,18 @@ def drives_and_folders(dbg, res):
         return
     lines = layout_lines(dbg, "retrolauncher", lambda a: layout_int(a, "folders.rows") is not None)
     rows = layout_int(lines, "folders.rows")
-    res.check("all nine folders are listed: ten sidebar rows with All programs", rows == 10, f"rows {rows}")
+    # Windows 3.x's heading and All row, the nine folders (none holds a DOS program), MS-DOS's heading and All row.
+    res.check("all nine folders are listed: thirteen sidebar rows with the two sections", rows == 13, f"rows {rows}")
     row_h = layout_int(lines, "folders.row_h") or 0
     side = dbg.widgets("Retro Launcher").get("folders")
     if not side or not row_h:
         res.check("the sidebar reports where it is", False, f"{side} row_h {row_h}")
     else:
-        # Right-click Samples (row 1), then Move down (the menu's fifth row:
-        # Change, Rename, a line, Move up, Move down).
+        # Right-click Samples (row 2, under the Windows 3.x heading and All), then Move down (the menu's
+        # fifth row: Change, Rename, a line, Move up, Move down).
         sc = side["screen"]
         dbg.logs("retrolauncher:", clear=True)
-        dbg.rclick(sc["x"] + 20, sc["y"] + row_h + row_h // 2)
+        dbg.rclick(sc["x"] + 40, sc["y"] + row_h * 2 + row_h // 2)
         lines = layout_lines(dbg, "retrolauncher", lambda a: any("ctxmenu.item 0 4 " in ln for ln in a))
         item = None
         for ln in lines:
@@ -2845,10 +2846,17 @@ def retro_round(dbg, qmp, res):
               ran_on and " ended" in last and "zero USER.200 OpenComm" in last, f"ran on {ran_on}, the file {last!r}")
 
     # 2. The details panel: the Missing calls row, the footer's count and its "which?".
-    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: footer(a) and layout_rect(a, "missing"))
+    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: footer(a) and layout_rect(a, "panel"))
     foot = footer(lines or [])
-    res.check("the details panel has the program's Missing calls row",
-              lines is not None and layout_rect(lines, "missing") is not None, "no `missing` dropdown")
+    # Its settings are the panel's last rows, below the fold under its calls: scrolled to, as a person would.
+    got, pnl, win = None, layout_rect(lines or [], "panel"), dbg.window("Retro Launcher")
+    if pnl and win:
+        dbg.warp_cursor(qmp, win["content"]["x"] + pnl[0] + pnl[2] // 2, win["content"]["y"] + pnl[1] + pnl[3] // 3)
+        dbg.logs("retrolauncher:", clear=True)
+        dbg.wheel(-15)
+        got = layout_lines(dbg, "retrolauncher", lambda a: layout_rect(a, "missing"), timeout=6.0)
+    res.check("the details panel has the program's Missing calls row, scrolled to",
+              got is not None and layout_rect(got, "missing") is not None, "no `missing` dropdown")
     res.check("the footer says how many missing calls the last run answered 0, and offers which",
               foot is not None and "1 missing call" in foot[0] and foot[1] == "answered 0 -- which?", f"footer {foot}")
     if lines:
@@ -2973,7 +2981,7 @@ def retro_round(dbg, qmp, res):
               f"{ini!r}")
     dbg.close_window("Retro Launcher")
 
-    # 6. A CD-ROM drive: its own row under Drives in the sidebar, the program in its subfolder listed there.
+    # 6. A CD-ROM drive: its own row under Windows 3.x in the sidebar, the program in its subfolder listed there.
     sh(dbg, f"mkdir {CD_ROOT}")
     sh(dbg, f"mkdir {CD_ROOT}/APP")
     sh(dbg, f"cp /usr/share/w16/hello.exe {CD_ROOT}/APP/HELLO.EXE")
@@ -2982,10 +2990,10 @@ def retro_round(dbg, qmp, res):
     sh(dbg, f"append {WIN16_CONF} label_d=DKTEST")
     lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: layout_int(a, "folders.rows") is not None)
     rows, row_h = layout_int(lines or [], "folders.rows"), layout_int(lines or [], "folders.row_h") or 0
-    # All programs, Samples, Win16, the Drives heading, D:.
-    res.check("a CD-ROM drive gets its own row under a Drives heading", rows == 5, f"rows {rows}")
+    # Windows 3.x, All Windows programs, Samples, Win16, D: (row 4), then MS-DOS, All DOS programs, DOS samples.
+    res.check("a CD-ROM drive gets its own row under Windows 3.x", rows == 8, f"rows {rows}")
     side = dbg.widgets("Retro Launcher").get("folders")
-    if side and row_h and rows == 5:
+    if side and row_h and rows == 8:
         dbg.logs("retrolauncher:", clear=True)
         dbg.click(side["screen"]["x"] + 40, side["screen"]["y"] + row_h * 4 + row_h // 2)
         got = poll(lambda: [ln for ln in dbg.logs("retrolauncher: folder:", clear=False)], 6) or []

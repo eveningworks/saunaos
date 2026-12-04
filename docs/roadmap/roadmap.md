@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 217 | 334 |
+| [The GUI](#the-gui) | 215 | 337 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **646** | **1053** |
+| **Total** | **644** | **1056** |
 <!-- END at-a-glance -->
 
 
@@ -748,17 +748,15 @@ The desktop is in ring 3 already. These are what it still lacks.
 *61 done -- [roadmap-done.md](roadmap-done.md#running-16-bit-windows-programs-w16)*
 
 ### Running DOS programs (the DOS layer)
-**Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), and stage 3's sound and stage 4's DPMI host (2026-12-04): our own layer on w16's CPU, inside `w16`.
+**Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host and stage 5's launcher (2026-12-04): our own layer on w16's CPU, inside `w16`.
 
-- [ ] A DOS program's speed is chosen only by `w16 --cycles`: no setting of a program's own till stage 5's panel
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] A DOS extender that switches the CPU itself rather than asking DPMI -- DOS/32A, raw XMS or VCPI -- stops at its LGDT
 - [ ] DPMI serves one program at a time, no 1.0 functions, and maps no physical memory past the first megabyte (a VESA linear frame buffer)
-- [ ] DOS stage 5: DOS programs in Retro Launcher -- D2, the sidebar split by system, each program's own settings
-- [ ] DOS has no drive C: of its own: a DOS C: setting with stage 5's panel, and DOSBox's MOUNT at the prompt
+- [ ] DOS's EMS lacks LIM 4.0's 55h and 56h (alter the page map and jump or call)
 - [ ] DOS stage 6: the JIT for 16-bit real-mode code
 
-*23 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*26 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.
