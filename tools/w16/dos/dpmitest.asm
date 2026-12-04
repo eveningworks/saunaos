@@ -54,12 +54,12 @@ start:
         and ax, 0CFFFh
         push ax
         popf
-        step s_free                     ; the user vectors are free: 0000:0000, as DOS leaves them
+        step s_free                     ; the user vectors are free: 0000:0000, as DOS leaves them (67h is EMS's)
         push ds
         xor ax, ax
         mov ds, ax
         mov ax, [60h * 4]
-        or ax, [67h * 4 + 2]
+        or ax, [66h * 4 + 2]
         pop ds
         jnz rm_bad
 

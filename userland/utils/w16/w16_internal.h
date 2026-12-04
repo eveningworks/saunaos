@@ -1226,9 +1226,13 @@ extern const struct w16_api g_commdlg_api[];
 extern const unsigned g_commdlg_api_n;
 // dosapp16.c: a DOS program (mz.h's mz_is_dos()) or .BAT file run under our COMMAND.COM in a window of
 // its own -- its exit code, or 1 -- or (W16_DOS_PROMPT) a DOS prompt in `path`'s folder, the window
-// closing at EXIT.
+// closing at EXIT. `path` is what was opened (its folder current, the title its name), `prog` the
+// program run, its image `img` -- QBasic's for a .BAS file, else `path` itself.
 enum { W16_DOS_PROGRAM, W16_DOS_BATCH, W16_DOS_PROMPT };
-int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char *tail, int kind);
+int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t size, const char *tail, int kind);
+// w16.c: the program's last-run record (w16prefs.h): `what` ("ended", "stopped WHY"), the call it
+// lacked (or NULL), and more lines (NULL none) -- a DOS run's `exit` and `used`.
+void w16_record_last(const char *what, const char *missing, const char *more);
 struct w16_lheap *w16_seg_heap(struct w16 *w, uint16_t sel, int create);   // a global block's heap, or 0
 void w16_bios_refresh(struct w16 *w);               // 0040:006C, the BIOS tick count, made current
 // OpenFile's work: the handle, HFILE_ERROR (the OFSTRUCT saying why), or -1 with the fault set.
@@ -1548,6 +1552,26 @@ void w16_scaler_show_q(struct w16_scaler *sc, struct ugfx_surface *dst, int dx, 
 void w16_scaler_show_to(struct w16_scaler *sc, struct ugfx_surface *dst, int dx, int dy, const uint32_t *cur,
                         int w, int h, int W, int H);
 void w16_scaler_free(struct w16_scaler *sc);
+// fx16.c: the screen effect (ui/ucrt.h) over a window's picture -- a Windows program's client area,
+// a DOS program's screen -- run after the picture is drawn at its scale, over (x, y, w, h) in window
+// pixels, a scanline per one of the picture's `src_lines`. A redraw that changed nothing under the
+// glass copies the last result. `on` and the rect say where it last ran, for the pointer's mapping.
+#include "ui/ucrt.h"
+struct w16_fx {
+    struct ucrt crt;
+    int on, x, y, w, h;
+    uint32_t *in, *out;               // the rect as drawn and as effected, kept
+    size_t cap;
+    int kept;
+    struct ucrt_look look;
+};
+void w16_fx_draw(struct w16_fx *fx, struct ugfx_surface *s, int x, int y, int w, int h, int src_lines, int effect,
+                 const struct ucrt_look *look);
+// A window point the picture asked for (a warp) to where it shows on the curved glass, and a window
+// point on the glass back to the picture's; unchanged off the glass, or with no curve.
+void w16_fx_to_glass(const struct w16_fx *fx, int *x, int *y);
+void w16_fx_from_glass(const struct w16_fx *fx, int *x, int *y);
+void w16_fx_free(struct w16_fx *fx);
 // Where a fullscreen main window's picture starts on the screen (w16.c); 0, 0 when it is not fullscreen.
 void w16_full_origin(int *ox, int *oy);
 int w16_dlgwin_any_open(struct w16 *w);         // a dialog has a toywm window of its own; under `lock`

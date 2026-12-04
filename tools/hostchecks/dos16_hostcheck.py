@@ -76,6 +76,13 @@ What it asserts:
     reads taking the bus's microsecond) must end 0 having played nothing; and
     tools/w16/dos/pwmtest.asm, RealSound's way -- counter 2's pulse width in
     mode 0 set from a 16 kHz interrupt -- must come out as its 504 Hz square
+  - THE MACHINE A PROGRAM'S SETTINGS MAKE (stage 5; dosmach16.c, ems16.c, sb16.c's card types):
+    tools/w16/dos/cardtest.asm on each card (`run --card NAME`) -- BLASTER, the DSP's version, an
+    OPL2 or OPL3 by its status bits, the MPU-401, the mixer's 22h and 30h; tools/w16/dos/emstest.asm
+    -- EMS found by the vector's EMMXXXX0 and by opening it, a page written, remapped over and mapped
+    back, 50h, 57h into a mapped page and out, a name found, 58h, a reallocation, XMS 08h within a
+    4 MB cap (`--mem 4`) and less what EMS holds, and EMS off (`--no-ems`) -- with the last-run
+    record's lines (`--last`); MOUNT at the prompt, a folder made D: and taken away; a mode set noted
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -120,7 +127,7 @@ REF_IMG = os.path.join(os.path.dirname(W311), "win311-vm", "win311.img")
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
-           "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c"]
+           "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
@@ -128,7 +135,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
-           "tools/w16/dos/dpmitest.asm"]
+           "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -276,6 +283,26 @@ CONTROLS = [
      "    return -1;", "dpmitest"),
     ("the raw switch down stays in protected mode", "dosdpmi16.c", "    set_mode(c, !to_pm);", "    set_mode(c, 0);",
      "dpmitest"),
+    ("EMS maps a page without copying the frame's back", "ems16.c", "    flush(d, p);\n    if (page == 0xFFFF)",
+     "    if (page == 0xFFFF)", "ems"),
+    ("EMM386's name is not at offset 0Ah", "ems16.c", "'E', 'M', 'M', 'X', 'X', 'X', 'X', '0'",
+     "'E', 'M', 'M', 'X', 'X', 'X', 'X', '1'", "ems"),
+    ("57h leaves the frame showing the old bytes", "ems16.c", "        else reload(d, p);", "        else (void)reload;",
+     "ems"),
+    ("57h's exchange writes the frame's stale page back", "ems16.c", "        if (covered) flush(d, p);",
+     "        if (covered || 1) flush(d, p);", "ems"),
+    ("XMS reports the whole arena, not the cap", "xms16.c",
+     "static uint32_t free_kb(const struct dos16 *d) { return dos16_ext_room(d) >> 10; }",
+     "static uint32_t free_kb(const struct dos16 *d) { (void)d; return lin16_free_bytes() >> 10; }", "memcap"),
+    ("every card's DSP is 4.05", "sb16.c", "        put(b, ver[d->card][0]);\n        put(b, ver[d->card][1]);",
+     "        put(b, 4);\n        put(b, 5);\n        (void)ver;", "cards"),
+    ("an OPL2 reads as an OPL3", "sb16.c", "return is_opl2(d) ? (uint8_t)(s | 0x06) : s;", "return s;", "cards"),
+    ("BLASTER is the SB16's on every card", "dosmach16.c", "    switch (d->card) {\n    case DOS16_CARD_SB16: return SB16_BLASTER;",
+     "    switch (0 * d->card) {\n    case DOS16_CARD_SB16: return SB16_BLASTER;", "cards"),
+    ("an MPU-401 on every card", "sb16.c", "        if (!is_sb16(d)) return 0;\n        mpu_port", "        mpu_port", "cards"),
+    ("MOUNT gives no drive", "dosfs16.c", "        free(g_mount[k]);\n        g_mount[k] = copy;",
+     "        free(copy);\n        (void)g_mount;", "mount"),
+    ("a mode set is not noted", "bios16.c", "    dos16_used(d, DOS16_USE_MODE, AL & 0x7F);\n", "", "last"),
     ("the SB Pro's master is not the SB16's", "sb16.c",
      "    if (pair) return (uint8_t)((b->mix[pair] & 0xF0) | b->mix[pair + 1] >> 4);", "    (void)pair;",
      "sound D"),
@@ -657,6 +684,74 @@ def measure(ch, rate=48000, thr=300):
     return hz, (b - a) * 1000 / rate, max(abs(v) for v in ch[a:b + 1])
 
 
+# cardtest's lines on each card (tools/w16/dos/cardtest.asm): BLASTER, the DSP's version, the FM chip
+# by its status bits, the MPU-401, the mixer's 22h written and read back and the SB16's own 30h.
+CARDS = {
+    "sb16": ["BLASTER A220 I7 D1 H5 P330 T6", "DSP 4.05", "FM OPL3", "MPU yes", "MIXER CC C8"],
+    "sbpro2": ["BLASTER A220 I7 D1 T4", "DSP 3.02", "FM OPL3", "MPU none", "MIXER CC 0A"],
+    "sb2": ["BLASTER A220 I7 D1 T3", "DSP 2.01", "FM OPL2", "MPU none", "MIXER FF FF"],
+    "adlib": ["BLASTER none", "DSP none", "FM OPL2", "MPU none", "MIXER FF FF"],
+    "speaker": ["BLASTER none", "DSP none", "FM none", "MPU none", "MIXER FF FF"],
+}
+# emstest under each memory setting: its rows, then the last-run record's lines (XMS 08h's free KB in
+# hex, within the cap; EMS's total and free pages; XMS's free again with 8 pages of EMS held).
+EMS = {
+    "default": ([], ["XMS 4000", "EMS 0400 0400", "XMS 3F80", "EMS OK"], ["exit 0", "used xms 64", "used ems 128"]),
+    "4 MB": (["--mem", "4"], ["XMS 1000", "EMS 0100 0100", "XMS 0F80", "EMS OK"],
+             ["exit 0", "used xms 64", "used ems 128"]),
+    "no EMS": (["--no-ems"], ["XMS 4000", "NO EMS"], ["exit 0"]),
+}
+
+
+def run_rows(exe, args, cwd=None):
+    out = subprocess.run([exe, "run"] + args, capture_output=True, text=True, errors="replace", cwd=cwd).stdout
+    lines = out.splitlines()
+    rows = [re.sub(r"^row \d+ ", "", ln).rstrip() for ln in lines if ln.startswith("row ")]
+    return (lines[0] if lines else ""), [r for r in rows if r.strip()], [ln[5:] for ln in lines if ln.startswith("last ")], out
+
+
+def machine_checks(exe, files, tmp):
+    """Stage 5's machine: the sound cards, EMS and the memory cap, MOUNT, and the last-run lines."""
+    fails = []
+    for card, want in CARDS.items():
+        end, rows, _, out = run_rows(exe, [files["cardtest"], "--card", card])
+        if end != "ended 0" or rows != want:
+            fails.append(("cards", f"cardtest on {card}: ran as\n{out}not\n" + "\n".join(want)))
+        else:
+            print(f"  ok  {card}: {', '.join(want)}")
+    for what, (args, want, last) in EMS.items():
+        end, rows, got_last, out = run_rows(exe, [files["emstest"], "--last"] + args)
+        key = "memcap" if args[:1] == ["--mem"] else "ems"
+        if end != "ended 0" or rows != want or got_last != last:
+            fails.append((key, f"emstest ({what}): ran as\n{out}not\n" + "\n".join(want + last)))
+        else:
+            print(f"  ok  EMS ({what}): {', '.join(want)}; the record says {', '.join(last[1:]) or 'nothing used'}")
+    # MOUNT at the prompt: a folder made drive D:, used, listed, taken away; C: stays.
+    folder = os.path.join(tmp, "mount")
+    os.makedirs(os.path.join(folder, "other"), exist_ok=True)
+    with open(os.path.join(folder, "other", "inside.txt"), "wb") as fh:
+        fh.write(b"inside\r\n")
+    other = os.path.realpath(os.path.join(folder, "other"))
+    end, rows, _, out = run_rows(exe, [folder, "--keys", "cls\\rmount d other\\rd:\\rtype inside.txt\\rvol\\rc:\\r"
+                                       "mount -u d\\rd:\\rmount -u c\\r", "--ms", "16000"], cwd=folder)
+    said = f"Drive D is mounted as local directory {other}"   # as the screen's 80 columns wrap it
+    want = ["C:\\>mount d other"] + [said[i:i + 80].rstrip() for i in range(0, len(said), 80)] + ["C:\\>d:", "D:\\>type inside.txt",
+            "inside", "D:\\>vol", " Volume in drive D is OTHER", "D:\\>c:", "C:\\>mount -u d",
+            "Drive D has successfully been removed.", "C:\\>d:", "Invalid drive specification", "C:\\>mount -u c",
+            "Drive C is the current drive and can't be removed.", "C:\\>"]
+    if rows != want:
+        fails.append(("mount", f"MOUNT: ran as\n{out}not\n" + "\n".join(want)))
+    else:
+        print("  ok  MOUNT: a folder made drive D:, typed from, labelled by its name, taken away; C: kept")
+    # The last run's video modes, in the order first seen, each once.
+    end, rows, last, out = run_rows(exe, [files["gfxtest"], "1", "--last"])
+    if last != ["exit 0", "used mode 13"]:
+        fails.append(("last", f"gfxtest 1's record: {last}, not exit 0 and mode 13\n{out}"))
+    else:
+        print("  ok  last run: exit 0, used mode 13")
+    return fails
+
+
 def sound_checks(exe, path, tmp, pwm):
     fails = []
     for part in ("D",) + tuple(SOUND):
@@ -993,6 +1088,8 @@ def check(exe, files, tmp, msdos=True):
     for key, msg in gfx_checks(exe, files["gfxtest"]):
         fail(key, msg)
     for key, msg in sound_checks(exe, files["sbdemo"], tmp, files["pwmtest"]):
+        fail(key, msg)
+    for key, msg in machine_checks(exe, files, tmp):
         fail(key, msg)
     if msdos:                                          # no control breaks only it: run once
         msdos_tools(exe, tmp, fail)

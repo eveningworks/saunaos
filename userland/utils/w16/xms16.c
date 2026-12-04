@@ -1,7 +1,8 @@
 // xms16.c -- HIMEM.SYS's XMS 3.0 driver (docs/design/dos-design.md, stage 4): extended memory as
 // numbered blocks a real-mode program copies to and from, locks for their linear address, grows and
 // frees -- what a DOS game's cache or overlay manager, and an extender without a DPMI host, asked of
-// it. A20 is always on and the HMA is the program's to take; there are no upper memory blocks.
+// it. A20 is always on and the HMA is the program's to take; there are no upper memory blocks. What
+// it has free is the machine's extended-memory budget, shared with DPMI and EMS (dosmach16.c).
 //
 // The blocks are the linear arena's (lin16.c), as DPMI's 0501h's are: a locked block's address is
 // where its bytes are, and a DPMI program reaches it through a selector of that base. Entered by a far
@@ -39,6 +40,7 @@ void xms16_free(struct dos16 *d) {
     free(x->b);
     free(x);
     d->xms = 0;
+    d->ext_held[DOS16_EXT_XMS] = 0;
 }
 
 int xms16_int2f(struct dos16 *d) {
@@ -65,8 +67,9 @@ static struct xblock *handle(struct dos16 *d, uint16_t h) {
     return &x->b[h - 1];
 }
 
-static uint32_t free_kb(void) { return lin16_free_bytes() >> 10; }
-static uint32_t largest_kb(void) { return lin16_largest_free() >> 10; }
+// What is free is the machine's extended-memory budget's, shared with DPMI and EMS (dosmach16.c).
+static uint32_t free_kb(const struct dos16 *d) { return dos16_ext_room(d) >> 10; }
+static uint32_t largest_kb(const struct dos16 *d) { return dos16_ext_largest(d) >> 10; }
 
 static int alloc(struct dos16 *d, uint32_t kb) {
     struct cpu16 *c = &d->cpu;
@@ -86,12 +89,13 @@ static int alloc(struct dos16 *d, uint32_t kb) {
         x->n++;
     }
     // A zero-length block is a handle with no bytes yet, as HIMEM allowed.
-    uint8_t *p = kb && kb <= c->lin_size >> 10 ? lin16_alloc(kb * 1024u, 4096) : 0;
+    uint8_t *p = kb && kb <= largest_kb(d) ? lin16_alloc(kb * 1024u, 4096) : 0;
     if (kb && !p) {
         if (i == x->n - 1) x->n--;
         return err(c, E_NO_MEM);
     }
     x->b[i] = (struct xblock){ p, kb, 0, 1 };
+    dos16_ext_held(d, DOS16_EXT_XMS, (int64_t)kb * 1024);
     c->r[R_AX].w = 1;
     c->r[R_DX].w = (uint16_t)(i + 1);
     return 0;
@@ -103,6 +107,7 @@ static int resize(struct dos16 *d, uint16_t h, uint32_t kb) {
     if (!b) return err(c, E_BAD_HANDLE);
     if (b->locks) return err(c, E_LOCKED);
     if (kb > c->lin_size >> 10) return err(c, E_NO_MEM);   // and kb * 1024 cannot wrap
+    if (kb > b->kb && kb - b->kb > free_kb(d)) return err(c, E_NO_MEM);
     if (!kb) {
         if (b->p) lin16_free(b->p);
         b->p = 0;
@@ -111,6 +116,7 @@ static int resize(struct dos16 *d, uint16_t h, uint32_t kb) {
         if (!p) return err(c, E_NO_MEM);
         b->p = p;
     }
+    dos16_ext_held(d, DOS16_EXT_XMS, ((int64_t)kb - (int64_t)b->kb) * 1024);
     b->kb = kb;
     return done(c);
 }
@@ -177,15 +183,15 @@ int xms16_bop(struct dos16 *d) {
     case 0x04: case 0x06: return err(c, E_A20_ON);      // ...and stays on
     case 0x07: return done(c);                          // A20's state: on
     case 0x08: {
-        uint32_t big = largest_kb(), all = free_kb();
+        uint32_t big = largest_kb(d), all = free_kb(d);
         c->r[R_AX].w = (uint16_t)(big > 0xFFFF ? 0xFFFF : big);
         c->r[R_DX].w = (uint16_t)(all > 0xFFFF ? 0xFFFF : all);
         c->r[R_BX].w &= 0xFF00;
         return 0;
     }
     case 0x88:
-        c->r[R_AX].e = largest_kb();
-        c->r[R_DX].e = free_kb();
+        c->r[R_AX].e = largest_kb(d);
+        c->r[R_DX].e = free_kb(d);
         c->r[R_CX].e = c->lin_origin + c->lin_size - 1;   // the highest address there is
         c->r[R_BX].w &= 0xFF00;
         return 0;
@@ -195,6 +201,7 @@ int xms16_bop(struct dos16 *d) {
         if (!(b = handle(d, dx))) return err(c, E_BAD_HANDLE);
         if (b->locks) return err(c, E_LOCKED);
         if (b->p) lin16_free(b->p);
+        dos16_ext_held(d, DOS16_EXT_XMS, -(int64_t)b->kb * 1024);
         *b = (struct xblock){ 0 };
         return done(c);
     case 0x0B: return move(d);

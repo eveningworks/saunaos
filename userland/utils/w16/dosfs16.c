@@ -31,7 +31,18 @@
 #include <unistd.h>
 
 #define FIRST_HANDLE 5
-#define drive_root w16_drive_root
+
+// MOUNT's drives (the DOS prompt's, DOSBox's shape): a letter given a host folder, or taken away, for
+// the machine's session -- w16_dos_start() forgets them -- over what w16_drive_root() says.
+static char *g_mount[26];
+static uint8_t g_unmounted[26];
+
+static const char *drive_root(char c) {
+    int k = (c >= 'a' && c <= 'z' ? c - 32 : c) - 'A';
+    if (k < 0 || k >= 26) return 0;
+    if (g_mount[k]) return g_mount[k];
+    return g_unmounted[k] ? 0 : w16_drive_root(c);
+}
 
 // THE CURRENT FOLDERS ARE THE MACHINE'S, ONE A DRIVE (DOS's current directory structure): a
 // program's CD or drive change holds for every later one, a nested COMMAND.COM's included, as on DOS.
@@ -183,7 +194,59 @@ int w16_dos_chdir(const char *dos) {
     return 0;
 }
 
+const char *w16_dos_root(char d) { return drive_root(d); }
+
+int w16_dos_mounted(char d) {
+    int k = upper(d) - 'A';
+    return k >= 0 && k < 26 && g_mount[k];
+}
+
+int w16_dos_label(char d, char *out, size_t cap) {
+    int k = upper(d) - 'A';
+    if (k < 0 || k >= 26 || !drive_root(d)) return 0;
+    if (!g_mount[k]) return w16_drive_label_of(d, out, cap);
+    // A mounted folder is labelled by its name, as DOSBox labels one: a FAT label's characters, 11 at most.
+    const char *b = strrchr(g_mount[k], '/');
+    b = b && b[1] ? b + 1 : g_mount[k];
+    size_t n = 0;
+    for (; *b && n < 11 && n + 1 < cap; b++) {
+        char ch = upper(*b);
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == ' ') out[n++] = ch;
+    }
+    if (cap) out[n] = 0;
+    return n > 0;
+}
+
+int w16_dos_mount(char d, const char *host) {
+    int k = upper(d) - 'A';
+    if (k < 'C' - 'A' || k > 'Y' - 'A') return E_DRIVE;
+    if (host) {
+        struct stat st;
+        if (stat(host, &st) != 0 || !S_ISDIR(st.st_mode)) return E_PATH;
+        char *copy = strdup(host);
+        if (!copy) return 8;                            // DOS's "insufficient memory"
+        size_t n = strlen(copy);
+        while (n > 1 && copy[n - 1] == '/') copy[--n] = 0;
+        free(g_mount[k]);
+        g_mount[k] = copy;
+        g_unmounted[k] = 0;
+    } else {
+        if (!drive_root(d)) return E_DRIVE;
+        if (k == g_cur) return E_ACCESS;                // the current drive stays
+        free(g_mount[k]);
+        g_mount[k] = 0;
+        g_unmounted[k] = 1;
+    }
+    g_cds[k][0] = 0;                                    // its folder: the root
+    return 0;
+}
+
 void w16_dos_start(const char *exe) {
+    for (int k = 0; k < 26; k++) {
+        free(g_mount[k]);
+        g_mount[k] = 0;
+        g_unmounted[k] = 0;
+    }
     char dir[512];
     snprintf(dir, sizeof dir, "%s", exe);
     char *slash = strrchr(dir, '/');
@@ -527,7 +590,7 @@ int w16_dos_truename(const char *dos, char *out, size_t cap) {
 // named as a file -- a dot after its eighth character.
 static int find_label(struct cpu16 *c, char d) {
     char label[64];
-    if (!drive_root(d) || !w16_drive_label_of(d, label, sizeof label)) return dos_err(c, 18);
+    if (!w16_dos_label(d, label, sizeof label)) return dos_err(c, 18);
     uint8_t *p = cpu16_ptr(c, (uint16_t)(g_dta >> 16), (uint16_t)g_dta, 43, 1);
     if (!p) return -1;
     memset(p, 0, 43);

@@ -335,6 +335,7 @@ int mouse16_bop(struct dos16 *d, uint8_t n) {
 
 static void f00(struct dos16 *d, struct cpu16 *c) {   // reset: installed, two buttons
     reset(d);
+    dos16_used(d, DOS16_USE_MOUSE, 0);
     AX = 0xFFFF;
     BX = 2;
 }
@@ -513,6 +514,7 @@ static void f20(struct dos16 *d, struct cpu16 *c) { (void)c; d->mouse.disabled =
 static void f21(struct dos16 *d, struct cpu16 *c) {   // the software reset: 00h without the hardware
     uint8_t wheel_api = d->mouse.wheel_api;
     reset(d);
+    dos16_used(d, DOS16_USE_MOUSE, 0);
     d->mouse.wheel_api = wheel_api;
     AX = 0xFFFF;
     BX = 2;
@@ -574,7 +576,7 @@ int mouse16_int15(struct dos16 *d) {
         if (bh && !m->ps2_off && !m->ps2_seg) return ps2_ret(d, 0x05);
         m->ps2_on = bh;
         m->qn = 0;
-        if (bh) m->used = 1;
+        if (bh) { m->used = 1; dos16_used(d, DOS16_USE_MOUSE, 0); }
         return ps2_ret(d, 0);
     case 0x01:                                        // reset: disabled, the defaults, its ID and AAh
         m->ps2_on = 0;

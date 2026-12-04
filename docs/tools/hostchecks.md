@@ -994,7 +994,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c` and `xms16.c` (with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c` and `dosmach16.c` (with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
   `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
@@ -1058,7 +1058,15 @@ the rest in the sweep. Each stays a standalone script with its own
   in real mode, a callback, a divide error caught and stepped over, DOS
   and linear memory, the virtual interrupt flag and the raw switches
   (`run --trace` logs every DOS, BIOS and DPMI call; `--cycles`,
-  `--no-jit` and `--jit-stats` as w16's). With
+  `--no-jit` and `--jit-stats` as w16's). The machine a program's settings
+  make (stage 5; `run --card NAME`, `--mem MB`, `--no-ems`, `--last` for the
+  last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card
+  (BLASTER, the DSP's version, OPL2 against OPL3 by the status bits, the
+  MPU-401, the mixer's registers), `tools/w16/dos/emstest.asm` (EMS found
+  both ways, pages mapped and remapped through the E000h frame, 50h, 57h in
+  and out, names, 58h, a reallocation, XMS 08h within a 4 MB cap and less
+  what EMS holds, EMS off), MOUNT at the prompt, and the record's `exit`
+  and `used` lines. With
   `~/CodingProjects/saunaos-other` here (local only; a SKIPPED line
   otherwise) MS-DOS 6.22's own TREE `/F /A`, DEBUG (load, edit, write),
   EXPAND (CALC.EX_ against the reference's CALC.EXE), QBasic's File Open

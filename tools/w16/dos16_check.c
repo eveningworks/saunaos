@@ -21,6 +21,10 @@
 //                                  --wav FILE writes what it sounded like (audio16.c's frames, 48 kHz
 //                                  stereo, every millisecond run) and prints whether it used sound;
 //                                  --sf2 FILE is the SoundFont MIDI plays with.
+//                                  --card sb16|sbpro2|sb2|adlib|speaker, --mem MB and --no-ems are the
+//                                  machine (dos16_set_machine()); --last prints the last-run record's
+//                                  lines (dos16_last_lines()), each after "last ".
+//                                  MOUNT's relative folder is this process's working folder's.
 //   dos16_check render OUT.ppm     a made screen through vga16_render_text(), for the pixel checks
 //   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 8 ms each,
 //                                  with no drive to touch
@@ -380,7 +384,8 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
 static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
     const char *sf2 = 0, *cycles = 0;
-    int shape = 0, no_jit = 0, trace = 0, jit_stats = 0;
+    int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0;
+    struct dos16_machine mach = { DOS16_CARD_SB16, 1, DOS16_MEM_MB_DEFAULT };
     unsigned at_ms = 100, max_ms = 5000;
     int shell = 0;
     for (int i = 3; i < argc; i++) {
@@ -400,6 +405,17 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--no-jit")) no_jit = 1;
         else if (!strcmp(argv[i], "--trace")) trace = 1;   // DOS's and DPMI's calls to stderr
         else if (!strcmp(argv[i], "--jit-stats")) jit_stats = 1;
+        else if (!strcmp(argv[i], "--last")) last = 1;
+        else if (!strcmp(argv[i], "--no-ems")) mach.ems = 0;
+        else if (!strcmp(argv[i], "--mem") && i + 1 < argc) mach.mem_mb = (uint32_t)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--card") && i + 1 < argc) {
+            static const char *const cards[] = { "sb16", "sbpro2", "sb2", "adlib", "speaker" };
+            const char *w = argv[++i];
+            unsigned k = 0;
+            while (k < 5 && strcmp(w, cards[k])) k++;
+            if (k == 5) { printf("error --card takes sb16, sbpro2, sb2, adlib or speaker\n"); return 1; }
+            mach.card = (uint8_t)k;
+        }
         else tail = argv[i];
     }
     char host[1024];
@@ -425,6 +441,7 @@ static int run_file(int argc, char **argv) {
     if (err < 0) { printf("error %s\n", mz_strerror(err)); return 1; }
     if (dos16_init(&g_d) < 0) { printf("error no memory\n"); return 1; }
     if (trace) g_w16_trace = stderr;
+    dos16_set_machine(&g_d, &mach);
     g_d.sb.midi_sf2 = sf2;
     g_d.no_jit = (uint8_t)no_jit;
     if (cycles && dos16_parse_speed(cycles, &g_d.speed, &g_d.speed_cycles) < 0) {
@@ -505,6 +522,15 @@ static int run_file(int argc, char **argv) {
     if (st == DOS16_RUNNING) printf("running after %u ms\n", max_ms);
     else if (st == DOS16_ENDED) printf("ended %d\n", g_d.exit_code);
     else printf("stopped %s\n", g_d.stop);
+    if (last) {
+        char lines[1024];
+        dos16_last_lines(&g_d, lines, sizeof lines);
+        for (char *p = lines, *nl; *p; p = nl + 1) {
+            nl = strchr(p, '\n');
+            if (!nl) break;
+            printf("last %.*s\n", (int)(nl - p), p);
+        }
+    }
     const struct jit16_stats *js = jit16_stats(&g_d.cpu);
     if (js && jit_stats)
         printf("jit %llu blocks, %llu of %llu instructions translated\n", (unsigned long long)js->blocks,

@@ -1124,3 +1124,56 @@ and lets the extender do its own switch.
   program as fast as the host goes -- it was written for a 386 or
   better and times itself by the PIT -- with `--cycles` until stage 5's
   panel gives each program its own.
+
+## EMS maps by copying a page into the frame, not through a memory window
+
+Chosen 2026-12-04, with stage 5 of `docs/design/dos-design.md`. LIM EMS
+shows 16 KiB pages of expanded memory through a 64 KiB page frame
+(E000h here); a call to INT 67h changes which page each quarter shows.
+EMM386 did it with the 386's paging -- the frame's linear pages pointed
+at other physical memory. w16 has no paging, so the frame is either a
+window (every access to E000h a call, as the planar VGA's A000h is
+through `cpu16`'s mmio window) or plain memory that each map fills.
+
+- **Copy-on-map** (`ems16.c`): mapping a page writes the frame's old
+  quarter back to the page it showed, then copies the new page in. The
+  frame is the ordinary arena memory at E000:0000, so real mode, a DPMI
+  program's selector over the first megabyte and the JIT's translated
+  flat stores all reach it with no trap -- the one window `cpu16` has is
+  the VGA's, and a second would put E000h on the slow path of every
+  translated access a DOS/4GW program makes. A game maps a few pages a
+  frame; 32 KiB of copying each is far below what a window would cost.
+- **The trap is aliasing**: LIM 4.0 lets one page show in two frame
+  quarters, and with copies a write to one is not seen in the other.
+  No game is known to rely on it. Anything that reads or writes the
+  pages' storage directly (57h's move and exchange, a reallocation)
+  first writes the frame back and afterwards reloads what is mapped.
+- **Under one budget**: the pages come from the arena with XMS's and
+  DPMI's, inside the program's `dos_memory`, and EMS's free count is
+  what is left of it -- EMM386's pool came out of the same extended
+  memory HIMEM managed.
+
+## A DOS program's sound card is one of DOSBox's set, each answering as that card did
+
+Chosen by the maintainer 2026-12-04, with stage 5. DOSBox offers
+`sbtype` sb1, sb2, sbpro1, sbpro2, sb16, gb (Game Blaster) and none, and
+an OPL mode on its own; dosemu2 and QEMU model one card each. The
+setting here (`dos_sound`) is DOSBox's useful five: an SB16 (DSP 4.05,
+OPL3, CT1745, MPU-401), an SB Pro 2 (DSP 3.02, OPL3, 8-bit stereo through
+mixer 0Eh, CT1345), an SB 2.0 (DSP 2.01, OPL2, mono), an AdLib (an OPL2
+at 388h alone) and the PC speaker alone.
+
+- **Why a choice at all**: games of the early 1990s detect the card by
+  its DSP version and FM chip and take a different path for each -- some
+  refuse an SB16's DSP 4 or misplay through its SB Pro emulation; the
+  fix DOSBox users reach for is `sbtype=sbpro2`.
+- **One card model with a type, not five devices**: `sb16.c` keeps its
+  DSP, mixer and OPL and asks `d->card` at the few places the cards
+  differ -- the version E1h answers, which commands a DSP before 4.xx
+  takes and ignores (DOSBox's `check_sb16_only()` list), the mixer's
+  registers (a register a card lacks reads 0Ah, as DOSBox answers), the
+  OPL2's absent second bank and status bits 1-2, and which ports answer
+  at all. The environment's BLASTER follows the card (`dos16_blaster()`).
+- **Not taken**: the SB 1.x and SB Pro 1 (dual OPL2) -- no game needs
+  them over the SB 2.0 and SB Pro 2; the Game Blaster, an MT-32 and a
+  Gravis Ultrasound, which are separate devices, not types of this one.

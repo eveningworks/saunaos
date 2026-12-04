@@ -38,7 +38,7 @@ void bios16_init(struct dos16 *d) {
         s[0] = 0xC4; s[1] = 0xC4; s[2] = DOS16_BOP_INT; s[3] = (uint8_t)n; s[4] = 0xCF;
         // The user vectors 60h-67h and F1h-FFh stay 0000:0000, as DOS leaves them: a program finds a
         // free vector as a pair of equal ones (DOS/4GW searches down from BDh), and INT 67h's EMS
-        // driver is told absent by its null vector.
+        // driver is told absent by its null vector -- ems16_install() points it at its stub when on.
         if ((n >= 0x60 && n <= 0x67) || n >= 0xF1) continue;
         wr16(d, n * 4, (uint16_t)(STUB_OFF + n * 5));
         wr16(d, n * 4 + 2, DOS16_BIOS_SEG);
@@ -397,6 +397,7 @@ static int state_info(struct dos16 *d) {
 
 static int v_set_mode(struct dos16 *d) {           // 00h: bit 7 keeps the memory as it is
     if (vga16_set_mode(d, AL & 0x7F, !(AL & 0x80)) < 0) return bios16_not_implemented(d, 0x10);
+    dos16_used(d, DOS16_USE_MODE, AL & 0x7F);
     cursor_set(d, 0, 0);
     return 0;
 }
@@ -659,7 +660,7 @@ static int (*const g_vec[256])(struct dos16 *) = {
     [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x15] = int15, [0x16] = int16, [0x1A] = int1a,
     [0x1B] = dos16_int1b, [0x1C] = nothing,
     [0x20] = int20, [0x21] = dos16_int21, [0x23] = int23, [0x24] = int24,
-    [0x28] = nothing, [0x2A] = nothing, [0x2F] = dosdpmi16_int2f, [0x33] = mouse16_int33,
+    [0x28] = nothing, [0x2A] = nothing, [0x2F] = dosdpmi16_int2f, [0x33] = mouse16_int33, [0x67] = ems16_int67,
     [0x70] = irq_slave, [0x71] = irq_slave, [0x72] = irq_slave, [0x73] = irq_slave,
     [0x74] = irq_slave, [0x75] = irq_slave, [0x76] = irq_slave, [0x77] = irq_slave,
 };

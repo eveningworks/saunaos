@@ -362,6 +362,7 @@ static void out8(struct dos16 *d, uint16_t port, uint8_t v) {
         audio16_update(d);
         if ((v & 3) != 3) d->beep_end_ns = 0;        // the program turned the speaker: a BIOS beep is over
         if (v & 2) d->audio.used = 1;
+        if ((v & 3) == 3) dos16_used(d, DOS16_USE_SPEAKER, 0);
         // A rising gate starts counter 2's count again in modes 1, 2, 3 and 5. In mode 0 a low gate
         // pauses the count: rising, it goes on where it stopped -- or starts, if loaded while low.
         struct pc16_pit *t2 = &d->pit[2];

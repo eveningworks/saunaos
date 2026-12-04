@@ -22,8 +22,16 @@
 // a UART only -- its intelligent mode's sequencer is not built, though its
 // commands are acknowledged so a driver's detection finds the port.
 //
+// THE CARD IS THE PROGRAM'S SETTING (d->card), DOSBox's set: the SB16 above; the SB Pro 2 (DSP 3.02,
+// the OPL3, 8-bit stereo through mixer 0Eh, the CT1345 mixer, no 16-bit DMA, no MPU-401); the SB 2.0
+// (DSP 2.01, an OPL2, mono, no mixer); an AdLib (an OPL2 at 388h alone); or the PC speaker alone. A
+// command a card's DSP lacks is taken and ignored, as DOSBox's sblaster.cpp has each card do (its
+// check_sb16_only()), and a DSP before 4.xx reads no argument bytes for the SB16's own commands. An
+// OPL2's second bank is not there: 38Ah/38Bh float, and its status reads bits 1-2 set, how a program
+// tells it from an OPL3.
+//
 // Not built: MIDI input (the DSP's 30h/31h and the MPU's read nothing), E2h's
-// DMA identification, the ASP, and recording anything but silence.
+// DMA identification, the ASP, recording anything but silence, and the SB Pro's output filter.
 #include "dos16.h"
 
 #include <stdio.h>
@@ -95,6 +103,7 @@ static void midi_out(struct dos16 *d, uint8_t v) {
     }
     b->midi_used = 1;
     d->audio.used = 1;
+    dos16_used(d, DOS16_USE_MIDI, 0);
     umidi_byte(b->midi, v);
 }
 
@@ -132,6 +141,10 @@ static void restretch(struct sb16 *b, uint64_t now) {
     b->pos0 = b->made;
     b->stop_ns = UINT64_MAX;
 }
+
+static int is_sb16(const struct dos16 *d) { return d->card == DOS16_CARD_SB16; }
+static int has_mixer(const struct dos16 *d) { return d->card == DOS16_CARD_SB16 || d->card == DOS16_CARD_SBPRO2; }
+static int is_opl2(const struct dos16 *d) { return d->card == DOS16_CARD_SB2 || d->card == DOS16_CARD_ADLIB; }
 
 static void raise_irq(struct dos16 *d, int bits16) {
     if (bits16) d->sb.irq16 = 1;
@@ -305,6 +318,7 @@ static void start(struct dos16 *d, int bits16, int stereo, int sign, int autoini
     b->xrate = b->rate ? b->rate : 1;
     b->left = b->block_len = len ? len : 1;
     d->audio.used = 1;
+    if (!record) dos16_used(d, DOS16_USE_SB, 0);
 }
 
 // --- the DSP's commands ----------------------------------------------------------------------
@@ -316,6 +330,15 @@ static const uint8_t dsp_args[256] = {
     [0x74] = 2, [0x75] = 2, [0x76] = 2, [0x77] = 2, [0x80] = 2,
     [0xB0 ... 0xCF] = 3,
 };
+// What a DSP before 4.xx takes: no ASP, and no Bxh/Cxh (DOSBox's dsp_cmd_len_sb).
+static uint8_t dsp_args_old(uint8_t c) {
+    return (c >= 0xB0 && c <= 0xCF) || c == 0x04 || c == 0x05 || c == 0x0E || c == 0x0F || c == 0xF9 ? 0 : dsp_args[c];
+}
+// The DSP 4.xx commands a lesser card's DSP takes and ignores.
+static int sb16_only(uint8_t c) {
+    return (c >= 0xB0 && c <= 0xCF) || c == 0x41 || c == 0x42 || c == 0x45 || c == 0x47 || c == 0xD5 || c == 0xD6 ||
+           c == 0xD9 || c == 0xF3;
+}
 
 static const char copyright[] = "COPYRIGHT (C) CREATIVE TECHNOLOGY LTD, 1992.";
 
@@ -325,18 +348,26 @@ static void command(struct dos16 *d) {
     const uint8_t *a = b->args;
     uint8_t c = b->cmd;
     uint32_t len = (uint32_t)(a[0] | a[1] << 8) + 1u;
+    if (!is_sb16(d) && sb16_only(c)) return;
     if (c >= 0xB0 && c <= 0xCF) {                     // DSP 4's own: Bxh 16 bits, Cxh 8; bit 3 records, 2 auto-inits
         start(d, c < 0xC0, a[0] & 0x20, a[0] & 0x10, c & 4, c & 8, (uint32_t)(a[1] | a[2] << 8) + 1u);
         return;
     }
     switch (c) {
-    case 0x10: b->dac = (int16_t)(((int)a[0] - 0x80) * 256); d->audio.used = 1; return;   // direct DAC
+    case 0x10:                                        // direct DAC
+        b->dac = (int16_t)(((int)a[0] - 0x80) * 256);
+        d->audio.used = 1;
+        dos16_used(d, DOS16_USE_SB, 0);
+        return;
     case 0x14: case 0x91: case 0x24: case 0x99: case 0x1C: case 0x90: case 0x2C: case 0x98: {
         // 8-bit mono, single or auto-init, out or in; the auto-init and high-speed ones run 48h's block
         int autoinit = c == 0x1C || c == 0x90 || c == 0x2C || c == 0x98;
         int record = c == 0x24 || c == 0x99 || c == 0x2C || c == 0x98;
         uint32_t n = (c == 0x14 || c == 0x24) ? len : (uint32_t)b->block + 1u;
-        start(d, 0, 0, 0, autoinit, record, n);
+        // Mixer 0Eh's stereo bit makes these the SB Pro's stereo: the rate set is both channels'.
+        int stereo = has_mixer(d) && (b->mix[0x0E] & 2) && !record;
+        start(d, 0, stereo, 0, autoinit, record, n);
+        if (stereo) b->xrate = b->rate / 2 ? b->rate / 2 : 1;
         return;
     }
     case 0x16: case 0x17: case 0x74: case 0x75: case 0x76: case 0x77: case 0x1F: case 0x7D: case 0x7F: {
@@ -378,7 +409,13 @@ static void command(struct dos16 *d) {
     case 0xD3: b->speaker = 0; return;
     case 0xD8: put(b, b->speaker ? 0xFF : 0x00); return;
     case 0xE0: put(b, (uint8_t)~a[0]); return;        // identification: the byte inverted
-    case 0xE1: put(b, 4); put(b, 5); return;          // version 4.05
+    case 0xE1: {                                      // the version: 4.05, 3.02 or 2.01
+        static const uint8_t ver[DOS16_CARD_SPEAKER + 1][2] = { [DOS16_CARD_SB16] = { 4, 5 }, [DOS16_CARD_SBPRO2] = { 3, 2 },
+                                          [DOS16_CARD_SB2] = { 2, 1 } };
+        put(b, ver[d->card][0]);
+        put(b, ver[d->card][1]);
+        return;
+    }
     case 0xE3: for (const char *p = copyright; ; p++) { put(b, (uint8_t)*p); if (!*p) break; } return;
     case 0xE4: b->test = a[0]; return;
     case 0xE8: put(b, b->test); return;
@@ -403,7 +440,7 @@ static void dsp_write(struct dos16 *d, uint8_t v) {
     }
     b->cmd = v;
     b->nargs = 0;
-    b->need = dsp_args[v];
+    b->need = is_sb16(d) ? dsp_args[v] : dsp_args_old(v);
     if (!b->need) command(d);
 }
 
@@ -445,8 +482,15 @@ static int pro_pair(uint8_t r) {
     }
 }
 
-static void mixer_write(struct sb16 *b, uint8_t v) {
+// The SB Pro 2's CT1345 has only these; the rest of the SB16's are not there.
+static int ct1345_reg(uint8_t r) {
+    return r == 0x00 || r == 0x04 || r == 0x0A || r == 0x0C || r == 0x0E || r == 0x22 || r == 0x26 || r == 0x28 ||
+           r == 0x2E || (r >= 0x80 && r <= 0x82);
+}
+
+static void mixer_write(const struct dos16 *d, struct sb16 *b, uint8_t v) {
     uint8_t r = b->mix_i;
+    if (d->card == DOS16_CARD_SBPRO2 && !ct1345_reg(r)) return;
     if (r == 0x00) { mixer_reset(b); return; }
     if (r == 0x80 || r == 0x81 || r == 0x82) return;  // the IRQ and DMA are BLASTER's, and 82h only reads
     int pair = pro_pair(r);
@@ -459,13 +503,17 @@ static void mixer_write(struct sb16 *b, uint8_t v) {
     b->mix[r] = v;
 }
 
-static uint8_t mixer_read(const struct sb16 *b) {
+// A register a card's mixer lacks reads 0Ah, as DOSBox answers one.
+static uint8_t mixer_read(const struct dos16 *d, const struct sb16 *b) {
     uint8_t r = b->mix_i;
+    if (d->card == DOS16_CARD_SBPRO2 && !ct1345_reg(r)) return 0x0A;
     switch (r) {
+    case 0x00: return 0x00;
     case 0x80: return SB16_IRQ == 5 ? 0x02 : SB16_IRQ == 7 ? 0x04 : SB16_IRQ == 10 ? 0x08 : 0x01;
-    case 0x81: return (uint8_t)(1u << SB16_DMA8 | 1u << SB16_DMA16);
-    case 0x82: return (uint8_t)(0x20 | b->irq8 | b->irq16 << 1);   // 20h: an SB16's revision bits
-    case 0x0A: return (uint8_t)(b->mix[0x3A] >> 5);
+    case 0x81: return (uint8_t)(1u << SB16_DMA8 | (is_sb16(d) ? 1u << SB16_DMA16 : 0));
+    case 0x82: return (uint8_t)((is_sb16(d) ? 0x20 : 0) | b->irq8 | b->irq16 << 1);   // 20h: an SB16's revision bits
+    case 0x0E: return (uint8_t)(0x11 | (b->mix[0x0E] & 0x22));   // stereo (bit 1) and the filter (bit 5)
+    case 0x0A: return (uint8_t)((b->mix[0x3A] >> 5) & (is_sb16(d) ? 7 : 6));
     default: break;
     }
     int pair = pro_pair(r);
@@ -483,7 +531,8 @@ static uint8_t opl_status(struct dos16 *d) {
     for (int i = 0; i < 2; i++)
         if ((b->t_ctl & (1u << i)) && !(b->t_ctl & mask[i]) && now >= b->t_start[i] + (256u - b->t_count[i]) * tick[i])
             b->t_flags |= flag[i];
-    return b->t_flags ? (uint8_t)(b->t_flags | 0x80) : 0;   // bits 1-2 clear: an OPL3, not an OPL2
+    uint8_t s = b->t_flags ? (uint8_t)(b->t_flags | 0x80) : 0;
+    return is_opl2(d) ? (uint8_t)(s | 0x06) : s;      // bits 1-2: set on an OPL2, clear on an OPL3
 }
 
 // Port `off` (0-3) of the OPL's window: the address and data of each bank.
@@ -514,6 +563,7 @@ static void opl_port(struct dos16 *d, unsigned off, int out, uint8_t *v) {
     if ((reg & 0xFF) >= 0x20 || reg == 0x105 || reg == 0x104 || reg == 0x08) {
         b->opl_used = 1;                              // a voice or the chip's mode: worth rendering
         d->audio.used = 1;
+        dos16_used(d, DOS16_USE_FM, 0);
     }
     uopl_write(b->opl, reg, *v);
 }
@@ -577,26 +627,33 @@ static void mpu_port(struct dos16 *d, unsigned off, int out, uint8_t *v) {
 
 // --- the ports -------------------------------------------------------------------------------
 
+// Which ports answer is the card's: the OPL at 388h (an OPL2's first bank only), the Sound Blasters'
+// 22xh (the OPL there an OPL3's at 220h-223h, every one's at 228h/229h), the MPU-401 an SB16's alone.
 int sb16_port(struct dos16 *d, uint16_t port, int out, uint8_t *v) {
     struct sb16 *b = &d->sb;
+    if (d->card == DOS16_CARD_SPEAKER) return 0;
     if (port >= 0x388 && port <= 0x38B) {
+        if (is_opl2(d) && port >= 0x38A) return 0;
         opl_port(d, port - 0x388u, out, v);
         return 1;
     }
     if (port == SB16_MPU || port == SB16_MPU + 1) {
+        if (!is_sb16(d)) return 0;
         mpu_port(d, port - SB16_MPU, out, v);
         return 1;
     }
-    if (port < 0x220 || port > 0x22F) return 0;
+    if (port < 0x220 || port > 0x22F || d->card == DOS16_CARD_ADLIB) return 0;
     unsigned off = port - 0x220u;
-    if (off <= 3 || off == 8 || off == 9) {
+    if (off == 8 || off == 9 || (off <= 3 && !is_opl2(d))) {
         opl_port(d, off & 3, out, v);
         return 1;
     }
+    if (off <= 3 || ((off == 4 || off == 5) && !has_mixer(d))) return 0;   // the SB 2.0: no stereo FM, no mixer
+    if (off == 0xF && !is_sb16(d)) return 0;          // 22Fh: the 16-bit interrupt's acknowledgement
     if (out) {
         switch (off) {
         case 0x4: b->mix_i = *v; break;
-        case 0x5: audio16_update(d); mixer_write(b, *v); break;
+        case 0x5: audio16_update(d); mixer_write(d, b, *v); break;
         case 0x6: audio16_update(d); dsp_reset(d, *v); break;
         case 0xC: audio16_update(d); dsp_write(d, *v); break;
         default: break;
@@ -605,7 +662,7 @@ int sb16_port(struct dos16 *d, uint16_t port, int out, uint8_t *v) {
     }
     switch (off) {
     case 0x4: *v = b->mix_i; break;
-    case 0x5: *v = mixer_read(b); break;
+    case 0x5: *v = mixer_read(d, b); break;
     case 0xA: *v = take(b); break;
     case 0xC: *v = b->reset ? 0xFF : (++b->busy & 8) ? 0xFF : 0x7F; break;   // bit 7: busy, now and then
     case 0xE:                                         // data waiting (bit 7); reading it acknowledges 8 bits

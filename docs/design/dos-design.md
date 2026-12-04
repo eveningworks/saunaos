@@ -23,7 +23,10 @@ mouse** -- INT 33h, the PS/2 BIOS, seamless with Ctrl+F10's lock -- is
 built the same day (below, "The mouse as built"). **Stage 3 -- sound --
 and stage 4 -- protected mode: a DPMI host, XMS, the JIT on DOS/4GW code
 -- are BUILT** (2026-12-04; below, "Stage 3 as built" and "Stage 4 as
-built"): DOOM 1.9's DOS executable plays.
+built"): DOOM 1.9's DOS executable plays. **Stage 5's w16 half** -- the
+machine each program's settings make: its speed, sound card, memory and
+EMS, MOUNT, the last run's record, .BAS files -- is BUILT the same day
+(below, "Stage 5 as built").
 
 ## The finding that shapes the plan
 
@@ -858,6 +861,69 @@ at once, DOOM's DOS executable included.
   LGDT; EMS and VCPI; DPMI 1.0's functions; a physical mapping past the
   first megabyte (a VESA linear frame buffer); several DPMI programs at
   once; 000Dh's specific descriptors.
+
+## Stage 5 as built (2026-12-04): the machine a program's settings make
+
+w16's half of stage 5; Retro Launcher's DOS panel, which writes these
+settings and reads the record, is the other. The keys and the record's
+words are `userland/common/w16prefs.h`'s, shared with the launcher.
+
+- **Speed** (`dos_speed`): Auto is stage 4's DOSBox `cycles=auto`, the
+  machines of the day a fixed count each (`w16_dos_speed_cycles[]`), As
+  fast as it goes `max`; `w16 --cycles` still overrides it.
+- **The sound card** (`dos_sound`, `sb16.c`; the reasons are
+  `docs/decisions/gui-w16.md`, "A DOS program's sound card is one of
+  DOSBox's set"): an SB16 as stage 3 built it; an SB Pro 2 (DSP 3.02, the
+  OPL3, 8-bit stereo through mixer 0Eh, the CT1345's registers, no 16-bit
+  DMA or MPU-401, `BLASTER=A220 I7 D1 T4`); an SB 2.0 (DSP 2.01, an OPL2,
+  no mixer, `A220 I7 D1 T3`); an AdLib (an OPL2 at 388h, no BLASTER); the
+  speaker alone. A DSP before 4.xx takes the SB16's own commands as
+  DOSBox's does -- no argument bytes, nothing done; an OPL2's second bank
+  is absent and its status reads bits 1-2 set. What real systems do:
+  DOSBox's `sbtype` and `oplmode`, which this follows; NTVDM had the
+  speaker only.
+- **Memory** (`dos_memory`, `dosmach16.c`): XMS, DPMI's linear blocks
+  and EMS draw from one budget of the arena, at most the setting's
+  megabytes together; XMS 08h/88h, DPMI 0500h and EMS 42h report what is
+  left of it. The DPMI host's own locked stack is not counted.
+- **EMS** (`dos_ems`, on by default; `ems16.c`): LIM 4.0 at INT 67h, the
+  frame at E000h, found by the EMMXXXX0 name at offset 0Ah of the
+  vector's segment (a device header at F000:0000) and by opening
+  EMMXXXX0 as a device; the 3.2 functions and 4Fh-54h, 57h-59h and 5Ah.
+  Mapping copies pages in and out of the frame (`docs/decisions/gui-w16.md`,
+  "EMS maps by copying a page into the frame"). Off, there is no driver:
+  INT 67h's vector stays null. VCPI (DEh) answers "not supported", so an
+  extender takes DPMI.
+- **MOUNT** at the prompt (`command16.c`, `dosfs16.c`): `MOUNT X FOLDER`
+  (C-Y, a SaunaOS folder), `MOUNT -U X`, `MOUNT` to list, in DOSBox's
+  words; for the window's machine until it starts again. A mounted drive
+  is labelled by its folder's name.
+- **The last run** (`dos16_last_lines()`, written by `dosapp16.c` through
+  w16.c's record): `exit N`, then a `used` line for each video mode set,
+  the speaker, the Sound Blaster's DSP playing, the OPL, MIDI and the
+  mouse, in the order first seen, and the most DPMI, XMS and EMS held, in
+  KB. Written at each end and when the window is closed mid-run; the DOS
+  Prompt's own runs keep none.
+- **.BAS files**: `w16 FILE.BAS` runs `QBASIC.EXE /RUN FILE.BAS` from the
+  file's folder, QBASIC.EXE found there or in drive C:'s DOS, QBASIC or
+  root folder; the window, settings and record are the .BAS's. `w16
+  --check` says `dos a QBasic program` and, without QBASIC.EXE, `needs
+  QBASIC.EXE ...`; for a DOS program it adds `extender DOS/4GW` (or
+  DOS/32A, PMODE/W, DJGPP) from its first 64 KiB.
+- **The window** honours the program's screen effect over its picture,
+  a scanline per mode line (`fx16.c`, shared with the Windows client
+  area), with the pointer mapped through a curve; its scale and Scaled
+  by were already the program's.
+- **Tests**: `dos16_hostcheck.py` -- `tools/w16/dos/cardtest.asm` on each
+  card (BLASTER, the DSP's version, OPL2 against OPL3, the MPU-401, the
+  mixer), `emstest.asm` (both detections, map and remap through the
+  frame, 50h, 57h in and out, names, 58h, a reallocation, XMS 08h within
+  a 4 MB cap and less what EMS holds, EMS off), MOUNT through the shell,
+  and the record's lines -- each with a positive control.
+- **Not built**: EMS's 55h/56h (map and jump or call), alternate map
+  registers and the OS functions; VCPI; the SB 1.x, SB Pro 1, Game
+  Blaster and Gravis Ultrasound; the SB Pro's output filter; a MOUNT of a
+  disc image or a CD-ROM drive letter (stage 5's roadmap item).
 
 ## Not planned
 

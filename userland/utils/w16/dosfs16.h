@@ -30,7 +30,14 @@ extern FILE *g_w16_trace;
 // the full DOS path.
 int w16_dos_path(const char *dos, char *host, size_t cap, int creating, char *full, size_t full_cap);
 int w16_host_to_dos(const char *host, char *out, size_t cap);
-void w16_dos_start(const char *exe);              // the current folder: the program's own
+void w16_dos_start(const char *exe);              // the current folder: the program's own; MOUNT's drives forgotten
+// A drive's root as DOS sees it (MOUNT's, else w16_drive_root()'s; NULL no drive), and its label (0: none).
+const char *w16_dos_root(char d);
+int w16_dos_label(char d, char *out, size_t cap);
+// MOUNT: drive d (C-Y) is the host folder `host` until the machine's next start, or with NULL is no
+// drive (not the current one). 0, or a DOS error (E_DRIVE, E_PATH, E_ACCESS). w16_dos_mounted(): MOUNT's.
+int w16_dos_mount(char d, const char *host);
+int w16_dos_mounted(char d);
 const char *w16_dos_cwd(void);                    // the current drive's folder, a full DOS path
 const char *w16_dos_drive_cwd(char d);            // drive d's folder; NULL for a letter that is no drive
 int w16_dos_set_drive(char d);                    // d current, with the folder it had: 0, or E_DRIVE

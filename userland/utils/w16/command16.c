@@ -781,6 +781,60 @@ static enum run c_keyb(struct dos16 *d, struct dos16_shell *sh, char *a) {
     return R_DONE;
 }
 
+// MOUNT X FOLDER: drive X (C-Y) a SaunaOS folder, for this window's machine until it starts again;
+// MOUNT -U X takes one away; MOUNT alone lists the drives and where each is. DOSBox's command, and its
+// words.
+static enum run c_mount(struct dos16 *d, struct dos16_shell *sh, char *a) {
+    (void)sh;
+    a = skip_blanks(a);
+    if (!*a) {
+        out(d, "Current mounted drives are:\r\n");
+        for (char k = 'C'; k <= 'Z'; k++) {
+            const char *root = w16_dos_root(k);
+            if (root) outf(d, "Drive %c is %s%s\r\n", k, root[0] ? root : "/", w16_dos_mounted(k) ? " (MOUNT)" : "");
+        }
+        return R_DONE;
+    }
+    int un = 0;
+    if (a[0] == '-' && toupper((unsigned char)a[1]) == 'U' && (a[2] == ' ' || a[2] == '\t')) {
+        un = 1;
+        a = skip_blanks(a + 2);
+    }
+    char k = (char)toupper((unsigned char)a[0]);
+    if (!(k >= 'C' && k <= 'Y') || (a[1] && a[1] != ':' && a[1] != ' ' && a[1] != '\t')) {
+        out(d, "Usage: MOUNT X FOLDER, MOUNT -U X, or MOUNT to list the drives (X is C to Y)\r\n");
+        return R_DONE;
+    }
+    a = skip_blanks(a + (a[1] == ':' ? 2 : 1));
+    if (un) {
+        if (!w16_dos_root(k)) outf(d, "Drive %c isn't mounted.\r\n", k);
+        else if (w16_dos_mount(k, 0)) outf(d, "Drive %c is the current drive and can't be removed.\r\n", k);
+        else outf(d, "Drive %c has successfully been removed.\r\n", k);
+        return R_DONE;
+    }
+    size_t n = strlen(a);
+    while (n && (a[n - 1] == ' ' || a[n - 1] == '\t')) a[--n] = 0;
+    if (n >= 2 && a[0] == '"' && a[n - 1] == '"') { a[n - 1] = 0; a++; }
+    if (!*a) {
+        out(d, "Usage: MOUNT X FOLDER, MOUNT -U X, or MOUNT to list the drives (X is C to Y)\r\n");
+        return R_DONE;
+    }
+    if (w16_dos_root(k)) {
+        const char *root = w16_dos_root(k);
+        outf(d, "Drive %c already mounted with %s\r\n", k, root[0] ? root : "/");
+        return R_DONE;
+    }
+    char *real = realpath(a, 0);
+    if (!real || w16_dos_mount(k, real)) {
+        outf(d, "Directory %s doesn't exist.\r\n", a);
+        free(real);
+        return R_DONE;
+    }
+    outf(d, "Drive %c is mounted as local directory %s\r\n", k, real);
+    free(real);
+    return R_DONE;
+}
+
 static enum run c_ver(struct dos16 *d, struct dos16_shell *sh, char *a) {
     (void)sh; (void)a;
     out(d, "\r\nSaunaOS DOS, version 6.22\r\n");
@@ -1147,7 +1201,7 @@ static enum run c_dir(struct dos16 *d, struct dos16_shell *sh, char *a) {
     struct dir_out o = { .d = d, .keep = op.page };
     char label[64];
     if (!op.bare) {
-        if (w16_drive_label_of(s.dir[0], label, sizeof label)) dir_put(&o, "\r\n Volume in drive %c is %s\r\n", s.dir[0], label);
+        if (w16_dos_label(s.dir[0], label, sizeof label)) dir_put(&o, "\r\n Volume in drive %c is %s\r\n", s.dir[0], label);
         else dir_put(&o, "\r\n Volume in drive %c has no label\r\n", s.dir[0]);
     }
     struct dir_total t = { 0 };
@@ -1438,8 +1492,8 @@ static enum run c_vol(struct dos16 *d, struct dos16_shell *sh, char *a) {
     a = skip_blanks(a);
     char k = a[0] && a[1] == ':' ? (char)toupper((unsigned char)a[0]) : w16_dos_cwd()[0];
     char label[64];
-    if (!w16_drive_root(k)) { out(d, "Invalid drive specification\r\n"); return R_DONE; }
-    if (w16_drive_label_of(k, label, sizeof label)) outf(d, "\r\n Volume in drive %c is %s\r\n", k, label);
+    if (!w16_dos_root(k)) { out(d, "Invalid drive specification\r\n"); return R_DONE; }
+    if (w16_dos_label(k, label, sizeof label)) outf(d, "\r\n Volume in drive %c is %s\r\n", k, label);
     else outf(d, "\r\n Volume in drive %c has no label\r\n", k);
     return R_DONE;
 }
@@ -1679,6 +1733,7 @@ static const struct { const char *name; builtin_fn fn; const char *what; } g_bui
     { "LOADHIGH", c_loadhigh, 0 },
     { "MD", c_md, "Makes a folder (also MKDIR)" },
     { "MKDIR", c_md, 0 },
+    { "MOUNT", c_mount, "Makes a SaunaOS folder a drive: MOUNT X FOLDER, MOUNT -U X, MOUNT" },
     { "PATH", c_path, "Shows or sets where programs are looked for" },
     { "PAUSE", c_pause, "Waits for a key" },
     { "PROMPT", c_prompt, "Sets the prompt: $P folder, $G >, $D date, $T time" },

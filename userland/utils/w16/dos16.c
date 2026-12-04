@@ -188,6 +188,7 @@ int dos16_init(struct dos16 *d) {
     if (d->cpu.jit) jit16_free(&d->cpu);              // a DPMI program's translations go with its run
     dosdpmi16_free(d);
     xms16_free(d);
+    ems16_free(d);
     command16_free(d);
     conline16_free(d);
     free(d->keyb.comp);
@@ -218,6 +219,7 @@ int dos16_init(struct dos16 *d) {
     mcb_write(d, DOS16_FIRST_MCB, 'Z', MCB_OWNER_FREE, (uint16_t)(DOS16_MEM_TOP - DOS16_FIRST_MCB - 1));
     d->con_scan = -1;
     d->state = DOS16_RUNNING;
+    dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, 1, DOS16_MEM_MB_DEFAULT });
     return 0;
 }
 
@@ -234,12 +236,16 @@ enum { PSP_END = 0x02, PSP_INT22 = 0x0A, PSP_PARENT = 0x16, PSP_ENV = 0x2C, PSP_
 #define ENV_MAX 0x8000u                                // DOS's bound on an environment
 
 // A copy of environment `src` (0: the first program's -- PATH, COMSPEC and BLASTER, where the Sound
-// Blaster is, as Creative's installer set it), then the program's own full name after a count of 1, in
-// a block of at least `room` bytes -- what SET has to grow into.
+// Blaster is, as Creative's installer set it; no BLASTER for a machine without one), then the program's
+// own full name after a count of 1, in a block of at least `room` bytes -- what SET has to grow into.
 static uint16_t make_env(struct dos16 *d, uint16_t src, const char *dos_path, unsigned room) {
-    static const char vars[] = "PATH=Z:\\\0COMSPEC=" DOS16_COMSPEC "\0BLASTER=" SB16_BLASTER "\0";   // ends in the block's empty string
+    char vars[96];
+    const char *bl = dos16_blaster(d);
+    int len = snprintf(vars, sizeof vars, "PATH=Z:\\%cCOMSPEC=" DOS16_COMSPEC "%c%s%s%c", 0, 0, bl[0] ? "BLASTER=" : "",
+                       bl, 0);
+    if (!bl[0]) len--;                                 // no BLASTER: COMSPEC's NUL is the last string's
     const uint8_t *from = (const uint8_t *)vars;
-    size_t strings = sizeof vars;
+    size_t strings = (size_t)len + 1;                  // ends in the block's empty string
     if (src) {                                         // up to its empty string, bounded by memory and 32 KiB
         uint32_t a = at(src, 0);
         size_t i = 0;
@@ -858,6 +864,23 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
     struct cpu16 *c = &d->cpu;
     uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8);
     if (ah == 0x5B || ah == 0x6C) return bios16_not_implemented(d, 0x21);
+    if (ah == 0x3D && d->ems) {                        // EMM386's device: how a program finds EMS by name
+        const uint8_t *nm = cpu16_ptr(c, c->sreg[S_DS], c->r[R_DX].w, 1, 0);
+        char name[DOS_PATH];
+        unsigned k = 0;
+        for (; nm && k + 1 < sizeof name; k++) {
+            const uint8_t *ch = cpu16_ptr(c, c->sreg[S_DS], (uint16_t)(c->r[R_DX].w + k), 1, 0);
+            if (!ch || !*ch) break;
+            name[k] = (char)*ch;
+        }
+        name[k] = 0;
+        if (nm && ems16_is_device(d, name)) {          // a character device that answers IOCTL: NUL's entry will do
+            int h = new_handle(d, SFT_AUX);
+            if (h < 0) return fail(d, E_TOO_MANY);
+            c->r[R_AX].w = (uint16_t)h;
+            return ok(d);
+        }
+    }
     int r = w16_dos_file(c);
     if (r < 0) return r;
     if (c->flags & F_CF) return fail(d, c->r[R_AX].w);
@@ -1449,7 +1472,7 @@ static int f69(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint8_t al = (uint8_t)c->r[R_AX].w, bl = (uint8_t)c->r[R_BX].w;
     char drv = bl ? (char)('A' + bl - 1) : w16_dos_cwd()[0], label[64];
-    const char *root = bl <= 26 ? w16_drive_root(drv) : 0;
+    const char *root = bl <= 26 ? w16_dos_root(drv) : 0;
     if (!root) return fail(d, E_DRIVE);
     if (al == 1) return ok(d);
     if (al != 0) return fail(d, E_FUNC);
@@ -1461,7 +1484,7 @@ static int f69(struct dos16 *d) {
     memset(p, 0, 0x18);
     memcpy(p + 2, &serial, 4);
     memset(p + 6, ' ', 11);
-    if (w16_drive_label_of(drv, label, sizeof label))
+    if (w16_dos_label(drv, label, sizeof label))
         for (unsigned i = 0; i < 11 && label[i]; i++) p[6 + i] = (uint8_t)toupper((unsigned char)label[i]);
     else
         memcpy(p + 6, "NO NAME    ", 11);

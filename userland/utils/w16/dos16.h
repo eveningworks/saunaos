@@ -59,6 +59,24 @@ enum {
     DOS16_BOP_XMS = 0x09,    // C4 C4 09 00: the XMS driver's entry (xms16.c)
 };
 
+// THE MACHINE A PROGRAM'S SETTINGS CHOOSE (dos16_set_machine(), after dos16_init()): the sound card --
+// DOSBox's set, each answering as that card did -- how much memory above the first megabyte XMS, DPMI
+// and EMS may draw from the arena together, and whether EMM386's expanded memory is there at all.
+enum dos16_card { DOS16_CARD_SB16, DOS16_CARD_SBPRO2, DOS16_CARD_SB2, DOS16_CARD_ADLIB, DOS16_CARD_SPEAKER };
+struct dos16_machine {
+    uint8_t card;               // enum dos16_card
+    uint8_t ems;                // LIM EMS 4.0 at INT 67h (ems16.c)
+    uint32_t mem_mb;            // extended memory, XMS + DPMI + EMS together
+};
+#define DOS16_MEM_MB_DEFAULT 16u
+
+// What a program used, for its last-run record (w16prefs.h's `used` lines): each kind once, in the
+// order first seen -- a video mode once per mode -- and the memory kinds' peaks (dos16_used()).
+enum dos16_use { DOS16_USE_MODE, DOS16_USE_SPEAKER, DOS16_USE_SB, DOS16_USE_FM, DOS16_USE_MIDI, DOS16_USE_MOUSE,
+                 DOS16_USE_DPMI, DOS16_USE_XMS, DOS16_USE_EMS };
+enum { DOS16_EXT_DPMI, DOS16_EXT_XMS, DOS16_EXT_EMS, DOS16_EXT_KINDS };   // the memory kinds, in that order
+#define DOS16_USES (0x80 + DOS16_USE_EMS)   // every mode (AL's 7 bits) and every other kind once: never full
+
 // The mouse's IRQ 12 handler, guest code in the BIOS segment (bios16_init()), and the far pointers it
 // calls through: INT 33h's handler, then the PS/2 BIOS's (mouse16_bop() fills them in).
 #define DOS16_MOUSE_STUB 0x0720u
@@ -151,7 +169,7 @@ struct pc16_dma {
 // 388h-38Bh and 220h-223h, and the MPU-401 at 330h, as BLASTER=A220 I7 D1 H5 P330 T6 says. A
 // transfer's samples are taken from DMA as emulated time passes and kept, decoded, for audio16.c to
 // play; MIDI, from the MPU-401 or the DSP, goes to a SoundFont synth (media/umidi.h).
-#define SB16_BLASTER "A220 I7 D1 H5 P330 T6"   // the environment's word for the five below
+#define SB16_BLASTER "A220 I7 D1 H5 P330 T6"   // the environment's word for the five below (an SB16's)
 #define SB16_IRQ   7
 #define SB16_DMA8  1
 #define SB16_DMA16 5
@@ -315,6 +333,7 @@ struct dos16_line {
 
 struct dos16_dpmi;
 struct dos16_xms;
+struct dos16_ems;
 
 struct dos16 {
     struct cpu16 cpu;
@@ -379,6 +398,16 @@ struct dos16 {
     // Set by the caller after dos16_init(): no JIT for a 32-bit DPMI client, and its threshold (0 default).
     uint8_t no_jit;
     unsigned jit_threshold;
+
+    // The machine (dos16_set_machine()): the card, EMS's driver (ems16.c; NULL when it is off), and the
+    // bytes of the arena XMS, DPMI and EMS hold now, at most, and may hold together (dos16_ext_room()).
+    uint8_t card;
+    struct dos16_ems *ems;
+    uint32_t ext_cap;
+    uint32_t ext_held[DOS16_EXT_KINDS], ext_peak[DOS16_EXT_KINDS];
+    // What the program used (dos16_used()), in the order first seen: a kind, and a mode's number.
+    struct { uint8_t kind, mode; } used[DOS16_USES];
+    unsigned nused;
 };
 
 // How a program ended, as 4Dh's AH says it.
@@ -407,8 +436,24 @@ struct dos16_screen {
 };
 
 // Reserve the arena (once) and build a powered-on machine: the IVT with a stub
-// per vector, the BDA, mode 3's empty screen, and one free memory block. 0, or -1.
+// per vector, the BDA, mode 3's empty screen, and one free memory block -- an SB16,
+// DOS16_MEM_MB_DEFAULT of extended memory and EMS, until dos16_set_machine(). 0, or -1.
 int dos16_init(struct dos16 *d);
+// The machine a program's settings choose, before it is loaded (dos16_load(), dos16_boot_shell()).
+void dos16_set_machine(struct dos16 *d, const struct dos16_machine *m);
+// A thing the program used, noted once (a mode once per mode): what dos16_last_lines() lists.
+void dos16_used(struct dos16 *d, enum dos16_use kind, uint8_t mode);
+// The arena's bytes extended memory may still take -- the cap less what XMS, DPMI and EMS hold, and no
+// more than the arena has free -- and the largest one block may take. A kind's holding changed by
+// `delta` bytes (its peak kept, and noted as used).
+uint32_t dos16_ext_room(const struct dos16 *d);
+uint32_t dos16_ext_largest(const struct dos16 *d);
+void dos16_ext_held(struct dos16 *d, int kind, int64_t delta);
+// The last-run record's lines for a DOS run (w16prefs.h): `exit N` when it ended, then a `used` line for
+// each thing it used, in the order first seen. Into `out` (cap bytes, cut at a line); its length.
+size_t dos16_last_lines(const struct dos16 *d, char *out, size_t cap);
+// The BLASTER variable's value for the machine's card, "" for a card with none (AdLib, the speaker).
+const char *dos16_blaster(const struct dos16 *d);
 // Load a program as COMMAND.COM's EXEC would: its environment and PSP, the image
 // (an MZ file's relocations applied), and the registers DOS starts one with.
 // `dos_path` is its full DOS name (C:\HELLO.COM), `tail` the command line after
@@ -587,6 +632,15 @@ void dosdpmi16_stubs(uint8_t *bios);
 // What the DPMI host borrows of DOS's memory: a block, or its resize, with the largest free on failure.
 uint16_t dos16_mem_alloc_largest(struct dos16 *d, uint16_t paras, uint16_t *largest);
 int dos16_mem_resize_largest(struct dos16 *d, uint16_t block, uint16_t paras, uint16_t *largest);
+
+// ems16.c: LIM EMS 4.0, EMM386's (INT 67h, its device header in the BIOS segment, the page frame at
+// E000h); installed or taken out with the machine's setting, its pages freed with the machine.
+#define DOS16_EMS_FRAME 0xE000u
+void ems16_install(struct dos16 *d, int on);
+int ems16_int67(struct dos16 *d);
+void ems16_free(struct dos16 *d);
+// Is `dos_name` EMMXXXX0, the device INT 21h 3Dh opens to find the driver (any folder, any extension)?
+int ems16_is_device(const struct dos16 *d, const char *dos_name);
 
 // xms16.c: the XMS 3.0 driver -- INT 2Fh 43h, its entry's BOP, and its blocks freed with the machine.
 int xms16_int2f(struct dos16 *d);

@@ -26,6 +26,11 @@
 // or the thread catching up. A program that never touches a sound device
 // opens no stream.
 //
+// THE PROGRAM'S SETTINGS MAKE THE MACHINE: its sound card, extended memory and EMS (dos16_set_machine()),
+// its speed (w16.c's run_dos()), its scale and how a fractional one is drawn (w16_scaler, g_w16_q and
+// g_w16_method), and its screen effect over the picture (fx16.c, as a Windows program's client area
+// has it). Each end of a program's run is its last-run record, with what it used (dos16_last_lines()).
+//
 // THE MOUSE IS SEAMLESS (the maintainer's pick): over the picture the
 // desktop's pointer is the DOS mouse, hidden once a program uses it so only
 // the DOS cursor shows. Ctrl+F10 locks the pointer for a game that steers by
@@ -62,7 +67,8 @@ static struct {
     // Set before the thread starts, then read-only while it runs.
     struct dos16 d;
     const uint8_t *img;
-    const char *path;             // the program on the host: its folder is the current one at each start
+    const char *path;             // what was opened: its folder is the current one at each start
+    const char *prog;             // the program run: `path`, or QBasic for a .BAS file
     uint32_t size;
     struct mz_image m;
     char dos_path[W16_PATH_MAX * 2];
@@ -95,6 +101,7 @@ static struct {
     int shown_gfx, pic_w, pic_h;  // what px holds; the window is sized for text or for graphics
     char mode_desc[48];           // the status bar's "VGA 320x200, 256 colours"
     struct w16_scaler sc;
+    struct w16_fx fx;             // the screen effect over the picture, and where it last ran
     struct uui_statusbar sb;
     char pane_state[200], pane_info[48];
     struct uui_button again, close;
@@ -266,6 +273,13 @@ static int start(void) {
     g.d.jit_threshold = g_w16_jit_threshold;
     g.d.speed = g_w16_dos_speed;
     g.d.speed_cycles = g_w16_dos_cycles;
+    _Static_assert((int)W16_SB16 == (int)DOS16_CARD_SB16 && (int)W16_SBPRO2 == (int)DOS16_CARD_SBPRO2 &&
+                   (int)W16_SB2 == (int)DOS16_CARD_SB2 &&
+                   (int)W16_ADLIB == (int)DOS16_CARD_ADLIB && (int)W16_SPEAKER == (int)DOS16_CARD_SPEAKER,
+                   "the settings' cards are the machine's");
+    int mem = g_w16_prefs.dos_memory >= 0 && g_w16_prefs.dos_memory < W16_DOS_MEM_COUNT ? g_w16_prefs.dos_memory : W16_MEM_16;
+    dos16_set_machine(&g.d, &(struct dos16_machine){ (uint8_t)g_w16_prefs.dos_sound, (uint8_t)!!g_w16_prefs.dos_ems,
+                                                     w16_dos_mem_mb[mem] });
     keyb16_session(g.layout, sizeof g.layout);        // the thread is not running: the layout is ours to load
     keyb16_load(&g.d, g.layout);
     g.relayout = 0;
@@ -320,9 +334,25 @@ static void on_setting(struct uapp *a) {
     pthread_mutex_unlock(&g.lock);
 }
 
+// The run's record for the launcher, written while the window is still there (w16.c's W16_POST_DONE
+// says why): how it ended, its exit code, what it used. A DOS prompt's own runs keep none.
+static void record(void) {
+    if (g.kind == W16_DOS_PROMPT) return;
+    char what[200], lines[1024];
+    pthread_mutex_lock(&g.lock);
+    if (g.state == DOS16_STOPPED) snprintf(what, sizeof what, "stopped %s", g.stop);
+    else if (g.state == DOS16_RUNNING) snprintf(what, sizeof what, "stopped by closing its window");
+    else snprintf(what, sizeof what, "ended");
+    pthread_mutex_unlock(&g.lock);
+    dos16_last_lines(&g.d, lines, sizeof lines);       // the thread has stopped: the machine is ours to read
+    w16_record_last(what, 0, lines);
+}
+
 static int on_close(struct uapp *a) {
     (void)a;
+    int running = g.cpu_on;
     stop_cpu();
+    if (running) record();                             // closed while it ran: what it used so far
     return 1;
 }
 
@@ -495,7 +525,9 @@ static int to_pixel(unsigned at, unsigned span, int size) {
     return span ? (int)(((uint64_t)at * (unsigned)size + span - 1) / span) : 0;
 }
 static void pointer_to_mouse(struct uapp *a) {
-    uapp_set_pointer(a, to_pixel(g.mouse_at[0], g.mouse_span[0], pic_w()), to_pixel(g.mouse_at[1], g.mouse_span[1], pic_h()));
+    int x = to_pixel(g.mouse_at[0], g.mouse_span[0], pic_w()), y = to_pixel(g.mouse_at[1], g.mouse_span[1], pic_h());
+    w16_fx_to_glass(&g.fx, &x, &y);                    // where that point shows on a curved screen
+    uapp_set_pointer(a, x, y);
 }
 
 static void set_locked(struct uapp *a, int on) {
@@ -522,6 +554,7 @@ static void buttons_to_machine(unsigned held) {
 
 static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     unsigned held = WIN_MOUSE_BUTTONS(buttons) & 7;
+    w16_fx_from_glass(&g.fx, &x, &y);                  // a curved screen: the point drawn where it shows
     g.inside = x >= 0 && y >= 0 && x < pic_w() && y < pic_h();
     if (!g.locked && g.cpu_on && (g.inside || (held && g.btns)))   // a drag out of the picture keeps going
         to_machine(IN_AT, x, y, pic_w(), pic_h());
@@ -591,6 +624,7 @@ static int on_user(struct uapp *a, int code, int arg) {
     if (st == DOS16_ENDED) fprintf(stderr, "w16: %s ended, exit code %d (run %u)\n", g.dos_path, g.exit_code, g.runs);
     else fprintf(stderr, "w16: %s stopped: %s (run %u)\n", g.dos_path, g.stop, g.runs);
     pthread_mutex_unlock(&g.lock);
+    record();
     if (g.kind == W16_DOS_PROMPT && st == DOS16_ENDED) {   // EXIT at the prompt closes it
         uapp_quit(a, 0);
         return 0;
@@ -604,7 +638,9 @@ static int on_user(struct uapp *a, int code, int arg) {
 
 static void on_action(struct uapp *a, int code) {
     if (code == ID_CLOSE) {
+        int running = g.cpu_on;
         stop_cpu();
+        if (running) record();
         uapp_quit(a, 0);
         return;
     }
@@ -625,10 +661,13 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     ugfx_fill_rect(s, 0, 0, s->w, room > 0 ? room : 0, 0);     // black round the picture in a larger window
     if (g.shown_gfx && g.pic_w > 0) w16_scaler_show_to(&g.sc, s, 0, 0, g.px, g.pic_w, g.pic_h, pic_w(), pic_h());
     else w16_scaler_show(&g.sc, s, 0, 0, g.px, DOS16_PIX_W, DOS16_PIX_H);
+    // A scanline per the mode's own line: text's 400, a graphics mode's 200, 350 or 480.
+    w16_fx_draw(&g.fx, s, 0, 0, pic_w(), pic_h(), g.shown_gfx && g.pic_h > 0 ? g.pic_h : DOS16_PIX_H,
+                g_w16_prefs.effect, &g_w16_prefs.crt);
     uui_statusbar_draw(s, &g.sb);
 }
 
-int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char *tail, int kind) {
+int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t size, const char *tail, int kind) {
     if (strlen(tail) > 125) {                          // PSP:80h counts the blank before it: 126 in all
         fprintf(stderr, "w16: a DOS program's command line holds 125 characters after its name\n");
         return 2;
@@ -641,16 +680,21 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
     g.kind = kind;
     g.img = img;
     g.path = path;
+    g.prog = prog;
     g.size = size;
     g.tail = tail;
-    if (w16_host_to_dos(path, g.dos_path, sizeof g.dos_path) < 0) {
-        const char *base = strrchr(path, '/');
-        snprintf(g.dos_path, sizeof g.dos_path, "C:\\%s", base ? base + 1 : path);
+    if (w16_host_to_dos(prog, g.dos_path, sizeof g.dos_path) < 0) {
+        const char *base = strrchr(prog, '/');
+        snprintf(g.dos_path, sizeof g.dos_path, "C:\\%s", base ? base + 1 : prog);
     }
     for (char *p = g.dos_path; *p; p++) *p = (char)toupper((unsigned char)*p);
-    const char *base = strrchr(g.dos_path, '\\');
+    // Titled for what was opened: QBasic's window for a .BAS file is the .BAS's.
+    char named[W16_PATH_MAX * 2];
+    const char *slash = strrchr(path, '/');
+    snprintf(named, sizeof named, "%s", slash ? slash + 1 : path);
+    for (char *p = named; *p; p++) *p = (char)toupper((unsigned char)*p);
     if (kind == W16_DOS_PROMPT) snprintf(g.title, sizeof g.title, "DOS Prompt");
-    else snprintf(g.title, sizeof g.title, "%s - DOS", base ? base + 1 : g.dos_path);
+    else snprintf(g.title, sizeof g.title, "%s - DOS", named);
     w16_sound_set_name(g.title);                       // the Volume panel's name for its stream
 
     ugfx_font_init();
@@ -693,6 +737,7 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
     stop_cpu();                                        // the compositor gone: nothing closed it first
     if (r) fprintf(stderr, "w16: no window server to show %s in\n", path);
     w16_scaler_free(&g.sc);
+    w16_fx_free(&g.fx);
     pthread_mutex_lock(&g.lock);
     int code = g.state == DOS16_ENDED ? g.exit_code : 1;
     pthread_mutex_unlock(&g.lock);

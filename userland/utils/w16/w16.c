@@ -84,9 +84,9 @@ static const struct uargs_opt OPTS[] = {
       "off does: for a program the translator breaks, and to tell whether it is the translator", &g_no_jit, NULL },
     { "jit-threshold", 0, "N", "translate a block of 32-bit code after N arrivals at it (default 50)",
       NULL, &g_jit_threshold },
-    { "cycles", 0, "N", "a DOS program's speed: `auto` (the default) runs real mode at 3000 instructions an "
-      "emulated millisecond and a protected-mode (DPMI) program as fast as the machine goes, `max` runs "
-      "everything that fast, a count from 100 to 2000000 runs everything at that", NULL, &g_cycles },
+    { "cycles", 0, "N", "a DOS program's speed, over its `dos_speed` setting: `auto` runs real mode at 3000 "
+      "instructions an emulated millisecond and a protected-mode (DPMI) program as fast as the machine goes, "
+      "`max` runs everything that fast, a count from 100 to 2000000 runs everything at that", NULL, &g_cycles },
     { "trace-words", 0, "OFFS", "with --trace, log these words of the program's data segment beside each "
       "message it dispatches: hex offsets, comma-separated (a0c,21e) -- a program's own state, for "
       "following its logic", NULL, &g_w16_trace_words },
@@ -178,100 +178,30 @@ static void syscommand(unsigned sc) {
 
 // --- the screen effect (ui/ucrt.h) over the client area ----------------------------
 //
-// Run after the window is drawn at its scale, over the client's screen
-// rect only, a scanline per 3.1 row. g_fx_* is the rect it last ran on, in
-// window pixels: the pointer is mapped through the curve there.
-static struct ucrt g_crt;
-static int g_fx_on, g_fx_x, g_fx_y, g_fx_w, g_fx_h;
+// fx16.c's, over the client's screen rect only, a scanline per 3.1 row. g_fx's rect is where it last
+// ran, in window pixels: the pointer is mapped through the curve there.
+static struct w16_fx g_fx;
 
 // The control menu's Screen effect items: ids past a 16-bit WM_SYSCOMMAND's,
 // so no program's own item can be one, and never sent to the program.
 #define FX_ID 0x10000u                   // + 0 Off, + 1 + i ucrt_presets[i], + FX_CUSTOM
 #define FX_CUSTOM (1u + UCRT_PRESET_COUNT)   // its own look, on: shown only when it has one
 
-// The client as drawn and as effected, kept so a redraw that changed
-// nothing under the glass -- a menu's lit row, the caption on focus --
-// copies the last result instead of running every pass again.
-static uint32_t *g_fx_in, *g_fx_out;
-static size_t g_fx_cap;
-static int g_fx_kept;                    // g_fx_in/out hold the rect and look below
-static struct ucrt_look g_fx_look;
-
-static void rect_copy(uint32_t *dst, const struct ugfx_surface *s, int x, int y, int w, int h, int to_surface) {
-    for (int r = 0; r < h; r++) {
-        uint32_t *row = s->pixels + (size_t)(y + r) * s->w + x, *k = dst + (size_t)r * w;
-        if (to_surface) memcpy(row, k, (size_t)w * 4);
-        else memcpy(k, row, (size_t)w * 4);
-    }
-}
-
-static int rect_same(const uint32_t *k, const struct ugfx_surface *s, int x, int y, int w, int h) {
-    for (int r = 0; r < h; r++)
-        if (memcmp(s->pixels + (size_t)(y + r) * s->w + x, k + (size_t)r * w, (size_t)w * 4)) return 0;
-    return 1;
-}
-
 static void draw_effect(struct ugfx_surface *s, int cx, int cy, int cw, int ch) {
-    g_fx_on = 0;
-    if (!g_w16_prefs.effect || !ucrt_look_on(&g_w16_prefs.crt) || cw <= 0 || ch <= 0) return;
     int x = w16_up(cx), y = w16_up(cy), w = w16_up(cx + cw) - x, h = w16_up(cy + ch) - y;
-    if (x + w > s->w) w = s->w - x;
-    if (y + h > s->h) h = s->h - y;
-    if (w <= 0 || h <= 0) return;
-    int animates = ucrt_animates(&g_w16_prefs.crt), same_place = g_fx_kept && x == g_fx_x && y == g_fx_y &&
-        w == g_fx_w && h == g_fx_h && !memcmp(&g_fx_look, &g_w16_prefs.crt, sizeof g_fx_look);
-    if (same_place && !animates && rect_same(g_fx_in, s, x, y, w, h)) {
-        rect_copy(g_fx_out, s, x, y, w, h, 1);
-        g_fx_on = 1;
-        return;
-    }
-    g_crt.look = g_w16_prefs.crt;
-    g_crt.src_lines = ch;
-    g_crt.period = h / ch < 2 ? 2 : h / ch;
-    g_crt.bezel = 0;
-    size_t need = (size_t)w * h;
-    if (need > g_fx_cap) {
-        free(g_fx_in);
-        free(g_fx_out);
-        g_fx_in = malloc(need * 4);
-        g_fx_out = malloc(need * 4);
-        g_fx_cap = g_fx_in && g_fx_out ? need : 0;
-    }
-    g_fx_kept = 0;
-    if (g_fx_cap && !animates) rect_copy(g_fx_in, s, x, y, w, h, 0);
-    if (ucrt_apply(&g_crt, s, x, y, w, h) != 0) return;   // no memory: left plain
-    if (g_fx_cap && !animates) {
-        rect_copy(g_fx_out, s, x, y, w, h, 0);
-        g_fx_kept = 1;
-        g_fx_look = g_w16_prefs.crt;
-    }
-    g_fx_on = 1;
-    g_fx_x = x; g_fx_y = y; g_fx_w = w; g_fx_h = h;
-    if (animates) uui_anim_request();
+    w16_fx_draw(&g_fx, s, x, y, w, h, ch, g_w16_prefs.effect, &g_w16_prefs.crt);
 }
 
 // Where a window point the program asked for (SetCursorPos) shows on the
 // curved glass, so the pointer lands on what it drew there.
-static void warp_to_glass(int *x, int *y) {
-    if (!g_fx_on || g_crt.look.curve == UCRT_CURVE_OFF) return;
-    if (*x < g_fx_x || *y < g_fx_y || *x >= g_fx_x + g_fx_w || *y >= g_fx_y + g_fx_h) return;
-    int px, py;
-    ucrt_glass_point(&g_crt, *x - g_fx_x, *y - g_fx_y, &px, &py);
-    *x = g_fx_x + px;
-    *y = g_fx_y + py;
-}
+static void warp_to_glass(int *x, int *y) { w16_fx_to_glass(&g_fx, x, y); }
 
 // A window point as the program drew it: on the curved glass, the point
 // that was drawn where it shows (the bezel, the nearest point on the glass).
 static void unwarp(int *x, int *y) {
-    if (!g_fx_on || g_crt.look.curve == UCRT_CURVE_OFF) return;
     // A menu or the error box is flat, over the glass: its points are its own.
     if (w16_menu_open_p(&g_menu) || w16_bar_open_in(g_w16.win.hwnd) || g_faulted) return;
-    if (*x < g_fx_x || *y < g_fx_y || *x >= g_fx_x + g_fx_w || *y >= g_fx_y + g_fx_h) return;
-    int sx, sy;
-    ucrt_source_point(&g_crt, *x - g_fx_x, *y - g_fx_y, &sx, &sy);
-    *x = g_fx_x + sx;
-    *y = g_fx_y + sy;
+    w16_fx_from_glass(&g_fx, x, y);
 }
 
 // FULLSCREEN: a main window with no caption that covers the program's 640 x 480 screen -- a game's, a
@@ -453,14 +383,15 @@ static int maximized(void) {
 
 // What happened the last time the program ran, for the launcher: "<seconds since 1970> ended" or
 // "... stopped <the fault's headline>", then the call it lacked, each call answered 0 and the trace
-// written (w16prefs.h).
-static void record_last(const char *what, const char *missing) {
+// written (w16prefs.h) -- or a DOS run's `exit` and `used` lines, `more`.
+void w16_record_last(const char *what, const char *missing, const char *more) {
     char path[W16_PROG_PATH];
     w16_prog_last(g_exe, path, sizeof path);
     FILE *f = fopen(path, "w");
     if (!f) return;
     fprintf(f, "%ld %s\n", (long)time(0), what);
     if (missing && missing[0]) fprintf(f, W16_LAST_MISSING "%s\n", missing);
+    if (more) fputs(more, f);
     w16_zeroed_write(f);
     if (g_w16_trace && g_trace_path && g_trace_path[0] == '/') fprintf(f, W16_LAST_TRACE "%s\n", g_trace_path);
     fclose(f);
@@ -475,7 +406,7 @@ static void record_fault(void) {
     for (const char *c = g_w16.missing; *c && k < (int)sizeof missing - 1; c++)
         if (*c != '(' && *c != ')') missing[k++] = *c;
     missing[k] = 0;
-    record_last(head, missing);
+    w16_record_last(head, missing, 0);
 }
 
 // The program stopped and its box is answered (or could not be shown):
@@ -1024,7 +955,7 @@ static int on_user(struct uapp *a, int code, int arg) {
         // RECORDED WHILE THE WINDOW STILL EXISTS: the launcher re-reads
         // this when its own window gets focus back, which is the moment
         // this one goes -- written after, it would read the run before.
-        record_last("ended", 0);
+        w16_record_last("ended", 0, 0);
         uapp_quit(a, g_w16.exit_code);
         return 0;
     case W16_POST_SYSCMD:
@@ -1134,16 +1065,84 @@ static int pick_scale(void) {
     return w16_prefs_auto_q();
 }
 
-static int run_dos(const uint8_t *img, uint32_t size, int kind) {
+// A DOS run: the window at the program's scale, and its speed the `dos_speed` setting's unless --cycles
+// said (the card, memory and EMS are dosapp16.c's to take from the settings). `prog` is the program's
+// own file -- QBASIC.EXE for a .BAS, the document `g_exe` then names.
+static int run_dos(const char *prog, const uint8_t *img, uint32_t size, int kind) {
     g_w16_q = pick_scale();
     g_w16_method = g_w16_prefs.method;
+    if (!g_cycles) {
+        int s = g_w16_prefs.dos_speed;
+        g_w16_dos_speed = s == W16_DOS_MAX ? DOS16_SPEED_MAX : s > W16_DOS_AUTO && s < W16_DOS_MAX ? DOS16_SPEED_FIXED
+                                                                                                : DOS16_SPEED_AUTO;
+        g_w16_dos_cycles = s > W16_DOS_AUTO && s < W16_DOS_MAX ? w16_dos_speed_cycles[s] : 0;
+    }
     w16_dos_start(g_exe);
-    return w16_dos_run(g_exe, img, size, g_tail, kind);
+    return w16_dos_run(g_exe, prog, img, size, g_tail, kind);
 }
 
 static int ends_bat(const char *path) {
     size_t n = strlen(path);
     return n > 4 && !strcasecmp(path + n - 4, ".bat");
+}
+
+static int ends_bas(const char *path) {
+    size_t n = strlen(path);
+    return n > 4 && !strcasecmp(path + n - 4, ".bas");
+}
+
+// A .BAS file is run by QBasic (dos-design.md's launcher, D2): QBASIC.EXE looked for, names without
+// case, in the file's own folder, then drive C:'s DOS, QBASIC and root folders -- MS-DOS 6's own
+// place first. Found: 0 and its path in g_qbasic; else -1. Read before the sandbox closes.
+static char g_qbasic[W16_PATH_MAX * 2];
+
+static int in_folder(const char *dir, const char *want, char *out, size_t cap) {
+    DIR *d = opendir(dir);
+    if (!d) return -1;
+    int found = -1;
+    for (struct dirent *e; (e = readdir(d)) != 0;)
+        if (!strcasecmp(e->d_name, want)) {
+            found = (size_t)snprintf(out, cap, "%s%s%s", dir, !strcmp(dir, "/") ? "" : "/", e->d_name) < cap ? 0 : -1;
+            break;
+        }
+    closedir(d);
+    return found;
+}
+
+static int find_qbasic(const char *bas) {
+    char dir[W16_PATH_MAX * 2];
+    snprintf(dir, sizeof dir, "%s", bas);
+    char *sl = strrchr(dir, '/');
+    if (sl) *(sl == dir ? sl + 1 : sl) = 0;
+    else snprintf(dir, sizeof dir, ".");
+    if (in_folder(dir, "QBASIC.EXE", g_qbasic, sizeof g_qbasic) == 0) return 0;
+    static const char *const sub[] = { "DOS", "QBASIC", "" };
+    for (unsigned k = 0; k < 3; k++) {
+        char sd[W16_PATH_MAX * 2];
+        if (sub[k][0] ? in_folder(g_w16_prefs.drive_c, sub[k], sd, sizeof sd) < 0
+                      : (size_t)snprintf(sd, sizeof sd, "%s", g_w16_prefs.drive_c) >= sizeof sd)
+            continue;
+        if (in_folder(sd, "QBASIC.EXE", g_qbasic, sizeof g_qbasic) == 0) return 0;
+    }
+    g_qbasic[0] = 0;
+    return -1;
+}
+
+// `--check`'s `extender` line: the DOS extender a protected-mode program carries, found by the
+// strings its stub leaves in the first 64 KiB -- DOS/32A and PMODE/W before DOS/4GW, since a program
+// re-bound to either still says DOS/4G in its own messages. NULL for none.
+static const char *dos_extender(const uint8_t *img, uint32_t size) {
+    static const struct { const char *mark, *name; } ext[] = {
+        { "DOS/32A", "DOS/32A" }, { "PMODE/W", "PMODE/W" }, { "DOS/4G", "DOS/4GW" },
+        { "go32", "DJGPP" }, { "CWSDPMI", "DJGPP" },
+    };
+    uint32_t n = size < 0x10000 ? size : 0x10000;
+    for (unsigned k = 0; k < sizeof ext / sizeof ext[0]; k++) {
+        size_t m = strlen(ext[k].mark);
+        for (uint32_t i = 0; i + m <= n; i++)
+            if (!memcmp(img + i, ext[k].mark, m)) return ext[k].name;
+    }
+    return 0;
 }
 
 static int run(const char *path, const uint8_t *img, uint32_t size) {
@@ -1286,6 +1285,11 @@ static int check(const uint8_t *img, uint32_t size, const char *path) {
     // A DOS program or batch file runs here too, in a DOS window, and imports nothing to count:
     // a `dos` line saying which is all there is (the launcher runs it straight away).
     // One DOS cannot load (a damaged header) is foreign, as before, so the launcher's card says so.
+    if (ends_bas(path)) {                            // QBasic's: what runs it is the thing it needs
+        printf("dos a QBasic program\n");
+        if (!g_qbasic[0]) printf("needs QBASIC.EXE MS-DOS QBasic, from MS-DOS 5 or 6\n");
+        return 0;
+    }
     if (ends_bat(path) || mz_is_dos(img, size, path)) {
         struct mz_image mz;
         int e = ends_bat(path) ? 0 : mz_open(img, size, &mz);
@@ -1294,6 +1298,8 @@ static int check(const uint8_t *img, uint32_t size, const char *path) {
             return 1;
         }
         printf("dos %s\n", ends_bat(path) ? "a DOS batch file" : "a DOS program");
+        const char *x = ends_bat(path) ? 0 : dos_extender(img, size);
+        if (x) printf("extender %s\n", x);
         return 0;
     }
     static struct ne_module m;
@@ -1750,6 +1756,7 @@ int main(int argc, char **argv) {
         // the program's settings name, so they are read now, before the sandbox closes.
         if (g_check) {
             w16_prefs_load(&g_w16_prefs, g_exe);
+            if (ends_bas(path)) find_qbasic(g_exe);
             if (w16_windows_dir(g_w16_prefs.drive_c, 1, 0, g_check_sys, sizeof g_check_sys) < 0) g_check_sys[0] = 0;
             if (w16_windows_dir(g_w16_prefs.drive_c, 0, 0, g_check_win, sizeof g_check_win) < 0) g_check_win[0] = 0;
         }
@@ -1759,6 +1766,10 @@ int main(int argc, char **argv) {
              && unveil(NULL, NULL) == 0 && pledge("stdio rpath", NULL) == 0;
     } else {
         w16_prefs_load(&g_w16_prefs, g_exe);
+        if (ends_bas(path) && find_qbasic(g_exe) < 0) {
+            fprintf(stderr, "w16: %s: needs QBASIC.EXE, in its folder or drive C:'s DOS, QBASIC or root folder\n", path);
+            return 1;
+        }
         if (g_w16_prefs.missing == W16_MISSING_ZERO) g_w16_skip_missing = 1;
         g_w16_jit = g_w16_prefs.jit && !g_no_jit;
         snprintf(g_w16_drive_c, sizeof g_w16_drive_c, "%s", g_w16_prefs.drive_c);
@@ -1816,9 +1827,22 @@ int main(int argc, char **argv) {
                     w16_drive_is_cd(d) ? " (CD-ROM)" : "", label[0] ? label : "nothing");
         }
     }
-    if (g_prompt) return run_dos(0, 0, W16_DOS_PROMPT);
+    if (g_prompt) return run_dos(g_exe, 0, 0, W16_DOS_PROMPT);
+    // A .BAS file: QBasic runs it, `QBASIC /RUN NAME.BAS` from its folder, the window and its settings
+    // and last run the .BAS's.
+    if (g_qbasic[0] && !g_check && !g_info) {
+        const char *base = strrchr(path, '/');
+        if (strchr(base ? base + 1 : path, ' ')) {      // QBasic's /RUN takes one word
+            fprintf(stderr, "w16: %s: QBasic cannot open a file whose name has a space\n", path);
+            return 1;
+        }
+        if ((size_t)snprintf(g_tail, sizeof g_tail, "/RUN %s", base ? base + 1 : path) >= sizeof g_tail)
+            return uargs_error(&PROG, "the command line is longer than DOS's 126 characters");
+    }
+    const char *prog = g_qbasic[0] && !g_check && !g_info ? g_qbasic : path;
     uint32_t size = 0;
-    uint8_t *img = slurp(path, &size);
+    uint8_t *img = g_check && ends_bas(path) ? 0 : slurp(prog, &size);
+    if (g_check && ends_bas(path)) return check(0, 0, path);
     if (!img) {
         fprintf(stderr, "w16: %s: %s\n", path,
                 size == UINT32_MAX ? "larger than any NE program" : strerror(errno));
@@ -1837,10 +1861,11 @@ int main(int argc, char **argv) {
             return uargs_error(&PROG, "the command line is longer than DOS's 126 characters");
     }
     // A DOS program is w16's too (docs/design/dos-design.md): NTVDM's one VDM, not a second binary.
-    int dos = mz_is_dos(img, size, path);
+    int dos = prog != path || mz_is_dos(img, size, path);
     if (g_check) return check(img, size, path);
-    if (!g_info && ends_bat(path)) return run_dos(img, size, W16_DOS_BATCH);
-    if (!g_info) return dos ? run_dos(img, size, W16_DOS_PROGRAM) : run(path, img, size);
+    // The program's own path absolute (g_exe), or its DOS name is relative to no drive.
+    if (!g_info && ends_bat(path)) return run_dos(g_exe, img, size, W16_DOS_BATCH);
+    if (!g_info) return dos ? run_dos(prog == path ? g_exe : prog, img, size, W16_DOS_PROGRAM) : run(path, img, size);
     if (dos) {
         struct mz_image mz;
         int e = mz_open(img, size, &mz);
@@ -1850,6 +1875,11 @@ int main(int argc, char **argv) {
         }
         mz_print_info(&mz, img);
         return 0;
+    }
+    if (ends_bas(path)) {
+        fprintf(stderr, "w16: %s: a QBasic program, text with no header to show\n", path);
+        free(img);
+        return 1;
     }
     static struct ne_module m;
     int err = ne_parse(img, size, &m);

@@ -301,6 +301,7 @@ static void free_all(struct dos16 *d) {
         uint8_t *b = cpu16_linear_ptr(&d->cpu, p->blocks[i], 1);
         if (b && lin16_size_of(b)) lin16_free(b);
     }
+    d->ext_held[DOS16_EXT_DPMI] = 0;                   // the program's blocks: the host's stack is not one
     if (p->pm_stack_mem) lin16_free(p->pm_stack_mem);
     free(p->fr);
     free(p->blocks);
@@ -804,20 +805,41 @@ int dosdpmi16_int31(struct dos16 *d) {
         c->r[R_CX].w = (uint16_t)((cx & 0xFF00) | 3);
         c->r[R_DX].w = 0x0870;
         return ok(c);
+    case 0x0500: {                                       // dpmi16.c's, within the machine's extended memory
+        shared(d);
+        uint8_t *q = cpu16_ptr32(c, c->sreg[S_ES], p->bits32 ? c->r[R_DI].e : c->r[R_DI].w, 0x30, 1);
+        if ((c->flags & F_CF) || !q) return 0;
+        uint32_t big = dos16_ext_largest(d), bigp = big >> 12, room = dos16_ext_room(d) >> 12, all = d->ext_cap >> 12;
+        memcpy(q + 0x00, &big, 4);
+        memcpy(q + 0x04, &bigp, 4);
+        memcpy(q + 0x08, &bigp, 4);
+        memcpy(q + 0x10, &room, 4);                      // unlocked pages, free pages
+        memcpy(q + 0x14, &room, 4);
+        memcpy(q + 0x18, &all, 4);                       // physical pages: the machine's
+        return 0;
+    }
     case 0x0501: {                                       // dpmi16.c's, the handle kept to free at the end
+        if (pair(bx, cx) > dos16_ext_largest(d)) return fail(c, DPMI_LINEAR_UNAVAIL);
         if (grow((void **)&p->blocks, &p->capblocks, p->nblocks + 1, sizeof *p->blocks) < 0)
             return fail(c, DPMI_LINEAR_UNAVAIL);
         shared(d);
-        if (!(c->flags & F_CF)) p->blocks[p->nblocks++] = pair(c->r[R_SI].w, c->r[R_DI].w);
+        if (c->flags & F_CF) return 0;
+        p->blocks[p->nblocks++] = pair(c->r[R_SI].w, c->r[R_DI].w);
+        dos16_ext_held(d, DOS16_EXT_DPMI, lin16_size_of(cpu16_linear_ptr(c, p->blocks[p->nblocks - 1], 1)));
         return 0;
     }
     case 0x0502: case 0x0503: {                          // only a block 0501h gave this program: never
         int i = block_index(p, pair(c->r[R_SI].w, c->r[R_DI].w));   // the host's stack or an XMS block
         if (i < 0) return fail(c, DPMI_INVALID_HANDLE);
+        uint32_t was = lin16_size_of(cpu16_linear_ptr(c, p->blocks[i], 1));
+        if (ax == 0x0503 && pair(bx, cx) > was && pair(bx, cx) - was > dos16_ext_room(d))
+            return fail(c, DPMI_LINEAR_UNAVAIL);
         shared(d);
         if (c->flags & F_CF) return 0;
         if (ax == 0x0503) p->blocks[i] = pair(c->r[R_SI].w, c->r[R_DI].w);
         else p->blocks[i] = p->blocks[--p->nblocks];
+        uint32_t now = ax == 0x0503 ? lin16_size_of(cpu16_linear_ptr(c, p->blocks[i], 1)) : 0;
+        dos16_ext_held(d, DOS16_EXT_DPMI, (int64_t)now - was);
         return 0;
     }
     case 0x0800: {                                       // a physical address: the first megabyte and the HMA are themselves

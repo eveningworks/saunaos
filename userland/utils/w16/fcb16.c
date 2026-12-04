@@ -272,7 +272,7 @@ static uint8_t find_label(struct dos16 *d, struct fcb *b) {
     char drv = fcb_drive(b->f), label[64];
     put16(b->f + S_NEXT, SEARCH_DONE);
     b->f[S_TAG] = SEARCH_TAG;
-    if (!drv || !w16_drive_label_of(drv, label, sizeof label)) return 0xFF;
+    if (!drv || !w16_dos_label(drv, label, sizeof label)) return 0xFF;
     uint32_t dta = w16_dos_get_dta();
     uint8_t *p = cpu16_ptr(&d->cpu, (uint16_t)(dta >> 16), (uint16_t)dta, 40, 1);
     if (!p) return 0xFF;
