@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 218 | 329 |
+| [The GUI](#the-gui) | 219 | 329 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **647** | **1048** |
+| **Total** | **648** | **1048** |
 <!-- END at-a-glance -->
 
 
@@ -757,6 +757,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] A planar VGA mode's memory is trapped only for the interpreter: the JIT must trap A000 before stage 4 runs DOS/4GW code
 - [ ] DOS stage 4: protected-mode games -- DPMI 0.9 complete, XMS, the JIT on DOS/4GW code; DOOM's DOS executable
 - [ ] DOS stage 5: DOS programs in Retro Launcher -- D2, the sidebar split by system, each program's own settings
+- [ ] DOS has no drive C: of its own: a DOS C: setting with stage 5's panel, and DOSBox's MOUNT at the prompt
 - [ ] DOS stage 6: the JIT for 16-bit real-mode code
 
 *18 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*

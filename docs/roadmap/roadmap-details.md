@@ -4165,6 +4165,8 @@ The plan and what each stage built are in `docs/design/dos-design.md`; these ent
 
 - [ ] **The DOS Sound Blaster lacks MIDI, ADPCM decoding and DMA identification; recording gives silence.** Not built in stage 3 (`userland/utils/w16/sb16.c`, 2026-12-04): the DSP's MIDI commands (30h-38h) and an MPU-401 at 330h, so General MIDI music has nowhere to go; ADPCM decoding -- 16h/17h, 74h-77h and their auto-init forms run on time and raise their interrupts, but play silence; E2h's DMA identification, which Creative's own diagnostics use; the ASP (0Fh, F9h); and recording, which writes silence through DMA. Each is a command `command()` ignores or treats as silent today.
 
+- [ ] **DOS has no drive C: of its own: a DOS C: setting with stage 5's panel, and DOSBox's MOUNT at the prompt.** Today DOS programs and the DOS Prompt share Windows programs' drive C: (`drive_c`, `/home/user/Win16`); `w16 --prompt FOLDER` starts in FOLDER but shows it on the drive that holds it (Z:, or D:-Y: when one maps it), and a per-program `.conf` can override `drive_c`. Picked 2026-12-04: wait for stage 5 -- a DOS drive C: setting there, the default when unset still Windows' C: -- and with it DOSBox's `MOUNT X folder` / `MOUNT -u X` at the prompt, for that window's session (no arguments: list the drives). Real systems: DOSBox mounts C: per configuration (`mount c` in `[autoexec]`), Boxer gives each game bundle its own C:, NTVDM used the real C: with a PIF's start folder.
+
 
 ## Layer 8 -- Tooling, observability and docs
 
