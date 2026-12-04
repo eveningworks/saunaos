@@ -740,6 +740,68 @@ reference.**
 - The oracle is the interpreter, which `cpu16_hostcheck.py` holds to
   the CPU: the JIT's cases are compared with it, not with the CPU.
 
+## Translated 16-bit code reads its segments as it runs; translated 32-bit code has them compiled in
+
+Picked 2026-12-04, building `docs/design/w16-jit-design.md`'s stage 3 for
+Tyrian (Borland Pascal under RTM) and every Win16 program.
+
+**What real systems do.** QEMU's translated x86 code adds the segment's
+base from its CPU state at every access (`env->segs[]`), and takes a
+segment load as an ordinary helper the block runs on past; the base is
+folded in only where the flags say a segment is flat. DOSBox's dynamic
+core assumes flat segments and falls back to its normal core when they
+are not. Neither compiles a segment's base into the code.
+
+**Why the two shapes here.** A 32-bit flat block keeps DS and SS for
+long stretches, so it was made for them -- keyed on them, their bases
+constants, a segment load ending the block -- and that stays: nothing
+in Lighthouse's or DOOM's code pays for a load per access. 16-bit code
+loads ES, and often DS, every few instructions: a far pointer IS a
+segment load (LES, LDS, POP ES), and Borland's and Microsoft's 16-bit
+compilers emit one per far access. Compiled in, every one of those would
+end the block and key a new one per data segment. So a 16-bit block
+reads each access's arena offset and reach from `c->jseg` -- two loads
+and a compare -- is keyed on CS alone, and a segment load called out
+from inside it is followed by `jseg_sync()`, the block running on.
+
+- `c->jseg` holds what is true now, not what a block was made for: it is
+  refreshed before every 16-bit block and after every call-out, from the
+  interpreter's descriptor cache, and invalidated by a descriptor change
+  as the fetch window is (`desc_gen`).
+- Its reach is cut where the arena ends, and is 0 for anything a
+  translated access may not touch (a null selector, a write to code, a
+  segment outside the arena): the interpreter takes those, and faults
+  as it always did.
+
+## A DOS program at full speed is paced on a window of milliseconds, not each one
+
+Picked 2026-12-04, measuring Tyrian on the ASUS for the 16-bit JIT.
+
+**What real systems do.** DOSBox's `cycles=max` adjusts its count about
+every quarter of a second from how much of the host CPU the emulation
+took over that time, never from one emulated millisecond, and lowers it
+quickly when it falls behind. Virtual machines with a programmed timer
+(QEMU's TCG with `-icount`'s shift auto) likewise steer on an average.
+
+**What w16 did, and why it failed.** `max_pace()` scaled each next
+millisecond's count toward the pace the last single millisecond ran at,
+a quarter of the way each time. A game's milliseconds differ in cost by
+far more than in count -- Tyrian's wait loop polling the keyboard and
+the mouse runs translated at full speed, then a frame drawn through far
+calls and interrupts the interpreter takes is several times dearer --
+so the count climbed on the cheap milliseconds and the dear ones
+overran, and emulated time fell to 55% of the wall clock. The music,
+timed by the emulated PIT, dragged; the JIT changed nothing (57%).
+
+**What it does now.** The count is set so the machine's milliseconds --
+running, the picture, the sound -- take 90% of real ones on average over
+32 of them (a frame or so), moving by half at most a window, and a
+window that ended 20 ms late and further behind than it began is cut
+by a quarter at least (one still catching up from an earlier window is
+not cut again). A window the
+machine spent mostly halted was waiting, and changes nothing. Tyrian's
+demo then keeps real time on the ASUS, interpreted or translated.
+
 ## A Win16 program's window is activated inside its own call, its caption through WM_NCACTIVATE
 
 Chosen 2026-11-16, after a code review of the Windows Basics work. A

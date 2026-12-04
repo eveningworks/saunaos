@@ -39,7 +39,7 @@ hypervisor.
 **w16 already has about half of what that needs, and it is the cheaper
 half.** Its CPU (`userland/utils/w16/cpu16.c`) runs 8086-to-486 integer
 code with 32-bit operands and segments, the x87 on the host FPU, and a
-JIT (`jit16*.c`) translates 32-bit flat code; `dpmi16.c` answers part of
+JIT (`jit16*.c`) translates protected-mode code; `dpmi16.c` answers part of
 DPMI 0.9; `file16.c` serves INT 21h's file, directory and date calls
 over drives C: to Z:; `io16.c` emulates the PIT's counters, CMOS and the
 retrace bit; w16 has a window, a sharp scaler, a CRT effect and sound
@@ -141,9 +141,9 @@ that already exists.
   timer, so slices are sized from the PIT.
 - **Speed.** A per-program instructions-per-millisecond budget (DOSBox's
   "cycles") keeps a game written for a 386 playable; "as fast as
-  possible" is a setting. Real-mode 16-bit code is interpreted at first:
-  the JIT translates 32-bit flat code only, and growing it to 16-bit is
-  a later stage.
+  possible" is a setting. Real-mode 16-bit code is interpreted: the JIT
+  translates protected-mode code (16-bit since 2026-12-04), and real
+  mode is a later stage.
 - **Display.** Text modes draw from a CP437 VGA font into a 720x400
   picture; graphics modes keep an indexed frame converted through the
   DAC's palette once a frame, then w16's scaler and CRT effect.
@@ -833,9 +833,11 @@ at once, DOOM's DOS executable included.
   address is where it is, as 0501h's), moves to and from real-mode
   memory, locks, resizes, the 32-bit 88h-8Fh; A20 always on, the HMA
   the first asker's, no UMBs.
-- **The JIT** starts when a 32-bit client switches (the `jit` setting
-  and `--no-jit` as for Win386) and translates its 32-bit flat code;
-  real mode stays interpreted (stage 6). While a planar mode is set, a
+- **The JIT** starts when a client switches (the `jit` setting and
+  `--no-jit` as for Win386) and translates its protected-mode code --
+  32-bit flat code, and since 2026-12-04 16-bit code too
+  (`docs/design/w16-jit-design.md`, stage 3); real mode stays
+  interpreted (stage 6). While a planar mode is set, a
   translated access checks the VGA window and leaves the block for the
   interpreter, whose rd/wr go through the latches; opening or closing
   the window flushes the translations (`cpu16_set_mmio()`). DOOM runs
@@ -843,9 +845,20 @@ at once, DOOM's DOS executable included.
   speed.
 - **Speed** (`--cycles auto|max|N`): auto runs real mode at 3000
   instructions an emulated millisecond and a DPMI program as fast as the
-  host goes -- the window scales the next millisecond's count so one
-  takes 85% of a real one; max does that always; N fixes it. The host
-  check, with no wall clock, runs max at 100000.
+  host goes; max does that always; N fixes it. The host check, with no
+  wall clock, runs max at 100000. **Running as fast as the machine goes**
+  (`dosapp16.c`'s `max_pace()`, reworked 2026-12-04): the count is set so
+  the machine's milliseconds -- running, the picture, the sound -- take
+  90% of real ones ON AVERAGE OVER 32 OF THEM, up by half or down by
+  half at most a window, a window that ended 20 ms late and further
+  behind than it began cut by a quarter at least. It had scaled toward each millisecond's own pace, a quarter
+  of the way each time, and a game's milliseconds differ by far more
+  than their count does -- Tyrian's wait loop runs translated at full
+  speed, its frames go through far calls and interrupts the interpreter
+  takes -- so the count climbed on the cheap ones and the dear ones
+  overran: emulated time fell to 55% of real time on the ASUS, the music
+  dragging, the JIT or not. Over a window it keeps real time in the demo,
+  the interpreter alone included.
 - **Tests**: `tools/w16/dos/dpmitest.asm` in `dos16_hostcheck.py` -- the
   386's FLAGS, free vectors, XMS's copy and lock, the switch, a
   descriptor, reflection and its results, 0300h, IRQ 0 in protected
@@ -1081,9 +1094,16 @@ machine with none). RTM takes ours, as a 16-bit client.
   ends it, and until then a second client is refused.
 - **REP is one step a repetition**, as DOSBox counts cycles: counted as
   one, Tyrian's frame copy made it run fifty times slower than real time.
-- **Speed**: Tyrian's demo keeps pace at 10,000 instructions an emulated
-  millisecond, so the interpreter (16-bit protected mode is not
-  translated) has room to spare on the ASUS.
+- **Speed**: measured on the ASUS 2026-12-04, the demo did not keep
+  pace -- the emulated clock at 55% of real time, the music dragging --
+  for the pacing's sake more than the interpreter's (stage 4's "Speed").
+  With the windowed pacing it keeps real time, and the JIT, translating
+  its 16-bit code since the same day, runs ~340,000 instructions an
+  emulated millisecond in it against the interpreter's ~30,000. It polls
+  the keyboard (INT 21h 0Bh) and the mouse (INT 33h 03h) ~300 times an
+  emulated millisecond while it waits: INT 33h's calls without a pointer
+  are answered in protected mode while nothing hooked real mode's
+  vector (`pm_mouse()`), where each was two mode switches.
 - **Tests**: `tools/w16/dos/pmdos.asm` in `dos16_hostcheck.py` -- the copy
   of itself that goes resident, the second client refused and then
   allowed, the extension, the PSP, both DTAs, a file made, found, read
@@ -1091,9 +1111,9 @@ machine with none). RTM takes ours, as a 16-bit client.
   far CALL and a RETF -- with a positive control each; LAR and LSL
   answer for a not-present selector (P clear), as a 386 does; and, local only,
   Tyrian: RTM loading it, and its demo drawn 16 s in.
-- **Not built**: INT 10h's and 33h's pointer calls and EXEC from
-  protected mode; translation for 32-bit clients; Windows'
-  LDT alias; Tyrian 2000.
+- **Not built**: INT 10h's calls and INT 33h's pointer calls and EXEC
+  from protected mode; translation for 32-bit clients; Windows' LDT
+  alias; Tyrian 2000.
 
 ## Not planned
 

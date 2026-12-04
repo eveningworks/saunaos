@@ -649,7 +649,9 @@ Lighthouse installs from its CD with its own Setup and plays its intro,
 full screen at the screen's height with its 4:3 kept. Their hot 32-bit
 code is TRANSLATED to the machine's own as it runs (a JIT, the `jit`
 setting; the interpreter does the rest and stays the reference): ~53
-MIPS on a 2015 laptop's i5, against ~19 interpreted. **Retro
+MIPS on a 2015 laptop's i5, against ~19 interpreted -- and so, since
+2026-12-04, is every Win16 program's 16-bit code, and a DOS program's
+under Borland's RTM (Tyrian 2.1's demo keeps real time on that laptop). **Retro
 Launcher** lists the programs found, as icons or a Details table, with a
 search box and an order (Name, Missing calls, Stand-ins, Last run... from a
 header click or View > Sort by), and for each one which Windows

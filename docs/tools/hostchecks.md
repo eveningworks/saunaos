@@ -1090,7 +1090,8 @@ the rest in the sweep. Each stays a standalone script with its own
   (`doom-dos/game/`, `SAUNAOS_DOOM_DOS`) starts a new game from the
   keyboard -- its picture through the JIT equal to the interpreter's, byte
   for byte, most of its instructions translated -- and quits to ENDOOM; Tyrian 2.1 (`tyrian/game/tyrian21`
-  and the `tyrian.cfg` its own setup wrote, `SAUNAOS_TYRIAN`) is loaded by RTM and plays its demo. `--positive-control` breaks a thing
+  and the `tyrian.cfg` its own setup wrote, `SAUNAOS_TYRIAN`) is loaded by RTM and plays its demo, its
+  16-bit code's picture through the JIT the interpreter's byte for byte, at least half its instructions translated. `--positive-control` breaks a thing
   per check in copies (`sel << 3`, no
   relocations, flags not reaching the IRET's frame, the ninth dot blank,
   the relocation table unbounded, INT 9 with no EOI, the PIT at twice its
@@ -1145,11 +1146,24 @@ the rest in the sweep. Each stays a standalone script with its own
   loop polling a byte only the tick sets, which must end, then a
   translated loop storing into and loading from an open device window
   (DOS's planar VGA), every access due at the device, and the same loop
-  with the window closed reaching memory. Eight JIT controls: a limit
-  check and the arena's bound 64 bytes late, a store into translated
-  code missed, ADC losing its carry, INC claiming CF, a call-out running
-  on past a fault, the dispatcher running past the tick, the device
-  window left unasked. Its driver,
+  with the window closed reaching memory. `16 jit` and `16 jit seq` do
+  the same in a 16-BIT code segment (a Win16 or RTM program's): the cases
+  gain near calls and returns, segment loads followed by an ES operand,
+  MOV from a segment register, ES overrides and loops whose block
+  branches back to its own start; every segment is inside an arena (a
+  data limit the operands reach; a 64 KiB segment by a linear base with
+  a register near 64 KiB, so an address wraps; the code inside the
+  data's reach); SP sometimes starts at 0-5 and ESP's high word is set;
+  a quarter of the cases end the code segment's 64 KiB. Both kinds also
+  compare the INSTRUCTION COUNT, which a DOS program's clock is made of.
+  Fourteen JIT controls: a limit check and the arena's bound 64 bytes
+  late, a store into translated code missed, ADC losing its carry, INC
+  claiming CF, a call-out running on past a fault, the dispatcher running
+  past the tick, the device window left unasked; and for 16-bit code an
+  address not wrapping at 64 KiB, a push moving ESP's high word, a
+  called-out segment load unseen by the rest of the block, a segment's
+  limit 64 bytes late, a looping block counting no instruction, a block
+  ending at 64 KiB leaving IP at 10000h. Its driver,
   `tools/w16/cpu16_check.c`, puts 16-bit code, data and stack segments in
   the process's LDT (`modify_ldt`, Wine's route), and runs each random
   instruction in the interpreter and natively, entered from 64-bit mode

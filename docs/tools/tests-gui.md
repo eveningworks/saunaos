@@ -2795,7 +2795,9 @@ runs first**: a `doom1.wad` with one
   gdi.exe at 2x keeps its caption band pixel for pixel and darkens the
   second screen line of each 3.1 row in its client; Alt+Space, E opens the
   Screen effect cascade, O saves `effect=off` (through hlpbroker) and the
-  client is plain again -- red when the effect covers the whole window. Retro Launcher runs a tile on a double
+  client is plain again -- red when the effect covers the whole window. `jit_picture`: gdi.exe's client
+  with every block of its 16-bit code translated at first arrival (`--jit-threshold 1`) is the
+  interpreter's (`--no-jit`) pixel for pixel, and its `--stats` file shows code ran translated. Retro Launcher runs a tile on a double
   click, `retrolauncher FILE` runs a program with no launcher window, and closing
   it records `ended`. A program's calls window (`retrolauncher --calls`) lists
   fault.exe's one missing call under two chips, every import with Show

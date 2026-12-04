@@ -7,8 +7,11 @@ would it take to run a Win386 program's 32-bit code translated rather
 than interpreted, and what must the kernel give a sandboxed process
 first?" Picked 2026-11-15, after the quick wins below, as "quick wins,
 then a JIT design to review". **STAGES 0 AND 1 ARE BUILT (2026-11-15):
-Lighthouse runs 53 MIPS on the ASUS against 19 interpreted. Stage 2,
-chaining blocks, is the next lever (measured below).**
+Lighthouse runs 53 MIPS on the ASUS against 19 interpreted. STAGE 3's
+16-BIT CODE IS BUILT (2026-12-04): Win16 programs' and Borland RTM
+programs' code (Tyrian) is translated too. Of stage 2, a block that
+branches back to its own start loops inside itself; chaining one block
+to another is the next lever (measured below).**
 
 ## The findings that shape the plan
 
@@ -177,19 +180,73 @@ per program and `--no-jit` -- no Retro Launcher control this stage.
 - A direct jump or call patched to the next translated block; an
   indirect one through a small hash. Return-address prediction is a
   later refinement.
+- **BUILT 2026-12-04, its smallest case: a block whose branch goes back
+  to its own start loops inside itself** (`jit16_x86.c`'s `branch()`) --
+  a wait loop polling a variable, an inner loop -- until `c->steps` with
+  what the call has done reaches `c->jit_stop`, which the dispatcher sets
+  to the tick or the slice's end, so both come exactly as they did. r15
+  carries the count of the passes before; the epilogue adds it. Tyrian's
+  demo had run 23 million two-instruction blocks a second through the
+  dispatcher. A block that left before an instruction says so in
+  `c->jit_early` now, since a looping block's count no longer tells.
 
-### Stage 3 -- only if a program needs it
+### Stage 3 -- 16-bit code -- BUILT 2026-12-04
 
-- 16-bit code (most Win16 programs spend their time in USER and GDI,
-  which are w16's own C), x87 (Lighthouse's SCI uses little).
+Tyrian 2.1 (Borland Pascal under Borland's RTM, 16-bit protected mode)
+lagged on the ASUS with its music dragging, and every Win16 program ran
+interpreted: `cpu16_run()` entered the JIT only for `c->cs32`. Now every
+protected-mode code segment is translated, real mode never (it stays
+the DOS design's later stage).
+
+- **The same translator at 16-bit default sizes**: a word operand and a
+  16-bit address unless 66 or 67 say otherwise, the 8086's ModRM pairs,
+  the sum wrapped at 64 KiB (`movzx eax, ax`, no flags touched), IP
+  wrapping too -- a block stops at 64 KiB, and a next IP or target past
+  it wraps -- and a stack that is SP with ESP's high word kept. A stack
+  segment with its B bit (ESP) is left to the interpreter.
+- **ITS SEGMENTS ARE NOT COMPILED IN**, the one difference of shape. A
+  32-bit flat block is made for its DS and SS (their bases constants,
+  keyed on them), which suits code that keeps them for long stretches.
+  16-bit code loads ES -- and DS -- every few instructions (a far pointer
+  is LES), so a 16-bit block reads each access's arena offset and reach
+  from `c->jseg` (cpu16.h) as it runs, is keyed on CS alone, and runs on
+  through a segment load the interpreter does for it from inside the
+  block: `jit16.c`'s `jseg_sync()` refreshes `c->jseg` before a block
+  runs and after every call-out. QEMU's shape (env's segment bases read
+  by translated code), rather than DOSBox's dynamic core, which assumes
+  flat segments. A segment outside the arena, a null selector, a write
+  to code: its reach is 0 and the access is the interpreter's. Any
+  segment register may be an operand's, CS's for reads.
+- MOV r/m, sreg is translated; the DPMI host's own stubs (`c->bop_cs`)
+  never are -- their BOP calls the host.
+- **Measured** (Tyrian's demo on the ASUS, `w16 --stats` over 90 s, the
+  same batch file each time -- `DATE 11-20-2026`, then `TYRIAN`, since
+  December's question waits for a key): before, the emulated clock ran
+  at 55% of real time and the picture changed 12.9 times a second;
+  after, 88% and 20.7, and from 30 s to 90 s (the demo, past its intro
+  and loading) exactly real time, 23 changes a second. Most of that is
+  DOS's own pacing (`docs/design/dos-design.md`, "Running as fast as the
+  machine goes"); what the JIT adds is headroom: ~340,000 instructions an
+  emulated millisecond in the demo against the interpreter's ~30,000
+  (a REP's repetitions are counted, as DOSBox counts them). The
+  interpreter keeps Borland's far calls and returns and the interrupts
+  (58 million of them in 16 emulated seconds on the dev host): they end
+  a block, as the plan's call-out rule says.
+- The x87 (Lighthouse's SCI uses little) stays the interpreter's.
 
 ## The oracle
 
 Every stage keeps the interpreter as the reference:
 
-- `tools/hostchecks/cpu16_hostcheck.py`'s 32-bit cases run through the
-  translator as one-instruction blocks, and its fuzz as random blocks,
-  against the host CPU and the interpreter both;
+- `tools/hostchecks/cpu16_hostcheck.py`'s 32-bit and 16-bit cases run
+  through the translator as one-instruction blocks and as sequences, and
+  its fuzz as random blocks, against the host CPU and the interpreter
+  both -- the 16-bit ones with every segment in an arena, an address
+  wrapping at 64 KiB, SP wrapping, a case ending the code segment's
+  64 KiB, segment loads and loops, the instruction counts compared too;
+- DOOM's picture (32-bit code) and Tyrian's (16-bit) through the JIT are
+  the interpreter's byte for byte (`dos16_hostcheck.py`), and gdi.exe's
+  window (`w16_gui_test.py`'s `jit_picture`);
 - `tools/bench/cpu16_bench.py`'s checksum must stay equal, and its MIPS
   is the number to beat;
 - a `jit=off` program setting (the `~/.config/win16/<program>.conf` file
