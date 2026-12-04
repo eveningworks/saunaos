@@ -24,6 +24,7 @@
 #include "jit16.h"
 #include "lin16.h"
 #include "dpmi16.h"
+#include "dosfs16.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +41,7 @@ enum {
     STUB_PM_CBRET = 0x0818,  // protected mode: a real-mode callback's procedure returning
     STUB_PM_RAW = 0x081C,    // protected mode: 0306h's switch to real mode, jumped to
     STUB_PM_EXCRET = 0x0820, // protected mode: an exception handler's RETF
+    STUB_MSDOS = 0x0824,     // protected mode: the "MS-DOS" extension's entry point (2Fh 168Ah), far-called
     STUB_RM_ROUTE = 0x0840,  // real mode: 1Ch, 23h and 24h routed to protected mode, 6 bytes each
     STUB_EXC = 0x0900,       // protected mode: exception k's default handler, 4 bytes each (32)
     STUB_CB = 0x0A00,        // real mode: callback i, 4 bytes each
@@ -50,7 +52,7 @@ enum {
 #define PM_STACK 0x4000u      // the locked protected-mode stack for interrupts and callbacks
 #define OWNER_HOST 0xFFF0     // a descriptor the host made: 0002h's and its own, never the program's to change
 
-enum { SUB_ENTRY, SUB_RM_RET, SUB_RM_RAW, SUB_PM_IRQRET, SUB_PM_CBRET, SUB_PM_RAW, SUB_PM_EXCRET, SUB_ROUTE };
+enum { SUB_ENTRY, SUB_RM_RET, SUB_RM_RAW, SUB_PM_IRQRET, SUB_PM_CBRET, SUB_PM_RAW, SUB_PM_EXCRET, SUB_MSDOS, SUB_ROUTE };
 
 // What a frame saved, and what its return does.
 enum { K_REFLECT, K_CALLRM, K_RMIRQ, K_ROUTE, K_CALLBACK, K_EXC };
@@ -75,6 +77,7 @@ struct vec { uint16_t sel; uint32_t off; };
 struct dos16_dpmi {
     uint8_t bits32;
     uint16_t psp, env_seg;        // the client's PSP, and its environment's segment before it became a selector
+    uint16_t psp_sel;             // ...and the PSP's selector, which 21h's 51h and 62h answer in protected mode
     uint16_t host_cs;             // the BIOS segment as protected-mode code: its BOPs are the host's
     uint16_t rm_stack;            // the host's real-mode stack: a segment of RM_STACK_PARAS
     uint16_t pm_stack;            // the locked stack's selector; its bytes
@@ -84,6 +87,7 @@ struct dos16_dpmi {
     struct vec exc[32];           // sel 0: the default (end the program)
     struct { uint8_t used; struct vec proc, st; } cb[NCB];
     uint32_t route_old[3];        // 1Ch, 23h, 24h's real-mode vectors before a protected-mode hook routed them
+    uint8_t resident;             // it ended with 31h: kept until its PSP's block is freed
     struct frame *fr;
     unsigned nfr, capfr;
     uint32_t *blocks;             // 0501h's handles, freed at the client's end
@@ -316,6 +320,22 @@ void dosdpmi16_free(struct dos16 *d) {
     d->cpu.bop_cs = 0;
 }
 
+// A client that stays resident (Borland's RTM, which serves the programs after it through INT 2Fh
+// and switches itself up with 0306h's raw switch) keeps its selectors, memory and vectors -- what
+// HDPMI and Windows' DOS boxes keep; only the calls it was in the middle of are abandoned.
+void dosdpmi16_resident(struct dos16 *d, uint16_t psp) {
+    struct dos16_dpmi *p = d->dpmi;
+    if (!p || p->psp != psp) return;
+    p->resident = 1;
+    p->nfr = 0;
+    set_mode(&d->cpu, 1);
+}
+
+void dosdpmi16_freed(struct dos16 *d, uint16_t seg) {
+    struct dos16_dpmi *p = d->dpmi;
+    if (p && p->resident && seg == p->psp && d->cpu.real) dosdpmi16_ended(d, seg);
+}
+
 void dosdpmi16_ended(struct dos16 *d, uint16_t psp) {
     struct dos16_dpmi *p = d->dpmi;
     if (!p || p->psp != psp) return;
@@ -383,6 +403,7 @@ static int mode_switch(struct dos16 *d) {
         return 0;
     }
     if (env) wr16(d, p->psp * 16u + 0x2C, sel_env);
+    p->psp_sel = sel_psp;
     c->bop_cs = p->host_cs;
     set_mode(c, 0);
     c->sreg[S_CS] = sel_cs;
@@ -450,6 +471,8 @@ void dosdpmi16_irq(struct dos16 *d, uint8_t n) {
     pm_deliver(d, p->pmvec[n], p->host_cs, STUB_PM_IRQRET);
 }
 
+static int pm_int21(struct dos16 *d);
+
 // The host's default for vector n, its frame on the stack: INT 31h answered here, 2Fh's 1686h too,
 // anything else reflected to real mode's vector n.
 static int pm_default(struct dos16 *d, uint8_t n) {
@@ -463,6 +486,24 @@ static int pm_default(struct dos16 *d, uint8_t n) {
         c->r[R_AX].w = 0;
         pm_iret(d, ARITH);
         return 0;
+    }
+    if (n == 0x2F && c->r[R_AX].w == 0x168A && !d->dpmi->bits32) {   // a vendor's extensions
+        const uint8_t *name = pm_ptr(d, c->sreg[S_DS], c->r[R_SI].w, 7);
+        if (name && !memcmp(name, "MS-DOS", 7)) {
+            c->r[R_AX].w &= 0xFF00;
+            c->sreg[S_ES] = d->dpmi->host_cs;
+            c->r[R_DI].w = STUB_MSDOS;
+        }
+        pm_iret(d, ARITH);
+        return 0;
+    }
+    if (n == 0x21 && !d->dpmi->bits32) {
+        int r = pm_int21(d);
+        if (r < 0) return -1;
+        if (r == 0) {
+            if (!c->fault) pm_iret(d, ARITH);              // a wait (FAULT_HALT) runs the stub again instead
+            return 0;
+        }
     }
     if (!push_frame(d, K_REFLECT)) return -1;
     to_real(d);
@@ -481,6 +522,7 @@ int dosdpmi16_exception(struct dos16 *d) {
     switch (c->fault) {
     case FAULT_DE: k = 0; break;
     case FAULT_UD: k = 6; break;
+    case FAULT_NP: k = 11; break;
     case FAULT_SS: k = 12; break;
     case FAULT_GP: case FAULT_HLT: k = 13; break;
     default: return -1;
@@ -488,7 +530,12 @@ int dosdpmi16_exception(struct dos16 *d) {
     if (!p->exc[k].sel) return -1;
     snprintf(p->exc_why, sizeof p->exc_why, "%s", c->fault_why);
     uint16_t cs = c->fault_cs, ss = c->sreg[S_SS];
-    uint32_t ip = c->fault_ip, sp = c->r[R_SP].e, fl = c->flags;
+    // #NP, and #SS from a load, are restarted once the handler has brought the segment in: SP as the
+    // instruction found it, before a RETF's or a far CALL's pops and pushes (fault_sp is the
+    // interpreter's; translated code faults only in 32-bit clients, which keep today's SP).
+    int restart = c->fault == FAULT_NP || (c->fault == FAULT_SS && c->fault_err);
+    uint32_t ip = c->fault_ip, sp = restart ? c->fault_sp : c->r[R_SP].e, fl = c->flags;
+    uint16_t err = c->fault_err;
     c->fault = FAULT_NONE;
     c->fault_why[0] = 0;
     if (!push_frame(d, K_EXC)) return -1;
@@ -497,10 +544,10 @@ int dosdpmi16_exception(struct dos16 *d) {
     c->r[R_SP].e = top;
     c->segc[S_SS] = 0;
     if (p->bits32) {
-        uint32_t f[8] = { ss, sp, fl, cs, ip, 0, p->host_cs, STUB_PM_EXCRET };
+        uint32_t f[8] = { ss, sp, fl, cs, ip, err, p->host_cs, STUB_PM_EXCRET };
         for (int i = 0; i < 8; i++) cpu16_push32(c, f[i]);
     } else {
-        uint16_t f[8] = { ss, (uint16_t)sp, (uint16_t)fl, cs, (uint16_t)ip, 0, p->host_cs, STUB_PM_EXCRET };
+        uint16_t f[8] = { ss, (uint16_t)sp, (uint16_t)fl, cs, (uint16_t)ip, err, p->host_cs, STUB_PM_EXCRET };
         for (int i = 0; i < 8; i++) cpu16_push(c, f[i]);
     }
     if (c->fault) return -1;
@@ -664,6 +711,132 @@ static void shared(struct dos16 *d) {
     w16_dpmi(c);
     g_w16_trace = trace;
     c->cs32 = was;
+}
+
+// --- the "MS-DOS" extension: DOS called from 16-bit protected mode ----------------------------
+// What Windows 3.x's DPMI host gives its programs, and Borland's RTM asks for by name before it loads
+// a Borland Pascal or C++ protected-mode program: INT 21h with SELECTORS in the registers. dosemu2's
+// translator and Windows' DOSX copy each buffer through low memory and run real mode's INT 21h; DOS
+// here is host C reaching memory through cpu16_ptr(), which resolves a selector as readily as a
+// segment, so most calls run as they are -- only what takes or gives a segment is translated. A real-
+// mode hook on INT 21h is not seen by these calls (NTVDM's DOSX is the same).
+
+static int pm_dos_ok(struct cpu16 *c) { c->flags &= (uint16_t)~F_CF; return 0; }
+static int pm_dos_fail(struct cpu16 *c, uint16_t err) { c->r[R_AX].w = err; c->flags |= F_CF; return 0; }
+
+// A selector of conventional memory, as DOSX took one: the paragraph its base is.
+static int conv_seg(struct dos16 *d, uint16_t sel, uint16_t *seg) {
+    uint32_t base;
+    if (cpu16_linear_base(&d->cpu, sel, &base) < 0 || (base & 15) || base >= 0x100000u) return 0;
+    *seg = (uint16_t)(base >> 4);
+    return 1;
+}
+
+// 0 answered here (CF says how), 1 for real mode as it is (no pointer in it), -1 a fault.
+static int pm_int21(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    struct dos16_dpmi *p = d->dpmi;
+    uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8), al = (uint8_t)c->r[R_AX].w;
+    if (g_w16_trace)
+        fprintf(g_w16_trace, "PM INT 21h AX=%04x BX=%04x CX=%04x DX=%04x DS=%04x ES=%04x\n", c->r[R_AX].w,
+                c->r[R_BX].w, c->r[R_CX].w, c->r[R_DX].w, c->sreg[S_DS], c->sreg[S_ES]);
+    switch (ah) {
+    case 0x00: case 0x31: case 0x4C:                     // the end: real mode's, where the PSP's return is
+        return 1;
+    case 0x25: {                                         // a vector: protected mode's, as 0205h
+        int dflt = c->sreg[S_DS] == p->host_cs && c->r[R_DX].w == STUB_PMVEC + al * 4u;
+        p->pmvec[al] = dflt ? (struct vec){ 0, 0 } : (struct vec){ c->sreg[S_DS], c->r[R_DX].w };
+        route(d, al, !dflt);
+        return 0;
+    }
+    case 0x35: {
+        struct vec v = p->pmvec[al].sel ? p->pmvec[al] : default_vec(p, al);
+        c->sreg[S_ES] = v.sel;
+        c->r[R_BX].w = (uint16_t)v.off;
+        return 0;
+    }
+    case 0x48: {                                         // memory: DOS's, as 0100h, AX its selector
+        uint16_t bx = c->r[R_BX].w, largest = 0, n = 0;
+        uint16_t seg = bx ? dos16_mem_alloc_largest(d, bx, &largest) : 0;
+        if (!seg) { c->r[R_BX].w = largest; return pm_dos_fail(c, 8); }
+        uint16_t sel = grow((void **)&p->dosmem, &p->capdosmem, p->ndosmem + 1, sizeof *p->dosmem) < 0
+                           ? 0 : dos_mem_sels(d, seg, bx, &n);
+        if (!sel) { dos16_mem_free(d, seg); c->r[R_BX].w = 0; return pm_dos_fail(c, 8); }
+        p->dosmem[p->ndosmem++] = (typeof(*p->dosmem)){ seg, sel, n };
+        c->r[R_AX].w = sel;
+        return pm_dos_ok(c);
+    }
+    case 0x49: {
+        int i = dos_mem_find(p, c->sreg[S_ES]);
+        uint16_t seg;
+        if (i < 0) {                                     // any other selector of a block: its paragraph
+            if (!conv_seg(d, c->sreg[S_ES], &seg)) return pm_dos_fail(c, 9);
+            dos16_mem_free(d, seg);
+            return pm_dos_ok(c);
+        }
+        dos16_mem_free(d, p->dosmem[i].seg);
+        for (unsigned k = 0; k < p->dosmem[i].n; k++) free_sel(d, (uint16_t)(p->dosmem[i].sel + 8 * k));
+        p->dosmem[i] = p->dosmem[--p->ndosmem];
+        c->sreg[S_ES] = 0;
+        return pm_dos_ok(c);
+    }
+    case 0x4A: {
+        int i = dos_mem_find(p, c->sreg[S_ES]);
+        uint16_t bx = c->r[R_BX].w, largest = 0, seg;
+        if (i < 0) {                                     // the PSP's block, say: resized where it is
+            if (!conv_seg(d, c->sreg[S_ES], &seg)) return pm_dos_fail(c, 9);
+            if (dos16_mem_resize_largest(d, seg, bx, &largest) < 0) {
+                c->r[R_BX].w = largest;
+                return pm_dos_fail(c, 8);
+            }
+            return pm_dos_ok(c);
+        }
+        if ((bx + 0xFFFu) >> 12 > p->dosmem[i].n) { c->r[R_BX].w = 0; return pm_dos_fail(c, 8); }
+        if (dos16_mem_resize_largest(d, p->dosmem[i].seg, bx, &largest) < 0) {
+            c->r[R_BX].w = largest;
+            return pm_dos_fail(c, 8);
+        }
+        uint32_t bytes = (uint32_t)bx * 16u;
+        for (unsigned k = 0; k < p->dosmem[i].n; k++) {
+            uint32_t left = bytes > k * 0x10000u ? bytes - k * 0x10000u : 0;
+            c->desc[cpu16_index(p->dosmem[i].sel) + k].limit = left > 0x10000u ? 0xFFFF : (left ? left - 1 : 0);
+        }
+        cpu16_desc_changed(c);
+        return pm_dos_ok(c);
+    }
+    case 0x51: case 0x62:                                // the PSP: a selector of it
+        c->r[R_BX].w = d->psp == p->psp ? p->psp_sel : seg_sel(d, d->psp);
+        return 0;
+    case 0x50: {                                         // ...and back: the segment its base is
+        uint32_t base;
+        if (cpu16_linear_base(c, c->r[R_BX].w, &base) == 0 && !(base & 15) && base < 0x100000u)
+            d->psp = (uint16_t)(base >> 4);
+        return 0;
+    }
+    case 0x2F:                                           // the DTA: one DOS set in real mode, as a selector
+        if (w16_dos_dta_real()) {
+            uint32_t dta = w16_dos_get_dta();
+            c->sreg[S_ES] = seg_sel(d, (uint16_t)(dta >> 16));
+            c->r[R_BX].w = (uint16_t)dta;
+            return 0;
+        }
+        break;
+    case 0x4B: case 0x26: case 0x55:                     // a program or a PSP by segment: not translated
+        return pm_dos_fail(c, 1);
+    }
+    // A Ctrl+Break DOS sees at this call is INT 23h raised in real mode: a console call with no
+    // pointer goes down to have it; one with a pointer leaves it pending for the next.
+    int brk = d->break_pending;
+    if (brk && ah >= 0x01 && ah <= 0x0B && ah != 0x09 && ah != 0x0A) return 1;
+    d->break_pending = 0;
+    int r = dos16_int21(d);
+    if (brk && !d->break_pending) d->break_pending = 1;
+    if (r < 0 || c->fault) return r;
+    // Answers that are a segment: 34h's InDOS flag, 52h's list of lists, 63h's lead-byte table, 5D06h's
+    // swappable data area.
+    if (ah == 0x34 || ah == 0x52) c->sreg[S_ES] = seg_sel(d, c->sreg[S_ES]);
+    if ((ah == 0x63 || (ah == 0x5D && al == 0x06)) && !(c->flags & F_CF)) c->sreg[S_DS] = seg_sel(d, c->sreg[S_DS]);
+    return 0;
 }
 
 // INT 31h. 0 answered (CF says how), 1 a real-mode call begun, -1 a fault.
@@ -897,6 +1070,9 @@ static int rm_return(struct dos16 *d) {
         return 0;
     }
     uint8_t *s = pm_ptr(d, f.st_sel, f.st_off, RS_SIZE);
+    if (g_w16_trace)
+        fprintf(g_w16_trace, "  real mode returned AX=%04x BX=%04x CX=%04x DX=%04x ES=%04x FL=%04x\n", c->r[R_AX].w,
+                c->r[R_BX].w, c->r[R_CX].w, c->r[R_DX].w, c->sreg[S_ES], c->flags);
     if (s) regs_to(c, s);
     ctx_load(c, &f.c);
     c->flags &= (uint16_t)~F_CF;
@@ -1067,6 +1243,10 @@ int dosdpmi16_bop(struct dos16 *d, uint8_t bop, uint8_t n) {
     case SUB_PM_CBRET: return c->real ? -1 : cb_return(d);
     case SUB_PM_RAW: return c->real ? -1 : raw_switch(d, 0);
     case SUB_PM_EXCRET: return c->real ? -1 : exc_return(d);
+    case SUB_MSDOS:                                      // the extension's functions: none (Windows' 0100h,
+        if (c->real) return -1;                          // the LDT's own selector, is not offered)
+        c->flags |= F_CF;
+        return 0;
     default:
         if (n >= SUB_ROUTE && c->real) return routed(d, n - SUB_ROUTE);
         return -1;
@@ -1078,12 +1258,13 @@ void dosdpmi16_stubs(uint8_t *bios) {
     static const struct { uint16_t at; uint8_t sub; } subs[] = {
         { STUB_ENTRY, SUB_ENTRY }, { STUB_RM_RET, SUB_RM_RET }, { STUB_RM_RAW, SUB_RM_RAW },
         { STUB_PM_IRQRET, SUB_PM_IRQRET }, { STUB_PM_CBRET, SUB_PM_CBRET }, { STUB_PM_RAW, SUB_PM_RAW },
-        { STUB_PM_EXCRET, SUB_PM_EXCRET },
+        { STUB_PM_EXCRET, SUB_PM_EXCRET }, { STUB_MSDOS, SUB_MSDOS },
     };
     for (unsigned i = 0; i < sizeof subs / sizeof subs[0]; i++) {
         uint8_t *s = bios + subs[i].at;
         s[0] = 0xC4; s[1] = 0xC4; s[2] = DOS16_BOP_DPMI; s[3] = subs[i].sub;
     }
+    bios[STUB_MSDOS + 4] = 0xCB;                         // retf
     bios[STUB_SAVE] = 0xCB;                              // retf
     bios[STUB_SAVE32] = 0x66; bios[STUB_SAVE32 + 1] = 0xCB;   // retfd
     for (unsigned k = 0; k < 3; k++) {                   // BOP, then IRET

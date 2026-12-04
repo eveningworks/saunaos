@@ -144,7 +144,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
            "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
-           "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm"]
+           "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -296,6 +296,21 @@ CONTROLS = [
     ("a port read sees the slice's start", "pc16.c",
      "    uint64_t pos = d->pos + (d->in_slice ? d->cpu.steps - d->slice_steps : 0);", "    uint64_t pos = d->pos;",
      "sound D"),
+    ("a 16-bit client's DOS calls are reflected untranslated", "dosdpmi16.c",
+     "    if (n == 0x21 && !d->dpmi->bits32) {", "    if (0) {", "pmdos"),
+    ("the MS-DOS extension is not offered", "dosdpmi16.c", "        if (name && !memcmp(name, \"MS-DOS\", 7)) {",
+     "        if (name && 0) {", "pmdos"),
+    ("2Fh hands protected mode the real-mode DTA's segment", "dosdpmi16.c", "        if (w16_dos_dta_real()) {",
+     "        if (0) {", "pmdos"),
+    ("a find writes a real-mode DTA through a selector", "dosfs16.c", "    if (g_dta_real == c->real) return",
+     "    if (1) return", "pmdos"),
+    ("a not-present selector loads", "cpu16.c", "    if (d && d->kind == D_ABSENT) {", "    if (0) {", "pmdos"),
+    ("#NP is restarted with the pushes and pops done", "dosdpmi16.c", "sp = restart ? c->fault_sp : c->r[R_SP].e",
+     "sp = restart ? c->r[R_SP].e : c->r[R_SP].e", "pmdos"),
+    ("a resident client's host is torn down", "dos16.c", "    if (how == DOS16_END_RESIDENT) dosdpmi16_resident(d, psp);",
+     "    if (0) dosdpmi16_resident(d, psp);", "pmdos"),
+    ("freeing a resident client's PSP keeps it", "dos16.c", "    if (!err) dosdpmi16_freed(d, seg);",
+     "    (void)dosdpmi16_freed;", "pmdos"),
     ("real mode holds IOPL clear, as a 286", "cpu16.c", "c->real ? 0x7FD5 : 0x0FD5", "c->real ? 0x0FD5 : 0x0FD5",
      "dpmitest"),
     ("the user vectors are BIOS stubs", "bios16.c", "if ((n >= 0x60 && n <= 0x67) || n >= 0xF1) continue;",
@@ -364,6 +379,7 @@ EXPECT = {
     "filetest": ("ended 0", ["FILES OK"], (1, 0)),
     "fcbtest": ("ended 0", ["FCB OK"], (1, 0)),
     "dpmitest": ("ended 0", ["protected mode", "[]", "DPMI OK"], (3, 0)),
+    "pmdos": ("ended 0", ["PMDOS OK"], (1, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
@@ -926,6 +942,9 @@ def screen(exe, path, keys, ms, at=None):
 
 OW = os.path.expanduser(os.environ.get("SAUNAOS_OW", "~/CodingProjects/saunaos-other/openwatcom/ow"))
 DOOM_DOS = os.path.expanduser(os.environ.get("SAUNAOS_DOOM_DOS", "~/CodingProjects/saunaos-other/doom-dos/game"))
+# Tyrian 2.1, the authors' freeware release, and the tyrian.cfg its own first-run setup wrote (FM music,
+# Sound Blaster effects): without one it stops at that setup screen.
+TYRIAN = os.path.expanduser(os.environ.get("SAUNAOS_TYRIAN", "~/CodingProjects/saunaos-other/tyrian"))
 DOS4GW_HELLO = rb"""#include <stdio.h>
 #include <stdlib.h>
 int main(int argc, char **argv) {
@@ -1023,6 +1042,48 @@ def extender_programs(exe, tmp, fail):
         fail("doom", "DOOM's quit (F10, Y) ended as\n  " + "\n  ".join(out.stdout.splitlines()[:4] + out.stderr.splitlines()[-5:]))
     else:
         print("  ok  DOOM: F10 and Y quit to its ENDOOM screen, back in real mode, exit 0")
+
+
+def tyrian(exe, tmp, fail):
+    """A 16-bit protected-mode program, when this machine has one (local only): Tyrian 2.1, a Borland
+    Pascal program Borland's RTM loads -- the "MS-DOS" extension, DOS from protected mode, its
+    segments brought in on demand through #NP, RTM staying resident between its two programs."""
+    game = os.path.join(TYRIAN, "game", "tyrian21")
+    if not os.path.exists(os.path.join(game, "file0001.exe")) or not os.path.exists(os.path.join(TYRIAN, "tyrian.cfg")):
+        print(f"  --  Tyrian: SKIPPED -- no tyrian21 and tyrian.cfg in {TYRIAN} (its files stay local)")
+        return
+    d = os.path.join(tmp, "tyrian")
+    shutil.copytree(game, d)
+    for f in os.listdir(d):
+        if f.upper() != f:
+            os.rename(os.path.join(d, f), os.path.join(d, f.upper()))
+    shutil.copy(os.path.join(TYRIAN, "tyrian.cfg"), os.path.join(d, "TYRIAN.CFG"))
+    out = subprocess.run([exe, "run", os.path.join(d, "TYRIAN.EXE"), "--ms", "2500"], capture_output=True, text=True,
+                         errors="replace")
+    rows = [re.sub(r"^row \d+ ", "", ln) for ln in out.stdout.splitlines() if ln.startswith("row ")]
+    if out.returncode or not out.stdout.startswith("running after") or "Welcome to... >> Tyrian v2.1 <<" not in rows:
+        fail("tyrian", "Tyrian's start ran as\n  " + "\n  ".join(out.stdout.splitlines()[:8] + out.stderr.splitlines()[-5:]))
+        return
+    print("  ok  Tyrian: RTM loads it and its own code runs in protected mode, 2.5 s in")
+    # 'n' answers December's "Activate Christmas?"; any other month it skips a logo. 16 s in, the demo.
+    ppm = os.path.join(tmp, "tyrian.ppm")
+    out = subprocess.run([exe, "run", os.path.join(d, "TYRIAN.EXE"), "--ms", "16000", "--keys", "n", "--at", "3000",
+                          "--ppm", ppm], capture_output=True, text=True, errors="replace")
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    if out.returncode or not out.stdout.startswith("running after") or not frames or frames[-1][0] != 320:
+        fail("tyrian", "Tyrian drew no game picture:\n  " + "\n  ".join(out.stdout.splitlines()[:6]))
+        return
+    w, px = frames[-1]
+
+    def at(x, y):
+        i = (y * w + x) * 3
+        return tuple(px[i:i + 3])
+    view = {at(x, y) for x in range(0, 260, 4) for y in range(8, 180, 4)}
+    hud = {at(x, y) for x in range(266, 320, 2) for y in range(0, 200, 4)}
+    if len(view) < 24 or len(hud) < 8:
+        fail("tyrian", f"Tyrian's picture is not its demo: {len(view)} colours in the view, {len(hud)} in the panel")
+    else:
+        print(f"  ok  Tyrian: its demo plays 16 s in ({len(view)} colours in the view, the panel drawn)")
 
 
 def msdos_tools(exe, tmp, fail):
@@ -1181,6 +1242,7 @@ def check(exe, files, tmp, msdos=True):
     if msdos:                                          # no control breaks only it: run once
         msdos_tools(exe, tmp, fail)
         extender_programs(exe, tmp, fail)
+        tyrian(exe, tmp, fail)
 
     for name in ("hello", "helloexe"):
         fz = subprocess.run([exe, "fuzz", files[name], "3000", "11"], capture_output=True, text=True, errors="replace")

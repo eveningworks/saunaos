@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 217 | 338 |
+| [The GUI](#the-gui) | 218 | 338 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **646** | **1057** |
+| **Total** | **647** | **1057** |
 <!-- END at-a-glance -->
 
 
@@ -753,6 +753,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] A DOS extender that switches the CPU itself rather than asking DPMI -- DOS/32A, raw XMS or VCPI -- stops at its LGDT
 - [ ] DPMI serves one program at a time and has no 1.0 functions
+- [ ] DOS from 16-bit protected mode (the "MS-DOS" extension) lacks INT 10h and 33h pointer calls and EXEC; none for 32-bit clients
 - [ ] DOS's VESA lacks the 16-colour 104h and 106h, VBE 3.0's refresh rates and stereo, and a hardware cursor
 - [ ] DOS's VESA 102h (planar 800x600) refuses 4F06h and 4F07h: no scrolling or page flipping there
 - [ ] DOS's EMS lacks LIM 4.0's 55h and 56h (alter the page map and jump or call)

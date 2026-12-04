@@ -811,7 +811,7 @@ at once, DOOM's DOS executable included.
 - **INT 31h**: descriptors (0000h-000Ch, from `dpmi16.c`, with 0002h's
   one selector a segment), DOS memory (0100h-0102h, a selector each 64
   KiB), real- and protected-mode vectors, exception handlers for 00h,
-  06h, 0Ch and 0Dh (the faults the interpreter raises; DPMI 0.9's frame
+  06h, 0Bh (since RTM), 0Ch and 0Dh (the faults the interpreter raises; DPMI 0.9's frame
   on the locked stack, the handler's RETF resuming where the frame
   says), 0300h-0306h (simulated interrupts, far and IRET calls with
   stack words copied, 32 callbacks, raw switches, no state to save),
@@ -1036,6 +1036,64 @@ DPMI client calling the copied protected-mode code
 fit and moved above the taskbar). Not built: VBE 3.0's refresh rates and
 stereo, the 16-colour 104h and 106h, 4F06h and 4F07h in the planar 102h, a hardware cursor, VBE/AF; and DPMI
 1.0's 0801h unmapping changes nothing.
+
+## Borland's RTM as built (2026-12-04): 16-bit protected-mode programs
+
+Picked 2026-12-04, over stage 6, the raw-switch extenders and an ASUS
+pass: make Tyrian 2.1 run (the authors' freeware release, kept local
+like DOOM). Its `TYRIAN.EXE` is a 4 KB launcher for `FILE0001.EXE`, a
+Borland Pascal 7 protected-mode program: an NE file whose stub loads
+Borland's RTM (`RTM.EXE`, with `DPMI16BI.OVL` as its own DPMI host for a
+machine with none). RTM takes ours, as a 16-bit client.
+
+- **What real systems do.** Windows 3.x's DPMI host offers the "MS-DOS"
+  extension (INT 2Fh 168Ah) and with it INT 21h from protected mode,
+  each buffer copied through a real-mode transfer buffer; dosemu2's
+  translator and HDPMI do the same. RTM refuses a host without it ("no
+  DOS extensions in the DPMI server") unless Windows' enhanced mode
+  answers 1600h. We offer the extension but translate in the host's DOS
+  (`docs/decisions/gui-w16.md`, "A 16-bit DPMI program's DOS calls...").
+- **DOS from protected mode** (`dosdpmi16.c`'s `pm_int21()`, 16-bit
+  clients only): INT 21h runs in the host as it is, since `cpu16_ptr()`
+  reads a selector as readily as a segment; vectors, memory, the PSP,
+  2Fh's DTA set in real mode, and the segments 34h, 52h, 5D06h and 63h
+  answer are translated; 00h, 31h and 4Ch go down to real mode; EXEC,
+  26h and 55h are refused. The extension's entry point answers no
+  function (Windows' 0100h, the LDT's own selector, is not offered).
+  DOS gained 5D06h (the swappable data area: its critical-error and
+  InDOS flags) and 5D0Ah, which RTM asks for.
+- **The DTA in either mode** (`dosfs16.c`): a find or an FCB call run in
+  protected mode writes the DTA DOS set in real mode through its linear
+  address, and the other way round; an EXEC from 0300h saves a protected-
+  mode DTA as the real-mode segment:offset it is. 49h and 4Ah take any
+  selector of a paragraph (the PSP's, the environment's), as DOSX did.
+  Ctrl+Break seen at a console call goes down to real mode for INT 23h;
+  at a call with a pointer it waits for the next.
+- **Segments on demand**: a descriptor 000Ch or 0009h marks not present
+  is kept (`cpu16.h`'s `D_ABSENT`), loading it into a segment register
+  or CS is #NP (exception 0Bh) with the selector as the error code, and
+  the frame's SP is the one the instruction found, so the far CALL or
+  RETF that touched it runs again once RTM's handler has loaded the
+  segment and marked it present.
+- **A resident client**: RTM ends with 31h from protected mode and stays
+  to load the program through INT 2Fh, switching itself up with 0306h.
+  Its selectors, memory and vectors stay; freeing its PSP's block (49h)
+  ends it, and until then a second client is refused.
+- **REP is one step a repetition**, as DOSBox counts cycles: counted as
+  one, Tyrian's frame copy made it run fifty times slower than real time.
+- **Speed**: Tyrian's demo keeps pace at 10,000 instructions an emulated
+  millisecond, so the interpreter (16-bit protected mode is not
+  translated) has room to spare on the ASUS.
+- **Tests**: `tools/w16/dos/pmdos.asm` in `dos16_hostcheck.py` -- the copy
+  of itself that goes resident, the second client refused and then
+  allowed, the extension, the PSP, both DTAs, a file made, found, read
+  into a 48h block, 25h/35h, 34h and 5D06h, and #NP on a data load, a
+  far CALL and a RETF -- with a positive control each; LAR and LSL
+  answer for a not-present selector (P clear), as a 386 does; and, local only,
+  Tyrian: RTM loading it, and its demo drawn 16 s in.
+- **Not built**: INT 10h's and 33h's pointer calls and EXEC from
+  protected mode; translation for 32-bit clients; Windows'
+  LDT alias; Tyrian 2000.
 
 ## Not planned
 

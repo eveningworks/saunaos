@@ -46,7 +46,7 @@ static struct cpu16_desc *changeable(struct cpu16 *c, uint16_t sel) {
     unsigned i = cpu16_index(sel);
     if (i == 0 || i >= CPU16_MAX_DESC || (sel & 7) != 7) return 0;
     struct cpu16_desc *d = &c->desc[i];
-    return (d->kind == D_DATA || d->kind == D_CODE) && d->owner == CPU16_OWNER_ALLOC ? d : 0;
+    return (d->kind == D_DATA || d->kind == D_CODE || d->kind == D_ABSENT) && d->owner == CPU16_OWNER_ALLOC ? d : 0;
 }
 
 // Any data or code selector, to read: DPMI's 0006h and 000Bh answer for w16's own as Windows' did.
@@ -54,7 +54,7 @@ static struct cpu16_desc *readable(struct cpu16 *c, uint16_t sel) {
     unsigned i = cpu16_index(sel);
     if (i == 0 || i >= CPU16_MAX_DESC || (sel & 7) != 7) return 0;
     struct cpu16_desc *d = &c->desc[i];
-    return d->kind == D_DATA || d->kind == D_CODE ? d : 0;
+    return d->kind == D_DATA || d->kind == D_CODE || d->kind == D_ABSENT ? d : 0;
 }
 
 // ES:DI, or ES:EDI from 32-bit code, as DPMI's buffer arguments are.
@@ -72,7 +72,8 @@ static void desc_bytes(struct cpu16 *c, uint16_t sel, const struct cpu16_desc *d
     uint32_t lim = d->limit;
     int g = lim > 0xFFFFF;
     if (g) lim >>= 12;
-    uint8_t access = d->kind == D_CODE ? 0xFA : 0xF2;   // present, DPL 3, code readable / data writable
+    int code = d->kind == D_CODE || (d->kind == D_ABSENT && (d->flags & CPU16_DF_CODE));
+    uint8_t access = (uint8_t)((code ? 0x7A : 0x72) | (d->kind != D_ABSENT ? 0x80 : 0));   // DPL 3, readable/writable
     out[0] = (uint8_t)lim;
     out[1] = (uint8_t)(lim >> 8);
     out[2] = (uint8_t)base;
@@ -87,8 +88,10 @@ static void desc_bytes(struct cpu16 *c, uint16_t sel, const struct cpu16_desc *d
 // CH's bit 6 the D/B bit. G is the limit's business (0008h sets the limit in
 // bytes, as w16 keeps it), so it is not kept.
 static int set_rights(struct cpu16_desc *d, uint8_t access, uint8_t ext) {
-    if (!(access & 0x10) || !(access & 0x80)) return -1;   // a system descriptor, or not present
-    d->kind = access & 0x08 ? D_CODE : D_DATA;
+    if (!(access & 0x10)) return -1;                    // a system descriptor
+    d->kind = !(access & 0x80) ? D_ABSENT : access & 0x08 ? D_CODE : D_DATA;
+    if (access & 0x08) d->flags |= CPU16_DF_CODE;
+    else d->flags &= (uint8_t)~CPU16_DF_CODE;
     if (ext & 0x40) d->flags |= CPU16_DF_BIG;
     else d->flags &= (uint8_t)~CPU16_DF_BIG;
     return 0;

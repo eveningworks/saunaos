@@ -509,7 +509,7 @@ _Static_assert(DOS16_DATA_SEG > 0x0070u && DOS16_CLOCK_OFF + 18 <= (DOS16_FIRST_
 static void dos_data_init(struct dos16 *d) {
     uint8_t *base = d->mem + at(DOS16_DATA_SEG, 0);
     wr16(d, at(DOS16_DATA_SEG, DOS16_DBCS_OFF), 0);
-    base[DOS16_INDOS_OFF] = 0;
+    memset(base + DOS16_SDA_OFF, 0, 0x20);
     base[DOS16_CASEMAP_OFF] = 0xCB;                    // the case map: a RETF, every character as it is
     // The list of lists, DOS 5's layout, as far as a program reads it (MEM walks the MCBs from -2 and
     // the device chain from NUL): no DPBs, CDSs or buffers to hand out (FFFF:FFFF), LASTDRIVE Z:,
@@ -1129,7 +1129,9 @@ static int f48(struct dos16 *d) {
     return ok(d);
 }
 static int f49(struct dos16 *d) {
-    int err = mem_free(d, d->cpu.sreg[S_ES]);
+    uint16_t seg = d->cpu.sreg[S_ES];
+    int err = mem_free(d, seg);
+    if (!err) dosdpmi16_freed(d, seg);
     return err ? fail(d, err) : ok(d);
 }
 static int f4a(struct dos16 *d) {
@@ -1286,7 +1288,7 @@ static int f4b(struct dos16 *d) {
     for (unsigned i = 0; i < 2; i++) memcpy(d->mem + at(child, (uint16_t)(0x5C + i * 0x10)), fcbs[i], 12);
     wr16(d, at(parent, PSP_SAVE_SP), c->r[R_SP].w);
     wr16(d, at(parent, PSP_SAVE_SS), c->sreg[S_SS]);
-    uint32_t dta = w16_dos_get_dta();
+    uint32_t dta = w16_dos_dta_seg_off(c);            // a DPMI program's, from 0300h: as the parent's segment
     wr16(d, at(parent, PSP_DTA), (uint16_t)dta);
     wr16(d, at(parent, PSP_DTA + 2), (uint16_t)(dta >> 16));
     d->psp = child;
@@ -1326,7 +1328,8 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     d->ret_code = (uint16_t)(how << 8 | code);
     d->break_pending = 0;                              // a break the program never read ends with it
     command16_ended(d, psp);
-    dosdpmi16_ended(d, psp);                           // a DPMI client's end: real mode, its selectors gone
+    if (how == DOS16_END_RESIDENT) dosdpmi16_resident(d, psp);   // a DPMI client stays, in real mode
+    else dosdpmi16_ended(d, psp);                      // a DPMI client's end: real mode, its selectors gone
     if (parent == psp || parent < DOS16_FIRST_MCB || parent >= DOS16_MEM_TOP - 0x10) {
         dos16_exit(d, code);                           // the first program: the machine's end
         return;
@@ -1532,6 +1535,28 @@ static int f52(struct dos16 *d) {                      // the list of lists
     return 0;
 }
 static int f62(struct dos16 *d) { d->cpu.r[R_BX].w = d->psp; return 0; }
+
+// 06h: the swappable data area, which a DOS extender or a TSR saves around a DOS call it makes at
+// interrupt time (CX the bytes to swap in DOS, DX those always) -- here only its flags are kept, the
+// host's DOS holding the rest; 0Ah: the extended error 59h will report, from DS:DX's registers.
+static int f5d(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint8_t al = (uint8_t)c->r[R_AX].w;
+    if (al == 0x06) {
+        c->sreg[S_DS] = DOS16_DATA_SEG;
+        c->r[R_SI].w = DOS16_SDA_OFF;
+        c->r[R_CX].w = 0x20;
+        c->r[R_DX].w = 0x18;
+        return ok(d);
+    }
+    if (al == 0x0A) {
+        const uint8_t *p = cpu16_ptr(c, c->sreg[S_DS], c->r[R_DX].w, 2, 0);
+        if (!p) return -1;
+        w16_dos_set_error(p[0] | p[1] << 8);
+        return ok(d);
+    }
+    return fail(d, E_FUNC);
+}
 static int f63(struct dos16 *d) {                      // the DBCS lead-byte table: none
     struct cpu16 *c = &d->cpu;
     if ((c->r[R_AX].w & 0xFF) != 0) return fail(d, E_FUNC);
@@ -1626,7 +1651,7 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x34] = f34, [0x35] = f35, [0x37] = f37, [0x38] = f38, [0x3C] = f3c, [0x3D] = f3c, [0x3E] = f3e,
     [0x3F] = f3f, [0x40] = f3f, [0x42] = f42, [0x44] = f44, [0x45] = f45, [0x46] = f46, [0x48] = f48,
     [0x49] = f49, [0x4A] = f4a, [0x4B] = f4b, [0x4C] = f4c, [0x31] = f31, [0x4D] = f4d, [0x50] = f50, [0x51] = f62, [0x52] = f52, [0x57] = f57,
-    [0x58] = f58, [0x5B] = f3c, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
+    [0x58] = f58, [0x5B] = f3c, [0x5D] = f5d, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
     [0x6C] = f3c, [0x26] = f26, [0x60] = f60, [0x69] = f69, [0xFF] = fff,
     [0x0F] = fcb16_int21, [0x10] = fcb16_int21, [0x11] = fcb16_int21, [0x12] = fcb16_int21, [0x13] = fcb16_int21,
     [0x14] = fcb16_int21, [0x15] = fcb16_int21, [0x16] = fcb16_int21, [0x17] = fcb16_int21, [0x21] = fcb16_int21,

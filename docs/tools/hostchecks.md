@@ -1024,7 +1024,9 @@ the rest in the sweep. Each stays a standalone script with its own
   controller and mode blocks, banks 0-4, the scan line and display start,
   WinFuncPtr, 16/24/32 bits, the 8-bit DAC, 102h, the linear bit) and from
   protected mode (`vbelfb.asm`: the frame buffer through DPMI 0800h, the
-  copied protected-mode interface's display start, bank and palette); and 3000 mutated copies of each sample through
+  copied protected-mode interface's display start, bank and palette); `pmdos.asm`, a 16-bit DPMI client
+  as Borland's RTM is one (a copy of itself left resident, the "MS-DOS" extension, DOS calls with selectors,
+  both DTAs, #NP on a data load, a far CALL and a RETF); and 3000 mutated copies of each sample through
   the parser, loader and 8 emulated ms with no drive to touch. Under our
   COMMAND.COM (`run --shell`, a `.BAT`, or a folder: a prompt there):
   `exectest` (EXEC, 4Dh answered once, the child's memory freed, standard
@@ -1087,7 +1089,8 @@ the rest in the sweep. Each stays a standalone script with its own
   runs a C program twice from a batch file; and DOOM 1.9's DOS executable
   (`doom-dos/game/`, `SAUNAOS_DOOM_DOS`) starts a new game from the
   keyboard -- its picture through the JIT equal to the interpreter's, byte
-  for byte, most of its instructions translated -- and quits to ENDOOM. `--positive-control` breaks a thing
+  for byte, most of its instructions translated -- and quits to ENDOOM; Tyrian 2.1 (`tyrian/game/tyrian21`
+  and the `tyrian.cfg` its own setup wrote, `SAUNAOS_TYRIAN`) is loaded by RTM and plays its demo. `--positive-control` breaks a thing
   per check in copies (`sel << 3`, no
   relocations, flags not reaching the IRET's frame, the ninth dot blank,
   the relocation table unbounded, INT 9 with no EOI, the PIT at twice its

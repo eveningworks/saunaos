@@ -42,6 +42,7 @@ static uint8_t g_dummy[8];
 void cpu16_set_fault(struct cpu16 *c, int kind, const char *why) {
     if (c->fault) return;
     c->fault = kind;
+    c->fault_err = 0;
     for (int i = 0; i < 8; i++) c->fault_r[i] = c->r[i].w;
     memcpy(c->fault_sreg, c->sreg, sizeof c->fault_sreg);
     snprintf(c->fault_why, sizeof c->fault_why, "%s", why);
@@ -58,6 +59,7 @@ const char *cpu16_fault_name(int kind) {
     case FAULT_API:   return "Windows call failed";
     case FAULT_LIMIT: return "step budget exhausted";
     case FAULT_HALT:  return "halted";
+    case FAULT_NP:    return "segment not present";
     default:          return "no fault";
     }
 }
@@ -478,6 +480,15 @@ int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel) {
         c->sreg[s] = sel;
         return 0;
     }
+    if (d && d->kind == D_ABSENT) {
+        char why[64];
+        snprintf(why, sizeof why, "selector %04x is not present", sel);
+        if (!c->fault) {                               // a fault already raised keeps its own error code
+            cpu16_set_fault(c, s == S_SS ? FAULT_SS : FAULT_NP, why);
+            c->fault_err = sel & 0xFFFC;
+        }
+        return -1;
+    }
     if (!d || (s == S_SS && d->kind != D_DATA)) {
         char why[64];
         snprintf(why, sizeof why, "loading selector %04x into a segment register", sel);
@@ -776,6 +787,15 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
         cpu16_set_fault(c, FAULT_GP, why);
         return;
     }
+    if (d->kind == D_ABSENT) {
+        char why[64];
+        snprintf(why, sizeof why, "far transfer to selector %04x, not present", sel);
+        if (!c->fault) {
+            cpu16_set_fault(c, FAULT_NP, why);
+            c->fault_err = sel & 0xFFFC;
+        }
+        return;
+    }
     if (d->kind == D_CODE) {
         if (off > d->limit) { cpu16_set_fault(c, FAULT_GP, "far transfer past the code segment"); return; }
         c->sreg[S_CS] = sel;
@@ -812,7 +832,7 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
 static void far_jump32(struct cpu16 *c, uint16_t sel, uint32_t off) {
     if (c->real) { far_jump(c, sel, off); return; }
     const struct cpu16_desc *d = desc_of(c, sel);
-    if (d && d->kind != D_CODE) {
+    if (d && d->kind != D_CODE && d->kind != D_ABSENT) {
         cpu16_set_fault(c, FAULT_GP, d->kind == D_THUNK ? "a 32-bit far transfer into Windows"
                                                         : "32-bit far transfer to a data segment");
         return;
@@ -908,13 +928,16 @@ static int cond(struct cpu16 *c, int cc) {
 
 // --- string instructions -----------------------------------------------
 
-// SI, DI and CX are the address size's (ESI, EDI, ECX under 67).
+// SI, DI and CX are the address size's (ESI, EDI, ECX under 67). Each repetition is a step, as
+// DOSBox counts cycles: counted as one, a REP MOVSD copying a frame cost what a MOV did, and a DOS
+// game copying its frame until the timer moved copied it thousands of times an emulated millisecond.
 static void string_op(struct cpu16 *c, struct insn *in, uint8_t op) {
     int w = osz(in, op & 1);
     int src = in->seg >= 0 ? in->seg : S_DS;
     int32_t step = (c->flags & F_DF ? -1 : 1) * (int32_t)(wbits(w) / 8);
-    for (;;) {
+    for (uint64_t n = 0;; n++) {
         if (in->rep && idx_get(c, in, R_CX) == 0) break;
+        if (n) c->steps++;
         uint32_t si = idx_get(c, in, R_SI), di = idx_get(c, in, R_DI);
         switch (op & 0xFE) {
         case 0xA4:                                        // movs
@@ -1176,7 +1199,9 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
         decode_modrm(c, in, &m);
         if (m.reg == 4 || m.reg == 5) {
             const struct cpu16_desc *d = desc_of(c, (uint16_t)rm_get(c, &m, 1));
-            int ok = d && (d->kind == D_DATA || (m.reg == 4 && d->kind == D_CODE));
+            int code = d && (d->kind == D_CODE || (d->kind == D_ABSENT && (d->flags & CPU16_DF_CODE)));
+            int data = d && (d->kind == D_DATA || (d->kind == D_ABSENT && !(d->flags & CPU16_DF_CODE)));
+            int ok = data || (m.reg == 4 && code);      // the 386 does not look at P here
             setf(c, F_ZF, ok);
             return;
         }
@@ -1193,10 +1218,11 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
     case 0x02: case 0x03: {                               // lar, lsl
         decode_modrm(c, in, &m);
         const struct cpu16_desc *d = desc_of(c, (uint16_t)rm_get(c, &m, 1));
-        if (!d || (d->kind != D_DATA && d->kind != D_CODE)) { setf(c, F_ZF, 0); return; }
+        if (!d || (d->kind != D_DATA && d->kind != D_CODE && d->kind != D_ABSENT)) { setf(c, F_ZF, 0); return; }
         setf(c, F_ZF, 1);
+        int code = d->kind == D_CODE || (d->kind == D_ABSENT && (d->flags & CPU16_DF_CODE));
         if (op == 0x03) reg_set(c, m.reg, w, d->limit);
-        else reg_set(c, m.reg, w, (d->kind == D_CODE ? 0xFA00u : 0xF200u)    // present, DPL 3, code/data
+        else reg_set(c, m.reg, w, (code ? 0x7A00u : 0x7200u) | (d->kind != D_ABSENT ? 0x8000u : 0)   // P, DPL 3
                                       | (d->flags & CPU16_DF_BIG ? 0x400000u : 0)   // D/B
                                       | (d->limit > 0xFFFFF ? 0x800000u : 0));      // G
         return;
@@ -1291,6 +1317,7 @@ static void step(struct cpu16 *c) {
     }
     c->fault_cs = in.cs;
     c->fault_ip = in.ip;
+    c->fault_sp = c->r[R_SP].e;
 
     if (op < 0x40 && (op & 7) < 6) {                      // the ALU block
         int alu_op = op >> 3, w = osz(&in, op & 1);
@@ -1708,14 +1735,17 @@ int cpu16_run(struct cpu16 *c, uint64_t max_steps) {
             if (c->jit && c->cs32) {
                 uint64_t before = c->steps;
                 if (jit16_run(c, until)) {
-                    if (((before ^ c->steps) & ~(uint64_t)(CPU16_TICK_STEPS - 1)) && c->tick) c->tick(c);
+                    for (uint64_t k = before / CPU16_TICK_STEPS; c->tick && k < c->steps / CPU16_TICK_STEPS; k++)
+                        c->tick(c);                // a called-out REP can cross several periods
                     continue;
                 }
             }
         }
+        uint64_t before = c->steps;                    // a REP counts each repetition (string_op())
         step(c);
         if (c->jit_resume) { c->jit_resume = 0; c->jit_probe = 1; }
-        if (!(++c->steps & (CPU16_TICK_STEPS - 1)) && c->tick) c->tick(c);
+        uint64_t now = ++c->steps;                     // a tick each period crossed, a long REP several
+        for (uint64_t k = before / CPU16_TICK_STEPS; c->tick && k < now / CPU16_TICK_STEPS; k++) c->tick(c);
     }
     return c->fault ? -1 : 0;
 }

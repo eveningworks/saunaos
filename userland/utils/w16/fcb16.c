@@ -217,8 +217,13 @@ static uint8_t records(struct dos16 *d, uint8_t *f, int fh, uint32_t r, unsigned
     uint32_t dta = w16_dos_get_dta(), bytes = rs * n;
     *done = 0;
     if (!n) return 0;
-    if (cpu16_room(c, (uint16_t)(dta >> 16), (uint16_t)dta, !writing) < bytes) return 2;
-    uint8_t *p = cpu16_ptr(c, (uint16_t)(dta >> 16), (uint16_t)dta, bytes, !writing);
+    uint8_t *p;
+    if (w16_dos_dta_real() == c->real) {
+        if (cpu16_room(c, (uint16_t)(dta >> 16), (uint16_t)dta, !writing) < bytes) return 2;
+        p = cpu16_ptr(c, (uint16_t)(dta >> 16), (uint16_t)dta, bytes, !writing);
+    } else {
+        p = w16_dos_dta_ptr(c, bytes, !writing);         // a DPMI program's FCB call: the DTA DOS set it
+    }
     if (!p) return 2;
     if (w16_file_seek((unsigned)fh, (long)((uint64_t)r * rs), 0) < 0) return 1;
     long got = writing ? w16_file_write((unsigned)fh, p, bytes) : w16_file_read((unsigned)fh, p, bytes);
@@ -250,9 +255,8 @@ static uint8_t find_step(struct dos16 *d, struct fcb *b) {
         return 0xFF;
     }
     put16(f + S_NEXT, next);
-    uint32_t dta = w16_dos_get_dta();
     unsigned hdr = b->x ? 7 : 0;
-    uint8_t *p = cpu16_ptr(&d->cpu, (uint16_t)(dta >> 16), (uint16_t)dta, hdr + 33, 1);
+    uint8_t *p = w16_dos_dta_ptr(&d->cpu, hdr + 33, 1);
     if (!p) return 0xFF;
     memset(p, 0, hdr + 33);
     if (hdr) { p[0] = 0xFF; p[6] = b->attr; }
@@ -273,8 +277,7 @@ static uint8_t find_label(struct dos16 *d, struct fcb *b) {
     put16(b->f + S_NEXT, SEARCH_DONE);
     b->f[S_TAG] = SEARCH_TAG;
     if (!drv || !w16_dos_label(drv, label, sizeof label)) return 0xFF;
-    uint32_t dta = w16_dos_get_dta();
-    uint8_t *p = cpu16_ptr(&d->cpu, (uint16_t)(dta >> 16), (uint16_t)dta, 40, 1);
+    uint8_t *p = w16_dos_dta_ptr(&d->cpu, 40, 1);
     if (!p) return 0xFF;
     memset(p, 0, 40);
     p[0] = 0xFF;

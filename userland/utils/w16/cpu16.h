@@ -50,11 +50,15 @@ enum cpu16_kind {
     D_DATA,          // read and write
     D_THUNK,         // an import: the offset names the function
     D_SENTINEL,      // the return address of cpu16_call_far()
+    D_ABSENT,        // code or data marked NOT PRESENT (DPMI's P bit clear): loading it into CS or a segment
+                     // register is #NP, which a loader that brings segments in on demand handles -- Borland's
+                     // RTM, as Windows' KRNL286 did; its base and limit are the program's own bookkeeping
 };
 
 #define CPU16_DF_BIG 0x01    // the D bit (code: 32-bit operands, addresses, EIP) and B bit (stack: ESP)
 #define CPU16_DF_LIN 0x02    // the base was SET as a linear address (`lin`): accesses go through the
                              // arena modulo 2^32 (lin16.c), `base` is not used
+#define CPU16_DF_CODE 0x04   // D_ABSENT: it is code when present
 
 struct cpu16_desc {
     uint8_t *base;   // host memory, at least limit+1 bytes (unless CPU16_DF_LIN)
@@ -77,6 +81,7 @@ enum cpu16_fault {
     FAULT_LIMIT,     // the step budget ran out
     FAULT_HALT,      // REAL MODE's HLT, or a BIOS service waiting (bios16.c): not an error -- the slice
                      // ends idle, CS:IP past it, and cpu16_run_for() answers 1
+    FAULT_NP,        // a D_ABSENT selector loaded into CS, DS, ES, FS or GS (into SS it is FAULT_SS)
 };
 
 // The x87 (cpu16_x87.c), a 387 as Windows 3.1 on a 386 had one. THE HOST'S
@@ -137,6 +142,8 @@ struct cpu16 {
     int fault;
     uint16_t fault_cs;
     uint32_t fault_ip;
+    uint32_t fault_sp;           // ESP as the instruction found it, for a fault it is restarted after
+    uint16_t fault_err;          // FAULT_NP's, and FAULT_SS's from a load: the selector, as the 386's error code
     uint16_t fault_r[8], fault_sreg[CPU16_SREGS];  // the registers AS THE FAULT FOUND THEM: the
                                                    // calls it unwinds through restore r and sreg
     char fault_why[96];

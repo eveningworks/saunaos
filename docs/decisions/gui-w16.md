@@ -1126,6 +1126,49 @@ and lets the extender do its own switch.
   better and times itself by the PIT -- with `--cycles` until stage 5's
   panel gives each program its own.
 
+## A 16-bit DPMI program's DOS calls run in the host's DOS, translated only where a segment changes hands
+
+Decided 2026-12-04 (Claude, while making Tyrian 2.1 run; the maintainer
+picked the goal, not this shape). Borland Pascal 7's and Borland C++'s
+16-bit protected-mode programs are loaded by Borland's RTM, which refuses
+a DPMI host without the "MS-DOS" extension (INT 2Fh 168Ah) -- Windows'
+promise that INT 21h works from protected mode with selectors in the
+registers. Windows' DOSX and dosemu2's translator keep that promise by
+copying each buffer through a real-mode transfer buffer and running real
+mode's INT 21h; HDPMI does the same.
+
+- **No transfer buffer.** DOS here is host C behind BOP stubs, and it
+  reaches guest memory through `cpu16_ptr()`, which resolves a selector
+  as readily as a segment -- the Win16 path's `file16.c` was already
+  answering protected-mode DOS calls that way. So `dosdpmi16.c` runs
+  INT 21h in the host directly and translates only what takes or gives
+  a segment: vectors (25h/35h are protected mode's), memory (48h-4Ah
+  hand out selectors, as 0100h's), the PSP (50h/51h/62h), 2Fh's DTA when
+  DOS set it in real mode, and the segments 34h, 52h, 5D06h and 63h
+  answer. 00h, 31h and 4Ch go down to real mode, where the PSP's return
+  is. Cost: a real-mode hook on INT 21h never sees these calls (NTVDM's
+  DOSX had the same). Not translated yet: EXEC and INT
+  10h's and 33h's pointer calls; 32-bit clients get none -- their
+  extender (DOS/4GW) translates for itself.
+- **A not-present descriptor is a CPU state, not a refused call.** RTM
+  marks a program's segments not present and loads each from the
+  executable in its #NP handler the first time it is touched, as
+  Windows' KRNL286 did. cpu16 keeps such a descriptor (`D_ABSENT`, base
+  and limit the program's bookkeeping), raises FAULT_NP when it is
+  loaded into a segment register or CS, and the exception frame carries
+  the selector and the stack pointer the instruction found, so a far
+  CALL or RETF runs again cleanly once the handler marks it present.
+- **A client that goes resident keeps its protected mode.** RTM ends
+  with 31h and serves the program after it through INT 2Fh, switching
+  itself up with 0306h's raw switch; its selectors, memory and vectors
+  stay until its PSP's block is freed, as HDPMI and Windows' DOS boxes
+  keep them.
+- **A REP counts each repetition as an instruction**, DOSBox's cycle
+  count. Counted as one, a protected-mode program at 100,000
+  instructions a millisecond copied its 64,000-byte frame thousands of
+  times an emulated millisecond, and Tyrian ran fifty times slower than
+  real time.
+
 ## EMS maps by copying a page into the frame, not through a memory window
 
 Chosen 2026-12-04, with stage 5 of `docs/design/dos-design.md`. LIM EMS

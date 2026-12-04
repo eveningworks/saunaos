@@ -39,8 +39,9 @@ enum {
     DOS16_UPPER_OFF = 0x0010,   // 65h 02h/04h: the uppercase table, a count word then 128 bytes for 80h-FFh
     DOS16_TERM_OFF = 0x00A0,    // 65h 05h: the filename terminators
     DOS16_COLLATE_OFF = 0x00C0, // 65h 06h: the collating sequence, a count word then 256 bytes
-    DOS16_INDOS_OFF = 0x01C4,   // 34h: the InDOS flag
     DOS16_CASEMAP_OFF = 0x01C6, // the country information's case map: a far routine
+    DOS16_SDA_OFF = 0x01D0,     // 5D06h: the swappable data area, 20h bytes: the critical-error flag, then
+    DOS16_INDOS_OFF = 0x01D1,   // 34h's InDOS flag, as MS-DOS lays them out; the rest zeros
     DOS16_LOL_OFF = 0x0200,     // 52h: the list of lists (its first MCB's segment at -2)
     DOS16_SFT_OFF = 0x0280,     // its first system file table: the header, no entries kept
     DOS16_CON_OFF = 0x0290,     // the CON and CLOCK$ device headers the NUL header chains to
@@ -655,6 +656,8 @@ int dosdpmi16_int31(struct dos16 *d);
 void dosdpmi16_irq(struct dos16 *d, uint8_t n);
 int dosdpmi16_exception(struct dos16 *d);
 void dosdpmi16_ended(struct dos16 *d, uint16_t psp);
+void dosdpmi16_resident(struct dos16 *d, uint16_t psp);   // ...its 31h: it stays, real mode
+void dosdpmi16_freed(struct dos16 *d, uint16_t seg);      // 49h of a block: a resident client's PSP ends it
 void dosdpmi16_free(struct dos16 *d);
 void dosdpmi16_stubs(uint8_t *bios);
 // What the DPMI host borrows of DOS's memory: a block, or its resize, with the largest free on failure.

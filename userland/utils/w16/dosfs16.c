@@ -428,8 +428,37 @@ static char *ds_dx_path(struct cpu16 *c) {
 // entry's index and the attributes; the folder, which does not fit, is an index into the folders
 // searched so far (each kept once, the list grown as programs search new ones).
 static uint32_t g_dta;
+static uint8_t g_dta_real;                       // DOS's own (a PSP's) and 1Ah's from real mode: a segment
 
-void w16_dos_set_dta(uint32_t far) { g_dta = far; }
+void w16_dos_set_dta(uint32_t far) { g_dta = far; g_dta_real = 1; }
+int w16_dos_dta_real(void) { return g_dta_real; }
+
+// The DTA's bytes in either mode: a DPMI program's find runs in protected mode on the DTA DOS gave
+// it in real mode, and the other way round after a reflection.
+// The linear address of a DTA set in protected mode, or 0.
+static uint32_t pm_dta_lin(struct cpu16 *c, uint32_t len) {
+    uint16_t s = (uint16_t)(g_dta >> 16), off = (uint16_t)g_dta;
+    unsigned i = cpu16_index(s);
+    const struct cpu16_desc *x = i && i < CPU16_MAX_DESC ? &c->desc[i] : 0;
+    if (!x || x->kind != D_DATA || !(x->flags & CPU16_DF_LIN) || (uint32_t)off + len - 1 > x->limit) return 0;
+    return x->lin + off;
+}
+
+uint8_t *w16_dos_dta_ptr(struct cpu16 *c, uint32_t len, int write) {
+    uint16_t s = (uint16_t)(g_dta >> 16), off = (uint16_t)g_dta;
+    if (g_dta_real == c->real) return cpu16_ptr(c, s, off, len, write);
+    if (g_dta_real) return cpu16_linear_ptr(c, c->lin_origin + ((uint32_t)s << 4) + off, len);
+    uint32_t lin = pm_dta_lin(c, len);
+    return lin ? cpu16_linear_ptr(c, lin, len) : 0;
+}
+
+uint32_t w16_dos_dta_seg_off(struct cpu16 *c) {
+    if (g_dta_real) return g_dta;
+    uint32_t lin = pm_dta_lin(c, 1) - c->lin_origin;
+    return lin && lin < 0x100000u ? (lin >> 4) << 16 | (lin & 15) : g_dta;
+}
+
+static uint8_t *dta_ptr(struct cpu16 *c, uint32_t len) { return w16_dos_dta_ptr(c, len, 1); }
 uint32_t w16_dos_get_dta(void) { return g_dta; }
 static char **g_find_dirs;
 static unsigned g_find_ndirs;
@@ -591,7 +620,7 @@ int w16_dos_truename(const char *dos, char *out, size_t cap) {
 static int find_label(struct cpu16 *c, char d) {
     char label[64];
     if (!w16_dos_label(d, label, sizeof label)) return dos_err(c, 18);
-    uint8_t *p = cpu16_ptr(c, (uint16_t)(g_dta >> 16), (uint16_t)g_dta, 43, 1);
+    uint8_t *p = dta_ptr(c, 43);
     if (!p) return -1;
     memset(p, 0, 43);
     p[21] = 0x08;
@@ -603,7 +632,7 @@ static int find_label(struct cpu16 *c, char d) {
 }
 
 static int find_next(struct cpu16 *c) {
-    uint8_t *p = cpu16_ptr(c, (uint16_t)(g_dta >> 16), (uint16_t)g_dta, 43, 1);
+    uint8_t *p = dta_ptr(c, 43);
     if (!p) return -1;
     struct find f;
     if (find_load(p, &f) < 0 || f.next == FIND_DONE) return dos_err(c, 18);
@@ -739,6 +768,7 @@ int w16_dos_file(struct cpu16 *c) {
         return 0;
     case 0x1A:                                   // set the DTA
         g_dta = (uint32_t)c->sreg[S_DS] << 16 | c->r[R_DX].w;
+        g_dta_real = c->real;
         return 0;
     case 0x2F:                                   // get the DTA
         c->sreg[S_ES] = (uint16_t)(g_dta >> 16);
@@ -793,7 +823,7 @@ int w16_dos_file(struct cpu16 *c) {
             free(dos);
             if (e) return dos_err(c, e);
             int id = find_dir_id(host);
-            uint8_t *p = cpu16_ptr(c, (uint16_t)(g_dta >> 16), (uint16_t)g_dta, 43, 1);
+            uint8_t *p = dta_ptr(c, 43);
             if (!p) return -1;
             if (id < 0) return dos_err(c, 8);    // out of memory
             find_store(p, id, pattern, 0, (uint8_t)c->r[R_CX].w);
