@@ -5,7 +5,9 @@
 ;     4Dh says errorlevel 42 (once: a second 4Dh says 0), and all the memory the
 ;     child had is free again ("rc 002A then 0000, memory back")
 ;   - runs it again with standard output pointed at OUT.TXT (dup, force-dup,
-;     the child inherits handle 1, then put back), and shows OUT.TXT
+;     the child inherits handle 1, then put back), and shows OUT.TXT -- this
+;     time with both FCB pointers FFFF:FFFF, as MS-DOS 6.22's EDIT.COM passes
+;     them, which DOS copies past the segment's end rather than refusing
 ;   - runs MISSING.COM: CF and error 2
 ; then ends with 0; a step that fails names itself and ends with 1.
         bits 16
@@ -61,6 +63,7 @@
         mov cx, 1
         int 21h
         mov word [tail], tail2
+        mov byte [nofcb], 1
         call run_child
         mov dx, s_exec
         jc bad
@@ -123,7 +126,14 @@ run_child:
         mov [pblock + 4], cs
         mov [pblock + 8], cs
         mov [pblock + 12], cs
-        mov ax, 4B00h
+        cmp byte [nofcb], 0
+        je .fcbs
+        mov ax, 0FFFFh
+        mov [pblock + 6], ax
+        mov [pblock + 8], ax
+        mov [pblock + 10], ax
+        mov [pblock + 12], ax
+.fcbs:  mov ax, 4B00h
         mov dx, child
         mov bx, pblock
         push cs
@@ -169,6 +179,7 @@ hex:    mov cx, 4                       ; AX as four hex digits
 
 pblock  dw 0, 0, 0, 0x5C, 0, 0x6C, 0
 tail    dw 0
+nofcb   db 0
 tail1   db 4, " one", 13
 tail2   db 4, " two", 13
 child   db "CHILD.COM", 0

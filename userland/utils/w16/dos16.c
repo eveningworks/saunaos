@@ -1197,11 +1197,14 @@ static int f4b(struct dos16 *d) {
     uint8_t pbc[14], fcbs[2][12];                      // all of it before the load reuses memory
     memcpy(pbc, p, sizeof pbc);
     p = pbc;
+    // The FCBs as DOS's REP MOVSB copies them: the offset wraps in its segment, and nothing faults.
+    // EDIT.COM passes FFFF:FFFF for "none"; DOS copies whatever is there, and QBasic ignores it.
     for (unsigned i = 0; i < 2; i++) {
         uint16_t fo = (uint16_t)(p[6 + i * 4] | p[7 + i * 4] << 8), fs = (uint16_t)(p[8 + i * 4] | p[9 + i * 4] << 8);
-        const uint8_t *fcb = cpu16_ptr(c, fs, fo, 12, 0);
-        if (fcb) memcpy(fcbs[i], fcb, 12);
-        else memcpy(fcbs[i], "\0           ", 12);    // drive 0, a blank name
+        for (unsigned k = 0; k < 12; k++) {
+            uint32_t a = at(fs, (uint16_t)(fo + k));
+            fcbs[i][k] = a < DOS16_MEM_SIZE ? d->mem[a] : 0xFF;
+        }
     }
     uint16_t env = (uint16_t)(p[0] | p[1] << 8);
     uint16_t toff = (uint16_t)(p[2] | p[3] << 8), tseg = (uint16_t)(p[4] | p[5] << 8);

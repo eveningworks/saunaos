@@ -154,6 +154,10 @@ CONTROLS = [
      "    if (1 || parent == psp || parent < DOS16_FIRST_MCB", "exectest"),
     ("a child's memory is not freed", "dos16.c", "        close_handles(d);\n        free_owned(d, psp);\n",
      "        close_handles(d);\n        (void)free_owned;\n", "exectest"),
+    ("EXEC refuses an FCB pointer past its segment's end", "dos16.c",
+     "        for (unsigned k = 0; k < 12; k++) {\n            uint32_t a = at(fs, (uint16_t)(fo + k));",
+     "        if (!cpu16_ptr(c, fs, fo, 12, 0)) break;\n        for (unsigned k = 0; k < 12; k++) {\n"
+     "            uint32_t a = at(fs, (uint16_t)(fo + k));", "exectest"),
     ("a child inherits no handles", "dos16.c", "            p[0x18 + h] = j ? *j : SFT_NONE;",
      "            p[0x18 + h] = h < 3 ? 1 : h == 4 ? 2 : h == 3 ? 0 : SFT_NONE;", "exectest"),
     ("a pipe's reader gets the console", "command16.c",
@@ -732,7 +736,7 @@ def msdos_tools(exe, tmp, fail):
     c = os.path.join(tmp, "msdos")
     for sub in ("sub/deeper", "other", "dest"):
         os.makedirs(os.path.join(c, sub), exist_ok=True)
-    for name in ("TREE.COM", "DEBUG.EXE", "EXPAND.EXE", "QBASIC.EXE"):
+    for name in ("TREE.COM", "DEBUG.EXE", "EXPAND.EXE", "QBASIC.EXE", "EDIT.COM"):
         subprocess.run(["mcopy", "-n", "-i", REF_IMG + "@@32256", "::/DOS/" + name, c], check=True)
     shutil.copy(calc_ex_, c)
     with open(os.path.join(c, "sub", "a.txt"), "wb") as fh:
@@ -783,6 +787,13 @@ def msdos_tools(exe, tmp, fail):
         fail("msdos", f"EDIT's File menu: opened by a click {clicked}, opened with no click {still}")
     else:
         print("  ok  EDIT's File menu opens on a mouse click, and not without one (INT 33h)")
+
+    # `edit` at the prompt: EDIT.COM EXECs QBasic with both FCB pointers FFFF:FFFF.
+    _, rows = screen(exe, c, "edit\\r", 6000)
+    if not rows or "File  Edit  Search  Options" not in rows[0]:
+        fail("msdos", "`edit` at the prompt did not start QBasic's editor:\n  " + "\n  ".join(rows[:4]))
+    else:
+        print("  ok  `edit` at the prompt: EDIT.COM starts QBasic's editor (EXEC's FCBs at FFFF:FFFF)")
 
 
 def check(exe, files, tmp, msdos=True):
