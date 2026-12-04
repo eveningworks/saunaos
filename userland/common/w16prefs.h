@@ -13,6 +13,14 @@
 #define W16_LAST_MISSING "missing "
 #define W16_LAST_ZERO    "zero "
 #define W16_LAST_TRACE   "trace "
+// A DOS program's record adds its exit code and WHAT IT USED, one line each, in the order first seen --
+//   exit 0                        the code it ended with (INT 21h 4Ch's AL)
+//   used mode 13                  a BIOS video mode it set, in hex (each one once)
+//   used speaker|sb|fm|midi|mouse the PC speaker, the Sound Blaster's DSP, the OPL, MIDI out, the mouse
+//   used dpmi|xms|ems 7424        the most of each memory it held at once, in KB
+// -- which Retro Launcher's DOS panel shows as "What it used at its last run".
+#define W16_LAST_EXIT    "exit "
+#define W16_LAST_USED    "used "
 
 #ifndef W16PREFS_H
 #define W16PREFS_H
@@ -78,6 +86,17 @@ enum { W16_MISSING_STOP, W16_MISSING_ZERO };
 // show the card, or show it in the launcher.
 enum { W16_FROM_RUN, W16_FROM_CHECK, W16_FROM_ASK, W16_FROM_SHOW };
 
+// A DOS PROGRAM'S MACHINE (Retro Launcher's MS-DOS page and DOS panel): how fast it runs, as a machine of the
+// day -- Auto (real mode paced, protected mode as fast as it goes), a fixed count of instructions per
+// emulated millisecond from w16_dos_speed_cycles[], or as fast as the host goes -- the sound card it finds,
+// how much memory above the first megabyte, and whether EMM386's expanded memory is there.
+enum { W16_DOS_AUTO, W16_DOS_8088, W16_DOS_286, W16_DOS_386SX, W16_DOS_386DX, W16_DOS_486, W16_DOS_PENTIUM,
+       W16_DOS_MAX, W16_DOS_SPEED_COUNT };
+extern const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT];   // 0 for Auto and As fast as it goes
+enum { W16_SB16, W16_SBPRO2, W16_SB2, W16_ADLIB, W16_SPEAKER, W16_DOS_SOUND_COUNT };
+enum { W16_MEM_4, W16_MEM_8, W16_MEM_16, W16_MEM_32, W16_MEM_64, W16_DOS_MEM_COUNT };
+extern const uint32_t w16_dos_mem_mb[W16_DOS_MEM_COUNT];
+
 struct w16_prefs {
     int scale;                       // W16_SCALE_*
     int frame;                       // W16_FRAME_*
@@ -108,6 +127,10 @@ struct w16_prefs {
     int effect;
     struct ucrt_look crt;
     int jit;                         // translate a Win386 program's 32-bit code (userland/utils/w16/jit16.c)
+    int dos_speed;                   // W16_DOS_* speed
+    int dos_sound;                   // W16_SB16...W16_SPEAKER
+    int dos_memory;                  // W16_MEM_*: extended memory, XMS and DPMI together
+    int dos_ems;                     // LIM EMS 4.0 at INT 67h, as EMM386 gave it
 };
 
 // THE KEYS A PROGRAM MAY OVERRIDE, by their place in w16_prefs_keys --
@@ -117,6 +140,7 @@ struct w16_prefs {
 enum w16_prog_key {
     W16K_SCALE, W16K_FRAME, W16K_VERSION, W16K_ON_FAULT, W16K_TRACE, W16K_DRIVE_C, W16K_METHOD,
     W16K_FONTS, W16K_SOUNDS, W16K_HELP, W16K_COLORS, W16K_MISSING, W16K_CD, W16K_CD_LETTER, W16K_JIT,
+    W16K_DOS_SPEED, W16K_DOS_SOUND, W16K_DOS_MEMORY, W16K_DOS_EMS,
     W16K_EFFECT, W16K_PROGRAM_END = W16K_EFFECT + UCRT_PREF_KEY_COUNT,
 };
 #define W16_EFFECT_BIT W16K_EFFECT
