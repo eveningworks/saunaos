@@ -3,9 +3,9 @@
 
 WHAT IT CHECKS, on a fixture of two folders -- `dosonly` (a .COM, a .BAT, a .BAS) and `mixed` (a Windows sample and
 a DOS .EXE, told apart only by `w16 --check`):
-  - the sidebar's two sections, from its `sidebar:` log line: `dosonly` under MS-DOS ONLY, `mixed` under both, each
-    section with its All row -- the DOS .EXE moves `mixed` into MS-DOS once it has been checked;
-  - All DOS programs lists the four DOS programs and no Windows one (the list's own log line);
+  - the sidebar's two sections, from its `sidebar:` log line: `dosonly` under MS-DOS ONLY, `mixed` under Windows 3.x
+    only -- a DOS program beside Windows programs is that software's helper (C:\\WINDOWS's EMM386), not offered;
+  - All DOS programs lists dosonly's three and neither of mixed's (the list's own log line);
   - the .BAS tile is drawn with QBasic's blue screen (pixels, in the grid; a broken icon choice draws none);
   - a DOS program's Speed set in the panel lands in ITS settings file as `dos_speed=286`, nothing else's;
   - Run starts it in a DOS window, and back in the launcher the panel says what the run used (`layout dos` line:
@@ -13,9 +13,9 @@ a DOS .EXE, told apart only by `w16 --check`):
   - Open DOS prompt here opens a DOS Prompt window.
 
   python3 tools/tests/gui/retro_dos_test.py
-Positive control (mutate.py): in build_sidebar(), drop the `(s == SYS_DOS || has)` term -- `dosonly` is listed
-under Windows 3.x too and the sidebar check reddens; make prog_sys() answer SYS_WIN for every checked program --
-the DOS list check reddens.
+Positive control (mutate.py): make side_holdings() mark no helper -- `mixed` is listed under MS-DOS and its
+helper counted, and the sidebar and list checks redden; make prog_sys() answer SYS_WIN for every checked program -- the
+DOS list check reddens.
 """
 
 RUNNER = {
@@ -100,16 +100,17 @@ def main():
         return res.finish("retro_dos_test")
 
     # --- the sidebar, by what each folder holds ------------------------------------------------------------------
-    want = {"Windows 3.x": ["All Windows programs", "mixed"], "MS-DOS": ["All DOS programs", "dosonly", "mixed"]}
+    want = {"Windows 3.x": ["All Windows programs", "mixed"], "MS-DOS": ["All DOS programs", "dosonly"]}
     got = poll(lambda: (lambda s: s if s == want else None)(sidebar(dbg)), 15, 0.3) or sidebar(dbg)
-    res.check("dosonly is listed under MS-DOS only, mixed under both, once checked", got == want, f"sidebar {got}")
+    res.check("dosonly is listed under MS-DOS only, mixed (its DOS .EXE a helper) under Windows 3.x only", got == want,
+              f"sidebar {got}")
 
     # --- All DOS programs: the four, and no Windows one -----------------------------------------------------------
     n = len(dbg.logs("retrolauncher: folder:", clear=False))
     click_row(dbg, 4)                                # Windows 3.x, All Windows, mixed, MS-DOS, All DOS
     line = poll(lambda: list_line(dbg, "folder") if len(dbg.logs("retrolauncher: folder:", clear=False)) > n else None,
                 6, 0.2)
-    res.check("All DOS programs lists the four DOS programs", line is not None and line[0] == 4 and line[1] == 4,
+    res.check("All DOS programs lists dosonly's three, not mixed's helper", line is not None and line[0] == 3 and line[1] == 3,
               f"list {line}")
 
     # --- the .BAS tile's icon: QBasic's blue screen ---------------------------------------------------------------

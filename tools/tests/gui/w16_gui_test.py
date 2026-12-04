@@ -2956,7 +2956,9 @@ def retro_round(dbg, qmp, res):
     dbg.close_window("Retro Launcher")
 
     # 5. Its INI file: None yet and Make one..., which makes it and opens Notepad; then its first lines.
-    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: layout_words(a, "ini") and layout_rect(a, "ini"))
+    # The button's rect and the file's words are both `layout ini` lines: wait until the words are the last of them.
+    lines = show_launcher(dbg, "/usr/share/w16/fault.exe",
+                          lambda a: (layout_words(a, "ini") or "").startswith(("none ", "found ")) and layout_rect(a, "ini"))
     ini, btn, win = layout_words(lines or [], "ini"), layout_rect(lines or [], "ini"), dbg.window("Retro Launcher")
     res.check("its INI file: C:\\WINDOWS\\FAULT.INI, none yet", ini == "none C:\\WINDOWS\\FAULT.INI|None yet", f"{ini!r}")
     if btn and win:
@@ -2988,9 +2990,10 @@ def retro_round(dbg, qmp, res):
     sh(dbg, f"write {WIN16_CONF} drive_d={CD_ROOT}")
     sh(dbg, f"append {WIN16_CONF} cd_drives=D")
     sh(dbg, f"append {WIN16_CONF} label_d=DKTEST")
-    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: layout_int(a, "folders.rows") is not None)
+    # Windows 3.x, All Windows programs, Samples, Win16, D: (row 4), then MS-DOS, All DOS programs, DOS samples --
+    # once checked: DOS samples waits in neither section until its .EXE is known.
+    lines = show_launcher(dbg, "/usr/share/w16/fault.exe", lambda a: layout_int(a, "folders.rows") == 8)
     rows, row_h = layout_int(lines or [], "folders.rows"), layout_int(lines or [], "folders.row_h") or 0
-    # Windows 3.x, All Windows programs, Samples, Win16, D: (row 4), then MS-DOS, All DOS programs, DOS samples.
     res.check("a CD-ROM drive gets its own row under Windows 3.x", rows == 8, f"rows {rows}")
     side = dbg.widgets("Retro Launcher").get("folders")
     if side and row_h and rows == 8:

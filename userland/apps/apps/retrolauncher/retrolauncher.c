@@ -119,6 +119,8 @@ struct prog {
     char **used;                     // its last run's `used ...` lines, "used " taken off (w16prefs.h)
     int nused;
     int exit_code, has_exit;         // ...and the code it ended with
+    int helper;                      // a DOS program beside Windows ones: not offered (side_holdings())
+    int shown;                       // ...unless --show asked for it by name
 };
 
 static struct prog *g_prog;
@@ -513,10 +515,12 @@ static void find_programs(void) {
 
 // --- the sidebar: each system, its All, then the folders and drives holding its programs ----------
 //
-// ONE FOLDER LIST, TWO SECTIONS: a folder (or CD-ROM drive) is listed under each system it has programs
-// of, and under Windows 3.x while it has none of either -- the maintainer's pick over a system tag kept
-// per folder. A row's id is the folder's index (-1 All, DRIVE_ID0 + n a drive) under Windows 3.x, and
-// the same plus DOS_ID0 under MS-DOS; the headings' are below -1 and never selected.
+// ONE FOLDER LIST, TWO SECTIONS: a folder (or CD-ROM drive) is listed under MS-DOS when it holds DOS
+// programs it offers, and under Windows 3.x when it holds Windows programs or no DOS ones. A DOS program in
+// the same DIRECTORY as a Windows program is that software's helper -- C:\WINDOWS's EMM386 and SMARTDRV,
+// a CD's installer -- and is not offered unless it was asked for by name (--show). The maintainer's
+// picks: no system tag per folder; helpers out. A row's id is the folder's index (-1 All, DRIVE_ID0 + n a
+// drive) under Windows 3.x, and the same plus DOS_ID0 under MS-DOS; the headings' are below -1.
 #define DOS_ID0 (1 << 20)
 enum { SYS_NONE = -1, SYS_WIN, SYS_DOS };
 static int side_id(int sys, int base) { return sys == SYS_DOS ? base + DOS_ID0 : base; }
@@ -528,7 +532,8 @@ static int id_base(int id) { return id >= DOS_ID0 - 1 ? id - DOS_ID0 : id; }
 static int prog_sys(const struct prog *p) { return p->dos ? SYS_DOS : !p->checked || p->ok ? SYS_WIN : SYS_NONE; }
 
 static struct uui_sidebar_row *g_rows;       // each system's heading, All, then its folders and drives
-static unsigned char *g_side_has;            // per folder, then per drive: bit 1 Windows, 2 DOS programs
+static unsigned char *g_side_has;            // per folder, then per drive: HAS_WIN, HAS_DOS (offered ones)
+enum { HAS_WIN = 1, HAS_DOS = 2 };
 static int g_side_slots;
 
 // What a folder is called: its own name, else the folder's.
@@ -544,19 +549,37 @@ static const char *folder_name(int id) {
     return id >= 0 && id < g_nfolders ? folder_label(&g_folders[id]) : "";
 }
 
-// Rebuilt whenever g_folders or the drives change: the labels point into them. A CD-ROM drive's row
-// is under a Drives heading, after the folders.
-// What each folder and drive holds, into `has` (g_nfolders + W16_DRIVES slots).
+// The slot of g_side_has a program's folder or drive is.
+static int prog_slot(const struct prog *p) { return is_drive_id(p->folder) ? g_nfolders + p->folder - DRIVE_ID0 : p->folder; }
+
+// A program as the lists show it: a DOS helper in neither (side_holdings() says which are).
+static int listed_sys(const struct prog *p) {
+    int sys = prog_sys(p);
+    return sys == SYS_DOS && p->helper ? SYS_NONE : sys;
+}
+
+// Do `a` and `b` lie in the same directory? (A CD-ROM drive's programs are anywhere below its root.)
+static int same_dir(const char *a, const char *b) {
+    const char *sa = strrchr(a, '/'), *sb = strrchr(b, '/');
+    return sa && sb && sa - a == sb - b && !strncmp(a, b, (size_t)(sa - a));
+}
+
+// Which DOS programs are helpers (each prog's `helper`), and what each folder and drive offers, into `has`
+// (g_nfolders + W16_DRIVES slots). An .EXE not yet checked counts for neither.
 static void side_holdings(unsigned char *has) {
     memset(has, 0, (size_t)(g_nfolders + W16_DRIVES));
     for (int i = 0; i < g_nprog; i++) {
-        int f = g_prog[i].folder, slot = is_drive_id(f) ? g_nfolders + f - DRIVE_ID0 : f;
-        // An .EXE not yet checked counts for neither: a DOS folder would flash under Windows 3.x first.
-        int sys = g_prog[i].checked || g_prog[i].dos ? prog_sys(&g_prog[i]) : SYS_NONE;
-        if (slot >= 0 && slot < g_nfolders + W16_DRIVES && sys != SYS_NONE) has[slot] |= sys == SYS_DOS ? 2 : 1;
+        struct prog *p = &g_prog[i];
+        int slot = prog_slot(p), sys = p->checked || p->dos ? prog_sys(p) : SYS_NONE;
+        p->helper = 0;
+        for (int j = 0; sys == SYS_DOS && !p->shown && j < g_nprog && !p->helper; j++)
+            p->helper = g_prog[j].ok && g_prog[j].folder == p->folder && same_dir(g_prog[j].path, p->path);
+        if (slot < 0 || slot >= g_nfolders + W16_DRIVES) continue;
+        has[slot] |= sys == SYS_WIN ? HAS_WIN : sys == SYS_DOS && !p->helper ? HAS_DOS : 0;
     }
 }
 
+// Rebuilt whenever g_folders, the drives or what their programs are change: the labels point into them.
 static void build_sidebar(void) {
     int slots = g_nfolders + W16_DRIVES;
     // The holdings first: g_rows is the sidebar's, so it moves only when the rows are set from it at once.
@@ -569,9 +592,9 @@ static void build_sidebar(void) {
     g_side_slots = slots;
     side_holdings(h);
     int n = 0;
-    static const struct { const char *heading, *icon, *all; int id, bit; } SYS[] = {
-        { "Windows 3.x", "win16", "All Windows programs", -2, 1 },
-        { "MS-DOS", "dosprompt", "All DOS programs", -3, 2 },
+    static const struct { const char *heading, *icon, *all; int id; } SYS[] = {
+        { "Windows 3.x", "win16", "All Windows programs", -2 },
+        { "MS-DOS", "dosprompt", "All DOS programs", -3 },
     };
     for (int s = SYS_WIN; s <= SYS_DOS; s++) {
         g_rows[n++] = (struct uui_sidebar_row){ SYS[s].heading, UUI_SIDEBAR_HEADING, SYS[s].icon, SYS[s].id };
@@ -579,7 +602,7 @@ static void build_sidebar(void) {
         for (int k = 0; k < slots; k++) {
             int drive = k >= g_nfolders, has = h[k], d = k - g_nfolders;
             if (drive && !g_drive_name[d][0]) continue;
-            if (!(has & SYS[s].bit) && (s == SYS_DOS || has)) continue;   // nothing of either: Windows 3.x's
+            if (s == SYS_DOS ? !(has & HAS_DOS) : !(has & HAS_WIN) && (has & HAS_DOS)) continue;
             const char *label = drive ? g_drive_name[d] : folder_label(&g_folders[k]);
             g_rows[n++] = (struct uui_sidebar_row){ label, UUI_SIDEBAR_ITEM, 0, side_id(s, drive ? DRIVE_ID0 + d : k) };
         }
@@ -772,7 +795,7 @@ static void build_view_keep(const char *keep) {
     g_search.placeholder = sys == SYS_DOS ? "Search DOS programs" : "Search Windows programs";
     g_nview = g_nfolder_progs = 0;
     for (int i = 0; i < g_nprog; i++)
-        if ((want < 0 || g_prog[i].folder == want) && prog_sys(&g_prog[i]) == sys) {
+        if ((want < 0 || g_prog[i].folder == want) && listed_sys(&g_prog[i]) == sys) {
             g_nfolder_progs++;
             if (matches(&g_prog[i], q)) g_view[g_nview++] = i;
         }
@@ -2845,7 +2868,7 @@ static void status(void) {
     int runs = 0, need = 0, ok = 0;
     if (cur_sys() == SYS_DOS) {                  // how many ran, and how many have yet to
         for (int i = 0; i < g_nprog; i++) {
-            if (!g_prog[i].dos) continue;
+            if (listed_sys(&g_prog[i]) != SYS_DOS) continue;
             ok++;
             runs += g_prog[i].last == 1;
             need += !g_prog[i].last;
@@ -3151,13 +3174,15 @@ static void consume_show(void) {
         if (k < 0) k = remember_folder(line);
         if (k >= 0) {
             if (g_nfolders != had) folders_changed(k);
-            int sys = SYS_WIN;                   // shown in its own system's section
+            int at = -1, sys = SYS_WIN;          // shown in its own system's section
             for (int i = 0; i < g_nprog; i++)
                 if (!strcmp(g_prog[i].path, line)) {
                     if (!g_prog[i].checked) check(&g_prog[i]);
-                    sys = prog_sys(&g_prog[i]) == SYS_DOS ? SYS_DOS : SYS_WIN;
+                    g_prog[i].shown = 1;
+                    at = i;
                 }
             build_sidebar();
+            if (at >= 0 && listed_sys(&g_prog[at]) == SYS_DOS) sys = SYS_DOS;
             uui_sidebar_select_id(&g_side, side_id(sys, k));
             build_view();
             for (int i = 0; i < g_nview; i++)

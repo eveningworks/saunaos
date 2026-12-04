@@ -2999,13 +2999,15 @@ runs first**: a `doom1.wad` with one
 - **`retro_dos_test.py`** -- Retro Launcher's DOS programs (DOS stage 5),
   on a fixture of a DOS-only folder (a .COM, .BAT and .BAS) and a mixed one
   (a Windows sample and a DOS .EXE): the sidebar's `sidebar:` log line has
-  the DOS-only folder under MS-DOS alone and the mixed one under both once
-  the .EXE is checked; All DOS programs lists the four; the .BAS tile is
+  the DOS-only folder under MS-DOS alone and the mixed one under Windows
+  3.x alone (a DOS program beside Windows ones is their helper); All DOS
+  programs lists the DOS-only folder's three; the .BAS tile is
   drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that
   program's own file as `dos_speed=286` and no other; Run opens the DOS
   window and the panel then says what the run used; Open DOS prompt here
-  opens a DOS Prompt. Controls (`mutate.py`): the DOS-only folder let into
-  the Windows section, every checked program filed as Windows. In
+  opens a DOS Prompt. Controls (`mutate.py`): a helper let into MS-DOS
+  (`side_holdings()` marking none), every checked program filed
+  as Windows. In
   `gui_regress.py`.
 - **`retro_list_test.py`** -- Retro Launcher's list as a person uses it,
   on the sample programs: `view=details` in `~/.config/retrolauncher.conf`
