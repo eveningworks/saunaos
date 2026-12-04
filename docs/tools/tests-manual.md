@@ -17,6 +17,19 @@ Run by nothing: each tool's `RUNNER` header carries a `manual` reason.
   different certificate as `--ca` must FAIL ("hasn't got a known
   issuer"), and did. Needs Docker and, the first time, deb.debian.org;
   in no runner (`ondemand_sweep.py`'s exclusions).
+- **`dos_sound_ref.py`** -- `sbdemo.com`, w16's own DOS sound test
+  program, on the maintainer's MS-DOS 6.22 reference VM (local only, in
+  `~/CodingProjects/saunaos-other`; a skip line without it) with QEMU's
+  `sb16` (IRQ 7), `adlib` and PC speaker recorded to one WAV: each part's
+  line as DOS printed it (appended to `C:\SBREF.TXT` from AUTOEXEC.BAT,
+  read with mtools while it runs) and the tones the VM played, by
+  `audio_test.py`'s `tones()`. A second machine's answer to the same
+  program, so a difference is seen, not assumed. QEMU is an emulation
+  too: its known departures from the hardware (port reads taking no bus
+  time, no 8237 terminal-count bit, a 16-bit stereo block played twice
+  as long) are in `docs/design/dos-design.md`, "Stage 3 as built". Run it
+  after changing `sb16.c`, `dma16.c` or `sbdemo.asm`. Needs
+  `qemu-system-i386`, nasm and mtools; about a minute.
 - **`kvm_soak.py`** -- the desktop under KVM, across FRESH BOOTS, failing
   on the symptoms that appear only there: a WM frame over a threshold, a
   file that exists but will not read, an incomplete cursor-theme load, a

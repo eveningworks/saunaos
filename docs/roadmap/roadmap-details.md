@@ -4159,6 +4159,13 @@ The whole plan, the routes and the case against each are in `docs/design/w16-des
 - [ ] **w16: an installer's Program Manager groups as Retro Launcher entries.** Picked 2026-11-14: w16 answers PROGMAN's DDE commands (`[CreateGroup(...)]`, `[AddItem(cmd,title,icon)]`) by adding the programs to Retro Launcher's list, as Wine's Program Manager DDE server turned them into menu entries. Sierra's Setup now shows a "DdeConnect returned 400A" box per item and goes on.
 
 
+## Running DOS programs (the DOS layer)
+
+The plan and what each stage built are in `docs/design/dos-design.md`; these entries carry only what the one-line items cannot.
+
+- [ ] **The DOS Sound Blaster lacks MIDI, ADPCM decoding and DMA identification; recording gives silence.** Not built in stage 3 (`userland/utils/w16/sb16.c`, 2026-12-04): the DSP's MIDI commands (30h-38h) and an MPU-401 at 330h, so General MIDI music has nowhere to go; ADPCM decoding -- 16h/17h, 74h-77h and their auto-init forms run on time and raise their interrupts, but play silence; E2h's DMA identification, which Creative's own diagnostics use; the ASP (0Fh, F9h); and recording, which writes silence through DMA. Each is a command `command()` ignores or treats as silent today.
+
+
 ## Layer 8 -- Tooling, observability and docs
 
 Cross-cutting, and cheap relative to what they save. They are listed

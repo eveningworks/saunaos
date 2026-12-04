@@ -59,6 +59,15 @@ What it asserts:
     button bits, the picture spanning a narrowed range, 04h clamped -- and the
     cursor drawn into the snapshot: its text cell inverted, the arrow's pixels in
     mode 13h through its screen and cursor masks
+  - SOUND (sb16.c, dma16.c, audio16.c, pc16.c's speaker): the shipped sample
+    userland/utils/w16/samples/dos/sbdemo.asm a part a run, its output written
+    by `run --wav` and measured here -- the speaker's 1000 Hz, 8-bit DMA's
+    441 Hz (a block, then auto-init blocks ended by DAh), 16-bit stereo's
+    882 Hz, the OPL3's A440 -- by pitch, length and peak; its card part
+    (DSP 4.05, the mixer, BLASTER, an OPL3 found by its timer, port reads
+    taking the bus's microsecond) must end 0 having played nothing; and
+    tools/w16/dos/pwmtest.asm, RealSound's way -- counter 2's pulse width in
+    mode 0 set from a 16 kHz interrupt -- must come out as its 504 Hz square
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -99,14 +108,17 @@ W311 = os.path.expanduser(os.environ.get("SAUNAOS_W311", "~/CodingProjects/sauna
 REF_IMG = os.path.join(os.path.dirname(W311), "win311-vm", "win311.img")
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
-           "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c"]
+           "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
+           "dma16.c", "sb16.c", "audio16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
-           "tools/w16/dos/mousetest.asm"]
+           "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm"]
+
+BLASTER = "BLASTER=A220 I7 D1 H5 T6"                # the first environment's, where the Sound Blaster is
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
@@ -180,6 +192,29 @@ CONTROLS = [
      "mouse"),
     ("the arrow ignores its screen mask", "mouse16.c", "            col = (keep ? col : 0) ^ (flip ? all : 0);",
      "            col = col ^ (flip ? all : 0);", "mouseG"),
+    ("the speaker's square wave is never high", "pc16.c", "    uint64_t h = HIGH_UPTO(c1) - HIGH_UPTO(c0);",
+     "    uint64_t h = 0 * (HIGH_UPTO(c1) - HIGH_UPTO(c0));", "sound S"),
+    ("DMA ignores the page register", "dma16.c", "    if (ch < 4) return (uint32_t)c->page << 16 | c->addr;",
+     "    if (ch < 4) return c->addr;", "sound P"),
+    ("a block raises no interrupt", "sb16.c", "        raise_irq(d, b->bits16);\n        if (b->autoinit",
+     "        if (b->autoinit", "sound P"),
+    ("auto-init ends after one block", "sb16.c", "if (b->autoinit && !b->exit_auto) b->left",
+     "if (0 && b->autoinit && !b->exit_auto) b->left", "sound P"),
+    ("16-bit samples read as unsigned", "sb16.c", "v = b->sign ? (int16_t)u : (int)u - 0x8000;",
+     "v = (int)u - 0x8000;", "sound W"),
+    ("the OPL's timer never expires", "sb16.c", "            b->t_flags |= flag[i];", "            (void)flag;",
+     "sound D"),
+    ("the OPL chip hears no writes", "sb16.c", "    uopl_write(b->opl, reg, *v);", "    (void)reg;", "sound F"),
+    ("the speaker's pulse width is read now, not over the frame", "pc16.c",
+     "    if (t->mode != 3) {                              // low until the count ends, then high",
+     "    if (t->mode != 3) return pit_out(d, t) ? 65536 : 0;\n    if (0) {", "sound pwm"),
+    ("port I/O takes no time", "pc16.c", "    c->steps += cost ? cost : 1;", "    (void)cost;", "sound D"),
+    ("a port read sees the slice's start", "pc16.c",
+     "    uint64_t pos = d->pos + (d->in_slice ? d->cpu.steps - d->slice_steps : 0);", "    uint64_t pos = d->pos;",
+     "sound D"),
+    ("the SB Pro's master is not the SB16's", "sb16.c",
+     "    if (pair) return (uint8_t)((b->mix[pair] & 0xF0) | b->mix[pair + 1] >> 4);", "    (void)pair;",
+     "sound D"),
 ]
 
 # The mouse's timeline (tools/w16/dos/mousetest.asm says what each is for).
@@ -219,11 +254,11 @@ SHELL = {
                 "C:\\SUB>>cd..", "C:\\>>rd sub", "C:\\>>abc^C", "C:\\>>"]),
     "nested shell": ("prompt", ["--keys", "set x=1\\rcommand /c set\\rcommand\\rset y=2\\rset\\rexit\\rset\\rexit\\r",
                                 "--ms", "9000"], "ended 0",
-                     ["PATH=Z:\\", "COMSPEC=Z:\\COMMAND.COM", "X=1", "C:\\>command",
+                     ["X=1", "C:\\>command",
                       "SaunaOS DOS, MS-DOS 6.22 compatible",
                       "Type HELP for the commands, EXIT to return to the program.", "C:\\>set y=2", "C:\\>set",
-                      "PATH=Z:\\", "COMSPEC=Z:\\COMMAND.COM", "X=1", "Y=2", "C:\\>exit", "C:\\>set", "PATH=Z:\\",
-                      "COMSPEC=Z:\\COMMAND.COM", "X=1", "C:\\>exit"]),
+                      "PATH=Z:\\", "COMSPEC=Z:\\COMMAND.COM", BLASTER, "X=1", "Y=2", "C:\\>exit", "C:\\>set",
+                      "PATH=Z:\\", "COMSPEC=Z:\\COMMAND.COM", BLASTER, "X=1", "C:\\>exit"]),
     "names as DOS reads them": ("misc", ["--keys", "readme.txt\\rcopy readme.txt/v b.txt\\rtype b.txt\\rdel r*\\r"
                                          "dir /b /on\\r", "--ms", "8000"], "running after 8000 ms",
                                 ["SaunaOS DOS, MS-DOS 6.22 compatible",
@@ -285,7 +320,7 @@ SHELL = {
                           "C:\\SUB", "D:\\INNER>"]),
     "INT 2Eh": ("shell2e", ["--keys", "cls\\rint2e\\rset\\r", "--ms", "8000"], "running after 8000 ms",
                          ["C:\\>int2e", "child: via2e env=master", "back in the program", "C:\\>set", "PATH=Z:\\",
-                          "COMSPEC=Z:\\COMMAND.COM", "GREET=master", "C:\\>"]),
+                          "COMSPEC=Z:\\COMMAND.COM", BLASTER, "GREET=master", "C:\\>"]),
 }
 ARGS = {
     "helloexe": ["one two"],
@@ -309,10 +344,13 @@ def build(tmp, control=None):
     for h in HEADERS:
         hostcheck.stage(tmp, f"{W16}/{h}")
     hostcheck.stage(tmp, "kernel/include/abi/input_keys.h")
+    # The OPL3: libmedia's wrapper, which includes the vendored chip by its path from there.
+    srcs.append(os.path.join(ROOT, "userland/libs/media/uopl.c"))
     # DOS's names and folders are cut to DOS's sizes on purpose (dosfs16.c), which -O1 warns of.
     flags = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", "-fsanitize=address,undefined",
              "-fno-sanitize-recover=all"]
-    return hostcheck.compile(tmp, "dos16_check", srcs, flags=flags, includes=[tmp], tool="dos16_hostcheck")
+    return hostcheck.compile(tmp, "dos16_check", srcs, flags=flags, includes=[tmp, os.path.join(ROOT, "userland/libs")],
+                             tool="dos16_hostcheck")
 
 
 def assemble(tmp):
@@ -481,6 +519,72 @@ def mouse_checks(exe, path):
         fails.append(("mouseG", f"mouseG: {first}; " + "; ".join(bad)))
     else:
         print(f"  ok  mouseG: the arrow in mode 13h, {len(want)} pixels through its masks")
+    return fails
+
+
+# sbdemo's parts, each run alone with its sound written out: what it must have played, measured
+# from the samples (both channels): the pitch by rising zero crossings over the middle of the sound,
+# how long it sounded, and its peak -- or, for "D", that a program only asking the card plays nothing.
+SOUND = {
+    # part: (Hz, the duration's range in ms, the peak's range)
+    "S": (1193182 / 1193, (480, 560), (4000, 10000)),       # PIT counter 2, ~9 timer ticks
+    "P": (22050 / 50, (693, 704), (15500, 17200)),          # 4400 + 5 x 2200 bytes at 22050 Hz
+    "W": (22050 / 25, (197, 203), (7600, 8400)),            # 8820 words of stereo, +-8000
+    "F": (49716 * 0x244 / (1 << 16), (480, 560), (1000, 20000)),   # F-number 244h, block 4
+    # pwmtest.com: the speaker's pulse width set at ~16 kHz, 16 periods narrow then 16 wide
+    "pwm": (1193182 / 74 / 32, (480, 520), (5000, 10000)),
+}
+
+
+def wav_channels(path):
+    with open(path, "rb") as fh:
+        b = fh.read()
+    n = (len(b) - 44) // 4
+    s = struct.unpack(f"<{2 * n}h", b[44:44 + 4 * n])
+    return s[0::2], s[1::2]
+
+
+def measure(ch, rate=48000, thr=300):
+    """(Hz, ms sounding, peak) of one channel; None when silent."""
+    on = [i for i, v in enumerate(ch) if abs(v) > thr]
+    if not on:
+        return None
+    a, b = on[0], on[-1]
+    m0, m1 = a + (b - a) // 10, b - (b - a) // 10
+    ups = [i for i in range(max(m0, 1), m1) if ch[i - 1] < 0 <= ch[i]]
+    hz = (len(ups) - 1) * rate / (ups[-1] - ups[0]) if len(ups) > 2 else 0.0
+    return hz, (b - a) * 1000 / rate, max(abs(v) for v in ch[a:b + 1])
+
+
+def sound_checks(exe, path, tmp, pwm):
+    fails = []
+    for part in ("D",) + tuple(SOUND):
+        wav = os.path.join(tmp, f"sound-{part}.wav")
+        args = [pwm] if part == "pwm" else [path, part]
+        out = subprocess.run([exe, "run", *args, "--ms", "4000", "--wav", wav], capture_output=True, text=True,
+                             errors="replace").stdout
+        if "ended 0" not in out or (part != "pwm" and "row 0 SOUND OK" not in out):
+            fails.append((f"sound {part}", f"sbdemo {part}: did not end with SOUND OK:\n{out}"))
+            continue
+        if part == "D":
+            if "sound unused" not in out:
+                fails.append(("sound D", f"sbdemo D: only asking the card made the machine sound:\n{out}"))
+            else:
+                print("  ok  sound D: DSP 4.05, its test register and copyright, the mixer, BLASTER, an OPL3 "
+                      "detected by its timer -- and nothing played")
+            continue
+        hz, (lo, hi), (plo, phi) = SOUND[part]
+        for side, ch in zip("LR", wav_channels(wav)):
+            if part == "pwm":                          # the 16 kHz carrier out: an average over its period
+                ch = [(ch[i - 2] + ch[i - 1] + ch[i]) // 3 for i in range(2, len(ch))]
+            m = measure(ch)
+            if not m:
+                fails.append((f"sound {part}", f"sbdemo {part}: channel {side} is silent"))
+            elif abs(m[0] - hz) > hz * 0.005 or not lo <= m[1] <= hi or not plo <= m[2] <= phi:
+                fails.append((f"sound {part}", f"sbdemo {part}: channel {side} played {m[0]:.2f} Hz for {m[1]:.1f} ms "
+                                       f"peaking at {m[2]}, not {hz:.2f} Hz for {lo}-{hi} ms peaking in {plo}-{phi}"))
+            elif side == "L":
+                print(f"  ok  sound {part}: {m[0]:.2f} Hz (want {hz:.2f}) for {m[1]:.1f} ms, peak {m[2]}")
     return fails
 
 
@@ -678,6 +782,8 @@ def check(exe, files, tmp, msdos=True):
     if not pf:
         print("  ok  pixels: a glyph dot for dot, the ninth dot, blinking text, the cursor")
     for key, msg in gfx_checks(exe, files["gfxtest"]):
+        fail(key, msg)
+    for key, msg in sound_checks(exe, files["sbdemo"], tmp, files["pwmtest"]):
         fail(key, msg)
     if msdos:                                          # no control breaks only it: run once
         msdos_tools(exe, tmp, fail)

@@ -850,6 +850,7 @@ them by title.
 - [x] ~~DOS's FCB calls (0Fh-17h, 21h-24h, 29h, 26h) are missing: TREE stops at 11h, QBasic's File Open at 29h, DEBUG at 26h~~ DONE 2026-12-03 -- `fcb16.c`; TREE, DEBUG and QBasic's File Open run, and 59h, 69h and capitals in a find came with them
 - [x] ~~INT 21h 60h (TRUENAME, a path made canonical) is missing, so MS-DOS 6.22's EXPAND.EXE stops before expanding anything~~ DONE 2026-12-03 -- EXPAND makes CALC.EXE byte for byte
 - [x] A DOS program has no mouse: INT 33h answers "no driver", so a game wanting one cannot be played
+- [x] DOS stage 3: sound -- the speaker, a Sound Blaster with DMA, an OPL synthesizer
 
 
 ## Hardware

@@ -178,6 +178,7 @@ int dos16_init(struct dos16 *d) {
     free(d->keyb.comp);
     free(d->boot_path);
     free(d->boot_tail);
+    sb16_free(d);
     memset(d, 0, sizeof *d);
     struct cpu16 *c = &d->cpu;
     if (lin16_init_at(c, 0, DOS16_MEM_SIZE) < 0) return -1;
@@ -217,10 +218,11 @@ enum { PSP_END = 0x02, PSP_INT22 = 0x0A, PSP_PARENT = 0x16, PSP_ENV = 0x2C, PSP_
        PSP_SAVE_SS = 0x30, PSP_DTA = 0x44 };
 #define ENV_MAX 0x8000u                                // DOS's bound on an environment
 
-// A copy of environment `src` (0: the first program's, PATH and COMSPEC), then the program's own full
-// name after a count of 1, in a block of at least `room` bytes -- what SET has to grow into.
+// A copy of environment `src` (0: the first program's -- PATH, COMSPEC and BLASTER, where the Sound
+// Blaster is, as Creative's installer set it), then the program's own full name after a count of 1, in
+// a block of at least `room` bytes -- what SET has to grow into.
 static uint16_t make_env(struct dos16 *d, uint16_t src, const char *dos_path, unsigned room) {
-    static const char vars[] = "PATH=Z:\\\0COMSPEC=" DOS16_COMSPEC "\0";   // ends in the block's empty string
+    static const char vars[] = "PATH=Z:\\\0COMSPEC=" DOS16_COMSPEC "\0BLASTER=" SB16_BLASTER "\0";   // ends in the block's empty string
     const uint8_t *from = (const uint8_t *)vars;
     size_t strings = sizeof vars;
     if (src) {                                         // up to its empty string, bounded by memory and 32 KiB

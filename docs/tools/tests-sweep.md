@@ -1542,6 +1542,17 @@ report is ON only after `enter_gui()`").
   Each chime prints how long the release wait and aplay took, so a stall
   names its step instead of reading as the tool hanging.
 
+  **Its DOS phase plays a DOS program's sound hardware** (`--only dos`
+  alone): `sbdemo.com` in w16's window -- the PC speaker, the Sound
+  Blaster 16's 8-bit and 16-bit DMA and the OPL3, rendered by emulated
+  time and pushed through usnd and soundd -- must come out of the card
+  as four tones in order (1000, 441, 882 and 440 Hz), each within 40 ms
+  of its length (`tones()`: 20 ms windows' pitch, runs joined). A first
+  build that topped its push queue up with silence put 40 ms holes in the
+  first half second; that is what "unbroken" catches. It waits for
+  soundd to release the card, idle, before stopping the guest: the last
+  tone is still in soundd's ring when the program ends.
+
   **IT SETS THE MASTER VOLUME ITSELF** (`establish()`), because its
   image is a copy of whatever `disk.img` holds. A `volume=25` left there
   by an earlier run turned ten checks red with nothing wrong in the

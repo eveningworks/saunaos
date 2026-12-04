@@ -509,6 +509,7 @@ PORT_LICENSE_expat          = MIT
 PORT_LICENSE_libparserutils = MIT
 PORT_LICENSE_libwapcaplet   = MIT
 PORT_LICENSE_indeo3         = LGPL-2.1-or-later
+PORT_LICENSE_nukedopl3      = LGPL-2.1-or-later
 PORT_LICENSE_sdl3           = Zlib
 PORT_LICENSE_sdl2compat     = Zlib
 # A KERNEL port (kernel/third_party/<port>/upstream/) is linked into the

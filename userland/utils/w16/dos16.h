@@ -85,6 +85,7 @@ struct pc16_pit {
     uint8_t wlo;                // a word's low byte, written
     uint16_t latch;
     uint64_t start_ns;          // when counting began, in emulated time
+    uint64_t gate_low_ns;       // counter 2: when port 61h's gate last went low (mode 0 pauses there)
     uint64_t fired;             // counter 0: the periods whose IRQ 0 has been raised
 };
 
@@ -116,6 +117,92 @@ struct vga16 {
     uint8_t latch[4];
     uint8_t planar;                          // A000's window is the mmio window
     uint8_t planes[4][65536];
+};
+
+// The two 8237 DMA controllers (dma16.c): channels 0-3 move bytes, 4-7 words (4 is the cascade).
+// A word channel's address and count are in words, its page register's bit 0 ignored.
+struct pc16_dma_ch {
+    uint16_t base_addr, base_count;   // what the program wrote: auto-init reloads them
+    uint16_t addr, count;             // the current address, and the transfers left less one
+    uint8_t page;
+    uint8_t mode;                     // the mode register: bit 4 auto-init, bit 5 down, bits 2-3 the direction
+    uint8_t masked;
+};
+struct pc16_dma {
+    struct pc16_dma_ch ch[8];
+    uint8_t ff[2];                    // each controller's byte flip-flop: the high byte comes next
+    uint8_t status[2];                // its channels' terminal counts (bits 0-3), cleared by a read
+};
+
+// The Sound Blaster 16 (sb16.c): the DSP at 22xh, the CT1745 mixer at 224h/225h, and the OPL3 at
+// 388h-38Bh and 220h-223h, as BLASTER=A220 I7 D1 H5 T6 says. A transfer's samples are taken from
+// DMA as emulated time passes and kept, decoded, for audio16.c to play.
+#define SB16_BLASTER "A220 I7 D1 H5 T6"   // the environment's word for the four below
+#define SB16_IRQ   7
+#define SB16_DMA8  1
+#define SB16_DMA16 5
+#define SB16_RING  512                // decoded frames kept: more than any one millisecond takes
+struct uopl;
+struct sb16 {
+    // The DSP's command interface.
+    uint8_t reset;                    // 226h's bit 0 as last written
+    uint8_t out[64];                  // bytes for 22Ah to give
+    unsigned out_head, out_n;
+    uint8_t cmd, need, nargs, args[4];   // a command waiting for `need` argument bytes
+    uint8_t test;                     // E4h's register
+    uint8_t speaker;                  // D1h/D3h, as D8h reports
+    uint8_t busy;                     // 22Ch's read count: busy for 8 reads of each 16
+    uint8_t time_const;
+    uint32_t rate;                    // frames a second, from 40h or 41h/42h
+    uint16_t block;                   // 48h's size less one: the high-speed and auto-init commands' block
+    uint8_t irq8, irq16;              // an interrupt raised and not yet acknowledged (mixer 82h)
+    int16_t dac;                      // 10h's direct sample, held
+
+    // A transfer: the DSP takes `units` (bytes, or words for 16 bits) a frame from its DMA channel.
+    // It plays from emulated `start_ns` (frame `pos0`) until `stop_ns`; a pause, a stall or a new
+    // transfer starts a new stretch, so frames rendered late still play what was playing then.
+    uint8_t on;                       // a transfer started and not ended
+    uint8_t paused, stalled;          // D0h/D5h; the DMA channel could not deliver
+    uint8_t bits16, stereo, sign, autoinit, record, exit_auto;
+    uint8_t silent;                   // ADPCM (taken, not decoded) and 80h's silence: nothing to hear
+    uint8_t nodma;                    // 80h: no data at all, only the time and the interrupt
+    uint8_t dma;                      // its channel
+    uint32_t xrate;                   // frames a second taken from DMA (ADPCM packs several to a byte)
+    uint32_t left;                    // transfers (bytes or words) left in this block
+    uint32_t block_len;               // transfers a block, for auto-init's next
+    uint64_t start_ns, stop_ns;
+    uint64_t pos0;
+    uint64_t made;                    // frames taken so far (the ring's write index)
+    // The stretch before this one, for frames of its time rendered after it ended.
+    uint64_t prev_start, prev_stop, prev_pos0;
+    uint32_t prev_xrate;
+    uint8_t prev_audible;
+    uint8_t pend[4], npend;           // a frame's units taken before the channel ran dry
+    int16_t ring[SB16_RING][2];
+
+    // The mixer.
+    uint8_t mix_i, mix[256];
+
+    // The OPL3's address latch and its two timers (80 and 320 microseconds a count), on emulated time.
+    uint16_t opl_reg;
+    uint8_t opl_used;                 // a program wrote to it: the chip is rendered
+    uint8_t t_count[2], t_ctl, t_flags;
+    uint64_t t_start[2];
+    struct uopl *opl;
+};
+
+// What the machine sounds like (audio16.c): each emulated millisecond rendered as 48 stereo frames at
+// 48 kHz -- the PC speaker, the Sound Blaster's samples and the OPL3 mixed -- caught up to the
+// present before any write that changes one of them, so a change lands within a frame.
+#define DOS16_AUDIO_RATE 48000u
+#define DOS16_AUDIO_MS_FRAMES (DOS16_AUDIO_RATE / 1000u)
+struct dos16_audio {
+    uint8_t used;                     // a program has driven a sound device: the window opens a stream
+    unsigned done;                    // frames of this millisecond rendered
+    uint64_t at_ns;                   // the speaker integrated up to here
+    int64_t spk_acc;                  // its level times nanoseconds, this frame so far
+    int32_t spk_in, spk_out;          // the DC blocker's last input and output
+    int16_t frame[DOS16_AUDIO_MS_FRAMES * 2];   // the millisecond just run, left then right
 };
 
 struct dos16_shell;
@@ -215,6 +302,11 @@ struct dos16 {
     uint8_t cmos_index;
     struct vga16 vga;
     struct dos16_mouse mouse;
+    struct pc16_dma dma;
+    struct sb16 sb;
+    struct dos16_audio audio;
+    uint64_t slice_steps;       // the CPU's step count where the running slice began (pc16_now_ns)
+    uint8_t in_slice;
 
     // The keyboard as the BIOS keeps it (kbd16.c), beyond the BDA: the key held down for typematic.
     uint8_t rep_code[3], rep_len;       // its make bytes (an E0 prefix included)
@@ -304,6 +396,34 @@ uint8_t pc16_cmos(uint8_t reg);
 void dos16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 // The cell text of row `r` as CP437 bytes, trailing blanks dropped -- the host check's view.
 void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap);
+
+// The PC speaker's level averaged over emulated [t0, t1): 0 silent to 65536 pushed out, from port
+// 61h and the PIT's counter 2 (pc16.c).
+int32_t pc16_speaker(const struct dos16 *d, uint64_t t0, uint64_t t1);
+
+// dma16.c: the 8237s' ports, and a device's transfers. A read or write moves up to `n` transfers
+// (bytes on channels 0-3, words on 4-7) and stops early where the channel is masked, set the other
+// way, or finished without auto-init; it answers how many moved.
+int dma16_port(struct dos16 *d, uint16_t port, int out, uint8_t *v);
+unsigned dma16_read(struct dos16 *d, unsigned ch, uint8_t *buf, unsigned n);
+unsigned dma16_write(struct dos16 *d, unsigned ch, const uint8_t *buf, unsigned n);
+void dma16_init(struct dos16 *d);
+
+// sb16.c: the card's ports (0 when `port` is not one of them), its transfer taken up to emulated
+// `now_ns`, the emulated time its next interrupt is due (UINT64_MAX: none), and its samples.
+int sb16_port(struct dos16 *d, uint16_t port, int out, uint8_t *v);
+void sb16_advance(struct dos16 *d, uint64_t now_ns);
+uint64_t sb16_due(const struct dos16 *d);
+void sb16_sample(const struct dos16 *d, uint64_t t_ns, int32_t *l, int32_t *r);
+void sb16_init(struct dos16 *d);
+void sb16_free(struct dos16 *d);
+// The mixer's gains, 0-4096, for the DSP's samples (voice) and the OPL3 (fm), each times the master.
+void sb16_gains(const struct dos16 *d, int32_t voice[2], int32_t fm[2]);
+
+// audio16.c: the sound rendered up to now (before a write that changes it), and to the end of the
+// millisecond (dos16_run_ms's last act; d->audio.frame then holds it).
+void audio16_update(struct dos16 *d);
+void audio16_end_ms(struct dos16 *d);
 
 // bios16.c: the vector table, the BDA, and the BIOS services DOS's console uses.
 void bios16_init(struct dos16 *d);

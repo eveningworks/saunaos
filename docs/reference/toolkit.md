@@ -178,6 +178,7 @@ Private seams of a split module, not for apps: `tosh_internal.h`, `ubinmap_inter
 | `ufileinfo.h` | ufileinfo -- the facts about one path, gathered once: what Properties and the File Manager's details pane show (ui/uui_fileinfo.h draws them). |
 | `uimg.h` | uimg -- decoding an image file into pixels, in RING 3. |
 | `uimg_reduce.h` | A picture shrunk by WHOLE factors as its rows arrive: every kx x ky block of source pixels becomes one pixel, its average -- alpha weighted when the picture has alpha, so a transparent pixel's colo... |
+| `uopl.h` | media/uopl.h -- an OPL3 FM synthesizer (Yamaha's YMF262, the AdLib's OPL2 as its subset): register writes in, stereo 16-bit samples out at a rate the caller names. |
 | `uora.h` | uora -- OPENRASTER, the layered picture Krita, GIMP and MyPaint all read: a .zip (base/uzip.h) whose FIRST member is "mimetype", STORED, holding "image/openraster"; a stack.xml naming the layers TO... |
 | `upixel.h` | upixel -- PAINTING ON A PICTURE: a brush stamp, a stroke of them, a flood fill, on a struct uimg's 0xAARRGGBB pixels. |
 | `upixundo.h` | upixundo -- UNDO FOR A PICTURE BEING PAINTED: Paint.NET's history shape. |

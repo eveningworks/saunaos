@@ -170,6 +170,19 @@ with the binaries as their licenses require.
         playing video loads at run time and can be relinked against a
         modified copy; the source of both is this repository.
 
+  userland/third_party/nukedopl3/upstream/  Nuked-OPL3, an emulation of Yamaha's OPL3
+                          FM synthesizer, Copyright (C) 2013-2020
+                          Nuke.YKT, under the GNU Lesser General Public
+                          License, version 2.1 or (at your option) any
+                          later version. Full text:
+                          userland/third_party/nukedopl3/upstream/LICENSE.
+
+        It is compiled into libmedia only (userland/libs/media/uopl.c,
+        SaunaOS's own wrapper under the MIT licence above), which is
+        also built as a shared library (/lib/libmedia.so) that w16
+        loads at run time and can be relinked against a modified copy;
+        the source of both is this repository.
+
   userland/third_party/mbedtls/upstream/ Mbed TLS, Copyright The Mbed TLS Contributors,
                           dual licensed Apache License 2.0 OR (at your
                           option) the GNU General Public License,

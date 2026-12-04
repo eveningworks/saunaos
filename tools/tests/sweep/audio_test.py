@@ -68,7 +68,7 @@ HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
 
 from gui_debug import DebugConsole  # noqa: E402
-from harness import Results, copy_disk, scratch_dir  # noqa: E402
+from harness import Results, copy_disk, poll, scratch_dir  # noqa: E402
 
 # abi/sound_abi.h's SND_CONFIG_FILE. Named once because two phases have
 # to agree on it, and neither can read the header.
@@ -308,6 +308,84 @@ def restart_phase(res, boot, halt, sock, wav7_path):
                   f"{', '.join(f'{l:.0f}' for (_, l, _) in segs)} ms")
 
 
+# sbdemo.com's parts in the order it plays them with no tail: (what, Hz, ms). The program is the
+# project's own (userland/utils/w16/samples/dos/sbdemo.asm); dos16_hostcheck.py measures each part
+# from the machine's own output, and this the same parts as the CARD played them.
+DOS_TONES = [("the PC speaker", 1193182 / 1193, 500), ("8-bit DMA", 441.0, 700),
+             ("16-bit DMA", 882.0, 200), ("the OPL3", 49716 * 0x244 / 65536, 500)]
+
+
+def tones(wav_path, win_ms=20, thr=200):
+    """[(Hz, ms)] of the recording's tones in order: 20 ms windows' rising-zero-crossing pitch,
+    runs of windows within 3% of each other joined, silent windows between them dropped."""
+    with open(wav_path, "rb") as f:
+        hdr = f.read(44)
+        raw = f.read()
+    ch = struct.unpack_from("<H", hdr, 22)[0]
+    rate = struct.unpack_from("<I", hdr, 24)[0]
+    total = len(raw) // 2
+    s = struct.unpack(f"<{total}h", raw[:total * 2])[::max(ch, 1)]
+    w = int(rate * win_ms / 1000)
+    runs = []
+    for i in range(0, len(s) - w, w):
+        seg = s[i:i + w]
+        if max(abs(v) for v in seg) < thr:
+            continue
+        ups = [j for j in range(1, w) if seg[j - 1] < 0 <= seg[j]]
+        if len(ups) < 3:
+            continue                                   # a window that only clips a tone's edge
+        hz = (len(ups) - 1) * rate / (ups[-1] - ups[0])
+        if runs and abs(hz - runs[-1][0]) < runs[-1][0] * 0.03:
+            n = runs[-1][2]
+            runs[-1] = ((runs[-1][0] * n + hz) / (n + 1), runs[-1][1] + win_ms, n + 1)
+        else:
+            runs.append((hz, win_ms, 1))
+    return [(hz, ms) for hz, ms, _ in runs]
+
+
+def dos_phase(res, boot, halt, sock, wav_path):
+    # --- A DOS PROGRAM'S SOUND HARDWARE, through w16 and the sound daemon ---
+    #
+    # sbdemo.com in w16's DOS window: the speaker, the Sound Blaster's
+    # 8-bit and 16-bit DMA and the OPL3, rendered by emulated time
+    # (audio16.c), pushed to usnd and out through soundd and the card.
+    # Each tone must come out in order, at its pitch, and close to whole:
+    # a gap inside one is a late millisecond or a stream padded wrongly.
+    if boot(wav_path).returncode != 0:
+        res.check("the guest booted for the DOS phase", False)
+        return
+    try:
+        dbg = wait_serial(sock)
+        if not res.check("the serial console answers (DOS phase)", dbg is not None):
+            return
+        establish(dbg)
+        title = "SBDEMO.COM - DOS"
+        win = dbg.spawn("/bin/w16 /usr/share/w16/dos/sbdemo.com", title)
+        res.check("w16 opens sbdemo.com's window", win is not None, "no window")
+        ended = win is not None and poll(lambda: "close" in dbg.widgets(title), 90)
+        log = [ln for ln in dbg.logs("SBDEMO.COM ended", clear=False) if "ended" in ln]
+        res.check("sbdemo.com ended with exit code 0 (every check of the card passed)",
+                  ended and any("exit code 0" in ln for ln in log), "; ".join(log) or "no end logged")
+        # The last tone is still in soundd's ring when the program ends: soundd releasing the card,
+        # idle, says it has all played.
+        before = (dbg.send("sh dmesg") or "").count("released the card")
+        poll(lambda: (dbg.send("sh dmesg") or "").count("released the card") > before, 20)
+        dbg.close()
+    finally:
+        halt()
+    got = tones(wav_path)
+    i = 0
+    for what, hz, ms in DOS_TONES:
+        while i < len(got) and abs(got[i][0] - hz) > hz * 0.01:
+            i += 1
+        if not res.check(f"{what} came out at {hz:.0f} Hz", i < len(got),
+                         "tones heard: " + ", ".join(f"{h:.0f} Hz {m} ms" for h, m in got)):
+            return
+        res.check(f"...for its {ms} ms, unbroken", abs(got[i][1] - ms) <= 40,
+                  f"{got[i][0]:.1f} Hz for {got[i][1]} ms")
+        i += 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--instance", type=int, default=0)
@@ -316,7 +394,7 @@ def main():
     ap.add_argument("--card", choices=("ac97", "hda"), default="ac97",
                     help="which PCI sound card to attach and which driver "
                          "to expect (default ac97)")
-    ap.add_argument("--only", choices=("restart",),
+    ap.add_argument("--only", choices=("restart", "dos"),
                     help="run one phase on its own boot -- for a positive "
                          "control, which the full run makes slow")
     args = ap.parse_args()
@@ -336,6 +414,7 @@ def main():
     wav5_path = os.path.join(tmp, "out_ring3.wav")
     wav6_path = os.path.join(tmp, "out_snddrv.wav")
     wav7_path = os.path.join(tmp, "out_restart.wav")
+    wav8_path = os.path.join(tmp, "out_dos.wav")
     img = os.path.join(tmp, "disk.img")
     copy_disk("disk.img", img, cwd=REPO)
 
@@ -351,8 +430,9 @@ def main():
         subprocess.run([sys.executable, toolpath.tool("vm.py"),
                         "--instance", str(n), "stop"], capture_output=True)
 
-    if args.only == "restart":
-        restart_phase(res, boot, halt, sock, wav7_path)
+    if args.only:
+        (restart_phase if args.only == "restart" else dos_phase)(res, boot, halt, sock,
+                                                                  wav7_path if args.only == "restart" else wav8_path)
         print(f"\naudio_test: {len(res.passes)} passed, {len(res.fails)} failed")
         return 1 if res.fails else 0
 
@@ -776,10 +856,11 @@ def main():
                   abs(hz6 - 1000.0) < 30, f"measured {hz6:.1f}Hz, wanted 1000")
 
     restart_phase(res, boot, halt, sock, wav7_path)
+    dos_phase(res, boot, halt, sock, wav8_path)
 
     if args.keep:
         print(f"  recordings kept: {wav_path}, {wav2_path}, {wav3_path}, "
-              f"{wav4_path}, {wav5_path}, {wav6_path}, {wav7_path}")
+              f"{wav4_path}, {wav5_path}, {wav6_path}, {wav7_path}, {wav8_path}")
 
     print(f"\naudio_test: {len(res.passes)} passed, {len(res.fails)} failed")
     for f in res.fails:

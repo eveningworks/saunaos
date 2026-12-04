@@ -1,6 +1,6 @@
 // dos16_check.c -- the driver tools/hostchecks/dos16_hostcheck.py builds
 // beside w16's DOS machine (cpu16.c in real mode, mz.c, dos16.c, bios16.c,
-// pc16.c, kbd16.c, dosfs16.c, vga16.c), with the host's gcc under ASan and
+// pc16.c, kbd16.c, dosfs16.c, vga16.c, sb16.c...), with the host's gcc under ASan and
 // UBSan.
 //
 //   dos16_check real               real mode's unit cases; prints "ok N" or FAIL lines
@@ -16,6 +16,8 @@
 //                                  --mouse "MS at X Y W H;MS move DX DY;MS btn B" gives the mouse its
 //                                  input at emulated millisecond MS (mouse16_at/_move/_buttons);
 //                                  --cell R,C prints a text cell's character and attribute as shown.
+//                                  --wav FILE writes what it sounded like (audio16.c's frames, 48 kHz
+//                                  stereo, every millisecond run) and prints whether it used sound.
 //   dos16_check render OUT.ppm     a made screen through vga16_render_text(), for the pixel checks
 //   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 8 ms each,
 //                                  with no drive to touch
@@ -372,7 +374,7 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
 }
 
 static int run_file(int argc, char **argv) {
-    const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "";
+    const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
     unsigned at_ms = 100, max_ms = 5000;
     int shell = 0;
     for (int i = 3; i < argc; i++) {
@@ -385,6 +387,7 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];   // the picture, to look at
         else if (!strcmp(argv[i], "--mouse") && i + 1 < argc) mouse = argv[++i];
         else if (!strcmp(argv[i], "--cell") && i + 1 < argc) cells = argv[++i];
+        else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];   // what it sounded like
         else tail = argv[i];
     }
     char host[1024];
@@ -420,6 +423,9 @@ static int run_file(int argc, char **argv) {
     }
     enum dos16_state st = DOS16_RUNNING;
     uint64_t idle = 0;
+    FILE *wf = wav ? fopen(wav, "wb") : 0;
+    if (wav && !wf) { printf("error cannot write %s\n", wav); return 1; }
+    if (wf) fseek(wf, 44, SEEK_SET);                   // the header once the length is known
     // Each key: Shift or Ctrl down, the key down, then up 10 ms later; the next 30 ms after the last.
     // A {dNN} or {uNN} is its one event alone.
     for (unsigned ms = 0; ms < max_ms && st == DOS16_RUNNING; ms++) {
@@ -460,6 +466,20 @@ static int run_file(int argc, char **argv) {
         uint32_t still;
         st = dos16_run_ms(&g_d, &still);
         idle += still;
+        if (wf && st == DOS16_RUNNING) fwrite(g_d.audio.frame, sizeof g_d.audio.frame, 1, wf);
+    }
+    if (wf) {                                         // a canonical 16-bit stereo WAV
+        uint32_t data = (uint32_t)ftell(wf) - 44, rate = DOS16_AUDIO_RATE;
+        uint8_t h[45] = "RIFF....WAVEfmt \x10\0\0\0\x01\0\x02\0........\x04\0\x10\0data....";
+        uint32_t riff = data + 36, bps = rate * 4;
+        memcpy(h + 4, &riff, 4);
+        memcpy(h + 24, &rate, 4);
+        memcpy(h + 28, &bps, 4);
+        memcpy(h + 40, &data, 4);
+        fseek(wf, 0, SEEK_SET);
+        fwrite(h, 44, 1, wf);
+        fclose(wf);
+        printf("sound %s\n", g_d.audio.used ? "used" : "unused");
     }
     if (st == DOS16_RUNNING) printf("running after %u ms\n", max_ms);
     else if (st == DOS16_ENDED) printf("ended %d\n", g_d.exit_code);

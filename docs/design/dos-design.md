@@ -633,6 +633,88 @@ the speed setting and the JIT's A000 trap.
   `dos16_window_test.py`'s mouse case through QEMU's PS/2 mouse, with the
   sample `mousedemo.com`.
 
+## Stage 3 as built (2026-12-04): sound
+
+Picked 2026-12-04, each the recommended option, over the speed setting,
+the JIT's A000 trap and the mouse's leftovers: all of stage 3 at once, an
+SB16, sound rendered by emulated time, tests of our own plus the
+reference VM.
+
+- **What real systems do.** NTVDM emulated only the speaker; a Sound
+  Blaster under Windows NT was VDMSound, a third-party add-on. DOSBox
+  emulates an SB16 by default (DSP 4.05, OPL3 through Nuked-OPL3 in
+  Staging, `BLASTER=A220 I7 D1 H5 T6`), its devices rendering up to the
+  emulated present for its mixer; dosemu2 an SB16 too. QEMU has `sb16`
+  and an OPL2 `adlib`. We follow DOSBox's shape, in the host.
+- **An SB16** (`sb16.c`): the DSP at 22xh -- reset, version 4.05,
+  identification, the test register, the copyright string, direct DAC,
+  8-bit single, auto-init and high-speed DMA, DSP 4's Bxh/Cxh in 8 and
+  16 bits, mono and stereo, signed and unsigned, pause and continue,
+  exiting auto-init, 80h's silence, F2h/F3h; recording delivers
+  silence; ADPCM transfers run on time, silent, so their interrupts
+  still come. The CT1745 mixer with the SB Pro's registers mapped onto
+  it; master, voice and FM levels apply. IRQ 7 and DMA 1 and 5 are fixed
+  (mixer 80h/81h read them, writes are ignored), and the environment
+  says so (`dos16.c`'s first environment). The machine starts at full
+  volume, as DOSBox does, not the chip's -14 dB: there is no SBSET in
+  AUTOEXEC to raise it, and a mixer reset returns there.
+- **Two 8237s** (`dma16.c`): channels 0-3 in bytes, 4-7 in words, page
+  registers, auto-init, the terminal-count status bits, and the current
+  address and count readable -- games time their double buffers on it.
+  The device pulls: nothing moves until the card takes it.
+- **The OPL3 is Nuked-OPL3** (`userland/third_party/nukedopl3`, LGPL),
+  compiled into libmedia only behind `media/uopl.h`, so w16 links it
+  from `/lib/libmedia.so` -- Indeo 3's arrangement. At 388h-38Bh and
+  220h-223h (228h/229h the OPL2 window). Its timers and status port are
+  the card's, on emulated time: every AdLib detection routine reads them.
+- **The PC speaker** (`pc16.c`): counter 2's OUT gated by port 61h, the
+  gate restarting the count, OUT held high with the gate low in modes 2
+  and 3. Integrated over each 48 kHz frame, so a tone above what the rate
+  holds averages out, and RealSound-style pulse-width sound comes out as
+  its level; then a DC blocker, so a speaker left pushed out is silent.
+- **Rendered by emulated time** (`audio16.c`): each emulated millisecond
+  is 48 frames, caught up to the present before every write that changes
+  a source, so a change lands within a frame. The Sound Blaster takes
+  its frames from DMA as time passes and raises its interrupt when a
+  block ends, and `pc16.c` ends a slice at that moment (`sb16_due()`). A
+  transfer remembers its stretch of time, so a frame rendered just late
+  still plays what was playing then.
+- **Time within a slice, and the bus's time.** A port read now sees the
+  CPU's steps as they happen, not the slice's start, and every port
+  access costs a microsecond's steps (three quarters for a write) --
+  DOSBox's IO delay, an ISA bus's cycle. Without the first, a loop
+  polling the OPL's status never sees its 80-microsecond timer expire.
+- **The window pushes to the sound daemon** (`dosapp16.c`): 10 ms at a
+  time, at the wall clock's pace, never padded. usnd's mixer moves a
+  pushed source into soundd's client ring as it arrives, so an empty
+  push queue is the normal state: a first build topped it up with
+  silence whenever it looked low and put gaps in the first half second
+  and a third of a second of latency after it. A chunk is dropped only
+  when the queue is past 120 ms. A program that never touches a sound
+  device opens no stream.
+- **Against the reference VM** (`tools/tests/manual/dos_sound_ref.py`,
+  local only): `sbdemo.com` on MS-DOS 6.22 with QEMU's `sb16`, `adlib`
+  and speaker agrees on the DSP's answers, the mixer's IRQ and DMA, AdLib
+  detection, the speaker's 1000 Hz, 16-bit stereo's 882 Hz and the FM's
+  440 Hz. Where it differs, QEMU departs from the hardware: its port
+  reads take no bus time (1000 reads of 388h finish in under a
+  millisecond), its 8237 leaves channel 1's terminal count out of the
+  status register after a block (Intel's datasheet: bits 0-3 latch at
+  terminal count), and it plays a 16-bit stereo block of N words for N
+  frames -- twice as long; Linux's `sb16_main.c` and DOSBox both count
+  the length in words across both channels, as we do.
+- **Not built**: the DSP's MIDI and an MPU-401 at 330h, ADPCM decoding,
+  E2h's DMA identification (Creative's own diagnostics use it), the ASP,
+  recording anything but silence, older cards (the stage 5 panel's
+  "sound card": an SB Pro or SB 2.0 by the DSP version it reports), a
+  BIOS beep for BEL, and a Gravis Ultrasound.
+- **Tests**: `sbdemo.com` (`userland/utils/w16/samples/dos/`, shipped)
+  in `dos16_hostcheck.py`, a part a run, its output written with `run
+  --wav` and measured -- pitch, length, peak -- and
+  `tools/w16/dos/pwmtest.asm`'s pulse-width speaker, with eleven positive
+  controls; and `audio_test.py`'s DOS phase, the same program in w16's
+  window through soundd and QEMU's AC97, recorded on the host.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

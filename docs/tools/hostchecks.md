@@ -994,7 +994,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c` and `mouse16.c` with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c` and `audio16.c` (with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles) with
   `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
@@ -1034,7 +1034,18 @@ the rest in the sweep. Each stays a standalone script with its own
   btn B"`): an INT 33h handler on IRQ 12 through the slave PIC, 03h/05h/0Bh,
   the PS/2 BIOS's packets, the picture spanning a narrowed range, 04h
   clamped, and the cursor in the snapshot (`run --cell R,C` for its text
-  cell; mode 13h's arrow probed pixel by pixel). With
+  cell; mode 13h's arrow probed pixel by pixel). The sound: the shipped
+  sample `sbdemo.com` a part a run, its output written out (`run --wav
+  FILE`, 48 kHz stereo, every emulated millisecond) and measured -- the
+  PC speaker's 1000 Hz, 8-bit DMA's 441 Hz through a single block and
+  auto-init blocks ended by DAh, 16-bit stereo's 882 Hz for its 200 ms,
+  the OPL3's A440 -- by pitch, length and peak; and its card part: DSP
+  4.05, the mixer, BLASTER, an OPL3 found by its timer, 1000 port reads
+  taking at least a millisecond, and nothing played; and
+  `tools/w16/dos/pwmtest.asm`, pulse-width sound on the speaker
+  (RealSound's way: counter 2 in mode 0 re-armed from a 16 kHz interrupt),
+  coming out as the 504 Hz square its widths make once the carrier is
+  averaged away. With
   `~/CodingProjects/saunaos-other` here (local only; a SKIPPED line
   otherwise) MS-DOS 6.22's own TREE `/F /A`, DEBUG (load, edit, write),
   EXPAND (CALC.EX_ against the reference's CALC.EXE), QBasic's File Open
@@ -1051,7 +1062,12 @@ the rest in the sweep. Each stays a standalone script with its own
   29h's keep bits ignored, 59h saying nothing, a find in the disk's case,
   IRQ 12 never reaching the slave PIC, the picture spanning the virtual
   screen rather than the range, a PS/2 packet's y counting down, the text
-  cursor never drawn, the arrow ignoring its screen mask),
+  cursor never drawn, the arrow ignoring its screen mask, a speaker never
+  high, DMA ignoring its page, a block raising no interrupt, auto-init
+  ending after one block, 16-bit samples read unsigned, an OPL timer that
+  never expires, an OPL hearing no writes, port I/O taking no time, a
+  port read seeing its slice's start, the SB Pro's master volume not the
+  SB16's, a pulse width read at the present instead of over its frame),
   each going red on its own check. Needs gcc and nasm. In
   `ondemand_sweep.py`, as w16's other checks.
 - **`uadpcm_hostcheck.py`** -- `userland/libs/media/uadpcm.c`, the MS and IMA

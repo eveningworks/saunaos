@@ -578,7 +578,7 @@ the BIOS serviced in the host behind stubs a program can hook, and the
 text screen drawn in the IBM VGA's own font. The keyboard (INT 9, INT
 16h, the console's line input, Ctrl+C), the timer and interrupt
 controller a program can reprogram, files on w16's drives, and a speed
-like DOSBox's (`docs/design/dos-design.md`, stages 0, 1, 1b and 2, and the mouse): MS-DOS
+like DOSBox's (`docs/design/dos-design.md`, stages 0, 1, 1b, 2 and 3, and the mouse): MS-DOS
 6.22's own FIND, FC, SORT, CHOICE, ATTRIB, MEM, TREE, DEBUG and EXPAND run,
 FCB calls and all. **Graphics**: a
 VGA with CGA's, EGA's and VGA's modes -- 320x200 in 4 or 256 colours,
@@ -587,7 +587,10 @@ VGA with CGA's, EGA's and VGA's modes -- 320x200 in 4 or 256 colours,
 a 640x480 picture, as a VGA monitor showed it. **The mouse**: a
 MOUSE.COM-compatible driver and the PS/2 BIOS, the desktop's pointer
 being the DOS mouse over the picture and Ctrl+F10 locking it for a game
--- EDIT's menus open with a click. A program runs
+-- EDIT's menus open with a click. **Sound**: a Sound Blaster 16 at
+220h (`BLASTER=A220 I7 D1 H5 T6`) playing 8- and 16-bit samples through
+DMA, its OPL3 FM synthesizer (also AdLib's at 388h), and the PC speaker,
+through the sound daemon. A program runs
 under our own COMMAND.COM, so it can start another (EXEC) and shell
 out; `.BAT` files run, with IF, GOTO, FOR, CALL, SHIFT, `%VAR%`,
 redirection and pipes. **DOS Prompt** (Start, Utilities; `w16 --prompt`)

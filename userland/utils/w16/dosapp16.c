@@ -15,6 +15,17 @@
 // halted -- a program waiting for a key -- sleeps until its next timer tick
 // or input.
 //
+// THE SOUND IS RENDERED BY EMULATED TIME (audio16.c): each millisecond the
+// thread runs gives 48 frames, pushed to the sound daemon 10 ms at a time --
+// at the wall clock's pace, since the milliseconds are, so nothing pads it.
+// A slow host's late millisecond is a gap, as a late producer is anywhere in
+// usnd. NEVER TOP THE QUEUE UP WITH SILENCE when it looks empty: usnd's mixer
+// moves a pushed source on into soundd's client ring as it arrives, so an
+// empty queue here is the normal state, and padding it only built latency.
+// A chunk is dropped when the queue holds more than SND_HIGH: soundd stalled,
+// or the thread catching up. A program that never touches a sound device
+// opens no stream.
+//
 // THE MOUSE IS SEAMLESS (the maintainer's pick): over the picture the
 // desktop's pointer is the DOS mouse, hidden once a program uses it so only
 // the DOS cursor shows. Ctrl+F10 locks the pointer for a game that steers by
@@ -36,6 +47,7 @@
 #include "ui/uui_statusbar.h"
 #include "ui/uui_widget.h"
 #include "common/w16prefs.h"   // W16_PATH_MAX
+#include "media/usnd.h"
 
 #define SHOT_MS 10               // emulated milliseconds between screen copies
 #define TICK_MS 16               // the window looks for a new copy, and the blink's phase, this often
@@ -103,6 +115,47 @@ static struct {
 static void pointer_shape(struct uapp *a);
 static void pointer_to_mouse(struct uapp *a);
 
+// --- the sound: the machine's frames to the sound daemon (the CPU thread's) ----------------------
+
+#define SND_CHUNK (DOS16_AUDIO_MS_FRAMES * 10)   // pushed this many frames at a time
+#define SND_HIGH  (DOS16_AUDIO_MS_FRAMES * 120)  // the queue past this: a chunk is dropped
+_Static_assert(SND_HIGH + SND_CHUNK < USND_PUSH_FRAMES, "the push queue holds the high mark and a chunk");
+
+static struct {
+    int state;                    // 0 not yet asked, 1 the stream open, -1 no sound daemon (or sound off)
+    unsigned n;
+    int16_t buf[SND_CHUNK * 2];
+} g_snd;
+
+static void snd_feed(const int16_t *frames) {
+    if (g_snd.state < 0) return;
+    if (!g_snd.state) {
+        if (!w16_sound_ready(NULL) || usnd_push_open() != 0) {
+            g_snd.state = -1;
+            return;
+        }
+        g_snd.state = 1;
+    }
+    memcpy(g_snd.buf + 2 * g_snd.n, frames, DOS16_AUDIO_MS_FRAMES * 2 * sizeof *frames);
+    g_snd.n += DOS16_AUDIO_MS_FRAMES;
+    if (g_snd.n < SND_CHUNK) return;
+    if (USND_PUSH_FRAMES - usnd_push_space() <= SND_HIGH) usnd_push(g_snd.buf, g_snd.n);
+    g_snd.n = 0;
+}
+
+// The program ended: what is left of the last chunk goes too, or its sound's last milliseconds are lost.
+static void snd_flush(void) {
+    if (g_snd.state > 0 && g_snd.n) usnd_push(g_snd.buf, g_snd.n);
+    g_snd.n = 0;
+}
+
+// The thread is gone: the stream closed with it.
+static void snd_close(void) {
+    if (g_snd.state > 0) usnd_push_close();
+    g_snd.state = 0;
+    g_snd.n = 0;
+}
+
 static double since(const struct timespec *t0) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -146,6 +199,7 @@ static void *cpu_main(void *arg) {
         pthread_mutex_unlock(&g.lock);
         uint32_t idle;
         enum dos16_state st = dos16_run_ms(&g.d, &idle);
+        if (st == DOS16_RUNNING && g.d.audio.used) snd_feed(g.d.audio.frame);
         int shot = st != DOS16_RUNNING || g.d.ms % SHOT_MS == 0;
         if (shot) dos16_snapshot(&g.d, &s);
         pthread_mutex_lock(&g.lock);
@@ -161,6 +215,7 @@ static void *cpu_main(void *arg) {
         }
         if (st != DOS16_RUNNING) {
             pthread_mutex_unlock(&g.lock);
+            snd_flush();
             uapp_post(g.a, POST_ENDED, 0);
             return 0;
         }
@@ -224,6 +279,7 @@ static void stop_cpu(void) {
         pthread_join(g.cpu, 0);
         g.cpu_on = 0;
     }
+    snd_close();
 }
 
 // A setting changed: a new keyboard layout (Super+Space, Settings) for the thread to take.
@@ -565,6 +621,7 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
     const char *base = strrchr(g.dos_path, '\\');
     if (kind == W16_DOS_PROMPT) snprintf(g.title, sizeof g.title, "DOS Prompt");
     else snprintf(g.title, sizeof g.title, "%s - DOS", base ? base + 1 : g.dos_path);
+    w16_sound_set_name(g.title);                       // the Volume panel's name for its stream
 
     ugfx_font_init();
     uui_statusbar_init(&g.sb);
