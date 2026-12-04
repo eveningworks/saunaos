@@ -3633,3 +3633,7 @@ with their own small language, and redirection and pipes -- which MS-DOS
 6.22's MORE needs, reading only standard input, as `TYPE FILE | MORE` and
 `MORE < FILE`. EDIT is a 413-byte stub that EXECs `QBASIC /EDITOR`, so
 it is the first real program to reach for the pair.
+
+### The DOS Sound Blaster lacks MIDI, ADPCM decoding and DMA identification; recording gives silence
+
+Not built in stage 3 (`userland/utils/w16/sb16.c`, 2026-12-04): the DSP's MIDI commands (30h-38h) and an MPU-401 at 330h, so General MIDI music has nowhere to go; ADPCM decoding -- 16h/17h, 74h-77h and their auto-init forms run on time and raise their interrupts, but play silence; E2h's DMA identification, which Creative's own diagnostics use; the ASP (0Fh, F9h); and recording, which writes silence through DMA. Each is a command `command()` ignores or treats as silent today. Built 2026-12-04: the MPU-401 at 330h in UART mode and the DSP's 38h/34h-37h, played by `media/umidi.h` through the system's SoundFont; ADPCM decoded by `uadpcm_ct_byte()`.

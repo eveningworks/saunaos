@@ -308,11 +308,16 @@ def restart_phase(res, boot, halt, sock, wav7_path):
                   f"{', '.join(f'{l:.0f}' for (_, l, _) in segs)} ms")
 
 
-# sbdemo.com's parts in the order it plays them with no tail: (what, Hz, ms). The program is the
-# project's own (userland/utils/w16/samples/dos/sbdemo.asm); dos16_hostcheck.py measures each part
-# from the machine's own output, and this the same parts as the CARD played them.
+# sbdemo.com's parts in the order it plays them with no tail: (what, Hz, ms, or None where the length
+# is the installed SoundFont's). The program is the project's own
+# (userland/utils/w16/samples/dos/sbdemo.asm); dos16_hostcheck.py measures each part from the
+# machine's own output, and this the same parts as the CARD played them. 4-bit ADPCM's 250 Hz is not
+# here: it starts under the OPL3's release, and 20 ms windows of the two read as other pitches.
 DOS_TONES = [("the PC speaker", 1193182 / 1193, 500), ("8-bit DMA", 441.0, 700),
-             ("16-bit DMA", 882.0, 200), ("the OPL3", 49716 * 0x244 / 65536, 500)]
+             ("16-bit DMA", 882.0, 200), ("the OPL3", 49716 * 0x244 / 65536, 500),
+             ("2.6-bit ADPCM", 4000 / 24, 498), ("2-bit ADPCM", 1000.0, 500),
+             ("MIDI through the MPU-401", 440.0, None), ("MIDI through the DSP", 220.0, None),
+             ("the BIOS's beep, twice", 1193182 / 1331, 969)]
 
 
 def tones(wav_path, win_ms=20, thr=200):
@@ -381,8 +386,9 @@ def dos_phase(res, boot, halt, sock, wav_path):
         if not res.check(f"{what} came out at {hz:.0f} Hz", i < len(got),
                          "tones heard: " + ", ".join(f"{h:.0f} Hz {m} ms" for h, m in got)):
             return
-        res.check(f"...for its {ms} ms, unbroken", abs(got[i][1] - ms) <= 40,
-                  f"{got[i][0]:.1f} Hz for {got[i][1]} ms")
+        if ms is not None:
+            res.check(f"...for its {ms} ms, unbroken", abs(got[i][1] - ms) <= 40,
+                      f"{got[i][0]:.1f} Hz for {got[i][1]} ms")
         i += 1
 
 

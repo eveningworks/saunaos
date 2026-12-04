@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include "cpu16.h"
 #include "mz.h"
+#include "media/uadpcm.h"
 
 // The first megabyte, as a PC's.
 #define DOS16_IVT        0x0000u     // 256 far pointers
@@ -134,15 +135,18 @@ struct pc16_dma {
     uint8_t status[2];                // its channels' terminal counts (bits 0-3), cleared by a read
 };
 
-// The Sound Blaster 16 (sb16.c): the DSP at 22xh, the CT1745 mixer at 224h/225h, and the OPL3 at
-// 388h-38Bh and 220h-223h, as BLASTER=A220 I7 D1 H5 T6 says. A transfer's samples are taken from
-// DMA as emulated time passes and kept, decoded, for audio16.c to play.
-#define SB16_BLASTER "A220 I7 D1 H5 T6"   // the environment's word for the four below
+// The Sound Blaster 16 (sb16.c): the DSP at 22xh, the CT1745 mixer at 224h/225h, the OPL3 at
+// 388h-38Bh and 220h-223h, and the MPU-401 at 330h, as BLASTER=A220 I7 D1 H5 P330 T6 says. A
+// transfer's samples are taken from DMA as emulated time passes and kept, decoded, for audio16.c to
+// play; MIDI, from the MPU-401 or the DSP, goes to a SoundFont synth (media/umidi.h).
+#define SB16_BLASTER "A220 I7 D1 H5 P330 T6"   // the environment's word for the five below
 #define SB16_IRQ   7
 #define SB16_DMA8  1
 #define SB16_DMA16 5
+#define SB16_MPU   0x330
 #define SB16_RING  512                // decoded frames kept: more than any one millisecond takes
 struct uopl;
+struct umidi;
 struct sb16 {
     // The DSP's command interface.
     uint8_t reset;                    // 226h's bit 0 as last written
@@ -164,7 +168,7 @@ struct sb16 {
     uint8_t on;                       // a transfer started and not ended
     uint8_t paused, stalled;          // D0h/D5h; the DMA channel could not deliver
     uint8_t bits16, stereo, sign, autoinit, record, exit_auto;
-    uint8_t silent;                   // ADPCM (taken, not decoded) and 80h's silence: nothing to hear
+    uint8_t silent;                   // 80h's silence: nothing to hear
     uint8_t nodma;                    // 80h: no data at all, only the time and the interrupt
     uint8_t dma;                      // its channel
     uint32_t xrate;                   // frames a second taken from DMA (ADPCM packs several to a byte)
@@ -178,6 +182,12 @@ struct sb16 {
     uint32_t prev_xrate;
     uint8_t prev_audible;
     uint8_t pend[4], npend;           // a frame's units taken before the channel ran dry
+    // ADPCM: a byte taken a time, decoded into `per` frames; a transfer "with reference" takes its
+    // first byte as the decoder's start. The decoder runs on across transfers until a DSP reset.
+    uint8_t adpcm;                    // the codes' width, 4, 3 (2.6) or 2; 0 for PCM
+    uint8_t adpcm_ref;                // the next byte taken is the reference
+    uint8_t aq[4], aq_n, aq_i;        // a byte's samples, and how many of them have played
+    struct uadpcm_ct ct;
     int16_t ring[SB16_RING][2];
 
     // The mixer.
@@ -189,6 +199,17 @@ struct sb16 {
     uint8_t t_count[2], t_ctl, t_flags;
     uint64_t t_start[2];
     struct uopl *opl;
+
+    // MIDI out. The MPU-401 answers its commands in "intelligent" mode -- each acknowledged, ACh's
+    // version and ADh's revision -- but plays only in UART mode (3Fh), where its data port is MIDI;
+    // the DSP's 34h-37h make 22Ch MIDI until a DSP reset, and 38h sends one byte.
+    uint8_t mpu_uart;
+    uint8_t mpu_q[16], mpu_head, mpu_n;   // bytes for 330h to give
+    uint8_t dsp_uart;                 // the DSP's MIDI UART mode
+    uint8_t midi_used;                // a byte reached the synth: it is rendered
+    uint8_t midi_failed;              // no SoundFont would load: said once, then MIDI is dropped
+    const char *midi_sf2;             // the bank (NULL: the system's), for the host check: set after dos16_init()
+    struct umidi *midi;
 };
 
 // What the machine sounds like (audio16.c): each emulated millisecond rendered as 48 stereo frames at
@@ -224,17 +245,23 @@ struct dos16_mouse {
     int16_t mick_x, mick_y;     // since the last 0Bh
     int16_t raw_x, raw_y;       // running counts, for a handler's SI and DI
     uint16_t ratio_x, ratio_y;  // mickeys per 8 positions (0Fh)
-    uint16_t sens_x, sens_y, dspeed;   // 1Ah's
+    uint16_t sens_x, sens_y, dspeed;   // 1Ah's numbers, 1-100 (50 is 1:1), as 1Bh reports them
+    uint16_t dthresh;           // 13h's threshold, mickeys a second: faster doubles the cursor's motion
+    uint64_t move_ms;           // emulated time of the last relative motion, for its speed
     uint16_t mask, h_off, h_seg;       // 0Ch's handler
     struct { uint16_t mask, off, seg; } alt[3];   // 18h's, each for a Shift/Ctrl/Alt combination
     uint16_t events;            // conditions since a handler last ran (0Ch's bits)
     uint8_t text_hw;            // 0Ah's type: 1 the hardware cursor
+    uint8_t hw_start, hw_end;   // its scan lines, as INT 10h 01h takes them
     uint16_t scr_mask, cur_mask;       // 0Ah's software text cursor
     int16_t hot_x, hot_y;
     uint16_t gmask[32];         // 09h's graphics cursor: the screen mask, then the cursor mask
     int16_t excl[4];            // 10h's area, x1 y1 x2 y2; excl_on while it is in force
     uint8_t excl_on;
     uint16_t page, language, warps;   // 1Dh, 22h; warps counts 04h's moves, for the window
+    // CuteMouse's WheelAPI: on once a program asks 11h, off at 00h's reset.
+    uint8_t wheel_api;
+    int16_t wheel;              // notches since a program last read them, + toward the user
     // INT 15h C2h: the pointing device as the BIOS drives it, its handler, and packets waiting.
     uint8_t ps2_on, ps2_rate, ps2_res, ps2_scale;
     uint16_t ps2_off, ps2_seg;
@@ -299,6 +326,7 @@ struct dos16 {
     struct pc16_pic pic;
     struct pc16_pit pit[3];
     struct pc16_kbc kbc;
+    uint64_t beep_end_ns;       // the BIOS's beep (pc16_beep) turns the speaker off then; 0 none
     uint8_t cmos_index;
     struct vga16 vga;
     struct dos16_mouse mouse;
@@ -381,6 +409,9 @@ uint64_t dos16_next_event_ms(const struct dos16 *d);
 // Emulated time now, in nanoseconds.
 uint64_t pc16_now_ns(const struct dos16 *d);
 void pc16_init(struct dos16 *d);
+// The BIOS's beep, BEL's: counter 2 at 533h (896 Hz) through the speaker for 31/64 of a second, or
+// that much longer when one is already sounding. The program runs on meanwhile.
+void pc16_beep(struct dos16 *d);
 // The PICs' line `irq` (0-15) raised (edge-triggered); a non-specific EOI to the master, and to the
 // slave with the master's cascade (an IRQ 8-15 handler's pair) when a slave line is in service.
 void pc16_irq(struct dos16 *d, int irq);
@@ -418,7 +449,7 @@ void sb16_sample(const struct dos16 *d, uint64_t t_ns, int32_t *l, int32_t *r);
 void sb16_init(struct dos16 *d);
 void sb16_free(struct dos16 *d);
 // The mixer's gains, 0-4096, for the DSP's samples (voice) and the OPL3 (fm), each times the master.
-void sb16_gains(const struct dos16 *d, int32_t voice[2], int32_t fm[2]);
+void sb16_gains(const struct dos16 *d, int32_t voice[2], int32_t fm[2], int32_t master[2]);
 
 // audio16.c: the sound rendered up to now (before a write that changes it), and to the end of the
 // millisecond (dos16_run_ms's last act; d->audio.frame then holds it).
@@ -432,6 +463,9 @@ void bios16_tty(struct dos16 *d, uint8_t ch);    // INT 10h 0Eh: the character a
 void bios16_cls(struct dos16 *d);                // the page blanked in grey on black, the cursor home
 void bios16_cursor_get(struct dos16 *d, unsigned *row, unsigned *col);   // page 0's cursor (BDA 40:50)
 void bios16_cursor_set(struct dos16 *d, unsigned row, unsigned col);
+// A cursor shape as INT 10h 01h takes it, made the CRTC's scan lines: an 8-line (CGA) one is
+// stretched to the 16-line cell, as the VGA BIOS's emulation does.
+void bios16_cursor_lines(uint8_t *start, uint8_t *end);
 // The service's result in the FLAGS the stub's IRET restores, as well as in the live ones.
 void bios16_ret_flag(struct dos16 *d, uint16_t flag, int on);
 // A service that must wait (a key, for INT 16h 00h): the BOP is run again once an interrupt has come,
@@ -526,6 +560,7 @@ void mouse16_init(struct dos16 *d);
 void mouse16_at(struct dos16 *d, int x, int y, int w, int h);
 void mouse16_move(struct dos16 *d, int dx, int dy);
 void mouse16_buttons(struct dos16 *d, unsigned held);
+void mouse16_wheel(struct dos16 *d, int notches);   // + toward the user, as the WheelAPI counts
 int mouse16_int33(struct dos16 *d);
 int mouse16_int15(struct dos16 *d);              // AH = C2h
 int mouse16_bop(struct dos16 *d, uint8_t n);     // the IRQ 12 stub's questions

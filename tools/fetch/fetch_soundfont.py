@@ -10,7 +10,7 @@ own (tools/gen/gen_sf2.py, toy-gm.sf2) so a clean checkout plays MIDI at
 all; a bank of RECORDED instruments is ~30 MB of somebody else's work
 and does not belong in this history. This fetches one into
 data/soundfonts/ (gitignored), and `make iso EXTRAS=1` seeds it -- where
-it wins over the built-in bank, because usnd_mid.c prefers any other
+it wins over the built-in bank, because sf2_get_default() (usnd_sf2.c) prefers any other
 .sf2 it finds.
 
 WHICH BANK

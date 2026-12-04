@@ -188,7 +188,7 @@ static void tty(struct dos16 *d, uint8_t ch, uint8_t fg) {
     int gfx = vga16_graphics(d);
     cursor_get(d, &row, &col);
     switch (ch) {
-    case 7: return;                                 // BEL: the speaker is stage 3's
+    case 7: pc16_beep(d); return;
     case 8: if (col) col--; break;
     case 10: row++; break;
     case 13: col = 0; break;
@@ -222,12 +222,16 @@ int bios16_not_implemented(struct dos16 *d, uint8_t n) {
 
 // INT 10h 01h: the cursor's scan lines. The VGA BIOS's cursor emulation: a shape a CGA program sets
 // in its 8-line cell (an underline at 6-7) becomes the same shape in the 16-line one.
+void bios16_cursor_lines(uint8_t *start, uint8_t *end) {
+    if (!(*start & 0x20) && *start < 8 && *end < 8 && *start <= *end) {
+        if (*end >= 6 && *end - *start <= 1) { *start = 0x0D; *end = 0x0E; }
+        else { *start = (uint8_t)(*start * 2); *end = (uint8_t)(*end * 2 + 1); }
+    }
+}
+
 static void cursor_shape(struct dos16 *d, uint8_t start, uint8_t end) {
     wr16(d, BDA(0x60), (uint16_t)(start << 8 | end));
-    if (!(start & 0x20) && start < 8 && end < 8 && start <= end) {
-        if (end >= 6 && end - start <= 1) { start = 0x0D; end = 0x0E; }
-        else { start = (uint8_t)(start * 2); end = (uint8_t)(end * 2 + 1); }
-    }
+    bios16_cursor_lines(&start, &end);
     d->vga.crtc[0x0A] = start & 0x3F;
     d->vga.crtc[0x0B] = end & 0x1F;
 }

@@ -601,7 +601,11 @@ the speed setting and the JIT's A000 trap.
   masks and 09h's graphics masks, and the snapshot applies them -- a
   text cell through its screen and cursor masks, 16x16 pixels in the
   colour memory holds, before the attribute controller, as MOUSE.COM
-  drew them (`vga16_raw_get()`). A program reading the screen back never
+  drew them (`vga16_raw_get()`). 0Ah's hardware cursor is the VGA's own
+  cursor moved to the mouse's cell in the scan lines asked for, through
+  INT 10h 01h's CGA stretching (`bios16_cursor_lines()`) -- one cursor
+  on the screen, as MOUSE.COM and DOSBox program the CRTC; the program's
+  own is hidden while it shows, but its CRTC registers are not touched. A program reading the screen back never
   finds the cursor in it. Rejected: drawing into B800/A000 with what was
   under it saved (MOUSE.COM's, DOSBox's), faithful down to the smears a
   program that forgot to hide it left; the desktop's pointer only
@@ -610,7 +614,17 @@ the speed setting and the JIT's A000 trap.
   and hide, position and buttons, press and release counts, ranges, the
   cursors, mickeys, 0Ch's handler and 14h's swap, 18h's handlers for a
   Shift/Ctrl/Alt combination, the state saved and restored, sensitivity,
-  1Fh/20h, version 8.05 on a PS/2 mouse. Positions are MOUSE.COM's
+  1Fh/20h, version 8.05 on a PS/2 mouse; and CuteMouse's WheelAPI (11h
+  answers 574Dh with a wheel and turns it on; 03h's BH, 05h/06h with
+  BX FFFFh and a handler's event bit 80h with BH carry the notches, +
+  toward the user; 00h turns it off, 21h keeps it), so a program that
+  never asked hears no wheel -- the window's wheel over the picture, or
+  anywhere while locked, is that wheel. **13h's double speed doubles
+  only the locked pointer's motion** (`mouse16_move()`), above the
+  threshold in mickeys a second (13h's, 64 by default; 1Ah's third
+  number is kept for 1Bh only, as DOSBox keeps it), as MOUSE.COM doubles the cursor's motion and not the
+  mickeys; unlocked, the desktop's pointer is already accelerated and
+  must stay where the DOS cursor is. Positions are MOUSE.COM's
   virtual screen's, 640 across, given to a program in its granularity
   (a text cell's, a doubled pixel's). A call it does not know is left
   alone, as MOUSE.COM's, with a line in the log. INT 15h C2h is the PS/2
@@ -625,10 +639,9 @@ the speed setting and the JIT's A000 trap.
   with what, then the PS/2 BIOS's with its four words pushed, then the
   EOI to both chips; the other slave lines' default handlers send the
   pair of EOIs too.
-- **Not built**: 0Ah's hardware text cursor (drawn the software way),
-  13h's double speed, and the wheel (CuteMouse's WheelAPI).
 - **Tests**: `tools/w16/dos/mousetest.asm` in `dos16_hostcheck.py`, on a
-  timeline of host input (`run --mouse`), with five positive controls;
+  timeline of host input (`run --mouse`) -- its W tail the wheel and
+  double speed, its H tail the hardware cursor -- with positive controls;
   MS-DOS 6.22's EDIT opening its File menu on a click (local only); and
   `dos16_window_test.py`'s mouse case through QEMU's PS/2 mouse, with the
   sample `mousedemo.com`.
@@ -643,7 +656,7 @@ reference VM.
 - **What real systems do.** NTVDM emulated only the speaker; a Sound
   Blaster under Windows NT was VDMSound, a third-party add-on. DOSBox
   emulates an SB16 by default (DSP 4.05, OPL3 through Nuked-OPL3 in
-  Staging, `BLASTER=A220 I7 D1 H5 T6`), its devices rendering up to the
+  Staging, `BLASTER=A220 I7 D1 H5 P330 T6`), its devices rendering up to the
   emulated present for its mixer; dosemu2 an SB16 too. QEMU has `sb16`
   and an OPL2 `adlib`. We follow DOSBox's shape, in the host.
 - **An SB16** (`sb16.c`): the DSP at 22xh -- reset, version 4.05,
@@ -651,8 +664,11 @@ reference VM.
   8-bit single, auto-init and high-speed DMA, DSP 4's Bxh/Cxh in 8 and
   16 bits, mono and stereo, signed and unsigned, pause and continue,
   exiting auto-init, 80h's silence, F2h/F3h; recording delivers
-  silence; ADPCM transfers run on time, silent, so their interrupts
-  still come. The CT1745 mixer with the SB Pro's registers mapped onto
+  silence. Creative's ADPCM -- 4, 2.6 and 2 bits, single and auto-init,
+  "with reference" (the odd commands and the auto-init ones) -- decoded
+  a byte at a time by `media/uadpcm.h`'s `uadpcm_ct_byte()`, whose steps
+  are DOSBox's measured tables as a formula (FFmpeg's `adpcm_sbpro`
+  leaves out their half step). The CT1745 mixer with the SB Pro's registers mapped onto
   it; master, voice and FM levels apply. IRQ 7 and DMA 1 and 5 are fixed
   (mixer 80h/81h read them, writes are ignored), and the environment
   says so (`dos16.c`'s first environment). The machine starts at full
@@ -667,11 +683,27 @@ reference VM.
   from `/lib/libmedia.so` -- Indeo 3's arrangement. At 388h-38Bh and
   220h-223h (228h/229h the OPL2 window). Its timers and status port are
   the card's, on emulated time: every AdLib detection routine reads them.
+- **MIDI goes to a SoundFont** (`media/umidi.h`, a live port over the
+  Music player's synth and bank): an MPU-401 at 330h in UART mode, its
+  no interrupt (drivers poll; on the SB16 it shares IRQ 7, where a
+  DMA handler would take it for a block's end), and the DSP's 38h and 34h-37h
+  UART mode. Each byte renders the sound up to it first, as an OPL write
+  does, and the synth is mixed at the card's master level. The
+  MPU-401's intelligent mode acknowledges its commands (ACh's version
+  1.5, ADh's revision) but its sequencer is not built; UART mode's FFh
+  leaves without an acknowledgement, as Roland's does. What real systems
+  do: DOSBox emulates both modes and sends the bytes to FluidSynth or an
+  MT-32 emulation; NTVDM passed UART bytes to Windows' MIDI mapper; we
+  play General MIDI only, through the bank the system already has.
 - **The PC speaker** (`pc16.c`): counter 2's OUT gated by port 61h, the
   gate restarting the count, OUT held high with the gate low in modes 2
   and 3. Integrated over each 48 kHz frame, so a tone above what the rate
   holds averages out, and RealSound-style pulse-width sound comes out as
   its level; then a DC blocker, so a speaker left pushed out is silent.
+  BEL (the BIOS's teletype, so DOS's console too) is the AT BIOS's beep,
+  counter 2 at 533h (896 Hz) for 31/64 of a second, a second BEL
+  lengthening it; the program runs on meanwhile rather than waiting in
+  the BIOS, and its own write to port 61h ends the beep.
 - **Rendered by emulated time** (`audio16.c`): each emulated millisecond
   is 48 frames, caught up to the present before every write that changes
   a source, so a change lands within a frame. The Sound Blaster takes
@@ -703,15 +735,19 @@ reference VM.
   terminal count), and it plays a 16-bit stereo block of N words for N
   frames -- twice as long; Linux's `sb16_main.c` and DOSBox both count
   the length in words across both channels, as we do.
-- **Not built**: the DSP's MIDI and an MPU-401 at 330h, ADPCM decoding,
-  E2h's DMA identification (Creative's own diagnostics use it), the ASP,
+- **Not built**: the MPU-401's intelligent mode and MIDI input, E2h's
+  DMA identification (Creative's own diagnostics use it; its only source
+  is DOSBox's reverse-engineered table, GPL-2.0+, so left out), the ASP,
   recording anything but silence, older cards (the stage 5 panel's
-  "sound card": an SB Pro or SB 2.0 by the DSP version it reports), a
-  BIOS beep for BEL, and a Gravis Ultrasound.
+  "sound card": an SB Pro or SB 2.0 by the DSP version it reports), an
+  MT-32, and a Gravis Ultrasound.
 - **Tests**: `sbdemo.com` (`userland/utils/w16/samples/dos/`, shipped)
   in `dos16_hostcheck.py`, a part a run, its output written with `run
-  --wav` and measured -- pitch, length, peak -- and
-  `tools/w16/dos/pwmtest.asm`'s pulse-width speaker, with eleven positive
+  --wav` and measured -- pitch, length, peak: ADPCM's triangles to the
+  exact peak each step makes, MIDI through `toy-gm.sf2`'s flute (an
+  active-sensing byte inside a message, the note ended by running
+  status), two BELs as one beep -- and
+  `tools/w16/dos/pwmtest.asm`'s pulse-width speaker, with positive
   controls; and `audio_test.py`'s DOS phase, the same program in w16's
   window through soundd and QEMU's AC97, recorded on the host.
 

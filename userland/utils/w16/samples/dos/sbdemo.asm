@@ -1,10 +1,14 @@
 ; sbdemo.com -- the sound hardware a DOS game drives: the Sound Blaster 16's DSP and mixer, the PC
-; speaker, digital sound through DMA (8-bit and 16-bit), and the OPL3's FM -- each played for a
-; moment, with a line saying what. The tail's first letter runs one part: D (the card's answers,
-; the OPL's detection, and port reads taking the ISA bus's microsecond), S (the speaker, 1000 Hz),
-; P (8-bit DMA, 441 Hz: a single block, then auto-init blocks ended by DAh), W (16-bit stereo
-; DMA, 882 Hz) or F (FM, A440, on any AdLib); none runs them all. tools/hostchecks/dos16_hostcheck.py
-; runs each part and measures what it played. Ends with 0, or the number of the first failed check.
+; speaker, digital sound through DMA (8-bit, 16-bit and ADPCM), the OPL3's FM, and MIDI through the
+; MPU-401 and the DSP -- each played for a moment, with a line saying what. The tail's first letter
+; runs one part: D (the card's answers, the OPL's detection, and port reads taking the ISA bus's
+; microsecond), S (the speaker, 1000 Hz), P (8-bit DMA, 441 Hz: a single block, then
+; auto-init blocks ended by DAh), W (16-bit stereo DMA, 882 Hz), F (FM, A440, on any AdLib), A, B
+; or C (4-, 2.6- and 2-bit ADPCM at 4000 Hz: 250, 166.7 and 1000 Hz), M (the MPU-401's answers, then a
+; flute's A440 through it in UART mode), I (its A220 through the DSP's MIDI commands) or E (the BIOS's beep: two
+; BELs, one 896 Hz tone twice as long); none runs them all.
+; tools/hostchecks/dos16_hostcheck.py runs each part and measures what it played. Ends with 0, or
+; the number of the first failed check.
         bits 16
         org 0x100
 
@@ -13,6 +17,7 @@ BUF8    equ 3000h                       ; the 8-bit buffer's segment: linear 300
 BUF16   equ 4000h                       ; the 16-bit one: 40000h, page 4
 LEN8    equ 4400                        ; 88 whole periods at 22050 Hz, a byte a sample (about 200 ms)
 BLK8    equ 2200                        ; an auto-init block: half of it
+MPU     equ 330h
 FRAMES16 equ 4410                       ; 200 ms of stereo frames, two words each
 
 start:  mov si, 81h
@@ -55,12 +60,41 @@ start:  mov si, 81h
         call play16
         jmp finish
 .f:     cmp al, 'F'
-        jne .all
+        jne .a
         call fm
+        jmp finish
+.a:     cmp al, 'A'
+        jne .b
+        call dsp_reset
+        call adpcm4
+        jmp finish
+.b:     cmp al, 'B'
+        jne .c
+        call dsp_reset
+        call adpcm3
+        jmp finish
+.c:     cmp al, 'C'
+        jne .m
+        call dsp_reset
+        call adpcm2
+        jmp finish
+.m:     cmp al, 'M'
+        jne .i
+        call mpu_checks
+        call midi_mpu
+        jmp finish
+.i:     cmp al, 'I'
+        jne .e
+        call midi_dsp
+        jmp finish
+.e:     cmp al, 'E'
+        jne .all
+        call bell
         jmp finish
 .all:   mov dx, s_title
         call print
         call dsp_checks
+        call mpu_checks
         call opl_detect
         call opl3_check
         mov dx, s_found
@@ -77,6 +111,17 @@ start:  mov si, 81h
         mov dx, s_fm
         call print
         call fm
+        mov dx, s_adpcm
+        call print
+        call dsp_reset
+        call adpcm4
+        call adpcm3
+        call adpcm2
+        mov dx, s_midi
+        call print
+        call midi_mpu
+        call midi_dsp
+        call bell
 finish: call restore
         mov dx, s_ok
         call print
@@ -423,6 +468,19 @@ speaker:
         call wait_ticks
         ret
 
+bell:   mov dl, 7                       ; BEL twice through DOS: the BIOS beeps on, then longer
+        mov ah, 2
+        int 21h
+        mov ah, 2
+        int 21h
+        mov cx, 22                      ; 1.2 s: the beep is over by itself
+        call wait_ticks
+        in al, 61h
+        test al, 3
+        mov al, 31
+        jnz fail
+        ret
+
 ; --- digital sound through DMA ---------------------------------------------------------------
 
 wait_ticks:                             ; CX timer ticks, halted between interrupts
@@ -467,6 +525,8 @@ set_rate:                               ; 41h: 22050 Hz, the high byte first
         jmp dsp_write
 
 dma1:                                   ; channel 1 at 30000h for LEN8 bytes, mode AL
+        mov cx, LEN8
+dma1n:                                  ; the same for CX bytes
         push ax
         mov al, 05h                     ; masked while it is set
         out 0Ah, al
@@ -478,7 +538,8 @@ dma1:                                   ; channel 1 at 30000h for LEN8 bytes, mo
         out 02h, al
         mov al, 3
         out 83h, al
-        mov ax, LEN8 - 1
+        mov ax, cx
+        dec ax
         out 03h, al
         mov al, ah
         out 03h, al
@@ -623,6 +684,218 @@ play16: mov ax, BUF16                   ; 882 Hz, both channels: 25 frames a per
         call wait_ticks
         ret
 
+; --- ADPCM ------------------------------------------------------------------------------------
+
+; BUF8 filled with a reference byte AL, then CX bytes: BL for DX bytes, BH for DX, and again.
+adpcm_fill:
+        push es
+        push ax
+        mov ax, BUF8
+        mov es, ax
+        pop ax
+        xor di, di
+        stosb
+        xor si, si                      ; bytes into this run
+.f:     mov al, bl
+        stosb
+        inc si
+        cmp si, dx
+        jb .n
+        xor si, si
+        xchg bl, bh
+.n:     loop .f
+        pop es
+        ret
+
+; Command AL ("with reference") for BX bytes, the reference's included, at 4000 Hz (time constant 6);
+; its one interrupt, then the samples of its last byte.
+adpcm_play:
+        push ax
+        mov al, 40h
+        call dsp_write
+        mov al, 6
+        call dsp_write
+        mov cx, bx
+        mov al, 49h
+        call dma1n
+        mov word [irqs], 0
+        pop ax
+        call dsp_write
+        mov ax, bx
+        dec ax
+        call dsp_write
+        mov al, ah
+        call dsp_write
+        mov bx, 1
+        mov al, 70
+        call wait_irqs
+        mov cx, 2
+        call wait_ticks
+        ret
+
+adpcm4:                                 ; +4 eight times, -4 eight times: a triangle 16 samples long
+        mov al, 70h
+        mov cx, 1000
+        mov bx, 0CC44h
+        mov dx, 4
+        call adpcm_fill
+        mov al, 75h
+        mov bx, 1001
+        jmp adpcm_play
+
+adpcm3:                                 ; +2 twelve times, -2 twelve times (the third code's 2 bits 01, 11)
+        mov al, 74h
+        mov cx, 664
+        mov bx, 0DB49h
+        mov dx, 4
+        call adpcm_fill
+        mov al, 77h
+        mov bx, 665
+        jmp adpcm_play
+
+adpcm2:                                 ; five +1s climb to the top step, then +48 +48 -48 -48 around 80h
+        mov al, 52h
+        mov cx, 500
+        mov bx, 5F5Fh
+        mov dx, 500
+        call adpcm_fill
+        push es
+        mov ax, BUF8
+        mov es, ax
+        mov byte [es:1], 55h
+        pop es
+        mov al, 17h
+        mov bx, 501
+        jmp adpcm_play
+
+; --- MIDI ------------------------------------------------------------------------------------
+
+mpu_cmd:                                ; AL to the MPU-401's command port, once it takes one
+        push ax
+        mov dx, MPU + 1
+.w:     in al, dx
+        test al, 40h
+        jnz .w
+        pop ax
+        out dx, al
+        ret
+
+mpu_data:                               ; AL to its data port
+        push ax
+        mov dx, MPU + 1
+.w:     in al, dx
+        test al, 40h
+        jnz .w
+        pop ax
+        dec dx
+        out dx, al
+        ret
+
+mpu_read:                               ; AL from it within CX polls; CF set when nothing came
+        mov dx, MPU + 1
+.w:     in al, dx
+        test al, 80h
+        jz .got
+        loop .w
+        stc
+        ret
+.got:   dec dx
+        in al, dx
+        clc
+        ret
+
+mpu_ack:                                ; its acknowledgement, or AL fails
+        push ax
+        mov cx, 1000
+        call mpu_read
+        jc .bad
+        cmp al, 0FEh
+        jne .bad
+        pop ax
+        ret
+.bad:   pop ax
+        jmp fail
+
+mpu_checks:
+        mov al, 0FFh                    ; a reset: acknowledged
+        call mpu_cmd
+        mov al, 60
+        call mpu_ack
+        mov al, 0ACh                    ; the version: 1.5
+        call mpu_cmd
+        mov al, 63
+        call mpu_ack
+        mov cx, 1000
+        call mpu_read
+        cmp al, 15h
+        mov al, 63
+        jne fail
+        mov al, 3Fh                     ; UART mode
+        call mpu_cmd
+        mov al, 64
+        call mpu_ack
+        mov al, 0FFh                    ; leaves it with no acknowledgement...
+        call mpu_cmd
+        mov cx, 1000
+        call mpu_read
+        mov al, 65
+        jnc fail
+        mov al, 0FFh                    ; ...so the second reset has one
+        call mpu_cmd
+        mov al, 66
+        call mpu_ack
+        ret
+
+midi_mpu:
+        mov al, 0FFh
+        call mpu_cmd
+        mov al, 67
+        call mpu_ack
+        mov al, 3Fh
+        call mpu_cmd
+        mov al, 67
+        call mpu_ack
+        mov si, midi_on
+        mov cx, midi_on_len
+.on:    lodsb
+        call mpu_data
+        loop .on
+        mov cx, 9
+        call wait_ticks
+        mov si, midi_off
+        mov cx, midi_off_len
+.off:   lodsb
+        call mpu_data
+        loop .off
+        mov cx, 4                       ; its release rings out
+        call wait_ticks
+        mov al, 0FFh
+        call mpu_cmd
+        ret
+
+midi_dsp:                               ; 38h a byte at a time, then the DSP's UART mode for the end
+        call dsp_reset
+        mov si, midi_dsp_on
+        mov cx, midi_dsp_on_len
+.on:    mov al, 38h
+        call dsp_write
+        lodsb
+        call dsp_write
+        loop .on
+        mov cx, 9
+        call wait_ticks
+        mov al, 34h
+        call dsp_write
+        mov si, midi_dsp_off
+        mov cx, midi_dsp_off_len
+.off:   lodsb
+        call dsp_write
+        loop .off
+        mov cx, 4
+        call wait_ticks
+        call dsp_reset                  ; out of UART mode
+        ret
+
 ; The card's interrupt: mixer 82h says which, and reading 22Eh or 22Fh acknowledges it.
 irq7:   push ax
         push dx
@@ -655,11 +928,23 @@ opl_status db 0
 s_blaster db "BLASTER=A220"
 s_blaster_len equ $ - s_blaster
 s_title   db "Sound Blaster 16 demo", 13, 10, "$"
-s_found   db "Found: DSP 4.05 at 220h, IRQ 7, DMA 1 and 5, and an OPL3 at 388h.", 13, 10, "$"
+s_found   db "Found: DSP 4.05 at 220h (IRQ 7, DMA 1, 5), MPU-401 at 330h, OPL3 at 388h.", 13, 10, "$"
 s_speaker db "The PC speaker: 1000 Hz.", 13, 10, "$"
 s_play8   db "8-bit sound through DMA: 441 Hz, a block, then auto-init.", 13, 10, "$"
 s_play16  db "16-bit stereo through DMA: 882 Hz.", 13, 10, "$"
 s_fm      db "The OPL3: A440.", 13, 10, "$"
+s_adpcm   db "ADPCM, 4, 2.6 and 2 bits: 250, 167 and 1000 Hz.", 13, 10, "$"
+s_midi    db "MIDI, a flute: A440 through the MPU-401, A220 through the DSP.", 13, 10, "$"
+; A flute (program 74), A440: an active-sensing byte inside the note-on, which must not break it.
+midi_on   db 0C0h, 49h, 90h, 45h, 0FEh, 7Fh
+midi_on_len equ $ - midi_on
+; Its end by running status: the same note at velocity 0.
+midi_off  db 45h, 00h
+midi_off_len equ $ - midi_off
+midi_dsp_on db 0C0h, 49h, 90h, 39h, 7Fh
+midi_dsp_on_len equ $ - midi_dsp_on
+midi_dsp_off db 39h, 00h
+midi_dsp_off_len equ $ - midi_dsp_off
 s_ok      db "SOUND OK", 13, 10, "$"
 s_fail    db "SOUND FAILED at check "
 s_fail_n  db "00", 13, 10, "$"

@@ -23,7 +23,6 @@
 // end of the file or an event cut in half is -EINVAL. A track that
 // simply ends without End of Track is accepted -- its chunk length is
 // definite, so nothing is guessed.
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +30,7 @@
 #include "media/usnd_internal.h"
 #include "media/usnd_sf2.h"
 #include "media/usnd_synth.h"
+#include "media/umidi.h"
 #include "rt/sys.h"
 #include "errno.h"
 
@@ -39,8 +39,6 @@
 #define TAIL_SECS   2           // after the last event, for releases to ring out
 #define MAX_SECS    (6 * 3600)  // longer than this is a hostile delta, not a song
 
-#define SF2_DIR     "/usr/share/soundfonts"
-#define SF2_BUILTIN "toy-gm.sf2"
 
 struct mtrack {
     uint32_t start, end, pos;
@@ -116,16 +114,6 @@ static uint64_t frame_of(const struct mid *m, uint64_t tick) {
     return (uint64_t)(m->base_frame + (double)(tick - m->base_tick) * m->sec_per_tick * USND_RATE + 0.5);
 }
 
-static int is_reset(const uint8_t *p, uint32_t n) {
-    // GM1/GM2 System On, GS Reset, XG System On -- any device id.
-    if (n >= 4 && p[0] == 0x7E && p[2] == 0x09 && (p[3] == 0x01 || p[3] == 0x03)) return 1;
-    if (n >= 7 && p[0] == 0x41 && p[2] == 0x42 && p[3] == 0x12 &&
-        p[4] == 0x40 && p[5] == 0x00 && p[6] == 0x7F) return 1;
-    if (n >= 6 && p[0] == 0x43 && (p[1] & 0xF0) == 0x10 && p[2] == 0x4C &&
-        p[3] == 0 && p[4] == 0 && p[5] == 0x7E) return 1;
-    return 0;
-}
-
 // The next event anything below the sequencer acts on, in time order
 // across every track. 1 = got one, 0 = the song is over, -1 = corrupt.
 static int next_event(struct mid *m, struct mev *ev) {
@@ -182,7 +170,7 @@ static int next_event(struct mid *m, struct mev *ev) {
             const uint8_t *p = b + t->pos;
             t->pos += len;
             if (!track_delta(t, b)) return -1;
-            if (st == 0xF0 && is_reset(p, len)) {
+            if (st == 0xF0 && umidi_sysex_is_reset(p, len)) {
                 ev->kind = EV_RESET;
                 ev->frame = frame_of(m, tick);
                 return 1;
@@ -271,36 +259,8 @@ static int parse_file(struct mid *m) {
     return 0;
 }
 
-// The bank to play with: any SoundFont installed beside the built-in one
-// wins (the first by name), because nobody installs a 30 MB bank to keep
-// hearing the small one. The built-in bank is the fallback, including
-// for a preferred bank that fails to load.
-static int pick_bank(char *out, size_t cap) {
-    if (g_sf_override) { strlcpy(out, g_sf_override, cap); return 0; }
-    char best[64] = "";
-    DIR *d = opendir(SF2_DIR);
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d)) != 0) {
-            size_t n = strlen(e->d_name);
-            if (n < 5 || n >= sizeof best || strcasecmp(e->d_name + n - 4, ".sf2") != 0) continue;
-            if (strcmp(e->d_name, SF2_BUILTIN) == 0) continue;
-            if (!best[0] || strcmp(e->d_name, best) < 0) strlcpy(best, e->d_name, sizeof best);
-        }
-        closedir(d);
-    }
-    snprintf(out, cap, "%s/%s", SF2_DIR, best[0] ? best : SF2_BUILTIN);
-    return best[0] != 0;
-}
-
 static int load_bank(struct mid *m) {
-    char path[128];
-    int preferred = pick_bank(path, sizeof path);
-    int rc = sf2_get(path, &m->bank);
-    if (rc != 0 && preferred && !g_sf_override) {
-        snprintf(path, sizeof path, "%s/%s", SF2_DIR, SF2_BUILTIN);
-        rc = sf2_get(path, &m->bank);
-    }
+    int rc = sf2_get_default(g_sf_override, &m->bank);
     if (rc == -ENOENT) {
         usnd_fail("no SoundFont installed in " SF2_DIR);
         return -ENOTSUP;
@@ -347,7 +307,7 @@ static int mid_open(struct usnd_stream *s) {
     char path[128];
     int rc = parse_file(m);
     if (rc == 0 && s->info_only) {
-        pick_bank(path, sizeof path);
+        sf2_default_path(g_sf_override, path, sizeof path);
         int fd = sys_open(path, 0);
         if (fd < 0) { usnd_fail("no SoundFont installed in " SF2_DIR); rc = -ENOTSUP; }
         else sys_close(fd);

@@ -56,10 +56,11 @@ def stage(tmp, rel, dest=None, edits=(), apply=False, tool="hostcheck"):
     return dst
 
 
-def compile(tmp, name, sources, flags=STRICT, includes=(), tool="hostcheck"):
-    """gcc the sources into tmp/name; stops with gcc's errors on failure."""
+def compile(tmp, name, sources, flags=STRICT, includes=(), tool="hostcheck", libs=()):
+    """gcc the sources into tmp/name, linking `libs` (["m"] for -lm) after them; stops with gcc's
+    errors on failure."""
     exe = os.path.join(tmp, name)
-    cmd = ["gcc", *flags, *(f"-I{i}" for i in includes), "-o", exe, *sources]
+    cmd = ["gcc", *flags, *(f"-I{i}" for i in includes), "-o", exe, *sources, *(f"-l{lib}" for lib in libs)]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"{tool}: compile of {name} failed:\n{r.stderr}")

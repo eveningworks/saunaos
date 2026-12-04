@@ -994,7 +994,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c` and `audio16.c` (with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles) with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c` and `audio16.c` (with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
   `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
@@ -1031,15 +1031,20 @@ the rest in the sweep. Each stays a standalone script with its own
   delete of two files), TRUENAME, 59h after a find, 69h, 26h and a
   handle find in capitals. `tools/w16/dos/mousetest.asm` covers the mouse
   on a timeline of host input (`run --mouse "MS at X Y W H;MS move DX DY;MS
-  btn B"`): an INT 33h handler on IRQ 12 through the slave PIC, 03h/05h/0Bh,
+  btn B;MS wheel N"`): an INT 33h handler on IRQ 12 through the slave PIC, 03h/05h/0Bh,
   the PS/2 BIOS's packets, the picture spanning a narrowed range, 04h
   clamped, and the cursor in the snapshot (`run --cell R,C` for its text
-  cell; mode 13h's arrow probed pixel by pixel). The sound: the shipped
+  cell; mode 13h's arrow probed pixel by pixel); the WheelAPI and double
+  speed (its W tail), and 0Ah's hardware cursor (its H tail, `run --shape`
+  for the cursor's scan lines). The sound: the shipped
   sample `sbdemo.com` a part a run, its output written out (`run --wav
   FILE`, 48 kHz stereo, every emulated millisecond) and measured -- the
   PC speaker's 1000 Hz, 8-bit DMA's 441 Hz through a single block and
   auto-init blocks ended by DAh, 16-bit stereo's 882 Hz for its 200 ms,
-  the OPL3's A440 -- by pitch, length and peak; and its card part: DSP
+  the OPL3's A440, ADPCM's 4-, 2.6- and 2-bit triangles to their exact
+  peaks, MIDI through the MPU-401 and the DSP played by `toy-gm.sf2`'s
+  flute (`run --sf2 FILE`, after the MPU-401's acknowledgements), two
+  BELs as one beep -- by pitch, length and peak; and its card part: DSP
   4.05, the mixer, BLASTER, an OPL3 found by its timer, 1000 port reads
   taking at least a millisecond, and nothing played; and
   `tools/w16/dos/pwmtest.asm`, pulse-width sound on the speaker
@@ -1067,7 +1072,13 @@ the rest in the sweep. Each stays a standalone script with its own
   ending after one block, 16-bit samples read unsigned, an OPL timer that
   never expires, an OPL hearing no writes, port I/O taking no time, a
   port read seeing its slice's start, the SB Pro's master volume not the
-  SB16's, a pulse width read at the present instead of over its frame),
+  SB16's, a pulse width read at the present instead of over its frame,
+  ADPCM without Creative's half step, 2.6 bits' third code misread, the
+  reference byte played, MIDI's running status forgotten, a real-time byte
+  breaking a message, the MPU-401's data port or the DSP's UART mode
+  sending nothing, UART mode's reset acknowledged, BEL silent, the wheel
+  never reaching a handler, double speed never doubling or doubling the
+  mickeys, the hardware cursor drawn the software way),
   each going red on its own check. Needs gcc and nasm. In
   `ondemand_sweep.py`, as w16's other checks.
 - **`uadpcm_hostcheck.py`** -- `userland/libs/media/uadpcm.c`, the MS and IMA

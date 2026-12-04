@@ -20,6 +20,16 @@
 ;
 ; With the tail G it instead sets mode 13h, fills it with colour 1, shows the
 ; cursor at pixel (100,50) and ends: the host check reads the arrow's pixels.
+; With H it shows the hardware text cursor (0Ah type 1, CGA's lines 6-7) at
+; cell (6,25) and ends: the host check reads where the cursor is, and its lines.
+; With W it drives the WheelAPI and double speed on WHEEL_SCRIPT's timeline:
+;
+;     200 wheel 2               two notches toward the user: the handler's BH
+;     400 wheel -3              three away, waiting for 03h's BH
+;     520 wheel 5               five more, for 05h with BX FFFFh
+;     600 move 40 0             faster than the default 64 mickeys a second:
+;                               the cursor moves 80, the mickeys say 40
+;     800 move 40 0             under a threshold of 7FFFh: it moves 40
         bits 16
         org 0x100
 
@@ -27,6 +37,10 @@
         je text
         cmp byte [0x82], 'G'
         je graphics
+        cmp byte [0x82], 'H'
+        je hwcursor
+        cmp byte [0x82], 'W'
+        je wheel
 
 text:   xor ax, ax                      ; reset: installed, two buttons
         int 33h
@@ -153,7 +167,7 @@ wait3:  hlt
         cmp dx, 48                      ; 50, clamped, in its cell
         jne bad
 
-        mov ah, 9
+ok:     mov ah, 9
         mov dx, s_ok
         int 21h
         mov ax, 4C00h
@@ -185,6 +199,108 @@ graphics:
         mov ax, 4C00h
         int 21h
 
+hwcursor:
+        xor ax, ax
+        int 33h
+        mov ax, 0Ah                     ; the hardware cursor in CGA's lines: the BIOS's 13-14
+        mov bx, 1
+        mov cx, 6
+        mov dx, 7
+        int 33h
+        mov cx, 200                     ; cell (6,25)
+        mov dx, 48
+        mov ax, 4
+        int 33h
+        mov ax, 1
+        int 33h
+        mov ax, 4C00h
+        int 21h
+
+wheel:  push es
+        mov ax, 40h
+        mov es, ax
+        mov ax, [es:6Ch]
+        mov [t0], ax
+        pop es
+        xor ax, ax
+        int 33h
+        mov ax, 11h                     ; the WheelAPI: "WM", and a wheel
+        int 33h
+        mov bp, s_wapi
+        cmp ax, 574Dh
+        jne bad
+        test cx, 1
+        jz bad
+        push cs
+        pop es
+        mov dx, handler
+        mov cx, 80h                     ; the wheel alone
+        mov ax, 0Ch
+        int 33h
+.w1:    hlt
+        test byte [seen], 80h
+        jz .w1
+        mov bp, s_whandler
+        cmp byte [hb + 1], 2
+        jne bad
+        xor cx, cx                      ; no handler: the next notches wait to be asked for
+        mov ax, 0Ch
+        int 33h
+        mov cx, 9                       ; 494 ms
+        call until
+        mov ax, 3
+        int 33h
+        mov bp, s_w03
+        cmp bh, 0FDh
+        jne bad
+        mov ax, 3                       ; read once: gone
+        int 33h
+        cmp bh, 0
+        jne bad
+        mov cx, 10                      ; 549 ms
+        call until
+        mov bx, 0FFFFh
+        mov ax, 5
+        int 33h
+        mov bp, s_w05
+        cmp bx, 5
+        jne bad
+        mov cx, 12                      ; 659 ms
+        call until
+        mov ax, 3
+        int 33h
+        mov bp, s_dspeed
+        cmp cx, 400                     ; from 320: twice the 40
+        jne bad
+        mov ax, 0Bh
+        int 33h
+        mov bp, s_dmick
+        cmp cx, 40                      ; the mickeys are what moved
+        jne bad
+        mov dx, 7FFFh
+        mov ax, 13h
+        int 33h
+        mov cx, 16                      ; 879 ms
+        call until
+        mov ax, 3
+        int 33h
+        mov bp, s_dspeed
+        cmp cx, 440
+        jne bad
+        jmp ok
+
+until:  push es                         ; HLT until CX ticks have passed since the start
+        mov ax, 40h
+        mov es, ax
+.w:     mov ax, [es:6Ch]
+        sub ax, [t0]
+        cmp ax, cx
+        jae .done
+        hlt
+        jmp .w
+.done:  pop es
+        ret
+
 ; INT 33h's handler: the conditions gathered, the last position and buttons. DS is not ours here.
 handler:
         or [cs:seen], al
@@ -214,6 +330,7 @@ ps2h:   push bp
         pop bp
         retf
 
+t0      dw 0
 seen    db 0
 hx      dw 0
 hy      dw 0
@@ -232,4 +349,10 @@ s_ps2      db "the PS/2 BIOS's packets are wrong$"
 s_packets  db "a PS/2 packet is wrong$"
 s_range    db "the picture does not span x's range$"
 s_set      db "04h ignored y's range$"
+s_wapi     db "11h is not the WheelAPI with a wheel$"
+s_whandler db "the handler did not hear two notches in BH$"
+s_w03      db "03h's BH is not the three notches, once$"
+s_w05      db "05h with BX FFFFh is not the five notches$"
+s_dspeed   db "the cursor did not move double above the threshold only$"
+s_dmick    db "0Bh's mickeys were doubled$"
 s_ok       db "MOUSE OK$"

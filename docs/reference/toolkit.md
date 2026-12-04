@@ -172,12 +172,13 @@ Private seams of a split module, not for apps: `tosh_internal.h`, `ubinmap_inter
 | Header | What it is |
 |---|---|
 | `icon_cache.h` | Application icons: name -> a decoded, scaled picture, kept. |
-| `uadpcm.h` | media/uadpcm.h -- ADPCM audio decoded to 16-bit PCM: Microsoft's (WAVE_FORMAT_ADPCM, 2) and IMA's (WAVE_FORMAT_IMA_ADPCM, 0x11), the two a WAV file or Windows' ACM carried, a block at a time. |
+| `uadpcm.h` | media/uadpcm.h -- ADPCM audio decoded to PCM: Microsoft's (WAVE_FORMAT_ADPCM, 2) and IMA's (WAVE_FORMAT_IMA_ADPCM, 0x11), the two a WAV file or Windows' ACM carried, a block at a time; and Creative... |
 | `uclip.h` | uclip -- the system clipboard, for a ring-3 app. |
 | `ucursor.h` | One cursor SHAPE, as /usr/share/cursors/<theme>/<shape> describes it -- the file format, shared by the compositor (userland/apps/system/toywm/cursor_theme.c, which owns the live theme) and anything... |
 | `ufileinfo.h` | ufileinfo -- the facts about one path, gathered once: what Properties and the File Manager's details pane show (ui/uui_fileinfo.h draws them). |
 | `uimg.h` | uimg -- decoding an image file into pixels, in RING 3. |
 | `uimg_reduce.h` | A picture shrunk by WHOLE factors as its rows arrive: every kx x ky block of source pixels becomes one pixel, its average -- alpha weighted when the picture has alpha, so a transparent pixel's colo... |
+| `umidi.h` | media/umidi.h -- a live MIDI out port: the bytes a program sends a synthesizer, one at a time, played by usnd_synth over the system's General MIDI SoundFont (sf2_get_default). |
 | `uopl.h` | media/uopl.h -- an OPL3 FM synthesizer (Yamaha's YMF262, the AdLib's OPL2 as its subset): register writes in, stereo 16-bit samples out at a rate the caller names. |
 | `uora.h` | uora -- OPENRASTER, the layered picture Krita, GIMP and MyPaint all read: a .zip (base/uzip.h) whose FIRST member is "mimetype", STORED, holding "image/openraster"; a stack.xml naming the layers TO... |
 | `upixel.h` | upixel -- PAINTING ON A PICTURE: a brush stamp, a stroke of them, a flood fill, on a struct uimg's 0xAARRGGBB pixels. |

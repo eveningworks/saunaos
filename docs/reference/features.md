@@ -587,10 +587,12 @@ VGA with CGA's, EGA's and VGA's modes -- 320x200 in 4 or 256 colours,
 a 640x480 picture, as a VGA monitor showed it. **The mouse**: a
 MOUSE.COM-compatible driver and the PS/2 BIOS, the desktop's pointer
 being the DOS mouse over the picture and Ctrl+F10 locking it for a game
--- EDIT's menus open with a click. **Sound**: a Sound Blaster 16 at
-220h (`BLASTER=A220 I7 D1 H5 T6`) playing 8- and 16-bit samples through
-DMA, its OPL3 FM synthesizer (also AdLib's at 388h), and the PC speaker,
-through the sound daemon. A program runs
+-- EDIT's menus open with a click; the wheel reaches a program that
+asks for CuteMouse's WheelAPI. **Sound**: a Sound Blaster 16 at
+220h (`BLASTER=A220 I7 D1 H5 P330 T6`) playing 8- and 16-bit samples and
+Creative's ADPCM through DMA, its OPL3 FM synthesizer (also AdLib's at
+388h), General MIDI from its MPU-401 at 330h through the system's
+SoundFont, the PC speaker and the BIOS's beep, through the sound daemon. A program runs
 under our own COMMAND.COM, so it can start another (EXEC) and shell
 out; `.BAT` files run, with IF, GOTO, FOR, CALL, SHIFT, `%VAR%`,
 redirection and pipes. **DOS Prompt** (Start, Utilities; `w16 --prompt`)

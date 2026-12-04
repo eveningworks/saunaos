@@ -164,7 +164,10 @@ static void pit_load(struct dos16 *d, unsigned ch, uint32_t count) {
 }
 
 static void pit_out_port(struct dos16 *d, uint16_t port, uint8_t v) {
-    if (port == 0x42 || (port == 0x43 && v >> 6 == 2)) audio16_update(d);   // the speaker's tone changes now
+    if (port == 0x42 || (port == 0x43 && v >> 6 == 2)) {
+        audio16_update(d);                           // the speaker's tone changes now
+        d->beep_end_ns = 0;                          // and it is the program's, not a BIOS beep
+    }
     if (port == 0x43) {
         unsigned ch = v >> 6;
         if (ch == 3) return;                         // read-back: not kept
@@ -356,6 +359,7 @@ static void out8(struct dos16 *d, uint16_t port, uint8_t v) {
         return;
     case 0x61: {                                     // the speaker's gate (bit 0) and data (bit 1)
         audio16_update(d);
+        if ((v & 3) != 3) d->beep_end_ns = 0;        // the program turned the speaker: a BIOS beep is over
         if (v & 2) d->audio.used = 1;
         // A rising gate starts counter 2's count again in modes 1, 2, 3 and 5. In mode 0 a low gate
         // pauses the count: rising, it goes on where it stopped -- or starts, if loaded while low.
@@ -405,9 +409,29 @@ void pc16_init(struct dos16 *d) {
     sb16_init(d);
 }
 
-uint64_t dos16_next_event_ms(const struct dos16 *d) {
+void pc16_beep(struct dos16 *d) {
+    uint64_t now = pc16_now_ns(d), end = d->beep_end_ns > now ? d->beep_end_ns : now;
+    out8(d, 0x43, 0xB6);                             // counter 2, both bytes, mode 3
+    out8(d, 0x42, 0x33);
+    out8(d, 0x42, 0x05);
+    out8(d, 0x61, (uint8_t)(d->kbc.port61 | 3));
+    d->beep_end_ns = end + 31 * NS / 64;
+}
+
+// The beep's end, when it is due: the speaker off, as the BIOS's own loop would have turned it.
+static void beep_update(struct dos16 *d) {
+    if (d->beep_end_ns && pc16_now_ns(d) >= d->beep_end_ns) out8(d, 0x61, (uint8_t)(d->kbc.port61 & ~3));
+}
+
+static uint64_t next_due(const struct dos16 *d) {
     uint64_t due = pit0_due(d), sb = sb16_due(d);
     if (sb < due) due = sb;
+    if (d->beep_end_ns && d->beep_end_ns < due) due = d->beep_end_ns;
+    return due;
+}
+
+uint64_t dos16_next_event_ms(const struct dos16 *d) {
+    uint64_t due = next_due(d);
     uint64_t ms = due == UINT64_MAX ? UINT64_MAX : due / 1000000ull;
     if (d->rep_len && d->rep_next_ms < ms) ms = d->rep_next_ms;   // a held key's next repeat
     return ms;
@@ -441,6 +465,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     while (d->pos < d->cycles) {
         pit_update(d);
         sb16_advance(d, pc16_now_ns(d));             // a block that ended raises its interrupt now
+        beep_update(d);
         kbc_update(d);
         int ready = pic_ack(d, 1) >= 0;
         if (ready && (c->flags & F_IF) && !(sti_hlt(d) && !d->halted)) {
@@ -448,8 +473,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
             d->halted = 0;
             if (c->fault) break;
         }
-        uint64_t due = pit0_due(d), sb = sb16_due(d);
-        uint32_t next = pos_at(d, sb < due ? sb : due);
+        uint32_t next = pos_at(d, next_due(d));
         if (next <= d->pos) next = d->pos + 1;
         if (d->halted) {
             if (!(c->flags & F_IF)) {

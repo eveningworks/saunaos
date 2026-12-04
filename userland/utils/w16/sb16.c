@@ -1,8 +1,9 @@
 // sb16.c -- a Sound Blaster 16 (dos16.h): the DSP at 22xh that plays a
-// program's samples through DMA, the CT1745 mixer at 224h/225h, and the OPL3
-// FM synthesizer at 388h-38Bh and 220h-223h (228h/229h its OPL2 window). The
-// environment says where it is, as Creative's installer wrote it:
-// BLASTER=A220 I7 D1 H5 T6 (dos16.c) -- DOSBox's default card.
+// program's samples through DMA, the CT1745 mixer at 224h/225h, the OPL3
+// FM synthesizer at 388h-38Bh and 220h-223h (228h/229h its OPL2 window), and
+// the MPU-401 MIDI port at 330h. The environment says where it is, as
+// Creative's installer wrote it: BLASTER=A220 I7 D1 H5 P330 T6 (dos16.c) --
+// DOSBox's default card.
 //
 // TIME IS EMULATED: a transfer takes its frames from DMA as pc16_now_ns()
 // passes them (sb16_advance), raising its interrupt when a block's last one
@@ -16,12 +17,18 @@
 // sounds; the status port's timer bits come from emulated time here, which
 // is what every AdLib detection routine reads.
 //
-// Not built: the DSP's MIDI (30h-38h) and the MPU-401, ADPCM decoding (its
-// transfers run, silent, so a program still gets its interrupts), E2h's DMA
-// identification, the ASP, and recording anything but silence.
+// MIDI GOES TO A SOUNDFONT, not a Roland: General MIDI through media/umidi.h,
+// the bank the Music player uses, loaded at the first byte. The MPU-401 is
+// a UART only -- its intelligent mode's sequencer is not built, though its
+// commands are acknowledged so a driver's detection finds the port.
+//
+// Not built: MIDI input (the DSP's 30h/31h and the MPU's read nothing), E2h's
+// DMA identification, the ASP, and recording anything but silence.
 #include "dos16.h"
 
+#include <stdio.h>
 #include <string.h>
+#include "media/umidi.h"
 #include "media/uopl.h"
 
 #define NS 1000000000ull
@@ -51,6 +58,7 @@ void sb16_init(struct dos16 *d) {
     memset(b, 0, sizeof *b);
     b->opl = opl;
     if (opl) uopl_reset(opl);
+    uadpcm_ct_start(&b->ct, 0x80);
     b->rate = 11025;
     b->stop_ns = UINT64_MAX;
     mixer_reset(b);
@@ -59,15 +67,35 @@ void sb16_init(struct dos16 *d) {
 void sb16_free(struct dos16 *d) {
     uopl_free(d->sb.opl);
     d->sb.opl = 0;
+    umidi_close(d->sb.midi);
+    d->sb.midi = 0;
 }
 
-void sb16_gains(const struct dos16 *d, int32_t voice[2], int32_t fm[2]) {
+void sb16_gains(const struct dos16 *d, int32_t voice[2], int32_t fm[2], int32_t master[2]) {
     const uint8_t *m = d->sb.mix;
     for (int i = 0; i < 2; i++) {
-        int32_t master = level_gain[m[0x30 + i] >> 3];
-        voice[i] = level_gain[m[0x32 + i] >> 3] * master / 4096;
-        fm[i] = level_gain[m[0x34 + i] >> 3] * master / 4096;
+        master[i] = level_gain[m[0x30 + i] >> 3];
+        voice[i] = level_gain[m[0x32 + i] >> 3] * master[i] / 4096;
+        fm[i] = level_gain[m[0x34 + i] >> 3] * master[i] / 4096;
     }
+}
+
+// --- MIDI out ----------------------------------------------------------------------------
+
+// A byte for the synthesizer, from the MPU-401 or the DSP. What played before it is rendered first,
+// so a note starts within a frame of its byte, as an OPL write does.
+static void midi_out(struct dos16 *d, uint8_t v) {
+    struct sb16 *b = &d->sb;
+    if (b->midi_failed) return;
+    audio16_update(d);
+    if (!b->midi && !(b->midi = umidi_open(DOS16_AUDIO_RATE, b->midi_sf2))) {
+        b->midi_failed = 1;
+        fprintf(stderr, "w16: no SoundFont would load, so MIDI plays nothing\n");
+        return;
+    }
+    b->midi_used = 1;
+    d->audio.used = 1;
+    umidi_byte(b->midi, v);
 }
 
 // --- the DSP's output to the program ------------------------------------------------------
@@ -111,6 +139,55 @@ static void raise_irq(struct dos16 *d, int bits16) {
     pc16_irq(d, SB16_IRQ);
 }
 
+// A block's last unit taken: its interrupt now, and auto-init goes on with the next. 0 when the
+// transfer ended with it.
+static int block_end(struct dos16 *d) {
+    struct sb16 *b = &d->sb;
+    raise_irq(d, b->bits16);
+    if (b->autoinit && !b->exit_auto) {
+        b->left = b->block_len;
+        return 1;
+    }
+    b->on = 0;
+    return 0;
+}
+
+// ADPCM's frames up to `want`: a byte taken whenever the last one's samples have all played.
+static void adpcm_advance(struct dos16 *d, uint64_t now, uint64_t want) {
+    struct sb16 *b = &d->sb;
+    while (b->made < want) {
+        if (b->aq_i == b->aq_n) {
+            uint8_t v;
+            if (dma16_read(d, b->dma, &v, 1) != 1) {
+                b->stalled = 1;
+                b->stop_ns = now;
+                return;
+            }
+            if (b->adpcm_ref) {                       // the reference: no sound of its own
+                b->adpcm_ref = 0;
+                uadpcm_ct_start(&b->ct, v);
+            } else {
+                b->aq_n = (uint8_t)uadpcm_ct_byte(&b->ct, b->adpcm, v, b->aq);
+                b->aq_i = 0;
+            }
+            if (!--b->left && !block_end(d)) {
+                // The last byte's samples still play: they go in now, and the transfer stops after them.
+                while (b->aq_i < b->aq_n) {
+                    int16_t s = (int16_t)(((int)b->aq[b->aq_i++] - 0x80) * 256);
+                    b->ring[b->made % SB16_RING][0] = b->ring[b->made % SB16_RING][1] = s;
+                    b->made++;
+                }
+                b->stop_ns = frame_ns(b, b->made);
+                return;
+            }
+            continue;
+        }
+        int16_t s = (int16_t)(((int)b->aq[b->aq_i++] - 0x80) * 256);
+        b->ring[b->made % SB16_RING][0] = b->ring[b->made % SB16_RING][1] = s;
+        b->made++;
+    }
+}
+
 void sb16_advance(struct dos16 *d, uint64_t now) {
     struct sb16 *b = &d->sb;
     if (!b->on || b->paused || now < b->start_ns) return;
@@ -119,6 +196,10 @@ void sb16_advance(struct dos16 *d, uint64_t now) {
         restretch(b, now);
     }
     uint64_t want = b->pos0 + (uint64_t)((unsigned __int128)(now - b->start_ns) * b->xrate / NS) + 1;
+    if (b->adpcm) {
+        adpcm_advance(d, now, want);
+        return;
+    }
     unsigned units = b->stereo ? 2u : 1u, w = b->bits16 ? 2u : 1u;
     while (b->made < want) {
         int16_t s[2] = { 0, 0 };
@@ -161,11 +242,7 @@ void sb16_advance(struct dos16 *d, uint64_t now) {
             b->left -= need;
             continue;
         }
-        // The block's last frame: its interrupt now, and auto-init goes on with the next.
-        raise_irq(d, b->bits16);
-        if (b->autoinit && !b->exit_auto) b->left = b->block_len;
-        else {
-            b->on = 0;
+        if (!block_end(d)) {
             b->stop_ns = frame_ns(b, b->made);
             return;
         }
@@ -175,6 +252,10 @@ void sb16_advance(struct dos16 *d, uint64_t now) {
 uint64_t sb16_due(const struct dos16 *d) {
     const struct sb16 *b = &d->sb;
     if (!b->on || b->paused || b->stalled) return UINT64_MAX;
+    if (b->adpcm) {                                   // the frame at which the block's last byte is taken
+        uint64_t bytes = b->left - b->adpcm_ref, per = b->adpcm == 4 ? 2 : b->adpcm == 3 ? 3 : 4;
+        return frame_ns(b, b->made + (uint64_t)(b->aq_n - b->aq_i) + (bytes ? bytes - 1 : 0) * per);
+    }
     unsigned units = b->stereo ? 2u : 1u;
     uint64_t frames = (b->left + units - 1) / units;
     return frame_ns(b, b->made + (frames ? frames - 1 : 0));
@@ -218,6 +299,8 @@ static void start(struct dos16 *d, int bits16, int stereo, int sign, int autoini
     b->autoinit = (uint8_t)autoinit;
     b->record = (uint8_t)record;
     b->silent = b->nodma = 0;
+    b->adpcm = b->adpcm_ref = 0;
+    b->aq_n = b->aq_i = 0;
     b->dma = bits16 ? SB16_DMA16 : SB16_DMA8;
     b->xrate = b->rate ? b->rate : 1;
     b->left = b->block_len = len ? len : 1;
@@ -257,14 +340,17 @@ static void command(struct dos16 *d) {
         return;
     }
     case 0x16: case 0x17: case 0x74: case 0x75: case 0x76: case 0x77: case 0x1F: case 0x7D: case 0x7F: {
-        // ADPCM: 2, 4 or 3 samples a byte (2.6 bits), each byte taken on time, played as silence
-        int per = (c == 0x16 || c == 0x17 || c == 0x1F) ? 4 : (c == 0x74 || c == 0x75 || c == 0x7D) ? 2 : 3;
+        // ADPCM, 2 bits (16h), 4 (74h) or 2.6 (76h); the odd ones and the auto-init ones (1Fh, 7Dh,
+        // 7Fh) start "with reference"
         int autoinit = c == 0x1F || c == 0x7D || c == 0x7F;
         start(d, 0, 0, 0, autoinit, 0, autoinit ? (uint32_t)b->block + 1u : len);
-        b->silent = 1;
-        b->xrate = b->rate / (uint32_t)per ? b->rate / (uint32_t)per : 1;
+        b->adpcm = (c == 0x16 || c == 0x17 || c == 0x1F) ? 2 : (c == 0x74 || c == 0x75 || c == 0x7D) ? 4 : 3;
+        b->adpcm_ref = (c & 1) != 0;
         return;
     }
+    case 0x30: case 0x31: return;                     // MIDI in: nothing ever arrives
+    case 0x34: case 0x35: case 0x36: case 0x37: b->dsp_uart = 1; return;   // 22Ch is MIDI till a reset
+    case 0x38: midi_out(d, a[0]); return;
     case 0x80:                                        // silence for `len` samples, then the interrupt
         start(d, 0, 0, 0, 0, 0, len);
         b->silent = b->nodma = 1;
@@ -305,6 +391,10 @@ static void command(struct dos16 *d) {
 
 static void dsp_write(struct dos16 *d, uint8_t v) {
     struct sb16 *b = &d->sb;
+    if (b->dsp_uart) {
+        midi_out(d, v);
+        return;
+    }
     if (b->need) {
         b->args[b->nargs++] = v;
         if (--b->need) return;
@@ -332,6 +422,9 @@ static void dsp_reset(struct dos16 *d, uint8_t v) {
         b->npend = 0;
         b->speaker = 0;
         b->dac = 0;
+        b->dsp_uart = 0;
+        b->adpcm = 0;
+        uadpcm_ct_start(&b->ct, 0x80);               // silence, for a transfer with no reference (DOSBox: 0)
         put(b, 0xAA);
     }
     b->reset = v;
@@ -425,12 +518,73 @@ static void opl_port(struct dos16 *d, unsigned off, int out, uint8_t *v) {
     uopl_write(b->opl, reg, *v);
 }
 
+// --- the MPU-401 -----------------------------------------------------------------------------
+
+// A byte for the program at 330h. NO INTERRUPT: drivers poll for an acknowledgement, and on the SB16
+// the MPU-401 shares IRQ 7 -- a game's DMA handler would take one as a block's end. MIDI input, an
+// interrupt's other reason, never comes.
+static void mpu_put(struct dos16 *d, uint8_t v) {
+    struct sb16 *b = &d->sb;
+    if (b->mpu_n == sizeof b->mpu_q) return;
+    b->mpu_q[(b->mpu_head + b->mpu_n++) % sizeof b->mpu_q] = v;
+}
+
+// 331h: a command. In UART mode only FFh is one, and it leaves UART mode without an acknowledgement
+// -- why drivers send FFh twice. Otherwise each is acknowledged (FEh), and ACh and ADh answer after.
+static void mpu_command(struct dos16 *d, uint8_t v) {
+    struct sb16 *b = &d->sb;
+    if (b->mpu_uart) {
+        if (v == 0xFF) b->mpu_uart = 0;
+        return;
+    }
+    if (v == 0xFF) b->mpu_n = 0;                      // a reset: what was waiting is gone
+    mpu_put(d, 0xFE);
+    switch (v) {
+    case 0x3F: b->mpu_uart = 1; break;
+    case 0xAC: mpu_put(d, 0x15); break;               // version 1.5
+    case 0xAD: mpu_put(d, 0x01); break;               // revision 1
+    case 0xFF: break;
+    default: {
+        static uint8_t said;
+        if (!said) {
+            said = 1;
+            fprintf(stderr, "w16: MPU-401 command %02Xh: its intelligent mode is not built, only UART\n", v);
+        }
+        break;
+    }
+    }
+}
+
+static void mpu_port(struct dos16 *d, unsigned off, int out, uint8_t *v) {
+    struct sb16 *b = &d->sb;
+    if (out) {
+        if (off) mpu_command(d, *v);
+        else if (b->mpu_uart) midi_out(d, *v);       // intelligent mode's data would be its commands' bytes
+        return;
+    }
+    if (off) {                                        // bit 7 clear: a byte to read; bit 6 clear: ready
+        *v = b->mpu_n ? 0x3F : 0xBF;
+        return;
+    }
+    if (!b->mpu_n) {
+        *v = 0xFF;
+        return;
+    }
+    *v = b->mpu_q[b->mpu_head];
+    b->mpu_head = (uint8_t)((b->mpu_head + 1) % sizeof b->mpu_q);
+    b->mpu_n--;
+}
+
 // --- the ports -------------------------------------------------------------------------------
 
 int sb16_port(struct dos16 *d, uint16_t port, int out, uint8_t *v) {
     struct sb16 *b = &d->sb;
     if (port >= 0x388 && port <= 0x38B) {
         opl_port(d, port - 0x388u, out, v);
+        return 1;
+    }
+    if (port == SB16_MPU || port == SB16_MPU + 1) {
+        mpu_port(d, port - SB16_MPU, out, v);
         return 1;
     }
     if (port < 0x220 || port > 0x22F) return 0;

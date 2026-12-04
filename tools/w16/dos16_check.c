@@ -13,11 +13,14 @@
 //                                  TEXT is typed from MS (100) on, a key each 30 ms: ^C is Ctrl-C,
 //                                  \r Enter, \b Backspace, \e Esc, {up} {down} {left} {right} {f1}.
 //                                  C: is DIR (the program's folder), its current folder the program's.
-//                                  --mouse "MS at X Y W H;MS move DX DY;MS btn B" gives the mouse its
-//                                  input at emulated millisecond MS (mouse16_at/_move/_buttons);
-//                                  --cell R,C prints a text cell's character and attribute as shown.
+//                                  --mouse "MS at X Y W H;MS move DX DY;MS btn B;MS wheel N" gives the
+//                                  mouse its input at emulated millisecond MS (mouse16_at/_move/
+//                                  _buttons/_wheel);
+//                                  --cell R,C prints a text cell's character and attribute as shown;
+//                                  --shape the cursor's scan lines as shown.
 //                                  --wav FILE writes what it sounded like (audio16.c's frames, 48 kHz
-//                                  stereo, every millisecond run) and prints whether it used sound.
+//                                  stereo, every millisecond run) and prints whether it used sound;
+//                                  --sf2 FILE is the SoundFont MIDI plays with.
 //   dos16_check render OUT.ppm     a made screen through vga16_render_text(), for the pixel checks
 //   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 8 ms each,
 //                                  with no drive to touch
@@ -375,6 +378,8 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
 
 static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
+    const char *sf2 = 0;
+    int shape = 0;
     unsigned at_ms = 100, max_ms = 5000;
     int shell = 0;
     for (int i = 3; i < argc; i++) {
@@ -388,6 +393,8 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--mouse") && i + 1 < argc) mouse = argv[++i];
         else if (!strcmp(argv[i], "--cell") && i + 1 < argc) cells = argv[++i];
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];   // what it sounded like
+        else if (!strcmp(argv[i], "--sf2") && i + 1 < argc) sf2 = argv[++i];
+        else if (!strcmp(argv[i], "--shape")) shape = 1;   // the cursor's scan lines as shown
         else tail = argv[i];
     }
     char host[1024];
@@ -412,6 +419,7 @@ static int run_file(int argc, char **argv) {
     int err = prompt || bat ? 0 : parse(img, size, path, &m);
     if (err < 0) { printf("error %s\n", mz_strerror(err)); return 1; }
     if (dos16_init(&g_d) < 0) { printf("error no memory\n"); return 1; }
+    g_d.sb.midi_sf2 = sf2;
     w16_dos_start(host);
     char dos_path[1100];
     if (w16_host_to_dos(host, dos_path, sizeof dos_path) < 0) snprintf(dos_path, sizeof dos_path, "C:\\PROGRAM.EXE");
@@ -458,6 +466,7 @@ static int run_file(int argc, char **argv) {
                 if (!strcmp(what, "at") && sscanf(p, "%d %d %d %d", &a, &b, &w, &h) == 4) mouse16_at(&g_d, a, b, w, h);
                 else if (!strcmp(what, "move") && sscanf(p, "%d %d", &a, &b) == 2) mouse16_move(&g_d, a, b);
                 else if (!strcmp(what, "btn") && sscanf(p, "%d", &a) == 1) mouse16_buttons(&g_d, (unsigned)a);
+                else if (!strcmp(what, "wheel") && sscanf(p, "%d", &a) == 1) mouse16_wheel(&g_d, a);
             }
             p = strchr(p, ';');
             if (!p) break;
@@ -514,6 +523,7 @@ static int run_file(int argc, char **argv) {
         return 0;
     }
     printf("cursor %d %d\n", s.row, s.col);
+    if (shape) printf("shape %d %d\n", s.cur_start, s.cur_end);
     for (const char *p = cells; *p;) {
         unsigned r, c;
         if (sscanf(p, "%u,%u", &r, &c) != 2) break;

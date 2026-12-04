@@ -18,7 +18,9 @@
 // and velocity-driven filter sweep this way -- so ignoring the lists, as
 // TinySoundFont does, plays a bank audibly wrong. Linked modulators
 // (a destination with bit 15 set) are dropped.
+#include <dirent.h>
 #include <string.h>
+#include <strings.h>
 #include "base/ubytes.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -612,6 +614,36 @@ void sf2_put(struct sf2_bank *b) {
     if (!b) return;
     if (b->refs > 0) b->refs--;
     if (b->refs == 0 && b != g_cached) sf2_free(b);
+}
+
+int sf2_default_path(const char *path, char *out, size_t cap) {
+    if (path) {
+        strlcpy(out, path, cap);
+        return 0;
+    }
+    char best[64] = "";
+    DIR *d = opendir(SF2_DIR);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != 0) {
+            size_t n = strlen(e->d_name);
+            if (n < 5 || n >= sizeof best || strcasecmp(e->d_name + n - 4, ".sf2") != 0) continue;
+            if (strcmp(e->d_name, SF2_BUILTIN) == 0) continue;
+            if (!best[0] || strcmp(e->d_name, best) < 0) strlcpy(best, e->d_name, sizeof best);
+        }
+        closedir(d);
+    }
+    snprintf(out, cap, "%s/%s", SF2_DIR, best[0] ? best : SF2_BUILTIN);
+    return best[0] != 0;
+}
+
+int sf2_get_default(const char *path, struct sf2_bank **out) {
+    if (path) return sf2_get(path, out);
+    char p[128];
+    int preferred = sf2_default_path(0, p, sizeof p);
+    int rc = sf2_get(p, out);
+    if (rc != 0 && preferred) rc = sf2_get(SF2_DIR "/" SF2_BUILTIN, out);
+    return rc;
 }
 
 const struct sf2_preset *sf2_find(const struct sf2_bank *b, int bank, int program) {

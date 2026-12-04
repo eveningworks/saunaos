@@ -14,15 +14,21 @@
 // the PS/2 BIOS's. THE CURSOR IS NEVER WRITTEN INTO VIDEO MEMORY: the driver
 // keeps its state and mouse16_snapshot() draws it into the picture the window
 // shows, so a program reading the screen back never finds it there.
+//
+// DOUBLE SPEED (13h) DOUBLES ONLY RELATIVE MOTION: with the pointer locked
+// (mouse16_move) the cursor moves twice as far above the threshold, as
+// MOUSE.COM's does; the desktop's pointer is already accelerated, and over
+// the picture it must stay where the DOS cursor is. Mickeys are never doubled.
 #include "dos16.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define BDA(o) (DOS16_BDA_SEG * 16u + (o))
 
 // What happened since a handler last ran: 0Ch's condition bits.
-enum { EV_MOVE = 1, EV_LDOWN = 2, EV_LUP = 4, EV_RDOWN = 8, EV_RUP = 16, EV_MDOWN = 32, EV_MUP = 64 };
+enum { EV_MOVE = 1, EV_LDOWN = 2, EV_LUP = 4, EV_RDOWN = 8, EV_RUP = 16, EV_MDOWN = 32, EV_MUP = 64, EV_WHEEL = 128 };
 
 // MOUSE.COM's arrow: the screen mask, then the cursor mask, hot spot at its tip.
 static const uint16_t g_arrow[32] = {
@@ -106,6 +112,7 @@ static void reset(struct dos16 *d) {
     m->ratio_x = 8;
     m->ratio_y = 16;
     m->sens_x = m->sens_y = m->dspeed = 50;
+    m->dthresh = 64;
     m->scr_mask = 0x77FF;
     m->cur_mask = 0x7700;
     memcpy(m->gmask, g_arrow, sizeof g_arrow);
@@ -207,7 +214,12 @@ void mouse16_at(struct dos16 *d, int x, int y, int w, int h) {
 void mouse16_move(struct dos16 *d, int dx, int dy) {
     struct dos16_mouse *m = &d->mouse;
     int mdx = dx * m->sens_x / 50, mdy = dy * m->sens_y / 50;
-    int fx = m->fx + mdx * 8, fy = m->fy + mdy * 8;
+    // The speed over the time since the last motion (at most 100 ms of it: a hand at rest restarts).
+    uint64_t dt = d->ms - m->move_ms;
+    m->move_ms = d->ms;
+    dt = dt < 1 ? 1 : dt > 100 ? 100 : dt;
+    int k = (uint64_t)(abs(mdx) + abs(mdy)) * 1000u / dt > m->dthresh ? 2 : 1;
+    int fx = m->fx + mdx * 8 * k, fy = m->fy + mdy * 8 * k;
     int sx = fx / (m->ratio_x ? m->ratio_x : 8), sy = fy / (m->ratio_y ? m->ratio_y : 16);
     m->fx = (int16_t)(fx - sx * (m->ratio_x ? m->ratio_x : 8));
     m->fy = (int16_t)(fy - sy * (m->ratio_y ? m->ratio_y : 16));
@@ -236,6 +248,23 @@ void mouse16_buttons(struct dos16 *d, unsigned held) {
     }
     ps2_queue(d, 0, 0);
     kick(d);
+}
+
+void mouse16_wheel(struct dos16 *d, int notches) {
+    struct dos16_mouse *m = &d->mouse;
+    if (!m->wheel_api || !notches) return;           // a program that never asked hears nothing
+    int w = m->wheel + notches;
+    m->wheel = (int16_t)(w > 32767 ? 32767 : w < -32768 ? -32768 : w);
+    m->events |= EV_WHEEL;
+    kick(d);
+}
+
+// The wheel's notches since the last read, as a signed byte (03h's BH, a handler's); more than a
+// byte holds wait for the next read.
+static uint8_t take_wheel8(struct dos16_mouse *m) {
+    int w = m->wheel < -128 ? -128 : m->wheel > 127 ? 127 : m->wheel;
+    m->wheel = (int16_t)(m->wheel - w);
+    return (uint8_t)w;
 }
 
 // --- IRQ 12's stub -----------------------------------------------------------------
@@ -271,7 +300,7 @@ int mouse16_bop(struct dos16 *d, uint8_t n) {
         if (!cond) return 0;
         far_ptr(d, DOS16_MOUSE_H33, off, seg);
         c->r[R_AX].w = cond;
-        c->r[R_BX].w = m->buttons;
+        c->r[R_BX].w = (uint16_t)(m->buttons | (cond & EV_WHEEL ? take_wheel8(m) << 8 : 0));
         c->r[R_CX].w = (uint16_t)gran_x(d, m->x);
         c->r[R_DX].w = (uint16_t)gran_y(d, m->y);
         c->r[R_SI].w = (uint16_t)m->raw_x;
@@ -316,7 +345,7 @@ static void f01(struct dos16 *d, struct cpu16 *c) {
 }
 static void f02(struct dos16 *d, struct cpu16 *c) { (void)c; d->mouse.show--; }
 static void f03(struct dos16 *d, struct cpu16 *c) {
-    BX = d->mouse.buttons;
+    BX = (uint16_t)(d->mouse.buttons | (d->mouse.wheel_api ? take_wheel8(&d->mouse) << 8 : 0));
     CX = (uint16_t)gran_x(d, d->mouse.x);
     DX = (uint16_t)gran_y(d, d->mouse.y);
 }
@@ -328,6 +357,14 @@ static void f04(struct dos16 *d, struct cpu16 *c) {
 }
 // 05h and 06h: button BX's presses or releases since the last ask, and where the last one was.
 static void presses(struct dos16 *d, struct cpu16 *c, uint16_t *count, int16_t *xs, int16_t *ys) {
+    if (BX == 0xFFFF && d->mouse.wheel_api) {         // the WheelAPI's: the notches, all 16 bits of them
+        AX = d->mouse.buttons;
+        BX = (uint16_t)d->mouse.wheel;
+        d->mouse.wheel = 0;
+        CX = (uint16_t)gran_x(d, d->mouse.x);
+        DX = (uint16_t)gran_y(d, d->mouse.y);
+        return;
+    }
     unsigned b = BX < 3 ? BX : 0;
     AX = d->mouse.buttons;
     BX = count[b];
@@ -358,7 +395,10 @@ static void f09(struct dos16 *d, struct cpu16 *c) {   // the graphics cursor: ho
 }
 static void f0a(struct dos16 *d, struct cpu16 *c) {
     d->mouse.text_hw = BX == 1;
-    if (BX != 1) {
+    if (BX == 1) {                                    // CX and DX: the scan lines, as INT 10h 01h's CH and CL
+        d->mouse.hw_start = (uint8_t)CX;
+        d->mouse.hw_end = (uint8_t)DX;
+    } else {
         d->mouse.scr_mask = CX;
         d->mouse.cur_mask = DX;
     }
@@ -388,7 +428,13 @@ static void f10(struct dos16 *d, struct cpu16 *c) {   // the cursor hidden while
     m->excl[3] = y1 < y2 ? y2 : y1;
     m->excl_on = 1;
 }
-static void f13(struct dos16 *d, struct cpu16 *c) { (void)c; d->mouse.dspeed = DX ? DX : 64; }
+static void f11(struct dos16 *d, struct cpu16 *c) {   // CuteMouse's WheelAPI: here, a wheel, and on from now
+    AX = 0x574D;                                      // "WM"
+    BX = 0;
+    CX = 1;
+    d->mouse.wheel_api = 1;
+}
+static void f13(struct dos16 *d, struct cpu16 *c) { (void)c; d->mouse.dthresh = DX ? DX : 64; }
 static void f14(struct dos16 *d, struct cpu16 *c) {   // a handler swapped in, the old one handed back
     struct dos16_mouse *m = &d->mouse;
     uint16_t mask = m->mask, off = m->h_off, seg = m->h_seg;
@@ -448,7 +494,7 @@ static void f19(struct dos16 *d, struct cpu16 *c) {
 static void f1a(struct dos16 *d, struct cpu16 *c) {
     d->mouse.sens_x = BX >= 1 && BX <= 100 ? BX : 50;
     d->mouse.sens_y = CX >= 1 && CX <= 100 ? CX : 50;
-    d->mouse.dspeed = DX >= 1 && DX <= 100 ? DX : 50;
+    d->mouse.dspeed = DX >= 1 && DX <= 100 ? DX : 50;   // kept for 1Bh; 13h's threshold is its own (DOSBox's)
 }
 static void f1b(struct dos16 *d, struct cpu16 *c) {
     BX = d->mouse.sens_x;
@@ -465,7 +511,9 @@ static void f1f(struct dos16 *d, struct cpu16 *c) {   // disabled: the old INT 3
 }
 static void f20(struct dos16 *d, struct cpu16 *c) { (void)c; d->mouse.disabled = 0; }
 static void f21(struct dos16 *d, struct cpu16 *c) {   // the software reset: 00h without the hardware
+    uint8_t wheel_api = d->mouse.wheel_api;
     reset(d);
+    d->mouse.wheel_api = wheel_api;
     AX = 0xFFFF;
     BX = 2;
 }
@@ -487,7 +535,7 @@ static void nop33(struct dos16 *d, struct cpu16 *c) { (void)d; (void)c; }   // t
 
 static void (*const g_f33[])(struct dos16 *, struct cpu16 *) = {
     f00, f01, f02, f03, f04, f05, f06, f07, f08, f09, f0a, f0b, f0c, nop33, nop33, f0f,
-    f10, 0, 0, f13, f14, f15, f16, f17, f18, f19, f1a, f1b, nop33, f1d, f1e, f1f,
+    f10, f11, 0, f13, f14, f15, f16, f17, f18, f19, f1a, f1b, nop33, f1d, f1e, f1f,
     f20, f21, f22, f23, f24, 0, f26,
 };
 
@@ -584,13 +632,23 @@ void mouse16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     vscreen_of(d, &v);
     if (v.text != !s->gfx) return;                    // the snapshot and the BDA disagree mid mode set
     if (!s->gfx) {
-        // A cell's character and attribute through the screen mask, then the cursor mask. The
-        // hardware cursor (0Ah type 1) is shown the software way.
+        // A cell's character and attribute through the screen mask, then the cursor mask -- or,
+        // for 0Ah's hardware cursor, the VGA's cursor moved there in its scan lines, as MOUSE.COM
+        // programs the CRTC: one cursor on the screen, the program's own hidden while it shows.
         unsigned col = (unsigned)m->x >> v.xshift, row = (unsigned)m->y >> v.yshift;
         if (col >= s->cols || row >= DOS16_ROWS) return;
+        if (m->text_hw) {
+            uint8_t start = m->hw_start, end = m->hw_end;
+            bios16_cursor_lines(&start, &end);
+            s->row = (uint8_t)row;
+            s->col = (uint8_t)col;
+            s->cur_start = start & 0x3F;
+            s->cur_end = end & 0x1F;
+            return;
+        }
         uint8_t *cell = s->cells + (row * s->cols + col) * 2;
         uint16_t w = (uint16_t)(cell[0] | cell[1] << 8);
-        uint16_t sm = m->text_hw ? 0x77FF : m->scr_mask, cm = m->text_hw ? 0x7700 : m->cur_mask;
+        uint16_t sm = m->scr_mask, cm = m->cur_mask;
         w = (uint16_t)((w & sm) ^ cm);
         cell[0] = (uint8_t)w;
         cell[1] = (uint8_t)(w >> 8);

@@ -55,7 +55,7 @@
 #define INQ 64
 
 enum { POST_ENDED = 1 };
-enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN };
+enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL };
 enum { ID_AGAIN = 1, ID_CLOSE = 2 };
 
 static struct {
@@ -193,6 +193,7 @@ static void *cpu_main(void *arg) {
             if (e->kind == IN_KEY) dos16_key(&g.d, e->a, e->b);
             else if (e->kind == IN_AT) mouse16_at(&g.d, e->a, e->b, e->c, e->d);
             else if (e->kind == IN_MOVE) mouse16_move(&g.d, e->a, e->b);
+            else if (e->kind == IN_WHEEL) mouse16_wheel(&g.d, e->a);
             else mouse16_buttons(&g.d, (unsigned)e->a);
         }
         g.nin = 0;
@@ -442,7 +443,7 @@ static void to_machine(int kind, int a, int b, int c, int d) {
     pthread_mutex_lock(&g.lock);
     struct in_ev *last = g.nin ? &g.in[g.nin - 1] : 0;
     if (last && last->kind == kind && kind == IN_AT) *last = (struct in_ev){ kind, a, b, c, d };
-    else if (last && last->kind == kind && kind == IN_MOVE) last->a += a, last->b += b;
+    else if (last && last->kind == kind && (kind == IN_MOVE || kind == IN_WHEEL)) last->a += a, last->b += b;
     else if (g.nin < (kind == IN_BTN || (kind == IN_KEY && !b) ? INQ : INQ - 16))
         g.in[g.nin++] = (struct in_ev){ kind, a, b, c, d };
     pthread_cond_signal(&g.wake);
@@ -507,6 +508,12 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
 static void on_rel_motion(struct uapp *a, int dx, int dy) {
     (void)a;
     if (g.locked && g.cpu_on) to_machine(IN_MOVE, dx, dy, 0, 0);
+}
+
+// The wheel over the picture, or anywhere while locked; the WheelAPI counts toward the user up.
+static void on_wheel(struct uapp *a, int notches) {
+    (void)a;
+    if (g.cpu_on && (g.locked || g.inside)) to_machine(IN_WHEEL, -notches, 0, 0, 0);
 }
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
@@ -656,6 +663,7 @@ int w16_dos_run(const char *path, const uint8_t *img, uint32_t size, const char 
         .on_press = on_press,
         .on_release = on_release,
         .on_rel_motion = on_rel_motion,
+        .on_wheel = on_wheel,
         .flags = UAPP_EVERY_RELEASE,
     };
     int r = uapp_run(&desc);

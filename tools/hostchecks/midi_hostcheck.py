@@ -67,7 +67,7 @@ SONG = os.path.join(REPO, "data/usr/share/music/first-boot.mid")
 # Every codec usnd.c's table names, but the video one (media/uvid.h's
 # demuxers): MAIN_C stands a codec in for it that claims nothing.
 SOURCES = ["usnd.c", "usnd_wav.c", "usnd_mp3.c", "usnd_mp2.c", "usnd_mpsynth.c", "usnd_flac.c",
-           "usnd_mid.c", "usnd_sf2.c", "usnd_synth.c"]
+           "usnd_mid.c", "usnd_sf2.c", "usnd_synth.c", "umidi.c"]
 
 # The same shim tools/hostchecks/usnd_hostcheck.py uses: rt/sys.h's names over POSIX.
 SHIM_SYS_H = r"""

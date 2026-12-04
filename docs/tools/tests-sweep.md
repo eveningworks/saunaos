@@ -1544,10 +1544,12 @@ report is ON only after `enter_gui()`").
 
   **Its DOS phase plays a DOS program's sound hardware** (`--only dos`
   alone): `sbdemo.com` in w16's window -- the PC speaker, the Sound
-  Blaster 16's 8-bit and 16-bit DMA and the OPL3, rendered by emulated
-  time and pushed through usnd and soundd -- must come out of the card
-  as four tones in order (1000, 441, 882 and 440 Hz), each within 40 ms
-  of its length (`tones()`: 20 ms windows' pitch, runs joined). A first
+  Blaster 16's 8-bit and 16-bit DMA, the OPL3, 2.6- and 2-bit ADPCM,
+  MIDI through the MPU-401 and the DSP, and the BIOS's beep, rendered by
+  emulated time and pushed through usnd and soundd -- must come out of
+  the card as its tones in order (`DOS_TONES`), each within 40 ms of its
+  length (`tones()`: 20 ms windows' pitch, runs joined); MIDI's length
+  is the installed SoundFont's, so only its pitch is checked. A first
   build that topped its push queue up with silence put 40 ms holes in the
   first half second; that is what "unbroken" catches. It waits for
   soundd to release the card, idle, before stopping the guest: the last

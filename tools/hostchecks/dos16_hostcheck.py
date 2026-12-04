@@ -58,14 +58,22 @@ What it asserts:
     it was, 03h/05h/0Bh agreeing, the PS/2 BIOS's packets with their sign and
     button bits, the picture spanning a narrowed range, 04h clamped -- and the
     cursor drawn into the snapshot: its text cell inverted, the arrow's pixels in
-    mode 13h through its screen and cursor masks
+    mode 13h through its screen and cursor masks; its W tail the WheelAPI (11h,
+    a handler's BH, 03h's once, 05h's FFFFh) and double speed (the cursor
+    doubled above 13h's threshold only, the mickeys never), its H tail 0Ah's
+    hardware cursor as the VGA's, at the mouse, in the BIOS's scan lines
   - SOUND (sb16.c, dma16.c, audio16.c, pc16.c's speaker): the shipped sample
     userland/utils/w16/samples/dos/sbdemo.asm a part a run, its output written
     by `run --wav` and measured here -- the speaker's 1000 Hz, 8-bit DMA's
     441 Hz (a block, then auto-init blocks ended by DAh), 16-bit stereo's
-    882 Hz, the OPL3's A440 -- by pitch, length and peak; its card part
-    (DSP 4.05, the mixer, BLASTER, an OPL3 found by its timer, port reads
-    taking the bus's microsecond) must end 0 having played nothing; and
+    882 Hz, the OPL3's A440, ADPCM's 4-, 2.6- and 2-bit triangles (each to
+    the exact peak Creative's steps make), MIDI's A440 through the MPU-401
+    and A220 through the DSP played by toy-gm.sf2's flute (an active-sensing
+    byte inside a message, the note ended by running status), two BELs as
+    one 896 Hz beep -- by pitch, length and peak (the MIDI part first checks
+    the MPU-401's acknowledgements and UART mode's silent reset); its card
+    part (DSP 4.05, the mixer, BLASTER, an OPL3 found by its timer, port
+    reads taking the bus's microsecond) must end 0 having played nothing; and
     tools/w16/dos/pwmtest.asm, RealSound's way -- counter 2's pulse width in
     mode 0 set from a 16 kHz interrupt -- must come out as its 504 Hz square
   - HOSTILE FILES: mutated and truncated copies of both samples through the
@@ -81,6 +89,8 @@ file (the fuzz must go red under ASan) -- and each check after those loses its
 mechanism the same way (CONTROLS).
 
 Needs gcc with ASan/UBSan and nasm; mtools for the MS-DOS tools' stage.
+libmedia's uadpcm.c, umidi.c and the SoundFont synth are built in too, over
+midi_hostcheck.py's rt/sys.h shim.
 """
 
 # w16's DOS machine headless: real mode, MZ/.COM, INT 21h, the screen; ASan/UBSan fuzz.
@@ -102,6 +112,7 @@ import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import hostcheck  # noqa: E402
+import midi_hostcheck  # noqa: E402 -- its rt/sys.h shim
 
 ROOT = hostcheck.ROOT
 W311 = os.path.expanduser(os.environ.get("SAUNAOS_W311", "~/CodingProjects/saunaos-other/win311"))
@@ -118,7 +129,14 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm"]
 
-BLASTER = "BLASTER=A220 I7 D1 H5 T6"                # the first environment's, where the Sound Blaster is
+BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
+SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
+# usnd.c's one function the SoundFont reader calls, without the rest of usnd.c.
+USND_FAIL_C = r"""
+#include <stdio.h>
+void usnd_fail(const char *msg);
+void usnd_fail(const char *msg) { fprintf(stderr, "usnd: %s\n", msg); }
+"""
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
@@ -205,6 +223,30 @@ CONTROLS = [
     ("the OPL's timer never expires", "sb16.c", "            b->t_flags |= flag[i];", "            (void)flag;",
      "sound D"),
     ("the OPL chip hears no writes", "sb16.c", "    uopl_write(b->opl, reg, *v);", "    (void)reg;", "sound F"),
+    ("ADPCM's steps lack Creative's half", "uadpcm.c", "(int)(2 * d + 1) << (r - 1)", "(int)d << r", "sound C"),
+    ("2.6 bits' third code reads the wrong bits", "uadpcm.c", "(unsigned)(in & 3) << 1", "(unsigned)(in & 3)",
+     "sound B"),
+    ("ADPCM's reference is played as codes", "sb16.c", "            if (b->adpcm_ref) {", "            if (0) {",
+     "sound A"),
+    ("MIDI forgets its running status", "umidi.c", "    m->have = 0;\n    usynth_message",
+     "    m->have = 0;\n    m->status = 0;\n    usynth_message", "sound M"),
+    ("a real-time byte breaks a message", "umidi.c", "    if (b >= 0xF8) return;", "    if (b >= 0xF8) b = 0xF8;",
+     "sound M"),
+    ("the MPU-401's data port is not MIDI", "sb16.c", "else if (b->mpu_uart) midi_out(d, *v);",
+     "else if (0) midi_out(d, *v);", "sound M"),
+    ("the DSP's UART mode sends nothing", "sb16.c", "    if (b->dsp_uart) {\n        midi_out(d, v);",
+     "    if (b->dsp_uart) {\n        (void)v;", "sound I"),
+    ("UART mode's reset is acknowledged", "sb16.c", "        if (v == 0xFF) b->mpu_uart = 0;\n        return;",
+     "        if (v == 0xFF) b->mpu_uart = 0;\n        else return;", "sound M"),
+    ("BEL makes no beep", "bios16.c", "    case 7: pc16_beep(d); return;", "    case 7: return;", "sound E"),
+    ("the wheel's notches never reach a handler", "mouse16.c", "    m->events |= EV_WHEEL;", "    (void)EV_WHEEL;",
+     "mouseW"),
+    ("double speed never doubles", "mouse16.c", "> m->dspeed ? 2 : 1;", "> m->dspeed ? 1 : 1;", "mouseW"),
+    ("double speed doubles the mickeys too", "mouse16.c", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
+     "clamp(m->y + sy, m->miny, m->maxy), mdx, mdy);", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
+     "clamp(m->y + sy, m->miny, m->maxy), mdx * k, mdy * k);", "mouseW"),
+    ("the hardware cursor is drawn the software way", "mouse16.c", "        if (m->text_hw) {",
+     "        if (0) {", "mouseH"),
     ("the speaker's pulse width is read now, not over the frame", "pc16.c",
      "    if (t->mode != 3) {                              // low until the count ends, then high",
      "    if (t->mode != 3) return pit_out(d, t) ? 65536 : 0;\n    if (0) {", "sound pwm"),
@@ -344,13 +386,20 @@ def build(tmp, control=None):
     for h in HEADERS:
         hostcheck.stage(tmp, f"{W16}/{h}")
     hostcheck.stage(tmp, "kernel/include/abi/input_keys.h")
-    # The OPL3: libmedia's wrapper, which includes the vendored chip by its path from there.
+    # The OPL3: libmedia's wrapper, which includes the vendored chip by its path from there. Creative's
+    # ADPCM, and MIDI's SoundFont synth, reading its bank through midi_hostcheck's rt/sys.h over POSIX.
     srcs.append(os.path.join(ROOT, "userland/libs/media/uopl.c"))
+    for f in ("uadpcm.c", "umidi.c", "usnd_sf2.c", "usnd_synth.c"):
+        edits = [(control[2], control[3])] if control and control[1] == f else []
+        srcs.append(hostcheck.stage(tmp, f"userland/libs/media/{f}", edits=edits, apply=bool(edits),
+                                    tool="dos16_hostcheck"))
+    hostcheck.write(tmp, "rt/sys.h", midi_hostcheck.SHIM_SYS_H)
+    srcs.append(hostcheck.write(tmp, "usnd_fail.c", USND_FAIL_C))
     # DOS's names and folders are cut to DOS's sizes on purpose (dosfs16.c), which -O1 warns of.
     flags = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", "-fsanitize=address,undefined",
              "-fno-sanitize-recover=all"]
     return hostcheck.compile(tmp, "dos16_check", srcs, flags=flags, includes=[tmp, os.path.join(ROOT, "userland/libs")],
-                             tool="dos16_hostcheck")
+                             tool="dos16_hostcheck", libs=["m"])
 
 
 def assemble(tmp):
@@ -493,9 +542,30 @@ def gfx_checks(exe, path):
     return fails
 
 
+# mousetest W's timeline (tools/w16/dos/mousetest.asm says what each is for).
+WHEEL_SCRIPT = "200 wheel 2;400 wheel -3;520 wheel 5;600 move 40 0;800 move 40 0"
+
+
 def mouse_checks(exe, path):
-    """mousetest.com's own checks, the text cursor's cell, and the arrow's pixels in mode 13h."""
+    """mousetest.com's own checks, the text cursor's cell, the arrow's pixels in mode 13h, the WheelAPI
+    and double speed, and the hardware text cursor."""
     fails = []
+    out = subprocess.run([exe, "run", path, "W", "--mouse", WHEEL_SCRIPT, "--ms", "3000"],
+                         capture_output=True, text=True, errors="replace")
+    if out.returncode or "ended 0" not in out.stdout or "row 0 MOUSE OK" not in out.stdout:
+        fails.append(("mouseW", "mouseW: " + " / ".join(out.stdout.splitlines() + out.stderr.splitlines()[-3:])))
+    else:
+        print("  ok  mouseW: the WheelAPI (11h, the handler's BH, 03h once, 05h FFFFh), double speed above 13h's "
+              "threshold only, mickeys never doubled")
+    # CGA's lines 6-7 are the BIOS's 13-14 in a 16-line cell; the cursor is the mouse's, at (6,25).
+    out = subprocess.run([exe, "run", path, "H", "--shape", "--ms", "1000"], capture_output=True, text=True,
+                         errors="replace")
+    want = ["ended 0", "cursor 6 25", "shape 13 14"]
+    got = [ln for ln in out.stdout.splitlines() if not ln.startswith(("ms ", "row "))]
+    if out.returncode or got != want:
+        fails.append(("mouseH", "mouseH: " + " / ".join(got) + ", not " + " / ".join(want)))
+    else:
+        print("  ok  mouseH: 0Ah's hardware cursor is the VGA's, at the mouse, in the BIOS's lines")
     out = subprocess.run([exe, "run", path, "--mouse", MOUSE_SCRIPT, "--cell", "6,25;6,24", "--ms", "3000"],
                          capture_output=True, text=True, errors="replace")
     lines = out.stdout.splitlines()
@@ -531,6 +601,14 @@ SOUND = {
     "P": (22050 / 50, (693, 704), (15500, 17200)),          # 4400 + 5 x 2200 bytes at 22050 Hz
     "W": (22050 / 25, (197, 203), (7600, 8400)),            # 8820 words of stereo, +-8000
     "F": (49716 * 0x244 / (1 << 16), (480, 560), (1000, 20000)),   # F-number 244h, block 4
+    # ADPCM at 4000 Hz, each a triangle whose peak is exact only when every step is as Creative's:
+    "A": (4000 / 16, (495, 505), (4090, 4100)),             # 4 bits: +-4 eight times each way
+    "B": (4000 / 24, (493, 503), (3066, 3076)),             # 2.6 bits: +-2 twelve times each way
+    "C": (4000 / 4, (495, 505), (12280, 12290)),            # 2 bits: the top step's +-48
+    # MIDI through toy-gm.sf2's flute: 9 ticks, then the note off by running status, its release after
+    "M": (440.0, (480, 600), (2000, 12000)),                # MPU-401 UART, an active-sensing byte inside
+    "I": (220.0, (480, 600), (2000, 12000)),                # the DSP's 38h, then its UART mode
+    "E": (1193182 / 1331, (965, 995), (5000, 10000)),       # two BELs: the BIOS's beep, twice 31/64 s
     # pwmtest.com: the speaker's pulse width set at ~16 kHz, 16 periods narrow then 16 wide
     "pwm": (1193182 / 74 / 32, (480, 520), (5000, 10000)),
 }
@@ -561,8 +639,8 @@ def sound_checks(exe, path, tmp, pwm):
     for part in ("D",) + tuple(SOUND):
         wav = os.path.join(tmp, f"sound-{part}.wav")
         args = [pwm] if part == "pwm" else [path, part]
-        out = subprocess.run([exe, "run", *args, "--ms", "4000", "--wav", wav], capture_output=True, text=True,
-                             errors="replace").stdout
+        out = subprocess.run([exe, "run", *args, "--ms", "4000", "--wav", wav, "--sf2", SF2], capture_output=True,
+                             text=True, errors="replace").stdout
         if "ended 0" not in out or (part != "pwm" and "row 0 SOUND OK" not in out):
             fails.append((f"sound {part}", f"sbdemo {part}: did not end with SOUND OK:\n{out}"))
             continue
@@ -580,7 +658,7 @@ def sound_checks(exe, path, tmp, pwm):
             m = measure(ch)
             if not m:
                 fails.append((f"sound {part}", f"sbdemo {part}: channel {side} is silent"))
-            elif abs(m[0] - hz) > hz * 0.005 or not lo <= m[1] <= hi or not plo <= m[2] <= phi:
+            elif abs(m[0] - hz) > hz * (0.01 if part in "MI" else 0.005) or not lo <= m[1] <= hi or not plo <= m[2] <= phi:
                 fails.append((f"sound {part}", f"sbdemo {part}: channel {side} played {m[0]:.2f} Hz for {m[1]:.1f} ms "
                                        f"peaking at {m[2]}, not {hz:.2f} Hz for {lo}-{hi} ms peaking in {plo}-{phi}"))
             elif side == "L":

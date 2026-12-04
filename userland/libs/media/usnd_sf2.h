@@ -108,6 +108,18 @@ int  sf2_parse(const uint8_t *d, size_t n, struct sf2_bank **out);
 int  sf2_get(const char *path, struct sf2_bank **out);
 void sf2_put(struct sf2_bank *b);
 
+// The bank General MIDI plays with, through sf2_get: `path` when given;
+// otherwise any SoundFont installed in SF2_DIR beside the built-in one
+// (the first by name), because nobody installs a 30 MB bank to keep
+// hearing the small one -- and the built-in bank when there is none or
+// it fails to load. -ENOENT: no bank at all.
+#define SF2_DIR     "/usr/share/soundfonts"
+#define SF2_BUILTIN "toy-gm.sf2"
+int  sf2_get_default(const char *path, struct sf2_bank **out);
+// The bank sf2_get_default tries first, without loading it: `path` itself,
+// or the preferred one. 1 when that is an installed bank, not the built-in.
+int  sf2_default_path(const char *path, char *out, size_t cap);
+
 // (bank, program), or NULL. No fallback here -- that is GM policy and
 // belongs to the synth.
 const struct sf2_preset *sf2_find(const struct sf2_bank *b, int bank, int program);

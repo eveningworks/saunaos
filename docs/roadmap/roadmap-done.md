@@ -851,6 +851,9 @@ them by title.
 - [x] ~~INT 21h 60h (TRUENAME, a path made canonical) is missing, so MS-DOS 6.22's EXPAND.EXE stops before expanding anything~~ DONE 2026-12-03 -- EXPAND makes CALC.EXE byte for byte
 - [x] A DOS program has no mouse: INT 33h answers "no driver", so a game wanting one cannot be played
 - [x] DOS stage 3: sound -- the speaker, a Sound Blaster with DMA, an OPL synthesizer
+- [x] The DOS Sound Blaster lacks MIDI, ADPCM decoding and DMA identification; recording gives silence
+- [x] A DOS program's BEL (INT 10h's teletype, 07h) makes no beep: the BIOS's speaker beep is not built
+- [x] The DOS mouse lacks 0Ah's hardware text cursor (drawn the software way), 13h's double speed and the wheel (CuteMouse's WheelAPI)
 
 
 ## Hardware

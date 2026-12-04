@@ -129,3 +129,45 @@ size_t uadpcm_block(const struct uadpcm *a, const uint8_t *in, size_t n, int16_t
     if (n > a->block_align) n = a->block_align;
     return a->format == UADPCM_MS ? ms_block(a, in, n, out) : ima_block(a, in, n, out);
 }
+
+// --- Creative's ADPCM ---------------------------------------------------------------------------
+
+// A code is a sign bit and a magnitude d. At step 0 the sample moves by d; at step r it moves by
+// (2d + 1) << (r - 1) -- half a step more than d's own, so no code but the smallest stands still --
+// except 2.6 bits' top step, which moves by 5(2d + 1). The step rises after the largest magnitudes
+// (5 to 7 of 4 bits, 3 of 2.6, 1 of 2) and falls after 0. DOSBox's tables, measured from the DSP,
+// say the same, the top step's oddity included; FFmpeg's adpcm_sbpro omits the half.
+static uint8_t ct_code(struct uadpcm_ct *s, unsigned bits, unsigned code) {
+    static const uint8_t top[5] = { 0, 0, 5, 4, 3 }, rise[5] = { 0, 0, 1, 3, 5 };
+    unsigned sign = 1u << (bits - 1), d = code & (sign - 1), r = s->step;
+    int delta = !r ? (int)d : bits == 3 && r == 4 ? 5 * (int)(2 * d + 1) : (int)(2 * d + 1) << (r - 1);
+    int v = s->sample + (code & sign ? -delta : delta);
+    s->sample = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+    if (d >= rise[bits] && r < top[bits]) s->step++;
+    else if (!d && r) s->step--;
+    return s->sample;
+}
+
+void uadpcm_ct_start(struct uadpcm_ct *s, uint8_t reference) {
+    s->sample = reference;
+    s->step = 0;
+}
+
+unsigned uadpcm_ct_byte(struct uadpcm_ct *s, unsigned bits, uint8_t in, uint8_t out[4]) {
+    switch (bits) {
+    case 4:
+        out[0] = ct_code(s, 4, in >> 4);
+        out[1] = ct_code(s, 4, in & 15);
+        return 2;
+    case 3:                                          // the last code's 2 bits are its sign and d's top bit
+        out[0] = ct_code(s, 3, in >> 5);
+        out[1] = ct_code(s, 3, (in >> 2) & 7);
+        out[2] = ct_code(s, 3, (unsigned)(in & 3) << 1);
+        return 3;
+    case 2:
+        for (int i = 0; i < 4; i++) out[i] = ct_code(s, 2, (in >> (6 - 2 * i)) & 3);
+        return 4;
+    default:
+        return 0;
+    }
+}
