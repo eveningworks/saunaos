@@ -1056,7 +1056,8 @@ Chosen by the maintainer 2026-12-03, with DOS stage 2 (`docs/design/dos-design.m
 "Stage 2 as built"), each the recommended option.
 
 - **The window: text keeps 720x400; every graphics mode is one 640x480
-  picture at 4:3** (G3 of three mockups). A VGA monitor showed 320x200,
+  picture at 4:3** (G3 of three mockups; an SVGA mode larger than that,
+  since VESA, at its own size -- the entry on VESA below). A VGA monitor showed 320x200,
   640x350 and 640x480 at the same 4:3 size, so a DOS game drew its
   circles for pixels 20% taller than wide (320x200) -- in square pixels
   they come out flat. The window resizes only when a program crosses
@@ -1177,3 +1178,39 @@ at 388h alone) and the PC speaker alone.
 - **Not taken**: the SB 1.x and SB Pro 1 (dual OPL2) -- no game needs
   them over the SB 2.0 and SB Pro 2; the Game Blaster, an MT-32 and a
   Gravis Ultrasound, which are separate devices, not types of this one.
+
+## VESA's video memory is one shared object mapped twice, and an SVGA mode is shown at its own size
+
+Chosen by the maintainer 2026-12-04, with DOS's VESA modes
+(`docs/design/dos-design.md`, "VESA as built"), each the recommended
+option over the mockups V1 and V2.
+
+- **The bank window and the linear frame buffer are one memory.** QEMU's
+  std-vga maps its 64 KiB bank window over video memory as an alias, and
+  DOSBox's page handlers point the bank's pages at it; both make a
+  program's stores plain memory. Here video memory is one shared-memory
+  object, mapped whole at the top of w16's arena (the frame buffer) and
+  64 KiB of it at A0000, remapped with `mmap(MAP_FIXED)` at each bank
+  switch: two system calls a switch and a page fault per page touched
+  after it, and the interpreter and the JIT see plain memory with no
+  check at all. Rejected: copying the bank in and out at a switch -- a
+  game drawing sprites across bank edges switches thousands of times a
+  frame, 128 KB each -- and `cpu16`'s mmio window, which a planar mode
+  already uses: a callback a byte, and a JIT trap on every access. The
+  kernel's `mmap` honoured no offset over an shm object until this (it
+  mapped page 0 whatever was asked); a window into the middle of an
+  object is what POSIX's `mmap` always allowed.
+- **The frame buffer's linear address is its physical one.** DPMI 0800h
+  answers with the address it was given, as it already did for the first
+  megabyte; a program that skips the mapping and uses a flat selector
+  reaches it too.
+- **An SVGA mode is shown at its own size (V1)**, its pixels square --
+  SVGA modes are 4:3 already (1280x1024 5:4) -- shrunk to fit the screen
+  with its aspect kept; a VGA mode keeps G3's 640x480 box. QEMU's window
+  and classic DOSBox's take the guest mode's size the same way. Rejected:
+  V2, G3's box for every mode, which scales 1024x768 down and turns an
+  SVGA game's 8x16 text to mush.
+- **The protected-mode interface writes the S3's registers**, since a
+  program calls its copy from its own code segment, where w16's BOP is
+  not taken: CR6Ah and CR69h through port 3D4h, as an S3's BIOS does
+  and DOSBox's S3 decodes.

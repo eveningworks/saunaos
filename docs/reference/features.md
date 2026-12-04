@@ -583,8 +583,13 @@ like DOSBox's (`docs/design/dos-design.md`, stages 0 to 5, and the mouse): MS-DO
 FCB calls and all. **Graphics**: a
 VGA with CGA's, EGA's and VGA's modes -- 320x200 in 4 or 256 colours,
 640x350 and 640x480 in 16, the planes and latches, mode X, the palette
--- so QBasic's SCREEN modes draw; every graphics mode is shown at 4:3 in
-a 640x480 picture, as a VGA monitor showed it. **The mouse**: a
+-- so QBasic's SCREEN modes draw; every VGA mode is shown at 4:3 in
+a 640x480 picture, as a VGA monitor showed it. **SVGA**: the VESA BIOS
+Extensions 2.0 over 8 MB of video memory -- 640x400 to 1280x1024 in 256,
+32,768, 65,536 or 16.7 million colours, through the 64 KiB bank or the
+linear frame buffer (DPMI maps it), scrolling, page flipping, an 8-bit
+DAC and the protected-mode interface -- each shown at its own size, shrunk
+to fit the screen. **The mouse**: a
 MOUSE.COM-compatible driver and the PS/2 BIOS, the desktop's pointer
 being the DOS mouse over the picture and Ctrl+F10 locking it for a game
 -- EDIT's menus open with a click; the wheel reaches a program that

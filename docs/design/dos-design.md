@@ -500,10 +500,11 @@ frame; and the window's G3 (above, "Chosen").
   use all eight bits; 05h does nothing in the modes with one page.
   A DOS read (3Fh) into a planar mode's window goes through the card.
   The probes a VGA without them answers by leaving the registers alone
-  return at once: VESA's 4Fh, a Video7's 6Fh, MSHERC's EFh, EGA.SYS's
+  return at once: VESA's 4Fh (until VESA was built, below), a Video7's 6Fh, MSHERC's EFh, EGA.SYS's
   FAh, DESQview's FEh/FFh -- and INT 2Ah, the network, joins the
   vectors that just return. QBasic asks for three of them.
-- **The window** (G3): text 720x400, graphics one 640x480 picture; a
+- **The window** (G3): text 720x400, graphics one 640x480 picture (an
+  SVGA mode larger than that, since VESA, at its own size); a
   mode set between them resizes it (`uapp_resize()`), and the status
   bar names the mode: "VGA 320x200, 256 colours", "EGA 640x350, 16
   colours", "CGA 320x200, 4 colours", "Text 40x25".
@@ -960,6 +961,81 @@ words), D2 as picked, with these choices made on the way:
 Tests: `tools/hostchecks/retro_dos_hostcheck.py` (the words, in every
 preflight) and `tools/tests/gui/retro_dos_test.py` (the sections, the
 list, the icon, a setting, Run and the prompt end to end).
+
+## VESA as built (2026-12-04): the SVGA
+
+Picked 2026-12-04 over stage 6 (the real-mode JIT), the raw-switch
+extenders and a pass on the ASUS, each choice the recommended one: VBE 2.0
+with the linear frame buffer and DPMI's mapping of it, all of it in one
+session; the window V1; DOSBox's set of modes; video memory mapped, not
+copied. What the others do: QEMU's std-vga is Bochs's VBE 2.0, its frame
+buffer a PCI BAR and its 64 KiB bank window an alias over video memory;
+DOSBox emulates an S3 Trio64 with VBE 2.0, its frame buffer at
+E0000000h, its page handlers pointing the bank at video memory; NTVDM had
+no VBE, and SVGA games did not run under it.
+
+- **`vbe16.c`**: INT 10h AH=4Fh's 00h-03h and 05h-0Ah -- the controller
+  block (a "VBE2" caller gets 2.0's names), each mode's block, a mode set
+  (bit 14 the linear buffer, bit 15 the memory kept), the current mode,
+  the bank, the scan line length (in pixels or bytes, whole pixels and
+  8-byte units), the display start, the DAC's width and the palette, and
+  the protected-mode interface. 04h's state save is refused, as are the
+  1.x calls past 0Ah.
+- **The modes, DOSBox's S3 set**: 100h, 101h, 103h, 105h and 107h (640x400
+  to 1280x1024 in 256 colours), 10Dh-11Bh (15, 16 and 24
+  bits, 320x200 to 1280x1024), 32 bits at 140h-144h (DOSBox's S3 puts 32
+  bits at the 24-bit numbers; VESA 1.2 says 24, and a program reading
+  4F01h finds either), and the planar 102h -- the VGA's own 800x600
+  16-colour mode, which the BIOS also sets as INT 10h 6Ah.
+- **Video memory is one shared-memory object, 8 MB, made at the first
+  INT 10h AH=4Fh (a text program never pays for it) and mapped twice into
+  the arena**: whole at the arena's top as the linear frame buffer, and 64 KiB
+  of it at A0000 for the bank CR6Ah names, remapped by `mmap(MAP_FIXED)` at
+  a bank switch. The bank and the buffer are the same bytes, plain memory
+  to the interpreter and the JIT alike. Its linear address is its physical
+  address too, so DPMI 0800h hands it back unchanged, and a flat-real-mode
+  program reaches it as well. The kernel learned to honour `mmap`'s offset
+  over an shm object for this; it had mapped page 0 whatever the offset.
+  Rejected: copying a bank in and out at each switch (a program switching
+  thousands of times a frame copies 128 KB each time) and cpu16's mmio
+  window (a callback a byte, and a JIT trap on every access).
+- **The protected-mode interface is S3-shaped code**: a program copies
+  4F0Ah's table into its own segment and calls it there, where w16's BOP
+  is not taken (`cpu16.c` takes one in protected mode only from the
+  host's selector). So its three routines write the S3's CR6Ah (the bank)
+  and CR69h (the display start's bits 16-20, in dwords) through port
+  3D4h, and the DAC's ports for the palette, as an S3's own BIOS does;
+  real-mode 4F05h and 4F07h set the same registers, and the picture reads
+  them.
+- **The BIOS in a 256-colour VESA mode**: its pixels (0Ch/0Dh) and its
+  TTY in 8x16 cells (the BDA's columns and rows set to the mode), as a
+  VBE BIOS has them; the direct-colour modes have none. The mouse's ranges
+  are the mode's resolution, as CuteMouse takes a VESA mode, and its
+  cursor in direct colour flips to white.
+- **The window (V1)**: a mode larger than G3's 640x480 box is shown at
+  its own size, its pixels square (SVGA modes are 4:3 already, 1280x1024
+  5:4), shrunk to fit the screen with its aspect kept; a VGA mode keeps
+  G3's box. The status bar says "VESA 800x600, 256 colours", "VESA
+  1024x768, 65,536 colours", "... 16.7 million colours". **toywm keeps a
+  window its client grows inside the work area**, Mutter's
+  `constrain_fully_onscreen`: a window that was all on screen is moved up
+  and left just enough, so a DOS window grown from text to 1024x768 keeps
+  its status bar above the taskbar (not the person's own drag, nor a
+  maximized, snapped or fullscreen window).
+- **The snapshot copies only the picture's pixels**
+  (`dos16_screen_copy()`): it is sized for 1280x1024 in direct colour, 5 MB
+  a text screen no longer drags about between the threads.
+- **Retro Launcher** names the VESA modes a program used, and a program
+  that used one sums up as "VESA".
+
+Tests: `tools/w16/dos/vbetest.asm` a case a run and `tools/w16/dos/vbelfb.asm`, a
+DPMI client calling the copied protected-mode code
+(`tools/hostchecks/dos16_hostcheck.py`, with six controls), and
+`tools/tests/gui/dos16_window_test.py`'s VESA case (the shipped
+`samples/dos/vbedemo.asm`: 800x600 at its own size, 1024x768 shrunk to
+fit and moved above the taskbar). Not built: VBE 3.0's refresh rates and
+stereo, the 16-colour 104h and 106h, 4F06h and 4F07h in the planar 102h, a hardware cursor, VBE/AF; and DPMI
+1.0's 0801h unmapping changes nothing.
 
 ## Not planned
 

@@ -20,6 +20,7 @@
 // the next (the maintainer's pick: not line by line).
 #include "dos16.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #define WIN  (DOS16_GFX_SEG * 16u)      // A0000: the graphics window, a 64 KiB plane each
@@ -91,6 +92,11 @@ static const struct vmode g_modes[] = {
       { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
         0x41, 0x00, 0x0F, 0x00, 0x00 },
       { 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x05, 0x0F, 0xFF }, DAC_VGA, 40, 25, 8, 0x29, 0x30, 0xFA00 },
+    // VESA's 800x600 in 16 colours (102h), the one SVGA mode with a BIOS number of its own: 12h's
+    // planes, 100 bytes a line, 60000 a plane.
+    { 0x6A, 0xE3, { 0x01, 0x0F, 0x00, 0x06 },
+      { 0x7A, 0x63, 0x64, 0x9D, 0x67, 0x92, 0x77, 0xF0, 0x00, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x5D, 0x8F, 0x57, 0x32, 0x00, 0x5B, 0x75, 0xE3, 0xFF }, EGA_ATTR, PLANAR_GC, DAC_EGA, 100, 37, 16, 0x29, 0x30, 0xEA60 },
 };
 
 // Modes 0, 2 and 5 are 1, 3 and 4 with the colour burst off: a VGA shows them in colour all the same.
@@ -242,7 +248,10 @@ int vga16_port_in(struct dos16 *d, uint16_t port, uint8_t *out) {
     case 0x3CE: *out = v->gc_i; return 1;
     case 0x3CF: *out = v->gc_i < g_gc_n ? v->gc[v->gc_i] : 0; return 1;
     case 0x3B4: case 0x3D4: *out = v->crtc_i; return 1;
-    case 0x3B5: case 0x3D5: *out = v->crtc_i < g_crtc_n ? v->crtc[v->crtc_i] : 0; return 1;
+    case 0x3B5: case 0x3D5:
+        *out = v->crtc_i < g_crtc_n ? v->crtc[v->crtc_i] : v->crtc_i == 0x69 ? d->vbe.start_hi
+             : v->crtc_i == 0x6A ? d->vbe.bank : 0;
+        return 1;
     case 0x3BA: case 0x3DA: v->attr_data = 0; return 0;          // the flip-flop to its index; pc16.c the bits
     default: return 0;
     }
@@ -266,7 +275,7 @@ int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t val) {
     case 0x3C7: v->dac_r = val; v->dac_c = 0; v->dac_reading = 1; return 1;
     case 0x3C8: v->dac_w = val; v->dac_c = 0; v->dac_reading = 0; return 1;
     case 0x3C9:
-        v->dac_part[v->dac_c] = val & 0x3F;
+        v->dac_part[v->dac_c] = d->vbe.dac8 ? val : val & 0x3F;
         if (++v->dac_c == 3) {
             memcpy(v->dac[v->dac_w], v->dac_part, 3);
             v->dac_c = 0;
@@ -278,8 +287,11 @@ int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t val) {
         if (v->gc_i < g_gc_n) v->gc[v->gc_i] = val;
         if (v->gc_i == 6) remap(d);
         return 1;
-    case 0x3B4: case 0x3D4: v->crtc_i = val & 0x3F; return 1;
+    case 0x3B4: case 0x3D4: v->crtc_i = val; return 1;
     case 0x3B5: case 0x3D5:
+        // The S3's CR69h and CR6Ah, which VESA's protected-mode interface writes (vbe16.c).
+        if (v->crtc_i == 0x69) d->vbe.start_hi = val & 0x1F;
+        else if (v->crtc_i == 0x6A) vbe16_bank(d, val);
         if (v->crtc_i >= g_crtc_n) return 1;
         if ((v->crtc[0x11] & 0x80) && v->crtc_i <= 7) {          // registers 0-7 locked, but for line compare's bit
             if (v->crtc_i == 7) v->crtc[7] = (uint8_t)((v->crtc[7] & ~0x10) | (val & 0x10));
@@ -310,6 +322,7 @@ int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     const struct vmode *m = mode_of(mode);
     if (!m) return -1;
     struct vga16 *v = &d->vga;
+    vbe16_reset(d);                                              // bank 0 at A000, the DAC's 6 bits, no VESA mode
     v->misc = m->misc;
     v->seq[0] = 0x03;
     memcpy(v->seq + 1, m->seq, 4);
@@ -378,6 +391,10 @@ static uint32_t cga_at(unsigned x_byte, unsigned y) { return TEXT + (y & 1) * 0x
 // all eight bits.
 void vga16_pixel_put(struct dos16 *d, unsigned page, unsigned x, unsigned y, uint8_t colour) {
     struct vga16 *v = &d->vga;
+    if (vbe16_packed(d)) {
+        vbe16_pixel_put(d, x, y, colour);              // 256 colours: bit 7 is a colour, as in 13h
+        return;
+    }
     int k = kind_of(v), xor = (colour & 0x80) && k != K_256 && k != K_MODEX;
     switch (k) {
     case K_CGA2: {
@@ -426,6 +443,7 @@ void vga16_pixel_put(struct dos16 *d, unsigned page, unsigned x, unsigned y, uin
 
 uint8_t vga16_pixel_get(struct dos16 *d, unsigned page, unsigned x, unsigned y) {
     struct vga16 *v = &d->vga;
+    if (vbe16_packed(d)) return vbe16_pixel_get(d, x, y);
     switch (kind_of(v)) {
     case K_CGA2: return x < 320 && y < 200 ? (uint8_t)(d->mem[cga_at(x / 4, y)] >> (6 - 2 * (x & 3)) & 3) : 0;
     case K_CGA1: return x < 640 && y < 200 ? (uint8_t)(d->mem[cga_at(x / 8, y)] >> (7 - (x & 7)) & 1) : 0;
@@ -500,8 +518,9 @@ static uint8_t attr_dac(const struct vga16 *v, unsigned c) {
     return (uint8_t)(hi | (a & 0x3F));
 }
 
-static uint32_t dac_rgb(const struct vga16 *v, uint8_t i) {
-    const uint8_t *c = v->dac[i & v->pel_mask];
+static uint32_t dac_rgb(const struct dos16 *d, uint8_t i) {
+    const uint8_t *c = d->vga.dac[i & d->vga.pel_mask];
+    if (d->vbe.dac8) return (uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2];   // 4F08h's 8 bits a component
     uint32_t r = (uint32_t)(c[0] << 2 | c[0] >> 4), g = (uint32_t)(c[1] << 2 | c[1] >> 4), b = (uint32_t)(c[2] << 2 | c[2] >> 4);
     return r << 16 | g << 8 | b;
 }
@@ -528,7 +547,7 @@ static void scan_of(const struct dos16 *d, struct scan *sc) {
     unsigned lc = v->crtc[0x18] | (v->crtc[7] & 0x10) << 4 | (v->crtc[9] & 0x40) << 3;
     sc->w = (v->crtc[1] + 1u) * (sc->k == K_PLANAR ? 8u : 4u);
     sc->h = (vde + 1u) / rep;
-    if (sc->w > 1024) sc->w = 1024;
+    if (sc->w > 1280) sc->w = 1280;
     if (!sc->h) sc->h = 1;
     if (sc->w * sc->h > DOS16_GFX_MAX) sc->h = DOS16_GFX_MAX / sc->w;
     sc->lc_row = (lc + rep) / rep;
@@ -557,6 +576,7 @@ static inline uint8_t raw_index(const struct vga16 *v, int k, unsigned c) {
 }
 
 unsigned vga16_raw_get(const struct dos16 *d, unsigned x, unsigned y) {
+    if (vbe16_packed(d)) return vbe16_raw_get(d, x, y);
     struct scan sc;
     scan_of(d, &sc);
     return sc.k == K_TEXT || x >= sc.w || y >= sc.h ? 0 : raw_at(d, &sc, x, y);
@@ -572,7 +592,7 @@ void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
         s->gfx = 0;
         s->cols = d->mem[BDA(0x4A)] == 40 ? 40 : 80;
         s->blink = (v->attr[0x10] & 0x08) != 0;
-        for (unsigned i = 0; i < 16; i++) s->pal[i] = dac_rgb(v, attr_dac(v, i));
+        for (unsigned i = 0; i < 16; i++) s->pal[i] = dac_rgb(d, attr_dac(v, i));
         unsigned n = s->cols * DOS16_ROWS * 2u, at = (start * 2u) & 0x7FFF;
         for (unsigned i = 0; i < n; i++) s->cells[i] = d->mem[TEXT + ((at + i) & 0x7FFF)];
         // The cursor where the CRTC has it, as the screen shows it (the BIOS keeps it there too).
@@ -584,9 +604,14 @@ void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
         return;
     }
     s->gfx = 1;
-    for (unsigned i = 0; i < 256; i++) s->pal[i] = dac_rgb(v, (uint8_t)i);
+    for (unsigned i = 0; i < 256; i++) s->pal[i] = dac_rgb(d, (uint8_t)i);
+    if (vbe16_packed(d)) {
+        vbe16_snapshot(d, s);
+        return;
+    }
     uint8_t mode = d->mem[BDA(0x49)];
-    memcpy(s->card, mode >= 4 && mode <= 6 ? "CGA" : mode >= 0x0D && mode <= 0x10 ? "EGA" : "VGA", 4);
+    snprintf(s->card, sizeof s->card, "%s",
+             mode >= 4 && mode <= 6 ? "CGA" : mode >= 0x0D && mode <= 0x10 ? "EGA" : mode == 0x6A ? "VESA" : "VGA");
     struct scan sc;
     scan_of(d, &sc);
     s->colours = k == K_CGA2 ? 4 : k == K_CGA1 ? 2 : k == K_PLANAR ? ((v->attr[0x12] & 0x0F) == 1 ? 2 : 16) : 256;

@@ -651,7 +651,7 @@ static int fuzz(const char *path, int n, unsigned seed) {
                 enum dos16_state st = DOS16_RUNNING;
                 for (int ms = 0; ms < 8 && st == DOS16_RUNNING; ms++) st = dos16_run_ms(&g_d, 0);
                 if (st != DOS16_RUNNING) ran++;
-                struct dos16_screen s;
+                static struct dos16_screen s;
                 dos16_snapshot(&g_d, &s);
             }
         }

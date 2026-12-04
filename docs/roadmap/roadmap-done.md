@@ -859,6 +859,7 @@ them by title.
 - [x] A DOS program's speed is chosen only by `w16 --cycles`: no setting of a program's own till stage 5's panel
 - [x] DOS stage 5: DOS programs in Retro Launcher -- D2, the sidebar split by system, each program's own settings
 - [x] DOS has no drive C: of its own: a DOS C: setting with stage 5's panel, and DOSBox's MOUNT at the prompt
+- [x] DOS VESA: VBE 2.0's SVGA modes to 1280x1024 in up to 32 bits, the bank and the linear frame buffer (DPMI 0800h), the protected-mode interface, the window at the mode's own size
 
 
 ## Hardware

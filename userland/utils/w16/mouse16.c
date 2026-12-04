@@ -63,8 +63,14 @@ static void vscreen_of(const struct dos16 *d, struct vscreen *v) {
         v->yshift = 3;
         return;
     }
-    v->xshift = mode == 4 || mode == 5 || mode == 0x0D || mode == 0x13;
     v->yshift = 0;
+    if (d->vbe.mode || mode == 0x6A) {                   // an SVGA mode: its own pixels, as CuteMouse takes a VESA one
+        v->xshift = 0;
+        v->w = d->vbe.mode ? d->vbe.w : 800;
+        v->h = d->vbe.mode ? d->vbe.h : 600;
+        return;
+    }
+    v->xshift = mode == 4 || mode == 5 || mode == 0x0D || mode == 0x13;
     v->h = mode == 0x0F || mode == 0x10 ? 350 : mode == 0x11 || mode == 0x12 ? 480 : 200;
 }
 
@@ -668,6 +674,11 @@ void mouse16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
             if (x < 0 || x >= s->w) continue;
             unsigned keep = m->gmask[r] >> (15 - b) & 1, flip = m->gmask[16 + r] >> (15 - b) & 1;
             if (keep && !flip) continue;
+            if (s->gfx == 2) {                        // direct colour: white flips, as a driver drawing there would
+                uint32_t *p = &s->rgb[y * s->w + x];
+                *p = (keep ? *p : 0) ^ (flip ? 0xFFFFFFu : 0);
+                continue;
+            }
             unsigned col = vga16_raw_get(d, (unsigned)x, (unsigned)y);
             col = (keep ? col : 0) ^ (flip ? all : 0);
             s->idx[y * s->w + x] = vga16_raw_index(d, col);

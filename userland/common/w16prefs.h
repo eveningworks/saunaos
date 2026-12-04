@@ -15,7 +15,7 @@
 #define W16_LAST_TRACE   "trace "
 // A DOS program's record adds its exit code and WHAT IT USED, one line each, in the order first seen --
 //   exit 0                        the code it ended with (INT 21h 4Ch's AL)
-//   used mode 13                  a BIOS video mode it set, in hex (each one once)
+//   used mode 13                  a BIOS video mode it set, or a VESA one (101...), in hex (each once)
 //   used speaker|sb|fm|midi|mouse the PC speaker, the Sound Blaster's DSP, the OPL, MIDI out, the mouse
 //   used dpmi|xms|ems 7424        the most of each memory it held at once, in KB
 // -- which Retro Launcher's DOS panel shows as "What it used at its last run".

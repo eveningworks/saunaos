@@ -1002,7 +1002,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c` and `dosmach16.c` (with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c` and `vbe16.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
   `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
@@ -1020,7 +1020,11 @@ the rest in the sweep. Each stays a standalone script with its own
   blinking, the cursor); the VGA a mode a run (`tools/w16/dos/gfxtest.asm`:
   13h, 12h's latches and write modes, mode X, CGA mode 4, 40 columns), each
   picture probed pixel by pixel (`run --probe "x,y;..."`, and `--ppm FILE`
-  to look at one); and 3000 mutated copies of each sample through
+  to look at one); VESA a case a run (`tools/w16/dos/vbetest.asm`: the
+  controller and mode blocks, banks 0-4, the scan line and display start,
+  WinFuncPtr, 16/24/32 bits, the 8-bit DAC, 102h, the linear bit) and from
+  protected mode (`vbelfb.asm`: the frame buffer through DPMI 0800h, the
+  copied protected-mode interface's display start, bank and palette); and 3000 mutated copies of each sample through
   the parser, loader and 8 emulated ms with no drive to touch. Under our
   COMMAND.COM (`run --shell`, a `.BAT`, or a folder: a prompt there):
   `exectest` (EXEC, 4Dh answered once, the child's memory freed, standard

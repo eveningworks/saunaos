@@ -21,7 +21,7 @@ void dos16_set_machine(struct dos16 *d, const struct dos16_machine *m) {
     ems16_install(d, m->ems);
 }
 
-void dos16_used(struct dos16 *d, enum dos16_use kind, uint8_t mode) {
+void dos16_used(struct dos16 *d, enum dos16_use kind, uint16_t mode) {
     for (unsigned i = 0; i < d->nused; i++)
         if (d->used[i].kind == kind && (kind != DOS16_USE_MODE || d->used[i].mode == mode)) return;
     if (d->nused < DOS16_USES) d->used[d->nused++] = (typeof(d->used[0])){ (uint8_t)kind, mode };

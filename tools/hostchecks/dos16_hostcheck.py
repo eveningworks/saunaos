@@ -83,6 +83,13 @@ What it asserts:
     back, 50h, 57h into a mapped page and out, a name found, 58h, a reallocation, XMS 08h within a
     4 MB cap (`--mem 4`) and less what EMS holds, and EMS off (`--no-ems`) -- with the last-run
     record's lines (`--last`); MOUNT at the prompt, a folder made D: and taken away; a mode set noted
+  - VESA (vbe16.c): tools/w16/dos/vbetest.asm a case a run -- 4F00h's and 4F01h's
+    blocks; 101h's pixels in banks 0, 1 and 4, 4F09h's palette and the BIOS's pixel; 4F06h's
+    1024-byte lines with 4F07h's start on line 480; the bank by WinFuncPtr's far call; 16, 24 and
+    32 bits a pixel; 4F08h's 8-bit DAC; the planar 102h; the linear bit kept -- and
+    tools/w16/dos/vbelfb.asm, a DPMI client: the frame buffer mapped by 0800h, and 4F0Ah's
+    protected-mode code copied and called for the display start, the bank (a pixel through A000
+    read back through the frame buffer) and the palette, each read at the pixel it puts on screen
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -127,7 +134,8 @@ REF_IMG = os.path.join(os.path.dirname(W311), "win311-vm", "win311.img")
 W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
-           "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c"]
+           "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
+           "vbe16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
@@ -135,10 +143,32 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
-           "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm"]
+           "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
+           "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
+# vbe16.c's video memory, a shared-memory object mapped twice: rt/sys.h's calls over POSIX shm.
+SHIM_VRAM = r"""
+#include <stdio.h>
+#include <sys/mman.h>
+#define SHM_CREATE 0x1
+#define SHM_EXCL   0x2
+static inline int sys_getpid(void) { return getpid(); }
+static inline int sys_shm_open(const char *name, uint64_t len, int flags) {
+    char n[64];
+    snprintf(n, sizeof n, "/%s", name);
+    int fd = shm_open(n, O_RDWR | O_CREAT | ((flags & SHM_EXCL) ? O_EXCL : 0), 0600);
+    if (fd >= 0 && ftruncate(fd, (off_t)len) != 0) { close(fd); return -1; }
+    return fd;
+}
+static inline int sys_shm_unlink(const char *name) {
+    char n[64];
+    snprintf(n, sizeof n, "/%s", name);
+    return shm_unlink(n);
+}
+"""
+
 # usnd.c's one function the SoundFont reader calls, without the rest of usnd.c.
 USND_FAIL_C = r"""
 #include <stdio.h>
@@ -306,6 +336,16 @@ CONTROLS = [
     ("the SB Pro's master is not the SB16's", "sb16.c",
      "    if (pair) return (uint8_t)((b->mix[pair] & 0xF0) | b->mix[pair + 1] >> 4);", "    (void)pair;",
      "sound D"),
+    ("a bank switch maps nothing", "vbe16.c", "map_at(d->mem + WIN, BANK, bank * BANK) < 0", "0", "vbeB"),
+    ("the display start drops CR69h", "vbe16.c", "return (uint32_t)d->vbe.start_hi << 16 |", "return (uint32_t)0 << 16 |",
+     "vbeS"),
+    ("16-bit pixels read as their bytes", "vbe16.c", "    case 16: {\n        uint32_t r = px >> 11",
+     "    case 99: {\n        uint32_t r = px >> 11", "vbeH"),
+    ("the 8-bit DAC still shows 6 bits", "vgacard16.c", "    if (d->vbe.dac8) return", "    if (0) return", "vbe8"),
+    ("0800h refuses the frame buffer", "dosdpmi16.c", "int vram = lfb && phys >= lfb", "int vram = 0 && phys >= lfb",
+     "lfbD"),
+    ("CR6Ah switches no bank", "vgacard16.c", "else if (v->crtc_i == 0x6A) vbe16_bank(d, val);",
+     "else if (v->crtc_i == 0x6A) (void)val;", "lfbD"),
 ]
 
 # The mouse's timeline (tools/w16/dos/mousetest.asm says what each is for).
@@ -443,7 +483,7 @@ def build(tmp, control=None):
         edits = [(control[2], control[3])] if control and control[1] == f else []
         srcs.append(hostcheck.stage(tmp, f"userland/libs/media/{f}", edits=edits, apply=bool(edits),
                                     tool="dos16_hostcheck"))
-    hostcheck.write(tmp, "rt/sys.h", midi_hostcheck.SHIM_SYS_H)
+    hostcheck.write(tmp, "rt/sys.h", midi_hostcheck.SHIM_SYS_H.replace("#endif", SHIM_VRAM + "#endif"))
     srcs.append(hostcheck.write(tmp, "usnd_fail.c", USND_FAIL_C))
     # DOS's names and folders are cut to DOS's sizes on purpose (dosfs16.c), which -O1 warns of.
     flags = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", "-fsanitize=address,undefined",
@@ -589,6 +629,51 @@ def gfx_checks(exe, path):
         fails.append(("gfxT", "gfxT: 40-column text ran as " + " / ".join(out) + ", not " + " / ".join(want)))
     else:
         print("  ok  gfxT: 40 columns, the BDA and 0Fh say so, the rows read as printed")
+    return fails
+
+
+# vbetest.asm, a case a run: (its tail, what `run` says of the picture -- None for one that ends in text --
+# and {(x, y): RRGGBB}). Each pixel is where the case's bank, line length or display start puts it, in the
+# colours its palette or its pixel's bits say; the VGA's default DAC for the rest (13h's, under a packed mode).
+VBE = {
+    "vbeI": ("I", None, {}),
+    "vbeB": ("B", "gfx VESA 640x480 256", {(0, 0): "ff0000", (256, 102): "00ff00", (639, 479): "0000ff",
+                                           (10, 10): "ff0000", (1, 0): "000000", (255, 102): "000000"}),
+    "vbeS": ("S", "gfx VESA 640x480 256", {(0, 0): "0000aa", (1, 0): "000000", (0, 1): "000000"}),
+    "vbeF": ("F", "gfx VESA 640x480 256", {(512, 204): "0000aa", (0, 0): "000000"}),
+    "vbeH": ("H", "gfx VESA 640x480 65536", {(0, 0): "ff0000", (1, 0): "00ff00", (2, 0): "0000ff", (3, 0): "000000"}),
+    "vbeR": ("R", "gfx VESA 640x480 16777216", {(0, 0): "112233", (1, 0): "000000"}),
+    "vbeW": ("W", "gfx VESA 640x480 16777216", {(1, 0): "abcdef", (0, 0): "000000"}),
+    "vbe8": ("8", "gfx VESA 640x480 256", {(0, 0): "804020"}),
+    "vbeP": ("P", "gfx VESA 800x600 16", {(799, 599): "ffff55", (0, 0): "aa0000", (1, 0): "000000"}),
+    "vbeL": ("L", "gfx VESA 640x480 256", {}),
+}
+# vbelfb.asm, a DPMI client: the frame buffer through 0800h's mapping and the copied protected-mode interface.
+VBE_LFB = {
+    "lfbD": ("D", "gfx VESA 640x480 16777216", {(10, 0): "654321", (384, 24): "abcdef", (11, 0): "000000"}),
+    "lfbP": ("P", "gfx VESA 640x480 256", {(0, 0): "ff0000"}),
+}
+
+
+def vbe_checks(exe, path, lfb_path):
+    fails = []
+    for key, (tail, mode, want) in [*VBE.items(), *VBE_LFB.items()]:
+        if key in VBE_LFB:
+            path = lfb_path
+        probe = ";".join(f"{x},{y}" for x, y in want)
+        out = subprocess.run([exe, "run", path, tail] + (["--probe", probe] if probe else []), capture_output=True,
+                             text=True, errors="replace")
+        lines = out.stdout.splitlines()
+        got = {(int(m.group(1)), int(m.group(2))): m.group(3)
+               for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
+        bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in want.items() if got.get((x, y)) != c]
+        if out.returncode or "ended 0" not in lines or (mode and mode not in lines) or bad:
+            fails.append((key, f"{key}: case {tail} ran as " + " / ".join(ln for ln in lines if not ln.startswith("pixel"))
+                          + (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")
+                          + "".join(out.stderr.splitlines()[-3:])))
+        else:
+            print(f"  ok  {key}: {mode[4:] if mode else 'the blocks'}, its checks passed"
+                  + (f" and {len(want)} pixels are as drawn" if want else ""))
     return fails
 
 
@@ -1086,6 +1171,8 @@ def check(exe, files, tmp, msdos=True):
     if not pf:
         print("  ok  pixels: a glyph dot for dot, the ninth dot, blinking text, the cursor")
     for key, msg in gfx_checks(exe, files["gfxtest"]):
+        fail(key, msg)
+    for key, msg in vbe_checks(exe, files["vbetest"], files["vbelfb"]):
         fail(key, msg)
     for key, msg in sound_checks(exe, files["sbdemo"], tmp, files["pwmtest"]):
         fail(key, msg)

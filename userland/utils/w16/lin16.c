@@ -189,6 +189,20 @@ void *lin16_realloc(void *p, uint32_t size) {
     return n;
 }
 
+void *lin16_take_top(uint32_t size) {
+    if (!g_lin.base || !g_lin.n || size == 0 || (size & 0xFFF)) return 0;
+    struct lin16_ext *e = &g_lin.ext[g_lin.n - 1];
+    if (e->used || e->size < size || grow_list() < 0) return 0;
+    e = &g_lin.ext[g_lin.n - 1];
+    uint32_t at = e->off + e->size - size;
+    if (e->size == size) e->used = 1;
+    else {
+        e->size -= size;
+        insert_at(g_lin.n, (struct lin16_ext){ at, size, 1 });
+    }
+    return g_lin.base + at;
+}
+
 uint32_t lin16_free_bytes(void) {
     uint64_t t = 0;
     for (unsigned i = 0; i < g_lin.n; i++)

@@ -2736,7 +2736,7 @@ runs first**: a `doom1.wad` with one
   thread, as both are over `image_uimg.c`'s in-place threshold. Shown
   red by never asking for the redraw when the decode finishes.
 - **`dos16_window_test.py`** -- a DOS program's window in w16
-  (`docs/design/dos-design.md`, stages 0, 1, 1b and 2, the mouse): `hello.com` and
+  (`docs/design/dos-design.md`, stages 0, 1, 1b and 2, the mouse, VESA): `hello.com` and
   `helloexe.exe one two` at scale 1, the window's 720x400 screen equal
   DOT FOR DOT to the rows rendered here from `vgafont16.c` (pointer
   parked off it); the end shows Run again and Close; Run again runs it
@@ -2758,6 +2758,10 @@ runs first**: a `doom1.wad` with one
   w16's DPMI host: mode X filled by translated MOV stores, each band's
   middle its default DAC colour at 4:3 (a JIT writing past the VGA's
   window leaves it black), then a key and "DPMI demo done." dot for dot.
+  Then `vbedemo.com`, VESA: 103h's 800x600 shown at its own size with its
+  grid's swatches 1:1, then 117h's 1024x768 in 65,536 colours shrunk to
+  fit the 720-line screen at 4:3 and moved above the taskbar by toywm,
+  each ramp's brightest step its pure colour, then "VESA demo done." 
   Then the mouse, with `mousedemo.com`:
   the real pointer parked over cell (40,12) makes its top row say so dot
   for dot, the compositor's pointer shape is none and the pixels where

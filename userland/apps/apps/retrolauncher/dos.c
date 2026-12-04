@@ -23,17 +23,34 @@ const char *retro_dos_icon(const char *path) {
     return ends_with(path, "bas") ? "dosbasic" : ends_with(path, "bat") ? "dosbatch" : "dosprompt";
 }
 
-// A BIOS video mode: what it is, and the card it needs -- VGA's own modes, EGA's, CGA's, else text.
-// Mode X is 13h unchained, so a game that used it reads as 13h's 256 colours.
-enum { CARD_TEXT, CARD_CGA, CARD_EGA, CARD_VGA };
+// A video mode: what it is, and the card it needs -- VESA's SVGA modes, VGA's own, EGA's, CGA's, else
+// text. Mode X is 13h unchained, so a game that used it reads as 13h's 256 colours; 6Ah is VESA's 102h.
+enum { CARD_TEXT, CARD_CGA, CARD_EGA, CARD_VGA, CARD_VESA };
 static const struct { unsigned mode; int card; const char *what; } MODES[] = {
     { 0x04, CARD_CGA, "CGA 320x200, 4 colours" }, { 0x05, CARD_CGA, "CGA 320x200, 4 greys" },
     { 0x06, CARD_CGA, "CGA 640x200, 2 colours" }, { 0x0D, CARD_EGA, "EGA 320x200, 16 colours" },
     { 0x0E, CARD_EGA, "EGA 640x200, 16 colours" }, { 0x0F, CARD_EGA, "EGA 640x350, monochrome" },
     { 0x10, CARD_EGA, "EGA 640x350, 16 colours" }, { 0x11, CARD_VGA, "VGA 640x480, 2 colours" },
     { 0x12, CARD_VGA, "VGA 640x480, 16 colours" }, { 0x13, CARD_VGA, "VGA 320x200, 256 colours" },
+    { 0x6A, CARD_VESA, "VESA 800x600, 16 colours" }, { 0x102, CARD_VESA, "VESA 800x600, 16 colours" },
+    { 0x100, CARD_VESA, "VESA 640x400, 256 colours" }, { 0x101, CARD_VESA, "VESA 640x480, 256 colours" },
+    { 0x103, CARD_VESA, "VESA 800x600, 256 colours" }, { 0x105, CARD_VESA, "VESA 1024x768, 256 colours" },
+    { 0x107, CARD_VESA, "VESA 1280x1024, 256 colours" },
+    { 0x10D, CARD_VESA, "VESA 320x200, 32,768 colours" }, { 0x10E, CARD_VESA, "VESA 320x200, 65,536 colours" },
+    { 0x10F, CARD_VESA, "VESA 320x200, 16.7 million colours" },
+    { 0x110, CARD_VESA, "VESA 640x480, 32,768 colours" }, { 0x111, CARD_VESA, "VESA 640x480, 65,536 colours" },
+    { 0x112, CARD_VESA, "VESA 640x480, 16.7 million colours" },
+    { 0x113, CARD_VESA, "VESA 800x600, 32,768 colours" }, { 0x114, CARD_VESA, "VESA 800x600, 65,536 colours" },
+    { 0x115, CARD_VESA, "VESA 800x600, 16.7 million colours" },
+    { 0x116, CARD_VESA, "VESA 1024x768, 32,768 colours" }, { 0x117, CARD_VESA, "VESA 1024x768, 65,536 colours" },
+    { 0x118, CARD_VESA, "VESA 1024x768, 16.7 million colours" },
+    { 0x119, CARD_VESA, "VESA 1280x1024, 32,768 colours" }, { 0x11A, CARD_VESA, "VESA 1280x1024, 65,536 colours" },
+    { 0x11B, CARD_VESA, "VESA 1280x1024, 16.7 million colours" },
+    { 0x140, CARD_VESA, "VESA 320x200, 16.7 million colours" }, { 0x141, CARD_VESA, "VESA 640x480, 16.7 million colours" },
+    { 0x142, CARD_VESA, "VESA 800x600, 16.7 million colours" }, { 0x143, CARD_VESA, "VESA 1024x768, 16.7 million colours" },
+    { 0x144, CARD_VESA, "VESA 1280x1024, 16.7 million colours" },
 };
-static const char *const CARD_NAMES[] = { "Text", "CGA", "EGA", "VGA" };
+static const char *const CARD_NAMES[] = { "Text", "CGA", "EGA", "VGA", "VESA" };
 
 static int mode_at(const char *hex) {
     unsigned m = (unsigned)strtoul(hex, 0, 16);
@@ -70,7 +87,7 @@ void retro_dos_used(char *const *lines, int n, char *video, size_t vcap, char *m
     for (int i = 0; i < n; i++) {
         if (strncmp(lines[i], "mode ", 5)) continue;
         int k = mode_at(lines[i] + 5);
-        if (k >= 0) add(video, vcap, ", then ", MODES[k].what);
+        if (k >= 0 && !strstr(video, MODES[k].what)) add(video, vcap, ", then ", MODES[k].what);   // 6Ah is 102h
     }
     if (!video[0]) add(video, vcap, "", "Text");
     if (used(lines, n, "mouse")) add(video, vcap, " \xb7 ", "the mouse");

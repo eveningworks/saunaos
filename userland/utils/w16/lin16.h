@@ -25,6 +25,9 @@ void lin16_free(void *p);
 extern void (*lin16_on_release)(void *p, uint32_t size);
 // A block's size as allocated (rounded up), 0 for a pointer the arena did not hand out.
 uint32_t lin16_size_of(const void *p);
+// The arena's last `size` bytes (whole pages), taken for good -- never zeroed, freed or handed out:
+// a caller maps something of its own over them (vbe16.c's frame buffer). NULL when they are in use.
+void *lin16_take_top(uint32_t size);
 uint32_t lin16_free_bytes(void);
 uint32_t lin16_largest_free(void);
 

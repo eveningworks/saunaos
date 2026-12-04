@@ -842,10 +842,12 @@ int dosdpmi16_int31(struct dos16 *d) {
         dos16_ext_held(d, DOS16_EXT_DPMI, (int64_t)now - was);
         return 0;
     }
-    case 0x0800: {                                       // a physical address: the first megabyte and the HMA are themselves
-        uint32_t phys = pair(bx, cx), size = pair(c->r[R_SI].w, c->r[R_DI].w);
-        if (!size || phys >= DOS16_MEM_SIZE || size > DOS16_MEM_SIZE - phys) return fail(c, DPMI_INVALID_VALUE);
-        return ok(c);                                    // BX:CX is the linear address already
+    case 0x0800: {                                       // a physical address: the first megabyte, the HMA and
+        uint32_t phys = pair(bx, cx), size = pair(c->r[R_SI].w, c->r[R_DI].w), lfb = vbe16_lfb();   // the frame buffer
+        int low = phys < DOS16_MEM_SIZE && size <= DOS16_MEM_SIZE - phys;
+        int vram = lfb && phys >= lfb && phys - lfb < DOS16_VRAM && size <= DOS16_VRAM - (phys - lfb);
+        if (!size || (!low && !vram)) return fail(c, DPMI_INVALID_VALUE);
+        return ok(c);                                    // are themselves: BX:CX is the linear address already
     }
     case 0x0801: return ok(c);
     case 0x0900: case 0x0901: case 0x0902: {             // the virtual interrupt flag

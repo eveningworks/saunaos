@@ -24,6 +24,7 @@
 #define DOS16_TEXT_SEG   0xB800u     // colour text mode's page 0, and the CGA graphics modes' memory
 #define DOS16_BIOS_SEG   0xF000u     // the stubs every default vector points at
 #define DOS16_MEM_SIZE   0x110000u   // the first megabyte and the HMA: what real mode can address with A20 on
+#define DOS16_VRAM       (8u << 20)  // the SVGA's video memory (vbe16.c): A000's window and the linear frame buffer
 
 // The text screen: 80x25 cells of character and attribute.
 #define DOS16_COLS 80
@@ -75,7 +76,7 @@ struct dos16_machine {
 enum dos16_use { DOS16_USE_MODE, DOS16_USE_SPEAKER, DOS16_USE_SB, DOS16_USE_FM, DOS16_USE_MIDI, DOS16_USE_MOUSE,
                  DOS16_USE_DPMI, DOS16_USE_XMS, DOS16_USE_EMS };
 enum { DOS16_EXT_DPMI, DOS16_EXT_XMS, DOS16_EXT_EMS, DOS16_EXT_KINDS };   // the memory kinds, in that order
-#define DOS16_USES (0x80 + DOS16_USE_EMS)   // every mode (AL's 7 bits) and every other kind once: never full
+#define DOS16_USES (0x80 + 0x50 + DOS16_USE_EMS)   // every BIOS mode (AL's 7 bits), VESA's, every other kind once
 
 // The mouse's IRQ 12 handler, guest code in the BIOS segment (bios16_init()), and the far pointers it
 // calls through: INT 33h's handler, then the PS/2 BIOS's (mouse16_bop() fills them in).
@@ -148,6 +149,22 @@ struct vga16 {
     uint8_t latch[4];
     uint8_t planar;                          // A000's window is the mmio window
     uint8_t planes[4][65536];
+};
+
+// The SVGA past the VGA (vbe16.c): a VESA mode, and the S3 Trio's extended CRTC registers that VBE's
+// protected-mode interface writes -- CR6Ah the 64 KiB bank A000's window shows, CR69h the display
+// start's bits 16-20 (the VGA's 0Ch and 0Dh the rest, in dwords). A packed mode's pixels are video
+// memory itself, plain memory at A000 and at the linear frame buffer; the planar 6Ah (VESA's 102h)
+// is the VGA's.
+struct vbe16 {
+    uint16_t mode;              // the VESA mode set (100h...), 0 while a BIOS mode is
+    uint16_t w, h;
+    uint8_t bpp;                // 4 (6Ah), 8, 15, 16, 24 or 32
+    uint8_t lfb;                // 4F02h asked for the linear frame buffer (BX bit 14)
+    uint8_t dac8;               // 4F08h: the DAC takes 8 bits a component, not 6
+    uint8_t bank;               // CR6Ah
+    uint8_t start_hi;           // CR69h
+    uint32_t pitch;             // bytes a scan line (4F06h)
 };
 
 // The two 8237 DMA controllers (dma16.c): channels 0-3 move bytes, 4-7 words (4 is the cascade).
@@ -365,6 +382,7 @@ struct dos16 {
     uint64_t beep_end_ns;       // the BIOS's beep (pc16_beep) turns the speaker off then; 0 none
     uint8_t cmos_index;
     struct vga16 vga;
+    struct vbe16 vbe;
     struct dos16_mouse mouse;
     struct pc16_dma dma;
     struct sb16 sb;
@@ -406,7 +424,7 @@ struct dos16 {
     uint32_t ext_cap;
     uint32_t ext_held[DOS16_EXT_KINDS], ext_peak[DOS16_EXT_KINDS];
     // What the program used (dos16_used()), in the order first seen: a kind, and a mode's number.
-    struct { uint8_t kind, mode; } used[DOS16_USES];
+    struct { uint8_t kind; uint16_t mode; } used[DOS16_USES];
     unsigned nused;
 };
 
@@ -417,13 +435,14 @@ enum { DOS16_END_NORMAL = 0, DOS16_END_CTRL_C = 1, DOS16_END_CRITICAL = 2, DOS16
 // window draws, copied out so the CPU thread never shares a buffer with it.
 // Graphics are copied as the card would scan them out -- a colour index a
 // pixel and the palette -- so the window needs nothing of the card's.
-#define DOS16_GFX_MAX (640 * 480)
+#define DOS16_GFX_MAX (1280 * 1024)
 struct dos16_screen {
-    uint8_t gfx;                // 0 text (cells), 1 graphics (idx)
+    uint8_t gfx;                // 0 text (cells), 1 graphics (idx), 2 graphics in direct colour (rgb)
     uint8_t cols;               // text: 40 or 80 columns
     uint8_t blink;              // text: attribute bit 7 blinks; 0, a bright background
-    uint16_t w, h, colours;     // graphics: the picture, and how many colours its mode has
-    char card[4];               // graphics: "CGA", "EGA" or "VGA", as the status bar names the mode
+    uint16_t w, h;              // graphics: the picture
+    uint32_t colours;           // and how many colours its mode has
+    char card[5];               // graphics: "CGA", "EGA", "VGA" or "VESA", as the status bar names the mode
     uint8_t cells[DOS16_COLS * DOS16_ROWS * 2];
     uint8_t row, col;           // the cursor (BDA 40:50)
     uint8_t cur_start, cur_end; // its scan lines (BDA 40:60), in a 16-line cell
@@ -432,8 +451,17 @@ struct dos16_screen {
     uint16_t mouse_warps;       // the program moved the mouse (04h) this many times: the window follows
     uint16_t mouse_at[2], mouse_span[2];   // where the mouse is within its ranges (x, y), and their sizes
     uint32_t pal[256];          // 0xRRGGBB: text's 16 attributes, or graphics' indices
-    uint8_t idx[DOS16_GFX_MAX];
+    // ONLY THE PICTURE'S w * h PIXELS ARE COPIED OR COMPARED (dos16_screen_copy()): the arrays are
+    // sized for 1280x1024 in direct colour, 5 MiB a text screen would otherwise drag about.
+    union {
+        uint8_t idx[DOS16_GFX_MAX];   // gfx 1: a palette index a pixel
+        uint32_t rgb[DOS16_GFX_MAX];  // gfx 2: 0xRRGGBB a pixel
+    };
 };
+// The snapshot's bytes that mean anything: its fields, and the pixels its picture has.
+size_t dos16_screen_bytes(const struct dos16_screen *s);
+void dos16_screen_copy(struct dos16_screen *dst, const struct dos16_screen *src);
+int dos16_screen_same(const struct dos16_screen *a, const struct dos16_screen *b);
 
 // Reserve the arena (once) and build a powered-on machine: the IVT with a stub
 // per vector, the BDA, mode 3's empty screen, and one free memory block -- an SB16,
@@ -442,7 +470,7 @@ int dos16_init(struct dos16 *d);
 // The machine a program's settings choose, before it is loaded (dos16_load(), dos16_boot_shell()).
 void dos16_set_machine(struct dos16 *d, const struct dos16_machine *m);
 // A thing the program used, noted once (a mode once per mode): what dos16_last_lines() lists.
-void dos16_used(struct dos16 *d, enum dos16_use kind, uint8_t mode);
+void dos16_used(struct dos16 *d, enum dos16_use kind, uint16_t mode);
 // The arena's bytes extended memory may still take -- the cap less what XMS, DPMI and EMS hold, and no
 // more than the arena has free -- and the largest one block may take. A kind's holding changed by
 // `delta` bytes (its peak kept, and noted as used).
@@ -679,8 +707,9 @@ void mouse16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 // palette's 16 colours, blinking text as it is on `frame` (a count at the
 // VGA's 70 Hz: every 32 frames), and the cursor lit or not -- the window
 // blinks it at the desktop caret's pace, not the VGA's 16 frames. Graphics
-// as s->w x s->h, each index through the palette; the window shows that at
-// 4:3 (DOS16_GFX_W x DOS16_GFX_H), as a VGA monitor did.
+// as s->w x s->h, each index through the palette (or, in direct colour, as
+// it is); the window shows a VGA mode at 4:3 (DOS16_GFX_W x DOS16_GFX_H), as
+// a VGA monitor did, and one larger than that -- an SVGA mode -- at its own size.
 #define DOS16_PIX_W (DOS16_COLS * 9)
 #define DOS16_PIX_H (DOS16_ROWS * 16)
 #define DOS16_GFX_W 640
@@ -713,5 +742,21 @@ unsigned vga16_char_h(const struct dos16 *d);
 // A graphics mode's window on `page` scrolled (INT 10h 06h/07h), cells as text has them, the gap in `colour`.
 void vga16_scroll(struct dos16 *d, unsigned page, unsigned top, unsigned left, unsigned bottom, unsigned right,
                   unsigned n, int dir, uint8_t colour);
+
+// vbe16.c: the SVGA. Its video memory -- one shared-memory object, mapped once at the top of the arena
+// as the linear frame buffer and again at A0000 for the bank CR6Ah names -- made at the first INT 10h
+// AH=4Fh (none: AL stays, as a VGA without VESA leaves it); a machine's VESA state reset; the BIOS's half at F000:E000;
+// INT 10h AH=4Fh; a BIOS mode set's reset; the banks; a VESA mode's picture and pixels.
+int vbe16_init(struct dos16 *d);
+void vbe16_bios(struct dos16 *d);
+int vbe16_int10(struct dos16 *d);
+void vbe16_reset(struct dos16 *d);
+void vbe16_bank(struct dos16 *d, uint8_t bank);
+uint32_t vbe16_lfb(void);                        // the frame buffer's linear (and physical) address; 0 none
+int vbe16_packed(const struct dos16 *d);         // a VESA mode whose pixels are bytes in video memory
+void vbe16_snapshot(const struct dos16 *d, struct dos16_screen *s);
+uint32_t vbe16_raw_get(const struct dos16 *d, unsigned x, unsigned y);
+void vbe16_pixel_put(struct dos16 *d, unsigned x, unsigned y, uint8_t colour);
+uint8_t vbe16_pixel_get(const struct dos16 *d, unsigned x, unsigned y);
 
 #endif

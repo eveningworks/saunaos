@@ -10,6 +10,8 @@
 // program has turned blinking off (INT 10h 1003h, the mode control's bit 3).
 #include "dos16.h"
 
+#include <string.h>
+
 void vga16_render_text(const struct dos16_screen *s, unsigned frame, int cursor_on, uint32_t *px) {
     int text_on = !(frame & 16), cols = s->cols == 40 ? 40 : DOS16_COLS, dw = cols == 40 ? 2 : 1;
     // The cursor: scan lines start..end of its cell; bit 5 of the start, or a start past the end, hides it.
@@ -38,5 +40,6 @@ void vga16_render_text(const struct dos16_screen *s, unsigned frame, int cursor_
 
 void vga16_render_gfx(const struct dos16_screen *s, uint32_t *px) {
     unsigned n = (unsigned)s->w * s->h;
-    for (unsigned i = 0; i < n; i++) px[i] = s->pal[s->idx[i]];
+    if (s->gfx == 2) memcpy(px, s->rgb, n * sizeof *px);    // direct colour: the pixels are the colours
+    else for (unsigned i = 0; i < n; i++) px[i] = s->pal[s->idx[i]];
 }

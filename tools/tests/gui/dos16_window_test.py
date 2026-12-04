@@ -68,6 +68,15 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    put; Ctrl+F10 again lets go and puts the real pointer where the DOS mouse
    is -- the top row then names the cell under it. Esc ends the program and
    the pointer is drawn again.
+12. **VESA** (vbe16.c, V1): vbedemo.com sets 103h -- the window takes the
+   800x600 picture at its own size, not G3's 640x480 box -- and its 16x16
+   grid's swatches, drawn through the 64 KiB bank, are the VGA's default DAC
+   colours where 1:1 puts them, a grid gap black; a key sets 117h, 1024x768 in
+   65,536 colours, which the 720-line test screen cannot hold -- the picture
+   shrinks to fit at 4:3 -- the window, grown from the text window's place,
+   moved up by toywm to stay above the taskbar -- its red, green and blue
+   ramps' brightest steps where that scale puts them; a key ends it in text, the window 720x400 again and
+   "VESA demo done." dot for dot.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
@@ -76,7 +85,8 @@ tools/hostchecks/dos16_hostcheck.py.
 RUNNER = {"name": "dos16_window",
           "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
                     "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager, "
-                    "VGA graphics at 4:3, a 32-bit DPMI program drawing mode X, the mouse (seamless, Ctrl+F10's lock)"}
+                    "VGA graphics at 4:3, a 32-bit DPMI program drawing mode X, the mouse (seamless, Ctrl+F10's lock), "
+                          "VESA's SVGA modes at their own size and shrunk to fit"}
 
 import argparse
 import os
@@ -320,6 +330,82 @@ def graphics(dbg, qmp, res, tmp):
     dbg.close_window(title)
 
 
+def svga(dbg, qmp, res, tmp):
+    """vbedemo.com: VESA's 800x600 at its own size (V1), then 1024x768 shrunk to fit the screen."""
+    from PIL import Image
+    prog, title = "vbedemo.com", "VBEDEMO.COM - DOS"
+    dbg.as_user(f"printf 'scale=1\\n' > {CONF.format(prog)}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window", win is not None, "no window")
+    if not win:
+        return
+
+    def content():
+        w = dbg.window(title)
+        return w["content"] if w else None
+
+    grew = poll(lambda: content() and content()["w"] == 800 and content()["h"] > 600, 15)
+    c = content()
+    res.check("103h's 800x600 is shown at its own size (V1), not in G3's 640x480 box, the status bar below it", grew,
+              f"content {c and (c['w'], c['h'])}")
+    if not grew:
+        dbg.as_user(f"rm -f {CONF.format(prog)}")
+        dbg.close_window(title)
+        return
+    bar = c["h"] - 600
+    dbg.warp_cursor(qmp, 5, 5)
+    path = os.path.join(tmp, "dos16_svga.png")
+
+    def shot():
+        cc = content()
+        qmp.screenshot(path)
+        with Image.open(path) as im:
+            return im.convert("RGB").crop((cc["x"], cc["y"], cc["x"] + cc["w"], cc["y"] + cc["h"]))
+
+    def hexat(im, x, y):
+        return "%02x%02x%02x" % im.getpixel((x, y))
+
+    def swatch(i):                                     # the grid's (16,12) origin, 48x35 a swatch, 1:1
+        return 16 + (i % 16) * 48 + 20, 12 + (i // 16) * 35 + 17
+
+    poll(lambda: hexat(shot(), *swatch(15)) == "ffffff", 20)
+    im = shot()
+    bad = [f"{i} at {swatch(i)} is {hexat(im, *swatch(i))}, not {want}" for i, want in DAC13.items()
+           if hexat(im, *swatch(i)) != want]
+    gap = hexat(im, 16 + 44 + 1, 29)
+    res.check("103h's grid through the bank: each swatch the VGA's default colour at its 1:1 place, a gap black",
+              not bad and gap == "000000", "; ".join(bad[:4]) + f"; gap {gap}")
+    qmp.send_key("x")
+    fit = poll(lambda: content() and content()["w"] != 800 and content()["w"] < 1024, 20)
+    c = content()
+    pw, ph = (c["w"], c["h"] - bar) if c else (0, 0)
+    res.check("117h's 1024x768 is shrunk to fit the 720-line screen, at 4:3", fit and abs(pw * 3 - ph * 4) <= 4,
+              f"picture {pw}x{ph}")
+    # It grew from where the text window stood: toywm moves a window its client grows back inside the
+    # work area (Mutter's rule), so the status bar is above the taskbar, not under it.
+    top = dbg.taskbar()["y"]
+    res.check("the grown window is moved up to stay above the taskbar, its status bar on screen",
+              bool(c) and c["y"] + c["h"] <= top, f"content bottom {c and c['y'] + c['h']}, taskbar at {top}")
+    if fit:
+        want = {"ff0000": 128, "00fb00": 384, "0000ff": 640}   # each band's middle line, its step 31 at x 1008
+        poll(lambda: hexat(shot(), 1008 * pw // 1024, 640 * ph // 768) == "0000ff", 20)
+        im = shot()
+        got = {k: hexat(im, 1008 * pw // 1024, y * ph // 768) for k, y in want.items()}
+        dark = hexat(im, 16 * pw // 1024, 128 * ph // 768)
+        res.check("117h's ramps in 65,536 colours: each band's brightest step its pure colour, its first black",
+                  all(k == v for k, v in got.items()) and dark == "000000", f"{got}, step 0 {dark}")
+    qmp.send_key("x")
+    back = poll(lambda: content() and content()["w"] == W and "close" in dbg.widgets(title), 20)
+    res.check("text mode again: the window back to 720x400, the program ended", back, f"content {content()}")
+    if back:
+        dbg.settle()
+        n, first = differs(screen_of(dbg, qmp, dbg.window(title), tmp, "svgadone"), expected(["VESA demo done."], (1, 0)))
+        res.check("the text screen after VESA equals the font's 'VESA demo done.', dot for dot", n == 0,
+                  f"{n} pixels differ, first {first}")
+    dbg.as_user(f"rm -f {CONF.format(prog)}")
+    dbg.close_window(title)
+
+
 def dpmi(dbg, qmp, res, tmp):
     """dpmidemo.com: DPMI's switch, a flat 32-bit segment, mode X filled by translated MOV stores."""
     from PIL import Image
@@ -483,6 +569,7 @@ def main():
         prompt(dbg, qmp, res, args.tmp)
         from_files(dbg, res)
         graphics(dbg, qmp, res, args.tmp)
+        svga(dbg, qmp, res, args.tmp)
         dpmi(dbg, qmp, res, args.tmp)
         mouse(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):

@@ -52,6 +52,7 @@
 #include "ui/uui_statusbar.h"
 #include "ui/uui_widget.h"
 #include "common/w16prefs.h"   // W16_PATH_MAX
+#include "base/unum.h"         // the colour count grouped as the locale groups it
 #include "media/usnd.h"
 
 #define SHOT_MS 10               // emulated milliseconds between screen copies
@@ -98,7 +99,8 @@ static struct {
     // The main thread's.
     unsigned shown_gen, shown_phase;
     uint32_t px[DOS16_GFX_MAX];   // text's 720x400, or a graphics mode's pic_w x pic_h
-    int shown_gfx, pic_w, pic_h;  // what px holds; the window is sized for text or for graphics
+    int shown_gfx, pic_w, pic_h;  // what px holds
+    int box_w, box_h;             // the picture's size in the window (pic_box()); 0 before the first
     char mode_desc[48];           // the status bar's "VGA 320x200, 256 colours"
     struct w16_scaler sc;
     struct w16_fx fx;             // the screen effect over the picture, and where it last ran
@@ -229,9 +231,12 @@ static void *cpu_main(void *arg) {
         if (st == DOS16_RUNNING && g.d.audio.used) snd_feed(g.d.audio.frame);
         int shot = st != DOS16_RUNNING || g.d.ms % SHOT_MS == 0;
         if (shot) dos16_snapshot(&g.d, &s);
+        // g.shot is written by this thread alone, so it is compared without the lock: up to 5 MB a
+        // shot in a 32-bit SVGA mode the window thread need not wait behind.
+        int changed = shot && !dos16_screen_same(&s, &g.shot);
         pthread_mutex_lock(&g.lock);
-        if (shot && memcmp(&s, &g.shot, sizeof s)) {
-            g.shot = s;
+        if (changed) {
+            dos16_screen_copy(&g.shot, &s);
             g.gen++;
         }
         if (st != DOS16_RUNNING) {
@@ -404,10 +409,37 @@ static void place(int w, int h) {
     uui_statusbar_set_geometry(&g.sb, 0, y, g.items[0].hidden ? w : right - cw - gap - aw - gap, bar);
 }
 
-// The picture's size on the screen: text's 720x400 at w16's scale, or -- the maintainer's pick, G3 --
-// every graphics mode at 4:3 in one 640x480 box, as a VGA monitor showed 320x200 and 640x350 alike.
-static int pic_w(void) { return w16_up(g.shown_gfx ? DOS16_GFX_W : DOS16_PIX_W); }
-static int pic_h(void) { return w16_up(g.shown_gfx ? DOS16_GFX_H : DOS16_PIX_H); }
+// The picture's size on the screen, at w16's scale: text's 720x400; a VGA mode at 4:3 in one 640x480
+// box, as a VGA monitor showed 320x200 and 640x350 alike (G3); and -- the maintainer's pick, V1 -- a
+// mode larger than that box, an SVGA one, at its own size, its pixels square, shrunk to fit the screen.
+static void pic_box(int gfx, int w, int h, int *bw, int *bh) {
+    if (!gfx) w = DOS16_PIX_W, h = DOS16_PIX_H;
+    else if (w <= DOS16_GFX_W && h <= DOS16_GFX_H) w = DOS16_GFX_W, h = DOS16_GFX_H;
+    *bw = w16_up(w);
+    *bh = w16_up(h);
+    struct query_display q;
+    if (!gfx || sys_query_record(QUERY_DISPLAY, 0, &q, sizeof q) < (int)sizeof q || !q.width || !q.height) return;
+    // Room for the frame, the title bar (~26), the status bar and the taskbar (~48): the work area is the
+    // WM's alone to know, so this is a margin, not a measurement.
+    int room_w = (int)q.width - ugfx_px(16), room_h = (int)q.height - bar_height() - ugfx_px(80);
+    if (room_w <= 0 || room_h <= 0 || (*bw <= room_w && *bh <= room_h)) return;
+    if ((int64_t)*bw * room_h > (int64_t)*bh * room_w) {
+        *bh = (int)((int64_t)*bh * room_w / *bw);
+        *bw = room_w;
+    } else {
+        *bw = (int)((int64_t)*bw * room_h / *bh);
+        *bh = room_h;
+    }
+}
+
+static int pic_w(void) {
+    if (!g.box_w) pic_box(0, 0, 0, &g.box_w, &g.box_h);
+    return g.box_w;
+}
+static int pic_h(void) {
+    if (!g.box_w) pic_box(0, 0, 0, &g.box_w, &g.box_h);
+    return g.box_h;
+}
 
 static void on_size(int *w, int *h) {
     *w = pic_w();
@@ -446,8 +478,8 @@ static int on_tick(struct uapp *a) {
     unsigned phase = (frame & 16) | (unsigned)lit;
     pthread_mutex_lock(&g.lock);
     int ended = g.state != DOS16_RUNNING, fresh = g.gen != g.shown_gen;
-    static struct dos16_screen s;                     // the main thread's alone
-    s = g.shot;
+    static struct dos16_screen s;                     // the main thread's alone: the last shot taken
+    if (fresh) dos16_screen_copy(&s, &g.shot);
     g.shown_gen = g.gen;
     pthread_mutex_unlock(&g.lock);
     if (s.mouse_used != g.mouse_used) {               // a program took the mouse up, or ended: the pointer's shape
@@ -469,13 +501,26 @@ static int on_tick(struct uapp *a) {
     if (!fresh && (phase == g.shown_phase || ended || s.gfx)) return 0;
     g.shown_phase = phase;
     char desc[sizeof g.mode_desc];
-    if (s.gfx) snprintf(desc, sizeof desc, "%s %u\xC3\x97%u, %u colours", s.card, s.w, s.h, s.colours);
-    else snprintf(desc, sizeof desc, "Text %u\xC3\x97" "25", s.cols);
-    if (strcmp(desc, g.mode_desc)) {                 // a mode set: the bar says so, and text <-> graphics resizes
+    if (s.gfx) {
+        char n[24];
+        if (s.colours >= 1u << 24) snprintf(n, sizeof n, "16.7 million");
+        else {
+            snprintf(n, sizeof n, "%u", s.colours);
+            unum_localize(n, sizeof n, UNUM_GROUP);   // "65,536"; the locale's separator
+        }
+        snprintf(desc, sizeof desc, "%s %u\xC3\x97%u, %s colours", s.card, s.w, s.h, n);
+    } else {
+        snprintf(desc, sizeof desc, "Text %u\xC3\x97" "25", s.cols);
+    }
+    if (strcmp(desc, g.mode_desc)) {                 // a mode set: the bar says so, and a new picture box resizes
         snprintf(g.mode_desc, sizeof g.mode_desc, "%s", desc);
-        if (s.gfx != g.shown_gfx) {
-            g.shown_gfx = s.gfx;
-            uapp_resize(a, pic_w(), pic_h() + bar_height());
+        g.shown_gfx = s.gfx != 0;
+        int bw, bh;
+        pic_box(g.shown_gfx, s.w, s.h, &bw, &bh);
+        if (bw != pic_w() || bh != pic_h()) {
+            g.box_w = bw;
+            g.box_h = bh;
+            uapp_resize(a, bw, bh + bar_height());
         }
         status();
         place(uapp_width(a), uapp_height(a));

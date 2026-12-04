@@ -106,6 +106,8 @@ void bios16_init(struct dos16 *d) {
         wr16(d, BDA(0x6E), (uint16_t)(t >> 16));
     }
     kbd16_init(d);
+    vbe16_init(d);                                 // the SVGA's memory, at A000 before mode 3 clears it
+    vbe16_bios(d);
     vga16_init(d);                                 // mode 3: its registers, DAC, memory, and the BDA's video half
 }
 
@@ -269,18 +271,20 @@ static int palette(struct dos16 *d) {
         return 0;
     case 0x07: if (bl < 0x15) c->r[R_BX].w = (uint16_t)(v->attr[bl] << 8 | bl); return 0;
     case 0x08: c->r[R_BX].w = (uint16_t)(v->attr[0x11] << 8 | bl); return 0;
-    case 0x10:
-        v->dac[bx & 0xFF][0] = (uint8_t)(c->r[R_DX].w >> 8) & 0x3F;
-        v->dac[bx & 0xFF][1] = (uint8_t)(cx >> 8) & 0x3F;
-        v->dac[bx & 0xFF][2] = (uint8_t)cx & 0x3F;
+    case 0x10: {
+        uint8_t m = d->vbe.dac8 ? 0xFF : 0x3F;          // VESA's 4F08h: 8 bits a component
+        v->dac[bx & 0xFF][0] = (uint8_t)(c->r[R_DX].w >> 8) & m;
+        v->dac[bx & 0xFF][1] = (uint8_t)(cx >> 8) & m;
+        v->dac[bx & 0xFF][2] = (uint8_t)cx & m;
         return 0;
+    }
     case 0x12: case 0x17: {                         // a block of DAC registers: set, or read
         if (!cx) return 0;
         uint8_t *p = cpu16_ptr(c, c->sreg[S_ES], c->r[R_DX].w, cx * 3u, al == 0x12 ? 0 : 1);
         if (!p) return -1;
         for (unsigned i = 0; i < cx; i++)
             for (int k = 0; k < 3; k++) {
-                if (al == 0x12) v->dac[(bx + i) & 0xFF][k] = p[i * 3 + k] & 0x3F;
+                if (al == 0x12) v->dac[(bx + i) & 0xFF][k] = p[i * 3 + k] & (d->vbe.dac8 ? 0xFF : 0x3F);
                 else p[i * 3 + k] = v->dac[(bx + i) & 0xFF][k];
             }
         return 0;
@@ -543,7 +547,7 @@ static int v_dcc(struct dos16 *d) {                // 1Ah: the display combinati
 }
 
 // What a VGA without the thing asked about answers: nothing, the registers as they were -- 1Ch's
-// state save, VESA (AL not 4Fh), a Video7's 6Fh, MSHERC's Hercules probe EFh and EGA.SYS's FAh
+// state save, a Video7's 6Fh, MSHERC's Hercules probe EFh and EGA.SYS's FAh
 // (QBasic asks both), DESQview's shadow buffer FEh/FFh.
 static int v_absent(struct dos16 *d) { (void)d; return 0; }
 
@@ -556,7 +560,7 @@ static int (*const g_int10[256])(struct dos16 *) = {
     [0x06] = v_scroll, [0x07] = v_scroll, [0x08] = v_read_cell, [0x09] = v_write_cells, [0x0A] = v_write_cells,
     [0x0B] = v_cga_palette, [0x0C] = v_pixel_put, [0x0D] = v_pixel_get, [0x0E] = v_tty, [0x0F] = v_mode_get,
     [0x10] = palette, [0x11] = fonts, [0x12] = v_alt, [0x13] = v_string, [0x1A] = v_dcc, [0x1B] = state_info,
-    [0x1C] = v_absent, [0x4F] = v_absent, [0x6F] = v_absent, [0xEF] = v_absent, [0xFA] = v_absent,
+    [0x1C] = v_absent, [0x4F] = vbe16_int10, [0x6F] = v_absent, [0xEF] = v_absent, [0xFA] = v_absent,
     [0xFE] = v_absent, [0xFF] = v_absent,
 };
 

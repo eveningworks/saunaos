@@ -478,6 +478,20 @@ void dos16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     if (!strcmp(s->prog, "COMMAND")) s->prog[0] = 0;
 }
 
+size_t dos16_screen_bytes(const struct dos16_screen *s) {
+    size_t px = s->gfx ? (size_t)s->w * s->h * (s->gfx == 2 ? 4u : 1u) : 0;
+    return offsetof(struct dos16_screen, idx) + px;
+}
+
+void dos16_screen_copy(struct dos16_screen *dst, const struct dos16_screen *src) {
+    memcpy(dst, src, dos16_screen_bytes(src));
+}
+
+int dos16_screen_same(const struct dos16_screen *a, const struct dos16_screen *b) {
+    size_t n = dos16_screen_bytes(a);
+    return n == dos16_screen_bytes(b) && !memcmp(a, b, n);
+}
+
 void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap) {
     unsigned n = 0;
     for (int col = 0; col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * s->cols + col) * 2];
