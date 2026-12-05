@@ -603,7 +603,7 @@ programs**: w16 is a DPMI 0.9 host and has XMS and LIM EMS 4.0 drivers (4 to 64 
 protected-mode games run -- DOOM 1.9's DOS executable plays -- at the
 machine's full speed with their code translated to x86-64 (`w16 --cycles`
 sets the speed). Borland Pascal's and C++'s **16-bit protected-mode
-programs** run too, loaded by Borland's RTM -- Tyrian 2.1 plays. A program runs
+programs** run too, loaded by Borland's RTM -- Tyrian 2.1 and Tyrian 2000 play. A program runs
 under our own COMMAND.COM, so it can start another (EXEC) and shell
 out; `.BAT` files run, with IF, GOTO, FOR, CALL, SHIFT, `%VAR%`,
 redirection and pipes. **DOS Prompt** (Start, Utilities; `w16 --prompt`)

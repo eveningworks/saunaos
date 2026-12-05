@@ -254,8 +254,11 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
   clock and catches up, which a test cannot repeat (decisions,
   "A DOS machine's clock is its instruction count").
 - **Interrupts between slices**: a slice runs to the next PIT event at
-  most; an interrupt waiting on IF gets slices of 16 instructions; STI;HLT
-  is honoured (the HLT runs first). `HLT` -- and a BIOS service with
+  most; an interrupt waiting on IF gets slices of 16 instructions; a port
+  write that makes one deliverable mid-slice (an unmask, an EOI, the PIT's
+  control-word edge) ends the slice after its instruction (`cpu16`'s
+  `cut`), so a brief unmask gets it; STI;HLT is honoured (the HLT runs
+  first). `HLT` -- and a BIOS service with
   nothing to give yet, which rewinds to its BOP with IF set -- ends the
   slice HALTED (`FAULT_HALT`, `cpu16_run_for()` answering 1); the machine
   then skips to its next event and counts the time as idle, and the
