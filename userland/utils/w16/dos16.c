@@ -1465,9 +1465,8 @@ static int f50(struct dos16 *d) { d->psp = d->cpu.r[R_BX].w; return 0; }
 // A new PSP at DX (DEBUG's, for a program it has not loaded): the running one's copied with INT 22h-24h
 // as they are now and a table of its own for the first 20 handles, the running program its parent
 // (DOSBox's; it does not become the current PSP).
-static int f26(struct dos16 *d) {
-    uint16_t seg = d->cpu.r[R_DX].w;
-    if (seg < DOS16_FIRST_MCB || seg >= DOS16_MEM_TOP - 0x10 || seg == d->psp) return 0;
+static int copy_psp(struct dos16 *d, uint16_t seg) {
+    if (seg < DOS16_FIRST_MCB || seg >= DOS16_MEM_TOP - 0x10 || seg == d->psp) return -1;
     uint8_t *p = d->mem + at(seg, 0);
     memmove(p, d->mem + at(d->psp, 0), 0x100);
     memcpy(p + PSP_INT22, d->mem + 0x22 * 4, 12);
@@ -1480,6 +1479,18 @@ static int f26(struct dos16 *d) {
     wr16(d, at(seg, 0x32), 20);
     wr16(d, at(seg, 0x34), 0x18);
     wr16(d, at(seg, 0x36), seg);
+    return 0;
+}
+
+static int f26(struct dos16 *d) { copy_psp(d, d->cpu.r[R_DX].w); return 0; }
+
+// 55h, the child PSP: 26h's copy at DX, SI its memory size, and it becomes the current PSP (RBIL) --
+// a loader's own EXEC (Second Reality's).
+static int f55(struct dos16 *d) {
+    uint16_t seg = d->cpu.r[R_DX].w;
+    if (copy_psp(d, seg) < 0) return 0;
+    wr16(d, at(seg, PSP_END), d->cpu.r[R_SI].w);
+    d->psp = seg;
     return 0;
 }
 
@@ -1652,7 +1663,7 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x3F] = f3f, [0x40] = f3f, [0x42] = f42, [0x44] = f44, [0x45] = f45, [0x46] = f46, [0x48] = f48,
     [0x49] = f49, [0x4A] = f4a, [0x4B] = f4b, [0x4C] = f4c, [0x31] = f31, [0x4D] = f4d, [0x50] = f50, [0x51] = f62, [0x52] = f52, [0x57] = f57,
     [0x58] = f58, [0x5B] = f3c, [0x5D] = f5d, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
-    [0x6C] = f3c, [0x26] = f26, [0x60] = f60, [0x69] = f69, [0xFF] = fff,
+    [0x6C] = f3c, [0x26] = f26, [0x55] = f55, [0x60] = f60, [0x69] = f69, [0xFF] = fff,
     [0x0F] = fcb16_int21, [0x10] = fcb16_int21, [0x11] = fcb16_int21, [0x12] = fcb16_int21, [0x13] = fcb16_int21,
     [0x14] = fcb16_int21, [0x15] = fcb16_int21, [0x16] = fcb16_int21, [0x17] = fcb16_int21, [0x21] = fcb16_int21,
     [0x22] = fcb16_int21, [0x23] = fcb16_int21, [0x24] = fcb16_int21, [0x27] = fcb16_int21, [0x28] = fcb16_int21,
@@ -1673,6 +1684,13 @@ int dos16_int21(struct dos16 *d) {
         (d->break_check || (ah >= 0x01 && ah <= 0x0C && ah != 0x06 && ah != 0x07))) {
         d->break_pending = 0;
         return ctrl_c(d);
+    }
+    // Every call keeps its caller's SS:SP in the current PSP, as DOS's entry did: a program's end
+    // returns on the stack its parent's PSP holds, and a loader that made its child's PSP itself (55h)
+    // left it there with its own last call, not with an EXEC (Second Reality).
+    if (c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C && ah != 0x00 && ah != 0x31) {
+        wr16(d, at(d->psp, PSP_SAVE_SP), c->r[R_SP].w);
+        wr16(d, at(d->psp, PSP_SAVE_SS), c->sreg[S_SS]);
     }
     if (g_fn[ah]) return g_fn[ah](d);
     int r = w16_dos_file(c);

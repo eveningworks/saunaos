@@ -35,6 +35,7 @@
 #define E_CODE 1
 #define E_DATA 2
 #define E_STACK 3
+#define E_CODE32 4                    // cs32_back_test()'s 32-bit segment
 #define SEL(e) ((uint16_t)((e) << 3 | 7))
 
 #define IN_BLOCK  0xFF00     // in the stack segment: EAX..EDI and the flags in
@@ -1127,6 +1128,46 @@ static int jit_tick_test(void) {
     return ok ? 0 : 1;
 }
 
+// CS32 FOLLOWS CS WRITTEN STRAIGHT BACK: a far jump from 16-bit segment A into 32-bit segment B, then
+// CS:IP set to A again as a host delivering an interrupt sets it -- with no instruction fetched from B
+// in between, as translated code runs it. A's CALL rel16 must decode as 16-bit; with the D bit B left
+// behind it read a rel32 and faulted as a transfer past A (Duke Nukem 3D's IRQ 7 handler under
+// DOS/4GW, launched from its SETUP). 0 when so.
+static int cs32_back_test(void) {
+    static struct cpu16 cc;
+    struct cpu16 *c = &cc;
+    memset(c, 0, sizeof *c);
+    static struct cpu16_desc desc[CPU16_MAX_DESC];
+    c->desc = desc;
+    static uint8_t a[0x100], b[0x100];
+    memset(a, 0xF4, sizeof a);
+    memset(b, 0xF4, sizeof b);
+    a[0] = 0xEA;                                   // jmp far B:0000 (16-bit: offset16, selector)
+    a[1] = a[2] = 0;
+    a[3] = (uint8_t)SEL(E_CODE32);
+    a[4] = (uint8_t)(SEL(E_CODE32) >> 8);
+    a[0x10] = 0xE8;                                // call +1 (to 14h), then HLTs: as rel32, far past A
+    a[0x11] = 0x01;
+    a[0x12] = 0x00;
+    desc[E_CODE] = (struct cpu16_desc){ .base = a, .limit = sizeof a - 1, .kind = D_CODE, .owner = 1 };
+    desc[E_CODE32] = (struct cpu16_desc){ .base = b, .limit = sizeof b - 1, .kind = D_CODE, .owner = 1,
+                                            .flags = CPU16_DF_BIG };
+    desc[E_STACK] = (struct cpu16_desc){ .base = g_jstack, .limit = 0xFFFF, .kind = D_DATA, .owner = 3 };
+    c->sreg[S_CS] = SEL(E_CODE);
+    c->sreg[S_SS] = SEL(E_STACK);
+    c->r[R_SP].e = 0xF000;
+    c->flags = 0x0002;
+    cpu16_step(c);                                 // into B: nothing fetched there yet
+    int there = !c->fault && c->sreg[S_CS] == SEL(E_CODE32) && c->ip == 0;
+    c->sreg[S_CS] = SEL(E_CODE);                   // an interrupt's handler in A, as a host delivers it
+    c->ip = 0x10;
+    cpu16_step(c);
+    int ok = there && !c->fault && c->ip == 0x14;
+    printf("%s cs32: a 16-bit handler entered straight after a jump into 32-bit code decodes as 16-bit "
+           "(%s, IP %04x)\n", ok ? "ok  " : "FAIL", cpu16_fault_name(c->fault), (unsigned)c->ip);
+    return ok ? 0 : 1;
+}
+
 // A device window (DOS's planar VGA) reached from translated code: a loop storing into the window
 // and reading it back must reach mmio_wr and mmio_rd every time -- the arena's bytes never -- while
 // the JIT runs the loop; then, the window closed, the same loop must write the arena. 0 when so.
@@ -1230,6 +1271,7 @@ int main(int argc, char **argv) {
         g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
     }
     unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() : 0;
+    if (!g_jit && !g_use32) tick_bad += (unsigned)cs32_back_test();
     set_ldt(E_CODE, g_code, 1, g_use32);
     set_ldt(E_DATA, g_data, 0, 0);
     set_ldt(E_STACK, g_stack, 0, g_use32);

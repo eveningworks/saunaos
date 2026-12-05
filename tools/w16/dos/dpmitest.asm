@@ -9,9 +9,10 @@
 ; from real mode and which chains back down; IRQ 0 again WHILE A 0301h CALL RUNS IN REAL MODE (the
 ; interrupt comes up to the handler); a
 ; real-mode callback called from real mode; a divide error caught by 0203h's handler and stepped
-; over; DOS memory; linear memory; the virtual interrupt flag; a raw switch down and back; an IRQ 1
-; handler reading port 60h and chaining down to the BIOS's, two grey Downs leaving two keys. Prints
-; "DPMI OK" and ends with 0, or names the step that failed and ends with 1.
+; over; DOS memory; a freed selector popped as null; selector 40h over the BIOS data area; linear
+; memory; the virtual interrupt flag; a raw switch down and back; an IRQ 1 handler reading port 60h
+; and chaining down to the BIOS's, two grey Downs leaving two keys. Prints "DPMI OK" and ends with 0,
+; or names the step that failed and ends with 1.
         bits 16
         org 0x100
 
@@ -338,6 +339,35 @@ start:
         int 31h
         jc bad
 
+        step s_freed                    ; a selector freed while a copy of it is pushed: the pop loads
+        mov ax, 0100h                   ; null, as DOS/4GW 1.97's INT 31h wrapper pops one (Heretic)
+        mov bx, 10h
+        int 31h
+        jc bad
+        mov es, dx
+        push es
+        mov ax, 0101h
+        int 31h
+        jc bad
+        pop es
+        mov ax, es
+        test ax, ax
+        jnz bad
+        push ds
+        pop es
+
+        step s_bda                      ; GDT selector 40h: the BIOS data area, as DOS/4GW 1.97 loads it
+        mov ax, 40h
+        mov fs, ax
+        mov byte [fs:0F0h], 0A5h        ; the intra-application area, read back through 0002h's selector
+        mov ax, 0002h
+        mov bx, 40h
+        int 31h
+        jc bad
+        mov fs, ax
+        cmp byte [fs:0F0h], 0A5h
+        jne bad
+
         step s_linear
         mov ax, 0501h
         xor bx, bx
@@ -588,6 +618,8 @@ s_callback db "callback", 13, 10, "$"
 s_exc     db "exception", 13, 10, "$"
 s_dosmem  db "dos memory", 13, 10, "$"
 s_linear  db "linear memory", 13, 10, "$"
+s_bda     db "selector 40h", 13, 10, "$"
+s_freed   db "freed selector popped", 13, 10, "$"
 s_vif     db "vif", 13, 10, "$"
 s_raw     db "raw switch", 13, 10, "$"
 s_chain9  db "irq 1 chained", 13, 10, "$"

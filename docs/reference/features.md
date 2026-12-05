@@ -600,10 +600,13 @@ Creative's ADPCM through DMA, its OPL3 FM synthesizer (also AdLib's at
 SoundFont, the PC speaker and the BIOS's beep, through the sound daemon -- or, per program, a
 Sound Blaster Pro 2, a Sound Blaster 2.0, an AdLib or the speaker alone. **32-bit
 programs**: w16 is a DPMI 0.9 host and has XMS and LIM EMS 4.0 drivers (4 to 64 MB), so DOS/4GW's
-protected-mode games run -- DOOM 1.9's DOS executable plays -- at the
+protected-mode games run -- DOOM 1.9, Heretic and Duke Nukem 3D play, and
+Quake's DJGPP executable runs its demos -- at the
 machine's full speed with their code translated to x86-64 (`w16 --cycles`
 sets the speed). Borland Pascal's and C++'s **16-bit protected-mode
-programs** run too, loaded by Borland's RTM -- Tyrian 2.1 and Tyrian 2000 play. A program runs
+programs** run too, loaded by Borland's RTM -- Tyrian 2.1 and Tyrian 2000 play. Real-mode
+games and demos run as on a 386: Commander Keen 4 and Wolfenstein 3-D play, and Second Reality's
+self-decrypting loader gets its single-step trap. A program runs
 under our own COMMAND.COM, so it can start another (EXEC) and shell
 out; `.BAT` files run, with IF, GOTO, FOR, CALL, SHIFT, `%VAR%`,
 redirection and pipes. **DOS Prompt** (Start, Utilities; `w16 --prompt`)

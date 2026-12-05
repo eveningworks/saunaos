@@ -134,6 +134,15 @@ struct cpu16 {
     uint16_t flags;
     uint16_t sreg[CPU16_SREGS];
     struct cpu16_desc *desc;     // CPU16_MAX_DESC entries; selector = index << 3 | 7
+    // GDT selector 0040h (any RPL), when not 0: the BIOS data area a DPMI host gives its clients, as
+    // Windows', NTVDM's and dosemu2's do -- DOS/4GW 1.97 loads it outright. Only the DOS host sets it.
+    const struct cpu16_desc *gdt40;
+    // A freed LDT selector loaded into DS, ES, FS or GS loads the null selector instead of faulting,
+    // when set: what a DOS DPMI host's clients meet. dosemu2 zeroes the segment registers holding a
+    // selector it frees; DOS/4GW 1.97's INT 31h wrapper pops the ES it pushed before the client's
+    // 0101h freed that very selector (Heretic). Only the DOS host sets it.
+    uint8_t freed_null;
+    uint8_t trap_skip;           // the instruction just run was INT n, INT3, INTO or loaded SS: no single-step trap
     cpu16_thunk_fn thunk;
     cpu16_int_fn intr;
     cpu16_io_fn io;

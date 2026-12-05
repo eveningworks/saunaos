@@ -547,8 +547,8 @@ static int v_dcc(struct dos16 *d) {                // 1Ah: the display combinati
 }
 
 // What a VGA without the thing asked about answers: nothing, the registers as they were -- 1Ch's
-// state save, a Video7's 6Fh, MSHERC's Hercules probe EFh and EGA.SYS's FAh
-// (QBasic asks both), DESQview's shadow buffer FEh/FFh.
+// state save, a Video7's 6Fh, a Chips & Technologies' 5Fh (Heretic asks after 6Fh), MSHERC's Hercules
+// probe EFh and EGA.SYS's FAh (QBasic asks both), DESQview's shadow buffer FEh/FFh.
 static int v_absent(struct dos16 *d) { (void)d; return 0; }
 
 #undef AL
@@ -560,7 +560,7 @@ static int (*const g_int10[256])(struct dos16 *) = {
     [0x06] = v_scroll, [0x07] = v_scroll, [0x08] = v_read_cell, [0x09] = v_write_cells, [0x0A] = v_write_cells,
     [0x0B] = v_cga_palette, [0x0C] = v_pixel_put, [0x0D] = v_pixel_get, [0x0E] = v_tty, [0x0F] = v_mode_get,
     [0x10] = palette, [0x11] = fonts, [0x12] = v_alt, [0x13] = v_string, [0x1A] = v_dcc, [0x1B] = state_info,
-    [0x1C] = v_absent, [0x4F] = vbe16_int10, [0x6F] = v_absent, [0xEF] = v_absent, [0xFA] = v_absent,
+    [0x1C] = v_absent, [0x4F] = vbe16_int10, [0x5F] = v_absent, [0x6F] = v_absent, [0xEF] = v_absent, [0xFA] = v_absent,
     [0xFE] = v_absent, [0xFF] = v_absent,
 };
 
@@ -653,15 +653,30 @@ static int int23(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_CTRL_C); ret
 // INT 24h, the critical-error handler nobody installed: fail the call.
 static int int24(struct dos16 *d) { d->cpu.r[R_AX].w = (uint16_t)((d->cpu.r[R_AX].w & 0xFF00) | 3); return 0; }
 
+// INT 13h, the disk BIOS: no drive behind it -- DOS's drives are host folders (dosfs16.c), with no
+// sectors to read. A reset succeeds; anything else is DOSBox's answer for a drive it lacks, AH 01h
+// and CF set (Second Reality asks 08h's drive parameters first thing).
+static int int13(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    if ((c->r[R_AX].w >> 8) == 0x00) {
+        c->r[R_AX].w &= 0x00FF;
+        bios16_ret_flag(d, F_CF, 0);
+        return 0;
+    }
+    c->r[R_AX].w = (uint16_t)(0x0100 | (c->r[R_AX].w & 0xFF));
+    bios16_ret_flag(d, F_CF, 1);
+    return 0;
+}
+
 // The vectors with a service. The hardware's and the hooks a program is told to chain to (the
 // timer tick 1Ch, idle 28h, the network 2Ah and the multiplexer 2Fh -- nothing installed answers, AL
 // stays 00h) just return; everything else stops the program, naming the call, rather than guessing
 // at an answer. INT 33h is the mouse driver (mouse16.c); IRQ 12's 74h is guest code (bios16_init()).
 static int (*const g_vec[256])(struct dos16 *) = {
-    [0x00] = int00,
+    [0x00] = int00, [0x01] = nothing, [0x03] = nothing,   // the single step and the breakpoint: an IRET
     [0x08] = int08, [0x09] = int09, [0x0A] = nothing, [0x0B] = nothing,
     [0x0C] = nothing, [0x0D] = nothing, [0x0E] = nothing, [0x0F] = nothing,
-    [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x15] = int15, [0x16] = int16, [0x1A] = int1a,
+    [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x13] = int13, [0x15] = int15, [0x16] = int16, [0x1A] = int1a,
     [0x1B] = dos16_int1b, [0x1C] = nothing,
     [0x20] = int20, [0x21] = dos16_int21, [0x23] = int23, [0x24] = int24,
     [0x28] = nothing, [0x2A] = nothing, [0x2F] = dosdpmi16_int2f, [0x33] = mouse16_int33, [0x67] = ems16_int67,
@@ -677,9 +692,17 @@ int bios16_int(struct dos16 *d, uint8_t n) {
     // --trace: each call that reaches a default vector, as Windows calls are logged -- not the
     // timer's and idle's, which come hundreds of times a second.
     if (g_w16_trace && n != 0x08 && n != 0x1C && n != 0x28) {
-        const struct cpu16 *c = &d->cpu;
-        fprintf(g_w16_trace, "INT %02Xh AX=%04x BX=%04x CX=%04x DX=%04x DS=%04x ES=%04x\n", n, c->r[R_AX].w,
-                c->r[R_BX].w, c->r[R_CX].w, c->r[R_DX].w, c->sreg[S_DS], c->sreg[S_ES]);
+        struct cpu16 *c = &d->cpu;
+        // A call that takes a path at DS:DX shows it, as Windows' trace does (kernel16.c).
+        static const uint8_t PATH_AT_DSDX[] = { 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x41, 0x43, 0x4B, 0x4E, 0x56, 0x5B, 0x6C };
+        char path[80] = "";
+        uint16_t at = (c->r[R_AX].w >> 8) == 0x6C ? c->r[R_SI].w : c->r[R_DX].w;
+        for (unsigned i = 0; n == 0x21 && i < sizeof PATH_AT_DSDX; i++)
+            if (PATH_AT_DSDX[i] == c->r[R_AX].w >> 8 && cpu16_str(c, c->sreg[S_DS], at, path, sizeof path) < 0)
+                path[0] = 0;
+        fprintf(g_w16_trace, "INT %02Xh AX=%04x BX=%04x CX=%04x DX=%04x DS=%04x ES=%04x%s%s%s\n", n, c->r[R_AX].w,
+                c->r[R_BX].w, c->r[R_CX].w, c->r[R_DX].w, c->sreg[S_DS], c->sreg[S_ES], path[0] ? " \"" : "", path,
+                path[0] ? "\"" : "");
     }
     if (!g_vec[n]) return bios16_not_implemented(d, n);
     return g_vec[n](d);

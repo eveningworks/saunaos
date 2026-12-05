@@ -96,6 +96,7 @@ uint16_t cpu16_alloc_run(struct cpu16 *c, unsigned n, uint8_t kind, uint8_t *bas
 }
 
 static const struct cpu16_desc *desc_of(struct cpu16 *c, uint16_t sel) {
+    if ((sel & 0xFFFC) == 0x40 && c->gdt40) return c->gdt40;
     unsigned i = cpu16_index(sel);
     if (i == 0 || i >= CPU16_MAX_DESC || (sel & 7) != 7 || c->desc[i].kind == D_FREE) return 0;
     return &c->desc[i];
@@ -473,11 +474,17 @@ int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel) {
     if (s == S_CS) { cpu16_set_fault(c, FAULT_UD, "mov to CS"); return -1; }
     if (c->real) {                                 // any paragraph: the hidden descriptor follows (seg_desc())
         c->sreg[s] = sel;
+        if (s == S_SS) c->trap_skip = 1;           // no single-step trap between SS and SP's loads
         return 0;
     }
     const struct cpu16_desc *d = desc_of(c, sel);
     if (cpu16_index(sel) == 0 && s != S_SS) {      // the null selector: legal until used
         c->sreg[s] = sel;
+        return 0;
+    }
+    unsigned ix = cpu16_index(sel);
+    if (!d && c->freed_null && s != S_SS && (sel & 7) == 7 && ix < CPU16_MAX_DESC && c->desc[ix].kind == D_FREE) {
+        c->sreg[s] = 0;                            // a client's own stale copy, popped after it freed it
         return 0;
     }
     if (d && d->kind == D_ABSENT) {
@@ -767,6 +774,15 @@ static void idx_add(struct cpu16 *c, const struct insn *in, int r, int32_t d) {
 
 static void far_return(struct cpu16 *c, unsigned pop);
 
+// CS's D bit for a CS just loaded. CS32 DESCRIBES THE FETCH WINDOW'S SEGMENT: a D bit that changes
+// marks the window stale with it. Left current, a later CS written straight back to the window's
+// selector (an interrupt delivered from translated 32-bit code into the 16-bit handler last fetched)
+// skipped the rebuild and decoded the handler with the 32-bit code's operand size.
+static void set_cs32(struct cpu16 *c, int big) {
+    if (c->cs32 != (big != 0)) c->fetch_gen = c->desc_gen - 1;
+    c->cs32 = (uint8_t)(big != 0);
+}
+
 // Transfer to SEL:OFF. A thunk runs here: its C function, then the
 // Pascal return. A sentinel ends the cpu16_call_far() that pushed it.
 // The offset is 32 bits only into a 32-bit code segment, or one whose
@@ -776,7 +792,7 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
         if (off > 0xFFFF) { cpu16_set_fault(c, FAULT_GP, "far transfer past the code segment"); return; }
         c->sreg[S_CS] = sel;
         c->ip = off;
-        c->cs32 = 0;
+        set_cs32(c, 0);
         c->jit_probe = 1;
         return;
     }
@@ -800,7 +816,7 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
         if (off > d->limit) { cpu16_set_fault(c, FAULT_GP, "far transfer past the code segment"); return; }
         c->sreg[S_CS] = sel;
         c->ip = off;
-        c->cs32 = (d->flags & CPU16_DF_BIG) != 0;
+        set_cs32(c, d->flags & CPU16_DF_BIG);
         c->jit_probe = 1;
         return;
     }
@@ -808,7 +824,7 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
     if (d->kind == D_THUNK) {
         c->sreg[S_CS] = sel;
         c->ip = off;
-        c->cs32 = 0;
+        set_cs32(c, 0);
         int n = c->thunk ? c->thunk(c, sel, (uint16_t)off) : -1;
         if (n < 0) {
             cpu16_set_fault(c, FAULT_API, "an imported function failed");
@@ -821,7 +837,7 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
         if (off != c->depth) { cpu16_set_fault(c, FAULT_GP, "return to a stale callback frame"); return; }
         c->sreg[S_CS] = sel;
         c->ip = off;
-        c->cs32 = 0;
+        set_cs32(c, 0);
         return;
     }
     cpu16_set_fault(c, FAULT_GP, "far transfer to a data segment");
@@ -962,6 +978,19 @@ static void string_op(struct cpu16 *c, struct insn *in, uint8_t op) {
             alu(c, 7, reg_get(c, R_AX, w), rdw(c, S_ES, di, w), w);
             idx_add(c, in, R_DI, step);
             break;
+        case 0x6C: {                                      // ins: the port first, then the store
+            uint32_t v = 0;
+            if (c->io(c, c->r[R_DX].w, wbits(w) / 8, 0, &v) < 0 || c->fault) return;
+            wrw(c, S_ES, di, w, v);
+            idx_add(c, in, R_DI, step);
+            break;
+        }
+        case 0x6E: {                                      // outs: DS:SI (or its override) to DX
+            uint32_t v = rdw(c, src, si, w);
+            if (c->fault || c->io(c, c->r[R_DX].w, wbits(w) / 8, 1, &v) < 0) return;
+            idx_add(c, in, R_SI, step);
+            break;
+        }
         }
         if (c->fault || !in->rep) break;
         idx_add(c, in, R_CX, -1);
@@ -1134,6 +1163,7 @@ static void load_far(struct cpu16 *c, struct insn *in, struct modrm *m, int s) {
     uint32_t off = rdw(c, m->seg, m->off, w);
     uint16_t sel = rd16(c, m->seg, off_plus(in, m, w == 2 ? 4 : 2));
     if (!c->fault && cpu16_load_sreg(c, s, sel) == 0) reg_set(c, m->reg, w, off);
+    if (s == S_SS) c->trap_skip = 0;               // LSS loads SP with SS: the trap is not held back
 }
 
 // BT BTS BTR BTC: bit `bit` of the operand into CF, then kept, set,
@@ -1211,6 +1241,11 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
         decode_modrm(c, in, &m);
         if (m.reg == 4) {                                 // smsw: Open Watcom's C start-up asks
             rm_set(c, &m, 1, c->real ? 0x0010 : 0x0013);   // ET; MP and PE in 3.11's protected mode (reference VM)
+            return;
+        }
+        if (c->real && (m.reg == 0 || m.reg == 1) && m.mod != 3) {   // sgdt, sidt: a V86 monitor's test
+            wr16(c, m.seg, m.off, m.reg ? 0x03FF : 0xFFFF);          // (Second Reality's loader): the
+            wr32(c, m.seg, m.off + 2, 0);                            // tables a 386 holds after reset
             return;
         }
         cpu16_set_fault(c, FAULT_HLT, "system-table instruction (0F 01)");
@@ -1418,8 +1453,9 @@ static void step(struct cpu16 *c) {
         if (!out) reg_set(c, R_AX, w, v);
         return;
     }
-    case 0x6C: case 0x6D: case 0x6E: case 0x6F:
-        cpu16_set_fault(c, FAULT_HLT, "string port I/O");
+    case 0x6C: case 0x6D: case 0x6E: case 0x6F:          // ins, outs: a VGA palette or register run
+        if (!c->io) { cpu16_set_fault(c, FAULT_HLT, "string port I/O"); return; }
+        string_op(c, &in, op);
         return;
     case 0x70: case 0x71: case 0x72: case 0x73: case 0x74: case 0x75: case 0x76: case 0x77:
     case 0x78: case 0x79: case 0x7A: case 0x7B: case 0x7C: case 0x7D: case 0x7E: case 0x7F: {
@@ -1592,9 +1628,9 @@ static void step(struct cpu16 *c) {
         if (in.o32) far_return32(c, 0);
         else far_return(c, 0);
         return;
-    case 0xCC: interrupt(c, 3); return;
-    case 0xCD: interrupt(c, fetch8(c)); return;
-    case 0xCE: if (c->flags & F_OF) interrupt(c, 4); return;
+    case 0xCC: c->trap_skip = 1; interrupt(c, 3); return;
+    case 0xCD: c->trap_skip = 1; interrupt(c, fetch8(c)); return;
+    case 0xCE: if (c->flags & F_OF) { c->trap_skip = 1; interrupt(c, 4); } return;
     case 0xCF: {                                          // iret, iretd
         uint32_t ip = popw(c, wd);
         uint16_t cs = (uint16_t)popw(c, wd);
@@ -1714,7 +1750,10 @@ static void step(struct cpu16 *c) {
 
 int cpu16_step(struct cpu16 *c) {
     if (c->fault) return -1;
+    int tf = (c->flags & F_TF) && c->real;
     step(c);
+    if (tf && !c->trap_skip && c->real && !c->fault && !c->exited) interrupt_real(c, 1);
+    c->trap_skip = 0;
     c->steps++;
     return c->fault ? -1 : 0;
 }
@@ -1746,7 +1785,15 @@ int cpu16_run(struct cpu16 *c, uint64_t max_steps) {
             }
         }
         uint64_t before = c->steps;                    // a REP counts each repetition (string_op())
+        int tf = (c->flags & F_TF) && c->real;         // decided by the mode the instruction ran in
         step(c);
+        // REAL MODE'S SINGLE-STEP TRAP: INT 1 after an instruction that STARTED with TF set -- so a
+        // POPF or IRET setting it traps after the next one, one clearing it still traps -- but not
+        // after INT n, INT3 or INTO, which clear TF for their handler (a BIOS stub, here), nor after
+        // a load of SS, whose SP comes next. A loader decrypting itself an instruction at a time from
+        // INT 1 (Second Reality's) needs it.
+        if (tf && !c->trap_skip && c->real && !c->fault && !c->exited) interrupt_real(c, 1);
+        c->trap_skip = 0;
         if (c->jit_resume) { c->jit_resume = 0; c->jit_probe = 1; }
         uint64_t now = ++c->steps;                     // a tick each period crossed, a long REP several
         for (uint64_t k = before / CPU16_TICK_STEPS; c->tick && k < now / CPU16_TICK_STEPS; k++) c->tick(c);
@@ -1794,6 +1841,6 @@ int cpu16_call_far(struct cpu16 *c, uint16_t sel, uint16_t off) {
     c->depth--;
     c->sreg[S_CS] = cs;
     c->ip = ip;
-    c->cs32 = cs32;
+    set_cs32(c, cs32);
     return r;
 }

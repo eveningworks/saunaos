@@ -1143,6 +1143,59 @@ machine with none). RTM takes ours, as a 16-bit client.
   from protected mode; translation for 32-bit clients; Windows' LDT
   alias.
 
+## The game sweep as built (2026-12-05)
+
+Six games after Tyrian, each brought to playing with sound in turn and
+driven headless first (`dos16_check run ... --keys --every --ppm --wav`,
+`{wMS}` waits between keys): Commander Keen 4, Wolfenstein 3-D, Duke
+Nukem 3D 1.3d, Heretic 1.2, Quake 1.06 (shareware) and Second Reality
+(freeware), local-only fixtures like DOOM's. What each needed:
+
+- **Keen 4 and Quake: nothing.** Quake's DJGPP executable takes our DPMI
+  host instead of its CWSDPMI and finds VESA 2.0 and the SB16 itself.
+- **Wolfenstein 3-D: string I/O.** `REP OUTSB`/`INSB` (and the word forms)
+  run through `string_op()` like the other string instructions, each
+  repetition a port access; the palette loads are `REP OUTSB` to 3C9h.
+- **Duke Nukem 3D: GDT selector 40h**, and **CS's D bit kept with the
+  fetch window**. DOS/4GW 1.97 (DOOM's is older) loads selector 40h for
+  the BIOS data area, which Windows', NTVDM's and dosemu2's hosts give
+  their clients: `cpu16`'s `gdt40`, a data descriptor at linear 400h, set
+  while a DOS client runs. And under its SETUP's launch an IRQ 7 taken in
+  translated 32-bit code entered the 16-bit handler with the 32-bit
+  operand size: a far jump had set `cs32` for the new segment without
+  marking the fetch window stale, so a CS written straight back to the
+  window's selector skipped the rebuild (`set_cs32()`).
+- **Heretic: a freed selector popped loads null.** DOS/4GW 1.97's INT
+  31h wrapper pops the ES it pushed after the client's 0101h freed that
+  selector. dosemu2 zeroes the live registers holding a selector it
+  frees; a not-present fault instead (dosemu2's descriptor) still ended
+  DOS/4GW. `cpu16`'s `freed_null`, DS/ES/FS/GS only, DOS clients only --
+  and any free LDT entry, not only one the client freed, so a wild
+  selector fails later, at its first use, rather than at its load.
+  And INT 10h 5Fh (a Chips & Technologies probe) answers as absent.
+- **Second Reality: real mode's single-step trap, SGDT, INT 13h, 55h, and
+  SS:SP kept at every INT 21h.** Its loader points INT 1 and 3 at itself,
+  sets TF from an INT 3 handler and decrypts the next instruction from
+  each trap: INT 1 follows an instruction that STARTED with TF set (in
+  real mode), but not INT n, INT3 or INTO (Intel's rule; trapping there
+  handed the BIOS stub to the decryptor) nor a MOV or POP to SS; the
+  BIOS's own INT 1 and INT 3 are an IRET. SGDT/SIDT store a 386's reset tables (its V86
+  test); INT 13h answers for no drive (AH 01h, CF -- DOSBox's); 55h makes
+  the child PSP and makes it current (RBIL); and every INT 21h from real
+  mode keeps its caller's SS:SP in the current PSP, as DOS's entry did,
+  so the end of a child the loader made itself returns on the stack of
+  the loader's last call.
+- **`w16 FILE ARGS`**: everything after FILE is the program's own
+  (`first_operand_ends_options`) -- `-nocdaudio` was read as w16's `-o`.
+- **Tests**: `tools/w16/dos/loadtest.asm` (the trap's count across an
+  INT 21h and a POPF clearing TF, SGDT, INT 13h, 55h and the return on
+  the parent's stack, a control each), `dpmitest.asm`'s selector 40h and
+  freed-selector steps, `gfxtest.asm`'s DAC by `REP OUTSB`/`INSB`, and
+  `cpu16_check`'s cs32 case -- all with positive controls.
+- **On the ASUS (2026-12-05)**: Duke's demo at 95% of real time, 18.6
+  pictures a second; Heretic's at 100%, 27.6; Keen 4 at 100%, 80% idle;
+  Quake keeps real time but draws about 6 pictures a second.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

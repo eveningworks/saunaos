@@ -97,6 +97,7 @@ struct dos16_dpmi {
     struct { uint16_t seg, sel, n; } *dosmem;   // 0100h's blocks and their selectors
     unsigned ndosmem, capdosmem;
     char exc_why[96];             // the fault an exception handler was given, for its default's report
+    struct cpu16_desc bda;        // selector 0040h's: cpu16's gdt40 while this client runs
 };
 
 static const uint8_t ROUTED[3] = { 0x1C, 0x23, 0x24 };
@@ -311,6 +312,8 @@ static void free_all(struct dos16 *d) {
     free(p->blocks);
     free(p->segsel);
     free(p->dosmem);
+    if (d->cpu.gdt40 == &p->bda) d->cpu.gdt40 = 0;
+    d->cpu.freed_null = 0;
     free(p);
     d->dpmi = 0;
 }
@@ -373,6 +376,11 @@ static int mode_switch(struct dos16 *d) {
     struct dos16_dpmi *p = calloc(1, sizeof *p);
     if (!p) { c->flags |= F_CF; c->sreg[S_CS] = cs; c->ip = ip; return 0; }
     d->dpmi = p;
+    p->bda = (struct cpu16_desc){ .kind = D_DATA, .flags = CPU16_DF_LIN, .lin = 0x400, .limit = 0xFFFF,
+                                  .owner = OWNER_HOST };
+    c->gdt40 = &p->bda;
+    c->freed_null = 1;
+    cpu16_desc_changed(c);
     p->bits32 = c->r[R_AX].w & 1;
     p->psp = d->psp;
     p->rm_stack = c->sreg[S_ES];

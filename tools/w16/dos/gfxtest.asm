@@ -1,7 +1,7 @@
 ; gfxtest.asm -- DOS stage 2's graphics, one mode a run (dos16_hostcheck.py's "gfx" cases).
 ; The tail's first letter picks the mode: 1 (13h), 2 (12h planar), X (mode X), 4 (CGA mode 4),
 ; T (40-column text). Each run checks the card's data paths itself -- the latches, the write
-; and read modes, the map mask, the DAC, the BIOS's pixels -- and ends with the number of the
+; and read modes, the map mask, the DAC (in 13h by string I/O too), the BIOS's pixels -- and ends with the number of the
 ; first check that failed (0: all passed), leaving its picture for the host check's probes.
         org 100h
 
@@ -78,6 +78,40 @@ m13:    mov ax, 0013h
         int 10h
         mov al, 5
         cmp byte [es:6], 9Fh
+        jne fail
+        mov dx, 3C8h                    ; DAC 201 by REP OUTSB, read back by REP INSB (a palette load's
+        mov al, 201                     ; string I/O: Wolfenstein 3-D's)
+        out dx, al
+        inc dx
+        mov si, rgb
+        mov cx, 3
+        cld
+        rep outsb
+        mov al, 6
+        cmp si, rgb + 3
+        jne fail
+        mov dx, 3C7h
+        mov al, 201
+        out dx, al
+        mov dx, 3C9h
+        push es
+        push ds
+        pop es
+        mov di, rgbin
+        mov cx, 3
+        rep insb
+        pop es
+        mov al, 7
+        cmp di, rgbin + 3
+        jne fail
+        mov si, rgb
+        mov di, rgbin
+        mov cx, 3
+        push es
+        push ds
+        pop es
+        repe cmpsb
+        pop es
         jne fail
         mov ah, 02h                     ; 'A' in yellow at row 2, column 0: the 8x8 font
         xor bx, bx
@@ -305,3 +339,5 @@ mt:     mov ax, 0001h
         jmp done
 
 forty:  db 'Forty', 13, 10, 'columns$'
+rgb:    db 10, 20, 30
+rgbin:  db 0, 0, 0

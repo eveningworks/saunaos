@@ -11,7 +11,9 @@
 //                                  --shell runs it under our COMMAND.COM, as the window does (a .BAT
 //                                  file too); FILE a folder is a DOS prompt there.
 //                                  TEXT is typed from MS (100) on, a key each 30 ms: ^C is Ctrl-C,
-//                                  \r Enter, \b Backspace, \e Esc, {up} {down} {left} {right} {f1}.
+//                                  \r Enter, \b Backspace, \e Esc, {up} {down} {left} {right} {f1};
+//                                  {wN} types nothing for N ms. --ppm F the last picture, and with
+//                                  --every N one each N ms before it, frame after frame in F.
 //                                  C: is DIR (the program's folder), its current folder the program's.
 //                                  --mouse "MS at X Y W H;MS move DX DY;MS btn B;MS wheel N" gives the
 //                                  mouse its input at emulated millisecond MS (mouse16_at/_move/
@@ -327,7 +329,7 @@ static int key_of(char ch, int *shift) {
 // {sh} {ctl} {alt} {ra} hold theirs for the key after; {kNN} is evdev key NN; {dNN} and {uNN} only
 // press it and only let it go, so a key stays down across the keys between (Alt with keypad digits);
 // {brk} Ctrl+Pause; \r Enter, \b Backspace, \e Esc, \t Tab, \\ a backslash.
-struct typed { int code, shift, ctrl, alt, altgr, only; };   // only: 1 down alone, 2 up alone
+struct typed { int code, shift, ctrl, alt, altgr, only; };   // only: 1 down alone, 2 up alone, 3 a wait
 static int parse_keys(const char *t, struct typed *out, int cap) {
     static const struct { const char *name; int code; } named[] = {
         { "{up}", INPUT_KEY_UP }, { "{down}", INPUT_KEY_DOWN }, { "{left}", INPUT_KEY_LEFT },
@@ -350,6 +352,16 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
             continue;
         }
         held = (struct typed){ 0, 0, 0, 0, 0, 0 };
+        if (t[0] == '{' && t[1] == 'w' && t[2] >= '0' && t[2] <= '9') {   // {wMS}: nothing typed for MS
+            for (int slots = (atoi(t + 2) + 29) / 30; slots-- > 0;) {
+                if (n == cap) return -1;
+                out[n++] = (struct typed){ 0, 0, 0, 0, 0, 3 };
+            }
+            t = strchr(t, '}');
+            if (!t) return -1;
+            t++;
+            continue;
+        }
         if (t[0] == '{' && (t[1] == 'k' || t[1] == 'd' || t[1] == 'u') && t[2] >= '0' && t[2] <= '9') {
             k.code = atoi(t + 2);
             k.only = t[1] == 'd' ? 1 : t[1] == 'u' ? 2 : 0;
@@ -378,7 +390,26 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
         if (!k.code) return -1;
         out[n++] = k;
     }
+    if (*t) return -1;                                // more than fits: refused, not cut short
     return n;
+}
+
+// The machine's picture as the window would draw it, one PPM replacing the file (first) or after what it
+// holds; a text mode writes none.
+static void append_frame(const char *ppm, int first) {
+    static struct dos16_screen s;
+    static uint32_t px[DOS16_GFX_MAX];
+    dos16_snapshot(&g_d, &s);
+    if (!s.gfx) return;
+    vga16_render_gfx(&s, px);
+    FILE *f = fopen(ppm, first ? "wb" : "ab");
+    if (!f) return;
+    fprintf(f, "P6\n%u %u\n255\n", s.w, s.h);
+    for (unsigned i = 0; i < (unsigned)s.w * s.h; i++) {
+        uint8_t rgb[3] = { (uint8_t)(px[i] >> 16), (uint8_t)(px[i] >> 8), (uint8_t)px[i] };
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
 }
 
 static int run_file(int argc, char **argv) {
@@ -386,8 +417,10 @@ static int run_file(int argc, char **argv) {
     const char *sf2 = 0, *cycles = 0;
     int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0;
     struct dos16_machine mach = { DOS16_CARD_SB16, 1, DOS16_MEM_MB_DEFAULT };
-    unsigned at_ms = 100, max_ms = 5000;
+    unsigned at_ms = 100, max_ms = 5000, every = 0;
     int shell = 0;
+    // dispatch-ok: a host test driver's own flags, each a line naming its variable; the values differ
+    // in type (text, a count, a switch, a card's name), which a table would only wrap.
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--shell")) shell = 1;
         else if (!strcmp(argv[i], "--keys") && i + 1 < argc) keys = argv[++i];
@@ -396,6 +429,7 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--c") && i + 1 < argc) snprintf(g_drive_c, sizeof g_drive_c, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--probe") && i + 1 < argc) probe = argv[++i];
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];   // the picture, to look at
+        else if (!strcmp(argv[i], "--every") && i + 1 < argc) every = (unsigned)atoi(argv[++i]);   // a picture each MS too
         else if (!strcmp(argv[i], "--mouse") && i + 1 < argc) mouse = argv[++i];
         else if (!strcmp(argv[i], "--cell") && i + 1 < argc) cells = argv[++i];
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];   // what it sounded like
@@ -428,8 +462,8 @@ static int run_file(int argc, char **argv) {
         char *sl = strrchr(g_drive_c, '/');
         if (sl) *sl = 0;
     }
-    static struct typed typed[512];
-    int ntyped = parse_keys(keys, typed, 512);
+    static struct typed typed[16384];                 // a slot each 30 ms: over 8 minutes of {w} waits
+    int ntyped = parse_keys(keys, typed, (int)(sizeof typed / sizeof typed[0]));
     if (ntyped < 0) { printf("error cannot type %s\n", keys); return 1; }
     uint32_t size = 0;
     uint8_t *img = prompt ? 0 : slurp(path, &size);
@@ -459,6 +493,10 @@ static int run_file(int argc, char **argv) {
     }
     enum dos16_state st = DOS16_RUNNING;
     uint64_t idle = 0;
+    if (every && ppm) {                               // emptied now: the first pictures may be text
+        FILE *f = fopen(ppm, "wb");
+        if (f) fclose(f);
+    }
     FILE *wf = wav ? fopen(wav, "wb") : 0;
     if (wav && !wf) { printf("error cannot write %s\n", wav); return 1; }
     if (wf) fseek(wf, 44, SEEK_SET);                   // the header once the length is known
@@ -467,7 +505,8 @@ static int run_file(int argc, char **argv) {
     for (unsigned ms = 0; ms < max_ms && st == DOS16_RUNNING; ms++) {
         if (ms >= at_ms && (ms - at_ms) % 30 == 0 && (int)((ms - at_ms) / 30) < ntyped) {
             struct typed *k = &typed[(ms - at_ms) / 30];
-            if (k->only) {
+            if (k->only == 3) {
+            } else if (k->only) {
                 dos16_key(&g_d, k->code, k->only == 1);
             } else {
                 if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 1);
@@ -505,6 +544,7 @@ static int run_file(int argc, char **argv) {
         idle += still;
         if (dos16_max_speed(&g_d)) g_d.cycles = DOS16_CYCLES_MAX_FIXED;   // no wall clock to pace to
         if (wf && st == DOS16_RUNNING) fwrite(g_d.audio.frame, sizeof g_d.audio.frame, 1, wf);
+        if (every && ppm && (ms + 1) % every == 0) append_frame(ppm, 0);
     }
     if (wf) {                                         // a canonical 16-bit stereo WAV
         uint32_t data = (uint32_t)ftell(wf) - 44, rate = DOS16_AUDIO_RATE;
@@ -544,15 +584,7 @@ static int run_file(int argc, char **argv) {
         static uint32_t px[DOS16_GFX_MAX];
         vga16_render_gfx(&s, px);
         printf("gfx %s %ux%u %u\n", s.card, s.w, s.h, s.colours);
-        FILE *f = ppm ? fopen(ppm, "wb") : 0;
-        if (f) {
-            fprintf(f, "P6\n%u %u\n255\n", s.w, s.h);
-            for (unsigned i = 0; i < (unsigned)s.w * s.h; i++) {
-                uint8_t rgb[3] = { (uint8_t)(px[i] >> 16), (uint8_t)(px[i] >> 8), (uint8_t)px[i] };
-                fwrite(rgb, 1, 3, f);
-            }
-            fclose(f);
-        }
+        if (ppm) append_frame(ppm, !every);
         for (const char *p = probe; *p;) {
             unsigned x, y;
             if (sscanf(p, "%u,%u", &x, &y) != 2) break;
@@ -668,7 +700,7 @@ int main(int argc, char **argv) {
     if (argc >= 3 && !strcmp(argv[1], "run")) return run_file(argc, argv);
     if (argc == 3 && !strcmp(argv[1], "render")) return render(argv[2]);
     if (argc == 5 && !strcmp(argv[1], "fuzz")) return fuzz(argv[2], atoi(argv[3]), (unsigned)atoi(argv[4]));
-    fprintf(stderr, "usage: dos16_check real | mz FILE | run FILE [TAIL] [--keys T] [--at MS] [--ms MAX] [--c DIR] | "
+    fprintf(stderr, "usage: dos16_check real | mz FILE | run FILE [TAIL] [--keys T] [--at MS] [--ms MAX] [--c DIR] [--ppm F [--every MS]] | "
                     "render OUT | fuzz FILE N SEED\n");
     return 2;
 }

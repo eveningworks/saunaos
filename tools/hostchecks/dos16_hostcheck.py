@@ -145,7 +145,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
            "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
-           "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm"]
+           "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -337,6 +337,23 @@ CONTROLS = [
      "    return -1;", "dpmitest"),
     ("the raw switch down stays in protected mode", "dosdpmi16.c", "    set_mode(c, !to_pm);", "    set_mode(c, 0);",
      "dpmitest"),
+    ("no single-step trap", "cpu16.c", "        if (tf && !c->trap_skip && c->real && !c->fault && !c->exited) interrupt_real(c, 1);",
+     "        (void)tf;", "loadtest"),
+    ("a trap after INT n too", "cpu16.c", "        if (tf && !c->trap_skip && c->real", "        if (tf && c->real",
+     "loadtest"),
+    ("SGDT refused in real mode", "cpu16.c", "        if (c->real && (m.reg == 0 || m.reg == 1) && m.mod != 3) {",
+     "        if (0) {", "loadtest"),
+    ("INT 13h stops the program", "bios16.c", " [0x13] = int13,", " [0x14] = int13,", "loadtest"),
+    ("55h's child PSP not made current", "dos16.c", "    d->psp = seg;\n    return 0;\n}", "    return 0;\n}",
+     "loadtest"),
+    ("the caller's stack kept at EXEC only", "dos16.c",
+     "    if (c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C",
+     "    if (0 && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C", "loadtest"),
+    ("a freed selector popped faults", "cpu16.c", "c->freed_null && s != S_SS", "0 && s != S_SS", "dpmitest"),
+    ("selector 40h is no selector", "cpu16.c", "    if ((sel & 0xFFFC) == 0x40 && c->gdt40) return c->gdt40;\n", "",
+     "dpmitest"),
+    ("string I/O moves nothing", "cpu16.c", "        string_op(c, &in, op);\n        return;\n    case 0x70:",
+     "        ip_add(c, 0);\n        return;\n    case 0x70:", "gfx1"),
     ("EMS maps a page without copying the frame's back", "ems16.c", "    flush(d, p);\n    if (page == 0xFFFF)",
      "    if (page == 0xFFFF)", "ems"),
     ("EMM386's name is not at offset 0Ah", "ems16.c", "'E', 'M', 'M', 'X', 'X', 'X', 'X', '0'",
@@ -385,6 +402,7 @@ EXPECT = {
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
     "synctest": ("ended 0", ["SYNC OK"], (1, 0)),
     "necheck": ("ended 0", ["NE STUB OK"], (1, 0)),
+    "loadtest": ("ended 0", ["LOAD OK"], (1, 0)),
     "keys": ("ended 0", ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00",
                          "Bye."], (6, 0)),
     "filetest": ("ended 0", ["FILES OK"], (1, 0)),

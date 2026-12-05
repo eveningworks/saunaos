@@ -63,7 +63,9 @@ page, because ASan cannot see into generated code.
 
 POSITIVE CONTROL (--positive-control): in a COPY of cpu16.c, ADC loses its
 carry-in, SAR stops sign-extending, a SIB byte's scale is ignored and a
-66-prefixed push pushes a word, and in one of cpu16_x87.c FLDENV
+66-prefixed push pushes a word, a far jump's new D bit leaves the fetch
+window current (mode 16's cs32 case: a 16-bit handler entered straight
+after a jump into 32-bit code), and in one of cpu16_x87.c FLDENV
 stops turning the registers for a new TOP and stores stop reaching memory
 (the oracle must go red each time), and
 mem() loses its limit check (the ASan fuzz of random code must go red);
@@ -131,6 +133,7 @@ CONTROLS = [
      "10 * ((i + top - top0) & 7)", "10 * ((i + 0 * (top - top0)) & 7)"),
     ("x87 a store never reaches memory", X87,
      "    if (len && !reads_only(op, reg)) memcpy(p, buf, len);\n", "\n"),
+    ("cs32 changed with the fetch window left current", CPU, "    c->fetch_gen = c->desc_gen - 1;\n}", "}"),
     # The 32-bit segments, run in mode 32: the D bit ignored, a B-bit stack still moving SP.
     ("32-bit code decoded as 16-bit", CPU, ".o32 = c->cs32, .a32 = c->cs32 }", ".o32 = 0, .a32 = 0 }", "32"),
     ("32-bit stack moves SP only", CPU,

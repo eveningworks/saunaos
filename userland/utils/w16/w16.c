@@ -104,6 +104,7 @@ static const struct uargs_prog PROG = {
                "Only a few functions are implemented so far: a program that calls one\n"
                "that is not ends, naming it.",
     .opts = OPTS,
+    .first_operand_ends_options = 1,               // `w16 QUAKE.EXE -nocdaudio`: the program's own
     .notes = "Exit status: the program's own, 1 the file was refused, 2 a usage error.\n"
              "A program that faults, or calls a function w16 does not have, ends w16\n"
              "with SIGABRT and a crash report that names why.",
