@@ -1073,7 +1073,9 @@ the rest in the sweep. Each stays a standalone script with its own
   reflected and its results back, 0300h, IRQ 0 in protected mode, INT 1Ch
   routed up and chained down, IRQ 0 coming up while a 0301h call waits
   in real mode, a callback, a divide error caught and stepped over, DOS
-  and linear memory, the virtual interrupt flag and the raw switches
+  and linear memory, the virtual interrupt flag, IRQ 1 in protected mode
+  reading port 60h and chained down to the BIOS's (two grey Downs typed,
+  two keys buffered), and the raw switches
   (`run --trace` logs every DOS, BIOS and DPMI call; `--cycles`,
   `--no-jit` and `--jit-stats` as w16's). The machine a program's settings
   make (stage 5; `run --card NAME`, `--mem MB`, `--no-ems`, `--last` for the
@@ -1098,7 +1100,7 @@ the rest in the sweep. Each stays a standalone script with its own
   per check in copies (`sel << 3`, no
   relocations, flags not reaching the IRET's frame, the ninth dot blank,
   the relocation table unbounded, INT 9 with no EOI, the PIT at twice its
-  rate, an NE marked for OS/2 taken for Windows', a control word raising no IRQ 0, an unmasked IRQ waiting for the
+  rate, the 8042 loading its next byte at once, an NE marked for OS/2 taken for Windows', a control word raising no IRQ 0, an unmasked IRQ waiting for the
   slice's end, a dup that opens the file afresh, a child's end ending the machine,
   a child's memory kept, no inherited handles, a pipe's reader on the
   console, GOTO finding no label, no history, a drive forgetting its

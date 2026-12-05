@@ -273,7 +273,12 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
 - **The keyboard** (`kbd16.c`): keys by position from the compositor
   become set-1 scan codes (evdev's 1-88 ARE them; the grey keys E0-
   prefixed, Pause its six bytes), with typematic repeat made from emulated
-  time (500 ms, 10.9 a second, or INT 16h 0305h's). INT 9 keeps 40:17,
+  time (500 ms, 10.9 a second, or INT 16h 0305h's). The 8042 loads the
+  next byte a byte-time after a read (`KBC_BYTE_NS`, DOSBox's KEYDELAY), as a keyboard's
+  serial line brings it: a game's INT 9 that reads port 60h and chains
+  to the BIOS's must leave the BIOS the same byte, or E0 50's 50 is
+  taken twice and a grey arrow moves a menu two rows (Tyrian's SETUP
+  did). INT 9 keeps 40:17,
   40:18 and 40:96 and the 16-key buffer at 40:1E with the IBM BIOS's
   words, the US layout's characters; INT 16h 00h-03h, 05h, 09h-12h. The
   timer's INT 8 is guest code around a BOP, so a 1Ch hook runs before the

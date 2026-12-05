@@ -9,7 +9,8 @@
 ; from real mode and which chains back down; IRQ 0 again WHILE A 0301h CALL RUNS IN REAL MODE (the
 ; interrupt comes up to the handler); a
 ; real-mode callback called from real mode; a divide error caught by 0203h's handler and stepped
-; over; DOS memory; linear memory; the virtual interrupt flag; a raw switch down and back. Prints
+; over; DOS memory; linear memory; the virtual interrupt flag; a raw switch down and back; an IRQ 1
+; handler reading port 60h and chaining down to the BIOS's, two grey Downs leaving two keys. Prints
 ; "DPMI OK" and ends with 0, or names the step that failed and ends with 1.
         bits 16
         org 0x100
@@ -385,6 +386,53 @@ start:
         cmp al, 1
         jne bad
 
+        step s_chain9                   ; IRQ 1 in protected mode chained down to the BIOS's INT 9, as
+        mov ax, 0204h                   ; Tyrian's: both read port 60h in one interrupt and must see the
+        mov bl, 9                       ; same byte, so two grey Downs (E0 50, E0 D0 each, typed by the
+        int 31h                         ; host check) leave exactly two keys in the BIOS's buffer
+        mov [old9], edx
+        mov [old9 + 4], cx
+        mov ax, 0205h
+        mov bl, 9
+        mov cx, cs
+        mov edx, irq1
+        int 31h
+        jc bad
+        sti
+        mov eax, [gs:6Ch]               ; three seconds' ticks at most: keys that came before the hook
+        add eax, 55                     ; went to the BIOS alone, and this step fails by its name
+.wait9: cmp word [seen9], 8
+        jae .got9
+        cmp [gs:6Ch], eax
+        jb .wait9
+        jmp bad
+.got9:
+        mov eax, [gs:6Ch]               ; a couple of ticks more, for anything left in flight
+        add eax, 2
+.set9:  cmp [gs:6Ch], eax
+        jb .set9
+        mov ax, 0205h                   ; the host's own back
+        mov bl, 9
+        mov cx, [old9 + 4]
+        mov edx, [old9]
+        int 31h
+        mov ax, [gs:1Ch]                ; tail - head, in the BDA's 32-byte ring
+        sub ax, [gs:1Ah]
+        and ax, 1Fh
+        cmp ax, 4
+        jne bad
+        movzx ebx, word [gs:1Ah]
+        cmp word [gs:ebx], 50E0h        ; both Down, its E0 kept
+        jne bad
+        add bx, 2
+        cmp bx, 3Eh
+        jb .next9
+        mov bx, 1Eh
+.next9: cmp word [gs:ebx], 50E0h
+        jne bad
+        mov ax, [gs:1Ch]                ; taken
+        mov [gs:1Ah], ax
+
         step s_raw                      ; down to real mode and back by the raw switches
         mov ax, 0306h
         int 31h
@@ -424,6 +472,17 @@ irq0:                                   ; 32-bit frame; chains to the old handle
 .on:    pop ax
         pop ds
         o32 jmp far [cs:old8]
+
+irq1:                                   ; 32-bit frame: a look at port 60h, then the old handler's
+        push ds
+        push ax
+        mov ax, [cs:dsel]
+        mov ds, ax
+        in al, 60h
+        inc word [seen9]
+        pop ax
+        pop ds
+        o32 jmp far [cs:old9]
 
 int1c:                                  ; counts, and chains on (to real mode's 1Ch, not back here)
         push ds
@@ -531,6 +590,7 @@ s_dosmem  db "dos memory", 13, 10, "$"
 s_linear  db "linear memory", 13, 10, "$"
 s_vif     db "vif", 13, 10, "$"
 s_raw     db "raw switch", 13, 10, "$"
+s_chain9  db "irq 1 chained", 13, 10, "$"
 xsrc     db "0123456789ABCDEF"
 xdst     times 16 db 0
 probe    dw 0A55Ah
@@ -558,6 +618,9 @@ ticks    dw 0
 ticks1c  dw 0
 old8     dd 0
          dw 0
+old9     dd 0
+         dw 0
+seen9    dw 0
 old1c    dd 0
          dw 0
 pm2rm    dd 0

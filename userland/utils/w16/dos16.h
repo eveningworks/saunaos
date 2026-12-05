@@ -129,6 +129,7 @@ struct pc16_kbc {
     uint8_t q[PC16_KBQ];
     unsigned head, n;
     uint8_t out, obf;           // port 60h's byte, and whether it is unread (64h bit 0)
+    uint64_t ready_ns;          // the next byte reaches the output buffer no sooner (emulated ns)
     uint8_t cmd;                // a controller command (64h) waiting for its byte at 60h
     uint8_t kbd_cmd;            // a keyboard command (60h) waiting for its argument
     uint8_t port61;

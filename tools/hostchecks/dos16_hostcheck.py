@@ -206,6 +206,8 @@ CONTROLS = [
     ("the PIT runs at twice its rate", "pc16.c", "#define PIT_HZ 1193182ull", "#define PIT_HZ 2386364ull", "timertest"),
     ("a control word raises no IRQ 0", "pc16.c", "        if (was_low && t->mode != 0) pc16_irq(d, 0);\n",
      "        (void)was_low;\n", "synctest"),
+    ("the 8042 loads its next byte at once", "pc16.c", "    if (d->kbc.obf) d->kbc.ready_ns = pc16_now_ns(d) + KBC_BYTE_NS;",
+     "    (void)0;", "dpmitest"),
     ("an NE marked for OS/2 is taken for Windows'", "mz.c", "&& at + 0x36 < size && sig[0x36] == 1) return 1;",
      "&& at + 0x36 < size && 0) return 1;", "necheck"),
     ("an unmasked IRQ waits for the slice's end", "pc16.c", "    if (d->in_slice && pic_ack(d, 1) >= 0) d->cpu.cut = 1;\n",
@@ -484,6 +486,8 @@ ARGS = {
     # "hi!" (Shift and 1: four codes), Enter, F1: 12 scan codes; the wait after is 18 ticks, idle
     "keytest": ["--keys", "hi!\\r{f1}"],
     "keys": ["--keys", "ada\\rx{f1}\\e"],
+    # two grey Downs for its chained IRQ 1 step: typed after the step has hooked the vector
+    "dpmitest": ["--keys", "{down}{down}", "--at", "1500"],
 }
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions

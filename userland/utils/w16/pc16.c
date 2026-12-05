@@ -283,10 +283,11 @@ void pc16_key_bytes(struct dos16 *d, const uint8_t *b, unsigned n) {
     for (unsigned i = 0; i < n; i++) kbq_push(d, b[i], 0);
 }
 
-// The next byte into the output buffer once the last was read, raising IRQ 1.
+// The next byte into the output buffer once the last was read and the keyboard's serial line has
+// brought it, raising IRQ 1.
 static void kbc_update(struct dos16 *d) {
     struct pc16_kbc *k = &d->kbc;
-    if (k->obf || !k->n) return;
+    if (k->obf || !k->n || pc16_now_ns(d) < k->ready_ns) return;
     k->out = k->q[k->head];
     k->head = (k->head + 1) % PC16_KBQ;
     k->n--;
@@ -294,7 +295,13 @@ static void kbc_update(struct dos16 *d) {
     pc16_irq(d, 1);
 }
 
+// THE NEXT BYTE COMES A WHILE AFTER A READ, not at once: a keyboard sends each byte over its serial
+// line. A game's INT 9 that reads port 60h and chains to the BIOS's, which reads it again, must find
+// the SAME byte there -- with the next one loaded at once, the BIOS took E0 50's 50 at the E0 and again
+// at its own interrupt, and Tyrian's menus moved two rows a key. DOSBox's KEYDELAY, 0.3 ms.
+#define KBC_BYTE_NS 300000ull
 uint8_t pc16_kbc_read(struct dos16 *d) {
+    if (d->kbc.obf) d->kbc.ready_ns = pc16_now_ns(d) + KBC_BYTE_NS;
     d->kbc.obf = 0;
     return d->kbc.out;                               // read again, the byte is still there
 }
@@ -455,6 +462,7 @@ static uint64_t next_due(const struct dos16 *d) {
     uint64_t due = pit0_due(d), sb = sb16_due(d);
     if (sb < due) due = sb;
     if (d->beep_end_ns && d->beep_end_ns < due) due = d->beep_end_ns;
+    if (!d->kbc.obf && d->kbc.n && d->kbc.ready_ns < due) due = d->kbc.ready_ns;   // the keyboard's next byte
     return due;
 }
 
