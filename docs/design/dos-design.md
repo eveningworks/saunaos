@@ -1199,6 +1199,6 @@ Nukem 3D 1.3d, Heretic 1.2, Quake 1.06 (shareware) and Second Reality
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and
-  raw INT 13h disk writes.
+  raw INT 13h disk access: INT 13h answers for no drive.
 - Windows 3.x's own enhanced mode started from DOS: w16 runs Windows
   programs directly.

@@ -1014,7 +1014,9 @@ the rest in the sweep. Each stays a standalone script with its own
   (the PIT at 1000 Hz under its own INT 8, about 500 emulated ms),
   `synctest` (IRQ 0 synced to the retrace, Tyrian 2000's way: one a frame
   from the control word's edge, taken at a brief unmask), `necheck` (an NE
-  marked for OS/2 runs its DOS stub) and
+  marked for OS/2 runs its DOS stub), `loadtest` (real mode's single-step
+  trap counted across an INT 21h and a POPF clearing TF, SGDT, INT 13h
+  for no drive, a 55h child PSP ended back on the parent's stack) and
   `filetest` (JFT handles, a dup sharing the position, find, delete) run
   to their end with keys typed by scan code and the screen read back as
   text, the clock's milliseconds and idle share asserted, and a program
@@ -1073,7 +1075,8 @@ the rest in the sweep. Each stays a standalone script with its own
   reflected and its results back, 0300h, IRQ 0 in protected mode, INT 1Ch
   routed up and chained down, IRQ 0 coming up while a 0301h call waits
   in real mode, a callback, a divide error caught and stepped over, DOS
-  and linear memory, the virtual interrupt flag, IRQ 1 in protected mode
+  and linear memory, a freed selector popped as null, selector 40h over
+  the BIOS data area, the virtual interrupt flag, IRQ 1 in protected mode
   reading port 60h and chained down to the BIOS's (two grey Downs typed,
   two keys buffered), and the raw switches
   (`run --trace` logs every DOS, BIOS and DPMI call; `--cycles`,
