@@ -120,6 +120,7 @@ struct pc16_pit {
     uint64_t start_ns;          // when counting began, in emulated time
     uint64_t gate_low_ns;       // counter 2: when port 61h's gate last went low (mode 0 pauses there)
     uint64_t fired;             // counter 0: the periods whose IRQ 0 has been raised
+    uint8_t unloaded;           // a control word written, its count not yet: counter 0 raises no IRQ 0
 };
 
 // The 8042 keyboard controller (pc16.c): the bytes the keyboard sent, port 60h's output buffer.

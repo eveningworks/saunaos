@@ -211,6 +211,9 @@ struct cpu16 {
     // A block that loops to its own start runs on until c->steps would pass jit_stop (jit16.c sets it);
     // jit_early says it left before an instruction it could not do, which the interpreter takes next.
     uint64_t jit_stop;
+    // The host's device made an interrupt deliverable mid-slice (an unmask, an EOI, a port write that
+    // raised one): a budgeted run stops after this instruction so the host takes it, as the chip would.
+    uint8_t cut;
     uint8_t jit_early;
 };
 

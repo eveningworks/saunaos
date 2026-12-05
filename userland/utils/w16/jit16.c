@@ -320,7 +320,7 @@ uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op) {
     j->st.callout[op & 511]++;
     cpu16_jit_step(c);
     if (c->fault || c->exited) { j->st.callout_exit++; return 2; }
-    if (c->ip != next || c->sreg[S_CS] != cs || (!b16 && (c->sreg[S_DS] != ds || c->sreg[S_SS] != ss)) ||
+    if (c->cut || c->ip != next || c->sreg[S_CS] != cs || (!b16 && (c->sreg[S_DS] != ds || c->sreg[S_SS] != ss)) ||
         c->desc_gen != gen || j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF)) {
         j->st.callout_exit++;
         return 1;
@@ -377,6 +377,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
         j->st.runs++;
         j->st.run_insns += n;
         ran = 1;
+        if (until && c->cut) break;      // an interrupt to take: a budgeted run's (cpu16_run)
         if (c->jit_early) {
             // Left before an instruction it could not do: the interpreter does it, then looks again.
             j->st.exit_slow++;

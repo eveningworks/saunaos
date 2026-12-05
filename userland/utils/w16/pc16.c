@@ -13,8 +13,10 @@
 // INTERRUPTS ARE TAKEN BETWEEN SLICES: a slice runs to the next PIT or Sound
 // Blaster event at most, and while an interrupt waits on IF it runs a few
 // instructions at a time, so a CLI ... STI section delays it by a handful of
-// instructions, as on the chip. A PORT READ SEES TIME WITHIN THE SLICE: the
-// clock counts the CPU's steps as they happen, and every port access costs a
+// instructions, as on the chip. A port write that makes one deliverable
+// mid-slice (an unmask, an EOI, an edge) ends the slice after its
+// instruction (cpu16's `cut`): a brief unmask must not wait a millisecond.
+// A PORT READ SEES TIME WITHIN THE SLICE: the clock counts the CPU's steps as they happen, and every port access costs a
 // microsecond's steps, the ISA bus's -- DOSBox's IO delay -- or a loop polling
 // the OPL's status for its 80-microsecond timer would never see it expire.
 #include "dos16.h"
@@ -34,9 +36,20 @@ uint64_t pc16_now_ns(const struct dos16 *d) {
 
 // --- the 8259s ------------------------------------------------------------------
 
+static int pic_ack(struct dos16 *d, int peek);
+
+// An interrupt that became deliverable while the CPU runs a slice (a port write raised it, unmasked it
+// or ended the one in service) is taken after this instruction, not at the slice's end: a game that
+// unmasks IRQ 0 for a few instructions a frame -- Tyrian 2000's vertical-retrace sync -- otherwise
+// never gets it (DOSBox ends its CPU slice the same way).
+static void pic_check(struct dos16 *d) {
+    if (d->in_slice && pic_ack(d, 1) >= 0) d->cpu.cut = 1;
+}
+
 void pc16_irq(struct dos16 *d, int irq) {
     if (irq < 8) d->pic.m.irr |= (uint8_t)(1u << irq);
     else d->pic.s.irr |= (uint8_t)(1u << (irq - 8));
+    pic_check(d);
 }
 
 static void eoi(struct pc16_8259 *p) {
@@ -106,6 +119,7 @@ static void chip_out(struct pc16_8259 *p, int cmd, uint8_t v) {
 
 static void pic_out(struct dos16 *d, uint16_t port, uint8_t v) {
     chip_out(port >= 0xA0 ? &d->pic.s : &d->pic.m, !(port & 1), v);
+    pic_check(d);
 }
 
 static uint8_t pic_in(struct dos16 *d, uint16_t port) {
@@ -152,7 +166,7 @@ static int pit_out(const struct dos16 *d, const struct pc16_pit *t) { return pit
 // Counter 0's next IRQ 0, in emulated ns: the end of its next period (a one-shot mode fires once).
 static uint64_t pit0_due(const struct dos16 *d) {
     const struct pc16_pit *t = &d->pit[0];
-    if ((t->mode == 0 || t->mode == 1) && t->fired) return UINT64_MAX;
+    if (t->unloaded || ((t->mode == 0 || t->mode == 1) && t->fired)) return UINT64_MAX;
     unsigned __int128 clocks = (unsigned __int128)(t->fired + 1) * t->reload;
     return t->start_ns + (uint64_t)((clocks * NS + PIT_HZ - 1) / PIT_HZ);
 }
@@ -162,7 +176,10 @@ static void pit_load(struct dos16 *d, unsigned ch, uint32_t count) {
     t->reload = count ? count : 0x10000;
     t->start_ns = pc16_now_ns(d);
     t->fired = 0;
+    t->unloaded = 0;
 }
+
+static void pit_update(struct dos16 *d);
 
 static void pit_out_port(struct dos16 *d, uint16_t port, uint8_t v) {
     if (port == 0x42 || (port == 0x43 && v >> 6 == 2)) {
@@ -179,9 +196,18 @@ static void pit_out_port(struct dos16 *d, uint16_t port, uint8_t v) {
             t->lo_next = 0;
             return;
         }
+        // A control word sets OUT to the new mode's first state, high except mode 0's -- counter 0's OUT
+        // going low to high is IRQ 0's edge -- and no period of counter 0 ends until its count comes
+        // (only IRQ 0's schedule waits: a count read or OUT in between still runs on the old one). Tyrian 2000
+        // reloads mode 3 at each vertical retrace with a count longer than a frame, so the count never
+        // runs out and that edge is the only IRQ 0 it gets (DOSBox raises it the same way).
+        if (ch == 0) pit_update(d);                  // what was due before this write first
+        int was_low = ch == 0 && !t->unloaded && !pit_out(d, t);
         t->access = (v >> 4) & 3;
         t->mode = (v >> 1) & 7;
         if (t->mode > 5) t->mode &= 3;               // 6 and 7 are 2 and 3
+        t->unloaded = 1;
+        if (was_low && t->mode != 0) pc16_irq(d, 0);
         t->lo_next = t->wlo_next = 0;
         t->latched = 0;
         return;
@@ -511,6 +537,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         uint64_t before = c->steps;
         d->slice_steps = before;
         d->in_slice = 1;
+        c->cut = 0;                                    // a slice that ended anyway took it already
         int r = cpu16_run_for(c, n);
         d->in_slice = 0;
         d->pos += (uint32_t)(c->steps - before);

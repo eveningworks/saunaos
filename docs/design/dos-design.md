@@ -1104,16 +1104,28 @@ machine with none). RTM takes ours, as a 16-bit client.
   emulated millisecond while it waits: INT 33h's calls without a pointer
   are answered in protected mode while nothing hooked real mode's
   vector (`pm_mouse()`), where each was two mode switches.
+- **Tyrian 2000** syncs IRQ 0 to the vertical retrace: once a frame it
+  masks IRQ 0, waits for a retrace to start, reloads counter 0 in mode 3
+  with 4300h -- a little longer than a 70 Hz frame, so the count never
+  runs out -- and unmasks it for a few instructions. Its only IRQ 0 is the
+  8254's: the control word sets OUT high, and OUT was low, the period's
+  second half (DOSBox raises IRQ 0 there too). Taking it needs the
+  interrupt the moment the unmask makes it deliverable, so a port write
+  that does (an unmask, an EOI, an edge) ends the CPU's slice after its
+  instruction (`cpu16`'s `cut`; DOSBox ends its slice the same way). Without
+  either, the game stayed on its logo for ever. `tools/w16/dos/synctest.asm`
+  is the same pattern in the repo.
 - **Tests**: `tools/w16/dos/pmdos.asm` in `dos16_hostcheck.py` -- the copy
   of itself that goes resident, the second client refused and then
   allowed, the extension, the PSP, both DTAs, a file made, found, read
   into a 48h block, 25h/35h, 34h and 5D06h, and #NP on a data load, a
   far CALL and a RETF -- with a positive control each; LAR and LSL
   answer for a not-present selector (P clear), as a 386 does; and, local only,
-  Tyrian: RTM loading it, and its demo drawn 16 s in.
+  Tyrian: RTM loading it, and its demo drawn 16 s in; Tyrian 2000 past
+  its logo to its demo, 30 s in.
 - **Not built**: INT 10h's calls and INT 33h's pointer calls and EXEC
   from protected mode; translation for 32-bit clients; Windows' LDT
-  alias; Tyrian 2000.
+  alias.
 
 ## Not planned
 

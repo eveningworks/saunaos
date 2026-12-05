@@ -144,7 +144,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
            "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
-           "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm"]
+           "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
+           "tools/w16/dos/synctest.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -203,6 +204,10 @@ CONTROLS = [
      "batch"),
     ("GOTO finds no label", "command16.c", "            if (!strcasecmp(lab, want)) {", "            if (!strcasecmp(lab, want) && 0) {", "batch"),
     ("the PIT runs at twice its rate", "pc16.c", "#define PIT_HZ 1193182ull", "#define PIT_HZ 2386364ull", "timertest"),
+    ("a control word raises no IRQ 0", "pc16.c", "        if (was_low && t->mode != 0) pc16_irq(d, 0);\n",
+     "        (void)was_low;\n", "synctest"),
+    ("an unmasked IRQ waits for the slice's end", "pc16.c", "    if (d->in_slice && pic_ack(d, 1) >= 0) d->cpu.cut = 1;\n",
+     "    (void)d;\n", "synctest"),
     ("dup'd handles do not share a position", "dos16.c",
      "    int h = new_handle(d, (uint8_t)sft);\n    if (h < 0) return fail(d, E_TOO_MANY);",
      "    int fh = sft >= SFT_FILE ? w16_open_dos(\"TEST.TXT\", 1, 0, 0, 0) : -1;\n"
@@ -374,6 +379,7 @@ EXPECT = {
     "memtest": ("ended 0", ["MEM OK"], (0, 6)),
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
+    "synctest": ("ended 0", ["SYNC OK"], (1, 0)),
     "keys": ("ended 0", ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00",
                          "Bye."], (6, 0)),
     "filetest": ("ended 0", ["FILES OK"], (1, 0)),
@@ -943,7 +949,8 @@ def screen(exe, path, keys, ms, at=None):
 OW = os.path.expanduser(os.environ.get("SAUNAOS_OW", "~/CodingProjects/saunaos-other/openwatcom/ow"))
 DOOM_DOS = os.path.expanduser(os.environ.get("SAUNAOS_DOOM_DOS", "~/CodingProjects/saunaos-other/doom-dos/game"))
 # Tyrian 2.1, the authors' freeware release, and the tyrian.cfg its own first-run setup wrote (FM music,
-# Sound Blaster effects): without one it stops at that setup screen.
+# Sound Blaster effects): without one it stops at that setup screen. Tyrian 2000 (game/tyrian2000) takes
+# the same file.
 TYRIAN = os.path.expanduser(os.environ.get("SAUNAOS_TYRIAN", "~/CodingProjects/saunaos-other/tyrian"))
 DOS4GW_HELLO = rb"""#include <stdio.h>
 #include <stdlib.h>
@@ -1106,6 +1113,41 @@ def tyrian(exe, tmp, fail):
         print(f"  ok  Tyrian: its demo plays 16 s in ({len(view)} colours in the view, the panel drawn)")
 
 
+def tyrian2000(exe, tmp, fail):
+    """Tyrian 2000, when this machine has it (local only): it syncs IRQ 0 to the vertical retrace with a
+    count longer than a frame, so only the control word's edge, taken at a brief unmask, moves it past
+    its first logo (synctest.asm is the same in the repo)."""
+    game = os.path.join(TYRIAN, "game", "tyrian2000")
+    if not os.path.exists(os.path.join(game, "tyrian2k.exe")) or not os.path.exists(os.path.join(TYRIAN, "tyrian.cfg")):
+        print(f"  --  Tyrian 2000: SKIPPED -- no tyrian2000 and tyrian.cfg in {TYRIAN} (its files stay local)")
+        return
+    d = os.path.join(tmp, "tyrian2000")
+    shutil.copytree(game, d)
+    for f in os.listdir(d):
+        if f.upper() != f:
+            os.rename(os.path.join(d, f), os.path.join(d, f.upper()))
+    shutil.copy(os.path.join(TYRIAN, "tyrian.cfg"), os.path.join(d, "TYRIAN.CFG"))
+    ppm = os.path.join(tmp, "tyrian2000.ppm")
+    out = subprocess.run([exe, "run", os.path.join(d, "TYRIAN2K.EXE"), "--ms", "30000", "--keys", "n", "--at", "3000",
+                          "--ppm", ppm], capture_output=True, text=True, errors="replace")
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    if out.returncode or not out.stdout.startswith("running after") or not frames or frames[-1][0] != 320:
+        fail("tyrian", "Tyrian 2000 drew no game picture:\n  " + "\n  ".join(out.stdout.splitlines()[:6]))
+        return
+    w, px = frames[-1]
+
+    def at(x, y):
+        i = (y * w + x) * 3
+        return tuple(px[i:i + 3])
+    # Its demo, 30 s in: the play area and the panel at the right; the logo it stuck on is black there.
+    view = {at(x, y) for x in range(0, 260, 4) for y in range(8, 180, 4)}
+    hud = {at(x, y) for x in range(266, 320, 2) for y in range(0, 200, 4)}
+    if len(view) < 24 or len(hud) < 8:
+        fail("tyrian", f"Tyrian 2000 is not at its demo 30 s in: {len(view)} colours in the view, {len(hud)} in the panel")
+    else:
+        print(f"  ok  Tyrian 2000: past its logo, its demo plays 30 s in ({len(view)} colours in the view, the panel drawn)")
+
+
 def msdos_tools(exe, tmp, fail):
     """MS-DOS 6.22's TREE, DEBUG, EXPAND, QBasic and EDIT from the reference VM, when it is here."""
     calc_ex_, calc = os.path.join(W311, "en", "install", "CALC.EX_"), os.path.join(W311, "en", "expanded", "CALC.EXE")
@@ -1263,6 +1305,7 @@ def check(exe, files, tmp, msdos=True):
         msdos_tools(exe, tmp, fail)
         extender_programs(exe, tmp, fail)
         tyrian(exe, tmp, fail)
+        tyrian2000(exe, tmp, fail)
 
     for name in ("hello", "helloexe"):
         fz = subprocess.run([exe, "fuzz", files[name], "3000", "11"], capture_output=True, text=True, errors="replace")

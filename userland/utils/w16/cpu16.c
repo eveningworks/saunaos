@@ -1727,7 +1727,11 @@ int cpu16_run(struct cpu16 *c, uint64_t max_steps) {
     c->jit_probe = 1;                    // a callback's first instruction may start a block
     while (!c->fault && !c->exited) {
         if (c->sentinel && c->sreg[S_CS] == c->sentinel && c->ip == depth) return 0;
-        if (until && c->steps >= until) { cpu16_set_fault(c, FAULT_LIMIT, "step budget"); break; }
+        if (until && (c->steps >= until || c->cut)) {
+            c->cut = 0;
+            cpu16_set_fault(c, FAULT_LIMIT, "step budget");
+            break;
+        }
         // Translated blocks run only where control just arrived (cpu16.h): asking at every
         // instruction would cost the interpreted code a lookup each.
         if (c->jit_probe) {
