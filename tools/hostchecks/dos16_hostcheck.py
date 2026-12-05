@@ -145,7 +145,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
            "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
-           "tools/w16/dos/synctest.asm"]
+           "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -206,6 +206,8 @@ CONTROLS = [
     ("the PIT runs at twice its rate", "pc16.c", "#define PIT_HZ 1193182ull", "#define PIT_HZ 2386364ull", "timertest"),
     ("a control word raises no IRQ 0", "pc16.c", "        if (was_low && t->mode != 0) pc16_irq(d, 0);\n",
      "        (void)was_low;\n", "synctest"),
+    ("an NE marked for OS/2 is taken for Windows'", "mz.c", "&& at + 0x36 < size && sig[0x36] == 1) return 1;",
+     "&& at + 0x36 < size && 0) return 1;", "necheck"),
     ("an unmasked IRQ waits for the slice's end", "pc16.c", "    if (d->in_slice && pic_ack(d, 1) >= 0) d->cpu.cut = 1;\n",
      "    (void)d;\n", "synctest"),
     ("dup'd handles do not share a position", "dos16.c",
@@ -380,6 +382,7 @@ EXPECT = {
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
     "synctest": ("ended 0", ["SYNC OK"], (1, 0)),
+    "necheck": ("ended 0", ["NE STUB OK"], (1, 0)),
     "keys": ("ended 0", ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00",
                          "Bye."], (6, 0)),
     "filetest": ("ended 0", ["FILES OK"], (1, 0)),
@@ -518,7 +521,7 @@ def assemble(tmp):
     out = {}
     for s in SAMPLES:
         name = os.path.splitext(os.path.basename(s))[0]
-        exe = name in ("helloexe",)
+        exe = name in ("helloexe", "necheck")
         folder = os.path.join(tmp, name)               # each its own C:, so filetest's file is its own
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, name + (".exe" if exe else ".com"))
@@ -1148,6 +1151,24 @@ def tyrian2000(exe, tmp, fail):
         print(f"  ok  Tyrian 2000: past its logo, its demo plays 30 s in ({len(view)} colours in the view, the panel drawn)")
 
 
+def tyrian2000_setup(exe, tmp, fail):
+    """Tyrian 2000's SETUP.EXE opened by itself, as the window starts it (under our COMMAND /C): an NE
+    marked for OS/2, DOS's to run -- its stub starts RTM -- and its menu drawn in 320x200x256 (40 colours
+    in the sample when measured; a refused or text-mode run has a handful)."""
+    d = os.path.join(tmp, "tyrian2000")
+    if not os.path.exists(os.path.join(d, "SETUP.EXE")):
+        return                                         # tyrian2000() said it is skipped
+    ppm = os.path.join(tmp, "tyrian2000-setup.ppm")
+    out = subprocess.run([exe, "run", os.path.join(d, "SETUP.EXE"), "--shell", "--ms", "6000", "--ppm", ppm],
+                         capture_output=True, text=True, errors="replace")
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    seen = len({bytes(frames[-1][1][i:i + 3]) for i in range(0, len(frames[-1][1]), 3 * 97)}) if frames else 0
+    if out.returncode or not out.stdout.startswith("running after") or seen < 16:
+        fail("tyrian", f"Tyrian 2000's SETUP.EXE drew no menu ({seen} colours):\n  " + "\n  ".join(out.stdout.splitlines()[:6]))
+    else:
+        print(f"  ok  Tyrian 2000: SETUP.EXE runs by itself, as DOS's, its menu drawn ({seen} colours)")
+
+
 def msdos_tools(exe, tmp, fail):
     """MS-DOS 6.22's TREE, DEBUG, EXPAND, QBasic and EDIT from the reference VM, when it is here."""
     calc_ex_, calc = os.path.join(W311, "en", "install", "CALC.EX_"), os.path.join(W311, "en", "expanded", "CALC.EXE")
@@ -1306,6 +1327,7 @@ def check(exe, files, tmp, msdos=True):
         extender_programs(exe, tmp, fail)
         tyrian(exe, tmp, fail)
         tyrian2000(exe, tmp, fail)
+        tyrian2000_setup(exe, tmp, fail)
 
     for name in ("hello", "helloexe"):
         fz = subprocess.run([exe, "fuzz", files[name], "3000", "11"], capture_output=True, text=True, errors="replace")

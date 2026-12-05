@@ -73,7 +73,11 @@ int mz_is_dos(const uint8_t *img, uint32_t size, const char *path) {
         if (size < 0x40) return 1;
         uint32_t at = rd16(img + 0x3C) | (uint32_t)rd16(img + 0x3E) << 16;
         if (at == 0 || at > size - 2) return 1;
+        // An NE whose target OS (byte 36h) is OS/2 is no Windows program: Borland Pascal's and C++'s
+        // 16-bit DPMI programs (Tyrian's SETUP.EXE) are marked so, and DOS runs their stub, which starts
+        // RTM. Windows' own say 2 (4 Windows/386's, 0 before 3.0), so only OS/2's is DOS's.
         const uint8_t *sig = img + at;
+        if (sig[0] == 'N' && sig[1] == 'E' && at + 0x36 < size && sig[0x36] == 1) return 1;
         return !((sig[0] == 'N' || sig[0] == 'P') && sig[1] == 'E');
     }
     const char *dot = path ? strrchr(path, '.') : 0;

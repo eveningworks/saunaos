@@ -1013,7 +1013,8 @@ the rest in the sweep. Each stays a standalone script with its own
   and 1Ch chained, a typed line, a waited key, 18 idle ticks), `timertest`
   (the PIT at 1000 Hz under its own INT 8, about 500 emulated ms),
   `synctest` (IRQ 0 synced to the retrace, Tyrian 2000's way: one a frame
-  from the control word's edge, taken at a brief unmask) and
+  from the control word's edge, taken at a brief unmask), `necheck` (an NE
+  marked for OS/2 runs its DOS stub) and
   `filetest` (JFT handles, a dup sharing the position, find, delete) run
   to their end with keys typed by scan code and the screen read back as
   text, the clock's milliseconds and idle share asserted, and a program
@@ -1093,11 +1094,11 @@ the rest in the sweep. Each stays a standalone script with its own
   keyboard -- its picture through the JIT equal to the interpreter's, byte
   for byte, most of its instructions translated -- and quits to ENDOOM; Tyrian 2.1 (`tyrian/game/tyrian21`
   and the `tyrian.cfg` its own setup wrote, `SAUNAOS_TYRIAN`) is loaded by RTM and plays its demo, its
-  16-bit code's picture through the JIT the interpreter's byte for byte, at least half its instructions translated, and Tyrian 2000 (`tyrian/game/tyrian2000`, the same `tyrian.cfg`) gets past its logo to its demo 30 s in. `--positive-control` breaks a thing
+  16-bit code's picture through the JIT the interpreter's byte for byte, at least half its instructions translated, and Tyrian 2000 (`tyrian/game/tyrian2000`, the same `tyrian.cfg`) gets past its logo to its demo 30 s in, and its `SETUP.EXE` opened by itself draws its menu. `--positive-control` breaks a thing
   per check in copies (`sel << 3`, no
   relocations, flags not reaching the IRET's frame, the ninth dot blank,
   the relocation table unbounded, INT 9 with no EOI, the PIT at twice its
-  rate, a control word raising no IRQ 0, an unmasked IRQ waiting for the
+  rate, an NE marked for OS/2 taken for Windows', a control word raising no IRQ 0, an unmasked IRQ waiting for the
   slice's end, a dup that opens the file afresh, a child's end ending the machine,
   a child's memory kept, no inherited handles, a pipe's reader on the
   console, GOTO finding no label, no history, a drive forgetting its

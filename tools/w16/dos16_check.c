@@ -438,7 +438,7 @@ static int run_file(int argc, char **argv) {
     int bat = plen > 4 && !strcasecmp(path + plen - 4, ".bat");
     struct mz_image m;
     int err = prompt || bat ? 0 : parse(img, size, path, &m);
-    if (err < 0) { printf("error %s\n", mz_strerror(err)); return 1; }
+    if (err < 0) { printf("error %s\n", mz_strerror(err)); free(img); return 1; }
     if (dos16_init(&g_d) < 0) { printf("error no memory\n"); return 1; }
     if (trace) g_w16_trace = stderr;
     dos16_set_machine(&g_d, &mach);

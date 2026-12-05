@@ -1118,6 +1118,14 @@ machine with none). RTM takes ours, as a 16-bit client.
   instruction (`cpu16`'s `cut`; DOSBox ends its slice the same way). Without
   either, the game stayed on its logo for ever. `tools/w16/dos/synctest.asm`
   is the same pattern in the repo.
+- **An NE marked for OS/2 is DOS's** (`mz_is_dos()`): Borland Pascal's
+  and C++'s 16-bit DPMI programs are NE files with target OS 1, their MZ
+  stub starting RTM -- Tyrian's `SETUP.EXE`, `SHIPEDIT.EXE` and
+  `FILE0001.EXE`. Taken for Windows programs they went to the Windows
+  loader when opened by themselves, and Retro Launcher listed their
+  folder under Windows 3.x with the game's own DOS launcher hidden as a
+  helper. Windows' NE files say 2 (0 before 3.0). `tools/w16/dos/necheck.asm`
+  is such a file in the repo.
 - **Tests**: `tools/w16/dos/pmdos.asm` in `dos16_hostcheck.py` -- the copy
   of itself that goes resident, the second client refused and then
   allowed, the extension, the PSP, both DTAs, a file made, found, read

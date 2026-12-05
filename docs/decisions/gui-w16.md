@@ -971,7 +971,9 @@ dosemu2 boots a real DOS kernel (FreeDOS) in the guest.
 
 - **One binary.** `w16` learns MZ and `.COM` files (`mz.c`'s
   `mz_is_dos()`: an MZ header naming no NE or PE behind it -- a DOS
-  extender's LE or LX is DOS's to start -- or a `.COM` name) and runs them in a window of their own (`dosapp16.c`),
+  extender's LE or LX is DOS's to start, and so is an NE whose target OS
+  is OS/2, as Borland's 16-bit DPMI programs are marked, whose stub starts
+  RTM -- or a `.COM` name) and runs them in a window of their own (`dosapp16.c`),
   sharing the CPU, the arena, drives, the scaler, sound, preferences and
   the sandbox. A sibling `/bin/dos16` would have needed w16 split into a
   library first. `lin16_init_at()` gives a DOS run linear 0 at the
