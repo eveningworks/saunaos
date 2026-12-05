@@ -1109,6 +1109,12 @@ void uui_table_draw(struct ugfx_surface *s, const struct uui_table *t) {
     ugfx_clip_intersect(s, t->x, t->y, cw_all, hh);
     if (hh > 0) table_draw_header(s, t, hh);
     ugfx_clip_restore(s, &hsaved);
+    // Over the scrollbar's column the header goes on as an empty cell, its fill and rule to the edge
+    // (Explorer's and Dolphin's): the bar starts below it, and a bare corner read as a gap.
+    if (hh > 0 && cw_all < t->w) {
+        ugfx_fill_rect(s, t->x + cw_all, t->y, t->w - cw_all, hh, uui_table_c_head_bg(t));
+        ugfx_fill_rect(s, t->x + cw_all, t->y + hh - 1, t->w - cw_all, 1, uui_table_c_grid(t));
+    }
 
     // --- rows ---
     // The glide (ui/uui_scrollanim.h): `top` has already moved, and the
@@ -1232,6 +1238,7 @@ void uui_table_natural_size(const struct uui_table *t, int *out_w, int *out_h) {
 
 int uui_table_header_hit(const struct uui_table *t, int cx, int cy) {
     if (!uui_hit(t->x, t->y, t->w, uui_table_header_h(t), cx, cy)) return -1;
+    if (cx >= t->x + table_content_w(t)) return -1;   // the empty cell over the bar: a column scrolled under it is not shown there
     for (int c = 0; c < t->col_count; c++) {
         int colx, colw;
         uui_table_column_rect(t, c, &colx, &colw);

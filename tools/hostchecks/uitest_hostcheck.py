@@ -143,6 +143,12 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # The header stopping at the scrollbar's column: the bare corner the
+    # File Manager and the file picker showed above their bar.
+    ("userland/libs/ui/uui_table.c",
+     "    if (hh > 0 && cw_all < t->w) {",
+     "    if (0) {",
+     ["table_tree"]),
     # uui_sbar hands the painter a TOP-based position, unconverted: the
     # mirrored thumb rule 10 (userland/CLAUDE.md) is about. The scroll
     # case's table and hex grid embed the bar, so they go red with it.

@@ -16,6 +16,7 @@
 #include "ui/utheme.h"
 #include "keyboard.h"
 #include "ui/uui_table.h"
+#include "ui/uui_sbar.h"
 #include "uitest.h"
 
 static void ok(const char *name, int cond, const char *detail) {
@@ -201,6 +202,27 @@ int main(int argc, char **argv) {
     snprintf(d, sizeof d, "got %06x, selection %06x", (unsigned)(sel & 0xffffff),
              (unsigned)(uui_table_c_sel_bg(&t) & 0xffffff));
     ok("selection outranks heat", (sel & 0xffffff) == (uui_table_c_sel_bg(&t) & 0xffffff), d);
+
+    // --- the corner above the scrollbar --------------------------------
+    // A table too short for its rows: the bar starts below the header, and the header goes on over its
+    // column -- its fill and its rule -- rather than leaving a bare corner (the File Manager's).
+    static struct uui_table b;
+    uui_table_init(&b, 0, 0, SURF_W, uui_table_header_h(&t) + 3 * uui_table_row_h(&t), COLS, 2, cell, 0);
+    uui_table_set_rows(&b, N);
+    memset(g_px, 0, sizeof g_px);
+    uui_table_draw(&s, &b);
+    ok("short table: the scrollbar shows", uui_table_scrollbar_visible(&b), "no bar");
+    int hh = uui_table_header_h(&b), cx_bar = SURF_W - uui_sbar_width() / 2;
+    uint32_t fill = g_px[(hh / 2) * SURF_W + cx_bar], rule = g_px[(hh - 1) * SURF_W + cx_bar];
+    snprintf(d, sizeof d, "fill %06x, header %06x; rule %06x, grid %06x", (unsigned)(fill & 0xffffff),
+             (unsigned)(uui_table_c_head_bg(&b) & 0xffffff), (unsigned)(rule & 0xffffff),
+             (unsigned)(uui_table_c_grid(&b) & 0xffffff));
+    ok("the header's fill goes on over the bar's column", (fill & 0xffffff) == (uui_table_c_head_bg(&b) & 0xffffff), d);
+    ok("...and its rule", (rule & 0xffffff) == (uui_table_c_grid(&b) & 0xffffff), d);
+    uint32_t track = g_px[(hh + uui_table_row_h(&b) / 2) * SURF_W + cx_bar];
+    snprintf(d, sizeof d, "bar %06x, header %06x", (unsigned)(track & 0xffffff), (unsigned)(uui_table_c_head_bg(&b) & 0xffffff));
+    ok("...but not below it: the bar's own column there", (track & 0xffffff) != (uui_table_c_head_bg(&b) & 0xffffff), d);
+    oki("a press on the empty cell sorts no column", uui_table_header_hit(&b, cx_bar, hh / 2), -1);
 
     return uitest_end();
 }
