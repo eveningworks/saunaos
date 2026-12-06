@@ -575,6 +575,10 @@ static int run_file(int argc, char **argv) {
     if (js && jit_stats)
         printf("jit %llu blocks, %llu of %llu instructions translated\n", (unsigned long long)js->blocks,
                (unsigned long long)js->run_insns, (unsigned long long)g_d.cpu.steps);
+    if (js && jit_stats)
+        printf("jit %llu dispatcher runs, %llu exits chained, indirect %llu in / %llu out\n",
+               (unsigned long long)js->runs, (unsigned long long)js->links, (unsigned long long)js->lookup_hit,
+               (unsigned long long)js->lookup_miss);
     if (js && jit_stats) {                            // what the translator lacks, most often first
         const uint64_t *tabs[2] = { js->callout, js->run_stop };
         for (int t = 0; t < 2; t++) {

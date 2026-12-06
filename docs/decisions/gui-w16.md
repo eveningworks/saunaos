@@ -780,6 +780,42 @@ from inside it is followed by `jseg_sync()`, the block running on.
   segment outside the arena): the interpreter takes those, and faults
   as it always did.
 
+## Translated blocks chain in QEMU's shape, and a dropped block is unlinked only by the dispatcher
+
+Picked 2026-12-06 for Quake's frame rate (`docs/design/w16-jit-design.md`,
+stage 2). Measured first: of Quake's 600 million block exits in its
+timedemo, 85% went to a target known when the block was made and 15%
+were indirect (RET, JMP and CALL r/m). Every one went back through the
+dispatcher's table lookup and guard.
+
+**What real systems do.** QEMU patches a direct exit (`goto_tb`) to jump
+into the next block and keeps a list of the jumps into each block, so
+dropping one points them back (`tb_jmp_unlink`). An indirect exit calls
+`lookup_and_goto_ptr`, which answers from a direct-mapped per-CPU jump
+cache and never translates. DOSBox's dynrec links direct exits and sends
+indirect ones to its dispatcher. Box64 sends every exit through one
+table indexed by guest address.
+
+**Why this shape.** QEMU's was picked over a jump cache for every exit,
+which costs a few ns at each exit and needs no lists, and over DOSBox's,
+which leaves Quake's 88 million RETs on the slow path. Box64's table does
+not fit: a 32-bit block here is keyed on DS and SS too, and the table
+would be the size of the arena. Port I/O became a call-out in the same
+change, with the run's count added to `c->steps` first, so a PIT read
+sees the time it runs at.
+
+- **A dropped block's incoming jumps are pointed back by the dispatcher,
+  before any translated code runs again, never from inside a call-out.**
+  Patching flips a code page to writable and not executable for a moment,
+  and the block that called out returns onto that page. It is safe to
+  wait because a drop reaches translated code only through the
+  interpreter or a call-out, and either way the block leaves first (the
+  call-out sees the invalidation count change).
+- A link joins blocks made for the same CS (and DS and SS for a 32-bit
+  block) with the same descriptors, so the guard that let the first block
+  run holds for the second. The jump cache's entries are checked on use
+  (live, the selectors, `desc_gen`) and need no unlinking.
+
 ## A DOS program at full speed is paced on a window of milliseconds, not each one
 
 Picked 2026-12-04, measuring Tyrian on the ASUS for the 16-bit JIT.

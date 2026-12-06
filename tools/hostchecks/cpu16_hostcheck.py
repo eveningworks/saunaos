@@ -67,6 +67,20 @@ kept live on the host's FPU from one to the next, the call-outs between
 (FLDENV, FRSTOR, FNSAVE) and an exception pending at a waiting one all
 pass through translated code.
 
+CHAINED BLOCKS: the random cases flush the JIT between cases and run each
+block about once, so a chained jump is rarely TAKEN in them. `16 jit` and
+`32 jit` each start with jit_chain_test(): a loop run in odd-sized slices
+against the interpreter. Its blocks reach each other by a direct
+CALL and JMP (chained) and a RET (the jump cache). IN and OUT run inside
+blocks, the IN's value made from c->steps, so a port that saw the wrong
+count changes every register after it. Some passes store into the
+immediate of a block another one is chained to, and some OUTs flush the
+JIT from inside the call-out. The port trace, registers and
+memory must be the interpreter's, and the JIT must have chained, jumped
+through the cache and dropped a block. The translated fuzz then runs the
+same loops under ASan, and its random code's port I/O flushes the JIT
+from inside call-outs too.
+
 POSITIVE CONTROL (--positive-control): in a COPY of cpu16.c, ADC loses its
 carry-in, SAR stops sign-extending, a SIB byte's scale is ignored and a
 66-prefixed push pushes a word, a far jump's new D bit leaves the fetch
@@ -92,7 +106,10 @@ limit is checked 64 bytes late, and a block ending at 64 KiB leaves IP at
 code stores a wrong FIP, an FDP past the segment's base, runs on the host's
 FPU without entering the state again after a call-out, or runs a waiting
 instruction with an exception pending (the host's SIGFPE), and in
-cpu16_x87.c a pending exception goes unseen while the state is live.
+cpu16_x87.c a pending exception goes unseen while the state is live; and
+for chaining, a dropped block's incoming jumps are never pointed back
+(`32 jit`) and a port called out from a block sees the count the block
+started at (`16 jit`).
 
 A host whose kernel has no modify_ldt cannot run the oracle: the check
 says SKIPPED and does not claim a pass. A host whose FNSAVE no longer
@@ -179,12 +196,19 @@ CONTROLS = [
      "b1(e, 0x48); b1(e, 0x8D); b1(e, 0x48); b1(e, size);    // lea rcx, [rax + size]",
      "b1(e, 0x48); b1(e, 0x8D); b1(e, 0x48); b1(e, (uint8_t)(size - 64));", "16 jit seq"),
     ("jit16: a block looping on itself counts no instruction", JIT,
-     "        b1(e, 0x41); b1(e, 0x81); b1(e, 0xC7); b4(e, n);    // add r15d, n",
-     "        b1(e, 0x41); b1(e, 0x81); b1(e, 0xC7); b4(e, 0);", "16 jit"),
+     "    b1(e, 0x49); b1(e, 0x81); b1(e, 0xC7); b4(e, n);        // add r15, n",
+     "    b1(e, 0x49); b1(e, 0x81); b1(e, 0xC7); b4(e, 0 * n);", "16 jit"),
     ("jit16: a block ending at 64 KiB leaves IP at 10000h", JIT,
-     "exit_imm(x, x->b16 ? ip & 0xFFFF : ip, x->insn);", "exit_imm(x, ip, x->insn);", "16 jit"),
+     "branch(x, x->b16 ? ip & 0xFFFF : ip, x->insn);", "branch(x, ip, x->insn);", "16 jit"),
     ("jit: INC claims to write CF", JIT, "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6 & ~F_CF);",
      "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6);", "32 jit seq"),
+    # Chained blocks and port I/O inside them (cpu16_check.c's jit_chain_test()).
+    ("jit: a dropped block's chained jumps still go into it", "userland/utils/w16/jit16.c",
+     "    if (b->in) {\n        b->unlink_next = j->unlink;", "    if (0) {\n        b->unlink_next = j->unlink;",
+     "32 jit"),
+    ("jit16: a port sees the time the block started at, not its own", JIT,
+     "b1(e, 0x49); b1(e, 0x8D); b1(e, 0x8F); b4(e, x->insn);", "b1(e, 0x49); b1(e, 0x8D); b1(e, 0x8F); b4(e, 0);",
+     "16 jit"),
     # The x87 in translated code, and its state kept on the host's FPU.
     ("jit x87: FIP not kept", JIT, "op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip);", "op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip + 1);",
      "32 jit seq"),
@@ -298,7 +322,10 @@ def main():
                 print(f"  FAIL fuzz, {what}: " + (why[0].strip() if why else f"exit {fz.returncode}"))
                 print(fz.stderr[-3000:])
             else:
-                print(f"  ok   {fz.stdout.strip()} ({what}), no fault reached the host")
+                first, *rest = fz.stdout.strip().splitlines() or [""]
+                print(f"  ok   {first} ({what}), no fault reached the host")
+                for line in rest:                # the chained cases, run again under ASan
+                    print(f"  {line} (under ASan)")
     print(f"cpu16_hostcheck: {'FAILED' if fails else 'PASS'}")
     return 1 if fails else 0
 

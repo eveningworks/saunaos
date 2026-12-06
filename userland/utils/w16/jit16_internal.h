@@ -13,6 +13,20 @@
 #define JIT_MAX_INSNS 64             // a block's guest instructions, at most
 #define JIT_CODE_MAX  (32u * 1024)   // its host code, at most (64 instructions' worst case and exits)
 #define JIT_NO_REL    0xFFFFFFFFu    // a block whose code is outside the arena (a test's segments)
+#define JIT_EXITS     2              // a block's direct exits that may be chained: a Jcc's two arms
+
+struct jblock;
+
+// A direct exit: a JMP rel32 at code + at that goes to its stub (code + out), which leaves the block,
+// until jit16.c CHAINS it -- patches it to go straight into the block for `ip` (QEMU's goto_tb).
+// Each linked exit is on its target's `in` list, so dropping the target can point it back.
+struct jexit {
+    uint32_t at, out;                // the JMP's rel32 and the stub, as offsets in the block's code
+    uint32_t ip;                     // the EIP it goes to
+    struct jblock *to;               // the block it is linked to, or NULL
+    struct jblock *next;             // the next exit linked to `to`: its block...
+    uint8_t next_i;                  // ...and which of its exits
+};
 
 // A translated block, valid while CS, DS and SS are the selectors -- and the descriptors -- it
 // was made for: its memory accesses are compiled against their bases and limits. A 16-bit one
@@ -26,7 +40,14 @@ struct jblock {
     struct cpu16_desc cs_d, ds_d, ss_d;
     uint32_t gen;                    // c->desc_gen when the descriptors were last seen equal
     uint32_t entry;                  // the function's offset in its code (an epilogue comes first)
+    uint32_t body;                   // ...and its first instruction's, past the prologue: a chained jump's way in
+    uint8_t *code;                   // its host code in the arena
     uint32_t (*fn)(struct cpu16 *c);
+    struct jexit exit[JIT_EXITS];
+    uint8_t nexit;
+    uint8_t in_i;                    // the first exit linked here: in's exit[in_i]
+    struct jblock *in;
+    struct jblock *unlink_next;      // dropped with exits still linked to it: jit16.c's list to point back
     struct jblock *page_next;        // the other blocks of its arena page
     struct jblock *all_next;         // every block, for the flush
     int16_t stop;                    // the opcode it ended BEFORE for want of it (0F xx: 256 + xx), or -1
@@ -37,8 +58,15 @@ struct jblock {
 // A translated block's call into the interpreter for one instruction it lacks (at c->ip, flags
 // written back): 0 to run on at `next`, 1 to leave (c->ip is right), 2 for a fault, or an x87
 // instruction with an exception pending (leave, the instruction not counted). `op` (0F xx at
-// 256 + xx) is counted.
-uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op);
+// 256 + xx) is counted. `done`: the instructions the block's run has completed and not yet
+// returned, added to c->steps FIRST, so the instruction sees the time it runs at (a PIT read); the
+// block then counts from -index (jit16_x86.c's callout()).
+uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done);
+
+// An indirect exit's target (RET, JMP or CALL r/m) at `ip`: the translated block to jump into,
+// or NULL to leave to the dispatcher. Looks up, never translates -- the caller is a block, whose
+// code a translation could flush.
+const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip);
 
 // The translator: decodes guest code at `host` (`avail` bytes are readable) for CPU `c`, whose
 // segment registers it reads, and emits a block function into buf[0..cap). Fills b->ninsn,

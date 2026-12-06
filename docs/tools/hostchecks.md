@@ -1169,14 +1169,25 @@ the rest in the sweep. Each stays a standalone script with its own
   data's reach); SP sometimes starts at 0-5 and ESP's high word is set;
   a quarter of the cases end the code segment's 64 KiB. Both kinds also
   compare the INSTRUCTION COUNT, which a DOS program's clock is made of.
-  Fourteen JIT controls: a limit check and the arena's bound 64 bytes
+  `16 jit` and `32 jit` each start with CHAINED BLOCKS against the
+  interpreter, in odd-sized slices (`jit_chain_test()`): a loop whose blocks reach each
+  other by CALL, JMP, RET (the jump cache) and a Jcc, with IN and OUT
+  inside blocks (the IN's value made from the instruction count, and
+  every port access's count compared), a store rewriting a chained-to
+  block on some passes, and the JIT flushed from inside some OUTs. It must also have chained, jumped through the cache and dropped
+  a block. The translated fuzz runs it again under ASan, its random
+  code's port I/O flushing from inside call-outs too.
+  JIT controls: a limit check and the arena's bound 64 bytes
   late, a store into translated code missed, ADC losing its carry, INC
   claiming CF, a call-out running on past a fault, the dispatcher running
   past the tick, the device window left unasked; and for 16-bit code an
   address not wrapping at 64 KiB, a push moving ESP's high word, a
   called-out segment load unseen by the rest of the block, a segment's
   limit 64 bytes late, a looping block counting no instruction, a block
-  ending at 64 KiB leaving IP at 10000h. Its driver,
+  ending at 64 KiB leaving IP at 10000h; a dropped block's chained jumps
+  never pointed back, a port called out from a block seeing the count
+  the block started at; and for the x87, a wrong FIP or FDP, the state not
+  entered again after a call-out, a pending exception run past. Its driver,
   `tools/w16/cpu16_check.c`, puts 16-bit code, data and stack segments in
   the process's LDT (`modify_ldt`, Wine's route), and runs each random
   instruction in the interpreter and natively, entered from 64-bit mode

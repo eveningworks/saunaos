@@ -19,6 +19,16 @@
 // the C side, drops the blocks of that PAGE that overlap it. A page whose blocks keep being
 // dropped -- code and the data it writes sharing a page -- is given up and left to the
 // interpreter, DOSBox's answer to the same thrash.
+//
+// BLOCKS ARE CHAINED (QEMU's goto_tb and its jump cache): a direct exit's JMP is patched to go
+// straight into the block the dispatcher ran after it, and an indirect one (RET, JMP r/m) jumps
+// into the block the jump cache holds for its target. Both stay in translated code only while
+// c->steps with the run's count is under c->jit_stop, so the tick and the slice's end come as they
+// did. A link joins blocks made for the same CS (and DS and SS: a 32-bit one's) with the same
+// descriptors, so the guard that let the first block run holds for the second. A DROPPED BLOCK'S
+// INCOMING JUMPS ARE POINTED BACK BEFORE ANY TRANSLATED CODE RUNS AGAIN, by the dispatcher, never
+// from inside a call-out: patching makes a code page writable and not executable for a moment, and
+// the block that called out runs on that code when it returns.
 #include "jit16_internal.h"
 #include "lin16.h"
 #include <stdio.h>
@@ -29,6 +39,7 @@
 #define JIT_ARENA      (32u << 20)   // host code; full means flush
 #define JIT_THRESHOLD  50            // arrivals before a block start is translated (LuaJIT's 56)
 #define JIT_PAGE_GIVE_UP 32          // invalidations before a page is left to the interpreter
+#define JIT_JC_BITS    12            // the jump cache: 4096 blocks, direct-mapped (QEMU's tb_jmp_cache)
 
 // One block START -- with the DS and SS it is reached under, since a block's accesses are compiled
 // for them: code called with two data segments is two entries, not one translated over and over.
@@ -58,6 +69,8 @@ struct jit16 {
     uint32_t npages;
     uint8_t *buf;                    // the translator's output, before it is copied in
     int off;                         // turned off: a page of code could not be made executable again
+    struct jblock *jc[1u << JIT_JC_BITS];   // a recently run block per (EIP, CS) slot: a hint, checked
+    struct jblock *unlink;           // dropped blocks whose incoming jumps still go to them
 };
 
 static struct cpu16 *g_lin_cpu;      // lin16's free tells the JIT through this (one CPU per process)
@@ -159,6 +172,8 @@ void jit16_flush(struct cpu16 *c) {
         free(b);
     }
     j->all = 0;
+    j->unlink = 0;
+    memset(j->jc, 0, sizeof j->jc);
     memset(j->tab, 0, (size_t)(j->tab_mask + 1) * sizeof *j->tab);
     j->tab_used = 0;
     j->top = 0;
@@ -171,11 +186,116 @@ static void lines_rebuild(struct cpu16 *c, struct jit16 *j, uint32_t pg) {
     for (struct jblock *b = j->page_blocks[pg]; b; b = b->page_next) lines_mark(c, b);
 }
 
+// Its descriptors as the block was made for them? A descriptor changed in place bumps desc_gen
+// for every one, so the snapshot is compared then, not trusted.
+static int same_desc(const struct cpu16_desc *a, const struct cpu16_desc *b) {
+    return a->base == b->base && a->limit == b->limit && a->lin == b->lin && a->kind == b->kind &&
+           a->flags == b->flags;
+}
+
+// THE JUMP CACHE'S SLOT for a block start: EIP and CS hashed. What it holds is checked on use.
+static uint32_t jc_slot(uint32_t ip, uint16_t cs) {
+    return ((ip ^ (uint32_t)cs << 7) * 0x9E3779B1u) >> (32 - JIT_JC_BITS);
+}
+
+// The block to run at CS:ip without the table: the cache's, when it is live and was made for
+// these selectors and checked against these descriptors -- guard_ok()'s fast answer.
+static struct jblock *jc_get(struct cpu16 *c, struct jit16 *j, uint32_t ip) {
+    struct jblock *b = j->jc[jc_slot(ip, c->sreg[S_CS])];
+    if (!b || !b->live || b->ip != ip || b->cs != c->sreg[S_CS] || b->gen != c->desc_gen) return 0;
+    if (!b->b16 && (b->ds != c->sreg[S_DS] || b->ss != c->sreg[S_SS])) return 0;
+    return b;
+}
+
+const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip) {
+    struct jit16 *j = c->jit;
+    struct jblock *b = jc_get(c, j, ip);
+    if (!b) { j->st.lookup_miss++; return 0; }
+    j->st.lookup_hit++;
+    return b->code + b->body;
+}
+
+// A JMP's rel32 at `at` pointed at `to`, the page made writable for the write alone (W^X). -1 when
+// it could not be made writable (nothing changed); -2 when it could not be made executable again,
+// which turns the JIT off as translate() does. Called only from the dispatcher (the file's top).
+static int patch_jmp(struct cpu16 *c, struct jit16 *j, uint8_t *at, const uint8_t *to) {
+    uintptr_t lo = (uintptr_t)at & ~(uintptr_t)4095, hi = ((uintptr_t)at + 4 + 4095) & ~(uintptr_t)4095;
+    if (mprotect((void *)lo, hi - lo, PROT_READ | PROT_WRITE) != 0) return -1;
+    int32_t rel = (int32_t)(to - (at + 4));
+    memcpy(at, &rel, 4);
+    if (mprotect((void *)lo, hi - lo, PROT_READ | PROT_EXEC) != 0) {
+        fprintf(stderr, "w16: the JIT could not make its code executable again -- interpreted from here\n");
+        jit16_flush(c);
+        j->off = 1;
+        return -2;
+    }
+    return 0;
+}
+
+// Exit `i` of `a` linked to `b`, which the dispatcher is about to run after `a` left through it.
+// -2 when the JIT turned off.
+static int link(struct cpu16 *c, struct jit16 *j, struct jblock *a, unsigned i, struct jblock *b) {
+    struct jexit *x = &a->exit[i];
+    if (x->to || !a->live || !b->live || x->ip != b->ip || a->cs != b->cs || a->b16 != b->b16 ||
+        !same_desc(&a->cs_d, &b->cs_d))
+        return 0;
+    if (!a->b16 && (a->ds != b->ds || a->ss != b->ss || !same_desc(&a->ds_d, &b->ds_d) ||
+                    !same_desc(&a->ss_d, &b->ss_d)))
+        return 0;
+    int r = patch_jmp(c, j, a->code + x->at, b->code + b->body);
+    if (r < 0) return r == -2 ? -2 : 0;      // -1: not linked, nothing changed
+    x->to = b;
+    x->next = b->in;
+    x->next_i = b->in_i;
+    b->in = a;
+    b->in_i = (uint8_t)i;
+    j->st.links++;
+    return 0;
+}
+
+// The dropped blocks' incoming jumps pointed back at their own stubs. -2 when the JIT turned off.
+static int unlink_dropped(struct cpu16 *c, struct jit16 *j) {
+    while (j->unlink) {
+        struct jblock *b = j->unlink;
+        while (b->in) {
+            struct jblock *a = b->in;
+            struct jexit *x = &a->exit[b->in_i];
+            b->in = x->next;
+            b->in_i = x->next_i;
+            x->to = 0;
+            int r = patch_jmp(c, j, a->code + x->at, a->code + x->out);
+            if (r == -2) return -2;                  // the flush took the list
+            if (r < 0) { jit16_flush(c); return 0; } // a jump into a dropped block may not stay
+        }
+        j->unlink = b->unlink_next;
+    }
+    return 0;
+}
+
 // THE ONE WAY A BLOCK GOES before a flush: out of the table, out of its page's list, and its
 // lines unmarked unless another block still covers them -- a mark left behind would send every
-// store there to the interpreter for good. Its bytes stay in the arena until the flush.
+// store there to the interpreter for good. Its bytes stay in the arena until the flush. Its own
+// exits leave their targets' lists now; the jumps INTO it are pointed back later (unlink_dropped()),
+// and until then no translated code runs.
 static void block_drop(struct cpu16 *c, struct jit16 *j, struct jblock *b) {
     b->live = 0;
+    for (unsigned i = 0; i < b->nexit; i++) {
+        struct jexit *x = &b->exit[i];
+        if (!x->to) continue;
+        struct jblock **pa = &x->to->in;
+        uint8_t *pi = &x->to->in_i;
+        while (*pa && !(*pa == b && *pi == i)) {
+            struct jexit *y = &(*pa)->exit[*pi];
+            pa = &y->next;
+            pi = &y->next_i;
+        }
+        if (*pa) { *pa = x->next; *pi = x->next_i; }
+        x->to = 0;
+    }
+    if (b->in) {
+        b->unlink_next = j->unlink;
+        j->unlink = b;
+    }
     struct jkey k = key_of(b);
     struct jent *e = tab_find(j, &k, 0);
     if (e && e->b == b) { e->b = 0; e->count = 0; }
@@ -217,13 +337,6 @@ void cpu16_jit_store(struct cpu16 *c, const uint8_t *p, uint32_t len) {
 
 static void lin_released(void *p, uint32_t size) {
     if (g_lin_cpu && size) cpu16_jit_store(g_lin_cpu, p, size);
-}
-
-// Its descriptors as the block was made for them? A descriptor changed in place bumps desc_gen
-// for every one, so the snapshot is compared then, not trusted.
-static int same_desc(const struct cpu16_desc *a, const struct cpu16_desc *b) {
-    return a->base == b->base && a->limit == b->limit && a->lin == b->lin && a->kind == b->kind &&
-           a->flags == b->flags;
 }
 
 static int guard_ok(struct cpu16 *c, struct jblock *b) {
@@ -283,7 +396,8 @@ static struct jblock *translate(struct cpu16 *c, struct jit16 *j, const uint8_t 
         j->off = 1;
         return 0;
     }
-    b->fn = (uint32_t (*)(struct cpu16 *))(void *)(j->code + j->top + b->entry);
+    b->code = j->code + j->top;
+    b->fn = (uint32_t (*)(struct cpu16 *))(void *)(b->code + b->entry);
     j->top = (j->top + n + 15) & ~15u;
 
     b->host = host;
@@ -311,8 +425,10 @@ static struct jblock *translate(struct cpu16 *c, struct jit16 *j, const uint8_t 
 //
 // A 16-BIT BLOCK RUNS ON THROUGH A SEGMENT LOAD: its accesses read c->jseg, made true again here. A
 // 32-bit one leaves when DS or SS changed, which it was compiled for.
-uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op) {
+uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
     struct jit16 *j = c->jit;
+    c->steps += done;
+    j->st.run_insns += done;
     uint16_t cs = c->sreg[S_CS], ds = c->sreg[S_DS], ss = c->sreg[S_SS];
     uint32_t gen = c->desc_gen;
     int b16 = !c->cs32;
@@ -346,36 +462,50 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
     // without the block that caused it leaving early, which ends this loop already.
     uint64_t stop = (c->steps | (CPU16_TICK_STEPS - 1)) + 1;
     if (until && until < stop) stop = until;
-    c->jit_stop = stop;                  // where a block looping on itself stops (jit16_x86.c's branch())
+    c->jit_stop = stop;                  // where translated code stops (jit16_x86.c's branch(), exit_r9())
+    struct jblock *from = 0;             // the block that just left through a direct exit...
+    unsigned from_i = 0xFF;              // ...and which: linked to the next block run
     while (c->steps < stop) {
-        uint32_t avail;
-        const uint8_t *host = cpu16_code_at(c, c->ip, &avail);
-        if (!host) break;
-        int b16 = !c->cs32;
-        struct jkey k = { host, c->ip, c->sreg[S_CS], b16 ? 0 : c->sreg[S_DS], b16 ? 0 : c->sreg[S_SS] };
-        struct jent *e = tab_find(j, &k, 1);
-        if (!e) break;
-        struct jblock *b = e->b;
+        struct jblock *b = jc_get(c, j, c->ip);
         if (!b) {
-            if (e->refused || ++e->count < j->threshold) break;
-            if (j->top + JIT_CODE_MAX > JIT_ARENA) {
-                jit16_flush(c);              // the entry went with the table
-                e = tab_find(j, &k, 1);
-                if (!e) break;
+            uint32_t avail;
+            const uint8_t *host = cpu16_code_at(c, c->ip, &avail);
+            if (!host) break;
+            int b16 = !c->cs32;
+            struct jkey k = { host, c->ip, c->sreg[S_CS], b16 ? 0 : c->sreg[S_DS], b16 ? 0 : c->sreg[S_SS] };
+            struct jent *e = tab_find(j, &k, 1);
+            if (!e) break;
+            b = e->b;
+            if (!b) {
+                if (e->refused || ++e->count < j->threshold) break;
+                if (j->top + JIT_CODE_MAX > JIT_ARENA) {
+                    jit16_flush(c);          // the entry went with the table, and `from` with the blocks
+                    from = 0;
+                    e = tab_find(j, &k, 1);
+                    if (!e) break;
+                }
+                b = translate(c, j, host, avail);
+                if (j->off) break;           // the flush took `e` too
+                if (!b) { e->refused = 1; j->st.refused++; break; }
+                e->b = b;
             }
-            b = translate(c, j, host, avail);
-            if (j->off) break;               // the flush took `e` too
-            if (!b) { e->refused = 1; j->st.refused++; break; }
-            e->b = b;
+            if (!guard_ok(c, b)) {
+                // A descriptor changed under it: translated again once the start is hot again.
+                j->st.guard_miss++;
+                block_drop(c, j, b);
+                break;
+            }
+            j->jc[jc_slot(b->ip, b->cs)] = b;
         }
-        if (!guard_ok(c, b)) {
-            // A descriptor changed under it: translated again once the start is hot again.
-            j->st.guard_miss++;
-            block_drop(c, j, b);
-            break;
+        if (j->unlink) {
+            uint64_t flushes = j->st.flushes;
+            if (unlink_dropped(c, j) < 0 || j->st.flushes != flushes) break;   // `b` went with a flush
         }
+        if (from && from_i < from->nexit && link(c, j, from, from_i, b) < 0) break;
         if (b->b16) jseg_sync(c);
         c->jit_early = 0;
+        c->jit_from = 0;
+        c->jit_exit = 0xFF;
         uint32_t n = b->fn(c);
         c->steps += n;
         j->st.runs++;
@@ -384,12 +514,17 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
         if (until && c->cut) break;      // an interrupt to take: a budgeted run's (cpu16_run)
         if (c->jit_early) {
             // Left before an instruction it could not do: the interpreter does it, then looks again.
+            // `b` and every block may be gone: a call-out can flush (cpu16_set_mmio()).
             j->st.exit_slow++;
             c->jit_resume = 1;
             break;
         }
+        // At the end of the last block the run reached: its stub named it.
+        struct jblock *last = c->jit_from ? (struct jblock *)c->jit_from : b;
         j->st.exit_end++;
-        if (b->stop >= 0) j->st.run_stop[b->stop]++;
+        if (last->stop >= 0) j->st.run_stop[last->stop]++;
+        from = last;
+        from_i = c->jit_exit;
     }
     // The interpreter takes the next instruction; whatever comes after it may start a block.
     if (ran) c->jit_resume = 1;

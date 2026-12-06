@@ -751,6 +751,16 @@ static int fuzz_int(struct cpu16 *c, uint8_t n) {
     return n & 1 ? 0 : -1;
 }
 
+// Port I/O from random code: reads answer at random, and every 16th access flushes the JIT from
+// inside the call-out, as a VGA mode switch does -- which ASan watches the dispatcher survive.
+static unsigned g_fuzz_io;
+static int fuzz_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *val) {
+    (void)port; (void)size;
+    if (!out) *val = rnd();
+    if (++g_fuzz_io % 16 == 0 && c->jit) jit16_flush(c);
+    return 0;
+}
+
 // `n` bytes that END at a PROT_NONE page: translated code is not instrumented, so an access the
 // JIT let past a segment's end must fault where ASan cannot see it.
 static uint8_t *guarded(size_t n) {
@@ -789,6 +799,7 @@ static int fuzz(unsigned cases, int jit) {
         c.desc = g_desc;
         c.thunk = fuzz_thunk;
         c.intr = fuzz_int;
+        c.io = fuzz_io;
         for (unsigned i = 0; i < sizeof s_code; i++) code[i] = (uint8_t)rnd();
         for (unsigned i = 0; i < sizeof s_data; i++) data[i] = (uint8_t)rnd();
         // Small segments with odd limits, so the limit checks are what holds.
@@ -1260,10 +1271,133 @@ static int jit_mmio_test(void) {
     return ok ? 0 : 1;
 }
 
+// CHAINED BLOCKS AGAINST THE INTERPRETER, in 777-instruction slices: a loop whose blocks reach each
+// other by a direct CALL and JMP (chained), a RET (the jump cache), a Jcc back, with IN and OUT inside
+// blocks -- the IN's value made from c->steps, so every register after it depends on the count the
+// port saw -- and every 8th pass a store rewriting the immediate of a block another one is chained
+// to; every 64th OUT flushes the JIT from inside the call-out (a VGA mode switch's cpu16_set_mmio()).
+// The port trace (each access's c->steps), the registers and the arena must be the interpreter's,
+// and the JIT must have chained, jumped through the cache and dropped the rewritten block. 0 when so.
+struct chain_io { uint64_t steps; uint16_t port; uint8_t val; };
+static struct chain_io g_cio[2][512];
+static unsigned g_ncio[2], g_cio_run;
+static int chain_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *val) {
+    (void)size;
+    if (!out) *val = (uint32_t)(c->steps * 2654435761u >> 24) & 0xFF;
+    unsigned n = g_ncio[g_cio_run]++;
+    if (n < 512) g_cio[g_cio_run][n] = (struct chain_io){ c->steps, port, (uint8_t)*val };
+    if (out && n % 64 == 63 && c->jit) jit16_flush(c);
+    return 0;
+}
+static int jit_chain_test(int b16) {
+    // 32-bit:  mov ecx,200 / A: in al,40h / add ebx,eax / call F / jmp B / F: add edx,ecx / out 41h,al /
+    // ret / B: test cl,7 / jnz Q / mov [P+1],cl / Q: jmp P / P: mov esi,imm / add edi,esi / dec ecx /
+    // jnz A / hlt -- the 16-bit one the same at word sizes. Code and data at arena offset 100h.
+    static const uint8_t p32[] = {
+        0xB9, 0xC8, 0x00, 0x00, 0x00, 0xE4, 0x40, 0x01, 0xC3, 0xE8, 0x02, 0x00, 0x00, 0x00, 0xEB, 0x05,
+        0x01, 0xCA, 0xE6, 0x41, 0xC3, 0xF6, 0xC1, 0x07, 0x75, 0x06, 0x88, 0x0D, 0x23, 0x01, 0x00, 0x00,
+        0xEB, 0x00, 0xBE, 0x11, 0x11, 0x11, 0x11, 0x01, 0xF7, 0x49, 0x0F, 0x85, 0xD5, 0xFF, 0xFF, 0xFF,
+        0xF4 };
+    static const uint8_t p16[] = {
+        0xB9, 0xC8, 0x00, 0xE4, 0x40, 0x01, 0xC3, 0xE8, 0x02, 0x00, 0xEB, 0x05, 0x01, 0xCA, 0xE6, 0x41,
+        0xC3, 0xF6, 0xC1, 0x07, 0x75, 0x04, 0x88, 0x0E, 0x1D, 0x00, 0xEB, 0x00, 0xBE, 0x11, 0x11, 0x01,
+        0xF7, 0x49, 0x75, 0xDF, 0xF4 };
+    const uint8_t *prog = b16 ? p16 : p32;
+    unsigned len = b16 ? sizeof p16 : sizeof p32;
+    struct cpu16 *cj = b16 ? &g_j16 : &g_jca;
+    uint8_t *arena[2] = { b16 ? g16_arena_i : g_arena_i, b16 ? g16_arena_j : g_arena_j };
+    uint32_t size = b16 ? J16_ARENA : JARENA;
+    static struct cpu16 ci;
+    static struct cpu16_desc desc[2][CPU16_MAX_DESC];
+    struct cpu16 *cs[2] = { &ci, cj };
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        struct cpu16_desc *d = desc[r];
+        if (r) jit16_flush(c);
+        else memset(c, 0, sizeof *c);
+        memset(arena[r], 0, size);
+        memcpy(arena[r] + 0x100, prog, len);
+        memset(d, 0, sizeof desc[r]);
+        if (b16) {                                   // ordinary segments inside the arena, as 16-bit code needs
+            d[E_CODE] = (struct cpu16_desc){ .base = arena[r] + 0x100, .limit = len - 1, .kind = D_CODE, .owner = 1 };
+            d[E_DATA] = (struct cpu16_desc){ .base = arena[r] + 0x100, .limit = 0xFFFF, .kind = D_DATA, .owner = 2 };
+            d[E_STACK] = (struct cpu16_desc){ .base = arena[r] + 0x20000, .limit = 0xFFFF, .kind = D_DATA, .owner = 3 };
+        } else {                                     // flat code and data, a Win386 program's shape
+            d[E_CODE] = (struct cpu16_desc){ .lin = 0x80000100u, .limit = len - 1, .kind = D_CODE,
+                                             .flags = CPU16_DF_BIG | CPU16_DF_LIN, .owner = 1 };
+            d[E_DATA] = (struct cpu16_desc){ .lin = 0x80000000u, .limit = 0xFFFFFFFFu, .kind = D_DATA,
+                                             .flags = CPU16_DF_LIN, .owner = 2 };
+            d[E_STACK] = (struct cpu16_desc){ .base = r ? g_jstack : g_istack, .limit = 0xFFFF, .kind = D_DATA,
+                                              .owner = 3, .flags = CPU16_DF_BIG };
+        }
+        c->desc = d;
+        c->lin = arena[r];
+        c->lin_size = size;
+        c->lin_origin = 0x80000000u;
+        c->sreg[S_CS] = SEL(E_CODE);
+        c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = SEL(E_DATA);
+        c->sreg[S_SS] = SEL(E_STACK);
+        for (int i = 0; i < 8; i++) c->r[i].e = 0;
+        c->r[R_SP].e = 0xF000;
+        c->flags = 0x0202;
+        c->ip = 0;
+        c->cs32 = (uint8_t)!b16;
+        c->fault = 0;
+        c->tick = 0;
+        c->io = chain_io;
+        c->steps = 0;
+        for (int i = 0; i < CPU16_SREGS; i++) c->segc[i] = 0;
+        cpu16_desc_changed(c);
+        g_cio_run = (unsigned)r;
+        g_ncio[r] = 0;
+        const struct jit16_stats *st = r ? jit16_stats(c) : 0;
+        uint64_t links = st ? st->links : 0, hits = st ? st->lookup_hit : 0, drops = st ? st->invalidated : 0;
+        for (int k = 0; k < 1000 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        if (st) { links = st->links - links; hits = st->lookup_hit - hits; drops = st->invalidated - drops; }
+        if (!r) continue;
+        int same = ci.fault == cj->fault && ci.ip == cj->ip && ci.steps == cj->steps && g_ncio[0] == g_ncio[1] &&
+                   !memcmp(g_cio[0], g_cio[1], sizeof g_cio[0]) && !memcmp(arena[0], arena[1], size);
+        for (int i = 0; i < 8; i++) same = same && (i == R_SP || ci.r[i].e == cj->r[i].e);
+        int ok = same && ci.fault == FAULT_HLT && links > 0 && hits > 0 && drops > 0;
+        printf("%s jit%s: chained blocks, the jump cache and port I/O inside blocks as the interpreter runs "
+               "them (%s at %x, %llu instructions, %u port accesses; %llu chained, %llu cache jumps, %llu dropped)\n",
+               ok ? "ok  " : "FAIL", b16 ? "16" : "", cpu16_fault_name(cj->fault), (unsigned)cj->ip,
+               (unsigned long long)cj->steps, g_ncio[1], (unsigned long long)links, (unsigned long long)hits,
+               (unsigned long long)drops);
+        if (!same) {
+            printf("  interpreter: %s at %x, %llu instructions, %u port accesses, edi %08x edx %08x ebx %08x\n",
+                   cpu16_fault_name(ci.fault), (unsigned)ci.ip, (unsigned long long)ci.steps, g_ncio[0],
+                   ci.r[R_DI].e, ci.r[R_DX].e, ci.r[R_BX].e);
+            printf("  jit:         edi %08x edx %08x ebx %08x\n", cj->r[R_DI].e, cj->r[R_DX].e, cj->r[R_BX].e);
+            for (unsigned k = 0; k < 512; k++)
+                if (memcmp(&g_cio[0][k], &g_cio[1][k], sizeof g_cio[0][k])) {
+                    printf("  port access %u: interpreter at %llu, jit at %llu\n", k,
+                           (unsigned long long)g_cio[0][k].steps, (unsigned long long)g_cio[1][k].steps);
+                    break;
+                }
+        }
+        c->io = 0;
+        return ok ? 0 : 1;
+    }
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "fuzz")) {
         g_rng = argc > 3 ? (uint32_t)atoi(argv[3]) * 2654435761u : 99;
-        return fuzz(argc > 2 ? (unsigned)atoi(argv[2]) : 20000, argc > 4 && !strcmp(argv[4], "jit"));
+        int jit = argc > 4 && !strcmp(argv[4], "jit");
+        int r = fuzz(argc > 2 ? (unsigned)atoi(argv[2]) : 20000, jit);
+        if (r || !jit) return r;
+        // The chained cases again, where ASan sees the flush from inside a call-out.
+        g_jca.lin = g_arena_j;
+        g_jca.lin_size = JARENA;
+        g_j16.lin = g16_arena_j;
+        g_j16.lin_size = J16_ARENA;
+        if (jit16_init(&g_jca, 1) < 0 || jit16_init(&g_j16, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
+        return jit_chain_test(0) | jit_chain_test(1);
     }
     unsigned cases = argc > 1 ? (unsigned)atoi(argv[1]) : 100000;
     g_rng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 2654435761u ^ 0x9E3779B9u;
@@ -1296,6 +1430,7 @@ int main(int argc, char **argv) {
         g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
     }
     unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() : 0;
+    if (g_jit) tick_bad += (unsigned)jit_chain_test(!g_use32);
     if (!g_jit && !g_use32) tick_bad += (unsigned)cs32_back_test();
     set_ldt(E_CODE, g_code, 1, g_use32);
     set_ldt(E_DATA, g_data, 0, 0);

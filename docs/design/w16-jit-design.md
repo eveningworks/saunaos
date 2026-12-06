@@ -9,9 +9,9 @@ first?" Picked 2026-11-15, after the quick wins below, as "quick wins,
 then a JIT design to review". **STAGES 0 AND 1 ARE BUILT (2026-11-15):
 Lighthouse runs 53 MIPS on the ASUS against 19 interpreted. STAGE 3's
 16-BIT CODE IS BUILT (2026-12-04): Win16 programs' and Borland RTM
-programs' code (Tyrian) is translated too. Of stage 2, a block that
-branches back to its own start loops inside itself; chaining one block
-to another is the next lever (measured below).**
+programs' code (Tyrian) is translated too. STAGE 2 -- CHAINED
+BLOCKS, direct exits patched and indirect ones through a jump cache --
+IS BUILT (2026-12-06): Quake's timedemo 14.3 s -> 9.5 s on the dev host.**
 
 ## The findings that shape the plan
 
@@ -176,7 +176,7 @@ per program and `--no-jit` -- no Retro Launcher control this stage.
   user-mode answer, write-protecting the page and catching SIGSEGV, needs
   the fault address, which SaunaOS's `struct sigframe` does not carry.
 
-### Stage 2 -- chain blocks
+### Stage 2 -- chain blocks -- BUILT 2026-12-06
 
 - A direct jump or call patched to the next translated block; an
   indirect one through a small hash. Return-address prediction is a
@@ -190,6 +190,69 @@ per program and `--no-jit` -- no Retro Launcher control this stage.
   demo had run 23 million two-instruction blocks a second through the
   dispatcher. A block that left before an instruction says so in
   `c->jit_early` now, since a looping block's count no longer tells.
+
+**The rest, BUILT 2026-12-06 in QEMU's shape** (picked over a jump cache
+for every exit, and over DOSBox dynrec's direct links with indirect
+exits back to its dispatcher). Measured first, Quake's timedemo on the
+dev host (`dos16_check run QUAKE.EXE --cycles max --ms 60000`, 6.0
+billion instructions in 14.3 s): 600 million block exits, 85% to a
+target known when the block was made, 15% indirect (RET, JMP and CALL
+r/m), every one back through the epilogue, `jit16_run()`'s loop,
+`tab_find` and the guard.
+
+- **A direct exit** (a Jcc's two arms, JMP, CALL rel, the end of a
+  block that ran out of room) is `budget; JAE stub; JMP stub`. The stub
+  sets c->ip and names the block and the exit in `c->jit_from` and
+  `c->jit_exit`. The dispatcher, about to run the next block, PATCHES the
+  JMP to go straight into that block's body, past its prologue (QEMU's
+  `tb_add_jump`). A link joins blocks made for the same CS -- and DS and
+  SS for a 32-bit block, whose bases are compiled in -- with the same
+  descriptors, so the guard that let the first block run holds for the
+  second.
+- **An indirect exit** calls `jit16_lookup()`, which answers from a
+  4096-entry direct-mapped JUMP CACHE (QEMU's `tb_jmp_cache`, its
+  `lookup_and_goto_ptr`): a block run lately at that EIP and CS, live,
+  made for these selectors, its descriptors checked at this `desc_gen`.
+  A hit is jumped into; a miss leaves to the dispatcher, which fills the
+  cache. It looks up and never translates, since a translation could
+  flush the arena under the calling block. The dispatcher uses the same
+  cache before `tab_find`.
+- **The budget is checked at every exit**: `r15 + c->steps` against
+  `c->jit_stop`, as the self-loop did, so the tick and the slice's end
+  come exactly where the dispatcher's own check put them. r15 is now a
+  signed 64-bit count of what the run has done and not yet returned.
+- **Unlinking**: each block keeps the list of exits linked INTO it
+  (QEMU's `jmp_list`). A dropped block's own exits leave their targets'
+  lists at once. The jumps INTO it are pointed back at their stubs by
+  the dispatcher, before any translated code runs again, and never from
+  inside a call-out. Patching makes a code page writable and not
+  executable for a moment, and the block that called out runs on that
+  page when the call-out returns. A store into code reaches a drop only
+  through the interpreter or a call-out, and either way the block leaves
+  first.
+- **Port I/O is called out** rather than ending the block. A call-out
+  first adds the run's count so far to `c->steps` (r15 + the
+  instruction's index, passed to `jit16_callout()`), so a PIT read sees
+  the time the instruction runs at, then counts from -index. The x87 is
+  still parked around the port's C. A port write that switches the VGA
+  into or out of planar mode flushes the JIT from inside the call-out
+  (`cpu16_set_mmio()`), and the block then leaves by its "dropped" test
+  before anything touches the freed block.
+- **Measured** (the same 6.0 billion instructions): 14.3 s -> 9.5 s on
+  the dev host. The dispatcher started 7.1 million runs instead of ~600
+  million, 98.7% of indirect exits jumped straight into a block, and no
+  run ended at IN or OUT (14.4 million had). Duke Nukem 3D's first 25
+  emulated seconds: 20.5 s -> 17.9 s. DOOM's, Heretic's and Duke's
+  pictures are unchanged, DOOM's and Tyrian's still the interpreter's
+  byte for byte.
+- **Tested** by `cpu16_check.c`'s `jit_chain_test()`, in `16 jit` and
+  `32 jit` and again under ASan in the translated fuzz: a loop chained
+  through CALL, JMP, RET and a Jcc, with IN and OUT inside blocks and the
+  IN's value made from `c->steps`, a store rewriting a chained-to
+  block's immediate on some passes, and the JIT flushed from inside some
+  OUTs. Run in odd-sized slices against the interpreter,
+  the port trace must match. Its controls: unlinking skipped, and a
+  call-out committing the count the block started at.
 
 ### Stage 3 -- 16-bit code -- BUILT 2026-12-04
 
@@ -278,10 +341,12 @@ the next branch.
   the dev host took 78.8 s before, 14.2 s after; 73% now run translated.
   On the ASUS `timedemo demo1` gives 36.3 frames a second at 125 MIPS,
   the emulated clock at real time.
-- **What is left for Quake**: the dispatcher's block lookup (`tab_find`,
-  over a third of the dev host's samples -- stage 2's chaining), and the
-  PIT reads (IN/OUT end a block and park the x87 state; ~14 million a
-  minute).
+- **What was left for Quake**, the dispatcher's block lookup (`tab_find`,
+  over a third of the dev host's samples) and the PIT reads ending a
+  block, went with stage 2's chaining (2026-12-06). What is left are the
+  instructions still called out one at a time: SHRD and SHLD (14.5
+  million in the timedemo), PUSHF (4.7 million), REP MOVS (4 million),
+  BT (1.4 million).
 
 ## The oracle
 

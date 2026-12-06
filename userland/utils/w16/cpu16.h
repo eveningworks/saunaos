@@ -231,6 +231,11 @@ struct cpu16 {
     // raised one): a budgeted run stops after this instruction so the host takes it, as the chip would.
     uint8_t cut;
     uint8_t jit_early;
+    // The block that left translated code at its end -- an exit taken, a lookup missed, the budget
+    // reached -- and which of its direct exits (0xFF: none to chain): jit16.c links that exit to the
+    // block it runs next. Set by translated code only; the dispatcher clears it before each run.
+    void *jit_from;
+    uint8_t jit_exit;
 };
 
 // The device window (mmio_*) opened at [lo, lo + len), or closed with len 0. Translated code

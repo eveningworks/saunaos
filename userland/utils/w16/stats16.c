@@ -127,11 +127,14 @@ static void write_all(struct cpu16 *c, const char *when) {
                 c->steps ? 100.0 * (double)j->run_insns / (double)c->steps : 0.0);
         uint64_t calls = 0;
         for (int k = 0; k < 512; k++) calls += j->callout[k];
-        fprintf(g_f, "jit: %llu block runs, %llu ended, %llu left early, %llu refused, "
+        fprintf(g_f, "jit: %llu dispatcher runs, %llu ended, %llu left early, %llu refused, "
                      "%llu invalidated, %llu flushes, %llu segment changes\n",
                 (unsigned long long)j->runs, (unsigned long long)j->exit_end, (unsigned long long)j->exit_slow,
                 (unsigned long long)j->refused, (unsigned long long)j->invalidated, (unsigned long long)j->flushes,
                 (unsigned long long)j->guard_miss);
+        fprintf(g_f, "jit: %llu exits chained, %llu indirect jumps into a translated block, %llu back to the "
+                     "dispatcher\n", (unsigned long long)j->links, (unsigned long long)j->lookup_hit,
+                (unsigned long long)j->lookup_miss);
         fprintf(g_f, "jit: %llu instructions handed to the interpreter from inside a block (%.1f%%), "
                      "%llu of them leaving it:\n", (unsigned long long)calls,
                 c->steps ? 100.0 * (double)calls / (double)c->steps : 0.0, (unsigned long long)j->callout_exit);

@@ -19,7 +19,7 @@ struct cpu16;
 struct jit16_stats {
     uint64_t blocks;            // translated
     uint64_t insns;             // guest instructions in them
-    uint64_t runs;              // block executions
+    uint64_t runs;              // runs the dispatcher started (the blocks chained after one are not counted)
     uint64_t run_insns;         // guest instructions executed in translated code
     uint64_t exit_slow;         // left before an access it could not prove (the interpreter ran it)
     uint64_t exit_end;          // left at the end of a block (a branch, or an instruction it lacks)
@@ -33,6 +33,9 @@ struct jit16_stats {
     uint64_t run_stop[512];     // how often a RUN ended there, the interpreter taking over (0F xx at 256+)
     uint64_t callout[512];      // instructions a block handed the interpreter one at a time, and ran on
     uint64_t callout_exit;      // ...after which it left (a segment loaded, translated code dropped, a fault)
+    uint64_t links;             // direct exits chained to the next block
+    uint64_t lookup_hit;        // indirect exits that went straight into a translated block
+    uint64_t lookup_miss;       // ...and that went back to the dispatcher
 };
 
 // Turns the JIT on for `c` (whose linear arena, if any, is set already). `threshold`: how many

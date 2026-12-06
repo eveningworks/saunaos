@@ -830,6 +830,7 @@ them by title.
 - [x] ~~w16: a Windows program opened from the File Manager -- the run card, its setting, the right-click menu and details~~ DONE 2026-10-20
 - [x] ~~w16's fixed tables grown on demand: the message queue, GDI objects, timers~~ DONE 2026-10-28 -- and resources
 - [x] ~~w16: fractional scales (1.25x to 3x) with a choice of Sharp, Pixels or Smooth~~ DONE 2026-10-19
+- [x] w16: the JIT's blocks chained -- a direct jump patched to the next block, not a lookup between every two
 
 ### Running DOS programs (the DOS layer)
 
@@ -862,6 +863,7 @@ them by title.
 - [x] DOS VESA: VBE 2.0's SVGA modes to 1280x1024 in up to 32 bits, the bank and the linear frame buffer (DPMI 0800h), the protected-mode interface, the window at the mode's own size
 - [x] The JIT for 16-bit protected-mode code: Tyrian lags and its music crackles on the ASUS
 - [x] Quake keeps real time on the ASUS but draws about 6 pictures a second (17.6 MIPS, a third of its instructions interpreted)
+- [x] DOS port I/O ends a translated block and parks the x87 state: Quake's PIT reads, ~14 million a minute
 
 
 ## Hardware

@@ -38,6 +38,8 @@
 #define OFF_STEPS ((int)offsetof(struct cpu16, steps))
 #define OFF_JIT_STOP ((int)offsetof(struct cpu16, jit_stop))
 #define OFF_JIT_EARLY ((int)offsetof(struct cpu16, jit_early))
+#define OFF_JIT_FROM ((int)offsetof(struct cpu16, jit_from))
+#define OFF_JIT_EXIT ((int)offsetof(struct cpu16, jit_exit))
 #define OFF_X87(f) ((int)offsetof(struct cpu16, x87) + (int)offsetof(struct cpu16_x87, f))
 _Static_assert(offsetof(struct cpu16, r) + 32 <= 127 && offsetof(struct cpu16, flags) <= 127 &&
                offsetof(struct cpu16, ip) <= 127 && offsetof(struct cpu16, sreg) + 12 <= 127,
@@ -48,7 +50,9 @@ _Static_assert(offsetof(struct cpu16_x87, fop) == offsetof(struct cpu16_x87, fcs
 #define ALL6 (F_CF | F_PF | F_AF | F_ZF | F_SF | F_OF)
 
 // Host registers. rbx: the CPU; r12: DS's base; r13: the code-line map; r14: SS's base; r15: the
-// instructions earlier passes of a looping block completed (the epilogue adds it to what it returns).
+// instructions this run completed and has not yet counted -- earlier passes of a looping block, the
+// blocks chained before this one -- as a signed 64-bit count, negative once a call-out has added
+// them to c->steps (callout()). The epilogue adds it to what the block returns.
 // rax, rcx, rdx, r8, r9 are scratch within one instruction.
 enum { RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15 };
 
@@ -382,13 +386,15 @@ static uint32_t insn_len(const uint8_t *p, uint32_t n, int *op, int *reg, int b1
 // May the interpreter do it from inside a block? Not a transfer of control (the block's end), and
 // nothing that can run the program's code again before it returns -- a far call into Windows, an
 // interrupt -- since that nested run may translate, and flush the arena under the block that
-// called out. Nor port I/O. The x87 may: jit16_callout() leaves the block BEFORE an x87
+// called out. Port I/O may: a device's handler runs no program code, and one that raises an
+// interrupt (c->cut) or flushes the JIT (a VGA mode switch closing the device window) makes the
+// block leave (jit16_callout()). The x87 may: jit16_callout() leaves the block BEFORE an x87
 // instruction while an exception is pending, so the interpreter, not the call-out, raises INT 75h.
 static int callable(int op, int reg) {
     if (op >= 0x70 && op <= 0x7F) return 0;
     if (op >= 0x180 && op <= 0x18F) return 0;
-    if (op >= 0xE0 && op <= 0xEF) return 0;                 // LOOP, JCXZ, IN/OUT, CALL, JMP
-    if (op >= 0x6C && op <= 0x6F) return 0;                 // string I/O
+    if (op >= 0xE0 && op <= 0xE3) return 0;                 // LOOP, JCXZ
+    if (op >= 0xE8 && op <= 0xEB) return 0;                 // CALL, JMP
     switch (op) {
     case 0x62: case 0x9A: case 0xC2: case 0xC3: case 0xCA: case 0xCB: case 0xCC: case 0xCD:
     case 0xCE: case 0xCF: case 0xF4: case 0x100: case 0x101:
@@ -417,6 +423,11 @@ struct jx {
     uint32_t cs_limit;
     uint32_t insn, ip, next;         // the instruction being made: its index, EIP, the next EIP
     uint32_t start_ip, body;         // the block's EIP, and where its code after the prologue begins
+    struct jblock *b;                // the block being made: its exits' stubs name it in c->jit_from
+    struct lstub { uint32_t at[2]; int n; uint32_t ip; int set_ip, idx; } ls[4];   // the ends' stubs
+    int nls;
+    struct jexit ex[JIT_EXITS];      // its direct exits that may be chained
+    int nexit;
     struct fix fix[JIT_MAX_INSNS * 8];
     int nfix;
     struct fix out[JIT_MAX_INSNS];   // call-outs whose status says leave
@@ -494,22 +505,48 @@ static void mark_early(struct em *e) {
     op1(e, 0, 0xC6, 0, &l); b1(e, 1);                        // mov byte [jit_early], 1
 }
 
-// A branch's taken arm, `n` instructions done, the flags written back. TO THE BLOCK'S OWN START IT
-// LOOPS here rather than going back to the dispatcher -- a wait loop polling a variable, an inner
-// loop -- for as long as c->steps with what this call has done stays under c->jit_stop: the tick
-// and the slice's end come as they would (jit16.c).
+// A stub the block's end leaves through, emitted after the body (jit16_translate()): c->ip set to
+// `ip` when set_ip, c->jit_from to this block with exit `idx` (0xFF: none to chain), and back to
+// the dispatcher with r15 holding the count.
+static struct lstub *stub(struct jx *x, uint32_t ip, int set_ip, int idx) {
+    if (x->nls == (int)(sizeof x->ls / sizeof x->ls[0])) { x->e.bad = 1; return &x->ls[0]; }
+    struct lstub *s = &x->ls[x->nls++];
+    *s = (struct lstub){ { 0, 0 }, 0, ip, set_ip, idx };
+    return s;
+}
+static void to_stub(struct jx *x, struct lstub *s) {  // the rel32 just emitted goes to stub `s`
+    if (s->n < 2) s->at[s->n++] = pos(&x->e) - 4;
+    else x->e.bad = 1;
+}
+
+// r15 += n, then c->steps + r15 against c->jit_stop: a JAE after it leaves once the budget is spent.
+static void budget(struct jx *x, uint32_t n) {
+    struct em *e = &x->e;
+    b1(e, 0x49); b1(e, 0x81); b1(e, 0xC7); b4(e, n);        // add r15, n
+    struct loc st = { 0, OFF_STEPS, 0 }, stop = { 0, OFF_JIT_STOP, 0 };
+    op_rm(e, 2, 1, (const uint8_t *)"\x8B", 1, RAX, &st);   // mov rax, [steps]
+    b1(e, 0x4C); b1(e, 0x01); b1(e, 0xF8);                  // add rax, r15
+    op_rm(e, 2, 1, (const uint8_t *)"\x3B", 1, RAX, &stop); // cmp rax, [jit_stop]
+    b1(e, 0x0F); b1(e, 0x83); b4(e, 0);                     // jae: to the stub the caller names
+}
+
+// A direct end to `target`, `n` instructions done, the flags written back. It runs on IN TRANSLATED
+// CODE for as long as c->steps with what this run has done stays under c->jit_stop -- the tick and
+// the slice's end come as they would (jit16.c) -- by a JMP: to the block's own start (a wait loop
+// polling a variable, an inner loop), or, once jit16.c has CHAINED it, into the block for `target`.
+// Until then the JMP goes to the stub, which leaves to the dispatcher.
 static void branch(struct jx *x, uint32_t target, uint32_t n) {
     struct em *e = &x->e;
-    if (target == x->start_ip) {
-        b1(e, 0x41); b1(e, 0x81); b1(e, 0xC7); b4(e, n);    // add r15d, n
-        struct loc st = { 0, OFF_STEPS, 0 }, stop = { 0, OFF_JIT_STOP, 0 };
-        op_rm(e, 2, 1, (const uint8_t *)"\x8B", 1, RAX, &st);   // mov rax, [steps]
-        b1(e, 0x4C); b1(e, 0x01); b1(e, 0xF8);               // add rax, r15
-        op_rm(e, 2, 1, (const uint8_t *)"\x3B", 1, RAX, &stop); // cmp rax, [jit_stop]
-        b1(e, 0x0F); b1(e, 0x82); b4(e, x->body - (pos(e) + 4));   // jb: round again
-        n = 0;                                               // ...or out, r15 holding the count
-    }
-    exit_imm(x, target, n);
+    int self = target == x->start_ip;
+    int idx = !self && x->nexit < JIT_EXITS ? x->nexit++ : 0xFF;
+    struct lstub *s = stub(x, target, 1, idx);
+    budget(x, n);
+    to_stub(x, s);
+    b1(e, 0xE9); b4(e, 0);                                  // jmp: round again, the next block, or out
+    uint32_t at = pos(e) - 4;
+    if (self) patch32(e, at, x->body);
+    else to_stub(x, s);
+    if (idx != 0xFF) x->ex[idx] = (struct jexit){ .at = at, .ip = target };
 }
 
 // The offset in eax, for a memory operand's ModRM.
@@ -712,7 +749,7 @@ static void two_way(struct jx *x, int cc, uint32_t target, uint32_t fall) {
     b1(e, 0x0F); b1(e, 0x80 | cc); b4(e, 0);                // jcc taken
     uint32_t j = pos(e) - 4;
     if (m) { b1(e, 0x58); merge_rax(e, m); }
-    exit_imm(x, fall, x->insn + 1);
+    branch(x, fall, x->insn + 1);
     patch32(e, j, pos(e));
     if (m) { b1(e, 0x58); merge_rax(e, m); }
     branch(x, target, x->insn + 1);
@@ -788,6 +825,9 @@ static void check_target(struct jx *x) {
 
 // One instruction the translator lacks, done by the interpreter from here (jit16_callout()). A
 // status other than 0 leaves: 1 with this instruction done, 2 without (a fault, or INT 75h to raise).
+// THE RUN'S COUNT SO FAR GOES TO c->steps FIRST (r15 + this instruction's index), so a PIT read or
+// an interrupt's timing sees the instruction where it is; r15 then counts from -index, which the
+// count this block returns (index-based, like every exit's) brings back to what is left.
 static void callout(struct jx *x, uint32_t next, int op) {
     struct em *e = &x->e;
     spill(x);
@@ -797,8 +837,10 @@ static void callout(struct jx *x, uint32_t next, int op) {
     b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);                    // mov rdi, rbx
     b1(e, 0xBE); b4(e, next);                                 // mov esi, next
     b1(e, 0xBA); b4(e, (uint32_t)op);                         // mov edx, op
+    b1(e, 0x49); b1(e, 0x8D); b1(e, 0x8F); b4(e, x->insn);    // lea rcx, [r15 + index]: done, not counted
     b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_callout);   // mov rax, jit16_callout
     b1(e, 0xFF); b1(e, 0xD0);                                 // call rax
+    b1(e, 0x49); b1(e, 0xC7); b1(e, 0xC7); b4(e, (uint32_t)-(int32_t)x->insn);   // mov r15, -index
     b1(e, 0x85); b1(e, 0xC0);                                 // test eax, eax
     b1(e, 0x0F); b1(e, 0x85); b4(e, 0);                       // jnz: leave
     if (x->nout < (int)(sizeof x->out / sizeof x->out[0])) {
@@ -810,11 +852,24 @@ static void callout(struct jx *x, uint32_t next, int op) {
     }
 }
 
+// An indirect end (RET, JMP or CALL r/m) to r9d, `n` instructions done: straight into the block
+// translated there when jit16_lookup() has one and the budget is not spent, else to the dispatcher.
+// The lookup is C that touches no x87, so the live state is not parked for it.
 static void exit_r9(struct jx *x, uint32_t n) {
+    struct em *e = &x->e;
     struct loc l = { 0, OFF_IP, 0 };
-    op1(&x->e, 2, 0x89, R9, &l);                            // mov [ip], r9d
-    b1(&x->e, 0xB8); b4(&x->e, n);
-    b1(&x->e, 0xE9); b4(&x->e, x->epi - (pos(&x->e) + 4));
+    op1(e, 2, 0x89, R9, &l);                                // mov [ip], r9d
+    struct lstub *s = stub(x, 0, 0, 0xFF);
+    budget(x, n);
+    to_stub(x, s);
+    b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);                  // mov rdi, rbx
+    b1(e, 0x44); b1(e, 0x89); b1(e, 0xCE);                  // mov esi, r9d
+    b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_lookup);   // mov rax, jit16_lookup
+    b1(e, 0xFF); b1(e, 0xD0);                               // call rax
+    b1(e, 0x48); b1(e, 0x85); b1(e, 0xC0);                  // test rax, rax
+    b1(e, 0x0F); b1(e, 0x84); b4(e, 0);                     // jz: nothing translated there
+    to_stub(x, s);
+    b1(e, 0xFF); b1(e, 0xE0);                               // jmp rax
 }
 
 // THE x87 AS ITSELF on the host's FPU, which holds the program's state from the first one on
@@ -1177,7 +1232,7 @@ static int insn(struct jx *x, const struct jop *o) {
         int w = x->b16 ? 1 : 2;
         op1(e, w, 0xC7, 0, &s); immw(e, w, x->next);
         set_esp_r8(x);
-        exit_imm(x, t, x->insn + 1);
+        branch(x, t, x->insn + 1);
         return 2;
     }
     case 0xE9: case 0xEB: {                                  // JMP rel
@@ -1341,6 +1396,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     x->nfix = 0;
     x->nout = 0;
     x->c = c;
+    x->b = b;
     x->e = (struct em){ buf, buf, buf + cap, 0 };
     struct em *e = &x->e;
 
@@ -1416,7 +1472,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         x->next = x->b16 ? (ip + o.len) & 0xFFFF : ip + o.len;   // 16-bit code's next IP wraps
         uint8_t *mark = e->p;
         uint16_t pend = x->pend, valid = x->valid;
-        int nfix = x->nfix;
+        int nfix = x->nfix, nls = x->nls, nexit = x->nexit;   // an end undone takes its stubs with it (LOOP)
         int r = insn(x, &o);
         if (!r || e->bad) {                                  // undone: called out, or the block ends here
             e->p = mark;
@@ -1424,6 +1480,8 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
             x->pend = pend;
             x->valid = valid;
             x->nfix = nfix;
+            x->nls = nls;
+            x->nexit = nexit;
             if (clen && callable(cop, creg)) {
                 callout(x, x->b16 ? (ip + clen) & 0xFFFF : ip + clen, cop);
                 if (!e->bad) {
@@ -1446,7 +1504,21 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     if (!x->insn) return 0;
     if (!ended) {                                            // fell off the end: on at the next EIP
         spill(x);
-        exit_imm(x, x->b16 ? ip & 0xFFFF : ip, x->insn);
+        branch(x, x->b16 ? ip & 0xFFFF : ip, x->insn);
+    }
+
+    // The ends' stubs (branch(), exit_r9()): r15 holds the count, c->jit_from names the block.
+    for (int i = 0; i < x->nls; i++) {
+        struct lstub *s = &x->ls[i];
+        for (int k = 0; k < s->n; k++) patch32(e, s->at[k], pos(e));
+        if (s->idx != 0xFF) x->ex[s->idx].out = pos(e);
+        struct loc l = { 0, OFF_IP, 0 }, from = { 0, OFF_JIT_FROM, 0 }, xi = { 0, OFF_JIT_EXIT, 0 };
+        if (s->set_ip) { op1(e, 2, 0xC7, 0, &l); b4(e, s->ip); }   // mov dword [ip], ip
+        b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)b);  // mov rax, this block
+        op_rm(e, 2, 1, (const uint8_t *)"\x89", 1, RAX, &from);   // mov [jit_from], rax
+        op1(e, 0, 0xC6, 0, &xi); b1(e, (unsigned)s->idx);        // mov byte [jit_exit], idx
+        b1(e, 0x31); b1(e, 0xC0);                                // xor eax, eax
+        b1(e, 0xE9); b4(e, x->epi - (pos(e) + 4));               // jmp epilogue
     }
 
     // The exits: one per instruction that has one, each leaving with the EIP and count before it.
@@ -1484,5 +1556,8 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     if (cpu16_seg(c, S_SS)) b->ss_d = *cpu16_seg(c, S_SS);
 
     b->entry = entry;                                        // the epilogue is in front of it
+    b->body = x->body;
+    b->nexit = (uint8_t)x->nexit;
+    for (int i = 0; i < x->nexit; i++) b->exit[i] = x->ex[i];
     return pos(e);
 }
