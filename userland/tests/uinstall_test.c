@@ -250,7 +250,10 @@ int main(void) {
     utest_check(why && strstr(why, "4096"), "4K sectors are refused, by their size");
     utest_check(uinstall_plan(&p, &g_scan, "fixttiny", 64, 0, 0) != 0,
                 "40 MiB cannot hold a 64 MiB ESP");
-    utest_check(!uinstall_plan(&p, &g_scan, "fixttiny", 8, 0, 0), "...but holds an 8 MiB one");
+    // Asked of the DISK alone: uinstall_plan() also weighs the staged
+    // kernel against the ESP, and a PROFILE=debug kernel does not fit
+    // 8 MiB -- that rule is uinstall_esp_refusal()'s, checked below.
+    utest_check(!uinstall_refusal(udisk_named(&g_scan, "fixttiny"), 8, 0, 0), "...but holds an 8 MiB one");
     why = uinstall_plan(&p, &g_scan, "fixt0", 64, 0, uinstall_root_need(600ull * 1024 * 1024));
     utest_check(why && strstr(why, "needs"), "a system bigger than the disk is refused, saying what it needs");
     utest_check(!uinstall_plan(&p, &g_scan, "fixt0", 64, 0, uinstall_root_need(131ull * 1024 * 1024)),

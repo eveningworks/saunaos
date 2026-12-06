@@ -1168,8 +1168,10 @@ report is ON only after `enter_gui()`").
   `ondemand_sweep.py` (it boots its own hardware). On the system disk
   Format and Mount do nothing and Delete says why, and Check shows its
   stages while a pass runs and Escape (the dialog's Stop) ends Disks'
-  own pass -- REPAIRS of `/` (`fsck -r`, unstoppable) are queued ahead
-  of it so a key can land in time, since `/` alone takes half a second.
+  own pass -- a root REPAIR of `/` (`fsck -r`, unstoppable) holds it
+  first, under a QEMU I/O throttle with the disk cache dropped so it
+  lasts ~2 s whatever the guest's speed, since `/` alone takes a fifth
+  of a second (the Escape check is red: `docs/roadmap/test-flakes.md`).
   Positive control: without Disks' warm-up of its progress drawing, the
   Stop never lands. On the blank one a
   new GPT and partition (believed from `lsblk`), mount (from `df`, and
@@ -1296,7 +1298,7 @@ report is ON only after `enter_gui()`").
   counts the taskbar as ink.
 
   **Its last section drives `/bin/font`**, the glyph probe -- both
-  views, the hash agreement between them, the descender flag on `g`, and
+  views, the hash agreement between them, `g`'s tail below `x`'s baseline, and
   the discriminating pair that gives the whole thing teeth: `g` has ink
   and a SPACE does not. A probe that always answered "ink yes" passes
   every other check in that section; one that always answered "blank"

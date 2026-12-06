@@ -59,7 +59,7 @@ import install_grub                             # noqa: E402
 import port_guard                               # noqa: E402
 
 SECTOR = 512
-REPAIRS = 3           # passes of / queued ahead of Disks' own, so a key can land in time
+HOLD_IOPS = 1000      # the system disk's rate while a repair holds / (a cold pass ~2 s)
 BLANK_BYTES = 256 * 1024 * 1024
 LOG = []
 
@@ -199,39 +199,80 @@ def run(dbg, qmp, res):
     chk(res, said("cannot be changed while it runs", mark) and "dialog.button 0" not in lay.r,
         "and Delete says why, without asking")
 
-    # 1b. Check the system volume. Alone that takes half a second here --
-    # too short to race a key against -- so REPAIRS of / (fsck -r, which
-    # nothing can stop) hold the volume first, and Disks' pass queues
-    # behind them. Its dialog must show WHILE a pass runs on the volume,
-    # and Escape -- the dialog's Stop -- must end Disks' own pass when it
-    # begins, with nothing reported: the stop a fast click asks before
-    # the pass has started, which Disks keeps asking every tick. Escape
-    # goes every 50 ms from the click; before the dialog it does nothing.
-    def hold_volume():
-        for _ in range(REPAIRS):
-            dbg.send("gui spawn /bin/fsck -r /")
+    # 1b. Check the system volume. Alone that takes a fifth of a second
+    # here -- too short to race a key against -- so a REPAIR of / (fsck
+    # -r, which nothing can stop) holds the volume first, and Disks' pass
+    # queues behind it. Its dialog must show WHILE a pass runs on the
+    # volume, and Escape -- the dialog's Stop -- must end Disks' own pass
+    # when it begins, with nothing reported: the stop a fast click asks
+    # before the pass has started, which Disks keeps asking every tick.
+    # Escape goes every 50 ms from the click; before the dialog it does
+    # nothing.
+    #
+    # THE HOLD'S LENGTH IS SET BY THE HOST, NOT THE GUEST'S SPEED: the
+    # disk cache is emptied and QEMU throttles the system disk, so the
+    # repair reads its metadata at HOLD_IOPS (~2 s). The repair runs as
+    # ROOT through `tsh` -- the desktop's account may not repair / (a
+    # `gui spawn` of it was refused at once, so nothing held anything) --
+    # detached from the console and immune to the hang-up `tsh` ends
+    # with. THE HOST SEES IT START: QEMU's read count on the system disk
+    # climbs once the pass is reading, where anything asked of the guest
+    # (`ps` included) is read from the held volume and answers after it.
+    def throttle(iops):
+        qmp._cmd({"execute": "block_set_io_throttle", "arguments": {
+            "device": "ide0-hd0", "bps": 0, "bps_rd": 0, "bps_wr": 0,
+            "iops": iops, "iops_rd": 0, "iops_wr": 0}})
 
-    hold_volume()
-    time.sleep(0.3)                          # a repair holds / before Disks asks
-    mark = len(LOG)
-    toolbar(TB_CHECK)
-    deadline = time.time() + 20
-    while time.time() < deadline and not said("stop asked", mark) and not said("problems", mark):
-        dbg.key("0x1b", settle=False)        # Escape
-        poll(dbg)
-        time.sleep(0.05)
-    chk(res, said("check progress shown", mark), "Check on / shows its progress while a pass runs")
-    lay = wait(dbg, c, lambda lay: said("check / stopped", mark) or said("problems", mark), timeout=60)
+    def disk_reads():
+        for b in qmp._cmd({"execute": "query-blockstats"}).get("return", []):
+            if b.get("device") == "ide0-hd0":
+                return b["stats"]["rd_operations"]
+        return 0
+
+    def hold_volume():
+        throttle(HOLD_IOPS)
+        sh(dbg, "config set kernel.drop_caches drop")
+        base = disk_reads()
+        dbg.send("tsh (trap '' HUP; fsck -r /) </dev/null >/dev/null 2>&1 &")
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            if disk_reads() - base >= HOLD_IOPS // 10:   # a tenth of a second into it
+                return True
+        return False
+
+    def click_check():
+        # No settle(): Disks answers it only once the hold is over.
+        dbg.click(*lay.centre(f"toolbar.button {TB_CHECK}"))
+
+    def release_volume():
+        throttle(0)
+
+    held = hold_volume()
+    try:
+        mark = len(LOG)
+        click_check()
+        deadline = time.time() + 20
+        while time.time() < deadline and not said("stop asked", mark) and not said("problems", mark):
+            dbg.key("0x1b", settle=False)        # Escape
+            poll(dbg)
+            time.sleep(0.05)
+        chk(res, held and said("check progress shown", mark), "Check on / shows its progress while a pass runs")
+        lay = wait(dbg, c, lambda lay: said("check / stopped", mark) or said("problems", mark), timeout=60)
+    finally:
+        release_volume()   # never the rest of the run at HOLD_IOPS
     if not chk(res, said("check / stop asked", mark) and said("check / stopped", mark) and not said("problems", mark),
                "Escape stops Disks' own pass, and nothing is reported"):
         print("    disks said:", [ln for ln in LOG[mark:] if "layout" not in ln])
     lay = wait(dbg, c, lambda lay: "dialog.button 0" not in lay.r)
     chk(res, "dialog.button 0" not in lay.r, "...and the dialog is gone")
-    hold_volume()
-    mark = len(LOG)
-    toolbar(TB_CHECK)
-    lay = wait(dbg, c, lambda lay: said("ask Check", mark), timeout=60)
-    chk(res, said("check progress shown", mark) and said("check / read-only ->", mark),
+    held = hold_volume()
+    try:
+        mark = len(LOG)
+        click_check()
+        lay = wait(dbg, c, lambda lay: said("ask Check", mark), timeout=60)
+    finally:
+        release_volume()
+    chk(res, held and said("check progress shown", mark) and said("check / read-only ->", mark),
         "a second Check shows its progress and runs to its result")
     dbg.settle()                             # a frame of the RESULT, not the progress
     lay = wait(dbg, c, lambda lay: "dialog.button 0" in lay.r)

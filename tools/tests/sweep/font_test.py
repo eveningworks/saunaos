@@ -534,6 +534,23 @@ def font_glyph(dbg, arg, flags=""):
     return out
 
 
+def client_lowest_ink(out):
+    """The lowest row with ink in `font glyph`'s client coverage map, or
+    None with no map. Rows are the 4-space-indented lines after the
+    `coverage (client` header, up to the ramp legend."""
+    rows, inmap = [], False
+    for ln in out.splitlines():
+        if ln.lstrip().startswith("coverage (client"):
+            inmap = True
+            continue
+        if inmap:
+            if ln.lstrip().startswith("ramp"):
+                break
+            rows.append(ln[4:])
+    inked = [i for i, r in enumerate(rows) if r.strip()]
+    return inked[-1] if inked else None
+
+
 def check_glyph_probe(dbg):
     """/bin/font: the two views, and the blank-glyph case it exists for."""
     g = font_glyph(dbg, "g")
@@ -560,12 +577,16 @@ def check_glyph_probe(dbg):
     check("...and says the two are different fonts, not a disagreement",
           "different fonts" in hashline and "DISAGREE" not in hashline, hashline)
 
-    # 'g' has a DESCENDER, so its ink reaches below the line box. That
-    # is ordinary rather than a defect (font_face.h), and it is the one
-    # glyph property here that a wrong cell_h/line_h split would hide.
-    # Asked of the CLIENT's bitmap: Liberation's tail falls below its line.
-    check("...and notices that 'g' paints below its line",
-          "paints below its line" in g)
+    # 'g' has a DESCENDER: its tail reaches below the BASELINE, which a
+    # cell squeezed to the line box once cut off (font_face.h). Asked
+    # as a difference against 'x', whose lowest ink IS the baseline --
+    # not as "below its line": Liberation's line box is ascent+descent,
+    # so at the desktop's size the tail ends inside it, as it should.
+    g_low = client_lowest_ink(g)
+    x_low = client_lowest_ink(font_glyph(dbg, "x"))
+    check("...and 'g' paints below the baseline, where 'x' stops",
+          g_low is not None and x_low is not None and g_low > x_low,
+          f"lowest ink row: g {g_low}, x {x_low}")
 
     # THE DISCRIMINATING PAIR. A command that always said "ink yes"
     # passes every check above; a command that always said "blank"

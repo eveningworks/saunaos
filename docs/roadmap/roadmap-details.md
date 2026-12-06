@@ -2959,15 +2959,6 @@ reports `present ms on [...] vs off [...]`: ~300 against ~180 there,
 the WM (click to the app's present at the new size). The next step is a
 trace of the glide's frames against the app's run time on that guest.
 
-### `font_test.py`'s `...and notices that 'g' paints below its line` FAILS
-
-`make iso`, `python3 tools/lib/vm.py start`, `python3 tools/tests/sweep/font_test.py`:
-33 checks pass and this one fails: `/bin/font glyph g`'s output (on
-Liberation Sans at 14 px, by then in the run) lacks the "paints below its
-line" text the check looks for. Red at f6bac79c too (`predates.py`). Not
-yet measured on a fresh image (`make clean-disk && make iso`), which is
-the next step; `font glyph g`'s output was not captured.
-
 
 ## A compiled index of `/etc/settings.d`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled`
 
@@ -5617,11 +5608,17 @@ before the debug console's shell is taking commands, or the first
 command is consumed by something else, was not measured.
 
 
-## A HALTED BULK ENDPOINT IS "RECOVERED" INTO A DEGRADED DEVICE
+## THE LENOVO'S RTL8156B HALTED ITS BULK OUT ENDPOINT FIVE TIMES IN 10 MS UNDER SUSTAINED TRANSMIT
 
 **Repro (2026-09-30, the Lenovo, RTL8156B at 2.5 Gb/s, kernel 7c492c58):** `speedtest -s 31122` over the USB NIC. The upload phase logged `usb: slot 5 ep 0x2 recovered from halt` five times within 10 ms at 206 s; `speedtest` then blocked in both directions, and the dev host got no ARP reply from .112. Read through the kernel debugger on the onboard r8169 (`kdebug_bridge.py` + `toy-dmesg`), then after reboot with `log -p 1`. At 544 s the adapter dropped off the bus (`link SS.Inactive`, the entry above it in docs/roadmap/bugs.md), came back as a fresh device, and worked -- the maintainer's own speedtest ran fine on that copy.
 
-**The code:** `xhci_deferred_work()`'s halted-endpoint loop, after `xhci_recover_halted()`: `for (b < EP_DEPTH) xhci_ep_post(e, b)` posts the interrupt-IN buffer pool for any endpoint, and the in-flight bulk TRBs (named by `buf_of_trb_phys[]`) are dropped with no `bulk_done(ctx, phys, 0, 0)`. The driver-side contract that makes reporting them enough: `rtl_usb.c`'s `tx_done` frees the slot on any result, and its receive completion re-posts the buffer.
+**The recovery is fixed:** `xhci_deferred_work()` used to re-post the
+interrupt-IN buffer pool on any endpoint and drop the in-flight bulk
+TDs unreported, so `rtl_usb.c` leaked its transmit slots. A bulk
+endpoint now gets its device's CLEAR_FEATURE(ENDPOINT_HALT) and each
+abandoned TD reported failed (`xhci_bulk_abandon()`; the `xhci-ring`
+KTEST "a recovered bulk endpoint reports each abandoned TD failed,
+once"). Not yet seen recovering on hardware.
 
 **Open:** why the OUT endpoint halted. Candidates: the adapter itself under sustained transmit; `rtl_transmit()` calling `xhci_service()` when its ring is full (added 2026-09-30 for 64 KiB datagrams); the completion code that halted it (the log does not print it -- worth adding). The ASUS's RTL8153 has not shown it.
 
@@ -6015,6 +6012,17 @@ itself: a spinner that cannot sleep "spins HOLDING THE KERNEL LOCK", and
 a holder on another core needs that lock to finish. Once in three such
 loads; starting the copies from one ring-3 shell (`spawn /bin/dash`)
 has not hung since. Not run on HEAD.
+
+**Again 2026-12-06 at dd7abfbe, ONE vCPU (KVM), a different load:**
+eight root `fsck -r /` loops started from the debug console's `tsh`
+(`trap '' HUP; while :; do fsck -r / ...; done`, each detached) -- every
+pass takes the root mount's lock exclusively. With two and four loops
+the console answered throughout; with eight, the `tsh` line starting the
+eighth got no prompt for 60 s and the guest never answered again. Four
+`info registers` samples: ring 0 throughout, RIP moving
+(`0x447ebc30`-`0x448d83d2`, not resolved against the boot's slide). 1 in
+1; cause NOT established -- whether it is the same hand-off as above
+cannot be told without the symbols.
 
 
 ## The disk cache's one lock split -- 39-74% of its takes wait under four cached readers

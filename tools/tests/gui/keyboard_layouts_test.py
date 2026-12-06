@@ -107,7 +107,12 @@ def main():
     check("switching the active layout is not written to /etc",
           "keyboard.layouts=us,fi,de" in conf and "keyboard.layout=fi" not in conf, conf[-200:])
     sh(dbg, "config set system.keyboard.layout us")
-    wait(lambda: active_code(dbg) == "us")
+    # CHECKED, because the walk below counts from it: with `fi` still
+    # active its five checks all fail, as if a Space had landed twice.
+    # Alone the switch lands within ~1 s (TCG); in a full suite it once
+    # took past the 6 s this used to allow, unchecked.
+    check("...and switching back to us reaches the tray item",
+          wait(lambda: active_code(dbg) == "us", tries=100), str(lay(dbg)))
 
     # --- 2. Super+Space -----------------------------------------------
     qmp.key_down("meta_l"); time.sleep(0.15)
