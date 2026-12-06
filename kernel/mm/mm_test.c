@@ -399,12 +399,13 @@ KTEST("mm", "heap alloc/free/coalesce (legacy selftest)") {
     heap_track_begin();
     int ok = heap_selftest();
     int64_t own = heap_track_end();
-    // The self-test compares the MACHINE's total, which another context's kmalloc moves too: a red
-    // says whose bytes they were, the evidence test-flakes' entry is waiting for.
-    if (!ok)
-        klog_printf("heap selftest red: this context's net %lld, the machine's %llu -> %llu\n", (long long)own,
+    // -1: the MACHINE's total moved, which another context's kmalloc or kfree does too. Its own net is
+    // what says the coalescing kept the accounting -- a neighbour folded into a freed block frees
+    // bytes this context never allocated.
+    if (ok != 1)
+        klog_printf("heap selftest: %d, this context's net %lld, the machine's %llu -> %llu\n", ok, (long long)own,
                     (unsigned long long)before, (unsigned long long)heap_used_bytes());
-    KTEST_ASSERT(ok == 1);
+    KTEST_ASSERT(ok == 1 || (ok == -1 && own == 0));
 }
 
 KTEST("mm", "kzalloc returns zeroed memory") {

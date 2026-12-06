@@ -116,7 +116,7 @@ uint64_t heap_quarantined_bytes(void);
 // heap_core.c. 0 = consistent. Walks everything: tests only.
 uint64_t heap_validate(void);
 
-int heap_selftest(void); // 1 = passed, 0 = failed (details logged) -- wrapped by a KTEST
+int heap_selftest(void); // 1 passed, 0 failed, -1 the total moved: whose? (details logged) -- wrapped by a KTEST
 
 #ifdef __cplusplus
 }
