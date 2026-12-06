@@ -1142,6 +1142,9 @@ them by title.
 - [x] ~~The debug console as its own tty on COM2, so no tool's reply shares a wire with the kernel log~~ DONE 2026-09-27
 - [x] ~~Restore trust in the GUI suite: harness faults first, then the deterministic reds, intermittents kept with a rate~~ DONE 2026-10-14
 - [x] Per-test timing, so a test that quietly becomes slow is visible
+- [x] The `[thread]` KTESTs spawn `/tests/thread_test` three times for three questions about one run
+- [x] tfs3's crash-state and cut-at-every-write tests rebuild a whole 4 MiB image for every state
+- [x] exFAT walks a looping cluster chain a whole volume's worth of steps before giving up
 
 ### Convention drift: rules that live only in prose
 

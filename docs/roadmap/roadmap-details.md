@@ -437,10 +437,10 @@ after a main clean rebuild, ~8 -- what triggers it was not found).
 **Since 2026-12-02** the smoke test and two `usertest_run` shards run side
 by side and `ktest_run` alone after (it went red beside them: 3 runs in 7);
 since 2026-12-06 the host-only steps run side by side as a host lane
-(b30a35a46), and preflight takes ~375 s. `ktest_run`'s ~130 s alone is the
-largest stage left; it rejoins the guests once its load-sensitive tests
-(`docs/roadmap/test-flakes.md`) are fixed, or shrinks with the three items
-below.
+(b30a35a46), and preflight takes ~375 s. `ktest_run` alone is the largest
+stage left -- ~130 s, then ~81 s once its three slowest suites were made
+fast (82bfca97a, preflight ~341 s); it rejoins the guests once its
+load-sensitive tests (`docs/roadmap/test-flakes.md`) are fixed.
 
 **The `[thread]` KTESTs spawn `/tests/thread_test` three times for three
 questions about one run.** Measured 2026-12-06 (ktest_run's clock): ~6.5 s
@@ -451,6 +451,9 @@ reported as one, with its leader's identity" (a thread seen while it runs)
 can all be read from ONE spawn, the three tests keeping their names --
 picked 2026-12-06, for its own session. One run also gives the registered
 `thread` flake one chance a suite to fail, not three.
+**Built 2026-12-06**: `observed_run()` in `kernel/proc/thread_test.c` spawns
+once per `ktest` (`ktest_run_id()`, new in `ktest.h`) and all three assert
+on what it saw; `[thread]` 20.2 s -> 6.8 s.
 
 **tfs3's crash-state and cut-at-every-write tests rebuild a whole 4 MiB
 image for every state.** Measured 2026-12-06: tfs3crash's "every crash state
@@ -459,6 +462,14 @@ a reordering disk allows mounts clean and keeps what was synced" 21 s for
 write" shrink and grow tests ~9.5 s apiece. Picked 2026-12-06: restore only
 the blocks a state changed, every state still checked (assert the count is
 unchanged).
+**Built 2026-12-06**: tfs3crash restores only the 4 KiB chunks the last
+state, its mount or the advancing prefix wrote, and every 64th state is
+compared with a full rebuild; still 1122 states; 21.2 s -> 7.2 s.
+The resize store keeps an undo log (`store_mark()`/`store_rollback()`),
+and the cut tests RECORD the resize once and replay its first k writes
+for the cut after k, instead of running the resize again per cut -- the
+device behaves the same up to the cut. Shrink cut 9.5 -> 3.9 s, the
+`..` window's 9.5 -> 2.7 s; `[tfs3]` 44.0 -> 30.6 s.
 
 **exFAT walks a looping cluster chain a whole volume's worth of steps before
 giving up.** Measured 2026-12-06: `exfat_test.c`'s "a root whose cluster
@@ -466,6 +477,13 @@ chain loops is walked to an end, not forever" 10 s on a 64 MiB test volume.
 Picked 2026-12-06: the DRIVER finds the loop sooner (a chain is no longer
 than the cluster count; Floyd or a step bound), so a damaged real volume is
 refused quickly too -- look at `exfat.c`'s current bound first.
+**Built 2026-12-06**: the bound was the cluster count (16K steps a walk
+here). `exf_stream_cluster()` now runs Brent's cycle finding on its
+cursor -- a mark at each power-of-two index, a loop caught within a few
+times its own length, and never a false positive since a legal chain
+meets no cluster twice -- and fsck counts the loop as `double_allocated`.
+The test counts device reads (< 256; ~15 s and red without the check);
+`[exfat]` 11.1 -> 1.3 s.
 
 **Done** (2026-08-13) -- see the commit that added it. Kept
 here because the reasoning is still the reference for adding tests.
