@@ -658,7 +658,10 @@ code is TRANSLATED to the machine's own as it runs (a JIT, the `jit`
 setting; the interpreter does the rest and stays the reference): ~53
 MIPS on a 2015 laptop's i5, against ~19 interpreted -- and so, since
 2026-12-04, is every Win16 program's 16-bit code, and a DOS program's
-under Borland's RTM (Tyrian 2.1's demo keeps real time on that laptop). **Retro
+under Borland's RTM (Tyrian 2.1's demo keeps real time on that laptop), and
+since 2026-12-06 a DOS program's real-mode code, instruction for
+instruction as the interpreter would run it -- so the faster speed
+settings reach Keen, Wolfenstein 3-D and Monkey Island too. **Retro
 Launcher** lists the programs found, as icons or a Details table, with a
 search box and an order (Name, Missing calls, Stand-ins, Last run... from a
 header click or View > Sort by), and for each one which Windows

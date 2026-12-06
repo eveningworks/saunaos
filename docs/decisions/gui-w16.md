@@ -1423,3 +1423,34 @@ Two consequences a later change should keep:
   without it every kept patch walked the page's ~90 blocks, a third of
   Duke's time. DOSBox keeps the same map, for the same reason.
 
+
+## Real-mode code is translated at every speed, and a translated run ends where the interpreter's would
+
+Chosen by the maintainer 2026-12-06 (`docs/design/w16-jit-design.md`,
+"Stage 6"): DOS's real-mode code is translated whenever the JIT is on,
+segment loads and far transfers inline.
+
+- **Every speed, not DOSBox's split.** DOSBox's `core=auto` runs real
+  mode on its normal core and switches to the dynamic core only once a
+  program enters protected mode: real mode's speed is capped, and it is
+  where self-modifying code and timing loops live. Rejected: Auto's
+  3000 instructions an emulated millisecond is within the interpreter's
+  reach, but the speed list's 486DX2, Pentium and As fast as it goes are
+  not, and two paths for one program double what must be tested. QEMU
+  translates real mode like any other; so does w16.
+- **Segment loads, far transfers, INT n and IRET inline** (the maintainer's
+  pick over loads alone): real mode needs no descriptor for any of them,
+  and Borland's and Microsoft's real-mode code is made of far calls. A far
+  transfer leaves through the jump cache, which looks the new CS:IP up --
+  not a direct exit patched to the target, whose link test is for blocks
+  of one CS.
+- **A run ends on the interpreter's instruction** (QEMU's icount shape,
+  decided rather than asked): a block runs only if all of it fits in what
+  is left of the run, and leaves after a REP that leaves the rest no room.
+  A run that overshot by up to a block's length put each of a DOS
+  slice's interrupts a few instructions from the interpreter's, so a
+  translated game drifted from the interpreted one and neither could
+  check the other. Exact, a whole game's pictures and sound are the
+  interpreter's, which is how stage 6 was tested; it cost no measurable
+  time in DOOM's, Quake's, Duke's and Heretic's demos. Keep it: a change
+  that lets a block run past `c->jit_stop` takes that oracle away.

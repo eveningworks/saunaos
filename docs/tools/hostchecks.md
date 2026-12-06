@@ -1079,7 +1079,9 @@ the rest in the sweep. Each stays a standalone script with its own
   and linear memory, a freed selector popped as null, selector 40h over
   the BIOS data area, the virtual interrupt flag, IRQ 1 in protected mode
   reading port 60h and chained down to the BIOS's (two grey Downs typed,
-  two keys buffered), and the raw switches
+  two keys buffered), a tick reflected down to real mode resuming the
+  code it stopped with that code's own FLAGS (its handler set CF before
+  chaining), and the raw switches
   (`run --trace` logs every DOS, BIOS and DPMI call; `--cycles`,
   `--no-jit` as w16's; `--jit-stats` adds the instructions most often
   called out and the ones blocks most often end before). The machine a program's settings
@@ -1174,7 +1176,14 @@ the rest in the sweep. Each stays a standalone script with its own
   a register near 64 KiB, so an address wraps; the code inside the
   data's reach); SP sometimes starts at 0-5 and ESP's high word is set;
   a quarter of the cases end the code segment's 64 KiB. Both kinds also
-  compare the INSTRUCTION COUNT, which a DOS program's clock is made of.
+  compare the INSTRUCTION COUNT, which a DOS program's clock is made of,
+  and every JIT mode gains DS and FLAGS loaded through the stack (a POPF
+  of IOPL, CLI) against the interpreter alone. `16 jit real` and `16 jit
+  seq real` run the 16-bit cases in REAL MODE (paragraphs for segments,
+  in an arena past 1 MiB + 64 KiB, so blocks load segments themselves)
+  and start with `jit_real_test()`: segment loads, far calls and returns,
+  INT n and IRET, POPF under V86, CLI and STI, a BOP stub, a store into
+  CS and TF set every 16th pass, against the interpreter.
   `16 jit` and `32 jit` each start with CHAINED BLOCKS against the
   interpreter, in odd-sized slices (`jit_chain_test()`): a loop whose blocks reach each
   other by CALL, JMP, RET (the jump cache) and a Jcc, with IN and OUT

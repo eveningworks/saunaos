@@ -41,7 +41,7 @@ hypervisor.
 **w16 already has about half of what that needs, and it is the cheaper
 half.** Its CPU (`userland/utils/w16/cpu16.c`) runs 8086-to-486 integer
 code with 32-bit operands and segments, the x87 on the host FPU, and a
-JIT (`jit16*.c`) translates protected-mode code; `dpmi16.c` answers part of
+JIT (`jit16*.c`) translates protected-mode code (and since 2026-12-06 real mode's); `dpmi16.c` answers part of
 DPMI 0.9; `file16.c` serves INT 21h's file, directory and date calls
 over drives C: to Z:; `io16.c` emulates the PIT's counters, CMOS and the
 retrace bit; w16 has a window, a sharp scaler, a CRT effect and sound
@@ -143,9 +143,8 @@ that already exists.
   timer, so slices are sized from the PIT.
 - **Speed.** A per-program instructions-per-millisecond budget (DOSBox's
   "cycles") keeps a game written for a 386 playable; "as fast as
-  possible" is a setting. Real-mode 16-bit code is interpreted: the JIT
-  translates protected-mode code (16-bit since 2026-12-04), and real
-  mode is a later stage.
+  possible" is a setting. The JIT translates protected-mode code (16-bit
+  since 2026-12-04) and real-mode code (stage 6, 2026-12-06).
 - **Display.** Text modes draw from a CP437 VGA font into a 720x400
   picture; graphics modes keep an indexed frame converted through the
   DAC's palette once a frame, then w16's scaler and CRT effect.
@@ -843,11 +842,11 @@ at once, DOOM's DOS executable included.
   address is where it is, as 0501h's), moves to and from real-mode
   memory, locks, resizes, the 32-bit 88h-8Fh; A20 always on, the HMA
   the first asker's, no UMBs.
-- **The JIT** starts when a client switches (the `jit` setting and
-  `--no-jit` as for Win386) and translates its protected-mode code --
-  32-bit flat code, and since 2026-12-04 16-bit code too
-  (`docs/design/w16-jit-design.md`, stage 3); real mode stays
-  interpreted (stage 6). While a planar mode is set, a
+- **The JIT** (the `jit` setting and `--no-jit` as for Win386)
+  translates the client's protected-mode code -- 32-bit flat code, and
+  since 2026-12-04 16-bit code too (`docs/design/w16-jit-design.md`,
+  stage 3) -- and since stage 6 (2026-12-06) real mode's, starting with
+  the program rather than at the switch. While a planar mode is set, a
   translated access checks the VGA window and leaves the block for the
   interpreter, whose rd/wr go through the latches; opening or closing
   the window flushes the translations (`cpu16_set_mmio()`). DOOM runs
@@ -1299,6 +1298,33 @@ panel's Expanded memory row becoming **Memory manager** (mockup M2).
 - **Not built**: VCPI, and the raw switch itself -- a program that
   refuses V86 mode and switches the CPU itself still stops; DOSBox's
   shape (descriptor tables in guest memory) would be the way.
+
+## Stage 6 as built (2026-12-06): real-mode code translated
+
+Picked 2026-12-06 over a second game sweep, the DPMI gaps and the JIT's
+leftovers: the JIT translates real mode, segment loads and far transfers
+inline, at every speed (QEMU's shape; DOSBox's `core=auto` interprets real
+mode, rejected). What was built and measured is
+`docs/design/w16-jit-design.md`'s "Stage 6"; for DOS itself:
+
+- **The JIT starts with the program** (`dos16_run_ms()`), so a program
+  that never switches to protected mode has one; `--no-jit` and the `jit`
+  setting still turn it off.
+- **A program's image loaded over translated code drops it** (`dos16.c`,
+  EXEC and the overlay load): the next program often loads at the same
+  paragraph, and its PSP's INT 20h is code too.
+- **A translated run is the interpreter's, instruction for instruction**,
+  so the speed list's 486DX2, Pentium and As fast as it goes reach real-mode
+  programs at last: Keen 4 at the Pentium setting runs at 11.5 times the
+  interpreter's speed on the dev host, Monkey Island 8.7, Second Reality
+  6.7, Wolfenstein 3-D 6. On the ASUS, Monkey Island at the Pentium
+  setting kept 33% of real time interpreted and keeps all of it
+  translated, using under a quarter of the machine.
+- **A hardware interrupt reflected down to real mode gives the code it
+  stopped its own FLAGS back** (`dosdpmi16.c`'s `rm_return()`): it had
+  returned real mode's arithmetic flags, as a software INT answers, and a
+  handler chaining to the host's default had its CF land in the
+  interrupted code. `dpmitest`'s "irq flags" step.
 
 ## Not planned
 

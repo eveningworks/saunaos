@@ -11,7 +11,12 @@ Lighthouse runs 53 MIPS on the ASUS against 19 interpreted. STAGE 3's
 16-BIT CODE IS BUILT (2026-12-04): Win16 programs' and Borland RTM
 programs' code (Tyrian) is translated too. STAGE 2 -- CHAINED
 BLOCKS, direct exits patched and indirect ones through a jump cache --
-IS BUILT (2026-12-06): Quake's timedemo 14.3 s -> 9.5 s on the dev host.**
+IS BUILT (2026-12-06): Quake's timedemo 14.3 s -> 9.5 s on the dev host.
+STAGE 6 -- DOS's REAL-MODE CODE, and a run that ends on exactly the
+instruction the interpreter's would -- IS BUILT (2026-12-06): Keen 4 at
+the Pentium setting 11.5 times the interpreter's speed, and every game of
+the sweep the interpreter's picture and sound, instruction for
+instruction.**
 
 ## The findings that shape the plan
 
@@ -262,8 +267,7 @@ r/m), every one back through the epilogue, `jit16_run()`'s loop,
 Tyrian 2.1 (Borland Pascal under Borland's RTM, 16-bit protected mode)
 lagged on the ASUS with its music dragging, and every Win16 program ran
 interpreted: `cpu16_run()` entered the JIT only for `c->cs32`. Now every
-protected-mode code segment is translated, real mode never (it stays
-the DOS design's later stage).
+protected-mode code segment is translated, and real mode since stage 6.
 
 - **The same translator at 16-bit default sizes**: a word operand and a
   16-bit address unless 66 or 67 say otherwise, the 8086's ModRM pairs,
@@ -427,6 +431,95 @@ page was given up to the interpreter for good.
   code still leaves its block, the line test seeing code there, for the
   C side to find it kept nothing: 51 million early exits in the ASUS's
   first 60 s.
+
+### Stage 6 -- real-mode code -- BUILT 2026-12-06
+
+DOS's real-mode programs ran interpreted: Auto runs real mode at 3000
+instructions an emulated millisecond, which the interpreter keeps up with,
+but it tops out near 30,000 on the dev host, so the speed list's "Like a
+486DX2" and "Like a Pentium" (26,800 and 60,000) and "As fast as it goes"
+were out of reach for a real-mode program. Picked (2026-12-06): the
+translator takes real mode itself, segment loads AND far transfers inline,
+whenever the JIT is on -- QEMU's shape, which translates real mode like any
+other. DOSBox's `core=auto` runs real mode on its normal core and only
+protected mode dynamically; rejected, so one path serves every speed.
+
+- **Real mode is 16-bit code whose segments are paragraphs.** A real-mode
+  CS is its hidden descriptor (`cpu16.c`'s `rm_fill()`: data, 64 KiB, base
+  `seg << 4`), so stage 3's translator runs it as it is, every access
+  through `c->jseg`; CS is writable, and a store into its own code is the
+  code-line test's, as any store is. Blocks are keyed and guarded on
+  `real` too (`jkey`, `jblock`): a paragraph is never the selector of the
+  same value.
+- **What a protected-mode block calls out or ends at is translated in real
+  mode** (`supported16()`, `real_only()` keeps it out of protected mode):
+  MOV, POP, LES, LDS, LSS, LFS and LGS to a segment register are
+  `real_sreg()` -- the register, and `c->jseg` as `jseg_fill()` makes it,
+  written with no flags changed (an arena past 1 MiB + 64 KiB gives every
+  paragraph 64 KiB of reach: `x->rseg`, else these are called out);
+  far CALL, JMP and RETF, direct and through memory, INT n and INT3
+  through the vector table, and IRET, load CS that way and leave through
+  `exit_r9()`, the jump cache finding the block for the new CS:IP;
+  PUSHF, POPF, CLI and STI keep real mode's FLAGS (`cpu16_real_flags()`'s
+  IOPL 3 while real mode looks like V86, read as the block runs).
+- **A BOP (C4 C4) ends a block**; a vector with 0000:0000 leaves INT n to
+  the interpreter, which names it; **a POPF or IRET that sets TF leaves the
+  block**, and none runs while it is set, so the single-step trap comes
+  after each instruction as the interpreter takes it.
+- **The JIT starts with the program** (`pc16.c`'s `dos16_run_ms()`), not
+  at a DPMI client's switch, and **a program's image loaded over
+  translated code drops it** (`dos16.c`: EXEC and overlays) -- the next
+  program's PSP is often the same paragraph.
+
+**A RUN ENDS ON THE INTERPRETER'S INSTRUCTION** (built with stage 6, every
+mode). A chained run stopped at the first branch past `c->jit_stop`, up to
+a block's length late; DOS slices end where the PIT or a card is due, so
+a translated game took its interrupts a few instructions from where the
+interpreter did -- Monkey Island's sound parted from the interpreter's at
+25.7 s, Wolfenstein's pictures soon after. Now, QEMU's icount shape:
+
+- **The whole block fits, or none of it runs**: after the prologue,
+  `c->steps` with the run's count and the block's length against
+  `c->jit_stop`, before every pass and every chained or cached jump in;
+  otherwise `JIT_EARLY_FULL`, and the interpreter runs the last few
+  instructions to the end.
+- **An instruction that counts more than one** -- a REP, each repetition
+  -- breaks the sum: after one, the block leaves unless a whole block still
+  fits (`jit16.c`'s `past_fit()`). A REP STOSW clearing 64 KiB carried
+  Monkey Island's block 4 instructions past the slice's end.
+- What it bought: **a translated run is the interpreter's, instruction for
+  instruction** -- the same count, pictures and sound over a whole game
+  (`dos16_check run ... --ppm --every --wav`, with and without
+  `--no-jit`), an oracle stage 6 was tested against. It cost nothing
+  measurable: DOOM's and Quake's timedemos, Duke's and Heretic's demos run
+  in the HEAD build's time.
+- It also surfaced two older faults the overrun had hidden or the new
+  random cases hit: **a hardware interrupt reflected down to real mode
+  returned with real mode's arithmetic flags** (`dosdpmi16.c`'s
+  `rm_return()`, a software INT's answer) -- `dpmitest`'s IRQ 1 step had
+  passed only because translated code never stopped between its CMP and
+  JAE; and **a fault on an instruction's first byte reported the previous
+  instruction's CS:IP** (`cpu16.c`'s `step()`).
+
+- **Measured** on the dev host, the same instructions translated and
+  interpreted at `--cycles 60000` (the Pentium setting): Keen 4's title
+  and demos 25 s, 23.2 -> 2.0 s; Monkey Island 30 s, 24.7 -> 2.8 s;
+  Wolfenstein 3-D's demo 40 s, 29.8 -> 5.0 s; Second Reality 60 s, 56.6
+  -> 8.4 s. A REP's repetitions count as instructions, not as translated
+  ones, so Wolfenstein's "60% translated" undersells it. On the ASUS
+  (`w16 --cycles 60000 --stats`, Monkey Island's RUN.BAT, 70 s): 33% of
+  real time interpreted, 1.2 pictures a second; 100% translated, its
+  milliseconds taking 16.3 s of the 70, 98.3% of instructions translated.
+- **Tested** by `cpu16_check`'s `16 jit real` and `16 jit seq real` (the
+  random 16-bit cases with paragraphs for segments, data at a random
+  paragraph, the stack at 3000h, code at 4000h) and `jit_real_test()` (a
+  program of segment loads, far calls and returns, INT n and IRET, POPF of
+  a word without IOPL under V86, CLI and STI, a BOP stub, a store into CS
+  and TF set every 16th pass, the INT 1 handler summing where it traps),
+  with ten positive controls; a generator kind of DS and FLAGS loaded
+  through the stack in every JIT mode, whose control is real mode's forms
+  translated in 32-bit code (DOOM's general protection fault); and
+  `dpmitest`'s "irq flags" step.
 
 ## The oracle
 
