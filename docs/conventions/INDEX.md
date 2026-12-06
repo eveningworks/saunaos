@@ -1176,7 +1176,7 @@ whenever a headline here tells you something you did not already know.
 - [tosh EXPANDS A PIPELINE JUST BEFORE IT RUNS, AND ITS VARIABLES ARE ITS ENVIRONMENT](shell.md#tosh-expands-a-pipeline-just-before-it-runs-and-its-variables-are-its-environment)
 - [A `/bin` TOOL A PERSON READS DATES OR SIZES FROM CALLS `setlocale(LC_ALL, "")`; A LOG, A FILENAME AND AN INPUT FORMAT STAY ISO](shell.md#a-bin-tool-a-person-reads-dates-or-sizes-from-calls-setlocalelc_all-a-log-a-filename-and-an-input-format-stay-iso)
 
-### The build, the userland layout, and releases -- [`conventions/build.md`](build.md) (62)
+### The build, the userland layout, and releases -- [`conventions/build.md`](build.md) (67)
 
 - `userland/` is split by ROLE, and the build derives things from it -- adding a one-file command is a `.c` file; a GUI program or service is a directory with a `component.mk`
 - mtools DOES NOT READ stdin -- IT OPENS `/dev/tty`, so a CAPTURED PROMPT HANGS FOREVER
@@ -1239,6 +1239,11 @@ whenever a headline here tells you something you did not already know.
   - Work in another process
 - [A TEST'S HOST-SIDE SCRATCH FILES GO UNDER `tempfile.gettempdir()`, NEVER A LITERAL `/tmp`](build.md#a-tests-host-side-scratch-files-go-under-tempfilegettempdir-never-a-literal-tmp)
 - [A TEST'S FOLDER IS ITS RUNNER, AND A TOOL IS NAMED BY BASENAME, NEVER BY A PATH BUILT FROM ITS FOLDER](build.md#a-tests-folder-is-its-runner-and-a-tool-is-named-by-basename-never-by-a-path-built-from-its-folder)
+- [A CHECK RUNS AS FAST AS IT CAN -- THERE'S ALWAYS A TRICK -- AND REPORTS PRECISELY](build.md#a-check-runs-as-fast-as-it-can----theres-always-a-trick----and-reports-precisely)
+  - Do only the work whose result is read
+  - Build once, rebuild only what changed
+  - Side by side, one per core
+  - Cheap setup per worker over shared mutable state
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 
-<!-- 1165 conventions. -->
+<!-- 1170 conventions. -->

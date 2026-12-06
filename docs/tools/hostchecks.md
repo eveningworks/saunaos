@@ -1136,6 +1136,11 @@ the rest in the sweep. Each stays a standalone script with its own
   mickeys, the hardware cursor drawn the software way),
   each going red on its own check. Needs gcc and nasm. In
   `ondemand_sweep.py`, as w16's other checks.
+  FAST: the normal run takes its checks as sections side by side, each on
+  its own copy of the samples; `--positive-control` builds the machine
+  once into ASan objects, recompiles only the file a control edits and
+  relinks, and runs only the section its key names, the controls side by
+  side -- minutes, where they took hours (429f7d393).
 - **`uadpcm_hostcheck.py`** -- `userland/libs/media/uadpcm.c`, the MS and IMA
   ADPCM block decoder w16's waveOut plays a program's compressed sounds
   through, against ffmpeg -- EXACTLY: both are integer algorithms with one
@@ -1253,6 +1258,9 @@ the rest in the sweep. Each stays a standalone script with its own
   only the arena bound keeps its wrap modulo 2^32 in, and ASan watches
   it. A host without `modify_ldt` prints SKIPPED,
   never PASS. In `ondemand_sweep.py`.
+  FAST: the normal run's modes and seeds side by side; the controls built
+  from shared objects with the edited file recompiled, side by side
+  (429f7d393).
 - **`uemojidata_hostcheck.py`** (gate) -- the emoji list
   (`base/uemojidata.c`): the shipped `data/usr/share/unicode/emoji` parsed
   by the tree's C and by the script's own reading, entry for entry and

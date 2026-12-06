@@ -401,6 +401,11 @@ ambiguous between the matrix and GitHub:
 - **GITHUB CI RUNS ON A RELEASE TAG AND ON DEMAND ONLY** (2026-08-19).
 - **`gui_regress.py` is the standard check** after touching `userland/`
   or anything the WM draws -- always `--logs DIR`.
+- **A SLOW CHECK IS MADE FAST, NOT WAITED ON -- THERE'S ALWAYS A TRICK**
+  (standing instruction, 2026-12-06): only the work whose result is read,
+  build once and relink, side by side (`hostcheck.run_parallel()`); and
+  report it precisely -- times before and after, the same results, N of M
+  red with every exception named (`docs/conventions/build.md`).
 - **`damage_sweep.py`/`damage_hunt.py` are in NO runner** -- run them by
   hand after touching anything that draws or damages
   (`docs/tools/tests-manual.md`). **A clean result proves nothing until

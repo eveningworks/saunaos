@@ -1409,6 +1409,36 @@ never `os.path.join(HERE, "vm.py")` or `dirname(dirname(__file__))`,
 whose depth changes with the folder. A path in a doc or a message is the
 full `tools/<folder>/<name>`; `tools/t which NAME` prints it.
 
+## A CHECK RUNS AS FAST AS IT CAN -- THERE'S ALWAYS A TRICK -- AND REPORTS PRECISELY
+
+**A slow check is made fast, not waited on** (standing instruction,
+2026-12-06). `dos16_hostcheck --positive-control` rebuilt the whole machine
+under ASan and ran the whole suite for each of its controls, one after
+another, to read one sample's result: hours. The same proof took minutes
+after the hostchecks' speed-up (429f7d393, which has the measurements). The
+tricks, in the order they paid:
+
+- **Do only the work whose result is read.** A control runs only the
+  section its key names (`dos16_hostcheck.py`'s `sections()`); a key no
+  section claims runs everything. Skipping can only leave a control green,
+  never make a false red, so a wrong skip is loud.
+- **Build once, rebuild only what changed.** `hostcheck.compile_objects()`
+  compiles every source once; a control compiles the one file it edits
+  and `hostcheck.link()`s -- not a full ASan build per control.
+- **Side by side, one per core.** `hostcheck.run_parallel()` runs items in
+  forked worker processes, each with its own temp directory and its own
+  copy of whatever it writes (a sample folder, a fixture), its printing
+  kept and shown in order. Two steps that share a directory stay one item
+  (Tyrian 2000 and its setup).
+- **Cheap setup per worker over shared mutable state**: assembling the
+  samples again is 0.13 s; a race between two workers is not.
+
+**And precise**: a speed change is shown with the times before and after,
+gives the SAME results as before (compare the `ok` lines), and a control
+run reports N of M red and names every one that is not, with why -- the
+"green" controls that speed-up turned up were stale text the serial run
+had never reached, not checks that could not fail.
+
 ## FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM
 
 Nothing under `data/` or `seed/` may hold a file that must not be

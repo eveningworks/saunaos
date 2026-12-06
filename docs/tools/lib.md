@@ -169,7 +169,13 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `compile()` with the host gcc (`STRICT` flags by default). Used by
   hash, utween, umd, utext, hid_parse and teapot; divti3, midi, regex,
   usnd, ugfx_text, uimg and uimg_codec build differently enough
-  (sanitizers, shim headers, two compilers) to keep their own.
+  (sanitizers, shim headers, two compilers) to keep their own. For a
+  check with many controls or runs: `compile_objects()` (every source
+  to an object once, in parallel), `link()` (a control's one recompiled
+  file with the rest), `run_parallel()` (items in forked worker
+  processes, one per core, each one's printing kept apart, results in
+  order) and `jobs()` -- `dos16_hostcheck.py` and `cpu16_hostcheck.py`
+  use them (`docs/conventions/build.md`, "A check runs as fast as it can").
 - **`sleep_profile.py`** -- where a GUI suite run spent its time
   asleep. `gui_regress.py --sleep-profile DIR` puts a `sitecustomize.py`
   calling `install()` on each tool's `PYTHONPATH`, so every
