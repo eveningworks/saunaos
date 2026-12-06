@@ -619,7 +619,7 @@ static void p16(uint8_t *s, unsigned o, uint16_t v) { s[o] = (uint8_t)v; s[o + 1
 
 static void regs_from(struct cpu16 *c, const uint8_t *s) {
     for (int i = 0; i < 8; i++) if (RS_REG[i] != 0xFF) c->r[i].e = g32(s, RS_REG[i]);
-    c->flags = (uint16_t)((g16(s, RS_FLAGS) & 0x7FD5) | 0x0002);
+    c->flags = cpu16_real_flags(c, g16(s, RS_FLAGS));
     c->sreg[S_ES] = g16(s, RS_ES);
     c->sreg[S_DS] = g16(s, RS_DS);
     c->sreg[S_FS] = g16(s, RS_FS);
@@ -1225,6 +1225,7 @@ static int raw_switch(struct dos16 *d, int to_pm) {
     uint32_t sp = c->r[R_BX].e, ip = c->r[R_DI].e;
     if (!to_pm || !d->dpmi->bits32) { sp &= 0xFFFF; ip &= 0xFFFF; }
     set_mode(c, !to_pm);
+    if (!to_pm) c->flags = cpu16_real_flags(c, c->flags);   // V86's IOPL 3, not protected mode's
     c->sreg[S_DS] = ds;
     c->sreg[S_ES] = es;
     c->sreg[S_SS] = ss;

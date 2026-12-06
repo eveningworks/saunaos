@@ -89,12 +89,14 @@ enum { W16_FROM_RUN, W16_FROM_CHECK, W16_FROM_ASK, W16_FROM_SHOW };
 // A DOS PROGRAM'S MACHINE (Retro Launcher's MS-DOS page and DOS panel): how fast it runs, as a machine of the
 // day -- Auto (real mode paced, protected mode as fast as it goes), a fixed count of instructions per
 // emulated millisecond from w16_dos_speed_cycles[], or as fast as the host goes -- the sound card it finds,
-// how much memory above the first megabyte, and whether EMM386's expanded memory is there.
+// how much memory above the first megabyte, and the memory manager: EMM386 with expanded memory, EMM386
+// NOEMS, both of which put real mode in V86, or HIMEM alone, real mode as the CPU starts it.
 enum { W16_DOS_AUTO, W16_DOS_8088, W16_DOS_286, W16_DOS_386SX, W16_DOS_386DX, W16_DOS_486, W16_DOS_PENTIUM,
        W16_DOS_MAX, W16_DOS_SPEED_COUNT };
 extern const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT];   // 0 for Auto and As fast as it goes
 enum { W16_SB16, W16_SBPRO2, W16_SB2, W16_ADLIB, W16_SPEAKER, W16_DOS_SOUND_COUNT };
 enum { W16_MEM_4, W16_MEM_8, W16_MEM_16, W16_MEM_32, W16_MEM_64, W16_DOS_MEM_COUNT };
+enum { W16_MGR_EMM386, W16_MGR_NOEMS, W16_MGR_HIMEM, W16_DOS_MGR_COUNT };
 extern const uint32_t w16_dos_mem_mb[W16_DOS_MEM_COUNT];
 // Fullscreen's picture: as large as the screen takes with its shape kept, or its lines a whole number of
 // the screen's each (DOSBox Staging's integer_scaling = vertical), the shape kept the same way.
@@ -133,7 +135,7 @@ struct w16_prefs {
     int dos_speed;                   // W16_DOS_* speed
     int dos_sound;                   // W16_SB16...W16_SPEAKER
     int dos_memory;                  // W16_MEM_*: extended memory, XMS and DPMI together
-    int dos_ems;                     // LIM EMS 4.0 at INT 67h, as EMM386 gave it
+    int dos_manager;                 // W16_MGR_*: EMS at INT 67h, and V86 mode or real mode
     int dos_fullscreen;              // the DOS window opens fullscreen: Alt+Enter's last word, kept
     int dos_fit;                     // W16_FIT_*: how fullscreen's picture is sized
 };
@@ -145,7 +147,7 @@ struct w16_prefs {
 enum w16_prog_key {
     W16K_SCALE, W16K_FRAME, W16K_VERSION, W16K_ON_FAULT, W16K_TRACE, W16K_DRIVE_C, W16K_METHOD,
     W16K_FONTS, W16K_SOUNDS, W16K_HELP, W16K_COLORS, W16K_MISSING, W16K_CD, W16K_CD_LETTER, W16K_JIT,
-    W16K_DOS_SPEED, W16K_DOS_SOUND, W16K_DOS_MEMORY, W16K_DOS_EMS, W16K_DOS_FULLSCREEN, W16K_DOS_FIT,
+    W16K_DOS_SPEED, W16K_DOS_SOUND, W16K_DOS_MEMORY, W16K_DOS_MANAGER, W16K_DOS_FULLSCREEN, W16K_DOS_FIT,
     W16K_EFFECT, W16K_PROGRAM_END = W16K_EFFECT + UCRT_PREF_KEY_COUNT,
 };
 #define W16_EFFECT_BIT W16K_EFFECT

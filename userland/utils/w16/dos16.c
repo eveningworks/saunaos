@@ -219,7 +219,7 @@ int dos16_init(struct dos16 *d) {
     mcb_write(d, DOS16_FIRST_MCB, 'Z', MCB_OWNER_FREE, (uint16_t)(DOS16_MEM_TOP - DOS16_FIRST_MCB - 1));
     d->con_scan = -1;
     d->state = DOS16_RUNNING;
-    dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, 1, DOS16_MEM_MB_DEFAULT });
+    dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT });
     return 0;
 }
 
@@ -387,7 +387,7 @@ static void start_regs(struct dos16 *d, uint16_t psp, const struct start *st) {
     c->r[R_CX].w = 0x00FF;
     c->r[R_DX].w = psp;
     c->r[R_BP].w = 0x091C;
-    c->flags = 0x0202;
+    c->flags = cpu16_real_flags(c, 0x0202);
     c->sreg[S_DS] = c->sreg[S_ES] = psp;
     c->sreg[S_CS] = st->cs;
     c->ip = st->ip;
@@ -1142,8 +1142,7 @@ static int f4a(struct dos16 *d) {
         c->r[R_BX].w = largest;
         return fail(d, err);
     }
-    if (c->sreg[S_ES] == d->psp) wr16(d, at(d->psp, 2), (uint16_t)(d->psp + c->r[R_BX].w));
-    return ok(d);
+    return ok(d);                                      // PSP:2 stays: MS-DOS 6.22 keeps it (DOS/32A reads it)
 }
 static int f4c(struct dos16 *d) { dos16_terminate(d, (uint8_t)d->cpu.r[R_AX].w, DOS16_END_NORMAL); return 0; }
 static int f4d(struct dos16 *d) {                      // the last child's end, once
@@ -1349,7 +1348,7 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     uint16_t flags = f ? (uint16_t)(f[4] | f[5] << 8) : 0x0202;
     c->sreg[S_SS] = ss;
     c->r[R_SP].w = (uint16_t)(sp + 6);
-    c->flags = (uint16_t)((flags & ~F_CF & 0x7FD5) | 0x0002);
+    c->flags = cpu16_real_flags(c, flags & ~F_CF);
     c->sreg[S_CS] = ret_cs;
     c->ip = ret_ip;
     c->cs32 = 0;
@@ -1439,9 +1438,7 @@ void dos16_unredirect(struct dos16 *d, unsigned h, uint8_t saved) {
 
 int dos16_mem_resize(struct dos16 *d, uint16_t block, uint16_t paras) {
     uint16_t largest;
-    if (mem_resize(d, block, paras, &largest)) return -1;
-    if (block == d->psp) wr16(d, at(d->psp, PSP_END), (uint16_t)(d->psp + paras));
-    return 0;
+    return mem_resize(d, block, paras, &largest) ? -1 : 0;
 }
 
 uint16_t dos16_mem_alloc(struct dos16 *d, uint16_t paras) {

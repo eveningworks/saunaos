@@ -33,6 +33,7 @@ static const char *const DOS_SPEED_WORDS[] = { "auto", "8088", "286", "386sx", "
 static const char *const DOS_SOUND_WORDS[] = { "sb16", "sbpro2", "sb2", "adlib", "speaker" };
 static const char *const DOS_MEM_WORDS[] = { "4", "8", "16", "32", "64" };
 static const char *const DOS_FIT_WORDS[] = { "fit", "whole" };
+static const char *const DOS_MGR_WORDS[] = { "emm386", "noems", "himem" };
 // Instructions per emulated millisecond, roughly as DOSBox's cycles for each machine; the 386SX is the
 // 3000 w16 ran everything at before there was a choice.
 const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT] = { 0, 300, 1500, 3000, 7800, 26800, 60000, 0 };
@@ -95,7 +96,8 @@ const struct upref w16_prefs_keys[] = {
                                       W16_SB16),
     [W16K_DOS_MEMORY] = UPREF_WORD_KEY("dos_memory", struct w16_prefs, dos_memory, DOS_MEM_WORDS, W16_DOS_MEM_COUNT,
                                        W16_MEM_16),
-    [W16K_DOS_EMS] = UPREF_BOOL_KEY("dos_ems", struct w16_prefs, dos_ems, 1),
+    [W16K_DOS_MANAGER] = UPREF_WORD_KEY("dos_manager", struct w16_prefs, dos_manager, DOS_MGR_WORDS, W16_DOS_MGR_COUNT,
+                                        W16_MGR_EMM386),
     [W16K_DOS_FULLSCREEN] = UPREF_BOOL_KEY("dos_fullscreen", struct w16_prefs, dos_fullscreen, 0),
     [W16K_DOS_FIT] = UPREF_WORD_KEY("dos_fit", struct w16_prefs, dos_fit, DOS_FIT_WORDS, W16_FIT_COUNT, W16_FIT_SCREEN),
     [W16K_EFFECT] = UCRT_PREF_KEYS(struct w16_prefs, effect, crt),

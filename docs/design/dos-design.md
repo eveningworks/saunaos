@@ -880,7 +880,8 @@ at once, DOOM's DOS executable included.
   interpreter's byte for byte, its quit to ENDOOM.
 - **Not built**: an extender that switches the CPU itself rather than
   ask DPMI -- DOS/32A goes to raw XMS when it finds XMS and stops at its
-  LGDT; EMS and VCPI; DPMI 1.0's functions; a physical mapping past the
+  LGDT (since 2026-12-06 only under HIMEM alone: "The memory manager as
+  built" below); EMS and VCPI; DPMI 1.0's functions; a physical mapping past the
   first megabyte (a VESA linear frame buffer); several DPMI programs at
   once; 000Dh's specific descriptors.
 
@@ -908,7 +909,7 @@ words are `userland/common/w16prefs.h`'s, shared with the launcher.
   and EMS draw from one budget of the arena, at most the setting's
   megabytes together; XMS 08h/88h, DPMI 0500h and EMS 42h report what is
   left of it. The DPMI host's own locked stack is not counted.
-- **EMS** (`dos_ems`, on by default; `ems16.c`): LIM 4.0 at INT 67h, the
+- **EMS** (`dos_manager=emm386`, the default; `ems16.c`): LIM 4.0 at INT 67h, the
   frame at E000h, found by the EMMXXXX0 name at offset 0Ah of the
   vector's segment (a device header at F000:0000) and by opening
   EMMXXXX0 as a device; the 3.2 functions and 4Fh-54h, 57h-59h and 5Ah.
@@ -968,7 +969,7 @@ words), D2 as picked, with these choices made on the way:
 - **The panel**: what it is (its extender from `--check`'s `extender`
   line), what its last run used (the record's `used` lines in words:
   each graphics mode, the mouse, the sound, each memory's peak), why it
-  stopped, then Speed, Sound card, Memory, Expanded memory, and the three
+  stopped, then Speed, Sound card, Memory, Memory manager, and the three
   display rows and Drive C: a Windows program has; Run and Open DOS prompt
   here in the footer. Speed is named for a machine (S1); a cycles count
   is `w16 --cycles`' alone.
@@ -1240,6 +1241,58 @@ steps as a per-program choice, kept per program, a hint and a mouse lock.
   4:3, black beside), the setting kept and cleared, the window menu in
   and out, `dos_fit=whole` opening fullscreen in whole steps, the hint
   drawn and gone; red with the hint not set and the fit ignored.
+
+## The memory manager as built (2026-12-06): DOS/32A and PMODE/W
+
+Picked 2026-12-06, over Duke 3D's frame rate, stage 6 and the x87 parks:
+the extenders that switch the CPU themselves on a bare machine, through
+real mode that looks like EMM386's V86 mode -- a per-program setting, the
+panel's Expanded memory row becoming **Memory manager** (mockup M2).
+
+- **What real systems do.** DOS/32A and PMODE/W switch the CPU
+  themselves when the machine is in real mode (raw, or through XMS); in
+  V86 mode, which EMM386 and Windows put DOS in, they cannot, and take
+  VCPI or DPMI instead. NTVDM ran DOS in V86 mode with a DPMI host and no
+  VCPI, so both ran on its DPMI host; DOSBox emulates the 386's own
+  switch. We follow NTVDM: our DPMI host is already there, and cpu16 has
+  no GDT or CR0 to switch (stage 4's decision).
+- **How they tell.** Found by running both under `dos16_check`'s
+  `--trace` and an instruction trace: DOS/32A clears IOPL with POPF and
+  reads it back (it stays 3 in V86 mode); PMODE/W, having found DPMI,
+  reads CR0 with `MOV EAX,CR0`, which EMM386 answers for V86 code and w16
+  stopped on. On the reference VM, MS-DOS 6.22 with `EMM386.EXE RAM`
+  gives SMSW 0011, IOPL 3 through POPF and CR0 00000011; with HIMEM
+  alone 0010, IOPL clearable and 00000010. `cpu16`'s `v86` gives
+  exactly those (`cpu16_real_flags()` for every write of real mode's
+  FLAGS -- POPF, IRET, a program's start, the DPMI host's real-mode
+  calls). VCPI still answers "not supported".
+- **PSP:2 stays through 4Ah.** DOS/32A shrinks its block and then reads
+  PSP:2 for the top of memory; w16 rewrote PSP:2 on every 4Ah of the
+  program's own block, so DOS/32A saw only its shrunk block and stopped,
+  "not enough DOS memory". MS-DOS 6.22 keeps it (9FC0 before and after
+  a shrink, on the reference VM), and now so does w16.
+- **The setting** (`dos_manager`, `dosmach16.c`): `emm386` -- EMS at INT
+  67h and V86 mode, the default; `noems` -- V86 mode without EMS
+  (EMM386's NOEMS); `himem` -- real mode, no EMS, as with HIMEM.SYS
+  alone. It replaces `dos_ems`, which said only whether EMS was there,
+  because loading EMM386 is what put a real machine in V86 mode: one
+  row, as a CONFIG.SYS decided both. Under `himem` DOS/32A switches by
+  itself and stops at its LGDT, saying to set the memory manager to
+  EMM386; it is there for programs that refuse V86 mode ("remove
+  EMM386"). PMODE/W runs under all three: it reads CR0 in real mode
+  too, as a 386 allows, then takes the DPMI host it found.
+- **Tests**: `tools/w16/dos/v86test.asm` under each manager in
+  `dos16_hostcheck.py` -- PSP:2 kept, SMSW, IOPL and CR0 against the
+  reference VM's numbers, LGDT's stop under HIMEM -- red with POPF
+  clearing V86's IOPL, CR0 unreadable, 4Ah moving PSP:2, or HIMEM being
+  V86 too; and, local only, Open Watcom's DOS/32A and PMODE/W running a
+  C program's 4 MB malloc, DOS/32A under HIMEM stopping at its LGDT, and
+  DOOM rebound to each by DOS/32A's SB.EXE and PMWBIND.EXE -- both run as
+  DOS programs here -- playing a new game. Heretic and Duke 3D rebound
+  the same way played their demos by hand.
+- **Not built**: VCPI, and the raw switch itself -- a program that
+  refuses V86 mode and switches the CPU itself still stops; DOSBox's
+  shape (descriptor tables in guest memory) would be the way.
 
 ## Not planned
 

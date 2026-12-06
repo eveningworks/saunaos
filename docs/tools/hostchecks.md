@@ -1083,13 +1083,16 @@ the rest in the sweep. Each stays a standalone script with its own
   (`run --trace` logs every DOS, BIOS and DPMI call; `--cycles`,
   `--no-jit` as w16's; `--jit-stats` adds the instructions most often
   called out and the ones blocks most often end before). The machine a program's settings
-  make (stage 5; `run --card NAME`, `--mem MB`, `--no-ems`, `--last` for the
+  make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem`, `--last` for the
   last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card
   (BLASTER, the DSP's version, OPL2 against OPL3 by the status bits, the
   MPU-401, the mixer's registers), `tools/w16/dos/emstest.asm` (EMS found
   both ways, pages mapped and remapped through the E000h frame, 50h, 57h in
   and out, names, 58h, a reallocation, XMS 08h within a 4 MB cap and less
-  what EMS holds, EMS off), MOUNT at the prompt, and the record's `exit`
+  what EMS holds, EMS off), `tools/w16/dos/v86test.asm` under each memory
+  manager (PSP:2 kept through 4Ah; SMSW, IOPL and CR0 as MS-DOS 6.22 gave
+  them on the reference VM with EMM386 and with HIMEM alone; LGDT under
+  HIMEM stopping with its advice), MOUNT at the prompt, and the record's `exit`
   and `used` lines. With
   `~/CodingProjects/saunaos-other` here (local only; a SKIPPED line
   otherwise) MS-DOS 6.22's own TREE `/F /A`, DEBUG (load, edit, write),
@@ -1099,7 +1102,10 @@ the rest in the sweep. Each stays a standalone script with its own
   runs a C program twice from a batch file; and DOOM 1.9's DOS executable
   (`doom-dos/game/`, `SAUNAOS_DOOM_DOS`) starts a new game from the
   keyboard -- its picture through the JIT equal to the interpreter's, byte
-  for byte, most of its instructions translated -- and quits to ENDOOM; Tyrian 2.1 (`tyrian/game/tyrian21`
+  for byte, most of its instructions translated -- and quits to ENDOOM; Open Watcom's DOS/32A and
+  PMODE/W run a C program on the DPMI host under EMM386, DOS/32A stops at its LGDT under HIMEM
+  alone, and DOOM rebound to each by their own SB.EXE and PMWBIND.EXE (run as DOS programs) starts
+  a new game; Tyrian 2.1 (`tyrian/game/tyrian21`
   and the `tyrian.cfg` its own setup wrote, `SAUNAOS_TYRIAN`) is loaded by RTM and plays its demo, its
   16-bit code's picture through the JIT the interpreter's byte for byte, at least half its instructions translated, and Tyrian 2000 (`tyrian/game/tyrian2000`, the same `tyrian.cfg`) gets past its logo to its demo 30 s in, and its `SETUP.EXE` opened by itself draws its menu. `--positive-control` breaks a thing
   per check in copies (`sel << 3`, no

@@ -1210,9 +1210,11 @@ and lets the extender do its own switch.
   already answered a Win386 program's descriptor and memory calls);
   there is no CR0, GDT or IDT in guest memory. Emulating them would
   rework every segment load the Win386 path shares, for the extenders
-  that switch the CPU themselves -- DOS/32A among them, which stays a
-  known gap. DOS/4GW, the extender of most 32-bit DOS games, takes DPMI
-  whenever a host answers.
+  that switch the CPU themselves -- DOS/32A among them, which take
+  DPMI too once real mode looks like V86 mode ("DOS/32A and PMODE/W take
+  the DPMI host because real mode looks like EMM386's V86 mode", below).
+  DOS/4GW, the extender of most 32-bit DOS games, takes DPMI whenever a
+  host answers.
 - **Switches are frames in the run loop, never a nested `cpu16_run()`.**
   A real-mode call from protected mode runs on the ordinary time-sliced
   loop with a return address in the BIOS segment, so the PIT, keyboard
@@ -1275,6 +1277,31 @@ mode's INT 21h; HDPMI does the same.
   instructions a millisecond copied its 64,000-byte frame thousands of
   times an emulated millisecond, and Tyrian ran fifty times slower than
   real time.
+
+## DOS/32A and PMODE/W take the DPMI host because real mode looks like EMM386's V86 mode
+
+Chosen by the maintainer 2026-12-06 (`docs/design/dos-design.md`, "The
+memory manager as built"). DOS/32A and PMODE/W switch the CPU themselves
+in real mode, which w16 cannot run, and ask VCPI or DPMI in V86 mode.
+Three ways to run them were offered:
+
+- **Real mode looking like V86 mode -- picked.** NTVDM's shape: DOS in
+  V86 mode beside a DPMI host, no VCPI. A scratch build showed both
+  extenders' programs running on the existing host with four small
+  changes (IOPL fixed at 3, CR0 readable, SMSW's PE, PSP:2 kept), and the
+  numbers are the reference VM's under EMM386, not guesses.
+- **A VCPI server** (EMM386's shape) -- rejected: a VCPI client runs its
+  own GDT, IDT and page tables at ring 0, which needs paging and CR3 in
+  cpu16.
+- **Emulating the 386's own switch** (DOSBox's shape) -- rejected:
+  descriptor tables in guest memory rework every segment load the Win386
+  path shares, stage 4's reason against it.
+- **A setting, not always on.** The maintainer asked for it per program
+  (the recommendation was always on, as NTVDM was): some programs refuse
+  V86 mode. It is the memory manager rather than a "CPU mode" row
+  (mockup M2 over M1) because EMM386 is what put a real machine in V86
+  mode and gave it EMS -- one choice decided both, and "EMS in real
+  mode" was a machine nobody had.
 
 ## EMS maps by copying a page into the frame, not through a memory window
 

@@ -142,7 +142,7 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VER
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
-       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_SOUND, ID_DOS_MEMORY, ID_DOS_EMS, ID_DOS_FULL, ID_DOS_FIT, ID_PROMPT,
+       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_SOUND, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_PROMPT,
        ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 
 static struct uui_menubar g_menu;
@@ -1018,7 +1018,9 @@ static const char *const DOS_SPEED_SHORT[W16_DOS_SPEED_COUNT] = { "Auto", "8088"
 static const char *const DOS_SOUND_NAMES[W16_DOS_SOUND_COUNT] = { "Sound Blaster 16", "Sound Blaster Pro 2",
                                                                   "Sound Blaster 2.0", "AdLib only", "PC speaker only" };
 static const char *const DOS_MEM_NAMES[W16_DOS_MEM_COUNT] = { "4 MB", "8 MB", "16 MB", "32 MB", "64 MB" };
-static const char *const DOS_EMS_NAMES[] = { "Off", "On, as EMM386" };
+static const char *const DOS_MGR_NAMES[W16_DOS_MGR_COUNT] = { "EMM386: EMS, V86 mode", "EMM386 NOEMS: V86 mode",
+                                                              "HIMEM only: real mode" };
+static const char *const DOS_MGR_SHORT[W16_DOS_MGR_COUNT] = { "EMM386", "EMM386 NOEMS", "HIMEM only" };
 static const char *const DOS_FULL_NAMES[] = { "In a window", "Full screen" };
 static const char *const DOS_FIT_NAMES[W16_FIT_COUNT] = { "Fit the screen", "Whole steps" };
 static const struct { const char *caption; const char *const *names, *const *dflt; int n; int bit; size_t field; }
@@ -1029,8 +1031,8 @@ static const struct { const char *caption; const char *const *names, *const *dfl
       offsetof(struct w16_prefs, dos_sound) },
     { "Memory",          DOS_MEM_NAMES,   DOS_MEM_NAMES,   W16_DOS_MEM_COUNT,   W16K_DOS_MEMORY,
       offsetof(struct w16_prefs, dos_memory) },
-    { "Expanded memory", DOS_EMS_NAMES,   DOS_EMS_NAMES,   2,                   W16K_DOS_EMS,
-      offsetof(struct w16_prefs, dos_ems) },
+    { "Memory manager",  DOS_MGR_NAMES,   DOS_MGR_SHORT,   W16_DOS_MGR_COUNT,   W16K_DOS_MANAGER,
+      offsetof(struct w16_prefs, dos_manager) },
     { "Opens",           DOS_FULL_NAMES,  DOS_FULL_NAMES,  2,                   W16K_DOS_FULLSCREEN,
       offsetof(struct w16_prefs, dos_fullscreen) },
     { "Full screen picture", DOS_FIT_NAMES, DOS_FIT_NAMES, W16_FIT_COUNT,       W16K_DOS_FIT,
@@ -2817,7 +2819,7 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[0], .id = ID_DOS_SPEED, .name = "dos-speed" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[1], .id = ID_DOS_SOUND, .name = "dos-sound" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[2], .id = ID_DOS_MEMORY, .name = "dos-memory" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_EMS, .name = "dos-ems" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_MANAGER, .name = "dos-manager" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[4], .id = ID_DOS_FULL, .name = "dos-full" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_FIT, .name = "dos-fit" },
     { .ops = &uui_button_ops,    .widget = &g_prompt, .id = ID_PROMPT, .name = "prompt" },

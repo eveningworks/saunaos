@@ -23,7 +23,8 @@
 //                                  --wav FILE writes what it sounded like (audio16.c's frames, 48 kHz
 //                                  stereo, every millisecond run) and prints whether it used sound;
 //                                  --sf2 FILE is the SoundFont MIDI plays with.
-//                                  --card sb16|sbpro2|sb2|adlib|speaker, --mem MB and --no-ems are the
+//                                  --card sb16|sbpro2|sb2|adlib|speaker, --mem MB and --manager
+//                                  emm386|noems|himem are the
 //                                  machine (dos16_set_machine()); --last prints the last-run record's
 //                                  lines (dos16_last_lines()), each after "last ".
 //                                  MOUNT's relative folder is this process's working folder's.
@@ -416,7 +417,7 @@ static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
     const char *sf2 = 0, *cycles = 0;
     int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0;
-    struct dos16_machine mach = { DOS16_CARD_SB16, 1, DOS16_MEM_MB_DEFAULT };
+    struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT };
     unsigned at_ms = 100, max_ms = 5000, every = 0;
     int shell = 0;
     // dispatch-ok: a host test driver's own flags, each a line naming its variable; the values differ
@@ -440,7 +441,14 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--trace")) trace = 1;   // DOS's and DPMI's calls to stderr
         else if (!strcmp(argv[i], "--jit-stats")) jit_stats = 1;
         else if (!strcmp(argv[i], "--last")) last = 1;
-        else if (!strcmp(argv[i], "--no-ems")) mach.ems = 0;
+        else if (!strcmp(argv[i], "--no-ems")) { printf("error --no-ems is --manager noems now\n"); return 1; }
+        else if (!strcmp(argv[i], "--manager") && i + 1 < argc) {
+            const char *w = argv[++i];
+            if (!strcmp(w, "emm386")) mach.manager = DOS16_EMM386;
+            else if (!strcmp(w, "noems")) mach.manager = DOS16_NOEMS;
+            else if (!strcmp(w, "himem")) mach.manager = DOS16_HIMEM;
+            else { printf("error --manager takes emm386, noems or himem\n"); return 1; }
+        }
         else if (!strcmp(argv[i], "--mem") && i + 1 < argc) mach.mem_mb = (uint32_t)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--card") && i + 1 < argc) {
             static const char *const cards[] = { "sb16", "sbpro2", "sb2", "adlib", "speaker" };

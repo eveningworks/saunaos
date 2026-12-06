@@ -81,8 +81,11 @@ What it asserts:
     OPL2 or OPL3 by its status bits, the MPU-401, the mixer's 22h and 30h; tools/w16/dos/emstest.asm
     -- EMS found by the vector's EMMXXXX0 and by opening it, a page written, remapped over and mapped
     back, 50h, 57h into a mapped page and out, a name found, 58h, a reallocation, XMS 08h within a
-    4 MB cap (`--mem 4`) and less what EMS holds, and EMS off (`--no-ems`) -- with the last-run
-    record's lines (`--last`); MOUNT at the prompt, a folder made D: and taken away; a mode set noted
+    4 MB cap (`--mem 4`) and less what EMS holds, and EMS off (`--manager noems`) -- with the last-run
+    record's lines (`--last`); tools/w16/dos/v86test.asm under each memory manager (`--manager`) --
+    PSP:2 kept through 4Ah, SMSW, IOPL through POPF and CR0 as MS-DOS 6.22 gave them on the reference
+    VM with EMM386 and with HIMEM alone, and LGDT under HIMEM stopping the program with its advice;
+    MOUNT at the prompt, a folder made D: and taken away; a mode set noted
   - VESA (vbe16.c): tools/w16/dos/vbetest.asm a case a run -- 4F00h's and 4F01h's
     blocks; 101h's pixels in banks 0, 1 and 4, 4F09h's palette and the BIOS's pixel; 4F06h's
     1024-byte lines with 4F07h's start on line 480; the bank by WinFuncPtr's far call; 16, 24 and
@@ -145,7 +148,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
            "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
-           "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm"]
+           "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
+           "tools/w16/dos/v86test.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -367,6 +371,13 @@ CONTROLS = [
     ("XMS reports the whole arena, not the cap", "xms16.c",
      "static uint32_t free_kb(const struct dos16 *d) { return dos16_ext_room(d) >> 10; }",
      "static uint32_t free_kb(const struct dos16 *d) { (void)d; return lin16_free_bytes() >> 10; }", "memcap"),
+    ("real mode's POPF clears V86's IOPL", "cpu16.c", "c->real ? cpu16_real_flags(c, (uint16_t)v) :",
+     "c->real ? (uint16_t)((v & 0x7FD5) | 0x0002) :", "v86"),
+    ("MOV EAX,CR0 stops the program", "cpu16.c", "            c->r[b & 7].e = c->v86 ? 0x00000011 : 0x00000010;",
+     "            cpu16_set_fault(c, FAULT_HLT, \"cr0\");", "v86"),
+    ("4Ah moves PSP:2", "dos16.c", "    return ok(d);                                      // PSP:2 stays",
+     "    wr16(d, at(d->psp, 2), (uint16_t)(d->psp + c->r[R_BX].w));\n    return ok(d);   // PSP:2 stays", "v86"),
+    ("HIMEM alone is V86 too", "dosmach16.c", "    d->cpu.v86 = mgr != DOS16_HIMEM;", "    d->cpu.v86 = 1;", "v86"),
     ("every card's DSP is 4.05", "sb16.c", "        put(b, ver[d->card][0]);\n        put(b, ver[d->card][1]);",
      "        put(b, 4);\n        put(b, 5);\n        (void)ver;", "cards"),
     ("an OPL2 reads as an OPL3", "sb16.c", "return is_opl2(d) ? (uint8_t)(s | 0x06) : s;", "return s;", "cards"),
@@ -833,7 +844,19 @@ EMS = {
     "default": ([], ["XMS 4000", "EMS 0400 0400", "XMS 3F80", "EMS OK"], ["exit 0", "used xms 64", "used ems 128"]),
     "4 MB": (["--mem", "4"], ["XMS 1000", "EMS 0100 0100", "XMS 0F80", "EMS OK"],
              ["exit 0", "used xms 64", "used ems 128"]),
-    "no EMS": (["--no-ems"], ["XMS 4000", "NO EMS"], ["exit 0"]),
+    "no EMS": (["--manager", "noems"], ["XMS 4000", "NO EMS"], ["exit 0"]),
+}
+
+# v86test under each memory manager: MS-DOS 6.22's answers on the reference VM, EMM386's and HIMEM's; with
+# a command tail it then runs LGDT, which only HIMEM's real mode gets to, as a stop with advice.
+EMM386_FACE = ["PSP KEPT", "SMSW 0011", "IOPL 3", "CR0 00000011"]
+HIMEM_FACE = ["PSP KEPT", "SMSW 0010", "IOPL 0", "CR0 00000010"]
+LGDT_STOP = "LGDT: it switches modes itself; set its memory manager to EMM386"
+V86 = {
+    "EMM386": ([], EMM386_FACE, "ended 0"),
+    "EMM386 NOEMS": (["--manager", "noems"], EMM386_FACE, "ended 0"),
+    "HIMEM only": (["--manager", "himem"], HIMEM_FACE, "ended 0"),
+    "HIMEM only, LGDT": (["L", "--manager", "himem"], HIMEM_FACE, LGDT_STOP),
 }
 
 
@@ -860,6 +883,14 @@ def machine_checks(exe, files, tmp):
             fails.append((key, f"emstest ({what}): ran as\n{out}not\n" + "\n".join(want + last)))
         else:
             print(f"  ok  EMS ({what}): {', '.join(want)}; the record says {', '.join(last[1:]) or 'nothing used'}")
+    for what, (args, want, end_want) in V86.items():
+        end, rows, _, out = run_rows(exe, [files["v86test"]] + args)
+        ended = end == end_want if end_want.startswith("ended") else \
+            end.startswith("stopped privileged instruction at ") and end.endswith(end_want)
+        if not ended or rows != want:
+            fails.append(("v86", f"v86test ({what}): ran as\n{out}not\n" + "\n".join([end_want] + want)))
+        else:
+            print(f"  ok  {what}: {', '.join(want)}" + ("; LGDT stops it with advice" if not end_want.startswith("ended") else ""))
     # MOUNT at the prompt: a folder made drive D:, used, listed, taken away; C: stays.
     folder = os.path.join(tmp, "mount")
     os.makedirs(os.path.join(folder, "other"), exist_ok=True)
@@ -989,6 +1020,37 @@ int main(int argc, char **argv) {
 """
 
 
+DOOM_NEWGAME = ["--keys", "\\e\\r\\r\\r", "--at", "2300"]   # Escape, then New Game, the episode, the skill
+
+
+def doom_level(exe, path, tmp, fail, label):
+    """DOOM at `path` started a new game from the keyboard: a level in the view and the status bar
+    below it, its code run translated."""
+    ppm = os.path.join(tmp, "doom-game.ppm")
+    out = subprocess.run([exe, "run", path, "--ms", "4300", "--ppm", ppm, "--jit-stats"] + DOOM_NEWGAME,
+                         capture_output=True, text=True, errors="replace")
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    stats = re.search(r"^jit (\d+) blocks, (\d+) of (\d+) instructions translated$", out.stdout, re.M)
+    if not frames or frames[-1][0] != 320:
+        fail("doom", f"{label} drew no game picture:\n  " + "\n  ".join(out.stdout.splitlines()[:6]))
+        return
+    w, px = frames[-1]
+
+    def at(x, y):
+        i = (y * w + x) * 3
+        return tuple(px[i:i + 3])
+    bar = [at(x, 190) for x in range(0, 320, 8)]
+    view = {at(x, y) for x in range(0, 320, 4) for y in range(8, 160, 4)}
+    if len(set(bar)) < 4 or len(view) < 24:
+        fail("doom", f"{label}'s game picture is not a level and its status bar: {len(view)} colours in the view, "
+                     f"{len(set(bar))} along the bar")
+    elif not stats or int(stats.group(2)) * 10 < int(stats.group(3)) * 9:
+        fail("doom", f"{label}'s code did not run translated: " + (stats.group(0) if stats else "no JIT stats"))
+    else:
+        print(f"  ok  {label}: a new game from the keyboard, the level drawn ({len(view)} colours), "
+              f"{int(stats.group(2)) * 100 // int(stats.group(3))}% of its instructions translated")
+
+
 def extender_programs(exe, tmp, fail):
     """32-bit programs under the DPMI host, when this machine has them (local only, as the MS-DOS tools
     are): Open Watcom's DOS/4GW run twice from a batch file, and DOOM 1.9's DOS executable -- a new
@@ -1027,8 +1089,7 @@ def extender_programs(exe, tmp, fail):
     os.makedirs(d, exist_ok=True)
     for f in ("DOOM.EXE", "DOOM1.WAD"):
         shutil.copy(os.path.join(DOOM_DOS, f), d)
-    # Escape, then Enter three times: New Game, Knee-Deep in the Dead, the default skill.
-    newgame = ["--keys", "\\e\\r\\r\\r", "--at", "2300"]
+    newgame = DOOM_NEWGAME
     pics = {}
     for how in ("jit", "no-jit"):
         ppm = os.path.join(tmp, f"doom-{how}.ppm")
@@ -1043,30 +1104,7 @@ def extender_programs(exe, tmp, fail):
     elif pics["jit"]:
         print("  ok  DOOM: the picture as the JIT runs it is the interpreter's, byte for byte, 3.2 s in")
 
-    ppm = os.path.join(tmp, "doom-game.ppm")
-    out = subprocess.run([exe, "run", os.path.join(d, "DOOM.EXE"), "--ms", "4300", "--ppm", ppm, "--jit-stats"] + newgame,
-                         capture_output=True, text=True, errors="replace")
-    frames = read_ppms(ppm) if os.path.exists(ppm) else []
-    stats = re.search(r"^jit (\d+) blocks, (\d+) of (\d+) instructions translated$", out.stdout, re.M)
-    if not frames or frames[-1][0] != 320:
-        fail("doom", "DOOM drew no game picture:\n  " + "\n  ".join(out.stdout.splitlines()[:6]))
-    else:
-        w, px = frames[-1]
-
-        def at(x, y):
-            i = (y * w + x) * 3
-            return tuple(px[i:i + 3])
-        # A level in the view, and the status bar below it.
-        bar = [at(x, 190) for x in range(0, 320, 8)]
-        view = {at(x, y) for x in range(0, 320, 4) for y in range(8, 160, 4)}
-        if len(set(bar)) < 4 or len(view) < 24:
-            fail("doom", f"DOOM's game picture is not a level and its status bar: {len(view)} colours in the view, "
-                         f"{len(set(bar))} along the bar")
-        elif not stats or int(stats.group(2)) * 10 < int(stats.group(3)) * 9:
-            fail("doom", "DOOM's code did not run translated: " + (stats.group(0) if stats else "no JIT stats"))
-        else:
-            print(f"  ok  DOOM: a new game from the keyboard, the level drawn ({len(view)} colours), "
-                  f"{int(stats.group(2)) * 100 // int(stats.group(3))}% of its instructions translated")
+    doom_level(exe, os.path.join(d, "DOOM.EXE"), tmp, fail, "DOOM")
 
     out = subprocess.run([exe, "run", os.path.join(d, "DOOM.EXE"), "--ms", "8000", "--keys", "{k68}y", "--at", "2600"],
                          capture_output=True, text=True, errors="replace")
@@ -1076,6 +1114,67 @@ def extender_programs(exe, tmp, fail):
         fail("doom", "DOOM's quit (F10, Y) ended as\n  " + "\n  ".join(out.stdout.splitlines()[:4] + out.stderr.splitlines()[-5:]))
     else:
         print("  ok  DOOM: F10 and Y quit to its ENDOOM screen, back in real mode, exit 0")
+
+
+RAW_HELLO = rb"""#include <stdio.h>
+#include <stdlib.h>
+int main(void) {
+    char *p = malloc(4 << 20);
+    printf("Hello from 32 bits, malloc %s\n", p ? "ok" : "failed");
+    return 3;
+}
+"""
+
+
+def raw_switch_extenders(exe, tmp, fail):
+    """The extenders that switch the CPU themselves on a bare machine, when this machine has them (Open
+    Watcom's DOS/32A and PMODE/W, local only): under EMM386, which makes real mode V86, both take the
+    DPMI host -- a C program's 4 MB malloc, then DOOM rebound to each by its own bind tool (SB.EXE,
+    PMWBIND.EXE, run here as DOS programs) playing a new game. Under HIMEM alone DOS/32A switches by
+    itself and stops at its LGDT with the advice."""
+    wcl = os.path.join(OW, "binl64", "wcl386")
+    binw = os.path.join(OW, "binw")
+    if not os.path.exists(wcl) or not all(os.path.exists(os.path.join(binw, f)) for f in
+                                          ("dos32a.exe", "pmodew.exe", "sb.exe", "pmwbind.exe")):
+        print(f"  --  DOS/32A, PMODE/W: SKIPPED -- no Open Watcom at {OW} (its extenders stay local)")
+        return
+    c = os.path.join(tmp, "raw")
+    os.makedirs(c, exist_ok=True)
+    with open(os.path.join(c, "hello.c"), "wb") as fh:
+        fh.write(RAW_HELLO)
+    env = dict(os.environ, WATCOM=OW, INCLUDE=os.path.join(OW, "h"),
+               PATH=os.pathsep.join([os.path.join(OW, "binl64"), binw, os.environ.get("PATH", "")]))
+    for ext, name in (("dos32a", "DOS/32A"), ("pmodew", "PMODE/W")):
+        # not named as the extender: the linker finds its stub, dos32a.exe or pmodew.exe, on the PATH
+        subprocess.run([wcl, "-q", "-bt=dos", f"-l={ext}", "hello.c", f"-fe=h{ext}.exe"], cwd=c, env=env, check=True,
+                       capture_output=True)
+        end, rows, _, out = run_rows(exe, [os.path.join(c, f"h{ext}.exe")])
+        if end != "ended 3" or "Hello from 32 bits, malloc ok" not in rows:
+            fail("raw", f"{name}'s C program under EMM386 ran as\n{out}")
+        else:
+            print(f"  ok  {name}: a C program's 4 MB malloc under EMM386, through the DPMI host")
+    end, rows, _, out = run_rows(exe, [os.path.join(c, "hdos32a.exe"), "--manager", "himem"])
+    if not (end.startswith("stopped privileged instruction at ") and end.endswith(LGDT_STOP)):
+        fail("raw", f"DOS/32A under HIMEM alone ran as\n{out}")
+    else:
+        print("  ok  DOS/32A: under HIMEM alone it switches by itself and stops at its LGDT, with the advice")
+
+    if not all(os.path.exists(os.path.join(DOOM_DOS, f)) for f in ("DOOM.EXE", "DOOM1.WAD")):
+        print(f"  --  DOOM rebound: SKIPPED -- no DOOM.EXE and DOOM1.WAD in {DOOM_DOS}")
+        return
+    for tool, extra, name in (("sb.exe", ("dos32a.exe",), "DOS/32A"), ("pmwbind.exe", ("pmodew.exe",), "PMODE/W")):
+        d = os.path.join(tmp, "doom-" + tool[:2])
+        os.makedirs(d, exist_ok=True)
+        for f in ("DOOM.EXE", "DOOM1.WAD"):
+            shutil.copy(os.path.join(DOOM_DOS, f), d)
+        for f in (tool,) + extra:
+            shutil.copy(os.path.join(binw, f), os.path.join(d, f.upper()))
+        end, rows, _, out = run_rows(exe, [os.path.join(d, tool.upper()), "/R /O DOOM.EXE", "--ms", "30000"], cwd=d)
+        doom = [f for f in os.listdir(d) if f.upper() == "DOOM.EXE"]
+        if end != "ended 0" or len(doom) != 1:
+            fail("raw", f"{tool.upper()} rebinding DOOM.EXE to {name} ran as\n{out}")
+            continue
+        doom_level(exe, os.path.join(d, doom[0]), tmp, fail, f"DOOM on {name}")
 
 
 def tyrian(exe, tmp, fail):
@@ -1349,6 +1448,7 @@ def check(exe, files, tmp, msdos=True):
     if msdos:                                          # no control breaks only it: run once
         msdos_tools(exe, tmp, fail)
         extender_programs(exe, tmp, fail)
+        raw_switch_extenders(exe, tmp, fail)
         tyrian(exe, tmp, fail)
         tyrian2000(exe, tmp, fail)
         tyrian2000_setup(exe, tmp, fail)

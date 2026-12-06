@@ -332,7 +332,9 @@ static int start(void) {
                    (int)W16_ADLIB == (int)DOS16_CARD_ADLIB && (int)W16_SPEAKER == (int)DOS16_CARD_SPEAKER,
                    "the settings' cards are the machine's");
     int mem = g_w16_prefs.dos_memory >= 0 && g_w16_prefs.dos_memory < W16_DOS_MEM_COUNT ? g_w16_prefs.dos_memory : W16_MEM_16;
-    dos16_set_machine(&g.d, &(struct dos16_machine){ (uint8_t)g_w16_prefs.dos_sound, (uint8_t)!!g_w16_prefs.dos_ems,
+    _Static_assert((int)W16_MGR_EMM386 == (int)DOS16_EMM386 && (int)W16_MGR_NOEMS == (int)DOS16_NOEMS &&
+                   (int)W16_MGR_HIMEM == (int)DOS16_HIMEM, "the settings' managers are the machine's");
+    dos16_set_machine(&g.d, &(struct dos16_machine){ (uint8_t)g_w16_prefs.dos_sound, (uint8_t)g_w16_prefs.dos_manager,
                                                      w16_dos_mem_mb[mem] });
     keyb16_session(g.layout, sizeof g.layout);        // the thread is not running: the layout is ours to load
     keyb16_load(&g.d, g.layout);

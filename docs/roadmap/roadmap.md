@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 220 | 343 |
+| [The GUI](#the-gui) | 220 | 344 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **649** | **1062** |
+| **Total** | **649** | **1063** |
 <!-- END at-a-glance -->
 
 
@@ -750,7 +750,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04): our own layer on w16's CPU, inside `w16`.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
-- [ ] A DOS extender that switches the CPU itself rather than asking DPMI -- DOS/32A, raw XMS or VCPI -- stops at its LGDT
+- [ ] A DOS program that refuses V86 mode and switches the CPU itself (raw, XMS or VCPI) stops at its LGDT: no VCPI server and no raw switch
 - [ ] DPMI serves one program at a time and has no 1.0 functions
 - [ ] DOS from 16-bit protected mode (the "MS-DOS" extension) lacks INT 10h and 33h pointer calls and EXEC; none for 32-bit clients
 - [ ] DOS's VESA lacks the 16-colour 104h and 106h, VBE 3.0's refresh rates and stereo, and a hardware cursor
@@ -761,7 +761,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The single-step trap is real mode's only (a DPMI client's TF gets no exception 1), and a traced REP traps once, not per repetition
 - [ ] DOS's selector 40h is unknown to DPMI's own calls (0006h, 000Bh) and to the DOS extension's pointers; only a segment register loads it
 
-*31 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*32 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

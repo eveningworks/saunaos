@@ -133,7 +133,11 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "32 MB" value=32
             item "64 MB" value=64
         }
-        check #dos_ems "Expanded memory (EMS), as EMM386 gave it" key=dos_ems
+        choice #dos_manager caption="Memory manager" key=dos_manager {
+            item "EMM386" value=emm386
+            item "EMM386 NOEMS" value=noems
+            item "HIMEM only" value=himem
+        }
         check #dos_fullscreen "Open full screen (Alt+Enter switches)" key=dos_fullscreen
         choice #dos_fit caption="Full screen picture" key=dos_fit {
             item "Fit the screen" value=fit

@@ -900,6 +900,11 @@ static void jump_near(struct cpu16 *c, const struct insn *in, uint32_t target) {
 // program tells a 386 from a 286, whose real mode holds them clear (DOS/4GW refuses a 286).
 static inline uint16_t fmask(const struct cpu16 *c) { return c->real ? 0x7FD5 : 0x0FD5; }
 
+// A popped FLAGS word: real mode's through cpu16_real_flags() (V86's fixed IOPL), protected mode's masked.
+static inline uint16_t popped_flags(const struct cpu16 *c, uint32_t v) {
+    return c->real ? cpu16_real_flags(c, (uint16_t)v) : (uint16_t)((v & fmask(c)) | 0x0002);
+}
+
 // Real mode's INT n: FLAGS, CS and IP pushed, IF and TF cleared, CS:IP from the vector at 0000:n*4.
 static void interrupt_real(struct cpu16 *c, uint8_t n) {
     const uint8_t *v = cpu16_linear_ptr(c, c->lin_origin + n * 4u, 4);
@@ -1288,12 +1293,17 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
     case 0x01:                                            // sgdt sidt lgdt lidt smsw lmsw
         decode_modrm(c, in, &m);
         if (m.reg == 4) {                                 // smsw: Open Watcom's C start-up asks
-            rm_set(c, &m, 1, c->real ? 0x0010 : 0x0013);   // ET; MP and PE in 3.11's protected mode (reference VM)
+            rm_set(c, &m, 1, c->real ? (c->v86 ? 0x0011 : 0x0010) : 0x0013);   // ET; PE under EMM386; MP in 3.11's
+                                                                              // protected mode (reference VM)
             return;
         }
         if (c->real && (m.reg == 0 || m.reg == 1) && m.mod != 3) {   // sgdt, sidt: a V86 monitor's test
             wr16(c, m.seg, m.off, m.reg ? 0x03FF : 0xFFFF);          // (Second Reality's loader): the
             wr32(c, m.seg, m.off + 2, 0);                            // tables a 386 holds after reset
+            return;
+        }
+        if (c->real && !c->v86 && (m.reg == 2 || m.reg == 3)) {   // lgdt, lidt: DOS/32A's own switch (HIMEM alone)
+            cpu16_set_fault(c, FAULT_HLT, "LGDT: it switches modes itself; set its memory manager to EMM386");
             return;
         }
         cpu16_set_fault(c, FAULT_HLT, "system-table instruction (0F 01)");
@@ -1310,7 +1320,16 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
                                       | (d->limit > 0xFFFFF ? 0x800000u : 0));      // G
         return;
     }
-    case 0x06: case 0x20: case 0x21: case 0x22: case 0x23: case 0x24: case 0x26:
+    case 0x20: {                                          // mov r32, crN: register operands whatever mod says
+        uint8_t b = fetch8(c);
+        if (c->real && !(b & 0x38)) {                     // CR0 as a 386 reads it in real mode, or as EMM386
+            c->r[b & 7].e = c->v86 ? 0x00000011 : 0x00000010;   // answers V86 code (PMODE/W asks after DPMI)
+            return;
+        }
+        cpu16_set_fault(c, FAULT_HLT, "control or debug register access");
+        return;
+    }
+    case 0x06: case 0x21: case 0x22: case 0x23: case 0x24: case 0x26:
         cpu16_set_fault(c, FAULT_HLT, "control or debug register access");
         return;
     case 0xA0: case 0xA8:                                 // push fs, push gs
@@ -1592,7 +1611,7 @@ static void step(struct cpu16 *c) {
         }
         return;
     case 0x9C: pushw(c, wd, (uint16_t)((c->flags & fmask(c)) | 0x0002)); return;
-    case 0x9D: c->flags = (uint16_t)((popw(c, wd) & fmask(c)) | 0x0002); return;
+    case 0x9D: c->flags = popped_flags(c, popw(c, wd)); return;
     case 0x9E: c->flags = (uint16_t)((c->flags & 0xFF00) | (get8(c, 4) & 0xD5) | 0x02); return;
     case 0x9F: set8(c, 4, (uint8_t)((c->flags & 0xD5) | 0x02)); return;
     case 0xA0: case 0xA1: case 0xA2: case 0xA3: {         // mov to and from moffs
@@ -1685,7 +1704,7 @@ static void step(struct cpu16 *c) {
     case 0xCF: {                                          // iret, iretd
         uint32_t ip = popw(c, wd);
         uint16_t cs = (uint16_t)popw(c, wd);
-        c->flags = (uint16_t)((popw(c, wd) & fmask(c)) | 0x0002);
+        c->flags = popped_flags(c, popw(c, wd));
         if (c->fault) return;
         if (in.o32) far_jump32(c, cs, ip);
         else far_jump(c, cs, (uint16_t)ip);

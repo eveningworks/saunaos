@@ -149,7 +149,12 @@ struct cpu16 {
     // selector it frees; DOS/4GW 1.97's INT 31h wrapper pops the ES it pushed before the client's
     // 0101h freed that very selector (Heretic). Only the DOS host sets it.
     uint8_t freed_null;
-    uint8_t trap_skip;           // the instruction just run was INT n, INT3, INTO or loaded SS: no single-step trap
+    // Real mode looks like EMM386's V86 mode when set (the DOS machine's memory manager): SMSW and
+    // MOV r32,CR0 read PE, and IOPL is 3 whatever POPF or IRET pops. DOS/32A (by IOPL) and PMODE/W
+    // (by CR0) then take the DPMI host rather than switching the CPU themselves, which cpu16 cannot.
+    // Values from MS-DOS 6.22 with EMM386 RAM on the reference VM. Set through cpu16_real_flags().
+    uint8_t v86;
+    uint8_t trap_skip;          // the instruction just run was INT n, INT3, INTO or loaded SS: no single-step trap
     cpu16_thunk_fn thunk;
     cpu16_int_fn intr;
     cpu16_io_fn io;
@@ -290,6 +295,14 @@ void cpu16_jit_store(struct cpu16 *c, const uint8_t *p, uint32_t len);
 
 // Load a segment register as a mov would: checked against the table.
 int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel);
+
+// FLAGS as real mode keeps a popped or restored word: a 386's bits, IOPL and NT included, and IOPL 3
+// whatever `f` says while real mode looks like V86 (`v86`). Every write of real mode's FLAGS goes
+// through it -- POPF, IRET, the DOS host's own returns, a DPMI raw switch down -- or IOPL comes back
+// clear and DOS/32A switches the CPU itself.
+static inline uint16_t cpu16_real_flags(const struct cpu16 *c, uint16_t f) {
+    return (uint16_t)((f & 0x7FD5) | 0x0002 | (c->v86 ? 0x3000 : 0));
+}
 
 // Run until the program exits, faults, or a cpu16_call_far() at this
 // depth returns. max_steps 0: no budget.
