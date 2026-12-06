@@ -195,8 +195,8 @@ CONTROLS = [
      "        if (w) buf_put(d, w);\n        break;\n    }", "keytest"),
     ("a child's end ends the machine", "dos16.c", "    if (parent == psp || parent < DOS16_FIRST_MCB",
      "    if (1 || parent == psp || parent < DOS16_FIRST_MCB", "exectest"),
-    ("a child's memory is not freed", "dos16.c", "        close_handles(d);\n        free_owned(d, psp);\n",
-     "        close_handles(d);\n        (void)free_owned;\n", "exectest"),
+    ("a child's memory is not freed", "dos16.c", "        mouse16_ended(d, psp, parent);\n        free_owned(d, psp);\n",
+     "        mouse16_ended(d, psp, parent);\n        (void)free_owned;\n", "exectest"),
     ("EXEC refuses an FCB pointer past its segment's end", "dos16.c",
      "        for (unsigned k = 0; k < 12; k++) {\n            uint32_t a = at(fs, (uint16_t)(fo + k));",
      "        if (!cpu16_ptr(c, fs, fo, 12, 0)) break;\n        for (unsigned k = 0; k < 12; k++) {\n"
