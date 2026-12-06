@@ -313,17 +313,52 @@ def stage_all(tmp, edits=(), apply=False, where=CPU):
             for f in (CPU, X87, JIT) + JIT_REST]
 
 
+FLAGS = ["-O2", "-g", "-no-pie", "-Wall", "-Wextra", "-Werror"]
+DRIVER = os.path.join(ROOT, "tools", "w16", "cpu16_check.c")
+
+
 def build(tmp, edits=(), apply=False, where=CPU):
     srcs = stage_all(tmp, edits, apply, where)
-    drv = os.path.join(ROOT, "tools", "w16", "cpu16_check.c")
-    flags = ["-O2", "-g", "-no-pie", "-Wall", "-Wextra", "-Werror"]
-    return hostcheck.compile(tmp, "cpu16_check", [drv] + srcs, flags=flags, includes=[tmp],
+    return hostcheck.compile(tmp, "cpu16_check", [DRIVER] + srcs, flags=FLAGS, includes=[tmp],
                              tool="cpu16_hostcheck")
 
 
 def run(exe, cases, seed, mode="16"):
     r = subprocess.run([exe, str(cases), str(seed)] + mode.split(), capture_output=True, text=True)
     return r.returncode, r.stdout
+
+
+_RUN = {}                              # the forked workers' state: the executable, the objects
+
+
+def _one_mode(job):                    # a mode and seed of the normal run
+    mode, seed = job
+    return run(_RUN["exe"], _RUN["cases"], seed, mode)
+
+
+def _one_control(ctl):                 # built from the shared objects, the edited source compiled again
+    name, where, before, after, *mode = ctl
+    with tempfile.TemporaryDirectory() as tmp:
+        src = hostcheck.stage(os.path.join(tmp, "edit"), where, edits=[(before, after)], apply=True,
+                              tool="cpu16_hostcheck")
+        mine = hostcheck.compile_objects(os.path.join(tmp, "obj"), [src], FLAGS, [_RUN["base"]],
+                                         tool="cpu16_hostcheck")
+        objs = [o for o in _RUN["objects"] if os.path.basename(o) != os.path.basename(mine[0])] + mine
+        exe = hostcheck.link(tmp, "cpu16_check", objs, FLAGS, tool="cpu16_hostcheck")
+        m = mode[0] if mode else "16"
+        # A store into the running block is rare in random cases: the JIT's get more.
+        return run(exe, 200000 if "jit" in m else 50000, 7, m)
+
+
+def _fuzz_control(_):                  # no limit check, so random code must escape the ASan build
+    with tempfile.TemporaryDirectory() as tmp:
+        srcs = stage_all(tmp, edits=[FUZZ_CONTROL], apply=True, where=CPU)
+        asan = hostcheck.compile(tmp, "cpu16_fuzz", [DRIVER] + srcs,
+                                 flags=["-O1", "-g", "-no-pie", "-fsanitize=address,undefined",
+                                        "-fno-sanitize-recover=all"],
+                                 includes=[tmp], tool="cpu16_hostcheck")
+        fz = subprocess.run([asan, "fuzz", "20000", "5"], capture_output=True, text=True)
+        return fz.returncode, next((ln.strip() for ln in fz.stderr.splitlines() if "ERROR:" in ln), "")
 
 
 def main():
@@ -334,54 +369,55 @@ def main():
     args = ap.parse_args()
 
     if args.positive_control:
+        # Built once into objects; each control compiles the one file it edits again and relinks,
+        # the controls (and the fuzz's own) side by side.
         red = []
-        for name, where, before, after, *mode in CONTROLS:
-            with tempfile.TemporaryDirectory() as tmp:
-                exe = build(tmp, edits=[(before, after)], apply=True, where=where)
-                m = mode[0] if mode else "16"
-                # A store into the running block is rare in random cases: the JIT's get more.
-                rc, out = run(exe, 200000 if "jit" in m else 50000, 7, m)
-                if rc == 3:
-                    print("cpu16_hostcheck: SKIPPED -- the host kernel has no modify_ldt")
-                    return 0
-                # A broken interpreter may compute an address the CPU then faults on, which ends
-                # the driver: that is red too.
-                first = next((ln for ln in out.splitlines() if ln.startswith("FAIL")), "")
-                if rc not in (0, 1) and not first:
-                    first = f"the native run died (exit {rc})"
-                print(f"  {'RED  ' if rc else 'green'} {name}: {first}")
-                red.append(rc != 0)
-        # The fuzz's own control: no limit check, so random code must escape.
-        with tempfile.TemporaryDirectory() as tmp:
-            srcs = stage_all(tmp, edits=[FUZZ_CONTROL], apply=True, where=CPU)
-            asan = hostcheck.compile(tmp, "cpu16_fuzz",
-                                     [os.path.join(ROOT, "tools", "w16", "cpu16_check.c")] + srcs,
-                                     flags=["-O1", "-g", "-no-pie", "-fsanitize=address,undefined",
-                                            "-fno-sanitize-recover=all"],
-                                     includes=[tmp], tool="cpu16_hostcheck")
-            fz = subprocess.run([asan, "fuzz", "20000", "5"], capture_output=True, text=True)
-            why = next((ln.strip() for ln in fz.stderr.splitlines() if "ERROR:" in ln), "")
-            print(f"  {'RED  ' if fz.returncode else 'green'} no limit check (fuzz): {why[:90]}")
-            red.append(fz.returncode != 0)
+        with tempfile.TemporaryDirectory() as base:
+            _RUN["base"] = base
+            _RUN["objects"] = hostcheck.compile_objects(os.path.join(base, "obj"), [DRIVER] + stage_all(base),
+                                                        FLAGS, [base], tool="cpu16_hostcheck")
+            results = hostcheck.run_parallel(_one_control, CONTROLS)
+            fuzz = hostcheck.run_parallel(_fuzz_control, [0])[0]
+        for (name, *_), (ok, got, _) in zip(CONTROLS, results):
+            if not ok:
+                print(f"  ERROR {name}: {got}")
+                red.append(False)
+                continue
+            rc, out = got
+            if rc == 3:
+                print("cpu16_hostcheck: SKIPPED -- the host kernel has no modify_ldt")
+                return 0
+            # A broken interpreter may compute an address the CPU then faults on, which ends
+            # the driver: that is red too.
+            first = next((ln for ln in out.splitlines() if ln.startswith("FAIL")), "")
+            if rc not in (0, 1) and not first:
+                first = f"the native run died (exit {rc})"
+            print(f"  {'RED  ' if rc else 'green'} {name}: {first}")
+            red.append(rc != 0)
+        ok, got, _ = fuzz
+        rc, why = got if ok else (0, f"ERROR {got}")
+        print(f"  {'RED  ' if rc else 'green'} no limit check (fuzz): {why[:90]}")
+        red.append(bool(rc))
         print(f"cpu16_hostcheck: positive control {'RED as it must be' if all(red) else 'FAILED to go red'}")
         return 0 if all(red) else 1
 
     fails = 0
     with tempfile.TemporaryDirectory() as tmp:
         exe = build(tmp)
-        for mode in MODES:
-            for seed in SEEDS:
-                rc, out = run(exe, args.cases, seed, mode)
-                if rc == 3:
-                    print("cpu16_hostcheck: SKIPPED -- the host kernel has no modify_ldt")
-                    return 0
-                last = out.strip().splitlines()[-1] if out.strip() else "(no output)"
-                if rc:
-                    fails += 1
-                    print(out[-4000:])
-                label = mode.replace(" jit seq", "-bit through the JIT, sequences,").replace(
-                    " jit", "-bit through the JIT,") if "jit" in mode else f"{mode}-bit"
-                print(f"  {'ok  ' if rc == 0 else 'FAIL'} {label} seed {seed}: {last}")
+        _RUN["exe"], _RUN["cases"] = exe, args.cases
+        jobs = [(mode, seed) for mode in MODES for seed in SEEDS]
+        for (mode, seed), (ok, got, _) in zip(jobs, hostcheck.run_parallel(_one_mode, jobs)):
+            rc, out = got if ok else (1, str(got))   # every mode and seed side by side, read in order
+            if rc == 3:
+                print("cpu16_hostcheck: SKIPPED -- the host kernel has no modify_ldt")
+                return 0
+            last = out.strip().splitlines()[-1] if out.strip() else "(no output)"
+            if rc:
+                fails += 1
+                print(out[-4000:])
+            label = mode.replace(" jit seq", "-bit through the JIT, sequences,").replace(
+                " jit", "-bit through the JIT,") if "jit" in mode else f"{mode}-bit"
+            print(f"  {'ok  ' if rc == 0 else 'FAIL'} {label} seed {seed}: {last}")
         # Random bytes as code under ASan/UBSan: fault or finish, never escape -- interpreted, then
         # translated, where each segment ends at a PROT_NONE page ASan cannot see past.
         asan = hostcheck.compile(tmp, "cpu16_fuzz",

@@ -118,6 +118,7 @@ RUNNER = {
 }
 
 import argparse
+import functools
 import os
 import re
 import shutil
@@ -271,10 +272,10 @@ CONTROLS = [
      "    uint64_t h = 0 * (HIGH_UPTO(c1) - HIGH_UPTO(c0));", "sound S"),
     ("DMA ignores the page register", "dma16.c", "    if (ch < 4) return (uint32_t)c->page << 16 | c->addr;",
      "    if (ch < 4) return c->addr;", "sound P"),
-    ("a block raises no interrupt", "sb16.c", "        raise_irq(d, b->bits16);\n        if (b->autoinit",
-     "        if (b->autoinit", "sound P"),
-    ("auto-init ends after one block", "sb16.c", "if (b->autoinit && !b->exit_auto) b->left",
-     "if (0 && b->autoinit && !b->exit_auto) b->left", "sound P"),
+    ("a block raises no interrupt", "sb16.c", "    raise_irq(d, b->bits16);\n    if (b->autoinit",
+     "    if (b->autoinit", "sound P"),
+    ("auto-init ends after one block", "sb16.c", "    if (b->autoinit && !b->exit_auto) {",
+     "    if (0 && b->autoinit && !b->exit_auto) {", "sound P"),
     ("16-bit samples read as unsigned", "sb16.c", "v = b->sign ? (int16_t)u : (int)u - 0x8000;",
      "v = (int)u - 0x8000;", "sound W"),
     ("the OPL's timer never expires", "sb16.c", "            b->t_flags |= flag[i];", "            (void)flag;",
@@ -298,7 +299,7 @@ CONTROLS = [
     ("BEL makes no beep", "bios16.c", "    case 7: pc16_beep(d); return;", "    case 7: return;", "sound E"),
     ("the wheel's notches never reach a handler", "mouse16.c", "    m->events |= EV_WHEEL;", "    (void)EV_WHEEL;",
      "mouseW"),
-    ("double speed never doubles", "mouse16.c", "> m->dspeed ? 2 : 1;", "> m->dspeed ? 1 : 1;", "mouseW"),
+    ("double speed never doubles", "mouse16.c", "> m->dthresh ? 2 : 1;", "> m->dthresh ? 1 : 1;", "mouseW"),
     ("double speed doubles the mickeys too", "mouse16.c", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
      "clamp(m->y + sy, m->miny, m->maxy), mdx, mdy);", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
      "clamp(m->y + sy, m->miny, m->maxy), mdx * k, mdy * k);", "mouseW"),
@@ -530,7 +531,14 @@ TIMING = {
 }
 
 
-def build(tmp, control=None):
+MEDIA = ("uadpcm.c", "umidi.c", "usnd_sf2.c", "usnd_synth.c")
+# DOS's names and folders are cut to DOS's sizes on purpose (dosfs16.c), which -O1 warns of.
+FLAGS = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", "-fsanitize=address,undefined",
+         "-fno-sanitize-recover=all"]
+
+
+def stage_tree(tmp, control=None):
+    """Every source and header in tmp, the control's edit applied: (the sources, the include path)."""
     srcs = [hostcheck.write(tmp, "dos16_check.c", open(os.path.join(ROOT, "tools/w16/dos16_check.c")).read())]
     for f in SOURCES:
         edits = [(control[2], control[3])] if control and control[1] == f else []
@@ -541,17 +549,19 @@ def build(tmp, control=None):
     # The OPL3: libmedia's wrapper, which includes the vendored chip by its path from there. Creative's
     # ADPCM, and MIDI's SoundFont synth, reading its bank through midi_hostcheck's rt/sys.h over POSIX.
     srcs.append(os.path.join(ROOT, "userland/libs/media/uopl.c"))
-    for f in ("uadpcm.c", "umidi.c", "usnd_sf2.c", "usnd_synth.c"):
+    for f in MEDIA:
         edits = [(control[2], control[3])] if control and control[1] == f else []
         srcs.append(hostcheck.stage(tmp, f"userland/libs/media/{f}", edits=edits, apply=bool(edits),
                                     tool="dos16_hostcheck"))
     hostcheck.write(tmp, "rt/sys.h", midi_hostcheck.SHIM_SYS_H.replace("#endif", SHIM_VRAM + "#endif"))
     srcs.append(hostcheck.write(tmp, "usnd_fail.c", USND_FAIL_C))
-    # DOS's names and folders are cut to DOS's sizes on purpose (dosfs16.c), which -O1 warns of.
-    flags = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", "-fsanitize=address,undefined",
-             "-fno-sanitize-recover=all"]
-    return hostcheck.compile(tmp, "dos16_check", srcs, flags=flags, includes=[tmp, os.path.join(ROOT, "userland/libs")],
-                             tool="dos16_hostcheck", libs=["m"])
+    return srcs, [tmp, os.path.join(ROOT, "userland/libs")]
+
+
+def build(tmp, control=None):
+    srcs, includes = stage_tree(tmp, control)
+    return hostcheck.compile(tmp, "dos16_check", srcs, flags=FLAGS, includes=includes, tool="dos16_hostcheck",
+                             libs=["m"])
 
 
 def assemble(tmp):
@@ -1365,12 +1375,11 @@ def msdos_tools(exe, tmp, fail):
         print("  ok  `edit` at the prompt: EDIT.COM starts QBasic's editor (EXEC's FCBs at FFFF:FFFF)")
 
 
-def check(exe, files, tmp, msdos=True):
-    fails = {}
+# --- the checks, as SECTIONS: each runs on its own copy of the samples (its own `tmp`), so the normal run
+# takes them side by side, and names the keys it can fail under, so a positive control runs only the
+# section its key is in -- a section skipped wrongly shows as a control left green, never a false red.
 
-    def fail(key, msg):
-        fails.setdefault(key, []).append(msg)
-
+def sec_real(exe, files, tmp, fail):
     r = subprocess.run([exe, "real"], capture_output=True, text=True, errors="replace")
     if r.returncode:
         for ln in (r.stdout + r.stderr).splitlines()[:20]:
@@ -1378,6 +1387,8 @@ def check(exe, files, tmp, msdos=True):
     else:
         print(f"  ok  real mode: {r.stdout.strip()} cases")
 
+
+def sec_mz(exe, files, tmp, fail):
     for name in ("hello", "helloexe"):
         got = subprocess.run([exe, "mz", files[name]], capture_output=True, text=True, errors="replace").stdout
         if got != expected_info(files[name]):
@@ -1385,40 +1396,48 @@ def check(exe, files, tmp, msdos=True):
         else:
             print(f"  ok  {name}: the header reads as Python reads it")
 
-    for name, (end, rows, cursor) in EXPECT.items():
-        args = [exe, "run", files[name]] + ARGS.get(name, [])
-        out = subprocess.run(args, capture_output=True, text=True, errors="replace")
-        want = [end, f"cursor {cursor[0]} {cursor[1]}"] + [f"row {i} {t}" for i, t in enumerate(rows)]
-        got = [ln for ln in out.stdout.splitlines() if not ln.startswith("ms ")]
-        timing = re.search(r"^ms (\d+) idle (\d+)%$", out.stdout, re.M)
-        if out.returncode or got != want:
-            fail(name, f"{name}: ran as\n  " + "\n  ".join(got + out.stderr.splitlines()[-5:]) +
-                 "\nnot\n  " + "\n  ".join(want))
-        elif name in TIMING and not (timing and TIMING[name][0] <= int(timing.group(1)) <= TIMING[name][1]
-                                     and int(timing.group(2)) >= TIMING[name][2]):
-            fail(name, f"{name}: took {timing.group(0) if timing else '?'}, not {TIMING[name][0]}-"
-                       f"{TIMING[name][1]} ms with {TIMING[name][2]}% idle")
-        else:
-            print(f"  ok  {name}: {end}, the screen reads {rows[-1]!r}" +
-                  (f", {timing.group(1)} ms {timing.group(2)}% idle" if name in TIMING else ""))
 
-    for name, (what, args, end, rows) in SHELL.items():
-        out = subprocess.run([exe, "run", files[what]] + args, capture_output=True, text=True, errors="replace")
-        got = [ln for ln in out.stdout.splitlines() if not ln.startswith(("ms ", "cursor "))]
-        got = [got[0] if got else ""] + [re.sub(r"^row \d+ ", "", ln) for ln in got[1:]]
-        want = [end] + rows
-        if out.returncode or got != want:
-            fail(what, f"{name}: ran as\n  " + "\n  ".join(got + out.stderr.splitlines()[-5:]) +
-                 "\nnot\n  " + "\n  ".join(want))
-        else:
-            print(f"  ok  {name}: {end}, the screen reads {rows[-1]!r}")
+def sec_expect(name, exe, files, tmp, fail):
+    end, rows, cursor = EXPECT[name]
+    args = [exe, "run", files[name]] + ARGS.get(name, [])
+    out = subprocess.run(args, capture_output=True, text=True, errors="replace")
+    want = [end, f"cursor {cursor[0]} {cursor[1]}"] + [f"row {i} {t}" for i, t in enumerate(rows)]
+    got = [ln for ln in out.stdout.splitlines() if not ln.startswith("ms ")]
+    timing = re.search(r"^ms (\d+) idle (\d+)%$", out.stdout, re.M)
+    if out.returncode or got != want:
+        fail(name, f"{name}: ran as\n  " + "\n  ".join(got + out.stderr.splitlines()[-5:]) +
+             "\nnot\n  " + "\n  ".join(want))
+    elif name in TIMING and not (timing and TIMING[name][0] <= int(timing.group(1)) <= TIMING[name][1]
+                                 and int(timing.group(2)) >= TIMING[name][2]):
+        fail(name, f"{name}: took {timing.group(0) if timing else '?'}, not {TIMING[name][0]}-"
+                   f"{TIMING[name][1]} ms with {TIMING[name][2]}% idle")
+    else:
+        print(f"  ok  {name}: {end}, the screen reads {rows[-1]!r}" +
+              (f", {timing.group(1)} ms {timing.group(2)}% idle" if name in TIMING else ""))
 
+
+def sec_shell(name, exe, files, tmp, fail):
+    what, args, end, rows = SHELL[name]
+    out = subprocess.run([exe, "run", files[what]] + args, capture_output=True, text=True, errors="replace")
+    got = [ln for ln in out.stdout.splitlines() if not ln.startswith(("ms ", "cursor "))]
+    got = [got[0] if got else ""] + [re.sub(r"^row \d+ ", "", ln) for ln in got[1:]]
+    want = [end] + rows
+    if out.returncode or got != want:
+        fail(what, f"{name}: ran as\n  " + "\n  ".join(got + out.stderr.splitlines()[-5:]) +
+             "\nnot\n  " + "\n  ".join(want))
+    else:
+        print(f"  ok  {name}: {end}, the screen reads {rows[-1]!r}")
+
+
+def sec_big(exe, files, tmp, fail):
     out = subprocess.run([exe, "run", files["big"], "--shell"], capture_output=True, text=True, errors="replace").stdout
     if not re.search(r"^stopped not enough memory for the program$", out, re.M):
         fail("big", f"big: a program that cannot load under the shell did not stop the run, saying why:\n{out}")
     else:
         print("  ok  big: a program too big to load stops the run, saying why, under the shell")
 
+
+def sec_stop(exe, files, tmp, fail):
     out = subprocess.run([exe, "run", files["stop"]], capture_output=True, text=True, errors="replace").stdout
     if not re.search(r"^stopped unhandled interrupt at [0-9A-F]{4}:0102: INT 21h function 5Ch is not implemented$",
                      out, re.M):
@@ -1432,29 +1451,23 @@ def check(exe, files, tmp, msdos=True):
     else:
         print("  ok  div: an unhooked divide error goes through INT 0 and stops the program at its DIV")
 
-    for key, msg in mouse_checks(exe, files["mousetest"]):
-        fail(key, msg)
+
+def sec_pixels(exe, files, tmp, fail):
     pf = pixel_checks(exe, tmp)
     for f in pf:
         fail("pixels", f)
     if not pf:
         print("  ok  pixels: a glyph dot for dot, the ninth dot, blinking text, the cursor")
-    for key, msg in gfx_checks(exe, files["gfxtest"]):
-        fail(key, msg)
-    for key, msg in vbe_checks(exe, files["vbetest"], files["vbelfb"]):
-        fail(key, msg)
-    for key, msg in sound_checks(exe, files["sbdemo"], tmp, files["pwmtest"]):
-        fail(key, msg)
-    for key, msg in machine_checks(exe, files, tmp):
-        fail(key, msg)
-    if msdos:                                          # no control breaks only it: run once
-        msdos_tools(exe, tmp, fail)
-        extender_programs(exe, tmp, fail)
-        raw_switch_extenders(exe, tmp, fail)
-        tyrian(exe, tmp, fail)
-        tyrian2000(exe, tmp, fail)
-        tyrian2000_setup(exe, tmp, fail)
 
+
+def _listed(checks):                   # a helper's (key, message) list, as a section
+    def sec(exe, files, tmp, fail):
+        for key, msg in checks(exe, files, tmp):
+            fail(key, msg)
+    return sec
+
+
+def sec_fuzz(exe, files, tmp, fail):
     for name in ("hello", "helloexe"):
         fz = subprocess.run([exe, "fuzz", files[name], "3000", "11"], capture_output=True, text=True, errors="replace")
         if fz.returncode:
@@ -1462,7 +1475,87 @@ def check(exe, files, tmp, msdos=True):
             fail("fuzz", f"{name}: a mutated file faulted the host: " + (why[0] if why else f"exit {fz.returncode}"))
         else:
             print(f"  ok  {name}: {fz.stdout.strip()}, no fault")
+
+
+def _tyrian2000_both(exe, files, tmp, fail):     # the setup runs in the game's copy tyrian2000() made
+    tyrian2000(exe, tmp, fail)
+    tyrian2000_setup(exe, tmp, fail)
+
+
+MACHINE_KEYS = ("cards", "ems", "memcap", "v86", "mount", "last")
+
+
+def sections(msdos=True):
+    """(label, claims(key), fn(exe, files, tmp, fail)) for every check, in the order they print."""
+    def is_(*keys):
+        return lambda k: k in keys
+
+    def never(k):
+        return False
+    out = [("real", is_("real"), sec_real), ("mz", is_("mz"), sec_mz)]
+    out += [(n, is_(n), functools.partial(sec_expect, n)) for n in EXPECT]
+    out += [(n, is_(SHELL[n][0]), functools.partial(sec_shell, n)) for n in SHELL]
+    out += [("big", is_("big"), sec_big), ("stop", is_("stop"), sec_stop),
+            ("mouse", lambda k: k.startswith("mouse"), _listed(lambda e, f, t: mouse_checks(e, f["mousetest"]))),
+            ("pixels", is_("pixels"), sec_pixels),
+            ("gfx", lambda k: k.startswith("gfx"), _listed(lambda e, f, t: gfx_checks(e, f["gfxtest"]))),
+            ("vbe", lambda k: k.startswith(("vbe", "lfb")),
+             _listed(lambda e, f, t: vbe_checks(e, f["vbetest"], f["vbelfb"]))),
+            ("sound", lambda k: k.startswith("sound"),
+             _listed(lambda e, f, t: sound_checks(e, f["sbdemo"], t, f["pwmtest"]))),
+            ("machine", is_(*MACHINE_KEYS), _listed(machine_checks))]
+    if msdos:                                          # no control breaks only these: the normal run's alone
+        out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),
+                ("dos4gw", never, lambda e, f, t, fl: extender_programs(e, t, fl)),
+                ("raw switch", never, lambda e, f, t, fl: raw_switch_extenders(e, t, fl)),
+                ("tyrian", never, lambda e, f, t, fl: tyrian(e, t, fl)),
+                ("tyrian2000", never, _tyrian2000_both)]
+    out.append(("fuzz", is_("fuzz"), sec_fuzz))
+    return out
+
+
+def check(exe, files, tmp, msdos=True, only=None):
+    """Every section in turn, or with `only` (a control's key) the sections that can fail under it --
+    all of them when none claims it. The failures, by key."""
+    fails = {}
+
+    def fail(key, msg):
+        fails.setdefault(key, []).append(msg)
+    secs = sections(msdos)
+    if only is not None and not any(claims(only) for _, claims, _ in secs):
+        only = None
+    for _, claims, fn in secs:
+        if only is None or claims(only):
+            fn(exe, files, tmp, fail)
     return fails
+
+
+# --- running it: the sections side by side; the controls side by side, built from shared objects ---
+
+_RUN = {}                              # the forked workers' state: the executable, the objects
+
+
+def _one_section(i):
+    with tempfile.TemporaryDirectory() as tmp:
+        files = assemble(tmp)
+        fails = {}
+        sections()[i][2](_RUN["exe"], files, tmp, lambda key, msg: fails.setdefault(key, []).append(msg))
+        return fails
+
+
+def _one_control(ctl):
+    rel = f"{W16}/{ctl[1]}" if ctl[1] in SOURCES else f"userland/libs/media/{ctl[1]}" if ctl[1] in MEDIA else None
+    if rel is None:
+        sys.exit(f"dos16_hostcheck: the control {ctl[0]!r} edits {ctl[1]}, which this check does not build")
+    with tempfile.TemporaryDirectory() as tmp:
+        files = assemble(tmp)
+        src = hostcheck.stage(os.path.join(tmp, "edit"), rel, edits=[(ctl[2], ctl[3])], apply=True,
+                              tool="dos16_hostcheck")
+        mine = hostcheck.compile_objects(os.path.join(tmp, "obj"), [src], FLAGS, _RUN["includes"],
+                                         tool="dos16_hostcheck")
+        objs = [o for o in _RUN["objects"] if os.path.basename(o) != os.path.basename(mine[0])] + mine
+        exe = hostcheck.link(tmp, "dos16_check", objs, FLAGS, tool="dos16_hostcheck", libs=["m"])
+        return ctl[4] in check(exe, files, tmp, msdos=False, only=ctl[4])
 
 
 def main():
@@ -1471,21 +1564,36 @@ def main():
                     help="break each check's subject in a copy of the source; each check must go RED")
     args = ap.parse_args()
     if args.positive_control:
-        red = []
+        # A key no section claims runs every section: correct, but the speed-up lost -- said, not silent.
         for ctl in CONTROLS:
-            with tempfile.TemporaryDirectory() as tmp:
-                files = assemble(tmp)
-                exe = build(tmp, ctl)
-                fails = check(exe, files, tmp, msdos=False)
-                hit = ctl[4] in fails
+            if not any(claims(ctl[4]) for _, claims, _ in sections(False)):
+                print(f"  note {ctl[0]}: no section claims {ctl[4]!r}, so it runs them all (sections())")
+        # Built once into objects; each control compiles the one file it edits again and relinks, then
+        # runs only its section, the controls side by side.
+        with tempfile.TemporaryDirectory() as base:
+            srcs, _RUN["includes"] = stage_tree(base)
+            _RUN["objects"] = hostcheck.compile_objects(os.path.join(base, "obj"), srcs, FLAGS, _RUN["includes"],
+                                                        tool="dos16_hostcheck")
+            results = hostcheck.run_parallel(_one_control, CONTROLS)
+        red = []
+        for ctl, (ok, hit, _) in zip(CONTROLS, results):
+            if ok:
                 print(f"  {'RED  ' if hit else 'green'} {ctl[0]} -> {ctl[4]}")
-                red.append(hit)
+            else:
+                print(f"  ERROR {ctl[0]} (never ran): {hit}")
+            red.append(ok and hit)
         print(f"dos16_hostcheck: positive control: {sum(red)} of {len(red)} RED")
         return 0 if all(red) else 1
     with tempfile.TemporaryDirectory() as tmp:
-        files = assemble(tmp)
-        exe = build(tmp)
-        fails = check(exe, files, tmp)
+        _RUN["exe"] = build(tmp)
+        results = hostcheck.run_parallel(_one_section, range(len(sections())))
+    fails = {}
+    for (label, _, _), (ok, got, printed) in zip(sections(), results):
+        sys.stdout.write(printed)
+        if not ok:
+            got = {label: [f"{label}: the section stopped -- {got}"]}
+        for key, msgs in got.items():
+            fails.setdefault(key, []).extend(msgs)
     for key in fails:
         for f in fails[key]:
             print("  FAIL " + f)
