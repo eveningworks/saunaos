@@ -1189,7 +1189,8 @@ Nukem 3D 1.3d, Heretic 1.2, Quake 1.06 (shareware) and Second Reality
   (`first_operand_ends_options`) -- `-nocdaudio` was read as w16's `-o`.
 - **Tests**: `tools/w16/dos/loadtest.asm` (the trap's count across an
   INT 21h and a POPF clearing TF, SGDT, INT 13h, 55h and the return on
-  the parent's stack, a control each), `dpmitest.asm`'s selector 40h and
+  the parent's stack, the timer taken at IP 0 of a segment, a control
+  each), `dpmitest.asm`'s selector 40h and
   freed-selector steps, `gfxtest.asm`'s DAC by `REP OUTSB`/`INSB`, and
   `cpu16_check`'s cs32 case -- all with positive controls.
 - **On the ASUS (2026-12-05)**: Duke's demo at 95% of real time, 18.6

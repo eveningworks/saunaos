@@ -344,6 +344,8 @@ CONTROLS = [
     ("SGDT refused in real mode", "cpu16.c", "        if (c->real && (m.reg == 0 || m.reg == 1) && m.mod != 3) {",
      "        if (0) {", "loadtest"),
     ("INT 13h stops the program", "bios16.c", " [0x13] = int13,", " [0x14] = int13,", "loadtest"),
+    ("the STI;HLT peek reads before IP 0", "pc16.c",
+     "    if (!c->ip || cpu16_room(c, c->sreg[S_CS], c->ip - 1, 0) < 2) return 0;\n", "", "loadtest"),
     ("55h's child PSP not made current", "dos16.c", "    d->psp = seg;\n    return 0;\n}", "    return 0;\n}",
      "loadtest"),
     ("the caller's stack kept at EXEC only", "dos16.c",

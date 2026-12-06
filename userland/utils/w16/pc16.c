@@ -486,9 +486,12 @@ static uint32_t pos_at(const struct dos16 *d, uint64_t ns) {
 
 // The program's next instruction is HLT just after STI: the 8086 takes no interrupt between them
 // (STI's shadow), so the HLT runs first and the interrupt then wakes it rather than coming too early.
+// A PEEK, NEVER A FAULT: at IP 0 (a far jump to a segment's start) there is no byte before it, and a
+// read at FFFF would stop the program for an interrupt that merely arrived then.
 static int sti_hlt(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
-    const uint8_t *p = cpu16_ptr(c, c->sreg[S_CS], (uint16_t)(c->ip - 1), 2, 0);
+    if (!c->ip || cpu16_room(c, c->sreg[S_CS], c->ip - 1, 0) < 2) return 0;
+    const uint8_t *p = cpu16_ptr32(c, c->sreg[S_CS], c->ip - 1, 2, 0);
     return p && p[0] == 0xFB && p[1] == 0xF4;
 }
 

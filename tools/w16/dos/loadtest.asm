@@ -3,7 +3,8 @@
 ; started with TF set -- none after an INT n, whose handler runs with TF clear, one after the POPF
 ; that clears it; SGDT's table as a 386 holds it after reset; INT 13h answering for no drive; a child
 ; PSP made with 55h, current at once, ended with 4Ch to the INT 22h address it copied, on the stack
-; DOS kept in the parent's PSP at the parent's last call. Prints "LOAD OK" and ends with 0, or ends
+; DOS kept in the parent's PSP at the parent's last call; the timer's interrupt taken at IP 0 of a
+; segment, where there is no byte before IP to look at. Prints "LOAD OK" and ends with 0, or ends
 ; with the number of the check that failed.
         bits 16
         org 0x100
@@ -87,6 +88,28 @@ back:   mov ax, cs                      ; 6: the parent's stack, the parent curr
         cmp bx, [parent]
         jne fail
 
+        mov ax, 3508h                   ; 8: three ticks taken while spinning at a segment's offset 0
+        int 21h
+        mov [old8], bx
+        mov [old8 + 2], es
+        mov ax, 2508h
+        mov dx, tick8
+        int 21h
+        mov ax, cs
+        add ax, ((spin - $$) >> 4) + 10h
+        push ax
+        push word 0
+        sti
+        retf                            ; to spin, its offset 0; tick8 brings it back to back8
+back8:  mov ax, 2508h
+        lds dx, [old8]
+        int 21h
+        push cs
+        pop ds
+        mov al, 8
+        cmp word [ticks], 3
+        jb fail
+
         mov dx, m_ok
         mov ah, 9
         int 21h
@@ -100,9 +123,28 @@ fail:   mov ah, 4Ch
 trap1:  inc word [cs:traps]
         iret
 
+tick8:  push ax                         ; the third tick returns to back8 rather than to spin
+        mov al, 20h
+        out 20h, al
+        inc word [cs:ticks]
+        cmp word [cs:ticks], 3
+        jb .on
+        push bp
+        mov bp, sp
+        mov word [bp + 4], back8
+        mov [bp + 6], cs
+        pop bp
+.on:    pop ax
+        iret
+
+        align 16
+spin:   jmp short spin
+
 m_ok    db "LOAD OK", 13, 10, "$"
 traps   dw 0
 parent  dw 0
 child   dw 0
 savesp  dw 0
+ticks   dw 0
+old8    dd 0
 gdtr    times 6 db 0
