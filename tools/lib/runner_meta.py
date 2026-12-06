@@ -29,10 +29,11 @@ plain literal: a dict, or a list of dicts for a tool run more than once
     shared_vm  sweep: attaches to the shared `vm.py` guest, booted for it
     gate       hostchecks: also run by preflight
     manual     tests/manual and hostchecks: why no runner runs it
+    quiet      tests/gate: its timing margins are tight -- preflight runs it alone, not in its host lane
 
     python3 tools/lib/runner_meta.py            # every entry, by folder
     python3 tools/lib/runner_meta.py --check    # what checks/check_runners.py runs
-    python3 tools/lib/runner_meta.py --folder tests/gate   # path TAB name TAB covers, for a shell
+    python3 tools/lib/runner_meta.py --folder tests/gate   # path TAB name TAB covers TAB quiet, for a shell
 """
 import ast
 import os
@@ -47,7 +48,7 @@ FOLDERS = {
     "tests/manual": None,
     "hostchecks": "hostchecks.py",
 }
-KEYS = {"covers", "name", "args", "vm", "local", "parallel", "needs", "shared_vm", "gate", "manual"}
+KEYS = {"covers", "name", "args", "vm", "local", "parallel", "needs", "shared_vm", "gate", "manual", "quiet"}
 _SUFFIXES = ("_test.py", "_hostcheck.py", ".py", ".sh")
 
 
@@ -68,6 +69,8 @@ class Entry:
         self.shared_vm = bool(d.get("shared_vm", False))
         self.gate = bool(d.get("gate", False))
         self.manual = d.get("manual")
+        # Its timing margins are tight: preflight runs it on a quiet host, not in the host lane.
+        self.quiet = bool(d.get("quiet", False))
 
     @property
     def rel(self):
@@ -155,7 +158,7 @@ def check():
 def main():
     if "--folder" in sys.argv:
         for e in entries(sys.argv[sys.argv.index("--folder") + 1]):
-            print(f"{e.rel}\t{e.name}\t{e.covers}")
+            print(f"{e.rel}\t{e.name}\t{e.covers}\t{'quiet' if e.quiet else ''}")
         return 0
     if "--check" in sys.argv:
         problems = check()

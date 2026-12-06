@@ -14,6 +14,7 @@
 #   1. make clean && make all -- full rebuild from scratch, no stale .o
 #      files hiding a real error.
 #   2. make iso -- confirms the ISO actually assembles.
+#   2a, 2c and 2d run SIDE BY SIDE (the host lane: no guest is up yet); 2b after them.
 #   2a. make all NOGPL=1 into build/nogpl -- a build with no GPL code in
 #       it, failing if ANY object was compiled from a GPL-only port
 #       (the Makefile's PORT_LICENSE_* block says which). "It builds" is
@@ -108,21 +109,51 @@ pf_exit() {
   for p in ${pid_smoke:-} ${pid_user0:-} ${pid_user1:-}; do
     kill -INT "$p" 2>/dev/null && wait "$p" 2>/dev/null
   done
+  # The host lane's jobs ignore SIGINT (background jobs of a non-interactive shell): each one's
+  # children first, then the job, or a NOGPL build keeps writing build/nogpl after the gate has gone.
+  for p in ${lane_pids[@]+"${lane_pids[@]}"}; do
+    pkill -TERM -P "$p" 2>/dev/null; kill -TERM "$p" 2>/dev/null
+  done
+  [ -n "${lane:-}" ] && rm -rf "$lane"
+  # A failed run's last step: timed too, and the table shown.
+  if [ -n "${pf_step:-}" ] && [ "$pf_step" != "done" ]; then
+    pf_times+="$(printf '%5ds  %s' $((SECONDS - pf_t)) "$pf_step")"$'\n'
+    printf '%s' "$pf_times" | sed 's/^/preflight:   /'
+  fi
   [ -n "$guests" ] && rm -rf "$guests"
   rm -f "$repo_root/.test-lock.d/$$"
   exec 1>&3 2>&4
   wait "$pf_tee" 2>/dev/null
+  # Each step's time goes into the record too ("   45s  make iso" -> --timing 45=make iso), so
+  # `test_history.py --times preflight` can say what took longer than it used to.
+  local timing_args=() l secs part
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    secs=${l%%s *}; secs=${secs// /}
+    part=${l#*s  }; part=${part%% (*}; part="${part#"${part%%[![:space:]]*}"}"
+    timing_args+=(--timing "$secs=$part")
+  done <<< "${pf_times:-}"
   SAUNAOS_TEST_HISTORY_PARENT="" python3 tools/lib/test_history.py record --id "$pf_id" \
-    --tool preflight --rc "$rc" --duration "$(( $(date +%s) - pf_start ))" \
+    --tool preflight --rc "$rc" --duration "$(( $(date +%s) - pf_start ))" "${timing_args[@]}" \
     --argv="$pf_args" --log "$pf_log" ${pf_reason:+--failure "$pf_reason"} ${pf_summary:+--summary "$pf_summary"}
   rm -f "$pf_log"
+  if [ "$rc" = 0 ]; then                     # what took longer than usual, said every run
+    python3 tools/lib/test_history.py --times preflight
+    python3 tools/lib/test_history.py --times ktest_run
+  fi
 }
 trap pf_exit EXIT
 # A signal is an exit too, so the trap above still runs (bash runs it on SIGTERM only if told).
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-step() { echo "== $1 =="; }
+# Each step's time, said when the next begins and as a table at the end: where the gate's minutes go.
+pf_t0=$SECONDS; pf_step=""; pf_times=""
+step() {
+  if [ -n "$pf_step" ]; then pf_times+="$(printf '%5ds  %s' $((SECONDS - pf_t)) "$pf_step")"$'\n'; fi
+  pf_step="$1"; pf_t=$SECONDS
+  echo "== $1 =="
+}
 fail() { pf_reason="$1"; echo "preflight: FAIL -- $1"; exit 1; }
 
 # A VM LEFT RUNNING FAILS THIS GATE MINUTES LATER, AND NOT WHERE YOU
@@ -199,46 +230,73 @@ fi
 step "make iso"
 make iso >/tmp/preflight_iso.log 2>&1 || fail "make iso (see /tmp/preflight_iso.log)"
 
-step "make all NOGPL=1 (nothing compiled from a GPL-only port)"
-make all NOGPL=1 BUILD=build/nogpl >/tmp/preflight_nogpl.log 2>&1 ||
-    fail "make all NOGPL=1 (see /tmp/preflight_nogpl.log)"
-for p in $(make -s gpl-only-ports); do
+# THE HOST LANE SIDE BY SIDE: everything between the ISO and the guests that boots nothing -- the
+# NOGPL build, the selftests, the font header, the gate hostchecks, tools/tests/gate/'s host tests --
+# at once, each with its own output, shown in order after. No guest runs yet, so no timing-sensitive
+# test feels the load. The static checks come after: check_deps.py walks every directory under
+# build/, and build/nogpl must be gone first (docs/conventions/build.md, "A check runs as fast as it can").
+lane=$(mktemp -d)
+lane_names=()
+lane_pids=()
+lane_job() {                                   # name, its description, then the command
+  local name="$1" what="$2"; shift 2
+  lane_names+=("$name")
+  echo "$what" >"$lane/$name.what"
+  ( t=$SECONDS; "$@" >"$lane/$name.out" 2>&1; echo $? >"$lane/$name.rc"; echo $((SECONDS - t)) >"$lane/$name.t" ) &
+  lane_pids+=($!)
+}
+nogpl() {
+  make all NOGPL=1 BUILD=build/nogpl >/tmp/preflight_nogpl.log 2>&1 ||
+    { echo "make all NOGPL=1 failed (see /tmp/preflight_nogpl.log)"; return 1; }
+  for p in $(make -s gpl-only-ports); do
     leak=$(find build/nogpl -path "*/third_party/$p/*" -name '*.o' | head -3)
-    [ -z "$leak" ] || fail "NOGPL=1 compiled GPL-only port $p: $leak -- a program built from it is missing from PORT_PROGRAMS_$p"
+    [ -z "$leak" ] || { echo "NOGPL=1 compiled GPL-only port $p: $leak -- a program built from it is missing from PORT_PROGRAMS_$p"; return 1; }
+  done
+}
+selftests() { python3 tools/lib/test_history.py --selftest && python3 tools/runners/flake_retry.py --selftest; }
+step "the host lane, side by side"
+lane_job nogpl "make all NOGPL=1 (nothing compiled from a GPL-only port)" nogpl
+lane_job selftest "test_history.py and flake_retry.py --selftest (the local run history records, reads and prunes)" selftests
+# The baked font's header is GENERATED, and regenerating it needs a font most checkouts do not have
+# installed -- so a hand-edit there survives until somebody who DOES have it regenerates and silently
+# reverts it. Comment-and-counts only; no font needed to run this.
+lane_job genttf "genttf.py --check (the generated font header matches its generator)" python3 tools/gen/genttf.py --check
+# The host checks that gate: their RUNNER says `gate`; each one's reason to be here is in its own header.
+lane_job hostchecks "runners/hostchecks.py --gate (host-built code against foreign oracles)" \
+  python3 tools/runners/hostchecks.py --gate
+# Every tools/tests/gate/ test that boots nothing, each named by its RUNNER header -- a `quiet` one
+# (tight timing margins) after the lane, alone. The three that boot run after, in their own order.
+quiet_tests=()
+while IFS=$'\t' read -r rel name covers quiet; do
+  case "$name" in boot_smoke|ktest_run|usertest_run) continue ;; esac
+  if [ "$quiet" = quiet ]; then quiet_tests+=("$rel"$'\t'"$name"$'\t'"$covers"); continue; fi
+  lane_job "$name" "$name ($covers)" python3 "$rel"
+done < <(python3 tools/lib/runner_meta.py --folder tests/gate)
+wait
+lane_pids=()
+lane_failed=""
+for name in "${lane_names[@]}"; do
+  echo "  -- $(cat "$lane/$name.what") [$(cat "$lane/$name.t")s, side by side]"
+  sed 's/^/  /' "$lane/$name.out"
+  pf_times+="$(printf '%5ss    %s' "$(cat "$lane/$name.t")" "$name (side by side)")"$'\n'
+  [ "$(cat "$lane/$name.rc")" = 0 ] || lane_failed+="${lane_failed:+; }$(cat "$lane/$name.what")"
 done
-# GONE once looked at: check_deps.py walks every directory under build/,
-# and this tree's .d files rightly reach no make but its own.
+rm -rf "$lane"; lane=""
+[ -z "$lane_failed" ] || fail "$lane_failed (the output is above)"
+# GONE once looked at: check_deps.py walks every directory under build/, and this tree's .d files rightly
+# reach no make but its own.
 rm -rf build/nogpl
 
-# Every static rule in tools/checks/ -- found by being there, so a new one
-# is in this gate the moment it is saved. Several need the build above
-# (check_deps reads build/'s .d files, check_layout the seeded image).
+# Every static rule in tools/checks/ -- found by being there, so a new one is in this gate the moment it
+# is saved. Several need the build above (check_deps reads build/'s .d files, check_layout the seeded image).
 step "runners/checks.py (every tools/checks/ rule: widget ops, key routing, docs, layout, ...)"
 python3 tools/runners/checks.py || fail "static checks (the FAILED block above names the rule)"
 
-step "test_history.py --selftest (the local run history records, reads and prunes)"
-python3 tools/lib/test_history.py --selftest || fail "test history selftest"
-python3 tools/runners/flake_retry.py --selftest || fail "flake_retry selftest"
-
-# The baked font's header is GENERATED, and regenerating it needs a font
-# most checkouts do not have installed -- so a hand-edit there survives
-# until somebody who DOES have it regenerates and silently reverts it.
-# Comment-and-counts only; no font needed to run this.
-step "genttf.py --check (the generated font header matches its generator)"
-python3 tools/gen/genttf.py --check || fail "generated font header check"
-
-# The host checks that gate: their RUNNER says `gate`. Host-only and in
-# parallel; each one's reason to be here is in its own header.
-step "runners/hostchecks.py --gate (host-built code against foreign oracles)"
-python3 tools/runners/hostchecks.py --gate || fail "gate host checks"
-
-# Every tools/tests/gate/ test that boots nothing, each named by its
-# RUNNER header. The three that boot run after, in their own order.
-while IFS=$'\t' read -r rel name covers; do
-  case "$name" in boot_smoke|ktest_run|usertest_run) continue ;; esac
-  step "$name ($covers)"
+for t in ${quiet_tests[@]+"${quiet_tests[@]}"}; do
+  IFS=$'\t' read -r rel name covers <<< "$t"
+  step "$name ($covers), alone: its timing margins are tight"
   python3 "$rel" || fail "$name"
-done < <(python3 tools/lib/runner_meta.py --folder tests/gate)
+done
 
 # THREE GUESTS SIDE BY SIDE, THEN KTEST ALONE: boot smoke and the ring-3
 # /tests in two shards at once, each on its OWN copy of disk.img (two
@@ -346,6 +404,9 @@ echo
 python3 tools/lib/preflight_stamp.py --write || true   # what update_server.py --publish checks
 echo "preflight: PASS -- build, iso, boot smoke test, ktest and the"
 echo "preflight: ring-3 /tests diagnostics all clean."
+step "done"
+echo "preflight: where the time went ($((SECONDS - pf_t0)) s in all):"
+printf '%s' "$pf_times" | sed 's/^/preflight:   /'
 if [ -n "$flaky" ]; then
   echo "preflight: FLAKE RETRIED -- the $flaky failed once on a registered"
   echo "preflight: flake and passed its retry; the failed run is in test_history."

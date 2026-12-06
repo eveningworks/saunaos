@@ -113,6 +113,61 @@ def failed_tests(transcript):
     return out
 
 
+# WHERE THE SUITE'S TIME GOES, from the host's side of the serial line: a test's time is from the
+# previous test's result to its own -- no kernel change, a pump's resolution. A result is the text
+# after `    name ... ` when it is `ok`, `skipped (...)` or `FAIL...`, or such a line on its own after the
+# test's kernel log (many end so). `[suite]` headers name the suite; the time since the last
+# result is that suite's setup.
+class TestClock:
+    def __init__(self, scan):
+        self.scan, self.suite, self.last, self.name, self.tests = scan, "", None, None, []
+
+    def read(self, text, now):
+        if self.last is None:
+            self.last = now
+        while True:
+            nl = text.find("\n", self.scan)
+            if nl < 0:
+                return
+            line = text[self.scan:nl]
+            self.scan = nl + 1
+            if line.startswith("  [") and line.rstrip().endswith("]"):
+                self.suite = line.strip()[1:-1]
+                self.tests.append((now - self.last, self.suite, "(before its first test)"))
+                self.last, self.name = now, None
+                continue
+            tail = line.strip()
+            if line.startswith("    ") and " ... " in line:
+                self.name, tail = (t.strip() for t in line.split(" ... ", 1))
+            if self.name and (tail == "ok" or tail.startswith(("skipped", "FAIL"))):
+                self.tests.append((now - self.last, self.suite, self.name))
+                self.last, self.name = now, None
+
+    def timings(self, floor=1.0):
+        """For test_history: every suite's time, and each test that took `floor` seconds or more."""
+        out = {}
+        for t, suite, name in self.tests:
+            out[f"[{suite}]"] = out.get(f"[{suite}]", 0.0) + t
+        for t, s, n in self.tests:
+            if t >= floor and not n.startswith("("):
+                out[f"[{s}] {n}"] = out.get(f"[{s}] {n}", 0.0) + t
+        return out
+
+    def report(self, n=12):
+        """The slowest tests and suites, as lines."""
+        if not self.tests:
+            return []
+        suites = {}
+        for t, suite, _ in self.tests:
+            suites[suite] = suites.get(suite, 0.0) + t
+        out = [f"ktest_run: where the suite's time went ({sum(t for t, _, _ in self.tests):.0f} s over "
+               f"{len(suites)} suites) -- the slowest suites:"]
+        out += [f"  {t:6.1f}s  [{s}]" for s, t in sorted(suites.items(), key=lambda kv: -kv[1])[:n]]
+        out.append("ktest_run: ...and the slowest tests:")
+        out += [f"  {t:6.1f}s  [{s}] {name}" for t, s, name in sorted(self.tests, reverse=True)[:n]]
+        return out
+
+
 def main():
     started = time.time()
     # The clockevent suite times deadlines; host_latency.py says why.
@@ -124,6 +179,7 @@ def main():
         duration=time.time() - started,
         failures=failed_tests(t) + _RUN["failures"],
         summary=next((l for l in t.splitlines() if l.startswith(("ktest: PASSED", "ktest: FAILED"))), ""),
+        timings=_RUN.get("timings"),
         log_text="".join(printed) + ("\n--- the whole transcript ---\n" + t if t else ""))
     return rc
 
@@ -171,6 +227,7 @@ def run():
                         kvm=args.kvm)
     verdict = None
     timeout_facts = []
+    clock = TestClock(0)
     try:
         guest.start()
         deadline = time.time() + args.timeout
@@ -268,9 +325,11 @@ def run():
         # PASSED transcript was reported as "no verdict" (2 runs in 2,
         # 2026-09-10). A hang guard is sized against the thing it guards.
         deadline = time.time() + args.timeout
+        clock.scan = len(guest.transcript)
 
         while time.time() < deadline and guest.sock is not None:
             guest.pump()
+            clock.read(guest.transcript, time.time())
             if "ktest: PASSED" in guest.transcript:
                 verdict = True
                 break
@@ -293,6 +352,7 @@ def run():
 
     transcript = guest.transcript
     _RUN["transcript"] = transcript
+    _RUN["timings"] = clock.timings()
     if args.verbose:
         # THE WHOLE TRANSCRIPT, boot messages included -- which is what
         # this flag has always claimed and did not do.
@@ -327,8 +387,10 @@ def run():
 
         summary = next((l for l in transcript.splitlines() if l.startswith("ktest: PASSED")), "")
         print(f"ktest_run: PASS -- {summary.replace('ktest: PASSED -- ', '')}")
+        print("\n".join(clock.report()))
         return 0
     if verdict is False:
+        print("\n".join(clock.report()))
         print("ktest_run: FAIL -- see the report above")
         return 1
     return fail(f"no verdict within {args.timeout:.0f}s", timeout_facts)

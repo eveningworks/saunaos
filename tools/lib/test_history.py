@@ -167,8 +167,9 @@ def _hints(rows, row, out):
 
 def record(tool, verdict, *, rc=None, duration=None, failures=(), summary="",
            log_text=None, log_path=None, argv=None, target="", run_id=None,
-           hints=True):
-    """Append one run. Returns its id, or None when off or on error."""
+           hints=True, timings=None):
+    """Append one run. Returns its id, or None when off or on error. `timings`: where its time went,
+    {part: seconds} -- preflight's steps, ktest's suites -- for `--times` to compare runs by."""
     d = history_dir()
     if d is None:
         return None
@@ -191,6 +192,8 @@ def record(tool, verdict, *, rc=None, duration=None, failures=(), summary="",
             "host": _host(),
             "log": "",
         }
+        if timings:
+            row["timings"] = {k: round(v, 1) for k, v in timings.items()}
         if log_path and os.path.exists(log_path):
             with open(log_path, "rb") as f:
                 log_text = f.read().decode("utf-8", errors="replace")
@@ -368,8 +371,48 @@ def selftest():
         with contextlib.redirect_stdout(io.StringIO()):
             ok.append(show_matches(load(d), "x.c:1") == 0 and show_matches(load(d), "nothing") == 1)
         ok.append(a is not None)
+        # --times: a part that grew past the median comes first, marked; one that did not, unmarked.
+        for t in ({"a": 10, "b": 5}, {"a": 10, "b": 5}, {"a": 10.5, "b": 9}):
+            record("p", "PASS", rc=0, duration=20, timings=t, hints=False)
+        got = times(load(d), "p")
+        ok.append(len(got) >= 3 and got[1].split()[0] == "SLOWER" and got[1].endswith(" b")
+                  and "SLOWER" not in got[2])
     print(f"test_history: selftest {'ok' if all(ok) else 'FAILED'} ({sum(ok)}/{len(ok)})")
     return 0 if all(ok) else 1
+
+
+def times(rows, tool, last=10, grew=1.2, floor=2.0, show=15):
+    """The latest run of `tool` that has timings, part by part against the median of up to `last`
+    earlier ones: lines, the parts that GREW (by `grew` times and `floor` seconds at least) first."""
+    have = [r for r in rows if r["tool"] == tool and r.get("timings")]
+    if not have:
+        return [f"times: no {tool} run with timings recorded yet"]
+    # Like with like: passing runs given the same arguments (a --kvm or --suite run is another
+    # baseline), the last `last` of them before this one.
+    now = have[-1]
+    before = [r for r in have[:-1] if r.get("argv") == now.get("argv") and r.get("verdict") == "PASS"][-last:]
+    out = [f"times: {tool} {now['time'][:16]} at {now.get('commit', '?')}"
+           f"{'+' if now.get('dirty') else ''} against the median of {len(before)} earlier run(s)"]
+    if not before:
+        return out + [f"  {v:7.1f}s  {k}" for k, v in sorted(now["timings"].items(), key=lambda kv: -kv[1])]
+    rowsout = []
+    for k, v in now["timings"].items():
+        past = sorted(r["timings"][k] for r in before if k in r["timings"])
+        med = past[len(past) // 2] if past else None
+        # A part the earlier runs lack was under their recording floor (ktest keeps a test of a second
+        # or more) or new: worth a mark once it is `floor` seconds.
+        slow = v >= med * grew and v - med >= floor if med is not None else v >= floor
+        rowsout.append((slow, v - (med or 0), k, v, med))
+    # What grew, then the largest parts -- not every part a suite of a thousand tests has.
+    slower = sorted((r for r in rowsout if r[0]), key=lambda t: -t[1])
+    rest = sorted((r for r in rowsout if not r[0]), key=lambda t: -t[3])[:max(0, show - len(slower))]
+    for slow, _, k, v, med in slower + rest:
+        was = f"{med:7.1f}s" if med is not None else "  none "
+        out.append(f"  {'SLOWER' if slow else '      '} {v:7.1f}s  was {was}  {k}")
+    total = [r["duration_s"] for r in before if r.get("duration_s")]
+    if total and now.get("duration_s"):
+        out.append(f"  total {now['duration_s']:.0f}s, median {sorted(total)[len(total) // 2]:.0f}s")
+    return out
 
 
 def main():
@@ -384,18 +427,25 @@ def main():
         ap.add_argument("--summary", default="")
         ap.add_argument("--log", help="a file holding the run's output")
         ap.add_argument("--argv", default="", help="the run's own arguments")
+        ap.add_argument("--timing", action="append", default=[], metavar="SECONDS=PART",
+                        help="where the run's time went, one part each")
         a = ap.parse_args(sys.argv[2:])
         verdict = "PASS" if a.rc == 0 else "SKIP" if a.rc == 77 else "FAIL"
         record(a.tool, verdict, rc=a.rc, duration=a.duration, failures=a.failure,
-               summary=a.summary, log_path=a.log, argv=a.argv.split(), run_id=a.id)
+               summary=a.summary, log_path=a.log, argv=a.argv.split(), run_id=a.id,
+               timings={p.split("=", 1)[1]: float(p.split("=", 1)[0]) for p in a.timing})
         return 0
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0],
                                  epilog="`record --help` for the shell form of recording.")
     ap.add_argument("pattern", nargs="?", help="a failed check's text, or part of it")
     ap.add_argument("--tool", help="only this tool's runs")
-    ap.add_argument("--last", type=int, default=20, metavar="N", help="how many runs to list (default 20)")
+    ap.add_argument("--last", type=int, metavar="N",
+                    help="how many runs to list (default 20), or with --times to compare against (default 10)")
     ap.add_argument("--show", metavar="ID", help="print one run's record and log")
     ap.add_argument("--json", action="store_true", help="the matching records, one JSON object a line")
+    ap.add_argument("--times", metavar="TOOL",
+                    help="the last run of TOOL, part by part, against the median of the --last N before it "
+                         "(default 10): what grew comes first, marked SLOWER")
     ap.add_argument("--selftest", action="store_true", help="check this module against a scratch store")
     ap.add_argument("--flaky", type=float, nargs="?", const=7, metavar="DAYS",
                     help="every check that failed in the last DAYS days (default 7), by its rate")
@@ -410,12 +460,15 @@ def main():
         print("test_history: off (SAUNAOS_TEST_HISTORY=off)")
         return 1
     rows = load(d)
+    if a.times:
+        print("\n".join(times(rows, a.times, last=a.last or 10)))
+        return 0
     if a.tool:
         rows = [r for r in rows if r["tool"] == a.tool]
     if a.show:
         return show_log(d, rows, a.show)
     if a.json:
-        for r in rows[-a.last:]:
+        for r in rows[-(a.last or 20):]:
             print(json.dumps(r))
         return 0
     if a.flaky is not None:
@@ -425,7 +478,7 @@ def main():
     if not rows:
         print(f"test_history: nothing recorded yet in {d}")
         return 0
-    for r in rows[-a.last:]:
+    for r in rows[-(a.last or 20):]:
         print(_line(r))
     return 0
 

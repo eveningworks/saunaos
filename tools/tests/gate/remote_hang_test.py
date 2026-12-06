@@ -25,7 +25,8 @@ fail them, or they are not testing the fix.
     python3 tools/tests/gate/remote_hang_test.py [--against /tmp/old_remote.py]
 """
 
-RUNNER = {"covers": "a remote.py wait with no end, against fakes that misbehave"}
+# quiet: its fakes resend every 0.3 s against a 0.5 s timeout -- not beside a build.
+RUNNER = {"covers": "a remote.py wait with no end, against fakes that misbehave", "quiet": True}
 
 
 import argparse

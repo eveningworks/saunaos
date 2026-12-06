@@ -22,7 +22,8 @@ WHAT A BROKEN VERSION WOULD STILL PASS, and what is asserted instead:
 
 # todisk.py puts files on a TFS3 volume from the host, and a bug in it
 # writes under a disk the user may be booting. Host-only, about a second.
-RUNNER = {"covers": "todisk/ laid over a volume: bytes, no deletes, QEMU guard"}
+# quiet: its stand-in process is given 0.4 s -- not beside a build.
+RUNNER = {"covers": "todisk/ laid over a volume: bytes, no deletes, QEMU guard", "quiet": True}
 
 import argparse
 import hashlib
