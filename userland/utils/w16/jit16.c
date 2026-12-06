@@ -449,6 +449,23 @@ uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t don
     return 0;
 }
 
+uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done) {
+    struct jit16 *j = c->jit;
+    uint64_t dropped = j->st.invalidated + j->st.flushes;
+    int some = !((how >> 3) & 1) || ((how >> 2) & 1 ? c->r[R_CX].e : c->r[R_CX].w);   // a REP with CX 0 copies nothing
+    if (!cpu16_movs(c, how & 3, (how >> 2) & 1, (how >> 3) & 1, (int)(how >> 4) & 7))
+        return jit16_callout(c, next, (how & 3) ? 0xA5 : 0xA4, done);
+    c->steps += done;
+    j->st.run_insns += done;
+    j->st.movs += some;
+    c->ip = next;
+    if (j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF)) {   // it copied over translated code
+        j->st.callout_exit++;
+        return 1;
+    }
+    return 0;
+}
+
 int jit16_run(struct cpu16 *c, uint64_t until) {
     struct jit16 *j = c->jit;
     int ran = 0;

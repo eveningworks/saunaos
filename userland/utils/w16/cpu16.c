@@ -949,12 +949,55 @@ static int cond(struct cpu16 *c, int cc) {
 
 // --- string instructions -----------------------------------------------
 
+// [off, off+len) through segment register s as one run of host bytes, when every access there would
+// pass mem()'s fast path -- the segment's kind and limit, inside the arena for a linear one -- else
+// NULL. Never faults: a caller with NULL does the accesses one at a time.
+static uint8_t *seg_run(struct cpu16 *c, int s, uint32_t off, uint64_t len, int write) {
+    const struct cpu16_desc *d = seg_desc(c, s);
+    if (!d || !len || !(d->kind == D_DATA || (d->kind == D_CODE && !write)) || (uint64_t)off + len - 1 > d->limit)
+        return 0;
+    if (!(d->flags & CPU16_DF_LIN)) return d->base ? d->base + off : 0;
+    uint32_t rel = d->lin + off - c->lin_origin;
+    return c->lin && rel < c->lin_size && c->lin_size - rel >= len ? c->lin + rel : 0;
+}
+
+int cpu16_movs(struct cpu16 *c, int w, int a32, int rep, int src) {
+    uint32_t sz = wbits(w) / 8;
+    uint64_t n = rep ? (a32 ? get32(c, R_CX) : c->r[R_CX].w) : 1;
+    if (!n) return 1;                                     // nothing to do, as the loop would find
+    if (c->fault || c->mmio_len) return 0;                // a device window: its accesses one at a time
+    uint64_t len = n * sz, span = len - sz, top = a32 ? 0xFFFFFFFFu : 0xFFFFu;
+    uint32_t si = a32 ? get32(c, R_SI) : c->r[R_SI].w, di = a32 ? get32(c, R_DI) : c->r[R_DI].w;
+    int back = (c->flags & F_DF) != 0;
+    // AN INDEX THAT WRAPS, AND RANGES THAT OVERLAP, ARE THE LOOP'S: a 16-bit SI wraps at 64 KiB, and
+    // an overlap copied element by element is not memmove()'s answer (REP MOVSB repeats a pattern).
+    if (len > 0xFFFFFFFFu || (back ? si < span || di < span : si + len - 1 > top || di + len - 1 > top)) return 0;
+    uint8_t *sp = seg_run(c, src, back ? si - (uint32_t)span : si, len, 0);
+    uint8_t *dp = seg_run(c, S_ES, back ? di - (uint32_t)span : di, len, 1);
+    if (!sp || !dp || (sp < dp + len && dp < sp + len)) return 0;
+    if (c->jit_lines) cpu16_jit_store(c, dp, (uint32_t)len);
+    memcpy(dp, sp, len);
+    uint32_t d = back ? (uint32_t)-len : (uint32_t)len;
+    if (a32) {
+        set32(c, R_SI, si + d);
+        set32(c, R_DI, di + d);
+        if (rep) set32(c, R_CX, 0);
+    } else {
+        c->r[R_SI].w = (uint16_t)(si + d);
+        c->r[R_DI].w = (uint16_t)(di + d);
+        if (rep) c->r[R_CX].w = 0;
+    }
+    c->steps += n - 1;                                    // each repetition a step, as string_op() counts
+    return 1;
+}
+
 // SI, DI and CX are the address size's (ESI, EDI, ECX under 67). Each repetition is a step, as
 // DOSBox counts cycles: counted as one, a REP MOVSD copying a frame cost what a MOV did, and a DOS
 // game copying its frame until the timer moved copied it thousands of times an emulated millisecond.
 static void string_op(struct cpu16 *c, struct insn *in, uint8_t op) {
     int w = osz(in, op & 1);
     int src = in->seg >= 0 ? in->seg : S_DS;
+    if ((op & 0xFE) == 0xA4 && cpu16_movs(c, w, in->a32, in->rep != 0, src)) return;
     int32_t step = (c->flags & F_DF ? -1 : 1) * (int32_t)(wbits(w) / 8);
     for (uint64_t n = 0;; n++) {
         if (in->rep && idx_get(c, in, R_CX) == 0) break;

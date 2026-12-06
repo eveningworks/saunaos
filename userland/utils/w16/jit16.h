@@ -31,6 +31,7 @@ struct jit16_stats {
     uint32_t stop_op[256];      // the opcode each block ENDED at, when it ended for want of one
     uint32_t stop_0f[256];      // ...and 0F's second byte
     uint64_t run_stop[512];     // how often a RUN ended there, the interpreter taking over (0F xx at 256+)
+    uint64_t movs;              // MOVS a block copied in one piece (jit16_movs()), not counted in callout[]
     uint64_t callout[512];      // instructions a block handed the interpreter one at a time, and ran on
     uint64_t callout_exit;      // ...after which it left (a segment loaded, translated code dropped, a fault)
     uint64_t links;             // direct exits chained to the next block

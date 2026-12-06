@@ -319,7 +319,8 @@ static unsigned gen_0f(uint8_t *b, uint16_t *undef, struct regs *in) {
         b[n++] = (uint8_t)((rnd() & 1 ? 0xA4 : 0xAC) | cl);
         unsigned rm = rand_reg_not_sp();
         if (cl && rm == R_CX) rm = R_DX;
-        b[n++] = (uint8_t)(0xC0 | (rnd() % 8) << 3 | rm);
+        if (rnd() % 3) b[n++] = (uint8_t)(0xC0 | (rnd() % 8) << 3 | rm);
+        else n = mem_modrm(b, n, rnd() % 8);              // the word or dword in memory
         if (cl) in->r[R_CX] = (uint16_t)((in->r[R_CX] & 0xFF00) | count);
         else b[n++] = (uint8_t)count;
         *undef = U_AF;
@@ -484,10 +485,11 @@ static unsigned gen_body(uint8_t *b, uint16_t *undef, struct regs *in, unsigned 
     }
     case 10: {                                            // push/pop pairs
         unsigned a = rand_reg_not_sp(), z = rand_reg_not_sp();
-        switch (rnd() % 4) {
+        switch (rnd() % 5) {
         case 0: b[n++] = (uint8_t)(0x50 | a); b[n++] = (uint8_t)(0x58 | z); break;
         case 1: b[n++] = 0x6A; b[n++] = (uint8_t)rnd(); b[n++] = (uint8_t)(0x58 | z); break;
         case 2: b[n++] = 0x68; n = imm_word(b, n); b[n++] = (uint8_t)(0x58 | z); break;
+        case 3: b[n++] = 0x9C; b[n++] = (uint8_t)(0x58 | z); break;   // pushf: the flags, IF and bit 1 set
         default: b[n++] = 0x60; b[n++] = 0x61; break;
         }
         break;

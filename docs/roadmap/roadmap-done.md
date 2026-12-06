@@ -864,6 +864,7 @@ them by title.
 - [x] The JIT for 16-bit protected-mode code: Tyrian lags and its music crackles on the ASUS
 - [x] Quake keeps real time on the ASUS but draws about 6 pictures a second (17.6 MIPS, a third of its instructions interpreted)
 - [x] DOS port I/O ends a translated block and parks the x87 state: Quake's PIT reads, ~14 million a minute
+- [x] w16's JIT calls out SHRD/SHLD, PUSHF, REP MOVS and BT one at a time -- ~25 million in Quake's timedemo
 
 
 ## Hardware

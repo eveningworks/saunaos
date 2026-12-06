@@ -1199,7 +1199,8 @@ the rest in the sweep. Each stays a standalone script with its own
   and out as 32 bits (high words random), and every family runs under
   the 66 prefix (dwords) and the 67 prefix (32-bit addresses, SIB with a
   scale), with a GS override, plus the 386's 0F set (near jcc, setcc,
-  movzx/movsx, bt*, shld/shrd, bsf/bsr, imul r,rm, push gs). ALL OF IT
+  movzx/movsx, bt*, shld/shrd on registers and memory, bsf/bsr, imul r,rm,
+  push gs), and PUSHF popped into a register. ALL OF IT
   AGAIN IN 32-BIT SEGMENTS (the D and B bits a Win386 program's flat
   code runs with; the driver's third argument `32`): the code and stack
   descriptors are 32-bit in the LDT and in w16's table, the prologue and

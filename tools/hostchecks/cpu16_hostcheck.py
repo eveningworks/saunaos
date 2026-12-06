@@ -109,7 +109,10 @@ instruction with an exception pending (the host's SIGFPE), and in
 cpu16_x87.c a pending exception goes unseen while the state is live; and
 for chaining, a dropped block's incoming jumps are never pointed back
 (`32 jit`) and a port called out from a block sees the count the block
-started at (`16 jit`).
+started at (`16 jit`); and for the call-outs translated, BT's register bit
+offset stops moving the address and SHLD/SHRD by CL count modulo 16 (`32
+jit`), PUSHF loses OF (`16 jit`), and MOVS copied in one piece
+(cpu16_movs()) copies down as up or copies overlapping ranges.
 
 A host whose kernel has no modify_ldt cannot run the oracle: the check
 says SKIPPED and does not claim a pass. A host whose FNSAVE no longer
@@ -202,6 +205,17 @@ CONTROLS = [
      "branch(x, x->b16 ? ip & 0xFFFF : ip, x->insn);", "branch(x, ip, x->insn);", "16 jit"),
     ("jit: INC claims to write CF", JIT, "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6 & ~F_CF);",
      "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6);", "32 jit seq"),
+    # The call-outs translated (SHLD/SHRD, BT, PUSHF), and MOVS copied in one piece (cpu16_movs()).
+    ("jit: BT's register bit offset does not move the address", JIT,
+     "            b1(e, 0x01); b1(e, 0xD0);                        // add eax, edx", "", "32 jit"),
+    ("jit: SHLD/SHRD by CL counts modulo 16", JIT,
+     "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x1F);               // and ecx, 31",
+     "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x0F);               // and ecx, 31", "32 jit"),
+    ("jit16: PUSHF loses OF", JIT, "b4(e, 0x0FD5); // and r9d, 0FD5h", "b4(e, 0x07D5); // and r9d, 0FD5h", "16 jit"),
+    ("MOVS in one piece copies down as up", CPU, "    int back = (c->flags & F_DF) != 0;\n    // AN INDEX",
+     "    int back = 0;\n    // AN INDEX"),
+    ("MOVS in one piece copies overlapping ranges", CPU,
+     "    if (!sp || !dp || (sp < dp + len && dp < sp + len)) return 0;", "    if (!sp || !dp) return 0;"),
     # Chained blocks and port I/O inside them (cpu16_check.c's jit_chain_test()).
     ("jit: a dropped block's chained jumps still go into it", "userland/utils/w16/jit16.c",
      "    if (b->in) {\n        b->unlink_next = j->unlink;", "    if (0) {\n        b->unlink_next = j->unlink;",

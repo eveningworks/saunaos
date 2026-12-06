@@ -344,10 +344,23 @@ the next branch.
   the emulated clock at real time.
 - **What was left for Quake**, the dispatcher's block lookup (`tab_find`,
   over a third of the dev host's samples) and the PIT reads ending a
-  block, went with stage 2's chaining (2026-12-06). What is left are the
-  instructions still called out one at a time: SHRD and SHLD (14.5
-  million in the timedemo), PUSHF (4.7 million), REP MOVS (4 million),
-  BT (1.4 million).
+  block, went with stage 2's chaining (2026-12-06). The instructions it
+  then still called out one at a time went the same day: SHLD and SHRD
+  (14.5 million in the timedemo), PUSHF (4.7 million) and BT, BTS, BTR
+  and BTC (1.4 million) run as themselves -- a register's bit offset
+  moves the address first, as the host's own BT would reach past the
+  register's slot, and a word shifted past 16 by CL leaves the block,
+  being undefined on a 386 -- and MOVS (4 million REP'd) is a call-out
+  to `jit16_movs()`, which copies the whole run in one `memcpy` through
+  `cpu16_movs()` when both ranges are plain memory that does not overlap
+  or wrap, and hands it to the interpreter otherwise. The interpreter's
+  own MOVS takes the same copy, so real mode gains too (QEMU's and
+  DOSBox's shape: a helper call, not `rep movs` emitted in the block).
+  The timedemo's same instructions take 7.9 s instead of 9.6 on the dev
+  host; Duke Nukem 3D's first 25 seconds did not move (17.7 -> 17.6 s),
+  its time being elsewhere. What is left called out is port I/O, the
+  PIT's reads above all (IN 9.5 million, OUT 5 million), each parking
+  the x87 state.
 
 ## The oracle
 

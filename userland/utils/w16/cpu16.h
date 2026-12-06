@@ -279,6 +279,11 @@ const uint8_t *cpu16_code_at(struct cpu16 *c, uint32_t ip, uint32_t *avail);
 void cpu16_jit_step(struct cpu16 *c);
 // A segment register's descriptor through the descriptor cache, or NULL.
 const struct cpu16_desc *cpu16_seg(struct cpu16 *c, int s);
+// MOVS, REP'd when `rep` (CX the count, ESI/EDI/ECX when `a32`), of `w` (0 bytes, 1 words, 2 dwords)
+// from segment register `src`: done in one copy and 1, its repetitions counted as string_op()'s are --
+// else 0 with nothing changed, for the instruction's own loop (a device window open, an index that
+// wraps, ranges that overlap or that would fault).
+int cpu16_movs(struct cpu16 *c, int w, int a32, int rep, int src);
 // A store into [p, p+len) of host memory is about to happen: the translated code made from any
 // of it is dropped first. Cheap when nothing there was translated (one byte read per 64).
 void cpu16_jit_store(struct cpu16 *c, const uint8_t *p, uint32_t len);

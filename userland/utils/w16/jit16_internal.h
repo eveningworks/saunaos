@@ -63,6 +63,11 @@ struct jblock {
 // block then counts from -index (jit16_x86.c's callout()).
 uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done);
 
+// A MOVS (REP'd or not) a block calls out: jit16_callout()'s contract, done by cpu16_movs()'s one
+// copy when it can and by the interpreter when not. `how`: the size (0-2), a 32-bit address << 2,
+// REP << 3, the source's segment register << 4.
+uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done);
+
 // An indirect exit's target (RET, JMP or CALL r/m) at `ip`: the translated block to jump into,
 // or NULL to leave to the dispatcher. Looks up, never translates -- the caller is a block, whose
 // code a translation could flush.
