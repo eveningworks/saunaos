@@ -357,7 +357,8 @@ the next branch.
   own MOVS takes the same copy, so real mode gains too (QEMU's and
   DOSBox's shape: a helper call, not `rep movs` emitted in the block).
   The timedemo's same instructions take 7.9 s instead of 9.6 on the dev
-  host; Duke Nukem 3D's first 25 seconds did not move (17.7 -> 17.6 s),
+  host, and on the ASUS `timedemo demo1` gives 54.0 frames a second
+  (969 frames in 18.0 s; 47.4 with chaining alone); Duke Nukem 3D's first 25 seconds did not move (17.7 -> 17.6 s),
   its time being elsewhere. What is left called out is port I/O, the
   PIT's reads above all (IN 9.5 million, OUT 5 million), each parking
   the x87 state.
