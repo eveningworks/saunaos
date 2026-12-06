@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 220 | 344 |
+| [The GUI](#the-gui) | 223 | 344 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **649** | **1063** |
+| **Total** | **652** | **1063** |
 <!-- END at-a-glance -->
 
 
@@ -758,6 +758,9 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS's EMS lacks LIM 4.0's 55h and 56h (alter the page map and jump or call)
 - [ ] DOS stage 6: the JIT for 16-bit real-mode code
 - [ ] w16's JIT parks the x87 state for every port call-out -- ~14.5 million in Quake's timedemo, the PIT's reads above all
+- [ ] w16's JIT leaves a 32-bit block at every segment load: Duke 3D's demo, 23 million dispatcher runs in 30 emulated s, 7 thousand chained
+- [ ] w16's JIT leaves a block at every store into a code line, kept operand patches too: Duke 3D, 51 million a minute on the ASUS
+- [ ] Heretic's demo drops 5,300 translated blocks in 30 emulated s by stores rewriting no operand; what it writes is not established
 - [ ] The single-step trap is real mode's only (a DPMI client's TF gets no exception 1), and a traced REP traps once, not per repetition
 - [ ] DOS's selector 40h is unknown to DPMI's own calls (0006h, 000Bh) and to the DOS extension's pointers; only a segment register loads it
 

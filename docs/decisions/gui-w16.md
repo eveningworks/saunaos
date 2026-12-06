@@ -1391,3 +1391,35 @@ option over the mockups V1 and V2.
   program calls its copy from its own code segment, where w16's BOP is
   not taken: CR6Ah and CR69h through port 3D4h, as an S3's BIOS does
   and DOSBox's S3 decodes.
+
+## Code that rewrites its own operands is translated once and reads them as it runs
+
+Chosen by the maintainer 2026-12-06 (`docs/design/w16-jit-design.md`,
+"Self-modifying operands"). The Build engine (Duke Nukem 3D) patches
+immediates and displacements into its texture loops before every call,
+about 16,000 times an emulated second; each patch dropped the loop's
+block and the JIT gave the page up. Three answers were offered:
+
+- **DOSBox's dynamic core's -- picked.** A byte a store rewrote is
+  recorded; a block made again loads an immediate or displacement there
+  from the guest's bytes as it runs, and a store inside such fields
+  alone drops nothing. Each loop is translated once. Opcodes, ModRM
+  bytes and branch displacements stay compiled in: rewriting them still
+  drops, as in DOSBox.
+- **QEMU's: translate again at every rewrite** -- rejected after
+  measuring it (never give a page up, translate a dropped start at its
+  next arrival): 21.1 s -> 13.4 s for Duke's 30 emulated seconds, but
+  866,000 translations and 4.4 s of `mprotect` and flushes, a cost the
+  ASUS pays two to three times over. DOSBox's shape: 5.9 s.
+- **QEMU's now, DOSBox's later** -- rejected: the second half would
+  have replaced the first.
+
+Two consequences a later change should keep:
+
+- **The give-up is per block start, not per page.** Build's translucent
+  spans rewrite a ModRM at every call -- a real drop -- and the page
+  rule then gave up the page holding the hot loop too.
+- **A per-byte write map (`j->wmap`) decides a store's fate first**:
+  without it every kept patch walked the page's ~90 blocks, a third of
+  Duke's time. DOSBox keeps the same map, for the same reason.
+

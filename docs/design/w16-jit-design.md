@@ -114,8 +114,9 @@ emitting). What it became, where the plan below left room:
   flush the arena under the waiting block); the x87 is called out or
   translated since 2026-12-06 ("The x87 in translated code").
 - Self-modifying code by 64-byte LINES rather than whole pages: a page
-  holds code and the data next to it; a page whose blocks keep being
-  dropped is left to the interpreter (DOSBox's answer).
+  holds code and the data next to it; a block start whose block keeps
+  being dropped is left to the interpreter (DOSBox's answer; a whole page
+  until 2026-12-06, "Self-modifying operands").
 - **The dispatcher returns to the run loop at every tick** (64K
   instructions), however many blocks are left: the tick plays a wave
   buffer to its end and marks it done, and Lighthouse polls for that in
@@ -250,7 +251,8 @@ r/m), every one back through the epilogue, `jit16_run()`'s loop,
   `32 jit` and again under ASan in the translated fuzz: a loop chained
   through CALL, JMP, RET and a Jcc, with IN and OUT inside blocks and the
   IN's value made from `c->steps`, a store rewriting a chained-to
-  block's immediate on some passes, and the JIT flushed from inside some
+  block's immediate on some passes (a BTS's, which a block compiles in:
+  a MOV's has been read as the block runs since 2026-12-06, below), and the JIT flushed from inside some
   OUTs. Run in odd-sized slices against the interpreter,
   the port trace must match. Its controls: unlinking skipped, and a
   call-out committing the count the block started at.
@@ -362,6 +364,69 @@ the next branch.
   its time being elsewhere. What is left called out is port I/O, the
   PIT's reads above all (IN 9.5 million, OUT 5 million), each parking
   the x87 state.
+
+### Self-modifying operands -- BUILT 2026-12-06
+
+Duke Nukem 3D ran at 95% of real time on the ASUS. Profiled on the dev
+host (`dos16_check run DUKE3D.EXE --ms 30000 --jit-stats`, its demo,
+gprof): 30 emulated seconds took 21.1 s, three quarters of it in the
+interpreter, and 1.1 of the 3.0 billion instructions were interpreted
+code in three pages -- the Build engine's texture loops. They PATCH
+THEIR OWN IMMEDIATES AND DISPLACEMENTS before every call (a texture's
+address into a load's disp32, its step into an ADD's imm32, its shift
+counts into SHR, ROL and SHLD; about 16,000 rewrites an emulated
+second), so each call dropped the loop's block, and after 32 drops the
+page was given up to the interpreter for good.
+
+- **QEMU's answer is to translate again**; measured here first, never
+  giving a page up and translating a dropped start again at its next
+  arrival: 21.1 s -> 13.4 s, with 866,000 translations and 4.4 s of
+  `mprotect` and flushes. **DOSBox's dynamic core reads such an operand
+  from memory** (`decoder_basic.h`'s `decode_fetchd_imm()`: a position
+  its invalidation map says was modified is loaded through a pointer
+  "to avoid code invalidation", and left out of the block's write map).
+  The maintainer picked DOSBox's shape.
+- **A rewrite is recorded per byte** (`c->jit_smc`, a bit per arena
+  byte): any store of up to 4 bytes into a code line -- a bigger C-side
+  copy (a file read, an overlay) is new code and records nothing. A block
+  dropped by a store leaves its lines marked (`jit_lines` bit 1) until a
+  block is made there again, a flush or the memory's release, so the
+  routine's other patches are recorded too, not one field learnt per
+  drop.
+- **A block made again loads a rewritten field as it runs**
+  (`jit16_x86.c`'s `fields_of()`, `field_load()`): an immediate of ADD
+  and the other ALU forms, 80/81/83, TEST, MOV r and r/m, PUSH, IMUL,
+  a shift's count and SHLD/SHRD's (both then run as the by-CL code);
+  and any displacement and moffs (`ea()`). A branch's displacement, an
+  opcode or a ModRM stays compiled in, and a store there still drops.
+- **A store inside a block's fields alone keeps the block**
+  (`jblock.fields`), and `j->wmap` counts per arena byte the live blocks
+  that compiled it in -- fields left out, DOSBox's write map -- so a
+  store where it is 0 returns without walking the page's blocks (Duke's
+  patches walked 90 a store: a third of the run).
+- **A block start, not a page, is given up** after 32 drops (until the
+  next flush): Build's
+  translucent spans patch a ModRM (a real drop each call), and the
+  per-page rule gave up the whole page, its hot loop included.
+- **Measured** on the dev host, the same instructions: Duke 21.1 s ->
+  5.9 s for 30 emulated seconds (93% translated, 201 drops, 851 fields);
+  DOOM 8.75 -> 4.51 s (30 s of its demo); Quake's timedemo 7.84 ->
+  5.39 s; Heretic 4.52 -> 3.96 s. On the ASUS Duke's demo changes 60.5
+  pictures a second (`w16 --stats`, its first 60 s), 18.6 before.
+- **Tested** by `cpu16_check.c`'s `jit_smc_test()` in `16 jit` and
+  `32 jit` and under ASan: a loop patching every kind of field into a
+  routine on a line of its own, 300 calls, against the interpreter; the
+  routine must be dropped once and then run translated. Its controls: an
+  immediate or a displacement compiled in while its stores keep the
+  block, a based displacement losing its base, an 83's imm8
+  zero-extended, and a dropped block's lines left unmarked.
+- **What is left for Duke**: 23 million dispatcher runs in its 30
+  seconds and 7 thousand exits chained, with 15 million segment loads
+  (MOV and POP to DS and ES) called out -- a 32-bit block is made for its
+  DS and SS. Not profiled further. And each patch store from translated
+  code still leaves its block, the line test seeing code there, for the
+  C side to find it kept nothing: 51 million early exits in the ASUS's
+  first 60 s.
 
 ## The oracle
 

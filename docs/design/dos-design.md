@@ -1201,7 +1201,11 @@ Nukem 3D 1.3d, Heretic 1.2, Quake 1.06 (shareware) and Second Reality
   Quake keeps real time but draws about 6 pictures a second -- 36 in
   its timedemo since the x87 runs on the live host FPU and in translated
   code, 47 since translated blocks chain (both 2026-12-06,
-  `docs/design/w16-jit-design.md`).
+  `docs/design/w16-jit-design.md`). Duke's 30 emulated seconds take 5.9 s
+  on the dev host instead of 21.1 since the operands its Build engine
+  rewrites are read as translated blocks run (2026-12-06, the same
+  document's "Self-modifying operands"); on the ASUS its demo changes
+  60.5 pictures a second instead of 18.6.
 
 ## Fullscreen as built (2026-12-06)
 
