@@ -1359,7 +1359,8 @@ void wm_run(void) {
     // on stderr and exits; the kernel is what puts the user back at a
     // shell.
     if (!wm_claim_compositor()) {
-        sys_eprint("wm: cannot enter GUI mode -- compositor role refused\n");
+        sys_eprint("wm: cannot enter GUI mode -- compositor role refused "
+                   "(another desktop holds the screen)\n");
         return;
     }
     wm_watch_init();   // the kernel only takes watches from the compositor

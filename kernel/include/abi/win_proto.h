@@ -575,15 +575,23 @@ struct win_event {
                            // would make it permanently unreachable at
                            // exactly the point it matters.
                            //
-                           // Claiming replaces any previous holder and
-                           // revokes every mapping it held; dying
-                           // releases it (win_server_client_gone()).
-                           // There is deliberately no arbitration --
-                           // last claimant wins, the same way
-                           // display_register() lets the last driver
-                           // claim the screen.
+                           // A CLAIM WHILE ANOTHER LIVE COMPOSITOR
+                           // HOLDS THE ROLE IS REFUSED (answers 0) --
+                           // DRM master's EBUSY: a second toywm took
+                           // the screen and the desktop faulted on its
+                           // revoked framebuffer. Two exceptions: the
+                           // holder armed WIN_ROLE_HANDOVER (init starts
+                           // the next desktop as it stops this one), or
+                           // the claim is WIN_ROLE_TAKE, a test's
+                           // stand-in evicting the desktop on purpose --
+                           // refused to a caller that could not signal
+                           // the holder.
+                           // A claim that succeeds revokes every mapping
+                           // the previous holder had; dying releases it
+                           // (win_server_client_gone()).
 #define WIN_ROLE_HANDOVER 2   // WIN_REQ_SET_COMPOSITOR's a: hand over (above)
 #define WIN_ROLE_STAY     3   // ...and taken back
+#define WIN_ROLE_TAKE     4   // ...claim, evicting a live holder (tests' stand-ins)
 #define WIN_REQ_FONT    5 // `window` IN: the weight wanted, 0 = regular,
                            // 1 = bold (WIN_FONT_REGULAR/WIN_FONT_BOLD).
                            // Maps that weight of the desktop's ACTIVE

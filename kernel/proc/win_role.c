@@ -12,6 +12,7 @@
 #include "vmm.h"
 #include "pmm.h"
 #include "klog.h"
+#include "privilege.h" // priv_may_signal() -- who may evict the compositor
 #include "string.h"
 #include "font_ttf.h" // the glyph tables WIN_REQ_FONT shares out
 #include "font_face.h" // ...or the runtime atlas, when a face is loaded
@@ -222,7 +223,20 @@ int win_server_request(int pid, struct win_request_msg *req) {
             g_handover = req->a == WIN_ROLE_HANDOVER;
             return 1;
         }
-        if (req->a) return win_server_set_compositor(pid, vmm_current_pml4());
+        if (req->a) {
+            if (req->a != 1 && req->a != WIN_ROLE_TAKE) return 0;
+            // A LIVE HOLDER KEEPS THE ROLE unless it armed a hand-over or
+            // the claim says it evicts (WIN_REQ_SET_COMPOSITOR).
+            // TAKE only from a caller that could kill the holder anyway:
+            // nothing takes the greeter's input from another account.
+            if (req->a == WIN_ROLE_TAKE && g_comp_pid && !priv_may_signal(g_comp_pid)) return 0;
+            if (g_comp_pid && g_comp_pid != pid && !g_handover && req->a != WIN_ROLE_TAKE) {
+                klog_printf(KLOG_WARN "win: pid %d refused the compositor role -- pid %d holds it\n",
+                            pid, g_comp_pid);
+                return 0;
+            }
+            return win_server_set_compositor(pid, vmm_current_pml4());
+        }
         // Releasing is only yours to do. Without this any process could
         // evict the compositor and silently take the input stream and
         // every buffer mapping down with it.

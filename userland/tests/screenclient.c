@@ -91,7 +91,7 @@ static int do_cmd(int cmd);
 int main(int argc, char **argv) {
     char buf[128];
 
-    if (set_compositor(1) != 1) {
+    if (set_compositor(WIN_ROLE_TAKE) != 1) {   // the desktop is evicted on purpose
         sys_eprint("screenclient: registration REFUSED\n");
         return 1;
     }

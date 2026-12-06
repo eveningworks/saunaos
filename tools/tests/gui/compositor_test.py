@@ -149,6 +149,20 @@ def run_ring3(dbg, qmp, owner):
     """
     check("the desktop holds the compositor role", owner > 0, f"pid={owner}")
 
+    # A SECOND COMPOSITOR IS REFUSED while this one lives: compclient's
+    # plain claim used to take the role, and the desktop's next present
+    # faulted on its revoked framebuffer.
+    comp_lines(dbg)
+    dbg.spawn(SPAWN_PATH)
+    said = []
+    deadline = time.time() + 15
+    while time.time() < deadline and not said:
+        said = [l for l in comp_lines(dbg) if "registration" in l or "registered" in l]
+    check("a second compositor's claim is refused while the desktop holds the role",
+          any("registration REFUSED" in l for l in said), str(said))
+    check("...and the desktop keeps it", comp(dbg).get("pid", 0) == owner,
+          f"pid={comp(dbg).get('pid')}")
+
     win, btn = uidemo_button(dbg)
     if win is None or btn is None:
         check("UI Demo opened and reported btn1's layout", False,
