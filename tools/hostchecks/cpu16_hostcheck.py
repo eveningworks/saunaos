@@ -59,7 +59,13 @@ code inside the data's reach. SP sometimes starts at 0-5 (a push wraps),
 ESP's high word is sometimes set (SP alone may move), and a quarter of
 the cases END the code segment's 64 KiB, so IP wraps to 0 after them.
 The fuzz runs a second time translated, each segment ending at a PROT_NONE
-page, because ASan cannot see into generated code.
+page, because ASan cannot see into generated code. Every JIT mode compares
+the x87 too -- the whole FNSAVE image, the instruction and operand pointers
+translated code stores itself included -- and the sequences mix ESC
+instructions and FWAIT into the rest on a random FPU state, so the state
+kept live on the host's FPU from one to the next, the call-outs between
+(FLDENV, FRSTOR, FNSAVE) and an exception pending at a waiting one all
+pass through translated code.
 
 POSITIVE CONTROL (--positive-control): in a COPY of cpu16.c, ADC loses its
 carry-in, SAR stops sign-extending, a SIB byte's scale is ignored and a
@@ -82,7 +88,11 @@ closed reaching memory -- must catch; and for 16-bit code, a 16-bit address
 stops wrapping at 64 KiB, a push moves ESP's high word, a segment load
 called out from inside a block goes unseen by the rest of it, a segment's
 limit is checked 64 bytes late, and a block ending at 64 KiB leaves IP at
-10000h (each red in `16 jit` or `16 jit seq`).
+10000h (each red in `16 jit` or `16 jit seq`); and for the x87, translated
+code stores a wrong FIP, an FDP past the segment's base, runs on the host's
+FPU without entering the state again after a call-out, or runs a waiting
+instruction with an exception pending (the host's SIGFPE), and in
+cpu16_x87.c a pending exception goes unseen while the state is live.
 
 A host whose kernel has no modify_ldt cannot run the oracle: the check
 says SKIPPED and does not claim a pass. A host whose FNSAVE no longer
@@ -175,6 +185,20 @@ CONTROLS = [
      "exit_imm(x, x->b16 ? ip & 0xFFFF : ip, x->insn);", "exit_imm(x, ip, x->insn);", "16 jit"),
     ("jit: INC claims to write CF", JIT, "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6 & ~F_CF);",
      "        op1(e, w, 0xFF, op >= 0x48, &l);\n        produce(x, ALL6);", "32 jit seq"),
+    # The x87 in translated code, and its state kept on the host's FPU.
+    ("jit x87: FIP not kept", JIT, "op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip);", "op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip + 1);",
+     "32 jit seq"),
+    ("jit x87: FDP after the base, not the offset", JIT, "            op1(e, 2, 0x89, R10, &dp);",
+     "            op1(e, 2, 0x89, RAX, &dp);", "16 jit seq"),
+    ("jit x87: the state not entered again after a call-out", JIT,
+     "    x->fpu_live = 0;                                          // the interpreter may have parked it",
+     "", "32 jit seq"),
+    ("jit x87: a pending exception's instruction run, not left", JIT,
+     "        jcc32(x, 0x5);                                       // jnz: INT 75h is the interpreter's",
+     "        b1(e, 0x90);", "32 jit seq"),
+    ("x87: a pending exception unseen while the state is live", X87,
+     "    if (x->live) return live_sw() & ~live_cw() & 0x3F;", "    if (x->live) return 0 & live_cw();",
+     "32 jit seq"),
 ]
 # The cases in 16-bit segments, then in 32-bit ones (cpu16_check.c); then each again through the
 # JIT, one instruction a case and then sequences of them, against the interpreter.

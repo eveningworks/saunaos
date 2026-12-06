@@ -1195,7 +1195,9 @@ Nukem 3D 1.3d, Heretic 1.2, Quake 1.06 (shareware) and Second Reality
   `cpu16_check`'s cs32 case -- all with positive controls.
 - **On the ASUS (2026-12-05)**: Duke's demo at 95% of real time, 18.6
   pictures a second; Heretic's at 100%, 27.6; Keen 4 at 100%, 80% idle;
-  Quake keeps real time but draws about 6 pictures a second.
+  Quake keeps real time but draws about 6 pictures a second -- 36 in
+  its timedemo since the x87 runs on the live host FPU and in translated
+  code (2026-12-06, `docs/design/w16-jit-design.md`).
 
 ## Fullscreen as built (2026-12-06)
 

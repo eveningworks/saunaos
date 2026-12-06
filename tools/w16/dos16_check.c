@@ -575,6 +575,25 @@ static int run_file(int argc, char **argv) {
     if (js && jit_stats)
         printf("jit %llu blocks, %llu of %llu instructions translated\n", (unsigned long long)js->blocks,
                (unsigned long long)js->run_insns, (unsigned long long)g_d.cpu.steps);
+    if (js && jit_stats) {                            // what the translator lacks, most often first
+        const uint64_t *tabs[2] = { js->callout, js->run_stop };
+        for (int t = 0; t < 2; t++) {
+            int shown[16], n = 0;
+            while (n < 16) {
+                int best = -1;
+                uint64_t bv = 0;
+                for (int k = 0; k < 512; k++) {
+                    int dup = 0;
+                    for (int m = 0; m < n; m++) dup |= shown[m] == k;
+                    if (!dup && tabs[t][k] > bv) { bv = tabs[t][k]; best = k; }
+                }
+                if (best < 0) break;
+                shown[n++] = best;
+                printf("jit %s %s%02x %llu\n", t ? "stop" : "callout", best < 256 ? "" : "0f ", best & 0xFF,
+                       (unsigned long long)bv);
+            }
+        }
+    }
     printf("ms %llu idle %llu%%\n", (unsigned long long)g_d.ms,
            (unsigned long long)(g_d.ms ? idle * 100 / ((uint64_t)g_d.ms * g_d.cycles) : 0));
     static struct dos16_screen s;

@@ -200,7 +200,10 @@ static inline uint8_t *mem(struct cpu16 *c, int s, uint32_t off, unsigned size, 
         }
     }
     if (!p) p = mem_slow(c, s, d, off, size, write);
-    if (write && c->jit_lines && !c->fault) jit_store(c, p, size);
+    // AN INSTRUCTION THAT FAULTED CHANGES NOTHING: one whose fetch or operand already failed runs
+    // on through its decoding on scratch bytes, so its stores go to the scratch buffer too.
+    if (write && __builtin_expect(c->fault != 0, 0)) return g_dummy;
+    if (write && c->jit_lines) jit_store(c, p, size);
     return p;
 }
 
@@ -287,7 +290,7 @@ static uint8_t rd8(struct cpu16 *c, int s, uint32_t off) {
     uint8_t *p = mem(c, s, off, 1, 0);
     if (__builtin_expect(c->mmio_len != 0, 0)) {
         int64_t at = mmio_at(c, p);
-        if (at >= 0) return c->mmio_rd(c, (uint32_t)at);
+        if (at >= 0) { cpu16_x87_park(c); return c->mmio_rd(c, (uint32_t)at); }
     }
     return *p;
 }
@@ -307,7 +310,7 @@ static void wr8(struct cpu16 *c, int s, uint32_t off, uint8_t v) {
     uint8_t *p = mem(c, s, off, 1, 1);
     if (__builtin_expect(c->mmio_len != 0, 0)) {
         int64_t at = mmio_at(c, p);
-        if (at >= 0) { c->mmio_wr(c, (uint32_t)at, v); return; }
+        if (at >= 0) { cpu16_x87_park(c); c->mmio_wr(c, (uint32_t)at, v); return; }
     }
     *p = v;
 }
@@ -825,6 +828,7 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
         c->sreg[S_CS] = sel;
         c->ip = off;
         set_cs32(c, 0);
+        cpu16_x87_park(c);
         int n = c->thunk ? c->thunk(c, sel, (uint16_t)off) : -1;
         if (n < 0) {
             cpu16_set_fault(c, FAULT_API, "an imported function failed");
@@ -917,6 +921,7 @@ static void interrupt_real(struct cpu16 *c, uint8_t n) {
 
 static void interrupt(struct cpu16 *c, uint8_t n) {
     if (c->real) { interrupt_real(c, n); return; }
+    cpu16_x87_park(c);
     if (!c->intr || c->intr(c, n) < 0) {
         char why[48];
         // AH names the function for the DOS and BIOS services, so a
@@ -1449,12 +1454,14 @@ static void step(struct cpu16 *c) {
         int w = osz(&in, op & 1), out = (op & 0x02) != 0;
         uint32_t v = out ? reg_get(c, R_AX, w) : 0;
         if (!c->io) { cpu16_set_fault(c, FAULT_HLT, "port I/O"); return; }
+        cpu16_x87_park(c);
         if (c->fault || c->io(c, port, wbits(w) / 8, out, &v) < 0) return;
         if (!out) reg_set(c, R_AX, w, v);
         return;
     }
     case 0x6C: case 0x6D: case 0x6E: case 0x6F:          // ins, outs: a VGA palette or register run
         if (!c->io) { cpu16_set_fault(c, FAULT_HLT, "string port I/O"); return; }
+        cpu16_x87_park(c);
         string_op(c, &in, op);
         return;
     case 0x70: case 0x71: case 0x72: case 0x73: case 0x74: case 0x75: case 0x76: case 0x77:
@@ -1585,6 +1592,7 @@ static void step(struct cpu16 *c) {
             ip_add(c, 1);
             uint8_t n = fetch8(c);
             if (c->fault) return;
+            cpu16_x87_park(c);
             if (!c->bop || c->bop(c, n) < 0) {
                 char why[48];
                 snprintf(why, sizeof why, "host call %02Xh failed", n);
@@ -1755,12 +1763,28 @@ int cpu16_step(struct cpu16 *c) {
     if (tf && !c->trap_skip && c->real && !c->fault && !c->exited) interrupt_real(c, 1);
     c->trap_skip = 0;
     c->steps++;
+    cpu16_x87_park(c);
     return c->fault ? -1 : 0;
 }
 
 void cpu16_jit_step(struct cpu16 *c) { step(c); }
 
+// A tick for each period crossed from `before` to `now`.
+static void ticks(struct cpu16 *c, uint64_t before, uint64_t now) {
+    if (!c->tick || before / CPU16_TICK_STEPS == now / CPU16_TICK_STEPS) return;
+    cpu16_x87_park(c);
+    for (uint64_t k = before / CPU16_TICK_STEPS; k < now / CPU16_TICK_STEPS; k++) c->tick(c);
+}
+
+static int run(struct cpu16 *c, uint64_t max_steps);
+
 int cpu16_run(struct cpu16 *c, uint64_t max_steps) {
+    int r = run(c, max_steps);
+    cpu16_x87_park(c);
+    return r;
+}
+
+static int run(struct cpu16 *c, uint64_t max_steps) {
     uint64_t until = max_steps ? c->steps + max_steps : 0;
     unsigned depth = c->depth;
     c->jit_probe = 1;                    // a callback's first instruction may start a block
@@ -1778,8 +1802,7 @@ int cpu16_run(struct cpu16 *c, uint64_t max_steps) {
             if (c->jit && !c->real) {
                 uint64_t before = c->steps;
                 if (jit16_run(c, until)) {
-                    for (uint64_t k = before / CPU16_TICK_STEPS; c->tick && k < c->steps / CPU16_TICK_STEPS; k++)
-                        c->tick(c);                // a called-out REP can cross several periods
+                    ticks(c, before, c->steps);   // a called-out REP can cross several periods
                     continue;
                 }
             }
@@ -1796,7 +1819,7 @@ int cpu16_run(struct cpu16 *c, uint64_t max_steps) {
         c->trap_skip = 0;
         if (c->jit_resume) { c->jit_resume = 0; c->jit_probe = 1; }
         uint64_t now = ++c->steps;                     // a tick each period crossed, a long REP several
-        for (uint64_t k = before / CPU16_TICK_STEPS; c->tick && k < now / CPU16_TICK_STEPS; k++) c->tick(c);
+        ticks(c, before, now);
     }
     return c->fault ? -1 : 0;
 }

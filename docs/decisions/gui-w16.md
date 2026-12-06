@@ -338,10 +338,15 @@ real FPU run them. DOSBox's x86 build runs each guest FPU instruction on
 the host's x87 (its `FPU_X86` core); its portable core uses `double`.
 QEMU and Bochs carry a softfloat floatx80.
 
-**w16 copies DOSBox's x86 shape.** The program's state is an FNSAVE
-image; each instruction is FRSTOR, the one instruction from a stub
-(`ESC [rax]` on a host buffer for a memory operand), FNSAVE
-(`cpu16_x87.c`). SaunaOS and its development host are both x86-64, so the
+**w16 copies DOSBox's x86 shape.** The program's state lives on the
+host's FPU while the CPU runs, and each instruction runs there as
+itself: the interpreter's from a stub (`ESC [rax]` on a host buffer for
+a memory operand), translated code's inline on the program's memory.
+The state is FNSAVEd into an image only when C reads it or the CPU calls
+host code, and FRSTORed at the next x87 instruction (`cpu16_x87.c`;
+until 2026-12-06 every instruction was FRSTOR, the instruction, FNSAVE,
+two thirds of Quake's time -- `docs/design/w16-jit-design.md`, "The x87
+in translated code"). SaunaOS and its development host are both x86-64, so the
 host's x87 is always there, and being a real one is the whole point: the
 results are a 387's to the last bit, which `cpu16_hostcheck.py` holds to
 the CPU it runs on. A softfloat is thousands of lines whose FPTAN, FYL2X
@@ -353,14 +358,16 @@ traps at the NEXT waiting instruction, and FNSAVE does not wait, so the
 instruction runs with the program's real masks and the hardware itself
 gives every unmasked response a 387 gave (no result for a zero divide, a
 biased one for an overflow into a register). A state with an unmasked
-flag set is never loaded before a waiting instruction (that does trap,
-measured): cpu16 raises INT 75h first -- IRQ 13, where a PC's
+flag set never meets a waiting instruction on the host (that does trap,
+measured): cpu16 raises INT 75h first, and translated code tests ES and
+leaves its block before one -- IRQ 13, where a PC's
 coprocessor reported -- and w16's INT 75h is 3.11's WIN87EM, far-calling
 the handler the C runtime gave `_fpMath` with AL saying which exception,
 then running the instruction again.
 
-**The cost** is an FRSTOR/FNSAVE pair around every FPU instruction, and
-that w16's x87 is only as good as the host's: under QEMU's TCG it has no stack fault
+**The cost** is an FNSAVE/FRSTOR pair at every call from the CPU into
+host code while the FPU is in use -- the host's own long double code
+runs on the same x87 -- and that w16's x87 is only as good as the host's: under QEMU's TCG it has no stack fault
 (`docs/guides/testing.md`, "What the emulator does and does not model").
 
 ## A Win16 program's memory is one linear arena, and a 32-bit selector reaches only it

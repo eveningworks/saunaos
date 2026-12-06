@@ -35,8 +35,9 @@ struct jblock {
 };
 
 // A translated block's call into the interpreter for one instruction it lacks (at c->ip, flags
-// written back): 0 to run on at `next`, 1 to leave (c->ip is right), 2 for a fault (leave, the
-// instruction not counted). `op` (0F xx at 256 + xx) is counted.
+// written back): 0 to run on at `next`, 1 to leave (c->ip is right), 2 for a fault, or an x87
+// instruction with an exception pending (leave, the instruction not counted). `op` (0F xx at
+// 256 + xx) is counted.
 uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op);
 
 // The translator: decodes guest code at `host` (`avail` bytes are readable) for CPU `c`, whose

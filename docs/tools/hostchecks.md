@@ -1081,7 +1081,8 @@ the rest in the sweep. Each stays a standalone script with its own
   reading port 60h and chained down to the BIOS's (two grey Downs typed,
   two keys buffered), and the raw switches
   (`run --trace` logs every DOS, BIOS and DPMI call; `--cycles`,
-  `--no-jit` and `--jit-stats` as w16's). The machine a program's settings
+  `--no-jit` as w16's; `--jit-stats` adds the instructions most often
+  called out and the ones blocks most often end before). The machine a program's settings
   make (stage 5; `run --card NAME`, `--mem MB`, `--no-ems`, `--last` for the
   last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card
   (BLASTER, the DSP's version, OPL2 against OPL3 by the status bits, the
@@ -1150,7 +1151,9 @@ the rest in the sweep. Each stays a standalone script with its own
   arena that ends where they do; an in-arena segment with the code in
   the data's reach, so a store may rewrite the running block). A case
   the interpreter faults on must fault the same at the same instruction,
-  with the same registers at the fault and the same memory. The fuzz
+  with the same registers at the fault and the same memory -- and the
+  same x87 image, pointers included; the sequences mix in ESC
+  instructions and FWAIT on a random FPU state. The fuzz
   runs again translated, each segment ending at a PROT_NONE page (ASan
   cannot see into generated code). `32 jit` first runs a translated
   loop polling a byte only the tick sets, which must end, then a

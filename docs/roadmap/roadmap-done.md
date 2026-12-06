@@ -861,6 +861,7 @@ them by title.
 - [x] DOS has no drive C: of its own: a DOS C: setting with stage 5's panel, and DOSBox's MOUNT at the prompt
 - [x] DOS VESA: VBE 2.0's SVGA modes to 1280x1024 in up to 32 bits, the bank and the linear frame buffer (DPMI 0800h), the protected-mode interface, the window at the mode's own size
 - [x] The JIT for 16-bit protected-mode code: Tyrian lags and its music crackles on the ASUS
+- [x] Quake keeps real time on the ASUS but draws about 6 pictures a second (17.6 MIPS, a third of its instructions interpreted)
 
 
 ## Hardware

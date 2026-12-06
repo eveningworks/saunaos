@@ -109,9 +109,10 @@ emitting). What it became, where the plan below left room:
   translator lacks is run by the interpreter from inside the block, and
   the block goes on unless that loaded a segment register, dropped
   translated code or faulted -- QEMU's helper call, with the interpreter
-  as the helper. Transfers of control, far calls, interrupts and the x87
-  still end a block (they can run the program again, and a nested run
-  could flush the arena under the waiting block).
+  as the helper. Transfers of control, far calls and interrupts still
+  end a block (they can run the program again, and a nested run could
+  flush the arena under the waiting block); the x87 is called out or
+  translated since 2026-12-06 ("The x87 in translated code").
 - Self-modifying code by 64-byte LINES rather than whole pages: a page
   holds code and the data next to it; a page whose blocks keep being
   dropped is left to the interpreter (DOSBox's answer).
@@ -232,7 +233,55 @@ the DOS design's later stage).
   interpreter keeps Borland's far calls and returns and the interrupts
   (58 million of them in 16 emulated seconds on the dev host): they end
   a block, as the plan's call-out rule says.
-- The x87 (Lighthouse's SCI uses little) stays the interpreter's.
+- The x87 stayed the interpreter's until "The x87 in translated code".
+
+### The x87 in translated code -- BUILT 2026-12-06
+
+Quake (DJGPP, 32-bit) kept real time on the ASUS but drew about 6
+pictures a second. Profiled on the dev host (`dos16_check run QUAKE.EXE
+--cycles max --jit-stats "+timedemo demo1"`, gprof): two thirds of the
+time was `cpu16_x87_op()`, nearly all of it the FRSTOR and FNSAVE around
+every x87 instruction (~72 ns each), and only 55% of instructions ran
+translated -- an x87 instruction was neither translated nor called out,
+so a block starting with one was refused and the interpreter ran on to
+the next branch.
+
+- **The program's x87 state LIVES ON THE HOST'S FPU while the CPU runs**
+  (`cpu16_x87.c`): FRSTORed at the first x87 instruction after a park,
+  FNSAVEd into the image only when C reads or writes it or the CPU calls
+  host code -- an INT, port I/O, a BOP, a thunk, the tick, a device
+  window -- and when `cpu16_run()` or `cpu16_step()` returns. libc's long
+  double functions run on the x87, so the boundary is every call out of
+  the CPU, not a list of host code that happens to use it. One CPU's
+  state at a time (a second one entering parks the first).
+- **Called out**: an x87 instruction the translator does not run itself
+  (FLDENV, FNSTENV, FRSTOR, FNSAVE, FNINIT and the other control register
+  forms) is the interpreter's from inside the block; `jit16_callout()`
+  leaves the block BEFORE one while an exception is pending, so INT 75h
+  is raised from outside it.
+- **Translated as itself**: every other form a 387 has, register and
+  memory, re-emitted on the live state (`jit16_x86.c`'s `x87()`) -- a
+  memory operand through the same checks as any access, `[base+rax]`;
+  FNSTSW AX into AX's slot; FWAIT as a pending check alone. A waiting
+  instruction is preceded by FNSTSW and a test of ES that leaves the
+  block, so the host never traps. FIP, FCS, FOP, FDP and FDS are stored
+  after the checks, so an instruction left to the interpreter does not
+  move them. `cpu16_x87_enter()` is called before the first x87
+  instruction of a block and after every call-out.
+- DOSBox's dynamic core also runs the x87 as host instructions; QEMU and
+  Bochs use softfloat. FEX and Box64 translate it inside the JIT but
+  onto other hardware; this host is an x86, so the results stay a real
+  x87's to the bit, held to the interpreter by `cpu16_hostcheck.py`'s
+  JIT modes, which now compare the whole x87 image (pointers included)
+  and mix x87 instructions into the sequences.
+- **Measured**: the same 6.0 billion instructions of Quake's timedemo on
+  the dev host took 78.8 s before, 14.2 s after; 73% now run translated.
+  On the ASUS `timedemo demo1` gives 36.3 frames a second at 125 MIPS,
+  the emulated clock at real time.
+- **What is left for Quake**: the dispatcher's block lookup (`tab_find`,
+  over a third of the dev host's samples -- stage 2's chaining), and the
+  PIT reads (IN/OUT end a block and park the x87 state; ~14 million a
+  minute).
 
 ## The oracle
 

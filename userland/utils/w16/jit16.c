@@ -317,6 +317,10 @@ uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op) {
     uint32_t gen = c->desc_gen;
     int b16 = !c->cs32;
     uint64_t dropped = j->st.invalidated + j->st.flushes;
+    if (((op >= 0xD8 && op <= 0xDF) || op == 0x9B) && cpu16_x87_pending(c)) {
+        j->st.callout_exit++;             // INT 75h, maybe: the interpreter's, from outside the block
+        return 2;
+    }
     j->st.callout[op & 511]++;
     cpu16_jit_step(c);
     if (c->fault || c->exited) { j->st.callout_exit++; return 2; }

@@ -38,9 +38,12 @@
 #define OFF_STEPS ((int)offsetof(struct cpu16, steps))
 #define OFF_JIT_STOP ((int)offsetof(struct cpu16, jit_stop))
 #define OFF_JIT_EARLY ((int)offsetof(struct cpu16, jit_early))
+#define OFF_X87(f) ((int)offsetof(struct cpu16, x87) + (int)offsetof(struct cpu16_x87, f))
 _Static_assert(offsetof(struct cpu16, r) + 32 <= 127 && offsetof(struct cpu16, flags) <= 127 &&
                offsetof(struct cpu16, ip) <= 127 && offsetof(struct cpu16, sreg) + 12 <= 127,
                "the guest state is reached with 8-bit displacements");
+_Static_assert(offsetof(struct cpu16_x87, fop) == offsetof(struct cpu16_x87, fcs) + 2,
+               "x87(): FCS and FOP are one dword store");
 
 #define ALL6 (F_CF | F_PF | F_AF | F_ZF | F_SF | F_OF)
 
@@ -284,6 +287,10 @@ static int decode(const uint8_t *p, uint32_t n, struct jop *o, int b16) {
             o->imm = o->o16 ? rd16(&r) : rd32(&r);
             break;
         case 0xC2: o->imm = rd16(&r); o->imm2 = 1; break;
+        case 0xD8: case 0xD9: case 0xDA: case 0xDB: case 0xDC: case 0xDD: case 0xDE: case 0xDF:
+            modrm_any(&r, o, seg);
+            break;
+        case 0x9B: break;                                   // FWAIT
         case 0xE8: case 0xE9: o->imm = o->o16 ? (uint32_t)(int32_t)(int16_t)rd16(&r) : rd32(&r); break;
         default: return 0;
         }
@@ -374,16 +381,16 @@ static uint32_t insn_len(const uint8_t *p, uint32_t n, int *op, int *reg, int b1
 
 // May the interpreter do it from inside a block? Not a transfer of control (the block's end), and
 // nothing that can run the program's code again before it returns -- a far call into Windows, an
-// interrupt, the x87's error interrupt -- since that nested run may translate, and flush the arena
-// under the block that called out. Nor port I/O.
+// interrupt -- since that nested run may translate, and flush the arena under the block that
+// called out. Nor port I/O. The x87 may: jit16_callout() leaves the block BEFORE an x87
+// instruction while an exception is pending, so the interpreter, not the call-out, raises INT 75h.
 static int callable(int op, int reg) {
     if (op >= 0x70 && op <= 0x7F) return 0;
     if (op >= 0x180 && op <= 0x18F) return 0;
-    if (op >= 0xD8 && op <= 0xDF) return 0;                 // x87: an unmasked error raises INT 75h
     if (op >= 0xE0 && op <= 0xEF) return 0;                 // LOOP, JCXZ, IN/OUT, CALL, JMP
     if (op >= 0x6C && op <= 0x6F) return 0;                 // string I/O
     switch (op) {
-    case 0x62: case 0x9A: case 0x9B: case 0xC2: case 0xC3: case 0xCA: case 0xCB: case 0xCC: case 0xCD:
+    case 0x62: case 0x9A: case 0xC2: case 0xC3: case 0xCA: case 0xCB: case 0xCC: case 0xCD:
     case 0xCE: case 0xCF: case 0xF4: case 0x100: case 0x101:
         return 0;
     case 0xFF: return reg != 2 && reg != 3 && reg != 4 && reg != 5;
@@ -414,6 +421,7 @@ struct jx {
     int nfix;
     struct fix out[JIT_MAX_INSNS];   // call-outs whose status says leave
     int nout;
+    int fpu_live;                    // the x87's state is on the host's FPU here: entered, no call-out since
     uint32_t ips[JIT_MAX_INSNS];     // each instruction's EIP, for its exit
 };
 
@@ -638,9 +646,22 @@ static int supported16(const struct jop *o) {
     return 1;
 }
 
+// An ESC instruction translated code runs as itself (x87()): FNSTSW AX and FWAIT besides the
+// forms cpu16_x87_native() allows.
+static int x87_ok(const struct jop *o) {
+    if (o->op == 0x9B) return 1;
+    uint8_t m = (uint8_t)(o->mod << 6 | o->reg << 3 | o->rm);
+    int write, control;
+    return (o->op == 0xDF && m == 0xE0) || cpu16_x87_native((uint8_t)o->op, m, &write, &control) >= 0;
+}
+
 // What can be decided before emitting anything: 0 means the block ends before this instruction.
 static int supported(struct jx *x, const struct jop *o) {
     int op = o->op;
+    if ((op >= 0xD8 && op <= 0xDF) || op == 0x9B) {
+        if (!x87_ok(o)) return 0;                    // the interpreter's, called out
+        if (x->b16 || !o->has_modrm || o->mod == 3) return 1;
+    }
     if (x->b16) return supported16(o);
     if (o->has_modrm && o->mod != 3 && o->op != 0x8D &&
         ((o->seg != S_DS && o->seg != S_SS) || !(o->seg == S_SS ? &x->ss : &x->ds)->ok))
@@ -766,10 +787,11 @@ static void check_target(struct jx *x) {
 }
 
 // One instruction the translator lacks, done by the interpreter from here (jit16_callout()). A
-// status other than 0 leaves: 1 with this instruction done, 2 without (a fault).
+// status other than 0 leaves: 1 with this instruction done, 2 without (a fault, or INT 75h to raise).
 static void callout(struct jx *x, uint32_t next, int op) {
     struct em *e = &x->e;
     spill(x);
+    x->fpu_live = 0;                                          // the interpreter may have parked it
     struct loc l = { 0, OFF_IP, 0 };
     op1(e, 2, 0xC7, 0, &l); b4(e, x->ip);                     // mov dword [ip], this instruction
     b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);                    // mov rdi, rbx
@@ -795,11 +817,70 @@ static void exit_r9(struct jx *x, uint32_t n) {
     b1(&x->e, 0xE9); b4(&x->e, x->epi - (pos(&x->e) + 4));
 }
 
+// THE x87 AS ITSELF on the host's FPU, which holds the program's state from the first one on
+// (cpu16_x87_enter(), called when a call-out or the dispatcher may have parked it). A waiting
+// instruction leaves the block first while an exception is pending -- the interpreter raises
+// INT 75h, and the host never traps (cpu16_x87.c). The instruction and operand pointers a 387
+// keeps are stored after the checks, so an instruction left to the interpreter leaves them alone.
+static int x87(struct jx *x, const struct jop *o) {
+    struct em *e = &x->e;
+    uint8_t m = (uint8_t)(o->mod << 6 | o->reg << 3 | o->rm);
+    int fnstsw_ax = o->op == 0xDF && m == 0xE0, write = 0, control = 1, len = 0;
+    if (o->op != 0x9B && !fnstsw_ax) len = cpu16_x87_native((uint8_t)o->op, m, &write, &control);
+    if (len < 0) return 0;
+    spill(x);
+    if (!x->fpu_live) {
+        struct loc live = { 0, OFF_X87(live), 0 };
+        op1(e, 0, 0x80, 7, &live); b1(e, 0);                 // cmp byte [x87.live], 0
+        b1(e, 0x75); b1(e, 15);                              // jne: on the host's FPU already
+        b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);               // mov rdi, rbx
+        b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)cpu16_x87_enter);   // mov rax, cpu16_x87_enter
+        b1(e, 0xFF); b1(e, 0xD0);                            // call rax
+        x->fpu_live = 1;
+    }
+    if (o->op == 0x9B || (!fnstsw_ax && cpu16_x87_waits((uint8_t)o->op, m))) {
+        b1(e, 0xDF); b1(e, 0xE0);                            // fnstsw ax
+        b1(e, 0xA8); b1(e, 0x80);                            // test al, ES
+        jcc32(x, 0x5);                                       // jnz: INT 75h is the interpreter's
+    }
+    if (o->op == 0x9B) return 1;
+    if (fnstsw_ax) {
+        struct loc ax = greg(R_AX);
+        b1(e, 0xDF); b1(e, 0xE0);                            // fnstsw ax
+        op1(e, 1, 0x89, RAX, &ax);                           // mov [AX], ax
+        return 1;
+    }
+    if (o->mod != 3) {
+        ea(x, o);
+        b1(e, 0x41); b1(e, 0x89); b1(e, 0xC2);               // mov r10d, eax: the offset, for FDP
+        if (!check_at(x, o->seg, (unsigned)len, write)) return 0;
+        struct loc l = at_rax(x, o->seg);
+        op1(e, 2, (uint8_t)o->op, o->reg, &l);               // ESC /reg [base + rax]
+        if (!control) {
+            struct loc dp = { 0, OFF_X87(fdp), 0 }, ds = { 0, OFF_X87(fds), 0 }, sr = { 0, OFF_SREG(o->seg), 0 };
+            op1(e, 2, 0x89, R10, &dp);                       // mov [x87.fdp], r10d
+            op2(e, 2, 0x0F, 0xB7, R11, &sr);                 // movzx r11d, word [sreg]
+            op1(e, 1, 0x89, R11, &ds);                       // mov [x87.fds], r11w
+        }
+    } else {
+        b1(e, (uint8_t)o->op); b1(e, m);                     // ESC st(i)
+    }
+    if (!control) {
+        struct loc ip = { 0, OFF_X87(fip), 0 }, csop = { 0, OFF_X87(fcs), 0 };
+        op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip);               // mov dword [x87.fip], EIP
+        op1(e, 2, 0xC7, 0, &csop);                           // mov dword [x87.fcs], CS | FOP << 16
+        b4(e, (uint32_t)x->c->sreg[S_CS] | (uint32_t)((o->op & 7) << 8 | m) << 16);
+    }
+    return 1;
+}
+
 // Translates one instruction. 1: done, go on; 2: done, and the block ended with it; 0: cannot.
 static int insn(struct jx *x, const struct jop *o) {
     struct em *e = &x->e;
     int op = o->op;
     struct loc l, rl;
+
+    if ((op >= 0xD8 && op <= 0xDF) || op == 0x9B) return x87(x, o);
 
     if (op < 0x40 && (op & 7) < 6) {                        // ADD OR ADC SBB AND SUB XOR CMP
         int alu = op >> 3, w = size_of(o, op & 1), wr = alu != 7;
@@ -1297,6 +1378,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     b1(e, 0x49); b1(e, 0xBD); b8(e, (uint64_t)(uintptr_t)c->jit_lines);   // mov r13, the lines
     b1(e, 0x49); b1(e, 0xBE); b8(e, x->ss.base);             // mov r14, SS's base
     x->body = pos(e);
+    x->fpu_live = 0;
     x->start_ip = c->ip;
 
     uint32_t at = 0, ip = c->ip;

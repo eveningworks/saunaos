@@ -1,25 +1,31 @@
-// cpu16_x87.c -- w16's x87 (cpu16.h): the program's FPU state is an
-// FNSAVE image, and each ESC instruction runs ON THE HOST'S OWN FPU --
-// FRSTOR the image, run that one instruction from a stub, FNSAVE it back
-// (DOSBox's x86 FPU core does the same). The results are a real x87's to
-// the last bit, transcendentals and unmasked-exception responses included;
-// tools/hostchecks/cpu16_hostcheck.py holds it to the host running the same 16-bit
+// cpu16_x87.c -- w16's x87 (cpu16.h): each ESC instruction runs ON THE
+// HOST'S OWN FPU, from a stub `ESC modrm; ret` -- or, in translated code,
+// as itself (jit16_x86.c). The results are a real x87's to the last bit,
+// transcendentals and unmasked-exception responses included;
+// tools/hostchecks/cpu16_hostcheck.py holds it to the host running the same
 // code natively.
+//
+// THE PROGRAM'S STATE LIVES ON THE HOST'S FPU while the CPU runs
+// (cpu16.h's `live`): FRSTORed at the first x87 instruction after a park,
+// FNSAVEd into the image only when C reads or writes it or the CPU calls
+// out to host code. One CPU's at a time: whatever loads the host's FPU
+// parks the CPU live there first (claim()).
 //
 // THE HOST NEVER TRAPS, and that rests on two facts. An x87 exception
 // traps at the NEXT waiting instruction, never the one that raised it, and
-// FNSAVE does not wait -- so the instruction runs with the program's real
-// masks and FNSAVE takes the state, ES and all, before anything traps. And
-// a waiting instruction never reaches the host while one is pending:
-// cpu16.c raises INT 75h first (FRSTORing a state with an unmasked flag
-// set and then running a waiting instruction DOES trap).
+// FNSAVE and FNSTSW do not wait -- so the instruction runs with the
+// program's real masks and its exception stays pending, ES set, on the
+// host. And a waiting instruction never reaches the host while one is
+// pending: cpu16.c raises INT 75h first, and translated code leaves its
+// block before it (pending() reads the live status word).
 //
-// Memory operands are copied through a host buffer, so what the host runs
-// is always `ESC [rax]`; cpu16.c and cpu16_ptr() decoded and limit-checked
-// the program's own addressing. The environment and FNSAVE formats differ
+// The interpreter copies a memory operand through a host buffer, so what
+// its stub runs is always `ESC [rax]`; cpu16.c and cpu16_ptr() decoded and
+// limit-checked the program's own addressing. Translated code runs
+// `ESC [base+rax]` on the program's memory after its own checks. The environment and FNSAVE formats differ
 // (16-bit in the program, 32-bit on the host), so FLDENV, FNSTENV, FRSTOR
-// and FNSAVE are done here in C, and the instruction and operand pointers
-// a 387 keeps are kept beside the image.
+// and FNSAVE are done here in C on the parked image, and the instruction
+// and operand pointers a 387 keeps are kept beside it.
 #include "cpu16.h"
 
 #include <string.h>
@@ -69,19 +75,62 @@ extern const uint8_t cpu16_x87_stubs[] __attribute__((visibility("hidden")));
 static uint16_t rd16(const uint8_t *p, unsigned at) { return (uint16_t)(p[at] | p[at + 1] << 8); }
 static void wr16(uint8_t *p, unsigned at, uint16_t v) { p[at] = (uint8_t)v; p[at + 1] = (uint8_t)(v >> 8); }
 
-static void host_run(uint8_t *img, const uint8_t *stub, uint8_t *buf) {
-    __asm__ volatile("frstor %0\n\t"
-                     "call *%1\n\t"
-                     "fnsave %0"
-                     : "+m"(*(uint8_t(*)[108])img)
+static void ready(struct cpu16_x87 *x);
+
+// Whose state the host's FPU holds, when anybody's: the CPU last entered and not parked since. Only
+// ever read while that CPU is live (park clears it), so a CPU discarded parked leaves nothing behind.
+static struct cpu16 *g_owner;
+
+void cpu16_x87_park_live(struct cpu16 *c) {
+    struct cpu16_x87 *x = &c->x87;
+    if (!x->live) return;
+    __asm__ volatile("fnsave %0" : "=m"(*(uint8_t(*)[108])x->img) : : "memory",
+                     "st", "st(1)", "st(2)", "st(3)", "st(4)", "st(5)", "st(6)", "st(7)");
+    x->live = 0;
+    if (g_owner == c) g_owner = 0;
+}
+
+// The host's FPU about to be loaded for `c`: another CPU's live state saved first.
+static void claim(struct cpu16 *c) {
+    if (g_owner && g_owner != c) cpu16_x87_park(g_owner);
+}
+
+void cpu16_x87_enter(struct cpu16 *c) {
+    struct cpu16_x87 *x = &c->x87;
+    if (x->live) return;
+    claim(c);
+    ready(x);
+    __asm__ volatile("frstor %0" : : "m"(*(const uint8_t(*)[108])x->img) : "memory",
+                     "st", "st(1)", "st(2)", "st(3)", "st(4)", "st(5)", "st(6)", "st(7)");
+    x->live = 1;
+    g_owner = c;
+}
+
+static void host_run(struct cpu16 *c, const uint8_t *stub, uint8_t *buf) {
+    cpu16_x87_enter(c);
+    __asm__ volatile("call *%0"
+                     :
                      : "r"(stub), "a"(buf)
                      : "memory", "cc", "st", "st(1)", "st(2)", "st(3)", "st(4)", "st(5)", "st(6)", "st(7)");
 }
 
-// The image through the host and back, after C wrote into it: the CPU's
-// own reading of it -- tags from the registers, ES from the flags.
-static void settle(uint8_t *img) {
-    __asm__ volatile("frstor %0\n\tfnsave %0" : "+m"(*(uint8_t(*)[108])img) : : "memory",
+// The live status and control words.
+static uint16_t live_sw(void) {
+    uint16_t sw;
+    __asm__ volatile("fnstsw %0" : "=m"(sw));
+    return sw;
+}
+static uint16_t live_cw(void) {
+    uint16_t cw;
+    __asm__ volatile("fnstcw %0" : "=m"(cw));
+    return cw;
+}
+
+// The parked image through the host and back, after C wrote into it: the
+// CPU's own reading of it -- tags from the registers, ES from the flags.
+static void settle(struct cpu16 *c) {
+    claim(c);
+    __asm__ volatile("frstor %0\n\tfnsave %0" : "+m"(*(uint8_t(*)[108])c->x87.img) : : "memory",
                      "st", "st(1)", "st(2)", "st(3)", "st(4)", "st(5)", "st(6)", "st(7)");
 }
 
@@ -144,6 +193,19 @@ static int is_control(uint8_t op, uint8_t modrm) {
     return (op == 0xD9 && ((modrm >> 3) & 7) >= 4) || (op == 0xDD && ((modrm >> 3) & 7) >= 4);
 }
 
+int cpu16_x87_native(uint8_t op, uint8_t modrm, int *write, int *control) {
+    if (op < 0xD8 || op > 0xDF) return -1;
+    unsigned reg = (modrm >> 3) & 7;
+    *control = is_control(op, modrm);
+    if (modrm >= 0xC0) {
+        *write = 0;
+        return reg_form_ok(op, modrm) && !*control ? 0 : -1;
+    }
+    if (MEM[op - 0xD8][reg].how != H) return -1;
+    *write = !reads_only(op, reg);
+    return MEM[op - 0xD8][reg].len;
+}
+
 int cpu16_x87_waits(uint8_t op, uint8_t modrm) {
     if (modrm >= 0xC0) return !(op == 0xDB && modrm >= 0xE0) && !(op == 0xDF && modrm == 0xE0);
     unsigned reg = (modrm >> 3) & 7;
@@ -152,23 +214,27 @@ int cpu16_x87_waits(uint8_t op, uint8_t modrm) {
 
 unsigned cpu16_x87_pending(struct cpu16 *c) {
     struct cpu16_x87 *x = &c->x87;
+    if (x->live) return live_sw() & ~live_cw() & 0x3F;
     if (!x->ready) return 0;
     return rd16(x->img, IMG_SW) & ~rd16(x->img, IMG_CW) & 0x3F;
 }
 
 uint16_t cpu16_x87_status(struct cpu16 *c) {
+    if (c->x87.live) return live_sw();
     ready(&c->x87);
     return rd16(c->x87.img, IMG_SW);
 }
 
 void cpu16_x87_set_cw(struct cpu16 *c, uint16_t cw) {
+    cpu16_x87_park(c);
     ready(&c->x87);
     wr16(c->x87.img, IMG_CW, cw);
-    settle(c->x87.img);
+    settle(c);
 }
 
 void cpu16_x87_clear(struct cpu16 *c) {
     struct cpu16_x87 *x = &c->x87;
+    cpu16_x87_park(c);
     ready(x);
     wr16(x->img, IMG_SW, rd16(x->img, IMG_SW) & (uint16_t)~(SW_FLAGS | SW_ES | SW_B));
 }
@@ -177,8 +243,7 @@ void cpu16_x87_clear(struct cpu16 *c) {
 // the host's FNINIT does exactly that.
 void cpu16_x87_init(struct cpu16 *c) {
     struct cpu16_x87 *x = &c->x87;
-    ready(x);
-    host_run(x->img, stub_of(0xDB, 0xE3), 0);
+    host_run(c, stub_of(0xDB, 0xE3), 0);
     x->fip = x->fdp = 0;
     x->fcs = x->fop = x->fds = 0;
 }
@@ -194,15 +259,18 @@ int cpu16_x87_exec(struct cpu16 *c, uint8_t op, uint8_t modrm, uint8_t *mem) {
     uint8_t buf[16] = { 0 };
     unsigned len = modrm >= 0xC0 ? 0 : MEM[op - 0xD8][reg].len;
     if (len) memcpy(buf, mem, len);
-    host_run(x->img, stub_of(op, modrm), buf);
+    host_run(c, stub_of(op, modrm), buf);
     if (len) memcpy(mem, buf, len);
-    return (int)cpu16_x87_pending(c);
+    int r = (int)cpu16_x87_pending(c);
+    cpu16_x87_park(c);                                    // an API's: host code runs next
+    return r;
 }
 
 // --- the program's view ----------------------------------------------------
 
 void cpu16_x87_save(struct cpu16 *c, uint8_t out[108]) {
     struct cpu16_x87 *x = &c->x87;
+    cpu16_x87_park(c);
     ready(x);
     memcpy(out, x->img, 108);
     memset(out + 12, 0, IMG_REGS - 12);
@@ -215,6 +283,7 @@ void cpu16_x87_save(struct cpu16 *c, uint8_t out[108]) {
 
 void cpu16_x87_load(struct cpu16 *c, const uint8_t in[108]) {
     struct cpu16_x87 *x = &c->x87;
+    cpu16_x87_park(c);
     ready(x);
     memcpy(x->img, in, 108);
     x->fip = rd16(in, 12);
@@ -222,7 +291,7 @@ void cpu16_x87_load(struct cpu16 *c, const uint8_t in[108]) {
     x->fop = rd16(in, 18) & 0x7FF;
     x->fdp = rd16(in, 20);
     x->fds = rd16(in, 24);
-    settle(x->img);
+    settle(c);
 }
 
 static void wr32le(uint8_t *p, unsigned at, uint32_t v) { wr16(p, at, (uint16_t)v); wr16(p, at + 2, (uint16_t)(v >> 16)); }
@@ -306,7 +375,7 @@ void cpu16_x87_op(struct cpu16 *c, uint8_t op, uint8_t modrm, int seg, uint32_t 
         if (!p) return;
     }
     if (op == 0xDF && modrm == 0xE0) {                   // FNSTSW AX: the stub's AX is the buffer's
-        c->r[R_AX].w = rd16(x->img, IMG_SW);
+        c->r[R_AX].w = cpu16_x87_status(c);
         return;
     }
     if (op == 0xDB && modrm == 0xE3) {
@@ -315,6 +384,7 @@ void cpu16_x87_op(struct cpu16 *c, uint8_t op, uint8_t modrm, int seg, uint32_t 
     }
     if (p && MEM[op - 0xD8][reg].how == X) {
         unsigned regs = o32 ? 28 : 14;
+        cpu16_x87_park(c);
         if (op == 0xD9 && reg == 4) o32 ? env_in32(x, p) : env_in(x, p);      // FLDENV
         else if (op == 0xD9) {                           // FNSTENV, then every exception masked
             o32 ? env_out32(x, p) : env_out(x, p);
@@ -328,11 +398,11 @@ void cpu16_x87_op(struct cpu16 *c, uint8_t op, uint8_t modrm, int seg, uint32_t 
             cpu16_x87_init(c);
             return;
         }
-        settle(x->img);
+        settle(c);
         return;
     }
     if (len) memcpy(buf, p, len);
-    host_run(x->img, stub_of(op, modrm), buf);
+    host_run(c, stub_of(op, modrm), buf);
     if (len && !reads_only(op, reg)) memcpy(p, buf, len);
     if (is_control(op, modrm)) return;
     x->fip = ip;

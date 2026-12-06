@@ -621,11 +621,16 @@ static unsigned gen(uint8_t *b, uint16_t *undef, struct regs *in) {
 
 // One ESC instruction, sometimes behind a segment override, sometimes
 // followed by FNSTSW AX (which does not wait, so a pending exception is
-// read, not raised).
-static unsigned gen_x87(uint8_t *b) {
+// read, not raised). A 32-bit segment's are 16-bit addresses (67) or, in
+// half the cases, its own 32-bit ones, which translated 32-bit code takes;
+// the environment's layout is 32-bit either way. A sequence's (`seq`) are
+// FWAIT now and then, and never a lone FNSTSW AX.
+static unsigned gen_x87(uint8_t *b, struct regs *in) {
     unsigned n = 0;
-    g_a32 = 0;
-    if (g_use32) b[n++] = 0x67;                           // 16-bit addresses; the environment's layout is 32-bit
+    if (g_seq && rnd() % 16 == 0) { b[n++] = 0x9B; return n; }
+    g_a32 = g_use32 && (g_seq || rnd() & 1);
+    if (g_a32) in->rh[R_BX] = in->rh[R_SI] = in->rh[R_DI] = in->rh[R_BP] = 0;
+    else if (g_use32) b[n++] = 0x67;
     if (rnd() % 8 == 0) b[n++] = rnd() & 1 ? 0x26 : 0x36;
     b[n++] = (uint8_t)(0xD8 + rnd() % 8);
     if (rnd() & 1) b[n++] = (uint8_t)(0xC0 + rnd() % 64);
@@ -888,6 +893,22 @@ static void jit_case_setup(struct cpu16 *c, struct cpu16_desc *desc, int shape, 
     cpu16_x87_load(c, fin);
 }
 
+// The x87 after the interpreted and the translated run: the whole image, the instruction and
+// operand pointers included -- translated code keeps them itself. Saving parks both states.
+static int x87_jit_differs(struct cpu16 *ci, struct cpu16 *cj, uint8_t *fi, uint8_t *fj) {
+    cpu16_x87_save(ci, fi);
+    cpu16_x87_save(cj, fj);
+    return memcmp(fi, fj, 108) != 0;
+}
+
+static void x87_jit_print(const uint8_t *fi, const uint8_t *fj) {
+    if (!memcmp(fi, fj, 108)) return;
+    printf("  fpu w16  ");
+    x87_print(fi);
+    printf("  fpu jit  ");
+    x87_print(fj);
+}
+
 static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len, uint16_t undef,
                        const uint8_t *fin) {
     int shape = (int)(jrnd() % 3);
@@ -935,16 +956,17 @@ static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len,
     for (int s = 0; s < 64 && cj->ip < len && !cj->fault; s++) cpu16_step(cj);
 
     uint16_t fmask = (uint16_t)((F_CF | F_PF | F_AF | F_ZF | F_SF | F_DF | F_OF) & ~undef);
-    int diff;
+    uint8_t fi[108], fj[108];
+    int diff = x87_jit_differs(&ci, cj, fi, fj);
     if (ci.fault) {
         // The same fault at the same instruction, the registers as it found them, and memory as
         // it left it -- a block must not run on past it. Registers after a fault hold the
         // interpreter's scratch reads, which differ run to run.
-        diff = cj->fault != ci.fault || cj->fault_cs != ci.fault_cs || cj->fault_ip != ci.fault_ip ||
+        diff |= cj->fault != ci.fault || cj->fault_cs != ci.fault_cs || cj->fault_ip != ci.fault_ip ||
                memcmp(cj->fault_r, ci.fault_r, sizeof ci.fault_r) || memcmp(g_arena_j, g_arena_i, JARENA) ||
                memcmp(g_jdata, g_jidata, sizeof g_jdata) || memcmp(g_jstack, g_jistack, CMP_STACK);
     } else {
-        diff = cj->fault || cj->ip != ci.ip || ((cj->flags ^ ci.flags) & fmask) || cj->steps != ci.steps ||
+        diff |= cj->fault || cj->ip != ci.ip || ((cj->flags ^ ci.flags) & fmask) || cj->steps != ci.steps ||
                memcmp(g_arena_j, g_arena_i, JARENA) || memcmp(g_jdata, g_jidata, sizeof g_jdata) ||
                memcmp(g_jstack, g_jistack, CMP_STACK);
         for (int i = 0; i < 8; i++) diff |= cj->r[i].e != ci.r[i].e;
@@ -969,6 +991,7 @@ static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len,
     first_difference("arena", g_arena_i, g_arena_j, JARENA);
     first_difference("data", g_jidata, g_jdata, sizeof g_jdata);
     first_difference("stack", g_jistack, g_jstack, CMP_STACK);
+    x87_jit_print(fi, fj);
     return 1;
 }
 
@@ -1067,13 +1090,14 @@ static int jit16_differs(const struct regs *in0, const uint8_t *test, unsigned l
     for (int k = 0; k < 4096 && in_case(cj->ip, org, len) && !cj->fault; k++) cpu16_step(cj);
 
     uint16_t fmask = (uint16_t)((F_CF | F_PF | F_AF | F_ZF | F_SF | F_DF | F_OF) & ~undef);
-    int diff;
+    uint8_t fi[108], fj[108];
+    int diff = x87_jit_differs(&ci, cj, fi, fj);
     if (ci.fault) {
-        diff = cj->fault != ci.fault || cj->fault_cs != ci.fault_cs || cj->fault_ip != ci.fault_ip ||
+        diff |= cj->fault != ci.fault || cj->fault_cs != ci.fault_cs || cj->fault_ip != ci.fault_ip ||
                memcmp(cj->fault_r, ci.fault_r, sizeof ci.fault_r) || memcmp(g16_arena_j, g16_arena_i, J16_ARENA);
     } else {
         // ...and the same count of instructions, which a DOS program's clock is made of.
-        diff = cj->fault || cj->ip != ci.ip || ((cj->flags ^ ci.flags) & fmask) || cj->steps != ci.steps ||
+        diff |= cj->fault || cj->ip != ci.ip || ((cj->flags ^ ci.flags) & fmask) || cj->steps != ci.steps ||
                memcmp(g16_arena_j, g16_arena_i, J16_ARENA) || memcmp(cj->sreg, ci.sreg, sizeof ci.sreg);
         for (int i = 0; i < 8; i++) diff |= cj->r[i].e != ci.r[i].e;
     }
@@ -1091,6 +1115,7 @@ static int jit16_differs(const struct regs *in0, const uint8_t *test, unsigned l
     printf("  instructions: w16 %llu jit %llu\n", (unsigned long long)ci.steps, (unsigned long long)cj->steps);
     if (ci.fault) printf("  at the fault: w16 (%s) jit (%s)\n", ci.fault_why, cj->fault_why);
     first_difference("arena", g16_arena_i, g16_arena_j, J16_ARENA);
+    x87_jit_print(fi, fj);
     return 1;
 }
 
@@ -1291,13 +1316,17 @@ int main(int argc, char **argv) {
         in.flags = (uint16_t)((rnd() & (F_CF | F_PF | F_AF | F_ZF | F_SF | F_DF | F_OF)) | F_IF | 2);
         uint8_t test[24 * 6];
         uint16_t undef = 0;
-        int fp = !g_seq && rnd() % 4 == 0;
+        // x87 cases: one ESC instruction against the CPU, or a sequence mixing them with the rest
+        // (`seq`), whose state stays on the host's FPU from one to the next in translated code.
+        int fp = rnd() % 4 == 0;
         uint8_t fin[108], fout[108], fw16[108];
         unsigned len = 0;
         if (g_seq) {
             for (unsigned n = 2 + rnd() % 5, tries = 0; n && tries < 200; tries++) {
                 uint8_t one[24];
-                unsigned l = gen(one, &undef, &in);
+                unsigned l;
+                if (fp && rnd() & 1) { undef = 0; l = gen_x87(one, &in); }   // defines every flag it leaves
+                else l = gen(one, &undef, &in);
                 // A shift by CL's defined flags depend on CL when it RUNS, which an earlier
                 // instruction of the sequence may have changed: gen() judged them by CL now.
                 unsigned k = 0;
@@ -1311,7 +1340,7 @@ int main(int argc, char **argv) {
             }
             undef = 0;
         } else {
-            len = fp ? gen_x87(test) : gen(test, &undef, &in);
+            len = fp ? gen_x87(test, &in) : gen(test, &undef, &in);
         }
         if (fp) rand_x87(fin);
         else {

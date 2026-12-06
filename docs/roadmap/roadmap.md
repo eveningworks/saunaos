@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 221 | 339 |
+| [The GUI](#the-gui) | 221 | 340 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 58 | 108 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **650** | **1058** |
+| **Total** | **650** | **1059** |
 <!-- END at-a-glance -->
 
 
@@ -758,11 +758,11 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS's VESA 102h (planar 800x600) refuses 4F06h and 4F07h: no scrolling or page flipping there
 - [ ] DOS's EMS lacks LIM 4.0's 55h and 56h (alter the page map and jump or call)
 - [ ] DOS stage 6: the JIT for 16-bit real-mode code
-- [ ] Quake keeps real time on the ASUS but draws about 6 pictures a second (17.6 MIPS, a third of its instructions interpreted)
+- [ ] DOS port I/O ends a translated block and parks the x87 state: Quake's PIT reads, ~14 million a minute
 - [ ] The single-step trap is real mode's only (a DPMI client's TF gets no exception 1), and a traced REP traps once, not per repetition
 - [ ] DOS's selector 40h is unknown to DPMI's own calls (0006h, 000Bh) and to the DOS extension's pointers; only a segment register loads it
 
-*28 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*29 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

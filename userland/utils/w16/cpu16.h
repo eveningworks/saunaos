@@ -85,17 +85,24 @@ enum cpu16_fault {
 };
 
 // The x87 (cpu16_x87.c), a 387 as Windows 3.1 on a 386 had one. THE HOST'S
-// OWN FPU runs each instruction: the state is FNSAVE's 32-bit image,
-// FRSTORed, the one instruction run on a host buffer, FNSAVEd back -- so
-// the arithmetic, rounding, transcendentals and exception responses are a
-// real x87's.
+// OWN FPU runs each instruction -- interpreted on a host buffer, or as
+// itself in translated code -- so the arithmetic, rounding,
+// transcendentals and exception responses are a real x87's.
+//
+// THE STATE IS LIVE ON THE HOST'S FPU while the CPU runs (`live`): loaded
+// at the first x87 instruction, saved into `img` only when something else
+// needs the FPU or the image -- cpu16_x87_park(). The CPU parks it before
+// every call into host code (an INT, port I/O, a BOP, a thunk, the tick,
+// a device window) and when cpu16_run() or cpu16_step() returns: libc's
+// long double functions run on the x87 too.
 struct cpu16_x87 {
-    uint8_t img[108];        // the state; its pointer fields are the host's, unused
+    uint8_t img[108];        // FNSAVE's image while parked; its pointer fields are the host's, unused
     uint32_t fip;            // the last non-control instruction, as a 387 keeps it
     uint16_t fcs, fop;
     uint32_t fdp;            // ... and its memory operand
     uint16_t fds;
     uint8_t ready;           // 0: FNINIT's state, made on first use
+    uint8_t live;            // the state is on the host's FPU, `img` stale
 };
 
 struct cpu16;
@@ -349,5 +356,15 @@ uint16_t cpu16_x87_status(struct cpu16 *c);
 void cpu16_x87_set_cw(struct cpu16 *c, uint16_t cw);
 void cpu16_x87_clear(struct cpu16 *c);      // FNCLEX
 void cpu16_x87_init(struct cpu16 *c);       // FNINIT
+// The state from the host's FPU into `img` (FNSAVE, which leaves the host's FPU initialised), when
+// it is live; and onto it (FRSTOR), parking any other CPU's first -- translated code calls this.
+void cpu16_x87_park_live(struct cpu16 *c);
+void cpu16_x87_enter(struct cpu16 *c);
+static inline void cpu16_x87_park(struct cpu16 *c) { if (c->x87.live) cpu16_x87_park_live(c); }
+// May translated code run this ESC instruction AS ITSELF on the host's FPU (jit16_x86.c)? -1 when
+// not (the environment forms, FNINIT and the other control register forms, FNSTSW AX, what a 387
+// lacks); else its memory operand's bytes, 0 for a register form. *write: it stores to memory;
+// *control: it leaves the instruction and operand pointers alone.
+int cpu16_x87_native(uint8_t op, uint8_t modrm, int *write, int *control);
 
 #endif
