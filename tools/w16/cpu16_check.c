@@ -544,6 +544,27 @@ static unsigned gen_body(uint8_t *b, uint16_t *undef, struct regs *in, unsigned 
         }
         break;
     }
+    case 24: {                                            // DS and FLAGS loaded through the stack (any JIT mode)
+        unsigned r = rand_reg_not_sp(), at = 0x100 + rnd() % 0x1000;
+        switch (rnd() % 3) {
+        case 0:                                           // push ss; pop ds; mov r, [at]: a new DS's base
+            b[n++] = 0x16; b[n++] = 0x1F; b[n++] = 0x8B;
+            if (g_use32) { b[n++] = (uint8_t)(r << 3 | 5); for (int i = 0; i < 4; i++) b[n++] = (uint8_t)(at >> 8 * i); }
+            else { b[n++] = (uint8_t)(r << 3 | 6); b[n++] = (uint8_t)at; b[n++] = (uint8_t)(at >> 8); }
+            break;
+        case 1: {                                         // push IOPL 3 | flags; popf; pushf; pop r
+            uint32_t f = 0x3200 | (rnd() & 0x0CD5);
+            b[n++] = 0x68;
+            for (int i = 0; i < (g_use32 ? 4 : 2); i++) b[n++] = (uint8_t)(f >> 8 * i);
+            b[n++] = 0x9D; b[n++] = 0x9C; b[n++] = (uint8_t)(0x58 | r);
+            break;
+        }
+        default:                                          // cli; pushf; pop r; sti
+            b[n++] = 0xFA; b[n++] = 0x9C; b[n++] = (uint8_t)(0x58 | r); b[n++] = 0xFB;
+            break;
+        }
+        break;
+    }
     case 23: {                                            // a loop: mov cx, 1-20, then the loop
         static const uint8_t loops[][7] = {
             { 4, 0x01, 0xD8, 0xE2, 0xFC },                   // l: add ax, bx; loop l
@@ -596,12 +617,16 @@ static unsigned gen_body(uint8_t *b, uint16_t *undef, struct regs *in, unsigned 
 // One test instruction: its prefixes -- sometimes 66, 67 or a GS
 // override -- then the body.
 static int g_seq;                    // `32 jit seq`: Win386's shapes -- 32-bit addresses, no GS
+static int g_privileged;             // this case CLIs or POPFs IOPL: the interpreter is its oracle, not ring 3
 
 static unsigned gen(uint8_t *b, uint16_t *undef, struct regs *in) {
     // 16-bit code through the JIT adds what 16-bit programs are made of: near calls and returns,
     // segment loads, ES operands, loops back to their own start -- without prefixes, which would
     // make the call a 32-bit one.
-    unsigned kind = rnd() % (g_jit && !g_use32 ? 24 : 20), n = 0;
+    // ...and both sizes the loads of DS and FLAGS real mode translates itself (kind 24).
+    unsigned kind = rnd() % (g_jit && !g_use32 ? 25 : g_jit ? 21 : 20), n = 0;
+    if (g_jit && g_use32 && kind == 20) kind = 24;
+    g_privileged = kind == 24;
     *undef = 0;
     if (kind >= 20) {
         g_o32 = g_a32 = 0;
@@ -1029,6 +1054,49 @@ static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len,
 static uint8_t g16_arena_i[J16_ARENA], g16_arena_j[J16_ARENA];
 static struct cpu16 g_j16;           // the 16-bit cases' JIT: its code-line map over g16_arena_j
 static unsigned g_j16_shape[3], g_j16_long;
+#define JR_ARENA 0x110000u           // past 1 MiB + 64 KiB, so a block loads real-mode segments itself
+#define JR_SPAN 0x50000u             // ...of which a random case touches no more than this
+static uint8_t gr_arena_i[JR_ARENA], gr_arena_j[JR_ARENA];
+static struct cpu16 g_jr;            // real mode's JIT: its code-line map over gr_arena_j
+static int g_real;                   // `16 jit real`: the 16-bit cases run in real mode
+static struct cpu16_desc g_rdesc[CPU16_MAX_DESC];
+
+static int real_bop(struct cpu16 *c, uint8_t n) { c->r[R_DX].w = (uint16_t)(c->r[R_DX].w + n); return 0; }
+static void put16(uint8_t *p, uint32_t at, uint16_t v) { p[at] = (uint8_t)v; p[at + 1] = (uint8_t)(v >> 8); }
+
+// `c` emptied for a real-mode run over `arena`, its JIT (when it has one) and code-line maps kept.
+static void real_reset(struct cpu16 *c, uint8_t *arena, uint32_t span) {
+    struct jit16 *j = c->jit;
+    uint8_t *lines = c->jit_lines, *smc = c->jit_smc;
+    memset(c, 0, sizeof *c);
+    c->jit = j;
+    c->jit_lines = lines;
+    c->jit_smc = smc;
+    c->desc = g_rdesc;
+    c->lin = arena;
+    c->lin_size = JR_ARENA;
+    c->lin_origin = 0;
+    if (j) {
+        jit16_flush(c);
+        memset(c->jit_lines, 0, JR_ARENA >> CPU16_JIT_LINE);
+        memset(c->jit_smc, 0, JR_ARENA >> 3);
+    }
+    memset(arena, 0, span);
+    cpu16_set_real(c, 1);
+}
+
+// A random case's registers in real mode: CS `code`, DS ES FS GS the data's paragraph, SS 3000h.
+static void real_case(struct cpu16 *c, const struct regs *in, const uint8_t *fin, uint32_t at, uint32_t code,
+                      uint32_t org) {
+    for (int i = 0; i < 8; i++) c->r[i].e = (uint32_t)in->rh[i] << 16 | in->r[i];
+    c->flags = cpu16_real_flags(c, in->flags);
+    c->sreg[S_CS] = (uint16_t)code;
+    c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = (uint16_t)(at >> 4);
+    c->sreg[S_SS] = J16_STACK >> 4;
+    c->ip = org;
+    cpu16_x87_load(c, fin);
+}
+
 
 static void jit16_case_setup(struct cpu16 *c, struct cpu16_desc *desc, int shape, uint32_t dlim, uint32_t at,
                              uint32_t code_at, unsigned len, uint8_t *arena, uint8_t *code, const struct regs *in,
@@ -1070,38 +1138,56 @@ static int jit16_differs(const struct regs *in0, const uint8_t *test, unsigned l
     if (jrnd() % 4 == 0) in.rh[R_SP] = (uint16_t)jrnd();
     uint32_t at = jrnd() % 0x10000;
     uint32_t dlim = shape == 1 ? 0xFFFF : 0x6000 + jrnd() % 0x2000;
-    int code_in_arena = shape == 2 && (jrnd() & 1);
+    // Not in real mode, whose CS reaches 64 KiB whatever the case's length: a store over the HLT after
+    // code inside the data would run translated code on past the case, where the interpreter stops.
+    int code_in_arena = shape == 2 && (jrnd() & 1) && !g_real;
     uint32_t code_at = code_in_arena ? at + (in.r[jrnd() % 8] & 0x3FF0) + (jrnd() % 0x40) : 0;
     uint32_t org = !code_at && jrnd() % 4 == 0 ? 0x10000 - len : 0;    // the case ends at 64 KiB
 
     static struct cpu16 ci;
     static struct cpu16_desc di[CPU16_MAX_DESC], dj[CPU16_MAX_DESC];
-    struct cpu16 *cj = &g_j16;
-    struct jit16 *j = cj->jit;
-    uint8_t *lines = cj->jit_lines, *smc = cj->jit_smc;
-    memset(&ci, 0, sizeof ci);
-    memset(cj, 0, sizeof *cj);
-    cj->jit = j;
-    cj->jit_lines = lines;
-    cj->jit_smc = smc;
-    cj->lin = g16_arena_j;
-    cj->lin_size = J16_ARENA;
-    jit16_flush(cj);
-    memset(cj->jit_smc, 0, J16_ARENA >> 3);  // no earlier case's stores decide its operands
-    memset(cj->jit_lines, 0, J16_ARENA >> CPU16_JIT_LINE);
+    struct cpu16 *cj = g_real ? &g_jr : &g_j16;
+    // REAL MODE: the same cases with paragraphs for segments, in an arena past 1 MiB + 64 KiB -- data
+    // at a paragraph below 20000h, the stack at 3000h, code at 4000h:org -- so only its first JR_SPAN
+    // bytes are ever reached, copied or compared.
+    uint8_t *ai = g_real ? gr_arena_i : g16_arena_i, *aj = g_real ? gr_arena_j : g16_arena_j;
+    uint32_t span = g_real ? JR_SPAN : J16_ARENA;
+    if (g_real) {
+        at &= ~15u;
+        real_reset(&ci, ai, span);
+        real_reset(cj, aj, span);
+    } else {
+        struct jit16 *j = cj->jit;
+        uint8_t *lines = cj->jit_lines, *smc = cj->jit_smc;
+        memset(&ci, 0, sizeof ci);
+        memset(cj, 0, sizeof *cj);
+        cj->jit = j;
+        cj->jit_lines = lines;
+        cj->jit_smc = smc;
+        cj->lin = g16_arena_j;
+        cj->lin_size = J16_ARENA;
+        jit16_flush(cj);
+        memset(cj->jit_smc, 0, J16_ARENA >> 3);  // no earlier case's stores decide its operands
+        memset(cj->jit_lines, 0, J16_ARENA >> CPU16_JIT_LINE);
+        memset(g16_arena_i, 0, J16_ARENA);
+    }
 
-    memset(g16_arena_i, 0, J16_ARENA);
-    memcpy(g16_arena_i + at, g_data, 0x10000);
-    memcpy(g16_arena_i + J16_STACK, g_stack, 0x10000);
-    uint8_t *code_i = code_at ? g16_arena_i + code_at : g_jicode;
+    memcpy(ai + at, g_data, 0x10000);
+    memcpy(ai + J16_STACK, g_stack, 0x10000);
+    uint8_t *code_i = code_at ? ai + code_at : g_real ? ai + 0x40000 : g_jicode;
     if (!code_at) memset(code_i, 0xF4, 0x10000);
     else code_i[len] = 0xF4;
     memcpy(code_i + org, test, len);
-    memcpy(g16_arena_j, g16_arena_i, J16_ARENA);
+    memcpy(aj, ai, span);
     memcpy(g_jcode, g_jicode, sizeof g_jcode);
 
-    jit16_case_setup(&ci, di, shape, dlim, at, code_at, len, g16_arena_i, g_jicode, &in, fin, org);
-    jit16_case_setup(cj, dj, shape, dlim, at, code_at, len, g16_arena_j, g_jcode, &in, fin, org);
+    if (g_real) {
+        real_case(&ci, &in, fin, at, 0x4000, org);
+        real_case(cj, &in, fin, at, 0x4000, org);
+    } else {
+        jit16_case_setup(&ci, di, shape, dlim, at, code_at, len, g16_arena_i, g_jicode, &in, fin, org);
+        jit16_case_setup(cj, dj, shape, dlim, at, code_at, len, g16_arena_j, g_jcode, &in, fin, org);
+    }
     // Room for the loop cases' few hundred instructions; a translated loop runs whole.
     for (int k = 0; k < 4096 && in_case(ci.ip, org, len) && !ci.fault; k++) cpu16_step(&ci);
     // A store that rewrote a loop's count can make it run for ever: the interpreter stops at its
@@ -1116,18 +1202,18 @@ static int jit16_differs(const struct regs *in0, const uint8_t *test, unsigned l
     int diff = x87_jit_differs(&ci, cj, fi, fj);
     if (ci.fault) {
         diff |= cj->fault != ci.fault || cj->fault_cs != ci.fault_cs || cj->fault_ip != ci.fault_ip ||
-               memcmp(cj->fault_r, ci.fault_r, sizeof ci.fault_r) || memcmp(g16_arena_j, g16_arena_i, J16_ARENA);
+               memcmp(cj->fault_r, ci.fault_r, sizeof ci.fault_r) || memcmp(aj, ai, span);
     } else {
         // ...and the same count of instructions, which a DOS program's clock is made of.
         diff |= cj->fault || cj->ip != ci.ip || ((cj->flags ^ ci.flags) & fmask) || cj->steps != ci.steps ||
-               memcmp(g16_arena_j, g16_arena_i, J16_ARENA) || memcmp(cj->sreg, ci.sreg, sizeof ci.sreg);
+               memcmp(aj, ai, span) || memcmp(cj->sreg, ci.sreg, sizeof ci.sreg);
         for (int i = 0; i < 8; i++) diff |= cj->r[i].e != ci.r[i].e;
     }
     if (!diff) return 0;
     char d[24 * 6 * 3 + 1];
     dis(test, len, d);
-    printf("FAIL jit16 (shape %d%s%s) %s\n  in   ", shape, code_in_arena ? ", code in the arena" : "",
-           org ? ", ending the segment" : "", d);
+    printf("FAIL jit16%s (shape %d%s%s) %s\n  in   ", g_real ? " real mode" : "", shape,
+           code_in_arena ? ", code in the arena" : "", org ? ", ending the segment" : "", d);
     for (int i = 0; i < 8; i++) printf("%04x%04x ", in.rh[i], in.r[i]);
     printf("fl %04x\n  w16  ", in.flags);
     for (int i = 0; i < 8; i++) printf("%08x ", ci.r[i].e);
@@ -1136,7 +1222,7 @@ static int jit16_differs(const struct regs *in0, const uint8_t *test, unsigned l
     printf("fl %04x ip %x fault %d at %x\n", cj->flags & fmask, (unsigned)cj->ip, cj->fault, (unsigned)cj->fault_ip);
     printf("  instructions: w16 %llu jit %llu\n", (unsigned long long)ci.steps, (unsigned long long)cj->steps);
     if (ci.fault) printf("  at the fault: w16 (%s) jit (%s)\n", ci.fault_why, cj->fault_why);
-    first_difference("arena", g16_arena_i, g16_arena_j, J16_ARENA);
+    first_difference("arena", ai, aj, span);
     x87_jit_print(fi, fj);
     return 1;
 }
@@ -1491,6 +1577,98 @@ static int jit_smc_test(int b16) {
     return 1;
 }
 
+// REAL MODE (stage 6): a program of what real-mode code is made of and protected-mode blocks call
+// out or end at, run in slices interpreted and translated over the same memory. Segment A (1000h):
+//   mov cx,300 / L: mov ax,2000h / mov ds,ax / mov es,ax / les di,[0] / mov es:[di],cx / lds si,[4] /
+//   add [si],cx / push ds / pop es / pushf / pop ax / or al,1 / push ax / popf / adc word [30h],0 /
+//   pushf / pop word [32h] / push 0203h / popf / pushf / pop word [34h] / cli / pushf / pop word [36h] /
+//   sti / call 1800h:far1 / push cx / call far [8] / int 60h / int 61h /
+//   test cl,15 / jnz N / mov word [78h],3 / pushf / pop ax / or ax,100h / push ax / popf /
+//   inc word [40h] x4 / N: mov cs:[P+1],cl / P: mov al,0 / add [50h],al / lss sp,[60h] /
+//   jmp far [0Ch] / C: dec cx / jnz L / hlt
+// Segment B (1800h): far1: inc word [70h] / retf -- far2: add [72h],cx / retf 2 -- INT 60h: push ax /
+//   mov ax,[74h] / add ax,cx / mov [74h],ax / pop ax / iret -- INT 1: push bp / mov bp,sp / push bx /
+//   mov bx,[bp+2] / add [7Ah],bx / pop bx / inc word [76h] / dec word [78h] / jnz k /
+//   and word [bp+6],FEFFh / k: pop bp / iret --
+//   back1: jmp 1000h:C.
+// INT 61h is a BOP stub (C4 C4 07 / iret) whose host call adds 7 to DX. Real mode looks like V86
+// (c->v86), so every FLAGS write must keep IOPL 3 -- POPF's of a word without it too ([34h]). Every
+// 16th pass sets TF: the interpreter traps after each instruction until the INT 1 handler clears it,
+// summing the IPs it trapped at, so a trap taken late is seen.
+static int jit_real_test(void) {
+    static const uint8_t a[] = {
+        0xB9, 0x2C, 0x01, 0xB8, 0x00, 0x20, 0x8E, 0xD8, 0x8E, 0xC0, 0xC4, 0x3E, 0x00, 0x00, 0x26, 0x89,
+        0x0D, 0xC5, 0x36, 0x04, 0x00, 0x01, 0x0C, 0x1E, 0x07, 0x9C, 0x58, 0x0C, 0x01, 0x50, 0x9D, 0x83,
+        0x16, 0x30, 0x00, 0x00, 0x9C, 0x8F, 0x06, 0x32, 0x00, 0x68, 0x03, 0x02, 0x9D, 0x9C, 0x8F, 0x06,
+        0x34, 0x00, 0xFA, 0x9C, 0x8F, 0x06, 0x36, 0x00, 0xFB, 0x9A, 0x00, 0x00, 0x00, 0x18, 0x51, 0xFF,
+        0x1E, 0x08, 0x00, 0xCD, 0x60, 0xCD, 0x61, 0xF6, 0xC1, 0x0F, 0x75, 0x1D, 0xC7, 0x06, 0x78, 0x00,
+        0x03, 0x00, 0x9C, 0x58, 0x0D, 0x00, 0x01, 0x50, 0x9D, 0xFF, 0x06, 0x40, 0x00, 0xFF, 0x06, 0x40,
+        0x00, 0xFF, 0x06, 0x40, 0x00, 0xFF, 0x06, 0x40, 0x00, 0x2E, 0x88, 0x0E, 0x6F, 0x00, 0xB0, 0x00,
+        0x00, 0x06, 0x50, 0x00, 0x0F, 0xB2, 0x26, 0x60, 0x00, 0xFF, 0x2E, 0x0C, 0x00, 0x49, 0x75, 0x83,
+        0xF4 };
+    static const uint8_t b[] = {
+        0xFF, 0x06, 0x70, 0x00, 0xCB, 0x01, 0x0E, 0x72, 0x00, 0xCA, 0x02, 0x00, 0x50, 0xA1, 0x74, 0x00,
+        0x01, 0xC8, 0xA3, 0x74, 0x00, 0x58, 0xCF, 0x55, 0x89, 0xE5, 0x53, 0x8B, 0x5E, 0x02, 0x01, 0x1E,
+        0x7A, 0x00, 0x5B, 0xFF, 0x06, 0x76, 0x00, 0xFF, 0x0E, 0x78, 0x00, 0x75, 0x05, 0x81, 0x66, 0x06,
+        0xFF, 0xFE, 0x5D, 0xCF, 0xEA, 0x7D, 0x00, 0x00, 0x10 };
+    static const uint8_t bop[] = { 0xC4, 0xC4, 0x07, 0xCF };
+    static struct cpu16 ci;
+    struct cpu16 *cs[2] = { &ci, &g_jr };
+    uint8_t *arena[2] = { gr_arena_i, gr_arena_j };
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        uint8_t *m = arena[r];
+        real_reset(c, m, JR_ARENA);
+        memcpy(m + 0x10000, a, sizeof a);
+        memcpy(m + 0x18000, b, sizeof b);
+        memcpy(m + 0x1C000, bop, sizeof bop);
+        static const uint16_t ptrs[][2] = { { 0x00, 0x0010 }, { 0x02, 0x2000 }, { 0x04, 0x0020 }, { 0x06, 0x2000 },
+                                            { 0x08, 0x0005 }, { 0x0A, 0x1800 }, { 0x0C, 0x0034 }, { 0x0E, 0x1800 },
+                                            { 0x60, 0xFFF0 }, { 0x62, 0x3000 } };
+        for (unsigned i = 0; i < sizeof ptrs / sizeof ptrs[0]; i++) put16(m, 0x20000 + ptrs[i][0], ptrs[i][1]);
+        put16(m, 0x60 * 4, 0x000C); put16(m, 0x60 * 4 + 2, 0x1800);
+        put16(m, 0x61 * 4, 0x0000); put16(m, 0x61 * 4 + 2, 0x1C00);
+        put16(m, 0x01 * 4, 0x0017); put16(m, 0x01 * 4 + 2, 0x1800);
+        c->v86 = 1;
+        c->bop = real_bop;
+        c->sreg[S_CS] = 0x1000;
+        c->sreg[S_DS] = c->sreg[S_ES] = 0x2000;
+        c->sreg[S_SS] = 0x3000;
+        c->r[R_SP].e = 0xFFF0;
+        c->flags = cpu16_real_flags(c, 0x0202);
+        const struct jit16_stats *st = r ? jit16_stats(c) : 0;
+        for (int k = 0; k < 2000 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        if (!r) continue;
+        struct cpu16 *cj = c;
+        int same = ci.fault == cj->fault && ci.ip == cj->ip && ci.steps == cj->steps && ci.flags == cj->flags &&
+                   !memcmp(ci.sreg, cj->sreg, sizeof ci.sreg) && !memcmp(gr_arena_i, gr_arena_j, JR_ARENA);
+        for (int i = 0; i < 8; i++) same = same && ci.r[i].e == cj->r[i].e;
+        unsigned traps = w16at(gr_arena_j, 0x20076), iopl = w16at(gr_arena_j, 0x20034) & 0x3000,
+                 cli = w16at(gr_arena_j, 0x20036) & F_IF;
+        int ok = same && ci.fault == FAULT_HALT && st->run_insns * 2 > cj->steps && st->lookup_hit > 0 &&
+                 traps == 18 * 3 && iopl == 0x3000 && !cli && cj->r[R_DX].w == 300 * 7;
+        printf("%s jit16: real mode -- segment loads, far calls and returns, INT n and IRET, POPF, a BOP, "
+               "a stored-into CS, the trap flag (%s at %x, %llu instructions, %llu translated, %llu cache jumps, "
+               "%u traps)\n", ok ? "ok  " : "FAIL", cpu16_fault_name(cj->fault), (unsigned)cj->ip,
+               (unsigned long long)cj->steps, (unsigned long long)st->run_insns,
+               (unsigned long long)st->lookup_hit, traps);
+        if (!same) {
+            printf("  interpreter: %s at %04x:%x, %llu instructions, flags %04x, cx %04x dx %04x sp %04x\n",
+                   cpu16_fault_name(ci.fault), ci.sreg[S_CS], (unsigned)ci.ip, (unsigned long long)ci.steps,
+                   ci.flags, ci.r[R_CX].w, ci.r[R_DX].w, ci.r[R_SP].w);
+            printf("  jit:         %s at %04x:%x, %llu instructions, flags %04x, cx %04x dx %04x sp %04x\n",
+                   cpu16_fault_name(cj->fault), cj->sreg[S_CS], (unsigned)cj->ip, (unsigned long long)cj->steps,
+                   cj->flags, cj->r[R_CX].w, cj->r[R_DX].w, cj->r[R_SP].w);
+            first_difference("arena", gr_arena_i, gr_arena_j, JR_ARENA);
+        }
+        return ok ? 0 : 1;
+    }
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "fuzz")) {
         g_rng = argc > 3 ? (uint32_t)atoi(argv[3]) * 2654435761u : 99;
@@ -1502,8 +1680,13 @@ int main(int argc, char **argv) {
         g_jca.lin_size = JARENA;
         g_j16.lin = g16_arena_j;
         g_j16.lin_size = J16_ARENA;
-        if (jit16_init(&g_jca, 1) < 0 || jit16_init(&g_j16, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
-        return jit_chain_test(0) | jit_chain_test(1) | jit_smc_test(0) | jit_smc_test(1);
+        g_jr.lin = gr_arena_j;
+        g_jr.lin_size = JR_ARENA;
+        if (jit16_init(&g_jca, 1) < 0 || jit16_init(&g_j16, 1) < 0 || jit16_init(&g_jr, 1) < 0) {
+            fprintf(stderr, "no JIT\n");
+            return 2;
+        }
+        return jit_chain_test(0) | jit_chain_test(1) | jit_smc_test(0) | jit_smc_test(1) | jit_real_test();
     }
     unsigned cases = argc > 1 ? (unsigned)atoi(argv[1]) : 100000;
     g_rng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 2654435761u ^ 0x9E3779B9u;
@@ -1522,11 +1705,15 @@ int main(int argc, char **argv) {
     // from one to the next must come out exactly; the interpreter is the oracle (the single cases
     // prove it against the CPU), and nothing runs natively.
     g_seq = g_jit && argc > 5 && !strcmp(argv[5], "seq");
+    // `real`, last: the 16-bit cases in real mode (stage 6), paragraphs for segments.
+    g_real = g_jit && !g_use32 && !strcmp(argv[argc - 1], "real");
     if (g_jit && !g_use32) {
         g_j16.lin = g16_arena_j;
         g_j16.lin_size = J16_ARENA;
         g_j16.lin_origin = 0x80000000u;
-        if (jit16_init(&g_j16, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
+        g_jr.lin = gr_arena_j;
+        g_jr.lin_size = JR_ARENA;
+        if (jit16_init(&g_j16, 1) < 0 || jit16_init(&g_jr, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
         g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
     } else if (g_jit) {
         g_jca.lin = g_arena_j;
@@ -1536,7 +1723,8 @@ int main(int argc, char **argv) {
         g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
     }
     unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() : 0;
-    if (g_jit) tick_bad += (unsigned)jit_chain_test(!g_use32) + (unsigned)jit_smc_test(!g_use32);
+    if (g_jit && !g_real) tick_bad += (unsigned)jit_chain_test(!g_use32) + (unsigned)jit_smc_test(!g_use32);
+    if (g_real) tick_bad += (unsigned)jit_real_test();
     if (!g_jit && !g_use32) tick_bad += (unsigned)cs32_back_test();
     set_ldt(E_CODE, g_code, 1, g_use32);
     set_ldt(E_DATA, g_data, 0, 0);
@@ -1562,6 +1750,7 @@ int main(int argc, char **argv) {
         int fp = rnd() % 4 == 0;
         uint8_t fin[108], fout[108], fw16[108];
         unsigned len = 0;
+        g_privileged = 0;
         if (g_seq) {
             for (unsigned n = 2 + rnd() % 5, tries = 0; n && tries < 200; tries++) {
                 uint8_t one[24];
@@ -1628,7 +1817,7 @@ int main(int argc, char **argv) {
             skipped++;
             continue;
         }
-        if (g_seq) { ran++; continue; }
+        if (g_seq || g_privileged) { ran++; continue; }
 
         // The CPU.
         for (int i = 0; i < 8; i++) {
@@ -1684,8 +1873,9 @@ int main(int argc, char **argv) {
         printf("jit: %u cases entered translated code, %u instructions ran there (shapes %u %u %u), "
                "%llu left before an access, %llu blocks dropped by a store into them, %u not compared (still "
                "looping after 4096 instructions)\n", g_jit_ran, g_jit_insns,
-               g_j16_shape[0], g_j16_shape[1], g_j16_shape[2], (unsigned long long)jit16_stats(&g_j16)->exit_slow,
-               (unsigned long long)jit16_stats(&g_j16)->invalidated, g_j16_long);
+               g_j16_shape[0], g_j16_shape[1], g_j16_shape[2],
+               (unsigned long long)jit16_stats(g_real ? &g_jr : &g_j16)->exit_slow,
+               (unsigned long long)jit16_stats(g_real ? &g_jr : &g_j16)->invalidated, g_j16_long);
     else if (g_jit)
         printf("jit: %u cases entered translated code, %u instructions ran there (shapes %u %u %u), "
                "%llu left before an access, %llu blocks dropped by a store into them\n", g_jit_ran, g_jit_insns,

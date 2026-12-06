@@ -22,6 +22,10 @@
 // address that wraps at 64 KiB, IP wrapping too, SP not ESP -- with one difference of shape: its
 // segments are not compiled in. Every access reads the segment's arena offset and reach from
 // c->jseg (cpu16.h), so ES, DS and SS may change under a running block (jit16.c).
+//
+// REAL MODE is 16-bit code too, CS a paragraph's hidden descriptor; what protected mode calls out or
+// ends a block at -- a segment load, a far transfer, INT n, IRET, POPF -- needs no descriptor there
+// and is translated (supported16(), real_only()).
 #include "jit16_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -35,7 +39,9 @@
 #define OFF_JSEG(s) ((int)offsetof(struct cpu16, jseg) + (int)sizeof(struct cpu16_jseg) * (s))
 #define OFF_JSEG_REND(s) (OFF_JSEG(s) + (int)offsetof(struct cpu16_jseg, rend))
 #define OFF_JSEG_WEND(s) (OFF_JSEG(s) + (int)offsetof(struct cpu16_jseg, wend))
+#define OFF_JSEG_SEL(s) ((int)offsetof(struct cpu16, jseg_sel) + 2 * (s))
 #define OFF_SS_BIG ((int)offsetof(struct cpu16, jseg_ss_big))
+#define OFF_V86 ((int)offsetof(struct cpu16, v86))
 #define OFF_STEPS ((int)offsetof(struct cpu16, steps))
 #define OFF_JIT_STOP ((int)offsetof(struct cpu16, jit_stop))
 #define OFF_JIT_EARLY ((int)offsetof(struct cpu16, jit_early))
@@ -97,10 +103,10 @@ static void modrm(struct em *e, int reg, const struct loc *l) {
     } else if (!l->mem) {
         b1(e, 0x40 | (reg & 7) << 3 | RBX);              // [rbx + disp8]
         b1(e, (uint8_t)l->disp);
-    } else if ((l->base & 7) == 5) {
-        b1(e, 0x44 | (reg & 7) << 3);                     // [r13 + rax + 0]: mod 00 would mean disp32
-        b1(e, 0x05);
-        b1(e, 0);
+    } else if ((l->base & 7) == 5 || l->disp) {
+        b1(e, 0x44 | (reg & 7) << 3);                     // [base + rax + disp8]: r13's mod 00 would mean disp32
+        b1(e, l->base & 7);
+        b1(e, (uint8_t)l->disp);
     } else {
         b1(e, 0x04 | (reg & 7) << 3);                     // [base + rax]
         b1(e, l->base & 7);
@@ -151,6 +157,7 @@ struct jop {
     int32_t disp;
     uint32_t imm;                    // the immediate, or a branch's displacement, sign-extended
     int imm2;                        // C2's second operand is the immediate; others none
+    uint16_t sel;                    // a far JMP's or CALL's segment (EA, 9A)
     uint8_t disp_at, disp_n;         // where the displacement's bytes are in the instruction, and how many
     uint8_t imm_at, imm_n;           // ...and the immediate's (the last one read: ENTER's second, C2's)
     const uint8_t *disp_p, *imm_p;   // set by jit16_translate(): a REWRITTEN one, loaded from here as it runs
@@ -252,10 +259,10 @@ static int decode(const uint8_t *p, uint32_t n, struct jop *o, int b16) {
     if (op == 0x0F) {
         op = 0x100 | rd8(&r);
         if (op >= 0x180 && op <= 0x18F) o->imm = o->o16 ? (uint32_t)(int32_t)(int16_t)rd16(&r) : rd32(&r);
-        else if (op == 0x1A0 || op == 0x1A8) { /* PUSH FS, GS */ }
+        else if (op == 0x1A0 || op == 0x1A8 || op == 0x1A1 || op == 0x1A9) { /* PUSH, POP FS and GS */ }
         else if ((op >= 0x190 && op <= 0x19F) || op == 0x1AF || op == 0x1B6 || op == 0x1B7 ||
                  op == 0x1BE || op == 0x1BF || op == 0x1A3 || op == 0x1AB || op == 0x1B3 || op == 0x1BB ||
-                 op == 0x1A5 || op == 0x1AD)
+                 op == 0x1A5 || op == 0x1AD || op == 0x1B2 || op == 0x1B4 || op == 0x1B5)
             modrm_any(&r, o, seg);
         else if (op == 0x1A4 || op == 0x1AC || op == 0x1BA) { modrm_any(&r, o, seg); o->imm = imm_rd(&r, o, 1); }
         else return 0;
@@ -291,8 +298,16 @@ static int decode(const uint8_t *p, uint32_t n, struct jop *o, int b16) {
             o->imm = imm_rd(&r, o, o->o16 ? 2 : 4);
             break;
         case 0x84: case 0x85: case 0x86: case 0x87: case 0x88: case 0x89: case 0x8A: case 0x8B: case 0x8C:
-        case 0x8D: case 0xD0: case 0xD1: case 0xD2: case 0xD3: case 0xFE: case 0xFF:
+        case 0x8D: case 0x8E: case 0xC4: case 0xC5: case 0xD0: case 0xD1: case 0xD2: case 0xD3: case 0xFE: case 0xFF:
             modrm_any(&r, o, seg);
+            break;
+        case 0x07: case 0x17: case 0x1F: case 0x9D: case 0xCB: case 0xCC: case 0xCF: case 0xFA: case 0xFB:
+            break;                                          // POP sreg, POPF, RETF, INT3, IRET, CLI, STI
+        case 0xCA: o->imm = rd16(&r); break;                // RETF n
+        case 0xCD: o->imm = rd8(&r); break;                 // INT n
+        case 0x9A: case 0xEA:                               // CALL, JMP ptr16:16 (ptr16:32)
+            o->imm = rdn(&r, o->o16 ? 2 : 4);
+            o->sel = (uint16_t)rd16(&r);
             break;
         case 0xF6: case 0xF7:
             modrm_any(&r, o, seg);
@@ -437,6 +452,9 @@ struct fix { uint32_t at, insn; };
 struct jx {
     struct cpu16 *c;
     int b16;                         // 16-bit code: c->jseg's segments, SP, IP wrapping at 64 KiB
+    int real;                        // real-mode code (b16 too): CS a paragraph
+    int rseg;                        // ...in an arena past 1 MiB + 64 KiB, so every paragraph reaches 64 KiB
+                                     // (real_sreg()): without it, real mode's own forms are called out
     struct em e;
     uint32_t epi;                    // the shared epilogue's offset
     uint16_t pend, valid;            // flags held only in the host's / flags the host's hold
@@ -445,6 +463,7 @@ struct jx {
     uint32_t cs_limit;
     uint32_t insn, ip, next;         // the instruction being made: its index, EIP, the next EIP
     uint32_t start_ip, body;         // the block's EIP, and where its code after the prologue begins
+    uint32_t fit_at, full_at;        // the length the entry check adds, and its JA to the stub that runs none
     struct jblock *b;                // the block being made: its exits' stubs name it in c->jit_from
     struct lstub { uint32_t at[2]; int n; uint32_t ip; int set_ip, idx; } ls[4];   // the ends' stubs
     int nls;
@@ -689,20 +708,44 @@ static int rm_operand(struct jx *x, const struct jop *o, int w, int write, struc
 
 static int size_of(const struct jop *o, int wbit) { return wbit ? (o->o16 ? 1 : 2) : 0; }
 
+// REAL MODE'S OWN FORMS (supported16()), which decode() reads in any code: protected mode calls them
+// out or ends its block at them, as it did before they were decoded.
+static int real_only(const struct jop *o) {
+    // dispatch-ok: the opcodes real mode translates and protected mode calls out, a set the 386 fixed.
+    switch (o->op) {
+    case 0x07: case 0x17: case 0x1F: case 0x1A1: case 0x1A9: case 0x9D: case 0xCA: case 0xCB: case 0xCF:
+    case 0x9A: case 0xEA: case 0x8E: case 0xC4: case 0xC5: case 0x1B2: case 0x1B4: case 0x1B5:
+    case 0xCC: case 0xCD: case 0xFA: case 0xFB:
+        return 1;
+    case 0xFF: return (o->reg == 3 || o->reg == 5) && o->mod != 3;
+    }
+    return 0;
+}
+
 // supported() for 16-bit code, whose memory operands may name any segment register (c->jseg says
 // at run time whether it may be used) and whose stack and branches are 16-bit; a 66 on a branch or
-// a near call (a 32-bit EIP in a 16-bit segment) is the interpreter's.
-static int supported16(const struct jop *o) {
+// a near call (a 32-bit EIP in a 16-bit segment) is the interpreter's. REAL MODE (`real`) also takes
+// what a protected-mode block calls out or ends at: a segment load is a paragraph shifted, a far
+// transfer, INT n and IRET need no descriptor, and POPF, CLI and STI no privilege check.
+static int supported16(const struct jop *o, int real) {
     int op = o->op;
     // dispatch-ok: one case per x86 opcode the translator takes, a set the 386 fixed in 1985.
     switch (op) {
+    case 0x07: case 0x17: case 0x1F: case 0x1A1: case 0x1A9: case 0x9D: case 0xCA: case 0xCB: case 0xCF:
+    case 0x9A: case 0xEA:
+        return real && o->o16;
+    case 0x8E: return real && o->reg < CPU16_SREGS && o->reg != S_CS;
+    case 0xC4: case 0xC5: case 0x1B2: case 0x1B4: case 0x1B5: return real && o->mod != 3;
+    case 0xCC: case 0xCD: case 0xFA: case 0xFB: return real;
     case 0xC2: case 0xC3: case 0xE8: case 0xE9: case 0xEB: return o->o16;
     case 0xE2: case 0xE3: return o->o16 && o->a16;
     case 0x8C: return o->reg < CPU16_SREGS;
     case 0x8D: return o->mod != 3;
     case 0xC6: case 0xC7: return o->reg == 0;
     case 0xFE: return o->reg <= 1;
-    case 0xFF: return o->reg <= 1 || o->reg == 6 || ((o->reg == 2 || o->reg == 4) && o->o16);
+    case 0xFF:
+        if ((o->reg == 3 || o->reg == 5) && o->mod != 3) return real && o->o16;   // CALL, JMP m16:16
+        return o->reg <= 1 || o->reg == 6 || ((o->reg == 2 || o->reg == 4) && o->o16);
     case 0xF6: case 0xF7:
         if (o->reg == 1) return 0;
         if (o->reg >= 6) return op == 0xF7 && !o->o16;     // DIV and IDIV of a dword only
@@ -732,7 +775,8 @@ static int supported(struct jx *x, const struct jop *o) {
         if (!x87_ok(o)) return 0;                    // the interpreter's, called out
         if (x->b16 || !o->has_modrm || o->mod == 3) return 1;
     }
-    if (x->b16) return supported16(o);
+    if (x->b16) return supported16(o, x->real && x->rseg);
+    if (real_only(o)) return 0;
     if (o->has_modrm && o->mod != 3 && o->op != 0x8D &&
         ((o->seg != S_DS && o->seg != S_SS) || !(o->seg == S_SS ? &x->ss : &x->ds)->ok))
         return 0;                                    // a CS or ES operand is the interpreter's
@@ -928,6 +972,94 @@ static void exit_r9(struct jx *x, uint32_t n) {
     b1(e, 0x0F); b1(e, 0x84); b4(e, 0);                     // jz: nothing translated there
     to_stub(x, s);
     b1(e, 0xFF); b1(e, 0xE0);                               // jmp rax
+}
+
+// --- real mode (stage 6) --------------------------------------------------------------------
+
+// lea r, [r * 16]: two LEAs, so the flags a load comes between stay pending. `r` is not RSP, RBP,
+// R12 or R13, whose low bits mean a SIB or no base here.
+static void times16(struct em *e, int r) {
+    unsigned hi = r & 8 ? 1 : 0;
+    if (hi) b1(e, 0x46);                                     // REX.R REX.X
+    b1(e, 0x8D); b1(e, (uint8_t)(0x04 | (r & 7) << 3)); b1(e, (uint8_t)(0xC5 | (r & 7) << 3)); b4(e, 0);   // lea r, [r*8]
+    if (hi) b1(e, 0x47);                                     // REX.R REX.X REX.B
+    b1(e, 0x8D); b1(e, (uint8_t)(0x04 | (r & 7) << 3)); b1(e, (uint8_t)((r & 7) << 3 | (r & 7)));        // lea r, [r+r]
+}
+
+// REAL MODE'S SEGMENT LOAD of the paragraph in `r` (zero-extended; RCX, RDX, R9 or R10): the register
+// and c->jseg as jseg_fill() makes them -- base the paragraph << 4, a reach of 64 KiB, which every
+// paragraph has in an arena past 1 MiB + 64 KiB (x->rseg) -- with no flags changed. `r` is clobbered.
+static void real_sreg(struct jx *x, int s, int r) {
+    struct em *e = &x->e;
+    struct loc sr = { 0, OFF_SREG(s), 0 }, sel = { 0, OFF_JSEG_SEL(s), 0 }, k = { 0, OFF_JSEG(s), 0 },
+               re = { 0, OFF_JSEG_REND(s), 0 }, we = { 0, OFF_JSEG_WEND(s), 0 };
+    op1(e, 1, 0x89, r, &sr);                                 // mov [sreg], r16
+    op1(e, 1, 0x89, r, &sel);                                // mov [jseg_sel], r16: c->jseg is current
+    times16(e, r);
+    op1(e, 2, 0x89, r, &k);                                  // mov [jseg.k], r32
+    op1(e, 2, 0xC7, 0, &re); b4(e, 0x10000);                 // mov dword [jseg.rend], 10000h
+    op1(e, 2, 0xC7, 0, &we); b4(e, 0x10000);                 // mov dword [jseg.wend], 10000h
+}
+
+// FLAGS in `r` (a popped word, zero-extended) as real mode keeps one: cpu16_real_flags(), its V86
+// IOPL read as the block runs. Clobbers the host's flags: the caller spilled.
+static void real_flags(struct em *e, int r) {
+    unsigned hi = r & 8 ? 1 : 0;
+    if (hi) b1(e, 0x41);
+    b1(e, 0x81); b1(e, (uint8_t)(0xE0 | (r & 7))); b4(e, 0x7FD5);   // and r, 7FD5h
+    if (hi) b1(e, 0x41);
+    b1(e, 0x83); b1(e, (uint8_t)(0xC8 | (r & 7))); b1(e, 2);        // or r, 2
+    struct loc v86 = { 0, OFF_V86, 0 };
+    op1(e, 0, 0x80, 7, &v86); b1(e, 0);                              // cmp byte [v86], 0
+    b1(e, 0x74); b1(e, hi ? 7 : 6);                                  // je: IOPL as popped
+    if (hi) b1(e, 0x41);
+    b1(e, 0x81); b1(e, (uint8_t)(0xC8 | (r & 7))); b4(e, 0x3000);   // or r, 3000h: V86's IOPL 3
+    struct loc f = gflags();
+    op1(e, 1, 0x89, r, &f);                                          // mov [flags], r16
+}
+
+// Leaves after this instruction for the interpreter, when the FLAGS in `r` set TF: it runs the next
+// one and traps after it (cpu16.c run()). The new IP in r9d when `ip_r9`, else the next.
+static void leave_if_tf(struct jx *x, int r, int ip_r9) {
+    struct em *e = &x->e;
+    unsigned hi = r & 8 ? 1 : 0;
+    if (hi) b1(e, 0x41);
+    b1(e, 0xF7); b1(e, (uint8_t)(0xC0 | (r & 7))); b4(e, F_TF);      // test r, TF
+    b1(e, 0x74); b1(e, 0);                                           // jz past
+    uint32_t jz = pos(e) - 1;
+    mark_early(e);
+    if (ip_r9) {
+        struct loc l = { 0, OFF_IP, 0 };
+        op1(e, 2, 0x89, R9, &l);                                     // mov [ip], r9d
+        b1(e, 0xB8); b4(e, x->insn + 1);                             // mov eax, n
+        b1(e, 0xE9); b4(e, x->epi - (pos(e) + 4));                   // jmp epilogue
+    } else {
+        exit_imm(x, x->next, x->insn + 1);
+    }
+    if (!e->bad) e->start[jz] = (uint8_t)(pos(e) - (jz + 1));
+}
+
+// The stack's top for a pop of `n` bytes at once (r8d = SP past them and `extra`), checked; eax its
+// arena offset. A pop that would wrap SP inside it fails the reach test and is the interpreter's.
+static int pop_n(struct jx *x, unsigned n, uint32_t extra) {
+    struct em *e = &x->e;
+    struct loc sp = greg(R_SP);
+    spill(x);
+    ss_small(x);
+    op2(e, 2, 0x0F, 0xB7, RAX, &sp);                        // movzx eax, word [sp]
+    b1(e, 0x44); b1(e, 0x8D); b1(e, 0x80); b4(e, n + extra); // lea r8d, [rax + n + extra]
+    b1(e, 0x45); b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0);     // movzx r8d, r8w
+    return check16(x, S_SS, n, 0);
+}
+
+// [ss:sp + d] after a checked pop_n() or push_slot().
+static struct loc stack_at(const struct jx *x, int d) { struct loc l = at_rax(x, S_SS); l.disp = d; return l; }
+
+// A far transfer's end: CS from `cs_r` (a paragraph, zero-extended), IP in r9d -- into the block the
+// jump cache holds for the new CS:IP, else to the dispatcher (exit_r9()). DS and SS stay current.
+static void far_exit(struct jx *x, int cs_r) {
+    real_sreg(x, S_CS, cs_r);
+    exit_r9(x, x->insn + 1);
 }
 
 // THE x87 AS ITSELF on the host's FPU, which holds the program's state from the first one on
@@ -1437,6 +1569,22 @@ static int insn(struct jx *x, const struct jop *o) {
             produce(x, ALL6 & ~F_CF);
             return 1;
         }
+        if (o->reg == 3 || o->reg == 5) {                    // CALL, JMP m16:16: real mode's (supported16())
+            if (!mem_operand(x, o, 4, 0, &l)) return 0;
+            op2(e, 2, 0x0F, 0xB7, R9, &l);                   // movzx r9d, word [m]: IP
+            struct loc hi = l;
+            hi.disp = 2;
+            op2(e, 2, 0x0F, 0xB7, R10, &hi);                 // movzx r10d, word [m+2]: CS
+            if (o->reg == 3) {
+                if (!push_slot(x, 4)) return 0;
+                struct loc ip = stack_at(x, 0), cs = stack_at(x, 2);
+                op1(e, 1, 0xC7, 0, &ip); immw(e, 1, x->next);
+                op1(e, 1, 0xC7, 0, &cs); immw(e, 1, x->c->sreg[S_CS]);
+                set_esp_r8(x);
+            }
+            far_exit(x, R10);
+            return 2;
+        }
         int ww = x->b16 ? w : 2;                             // a word in 16-bit code without 66
         if (!rm_operand(x, o, ww, 0, &l)) return 0;
         if (ww == 1) op2(e, 2, 0x0F, 0xB7, R9, &l);          // the target, or the word to push
@@ -1456,19 +1604,119 @@ static int insn(struct jx *x, const struct jop *o) {
         exit_r9(x, x->insn + 1);
         return 2;
     }
-    case 0x9C: {                                             // PUSHF(D): protected mode's bits, cpu16.c fmask()'s
-                                                             // (no block is made in real mode)
+    case 0x9C: {                                             // PUSHF(D): cpu16.c fmask()'s bits -- real mode's
+                                                             // IOPL and NT too
         int n = x->b16 && o->o16 ? 2 : 4;
         spill(x);
         struct loc f = gflags();
         op2(e, 2, 0x0F, 0xB7, R9, &f);                       // movzx r9d, word [flags]
-        b1(e, 0x41); b1(e, 0x81); b1(e, 0xE1); b4(e, 0x0FD5); // and r9d, 0FD5h
+        b1(e, 0x41); b1(e, 0x81); b1(e, 0xE1); b4(e, x->real ? 0x7FD5 : 0x0FD5);   // and r9d, fmask
         b1(e, 0x41); b1(e, 0x83); b1(e, 0xC9); b1(e, 2);     // or r9d, 2: the bit that always reads 1
         if (!push_slot(x, (unsigned)n)) return 0;
         struct loc s = at_rax(x, S_SS);
         op1(e, n == 2 ? 1 : 2, 0x89, R9, &s);
         set_esp_r8(x);
         return 1;
+    }
+    // --- real mode's own (supported16()): CS, DS, ES, SS, FS and GS are paragraphs ---
+    case 0x07: case 0x17: case 0x1F: case 0x1A1: case 0x1A9: { // POP sreg
+        int s = op == 0x1A1 ? S_FS : op == 0x1A9 ? S_GS : op >> 3;
+        if (!pop_slot(x, 0, 0, 2)) return 0;
+        set_esp_r8(x);
+        real_sreg(x, s, R9);
+        return 1;
+    }
+    case 0x8E:                                               // MOV sreg, r/m16
+        if (!rm_operand(x, o, 1, 0, &l)) return 0;
+        op2(e, 2, 0x0F, 0xB7, RCX, &l);                      // movzx ecx, word [r/m]
+        real_sreg(x, o->reg, RCX);
+        return 1;
+    case 0xC4: case 0xC5: case 0x1B2: case 0x1B4: case 0x1B5: {   // LES LDS LSS LFS LGS: offset, then paragraph
+        int s = op == 0xC4 ? S_ES : op == 0xC5 ? S_DS : op == 0x1B2 ? S_SS : op == 0x1B4 ? S_FS : S_GS;
+        int w = o->o16 ? 1 : 2;
+        if (!mem_operand(x, o, w == 1 ? 4 : 6, 0, &l)) return 0;
+        if (w == 1) op2(e, 2, 0x0F, 0xB7, R9, &l);          // movzx r9d, word [m]
+        else op1(e, 2, 0x8B, R9, &l);                        // mov r9d, [m]
+        struct loc hi = l;
+        hi.disp = w == 1 ? 2 : 4;
+        op2(e, 2, 0x0F, 0xB7, RCX, &hi);                     // movzx ecx, word [m + 2|4]
+        rl = greg(o->reg);
+        op1(e, w, 0x89, R9, &rl);
+        real_sreg(x, s, RCX);
+        return 1;
+    }
+    case 0x9D: {                                             // POPF
+        if (!pop_slot(x, 0, 0, 2)) return 0;
+        set_esp_r8(x);
+        real_flags(e, R9);
+        leave_if_tf(x, R9, 0);
+        return 1;
+    }
+    case 0xFA: case 0xFB: {                                  // CLI, STI
+        spill(x);
+        struct loc f = gflags();
+        op1(e, 1, 0x81, op == 0xFA ? 4 : 1, &f);
+        immw(e, 1, op == 0xFA ? (uint16_t)~F_IF : F_IF);
+        return 1;
+    }
+    case 0x9A: case 0xEA:                                    // CALL, JMP ptr16:16
+        if (op == 0x9A) {
+            if (!push_slot(x, 4)) return 0;
+            struct loc ip = stack_at(x, 0), cs = stack_at(x, 2);
+            op1(e, 1, 0xC7, 0, &ip); immw(e, 1, x->next);
+            op1(e, 1, 0xC7, 0, &cs); immw(e, 1, x->c->sreg[S_CS]);
+            set_esp_r8(x);
+        } else {
+            spill(x);
+        }
+        b1(e, 0x41); b1(e, 0xB9); b4(e, o->imm & 0xFFFF);    // mov r9d, IP
+        b1(e, 0xB9); b4(e, o->sel);                          // mov ecx, CS
+        far_exit(x, RCX);
+        return 2;
+    case 0xCA: case 0xCB: {                                  // RETF, RETF n
+        if (!pop_n(x, 4, op == 0xCA ? (o->imm & 0xFFFF) : 0)) return 0;
+        struct loc ip = stack_at(x, 0), cs = stack_at(x, 2);
+        op2(e, 2, 0x0F, 0xB7, R9, &ip);
+        op2(e, 2, 0x0F, 0xB7, RCX, &cs);
+        set_esp_r8(x);
+        far_exit(x, RCX);
+        return 2;
+    }
+    case 0xCF: {                                             // IRET: IP, CS, then FLAGS
+        if (!pop_n(x, 6, 0)) return 0;
+        struct loc ip = stack_at(x, 0), cs = stack_at(x, 2), f = stack_at(x, 4);
+        op2(e, 2, 0x0F, 0xB7, R9, &ip);
+        op2(e, 2, 0x0F, 0xB7, RCX, &cs);
+        op2(e, 2, 0x0F, 0xB7, RDX, &f);
+        set_esp_r8(x);
+        real_flags(e, RDX);
+        real_sreg(x, S_CS, RCX);
+        leave_if_tf(x, RDX, 1);
+        exit_r9(x, x->insn + 1);
+        return 2;
+    }
+    case 0xCC: case 0xCD: {                                  // INT3, INT n: through the vector table at linear 0
+        uint8_t n = op == 0xCC ? 3 : (uint8_t)o->imm;
+        if (x->c->lin_origin) return 0;                      // the table at arena offset 0: DOS's arena
+        if (!push_slot(x, 6)) return 0;
+        b1(e, 0x49); b1(e, 0xBA); b8(e, (uint64_t)(uintptr_t)(x->c->lin + n * 4u));   // mov r10, &vector
+        b1(e, 0x45); b1(e, 0x8B); b1(e, 0x12);               // mov r10d, [r10]
+        b1(e, 0x45); b1(e, 0x85); b1(e, 0xD2);               // test r10d, r10d
+        jcc32(x, 0x4);                                       // jz: 0000:0000, a fault the interpreter names
+        struct loc f = gflags(), ip = stack_at(x, 0), cs = stack_at(x, 2), fl = stack_at(x, 4);
+        op2(e, 2, 0x0F, 0xB7, R11, &f);                      // movzx r11d, word [flags]
+        b1(e, 0x41); b1(e, 0x81); b1(e, 0xE3); b4(e, 0x7FD5);   // and r11d, 7FD5h
+        b1(e, 0x41); b1(e, 0x83); b1(e, 0xCB); b1(e, 2);     // or r11d, 2
+        op1(e, 1, 0xC7, 0, &ip); immw(e, 1, x->next);
+        op1(e, 1, 0xC7, 0, &cs); immw(e, 1, x->c->sreg[S_CS]);
+        op1(e, 1, 0x89, R11, &fl);
+        set_esp_r8(x);
+        op1(e, 1, 0x81, 4, &f); immw(e, 1, (uint16_t)~(F_IF | F_TF));   // and word [flags], ~(IF | TF)
+        b1(e, 0x45); b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xCA);  // movzx r9d, r10w: IP
+        b1(e, 0x44); b1(e, 0x89); b1(e, 0xD1);               // mov ecx, r10d
+        b1(e, 0xC1); b1(e, 0xE9); b1(e, 16);                 // shr ecx, 16: CS
+        far_exit(x, RCX);
+        return 2;
     }
     case 0x1A4: case 0x1AC: {                                // SHLD, SHRD by a constant
         int w = size_of(o, 1);
@@ -1582,6 +1830,17 @@ static void fields_of(struct jx *x, struct jop *o, uint32_t rel, const uint8_t *
     }
 }
 
+// REAL MODE'S BOP (cpu16.h): C4 C4 after any prefixes -- an LES the 386 has no form of, which the
+// interpreter runs as a call into the host. It ends a block, never called out.
+static int is_bop(const uint8_t *p, uint32_t n) {
+    uint32_t k = 0;
+    while (k < n && k < 8 && (p[k] == 0x66 || p[k] == 0x67 || p[k] == 0xF2 || p[k] == 0xF3 || p[k] == 0xF0 ||
+                              p[k] == 0x26 || p[k] == 0x2E || p[k] == 0x36 || p[k] == 0x3E || p[k] == 0x64 ||
+                              p[k] == 0x65))
+        k++;
+    return k + 1 < n ? p[k] == 0xC4 && p[k + 1] == 0xC4 : k < n && p[k] == 0xC4;
+}
+
 static int seg_setup(struct cpu16 *c, int s, struct seg *g, int reg) {
     const struct cpu16_desc *d = cpu16_seg(c, s);
     memset(g, 0, sizeof *g);
@@ -1620,8 +1879,11 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     x->e = (struct em){ buf, buf, buf + cap, 0 };
     struct em *e = &x->e;
 
+    // Real mode's CS is a paragraph's hidden descriptor (cpu16.c rm_fill()): data, 64 KiB, 16-bit.
     const struct cpu16_desc *cs = cpu16_seg(c, S_CS);
-    if (!cs || cs->kind != D_CODE || c->real) return 0;
+    if (!cs || cs->kind != (c->real ? D_DATA : D_CODE)) return 0;
+    x->real = c->real;
+    x->rseg = c->real && c->lin && c->lin_size >= 0x110000;
     x->b16 = !(cs->flags & CPU16_DF_BIG);
     x->cs_limit = cs->limit;
     if (x->b16) {                                            // every segment through c->jseg, at [lin + rax]
@@ -1656,6 +1918,21 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     x->body = pos(e);
     x->fpu_live = 0;
     x->start_ip = c->ip;
+    // THE WHOLE BLOCK FITS IN WHAT IS LEFT OF THE RUN, or none of it runs: c->steps with this run's
+    // count and the block's length (patched in below) against c->jit_stop, before every pass and every
+    // chained or cached jump in. A run then ends exactly where the interpreter's would -- QEMU's icount
+    // shape -- and the interpreter takes the last few instructions, so a slice's end, and the interrupt
+    // after it, land on the same instruction translated or not.
+    {
+        struct loc st = { 0, OFF_STEPS, 0 }, stop = { 0, OFF_JIT_STOP, 0 };
+        op_rm(e, 2, 1, (const uint8_t *)"\x8B", 1, RAX, &st);   // mov rax, [steps]
+        b1(e, 0x4C); b1(e, 0x01); b1(e, 0xF8);                  // add rax, r15
+        b1(e, 0x48); b1(e, 0x05); b4(e, 0);                     // add rax, ninsn
+        x->fit_at = pos(e) - 4;
+        op_rm(e, 2, 1, (const uint8_t *)"\x3B", 1, RAX, &stop); // cmp rax, [jit_stop]
+        b1(e, 0x0F); b1(e, 0x87); b4(e, 0);                     // ja: to the stub that runs none of it
+        x->full_at = pos(e) - 4;
+    }
 
     uint32_t at = 0, ip = c->ip;
     int ended = 0;
@@ -1664,6 +1941,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         if (cap - pos(e) < 1024) break;                      // room for one more and the exits
         // What the translator lacks but the interpreter may do from inside the block: called out.
         int cop = -1, creg = -1;
+        if (x->real && is_bop(host + at, avail - at)) break;   // real mode's host call: the interpreter's
         uint32_t clen = at < avail ? insn_len(host + at, avail - at, &cop, &creg, x->b16) : 0;
         int native = clen && decode(host + at, avail - at, &o, x->b16) && o.len == clen && supported(x, &o);
         if (clen && !native && callable(cop, creg)) {
@@ -1730,6 +2008,17 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         branch(x, x->b16 ? ip & 0xFFFF : ip, x->insn);
     }
 
+    // The block does not fit (the check after the prologue): c->ip its start, none of it counted.
+    if (!e->bad) memcpy(e->start + x->fit_at, &x->insn, 4);
+    patch32(e, x->full_at, pos(e));
+    {
+        struct loc l = { 0, OFF_IP, 0 }, early = { 0, OFF_JIT_EARLY, 0 };
+        op1(e, 2, 0xC7, 0, &l); b4(e, x->start_ip);             // mov dword [ip], start
+        op1(e, 0, 0xC6, 0, &early); b1(e, JIT_EARLY_FULL);      // mov byte [jit_early], FULL
+        b1(e, 0x31); b1(e, 0xC0);                               // xor eax, eax
+        b1(e, 0xE9); b4(e, x->epi - (pos(e) + 4));              // jmp epilogue
+    }
+
     // The ends' stubs (branch(), exit_r9()): r15 holds the count, c->jit_from names the block.
     for (int i = 0; i < x->nls; i++) {
         struct lstub *s = &x->ls[i];
@@ -1771,6 +2060,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     b->ninsn = x->insn;
     b->len = at;
     b->b16 = (uint8_t)x->b16;
+    b->real = (uint8_t)x->real;
     b->cs = c->sreg[S_CS];
     b->ds = c->sreg[S_DS];
     b->ss = c->sreg[S_SS];

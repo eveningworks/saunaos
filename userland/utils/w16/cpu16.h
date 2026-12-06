@@ -209,8 +209,8 @@ struct cpu16 {
     // dosdpmi16.c); from any other it is the #UD it always was. 0: none.
     uint16_t bop_cs;
 
-    // THE JIT (jit16.c), or NULL: protected-mode code translated to x86-64 -- 32-bit flat code, and
-    // 16-bit code (a Win16 program's, an RTM program's) -- real mode never. The interpreter stays the
+    // THE JIT (jit16.c), or NULL: code translated to x86-64 -- 32-bit flat code, 16-bit code (a Win16
+    // program's, an RTM program's) and DOS's real-mode code. The interpreter stays the
     // reference -- a translated block that meets anything it does not handle hands the instruction
     // back here. `jit_lines` marks each 64-byte line of the arena that translated code was made
     // from: a store into a marked line (cpu16.c's mem(), cpu16_ptr32(), lin16's free) drops the
@@ -232,9 +232,10 @@ struct cpu16 {
     uint16_t jseg_sel[CPU16_SREGS];
     uint32_t jseg_gen;
     uint8_t jseg_valid, jseg_ss_big;   // ...and SS's B bit: translated stack code is SP's, never ESP's
-    // Translated code -- a block looping to its own start, blocks chained to each other -- runs on until
-    // c->steps with the run's count would pass jit_stop (jit16.c sets it);
-    // jit_early says it left before an instruction it could not do, which the interpreter takes next.
+    // Translated code -- a block looping to its own start, blocks chained to each other -- runs a block
+    // only if all of it fits before jit_stop (jit16.c sets it), so a run ends where the interpreter's
+    // would; jit_early says it left before an instruction it could not do, which the interpreter takes
+    // next, or (JIT_EARLY_FULL) that the next block did not fit.
     uint64_t jit_stop;
     // The host's device made an interrupt deliverable mid-slice (an unmask, an EOI, a port write that
     // raised one): a budgeted run stops after this instruction so the host takes it, as the chip would.

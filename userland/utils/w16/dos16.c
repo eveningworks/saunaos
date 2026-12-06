@@ -83,6 +83,15 @@ static void mcb_split(struct dos16 *d, struct mcb *m, uint16_t paras) {
 
 // The first free block of at least `paras` (DOS's default first fit), taken for `owner`. The
 // block's segment, or 0 with *err and *largest set.
+// [para, para + paras) of conventional memory is about to be written by the host itself, not through
+// the CPU's stores: code translated from what was there before goes (jit16.c).
+static void jit_drop(struct dos16 *d, uint16_t para, uint32_t paras) {
+    if (d->cpu.jit_lines) cpu16_jit_store(&d->cpu, d->mem + at(para, 0), paras * 16);
+}
+
+// A BLOCK GIVEN TO A NEW OWNER loses the translations of what was there, its MCB's paragraph too: the
+// host writes environments, PSPs and program images into it directly, and the next program often
+// lands on the last one's paragraphs.
 static uint16_t mem_alloc(struct dos16 *d, uint16_t paras, uint16_t owner, int *err, uint16_t *largest) {
     struct mcb m;
     *largest = 0;
@@ -93,6 +102,7 @@ static uint16_t mem_alloc(struct dos16 *d, uint16_t paras, uint16_t owner, int *
             if (m.size >= paras) {
                 mcb_split(d, &m, paras);
                 mcb_write(d, m.seg, m.sig, owner, m.size);
+                jit_drop(d, m.seg, 1u + m.size);
                 return (uint16_t)(m.seg + 1);
             }
             if (m.size > *largest) *largest = m.size;
@@ -1238,6 +1248,7 @@ static int f4b(struct dos16 *d) {
             if (a < base || a + 2 > base + m.load_size) { free(img); return fail(d, 11); }
         }
         memcpy(d->mem + base, src + m.load_off, m.load_size);
+        jit_drop(d, seg, (m.load_size + 15) / 16);          // an overlay, into the caller's own memory
         for (unsigned i = 0; i < m.nrelocs; i++) {
             uint16_t off, rs;
             mz_reloc(&m, src, i, &off, &rs);
@@ -1465,6 +1476,7 @@ static int f50(struct dos16 *d) { d->psp = d->cpu.r[R_BX].w; return 0; }
 static int copy_psp(struct dos16 *d, uint16_t seg) {
     if (seg < DOS16_FIRST_MCB || seg >= DOS16_MEM_TOP - 0x10 || seg == d->psp) return -1;
     uint8_t *p = d->mem + at(seg, 0);
+    jit_drop(d, seg, 0x10);                            // a PSP is code too: its INT 20h, its CALL 5
     memmove(p, d->mem + at(d->psp, 0), 0x100);
     memcpy(p + PSP_INT22, d->mem + 0x22 * 4, 12);
     wr16(d, at(seg, PSP_PARENT), d->psp);

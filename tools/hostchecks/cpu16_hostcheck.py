@@ -3,8 +3,8 @@
 
 WHAT IS UNDER TEST. userland/utils/w16/cpu16.c, the interpreter w16 runs a
 Windows 3.x program's code on (docs/design/w16-design.md, stage 1), and jit16*.c,
-the translator of its protected-mode code, 32-bit flat and 16-bit
-(docs/design/w16-jit-design.md, stages 1 and 3).
+the translator of its protected-mode code, 32-bit flat and 16-bit, and of
+real-mode code (docs/design/w16-jit-design.md, stages 1, 3 and 6).
 
 THE ORACLE IS THE HOST'S OWN CPU. tools/w16/cpu16_check.c puts a 16-bit
 code segment, a data segment and a stack segment in the process's LDT
@@ -67,6 +67,19 @@ kept live on the host's FPU from one to the next, the call-outs between
 (FLDENV, FRSTOR, FNSAVE) and an exception pending at a waiting one all
 pass through translated code.
 
+REAL MODE (stage 6): `16 jit real` and `16 jit seq real` run the 16-bit
+cases again with paragraphs for segments -- data at a random paragraph,
+the stack at 3000h, code at 4000h -- in an arena past 1 MiB + 64 KiB, so
+translated code loads segments itself; and start with jit_real_test(), a
+program of what real-mode code is made of and protected-mode blocks call
+out or end at: MOV, POP, LES, LDS and LSS to segment registers, far CALL,
+JMP and RETF (direct and through memory), INT n and IRET through the
+vector table, POPF of a word without IOPL while real mode looks like V86,
+CLI and STI, a BOP stub, a store into CS's own code, and TF set every
+16th pass -- the INT 1 handler sums the IPs it traps at, so a trap taken
+late is seen. Registers, FLAGS, memory and the instruction count must be
+the interpreter's, and most of it must have run translated.
+
 CHAINED BLOCKS: the random cases flush the JIT between cases and run each
 block about once, so a chained jump is rarely TAKEN in them. `16 jit` and
 `32 jit` each start with jit_chain_test(): a loop run in odd-sized slices
@@ -122,7 +135,12 @@ a based displacement losing its base (`16 jit`), an 83's imm8 zero-extended
 learnt by a drop of its own (`32 jit`); and for the call-outs translated, BT's register bit
 offset stops moving the address and SHLD/SHRD by CL count modulo 16 (`32
 jit`), PUSHF loses OF (`16 jit`), and MOVS copied in one piece
-(cpu16_movs()) copies down as up or copies overlapping ranges.
+(cpu16_movs()) copies down as up or copies overlapping ranges; and for real
+mode (`16 jit real`), a segment load or a far transfer leaves c->jseg or CS
+as it was, RETF n pops no arguments, POPF, PUSHF or INT n loses V86's IOPL,
+POPF or IRET setting TF runs on translated, and CLI sets IF; and real
+mode's own forms (a segment load as a paragraph, POPF) translated in 32-bit
+code too (`32 jit`: a DS loaded from SS, then read through).
 
 A host whose kernel has no modify_ldt cannot run the oracle: the check
 says SKIPPED and does not claim a pass. A host whose FNSAVE no longer
@@ -222,11 +240,30 @@ CONTROLS = [
     ("jit: SHLD/SHRD by CL counts modulo 16", JIT,
      "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x1F);                   // and ecx, 31",
      "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x0F);                   // and ecx, 31", "32 jit"),
-    ("jit16: PUSHF loses OF", JIT, "b4(e, 0x0FD5); // and r9d, 0FD5h", "b4(e, 0x07D5); // and r9d, 0FD5h", "16 jit"),
+    ("jit16: PUSHF loses OF", JIT, "b4(e, x->real ? 0x7FD5 : 0x0FD5);", "b4(e, x->real ? 0x7FD5 : 0x07D5);", "16 jit"),
     ("MOVS in one piece copies down as up", CPU, "    int back = (c->flags & F_DF) != 0;\n    // AN INDEX",
      "    int back = 0;\n    // AN INDEX"),
     ("MOVS in one piece copies overlapping ranges", CPU,
      "    if (!sp || !dp || (sp < dp + len && dp < sp + len)) return 0;", "    if (!sp || !dp) return 0;"),
+    # Real mode (stage 6), in mode `16 jit real`: the random cases in paragraphs, and jit_real_test().
+    ("jit real: a segment load leaves c->jseg's base as it was", JIT,
+     "    op1(e, 2, 0x89, r, &k);                                  // mov [jseg.k], r32\n",
+     "    op1(e, 2, 0xC7, 0, &k); b4(e, 0);\n", "16 jit real"),
+    ("jit real: a far transfer leaves CS as it was", JIT, "    real_sreg(x, S_CS, cs_r);\n", "    (void)cs_r;\n",
+     "16 jit real"),
+    ("jit real: RETF n pops no arguments", JIT, "if (!pop_n(x, 4, op == 0xCA ? (o->imm & 0xFFFF) : 0)) return 0;",
+     "if (!pop_n(x, 4, 0)) return 0;", "16 jit real"),
+    ("jit real: POPF loses V86's IOPL", JIT, "b4(e, 0x3000);   // or r, 3000h: V86's IOPL 3",
+     "b4(e, 0);   // or r, 3000h: V86's IOPL 3", "16 jit real"),
+    ("jit real: PUSHF loses IOPL", JIT, "b4(e, x->real ? 0x7FD5 : 0x0FD5);", "b4(e, 0x0FD5);", "16 jit real"),
+    ("jit real: INT n pushes FLAGS without IOPL", JIT, "b1(e, 0x41); b1(e, 0x81); b1(e, 0xE3); b4(e, 0x7FD5);",
+     "b1(e, 0x41); b1(e, 0x81); b1(e, 0xE3); b4(e, 0x0FD5);", "16 jit real"),
+    ("jit real: POPF setting TF runs on translated", JIT, "        leave_if_tf(x, R9, 0);\n", "", "16 jit real"),
+    ("jit real: IRET setting TF runs on translated", JIT, "        leave_if_tf(x, RDX, 1);\n", "", "16 jit real"),
+    ("jit: real mode's own forms translated in 32-bit code", JIT, "    if (real_only(o)) return 0;\n",
+     "    if (real_only(o) && 0) return 0;\n", "32 jit"),
+    ("jit real: CLI sets IF", JIT, "immw(e, 1, op == 0xFA ? (uint16_t)~F_IF : F_IF);",
+     "immw(e, 1, op == 0xFA ? F_IF : F_IF);", "16 jit real"),
     # Chained blocks and port I/O inside them (cpu16_check.c's jit_chain_test()).
     ("jit: a dropped block's chained jumps still go into it", "userland/utils/w16/jit16.c",
      "    if (b->in) {\n        b->unlink_next = j->unlink;", "    if (0) {\n        b->unlink_next = j->unlink;",
@@ -263,8 +300,9 @@ CONTROLS = [
      "32 jit seq"),
 ]
 # The cases in 16-bit segments, then in 32-bit ones (cpu16_check.c); then each again through the
-# JIT, one instruction a case and then sequences of them, against the interpreter.
-MODES = ("16", "32", "16 jit", "16 jit seq", "32 jit", "32 jit seq")
+# JIT, one instruction a case and then sequences of them, against the interpreter; then the 16-bit
+# ones in real mode.
+MODES = ("16", "32", "16 jit", "16 jit seq", "32 jit", "32 jit seq", "16 jit real", "16 jit seq real")
 
 
 def stage_all(tmp, edits=(), apply=False, where=CPU):

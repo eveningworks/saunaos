@@ -30,6 +30,14 @@
 // left out, DOSBox's write map -- so a store where it is 0 is done without walking the page's
 // blocks: Build's patches come thousands of times a frame into pages of a hundred blocks.
 //
+// A RUN ENDS ON THE INTERPRETER'S INSTRUCTION: a block runs only if all of it fits before
+// c->jit_stop (its entry check), and leaves after a REP that leaves the rest no room (past_fit()), so
+// a translated program takes its interrupts where the interpreted one does, and the two can be
+// compared over a whole run (docs/design/w16-jit-design.md, "Stage 6").
+//
+// REAL MODE IS 16-BIT CODE WHOSE SEGMENTS ARE PARAGRAPHS: its blocks are keyed and guarded on c->real,
+// and its segment loads and far transfers are translated (jit16_x86.c).
+//
 // BLOCKS ARE CHAINED (QEMU's goto_tb and its jump cache): a direct exit's JMP is patched to go
 // straight into the block the dispatcher ran after it, and an indirect one (RET, JMP r/m) jumps
 // into the block the jump cache holds for its target. Both stay in translated code only while
@@ -57,6 +65,7 @@ struct jkey {
     const uint8_t *host;             // NULL: an empty slot
     uint32_t ip;
     uint16_t cs, ds, ss;
+    uint8_t real;                    // CS a paragraph: never the same block as a selector of that value
 };
 
 struct jent {
@@ -133,7 +142,8 @@ static void jseg_sync(struct cpu16 *c) {
 }
 
 static int same_key(const struct jkey *a, const struct jkey *b) {
-    return a->host == b->host && a->ip == b->ip && a->cs == b->cs && a->ds == b->ds && a->ss == b->ss;
+    return a->host == b->host && a->ip == b->ip && a->cs == b->cs && a->ds == b->ds && a->ss == b->ss &&
+           a->real == b->real;
 }
 
 // The entry for `k`, made when `make`. NULL when the table cannot grow.
@@ -161,7 +171,7 @@ static struct jent *tab_find(struct jit16 *j, const struct jkey *k, int make) {
 }
 
 static struct jkey key_of(const struct jblock *b) {
-    return (struct jkey){ b->host, b->ip, b->cs, b->b16 ? 0 : b->ds, b->b16 ? 0 : b->ss };
+    return (struct jkey){ b->host, b->ip, b->cs, b->b16 ? 0 : b->ds, b->b16 ? 0 : b->ss, b->real };
 }
 
 // b's bytes counted in, or out, of j->wmap -- its fields (ascending) left out. A count that reaches
@@ -242,7 +252,8 @@ static uint32_t jc_slot(uint32_t ip, uint16_t cs) {
 // these selectors and checked against these descriptors -- guard_ok()'s fast answer.
 static struct jblock *jc_get(struct cpu16 *c, struct jit16 *j, uint32_t ip) {
     struct jblock *b = j->jc[jc_slot(ip, c->sreg[S_CS])];
-    if (!b || !b->live || b->ip != ip || b->cs != c->sreg[S_CS] || b->gen != c->desc_gen) return 0;
+    if (!b || !b->live || b->ip != ip || b->cs != c->sreg[S_CS] || b->gen != c->desc_gen || b->real != c->real)
+        return 0;
     if (!b->b16 && (b->ds != c->sreg[S_DS] || b->ss != c->sreg[S_SS])) return 0;
     return b;
 }
@@ -277,7 +288,7 @@ static int patch_jmp(struct cpu16 *c, struct jit16 *j, uint8_t *at, const uint8_
 static int link(struct cpu16 *c, struct jit16 *j, struct jblock *a, unsigned i, struct jblock *b) {
     struct jexit *x = &a->exit[i];
     if (x->to || !a->live || !b->live || x->ip != b->ip || a->cs != b->cs || a->b16 != b->b16 ||
-        !same_desc(&a->cs_d, &b->cs_d))
+        a->real != b->real || !same_desc(&a->cs_d, &b->cs_d))
         return 0;
     if (!a->b16 && (a->ds != b->ds || a->ss != b->ss || !same_desc(&a->ds_d, &b->ds_d) ||
                     !same_desc(&a->ss_d, &b->ss_d)))
@@ -424,6 +435,7 @@ static void lin_released(void *p, uint32_t size) {
 }
 
 static int guard_ok(struct cpu16 *c, struct jblock *b) {
+    if (b->real != c->real) return 0;
     if (b->b16) {                    // its data segments are read as it runs: CS alone was compiled in
         if (c->sreg[S_CS] != b->cs) return 0;
         if (c->desc_gen == b->gen) return 1;
@@ -511,6 +523,14 @@ static struct jblock *translate(struct cpu16 *c, struct jit16 *j, const uint8_t 
 //
 // A 16-BIT BLOCK RUNS ON THROUGH A SEGMENT LOAD: its accesses read c->jseg, made true again here. A
 // 32-bit one leaves when DS or SS changed, which it was compiled for.
+// AN INSTRUCTION THAT COUNTED MORE THAN ONE -- a REP, each repetition (string_op(), cpu16_movs()) --
+// breaks the entry check's sum (jit16_x86.c): the rest of the block may no longer fit in the run. Then
+// the block leaves after it unless a whole block still fits, and the interpreter runs to the end
+// exactly. `at`: c->steps before the instruction, whose own 1 the block counts.
+static int past_fit(const struct cpu16 *c, uint64_t at) {
+    return c->steps != at && c->steps + JIT_MAX_INSNS > c->jit_stop;
+}
+
 uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
     struct jit16 *j = c->jit;
     c->steps += done;
@@ -524,10 +544,12 @@ uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t don
         return 2;
     }
     j->st.callout[op & 511]++;
+    uint64_t at = c->steps;
     cpu16_jit_step(c);
     if (c->fault || c->exited) { j->st.callout_exit++; return 2; }
     if (c->cut || c->ip != next || c->sreg[S_CS] != cs || (!b16 && (c->sreg[S_DS] != ds || c->sreg[S_SS] != ss)) ||
-        c->desc_gen != gen || j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF)) {
+        c->desc_gen != gen || j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF) ||
+        past_fit(c, at)) {
         j->st.callout_exit++;
         return 1;
     }
@@ -539,13 +561,15 @@ uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done)
     struct jit16 *j = c->jit;
     uint64_t dropped = j->st.invalidated + j->st.flushes;
     int some = !((how >> 3) & 1) || ((how >> 2) & 1 ? c->r[R_CX].e : c->r[R_CX].w);   // a REP with CX 0 copies nothing
+    uint64_t at = c->steps + done;
     if (!cpu16_movs(c, how & 3, (how >> 2) & 1, (how >> 3) & 1, (int)(how >> 4) & 7))
         return jit16_callout(c, next, (how & 3) ? 0xA5 : 0xA4, done);
     c->steps += done;
     j->st.run_insns += done;
     j->st.movs += some;
     c->ip = next;
-    if (j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF)) {   // it copied over translated code
+    // It copied over translated code, or its repetitions leave the rest of the block no room (past_fit()).
+    if (j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF) || past_fit(c, at)) {
         j->st.callout_exit++;
         return 1;
     }
@@ -555,8 +579,11 @@ uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done)
 int jit16_run(struct cpu16 *c, uint64_t until) {
     struct jit16 *j = c->jit;
     int ran = 0;
-    // Not real mode, and not the DPMI host's own stubs, whose BOPs (C4 C4 nn) call the host.
-    if (j->off || c->real || c->fault || c->exited || (c->bop_cs && c->sreg[S_CS] == c->bop_cs)) return 0;
+    // Not the DPMI host's own stubs, whose BOPs (C4 C4 nn) call the host; and not while real mode's
+    // single-step trap is armed: the interpreter traps after each instruction (cpu16.c run()).
+    if (j->off || c->fault || c->exited || (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) ||
+        (c->real && (c->flags & F_TF)))
+        return 0;
     // BACK TO THE RUN LOOP AT EVERY TICK (CPU16_TICK_STEPS instructions), however many blocks are
     // left to run: the tick is what plays a wave buffer to its end and marks it done, and a game
     // polling for that in a loop that calls nothing -- Lighthouse after New Game, clicked early, or
@@ -568,6 +595,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
     c->jit_stop = stop;                  // where translated code stops (jit16_x86.c's branch(), exit_r9())
     struct jblock *from = 0;             // the block that just left through a direct exit...
     unsigned from_i = 0xFF;              // ...and which: linked to the next block run
+    int full = 0;                        // a block did not fit in the budget: the interpreter runs to its end
     while (c->steps < stop) {
         struct jblock *b = jc_get(c, j, c->ip);
         if (!b) {
@@ -575,7 +603,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
             const uint8_t *host = cpu16_code_at(c, c->ip, &avail);
             if (!host) break;
             int b16 = !c->cs32;
-            struct jkey k = { host, c->ip, c->sreg[S_CS], b16 ? 0 : c->sreg[S_DS], b16 ? 0 : c->sreg[S_SS] };
+            struct jkey k = { host, c->ip, c->sreg[S_CS], b16 ? 0 : c->sreg[S_DS], b16 ? 0 : c->sreg[S_SS], c->real };
             struct jent *e = tab_find(j, &k, 1);
             if (!e) break;
             b = e->b;
@@ -615,6 +643,12 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
         j->st.run_insns += n;
         ran = 1;
         if (until && c->cut) break;      // an interrupt to take: a budgeted run's (cpu16_run)
+        if (c->jit_early == JIT_EARLY_FULL) {
+            // Too few instructions left for the next block: the interpreter runs them, one at a time,
+            // to the end of the run, and only the next jump looks for a block again (no jit_resume).
+            full = 1;
+            break;
+        }
         if (c->jit_early) {
             // Left before an instruction it could not do: the interpreter does it, then looks again.
             // `b` and every block may be gone: a call-out can flush (cpu16_set_mmio()).
@@ -630,7 +664,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
         from_i = c->jit_exit;
     }
     // The interpreter takes the next instruction; whatever comes after it may start a block.
-    if (ran) c->jit_resume = 1;
+    if (ran && !full) c->jit_resume = 1;
     return ran;
 }
 

@@ -14,6 +14,7 @@
 #define JIT_CODE_MAX  (32u * 1024)   // its host code, at most (64 instructions' worst case and exits)
 #define JIT_NO_REL    0xFFFFFFFFu    // a block whose code is outside the arena (a test's segments)
 #define JIT_EXITS     2              // a block's direct exits that may be chained: a Jcc's two arms
+#define JIT_EARLY_FULL 2             // c->jit_early: the block did not fit in the run's budget and ran none of it
 
 struct jblock;
 
@@ -63,6 +64,7 @@ struct jblock {
     int16_t stop;                    // the opcode it ended BEFORE for want of it (0F xx: 256 + xx), or -1
     uint8_t live;
     uint8_t b16;                     // 16-bit code: its accesses read c->jseg, and DS and SS are not its key
+    uint8_t real;                    // real-mode code (stage 6): CS a paragraph, its own key apart
 };
 
 // A translated block's call into the interpreter for one instruction it lacks (at c->ip, flags

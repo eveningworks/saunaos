@@ -20,7 +20,9 @@
 // microsecond's steps, the ISA bus's -- DOSBox's IO delay -- or a loop polling
 // the OPL's status for its 80-microsecond timer would never see it expire.
 #include "dos16.h"
+#include "jit16.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -520,6 +522,12 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     else if (!dos16_max_speed(d)) d->cycles = DOS16_CYCLES_DEFAULT;
     else if (d->cycles < DOS16_CYCLES_MIN || d->cycles > DOS16_CYCLES_MAX) d->cycles = DOS16_CYCLES_DEFAULT;
     kbd16_tick(d);
+    // Real-mode code is translated too (stage 6), so the JIT starts with the program, not with a DPMI
+    // client's switch.
+    if (!c->jit && !d->no_jit && jit16_init(c, d->jit_threshold) < 0) {
+        fprintf(stderr, "w16: no memory for the JIT -- the program runs interpreted\n");
+        d->no_jit = 1;                               // asked once, not every millisecond
+    }
     d->pos = 0;
     while (d->pos < d->cycles) {
         pit_update(d);

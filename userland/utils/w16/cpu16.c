@@ -1401,6 +1401,10 @@ static void step(struct cpu16 *c) {
     struct insn in = { .seg = -1, .cs = c->sreg[S_CS], .ip = c->ip, .o32 = c->cs32, .a32 = c->cs32 };
     struct modrm m;
     uint8_t op;
+    // Before the first fetch: a fault there (IP past CS's limit) is this instruction's, not the last one's.
+    c->fault_cs = in.cs;
+    c->fault_ip = in.ip;
+    c->fault_sp = c->r[R_SP].e;
     for (;;) {
         op = fetch8(c);
         if (c->fault) return;
@@ -1417,9 +1421,6 @@ static void step(struct cpu16 *c) {
         else if (op == 0xF0) continue;
         else break;
     }
-    c->fault_cs = in.cs;
-    c->fault_ip = in.ip;
-    c->fault_sp = c->r[R_SP].e;
 
     if (op < 0x40 && (op & 7) < 6) {                      // the ALU block
         int alu_op = op >> 3, w = osz(&in, op & 1);
@@ -1861,7 +1862,7 @@ static int run(struct cpu16 *c, uint64_t max_steps) {
         // instruction would cost the interpreted code a lookup each.
         if (c->jit_probe) {
             c->jit_probe = 0;
-            if (c->jit && !c->real) {
+            if (c->jit) {
                 uint64_t before = c->steps;
                 if (jit16_run(c, until)) {
                     ticks(c, before, c->steps);   // a called-out REP can cross several periods
