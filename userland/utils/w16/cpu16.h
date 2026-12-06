@@ -224,7 +224,8 @@ struct cpu16 {
     uint16_t jseg_sel[CPU16_SREGS];
     uint32_t jseg_gen;
     uint8_t jseg_valid, jseg_ss_big;   // ...and SS's B bit: translated stack code is SP's, never ESP's
-    // A block that loops to its own start runs on until c->steps would pass jit_stop (jit16.c sets it);
+    // Translated code -- a block looping to its own start, blocks chained to each other -- runs on until
+    // c->steps with the run's count would pass jit_stop (jit16.c sets it);
     // jit_early says it left before an instruction it could not do, which the interpreter takes next.
     uint64_t jit_stop;
     // The host's device made an interrupt deliverable mid-slice (an unmask, an EOI, a port write that
