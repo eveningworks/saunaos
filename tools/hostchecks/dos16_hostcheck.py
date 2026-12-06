@@ -212,6 +212,8 @@ CONTROLS = [
      "        (void)was_low;\n", "synctest"),
     ("the 8042 loads its next byte at once", "pc16.c", "    if (d->kbc.obf) d->kbc.ready_ns = pc16_now_ns(d) + KBC_BYTE_NS;",
      "    (void)0;", "dpmitest"),
+    ("a reflected tick returns the flags its handler left", "dosdpmi16.c", "    if (f.kind == K_REFLECT && f.irq) {",
+     "    if (0) {", "dpmitest"),
     ("an NE marked for OS/2 is taken for Windows'", "mz.c", "&& at + 0x36 < size && sig[0x36] == 1) return 1;",
      "&& at + 0x36 < size && 0) return 1;", "necheck"),
     ("an unmasked IRQ waits for the slice's end", "pc16.c", "    if (d->in_slice && pic_ack(d, 1) >= 0) d->cpu.cut = 1;\n",

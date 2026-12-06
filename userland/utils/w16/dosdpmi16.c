@@ -70,6 +70,7 @@ struct frame {
     uint32_t st_off;              // structure, from 0303h
     uint32_t rm_sp_was;           // K_CALLRM: the real-mode SS:SP it began on (SS << 16 | SP)
     uint32_t cb_lin_was;          // K_CALLBACK: where cb_ss pointed before (a callback inside a callback)
+    uint8_t irq;                  // K_REFLECT of a PIC's vector: the interrupted code gets its own flags back
 };
 
 struct vec { uint16_t sel; uint32_t off; };
@@ -533,7 +534,13 @@ static int pm_default(struct dos16 *d, uint8_t n) {
             return 0;
         }
     }
-    if (!push_frame(d, K_REFLECT)) return -1;
+    // THE PIC'S VECTORS ARE TAKEN FOR HARDWARE INTERRUPTS BY NUMBER: no DOS or BIOS service answers
+    // there. Telling a software INT 70h by where its frame lies was weighed and dropped: a handler that
+    // IRETs without chaining leaves such a mark stale, and a later INT n from the same stack depth
+    // would lose its answer -- the commoner case by far.
+    struct frame *f = push_frame(d, K_REFLECT);
+    if (!f) return -1;
+    f->irq = (n >= 0x08 && n <= 0x0F) || (n >= 0x70 && n <= 0x77);
     to_real(d);
     rm_int(d, n);
     return 0;
@@ -1087,6 +1094,14 @@ static int rm_return(struct dos16 *d) {
         return -1;
     }
     struct frame f = p->fr[--p->nfr];
+    if (f.kind == K_REFLECT && f.irq) {
+        // A HARDWARE INTERRUPT answers nothing: the code it stopped resumes with its own registers and
+        // FLAGS from the frame, as the IRET a DPMI host's default handler ends with gives them back --
+        // not real mode's, nor those of a handler that changed them before chaining here.
+        ctx_load(c, &f.c);
+        pm_iret(d, 0);
+        return 0;
+    }
     if (f.kind == K_REFLECT) {
         uint32_t r[8];
         for (int i = 0; i < 8; i++) r[i] = c->r[i].e;

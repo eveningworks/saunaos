@@ -11,7 +11,9 @@
 ; real-mode callback called from real mode; a divide error caught by 0203h's handler and stepped
 ; over; DOS memory; a freed selector popped as null; selector 40h over the BIOS data area; linear
 ; memory; the virtual interrupt flag; a raw switch down and back; an IRQ 1 handler reading port 60h
-; and chaining down to the BIOS's, two grey Downs leaving two keys. Prints "DPMI OK" and ends with 0,
+; and chaining down to the BIOS's, two grey Downs leaving two keys; a tick reflected down to real
+; mode resuming the code it stopped with that code's own FLAGS, though the handler that chained to
+; the host's set CF. Prints "DPMI OK" and ends with 0,
 ; or names the step that failed and ends with 1.
         bits 16
         org 0x100
@@ -463,6 +465,25 @@ start:
         mov ax, [gs:1Ch]                ; taken
         mov [gs:1Ah], ax
 
+        step s_irqfl                    ; a tick reflected down to real mode resumes the code it stopped
+        mov word [ticks], 0             ; with ITS flags: irq0f sets CF before chaining to the host's
+        mov ax, 0205h
+        mov bl, 8
+        mov cx, cs
+        mov edx, irq0f
+        int 31h
+        jc bad
+        sti
+.fl:    clc                             ; a tick landing anywhere in the run after it must leave CF clear
+        times 16 jc bad
+        cmp word [ticks], 6
+        jb .fl
+        mov ax, 0205h                   ; the host's own back
+        mov bl, 8
+        mov cx, [old8 + 4]
+        mov edx, [old8]
+        int 31h
+
         step s_raw                      ; down to real mode and back by the raw switches
         mov ax, 0306h
         int 31h
@@ -501,6 +522,17 @@ irq0:                                   ; 32-bit frame; chains to the old handle
         mov byte [flag], 1
 .on:    pop ax
         pop ds
+        o32 jmp far [cs:old8]
+
+irq0f:                                  ; counts, sets CF, then the host's: none of it reaches the stopped code
+        push ds
+        push ax
+        mov ax, [cs:dsel]
+        mov ds, ax
+        inc word [ticks]
+        pop ax
+        pop ds
+        stc
         o32 jmp far [cs:old8]
 
 irq1:                                   ; 32-bit frame: a look at port 60h, then the old handler's
@@ -622,6 +654,7 @@ s_bda     db "selector 40h", 13, 10, "$"
 s_freed   db "freed selector popped", 13, 10, "$"
 s_vif     db "vif", 13, 10, "$"
 s_raw     db "raw switch", 13, 10, "$"
+s_irqfl   db "irq flags", 13, 10, "$"
 s_chain9  db "irq 1 chained", 13, 10, "$"
 xsrc     db "0123456789ABCDEF"
 xdst     times 16 db 0
