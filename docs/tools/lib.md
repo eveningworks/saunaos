@@ -32,7 +32,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 - **`runner_meta.py`** -- what runs each test, read from the test: a
   test's FOLDER names its runner and its `RUNNER = {...}` literal says the
   rest (`covers`, and optionally `name`, `args`, `vm`, `local`, `parallel`,
-  `needs`, `shared_vm`, `gate`, `manual` -- the module docstring has each
+  `needs`, `shared_vm`, `gate`, `manual`, `quiet` -- the module docstring has each
   key). Read with `ast.literal_eval`, never imported, so it must stay a
   plain literal; a list of dicts runs one tool more than once
   (`audio_test.py` and `audio_test.py --card hda`). `--check` is
@@ -910,7 +910,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   never pushed (`SAUNAOS_TEST_HISTORY=DIR` moves it, `=off` stops it).
   `preflight.sh`, `ktest_run.py`, `gui_regress.py` (a row per tool and
   one for the run) and every tool on `harness.Results` append a line as
-  they finish. Each line holds the commit and whether the tree was
+  they finish. A run may carry its TIMINGS too (`record(timings=)`,
+  `record --timing SECONDS=PART`): preflight's steps, ktest's suites and
+  any test of a second or more. `--times TOOL` puts the last run's parts
+  against the median of the `--last N` (default 10) before it, the ones
+  that grew by a fifth and two seconds first, marked SLOWER. Each line holds the commit and whether the tree was
   dirty, the verdict, the checks that failed, the duration, the
   checkout and its filesystem, the host's kernel and QEMU and its
   load, and a parent id tying a child run to its preflight or

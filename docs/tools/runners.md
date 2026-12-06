@@ -56,8 +56,16 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   boot-free test in `tools/tests/gate/` (found by folder) +
   `boot_smoke_test.py` + `usertest_run.py` (two shards) SIDE BY SIDE on
   their own disk copies, then `ktest_run.py` alone on a quiet host (the
-  kernel suite's machine-wide checks went red beside other guests; the
-  steps above stay in series for the same reason); an interrupted run
+  kernel suite's machine-wide checks went red beside other guests). The
+  steps between the ISO and the guests that boot nothing -- the NOGPL
+  build, the selftests, the font header, the gate hostchecks and the
+  boot-free gate tests -- run SIDE BY SIDE as the host lane, before any
+  guest is up, the static checks after them (`check_deps.py` must not
+  see `build/nogpl`). Every run ends with WHERE ITS TIME WENT, a step a
+  line (a failed one too, its last step included), records it in
+  `test_history.py`, and on a pass prints
+  `--times preflight` and `--times ktest_run`: each step and kernel
+  suite against its median, what grew marked SLOWER; an interrupted run
   stops its guests and removes their copies + a `git status --short` summary (`fs_switch_test.py` is NOT in it --
   that one needs a disk copy and a longer boot cycle, run it yourself
   after `kernel/fs/` changes), so

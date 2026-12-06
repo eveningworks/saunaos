@@ -405,7 +405,8 @@ ambiguous between the matrix and GitHub:
   (standing instruction, 2026-12-06): only the work whose result is read,
   build once and relink, side by side (`hostcheck.run_parallel()`); and
   report it precisely -- times before and after, the same results, N of M
-  red with every exception named (`docs/conventions/build.md`).
+  red with every exception named (`docs/conventions/build.md`). What grew
+  since earlier runs: `test_history.py --times preflight` (or `ktest_run`).
 - **`damage_sweep.py`/`damage_hunt.py` are in NO runner** -- run them by
   hand after touching anything that draws or damages
   (`docs/tools/tests-manual.md`). **A clean result proves nothing until

@@ -16,7 +16,12 @@ it is saved.
   `docs/guides/testing.md`
 
 - **`ktest_run.py`** -- drives the in-kernel test suite over serial and
-  turns it into an exit code -- what `make test` and CI run;
+  turns it into an exit code -- what `make test` and CI run. It says
+  WHERE THE SUITE'S TIME WENT, timing each test from the host's side of
+  the serial line (from the previous result to its own; a suite's
+  header to its first test is its setup) -- the slowest suites and tests
+  printed, every suite and each test of a second or more recorded in
+  `test_history.py` for `--times ktest_run`;
   `--virtio-disk PATH` attaches a second disk on virtio-blk, which then
   carries the filesystem while the IDE drive stays for the
   `[ata]`/`[atac]` suites, `--ahci-disk PATH` the same on an ICH9 AHCI

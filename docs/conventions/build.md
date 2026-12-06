@@ -1433,6 +1433,11 @@ tricks, in the order they paid:
 - **Cheap setup per worker over shared mutable state**: assembling the
   samples again is 0.13 s; a race between two workers is not.
 
+**And measured where it is spent, every run**: preflight prints a line per
+step and `ktest_run.py` its slowest suites and tests, both kept in
+`test_history.py`, whose `--times TOOL` marks what grew against the median
+of the runs before -- a check that got slower says so the day it does.
+
 **And precise**: a speed change is shown with the times before and after,
 gives the SAME results as before (compare the `ok` lines), and a control
 run reports N of M red and names every one that is not, with why -- the
