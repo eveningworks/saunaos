@@ -121,10 +121,12 @@ struct prog {
     int exit_code, has_exit;         // ...and the code it ended with
     int helper;                      // a DOS program beside Windows ones: not offered (side_holdings())
     int shown;                       // ...unless --show asked for it by name
+    int stale;                       // its answer is the one kept for an older file or w16: asked again
 };
 
 static struct prog *g_prog;
 static int g_nprog, g_next_check;
+static int g_nasked;                         // programs asked of w16 since find_programs(): no answer kept
 static int *g_view, g_nview;                 // the programs the sidebar's choice shows
 static struct w16_prefs g_def;               // the defaults
 static struct w16_folder *g_folders;         // the folders programs are listed from
@@ -331,10 +333,12 @@ static void add_need(struct prog *p, const char *line) {
 }
 
 // `w16 --check PATH`'s lines into `p`.
-static void check(struct prog *p) {
+// What w16's answer `out` (freed here; NULL: w16 could not be run) says `p` is.
+static void take_answer(struct prog *p, char *out) {
     p->checked = 1;
     p->dos = 0;                                  // its name said DOS; only w16's `dos` line says it runs
-    char *out = retro_check(p->path);
+    if (!p->name) set_str(&p->name, file_name(p->path));   // recheck() freed them; no answer keeps the file's
+    if (!p->title) set_str(&p->title, file_name(p->path));
     if (!out) return;
     int icon_row = -1;
     for (char *line = out; line && *line; ) {
@@ -398,6 +402,15 @@ static void check(struct prog *p) {
     free(p->title);
     p->title = w16_short_title(p->name);
     read_last(p);
+}
+
+// Asked of w16 when the answer it gave before is not kept or no longer current (check.c).
+static void check(struct prog *p) {
+    int current;
+    char *out = retro_cache_peek(p->path, &current);
+    if (out && !current) { free(out); out = 0; }
+    if (!out) g_nasked++;
+    take_answer(p, out ? out : retro_check_kept(p->path));
 }
 
 
@@ -476,7 +489,7 @@ static int drive_entry(void *ctx, const char *path, const struct ulist_entry *e)
 
 static void find_programs(void) {
     for (int i = 0; i < g_nprog; i++) prog_free(&g_prog[i]);
-    g_nprog = g_next_check = 0;
+    g_nprog = g_next_check = g_nasked = 0;
     g_nview = 0;                             // the list is stale: nothing is selected until build_view()
     for (int f = 0; f < g_nfolders; f++) {
         const char *dir = g_folders[f].path;
@@ -511,6 +524,16 @@ static void find_programs(void) {
         while (uwalk_step(&walk, drive_entry, &id)) {}
         uwalk_end(&walk);
     }
+    // What w16 answered before, at once: the list and the sidebar right from the first frame, and
+    // on_tick() asks w16 only of what is new or changed -- a changed one shown by its old answer
+    // until then, so its folder does not leave a section to come back.
+    for (int i = 0; i < g_nprog; i++) {
+        int current;
+        char *out = retro_cache_peek(g_prog[i].path, &current);
+        if (!out) continue;
+        take_answer(&g_prog[i], out);
+        g_prog[i].stale = !current;
+    }
 }
 
 // --- the sidebar: each system, its All, then the folders and drives holding its programs ----------
@@ -532,8 +555,9 @@ static int id_base(int id) { return id >= DOS_ID0 - 1 ? id - DOS_ID0 : id; }
 static int prog_sys(const struct prog *p) { return p->dos ? SYS_DOS : !p->checked || p->ok ? SYS_WIN : SYS_NONE; }
 
 static struct uui_sidebar_row *g_rows;       // each system's heading, All, then its folders and drives
-static unsigned char *g_side_has;            // per folder, then per drive: HAS_WIN, HAS_DOS (offered ones)
-enum { HAS_WIN = 1, HAS_DOS = 2 };
+static unsigned char *g_side_in;             // per folder, then per drive: the sections it is listed in
+enum { HAS_WIN = 1, HAS_DOS = 2 };           // side_holdings(): what a folder offers
+enum { IN_WIN = 1, IN_DOS = 2 };             // ...and so where it is listed (side_listing())
 static int g_side_slots;
 
 // What a folder is called: its own name, else the folder's.
@@ -549,7 +573,7 @@ static const char *folder_name(int id) {
     return id >= 0 && id < g_nfolders ? folder_label(&g_folders[id]) : "";
 }
 
-// The slot of g_side_has a program's folder or drive is.
+// The slot of g_side_in a program's folder or drive is.
 static int prog_slot(const struct prog *p) { return is_drive_id(p->folder) ? g_nfolders + p->folder - DRIVE_ID0 : p->folder; }
 
 // A program as the lists show it: a DOS helper in neither (side_holdings() says which are).
@@ -579,18 +603,33 @@ static void side_holdings(unsigned char *has) {
     }
 }
 
+// The sections each folder and drive is listed in, into `in`: MS-DOS when it offers DOS programs,
+// Windows 3.x when it offers Windows ones or no DOS ones. WHILE PROGRAMS ARE STILL BEING CHECKED
+// (`keep`) a folder stays in every section it is already listed in and can only gain one -- each
+// answer moved folders between the sections until the last came in.
+static int checks_pending(void) { return g_next_check < g_nprog; }
+static void side_listing(unsigned char *in, int slots, int keep) {
+    side_holdings(in);
+    for (int k = 0; k < slots; k++) {
+        int has = in[k];
+        in[k] = (unsigned char)((has & HAS_DOS ? IN_DOS : 0) | (has & HAS_WIN || !(has & HAS_DOS) ? IN_WIN : 0));
+        if (keep && g_side_in && g_side_slots == slots) in[k] |= g_side_in[k];
+    }
+}
+
 // Rebuilt whenever g_folders, the drives or what their programs are change: the labels point into them.
-static void build_sidebar(void) {
+static void build_sidebar_as(int keep) {
     int slots = g_nfolders + W16_DRIVES;
-    // The holdings first: g_rows is the sidebar's, so it moves only when the rows are set from it at once.
-    unsigned char *h = realloc(g_side_has, (size_t)slots);
+    // The listing first: g_rows is the sidebar's, so it moves only when the rows are set from it at once.
+    unsigned char *h = malloc((size_t)slots);
     if (!h) return;
-    g_side_has = h;
+    side_listing(h, slots, keep);
     struct uui_sidebar_row *g = realloc(g_rows, sizeof *g_rows * (size_t)(2 * (slots + 2)));
-    if (!g) { g_side_slots = 0; return; }        // follows again next time
+    if (!g) { free(h); g_side_slots = 0; return; }   // follows again next time
+    free(g_side_in);
+    g_side_in = h;
     g_rows = g;
     g_side_slots = slots;
-    side_holdings(h);
     int n = 0;
     static const struct { const char *heading, *icon, *all; int id; } SYS[] = {
         { "Windows 3.x", "win16", "All Windows programs", -2 },
@@ -602,7 +641,7 @@ static void build_sidebar(void) {
         for (int k = 0; k < slots; k++) {
             int drive = k >= g_nfolders, has = h[k], d = k - g_nfolders;
             if (drive && !g_drive_name[d][0]) continue;
-            if (s == SYS_DOS ? !(has & HAS_DOS) : !(has & HAS_WIN) && (has & HAS_DOS)) continue;
+            if (!(has & (s == SYS_DOS ? IN_DOS : IN_WIN))) continue;
             const char *label = drive ? g_drive_name[d] : folder_label(&g_folders[k]);
             g_rows[n++] = (struct uui_sidebar_row){ label, UUI_SIDEBAR_ITEM, 0, side_id(s, drive ? DRIVE_ID0 + d : k) };
         }
@@ -629,13 +668,17 @@ static void build_sidebar(void) {
     was = now;
 }
 
-// The checks found what some program is: the sidebar again when a folder's sections changed.
+static void build_sidebar(void) { build_sidebar_as(0); }
+
+// The checks found what some program is: the sidebar again when a folder's sections changed -- only
+// gaining sections while more answers are to come (side_listing()).
 static void sidebar_follow(void) {
-    if (g_side_slots != g_nfolders + W16_DRIVES) { build_sidebar(); return; }
+    int keep = checks_pending();
+    if (g_side_slots != g_nfolders + W16_DRIVES) { build_sidebar_as(keep); return; }
     unsigned char *now = malloc((size_t)g_side_slots);
     if (!now) return;
-    side_holdings(now);
-    if (memcmp(now, g_side_has, (size_t)g_side_slots)) build_sidebar();
+    side_listing(now, g_side_slots, keep);
+    if (memcmp(now, g_side_in, (size_t)g_side_slots)) build_sidebar_as(keep);
     free(now);
 }
 
@@ -1045,13 +1088,15 @@ static void fill_drive_c(const struct prog *p, unsigned mask, const struct w16_p
 // `w16 --check` once more for `p`, from nothing: after a DLL was supplied or its drive C: changed.
 static void recheck(struct prog *p) {
     char *path = p->path;
-    int folder = p->folder, bad = p->bad_copy;
+    int folder = p->folder, bad = p->bad_copy, shown = p->shown;
     p->path = 0;
     prog_free(p);
     p->path = path;
     p->folder = folder;
     p->bad_copy = bad;
-    check(p);
+    p->shown = shown;
+    p->exit_code = -1;                           // as add_prog() starts it, until read_last() says
+    take_answer(p, retro_check_kept(path));      // asked again: what it needs may have changed
 }
 
 // The program's own drive C: set to `path`, or back to the default (NULL).
@@ -3063,8 +3108,17 @@ static int on_tick(struct uapp *a) {
         build_view();
         did = 1;
     }
-    for (int k = 0; k < 3 && g_next_check < g_nprog; k++, did++)
-        if (!g_prog[g_next_check++].checked) check(&g_prog[g_next_check - 1]);   // a --show checks its own first
+    int pending = checks_pending();
+    for (int k = 0; k < 3 && g_next_check < g_nprog;) {   // three asked of w16; the answered skipped
+        struct prog *p = &g_prog[g_next_check++];
+        if (!p->checked) { check(p); k++; did++; }       // (a --show checks its own first)
+        else if (p->stale) { recheck(p); g_nasked++; k++; did++; }
+    }
+    if (pending && !checks_pending()) {          // the last answer: kept, and the sidebar as it settles
+        retro_cache_save();
+        ulogf("retrolauncher: checked %d programs, %d asked of w16\n", g_nprog, g_nasked);
+        did = 1;
+    }
     if (did) {
         sidebar_follow();
         build_view();
@@ -3186,6 +3240,7 @@ static void consume_show(void) {
             for (int i = 0; i < g_nprog; i++)
                 if (!strcmp(g_prog[i].path, line)) {
                     if (!g_prog[i].checked) check(&g_prog[i]);
+                    else if (g_prog[i].stale) recheck(&g_prog[i]);   // placed by w16's answer as it is now
                     g_prog[i].shown = 1;
                     at = i;
                 }
@@ -3409,6 +3464,7 @@ int main(int argc, char **argv) {
     g_sb.panes[2].text = g_st_need;  g_sb.panes[2].chars = 26;
     uui_infobar_init(&g_winbar, "win16", "Windows is not installed on drive C:.", "Install Windows...");
     windows_check(g_def.drive_c);
+    retro_cache_load(g_def.drive_c);
     find_programs();
     build_sidebar();
     uui_sidebar_select_id(&g_side, -1);

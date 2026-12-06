@@ -12,6 +12,16 @@
 // input and only w16, in its sandbox, ever reads it; this reads w16.
 char *retro_check(const char *path);
 
+// The answers w16 gave before, kept in the person's cache folder (check.c) so a start lists every
+// program it knows at once and asks w16 only of new or changed files. Only the main window loads
+// them; until then retro_cache_peek() answers NULL and retro_check_kept() keeps nothing.
+void retro_cache_load(const char *drive_c);   // the default drive C: (w16prefs.h), part of the key
+// The kept answer, or NULL; free(). *current: still w16's answer for the file as it is now -- else
+// only the best guess until w16 is asked again.
+char *retro_cache_peek(const char *path, int *current);
+char *retro_check_kept(const char *path);    // retro_check(), the answer kept
+void retro_cache_save(void);                 // the answers looked up since the load; the rest go
+
 // Everything `w16 --fonts` printed: Windows 3.11's own fonts on drive C:,
 // with a sample of each face. Same contract; fonts are hostile input too.
 char *retro_fonts(void);

@@ -244,6 +244,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `rename_gui_test.py` -- Rename many in the File Manager (base/urename.h, ui/uui_renamer.h),
 - `resize_edges_test.py` -- Resize a window from all EIGHT edges and corners, not just the grip
 - `resize_stride_test.py` -- a resized window is composited at the
+- `retro_cache_test.py` -- Retro Launcher keeps w16's answers: a second start asks w16 nothing, and the sidebar does not move
 - `retro_dos_test.py` -- Retro Launcher's DOS programs (DOS stage 5): the sidebar split by system, a DOS program's settings, Run and the prompt
 - `retro_list_test.py` -- Retro Launcher's list: the Details view, the search box and the order, as a person uses them
 - `scale_test.py` -- the display scale (`display.scale`, fontd's
