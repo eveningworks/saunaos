@@ -24,6 +24,8 @@ struct jit16_stats {
     uint64_t exit_slow;         // left before an access it could not prove (the interpreter ran it)
     uint64_t exit_end;          // left at the end of a block (a branch, or an instruction it lacks)
     uint64_t invalidated;       // blocks dropped by a store into their code
+    uint64_t fields;            // rewritten operands translated as loads (jit16_x86.c)
+    uint64_t fields_kept;       // stores into a code line that dropped nothing: such operands, or data beside code
     uint64_t flushes;           // the whole arena dropped because it was full
     uint64_t refused;           // block starts it could not translate (first instruction unknown)
     uint64_t code_bytes;        // host code written
@@ -54,7 +56,8 @@ int jit16_run(struct cpu16 *c, uint64_t until);
 // between cases).
 void jit16_flush(struct cpu16 *c);
 
-// A store into [rel, rel+len) of the arena: the blocks made from those bytes are dropped.
+// A store into [rel, rel+len) of the arena: the blocks made from those bytes are dropped -- unless it
+// lands inside operands they read as they run (jit16.c, self-modifying code).
 void jit16_store(struct cpu16 *c, uint32_t rel, uint32_t len);
 
 const struct jit16_stats *jit16_stats(const struct cpu16 *c);

@@ -17,6 +17,14 @@
 
 struct jblock;
 
+// An operand a block reads from guest memory as it runs instead of compiling it in -- an immediate
+// or displacement the program rewrites (jit16.c) -- by its arena offset: a store that lands inside
+// fields alone leaves the block alone.
+struct jfield {
+    uint32_t rel;
+    uint8_t n;
+};
+
 // A direct exit: a JMP rel32 at code + at that goes to its stub (code + out), which leaves the block,
 // until jit16.c CHAINS it -- patches it to go straight into the block for `ip` (QEMU's goto_tb).
 // Each linked exit is on its target's `in` list, so dropping the target can point it back.
@@ -50,6 +58,8 @@ struct jblock {
     struct jblock *unlink_next;      // dropped with exits still linked to it: jit16.c's list to point back
     struct jblock *page_next;        // the other blocks of its arena page
     struct jblock *all_next;         // every block, for the flush
+    struct jfield *fields;           // its operands read as it runs (malloc'd), nfields of them
+    uint32_t nfields;
     int16_t stop;                    // the opcode it ended BEFORE for want of it (0F xx: 256 + xx), or -1
     uint8_t live;
     uint8_t b16;                     // 16-bit code: its accesses read c->jseg, and DS and SS are not its key
@@ -75,8 +85,8 @@ const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip);
 
 // The translator: decodes guest code at `host` (`avail` bytes are readable) for CPU `c`, whose
 // segment registers it reads, and emits a block function into buf[0..cap). Fills b->ninsn,
-// b->len and b's segment snapshot, returns the host code's length -- 0 when not even the first
-// instruction can be translated, with *stop_op/*stop_0f naming it.
+// b->len, b->fields and b's segment snapshot, returns the host code's length -- 0 when not even the
+// first instruction can be translated, with *stop_op/*stop_0f naming it.
 uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host, uint32_t avail,
                          uint8_t *buf, uint32_t cap, int *stop_op, int *stop_0f);
 

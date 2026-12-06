@@ -23,6 +23,7 @@
 // segments are not compiled in. Every access reads the segment's arena offset and reach from
 // c->jseg (cpu16.h), so ES, DS and SS may change under a running block (jit16.c).
 #include "jit16_internal.h"
+#include <stdlib.h>
 #include <string.h>
 
 // --- the guest's state, as the host code addresses it (rbx = struct cpu16 *) ----------------
@@ -125,6 +126,18 @@ static void immw(struct em *e, int w, uint32_t v) {
     else b4(e, v);
 }
 
+// A REWRITTEN OPERAND loaded as the block runs, from the guest's bytes at host address p: n bytes
+// into reg32 (RAX, RCX, RDX or R9 -- not one whose low bits name RSP or RBP, which mean a SIB or
+// RIP here), zero-extended or, `sx`, sign-extended. No flags change.
+static void field_load(struct em *e, int reg, const uint8_t *p, int n, int sx) {
+    unsigned hi = reg & 8 ? 1 : 0;
+    b1(e, 0x48 | hi); b1(e, 0xB8 | (reg & 7)); b8(e, (uint64_t)(uintptr_t)p);   // mov reg64, p
+    if (hi) b1(e, 0x45);                                    // REX.RB: r9d, [r9]
+    if (n == 4) b1(e, 0x8B);                                // mov reg32, [reg64]
+    else { b1(e, 0x0F); b1(e, (sx ? 0xBE : 0xB6) | (n == 2 ? 1 : 0)); }   // movzx/movsx reg32, byte/word [reg64]
+    b1(e, (uint8_t)((reg & 7) << 3 | (reg & 7)));
+}
+
 // --- the decoded guest instruction --------------------------------------------------------
 
 struct jop {
@@ -138,12 +151,19 @@ struct jop {
     int32_t disp;
     uint32_t imm;                    // the immediate, or a branch's displacement, sign-extended
     int imm2;                        // C2's second operand is the immediate; others none
+    uint8_t disp_at, disp_n;         // where the displacement's bytes are in the instruction, and how many
+    uint8_t imm_at, imm_n;           // ...and the immediate's (the last one read: ENTER's second, C2's)
+    const uint8_t *disp_p, *imm_p;   // set by jit16_translate(): a REWRITTEN one, loaded from here as it runs
 };
 
 struct rd { const uint8_t *p; uint32_t n, at; int bad; };
 static uint32_t rd8(struct rd *r) { if (r->at >= r->n) { r->bad = 1; return 0; } return r->p[r->at++]; }
 static uint32_t rd16(struct rd *r) { uint32_t a = rd8(r); return a | rd8(r) << 8; }
 static uint32_t rd32(struct rd *r) { uint32_t a = rd16(r); return a | rd16(r) << 16; }
+static uint32_t rdn(struct rd *r, int n) { return n == 1 ? rd8(r) : n == 2 ? rd16(r) : rd32(r); }
+// A displacement or immediate of n bytes, its place in the instruction kept (jop's disp_at, imm_at).
+static uint32_t disp_rd(struct rd *r, struct jop *o, int n) { o->disp_at = (uint8_t)r->at; o->disp_n = (uint8_t)n; return rdn(r, n); }
+static uint32_t imm_rd(struct rd *r, struct jop *o, int n) { o->imm_at = (uint8_t)r->at; o->imm_n = (uint8_t)n; return rdn(r, n); }
 
 // A 32-bit ModRM (and SIB and displacement). The default segment is SS through EBP or ESP.
 static void modrm32(struct rd *r, struct jop *o, int seg_override) {
@@ -162,14 +182,14 @@ static void modrm32(struct rd *r, struct jop *o, int seg_override) {
         o->index = (s >> 3) & 7;
         if (o->index == 4) o->index = -1;
         o->base = s & 7;
-        if (o->base == 5 && o->mod == 0) { o->base = -1; o->disp = (int32_t)rd32(r); }
+        if (o->base == 5 && o->mod == 0) { o->base = -1; o->disp = (int32_t)disp_rd(r, o, 4); }
     } else if (o->rm == 5 && o->mod == 0) {
-        o->disp = (int32_t)rd32(r);
+        o->disp = (int32_t)disp_rd(r, o, 4);
     } else {
         o->base = o->rm;
     }
-    if (o->mod == 1) o->disp = (int8_t)rd8(r);
-    else if (o->mod == 2) o->disp = (int32_t)rd32(r);
+    if (o->mod == 1) o->disp = (int8_t)disp_rd(r, o, 1);
+    else if (o->mod == 2) o->disp = (int32_t)disp_rd(r, o, 4);
     o->seg = seg_override >= 0 ? seg_override : (o->base == R_BP || o->base == R_SP) ? S_SS : S_DS;
 }
 
@@ -188,12 +208,12 @@ static void modrm16(struct rd *r, struct jop *o, int seg_override) {
     o->disp = 0;
     if (o->mod == 3) return;
     if (o->mod == 0 && o->rm == 6) {
-        o->disp = (int32_t)rd16(r);
+        o->disp = (int32_t)disp_rd(r, o, 2);
     } else {
         o->base = B[o->rm];
         o->index = I[o->rm];
-        if (o->mod == 1) o->disp = (int8_t)rd8(r);
-        else if (o->mod == 2) o->disp = (int32_t)rd16(r);
+        if (o->mod == 1) o->disp = (int8_t)disp_rd(r, o, 1);
+        else if (o->mod == 2) o->disp = (int32_t)disp_rd(r, o, 2);
     }
     o->seg = seg_override >= 0 ? seg_override : o->base == R_BP ? S_SS : S_DS;
 }
@@ -237,12 +257,12 @@ static int decode(const uint8_t *p, uint32_t n, struct jop *o, int b16) {
                  op == 0x1BE || op == 0x1BF || op == 0x1A3 || op == 0x1AB || op == 0x1B3 || op == 0x1BB ||
                  op == 0x1A5 || op == 0x1AD)
             modrm_any(&r, o, seg);
-        else if (op == 0x1A4 || op == 0x1AC || op == 0x1BA) { modrm_any(&r, o, seg); o->imm = rd8(&r); }
+        else if (op == 0x1A4 || op == 0x1AC || op == 0x1BA) { modrm_any(&r, o, seg); o->imm = imm_rd(&r, o, 1); }
         else return 0;
     } else if (op < 0x40 && (op & 7) < 6) {
         if ((op & 7) < 4) modrm_any(&r, o, seg);
-        else if ((op & 7) == 4) o->imm = rd8(&r);
-        else o->imm = o->o16 ? rd16(&r) : rd32(&r);
+        else if ((op & 7) == 4) o->imm = imm_rd(&r, o, 1);
+        else o->imm = imm_rd(&r, o, o->o16 ? 2 : 4);
     } else {
         // dispatch-ok: one case per x86 opcode the translator takes, a set the 386 fixed in 1985.
         switch (op) {
@@ -253,10 +273,10 @@ static int decode(const uint8_t *p, uint32_t n, struct jop *o, int b16) {
         case 0x90: case 0x91: case 0x92: case 0x93: case 0x94: case 0x95: case 0x96: case 0x97:
         case 0x98: case 0x99: case 0x9C: case 0xC3: case 0xC9: case 0xF5: case 0xF8: case 0xF9: case 0xFC: case 0xFD:
             break;
-        case 0x68: o->imm = o->o16 ? rd16(&r) : rd32(&r); break;
-        case 0x6A: o->imm = (uint32_t)(int32_t)(int8_t)rd8(&r); break;
-        case 0x69: modrm_any(&r, o, seg); o->imm = o->o16 ? (uint32_t)(int32_t)(int16_t)rd16(&r) : rd32(&r); break;
-        case 0x6B: modrm_any(&r, o, seg); o->imm = (uint32_t)(int32_t)(int8_t)rd8(&r); break;
+        case 0x68: o->imm = imm_rd(&r, o, o->o16 ? 2 : 4); break;
+        case 0x6A: o->imm = (uint32_t)(int32_t)(int8_t)imm_rd(&r, o, 1); break;
+        case 0x69: modrm_any(&r, o, seg); o->imm = o->o16 ? (uint32_t)(int32_t)(int16_t)imm_rd(&r, o, 2) : imm_rd(&r, o, 4); break;
+        case 0x6B: modrm_any(&r, o, seg); o->imm = (uint32_t)(int32_t)(int8_t)imm_rd(&r, o, 1); break;
         case 0x70: case 0x71: case 0x72: case 0x73: case 0x74: case 0x75: case 0x76: case 0x77:
         case 0x78: case 0x79: case 0x7A: case 0x7B: case 0x7C: case 0x7D: case 0x7E: case 0x7F:
         case 0xE2: case 0xE3: case 0xEB:
@@ -264,11 +284,11 @@ static int decode(const uint8_t *p, uint32_t n, struct jop *o, int b16) {
             break;
         case 0x80: case 0x83: case 0xC0: case 0xC1: case 0xC6:
             modrm_any(&r, o, seg);
-            o->imm = op == 0x83 ? (uint32_t)(int32_t)(int8_t)rd8(&r) : rd8(&r);
+            o->imm = op == 0x83 ? (uint32_t)(int32_t)(int8_t)imm_rd(&r, o, 1) : imm_rd(&r, o, 1);
             break;
         case 0x81: case 0xC7:
             modrm_any(&r, o, seg);
-            o->imm = o->o16 ? rd16(&r) : rd32(&r);
+            o->imm = imm_rd(&r, o, o->o16 ? 2 : 4);
             break;
         case 0x84: case 0x85: case 0x86: case 0x87: case 0x88: case 0x89: case 0x8A: case 0x8B: case 0x8C:
         case 0x8D: case 0xD0: case 0xD1: case 0xD2: case 0xD3: case 0xFE: case 0xFF:
@@ -276,21 +296,21 @@ static int decode(const uint8_t *p, uint32_t n, struct jop *o, int b16) {
             break;
         case 0xF6: case 0xF7:
             modrm_any(&r, o, seg);
-            if (o->reg == 0) o->imm = op == 0xF6 ? rd8(&r) : o->o16 ? rd16(&r) : rd32(&r);
+            if (o->reg == 0) o->imm = imm_rd(&r, o, op == 0xF6 ? 1 : o->o16 ? 2 : 4);
             break;
         case 0xA0: case 0xA1: case 0xA2: case 0xA3:         // MOV to and from moffs16/32
-            o->disp = o->a16 ? (int32_t)rd16(&r) : (int32_t)rd32(&r);
+            o->disp = (int32_t)disp_rd(&r, o, o->a16 ? 2 : 4);
             o->seg = seg >= 0 ? seg : S_DS;
             break;
         case 0x06: case 0x0E: case 0x16: case 0x1E:          // PUSH ES, CS, SS, DS
             break;
-        case 0xA8: o->imm = rd8(&r); break;
-        case 0xA9: o->imm = o->o16 ? rd16(&r) : rd32(&r); break;
+        case 0xA8: o->imm = imm_rd(&r, o, 1); break;
+        case 0xA9: o->imm = imm_rd(&r, o, o->o16 ? 2 : 4); break;
         case 0xB0: case 0xB1: case 0xB2: case 0xB3: case 0xB4: case 0xB5: case 0xB6: case 0xB7:
-            o->imm = rd8(&r);
+            o->imm = imm_rd(&r, o, 1);
             break;
         case 0xB8: case 0xB9: case 0xBA: case 0xBB: case 0xBC: case 0xBD: case 0xBE: case 0xBF:
-            o->imm = o->o16 ? rd16(&r) : rd32(&r);
+            o->imm = imm_rd(&r, o, o->o16 ? 2 : 4);
             break;
         case 0xC2: o->imm = rd16(&r); o->imm2 = 1; break;
         case 0xD8: case 0xD9: case 0xDA: case 0xDB: case 0xDC: case 0xDD: case 0xDE: case 0xDF:
@@ -430,8 +450,10 @@ struct jx {
     int nls;
     struct jexit ex[JIT_EXITS];      // its direct exits that may be chained
     int nexit;
+    int nfields;
     struct fix fix[JIT_MAX_INSNS * 8];
     int nfix;
+    struct jfield fields[JIT_MAX_INSNS * 2];   // the rewritten operands it loads as it runs (jfield)
     struct fix out[JIT_MAX_INSNS];   // call-outs whose status says leave
     int nout;
     int fpu_live;                    // the x87's state is on the host's FPU here: entered, no call-out since
@@ -551,19 +573,27 @@ static void branch(struct jx *x, uint32_t target, uint32_t n) {
     if (idx != 0xFF) x->ex[idx] = (struct jexit){ .at = at, .ip = target };
 }
 
-// The offset in eax, for a memory operand's ModRM.
+// The offset in eax, for a memory operand's ModRM. No flags change: LEA uses it unspilled. A
+// rewritten displacement (o->disp_p) is loaded into ecx as the block runs and added after.
 static void ea(struct jx *x, const struct jop *o) {
     struct em *e = &x->e;
+    int32_t disp = o->disp_p ? 0 : o->disp;
     if (o->base >= 0) { struct loc l = greg(o->base); op1(e, 2, 0x8B, RAX, &l); }
     if (o->index >= 0) { struct loc l = greg(o->index); op1(e, 2, 0x8B, RDX, &l); }
     if (o->base >= 0 && o->index >= 0) {
-        b1(e, 0x8D); b1(e, 0x84); b1(e, (uint8_t)(o->scale << 6 | RDX << 3 | RAX)); b4(e, (uint32_t)o->disp);
+        b1(e, 0x8D); b1(e, 0x84); b1(e, (uint8_t)(o->scale << 6 | RDX << 3 | RAX)); b4(e, (uint32_t)disp);
     } else if (o->base >= 0) {
-        if (o->disp) { b1(e, 0x8D); b1(e, 0x80); b4(e, (uint32_t)o->disp); }   // lea eax, [rax+disp32]
+        if (disp) { b1(e, 0x8D); b1(e, 0x80); b4(e, (uint32_t)disp); }   // lea eax, [rax+disp32]
     } else if (o->index >= 0) {
-        b1(e, 0x8D); b1(e, 0x04); b1(e, (uint8_t)(o->scale << 6 | RDX << 3 | 5)); b4(e, (uint32_t)o->disp);
-    } else {
-        b1(e, 0xB8); b4(e, (uint32_t)o->disp);
+        b1(e, 0x8D); b1(e, 0x04); b1(e, (uint8_t)(o->scale << 6 | RDX << 3 | 5)); b4(e, (uint32_t)disp);
+    } else if (!o->disp_p) {
+        b1(e, 0xB8); b4(e, (uint32_t)disp);
+    }
+    if (o->disp_p) {
+        // A disp8 is signed; a 16-bit address's disp16 wraps with the sum below, so either extension does.
+        field_load(e, RCX, o->disp_p, o->disp_n, o->disp_n == 1);
+        if (o->base < 0 && o->index < 0) { b1(e, 0x89); b1(e, 0xC8); }        // mov eax, ecx
+        else { b1(e, 0x8D); b1(e, 0x04); b1(e, 0x08); }                       // lea eax, [rax+rcx]
     }
     if (o->a16) { b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0); }  // movzx eax, ax: 64 KiB wraps (no flags)
 }
@@ -957,6 +987,55 @@ static int x87(struct jx *x, const struct jop *o) {
     return 1;
 }
 
+// The count in ecx: CL's, or a rewritten immediate's as the block runs (o->imm_p).
+static void count_ecx(struct jx *x, const struct jop *o) {
+    if (o->imm_p) { field_load(&x->e, RCX, o->imm_p, 1, 0); return; }
+    struct loc cl = greg8(R_CX);
+    op2(&x->e, 2, 0x0F, 0xB6, RCX, &cl);                     // movzx ecx, byte [cl]
+}
+
+// A shift or rotate (`sub`, ModRM's reg) of `l` by a count known only as it runs: one of 0 changes
+// nothing, flags included.
+static int shift_by(struct jx *x, const struct jop *o, int w, int sub, const struct loc *l) {
+    struct em *e = &x->e;
+    spill(x);
+    count_ecx(x, o);
+    b1(e, 0xF6); b1(e, 0xC1); b1(e, 0x1F);                   // test cl, 31
+    b1(e, 0x74); b1(e, 0);                                   // jz past
+    uint32_t jz = pos(e) - 1;
+    if (sub == 2 || sub == 3) { struct loc f = gflags(); op2(e, 1, 0x0F, 0xBA, 4, &f); b1(e, 0); }
+    op1(e, w, w ? 0xD3 : 0xD2, sub, l);
+    b1(e, 0x9C); b1(e, 0x58);                                 // the result's flags, written back now
+    merge_rax(e, sub <= 3 ? (F_CF | F_OF) : ALL6);
+    if (!e->bad) e->start[jz] = (uint8_t)(pos(e) - (jz + 1));
+    x->pend = 0;
+    x->valid = 0;
+    return 1;
+}
+
+// SHLD or SHRD (`op`, the by-CL form: 0x1A5 or 0x1AD) of `l` by a count known only as it runs: one
+// of 0 changes nothing; a word's past 16 is undefined on a 386, the interpreter's.
+static int shld_by(struct jx *x, const struct jop *o, int w, int op, const struct loc *l) {
+    struct em *e = &x->e;
+    spill(x);
+    struct loc rl = greg(o->reg);
+    count_ecx(x, o);
+    b1(e, 0x83); b1(e, 0xE1); b1(e, 0x1F);                   // and ecx, 31
+    b1(e, 0x74); b1(e, 0);                                   // jz past
+    uint32_t jz = pos(e) - 1;
+    if (w == 1) { b1(e, 0x83); b1(e, 0xF9); b1(e, 16); jcc32(x, 0x7); }   // cmp ecx, 16; ja: the interpreter's
+    op1(e, w, 0x8B, RDX, &rl);
+    op2(e, w, 0x0F, (uint8_t)op, RDX, l);
+    b1(e, 0x9C); b1(e, 0x58);                                 // the result's flags, written back now
+    merge_rax(e, ALL6);
+    uint32_t d = pos(e) - (jz + 1);
+    if (d > 127) return 0;
+    if (!e->bad) e->start[jz] = (uint8_t)d;
+    x->pend = 0;
+    x->valid = 0;
+    return 1;
+}
+
 // Translates one instruction. 1: done, go on; 2: done, and the block ended with it; 0: cannot.
 static int insn(struct jx *x, const struct jop *o) {
     struct em *e = &x->e;
@@ -985,7 +1064,9 @@ static int insn(struct jx *x, const struct jop *o) {
             break;
         default:                                             // AL/AX/EAX op= imm
             rl = gwreg(R_AX, w);
+            if (o->imm_p) field_load(e, RDX, o->imm_p, o->imm_n, 0);
             if (reads) need_cf(x);
+            if (o->imm_p) { op1(e, w, (uint8_t)(alu << 3 | (w ? 1 : 0)), RDX, &rl); break; }   // op r/m, edx
             op1(e, w, w ? 0x81 : 0x80, alu, &rl);
             immw(e, w, o->imm);
             break;
@@ -1036,11 +1117,11 @@ static int insn(struct jx *x, const struct jop *o) {
         op2(e, 0, 0x0F, (uint8_t)(0x90 | (op & 15)), 0, &l);
         return 1;
     }
-    if (op >= 0xB0 && op <= 0xB7) { l = greg8(op & 7); op1(e, 0, 0xC6, 0, &l); b1(e, o->imm); return 1; }
-    if (op >= 0xB8 && op <= 0xBF) {
-        int w = size_of(o, 1);
-        l = greg(op & 7);
-        op1(e, w, 0xC7, 0, &l);
+    if (op >= 0xB0 && op <= 0xBF) {                         // MOV r, imm
+        int w = op <= 0xB7 ? 0 : size_of(o, 1);
+        l = w ? greg(op & 7) : greg8(op & 7);
+        if (o->imm_p) { field_load(e, RDX, o->imm_p, o->imm_n, 0); op1(e, w, w ? 0x89 : 0x88, RDX, &l); return 1; }
+        op1(e, w, w ? 0xC7 : 0xC6, 0, &l);
         immw(e, w, o->imm);
         return 1;
     }
@@ -1077,7 +1158,8 @@ static int insn(struct jx *x, const struct jop *o) {
     }
     case 0x68: case 0x6A: {                                  // PUSH imm
         int w = size_of(o, 1);
-        b1(e, 0x41); b1(e, 0xB9); b4(e, o->imm);             // mov r9d, imm
+        if (o->imm_p) field_load(e, R9, o->imm_p, o->imm_n, op == 0x6A);
+        else { b1(e, 0x41); b1(e, 0xB9); b4(e, o->imm); }    // mov r9d, imm
         if (!push_slot(x, w == 1 ? 2 : 4)) return 0;
         struct loc s = at_rax(x, S_SS);
         op1(e, w, 0x89, R9, &s);
@@ -1088,10 +1170,18 @@ static int insn(struct jx *x, const struct jop *o) {
         int w = size_of(o, 1);
         if (!rm_operand(x, o, w, 0, &l)) return 0;
         op1(e, w, 0x8B, RCX, &l);
+        rl = greg(o->reg);
+        if (o->imm_p) {
+            field_load(e, RDX, o->imm_p, o->imm_n, op == 0x6B);
+            if (w == 1) b1(e, 0x66);
+            b1(e, 0x0F); b1(e, 0xAF); b1(e, 0xCA);           // imul ecx, edx: CF and OF as the 3-operand form's
+            op1(e, w, 0x89, RCX, &rl);
+            produce(x, ALL6);
+            return 1;
+        }
         if (w == 1) b1(e, 0x66);
         if (op == 0x6B) { b1(e, 0x6B); b1(e, 0xC1); b1(e, o->imm); }
         else { b1(e, 0x69); b1(e, 0xC1); immw(e, w, o->imm); }
-        rl = greg(o->reg);
         op1(e, w, 0x89, RAX, &rl);
         produce(x, ALL6);
         return 1;
@@ -1099,8 +1189,10 @@ static int insn(struct jx *x, const struct jop *o) {
     case 0x80: case 0x81: case 0x83: {                      // group 1: r/m op= imm
         int w = op == 0x80 ? 0 : size_of(o, 1), alu = o->reg;
         if (!rm_operand(x, o, w, alu != 7, &l)) return 0;
+        if (o->imm_p) field_load(e, RDX, o->imm_p, o->imm_n, op == 0x83);
         if (alu == 2 || alu == 3) need_cf(x);
-        if (op == 0x83 && w) { op1(e, w, 0x83, alu, &l); b1(e, o->imm); }
+        if (o->imm_p) op1(e, w, (uint8_t)(alu << 3 | (w ? 1 : 0)), RDX, &l);   // op r/m, edx
+        else if (op == 0x83 && w) { op1(e, w, 0x83, alu, &l); b1(e, o->imm); }
         else { op1(e, w, w ? 0x81 : 0x80, alu, &l); immw(e, w, o->imm); }
         produce(x, ALL6);
         return 1;
@@ -1117,8 +1209,8 @@ static int insn(struct jx *x, const struct jop *o) {
     case 0xA8: case 0xA9: {                                  // TEST AL/eAX, imm
         int w = size_of(o, op & 1);
         l = gwreg(R_AX, w);
-        op1(e, w, w ? 0xF7 : 0xF6, 0, &l);
-        immw(e, w, o->imm);
+        if (o->imm_p) { field_load(e, RDX, o->imm_p, o->imm_n, 0); op1(e, w, w ? 0x85 : 0x84, RDX, &l); }
+        else { op1(e, w, w ? 0xF7 : 0xF6, 0, &l); immw(e, w, o->imm); }
         produce(x, ALL6);
         return 1;
     }
@@ -1178,6 +1270,10 @@ static int insn(struct jx *x, const struct jop *o) {
     }
     case 0xC0: case 0xC1: case 0xD0: case 0xD1: {            // shifts and rotates by a constant
         int w = size_of(o, op & 1), sub = o->reg == 6 ? 4 : o->reg;
+        if (o->imm_p) {                                      // ...rewritten: a count known as it runs
+            if (!rm_operand(x, o, w, 1, &l)) return 0;
+            return shift_by(x, o, w, sub, &l);
+        }
         unsigned n = (op <= 0xC1 ? o->imm : 1) & 0x1F;
         if (!rm_operand(x, o, w, n != 0, &l)) return 0;
         if (!n) return 1;                                    // no change at all, flags included
@@ -1187,23 +1283,10 @@ static int insn(struct jx *x, const struct jop *o) {
         produce(x, sub <= 3 ? (F_CF | F_OF) : ALL6);
         return 1;
     }
-    case 0xD2: case 0xD3: {                                  // ... by CL: a count of 0 changes nothing
+    case 0xD2: case 0xD3: {                                  // ... by CL
         int w = size_of(o, op & 1), sub = o->reg == 6 ? 4 : o->reg;
         if (!rm_operand(x, o, w, 1, &l)) return 0;
-        spill(x);
-        struct loc cl = greg8(R_CX);
-        op2(e, 2, 0x0F, 0xB6, RCX, &cl);                     // movzx ecx, byte [cl]
-        b1(e, 0xF6); b1(e, 0xC1); b1(e, 0x1F);               // test cl, 31
-        b1(e, 0x74); b1(e, 0);                               // jz past
-        uint32_t jz = pos(e) - 1;
-        if (sub == 2 || sub == 3) { struct loc f = gflags(); op2(e, 1, 0x0F, 0xBA, 4, &f); b1(e, 0); }
-        op1(e, w, w ? 0xD3 : 0xD2, sub, &l);
-        b1(e, 0x9C); b1(e, 0x58);                             // the result's flags, written back now
-        merge_rax(e, sub <= 3 ? (F_CF | F_OF) : ALL6);
-        if (!e->bad) e->start[jz] = (uint8_t)(pos(e) - (jz + 1));
-        x->pend = 0;
-        x->valid = 0;
-        return 1;
+        return shift_by(x, o, w, sub, &l);
     }
     case 0xC2: case 0xC3:                                    // RET, RET n
         if (!pop_slot(x, 0, op == 0xC2 ? (o->imm & 0xFFFF) : 0, x->b16 ? 2 : 4)) return 0;
@@ -1214,6 +1297,7 @@ static int insn(struct jx *x, const struct jop *o) {
     case 0xC6: case 0xC7: {                                  // MOV r/m, imm
         int w = size_of(o, op & 1);
         if (!rm_operand(x, o, w, 1, &l)) return 0;
+        if (o->imm_p) { field_load(e, RDX, o->imm_p, o->imm_n, 0); op1(e, w, w ? 0x89 : 0x88, RDX, &l); return 1; }
         op1(e, w, w ? 0xC7 : 0xC6, 0, &l);
         immw(e, w, o->imm);
         return 1;
@@ -1290,7 +1374,11 @@ static int insn(struct jx *x, const struct jop *o) {
         if (!rm_operand(x, o, w, writes, &l)) return 0;
         struct loc a = greg(R_AX), d = greg(R_DX);
         switch (o->reg) {
-        case 0: op1(e, w, w ? 0xF7 : 0xF6, 0, &l); immw(e, w, o->imm); produce(x, ALL6); return 1;
+        case 0:                                              // TEST r/m, imm
+            if (o->imm_p) { field_load(e, RDX, o->imm_p, o->imm_n, 0); op1(e, w, w ? 0x85 : 0x84, RDX, &l); }
+            else { op1(e, w, w ? 0xF7 : 0xF6, 0, &l); immw(e, w, o->imm); }
+            produce(x, ALL6);
+            return 1;
         case 2: op1(e, w, w ? 0xF7 : 0xF6, 2, &l); return 1;
         case 3: op1(e, w, w ? 0xF7 : 0xF6, 3, &l); produce(x, ALL6); return 1;
         case 4: case 5:                                      // MUL, IMUL: eDX:eAX (AX) = eAX * r/m
@@ -1384,6 +1472,10 @@ static int insn(struct jx *x, const struct jop *o) {
     }
     case 0x1A4: case 0x1AC: {                                // SHLD, SHRD by a constant
         int w = size_of(o, 1);
+        if (o->imm_p) {                                      // ...rewritten: the by-CL form's code
+            if (!rm_operand(x, o, w, 1, &l)) return 0;
+            return shld_by(x, o, w, op | 1, &l);
+        }
         unsigned n = o->imm & 0x1F;
         if (w == 1 && n > 16) return 0;                      // a word past 16: undefined on a 386, the interpreter's
         if (!rm_operand(x, o, w, 1, &l)) return 0;           // stored even when 0, as the interpreter does
@@ -1394,27 +1486,10 @@ static int insn(struct jx *x, const struct jop *o) {
         produce(x, ALL6);
         return 1;
     }
-    case 0x1A5: case 0x1AD: {                                // ... by CL: a count of 0 changes nothing
+    case 0x1A5: case 0x1AD: {                                // ... by CL
         int w = size_of(o, 1);
         if (!rm_operand(x, o, w, 1, &l)) return 0;
-        spill(x);
-        struct loc cl = greg8(R_CX);
-        rl = greg(o->reg);
-        op2(e, 2, 0x0F, 0xB6, RCX, &cl);                     // movzx ecx, byte [cl]
-        b1(e, 0x83); b1(e, 0xE1); b1(e, 0x1F);               // and ecx, 31
-        b1(e, 0x74); b1(e, 0);                               // jz past
-        uint32_t jz = pos(e) - 1;
-        if (w == 1) { b1(e, 0x83); b1(e, 0xF9); b1(e, 16); jcc32(x, 0x7); }   // cmp ecx, 16; ja: the interpreter's
-        op1(e, w, 0x8B, RDX, &rl);
-        op2(e, w, 0x0F, (uint8_t)op, RDX, &l);
-        b1(e, 0x9C); b1(e, 0x58);                             // the result's flags, written back now
-        merge_rax(e, ALL6);
-        uint32_t d = pos(e) - (jz + 1);
-        if (d > 127) return 0;
-        if (!e->bad) e->start[jz] = (uint8_t)d;
-        x->pend = 0;
-        x->valid = 0;
-        return 1;
+        return shld_by(x, o, w, op, &l);
     }
     case 0x1BA: {                                            // BT, BTS, BTR, BTC r/m, imm8: the offset modulo the size
         int w = size_of(o, 1);
@@ -1474,6 +1549,39 @@ static int insn(struct jx *x, const struct jop *o) {
     return 0;
 }
 
+// An immediate a rewritten copy of which the instruction's code can load as it runs (insn()); the
+// rest -- a branch's displacement, ENTER's, BT's -- stay compiled in, and a store there drops the block.
+static int imm_field_ok(const struct jop *o) {
+    int op = o->op;
+    if (op < 0x40) return (op & 7) == 4 || (op & 7) == 5;
+    if (op == 0xF6 || op == 0xF7) return o->reg == 0;
+    return op == 0x80 || op == 0x81 || op == 0x83 || op == 0xA8 || op == 0xA9 || (op >= 0xB0 && op <= 0xBF) ||
+           op == 0xC6 || op == 0xC7 || op == 0x68 || op == 0x6A || op == 0x69 || op == 0x6B ||
+           op == 0xC0 || op == 0xC1 || op == 0x1A4 || op == 0x1AC;
+}
+
+static int smc_any(const uint8_t *bits, uint32_t rel, unsigned n) {
+    for (unsigned k = 0; k < n; k++)
+        if (bits[(rel + k) >> 3] & (1u << ((rel + k) & 7))) return 1;
+    return 0;
+}
+
+// THE OPERANDS THE PROGRAM HAS REWRITTEN (c->jit_smc) are loaded from its bytes as the block runs
+// instead of compiled in, and named in x->fields so a store there leaves the block alone --
+// DOSBox's dynamic core's shape. Build's texture loops patch their immediates before every call.
+static void fields_of(struct jx *x, struct jop *o, uint32_t rel, const uint8_t *p) {
+    const uint8_t *bits = x->c->jit_smc;
+    int mem = (o->has_modrm && o->mod != 3) || (o->op >= 0xA0 && o->op <= 0xA3);
+    if (mem && o->disp_n && smc_any(bits, rel + o->disp_at, o->disp_n)) {
+        o->disp_p = p + o->disp_at;
+        x->fields[x->nfields++] = (struct jfield){ rel + o->disp_at, o->disp_n };
+    }
+    if (o->imm_n && imm_field_ok(o) && smc_any(bits, rel + o->imm_at, o->imm_n)) {
+        o->imm_p = p + o->imm_at;
+        x->fields[x->nfields++] = (struct jfield){ rel + o->imm_at, o->imm_n };
+    }
+}
+
 static int seg_setup(struct cpu16 *c, int s, struct seg *g, int reg) {
     const struct cpu16_desc *d = cpu16_seg(c, s);
     memset(g, 0, sizeof *g);
@@ -1504,6 +1612,8 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     struct jx *x = &xs;
     memset(x, 0, offsetof(struct jx, fix));
     x->nfix = 0;
+    b->fields = 0;
+    b->nfields = 0;
     x->nout = 0;
     x->c = c;
     x->b = b;
@@ -1583,12 +1693,15 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         uint8_t *mark = e->p;
         uint16_t pend = x->pend, valid = x->valid;
         int nfix = x->nfix, nls = x->nls, nexit = x->nexit;   // an end undone takes its stubs with it (LOOP)
+        int nfields = x->nfields;
+        if (c->jit_smc && b->rel != JIT_NO_REL) fields_of(x, &o, b->rel + at, host + at);
         int r = insn(x, &o);
         if (!r || e->bad) {                                  // undone: called out, or the block ends here
             e->p = mark;
             e->bad = 0;
             x->pend = pend;
             x->valid = valid;
+            x->nfields = nfields;
             x->nfix = nfix;
             x->nls = nls;
             x->nexit = nexit;
@@ -1669,5 +1782,10 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     b->body = x->body;
     b->nexit = (uint8_t)x->nexit;
     for (int i = 0; i < x->nexit; i++) b->exit[i] = x->ex[i];
+    // Without the list the code still reads its fields as it runs: a store there then drops it.
+    if (x->nfields && (b->fields = malloc((size_t)x->nfields * sizeof *b->fields))) {
+        memcpy(b->fields, x->fields, (size_t)x->nfields * sizeof *b->fields);
+        b->nfields = (uint32_t)x->nfields;
+    }
     return pos(e);
 }

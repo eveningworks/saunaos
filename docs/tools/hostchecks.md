@@ -1181,7 +1181,11 @@ the rest in the sweep. Each stays a standalone script with its own
   inside blocks (the IN's value made from the instruction count, and
   every port access's count compared), a store rewriting a chained-to
   block on some passes, and the JIT flushed from inside some OUTs. It must also have chained, jumped through the cache and dropped
-  a block. The translated fuzz runs it again under ASan, its random
+  a block. Then SELF-MODIFYING OPERANDS (`jit_smc_test()`): a loop
+  patching MOV, ADD, 83 and shift/SHLD immediates, displacements (one
+  wrapping at 64 KiB) and a moffs into a routine it calls 300 times; the
+  routine must be dropped once, then run translated with its fields read
+  as it runs. The translated fuzz runs both again under ASan, its random
   code's port I/O flushing from inside call-outs too.
   JIT controls: a limit check and the arena's bound 64 bytes
   late, a store into translated code missed, ADC losing its carry, INC
@@ -1192,7 +1196,10 @@ the rest in the sweep. Each stays a standalone script with its own
   limit 64 bytes late, a looping block counting no instruction, a block
   ending at 64 KiB leaving IP at 10000h; a dropped block's chained jumps
   never pointed back, a port called out from a block seeing the count
-  the block started at; and for the x87, a wrong FIP or FDP, the state not
+  the block started at; a rewritten immediate or displacement compiled
+  in while its stores keep the block, a based displacement losing its
+  base, an 83's imm8 zero-extended, a dropped block's lines left
+  unmarked; and for the x87, a wrong FIP or FDP, the state not
   entered again after a call-out, a pending exception run past. Its driver,
   `tools/w16/cpu16_check.c`, puts 16-bit code, data and stack segments in
   the process's LDT (`modify_ldt`, Wine's route), and runs each random

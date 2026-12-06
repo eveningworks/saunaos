@@ -588,6 +588,9 @@ static int run_file(int argc, char **argv) {
                (unsigned long long)js->runs, (unsigned long long)js->links, (unsigned long long)js->lookup_hit,
                (unsigned long long)js->lookup_miss);
     if (js && jit_stats) printf("jit %llu MOVS copied in one piece\n", (unsigned long long)js->movs);
+    if (js && jit_stats)
+        printf("jit %llu dropped by a store, %llu rewritten operands read as they run, %llu stores into code lines kept every block\n",
+               (unsigned long long)js->invalidated, (unsigned long long)js->fields, (unsigned long long)js->fields_kept);
     if (js && jit_stats) {                            // what the translator lacks, most often first
         const uint64_t *tabs[2] = { js->callout, js->run_stop };
         for (int t = 0; t < 2; t++) {

@@ -776,7 +776,7 @@ static int fuzz(unsigned cases, int jit) {
     static uint8_t s_code[0x400], s_data[0x300], s_stack[0x200], s_arena[0x1000];
     uint8_t *code = s_code, *data = s_data, *stack = s_stack, *arena = s_arena;
     struct jit16 *jj = 0;
-    uint8_t *jlines = 0;
+    uint8_t *jlines = 0, *jsmc = 0;
     if (jit) {
         // The JIT translates random bytes at their first arrival, and every case starts it again.
         code = guarded(sizeof s_code);
@@ -790,6 +790,7 @@ static int fuzz(unsigned cases, int jit) {
         if (jit16_init(&t, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
         jj = t.jit;
         jlines = t.jit_lines;
+        jsmc = t.jit_smc;
     }
     unsigned faults = 0, exits = 0, budget = 0;
     for (unsigned k = 0; k < cases; k++) {
@@ -797,6 +798,7 @@ static int fuzz(unsigned cases, int jit) {
         memset(&c, 0, sizeof c);
         c.jit = jj;
         c.jit_lines = jlines;
+        c.jit_smc = jsmc;
         memset(g_desc, 0, sizeof g_desc);
         c.desc = g_desc;
         c.thunk = fuzz_thunk;
@@ -850,6 +852,7 @@ static int fuzz(unsigned cases, int jit) {
         memset(&t, 0, sizeof t);
         t.jit = jj;
         t.jit_lines = jlines;
+        t.jit_smc = jsmc;
         t.lin = arena;
         t.lin_size = sizeof s_arena;
         const struct jit16_stats *s = jit16_stats(&t);
@@ -940,13 +943,16 @@ static int jit_differs(const struct regs *in, const uint8_t *test, unsigned len,
     static struct cpu16_desc di[CPU16_MAX_DESC], dj[CPU16_MAX_DESC];
     struct cpu16 *cj = shape ? &g_jca : &g_jc;
     struct jit16 *j = cj->jit;
-    uint8_t *lines = cj->jit_lines;
+    uint8_t *lines = cj->jit_lines, *smc = cj->jit_smc;
     memset(&ci, 0, sizeof ci);
     memset(cj, 0, sizeof *cj);
     cj->jit = j;
     cj->jit_lines = lines;
+    cj->jit_smc = smc;
     if (shape) { cj->lin = g_arena_j; cj->lin_size = JARENA; }
     jit16_flush(cj);                 // the code buffer holds a new case
+    // ...and no earlier case's stores decide which of its operands are read as it runs.
+    if (cj->jit_smc) { memset(cj->jit_smc, 0, JARENA >> 3); memset(cj->jit_lines, 0, JARENA >> CPU16_JIT_LINE); }
 
     // Both runs from the same bytes: the data the native run will start from, HLT after the code.
     memset(g_arena_i, 0, JARENA);
@@ -1072,14 +1078,17 @@ static int jit16_differs(const struct regs *in0, const uint8_t *test, unsigned l
     static struct cpu16_desc di[CPU16_MAX_DESC], dj[CPU16_MAX_DESC];
     struct cpu16 *cj = &g_j16;
     struct jit16 *j = cj->jit;
-    uint8_t *lines = cj->jit_lines;
+    uint8_t *lines = cj->jit_lines, *smc = cj->jit_smc;
     memset(&ci, 0, sizeof ci);
     memset(cj, 0, sizeof *cj);
     cj->jit = j;
     cj->jit_lines = lines;
+    cj->jit_smc = smc;
     cj->lin = g16_arena_j;
     cj->lin_size = J16_ARENA;
     jit16_flush(cj);
+    memset(cj->jit_smc, 0, J16_ARENA >> 3);  // no earlier case's stores decide its operands
+    memset(cj->jit_lines, 0, J16_ARENA >> CPU16_JIT_LINE);
 
     memset(g16_arena_i, 0, J16_ARENA);
     memcpy(g16_arena_i + at, g_data, 0x10000);
@@ -1291,19 +1300,66 @@ static int chain_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint
     if (out && n % 64 == 63 && c->jit) jit16_flush(c);
     return 0;
 }
+// One of a pair of runs -- the interpreter's (r 0) and the JIT's (r 1) -- of `prog` at arena offset
+// 100h: 16-bit code in ordinary segments there (DS's offsets are CS's), or 32-bit flat code (DS's
+// offsets are the arena's). Registers zero, a stack of its own.
+static void jit_pair_setup(struct cpu16 *c, struct cpu16_desc *d, uint8_t *arena, uint32_t size, int b16, int r,
+                           const uint8_t *prog, unsigned len) {
+    if (r) {
+        jit16_flush(c);              // and what the last program's stores said about its code
+        memset(c->jit_lines, 0, size >> CPU16_JIT_LINE);
+        memset(c->jit_smc, 0, size >> 3);
+    } else {
+        memset(c, 0, sizeof *c);
+    }
+    memset(arena, 0, size);
+    memcpy(arena + 0x100, prog, len);
+    memset(d, 0, sizeof(struct cpu16_desc) * CPU16_MAX_DESC);
+    if (b16) {                                   // ordinary segments inside the arena, as 16-bit code needs
+        d[E_CODE] = (struct cpu16_desc){ .base = arena + 0x100, .limit = len - 1, .kind = D_CODE, .owner = 1 };
+        d[E_DATA] = (struct cpu16_desc){ .base = arena + 0x100, .limit = 0xFFFF, .kind = D_DATA, .owner = 2 };
+        d[E_STACK] = (struct cpu16_desc){ .base = arena + 0x20000, .limit = 0xFFFF, .kind = D_DATA, .owner = 3 };
+    } else {                                     // flat code and data, a Win386 program's shape
+        d[E_CODE] = (struct cpu16_desc){ .lin = 0x80000100u, .limit = len - 1, .kind = D_CODE,
+                                         .flags = CPU16_DF_BIG | CPU16_DF_LIN, .owner = 1 };
+        d[E_DATA] = (struct cpu16_desc){ .lin = 0x80000000u, .limit = 0xFFFFFFFFu, .kind = D_DATA,
+                                         .flags = CPU16_DF_LIN, .owner = 2 };
+        d[E_STACK] = (struct cpu16_desc){ .base = r ? g_jstack : g_istack, .limit = 0xFFFF, .kind = D_DATA,
+                                          .owner = 3, .flags = CPU16_DF_BIG };
+    }
+    c->desc = d;
+    c->lin = arena;
+    c->lin_size = size;
+    c->lin_origin = 0x80000000u;
+    c->sreg[S_CS] = SEL(E_CODE);
+    c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = SEL(E_DATA);
+    c->sreg[S_SS] = SEL(E_STACK);
+    for (int i = 0; i < 8; i++) c->r[i].e = 0;
+    c->r[R_SP].e = 0xF000;
+    c->flags = 0x0202;
+    c->ip = 0;
+    c->cs32 = (uint8_t)!b16;
+    c->fault = 0;
+    c->tick = 0;
+    c->io = 0;
+    c->steps = 0;
+    for (int i = 0; i < CPU16_SREGS; i++) c->segc[i] = 0;
+    cpu16_desc_changed(c);
+}
+
 static int jit_chain_test(int b16) {
     // 32-bit:  mov ecx,200 / A: in al,40h / add ebx,eax / call F / jmp B / F: add edx,ecx / out 41h,al /
-    // ret / B: test cl,7 / jnz Q / mov [P+1],cl / Q: jmp P / P: mov esi,imm / add edi,esi / dec ecx /
-    // jnz A / hlt -- the 16-bit one the same at word sizes. Code and data at arena offset 100h.
+    // ret / B: test cl,7 / jnz Q / mov [P+3],cl / Q: jmp P / P: bts edi,ib / add edi,ecx / dec ecx /
+    // jnz A / hlt -- the 16-bit one the same at word sizes. Code and data at arena offset 100h. BTS's
+    // immediate is one a block compiles in, so the store drops P (a MOV's would be read as it runs).
     static const uint8_t p32[] = {
         0xB9, 0xC8, 0x00, 0x00, 0x00, 0xE4, 0x40, 0x01, 0xC3, 0xE8, 0x02, 0x00, 0x00, 0x00, 0xEB, 0x05,
-        0x01, 0xCA, 0xE6, 0x41, 0xC3, 0xF6, 0xC1, 0x07, 0x75, 0x06, 0x88, 0x0D, 0x23, 0x01, 0x00, 0x00,
-        0xEB, 0x00, 0xBE, 0x11, 0x11, 0x11, 0x11, 0x01, 0xF7, 0x49, 0x0F, 0x85, 0xD5, 0xFF, 0xFF, 0xFF,
-        0xF4 };
+        0x01, 0xCA, 0xE6, 0x41, 0xC3, 0xF6, 0xC1, 0x07, 0x75, 0x06, 0x88, 0x0D, 0x25, 0x01, 0x00, 0x00,
+        0xEB, 0x00, 0x0F, 0xBA, 0xEF, 0x01, 0x01, 0xCF, 0x49, 0x75, 0xDA, 0xF4 };
     static const uint8_t p16[] = {
         0xB9, 0xC8, 0x00, 0xE4, 0x40, 0x01, 0xC3, 0xE8, 0x02, 0x00, 0xEB, 0x05, 0x01, 0xCA, 0xE6, 0x41,
-        0xC3, 0xF6, 0xC1, 0x07, 0x75, 0x04, 0x88, 0x0E, 0x1D, 0x00, 0xEB, 0x00, 0xBE, 0x11, 0x11, 0x01,
-        0xF7, 0x49, 0x75, 0xDF, 0xF4 };
+        0xC3, 0xF6, 0xC1, 0x07, 0x75, 0x04, 0x88, 0x0E, 0x1F, 0x00, 0xEB, 0x00, 0x0F, 0xBA, 0xEF, 0x01,
+        0x01, 0xCF, 0x49, 0x75, 0xDE, 0xF4 };
     const uint8_t *prog = b16 ? p16 : p32;
     unsigned len = b16 ? sizeof p16 : sizeof p32;
     struct cpu16 *cj = b16 ? &g_j16 : &g_jca;
@@ -1314,42 +1370,8 @@ static int jit_chain_test(int b16) {
     struct cpu16 *cs[2] = { &ci, cj };
     for (int r = 0; r < 2; r++) {
         struct cpu16 *c = cs[r];
-        struct cpu16_desc *d = desc[r];
-        if (r) jit16_flush(c);
-        else memset(c, 0, sizeof *c);
-        memset(arena[r], 0, size);
-        memcpy(arena[r] + 0x100, prog, len);
-        memset(d, 0, sizeof desc[r]);
-        if (b16) {                                   // ordinary segments inside the arena, as 16-bit code needs
-            d[E_CODE] = (struct cpu16_desc){ .base = arena[r] + 0x100, .limit = len - 1, .kind = D_CODE, .owner = 1 };
-            d[E_DATA] = (struct cpu16_desc){ .base = arena[r] + 0x100, .limit = 0xFFFF, .kind = D_DATA, .owner = 2 };
-            d[E_STACK] = (struct cpu16_desc){ .base = arena[r] + 0x20000, .limit = 0xFFFF, .kind = D_DATA, .owner = 3 };
-        } else {                                     // flat code and data, a Win386 program's shape
-            d[E_CODE] = (struct cpu16_desc){ .lin = 0x80000100u, .limit = len - 1, .kind = D_CODE,
-                                             .flags = CPU16_DF_BIG | CPU16_DF_LIN, .owner = 1 };
-            d[E_DATA] = (struct cpu16_desc){ .lin = 0x80000000u, .limit = 0xFFFFFFFFu, .kind = D_DATA,
-                                             .flags = CPU16_DF_LIN, .owner = 2 };
-            d[E_STACK] = (struct cpu16_desc){ .base = r ? g_jstack : g_istack, .limit = 0xFFFF, .kind = D_DATA,
-                                              .owner = 3, .flags = CPU16_DF_BIG };
-        }
-        c->desc = d;
-        c->lin = arena[r];
-        c->lin_size = size;
-        c->lin_origin = 0x80000000u;
-        c->sreg[S_CS] = SEL(E_CODE);
-        c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = SEL(E_DATA);
-        c->sreg[S_SS] = SEL(E_STACK);
-        for (int i = 0; i < 8; i++) c->r[i].e = 0;
-        c->r[R_SP].e = 0xF000;
-        c->flags = 0x0202;
-        c->ip = 0;
-        c->cs32 = (uint8_t)!b16;
-        c->fault = 0;
-        c->tick = 0;
+        jit_pair_setup(c, desc[r], arena[r], size, b16, r, prog, len);
         c->io = chain_io;
-        c->steps = 0;
-        for (int i = 0; i < CPU16_SREGS; i++) c->segc[i] = 0;
-        cpu16_desc_changed(c);
         g_cio_run = (unsigned)r;
         g_ncio[r] = 0;
         const struct jit16_stats *st = r ? jit16_stats(c) : 0;
@@ -1387,6 +1409,88 @@ static int jit_chain_test(int b16) {
     return 1;
 }
 
+// SELF-MODIFYING OPERANDS, Build's texture loops' shape: a loop patches every kind of field a block
+// may read as it runs -- MOV r and ADD r/m immediates, an 83's sign-extended imm8, a displacement
+// with no base, with one (16-bit: wrapping at 64 KiB) and a moffs, a shift's and SHLD's count --
+// into a routine it then calls, 300 times. Registers and memory must be the interpreter's, the JIT
+// must have read rewritten fields, and the routine's block must have been dropped only while its
+// fields were being learnt: one dropped at every call is right but runs interpreted.
+static int jit_smc_test(int b16) {
+    // 32-bit:  mov ecx,300 / O: mov eax,ecx / imul eax,eax,9E3779B1h / mov [F_MOV],eax / mov [F_ADD],ecx /
+    // mov edx,ecx / and edx,15 / lea edx,[edx*4+2000h] / mov [F_DISP],edx / mov [F_DISPB],edx /
+    // mov [F_MOFFS],edx / mov [F_SHIFT],cl / mov [F_SHLD],cl / mov [F_IMM8],al / call I / dec ecx / jnz O /
+    // hlt / I: mov edi,imm32 / add ebx,imm32 / mov edx,[disp32] / xor esi,esi / add edx,[esi+disp32] /
+    // mov eax,[moffs] / shl edx,ib / shld ebx,edx,ib / add ebx,byte ib / add ebx,edx / add ebx,edi /
+    // xor ebx,eax / ret -- the 16-bit one the same at word sizes, its counts within 15, its based
+    // displacement F000h + 2n with SI 1000h, wrapping. F_x: each field's DS offset. I starts a line
+    // (`align 64`) of its own, so its first translation compiles the fields in and the first patch
+    // after drops it: the routine's other patches are then seen through the line left marked.
+    static const uint8_t p32[] = {
+        0xB9, 0x2C, 0x01, 0x00, 0x00, 0x89, 0xC8, 0x69, 0xC0, 0xB1, 0x79, 0x37, 0x9E, 0xA3, 0x81, 0x01,
+        0x00, 0x00, 0x89, 0x0D, 0x87, 0x01, 0x00, 0x00, 0x89, 0xCA, 0x83, 0xE2, 0x0F, 0x8D, 0x14, 0x95,
+        0x00, 0x20, 0x00, 0x00, 0x89, 0x15, 0x8D, 0x01, 0x00, 0x00, 0x89, 0x15, 0x95, 0x01, 0x00, 0x00,
+        0x89, 0x15, 0x9A, 0x01, 0x00, 0x00, 0x88, 0x0D, 0xA0, 0x01, 0x00, 0x00, 0x88, 0x0D, 0xA4, 0x01,
+        0x00, 0x00, 0xA2, 0xA7, 0x01, 0x00, 0x00, 0xE8, 0x34, 0x00, 0x00, 0x00, 0x49, 0x75, 0xB6, 0xF4,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0xBF, 0x11, 0x11, 0x11, 0x11, 0x81, 0xC3, 0x22, 0x22, 0x22, 0x22, 0x8B, 0x15, 0x33, 0x33, 0x33,
+        0x33, 0x31, 0xF6, 0x03, 0x96, 0x44, 0x44, 0x44, 0x44, 0xA1, 0x55, 0x55, 0x55, 0x55, 0xC1, 0xE2,
+        0x03, 0x0F, 0xA4, 0xD3, 0x05, 0x83, 0xC3, 0x07, 0x01, 0xD3, 0x01, 0xFB, 0x31, 0xC3, 0xC3 };
+    static const uint8_t p16[] = {
+        0xB9, 0x2C, 0x01, 0x89, 0xC8, 0x69, 0xC0, 0x37, 0x9E, 0xA3, 0x81, 0x00, 0x89, 0x0E, 0x85, 0x00,
+        0x89, 0xCA, 0x83, 0xE2, 0x0F, 0xD1, 0xE2, 0x81, 0xC2, 0x00, 0x20, 0x89, 0x16, 0x89, 0x00, 0x81,
+        0xEA, 0x00, 0x30, 0x89, 0x16, 0x90, 0x00, 0x81, 0xC2, 0x00, 0x30, 0x89, 0x16, 0x93, 0x00, 0x88,
+        0xCA, 0x80, 0xE2, 0x0F, 0x88, 0x16, 0x97, 0x00, 0x88, 0x16, 0x9B, 0x00, 0xA2, 0x9E, 0x00, 0xE8,
+        0x3E, 0x00, 0x49, 0x75, 0xBE, 0xF4, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0xBF, 0x11, 0x11, 0x81, 0xC3, 0x22, 0x22, 0x8B, 0x16, 0x33, 0x33, 0xBE, 0x00, 0x10, 0x03, 0x94,
+        0x44, 0x44, 0xA1, 0x55, 0x55, 0xC1, 0xE2, 0x03, 0x0F, 0xA4, 0xD3, 0x05, 0x83, 0xC3, 0x07, 0x01,
+        0xD3, 0x01, 0xFB, 0x31, 0xC3, 0xC3 };
+    const uint8_t *prog = b16 ? p16 : p32;
+    unsigned len = b16 ? sizeof p16 : sizeof p32;
+    struct cpu16 *cj = b16 ? &g_j16 : &g_jca;
+    uint8_t *arena[2] = { b16 ? g16_arena_i : g_arena_i, b16 ? g16_arena_j : g_arena_j };
+    uint32_t size = b16 ? J16_ARENA : JARENA;
+    static struct cpu16 ci;
+    static struct cpu16_desc desc[2][CPU16_MAX_DESC];
+    struct cpu16 *cs[2] = { &ci, cj };
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        jit_pair_setup(c, desc[r], arena[r], size, b16, r, prog, len);
+        for (unsigned k = 0; k < 0x100; k++)         // the table the displacements point into
+            arena[r][(b16 ? 0x2100 : 0x2000) + k] = (uint8_t)(k * 37 + 11);
+        const struct jit16_stats *st = r ? jit16_stats(c) : 0;
+        uint64_t fields = st ? st->fields : 0, kept = st ? st->fields_kept : 0, drops = st ? st->invalidated : 0;
+        uint64_t ran = st ? st->run_insns : 0;
+        for (int k = 0; k < 1000 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        if (!r) continue;
+        fields = st->fields - fields; kept = st->fields_kept - kept; drops = st->invalidated - drops;
+        ran = st->run_insns - ran;
+        int same = ci.fault == cj->fault && ci.ip == cj->ip && ci.steps == cj->steps && !memcmp(arena[0], arena[1], size);
+        for (int i = 0; i < 8; i++) same = same && ci.r[i].e == cj->r[i].e;
+        // Learnt in a call or two: a few drops, then the routine runs translated on its own.
+        int ok = same && ci.fault == FAULT_HLT && fields >= 8 && kept > 0 && drops >= 1 && drops <= 4 &&
+                 ran * 2 > cj->steps;
+        printf("%s jit%s: operands the program rewrites read as the block runs (%s at %x, %llu instructions, "
+               "%llu translated; %llu fields, %llu stores kept, %llu dropped)\n", ok ? "ok  " : "FAIL",
+               b16 ? "16" : "", cpu16_fault_name(cj->fault), (unsigned)cj->ip, (unsigned long long)cj->steps,
+               (unsigned long long)ran, (unsigned long long)fields, (unsigned long long)kept,
+               (unsigned long long)drops);
+        if (!same)
+            printf("  interpreter: %s at %x, %llu instructions, ebx %08x  jit: ebx %08x\n",
+                   cpu16_fault_name(ci.fault), (unsigned)ci.ip, (unsigned long long)ci.steps, ci.r[R_BX].e,
+                   cj->r[R_BX].e);
+        return ok ? 0 : 1;
+    }
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "fuzz")) {
         g_rng = argc > 3 ? (uint32_t)atoi(argv[3]) * 2654435761u : 99;
@@ -1399,7 +1503,7 @@ int main(int argc, char **argv) {
         g_j16.lin = g16_arena_j;
         g_j16.lin_size = J16_ARENA;
         if (jit16_init(&g_jca, 1) < 0 || jit16_init(&g_j16, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
-        return jit_chain_test(0) | jit_chain_test(1);
+        return jit_chain_test(0) | jit_chain_test(1) | jit_smc_test(0) | jit_smc_test(1);
     }
     unsigned cases = argc > 1 ? (unsigned)atoi(argv[1]) : 100000;
     g_rng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 2654435761u ^ 0x9E3779B9u;
@@ -1432,7 +1536,7 @@ int main(int argc, char **argv) {
         g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
     }
     unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() : 0;
-    if (g_jit) tick_bad += (unsigned)jit_chain_test(!g_use32);
+    if (g_jit) tick_bad += (unsigned)jit_chain_test(!g_use32) + (unsigned)jit_smc_test(!g_use32);
     if (!g_jit && !g_use32) tick_bad += (unsigned)cs32_back_test();
     set_ldt(E_CODE, g_code, 1, g_use32);
     set_ldt(E_DATA, g_data, 0, 0);

@@ -215,9 +215,12 @@ struct cpu16 {
     // back here. `jit_lines` marks each 64-byte line of the arena that translated code was made
     // from: a store into a marked line (cpu16.c's mem(), cpu16_ptr32(), lin16's free) drops the
     // blocks there first. `jit_probe` says control just moved (a jump, call or return), which is
-    // the only moment the run loop asks whether a translated block starts here.
+    // the only moment the run loop asks whether a translated block starts here. `jit_smc` is a bit
+    // per arena byte: a store landed there while translated code was made from its line --
+    // self-modifying code, whose operands a block then reads as it runs (jit16.c).
     struct jit16 *jit;
     uint8_t *jit_lines;
+    uint8_t *jit_smc;
     uint8_t jit_probe, jit_resume;
     // THE SEGMENT REGISTERS AS TRANSLATED 16-BIT CODE SEES THEM (jit16.c's jseg_sync()): each one's base
     // as an arena offset and how far a read and a write may reach (its limit + 1, cut at the arena's end;

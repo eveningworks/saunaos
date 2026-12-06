@@ -13,12 +13,22 @@
 // access's base and limit from c->jseg at run time (cpu16.h), are keyed on CS alone, and run on
 // through a segment load the interpreter does for them; jseg_sync() keeps c->jseg true.
 //
-// A LINE OF THE ARENA IS 64 BYTES (CPU16_JIT_LINE), and c->jit_lines has one byte per line: set
-// where some live block's guest code lies. A store into a set line, from the interpreter, from
+// A LINE OF THE ARENA IS 64 BYTES (CPU16_JIT_LINE), and c->jit_lines has one byte per line: bit 0
+// set where some live block's guest code lies. A store into a set line, from the interpreter, from
 // translated code (which leaves the block first and lets the interpreter do the store) or from
-// the C side, drops the blocks of that PAGE that overlap it. A page whose blocks keep being
-// dropped -- code and the data it writes sharing a page -- is given up and left to the
-// interpreter, DOSBox's answer to the same thrash.
+// the C side, drops the blocks of that PAGE that overlap it. A block start whose block keeps being
+// dropped is given up and left to the interpreter, DOSBox's answer to the same thrash.
+//
+// SELF-MODIFYING CODE THAT REWRITES OPERANDS -- Build's texture loops patch immediates and
+// displacements before every call -- is translated once, as DOSBox's dynamic core does it. A store
+// into a marked line sets the bytes' bits in c->jit_smc, and a block dropped by one leaves its lines
+// marked (bit 1, until a block is made there again, a flush or the memory's release) so the
+// routine's other patches are seen too.
+// A block made again loads a rewritten operand from the guest's bytes as it runs (jit16_x86.c),
+// and a store that lands inside such fields alone drops nothing. A rewritten opcode or ModRM still
+// drops the block. j->wmap counts, per arena byte, the live blocks that compiled it in -- fields
+// left out, DOSBox's write map -- so a store where it is 0 is done without walking the page's
+// blocks: Build's patches come thousands of times a frame into pages of a hundred blocks.
 //
 // BLOCKS ARE CHAINED (QEMU's goto_tb and its jump cache): a direct exit's JMP is patched to go
 // straight into the block the dispatcher ran after it, and an indirect one (RET, JMP r/m) jumps
@@ -38,7 +48,7 @@
 
 #define JIT_ARENA      (32u << 20)   // host code; full means flush
 #define JIT_THRESHOLD  50            // arrivals before a block start is translated (LuaJIT's 56)
-#define JIT_PAGE_GIVE_UP 32          // invalidations before a page is left to the interpreter
+#define JIT_GIVE_UP    32            // drops by a store before a block start is left to the interpreter, until a flush
 #define JIT_JC_BITS    12            // the jump cache: 4096 blocks, direct-mapped (QEMU's tb_jmp_cache)
 
 // One block START -- with the DS and SS it is reached under, since a block's accesses are compiled
@@ -52,6 +62,7 @@ struct jkey {
 struct jent {
     struct jkey k;
     uint8_t refused;                 // its first instruction cannot be translated
+    uint8_t drops;                   // its block dropped by a store into its code, this many times
     uint32_t count;
     struct jblock *b;
 };
@@ -65,8 +76,8 @@ struct jit16 {
     uint32_t tab_mask, tab_used;
     struct jblock *all;              // every block since the last flush
     struct jblock **page_blocks;     // per arena page (lin_size >> 12), the live blocks there
-    uint8_t *page_drops;             // ...and how often its blocks were dropped
     uint32_t npages;
+    uint8_t *wmap;                   // per arena byte, the live blocks that compiled it in (255: many)
     uint8_t *buf;                    // the translator's output, before it is copied in
     int off;                         // turned off: a page of code could not be made executable again
     struct jblock *jc[1u << JIT_JC_BITS];   // a recently run block per (EIP, CS) slot: a hint, checked
@@ -153,10 +164,36 @@ static struct jkey key_of(const struct jblock *b) {
     return (struct jkey){ b->host, b->ip, b->cs, b->b16 ? 0 : b->ds, b->b16 ? 0 : b->ss };
 }
 
-static void lines_mark(struct cpu16 *c, const struct jblock *b) {
+// b's bytes counted in, or out, of j->wmap -- its fields (ascending) left out. A count that reaches
+// 255 stays there: the byte is then always looked at block by block.
+static void wmap_add(struct jit16 *j, const struct jblock *b, int add) {
+    if (b->rel == JIT_NO_REL || !j->wmap) return;
+    uint32_t f = 0;
+    for (uint32_t a = b->rel; a < b->rel + b->len; a++) {
+        while (f < b->nfields && a >= b->fields[f].rel + b->fields[f].n) f++;
+        if (f < b->nfields && a >= b->fields[f].rel) continue;
+        uint8_t *w = &j->wmap[a];
+        if (*w == 255) continue;
+        if (add) (*w)++;
+        else if (*w) (*w)--;
+    }
+}
+
+#define LINE_CODE 1                  // jit_lines: a live block's code is here
+#define LINE_SMC  2                  // ...a block here was dropped by a store: every store is seen
+
+static void lines_mark(struct cpu16 *c, const struct jblock *b, uint8_t bit) {
     if (b->rel == JIT_NO_REL) return;
     for (uint32_t l = b->rel >> CPU16_JIT_LINE; l <= (b->rel + b->len - 1) >> CPU16_JIT_LINE; l++)
-        c->jit_lines[l] = 1;
+        c->jit_lines[l] |= bit;
+}
+
+// A block made over lines a store had marked: its code mark sees their stores from now on, and the
+// rewrite mark goes -- left behind, it sent every store there through the interpreter for good.
+static void lines_take(struct cpu16 *c, const struct jblock *b) {
+    if (b->rel == JIT_NO_REL) return;
+    for (uint32_t l = b->rel >> CPU16_JIT_LINE; l <= (b->rel + b->len - 1) >> CPU16_JIT_LINE; l++)
+        c->jit_lines[l] = LINE_CODE;
 }
 
 void jit16_flush(struct cpu16 *c) {
@@ -166,9 +203,11 @@ void jit16_flush(struct cpu16 *c) {
         n = b->all_next;
         if (b->rel != JIT_NO_REL) {
             for (uint32_t l = b->rel >> CPU16_JIT_LINE; l <= (b->rel + b->len - 1) >> CPU16_JIT_LINE; l++)
-                c->jit_lines[l] = 0;
+                c->jit_lines[l] = 0;         // a rewrite mark too: blocks made again learn from c->jit_smc
             j->page_blocks[b->rel >> 12] = 0;
         }
+        if (b->live) wmap_add(j, b, 0);      // a dropped one was counted out then
+        free(b->fields);
         free(b);
     }
     j->all = 0;
@@ -180,10 +219,11 @@ void jit16_flush(struct cpu16 *c) {
     j->st.flushes++;
 }
 
-// A page's code lines again, from the live blocks it still has.
+// A page's code lines again, from the live blocks it still has; its rewritten lines stay.
 static void lines_rebuild(struct cpu16 *c, struct jit16 *j, uint32_t pg) {
-    memset(c->jit_lines + ((size_t)pg << (12 - CPU16_JIT_LINE)), 0, 1u << (12 - CPU16_JIT_LINE));
-    for (struct jblock *b = j->page_blocks[pg]; b; b = b->page_next) lines_mark(c, b);
+    uint8_t *l = c->jit_lines + ((size_t)pg << (12 - CPU16_JIT_LINE));
+    for (unsigned i = 0; i < 1u << (12 - CPU16_JIT_LINE); i++) l[i] &= LINE_SMC;
+    for (struct jblock *b = j->page_blocks[pg]; b; b = b->page_next) lines_mark(c, b, LINE_CODE);
 }
 
 // Its descriptors as the block was made for them? A descriptor changed in place bumps desc_gen
@@ -279,6 +319,7 @@ static int unlink_dropped(struct cpu16 *c, struct jit16 *j) {
 // and until then no translated code runs.
 static void block_drop(struct cpu16 *c, struct jit16 *j, struct jblock *b) {
     b->live = 0;
+    wmap_add(j, b, 0);
     for (unsigned i = 0; i < b->nexit; i++) {
         struct jexit *x = &b->exit[i];
         if (!x->to) continue;
@@ -307,22 +348,55 @@ static void block_drop(struct cpu16 *c, struct jit16 *j, struct jblock *b) {
     lines_rebuild(c, j, pg);
 }
 
+// [rel, end) inside b's fields alone: a store the block reads as it runs, nothing to drop.
+static int in_fields(const struct jblock *b, uint32_t rel, uint32_t end) {
+    for (uint32_t a = rel; a < end; a++) {
+        if (a < b->rel || a >= b->rel + b->len) continue;
+        uint32_t f = 0;
+        while (f < b->nfields && (a < b->fields[f].rel || a >= b->fields[f].rel + b->fields[f].n)) f++;
+        if (f == b->nfields) return 0;
+    }
+    return 1;
+}
+
+// A store of an instruction's size is what rewrites an operand; a C-side copy over code (a file
+// read, an overlay, an EMS or XMS move, MOVS in one piece) is the program loading new code: it
+// drops what it covers and records nothing -- no rewritten bytes, no marks, no drop counted.
+#define SMC_STORE_MAX 4
+
+static void drop_by_store(struct cpu16 *c, struct jit16 *j, uint32_t rel, uint32_t len, int record) {
+    uint32_t end = rel + len;        // the arena is far below 4 GiB: no wrap
+    if (record && c->jit_smc)
+        for (uint32_t a = rel; a < end; a++) c->jit_smc[a >> 3] |= (uint8_t)(1u << (a & 7));
+    if (len <= SMC_STORE_MAX && j->wmap) {
+        uint32_t a = rel;
+        while (a < end && !j->wmap[a]) a++;
+        if (a == end) { j->st.fields_kept++; return; }   // no block compiled these bytes in
+    }
+    for (uint32_t pg = rel >> 12; pg <= (end - 1) >> 12 && pg < j->npages; pg++) {
+        for (struct jblock *b = j->page_blocks[pg], *n; b; b = n) {
+            n = b->page_next;
+            if (!(b->rel < end && rel < b->rel + b->len)) continue;
+            if (record && b->nfields && in_fields(b, rel, end)) {
+                j->st.fields_kept++;
+                continue;
+            }
+            struct jkey k = key_of(b);
+            struct jent *e = tab_find(j, &k, 0);
+            if (record) {
+                if (e && e->drops < 255) e->drops++;
+                lines_mark(c, b, LINE_SMC);
+            }
+            block_drop(c, j, b);
+            j->st.invalidated++;
+        }
+    }
+}
+
 void jit16_store(struct cpu16 *c, uint32_t rel, uint32_t len) {
     struct jit16 *j = c->jit;
     if (!j || !len) return;
-    uint32_t end = rel + len;        // the arena is far below 4 GiB: no wrap
-    for (uint32_t pg = rel >> 12; pg <= (end - 1) >> 12 && pg < j->npages; pg++) {
-        int dropped = 0;
-        for (struct jblock *b = j->page_blocks[pg], *n; b; b = n) {
-            n = b->page_next;
-            if (b->rel < end && rel < b->rel + b->len) {
-                block_drop(c, j, b);
-                j->st.invalidated++;
-                dropped = 1;
-            }
-        }
-        if (dropped && j->page_drops[pg] < 255) j->page_drops[pg]++;
-    }
+    drop_by_store(c, j, rel, len, len <= SMC_STORE_MAX);
 }
 
 void cpu16_jit_store(struct cpu16 *c, const uint8_t *p, uint32_t len) {
@@ -335,8 +409,18 @@ void cpu16_jit_store(struct cpu16 *c, const uint8_t *p, uint32_t len) {
         if (c->jit_lines[l]) { jit16_store(c, (uint32_t)rel, len); return; }
 }
 
+// Memory given back: its blocks and rewrite marks go. Its bits in c->jit_smc stay -- clearing them
+// would fault in a bitmap page for every 32 KiB freed -- and cost code made there later only an
+// operand read as it runs where a constant would do.
 static void lin_released(void *p, uint32_t size) {
-    if (g_lin_cpu && size) cpu16_jit_store(g_lin_cpu, p, size);
+    struct cpu16 *c = g_lin_cpu;
+    if (!c || !size || !c->jit) return;
+    size_t rel = (size_t)((uint8_t *)p - c->lin);
+    if (rel >= c->lin_size) return;
+    if (size > c->lin_size - rel) size = (uint32_t)(c->lin_size - rel);
+    drop_by_store(c, c->jit, (uint32_t)rel, size, 0);
+    for (size_t l = rel >> CPU16_JIT_LINE; l <= (rel + size - 1) >> CPU16_JIT_LINE; l++)
+        if (c->jit_lines[l] & LINE_SMC) c->jit_lines[l] &= LINE_CODE;
 }
 
 static int guard_ok(struct cpu16 *c, struct jblock *b) {
@@ -367,7 +451,6 @@ static struct jblock *translate(struct cpu16 *c, struct jit16 *j, const uint8_t 
         // One page per block, so a page's list is every block a store there can hit.
         uint32_t room = 4096 - (b->rel & 4095);
         if (avail > room) avail = room;
-        if (j->page_drops[b->rel >> 12] >= JIT_PAGE_GIVE_UP) { free(b); return 0; }
     } else if (avail > 4096) {
         avail = 4096;
     }
@@ -380,17 +463,18 @@ static struct jblock *translate(struct cpu16 *c, struct jit16 *j, const uint8_t 
         if (stop_op == 0x0F && stop_0f >= 0) j->st.stop_0f[stop_0f]++;
         else j->st.stop_op[stop_op]++;
     }
-    if (!n) { free(b); return 0; }
+    if (!n) { free(b->fields); free(b); return 0; }
 
     // W^X: the pages the copy lands on are writable only for the copy.
     uintptr_t lo = (uintptr_t)(j->code + j->top) & ~(uintptr_t)4095;
     uintptr_t hi = ((uintptr_t)(j->code + j->top + n) + 4095) & ~(uintptr_t)4095;
-    if (mprotect((void *)lo, hi - lo, PROT_READ | PROT_WRITE) != 0) { free(b); return 0; }
+    if (mprotect((void *)lo, hi - lo, PROT_READ | PROT_WRITE) != 0) { free(b->fields); free(b); return 0; }
     memcpy(j->code + j->top, j->buf, n);
     if (mprotect((void *)lo, hi - lo, PROT_READ | PROT_EXEC) != 0) {
         // The page is writable and NOT executable now, and earlier blocks live on it: every
         // block goes, and the program runs on interpreted.
         fprintf(stderr, "w16: the JIT could not make its code executable again -- interpreted from here\n");
+        free(b->fields);
         free(b);
         jit16_flush(c);
         j->off = 1;
@@ -409,9 +493,11 @@ static struct jblock *translate(struct cpu16 *c, struct jit16 *j, const uint8_t 
     if (b->rel != JIT_NO_REL) {
         b->page_next = j->page_blocks[b->rel >> 12];
         j->page_blocks[b->rel >> 12] = b;
-        lines_mark(c, b);
+        lines_take(c, b);
+        wmap_add(j, b, 1);
     }
     j->st.blocks++;
+    j->st.fields += b->nfields;
     j->st.insns += b->ninsn;
     j->st.code_bytes += n;
     return b;
@@ -494,7 +580,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
             if (!e) break;
             b = e->b;
             if (!b) {
-                if (e->refused || ++e->count < j->threshold) break;
+                if (e->refused || e->drops >= JIT_GIVE_UP || ++e->count < j->threshold) break;
                 if (j->top + JIT_CODE_MAX > JIT_ARENA) {
                     jit16_flush(c);          // the entry went with the table, and `from` with the blocks
                     from = 0;
@@ -559,15 +645,21 @@ int jit16_init(struct cpu16 *c, unsigned threshold) {
     if (c->lin) {
         j->npages = c->lin_size >> 12;
         j->page_blocks = calloc(j->npages, sizeof *j->page_blocks);
-        j->page_drops = calloc(j->npages, 1);
-        // One byte per 64 of the arena, demand-paged like the arena itself.
+        // One byte per 64 of the arena, and a bit per byte: demand-paged like the arena itself.
         void *lines = mmap(0, c->lin_size >> CPU16_JIT_LINE, PROT_READ | PROT_WRITE,
                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (!j->page_blocks || !j->page_drops || lines == MAP_FAILED) {
+        void *smc = mmap(0, c->lin_size >> 3, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        void *wmap = mmap(0, c->lin_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE,
+                          -1, 0);
+        if (!j->page_blocks || lines == MAP_FAILED || smc == MAP_FAILED || wmap == MAP_FAILED) {
             if (lines != MAP_FAILED) munmap(lines, c->lin_size >> CPU16_JIT_LINE);
+            if (smc != MAP_FAILED) munmap(smc, c->lin_size >> 3);
+            if (wmap != MAP_FAILED) munmap(wmap, c->lin_size);
             goto fail;
         }
+        j->wmap = wmap;
         c->jit_lines = lines;
+        c->jit_smc = smc;
         g_lin_cpu = c;
         lin16_on_release = lin_released;
     }
@@ -578,7 +670,6 @@ fail:
     free(j->buf);
     free(j->tab);
     free(j->page_blocks);
-    free(j->page_drops);
     free(j);
     return -1;
 }
@@ -588,15 +679,17 @@ void jit16_free(struct cpu16 *c) {
     if (!j) return;
     jit16_flush(c);
     if (c->jit_lines) munmap(c->jit_lines, c->lin_size >> CPU16_JIT_LINE);
+    if (c->jit_smc) munmap(c->jit_smc, c->lin_size >> 3);
+    if (j->wmap) munmap(j->wmap, c->lin_size);
     if (g_lin_cpu == c) { g_lin_cpu = 0; lin16_on_release = 0; }
     munmap(j->code, JIT_ARENA);
     free(j->buf);
     free(j->tab);
     free(j->page_blocks);
-    free(j->page_drops);
     free(j);
     c->jit = 0;
     c->jit_lines = 0;
+    c->jit_smc = 0;
 }
 
 const struct jit16_stats *jit16_stats(const struct cpu16 *c) { return c->jit ? &c->jit->st : 0; }

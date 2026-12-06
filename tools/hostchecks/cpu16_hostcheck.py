@@ -77,7 +77,13 @@ count changes every register after it. Some passes store into the
 immediate of a block another one is chained to, and some OUTs flush the
 JIT from inside the call-out. The port trace, registers and
 memory must be the interpreter's, and the JIT must have chained, jumped
-through the cache and dropped a block. The translated fuzz then runs the
+through the cache and dropped a block. Then jit_smc_test(): a loop
+patches every kind of operand field a block may read as it runs (MOV and
+ADD immediates, an 83's imm8, displacements with and without a base -- the
+16-bit one wrapping at 64 KiB -- a moffs, a shift's and SHLD's count) into
+a routine it calls 300 times; registers and memory must be the
+interpreter's, and the routine's block must be dropped once, then run
+translated with its fields read as it runs. The translated fuzz then runs the
 same loops under ASan, and its random code's port I/O flushes the JIT
 from inside call-outs too.
 
@@ -109,7 +115,11 @@ instruction with an exception pending (the host's SIGFPE), and in
 cpu16_x87.c a pending exception goes unseen while the state is live; and
 for chaining, a dropped block's incoming jumps are never pointed back
 (`32 jit`) and a port called out from a block sees the count the block
-started at (`16 jit`); and for the call-outs translated, BT's register bit
+started at (`16 jit`); for rewritten operands, an immediate (`32 jit`) or
+a displacement (`16 jit`) compiled in while stores into it keep the block,
+a based displacement losing its base (`16 jit`), an 83's imm8 zero-extended
+(`32 jit`), and a dropped block's lines left unmarked, so each field is
+learnt by a drop of its own (`32 jit`); and for the call-outs translated, BT's register bit
 offset stops moving the address and SHLD/SHRD by CL count modulo 16 (`32
 jit`), PUSHF loses OF (`16 jit`), and MOVS copied in one piece
 (cpu16_movs()) copies down as up or copies overlapping ranges.
@@ -163,7 +173,8 @@ CONTROLS = [
      "10 * ((i + top - top0) & 7)", "10 * ((i + 0 * (top - top0)) & 7)"),
     ("x87 a store never reaches memory", X87,
      "    if (len && !reads_only(op, reg)) memcpy(p, buf, len);\n", "\n"),
-    ("cs32 changed with the fetch window left current", CPU, "    c->fetch_gen = c->desc_gen - 1;\n}", "}"),
+    ("cs32 changed with the fetch window left current", CPU,
+     "    if (c->cs32 != (big != 0)) c->fetch_gen = c->desc_gen - 1;\n", ""),
     # The 32-bit segments, run in mode 32: the D bit ignored, a B-bit stack still moving SP.
     ("32-bit code decoded as 16-bit", CPU, ".o32 = c->cs32, .a32 = c->cs32 }", ".o32 = 0, .a32 = 0 }", "32"),
     ("32-bit stack moves SP only", CPU,
@@ -209,8 +220,8 @@ CONTROLS = [
     ("jit: BT's register bit offset does not move the address", JIT,
      "            b1(e, 0x01); b1(e, 0xD0);                        // add eax, edx", "", "32 jit"),
     ("jit: SHLD/SHRD by CL counts modulo 16", JIT,
-     "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x1F);               // and ecx, 31",
-     "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x0F);               // and ecx, 31", "32 jit"),
+     "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x1F);                   // and ecx, 31",
+     "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x0F);                   // and ecx, 31", "32 jit"),
     ("jit16: PUSHF loses OF", JIT, "b4(e, 0x0FD5); // and r9d, 0FD5h", "b4(e, 0x07D5); // and r9d, 0FD5h", "16 jit"),
     ("MOVS in one piece copies down as up", CPU, "    int back = (c->flags & F_DF) != 0;\n    // AN INDEX",
      "    int back = 0;\n    // AN INDEX"),
@@ -223,6 +234,19 @@ CONTROLS = [
     ("jit16: a port sees the time the block started at, not its own", JIT,
      "b1(e, 0x49); b1(e, 0x8D); b1(e, 0x8F); b4(e, x->insn);", "b1(e, 0x49); b1(e, 0x8D); b1(e, 0x8F); b4(e, 0);",
      "16 jit"),
+    # Operands the program rewrites, read as the block runs (cpu16_check.c's jit_smc_test()).
+    ("jit: a rewritten immediate compiled in while its stores keep the block", JIT,
+     "        o->imm_p = p + o->imm_at;", "        (void)p;", "32 jit"),
+    ("jit16: a rewritten displacement compiled in while its stores keep the block", JIT,
+     "        o->disp_p = p + o->disp_at;", "        (void)p;", "16 jit"),
+    ("jit16: a rewritten displacement with a base loses the base", JIT,
+     "        else { b1(e, 0x8D); b1(e, 0x04); b1(e, 0x08); }", "        else { b1(e, 0x89); b1(e, 0xC8); }",
+     "16 jit"),
+    ("jit: a rewritten 83 imm8 zero-extended", JIT,
+     "if (o->imm_p) field_load(e, RDX, o->imm_p, o->imm_n, op == 0x83);",
+     "if (o->imm_p) field_load(e, RDX, o->imm_p, o->imm_n, 0);", "32 jit"),
+    ("jit: a block dropped by a store leaves its lines unmarked (one field learnt a drop)",
+     "userland/utils/w16/jit16.c", "                lines_mark(c, b, LINE_SMC);", "", "32 jit"),
     # The x87 in translated code, and its state kept on the host's FPU.
     ("jit x87: FIP not kept", JIT, "op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip);", "op1(e, 2, 0xC7, 0, &ip); b4(e, x->ip + 1);",
      "32 jit seq"),
