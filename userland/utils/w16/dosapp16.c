@@ -44,9 +44,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include "input_keys.h"   // INPUT_KEY_F10: Ctrl+F10, the lock
 #include "ui/uapp.h"
 #include "ui/ugfx.h"
+#include "ui/uui_toast.h"
 #include "ui/uui_button.h"
 #include "ui/uui_caret.h"   // the cursor blinks at the desktop caret's pace
 #include "ui/uui_statusbar.h"
@@ -118,6 +120,16 @@ static struct {
     int inside;                   // the desktop's pointer is over the picture
     int locked;                   // Ctrl+F10's pointer lock
     int f10_eaten;                // Ctrl+F10 went down: its F10's release is not the program's either
+    // FULLSCREEN (Alt+Enter, the window menu): the picture fitted to the screen at (full_x, full_y),
+    // full_w x full_h, on black, no bar. Kept per program; a fullscreen left because the program
+    // ended is not the person's word, so not kept.
+    int full, full_x, full_y, full_w, full_h;
+    int mode_gfx, mode_w, mode_h; // the shown mode, which the fit is for
+    int full_ended;               // leaving because the program ended
+    int full_locked;              // the pointer lock fullscreen took for a mouse program, given back on leaving
+    int enter_eaten;              // Alt+Enter went down: its Enter's release is not the program's either
+    struct uui_toast hint;        // "Alt+Enter leaves full screen", from hint_ns for HINT_NS
+    uint64_t hint_ns;
     unsigned btns;                // the buttons the machine was told are held
 } g = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
 
@@ -469,18 +481,96 @@ static void pic_box(int gfx, int w, int h, int *bw, int *bh) {
     }
 }
 
-static int pic_w(void) {
+static int win_w(void) {
     if (!g.box_w) pic_box(0, 0, 0, &g.box_w, &g.box_h);
     return g.box_w;
 }
-static int pic_h(void) {
+static int win_h(void) {
     if (!g.box_w) pic_box(0, 0, 0, &g.box_w, &g.box_h);
     return g.box_h;
 }
 
+// Where the picture is in the window: its own box at 0, 0, or fullscreen's fit.
+static int pic_x(void) { return g.full ? g.full_x : 0; }
+static int pic_y(void) { return g.full ? g.full_y : 0; }
+static int pic_w(void) { return g.full ? g.full_w : win_w(); }
+static int pic_h(void) { return g.full ? g.full_h : win_h(); }
+
+// Fullscreen's picture on an sw x sh screen: the window's box (text's 720x400, VGA's 4:3, an SVGA
+// mode's own) as large as fits, or -- W16_FIT_WHOLE -- its lines a whole number of the screen's each,
+// the width at the box's shape. A screen too small for one of each line fits instead.
+static void full_fit(int sw, int sh) {
+    int bw = DOS16_PIX_W, bh = DOS16_PIX_H, lines = DOS16_PIX_H;
+    if (g.mode_gfx && g.mode_w > 0 && g.mode_h > 0) {
+        int big = g.mode_w > DOS16_GFX_W || g.mode_h > DOS16_GFX_H;
+        bw = big ? g.mode_w : DOS16_GFX_W;
+        bh = big ? g.mode_h : DOS16_GFX_H;
+        lines = g.mode_h;
+    }
+    int w = sw, h = (int)((int64_t)bh * sw / bw);
+    if (h > sh) {
+        h = sh;
+        w = (int)((int64_t)bw * sh / bh);
+    }
+    if (g_w16_prefs.dos_fit == W16_FIT_WHOLE && h >= lines) {
+        h = h / lines * lines;
+        w = (int)((int64_t)bw * h / bh);
+    }
+    g.full_w = w > 0 ? w : 1;
+    g.full_h = h > 0 ? h : 1;
+    g.full_x = (sw - g.full_w) / 2;
+    g.full_y = (sh - g.full_h) / 2;
+}
+
+// The window's own size: what it goes back to from fullscreen too.
 static void on_size(int *w, int *h) {
-    *w = pic_w();
-    *h = pic_h() + bar_height();
+    *w = win_w();
+    *h = win_h() + bar_height();
+}
+
+#define HINT_NS 3000000000ull
+static void set_locked(struct uapp *a, int on);
+
+// Into or out of fullscreen, however it came (Alt+Enter, the window menu): the hint, a mouse
+// program's pointer lock, and -- unless the program's end did it -- the choice kept for its next start.
+static void full_changed(struct uapp *a, int on) {
+    g.full = on;
+    if (on) {
+        if (g.mouse_used && g.focused && !g.locked) set_locked(a, 1);
+        g.full_locked = g.locked;
+        g.hint_ns = mono_ns();
+        uui_toast_show(&g.hint, g.locked ? "Alt+Enter leaves full screen \xC2\xB7 Ctrl+F10 frees the mouse"
+                                         : "Alt+Enter leaves full screen", 0, 0);
+    } else {
+        uui_toast_hide(&g.hint);
+        if (g.full_locked && g.locked) set_locked(a, 0);
+        g.full_locked = 0;
+    }
+    pthread_mutex_lock(&g.lock);
+    int running = g.cpu_on && g.state == DOS16_RUNNING;
+    pthread_mutex_unlock(&g.lock);
+    // Kept only for a running program: an ended one's window put fullscreen says nothing of its next start.
+    if (running && !g.full_ended && g.kind != W16_DOS_PROMPT && on != g_w16_prefs.dos_fullscreen) {
+        g_w16_prefs.dos_fullscreen = on;
+        // The sandbox keeps this process from its settings: hlpbroker saves them, for this program only.
+        char line[16];
+        int n = snprintf(line, sizeof line, "FULLSCREEN\t%d\n", on);
+        if (g_w16_help_fd < 0 || write(g_w16_help_fd, line, (size_t)n) < 0)
+            fprintf(stderr, "w16: could not keep fullscreen for the next start\n");
+    }
+    g.full_ended = 0;
+    uapp_redraw(a);
+}
+
+// Alt+Enter. Ended here, the proposal that answers is declined (a fixed window), so the window's own
+// size comes back now; entered, on_resize hears it with the screen's size.
+static void toggle_full(struct uapp *a) {
+    int on = !uapp_fullscreen(a);                      // the last asked: a second press before the answer counts
+    uapp_set_fullscreen(a, on);
+    if (on) return;
+    if (g.full) full_changed(a, 0);
+    uapp_resize(a, win_w(), win_h() + bar_height());
+    place(uapp_width(a), uapp_height(a));
 }
 
 static void on_open(struct uapp *a) {
@@ -493,10 +583,14 @@ static void on_open(struct uapp *a) {
     }
     status();
     place(uapp_width(a), uapp_height(a));
+    // Asked before the first frame, which then waits for the screen's size: it opens fullscreen.
+    if (g_w16_prefs.dos_fullscreen && g.kind != W16_DOS_PROMPT) uapp_set_fullscreen(a, 1);
 }
 
 static void on_resize(struct uapp *a, int w, int h) {
-    (void)a;
+    int full = uapp_fullscreen(a);
+    if (full) full_fit(w, h);
+    if (full != g.full) full_changed(a, full);
     place(w, h);
 }
 
@@ -521,7 +615,15 @@ static int on_tick(struct uapp *a) {
     pthread_mutex_unlock(&g.lock);
     if (s.mouse_used != g.mouse_used) {               // a program took the mouse up, or ended: the pointer's shape
         g.mouse_used = s.mouse_used;
+        if (g.full && g.mouse_used && g.focused && !g.locked && !ended) {   // fullscreen's lock, as on entering
+            set_locked(a, 1);
+            g.full_locked = g.locked;
+        }
         pointer_shape(a);
+    }
+    if (g.hint.shown && mono_ns() - g.hint_ns > HINT_NS) {
+        uui_toast_hide(&g.hint);
+        uapp_redraw(a);
     }
     memcpy(g.mouse_at, s.mouse_at, sizeof g.mouse_at);
     memcpy(g.mouse_span, s.mouse_span, sizeof g.mouse_span);
@@ -552,13 +654,17 @@ static int on_tick(struct uapp *a) {
     if (strcmp(desc, g.mode_desc)) {                 // a mode set: the bar says so, and a new picture box resizes
         snprintf(g.mode_desc, sizeof g.mode_desc, "%s", desc);
         g.shown_gfx = s.gfx != 0;
+        g.mode_gfx = g.shown_gfx;
+        g.mode_w = (int)s.w;
+        g.mode_h = (int)s.h;
         int bw, bh;
         pic_box(g.shown_gfx, s.w, s.h, &bw, &bh);
-        if (bw != pic_w() || bh != pic_h()) {
+        if (bw != win_w() || bh != win_h()) {
             g.box_w = bw;
             g.box_h = bh;
-            uapp_resize(a, bw, bh + bar_height());
+            if (!g.full) uapp_resize(a, bw, bh + bar_height());   // fullscreen: the size it goes back to
         }
+        if (g.full) full_fit(uapp_width(a), uapp_height(a));
         status();
         place(uapp_width(a), uapp_height(a));
     }
@@ -607,7 +713,8 @@ static int to_pixel(unsigned at, unsigned span, int size) {
     return span ? (int)(((uint64_t)at * (unsigned)size + span - 1) / span) : 0;
 }
 static void pointer_to_mouse(struct uapp *a) {
-    int x = to_pixel(g.mouse_at[0], g.mouse_span[0], pic_w()), y = to_pixel(g.mouse_at[1], g.mouse_span[1], pic_h());
+    int x = pic_x() + to_pixel(g.mouse_at[0], g.mouse_span[0], pic_w());
+    int y = pic_y() + to_pixel(g.mouse_at[1], g.mouse_span[1], pic_h());
     w16_fx_to_glass(&g.fx, &x, &y);                    // where that point shows on a curved screen
     uapp_set_pointer(a, x, y);
 }
@@ -637,6 +744,8 @@ static void buttons_to_machine(unsigned held) {
 static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     unsigned held = WIN_MOUSE_BUTTONS(buttons) & 7;
     w16_fx_from_glass(&g.fx, &x, &y);                  // a curved screen: the point drawn where it shows
+    x -= pic_x();
+    y -= pic_y();
     g.inside = x >= 0 && y >= 0 && x < pic_w() && y < pic_h();
     if (!g.locked && g.cpu_on && (g.inside || (held && g.btns)))   // a drag out of the picture keeps going
         to_machine(IN_AT, x, y, pic_w(), pic_h());
@@ -656,6 +765,8 @@ static void on_wheel(struct uapp *a, int notches) {
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     (void)a;
+    x -= pic_x();
+    y -= pic_y();
     if (!g.locked && (x < 0 || y < 0 || x >= pic_w() || y >= pic_h())) return;   // the status bar's, or the margin's
     buttons_to_machine(g.btns | (buttons & 7));
 }
@@ -668,11 +779,20 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
 static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
     if (code == INPUT_KEY_F10 && (down ? (mods & KEY_MOD_CTRL) != 0 : g.f10_eaten)) {   // the lock's key
         if (down) set_locked(a, !g.locked);
+        if (down && g.full) g.full_locked = g.locked;   // given back on leaving, as fullscreen's own
         g.f10_eaten = down;
         return;
     }
+    // Alt+Enter: fullscreen, as Windows' DOS box and DOSBox take it; the program hears neither Enter.
     int i = 0;
     while (i < g.nheld && g.held[i] != code) i++;
+    // An Enter already held is the program's, its repeats and release too, Alt or not.
+    if ((code == INPUT_KEY_ENTER || code == INPUT_KEY_KPENTER)
+        && (down ? (mods & KEY_MOD_ALT) && i == g.nheld : g.enter_eaten)) {
+        if (down && !g.enter_eaten) toggle_full(a);
+        g.enter_eaten = down;
+        return;
+    }
     if (down && i == g.nheld && g.nheld < (int)(sizeof g.held / sizeof g.held[0])) g.held[g.nheld++] = code;
     if (down) uui_caret_reset();                       // typing: the cursor lit, its blink afresh
     if (!down && i < g.nheld) g.held[i] = g.held[--g.nheld];
@@ -682,8 +802,13 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
 static void on_focus(struct uapp *a, int focused) {
     g.focused = focused;
     uapp_redraw(a);                                    // the cursor solid, or blinking again
-    if (focused) return;
+    if (focused) {
+        if (g.full && g.full_locked && !g.locked) set_locked(a, 1);   // fullscreen's lock, back with the focus
+        return;
+    }
+    int keep = g.full_locked;
     set_locked(a, 0);
+    g.full_locked = keep;
     buttons_to_machine(0);
     while (g.nheld) {
         int code = g.held[--g.nheld];
@@ -711,6 +836,10 @@ static int on_user(struct uapp *a, int code, int arg) {
         uapp_quit(a, 0);
         return 0;
     }
+    if (g.full) {                                      // the bar's Run again and Close, in the window
+        g.full_ended = 1;
+        toggle_full(a);
+    }
     status();
     place(uapp_width(a), uapp_height(a));
     g.shown_gen--;                                     // draw the last screen whatever the phase
@@ -737,8 +866,28 @@ static void on_action(struct uapp *a, int code) {
     uapp_redraw(a);
 }
 
+// Fullscreen: black round the fitted picture, the picture, the effect over it, the hint.
+static void draw_full(struct ugfx_surface *s) {
+    int x = g.full_x, y = g.full_y, w = g.full_w, h = g.full_h;
+    ugfx_fill_rect(s, 0, 0, s->w, y, 0);
+    ugfx_fill_rect(s, 0, y + h, s->w, s->h - y - h, 0);
+    ugfx_fill_rect(s, 0, y, x, h, 0);
+    ugfx_fill_rect(s, x + w, y, s->w - x - w, h, 0);
+    if (g.shown_gfx && g.pic_w > 0) w16_scaler_show_to(&g.sc, s, x, y, g.px, g.pic_w, g.pic_h, w, h);
+    else w16_scaler_show_to(&g.sc, s, x, y, g.px, DOS16_PIX_W, DOS16_PIX_H, w, h);
+    w16_fx_draw(&g.fx, s, x, y, w, h, g.shown_gfx && g.pic_h > 0 ? g.pic_h : DOS16_PIX_H,
+                g_w16_prefs.effect, &g_w16_prefs.crt);
+    // Near the top, clear of a game's status panel: the pill rises out of this box's bottom edge.
+    uui_toast_draw(s, &g.hint, 0, 0, s->w, ugfx_char_h() * 5, mono_ns());
+    if (!g.items[0].hidden) uui_statusbar_draw(s, &g.sb);   // ended: Run again and Close, on their bar
+}
+
 static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     struct ugfx_surface *s = uapp_surface(dr);
+    if (g.full) {
+        draw_full(s);
+        return;
+    }
     int room = uapp_height(a) - bar_height();
     ugfx_fill_rect(s, 0, 0, s->w, room > 0 ? room : 0, 0);     // black round the picture in a larger window
     if (g.shown_gfx && g.pic_w > 0) w16_scaler_show_to(&g.sc, s, 0, 0, g.px, g.pic_w, g.pic_h, pic_w(), pic_h());
@@ -813,7 +962,7 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
         .on_release = on_release,
         .on_rel_motion = on_rel_motion,
         .on_wheel = on_wheel,
-        .flags = UAPP_EVERY_RELEASE,
+        .flags = UAPP_EVERY_RELEASE | UAPP_FULLSCREEN,   // the window menu offers Fullscreen too
     };
     int r = uapp_run(&desc);
     stop_cpu();                                        // the compositor gone: nothing closed it first

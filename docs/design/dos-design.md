@@ -1197,6 +1197,47 @@ Nukem 3D 1.3d, Heretic 1.2, Quake 1.06 (shareware) and Second Reality
   pictures a second; Heretic's at 100%, 27.6; Keen 4 at 100%, 80% idle;
   Quake keeps real time but draws about 6 pictures a second.
 
+## Fullscreen as built (2026-12-06)
+
+The maintainer's picks: Alt+Enter and the window menu, both fit and whole
+steps as a per-program choice, kept per program, a hint and a mouse lock.
+
+- **Alt+Enter** toggles it (Windows 3.1's and 95's DOS box, DOSBox), kept
+  from the program -- neither the press nor the release of its Enter
+  reaches the machine. Windows kept "Display usage: Full screen" in the
+  program's PIF; here it is `dos_fullscreen`, written through hlpbroker as
+  the screen effect is (the sandbox keeps w16 from its own settings).
+- **The window menu** offered Fullscreen only for resizable windows, and
+  the DOS window's size is its picture's. Rather than offering it for
+  every fixed window (Calculator's would be a white page), a fixed window
+  says it can: `WIN_HINT_FULLSCREEN` (`UAPP_FULLSCREEN`). `WIN_EV_RESIZE`
+  now carries `WIN_RESIZE_FULLSCREEN` beside `_MAXIMIZED`, Wayland's
+  configure state, so uapp knows a fullscreen the menu made and takes the
+  screen's size; leaving it, a fixed window goes back to its `on_size`
+  and hears it through `on_resize`.
+- **The fit** (`full_fit()`): the window's own box -- text's 720x400,
+  VGA's 4:3 640x480, an SVGA mode's own size -- as large as the screen
+  takes; `dos_fit=whole` makes the mode's LINES a whole number of the
+  screen's each, the width at the same shape: with 4:3 kept, 320x200 can
+  never be whole both ways (DOSBox Staging's `integer_scaling =
+  vertical`). The scaler's method (sharp-bilinear by default) draws it;
+  the screen effect runs over the fitted picture.
+- **The hint** is libui's toast pill, near the top so a game's status
+  panel stays clear, for three seconds; with the pointer locked it names
+  Ctrl+F10 too. **A program that uses the mouse** is locked on entering
+  (or when it first takes the mouse up), the lock given back on leaving
+  and taken again when the window gets the focus back.
+- **A program that ends** while fullscreen comes back to its window, where
+  Run again and Close are; that leaving is not written to its settings.
+- **Not done**: the display lease (`UAPP_SCANOUT`) -- the screen effect
+  reads its output back, which write-combining memory makes slow; a
+  fullscreen without the effect could take it.
+- **Tests**: `dos16_window_test.py`'s step 13 -- Alt+Enter through QEMU's
+  keyboard (vgademo.com still in mode 13h, its swatches at the fitted
+  4:3, black beside), the setting kept and cleared, the window menu in
+  and out, `dos_fit=whole` opening fullscreen in whole steps, the hint
+  drawn and gone; red with the hint not set and the fit ignored.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

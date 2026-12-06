@@ -107,6 +107,7 @@ struct window {
     // border or rounded corners from toywm, and no resize band of its own.
     int no_decor;
     int no_shadow;    // WIN_HINT_NO_SHADOW: none cast round it
+    int fullscreen_ok;   // WIN_HINT_FULLSCREEN: fixed, yet the window menu offers Fullscreen
 
     // Can the user resize this window? A property of the WINDOW, not of
     // whatever created it -- which is the whole point of it living here.

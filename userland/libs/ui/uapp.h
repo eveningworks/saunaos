@@ -78,6 +78,10 @@ struct uui_focus;   // ui/uui_focus.h -- desc.focus is a pointer, so a
 // The window opens in the middle of the screen, not the cascade
 // (WIN_HINT_CENTRED) -- for a question with no window to stand beside.
 #define UAPP_CENTRED   0x20
+// A FIXED-SIZE window the window menu may still put fullscreen
+// (WIN_HINT_FULLSCREEN): it draws its own picture into the screen's size,
+// on_resize then seeing uapp_fullscreen() say so.
+#define UAPP_FULLSCREEN 0x80
 
 // Only one copy of this app at a time. With this set (and an `app_id`
 // given), uapp_run() asks TWS whether a window already carries that id
@@ -870,7 +874,7 @@ struct uchan_client *uapp_wmchan(void);
 // canvas mode wants. `uapp_desc.layout` is separate -- set its own
 // `count` to 0 beside this, or it keeps drawing.
 void uapp_set_widgets(struct uapp *a, struct uui_item *items, int count);
-int  uapp_fullscreen(const struct uapp *a);   // as last asked for
+int  uapp_fullscreen(const struct uapp *a);   // as last asked for, or as the last proposal said
 int  uapp_scanout(const struct uapp *a);      // drawing the display's own buffer right now
 
 // one call inside it.

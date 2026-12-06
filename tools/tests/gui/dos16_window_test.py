@@ -77,6 +77,16 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    moved up by toywm to stay above the taskbar -- its red, green and blue
    ramps' brightest steps where that scale puts them; a key ends it in text, the window 720x400 again and
    "VESA demo done." dot for dot.
+13. **Fullscreen**: vgademo.com in mode 13h, then Alt+Enter through QEMU's
+   keyboard -- the window is fullscreen, the program still in 13h (it heard no
+   Enter), its swatches where 4:3 fitted to the screen puts them, black at
+   the sides -- and the choice is kept in the program's own file. Alt+Enter
+   again: the window back to the 640x480 picture over its bar, the file saying
+   off. The window menu (Alt+Space) offers Fullscreen for this fixed-size
+   window and Exit Fullscreen leaves it. Then `dos_fit=whole` with
+   `dos_fullscreen=on`: the program opens fullscreen, its 200 lines a whole
+   number of the screen's each, the 4:3 width from that; the "Alt+Enter
+   leaves full screen" hint is drawn above the picture and gone seconds later.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
@@ -86,7 +96,8 @@ RUNNER = {"name": "dos16_window",
           "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
                     "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager, "
                     "VGA graphics at 4:3, a 32-bit DPMI program drawing mode X, the mouse (seamless, Ctrl+F10's lock), "
-                          "VESA's SVGA modes at their own size and shrunk to fit"}
+                          "VESA's SVGA modes at their own size and shrunk to fit, fullscreen (Alt+Enter, the window "
+                          "menu, fit and whole steps, kept per program)"}
 
 import argparse
 import os
@@ -516,6 +527,121 @@ def mouse(dbg, qmp, res, tmp):
     dbg.close_window(title)
 
 
+def fullscreen(dbg, qmp, res, tmp):
+    """vgademo.com fullscreen: Alt+Enter, the window menu, Fit and Whole steps, kept for its next start."""
+    from PIL import Image
+    prog, title = "vgademo.com", "VGADEMO.COM - DOS"
+    conf = CONF.format(prog)
+    dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window for fullscreen", win is not None, "no window")
+    if not win:
+        return
+
+    def content():
+        w = dbg.window(title)
+        return w["content"] if w else None
+
+    def state():
+        w = dbg.window(title)
+        return w.get("state") if w else None
+
+    path = os.path.join(tmp, "dos16_full.png")
+
+    def shot():
+        qmp.screenshot(path)
+        with Image.open(path) as im:
+            return im.convert("RGB")
+
+    def hexat(im, x, y):
+        return "%02x%02x%02x" % im.getpixel((x, y))
+
+    def kept():
+        return dbg.as_user(f"cat {conf}")
+
+    def picture(whole):                                # where dosapp16.c's full_fit() puts 640x480's 4:3
+        sw, sh = shot().size
+        w, h = sw, GH * sw // GW
+        if h > sh:
+            w, h = GW * sh // GH, sh
+        if whole:
+            h = h // 200 * 200
+            w = GW * h // GH
+        return (sw - w) // 2, (sh - h) // 2, w, h
+
+    def swatches_at(im, box):
+        x0, y0, w, h = box
+        return [f"{i} is {hexat(im, x0 + ((i % 16) * 20 + 10) * w // 320, y0 + ((i // 16) * 12 + 6) * h // 200)}, "
+                f"not {want}" for i, want in DAC13.items()
+                if hexat(im, x0 + ((i % 16) * 20 + 10) * w // 320, y0 + ((i // 16) * 12 + 6) * h // 200) != want]
+
+    try:
+        if not poll(lambda: content() and content()["w"] == GW, 15):
+            res.check("mode 13h before fullscreen", False, f"content {content()}")
+            return
+        qmp.combo(["alt", "ret"])
+        full = poll(lambda: state() == "fullscreen", 10)
+        box = picture(False)
+        dbg.warp_cursor(qmp, 2, 2)
+        poll(lambda: not swatches_at(shot(), box), 10)
+        im = shot()
+        bad = swatches_at(im, box)
+        side = hexat(im, box[0] // 2, im.size[1] // 2) if box[0] >= 2 else "000000"
+        res.check("Alt+Enter: fullscreen, still mode 13h (no Enter reached it), each swatch where 4:3 fitted to the "
+                  "screen puts it, black beside the picture", full and not bad and side == "000000",
+                  f"state {state()}, {'; '.join(bad[:4])}, side {side}, box {box}")
+        on = poll(lambda: "dos_fullscreen=on" in kept(), 10)
+        res.check("...and kept in the program's own file (dos_fullscreen=on)", on, kept())
+        qmp.combo(["alt", "ret"])
+        back = poll(lambda: state() != "fullscreen" and content() and content()["w"] == GW and content()["h"] > GH, 10)
+        res.check("Alt+Enter again: the window back to the 640x480 picture over its bar, kept off", back
+                  and poll(lambda: "dos_fullscreen=off" in kept(), 10), f"state {state()}, content {content()}, {kept()}")
+        dbg.key(ord(" "), mods="alt")
+        row = dbg.ctxmenu_row("Fullscreen")
+        res.check("the window menu offers Fullscreen for the fixed-size DOS window", row is not None,
+                  dbg.send("gui ctxmenu"))
+        if row:
+            dbg.click(*row)
+            full = poll(lambda: state() == "fullscreen", 10)
+            poll(lambda: not swatches_at(shot(), box), 10)
+            bad = swatches_at(shot(), box)
+            res.check("...which puts it fullscreen, the picture fitted the same way", full and not bad,
+                      f"state {state()}, {'; '.join(bad[:4])}")
+            dbg.key(ord(" "), mods="alt")
+            row = dbg.ctxmenu_row("Exit Fullscreen")
+            if row:
+                dbg.click(*row)
+            back = poll(lambda: state() != "fullscreen" and content() and content()["w"] == GW and content()["h"] > GH, 10)
+            res.check("...and Exit Fullscreen puts the window back at its own size", row is not None and back,
+                      f"row {row}, state {state()}, content {content()}")
+        dbg.close_window(title)
+        dbg.as_user(f"printf 'scale=1\\ndos_fullscreen=on\\ndos_fit=whole\\n' > {conf}")
+        win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+        res.check(f"{prog} opens again with dos_fullscreen=on", win is not None, "no window")
+        if not win:
+            return
+        full = poll(lambda: state() == "fullscreen", 10)
+        box = picture(True)
+        dbg.warp_cursor(qmp, 2, 2)
+
+        def hint_drawn(im):                                # the pill, centred in the black above the picture
+            return any(hexat(im, im.size[0] // 2, y) != "000000" for y in range(box[1]))
+        shown = poll(lambda: hint_drawn(shot()), 3)        # at once: it lasts three seconds
+        poll(lambda: not swatches_at(shot(), box), 10)
+        im = shot()
+        bad = swatches_at(im, box)
+        above = hexat(im, box[0] + 4, box[1] - 1) if box[1] >= 1 else "000000"
+        res.check("dos_fullscreen=on opens it fullscreen; dos_fit=whole: 200 lines a whole number of the screen's each, "
+                  "4:3 from that, black above", full and not bad and above == "000000",
+                  f"state {state()}, box {box}, {'; '.join(bad[:4])}, above {above}")
+        gone = poll(lambda: not hint_drawn(shot()), 6)
+        res.check("the hint shows on entering and is gone a few seconds later", box[1] > 0 and shown and gone,
+                  f"shown {shown}, gone {gone}")
+    finally:
+        dbg.close_window(title)
+        dbg.as_user(f"rm -f {conf}")
+
+
 def from_files(dbg, res):
     for prog in ("helloexe.exe", "hello.com"):
         title = prog.upper() + " - DOS"
@@ -572,6 +698,7 @@ def main():
         svga(dbg, qmp, res, args.tmp)
         dpmi(dbg, qmp, res, args.tmp)
         mouse(dbg, qmp, res, args.tmp)
+        fullscreen(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

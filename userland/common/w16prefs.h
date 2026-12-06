@@ -96,6 +96,9 @@ extern const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT];   // 0 for Auto
 enum { W16_SB16, W16_SBPRO2, W16_SB2, W16_ADLIB, W16_SPEAKER, W16_DOS_SOUND_COUNT };
 enum { W16_MEM_4, W16_MEM_8, W16_MEM_16, W16_MEM_32, W16_MEM_64, W16_DOS_MEM_COUNT };
 extern const uint32_t w16_dos_mem_mb[W16_DOS_MEM_COUNT];
+// Fullscreen's picture: as large as the screen takes with its shape kept, or its lines a whole number of
+// the screen's each (DOSBox Staging's integer_scaling = vertical), the shape kept the same way.
+enum { W16_FIT_SCREEN, W16_FIT_WHOLE, W16_FIT_COUNT };
 
 struct w16_prefs {
     int scale;                       // W16_SCALE_*
@@ -131,6 +134,8 @@ struct w16_prefs {
     int dos_sound;                   // W16_SB16...W16_SPEAKER
     int dos_memory;                  // W16_MEM_*: extended memory, XMS and DPMI together
     int dos_ems;                     // LIM EMS 4.0 at INT 67h, as EMM386 gave it
+    int dos_fullscreen;              // the DOS window opens fullscreen: Alt+Enter's last word, kept
+    int dos_fit;                     // W16_FIT_*: how fullscreen's picture is sized
 };
 
 // THE KEYS A PROGRAM MAY OVERRIDE, by their place in w16_prefs_keys --
@@ -140,7 +145,7 @@ struct w16_prefs {
 enum w16_prog_key {
     W16K_SCALE, W16K_FRAME, W16K_VERSION, W16K_ON_FAULT, W16K_TRACE, W16K_DRIVE_C, W16K_METHOD,
     W16K_FONTS, W16K_SOUNDS, W16K_HELP, W16K_COLORS, W16K_MISSING, W16K_CD, W16K_CD_LETTER, W16K_JIT,
-    W16K_DOS_SPEED, W16K_DOS_SOUND, W16K_DOS_MEMORY, W16K_DOS_EMS,
+    W16K_DOS_SPEED, W16K_DOS_SOUND, W16K_DOS_MEMORY, W16K_DOS_EMS, W16K_DOS_FULLSCREEN, W16K_DOS_FIT,
     W16K_EFFECT, W16K_PROGRAM_END = W16K_EFFECT + UCRT_PREF_KEY_COUNT,
 };
 #define W16_EFFECT_BIT W16K_EFFECT
@@ -200,6 +205,8 @@ int w16_prefs_save_program(const char *exe, const struct w16_prefs *p, unsigned 
 // overrides untouched. 0, or -1
 // for a word that is none of those or a file that could not be written.
 int w16_prefs_save_effect(const char *exe, const char *word);
+// `exe`'s own dos_fullscreen, its other overrides untouched. 0, or -1.
+int w16_prefs_save_fullscreen(const char *exe, int on);
 
 // THE LAUNCHER'S FOLDERS, as many as there are: `folders=N` and
 // folderI / folderI_name in ~/.config/win16.conf; with no `folders`, the

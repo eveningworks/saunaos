@@ -32,6 +32,7 @@ static const char *const MISSING_WORDS[] = { "stop", "zero" };
 static const char *const DOS_SPEED_WORDS[] = { "auto", "8088", "286", "386sx", "386dx", "486", "pentium", "max" };
 static const char *const DOS_SOUND_WORDS[] = { "sb16", "sbpro2", "sb2", "adlib", "speaker" };
 static const char *const DOS_MEM_WORDS[] = { "4", "8", "16", "32", "64" };
+static const char *const DOS_FIT_WORDS[] = { "fit", "whole" };
 // Instructions per emulated millisecond, roughly as DOSBox's cycles for each machine; the 386SX is the
 // 3000 w16 ran everything at before there was a choice.
 const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT] = { 0, 300, 1500, 3000, 7800, 26800, 60000, 0 };
@@ -95,6 +96,8 @@ const struct upref w16_prefs_keys[] = {
     [W16K_DOS_MEMORY] = UPREF_WORD_KEY("dos_memory", struct w16_prefs, dos_memory, DOS_MEM_WORDS, W16_DOS_MEM_COUNT,
                                        W16_MEM_16),
     [W16K_DOS_EMS] = UPREF_BOOL_KEY("dos_ems", struct w16_prefs, dos_ems, 1),
+    [W16K_DOS_FULLSCREEN] = UPREF_BOOL_KEY("dos_fullscreen", struct w16_prefs, dos_fullscreen, 0),
+    [W16K_DOS_FIT] = UPREF_WORD_KEY("dos_fit", struct w16_prefs, dos_fit, DOS_FIT_WORDS, W16_FIT_COUNT, W16_FIT_SCREEN),
     [W16K_EFFECT] = UCRT_PREF_KEYS(struct w16_prefs, effect, crt),
     [W16K_PROGRAM_END] =
     DRIVE_KEY(d, 0), DRIVE_KEY(e, 1), DRIVE_KEY(f, 2), DRIVE_KEY(g, 3), DRIVE_KEY(h, 4), DRIVE_KEY(i, 5),
@@ -250,6 +253,13 @@ int w16_prefs_save_effect(const char *exe, const char *word) {
     own.effect = k > 0 || custom;                // custom: on, with the look the file holds
     if (k > 0) own.crt = ucrt_presets[k - 1];
     return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | W16_EFFECT_MASK);
+}
+
+int w16_prefs_save_fullscreen(const char *exe, int on) {
+    static struct w16_prefs own;
+    w16_prefs_load(&own, exe);
+    own.dos_fullscreen = on != 0;
+    return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | 1u << W16K_DOS_FULLSCREEN);
 }
 
 // --- the launcher's folders ----------------------------------------------------------

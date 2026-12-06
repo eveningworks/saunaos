@@ -171,6 +171,11 @@ int main(void) {
                 fprintf(stderr, "hlpbroker: could not save %s's screen effect\n", program);
             continue;
         }
+        if (!strncmp(line, "FULLSCREEN\t", 11)) {      // a DOS program's Alt+Enter, kept for its next start
+            if (program[0] && w16_prefs_save_fullscreen(program, line[11] == '1') < 0)
+                fprintf(stderr, "hlpbroker: could not save %s's fullscreen\n", program);
+            continue;
+        }
         if (!strcmp(line, "QUIT")) { close_child(); continue; }
         char *argv[16];
         int winhelp = !strncmp(line, "WINHELP\t", 8);

@@ -110,8 +110,12 @@
                             // window's state, as xdg_toplevel.configure
                             // carries it -- WIN_RESIZE_MAXIMIZED, which a
                             // client drawing its own frame (WIN_HINT_
-                            // NO_DECOR) needs to draw Restore, no border.
+                            // NO_DECOR) needs to draw Restore, no border;
+                            // WIN_RESIZE_FULLSCREEN, which tells a client
+                            // the person put fullscreen from the window
+                            // menu that the screen's size is its to take.
 #define WIN_RESIZE_MAXIMIZED 0x1u
+#define WIN_RESIZE_FULLSCREEN 0x2u
 #define WIN_EV_WHEEL      8 // a: notches, + = up/away, - = down/toward.
                             // mods: KEY_MOD_* held (Ctrl+wheel zooms).
                             //
@@ -1142,6 +1146,10 @@ struct win_cursor_image {
 // main window, which 3.1 drew unshadowed. macOS's NSWindow.hasShadow; Win32
 // makes the drop shadow opt-in instead (CS_DROPSHADOW).
 #define WIN_HINT_NO_SHADOW 0x40
+// A FIXED-SIZE window the person may still put fullscreen from its window
+// menu: it draws its own picture into whatever size the screen is (a DOS
+// program's). A resizable window is offered fullscreen without it.
+#define WIN_HINT_FULLSCREEN 0x80
 
 // `window`: which one; a: 0 to MOVE it, else WIN_EDGE_* bits to RESIZE it
 // from those edges -- xdg_toplevel.move/.resize. Honoured only while a

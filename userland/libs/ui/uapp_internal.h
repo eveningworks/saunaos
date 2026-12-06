@@ -201,7 +201,8 @@ struct uapp {
     // tree's arrow and an app's I-beam over the same spot were BOTH sent
     // on every move.
     int motion_cursor;
-    int fullscreen;    // as last asked for -- the compositor's proposal follows
+    int fullscreen;    // as last asked for, or as the window menu's proposal said
+    int fs_asked;      // a request not yet answered: a proposal in the other state is older than it
     int maximized;     // the last WIN_EV_RESIZE's WIN_RESIZE_MAXIMIZED
     // The lease (WIN_EV_SCANOUT): the toplevel draws into the display's
     // buffer at WIN_FB_VADDR + lease_back * WIN_FB_BUFFER_STRIDE and

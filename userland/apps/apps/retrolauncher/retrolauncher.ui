@@ -134,6 +134,11 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "64 MB" value=64
         }
         check #dos_ems "Expanded memory (EMS), as EMM386 gave it" key=dos_ems
+        check #dos_fullscreen "Open full screen (Alt+Enter switches)" key=dos_fullscreen
+        choice #dos_fit caption="Full screen picture" key=dos_fit {
+            item "Fit the screen" value=fit
+            item "Whole steps" value=whole
+        }
         label #dos-note fill-w dim wrap rows=2 "Auto runs at a 386SX's pace and as fast as it goes once a program switches to 32 bits. Older games may want an older card, or 16 MB or less."
     }
 }

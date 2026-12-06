@@ -250,6 +250,11 @@ static void send_popup_done(struct window *toplevel, uint32_t slot) {
 static int find_client_window(int pid, uint32_t id);
 static void send_release(struct window *win, int b);
 
+// A configure's state, as xdg_toplevel.configure carries it.
+static unsigned resize_state(const struct window *win) {
+    return (win->state == WIN_MAXIMIZED ? WIN_RESIZE_MAXIMIZED : 0) | (win->fullscreen ? WIN_RESIZE_FULLSCREEN : 0);
+}
+
 void wm_client_flush_pending(void) {
     flush_lines();
     for (int i = 0; i < window_count; i++) {
@@ -264,7 +269,7 @@ void wm_client_flush_pending(void) {
         }
         if (win->ev_pending & WM_PEND_RESIZE) {
             ev.type = WIN_EV_RESIZE; ev.a = win->ev_resize_w; ev.b = win->ev_resize_h;
-            ev.mods = win->state == WIN_MAXIMIZED ? WIN_RESIZE_MAXIMIZED : 0;
+            ev.mods = resize_state(win);
             if (!send_state(win, &ev, WM_PEND_RESIZE)) continue;
             ev.mods = 0;
         }
@@ -1061,6 +1066,7 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
     windows[idx].scanout_ok = (flags & WIN_HINT_SCANOUT) ? 1 : 0;
     windows[idx].phys_keys = (flags & WIN_HINT_PHYS_KEYS) ? 1 : 0;
     windows[idx].no_shadow = (flags & WIN_HINT_NO_SHADOW) ? 1 : 0;
+    windows[idx].fullscreen_ok = (flags & WIN_HINT_FULLSCREEN) ? 1 : 0;
     windows[idx].min_w = min_w;
     windows[idx].min_h = min_h;
     // A restored maximized/snapped state waits for this (wm_geometry.h).
@@ -2407,7 +2413,7 @@ void wm_client_send_resize(struct window *win, int w, int h) {
     ev.window = win->client_win;
     ev.a = w;
     ev.b = h;
-    ev.mods = win->state == WIN_MAXIMIZED ? WIN_RESIZE_MAXIMIZED : 0;
+    ev.mods = resize_state(win);
     win->ev_resize_w = w;
     win->ev_resize_h = h;
     send_state(win, &ev, WM_PEND_RESIZE);

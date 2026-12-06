@@ -579,6 +579,7 @@ void uapp_set_fullscreen(struct uapp *a, int on) {
     on = on ? 1 : 0;
     if (a->fullscreen == on) return;
     a->fullscreen = on;
+    a->fs_asked = 1;
     if (on && !a->shown) a->hold_until_ms = sys_monotonic_ns() / 1000000ULL + 300;
     wmchan_send(WIN_REQ_FULLSCREEN, a->window, on, 0, 0, 0);
 }
@@ -1202,9 +1203,14 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         break;
     }
 
-    case WIN_EV_RESIZE:
+    case WIN_EV_RESIZE: {
         a->hold_until_ms = 0;
         a->maximized = (ev->mods & WIN_RESIZE_MAXIMIZED) != 0;
+        // The window menu's toggle too -- but while a request of the app's own is unanswered, a
+        // proposal in the other state was sent before the compositor heard it, and says nothing.
+        int was_full = a->fullscreen, st = (ev->mods & WIN_RESIZE_FULLSCREEN) != 0;
+        if (!a->fs_asked) a->fullscreen = st;
+        else if (st == a->fullscreen) a->fs_asked = 0;
         // A PROPOSAL from TWS, answered here. Everything an app would
         // otherwise have to remember -- ask the server, rebuild the
         // surface, re-lay-out, repaint -- happens for it. An app that
@@ -1223,9 +1229,18 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // restored as a proposal, so one bad value (a `gui resize`, a
         // font change moving the natural size) reopens the app that way
         // for ever, with the layout adrift in the extra room.
-        // A FULLSCREEN one it asked for takes the screen's size whatever its flags: it draws its own
+        // A FULLSCREEN one -- it asked, or the window menu put a UAPP_FULLSCREEN one there -- takes
+        // the screen's size whatever its flags: it draws its own
         // picture into it (w16 fits a Win16 game's 640 x 480 there), as a secondary window does.
         if (!(d->flags & WIN_HINT_RESIZABLE) && !a->fullscreen) {
+            // Out of a fullscreen it did not end itself (the window menu's): back to its own size, and
+            // told, as a Wayland client leaving fullscreen commits its own.
+            if (was_full && d->on_size) {
+                int w = a->w, h = a->h;
+                d->on_size(&w, &h);
+                uapp_resize(a, w, h);
+                if (d->on_resize) d->on_resize(a, a->w, a->h);   // told it left, even at the size it had
+            }
             // **REFUSING SILENTLY IS NOT ENOUGH.** The WM has already
             // moved its frame to the size it proposed, so a client that
             // just ignores the event leaves a window drawn at its real
@@ -1250,6 +1265,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
             }
         }
         break;
+    }
 
     case WIN_EV_MOUSE_REL:
         if (d->on_rel_motion) d->on_rel_motion(a, ev->a, ev->b);
@@ -1493,7 +1509,8 @@ static int open_toplevel(struct uapp *a, int first) {
     // leaving TWS to assume it would be the inference this protocol
     // deliberately avoids.
     _Static_assert(UAPP_RESIZABLE == WIN_HINT_RESIZABLE && UAPP_SCANOUT == WIN_HINT_SCANOUT &&
-                   UAPP_NO_DECOR == WIN_HINT_NO_DECOR && UAPP_CENTRED == WIN_HINT_CENTRED,
+                   UAPP_NO_DECOR == WIN_HINT_NO_DECOR && UAPP_CENTRED == WIN_HINT_CENTRED &&
+                   UAPP_FULLSCREEN == WIN_HINT_FULLSCREEN,
                    "uapp's flags are sent to TWS as its hints");
     wmchan_send(WIN_REQ_HINTS, a->window,
                 (int)((desc->flags & ~(UAPP_POLL | UAPP_NO_TOPLEVEL | UAPP_EVERY_RELEASE | UAPP_NO_SETLOCALE)) | (desc->on_phys_key ? WIN_HINT_PHYS_KEYS : 0)),

@@ -55,7 +55,10 @@ may.
 
 - `WIN_REQ_FULLSCREEN` on the client channel (`wm_client.c`), for any
   window the client owns, or the window menu's "Fullscreen"/"Exit
-  Fullscreen" for any resizable window. `wm_set_fullscreen()` (`wm_input.c`) saves the rect, sets
+  Fullscreen" for any resizable window and a fixed one that sets
+  `WIN_HINT_FULLSCREEN` (a DOS program's); `WIN_EV_RESIZE` carries
+  `WIN_RESIZE_FULLSCREEN`, so a client learns the menu's toggle as
+  `xdg_toplevel.configure`'s state tells a Wayland one. `wm_set_fullscreen()` (`wm_input.c`) saves the rect, sets
   `x = y = 0`, proposes the screen's size, and brings the window to the
   front; leaving lands on the maximized or the saved rect (`fs_prev`).
 - A FLAG beside `enum window_state`, not a fourth state, so every

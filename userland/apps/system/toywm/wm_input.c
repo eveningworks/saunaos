@@ -725,11 +725,12 @@ static void ctx_toggle_maximize_window(void *ctx) {
 // adopted it. `asked`: the client's own request, which a window that is
 // not resizable gets too -- it draws its picture into the proposal, as a
 // Wayland client may (a Win16 game centred on black); the person's toggle
-// stays for resizable windows.
+// is for resizable windows and a fixed one that says WIN_HINT_FULLSCREEN
+// (a DOS program's), which learns it from the proposal's state.
 void wm_set_fullscreen(int i, int on, int asked) {
     if (i < 0 || i >= window_count) return;
     struct window *w = &windows[i];
-    if ((!w->resizable && !asked) || w->popup) return;
+    if ((!w->resizable && !w->fullscreen_ok && !asked) || w->popup) return;
     on = on ? 1 : 0;
     if (w->fullscreen == on) return;
     int is_client = wm_client_is_client_window(w);
@@ -830,6 +831,8 @@ static void window_menu(int idx, int mx, int my, int from_taskbar) {
                                                  .on_select = ctx_toggle_maximize_window,
                                                  .ctx = &g_ctx_window_seq,
                                                  .icon = max ? "tb-restore" : "tb-maximize" };
+    }
+    if ((w->resizable || w->fullscreen_ok) && w->state != WIN_MINIMIZED) {
         items[n++] = (struct context_menu_item){ .label = w->fullscreen ? "Exit Fullscreen" : "Fullscreen",
                                                  .on_select = ctx_toggle_fullscreen_window,
                                                  .ctx = &g_ctx_window_seq,
