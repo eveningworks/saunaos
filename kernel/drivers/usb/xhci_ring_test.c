@@ -17,6 +17,7 @@
 #include "ktest.h"
 #include "string.h"
 #include "xhci_regs.h"   // xhci_portsc_needs_warm() -- pure, like the rings
+#include "xhci_internal.h"   // struct xhci_ep -- a bulk endpoint's bookkeeping, also pure
 
 // Small enough that a test can wrap it in a few pushes, which is the
 // point: the real ring is 256 and wrapping it in a KTEST would be slow
@@ -303,4 +304,43 @@ KTEST("xhci-ring", "a TD that wraps chains through the Link TRB") {
         xhci_ring_push(&r, i, 0, XHCI_TRB_SET_TYPE(XHCI_TRB_NORMAL));
     xhci_ring_push_td(&r, td, 2, idx);
     KTEST_ASSERT_EQ(g_seg[TEST_TRBS - 1].control & XHCI_TRB_CH, 0u);
+}
+
+// A HALT ABANDONS WHAT WAS IN FLIGHT, and a driver that frees a slot on
+// completion (rtl_usb.c's tx_done) leaks it unless told: every TD still
+// pending is reported failed, once; one already delivered -- whole, or
+// SHORT on an earlier TRB -- is not reported again.
+static int g_bulk_calls, g_bulk_bad;
+static uint64_t g_bulk_last;
+static void bulk_done_count(void *ctx, uint64_t phys, uint32_t bytes, int ok) {
+    (void)ctx;
+    g_bulk_calls++;
+    g_bulk_last = phys;
+    if (ok || bytes) g_bulk_bad++;
+}
+
+KTEST("xhci-ring", "a recovered bulk endpoint reports each abandoned TD failed, once") {
+    static struct xhci_ep e;   // ~16 KiB of per-TRB tables: not on the stack
+    k_memset(&e, 0, sizeof e);
+    e.is_bulk = 1;
+    e.bulk_done = bulk_done_count;
+    // TD A on TRBs 0-1, TD B on TRB 2, TD C on TRB 3 -- as posted.
+    e.bulk_flags_of_trb[1] = BULK_TRB_LAST | BULK_TRB_PENDING;
+    e.bulk_flags_of_trb[2] = BULK_TRB_LAST | BULK_TRB_PENDING;
+    e.bulk_flags_of_trb[3] = BULK_TRB_LAST | BULK_TRB_PENDING;
+    for (int i = 0; i < 4; i++) { e.buf_of_trb_phys[i] = 0x1000u * (uint64_t)(i + 1); e.bulk_len_of_trb[i] = 64; }
+    e.buf_of_trb_phys[1] = e.buf_of_trb_phys[0];   // TD A's buffer, on both its TRBs
+    g_bulk_calls = g_bulk_bad = 0;
+    xhci_bulk_event(&e, 0, XHCI_CC_SHORT_PACKET, 10);   // A ends short on its first TRB
+    xhci_bulk_event(&e, 2, XHCI_CC_SUCCESS, 0);          // B completes
+    KTEST_ASSERT_EQ(g_bulk_calls, 2);
+    g_bulk_calls = g_bulk_bad = 0;
+    uint64_t lost[8];
+    int n = xhci_bulk_take_pending(0, &e, lost, 8);      // the halt: C was in flight
+    KTEST_ASSERT_EQ(n, 1);
+    xhci_bulk_report_failed(0, &e, lost, n);
+    KTEST_ASSERT_EQ(g_bulk_calls, 1);
+    KTEST_ASSERT_EQ(g_bulk_bad, 0);
+    KTEST_ASSERT_EQ(g_bulk_last, 0x4000u);
+    KTEST_ASSERT_EQ(xhci_bulk_take_pending(0, &e, lost, 8), 0);   // nothing left
 }

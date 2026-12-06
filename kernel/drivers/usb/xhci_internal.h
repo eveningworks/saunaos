@@ -48,6 +48,7 @@
 #define TRBS_PER_RING 256   // 4096 / sizeof(struct xhci_trb)
 #define BULK_TRB_LAST 0x01
 #define BULK_TRB_SKIP 0x02
+#define BULK_TRB_PENDING 0x04   // on a TD's last TRB until its completion is delivered
 
 struct xhci_port_state {
     uint8_t connected;
@@ -211,6 +212,7 @@ struct xhci_ep {
     // TD already completed SHORT on an earlier TRB: the TD ended there,
     // and an event some controllers still send for the last TRB is
     // dropped rather than delivered as a second completion.
+    // BULK_TRB_PENDING is what a halt recovery reports as failed.
     uint8_t  bulk_flags_of_trb[TRBS_PER_RING];
 
     // ISOCHRONOUS, either direction. Nothing above is used by one: the
@@ -462,6 +464,17 @@ void xhci_power_ports(struct xhci_hc *hc);
 void xhci_scan_ports(struct xhci_hc *hc);
 void xhci_first_scans(void);   // the scans probe left (xhci.c)
 int xhci_recover_halted(struct xhci_hc *hc, uint8_t slot, uint32_t dci, struct xhci_ring *ring);
+// A recovered BULK endpoint's TDs that were in flight, reported to its
+// driver as failed (0 bytes) -- the dequeue move abandoned them, and a
+// driver that frees a slot on completion would otherwise leak it. TAKE
+// while the endpoint is still marked halted (nothing new can be posted),
+// clearing every flag; REPORT once it is not, so a driver's re-post from
+// its callback is accepted and is not in the list. `hc` NULL: no guard.
+int xhci_bulk_take_pending(struct xhci_hc *hc, struct xhci_ep *e, uint64_t *phys, int cap);
+void xhci_bulk_report_failed(struct xhci_hc *hc, struct xhci_ep *e, const uint64_t *phys, int n);
+// One Transfer Event on a bulk endpoint's TRB `idx`, delivered as its TD's
+// completion (the drain's; a KTEST drives it too).
+void xhci_bulk_event(struct xhci_ep *e, uint32_t idx, uint32_t code, uint32_t resid);
 void xhci_ep_post(struct xhci_hc *hc, struct xhci_ep *e, uint8_t slice);
 void xhci_service_hc(struct xhci_hc *hc);
 void xhci_deferred_work_hc(struct xhci_hc *hc);

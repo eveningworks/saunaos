@@ -1067,7 +1067,23 @@ void xhci_deferred_work_hc(struct xhci_hc *hc) {
         if (e->recover_tries > 4) continue;   // gave up; logged below once
         e->recover_tries++;
         int rc = xhci_recover_halted(hc, e->slot, dci_of(e->ep_addr), &e->ring);
-        if (rc == 0) {
+        if (rc == 0 && e->is_bulk) {
+            // A BULK endpoint's buffers are its driver's: each TD the
+            // dequeue move abandoned is reported failed, so the driver
+            // frees or re-posts it, and the device's half of the halt is
+            // cleared too (its toggle, as Reset Endpoint zeroed the
+            // controller's -- xhci_bulk_reset()). Taken while still
+            // halted, reported once not: see xhci_bulk_take_pending().
+            static uint64_t lost[TRBS_PER_RING];   // deferred work is one context
+            int n = xhci_bulk_take_pending(hc, e, lost, TRBS_PER_RING);
+            e->halted = 0;
+            uint8_t setup[8] = { 0x02, 0x01, 0x00, 0x00, e->ep_addr, 0x00, 0x00, 0x00 };
+            if (xhci_control(USB_DEV(hc->index, e->slot), setup, 0, 0, 0) < 0)
+                klog_printf(KLOG_WARN "usb: slot %u ep 0x%x: CLEAR_FEATURE(HALT) failed\n",
+                            e->slot, e->ep_addr);
+            xhci_bulk_report_failed(hc, e, lost, n);
+            klog_printf("usb: slot %u ep 0x%x recovered from halt (bulk)\n", e->slot, e->ep_addr);
+        } else if (rc == 0) {
             // Everything in flight was abandoned by the dequeue move,
             // so rebuild the posted set from scratch. Queued-but-unread
             // reports are dropped with it: they are stale by the width

@@ -802,7 +802,7 @@ int xhci_cancel_endpoint(usb_dev_t dev, uint8_t ep_addr) {
 // part-way through: the TD ends there, so it is delivered now and the
 // last TRB is marked to swallow the event a controller may still send
 // for it. The byte count is the TRBs before this one plus this one's.
-static void bulk_event(struct xhci_ep *e, uint32_t idx, uint32_t code, uint32_t resid) {
+void xhci_bulk_event(struct xhci_ep *e, uint32_t idx, uint32_t code, uint32_t resid) {
     uint8_t fl = e->bulk_flags_of_trb[idx];
     if (fl & BULK_TRB_SKIP) { e->bulk_flags_of_trb[idx] = (uint8_t)(fl & ~BULK_TRB_SKIP); return; }
 
@@ -813,13 +813,45 @@ static void bulk_event(struct xhci_ep *e, uint32_t idx, uint32_t code, uint32_t 
         for (int k = 0; k < TRBS_PER_RING; k++) {
             j = j + 1 >= TRBS_PER_RING - 1 ? 0 : j + 1;   // the Link TRB's slot is no TRB
             if (e->bulk_flags_of_trb[j] & BULK_TRB_LAST) {
-                e->bulk_flags_of_trb[j] |= BULK_TRB_SKIP;
+                e->bulk_flags_of_trb[j] = (uint8_t)((e->bulk_flags_of_trb[j] | BULK_TRB_SKIP)
+                                                    & ~BULK_TRB_PENDING);
                 break;
             }
         }
+    } else {
+        e->bulk_flags_of_trb[idx] = (uint8_t)(fl & ~BULK_TRB_PENDING);
     }
     int ok = (code == XHCI_CC_SUCCESS || code == XHCI_CC_SHORT_PACKET);
     if (e->bulk_done) e->bulk_done(e->bulk_ctx, e->buf_of_trb_phys[idx], got, ok);
+}
+
+// Both halves under the drain's one-consumer guard (xhci_service_hc()),
+// so neither interleaves with a completion for the same ring on any
+// core; a drain that finds it held leaves its events for the next poll.
+static void guard_take(struct xhci_hc *hc) {
+    while (__atomic_exchange_n(&hc->in_service, 1, __ATOMIC_ACQUIRE)) cpu_relax();
+}
+static void guard_drop(struct xhci_hc *hc) {
+    __atomic_store_n(&hc->in_service, 0, __ATOMIC_RELEASE);
+}
+
+int xhci_bulk_take_pending(struct xhci_hc *hc, struct xhci_ep *e, uint64_t *phys, int cap) {
+    int n = 0;
+    if (hc) guard_take(hc);
+    for (uint32_t i = 0; i < TRBS_PER_RING; i++) {
+        uint8_t fl = e->bulk_flags_of_trb[i];
+        e->bulk_flags_of_trb[i] = 0;
+        if ((fl & BULK_TRB_PENDING) && n < cap) phys[n++] = e->buf_of_trb_phys[i];
+    }
+    if (hc) guard_drop(hc);
+    return n;
+}
+
+void xhci_bulk_report_failed(struct xhci_hc *hc, struct xhci_ep *e, const uint64_t *phys, int n) {
+    if (hc) guard_take(hc);
+    for (int i = 0; i < n; i++)
+        if (e->bulk_done) e->bulk_done(e->bulk_ctx, phys[i], 0, 0);
+    if (hc) guard_drop(hc);
 }
 
 // A BULK endpoint, either direction. The xHCI endpoint type is the only
@@ -890,7 +922,7 @@ int xhci_bulk_post(usb_dev_t dev, uint8_t ep_addr, uint64_t buf_phys,
         e->buf_of_trb_phys[idx[i]]   = buf_phys;
         e->bulk_len_of_trb[idx[i]]   = piece[i];
         e->bulk_off_of_trb[idx[i]]   = off[i];
-        e->bulk_flags_of_trb[idx[i]] = (uint8_t)(i + 1 == n ? BULK_TRB_LAST : 0);
+        e->bulk_flags_of_trb[idx[i]] = (uint8_t)(i + 1 == n ? BULK_TRB_LAST | BULK_TRB_PENDING : 0);
     }
     xhci_ring_commit_td(&e->ring, first);
     ring_doorbell(hc, e->slot, dci_of(e->ep_addr));
@@ -1263,7 +1295,7 @@ void xhci_service_hc(struct xhci_hc *hc) {
                     // came back -- a receive ring is exactly that.
                     uint32_t idx = (uint32_t)((src - e->ring.phys) /
                                               sizeof(struct xhci_trb));
-                    if (idx < TRBS_PER_RING) bulk_event(e, idx, code, ev.status & 0xFFFFFFu);
+                    if (idx < TRBS_PER_RING) xhci_bulk_event(e, idx, code, ev.status & 0xFFFFFFu);
                 } else if (e && e->is_iso) {
                     // How far the controller has provably got, which is
                     // what xhci_isoch_post() measures its room against.
