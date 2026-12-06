@@ -434,6 +434,39 @@ tree between runs and building it beside the guests** -- 461 s against
 the gate the kept tree still recompiled ~1,900 objects a run (by hand,
 after a main clean rebuild, ~8 -- what triggers it was not found).
 
+**Since 2026-12-02** the smoke test and two `usertest_run` shards run side
+by side and `ktest_run` alone after (it went red beside them: 3 runs in 7);
+since 2026-12-06 the host-only steps run side by side as a host lane
+(b30a35a46), and preflight takes ~375 s. `ktest_run`'s ~130 s alone is the
+largest stage left; it rejoins the guests once its load-sensitive tests
+(`docs/roadmap/test-flakes.md`) are fixed, or shrinks with the three items
+below.
+
+**The `[thread]` KTESTs spawn `/tests/thread_test` three times for three
+questions about one run.** Measured 2026-12-06 (ktest_run's clock): ~6.5 s
+each under TCG, CPU not sleeps, 20 s of the suite. "a ring-3 program can
+create, join and share with threads" (its exit code), "a process's threads
+are gone when it is" (the process table before and after) and "a thread is
+reported as one, with its leader's identity" (a thread seen while it runs)
+can all be read from ONE spawn, the three tests keeping their names --
+picked 2026-12-06, for its own session. One run also gives the registered
+`thread` flake one chance a suite to fail, not three.
+
+**tfs3's crash-state and cut-at-every-write tests rebuild a whole 4 MiB
+image for every state.** Measured 2026-12-06: tfs3crash's "every crash state
+a reordering disk allows mounts clean and keeps what was synced" 21 s for
+1122 states (~19 ms each), and `tfs3_resize_test.c`'s "cut short after any
+write" shrink and grow tests ~9.5 s apiece. Picked 2026-12-06: restore only
+the blocks a state changed, every state still checked (assert the count is
+unchanged).
+
+**exFAT walks a looping cluster chain a whole volume's worth of steps before
+giving up.** Measured 2026-12-06: `exfat_test.c`'s "a root whose cluster
+chain loops is walked to an end, not forever" 10 s on a 64 MiB test volume.
+Picked 2026-12-06: the DRIVER finds the loop sooner (a chain is no longer
+than the cluster count; Floyd or a step bound), so a damaged real volume is
+refused quickly too -- look at `exfat.c`'s current bound first.
+
 **Done** (2026-08-13) -- see the commit that added it. Kept
 here because the reasoning is still the reference for adding tests.
 

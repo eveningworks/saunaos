@@ -1141,6 +1141,7 @@ them by title.
 - [x] ~~The ATA fault-injection KTESTs leak a failed write into the NEXT test~~ DONE 2026-11-21 -- no leak; a flush gets 15 s
 - [x] ~~The debug console as its own tty on COM2, so no tool's reply shares a wire with the kernel log~~ DONE 2026-09-27
 - [x] ~~Restore trust in the GUI suite: harness faults first, then the deterministic reds, intermittents kept with a rate~~ DONE 2026-10-14
+- [x] Per-test timing, so a test that quietly becomes slow is visible
 
 ### Convention drift: rules that live only in prose
 
