@@ -32,7 +32,7 @@
 #include "fs.h"
 #include "kfmt.h"
 #include "storage_config.h"
-#include "scheduler.h"
+#include "spinlock.h"
 
 #define CR_SECTORS 8192u                  // 4 MiB, tfs3_test.c's size
 #define CR_BYTES   (CR_SECTORS * 512u)
@@ -44,6 +44,7 @@
 struct cr_rec { uint64_t lba; uint32_t n; uint8_t *data; };   // n == 0: a flush
 
 static uint8_t *g_img;           // what the device holds now
+static void mark_dirty(uint64_t lba, uint32_t n);
 static int g_recording;
 static struct cr_rec *g_log;
 static uint32_t g_nlog, g_cap, g_nflush;
@@ -59,9 +60,11 @@ static int cr_read(const struct block_device *self, uint64_t lba, int n, void *b
     return 1;
 }
 
-// THE LOG'S ORDER IS THE MEDIUM'S ORDER: the copy into the image and the
-// append happen under one preemption guard, so the commit thread's writes
-// and the workload's interleave in the log exactly as they landed.
+// THE LOG'S ORDER IS THE MEDIUM'S ORDER: the copy into the image, the
+// append and the dirty mark happen under one spinlock, so the commit
+// thread's writes and the workload's interleave in the log exactly as
+// they landed -- on any core.
+static struct spinlock g_cr_lock;
 static int cr_write(const struct block_device *self, uint64_t lba, int n, const void *b) {
     (void)self;
     if (!g_img || n <= 0 || lba + (uint64_t)n > CR_SECTORS) return 0;
@@ -71,8 +74,9 @@ static int cr_write(const struct block_device *self, uint64_t lba, int n, const 
         if (copy) k_memcpy(copy, b, (uint32_t)n * 512);
     }
     int kept = 0;
-    scheduler_preempt_disable();
+    spin_lock(&g_cr_lock);
     k_memcpy(g_img + lba * 512, b, (uint32_t)n * 512);
+    mark_dirty(lba, (uint32_t)n);
     if (g_recording) {
         if (copy && g_nlog < g_cap) {
             g_log[g_nlog++] = (struct cr_rec){ lba, (uint32_t)n, copy };
@@ -81,19 +85,19 @@ static int cr_write(const struct block_device *self, uint64_t lba, int n, const 
             g_overflow = 1;
         }
     }
-    scheduler_preempt_enable();
+    spin_unlock(&g_cr_lock);
     if (copy && !kept) kfree(copy);
     return 1;
 }
 
 static int cr_flush(const struct block_device *self) {
     (void)self;
-    scheduler_preempt_disable();
+    spin_lock(&g_cr_lock);
     if (g_recording) {
         if (g_nlog < g_cap) { g_log[g_nlog++] = (struct cr_rec){ 0, 0, 0 }; g_nflush++; }
         else g_overflow = 1;
     }
-    scheduler_preempt_enable();
+    spin_unlock(&g_cr_lock);
     return 1;
 }
 
@@ -368,20 +372,67 @@ static uint8_t *g_base, *g_prefix, *g_work;
 static uint32_t g_lcg;
 static uint32_t rnd(void) { g_lcg = g_lcg * 1103515245u + 12345u; return g_lcg >> 8; }
 
+// A STATE IS BUILT BY DIFFERENCE: g_work equals g_prefix everywhere but
+// the chunks marked here -- what the last state's writes, its mount and
+// its fsck changed, and what the prefix moved on by -- so only those are
+// put back, not the whole image per state. EVERY WRITE INTO EITHER IMAGE MARKS: the device's
+// (cr_write) and apply()'s. A sampled state is checked against a full
+// rebuild (CR_REBUILD_EVERY), so a writer that forgets fails the test
+// rather than testing a state the model never allowed.
+#define CR_CHUNK  4096u
+#define CR_CHUNKS (CR_BYTES / CR_CHUNK)
+#define CR_REBUILD_EVERY 64
+static uint8_t g_dirty[CR_CHUNKS];
+static uint16_t g_dirty_list[CR_CHUNKS];
+static uint32_t g_ndirty;
+static uint32_t g_tried, g_rebuild_bad;
+
+static void mark_dirty(uint64_t lba, uint32_t n) {
+    if (!n) return;
+    for (uint64_t c = lba * 512 / CR_CHUNK; c <= ((lba + n) * 512 - 1) / CR_CHUNK; c++) {
+        if (g_dirty[c]) continue;
+        g_dirty[c] = 1;
+        g_dirty_list[g_ndirty++] = (uint16_t)c;
+    }
+}
+
+static void restore_work(void) {
+    for (uint32_t i = 0; i < g_ndirty; i++) {
+        uint32_t c = g_dirty_list[i];
+        k_memcpy(g_work + c * CR_CHUNK, g_prefix + c * CR_CHUNK, CR_CHUNK);
+        g_dirty[c] = 0;
+    }
+    g_ndirty = 0;
+}
+
 static void apply(uint8_t *img, const struct cr_rec *w, uint32_t from_s, uint32_t to_s) {
     k_memcpy(img + (w->lba + from_s) * 512, w->data + from_s * 512, (to_s - from_s) * 512);
+    mark_dirty(w->lba + from_s, to_s - from_s);
 }
 
 // The writes of one epoch, by log index; `pick` says which persist. A torn
 // write (`torn` its index into idx, or -1) persists its first half only.
-static int try_state(const char *mode, uint32_t e, const char *variant,
-                     const uint32_t *idx, uint32_t m, const uint8_t *pick, int torn) {
-    k_memcpy(g_work, g_prefix, CR_BYTES);
+static void build(uint8_t *img, const uint32_t *idx, uint32_t m, const uint8_t *pick, int torn) {
     for (uint32_t i = 0; i < m; i++) {
         if (!pick[i]) continue;
         const struct cr_rec *w = &g_log[idx[i]];
-        if ((int)i == torn) apply(g_work, w, 0, w->n / 2);
-        else apply(g_work, w, 0, w->n);
+        if ((int)i == torn) apply(img, w, 0, w->n / 2);
+        else apply(img, w, 0, w->n);
+    }
+}
+
+static int try_state(const char *mode, uint32_t e, const char *variant,
+                     const uint32_t *idx, uint32_t m, const uint8_t *pick, int torn) {
+    restore_work();
+    build(g_work, idx, m, pick, torn);
+    // g_base is free once explore() has copied it into the prefix.
+    if (g_tried++ % CR_REBUILD_EVERY == 0) {
+        k_memcpy(g_base, g_prefix, CR_BYTES);
+        build(g_base, idx, m, pick, torn);
+        if (k_memcmp(g_base, g_work, CR_BYTES)) {
+            say(mode, e, variant, "the state built by difference is not the full rebuild", "");
+            g_rebuild_bad++;
+        }
     }
     g_img = g_work;
     return state_ok(mode, e, variant);
@@ -395,6 +446,9 @@ static int explore(const char *mode, uint32_t *states) {
     uint8_t *pick = kmalloc(g_nlog + 1);
     if (!idx || !pick) { kfree(idx); kfree(pick); return -1; }
     k_memcpy(g_prefix, g_base, CR_BYTES);
+    k_memcpy(g_work, g_prefix, CR_BYTES);   // the difference starts empty
+    k_memset(g_dirty, 0, sizeof g_dirty);
+    g_ndirty = 0;
     uint32_t pos = 0;
     for (uint32_t e = 0; e <= g_nflush; e++) {
         // Epoch e: the writes after the e-th flush, up to the next one.
@@ -495,10 +549,13 @@ KTEST("tfs3crash", "every crash state a reordering disk allows mounts clean and 
     uint32_t states = 0;
     g_lcg = 0x5EED;
     g_logged = 0;
+    g_tried = g_rebuild_bad = 0;
     int bad_strict = ready ? run_mode("strict", 0, &states) : -1;
     int bad_batched = ready ? run_mode("batched", 1, &states) : -1;
-    klog_printf("tfs3crash: %u crash states, %d bad under strict, %d under batched\n",
-                states, bad_strict, bad_batched);
+    klog_printf("tfs3crash: %u crash states, %d bad under strict, %d under batched; "
+                "%u rebuilt in full to check the difference, %u differed\n",
+                states, bad_strict, bad_batched, (g_tried + CR_REBUILD_EVERY - 1) / CR_REBUILD_EVERY,
+                g_rebuild_bad);
     reset_run();
     fs_delete(CR_POINT);
     g_img = 0;
@@ -507,6 +564,8 @@ KTEST("tfs3crash", "every crash state a reordering disk allows mounts clean and 
     if (!ready) KTEST_SKIP("could not allocate the log and three 4 MiB images");
     KTEST_ASSERT(bad_strict >= 0 && bad_batched >= 0);   // the workload ran and was recorded
     KTEST_ASSERT(states > 100);                          // ...into a real number of states
+    KTEST_ASSERT_EQ(g_tried, states);
+    KTEST_ASSERT_EQ(g_rebuild_bad, 0);                   // each state is the one the model built
     KTEST_ASSERT_EQ(bad_strict, 0);
     KTEST_ASSERT_EQ(bad_batched, 0);
 }

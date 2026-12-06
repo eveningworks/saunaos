@@ -125,6 +125,9 @@ static int grow(struct exfat_state *x, struct exf_stream *s, uint32_t want, int 
         if (!to_chain(x, s, have)) return 0;
     }
     uint32_t last = have ? chain_last(x, s, have) : 0;
+    // A chain that ends early or loops has no last cluster to link onto:
+    // refused, never re-rooted at a new one (which drops the old chain).
+    if (have && !last) return 0;
     for (uint32_t i = have; i < want; i++) {
         uint32_t c = find_run(x, 1);
         if (!c || !bm_put(x, c, 1) || !exf_fat_set(x, c, EXFAT_EOC)) return 0;

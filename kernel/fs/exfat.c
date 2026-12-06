@@ -116,13 +116,22 @@ uint32_t exf_stream_cluster(struct exfat_state *x, struct exf_stream *s, uint64_
     // A CHAIN CAN LOOP, and no chain is longer than the heap: past that
     // index the walk is going round, whatever length the entry claims.
     if (idx >= x->cluster_count) return 0;
-    if (!s->cur_clus || s->cur_idx > idx) { s->cur_idx = 0; s->cur_clus = s->first; }
+    if (!s->cur_clus || s->cur_idx > idx) {
+        s->cur_idx = 0;
+        s->cur_clus = s->mark = s->first;
+        s->looped = 0;
+    }
     while (s->cur_idx < idx) {
         uint32_t next;
         if (!exf_cluster_ok(x, s->cur_clus) || !exf_fat_get(x, s->cur_clus, &next)) return 0;
         if (!exf_cluster_ok(x, next)) return 0;   // end of chain, or a bad pointer
+        // ...and a loop is caught within a few times its own length, not
+        // the heap's (Brent): a legal chain never meets a cluster twice,
+        // so meeting the mark again is proof, never a guess.
+        if (next == s->mark) { s->looped = 1; return 0; }
         s->cur_clus = next;
         s->cur_idx++;
+        if (!(s->cur_idx & (s->cur_idx - 1))) s->mark = next;
     }
     return exf_cluster_ok(x, s->cur_clus) ? s->cur_clus : 0;
 }
@@ -779,7 +788,11 @@ static int claim(struct exfat_state *x, uint8_t *seen, struct exf_stream *s,
     int bad = 0;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t c = exf_stream_cluster(x, s, (uint64_t)i * x->cluster_bytes);
-        if (!c) { if (s->length) { r->out_of_range++; bad++; } break; }
+        if (!c) {
+            if (s->looped) { r->double_allocated++; bad++; }   // it reaches a cluster it holds
+            else if (s->length) { r->out_of_range++; bad++; }
+            break;
+        }
         uint32_t b = c - 2;
         if (!(x->bitmap[b / 8] & (1u << (b % 8)))) { r->referenced_but_free++; bad++; }
         if (seen[b / 8] & (1u << (b % 8))) { r->double_allocated++; bad++; }
@@ -814,7 +827,7 @@ static int exfat_check(void *st, int repair, struct fs_check_result *out, struct
         uint8_t e[32];
         for (uint32_t i = 0; exf_dir_entry(x, &dir, i, e) && e[0] != ET_END; i++) {
             if (e[0] == ET_UPCASE) {
-                struct exf_stream u = { exf_le32(e + 20), 0, exf_le64(e + 24), 0, 0, 0 };
+                struct exf_stream u = { .first = exf_le32(e + 20), .length = exf_le64(e + 24) };
                 problems += claim(x, seen, &u, &r);
                 continue;
             }

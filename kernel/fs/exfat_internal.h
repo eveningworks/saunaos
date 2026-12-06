@@ -48,6 +48,11 @@ struct exf_stream {
     uint64_t valid;       // ValidDataLength: past it, reads are zeros
     // A cursor, so walking a FAT chain front to back is not quadratic.
     uint32_t cur_idx, cur_clus;
+    // The chain's cluster at the last power-of-two index the cursor
+    // passed (Brent's cycle finding), and whether the walk met it again:
+    // the chain loops, and ended there.
+    uint32_t mark;
+    int looped;
 };
 
 // Where a file's entry set lives: its parent directory's stream and the

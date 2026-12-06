@@ -17,10 +17,12 @@
 
 #define EX_SECTORS (64u * 2048u)   // 64 MiB: 4 KiB clusters
 static uint8_t *g_img;
+static uint32_t g_reads;   // device reads, for a walk that must stop early
 
 static uint64_t ex_count(const struct block_device *self) { (void)self; return EX_SECTORS; }
 static int ex_read(const struct block_device *self, uint64_t lba, int count, void *buf) {
     (void)self;
+    g_reads++;
     if (!g_img || count <= 0 || lba + (uint64_t)count > EX_SECTORS) return 0;
     k_memcpy(buf, g_img + lba * 512, (uint32_t)count * 512);
     return 1;
@@ -303,11 +305,23 @@ KTEST("exfat", "a root whose cluster chain loops is walked to an end, not foreve
     }
     struct exfat_state *x = ST;
     int looped = exf_fat_set(x, x->root, x->root);
+    g_reads = 0;
     int missing = F()->exists(ST, "/not-there");   // a full walk of the root
     struct listing l = { 0, 0, 0 };
     F()->list(ST, "/", count_cb, &l);
+    uint32_t reads = g_reads;
+    struct fs_check_result r;
+    k_memset(&r, 0, sizeof r);
+    int verdict = F()->check(ST, 0, &r, 0);
     done();
     KTEST_ASSERT_EQ(made, 45);
     KTEST_ASSERT(looped && !missing);
     KTEST_ASSERT(l.n >= 1);
+    // THE LOOP IS SEEN, not walked until the heap runs out: going round
+    // costs a read per sector for every cluster on the volume. Found,
+    // both walks read the root's first cluster and the FAT, a few dozen.
+    KTEST_ASSERT(reads < 256);
+    // ...and fsck names it: a chain that reaches a cluster it holds.
+    KTEST_ASSERT_EQ(verdict, 0);
+    KTEST_ASSERT(r.double_allocated > 0);
 }

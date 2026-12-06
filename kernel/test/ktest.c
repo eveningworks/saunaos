@@ -66,8 +66,13 @@ static int streq(const char *a, const char *b) {
     return k_strcmp(a, b) == 0;
 }
 
+static uint32_t g_run_id;
+
+uint32_t ktest_run_id(void) { return g_run_id; }
+
 int ktest_run_all(const char *suite_filter) {
     int filter = (suite_filter && suite_filter[0] != '\0');
+    g_run_id++;
     // Count in BYTES then divide: subtracting the two typed pointers
     // directly is undefined behaviour unless the byte distance is an
     // exact multiple of the element size, and relying on that is how the

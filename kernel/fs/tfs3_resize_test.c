@@ -47,16 +47,41 @@ static uint32_t g_cut_after_hdr;    // the power goes right after this committed
 static int g_fail_clear;            // a cleared header fails to write
 static uint64_t g_fail_rd_blk = ~0ull;   // a block whose reads fail
 static uint32_t g_fail_rd_after_hdr;     // every read fails once this many headers were seen; 0 never
+// THE UNDO LOG: while marked, a slot's first write saves what it held
+// (0: it was empty), and store_rollback() puts every one back -- the
+// store as it was at store_mark(), at the cost of what changed since.
+struct undo { uint32_t slot; uint8_t *old; };
+static struct undo *g_undo;
+static uint32_t g_nundo;
+static uint8_t *g_touched;
+static int g_marked;
+
+// Before slot h changes. 0: no memory for the old copy (g_full).
+static int touch(uint32_t h) {
+    if (!g_marked || g_touched[h]) return 1;
+    uint8_t *old = 0;
+    if (g_tab[h].data) {
+        old = kmalloc(4096);
+        if (!old) { g_full = 1; return 0; }
+        k_memcpy(old, g_tab[h].data, 4096);
+    }
+    g_touched[h] = 1;
+    g_undo[g_nundo++] = (struct undo){ h, old };
+    return 1;
+}
 
 static struct gblk *slot_of(uint64_t blk, int make) {
     uint32_t h = (uint32_t)(blk * 2654435761u) & (STORE_SLOTS - 1);
     for (uint32_t n = 0; n < STORE_SLOTS; n++, h = (h + 1) & (STORE_SLOTS - 1)) {
-        if (g_tab[h].data && g_tab[h].blk == blk) return &g_tab[h];
+        if (g_tab[h].data && g_tab[h].blk == blk) {
+            if (make && !touch(h)) return 0;
+            return &g_tab[h];
+        }
         if (!g_tab[h].data) {
             if (!make) return 0;
             if (g_used + 1 >= STORE_SLOTS) { g_full = 1; return 0; }
             uint8_t *d = kmalloc(4096);
-            if (!d) { g_full = 1; return 0; }
+            if (!d || !touch(h)) { kfree(d); g_full = 1; return 0; }
             k_memset(d, 0xA5, 4096);   // a previous filesystem's bytes
             g_tab[h].blk = blk;
             g_tab[h].data = d;
@@ -69,6 +94,47 @@ static struct gblk *slot_of(uint64_t blk, int make) {
 }
 
 static uint64_t gv_count(const struct block_device *self) { (void)self; return g_sectors; }
+
+// A RECORDED RUN: each unit the power can be cut at, in order. A cut
+// after k of them is the store before the run plus the first k -- the
+// device behaves the same up to the cut whatever happens after it --
+// so a cut test replays them instead of running the resize again.
+struct unit { uint64_t blk; uint8_t mask; uint8_t *data; };   // mask: its sectors
+static struct unit *g_units;
+static uint32_t g_nunits, g_units_cap;
+static int g_recording;
+
+static int unit_begin(uint64_t blk) {
+    if (g_nunits == g_units_cap) {
+        uint32_t cap = g_units_cap ? g_units_cap * 2 : 256;
+        struct unit *u = krealloc(g_units, cap * sizeof *u);
+        if (!u) { g_full = 1; return 0; }
+        g_units = u;
+        g_units_cap = cap;
+    }
+    uint8_t *d = kmalloc(4096);
+    if (!d) { g_full = 1; return 0; }
+    g_units[g_nunits++] = (struct unit){ blk, 0, d };
+    return 1;
+}
+
+static void units_free(void) {
+    for (uint32_t i = 0; i < g_nunits; i++) kfree(g_units[i].data);
+    kfree(g_units);
+    g_units = 0;
+    g_nunits = g_units_cap = 0;
+}
+
+// Units [from, to) onto the store, as the device took them.
+static int units_apply(uint32_t from, uint32_t to) {
+    for (uint32_t i = from; i < to; i++) {
+        struct gblk *b = slot_of(g_units[i].blk, 1);
+        if (!b) return 0;
+        for (uint32_t sec = 0; sec < 8; sec++)
+            if (g_units[i].mask & (1u << sec)) k_memcpy(b->data + sec * 512, g_units[i].data + sec * 512, 512);
+    }
+    return 1;
+}
 
 static int gv_read(const struct block_device *self, uint64_t lba, int count, void *buf) {
     (void)self;
@@ -98,8 +164,14 @@ static int gv_write(const struct block_device *self, uint64_t lba, int count, co
         if (s / 8 != last) {          // a block begins: the unit the power is cut at
             last = s / 8;
             g_written++;
+            if (g_recording && !unit_begin(last)) return 0;
         }
         if (g_cut >= 0 && (int64_t)g_written > g_cut) continue;   // the power is gone
+        if (g_recording) {
+            struct unit *u = &g_units[g_nunits - 1];
+            u->mask |= (uint8_t)(1u << (s % 8));
+            k_memcpy(u->data + (s % 8) * 512, in + (uint64_t)k * 512, 512);
+        }
         struct gblk *b = slot_of(s / 8, 1);
         if (!b) return 0;
         k_memcpy(b->data + (s % 8) * 512, in + (uint64_t)k * 512, 512);
@@ -115,52 +187,70 @@ static const struct block_device GROW_DEV = {
     .write_sectors = gv_write, .max_sectors_per_xfer = gv_xfer,
 };
 
+static void store_close(void);
+
 static int store_open(void) {
     g_tab = kzalloc(sizeof *g_tab * STORE_SLOTS);
+    g_touched = kzalloc(STORE_SLOTS);
+    g_undo = kmalloc(sizeof *g_undo * STORE_SLOTS);
+    g_nundo = 0;
+    g_marked = 0;
     g_used = 0;
     g_full = 0;
     g_cut = -1;
-    return g_tab != 0;
+    if (g_tab && g_touched && g_undo) return 1;
+    store_close();
+    return 0;
 }
 
 static void store_clear(struct gblk *tab) {
     for (uint32_t i = 0; i < STORE_SLOTS; i++) kfree(tab[i].data);
 }
 
+static void store_mark(void) { g_marked = 1; }
+
+// Back to the store at store_mark(), still marked. A slot filled since
+// is emptied, one that held a block gets its copy back: every probe
+// chain crosses only slots full at the mark, which stay full. A WRITE
+// TO A BLOCK MUST COME THROUGH slot_of(blk, 1), or it is never undone.
+static void store_rollback(void) {
+    for (uint32_t k = 0; k < g_nundo; k++) {
+        uint32_t i = g_undo[k].slot;
+        g_touched[i] = 0;
+        if (g_undo[k].old) {
+            k_memcpy(g_tab[i].data, g_undo[k].old, 4096);
+            kfree(g_undo[k].old);
+        } else {
+            kfree(g_tab[i].data);
+            g_tab[i].data = 0;
+            g_tab[i].blk = 0;
+            g_used--;
+        }
+    }
+    g_nundo = 0;
+}
+
+// Keep what changed since the mark, and stop logging.
+static void store_unmark(void) {
+    for (uint32_t k = 0; k < g_nundo; k++) {
+        g_touched[g_undo[k].slot] = 0;
+        kfree(g_undo[k].old);
+    }
+    g_nundo = 0;
+    g_marked = 0;
+}
+
 static void store_close(void) {
+    if (g_undo && g_touched) store_unmark();
+    kfree(g_touched);
+    kfree(g_undo);
+    g_touched = 0;
+    g_undo = 0;
+    units_free();
     if (!g_tab) return;
     store_clear(g_tab);
     kfree(g_tab);
     g_tab = 0;
-}
-
-// A copy of everything written, to put back before each cut.
-static struct gblk *store_snapshot(void) {
-    struct gblk *s = kzalloc(sizeof *s * STORE_SLOTS);
-    if (!s) return 0;
-    for (uint32_t i = 0; i < STORE_SLOTS; i++) {
-        if (!g_tab[i].data) continue;
-        s[i].blk = g_tab[i].blk;
-        s[i].data = kmalloc(4096);
-        if (!s[i].data) { store_clear(s); kfree(s); return 0; }
-        k_memcpy(s[i].data, g_tab[i].data, 4096);
-    }
-    return s;
-}
-
-static int store_restore(const struct gblk *s) {
-    store_clear(g_tab);
-    k_memset(g_tab, 0, sizeof *g_tab * STORE_SLOTS);
-    g_used = 0;
-    for (uint32_t i = 0; i < STORE_SLOTS; i++) {
-        if (!s[i].data) continue;
-        g_tab[i].blk = s[i].blk;
-        g_tab[i].data = kmalloc(4096);
-        if (!g_tab[i].data) return 0;
-        k_memcpy(g_tab[i].data, s[i].data, 4096);
-        g_used++;
-    }
-    return 1;
 }
 
 // ---- files whose bytes say which file they are ------------------------------
@@ -353,6 +443,39 @@ KTEST("tfs3", "grow: a filled volume grows, fills, remounts and grows again") {
     KTEST_ASSERT(!stale);
 }
 
+// The resize once, recorded (g_units), and the volume's total after it;
+// the store is left as it was before. Its unit count, or -1: it failed.
+static int record_resize(int grow, uint64_t sectors, uint64_t *new_total) {
+    struct fs_resize_info info;
+    units_free();
+    store_mark();
+    g_written = 0;
+    g_recording = 1;
+    int rc = grow ? grow_to(sectors, &info) : fs_resize_device(&GROW_DEV, sectors, 0, &info);
+    g_recording = 0;
+    int ok = !rc && !g_full && g_written == g_nunits && mount_it() && clean_at(new_total);
+    unmount_it();
+    store_rollback();
+    store_unmark();
+    return ok ? (int)g_nunits : -1;
+}
+
+// The store as a cut after `cut` units leaves it. Cuts only ascend, so
+// the base moves on from the last (`*applied`) rather than replaying
+// from the start, and store_mark() then makes the check's own writes
+// undoable.
+static int goto_cut(uint32_t *applied, uint32_t cut) {
+    int ok = units_apply(*applied, cut);
+    *applied = cut;
+    store_mark();
+    return ok;
+}
+
+static void leave_cut(void) {
+    store_rollback();
+    store_unmark();
+}
+
 // One grow, cut short after each of its block writes in turn. Every cut
 // must leave a volume that mounts clean at `old_total` or `new_total`
 // with every file intact; returns how many landed on each.
@@ -369,29 +492,20 @@ static void cut_every_write(uint64_t from_sectors, uint64_t to_sectors, uint32_t
     int ok = n == files && clean_at(&old_total);
     unmount_it();
     if (!ok) return;
-    struct gblk *snap = store_snapshot();
-    if (!snap) return;
 
-    // The whole grow once, to count its writes and learn the new size.
-    struct fs_resize_info info;
-    g_written = 0;
-    int rc = grow_to(to_sectors, &info);
-    res->writes = (int)g_written;
-    if (rc || !mount_it()) { store_clear(snap); kfree(snap); return; }
-    clean_at(&new_total);
-    unmount_it();
+    // The whole grow once, recorded: its writes, and the new size. The
+    // partition has grown before its first write, so every cut sees it.
+    res->writes = record_resize(1, to_sectors, &new_total);
+    if (res->writes < 0) return;
 
     res->bad = 0;
+    uint32_t applied = 0;
     for (int cut = 0; cut <= res->writes; cut++) {
-        g_sectors = from_sectors;
-        if (!store_restore(snap)) { res->bad++; break; }
-        g_written = 0;
-        g_cut = cut;
-        grow_to(to_sectors, &info);
-        g_cut = -1;
+        if (!goto_cut(&applied, (uint32_t)cut)) { leave_cut(); res->bad++; break; }
         uint64_t total = 0;
         int good = mount_it() && clean_at(&total) && verify(n);
         unmount_it();
+        leave_cut();
         res->iterations++;
         if (good && total == old_total) res->at_old++;
         else if (good && total == new_total) res->at_new++;
@@ -402,8 +516,7 @@ static void cut_every_write(uint64_t from_sectors, uint64_t to_sectors, uint32_t
             res->bad++;
         }
     }
-    store_clear(snap);
-    kfree(snap);
+    units_free();
 }
 
 KTEST("tfs3", "grow: cut short after any write, it mounts clean at the old size or the new") {
@@ -709,25 +822,14 @@ static void cut_every_shrink_write(int many, int stride, struct shrink_cut *res)
     int ok = n == 20 && make_far(65536, many) && clean_at(&old_total);
     unmount_it();
     if (!ok) return;
-    struct gblk *snap = store_snapshot();
-    if (!snap) return;
 
-    struct fs_resize_info info;
-    g_written = 0;
-    int rc = shrink_to(140 * MIB_SECTORS, &info);
-    res->writes = (int)g_written;
-    if (rc || !mount_it()) { store_clear(snap); kfree(snap); return; }
-    clean_at(&new_total);
-    unmount_it();
+    res->writes = record_resize(0, 140 * MIB_SECTORS, &new_total);
+    if (res->writes < 0) return;
 
     res->bad = 0;
+    uint32_t applied = 0;
     for (int cut = 0; cut <= res->writes; cut += stride) {
-        g_sectors = 300 * MIB_SECTORS;
-        if (!store_restore(snap)) { res->bad++; break; }
-        g_written = 0;
-        g_cut = cut;
-        shrink_to(140 * MIB_SECTORS, &info);
-        g_cut = -1;
+        if (!goto_cut(&applied, (uint32_t)cut)) { leave_cut(); res->bad++; break; }
         uint64_t total = 0;
         int good = mount_it() && clean_at(&total);
         if (!good && many) {
@@ -743,6 +845,7 @@ static void cut_every_shrink_write(int many, int stride, struct shrink_cut *res)
         }
         good = good && verify(n) && verify_far(65536, many);
         unmount_it();
+        leave_cut();
         if (good && total == old_total) res->at_old++;
         else if (good && total == new_total) res->at_new++;
         else {
@@ -752,8 +855,7 @@ static void cut_every_shrink_write(int many, int stride, struct shrink_cut *res)
             res->bad++;
         }
     }
-    store_clear(snap);
-    kfree(snap);
+    units_free();
 }
 
 KTEST("tfs3", "shrink: cut short after any write, it mounts clean at the old size or the new") {
@@ -857,15 +959,15 @@ KTEST("tfs3", "shrink: a write failing between a folder's `..` steps does not sa
     uint64_t total = 0;
     setup = setup && fill(0, 20) == 20 && make_far(65536, 1) && clean_at(&total);
     unmount_it();
-    struct gblk *snap = setup ? store_snapshot() : 0;
+    if (setup) store_mark();
     struct fs_resize_info info;
     g_hdr_seen = 0;
-    int whole = snap && shrink_to(140 * MIB_SECTORS, &info) == 0;
+    int whole = setup && shrink_to(140 * MIB_SECTORS, &info) == 0;
     uint32_t commits = g_hdr_seen;
     int damaged = 0, lied = 0, tried = 0;
     for (uint32_t k = 1; whole && k <= commits; k++) {
         g_sectors = 300 * MIB_SECTORS;
-        if (!store_restore(snap)) break;
+        store_rollback();
         k_memset(&info, 0, sizeof info);
         g_hdr_seen = 0;
         g_fail_hdr_at = k;
@@ -882,7 +984,6 @@ KTEST("tfs3", "shrink: a write failing between a folder's `..` steps does not sa
         }
         unmount_it();
     }
-    if (snap) { store_clear(snap); kfree(snap); }
     int full = g_full;
     store_close();
     fs_delete(GROW_POINT);
@@ -986,15 +1087,15 @@ KTEST("tfs3", "shrink: a folder entry failing past the first `..` step says to r
     uint64_t total = 0;
     setup = setup && fill(0, 20) == 20 && make_far(65536, 1) && clean_at(&total);
     unmount_it();
-    struct gblk *snap = setup ? store_snapshot() : 0;
+    if (setup) store_mark();
     struct fs_resize_info info;
     g_hdr_seen = 0;
-    int whole = snap && shrink_to(140 * MIB_SECTORS, &info) == 0;
+    int whole = setup && shrink_to(140 * MIB_SECTORS, &info) == 0;
     uint32_t commits = g_hdr_seen;
     int entry = 0, told = 0;
     for (uint32_t k = 1; whole && k <= commits; k++) {
         g_sectors = 300 * MIB_SECTORS;
-        if (!store_restore(snap)) break;
+        store_rollback();
         k_memset(&info, 0, sizeof info);
         g_hdr_seen = 0;
         g_fail_rd_after_hdr = k;
@@ -1010,7 +1111,6 @@ KTEST("tfs3", "shrink: a folder entry failing past the first `..` step says to r
         }
         unmount_it();
     }
-    if (snap) { store_clear(snap); kfree(snap); }
     int full = g_full;
     store_close();
     fs_delete(GROW_POINT);

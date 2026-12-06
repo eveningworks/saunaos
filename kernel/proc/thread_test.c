@@ -14,7 +14,7 @@
 #include "timer.h"
 #include "fs.h"
 #include "proc_info.h"
-#include "string.h" // k_strcmp -- a thread carries its leader's name
+#include "string.h" // k_strcmp -- a thread carries its leader's name; k_memset
 
 #define THREAD_TEST_PATH "/tests/thread_test"
 #define HEAPRACE_PATH    "/tests/heaprace_test"
@@ -23,23 +23,70 @@
 // ring 3) on a loaded TCG host one run takes over 16 s.
 #define TIMEOUT_TICKS 6000
 
-KTEST("thread", "a ring-3 program can create, join and share with threads") {
-    if (!fs_exists(THREAD_TEST_PATH)) KTEST_SKIP("no " THREAD_TEST_PATH " on this boot");
+// ONE RUN OF THE PROGRAM, THREE TESTS ASSERTING ON IT: a run is seconds
+// of CPU under TCG, and each test used to spawn its own. Every observation the
+// three need is taken during the one run -- the table before and after,
+// and a thread's identity while it lives -- and whichever test comes
+// first does the run (ktest_run_id(): once per `ktest`).
+struct observed {
+    uint32_t run_id;
+    int spawned, exited, code;
+    int before, after;                  // live slots, around the run
+    int found, leader_ok;               // a thread of the run's, seen live
+    struct proc_info thread, leader;    // ...and its leader, read in the same pass
+};
+static struct observed g_obs;
+
+static int live_slots(void) {
+    int n = 0;
+    for (int i = 0; i < scheduler_max_procs(); i++) {
+        struct proc_info info;
+        if (scheduler_proc_info(i, &info) && info.pid) n++;
+    }
+    return n;
+}
+
+static const struct observed *observed_run(void) {
+    if (g_obs.run_id == ktest_run_id()) return &g_obs;
+    k_memset(&g_obs, 0, sizeof g_obs);
+    g_obs.run_id = ktest_run_id();
+    g_obs.code = -1;
+    g_obs.before = live_slots();
 
     uint64_t t0 = coarse_ticks();
     int pid = scheduler_spawn(THREAD_TEST_PATH, 0);
-    KTEST_ASSERT(pid != 0);
-
-    int code = -1, exited = 0;
-    while (coarse_ticks() - t0 < TIMEOUT_TICKS) {
-        if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
+    g_obs.spawned = pid != 0;
+    while (pid && coarse_ticks() - t0 < TIMEOUT_TICKS) {
+        // Until one appears: the child creates its first thread within a
+        // few instructions of starting. The leader is read in the same
+        // pass, while it is certainly alive.
+        for (int i = 0; i < scheduler_max_procs() && !g_obs.found; i++) {
+            struct proc_info info;
+            if (!scheduler_proc_info(i, &info) || !info.pid) continue;
+            if (info.tgid == info.pid) continue;   // a process, not a thread
+            if (info.tgid != pid) continue;         // somebody else's thread
+            g_obs.thread = info;
+            g_obs.found = 1;
+            g_obs.leader_ok = scheduler_proc_info_pid(pid, &g_obs.leader);
+        }
+        if (scheduler_poll(pid, &g_obs.code) == SCHED_POLL_EXITED) { g_obs.exited = 1; break; }
     }
-    KTEST_ASSERT(exited);
+    // The spawn is reaped by the poll above, so the table must be back
+    // where it started -- one leaked thread makes this larger.
+    g_obs.after = live_slots();
+    return &g_obs;
+}
+
+KTEST("thread", "a ring-3 program can create, join and share with threads") {
+    if (!fs_exists(THREAD_TEST_PATH)) KTEST_SKIP("no " THREAD_TEST_PATH " on this boot");
+    const struct observed *o = observed_run();
+    KTEST_ASSERT(o->spawned);
+    KTEST_ASSERT(o->exited);
     // The exit code is the number of failed checks. The child names
     // each one on its own stdout and in /tmp/thread_test.out, so a
     // failure here is diagnosable from `dmesg` rather than only
     // countable.
-    KTEST_ASSERT_EQ(code, 0);
+    KTEST_ASSERT_EQ(o->code, 0);
 }
 
 // A PROCESS THAT LEAVES THREADS BEHIND WOULD LEAK SLOTS FOREVER, and
@@ -52,30 +99,10 @@ KTEST("thread", "a ring-3 program can create, join and share with threads") {
 // leaked thread does no harm to the program that spawned it.
 KTEST("thread", "a process's threads are gone when it is") {
     if (!fs_exists(THREAD_TEST_PATH)) KTEST_SKIP("no " THREAD_TEST_PATH " on this boot");
-
-    int before = 0;
-    for (int i = 0; i < scheduler_max_procs(); i++) {
-        struct proc_info info;
-        if (scheduler_proc_info(i, &info) && info.pid) before++;
-    }
-
-    uint64_t t0 = coarse_ticks();
-    int pid = scheduler_spawn(THREAD_TEST_PATH, 0);
-    KTEST_ASSERT(pid != 0);
-    int code = -1, exited = 0;
-    while (coarse_ticks() - t0 < TIMEOUT_TICKS) {
-        if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) { exited = 1; break; }
-    }
-    KTEST_ASSERT(exited);
-
-    // The spawn is reaped by the poll above, so the table must be back
-    // where it started -- one leaked thread makes this larger.
-    int after = 0;
-    for (int i = 0; i < scheduler_max_procs(); i++) {
-        struct proc_info info;
-        if (scheduler_proc_info(i, &info) && info.pid) after++;
-    }
-    KTEST_ASSERT_EQ(after, before);
+    const struct observed *o = observed_run();
+    KTEST_ASSERT(o->spawned);
+    KTEST_ASSERT(o->exited);
+    KTEST_ASSERT_EQ(o->after, o->before);
 }
 
 // THE ALLOCATOR, FROM FOUR THREADS AT ONCE. Every existing malloc test
@@ -108,40 +135,18 @@ KTEST("thread", "the ring-3 allocator survives four threads hammering it") {
 // it is not its own leader, and it carries its leader's name.
 KTEST("thread", "a thread is reported as one, with its leader's identity") {
     if (!fs_exists(THREAD_TEST_PATH)) KTEST_SKIP("no " THREAD_TEST_PATH " on this boot");
-
-    uint64_t t0 = coarse_ticks();
-    int pid = scheduler_spawn(THREAD_TEST_PATH, 0);
-    KTEST_ASSERT(pid != 0);
-
-    struct proc_info leader, thread;
-    int found = 0, code = 0;
-    // Poll until one appears. The child creates its first thread within
-    // a few instructions of starting, and the timeout is the same one
-    // its own run gets.
-    while (coarse_ticks() - t0 < TIMEOUT_TICKS && !found) {
-        for (int i = 0; i < scheduler_max_procs() && !found; i++) {
-            struct proc_info info;
-            if (!scheduler_proc_info(i, &info) || !info.pid) continue;
-            if (info.tgid == info.pid) continue;   // a process, not a thread
-            if (info.tgid != pid) continue;         // somebody else's thread
-            thread = info;
-            found = 1;
-        }
-        if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) break;
-    }
-    KTEST_ASSERT(found);
-    KTEST_ASSERT(scheduler_proc_info_pid(pid, &leader));
-    KTEST_ASSERT_EQ(thread.tgid, leader.pid);
-    KTEST_ASSERT(thread.pid != leader.pid);
+    const struct observed *o = observed_run();
+    KTEST_ASSERT(o->spawned);
+    KTEST_ASSERT(o->found);
+    KTEST_ASSERT(o->leader_ok);
+    KTEST_ASSERT_EQ(o->thread.tgid, o->leader.pid);
+    KTEST_ASSERT(o->thread.pid != o->leader.pid);
     // A thread has no name of its own -- `ps` prints its leader's in
     // braces, and that only works because the kernel copies it.
-    KTEST_ASSERT(k_strcmp(thread.name, leader.name) == 0);
+    KTEST_ASSERT(k_strcmp(o->thread.name, o->leader.name) == 0);
     // Its parent is its leader, which is what nests it under the right
     // process in `ps --tree`.
-    KTEST_ASSERT_EQ(thread.ppid, leader.pid);
-
-    while (coarse_ticks() - t0 < TIMEOUT_TICKS)
-        if (scheduler_poll(pid, &code) == SCHED_POLL_EXITED) break;
+    KTEST_ASSERT_EQ(o->thread.ppid, o->leader.pid);
 }
 
 // THE TGID IS WHAT TELLS A THREAD FROM A PROCESS, so an ordinary

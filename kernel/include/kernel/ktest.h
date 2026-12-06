@@ -119,4 +119,11 @@ void ktest_skip(struct ktest_ctx *ctx, const char *reason);
 // process's -- toywm's, on an ordinary boot.
 int ktest_spare_pids(int *out, int n);
 
+// Which `ktest` invocation is running: never 0 inside a test, and new
+// for each. For several tests that assert on ONE expensive run (KUnit's
+// suite_init, without a hook): each asks a helper that does the run once
+// per id, so any of them runs it if it is first, and a second `ktest`
+// does it again rather than reusing the last invocation's answer.
+uint32_t ktest_run_id(void);
+
 #endif
