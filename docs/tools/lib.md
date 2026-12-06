@@ -233,7 +233,17 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   -- not what only `make run` reads (`MEM`, `UEFI`, `LIVE`), nor
   `V`/`VERBOSE`. So `--publish --restamp` can rebuild a committed tree
   from clean and refuse when anything but the commit id would differ,
-  naming the knob.
+  naming the knob. **A tree that differs ONLY under `docs/` and in
+  `CLAUDE.md` files** (a docs sweep committed after the gate) passes `why_not(rebuild=True)`;
+  restamp then re-runs `tools/runners/checks.py` after its rebuild. NOT
+  the docs the build or a gate test reads as data -- `GATE_DOCS`:
+  `docs/commands/` (copied into the image), `docs/reference/boot-flags.md`
+  (compiled) and `docs/decisions/drivers.md` (`archive_hostcheck`'s
+  content); **a new input under `docs/` joins that list**. Any other changed path is
+  refused, and the refusal names it. **The stamp records the tree the
+  gate STARTED on** (`--tree` prints it; `preflight.sh` passes it back to
+  `--write`): `tools/` and `docs/` stay editable under a running test,
+  so the tree at the end may hold edits the gate never ran.
 - **`disk_guest.py`** -- is a guest running that `make iso` would pull
   `disk.img` out from under? A live vm.py pidfile (any slot), or ANY
   `qemu-system` process whose command line opens this checkout's

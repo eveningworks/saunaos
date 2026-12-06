@@ -700,6 +700,11 @@ def restamp():
     why = preflight_stamp.why_not(rebuild=True)
     if why:
         sys.exit(f"update_server: REFUSING to restamp: {why}")
+    prose = preflight_stamp.prose_drift()
+    if prose:
+        print(f"update_server: restamp: {len(prose)} prose file(s) (docs/, CLAUDE.md) changed since "
+              f"preflight passed: {', '.join(prose[:3])}{', ...' if len(prose) > 3 else ''}; "
+              "the static checks run again after the rebuild")
     guest = disk_guest.running()
     if guest:
         sys.exit(f"update_server: REFUSING to restamp: `make iso` re-seeds disk.img, and {guest}")
@@ -718,6 +723,10 @@ def restamp():
             with open(log, "w") as fh:
                 if subprocess.run(["make", target], cwd=REPO, stdout=fh, stderr=subprocess.STDOUT).returncode:
                     sys.exit(f"update_server: restamp: make {target} failed (see {log})")
+        # After the build, as preflight runs them: check_deps reads the build's .d files.
+        if prose and subprocess.run([sys.executable, os.path.join(REPO, "tools", "runners", "checks.py")],
+                                    cwd=REPO).returncode:
+            sys.exit("update_server: restamp: the static checks failed on the changed docs (above)")
         diff = preflight_stamp.config_diff(stamp["config"], preflight_stamp.config_state())
         if diff:
             sys.exit(f"update_server: restamp: the rebuild was configured differently from preflight's: {diff}")
@@ -750,8 +759,9 @@ def publish(staging, store, keep, force=False, rebuild=False):
     if why and not force:
         sys.exit(f"update_server: REFUSING to publish: {why}\n"
                  "  The order is: commit, then tools/runners/preflight.sh, then --publish. When\n"
-                 "  preflight passed on this same tree before the commit, --publish --restamp\n"
-                 "  rebuilds with the commit's id instead.  (--force publishes anyway)")
+                 "  preflight passed on this same tree before the commit (or the commit after it\n"
+                 "  changed only docs/ or CLAUDE.md files), --publish --restamp rebuilds with the commit's id instead.\n"
+                 "  (--force publishes anyway)")
     if why:
         print(f"update_server: publishing a build that is not a commit ({why})")
     # A RELEASE IS BUILT AS build.conf SAYS: build.local.conf (what `make

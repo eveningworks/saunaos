@@ -69,6 +69,12 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # included -- in whatever directory the caller happened to be in.
 cd "$repo_root" || { echo "preflight: cannot cd to $repo_root" >&2; exit 1; }
 
+# THE TREE THE GATE STARTS ON is what its pass covers: tools/ and docs/
+# stay editable under a running test (tree_lock.py), so the tree at the
+# end may hold edits nothing here ran (tools/lib/preflight_stamp.py).
+tree_at_start="$(python3 tools/lib/preflight_stamp.py --tree)" ||
+  echo "preflight: could not hash the tree at the start -- a PASS will record no stamp" >&2
+
 skip_clean=0
 for arg in "$@"; do
   case "$arg" in
@@ -401,7 +407,7 @@ else
 fi
 
 echo
-python3 tools/lib/preflight_stamp.py --write || true   # what update_server.py --publish checks
+python3 tools/lib/preflight_stamp.py --write --tree "$tree_at_start" || true   # what update_server.py --publish checks
 echo "preflight: PASS -- build, iso, boot smoke test, ktest and the"
 echo "preflight: ring-3 /tests diagnostics all clean."
 step "done"

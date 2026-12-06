@@ -96,8 +96,9 @@ reader pays for them):
    verified work to `main` without asking (tags, releases, force-pushes
    and history rewrites are confirmed first), and `update_server.py
    --publish` so System Update offers it. The build then carries the
-   commit's id; a preflight that passed BEFORE the commit is published
-   with `--publish --restamp`, never by running preflight again. In the hand-over: every file
+   commit's id; a preflight that passed BEFORE the commit (or before a
+   docs-only commit after it) is published with `--publish --restamp`,
+   never by running preflight again. In the hand-over: every file
    added/edited, a **"try it yourself"** guide (flags, what to type, what
    to expect, or "nothing to see"), external hosts contacted, and the
    stack drawn if a layer boundary moved. Reusable tooling goes in

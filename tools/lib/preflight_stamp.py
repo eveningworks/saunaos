@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A record that preflight passed on THIS tree, and a check against it.
 
-    python3 tools/lib/preflight_stamp.py --write   # preflight.sh, on PASS
+    T=$(python3 tools/lib/preflight_stamp.py --tree)   # preflight.sh, at its start
+    python3 tools/lib/preflight_stamp.py --write --tree "$T"   # ...and on PASS
     python3 tools/lib/preflight_stamp.py           # does the stamp cover this tree?
 
 WHY. `update_server.py --publish` releases a build to the machines that
@@ -29,6 +30,14 @@ build_knobs() reads which from the Makefile, leaving out what only
 already passed -- only the build's commit id differs -- without running
 preflight again: it refuses unless tree and configuration both match,
 and rebuilds from clean, so nothing built by hand since can slip in.
+
+AND PROSE. A tree that differs from the stamp's ONLY under docs/ (and in
+CLAUDE.md files) -- the
+docs sweep committed after the gate -- is accepted by --restamp too:
+it rebuilds from clean anyway, then re-runs the static checks, which
+read the docs' shapes. Not the docs the build or a gate test reads as
+data (GATE_DOCS): those change the image or what a test ran on, so they
+need the whole gate. CI's path filters (`paths-ignore: docs/**`) are the shape.
 """
 import argparse
 import hashlib
@@ -47,6 +56,16 @@ CONF_MK = os.path.join(REPO, "build", "conf.mk")
 QUIET = {"V", "VERBOSE"}   # how much make prints, nothing it builds
 OVERRIDES = os.path.join(REPO, "build", "seed-overrides")
 EXCLUDE = (":!.claude", ":!.mcp.json")
+# What a change cannot reach the build or the tests through: docs/, and
+# every CLAUDE.md (the docs sweep edits both)...
+PROSE = ("docs/",)
+PROSE_NAMES = ("CLAUDE.md",)
+# ...EXCEPT these, which the build or a gate test reads as DATA: docs/commands/
+# is copied into the image (/usr/share/doc/cmd, the Makefile's seed rule) and
+# read by hostchecks, boot-flags.md is compiled (gen_bootwords.py ->
+# bootwords.h; menuconfig.py), drivers.md is archive_hostcheck's content. A
+# NEW INPUT UNDER docs/ JOINS THIS LIST, or a change to it publishes untested.
+GATE_DOCS = ("docs/commands/", "docs/reference/boot-flags.md", "docs/decisions/drivers.md")
 
 
 def tree_state():
@@ -68,6 +87,33 @@ def tree_state():
                                   capture_output=True, text=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             return None
+
+
+def changed_paths(old_tree, new_tree):
+    """Every path that differs between two tree hashes, or None (git could not say)."""
+    try:
+        out = subprocess.run(["git", "diff-tree", "-r", "--name-only", old_tree, new_tree], cwd=REPO,
+                             check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return [p for p in out.splitlines() if p]
+
+
+def is_prose(path):
+    if path.startswith(GATE_DOCS):
+        return False
+    return os.path.basename(path) in PROSE_NAMES or path.startswith(PROSE)
+
+
+def prose_drift():
+    """The paths by which this tree differs from the stamp's, when every one is prose and
+    at least one differs; else None."""
+    stamp = read()
+    now = tree_state()
+    if not stamp or not now or stamp["tree"] == now:
+        return None
+    paths = changed_paths(stamp["tree"], now)
+    return paths if paths and all(is_prose(p) for p in paths) else None
 
 
 def _read(path):
@@ -126,8 +172,11 @@ def config_state(environ=None):
     return {"files": h.hexdigest()[:16], "env": env}
 
 
-def write(path=None):
-    state = tree_state()
+def write(path=None, tree=None):
+    """`tree`: the tree the gate STARTED on. tools/ and docs/ stay editable under a running
+    test (tree_lock.py), so the tree at the end may hold edits the gate never ran -- and the
+    stamp says what was tested, so a tree that moved is refused at publish."""
+    state = tree or tree_state()
     if not state:
         return 1
     path = path or STAMP
@@ -159,12 +208,25 @@ def config_diff(was, now):
 
 def why_not(rebuild=False):
     """None when the stamp covers this tree and this build, else the reason. `rebuild`: about
-    to rebuild from clean (--restamp), so whether the staging was re-seeded does not matter."""
+    to rebuild from clean (--restamp), so whether the staging was re-seeded does not matter,
+    and prose may have changed (prose_drift(); the caller re-runs the static checks)."""
     stamp = read()
     if not stamp:
         return "no preflight has passed on this checkout (build/.preflight-pass)"
-    if stamp["tree"] != tree_state():
-        return "the tree changed since preflight passed -- run tools/runners/preflight.sh again"
+    now = tree_state()
+    if stamp["tree"] != now:
+        paths = changed_paths(stamp["tree"], now) if now else None
+        if rebuild and paths and all(is_prose(p) for p in paths):
+            pass   # restamp() re-runs the static checks for these
+        elif now and paths is None:
+            # A stamp of an uncommitted tree is referenced by nothing, and gc prunes it.
+            return ("the tree changed since preflight passed, and git no longer has the tree it "
+                    "passed on to compare -- run tools/runners/preflight.sh again")
+        else:
+            named = [p for p in (paths or []) if not is_prose(p)]
+            which = f" ({', '.join(named[:3])}{', ...' if len(named) > 3 else ''})" if named else ""
+            return (f"the tree changed since preflight passed{which} -- run tools/runners/preflight.sh "
+                    "again (only docs/ outside GATE_DOCS and CLAUDE.md files may change before --restamp)")
     diff = config_diff(stamp["config"], config_state())
     if diff:
         return f"the build configuration changed since preflight passed: {diff}"
@@ -176,9 +238,24 @@ def why_not(rebuild=False):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--write", action="store_true", help="record a pass for this tree")
+    ap.add_argument("--tree", nargs="?", const="", default=None, metavar="HASH",
+                    help="alone: print this tree's hash; with --write: record HASH, the tree the gate started on")
     args = ap.parse_args()
     if args.write:
-        return write()
+        if args.tree == "":
+            # preflight.sh passes what --tree printed at its start; empty means git failed then,
+            # and the tree now may hold edits the gate never ran: record no pass at all.
+            print("preflight_stamp: no start tree given -- no pass recorded", file=sys.stderr)
+            return 1
+        return write(tree=args.tree)
+    if args.tree:
+        ap.error("--tree HASH goes with --write; --tree alone prints this tree's hash")
+    if args.tree is not None:
+        state = tree_state()
+        if not state:
+            return 1
+        print(state)
+        return 0
     why = why_not()
     print(f"preflight_stamp: {why}" if why else "preflight_stamp: covers this tree and build")
     return 1 if why else 0

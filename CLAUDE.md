@@ -445,8 +445,9 @@ The files are already on the real checkout: commit with plain `git`,
 and push verified work. **COMMIT LOCALLY, THEN GATE, THEN PUSH AND
 PUBLISH** (2026-12-03): preflight on the commit builds with its id, so
 `update_server.py --publish` takes it as it is; a red gate is an
-`--amend` before anything is pushed. A pass from before the commit is
-published with `--publish --restamp`, not a second preflight.
+`--amend` before anything is pushed. A pass from before the commit --
+or before a docs-only commit after it -- is published with `--publish
+--restamp`, not a second preflight.
 
 - **END EVERY DELIVERY WITH A SHORT "TRY IT YOURSELF" GUIDE** (standing
   instruction) whenever a change alters something a person can SEE or DO:
