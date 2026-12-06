@@ -190,6 +190,18 @@ What stays `DMA32` is what a device reads, plus the page directories
 that CREATE the high map: those cannot live in the memory they are
 about to map.
 
+**Its one hole is virtual page 0 (2026-12-06).** Linux's offset has a
+side effect the identity map lacked: kernel address 0 is unmapped, so a
+NULL dereference faults. Here it read or wrote the real-mode IVT
+instead -- and the first boot with page 0 gone found one doing exactly
+that (`mouse_get_state()` writing through a NULL `buttons` on every
+cursor-plane move). `kernel.c` unmaps it once the RSDP search, its last
+reader, is done; firmware AML that names the BIOS data area reaches it
+through `paging_low_alias()`, a write-back alias of the first 2 MiB --
+not the uncached device arena, since two cache types over one frame are
+undefined. The rest of the low MiB stays mapped: the SMP trampoline and
+the VGA text buffer are reached through it.
+
 ## Swap picks its victims by walking FORWARD, and builds no reverse map
 
 Every real system that swaps can answer "which page tables point at this

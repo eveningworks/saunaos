@@ -41,12 +41,17 @@ int crash_armed(void) {
 // behaviour GCC is entitled to delete, and a crash button that compiles
 // to nothing is the worst possible outcome here.
 
+// THE ADDRESS IS HIDDEN TOO: a constant NULL dereference is one GCC's
+// -fisolate-erroneous-paths-dereference (on at -O2) compiles to `ud2`,
+// so these raised "Invalid opcode" instead of the page fault they name.
+static volatile uintptr_t g_null;
+
 static void crash_null_write(void) {
-    *(volatile uint64_t *)0 = 0x1234;
+    *(volatile uint64_t *)g_null = 0x1234;
 }
 
 static void crash_null_read(void) {
-    volatile uint64_t v = *(volatile uint64_t *)0;
+    volatile uint64_t v = *(volatile uint64_t *)g_null;
     (void)v;
 }
 

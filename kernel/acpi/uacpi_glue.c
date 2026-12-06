@@ -78,6 +78,10 @@ void *uacpi_kernel_map(uacpi_phys_addr addr, uacpi_size len) {
     const uint64_t four_gib = 0x100000000ull;
     if (len == 0) len = 1;
     if (addr + len < addr) return UACPI_MAP_FAILED;
+    if (addr < 0x1000) {   // page 0 is out of the identity map (paging.h)
+        volatile void *v = paging_low_alias(addr, len);
+        return v ? (void *)v : UACPI_MAP_FAILED;
+    }
     if (addr + len <= four_gib) return (void *)(uintptr_t)addr;
     if (addr >= four_gib && identity_mapped_high(addr, addr + len)) return (void *)(uintptr_t)addr;
     volatile void *v = paging_map_device(addr, len);

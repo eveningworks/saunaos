@@ -449,7 +449,8 @@ void mouse_get_bounds(int *w, int *h) {
 }
 
 void mouse_get_state(int *x, int *y, uint8_t *buttons) {
-    *x = mouse_x;
-    *y = mouse_y;
-    *buttons = mouse_buttons;
+    // Any of the three may be NULL: the cursor plane asks only where.
+    if (x) *x = mouse_x;
+    if (y) *y = mouse_y;
+    if (buttons) *buttons = mouse_buttons;
 }

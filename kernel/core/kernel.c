@@ -160,6 +160,18 @@ void kernel_main(uint64_t multiboot_info_addr) {
     // only boot.asm's identity map and the multiboot info block.
     acpi_init();
 
+    // VIRTUAL PAGE 0 OUT OF THE MAP, so a ring-0 NULL dereference faults
+    // instead of writing the real-mode IVT. After the RSDP search, its
+    // last reader (the BDA's EBDA pointer); AML reaches it through
+    // paging_low_alias(). Kept when the multiboot info lies in it.
+    {
+        uint64_t mb_lo = 0, mb_hi = 0;
+        if (multiboot_get_info_range(&mb_lo, &mb_hi) && mb_lo < 0x1000)
+            klog_write(KLOG_WARN "paging: the multiboot info is in page 0 -- left mapped\n");
+        else if (!paging_unmap_kernel_page(0))
+            klog_write(KLOG_WARN "paging: page 0 could not be unmapped\n");
+    }
+
     // The frame allocator, HERE rather than beside the heap where it
     // used to sit, and the reason is the display block immediately
     // below: virtio-gpu's probe needs frames for its virtqueues and for
@@ -170,6 +182,9 @@ void kernel_main(uint64_t multiboot_info_addr) {
     // purely because nothing earlier had asked for a frame.
     pmm_init();
     klog_write("SaunaOS: physical frame allocator initialized\n");
+    // Page 0's alias, now that a page directory can be allocated and
+    // while one core runs: it takes a device-arena slot (paging.h).
+    paging_low_alias(0, 1);
     // The identity map over the RAM above 4 GiB, now that there are
     // frames for its page directories. Before any consumer of
     // PMM_ZONE_ANY -- the kernel heap is the first, in heap_init().

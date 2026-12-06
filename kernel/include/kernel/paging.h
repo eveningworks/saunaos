@@ -113,6 +113,13 @@ uint64_t paging_identity_limit(void);
 // assume it equals the BAR. Never unmapped.
 volatile void *paging_map_device(uint64_t phys, uint64_t size);
 
+// VIRTUAL PAGE 0 IS NOT MAPPED, so a kernel NULL dereference faults
+// (kernel.c unmaps it once the RSDP is found). What must still reach
+// PHYSICAL page 0 -- firmware AML naming the BIOS data area -- asks this
+// for [phys, phys + size) inside the first 1 MiB: a write-back alias in
+// the device arena, made at boot, never unmapped. NULL outside it.
+volatile void *paging_low_alias(uint64_t phys, uint64_t size);
+
 // How many pages in the kernel's own map are simultaneously writable
 // and executable, i.e. how many times W^X is violated. Should be 0
 // after paging_enforce_wx(); walks all 2048 PDEs and every split table

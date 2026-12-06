@@ -903,6 +903,33 @@ static uint64_t dev_slot_map(uint64_t phys_slot) {
     return virt;
 }
 
+// The first 1 MiB again, WRITE-BACK like the identity map's own leaves
+// (a second, uncached view of the same RAM is a memory-type alias the
+// SDM leaves undefined), through a 4 KiB table: the kernel image starts
+// at 1 MiB, and a writable alias of it would undo paging_enforce_wx().
+// Taken from the device arena once, at boot (kernel.c), before the other
+// cores can be mapping devices.
+#define LOW_ALIAS_SIZE 0x100000ull
+static uint64_t g_low_alias;
+static uint64_t g_low_alias_pt[512] __attribute__((aligned(4096)));
+
+volatile void *paging_low_alias(uint64_t phys, uint64_t size) {
+    if (size == 0 || phys + size < phys || phys + size > LOW_ALIAS_SIZE) return 0;
+    if (!g_low_alias) {
+        if (dev_next + HUGE_SIZE > UADDR_IMAGE_BASE) return 0;
+        uint64_t *pd = pd_of_gib_create((int)(dev_next >> 30));
+        if (!pd) return 0;
+        for (uint64_t i = 0; i < 512; i++)
+            g_low_alias_pt[i] = i * 4096 < LOW_ALIAS_SIZE
+                ? (i * 4096) | PAGE_PRESENT | PAGE_WRITABLE | PAGE_NX : 0;
+        pd[(dev_next >> 21) & 0x1FF] = (uint64_t)(uintptr_t)g_low_alias_pt | PAGE_PRESENT | PAGE_WRITABLE;
+        g_low_alias = dev_next;
+        dev_next += HUGE_SIZE;
+        tlb_flush_kernel();
+    }
+    return (volatile void *)(uintptr_t)(g_low_alias + phys);
+}
+
 volatile void *paging_map_device(uint64_t phys, uint64_t size) {
     if (size == 0) return 0;
     uint64_t four_gib = (uint64_t)4 * 1024 * 1024 * 1024;

@@ -16,6 +16,7 @@
 #include "ktest.h"
 #include "paging.h"
 #include "pmm.h"
+#include "multiboot.h"   // multiboot_get_info_range() -- page 0 kept for it
 #include <stdint.h>
 
 #define PAGE_PRESENT  (1ULL << 0)
@@ -138,4 +139,29 @@ KTEST("paging", "write-combining a frame splits its huge page and leaves its nei
     KTEST_ASSERT_EQ(paging_clear_write_combining(phys, 4096), 1);
     KTEST_ASSERT_EQ(PAGING_LEAF_WC(paging_kernel_leaf(phys), paging_kernel_leaf_is_huge(phys)), 0);
     pmm_free_contiguous(phys, 2);
+}
+
+// A kernel NULL dereference must FAULT: the identity map once covered
+// virtual 0, and a stray write went into the real-mode IVT unnoticed.
+KTEST("paging", "virtual page 0 is not mapped, and the page after it is") {
+    uint64_t mb_lo = 0, mb_hi = 0;
+    if (multiboot_get_info_range(&mb_lo, &mb_hi) && mb_lo < 0x1000)
+        KTEST_SKIP("the multiboot info is in page 0, which kernel.c keeps for it");
+    KTEST_ASSERT(!(paging_kernel_leaf(0) & PAGE_PRESENT));
+    KTEST_ASSERT(paging_kernel_leaf(0x1000) & PAGE_PRESENT);
+}
+
+// ...and physical page 0 is still reachable through the low alias, the
+// same RAM: its view of page 1 matches the identity map's byte for byte.
+KTEST("paging", "the low alias reaches physical page 0 and matches the identity map") {
+    const volatile uint8_t *a = paging_low_alias(0, 0x2000);
+    KTEST_ASSERT(a != 0);
+    const volatile uint8_t *id = (const volatile uint8_t *)(uintptr_t)0x1000;
+    int same = 1;
+    for (int i = 0; i < 4096; i++) same &= a[0x1000 + i] == id[i];
+    KTEST_ASSERT(same);
+    volatile uint8_t probe = a[0x40E];   // the BDA's EBDA pointer: no fault
+    (void)probe;
+    KTEST_ASSERT(paging_low_alias(0xFF000, 0x2000) == 0);   // past 1 MiB, the image's start: refused
+    KTEST_ASSERT(!(paging_kernel_leaf((uint64_t)(uintptr_t)a + 0x100000) & PAGE_PRESENT));
 }
