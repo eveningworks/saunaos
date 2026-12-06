@@ -239,7 +239,8 @@ r/m), every one back through the epilogue, `jit16_run()`'s loop,
   (`cpu16_set_mmio()`), and the block then leaves by its "dropped" test
   before anything touches the freed block.
 - **Measured** (the same 6.0 billion instructions): 14.3 s -> 9.5 s on
-  the dev host. The dispatcher started 7.1 million runs instead of ~600
+  the dev host. On the ASUS `timedemo demo1` gives 47.4 frames a second
+  (969 in 20.4 s), 36.3 before. The dispatcher started 7.1 million runs instead of ~600
   million, 98.7% of indirect exits jumped straight into a block, and no
   run ended at IN or OUT (14.4 million had). Duke Nukem 3D's first 25
   emulated seconds: 20.5 s -> 17.9 s. DOOM's, Heretic's and Duke's
