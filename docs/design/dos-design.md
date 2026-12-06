@@ -26,7 +26,9 @@ and stage 4 -- protected mode: a DPMI host, XMS, the JIT on DOS/4GW code
 built"): DOOM 1.9's DOS executable plays. **Stage 5's w16 half** -- the
 machine each program's settings make: its speed, sound card, memory and
 EMS, MOUNT, the last run's record, .BAS files -- is BUILT the same day
-(below, "Stage 5 as built").
+(below, "Stage 5 as built"). **DOS/32A and PMODE/W** run on the DPMI host
+since 2026-12-06, real mode looking like EMM386's V86 mode as a program's
+memory manager chooses (below, "The memory manager as built").
 
 ## The finding that shapes the plan
 
