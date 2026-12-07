@@ -82,8 +82,8 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    Enter), its swatches where 4:3 fitted to the screen puts them, black at
    the sides -- and the choice is kept in the program's own file. Alt+Enter
    again: the window back to the 640x480 picture over its bar, the file saying
-   off. The window menu (Alt+Space) offers Fullscreen for this fixed-size
-   window and Exit Fullscreen leaves it. Then `dos_fit=whole` with
+   off. The window menu (Alt+Space) offers Fullscreen for the DOS window
+   and Exit Fullscreen leaves it. Then `dos_fit=whole` with
    `dos_fullscreen=on`: the program opens fullscreen, its 200 lines a whole
    number of the screen's each, the 4:3 width from that; the "Alt+Enter
    leaves full screen" hint is drawn above the picture and gone seconds later.
@@ -626,7 +626,7 @@ def fullscreen(dbg, qmp, res, tmp):
     def kept():
         return dbg.as_user(f"cat {conf}")
 
-    def picture(whole):                                # where dosapp16.c's full_fit() puts 640x480's 4:3
+    def picture(whole):                                # where dosapp16.c's fit_view() puts 640x480's 4:3 fullscreen
         sw, sh = shot().size
         w, h = sw, GH * sw // GW
         if h > sh:
