@@ -527,6 +527,38 @@ interpreter did -- Monkey Island's sound parted from the interpreter's at
   translated in 32-bit code (DOOM's general protection fault); and
   `dpmitest`'s "irq flags" step.
 
+### The program's own protected mode -- BUILT 2026-12-07
+
+A DOS program that sets CR0.PE itself under HIMEM alone (`cpu16.c`'s
+`gpm`: DOS/32A's and PMODE/W's raw switch, Ultima VII's Voodoo) is
+translated as w16's own protected mode is; `jit16_run()` refused it
+until then. Why this shape: `docs/decisions/gui-w16.md`, "The JIT trusts
+the program's own selectors until a load changes a hidden descriptor".
+
+- **Keyed and guarded on selectors and `desc_gen`**, which a gpm load
+  bumps when it changes the register's hidden descriptor
+  (`gpm_hidden()`): the program rewrites its GDT with plain stores, and
+  its next load of the same selector is the only moment the segment
+  changes. Any change bumps, so a load switching between two selectors
+  ends the block that called it out.
+- **A block's mode** is its key's (`jit_mode()`), and PUSHF keeps
+  real mode's IOPL and NT bits in gpm; a single-step trap keeps the
+  interpreter, as in real mode.
+- **Called out or ended at**, as in w16's protected mode: segment loads,
+  far transfers, INT n, IRET, POPF, CLI/STI, LGDT and MOV CR0.
+- **Measured** on the dev host: DOOM bound to DOS/32A under HIMEM alone,
+  30 emulated s of its demo, 42.1 s interpreted (HEAD 43.0 s, 0.008%
+  translated) -> 4.7 s, 95% of instructions translated; Ultima VII from
+  its intro into Trinsic, 70 emulated s, 23.7 -> 7.8 s. The last picture
+  of each identical translated and interpreted.
+- **Tested** by `tools/w16/dos/gpmjit.asm` in `dos16_hostcheck.py`,
+  translated and interpreted: a 32-bit and a 16-bit loop through DS
+  reloaded with the same selector after the program moved its entry, a
+  far CALL to a moved code entry, PUSHFD's IOPL 3, single-step traps, and
+  a trap after POPF set TF behind a MOV SS a block called out (which
+  held the trap back: `cpu16_jit_step()` now clears `trap_skip`); five
+  positive controls, each red at its own step.
+
 ## The oracle
 
 Every stage keeps the interpreter as the reference:

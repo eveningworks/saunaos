@@ -1271,10 +1271,44 @@ Voodoo for unreal mode, DOS/32A and PMODE/W for their raw switch.
   the access for ever, so w16 stops with the fault named instead -- a
   hang the 386 would have, traded for a report. Rejected: always stop
   (breaks a program that recovers); always deliver (the hang).
-- **The JIT stays out of it**, interpreting the program's own protected
-  mode, and compiles real mode's kept limits in, flushing only when a
+- **The JIT compiles real mode's kept limits in**, flushing only when a
   switch changed one -- an extender switches on every DOS call, so a
   flush per switch would have thrown its translations away constantly.
+  The mode itself was interpreted when built and is translated since
+  (the next entry).
+
+## The JIT trusts the program's own selectors until a load changes a hidden descriptor
+
+Chosen by the maintainer 2026-12-07 (both picks the recommended ones).
+Translated blocks key on selectors and check them against `desc_gen`,
+which w16 bumps whenever it changes one of its own descriptors. The
+program's own tables (`gpm`) change by the program's plain stores, which
+bump nothing, so one selector value reloaded after its GDT entry was
+rewritten would meet a block compiled for the old base.
+
+- **A load that changes a hidden descriptor bumps `desc_gen`**
+  (`cpu16.c`'s `gpm_hidden()`, from `gpm_load()` and `gpm_far()`), any
+  change in any register, not only the same selector's: a register may
+  hold another selector between the rewrite and the reload. A bump is
+  no translation, but it is not free: a block whose called-out load
+  bumped it leaves, and every block, the jump cache, `c->jseg` and the
+  fetch window are checked again -- code switching ES between two
+  segments in a hot loop pays that each time (roadmap). DOOM bound to
+  DOS/32A translates 95% of its instructions this way.
+- **Rejected: QEMU's keying** -- a block keyed on CS's base and flags,
+  with a flag saying DS, ES and SS are flat and their bases read at run
+  time otherwise. Exact, and selector-free, but a second way of keying
+  blocks beside w16's own for one mode's sake; worth revisiting with the
+  roadmap's "leaves a 32-bit block at every segment load", which it
+  would also answer.
+- **Segment loads, far transfers, INT n, IRET, LGDT and MOV CR0 stay the
+  interpreter's**, which reads the program's tables; the blocks between
+  them are translated, 32-bit and 16-bit. Rejected for now: inline far
+  flow over the program's GDT, as stage 6 did for real mode -- no
+  profile has shown extenders transferring far in hot code.
+- **Blocks carry a mode** (`jit_mode()`: w16's protected mode, real
+  mode, the program's own), since gpm keeps FLAGS as real mode does
+  (PUSHF's IOPL and NT) and its selectors are another table's.
 
 ## A 16-bit DPMI program's DOS calls run in the host's DOS, translated only where a segment changes hands
 

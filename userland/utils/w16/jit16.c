@@ -38,6 +38,11 @@
 // REAL MODE IS 16-BIT CODE WHOSE SEGMENTS ARE PARAGRAPHS: its blocks are keyed and guarded on c->real,
 // and its segment loads and far transfers are translated (jit16_x86.c).
 //
+// THE PROGRAM'S OWN PROTECTED MODE (gpm) IS PROTECTED MODE OVER ITS OWN TABLES: its blocks are keyed and
+// guarded like w16's, on selectors and desc_gen, which cpu16.c bumps when a load changes a hidden
+// descriptor -- the program rewrites its GDT with plain stores. Its segment loads, far transfers, INT n
+// and IRET are the interpreter's, which reads those tables.
+//
 // BLOCKS ARE CHAINED (QEMU's goto_tb and its jump cache): a direct exit's JMP is patched to go
 // straight into the block the dispatcher ran after it, and an indirect one (RET, JMP r/m) jumps
 // into the block the jump cache holds for its target. Both stay in translated code only while
@@ -65,7 +70,7 @@ struct jkey {
     const uint8_t *host;             // NULL: an empty slot
     uint32_t ip;
     uint16_t cs, ds, ss;
-    uint8_t real;                    // CS a paragraph: never the same block as a selector of that value
+    uint8_t mode;                    // jit_mode(): never the same block as one made in another mode
 };
 
 struct jent {
@@ -144,7 +149,7 @@ static void jseg_sync(struct cpu16 *c) {
 
 static int same_key(const struct jkey *a, const struct jkey *b) {
     return a->host == b->host && a->ip == b->ip && a->cs == b->cs && a->ds == b->ds && a->ss == b->ss &&
-           a->real == b->real;
+           a->mode == b->mode;
 }
 
 // The entry for `k`, made when `make`. NULL when the table cannot grow.
@@ -172,7 +177,7 @@ static struct jent *tab_find(struct jit16 *j, const struct jkey *k, int make) {
 }
 
 static struct jkey key_of(const struct jblock *b) {
-    return (struct jkey){ b->host, b->ip, b->cs, b->b16 ? 0 : b->ds, b->b16 ? 0 : b->ss, b->real };
+    return (struct jkey){ b->host, b->ip, b->cs, b->b16 ? 0 : b->ds, b->b16 ? 0 : b->ss, b->mode };
 }
 
 // b's bytes counted in, or out, of j->wmap -- its fields (ascending) left out. A count that reaches
@@ -253,7 +258,7 @@ static uint32_t jc_slot(uint32_t ip, uint16_t cs) {
 // these selectors and checked against these descriptors -- guard_ok()'s fast answer.
 static struct jblock *jc_get(struct cpu16 *c, struct jit16 *j, uint32_t ip) {
     struct jblock *b = j->jc[jc_slot(ip, c->sreg[S_CS])];
-    if (!b || !b->live || b->ip != ip || b->cs != c->sreg[S_CS] || b->gen != c->desc_gen || b->real != c->real)
+    if (!b || !b->live || b->ip != ip || b->cs != c->sreg[S_CS] || b->gen != c->desc_gen || b->mode != jit_mode(c))
         return 0;
     if (!b->b16 && (b->ds != c->sreg[S_DS] || b->ss != c->sreg[S_SS])) return 0;
     return b;
@@ -289,7 +294,7 @@ static int patch_jmp(struct cpu16 *c, struct jit16 *j, uint8_t *at, const uint8_
 static int link(struct cpu16 *c, struct jit16 *j, struct jblock *a, unsigned i, struct jblock *b) {
     struct jexit *x = &a->exit[i];
     if (x->to || !a->live || !b->live || x->ip != b->ip || a->cs != b->cs || a->b16 != b->b16 ||
-        a->real != b->real || !same_desc(&a->cs_d, &b->cs_d))
+        a->mode != b->mode || !same_desc(&a->cs_d, &b->cs_d))
         return 0;
     if (!a->b16 && (a->ds != b->ds || a->ss != b->ss || !same_desc(&a->ds_d, &b->ds_d) ||
                     !same_desc(&a->ss_d, &b->ss_d)))
@@ -436,7 +441,7 @@ static void lin_released(void *p, uint32_t size) {
 }
 
 static int guard_ok(struct cpu16 *c, struct jblock *b) {
-    if (b->real != c->real) return 0;
+    if (b->mode != jit_mode(c)) return 0;
     if (b->b16) {                    // its data segments are read as it runs: CS alone was compiled in
         if (c->sreg[S_CS] != b->cs) return 0;
         if (c->desc_gen == b->gen) return 1;
@@ -589,11 +594,11 @@ void jit16_real_limits(struct cpu16 *c) {
 int jit16_run(struct cpu16 *c, uint64_t until) {
     struct jit16 *j = c->jit;
     int ran = 0;
-    // Not the DPMI host's own stubs, whose BOPs (C4 C4 nn) call the host; not while real mode's
-    // single-step trap is armed: the interpreter traps after each instruction (cpu16.c run()); and not
-    // the program's own protected mode, whose selectors are its tables', not w16's (cpu16.h's gpm).
-    if (j->off || c->fault || c->exited || c->gpm || (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) ||
-        (c->real && (c->flags & F_TF)))
+    // Not the DPMI host's own stubs, whose BOPs (C4 C4 nn) call the host; not while real mode's or the
+    // program's own protected mode's single-step trap is armed: the interpreter traps after each
+    // instruction (cpu16.c run()).
+    if (j->off || c->fault || c->exited || (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) ||
+        ((c->real || c->gpm) && (c->flags & F_TF)))
         return 0;
     // BACK TO THE RUN LOOP AT EVERY TICK (CPU16_TICK_STEPS instructions), however many blocks are
     // left to run: the tick is what plays a wave buffer to its end and marks it done, and a game
@@ -614,7 +619,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
             const uint8_t *host = cpu16_code_at(c, c->ip, &avail);
             if (!host) break;
             int b16 = !c->cs32;
-            struct jkey k = { host, c->ip, c->sreg[S_CS], b16 ? 0 : c->sreg[S_DS], b16 ? 0 : c->sreg[S_SS], c->real };
+            struct jkey k = { host, c->ip, c->sreg[S_CS], b16 ? 0 : c->sreg[S_DS], b16 ? 0 : c->sreg[S_SS], jit_mode(c) };
             struct jent *e = tab_find(j, &k, 1);
             if (!e) break;
             b = e->b;

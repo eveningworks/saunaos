@@ -1365,8 +1365,10 @@ and the extenders' raw switch both run under the `himem` memory manager.
   from the BIOS's IRQ 5 stub -- unreal mode's managers make the 4 GiB
   limits again there and return to the access; unhooked, the stub's IRET
   would retry it for ever, so the program stops on the fault as before.
-- **The JIT** stays out of the program's own protected mode: it is
-  interpreted. Real mode is translated with each register's kept limit
+- **The JIT** translates the program's own protected mode as it does
+  w16's (2026-12-07, `docs/design/w16-jit-design.md`, "The program's own
+  protected mode"): blocks keyed on selectors and `desc_gen`, which a
+  load that changes a hidden descriptor bumps. Real mode is translated with each register's kept limit
   COMPILED IN to inline loads (64 KiB, the arena's rest, or none
   translated for a limit between); `jit16_real_limits()` drops the blocks
   only when leaving protected mode changed a limit, so an extender's
@@ -1382,20 +1384,23 @@ and the extenders' raw switch both run under the `himem` memory manager.
   fields do); `LINKDEP1.` is `LINKDEP1`; 2Eh/54h, the verify flag; XMS
   04h answers done, A20 staying on; and 36h's 32 KiB clusters were 8000h,
   negative to a signed multiply. From the intro through character
-  creation into Trinsic, with its music, headless at 3.5 times real
+  creation into Trinsic, with its music, headless at 9 times real
   time on the dev host. DOOM bound to DOS/32A runs its demo under
-  HIMEM alone, interpreted, at about 0.65 of real time on the dev host.
-- **Tests**: `tools/w16/dos/unreal.asm` and `rawpm.asm` in
+  HIMEM alone at 6.4 times real time on the dev host (0.71 interpreted).
+- **Tests**: `tools/w16/dos/unreal.asm`, `rawpm.asm` and `gpmjit.asm` in
   `dos16_hostcheck.py`, translated and interpreted, with a positive
   control each for the kept limit, the flush, the compiled reach, INT
-  0Dh, the IDT's IRQ, the error code, the 286 frame, IF and the LDT;
+  0Dh, the IDT's IRQ, the error code, the 286 frame, IF and the LDT,
+  and for the translated mode a moved DS entry (32- and 16-bit), a moved
+  code entry, PUSHFD's IOPL, single-step traps and a trap after a called-out
+  MOV SS;
   `filetest` for the DOS calls; v86test's LGDT taken under HIMEM and
   refused under EMM386; Open Watcom's DOS/32A and PMODE/W under HIMEM
   alone (local only). `tools/tests/manual/dos_ref.py` runs them on the
   reference VM: it agrees but for unreal's INT 0Dh step, where QEMU's
   TCG checks no segment limit and raises no #GP.
-- **Not built**: VCPI; the JIT for the program's own protected mode;
-  privilege levels, gates and paging.
+- **Not built**: VCPI; privilege levels, gates and paging; translated
+  segment loads and far transfers in the program's own protected mode.
 
 ## The Run with HIMEM only offer as built (2026-12-07)
 

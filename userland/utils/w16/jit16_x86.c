@@ -1631,7 +1631,7 @@ static int insn(struct jx *x, const struct jop *o) {
         spill(x);
         struct loc f = gflags();
         op2(e, 2, 0x0F, 0xB7, R9, &f);                       // movzx r9d, word [flags]
-        b1(e, 0x41); b1(e, 0x81); b1(e, 0xE1); b4(e, x->real ? 0x7FD5 : 0x0FD5);   // and r9d, fmask
+        b1(e, 0x41); b1(e, 0x81); b1(e, 0xE1); b4(e, x->real || x->c->gpm ? 0x7FD5 : 0x0FD5);   // and r9d, fmask
         b1(e, 0x41); b1(e, 0x83); b1(e, 0xC9); b1(e, 2);     // or r9d, 2: the bit that always reads 1
         if (!push_slot(x, (unsigned)n)) return 0;
         struct loc s = at_rax(x, S_SS);
@@ -2086,7 +2086,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     b->ninsn = x->insn;
     b->len = at;
     b->b16 = (uint8_t)x->b16;
-    b->real = (uint8_t)x->real;
+    b->mode = jit_mode(c);
     b->cs = c->sreg[S_CS];
     b->ds = c->sreg[S_DS];
     b->ss = c->sreg[S_SS];

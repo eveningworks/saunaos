@@ -91,7 +91,10 @@ What it asserts:
     real-mode loads in a translated loop, bytes above 1 MB read back through XMS's move, a 2 MB limit,
     and a 64 KiB limit's overrun raising INT 0Dh once, whose handler restores the 4 GiB -- and
     tools/w16/dos/rawpm.asm, a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
-    gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs, and back to real mode
+    gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs, and back to real mode -- and
+    tools/w16/dos/gpmjit.asm, its hot loops translated: a 32-bit and a 16-bit loop through DS reloaded with
+    the same selector after the program moved its GDT entry, a far CALL to a moved code entry, PUSHFD's
+    IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out
   - VESA (vbe16.c): tools/w16/dos/vbetest.asm a case a run -- 4F00h's and 4F01h's
     blocks; 101h's pixels in banks 0, 1 and 4, 4F09h's palette and the BIOS's pixel; 4F06h's
     1024-byte lines with 4F07h's start on line 480; the bank by WinFuncPtr's far call; 16, 24 and
@@ -157,7 +160,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
-           "tools/w16/dos/emmref.asm"]
+           "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -418,6 +421,16 @@ CONTROLS = [
     ("an interrupt gate leaves IF set", "cpu16.c", "(type & 1) ? 0 : F_IF", "(type & 1) ? 0 : 0", "rawpm"),
     ("LLDT's table is never read", "cpu16.c", "        base = c->ldt.lin;\n        limit = c->ldt.limit;",
      "        base = c->gdtr.base;\n        limit = c->gdtr.limit;", "rawpm"),
+    ("a reloaded selector keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[s]);\n    if (s == S_SS)",
+     "    if (s == S_SS)", "gpmjit"),
+    ("a far transfer keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[S_CS]);\n",
+     "    (void)was;\n", "gpmjit"),
+    ("PUSHFD drops IOPL", "jit16_x86.c", "x->real || x->c->gpm ? 0x7FD5 : 0x0FD5", "x->real ? 0x7FD5 : 0x0FD5",
+     "gpmjit"),
+    ("a called-out MOV SS holds back a later trap", "cpu16.c", "    step(c);\n    c->trap_skip = 0;\n}",
+     "    step(c);\n}", "gpmjit"),
+    ("TF runs translated", "jit16.c", "((c->real || c->gpm) && (c->flags & F_TF))", "(c->real && (c->flags & F_TF))",
+     "gpmjit"),
     ("4Ah moves PSP:2", "dos16.c", "    return ok(d);                                      // PSP:2 stays",
      "    wr16(d, at(d->psp, 2), (uint16_t)(d->psp + c->r[R_BX].w));\n    return ok(d);   // PSP:2 stays", "v86"),
     ("HIMEM alone is V86 too", "dosmach16.c", "    d->cpu.v86 = mgr != DOS16_HIMEM;", "    d->cpu.v86 = 1;", "v86"),
@@ -482,6 +495,7 @@ EXPECT = {
     "pmdos": ("ended 0", ["PMDOS OK"], (1, 0)),
     "unreal": ("ended 0", ["UNREAL OK"], (1, 0)),
     "rawpm": ("ended 0", ["RAWPM OK"], (1, 0)),
+    "gpmjit": ("ended 0", ["GPMJIT OK"], (1, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
@@ -610,9 +624,10 @@ ARGS = {
     # the program's own protected mode: real mode bare, as HIMEM alone leaves it
     "unreal": ["--manager", "himem"],
     "rawpm": ["--manager", "himem"],
+    "gpmjit": ["--manager", "himem"],
 }
 # ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
-INTERPRETED = ("unreal", "rawpm")
+INTERPRETED = ("unreal", "rawpm", "gpmjit")
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions
 TIMING = {

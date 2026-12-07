@@ -18,6 +18,10 @@
 
 struct jblock;
 
+// The mode a block is made in, its key's: 0 w16's own protected mode (a Win16 or DPMI program's), 1 real
+// mode, 2 the program's own protected mode (cpu16.h's gpm), whose selectors are its tables'.
+static inline uint8_t jit_mode(const struct cpu16 *c) { return c->real ? 1 : c->gpm ? 2 : 0; }
+
 // An operand a block reads from guest memory as it runs instead of compiling it in -- an immediate
 // or displacement the program rewrites (jit16.c) -- by its arena offset: a store that lands inside
 // fields alone leaves the block alone.
@@ -64,7 +68,8 @@ struct jblock {
     int16_t stop;                    // the opcode it ended BEFORE for want of it (0F xx: 256 + xx), or -1
     uint8_t live;
     uint8_t b16;                     // 16-bit code: its accesses read c->jseg, and DS and SS are not its key
-    uint8_t real;                    // real-mode code (stage 6): CS a paragraph, its own key apart
+    uint8_t mode;                    // jit_mode(): real mode's CS is a paragraph, and the program's own
+                                     // protected mode keeps FLAGS as real mode does -- each its own key
 };
 
 // A translated block's call into the interpreter for one instruction it lacks (at c->ip, flags

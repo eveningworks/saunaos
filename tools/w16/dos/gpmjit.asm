@@ -1,0 +1,318 @@
+; gpmjit.com -- the program's own protected mode TRANSLATED (cpu16.c's gpm, jit16.c), for
+; tools/hostchecks/dos16_hostcheck.py under `--manager himem`. Every step runs a loop hot enough for the
+; JIT, then changes what a selector means behind it, as a program that rewrites its GDT does:
+;  - a 32-bit loop through DS, its GDT entry moved to another buffer and DS reloaded with the SAME selector
+;  - a far CALL to a code selector a hundred times, its entry moved to a second copy of the routine
+;  - PUSHFD keeping IOPL 3, as a program at CPL 0 reads it
+;  - single-step traps through its IDT in a hot loop: one after every instruction
+;  - the 32-bit loop's case again in 16-bit code, whose blocks read their segments as they run
+;  - in 16-bit code, a MOV SS the translated block called out, then POPF setting TF: the trap still comes
+;    after the next instruction, not held back by the MOV SS
+; Prints "GPMJIT OK" and ends with 0, or names the step that failed and ends with 1.
+        bits 16
+        cpu 386
+        org 0x100
+
+SEL_C32 equ 08h
+SEL_D32 equ 10h
+SEL_C16 equ 18h
+SEL_D16 equ 20h
+SEL_MOV32 equ 28h                       ; 32-bit data, moved from buf_a to buf_b
+SEL_MOV16 equ 30h                       ; 16-bit data, the same
+SEL_RTN equ 38h                         ; 32-bit code, moved from rtn_a to rtn_b
+N equ 200
+
+start:  mov ah, 4Ah
+        mov bx, 1000h
+        int 21h
+        mov [rm_far + 2], cs
+        xor eax, eax
+        mov ax, cs
+        shl eax, 4
+        mov [cs_lin], eax
+        mov si, gdt + SEL_C32
+        call set_base
+        mov si, gdt + SEL_D32
+        call set_base
+        mov si, gdt + SEL_C16
+        call set_base
+        mov si, gdt + SEL_D16
+        call set_base
+        mov eax, [cs_lin]
+        add eax, buf_a
+        mov si, gdt + SEL_MOV32
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, buf_a
+        mov si, gdt + SEL_MOV16
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, rtn_a
+        mov si, gdt + SEL_RTN
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, gdt
+        mov [gdtr + 2], eax
+        mov eax, [cs_lin]
+        add eax, idt
+        mov [idtr + 2], eax
+        mov word [cur], s_pm
+        mov [sp_save], sp
+
+        cli
+        sidt [old_idtr]
+        lgdt [gdtr]
+        lidt [idtr]
+        mov eax, cr0
+        or al, 1
+        mov cr0, eax
+        jmp dword SEL_C32:pm32
+
+        bits 32
+pm32:   mov ax, SEL_D32
+        mov ds, ax
+        mov es, ax
+        mov ss, ax
+        movzx esp, word [sp_save]
+
+        mov word [cur], s_d32           ; DS reloaded with the same selector, a new base
+        mov ax, SEL_MOV32
+        mov ds, ax
+        call sum32
+        cmp ebx, N * 1
+        jne fail32
+        mov eax, [es:cs_lin]
+        add eax, buf_b
+        mov esi, gdt + SEL_MOV32
+        call set_lin32
+        mov ax, SEL_MOV32
+        mov ds, ax
+        call sum32
+        mov ax, SEL_D32
+        mov ds, ax
+        cmp ebx, N * 3
+        jne fail32
+
+        mov word [cur], s_cs            ; a far CALL to one selector, its entry moved to another routine
+        call calls
+        cmp edx, N * 1
+        jne fail32
+        mov eax, [cs_lin]
+        add eax, rtn_b
+        mov esi, gdt + SEL_RTN
+        call set_lin32
+        call calls
+        cmp edx, N * 2
+        jne fail32
+
+        mov word [cur], s_iopl          ; PUSHFD reads IOPL 3 back
+        pushfd
+        or dword [esp], 3000h
+        popfd
+        xor ebx, ebx
+        mov ecx, N
+.f:     pushfd
+        pop eax
+        and eax, 3000h
+        add ebx, eax
+        dec ecx
+        jnz .f
+        pushfd
+        and dword [esp], ~3000h
+        popfd
+        cmp ebx, N * 3000h
+        jne fail32
+
+        mov word [cur], s_tf            ; a trap after each instruction while TF is set
+        mov dword [traps], 0
+        mov ecx, N
+        pushfd
+        or dword [esp], 100h
+        popfd
+.t:     dec ecx
+        jnz .t
+        pushfd
+        and dword [esp], ~100h
+        popfd
+        cmp dword [traps], N * 2
+        jb fail32
+
+        jmp SEL_C16:pm16
+fail32: jmp SEL_C16:back16
+
+; EBX = N times the dword at DS:0.
+sum32:  xor ebx, ebx
+        mov ecx, N
+.l:     add ebx, [0]
+        dec ecx
+        jnz .l
+        ret
+
+; EDX = the sum of N far calls' EAX.
+calls:  xor edx, edx
+        mov ecx, N
+.c:     call SEL_RTN:0
+        add edx, eax
+        dec ecx
+        jnz .c
+        ret
+
+; The GDT entry at ESI based at EAX, through ES.
+set_lin32:
+        mov [es:esi + 2], ax
+        shr eax, 16
+        mov [es:esi + 4], al
+        mov [es:esi + 7], ah
+        ret
+
+; Single-step (vector 1): counted. With tf_once, a trap at ..@after_dec counted apart and TF cleared.
+trap1:  push ds
+        push eax
+        mov ax, SEL_D32
+        mov ds, ax
+        inc dword [traps]
+        cmp byte [tf_once], 0
+        je .r
+        cmp dword [esp + 8], ..@after_dec  ; the return EIP, under DS and EAX
+        jne .c
+        inc dword [traps16]
+.c:     and dword [esp + 16], ~100h     ; EFLAGS
+.r:     pop eax
+        pop ds
+        iretd
+
+rtn_a:  mov eax, 1
+        retf
+rtn_b:  mov eax, 2
+        retf
+
+        bits 16
+pm16:   mov ax, SEL_D16
+        mov ss, ax
+        mov es, ax
+
+        mov word [es:cur], s_skip       ; a called-out MOV SS holds back no later trap
+        mov byte [es:tf_once], 1
+        mov dword [es:traps16], 0
+        mov cx, N
+.s:     mov ax, ss
+        mov ss, ax
+        push word 0102h                 ; TF
+        popf
+        dec cx
+..@after_dec:
+        jnz .s
+        mov byte [es:tf_once], 0
+        cmp dword [es:traps16], N
+        jne back16
+
+        mov word [es:cur], s_d16
+        mov eax, [es:cs_lin]
+        add eax, buf_a
+        mov si, gdt + SEL_MOV16
+        call set_lin16
+        mov ax, SEL_MOV16
+        mov ds, ax
+        call sum16
+        cmp bx, N * 1
+        jne back16
+        mov eax, [es:cs_lin]
+        add eax, buf_b
+        mov si, gdt + SEL_MOV16
+        call set_lin16
+        mov ax, SEL_MOV16
+        mov ds, ax
+        call sum16
+        cmp bx, N * 3
+        jne back16
+        mov word [es:cur], s_ok
+
+back16: mov ax, SEL_D16                 ; 64 KiB, 16-bit, before PE goes
+        mov ds, ax
+        mov es, ax
+        mov fs, ax
+        mov gs, ax
+        mov ss, ax
+        mov eax, cr0
+        and al, 0FEh
+        mov cr0, eax
+        jmp far [rm_far]
+rm:     mov ax, cs
+        mov ds, ax
+        mov es, ax
+        mov ss, ax
+        mov sp, [sp_save]
+        lidt [old_idtr]
+        sti
+        mov dx, [cur]
+        mov ah, 9
+        int 21h
+        cmp word [cur], s_ok
+        jne .bad
+        mov ax, 4C00h
+        int 21h
+.bad:   mov ax, 4C01h
+        int 21h
+
+; BX = N times the word at DS:0.
+sum16:  xor bx, bx
+        mov cx, N
+.l:     add bx, [0]
+        dec cx
+        jnz .l
+        ret
+
+; The GDT entry at SI based at EAX, through ES.
+set_lin16:
+        mov [es:si + 2], ax
+        shr eax, 16
+        mov [es:si + 4], al
+        mov [es:si + 7], ah
+        ret
+
+set_base:                               ; the descriptor at SI based at this segment
+        mov eax, [cs_lin]
+set_lin:                                ; ...or at EAX
+        mov [si + 2], ax
+        shr eax, 16
+        mov [si + 4], al
+        mov [si + 7], ah
+        ret
+
+        align 8
+gdt:    dq 0
+        dw 0FFFFh, 0, 9A00h, 0040h      ; 08h: 32-bit code here
+        dw 0FFFFh, 0, 9200h, 0040h      ; 10h: 32-bit data here (a big stack)
+        dw 0FFFFh, 0, 9A00h, 0000h      ; 18h: 16-bit code here
+        dw 0FFFFh, 0, 9200h, 0000h      ; 20h: 16-bit data here, 64 KiB, for real mode after
+        dw 000Fh, 0, 9200h, 0040h       ; 28h: 32-bit data, 16 bytes, at buf_a then buf_b
+        dw 000Fh, 0, 9200h, 0000h       ; 30h: 16-bit data, the same
+        dw 000Fh, 0, 9A00h, 0040h       ; 38h: 32-bit code, at rtn_a then rtn_b
+gdt_end:
+idt:    dq 0
+        dw trap1, SEL_C32, 8E00h, 0     ; 01h: single-step, a 386 interrupt gate
+idt_end:
+gdtr:   dw gdt_end - gdt - 1
+        dd 0
+idtr:   dw idt_end - idt - 1
+        dd 0
+old_idtr: dw 0
+        dd 0
+rm_far: dw rm, 0
+sp_save dw 0
+cs_lin  dd 0
+traps   dd 0
+traps16 dd 0
+tf_once db 0
+cur     dw 0
+        align 16
+buf_a   dd 1, 0, 0, 0
+buf_b   dd 3, 0, 0, 0
+s_ok    db "GPMJIT OK", 13, 10, "$"
+s_pm    db "GPMJIT: into protected mode", 13, 10, "$"
+s_d32   db "GPMJIT: DS reloaded with a moved entry, 32-bit", 13, 10, "$"
+s_cs    db "GPMJIT: a far call to a moved code entry", 13, 10, "$"
+s_iopl  db "GPMJIT: PUSHFD keeps IOPL", 13, 10, "$"
+s_tf    db "GPMJIT: single-step traps", 13, 10, "$"
+s_skip  db "GPMJIT: a trap after a called-out MOV SS", 13, 10, "$"
+s_d16   db "GPMJIT: DS reloaded with a moved entry, 16-bit", 13, 10, "$"

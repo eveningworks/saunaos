@@ -550,10 +550,22 @@ static void fault_err(struct cpu16 *c, int kind, uint16_t err, const char *why) 
     c->fault_err = err;
 }
 
+// A HIDDEN DESCRIPTOR THAT CHANGED bumps desc_gen. Translated code and its caches (jit16.c's guard_ok(),
+// jc_get(), jseg_sync(), the fetch window) trust a selector they saw while desc_gen stands, and the
+// program's tables change by its own stores, which tell nobody: one selector value reloaded after its
+// entry was rewritten names a new segment with nothing else to say so. Any change, not only the same
+// selector's: a register may hold another selector in between.
+static void gpm_hidden(struct cpu16 *c, const struct cpu16_desc *was, const struct cpu16_desc *now) {
+    if (was->lin != now->lin || was->limit != now->limit || was->kind != now->kind || was->flags != now->flags ||
+        was->base != now->base)
+        cpu16_desc_changed(c);
+}
+
 // A segment load in the program's own protected mode: its table's entry read into the register's hidden
 // descriptor now, checked as a 386 checks it at CPL 0.
 static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
     char why[80];
+    struct cpu16_desc was = c->rm[s];
     if (!(sel & 0xFFFC)) {                         // the null selector: legal until used, but never in SS
         if (s == S_SS) { fault_err(c, FAULT_GP, 0, "loading the null selector into SS"); return -1; }
         c->sreg[s] = sel;
@@ -562,6 +574,7 @@ static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
         c->rm[s].base = 0;
         c->segc[s] = &c->rm[s];
         c->segc_sel[s] = sel;
+        gpm_hidden(c, &was, &c->rm[s]);
         return 0;
     }
     const uint8_t *e = gpm_entry(c, sel);
@@ -586,6 +599,7 @@ static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
     c->sreg[s] = sel;
     c->segc[s] = &c->rm[s];
     c->segc_sel[s] = sel;
+    gpm_hidden(c, &was, &c->rm[s]);
     if (s == S_SS) c->trap_skip = 1;
     return 0;
 }
@@ -1079,10 +1093,12 @@ static void gpm_far(struct cpu16 *c, uint16_t sel, uint32_t off) {
         return;
     }
     if (off > gd_limit(e)) { fault_err(c, FAULT_GP, 0, "far transfer past the code segment"); return; }
+    struct cpu16_desc was = c->rm[S_CS];
     gpm_parse(e, &c->rm[S_CS]);
     c->sreg[S_CS] = sel;
     c->segc[S_CS] = &c->rm[S_CS];
     c->segc_sel[S_CS] = sel;
+    gpm_hidden(c, &was, &c->rm[S_CS]);
     c->fetch_gen = c->desc_gen - 1;               // the same selector may name a new descriptor
     c->ip = off;
     set_cs32(c, c->rm[S_CS].flags & CPU16_DF_BIG);
@@ -2213,7 +2229,12 @@ int cpu16_step(struct cpu16 *c) {
     return c->fault ? -1 : 0;
 }
 
-void cpu16_jit_step(struct cpu16 *c) { step(c); }
+// trap_skip cleared, as run() clears it: a called-out MOV SS would hold back the trap of an instruction
+// long after it. Translated code never runs with TF set (jit16_run()), so it has nothing to hold back.
+void cpu16_jit_step(struct cpu16 *c) {
+    step(c);
+    c->trap_skip = 0;
+}
 
 // A tick for each period crossed from `before` to `now`.
 static void ticks(struct cpu16 *c, uint64_t before, uint64_t now) {
