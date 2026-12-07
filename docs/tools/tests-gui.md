@@ -2797,7 +2797,11 @@ runs first**: a `doom1.wad` with one
   picture glyph by glyph): a snapshot 8 s in, Ctrl+F6 and Enter, and NO input after -- the count must
   be back at the snapshot's and climb 18 ticks within 4 s. Shown red by the window's clock started at
   the wall clock, which slept the snapshot's 8 s (a key wakes it a millisecond at a time, so the
-  vgademo half could not see it).
+  vgademo half could not see it). Ctrl is held through QMP's `key_down` until the program's shift
+  flags (beside the count) show it, then F5: the running program must still show Ctrl held after the
+  take, and after the restore the flags must read no Shift, Ctrl or Alt. Shown red by a take that did
+  not let go of the held keys in the saved machine; a `combo(["ctrl", "f5"])` could not
+  show it, since both keys land before the program has seen the Ctrl.
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;

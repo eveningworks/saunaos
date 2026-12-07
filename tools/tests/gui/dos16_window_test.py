@@ -115,7 +115,8 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
 17. **A restored snapshot runs on by itself** (ticks.com, the BIOS tick count on row 12): a snapshot
    taken 8 seconds in, the count left to run on, then Ctrl+F6 and Enter -- and NO input after. The count
    read from the picture must be back at the snapshot's and then climb a second's worth within a few
-   seconds -- with no input, since a key or a pointer move runs a sleeping machine a millisecond.
+   seconds -- with no input, since a key or a pointer move runs a sleeping machine a millisecond. And
+   no Ctrl is left held from Ctrl+F5: the BIOS's shift flags beside the count read clear.
 
 Every check above reads the picture below the menu bar, at its rect from the bar's own reported height.
 
@@ -1136,28 +1137,36 @@ def snapshot_runs_on(dbg, qmp, res, tmp):
         return
     g = font()
     glyphs = {}                                        # each digit's cell as vga16.c draws it, grey on black
-    for d in "0123456789":
+    for d in "0123456789ABCDEF ":
         glyphs[d] = tuple(GREY if x < 8 and g[ord(d)][y] >> (7 - x) & 1 else BLACK   # the ninth dot blank
                           for y in range(16) for x in range(9))
     path = os.path.join(tmp, "dos16_ticks.png")
 
-    def ticks():
-        """The count on row 12 as the picture shows it now (it moves: an unsettled frame), or None."""
+    def row12(cells=8):
+        """Row 12's first cells as the picture shows them now (it moves: an unsettled frame), or None."""
         c = pic(dbg, title)
         if not c:
             return None
         qmp.screenshot(path, stable=False, settle=0)
         with Image.open(path) as im:
-            row = im.convert("RGB").crop((c["x"], c["y"] + 12 * 16, c["x"] + 5 * 9, c["y"] + 13 * 16))
+            row = im.convert("RGB").crop((c["x"], c["y"] + 12 * 16, c["x"] + cells * 9, c["y"] + 13 * 16))
         px = row.load()
         out = ""
-        for k in range(5):
+        for k in range(cells):
             cell = tuple(px[k * 9 + x, y] for y in range(16) for x in range(9))
             hit = [d for d, want in glyphs.items() if want == cell]
             if not hit:
                 return None
             out += hit[0]
-        return int(out)
+        return out
+
+    def ticks():                                       # the count alone: the flags beside it need not read
+        r = row12(5)
+        return int(r) if r and r.isdigit() else None
+
+    def shifts():                                      # the BIOS's Shift, Ctrl and Alt bits (0040:0017's low 4)
+        r = row12()
+        return int(r[6:], 16) & 0x0F if r and r[:5].isdigit() and r[5] == " " and " " not in r[6:] else None
 
     def since(a, b):                                   # ticks from a to b, the low word wrapping
         return (b - a) % 65536
@@ -1168,8 +1177,16 @@ def snapshot_runs_on(dbg, qmp, res, tmp):
         t0 = poll(ticks, 15)
         late = t0 is not None and poll(lambda: (v := ticks()) is not None and since(t0, v) >= 146, 30)
         pre = poll(ticks, 5)                           # the snapshot's count lies between pre and snap
-        qmp.combo(["ctrl", "f5"])
-        one = poll(lambda: [ln for ln in dbg.as_user(f"ls {snaps}").split() if ln.endswith(".dsnap")], 15)
+        # Ctrl held first, as a person does, until the program has it (QMP's combo of both at once can
+        # take the snapshot before the program sees the Ctrl), then F5.
+        qmp.key_down("ctrl")
+        try:
+            ctrl = poll(lambda: shifts() == 0x04, 5)
+            qmp.send_key("f5")
+            one = poll(lambda: [ln for ln in dbg.as_user(f"ls {snaps}").split() if ln.endswith(".dsnap")], 15)
+            held = poll(lambda: shifts() == 0x04, 3)   # the live program keeps it: only the snapshot lets go
+        finally:
+            qmp.key_up("ctrl")
         snap = poll(ticks, 5)                          # read once the file is there: after the take
         on = snap is not None and poll(lambda: (v := ticks()) is not None and since(snap, v) >= 36, 15)
         qmp.combo(["ctrl", "f6"])
@@ -1181,11 +1198,18 @@ def snapshot_runs_on(dbg, qmp, res, tmp):
         # second's 18 ticks within 4 s, no key or pointer sent: a machine asleep for its 8 s stays put.
         at_snap = None not in (pre, snap, back) and since(pre, back) < since(pre, snap) + 18
         runs = back is not None and poll(lambda: (v := ticks()) is not None and 18 <= since(back, v) < 1000, 4)
+        # Ctrl+F5's Ctrl went to the program before the F5; the snapshot must hold its release too, or the
+        # restored program sees Ctrl held until it is pressed again (DOOM firing on).
+        free = poll(lambda: shifts() == 0, 3)
         res.check("a restored snapshot runs on by itself: ticks.com 8 s in, back to the snapshot's count, then "
                   "a second's ticks within 4 s with no input",
                   late and bool(one) and on and shown and gone and at_snap and runs,
                   f"8 s in {late}, file {bool(one)}, ran on {on}, overlay {shown}/{gone}, count at the snapshot "
                   f"{snap}, after the restore {back} (at the snapshot {at_snap}), then {ticks()} (ran {runs})")
+        res.check("...with no key held from Ctrl+F5: the BIOS's Shift/Ctrl/Alt bits clear after the restore, "
+                  "while the running program kept the Ctrl still held after the take",
+                  runs and ctrl and held and free, f"Ctrl seen by the program before F5 {ctrl}, still held after "
+                  f"the take {held}, shift flags after the restore {row12()}")
     finally:
         dbg.close_window(title)
         dbg.as_user(f"rm -f {CONF.format(prog)}")

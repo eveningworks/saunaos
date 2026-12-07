@@ -1561,7 +1561,10 @@ save state".
   the state deflated (`udeflate`, fast). DOOM's is about 2 MB, Keen 4's
   half a megabyte. `$XDG_DATA_HOME/win16/snapshots/<key>/<ms>.dsnap`.
 - **The window** (`dosapp16.c`, `dossnapui16.c`): Ctrl+F5 or Snapshots >
-  Take snapshot asks the CPU thread, which saves between milliseconds and
+  Take snapshot asks the CPU thread, which saves between milliseconds --
+  with every key and button the machine was told is down let go in the
+  saved machine and pressed again in the running one (Ctrl+F5's Ctrl
+  reached the program before the F5, and a restored DOOM fired on) -- and
   hands the bytes to a worker that renders the thumbnail, writes and prunes
   -- the game does not wait for the disk -- and a toast says "Snapshot
   taken". Ctrl+F6 or Snapshots > Show snapshots pauses the thread and lays
@@ -1584,7 +1587,9 @@ save state".
   `dos16_window_test.py`'s case 16 in the window, red with the restore
   skipped, and its case 17 -- the sample `ticks.com` restored 8 s in and
   read counting on with no input, red with the clock started at the wall
-  clock; `tools/hostchecks/uitest/thumbstrip_caption_uitest.c` for the
+  clock, and its shift flags clear though Ctrl was held before the F5 (and
+  still held in the running program after the take), red with the take's
+  let-go removed; `tools/hostchecks/uitest/thumbstrip_caption_uitest.c` for the
   widget. `dos16_check run ... --save-at MS FILE`, `--restore FILE`,
   `--restore-at MS FILE` and `--digest` drive it by hand.
 

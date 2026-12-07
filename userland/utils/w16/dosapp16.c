@@ -308,6 +308,36 @@ struct snap_job {
     char why[200];
 };
 
+// The keys the machine was told are down: the CPU thread's own, kept as it hands them over.
+static struct { int key[sizeof g.held / sizeof g.held[0]], n; } g_told;
+
+static void told_key(int code, int down) {
+    int i = 0;
+    while (i < g_told.n && g_told.key[i] != code) i++;
+    if (down && i == g_told.n && g_told.n < (int)(sizeof g_told.key / sizeof g_told.key[0]))
+        g_told.key[g_told.n++] = code;
+    if (!down && i < g_told.n) g_told.key[i] = g_told.key[--g_told.n];
+}
+
+// The machine as saved holds no key or button down, its releases queued in it: Ctrl+F5's Ctrl reaches the
+// program before the F5 says whose it is, and a restored DOOM fired until Ctrl went down again. The live
+// machine has them pressed again at once, its key repeat as it was.
+static void snap_let_go(int down) {
+    static unsigned btns;
+    struct dos16 *d = &g.d;
+    if (!down) btns = d->mouse.buttons;
+    uint8_t rep[3], rep_len = d->rep_len;
+    uint64_t rep_next = d->rep_next_ms;
+    memcpy(rep, d->rep_code, sizeof rep);
+    for (int i = 0; i < g_told.n; i++) dos16_key(d, g_told.key[i], down);
+    mouse16_buttons(d, down ? btns : 0);
+    if (down) {
+        memcpy(d->rep_code, rep, sizeof rep);
+        d->rep_len = rep_len;
+        d->rep_next_ms = rep_next;
+    }
+}
+
 // The machine saved as it is now (the CPU thread's, between milliseconds), handed to the window.
 static void snap_take(void) {
     struct snap_job *j = calloc(1, sizeof *j);
@@ -320,10 +350,12 @@ static void snap_take(void) {
         clock_gettime(CLOCK_REALTIME, &t);
         j->when_ms = (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
         dos16_snapshot(&g.d, j->screen);
+        snap_let_go(0);
         if (dos16_save(&g.d, &j->w) < 0) {
             j->failed = 1;
             snprintf(j->why, sizeof j->why, "%s", j->w.why);
         }
+        snap_let_go(1);
     }
     pthread_mutex_lock(&g.lock);
     g.job = j;                                         // NULL: no memory, which the window says
@@ -337,6 +369,7 @@ static void *cpu_main(void *arg) {
     // The wall clock at emulated millisecond 0, which for a restored machine lies its snapshot's age back
     // (mono_ns() alone, the thread sleeps that long).
     uint64_t base = mono_ns() - g.d.ms * 1000000ull;
+    g_told.n = 0;                                      // a fresh or restored machine: told nothing yet
     for (;;) {
         if (__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {           // never posts to a window going away
             w16_stats_close(&g.d.cpu);
@@ -353,7 +386,7 @@ static void *cpu_main(void *arg) {
         g.relayout = 0;
         for (unsigned i = 0; i < g.nin; i++) {
             const struct in_ev *e = &g.in[i];
-            if (e->kind == IN_KEY) dos16_key(&g.d, e->a, e->b);
+            if (e->kind == IN_KEY) dos16_key(&g.d, e->a, e->b), told_key(e->a, e->b);
             else if (e->kind == IN_AT) mouse16_at(&g.d, e->a, e->b, e->c, e->d);
             else if (e->kind == IN_MOVE) mouse16_move(&g.d, e->a, e->b);
             else if (e->kind == IN_WHEEL) mouse16_wheel(&g.d, e->a);
