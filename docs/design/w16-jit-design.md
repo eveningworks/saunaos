@@ -445,8 +445,8 @@ other. DOSBox's `core=auto` runs real mode on its normal core and only
 protected mode dynamically; rejected, so one path serves every speed.
 
 - **Real mode is 16-bit code whose segments are paragraphs.** A real-mode
-  CS is its hidden descriptor (`cpu16.c`'s `rm_fill()`: data, 64 KiB, base
-  `seg << 4`), so stage 3's translator runs it as it is, every access
+  CS is its hidden descriptor (`cpu16.c`'s `rm_fill()`: data, base
+  `seg << 4`, its limit kept -- 64 KiB but after unreal mode), so stage 3's translator runs it as it is, every access
   through `c->jseg`; CS is writable, and a store into its own code is the
   code-line test's, as any store is. Blocks are keyed and guarded on
   `real` too (`jkey`, `jblock`): a paragraph is never the selector of the
@@ -456,7 +456,13 @@ protected mode dynamically; rejected, so one path serves every speed.
   MOV, POP, LES, LDS, LSS, LFS and LGS to a segment register are
   `real_sreg()` -- the register, and `c->jseg` as `jseg_fill()` makes it,
   written with no flags changed (an arena past 1 MiB + 64 KiB gives every
-  paragraph 64 KiB of reach: `x->rseg`, else these are called out);
+  paragraph 64 KiB of reach: `x->rseg`, else these are called out). Since
+  2026-12-07 the reach is the LIMIT THE REGISTER KEEPS across real-mode
+  loads (unreal mode, `docs/design/dos-design.md`), compiled in: 64 KiB,
+  the arena's rest (`not` and `lea`, still no flags), or -- a limit some
+  paragraph's arena would cut -- no load translated (`x->rmixed`);
+  `jit16_real_limits()` drops the blocks when leaving the program's own
+  protected mode changed a limit, which the JIT never translates;
   far CALL, JMP and RETF, direct and through memory, INT n and INT3
   through the vector table, and IRET, load CS that way and leave through
   `exit_r9()`, the jump cache finding the block for the new CS:IP;

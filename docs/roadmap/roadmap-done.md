@@ -867,6 +867,7 @@ them by title.
 - [x] w16's JIT calls out SHRD/SHLD, PUSHF, REP MOVS and BT one at a time -- ~25 million in Quake's timedemo
 - [x] A DOS extender that switches the CPU itself rather than asking DPMI -- DOS/32A, raw XMS or VCPI -- stops at its LGDT
 - [x] DOS stage 6: the JIT for 16-bit real-mode code
+- [x] Unreal mode: a program's own switch to protected mode and back, keeping 4 GiB segment limits in real mode -- Ultima VII and Comanche
 
 
 ## Hardware

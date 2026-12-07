@@ -607,7 +607,9 @@ machine's full speed with their code translated to x86-64 (`w16 --cycles`
 sets the speed). DOS/32A's and PMODE/W's programs run on the same host, as
 in Windows' DOS box, because DOS runs as if in EMM386's V86 mode; a
 program's **memory manager** can be EMM386, EMM386 NOEMS or HIMEM alone
-(real mode, for programs that refuse V86 mode). Borland Pascal's and C++'s **16-bit protected-mode
+(real mode, for programs that refuse V86 mode): there a program may switch the CPU itself, with its
+own descriptor tables -- **unreal mode**, so **Ultima VII: The Black Gate** plays from its intro
+into Trinsic with its music, and DOS/32A's and PMODE/W's own raw switch. Borland Pascal's and C++'s **16-bit protected-mode
 programs** run too, loaded by Borland's RTM -- Tyrian 2.1 and Tyrian 2000 play. Real-mode
 games and demos run as on a 386: Commander Keen 4 and Wolfenstein 3-D play, and Second Reality's
 self-decrypting loader gets its single-step trap. A program runs

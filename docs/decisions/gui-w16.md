@@ -1205,10 +1205,12 @@ XMS or VCPI. NTVDM's DOSX and dosemu2 are DPMI hosts; DOSBox emulates the
 whole 386 instead -- descriptor tables in guest memory, CR0, paging --
 and lets the extender do its own switch.
 
-- **The host, because cpu16 has no GDT to switch to.** w16's protected
+- **The host, because cpu16 had no GDT to switch to.** w16's protected
   mode is its own descriptor table, filled by the host (`dpmi16.c`
   already answered a Win386 program's descriptor and memory calls);
-  there is no CR0, GDT or IDT in guest memory. Emulating them would
+  there was no CR0, GDT or IDT in guest memory -- until a program's own
+  switch got a mode of its own under HIMEM alone, 2026-12-07 ("A DOS
+  program's own protected mode is a third CPU mode", below). Emulating them would
   rework every segment load the Win386 path shares, for the extenders
   that switch the CPU themselves -- DOS/32A among them, which take
   DPMI too once real mode looks like V86 mode ("DOS/32A and PMODE/W take
@@ -1234,6 +1236,45 @@ and lets the extender do its own switch.
   program as fast as the host goes -- it was written for a 386 or
   better and times itself by the PIT -- with `--cycles` until stage 5's
   panel gives each program its own.
+
+## A DOS program's own protected mode is a third CPU mode that reads the program's tables, at CPL 0
+
+Chosen by the maintainer 2026-12-07 (scope: unreal mode AND the raw
+switch, wider than the recommended unreal-only), the shape decided by
+Claude. The entry above still holds for the default machine: under
+EMM386's face a DOS extender takes our DPMI host. Under the `himem`
+memory manager a program may now switch the CPU itself -- Ultima VII's
+Voodoo for unreal mode, DOS/32A and PMODE/W for their raw switch.
+
+- **A third mode, not w16's selectors reworked.** `cpu16` keeps its own
+  protected mode -- `desc[]`, RPL 7, entries read live, the host's
+  thunks and sentinels -- for Win16 programs and DPMI clients, untouched.
+  The program's own protected mode (`gpm`) resolves a selector through
+  the program's GDT or LDT in its memory and copies the 8 bytes into the
+  register's hidden descriptor, as a 386's descriptor cache does;
+  DOSBox's whole-386 shape for this mode alone. Folding the two together
+  would have put every Win16 segment load through guest-memory
+  descriptors for the sake of a few DOS programs.
+- **Filled at the load, kept across switches.** Unreal mode IS the
+  hidden descriptor outliving PE: `mov es,bx` in protected mode, clear
+  PE, use ES. A cache filled lazily on first use would read the selector
+  as a paragraph after the switch; so a load fills it at once, a switch
+  first makes every register's current, and real mode's loads write
+  only the base.
+- **CPL 0 only.** Gates, privilege changes, task switches and paging
+  stop the program, named, instead of being emulated: every program met
+  runs at ring 0, and each of those is a large piece (DOSBox's CPU is
+  thousands of lines of them) with no program asking for it yet.
+- **INT 0Dh only when the program hooked it.** A 386 raises #GP in real
+  mode through vector 0Dh, which unreal-mode managers hook to restore
+  their limits. Unhooked, 0Dh is IRQ 5's BIOS stub, whose IRET retries
+  the access for ever, so w16 stops with the fault named instead -- a
+  hang the 386 would have, traded for a report. Rejected: always stop
+  (breaks a program that recovers); always deliver (the hang).
+- **The JIT stays out of it**, interpreting the program's own protected
+  mode, and compiles real mode's kept limits in, flushing only when a
+  switch changed one -- an extender switches on every DOS call, so a
+  flush per switch would have thrown its translations away constantly.
 
 ## A 16-bit DPMI program's DOS calls run in the host's DOS, translated only where a segment changes hands
 

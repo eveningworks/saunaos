@@ -879,10 +879,9 @@ at once, DOOM's DOS executable included.
   local only, Open Watcom's DOS/4GW twice from a batch file and DOOM: a
   new game from the keyboard, the JIT's picture against the
   interpreter's byte for byte, its quit to ENDOOM.
-- **Not built**: an extender that switches the CPU itself rather than
-  ask DPMI -- DOS/32A goes to raw XMS when it finds XMS and stops at its
-  LGDT (since 2026-12-06 only under HIMEM alone: "The memory manager as
-  built" below); EMS and VCPI; DPMI 1.0's functions; a physical mapping past the
+- **Not built**: VCPI (an extender that switches the CPU itself runs
+  under HIMEM alone since 2026-12-07: "The program's own protected mode
+  as built" below); EMS; DPMI 1.0's functions; a physical mapping past the
   first megabyte (a VESA linear frame buffer); several DPMI programs at
   once; 000Dh's specific descriptors.
 
@@ -1282,22 +1281,23 @@ panel's Expanded memory row becoming **Memory manager** (mockup M2).
   alone. It replaces `dos_ems`, which said only whether EMS was there,
   because loading EMM386 is what put a real machine in V86 mode: one
   row, as a CONFIG.SYS decided both. Under `himem` DOS/32A switches by
-  itself and stops at its LGDT, saying to set the memory manager to
-  EMM386; it is there for programs that refuse V86 mode ("remove
-  EMM386"). PMODE/W runs under all three: it reads CR0 in real mode
+  itself -- it stopped at its LGDT until the program's own protected mode
+  was built (below); under `emm386` and `noems` a program's LGDT or MOV
+  CR0 stops it, saying to set the memory manager to HIMEM only. `himem`
+  is for programs that refuse V86 mode ("remove EMM386"). PMODE/W runs under all three: it reads CR0 in real mode
   too, as a 386 allows, then takes the DPMI host it found.
 - **Tests**: `tools/w16/dos/v86test.asm` under each manager in
   `dos16_hostcheck.py` -- PSP:2 kept, SMSW, IOPL and CR0 against the
-  reference VM's numbers, LGDT's stop under HIMEM -- red with POPF
+  reference VM's numbers, LGDT's stop (now under EMM386) -- red with POPF
   clearing V86's IOPL, CR0 unreadable, 4Ah moving PSP:2, or HIMEM being
   V86 too; and, local only, Open Watcom's DOS/32A and PMODE/W running a
-  C program's 4 MB malloc, DOS/32A under HIMEM stopping at its LGDT, and
+  C program's 4 MB malloc, DOS/32A under HIMEM stopping at its LGDT (since
+  2026-12-07 both run there by their own switch), and
   DOOM rebound to each by DOS/32A's SB.EXE and PMWBIND.EXE -- both run as
   DOS programs here -- playing a new game. Heretic and Duke 3D rebound
   the same way played their demos by hand.
-- **Not built**: VCPI, and the raw switch itself -- a program that
-  refuses V86 mode and switches the CPU itself still stops; DOSBox's
-  shape (descriptor tables in guest memory) would be the way.
+- **Not built**: VCPI. The raw switch itself was built 2026-12-07 in
+  DOSBox's shape, descriptor tables in guest memory (below).
 
 ## Stage 6 as built (2026-12-06): real-mode code translated
 
@@ -1325,6 +1325,78 @@ mode, rejected). What was built and measured is
   returned real mode's arithmetic flags, as a software INT answers, and a
   handler chaining to the host's default had its CF land in the
   interrupted code. `dpmitest`'s "irq flags" step.
+
+## The program's own protected mode as built (2026-12-07): unreal mode and the raw switch
+
+Picked 2026-12-07 over VCPI alone, Duke 3D's JIT leftovers and a second
+game sweep, and wider than the recommended "unreal only": the program's
+own protected mode in full -- its GDT, LDT and IDT, 32-bit code,
+exceptions and interrupts through its IDT -- so Ultima VII's unreal mode
+and the extenders' raw switch both run under the `himem` memory manager.
+
+- **What real systems do.** Unreal mode is a 386 behaviour: a real-mode
+  segment load writes only the base of the register's hidden descriptor,
+  so a 4 GiB limit loaded in protected mode survives PE being cleared.
+  Origin's Voodoo memory manager (Ultima VII) and Comanche run in it, and
+  refuse EMM386, since V86 mode cannot set PE; NTVDM, all V86, never ran
+  them. DOSBox runs them because its CPU is a whole 386 reading the
+  program's tables. We follow DOSBox in shape, at one privilege level.
+- **A third CPU mode, `gpm`** (`cpu16.h`): `real` 0, the program's
+  selectors read from ITS tables in its memory, never w16's `desc`. Each
+  segment load reads the 8 bytes into the register's hidden descriptor
+  (`rm[s]`) AT THE LOAD, and a mode switch makes every register's
+  descriptor current first and then keeps it -- a lazy fill would read a
+  paragraph as a selector after `mov es,bx` / clear PE, unreal mode's very
+  sequence. Real mode's loads now keep the limit too (`rm_fill()`);
+  `cpu16_set_real()` (the DPMI host's switches) puts FFFFh back.
+- **CPL 0 only.** A call or task gate, IRET with NT, an IRET into V86
+  mode, paging (CR0.PG) and an expand-down segment stop the program
+  with a named reason (`FAULT_W16`, never delivered as an exception).
+  Every program met so far runs everything at ring 0. CR2, CR3 and the
+  debug registers are stored and read back; LTR marks its TSS busy and
+  does nothing else.
+- **Exceptions and interrupts** (`cpu16_gpm_exception()`,
+  `cpu16_irq_gpm()`): #DE, #UD, #NP, #SS and #GP restart their instruction
+  through the program's IDT with the 386's error code; a vector with no
+  gate is #GP naming the IDT entry, and a fault the IDT cannot take ends
+  the program where a 386 would shut down. IRQs reach its IDT from
+  `pc16.c`'s loop; HLT idles as in real mode.
+- **INT 0Dh in real mode, if hooked.** A real-mode #GP (a limit overrun)
+  is INT 0Dh as on a 386 when the program has pointed that vector away
+  from the BIOS's IRQ 5 stub -- unreal mode's managers make the 4 GiB
+  limits again there and return to the access; unhooked, the stub's IRET
+  would retry it for ever, so the program stops on the fault as before.
+- **The JIT** stays out of the program's own protected mode: it is
+  interpreted. Real mode is translated with each register's kept limit
+  COMPILED IN to inline loads (64 KiB, the arena's rest, or none
+  translated for a limit between); `jit16_real_limits()` drops the blocks
+  only when leaving protected mode changed a limit, so an extender's
+  switch on every DOS call costs no flush.
+- **Speed's auto** goes to "as fast as it goes" once a program has set PE
+  itself (`pe_ever`), as for a DPMI client.
+- **Ultima VII** (eXoDOS's copy, local only in `saunaos-other/ultima7`)
+  then needed DOS, not the CPU: INT 21h 3Ah removed nothing (it unlinked
+  the folder), so a new game never rebuilt GAMEDAT; a find resumed by
+  position, so deleting each file it found skipped every other one (it
+  now resumes after the name it last gave); `U7IFIX*.` matched nothing
+  (patterns with a dot match name and extension apart, as DOS's FCB
+  fields do); `LINKDEP1.` is `LINKDEP1`; 2Eh/54h, the verify flag; XMS
+  04h answers done, A20 staying on; and 36h's 32 KiB clusters were 8000h,
+  negative to a signed multiply. From the intro through character
+  creation into Trinsic, with its music, headless at 3.5 times real
+  time on the dev host. DOOM bound to DOS/32A runs its demo under
+  HIMEM alone, interpreted, at about 0.65 of real time on the dev host.
+- **Tests**: `tools/w16/dos/unreal.asm` and `rawpm.asm` in
+  `dos16_hostcheck.py`, translated and interpreted, with a positive
+  control each for the kept limit, the flush, the compiled reach, INT
+  0Dh, the IDT's IRQ, the error code, the 286 frame, IF and the LDT;
+  `filetest` for the DOS calls; v86test's LGDT taken under HIMEM and
+  refused under EMM386; Open Watcom's DOS/32A and PMODE/W under HIMEM
+  alone (local only). `tools/tests/manual/dos_ref.py` runs them on the
+  reference VM: it agrees but for unreal's INT 0Dh step, where QEMU's
+  TCG checks no segment limit and raises no #GP.
+- **Not built**: VCPI; the JIT for the program's own protected mode;
+  privilege levels, gates and paging.
 
 ## Not planned
 
