@@ -9,7 +9,8 @@
 ; from real mode and which chains back down; IRQ 0 again WHILE A 0301h CALL RUNS IN REAL MODE (the
 ; interrupt comes up to the handler); a
 ; real-mode callback called from real mode; a divide error caught by 0203h's handler and stepped
-; over; DOS memory; a freed selector popped as null; selector 40h over the BIOS data area; linear
+; over; an expand-down segment read above its limit, its E bit read back by 000Bh and LAR, and a read
+; below it a #GP stepped over; DOS memory; a freed selector popped as null; selector 40h over the BIOS data area; linear
 ; memory; the virtual interrupt flag; a raw switch down and back; an IRQ 1 handler reading port 60h
 ; and chaining down to the BIOS's, two grey Downs leaving two keys; a tick reflected down to real
 ; mode resuming the code it stopped with that code's own FLAGS, though the handler that chained to
@@ -330,6 +331,71 @@ start:
         cmp byte [excmark], 1
         jne bad
 
+        step s_down                     ; an expand-down segment: offsets ABOVE its limit (Comanche's stack)
+        xor ax, ax
+        mov cx, 1
+        int 31h
+        jc bad
+        mov [nsel], ax
+        mov bx, ax
+        movzx edx, word [rmseg]
+        shl edx, 4
+        mov cx, dx
+        shr edx, 16
+        xchg cx, dx                     ; CX:DX this program's base
+        mov ax, 7
+        int 31h
+        jc bad
+        mov ax, 9                       ; P, DPL 3, data, expand-down, writable; 16-bit
+        mov bx, [nsel]
+        mov cx, 00F6h
+        int 31h
+        jc bad
+        mov ax, 8                       ; valid: 100h-FFFFh
+        mov bx, [nsel]
+        xor cx, cx
+        mov dx, 0FFh
+        int 31h
+        jc bad
+        mov fs, [nsel]
+        mov ax, [fs:probe]              ; above the limit: this program's bytes
+        cmp ax, [probe]
+        jne bad
+        mov ax, 000Bh                   ; the E bit read back...
+        mov bx, [nsel]
+        push ds
+        pop es
+        mov edi, dbuf
+        int 31h
+        jc bad
+        cmp byte [dbuf + 5], 0F6h
+        jne bad
+        lar ax, [nsel]                  ; ...and by LAR
+        cmp ah, 0F6h
+        jne bad
+        mov ax, 0202h                   ; below the limit: a #GP, stepped over by a handler of its
+        mov bl, 0Dh                     ; own, the host's put back after it -- so a later step's #GP
+        int 31h                         ; still ends the program
+        jc bad
+        mov [old13], edx
+        mov [old13 + 4], cx
+        mov ax, 0203h
+        mov bl, 0Dh
+        mov cx, cs
+        mov edx, exc13
+        int 31h
+        jc bad
+        mov byte [excmark], 0
+        mov al, [fs:10h]                ; 4 bytes: 64 A0 10 00
+        mov ax, 0203h
+        mov bl, 0Dh
+        mov edx, [old13]
+        mov cx, [old13 + 4]
+        int 31h
+        jc bad
+        cmp byte [excmark], 1
+        jne bad
+
         step s_dosmem
         mov ax, 0100h
         mov bx, 10h
@@ -578,6 +644,18 @@ exc0:                                   ; DPMI's frame: ret EIP, ret CS, error, 
         pop ds
         o32 retf
 
+exc13:                                  ; the same frame: a #GP below an expand-down limit
+        push ds
+        push bp
+        mov bp, sp
+        mov ax, [cs:dsel]
+        mov ds, ax
+        mov byte [excmark], 1
+        add dword [ss:bp + 4 + 12], 4   ; past the MOV AL, [FS:10h]
+        pop bp
+        pop ds
+        o32 retf
+
 pm_print:                               ; 0300h's INT 21h 09h, DX from rs
         push es
         mov ax, ds
@@ -648,6 +726,7 @@ s_route   db "route 1Ch", 13, 10, "$"
 s_irq_rm  db "irq in rm", 13, 10, "$"
 s_callback db "callback", 13, 10, "$"
 s_exc     db "exception", 13, 10, "$"
+s_down    db "expand-down segment", 13, 10, "$"
 s_dosmem  db "dos memory", 13, 10, "$"
 s_linear  db "linear memory", 13, 10, "$"
 s_bda     db "selector 40h", 13, 10, "$"
@@ -669,6 +748,8 @@ xh       dw 0
 flag     db 0
 cbmark   db 0
 excmark  db 0
+dbuf     times 8 db 0
+old13    times 6 db 0
 align 4
 xms      dd 0
 entry    dd 0

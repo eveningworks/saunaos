@@ -121,7 +121,10 @@ translated loop polling a byte only the tick sets -- must catch; and the
 device window's test (DOS's planar VGA) goes unasked, which `32 jit`'s
 second case -- a translated loop storing into and loading from an open
 window, every access due at the device, then the same loop with the window
-closed reaching memory -- must catch; and for 16-bit code, a 16-bit address
+closed reaching memory -- must catch; and an expand-down segment's lower
+bound goes unchecked, which `32 jit`'s third case -- a translated loop
+pushing and storing above a limit of 7Fh, then a load below it -- must
+catch; and for 16-bit code, a 16-bit address
 stops wrapping at 64 KiB, a push moves ESP's high word, a segment load
 called out from inside a block goes unseen by the rest of it, a segment's
 limit is checked 64 bytes late, and a block ending at 64 KiB leaves IP at
@@ -175,7 +178,7 @@ ROOT = hostcheck.ROOT
 SEEDS = (1, 2, 3)
 CASES = 200000
 
-FUZZ_CONTROL = ("    if ((uint64_t)off + size - 1 > d->limit) return 0;\n", "    if (0) return 0;\n")
+FUZZ_CONTROL = ("    if (!cpu16_fits(d, off, size)) return 0;\n", "    if (0) return 0;\n")
 
 CPU = "userland/utils/w16/cpu16.c"
 X87 = "userland/utils/w16/cpu16_x87.c"
@@ -202,13 +205,15 @@ CONTROLS = [
     ("POP r/m addressed before ESP moves", CPU,
      "        uint32_t v = popw(c, wd);\n        decode_modrm(c, &in, &m);\n",
      "        decode_modrm(c, &in, &m);\n        uint32_t v = popw(c, wd);\n", "32"),
+    ("jit: an expand-down segment's lower bound unchecked", JIT,
+     "        jcc32(x, 0x6);                                      // jbe: at or below the limit\n", "", "32 jit"),
     ("32-bit stack moves SP only", CPU,
      "    return ss_big(c) ? c->r[R_SP].e : c->r[R_SP].w;",
      "    return c->r[R_SP].w;", "32"),
     # The JIT (jit16_x86.c), against the interpreter in mode `32 jit seq`.
     ("jit: a limit check 64 bytes late", JIT,
-     "        b1(e, 0x3D); b4(e, s->limit - (size - 1));         // cmp eax, limit - (size - 1)",
-     "        b1(e, 0x3D); b4(e, s->limit - (size - 1) + 64);", "32 jit seq"),
+     "            b1(e, 0x3D); b4(e, s->limit - (size - 1));     // cmp eax, limit - (size - 1)",
+     "            b1(e, 0x3D); b4(e, s->limit - (size - 1) + 64);", "32 jit seq"),
     ("jit: the arena's bound 64 bytes late", JIT,
      "    b1(e, 0x3D); b4(e, x->c->lin_size - size);              // cmp eax, lin_size - size",
      "    b1(e, 0x3D); b4(e, x->c->lin_size - size + 64);", "32 jit seq"),

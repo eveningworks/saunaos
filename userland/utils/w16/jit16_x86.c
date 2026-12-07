@@ -446,7 +446,7 @@ static int callable(int op, int reg) {
 
 // A data segment as the block's accesses are compiled for it. ARENA: [base + ((off + k) mod 2^32)]
 // with the arena's bounds checked (and its code lines for a store); otherwise [base + off].
-struct seg { int ok, arena; uint32_t limit, k; uint64_t base; int reg; };
+struct seg { int ok, arena, down; uint32_t limit, top, k; uint64_t base; int reg; };
 
 struct fix { uint32_t at, insn; };
 
@@ -626,10 +626,20 @@ static int check_tail(struct jx *x, unsigned size, int write);
 // (a limit below the size), and the instruction is not translated.
 static int check(struct jx *x, const struct seg *s, unsigned size, int write) {
     struct em *e = &x->e;
-    if (s->limit < size - 1) return 0;
-    if (s->limit != 0xFFFFFFFFu || size > 1) {
-        b1(e, 0x3D); b4(e, s->limit - (size - 1));         // cmp eax, limit - (size - 1)
-        jcc32(x, 0x7);                                      // ja: past the limit
+    if (s->down) {                                          // expand-down: above the limit, to the top
+        if (s->top < size - 1 || s->top - (size - 1) <= s->limit) return 0;
+        b1(e, 0x3D); b4(e, s->limit);                       // cmp eax, limit
+        jcc32(x, 0x6);                                      // jbe: at or below the limit
+        if (s->top != 0xFFFFFFFFu || size > 1) {
+            b1(e, 0x3D); b4(e, s->top - (size - 1));        // cmp eax, top - (size - 1)
+            jcc32(x, 0x7);                                  // ja: past the top
+        }
+    } else {
+        if (s->limit < size - 1) return 0;
+        if (s->limit != 0xFFFFFFFFu || size > 1) {
+            b1(e, 0x3D); b4(e, s->limit - (size - 1));     // cmp eax, limit - (size - 1)
+            jcc32(x, 0x7);                                  // ja: past the limit
+        }
     }
     if (!s->arena) return 1;
     if (s->k) { b1(e, 0x05); b4(e, s->k); }                 // add eax, k (mod 2^32, as the linear address)
@@ -1867,7 +1877,10 @@ static int seg_setup(struct cpu16 *c, int s, struct seg *g, int reg) {
     memset(g, 0, sizeof *g);
     g->reg = reg;
     if (!d || d->kind != D_DATA) return 0;
+    if ((d->flags & CPU16_DF_DOWN) && !(d->flags & CPU16_DF_LIN)) return 0;   // nothing fits (cpu16_fits())
     g->limit = d->limit;
+    g->down = (d->flags & CPU16_DF_DOWN) != 0;
+    g->top = cpu16_top(d);
     if (d->flags & CPU16_DF_LIN) {
         if (!c->lin) return 0;
         g->arena = 1;
@@ -1913,7 +1926,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     x->b16 = !(cs->flags & CPU16_DF_BIG);
     x->cs_limit = cs->limit;
     if (x->b16) {                                            // every segment through c->jseg, at [lin + rax]
-        x->ds = x->ss = (struct seg){ 0, 1, 0, 0, (uint64_t)(uintptr_t)c->lin, R12 };
+        x->ds = x->ss = (struct seg){ .arena = 1, .base = (uint64_t)(uintptr_t)c->lin, .reg = R12 };
     } else {
         seg_setup(c, S_DS, &x->ds, R12);
         if (seg_setup(c, S_SS, &x->ss, R14) && !(cpu16_seg(c, S_SS)->flags & CPU16_DF_BIG)) x->ss.ok = 0;

@@ -1075,8 +1075,10 @@ the rest in the sweep. Each stays a standalone script with its own
   back and locked, the switch as a 32-bit client, a descriptor, INT 21h
   reflected and its results back, 0300h, IRQ 0 in protected mode, INT 1Ch
   routed up and chained down, IRQ 0 coming up while a 0301h call waits
-  in real mode, a callback, a divide error caught and stepped over, DOS
-  and linear memory, a freed selector popped as null, selector 40h over
+  in real mode, a callback, a divide error caught and stepped over, an
+  expand-down segment (read above its limit, its E bit through 000Bh
+  and LAR, a read below it a #GP caught and stepped over), DOS and
+  linear memory, a freed selector popped as null, selector 40h over
   the BIOS data area, the virtual interrupt flag, IRQ 1 in protected mode
   reading port 60h and chained down to the BIOS's (two grey Downs typed,
   two keys buffered), a tick reflected down to real mode resuming the
@@ -1188,7 +1190,9 @@ the rest in the sweep. Each stays a standalone script with its own
   loop polling a byte only the tick sets, which must end, then a
   translated loop storing into and loading from an open device window
   (DOS's planar VGA), every access due at the device, and the same loop
-  with the window closed reaching memory. `16 jit` and `16 jit seq` do
+  with the window closed reaching memory, then a translated loop pushing
+  and storing above an expand-down segment's limit and a load below it,
+  which must fault at that instruction. `16 jit` and `16 jit seq` do
   the same in a 16-BIT code segment (a Win16 or RTM program's): the cases
   gain near calls and returns, segment loads followed by an ES operand,
   MOV from a segment register, ES overrides and loops whose block

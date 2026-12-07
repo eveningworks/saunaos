@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 224 | 347 |
+| [The GUI](#the-gui) | 225 | 347 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **652** | **1070** |
+| **Total** | **653** | **1070** |
 <!-- END at-a-glance -->
 
 
@@ -751,7 +751,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)
-- [ ] A DOS program's own protected mode is CPL 0 alone: a gate, a privilege change, paging or an expand-down segment stops it
+- [ ] A DOS program's own protected mode is CPL 0 alone: a gate, a privilege change or paging stops it
 - [ ] DPMI serves one program at a time and has no 1.0 functions
 - [ ] DOS from 16-bit protected mode (the "MS-DOS" extension) lacks INT 10h and 33h pointer calls and EXEC; none for 32-bit clients
 - [ ] DOS's VESA lacks the 16-colour 104h and 106h, VBE 3.0's refresh rates and stereo, and a hardware cursor
@@ -764,6 +764,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] A DPMI client's TF gets no single-step exception, and a traced REP traps once, not per repetition
 - [ ] w16's JIT leaves a block at every own-protected-mode segment load to another selector: any changed hidden descriptor bumps desc_gen
 - [ ] DOS's selector 40h is unknown to DPMI's own calls (0006h, 000Bh) and to the DOS extension's pointers; only a segment register loads it
+- [ ] w16's JIT keeps c->jseg across a real-mode reload of the same selector value -- found by reading, not reproduced
 
 *35 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 

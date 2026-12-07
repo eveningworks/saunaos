@@ -1352,8 +1352,17 @@ and the extenders' raw switch both run under the `himem` memory manager.
   sequence. Real mode's loads now keep the limit too (`rm_fill()`);
   `cpu16_set_real()` (the DPMI host's switches) puts FFFFh back.
 - **CPL 0 only.** A call or task gate, IRET with NT, an IRET into V86
-  mode, paging (CR0.PG) and an expand-down segment stop the program
-  with a named reason (`FAULT_W16`, never delivered as an exception).
+  mode and paging (CR0.PG) stop the program with a named reason
+  (`FAULT_W16`, never delivered as an exception).
+- **Expand-down segments** (2026-12-07, Comanche's NovaLogic extender
+  makes its stack one through DPMI's 0009h): `CPU16_DF_DOWN` on a linear
+  descriptor, from the program's own tables or DPMI's 0009h/000Ch, and
+  the full 386 check -- valid offsets ABOVE the limit, to FFFFh or with
+  the B bit FFFFFFFFh (`cpu16_fits()`), the interpreter, the string
+  runs, the DOS calls' buffers and 32-bit translated code alike;
+  16-bit translated code leaves such an access to the interpreter.
+  000Bh and LAR report the E bit. A real-mode load drops it, as it drops
+  the D bit.
   Every program met so far runs everything at ring 0. CR2, CR3 and the
   debug registers are stored and read back; LTR marks its TSS busy and
   does nothing else.

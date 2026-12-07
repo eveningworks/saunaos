@@ -108,8 +108,9 @@ static const struct cpu16_desc *desc_of(struct cpu16 *c, uint16_t sel) {
 }
 
 // A real-mode segment load into its hidden descriptor (cpu16.h): the BASE, as a 386 writes it. The
-// limit stays -- FFFFh, or what the program's own protected mode left (unreal mode). Its D bit does not:
-// real mode's code and stack here are 16-bit until protected mode loads them again.
+// limit stays -- FFFFh, or what the program's own protected mode left (unreal mode). Its D bit and
+// expand-down do not: real mode's code and stack here are 16-bit, and its segments grow up, until
+// protected mode loads them again.
 static const struct cpu16_desc *rm_fill(struct cpu16 *c, struct cpu16_desc *slot, uint16_t seg) {
     slot->lin = c->lin_origin + ((uint32_t)seg << 4);
     slot->base = 0;
@@ -189,6 +190,7 @@ static void gpm_parse(const uint8_t *e, struct cpu16_desc *slot) {
     int code = acc & 8;
     if (!(acc & 0x80)) { slot->kind = D_ABSENT; slot->flags |= code ? CPU16_DF_CODE : 0; return; }
     slot->kind = code ? D_CODE : D_DATA;
+    if (!code && (acc & 4)) slot->flags |= CPU16_DF_DOWN;
 }
 
 // `sel` in the program's tables, written into `slot`; NULL for the null selector or one past its table.
@@ -222,7 +224,7 @@ void cpu16_set_linear_base(struct cpu16 *c, uint16_t sel, uint32_t lin) {
 // 2^32 as a 386's did -- a flat selector reaches below its base with a large
 // offset -- and the arena bounds what it can reach.
 static uint8_t *seg_bytes(struct cpu16 *c, const struct cpu16_desc *d, uint32_t off, uint32_t size) {
-    if ((uint64_t)off + size - 1 > d->limit) return 0;
+    if (!cpu16_fits(d, off, size)) return 0;
     if (d->flags & CPU16_DF_LIN) return cpu16_linear_ptr(c, d->lin + off, size);
     return d->base ? d->base + off : 0;
 }
@@ -255,7 +257,7 @@ static inline void jit_store(struct cpu16 *c, const uint8_t *p, unsigned size) {
 static inline uint8_t *mem(struct cpu16 *c, int s, uint32_t off, unsigned size, int write) {
     const struct cpu16_desc *d = seg_desc(c, s);
     uint8_t *p = 0;
-    if (d && (d->kind == D_DATA || (d->kind == D_CODE && !write)) && (uint64_t)off + size - 1 <= d->limit) {
+    if (d && (d->kind == D_DATA || (d->kind == D_CODE && !write)) && cpu16_fits(d, off, size)) {
         if (!(d->flags & CPU16_DF_LIN)) {
             p = d->base ? d->base + off : 0;
         } else {
@@ -288,9 +290,15 @@ static uint8_t *mem_slow(struct cpu16 *c, int s, const struct cpu16_desc *d, uin
     uint8_t *p = seg_bytes(c, d, off, size);
     if (!p) {
         char why[96];
-        if ((uint64_t)off + size - 1 > d->limit) {
-            snprintf(why, sizeof why, "offset %04x+%u past the segment limit %04x", (unsigned)off, size,
-                     (unsigned)d->limit);
+        if (!cpu16_fits(d, off, size)) {
+            if (!(d->flags & CPU16_DF_DOWN))
+                snprintf(why, sizeof why, "offset %04x+%u past the segment limit %04x", (unsigned)off, size,
+                         (unsigned)d->limit);
+            else if (!(d->flags & CPU16_DF_LIN))
+                snprintf(why, sizeof why, "an expand-down segment over w16's own buffer, which w16 does not run");
+            else
+                snprintf(why, sizeof why, "offset %04x+%u at or below the expand-down segment's limit %04x",
+                         (unsigned)off, size, (unsigned)d->limit);
             cpu16_set_fault(c, kind, why);
             c->fault_limit = 1;
             return g_dummy;
@@ -314,8 +322,8 @@ uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, 
 
 uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write) {
     const struct cpu16_desc *d = sel_desc(c, sel);
-    if (!d || !(d->kind == D_DATA || (d->kind == D_CODE && !write)) || off > d->limit) return 0;
-    uint64_t room = (uint64_t)d->limit - off + 1;
+    if (!d || !(d->kind == D_DATA || (d->kind == D_CODE && !write)) || !cpu16_fits(d, off, 1)) return 0;
+    uint64_t room = (uint64_t)cpu16_top(d) - off + 1;
     if (d->flags & CPU16_DF_LIN) {               // a flat DPMI limit reaches past the arena: stop where it does
         uint32_t rel = d->lin + off - c->lin_origin;
         if (!c->lin || rel >= c->lin_size) return 0;
@@ -338,7 +346,7 @@ int cpu16_str(struct cpu16 *c, uint16_t sel, uint16_t off, char *out, unsigned c
     const struct cpu16_desc *d = sel_desc(c, sel);
     if (!d || (d->kind != D_DATA && d->kind != D_CODE)) return -1;
     unsigned n = 0;
-    for (uint32_t o = off; o <= d->limit; o++) {
+    for (uint32_t o = off; o <= cpu16_top(d); o++) {
         const uint8_t *p = seg_bytes(c, d, o, 1);
         if (!p) return -1;
         char ch = (char)*p;
@@ -588,11 +596,6 @@ static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
     if (!(acc & 0x80)) {
         snprintf(why, sizeof why, "selector %04x is not present", sel);
         fault_err(c, s == S_SS ? FAULT_SS : FAULT_NP, sel & 0xFFFC, why);
-        return -1;
-    }
-    if (!code && (acc & 4)) {
-        snprintf(why, sizeof why, "selector %04x is an expand-down segment, which w16 does not run", sel);
-        cpu16_set_fault(c, FAULT_W16, why);
         return -1;
     }
     gpm_parse(e, &c->rm[s]);
@@ -1200,6 +1203,13 @@ static void gpm_switch(struct cpu16 *c, int on) {
     } else {
         c->gpm = 0;
         c->real = 1;
+        // An expand-down register leaves as an ordinary 64 KiB one: real mode's segments grow up (rm_fill()),
+        // and its kept limit alone would turn the offsets it allowed into the ones it refuses.
+        for (int s = 0; s < CPU16_SREGS; s++)
+            if (c->rm[s].flags & CPU16_DF_DOWN) {
+                c->rm[s].flags &= (uint8_t)~CPU16_DF_DOWN;
+                c->rm[s].limit = 0xFFFF;
+            }
         if (c->jit) jit16_real_limits(c);         // translated real mode compiled the old limits in
     }
     cpu16_desc_changed(c);
@@ -1252,7 +1262,7 @@ static int cond(struct cpu16 *c, int cc) {
 // NULL. Never faults: a caller with NULL does the accesses one at a time.
 static uint8_t *seg_run(struct cpu16 *c, int s, uint32_t off, uint64_t len, int write) {
     const struct cpu16_desc *d = seg_desc(c, s);
-    if (!d || !len || !(d->kind == D_DATA || (d->kind == D_CODE && !write)) || (uint64_t)off + len - 1 > d->limit)
+    if (!d || !len || !(d->kind == D_DATA || (d->kind == D_CODE && !write)) || !cpu16_fits(d, off, len))
         return 0;
     if (!(d->flags & CPU16_DF_LIN)) return d->base ? d->base + off : 0;
     uint32_t rel = d->lin + off - c->lin_origin;
@@ -1675,7 +1685,8 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
         setf(c, F_ZF, 1);
         int code = d->kind == D_CODE || (d->kind == D_ABSENT && (d->flags & CPU16_DF_CODE));
         if (op == 0x03) reg_set(c, m.reg, w, d->limit);
-        else reg_set(c, m.reg, w, (code ? 0x7A00u : 0x7200u) | (d->kind != D_ABSENT ? 0x8000u : 0)   // P, DPL 3
+        else reg_set(c, m.reg, w, (code ? 0x7A00u : d->flags & CPU16_DF_DOWN ? 0x7600u : 0x7200u)   // DPL 3, E
+                                      | (d->kind != D_ABSENT ? 0x8000u : 0)         // P
                                       | (d->flags & CPU16_DF_BIG ? 0x400000u : 0)   // D/B
                                       | (d->limit > 0xFFFFF ? 0x800000u : 0));      // G
         return;

@@ -73,7 +73,8 @@ static void desc_bytes(struct cpu16 *c, uint16_t sel, const struct cpu16_desc *d
     int g = lim > 0xFFFFF;
     if (g) lim >>= 12;
     int code = d->kind == D_CODE || (d->kind == D_ABSENT && (d->flags & CPU16_DF_CODE));
-    uint8_t access = (uint8_t)((code ? 0x7A : 0x72) | (d->kind != D_ABSENT ? 0x80 : 0));   // DPL 3, readable/writable
+    uint8_t access = (uint8_t)((code ? 0x7A : d->flags & CPU16_DF_DOWN ? 0x76 : 0x72)     // DPL 3, readable/
+                               | (d->kind != D_ABSENT ? 0x80 : 0));                     // writable, expand-down
     out[0] = (uint8_t)lim;
     out[1] = (uint8_t)(lim >> 8);
     out[2] = (uint8_t)base;
@@ -84,9 +85,9 @@ static void desc_bytes(struct cpu16 *c, uint16_t sel, const struct cpu16_desc *d
     out[7] = (uint8_t)(base >> 24);
 }
 
-// Access rights as DPMI 0009h takes them: CL the access byte (bit 3 code),
-// CH's bit 6 the D/B bit. G is the limit's business (0008h sets the limit in
-// bytes, as w16 keeps it), so it is not kept.
+// Access rights as DPMI 0009h takes them: CL the access byte (bit 3 code, a
+// data segment's bit 2 expand-down), CH's bit 6 the D/B bit. G is the limit's
+// business (0008h sets the limit in bytes, as w16 keeps it), so it is not kept.
 static int set_rights(struct cpu16_desc *d, uint8_t access, uint8_t ext) {
     if (!(access & 0x10)) return -1;                    // a system descriptor
     d->kind = !(access & 0x80) ? D_ABSENT : access & 0x08 ? D_CODE : D_DATA;
@@ -94,6 +95,8 @@ static int set_rights(struct cpu16_desc *d, uint8_t access, uint8_t ext) {
     else d->flags &= (uint8_t)~CPU16_DF_CODE;
     if (ext & 0x40) d->flags |= CPU16_DF_BIG;
     else d->flags &= (uint8_t)~CPU16_DF_BIG;
+    if (!(access & 0x08) && (access & 0x04)) d->flags |= CPU16_DF_DOWN;
+    else d->flags &= (uint8_t)~CPU16_DF_DOWN;
     return 0;
 }
 
@@ -159,7 +162,8 @@ int w16_dpmi(struct cpu16 *c) {
         struct cpu16_desc src = *d;
         if (alloc_descs(c, 1) || (c->flags & F_CF)) return 0;
         struct cpu16_desc *a = &c->desc[cpu16_index(c->r[R_AX].w)];
-        *a = (struct cpu16_desc){ .kind = D_DATA, .flags = (uint8_t)(CPU16_DF_LIN | (src.flags & CPU16_DF_BIG)),
+        *a = (struct cpu16_desc){ .kind = D_DATA,
+                                  .flags = (uint8_t)(CPU16_DF_LIN | (src.flags & (CPU16_DF_BIG | CPU16_DF_DOWN))),
                                   .lin = base, .limit = src.limit, .owner = CPU16_OWNER_ALLOC };
         cpu16_desc_changed(c);
         return ok(c);

@@ -59,15 +59,32 @@ enum cpu16_kind {
 #define CPU16_DF_LIN 0x02    // the base was SET as a linear address (`lin`): accesses go through the
                              // arena modulo 2^32 (lin16.c), `base` is not used
 #define CPU16_DF_CODE 0x04   // D_ABSENT: it is code when present
+#define CPU16_DF_DOWN 0x08   // an EXPAND-DOWN data segment (type bit 2): its valid offsets are those ABOVE
+                             // `limit`, up to FFFFh, or FFFFFFFFh with the B bit -- a stack that grows
+                             // down by lowering its limit. Only with CPU16_DF_LIN: a host buffer holds
+                             // limit+1 bytes, so without it nothing fits (cpu16_fits())
 
 struct cpu16_desc {
     uint8_t *base;   // host memory, at least limit+1 bytes (unless CPU16_DF_LIN)
-    uint32_t limit;  // the highest valid offset
+    uint32_t limit;  // the highest valid offset; an expand-down segment's highest INVALID one
     uint32_t lin;    // the linear base, when CPU16_DF_LIN
     uint8_t kind;    // enum cpu16_kind
     uint8_t flags;   // CPU16_DF_*
     uint16_t owner;  // the NE segment number, for fault reports; 0 none
 };
+
+// The highest valid offset of a segment: its limit, or an expand-down one's top.
+static inline uint32_t cpu16_top(const struct cpu16_desc *d) {
+    if (!(d->flags & CPU16_DF_DOWN)) return d->limit;
+    return d->flags & CPU16_DF_BIG ? 0xFFFFFFFFu : 0xFFFFu;
+}
+
+// Whether [off, off+size) lies inside the segment's limit, as a 386 checks it: below the limit
+// for an ordinary segment, above it and below the top for an expand-down one.
+static inline int cpu16_fits(const struct cpu16_desc *d, uint32_t off, uint64_t size) {
+    if (__builtin_expect(!(d->flags & CPU16_DF_DOWN), 1)) return (uint64_t)off + size - 1 <= d->limit;
+    return (d->flags & CPU16_DF_LIN) && off > d->limit && (uint64_t)off + size - 1 <= cpu16_top(d);
+}
 
 enum cpu16_fault {
     FAULT_NONE = 0,

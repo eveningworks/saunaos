@@ -122,7 +122,8 @@ static void jseg_fill(struct cpu16 *c, int s) {
     *g = (struct cpu16_jseg){ 0, 0, 0 };
     c->jseg_sel[s] = c->sreg[s];
     if (s == S_SS) c->jseg_ss_big = d && (d->flags & CPU16_DF_BIG);
-    if (!d || !c->lin || (d->kind != D_DATA && d->kind != D_CODE)) return;
+    // An expand-down segment keeps no reach: its accesses leave the block for the interpreter's check.
+    if (!d || !c->lin || (d->kind != D_DATA && d->kind != D_CODE) || (d->flags & CPU16_DF_DOWN)) return;
     uint64_t k;
     if (d->flags & CPU16_DF_LIN) k = (uint32_t)(d->lin - c->lin_origin);
     else if (d->base && d->base >= c->lin && d->base < c->lin + c->lin_size) k = (uint64_t)(d->base - c->lin);

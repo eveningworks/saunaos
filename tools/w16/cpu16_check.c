@@ -1384,6 +1384,56 @@ static int jit_mmio_test(void) {
     return ok ? 0 : 1;
 }
 
+// AN EXPAND-DOWN SEGMENT TRANSLATED (Comanche's stack): SS and DS one 32-bit segment whose limit is
+// 7Fh, so its valid offsets are 80h-FFFFFFFFh -- a loop pushing, popping and storing above the limit
+// runs translated, and a load at 7Ch, below it, faults at that instruction. 0 when so.
+static int jit_down_test(void) {
+    struct cpu16 *c = &g_jca;
+    static struct cpu16_desc desc[CPU16_MAX_DESC];
+    static const uint8_t loop[] = {
+        0xBC, 0x00, 0x10, 0x00, 0x00,               // mov esp, 1000h
+        0xB9, 0x40, 0x00, 0x00, 0x00,               // mov ecx, 64
+        0x51,                                       // l: push ecx
+        0x58,                                       // pop eax
+        0xA3, 0x00, 0x02, 0x00, 0x00,               // mov [200h], eax
+        0x00, 0x05, 0x00, 0x03, 0x00, 0x00,         // add [300h], al
+        0x49,                                       // dec ecx
+        0x75, 0xF0,                                 // jnz l
+        0xA1, 0x7C, 0x00, 0x00, 0x00,               // mov eax, [7Ch]: below the limit
+        0xF4 };                                     // hlt
+    const uint32_t below = sizeof loop - 6;
+    jit16_flush(c);
+    memset(g_arena_j, 0, JARENA);
+    memcpy(g_arena_j + 0x100, loop, sizeof loop);
+    desc[E_CODE] = (struct cpu16_desc){ .lin = 0x80000100u, .limit = sizeof loop - 1, .kind = D_CODE,
+                                        .flags = CPU16_DF_BIG | CPU16_DF_LIN, .owner = 1 };
+    desc[E_DATA] = (struct cpu16_desc){ .lin = 0x80004000u, .limit = 0x7F, .kind = D_DATA, .owner = 2,
+                                        .flags = CPU16_DF_BIG | CPU16_DF_LIN | CPU16_DF_DOWN };
+    c->desc = desc;
+    c->lin = g_arena_j;
+    c->lin_size = JARENA;
+    c->lin_origin = 0x80000000u;
+    cpu16_set_mmio(c, 0, 0);
+    c->sreg[S_CS] = SEL(E_CODE);
+    c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = c->sreg[S_SS] = SEL(E_DATA);
+    c->flags = 0x0202;
+    c->ip = 0;
+    c->cs32 = 1;
+    c->fault = 0;
+    c->tick = 0;
+    for (int i = 0; i < CPU16_SREGS; i++) c->segc[i] = 0;
+    cpu16_desc_changed(c);
+    uint64_t ran = jit16_stats(c)->run_insns;
+    cpu16_run(c, 100000);
+    ran = jit16_stats(c)->run_insns - ran;
+    int good = c->fault == FAULT_GP && c->fault_ip == below && g_arena_j[0x4200] == 1 && g_arena_j[0x4300] == 0x20 &&
+               ran > 64;
+    printf("%s jit: an expand-down segment's offsets above its limit run translated, one below faults "
+           "(fault %d at %x, %llu instructions translated)\n", good ? "ok  " : "FAIL", c->fault, (unsigned)c->fault_ip,
+           (unsigned long long)ran);
+    return good ? 0 : 1;
+}
+
 // CHAINED BLOCKS AGAINST THE INTERPRETER, in 777-instruction slices: a loop whose blocks reach each
 // other by a direct CALL and JMP (chained), a RET (the jump cache), a Jcc back, with IN and OUT inside
 // blocks -- the IN's value made from c->steps, so every register after it depends on the count the
@@ -1738,7 +1788,8 @@ int main(int argc, char **argv) {
         if (jit16_init(&g_jc, 1) < 0 || jit16_init(&g_jca, 1) < 0) { fprintf(stderr, "no JIT\n"); return 2; }
         g_jrng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 0x9E3779B9u | 1;
     }
-    unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() : 0;
+    unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() + (unsigned)jit_down_test()
+                                          : 0;
     if (g_jit && !g_real) tick_bad += (unsigned)jit_chain_test(!g_use32) + (unsigned)jit_smc_test(!g_use32);
     if (g_real) tick_bad += (unsigned)jit_real_test();
     if (!g_jit && !g_use32) tick_bad += (unsigned)cs32_back_test();

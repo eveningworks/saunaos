@@ -163,7 +163,7 @@ static uint8_t *pm_ptr(struct dos16 *d, uint16_t sel, uint32_t off, uint32_t len
     if (i == 0 || i >= CPU16_MAX_DESC || (sel & 7) != 7) return 0;
     const struct cpu16_desc *x = &c->desc[i];
     if (x->kind != D_DATA && x->kind != D_CODE) return 0;
-    if (!len || (uint64_t)off + len - 1 > x->limit) return 0;
+    if (!len || !cpu16_fits(x, off, len)) return 0;
     if (x->flags & CPU16_DF_LIN) return cpu16_linear_ptr(c, x->lin + off, len);
     return x->base ? x->base + off : 0;
 }
