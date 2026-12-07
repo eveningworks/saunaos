@@ -81,7 +81,9 @@ struct uui_menu_item {
 
     // Right-aligned reminder text ("Ctrl-O"). Purely a label: the widget
     // does not bind it, because the app already handles those keys and a
-    // second binding here would be a second source of truth.
+    // second binding here would be a second source of truth. On a SUBMENU
+    // it is the branch's current value ("Speed  Auto >"), drawn before the
+    // arrow; point it at the app's own buffer to keep it current.
     const char *accel;
 
     // Delivered to the app on commit. A submenu may carry one too, so

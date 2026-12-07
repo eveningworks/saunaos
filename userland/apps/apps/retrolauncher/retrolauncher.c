@@ -1011,34 +1011,22 @@ static const struct { const char *caption; const char *const *names; int n; int 
 #define FX_ROW 2                             // SETTINGS' screen effect row
 #define DOS_SHARED 3                         // ...and a DOS program has SETTINGS' first three: scale, method, effect
 
-// A DOS PROGRAM'S MACHINE, the "MS-DOS" choices (the canvas's S1: speed named for a machine of the day),
-// each with the short name its Default says.
-static const char *const DOS_SPEED_NAMES[W16_DOS_SPEED_COUNT] = {
-    "Auto: as fast as it needs", "Like an 8088, 4.77 MHz", "Like a 286, 12 MHz", "Like a 386SX, 16 MHz",
-    "Like a 386DX, 33 MHz", "Like a 486DX2, 66 MHz", "Like a Pentium, 90 MHz", "As fast as it goes" };
-static const char *const DOS_SPEED_SHORT[W16_DOS_SPEED_COUNT] = { "Auto", "8088", "286", "386SX", "386DX",
-                                                                  "486DX2", "Pentium", "Fastest" };
-static const char *const DOS_SOUND_NAMES[W16_DOS_SOUND_COUNT] = { "Sound Blaster 16", "Sound Blaster Pro 2",
-                                                                  "Sound Blaster 2.0", "AdLib only", "PC speaker only" };
-static const char *const DOS_MEM_NAMES[W16_DOS_MEM_COUNT] = { "4 MB", "8 MB", "16 MB", "32 MB", "64 MB" };
-static const char *const DOS_MGR_NAMES[W16_DOS_MGR_COUNT] = { "EMM386: EMS, V86 mode", "EMM386 NOEMS: V86 mode",
-                                                              "HIMEM only: real mode" };
-static const char *const DOS_MGR_SHORT[W16_DOS_MGR_COUNT] = { "EMM386", "EMM386 NOEMS", "HIMEM only" };
+// A DOS PROGRAM'S MACHINE, the "MS-DOS" choices, named as w16prefs.h names them (the DOS window's menu
+// bar says the same), each with the short name its Default says.
 static const char *const DOS_FULL_NAMES[] = { "In a window", "Full screen" };
-static const char *const DOS_FIT_NAMES[W16_FIT_COUNT] = { "Fit the screen", "Whole steps" };
 static const struct { const char *caption; const char *const *names, *const *dflt; int n; int bit; size_t field; }
     DOS_SETTINGS[NDOS] = {
-    { "Speed",           DOS_SPEED_NAMES, DOS_SPEED_SHORT, W16_DOS_SPEED_COUNT, W16K_DOS_SPEED,
+    { "Speed",           w16_dos_speed_names, w16_dos_speed_short, W16_DOS_SPEED_COUNT, W16K_DOS_SPEED,
       offsetof(struct w16_prefs, dos_speed) },
-    { "Sound card",      DOS_SOUND_NAMES, DOS_SOUND_NAMES, W16_DOS_SOUND_COUNT, W16K_DOS_SOUND,
+    { "Sound card",      w16_dos_sound_names, w16_dos_sound_names, W16_DOS_SOUND_COUNT, W16K_DOS_SOUND,
       offsetof(struct w16_prefs, dos_sound) },
-    { "Memory",          DOS_MEM_NAMES,   DOS_MEM_NAMES,   W16_DOS_MEM_COUNT,   W16K_DOS_MEMORY,
+    { "Memory",          w16_dos_mem_names,   w16_dos_mem_names,   W16_DOS_MEM_COUNT,   W16K_DOS_MEMORY,
       offsetof(struct w16_prefs, dos_memory) },
-    { "Memory manager",  DOS_MGR_NAMES,   DOS_MGR_SHORT,   W16_DOS_MGR_COUNT,   W16K_DOS_MANAGER,
+    { "Memory manager",  w16_dos_mgr_names,   w16_dos_mgr_short,   W16_DOS_MGR_COUNT,   W16K_DOS_MANAGER,
       offsetof(struct w16_prefs, dos_manager) },
     { "Opens",           DOS_FULL_NAMES,  DOS_FULL_NAMES,  2,                   W16K_DOS_FULLSCREEN,
       offsetof(struct w16_prefs, dos_fullscreen) },
-    { "Full screen picture", DOS_FIT_NAMES, DOS_FIT_NAMES, W16_FIT_COUNT,       W16K_DOS_FIT,
+    { "Full screen picture", w16_dos_fit_names, w16_dos_fit_names, W16_FIT_COUNT,       W16K_DOS_FIT,
       offsetof(struct w16_prefs, dos_fit) },
 };
 static char g_dos_dflt[NDOS][48];

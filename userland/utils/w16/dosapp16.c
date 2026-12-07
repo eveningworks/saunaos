@@ -31,6 +31,17 @@
 // g_w16_method), and its screen effect over the picture (fx16.c, as a Windows program's client area
 // has it). Each end of a program's run is its last-run record, with what it used (dos16_last_lines()).
 //
+// THE MENU BAR (DOSBox-X's shape, the maintainer's M1): Program, View, Machine, Help, changing the
+// running machine where it can -- the size, the screen effect, the speed, full screen -- and keeping the
+// sound card, memory and memory manager for its next run. While a program runs THE BAR IS THE MOUSE'S
+// ONLY: Alt and F10 are the game's, as every key is; once it has ended F10 opens the bar too. Hidden in
+// full screen. Every change is the program's own setting, kept through hlpbroker (w16_keep_setting()).
+//
+// THE WINDOW SIZES FREELY (R1): the picture fitted at its shape -- 4:3 for a VGA mode, an SVGA mode's own
+// -- on black, as full screen fits it, dos_fit's whole steps honoured. Until the person sizes it the
+// window follows each mode's box at the program's scale; once they have, a mode change keeps their size,
+// and a View > Size choice gives the window back to the scale.
+//
 // THE MOUSE IS SEAMLESS (the maintainer's pick): over the picture the
 // desktop's pointer is the DOS mouse, hidden once a program uses it so only
 // the DOS cursor shows. Ctrl+F10 locks the pointer for a game that steers by
@@ -52,7 +63,9 @@
 #include "ui/uui_button.h"
 #include "ui/uui_caret.h"     // the desktop's caret blink setting: off, the cursor is solid
 #include "ui/uui_infobar.h"
+#include "ui/uui_menubar.h"
 #include "ui/uui_msgbox.h"
+#include "ui/uui_route.h"   // UUI_REASON_PRESS: the bar took a press
 #include "ui/uui_statusbar.h"
 #include "ui/uui_widget.h"
 #include "common/w16prefs.h"   // W16_PATH_MAX
@@ -65,8 +78,16 @@
 #define INQ 64
 
 enum { POST_ENDED = 1 };
-enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL };
-enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3 };
+enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL, IN_SPEED };
+enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4 };
+#define NITEMS 4
+
+// The menu bar's commands; a list's items are its first code plus the setting's value.
+enum {
+    CMD_AGAIN = 100, CMD_LOCK, CMD_CLOSE, CMD_FULL, CMD_NEXT, CMD_RERUN, CMD_KEYS,
+    CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
+    CMD_END = 340,
+};
 
 static struct {
     // Set before the thread starts, then read-only while it runs.
@@ -118,10 +139,20 @@ static struct {
     int refused;                  // the thread's word at the end: 1 it looked for EMM386 and quit, 2 it switched the CPU
     int offer_shut;               // x: hidden until the next end
     int himem_note;               // this run was started by the offer: the bar says HIMEM only is kept
-    struct uui_item items[3];
+    struct uui_item items[NITEMS];
+    struct uui_menubar menu;
+    int menu_took;                // the bar took this press (it opened or shut a menu): not the program's
+    // THE WINDOW'S SIZE: ask_w x ask_h is what it last asked for itself; any other proposal is the
+    // person's (a drag, maximize, a size the desktop remembered), and from then a mode keeps it.
+    int ask_w, ask_h, user_sized;
+    int ticked;                   // on_tick has run: a proposal before it is the desktop's memory (on_resize)
+    int size_pending;             // a Size chosen while maximized: the restore's proposal is answered with it
+    // Where the picture is in the window: the box's shape fitted to the room below the bar (fit_view()).
+    int view_x, view_y, view_w, view_h;
     char title[48];
     char shown_prog[9];           // the prompt's title names this program
     int held[16], nheld;          // the main thread's: keys down, released when the focus goes
+    int ate[8], nate;             // keys an open menu took the press of: their releases are not the program's
     int focused;                  // only the focused window's cursor blinks
     int mouse_used;               // the shown snapshot's: a program uses the mouse, the pointer hidden
     unsigned shown_warps;         // the program's 04h moves the pointer has followed
@@ -129,10 +160,9 @@ static struct {
     int inside;                   // the desktop's pointer is over the picture
     int locked;                   // Ctrl+F10's pointer lock
     int f10_eaten;                // Ctrl+F10 went down: its F10's release is not the program's either
-    // FULLSCREEN (Alt+Enter, the window menu): the picture fitted to the screen at (full_x, full_y),
-    // full_w x full_h, on black, no bar. Kept per program; a fullscreen left because the program
-    // ended is not the person's word, so not kept.
-    int full, full_x, full_y, full_w, full_h;
+    // FULLSCREEN (Alt+Enter, the window menu, View): the picture fitted to the screen, on black, no
+    // bars. Kept per program; a fullscreen left because the program ended is not the person's word.
+    int full;
     int mode_gfx, mode_w, mode_h; // the shown mode, which the fit is for
     int full_ended;               // leaving because the program ended
     int full_locked;              // the pointer lock fullscreen took for a mouse program, given back on leaving
@@ -257,6 +287,7 @@ static void *cpu_main(void *arg) {
             else if (e->kind == IN_AT) mouse16_at(&g.d, e->a, e->b, e->c, e->d);
             else if (e->kind == IN_MOVE) mouse16_move(&g.d, e->a, e->b);
             else if (e->kind == IN_WHEEL) mouse16_wheel(&g.d, e->a);
+            else if (e->kind == IN_SPEED) g.d.speed = (uint8_t)e->a, g.d.speed_cycles = (uint32_t)e->b;
             else mouse16_buttons(&g.d, (unsigned)e->a);
         }
         g.nin = 0;
@@ -300,7 +331,7 @@ static void *cpu_main(void *arg) {
             pthread_mutex_unlock(&g.lock);
             w16_stats_close(&g.d.cpu);
             snd_flush();
-            uapp_post(g.a, POST_ENDED, 0);
+            uapp_post(g.a, POST_ENDED, (int)g.runs);   // the run's own: a restart's old thread is not the new one's
             return 0;
         }
         // Keep to the wall clock: a millisecond ahead waits for it, and a machine idle for the whole
@@ -333,6 +364,7 @@ static int start(void) {
         return -1;
     }
     memset(&g_pace, 0, sizeof g_pace);                 // a window is this run's own
+    __atomic_store_n(&g.quit, 0, __ATOMIC_RELEASE);   // a restart's: stop_cpu() set it for the run before
     g.d.no_jit = !g_w16_jit;                          // a DPMI program's protected-mode code, translated
     g.d.jit_threshold = g_w16_jit_threshold;
     g.d.speed = g_w16_dos_speed;
@@ -363,13 +395,19 @@ static int start(void) {
     g.gen++;
     pthread_mutex_unlock(&g.lock);
     clock_gettime(CLOCK_MONOTONIC, &g.t0);
+    g.runs++;                                         // before the thread, which tags its end with it
     if (pthread_create(&g.cpu, 0, cpu_main, 0) != 0) {
         snprintf(g.stop, sizeof g.stop, "cannot start the program's thread");
         return -1;
     }
     g.cpu_on = 1;
-    g.runs++;
     return 0;
+}
+
+void w16_dos_speed_from(int s) {
+    g_w16_dos_speed = s == W16_DOS_MAX ? DOS16_SPEED_MAX : s > W16_DOS_AUTO && s < W16_DOS_MAX ? DOS16_SPEED_FIXED
+                                                                                            : DOS16_SPEED_AUTO;
+    g_w16_dos_cycles = s > W16_DOS_AUTO && s < W16_DOS_MAX ? w16_dos_speed_cycles[s] : 0;
 }
 
 // The thread stopped and joined: before the window closes, so it never runs on, or posts, past the app.
@@ -401,17 +439,18 @@ static void on_setting(struct uapp *a) {
 
 // The run's record for the launcher, written while the window is still there (w16.c's W16_POST_DONE
 // says why): how it ended, its exit code, what it used. A DOS prompt's own runs keep none.
-static void record(void) {
+static void record_why(const char *running_why) {
     if (g.kind == W16_DOS_PROMPT) return;
     char what[200], lines[1024];
     pthread_mutex_lock(&g.lock);
     if (g.state == DOS16_STOPPED) snprintf(what, sizeof what, "stopped %s", g.stop);
-    else if (g.state == DOS16_RUNNING) snprintf(what, sizeof what, "stopped by closing its window");
+    else if (g.state == DOS16_RUNNING) snprintf(what, sizeof what, "stopped %s", running_why);
     else snprintf(what, sizeof what, "ended");
     pthread_mutex_unlock(&g.lock);
     dos16_last_lines(&g.d, lines, sizeof lines);       // the thread has stopped: the machine is ours to read
     w16_record_last(what, 0, lines);
 }
+static void record(void) { record_why("by closing its window"); }
 
 static int on_close(struct uapp *a) {
     (void)a;
@@ -460,8 +499,50 @@ static int bar_height(void) {
     return h > need ? h : need;
 }
 
+static int menu_h(void) { return g.full ? 0 : uui_menubar_height(&g.menu); }
+
+// The box's shape -- text's 720x400, VGA's 4:3 as 640x480, an SVGA mode's own -- and its lines.
+static void box_shape(int *bw, int *bh, int *lines) {
+    *bw = DOS16_PIX_W, *bh = DOS16_PIX_H, *lines = DOS16_PIX_H;
+    if (g.mode_gfx && g.mode_w > 0 && g.mode_h > 0) {
+        int big = g.mode_w > DOS16_GFX_W || g.mode_h > DOS16_GFX_H;
+        *bw = big ? g.mode_w : DOS16_GFX_W;
+        *bh = big ? g.mode_h : DOS16_GFX_H;
+        *lines = g.mode_h;
+    }
+}
+
+// The picture in the aw x ah room at (ax, ay): the box as large as fits, or -- W16_FIT_WHOLE -- its
+// lines a whole number of the screen's each, the width at the box's shape; centred on black. A room
+// too small for one of each line fits instead. A window at its own size shows the box as its scale
+// asks, whole or not: the person chose that size by choosing the scale.
+static void fit_view(int ax, int ay, int aw, int ah) {
+    int bw, bh, lines;
+    box_shape(&bw, &bh, &lines);
+    int w = aw, h = ah;
+    if (g.full || g.user_sized || aw != g.box_w || ah != g.box_h) {
+        h = (int)((int64_t)bh * aw / bw);
+        if (h > ah) {
+            h = ah;
+            w = (int)((int64_t)bw * ah / bh);
+        }
+        if (g_w16_prefs.dos_fit == W16_FIT_WHOLE && h >= lines) {
+            h = h / lines * lines;
+            w = (int)((int64_t)bw * h / bh);
+        }
+    }
+    g.view_w = w > 0 ? w : 1;
+    g.view_h = h > 0 ? h : 1;
+    g.view_x = ax + (aw - g.view_w) / 2;
+    g.view_y = ay + (ah - g.view_h) / 2;
+}
+
 static void place(int w, int h) {
-    int bar = bar_height(), y = h - bar, bh = button_h();
+    int bar = bar_height(), y = h - bar, bh = button_h(), mb = menu_h();
+    uui_menubar_set_geometry(&g.menu, 0, 0, w, mb);
+    uui_menubar_set_bounds(&g.menu, 0, 0, w, h);
+    if (g.full) fit_view(0, 0, w, h);
+    else fit_view(0, mb, w, y - mb);
     int aw, cw;
     uui_button_natural_size(&g.again, &aw, 0);
     uui_button_natural_size(&g.close, &cw, 0);
@@ -475,9 +556,9 @@ static void place(int w, int h) {
     uui_infobar_ops.set_geometry(&g.offer, 0, y - oh, w, oh);
 }
 
-// The picture's size on the screen, at w16's scale: text's 720x400; a VGA mode at 4:3 in one 640x480
-// box, as a VGA monitor showed 320x200 and 640x350 alike (G3); and -- the maintainer's pick, V1 -- a
-// mode larger than that box, an SVGA one, at its own size, its pixels square, shrunk to fit the screen.
+// The picture's box at w16's scale: text's 720x400; a VGA mode at 4:3 in one 640x480 box, as a VGA
+// monitor showed 320x200 and 640x350 alike (G3); and -- the maintainer's pick, V1 -- a mode larger than
+// that box, an SVGA one, at its own size, its pixels square, shrunk to fit the screen.
 static void pic_box(int gfx, int w, int h, int *bw, int *bh) {
     if (!gfx) w = DOS16_PIX_W, h = DOS16_PIX_H;
     else if (w <= DOS16_GFX_W && h <= DOS16_GFX_H) w = DOS16_GFX_W, h = DOS16_GFX_H;
@@ -485,9 +566,9 @@ static void pic_box(int gfx, int w, int h, int *bw, int *bh) {
     *bh = w16_up(h);
     struct query_display q;
     if (!gfx || sys_query_record(QUERY_DISPLAY, 0, &q, sizeof q) < (int)sizeof q || !q.width || !q.height) return;
-    // Room for the frame, the title bar (~26), the status bar and the taskbar (~48): the work area is the
-    // WM's alone to know, so this is a margin, not a measurement.
-    int room_w = (int)q.width - ugfx_px(16), room_h = (int)q.height - bar_height() - ugfx_px(80);
+    // Room for the frame, the title bar (~26), the menu and status bars and the taskbar (~48): the work
+    // area is the WM's alone to know, so this is a margin, not a measurement.
+    int room_w = (int)q.width - ugfx_px(16), room_h = (int)q.height - bar_height() - uui_menubar_height(&g.menu) - ugfx_px(80);
     if (room_w <= 0 || room_h <= 0 || (*bw <= room_w && *bh <= room_h)) return;
     if ((int64_t)*bw * room_h > (int64_t)*bh * room_w) {
         *bh = (int)((int64_t)*bh * room_w / *bw);
@@ -498,60 +579,54 @@ static void pic_box(int gfx, int w, int h, int *bw, int *bh) {
     }
 }
 
-static int win_w(void) {
-    if (!g.box_w) pic_box(0, 0, 0, &g.box_w, &g.box_h);
-    return g.box_w;
-}
-static int win_h(void) {
-    if (!g.box_w) pic_box(0, 0, 0, &g.box_w, &g.box_h);
-    return g.box_h;
-}
+// The current mode's box, into g.box_w x g.box_h.
+static void mode_box(void) { pic_box(g.mode_gfx, g.mode_w, g.mode_h, &g.box_w, &g.box_h); }
 
-// Where the picture is in the window: its own box at 0, 0, or fullscreen's fit.
-static int pic_x(void) { return g.full ? g.full_x : 0; }
-static int pic_y(void) { return g.full ? g.full_y : 0; }
-static int pic_w(void) { return g.full ? g.full_w : win_w(); }
-static int pic_h(void) { return g.full ? g.full_h : win_h(); }
-
-// Fullscreen's picture on an sw x sh screen: the window's box (text's 720x400, VGA's 4:3, an SVGA
-// mode's own) as large as fits, or -- W16_FIT_WHOLE -- its lines a whole number of the screen's each,
-// the width at the box's shape. A screen too small for one of each line fits instead.
-static void full_fit(int sw, int sh) {
-    int bw = DOS16_PIX_W, bh = DOS16_PIX_H, lines = DOS16_PIX_H;
-    if (g.mode_gfx && g.mode_w > 0 && g.mode_h > 0) {
-        int big = g.mode_w > DOS16_GFX_W || g.mode_h > DOS16_GFX_H;
-        bw = big ? g.mode_w : DOS16_GFX_W;
-        bh = big ? g.mode_h : DOS16_GFX_H;
-        lines = g.mode_h;
-    }
-    int w = sw, h = (int)((int64_t)bh * sw / bw);
-    if (h > sh) {
-        h = sh;
-        w = (int)((int64_t)bw * sh / bh);
-    }
-    if (g_w16_prefs.dos_fit == W16_FIT_WHOLE && h >= lines) {
-        h = h / lines * lines;
-        w = (int)((int64_t)bw * h / bh);
-    }
-    g.full_w = w > 0 ? w : 1;
-    g.full_h = h > 0 ? h : 1;
-    g.full_x = (sw - g.full_w) / 2;
-    g.full_y = (sh - g.full_h) / 2;
+// The window's own size: the menu bar, the box, the status bar.
+static void own_size(int *w, int *h) {
+    if (!g.box_w) mode_box();
+    *w = g.box_w;
+    *h = uui_menubar_height(&g.menu) + g.box_h + bar_height();
 }
 
-// The window's own size: what it goes back to from fullscreen too.
+// Where the picture is in the window.
+static int pic_x(void) { return g.view_x; }
+static int pic_y(void) { return g.view_y; }
+static int pic_w(void) { return g.view_w; }
+static int pic_h(void) { return g.view_h; }
+
+// The size it opens at, and what it asks for itself.
 static void on_size(int *w, int *h) {
-    *w = win_w();
-    *h = win_h() + bar_height();
+    own_size(w, h);
+    g.ask_w = *w;
+    g.ask_h = *h;
+}
+
+// Back to its own size: a mode's new box, a Size chosen.
+static void to_own_size(struct uapp *a) {
+    own_size(&g.ask_w, &g.ask_h);
+    uapp_resize(a, g.ask_w, g.ask_h);
+    g.ask_w = uapp_width(a);                           // what the screen allowed: a later proposal of it is ours
+    g.ask_h = uapp_height(a);
+    place(uapp_width(a), uapp_height(a));
+    uapp_redraw(a);
 }
 
 #define HINT_NS 3000000000ull
 static void set_locked(struct uapp *a, int on);
 
-// Into or out of fullscreen, however it came (Alt+Enter, the window menu): the hint, a mouse
-// program's pointer lock, and -- unless the program's end did it -- the choice kept for its next start.
+// A setting the window changed, kept for the program's next start -- a DOS prompt's are its run's alone.
+static void keep(int k, int value) {
+    if (g.kind != W16_DOS_PROMPT) w16_keep_setting(w16_prefs_keys[k].key, w16_prefs_word(k, value));
+}
+
+// Into or out of fullscreen, however it came (Alt+Enter, the window menu, View): the hint, a mouse
+// program's pointer lock, the menu bar, and -- unless the program's end did it -- the choice kept for
+// its next start.
 static void full_changed(struct uapp *a, int on) {
     g.full = on;
+    uui_menubar_close(&g.menu);
+    g.items[3].hidden = on;
     if (on) {
         if (g.mouse_used && g.focused && !g.locked) set_locked(a, 1);
         g.full_locked = g.locked;
@@ -567,28 +642,17 @@ static void full_changed(struct uapp *a, int on) {
     int running = g.cpu_on && g.state == DOS16_RUNNING;
     pthread_mutex_unlock(&g.lock);
     // Kept only for a running program: an ended one's window put fullscreen says nothing of its next start.
-    if (running && !g.full_ended && g.kind != W16_DOS_PROMPT && on != g_w16_prefs.dos_fullscreen) {
+    if (running && !g.full_ended && on != g_w16_prefs.dos_fullscreen) {
         g_w16_prefs.dos_fullscreen = on;
-        // The sandbox keeps this process from its settings: hlpbroker saves them, for this program only.
-        char line[16];
-        int n = snprintf(line, sizeof line, "FULLSCREEN\t%d\n", on);
-        if (g_w16_help_fd < 0 || write(g_w16_help_fd, line, (size_t)n) < 0)
-            fprintf(stderr, "w16: could not keep fullscreen for the next start\n");
+        keep(W16K_DOS_FULLSCREEN, on);
     }
     g.full_ended = 0;
     uapp_redraw(a);
 }
 
-// Alt+Enter. Ended here, the proposal that answers is declined (a fixed window), so the window's own
-// size comes back now; entered, on_resize hears it with the screen's size.
-static void toggle_full(struct uapp *a) {
-    int on = !uapp_fullscreen(a);                      // the last asked: a second press before the answer counts
-    uapp_set_fullscreen(a, on);
-    if (on) return;
-    if (g.full) full_changed(a, 0);
-    uapp_resize(a, win_w(), win_h() + bar_height());
-    place(uapp_width(a), uapp_height(a));
-}
+// Alt+Enter, View > Full screen. The compositor's proposal that answers carries the screen's size,
+// or -- leaving -- the window's size from before (on_resize).
+static void toggle_full(struct uapp *a) { uapp_set_fullscreen(a, !uapp_fullscreen(a)); }
 
 static void on_open(struct uapp *a) {
     g.a = a;
@@ -604,10 +668,31 @@ static void on_open(struct uapp *a) {
     if (g_w16_prefs.dos_fullscreen && g.kind != W16_DOS_PROMPT) uapp_set_fullscreen(a, 1);
 }
 
+// A proposal: fullscreen's, the way back from it, a maximize, a restore, the person's drag.
 static void on_resize(struct uapp *a, int w, int h) {
-    int full = uapp_fullscreen(a);
-    if (full) full_fit(w, h);
+    int full = uapp_fullscreen(a), left = !full && g.full;
     if (full != g.full) full_changed(a, full);
+    if (!full) {
+        if (uapp_maximized(a)) {
+            g.user_sized = 1;
+        } else if (g.size_pending || (left && !g.user_sized)) {
+            g.size_pending = 0;                        // a Size chosen, or a mode set while fullscreen
+            to_own_size(a);
+            return;
+        } else if (!g.ticked) {
+            // THE DESKTOP'S MEMORY, NOT THE PERSON: the WM proposes a remembered size at create, so before
+            // the first timer tick, which it sends after -- and that size may be the last run's mode box.
+            // The scale is what is kept; a smaller proposal is the work area's fit, taken as it is.
+            int ow, oh;
+            own_size(&ow, &oh);
+            if (w > ow || h > oh || (w == ow && h == oh)) {
+                to_own_size(a);
+                return;
+            }
+        } else {
+            g.user_sized = w != g.ask_w || h != g.ask_h;   // a drag, or a Restore back to its own size
+        }
+    }
     place(w, h);
 }
 
@@ -621,6 +706,7 @@ static unsigned frame_now(void) { return (unsigned)(since(&g.t0) * 70.0); }
 static int cursor_lit(void) { return !g.focused || !uui_caret_blink_on() || !(frame_now() & 8); }
 
 static int on_tick(struct uapp *a) {
+    g.ticked = 1;
     unsigned frame = frame_now();
     int lit = cursor_lit();
     unsigned phase = (frame & 16) | (unsigned)lit;
@@ -668,20 +754,16 @@ static int on_tick(struct uapp *a) {
     } else {
         snprintf(desc, sizeof desc, "Text %u\xC3\x97" "25", s.cols);
     }
-    if (strcmp(desc, g.mode_desc)) {                 // a mode set: the bar says so, and a new picture box resizes
+    if (strcmp(desc, g.mode_desc)) {                 // a mode set: the bar says so, and the picture's shape changes
         snprintf(g.mode_desc, sizeof g.mode_desc, "%s", desc);
         g.shown_gfx = s.gfx != 0;
         g.mode_gfx = g.shown_gfx;
         g.mode_w = (int)s.w;
         g.mode_h = (int)s.h;
-        int bw, bh;
-        pic_box(g.shown_gfx, s.w, s.h, &bw, &bh);
-        if (bw != win_w() || bh != win_h()) {
-            g.box_w = bw;
-            g.box_h = bh;
-            if (!g.full) uapp_resize(a, bw, bh + bar_height());   // fullscreen: the size it goes back to
-        }
-        if (g.full) full_fit(uapp_width(a), uapp_height(a));
+        int bw = g.box_w, bh = g.box_h;
+        mode_box();
+        // The window follows the box until the person sizes it; fullscreen's comes back at the new one.
+        if ((bw != g.box_w || bh != g.box_h) && !g.full && !g.user_sized) to_own_size(a);
         status();
         place(uapp_width(a), uapp_height(a));
     }
@@ -720,7 +802,8 @@ static void pointer_shape(struct uapp *a) {
     pthread_mutex_lock(&g.lock);
     int running = g.cpu_on && g.state == DOS16_RUNNING;
     pthread_mutex_unlock(&g.lock);
-    uapp_set_cursor(a, running && (g.locked || (g.inside && g.mouse_used)) ? WIN_CURSOR_NONE : WIN_CURSOR_DEFAULT);
+    int menu = uui_menubar_is_open(&g.menu);
+    uapp_set_cursor(a, running && (g.locked || (g.inside && g.mouse_used && !menu)) ? WIN_CURSOR_NONE : WIN_CURSOR_DEFAULT);
 }
 
 // The desktop's pointer put where the DOS mouse is: when the lock lets go, and when the program
@@ -764,6 +847,10 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     x -= pic_x();
     y -= pic_y();
     g.inside = x >= 0 && y >= 0 && x < pic_w() && y < pic_h();
+    if (uui_menubar_is_open(&g.menu)) {                // the menu's: the program hears none of it
+        pointer_shape(a);
+        return;
+    }
     if (!g.locked && g.cpu_on && (g.inside || (held && g.btns)))   // a drag out of the picture keeps going
         to_machine(IN_AT, x, y, pic_w(), pic_h());
     pointer_shape(a);
@@ -777,11 +864,15 @@ static void on_rel_motion(struct uapp *a, int dx, int dy) {
 // The wheel over the picture, or anywhere while locked; the WheelAPI counts toward the user up.
 static void on_wheel(struct uapp *a, int notches) {
     (void)a;
-    if (g.cpu_on && (g.locked || g.inside)) to_machine(IN_WHEEL, -notches, 0, 0, 0);
+    if (g.cpu_on && (g.locked || g.inside) && !uui_menubar_is_open(&g.menu)) to_machine(IN_WHEEL, -notches, 0, 0, 0);
 }
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     (void)a;
+    if (g.menu_took || uui_menubar_is_open(&g.menu)) {   // opened or shut a menu: none of it the program's
+        g.menu_took = 0;
+        return;
+    }
     x -= pic_x();
     y -= pic_y();
     if (!g.locked && (x < 0 || y < 0 || x >= pic_w() || y >= pic_h())) return;   // the status bar's, or the margin's
@@ -794,20 +885,37 @@ static void on_release(struct uapp *a, int x, int y, unsigned buttons) {
 }
 
 static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
+    int i = 0;
+    while (i < g.nheld && g.held[i] != code) i++;
+    // Alt+Enter: fullscreen, as Windows' DOS box and DOSBox take it; the program hears neither Enter, and
+    // an open menu shuts rather than taking the Enter as its own. An Enter already held is the program's,
+    // its repeats and release too, Alt or not.
+    if ((code == INPUT_KEY_ENTER || code == INPUT_KEY_KPENTER)
+        && (down ? (mods & KEY_MOD_ALT) && i == g.nheld : g.enter_eaten)) {
+        if (down && !g.enter_eaten) {
+            uui_menubar_close(&g.menu);
+            toggle_full(a);
+        }
+        g.enter_eaten = down;
+        return;
+    }
+    // An open menu's keys are on_key's: their presses never reach the program, nor their releases.
+    if (down && uui_menubar_is_open(&g.menu)) {
+        if (g.nate < (int)(sizeof g.ate / sizeof g.ate[0])) g.ate[g.nate++] = code;
+        return;
+    }
+    if (!down) {
+        int k = 0;
+        while (k < g.nate && g.ate[k] != code) k++;
+        if (k < g.nate) {
+            g.ate[k] = g.ate[--g.nate];
+            return;
+        }
+    }
     if (code == INPUT_KEY_F10 && (down ? (mods & KEY_MOD_CTRL) != 0 : g.f10_eaten)) {   // the lock's key
         if (down) set_locked(a, !g.locked);
         if (down && g.full) g.full_locked = g.locked;   // given back on leaving, as fullscreen's own
         g.f10_eaten = down;
-        return;
-    }
-    // Alt+Enter: fullscreen, as Windows' DOS box and DOSBox take it; the program hears neither Enter.
-    int i = 0;
-    while (i < g.nheld && g.held[i] != code) i++;
-    // An Enter already held is the program's, its repeats and release too, Alt or not.
-    if ((code == INPUT_KEY_ENTER || code == INPUT_KEY_KPENTER)
-        && (down ? (mods & KEY_MOD_ALT) && i == g.nheld : g.enter_eaten)) {
-        if (down && !g.enter_eaten) toggle_full(a);
-        g.enter_eaten = down;
         return;
     }
     if (down && i == g.nheld && g.nheld < (int)(sizeof g.held / sizeof g.held[0])) g.held[g.nheld++] = code;
@@ -833,8 +941,7 @@ static void on_focus(struct uapp *a, int focused) {
 }
 
 static int on_user(struct uapp *a, int code, int arg) {
-    (void)arg;
-    if (code != POST_ENDED) return 0;
+    if (code != POST_ENDED || arg != (int)g.runs) return 0;   // an earlier run's end, posted before a restart
     set_locked(a, 0);
     if (g.cpu_on) {
         pthread_join(g.cpu, 0);
@@ -878,15 +985,16 @@ static void run_again(struct uapp *a, int himem) {
     uapp_redraw(a);
 }
 
+static void close_window(struct uapp *a) {
+    int running = g.cpu_on;
+    stop_cpu();
+    if (running) record();                             // closed while it ran: what it used so far
+    uapp_quit(a, 0);
+}
+
 static void on_action(struct uapp *a, int code) {
-    if (code == ID_CLOSE) {
-        int running = g.cpu_on;
-        stop_cpu();
-        if (running) record();
-        uapp_quit(a, 0);
-        return;
-    }
-    if (code == ID_AGAIN) run_again(a, 0);
+    if (code == ID_CLOSE) close_window(a);
+    else if (code == ID_AGAIN) run_again(a, 0);
 }
 
 // The offer taken: HIMEM only for this program from now on -- kept by hlpbroker, since the sandbox keeps
@@ -894,8 +1002,8 @@ static void on_action(struct uapp *a, int code) {
 static void run_himem(struct uapp *a) {
     if (g.cpu_on) return;
     g_w16_prefs.dos_manager = W16_MGR_HIMEM;
-    int kept = g_w16_help_fd >= 0 && write(g_w16_help_fd, "HIMEM\n", 6) == 6;
-    if (!kept) fprintf(stderr, "w16: could not keep HIMEM only for the next start\n");
+    int kept = g.kind != W16_DOS_PROMPT &&
+               w16_keep_setting("dos_manager", w16_prefs_word(W16K_DOS_MANAGER, W16_MGR_HIMEM)) == 0;
     fprintf(stderr, "w16: %s: memory manager HIMEM only\n", g.dos_path);
     run_again(a, kept);                                // the bar says "from now on" only when it is
 }
@@ -904,8 +1012,229 @@ static void help_answered(void *ctx, int code) {
     if (code == 1) run_himem(ctx);
 }
 
+// --- the menu bar -------------------------------------------------------------------------------
+
+// View > Size: Like the desktop, then the scale's steps the window offers (1.75x is Retro Launcher's alone).
+static const int SIZES[] = { W16_SCALE_AUTO, W16_SCALE_1, W16_SCALE_1_25, W16_SCALE_1_5, W16_SCALE_2,
+                             W16_SCALE_2_5, W16_SCALE_3 };
+#define NSIZES ((int)(sizeof SIZES / sizeof SIZES[0]))
+static char g_auto_pct[8];                            // Like the desktop's own step, "125%"
+
+static struct uui_menu_item m_program[] = {
+    UUI_MENU("Run again", CMD_AGAIN, 0),
+    UUI_MENU("Lock mouse", CMD_LOCK, "Ctrl+F10"),
+    UUI_MENU_SEP,
+    UUI_MENU("Close", CMD_CLOSE, 0),
+};
+static struct uui_menu_item m_size[NSIZES] = {
+    UUI_MENU("Like the desktop", CMD_SIZE + W16_SCALE_AUTO, g_auto_pct),
+    UUI_MENU("100%", CMD_SIZE + W16_SCALE_1, 0),     UUI_MENU("125%", CMD_SIZE + W16_SCALE_1_25, 0),
+    UUI_MENU("150%", CMD_SIZE + W16_SCALE_1_5, 0),   UUI_MENU("200%", CMD_SIZE + W16_SCALE_2, 0),
+    UUI_MENU("250%", CMD_SIZE + W16_SCALE_2_5, 0),   UUI_MENU("300%", CMD_SIZE + W16_SCALE_3, 0),
+};
+// Off, ucrt's presets, and -- shown only while the program has a look of its own (Retro Launcher's
+// Customise), as w16.c's control menu has it -- Custom: menu_values() sets the count.
+static struct uui_menu_item m_fx[2 + UCRT_PRESET_COUNT];
+static struct uui_menu_item m_fit[W16_FIT_COUNT];
+static struct uui_menu_item m_view[] = {
+    UUI_SUBMENU("Size", m_size),
+    UUI_SUBMENU("Screen effect", m_fx),
+    UUI_MENU_SEP,
+    UUI_MENU("Full screen", CMD_FULL, "Alt+Enter"),
+    UUI_SUBMENU("Full screen picture", m_fit),
+};
+static struct uui_menu_item m_speed[W16_DOS_SPEED_COUNT], m_sound[W16_DOS_SOUND_COUNT], m_mem[W16_DOS_MEM_COUNT],
+    m_mgr[W16_DOS_MGR_COUNT];
+// Speed changes the running machine; what follows its heading is the machine's to have at its next start.
+static struct uui_menu_item m_machine[] = {
+    UUI_SUBMENU("Speed", m_speed),
+    UUI_MENU_SEP,
+    UUI_MENU("At the next run", CMD_NEXT, 0),
+    UUI_SUBMENU("Sound card", m_sound),
+    UUI_SUBMENU("Memory", m_mem),
+    UUI_SUBMENU("Memory manager", m_mgr),
+    UUI_MENU_SEP,
+    UUI_MENU("Run again with these", CMD_RERUN, 0),
+};
+static const struct uui_menu_item m_help[] = { UUI_MENU("Keys in this window", CMD_KEYS, 0) };
+static const struct uui_menu_item m_bar[] = {
+    UUI_SUBMENU("Program", m_program), UUI_SUBMENU("View", m_view),
+    UUI_SUBMENU("Machine", m_machine), UUI_SUBMENU("Help", m_help),
+};
+
+static void list_items(struct uui_menu_item *it, const char *const *names, int n, int code) {
+    for (int i = 0; i < n; i++) it[i] = (struct uui_menu_item)UUI_MENU(names[i], code + i, 0);
+}
+
+static int has_custom(void) { return ucrt_preset_of(&g_w16_prefs.crt) < 0 && ucrt_look_on(&g_w16_prefs.crt); }
+
+// The values a row shows beside its arrow, and whether Custom is offered: after every change.
+static void menu_values(void) {
+    snprintf(g_auto_pct, sizeof g_auto_pct, "%d%%", w16_prefs_auto_q() * 25);
+    m_view[1].sub_count = 1 + UCRT_PRESET_COUNT + has_custom();
+    m_machine[0].accel = w16_dos_speed_short[g_w16_prefs.dos_speed];
+    m_machine[3].accel = w16_dos_sound_names[g_w16_prefs.dos_sound];
+    m_machine[4].accel = w16_dos_mem_names[g_w16_prefs.dos_memory];
+    m_machine[5].accel = w16_dos_mgr_short[g_w16_prefs.dos_manager];
+}
+
+static void menu_init(void) {
+    static const char *fx_names[2 + UCRT_PRESET_COUNT];
+    fx_names[0] = "Off";
+    for (int i = 0; i < UCRT_PRESET_COUNT; i++) fx_names[1 + i] = ucrt_preset_names[i];
+    fx_names[W16_FX_CUSTOM] = "Custom";
+    list_items(m_fx, fx_names, 2 + UCRT_PRESET_COUNT, CMD_FX);
+    list_items(m_fit, w16_dos_fit_names, W16_FIT_COUNT, CMD_FIT);
+    list_items(m_speed, w16_dos_speed_names, W16_DOS_SPEED_COUNT, CMD_SPEED);
+    list_items(m_sound, w16_dos_sound_names, W16_DOS_SOUND_COUNT, CMD_SOUND);
+    list_items(m_mem, w16_dos_mem_names, W16_DOS_MEM_COUNT, CMD_MEM);
+    list_items(m_mgr, w16_dos_mgr_names, W16_DOS_MGR_COUNT, CMD_MGR);
+    // Settings from a file are the table's words, so in range; the machine's clamps them anyway.
+    if (g_w16_prefs.dos_memory < 0 || g_w16_prefs.dos_memory >= W16_DOS_MEM_COUNT) g_w16_prefs.dos_memory = W16_MEM_16;
+    menu_values();
+    uui_menubar_init(&g.menu, m_bar, (int)(sizeof m_bar / sizeof m_bar[0]));
+}
+
+static int running_now(void) {
+    pthread_mutex_lock(&g.lock);
+    int r = g.cpu_on && g.state == DOS16_RUNNING;
+    pthread_mutex_unlock(&g.lock);
+    return r;
+}
+
+// A radio item is ticked for the value in force; a heading and what needs a running program are greyed.
+static unsigned item_flags(int code) {
+    const struct w16_prefs *p = &g_w16_prefs;
+    if (code == CMD_NEXT) return UUI_MI_DISABLED;
+    if (code == CMD_LOCK) return !running_now() ? UUI_MI_DISABLED : g.locked ? UUI_MI_CHECKED : 0;
+    int on = 0;
+    if (code >= CMD_SIZE && code < CMD_FX) on = !g.user_sized && p->scale == code - CMD_SIZE;
+    else if (code >= CMD_FX && code < CMD_FIT) {
+        int k = code - CMD_FX, lit = p->effect && ucrt_look_on(&p->crt), pr = ucrt_preset_of(&p->crt);
+        on = k == 0 ? !lit : (unsigned)k == W16_FX_CUSTOM ? lit && pr < 0 : lit && pr == k - 1;
+    } else if (code >= CMD_FIT && code < CMD_SPEED) on = p->dos_fit == code - CMD_FIT;
+    else if (code >= CMD_SPEED && code < CMD_SOUND) on = p->dos_speed == code - CMD_SPEED;
+    else if (code >= CMD_SOUND && code < CMD_MEM) on = p->dos_sound == code - CMD_SOUND;
+    else if (code >= CMD_MEM && code < CMD_MGR) on = p->dos_memory == code - CMD_MEM;
+    else if (code >= CMD_MGR && code < CMD_END) on = p->dos_manager == code - CMD_MGR;
+    return on ? UUI_MI_CHECKED : 0;
+}
+
+// View > Size: the program's scale from now on, and the window given back to it -- a maximized one
+// restored first, the restore's proposal then answered with this size (on_resize).
+static void choose_size(struct uapp *a, int scale) {
+    g_w16_prefs.scale = scale;
+    g_w16_q = scale == W16_SCALE_AUTO ? w16_prefs_auto_q() : w16_prefs_scale_q[scale];
+    keep(W16K_SCALE, scale);
+    mode_box();
+    g.user_sized = 0;
+    if (uapp_maximized(a)) {
+        g.size_pending = 1;
+        uapp_set_maximized(a, 0);
+        return;
+    }
+    to_own_size(a);
+}
+
+// Machine > Speed, now: the thread takes it between milliseconds.
+static void choose_speed(int k) {
+    g_w16_prefs.dos_speed = k;
+    keep(W16K_DOS_SPEED, k);
+    w16_dos_speed_from(k);
+    if (g.cpu_on) to_machine(IN_SPEED, g_w16_dos_speed, (int)g_w16_dos_cycles, 0, 0);
+    fprintf(stderr, "w16: %s: speed %s\n", g.dos_path, w16_dos_speed_short[k]);
+}
+
+// Run again while it runs ends this run first -- asked, since what it had not saved is lost.
+static void restart(struct uapp *a) {
+    if (!running_now()) {                              // ended (its end may still be on its way): Run again's
+        if (!g.cpu_on) run_again(a, 0);
+        return;
+    }
+    set_locked(a, 0);
+    stop_cpu();
+    record_why("to run it again");
+    fprintf(stderr, "w16: %s run again by the person (run %u)\n", g.dos_path, g.runs);
+    run_again(a, 0);
+}
+
+static void restart_answered(void *ctx, int code) {
+    if (code == 1) restart(ctx);
+}
+
+static void ask_restart(struct uapp *a) {
+    if (!running_now()) {
+        restart(a);
+        return;
+    }
+    static const struct uui_msgbox_button b[] = { { "Run again", 1, UUI_MSGBOX_RETURN },
+                                                  { "Cancel", 0, UUI_MSGBOX_ESCAPE } };
+    static char msg[200];
+    snprintf(msg, sizeof msg, "%s is still running. Running it again ends it first, and anything it has not "
+             "saved is lost.", g.kind == W16_DOS_PROMPT ? "The DOS prompt" : g.title);
+    uui_msgbox_open(a, &(struct uui_msgbox){ "Run again", msg, UUI_MSGBOX_WARNING, b, 2, 0 }, restart_answered, a);
+}
+
+static void show_keys(struct uapp *a) {
+    static const struct uui_msgbox_button b[] = { { "Close", 0, UUI_MSGBOX_RETURN | UUI_MSGBOX_ESCAPE } };
+    uui_msgbox_open(a, &(struct uui_msgbox){ "Keys in this window",
+        "Alt+Enter: full screen, and back.\n"
+        "Ctrl+F10: lock the mouse to the program, and let it go.\n"
+        "F10: the menu bar, once the program has ended.\n\n"
+        "While a program runs every other key is the program's, Alt and F10 too: the menu bar takes the "
+        "mouse only.", UUI_MSGBOX_INFO, b, 1, 0 }, 0, 0);
+}
+
+static void act(struct uapp *a, int code) {
+    if (code < 0 || (item_flags(code) & UUI_MI_DISABLED)) return;
+    const int fx_n = 1 + UCRT_PRESET_COUNT + has_custom();
+    if (code == CMD_AGAIN || code == CMD_RERUN) ask_restart(a);
+    else if (code == CMD_LOCK) set_locked(a, !g.locked);
+    else if (code == CMD_CLOSE) close_window(a);
+    else if (code == CMD_FULL) toggle_full(a);
+    else if (code == CMD_KEYS) show_keys(a);
+    else if (code >= CMD_SIZE && code < CMD_SIZE + W16_SCALE_COUNT) choose_size(a, code - CMD_SIZE);
+    else if (code >= CMD_FX && code < CMD_FX + fx_n) w16_effect_choose((unsigned)(code - CMD_FX), g.kind != W16_DOS_PROMPT);
+    else if (code >= CMD_FIT && code < CMD_FIT + W16_FIT_COUNT) {
+        g_w16_prefs.dos_fit = code - CMD_FIT;
+        keep(W16K_DOS_FIT, g_w16_prefs.dos_fit);
+        place(uapp_width(a), uapp_height(a));
+    } else if (code >= CMD_SPEED && code < CMD_SPEED + W16_DOS_SPEED_COUNT) choose_speed(code - CMD_SPEED);
+    else if (code >= CMD_SOUND && code < CMD_SOUND + W16_DOS_SOUND_COUNT) {
+        g_w16_prefs.dos_sound = code - CMD_SOUND;
+        keep(W16K_DOS_SOUND, g_w16_prefs.dos_sound);
+    } else if (code >= CMD_MEM && code < CMD_MEM + W16_DOS_MEM_COUNT) {
+        g_w16_prefs.dos_memory = code - CMD_MEM;
+        keep(W16K_DOS_MEMORY, g_w16_prefs.dos_memory);
+    } else if (code >= CMD_MGR && code < CMD_MGR + W16_DOS_MGR_COUNT) {
+        g_w16_prefs.dos_manager = code - CMD_MGR;
+        keep(W16K_DOS_MANAGER, g_w16_prefs.dos_manager);
+    }
+    menu_values();
+    uapp_redraw(a);
+}
+
+// F10 and the arrows: the menu's once the program has ended, or while a menu the mouse opened is up.
+static void on_key(struct uapp *a, int key, unsigned mods) {
+    if (mods & KEY_MOD_ALT) return;                    // Alt+Enter is on_phys_key's; no Alt is a menu key
+    if (g.full || (running_now() && !uui_menubar_is_open(&g.menu))) return;   // the program's
+    int code;
+    if (uui_menubar_key(&g.menu, key, &code)) {
+        uapp_redraw(a);
+        act(a, code);
+    }
+}
+
 static void on_widget(struct uapp *a, int id, int reason) {
-    (void)reason;
+    if (id == ID_MENU) {
+        if (reason == UUI_REASON_PRESS) {
+            if (g.locked) uui_menubar_close(&g.menu);  // a locked pointer's press is the program's
+            else g.menu_took = 1;
+        }
+        act(a, uui_menubar_take_code(&g.menu));
+        pointer_shape(a);
+        return;
+    }
     if (id != ID_OFFER) return;
     switch (uui_infobar_take(&g.offer)) {
     case 1: run_himem(a); break;
@@ -921,7 +1250,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
         snprintf(msg, sizeof msg,
                  "Some DOS games, like Ultima VII, refuse to start while EMM386 is loaded: they manage the "
                  "memory themselves.\n\n%s Run with HIMEM only starts it again without EMM386 and keeps that "
-                 "for this program. Retro Launcher's Memory manager row changes it back.",
+                 "for this program. Machine > Memory manager changes it back.",
                  g.refused == 2 ? "This program tried to switch the processor itself, which EMM386 does not allow."
                                 : "This program checked for EMM386 and quit.");
         uui_msgbox_open(a, &(struct uui_msgbox){ "About HIMEM only", msg, UUI_MSGBOX_INFO, b, 2, 0 },
@@ -931,35 +1260,31 @@ static void on_widget(struct uapp *a, int id, int reason) {
     }
 }
 
-// Fullscreen: black round the fitted picture, the picture, the effect over it, the hint.
-static void draw_full(struct ugfx_surface *s) {
-    int x = g.full_x, y = g.full_y, w = g.full_w, h = g.full_h;
-    ugfx_fill_rect(s, 0, 0, s->w, y, 0);
-    ugfx_fill_rect(s, 0, y + h, s->w, s->h - y - h, 0);
-    ugfx_fill_rect(s, 0, y, x, h, 0);
-    ugfx_fill_rect(s, x + w, y, s->w - x - w, h, 0);
+// Black round the fitted picture in the room (ax, ay, aw, ah), the picture, the effect over it.
+static void draw_picture(struct ugfx_surface *s, int ax, int ay, int aw, int ah) {
+    int x = g.view_x, y = g.view_y, w = g.view_w, h = g.view_h;
+    ugfx_fill_rect(s, ax, ay, aw, y - ay, 0);
+    ugfx_fill_rect(s, ax, y + h, aw, ay + ah - y - h, 0);
+    ugfx_fill_rect(s, ax, y, x - ax, h, 0);
+    ugfx_fill_rect(s, x + w, y, ax + aw - x - w, h, 0);
     if (g.shown_gfx && g.pic_w > 0) w16_scaler_show_to(&g.sc, s, x, y, g.px, g.pic_w, g.pic_h, w, h);
     else w16_scaler_show_to(&g.sc, s, x, y, g.px, DOS16_PIX_W, DOS16_PIX_H, w, h);
+    // A scanline per the mode's own line: text's 400, a graphics mode's 200, 350 or 480.
     w16_fx_draw(&g.fx, s, x, y, w, h, g.shown_gfx && g.pic_h > 0 ? g.pic_h : DOS16_PIX_H,
                 g_w16_prefs.effect, &g_w16_prefs.crt);
-    // Near the top, clear of a game's status panel: the pill rises out of this box's bottom edge.
-    uui_toast_draw(s, &g.hint, 0, 0, s->w, ugfx_char_h() * 5, mono_ns());
-    if (!g.items[0].hidden) uui_statusbar_draw(s, &g.sb);   // ended: Run again and Close, on their bar
 }
 
 static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     struct ugfx_surface *s = uapp_surface(dr);
     if (g.full) {
-        draw_full(s);
+        draw_picture(s, 0, 0, s->w, s->h);
+        // Near the top, clear of a game's status panel: the pill rises out of this box's bottom edge.
+        uui_toast_draw(s, &g.hint, 0, 0, s->w, ugfx_char_h() * 5, mono_ns());
+        if (!g.items[0].hidden) uui_statusbar_draw(s, &g.sb);   // ended: Run again and Close, on their bar
         return;
     }
-    int room = uapp_height(a) - bar_height();
-    ugfx_fill_rect(s, 0, 0, s->w, room > 0 ? room : 0, 0);     // black round the picture in a larger window
-    if (g.shown_gfx && g.pic_w > 0) w16_scaler_show_to(&g.sc, s, 0, 0, g.px, g.pic_w, g.pic_h, pic_w(), pic_h());
-    else w16_scaler_show(&g.sc, s, 0, 0, g.px, DOS16_PIX_W, DOS16_PIX_H);
-    // A scanline per the mode's own line: text's 400, a graphics mode's 200, 350 or 480.
-    w16_fx_draw(&g.fx, s, 0, 0, pic_w(), pic_h(), g.shown_gfx && g.pic_h > 0 ? g.pic_h : DOS16_PIX_H,
-                g_w16_prefs.effect, &g_w16_prefs.crt);
+    int mb = menu_h(), room = uapp_height(a) - bar_height() - mb;
+    draw_picture(s, 0, mb, s->w, room > 0 ? room : 0);
     uui_statusbar_draw(s, &g.sb);
     uapp_log_layout(a, "w16-dos");                     // the strip's parts, for a test to click (desktop.layout_log)
 }
@@ -1008,6 +1333,11 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
     g.offer.closable = g.offer.help = 1;
     g.items[2] = (struct uui_item){ .ops = &uui_infobar_ops, .widget = &g.offer, .id = ID_OFFER, .hidden = 1,
                                     .name = "offer" };
+    menu_init();
+    g.menu.item_flags = item_flags;
+    g.items[3] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g.menu, .id = ID_MENU, .name = "menu" };
+    int mw = 0;
+    uui_menubar_natural_size(&g.menu, &mw, 0);
     const char *app = strrchr(path, '/');
     static struct uapp_desc desc;
     desc = (struct uapp_desc){
@@ -1016,7 +1346,7 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
         .on_size = on_size,
         .tick_ms = TICK_MS,
         .widgets = g.items,
-        .widget_count = 3,
+        .widget_count = NITEMS,
         .on_open = on_open,
         .on_resize = on_resize,
         .on_tick = on_tick,
@@ -1027,13 +1357,17 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
         .on_setting = on_setting,
         .on_draw = on_draw,
         .on_phys_key = on_phys_key,
+        .on_key = on_key,
         .on_focus = on_focus,
         .on_motion = on_motion,
         .on_press = on_press,
         .on_release = on_release,
         .on_rel_motion = on_rel_motion,
         .on_wheel = on_wheel,
-        .flags = UAPP_EVERY_RELEASE | UAPP_FULLSCREEN,   // the window menu offers Fullscreen too
+        .flags = UAPP_EVERY_RELEASE | UAPP_RESIZABLE,
+        // A 320x200 picture at 1x under the menu bar's titles, and the status bar.
+        .min_w = mw > ugfx_px(320) ? mw : ugfx_px(320),
+        .min_h = uui_menubar_height(&g.menu) + ugfx_px(200) + bar_height(),
     };
     int r = uapp_run(&desc);
     stop_cpu();                                        // the compositor gone: nothing closed it first

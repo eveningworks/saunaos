@@ -1558,3 +1558,37 @@ offers **Run with HIMEM only**; one click saves that program's
   strip that grew the window and over a short reason in the end bar): the
   window keeps its size; the strip covers the last screen's bottom two
   rows, so it has an x to hide it, and a ? for the plain-words reason.
+
+## A DOS window's settings are a menu bar, kept through one allow-listed SET line
+
+Chosen 2026-12-07 (the maintainer's M1 and R1, from PNG mockups over a DOOM
+window). **Where the settings are**: DOSBox-X puts every option in a menu
+bar; Windows 3.1's DOS box hid them behind the control menu's Settings
+dialog, Windows 95's behind a toolbar; Boxer (macOS) in a status-bar
+flyout. A menu bar is the one a person finds without being told, and
+`uui_menubar` already existed. Its cost is the keyboard: DOSBox-X's
+menus take Alt and F10, which DOS games use (Alt to fire in many, F10 in
+others) -- so while a program runs the bar here is the MOUSE'S ONLY, and
+the keys stay the program's; after the end F10 opens it, as Windows does.
+
+**How a change is kept**: the sandboxed `w16` cannot write its program's
+file (the entry above: `drive_c` in the same file would let a taken-over
+`w16` widen its next run). The broker had grown a line per setting
+(`EFFECT`, `FULLSCREEN`, `HIMEM`); seven more would have been seven more
+verbs. Instead one `SET\t<key>\t<word>` line, refused unless the key is
+in the broker's own allow-list of the DOS window's keys (`scale`,
+`dos_speed`, `dos_sound`, `dos_memory`, `dos_manager`, `dos_fullscreen`,
+`dos_fit`) and the word is one the key's table takes
+(`w16_prefs_save_word()`). The narrowing is the same -- no path, no
+drive, nothing that widens a sandbox is on the list -- and a new window
+setting is one bit in the list, not a new verb. `EFFECT` stays its own:
+it writes eight keys from one preset word.
+
+**Resizing (R1, not R2's snap to the scale's steps)**: DOSBox Staging
+resizes freely with the picture at its aspect and `integer_scaling` for
+whole steps; Windows 95's DOS box took only the sizes its fonts gave. Free
+resizing with the same fit as full screen means one fit function and the
+same `dos_fit` setting for both. A size the person chose is kept across
+mode changes (the window used to follow every mode's box, which would
+undo their drag at the next mode set); View > Size gives the window back
+to the scale.

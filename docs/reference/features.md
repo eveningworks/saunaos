@@ -592,7 +592,12 @@ DAC and the protected-mode interface -- each shown at its own size, shrunk
 to fit the screen. **The mouse**: a
 MOUSE.COM-compatible driver and the PS/2 BIOS, the desktop's pointer
 being the DOS mouse over the picture and Ctrl+F10 locking it for a game
-(and **Alt+Enter** fullscreen, fitted or in whole steps, kept per program)
+(and **Alt+Enter** fullscreen, fitted or in whole steps, kept per program). The window has a
+**menu bar** -- Program, View, Machine, Help -- that changes the running machine's size, screen
+effect, speed and full screen at once and its sound card, memory and memory manager for the next
+run, each kept per program; while a program runs the bar takes only the mouse, so Alt and F10 stay
+the program's. The window **sizes freely** and maximizes, the picture fitted at its shape on black;
+a size the person chose stays across mode changes
 -- EDIT's menus open with a click; the wheel reaches a program that
 asks for CuteMouse's WheelAPI. **Sound**: a Sound Blaster 16 at
 220h (`BLASTER=A220 I7 D1 H5 P330 T6`) playing 8- and 16-bit samples and

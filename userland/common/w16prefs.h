@@ -100,9 +100,18 @@ enum { W16_SB16, W16_SBPRO2, W16_SB2, W16_ADLIB, W16_SPEAKER, W16_DOS_SOUND_COUN
 enum { W16_MEM_4, W16_MEM_8, W16_MEM_16, W16_MEM_32, W16_MEM_64, W16_DOS_MEM_COUNT };
 enum { W16_MGR_EMM386, W16_MGR_NOEMS, W16_MGR_HIMEM, W16_DOS_MGR_COUNT };
 extern const uint32_t w16_dos_mem_mb[W16_DOS_MEM_COUNT];
+// Their names as a person reads them -- Retro Launcher's panel and the DOS window's Machine menu -- and the
+// short ones a row's current value shows.
+extern const char *const w16_dos_speed_names[W16_DOS_SPEED_COUNT];   // "Like a 286, 12 MHz"
+extern const char *const w16_dos_speed_short[W16_DOS_SPEED_COUNT];   // "286"
+extern const char *const w16_dos_sound_names[W16_DOS_SOUND_COUNT];
+extern const char *const w16_dos_mem_names[W16_DOS_MEM_COUNT];
+extern const char *const w16_dos_mgr_names[W16_DOS_MGR_COUNT];
+extern const char *const w16_dos_mgr_short[W16_DOS_MGR_COUNT];
 // Fullscreen's picture: as large as the screen takes with its shape kept, or its lines a whole number of
 // the screen's each (DOSBox Staging's integer_scaling = vertical), the shape kept the same way.
 enum { W16_FIT_SCREEN, W16_FIT_WHOLE, W16_FIT_COUNT };
+extern const char *const w16_dos_fit_names[W16_FIT_COUNT];        // "Fit the screen", "Whole steps"
 
 struct w16_prefs {
     int scale;                       // W16_SCALE_*
@@ -209,10 +218,13 @@ int w16_prefs_save_program(const char *exe, const struct w16_prefs *p, unsigned 
 // overrides untouched. 0, or -1
 // for a word that is none of those or a file that could not be written.
 int w16_prefs_save_effect(const char *exe, const char *word);
-// `exe`'s own dos_fullscreen, its other overrides untouched. 0, or -1.
-int w16_prefs_save_fullscreen(const char *exe, int on);
-// `exe`'s own dos_manager (W16_MGR_*), its other overrides untouched. 0, or -1.
-int w16_prefs_save_dos_manager(const char *exe, int manager);
+// ONE of `exe`'s own keys set to `word` as its file spells it (`dos_speed` `486`, `dos_fullscreen` `on`), its
+// other overrides untouched -- for hlpbroker, saving what a sandboxed w16's window changed. Only the keys
+// in `allowed` (a bit per enum w16_prog_key) and only a word the key takes: 0, or -1 for anything else
+// and for a file that could not be written.
+int w16_prefs_save_word(const char *exe, const char *key, const char *word, unsigned allowed);
+// The word `value` is written as for program key `k` (BOOL and WORD keys), NULL for none.
+const char *w16_prefs_word(int k, int value);
 
 // THE LAUNCHER'S FOLDERS, as many as there are: `folders=N` and
 // folderI / folderI_name in ~/.config/win16.conf; with no `folders`, the

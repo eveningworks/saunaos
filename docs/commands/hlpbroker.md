@@ -36,7 +36,12 @@ closes and never taken again; a later `EFFECT` line with `off`,
 `subtle`, `soft`, `classic` or `curved` (the CRT presets' words) sets
 that program's `effect` and `crt_*` keys in `~/.config/win16/<program>.conf`,
 and `custom` turns the effect on with the look the file already holds;
-nothing else is written.
+nothing else is written. A `SET` line, a key and its word (`SET`, tab,
+`dos_speed`, tab, `486`) keeps what a DOS program's window changed -- its
+menu bar, Alt+Enter, "Run with HIMEM only" -- for the keys a DOS window
+owns alone: `scale`, `dos_speed`, `dos_sound`, `dos_memory`,
+`dos_manager`, `dos_fullscreen` and `dos_fit`, and only a word the key
+takes. Any other key, a drive or a path, is refused and logged.
 
 It takes no options.
 
@@ -48,7 +53,7 @@ be a way to start anything. A window has to be opened, though, so the
 right to do so is split off: this process starts before `w16`'s sandbox
 closes, runs exactly one program (`/bin/wm/apps/hlpview`), and checks
 the options it passes. A `w16` that has been taken over can open a help
-file, and change its own program's screen effect, and do no more -- not
+file, and change its own program's screen effect and window settings, and do no more -- not
 its drive C:, not another program's settings -- the shape of OpenBSD's
 privilege separation rather than a sandbox with a hole in it.
 

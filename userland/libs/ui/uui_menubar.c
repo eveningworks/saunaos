@@ -143,7 +143,7 @@ static void level_size(const struct uui_menu_item *items, int count,
         if (is_sep(it)) continue;
         int lw = ugfx_text_width(it->label);
         if (lw > widest) widest = lw;
-        if (!is_sub(it) && it->accel) {
+        if (it->accel) {                     // a submenu's too: its current value, before the arrow
             int aw = ugfx_text_width(it->accel);
             if (aw > widest_accel) widest_accel = aw;
         }
@@ -755,6 +755,11 @@ static void draw_level_at(struct ugfx_surface *s, const struct uui_menubar *m,
 
         if (is_sub(it)) {
             draw_chevron(s, right + arrow_col() / 2, y + h / 2, fg);
+            if (it->accel) {
+                int aw = ugfx_text_width(it->accel);
+                avail -= aw + accel_gap();
+                ugfx_draw_string_clipped(s, right - aw, ty, aw, it->accel, off ? fg : m_accel_fg(m), rb);
+            }
         } else if (it->accel) {
             int aw = ugfx_text_width(it->accel);
             avail -= aw + accel_gap();

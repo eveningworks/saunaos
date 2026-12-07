@@ -1236,6 +1236,16 @@ extern const unsigned g_commdlg_api_n;
 // program run, its image `img` -- QBasic's for a .BAS file, else `path` itself.
 enum { W16_DOS_PROGRAM, W16_DOS_BATCH, W16_DOS_PROMPT };
 int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t size, const char *tail, int kind);
+// dosapp16.c: the `dos_speed` setting's W16_DOS_* `s` as the machine's speed, into g_w16_dos_speed and
+// g_w16_dos_cycles (run_dos() at the start, the window's Speed menu as it runs).
+void w16_dos_speed_from(int s);
+// w16.c: a screen effect chosen -- 0 Off, 1 + i ucrt_presets[i], W16_FX_CUSTOM the program's own look --
+// set in g_w16_prefs now and, when `keep`, kept for the program's next start (hlpbroker's EFFECT line).
+#define W16_FX_CUSTOM (1u + UCRT_PRESET_COUNT)
+void w16_effect_choose(unsigned k, int keep);
+// w16.c: one of the program's own settings (w16prefs.h's key and its word) kept for its next start
+// through hlpbroker -- the sandbox keeps this process from its settings file. 0, or -1 unsaid.
+int w16_keep_setting(const char *key, const char *word);
 // w16.c: the program's last-run record (w16prefs.h): `what` ("ended", "stopped WHY"), the call it
 // lacked (or NULL), and more lines (NULL none) -- a DOS run's `exit` and `used`.
 void w16_record_last(const char *what, const char *missing, const char *more);

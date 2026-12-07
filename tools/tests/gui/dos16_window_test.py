@@ -95,6 +95,17 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    brings it back, and its action runs the program again under HIMEM only: the screen's top row is
    the program's "No EMM386 here" (it found no EMS), the bar says HIMEM only is kept, the program's
    settings file says `dos_manager=himem`, and a key ends it with no offer.
+15. **The menu bar and free resizing** (M1, R1): vgademo.com in mode 13h. The bar across the top is drawn
+   (light, its titles' dark text in it) and the picture starts below it; View opens its menu, a popup
+   drawn in the menu's light colour over the picture. View > Screen effect > Classic CRT changes the
+   picture as it runs and is kept (`effect=on`); Off gives the very picture back. The window sized to
+   900 wide by `gui resize`: the 13h picture fitted at 4:3 below the bar with black either side, each
+   swatch where that fit puts it; a key (12h) and another (text, the end) keep the person's size, the
+   text picture fitted at 720:400. The window menu's Maximize fits it to the screen's room; View >
+   Size > 100% gives it back the 720x400 box. Under typing (5), F10 and Alt+X are the program's: its
+   screen shows their scan codes, no menu opens.
+
+Every check above reads the picture below the menu bar, at its rect from the bar's own reported height.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
@@ -106,7 +117,9 @@ RUNNER = {"name": "dos16_window",
                     "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager, "
                     "VGA graphics at 4:3, a 32-bit DPMI program drawing mode X, the mouse (seamless, Ctrl+F10's lock), "
                           "VESA's SVGA modes at their own size and shrunk to fit, fullscreen (Alt+Enter, the window "
-                          "menu, fit and whole steps, kept per program)"}
+                          "menu, fit and whole steps, kept per program), the menu bar (drawn, a menu opened, a "
+                          "screen effect live, Alt and F10 still the program's), free resizing (4:3 on black, a "
+                          "size kept across modes, maximize, View > Size)"}
 
 import argparse
 import os
@@ -124,6 +137,7 @@ from dos16_hostcheck import font  # noqa: E402
 DIR = "/usr/share/w16/dos"
 CONF = "/home/user/.config/win16/usr_share_w16_dos_{}.conf"
 W, H = 720, 400
+STATUS_H = [0]                                         # the status bar's height, measured by the first window
 GREY, BLACK = (170, 170, 170), (0, 0, 0)
 
 
@@ -149,11 +163,41 @@ def expected(rows, cursor):
     return im
 
 
+def bar_h(dbg, title):
+    """The menu bar's height: the picture starts below it (0 for a window reporting none)."""
+    m = poll(lambda: dbg.widgets(title).get("menu"), 5)
+    return m["h"] if m else 0
+
+
+def pic(dbg, title):
+    """The window's content rect from the menu bar down -- the picture, then the status bar."""
+    w = dbg.window(title)
+    if not w:
+        return None
+    c, mb = dict(w["content"]), bar_h(dbg, title)
+    c["y"] += mb
+    c["h"] -= mb
+    return c
+
+
+def status_h(dbg):
+    """The status bar's height: run_one's measure, or hello.com's ended window's when no run_one came first."""
+    if not STATUS_H[0]:
+        conf, title = CONF.format("hello.com"), "HELLO.COM - DOS"
+        dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+        win = dbg.spawn(f"/bin/w16 {DIR}/hello.com", title)
+        if win:
+            STATUS_H[0] = win["content"]["h"] - bar_h(dbg, title) - H
+            dbg.close_window(title)
+        dbg.as_user(f"rm -f {conf}")
+    return STATUS_H[0]
+
+
 def screen_of(dbg, qmp, win, tmp, name):
     from PIL import Image
     path = os.path.join(tmp, f"dos16_{name}.png")
     qmp.screenshot(path)
-    c = win["content"]
+    c = pic(dbg, win["title"]) or win["content"]
     with Image.open(path) as im:
         return im.convert("RGB").crop((c["x"], c["y"], c["x"] + W, c["y"] + H))
 
@@ -180,6 +224,7 @@ def run_one(dbg, qmp, res, tmp, prog, args, rows, cursor):
     c = win["content"]
     res.check(f"{prog}: the window holds the 720x400 screen at scale 1", c["w"] == W and c["h"] > H,
               f"content {c['w']}x{c['h']}")
+    STATUS_H[0] = c["h"] - bar_h(dbg, title) - H
     ended = poll(lambda: "close" in dbg.widgets(title), 10)
     res.check(f"{prog}: its end shows Run again and Close", ended and "again" in dbg.widgets(title),
               f"widgets {sorted(dbg.widgets(title))}")
@@ -200,17 +245,20 @@ def typing(dbg, qmp, res, tmp):
         return
     c = win["content"]
     dbg.settle()
-    for k in ("a", "d", "a", "ret", "x", "f1", "esc"):   # the BIOS's buffer holds them until the program asks
+    for k in ("a", "d", "a", "ret", "x", "f1", "f10"):   # the BIOS's buffer holds them until the program asks
         qmp.send_key(k)
+    qmp.combo(["alt", "x"])                            # Alt and F10 are the program's while it runs, not the bar's
+    qmp.send_key("esc")
     ended = poll(lambda: "close" in dbg.widgets(title), 10)
     res.check("keys.com ends once Esc reaches it through the window (Run again and Close appear)", ended,
               f"widgets {sorted(dbg.widgets(title))}")
     dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
     dbg.settle()
-    rows = ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00", "Bye."]
-    n, first = differs(screen_of(dbg, qmp, win, tmp, "keys"), expected(rows, (6, 0)))
-    res.check("the typed name, each key's scan code and character, and the end, dot for dot", n == 0,
-              f"{n} pixels differ, first {first}")
+    rows = ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00", "Key 4400",
+            "Key 2D00", "Bye."]
+    n, first = differs(screen_of(dbg, qmp, win, tmp, "keys"), expected(rows, (8, 0)))
+    res.check("the typed name, each key's scan code and character -- F10 and Alt+X the program's, no menu over "
+              "the screen -- and the end, dot for dot", n == 0, f"{n} pixels differ, first {first}")
 
 
 def typed(qmp, text):
@@ -301,7 +349,7 @@ def graphics(dbg, qmp, res, tmp):
         return w["content"] if w else None
 
     grew = poll(lambda: content() and content()["w"] == GW and content()["h"] > GH, 15)
-    c = content()
+    c = pic(dbg, title)
     res.check("mode 13h gives the window the 640x480 4:3 picture (G3), the status bar below it", grew,
               f"content {c and (c['w'], c['h'])}")
     if not grew:
@@ -364,20 +412,23 @@ def svga(dbg, qmp, res, tmp):
         w = dbg.window(title)
         return w["content"] if w else None
 
-    grew = poll(lambda: content() and content()["w"] == 800 and content()["h"] > 600, 15)
+    bar = bar_h(dbg, title) + status_h(dbg)            # the menu bar and the status bar
+    # Its own size, 800x600 -- unless the screen's room is less (the 720-line test screen, under a menu bar,
+    # a status bar, a title bar and the taskbar, is): then shrunk to fit at 4:3, still past G3's 640.
+    grew = poll(lambda: content() and 640 < content()["w"] <= 800 and abs(content()["w"] * 3 - (content()["h"] - bar) * 4) <= 4, 15)
     c = content()
-    res.check("103h's 800x600 is shown at its own size (V1), not in G3's 640x480 box, the status bar below it", grew,
-              f"content {c and (c['w'], c['h'])}")
+    res.check("103h's 800x600 is shown at its own size (V1) or shrunk only to fit the screen, at 4:3, not in G3's "
+              "640x480 box, the status bar below it", grew, f"content {c and (c['w'], c['h'])}, bars {bar}")
     if not grew:
         dbg.as_user(f"rm -f {CONF.format(prog)}")
         dbg.close_window(title)
         return
-    bar = c["h"] - 600
+    sw = c["w"]                                        # 800 at 1:1, or the shrunk width
     dbg.warp_cursor(qmp, 5, 5)
     path = os.path.join(tmp, "dos16_svga.png")
 
     def shot():
-        cc = content()
+        cc = pic(dbg, title)
         qmp.screenshot(path)
         with Image.open(path) as im:
             return im.convert("RGB").crop((cc["x"], cc["y"], cc["x"] + cc["w"], cc["y"] + cc["h"]))
@@ -385,18 +436,25 @@ def svga(dbg, qmp, res, tmp):
     def hexat(im, x, y):
         return "%02x%02x%02x" % im.getpixel((x, y))
 
-    def swatch(i):                                     # the grid's (16,12) origin, 48x35 a swatch, 1:1
-        return 16 + (i % 16) * 48 + 20, 12 + (i // 16) * 35 + 17
+    def swatch(i):                                     # the grid's (16,12) origin, 48x35 a swatch, at sw/800
+        return (16 + (i % 16) * 48 + 20) * sw // 800, (12 + (i // 16) * 35 + 17) * sw // 800
 
     poll(lambda: hexat(shot(), *swatch(15)) == "ffffff", 20)
     im = shot()
     bad = [f"{i} at {swatch(i)} is {hexat(im, *swatch(i))}, not {want}" for i, want in DAC13.items()
            if hexat(im, *swatch(i)) != want]
-    gap = hexat(im, 16 + 44 + 1, 29)
-    res.check("103h's grid through the bank: each swatch the VGA's default colour at its 1:1 place, a gap black",
+    gap = hexat(im, (16 + 46) * sw // 800, 29 * sw // 800)
+    res.check("103h's grid through the bank: each swatch the VGA's default colour at its place, a gap black",
               not bad and gap == "000000", "; ".join(bad[:4]) + f"; gap {gap}")
     qmp.send_key("x")
-    fit = poll(lambda: content() and content()["w"] != 800 and content()["w"] < 1024, 20)
+    def ramps():                                       # 117h on screen: its blue ramp's last step, where it fits
+        cc = content()
+        if not cc or cc["w"] >= 1024:
+            return False
+        w, h = cc["w"], cc["h"] - bar
+        return hexat(shot(), 1008 * w // 1024, 640 * h // 768) == "0000ff"
+    # 800x600 and 1024x768 may both be shrunk to the same room: the ramps say the mode changed.
+    fit = poll(ramps, 20)
     c = content()
     pw, ph = (c["w"], c["h"] - bar) if c else (0, 0)
     res.check("117h's 1024x768 is shrunk to fit the 720-line screen, at 4:3", fit and abs(pw * 3 - ph * 4) <= 4,
@@ -408,7 +466,6 @@ def svga(dbg, qmp, res, tmp):
               bool(c) and c["y"] + c["h"] <= top, f"content bottom {c and c['y'] + c['h']}, taskbar at {top}")
     if fit:
         want = {"ff0000": 128, "00fb00": 384, "0000ff": 640}   # each band's middle line, its step 31 at x 1008
-        poll(lambda: hexat(shot(), 1008 * pw // 1024, 640 * ph // 768) == "0000ff", 20)
         im = shot()
         got = {k: hexat(im, 1008 * pw // 1024, y * ph // 768) for k, y in want.items()}
         dark = hexat(im, 16 * pw // 1024, 128 * ph // 768)
@@ -441,7 +498,7 @@ def dpmi(dbg, qmp, res, tmp):
         return w["content"] if w else None
 
     grew = poll(lambda: content() and content()["w"] == GW and content()["h"] > GH, 15)
-    c = content()
+    c = pic(dbg, title)
     res.check("the DPMI program's mode 13h gives the window its 4:3 picture", grew, f"content {c and (c['w'], c['h'])}")
     if not grew:
         return
@@ -486,7 +543,8 @@ def mouse(dbg, qmp, res, tmp):
     res.check(f"{prog} opens its window", win is not None, "no window")
     if not win:
         return
-    c = win["content"]
+    c = pic(dbg, title)
+
     def top(col, row, clicks):
         return f"Mouse at column {col}, row {row}. Buttons 0, clicks {clicks}."
 
@@ -607,7 +665,7 @@ def fullscreen(dbg, qmp, res, tmp):
                   and poll(lambda: "dos_fullscreen=off" in kept(), 10), f"state {state()}, content {content()}, {kept()}")
         dbg.key(ord(" "), mods="alt")
         row = dbg.ctxmenu_row("Fullscreen")
-        res.check("the window menu offers Fullscreen for the fixed-size DOS window", row is not None,
+        res.check("the window menu offers Fullscreen for the DOS window", row is not None,
                   dbg.send("gui ctxmenu"))
         if row:
             dbg.click(*row)
@@ -704,6 +762,7 @@ def himem_offer(dbg, qmp, res, tmp):
 
     c = dbg.window(title)["content"]
     o = dbg.widgets(title)["offer"]
+    mb = bar_h(dbg, title)
     dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
     dbg.settle()
     im = shot()
@@ -711,11 +770,11 @@ def himem_offer(dbg, qmp, res, tmp):
     above = (c["x"] + W // 2, c["y"] + o["y"] - 20)                    # the picture above it: black
     tint, black = im.getpixel(strip_at), im.getpixel(above)
     res.check("the strip lies over the picture's bottom, the bar untouched, the window its size without it",
-              o["y"] + o["h"] == H and o["w"] == W and c["w"] == W and c["h"] > H,
+              o["y"] + o["h"] == mb + H and o["w"] == W and c["w"] == W and c["h"] > mb + H,
               f"offer {o}, content {c['w']}x{c['h']}")
     res.check("the strip's tint is drawn there, the picture above it black",
               sum(tint) > 500 and tint[2] > tint[0] and black == BLACK, f"strip {tint}, above {black}")
-    top = shot().crop((c["x"], c["y"], c["x"] + W, c["y"] + 16))
+    top = shot().crop((c["x"], c["y"] + mb, c["x"] + W, c["y"] + mb + 16))
     n, first = differs(top, expected(["NOEMM needs the whole machine: please remove EMM386 and run it again."],
                                      None).crop((0, 0, W, 16)))
     res.check("its screen's top row is the program's refusal, dot for dot", n == 0, f"{n} pixels differ, first {first}")
@@ -755,7 +814,7 @@ def himem_offer(dbg, qmp, res, tmp):
     running = poll(lambda: "again" not in dbg.widgets(title) and "offer" not in dbg.widgets(title), 6)
     dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
     dbg.settle()
-    top = shot().crop((c["x"], c["y"], c["x"] + W, c["y"] + 16))
+    top = shot().crop((c["x"], c["y"] + mb, c["x"] + W, c["y"] + mb + 16))
     n, first = differs(top, expected(["No EMM386 here: NOEMM runs. Press a key to end."], None).crop((0, 0, W, 16)))
     kept = poll(lambda: "dos_manager=himem" in dbg.as_user(f"cat {conf}"), 6)
     res.check("Run with HIMEM only runs it again under HIMEM only (no EMS found, dot for dot) and keeps that",
@@ -767,6 +826,196 @@ def himem_offer(dbg, qmp, res, tmp):
               f"widgets {sorted(dbg.widgets(title))}")
     dbg.close_window(title)
     dbg.as_user(f"rm -f {conf} {last}")
+
+
+LOG = []                                               # every w16-dos layout line, kept: the log is read once
+
+
+def layout(dbg):
+    """The DOS window's own report of its LAST frame: {"menu.title 1": (x, y, w, h), "menu.open": 0, ...},
+    content-relative. A frame's block starts at the bar's own line -- the bar is in every window frame."""
+    LOG.extend(dbg.logs("w16-dos: layout ", clear=True))
+    starts = [i for i, ln in enumerate(LOG) if "w16-dos: layout menu " in ln]
+    r = {}
+    for ln in LOG[starts[-1]:] if starts else []:
+        parts = ln.split("w16-dos: layout ", 1)[1].split()
+        try:
+            nums = [int(v) for v in parts[1:]]
+        except ValueError:
+            continue
+        if len(nums) == 1:
+            r[parts[0]] = nums[0]
+        elif len(nums) >= 4:
+            r[" ".join([parts[0]] + [str(n) for n in nums[:-4]])] = tuple(nums[-4:])
+    return r
+
+
+def menu_click(dbg, title, key):
+    """Click the menu part `key` ("menu.title 1", "menu.item 1 3") once the window reports it."""
+    lay = {}
+
+    def there():
+        lay.update(layout(dbg))
+        return key in lay
+    if not poll(there, 8):
+        return None
+    c = dbg.window(title)["content"]
+    x, y, w, h = lay[key]
+    dbg.click(c["x"] + x + w // 2, c["y"] + y + h // 2)
+    return lay[key]
+
+
+def menu_resize(dbg, qmp, res, tmp):
+    """vgademo.com: the menu bar drawn, View opened, an effect live, then the window sized freely."""
+    from PIL import Image
+    prog, title = "vgademo.com", "VGADEMO.COM - DOS"
+    conf = CONF.format(prog)
+    dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+    LOG.clear()
+    dbg.logs("w16-dos: layout ", clear=True)
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window for the menu bar", win is not None, "no window")
+    if not win:
+        return
+    path = os.path.join(tmp, "dos16_menu.png")
+
+    def content():
+        w = dbg.window(title)
+        return w["content"] if w else None
+
+    def shot():
+        qmp.screenshot(path)
+        with Image.open(path) as im:
+            return im.convert("RGB")
+
+    def hexat(im, x, y):
+        return "%02x%02x%02x" % im.getpixel((x, y))
+
+    def swatches(im, box):                             # 13h's grid where the picture box puts it
+        x0, y0, w, h = box
+        out = []
+        for i, want in DAC13.items():
+            got = hexat(im, x0 + ((i % 16) * 20 + 10) * w // 320, y0 + ((i // 16) * 12 + 6) * h // 200)
+            if got != want:
+                out.append(f"{i} is {got}, not {want}")
+        return out
+
+    try:
+        if not poll(lambda: content() and content()["w"] == GW, 15):
+            res.check("mode 13h before the menu bar's checks", False, f"content {content()}")
+            return
+        c, mb = content(), bar_h(dbg, title)
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        dbg.settle()
+        box = (c["x"], c["y"] + mb, GW, GH)
+        poll(lambda: not swatches(shot(), box), 10)
+        im = shot()
+        lay = layout(dbg)
+        t = lay.get("menu.title 0")                    # Program: its words dark on the light bar
+        ink = [im.getpixel((c["x"] + x, c["y"] + y)) for x in range(t[0], t[0] + t[2]) for y in range(t[1], t[1] + t[3])] if t else []
+        ground = im.getpixel((c["x"] + c["w"] - 4, c["y"] + mb // 2))
+        res.check("the menu bar is drawn across the top, light with its titles' dark text, the picture below it",
+                  mb > 0 and sum(ground) > 500 and any(sum(p) < 300 for p in ink) and not swatches(im, box),
+                  f"bar {mb} px, ground {ground}, title 0 {t}, darkest {min(map(sum, ink)) if ink else None}, "
+                  f"{'; '.join(swatches(im, box)[:3])}")
+
+        before = im.crop(box[:2] + (box[0] + GW, box[1] + GH))   # no menu over it
+        # View opens its menu: a popup in the menu's colour over the picture.
+        menu_click(dbg, title, "menu.title 1")
+        opened = poll(lambda: "menu.popup 0" in layout(dbg), 6)
+        pop = layout(dbg).get("menu.popup 0")
+        dbg.settle()
+        im = shot()
+        inside = im.getpixel((c["x"] + pop[0] + pop[2] - 6, c["y"] + pop[1] + pop[3] // 2)) if pop else None
+        res.check("View opens its menu, drawn over the picture in the menu's light colour",
+                  opened and pop and pop[1] >= mb - 2 and sum(inside) > 600, f"popup {pop}, inside {inside}")
+
+        # Screen effect > Classic CRT: the picture changes as it runs; Off gives it back.
+        menu_click(dbg, title, "menu.item 0 1")       # Screen effect
+        poll(lambda: "menu.item 1 3" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 1 3")       # Classic CRT
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        n = {}
+
+        def changed():
+            n["d"] = differs(shot().crop(box[:2] + (box[0] + GW, box[1] + GH)), before)[0]
+            return n["d"] > GW * GH // 10
+        live = poll(changed, 8)
+        kept = poll(lambda: "effect=on" in dbg.as_user(f"cat {conf}"), 6)
+        res.check("View > Screen effect > Classic CRT changes the running picture, and is kept (effect=on)",
+                  live and kept, f"{n.get('d')} pixels changed, conf {dbg.as_user(f'cat {conf}')!r}")
+        menu_click(dbg, title, "menu.title 1")
+        poll(lambda: "menu.item 0 1" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 1")
+        poll(lambda: "menu.item 1 0" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 1 0")       # Off
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        back = poll(lambda: differs(shot().crop(box[:2] + (box[0] + GW, box[1] + GH)), before)[0] == 0, 8)
+        res.check("...and Off gives the very picture back", back,
+                  f"{differs(shot().crop(box[:2] + (box[0] + GW, box[1] + GH)), before)} differ, "
+                  f"conf {dbg.as_user(f'cat {conf}')!r}")
+
+        # Free resizing: 900 wide, the 4:3 picture fitted below the bar on black.
+        sb = c["h"] - mb - GH
+        dbg.send(f"gui resize 900 {mb + 420 + sb}")
+        grew = poll(lambda: content() and content()["w"] == 900, 8)
+        c = content()
+        fit = (c["x"] + (900 - 560) // 2, c["y"] + mb, 560, 420)   # 420 lines at 4:3 is 560 wide
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        poll(lambda: not swatches(shot(), fit), 10)
+        im = shot()
+        side = (hexat(im, c["x"] + 60, c["y"] + mb + 200), hexat(im, c["x"] + 900 - 60, c["y"] + mb + 200))
+        res.check("sized 900 wide, the 13h picture is fitted at 4:3 below the bar, black either side",
+                  grew and not swatches(im, fit) and side == ("000000", "000000"),
+                  f"content {c and (c['w'], c['h'])}, {'; '.join(swatches(im, fit)[:3])}, sides {side}")
+        qmp.send_key("x")                              # 12h: the same box
+        qmp.send_key("x")                              # text: a new box, and the program's end
+        ended = poll(lambda: "close" in dbg.widgets(title), 15)
+        c2 = content()
+        res.check("a mode change keeps the size the person chose (900 wide, not the text box's 720)",
+                  ended and c2 and (c2["w"], c2["h"]) == (c["w"], c["h"]), f"content {c2}")
+        if ended:
+            # Text at 720:400 in the 900 x 420 room: 420 lines would be 756 wide, so 756 x 420, 72 px of black
+            # either side -- the first text row's "VGA demo done." starts 72 px in.
+            dbg.settle()
+            im = shot()
+            row = [hexat(im, c["x"] + x, c["y"] + mb + 8) for x in range(60, 90)]
+            res.check("...the text picture fitted at its own shape: black to its left edge, the text from there",
+                      all(h == "000000" for h in row[:11]) and any(h != "000000" for h in row[12:]), f"row {row}")
+
+        # Maximize: the picture fitted to the larger room; View > Size > 100% gives the box back.
+        dbg.key(ord(" "), mods="alt")
+        row = dbg.ctxmenu_row("Maximize")
+        if row:
+            dbg.click(*row)
+        big = poll(lambda: content() and content()["w"] > 900, 8)
+        res.check("the window menu's Maximize makes the DOS window as large as the screen's room", row is not None and big,
+                  f"row {row}, content {content()}")
+        menu_click(dbg, title, "menu.title 1")
+        poll(lambda: "menu.item 0 0" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 0")       # Size
+        poll(lambda: "menu.item 1 1" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 1 1")       # 100%
+        boxed = poll(lambda: content() and (content()["w"], content()["h"]) == (W, mb + H + sb), 10)
+        res.check("View > Size > 100% gives the window back the 720x400 text box", boxed, f"content {content()}")
+
+        # Closed in 13h, the desktop remembers that size and proposes it at the next start; that is not the
+        # person's size, so the window still follows the modes: its text end is 720 wide again.
+        dbg.close_window(title)
+        dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+        at13 = poll(lambda: content() and content()["w"] == GW, 15)
+        dbg.close_window(title)
+        dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+        poll(lambda: content() and content()["w"] == GW, 15)
+        qmp.send_key("x")
+        qmp.send_key("x")
+        follows = poll(lambda: "close" in dbg.widgets(title) and content()["w"] == W, 15)
+        res.check("a size the desktop remembered from a run closed in 13h is not the person's: the next run's "
+                  "text end is 720 wide again", at13 and follows, f"content {content()}")
+    finally:
+        dbg.close_window(title)
+        dbg.as_user(f"rm -f {conf}")
+
 
 
 def main():
@@ -815,6 +1064,7 @@ def main():
         mouse(dbg, qmp, res, args.tmp)
         fullscreen(dbg, qmp, res, args.tmp)
         himem_offer(dbg, qmp, res, args.tmp)
+        menu_resize(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

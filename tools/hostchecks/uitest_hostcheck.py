@@ -272,6 +272,11 @@ CONTROLS = [
      "        scroll = cap > 0 && h > cap && cap >= 4 * row_height();\n        if (scroll) h = cap;\n        place(",
      "        scroll = 0;\n        place(",
      ["menuscroll"]),
+    # A submenu's value never measured: the popup no wider for it, "Speed  Pentium >" cut or overdrawn.
+    ("userland/libs/ui/uui_menubar.c",
+     "        if (it->accel) {                     // a submenu's too",
+     "        if (!is_sub(it) && it->accel) {      // a submenu's too",
+     ["menuvalue"]),
     # The rename box at the default 128 bytes: a long name opens cut, and
     # Enter renames the file to the cut name.
     ("userland/libs/ui/uui_fileview.c",

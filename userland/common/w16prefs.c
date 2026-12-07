@@ -38,6 +38,19 @@ static const char *const DOS_MGR_WORDS[] = { "emm386", "noems", "himem" };
 // 3000 w16 ran everything at before there was a choice.
 const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT] = { 0, 300, 1500, 3000, 7800, 26800, 60000, 0 };
 const uint32_t w16_dos_mem_mb[W16_DOS_MEM_COUNT] = { 4, 8, 16, 32, 64 };
+// The canvas's S1: speed named for a machine of the day.
+const char *const w16_dos_speed_names[W16_DOS_SPEED_COUNT] = {
+    "Auto: as fast as it needs", "Like an 8088, 4.77 MHz", "Like a 286, 12 MHz", "Like a 386SX, 16 MHz",
+    "Like a 386DX, 33 MHz", "Like a 486DX2, 66 MHz", "Like a Pentium, 90 MHz", "As fast as it goes" };
+const char *const w16_dos_speed_short[W16_DOS_SPEED_COUNT] = { "Auto", "8088", "286", "386SX", "386DX",
+                                                               "486DX2", "Pentium", "Fastest" };
+const char *const w16_dos_sound_names[W16_DOS_SOUND_COUNT] = { "Sound Blaster 16", "Sound Blaster Pro 2",
+                                                               "Sound Blaster 2.0", "AdLib only", "PC speaker only" };
+const char *const w16_dos_mem_names[W16_DOS_MEM_COUNT] = { "4 MB", "8 MB", "16 MB", "32 MB", "64 MB" };
+const char *const w16_dos_mgr_names[W16_DOS_MGR_COUNT] = { "EMM386: EMS, V86 mode", "EMM386 NOEMS: V86 mode",
+                                                           "HIMEM only: real mode" };
+const char *const w16_dos_mgr_short[W16_DOS_MGR_COUNT] = { "EMM386", "EMM386 NOEMS", "HIMEM only" };
+const char *const w16_dos_fit_names[W16_FIT_COUNT] = { "Fit the screen", "Whole steps" };
 
 static int is_abs_path(const char *v) { return v[0] == '/' || v[0] == 0; }
 
@@ -257,19 +270,31 @@ int w16_prefs_save_effect(const char *exe, const char *word) {
     return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | W16_EFFECT_MASK);
 }
 
-int w16_prefs_save_fullscreen(const char *exe, int on) {
-    static struct w16_prefs own;
-    w16_prefs_load(&own, exe);
-    own.dos_fullscreen = on != 0;
-    return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | 1u << W16K_DOS_FULLSCREEN);
+const char *w16_prefs_word(int k, int value) {
+    if (k < 0 || k >= w16_prefs_program_keys) return 0;
+    const struct upref *u = &w16_prefs_keys[k];
+    if (u->type == UPREF_BOOL) return value ? "on" : "off";
+    if (u->type == UPREF_WORD && value >= 0 && value < u->hi) return u->words[value];
+    return 0;
 }
 
-int w16_prefs_save_dos_manager(const char *exe, int manager) {
-    if (manager < 0 || manager >= W16_DOS_MGR_COUNT) return -1;
-    static struct w16_prefs own;
-    w16_prefs_load(&own, exe);
-    own.dos_manager = manager;
-    return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | 1u << W16K_DOS_MANAGER);
+int w16_prefs_save_word(const char *exe, const char *key, const char *word, unsigned allowed) {
+    for (int k = 0; k < w16_prefs_program_keys; k++) {
+        const struct upref *u = &w16_prefs_keys[k];
+        if (strcmp(u->key, key)) continue;
+        if (!(allowed & (1u << k)) || (u->type != UPREF_BOOL && u->type != UPREF_WORD)) return -1;
+        int v = -1;
+        if (u->type == UPREF_BOOL) v = !strcmp(word, "on") ? 1 : !strcmp(word, "off") ? 0 : -1;
+        else
+            for (int i = 0; i < u->hi; i++)
+                if (!strcmp(u->words[i], word)) v = i;
+        if (v < 0) return -1;
+        static struct w16_prefs own;                 // ~3 KB with the drives: not on the stack
+        w16_prefs_load(&own, exe);
+        *(int *)((char *)&own + u->off) = v;
+        return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | 1u << k);
+    }
+    return -1;
 }
 
 // --- the launcher's folders ----------------------------------------------------------

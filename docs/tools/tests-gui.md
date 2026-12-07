@@ -2742,8 +2742,8 @@ runs first**: a `doom1.wad` with one
   parked off it); the end shows Run again and Close; Run again runs it
   afresh (its `(run 2)` log line) and ends with the same screen; Close
   shuts the window; `keys.com` typed into through QEMU's own keyboard
-  (`ada`, Enter, `x`, F1, Esc), so it must END and its screen equal the
-  echoed name and each key's codes; `w16 --prompt` typed into (`hello` --
+  (`ada`, Enter, `x`, F1, F10, Alt+X, Esc), so it must END and its screen equal the
+  echoed name and each key's codes -- F10 and Alt+X the program's, not the menu bar's; `w16 --prompt` typed into (`hello` --
   the banner, command, output and next prompt dot for dot -- then `keys`,
   the title `KEYS - DOS Prompt` while it runs and back after, and `exit`
   closing the window); and at that prompt `keyb fi`, then the keys at US
@@ -2758,9 +2758,10 @@ runs first**: a `doom1.wad` with one
   w16's DPMI host: mode X filled by translated MOV stores, each band's
   middle its default DAC colour at 4:3 (a JIT writing past the VGA's
   window leaves it black), then a key and "DPMI demo done." dot for dot.
-  Then `vbedemo.com`, VESA: 103h's 800x600 shown at its own size with its
-  grid's swatches 1:1, then 117h's 1024x768 in 65,536 colours shrunk to
-  fit the 720-line screen at 4:3 and moved above the taskbar by toywm,
+  Then `vbedemo.com`, VESA: 103h's 800x600 shown at its own size, or shrunk
+  only as far as the screen's room makes it (the 720-line test screen, under
+  the menu bar, does), its grid's swatches where that puts them, then 117h's
+  1024x768 in 65,536 colours shrunk to fit the 720-line screen at 4:3 and moved above the taskbar by toywm,
   each ramp's brightest step its pure colour, then "VESA demo done." 
   Then the mouse, with `mousedemo.com`:
   the real pointer parked over cell (40,12) makes its top row say so dot
@@ -2776,7 +2777,17 @@ runs first**: a `doom1.wad` with one
   by one whose offer strip never shows (the "Run with HIMEM only" checks:
   `noemm.com` under EMM386 ends with the strip over the picture's bottom,
   ? opens "About HIMEM only", x hides it, the action runs it again under
-  HIMEM only and keeps `dos_manager=himem`).
+  HIMEM only and keeps `dos_manager=himem`). Every picture check reads below the menu bar, at its
+  reported height. Then the menu bar and free resizing, with `vgademo.com` in 13h: the bar drawn light
+  with its titles' dark text, View's popup light over the picture, Screen effect > Classic CRT
+  changing the running picture and kept (`effect=on`), Off giving the very picture back; `gui resize`
+  to 900 wide fits 13h at 4:3 on black, swatches where the fit puts them; two keys (12h, then text and
+  the end) keep that size, the text fitted at 720:400 with black to its left; the window menu's
+  Maximize, then View > Size > 100% giving the 720x400 box back. Shown red, each of those, by one
+  broken build (2026-12-07): a black bar and popup, an effect saved but not applied, a picture
+  stretched to its room, a mode change resizing a sized window, F10 opening the bar while a program
+  runs, a Size ignored while maximized. (Black is `0xFF010101` there: `0xFF000000` is
+  `UUI_COLOR_UNSET`, the theme's colour, and a control written with it changes nothing.)
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;

@@ -186,7 +186,7 @@ static struct w16_fx g_fx;
 // The control menu's Screen effect items: ids past a 16-bit WM_SYSCOMMAND's,
 // so no program's own item can be one, and never sent to the program.
 #define FX_ID 0x10000u                   // + 0 Off, + 1 + i ucrt_presets[i], + FX_CUSTOM
-#define FX_CUSTOM (1u + UCRT_PRESET_COUNT)   // its own look, on: shown only when it has one
+#define FX_CUSTOM W16_FX_CUSTOM          // its own look, on: shown only when it has one
 
 static void draw_effect(struct ugfx_surface *s, int cx, int cy, int cw, int ch) {
     int x = w16_up(cx), y = w16_up(cy), w = w16_up(cx + cw) - x, h = w16_up(cy + ch) - y;
@@ -290,18 +290,33 @@ static void build_control_menu(void) {
         w16_menu_add(fx, "Cus&tom", "", FX_ID + FX_CUSTOM, on ? W16_MF_CHECKED : 0);
 }
 
-// Off (0), preset k - 1, or FX_CUSTOM (its own look, on), now and from now
-// on: the program's own setting.
-static void set_effect(struct uapp *a, unsigned k) {
+void w16_effect_choose(unsigned k, int keep) {
     g_w16_prefs.effect = k > 0;
     if (k > 0 && k <= UCRT_PRESET_COUNT) g_w16_prefs.crt = ucrt_presets[k - 1];
-    uapp_redraw(a);
+    if (!keep) return;
     // The sandbox keeps this process from writing its settings: hlpbroker
     // saves them, for this program only.
     char line[32];
     int n = snprintf(line, sizeof line, "EFFECT\t%s\n", k == FX_CUSTOM ? "custom" : ucrt_effect_word((int)k));
     if (g_w16_help_fd < 0 || write(g_w16_help_fd, line, (size_t)n) < 0)
         fprintf(stderr, "w16: could not save the screen effect\n");
+}
+
+int w16_keep_setting(const char *key, const char *word) {
+    char line[64];
+    int n = snprintf(line, sizeof line, "SET\t%s\t%s\n", key, word);
+    if (n >= (int)sizeof line || g_w16_help_fd < 0 || write(g_w16_help_fd, line, (size_t)n) != n) {
+        fprintf(stderr, "w16: could not keep %s for the next start\n", key);
+        return -1;
+    }
+    return 0;
+}
+
+// Off (0), preset k - 1, or FX_CUSTOM (its own look, on), now and from now
+// on: the program's own setting.
+static void set_effect(struct uapp *a, unsigned k) {
+    w16_effect_choose(k, 1);
+    uapp_redraw(a);
 }
 
 // A control-menu choice: the effect's, or a WM_SYSCOMMAND for the program.
@@ -1072,12 +1087,7 @@ static int pick_scale(void) {
 static int run_dos(const char *prog, const uint8_t *img, uint32_t size, int kind) {
     g_w16_q = pick_scale();
     g_w16_method = g_w16_prefs.method;
-    if (!g_cycles) {
-        int s = g_w16_prefs.dos_speed;
-        g_w16_dos_speed = s == W16_DOS_MAX ? DOS16_SPEED_MAX : s > W16_DOS_AUTO && s < W16_DOS_MAX ? DOS16_SPEED_FIXED
-                                                                                                : DOS16_SPEED_AUTO;
-        g_w16_dos_cycles = s > W16_DOS_AUTO && s < W16_DOS_MAX ? w16_dos_speed_cycles[s] : 0;
-    }
+    if (!g_cycles) w16_dos_speed_from(g_w16_prefs.dos_speed);
     w16_dos_start(g_exe);
     return w16_dos_run(g_exe, prog, img, size, g_tail, kind);
 }

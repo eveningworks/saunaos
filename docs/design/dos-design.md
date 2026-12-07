@@ -513,7 +513,8 @@ frame; and the window's G3 (above, "Chosen").
   vectors that just return. QBasic asks for three of them.
 - **The window** (G3): text 720x400, graphics one 640x480 picture (an
   SVGA mode larger than that, since VESA, at its own size); a
-  mode set between them resizes it (`uapp_resize()`), and the status
+  mode set between them resizes it (`uapp_resize()`) -- until the person
+  sizes the window (2026-12-07, below), when it keeps their size -- and the status
   bar names the mode: "VGA 320x200, 256 colours", "EGA 640x350, 16
   colours", "CGA 320x200, 4 colours", "Text 40x25".
 - **A switch on w16's command line stays a switch**: an argument
@@ -1221,8 +1222,10 @@ steps as a per-program choice, kept per program, a hint and a mouse lock.
   now carries `WIN_RESIZE_FULLSCREEN` beside `_MAXIMIZED`, Wayland's
   configure state, so uapp knows a fullscreen the menu made and takes the
   screen's size; leaving it, a fixed window goes back to its `on_size`
-  and hears it through `on_resize`.
-- **The fit** (`full_fit()`): the window's own box -- text's 720x400,
+  and hears it through `on_resize`. Since the window resizes (2026-12-07,
+  below) it needs none of that: a resizable window's menu offers
+  Fullscreen, and `UAPP_FULLSCREEN` stays for a fixed one that wants it.
+- **The fit** (`full_fit()`, `fit_view()` since the window resizes): the window's own box -- text's 720x400,
   VGA's 4:3 640x480, an SVGA mode's own size -- as large as the screen
   takes; `dos_fit=whole` makes the mode's LINES a whole number of the
   screen's each, the width at the same shape: with 4:3 kept, 320x200 can
@@ -1434,7 +1437,7 @@ default memory manager, and the window said only "Ended, exit code 0".
   (a `uui_msgbox` with the same action) and an **x** that hides it until
   the next end. The action saves the program's `dos_manager=himem`
   through hlpbroker (the sandbox keeps w16 from its settings: a `HIMEM`
-  line) and runs it again at once; the bar then says "Running · HIMEM
+  line, since 2026-12-07 `SET dos_manager himem`) and runs it again at once; the bar then says "Running · HIMEM
   only from now on". `uui_infobar` gained the close and help buttons
   (`closable`, `help`; clicks 3 and 4) for it.
 - **The record**: the last-run file's `refused emm386` line
@@ -1451,6 +1454,62 @@ default memory manager, and the window said only "Ended, exit code 0".
   `dos16_window_test.py`'s step 14 drives the strip in the window.
 - **Not built**: Retro Launcher marking the tile (mockup L2, turned down
   for now); a hover state for the strip's ? and x.
+
+## The menu bar and free resizing as built (2026-12-07)
+
+The maintainer's picks, from PNG mockups over a real DOOM window: **M1**, a
+menu bar (DOSBox-X's shape; rejected M2, items in Windows 3.1's control menu,
+and M3, Boxer's status-bar flyout), and **R1**, any size with the picture
+fitted (rejected R2, snapping to the scale's steps). Real systems:
+Windows 3.1's DOS box had the control menu's Settings and Windows 95's a
+toolbar with a font-size list -- its window took only the sizes a font
+gave; DOSBox-X has a menu bar of every option; DOSBox Staging's window
+resizes freely with the picture at its aspect, `integer_scaling` for whole
+steps. SaunaOS follows DOSBox-X for where the settings are and Staging for
+the resize.
+
+- **The bar** is `uui_menubar` (a static tree, `item_flags` for the ticks
+  and the greyed rows), a routed widget so a click that opens or shuts a
+  menu never reaches the DOS mouse. **Program**: Run again, Lock mouse
+  (Ctrl+F10), Close. **View**: Size (Like the desktop, 100%-300%), Screen
+  effect (Off, the presets, and Custom only while the program has a look of
+  its own, as w16.c's control menu does), Full screen (Alt+Enter), Full
+  screen picture (Fit the screen, Whole steps). **Machine**: Speed (the
+  launcher's names, applied between two emulated milliseconds), then "At
+  the next run": Sound card, Memory, Memory manager -- the machine is made
+  at a start, so these wait -- and Run again with these. **Help**: the
+  window's keys. A submenu row shows its value before the arrow ("Speed
+  Auto"): `uui_menubar` draws a submenu's `accel` now.
+- **The mouse only, while a program runs**: Alt and F10 are the game's,
+  as every key is. Once it has ended F10 opens the bar too. While a menu
+  the mouse opened is up, the keys are the menu's, and a key whose press
+  the menu took sends the program no release.
+- **Run again while it runs** asks first (anything unsaved is lost), then
+  stops the CPU thread and starts a fresh machine. An end the old thread
+  posted carries its run number, so it cannot be taken for the new run's.
+- **Kept per program** through hlpbroker, which now takes one `SET` line
+  for a key and its word, for the keys a DOS window owns alone (`scale`,
+  `dos_speed`, `dos_sound`, `dos_memory`, `dos_manager`, `dos_fullscreen`,
+  `dos_fit`) -- one line shape instead of one per key; `FULLSCREEN` and
+  `HIMEM` went. A DOS prompt's changes are its run's alone.
+- **Free resizing**: the window is `UAPP_RESIZABLE` (its floor a 320x200
+  picture under the bar's titles); `fit_view()` fits the box's shape --
+  text's 720:400, VGA's 4:3, an SVGA mode's own -- into the room below the
+  bar on black, `dos_fit=whole` honoured; at exactly the box's size the
+  box is drawn as its scale asks. Until the person sizes it (a drag or
+  Maximize: any proposal after the first timer tick other than the size
+  it asked for) the window follows each mode's box; from then a mode keeps
+  their size, and a Restore back to its own size gives it up again. THE
+  DESKTOP'S REMEMBERED SIZE IS NOT THE PERSON'S: the WM proposes it at
+  create, before the first tick, and it may be the last run's mode box --
+  the window answers with its own size (a smaller one, the work area's
+  fit, is taken); the scale is what a program keeps between runs. View > Size sets the scale and gives the window back to it,
+  a maximized one restored first. 800x600 no longer fits whole on a
+  720-line screen once the bar takes its row: it is shrunk, as any SVGA
+  mode larger than the room.
+- **Tests**: `dos16_window_test.py`'s last case and keys.com's F10 and
+  Alt+X, each shown red by one broken build; `tools/hostchecks/uitest/menuvalue_uitest.c`
+  for the submenu's value, with its control.
 
 ## Not planned
 

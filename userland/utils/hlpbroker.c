@@ -23,8 +23,9 @@
 // written by w16 before its sandbox closes and never taken again, and
 // `EFFECT` with off, a preset's word (ucrt_effect_word) or custom then sets
 // that program's eight effect keys and nothing else (w16_prefs_save_effect). A w16 taken
-// over can change its own program's look -- not its drive C:, not another's. `FULLSCREEN` 0/1 and
-// `HIMEM` keep a DOS program's Alt+Enter and its "Run with HIMEM only" the same way.
+// over can change its own program's look -- not its drive C:, not another's. `SET`, a key and its word
+// keeps what a DOS program's window changed -- its menu bar, Alt+Enter, "Run with HIMEM only" -- the same
+// way, for the keys in SETTABLE alone: the window's own, never a drive or a path.
 //
 // IT ANSWERS ON ITS STANDARD OUTPUT WHEN A HELP WINDOW CLOSES, so the program's FindWindow can wait
 // on it as on Windows (WinBench waits for its licence's window to come and go). Each OPEN and
@@ -41,6 +42,8 @@
 
 #define VIEWER "/bin/wm/apps/hlpview"
 #define LINE_MAX_BYTES 4096
+#define SETTABLE (1u << W16K_SCALE | 1u << W16K_DOS_SPEED | 1u << W16K_DOS_SOUND | 1u << W16K_DOS_MEMORY | \
+                  1u << W16K_DOS_MANAGER | 1u << W16K_DOS_FULLSCREEN | 1u << W16K_DOS_FIT)
 
 static int g_child;
 static unsigned g_seq;                  // OPEN and WINHELP lines received
@@ -172,14 +175,11 @@ int main(void) {
                 fprintf(stderr, "hlpbroker: could not save %s's screen effect\n", program);
             continue;
         }
-        if (!strncmp(line, "FULLSCREEN\t", 11)) {      // a DOS program's Alt+Enter, kept for its next start
-            if (program[0] && w16_prefs_save_fullscreen(program, line[11] == '1') < 0)
-                fprintf(stderr, "hlpbroker: could not save %s's fullscreen\n", program);
-            continue;
-        }
-        if (!strcmp(line, "HIMEM")) {                  // a DOS program's "Run with HIMEM only", kept for its next start
-            if (program[0] && w16_prefs_save_dos_manager(program, W16_MGR_HIMEM) < 0)
-                fprintf(stderr, "hlpbroker: could not save %s's memory manager\n", program);
+        if (!strncmp(line, "SET\t", 4)) {             // a DOS window's own setting, kept for its next start
+            char *key = line + 4, *word = strchr(key, '\t');
+            if (word) *word++ = 0;
+            if (!program[0] || !word || w16_prefs_save_word(program, key, word, SETTABLE) < 0)
+                fprintf(stderr, "hlpbroker: could not save %s's %s\n", program, key);
             continue;
         }
         if (!strcmp(line, "QUIT")) { close_child(); continue; }
