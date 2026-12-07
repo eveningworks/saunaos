@@ -1132,6 +1132,17 @@ machine with none). RTM takes ours, as a 16-bit client.
   folder under Windows 3.x with the game's own DOS launcher hidden as a
   helper. Windows' NE files say 2 (0 before 3.0). `tools/w16/dos/necheck.asm`
   is such a file in the repo.
+- **A PE whose stub is a program is DOS's** (2026-12-07, picked):
+  Comanche's Windows 95 update makes `COMANCHE.EXE` a PE whose 2 KB stub
+  starts `C1.EXE` under DOS. MS-DOS runs any PE's stub; w16 runs only a
+  stub of a real program's size (512 bytes or more, `MZ_REAL_STUB`,
+  measured to the PE header -- MSVC's MZ header claims 1104) with
+  no "cannot be run in DOS mode" / "run under Win32" / "requires
+  Microsoft Windows" in it, and leaves a linker's stub refused -- so a
+  Windows 95 program in a game folder (Warcraft II's editors) is never a
+  DOS tile that only prints that line. `pestub.asm`, `pestd.asm` (a
+  short stub whose header claims more) and `pestmsg.asm` (a linker's
+  message).
 - **Tests**: `tools/w16/dos/pmdos.asm` in `dos16_hostcheck.py` -- the copy
   of itself that goes resident, the second client refused and then
   allowed, the extension, the PSP, both DTAs, a file made, found, read

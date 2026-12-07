@@ -1013,7 +1013,10 @@ the rest in the sweep. Each stays a standalone script with its own
   (the PIT at 1000 Hz under its own INT 8, about 500 emulated ms),
   `synctest` (IRQ 0 synced to the retrace, Tyrian 2000's way: one a frame
   from the control word's edge, taken at a brief unmask), `necheck` (an NE
-  marked for OS/2 runs its DOS stub), `loadtest` (real mode's single-step
+  marked for OS/2 runs its DOS stub), `pestub`, `pestd` and `pestmsg`
+  (a PE whose stub is a program of its own runs it; a short stub in
+  MSVC's shape, and one with a linker's "cannot be run in DOS mode",
+  stay refused), `loadtest` (real mode's single-step
   trap counted across an INT 21h and a POPF clearing TF, SGDT, INT 13h
   for no drive, a 55h child PSP ended back on the parent's stack, the
   timer's interrupt taken while spinning at a segment's offset 0) and

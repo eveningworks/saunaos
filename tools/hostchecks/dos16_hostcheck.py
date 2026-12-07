@@ -160,7 +160,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
-           "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm"]
+           "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
+           "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -227,6 +228,13 @@ CONTROLS = [
      "    if (0) {", "dpmitest"),
     ("an NE marked for OS/2 is taken for Windows'", "mz.c", "&& at + 0x36 < size && sig[0x36] == 1) return 1;",
      "&& at + 0x36 < size && 0) return 1;", "necheck"),
+    ("a PE's own stub is taken for Windows'", "mz.c", "return real_stub(img, size, at);", "return 0 && real_stub(img, size, at);",
+     "pestub"),
+    ("a PE's stub measured by its header's claim", "mz.c",
+     "    uint32_t n = m.load_size < pe_at - m.load_off ? m.load_size : pe_at - m.load_off;",
+     "    uint32_t n = m.load_size;", "pestd"),
+    ("a PE's linker message unread", "mz.c", "SAYS_WINDOWS[i])) return 0;", "SAYS_WINDOWS[i]) && 0) return 0;",
+     "pestmsg"),
     ("an unmasked IRQ waits for the slice's end", "pc16.c", "    if (d->in_slice && pic_ack(d, 1) >= 0) d->cpu.cut = 1;\n",
      "    (void)d;\n", "synctest"),
     ("dup'd handles do not share a position", "dos16.c",
@@ -498,6 +506,7 @@ EXPECT = {
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
     "synctest": ("ended 0", ["SYNC OK"], (1, 0)),
     "necheck": ("ended 0", ["NE STUB OK"], (1, 0)),
+    "pestub": ("ended 0", ["PE STUB OK"], (1, 0)),
     "loadtest": ("ended 0", ["LOAD OK"], (1, 0)),
     "keys": ("ended 0", ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00",
                          "Bye."], (6, 0)),
@@ -685,7 +694,7 @@ def assemble(tmp):
     out = {}
     for s in SAMPLES:
         name = os.path.splitext(os.path.basename(s))[0]
-        exe = name in ("helloexe", "necheck")
+        exe = name in ("helloexe", "necheck", "pestub", "pestd", "pestmsg")
         folder = os.path.join(tmp, name)               # each its own C:, so filetest's file is its own
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, name + (".exe" if exe else ".com"))
@@ -1589,6 +1598,15 @@ def sec_shell(name, exe, files, tmp, fail):
         print(f"  ok  {name}: {end}, the screen reads {rows[-1]!r}")
 
 
+def sec_pestd(name, exe, files, tmp, fail):
+    why = {"pestd": "a short stub whose header claims more", "pestmsg": "a stub with a linker's message"}[name]
+    out = subprocess.run([exe, "run", files[name]], capture_output=True, text=True, errors="replace")
+    if out.returncode == 0 or "not an MZ executable" not in out.stdout + out.stderr:
+        fail(name, f"{name}: a PE with {why} ran as a DOS program:\n{out.stdout}")
+    else:
+        print(f"  ok  {name}: a PE with {why} is not taken for a DOS program")
+
+
 def sec_big(exe, files, tmp, fail):
     out = subprocess.run([exe, "run", files["big"], "--shell"], capture_output=True, text=True, errors="replace").stdout
     if not re.search(r"^stopped not enough memory for the program$", out, re.M):
@@ -1656,6 +1674,7 @@ def sections(msdos=True):
     out += [(n, is_(n), functools.partial(sec_expect, n)) for n in EXPECT]
     out += [("interpreted", is_(*INTERPRETED), sec_interpreted)]
     out += [(n, is_(SHELL[n][0]), functools.partial(sec_shell, n)) for n in SHELL]
+    out += [(n, is_(n), functools.partial(sec_pestd, n)) for n in ("pestd", "pestmsg")]
     out += [("big", is_("big"), sec_big), ("stop", is_("stop"), sec_stop),
             ("mouse", lambda k: k.startswith("mouse"), _listed(lambda e, f, t: mouse_checks(e, f["mousetest"]))),
             ("pixels", is_("pixels"), sec_pixels),

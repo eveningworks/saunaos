@@ -64,12 +64,37 @@ void mz_reloc(const struct mz_image *m, const uint8_t *img, unsigned i, uint16_t
     *seg = rd16(p + 2);
 }
 
+// A PE's DOS stub that is a program of its own -- Comanche's Windows 95 update starts C1.EXE from it,
+// an HX-style stub loads the PE under DOS -- rather than a linker's "cannot be run in DOS mode": a
+// load module of a real program's size, with no such message in it. DOS runs every stub; w16 runs
+// these as DOS programs and leaves the rest refused, so a Win32 program is never a broken DOS one.
+#define MZ_REAL_STUB 512
+static int holds(const uint8_t *p, uint32_t n, const char *text) {
+    size_t t = strlen(text);
+    for (uint32_t i = 0; i + t <= n; i++)
+        if (!memcmp(p + i, text, t)) return 1;
+    return 0;
+}
+
+// The stub is measured to the new header: a linker's MZ header often claims more (MSVC's 1104 bytes).
+static int real_stub(const uint8_t *img, uint32_t size, uint32_t pe_at) {
+    static const char *const SAYS_WINDOWS[] = { "run in DOS mode", "run under Win32", "requires Microsoft Windows" };
+    struct mz_image m;
+    if (mz_parse(img, size, &m) || pe_at <= m.load_off) return 0;
+    uint32_t n = m.load_size < pe_at - m.load_off ? m.load_size : pe_at - m.load_off;
+    if (n < MZ_REAL_STUB) return 0;
+    for (unsigned i = 0; i < sizeof SAYS_WINDOWS / sizeof SAYS_WINDOWS[0]; i++)
+        if (holds(img + m.load_off, n, SAYS_WINDOWS[i])) return 0;
+    return 1;
+}
+
 int mz_is_dos(const uint8_t *img, uint32_t size, const char *path) {
     if (is_mz(img, size)) {
         // A new-format header named at 3Ch makes it Windows' or a 32-bit Windows program, whatever its
         // relocation offset says (some NE linkers write one below 40h); an old DOS program's 3Ch is code
         // or relocations, and names one of those signatures only by accident. LE and LX are a DOS
         // extender's -- DOS/4GW's, DOS/32A's -- whose MZ stub starts the extender: DOS runs the stub.
+        // A PE is DOS's only when its stub is a real program (real_stub()).
         if (size < 0x40) return 1;
         uint32_t at = rd16(img + 0x3C) | (uint32_t)rd16(img + 0x3E) << 16;
         if (at == 0 || at > size - 2) return 1;
@@ -78,7 +103,8 @@ int mz_is_dos(const uint8_t *img, uint32_t size, const char *path) {
         // RTM. Windows' own say 2 (4 Windows/386's, 0 before 3.0), so only OS/2's is DOS's.
         const uint8_t *sig = img + at;
         if (sig[0] == 'N' && sig[1] == 'E' && at + 0x36 < size && sig[0x36] == 1) return 1;
-        return !((sig[0] == 'N' || sig[0] == 'P') && sig[1] == 'E');
+        if (sig[0] == 'P' && sig[1] == 'E') return real_stub(img, size, at);
+        return !(sig[0] == 'N' && sig[1] == 'E');
     }
     const char *dot = path ? strrchr(path, '.') : 0;
     return dot && !strcasecmp(dot, ".com");
