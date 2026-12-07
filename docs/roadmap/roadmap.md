@@ -25,7 +25,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 
 | Area | Open | Done |
 |---|---:|---:|
-| [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 0 | 102 |
+| [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 1 | 102 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 23 | 54 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
@@ -38,7 +38,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **653** | **1070** |
+| **Total** | **654** | **1070** |
 <!-- END at-a-glance -->
 
 
@@ -68,6 +68,8 @@ and job control is what a terminal on that TTY makes possible.
 
 ### Signals & process control
 **Needs:** nothing -- every stage of `docs/design/signals-design.md` is BUILT.
+
+- [ ] `pgrep`/`pkill`: no command finds or signals a process by name -- `kill` takes pids and process groups only
 
 *10 done -- [roadmap-done.md](roadmap-done.md#signals--process-control)*
 
