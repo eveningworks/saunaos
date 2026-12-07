@@ -645,6 +645,8 @@ void conline16_free(struct dos16 *d);
 int dos16_read_key(struct dos16 *d);
 // Handle `h` of the running program: bytes written, or read (a file's only), as 40h and 3Fh would.
 long dos16_write(struct dos16 *d, unsigned h, const void *buf, unsigned n);
+// Handle `h` of the running program is the console (CON), not a file, a pipe or AUX/PRN.
+int dos16_handle_is_con(struct dos16 *d, unsigned h);
 long dos16_read(struct dos16 *d, unsigned h, void *buf, unsigned n);
 // Handle `h` pointed at `dos_name` -- a device (CON, NUL, AUX, PRN) or a file opened for reading
 // (`how` 0), created (1) or appended to (2) -- what was there kept in *saved for dos16_unredirect().

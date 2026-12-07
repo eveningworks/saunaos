@@ -774,6 +774,8 @@ static int sft_of(struct dos16 *d, unsigned h) {
     return j && *j != SFT_NONE ? *j : -1;
 }
 
+int dos16_handle_is_con(struct dos16 *d, unsigned h) { return sft_of(d, h) == SFT_CON; }
+
 static int new_handle(struct dos16 *d, uint8_t sft) {
     for (unsigned h = 0;; h++) {
         uint8_t *j = jft(d, h);

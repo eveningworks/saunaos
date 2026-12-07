@@ -118,7 +118,7 @@ struct dos16_shell {
     char wait_arg[DOS_PATH];
     int copy_fh;
     long copy_bytes;
-    char *more;                         // DIR /P's text still to page, and the folder it is in
+    char *more;                         // DIR /P's or HELP's text still to page, and DIR's folder ("" for HELP)
     size_t more_len, more_pos;
     char more_dir[DOS_PATH * 2];
 };
@@ -1162,8 +1162,8 @@ static void dir_folder(struct dir_out *o, const struct dir_opts *op, const struc
     free_list(subs, ns);
 }
 
-// /P's next page of what DIR kept: a screen less two lines, then a key asked for. R_WAIT while
-// there is more, R_DONE (the text freed) at its end.
+// The next page of what DIR /P or HELP kept: a screen less two lines, then a key asked for. R_WAIT
+// while there is more, R_DONE (the text freed) at its end.
 static enum run more_page(struct dos16 *d, struct dos16_shell *sh) {
     unsigned rows = d->mem[DOS16_BDA_SEG * 16u + 0x84] + 1u, lines = 0;
     size_t start = sh->more_pos;
@@ -1719,7 +1719,7 @@ static const struct { const char *name; builtin_fn fn; const char *what; } g_bui
     { "CTTY", c_ctty, 0 },
     { "DATE", c_date, "Shows or sets the date" },
     { "DEL", c_del, "Deletes files (also ERASE)" },
-    { "DIR", c_dir, "Lists files: /W wide, /B bare, /P pages, /S below, /O order, /A attributes" },
+    { "DIR", c_dir, "Lists files: /W wide, /B bare, /P pages, /S below, /O order, /A attrs" },
     { "ECHO", c_echo, "Shows a message, or turns command echo ON or OFF" },
     { "ERASE", c_del, 0 },
     { "EXIT", c_exit, "Ends this command interpreter" },
@@ -1752,12 +1752,20 @@ static const struct { const char *name; builtin_fn fn; const char *what; } g_bui
     { "VOL", c_vol, "Shows a drive's label" },
 };
 
+// HELP: a line for each command, paged as DIR /P pages when it goes to the screen (it is longer than
+// one); straight out into a file or a pipe.
 static enum run c_help(struct dos16 *d, struct dos16_shell *sh, char *a) {
-    (void)sh; (void)a;
+    (void)a;
+    struct dir_out o = { d, 0, 0, 0, dos16_handle_is_con(d, 1) };
     for (size_t i = 0; i < sizeof g_builtins / sizeof g_builtins[0]; i++)
-        if (g_builtins[i].what) outf(d, "%-9s%s\r\n", g_builtins[i].name, g_builtins[i].what);
-    out(d, "Any other name runs a program: NAME.COM, NAME.EXE or NAME.BAT, here or on the PATH.\r\n");
-    return R_DONE;
+        if (g_builtins[i].what) dir_put(&o, "%-9s%s\r\n", g_builtins[i].name, g_builtins[i].what);
+    dir_put(&o, "Any other name runs a program (.COM, .EXE or .BAT), here or on the PATH.\r\n");
+    if (!o.keep) { free(o.buf); return R_DONE; }
+    sh->more = o.buf;
+    sh->more_len = o.len;
+    sh->more_pos = 0;
+    sh->more_dir[0] = 0;
+    return more_page(d, sh);
 }
 
 // One command, redirections already applied: a built-in, X: (a drive), or a program.
@@ -1854,7 +1862,7 @@ static int answer_yes(int ch) { return ch == 'y' || ch == 'Y'; }
 
 // A command waiting at the console: a key (PAUSE, a question) or a line (COPY CON, DATE, TIME).
 static int waiting(struct dos16 *d, struct dos16_shell *sh) {
-    if (sh->wait == W_MORE) {                          // DIR /P between pages
+    if (sh->wait == W_MORE) {                          // DIR /P or HELP between pages
         int ch = dos16_read_key(d);
         if (ch == -1) return 0;
         sh->wait = W_NONE;
@@ -1863,7 +1871,8 @@ static int waiting(struct dos16 *d, struct dos16_shell *sh) {
             free(sh->more);
             sh->more = 0;
         } else {
-            outf(d, "\r\n(continuing %s)\r\n", sh->more_dir);
+            if (sh->more_dir[0]) outf(d, "\r\n(continuing %s)\r\n", sh->more_dir);
+            else out(d, "\r\n");
             if (more_page(d, sh) == R_WAIT) return 0;
         }
         if (sh->nstages) finish_stage(d, sh);

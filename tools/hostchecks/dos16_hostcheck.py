@@ -432,6 +432,10 @@ CONTROLS = [
     ("the LGDT stop not counted", "cpu16.c",
      "            c->pe_refused = m.reg >= 2;                  // LGDT, LIDT: a switch coming; SGDT, SIDT only look\n", "",
      "refuse"),
+    ("HELP never pages", "command16.c", "struct dir_out o = { d, 0, 0, 0, dos16_handle_is_con(d, 1) };",
+     "struct dir_out o = { d, 0, 0, 0, 0 };", "help"),
+    ("HELP pages into a file", "command16.c", "struct dir_out o = { d, 0, 0, 0, dos16_handle_is_con(d, 1) };",
+     "struct dir_out o = { d, 0, 0, 0, 1 };", "help"),
     ("every card's DSP is 4.05", "sb16.c", "        put(b, ver[d->card][0]);\n        put(b, ver[d->card][1]);",
      "        put(b, 4);\n        put(b, 5);\n        (void)ver;", "cards"),
     ("an OPL2 reads as an OPL3", "sb16.c", "return is_opl2(d) ? (uint8_t)(s | 0x06) : s;", "return s;", "cards"),
@@ -484,7 +488,35 @@ EXPECT = {
 
 # Under our COMMAND.COM (dos16_check run --shell, a .BAT, or a folder: a prompt there). name: (the
 # file or folder, its arguments, the end, the screen's rows that are not blank, in order)
+# HELP's lines (command16.c's table): longer than the screen, so paged at the console as DIR /P is.
+HELP_LINES = [
+    "BREAK    Shows or sets the Ctrl+C check", "CALL     Runs a batch file from another, then goes on",
+    "CD       Shows or changes the current folder (also CHDIR)", "CHCP     Shows the code page: 437",
+    "CLS      Clears the screen", "COPY     Copies files: COPY A B, COPY A+B C, COPY CON FILE",
+    "DATE     Shows or sets the date", "DEL      Deletes files (also ERASE)",
+    "DIR      Lists files: /W wide, /B bare, /P pages, /S below, /O order, /A attrs",
+    "ECHO     Shows a message, or turns command echo ON or OFF", "EXIT     Ends this command interpreter",
+    "FOR      Runs a command for each of a set: FOR %V IN (*.TXT) DO TYPE %V",
+    "GOTO     Jumps to a :label in a batch file", "HELP     Lists these commands",
+    "IF       IF [NOT] ERRORLEVEL n, EXIST file or a==b, then a command",
+    "KEYB     Shows or sets the keyboard layout: KEYB FI, KEYB SU, KEYB US", "MD       Makes a folder (also MKDIR)",
+    "MOUNT    Makes a SaunaOS folder a drive: MOUNT X FOLDER, MOUNT -U X, MOUNT",
+    "PATH     Shows or sets where programs are looked for", "PAUSE    Waits for a key",
+    "PROMPT   Sets the prompt: $P folder, $G >, $D date, $T time", "RD       Removes an empty folder (also RMDIR)",
+    "REM      A remark in a batch file", "REN      Renames files (also RENAME)",
+    "SET      Shows or sets environment variables", "SHIFT    Moves a batch file's %1..%9 down by one",
+    "TIME     Shows or sets the time", "TRUENAME Shows a name's full path", "TYPE     Shows a text file",
+    "VER      Shows the DOS version", "VOL      Shows a drive's label",
+    "Any other name runs a program (.COM, .EXE or .BAT), here or on the PATH."]
+PAGE_KEY = "Press any key to continue . . ."
+
 SHELL = {
+    "HELP's first page": ("help", ["--keys", "cls\\rhelp\\r", "--ms", "5000"], "running after 5000 ms",
+                          ["C:\\>help"] + HELP_LINES[:23] + [PAGE_KEY]),
+    "HELP's second page": ("help", ["--keys", "cls\\rhelp\\r{w500}x", "--ms", "5000"], "running after 5000 ms",
+                           HELP_LINES[10:23] + [PAGE_KEY] + HELP_LINES[23:] + ["C:\\>"]),
+    "HELP into a file, unpaged": ("help", ["--keys", "cls\\rhelp > h.txt\\r", "--ms", "5000"],
+                                  "running after 5000 ms", ["C:\\>help > h.txt", "C:\\>"]),
     "under the shell": ("helloexe", ["one two", "--shell"], "ended 7",
                         ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"]),
     "batch": ("batch", ["a b"], "ended 0",
@@ -644,7 +676,7 @@ def assemble(tmp):
     out["batch"] = os.path.join(tmp, "batch", "batch.bat")
     out["prompt"] = os.path.join(tmp, "prompt")
     beside("kbatch", "keys")
-    for folder in ("edit", "keyb", "dirs", "many", "shell2e"):
+    for folder in ("edit", "keyb", "dirs", "many", "shell2e", "help"):
         os.makedirs(os.path.join(tmp, folder), exist_ok=True)
         out[folder] = os.path.join(tmp, folder)
     for name, size in (("a.txt", 3), ("bb.txt", 10)):

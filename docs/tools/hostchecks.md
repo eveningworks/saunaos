@@ -1102,7 +1102,7 @@ the rest in the sweep. Each stays a standalone script with its own
   under HIMEM, and under EMM386 stopping with its advice), `tools/w16/dos/emmref.asm`'s "Run with HIMEM
   only" offer (the record's `refused emm386` for a refusal, a wrapper's child and the LGDT stop; none
   for a program using EMS, one quitting after 6 s, or under NOEMS and HIMEM only), MOUNT at the
-  prompt, and the record's `exit` and `used` lines. The program's own protected mode under HIMEM alone (cpu16.c's `gpm`),
+  prompt, HELP paged at the console and not into a file, and the record's `exit` and `used` lines. The program's own protected mode under HIMEM alone (cpu16.c's `gpm`),
   translated and then interpreted, each run to the same screen: `tools/w16/dos/unreal.asm` (Ultima
   VII's unreal mode -- a 4 GiB FS kept across real-mode loads in a translated loop, bytes above 1 MB
   read back through XMS 0Bh, a 2 MB limit, a 64 KiB overrun raising INT 0Dh once) and
