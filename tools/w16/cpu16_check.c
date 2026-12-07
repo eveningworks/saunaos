@@ -485,12 +485,21 @@ static unsigned gen_body(uint8_t *b, uint16_t *undef, struct regs *in, unsigned 
     }
     case 10: {                                            // push/pop pairs
         unsigned a = rand_reg_not_sp(), z = rand_reg_not_sp();
-        switch (rnd() % 5) {
+        switch (rnd() % (g_use32 ? 6 : 5)) {
         case 0: b[n++] = (uint8_t)(0x50 | a); b[n++] = (uint8_t)(0x58 | z); break;
         case 1: b[n++] = 0x6A; b[n++] = (uint8_t)rnd(); b[n++] = (uint8_t)(0x58 | z); break;
         case 2: b[n++] = 0x68; n = imm_word(b, n); b[n++] = (uint8_t)(0x58 | z); break;
         case 3: b[n++] = 0x9C; b[n++] = (uint8_t)(0x58 | z); break;   // pushf: the flags, IF and bit 1 set
-        default: b[n++] = 0x60; b[n++] = 0x61; break;
+        case 4: b[n++] = 0x60; b[n++] = 0x61; break;
+        default: {                                        // push, push, pop [esp] / [esp+d]: ESP moves first
+            unsigned d = rnd() % 3 * 4;
+            b[n++] = 0x6A; b[n++] = (uint8_t)rnd();
+            b[n++] = 0x6A; b[n++] = (uint8_t)rnd();
+            b[n++] = 0x8F;
+            if (d) { b[n++] = 0x44; b[n++] = 0x24; b[n++] = (uint8_t)d; }
+            else { b[n++] = 0x04; b[n++] = 0x24; }
+            break;
+        }
         }
         break;
     }
@@ -706,6 +715,13 @@ static void rand_x87(uint8_t *img) {
     memcpy(img + 4, &sw, 2);
     memcpy(img + 8, &tw, 2);
     for (int i = 0; i < 8; i++) rand_ext(img + 28 + 10 * i);
+}
+
+// An x87 operand in the stack segment's top, where the native run keeps its registers (IN_BLOCK,
+// OUT_BLOCK) and the host's ESP and SS (SAVE_AREA), reads what the interpreter's copy never had --
+// a different value each run. Such a case judges nothing. The operand is where w16's FDS:FDP says.
+static int x87_reads_harness(const struct cpu16 *c) {
+    return c->x87.fds == SEL(E_STACK) && c->x87.fdp + 10 > CMP_STACK;
 }
 
 static uint16_t w16at(const uint8_t *p, unsigned at) { return (uint16_t)(p[at] | p[at + 1] << 8); }
@@ -1813,7 +1829,7 @@ int main(int argc, char **argv) {
         // limit check would show, and the fault must come out the same.
         if (g_jit && (g_use32 ? jit_differs(&in, test, len, undef, fin) : jit16_differs(&in, test, len, undef, fin)))
             bad++;
-        if (c.fault) {           // divide errors and the like: not run natively
+        if (c.fault || (fp && x87_reads_harness(&c))) {   // divide errors and the like: not run natively
             skipped++;
             continue;
         }

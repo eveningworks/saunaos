@@ -107,6 +107,10 @@ static int full_dos(const char *dos, char *out, size_t cap) {
     int n = 0;
     for (char *p = buf + 2; *p; p++) if (*p == '/') *p = '\\';
     for (char *tok = strtok(buf + 3, "\\"); tok; tok = strtok(0, "\\")) {
+        // Trailing spaces are the padding of DOS's 8.3 fields (Comanche opens "LH66.RLE    "), so ".. "
+        // is the parent; a part of spaces alone names nothing.
+        for (size_t k = strlen(tok); k > 0 && tok[k - 1] == ' '; k--) tok[k - 1] = 0;
+        if (!tok[0]) return E_PATH;
         if (!strcmp(tok, ".")) continue;
         if (!strcmp(tok, "..")) { if (n) n--; continue; }
         if (strspn(tok, ".") == strlen(tok)) return E_PATH;   // "...": no name DOS takes
@@ -505,11 +509,12 @@ static void find_store(uint8_t *dta, int dir_id, const char *pattern, unsigned n
 }
 
 // One part of a DOS name (the name or the extension) against that part of a pattern, as DOS compares
-// FCB fields: ? matches one character or the padding past the end, * the rest of the part.
+// FCB fields: ? matches one character or the padding past the end, * the rest of the part, and a
+// space only that padding.
 static int part83(const char *pat, size_t pn, const char *name, size_t nn) {
     for (size_t i = 0; i < pn; i++) {
         if (pat[i] == '*') return 1;
-        if (i >= nn) { if (pat[i] != '?') return 0; continue; }
+        if (i >= nn) { if (pat[i] != '?' && pat[i] != ' ') return 0; continue; }
         if (pat[i] != '?' && upper(pat[i]) != upper(name[i])) return 0;
     }
     return pn >= nn;
@@ -521,7 +526,16 @@ static int glob83(const char *pat, const char *name);
 // extension (Ultima VII's "U7IFIX*.") and "*.*" every file. One without keeps matching the whole name.
 static int match83(const char *pat, const char *name) {
     const char *pd = strrchr(pat, '.');
-    if (!pd || !strcmp(name, ".") || !strcmp(name, "..")) return glob83(pat, name);
+    if (!pd) {                                   // "README  ": the padding, as with a dot
+        char t[256];
+        size_t n = strlen(pat);
+        while (n && pat[n - 1] == ' ') n--;
+        if (n >= sizeof t) return 0;
+        memcpy(t, pat, n);
+        t[n] = 0;
+        return glob83(t, name);
+    }
+    if (!strcmp(name, ".") || !strcmp(name, "..")) return glob83(pat, name);
     const char *nd = strrchr(name, '.');
     size_t nn = nd ? (size_t)(nd - name) : strlen(name);
     const char *ne = nd ? nd + 1 : name + nn;

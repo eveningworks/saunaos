@@ -13,11 +13,14 @@ instruction twice: in the interpreter, and natively in compatibility
 mode, entered from 64-bit code by a far call. Registers, flags (each
 instruction's UNDEFINED flags masked, as the manuals list them) and both
 segments' bytes must match. Cases the interpreter faults on (a divide
-error) are not run natively and are counted as skipped.
+error), and x87 cases whose operand reaches the stack segment's top (the
+native run's register blocks and the host's ESP), are not run natively and
+are counted as skipped.
 
 Covered: the ALU ops in every form, inc/dec, shifts and rotates by 1,
 CL and an immediate, mul/imul/div/idiv, mov/lea/xchg, the flag ops, BCD,
-string ops with and without REP/REPE/REPNE in both directions, push/pop,
+string ops with and without REP/REPE/REPNE in both directions, push/pop (and in 32-bit
+segments POP [ESP+d], whose address follows the pop),
 pusha/popa, enter/leave, jcc/loop/jcxz, imul by an immediate, xlat; the
 386's part of them -- every family under the 66 prefix (dwords, with the
 registers' high words random) and the 67 prefix (32-bit addresses, SIB
@@ -102,7 +105,8 @@ from inside call-outs too.
 
 POSITIVE CONTROL (--positive-control): in a COPY of cpu16.c, ADC loses its
 carry-in, SAR stops sign-extending, a SIB byte's scale is ignored and a
-66-prefixed push pushes a word, a far jump's new D bit leaves the fetch
+66-prefixed push pushes a word, POP r/m works out an ESP-based address
+before ESP moves (`32`), a far jump's new D bit leaves the fetch
 window current (mode 16's cs32 case: a 16-bit handler entered straight
 after a jump into 32-bit code), and in one of cpu16_x87.c FLDENV
 stops turning the registers for a new TOP and stores stop reaching memory
@@ -195,6 +199,9 @@ CONTROLS = [
      "    if (c->cs32 != (big != 0)) c->fetch_gen = c->desc_gen - 1;\n", ""),
     # The 32-bit segments, run in mode 32: the D bit ignored, a B-bit stack still moving SP.
     ("32-bit code decoded as 16-bit", CPU, ".o32 = c->cs32, .a32 = c->cs32 }", ".o32 = 0, .a32 = 0 }", "32"),
+    ("POP r/m addressed before ESP moves", CPU,
+     "        uint32_t v = popw(c, wd);\n        decode_modrm(c, &in, &m);\n",
+     "        decode_modrm(c, &in, &m);\n        uint32_t v = popw(c, wd);\n", "32"),
     ("32-bit stack moves SP only", CPU,
      "    return ss_big(c) ? c->r[R_SP].e : c->r[R_SP].w;",
      "    return c->r[R_SP].w;", "32"),
@@ -240,7 +247,8 @@ CONTROLS = [
     ("jit: SHLD/SHRD by CL counts modulo 16", JIT,
      "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x1F);                   // and ecx, 31",
      "b1(e, 0x83); b1(e, 0xE1); b1(e, 0x0F);                   // and ecx, 31", "32 jit"),
-    ("jit16: PUSHF loses OF", JIT, "b4(e, x->real ? 0x7FD5 : 0x0FD5);", "b4(e, x->real ? 0x7FD5 : 0x07D5);", "16 jit"),
+    ("jit16: PUSHF loses OF", JIT, "b4(e, x->real || x->c->gpm ? 0x7FD5 : 0x0FD5);",
+     "b4(e, x->real || x->c->gpm ? 0x7FD5 : 0x07D5);", "16 jit"),
     ("MOVS in one piece copies down as up", CPU, "    int back = (c->flags & F_DF) != 0;\n    // AN INDEX",
      "    int back = 0;\n    // AN INDEX"),
     ("MOVS in one piece copies overlapping ranges", CPU,
@@ -255,7 +263,8 @@ CONTROLS = [
      "if (!pop_n(x, 4, 0)) return 0;", "16 jit real"),
     ("jit real: POPF loses V86's IOPL", JIT, "b4(e, 0x3000);   // or r, 3000h: V86's IOPL 3",
      "b4(e, 0);   // or r, 3000h: V86's IOPL 3", "16 jit real"),
-    ("jit real: PUSHF loses IOPL", JIT, "b4(e, x->real ? 0x7FD5 : 0x0FD5);", "b4(e, 0x0FD5);", "16 jit real"),
+    ("jit real: PUSHF loses IOPL", JIT, "b4(e, x->real || x->c->gpm ? 0x7FD5 : 0x0FD5);", "b4(e, 0x0FD5);",
+     "16 jit real"),
     ("jit real: INT n pushes FLAGS without IOPL", JIT, "b1(e, 0x41); b1(e, 0x81); b1(e, 0xE3); b4(e, 0x7FD5);",
      "b1(e, 0x41); b1(e, 0x81); b1(e, 0xE3); b4(e, 0x0FD5);", "16 jit real"),
     ("jit real: POPF setting TF runs on translated", JIT, "        leave_if_tf(x, R9, 0);\n", "", "16 jit real"),

@@ -1017,7 +1017,8 @@ the rest in the sweep. Each stays a standalone script with its own
   trap counted across an INT 21h and a POPF clearing TF, SGDT, INT 13h
   for no drive, a 55h child PSP ended back on the parent's stack, the
   timer's interrupt taken while spinning at a segment's offset 0) and
-  `filetest` (JFT handles, a dup sharing the position, find, delete) run
+  `filetest` (JFT handles, a dup sharing the position, find, a name
+  padded with spaces opened and found, delete) run
   to their end with keys typed by scan code and the screen read back as
   text, the clock's milliseconds and idle share asserted, and a program
   calling a missing function stopping with its name at the program's own

@@ -1,7 +1,8 @@
 ; filetest.com -- DOS's file calls in a DOS program, for tools/hostchecks/dos16_hostcheck.py:
 ; create TEST.TXT and write to it, dup the handle and write through the copy
 ; (the two share one position, as DOS's did), close both, open it again and
-; read it back, find it with *.TXT, then delete it and find nothing. The
+; read it back, find it with *.TXT, open and find it as "TEST.TXT   " (spaces
+; are 8.3's padding), then delete it and find nothing. The
 ; handles must be small JFT indexes, 5 the first. Then a folder: made, four
 ; files with no extension and one with, "A1." opened as A1, "A*." finding the
 ; four alone -- each deleted as it is found, none skipped, as Ultima VII clears
@@ -83,6 +84,19 @@
         jne bad
         cmp word [80h + 1Eh], "TE"      ; and its name, as it was created
         jne bad
+        mov ax, 3D00h                   ; "TEST.TXT   ": trailing spaces are 8.3's padding (Comanche)
+        mov dx, padded
+        int 21h
+        mov dx, s_pad
+        jc bad
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+        mov ah, 4Eh                     ; and a pattern padded so finds it
+        xor cx, cx
+        mov dx, padded
+        int 21h
+        jc bad
 
         mov ah, 41h                     ; delete it: then nothing to find
         mov dx, name
@@ -207,6 +221,7 @@ bad:    mov ah, 09h
         int 21h
 
 name     db "TEST.TXT", 0
+padded   db "TEST.TXT   ", 0
 subdir   db "SUB", 0
 names    db "SUB\A1", 0, "SUB\A2", 0, "SUB\A3", 0, "SUB\A4", 0, "SUB\B.TXT", 0, 0
 dotted   db "SUB\A1.", 0
@@ -216,6 +231,7 @@ path     db "SUB\", 0
          times 16 db 0
 found    dw 0
 s_mkdir  db "FILES: a folder and its files", 13, 10, "$"
+s_pad    db "FILES: a name padded with spaces", 13, 10, "$"
 s_dot    db "FILES: a name with a trailing dot", 13, 10, "$"
 s_noext  db "FILES: *. finds the names with no extension", 13, 10, "$"
 s_skip   db "FILES: deleting as it finds", 13, 10, "$"

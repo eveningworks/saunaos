@@ -1962,8 +1962,10 @@ static void step(struct cpu16 *c) {
         cpu16_load_sreg(c, m.reg, (uint16_t)rm_get(c, &m, 1));
         return;
     case 0x8F: {
-        decode_modrm(c, &in, &m);
+        // The pop comes first: a 386 adds to ESP before it works out the address, so POP [ESP+8]
+        // writes 8 bytes above the NEW top (NovaLogic's extender rebuilds an interrupt frame so).
         uint32_t v = popw(c, wd);
+        decode_modrm(c, &in, &m);
         rm_set(c, &m, wd, v);
         return;
     }
