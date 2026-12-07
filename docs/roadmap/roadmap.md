@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 225 | 347 |
+| [The GUI](#the-gui) | 229 | 347 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **654** | **1070** |
+| **Total** | **658** | **1070** |
 <!-- END at-a-glance -->
 
 
@@ -767,6 +767,10 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] w16's JIT leaves a block at every own-protected-mode segment load to another selector: any changed hidden descriptor bumps desc_gen
 - [ ] DOS's selector 40h is unknown to DPMI's own calls (0006h, 000Bh) and to the DOS extension's pointers; only a segment register loads it
 - [ ] w16's JIT keeps c->jseg across a real-mode reload of the same selector value -- found by reading, not reproduced
+- [ ] DOS: Its CD and As drive in Retro Launcher's DOS panel, as Windows programs have them (picked 2026-12-07)
+- [ ] DOS: MSCDEX on the DOS side (INT 2Fh 15xxh and 1510h's device requests), as kernel16.c answers Windows programs
+- [ ] DOS: .cue/.img disc images -- a MODE1/2352 data track read as 2048-byte blocks (Warcraft II's two discs)
+- [ ] DOS: CD audio -- a .cue's audio tracks played through MSCDEX's requests, timed by emulated time (Warcraft II's music)
 
 *35 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
