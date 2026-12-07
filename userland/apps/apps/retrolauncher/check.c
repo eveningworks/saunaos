@@ -124,26 +124,74 @@ char *retro_cache_peek(const char *path, int *current) {
     return strdup(k->answer);
 }
 
-char *retro_check_kept(const char *path) {
-    long long size, sec, nsec, size2, sec2, nsec2;
-    int was = g_loaded && stat_of(path, &size, &sec, &nsec);
-    char *out = retro_check(path);
-    struct kept *k = g_loaded ? find(path) : 0;
-    // Kept: an answer for the file as it was all the while w16 read it (one copied in meanwhile is
-    // asked again next time), naming no DLLs it needs (they may be copied in beside it at any time),
-    // for a path the file's lines can hold. Otherwise what was kept goes too: it is no longer the answer.
-    if (!was || !out || strstr(out, "\nneeds ") || !strncmp(out, "needs ", 6) || strchr(path, '\n') ||
-        !stat_of(path, &size2, &sec2, &nsec2) || size2 != size || sec2 != sec || nsec2 != nsec) {
+// `a`'s answer kept, and handed back. Kept: an answer for the file as it was all the while w16 read it
+// (one copied in meanwhile is asked again next time), naming no DLLs it needs (they may be copied in
+// beside it at any time), for a path the file's lines can hold. Otherwise what was kept goes too: it is
+// no longer the answer.
+char *retro_keep(struct retro_answer *a) {
+    char *out = a->answer;
+    a->answer = 0;
+    struct kept *k = g_loaded ? find(a->path) : 0;
+    if (!g_loaded || !a->steady || !out || strstr(out, "\nneeds ") || !strncmp(out, "needs ", 6) ||
+        strchr(a->path, '\n')) {
         if (k && k->answer) { free(k->answer); k->answer = 0; g_dirty = 1; }
         return out;
     }
-    if (!k) k = add(path);
+    if (!k) k = add(a->path);
     char *copy = k ? strdup(out) : 0;
     if (!copy) return out;
     free(k->answer);
-    *k = (struct kept){ k->path, copy, size, sec, nsec, 0 };
+    *k = (struct kept){ k->path, copy, a->size, a->sec, a->nsec, 0 };
     g_dirty = 1;
     return out;
+}
+
+char *retro_check_kept(const char *path) {
+    struct retro_answer a = { path, 0, 0, 0, 0, 0 };
+    a.steady = stat_of(path, &a.size, &a.sec, &a.nsec);
+    a.answer = retro_check(path);
+    long long size, sec, nsec;
+    a.steady = a.steady && stat_of(path, &size, &sec, &nsec) && size == a.size && sec == a.sec && nsec == a.nsec;
+    return retro_keep(&a);
+}
+
+void retro_check_many(const char *const *paths, int n, struct retro_answer *ans) {
+    char **argv = malloc(sizeof *argv * (size_t)(n + 3));
+    for (int i = 0; i < n; i++) {
+        ans[i] = (struct retro_answer){ paths[i], 0, 0, 0, 0, 0 };
+        ans[i].steady = stat_of(paths[i], &ans[i].size, &ans[i].sec, &ans[i].nsec);
+    }
+    char *out = 0;
+    if (argv) {
+        argv[0] = "w16";
+        argv[1] = "--check";
+        for (int i = 0; i < n; i++) argv[i + 2] = (char *)paths[i];
+        argv[n + 2] = 0;
+        out = ask(argv);
+        free(argv);
+    }
+    // One FILE is w16's plain answer. Several: `checked STATUS LENGTH FILE`, then LENGTH bytes, a record
+    // a file in order; a record that does not name the file asked leaves it and the rest unanswered.
+    if (n == 1) {
+        ans[0].answer = out;
+        out = 0;
+    }
+    char *at = out;
+    for (int i = 0; at && i < n; i++) {
+        int status, k = 0;
+        size_t len, plen = strlen(paths[i]);
+        if (sscanf(at, "checked %d %zu %n", &status, &len, &k) != 2 || !k) break;
+        char *file = at + k, *nl = strchr(file, '\n');
+        if (!nl || (size_t)(nl - file) != plen || strncmp(file, paths[i], plen) || strnlen(nl + 1, len) < len) break;
+        if (status >= 0) ans[i].answer = strndup(nl + 1, len);   // -1: its check never finished -- no answer
+        at = nl + 1 + len;
+    }
+    free(out);
+    for (int i = 0; i < n; i++) {
+        long long size, sec, nsec;
+        ans[i].steady = ans[i].steady && stat_of(paths[i], &size, &sec, &nsec) && size == ans[i].size &&
+                        sec == ans[i].sec && nsec == ans[i].nsec;
+    }
 }
 
 void retro_cache_save(void) {

@@ -123,11 +123,13 @@ struct prog {
     int helper;                      // a DOS program beside Windows ones: not offered (side_holdings())
     int shown;                       // ...unless --show asked for it by name
     int stale;                       // its answer is the one kept for an older file or w16: asked again
+    int asking;                      // in the batch the worker is asking of w16 (ask_next())
 };
 
 static struct prog *g_prog;
-static int g_nprog, g_next_check;
+static int g_nprog;
 static int g_nasked;                         // programs asked of w16 since find_programs(): no answer kept
+static int g_settle;                         // find_programs() ran: its `checked` line and cache save are owed
 static int *g_view, g_nview;                 // the programs the sidebar's choice shows
 static struct w16_prefs g_def;               // the defaults
 static struct w16_folder *g_folders;         // the folders programs are listed from
@@ -413,6 +415,7 @@ static void check(struct prog *p) {
     char *out = retro_cache_peek(p->path, &current);
     if (out && !current) { free(out); out = 0; }
     if (!out) g_nasked++;
+    p->asking = 0;                               // answered here: a batch out for it brings nothing new
     take_answer(p, out ? out : retro_check_kept(p->path));
 }
 
@@ -492,7 +495,8 @@ static int drive_entry(void *ctx, const char *path, const struct ulist_entry *e)
 
 static void find_programs(void) {
     for (int i = 0; i < g_nprog; i++) prog_free(&g_prog[i]);
-    g_nprog = g_next_check = g_nasked = 0;
+    g_nprog = g_nasked = 0;
+    g_settle = 1;
     g_nview = 0;                             // the list is stale: nothing is selected until build_view()
     for (int f = 0; f < g_nfolders; f++) {
         const char *dir = g_folders[f].path;
@@ -610,7 +614,13 @@ static void side_holdings(unsigned char *has) {
 // Windows 3.x when it offers Windows ones or no DOS ones. WHILE PROGRAMS ARE STILL BEING CHECKED
 // (`keep`) a folder stays in every section it is already listed in and can only gain one -- each
 // answer moved folders between the sections until the last came in.
-static int checks_pending(void) { return g_next_check < g_nprog; }
+static struct ask_job *g_job;
+static int checks_pending(void) {
+    if (g_job) return 1;
+    for (int i = 0; i < g_nprog; i++)
+        if (!g_prog[i].checked || g_prog[i].stale) return 1;
+    return 0;
+}
 static void side_listing(unsigned char *in, int slots, int keep) {
     side_holdings(in);
     for (int k = 0; k < slots; k++) {
@@ -1079,7 +1089,8 @@ static void fill_drive_c(const struct prog *p, unsigned mask, const struct w16_p
 }
 
 // `w16 --check` once more for `p`, from nothing: after a DLL was supplied or its drive C: changed.
-static void recheck(struct prog *p) {
+// `p` emptied for a new answer, keeping what is not w16's to say.
+static void forget_answer(struct prog *p) {
     char *path = p->path;
     int folder = p->folder, bad = p->bad_copy, shown = p->shown;
     p->path = 0;
@@ -1089,7 +1100,107 @@ static void recheck(struct prog *p) {
     p->bad_copy = bad;
     p->shown = shown;
     p->exit_code = -1;                           // as add_prog() starts it, until read_last() says
-    take_answer(p, retro_check_kept(path));      // asked again: what it needs may have changed
+}
+
+static void recheck(struct prog *p) {
+    forget_answer(p);
+    take_answer(p, retro_check_kept(p->path));   // asked again: what it needs may have changed
+}
+
+// --- asking w16, off the window's thread ---------------------------------------------------------
+//
+// THE PROGRAMS WITH NO CURRENT ANSWER GO TO ONE w16 A BATCH (`w16 --check FILE...`, a forked child a
+// file), on a worker thread -- not a w16 started per program on the window's thread, where starting it
+// was nearly all the cost. A batch's answers are shown as it ends, so a first start's list fills as it
+// goes. The post only wakes the window: a full post queue loses nothing, as on_tick() reads `done` too.
+#define ASK_BATCH 32
+enum { POST_ASKED = 1 };
+struct ask_job { int n, done; const char *paths[ASK_BATCH]; struct retro_answer ans[ASK_BATCH]; };
+
+static void *ask_main(void *arg) {
+    struct ask_job *j = arg;
+    retro_check_many(j->paths, j->n, j->ans);
+    __atomic_store_n(&j->done, 1, __ATOMIC_RELEASE);
+    uapp_post(g_app, POST_ASKED, 0);
+    return 0;
+}
+
+static void job_free(struct ask_job *j) {
+    for (int i = 0; i < j->n; i++) {
+        free((char *)j->paths[i]);
+        free(j->ans[i].answer);
+    }
+    free(j);
+}
+
+// The next batch to the worker, unless one is out. A path the answers' lines cannot name (a newline in
+// it) is asked alone, here: how many were, so the window shows them.
+static int ask_next(void) {
+    if (g_job || !g_app) return 0;
+    struct ask_job *j = calloc(1, sizeof *j);
+    if (!j) return 0;
+    int here = 0;
+    for (int i = 0; i < g_nprog && j->n < ASK_BATCH; i++) {
+        struct prog *p = &g_prog[i];
+        if ((p->checked && !p->stale) || p->asking) continue;
+        if (strchr(p->path, '\n')) {
+            if (p->stale) recheck(p), g_nasked++;
+            else check(p);
+            here++;
+            continue;
+        }
+        char *path = strdup(p->path);
+        if (!path) break;
+        j->paths[j->n++] = path;
+        p->asking = 1;
+    }
+    if (!j->n) { free(j); return here; }
+    g_job = j;
+    if (uapp_thread_start(g_app, 0, ask_main, j) != 0) ask_main(j);   // no thread: here, and posted all the same
+    return here;
+}
+
+// The worker's batch back, once it is done: each answer taken by the programs still waiting for it, by
+// path (the list may have been read again meanwhile, and one answered since -- recheck(), check() --
+// waits no more: an older answer must not replace it, nor be kept). No answer (w16 not started, a check
+// that never finished) leaves a program as it was and its kept answer kept, asked again at a later start.
+// Then the next batch out. 1 when a batch came back.
+static int take_job(void) {
+    struct ask_job *j = g_job;
+    if (!j || !__atomic_load_n(&j->done, __ATOMIC_ACQUIRE)) return 0;
+    g_job = 0;
+    for (int i = 0; i < j->n; i++) {
+        int waiting = 0;
+        for (int k = 0; k < g_nprog; k++) waiting |= g_prog[k].asking && !strcmp(g_prog[k].path, j->paths[i]);
+        if (!waiting) continue;
+        char *out = j->ans[i].answer ? retro_keep(&j->ans[i]) : 0;
+        if (out) g_nasked++;
+        for (int k = 0; k < g_nprog; k++) {
+            struct prog *p = &g_prog[k];
+            if (!p->asking || strcmp(p->path, j->paths[i])) continue;
+            p->asking = 0;
+            if (!out) {                          // nothing new: what it shows stays, asked no more this time
+                if (!p->checked) take_answer(p, 0);
+                p->stale = 0;
+                continue;
+            }
+            if (p->checked) forget_answer(p);    // a stale one: w16's answer now in its place
+            take_answer(p, strdup(out));
+        }
+        free(out);
+    }
+    job_free(j);
+    ask_next();
+    return 1;
+}
+
+// The last answer in -- or none was needed: kept, logged, and the sidebar as it settles. 1 when it did.
+static int settle(void) {
+    if (!g_settle || checks_pending()) return 0;
+    g_settle = 0;
+    retro_cache_save();
+    ulogf("retrolauncher: checked %d programs, %d asked of w16\n", g_nprog, g_nasked);
+    return 1;
 }
 
 // The program's own drive C: set to `path`, or back to the default (NULL).
@@ -3105,17 +3216,9 @@ static int on_tick(struct uapp *a) {
         build_view();
         did = 1;
     }
-    int pending = checks_pending();
-    for (int k = 0; k < 3 && g_next_check < g_nprog;) {   // three asked of w16; the answered skipped
-        struct prog *p = &g_prog[g_next_check++];
-        if (!p->checked) { check(p); k++; did++; }       // (a --show checks its own first)
-        else if (p->stale) { recheck(p); g_nasked++; k++; did++; }
-    }
-    if (pending && !checks_pending()) {          // the last answer: kept, and the sidebar as it settles
-        retro_cache_save();
-        ulogf("retrolauncher: checked %d programs, %d asked of w16\n", g_nprog, g_nasked);
-        did = 1;
-    }
+    if (take_job()) did = 1;                     // done, though its post was lost
+    if (!g_job && checks_pending() && ask_next()) did = 1;   // (a --show checks its own first)
+    if (settle()) did = 1;                       // a start whose answers were all kept
     if (did) {
         sidebar_follow();
         build_view();
@@ -3126,6 +3229,19 @@ static int on_tick(struct uapp *a) {
 }
 
 static void consume_show(void);
+
+// A batch of answers back from the worker (POST_ASKED): the list and the sidebar as they now stand.
+static int on_user(struct uapp *a, int code, int arg) {
+    (void)arg;
+    if (code != POST_ASKED) return 0;
+    if (!take_job()) return 1;                   // on_tick() took it already
+    settle();
+    sidebar_follow();
+    build_view();
+    fill_panel();
+    uapp_redraw(a);
+    return 1;
+}
 
 // Back from a program: what it did is in its last-run record.
 static void on_focus(struct uapp *a, int focused) {
@@ -3483,6 +3599,7 @@ int main(int argc, char **argv) {
         .widget_count = (int)(sizeof g_widgets / sizeof g_widgets[0]),
         .tick_ms      = 50,
         .on_tick      = on_tick,
+        .on_user      = on_user,
         .on_open      = on_open,
         .on_press     = on_press,
         .on_focus     = on_focus,

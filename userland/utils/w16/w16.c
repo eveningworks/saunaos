@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <dirent.h>
+#include <sys/wait.h>
 #include "font_shm.h"
 #include "keyboard.h"
 #include "input_keys.h"   // INPUT_KEY_LEFTALT: Alt by itself
@@ -60,8 +61,8 @@ static const struct uargs_opt OPTS[] = {
     { "info", 'i', NULL, "print the program's segments and the functions it imports", &g_info, NULL },
     { "prompt", 0, NULL, "open a DOS prompt in the folder FILE names (drive C: without one), in a window "
       "that closes at EXIT", &g_prompt, NULL },
-    { "check", 'c', NULL, "list what the program imports, which of it w16 has, its kind, and the icon",
-      &g_check, NULL },
+    { "check", 'c', NULL, "list what the program imports, which of it w16 has, its kind, and the icon; "
+      "several FILEs, each answer after a `checked STATUS LENGTH FILE` line", &g_check, NULL },
     { "fonts", 'f', NULL, "list Windows 3.11's own fonts found on drive C:, with a sample of each face",
       &g_fonts, NULL },
     { "sounds", 's', NULL, "list each sound event, the file it plays and whether drive C: has it",
@@ -97,7 +98,7 @@ static const struct uargs_opt OPTS[] = {
 
 static const struct uargs_prog PROG = {
     .name = "w16",
-    .usage = "FILE [ARGUMENT...]\n--prompt [FOLDER]\n--info FILE\n--check FILE\n--fonts\n--sounds\n--why CALL\n"
+    .usage = "FILE [ARGUMENT...]\n--prompt [FOLDER]\n--info FILE\n--check FILE...\n--fonts\n--sounds\n--why CALL\n"
              "--install DISKS [--dry-run] [--replace-ini]\n--groups",
     .summary = "Run a 16-bit Windows (Windows 3.x) program or a DOS program in a window, or with --info\n"
                "list what an NE executable holds and the Windows functions it imports.\n"
@@ -1203,6 +1204,52 @@ static int run(const char *path, const uint8_t *img, uint32_t size) {
     return r ? r : w->exit_code;
 }
 
+// `--check FILE...`: each file checked by a child of its own, forked from this process -- one w16 started
+// for a whole list instead of one a file, which is nearly all a check's cost -- each child still sandboxed to its one program's folder as `--check FILE` is. The parent reads no
+// program: it prints `checked STATUS LENGTH FILE`, then the child's LENGTH bytes. A child's STATUS is its
+// exit code, -1 when it was killed. Returns, in a child, the index of its file; in the parent, -1 at the end.
+static int check_many(int n, char **files) {
+    for (int i = 0; i < n; i++) {
+        int fds[2];
+        fflush(stdout);
+        if (pipe(fds) < 0) {                     // every FILE gets its line, a failed one too
+            fprintf(stderr, "w16: %s: no pipe for its check\n", files[i]);
+            printf("checked -1 0 %s\n", files[i]);
+            continue;
+        }
+        pid_t pid = fork();
+        if (pid == 0) {
+            close(fds[0]);
+            dup2(fds[1], 1);
+            close(fds[1]);
+            return i;
+        }
+        close(fds[1]);
+        if (pid < 0) fprintf(stderr, "w16: %s: cannot start its check: %s\n", files[i], strerror(errno));
+        static char buf[4096];                   // the parent's alone, and off main()'s frame
+        char *out = 0;
+        size_t len = 0, cap = 0;
+        int lost = 0;
+        for (ssize_t got; (got = read(fds[0], buf, sizeof buf)) > 0;) {   // all of it, or the child waits
+            if (!lost && len + (size_t)got > cap) {
+                char *g = realloc(out, cap = (len + (size_t)got) * 2);
+                if (!g) lost = 1;
+                else out = g;
+            }
+            if (!lost) memcpy(out + len, buf, (size_t)got), len += (size_t)got;
+        }
+        close(fds[0]);
+        int st = 0;
+        int status = pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+        if (lost) status = -1, len = 0;           // no memory for its answer: as if it failed
+        printf("checked %d %zu %s\n", status, len, files[i]);
+        fwrite(out, 1, len, stdout);
+        free(out);
+    }
+    fflush(stdout);
+    return -1;
+}
+
 // `--check`: what the launcher shows of a program, as lines -- its module
 // and description, how many of the Windows functions it imports w16 has
 // and which it lacks, and its icon as rows of AARRGGBB.
@@ -1723,7 +1770,13 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (g_prompt && (g_info || g_check || a.argc > 1)) return uargs_error(&PROG, "--prompt takes one FOLDER at most");
-    if (!g_prompt && (a.argc < 1 || ((g_info || g_check) && a.argc != 1))) return uargs_error(&PROG, "expected one FILE");
+    if (!g_prompt && (a.argc < 1 || (g_info && a.argc != 1))) return uargs_error(&PROG, "expected one FILE");
+    if (g_check && a.argc > 1) {                 // the parent answers here; a child checks its one file below
+        int i = check_many(a.argc, a.argv);
+        if (i < 0) return 0;
+        a.argv += i;
+        a.argc = 1;
+    }
     // A prompt's "program" is a COMMAND.COM in its folder: what its settings are kept by, and where it starts.
     const char *path = a.argc ? a.argv[0] : "";
     if (g_prompt) {

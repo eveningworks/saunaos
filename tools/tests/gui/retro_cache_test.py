@@ -2,10 +2,10 @@
 """Retro Launcher keeps w16's answers: a second start asks w16 nothing, and the sidebar does not move.
 
 WHAT IT CHECKS, on a fixture of three folders -- `dosexe` (a DOS .EXE alone), `mixed` (a Windows sample and a DOS
-.EXE, its helper), told apart only by `w16 --check`, and `pad` (four .COMs, so the checks take more than one of
-the launcher's ticks, three programs each) -- from the launcher's own log lines (`sidebar:` when the rows change,
+.EXE, its helper), told apart only by `w16 --check`, and `pad` (forty .COMs, so the checks take more than one of
+the launcher's batches (ASK_BATCH programs, a `w16 --check FILE...` apiece) -- from the launcher's own log lines (`sidebar:` when the rows change,
 `checked N programs, M asked of w16` when the last answer is in):
-  - a first start with nothing kept asks w16 of all seven, and while it does a folder only GAINS sections -- every
+  - a first start with nothing kept asks w16 of all 43, and while it does a folder only GAINS sections -- every
     `sidebar:` line before the `checked` one holds every row of the line before it (each answer used to move
     `dosexe` from Windows 3.x to MS-DOS as it came in);
   - it ends with `dosexe` and `pad` under MS-DOS only and `mixed` under Windows 3.x only;
@@ -15,7 +15,7 @@ the launcher's ticks, three programs each) -- from the launcher's own log lines 
     ONE `sidebar:` line.
 
   python3 tools/tests/gui/retro_cache_test.py
-Positive control (mutate.py): make retro_cache_peek() answer NULL -- the second start asks w16 of all seven and its
+Positive control (mutate.py): make retro_cache_peek() answer NULL -- the second start asks w16 of all 43 and its
 check reddens; make side_listing() ignore `keep` -- the first start's gains-only check reddens; drop the `stale`
 answer in find_programs() -- the after-a-change sidebar check reddens.
 """
@@ -43,7 +43,8 @@ FIX = "/home/user/cachefix"
 W16CONF = "/home/user/.config/win16.conf"
 CACHE = "/home/user/.cache/retrolauncher/checks"
 FINAL = {"Windows 3.x": ["All Windows programs", "mixed"], "MS-DOS": ["All DOS programs", "dosexe", "pad"]}
-N = 7
+PAD = 40                                               # past one ASK_BATCH (retrolauncher.c): an answer before the last
+N = 3 + PAD
 
 
 def rows(line):
@@ -94,7 +95,7 @@ def main():
                 f"cp /usr/share/w16/dos/helloexe.exe {FIX}/dosexe/DOSHELLO.EXE",
                 f"cp /usr/share/w16/hello.exe {FIX}/mixed/WINHELLO.EXE",
                 f"cp /usr/share/w16/dos/helloexe.exe {FIX}/mixed/DOSHELLO.EXE", f"mkdir {FIX}/pad",
-                *(f"cp /usr/share/w16/dos/hello.com {FIX}/pad/HELLO{i}.COM" for i in range(4)), f"rm {CACHE}"):
+                *(f"cp /usr/share/w16/dos/hello.com {FIX}/pad/HELLO{i}.COM" for i in range(PAD)), f"rm {CACHE}"):
         dbg.send("sh " + cmd)
     dbg.write_lines(W16CONF, ["folders=3", f"folder1={FIX}/dosexe", f"folder2={FIX}/mixed", f"folder3={FIX}/pad"])
 
@@ -102,7 +103,7 @@ def main():
     first = start(dbg, res, "first start")
     if first:
         before, asked, total, final = first
-        res.check("the first start asks w16 of all seven", (asked, total) == (N, N), f"asked {asked} of {total}")
+        res.check(f"the first start asks w16 of all {N}", (asked, total) == (N, N), f"asked {asked} of {total}")
         lost = [(i, sorted(pairs(a) - pairs(b))) for i, (a, b) in enumerate(zip(before, before[1:]), 1)
                 if pairs(a) - pairs(b)]
         res.check("while checking, a folder only gains sections", len(before) >= 2 and not lost,

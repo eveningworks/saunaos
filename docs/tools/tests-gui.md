@@ -3048,15 +3048,18 @@ runs first**: a `doom1.wad` with one
   answers (`~/.cache/retrolauncher/checks`), judged from its own log
   lines (`sidebar:` when the rows change, `checked N programs, M asked of
   w16` when the last answer is in) on three folders: a DOS .EXE alone, a
-  Windows sample with its DOS helper, and four .COMs so the checks take
-  more than one tick. A first start asks of all seven and every
+  Windows sample with its DOS helper, and forty .COMs so the checks take
+  more than one of the launcher's batches (`ASK_BATCH` in
+  `retrolauncher.c`, a `w16 --check FILE...` each).
+  A first start asks of all 43 and every
   `sidebar:` line before `checked` keeps every row of the one before (a
   folder only gains sections while checking); a second start asks of none
   and logs ONE `sidebar:` line, the final one; a touched file is asked
   again alone, its old answer placing it meanwhile (again one line).
   Controls, each seen red with `mutate.py`: `retro_cache_peek()` answering
   NULL, `side_listing()` ignoring `keep`, a stale answer dropped in
-  `find_programs()`. In `gui_regress.py`.
+  `find_programs()` (the gains-only one seen red again 2026-12-07 with
+  the batches). In `gui_regress.py`.
 - **`retro_list_test.py`** -- Retro Launcher's list as a person uses it,
   on the sample programs: `view=details` in `~/.config/retrolauncher.conf`
   opens the table; the search box filters by name and by FILE name (the

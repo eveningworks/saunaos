@@ -20,6 +20,13 @@ void retro_cache_load(const char *drive_c);   // the default drive C: (w16prefs.
 // only the best guess until w16 is asked again.
 char *retro_cache_peek(const char *path, int *current);
 char *retro_check_kept(const char *path);    // retro_check(), the answer kept
+// Several programs asked of one w16 (`w16 --check FILE...`, a forked child a file): answers[i] for
+// paths[i], its answer NULL when w16 gave none (not started, or its check never finished). Touches nothing kept, so a worker thread calls it; the
+// main thread then takes each answer with retro_keep(), which keeps it as retro_check_kept() does.
+// A path holding a newline is asked alone: the answers' lines could not name it.
+struct retro_answer { const char *path; char *answer; long long size, sec, nsec; int steady; };
+void retro_check_many(const char *const *paths, int n, struct retro_answer *answers);
+char *retro_keep(struct retro_answer *a);
 void retro_cache_save(void);                 // the answers looked up since the load; the rest go
 
 // Everything `w16 --fonts` printed: Windows 3.11's own fonts on drive C:,
