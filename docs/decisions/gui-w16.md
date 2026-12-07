@@ -1066,7 +1066,8 @@ timer ticks from the host's clock and catches up when it falls behind.
   took 500 emulated milliseconds, idle; a game written for a slow PC
   keeps its pace; and a program that falls behind loses time rather than
   bursting interrupts to catch up (more than 100 ms behind, the window
-  lets it go). The wall clock (NTVDM's) was rejected: no headless run
+  lets it go; more than 100 ms ahead, it forgives the lead rather than
+  freeze the program to pay it back). The wall clock (NTVDM's) was rejected: no headless run
   repeats, and a 386 game runs at whatever the interpreter reaches.
 - **Waiting is halting.** HLT, and a BIOS or DOS service with nothing to
   hand out yet (INT 16h 00h, 21h 01h/0Ah, a read of CON), end the slice

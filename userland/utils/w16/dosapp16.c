@@ -81,7 +81,7 @@
 
 #define SHOT_MS 10               // emulated milliseconds between screen copies
 #define TICK_MS 16               // the window looks for a new copy, and the blink's phase, this often
-#define BEHIND_MS 100            // further behind the wall clock than this, the lost time is let go
+#define BEHIND_MS 100            // further behind (or ahead of) the wall clock than this, it starts again from now
 #define INQ 64
 
 enum { POST_ENDED = 1, POST_SNAP, POST_SNAP_DONE };
@@ -334,7 +334,9 @@ static void snap_take(void) {
 static void *cpu_main(void *arg) {
     (void)arg;
     static struct dos16_screen s;                     // the CPU thread's alone
-    uint64_t base = mono_ns();                        // the wall clock at emulated millisecond 0
+    // The wall clock at emulated millisecond 0, which for a restored machine lies its snapshot's age back
+    // (mono_ns() alone, the thread sleeps that long).
+    uint64_t base = mono_ns() - g.d.ms * 1000000ull;
     for (;;) {
         if (__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {           // never posts to a window going away
             w16_stats_close(&g.d.cpu);
@@ -409,7 +411,10 @@ static void *cpu_main(void *arg) {
         uint64_t now = mono_ns(), due = base + g.d.ms * 1000000ull;
         if (dos16_max_speed(&g.d)) max_pace(now - t_run, idle, now > due ? now - due : 0);
         else memset(&g_pace, 0, sizeof g_pace);   // a window starts afresh when full speed does
-        if (now > due + BEHIND_MS * 1000000ull) base = now - g.d.ms * 1000000ull;   // too slow: let it go
+        // Too slow, the lost time is let go. Ahead -- a wrong clock, or milliseconds run early for queued
+        // input, which skips the doze -- the lead is forgiven: waiting it out would freeze the program.
+        if (now > due + BEHIND_MS * 1000000ull || due > now + BEHIND_MS * 1000000ull)
+            base = now - g.d.ms * 1000000ull;
         else if (!g.nin && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {
             if (idle == g.d.cycles) {                  // at most BEHIND_MS / 2, or waking would count as falling behind
                 uint64_t next = dos16_next_event_ms(&g.d), cap = g.d.ms + BEHIND_MS / 2;

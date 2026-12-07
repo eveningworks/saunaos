@@ -112,6 +112,10 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    screen again, swatch for swatch -- the earlier moment -- and the program runs on from there: a key
    gives 12h again with it still running (from 12h a key would end it), another its text end, "VGA demo
    done." Ctrl+F6 after the end, Delete, and the question's Enter delete the file; Esc closes the overlay.
+17. **A restored snapshot runs on by itself** (ticks.com, the BIOS tick count on row 12): a snapshot
+   taken 8 seconds in, the count left to run on, then Ctrl+F6 and Enter -- and NO input after. The count
+   read from the picture must be back at the snapshot's and then climb a second's worth within a few
+   seconds -- with no input, since a key or a pointer move runs a sleeping machine a millisecond.
 
 Every check above reads the picture below the menu bar, at its rect from the bar's own reported height.
 
@@ -128,7 +132,8 @@ RUNNER = {"name": "dos16_window",
                           "menu, fit and whole steps, kept per program), the menu bar (drawn, a menu opened, a "
                           "screen effect live, Alt and F10 still the program's), free resizing (4:3 on black, a "
                           "size kept across modes, maximize, View > Size), snapshots (Ctrl+F5, the Ctrl+F6 "
-                          "overlay, going back to an earlier mode and running on, Delete)"}
+                          "overlay, going back to an earlier mode and running on, Delete, a restored machine "
+                          "running on with no input)"}
 
 import argparse
 import os
@@ -1118,6 +1123,75 @@ def snapshots(dbg, qmp, res, tmp):
         dbg.as_user(f"rm -rf {snaps}")
 
 
+def snapshot_runs_on(dbg, qmp, res, tmp):
+    """ticks.com: a snapshot 8 s in, restored, must count on with no key sent (the window's clock)."""
+    from PIL import Image
+    prog, title = "ticks.com", "TICKS.COM - DOS"
+    snaps = "/home/user/.local/share/win16/snapshots/usr_share_w16_dos_ticks.com"
+    dbg.as_user(f"printf 'scale=1\\n' > {CONF.format(prog)}")
+    dbg.as_user(f"rm -rf {snaps}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window", win is not None, "no window")
+    if not win:
+        return
+    g = font()
+    glyphs = {}                                        # each digit's cell as vga16.c draws it, grey on black
+    for d in "0123456789":
+        glyphs[d] = tuple(GREY if x < 8 and g[ord(d)][y] >> (7 - x) & 1 else BLACK   # the ninth dot blank
+                          for y in range(16) for x in range(9))
+    path = os.path.join(tmp, "dos16_ticks.png")
+
+    def ticks():
+        """The count on row 12 as the picture shows it now (it moves: an unsettled frame), or None."""
+        c = pic(dbg, title)
+        if not c:
+            return None
+        qmp.screenshot(path, stable=False, settle=0)
+        with Image.open(path) as im:
+            row = im.convert("RGB").crop((c["x"], c["y"] + 12 * 16, c["x"] + 5 * 9, c["y"] + 13 * 16))
+        px = row.load()
+        out = ""
+        for k in range(5):
+            cell = tuple(px[k * 9 + x, y] for y in range(16) for x in range(9))
+            hit = [d for d, want in glyphs.items() if want == cell]
+            if not hit:
+                return None
+            out += hit[0]
+        return int(out)
+
+    def since(a, b):                                   # ticks from a to b, the low word wrapping
+        return (b - a) % 65536
+
+    try:
+        c = pic(dbg, title)
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        t0 = poll(ticks, 15)
+        late = t0 is not None and poll(lambda: (v := ticks()) is not None and since(t0, v) >= 146, 30)
+        pre = poll(ticks, 5)                           # the snapshot's count lies between pre and snap
+        qmp.combo(["ctrl", "f5"])
+        one = poll(lambda: [ln for ln in dbg.as_user(f"ls {snaps}").split() if ln.endswith(".dsnap")], 15)
+        snap = poll(ticks, 5)                          # read once the file is there: after the take
+        on = snap is not None and poll(lambda: (v := ticks()) is not None and since(snap, v) >= 36, 15)
+        qmp.combo(["ctrl", "f6"])
+        shown = poll(lambda: "snap-restore" in dbg.widgets(title), 10)
+        qmp.send_key("ret")
+        gone = poll(lambda: "snap-restore" not in dbg.widgets(title), 10)
+        back = poll(ticks, 3)                          # the first frame whose digits read: the overlay gone
+        # Back at the snapshot's count (give or take the moment between it and the shot), then on by a
+        # second's 18 ticks within 4 s, no key or pointer sent: a machine asleep for its 8 s stays put.
+        at_snap = None not in (pre, snap, back) and since(pre, back) < since(pre, snap) + 18
+        runs = back is not None and poll(lambda: (v := ticks()) is not None and 18 <= since(back, v) < 1000, 4)
+        res.check("a restored snapshot runs on by itself: ticks.com 8 s in, back to the snapshot's count, then "
+                  "a second's ticks within 4 s with no input",
+                  late and bool(one) and on and shown and gone and at_snap and runs,
+                  f"8 s in {late}, file {bool(one)}, ran on {on}, overlay {shown}/{gone}, count at the snapshot "
+                  f"{snap}, after the restore {back} (at the snapshot {at_snap}), then {ticks()} (ran {runs})")
+    finally:
+        dbg.close_window(title)
+        dbg.as_user(f"rm -f {CONF.format(prog)}")
+        dbg.as_user(f"rm -rf {snaps}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -1166,6 +1240,7 @@ def main():
         himem_offer(dbg, qmp, res, args.tmp)
         menu_resize(dbg, qmp, res, args.tmp)
         snapshots(dbg, qmp, res, args.tmp)
+        snapshot_runs_on(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

@@ -2793,7 +2793,11 @@ runs first**: a `doom1.wad` with one
   buttons reported, the bars dimmed), Enter goes back -- 13h's grid on screen again, swatch for swatch
   -- and a key then gives 12h with the program still running (from 12h it would end) and another its
   "VGA demo done." end; Delete and the question's Enter delete the file. Shown red by a build that
-  skipped the restore (2026-12-07).
+  skipped the restore (2026-12-07). Then `ticks.com` (the BIOS tick count on row 12, read from the
+  picture glyph by glyph): a snapshot 8 s in, Ctrl+F6 and Enter, and NO input after -- the count must
+  be back at the snapshot's and climb 18 ticks within 4 s. Shown red by the window's clock started at
+  the wall clock, which slept the snapshot's 8 s (a key wakes it a millisecond at a time, so the
+  vgademo half could not see it).
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;

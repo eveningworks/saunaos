@@ -250,8 +250,9 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
   (3000, DOSBox's real-mode default) are one emulated millisecond, and
   the PIT counts in that time, so a run is the same every time for the
   same keys -- what lets the host check assert "500 ms, 99% idle". The
-  window paces the milliseconds to the wall clock and lets go of time it
-  fell more than 100 ms behind. DOSBox's shape; NTVDM ticks from the host
+  window paces the milliseconds to the wall clock and starts it again from
+  now when the machine is more than 100 ms behind or ahead (a lead is a
+  wrong clock, or input run early, never paid back as a freeze). DOSBox's shape; NTVDM ticks from the host
   clock and catches up, which a test cannot repeat (decisions,
   "A DOS machine's clock is its instruction count").
 - **Interrupts between slices**: a slice runs to the next PIT event at
@@ -1570,6 +1571,9 @@ save state".
   `uui_thumbstrip` (captions and a 4:3 cell are new in it). Going back stops
   the thread, restores the machine, puts the window's own settings back over
   it and starts the thread again; a toast says "Back to Today 18:34".
+  The thread's clock starts from the machine's own millisecond count, so
+  a restored machine runs at once rather than waiting out its snapshot's
+  age; one found ahead of the wall clock is re-based, as one behind is.
   Snapshots open after the program has ended too, to go back into it.
 - **Tests**: `dos16_hostcheck.py`'s snapshot section -- `tools/w16/dos/snaptest.asm`
   (a file read and one written through handles, an EMS page, a VESA bank, the
@@ -1578,7 +1582,9 @@ save state".
   frame, millisecond for millisecond and by a hash of the whole arena;
   `dpmitest` restored in protected mode -- with six controls, each red;
   `dos16_window_test.py`'s case 16 in the window, red with the restore
-  skipped; `tools/hostchecks/uitest/thumbstrip_caption_uitest.c` for the
+  skipped, and its case 17 -- the sample `ticks.com` restored 8 s in and
+  read counting on with no input, red with the clock started at the wall
+  clock; `tools/hostchecks/uitest/thumbstrip_caption_uitest.c` for the
   widget. `dos16_check run ... --save-at MS FILE`, `--restore FILE`,
   `--restore-at MS FILE` and `--digest` drive it by hand.
 
