@@ -23,7 +23,8 @@
 // written by w16 before its sandbox closes and never taken again, and
 // `EFFECT` with off, a preset's word (ucrt_effect_word) or custom then sets
 // that program's eight effect keys and nothing else (w16_prefs_save_effect). A w16 taken
-// over can change its own program's look -- not its drive C:, not another's.
+// over can change its own program's look -- not its drive C:, not another's. `FULLSCREEN` 0/1 and
+// `HIMEM` keep a DOS program's Alt+Enter and its "Run with HIMEM only" the same way.
 //
 // IT ANSWERS ON ITS STANDARD OUTPUT WHEN A HELP WINDOW CLOSES, so the program's FindWindow can wait
 // on it as on Windows (WinBench waits for its licence's window to come and go). Each OPEN and
@@ -174,6 +175,11 @@ int main(void) {
         if (!strncmp(line, "FULLSCREEN\t", 11)) {      // a DOS program's Alt+Enter, kept for its next start
             if (program[0] && w16_prefs_save_fullscreen(program, line[11] == '1') < 0)
                 fprintf(stderr, "hlpbroker: could not save %s's fullscreen\n", program);
+            continue;
+        }
+        if (!strcmp(line, "HIMEM")) {                  // a DOS program's "Run with HIMEM only", kept for its next start
+            if (program[0] && w16_prefs_save_dos_manager(program, W16_MGR_HIMEM) < 0)
+                fprintf(stderr, "hlpbroker: could not save %s's memory manager\n", program);
             continue;
         }
         if (!strcmp(line, "QUIT")) { close_child(); continue; }

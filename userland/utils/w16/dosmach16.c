@@ -63,6 +63,8 @@ const char *dos16_blaster(const struct dos16 *d) {
     }
 }
 
+int dos16_refused_emm(const struct dos16 *d) { return d->refused_emm || d->cpu.pe_refused; }
+
 size_t dos16_last_lines(const struct dos16 *d, char *out, size_t cap) {
     static const char *const word[] = { [DOS16_USE_SPEAKER] = "speaker", [DOS16_USE_SB] = "sb", [DOS16_USE_FM] = "fm",
                                         [DOS16_USE_MIDI] = "midi", [DOS16_USE_MOUSE] = "mouse",
@@ -83,6 +85,11 @@ size_t dos16_last_lines(const struct dos16 *d, char *out, size_t cap) {
         if (n + l >= cap) break;
         memcpy(out + n, line, l + 1);
         n += l;
+    }
+    static const char refused[] = "refused emm386\n";   // w16prefs.h's W16_LAST_REFUSED
+    if (dos16_refused_emm(d) && n + sizeof refused - 1 < cap) {
+        memcpy(out + n, refused, sizeof refused);
+        n += sizeof refused - 1;
     }
     return n;
 }

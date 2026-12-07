@@ -280,6 +280,7 @@ int ems16_int67(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     struct dos16_ems *e = d->ems;
     if (!e) return done(c, E_FUNC);
+    if (d->psp == d->emm_probe_psp) d->emm_probe_psp = 0;   // it found EMS and uses it: no refusal
     uint16_t dx = c->r[R_DX].w, bx = c->r[R_BX].w;
     struct ems_handle *h;
     uint8_t *p;

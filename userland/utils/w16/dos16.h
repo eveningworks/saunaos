@@ -436,7 +436,15 @@ struct dos16 {
     // What the program used (dos16_used()), in the order first seen: a kind, and a mode's number.
     struct { uint8_t kind; uint16_t mode; } used[DOS16_USES];
     unsigned nused;
+    // A LOOK FOR EMM386 AND A QUICK END (dos16_refused_emm()): the process that opened EMMXXXX0 (its
+    // PSP, 0 for none) and when, in emulated ms; its own INT 67h clears it, since it uses EMS. That PSP
+    // ending normally (not Ctrl+C) within DOS16_REFUSE_MS of the open sets `refused_emm`. Judged by the
+    // PROCESS, never the run's exit code: Ultima VII's wrapper ends 0 after its MAINMENU.EXE quits 1.
+    uint16_t emm_probe_psp;
+    uint64_t emm_probe_ms;
+    uint8_t refused_emm;
 };
+#define DOS16_REFUSE_MS 5000
 
 // How a program ended, as 4Dh's AH says it.
 enum { DOS16_END_NORMAL = 0, DOS16_END_CTRL_C = 1, DOS16_END_CRITICAL = 2, DOS16_END_RESIDENT = 3 };
@@ -490,6 +498,10 @@ void dos16_ext_held(struct dos16 *d, int kind, int64_t delta);
 // The last-run record's lines for a DOS run (w16prefs.h): `exit N` when it ended, then a `used` line for
 // each thing it used, in the order first seen. Into `out` (cap bytes, cut at a line); its length.
 size_t dos16_last_lines(const struct dos16 *d, char *out, size_t cap);
+// The program wants HIMEM only: a process looked for EMM386 and ended soon after without using EMS,
+// or the program tried to switch the CPU itself under V86 mode (cpu16's pe_refused). Never under
+// HIMEM only, which has neither EMMXXXX0 nor V86 mode.
+int dos16_refused_emm(const struct dos16 *d);
 // The BLASTER variable's value for the machine's card, "" for a card with none (AdLib, the speaker).
 const char *dos16_blaster(const struct dos16 *d);
 // Load a program as COMMAND.COM's EXEC would: its environment and PSP, the image

@@ -18,9 +18,11 @@
 //   used mode 13                  a BIOS video mode it set, or a VESA one (101...), in hex (each once)
 //   used speaker|sb|fm|midi|mouse the PC speaker, the Sound Blaster's DSP, the OPL, MIDI out, the mouse
 //   used dpmi|xms|ems 7424        the most of each memory it held at once, in KB
+//   refused emm386                it looked for EMM386 and quit, or switched the CPU itself: it wants HIMEM only
 // -- which Retro Launcher's DOS panel shows as "What it used at its last run".
 #define W16_LAST_EXIT    "exit "
 #define W16_LAST_USED    "used "
+#define W16_LAST_REFUSED "refused "
 
 #ifndef W16PREFS_H
 #define W16PREFS_H
@@ -209,6 +211,8 @@ int w16_prefs_save_program(const char *exe, const struct w16_prefs *p, unsigned 
 int w16_prefs_save_effect(const char *exe, const char *word);
 // `exe`'s own dos_fullscreen, its other overrides untouched. 0, or -1.
 int w16_prefs_save_fullscreen(const char *exe, int on);
+// `exe`'s own dos_manager (W16_MGR_*), its other overrides untouched. 0, or -1.
+int w16_prefs_save_dos_manager(const char *exe, int manager);
 
 // THE LAUNCHER'S FOLDERS, as many as there are: `folders=N` and
 // folderI / folderI_name in ~/.config/win16.conf; with no `folders`, the

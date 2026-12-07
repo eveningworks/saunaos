@@ -2771,8 +2771,12 @@ runs first**: a `doom1.wad` with one
   and letting go puts the pointer on the DOS mouse's cell. Shown red by
   a w16 that draws each cell's neighbouring glyph (the three screen
   checks), by one whose window drops its keys (the two typing checks),
-  by one whose graphics picture is 640x400 (the 4:3 check), and by one
-  that never hides the pointer over the picture (the pointer check).
+  by one whose graphics picture is 640x400 (the 4:3 check), by one
+  that never hides the pointer over the picture (the pointer check), and
+  by one whose offer strip never shows (the "Run with HIMEM only" checks:
+  `noemm.com` under EMM386 ends with the strip over the picture's bottom,
+  ? opens "About HIMEM only", x hides it, the action runs it again under
+  HIMEM only and keeps `dos_manager=himem`).
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;

@@ -26,6 +26,9 @@ struct uui_infobar {
     struct uui_button action;  // label NULL: no action
     struct uui_button second;  // an outlined second action, right of it; label NULL: none
     int error;                 // the danger tint and a warning sign, not the accent's
+    int closable;              // a close button at the right end (KMessageWidget's): its click is 3
+    int help;                  // a help button left of it, the theme's "help" icon: its click is 4
+    int cx, cy, hx, csize;     // OWNED: where the close (cx) and help (hx) buttons are, csize square
     int pressed;               // OWNED: which action a press landed on, 1 or 2
     int clicked;               // parked, taken by uui_infobar_take()
 };
@@ -34,7 +37,8 @@ void uui_infobar_init(struct uui_infobar *b, const char *icon, const char *text,
                       const char *action_label);
 // Adds the second action (KMessageWidget takes several; two is enough here).
 void uui_infobar_set_second(struct uui_infobar *b, const char *label);
-// The action clicked since the last call: 1, 2 for the second, 0 for none.
+// The action clicked since the last call: 1, 2 for the second, 3 for the close button, 4 for help,
+// 0 for none.
 int uui_infobar_take(struct uui_infobar *b);
 
 struct uui_widget_ops;

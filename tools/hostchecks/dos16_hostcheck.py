@@ -156,7 +156,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
-           "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm"]
+           "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
+           "tools/w16/dos/emmref.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -420,6 +421,17 @@ CONTROLS = [
     ("4Ah moves PSP:2", "dos16.c", "    return ok(d);                                      // PSP:2 stays",
      "    wr16(d, at(d->psp, 2), (uint16_t)(d->psp + c->r[R_BX].w));\n    return ok(d);   // PSP:2 stays", "v86"),
     ("HIMEM alone is V86 too", "dosmach16.c", "    d->cpu.v86 = mgr != DOS16_HIMEM;", "    d->cpu.v86 = 1;", "v86"),
+    ("a look for EMM386 never noted", "dos16.c",
+     "            if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look\n",
+     "", "refuse"),
+    ("INT 67h leaves the look standing", "ems16.c",
+     "    if (d->psp == d->emm_probe_psp) d->emm_probe_psp = 0;   // it found EMS and uses it: no refusal\n", "", "refuse"),
+    ("no time window", "dos16.c", "d->ms - d->emm_probe_ms <= DOS16_REFUSE_MS", "1", "refuse"),
+    ("only the first program's end judged", "dos16.c", "    if (d->emm_probe_psp == psp) {",
+     "    if (d->emm_probe_psp == psp && parent == psp) {", "refuse"),
+    ("the LGDT stop not counted", "cpu16.c",
+     "            c->pe_refused = m.reg >= 2;                  // LGDT, LIDT: a switch coming; SGDT, SIDT only look\n", "",
+     "refuse"),
     ("every card's DSP is 4.05", "sb16.c", "        put(b, ver[d->card][0]);\n        put(b, ver[d->card][1]);",
      "        put(b, 4);\n        put(b, 5);\n        (void)ver;", "cards"),
     ("an OPL2 reads as an OPL3", "sb16.c", "return is_opl2(d) ? (uint8_t)(s | 0x06) : s;", "return s;", "cards"),
@@ -920,6 +932,23 @@ V86 = {
 }
 
 
+# The "Run with HIMEM only" offer (dos16_refused_emm()): emmref.com by its tail, under a manager -- the end, the
+# rows, and the last-run record, whose `refused emm386` line is the offer's word. Raised for a process that
+# looks for EMM386 and quits at once, the wrapper's child too (the run itself ends 0), and the LGDT stop;
+# never for a program that uses EMS, one that ran on past DOS16_REFUSE_MS, or under NOEMS / HIMEM only.
+REFUSED = "refused emm386"
+REFUSE = {
+    "refuses under EMM386": ([], "ended 1", ["REMOVE EMM386"], ["exit 1", REFUSED]),
+    "the wrapper's child refuses": (["C"], "ended 0", ["REMOVE EMM386", "WRAPPER"], ["exit 0", REFUSED]),
+    "uses EMS": (["E"], "ended 0", ["EMS USED"], ["exit 0"]),
+    "quits after 6 s": (["W", "--ms", "9000"], "ended 1", ["LATE"], ["exit 1"]),
+    "LGDT under EMM386": (["L"], LGDT_STOP, [], [REFUSED]),
+    "NOEMS finds no EMS": (["--manager", "noems"], "ended 0", ["NO EMS"], ["exit 0"]),
+    "HIMEM only finds no EMS": (["--manager", "himem"], "ended 0", ["NO EMS"], ["exit 0"]),
+    "LGDT under HIMEM only": (["L", "--manager", "himem"], "ended 0", [], ["exit 0"]),
+}
+
+
 def run_rows(exe, args, cwd=None):
     out = subprocess.run([exe, "run"] + args, capture_output=True, text=True, errors="replace", cwd=cwd).stdout
     lines = out.splitlines()
@@ -952,6 +981,14 @@ def machine_checks(exe, files, tmp):
         else:
             print(f"  ok  {what}: {', '.join(want)}" + ("; LGDT stops it with advice" if not end_want.startswith("ended")
                                                        else "; LGDT taken" if args[:1] == ["L"] else ""))
+    for what, (args, end_want, want, last) in REFUSE.items():
+        end, rows, got_last, out = run_rows(exe, [files["emmref"], "--last"] + args)
+        ended = end == end_want if end_want.startswith("ended") else \
+            end.startswith("stopped privileged instruction at ") and end.endswith(end_want)
+        if not ended or rows != want or got_last != last:
+            fails.append(("refuse", f"emmref ({what}): ran as\n{out}not\n" + "\n".join([end_want] + want + last)))
+        else:
+            print(f"  ok  emmref, {what}: " + ("offered HIMEM only" if REFUSED in last else "no offer"))
     # MOUNT at the prompt: a folder made drive D:, used, listed, taken away; C: stays.
     folder = os.path.join(tmp, "mount")
     os.makedirs(os.path.join(folder, "other"), exist_ok=True)
@@ -1546,7 +1583,7 @@ def _tyrian2000_both(exe, files, tmp, fail):     # the setup runs in the game's 
     tyrian2000_setup(exe, tmp, fail)
 
 
-MACHINE_KEYS = ("cards", "ems", "memcap", "v86", "mount", "last")
+MACHINE_KEYS = ("cards", "ems", "memcap", "v86", "refuse", "mount", "last")
 
 
 def sections(msdos=True):

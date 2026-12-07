@@ -28,6 +28,7 @@ int uui_infobar_take(struct uui_infobar *b) {
 }
 
 static int has_action(const struct uui_infobar *b) { return b->action.label != NULL; }
+static int close_size(void) { return ugfx_char_h() + ugfx_px(4); }
 static int has_second(const struct uui_infobar *b) { return b->second.label != NULL; }
 
 static void ops_natural_size(const void *w, int *ow, int *oh) {
@@ -35,7 +36,8 @@ static void ops_natural_size(const void *w, int *ow, int *oh) {
     int bw = 0, bh = ugfx_char_h(), sw = 0, sh = 0;
     if (has_action(b)) uui_button_natural_size(&b->action, &bw, &bh);
     if (has_second(b)) uui_button_natural_size(&b->second, &sw, &sh);
-    *ow = ugfx_text_width(b->text ? b->text : "") + bw + sw + ugfx_char_h() * 4;
+    *ow = ugfx_text_width(b->text ? b->text : "") + bw + sw + ugfx_char_h() * 4 +
+          (b->closable + b->help) * (close_size() + pad());
     *oh = (bh > sh ? bh : sh) + pad() * 2;
 }
 
@@ -43,6 +45,16 @@ static void ops_set_geometry(void *w, int x, int y, int width, int height) {
     struct uui_infobar *b = w;
     b->x = x; b->y = y; b->w = width; b->h = height;
     int right = x + width - pad() * 2;
+    b->csize = close_size();
+    b->cy = y + (height - b->csize) / 2;
+    if (b->closable) {
+        b->cx = right - b->csize;
+        right = b->cx - pad();
+    }
+    if (b->help) {
+        b->hx = right - b->csize;
+        right = b->hx - pad();
+    }
     if (has_second(b)) {
         int bw, bh;
         uui_button_natural_size(&b->second, &bw, &bh);
@@ -86,17 +98,28 @@ static void ops_draw(struct ugfx_surface *s, const void *w) {
         tx += e + pad();
     }
     int right = has_action(b) ? b->action.x - pad()
-              : has_second(b) ? b->second.x - pad() : b->x + b->w - m - pad();
+              : has_second(b) ? b->second.x - pad() : b->help ? b->hx - pad()
+              : b->closable ? b->cx - pad() : b->x + b->w - m - pad();
     ugfx_draw_string_clipped(s, tx, b->y + (b->h - ugfx_char_h()) / 2, right - tx,
                              b->text ? b->text : "", UTHEME_TEXT, tint);
     if (has_action(b)) uui_button_draw_one(s, &b->action);
     if (has_second(b)) uui_button_draw_one(s, &b->second);
+    static const char *const flat[2] = { "tb-close", "help" };   // 3 and 4: an icon on the tint, no face
+    for (int k = 0; k < 2; k++) {
+        if (!(k ? b->help : b->closable)) continue;
+        int fx = k ? b->hx : b->cx;
+        if (b->pressed == 3 + k) uui_fill_round_rect(s, fx, b->cy, b->csize, b->csize, 4, ugfx_blend(tint, hue, 40));
+        const struct uimg *ic = icon_get(flat[k], px);
+        if (ic) ugfx_blit_alpha(s, fx + (b->csize - ic->w) / 2, b->cy + (b->csize - ic->h) / 2, ic->w, ic->h, ic->px, ic->w);
+    }
 }
 
 // Which action (cx, cy) is on: 1, 2, or 0.
 static int on_action(const struct uui_infobar *b, int cx, int cy) {
     if (has_action(b) && uui_hit(b->action.x, b->action.y, b->action.w, b->action.h, cx, cy)) return 1;
     if (has_second(b) && uui_hit(b->second.x, b->second.y, b->second.w, b->second.h, cx, cy)) return 2;
+    if (b->closable && uui_hit(b->cx, b->cy, b->csize, b->csize, cx, cy)) return 3;
+    if (b->help && uui_hit(b->hx, b->cy, b->csize, b->csize, cx, cy)) return 4;
     return 0;
 }
 
@@ -127,6 +150,8 @@ static void ops_describe(const void *w, const struct uui_describe *d) {
     const struct uui_infobar *b = w;
     if (has_action(b)) uui_describe_rect(d, "action", b->action.x, b->action.y, b->action.w, b->action.h);
     if (has_second(b)) uui_describe_rect(d, "second", b->second.x, b->second.y, b->second.w, b->second.h);
+    if (b->closable) uui_describe_rect(d, "close", b->cx, b->cy, b->csize, b->csize);
+    if (b->help) uui_describe_rect(d, "help", b->hx, b->cy, b->csize, b->csize);
 }
 
 const struct uui_widget_ops uui_infobar_ops = {

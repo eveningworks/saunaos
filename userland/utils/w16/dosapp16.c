@@ -50,6 +50,8 @@
 #include "ui/ugfx.h"
 #include "ui/uui_toast.h"
 #include "ui/uui_button.h"
+#include "ui/uui_infobar.h"
+#include "ui/uui_msgbox.h"
 #include "ui/uui_caret.h"   // the cursor blinks at the desktop caret's pace
 #include "ui/uui_statusbar.h"
 #include "ui/uui_widget.h"
@@ -64,7 +66,7 @@
 
 enum { POST_ENDED = 1 };
 enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL };
-enum { ID_AGAIN = 1, ID_CLOSE = 2 };
+enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3 };
 
 static struct {
     // Set before the thread starts, then read-only while it runs.
@@ -109,7 +111,14 @@ static struct {
     struct uui_statusbar sb;
     char pane_state[200], pane_info[48];
     struct uui_button again, close;
-    struct uui_item items[2];
+    // THE OFFER (Windows' Program Compatibility Assistant, as an info bar): a program that wants HIMEM
+    // only (dos16_refused_emm()) ends with a strip over the last screen's bottom rows offering to run it
+    // so. Over the picture, so the window keeps its size; x hides it. Nothing changes without the click.
+    struct uui_infobar offer;
+    int refused;                  // the thread's word at the end: 1 it looked for EMM386 and quit, 2 it switched the CPU
+    int offer_shut;               // x: hidden until the next end
+    int himem_note;               // this run was started by the offer: the bar says HIMEM only is kept
+    struct uui_item items[3];
     char title[48];
     char shown_prog[9];           // the prompt's title names this program
     int held[16], nheld;          // the main thread's: keys down, released when the focus goes
@@ -283,6 +292,7 @@ static void *cpu_main(void *arg) {
         if (st != DOS16_RUNNING) {
             g.state = st;
             g.exit_code = g.d.exit_code;
+            g.refused = !dos16_refused_emm(&g.d) ? 0 : g.d.cpu.pe_refused ? 2 : 1;
             snprintf(g.stop, sizeof g.stop, "%s", g.d.stop);
             g.secs = since(&g.t0);
         }
@@ -420,7 +430,7 @@ static void status(void) {
         snprintf(g.pane_state, sizeof g.pane_state, "Mouse locked \xC2\xB7 Ctrl+F10 releases it");
         snprintf(g.pane_info, sizeof g.pane_info, "%s", g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25");
     } else if (st == DOS16_RUNNING) {
-        snprintf(g.pane_state, sizeof g.pane_state, "Running");
+        snprintf(g.pane_state, sizeof g.pane_state, g.himem_note ? "Running \xC2\xB7 HIMEM only from now on" : "Running");
         snprintf(g.pane_info, sizeof g.pane_info, "%s", g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25");
     } else if (st == DOS16_ENDED) {
         snprintf(g.pane_state, sizeof g.pane_state, "Ended, exit code %d", g.exit_code);
@@ -434,6 +444,9 @@ static void status(void) {
     g.sb.panes[1] = (struct uui_status_pane){ g.pane_info, g.pane_info[0] ? 12 : 1 };
     g.sb.count = 2;
     g.items[0].hidden = g.items[1].hidden = st == DOS16_RUNNING;
+    g.items[2].hidden = st == DOS16_RUNNING || !g.refused || g.offer_shut || g.kind == W16_DOS_PROMPT;
+    g.offer.text = g.refused == 2 ? "It switches the processor itself and needs HIMEM only."
+                                  : "It looked for EMM386 and quit. It may need HIMEM only.";
 }
 
 // Run again and Close are compact -- the text's height and a little -- so the bar is the status
@@ -458,6 +471,9 @@ static void place(int w, int h) {
     uui_button_set_geometry(&g.again, right - cw - gap - aw, by, aw, bh);
     // The panes stop short of the buttons, so a long "Stopped: ..." never runs under them.
     uui_statusbar_set_geometry(&g.sb, 0, y, g.items[0].hidden ? w : right - cw - gap - aw - gap, bar);
+    int ow, oh;                                        // the offer: over the picture's bottom, the bar untouched
+    uui_infobar_ops.natural_size(&g.offer, &ow, &oh);
+    uui_infobar_ops.set_geometry(&g.offer, 0, y - oh, w, oh);
 }
 
 // The picture's size on the screen, at w16's scale: text's 720x400; a VGA mode at 4:3 in one 640x480
@@ -849,15 +865,11 @@ static int on_user(struct uapp *a, int code, int arg) {
     return 1;
 }
 
-static void on_action(struct uapp *a, int code) {
-    if (code == ID_CLOSE) {
-        int running = g.cpu_on;
-        stop_cpu();
-        if (running) record();
-        uapp_quit(a, 0);
-        return;
-    }
-    if (code != ID_AGAIN || g.cpu_on) return;
+// Run again, or the offer's run: a fresh machine, the offer gone until the next end.
+static void run_again(struct uapp *a, int himem) {
+    if (g.cpu_on) return;
+    g.refused = g.offer_shut = 0;
+    g.himem_note = himem;
     if (start() < 0) {
         pthread_mutex_lock(&g.lock);
         g.state = DOS16_STOPPED;
@@ -866,6 +878,59 @@ static void on_action(struct uapp *a, int code) {
     status();
     place(uapp_width(a), uapp_height(a));
     uapp_redraw(a);
+}
+
+static void on_action(struct uapp *a, int code) {
+    if (code == ID_CLOSE) {
+        int running = g.cpu_on;
+        stop_cpu();
+        if (running) record();
+        uapp_quit(a, 0);
+        return;
+    }
+    if (code == ID_AGAIN) run_again(a, 0);
+}
+
+// The offer taken: HIMEM only for this program from now on -- kept by hlpbroker, since the sandbox keeps
+// this process from its settings -- and the program run again under it.
+static void run_himem(struct uapp *a) {
+    if (g.cpu_on) return;
+    g_w16_prefs.dos_manager = W16_MGR_HIMEM;
+    int kept = g_w16_help_fd >= 0 && write(g_w16_help_fd, "HIMEM\n", 6) == 6;
+    if (!kept) fprintf(stderr, "w16: could not keep HIMEM only for the next start\n");
+    fprintf(stderr, "w16: %s: memory manager HIMEM only\n", g.dos_path);
+    run_again(a, kept);                                // the bar says "from now on" only when it is
+}
+
+static void help_answered(void *ctx, int code) {
+    if (code == 1) run_himem(ctx);
+}
+
+static void on_widget(struct uapp *a, int id, int reason) {
+    (void)reason;
+    if (id != ID_OFFER) return;
+    switch (uui_infobar_take(&g.offer)) {
+    case 1: run_himem(a); break;
+    case 3:
+        g.offer_shut = 1;
+        status();
+        uapp_redraw(a);
+        break;
+    case 4: {
+        static const struct uui_msgbox_button b[] = {
+            { "Run with HIMEM only", 1, UUI_MSGBOX_RETURN }, { "Close", 0, UUI_MSGBOX_ESCAPE } };
+        static char msg[400];
+        snprintf(msg, sizeof msg,
+                 "Some DOS games, like Ultima VII, refuse to start while EMM386 is loaded: they manage the "
+                 "memory themselves.\n\n%s Run with HIMEM only starts it again without EMM386 and keeps that "
+                 "for this program. Retro Launcher's Memory manager row changes it back.",
+                 g.refused == 2 ? "This program tried to switch the processor itself, which EMM386 does not allow."
+                                : "This program checked for EMM386 and quit.");
+        uui_msgbox_open(a, &(struct uui_msgbox){ "About HIMEM only", msg, UUI_MSGBOX_INFO, b, 2, 0 },
+                        help_answered, a);
+        break;
+    }
+    }
 }
 
 // Fullscreen: black round the fitted picture, the picture, the effect over it, the hint.
@@ -898,6 +963,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     w16_fx_draw(&g.fx, s, 0, 0, pic_w(), pic_h(), g.shown_gfx && g.pic_h > 0 ? g.pic_h : DOS16_PIX_H,
                 g_w16_prefs.effect, &g_w16_prefs.crt);
     uui_statusbar_draw(s, &g.sb);
+    uapp_log_layout(a, "w16-dos");                     // the strip's parts, for a test to click (desktop.layout_log)
 }
 
 int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t size, const char *tail, int kind) {
@@ -940,6 +1006,10 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
                                     .name = "again" };
     g.items[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g.close, .id = ID_CLOSE, .hidden = 1,
                                     .name = "close" };
+    uui_infobar_init(&g.offer, "tb-info", "", "Run with HIMEM only");
+    g.offer.closable = g.offer.help = 1;
+    g.items[2] = (struct uui_item){ .ops = &uui_infobar_ops, .widget = &g.offer, .id = ID_OFFER, .hidden = 1,
+                                    .name = "offer" };
     const char *app = strrchr(path, '/');
     static struct uapp_desc desc;
     desc = (struct uapp_desc){
@@ -948,12 +1018,13 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
         .on_size = on_size,
         .tick_ms = TICK_MS,
         .widgets = g.items,
-        .widget_count = 2,
+        .widget_count = 3,
         .on_open = on_open,
         .on_resize = on_resize,
         .on_tick = on_tick,
         .on_user = on_user,
         .on_action = on_action,
+        .on_widget = on_widget,
         .on_close = on_close,
         .on_setting = on_setting,
         .on_draw = on_draw,

@@ -1398,6 +1398,56 @@ and the extenders' raw switch both run under the `himem` memory manager.
 - **Not built**: VCPI; the JIT for the program's own protected mode;
   privilege levels, gates and paging.
 
+## The Run with HIMEM only offer as built (2026-12-07)
+
+Picked 2026-12-07: DETECT AND OFFER. A program that refuses EMM386
+(Ultima VII, Serpent Isle, Comanche) quit with its own message under the
+default memory manager, and the window said only "Ended, exit code 0".
+
+- **What real systems do.** Windows' Program Compatibility Assistant
+  watches a program fail in a known way and, after it exits, offers to
+  run it again with the setting that helps; nothing changes unless the
+  person says so. KDE puts such an offer in a KMessageWidget strip inside
+  the window. NTVDM and DOSBox offer nothing. We follow the Assistant's
+  shape in KDE's strip (`uui_infobar`); `docs/decisions/gui-w16.md` has
+  the options turned down.
+- **The signals** (`dos16_refused_emm()`): a process opens EMMXXXX0
+  (INT 21h 3D00h), never calls INT 67h itself, and that same process ends
+  normally (4Ch, not Ctrl+C) within `DOS16_REFUSE_MS` (5 emulated seconds)
+  of its first open, whatever its exit code; or the program's LGDT, LIDT or
+  MOV to CR0 was stopped under V86
+  mode (cpu16's `pe_refused`), which also covers `noems`, where there is
+  no EMMXXXX0 to open. It is judged by the PROCESS (its PSP, in
+  `dos16_terminate()`), not the run: Ultima VII's `ULTIMA7.COM` ends 0
+  after its `MAINMENU.EXE` quits 1. Reading CR0 or SMSW is no signal:
+  PMODE/W reads CR0 and then runs on the DPMI host under every manager.
+  Under `himem` neither can happen.
+- **The strip** (`dosapp16.c`): over the last screen's bottom two text
+  rows while the program is ended, so the window keeps its size -- "It
+  looked for EMM386 and quit. It may need HIMEM only." (for the LGDT
+  stop, "It switches the processor itself and needs HIMEM only."), **Run
+  with HIMEM only**, a **?** that opens "About HIMEM only" in plain words
+  (a `uui_msgbox` with the same action) and an **x** that hides it until
+  the next end. The action saves the program's `dos_manager=himem`
+  through hlpbroker (the sandbox keeps w16 from its settings: a `HIMEM`
+  line) and runs it again at once; the bar then says "Running · HIMEM
+  only from now on". `uui_infobar` gained the close and help buttons
+  (`closable`, `help`; clicks 3 and 4) for it.
+- **The record**: the last-run file's `refused emm386` line
+  (`dos16_last_lines()`), which Retro Launcher's panel shows under "What
+  it used at its last run" as "Looked for EMM386 and quit -- may need
+  HIMEM only" in the warning colour; the tile is unchanged.
+- **Sample**: `noemm.com` (`samples/dos/noemm.asm`), which refuses as
+  Ultima VII does and runs under HIMEM only.
+- **Tests**: `tools/w16/dos/emmref.asm` in `dos16_hostcheck.py` --
+  offered for the refusal, a wrapper's child (the run ends 0) and the
+  LGDT stop; not for a program that uses EMS, one that quits after 6
+  seconds, or under NOEMS and HIMEM only; a positive control each for the
+  open noted, INT 67h, the time window, the process and the LGDT stop.
+  `dos16_window_test.py`'s step 14 drives the strip in the window.
+- **Not built**: Retro Launcher marking the tile (mockup L2, turned down
+  for now); a hover state for the strip's ? and x.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

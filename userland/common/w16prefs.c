@@ -264,6 +264,14 @@ int w16_prefs_save_fullscreen(const char *exe, int on) {
     return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | 1u << W16K_DOS_FULLSCREEN);
 }
 
+int w16_prefs_save_dos_manager(const char *exe, int manager) {
+    if (manager < 0 || manager >= W16_DOS_MGR_COUNT) return -1;
+    static struct w16_prefs own;
+    w16_prefs_load(&own, exe);
+    own.dos_manager = manager;
+    return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | 1u << W16K_DOS_MANAGER);
+}
+
 // --- the launcher's folders ----------------------------------------------------------
 
 #define FOLDER_PATH 1024                             // a path read back from the file

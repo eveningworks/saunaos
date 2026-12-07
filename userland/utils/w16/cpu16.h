@@ -155,6 +155,9 @@ struct cpu16 {
     // (by CR0) then take the DPMI host rather than switching the CPU themselves, which cpu16 cannot.
     // Values from MS-DOS 6.22 with EMM386 RAM on the reference VM. Set through cpu16_real_flags().
     uint8_t v86;
+    // The program tried to switch the CPU itself (LGDT, MOV CR0) under `v86` and was stopped for it: it
+    // wants HIMEM only (dos16_refused_emm()). Kept with the stop; a new machine clears it.
+    uint8_t pe_refused;
     uint8_t trap_skip;          // the instruction just run was INT n, INT3, INTO or loaded SS: no single-step trap
     cpu16_thunk_fn thunk;
     cpu16_int_fn intr;

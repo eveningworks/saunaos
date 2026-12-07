@@ -1495,3 +1495,32 @@ segment loads and far transfers inline.
   interpreter's, which is how stage 6 was tested; it cost no measurable
   time in DOOM's, Quake's, Duke's and Heretic's demos. Keep it: a change
   that lets a block run past `c->jit_stop` takes that oracle away.
+
+## A DOS program that refuses EMM386 is offered HIMEM only, never switched to it
+
+Chosen by the maintainer 2026-12-07 (`docs/design/dos-design.md`, "The Run
+with HIMEM only offer as built"): when a DOS program looks for EMM386 and
+quits, or is stopped switching the CPU itself under V86 mode, its window
+offers **Run with HIMEM only**; one click saves that program's
+`dos_manager=himem` and runs it again. Nothing changes without the click
+-- Windows' Program Compatibility Assistant's shape.
+
+- **Not switched automatically.** A program that checks for EMS and then
+  quits for another reason -- a missing file, a bad configuration -- would
+  have its memory manager changed silently, and the next run could break
+  in a new way with nothing on the screen saying why.
+- **Not a shipped list of known games** (Windows' compatibility database,
+  Proton's and Boxer's per-game settings). Exact for the games on it, and
+  nothing for every other one; the signal is the program's own behaviour,
+  which every refuser shares.
+- **Not HIMEM only by default.** DOS/4GW and EMS games need EMM386, and
+  DOS/32A and PMODE/W programs run slower under HIMEM, where their own
+  protected mode is interpreted.
+- **Judged by the process, not the run's exit code.** Ultima VII's wrapper
+  ends 0 after its child quits 1; the offer is raised when the PROCESS that
+  opened EMMXXXX0 ends within 5 emulated seconds without calling INT 67h.
+  Reading CR0 is no signal: PMODE/W reads it and runs under every manager.
+- **Over the picture, not a taller window** (the maintainer's pick over a
+  strip that grew the window and over a short reason in the end bar): the
+  window keeps its size; the strip covers the last screen's bottom two
+  rows, so it has an x to hide it, and a ? for the plain-words reason.

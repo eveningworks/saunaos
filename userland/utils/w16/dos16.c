@@ -899,6 +899,7 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
         }
         name[k] = 0;
         if (nm && ems16_is_device(d, name)) {          // a character device that answers IOCTL: NUL's entry will do
+            if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look
             int h = new_handle(d, SFT_AUX);
             if (h < 0) return fail(d, E_TOO_MANY);
             c->r[R_AX].w = (uint16_t)h;
@@ -1340,6 +1341,10 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     uint16_t parent = valid ? rd16(d, at(psp, PSP_PARENT)) : psp;
     d->ret_code = (uint16_t)(how << 8 | code);
     d->break_pending = 0;                              // a break the program never read ends with it
+    if (d->emm_probe_psp == psp) {                     // it looked for EMM386, never used EMS: how soon it gave up
+        if (how == DOS16_END_NORMAL && d->ms - d->emm_probe_ms <= DOS16_REFUSE_MS) d->refused_emm = 1;   // not Ctrl+C
+        d->emm_probe_psp = 0;
+    }
     command16_ended(d, psp);
     if (how == DOS16_END_RESIDENT) dosdpmi16_resident(d, psp);   // a DPMI client stays, in real mode
     else dosdpmi16_ended(d, psp);                      // a DPMI client's end: real mode, its selectors gone

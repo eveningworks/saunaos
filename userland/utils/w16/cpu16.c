@@ -1644,6 +1644,7 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
         }
         if (own && m.reg == 7) return;                    // invlpg (486): no TLB here
         if (c->real && m.reg <= 3) {                      // under EMM386 a V86 program's LGDT faults
+            c->pe_refused = m.reg >= 2;                  // LGDT, LIDT: a switch coming; SGDT, SIDT only look
             cpu16_set_fault(c, FAULT_HLT, "LGDT: it switches the CPU itself; set its memory manager to "
                                           "HIMEM only");
             return;
@@ -1675,6 +1676,7 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
                 c->r[r].e = 0x00000011;                   // after DPMI)
                 return;
             }
+            if (op == 0x22 && c->real) c->pe_refused = 1;
             cpu16_set_fault(c, FAULT_HLT, op == 0x22 && c->real ? "MOV CR0: it switches the CPU itself; set its "
                                                                   "memory manager to HIMEM only"
                                                                 : "control or debug register access");

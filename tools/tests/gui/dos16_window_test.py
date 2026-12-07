@@ -87,13 +87,22 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    `dos_fullscreen=on`: the program opens fullscreen, its 200 lines a whole
    number of the screen's each, the 4:3 width from that; the "Alt+Enter
    leaves full screen" hint is drawn above the picture and gone seconds later.
+14. **The "Run with HIMEM only" offer**: noemm.com opens EMMXXXX0 under the default EMM386 and quits
+   saying so. The DOS window then has its offer strip OVER THE PICTURE'S BOTTOM -- its rect ends where
+   the picture does, its tint drawn there (the picture above it black), the window's size what it is
+   without it -- and the last-run record says `refused emm386`. The strip's ? opens "About HIMEM
+   only", Esc closes it; its x hides the strip (black there again, the size unchanged); Run again
+   brings it back, and its action runs the program again under HIMEM only: the screen's top row is
+   the program's "No EMM386 here" (it found no EMS), the bar says HIMEM only is kept, the program's
+   settings file says `dos_manager=himem`, and a key ends it with no offer.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
 """
 
 RUNNER = {"name": "dos16_window",
-          "covers": "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
+          "covers": "the Run with HIMEM only offer (the strip over the picture, ?, x, the action, the record), "
+                    "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
                     "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager, "
                     "VGA graphics at 4:3, a 32-bit DPMI program drawing mode X, the mouse (seamless, Ctrl+F10's lock), "
                           "VESA's SVGA modes at their own size and shrunk to fit, fullscreen (Alt+Enter, the window "
@@ -654,6 +663,112 @@ def from_files(dbg, res):
             dbg.close_window(title)
 
 
+def himem_offer(dbg, qmp, res, tmp):
+    """noemm.com refuses EMM386: the offer strip over the last screen, ?, x, and its action."""
+    import re
+    from PIL import Image
+    prog, title = "noemm.com", "NOEMM.COM - DOS"
+    conf, last = CONF.format(prog), "/home/user/.local/state/win16/usr_share_w16_dos_noemm.com.last"
+    dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+    dbg.as_user(f"rm -f {last}")
+    dbg.logs(": layout offer.", clear=True)
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window", win is not None, "no window")
+    if not win:
+        return
+    shown = poll(lambda: "offer" in dbg.widgets(title), 10)
+    res.check("noemm.com, refusing EMM386, ends with the offer strip", shown, f"widgets {sorted(dbg.widgets(title))}")
+    if not shown:
+        dbg.close_window(title)
+        return
+    path = os.path.join(tmp, "dos16_offer.png")
+
+    def shot():
+        qmp.screenshot(path)
+        with Image.open(path) as im:
+            return im.convert("RGB")
+
+    def part(name):                                    # the strip's ? or x, content-relative, from the layout log
+        for ln in reversed(dbg.logs(f": layout offer.{name} ", clear=False)):
+            m = re.search(r"layout offer\.%s (-?\d+) (-?\d+) (\d+) (\d+)$" % name, ln)
+            if m:
+                return [int(v) for v in m.groups()]
+        return None
+
+    def click_part(name):
+        r = poll(lambda: part(name), 6)
+        c = dbg.window(title)["content"]
+        if r:
+            qmp.click_at(c["x"] + r[0] + r[2] // 2, c["y"] + r[1] + r[3] // 2)
+        return r
+
+    c = dbg.window(title)["content"]
+    o = dbg.widgets(title)["offer"]
+    dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+    dbg.settle()
+    im = shot()
+    strip_at = (c["x"] + o["x"] + 6, c["y"] + o["y"] + o["h"] // 2)   # inside the tint, left of the icon
+    above = (c["x"] + W // 2, c["y"] + o["y"] - 20)                    # the picture above it: black
+    tint, black = im.getpixel(strip_at), im.getpixel(above)
+    res.check("the strip lies over the picture's bottom, the bar untouched, the window its size without it",
+              o["y"] + o["h"] == H and o["w"] == W and c["w"] == W and c["h"] > H,
+              f"offer {o}, content {c['w']}x{c['h']}")
+    res.check("the strip's tint is drawn there, the picture above it black",
+              sum(tint) > 500 and tint[2] > tint[0] and black == BLACK, f"strip {tint}, above {black}")
+    top = shot().crop((c["x"], c["y"], c["x"] + W, c["y"] + 16))
+    n, first = differs(top, expected(["NOEMM needs the whole machine: please remove EMM386 and run it again."],
+                                     None).crop((0, 0, W, 16)))
+    res.check("its screen's top row is the program's refusal, dot for dot", n == 0, f"{n} pixels differ, first {first}")
+    record = dbg.as_user(f"cat {last}")
+    res.check("the last-run record says `refused emm386`", "refused emm386" in record, f"record {record!r}")
+
+    # ? -> About HIMEM only; Esc closes it.
+    click_part("help")
+    box = poll(lambda: dbg.window("About HIMEM only"), 6)
+    res.check("? opens \"About HIMEM only\"", box is not None, "no box")
+    if box:
+        qmp.send_key("esc")
+        res.check("Esc closes the box", poll(lambda: dbg.window("About HIMEM only") is None, 6), "still open")
+
+    # x hides the strip: the picture there again, the window its size.
+    click_part("close")
+    gone = poll(lambda: "offer" not in dbg.widgets(title), 6)
+    dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+    dbg.settle()
+    c2 = dbg.window(title)["content"]
+    res.check("x hides the strip: black where it was, the window's size unchanged",
+              gone and shot().getpixel(strip_at) == BLACK and (c2["w"], c2["h"]) == (c["w"], c["h"]),
+              f"gone {gone}, content {c2['w']}x{c2['h']} was {c['w']}x{c['h']}")
+
+    # Run again: refused again, the strip back; its action runs it under HIMEM only and keeps that.
+    x, y = dbg.widget_center("again", title)
+    qmp.click_at(x, y)
+    back = poll(lambda: "offer" in dbg.widgets(title), 10)
+    res.check("Run again refuses again and the strip is back", back, f"widgets {sorted(dbg.widgets(title))}")
+    dbg.logs("memory manager HIMEM only", clear=True)
+    acts = dbg.logs(": layout offer.action ", clear=False)
+    m = re.search(r"(-?\d+) (-?\d+) (\d+) (\d+)$", acts[-1]) if acts else None
+    if m:
+        ax, ay, aw, ah = (int(v) for v in m.groups())
+        qmp.click_at(c["x"] + ax + aw // 2, c["y"] + ay + ah // 2)
+    took = poll(lambda: dbg.logs("memory manager HIMEM only", clear=False), 6)
+    running = poll(lambda: "again" not in dbg.widgets(title) and "offer" not in dbg.widgets(title), 6)
+    dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+    dbg.settle()
+    top = shot().crop((c["x"], c["y"], c["x"] + W, c["y"] + 16))
+    n, first = differs(top, expected(["No EMM386 here: NOEMM runs. Press a key to end."], None).crop((0, 0, W, 16)))
+    kept = poll(lambda: "dos_manager=himem" in dbg.as_user(f"cat {conf}"), 6)
+    res.check("Run with HIMEM only runs it again under HIMEM only (no EMS found, dot for dot) and keeps that",
+              bool(took) and running and n == 0 and kept,
+              f"logged {took}, running {running}, {n} pixels differ (first {first}), conf kept {kept}")
+    qmp.send_key("a")
+    ended = poll(lambda: "close" in dbg.widgets(title), 10)
+    res.check("a key ends it, and HIMEM only raises no offer", ended and "offer" not in dbg.widgets(title),
+              f"widgets {sorted(dbg.widgets(title))}")
+    dbg.close_window(title)
+    dbg.as_user(f"rm -f {conf} {last}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -699,6 +814,7 @@ def main():
         dpmi(dbg, qmp, res, args.tmp)
         mouse(dbg, qmp, res, args.tmp)
         fullscreen(dbg, qmp, res, args.tmp)
+        himem_offer(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

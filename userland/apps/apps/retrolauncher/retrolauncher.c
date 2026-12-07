@@ -119,6 +119,7 @@ struct prog {
     char **used;                     // its last run's `used ...` lines, "used " taken off (w16prefs.h)
     int nused;
     int exit_code, has_exit;         // ...and the code it ended with
+    int refused;                     // ...and that it refused EMM386 (`refused emm386`): it wants HIMEM only
     int helper;                      // a DOS program beside Windows ones: not offered (side_holdings())
     int shown;                       // ...unless --show asked for it by name
     int stale;                       // its answer is the one kept for an older file or w16: asked again
@@ -243,7 +244,7 @@ static void read_last(struct prog *p) {
     free(p->zeroed); p->zeroed = 0; p->nzeroed = 0;
     for (int i = 0; i < p->nused; i++) free(p->used[i]);
     free(p->used); p->used = 0; p->nused = 0;
-    p->has_exit = 0;
+    p->has_exit = p->refused = 0;
     FILE *f = fopen(path, "r");
     if (!f) return;
     char *line = 0;
@@ -273,6 +274,8 @@ static void read_last(struct prog *p) {
         } else if (!strncmp(line, W16_LAST_EXIT, strlen(W16_LAST_EXIT))) {
             p->exit_code = atoi(line + strlen(W16_LAST_EXIT));
             p->has_exit = 1;
+        } else if (!strcmp(line, W16_LAST_REFUSED "emm386")) {
+            p->refused = 1;
         } else if (!strncmp(line, W16_LAST_USED, strlen(W16_LAST_USED))) {
             char **g = realloc(p->used, sizeof *p->used * (size_t)(p->nused + 1));
             char *c = g ? strdup(line + strlen(W16_LAST_USED)) : 0;
@@ -2335,13 +2338,16 @@ static void draw_dos(struct ugfx_surface *s, const struct prog *p, int x, int *p
         y = draw_need(s, p, x, y, w);
     }
     // Only a record w16 wrote since it keeps one for DOS: an older one has neither line.
-    if (p->last && (p->has_exit || p->nused)) {
+    if (p->last && (p->has_exit || p->nused || p->refused)) {
         char video[200], more[200];
         retro_dos_used(p->used, p->nused, video, sizeof video, more, sizeof more);
         y += lh / 2;
         bold_line(s, x, &y, w, "What it used at its last run", utheme_action(UTHEME_ACT_EDIT));
         line(s, x, &y, w, video, UTHEME_TEXT);
         if (more[0]) line(s, x, &y, w, more, UTHEME_TEXT);
+        if (p->refused)   // the DOS window offered to run it so (dosapp16.c); the Memory manager row below
+            line(s, x, &y, w, "Looked for EMM386 and quit \xE2\x80\x94 may need HIMEM only",
+                 utheme_severity(UTHEME_SEV_WARNING));
     }
     if (p->last == 2 && p->last_text && p->last_text[0]) {
         y += lh / 3;
@@ -2977,7 +2983,8 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
         char video[200], more[200];
         retro_dos_used(lp->used, lp->nused, video, sizeof video, more, sizeof more);
         uapp_logf_layout("retrolauncher: layout dos %s %s|%s|%s\n", file_name(lp->path),
-                         lp->last && (lp->has_exit || lp->nused) ? video : "-", more, g_foot.l1);
+                         lp->last && (lp->has_exit || lp->nused || lp->refused) ? video : "-", more, g_foot.l1);
+        if (lp->refused) uapp_logf_layout("retrolauncher: layout dos-refused %s\n", file_name(lp->path));
     }
     // What the footer says and where its link is; the INI file it found -- for a test to read and click.
     if (g_panel && lp && lp->ok) {
