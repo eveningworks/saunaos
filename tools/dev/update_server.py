@@ -704,7 +704,8 @@ def restamp():
     if prose:
         print(f"update_server: restamp: {len(prose)} prose file(s) (docs/, CLAUDE.md) changed since "
               f"preflight passed: {', '.join(prose[:3])}{', ...' if len(prose) > 3 else ''}; "
-              "the static checks run again after the rebuild")
+              "the static checks run again after the rebuild" +
+              "".join(f", then {c}" for c in preflight_stamp.checks_for(prose)))
     guest = disk_guest.running()
     if guest:
         sys.exit(f"update_server: REFUSING to restamp: `make iso` re-seeds disk.img, and {guest}")
@@ -727,6 +728,11 @@ def restamp():
         if prose and subprocess.run([sys.executable, os.path.join(REPO, "tools", "runners", "checks.py")],
                                     cwd=REPO).returncode:
             sys.exit("update_server: restamp: the static checks failed on the changed docs (above)")
+        # A page the image carries (preflight_stamp.CHECKED_DOCS): the gate's checks that read it, again.
+        for check in preflight_stamp.checks_for(prose or []):
+            print(f"update_server: restamp: {check}, for the changed pages")
+            if subprocess.run([sys.executable, os.path.join(REPO, check)], cwd=REPO).returncode:
+                sys.exit(f"update_server: restamp: {check} failed on the changed docs (above)")
         diff = preflight_stamp.config_diff(stamp["config"], preflight_stamp.config_state())
         if diff:
             sys.exit(f"update_server: restamp: the rebuild was configured differently from preflight's: {diff}")

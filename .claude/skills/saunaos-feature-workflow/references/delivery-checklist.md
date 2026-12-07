@@ -177,7 +177,10 @@ or say which result predates it.
   `--publish --restamp`** rebuilds from clean with the commit's id and
   publishes -- it refuses unless the tree and the build configuration
   match what preflight stamped; a tree that differs only in prose
-  (`docs/` and `CLAUDE.md` files: the docs sweep) is accepted, the static checks re-run. A red gate on an unpushed commit is
+  (`docs/` and `CLAUDE.md` files: the docs sweep) is accepted, the static checks re-run --
+  and for a `docs/commands/` page, `umd_hostcheck.py` too (`preflight_stamp.py`'s
+  `CHECKED_DOCS`); sweep those pages BEFORE the gate anyway. `boot-flags.md` and
+  `drivers.md` still need a second preflight. A red gate on an unpushed commit is
   fixed with `git commit --amend`.
 - **Publish:** `git push origin main` (`--tags` if a tag was cut) and
   `gh release create`/`gh release upload` both work directly from the

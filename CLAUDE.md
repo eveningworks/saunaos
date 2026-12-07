@@ -470,7 +470,10 @@ or before a docs-only commit after it -- is published with `--publish
   convention for a new trap (+ its INDEX headline), a design or spec
   doc, `docs/tools.md`, any doc the code now CONTRADICTS -- and commit
   the fixes as a `docs:` commit. `check_docs.py` checks shapes, not
-  truth; a multi-commit change leaves docs behind unless swept.
+  truth; a multi-commit change leaves docs behind unless swept. **SWEEP
+  `docs/commands/` BEFORE THE GATE** (2026-12-07): its pages are copied
+  into the image, so a page changed after the pass is published by
+  `--restamp` only after the page checks run again on the rebuild.
 - **IF TESTING LEFT THIS MACHINE, REPORT EVERY EXTERNAL HOST IT REACHED
   -- IN THE CHAT, NOT IN THE COMMIT** (standing instruction, 2026-09-07):
   end with `External hosts contacted during testing:` -- each host, its

@@ -237,9 +237,13 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   `CLAUDE.md` files** (a docs sweep committed after the gate) passes `why_not(rebuild=True)`;
   restamp then re-runs `tools/runners/checks.py` after its rebuild. NOT
   the docs the build or a gate test reads as data -- `GATE_DOCS`:
-  `docs/commands/` (copied into the image), `docs/reference/boot-flags.md`
-  (compiled) and `docs/decisions/drivers.md` (`archive_hostcheck`'s
-  content); **a new input under `docs/` joins that list**. Any other changed path is
+  `docs/reference/boot-flags.md` (compiled) and `docs/decisions/drivers.md`
+  (`archive_hostcheck`'s content) -- unless every gate check reading them
+  is named in `CHECKED_DOCS`, which restamp runs too (`checks_for()`):
+  `docs/commands/`, copied into the image where no preflight test reads
+  it, takes `umd_hostcheck.py` (about a second) besides the static
+  checks' `check_docs`. **A new input under `docs/` joins one of the
+  two**. Any other changed path is
   refused, and the refusal names it. **The stamp records the tree the
   gate STARTED on** (`--tree` prints it; `preflight.sh` passes it back to
   `--write`): `tools/` and `docs/` stay editable under a running test,

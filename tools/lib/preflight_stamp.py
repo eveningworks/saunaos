@@ -37,7 +37,9 @@ docs sweep committed after the gate -- is accepted by --restamp too:
 it rebuilds from clean anyway, then re-runs the static checks, which
 read the docs' shapes. Not the docs the build or a gate test reads as
 data (GATE_DOCS): those change the image or what a test ran on, so they
-need the whole gate. CI's path filters (`paths-ignore: docs/**`) are the shape.
+need the whole gate -- unless every gate check that reads them is named
+in CHECKED_DOCS, which --restamp then runs too (docs/commands/: seconds,
+not a second preflight). CI's path filters (`paths-ignore: docs/**`) are the shape.
 """
 import argparse
 import hashlib
@@ -60,12 +62,17 @@ EXCLUDE = (":!.claude", ":!.mcp.json")
 # every CLAUDE.md (the docs sweep edits both)...
 PROSE = ("docs/",)
 PROSE_NAMES = ("CLAUDE.md",)
-# ...EXCEPT these, which the build or a gate test reads as DATA: docs/commands/
-# is copied into the image (/usr/share/doc/cmd, the Makefile's seed rule) and
-# read by hostchecks, boot-flags.md is compiled (gen_bootwords.py ->
-# bootwords.h; menuconfig.py), drivers.md is archive_hostcheck's content. A
-# NEW INPUT UNDER docs/ JOINS THIS LIST, or a change to it publishes untested.
-GATE_DOCS = ("docs/commands/", "docs/reference/boot-flags.md", "docs/decisions/drivers.md")
+# ...EXCEPT these, which the build or a gate test reads as DATA: boot-flags.md is
+# compiled (gen_bootwords.py -> bootwords.h; menuconfig.py), drivers.md is
+# archive_hostcheck's content. A NEW INPUT UNDER docs/ JOINS THIS LIST, or
+# CHECKED_DOCS, or a change to it publishes untested.
+GATE_DOCS = ("docs/reference/boot-flags.md", "docs/decisions/drivers.md")
+# Data a restamp may still take, with the gate checks that read it run again on the
+# rebuild (after the static checks): docs/commands/ is copied into the image
+# (/usr/share/doc/cmd), which no preflight test reads, and rendered by umd_hostcheck;
+# check_docs, a static check, holds its usage strings to the code. A NEW READER IN
+# THE GATE JOINS ITS LIST.
+CHECKED_DOCS = {"docs/commands/": ("tools/hostchecks/umd_hostcheck.py",)}
 
 
 def tree_state():
@@ -103,6 +110,15 @@ def is_prose(path):
     if path.startswith(GATE_DOCS):
         return False
     return os.path.basename(path) in PROSE_NAMES or path.startswith(PROSE)
+
+
+def checks_for(paths):
+    """The gate checks --restamp runs again for these changed paths (CHECKED_DOCS), each once."""
+    out = []
+    for prefix, checks in CHECKED_DOCS.items():
+        if any(p.startswith(prefix) for p in paths):
+            out += [c for c in checks if c not in out]
+    return out
 
 
 def prose_drift():

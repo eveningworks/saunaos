@@ -482,7 +482,8 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   configuration match what preflight stamped -- or the tree differs only
   in prose, `docs/` and `CLAUDE.md` files, when the static checks run
   again after the rebuild (`preflight_stamp.py`'s `GATE_DOCS` are not
-  prose) -- and no guest holds
+  prose; a `docs/commands/` page also runs `umd_hostcheck.py` again,
+  `CHECKED_DOCS`) -- and no guest holds
   `disk.img` (`disk_guest.py`: a vm.py slot or a `make run` QEMU). About
   a minute of building instead of a whole preflight; a rebuild that
   fails puts preflight's pass back, so fix the cause and run it again. **Two gates**: `--publish` refuses a build
