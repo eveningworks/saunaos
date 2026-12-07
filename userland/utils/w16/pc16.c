@@ -497,8 +497,38 @@ static int sti_hlt(struct dos16 *d) {
     return p && p[0] == 0xFB && p[1] == 0xF4;
 }
 
+// Auto is DOSBox's: real mode at the default count, protected mode as fast as it goes -- a DPMI client's,
+// or the program's own switch (unreal mode's Ultima VII included, which runs in real mode after it).
 int dos16_max_speed(const struct dos16 *d) {
-    return d->speed == DOS16_SPEED_MAX || (d->speed == DOS16_SPEED_AUTO && d->dpmi);
+    return d->speed == DOS16_SPEED_MAX || (d->speed == DOS16_SPEED_AUTO && (d->dpmi || d->cpu.pe_ever));
+}
+
+// A fault the program takes itself, 0; -1 when it ends the program. A DPMI client's handler; in the
+// program's own protected mode, its IDT's; in real mode a #GP past a segment's limit -- as unreal mode
+// meets one after something reset its limits -- is INT 0Dh as on a 386, if the program hooked that
+// vector. Unhooked, 0Dh is IRQ 5's BIOS stub, whose IRET would run the instruction again for ever: the
+// stop names the fault instead -- and so it does when a hooked one returns to the same instruction
+// GP_RETRIES times running (a sound card's IRQ 5 handler, which cannot mend a limit).
+#define GP_RETRIES 64
+static int cpu_exception(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    if (c->gpm) return cpu16_gpm_exception(c);
+    if (c->real && c->fault == FAULT_GP && c->fault_limit && !bios16_vector_default(d, 0x0D)) {
+        if (d->gp_cs == c->fault_cs && d->gp_ip == c->fault_ip) {
+            if (++d->gp_repeats >= GP_RETRIES) return -1;
+        } else {
+            d->gp_cs = c->fault_cs;
+            d->gp_ip = c->fault_ip;
+            d->gp_repeats = 0;
+        }
+        c->fault = FAULT_NONE;
+        c->fault_why[0] = 0;
+        c->ip = c->fault_ip;
+        c->r[R_SP].e = c->fault_sp;
+        cpu16_irq_real(c, 0x0D);
+        return c->fault ? -1 : 0;
+    }
+    return dosdpmi16_exception(d);
 }
 
 int dos16_parse_speed(const char *s, uint8_t *speed, uint32_t *cycles) {
@@ -560,7 +590,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         int r = cpu16_run_for(c, n);
         d->in_slice = 0;
         d->pos += (uint32_t)(c->steps - before);
-        if (r < 0 && dosdpmi16_exception(d) == 0) r = 0;   // a DPMI program's own handler takes it
+        if (r < 0 && cpu_exception(d) == 0) r = 0;    // the program's own handler takes it
         if (r < 0 || c->exited) break;
         if (r == 1) d->halted = 1;
         else if (c->steps == before) d->pos++;        // nothing ran, and nothing faulted: time still moves

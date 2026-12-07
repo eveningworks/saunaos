@@ -12,7 +12,10 @@
 //                                  file too); FILE a folder is a DOS prompt there.
 //                                  TEXT is typed from MS (100) on, a key each 30 ms: ^C is Ctrl-C,
 //                                  \r Enter, \b Backspace, \e Esc, {up} {down} {left} {right} {f1};
-//                                  {wN} types nothing for N ms. --ppm F the last picture, and with
+//                                  {wN} types nothing for N ms; {until X,Y=RRGGBB} (or !=) waits until
+//                                  the picture's pixel X,Y is (is no longer) that colour, {at X,Y} puts
+//                                  the pointer there and {bN} sets its buttons, so a script waits on the
+//                                  screen it needs instead of a guessed time. --ppm F the last picture, and with
 //                                  --every N one each N ms before it, frame after frame in F.
 //                                  C: is DIR (the program's folder), its current folder the program's.
 //                                  --mouse "MS at X Y W H;MS move DX DY;MS btn B;MS wheel N" gives the
@@ -330,7 +333,12 @@ static int key_of(char ch, int *shift) {
 // {sh} {ctl} {alt} {ra} hold theirs for the key after; {kNN} is evdev key NN; {dNN} and {uNN} only
 // press it and only let it go, so a key stays down across the keys between (Alt with keypad digits);
 // {brk} Ctrl+Pause; \r Enter, \b Backspace, \e Esc, \t Tab, \\ a backslash.
-struct typed { int code, shift, ctrl, alt, altgr, only; };   // only: 1 down alone, 2 up alone, 3 a wait
+// WHAT A SCRIPT WAITS ON, NOT HOW LONG: {until X,Y=RRGGBB} (or !=) holds the script until the picture's
+// pixel X,Y -- as the window shows it, text or graphics -- is (or stops being) that colour, so a key
+// waits for the screen that takes it; {at X,Y} puts the pointer on picture pixel X,Y and {bN} sets the
+// buttons (1 left, 2 right), so a click waits with the keys: {at 52,184}{b1}{w150}{b0}.
+enum { T_KEY, T_DOWN, T_UP, T_WAIT, T_UNTIL, T_AT, T_BTN };
+struct typed { int code, shift, ctrl, alt, altgr, only, x, y, neg; uint32_t rgb; };   // only: T_*
 static int parse_keys(const char *t, struct typed *out, int cap) {
     static const struct { const char *name; int code; } named[] = {
         { "{up}", INPUT_KEY_UP }, { "{down}", INPUT_KEY_DOWN }, { "{left}", INPUT_KEY_LEFT },
@@ -341,7 +349,7 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
         { "{ins}", INPUT_KEY_INSERT }, { "{del}", INPUT_KEY_DELETE }, { "{pgup}", INPUT_KEY_PAGEUP },
     };
     int n = 0;
-    struct typed held = { 0, 0, 0, 0, 0, 0 };
+    struct typed held = { 0 };
     while (*t && n < cap) {
         struct typed k = held;
         if (!strncmp(t, "{sh}", 4) || !strncmp(t, "{ctl}", 5) || !strncmp(t, "{alt}", 5) || !strncmp(t, "{ra}", 4)) {
@@ -352,20 +360,41 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
             t = strchr(t, '}') + 1;
             continue;
         }
-        held = (struct typed){ 0, 0, 0, 0, 0, 0 };
+        held = (struct typed){ 0 };
         if (t[0] == '{' && t[1] == 'w' && t[2] >= '0' && t[2] <= '9') {   // {wMS}: nothing typed for MS
             for (int slots = (atoi(t + 2) + 29) / 30; slots-- > 0;) {
                 if (n == cap) return -1;
-                out[n++] = (struct typed){ 0, 0, 0, 0, 0, 3 };
+                out[n++] = (struct typed){ .only = T_WAIT };
             }
             t = strchr(t, '}');
             if (!t) return -1;
             t++;
             continue;
         }
+        int a, b, len = 0;
+        char op[3];
+        unsigned rgb;
+        if (sscanf(t, "{until %d,%d%2[!=]%6x}%n", &a, &b, op, &rgb, &len) == 4 && len && (op[0] == '=' || !strcmp(op, "!="))) {
+            if (n == cap) return -1;
+            out[n++] = (struct typed){ .only = T_UNTIL, .x = a, .y = b, .neg = op[0] == '!', .rgb = rgb };
+            t += len;
+            continue;
+        }
+        if (sscanf(t, "{at %d,%d}%n", &a, &b, &len) == 2 && len) {
+            if (n == cap) return -1;
+            out[n++] = (struct typed){ .only = T_AT, .x = a, .y = b };
+            t += len;
+            continue;
+        }
+        if (t[0] == '{' && t[1] == 'b' && t[2] >= '0' && t[2] <= '9' && t[3] == '}') {
+            if (n == cap) return -1;
+            out[n++] = (struct typed){ .only = T_BTN, .x = t[2] - '0' };
+            t += 4;
+            continue;
+        }
         if (t[0] == '{' && (t[1] == 'k' || t[1] == 'd' || t[1] == 'u') && t[2] >= '0' && t[2] <= '9') {
             k.code = atoi(t + 2);
-            k.only = t[1] == 'd' ? 1 : t[1] == 'u' ? 2 : 0;
+            k.only = t[1] == 'd' ? T_DOWN : t[1] == 'u' ? T_UP : T_KEY;
             if (k.only && (k.shift || k.ctrl || k.alt || k.altgr)) return -1;   // its one edge alone, nothing held
             t = strchr(t, '}');
             if (!t) return -1;
@@ -411,6 +440,18 @@ static void append_frame(const char *ppm, int first) {
         fwrite(rgb, 1, 3, f);
     }
     fclose(f);
+}
+
+// The picture's size and pixel (x, y) as the window shows it, text or graphics; 0 when outside it.
+static int picture_px(int x, int y, uint32_t *rgb, unsigned *w, unsigned *h) {
+    static struct dos16_screen s;
+    static uint32_t px[DOS16_GFX_MAX > DOS16_PIX_W * DOS16_PIX_H ? DOS16_GFX_MAX : DOS16_PIX_W * DOS16_PIX_H];
+    dos16_snapshot(&g_d, &s);
+    if (s.gfx) { vga16_render_gfx(&s, px); *w = s.w; *h = s.h; }
+    else { vga16_render_text(&s, 0, 1, px); *w = DOS16_PIX_W; *h = DOS16_PIX_H; }
+    if (x < 0 || y < 0 || (unsigned)x >= *w || (unsigned)y >= *h) return 0;
+    *rgb = px[(unsigned)y * *w + (unsigned)x] & 0xFFFFFF;
+    return 1;
 }
 
 static int run_file(int argc, char **argv) {
@@ -509,28 +550,49 @@ static int run_file(int argc, char **argv) {
     if (wav && !wf) { printf("error cannot write %s\n", wav); return 1; }
     if (wf) fseek(wf, 44, SEEK_SET);                   // the header once the length is known
     // Each key: Shift or Ctrl down, the key down, then up 10 ms later; the next 30 ms after the last.
-    // A {dNN} or {uNN} is its one event alone.
+    // A {dNN} or {uNN} is its one event alone; an {until} holds the script, checked each millisecond,
+    // and the step after it comes the millisecond it held.
+    int ki = 0, until_open = 0;
+    unsigned next_ms = at_ms, up_ms = 0;
+    struct typed *up = 0;
     for (unsigned ms = 0; ms < max_ms && st == DOS16_RUNNING; ms++) {
-        if (ms >= at_ms && (ms - at_ms) % 30 == 0 && (int)((ms - at_ms) / 30) < ntyped) {
-            struct typed *k = &typed[(ms - at_ms) / 30];
-            if (k->only == 3) {
-            } else if (k->only) {
-                dos16_key(&g_d, k->code, k->only == 1);
-            } else {
+        if (up && ms == up_ms) {
+            dos16_key(&g_d, up->code, 0);
+            if (up->altgr) dos16_key(&g_d, INPUT_KEY_RIGHTALT, 0);
+            if (up->alt) dos16_key(&g_d, INPUT_KEY_LEFTALT, 0);
+            if (up->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 0);
+            if (up->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 0);
+            up = 0;
+        }
+        while (ki < ntyped && ms >= next_ms) {
+            struct typed *k = &typed[ki];
+            uint32_t rgb = 0;
+            unsigned w, h;
+            if (k->only == T_UNTIL) {
+                int have = picture_px(k->x, k->y, &rgb, &w, &h);
+                if (!have || (rgb == k->rgb) == k->neg) { until_open = 1; break; }   // not yet: again next ms
+                until_open = 0;
+                ki++;
+                continue;                             // the next step this millisecond
+            }
+            if (k->only == T_AT) {
+                if (picture_px(0, 0, &rgb, &w, &h)) mouse16_at(&g_d, k->x, k->y, (int)w, (int)h);
+            } else if (k->only == T_BTN) {
+                mouse16_buttons(&g_d, (unsigned)k->x);
+            } else if (k->only == T_DOWN || k->only == T_UP) {
+                dos16_key(&g_d, k->code, k->only == T_DOWN);
+            } else if (k->only == T_KEY) {
                 if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 1);
                 if (k->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 1);
                 if (k->alt) dos16_key(&g_d, INPUT_KEY_LEFTALT, 1);
                 if (k->altgr) dos16_key(&g_d, INPUT_KEY_RIGHTALT, 1);
                 dos16_key(&g_d, k->code, 1);
+                up = k;
+                up_ms = ms + 10;
             }
-        }
-        if (ms > at_ms && (ms - at_ms) % 30 == 10 && (int)((ms - at_ms) / 30) < ntyped && !typed[(ms - at_ms) / 30].only) {
-            struct typed *k = &typed[(ms - at_ms) / 30];
-            dos16_key(&g_d, k->code, 0);
-            if (k->altgr) dos16_key(&g_d, INPUT_KEY_RIGHTALT, 0);
-            if (k->alt) dos16_key(&g_d, INPUT_KEY_LEFTALT, 0);
-            if (k->ctrl) dos16_key(&g_d, INPUT_KEY_LEFTCTRL, 0);
-            if (k->shift) dos16_key(&g_d, INPUT_KEY_LEFTSHIFT, 0);
+            ki++;
+            next_ms = ms + 30;
+            break;
         }
         for (const char *p = mouse; *p;) {             // this millisecond's mouse input
             unsigned when;
@@ -554,6 +616,8 @@ static int run_file(int argc, char **argv) {
         if (wf && st == DOS16_RUNNING) fwrite(g_d.audio.frame, sizeof g_d.audio.frame, 1, wf);
         if (every && ppm && (ms + 1) % every == 0) append_frame(ppm, 0);
     }
+    if (until_open)                                   // the script stopped there: say so, not a silent short run
+        printf("until %d,%d%s%06x never held\n", typed[ki].x, typed[ki].y, typed[ki].neg ? "!=" : "=", typed[ki].rgb);
     if (wf) {                                         // a canonical 16-bit stereo WAV
         uint32_t data = (uint32_t)ftell(wf) - 44, rate = DOS16_AUDIO_RATE;
         uint8_t h[45] = "RIFF....WAVEfmt \x10\0\0\0\x01\0\x02\0........\x04\0\x10\0data....";

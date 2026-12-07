@@ -91,6 +91,7 @@ struct jit16 {
     int off;                         // turned off: a page of code could not be made executable again
     struct jblock *jc[1u << JIT_JC_BITS];   // a recently run block per (EIP, CS) slot: a hint, checked
     struct jblock *unlink;           // dropped blocks whose incoming jumps still go to them
+    uint32_t rlim[CPU16_SREGS];      // real mode's kept limits, as every real-mode block compiled them in
 };
 
 static struct cpu16 *g_lin_cpu;      // lin16's free tells the JIT through this (one CPU per process)
@@ -576,12 +577,22 @@ uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done)
     return 0;
 }
 
+void jit16_real_limits(struct cpu16 *c) {
+    struct jit16 *j = c->jit;
+    int same = 1;
+    for (int s = 0; s < CPU16_SREGS; s++) same &= j->rlim[s] == c->rm[s].limit;
+    if (same) return;
+    jit16_flush(c);
+    for (int s = 0; s < CPU16_SREGS; s++) j->rlim[s] = c->rm[s].limit;
+}
+
 int jit16_run(struct cpu16 *c, uint64_t until) {
     struct jit16 *j = c->jit;
     int ran = 0;
-    // Not the DPMI host's own stubs, whose BOPs (C4 C4 nn) call the host; and not while real mode's
-    // single-step trap is armed: the interpreter traps after each instruction (cpu16.c run()).
-    if (j->off || c->fault || c->exited || (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) ||
+    // Not the DPMI host's own stubs, whose BOPs (C4 C4 nn) call the host; not while real mode's
+    // single-step trap is armed: the interpreter traps after each instruction (cpu16.c run()); and not
+    // the program's own protected mode, whose selectors are its tables', not w16's (cpu16.h's gpm).
+    if (j->off || c->fault || c->exited || c->gpm || (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) ||
         (c->real && (c->flags & F_TF)))
         return 0;
     // BACK TO THE RUN LOOP AT EVERY TICK (CPU16_TICK_STEPS instructions), however many blocks are
@@ -697,6 +708,7 @@ int jit16_init(struct cpu16 *c, unsigned threshold) {
         g_lin_cpu = c;
         lin16_on_release = lin_released;
     }
+    for (int s = 0; s < CPU16_SREGS; s++) j->rlim[s] = c->rm[s].limit;
     c->jit = j;
     return 0;
 fail:

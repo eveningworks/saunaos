@@ -1084,7 +1084,12 @@ the rest in the sweep. Each stays a standalone script with its own
   chaining), and the raw switches
   (`run --trace` logs every DOS, BIOS and DPMI call; `--cycles`,
   `--no-jit` as w16's; `--jit-stats` adds the instructions most often
-  called out and the ones blocks most often end before). The machine a program's settings
+  called out and the ones blocks most often end before; a `--keys`
+  script WAITS ON THE SCREEN IT NEEDS rather than a guessed time --
+  `{until X,Y=RRGGBB}` or `!=` holds it until the picture's pixel is, or
+  stops being, that colour, `{at X,Y}` and `{bN}` move and click the mouse
+  within it, and one that never held says so at the end; Ultima VII's
+  menu, name screen and Journey Onward are driven that way). The machine a program's settings
   make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem`, `--last` for the
   last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card
   (BLASTER, the DSP's version, OPL2 against OPL3 by the status bits, the
@@ -1093,9 +1098,16 @@ the rest in the sweep. Each stays a standalone script with its own
   and out, names, 58h, a reallocation, XMS 08h within a 4 MB cap and less
   what EMS holds, EMS off), `tools/w16/dos/v86test.asm` under each memory
   manager (PSP:2 kept through 4Ah; SMSW, IOPL and CR0 as MS-DOS 6.22 gave
-  them on the reference VM with EMM386 and with HIMEM alone; LGDT under
-  HIMEM stopping with its advice), MOUNT at the prompt, and the record's `exit`
-  and `used` lines. With
+  them on the reference VM with EMM386 and with HIMEM alone; LGDT taken
+  under HIMEM, and under EMM386 stopping with its advice), MOUNT at the prompt, and the record's `exit`
+  and `used` lines. The program's own protected mode under HIMEM alone (cpu16.c's `gpm`),
+  translated and then interpreted, each run to the same screen: `tools/w16/dos/unreal.asm` (Ultima
+  VII's unreal mode -- a 4 GiB FS kept across real-mode loads in a translated loop, bytes above 1 MB
+  read back through XMS 0Bh, a 2 MB limit, a 64 KiB overrun raising INT 0Dh once) and
+  `tools/w16/dos/rawpm.asm` (a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
+  gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs); `filetest` also deletes each
+  file a find gives (none skipped), matches `A*.`, opens `A1.`, removes a folder, sets the verify
+  flag and reads 36h's figures. With
   `~/CodingProjects/saunaos-other` here (local only; a SKIPPED line
   otherwise) MS-DOS 6.22's own TREE `/F /A`, DEBUG (load, edit, write),
   EXPAND (CALC.EX_ against the reference's CALC.EXE), QBasic's File Open
@@ -1105,7 +1117,7 @@ the rest in the sweep. Each stays a standalone script with its own
   (`doom-dos/game/`, `SAUNAOS_DOOM_DOS`) starts a new game from the
   keyboard -- its picture through the JIT equal to the interpreter's, byte
   for byte, most of its instructions translated -- and quits to ENDOOM; Open Watcom's DOS/32A and
-  PMODE/W run a C program on the DPMI host under EMM386, DOS/32A stops at its LGDT under HIMEM
+  PMODE/W run a C program on the DPMI host under EMM386 and by their own switch under HIMEM
   alone, and DOOM rebound to each by their own SB.EXE and PMWBIND.EXE (run as DOS programs) starts
   a new game; Tyrian 2.1 (`tyrian/game/tyrian21`
   and the `tyrian.cfg` its own setup wrote, `SAUNAOS_TYRIAN`) is loaded by RTM and plays its demo, its

@@ -17,6 +17,16 @@ Run by nothing: each tool's `RUNNER` header carries a `manual` reason.
   different certificate as `--ca` must FAIL ("hasn't got a known
   issuer"), and did. Needs Docker and, the first time, deb.debian.org;
   in no runner (`ondemand_sweep.py`'s exclusions).
+- **`dos_ref.py PROG.asm|PROG.COM ...`** -- any DOS programs on the
+  maintainer's MS-DOS 6.22 reference VM (local only; a skip line
+  without it), booted with HIMEM alone as its CONFIG.SYS has it: each
+  assembled if it is an `.asm`, run from AUTOEXEC.BAT in a folder of its
+  own (`C:\REFRUN`) with its output appended to `C:\REF.TXT`, read back
+  with mtools and printed, with a line when one ended non-zero. The
+  oracle for `tools/w16/dos/`'s test programs, `filetest`, `unreal` and
+  `rawpm` above all: they agree with w16 but for unreal's INT 0Dh step,
+  where QEMU's TCG checks no segment limit and raises no #GP. Needs
+  `qemu-system-i386`, nasm and mtools; seconds.
 - **`dos_sound_ref.py`** -- `sbdemo.com`, w16's own DOS sound test
   program, on the maintainer's MS-DOS 6.22 reference VM (local only, in
   `~/CodingProjects/saunaos-other`; a skip line without it) with QEMU's

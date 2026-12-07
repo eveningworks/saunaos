@@ -1045,6 +1045,8 @@ static int f67(struct dos16 *d) {                      // more handles: a bigger
 
 static int f00(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_NORMAL); return 0; }
 static int f0d(struct dos16 *d) { (void)d; return 0; }    // disk reset: nothing is cached
+static int f2e(struct dos16 *d) { d->verify = (uint8_t)(d->cpu.r[R_AX].w & 1); return 0; }   // verify on, off
+static int f54(struct dos16 *d) { set_al(d, d->verify); return 0; }
 static int f25(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint32_t v = (c->r[R_AX].w & 0xFF) * 4u;
@@ -1258,6 +1260,7 @@ static int f4b(struct dos16 *d) {
         free(img);
         return ok(d);
     }
+    c->pe_ever = 0;                                    // a new program: auto speed waits for its own switch
     uint8_t pbc[14], fcbs[2][12];                      // all of it before the load reuses memory
     memcpy(pbc, p, sizeof pbc);
     p = pbc;
@@ -1672,7 +1675,7 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x3F] = f3f, [0x40] = f3f, [0x42] = f42, [0x44] = f44, [0x45] = f45, [0x46] = f46, [0x48] = f48,
     [0x49] = f49, [0x4A] = f4a, [0x4B] = f4b, [0x4C] = f4c, [0x31] = f31, [0x4D] = f4d, [0x50] = f50, [0x51] = f62, [0x52] = f52, [0x57] = f57,
     [0x58] = f58, [0x5B] = f3c, [0x5D] = f5d, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
-    [0x6C] = f3c, [0x26] = f26, [0x55] = f55, [0x60] = f60, [0x69] = f69, [0xFF] = fff,
+    [0x6C] = f3c, [0x26] = f26, [0x55] = f55, [0x60] = f60, [0x69] = f69, [0xFF] = fff, [0x2E] = f2e, [0x54] = f54,
     [0x0F] = fcb16_int21, [0x10] = fcb16_int21, [0x11] = fcb16_int21, [0x12] = fcb16_int21, [0x13] = fcb16_int21,
     [0x14] = fcb16_int21, [0x15] = fcb16_int21, [0x16] = fcb16_int21, [0x17] = fcb16_int21, [0x21] = fcb16_int21,
     [0x22] = fcb16_int21, [0x23] = fcb16_int21, [0x24] = fcb16_int21, [0x27] = fcb16_int21, [0x28] = fcb16_int21,

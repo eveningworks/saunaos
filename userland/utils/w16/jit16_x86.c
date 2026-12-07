@@ -41,6 +41,7 @@
 #define OFF_JSEG_WEND(s) (OFF_JSEG(s) + (int)offsetof(struct cpu16_jseg, wend))
 #define OFF_JSEG_SEL(s) ((int)offsetof(struct cpu16, jseg_sel) + 2 * (s))
 #define OFF_SS_BIG ((int)offsetof(struct cpu16, jseg_ss_big))
+#define OFF_SEGC(s) ((int)offsetof(struct cpu16, segc) + (int)sizeof(void *) * (s))
 #define OFF_V86 ((int)offsetof(struct cpu16, v86))
 #define OFF_STEPS ((int)offsetof(struct cpu16, steps))
 #define OFF_JIT_STOP ((int)offsetof(struct cpu16, jit_stop))
@@ -454,6 +455,7 @@ struct jx {
     int b16;                         // 16-bit code: c->jseg's segments, SP, IP wrapping at 64 KiB
     int real;                        // real-mode code (b16 too): CS a paragraph
     int rseg;                        // ...in an arena past 1 MiB + 64 KiB, so every paragraph reaches 64 KiB
+    int rmixed;                      // ...and a register keeps a limit some paragraph's arena would cut (real_sreg())
                                      // (real_sreg()): without it, real mode's own forms are called out
     struct em e;
     uint32_t epi;                    // the shared epilogue's offset
@@ -775,7 +777,7 @@ static int supported(struct jx *x, const struct jop *o) {
         if (!x87_ok(o)) return 0;                    // the interpreter's, called out
         if (x->b16 || !o->has_modrm || o->mod == 3) return 1;
     }
-    if (x->b16) return supported16(o, x->real && x->rseg);
+    if (x->b16) return supported16(o, x->real && x->rseg && !x->rmixed);
     if (real_only(o)) return 0;
     if (o->has_modrm && o->mod != 3 && o->op != 0x8D &&
         ((o->seg != S_DS && o->seg != S_SS) || !(o->seg == S_SS ? &x->ss : &x->ds)->ok))
@@ -987,18 +989,37 @@ static void times16(struct em *e, int r) {
 }
 
 // REAL MODE'S SEGMENT LOAD of the paragraph in `r` (zero-extended; RCX, RDX, R9 or R10): the register
-// and c->jseg as jseg_fill() makes them -- base the paragraph << 4, a reach of 64 KiB, which every
-// paragraph has in an arena past 1 MiB + 64 KiB (x->rseg) -- with no flags changed. `r` is clobbered.
+// and c->jseg as jseg_fill() makes them -- base the paragraph << 4 -- with no flags changed, and the
+// interpreter's hidden descriptor dropped, to be made again from the new value (cpu16.c's seg_desc()). Its
+// REACH is the limit the register keeps across real-mode loads (unreal mode), COMPILED IN: FFFFh's 64 KiB,
+// which every paragraph has in an arena past 1 MiB + 64 KiB (x->rseg); a limit at or past the arena's
+// end, the arena's rest; one between, which some paragraph's arena would cut, is never translated
+// (x->rmixed). A change of limit flushes the blocks (jit16_real_limits()). `r` is clobbered.
 static void real_sreg(struct jx *x, int s, int r) {
     struct em *e = &x->e;
     struct loc sr = { 0, OFF_SREG(s), 0 }, sel = { 0, OFF_JSEG_SEL(s), 0 }, k = { 0, OFF_JSEG(s), 0 },
-               re = { 0, OFF_JSEG_REND(s), 0 }, we = { 0, OFF_JSEG_WEND(s), 0 };
+               re = { 0, OFF_JSEG_REND(s), 0 }, we = { 0, OFF_JSEG_WEND(s), 0 }, sc = { 0, OFF_SEGC(s), 0 };
+    static const uint8_t MOV_IMM = 0xC7;
     op1(e, 1, 0x89, r, &sr);                                 // mov [sreg], r16
     op1(e, 1, 0x89, r, &sel);                                // mov [jseg_sel], r16: c->jseg is current
+    op_rm(e, 2, 1, &MOV_IMM, 1, 0, &sc); b4(e, 0);           // mov qword [segc], 0
     times16(e, r);
     op1(e, 2, 0x89, r, &k);                                  // mov [jseg.k], r32
-    op1(e, 2, 0xC7, 0, &re); b4(e, 0x10000);                 // mov dword [jseg.rend], 10000h
-    op1(e, 2, 0xC7, 0, &we); b4(e, 0x10000);                 // mov dword [jseg.wend], 10000h
+    uint64_t reach = (uint64_t)x->c->rm[s].limit + 1;
+    if (reach >= x->c->lin_size) {                           // the arena's rest: lin_size - k
+        unsigned hi = r & 8 ? 1 : 0;
+        if (hi) b1(e, 0x41);
+        b1(e, 0xF7); b1(e, (uint8_t)(0xD0 | (r & 7)));       // not r32: -k-1
+        if (hi) b1(e, 0x45);
+        b1(e, 0x8D); b1(e, (uint8_t)(0x80 | (r & 7) << 3 | (r & 7)));   // lea r32, [r + lin_size + 1]
+        if ((r & 7) == 4) b1(e, 0x24);                       // (r12's SIB; never passed, kept honest)
+        b4(e, x->c->lin_size + 1);
+        op1(e, 2, 0x89, r, &re);
+        op1(e, 2, 0x89, r, &we);
+        return;
+    }
+    op1(e, 2, 0xC7, 0, &re); b4(e, (uint32_t)reach);        // mov dword [jseg.rend], limit + 1
+    op1(e, 2, 0xC7, 0, &we); b4(e, (uint32_t)reach);        // mov dword [jseg.wend], limit + 1
 }
 
 // FLAGS in `r` (a popped word, zero-extended) as real mode keeps one: cpu16_real_flags(), its V86
@@ -1884,6 +1905,11 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     if (!cs || cs->kind != (c->real ? D_DATA : D_CODE)) return 0;
     x->real = c->real;
     x->rseg = c->real && c->lin && c->lin_size >= 0x110000;
+    x->rmixed = 0;
+    for (int s = 0; s < CPU16_SREGS && x->rseg; s++) {
+        uint64_t reach = (uint64_t)c->rm[s].limit + 1;
+        if (reach < c->lin_size && reach > c->lin_size - 0xFFFF0) x->rmixed = 1;
+    }
     x->b16 = !(cs->flags & CPU16_DF_BIG);
     x->cs_limit = cs->limit;
     if (x->b16) {                                            // every segment through c->jseg, at [lin + rax]

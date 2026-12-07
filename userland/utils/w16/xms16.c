@@ -180,7 +180,8 @@ int xms16_bop(struct dos16 *d) {
         d->xms->hma_taken = 0;
         return done(c);
     case 0x03: case 0x05: return done(c);               // A20 on: it always is
-    case 0x04: case 0x06: return err(c, E_A20_ON);      // ...and stays on
+    case 0x04: case 0x06: return done(c);               // ...and stays on, the disable answered done as
+                                                        // DOSBox's is: Ultima VII's exit stops on an error
     case 0x07: return done(c);                          // A20's state: on
     case 0x08: {
         uint32_t big = largest_kb(d), all = free_kb(d);

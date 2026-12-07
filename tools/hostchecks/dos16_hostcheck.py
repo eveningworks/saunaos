@@ -84,8 +84,14 @@ What it asserts:
     4 MB cap (`--mem 4`) and less what EMS holds, and EMS off (`--manager noems`) -- with the last-run
     record's lines (`--last`); tools/w16/dos/v86test.asm under each memory manager (`--manager`) --
     PSP:2 kept through 4Ah, SMSW, IOPL through POPF and CR0 as MS-DOS 6.22 gave them on the reference
-    VM with EMM386 and with HIMEM alone, and LGDT under HIMEM stopping the program with its advice;
+    VM with EMM386 and with HIMEM alone, and LGDT under EMM386 stopping the program with its advice;
     MOUNT at the prompt, a folder made D: and taken away; a mode set noted
+  - THE PROGRAM'S OWN PROTECTED MODE (cpu16.c's gpm), under HIMEM alone, translated and interpreted
+    alike: tools/w16/dos/unreal.asm -- Ultima VII's unreal mode: its own GDT, a 4 GiB FS kept across
+    real-mode loads in a translated loop, bytes above 1 MB read back through XMS's move, a 2 MB limit,
+    and a 64 KiB limit's overrun raising INT 0Dh once, whose handler restores the 4 GiB -- and
+    tools/w16/dos/rawpm.asm, a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
+    gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs, and back to real mode
   - VESA (vbe16.c): tools/w16/dos/vbetest.asm a case a run -- 4F00h's and 4F01h's
     blocks; 101h's pixels in banks 0, 1 and 4, 4F09h's palette and the BIOS's pixel; 4F06h's
     1024-byte lines with 4F07h's start on line 480; the bank by WinFuncPtr's far call; 16, 24 and
@@ -150,7 +156,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
-           "tools/w16/dos/v86test.asm"]
+           "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -224,6 +230,19 @@ CONTROLS = [
      "    int fh = sft >= SFT_FILE ? w16_open_dos(\"TEST.TXT\", 1, 0, 0, 0) : -1;\n"
      "    int h = fh >= 5 ? adopt(d, (unsigned)fh) : new_handle(d, (uint8_t)sft);\n"
      "    if (h < 0) return fail(d, E_TOO_MANY);", "filetest"),
+    ("a find's bookmark is one letter", "dosfs16.c", "    for (int i = 0; i < 12; i++, a++, after++) {",
+     "    for (int i = 0; i < 1; i++, a++, after++) {", "filetest"),
+    ("*. matches the whole name", "dosfs16.c", "    if (!pd || !strcmp(name, \".\")", "    if (1 || !pd || !strcmp(name, \".\")",
+     "filetest"),
+    ("3Ah unlinks the folder", "dosfs16.c", "            if (rmdir(host) != 0) return dos_err(c, E_ACCESS);",
+     "            if (unlink(host) != 0) return dos_err(c, E_ACCESS);", "filetest"),
+    ("a trailing dot stays in the name", "dosfs16.c",
+     "        for (size_t k = strlen(tok); k > 1 && tok[k - 1] == '.'; k--) tok[k - 1] = 0;", "", "filetest"),
+    ("54h reads verify on", "dos16.c", "static int f54(struct dos16 *d) { set_al(d, d->verify); return 0; }",
+     "static int f54(struct dos16 *d) { set_al(d, 1); return 0; }", "filetest"),
+    ("free space in 32 KiB clusters", "dosfs16.c", "        c->r[R_AX].w = 32;", "        c->r[R_AX].w = 64;", "filetest"),
+    ("XMS 04h answers A20 still on", "xms16.c", "    case 0x04: case 0x06: return done(c);",
+     "    case 0x04: case 0x06: return err(c, E_A20_ON);", "unreal"),
     ("DOSKEY keeps no history", "conline16.c", "        if (l->doskey) remember(d);", "        if (0) remember(d);", "edit"),
     ("a drive forgets its folder", "dosfs16.c", "    g_cur = k;\n    return 0;", "    g_cur = k;\n    g_cds[k][0] = 0;\n    return 0;",
      "dirs"),
@@ -253,7 +272,7 @@ CONTROLS = [
      "&wild)) memset(f + F_NAME, ' ', 8);", "fcbtest"),
     ("59h answers no error", "dosfs16.c", "        c->r[R_AX].w = (uint16_t)e;\n        c->r[R_BX].w = !e",
      "        c->r[R_AX].w = 0;\n        c->r[R_BX].w = !e", "fcbtest"),
-    ("a find keeps the disk's case", "dosfs16.c", "for (char *n = (char *)p + 30; *n; n++) *n = upper(*n);",
+    ("a find keeps the disk's case", "dosfs16.c", "for (char *q = (char *)p + 30; *q; q++) *q = upper(*q);",
      "(void)upper;", "fcbtest"),
     ("a 40-column mode reads 80 a row", "dos16.c", "col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * s->cols + col) * 2];",
      "col < s->cols && n + 1 < cap; col++) out[n++] = (char)s->cells[(r * 80 + col) * 2];", "gfxT"),
@@ -327,7 +346,7 @@ CONTROLS = [
      "    if (0) dosdpmi16_resident(d, psp);", "pmdos"),
     ("freeing a resident client's PSP keeps it", "dos16.c", "    if (!err) dosdpmi16_freed(d, seg);",
      "    (void)dosdpmi16_freed;", "pmdos"),
-    ("real mode holds IOPL clear, as a 286", "cpu16.c", "c->real ? 0x7FD5 : 0x0FD5", "c->real ? 0x0FD5 : 0x0FD5",
+    ("real mode holds IOPL clear, as a 286", "cpu16.c", "c->real || c->gpm ? 0x7FD5 : 0x0FD5", "c->real || c->gpm ? 0x0FD5 : 0x0FD5",
      "dpmitest"),
     ("the user vectors are BIOS stubs", "bios16.c", "if ((n >= 0x60 && n <= 0x67) || n >= 0xF1) continue;",
      "if (n >= 0xF1) continue;", "dpmitest"),
@@ -344,11 +363,11 @@ CONTROLS = [
      "    return -1;", "dpmitest"),
     ("the raw switch down stays in protected mode", "dosdpmi16.c", "    set_mode(c, !to_pm);", "    set_mode(c, 0);",
      "dpmitest"),
-    ("no single-step trap", "cpu16.c", "        if (tf && !c->trap_skip && c->real && !c->fault && !c->exited) interrupt_real(c, 1);",
+    ("no single-step trap", "cpu16.c", "        if (tf && !c->trap_skip && (c->real || c->gpm) && !c->fault && !c->exited) step_trap(c);",
      "        (void)tf;", "loadtest"),
-    ("a trap after INT n too", "cpu16.c", "        if (tf && !c->trap_skip && c->real", "        if (tf && c->real",
+    ("a trap after INT n too", "cpu16.c", "        if (tf && !c->trap_skip && (c->real || c->gpm)", "        if (tf && (c->real || c->gpm)",
      "loadtest"),
-    ("SGDT refused in real mode", "cpu16.c", "        if (c->real && (m.reg == 0 || m.reg == 1) && m.mod != 3) {",
+    ("SGDT refused in real mode", "cpu16.c", "        if (c->real && (m.reg == 0 || m.reg == 1) && !own) {",
      "        if (0) {", "loadtest"),
     ("INT 13h stops the program", "bios16.c", " [0x13] = int13,", " [0x14] = int13,", "loadtest"),
     ("the STI;HLT peek reads before IP 0", "pc16.c",
@@ -376,8 +395,28 @@ CONTROLS = [
      "static uint32_t free_kb(const struct dos16 *d) { (void)d; return lin16_free_bytes() >> 10; }", "memcap"),
     ("real mode's POPF clears V86's IOPL", "cpu16.c", "c->real ? cpu16_real_flags(c, (uint16_t)v) :",
      "c->real ? (uint16_t)((v & 0x7FD5) | 0x0002) :", "v86"),
-    ("MOV EAX,CR0 stops the program", "cpu16.c", "            c->r[b & 7].e = c->v86 ? 0x00000011 : 0x00000010;",
-     "            cpu16_set_fault(c, FAULT_HLT, \"cr0\");", "v86"),
+    ("MOV EAX,CR0 stops the program", "cpu16.c", "                c->r[r].e = 0x00000011;",
+     "                cpu16_set_fault(c, FAULT_HLT, \"cr0\");", "v86"),
+    ("a real-mode load resets the limit", "cpu16.c", "    slot->base = 0;\n    slot->kind = D_DATA;",
+     "    slot->base = 0;\n    slot->limit = 0xFFFF;\n    slot->kind = D_DATA;", "unreal"),
+    ("clearing PE leaves the program's descriptors", "cpu16.c", "        c->gpm = 0;\n        c->real = 1;\n",
+     "        c->gpm = 0;\n        c->real = 1;\n        for (int s = 0; s < CPU16_SREGS; s++) c->rm[s].limit = 0xFFFF;\n",
+     "unreal"),
+    ("a changed limit keeps the translations", "cpu16.c",
+     "        if (c->jit) jit16_real_limits(c);         // translated real mode compiled the old limits in",
+     "        (void)0;", "unreal"),
+    ("a translated load reaches the arena's end", "jit16_x86.c", "    if (reach >= x->c->lin_size) {",
+     "    if (1) {", "unreal"),
+    ("a real-mode #GP is no INT 0Dh", "pc16.c", "    if (c->real && c->fault == FAULT_GP && c->fault_limit && !bios16_vector_default(d, 0x0D)) {",
+     "    if (0) {", "unreal"),
+    ("a hardware interrupt skips the program's IDT", "dosdpmi16.c",
+     "    if (c->gpm) { cpu16_irq_gpm(c, n); return; }", "    if (c->gpm) return;", "rawpm"),
+    ("an exception's error code is not pushed", "cpu16.c",
+     "        if (err >= 0) push32(c, (uint32_t)err);", "        (void)err;", "rawpm"),
+    ("a 286 gate pushes a 386 frame", "cpu16.c", "    int big = type & 8;", "    int big = 1;", "rawpm"),
+    ("an interrupt gate leaves IF set", "cpu16.c", "(type & 1) ? 0 : F_IF", "(type & 1) ? 0 : 0", "rawpm"),
+    ("LLDT's table is never read", "cpu16.c", "        base = c->ldt.lin;\n        limit = c->ldt.limit;",
+     "        base = c->gdtr.base;\n        limit = c->gdtr.limit;", "rawpm"),
     ("4Ah moves PSP:2", "dos16.c", "    return ok(d);                                      // PSP:2 stays",
      "    wr16(d, at(d->psp, 2), (uint16_t)(d->psp + c->r[R_BX].w));\n    return ok(d);   // PSP:2 stays", "v86"),
     ("HIMEM alone is V86 too", "dosmach16.c", "    d->cpu.v86 = mgr != DOS16_HIMEM;", "    d->cpu.v86 = 1;", "v86"),
@@ -425,6 +464,8 @@ EXPECT = {
     "fcbtest": ("ended 0", ["FCB OK"], (1, 0)),
     "dpmitest": ("ended 0", ["protected mode", "[]", "DPMI OK"], (3, 0)),
     "pmdos": ("ended 0", ["PMDOS OK"], (1, 0)),
+    "unreal": ("ended 0", ["UNREAL OK"], (1, 0)),
+    "rawpm": ("ended 0", ["RAWPM OK"], (1, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
@@ -522,7 +563,12 @@ ARGS = {
     "keys": ["--keys", "ada\\rx{f1}\\e"],
     # two grey Downs for its chained IRQ 1 step: typed after the step has hooked the vector
     "dpmitest": ["--keys", "{down}{down}", "--at", "1500"],
+    # the program's own protected mode: real mode bare, as HIMEM alone leaves it
+    "unreal": ["--manager", "himem"],
+    "rawpm": ["--manager", "himem"],
 }
+# ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
+INTERPRETED = ("unreal", "rawpm")
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions
 TIMING = {
@@ -860,15 +906,17 @@ EMS = {
 }
 
 # v86test under each memory manager: MS-DOS 6.22's answers on the reference VM, EMM386's and HIMEM's; with
-# a command tail it then runs LGDT, which only HIMEM's real mode gets to, as a stop with advice.
+# a command tail it then runs LGDT: HIMEM's bare real mode takes it (the program's own protected mode),
+# EMM386's V86 mode stops the program with advice, as EMM386 would refuse it.
 EMM386_FACE = ["PSP KEPT", "SMSW 0011", "IOPL 3", "CR0 00000011"]
 HIMEM_FACE = ["PSP KEPT", "SMSW 0010", "IOPL 0", "CR0 00000010"]
-LGDT_STOP = "LGDT: it switches modes itself; set its memory manager to EMM386"
+LGDT_STOP = "LGDT: it switches the CPU itself; set its memory manager to HIMEM only"
 V86 = {
     "EMM386": ([], EMM386_FACE, "ended 0"),
     "EMM386 NOEMS": (["--manager", "noems"], EMM386_FACE, "ended 0"),
     "HIMEM only": (["--manager", "himem"], HIMEM_FACE, "ended 0"),
-    "HIMEM only, LGDT": (["L", "--manager", "himem"], HIMEM_FACE, LGDT_STOP),
+    "HIMEM only, LGDT": (["L", "--manager", "himem"], HIMEM_FACE, "ended 0"),
+    "EMM386, LGDT": (["L"], EMM386_FACE, LGDT_STOP),
 }
 
 
@@ -902,7 +950,8 @@ def machine_checks(exe, files, tmp):
         if not ended or rows != want:
             fails.append(("v86", f"v86test ({what}): ran as\n{out}not\n" + "\n".join([end_want] + want)))
         else:
-            print(f"  ok  {what}: {', '.join(want)}" + ("; LGDT stops it with advice" if not end_want.startswith("ended") else ""))
+            print(f"  ok  {what}: {', '.join(want)}" + ("; LGDT stops it with advice" if not end_want.startswith("ended")
+                                                       else "; LGDT taken" if args[:1] == ["L"] else ""))
     # MOUNT at the prompt: a folder made drive D:, used, listed, taken away; C: stays.
     folder = os.path.join(tmp, "mount")
     os.makedirs(os.path.join(folder, "other"), exist_ok=True)
@@ -1165,11 +1214,12 @@ def raw_switch_extenders(exe, tmp, fail):
             fail("raw", f"{name}'s C program under EMM386 ran as\n{out}")
         else:
             print(f"  ok  {name}: a C program's 4 MB malloc under EMM386, through the DPMI host")
-    end, rows, _, out = run_rows(exe, [os.path.join(c, "hdos32a.exe"), "--manager", "himem"])
-    if not (end.startswith("stopped privileged instruction at ") and end.endswith(LGDT_STOP)):
-        fail("raw", f"DOS/32A under HIMEM alone ran as\n{out}")
-    else:
-        print("  ok  DOS/32A: under HIMEM alone it switches by itself and stops at its LGDT, with the advice")
+    for ext, name in (("dos32a", "DOS/32A"), ("pmodew", "PMODE/W")):   # bare real mode: their own switch
+        end, rows, _, out = run_rows(exe, [os.path.join(c, f"h{ext}.exe"), "--manager", "himem"])
+        if end != "ended 3" or "Hello from 32 bits, malloc ok" not in rows:
+            fail("raw", f"{name} under HIMEM alone ran as\n{out}")
+        else:
+            print(f"  ok  {name}: under HIMEM alone it switches the CPU itself, its own GDT and IDT, and runs")
 
     if not all(os.path.exists(os.path.join(DOOM_DOS, f)) for f in ("DOOM.EXE", "DOOM1.WAD")):
         print(f"  --  DOOM rebound: SKIPPED -- no DOOM.EXE and DOOM1.WAD in {DOOM_DOS}")
@@ -1416,6 +1466,20 @@ def sec_expect(name, exe, files, tmp, fail):
               (f", {timing.group(1)} ms {timing.group(2)}% idle" if name in TIMING else ""))
 
 
+def sec_interpreted(exe, files, tmp, fail):
+    """The program's own protected mode with the JIT off: what the translated run printed (EXPECT)."""
+    for name in INTERPRETED:
+        end, rows, cursor = EXPECT[name]
+        out = subprocess.run([exe, "run", files[name], "--no-jit"] + ARGS.get(name, []), capture_output=True,
+                             text=True, errors="replace").stdout
+        got = [ln for ln in out.splitlines() if ln.startswith(("ended", "stopped", "row "))]
+        want = [end] + [f"row {i} {t}" for i, t in enumerate(rows)]
+        if got != want:
+            fail(name, f"{name} interpreted: ran as\n  " + "\n  ".join(got) + "\nnot\n  " + "\n  ".join(want))
+        else:
+            print(f"  ok  {name} interpreted: {end}, the screen reads {rows[-1]!r}, as translated")
+
+
 def sec_shell(name, exe, files, tmp, fail):
     what, args, end, rows = SHELL[name]
     out = subprocess.run([exe, "run", files[what]] + args, capture_output=True, text=True, errors="replace")
@@ -1494,6 +1558,7 @@ def sections(msdos=True):
         return False
     out = [("real", is_("real"), sec_real), ("mz", is_("mz"), sec_mz)]
     out += [(n, is_(n), functools.partial(sec_expect, n)) for n in EXPECT]
+    out += [("interpreted", is_(*INTERPRETED), sec_interpreted)]
     out += [(n, is_(SHELL[n][0]), functools.partial(sec_shell, n)) for n in SHELL]
     out += [("big", is_("big"), sec_big), ("stop", is_("stop"), sec_stop),
             ("mouse", lambda k: k.startswith("mouse"), _listed(lambda e, f, t: mouse_checks(e, f["mousetest"]))),

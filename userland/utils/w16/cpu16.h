@@ -82,6 +82,7 @@ enum cpu16_fault {
     FAULT_HALT,      // REAL MODE's HLT, or a BIOS service waiting (bios16.c): not an error -- the slice
                      // ends idle, CS:IP past it, and cpu16_run_for() answers 1
     FAULT_NP,        // a D_ABSENT selector loaded into CS, DS, ES, FS or GS (into SS it is FAULT_SS)
+    FAULT_W16,       // something a 386 does that w16 does not (a call gate, paging): a stop, never an exception
 };
 
 // The x87 (cpu16_x87.c), a 387 as Windows 3.1 on a 386 had one. THE HOST'S
@@ -165,6 +166,8 @@ struct cpu16 {
     uint32_t fault_ip;
     uint32_t fault_sp;           // ESP as the instruction found it, for a fault it is restarted after
     uint16_t fault_err;          // FAULT_NP's, and FAULT_SS's from a load: the selector, as the 386's error code
+    uint8_t fault_limit;         // FAULT_GP/SS was an access past a segment's limit, as a 386 raises it -- not
+                                 // one of w16's own (outside the arena): real mode's INT 0Dh takes only these
     uint16_t fault_r[8], fault_sreg[CPU16_SREGS];  // the registers AS THE FAULT FOUND THEM: the
                                                    // calls it unwinds through restore r and sreg
     char fault_why[96];
@@ -199,12 +202,28 @@ struct cpu16 {
     uint16_t sentinel;           // cpu16_call_far()'s return selector, 0 until the first call
 
     // REAL MODE (cpu16_set_real()): a segment register holds a paragraph, not a selector. Loading
-    // one fills its HIDDEN descriptor as a 386 does in real mode -- linear base sel << 4 from
-    // lin_origin, limit FFFFh, any access -- so mem(), the fetch window and the stack run unchanged
-    // through segc[]. `rm_tmp` answers the C side's sel:off pointers. INT n goes through the
-    // vector table at linear 0. A20 is on: FFFF:0010 is the HMA, not a wrap to 0.
+    // one writes only the BASE of its HIDDEN descriptor, rm[s], as a 386 does -- linear base sel << 4
+    // from lin_origin, any access -- and KEEPS ITS LIMIT, FFFFh unless the program's own protected mode
+    // (gpm) left a bigger one: UNREAL MODE, which Ultima VII's and Comanche's memory managers run in.
+    // mem(), the fetch window and the stack run unchanged through segc[]. `rm_tmp` answers the C side's
+    // sel:off pointers. INT n goes through the vector table at linear 0. A20 is on: FFFF:0010 is the
+    // HMA, not a wrap to 0. cpu16_set_real() puts every limit back to FFFFh.
     uint8_t real;
     struct cpu16_desc rm[CPU16_SREGS], rm_tmp;
+
+    // THE PROGRAM'S OWN PROTECTED MODE (gpm; `real` is 0): a program that set CR0.PE itself, with
+    // nothing beneath it to say no -- the DOS machine's `HIMEM only: real mode` memory manager. Its
+    // selectors index ITS tables, in its memory (gdtr, its LDT through ldtr), read into rm[s] AT THE
+    // LOAD as a 386's descriptor cache is, so clearing PE keeps them (unreal mode). INT n, exceptions
+    // and interrupts go through its IDT. Everything runs at CPL 0: a call or task gate, a privilege
+    // change, a TSS's stack and paging stop the program, named. Not w16's own protected mode, whose
+    // selectors are `desc` (a Win16 or DPMI program's).
+    uint8_t gpm;
+    uint8_t pe_ever;             // this program switched the CPU itself (speed's auto); EXEC clears it
+    uint32_t cr0, cr2, cr3, dr[8];
+    struct cpu16_table { uint32_t base; uint16_t limit; } gdtr, idtr;
+    uint16_t ldtr, tr;
+    struct cpu16_desc ldt;       // LLDT's descriptor (its base and limit), as the 386 caches it
     // PROTECTED MODE's host calls: a BOP run from this code selector is one (a DPMI host's stubs,
     // dosdpmi16.c); from any other it is the #UD it always was. 0: none.
     uint16_t bop_cs;
@@ -318,8 +337,15 @@ int cpu16_run_for(struct cpu16 *c, uint64_t n);
 // REAL MODE's hardware interrupt, as the CPU takes one between instructions: FLAGS, CS and IP pushed,
 // IF and TF cleared, CS:IP from vector n. The caller checked IF.
 void cpu16_irq_real(struct cpu16 *c, uint8_t n);
-// Enter or leave real mode; the segment registers' hidden descriptors are rebuilt on next use.
+// Enter or leave real mode; the segment registers' hidden descriptors are rebuilt on next use, a real
+// mode's limits FFFFh again.
 void cpu16_set_real(struct cpu16 *c, int on);
+// THE PROGRAM'S OWN PROTECTED MODE (gpm): hardware interrupt n through its IDT, as the CPU takes one
+// between instructions (the caller checked IF); and the fault just raised delivered through it as the
+// exception it is -- 0 when delivered, -1 when it is not one (a w16 stop) or the IDT has no gate for it,
+// which ends the program as the fault always did (a 386 would shut down).
+void cpu16_irq_gpm(struct cpu16 *c, uint8_t n);
+int cpu16_gpm_exception(struct cpu16 *c);
 
 // One instruction (its prefixes included). Negative after a fault.
 int cpu16_step(struct cpu16 *c);

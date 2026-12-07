@@ -109,6 +109,9 @@ static int full_dos(const char *dos, char *out, size_t cap) {
     for (char *tok = strtok(buf + 3, "\\"); tok; tok = strtok(0, "\\")) {
         if (!strcmp(tok, ".")) continue;
         if (!strcmp(tok, "..")) { if (n) n--; continue; }
+        if (strspn(tok, ".") == strlen(tok)) return E_PATH;   // "...": no name DOS takes
+        // "NAME." is NAME with an empty extension, as DOS reads it (Ultima VII opens "LINKDEP1.").
+        for (size_t k = strlen(tok); k > 1 && tok[k - 1] == '.'; k--) tok[k - 1] = 0;
         if (n == 64) return E_PATH;
         seg[n++] = tok;
     }
@@ -464,7 +467,7 @@ static char **g_find_dirs;
 static unsigned g_find_ndirs;
 
 #define FIND_TAG 0xF6                            // byte 0 of a DTA w16's find wrote
-#define FIND_DONE 0xFFFF                         // its next index once the search has ended
+#define FIND_DONE 0xFFFF                         // its `next` once the search has ended (find_next())
 
 struct find { const char *host; char pattern[13]; unsigned next; uint8_t attr; };
 
@@ -501,11 +504,35 @@ static void find_store(uint8_t *dta, int dir_id, const char *pattern, unsigned n
     dta[17] = attr;
 }
 
+// One part of a DOS name (the name or the extension) against that part of a pattern, as DOS compares
+// FCB fields: ? matches one character or the padding past the end, * the rest of the part.
+static int part83(const char *pat, size_t pn, const char *name, size_t nn) {
+    for (size_t i = 0; i < pn; i++) {
+        if (pat[i] == '*') return 1;
+        if (i >= nn) { if (pat[i] != '?') return 0; continue; }
+        if (pat[i] != '?' && upper(pat[i]) != upper(name[i])) return 0;
+    }
+    return pn >= nn;
+}
+
+static int glob83(const char *pat, const char *name);
+
+// A pattern with a dot matches as DOS's do: name and extension apart, so "*." is the files with no
+// extension (Ultima VII's "U7IFIX*.") and "*.*" every file. One without keeps matching the whole name.
 static int match83(const char *pat, const char *name) {
+    const char *pd = strrchr(pat, '.');
+    if (!pd || !strcmp(name, ".") || !strcmp(name, "..")) return glob83(pat, name);
+    const char *nd = strrchr(name, '.');
+    size_t nn = nd ? (size_t)(nd - name) : strlen(name);
+    const char *ne = nd ? nd + 1 : name + nn;
+    return part83(pat, (size_t)(pd - pat), name, nn) && part83(pd + 1, strlen(pd + 1), ne, strlen(ne));
+}
+
+static int glob83(const char *pat, const char *name) {
     for (; *pat; pat++, name++) {
         if (*pat == '*') {
             for (const char *n = name; ; n++) {
-                if (match83(pat + 1, n)) return 1;
+                if (glob83(pat + 1, n)) return 1;
                 if (!*n) return 0;
             }
         }
@@ -631,28 +658,74 @@ static int find_label(struct cpu16 *c, char d) {
     return 0;
 }
 
+// Two names in the order a search returns them: case ignored, as DOS's capitals compare.
+static int name_order(const char *a, const char *b) {
+    for (;; a++, b++) {
+        int x = upper(*a), y = upper(*b);
+        if (x != y || !x) return x - y;
+    }
+}
+// ...as far as the DTA keeps one, 12 characters: a longer host name comes back cut, and must not
+// sort after itself.
+static int name_order12(const char *a, const char *after) {
+    for (int i = 0; i < 12; i++, a++, after++) {
+        int x = upper(*a), y = upper(*after);
+        if (x != y || !x) return x - y;
+    }
+    return 0;
+}
+static int name_order_q(const void *a, const void *b) { return name_order(*(char *const *)a, *(char *const *)b); }
+
+// A FIND RESUMES AFTER THE NAME IT LAST RETURNED (the DTA's, at 1Eh), in one order of the folder's names:
+// a program that deletes each file it finds -- Ultima VII clearing GAMEDAT for a new game -- skips none,
+// as a FAT directory's entries stay where they are when one is deleted. Resuming by position skipped
+// every other file there. DTA byte 15: 0 the search's start, 1 resume after that name; bytes 18-20 its
+// place in the order, which breaks a tie only -- two host names the DTA's 12 characters cannot tell
+// apart (a long name, a case twin).
 static int find_next(struct cpu16 *c) {
     uint8_t *p = dta_ptr(c, 43);
     if (!p) return -1;
     struct find f;
     if (find_load(p, &f) < 0 || f.next == FIND_DONE) return dos_err(c, 18);
     int dir_id = p[13] | p[14] << 8;
+    char after[13];
+    snprintf(after, sizeof after, "%s", f.next ? (const char *)p + 30 : "");
+    uint32_t at = (uint32_t)(p[18] | p[19] << 8 | p[20] << 16);
     DIR *d = opendir(f.host);
     if (!d) return dos_err(c, 18);
+    char **names = 0;
+    size_t n = 0, cap = 0;
     struct dirent *de;
-    unsigned i = 0;
-    // "*.*" matches every name, with a dot or without, as DOS's did.
-    int all = !strcmp(f.pattern, "*.*") || !strcmp(f.pattern, "*");
     while ((de = readdir(d))) {
-        if (i++ < f.next) continue;
-        if (!all && !match83(f.pattern, de->d_name)) continue;
+        if (n == cap) {
+            char **g = realloc(names, (cap = cap ? cap * 2 : 64) * sizeof *g);
+            if (!g) break;
+            names = g;
+        }
+        if (!(names[n] = strdup(de->d_name))) break;
+        n++;
+    }
+    closedir(d);
+    if (n) qsort(names, n, sizeof *names, name_order_q);
+    // "*.*" matches every name, with a dot or without, as DOS's did.
+    int all = !strcmp(f.pattern, "*.*") || !strcmp(f.pattern, "*"), found = 0;
+    for (size_t i = 0; i < n && !found; i++) {
+        const char *name = names[i];
+        if (after[0]) {
+            int o = name_order12(name, after);
+            if (o < 0 || (o == 0 && i <= at)) continue;
+        }
+        if (!all && !match83(f.pattern, name)) continue;
         char path[1100];
         struct stat st;
-        snprintf(path, sizeof path, "%s/%s", strcmp(f.host, "/") ? f.host : "", de->d_name);
+        snprintf(path, sizeof path, "%s/%s", strcmp(f.host, "/") ? f.host : "", name);
         if (stat(path, &st) != 0) continue;
         int dir = S_ISDIR(st.st_mode);
         if (dir && !(f.attr & 0x10)) continue;
-        find_store(p, dir_id, f.pattern, i, f.attr);
+        find_store(p, dir_id, f.pattern, 1, f.attr);
+        p[18] = (uint8_t)i;
+        p[19] = (uint8_t)(i >> 8);
+        p[20] = (uint8_t)(i >> 16);
         memset(p + 21, 0, 43 - 21);
         p[21] = dir ? 0x10 : 0x20;
         struct tm *tm = localtime(&st.st_mtime);
@@ -662,13 +735,13 @@ static int find_next(struct cpu16 *c) {
         memcpy(p + 24, &dt, 2);
         uint32_t size = st.st_size > 0xFFFFFFFF ? 0xFFFFFFFFu : (uint32_t)st.st_size;
         memcpy(p + 26, &size, 4);
-        snprintf((char *)p + 30, 13, "%s", de->d_name);
-        for (char *n = (char *)p + 30; *n; n++) *n = upper(*n);   // in capitals, as a FAT directory holds it
-        closedir(d);
-        dos_ok(c);
-        return 0;
+        snprintf((char *)p + 30, 13, "%s", name);
+        for (char *q = (char *)p + 30; *q; q++) *q = upper(*q);   // in capitals, as a FAT directory holds it
+        found = 1;
     }
-    closedir(d);
+    for (size_t i = 0; i < n; i++) free(names[i]);
+    free(names);
+    if (found) { dos_ok(c); return 0; }
     p[15] = p[16] = 0xFF;                        // FIND_DONE: a later find-next says the same
     return dos_err(c, 18);                       // no more files
 }
@@ -790,11 +863,11 @@ int w16_dos_file(struct cpu16 *c) {
         }
         return 0;
     }
-    case 0x36:                                   // free space: plenty (32 KiB clusters)
-        c->r[R_AX].w = 64;
-        c->r[R_BX].w = 0x7FFF;
-        c->r[R_CX].w = 512;
-        c->r[R_DX].w = 0xFFFF;
+    case 0x36:                                   // free space: 512 MiB of 16 KiB clusters, DOSBox's shape. No
+        c->r[R_AX].w = 32;                       // figure past 7FFFh: sectors x bytes as 8000h (32 KiB clusters)
+        c->r[R_BX].w = 0x7FFF;                   // is negative to a signed 16-bit multiply, and Ultima VII
+        c->r[R_CX].w = 512;                      // then has no room
+        c->r[R_DX].w = 0x7FFF;
         return 0;
     case 0x3B: case 0x39: case 0x3A: case 0x41: case 0x43: case 0x4E: {
         static char host[1024], full[DOS_PATH * 2];   // the task thread's alone
@@ -842,7 +915,11 @@ int w16_dos_file(struct cpu16 *c) {
         struct stat st;
         switch (ah) {
         case 0x39: if (mkdir(host, 0755) != 0) return dos_err(c, E_ACCESS); break;
-        case 0x3A: if (unlink(host) != 0) return dos_err(c, E_ACCESS); break;
+        case 0x3A:                               // a folder that is a drive's current one, or not empty: DOS's 10h, 05h
+            for (int k = 0; k < 26; k++)
+                if (!strcasecmp(g_cds[k], full)) return dos_err(c, 0x10);
+            if (rmdir(host) != 0) return dos_err(c, E_ACCESS);
+            break;
         case 0x41: if (unlink(host) != 0) return dos_err(c, E_ACCESS); break;
         case 0x43:                               // attributes: a folder, or an archive
             if (stat(host, &st) != 0) return dos_err(c, E_FILE);

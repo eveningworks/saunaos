@@ -439,6 +439,7 @@ Full entries: [`docs/tools/tests-manual.md`](tools/tests-manual.md).
 
 - `damage_hunt.py` -- run damage_sweep.py over MANY seeds, one VM each
 - `damage_sweep.py` -- exercise the WM against its damage invariant
+- `dos_ref.py` -- DOS programs on the MS-DOS 6.22 reference VM, as an oracle for w16
 - `dos_sound_ref.py` -- sbdemo.com on the MS-DOS 6.22 reference VM, beside w16
 - `kvm_soak.py` -- run the desktop under KVM, across FRESH BOOTS,
 - `libvnc_check.py` -- /bin/remoted against a FOREIGN VNC client: libvncclient, what Remmina uses

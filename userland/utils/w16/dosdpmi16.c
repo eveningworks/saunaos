@@ -468,6 +468,7 @@ int dosdpmi16_int(struct cpu16 *c, uint8_t n) {
 void dosdpmi16_irq(struct dos16 *d, uint8_t n) {
     struct cpu16 *c = &d->cpu;
     struct dos16_dpmi *p = d->dpmi;
+    if (c->gpm) { cpu16_irq_gpm(c, n); return; }   // the program's own protected mode: its IDT
     if (!p) { cpu16_irq_real(c, n); return; }
     if (!c->real) { dosdpmi16_int(c, n); return; }
     if (!p->pmvec[n].sel) { cpu16_irq_real(c, n); return; }

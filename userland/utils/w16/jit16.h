@@ -56,6 +56,11 @@ int jit16_run(struct cpu16 *c, uint64_t until);
 // between cases).
 void jit16_flush(struct cpu16 *c);
 
+// Real mode's segment registers keep their limits across loads (cpu16.h, unreal mode), and translated
+// real-mode code compiles them in: after a change -- the program's own protected mode left, real mode
+// entered afresh -- the blocks go when they differ.
+void jit16_real_limits(struct cpu16 *c);
+
 // A store into [rel, rel+len) of the arena: the blocks made from those bytes are dropped -- unless it
 // lands inside operands they read as they run (jit16.c, self-modifying code).
 void jit16_store(struct cpu16 *c, uint32_t rel, uint32_t len);

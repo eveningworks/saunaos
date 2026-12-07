@@ -363,6 +363,10 @@ struct dos16 {
     uint8_t *mem;               // linear 0: the arena's first byte (lin16.c)
     uint16_t psp;               // the running program's PSP segment
     uint8_t break_check;        // INT 21h 33h's Ctrl-Break flag
+    uint8_t verify;             // INT 21h 2Eh's verify flag, read back by 54h: writes are never checked
+    uint16_t gp_cs;             // real mode's last #GP given to INT 0Dh, and how many times in a row (pc16.c)
+    uint32_t gp_ip;
+    uint8_t gp_repeats;
     uint8_t break_pending;      // Ctrl+Break reached DOS's INT 1Bh: a Ctrl-C at DOS's next check
     enum dos16_state state;
     int exit_code;              // the first program's 4Ch AL (the machine's end); 0 for INT 20h and 21h/00h
