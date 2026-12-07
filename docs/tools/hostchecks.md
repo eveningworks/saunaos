@@ -1106,7 +1106,9 @@ the rest in the sweep. Each stays a standalone script with its own
   VII's unreal mode -- a 4 GiB FS kept across real-mode loads in a translated loop, bytes above 1 MB
   read back through XMS 0Bh, a 2 MB limit, a 64 KiB overrun raising INT 0Dh once) and
   `tools/w16/dos/rawpm.asm` (a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
-  gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs); `filetest` also deletes each
+  gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs) and `tools/w16/dos/gpmjit.asm`
+  (its hot loops translated: DS and a far CALL's CS reloaded after the program moved their entries,
+  PUSHFD's IOPL, single-step traps, a trap after a called-out MOV SS); `filetest` also deletes each
   file a find gives (none skipped), matches `A*.`, opens `A1.`, removes a folder, sets the verify
   flag and reads 36h's figures. With
   `~/CodingProjects/saunaos-other` here (local only; a SKIPPED line
