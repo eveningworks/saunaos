@@ -698,9 +698,8 @@ the rest in the sweep. Each stays a standalone script with its own
   ask the caret. With the clock at every 5 ms of its second, on time
   and waking 30 ms late, it asserts what the field SHOWS: on in even
   half-periods, off in odd ones, for the whole blink; solid at the end;
-  one repaint asked per phase; `uui_caret_lit_endless()` (w16's DOS
-  cursor) on the same 500 ms phases past the ten-second stop, solid with
-  the setting off and before any input; and a field that loses focus stops the
+  one repaint asked per phase; `uui_caret_blink_on()` (w16's DOS cursor,
+  solid when it is 0) answering the setting; and a field that loses focus stops the
   asking within a phase. `--positive-control` restores the logic that
   took any `visible()` call for the phase's repaint -- frozen at 26 of
   200 alignments when 30 ms late -- and must fail. Needs only gcc.

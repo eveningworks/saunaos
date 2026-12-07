@@ -368,16 +368,15 @@ mockups; I2, Terminal's tile, and System's folder not picked).
   `w16 --prompt [FOLDER]` (the Start menu's entry: drive C:) is a prompt
   whose window closes at EXIT and whose title names the program running
   (`HELLO - DOS Prompt`, from its MCB).
-- **The cursor blinks at the desktop caret's pace** (500 ms, lit from
-  each key, solid when `desktop.caret_blink` is off;
-  `uui_caret_lit_endless()`), as Windows' console follows the system's
-  caret blink time; the VGA's own 16 frames (114 ms a phase, DOSBox's)
-  read as a flicker on a modern screen. Picked by the maintainer
-  2026-12-03: unlike a text field's caret it does not stop after ten
-  seconds, as a DOS program may wait at its prompt for as long as it
+- **The cursor blinks at the VGA's own rate**: 8 frames on and 8 off at
+  70 Hz, about 114 ms a phase, as MS-DOS on a real VGA and DOSBox show
+  it. The maintainer's pick 2026-12-07, back from the desktop caret's
+  calmer 500 ms (2026-12-03, 440bbed7). It never stops while the window
+  has the focus, as a DOS program may wait at its prompt for as long as it
   likes -- a deliberate exception to "an idle screen sits still"
-  (`docs/gui-guidelines.md`), kept small by blinking only while the
-  window has the focus. Blinking text keeps the VGA's rate.
+  (`docs/gui-guidelines.md`) -- and is solid while another window has it
+  or `desktop.caret_blink` is off.
+  Blinking text keeps the VGA's 32 frames.
 - **Tests**: `tools/hostchecks/dos16_hostcheck.py` runs
   `tools/w16/dos/exectest.asm` (EXEC, 4Dh once, the child's memory freed,
   standard output redirected into a child, a missing program's error 2)

@@ -76,16 +76,10 @@ int usetting_get(const char *name, char *out, size_t cap) {
 static void at(long ms) { g_now = (unsigned long long)ms * 1000000ull + 1; }
 
 int main(int argc, char **argv) {
-    if (argc == 3 && !strcmp(argv[1], "endless")) {   // uui_caret_lit_endless(): "ms lit" every 250 ms
+    if (argc == 3 && !strcmp(argv[1], "blinkon")) {   // uui_caret_blink_on() under the setting
         g_setting = argv[2];
         at(1000);
-        printf("before %d\n", uui_caret_lit_endless());   // no input yet: solid
-        at(0);
-        uui_caret_reset();
-        for (long ms = 0; ms <= 30000; ms += 250) {
-            at(ms + 10);
-            printf("%ld %d\n", ms, uui_caret_lit_endless());
-        }
+        printf("%d\n", uui_caret_blink_on());
         return 0;
     }
     if (argc < 4) return 2;
@@ -202,18 +196,12 @@ def main():
                 fails.append(f"waking {late} ms late, the field does not blink with the "
                              f"clock's frame at {len(frozen)} of 200 offsets, e.g. +{frozen[0]} ms")
 
-        # A CONSOLE'S CURSOR (uui_caret_lit_endless(), w16's DOS window): the same 500 ms phases
-        # past the ten-second stop, solid with the setting off, solid before any input.
-        for setting in ("on", "off"):
+        # A CURSOR WITH ITS OWN PACE (uui_caret_blink_on(), w16's DOS window): the setting as read.
+        for setting, want in (("on", "1"), ("off", "0")):
             checks += 1
-            out = subprocess.run([exe, "endless", setting], capture_output=True, text=True).stdout.split()
-            before, pairs = out[1], list(zip(out[2::2], out[3::2]))
-            want = [(str(ms), "1" if setting == "off" or (ms // HALF_MS) % 2 == 0 else "0")
-                    for ms in range(0, 30001, 250)]
-            if before != "1" or pairs != want:
-                bad = next(((a, b) for a, b in zip(pairs, want) if a != b), None)
-                fails.append(f"the endless blink with the setting {setting}: before input {before}, "
-                             f"first wrong (got, want) {bad}")
+            got = subprocess.run([exe, "blinkon", setting], capture_output=True, text=True).stdout.strip()
+            if got != want:
+                fails.append(f"uui_caret_blink_on() with the setting {setting}: {got!r}, want {want}")
 
         # FOCUS LOST mid-blink (phase 3): one more ask at most, then quiet.
         checks += 1

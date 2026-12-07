@@ -26,10 +26,9 @@ extern "C" {
 // uapp wake for the next flip -- so ask it only where a caret is drawn.
 int uui_caret_visible(void);
 
-// The same phase with no ten-second stop, drawing nothing that makes uapp wake: for a
-// console's cursor (w16's DOS window), which blinks for as long as its program waits and
-// repaints on its own tick. 1 lit, 0 dark; solid with the setting off or before any input.
-int uui_caret_lit_endless(void);
+// `desktop.caret_blink` (read again every two seconds): for a cursor that keeps its own pace --
+// w16's DOS window blinks at the VGA's rate -- and is drawn solid when this is 0.
+int uui_caret_blink_on(void);
 
 // uapp: input arrived. Solid now, blink restarts; re-reads the setting
 // at most every two seconds (this runs on every key, caret or not).

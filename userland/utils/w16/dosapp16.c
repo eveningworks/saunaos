@@ -50,9 +50,9 @@
 #include "ui/ugfx.h"
 #include "ui/uui_toast.h"
 #include "ui/uui_button.h"
+#include "ui/uui_caret.h"     // the desktop's caret blink setting: off, the cursor is solid
 #include "ui/uui_infobar.h"
 #include "ui/uui_msgbox.h"
-#include "ui/uui_caret.h"   // the cursor blinks at the desktop caret's pace
 #include "ui/uui_statusbar.h"
 #include "ui/uui_widget.h"
 #include "common/w16prefs.h"   // W16_PATH_MAX
@@ -363,7 +363,6 @@ static int start(void) {
     g.gen++;
     pthread_mutex_unlock(&g.lock);
     clock_gettime(CLOCK_MONOTONIC, &g.t0);
-    uui_caret_reset();
     if (pthread_create(&g.cpu, 0, cpu_main, 0) != 0) {
         snprintf(g.stop, sizeof g.stop, "cannot start the program's thread");
         return -1;
@@ -615,11 +614,11 @@ static void on_resize(struct uapp *a, int w, int h) {
 // Blinking text's phase as the VGA has it at 70 frames a second: what vga16_render_text() reads of it.
 static unsigned frame_now(void) { return (unsigned)(since(&g.t0) * 70.0); }
 
-// The cursor lit: the desktop caret's pace and setting (Windows' console follows the system caret's
-// blink time; the VGA's own 16 frames read as a flicker), lit from each key, and -- the maintainer's
-// pick -- never stopping while focused, as a DOS program may wait at its prompt for as long as it
-// likes. Solid while another window has the focus, so a background prompt sits still.
-static int cursor_lit(void) { return !g.focused || uui_caret_lit_endless(); }
+// The cursor lit: the VGA's own blink, 8 frames on and 8 off at 70 Hz (about 114 ms a phase), as MS-DOS
+// on a real VGA and DOSBox show it -- the maintainer's pick over the desktop caret's calmer pace.
+// Solid while another window has the focus, so a background prompt sits still, and with the
+// desktop's caret blink off (an accessibility setting).
+static int cursor_lit(void) { return !g.focused || !uui_caret_blink_on() || !(frame_now() & 8); }
 
 static int on_tick(struct uapp *a) {
     unsigned frame = frame_now();
@@ -812,7 +811,6 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
         return;
     }
     if (down && i == g.nheld && g.nheld < (int)(sizeof g.held / sizeof g.held[0])) g.held[g.nheld++] = code;
-    if (down) uui_caret_reset();                       // typing: the cursor lit, its blink afresh
     if (!down && i < g.nheld) g.held[i] = g.held[--g.nheld];
     if (g.cpu_on) key_to_machine(code, down);
 }
