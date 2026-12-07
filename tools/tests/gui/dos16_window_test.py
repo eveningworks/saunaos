@@ -105,6 +105,14 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    Size > 100% gives it back the 720x400 box. Under typing (5), F10 and Alt+X are the program's: its
    screen shows their scan codes, no menu opens.
 
+16. **Snapshots** (dossnap16.c, the maintainer's C): vgademo.com in mode 13h; Ctrl+F5 through QEMU's
+   keyboard writes one file in the program's own folder under ~/.local/share/win16/snapshots. A key:
+   mode 12h's bars. Ctrl+F6 lays the overlay over the picture: its strip and its three buttons reported,
+   the bars dimmed (12h's red bar much darker). Enter goes back: the overlay gone and 13h's grid on
+   screen again, swatch for swatch -- the earlier moment -- and the program runs on from there: a key
+   gives 12h again with it still running (from 12h a key would end it), another its text end, "VGA demo
+   done." Ctrl+F6 after the end, Delete, and the question's Enter delete the file; Esc closes the overlay.
+
 Every check above reads the picture below the menu bar, at its rect from the bar's own reported height.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
@@ -119,7 +127,8 @@ RUNNER = {"name": "dos16_window",
                           "VESA's SVGA modes at their own size and shrunk to fit, fullscreen (Alt+Enter, the window "
                           "menu, fit and whole steps, kept per program), the menu bar (drawn, a menu opened, a "
                           "screen effect live, Alt and F10 still the program's), free resizing (4:3 on black, a "
-                          "size kept across modes, maximize, View > Size)"}
+                          "size kept across modes, maximize, View > Size), snapshots (Ctrl+F5, the Ctrl+F6 "
+                          "overlay, going back to an earlier mode and running on, Delete)"}
 
 import argparse
 import os
@@ -1018,6 +1027,97 @@ def menu_resize(dbg, qmp, res, tmp):
 
 
 
+def snapshots(dbg, qmp, res, tmp):
+    """vgademo.com: a snapshot in 13h, a key to 12h, the overlay, back to 13h, the program's end; Delete."""
+    from PIL import Image
+    prog, title = "vgademo.com", "VGADEMO.COM - DOS"
+    snaps = "/home/user/.local/share/win16/snapshots/usr_share_w16_dos_vgademo.com"
+    dbg.as_user(f"printf 'scale=1\\n' > {CONF.format(prog)}")
+    dbg.as_user(f"rm -rf {snaps}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window for snapshots", win is not None, "no window")
+    if not win:
+        return
+    path = os.path.join(tmp, "dos16_snap.png")
+
+    def content():
+        w = dbg.window(title)
+        return w["content"] if w else None
+
+    def files():
+        out = dbg.as_user(f"ls {snaps}")
+        return [ln for ln in out.split() if ln.endswith(".dsnap")]
+
+    try:
+        if not poll(lambda: content() and content()["w"] == GW, 15):
+            res.check("mode 13h before the snapshot", False, f"content {content()}")
+            return
+        c = pic(dbg, title)
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+
+        def shot():
+            qmp.screenshot(path)
+            with Image.open(path) as im:
+                return im.convert("RGB").crop((c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]))
+
+        def hexat(im, x, y):
+            return "%02x%02x%02x" % im.getpixel((x, y))
+
+        def grid13(im):                                # 13h's swatches where 4:3 puts them: their misses
+            return [i for i, want in DAC13.items()
+                    if hexat(im, ((i % 16) * 20 + 10) * GW // 320, ((i // 16) * 12 + 6) * GH // 200) != want]
+
+        poll(lambda: not grid13(shot()), 15)
+        qmp.combo(["ctrl", "f5"])
+        one = poll(lambda: len(files()) == 1, 15)
+        res.check("Ctrl+F5 writes one snapshot in the program's folder under ~/.local/share/win16/snapshots",
+                  one, f"files {files()}")
+        qmp.send_key("x")                              # 12h: its red bar (4) where 13h had its grid
+        in12 = poll(lambda: hexat(shot(), 4 * 40 + 20, 240) == EGA16[4], 15)
+        qmp.combo(["ctrl", "f6"])
+        shown = poll(lambda: "snap-restore" in dbg.widgets(title), 10)
+        dbg.settle()
+        im = shot()
+        red = im.getpixel((4 * 40 + 20, 240))
+        strip = dbg.widgets(title).get("snapshots")
+        res.check("Ctrl+F6 lays the snapshots over the picture: the strip and its buttons, 12h's red bar dimmed",
+                  in12 and shown and strip is not None and red[0] < 0x60,
+                  f"12h {in12}, widgets {sorted(dbg.widgets(title))}, red bar now {red}")
+        qmp.send_key("ret")                            # back to the snapshot: 13h again
+        gone = poll(lambda: "snap-restore" not in dbg.widgets(title), 10)
+        back = poll(lambda: not grid13(shot()), 15)
+        res.check("Enter goes back to the snapshot: the overlay gone, 13h's grid on screen again, swatch for swatch",
+                  gone and back, f"overlay gone {gone}, misses {grid13(shot())}")
+        qmp.send_key("x")                              # from 13h, one key is 12h again -- the program still running
+        again12 = poll(lambda: hexat(shot(), 4 * 40 + 20, 240) == EGA16[4], 15) and "close" not in dbg.widgets(title)
+        qmp.send_key("x")
+        ended = again12 and poll(lambda: content() and content()["w"] == W and "close" in dbg.widgets(title), 15)
+        n = [None]
+
+        def done():                                    # once "Back to ..."'s toast has gone from over it
+            n[0] = differs(screen_of(dbg, qmp, dbg.window(title), tmp, "snapdone"), expected(["VGA demo done."], (1, 0)))[0]
+            return n[0] == 0
+        if ended:
+            poll(done, 8)
+        n = n[0]
+        res.check("...and it runs on from there: a key to 12h, still running, another to its text end, 'VGA demo "
+                  "done.' dot for dot", ended and n == 0, f"12h again {again12}, ended {ended}, {n} pixels differ")
+        qmp.combo(["ctrl", "f6"])
+        poll(lambda: "snap-delete" in dbg.widgets(title), 10)
+        qmp.send_key("delete")
+        dbg.settle()
+        qmp.send_key("ret")                            # the question's Delete
+        deleted = poll(lambda: not files(), 10)
+        qmp.send_key("esc")
+        closed = poll(lambda: "snap-delete" not in dbg.widgets(title), 10)
+        res.check("after the end, Ctrl+F6, Delete and the question's Enter delete the snapshot; Esc closes",
+                  deleted and closed, f"files {files()}, overlay closed {closed}")
+    finally:
+        dbg.close_window(title)
+        dbg.as_user(f"rm -f {CONF.format(prog)}")
+        dbg.as_user(f"rm -rf {snaps}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
@@ -1065,6 +1165,7 @@ def main():
         fullscreen(dbg, qmp, res, args.tmp)
         himem_offer(dbg, qmp, res, args.tmp)
         menu_resize(dbg, qmp, res, args.tmp)
+        snapshots(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

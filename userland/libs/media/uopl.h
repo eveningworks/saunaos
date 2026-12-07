@@ -11,6 +11,7 @@
 #ifndef UOPL_H
 #define UOPL_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -28,6 +29,14 @@ void uopl_reset(struct uopl *o);
 void uopl_write(struct uopl *o, unsigned reg, uint8_t v);
 // The next `frames` frames, left then right, into `out`.
 void uopl_render(struct uopl *o, int16_t *out, unsigned frames);
+
+// THE CHIP'S WHOLE STATE AS BYTES -- every envelope, phase and timer, so a note sounding goes on
+// sounding -- for a program's snapshot (w16's DOS machine). Its pointers, all into the chip itself, are
+// written as offsets, so the bytes load into another chip in another process. uopl_load(): 0, or -1
+// for bytes not from this build's chip (the size, or an offset past it), the chip then unchanged.
+size_t uopl_state_size(void);
+void uopl_save(const struct uopl *o, void *out);
+int uopl_load(struct uopl *o, const void *in, size_t n);
 
 #ifdef __cplusplus
 }

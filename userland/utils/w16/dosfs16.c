@@ -19,6 +19,7 @@
 // w16_drive_root() and w16_drive_label_of() (file16.c in w16; the host
 // check's own in tools/w16/dos16_check.c).
 #include "dosfs16.h"
+#include "snap16.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -1029,4 +1030,99 @@ int w16_dos_file(struct cpu16 *c) {
     default:
         return -1;
     }
+}
+
+// --- snapshots (dossnap16.h) ------------------------------------------------------------------
+// THE OPEN FILES ARE NAMES AND PLACES: each handle is reopened by its host path, for reading, writing
+// or both as it was, at the position it had. One whose file has gone since stays closed, said on stderr:
+// the program then meets a bad handle, as it would a file another program deleted.
+
+void dosfs16_snap_save(struct snap16_w *w) {
+    snap16_tag(w, "FILE");
+    for (int k = 0; k < 26; k++) snap16_str(w, g_mount[k]);
+    snap16_put(w, g_unmounted, sizeof g_unmounted);
+    snap16_u32(w, sizeof g_cds);
+    snap16_put(w, g_cds, sizeof g_cds);
+    snap16_u32(w, (uint32_t)g_cur);
+    snap16_u32(w, (uint32_t)g_nfiles);
+    for (int i = 0; i < g_nfiles; i++) {
+        const struct dosfile *f = &g_files[i];
+        uint8_t how = (uint8_t)((f->rfd >= 0) | (f->wfd >= 0) << 1);
+        int64_t pos = f->pos;
+        snap16_put(w, &how, 1);
+        snap16_put(w, &pos, sizeof pos);
+        snap16_str(w, how ? f->host : 0);
+    }
+    snap16_u32(w, (uint32_t)g_last_error);
+    snap16_u32(w, g_dta);
+    snap16_put(w, &g_dta_real, 1);
+    snap16_u32(w, g_find_ndirs);
+    for (unsigned i = 0; i < g_find_ndirs; i++) snap16_str(w, g_find_dirs[i]);
+    int64_t off = g_clock_offset;
+    snap16_put(w, &off, sizeof off);
+}
+
+int dosfs16_snap_load(struct snap16_r *r) {
+    if (snap16_rtag(r, "FILE") < 0) return -1;
+    for (int i = 0; i < g_nfiles; i++) close_handle((unsigned)i + FIRST_HANDLE);   // the machine before's
+    for (int k = 0; k < 26; k++) {
+        free(g_mount[k]);
+        g_mount[k] = snap16_rstr(r);
+    }
+    snap16_get(r, g_unmounted, sizeof g_unmounted);
+    if (snap16_rsize(r, sizeof g_cds, "the current folders") < 0) return -1;
+    snap16_get(r, g_cds, sizeof g_cds);
+    for (int k = 0; k < 26; k++) g_cds[k][DOS_PATH - 1] = 0;
+    uint32_t cur = snap16_ru32(r);
+    g_cur = cur < 26 ? (int)cur : 'C' - 'A';
+    uint32_t n = snap16_ru32(r);
+    if (r->err || n > r->n - r->at) { snap16_bad(r, "the snapshot's files are damaged"); return -1; }
+    if (n > (uint32_t)g_nfiles) {
+        struct dosfile *g = realloc(g_files, sizeof *g * n);
+        if (!g) { snap16_bad(r, "no memory to restore the snapshot"); return -1; }
+        g_files = g;
+        for (uint32_t i = (uint32_t)g_nfiles; i < n; i++) g_files[i] = (struct dosfile){ -1, -1, 0, 0 };
+        g_nfiles = (int)n;
+    }
+    for (uint32_t i = 0; i < n && !r->err; i++) {
+        uint8_t how = 0;
+        int64_t pos = 0;
+        snap16_get(r, &how, 1);
+        snap16_get(r, &pos, sizeof pos);
+        char *host = snap16_rstr(r);
+        if (!how || !host) { free(host); continue; }
+        int wfd = how & 2 ? open(host, O_WRONLY) : -1;
+        int rfd = how & 1 ? open(host, O_RDONLY) : -1;
+        if (((how & 2) && wfd < 0) || ((how & 1) && rfd < 0)) {
+            fprintf(stderr, "w16: %s, open when the snapshot was taken, would not open again: %s\n", host,
+                    strerror(errno));
+            if (wfd >= 0) close(wfd);
+            if (rfd >= 0) close(rfd);
+            free(host);
+            continue;
+        }
+        g_files[i] = (struct dosfile){ rfd, wfd, (off_t)pos, host };
+    }
+    g_last_error = (int)snap16_ru32(r);
+    g_dta = snap16_ru32(r);
+    snap16_get(r, &g_dta_real, 1);
+    for (unsigned i = 0; i < g_find_ndirs; i++) free(g_find_dirs[i]);
+    free(g_find_dirs);
+    g_find_dirs = 0;
+    g_find_ndirs = 0;
+    uint32_t nd = snap16_ru32(r);
+    if (!r->err && nd > r->n - r->at) { snap16_bad(r, "the snapshot's folders are damaged"); return -1; }
+    if (!r->err && nd && !(g_find_dirs = calloc(nd, sizeof *g_find_dirs))) {
+        snap16_bad(r, "no memory to restore the snapshot");
+        return -1;
+    }
+    for (uint32_t i = 0; i < nd && !r->err; i++) {
+        g_find_dirs[i] = snap16_rstr(r);
+        if (!g_find_dirs[i]) g_find_dirs[i] = strdup("");
+        g_find_ndirs++;
+    }
+    int64_t off = 0;
+    snap16_get(r, &off, sizeof off);
+    g_clock_offset = (long)off;
+    return r->err ? -1 : 0;
 }

@@ -1531,6 +1531,57 @@ the resize.
   Alt+X, each shown red by one broken build; `tools/hostchecks/uitest/menuvalue_uitest.c`
   for the submenu's value, with its control.
 
+## Snapshots as built (2026-12-07)
+
+The maintainer's picks, from PNG mockups over real DOOM frames: **C**, the
+snapshots laid over the paused picture (rejected A, a menu of pictures, and
+B, a window of cards); the **newest five, rolling**, per program; the
+**whole machine** at once; the filmstrip a **shared widget**. Why this
+shape: `docs/decisions/gui-w16.md`, "A DOS snapshot is the emulator's own
+save state".
+
+- **The engine** is `dossnap16.c` over `snap16.c`'s byte stream (which
+  depends on nothing of w16's, so `lin16.c` and `dosfs16.c` -- shared with
+  the Windows side -- bring nothing else with them). `dos16_save()`, between
+  two milliseconds: struct dos16 whole with its pointers cleared; the CPU's
+  hidden descriptors' bases as arena offsets and each segment register's
+  cached descriptor as which one it is; the interrupt hook (a DPMI client's
+  or none); the strings and lists; the descriptor table's used entries;
+  then a section a subsystem: EMS (its frame copied back to its pages
+  first), XMS, the DPMI client, the shells (batch files, FOR, the pipeline,
+  INT 2Eh's), the drives and open files, the OPL3 (`uopl_save()`), the
+  arena's extent list, video memory, and the arena's bytes -- DOS's
+  megabyte and each used extent, a zero page a byte. `dos16_restore()`
+  makes a fresh machine and reads them back in that order: the extent list
+  before video memory (the top extent, made at the same place in a process
+  that has none) and before the bytes. A damaged or foreign file leaves a
+  stopped machine saying why, never half of one.
+- **The file**: a header, a 320x240 thumbnail (an SVGA mode's own shape),
+  the state deflated (`udeflate`, fast). DOOM's is about 2 MB, Keen 4's
+  half a megabyte. `$XDG_DATA_HOME/win16/snapshots/<key>/<ms>.dsnap`.
+- **The window** (`dosapp16.c`, `dossnapui16.c`): Ctrl+F5 or Snapshots >
+  Take snapshot asks the CPU thread, which saves between milliseconds and
+  hands the bytes to a worker that renders the thumbnail, writes and prunes
+  -- the game does not wait for the disk -- and a toast says "Snapshot
+  taken". Ctrl+F6 or Snapshots > Show snapshots pauses the thread and lays
+  the overlay over the picture: the chosen one large with its time ("Today
+  18:34", "7 minutes ago": `base/udate.h`), Go back to this moment (Enter),
+  Delete (Del, asked first), Back to the program (Esc), and the five in
+  `uui_thumbstrip` (captions and a 4:3 cell are new in it). Going back stops
+  the thread, restores the machine, puts the window's own settings back over
+  it and starts the thread again; a toast says "Back to Today 18:34".
+  Snapshots open after the program has ended too, to go back into it.
+- **Tests**: `dos16_hostcheck.py`'s snapshot section -- `tools/w16/dos/snaptest.asm`
+  (a file read and one written through handles, an EMS page, a VESA bank, the
+  speaker and an OPL3 note across the snapshot) restored in a new process,
+  over itself mid-run and over a later state of itself, compared with the whole run frame for
+  frame, millisecond for millisecond and by a hash of the whole arena;
+  `dpmitest` restored in protected mode -- with six controls, each red;
+  `dos16_window_test.py`'s case 16 in the window, red with the restore
+  skipped; `tools/hostchecks/uitest/thumbstrip_caption_uitest.c` for the
+  widget. `dos16_check run ... --save-at MS FILE`, `--restore FILE`,
+  `--restore-at MS FILE` and `--digest` drive it by hand.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

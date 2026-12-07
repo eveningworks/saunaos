@@ -20,6 +20,7 @@
 // shell's block in guest memory, which its children copy, and handles are its JFT, which
 // redirection points at a file for the length of one command.
 #include "dos16.h"
+#include "dossnap16.h"
 #include "dosfs16.h"
 
 #include <ctype.h>
@@ -2256,4 +2257,149 @@ void command16_free(struct dos16 *d) {
         d->shells = sh->next;
         free_shell(sh);
     }
+}
+
+// --- snapshots (dossnap16.h) ------------------------------------------------------------------
+// Each shell whole: its fields, then what it points at -- its strings, its batch files (the innermost
+// first, each with its text and arguments), FOR's list, the pipeline, and INT 2Eh's shells under it.
+
+static void save_list(struct snap16_w *w, char **v, int n) {
+    snap16_u32(w, (uint32_t)n);
+    for (int i = 0; i < n; i++) snap16_str(w, v[i]);
+}
+
+static char **load_list(struct snap16_r *r, int *n) {
+    uint32_t k = snap16_ru32(r);
+    *n = 0;
+    if (r->err || !k) return 0;
+    if (k > r->n - r->at) { snap16_bad(r, "the snapshot's shell is damaged"); return 0; }
+    char **v = calloc(k, sizeof *v);
+    if (!v) { snap16_bad(r, "no memory to restore the snapshot"); return 0; }
+    for (uint32_t i = 0; i < k && !r->err; i++, (*n)++) v[i] = snap16_rstr(r);
+    return v;
+}
+
+static void save_shell(struct snap16_w *w, const struct dos16_shell *sh) {
+    struct dos16_shell t = *sh;
+    t.next = t.line2e = 0;
+    t.cmd = t.boot_path = t.boot_tail = t.more = 0;
+    t.bat = 0;
+    t.fo.items = 0;
+    t.fo.cmd = 0;
+    t.stages = 0;
+    snap16_put(w, &t, sizeof t);
+    snap16_str(w, sh->cmd);
+    snap16_str(w, sh->boot_path);
+    snap16_str(w, sh->boot_tail);
+    snap16_u32(w, sh->more ? (uint32_t)sh->more_len + 1 : 0);
+    if (sh->more) snap16_put(w, sh->more, sh->more_len);
+    uint32_t nb = 0;
+    for (const struct batch *b = sh->bat; b; b = b->up) nb++;
+    snap16_u32(w, nb);
+    for (const struct batch *b = sh->bat; b; b = b->up) {
+        snap16_u32(w, (uint32_t)b->len);
+        snap16_put(w, b->text, b->len);
+        uint64_t pos = b->pos;
+        snap16_put(w, &pos, sizeof pos);
+        save_list(w, b->argv, b->argc);
+        snap16_u32(w, (uint32_t)b->shift);
+    }
+    save_list(w, sh->fo.items, sh->fo.n);
+    snap16_str(w, sh->fo.cmd);
+    save_list(w, sh->stages, sh->nstages);
+    uint32_t n2e = 0;
+    for (const struct dos16_shell *x = sh->line2e; x; x = x->next) n2e++;
+    snap16_u32(w, n2e);
+    for (const struct dos16_shell *x = sh->line2e; x; x = x->next) save_shell(w, x);
+}
+
+// A shell read back, or NULL with err set (what was read of it freed).
+static struct dos16_shell *load_shell(struct snap16_r *r, int depth) {
+    struct dos16_shell *sh = calloc(1, sizeof *sh);
+    if (!sh) { snap16_bad(r, "no memory to restore the snapshot"); return 0; }
+    snap16_get(r, sh, sizeof *sh);
+    sh->next = sh->line2e = 0;
+    sh->cmd = sh->boot_path = sh->boot_tail = sh->more = 0;
+    sh->bat = 0;
+    sh->fo.items = 0;
+    sh->fo.n = 0;
+    sh->fo.cmd = 0;
+    sh->stages = 0;
+    sh->nstages = 0;
+    sh->cmd = snap16_rstr(r);
+    sh->boot_path = snap16_rstr(r);
+    sh->boot_tail = snap16_rstr(r);
+    uint32_t more = snap16_ru32(r);
+    sh->more_len = 0;
+    if (more && !r->err) {
+        if (more - 1 > r->n - r->at || !(sh->more = malloc(more))) snap16_bad(r, "the snapshot's shell is damaged");
+        else {
+            snap16_get(r, sh->more, more - 1);
+            sh->more[more - 1] = 0;
+            sh->more_len = more - 1;
+        }
+    }
+    if (sh->more_pos > sh->more_len) sh->more_pos = sh->more_len;
+    uint32_t nb = snap16_ru32(r);
+    struct batch **tail = &sh->bat;
+    for (uint32_t i = 0; i < nb && !r->err; i++) {
+        struct batch *b = calloc(1, sizeof *b);
+        uint32_t len = snap16_ru32(r);
+        if (!b || r->err || len > r->n - r->at || !(b->text = malloc((size_t)len + 1))) {
+            free(b);
+            snap16_bad(r, "the snapshot's batch file is damaged");
+            break;
+        }
+        snap16_get(r, b->text, len);
+        b->text[len] = 0;
+        b->len = len;
+        uint64_t pos = 0;
+        snap16_get(r, &pos, sizeof pos);
+        b->pos = pos <= len ? (size_t)pos : len;
+        b->argv = load_list(r, &b->argc);
+        b->shift = (int)snap16_ru32(r);
+        *tail = b;                                    // the innermost first, as `up` chains them
+        tail = &b->up;
+    }
+    sh->fo.items = load_list(r, &sh->fo.n);
+    if (sh->fo.i > sh->fo.n) sh->fo.i = sh->fo.n;
+    sh->fo.cmd = snap16_rstr(r);
+    sh->stages = load_list(r, &sh->nstages);
+    if (sh->stage > sh->nstages) sh->stage = sh->nstages;
+    uint32_t n2e = snap16_ru32(r);
+    if (!r->err && (depth > 64 || n2e > r->n - r->at)) snap16_bad(r, "the snapshot's shell is damaged");
+    struct dos16_shell **x = &sh->line2e;
+    for (uint32_t i = 0; i < n2e && !r->err; i++) {
+        *x = load_shell(r, depth + 1);
+        if (*x) x = &(*x)->next;
+    }
+    if (r->err) {
+        free_shell(sh);
+        return 0;
+    }
+    return sh;
+}
+
+void command16_snap_save(struct dos16 *d, struct snap16_w *w) {
+    snap16_tag(w, "SHEL");
+    snap16_u32(w, sizeof(struct dos16_shell));
+    snap16_u32(w, sizeof(struct batch));
+    uint32_t n = 0;
+    for (const struct dos16_shell *s = d->shells; s; s = s->next) n++;
+    snap16_u32(w, n);
+    for (const struct dos16_shell *s = d->shells; s; s = s->next) save_shell(w, s);
+}
+
+int command16_snap_load(struct dos16 *d, struct snap16_r *r) {
+    if (snap16_rtag(r, "SHEL") < 0 || snap16_rsize(r, sizeof(struct dos16_shell), "the shell") < 0 ||
+        snap16_rsize(r, sizeof(struct batch), "the shell's batch files") < 0)
+        return -1;
+    uint32_t n = snap16_ru32(r);
+    if (!r->err && n > r->n - r->at) snap16_bad(r, "the snapshot's shells are damaged");
+    struct dos16_shell **x = &d->shells;
+    for (uint32_t i = 0; i < n && !r->err; i++) {
+        *x = load_shell(r, 0);
+        if (*x) x = &(*x)->next;
+    }
+    return r->err ? -1 : 0;
 }

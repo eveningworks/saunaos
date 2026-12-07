@@ -183,9 +183,10 @@ FUZZ_CONTROL = ("    if (!cpu16_fits(d, off, size)) return 0;\n", "    if (0) re
 CPU = "userland/utils/w16/cpu16.c"
 X87 = "userland/utils/w16/cpu16_x87.c"
 JIT = "userland/utils/w16/jit16_x86.c"
-# The JIT's other sources, staged as they are; lin16.c because jit16.c hooks its frees.
-JIT_REST = ("userland/utils/w16/jit16.c", "userland/utils/w16/lin16.c")
-HEADERS = ("cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h")
+# The JIT's other sources, staged as they are; lin16.c because jit16.c hooks its frees, and snap16.c
+# for lin16.c's snapshot sections.
+JIT_REST = ("userland/utils/w16/jit16.c", "userland/utils/w16/lin16.c", "userland/utils/w16/snap16.c")
+HEADERS = ("cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "snap16.h")
 
 CONTROLS = [
     ("adc carry-in", CPU, "        if (op == 0) cf = 0;\n", "        cf = 0;\n"),

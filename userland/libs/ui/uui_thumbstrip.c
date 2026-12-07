@@ -6,10 +6,20 @@
 #define RING 3   // the selection ring's width, in pixels
 
 // THE CELL IS FONT-DERIVED, 16:9 -- the shape of a screen and of most
-// photographs, so a wallpaper fills it and a portrait is letterboxed.
-static int cell_h(void) { int h = ugfx_char_h() * 4; return h < 32 ? 32 : h; }
-static int cell_w(void) { return cell_h() * 16 / 9; }
+// photographs, so a wallpaper fills it and a portrait is letterboxed --
+// unless the strip names its own height and shape.
+static int cell_h(const struct uui_thumbstrip *t) {
+    if (t->cell_h > 0) return t->cell_h;
+    int h = ugfx_char_h() * 4;
+    return h < 32 ? 32 : h;
+}
+static int cell_w(const struct uui_thumbstrip *t) {
+    if (t->aspect_w > 0 && t->aspect_h > 0) return cell_h(t) * t->aspect_w / t->aspect_h;
+    return cell_h(t) * 16 / 9;
+}
 static int gap(void)    { return utheme_pad() + RING; }
+// The caption's line under the picture, ring and pad between: 0 without one.
+static int cap_h(const struct uui_thumbstrip *t) { return t->label ? RING + utheme_pad() / 2 + ugfx_char_h() : 0; }
 
 void uui_thumbstrip_init(struct uui_thumbstrip *t) {
     *t = (struct uui_thumbstrip){0};
@@ -18,6 +28,7 @@ void uui_thumbstrip_init(struct uui_thumbstrip *t) {
     t->sel   = ugfx_rgb(240, 182, 94);
     t->hover = ugfx_rgb(150, 150, 160);
     t->empty = ugfx_rgb(58, 58, 64);
+    t->ink   = ugfx_rgb(200, 200, 208);
 }
 
 void uui_thumbstrip_set(struct uui_thumbstrip *t, int count,
@@ -32,7 +43,7 @@ void uui_thumbstrip_set(struct uui_thumbstrip *t, int count,
 }
 
 static int row_w(const struct uui_thumbstrip *t) {
-    return t->count ? t->count * cell_w() + (t->count - 1) * gap() : 0;
+    return t->count ? t->count * cell_w(t) + (t->count - 1) * gap() : 0;
 }
 
 static int avail_w(const struct uui_thumbstrip *t) { return t->w - 2 * gap(); }
@@ -52,12 +63,12 @@ static int row_x(const struct uui_thumbstrip *t) {
 int uui_thumbstrip_cell_rect(const struct uui_thumbstrip *t, int i,
                              int *x, int *y, int *w, int *h) {
     if (i < 0 || i >= t->count) return 0;
-    int cx = row_x(t) + i * (cell_w() + gap());
-    if (cx + cell_w() <= t->x || cx >= t->x + t->w) return 0;
+    int cx = row_x(t) + i * (cell_w(t) + gap());
+    if (cx + cell_w(t) <= t->x || cx >= t->x + t->w) return 0;
     if (x) *x = cx;
-    if (y) *y = t->y + (t->h - cell_h()) / 2;
-    if (w) *w = cell_w();
-    if (h) *h = cell_h();
+    if (y) *y = t->y + (t->h - cell_h(t) - cap_h(t)) / 2;
+    if (w) *w = cell_w(t);
+    if (h) *h = cell_h(t);
     return 1;
 }
 
@@ -65,7 +76,7 @@ static int cell_at(const struct uui_thumbstrip *t, int px, int py) {
     for (int i = 0; i < t->count; i++) {
         int x, y, w, h;
         if (uui_thumbstrip_cell_rect(t, i, &x, &y, &w, &h) &&
-            uui_hit(x, y, w, h, px, py))
+            uui_hit(x, y, w, h + cap_h(t), px, py))
             return i;
     }
     return -1;
@@ -74,10 +85,10 @@ static int cell_at(const struct uui_thumbstrip *t, int px, int py) {
 void uui_thumbstrip_select(struct uui_thumbstrip *t, int index) {
     t->selected = (index >= 0 && index < t->count) ? index : -1;
     if (t->selected < 0 || row_w(t) <= avail_w(t)) return;
-    int left = t->selected * (cell_w() + gap());
+    int left = t->selected * (cell_w(t) + gap());
     if (left < t->scroll) t->scroll = left;
-    else if (left + cell_w() > t->scroll + avail_w(t))
-        t->scroll = left + cell_w() - avail_w(t);
+    else if (left + cell_w(t) > t->scroll + avail_w(t))
+        t->scroll = left + cell_w(t) - avail_w(t);
     if (t->scroll > max_scroll(t)) t->scroll = max_scroll(t);
 }
 
@@ -136,6 +147,12 @@ static void draw(struct ugfx_surface *s, const void *w) {
             dim(s, x, y, cw, ch, t->bg);
             if (i == t->hot) ring(s, x, y, cw, ch, 2, t->hover);
         }
+        const char *cap = t->label ? t->label(t->ctx, i) : 0;
+        if (cap && *cap) {
+            int tw = ugfx_text_width(cap), tx = tw < cw ? x + (cw - tw) / 2 : x;
+            uint32_t ink = i == t->selected ? ugfx_blend(t->ink, ugfx_rgb(255, 255, 255), 160) : t->ink;
+            ugfx_draw_string_elided(s, tx, y + ch + RING + utheme_pad() / 2, cw, cap, ink, UGFX_TRANSPARENT);
+        }
     }
     ugfx_clip_restore(s, &c);
 }
@@ -143,9 +160,9 @@ static void draw(struct ugfx_surface *s, const void *w) {
 // --- the ops table -----------------------------------------------------
 
 static void natural_size(const void *w, int *out_w, int *out_h) {
-    (void)w;
-    *out_w = cell_w() + 2 * gap();
-    *out_h = cell_h() + 2 * (gap() + RING);
+    const struct uui_thumbstrip *t = w;
+    *out_w = cell_w(t) + 2 * gap();
+    *out_h = cell_h(t) + cap_h(t) + 2 * (gap() + RING);
 }
 
 static void set_geometry(void *w, int x, int y, int width, int height) {
@@ -197,7 +214,7 @@ static int wheel(void *w, int notches) {
     struct uui_thumbstrip *t = w;
     int ms = max_scroll(t);
     if (!ms) return 0;
-    int s = t->scroll - notches * (cell_w() + gap());   // up/away moves left
+    int s = t->scroll - notches * (cell_w(t) + gap());   // up/away moves left
     if (s < 0) s = 0;
     if (s > ms) s = ms;
     if (s == t->scroll) return 0;

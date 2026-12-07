@@ -593,7 +593,7 @@ to fit the screen. **The mouse**: a
 MOUSE.COM-compatible driver and the PS/2 BIOS, the desktop's pointer
 being the DOS mouse over the picture and Ctrl+F10 locking it for a game
 (and **Alt+Enter** fullscreen, fitted or in whole steps, kept per program). The window has a
-**menu bar** -- Program, View, Machine, Help -- that changes the running machine's size, screen
+**menu bar** -- Program, View, Machine, Snapshots, Help -- that changes the running machine's size, screen
 effect, speed and full screen at once and its sound card, memory and memory manager for the next
 run, each kept per program; while a program runs the bar takes only the mouse, so Alt and F10 stay
 the program's. The window **sizes freely** and maximizes, the picture fitted at its shape on black;
@@ -635,7 +635,9 @@ through QBasic from drive C:. Opening a DOS `.EXE`, `.COM` or `.BAT` in
 the File Manager runs it. **Retro Launcher** lists DOS programs in an
 MS-DOS section of their own, each with its own speed (named for a machine
 of the day), sound card, memory and EMS, what its last run used, and Open
-DOS prompt here. The samples are in `/usr/share/w16/dos`.
+DOS prompt here. The samples are in `/usr/share/w16/dos`. **Snapshots** (Ctrl+F5) save the whole machine -- a game exactly where it
+was, picture and sound -- and Ctrl+F6 lays the newest five over the paused picture with their times, to
+go back to one; kept per program, the oldest giving way.
 
 **Windows 3.1 programs run in a window of their own** (`/bin/w16`, the
 shape of otvdm and Wine): an emulated 16-bit CPU in an ordinary ring-3

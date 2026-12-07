@@ -24,6 +24,7 @@
 // jump/call), the alternate map register sets (5Bh) and the OS functions (5Dh) answer "not
 // supported" (84h), as does VCPI's DEh: a DOS extender then takes DPMI.
 #include "dos16.h"
+#include "dossnap16.h"
 #include "lin16.h"
 
 #include <stdlib.h>
@@ -505,4 +506,41 @@ int ems16_int67(struct dos16 *d) {
     default:
         return done(c, E_FUNC);                       // 55h/56h, 5Bh-5Dh, VCPI's DEh: not here
     }
+}
+
+// --- snapshots (dossnap16.h) ------------------------------------------------------------------
+// The mapped pages are copied back to their handles' storage first: the frame is the arena's (saved
+// with it) and the storage is too, so both then agree, and the restored map points at the same pages.
+
+void ems16_snap_save(struct dos16 *d, struct snap16_w *w) {
+    struct dos16_ems *e = d->ems;
+    snap16_tag(w, "EMS ");
+    snap16_u32(w, sizeof *e);
+    snap16_u32(w, e != 0);
+    if (!e) return;
+    sync(d);
+    struct dos16_ems *t = malloc(sizeof *t);
+    if (!t) { snap16_fail(w, "no memory for the snapshot"); return; }
+    memcpy(t, e, sizeof *t);
+    for (unsigned i = 0; i < MAX_HANDLES; i++) t->h[i].mem = 0;
+    snap16_put(w, t, sizeof *t);
+    free(t);
+    for (unsigned i = 0; i < MAX_HANDLES; i++)
+        snap16_u32(w, snap16_arena(w, d->cpu.lin, d->cpu.lin_size, e->h[i].mem, "an EMS handle's pages"));
+}
+
+int ems16_snap_load(struct dos16 *d, struct snap16_r *r) {
+    if (snap16_rtag(r, "EMS ") < 0 || snap16_rsize(r, sizeof *d->ems, "EMS") < 0) return -1;
+    uint32_t on = snap16_ru32(r);
+    if (r->err || !on) return r->err ? -1 : 0;
+    struct dos16_ems *e = malloc(sizeof *e);
+    if (!e) { snap16_bad(r, "no memory to restore the snapshot"); return -1; }
+    snap16_get(r, e, sizeof *e);
+    d->ems = e;
+    for (unsigned i = 0; i < MAX_HANDLES; i++)
+        e->h[i].mem = snap16_rarena(r, d->cpu.lin, d->cpu.lin_size, snap16_ru32(r), e->h[i].pages * PAGE);
+    for (unsigned p = 0; p < NPHYS; p++)
+        if (e->map[p].on && (e->map[p].handle >= MAX_HANDLES || !e->h[e->map[p].handle].used))
+            snap16_bad(r, "the snapshot's EMS map is damaged");
+    return r->err ? -1 : 0;
 }

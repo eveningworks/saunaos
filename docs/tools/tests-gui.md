@@ -2788,6 +2788,12 @@ runs first**: a `doom1.wad` with one
   stretched to its room, a mode change resizing a sized window, F10 opening the bar while a program
   runs, a Size ignored while maximized. (Black is `0xFF010101` there: `0xFF000000` is
   `UUI_COLOR_UNSET`, the theme's colour, and a control written with it changes nothing.)
+  Then snapshots, with `vgademo.com`: Ctrl+F5 in 13h writes one file under
+  `~/.local/share/win16/snapshots`, a key gives 12h, Ctrl+F6 lays the overlay over it (its strip and
+  buttons reported, the bars dimmed), Enter goes back -- 13h's grid on screen again, swatch for swatch
+  -- and a key then gives 12h with the program still running (from 12h it would end) and another its
+  "VGA demo done." end; Delete and the question's Enter delete the file. Shown red by a build that
+  skipped the restore (2026-12-07).
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;

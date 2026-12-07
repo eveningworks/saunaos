@@ -122,7 +122,7 @@ midi_hostcheck.py's rt/sys.h shim.
 # w16's DOS machine headless: real mode, MZ/.COM, INT 21h, the screen; ASan/UBSan fuzz.
 RUNNER = {
     "name": "dos16_host",
-    "covers": "w16's DOS machine: real mode, the MZ loader, INT 21h, the text screen, fuzzed",
+    "covers": "w16's DOS machine: real mode, the MZ loader, INT 21h, the text screen, snapshots restored exactly, fuzzed",
     "parallel": True,
 }
 
@@ -148,8 +148,9 @@ W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
            "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
-           "vbe16.c"]
-HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h"]
+           "vbe16.c", "snap16.c", "dossnap16.c"]
+HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
+           "snap16.h", "dossnap16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
@@ -161,7 +162,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
            "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
-           "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm"]
+           "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -414,6 +415,19 @@ CONTROLS = [
      "ems"),
     ("57h's exchange writes the frame's stale page back", "ems16.c", "        if (covered) flush(d, p);",
      "        if (covered || 1) flush(d, p);", "ems"),
+    ("a restored file reads from its start", "dosfs16.c", "        g_files[i] = (struct dosfile){ rfd, wfd, (off_t)pos, host };",
+     "        g_files[i] = (struct dosfile){ rfd, wfd, 0, host };", "snap"),
+    ("video memory is not restored", "vbe16.c", "            else snap16_get(r, g_vram.lfb + at, 4096);",
+     "            else r->at += 4096;", "snap"),
+    ("the OPL3 restarts silent", "dossnap16.c", "    sb16_snap_save(d, w);", "    snap16_tag(w, \"OPL3\");\n    snap16_u32(w, 0);",
+     "snap"),
+    ("a zero page keeps what was there", "lin16.c",
+     "            if (zero) { if (!zero_page(g_lin.base + off + at, n)) memset(g_lin.base + off + at, 0, n); }",
+     "            if (zero) { }", "snap"),
+    ("the shell is not restored", "command16.c", "        *x = load_shell(r, 0);\n        if (*x) x = &(*x)->next;",
+     "        struct dos16_shell *t = load_shell(r, 0);\n        if (t) free_shell(t);\n        (void)x;", "snap"),
+    ("a DPMI client's interrupts go nowhere after a restore", "dossnap16.c",
+     "    c->intr = snap16_ru32(r) ? dosdpmi16_int : 0;", "    c->intr = (snap16_ru32(r), (cpu16_int_fn)0);", "snapdpmi"),
     ("XMS reports the whole arena, not the cap", "xms16.c",
      "static uint32_t free_kb(const struct dos16 *d) { return dos16_ext_room(d) >> 10; }",
      "static uint32_t free_kb(const struct dos16 *d) { (void)d; return lin16_free_bytes() >> 10; }", "memcap"),
@@ -675,6 +689,11 @@ def stage_tree(tmp, control=None):
     # The OPL3: libmedia's wrapper, which includes the vendored chip by its path from there. Creative's
     # ADPCM, and MIDI's SoundFont synth, reading its bank through midi_hostcheck's rt/sys.h over POSIX.
     srcs.append(os.path.join(ROOT, "userland/libs/media/uopl.c"))
+    # A snapshot's state, deflated, and the CRC the deflater's gzip half shares with the kernel.
+    srcs.append(os.path.join(ROOT, "userland/libs/base/uinflate.c"))
+    srcs.append(os.path.join(ROOT, "kernel/lib/kcrc.c"))
+    hostcheck.stage(tmp, "kernel/include/api/kcrc.h")
+    hostcheck.stage(tmp, "kernel/include/abi/kerrno.h")
     for f in MEDIA:
         edits = [(control[2], control[3])] if control and control[1] == f else []
         srcs.append(hostcheck.stage(tmp, f"userland/libs/media/{f}", edits=edits, apply=bool(edits),
@@ -1638,6 +1657,95 @@ def sec_pixels(exe, files, tmp, fail):
         print("  ok  pixels: a glyph dot for dot, the ninth dot, blinking text, the cursor")
 
 
+def snapshot_checks(exe, files, tmp):
+    """A SNAPSHOT TAKEN MID-RUN AND RESTORED RUNS ON EXACTLY AS THE MACHINE DID (userland/utils/w16/
+    dossnap16.c). snaptest.com, under our COMMAND.COM as the window runs it, runs whole once; then again in
+    a second folder, stopped the millisecond after its snapshot at 1500 ms (its SNAP.OUT half written);
+    then a third process restores that snapshot and runs it to the end. The picture after the snapshot
+    (VESA video memory and its bank), every millisecond of sound (the speaker and an OPL3 note held across
+    it), the printed sums (a file read through a handle reopened at its position, an EMS page, the file
+    written) and SNAP.OUT itself must be the whole run's, byte for byte. The same snapshot restored OVER
+    the program -- 3000 ms into a run, as the window restores, and just after a later snapshot wrote EMS
+    storage the earlier one holds as zero -- must leave all of the machine's memory as a new process's
+    restore has it. dpmitest.com is snapshotted in protected mode, its keys typed before, and must end
+    as the whole run does."""
+    fails = []
+    one, two = os.path.join(tmp, "snap1"), os.path.join(tmp, "snap2")
+    for d in (one, two):
+        os.makedirs(d, exist_ok=True)
+        shutil.copy(files["snaptest"], os.path.join(d, "SNAPTEST.COM"))
+    snap = os.path.join(tmp, "snaptest.dsnap")
+    art = {k: os.path.join(tmp, f"snap-{k}") for k in ("a.ppm", "b.ppm", "a.wav", "b.wav")}
+
+    def run(cwd, *args):
+        return subprocess.run([exe, "run", "SNAPTEST.COM", "--shell"] + list(args), capture_output=True, text=True,
+                              errors="replace", cwd=cwd).stdout
+    whole = run(one, "--ms", "6000", "--ppm", art["a.ppm"], "--every", "250", "--wav", art["a.wav"])
+    part = run(two, "--ms", "1501", "--save-at", "1500", snap)
+    if "saved" not in part:
+        return [("snap", "snaptest's snapshot was not saved:\n" + part)]
+    back = run(two, "--ms", "6000", "--restore", snap, "--ppm", art["b.ppm"], "--every", "250", "--wav", art["b.wav"])
+    rows = lambda out: [ln for ln in out.splitlines() if ln.startswith(("row ", "ended", "stopped"))]
+    a, b = read_ppms(art["a.ppm"]), read_ppms(art["b.ppm"])
+    wa, wb = open(art["a.wav"], "rb").read()[44:], open(art["b.wav"], "rb").read()[44:]
+    after = wa[1500 * 192:]                            # 48 stereo 16-bit frames a millisecond
+    outs = [open(os.path.join(d, "SNAP.OUT"), "rb").read() if os.path.exists(os.path.join(d, "SNAP.OUT")) else b""
+            for d in (one, two)]
+    # ...and the same snapshot restored OVER the program 3000 ms into a run of its own, as the window
+    # restores: video memory made, files open, the arena written past where the snapshot's was. In the
+    # snapshot's folder: its open files are host paths.
+    art.update({k: os.path.join(tmp, f"snap-{k}") for k in ("c.ppm", "c.wav")})
+    over = run(two, "--ms", "6000", "--restore-at", "3000", snap, "--ppm", art["c.ppm"], "--every", "250",
+               "--wav", art["c.wav"])
+    out3 = open(os.path.join(two, "SNAP.OUT"), "rb").read() if os.path.exists(os.path.join(two, "SNAP.OUT")) else b""
+    if not back.startswith("restored at 1500 ms") or not any("SNAP " in r for r in rows(whole)):
+        fails.append(("snap", f"snaptest did not restore and end:\n{back}"))
+    elif rows(whole) != rows(back):
+        fails.append(("snap", "snaptest restored ended otherwise than the whole run:\n" + "\n".join(rows(whole))
+                      + "\n--- restored ---\n" + "\n".join(rows(back))))
+    elif not b or a[-len(b):] != b:
+        same = sum(x == y for x, y in zip(a[-len(b):], b)) if b else 0
+        fails.append(("snap", f"snaptest's picture after the snapshot is not the whole run's ({same} of {len(b)} frames)"))
+    elif after != wb or not any(wb):
+        ms = next((i // 192 for i in range(0, min(len(after), len(wb)), 192) if after[i:i + 192] != wb[i:i + 192]), None)
+        fails.append(("snap", f"snaptest's sound after the snapshot is not the whole run's (first at {ms} ms after)"))
+    elif outs[0] != outs[1] or not outs[0]:
+        fails.append(("snap", "snaptest's SNAP.OUT written across the snapshot is not the whole run's"))
+    else:
+        print(f"  ok  snapshot: snaptest restored at 1500 ms in a new process runs on as the whole run did -- "
+              f"{len(b)} VESA pictures, {len(wb) // 192} ms of speaker and OPL3, its file, EMS and handles")
+    # ...and over the program 3000 ms in, just after a snapshot there wrote its EMS page's storage (the
+    # quarters this one holds as zero, not yet written at 1500 ms): ALL of the machine's memory must be
+    # the snapshot's, when restored and at the end, as a restore in a new process has it.
+    other = run(two, "--ms", "6000", "--save-at", "3000", os.path.join(tmp, "snap-later.dsnap"),
+                "--restore-at", "3001", snap, "--digest")
+    again = run(two, "--ms", "6000", "--restore", snap, "--digest")
+    digest = lambda out: [ln for ln in out.splitlines() if "digest " in ln] or ["no digest"]
+    if digest(other) != digest(again) or len(digest(again)) != 2 or rows(other) != rows(whole):
+        fails.append(("snap", "snaptest restored over its later self ended otherwise than restored alone "
+                              f"({digest(other)}, {digest(again)}):\n" + other))
+    else:
+        print("  ok  snapshot: ...and over a later state of itself, all its memory the same when restored and at the end")
+    c, wc = read_ppms(art["c.ppm"]), open(art["c.wav"], "rb").read()[44:]
+    if "restored over at 3000 ms, to 1500 ms" not in over or rows(over) != rows(whole):
+        fails.append(("snap", "snaptest restored over its own run at 3000 ms ended otherwise:\n" + over))
+    elif len(c) < len(b) or c[-len(b):] != b or wc[-len(after):] != after or out3 != outs[0]:
+        fails.append(("snap", "snaptest restored over its own run at 3000 ms ran on otherwise than the whole run "
+                              "(its pictures, sound or SNAP.OUT)"))
+    else:
+        print("  ok  snapshot: ...and restored over the same program 3000 ms in, as the window restores")
+    dpmi = os.path.join(tmp, "snap-dpmi.dsnap")
+    keys = ["--keys", "{down}{down}", "--at", "1500"]
+    run_rows(exe, [files["dpmitest"], "--ms", "1701", "--save-at", "1700", dpmi] + keys)
+    _, got, _, bout = run_rows(exe, [files["dpmitest"], "--ms", "8000", "--restore", dpmi])
+    want = ["protected mode", "[]", "DPMI OK"]
+    if not bout.startswith("restored at 1700 ms") or got != want or "ended 0" not in bout:
+        fails.append(("snapdpmi", f"dpmitest restored in protected mode at 1700 ms ran as\n{bout}not\n" + "\n".join(want)))
+    else:
+        print("  ok  snapshot: dpmitest restored in protected mode at 1700 ms ends DPMI OK")
+    return fails
+
+
 def _listed(checks):                   # a helper's (key, message) list, as a section
     def sec(exe, files, tmp, fail):
         for key, msg in checks(exe, files, tmp):
@@ -1683,7 +1791,8 @@ def sections(msdos=True):
              _listed(lambda e, f, t: vbe_checks(e, f["vbetest"], f["vbelfb"]))),
             ("sound", lambda k: k.startswith("sound"),
              _listed(lambda e, f, t: sound_checks(e, f["sbdemo"], t, f["pwmtest"]))),
-            ("machine", is_(*MACHINE_KEYS), _listed(machine_checks))]
+            ("machine", is_(*MACHINE_KEYS), _listed(machine_checks)),
+            ("snapshot", lambda k: k.startswith("snap"), _listed(snapshot_checks))]
     if msdos:                                          # no control breaks only these: the normal run's alone
         out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),
                 ("dos4gw", never, lambda e, f, t, fl: extender_programs(e, t, fl)),

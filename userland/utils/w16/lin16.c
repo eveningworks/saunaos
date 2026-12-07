@@ -18,6 +18,7 @@
 // memory but never the allocator's.
 #include "cpu16.h"
 #include "lin16.h"
+#include "snap16.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -215,4 +216,92 @@ uint32_t lin16_largest_free(void) {
     for (unsigned i = 0; i < g_lin.n; i++)
         if (!g_lin.ext[i].used && g_lin.ext[i].size > m) m = g_lin.ext[i].size;
     return m;
+}
+
+// --- snapshots (dossnap16.h) ------------------------------------------------------------------
+
+void lin16_snap_save_list(struct snap16_w *w) {
+    snap16_tag(w, "LIST");
+    snap16_u32(w, sizeof *g_lin.ext);
+    snap16_u32(w, g_lin.n);
+    snap16_put(w, g_lin.ext, g_lin.n * sizeof *g_lin.ext);
+}
+
+int lin16_snap_load_list(struct snap16_r *r) {
+    if (snap16_rtag(r, "LIST") < 0 || snap16_rsize(r, sizeof *g_lin.ext, "the memory list") < 0) return -1;
+    uint32_t n = snap16_ru32(r);
+    if (r->err) return -1;
+    if (!g_lin.base || !n || n > (r->n - r->at) / sizeof *g_lin.ext) {
+        snap16_bad(r, "the snapshot's memory list is damaged");
+        return -1;
+    }
+    unsigned cap = g_lin.cap;
+    while (cap < n + 2) cap *= 2;
+    struct lin16_ext *e = malloc(sizeof *e * cap);
+    if (!e) { snap16_bad(r, "no memory to restore the snapshot"); return -1; }
+    snap16_get(r, e, n * sizeof *e);
+    // The extents must tile the arena from where its first one starts, as the allocator keeps them.
+    uint64_t at = e[0].off;
+    for (uint32_t i = 0; i < n && !r->err; i++) {
+        if (e[i].off != at || !e[i].size) snap16_bad(r, "the snapshot's memory list is damaged");
+        at += e[i].size;
+    }
+    if (!r->err && at != LIN16_SIZE) snap16_bad(r, "the snapshot's memory list is damaged");
+    if (r->err) { free(e); return -1; }
+    free(g_lin.ext);
+    g_lin.ext = e;
+    g_lin.n = n;
+    g_lin.cap = cap;
+    return 0;
+}
+
+// A page of the arena, zero or written: zero pages are only marked, so an untouched block costs a byte
+// a page and its reservation stays uncommitted.
+#define SNAP_PAGE 4096u
+
+static int zero_page(const uint8_t *p, uint32_t n) {
+    static const uint8_t z[SNAP_PAGE];
+    return !memcmp(p, z, n);
+}
+
+static void save_span(struct snap16_w *w, uint32_t off, uint32_t len) {
+    snap16_u32(w, off);
+    snap16_u32(w, len);
+    for (uint32_t at = 0; at < len; at += SNAP_PAGE) {
+        uint32_t n = len - at < SNAP_PAGE ? len - at : SNAP_PAGE;
+        uint8_t zero = (uint8_t)zero_page(g_lin.base + off + at, n);
+        snap16_put(w, &zero, 1);
+        if (!zero) snap16_put(w, g_lin.base + off + at, n);
+    }
+}
+
+void lin16_snap_save_bytes(struct snap16_w *w, uint32_t skip_off, uint32_t skip_len) {
+    snap16_tag(w, "BYTE");
+    uint32_t spans = 1;
+    for (unsigned i = 0; i < g_lin.n; i++)
+        spans += g_lin.ext[i].used && !(skip_len && g_lin.ext[i].off == skip_off);
+    snap16_u32(w, spans);
+    save_span(w, 0, g_lin.ext[0].off);               // what lies below the first extent: DOS's megabyte
+    for (unsigned i = 0; i < g_lin.n; i++)
+        if (g_lin.ext[i].used && !(skip_len && g_lin.ext[i].off == skip_off))
+            save_span(w, g_lin.ext[i].off, g_lin.ext[i].size);
+}
+
+int lin16_snap_load_bytes(struct snap16_r *r) {
+    if (snap16_rtag(r, "BYTE") < 0) return -1;
+    uint32_t spans = snap16_ru32(r);
+    for (uint32_t s = 0; s < spans && !r->err; s++) {
+        uint32_t off = snap16_ru32(r), len = snap16_ru32(r);
+        if (r->err) break;
+        if (off > LIN16_SIZE || len > LIN16_SIZE - off) { snap16_bad(r, "the snapshot's memory is damaged"); break; }
+        for (uint32_t at = 0; at < len && !r->err; at += SNAP_PAGE) {
+            uint32_t n = len - at < SNAP_PAGE ? len - at : SNAP_PAGE;
+            uint8_t zero = 0;
+            snap16_get(r, &zero, 1);
+            // A page already zero is left alone: reading an untouched page commits nothing, writing would.
+            if (zero) { if (!zero_page(g_lin.base + off + at, n)) memset(g_lin.base + off + at, 0, n); }
+            else snap16_get(r, g_lin.base + off + at, n);
+        }
+    }
+    return r->err ? -1 : 0;
 }

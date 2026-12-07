@@ -29,6 +29,16 @@ uint32_t lin16_size_of(const void *p);
 // a caller maps something of its own over them (vbe16.c's frame buffer). NULL when they are in use.
 void *lin16_take_top(uint32_t size);
 uint32_t lin16_free_bytes(void);
+
+// A DOS snapshot's sections (dossnap16.h): the extent list, and the arena's bytes -- what lies below
+// its first extent (DOS's megabyte) and each used extent but the one at [skip_off, skip_off + skip_len)
+// (video memory, a section of its own). Loaded list first: video memory is placed by it.
+struct snap16_w;
+struct snap16_r;
+void lin16_snap_save_list(struct snap16_w *w);
+int lin16_snap_load_list(struct snap16_r *r);
+void lin16_snap_save_bytes(struct snap16_w *w, uint32_t skip_off, uint32_t skip_len);
+int lin16_snap_load_bytes(struct snap16_r *r);
 uint32_t lin16_largest_free(void);
 
 #endif

@@ -33,8 +33,10 @@
 // Not built: MIDI input (the DSP's 30h/31h and the MPU's read nothing), E2h's
 // DMA identification, the ASP, recording anything but silence, and the SB Pro's output filter.
 #include "dos16.h"
+#include "dossnap16.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "media/umidi.h"
 #include "media/uopl.h"
@@ -90,6 +92,43 @@ void sb16_gains(const struct dos16 *d, int32_t voice[2], int32_t fm[2], int32_t 
 
 // --- MIDI out ----------------------------------------------------------------------------
 
+// A channel's state as the byte stream sets it, for a snapshot (dos16.h's shadows). Real-time bytes leave
+// running status alone; a system message ends it.
+static void midi_shadow(struct sb16 *b, uint8_t v) {
+    if (v >= 0xF8) return;
+    if (v & 0x80) {
+        b->midi_st = v < 0xF0 ? v : 0;
+        b->midi_nd = 0;
+        return;
+    }
+    if (!b->midi_st) return;
+    unsigned kind = b->midi_st & 0xF0u, ch = b->midi_st & 15u;
+    unsigned need = kind == 0xC0 || kind == 0xD0 ? 1 : 2;
+    b->midi_d[b->midi_nd++] = v;
+    if (b->midi_nd < need) return;
+    b->midi_nd = 0;
+    if (kind == 0xC0) {
+        b->midi_prog[ch] = b->midi_d[0];
+        b->midi_progset |= (uint16_t)(1u << ch);
+    } else if (kind == 0xB0) {
+        uint8_t c = b->midi_d[0], val = b->midi_d[1];
+        b->midi_cc[ch][c] = val;
+        b->midi_ccset[ch][c >> 3] |= (uint8_t)(1u << (c & 7));
+        if (c == 98 || c == 99) b->midi_nrpn |= (uint16_t)(1u << ch);
+        else if (c == 100 || c == 101) b->midi_nrpn &= (uint16_t)~(1u << ch);
+        else if ((c == 6 || c == 38) && !(b->midi_nrpn & (1u << ch)) && b->midi_cc[ch][101] == 0 &&
+                 b->midi_cc[ch][100] < 5 && (b->midi_ccset[ch][100 >> 3] & (1u << (100 & 7)))) {
+            unsigned p = b->midi_cc[ch][100];
+            b->midi_rpn[ch][p][c == 38] = val;
+            b->midi_rpnset[ch][p] |= (uint8_t)(1u << (c == 38));
+        }
+    } else if (kind == 0xE0) {
+        b->midi_bend[ch][0] = b->midi_d[0];
+        b->midi_bend[ch][1] = b->midi_d[1];
+        b->midi_bendset |= (uint16_t)(1u << ch);
+    }
+}
+
 // A byte for the synthesizer, from the MPU-401 or the DSP. What played before it is rendered first,
 // so a note starts within a frame of its byte, as an OPL write does.
 static void midi_out(struct dos16 *d, uint8_t v) {
@@ -104,6 +143,7 @@ static void midi_out(struct dos16 *d, uint8_t v) {
     b->midi_used = 1;
     d->audio.used = 1;
     dos16_used(d, DOS16_USE_MIDI, 0);
+    midi_shadow(b, v);
     umidi_byte(b->midi, v);
 }
 
@@ -673,4 +713,80 @@ int sb16_port(struct dos16 *d, uint16_t port, int out, uint8_t *v) {
     default: *v = 0xFF; break;
     }
     return 1;
+}
+
+// --- snapshots (dossnap16.h) ------------------------------------------------------------------
+// The OPL3 as bytes, exactly as it was (uopl_save()); a new MIDI synth told each channel's bank, program,
+// controllers, registered parameters and bend.
+
+void sb16_snap_save(struct dos16 *d, struct snap16_w *w) {
+    snap16_tag(w, "OPL3");
+    snap16_u32(w, d->sb.opl ? (uint32_t)uopl_state_size() : 0);
+    if (!d->sb.opl) return;
+    uint8_t *buf = malloc(uopl_state_size());
+    if (!buf) { snap16_fail(w, "no memory for the snapshot"); return; }
+    uopl_save(d->sb.opl, buf);
+    snap16_put(w, buf, uopl_state_size());
+    free(buf);
+}
+
+int sb16_snap_load(struct dos16 *d, struct snap16_r *r) {
+    if (snap16_rtag(r, "OPL3") < 0) return -1;
+    uint32_t n = snap16_ru32(r);
+    if (r->err || !n) return r->err ? -1 : 0;
+    if (n != uopl_state_size() || n > r->n - r->at) { snap16_bad(r, "it was made by a different version of w16 (the OPL3)"); return -1; }
+    if (!(d->sb.opl = uopl_new(DOS16_AUDIO_RATE)) || uopl_load(d->sb.opl, r->p + r->at, n) < 0) {
+        snap16_bad(r, "the snapshot's OPL3 would not load");
+        return -1;
+    }
+    r->at += n;
+    return 0;
+}
+
+static void cc_out(struct sb16 *b, unsigned ch, unsigned c, uint8_t v) {
+    umidi_byte(b->midi, (uint8_t)(0xB0 | ch));
+    umidi_byte(b->midi, (uint8_t)c);
+    umidi_byte(b->midi, v);
+}
+
+void sb16_snap_rebuild(struct dos16 *d) {
+    struct sb16 *b = &d->sb;
+    if (b->midi_used && !b->midi_failed && (b->midi = umidi_open(DOS16_AUDIO_RATE, b->midi_sf2))) {
+        for (unsigned ch = 0; ch < 16; ch++) {
+            for (unsigned pass = 0; pass < 2; pass++) {       // the bank, the program, then the rest
+                for (unsigned c = 0; c < 120; c++) {          // 120-127 are commands, not settings
+                    int bank = c == 0 || c == 32;
+                    // Data Entry and the parameter numbers are below, in the order that means them.
+                    int param = c == 6 || c == 38 || (c >= 98 && c <= 101);
+                    if (param || bank != !pass || !(b->midi_ccset[ch][c >> 3] & (1u << (c & 7)))) continue;
+                    cc_out(b, ch, c, b->midi_cc[ch][c]);
+                }
+                if (pass == 0 && (b->midi_progset & (1u << ch))) {
+                    umidi_byte(b->midi, (uint8_t)(0xC0 | ch));
+                    umidi_byte(b->midi, b->midi_prog[ch]);
+                }
+            }
+            for (unsigned p = 0; p < 5; p++) {                // each registered parameter: chosen, then set
+                if (!b->midi_rpnset[ch][p]) continue;
+                cc_out(b, ch, 101, 0);
+                cc_out(b, ch, 100, (uint8_t)p);
+                if (b->midi_rpnset[ch][p] & 1) cc_out(b, ch, 6, b->midi_rpn[ch][p][0]);
+                if (b->midi_rpnset[ch][p] & 2) cc_out(b, ch, 38, b->midi_rpn[ch][p][1]);
+            }
+            // The parameter the program had chosen last, chosen again: its next Data Entry means it.
+            const uint8_t *sel = b->midi_nrpn & (1u << ch) ? (const uint8_t[]){ 99, 98 } : (const uint8_t[]){ 101, 100 };
+            for (unsigned k = 0; k < 2; k++)
+                if (b->midi_ccset[ch][sel[k] >> 3] & (1u << (sel[k] & 7))) cc_out(b, ch, sel[k], b->midi_cc[ch][sel[k]]);
+            if (b->midi_bendset & (1u << ch)) {
+                umidi_byte(b->midi, (uint8_t)(0xE0 | ch));
+                umidi_byte(b->midi, b->midi_bend[ch][0]);
+                umidi_byte(b->midi, b->midi_bend[ch][1]);
+            }
+        }
+        // The stream's own place: a byte of a message was waiting when the snapshot was taken.
+        if (b->midi_st) {
+            umidi_byte(b->midi, b->midi_st);
+            for (unsigned i = 0; i < b->midi_nd; i++) umidi_byte(b->midi, b->midi_d[i]);
+        }
+    }
 }

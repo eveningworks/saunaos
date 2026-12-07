@@ -21,6 +21,7 @@
 //
 // One client at a time, as most DOS programs need; a second mode switch fails.
 #include "dos16.h"
+#include "dossnap16.h"
 #include "jit16.h"
 #include "lin16.h"
 #include "dpmi16.h"
@@ -1328,4 +1329,74 @@ void dosdpmi16_stubs(uint8_t *bios) {
         uint8_t *s = bios + STUB_PMVEC + n * 4;
         s[0] = 0xC4; s[1] = 0xC4; s[2] = DOS16_BOP_PMVEC; s[3] = (uint8_t)n;
     }
+}
+
+// --- snapshots (dossnap16.h) ------------------------------------------------------------------
+
+void dosdpmi16_snap_save(struct dos16 *d, struct snap16_w *w) {
+    struct dos16_dpmi *p = d->dpmi;
+    snap16_tag(w, "DPMI");
+    snap16_u32(w, sizeof *p);
+    snap16_u32(w, sizeof *p->fr);
+    snap16_u32(w, p != 0);
+    if (!p) return;
+    struct dos16_dpmi *t = malloc(sizeof *t);         // 3 KiB of vectors: not the stack's
+    if (!t) { snap16_fail(w, "no memory for the snapshot"); return; }
+    *t = *p;
+    t->pm_stack_mem = 0;
+    t->fr = 0;
+    t->blocks = 0;
+    t->segsel = 0;
+    t->dosmem = 0;
+    t->capfr = t->capblocks = t->capsegsel = t->capdosmem = 0;
+    snap16_put(w, t, sizeof *t);
+    free(t);
+    snap16_u32(w, snap16_arena(w, d->cpu.lin, d->cpu.lin_size, p->pm_stack_mem, "the DPMI host's stack"));
+    snap16_put(w, p->fr, p->nfr * sizeof *p->fr);
+    snap16_put(w, p->blocks, p->nblocks * sizeof *p->blocks);
+    snap16_put(w, p->segsel, p->nsegsel * sizeof *p->segsel);
+    snap16_put(w, p->dosmem, p->ndosmem * sizeof *p->dosmem);
+}
+
+// One of the client's lists, `n` entries of `each` bytes, read into a new array.
+static void *snap_list(struct snap16_r *r, unsigned n, size_t each) {
+    if (!n || r->err) return 0;
+    if (n > (r->n - r->at) / each) { snap16_bad(r, "the snapshot's DPMI client is damaged"); return 0; }
+    void *v = malloc(n * each);
+    if (!v) { snap16_bad(r, "no memory to restore the snapshot"); return 0; }
+    snap16_get(r, v, n * each);
+    return v;
+}
+
+int dosdpmi16_snap_load(struct dos16 *d, struct snap16_r *r) {
+    if (snap16_rtag(r, "DPMI") < 0 || snap16_rsize(r, sizeof *d->dpmi, "DPMI") < 0 ||
+        snap16_rsize(r, sizeof *d->dpmi->fr, "DPMI's frames") < 0)
+        return -1;
+    uint32_t on = snap16_ru32(r);
+    if (r->err || !on) return r->err ? -1 : 0;
+    struct dos16_dpmi *p = calloc(1, sizeof *p);
+    if (!p) { snap16_bad(r, "no memory to restore the snapshot"); return -1; }
+    snap16_get(r, p, sizeof *p);
+    p->fr = 0;
+    p->blocks = 0;
+    p->segsel = 0;
+    p->dosmem = 0;
+    d->dpmi = p;                                      // freed with the machine, whatever follows
+    p->pm_stack_mem = snap16_rarena(r, d->cpu.lin, d->cpu.lin_size, snap16_ru32(r), PM_STACK);
+    unsigned nfr = p->nfr, nb = p->nblocks, ns = p->nsegsel, nd = p->ndosmem;
+    p->nfr = p->nblocks = p->nsegsel = p->ndosmem = 0;
+    p->fr = snap_list(r, nfr, sizeof *p->fr);
+    p->blocks = snap_list(r, nb, sizeof *p->blocks);
+    p->segsel = snap_list(r, ns, sizeof *p->segsel);
+    p->dosmem = snap_list(r, nd, sizeof *p->dosmem);
+    if (r->err) return -1;
+    p->nfr = p->capfr = nfr;
+    p->nblocks = p->capblocks = nb;
+    p->nsegsel = p->capsegsel = ns;
+    p->ndosmem = p->capdosmem = nd;
+    return 0;
+}
+
+void dosdpmi16_snap_bda(struct dos16 *d) {
+    if (d->dpmi) d->cpu.gdt40 = &d->dpmi->bda;
 }

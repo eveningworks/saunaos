@@ -26,6 +26,12 @@
 //                                  --wav FILE writes what it sounded like (audio16.c's frames, 48 kHz
 //                                  stereo, every millisecond run) and prints whether it used sound;
 //                                  --sf2 FILE is the SoundFont MIDI plays with.
+//                                  --save-at MS FILE saves a snapshot (dossnap16.h) as millisecond MS
+//                                  begins, and runs on; --restore FILE starts from one instead of FILE's
+//                                  start, at the millisecond it was taken; --restore-at MS FILE restores
+//                                  one over the running machine at MS, as the window does, and runs on.
+//                                  --digest prints a hash of the machine's memory at the end, and as a
+//                                  snapshot is restored.
 //                                  --card sb16|sbpro2|sb2|adlib|speaker, --mem MB and --manager
 //                                  emm386|noems|himem are the
 //                                  machine (dos16_set_machine()); --last prints the last-run record's
@@ -39,10 +45,12 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "cpu16.h"
 #include "jit16.h"
 #include "dos16.h"
+#include "dossnap16.h"
 #include "dosfs16.h"
 #include "input_keys.h"
 #include "lin16.h"
@@ -454,12 +462,64 @@ static int picture_px(int x, int y, uint32_t *rgb, unsigned *w, unsigned *h) {
     return 1;
 }
 
+// The machine as it is now into FILE, its thumbnail the picture as the window shows it.
+static int save_snapshot(const char *file) {
+    static uint32_t px[DOS16_GFX_MAX > DOS16_PIX_W * DOS16_PIX_H ? DOS16_GFX_MAX : DOS16_PIX_W * DOS16_PIX_H];
+    static struct dos16_screen s;
+    struct snap16_w w = { 0 };
+    char why[200];
+    dos16_snapshot(&g_d, &s);
+    unsigned pw = s.gfx ? s.w : DOS16_PIX_W, ph = s.gfx ? s.h : DOS16_PIX_H;
+    if (s.gfx) vga16_render_gfx(&s, px);
+    else vga16_render_text(&s, 0, 1, px);
+    if (dos16_save(&g_d, &w) < 0) {
+        printf("error cannot save: %s\n", w.why);
+        free(w.p);
+        return -1;
+    }
+    int rc = dos16_snap_write(file, w.p, w.n, px, (int)pw, (int)ph, 320, 240, s.prog, (int64_t)time(0), why, sizeof why);
+    if (rc < 0) printf("error cannot write %s: %s\n", file, why);
+    else printf("saved %zu bytes at %llu ms\n", w.n, (unsigned long long)g_d.ms);
+    free(w.p);
+    return rc;
+}
+
+// FNV-1a over the whole arena -- DOS's megabyte, every block above it, video memory -- a word at a time,
+// after `what`. Pages never touched read as zeros and stay uncommitted.
+static void print_digest(const char *what) {
+    uint64_t h = 1469598103934665603ull, w;
+    for (uint32_t i = 0; i + 8 <= g_d.cpu.lin_size; i += 8) {
+        memcpy(&w, g_d.cpu.lin + i, 8);
+        h = (h ^ w) * 1099511628211ull;
+    }
+    printf("%s %016llx\n", what, (unsigned long long)h);
+}
+
+// FILE's machine in place of this one: the window's restore. The caller's own settings put back.
+static int restore_snapshot(const char *file, const char *sf2, int no_jit, int digest) {
+    char why[200];
+    size_t n = 0;
+    uint8_t *state = dos16_snap_state(file, &n, why, sizeof why);
+    g_d.sb.midi_sf2 = sf2;
+    if (!state || dos16_restore(&g_d, state, n, why, sizeof why) < 0) {
+        printf("error cannot restore %s: %s\n", file, why);
+        free(state);
+        return -1;
+    }
+    free(state);
+    g_d.no_jit = (uint8_t)no_jit;
+    if (digest) print_digest("restored digest");     // the snapshot's memory, whatever was there before
+    return 0;
+}
+
 static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
     const char *sf2 = 0, *cycles = 0;
-    int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0;
+    int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0, digest = 0;
     struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT };
-    unsigned at_ms = 100, max_ms = 5000, every = 0;
+    unsigned at_ms = 100, max_ms = 5000, every = 0, save_ms = 0;
+    const char *save_file = 0, *restore_file = 0, *over_file = 0;
+    unsigned over_ms = 0;
     int shell = 0;
     // dispatch-ok: a host test driver's own flags, each a line naming its variable; the values differ
     // in type (text, a count, a switch, a card's name), which a table would only wrap.
@@ -482,6 +542,16 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--trace")) trace = 1;   // DOS's and DPMI's calls to stderr
         else if (!strcmp(argv[i], "--jit-stats")) jit_stats = 1;
         else if (!strcmp(argv[i], "--last")) last = 1;
+        else if (!strcmp(argv[i], "--digest")) digest = 1;   // a hash of the first megabyte at the end
+        else if (!strcmp(argv[i], "--save-at") && i + 2 < argc) {   // a snapshot as millisecond MS begins
+            save_ms = (unsigned)atoi(argv[++i]);
+            save_file = argv[++i];
+        }
+        else if (!strcmp(argv[i], "--restore") && i + 1 < argc) restore_file = argv[++i];   // run on from one
+        else if (!strcmp(argv[i], "--restore-at") && i + 2 < argc) {   // over the running machine, as the window does
+            over_ms = (unsigned)atoi(argv[++i]);
+            over_file = argv[++i];
+        }
         else if (!strcmp(argv[i], "--no-ems")) { printf("error --no-ems is --manager noems now\n"); return 1; }
         else if (!strcmp(argv[i], "--manager") && i + 1 < argc) {
             const char *w = argv[++i];
@@ -535,8 +605,13 @@ static int run_file(int argc, char **argv) {
     char dos_path[1100];
     if (w16_host_to_dos(host, dos_path, sizeof dos_path) < 0) snprintf(dos_path, sizeof dos_path, "C:\\PROGRAM.EXE");
     for (char *p = dos_path; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
-    if (shell || prompt || bat ? dos16_boot_shell(&g_d, prompt ? 0 : dos_path, tail) < 0
-                               : dos16_load(&g_d, img, size, &m, dos_path, tail) < 0) {
+    unsigned first_ms = 0;
+    if (restore_file) {                               // the snapshot's machine, not the program's start
+        if (restore_snapshot(restore_file, sf2, no_jit, digest) < 0) return 1;
+        first_ms = (unsigned)g_d.ms;
+        printf("restored at %u ms\n", first_ms);
+    } else if (shell || prompt || bat ? dos16_boot_shell(&g_d, prompt ? 0 : dos_path, tail) < 0
+                                      : dos16_load(&g_d, img, size, &m, dos_path, tail) < 0) {
         printf("stopped %s\n", g_d.stop);
         return 0;
     }
@@ -555,7 +630,14 @@ static int run_file(int argc, char **argv) {
     int ki = 0, until_open = 0;
     unsigned next_ms = at_ms, up_ms = 0;
     struct typed *up = 0;
-    for (unsigned ms = 0; ms < max_ms && st == DOS16_RUNNING; ms++) {
+    for (unsigned ms = first_ms; ms < max_ms && st == DOS16_RUNNING; ms++) {
+        if (save_file && ms == save_ms && save_snapshot(save_file) < 0) return 1;
+        if (over_file && ms == over_ms) {
+            if (restore_snapshot(over_file, sf2, no_jit, digest) < 0) return 1;
+            printf("restored over at %u ms, to %llu ms\n", ms, (unsigned long long)g_d.ms);
+            over_file = 0;
+            ms = (unsigned)g_d.ms;
+        }
         if (up && ms == up_ms) {
             dos16_key(&g_d, up->code, 0);
             if (up->altgr) dos16_key(&g_d, INPUT_KEY_RIGHTALT, 0);
@@ -631,6 +713,7 @@ static int run_file(int argc, char **argv) {
         fclose(wf);
         printf("sound %s\n", g_d.audio.used ? "used" : "unused");
     }
+    if (digest) print_digest("digest");
     if (st == DOS16_RUNNING) printf("running after %u ms\n", max_ms);
     else if (st == DOS16_ENDED) printf("ended %d\n", g_d.exit_code);
     else printf("stopped %s\n", g_d.stop);

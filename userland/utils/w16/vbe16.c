@@ -17,6 +17,7 @@
 // registers, which vgacard16.c keeps.
 #include "dos16.h"
 #include "lin16.h"
+#include "dossnap16.h"
 #include "rt/sys.h"
 
 #include <stdio.h>
@@ -83,16 +84,23 @@ static int map_at(uint8_t *at, uint32_t len, uint32_t off) {
     return -1;
 }
 
-// VIDEO MEMORY IS MADE AT THE FIRST VESA CALL, not at power-on: its 8 MB are the kernel's frames from
-// the moment the object exists, and a text program or the prompt never asks. A0000's bytes go into
-// bank 0 first, so a VGA picture already there stays. Once per process; 1 when it is there.
-static int vram_ready(struct dos16 *d) {
-    if (g_vram.lfb || g_vram.tried) return g_vram.lfb != 0;
-    g_vram.tried = 1;
+// The shared object for video memory: its descriptor (the name gone at once), or -1.
+static int vram_object(void) {
     char name[32];
     snprintf(name, sizeof name, "w16vram.%d", sys_getpid());
     int fd = sys_shm_open(name, DOS16_VRAM, SHM_CREATE | SHM_EXCL);
     if (fd >= 0) sys_shm_unlink(name);                   // the descriptor keeps it: the name was only the way in
+    return fd;
+}
+
+// VIDEO MEMORY IS MADE AT THE FIRST VESA CALL, not at power-on: its 8 MB are the kernel's frames from
+// the moment the object exists, and a text program or the prompt never asks. A0000's bytes go into
+// bank 0 first, so a VGA picture already there stays. Once per process; 1 when it is there. The
+// arena's top is taken only once the object exists: a machine with no shared memory keeps it.
+static int vram_ready(struct dos16 *d) {
+    if (g_vram.lfb || g_vram.tried) return g_vram.lfb != 0;
+    g_vram.tried = 1;
+    int fd = vram_object();
     uint8_t *top = fd >= 0 ? lin16_take_top(DOS16_VRAM) : 0;
     const char *why = fd < 0 ? "no shared memory" : !top ? "no room in the arena" : 0;
     g_vram.fd = fd;
@@ -506,4 +514,67 @@ uint8_t vbe16_pixel_get(const struct dos16 *d, unsigned x, unsigned y) {
     const struct vbe16 *v = &d->vbe;
     if (v->bpp != 8 || x >= v->w || y >= v->h) return 0;
     return *vram_at(start_of(d) * 4 + y * v->pitch + x);
+}
+
+// --- snapshots (dossnap16.h) ------------------------------------------------------------------
+// VIDEO MEMORY IS ITS OWN SECTION: it is the arena's top extent, mapped from a shared object, and in a
+// process that has none yet it is made at the same place -- the restored extent list already holds it.
+
+uint32_t vbe16_snap_skip(uint32_t *len) {
+    *len = DOS16_VRAM;
+    return g_vram.lfb ? g_vram.lin : 0;
+}
+
+void vbe16_snap_save(struct dos16 *d, struct snap16_w *w) {
+    (void)d;
+    snap16_tag(w, "VRAM");
+    snap16_u32(w, g_vram.lfb ? g_vram.lin : 0);
+    if (!g_vram.lfb) return;
+    static const uint8_t zero[4096];
+    for (uint32_t at = 0; at < DOS16_VRAM; at += sizeof zero) {
+        uint8_t z = (uint8_t)!memcmp(g_vram.lfb + at, zero, sizeof zero);
+        snap16_put(w, &z, 1);
+        if (!z) snap16_put(w, g_vram.lfb + at, sizeof zero);
+    }
+}
+
+int vbe16_snap_load(struct dos16 *d, struct snap16_r *r) {
+    if (snap16_rtag(r, "VRAM") < 0) return -1;
+    uint32_t lin = snap16_ru32(r);
+    if (r->err) return -1;
+    if (!lin) {
+        // None then, but this process made it since: the top is taken again, its window back on bank 0.
+        if (g_vram.lfb && lin16_take_top(DOS16_VRAM) != g_vram.lfb) {
+            snap16_bad(r, "video memory is where the snapshot keeps other memory");
+            return -1;
+        }
+    } else {
+        if (lin >= d->cpu.lin_size || d->cpu.lin_size - lin < DOS16_VRAM || (g_vram.lfb && lin != g_vram.lin)) {
+            snap16_bad(r, "the snapshot's video memory is not where this machine's is");
+            return -1;
+        }
+        if (!g_vram.lfb) {                                // the restored list already holds its extent
+            int fd = vram_object();
+            g_vram.fd = fd;                               // map_at() maps from it
+            if (fd < 0 || map_at(d->mem + lin, DOS16_VRAM, 0) < 0) {
+                if (fd >= 0) sys_close(fd);
+                snap16_bad(r, fd < 0 ? "no video memory (no shared memory)" : "no video memory (it would not map)");
+                return -1;
+            }
+            g_vram.lfb = d->mem + lin;
+            g_vram.lin = lin;
+            g_vram.tried = 1;
+        }
+        for (uint32_t at = 0; at < DOS16_VRAM && !r->err; at += 4096) {
+            uint8_t z = 0;
+            snap16_get(r, &z, 1);
+            if (z) memset(g_vram.lfb + at, 0, 4096);
+            else snap16_get(r, g_vram.lfb + at, 4096);
+        }
+    }
+    if (g_vram.lfb) {
+        g_vram.mapped = ~0u;                              // whatever A000 showed, the snapshot's bank now
+        vbe16_bank(d, d->vbe.bank);
+    }
+    return r->err ? -1 : 0;
 }

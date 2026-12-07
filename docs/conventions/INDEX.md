@@ -882,7 +882,7 @@ whenever a headline here tells you something you did not already know.
 - [CHROME IS MEASURED IN THE INTERFACE FACE, EVEN INSIDE A DOCUMENT'S](gui-drawing.md#chrome-is-measured-in-the-interface-face-even-inside-a-documents)
   - Every toolkit size is font-derived from the CURRENT face
 
-### GUI: the desktop and its applications -- [`conventions/gui-desktop.md`](gui-desktop.md) (59)
+### GUI: the desktop and its applications -- [`conventions/gui-desktop.md`](gui-desktop.md) (60)
 
 - A NEW OR REDESIGNED APP FOLLOWS THE APP DESIGN LANGUAGE
 - THE TERMINAL SCROLLS BY WHEEL AS WELL AS BY KEY, AND BOTH MOVE THE SAME STATE
@@ -942,6 +942,7 @@ whenever a headline here tells you something you did not already know.
   - A flyout closes with its tray icon
 - [THE DESKTOP FOLLOWS THE FILE MANAGER'S FOLDER OPTIONS (`base/ufolderopts.h`)](gui-desktop.md#the-desktop-follows-the-file-managers-folder-options-baseufolderoptsh)
 - [THE FILE MANAGER'S LEFT-PANE MENU ACTS ON THE ROW CLICKED, NEVER THE SELECTION](gui-desktop.md#the-file-managers-left-pane-menu-acts-on-the-row-clicked-never-the-selection)
+- [A DOS MACHINE'S NEW STATE GOES IN ITS SNAPSHOT](gui-desktop.md#a-dos-machines-new-state-goes-in-its-snapshot)
 - [A WIN16 CALL'S HANDLER CARRIES ITS DOCUMENTATION BLOCK -- THE BUILD FAILS WITHOUT IT](gui-desktop.md#a-win16-calls-handler-carries-its-documentation-block----the-build-fails-without-it)
 
 ### GUI: testing the desktop -- [`conventions/gui-testing.md`](gui-testing.md) (13)
@@ -1246,4 +1247,4 @@ whenever a headline here tells you something you did not already know.
   - Cheap setup per worker over shared mutable state
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 
-<!-- 1170 conventions. -->
+<!-- 1171 conventions. -->

@@ -263,6 +263,18 @@ struct sb16 {
     uint8_t midi_failed;              // no SoundFont would load: said once, then MIDI is dropped
     const char *midi_sf2;             // the bank (NULL: the system's), for the host check: set after dos16_init()
     struct umidi *midi;
+
+    // WHAT THE MIDI SYNTH WAS LAST TOLD, for a snapshot to tell a new one (dossnap16.h): the synth
+    // cannot save its own state (the OPL3 can: uopl_save()). Per channel its program, each controller
+    // written (and which), and its pitch bend, read off the byte stream with its running status. A note
+    // sounding when the snapshot was taken is not among them: it starts again silent.
+    uint8_t midi_prog[16], midi_cc[16][128], midi_ccset[16][16], midi_bend[16][2];
+    uint16_t midi_progset, midi_bendset;
+    // ...and its registered parameters 0-4 (bend range, fine and coarse tuning, ...) as Data Entry set
+    // them: the controllers alone say only the last one's value. `midi_nrpn` a channel last chose an NRPN.
+    uint8_t midi_rpn[16][5][2], midi_rpnset[16][5];
+    uint16_t midi_nrpn;
+    uint8_t midi_st, midi_d[2], midi_nd;
 };
 
 // What the machine sounds like (audio16.c): each emulated millisecond rendered as 48 stereo frames at

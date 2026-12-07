@@ -32,7 +32,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 ROOT = toolpath.REPO
 W16 = "userland/utils/w16"
 CPU_FILES = ("cpu16.c", "cpu16.h", "cpu16_x87.c")
-JIT_FILES = ("jit16.c", "jit16_x86.c", "jit16.h", "jit16_internal.h", "lin16.c", "lin16.h")
+JIT_FILES = ("jit16.c", "jit16_x86.c", "jit16.h", "jit16_internal.h", "lin16.c", "lin16.h", "snap16.c", "snap16.h")
 
 
 def run(cmd, **kw):
@@ -70,7 +70,7 @@ def build(tmp, rev):
     run(["objcopy", "-O", "binary", "-j", ".text", "-j", ".rodata", "-j", ".data", elf, blob])
     entry = next(int(m.group(1), 16) for m in re.finditer(r"^([0-9a-f]+) T bench$", run(["nm", elf]), re.M))
     exe = os.path.join(tmp, "cpu16_bench")
-    srcs = [os.path.join(tmp, f) for f in ("cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c")
+    srcs = [os.path.join(tmp, f) for f in ("cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "snap16.c")
             if os.path.exists(os.path.join(tmp, f))]
     run(["gcc", "-O2", "-g", "-std=gnu11", "-I", tmp, "-o", exe, os.path.join(ROOT, "tools", "w16", "cpu16_bench.c")]
         + srcs + ["-x", "c", work, "-Dbench=bench_native"])

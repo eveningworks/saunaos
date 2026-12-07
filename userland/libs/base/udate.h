@@ -49,4 +49,40 @@ static inline void udate_format(char *out, unsigned long cap, const struct rtc_t
     udate_format_tm(out, cap, &tm, what);
 }
 
+// A MOMENT AS A PERSON SAYS IT, for a list of recent things (snapshots, a
+// history): "Today 18:34", "Yesterday 18:34", else the date and time as
+// udate_format_tm() writes them. `then` and `now` are seconds since 1970.
+static inline void udate_when(char *out, unsigned long cap, time_t then, time_t now) {
+    struct tm a, b;
+    localtime_r(&then, &a);
+    localtime_r(&now, &b);
+    char t[32];
+    udate_format_tm(t, sizeof t, &a, UDATE_TIME);
+    struct tm y = b;                                  // the calendar's day before, not 24 hours back:
+    y.tm_mday -= 1;                                   // a daylight-saving day has 23 or 25
+    y.tm_hour = 12;
+    y.tm_isdst = -1;
+    time_t day = mktime(&y);
+    localtime_r(&day, &y);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) snprintf(out, cap, "Today %s", t);
+    else if (a.tm_year == y.tm_year && a.tm_yday == y.tm_yday) snprintf(out, cap, "Yesterday %s", t);
+    else udate_format_tm(out, cap, &a, UDATE_DATE | UDATE_TIME);
+}
+
+// How long ago, in the largest whole unit: "Just now" under a minute, "1 minute ago", "3 hours ago",
+// "2 days ago". A `then` in the future (a clock set back) is "Just now".
+static inline void udate_ago(char *out, unsigned long cap, time_t then, time_t now) {
+    long d = now > then ? (long)(now - then) : 0;
+    static const struct { long secs; const char *one, *many; } u[] = {
+        { 86400, "1 day ago", "%ld days ago" }, { 3600, "1 hour ago", "%ld hours ago" },
+        { 60, "1 minute ago", "%ld minutes ago" } };
+    for (unsigned i = 0; i < sizeof u / sizeof u[0]; i++)
+        if (d >= u[i].secs) {
+            long n = d / u[i].secs;
+            if (n == 1) snprintf(out, cap, "%s", u[i].one);
+            else snprintf(out, cap, u[i].many, n);
+            return;
+        }
+    snprintf(out, cap, "Just now");
+}
 #endif // ULIB_UDATE_H

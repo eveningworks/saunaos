@@ -1592,3 +1592,58 @@ same `dos_fit` setting for both. A size the person chose is kept across
 mode changes (the window used to follow every mode's box, which would
 undo their drag at the next mode set); View > Size gives the window back
 to the scale.
+
+## A DOS snapshot is the emulator's own save state: the whole machine, exact, kept newest five per program
+
+Chosen 2026-12-07 (the maintainer's C, rolling five, the whole machine and a
+shared filmstrip, from PNG mockups over real DOOM frames). **What real
+systems do**: DOSBox-X saves states into numbered slots from its menu,
+labelled with the program and the time; RetroArch keeps numbered slots with
+a picture each, saved and loaded from hotkeys; VirtualBox and Hyper-V list
+whole-VM snapshots with a screenshot and a time. Each is the EMULATOR
+writing its own machine to a file -- no OS checkpoints a process for this
+(Linux's CRIU does, for a different job, and Windows has no equivalent).
+SaunaOS follows the emulators: w16 owns every byte of the DOS machine, so
+it writes them itself.
+
+**Exact, not "close enough"**: a snapshot restored -- in a new process or
+over the running one -- runs on byte for byte as the machine did, picture
+and sound (`dos16_hostcheck.py`'s snapshot section proves it on its own
+program, and DOOM, Heretic, Quake, Keen 4 and Tyrian were compared locally
+the same way). The FM chip is saved whole through `uopl_save()` --
+Nuked-OPL3's struct with its pointers, all into itself, written as offsets
+-- because replaying its registers silenced every note held at the moment
+(Tyrian's music came back a second late and never sample-exact). The MIDI
+synth cannot be saved (its voices point into the SoundFont), so it is the
+one approximation: each channel's bank, program, controllers and bend are
+replayed into a new synth, and a note held at the moment starts again
+silent.
+
+**Host pointers never reach the file**: struct dos16 is written whole with
+its pointers cleared, a pointer into the arena becomes its offset, and the
+heap objects (the DPMI client, XMS, EMS, the shells, the open files) are
+written by their own files as sections. The arena's base differs between
+processes, so this is what lets a snapshot outlive its run. A struct's size
+is checked as it is read: a snapshot from a w16 whose machine is laid out
+otherwise is listed as "Older w16" and refused, never misread -- nobody
+else runs SaunaOS, so there is no migration.
+
+**What is the snapshot's and what is the window's**: the machine and DOS's
+state are the snapshot's; the window's own settings -- the speed, the JIT,
+drive C:'s folder, the session's keyboard layout unless KEYB chose one --
+stay the window's. An open file is held by its HOST PATH and position and
+reopened at restore; one deleted since stays closed, as a file another
+program deleted would. So a snapshot is restored in its own program's
+window, where drive C: is the same folder.
+
+**The overlay (C), not a menu of pictures (A) or a window of cards (B)**:
+it works in full screen, where the menu bar is hidden; the keys are the
+DOSBox convention the window already had (Ctrl+F10's lock): Ctrl+F5 takes,
+Ctrl+F6 shows -- the Ctrl press itself still reaches the program, as with
+Ctrl+F10. The program is PAUSED while the overlay is up, so what is shown
+is the moment it will go back from. **Newest five, rolling**: nothing to
+choose when taking one (RetroArch's slots make the person pick and
+overwrite); the sixth deletes the oldest. Kept in `$XDG_DATA_HOME/win16/
+snapshots/<the program's key>/`, the same key as its settings: a save
+state is the person's data, as Dolphin keeps its under `~/.local/share`.
+

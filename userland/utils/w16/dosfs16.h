@@ -74,6 +74,13 @@ int w16_dos_dta_real(void);                       // ...set in real mode: a segm
 uint8_t *w16_dos_dta_ptr(struct cpu16 *c, uint32_t len, int write);   // its bytes, set in either mode
 uint32_t w16_dos_dta_seg_off(struct cpu16 *c);    // ...as a real-mode segment:offset (EXEC keeps it so)
 void w16_dos_set_error(int e);                    // the error 59h reports, for a call outside this file
+// A DOS snapshot's section (dossnap16.h): the drives, the current folders, the open files (by host path
+// and position), the DTA and the clock's offset.
+struct snap16_w;
+struct snap16_r;
+void dosfs16_snap_save(struct snap16_w *w);
+int dosfs16_snap_load(struct snap16_r *r);
+
 // INT 1Ah 00h/02h/04h from the host's clock (a Windows program's: its BIOS area is not a PC's); -1
 // for another function.
 int w16_bios_time(struct cpu16 *c);

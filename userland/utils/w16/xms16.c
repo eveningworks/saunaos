@@ -8,6 +8,7 @@
 // where its bytes are, and a DPMI program reaches it through a selector of that base. Entered by a far
 // call to the address INT 2Fh 4310h gives, AH the function; AX 1 is success, 0 failure with BL's code.
 #include "dos16.h"
+#include "dossnap16.h"
 #include "lin16.h"
 
 #include <stdlib.h>
@@ -242,4 +243,44 @@ int xms16_bop(struct dos16 *d) {
     case 0x11: case 0x12: return err(c, E_BAD_UMB);
     default: return err(c, E_NOT_IMPL);
     }
+}
+
+// --- snapshots (dossnap16.h) ------------------------------------------------------------------
+
+void xms16_snap_save(struct dos16 *d, struct snap16_w *w) {
+    struct dos16_xms *x = d->xms;
+    snap16_tag(w, "XMS ");
+    snap16_u32(w, sizeof(struct xblock));
+    snap16_u32(w, x ? x->n + 1 : 0);
+    if (!x) return;
+    snap16_put(w, &x->hma_taken, 1);
+    for (unsigned i = 0; i < x->n; i++) {
+        struct xblock b = x->b[i];
+        snap16_u32(w, snap16_arena(w, d->cpu.lin, d->cpu.lin_size, b.p, "an XMS block"));
+        b.p = 0;
+        snap16_put(w, &b, sizeof b);
+    }
+}
+
+int xms16_snap_load(struct dos16 *d, struct snap16_r *r) {
+    if (snap16_rtag(r, "XMS ") < 0 || snap16_rsize(r, sizeof(struct xblock), "XMS") < 0) return -1;
+    uint32_t n = snap16_ru32(r);
+    if (r->err || !n) return r->err ? -1 : 0;
+    n--;
+    if (n > (r->n - r->at) / sizeof(struct xblock)) { snap16_bad(r, "the snapshot's XMS is damaged"); return -1; }
+    struct dos16_xms *x = calloc(1, sizeof *x);
+    if (!x || (n && !(x->b = calloc(n, sizeof *x->b)))) {
+        free(x);
+        snap16_bad(r, "no memory to restore the snapshot");
+        return -1;
+    }
+    x->cap = x->n = n;
+    d->xms = x;
+    snap16_get(r, &x->hma_taken, 1);
+    for (unsigned i = 0; i < n && !r->err; i++) {
+        uint32_t p = snap16_ru32(r);
+        snap16_get(r, &x->b[i], sizeof x->b[i]);
+        x->b[i].p = snap16_rarena(r, d->cpu.lin, d->cpu.lin_size, p, x->b[i].kb * 1024u);
+    }
+    return r->err ? -1 : 0;
 }

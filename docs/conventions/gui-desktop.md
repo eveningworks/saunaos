@@ -957,6 +957,21 @@ and the shares reorder too, each within its own group** (`group_of()`),
 saved as `dev:` lines in the same file and applied by
 `uui_places_refresh()`, so the file dialog shows the same order.
 
+## A DOS MACHINE'S NEW STATE GOES IN ITS SNAPSHOT
+
+A snapshot (`userland/utils/w16/dossnap16.c`) writes struct dos16 whole with
+its pointers cleared, and everything else of the machine as a section of the
+file that owns it. So a new PLAIN field in struct dos16 (or a struct inside
+it) is carried by itself -- and a new HOST POINTER there, a new heap object,
+or a new file-scope static holding machine state (as `dosfs16.c`'s open
+files and current folders are) is NOT: give it a line in `clear_pointers()`
+and a section of its own (its file's `*_snap_save()`/`*_snap_load()`), or a
+restore silently keeps the newer machine's, or points into a freed one. A
+section writes its private structs' sizes, so a layout change is refused at
+restore rather than misread. `dos16_hostcheck.py`'s snapshot section, with
+`--digest`'s hash of the whole arena, shows most misses; its controls show
+how each kind goes red.
+
 ## A WIN16 CALL'S HANDLER CARRIES ITS DOCUMENTATION BLOCK -- THE BUILD FAILS WITHOUT IT
 
 Every handler in one of w16's API tables (`{ ordinal, api_Name }`) has,

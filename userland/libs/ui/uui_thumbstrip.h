@@ -27,6 +27,12 @@ extern "C" {
 //
 // FEW CELLS ARE CENTRED, MANY SCROLL: the wheel moves the row, and
 // _select() scrolls the selected cell into view.
+//
+// A CAPTION UNDER EACH CELL, when `label` is set -- a time, a name --
+// centred and elided to the cell's width; a click on it is the cell's.
+// The cell is 16:9 and four lines of text high unless `aspect_w` x
+// `aspect_h` and `cell_h` say otherwise (the DOS window's snapshots are
+// 4:3 pictures, sized to the room it has).
 struct uui_thumbstrip {
     int x, y, w, h;
     int count;
@@ -40,6 +46,12 @@ struct uui_thumbstrip {
     // The ground, the selection ring and the hover ring. The defaults
     // suit a dark strip; an app tinting its stage sets its own.
     uint32_t bg, sel, hover, empty;
+    // Optional, all 0 by _init(): the caption (NULL none) and its ink,
+    // the cell's shape, and its height in pixels.
+    const char *(*label)(void *ctx, int index);
+    uint32_t ink;
+    int aspect_w, aspect_h;
+    int cell_h;
 };
 
 void uui_thumbstrip_init(struct uui_thumbstrip *t);
@@ -50,7 +62,8 @@ void uui_thumbstrip_set(struct uui_thumbstrip *t, int count,
 void uui_thumbstrip_select(struct uui_thumbstrip *t, int index);
 // The cell a click chose since the last call, or -1.
 int uui_thumbstrip_take(struct uui_thumbstrip *t);
-// A cell's rect, content-relative; 0 when it is not on screen.
+// A cell's picture rect, content-relative (its caption below it); 0 when
+// it is not on screen.
 int uui_thumbstrip_cell_rect(const struct uui_thumbstrip *t, int index,
                              int *x, int *y, int *w, int *h);
 

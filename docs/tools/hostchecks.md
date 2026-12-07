@@ -1001,8 +1001,14 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c` and `vbe16.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
-  `tools/w16/dos16_check.c`, under ASan and UBSan. Real mode's unit cases
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c`, `vbe16.c`, `snap16.c` and `dossnap16.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
+  `tools/w16/dos16_check.c`, under ASan and UBSan. SNAPSHOTS: `tools/w16/dos/snaptest.asm` (a file
+  read and one written through handles, an EMS page, a VESA bank, the speaker and an OPL3 note) saved
+  at 1500 ms and restored in a new process, over itself 3000 ms in, and over a later state of itself,
+  each compared with the whole run frame for frame, millisecond of sound for millisecond, SNAP.OUT and
+  a hash of the whole arena (`--digest`); `dpmitest` restored in protected mode -- six controls (a file
+  reopened at its start, video memory not restored, the OPL3 restarting silent, a zero page keeping
+  what was there, the shells lost, a DPMI client's interrupt hook lost), each red. Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
   HLT as idle and a hardware interrupt waking it, protected mode's C4 C4

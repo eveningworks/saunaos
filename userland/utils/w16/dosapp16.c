@@ -48,12 +48,17 @@
 // motion, and again lets go; so do losing the focus and the program's end.
 #include "w16_internal.h"
 #include "dos16.h"
+#include "dossnap16.h"
+#include "dossnapui16.h"
 #include "mz.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include "input_keys.h"   // INPUT_KEY_F10: Ctrl+F10, the lock
@@ -69,6 +74,8 @@
 #include "ui/uui_statusbar.h"
 #include "ui/uui_widget.h"
 #include "common/w16prefs.h"   // W16_PATH_MAX
+#include "base/udatadir.h"     // the snapshots' folder
+#include "base/udate.h"
 #include "base/unum.h"         // the colour count grouped as the locale groups it
 #include "media/usnd.h"
 
@@ -77,14 +84,16 @@
 #define BEHIND_MS 100            // further behind the wall clock than this, the lost time is let go
 #define INQ 64
 
-enum { POST_ENDED = 1 };
+enum { POST_ENDED = 1, POST_SNAP, POST_SNAP_DONE };
 enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL, IN_SPEED };
-enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4 };
-#define NITEMS 4
+enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4, ID_SNAPS, ID_SNAP_RESTORE, ID_SNAP_DELETE,
+       ID_SNAP_BACK };
+#define NITEMS 8
+#define IT_SNAPS 4                // g.items' index of the strip; its three buttons follow
 
 // The menu bar's commands; a list's items are its first code plus the setting's value.
 enum {
-    CMD_AGAIN = 100, CMD_LOCK, CMD_CLOSE, CMD_FULL, CMD_NEXT, CMD_RERUN, CMD_KEYS,
+    CMD_AGAIN = 100, CMD_LOCK, CMD_CLOSE, CMD_FULL, CMD_NEXT, CMD_RERUN, CMD_KEYS, CMD_SNAP_TAKE, CMD_SNAP_SHOW,
     CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
     CMD_END = 340,
 };
@@ -120,6 +129,11 @@ static struct {
     char stop[160];
     int exit_code;
     double secs;
+    // SNAPSHOTS (dossnap16.h): the overlay pauses the thread; a take is asked of it, which saves the
+    // machine between milliseconds and hands the bytes over as `job`, compressed and written by a worker.
+    int paused;
+    int snap_req;
+    struct snap_job *job;
 
     // The main thread's.
     unsigned shown_gen, shown_phase;
@@ -170,10 +184,22 @@ static struct {
     struct uui_toast hint;        // "Alt+Enter leaves full screen", from hint_ns for HINT_NS
     uint64_t hint_ns;
     unsigned btns;                // the buttons the machine was told are held
+    // THE SNAPSHOTS OVERLAY (the maintainer's C): over the picture, the program paused while it is up.
+    struct dos_snapui snap;
+    char snap_dir[600];           // this program's folder of them; "" when it has none
+    char snap_rel[W16_PATH_MAX + 32];   // ...as udatadir names it: win16/snapshots/<the program's key>
+    char named[W16_PATH_MAX];     // what was opened, as the title names it ("DOOM.EXE")
+    int taking;                   // a take asked and not yet written: another waits for it
+    int snap_eaten[2];            // Ctrl+F5, Ctrl+F6 went down: their releases are not the program's
 } g = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
 
 static void pointer_shape(struct uapp *a);
 static void pointer_to_mouse(struct uapp *a);
+// The snapshots (below): the keys, the menu and the posts reach them before they are defined.
+static void snap_show(struct uapp *a, int on);
+static void snap_take_ask(struct uapp *a);
+static void snap_act(struct uapp *a, int what);
+static void snap_posted(struct uapp *a, int code);
 
 // --- the sound: the machine's frames to the sound daemon (the CPU thread's) ----------------------
 
@@ -269,6 +295,42 @@ static void max_pace(uint64_t busy_ns, uint32_t idle, uint64_t lag_ns) {
     g.d.cycles = (uint32_t)want;
 }
 
+// --- snapshots: taken on the CPU thread, written by a worker -----------------------------------
+
+// A snapshot on its way to its file: the machine's state and its screen, taken between milliseconds;
+// the worker's answer comes back in it.
+struct snap_job {
+    struct snap16_w w;
+    struct dos16_screen *screen;
+    int64_t when_ms;              // the wall clock's, for the file's name and time
+    char dir[600];
+    int failed;
+    char why[200];
+};
+
+// The machine saved as it is now (the CPU thread's, between milliseconds), handed to the window.
+static void snap_take(void) {
+    struct snap_job *j = calloc(1, sizeof *j);
+    if (j && !(j->screen = malloc(sizeof *j->screen))) {
+        free(j);
+        j = 0;
+    }
+    if (j) {
+        struct timespec t;
+        clock_gettime(CLOCK_REALTIME, &t);
+        j->when_ms = (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+        dos16_snapshot(&g.d, j->screen);
+        if (dos16_save(&g.d, &j->w) < 0) {
+            j->failed = 1;
+            snprintf(j->why, sizeof j->why, "%s", j->w.why);
+        }
+    }
+    pthread_mutex_lock(&g.lock);
+    g.job = j;                                         // NULL: no memory, which the window says
+    pthread_mutex_unlock(&g.lock);
+    uapp_post(g.a, POST_SNAP, 0);
+}
+
 static void *cpu_main(void *arg) {
     (void)arg;
     static struct dos16_screen s;                     // the CPU thread's alone
@@ -279,6 +341,12 @@ static void *cpu_main(void *arg) {
             return 0;
         }
         pthread_mutex_lock(&g.lock);
+        // Paused (the snapshots overlay up): no millisecond runs, but a take asked meanwhile is served.
+        // The wall clock moves on meanwhile; the pacing below lets that time go (BEHIND_MS).
+        while (g.paused && !g.snap_req && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE))
+            pthread_cond_wait(&g.wake, &g.lock);
+        int take = g.snap_req, paused = g.paused;
+        g.snap_req = 0;
         if (g.relayout && !g.d.keyb.chosen) keyb16_load(&g.d, g.layout);   // KEYB's choice outranks it
         g.relayout = 0;
         for (unsigned i = 0; i < g.nin; i++) {
@@ -292,6 +360,8 @@ static void *cpu_main(void *arg) {
         }
         g.nin = 0;
         pthread_mutex_unlock(&g.lock);
+        if (take) snap_take();
+        if (paused) continue;
         uint32_t idle;
         uint64_t t_run = mono_ns();
         enum dos16_state st = dos16_run_ms(&g.d, &idle);
@@ -356,6 +426,16 @@ static void *cpu_main(void *arg) {
     }
 }
 
+// The window's own settings over the machine's, a fresh one or a restored one: the JIT, the speed.
+static void own_settings(void) {
+    g.d.no_jit = !g_w16_jit;                          // a DPMI program's protected-mode code, translated
+    g.d.jit_threshold = g_w16_jit_threshold;
+    g.d.speed = g_w16_dos_speed;
+    g.d.speed_cycles = g_w16_dos_cycles;
+}
+
+static int launch(void);
+
 // A fresh machine with the program loaded, and its thread started. 0, or -1 with g.stop saying why.
 static int start(void) {
     w16_dos_start(g.path);                            // a run that changed folder leaves none behind
@@ -363,12 +443,7 @@ static int start(void) {
         snprintf(g.stop, sizeof g.stop, "no memory for the DOS machine");
         return -1;
     }
-    memset(&g_pace, 0, sizeof g_pace);                 // a window is this run's own
-    __atomic_store_n(&g.quit, 0, __ATOMIC_RELEASE);   // a restart's: stop_cpu() set it for the run before
-    g.d.no_jit = !g_w16_jit;                          // a DPMI program's protected-mode code, translated
-    g.d.jit_threshold = g_w16_jit_threshold;
-    g.d.speed = g_w16_dos_speed;
-    g.d.speed_cycles = g_w16_dos_cycles;
+    own_settings();
     _Static_assert((int)W16_SB16 == (int)DOS16_CARD_SB16 && (int)W16_SBPRO2 == (int)DOS16_CARD_SBPRO2 &&
                    (int)W16_SB2 == (int)DOS16_CARD_SB2 &&
                    (int)W16_ADLIB == (int)DOS16_CARD_ADLIB && (int)W16_SPEAKER == (int)DOS16_CARD_SPEAKER,
@@ -385,10 +460,19 @@ static int start(void) {
         snprintf(g.stop, sizeof g.stop, "%s", g.d.stop);
         return -1;
     }
+    return launch();
+}
+
+// The thread started on the machine as it is: loaded, or restored from a snapshot.
+static int launch(void) {
+    memset(&g_pace, 0, sizeof g_pace);                 // a window is this run's own
+    __atomic_store_n(&g.quit, 0, __ATOMIC_RELEASE);   // a restart's: stop_cpu() set it for the run before
     pthread_mutex_lock(&g.lock);
     g.state = DOS16_RUNNING;
     g.stop[0] = 0;
     g.nin = 0;
+    g.paused = g.snap.open;                           // the overlay keeps it paused
+    g.snap_req = 0;
     g.shown_warps = 0;
     g.btns = 0;
     dos16_snapshot(&g.d, &g.shot);
@@ -420,6 +504,9 @@ static void stop_cpu(void) {
         pthread_join(g.cpu, 0);
         g.cpu_on = 0;
     }
+    // A take the thread never served: nothing will be posted for it, so another may be asked. (One it
+    // did serve is posted, and snap_posted() ends it.)
+    if (g.snap_req) g.snap_req = g.taking = 0;
     snd_close();
 }
 
@@ -554,6 +641,8 @@ static void place(int w, int h) {
     int ow, oh;                                        // the offer: over the picture's bottom, the bar untouched
     uui_infobar_ops.natural_size(&g.offer, &ow, &oh);
     uui_infobar_ops.set_geometry(&g.offer, 0, y - oh, w, oh);
+    if (g.full) dos_snapui_place(&g.snap, 0, 0, w, h);   // the snapshots: over the room the picture has
+    else dos_snapui_place(&g.snap, 0, mb, w, y - mb);
 }
 
 // The picture's box at w16's scale: text's 720x400; a VGA mode at 4:3 in one 640x480 box, as a VGA
@@ -802,7 +891,7 @@ static void pointer_shape(struct uapp *a) {
     pthread_mutex_lock(&g.lock);
     int running = g.cpu_on && g.state == DOS16_RUNNING;
     pthread_mutex_unlock(&g.lock);
-    int menu = uui_menubar_is_open(&g.menu);
+    int menu = uui_menubar_is_open(&g.menu) || g.snap.open;
     uapp_set_cursor(a, running && (g.locked || (g.inside && g.mouse_used && !menu)) ? WIN_CURSOR_NONE : WIN_CURSOR_DEFAULT);
 }
 
@@ -847,7 +936,7 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     x -= pic_x();
     y -= pic_y();
     g.inside = x >= 0 && y >= 0 && x < pic_w() && y < pic_h();
-    if (uui_menubar_is_open(&g.menu)) {                // the menu's: the program hears none of it
+    if (uui_menubar_is_open(&g.menu) || g.snap.open) {   // the menu's or the overlay's: none of it the program's
         pointer_shape(a);
         return;
     }
@@ -864,7 +953,8 @@ static void on_rel_motion(struct uapp *a, int dx, int dy) {
 // The wheel over the picture, or anywhere while locked; the WheelAPI counts toward the user up.
 static void on_wheel(struct uapp *a, int notches) {
     (void)a;
-    if (g.cpu_on && (g.locked || g.inside) && !uui_menubar_is_open(&g.menu)) to_machine(IN_WHEEL, -notches, 0, 0, 0);
+    if (g.cpu_on && (g.locked || g.inside) && !uui_menubar_is_open(&g.menu) && !g.snap.open)
+        to_machine(IN_WHEEL, -notches, 0, 0, 0);
 }
 
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
@@ -873,6 +963,7 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
         g.menu_took = 0;
         return;
     }
+    if (g.snap.open) return;                          // the overlay's
     x -= pic_x();
     y -= pic_y();
     if (!g.locked && (x < 0 || y < 0 || x >= pic_w() || y >= pic_h())) return;   // the status bar's, or the margin's
@@ -912,6 +1003,24 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
             return;
         }
     }
+    // The snapshots' keys, Ctrl+F5 and Ctrl+F6: the window's, never the program's, as Ctrl+F10 is.
+    for (int k = 0; k < 2; k++) {
+        int key = k ? INPUT_KEY_F6 : INPUT_KEY_F5;
+        if (code != key || !(down ? (mods & KEY_MOD_CTRL) != 0 : g.snap_eaten[k])) continue;
+        if (down && !g.snap.open) {
+            if (k) snap_show(a, 1);
+            else snap_take_ask(a);
+        } else if (down) snap_act(a, dos_snapui_key(&g.snap, code, mods));
+        g.snap_eaten[k] = down;
+        return;
+    }
+    if (g.snap.open) {                                 // the overlay's keys; none of them the program's,
+        if (down) {                                    // nor their releases after it has gone (Enter, Esc)
+            if (g.nate < (int)(sizeof g.ate / sizeof g.ate[0])) g.ate[g.nate++] = code;
+            snap_act(a, dos_snapui_key(&g.snap, code, mods));
+        }
+        return;
+    }
     if (code == INPUT_KEY_F10 && (down ? (mods & KEY_MOD_CTRL) != 0 : g.f10_eaten)) {   // the lock's key
         if (down) set_locked(a, !g.locked);
         if (down && g.full) g.full_locked = g.locked;   // given back on leaving, as fullscreen's own
@@ -941,6 +1050,10 @@ static void on_focus(struct uapp *a, int focused) {
 }
 
 static int on_user(struct uapp *a, int code, int arg) {
+    if (code == POST_SNAP || code == POST_SNAP_DONE) {
+        snap_posted(a, code);
+        return 1;
+    }
     if (code != POST_ENDED || arg != (int)g.runs) return 0;   // an earlier run's end, posted before a restart
     set_locked(a, 0);
     if (g.cpu_on) {
@@ -995,6 +1108,9 @@ static void close_window(struct uapp *a) {
 static void on_action(struct uapp *a, int code) {
     if (code == ID_CLOSE) close_window(a);
     else if (code == ID_AGAIN) run_again(a, 0);
+    else if (code == ID_SNAP_RESTORE) snap_act(a, SNAPUI_RESTORE);
+    else if (code == ID_SNAP_DELETE) snap_act(a, SNAPUI_DELETE);
+    else if (code == ID_SNAP_BACK) snap_act(a, SNAPUI_CLOSE);
 }
 
 // The offer taken: HIMEM only for this program from now on -- kept by hlpbroker, since the sandbox keeps
@@ -1010,6 +1126,225 @@ static void run_himem(struct uapp *a) {
 
 static void help_answered(void *ctx, int code) {
     if (code == 1) run_himem(ctx);
+}
+
+// --- snapshots ---------------------------------------------------------------------------------
+
+static int running_now(void);
+
+// The toast near the top of the picture, a few seconds: a take's word, a restore's.
+static void say(struct uapp *a, const char *text) {
+    g.hint_ns = mono_ns();
+    uui_toast_show(&g.hint, text, 0, 0);
+    uapp_redraw(a);
+}
+
+// The program's snapshots folder made, win16/snapshots/<key> under the data folder: those three
+// levels only, as they are all that is usually missing -- udatadir_prepare() walks from the root, and
+// the sandbox logs each folder above the home it refuses -- the whole path only when the data folder
+// itself is missing.
+static void snap_folder(const char *rel) {
+    char path[sizeof g.snap_dir];
+    snprintf(path, sizeof path, "%s", g.snap_dir);
+    char *cut[2] = { strrchr(path, '/'), 0 };
+    if (cut[0]) *cut[0] = 0, cut[1] = strrchr(path, '/');
+    if (cut[1]) *cut[1] = 0;
+    int ok = mkdir(path, 0755) == 0 || errno == EEXIST;   // .../win16
+    for (int i = 1; i >= 0 && ok; i--) {
+        if (cut[i]) *cut[i] = '/';                     // .../win16/snapshots, then the program's own
+        ok = mkdir(path, 0755) == 0 || errno == EEXIST;
+    }
+    if (ok) return;
+    char rel_x[W16_PATH_MAX + 64];
+    snprintf(rel_x, sizeof rel_x, "%s/x", rel);
+    free(udatadir_prepare(rel_x));                    // the folders above "x"
+}
+
+// The snapshot's file written: rendered, shrunk, deflated, the oldest past DOS16_SNAP_KEEP deleted. A
+// worker's, so the program does not wait for it; the job goes back to the window, its answer in it.
+static void *snap_write(void *arg) {
+    struct snap_job *j = arg;
+    static uint32_t px[DOS16_GFX_MAX > DOS16_PIX_W * DOS16_PIX_H ? DOS16_GFX_MAX : DOS16_PIX_W * DOS16_PIX_H];
+    if (!j->failed) {
+        const struct dos16_screen *sc = j->screen;
+        int w = sc->gfx ? sc->w : DOS16_PIX_W, h = sc->gfx ? sc->h : DOS16_PIX_H;
+        if (sc->gfx) vga16_render_gfx(sc, px);
+        else vga16_render_text(sc, 0, 1, px);
+        // The picture's shape as the window shows it: 4:3 for text and the VGA's modes, an SVGA mode's own.
+        int tw = 320, th = 240;
+        if (sc->gfx && (w > DOS16_GFX_W || h > DOS16_GFX_H)) th = 320 * h / w;
+        char file[700];
+        snap_folder(j->dir);
+        dos16_snap_name(g.snap_dir, j->when_ms, file, sizeof file);
+        if (dos16_snap_write(file, j->w.p, j->w.n, px, w, h, tw, th, sc->prog, j->when_ms / 1000, j->why,
+                             sizeof j->why) < 0)
+            j->failed = 1;
+        else dos16_snap_prune(g.snap_dir, DOS16_SNAP_KEEP);
+    }
+    pthread_mutex_lock(&g.lock);
+    g.job = j;
+    pthread_mutex_unlock(&g.lock);
+    uapp_post(g.a, POST_SNAP_DONE, 0);
+    return 0;
+}
+
+static void snap_job_free(struct snap_job *j) {
+    if (!j) return;
+    free(j->w.p);
+    free(j->screen);
+    free(j);
+}
+
+// Ctrl+F5, Snapshots > Take snapshot: asked of the CPU thread, which serves it between milliseconds --
+// paused or not.
+static void snap_take_ask(struct uapp *a) {
+    if (!running_now() || g.taking) return;
+    if (!g.snap_dir[0]) {
+        say(a, "This program has no folder for snapshots");
+        return;
+    }
+    g.taking = 1;
+    pthread_mutex_lock(&g.lock);
+    g.snap_req = 1;
+    pthread_cond_signal(&g.wake);
+    pthread_mutex_unlock(&g.lock);
+}
+
+// The thread's job (POST_SNAP), to the worker; the worker's answer (POST_SNAP_DONE), to the person.
+static void snap_posted(struct uapp *a, int code) {
+    pthread_mutex_lock(&g.lock);
+    struct snap_job *j = g.job;
+    g.job = 0;
+    pthread_mutex_unlock(&g.lock);
+    if (code == POST_SNAP && j && !j->failed) {
+        snprintf(j->dir, sizeof j->dir, "%s", g.snap_rel);
+        if (uapp_thread_start(a, 0, snap_write, j) == 0) return;
+        j->failed = 1;
+        snprintf(j->why, sizeof j->why, "no thread to write it");
+    }
+    g.taking = 0;
+    if (!j) say(a, "No memory for a snapshot");
+    else if (j->failed) {
+        char m[240];
+        snprintf(m, sizeof m, "No snapshot: %s", j->why);
+        fprintf(stderr, "w16: %s: no snapshot: %s\n", g.dos_path, j->why);
+        say(a, m);
+    } else {
+        char t[32], m[64];
+        time_t when = (time_t)(j->when_ms / 1000);
+        struct tm tm;
+        localtime_r(&when, &tm);
+        udate_format_tm(t, sizeof t, &tm, UDATE_TIME);
+        snprintf(m, sizeof m, "Snapshot taken \xC2\xB7 %s", t);
+        say(a, m);
+        if (g.snap.open) dos_snapui_reload(&g.snap, g.snap_dir);
+    }
+    snap_job_free(j);
+}
+
+static void snap_items(void) {
+    for (int i = 0; i < 4; i++) g.items[IT_SNAPS + i].hidden = !g.snap.open;
+}
+
+// The keys the program holds let go, as losing the focus does: the overlay takes the keyboard.
+static void release_keys(void) {
+    buttons_to_machine(0);
+    while (g.nheld) {
+        int code = g.held[--g.nheld];
+        if (g.cpu_on) key_to_machine(code, 0);
+    }
+}
+
+// The overlay up (the program paused) or down (it runs on).
+static void snap_show(struct uapp *a, int on) {
+    if (on == g.snap.open) return;
+    if (on) {
+        uui_menubar_close(&g.menu);
+        set_locked(a, 0);
+        release_keys();
+        dos_snapui_reload(&g.snap, g.snap_dir);
+    }
+    g.snap.open = on;
+    pthread_mutex_lock(&g.lock);
+    g.paused = on;
+    pthread_cond_signal(&g.wake);
+    pthread_mutex_unlock(&g.lock);
+    if (!on) dos_snapui_free(&g.snap);
+    snap_items();
+    place(uapp_width(a), uapp_height(a));
+    pointer_shape(a);
+    uapp_redraw(a);
+}
+
+// The chosen snapshot's machine in place of the running one: the thread stopped, the machine made
+// again from the file, the window's own settings put back over it, the thread started. One that will
+// not load leaves the machine stopped, its bar saying why.
+static void snap_restore(struct uapp *a) {
+    const struct dos16_snap_info *c = dos_snapui_current(&g.snap);
+    if (!c || c->stale) return;
+    char why[200], when[48];
+    size_t n = 0;
+    uint8_t *state = dos16_snap_state(c->file, &n, why, sizeof why);
+    if (!state) {
+        static const struct uui_msgbox_button b[] = { { "Close", 0, UUI_MSGBOX_RETURN | UUI_MSGBOX_ESCAPE } };
+        static char msg[300];
+        snprintf(msg, sizeof msg, "This snapshot cannot be restored: %s.", why);
+        uui_msgbox_open(a, &(struct uui_msgbox){ "Snapshots", msg, UUI_MSGBOX_WARNING, b, 1, 0 }, 0, 0);
+        return;
+    }
+    udate_when(when, sizeof when, (time_t)c->when, time(0));
+    snap_show(a, 0);
+    stop_cpu();
+    if (dos16_restore(&g.d, state, n, why, sizeof why) < 0)   // a stopped machine, its bar saying why
+        fprintf(stderr, "w16: %s: a snapshot would not restore: %s\n", g.dos_path, why);
+    else fprintf(stderr, "w16: %s: restored the snapshot of %s\n", g.dos_path, when);
+    free(state);
+    int ok = g.d.state == DOS16_RUNNING;
+    own_settings();
+    if (!g.d.keyb.chosen) keyb16_load(&g.d, g.layout);   // the session's layout, unless KEYB chose one
+    g.refused = g.offer_shut = 0;
+    if (launch() < 0) {
+        pthread_mutex_lock(&g.lock);
+        g.state = DOS16_STOPPED;
+        pthread_mutex_unlock(&g.lock);
+    }
+    if (ok) {
+        char m[80];
+        snprintf(m, sizeof m, "Back to %s", when);
+        say(a, m);
+    }
+    status();
+    place(uapp_width(a), uapp_height(a));
+}
+
+static void snap_delete_answered(void *ctx, int code) {
+    struct uapp *a = ctx;
+    const struct dos16_snap_info *c = dos_snapui_current(&g.snap);
+    if (code != 1 || !c || !g.snap.open) return;
+    if (unlink(c->file) != 0) fprintf(stderr, "w16: %s: %s\n", c->file, strerror(errno));
+    dos_snapui_reload(&g.snap, g.snap_dir);
+    uapp_redraw(a);
+}
+
+static void snap_delete(struct uapp *a) {
+    const struct dos16_snap_info *c = dos_snapui_current(&g.snap);
+    if (!c) return;
+    static const struct uui_msgbox_button b[] = { { "Delete", 1, UUI_MSGBOX_RETURN },
+                                                  { "Cancel", 0, UUI_MSGBOX_ESCAPE } };
+    static char msg[160];
+    char when[48];
+    udate_when(when, sizeof when, (time_t)c->when, time(0));
+    snprintf(msg, sizeof msg, "Delete the snapshot from %s? It cannot be brought back.", when);
+    uui_msgbox_open(a, &(struct uui_msgbox){ "Delete snapshot", msg, UUI_MSGBOX_WARNING, b, 2, 0 },
+                    snap_delete_answered, a);
+}
+
+static void snap_act(struct uapp *a, int what) {
+    if (what == SNAPUI_RESTORE) snap_restore(a);
+    else if (what == SNAPUI_DELETE) snap_delete(a);
+    else if (what == SNAPUI_CLOSE) snap_show(a, 0);
+    else if (what == SNAPUI_TAKE) snap_take_ask(a);
+    else if (what == SNAPUI_MOVED) uapp_redraw(a);
 }
 
 // --- the menu bar -------------------------------------------------------------------------------
@@ -1056,10 +1391,14 @@ static struct uui_menu_item m_machine[] = {
     UUI_MENU_SEP,
     UUI_MENU("Run again with these", CMD_RERUN, 0),
 };
+static const struct uui_menu_item m_snaps[] = {
+    UUI_MENU("Take snapshot", CMD_SNAP_TAKE, "Ctrl+F5"),
+    UUI_MENU("Show snapshots", CMD_SNAP_SHOW, "Ctrl+F6"),
+};
 static const struct uui_menu_item m_help[] = { UUI_MENU("Keys in this window", CMD_KEYS, 0) };
 static const struct uui_menu_item m_bar[] = {
     UUI_SUBMENU("Program", m_program), UUI_SUBMENU("View", m_view),
-    UUI_SUBMENU("Machine", m_machine), UUI_SUBMENU("Help", m_help),
+    UUI_SUBMENU("Machine", m_machine), UUI_SUBMENU("Snapshots", m_snaps), UUI_SUBMENU("Help", m_help),
 };
 
 static void list_items(struct uui_menu_item *it, const char *const *names, int n, int code) {
@@ -1107,6 +1446,8 @@ static unsigned item_flags(int code) {
     const struct w16_prefs *p = &g_w16_prefs;
     if (code == CMD_NEXT) return UUI_MI_DISABLED;
     if (code == CMD_LOCK) return !running_now() ? UUI_MI_DISABLED : g.locked ? UUI_MI_CHECKED : 0;
+    if (code == CMD_SNAP_TAKE) return !running_now() || g.taking || !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
+    if (code == CMD_SNAP_SHOW) return !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     int on = 0;
     if (code >= CMD_SIZE && code < CMD_FX) on = !g.user_sized && p->scale == code - CMD_SIZE;
     else if (code >= CMD_FX && code < CMD_FIT) {
@@ -1180,6 +1521,8 @@ static void show_keys(struct uapp *a) {
     uui_msgbox_open(a, &(struct uui_msgbox){ "Keys in this window",
         "Alt+Enter: full screen, and back.\n"
         "Ctrl+F10: lock the mouse to the program, and let it go.\n"
+        "Ctrl+F5: take a snapshot of this moment.\n"
+        "Ctrl+F6: the snapshots, to go back to one; the program waits meanwhile.\n"
         "F10: the menu bar, once the program has ended.\n\n"
         "While a program runs every other key is the program's, Alt and F10 too: the menu bar takes the "
         "mouse only.", UUI_MSGBOX_INFO, b, 1, 0 }, 0, 0);
@@ -1193,6 +1536,8 @@ static void act(struct uapp *a, int code) {
     else if (code == CMD_CLOSE) close_window(a);
     else if (code == CMD_FULL) toggle_full(a);
     else if (code == CMD_KEYS) show_keys(a);
+    else if (code == CMD_SNAP_TAKE) snap_take_ask(a);
+    else if (code == CMD_SNAP_SHOW) snap_show(a, 1);
     else if (code >= CMD_SIZE && code < CMD_SIZE + W16_SCALE_COUNT) choose_size(a, code - CMD_SIZE);
     else if (code >= CMD_FX && code < CMD_FX + fx_n) w16_effect_choose((unsigned)(code - CMD_FX), g.kind != W16_DOS_PROMPT);
     else if (code >= CMD_FIT && code < CMD_FIT + W16_FIT_COUNT) {
@@ -1217,6 +1562,7 @@ static void act(struct uapp *a, int code) {
 // F10 and the arrows: the menu's once the program has ended, or while a menu the mouse opened is up.
 static void on_key(struct uapp *a, int key, unsigned mods) {
     if (mods & KEY_MOD_ALT) return;                    // Alt+Enter is on_phys_key's; no Alt is a menu key
+    if (g.snap.open) return;                           // the overlay's keys are on_phys_key's
     if (g.full || (running_now() && !uui_menubar_is_open(&g.menu))) return;   // the program's
     int code;
     if (uui_menubar_key(&g.menu, key, &code)) {
@@ -1233,6 +1579,12 @@ static void on_widget(struct uapp *a, int id, int reason) {
         }
         act(a, uui_menubar_take_code(&g.menu));
         pointer_shape(a);
+        return;
+    }
+    if (id == ID_SNAPS) {                              // a cell clicked: chosen, its picture shown
+        int i = uui_thumbstrip_take(&g.snap.strip);
+        if (i >= 0) dos_snapui_select(&g.snap, i);
+        uapp_redraw(a);
         return;
     }
     if (id != ID_OFFER) return;
@@ -1278,6 +1630,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     struct ugfx_surface *s = uapp_surface(dr);
     if (g.full) {
         draw_picture(s, 0, 0, s->w, s->h);
+        if (g.snap.open) dos_snapui_draw(&g.snap, s, g.shown_prog[0] ? g.shown_prog : g.named, running_now());
         // Near the top, clear of a game's status panel: the pill rises out of this box's bottom edge.
         uui_toast_draw(s, &g.hint, 0, 0, s->w, ugfx_char_h() * 5, mono_ns());
         if (!g.items[0].hidden) uui_statusbar_draw(s, &g.sb);   // ended: Run again and Close, on their bar
@@ -1285,6 +1638,9 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     }
     int mb = menu_h(), room = uapp_height(a) - bar_height() - mb;
     draw_picture(s, 0, mb, s->w, room > 0 ? room : 0);
+    if (g.snap.open) dos_snapui_draw(&g.snap, s, g.shown_prog[0] ? g.shown_prog : g.named, running_now());
+    // A snapshot's word, near the top of the picture as fullscreen's hint is.
+    uui_toast_draw(s, &g.hint, 0, mb, s->w, ugfx_char_h() * 5, mono_ns());
     uui_statusbar_draw(s, &g.sb);
     uapp_log_layout(a, "w16-dos");                     // the strip's parts, for a test to click (desktop.layout_log)
 }
@@ -1315,6 +1671,7 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
     const char *slash = strrchr(path, '/');
     snprintf(named, sizeof named, "%s", slash ? slash + 1 : path);
     for (char *p = named; *p; p++) *p = (char)toupper((unsigned char)*p);
+    snprintf(g.named, sizeof g.named, "%s", kind == W16_DOS_PROMPT ? "DOS Prompt" : named);
     if (kind == W16_DOS_PROMPT) snprintf(g.title, sizeof g.title, "DOS Prompt");
     else snprintf(g.title, sizeof g.title, "%s - DOS", named);
     w16_sound_set_name(g.title);                       // the Volume panel's name for its stream
@@ -1336,6 +1693,23 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
     menu_init();
     g.menu.item_flags = item_flags;
     g.items[3] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g.menu, .id = ID_MENU, .name = "menu" };
+    dos_snapui_init(&g.snap, ID_SNAP_RESTORE, ID_SNAP_DELETE, ID_SNAP_BACK);
+    g.items[IT_SNAPS] = (struct uui_item){ .ops = &uui_thumbstrip_ops, .widget = &g.snap.strip, .id = ID_SNAPS,
+                                           .hidden = 1, .name = "snapshots" };
+    g.items[IT_SNAPS + 1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g.snap.restore,
+                                               .id = ID_SNAP_RESTORE, .hidden = 1, .name = "snap-restore" };
+    g.items[IT_SNAPS + 2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g.snap.del, .id = ID_SNAP_DELETE,
+                                               .hidden = 1, .name = "snap-delete" };
+    g.items[IT_SNAPS + 3] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g.snap.back, .id = ID_SNAP_BACK,
+                                               .hidden = 1, .name = "snap-back" };
+    // Each program's snapshots in a folder of its own, named as its settings are (w16_prog_key()).
+    char key[W16_PATH_MAX];
+    w16_prog_key(path, key, sizeof key);
+    int rn = snprintf(g.snap_rel, sizeof g.snap_rel, "win16/snapshots/%s", key);
+    char *home = rn > 0 && rn < (int)sizeof g.snap_rel ? udatadir_home(g.snap_rel) : 0;
+    if (home && strlen(home) < sizeof g.snap_dir) snprintf(g.snap_dir, sizeof g.snap_dir, "%s", home);
+    else fprintf(stderr, "w16: %s: no folder for snapshots (its path is past %zu bytes)\n", path, sizeof g.snap_dir - 1);
+    free(home);
     int mw = 0;
     uui_menubar_natural_size(&g.menu, &mw, 0);
     const char *app = strrchr(path, '/');
@@ -1374,6 +1748,7 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
     if (r) fprintf(stderr, "w16: no window server to show %s in\n", path);
     w16_scaler_free(&g.sc);
     w16_fx_free(&g.fx);
+    dos_snapui_free(&g.snap);
     pthread_mutex_lock(&g.lock);
     int code = g.state == DOS16_ENDED ? g.exit_code : 1;
     pthread_mutex_unlock(&g.lock);
