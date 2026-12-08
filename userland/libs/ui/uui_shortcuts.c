@@ -193,7 +193,7 @@ static void sc_draw(struct ugfx_surface *sf, const void *w) {
         }
         for (int i = 0; i < gr->count; i++, row++) {
             const struct uui_shortcut *r = &gr->rows[i];
-            int rx, ry, rw, rh;
+            int rx = 0, ry = 0, rw = 0, rh = 0;
             uui_shortcuts_row_rect(s, row, &rx, &ry, &rw, &rh);
             int on = selected(s, row);
             uint32_t ground = on ? sel : bg;
@@ -234,7 +234,12 @@ static int sc_motion(void *w, int cx, int cy, unsigned buttons) {
     (void)cx;
     if (!s->dragging || !buttons) return 0;
     int n = uui_shortcuts_rows(s), x, y, ww, h, r = row_at(s, cy);
-    if (r < 0 && n > 0 && uui_shortcuts_row_rect(s, 0, &x, &y, &ww, &h)) r = cy < y ? 0 : n - 1;
+    // Off the rows -- a group's heading, the gap between groups, past either end: the last row above
+    // the pointer, the first when there is none.
+    for (int i = 0; r < 0 && i < n; i++)
+        if (uui_shortcuts_row_rect(s, i, &x, &y, &ww, &h) && y <= cy && (i + 1 == n || !uui_shortcuts_row_rect(s, i + 1, &x, &y, &ww, &h) || y > cy))
+            r = i;
+    if (r < 0 && n > 0) r = 0;
     if (r == s->cur) return 0;
     s->cur = r;
     return 1;

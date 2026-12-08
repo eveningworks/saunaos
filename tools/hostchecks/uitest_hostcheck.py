@@ -143,6 +143,11 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # A drag off the rows taken as past the sheet's end: a heading mid-sheet selects the last rows.
+    ("userland/libs/ui/uui_shortcuts.c",
+     "    for (int i = 0; r < 0 && i < n; i++)",
+     "    for (int i = n; r < 0 && i < n; i++)",
+     ["shortcuts"]),
     # The frame-rate readout counting only the newest half second: a reading half the rate.
     ("userland/libs/ui/uui_fpsmeter.c",
      "    uint32_t n = m->in_slot + m->prev_slot;",

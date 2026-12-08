@@ -114,6 +114,13 @@ int main(int argc, char **argv) {
     uitest_frame(&win);
     uitest_check_int("...drawn on the selection's tint",
                      rgb(uitest_pixel_at(&win, s.x + nw - 2, r1y + r1h / 2)) == rgb(UTHEME_SELECTION), 1);
+    // A drag up from the first snapshot row that stops over the SNAPSHOTS heading: the rows down to the one
+    // above that heading, never the sheet's last row.
+    int r3x, r3y, r3w, r3h, hx, hy, hw, hh;
+    uui_shortcuts_row_rect(&s, 3, &r3x, &r3y, &r3w, &r3h);
+    uui_shortcuts_heading_rect(&s, 2, &hx, &hy, &hw, &hh);
+    uitest_drag_at(&win, tx + 4, r3y + r3h / 2, tx + 4, hy + hh / 2, 3);
+    uitest_check_int("a drag over a heading reaches the row above it", s.anchor == 3 && s.cur == 2, 1);
     uui_shortcuts_key(&s, 0x01, 0);                     // Ctrl+A, as its window hands it on
     uitest_check_int("Ctrl+A selects every row", s.anchor == 0 && s.cur == NROWS - 1, 1);
     uui_shortcuts_ops.press(&s, s.x + 2, s.y + nh + 5, 0);   // a press on no row clears it
