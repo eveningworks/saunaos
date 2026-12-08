@@ -272,7 +272,11 @@ the same split Linux keeps between `fs/fat/` and an ESP in `fstab`.
 ramfs is the fourth, in whole frames of RAM, and is what a diskless boot
 gets for a root and what `/tmp` is. A mount table resolves a path to a
 backend by longest prefix at a component boundary, so all of them can be
-mounted at once.
+mounted at once. **`/dev`** is a devfs, FreeBSD's shape: the kernel's
+device table as a read-only directory -- `null`, `zero`, `full`,
+`random`, `urandom`, `tty`, `console`, the virtual terminals,
+`stdin`/`stdout`/`stderr` and, on a machine that has one, `watchdog` --
+each a character device to `stat()` and `ls -l`, with its own mode.
 
 **Graphics and GUI.** Real fonts, two ways: eight sizes of JetBrains
 Mono baked to bitmaps at build time as the guaranteed fallback, and a

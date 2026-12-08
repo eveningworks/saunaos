@@ -127,7 +127,7 @@ questions. `showkey -s` / `-k` switches the console keyboard into a raw
 mode and prints wire bytes or keycodes -- exclusive, console-only.
 `evtest /dev/input/eventN` reads the input core's own events from a
 device node -- non-exclusive, and sees everything regardless of focus.
-This is `evtest`'s shape: SaunaOS has no device nodes, so the log is a
+This is `evtest`'s shape: SaunaOS has no input device nodes, so the log is a
 query rather than a file, but nothing here takes the keyboard away from
 anyone. `xev` and `wev` are the display-server-side equivalents.
 

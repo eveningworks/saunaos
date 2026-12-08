@@ -192,7 +192,7 @@ first before re-litigating it from scratch.
 - [Pipes, sockets and TCP blocks grow on demand, and a freed one is kept](decisions/kernel-interfaces.md#pipes-sockets-and-tcp-blocks-grow-on-demand-and-a-freed-one-is-kept)
 - [System calls enter through SYSCALL; `int 0x80` is retired](decisions/kernel-interfaces.md#system-calls-enter-through-syscall-int-0x80-is-retired)
 - [Per-process I/O is counted twice: what reached a disk, and what a program asked for](decisions/kernel-interfaces.md#per-process-io-is-counted-twice-what-reached-a-disk-and-what-a-program-asked-for)
-- [/dev/null, /dev/zero and /dev/[u]random are kinds of description found by name](decisions/kernel-interfaces.md#devnull-devzero-and-devurandom-are-kinds-of-description-found-by-name)
+- [The devices under /dev are one table, opened by name and listed by a devfs](decisions/kernel-interfaces.md#the-devices-under-dev-are-one-table-opened-by-name-and-listed-by-a-devfs)
 - ["Has anything changed?" is a counter in the clock page, and "wake me when it does" a watch on the wakeword](decisions/kernel-interfaces.md#has-anything-changed-is-a-counter-in-the-clock-page-and-wake-me-when-it-does-a-watch-on-the-wakeword)
 
 **Kernel: networking** -- [`decisions/kernel-network.md`](decisions/kernel-network.md) (20 entries)

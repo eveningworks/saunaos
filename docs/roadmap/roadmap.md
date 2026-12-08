@@ -28,7 +28,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 1 | 102 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 23 | 54 |
-| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
+| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
 | [The GUI](#the-gui) | 234 | 350 |
@@ -38,7 +38,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **663** | **1073** |
+| **Total** | **662** | **1074** |
 <!-- END at-a-glance -->
 
 
@@ -191,7 +191,6 @@ everything libc-shaped is waiting on it. Full plan and staging:
 - [ ] `getaddrinfo()` and `<netdb.h>` in tolibc -- names are libnet's today, above libc; `socket()`/`connect()` take IPv4 literals
 - [ ] `g_next_kernel_rsp` reentrancy fixed properly
 - [ ] `wintest` made non-modal
-- [ ] A `/dev` that lists and `stat()`s -- the devices are names `sys_open()` knows, so `ls /dev` is empty and `stat("/dev/null")` ENOENT
 - [ ] Bind a shortcut to an ARBITRARY command, not just a named action -- a second mechanism beside the registry
 - [ ] A compiled index of `/etc/settings.d`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled`
 - [ ] Terminal tabs past the strip's width run off its right edge -- a scrolling strip (Ctrl+PgUp/PgDn still reach them)
@@ -199,7 +198,7 @@ everything libc-shaped is waiting on it. Full plan and staging:
 - [ ] Signal dispositions shared by a thread group, as POSIX has them -- per thread here, inherited at create
 - [ ] Audit every `scheduler_current_pid()` that decides a PERMISSION -- shared memory asked the thread, not the process, until 2026-10-13
 
-*27 done -- [roadmap-done.md](roadmap-done.md#runtime--interop)*
+*28 done -- [roadmap-done.md](roadmap-done.md#runtime--interop)*
 
 ### Dynamic linking / shared libraries
 

@@ -82,6 +82,16 @@ this the obvious way), not from how much history it accumulated.
   kind is this" is asked by identity (`f->ops == &pipe_write_fd_ops`),
   which is what `f_op == &pipefifo_fops` is in Linux.
 
+- **A NEW DEVICE IS A ROW IN `devnodes.c`'S TABLE, NEVER A NAME TESTED
+  IN `sys_open()`.** The row is what opens it AND what `ls /dev` and
+  `stat()` show (devfs reads the same table), so a name checked anywhere
+  else opens but is not there. Give it a mode -- it is the permission
+  check too, every device root's -- a `present()` if it can be absent,
+  and `FD_OPS_CHARDEV` on its `fd_ops` so `fstat()` says S_IFCHR. An
+  opener whose description holds a claim (the watchdog's) fills
+  `unopened`, called when no descriptor could take it
+  (`docs/decisions/kernel-interfaces.md`, "The devices under /dev").
+
 - **A FULL PIPE BLOCKS ITS WRITER, AND A CHILD INHERITS ONLY 0/1/2.**
   Both were forced by `|`. `pipe_write()` is ALL-OR-NOTHING and parks
   when the buffer is full: taking what fitted and reporting a short

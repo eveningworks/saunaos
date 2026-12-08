@@ -2519,7 +2519,7 @@ UUIDs exist to solve and which a person cannot see happening. The scheme
 is `<driver><index>` rather than Linux's `sd`/`vd`/`nvme` split: that
 split is historical (different subsystems grew different letters), the
 driver is a genuine lever here (`novirtio` and `noahci` are boot words a
-person uses), and there is no `/dev` for `/dev/sda1` to be a path into.
+person uses), and `/dev` holds no disks for `/dev/sda1` to be a path into.
 
 **Why the partition number is the TABLE's.** `ata0p3` is the third entry
 in the partition table even when the two before it are the firmware's

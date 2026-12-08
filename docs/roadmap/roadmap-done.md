@@ -279,6 +279,7 @@ them by title.
 - [x] ~~`mmap`-style anonymous memory for userspace~~ DONE 2026-08-28 -- see Phase 2's demand-paging items
 - [x] ~~Time syscalls (a monotonic clock and wall-clock read)~~ DONE -- `sys_monotonic_ns()` for intervals, `sys_gettime()` for wall clock
 - [x] ~~A consistent `errno`-style error convention~~ DONE -- it became its own milestone, "Error codes: a failed syscall says WHY"
+- [x] A `/dev` that lists and `stat()`s -- the devices are names `sys_open()` knows, so `ls /dev` is empty and `stat("/dev/null")` ENOENT
 
 ### Dynamic linking / shared libraries
 

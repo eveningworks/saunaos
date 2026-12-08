@@ -10,7 +10,8 @@
 
 ## Description
 
-Type, size, permission bits, owner and group (by number and by name from
+Type (file, directory or character device), size (not for a device),
+permission bits, owner and group (by number and by name from
 `/etc/passwd` and `/etc/group`), link count, inode number,
 created/modified. A volume with no owners on disk -- FAT32, exFAT, ISO,
 a network share -- reports the account it was mounted for, as Linux's

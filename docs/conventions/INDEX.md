@@ -200,12 +200,13 @@ whenever a headline here tells you something you did not already know.
 - [A DRIVER WHOSE WAIT SLEEPS SERIALISES ITS OWN HARDWARE WITH ITS OWN LOCK](kernel-scheduling.md#a-driver-whose-wait-sleeps-serialises-its-own-hardware-with-its-own-lock)
 - [A CONTEXT PARKED MID-CALL DIES ON ITS WAY OUT, NOT WHERE IT SLEEPS](kernel-scheduling.md#a-context-parked-mid-call-dies-on-its-way-out-not-where-it-sleeps)
 
-### The kernel: system calls, files and queries -- [`conventions/kernel-interfaces.md`](kernel-interfaces.md) (30)
+### The kernel: system calls, files and queries -- [`conventions/kernel-interfaces.md`](kernel-interfaces.md) (31)
 
 - A FAILED SYSCALL RETURNS `-ERRNO`, AND `-1` IS `-EPERM`
 - RING 3 ENTERS THROUGH `syscall`, AND AN INLINE STUB CLOBBERS RCX AND R11
 - FILE DESCRIPTORS ARE TWO LEVELS, AND 0/1/2 ARE ORDINARY ENTRIES
 - A KIND OF STREAM IS A `struct fd_ops`, DEFINED BESIDE ITS OWNER
+- A NEW DEVICE IS A ROW IN `devnodes.c`'S TABLE, NEVER A NAME TESTED IN `sys_open()`
 - A FULL PIPE BLOCKS ITS WRITER, AND A CHILD INHERITS ONLY 0/1/2
 - Per-process facts exist, and Task Manager is a ring-3 app
 - ADDING A SYSCALL IS THREE EDITS, AND ONE OF THEM IS A TABLE ROW
@@ -1247,4 +1248,4 @@ whenever a headline here tells you something you did not already know.
   - Cheap setup per worker over shared mutable state
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 
-<!-- 1171 conventions. -->
+<!-- 1172 conventions. -->

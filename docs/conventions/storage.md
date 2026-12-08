@@ -1606,7 +1606,7 @@ were skipped — that is the number `parttable` prints and the one a
 person will type. It is the entry's SLOT, so deleting `p1` leaves `p2`
 named `p2` (`partition_entry.slot`). Named after the driver rather than Linux's sd/vd/nvme
 split, because the driver is a real lever here (`novirtio`, `noahci`)
-and this OS has no `/dev` for a path to lead into.
+and this OS's `/dev` holds no disks for a path to lead into.
 
 **THREE THINGS THAT ARE EASY TO GET WRONG.**
 

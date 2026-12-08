@@ -111,8 +111,8 @@ pseudoconsole pair and is deliberately pty-shaped.
 - **Copy the SHAPE: a tty object, a discipline, a driver underneath, a
   foreground group per tty.** That is the abstraction that makes the
   console and a window the same kind of thing.
-- **Differ on the NAMESPACE.** No `/dev/ptmx`, because there are no
-  device nodes and a mount table is a different project. A pty comes
+- **Differ on the NAMESPACE.** No `/dev/ptmx`: `/dev` is a fixed table
+  of devices (`kernel/include/kernel/devnodes.h`), not a node per pty. A pty comes
   from a syscall that returns BOTH fds at once -- the shape of BSD's
   `openpty(3)` rather than of `posix_openpt`. This also deletes the
   `setsid()` + `TIOCSCTTY` dance: a process is handed its terminal
@@ -165,10 +165,10 @@ appends to the output queue, which for tty0 means `vga_write()`.
 
 ## What this is NOT
 
-- **Not a `/dev` namespace.** No paths, no device nodes, no mount table.
-  A terminal is an fd you were given -- the one exception being
-  `/dev/tty1`..`/dev/tty4`, names in `sys_open()`'s table that only init
-  may open, to start a shell on a virtual terminal.
+- **Not a `/dev` namespace per terminal.** A pty has no path; a terminal
+  is an fd you were given -- the exceptions being rows of the device
+  table: `/dev/tty`, the caller's own, and `/dev/tty1`..`/dev/tty4`,
+  which only init may open, to start a shell on a virtual terminal.
 - **Not a replacement for `klineedit.c`.** This is the sharp edge of the
   chosen design and is stated plainly: canonical mode DUPLICATES what
   `kernel/lib/klineedit.c` already does in ring 3, and every shell here
@@ -545,8 +545,9 @@ its session with `setsid()` first, or dies with it.
 - **A closed master signals the session leader too**, not only the
   job in front: a shell waiting on a job is outside that job's group and
   outlived its window before.
-- `SYS_TCGETSID` (libc `tcgetsid()`), and `SYS_OPEN_CTTY`, which is
-  libc's `open("/dev/tty")` -- and `fopen()`'s, and `ctermid()` names it.
+- `SYS_TCGETSID` (libc `tcgetsid()`), and `open("/dev/tty")` -- and
+  `fopen()`'s, and `ctermid()` names it; `SYS_OPEN_CTTY` is the same open
+  as a call (`tty_ctty_desc()`).
   The descriptor is the kind the terminal's own holders have: one more
   pty slave end, the console, or the serial terminal by index. `ENXIO`
   without one, Linux's answer.

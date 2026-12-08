@@ -1739,23 +1739,65 @@ those are bounded heavy-hitter tables that drop light readers and exist
 only with the `cachesim` boot word. A column in Task Manager has to be
 exact for every process on every boot, which a per-slot counter is.
 
-## /dev/null, /dev/zero and /dev/[u]random are kinds of description found by name
+## The devices under /dev are one table, opened by name and listed by a devfs
 
-Linux serves these from character drivers (`drivers/char/mem.c`,
-`random.c`) behind device nodes in a devtmpfs. SaunaOS has no device
-nodes and no filesystem to hold them, and building one -- a mount at
-`/dev`, nodes with major/minor numbers, `mknod` -- is a great deal of
-machinery for four files with no state. So `sys_open()` asks
-`devnode_ops()` (`kernel/core/devnodes.c`) before the filesystem, and a
-match gets a description of its own kind, as a pipe or a pty does: a
-read of `null` is end of file, `zero` fills, `random` and `urandom` are
-one source (`krandom_bytes()`, as Linux has them since 5.18), and every
-write is taken whole. libc's `/dev/tty` was already the same idea one
-layer up (a name that is a call, `SYS_OPEN_CTTY`).
+Linux serves `/dev/null` and friends from character drivers
+(`drivers/char/mem.c`, `random.c`) behind device nodes in a devtmpfs,
+which udev then chmods and links. FreeBSD's devfs has no nodes at all: a
+synthetic filesystem lists the kernel's devices, and there is no `mknod`.
+SaunaOS takes FreeBSD's shape, smaller: **one table**
+(`kernel/core/devnodes.c`, `kernel/include/kernel/devnodes.h`) with a row
+per device -- its name, its mode, how it opens, whether it is there now --
+and two readers of it. `sys_open()` asks it before the filesystem, so a
+device opens whatever is mounted; `devfs` (`kernel/fs/devfs.c`), a
+read-only nodev mount at `/dev` made at boot, lists and `stat()`s it. A
+name that opens is therefore always a name `ls /dev` shows, and a new
+device is a row, not a node. No major/minor numbers: nothing here
+compares them.
 
-**`/dev/null` skips the unveil list**, as OpenBSD's `pledge_namei()` lets
-it past unveil: a sandboxed program's "discard this" should not need a
-grant, and it reveals nothing. The others are checked like any path.
+What it held at first (2026-10) was only the name table, and the gaps
+that left are why it grew: `stat("/dev/null")` was ENOENT, `ls /dev`
+listed nothing, and an open `/dev/null` reported S_IFREG because it is
+seekable -- `[ -c /dev/null ]` was false.
+
+**The type is a flag, `SYS_STAT_CHR`**, beside `SYS_STAT_TTY`: set by a
+descriptor whose kind has `FD_OPS_CHARDEV` or a `.tty`, and by `stat()`
+on a mount whose backend declares `FS_CAP_DEVICES` (devfs alone);
+`getdents` says `SYS_DT_CHR` there. libc folds it into `S_IFCHR`. A flag
+rather than a type field because `struct sys_stat` keeps its size.
+
+**Permissions are the row's mode, asked as a file's are**
+(`fsperm_may_node()`): every device is root's, so `/dev/console`,
+`/dev/watchdog` and `/dev/tty1..4` (0600) are root's to open and the rest
+(0666) anyone's -- the same answer `stat()` and `ls -l` give. The VTs keep
+their own rule on top: opening one is INIT'S ALONE (below).
+
+**Three skip the unveil list** (`DEVNODE_UNVEILED`): `/dev/null`, as
+OpenBSD's `pledge_namei()` lets it past unveil -- a sandboxed program's
+"discard this" should not need a grant; `/dev/tty`, which OpenBSD lets
+past too and which never asked the sandbox before; and `/dev/stdin`/`stdout`/`stderr`, which reach only what the
+process already holds. The rest are checked like any path.
+
+**libc still opens `/dev/tty` through `SYS_OPEN_CTTY`**, though the
+kernel answers the name now: that call's row asks pledge's `tty` promise,
+`open`'s asks `rpath`, and a password prompt pledged to `stdio tty` would
+otherwise die on the open (OpenBSD's pledge lets `tty` open it).
+
+**`/dev/stdin`, `stdout` and `stderr` are the SAME description as fd 0,
+1 and 2** -- FreeBSD's fdescfs, a dup: a shared offset, and the mode
+asked must be one the descriptor has (a pipe's read end will not open for
+writing, EACCES), ENXIO when the fd is closed. `stat()` of the name says
+a 0666 character device whatever fd 0 is -- `fstat()` of what it opens
+tells the truth -- so `[ -f /dev/stdin ]` is false here where Linux's
+link would follow to the file. Linux's are symlinks
+through `/proc/self/fd`, which REOPEN a file -- a new offset, and
+`O_TRUNC` truncating it. A dup was chosen because it needs no path for
+the descriptor (a pipe or a socket has none) and does the same for every
+kind.
+
+**`/dev/full`** reads zeros and fails every write with ENOSPC, Linux's
+device for testing a full disk. **`/dev/console`** is the machine console
+(`console_fd_ops`), what tty1 also opens.
 
 **`/dev/tty1`..`/dev/tty4` are the virtual terminals** (2026-11-13), and
 opening one is INIT'S ALONE: a VT's keys belong to whoever sits at it,
@@ -1764,15 +1806,16 @@ the logged-in user's). A VT that has never been shown answers `ENXIO`,
 which is how init asks where a shell is wanted -- `kernel/include/kernel/vt.h`. An open
 of a VT no session holds hangs it up and clears it, as getty's
 `vhangup()` does: the last session's descriptors then fail as Linux's do.
+All four are listed whether or not they have been shown, as Linux lists
+tty1..tty63.
 
 **`/dev/watchdog`** (2026-11-15) is listed only while a hardware watchdog
 registered, and takes one opener at a time -- Linux's contract, init its
 feeder (`kernel/include/kernel/watchdog.h`).
 
-**What a name table cannot do**, kept on the roadmap rather than
-pretended: `stat("/dev/null")` is ENOENT (only the descriptor exists),
-`ls /dev` lists nothing, and a new device means a line in the table,
-not a node.
+**What it still is not**: a place for disks (`ata0p3` is a name in the
+block layer, `docs/decisions/storage.md`), per-pty nodes (`/dev/pts`), or
+anything a program can create.
 
 ## "Has anything changed?" is a counter in the clock page, and "wake me when it does" a watch on the wakeword
 

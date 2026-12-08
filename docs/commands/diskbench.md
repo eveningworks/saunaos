@@ -140,7 +140,7 @@ for being slower.
 
 It does not measure the *device*. Every transfer goes through the
 ordinary file syscalls and the filesystem, journal included, because a
-ring-3 program has no raw block access — there is no `/dev` here. A
+ring-3 program has no raw block access — no disk is a device under `/dev`. A
 write number is TFS3's, not AHCI's. That is also what CrystalDiskMark
 measures on a mounted volume, so it is the honest comparison rather than
 a compromise.

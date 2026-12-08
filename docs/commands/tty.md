@@ -14,8 +14,8 @@ Who owns the physical console, which process group is in front of it,
 and who is holding the keyboard. It reports and changes nothing.
 
 **This is not POSIX's `tty`.** That one prints the device name of the
-terminal on stdin (`/dev/pts/3`); SaunaOS has no device nodes, so a path
-printed here would be one this command made up. What it answers instead
+terminal on stdin (`/dev/pts/3`); SaunaOS's `/dev` has no node per
+terminal, so a path printed here would be one this command made up. What it answers instead
 is the question that actually comes up on this machine: *I typed
 something and nothing happened -- who is getting my keystrokes?* On Linux
 that takes `ps -o tpgid` plus `fuser /dev/tty`, because there is a
