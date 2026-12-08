@@ -2404,27 +2404,82 @@ separation is Linux's (`fs/fat/` is generic; the ESP is an ordinary
 mount) and Windows' (FASTFAT likewise). A driver that knew what it held
 would have to be told again for every other FAT volume.
 
-## Why a FAT32-only driver, and why it accepts an out-of-spec cluster count
+## Why FAT12 and FAT16 are FAT32's driver, with the differences at its edges
+
+Until 2026-12-08 the driver was FAT32 only and refused the others by name:
+nothing on this machine used them. DOS's floppy images changed that -- a
+DOS window's drive A: is a FAT12 image -- and the choice was where to read
+them. Linux's `fs/fat/` and Windows' FASTFAT are one driver for all three
+widths; DOSBox reads its floppies with its own userland FAT. SaunaOS
+follows Linux: the kernel driver, so the File Manager, `mount` and a DOS
+window all reach the same files, and a written floppy is checked by the
+same code as a USB stick.
 
 FAT12 and FAT16 are not "FAT32 with smaller numbers": the root directory
-is a fixed-size region rather than a cluster chain, and the FAT entries
-are 12 or 16 bits with a nibble-packed edge case. Supporting them is a
-second set of paths through every function in the file, for a format
-nothing on this machine uses. A volume that is not FAT32 is REFUSED by
-name at `probe()`, which is the parser-rejects-rather-than-guesses rule.
+is a fixed run of sectors rather than a chain, and a FAT12 entry is a byte
+and a half that straddles a sector boundary every 341 clusters. Rather
+than a second set of paths through every function, the two differences
+are kept where they can be:
 
-That choice has one visible consequence. Microsoft's spec picks the FAT
-type from the **cluster count** (below 65525 is FAT16), which exists so a
-driver implementing all three can tell them apart. This one implements
-only FAT32, so it discriminates on the BPB's FAT32-only fields instead —
-`fat_size_16 == 0`, `root_entry_count == 0`, a nonzero `fat_size_32` —
-and will therefore happily mount a small volume that `fsck.fat` would
-call FAT16. That is what lets `kernel/fs/fat32_test.c` use a 512 KiB
-image instead of a 34 MiB one, which matters because the test volume is
-a `kmalloc()` and `pmm_alloc_contiguous()` fails on a fragmented machine
-long before it fails on a small one. `format()` still picks a cluster
-size that clears the 65525 floor wherever the volume is big enough, so
-nothing SaunaOS *writes* is out of spec.
+- **The FAT, whole, in memory.** A FAT12 FAT is at most 6 KiB and a FAT16
+  one 128 KiB, so `fat_mem` holds the first copy and marks dirty sectors;
+  `fat_get()` WIDENS an entry to FAT32's values (0xFF7/0xFFF7 and up become
+  `FAT_BAD` and the end-of-chain range), so every chain test compares one
+  set of numbers. The straddling entry never meets a sector boundary.
+- **The root as a pseudo cluster**, `FAT_ROOT_FIXED` (1: no chain reaches
+  it). Three functions know it -- the walk's load, the cursor's step and
+  the free-run search, which refuses to grow it -- and everything above
+  them (create, rename, delete, `..` stored as 0) was already written
+  against "the root's cluster".
+
+The width is the **cluster count's**, Microsoft's rule for a driver that
+implements all three; FAT32 alone is still told by its layout (no root
+entry count, a 32-bit FAT size), which is what lets
+`kernel/fs/fat32_test.c` use a 512 KiB image instead of a 34 MiB one --
+the test volume is a `kmalloc()`, and `pmm_alloc_contiguous()` fails on a
+fragmented machine long before it fails on a small one. `format()` still
+picks a cluster size that clears the 65525 floor wherever the volume is
+big enough, so nothing SaunaOS *writes* is out of spec.
+
+FAT12/16 are a backend of their own NAME, `fat`, with the same functions:
+`df` and `mount` would otherwise call a floppy "fat32". They are not
+formatted or resized here -- nothing asked for it.
+
+## Why an image file's FAT is read from memory, written behind
+
+A floppy image is a FILE, and the FAT driver mounts a block device. Linux
+puts a loop device between them; so does SaunaOS (`kernel/fs/loop.c`). The
+first plan was iso9660's: read the file through the VFS with the mount's
+lock dropped around each read. FAT cannot drop it -- a directory walk, the
+FAT cache and the held directory sector live across every read -- and
+waiting on the file with it held is a CHILD-before-PARENT wait (the image
+is usually on `/`), which deadlocks against `fs_exclusive_begin()`, taken
+by `sync`, a mount and a partition write in parent-then-child order.
+
+So the image is read whole at mount and its device is memory; a kernel
+thread holding no mount's lock copies each changed 4 KiB back to the file
+within a quarter of a second, and the unmount copies what is left before
+the device goes. That is Linux's own default loop shape: buffered, writes
+landing in the backing file's page cache and written back later. The cost
+is a power cut losing the last moment's writes -- a floppy pulled
+mid-write -- and memory: an image larger than half the free memory is
+refused (a floppy is 1.5 MB).
+
+## Why a DOS window's floppies mount in a folder of its own
+
+`w16`'s sandbox is locked before the window opens, with `/` readable and
+only C:, the person's home and w16's state folder writable. A floppy chosen
+later is mounted by `automountd` (through `hlpbroker`, as a CD is), at a
+point the locked list cannot name in advance -- so it would be read-only to
+DOS. Unveiling all of `/media` read-write (Flatpak's
+`--filesystem=/media`) would give a hijacked w16 every USB stick and
+image the person has mounted. Instead the window unveils
+`/media/w16-<its pid>` before locking -- a path that need not exist yet --
+and its floppies are mounted inside it (`UDRIVE_MOUNT_IMAGE_AT`); the
+broker unmounts them when the window ends, so their writes reach the files
+and the folder goes. Whether one is mounted WRITABLE is the asker's right to
+write the file, checked by `automountd` against the asking process's user:
+the service is root, and its own right must never decide it.
 
 ## Enumerating every disk is a separate question from choosing the root
 

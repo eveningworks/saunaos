@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 87 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 230 | 349 |
+| [The GUI](#the-gui) | 234 | 350 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **659** | **1072** |
+| **Total** | **663** | **1073** |
 <!-- END at-a-glance -->
 
 
@@ -759,7 +759,11 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS's VESA lacks the 16-colour 104h and 106h, VBE 3.0's refresh rates and stereo, and a hardware cursor
 - [ ] DOS's VESA 102h (planar 800x600) refuses 4F06h and 4F07h: no scrolling or page flipping there
 - [ ] DOS's EMS lacks LIM 4.0's 55h and 56h (alter the page map and jump or call)
-- [ ] DOS: floppy images as A: -- FAT12/16 in the kernel's FAT driver first, then .img/.ima and swap (picked 2026-12-08)
+- [ ] DOS: INT 13h writes to drive A: -- refused write-protected while the kernel's FAT owns the mounted image
+- [ ] DOS: booting a floppy image (DOSBox's BOOT) -- a booter game's own boot sector, no DOS under it
+- [ ] DOS: a floppy image another program mounted first is read-only in the window -- one image, one drive, at its first point
+- [ ] FAT12/16: format a floppy image (`mkfs -t fat`), and DOS 1.x's BPB-less 160/180 KB disks, told by the media byte
+- [ ] A partitioned disk image (.img with an MBR) through the loop device -- only a bare FAT volume mounts today
 - [ ] DOS: the disc chooser outside w16's sandbox (a portal), so hlpbroker mounts only a file the person picked there
 - [ ] w16's JIT parks the x87 state for every port call-out -- ~14.5 million in Quake's timedemo, the PIT's reads above all
 - [ ] w16's JIT ends 16-bit protected-mode blocks at RETF, IRET, far CALL, INT and LAR: DOS/4GW's interrupt path in Duke 3D
@@ -773,7 +777,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS: CD audio -- a .cue's audio tracks played through MSCDEX's requests, timed by emulated time (Warcraft II's music)
 - [ ] DOS snapshots survive a w16 update: named fields with versions, QEMU's VMState shape (picked 2026-12-07)
 
-*37 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*38 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

@@ -1027,7 +1027,12 @@ the rest in the sweep. Each stays a standalone script with its own
   stay refused), `loadtest` (real mode's single-step
   trap counted across an INT 21h and a POPF clearing TF, SGDT, INT 13h
   for no drive, a 55h child PSP ended back on the parent's stack, the
-  timer's interrupt taken while spinning at a segment's offset 0) and
+  timer's interrupt taken while spinning at a segment's offset 0),
+  `int13test` (drive A:'s disk BIOS over a 1.44 MB image the check makes,
+  `--floppy`: the type, 08h's geometry and INT 1Eh's table, the first and
+  last sector by cylinder, head and sector, a write refused write-protected,
+  a sector past the track not found, the equipment word's floppy and
+  IOCTL 4408h's removable A:) and
   `filetest` (JFT handles, a dup sharing the position, find, a name
   padded with spaces opened and found, delete) run
   to their end with keys typed by scan code and the screen read back as

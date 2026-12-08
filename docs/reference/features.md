@@ -598,7 +598,9 @@ effect, speed and full screen at once and its sound card, memory and memory mana
 run, each kept per program; while a program runs the bar takes only the mouse, so Alt and F10 stay
 the program's. **Drives** changes the CD while the program runs -- another disc image (the file chooser,
 or the last five discs), Eject, and **Ctrl+F4** for the next image in the disc's folder (a game's
-second CD) -- seen by the program at once, for that run only; Help's **Keys in this window** draws
+second CD) -- seen by the program at once, for that run only; the same for **drive A:**, a FAT12 or
+FAT16 floppy image the program can WRITE (when the person may write the file), its disk BIOS reading
+the image's sectors, Ctrl+F4 changing the floppy first; Help's **Keys in this window** draws
 the window's keys as keycaps (`ui/uui_shortcuts.h`); View > Frame rate (Ctrl+F11) puts the pictures a second, the speed and a 20-second graph over the picture's corner (`ui/uui_fpsmeter.h`). The window **sizes freely** and maximizes, the picture fitted at its shape on black;
 a size the person chose stays across mode changes
 -- EDIT's menus open with a click; the wheel reaches a program that
@@ -764,6 +766,10 @@ Mount in the details pane, which names the disc's label) mounts it
 read-only at `/media/<label>` and goes there. The drive is a row under
 This computer -- "CD", with an Eject button -- and in the tray's drives
 flyout with Open and Eject; its details say which file it came from.
+A floppy's FAT image (`.img`, `.ima`) mounts the same way, "Mount as a
+floppy drive" -- writable when its file is -- through a loop device
+(`mount disk1.img /media/x` does it by hand); another `.img` still opens
+in Hex Viewer.
 
 **Notepad** is a tabbed editor in Kate's and Windows 11 Notepad's shape:
 a colour-coded command bar, a line-number gutter with the caret's line

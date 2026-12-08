@@ -1628,8 +1628,8 @@ is the next image in the same FOLDER, by name, not a list given at mount -- a ga
   an empty drive is still offered) opens Change disc image... (`uui_filedialog`, its "Disc images" row
   probing each file with `uiso_is_image()`, starting in the disc's folder), Eject (greyed with none), and
   Recent -- a greyed heading and the last five images any DOS window used, the one in the drive ticked,
-  newest first in w16's state folder (`recent-discs`; five is the menu's room). A greyed `A:  Floppy`,
-  "Not yet". Swap to the next disc, Ctrl+F4, greyed with no disc or no other image beside it -- and then
+  newest first in w16's state folder (`recent-discs`; five is the menu's room). The floppy's row
+  beside it, the same (below). Swap to the next disc, Ctrl+F4, greyed with no disc or no other image beside it -- and then
   Ctrl+F4 is the program's own key (Turbo Pascal's Evaluate), the window taking it only when it swaps. A
   folder the settings put at the CD's letter with no `cd=` is the program's drive: `D:  Folder`, greyed,
   never replaced.
@@ -1673,12 +1673,50 @@ is the next image in the same FOLDER, by name, not a list given at mount -- a ga
   `samples/dos/discimg.inc` (a `;dos: iso` source), each a README.TXT saying which disc it is -- no host
   ISO tool needed to build the image, and something to try the menu on.
 - **Tests**: `dos16_window_test.py`'s `drives_keys` -- the DOS prompt with `cd=disc1.iso`: `type
-  d:\readme.txt` reads disc one, Drives lists D: with A: greyed, Ctrl+F4 swaps to disc two and the same
+  d:\readme.txt` reads disc one, Drives lists D: and an empty A:, Ctrl+F4 swaps to disc two and the same
   command reads it, Eject leaves "Not ready reading drive D", the Recent file, and the keys sheet's caps
   drawn with the window's menu bar unchanged and Enter closing it -- red with the CPU thread's swap
   skipped and with the caps undrawn; an image written after the window started, picked from Recent,
   refused at once -- red with the rule off; `tools/hostchecks/uitest/shortcuts_uitest.c` for the widget's
   layout, colours, measures and selection, with its control.
+
+
+## The floppy drive A: as built (2026-12-08)
+
+Picks (all Recommended): the kernel's FAT driver learns FAT12/16 (a whole in-memory FAT, the fixed
+root as a pseudo cluster, a backend named `fat`); an image file reaches it through a LOOP DEVICE
+(`kernel/fs/loop.c`); floppies are read-write; INT 13h reads the image's sectors; Ctrl+F4 changes the
+floppy first. Then two re-picks once the code showed the plan's premises false: FAT cannot drop its
+lock around a read as iso9660 does, so the loop device holds the image in MEMORY and writes behind
+(Linux's buffered loop); and a DOS window's sandbox is locked before any floppy is chosen, so its
+floppies mount in a folder of its own, `/media/w16-<pid>/`, unveiled read-write before the lock
+(`docs/decisions/storage.md` has all three arguments).
+
+- **The menu**: `A:  DISK_ONE` (its label: the root's volume entry, else the boot sector's;
+  `ufatimg_label()`), "Floppy" beside its arrow, `A:  Empty` before one goes in; Change floppy
+  image... ("Floppy images", told by `ufatimg_is_image()`), Eject, Recent (`recent-floppies`). One
+  `struct drv` per drive in `dosapp16.c` -- the CD's and the floppy's -- and the few functions that
+  differ by kind switch on it.
+- **The mount**: `FLOPPY` and the path to `hlpbroker`, by the CD's rules (an image newer than the
+  broker refused), which asks automountd to mount it at `/media/w16-<pid>/<n>`
+  (`UDRIVE_MOUNT_IMAGE_AT`), WRITABLE when the asking user may write the file -- automountd is root,
+  so it checks the asker's user against the file's owner and mode. The broker unmounts every one when
+  the window ends (its pipe closes), which lands their last writes in the files and removes the folder.
+  The `floppy` setting is the start floppy, mounted the same way before the window opens.
+- **The machine**: drive A: is `g_w16_floppy` (a mount point, `W16_NO_DISC` once ejected, "" before
+  any floppy: no A:), swapped by the CPU thread between milliseconds as the CD is. A: is removable to
+  IOCTL 4408h (one answer for DOS and Windows programs, `w16_dos_fixed()`) and to `GetDriveType`; the
+  BIOS's equipment word gains its floppy bit when one goes in; INT 1Eh points at a 1.44 MB drive's
+  parameter table. **INT 13h for DL=0** (`bios16.c`'s `floppy13()`): reset, status, 02h read from the
+  IMAGE FILE by cylinder, head and sector, 04h verify, 08h's parameters (the BPB's geometry, else the
+  standard floppy of its size), 15h's type, 16h's change line; 03h and 05h refused write-protected.
+  The file is the loop device's, written behind, so a sector just written through DOS's FAT may read
+  older for up to a quarter of a second.
+- **Tests**: `fat_small_test.c` (KTESTs on a built 1.44 MB FAT12 and a FAT16 volume, chains decoded
+  from the image's own bytes), `loopmount_test` (a floppy mounted, written, unmounted and judged by
+  `ufatimg`), `dos16_hostcheck`'s `int13test` with two controls, and `dos16_window_test`'s
+  `drives_floppy` (read, COPY to A:, Ctrl+F4, the folder gone at close and the copy in the file --
+  red with the folder unveiled read-only).
 
 ## Not planned
 

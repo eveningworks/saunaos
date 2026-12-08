@@ -2804,7 +2804,7 @@ runs first**: a `doom1.wad` with one
   show it, since both keys land before the program has seen the Ctrl.
   Then the Drives menu and the keys sheet (`drives_keys`), at the DOS prompt with
   `cd=/usr/share/w16/dos/disc1.iso`: `type d:\readme.txt` reads disc one dot for dot; Drives opens
-  with its D: row, A: greyed and Swap enabled (by the rows' ink); Ctrl+F4 makes the window report
+  with its D: row, an empty A: and Swap, all enabled (by the rows' ink); Ctrl+F4 makes the window report
   `D:  DISC_TWO` and the same command, with no restart, reads disc two; Drives > D: > Eject reports
   `D:  Empty` and the command says `Not ready reading drive D`; the Recent file lists disc2 before
   disc1; an image copied in after the window started, picked from Recent, is refused at once by
@@ -2812,6 +2812,12 @@ runs first**: a `doom1.wad` with one
   face colour in runs a cap wide on the left and none among the descriptions, the bar clear of the
   sheet's window unchanged -- and Enter closes it. Shown red (2026-12-08) by a build whose CPU thread
   skipped the swap and whose caps were not drawn, and by one with hlpbroker's age rule off. Then the
+  floppy drive (`drives_floppy`), with `floppy=` a copy of `disk1.img` in the person's home made a
+  second before the window (the broker's age rule counts seconds): the A: row reads `A:  DISK_ONE`,
+  `type a:\readme.txt` reads it, `copy a:\readme.txt a:\copy.txt` writes A:, Ctrl+F4 changes the
+  FLOPPY (no CD here), both are mounted rw in `/media/w16-<pid>/`, closing the window unmounts them and
+  removes the folder, and COPY.TXT is then in `disk1.img`, read by root's own mount. Shown red
+  (2026-12-08) by a build unveiling the floppies' folder read-only: the copy and the file fail. Then the
   frame-rate readout (`frame_rate`): Ctrl+F11 draws it over the picture's corner (pixels in no DOS
   colour there, a far corner unchanged) and keeps `dos_fps=on` in win16.conf; typing raises the figure
   the window reports and idling brings it to 0; Ctrl+F11 again leaves the corner in DOS's colours alone

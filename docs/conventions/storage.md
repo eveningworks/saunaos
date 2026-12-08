@@ -1518,10 +1518,17 @@ KTEST "growing over the last cluster's tail" holds it.
 (FASTFAT likewise), and the policy that makes `/boot` **read-only by
 default** lives in `mount_boot_auto()` where a policy belongs.
 
-What the driver deliberately is not: **not FAT12/FAT16** (a different
-root-directory layout and FAT width — a whole second set of paths for a
-format nothing here uses, so a non-FAT32 volume is refused by name);
-**not addressed in its own sectors** (`fat32_parse_bpb()` scales every BPB
+**FAT12 and FAT16 are the same driver under their own backend, `fat_ops`
+("fat")**, each probe claiming only its own widths. The differences are
+kept at the edges: a FAT12/16 entry is read and written in a WHOLE
+IN-MEMORY COPY of the first FAT (a FAT12 entry straddles sectors) and
+WIDENED to FAT32's numbers there, so no chain test names a width; the
+fixed root is the pseudo cluster `FAT_ROOT_FIXED`, which only
+`walk_load()`, `dir_step()` and `dir_find_run()` know -- **a new directory
+walk goes through those three, or it walks the FAT as a root**. Neither is
+formatted nor resized here.
+
+What the driver deliberately is not: **not addressed in its own sectors** (`fat32_parse_bpb()` scales every BPB
 field to the block layer's 512-byte units, so a 4096-byte-sector volume
 runs the same code -- correctly and slowly, one 512-byte sector per
 transfer); **not
@@ -1540,13 +1547,20 @@ grows — the other order publishes a length reaching into clusters the
 FAT does not link yet. Shrinking reverses it: the entry stops
 referencing the clusters before they are freed.
 
-**A cluster count below 65525 is out of spec, and this driver accepts
-it.** That threshold exists to tell FAT12/16/32 apart in a driver
-implementing all three; this one implements only FAT32 and
-discriminates on the BPB's FAT32-only fields (`fat_size_16 == 0`,
-`root_entry_count == 0`, a nonzero `fat_size_32`). It is what lets a
-512 KiB KTEST volume exist; `format()` still picks a cluster size that
-clears the floor wherever the volume is big enough.
+**FAT32 is told by its LAYOUT, FAT12/16 by the cluster count.** A BPB
+with no root entry count and a 32-bit FAT size is FAT32 whatever its
+cluster count (a 512 KiB KTEST volume is 976 clusters); one with a root
+entry count is FAT12 below 4085 clusters, FAT16 below 65525, and refused
+above. `format()` still picks a cluster size that clears the floor
+wherever the volume is big enough.
+
+**A BACKEND THAT HOLDS ITS LOCK ACROSS A READ NEVER READS A FILE
+SYNCHRONOUSLY.** The file is usually on `/`, its parent mount, and
+`fs_exclusive_begin()` takes parent before child: FAT over a loop device
+reads the image from MEMORY and a kernel thread (`loopd`) writes it back
+(`kernel/fs/loop.c`); iso9660 drops its lock around each read instead
+(`mount_drop_begin()`), which only a backend holding no state across a
+read may do.
 
 **The LFN set is stored in REVERSE** — highest index first on disk,
 carrying the `0x40` "last" bit — and writing it forwards produces a name

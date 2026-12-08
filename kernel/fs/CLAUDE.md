@@ -32,7 +32,10 @@ which keeps the rules that bite callers elsewhere.
   (`mount_io_drain()`), and an allocating write must never drop it. A backend that reads a FILE (iso9660's image,
   usually on its PARENT mount) drops it with `mount_drop_begin()` instead
   -- a gap would deadlock against exclusion, which drains gaps holding
-  `/` (`docs/conventions/storage.md`).
+  `/` (`docs/conventions/storage.md`). **One that keeps state across a
+  read (FAT) cannot drop it, so it never reads a file at all**: a FAT
+  image goes through `loop.c`, the image in memory and `loopd` writing
+  it back -- never a synchronous child-to-parent wait.
   **Every block allocator must flush the TRIM queue before handing out
   a block**: a delete's queued discards cross its gaps on that promise.
   **A tfs3 inode changes only through `t3_txn_stage_inode()`** -- the
