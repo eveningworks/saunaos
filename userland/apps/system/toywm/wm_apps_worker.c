@@ -8,6 +8,9 @@
 #include "base/uworker.h"
 #include "media/icon_cache.h"
 #include "base/ulistdir.h"   // the tray's icon set
+#include "wm_watch.h"        // the settings' change counter: a new menu size re-warms
+#include "wm_tray.h"
+#include "ui/uui_menubar.h"
 #include <stdlib.h>
 
 #define SIZES_MAX 8
@@ -103,13 +106,16 @@ void wm_icons_poll(void) {
     uworker_submit(&g_icons.job);
 }
 
-// ---- the tray's pictures, decoded before they are first shown -------------
+// ---- the tray's and the menus' pictures, decoded before they are first shown
 //
 // A tray item changes picture with its state (connecting, a battery level),
-// and a picture first shown as its placeholder flickers: the tray's own
-// set (/usr/share/icons/tray-*) is decoded on the worker at start, at the
-// tray's size, and installed whole.
-static struct { struct uworker_job job; struct icon_batch b; int size; } g_tray;
+// and a picture first shown as its placeholder flickers -- as does a
+// menu's row the first time the menu opens after boot. Both sets
+// (/usr/share/icons/tray-* and tb-*) are decoded on the worker at start,
+// each at its own size, and installed whole.
+static struct { struct uworker_job job; struct icon_batch b; int tray, menu; } g_tray;
+static int g_warmed;
+int wm_icons_warmed(void) { return g_warmed; }
 
 static void tray_run(struct uworker_job *j) {
     (void)j;
@@ -117,24 +123,40 @@ static void tray_run(struct uworker_job *j) {
     int n = ulistdir("/usr/share/icons", &e);
     for (int i = 0; i < n; i++) {
         size_t l = strlen(e[i].name);
-        if (strncmp(e[i].name, "tray-", 5) || l < 9 || strcmp(e[i].name + l - 4, ".qoi")) continue;
+        if (l < 8 || strcmp(e[i].name + l - 4, ".qoi")) continue;
+        int size = !strncmp(e[i].name, "tray-", 5) ? g_tray.tray
+                 : !strncmp(e[i].name, "tb-", 3)   ? g_tray.menu : 0;
+        if (size <= 0) continue;
         e[i].name[l - 4] = '\0';
-        icon_batch_add(&g_tray.b, e[i].name, g_tray.size);
+        icon_batch_add(&g_tray.b, e[i].name, size);
     }
     if (n > 0) free(e);
     icon_batch_decode(&g_tray.b);
 }
 
-void wm_icons_warm_tray(int size) {
-    if (size <= 0 || uworker_busy(&g_tray.job)) return;
-    g_tray.size = size;
+int wm_icons_warm(int tray, int menu) {
+    if (uworker_busy(&g_tray.job)) return 0;
+    g_tray.tray = tray;
+    g_tray.menu = menu;
     g_tray.job.run = tray_run;
     uworker_submit(&g_tray.job);
+    return 1;
+}
+
+// A settings change that moves either size (menu spacing, the display
+// scale) warms the set again at the new one; the old size's entries stay.
+void wm_icons_config_poll(void) {
+    static uint64_t seen;
+    uint64_t gen = wm_watch_config_gen();
+    if (!g_warmed || gen == seen) return;
+    int tray = wm_tray_icon_size(), menu = uui_menubar_icon_px();
+    if ((tray == g_tray.tray && menu == g_tray.menu) || wm_icons_warm(tray, menu)) seen = gen;
 }
 
 static void tray_poll(void) {
     if (!uworker_take(&g_tray.job)) return;
     icon_cache_install(&g_tray.b);
+    g_warmed = 1;
     wm_damage_rect(0, 0, screen_w, screen_h);
     WM_REDRAW();
 }

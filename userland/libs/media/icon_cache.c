@@ -10,15 +10,14 @@
 
 #define ICON_DIR       "/usr/share/icons"
 #define ICON_NAME_MAX  24
-// SIZED FROM THE REAL WORKING SET, which is apps x sizes: ~14 registry
-// entries against the desktop grid, the taskbar, a title bar, a Start
-// menu row, the Start button and a sidebar. 32 was set when the comment
-// below said "eleven apps and three sizes" -- which is 33, already over
-// its own cap, and the wholesale drop below then re-decoded every icon
-// on EVERY frame. Measured: opening the Start menu took a desktop from
-// 30 cached to the cap, after which the count collapsed to 18, 20, 14,
-// 6 frame after frame and the WM logged 100-260 ms frames.
-#define ICON_CACHE_MAX 96
+
+// THE CACHE GROWS TO FIT the files x the sizes drawn -- every fixed cap
+// here has been under the working set. An entry is its own allocation,
+// so icon_get()'s pointer stays put however the table grows. A NAME THAT
+// IS NOT THERE is the one thing a client chooses freely (a notification's
+// icon), so those entries are a pool of ICON_MISSING_MAX, reused oldest
+// first -- safe, as icon_get() hands out no pointer for one.
+#define ICON_MISSING_MAX 64
 
 struct icon_entry {
     char name[ICON_NAME_MAX];
@@ -26,34 +25,84 @@ struct icon_entry {
     int missing;          // looked for and not there: remembered, so a
                           // fallback icon costs one failed open, not one
                           // per frame
-    unsigned long long used; // last hit, for the LRU below
     struct uimg img;      // scaled to `size`; px is NULL when missing
-    int deferred;         // its decode is on a worker: never evicted, or the
-                          // install would find no entry and it would defer again
+    int deferred;         // its decode is on a worker: missing until installed
 };
 
-static struct icon_entry g_cache[ICON_CACHE_MAX];
-static int g_count;
-static unsigned long long g_clock;   // monotonic, for `used`
-static int g_evictions;              // reported by `gui icons`
+static struct icon_entry **g_cache;
+static int g_count, g_cap;
 static unsigned long g_inline;       // decodes icon_get() did itself
+static unsigned long g_misses;       // ...and misses it queued instead: a placeholder drawn
 static int g_defer;                  // icon_cache_defer(): a miss is queued, not decoded
 static struct icon_batch g_deferred; // ...here, until icon_cache_take_deferred()
 
 void icon_cache_invalidate(void) {
-    for (int i = 0; i < g_count; i++) uimg_free(&g_cache[i].img);
-    k_memset(g_cache, 0, sizeof g_cache);
+    for (int i = 0; i < g_count; i++) {
+        uimg_free(&g_cache[i]->img);
+        free(g_cache[i]);
+    }
     g_count = 0;
 }
 
 int icon_cache_count(void) { return g_count; }
-int icon_cache_evictions(void) { return g_evictions; }
 
 static struct icon_entry *find(const char *name, int size) {
     for (int i = 0; i < g_count; i++)
-        if (g_cache[i].size == size && k_strcmp(g_cache[i].name, name) == 0)
-            return &g_cache[i];
+        if (g_cache[i]->size == size && k_strcmp(g_cache[i]->name, name) == 0)
+            return g_cache[i];
     return NULL;
+}
+
+// A not-found entry to reuse once ICON_MISSING_MAX of them are kept, or NULL.
+static struct icon_entry *reuse_missing(void) {
+    static int next;
+    int n = 0, first = -1;
+    for (int i = 0; i < g_count; i++)
+        if (g_cache[i]->missing && !g_cache[i]->deferred) {
+            n++;
+            if (first < 0 && i >= next) first = i;
+        }
+    if (n < ICON_MISSING_MAX) return NULL;
+    if (first < 0)
+        for (int i = 0; i < g_count && first < 0; i++)
+            if (g_cache[i]->missing && !g_cache[i]->deferred) first = i;
+    static int said;
+    if (!said++) ulogf("icons: %d names not found -- reusing their entries\n", n);
+    next = first + 1;
+    return g_cache[first];
+}
+
+// A new entry for (name, size), missing until decoded; NULL when memory
+// ran out (logged once -- the caller draws its letter tile).
+static struct icon_entry *add(const char *name, int size) {
+    struct icon_entry *e = reuse_missing();
+    if (e) {
+        uimg_free(&e->img);
+        k_memset(e, 0, sizeof *e);
+        k_strlcpy(e->name, name, sizeof e->name);
+        e->size = size;
+        e->missing = 1;
+        return e;
+    }
+    if (g_count == g_cap) {
+        int cap = g_cap ? 2 * g_cap : 128;
+        struct icon_entry **t = realloc(g_cache, (size_t)cap * sizeof *t);
+        if (!t) goto oom;
+        g_cache = t;
+        g_cap = cap;
+    }
+    e = calloc(1, sizeof *e);
+    if (!e) goto oom;
+    k_strlcpy(e->name, name, sizeof e->name);
+    e->size = size;
+    e->missing = 1;
+    g_cache[g_count++] = e;
+    return e;
+oom: {
+        static int said;
+        if (!said++) ulogf("icons: out of memory caching %s at %d\n", name, size);
+        return NULL;
+    }
 }
 
 // The file for `name`, decoded and scaled into *out: 0, or -1 (logged).
@@ -83,47 +132,13 @@ const struct uimg *icon_get(const char *name, int size) {
     if (!name || !name[0] || size <= 0) return NULL;
 
     struct icon_entry *e = find(name, size);
-    if (e) { e->used = ++g_clock; return e->missing ? NULL : &e->img; }
-
-    // FULL DROPS ONE ENTRY, NOT ALL OF THEM. It used to drop the cache
-    // wholesale, on the reasoning that the cap was never reached -- and
-    // when it was, the next frame re-decoded everything and hit the cap
-    // again, so the cache became a decode-per-frame with extra steps.
-    // A single LRU eviction degrades instead: a working set one entry
-    // over the cap costs one decode per frame, not thirty.
-    //
-    // THE CAP IS STILL WHAT MATTERS. An LRU over a cap below the working
-    // set thrashes just as surely, only more slowly -- which is why
-    // `gui icons` reports the eviction count, so the next time this is
-    // too small it says so instead of being silently slow.
-    if (g_count >= ICON_CACHE_MAX) {
-        int lru = -1;
-        for (int i = 0; i < g_count; i++)
-            if (!g_cache[i].deferred && (lru < 0 || g_cache[i].used < g_cache[lru].used)) lru = i;
-        if (lru < 0) return NULL;   // every entry is on its way: the letter tile, for now
-        if (!g_evictions)
-            ulogf("icons: cache full (%d entries) -- evicting, see `gui icons`\n",
-                  ICON_CACHE_MAX);
-        g_evictions++;
-        uimg_free(&g_cache[lru].img);
-        g_cache[lru] = g_cache[g_count - 1];
-        g_count--;
-    }
-
-    e = &g_cache[g_count++];
-    // CLEARED: after an eviction this slot still holds a copy of the entry
-    // moved down, its pixels included -- a failed decode left that alias
-    // behind, freed twice at the next eviction.
-    k_memset(e, 0, sizeof *e);
-    e->used = ++g_clock;
-    k_strlcpy(e->name, name, sizeof e->name);
-    e->size = size;
-    e->missing = 1;
+    if (e) return e->missing ? NULL : &e->img;
+    if (!(e = add(name, size))) return NULL;
 
     // DEFERRED: missing until the batch it joined is installed -- the
     // caller draws its letter tile meanwhile, as for an icon with no file.
     // A batch that could not take it decodes here after all.
-    if (g_defer && icon_batch_add(&g_deferred, name, size)) { e->deferred = 1; return NULL; }
+    if (g_defer && icon_batch_add(&g_deferred, name, size)) { e->deferred = 1; g_misses++; return NULL; }
     g_inline++;
     if (decode(name, size, &e->img) == 0) e->missing = 0;
     return e->missing ? NULL : &e->img;
@@ -170,8 +185,8 @@ int icon_cache_sizes(int *out, int max) {
     int n = 0;
     for (int i = 0; i < g_count; i++) {
         int seen = 0;
-        for (int k = 0; k < n; k++) seen |= out[k] == g_cache[i].size;
-        if (!seen && n < max) out[n++] = g_cache[i].size;
+        for (int k = 0; k < n; k++) seen |= out[k] == g_cache[i]->size;
+        if (!seen && n < max) out[n++] = g_cache[i]->size;
     }
     return n;
 }
@@ -186,12 +201,7 @@ void icon_cache_install(struct icon_batch *b) {
         struct icon_batch_item *it = &b->items[i];
         struct icon_entry *e = find(it->name, it->size);
         if (!e) {
-            if (g_count >= ICON_CACHE_MAX) continue;   // never evicts for a prefetch
-            e = &g_cache[g_count++];
-            k_memset(e, 0, sizeof *e);
-            k_strlcpy(e->name, it->name, sizeof e->name);
-            e->size = it->size;
-            e->used = ++g_clock;
+            if (!(e = add(it->name, it->size))) continue;   // its pixels freed with the batch
         } else {
             uimg_free(&e->img);
         }
@@ -212,3 +222,4 @@ void icon_batch_free(struct icon_batch *b) {
 }
 
 unsigned long icon_cache_inline_decodes(void) { return g_inline; }
+unsigned long icon_cache_deferred_misses(void) { return g_misses; }

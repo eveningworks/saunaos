@@ -287,6 +287,16 @@ CONTROLS = [
      "        if (it->accel) {                     // a submenu's too",
      "        if (!is_sub(it) && it->accel) {      // a submenu's too",
      ["menuvalue"]),
+    # The icon cache capped again (an LRU at 96 dropped a menu's warmed
+    # icons), and its not-found pool unbounded (a client's names, kept).
+    ("userland/libs/media/icon_cache.c",
+     "    if (g_count == g_cap) {\n",
+     "    if (g_count >= 96) return NULL;\n    if (g_count == g_cap) {\n",
+     ["iconcache"]),
+    ("userland/libs/media/icon_cache.c",
+     "#define ICON_MISSING_MAX 64\n",
+     "#define ICON_MISSING_MAX 100000\n",
+     ["iconcache"]),
     # A hidden file shown at full strength: the fade never asks the name,
     # and the icons view washes only a cut's art.
     ("userland/libs/ui/uui_fileview.c",

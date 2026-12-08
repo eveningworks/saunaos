@@ -81,14 +81,13 @@ int icon_cache_take_deferred(struct icon_batch *out);
 // what a test reads to see that a reload decoded nothing on the frame.
 unsigned long icon_cache_inline_decodes(void);
 
+// Misses icon_get() queued under icon_cache_defer() since start: each drew
+// the placeholder once -- what a test reads to see an icon was warmed.
+unsigned long icon_cache_deferred_misses(void);
+
 // How many entries are live, for `gui icons` and for a test that wants
 // to prove the cache is a cache rather than a decode per frame.
 int icon_cache_count(void);
-
-// How many entries have been evicted since boot. Non-zero means the cap
-// is below the working set, which is the thrash this cache exists to
-// avoid -- reported by `gui icons`.
-int icon_cache_evictions(void);
 
 #ifdef __cplusplus
 }

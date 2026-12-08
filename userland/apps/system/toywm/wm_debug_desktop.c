@@ -7,6 +7,7 @@
 #include "desktop.h"   // desktop_icon_geometry -- `gui icons`
 #include "wm_taskbar.h"
 #include "media/icon_cache.h"
+#include "wm_apps_worker.h"   // wm_icons_warmed()
 #include "wm_tray.h"
 #include "osk.h"
 #include "start_menu.h"
@@ -770,9 +771,10 @@ void cmd_icons(struct dbg_out *o, int json) {
         // ...and the desktop's icons themselves: rect and label line
         // count per visible entry, from the same function the hit test
         // uses, so a test clicks what the desktop says is there.
-        dbg_out_printf(o, "{\"cached\":%d,\"evictions\":%d,\"size\":%d,\"size_word\":\"%s\",\"icons\":[",
-                       n, icon_cache_evictions(), desktop_icon_px(),
-                       desktop_icon_size_word());
+        dbg_out_printf(o, "{\"cached\":%d,\"deferred\":%lu,\"warmed\":%d,"
+                       "\"size\":%d,\"size_word\":\"%s\",\"icons\":[",
+                       n, icon_cache_deferred_misses(), wm_icons_warmed(),
+                       desktop_icon_px(), desktop_icon_size_word());
         int first = 1;
         for (int i = 0; i < desktop_icon_count(); i++) {
             const char *name, *kind; int x, y, w, h, lines, peeks = 0;
@@ -795,5 +797,5 @@ void cmd_icons(struct dbg_out *o, int json) {
         return;
     }
     dbg_out_printf(o, "icons: %d cached (name,size pairs decoded and scaled), "
-                   "%d evicted\r\n", n, icon_cache_evictions());
+                   "%lu drawn as a placeholder first\r\n", n, icon_cache_deferred_misses());
 }

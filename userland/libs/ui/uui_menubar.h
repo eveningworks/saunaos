@@ -197,6 +197,10 @@ static inline int uui_menubar_height(const struct uui_menubar *m) {
 }
 
 // The strip. Draw it with the rest of the window's chrome.
+// The size a menu row's icon is drawn at, under the spacing setting now
+// in force -- what to decode a menu's icons at ahead of its first open.
+int uui_menubar_icon_px(void);
+
 void uui_menubar_draw(struct ugfx_surface *s, const struct uui_menubar *m);
 
 // **Call this AFTER every other widget has drawn.** Drawing is

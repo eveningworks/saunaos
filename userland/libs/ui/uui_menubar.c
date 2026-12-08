@@ -61,9 +61,16 @@ static int air_for(int sp) {
 }
 static int air(void) { return air_for(g_spacing); }   // card padding, pill inset
 static int row_pad(void)  { return unit() + unit() / 4; } // inside the pill, either side
-static int icon_px(void)  {
+static int icon_px_for(int sp) {
     int c = ugfx_char_h();
-    return g_spacing == SPACING_DENSE ? c : g_spacing == SPACING_COMPACT ? c + 2 : c + 3;
+    return sp == SPACING_DENSE ? c : sp == SPACING_COMPACT ? c + 2 : c + 3;
+}
+static int icon_px(void)  { return icon_px_for(g_spacing); }
+// Read here, not into g_spacing: that changes only as a menu opens.
+int uui_menubar_icon_px(void) {
+    char v[16];
+    return icon_px_for(usetting_get("desktop.menu_spacing", v, sizeof v) ? spacing_of(v)
+                                                                       : SPACING_COMFORTABLE);
 }
 static int gutter(void)   { return icon_px() + unit() * 3 / 2; } // icon/tick + gap to the label
 static int arrow_col(void){ return unit() * 2; } // the submenu chevron, with air before it

@@ -37,6 +37,7 @@
 #include "wm_anim.h"   // wm_damage_window_rect(): a window's rect plus its shadow
 #include "wm_idle.h"
 #include "wm_apps_worker.h"
+#include "ui/uui_menubar.h"   // uui_menubar_icon_px(): the menus' icons warmed at start
 #include "base/uworker.h"
 #include "wm_background.h"
 #include "wm_dnd.h"
@@ -1659,6 +1660,7 @@ void wm_run(void) {
         // to the wrong file.
         wmwd_phase("wallpaper");
         desktop_poll_config();
+        wm_icons_config_poll();   // a new menu or tray size: its icons warmed again
         wm_bg_poll();   // the live background follows the picture's settings
 
         // The Start button's appearance, on the same counter. Its own
@@ -2336,7 +2338,7 @@ void wm_run(void) {
             announced_ready = 1;
             sys_notify_ready();
             wm_iowatch_start();
-            wm_icons_warm_tray(wm_tray_icon_size());
+            wm_icons_warm(wm_tray_icon_size(), uui_menubar_icon_px());
         }
 
         wmwd_frame_end();
