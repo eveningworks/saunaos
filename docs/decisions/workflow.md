@@ -558,7 +558,11 @@ spinlock, on only when the flag is.
 **The build stamps are masked before hashing.** The commit id, the full
 SHA and the build time are compiled into the kernel, toywm, tosh,
 Settings and others (`gen_version.sh`), so unmasked every build reran
-every tool. Masking makes an unchanged rebuild hash the same -- measured:
+every tool. **The stamps are read from the built `kernel.bin`, never from
+`version.h`**: any `make`, a dry run included, rewrites `version.h` for the
+commit checked out while the binaries stay the last build's, and masking
+with that id hashed every binary as changed (measured: a tools-only
+commit, then a full run that skipped nothing). Masking makes an unchanged rebuild hash the same -- measured:
 the build is otherwise byte-reproducible. A `-dirty` id is longer than a
 clean one, which moves everything after it, so an uncommitted build and a
 commit never match; four entries are kept per tool so a gate on a commit

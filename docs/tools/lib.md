@@ -193,7 +193,8 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   -- a missing path and a folder's names count -- and every repository
   file its Pythons read (`hostdeps.py`). **The build stamps are masked**
   (the commit id, the SHA, the build time, compiled into the kernel and
-  toywm), so a rebuild alone changes nothing; a `-dirty` build and a
+  toywm, and read from `build/kernel.bin`'s own line -- `version.h` follows
+  the checkout, not the build), so a rebuild alone changes nothing; a `-dirty` build and a
   commit never match, which is why four entries are kept. `--why NAME`
   says what would make a tool run, `--list` and `--clear` the entries,
   kept beside the test history.

@@ -22,7 +22,8 @@ cannot go stale the way a hand-kept map would:
 
 THE BUILD STAMPS ARE MASKED before anything is hashed: the commit id,
 the full SHA and the build time are compiled into the kernel, toywm, tosh
-and others (kernel/include/api/version.h, build_date.h, build_stamp.h),
+and others (kernel/include/api/version.h, build_date.h, build_stamp.h;
+which values, stamps() reads from the BUILT kernel),
 so unmasked every commit would rerun every tool. A `-dirty` id is longer
 than a clean one, which moves everything after it in a binary, so an
 uncommitted build and a commit never match -- which is why a tool keeps
@@ -88,23 +89,45 @@ def _sha(data):
 
 
 def stamps():
-    """This build's stamp strings, longest first, as bytes: what masking
-    replaces. A full SHA is masked before the short id it starts with."""
+    """The stamp strings of the build being hashed, longest first, as
+    bytes: what masking replaces. READ FROM build/kernel.bin, not from
+    version.h: any `make` -- a dry run included -- rewrites version.h for
+    the commit checked out, while the binaries stay the last build's until
+    the next one, and masking with the wrong id hashes every binary as
+    changed. version.h is the fallback for a kernel without the line."""
     out = set()
-    for rel in STAMP_HEADERS:
-        try:
-            with open(os.path.join(REPO, rel)) as f:
-                text = f.read()
-        except OSError:
-            continue
-        for m in re.finditer(r'#define\s+(\w+)\s+"([^"]*)"', text):
-            if m.group(1) in STAMP_MACROS and len(m.group(2)) >= 7:
-                out.add(m.group(2))
-                sha = re.search(r"[0-9a-f]{40}", m.group(2))
-                if sha:
-                    out.add(sha.group(0))
-            if m.group(1) == "SAUNAOS_BUILD_ID":
-                out.add(m.group(2).split("-")[0])   # the bare id, inside "(id-dirty)"
+    try:
+        with open(os.path.join(REPO, "build/kernel.bin"), "rb") as f:
+            kernel = f.read()
+    except OSError:
+        kernel = b""
+    m = re.search(rb"SaunaOS [^\0()]* \(([0-9a-f]{7,40})((?:-dirty)?)\) built "
+                  rb"(\d{4}-\d\d-\d\d \d\d:\d\d)(:\d\d)?", kernel)
+    if m:
+        bid, dirty, minute, secs = (g.decode() if g else "" for g in m.groups())
+        out.update({bid, bid + dirty, minute, minute + secs})
+        try:   # the full SHA is in userland's source URL, not the kernel
+            sha = subprocess.run(["git", "rev-parse", "--verify", "--quiet", bid + "^{commit}"],
+                                 cwd=REPO, capture_output=True, text=True, timeout=20).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            sha = ""
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            out.add(sha)
+    else:
+        for rel in STAMP_HEADERS:
+            try:
+                with open(os.path.join(REPO, rel)) as f:
+                    text = f.read()
+            except OSError:
+                continue
+            for d in re.finditer(r'#define\s+(\w+)\s+"([^"]*)"', text):
+                if d.group(1) in STAMP_MACROS:
+                    out.add(d.group(2))
+                    full = re.search(r"[0-9a-f]{40}", d.group(2))
+                    if full:
+                        out.add(full.group(0))
+                if d.group(1) == "SAUNAOS_BUILD_ID":
+                    out.add(d.group(2).split("-")[0])
     return sorted((s.encode() for s in out if len(s) >= 7), key=len, reverse=True)
 
 
@@ -199,7 +222,15 @@ def run_key(boot_words=()):
 
 
 def build_id():
-    """The build the image is made from: version.h's id ("60435bd0a-dirty")."""
+    """The build the image is made from ("60435bd0a-dirty"): the kernel's
+    own line, else version.h's."""
+    try:
+        with open(os.path.join(REPO, "build/kernel.bin"), "rb") as f:
+            m = re.search(rb"SaunaOS [^\0()]* \(([0-9a-f]{7,40}(?:-dirty)?)\) built ", f.read())
+        if m:
+            return m.group(1).decode()
+    except OSError:
+        pass
     try:
         with open(os.path.join(REPO, "kernel/include/api/version.h")) as f:
             m = re.search(r'#define\s+SAUNAOS_BUILD_ID\s+"([^"]*)"', f.read())
