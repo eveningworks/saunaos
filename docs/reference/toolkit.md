@@ -320,6 +320,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_segbar.h` | uui_segbar -- a WHOLE split into SEGMENTS side by side, each as wide as its share and one selected: a disk's partitions and its free space (Disks), the way GNOME Disks' volume map and Windows' Disk... |
 | `uui_segmented.h` | A SEGMENTED CONTROL: two to four mutually-exclusive choices as one row of joined buttons, the chosen one filled -- macOS's NSSegmentedControl, Windows' and KDE's view switchers. |
 | `uui_setting_row.h` | ONE SETTING AS A CARD: its name and a line or two of description on the left, its control on the right -- or, for a control too wide to sit beside the text (a radio list, a long field), under it. |
+| `uui_shortcuts.h` | uui_shortcuts -- A SHEET OF KEYBOARD SHORTCUTS: each key drawn as a small rounded keycap, "+" between the keys of a chord, what it does beside it, the rows grouped under small headings -- GtkShortc... |
 | `uui_sidebar.h` | A NAVIGATION SIDEBAR: bold section headings with selectable items under them. |
 | `uui_signin.h` | A SIGN-IN DIALOG for any app with a uui_dialog: a title, a line or two saying who is asking, a user name, a password, and optionally a Remember row -- the form, its checks, and the wiping. |
 | `uui_siteperm.h` | uui_siteperm -- A SITE'S PERMISSION, SHOWN TWO WAYS: as a ROW to set it (a caption, then Default / Allow / Block -- Chrome's page-info rows), and as an ASK when something was refused (a card under... |
