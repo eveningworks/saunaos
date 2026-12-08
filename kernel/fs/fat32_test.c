@@ -15,12 +15,11 @@
 // silently truncating -- and small enough that kmalloc()'s contiguous
 // allocation succeeds on a fragmented machine.
 //
-// FAT32 BELOW 65525 CLUSTERS IS OUT OF SPEC for a generic driver, and
-// this volume is (976 clusters). That threshold exists to tell FAT12,
-// FAT16 and FAT32 apart in a driver implementing all three; this one
-// implements only FAT32 and discriminates on the BPB's FAT32-only
-// fields instead -- see fat32_parse_bpb(). Said here because the number will
-// look wrong to anyone who knows the spec.
+// FAT32 BELOW 65525 CLUSTERS IS OUT OF SPEC, and this volume is (976
+// clusters): fat32_parse_bpb() tells FAT32 by its LAYOUT (no root entry
+// count, a 32-bit FAT size), and only FAT12/16 by the count. Said here
+// because the number will look wrong to anyone who knows the spec.
+// FAT12/16 have their own tests (fat_small_test.c).
 //
 // WHAT A BROKEN VERSION WOULD STILL PASS, and therefore what these
 // avoid: a single short file in the root directory works on almost any

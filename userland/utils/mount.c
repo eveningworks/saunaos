@@ -14,7 +14,9 @@
 //
 // A DISC IMAGE is a FILE as the source -- `mount DKMMSCIE.iso /mnt`, or
 // with `-t iso9660` -- mounted read-only straight from the file (Linux's
-// `mount -o loop`, with no loop device: kernel/fs/iso9660.c).
+// `mount -o loop`, with no loop device: kernel/fs/iso9660.c); a FAT
+// floppy's image through a loop device (kernel/fs/loop.c), writable
+// unless -r.
 //
 // A NETWORK SHARE is `-t smb //server/share`: there is no kernel SMB
 // client, so this starts the process that is one (`smbfsd --url`), which
@@ -36,7 +38,7 @@
 static const char *USAGE =
     "mount [-r] [-t <fstype>] [-o size=<n>[K|M|G],mode=<octal>,uid=<n>,gid=<n>] <device|partition|none> <mountpoint>\n"
     "       mount -t smb [-o user=<name>] //<server>/<share> <mountpoint>\n"
-    "       mount [-t iso9660] <image.iso> <mountpoint>\n"
+    "       mount [-r] [-t iso9660] <image.iso|image.img> <mountpoint>\n"
     "       mount                  list what is mounted";
 
 // `-o size=` and nothing else. Linux's -o is a comma-separated string a
@@ -105,7 +107,8 @@ static int list(void) {
         if (n <= 0) break;
         if (!(fs.flags & QUERY_FS_MOUNTED)) continue;
         if (fs.flags & QUERY_FS_IMAGE) {
-            snprintf(line, sizeof line, "%-8s %-14s %-8s ro,image\n", fs.source, fs.point, fs.name);
+            snprintf(line, sizeof line, "%-8s %-14s %-8s %s,image\n", fs.source, fs.point, fs.name,
+                     (fs.flags & QUERY_FS_RDONLY) ? "ro" : "rw");
         } else if (fs.flags & QUERY_FS_REMOTE) {
             // A share: its source instead of a device, and what its
             // server last said rather than a durability that means nothing.
@@ -195,7 +198,7 @@ int main(int argc, char **argv) {
     if (!strcmp(req.fstype, "iso9660") ||
         (strcmp(argv[i], "none") && sys_stat(argv[i], &st) == 0 && !st.is_dir)) {
         req.point = argv[i + 1];
-        req.fstype[0] = 0;
+        if (strcmp(req.fstype, "iso9660")) req.fstype[0] = 0;   // -t iso9660: a CD or nothing, no loop
         if (sys_mount_image(&req, argv[i]) < 0) {
             cmd_fail("mount", argv[i]);
             return 1;

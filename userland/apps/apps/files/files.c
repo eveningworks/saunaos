@@ -598,6 +598,7 @@ static int build_ctx_items(void) {
         if (ctx_items[i].code == CMD_PIN && (!is_dir || pinned)) continue;
         if (ctx_items[i].code == CMD_UNPIN && (!is_dir || !pinned)) continue;
         g_ctx_built[n++] = ctx_items[i];
+        if (ctx_items[i].code == CMD_MOUNT_IMAGE) g_ctx_built[n - 1].label = disc_mount_label();
         if (ctx_items[i].code == acts_after)
             for (int k = 0; k < g_nacts; k++)
                 g_ctx_built[n++] = (struct uui_menu_item)UUI_MENU(g_acts[k].name, CMD_ACTION_FIRST + k, 0);
@@ -1194,7 +1195,16 @@ static void open_dropdown(int code) {
     case CMD_MENU_FKIND: items = fkind_items; n = (int)(sizeof fkind_items / sizeof fkind_items[0]); break;
     case CMD_MENU_FDATE: items = fdate_items; n = (int)(sizeof fdate_items / sizeof fdate_items[0]); break;
     case CMD_MENU_FSIZE: items = fsize_items; n = (int)(sizeof fsize_items / sizeof fsize_items[0]); break;
-    default:            items = more_items; n = (int)(sizeof more_items / sizeof more_items[0]); break;
+    default: {
+        // More's Mount row names the drive the selected image becomes.
+        static struct uui_menu_item more[sizeof more_items / sizeof more_items[0]];
+        n = (int)(sizeof more_items / sizeof more_items[0]);
+        memcpy(more, more_items, sizeof more);
+        for (int i = 0; i < n; i++)
+            if (more[i].code == CMD_MOUNT_IMAGE) more[i].label = disc_mount_label();
+        items = more;
+        break;
+    }
     }
     int x = 0, y = 0, w = 0, h = 0;
     const struct uui_toolbar *tb = code == CMD_MENU_FKIND || code == CMD_MENU_FDATE ||
@@ -1346,7 +1356,7 @@ void do_command(struct uapp *a, int code) {
     case CMD_MOUNT_IMAGE: {
         char *path = disc_selected();
         if (path) disc_open(g_active, path);
-        else set_note("select one disc image (.iso)");
+        else set_note("select one disc or floppy image (.iso, .img)");
         free(path);
         break;
     }
@@ -2190,7 +2200,7 @@ static void on_pane_open(void *ctx, const char *path) {
     // A DISC IMAGE MOUNTS as a CD drive and opens there: Windows 8
     // Explorer's default for an .iso (fm_disc.c). `open` elsewhere still
     // goes by Handles=.
-    if (disc_is_image_name(path)) {
+    if (disc_opens(path)) {
         disc_open((int)(intptr_t)ctx, path);
         return;
     }

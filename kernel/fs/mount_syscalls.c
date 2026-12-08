@@ -21,6 +21,9 @@
 #include "string.h"
 #include "vmm.h"
 #include "iso9660.h"
+#include "loop.h"   // a disk image that is not a CD
+#include "sandbox.h"  // sandbox_path(): an image's write right, on the kernel's own copy
+#include "fsperm.h"
 #include "kpath_buf.h" // kpath_get(): a path may not be a kernel local
 #include "sandbox_abi.h"  // UNVEIL_R for fs_check's path
 
@@ -46,6 +49,7 @@ static int why_to_errno(const char *why) {
         k_strstr(why, "block size")) return -ENODEV;
     if (k_strstr(why, "disc image")) return -EBUSY;          // also "that disc image is already mounted"          // its file, or one on it, is in the way
     if (k_strstr(why, "too long")) return -ENAMETOOLONG;
+    if (k_strstr(why, "too large to hold in memory")) return -ENOMEM;
     if (k_strstr(why, "no such filesystem on")) return -ENODEV;
     return -EINVAL;
 }
@@ -224,6 +228,9 @@ static int point_from_user(uint64_t pml4, uint64_t uaddr, char **out) {
 
 // SYS_MNT_IMAGE: the image's path is the second argument, read through
 // the caller's unveil list like any file it opens.
+// A CD image (iso9660), else a disk image through a loop device (a FAT
+// floppy's .img) -- writable when the caller may write the file and did
+// not ask for read-only, as Linux's loop takes its file's open mode.
 static int mount_image(struct syscall_ctx *c, const struct mount_request *req,
                        const char *point) {
     if (req->source[0] || (req->fstype[0] && k_strcmp(req->fstype, "iso9660") != 0) ||
@@ -235,7 +242,16 @@ static int mount_image(struct syscall_ctx *c, const struct mount_request *req,
     if (!rc && !fs_exists(image)) rc = -ENOENT;
     if (!rc) {
         const char *why = "";
-        if (!iso9660_mount_image(image, point, &why)) {
+        int iso = iso9660_mount_image(image, point, &why);
+        if (!iso && !req->fstype[0] && (k_strstr(why, "no ISO 9660") || k_strstr(why, "too small"))) {
+            // WRITABLE only if this caller may write THE SAME PATH it read -- the kernel's copy, never the
+            // user's string again (another thread may change it between) -- and its mount takes writes:
+            // a loop on a read-only mount would hold writes nothing can land.
+            int rdonly = (req->flags & SYS_MNT_RDONLY) || sandbox_path(image, UNVEIL_W) != 0 ||
+                         fsperm_ask(image, FSP_ASK_WRITE) != 0 || fs_readonly(image);
+            iso = loop_mount_image(image, point, rdonly, &why);
+        }
+        if (!iso) {
             klog_printf("mount: %s on %s -- %s\n", image, point, why);
             rc = why_to_errno(why);
         }

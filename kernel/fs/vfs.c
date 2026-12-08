@@ -24,6 +24,8 @@
 #include "fs_ops.h"
 #include "errno.h"   // fs_chmod returns a negative errno
 #include "imgcache.h" // imgcache_forget: a rewritten /bin or /lib file must not serve stale pages
+#include "loop.h"   // an image mount's writes, copied to its file by fs_sync()
+#include "kpath_buf.h"
 #include "mount.h"
 #include "tmppath.h"
 #include "block.h"
@@ -599,7 +601,14 @@ int fs_sync_path(const char *path) {
         }
         if (ok) ((struct mount *)r.m)->settle_owed = 0;
     }
+    const struct block_device *dev = ok ? r.m->dev : 0;
     mount_unlock(r.m);
+    // On an image's mount the flush reached its loop device's memory: the file it is read from is synced too.
+    if (dev && loop_is(dev)) {
+        char *file = kpath_get();
+        ok = file && loop_file(dev, file, FS_PATH_MAX) && loop_sync(dev, 0) && fs_sync_path(file);
+        kpath_put(file);
+    }
     return ok;
 }
 
@@ -643,6 +652,15 @@ int fs_sync(uint32_t *wrote_out) {
     fs_exclusive_begin();
     int ok = fs_sync_locked(wrote_out);
     fs_exclusive_end();
+    // An image's mount landed its writes in its loop device's MEMORY above; they reach the image's file
+    // only outside the exclusion (kernel/fs/loop.c), and then that file's mount is synced again.
+    int copied = 0;
+    if (!loop_sync(0, &copied)) ok = 0;
+    if (copied) {
+        fs_exclusive_begin();
+        if (!fs_sync_locked(0)) ok = 0;
+        fs_exclusive_end();
+    }
     return ok;
 }
 

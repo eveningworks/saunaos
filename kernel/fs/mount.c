@@ -32,6 +32,7 @@
 #include "heap.h"      // choose_root_disk()'s candidate list
 #include "imgcache.h"  // a mount changes what every path under its point names
 #include "iowatch.h"   // a watched thread's every take of a mount's lock
+#include "loop.h"      // an image's device, detached after its unmount
 
 // driver-none: re-registers a disk a driver already found
 
@@ -43,6 +44,7 @@
 static const struct fs_ops *const g_backends[] = {
     &tfs3_ops,
     &fat32_ops,
+    &fat_ops,
     &exfat_ops,
 };
 #define FS_BACKEND_COUNT ((int)(sizeof(g_backends) / sizeof(g_backends[0])))
@@ -715,14 +717,65 @@ static int point_ok(const char *point, const char **why) {
     return 1;
 }
 
+// The file a mount reads its volume from: refused inside its own point,
+// or when it is already some mount's image. Fills its mount and inode.
+struct backing_id {
+    const struct mount *bm;
+    uint64_t ino;
+};
+
+static int backing_ok(const char *point, const char *backing, struct backing_id *id, const char **why) {
+    id->bm = 0;
+    id->ino = 0;
+    if (!backing) return 1;
+    if (k_strlen(backing) >= FS_PATH_STORED_MAX) { *why = "the image's path is too long"; return 0; }
+    // Its own file hidden under it would be read THROUGH it, forever.
+    if (under(point, (int)k_strlen(point), backing)) {
+        *why = "the image is inside the folder it would be mounted on";
+        return 0;
+    }
+    // ONE IMAGE, ONE DRIVE: a second mount of it is refused (base/udrive.h
+    // answers where the first one is).
+    struct fs_stat_info bst;
+    id->bm = mount_resolve(backing, 0);
+    int have_ino = fs_stat(backing, &bst);
+    if (have_ino) id->ino = bst.ino;
+    for (int i = 0; i < mt_cap(); i++) {
+        struct mount *o = mt(i);
+        if (o->used && o->backing[0] && (!k_strcmp(o->backing, backing) ||
+                                         (have_ino && o->backing_mount == id->bm && o->backing_ino == bst.ino))) {
+            *why = "that disc image is already mounted";
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int add_volume(const struct block_device *dev, const char *fstype, const char *point, unsigned flags,
+                      uint64_t size_bytes, const char *backing, const char **why);
+
 int mount_add(const struct block_device *dev, const char *fstype,
               const char *point, unsigned flags, uint64_t size_bytes,
               const char **why) {
     static const char *dummy;
     if (!why) why = &dummy;
     *why = "";
+    return add_volume(dev, fstype, point, flags, size_bytes, 0, why);
+}
 
+int mount_add_image(const struct block_device *dev, const char *point, unsigned flags,
+                    const char *backing, const char **why) {
+    static const char *dummy;
+    if (!why) why = &dummy;
+    *why = "";
+    return add_volume(dev, 0, point, flags, 0, backing, why);
+}
+
+static int add_volume(const struct block_device *dev, const char *fstype, const char *point, unsigned flags,
+                      uint64_t size_bytes, const char *backing, const char **why) {
     if (!point_ok(point, why)) return 0;
+    struct backing_id bid;
+    if (!backing_ok(point, backing, &bid, why)) return 0;
 
     if (dev) {
         if (blk_device_is_gone(dev)) { *why = "that disk has been removed"; return 0; }
@@ -812,6 +865,9 @@ int mount_add(const struct block_device *dev, const char *fstype,
     int r = busy ? -1 : chosen->init(state, dev, size_bytes);
     if (r >= 0) {
         slot->state = state;
+        k_strlcpy(slot->backing, backing ? backing : "", sizeof slot->backing);
+        slot->backing_mount = bid.bm;
+        slot->backing_ino = bid.ino;
         record(slot, chosen, dev, point, flags, r);
         if (dev) blk_get(dev);   // a device not in the table (a test's) is simply not counted
     }
@@ -834,34 +890,17 @@ int mount_add_nodev(const struct fs_ops *fs, void *state, const char *point,
     static const char *dummy;
     if (!why) why = &dummy;
     *why = "";
-    if (backing && k_strlen(backing) >= FS_PATH_STORED_MAX) { *why = "the image's path is too long"; return 0; }
     if (!point_ok(point, why)) return 0;
-    // Its own file hidden under it would be read THROUGH it, forever.
-    if (backing && under(point, (int)k_strlen(point), backing)) {
-        *why = "the image is inside the folder it would be mounted on";
-        return 0;
-    }
-    // ONE IMAGE, ONE DRIVE: a second mount of it is refused (base/udrive.h
-    // answers where the first one is).
-    struct fs_stat_info bst;
-    const struct mount *bm = backing ? mount_resolve(backing, 0) : 0;
-    int have_ino = backing && fs_stat(backing, &bst);
-    for (int i = 0; backing && i < mt_cap(); i++) {
-        struct mount *o = mt(i);
-        if (o->used && o->backing[0] && (!k_strcmp(o->backing, backing) ||
-                                         (have_ino && o->backing_mount == bm && o->backing_ino == bst.ino))) {
-            *why = "that disc image is already mounted";
-            return 0;
-        }
-    }
+    struct backing_id bid;
+    if (!backing_ok(point, backing, &bid, why)) return 0;
     struct mount *slot = free_slot();
     if (!slot) { *why = "out of memory for the mount table"; return 0; }
     if (mounts_of(fs) >= fs->max_mounts) { *why = "too many of that kind mounted"; return 0; }
     fs_exclusive_begin();
     slot->state = state;
     k_strlcpy(slot->backing, backing ? backing : "", sizeof slot->backing);
-    slot->backing_mount = bm;
-    slot->backing_ino = have_ino ? bst.ino : 0;
+    slot->backing_mount = bid.bm;
+    slot->backing_ino = bid.ino;
     record(slot, fs, NULL, point, flags, 0);
     fs_exclusive_end();
     imgcache_forget(point);
@@ -923,9 +962,14 @@ int mount_remove(const char *point, const char **why) {
     // this mount while it is torn down; one that resolved it earlier
     // finds it gone once it gets the lock (vfs.c's FS_OP).
     fs_exclusive_begin();
+    const struct mount *was = find_point(point);
+    const struct block_device *dev = was ? was->dev : 0;
     int ok = remove_locked(point, why);
     fs_exclusive_end();
     if (ok) imgcache_forget(point);
+    // A loop device's last writes reach its file on `/` or another
+    // mount, whose lock the exclusion held: only now.
+    if (ok && dev && loop_is(dev)) loop_detach(dev);
     return ok;
 }
 

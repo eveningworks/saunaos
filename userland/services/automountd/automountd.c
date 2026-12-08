@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 static struct uchan_server g_chan;
 // The volumes seen while plugged in, by device name -- so a replug, which
@@ -155,6 +156,22 @@ static int unsandboxed(int pid) {
     return 0;
 }
 
+// MAY THE ASKER WRITE THE IMAGE? This service is root, and a floppy image is mounted writable through a
+// loop device (kernel/fs/loop.c), so whose write it is must be the asker's: its effective user and group
+// against the file's owner, group and mode -- access(2)'s rule, its other groups not counted (a
+// read-only mount, never a wider one).
+static int asker_may_write(int pid, const char *path) {
+    struct proc_info info;
+    struct stat st;
+    int found = 0;
+    for (int i = 0; !found && sys_proc_info(i, &info) == 0; i++) found = info.pid == pid;
+    if (!found || stat(path, &st) != 0) return 0;
+    if (info.euid == 0) return 1;
+    if (st.st_uid == info.euid) return (st.st_mode & 0200) != 0;
+    if (st.st_gid == info.egid) return (st.st_mode & 0020) != 0;
+    return (st.st_mode & 0002) != 0;
+}
+
 static void serve(void) {
     uchan_server_scan(&g_chan, 0, 0);
     union { struct udrive_msg m; struct udrive_path_part p; } in;
@@ -190,9 +207,18 @@ static void serve(void) {
         } else if (m.verb == UDRIVE_MOUNT_IMAGE) {
             char point[64] = "";
             reply.result = !path ? -EINVAL : !unsandboxed(uchan_server_peer_pid(&g_chan, from)) ? -EPERM
-                         : udrive_mount_image(path, point, sizeof point) == 0 ? 0 : -errno;
+                         : udrive_mount_image(path, !asker_may_write(uchan_server_peer_pid(&g_chan, from), path),
+                                              point, sizeof point) == 0 ? 0 : -errno;
             printf("automountd: disc image %s: %s%s\n", path ? path : "(no path sent)",
                    reply.result ? strerror(-reply.result) : "mounted at ", reply.result ? "" : point);
+        } else if (m.verb == UDRIVE_MOUNT_IMAGE_AT) {
+            // At the point the asker named, under /media (w16's floppies in its own folder).
+            reply.result = !path ? -EINVAL : !unsandboxed(uchan_server_peer_pid(&g_chan, from)) ? -EPERM
+                         : udrive_mount_image_at(path, m.dev,
+                                                 !asker_may_write(uchan_server_peer_pid(&g_chan, from), path)) == 0
+                                 ? 0 : -errno;
+            printf("automountd: image %s at /media/%s: %s\n", path ? path : "(no path sent)", m.dev,
+                   reply.result ? strerror(-reply.result) : "mounted");
         } else if (m.verb == UDRIVE_EJECT_IMAGE) {
             reply.result = !path ? -EINVAL : !unsandboxed(uchan_server_peer_pid(&g_chan, from)) ? -EPERM
                          : udrive_eject_image(path) == 0 ? 0 : -errno;

@@ -31,6 +31,14 @@ Manager's Removable group -- asks automountd over its channel (`drives`,
 `base/udrive.h`), because unmounting and ejecting wait on the disk and
 the compositor must never block. `eject` does the same work directly.
 
+**Images.** It also mounts a disc or floppy image for an unsandboxed
+asker -- the File Manager, Retro Launcher, `w16`'s `hlpbroker`: an `.iso`
+read-only at `/media/<label>`, a FAT12/16 floppy image through a loop
+device (`mount`), at `/media/<label>` or at a point the asker names under
+`/media` (`w16-<pid>/<n>`, a DOS window's own folder). A floppy is
+writable only when the ASKER's user may write its file -- automountd is
+root, so its own right never decides it.
+
 It wakes on device changes through its wakeword (`SYS_DEV_WATCH`), not
 by polling. What it did goes to its standard output -- the system log.
 

@@ -8,7 +8,7 @@
 
     mount [-r] [-t <fstype>] [-o size=<n>[K|M|G],mode=<octal>,uid=<n>,gid=<n>] <device|partition|none> <mountpoint>
            mount -t smb [-o user=<name>] //<server>/<share> <mountpoint>
-           mount [-t iso9660] <image.iso> <mountpoint>
+           mount [-r] [-t iso9660] <image.iso|image.img> <mountpoint>
            mount                  list what is mounted
 
 ## Options
@@ -42,6 +42,14 @@
   renamed (`EBUSY`), its own volume cannot be unmounted, and nothing can
   be mounted over the folder holding it. `mount` lists it as
   `<image path> <point> iso9660 ro,image`.
+
+- `<image.img>` -- a FLOPPY or other FAT12/FAT16 DISK IMAGE: a source
+  file that is not a CD image is mounted through a loop device, Linux's
+  `mount -o loop`. The image is read into memory whole and the FAT driver
+  mounts it there; what is written reaches the file within about a
+  second, and the rest when it is unmounted. Writable when you may write
+  the file, read-only with `-r`. Listed as `<image path> <point> fat
+  rw,image`. An image larger than half the free memory is refused.
 
 The flags come before the two operands; with no operands at all `mount`
 lists instead.

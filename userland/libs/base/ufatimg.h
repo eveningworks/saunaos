@@ -43,6 +43,20 @@ struct ufatimg_ent {
 
 #define UFATIMG_DIR 0x10
 
+// A boot sector's FAT width -- 12 or 16 -- for an image of `size` bytes,
+// or 0 when it describes no FAT12/16 volume that fits. Only the BPB is
+// read: what the kernel's FAT driver mounts through a loop device.
+int ufatimg_probe(const uint8_t *boot, uint64_t size);
+
+// Is the file at `path` a FAT12/16 disk image -- a floppy's .img? 1, 0,
+// or -1 when it cannot be opened (errno). uiso_is_image()'s shape.
+int ufatimg_is_image(const char *path);
+
+// The volume label of the FAT12/16 image at `path` -- the root's label
+// entry, else the boot sector's, "" for none or NO NAME -- read without
+// reading the image whole. 0, or -1 for no such image.
+int ufatimg_label(const char *path, char *out, size_t cap);
+
 // 0, or -EINVAL for an image that is not a FAT12/FAT16 volume this reads.
 int ufatimg_open(struct ufatimg *v, const uint8_t *img, size_t n);
 

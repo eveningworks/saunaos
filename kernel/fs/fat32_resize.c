@@ -743,7 +743,7 @@ static int describe(struct fat32_state *sbi, struct fs_resize_info *out) {
 int fat32_resize(void *st, const struct block_device *dev, uint64_t sectors,
                  struct fs_resize_info *out) {
     struct fat32_state *sbi = st;
-    if (fat32_parse_bpb(sbi, dev) != 1) {
+    if (fat32_parse_bpb(sbi, dev) != 1 || sbi->v.bits != 32) {
         why(out, "The FAT32 volume on it cannot be read");
         return -EIO;
     }

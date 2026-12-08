@@ -14,4 +14,9 @@
 // mounts it read-only by default.
 extern const struct fs_ops fat32_ops;
 
+// FAT12 and FAT16 -- the floppies and small disks DOS wrote -- through the
+// same driver, as a backend of their own name ("fat") so `df` and Disks do
+// not call a floppy FAT32. Each probe claims only its own widths.
+extern const struct fs_ops fat_ops;
+
 #endif

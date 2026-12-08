@@ -53,7 +53,16 @@ struct fat_vol {
     uint32_t fsinfo_sector;     // 0 when the BPB names none
     uint32_t free_hint;         // FSInfo's "next free" hint; 0xFFFFFFFF = none
     uint32_t free_count;        // FSInfo's free count; 0xFFFFFFFF = unknown
+    uint32_t bits;              // 12, 16 or 32: the FAT's entry width, from the cluster count
+    // FAT12/16's root: a fixed run of sectors before the data, not a
+    // chain. root_cluster is then FAT_ROOT_FIXED, a number no data
+    // cluster has. Both 0 on FAT32.
+    uint32_t root_sector, root_sectors;
 };
+
+// The root's "cluster" on FAT12/16 -- clusters 0 and 1 are reserved, so
+// no chain reaches it, and every walk that meets it walks the fixed run.
+#define FAT_ROOT_FIXED 1u
 
 struct fat32_state {
     struct fat_vol v;
@@ -64,6 +73,13 @@ struct fat32_state {
     uint8_t fatsec[SECTOR];
     uint32_t fatsec_lba;        // which one, 0 = nothing cached
     int fatsec_dirty;
+
+    // FAT12/16: THE WHOLE FIRST FAT IN MEMORY (6 KiB for a floppy, 128
+    // KiB at FAT16's largest), because a FAT12 entry is a byte and a half
+    // and straddles sectors. Each sector's dirty flag in fat_dirty; the
+    // flush writes those to every copy. NULL on FAT32, which uses fatsec.
+    uint8_t *fat_mem;
+    uint8_t *fat_dirty;
 
     // Per-call scratch, per MOUNT because one call runs per volume at a
     // time (its lock) and two volumes' calls may run at once.
@@ -100,7 +116,8 @@ static inline void wr32(uint8_t *p, uint32_t v) {
 // fat32.c
 //
 // Reads the BPB on `dev` into sbi->v (every field in 512-byte sectors):
-// 1 a FAT32 this driver serves, 0 not one, -1 unreadable.
+// 1 a FAT12, FAT16 or FAT32 this driver serves (sbi->v.bits says which),
+// 0 not one, -1 unreadable.
 int fat32_parse_bpb(struct fat32_state *sbi, const struct block_device *dev);
 // Every cluster's FAT entry from 2 up, in big reads; `fn` returning
 // non-zero stops the walk and is returned. 0 when all were seen, -1 when

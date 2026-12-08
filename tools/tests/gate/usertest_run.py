@@ -131,6 +131,10 @@ TESTS = [
     # merging, removal. tools/tests/sweep/disks_test.py and disks_resize_test.py
     # queue and apply them on a real disk.
     ("udiskops_test", 0, None, None),
+    # A FAT12 floppy image through the loop device and the FAT driver,
+    # judged after the unmount by base/ufatimg.h -- a reader sharing no
+    # code with the kernel's (kernel/fs/loop.c, fat_ops).
+    ("loopmount_test", 0, None, None),
     # base/ulogset.h, the Log Viewer's lines: the merge, repeats, the
     # filter, and a saved file read back. tools/tests/gui/logview_test.py is the app.
     ("ulogset_test", 0, None, None),

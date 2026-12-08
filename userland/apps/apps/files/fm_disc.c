@@ -2,6 +2,8 @@
 // drive", the details pane's Mount) is MOUNTED as a CD drive and the pane
 // goes to it -- Windows 8 Explorer's default verb for an image, and GNOME's
 // Disk Image Mounter. One already mounted just opens. Eject unmounts it.
+// A floppy's FAT image (.img, .ima) mounts the same way, writable when its
+// file is (kernel/fs/loop.c): "Mount as a floppy drive".
 //
 // AUTOMOUNTD DOES THE MOUNTING (base/udrive.h): this window asks and goes
 // on, and the answer comes back on a later tick through
@@ -15,6 +17,7 @@
 #include "kpath.h"
 #include "base/udrive.h"
 #include "base/uiso.h"
+#include "base/ufatimg.h"
 #include "net/uvolinfo.h"
 #include "base/ulog.h"
 #include <string.h>
@@ -57,9 +60,31 @@ static int take(int verb, struct ask *out) {
     return 0;
 }
 
-int disc_is_image_name(const char *path) {
+static const char *image_ext(const char *path) {
     const char *dot = strrchr(path, '.');
-    return dot && dot != path && dot[-1] != '/' && !strcasecmp(dot, ".iso");
+    return dot && dot != path && dot[-1] != '/' ? dot : "";
+}
+
+static int floppy_name(const char *path) {
+    return !strcasecmp(image_ext(path), ".img") || !strcasecmp(image_ext(path), ".ima");
+}
+
+int disc_is_image_name(const char *path) {
+    return !strcasecmp(image_ext(path), ".iso") || floppy_name(path);
+}
+
+// A double-click's test, which may read: an .img is many things (a whole disk's, a ROM's), and only a FAT
+// floppy's mounts -- any other still opens by Handles= (Hex Viewer).
+int disc_opens(const char *path) {
+    if (!disc_is_image_name(path)) return 0;
+    return !floppy_name(path) || ufatimg_is_image(path) == 1;
+}
+
+const char *disc_mount_label(void) {
+    char *p = disc_selected();
+    int floppy = p && floppy_name(p);
+    free(p);
+    return floppy ? "Mount as a floppy drive" : "Mount as a CD drive";
 }
 
 char *disc_selected(void) {
@@ -86,7 +111,7 @@ void disc_open(int pane, const char *path) {
         go(pane, point);
         return;
     }
-    if (uiso_is_image(path) != 1) {
+    if (uiso_is_image(path) != 1 && ufatimg_is_image(path) != 1) {
         snprintf(g_stat_note, sizeof g_stat_note, "%s is not a disc image", k_path_basename(path));
         ulogf("files: disc %s refused: no image\n", path);
         return;

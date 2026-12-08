@@ -3,6 +3,7 @@
 #include "base/uchan.h"
 #include "base/human.h"
 #include "base/uiso.h"
+#include "base/ufatimg.h"
 #include "base/uusername.h"   // whom a root mount is for
 #include "rt/sys.h"
 #include "query_abi.h"
@@ -235,29 +236,15 @@ int udrive_image_point(const char *path, char *point, size_t cap) {
     return 1;
 }
 
-int udrive_mount_image(const char *path, char *point_out, size_t cap) {
-    char point[64];
-    if (udrive_image_point(path, point, sizeof point)) {
-        if (point_out) snprintf(point_out, cap, "%s", point);
-        return 0;
-    }
-    if (uiso_is_image(path) != 1) { errno = ENODEV; return -1; }
-    // Named as a stick is: its label, else the file's name without ".iso".
-    struct udrive d;
-    memset(&d, 0, sizeof d);
-    if (uiso_label(path, d.name, sizeof d.name) < 0 || !d.name[0]) {
-        const char *base = strrchr(path, '/');
-        snprintf(d.name, sizeof d.name, "%s", base ? base + 1 : path);
-        char *dot = strrchr(d.name, '.');
-        if (dot && dot != d.name) *dot = 0;
-    }
-    snprintf(d.dev, sizeof d.dev, "disc");
-    if (udrive_media_point(&d, point, sizeof point) < 0) return -1;
+// The image mounted at `point`, made for it and handed to the person at the
+// desktop; the point taken away again when it will not mount.
+static int mount_image_on(const char *path, const char *point, int rdonly) {
     mkdir("/media", 0755);
     if (mkdir(point, 0755) < 0 && errno != EEXIST) return -1;
     struct mount_request req;
     memset(&req, 0, sizeof req);
     req.point = point;
+    if (rdonly) req.flags |= SYS_MNT_RDONLY;
     if (sys_mount_image(&req, path) < 0) {
         int e = errno;
         rmdir(point);
@@ -265,8 +252,70 @@ int udrive_mount_image(const char *path, char *point_out, size_t cap) {
         return -1;
     }
     hand_to_desktop(point);
+    return 0;
+}
+
+int udrive_mount_image(const char *path, int rdonly, char *point_out, size_t cap) {
+    char point[64];
+    if (udrive_image_point(path, point, sizeof point)) {
+        if (point_out) snprintf(point_out, cap, "%s", point);
+        return 0;
+    }
+    // A CD image, or a FAT floppy's (the kernel mounts it through a loop
+    // device).
+    int iso = uiso_is_image(path) == 1;
+    if (!iso && ufatimg_is_image(path) != 1) { errno = ENODEV; return -1; }
+    // Named as a stick is: its label, else the file's name without ".iso".
+    struct udrive d;
+    memset(&d, 0, sizeof d);
+    if (!iso || uiso_label(path, d.name, sizeof d.name) < 0 || !d.name[0]) {
+        const char *base = strrchr(path, '/');
+        snprintf(d.name, sizeof d.name, "%s", base ? base + 1 : path);
+        char *dot = strrchr(d.name, '.');
+        if (dot && dot != d.name) *dot = 0;
+    }
+    snprintf(d.dev, sizeof d.dev, "disc");
+    if (udrive_media_point(&d, point, sizeof point) < 0) return -1;
+    if (mount_image_on(path, point, rdonly) < 0) return -1;
     if (point_out) snprintf(point_out, cap, "%s", point);
     return 0;
+}
+
+// Is `rel` a FOLDER/NAME under /media that UDRIVE_MOUNT_IMAGE_AT may make:
+// two plain names, nothing that climbs.
+static int plain_rel(const char *rel) {
+    int slashes = 0, run = 0;
+    for (const char *c = rel; *c; c++) {
+        if (*c == '/') {
+            if (!run) return 0;
+            slashes++;
+            run = 0;
+        } else if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') ||
+                   *c == '-' || *c == '_') {
+            run++;
+        } else {
+            return 0;
+        }
+    }
+    return slashes == 1 && run > 0;
+}
+
+int udrive_mount_image_at(const char *path, const char *rel, int rdonly) {
+    char point[64];
+    if (udrive_image_point(path, point, sizeof point)) return 0;   // one image, one drive
+    if (!plain_rel(rel) || snprintf(point, sizeof point, "/media/%s", rel) >= (int)sizeof point) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (uiso_is_image(path) != 1 && ufatimg_is_image(path) != 1) { errno = ENODEV; return -1; }
+    char folder[64];
+    snprintf(folder, sizeof folder, "%s", point);
+    *strrchr(folder, '/') = 0;
+    mkdir("/media", 0755);
+    struct stat st;
+    if (mkdir(folder, 0755) < 0 && (errno != EEXIST || stat(folder, &st) < 0 || !S_ISDIR(st.st_mode))) return -1;
+    hand_to_desktop(folder);
+    return mount_image_on(path, point, rdonly);
 }
 
 int udrive_eject_image(const char *point) {
@@ -279,7 +328,17 @@ int udrive_eject_image(const char *point) {
     if (image < 0) return 0;
     if (!image) { errno = EINVAL; return -1; }
     if (sys_umount(point) < 0) return -1;
-    if (!strncmp(point, "/media/", 7)) rmdir(point);
+    if (!strncmp(point, "/media/", 7)) {
+        rmdir(point);
+        // An UDRIVE_MOUNT_IMAGE_AT point's folder goes with its last image.
+        char folder[64];
+        snprintf(folder, sizeof folder, "%s", point);
+        char *sl = strrchr(folder, '/');
+        if (sl && sl > folder + 6) {
+            *sl = 0;
+            rmdir(folder);
+        }
+    }
     return 0;
 }
 
@@ -351,6 +410,10 @@ int udrive_ask_eject(const char *disk) { return ask_path(UDRIVE_EJECT, disk, 0);
 int udrive_ask_mount(const char *dev) { return ask_path(UDRIVE_MOUNT, dev, 0); }
 int udrive_ask_mount_image(const char *path) { return ask_path(UDRIVE_MOUNT_IMAGE, "", path); }
 int udrive_ask_eject_image(const char *point) { return ask_path(UDRIVE_EJECT_IMAGE, "", point); }
+int udrive_ask_mount_image_at(const char *path, const char *rel) {
+    if (strlen(rel) >= sizeof ((struct udrive_msg *)0)->dev) { errno = ENAMETOOLONG; return -1; }
+    return ask_path(UDRIVE_MOUNT_IMAGE_AT, rel, path);
+}
 
 int udrive_mount_image_wait(const char *path, char *point, size_t cap, int timeout_ms) {
     if (udrive_image_point(path, point, cap)) return 0;

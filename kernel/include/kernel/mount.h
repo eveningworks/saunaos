@@ -315,6 +315,12 @@ int mount_add(const struct block_device *dev, const char *fstype,
 int mount_add_nodev(const struct fs_ops *fs, void *state, const char *point,
                     unsigned flags, const char *backing, const char **why);
 
+// mount_add() of a device READ FROM A FILE (kernel/loop.h), probed like
+// any volume, with `backing` -- that file -- held as mount_add_nodev()
+// holds an image's.
+int mount_add_image(const struct block_device *dev, const char *point, unsigned flags,
+                    const char *backing, const char **why);
+
 // Is `path`, or anything under it, the file a mount reads its volume
 // from? Names that mount's point into `point` (cap bytes) when it is.
 int mount_backing_under(const char *path, char *point, int cap);

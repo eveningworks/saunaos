@@ -54,18 +54,25 @@ int udrive_mount(const struct udrive *d, char *point_out, size_t cap);
 // -1 and errno -- EBUSY naming nothing: a file is open.
 int udrive_eject(const char *disk);
 
-// ---- disc images: a file mounted as a CD (kernel/fs/iso9660.c) -----------
+// ---- disc images: a file mounted as a CD (kernel/fs/iso9660.c), or a FAT
+// floppy's image through a loop device (kernel/fs/loop.c) ---------------
 
-// Mounts the image at `path` read-only at /media/<its label>, or answers
-// where it is mounted already -- one image, one drive. 0 with the point,
-// or -1 and errno (ENODEV: no disc image).
-int udrive_mount_image(const char *path, char *point_out, size_t cap);
+// Mounts the image at `path` at /media/<its label> -- a CD read-only, a
+// floppy writable unless `rdonly` -- or answers where it is mounted
+// already: one image, one drive. 0 with the point, or -1 and errno
+// (ENODEV: no disc or floppy image). Root's call: `rdonly` is the
+// ASKER's answer (may it write the file?), never the caller's own.
+int udrive_mount_image(const char *path, int rdonly, char *point_out, size_t cap);
 // Where the image at `path` is mounted, into `point`: 1, or 0 when it is not.
 int udrive_image_point(const char *path, char *point, size_t cap);
 // Unmounts the image mounted at `point` and removes the /media folder made
 // for it; 0 when nothing is mounted there any more, EINVAL when what is
 // mounted there is no disc image.
 int udrive_eject_image(const char *point);
+// The service's side of UDRIVE_MOUNT_IMAGE_AT: the folder made and handed to
+// the desktop's person, then the image mounted in it -- or 0 at once where
+// it is mounted already. -1 and errno (EINVAL: `rel` is no FOLDER/NAME).
+int udrive_mount_image_at(const char *path, const char *rel, int rdonly);
 // Every disc image whose FILE is under `point` (a stick about to go).
 int udrive_eject_images_under(const char *point);
 
@@ -91,6 +98,7 @@ int udrive_disk_of(const char *dev, char *disk, size_t cap);
 #define UDRIVE_MOUNT_IMAGE 3    // the image is the PATH sent before it
 #define UDRIVE_EJECT_IMAGE 4    // the image's mount point is the PATH sent before it
 #define UDRIVE_PATH_PART 5      // a struct udrive_path_part
+#define UDRIVE_MOUNT_IMAGE_AT 6 // the image is the PATH; `dev` the point under /media, "FOLDER/NAME"
 
 // ONE MESSAGE IS A uchan SLOT, 64 bytes (base/uchan_page.h), and a reply
 // 32 -- so a path travels as PATH_PART pieces the service joins for that
@@ -116,6 +124,11 @@ int udrive_ask_eject(const char *disk);
 int udrive_ask_mount(const char *dev);
 int udrive_ask_mount_image(const char *path);
 int udrive_ask_eject_image(const char *point);
+// The image mounted at /media/<rel> -- `rel` a FOLDER/NAME of plain names,
+// shorter than udrive_msg's dev: a program's own folder of images (w16's
+// floppies, /media/w16-<pid>/<n>), which it unveiled before its sandbox
+// closed. -1 and errno: ENAMETOOLONG, or no service.
+int udrive_ask_mount_image_at(const char *path, const char *rel);
 // For a PROGRAM, never the compositor: asks the service to mount the image
 // and waits up to `timeout_ms` for where. 0 with the point, or -1 and errno
 // (ETIMEDOUT, or ENOSYS when no service runs).

@@ -386,7 +386,9 @@ void fm_leave_volume(const char *point);
 
 // --- disc images (fm_disc.c) -----------------------------------------
 struct udrive_msg;
-int  disc_is_image_name(const char *path);   // an .iso, by its name
+int  disc_is_image_name(const char *path);   // an .iso, or a floppy's .img or .ima, by its name
+const char *disc_mount_label(void);          // "Mount as a CD drive", or a floppy's, for the selected image
+int  disc_opens(const char *path);           // opening it mounts it: an .iso, or an .img that IS a FAT floppy
 // The one selected item, when it is an .iso: its path (free() it), else NULL.
 char *disc_selected(void);
 // Mount the image at `path` as a CD drive (asked of automountd) and open

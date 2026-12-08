@@ -2,6 +2,10 @@
 #include "base/ufatimg.h"
 #include <errno.h>
 #include <string.h>
+#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
 
 static uint32_t rd16(const uint8_t *p) { return (uint32_t)(p[0] | p[1] << 8); }
 static uint32_t rd32(const uint8_t *p) {
@@ -14,28 +18,115 @@ static void trimmed(char *out, const uint8_t *src, size_t n) {
     out[n] = 0;
 }
 
-int ufatimg_open(struct ufatimg *v, const uint8_t *img, size_t n) {
-    memset(v, 0, sizeof *v);
-    if (n < 512) return -EINVAL;
-    const uint8_t *b = img;
+// The boot sector's numbers, checked: 0, or -EINVAL. `n` is the image's
+// whole size; the root and the FAT must fit in it.
+struct bpb {
+    uint32_t bps, spc, root_entries, fat_secs;
+    uint64_t fat_at, root_at, data_at, clusters;
+    int fat16;
+};
+
+static int bpb_read(struct bpb *p, const uint8_t *b, uint64_t n) {
     uint32_t bps = rd16(b + 11), spc = b[13], reserved = rd16(b + 14), nfats = b[16];
     uint32_t root_entries = rd16(b + 17), total = rd16(b + 19), fat_secs = rd16(b + 22);
     if (!total) total = rd32(b + 32);
     if ((bps != 512 && bps != 1024 && bps != 2048 && bps != 4096) || !spc || (spc & (spc - 1)) ||
         !reserved || !nfats || nfats > 2 || !root_entries || !fat_secs || !total)
         return -EINVAL;
-    uint64_t fat_at = (uint64_t)reserved * bps;
-    uint64_t root_at = fat_at + (uint64_t)nfats * fat_secs * bps;
+    p->fat_at = (uint64_t)reserved * bps;
+    p->root_at = p->fat_at + (uint64_t)nfats * fat_secs * bps;
     uint64_t root_bytes = (uint64_t)root_entries * 32;
-    uint64_t data_at = root_at + (root_bytes + bps - 1) / bps * bps;
+    p->data_at = p->root_at + (root_bytes + bps - 1) / bps * bps;
     uint64_t vol = (uint64_t)total * bps;
-    if (data_at >= vol || root_at + root_bytes > n) return -EINVAL;
-    uint64_t clusters = (vol - data_at) / ((uint64_t)bps * spc);
-    if (clusters < 1 || clusters >= 65525) return -EINVAL;   // FAT32 is the kernel's
-    v->fat16 = clusters >= 4085;
+    if (p->data_at >= vol || p->root_at + root_bytes > n) return -EINVAL;
+    p->clusters = (vol - p->data_at) / ((uint64_t)bps * spc);
+    if (p->clusters < 1 || p->clusters >= 65525) return -EINVAL;   // FAT32 has no root count
+    p->fat16 = p->clusters >= 4085;
     // The FAT must hold an entry for every cluster, and the image must hold the FAT.
-    uint64_t need = v->fat16 ? (clusters + 2) * 2 : (clusters + 2) * 3 / 2 + 1;
-    if ((uint64_t)fat_secs * bps < need || fat_at + (uint64_t)fat_secs * bps > n) return -EINVAL;
+    uint64_t need = p->fat16 ? (p->clusters + 2) * 2 : (p->clusters + 2) * 3 / 2 + 1;
+    if ((uint64_t)fat_secs * bps < need || p->fat_at + (uint64_t)fat_secs * bps > n) return -EINVAL;
+    p->bps = bps;
+    p->spc = spc;
+    p->root_entries = root_entries;
+    p->fat_secs = fat_secs;
+    return 0;
+}
+
+// THE KERNEL'S ACCEPTANCE (kernel/fs/fat32.c's fat32_parse_bpb()), not merely a readable BPB: the
+// 0xAA55 signature or a boot jump and a valid media byte, and a volume the file holds whole -- a trimmed
+// image ufatimg_open() reads is one the kernel refuses to mount.
+int ufatimg_probe(const uint8_t *boot, uint64_t size) {
+    struct bpb p;
+    if (bpb_read(&p, boot, size) < 0) return 0;
+    int sig = boot[510] == 0x55 && boot[511] == 0xAA;
+    int jump = boot[0] == 0xEB || boot[0] == 0xE9;
+    if (!sig && !(jump && (boot[21] == 0xF0 || boot[21] >= 0xF8))) return 0;
+    uint32_t total = rd16(boot + 19);
+    if (!total) total = rd32(boot + 32);
+    if ((uint64_t)total * p.bps > size) return 0;
+    return p.fat16 ? 16 : 12;
+}
+
+int ufatimg_is_image(const char *path) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    uint8_t boot[512];
+    struct stat st;
+    int ok = fstat(fd, &st) == 0 && !S_ISDIR(st.st_mode) && read(fd, boot, sizeof boot) == (ssize_t)sizeof boot;
+    close(fd);
+    if (!ok) return 0;
+    return ufatimg_probe(boot, (uint64_t)st.st_size) ? 1 : 0;
+}
+
+// `n` bytes at `at` of `fd`, whole: there is no pread().
+static int read_at(int fd, void *buf, size_t n, uint64_t at) {
+    if (lseek(fd, (off_t)at, SEEK_SET) != (off_t)at) return 0;
+    for (size_t got = 0; got < n;) {
+        ssize_t r = read(fd, (uint8_t *)buf + got, n - got);
+        if (r <= 0) return 0;
+        got += (size_t)r;
+    }
+    return 1;
+}
+
+int ufatimg_label(const char *path, char *out, size_t cap) {
+    if (cap) out[0] = 0;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    uint8_t boot[512];
+    struct stat st;
+    struct bpb p;
+    int rc = -1;
+    if (fstat(fd, &st) == 0 && read_at(fd, boot, sizeof boot, 0) &&
+        bpb_read(&p, boot, (uint64_t)st.st_size) == 0) {
+        char label[12] = "";
+        if (boot[38] == 0x29) trimmed(label, boot + 43, 11);
+        // The root's volume-label entry wins, as DOS's LABEL writes both.
+        uint8_t e[32];
+        for (uint32_t i = 0; i < p.root_entries; i++) {
+            if (!read_at(fd, e, sizeof e, p.root_at + i * 32u) || !e[0]) break;
+            if (e[0] != 0xE5 && (e[11] & 0x3F) == 0x08) {
+                trimmed(label, e, 11);
+                break;
+            }
+        }
+        if (!strcmp(label, "NO NAME")) label[0] = 0;
+        if (cap) snprintf(out, cap, "%s", label);
+        rc = 0;
+    }
+    close(fd);
+    return rc;
+}
+
+int ufatimg_open(struct ufatimg *v, const uint8_t *img, size_t n) {
+    memset(v, 0, sizeof *v);
+    if (n < 512) return -EINVAL;
+    const uint8_t *b = img;
+    struct bpb p;
+    if (bpb_read(&p, b, n) < 0) return -EINVAL;
+    uint32_t bps = p.bps, spc = p.spc, root_entries = p.root_entries, fat_secs = p.fat_secs;
+    uint64_t fat_at = p.fat_at, root_at = p.root_at, data_at = p.data_at, clusters = p.clusters;
+    v->fat16 = p.fat16;
     v->img = img;
     v->n = n;
     v->bps = bps;

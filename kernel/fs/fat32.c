@@ -17,14 +17,22 @@
 // contains no mention of a bootloader, and the read-only default lives
 // in the MOUNT POLICY (mount.c) where a policy belongs.
 //
+// FAT12 AND FAT16 TOO (2026-12-08, for DOS's floppy images), under their
+// own backend name, fat_ops. The two differences are kept at the edges:
+// their entries are read and written in a whole in-memory copy of the
+// first FAT (fat_get()/fat_set()), and widened to FAT32's values there, so
+// every chain test below compares one set of numbers; their root is a
+// fixed run of sectors that cannot grow, reached through the pseudo
+// cluster FAT_ROOT_FIXED (walk_load(), dir_step(), dir_find_run()). The
+// type is the cluster count's, as Microsoft's spec decides it -- never
+// the BPB's advisory "FAT12   " string.
+//
 // WHAT IT DELIBERATELY IS NOT:
 //
-//  * NOT FAT12 OR FAT16. Those are a different root-directory layout
-//    (a fixed-size region rather than a cluster chain) and a different
-//    FAT entry width, which is a second set of paths through every
-//    function here for a format nothing on this machine uses. A volume
-//    that is not FAT32 is REFUSED by name at probe(), not
-//    half-understood -- a parser rejects rather than guesses.
+//  * NOT A FORMATTER OF FAT12/16, nor a resizer of them: format() and
+//    resize() are FAT32's alone.
+//  * NOT A READER OF BPB-LESS DISKS (DOS 1.x's 160/180 KiB floppies,
+//    known by their media byte alone). Refused at probe().
 //  * NOT ADDRESSED IN ITS OWN SECTORS. Every sector number in this file
 //    is the block layer's 512 bytes (block.h). fat32_parse_bpb() SCALES the
 //    BPB's fields by bytes_per_sector / 512, so a 4K-sector volume
@@ -157,6 +165,19 @@ static int cluster_valid(struct fat32_state *sbi, uint32_t clus) {
     return clus >= 2 && clus < sbi->v.cluster_count + 2;
 }
 
+static int is_fixed_root(struct fat32_state *sbi, uint32_t clus) {
+    return clus == FAT_ROOT_FIXED && sbi->v.root_sectors;
+}
+
+// A directory's first "cluster": a real one, or FAT12/16's fixed root.
+static int dir_valid(struct fat32_state *sbi, uint32_t clus) {
+    return cluster_valid(sbi, clus) || is_fixed_root(sbi, clus);
+}
+
+static int in_fixed_root(struct fat32_state *sbi, uint32_t lba) {
+    return sbi->v.root_sectors && lba >= sbi->v.root_sector && lba < sbi->v.root_sector + sbi->v.root_sectors;
+}
+
 // ---- the FAT ---------------------------------------------------------
 //
 // A ONE-SECTOR WRITE-BACK CACHE, because a chain walk reads 128
@@ -166,7 +187,20 @@ static int cluster_valid(struct fat32_state *sbi, uint32_t clus) {
 
 static int fat_load(struct fat32_state *sbi, uint32_t lba);
 
+// FAT12/16's in-memory FAT: each dirty sector to every copy.
+static int fat_mem_flush(struct fat32_state *sbi) {
+    int ok = 1;
+    for (uint32_t s = 0; s < sbi->v.fat_sectors; s++) {
+        if (!sbi->fat_dirty[s]) continue;
+        for (uint32_t i = 0; i < sbi->v.num_fats; i++)
+            if (!vol_write(sbi, sbi->v.reserved + i * sbi->v.fat_sectors + s, 1, sbi->fat_mem + s * SECTOR)) ok = 0;
+        if (ok) sbi->fat_dirty[s] = 0;
+    }
+    return ok;
+}
+
 static int fat_flush(struct fat32_state *sbi) {
+    if (sbi->fat_mem) return fat_mem_flush(sbi);
     if (!sbi->fatsec_dirty || !sbi->fatsec_lba) return 1;
     // EVERY COPY OF THE FAT, not just the first. mkfs writes two by
     // default and a repair tool compares them; leaving the second stale
@@ -200,7 +234,46 @@ static int fat_locate(struct fat32_state *sbi, uint32_t clus, uint32_t *out_lba,
     return 1;
 }
 
+// A FAT12/16 entry, WIDENED to FAT32's numbers: 0xFF7/0xFFF7 and up
+// become FAT_BAD and the end-of-chain range, so no caller tests a width.
+static uint32_t fat_mem_get(const struct fat32_state *sbi, uint32_t clus) {
+    if (sbi->v.bits == 12) {
+        uint32_t off = clus + clus / 2;
+        uint32_t v = rd16(sbi->fat_mem + off);
+        v = (clus & 1) ? v >> 4 : v & 0xFFFu;
+        return v >= 0xFF7u ? v | 0x0FFFF000u : v;
+    }
+    uint32_t v = rd16(sbi->fat_mem + clus * 2);
+    return v >= 0xFFF7u ? v | 0x0FFF0000u : v;
+}
+
+static void fat_mem_set(struct fat32_state *sbi, uint32_t clus, uint32_t val) {
+    uint32_t off;
+    if (sbi->v.bits == 12) {
+        off = clus + clus / 2;
+        uint8_t *p = sbi->fat_mem + off;
+        val &= 0xFFFu;
+        if (clus & 1) {
+            p[0] = (uint8_t)((p[0] & 0x0F) | (val << 4));
+            p[1] = (uint8_t)(val >> 4);
+        } else {
+            p[0] = (uint8_t)val;
+            p[1] = (uint8_t)((p[1] & 0xF0) | (val >> 8));
+        }
+    } else {
+        off = clus * 2;
+        wr16(sbi->fat_mem + off, (uint16_t)val);
+    }
+    sbi->fat_dirty[off / SECTOR] = 1;
+    sbi->fat_dirty[(off + 1) / SECTOR] = 1;   // a FAT12 entry across two sectors
+}
+
 static int fat_get(struct fat32_state *sbi, uint32_t clus, uint32_t *out) {
+    if (sbi->fat_mem) {
+        if (clus > sbi->v.cluster_count + 1) return 0;
+        *out = fat_mem_get(sbi, clus);
+        return 1;
+    }
     uint32_t lba, off;
     if (!fat_locate(sbi, clus, &lba, &off)) return 0;
     if (!fat_load(sbi, lba)) return 0;
@@ -218,6 +291,13 @@ static int fat_get(struct fat32_state *sbi, uint32_t clus, uint32_t *out) {
 int fat32_scan(struct fat32_state *sbi, int (*fn)(void *ctx, uint32_t clus, uint32_t val),
                     void *ctx) {
     if (!fat_flush(sbi)) return -1;   // the cached sector's edits first
+    if (sbi->fat_mem) {
+        for (uint32_t c = 2; c <= sbi->v.cluster_count + 1; c++) {
+            int rc = fn(ctx, c, fat_mem_get(sbi, c));
+            if (rc) return rc;
+        }
+        return 0;
+    }
     uint8_t *buf = kmalloc(FAT_SCAN_SECTORS * SECTOR);
     if (!buf) return -1;
     const uint32_t per = SECTOR / 4, last = sbi->v.cluster_count + 1;
@@ -241,6 +321,11 @@ int fat32_scan(struct fat32_state *sbi, int (*fn)(void *ctx, uint32_t clus, uint
 // says so, and a driver that writes a bare 32-bit value silently
 // changes bits another implementation may be using.
 static int fat_set(struct fat32_state *sbi, uint32_t clus, uint32_t val) {
+    if (sbi->fat_mem) {
+        if (clus < 2 || clus > sbi->v.cluster_count + 1) return 0;
+        fat_mem_set(sbi, clus, val);
+        return 1;
+    }
     uint32_t lba, off;
     if (!fat_locate(sbi, clus, &lba, &off)) return 0;
     if (!fat_load(sbi, lba)) return 0;
@@ -524,12 +609,15 @@ struct dirent_info {
     struct dirloc loc;
 };
 
-static uint32_t ent_cluster(const uint8_t *e) {
-    return ((uint32_t)rd16(e + 20) << 16) | rd16(e + 26);
+// THE HIGH WORD (bytes 20-21) IS FAT32's ALONE: on FAT12/16 it is reserved, and OS/2 and NT keep an EA
+// handle there, DR-DOS access rights -- read as a cluster it puts the file past the volume. So it is
+// neither read nor written there (Linux's fat_get_start()).
+static uint32_t ent_cluster(const struct fat32_state *sbi, const uint8_t *e) {
+    return (sbi->v.bits == 32 ? (uint32_t)rd16(e + 20) << 16 : 0) | rd16(e + 26);
 }
 
-static void ent_set_cluster(uint8_t *e, uint32_t c) {
-    wr16(e + 20, (uint16_t)(c >> 16));
+static void ent_set_cluster(const struct fat32_state *sbi, uint8_t *e, uint32_t c) {
+    if (sbi->v.bits == 32) wr16(e + 20, (uint16_t)(c >> 16));
     wr16(e + 26, (uint16_t)(c & 0xFFFF));
 }
 
@@ -578,8 +666,10 @@ static void walk_begin(struct dirwalk *w, uint32_t start_cluster) {
 // Loads the sector the cursor points at, advancing clusters as needed.
 // Returns 0 at the end of the chain.
 static int walk_load(struct fat32_state *sbi, struct dirwalk *w) {
-    if (w->done || !cluster_valid(sbi, w->cluster)) return 0;
-    if (w->sec_in_clus >= sbi->v.sectors_per_cluster) {
+    if (w->done || !dir_valid(sbi, w->cluster)) return 0;
+    if (is_fixed_root(sbi, w->cluster)) {
+        if (w->sec_in_clus >= sbi->v.root_sectors) { w->done = 1; return 0; }
+    } else if (w->sec_in_clus >= sbi->v.sectors_per_cluster) {
         uint32_t next;
         if (!chain_next(sbi, w->cluster, &next) || !cluster_valid(sbi, next)) { w->done = 1; return 0; }
         if (++w->hops >= FAT_DIR_MAX_BYTES / (sbi->v.sectors_per_cluster * SECTOR)) {
@@ -594,7 +684,8 @@ static int walk_load(struct fat32_state *sbi, struct dirwalk *w) {
         w->cluster = next;
         w->sec_in_clus = 0;
     }
-    uint32_t lba = cluster_first_sector(sbi, w->cluster) + w->sec_in_clus;
+    uint32_t lba = (is_fixed_root(sbi, w->cluster) ? sbi->v.root_sector : cluster_first_sector(sbi, w->cluster))
+                 + w->sec_in_clus;
     if (w->loaded && w->cur_sector == lba) return 1;
     if (!vol_read(sbi, lba, 1, sbi->dirsec)) { w->done = 1; return 0; }
     w->cur_sector = lba;
@@ -658,7 +749,7 @@ static int walk_next(struct fat32_state *sbi, struct dirwalk *w, struct dirent_i
 
         k_memset(out, 0, sizeof *out);
         out->attr = attr;
-        out->cluster = ent_cluster(e);
+        out->cluster = ent_cluster(sbi, e);
         out->size = rd32(e + 28);
         out->crt_time = rd16(e + 14);
         out->crt_date = rd16(e + 16);
@@ -732,8 +823,8 @@ static int resolve_parent(struct fat32_state *sbi, const char *path, uint32_t *o
         // A subdirectory whose first cluster is 0 is `..` pointing at
         // the root, which FAT encodes as 0 rather than as the root's
         // real cluster number.
+        if (e.cluster && !cluster_valid(sbi, e.cluster)) return 0;   // below the data region is the FAT
         dir = e.cluster ? e.cluster : sbi->v.root_cluster;
-        if (!cluster_valid(sbi, dir)) return 0;   // a directory below the data region is the FAT
         p = slash + 1;
     }
     *out_dir = dir;
@@ -798,7 +889,7 @@ static int ent_patch(struct fat32_state *sbi, const struct dirloc *loc, uint32_t
                      const uint16_t *wrt_date, const uint16_t *wrt_time) {
     if (!vol_read(sbi, loc->sector, 1, sbi->tmpsec)) return 0;
     uint8_t *e = sbi->tmpsec + loc->offset;
-    ent_set_cluster(e, cluster);
+    ent_set_cluster(sbi, e, cluster);
     wr32(e + 28, size);
     if (wrt_date) wr16(e + 24, *wrt_date);
     if (wrt_time) wr16(e + 22, *wrt_time);
@@ -812,6 +903,12 @@ static int dir_step(struct fat32_state *sbi, uint32_t *sector, uint32_t *off) {
     *off += DIRENT_SIZE;
     if (*off < SECTOR) return 1;
     *off = 0;
+    // The fixed root's sectors run on to its end, and no further.
+    if (in_fixed_root(sbi, *sector)) {
+        if (*sector + 1 >= sbi->v.root_sector + sbi->v.root_sectors) return 0;
+        (*sector)++;
+        return 1;
+    }
     // Recovering the cluster from the sector is exact, because a
     // cluster IS a run of contiguous sectors.
     uint32_t clus = (*sector - sbi->v.first_data_sector) / sbi->v.sectors_per_cluster + 2;
@@ -868,11 +965,14 @@ static int dir_find_run(struct fat32_state *sbi, uint32_t dir_cluster, int need,
     uint32_t run_sector = 0, run_off = 0;
     int run = 0;
     uint32_t guard = sbi->v.cluster_count + 2;
-    if (!cluster_valid(sbi, clus)) return 0;
+    if (!dir_valid(sbi, clus)) return 0;
+    int fixed = is_fixed_root(sbi, clus);
 
     for (;;) {
-        for (uint32_t s = 0; s < sbi->v.sectors_per_cluster; s++) {
-            uint32_t lba = cluster_first_sector(sbi, clus) + s;
+        uint32_t span = fixed ? sbi->v.root_sectors : sbi->v.sectors_per_cluster;
+        uint32_t base = fixed ? sbi->v.root_sector : cluster_first_sector(sbi, clus);
+        for (uint32_t s = 0; s < span; s++) {
+            uint32_t lba = base + s;
             if (!vol_read(sbi, lba, 1, sbi->dirsec)) return 0;
             for (uint32_t o = 0; o < SECTOR; o += DIRENT_SIZE) {
                 uint8_t first = sbi->dirsec[o];
@@ -884,6 +984,7 @@ static int dir_find_run(struct fat32_state *sbi, uint32_t dir_cluster, int need,
                 }
             }
         }
+        if (fixed) return 0;   // FAT12/16's root is full: it cannot grow
         uint32_t next;
         if (!chain_next(sbi, clus, &next)) return 0;
         if (cluster_valid(sbi, next)) {
@@ -952,7 +1053,7 @@ static int dir_write_set(struct fat32_state *sbi, uint32_t sector, uint32_t off,
     wr16(e + 18, date);   // last-access date
     wr16(e + 22, time);
     wr16(e + 24, date);
-    ent_set_cluster(e, cluster);
+    ent_set_cluster(sbi, e, cluster);
     wr32(e + 28, size);
     return dir_put(sbi, sector, sbi->tmpsec) ? 1 : 0;
 }
@@ -1101,13 +1202,13 @@ static int dir_create(struct fat32_state *sbi, uint32_t dir_cluster, const char 
         dot[0] = '.';
         dot[11] = ATTR_DIRECTORY;
         wr16(dot + 22, time); wr16(dot + 24, date);
-        ent_set_cluster(dot, first);
+        ent_set_cluster(sbi, dot, first);
         uint8_t *dotdot = sbi->tmpsec + DIRENT_SIZE;
         k_memset(dotdot, ' ', 11);
         dotdot[0] = '.'; dotdot[1] = '.';
         dotdot[11] = ATTR_DIRECTORY;
         wr16(dotdot + 22, time); wr16(dotdot + 24, date);
-        ent_set_cluster(dotdot, dir_cluster == sbi->v.root_cluster ? 0 : dir_cluster);
+        ent_set_cluster(sbi, dotdot, dir_cluster == sbi->v.root_cluster ? 0 : dir_cluster);
         if (!dir_put(sbi, cluster_first_sector(sbi, first), sbi->tmpsec)) return 0;
     }
 
@@ -1304,7 +1405,44 @@ static int chain_write(struct fat32_state *sbi, uint32_t *io_start, uint64_t siz
 
 // ---- fs_ops: identity ----------------------------------------------------
 
-// Reads a BPB and decides whether it is a FAT32 this driver can serve.
+// FAT12/16's BPB, its numbers already in 512-byte sectors' units where `k`
+// scales them. The width is the CLUSTER COUNT's (Microsoft's spec: under
+// 4085 FAT12, under 65525 FAT16); a count past that with this layout is
+// no FAT anybody wrote, and refused.
+static int parse_small(struct fat32_state *sbi, const struct block_device *dev, uint32_t k, uint32_t bps,
+                       uint32_t spc, uint32_t reserved, uint32_t nfats, uint32_t root_entries,
+                       uint32_t total, uint32_t fatsz) {
+    if (!root_entries || !fatsz || !total) return 0;
+    uint64_t total64 = (uint64_t)total * k;
+    if (total64 > blkdev_sector_count(dev)) return 0;
+    uint32_t root_sectors = (root_entries * DIRENT_SIZE + bps - 1) / bps * k;
+    uint64_t root_at = (uint64_t)reserved * k + (uint64_t)nfats * fatsz * k;
+    uint64_t first_data = root_at + root_sectors;
+    if (first_data >= total64) return 0;
+    uint32_t clusters = (uint32_t)((total64 - first_data) / ((uint64_t)spc * k));
+    if (clusters < 1 || clusters >= 65525) return 0;
+    uint32_t bits = clusters < 4085 ? 12 : 16;
+    uint64_t fat_bytes = (uint64_t)fatsz * k * SECTOR;
+    uint64_t need = bits == 12 ? ((uint64_t)(clusters + 2) * 3 + 1) / 2 : (uint64_t)(clusters + 2) * 2;
+    if (need > fat_bytes) return 0;
+
+    sbi->v.k = k;
+    sbi->v.sectors_per_cluster = spc * k;
+    sbi->v.reserved = reserved * k;
+    sbi->v.num_fats = nfats;
+    sbi->v.fat_sectors = fatsz * k;
+    sbi->v.total_sectors = (uint32_t)total64;
+    sbi->v.root_cluster = FAT_ROOT_FIXED;
+    sbi->v.root_sector = (uint32_t)root_at;
+    sbi->v.root_sectors = root_sectors;
+    sbi->v.first_data_sector = (uint32_t)first_data;
+    sbi->v.cluster_count = clusters;
+    sbi->v.fsinfo_sector = 0;
+    sbi->v.bits = bits;
+    return 1;
+}
+
+// Reads a BPB and decides whether it is a FAT this driver can serve.
 // Fills sbi->v on success -- probe() and init() both need every field, and
 // deriving them twice is how the two answers drift apart.
 int fat32_parse_bpb(struct fat32_state *sbi, const struct block_device *dev) {
@@ -1317,7 +1455,13 @@ int fat32_parse_bpb(struct fat32_state *sbi, const struct block_device *dev) {
     if (sbi->v.total_sectors < 8) return 0;
     if (!blkdev_read_partial(dev, 0, 1, sbi->tmpsec)) return -1;
 
-    if (rd16(sbi->tmpsec + 510) != 0xAA55) return 0;
+    // The signature, or -- on FAT12/16 only, as DOS before 4.0 wrote some
+    // floppies without one -- a boot jump and a media byte (Linux's
+    // fat_valid_media(): F0h or F8h-FFh).
+    int signed_ = rd16(sbi->tmpsec + 510) == 0xAA55;
+    uint8_t media = sbi->tmpsec[21];
+    int jump = sbi->tmpsec[0] == 0xEB || sbi->tmpsec[0] == 0xE9;
+    if (!signed_ && !(jump && (media == 0xF0 || media >= 0xF8))) return 0;
 
     uint32_t bps = rd16(sbi->tmpsec + 11);
     uint32_t spc = sbi->tmpsec[13];
@@ -1340,16 +1484,18 @@ int fat32_parse_bpb(struct fat32_state *sbi, const struct block_device *dev) {
     if (reserved == 0 || nfats == 0) return 0;
     // Everything below is in the block layer's 512-byte sectors.
     uint32_t k = bps / SECTOR;
+    if (root_entries != 0 || fatsz16 != 0)
+        return parse_small(sbi, dev, k, bps, spc, reserved, nfats, root_entries,
+                           tot16 ? tot16 : tot32, fatsz16);
+    if (!signed_) return 0;
     if ((uint64_t)tot32 * k > 0xFFFFFFFFull || (uint64_t)fatsz32 * k > 0xFFFFFFFFull) return 0;
     spc *= k; reserved *= k; tot32 *= k; fatsz32 *= k; fsinfo *= k;
 
-    // THE FAT32 DISCRIMINATOR. A FAT12/16 volume has a nonzero
-    // fat_size_16 and a nonzero root_entry_count; FAT32 has neither and
-    // has a fat_size_32 instead. Microsoft's spec also uses a cluster
-    // count of 65525 to pick the type, but that rule exists for a
-    // driver that implements all three -- this one implements FAT32
-    // only, so the BPB's own FAT32-only fields are what decide.
-    if (fatsz16 != 0 || root_entries != 0 || fatsz32 == 0) return 0;
+    // THE FAT32 LAYOUT: no fat_size_16 and no root_entry_count (those
+    // are parse_small()'s), a fat_size_32 instead. Its cluster count is
+    // not held to 65525 -- this driver's own format() and resize() keep
+    // to it, and a smaller FAT32 another OS wrote reads the same.
+    if (fatsz32 == 0) return 0;
     if (tot16 != 0) return 0;
     if (tot32 == 0) return 0;
     if (tot32 > blkdev_sector_count(dev)) return 0; // a BPB claiming more than the volume holds
@@ -1379,19 +1525,24 @@ int fat32_parse_bpb(struct fat32_state *sbi, const struct block_device *dev) {
     sbi->v.first_data_sector = first_data;
     sbi->v.cluster_count = clusters;
     sbi->v.fsinfo_sector = (fsinfo && fsinfo < reserved) ? fsinfo : 0;
+    sbi->v.bits = 32;
     return 1;
 }
 
 // A PROBE MUST NOT DISTURB A MOUNT -- fat32_parse_bpb() fills sbi->v, which IS
 // the mounted volume. It cannot any more: mount.c hands a probe a
 // SCRATCH state, so what this fills belongs to nobody.
-static int fat32_probe(void *st, const struct block_device *dev) {
-    struct fat32_state *sbi = st;
+// EACH TABLE CLAIMS ITS OWN WIDTHS: fat32_ops FAT32, fat_ops FAT12/16.
+static int probe_width(struct fat32_state *sbi, const struct block_device *dev, int small) {
     if (!dev) return 0;
     int r = fat32_parse_bpb(sbi, dev);
     sbi->v.mounted = 0; // init() re-parses from scratch either way
+    if (r == 1 && (sbi->v.bits != 32) != small) return 0;
     return r;
 }
+
+static int fat32_probe(void *st, const struct block_device *dev) { return probe_width(st, dev, 0); }
+static int fat_probe(void *st, const struct block_device *dev) { return probe_width(st, dev, 1); }
 
 // Erase the signature the probe recognises: the boot sector's 0xAA55
 // and the FAT32 fields behind it, plus the backup boot sector at LBA 6
@@ -1589,11 +1740,33 @@ static int fat32_format(void *st, const struct block_device *dev) {
     return 1;
 }
 
-static int fat32_init(void *st, const struct block_device *dev, uint64_t size_bytes) {
+static void fat_mem_free(struct fat32_state *sbi) {
+    kfree(sbi->fat_mem);
+    kfree(sbi->fat_dirty);
+    sbi->fat_mem = 0;
+    sbi->fat_dirty = 0;
+}
+
+// FAT12/16's whole first FAT, read once at mount.
+static int fat_mem_load(struct fat32_state *sbi) {
+    uint32_t n = sbi->v.fat_sectors;
+    sbi->fat_mem = kmalloc((size_t)n * SECTOR);
+    sbi->fat_dirty = kzalloc(n);
+    if (!sbi->fat_mem || !sbi->fat_dirty) { fat_mem_free(sbi); return 0; }
+    uint32_t step = (uint32_t)blkdev_max_sectors_per_xfer(sbi->v.dev);
+    if (step < 1) step = 1;
+    for (uint32_t s = 0; s < n; s += step) {
+        uint32_t c = n - s < step ? n - s : step;
+        if (!vol_read(sbi, sbi->v.reserved + s, (int)c, sbi->fat_mem + (size_t)s * SECTOR)) {
+            fat_mem_free(sbi);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int init_width(void *st, const struct block_device *dev, int small) {
     struct fat32_state *sbi = st;
-    // A volume's capacity is the volume's; only a backend that lives
-    // in memory has a size to be told (fs_ops.h).
-    (void)size_bytes;
     sbi->v.mounted = 0;
     sbi->fatsec_lba = 0;
     sbi->fatsec_dirty = 0;
@@ -1605,20 +1778,39 @@ static int fat32_init(void *st, const struct block_device *dev, uint64_t size_by
         klog_write(KLOG_ERR "fat32: no volume -- cannot mount\n");
         return -1;
     }
+    fat_mem_free(sbi);
     int r = fat32_parse_bpb(sbi, dev);
-    if (r != 1) {
-        klog_write("fat32: not a FAT32 volume this kernel can read -- not mounted\n");
+    if (r != 1 || (sbi->v.bits != 32) != small) {
+        klog_printf("fat32: not a %s volume this kernel can read -- not mounted\n", small ? "FAT12/16" : "FAT32");
+        return -1;
+    }
+    if (small && !fat_mem_load(sbi)) {
+        klog_write("fat32: its FAT could not be read -- not mounted\n");
         return -1;
     }
     fsinfo_load(sbi);
     sbi->v.mounted = 1;
-    klog_printf("fat32: %u clusters of %u bytes, root at cluster %u\n",
-                sbi->v.cluster_count, sbi->v.sectors_per_cluster * SECTOR,
-                sbi->v.root_cluster);
+    if (small)
+        klog_printf("fat32: FAT%u, %u clusters of %u bytes, a root of %u sectors\n", sbi->v.bits,
+                    sbi->v.cluster_count, sbi->v.sectors_per_cluster * SECTOR, sbi->v.root_sectors);
+    else
+        klog_printf("fat32: %u clusters of %u bytes, root at cluster %u\n",
+                    sbi->v.cluster_count, sbi->v.sectors_per_cluster * SECTOR,
+                    sbi->v.root_cluster);
     // 1: everything written here goes to the device. Whether the DEVICE
     // survives a power cycle is the block layer's answer, which the
     // mount records separately.
     return 1;
+}
+
+static int fat32_init(void *st, const struct block_device *dev, uint64_t size_bytes) {
+    (void)size_bytes;   // a volume's capacity is the volume's (fs_ops.h)
+    return init_width(st, dev, 0);
+}
+
+static int fat_init(void *st, const struct block_device *dev, uint64_t size_bytes) {
+    (void)size_bytes;
+    return init_width(st, dev, 1);
 }
 
 // What a removable disk's settle lands before its flush: the held
@@ -1641,6 +1833,7 @@ static void fat32_umount(void *st, const struct block_device *dev) {
     sbi->fatsec_dirty = 0;
     sbi->held = 0;
     sbi->v.mounted = 0;
+    fat_mem_free(sbi);
 }
 
 // ---- fs_ops: reading -----------------------------------------------------
@@ -1984,7 +2177,7 @@ static int fat32_rename(void *st, const char *oldpath, const char *newpath) {
         if (vol_read(sbi, cluster_first_sector(sbi, src.cluster), 1, sbi->tmpsec)) {
             uint8_t *dd = sbi->tmpsec + DIRENT_SIZE;
             if (dd[0] == '.' && dd[1] == '.') {
-                ent_set_cluster(dd, newdir == sbi->v.root_cluster ? 0 : newdir);
+                ent_set_cluster(sbi, dd, newdir == sbi->v.root_cluster ? 0 : newdir);
                 dir_put(sbi, cluster_first_sector(sbi, src.cluster), sbi->tmpsec);
             }
         }
@@ -2157,7 +2350,15 @@ static void *fat32_state_alloc(void) {
 
 
 static void fat32_state_free(void *st) {
+    if (st) fat_mem_free(st);
     kfree(st);
+}
+
+// FAT12/16 cannot be written fresh here (the top comment): a refusal.
+static int fat_format_refused(void *st, const struct block_device *dev) {
+    (void)st; (void)dev;
+    klog_write("fat32: FAT12/16 is not formatted by this kernel -- fat32 is\n");
+    return 0;
 }
 
 const struct fs_ops fat32_ops = {
@@ -2204,4 +2405,42 @@ const struct fs_ops fat32_ops = {
     .check = fat32_check,
     .link = 0, // no FS_CAP_HARDLINKS -- FAT has no link counts
     .resize = fat32_resize,   // FS_CAP_RESIZE: grow and shrink (fat32_resize.c)
+};
+
+// FAT12/16: the same functions, but its own probe and init, no format and no resize.
+const struct fs_ops fat_ops = {
+    .name = "fat",
+    .attrs_local = 0,   // names fold case: one folder, several cached paths (kernel/dirattr.h)
+    .caps = 0,
+    .volume_relative = 1, // every access goes through blkdev_* on the device it was handed
+    .max_mounts = FS_MOUNTS_ANY,
+    .state_alloc = fat32_state_alloc,
+    .state_free = fat32_state_free,
+    .probe = fat_probe,
+    .wipe = fat32_wipe,
+    .format = fat_format_refused,
+    .init = fat_init,
+    .umount = fat32_umount,
+    .sync = fat32_sync,
+    .touch = fat32_touch,
+    .create_excl = fat32_create_excl,
+    .write = fat32_write,
+    .mkdir = fat32_mkdir,
+    .del = fat32_del,
+    .size = fat32_size,
+    .read_range = fat32_read_range,
+    .write_range = fat32_write_range,
+    .write_range_begin = fat32_write_range_begin,
+    .write_range_step = fat32_write_range_step,
+    .read_range_begin = fat32_read_range_begin,
+    .read_range_step = fat32_read_range_step,
+    .rename = fat32_rename,
+    .truncate = fat32_truncate,
+    .is_dir = fat32_is_dir,
+    .exists = fat32_exists,
+    .list = fat32_list,
+    .stat = fat32_stat,
+    .disk_usage = fat32_disk_usage,
+    .check = fat32_check,
+    .link = 0, // no FS_CAP_HARDLINKS -- FAT has no link counts
 };
