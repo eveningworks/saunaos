@@ -74,7 +74,10 @@ the rest in the sweep. Each stays a standalone script with its own
   `uvterm`), `button_corners` (a plain and an outlined button's corner
   pixel is the ground: rounded at the theme's control radius),
   `tree_expander` (a tree's chevron in near-text ink, its hover chip as a
-  pixel, a double-click toggling a row and `no_dbl_toggle` keeping it) and
+  pixel, a double-click toggling a row and `no_dbl_toggle` keeping it),
+  `hiddendim` (a shown dot-file faded in the file view -- Details' fade,
+  Icons' washed art beside an untouched twin -- and
+  `ugfx_blit_alpha_faded()`'s pixels) and
   `scroll`, `scroll_test.py`'s four rules over six widgets
   with the thumb read from pixels; `fpsmeter` (the frame-rate readout's
   pictures a second over two half seconds, a stall and a silent program

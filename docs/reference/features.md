@@ -754,6 +754,9 @@ the ones waiting their turn. **A dragged file shows its icon and what a
 release does** -- "Move to Pictures", "Copy to Desktop" with Ctrl,
 "Cannot drop here" -- over any window and the desktop alike.
 **Ctrl+Shift+E** puts the keyboard in the left pane, as in Explorer.
+**Hidden files** -- names starting with a dot -- come and go with
+**Ctrl+H** or View > Hidden files, and a shown one is drawn faded,
+as Explorer ghosts a hidden item; the desktop follows both.
 
 **Programs and scripts run from the File Manager**, KDE's way: a
 double-click on an app opens it, and on any other program or `#!`

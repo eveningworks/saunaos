@@ -931,7 +931,12 @@ Explorer's Folder Options, which set both. Add an option the desktop
 should obey to that table, not to the File Manager's own `struct
 fm_options` or a `desktop.*` setting, and say so on its Options page
 (`uui_prefs_desc.notes`). A name as SHOWN is `ufiletype_display_name()`
-for both views, so "hide extensions" cannot mean two things.
+for both views, so "hide extensions" cannot mean two things. A
+shortcut to one option (the File Manager's Ctrl+H for hidden files)
+writes the same key, so the desktop follows it with no wiring of its
+own; and a shown hidden file is drawn FADED in both -- the file view's
+`dim_dotfiles`, the desktop's `ugfx_blit_alpha_faded()` over the
+wallpaper.
 
 ## THE FILE MANAGER'S LEFT-PANE MENU ACTS ON THE ROW CLICKED, NEVER THE SELECTION
 

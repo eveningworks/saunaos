@@ -941,6 +941,17 @@ from the default (a sound card, a USB mouse, `--reboot`).
   rename that overwrote would still show the right NAMES. Its positive
   control renames straight to the new names, skipping the temporary
   pass: the rename check reddens.
+- **`fm_hidden_test.py`** -- hidden files in the File Manager: Ctrl+H
+  lists a dot-file and saves `hidden=on`, View > Hidden files (its row
+  read from files.c by label) takes it away and saves `hidden=off`; a
+  shown dot-file's icon carries about half its plain neighbour's INK
+  (distance from white -- a brightness sum moves by a percent, the icon
+  being a small part of its cell), and on the desktop its brightest ink
+  sits well under the plain file's beside it -- and a hidden picture's
+  thumbnail frame too, a path of its own. It assumes the fresh image's
+  dark default wallpaper, and puts files.conf back as it found it. Seen
+  red on a build with both fades off: exactly the two pixel checks, each
+  pair equal. The wash's logic is `hiddendim_uitest.c` on the host.
 - **`fm_group_test.py`** -- View > Group by in the File Manager's details
   view (`ui/uui_fileview.h`): a saved `group=type` bands the fixture as
   Folders, Pictures, Music and sounds, Documents, in that order; `..` is
