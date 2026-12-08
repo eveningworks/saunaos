@@ -162,13 +162,23 @@ int fsperm_may_search_cached(const char *path) {
     return 1;
 }
 
-int fsperm_may(const char *path, unsigned want) {
-    if (fsperm_mode() == FSPERM_OFF) return 0;
+// `st` NULL: nothing there, which only the directories above can refuse.
+static int may_with(const char *path, const struct fs_stat_info *st, unsigned want) {
     struct cred *c = cred_current();
     int rc = search_above(c, path);
-    struct fs_stat_info st;
-    if (!rc && fs_perm_attrs(path, &st) && !allowed(c, &st, want)) rc = -EACCES;
+    if (!rc && st && !allowed(c, st, want)) rc = -EACCES;
     return verdict(want & FSP_W ? "write" : want & FSP_X ? "exec" : "read", path, rc);
+}
+
+int fsperm_may(const char *path, unsigned want) {
+    if (fsperm_mode() == FSPERM_OFF) return 0;
+    struct fs_stat_info st;
+    return may_with(path, fs_perm_attrs(path, &st) ? &st : 0, want);
+}
+
+int fsperm_may_node(const char *path, const struct fs_stat_info *st, unsigned want) {
+    if (fsperm_mode() == FSPERM_OFF) return 0;
+    return may_with(path, st, want);
 }
 
 // The parent of `path` into a kpath buffer the caller puts back.

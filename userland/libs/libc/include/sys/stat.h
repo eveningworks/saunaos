@@ -86,11 +86,11 @@ int fchmod(int fd, mode_t mode);
 #define S_ISREG(m)  (((m) & S_IFMT) == S_IFREG)
 #define S_ISDIR(m)  (((m) & S_IFMT) == S_IFDIR)
 #define S_ISLNK(m)  (((m) & S_IFMT) == S_IFLNK)
-// **THE LAST FOUR ARE ALWAYS FALSE, and that is an answer rather than a
-// gap.** This system has no device nodes, no FIFOs on the filesystem and
-// no Unix-domain sockets -- a path names a file, a directory or a
-// symlink and nothing else. They exist so that ported code branching on
-// them compiles and takes the branch that is true here.
+// **S_ISCHR is true for a device under /dev and a terminal; the other
+// three are ALWAYS FALSE by path** -- there are no block devices, no FIFOs
+// on the filesystem and no Unix-domain sockets. fstat() of a pipe or a
+// socket says S_IFIFO. They exist so that ported code branching on them
+// compiles and takes the branch that is true here.
 #define S_ISCHR(m)  (((m) & S_IFMT) == S_IFCHR)
 #define S_ISBLK(m)  (((m) & S_IFMT) == S_IFBLK)
 #define S_ISFIFO(m) (((m) & S_IFMT) == S_IFIFO)

@@ -1034,6 +1034,27 @@ int sys_fstat(struct syscall_ctx *c) {
 }
 
 // The record SYS_FSTAT answers for a description.
+// What the description may do: a file as it was opened, anything else
+// by which ops its kind has.
+static int desc_reads(const struct open_file *f) {
+    return f->ops == &file_fd_ops ? fd_mode_reads(f->file.mode) : f->ops->read != 0;
+}
+static int desc_writes(const struct open_file *f) {
+    return f->ops == &file_fd_ops ? fd_mode_writes(f->file.mode) : f->ops->write != 0;
+}
+
+int fd_desc_share(uint64_t pml4, int fd, enum fd_mode mode) {
+    int di;
+    struct open_file *f = fd_get_held(pml4, fd, &di);
+    int rc = -ENXIO;
+    if (f && ((fd_mode_reads(mode) && !desc_reads(f)) || (fd_mode_writes(mode) && !desc_writes(f))))
+        rc = -EACCES;
+    else if (f && desc_ref(di, 1))
+        rc = di;
+    fd_put(di);
+    return rc;
+}
+
 static void fstat_record(struct open_file *f, struct sys_stat *out) {
     k_memset(out, 0, sizeof *out);
     // Reported for EVERY kind, before the switch: non-blocking is a
@@ -1041,15 +1062,14 @@ static void fstat_record(struct open_file *f, struct sys_stat *out) {
     // has no other way to read it back.
     if (f->nonblock) out->flags |= SYS_STAT_NONBLOCK;
     if (f->ops->seek) out->flags |= SYS_STAT_SEEKABLE;
-    int reads = f->ops == &file_fd_ops ? fd_mode_reads(f->file.mode) : f->ops->read != 0;
-    int writes = f->ops == &file_fd_ops ? fd_mode_writes(f->file.mode) : f->ops->write != 0;
-    if (reads) out->flags |= SYS_STAT_READS;
-    if (writes) out->flags |= SYS_STAT_WRITES;
+    if (desc_reads(f)) out->flags |= SYS_STAT_READS;
+    if (desc_writes(f)) out->flags |= SYS_STAT_WRITES;
     // What isatty() will read. A pty end is as much a terminal as the
     // console is -- that is the entire claim of the tty layer, and a flag
     // that said otherwise would make a program behave differently in a
     // window than on the console.
     if (f->ops->tty) out->flags |= SYS_STAT_TTY;
+    if (f->ops->tty || (f->ops->flags & FD_OPS_CHARDEV)) out->flags |= SYS_STAT_CHR;
     // A pipe end or a socket has no stat op: no size, no position, no
     // timestamps. Zero is the honest answer rather than a lossy one.
     if (f->ops->stat) f->ops->stat(f, out);

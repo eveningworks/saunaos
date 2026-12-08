@@ -75,6 +75,7 @@ int uwalk_step(struct uwalk *w, uwalk_fn fn, void *ctx) {
         memcpy(e.name, rec->d_name, nl + 1);
         e.size = rec->d_size;
         e.is_dir = rec->d_type == SYS_DT_DIR;
+        e.is_dev = rec->d_type == SYS_DT_CHR;
         e.modified = rec->d_modified;
 
         // "<dir>/<name>", in place after the directory's own path.

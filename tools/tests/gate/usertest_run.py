@@ -727,7 +727,7 @@ TESTS = [
     # failure count. It once ran on a loader with NO scheduler slot,
     # which is why times() must not fail without one; the check stays.
     ("posixhdr_test", 0, None, None),
-    # The kernel's /dev/null, /dev/zero, /dev/random and /dev/urandom.
+    # The devices under /dev: opening each, stat, the listing, /dev/stdin.
     ("devnode_test", 0, None, None),
     # The empty path, a directory renamed over an empty one, link().
     ("fsposix_test", 0, None, None),

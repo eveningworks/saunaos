@@ -47,6 +47,7 @@
 #include "irqflags.h" // read_nowait(): a counted reader is never switched out
 #include "iowatch.h"  // ...and a read it answered is noted, as a locked take is
 #include "dirattr.h"  // folders' owners and modes, forgotten where they change
+#include "devfs.h"    // mounted over /dev at boot
 
 // EVERY backend call runs inside its MOUNT's lock, and a contender SLEEPS.
 //
@@ -180,6 +181,7 @@ void fs_init(void) {
     // is why this runs after the layout pass and not beside the root
     // mount. Rule 3 in kernel/mount.h.
     mount_boot_auto();
+    devfs_mount();   // over /dev, which the layout pass made
 }
 INITCALL(fs_init, INIT_FS);
 
@@ -418,6 +420,7 @@ int fs_format_backend(const char *name) {
     // next `timezone` or `font` change silently failed to persist.
     ensure_layout();
     mount_boot_auto();
+    devfs_mount();
     return 1;
 }
 
@@ -461,6 +464,7 @@ int fs_format_backend(const char *name) {
 //         kernel came from somewhere else.
 //   /mnt  the conventional place to mount something by hand, empty for
 //         the same reason.
+//   /dev  devfs's mount point (kernel/devfs.h), empty on the disk.
 //
 // This lives beside the mount rather than in kernel_main(), where it
 // used to be, because a mount is not only a boot-time event: the
@@ -481,6 +485,7 @@ static void ensure_layout(void) {
     fs_mkdir("/boot");
     fs_mkdir("/mnt");
     fs_mkdir("/media");   // removable disks, mounted by automountd (FHS's place for them)
+    fs_mkdir("/dev");     // devfs's mount point
     // Where a config FILE declares itself -- one descriptor per file,
     // read by config_files_scan() (api/config_file.h). It has to exist
     // before anything can register, and `config register` on a machine
@@ -1311,8 +1316,9 @@ static void fill_owner(const struct resolved *r, struct fs_stat_info *out) {
     }
     // A format with no modes (FAT, exFAT, ISO, a share) gives a file x
     // wherever it gives r, as Linux's vfat does by default: a program on
-    // a stick or a disc must still run once modes are enforced.
-    if (!(r->m->fs->caps & FS_CAP_MODE) && !out->is_dir)
+    // a stick or a disc must still run once modes are enforced. A
+    // device's mode is its own, and nothing runs one.
+    if (!(r->m->fs->caps & (FS_CAP_MODE | FS_CAP_DEVICES)) && !out->is_dir)
         out->mode = (uint16_t)(out->mode | ((out->mode & 0444) >> 2));
 }
 

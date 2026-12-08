@@ -160,6 +160,9 @@ struct fd_ops {
 // description, the op answers, parks with scheduler_block_current_lockless(),
 // or returns SYSCALL_DECLINE having consumed nothing.
 #define FD_OPS_MPSAFE 0x2
+// A CHARACTER DEVICE (kernel/devnodes.h): fstat() says S_IFCHR, as it
+// does for anything with a .tty. Seekable or not, it is not a file.
+#define FD_OPS_CHARDEV 0x4
 
 // Every kind there is, each defined by its owner.
 extern const struct fd_ops file_fd_ops;        // kernel/fs/fs_syscalls.c
@@ -175,10 +178,6 @@ extern const struct fd_ops pty_slave_fd_ops;   // kernel/tty/tty_fd.c
 extern const struct fd_ops tty_fd_ops;         // kernel/tty/tty_fd.c
 extern const struct fd_ops klog_fd_ops;        // kernel/core/log_fd.c
 extern const struct fd_ops applog_fd_ops;      // kernel/core/log_fd.c
-extern const struct fd_ops null_fd_ops;        // kernel/core/devnodes.c
-extern const struct fd_ops zero_fd_ops;        // kernel/core/devnodes.c
-extern const struct fd_ops random_fd_ops;      // kernel/core/devnodes.c
-extern const struct fd_ops watchdog_fd_ops;    // kernel/core/watchdog.c
 
 // A kernel buffer for one transfer: asks for `*len` and halves down to a
 // 1 KiB floor on a fragmented heap, reporting what it got -- the caller
@@ -305,6 +304,11 @@ struct open_file *fd_get(uint64_t pml4, int fd);
 // failure, and fd_put(-1) does nothing.
 struct open_file *fd_get_held(uint64_t pml4, int fd, int *di);
 void fd_put(int di);
+// One more reference on the description behind `fd`, for an open that
+// names it (/dev/stdin): its index, -ENXIO when `fd` is not open, or
+// -EACCES when it cannot do what `mode` asks (a read-only stdin opened
+// for writing) -- fdescfs's rule.
+int fd_desc_share(uint64_t pml4, int fd, enum fd_mode mode);
 // SYS_LSEEK with no kernel lock and interrupts off: 1 with the new
 // position (or a negative errno) in *out, or 0 having changed nothing, for
 // the locked path to answer -- a bad fd, SEEK_END, a busy position, or a

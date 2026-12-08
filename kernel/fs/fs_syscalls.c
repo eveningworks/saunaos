@@ -29,8 +29,6 @@
 #include "sandbox_abi.h"
 #include "fsperm.h"      // ...and then the file's owner and mode
 #include "devnodes.h"    // /dev/null and friends, found by name
-#include "vt.h"          // /dev/tty1../dev/tty4
-#include "watchdog.h"    // /dev/watchdog's one-opener claim
 #include "bkl.h"         // a lock-free write's fswatch note takes it
 #include <stddef.h>
 
@@ -121,27 +119,20 @@ enum fd_mode fs_open_access(uint32_t flags, unsigned *unveil) {
     return m;
 }
 
-// A descriptor over one of devnodes.c's kinds; the same two-table
-// errors as a file's open below.
-static void open_devnode(struct syscall_ctx *c, const struct fd_ops *ops) {
-    int wd = ops == &watchdog_fd_ops;
-    if (wd) {
-        int err = watchdog_claim();
-        if (err) { c->regs[14] = (uint64_t)(int64_t)err; return; }
+// A DEVICE (kernel/devnodes.h): the unveil list, unless the device
+// reveals nothing, then its mode bits, as a file's open asks them. The
+// row's RPATH promise still applies; WPATH and CPATH are for files.
+static int64_t open_devnode(uint64_t pml4, const struct devnode *d, const char *path,
+                            enum fd_mode mode, unsigned need) {
+    int err = 0;
+    if (!(d->flags & DEVNODE_UNVEILED) && sandbox_active()) err = sandbox_path(path, need);
+    if (!err) {
+        struct fs_stat_info st;
+        devnode_stat(d, &st);
+        err = fsperm_may_node(path, &st, (fd_mode_reads(mode) ? FSP_R : 0) |
+                                         (fd_mode_writes(mode) ? FSP_W : 0));
     }
-    int di = fd_desc_alloc(ops, -1);
-    int fd = di >= 0 ? fd_install(c->pml4, di) : -1;
-    if (fd < 0) {
-        if (di >= 0) {
-            if (wd) watchdog_open_failed();  // the release stops it, not leaves it counting
-            fd_desc_unref(di);               // ...and gives the claim back
-        } else if (wd) {
-            watchdog_unclaim();
-        }
-        c->regs[14] = (uint64_t)(int64_t)(di < 0 ? -ENFILE : -EMFILE);
-        return;
-    }
-    c->regs[14] = (uint64_t)fd;
+    return err ? err : devnode_open(d, pml4, mode);
 }
 
 int sys_open(struct syscall_ctx *c) {
@@ -163,25 +154,12 @@ int sys_open(struct syscall_ctx *c) {
     char *name = kpath_get();
     if (!name) { c->regs[14] = (uint64_t)(int64_t)-ENOMEM; return 0; }
     int perr = resolve_user_path(pml4, c->a0, name, 0, FSP_ASK_NONE);   // unveil and mode below
-    // A DEVICE (kernel/core/devnodes.c) is a description with no file.
-    // /dev/null alone skips the unveil list, as OpenBSD's pledge_namei()
-    // lets it past unveil (the row's RPATH promise still applies).
-    const struct fd_ops *dev = perr ? 0 : devnode_ops(name);
-    if (dev && dev != &null_fd_ops && sandbox_active())
-        perr = sandbox_path(name, need);
-    if (dev && !perr) {
-        open_devnode(c, dev);
-        kpath_put(name);
-        return 0;
-    }
-    // A VIRTUAL TERMINAL (kernel/vt.h): init's, to start a shell on.
-    int vtn = perr ? 0 : devnode_vt(name);
-    if (vtn && sandbox_active()) perr = sandbox_path(name, need);
-    if (vtn && !perr) {
-        int di = vt_open_desc(vtn);
-        int fd = di >= 0 ? fd_install(pml4, di) : -1;
-        if (di >= 0 && fd < 0) fd_desc_unref(di);
-        c->regs[14] = (uint64_t)(int64_t)(di < 0 ? di : fd < 0 ? -EMFILE : fd);
+    const struct devnode *dev = perr ? 0 : devnode_find(name);
+    if (dev) {
+        // It exists, as stat() says: O_EXCL cannot create it.
+        int64_t r = (oflags & SYS_O_CREAT) && (oflags & SYS_O_EXCL) ? -EEXIST
+                  : open_devnode(pml4, dev, name, mode, need);
+        c->regs[14] = (uint64_t)r;
         kpath_put(name);
         return 0;
     }
@@ -483,6 +461,7 @@ struct getdents_ctx {
     uint32_t len, used;     // its size, and the bytes written so far
     uint32_t start, seen;   // the entries to skip, and passed
     int full;               // a record did not fit: the walk takes no more
+    int devices;            // the directory's files are devices (FS_CAP_DEVICES)
     const char *dir;
     char *path;             // kpath scratch for entry_modified()
 };
@@ -500,7 +479,7 @@ static void getdents_collect(void *vctx, const char *name, uint32_t size, int is
     h.d_off = x->seen;              // the index just past this entry
     h.d_size = is_dir ? 0 : size;
     h.d_reclen = (uint16_t)reclen;
-    h.d_type = is_dir ? SYS_DT_DIR : SYS_DT_REG;
+    h.d_type = is_dir ? SYS_DT_DIR : x->devices ? SYS_DT_CHR : SYS_DT_REG;
     entry_modified(x->dir, name, x->path, &h.d_modified);
 
     // Header, name, then NULs to the record's end: three copies into a
@@ -533,7 +512,8 @@ int sys_getdents(struct syscall_ctx *c) {
         // std::filesystem::remove_all("") reads as "nothing to remove"
     } else {
         struct getdents_ctx x = { .out = req.buf, .pml4 = c->pml4, .len = req.len,
-                                  .start = req.start, .dir = path, .path = scratch };
+                                  .start = req.start, .dir = path, .path = scratch,
+                                  .devices = fs_path_has(path, FS_CAP_DEVICES) };
         fs_list(path, getdents_collect, &x);
         rc = x.used;
         // Something was left and not even it fitted: Linux's EINVAL.
@@ -892,6 +872,7 @@ static int stat_fill(const char *path, struct sys_stat *res, uint32_t *uid, uint
     if (!out.is_dir) out.size = have ? st.size : fs_size(path);
     if (fs_has(FS_CAP_INODES)) out.flags |= SYS_STAT_INODES;
     if (fs_has(FS_CAP_MODE))   out.flags |= SYS_STAT_MODE;
+    if (!out.is_dir && fs_path_has(path, FS_CAP_DEVICES)) out.flags |= SYS_STAT_CHR;
 
     if (have) {
         out.ino = st.ino;

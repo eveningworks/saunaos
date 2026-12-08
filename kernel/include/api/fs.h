@@ -398,6 +398,7 @@ int fs_set_mtime(const char *path, uint64_t epoch, uint32_t nsec);
 #define FS_CAP_REPAIR     (1u << 6) // fs_check()'s repair pass changes the volume (else it only reports)
 #define FS_CAP_RESIZE     (1u << 7) // an unmounted volume can be resized (fs_resize_device())
 #define FS_CAP_OWNER      (1u << 8) // format stores an owner and group per file (else the mount's)
+#define FS_CAP_DEVICES    (1u << 9) // every file is a character device (devfs): stat says S_IFCHR
 
 // The active backend's short name ("tfs3") -- diagnostic, for
 // df/fsck/about-style output. Valid after fs_init(); never NULL.

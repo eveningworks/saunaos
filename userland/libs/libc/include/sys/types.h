@@ -63,8 +63,8 @@ typedef unsigned gid_t;
 #ifndef __ULIB_STAT_TYPES
 #define __ULIB_STAT_TYPES
 // The <sys/stat.h> family. All are exactly as wide as the thing they
-// describe here and no wider -- dev_t is present and always 0 because
-// there are no device nodes, not because a device number is coming.
+// describe here and no wider -- dev_t is present and always 0: the
+// devices under /dev have no numbers (nothing here compares them).
 typedef uint64_t ino_t;
 typedef uint64_t dev_t;
 typedef uint32_t nlink_t;

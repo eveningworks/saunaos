@@ -91,7 +91,9 @@ void watchdog_shutdown(void) {
 
 // --- /dev/watchdog -----------------------------------------------------
 
-int watchdog_claim(void) {
+// One opener at a time: 0, or -ENOENT (no device), -EPERM
+// (watchdog=off), -EBUSY (held).
+static int claim(void) {
     if (!g_wd) return -ENOENT;
     if (!configured_secs()) return -EPERM;
     uint64_t f = irq_save();
@@ -101,7 +103,6 @@ int watchdog_claim(void) {
     return 0;
 }
 
-void watchdog_unclaim(void) { g_open = 0; }
 void watchdog_open_failed(void) { g_magic = 1; }
 
 static void wd_open(struct open_file *f, int aux) {
@@ -153,5 +154,14 @@ static void wd_release(struct open_file *f) {
     g_open = 0;
 }
 
-const struct fd_ops watchdog_fd_ops = { .name = "watchdog", .write = wd_write,
-                                        .open = wd_open, .release = wd_release };
+static const struct fd_ops watchdog_fd_ops = { .name = "watchdog", .write = wd_write,
+                                               .open = wd_open, .release = wd_release,
+                                               .flags = FD_OPS_CHARDEV };
+
+int watchdog_open_desc(void) {
+    int err = claim();
+    if (err) return err;
+    int di = fd_desc_alloc(&watchdog_fd_ops, -1);
+    if (di < 0) g_open = 0;   // no description: nothing will release the claim
+    return di >= 0 ? di : -ENFILE;
+}

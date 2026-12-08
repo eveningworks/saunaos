@@ -54,11 +54,10 @@ int  watchdog_debugger_held(void);
 // cannot turn a power-off into a reset.
 void watchdog_shutdown(void);
 
-// sys_open()'s half of "one opener": 0, or -ENOENT (no device), -EPERM
-// (watchdog=off), -EBUSY (held). An open that then fails to make a
-// descriptor gives the claim back.
-int  watchdog_claim(void);
-void watchdog_unclaim(void);
+// /dev/watchdog's open (kernel/devnodes.h): a description, which starts
+// the timer, or -ENOENT (no device), -EPERM (watchdog=off), -EBUSY (one
+// opener at a time), -ENFILE.
+int  watchdog_open_desc(void);
 // The open made a description but no descriptor: its release stops the
 // timer, since nobody holds anything that could feed it.
 void watchdog_open_failed(void);

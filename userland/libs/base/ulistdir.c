@@ -53,6 +53,7 @@ int ulistdir_next(const char *page, int len, int *pos, struct ulist_entry *e) {
         memcpy(e->name, r->d_name, nl + 1);
         e->size = r->d_size;
         e->is_dir = r->d_type == SYS_DT_DIR;
+        e->is_dev = r->d_type == SYS_DT_CHR;
         e->modified = r->d_modified;
         return 1;
     }

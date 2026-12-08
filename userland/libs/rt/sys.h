@@ -845,7 +845,7 @@ int sys_tcgetpgrp(int fd);
 // terminal (write to type at it, read what it prints), `*slave_fd` the
 // end a program uses as its stdin/stdout. Returns 0, or -1 with errno.
 //
-// BOTH ENDS AT ONCE AND NO PATH -- there are no device nodes here, so
+// BOTH ENDS AT ONCE AND NO PATH -- a pty has no node under /dev, so
 // this is BSD's openpty(3) rather than opening /dev/ptmx. Hand the slave
 // to a child by dup2()ing it onto 0/1/2 before spawning; the child is
 // then on a terminal, and Ctrl-C means what it means everywhere else.
@@ -858,7 +858,8 @@ int sys_tcgetattr(int fd, struct tty_termios *tio);
 // controlling terminal; -1 (ENOTTY) otherwise.
 int sys_tcgetsid(int fd);
 // A new descriptor for the caller's controlling terminal; -1 (ENXIO)
-// with none. What libc's open("/dev/tty") is.
+// with none. What libc's open("/dev/tty") is (the kernel opens the name
+// too, but asks pledge's rpath for it; this asks tty).
 int sys_open_ctty(void);
 int sys_tcsetattr(int fd, const struct tty_termios *tio);
 

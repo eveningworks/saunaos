@@ -125,6 +125,11 @@ char *uopen_resolve(const char *path) {
 
 int uopen_decide(const char *path, struct uopen_decision *d) {
     memset(d, 0, sizeof *d);
+    // A DEVICE IS NO DOCUMENT, and classifying one reads it: /dev/stdin
+    // would wait on the opener's own input.
+    struct sys_stat st;
+    int have = sys_stat(path, &st) == 0;
+    if (have && (st.flags & SYS_STAT_CHR)) return d->how = UOPEN_NOTHING;
     if (ulaunch_classify(path, &d->info) && d->info.kind != ULAUNCH_NONE) {
         // An app opens at once; anything that cannot run AS IT IS (no
         // execute bit, no interpreter) is asked about, so the card can
@@ -136,8 +141,7 @@ int uopen_decide(const char *path, struct uopen_decision *d) {
     }
     if ((d->exec = uopen_resolve(path))) return d->how = UOPEN_WITH;
     // A directory opens where directories live -- Explorer's rule.
-    struct sys_stat st;
-    if (sys_stat(path, &st) == 0 && st.is_dir) return d->how = UOPEN_FOLDER;
+    if (have && st.is_dir) return d->how = UOPEN_FOLDER;
     return d->how = UOPEN_NOTHING;
 }
 

@@ -30,6 +30,10 @@ struct ulist_entry {
     char name[ULIST_NAME_MAX];
     uint64_t size;            // bytes; 0 for a directory
     uint32_t is_dir;
+    // A DEVICE under /dev: read it and /dev/zero never ends, /dev/stdin
+    // waits on the caller's input. A copy, a search or an opener that
+    // reads contents leaves it alone.
+    uint32_t is_dev;
     struct rtc_time modified;
 };
 

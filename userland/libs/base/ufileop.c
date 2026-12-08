@@ -269,6 +269,8 @@ static int copy_tree(struct ufileop *s, const struct ufileop_policy *p,
                 report(s, p, ents[i].name, ENOMEM);
             } else if (p && p->leave_out && p->leave_out(p->ctx, sp, ents[i].is_dir)) {
                 // left out
+            } else if (ents[i].is_dev) {
+                report(s, p, sp, ENOTSUP);   // no node can be made, and its contents never end
             } else if (ents[i].is_dir) {
                 if (sys_mkdir(dp) < 0 && sys_errno() != EEXIST) {
                     report(s, p, dp, sys_errno());

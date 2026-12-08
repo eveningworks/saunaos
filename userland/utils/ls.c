@@ -143,14 +143,15 @@ static void put_timestamp(const struct rtc_time *t) {
 // What -l prints before the size, from one SYS_STATX per entry.
 struct lmeta {
     int ok;
+    char type;    // 'd', 'c' or '-'
     uint32_t mode, uid, gid;
 };
 
 // `drwsr-xr-x`: the type, then rwx thrice, with setuid/setgid/sticky in
 // the x places (s/S, t/T: upper case when the x under it is not set).
-static void mode_str(char out[11], int is_dir, uint32_t m) {
+static void mode_str(char out[11], char type, uint32_t m) {
     static const char rwx[] = "rwxrwxrwx";
-    out[0] = is_dir ? 'd' : '-';
+    out[0] = type;
     for (int i = 0; i < 9; i++) out[1 + i] = (m & (0400u >> i)) ? rwx[i] : '-';
     if (m & 04000) out[3] = (m & 0100) ? 's' : 'S';
     if (m & 02000) out[6] = (m & 0010) ? 's' : 'S';
@@ -191,6 +192,7 @@ static struct lmeta *long_meta(const char *path, const struct ulist_entry *ents,
         struct sys_statx sx;
         if ((one || full) && sys_statx(one ? path : full, &sx) == 0) {
             m[i].ok = 1;
+            m[i].type = sx.st.is_dir ? 'd' : (sx.st.flags & SYS_STAT_CHR) ? 'c' : '-';
             m[i].mode = sx.st.mode & 07777;
             m[i].uid = sx.uid;
             m[i].gid = sx.gid;
@@ -292,7 +294,7 @@ static int list_one(const struct opts *o, const char *path, int with_header) {
         if (o->long_form) {
             char ms[11];
             if (meta && meta[i].ok) {
-                mode_str(ms, e->is_dir, meta[i].mode);
+                mode_str(ms, meta[i].type, meta[i].mode);
                 put(ms); put(" ");
                 put_padded(owner_name(meta[i].uid, 0), ow); put(" ");
                 put_padded(owner_name(meta[i].gid, 1), gw); put(" ");

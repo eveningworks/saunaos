@@ -1,8 +1,8 @@
 // tty -- who owns the physical console, and who is holding the keyboard.
 //
 // **THIS IS NOT POSIX'S `tty`.** That one prints the device name of the
-// terminal on stdin (`/dev/pts/3`) and this OS has no device nodes to
-// name, so printing a path here would be inventing one. What it answers
+// terminal on stdin (`/dev/pts/3`) and this OS has no node per terminal
+// to name, so printing a path here would be inventing one. What it answers
 // instead is the question that actually comes up on this machine, and
 // which nothing could answer before: I typed something and nothing
 // happened -- who is getting my keystrokes? On Linux that takes

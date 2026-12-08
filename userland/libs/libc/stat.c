@@ -32,12 +32,15 @@ static void fill(struct stat *st, const struct sys_stat *s) {
     memset(st, 0, sizeof *st);
     st->st_ino  = s->ino;
     st->st_size = (off_t)s->size;
-    // **THE TYPE COMES FROM is_dir, NOT FROM THE MODE.** The kernel
-    // reports permission bits only; the type is a separate fact, and
-    // folding them together is this boundary's job rather than the
-    // filesystem's. A symlink cannot be distinguished here because the
-    // path was already resolved through it (see lstat).
-    st->st_mode = (mode_t)(s->mode & 07777) | (s->is_dir ? S_IFDIR : S_IFREG);
+    // **THE TYPE COMES FROM is_dir AND THE FLAGS, NOT FROM THE MODE.**
+    // The kernel reports permission bits only; the type is a separate
+    // fact, and folding them together is this boundary's job rather than
+    // the filesystem's. A symlink cannot be distinguished here because
+    // the path was already resolved through it (see lstat). A terminal
+    // is a character device whether or not the kernel said CHR too.
+    mode_t type = s->is_dir ? S_IFDIR
+                : (s->flags & (SYS_STAT_CHR | SYS_STAT_TTY)) ? S_IFCHR : S_IFREG;
+    st->st_mode = (mode_t)(s->mode & 07777) | type;
     st->st_nlink = s->nlink ? s->nlink : 1;
     st->st_mtim.tv_sec = (time_t)cal_rtc_to_epoch(&s->modified);
     st->st_mtim.tv_nsec = s->modified_ns < 1000000000u ? (long)s->modified_ns : 0;
@@ -89,11 +92,10 @@ int fstat(int fd, struct stat *st) {
     fill(st, &s);
     st->st_uid = sx.uid;
     st->st_gid = sx.gid;
-    // A pipe, a socket and a terminal are not regular files, and saying
-    // so is what stops a caller seeking on one because S_ISREG was true.
-    if (!(s.flags & SYS_STAT_SEEKABLE) && !s.is_dir)
-        st->st_mode = (mode_t)((st->st_mode & 07777) |
-                               ((s.flags & SYS_STAT_TTY) ? S_IFCHR : S_IFIFO));
+    // A pipe and a socket are not regular files either, and saying so is
+    // what stops a caller seeking on one because S_ISREG was true.
+    if (!(s.flags & SYS_STAT_SEEKABLE) && S_ISREG(st->st_mode))
+        st->st_mode = (mode_t)((st->st_mode & 07777) | S_IFIFO);
     return 0;
 }
 

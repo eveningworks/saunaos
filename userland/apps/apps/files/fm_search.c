@@ -72,7 +72,7 @@ static int visit(void *ctx, const char *path, const struct ulist_entry *e) {
     char text[sizeof g_hits[0].match];
     text[0] = '\0';
     if (matches(e->name) ||
-        (g_contents && !e->is_dir && g_query[0] &&
+        (g_contents && !e->is_dir && !e->is_dev && g_query[0] &&
          ufind_contains(path, g_query, &line, text, sizeof text, &g_cancel))) {
         pthread_mutex_lock(&g_lock);
         char *copy = g_full ? 0 : strdup(path);

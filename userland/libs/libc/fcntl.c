@@ -17,11 +17,9 @@ int open(const char *path, int flags, ...) {
         (void)va_arg(ap, int);
         va_end(ap);
     }
-    // **/dev/tty IS THE CONTROLLING TERMINAL**, and there are no device
-    // nodes to find it by, so the name is the call (SYS_OPEN_CTTY). What a
-    // ported program opens to ask for a password or read keys while its
-    // stdin is a pipe. The flags have nothing to add: a terminal is read
-    // and written.
+    // **/dev/tty THROUGH ITS OWN CALL** (SYS_OPEN_CTTY), though the kernel
+    // opens the name too: pledge's `tty` promise covers that call, while
+    // open() asks `rpath`, so a sandboxed password prompt would die here.
     if (path && !strcmp(path, "/dev/tty")) return sys_open_ctty();
     return sys_open(path, flags);
 }

@@ -72,7 +72,7 @@ struct dirent *readdir(DIR *d) {
         d->cur = g;
         d->cur_cap = need;
     }
-    d->cur->d_type = r->d_type == SYS_DT_DIR ? DT_DIR : DT_REG;
+    d->cur->d_type = r->d_type == SYS_DT_DIR ? DT_DIR : r->d_type == SYS_DT_CHR ? DT_CHR : DT_REG;
     memcpy(d->cur->d_name, r->d_name, nl + 1);
     return d->cur;
 }

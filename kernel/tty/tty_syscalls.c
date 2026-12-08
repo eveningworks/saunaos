@@ -156,9 +156,9 @@ int sys_tcgetsid(struct syscall_ctx *c) {
     return 0;
 }
 
-int sys_open_ctty(struct syscall_ctx *c) {
+int tty_ctty_desc(void) {
     struct tty *t = tty_of_session(scheduler_sid(scheduler_current_tgid()));
-    if (!t) { c->regs[14] = (uint64_t)(int64_t)-ENXIO; return 0; }
+    if (!t) return -ENXIO;
 
     // THE SAME KIND OF DESCRIPTOR THE TERMINAL'S OWN HOLDERS HAVE, so it
     // reads, writes, and counts toward the terminal's lifetime exactly as
@@ -167,7 +167,7 @@ int sys_open_ctty(struct syscall_ctx *c) {
     int desc;
     int pty = pty_index(t);
     if (pty >= 0) {
-        if (pty_slave_get(pty) < 0) { c->regs[14] = (uint64_t)(int64_t)-ENXIO; return 0; }
+        if (pty_slave_get(pty) < 0) return -ENXIO;
         desc = fd_desc_alloc(&pty_slave_fd_ops, pty);
         if (desc < 0) pty_close_slave(pty);   // the end just counted
     } else if (t == tty_console()) {
@@ -175,12 +175,16 @@ int sys_open_ctty(struct syscall_ctx *c) {
     } else {
         desc = fd_desc_alloc(&tty_fd_ops, tty_index(t));
     }
-    int fd = desc >= 0 ? fd_install(c->pml4, desc) : -1;
-    if (fd < 0) {
-        if (desc >= 0) fd_desc_unref(desc);
-        c->regs[14] = (uint64_t)(int64_t)-EMFILE;
-        return 0;
+    return desc >= 0 ? desc : -ENFILE;
+}
+
+int sys_open_ctty(struct syscall_ctx *c) {
+    int desc = tty_ctty_desc();
+    int fd = desc >= 0 ? fd_install(c->pml4, desc) : desc;
+    if (desc >= 0 && fd < 0) {
+        fd_desc_unref(desc);
+        fd = -EMFILE;
     }
-    c->regs[14] = (uint64_t)fd;
+    c->regs[14] = (uint64_t)(int64_t)fd;
     return 0;
 }

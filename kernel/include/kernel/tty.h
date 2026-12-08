@@ -248,6 +248,9 @@ unsigned tty_generation(const struct tty *t);
 // so there is one fact and nothing to keep in step.
 struct tty *tty_of_session(int sid);
 int tty_session(const struct tty *t);   // 0 = no session holds it
+// A description on the caller's controlling terminal -- /dev/tty,
+// SYS_OPEN_CTTY: its index, -ENXIO without one, -ENFILE.
+int tty_ctty_desc(void);
 // The session leader `sid` exited (sched_exit.c): its terminal is let go
 // -- owner, session and foreground cleared -- and its foreground group
 // gets SIGHUP then SIGCONT, Linux's disassociate_ctty() on exit. A no-op

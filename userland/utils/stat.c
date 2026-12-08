@@ -38,8 +38,9 @@ int main(int argc, char **argv) {
     char buf[160];
     sys_print("  path:     "); sys_print(argv[1]); sys_print("\n");
     sys_print("  type:     ");
-    sys_print(st.is_dir ? "directory\n" : "file\n");
-    if (!st.is_dir) {
+    int chr = (st.flags & SYS_STAT_CHR) != 0;
+    sys_print(st.is_dir ? "directory\n" : chr ? "character device\n" : "file\n");
+    if (!st.is_dir && !chr) {
         snprintf(buf, sizeof buf, "  size:     %llu bytes\n",
                  (unsigned long long)st.size);
         sys_print(buf);

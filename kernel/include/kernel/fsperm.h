@@ -24,6 +24,10 @@
 #define FSP_R 4u
 
 int fsperm_may(const char *path, unsigned want);   // FSP_* on the path itself
+// fsperm_may() with the owner and mode given rather than read from the
+// filesystem: a device's, from the device table (kernel/devnodes.h).
+struct fs_stat_info;
+int fsperm_may_node(const char *path, const struct fs_stat_info *st, unsigned want);
 int fsperm_may_search(const char *path);           // only the directories above it
 // The same for a lock-free syscall, from the directory-attribute cache
 // alone: 1 allowed, 0 CANNOT SAY -- a folder not cached, a refusal (the

@@ -568,9 +568,10 @@ struct sys_dirent64 {
     uint64_t d_size;       // bytes; 0 for a directory
     struct rtc_time d_modified;
     uint16_t d_reclen;     // this whole record, a multiple of 8
-    uint8_t  d_type;       // SYS_DT_DIR or SYS_DT_REG -- POSIX's DT_ values
+    uint8_t  d_type;       // SYS_DT_* -- POSIX's DT_ values
     char     d_name[];     // NUL-terminated, then padding to d_reclen
 };
+#define SYS_DT_CHR 2      // a device under /dev
 #define SYS_DT_DIR 4
 #define SYS_DT_REG 8
 
@@ -1632,6 +1633,9 @@ struct sys_statx {
                       // why there is no SYS_ISATTY: it would be a
                       // syscall returning a single bit that this call
                       // already carries.
+// A CHARACTER DEVICE: a name under /dev, or a descriptor on one -- a
+// terminal included. libc's S_IFCHR. Both calls set it.
+#define SYS_STAT_CHR      (1u << 7)
 #define SYS_STAT_SEEKABLE (1u << 2) // SYS_LSEEK works on this fd. Set
                       // for a file, clear for a console, a pipe or a
                       // socket. A path always names something seekable,
@@ -2510,11 +2514,12 @@ struct sys_flock {
 // answer for open("/dev/tty") without one), -EMFILE with no descriptor
 // free.
 //
-// **WHAT /dev/tty IS ON A SYSTEM WITH NO DEVICE NODES.** A program whose
-// stdin and stdout are pipes still has a terminal -- `ssh` asks for a
-// password on it, `less` reads its keys from it. libc's open("/dev/tty")
-// is this call. The descriptor is the same kind the terminal's own
-// holders have: a pty slave, the console, the serial debug console.
+// **WHAT open("/dev/tty") OPENS** (kernel/devnodes.h), as a call of its
+// own -- the one libc's open() makes, since this row asks pledge's `tty`
+// promise where SYS_OPEN's asks `rpath`. A program whose stdin and stdout are pipes still has a terminal --
+// `ssh` asks for a password on it, `less` reads its keys from it. The
+// descriptor is the same kind the terminal's own holders have: a pty
+// slave, the console, the serial debug console.
 #define SYS_OPEN_CTTY 166
 
 // SYS_REMOTE_LOG -- RDI = kind (QUERY_REMOTE_*), RSI = peer IP in host
