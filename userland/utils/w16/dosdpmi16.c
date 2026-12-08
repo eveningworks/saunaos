@@ -316,6 +316,7 @@ static void free_all(struct dos16 *d) {
     free(p->dosmem);
     if (d->cpu.gdt40 == &p->bda) d->cpu.gdt40 = 0;
     d->cpu.freed_null = 0;
+    d->cpu.code_writes = 0;
     free(p);
     d->dpmi = 0;
 }
@@ -382,6 +383,7 @@ static int mode_switch(struct dos16 *d) {
                                   .owner = OWNER_HOST };
     c->gdt40 = &p->bda;
     c->freed_null = 1;
+    c->code_writes = 1;   // DOSBox's rule for its clients (cpu16.h)
     cpu16_desc_changed(c);
     p->bits32 = c->r[R_AX].w & 1;
     p->psp = d->psp;

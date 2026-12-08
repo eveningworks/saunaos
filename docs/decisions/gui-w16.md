@@ -1379,6 +1379,30 @@ Three ways to run them were offered:
   mode and gave it EMS -- one choice decided both, and "EMS in real
   mode" was a machine nobody had.
 
+## A DOS DPMI client may store through a readable code selector, as DOSBox lets it
+
+Chosen by the maintainer 2026-12-08, from Descent's General MIDI setup.
+Descent 1.5's and Descent II's official `HMIMDRV.386` writes two flags
+into its own code segment through CS; a 386 raises #GP (the game hangs a
+real PC at its first MIDI message), dosemu2 and NTVDM, on a real CPU,
+would fault too, and DOSBox, which checks no segment's type, runs it --
+which is where DOS games are tested today (eXoDOS ships that very file).
+
+- **DPMI clients only -- picked.** A write through a readable code
+  selector of the DPMI host's table goes through; the limit is still
+  checked. The decision sits in `mem_slow()` and the C side's pointer
+  checks, so the fast path is the 386's.
+- **Not the program's own protected mode, nor Win16.** The maintainer
+  asked what a Windows 3.11 run inside the DOS box later would meet: it
+  would run in the program's own protected mode (its own GDT, paging),
+  which keeps the 386's rule, as w16's Windows programs keep 3.1's GP
+  fault. DOSBox applies no check anywhere and still runs 3.11, so
+  nothing there depends on the fault either way.
+- **Rejected: staying a 386** (the CD's 1.0 driver or a community 3-byte
+  fix in the game's folder) -- every DOSBox-tested copy of the game
+  would stop, and **a per-program setting** -- a switch nobody would
+  know to turn on.
+
 ## EMS maps by copying a page into the frame, not through a memory window
 
 Chosen 2026-12-04, with stage 5 of `docs/design/dos-design.md`. LIM EMS

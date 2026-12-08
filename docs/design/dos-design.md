@@ -1186,6 +1186,17 @@ Nukem 3D 1.3d, Heretic 1.2, Quake 1.06 (shareware) and Second Reality
   and any free LDT entry, not only one the client freed, so a wild
   selector fails later, at its first use, rather than at its load.
   And INT 10h 5Fh (a Chips & Technologies probe) answers as absent.
+- **Descent: a DPMI client's store through its code selector goes
+  through.** Descent 1.5's own `HMIMDRV.386` (also Descent II's) has a
+  "reset all controllers" filter in its MPU-401 driver that keeps two flags
+  in the driver's code segment, reached by `push cs / pop es / mov
+  es:[...]`. A 386 raises #GP and the game ends at its first MIDI message
+  (it hangs real PCs); DOSBox checks no segment type, so it worked there.
+  `cpu16`'s `code_writes`, set by the DOS host: a write through a readable
+  code selector of `desc` goes through, decided in `mem_slow()` so the fast
+  path keeps the 386's rule. Not in real mode or the program's own
+  protected mode, and never for Win16 programs. The SB16/OPL setup ran
+  as is.
 - **Second Reality: real mode's single-step trap, SGDT, INT 13h, 55h, and
   SS:SP kept at every INT 21h.** Its loader points INT 1 and 3 at itself,
   sets TF from an INT 3 handler and decrypts the next instruction from

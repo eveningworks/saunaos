@@ -167,6 +167,10 @@ struct cpu16 {
     // selector it frees; DOS/4GW 1.97's INT 31h wrapper pops the ES it pushed before the client's
     // 0101h freed that very selector (Heretic). Only the DOS host sets it.
     uint8_t freed_null;
+    // A write through a readable CODE selector of `desc` goes through instead of #GP, as in DOSBox
+    // (Descent 1.5's HMIMDRV.386 writes through CS), when set. Only the DOS host sets it; never in real
+    // mode or gpm, and Win16 keeps 3.1's GP fault. Why: docs/decisions/gui-w16.md.
+    uint8_t code_writes;
     // Real mode looks like EMM386's V86 mode when set (the DOS machine's memory manager): SMSW and
     // MOV r32,CR0 read PE, and IOPL is 3 whatever POPF or IRET pops. DOS/32A (by IOPL) and PMODE/W
     // (by CR0) then take the DPMI host rather than switching the CPU themselves, which cpu16 cannot.

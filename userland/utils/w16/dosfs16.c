@@ -469,7 +469,8 @@ static uint32_t pm_dta_lin(struct cpu16 *c, uint32_t len) {
     uint16_t s = (uint16_t)(g_dta >> 16), off = (uint16_t)g_dta;
     unsigned i = cpu16_index(s);
     const struct cpu16_desc *x = i && i < CPU16_MAX_DESC ? &c->desc[i] : 0;
-    if (!x || x->kind != D_DATA || !(x->flags & CPU16_DF_LIN) || !cpu16_fits(x, off, len)) return 0;
+    int ok = x && (x->kind == D_DATA || (x->kind == D_CODE && c->code_writes));   // cpu16.h's code_writes
+    if (!ok || !(x->flags & CPU16_DF_LIN) || !cpu16_fits(x, off, len)) return 0;
     return x->lin + off;
 }
 

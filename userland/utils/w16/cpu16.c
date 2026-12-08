@@ -242,6 +242,12 @@ static inline const struct cpu16_desc *seg_desc(struct cpu16 *c, int s) {
 
 static uint8_t *mem_slow(struct cpu16 *c, int s, const struct cpu16_desc *d, uint32_t off, unsigned size, int write);
 
+// May the program store through d? Data, or a code selector of `desc` when the DOS host allows it
+// (cpu16.h's code_writes). Asked only once the fast paths said no, so they keep the 386's rule.
+static int writable(const struct cpu16 *c, const struct cpu16_desc *d) {
+    return d->kind == D_DATA || (d->kind == D_CODE && c->code_writes && !c->real && !c->gpm);
+}
+
 // A store is about to land at p: the JIT's translations of those bytes go first (cpu16.h).
 static inline void jit_store(struct cpu16 *c, const uint8_t *p, unsigned size) {
     size_t rel = (size_t)(p - c->lin);
@@ -279,7 +285,7 @@ static uint8_t *mem_slow(struct cpu16 *c, int s, const struct cpu16_desc *d, uin
         cpu16_set_fault(c, kind, "memory access through a null or unusable selector");
         return g_dummy;
     }
-    if (write && d->kind != D_DATA) {
+    if (write && !writable(c, d)) {
         cpu16_set_fault(c, kind, "write to a code segment");
         return g_dummy;
     }
@@ -313,7 +319,8 @@ static uint8_t *mem_slow(struct cpu16 *c, int s, const struct cpu16_desc *d, uin
 
 uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, int write) {
     const struct cpu16_desc *d = sel_desc(c, sel);
-    uint8_t *p = d && (d->kind == D_DATA || (d->kind == D_CODE && !write)) && len ? seg_bytes(c, d, off, len) : 0;
+    uint8_t *p = d && (d->kind == D_DATA || (d->kind == D_CODE && (!write || writable(c, d)))) && len
+                 ? seg_bytes(c, d, off, len) : 0;
     if (!p) cpu16_set_fault(c, FAULT_API, c->real ? "a DOS call was passed a bad pointer"
                                                   : "a Windows call was passed a bad pointer");
     else if (write && c->jit_lines) cpu16_jit_store(c, p, len);   // every C-side write into the program's memory
@@ -322,7 +329,8 @@ uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, 
 
 uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write) {
     const struct cpu16_desc *d = sel_desc(c, sel);
-    if (!d || !(d->kind == D_DATA || (d->kind == D_CODE && !write)) || !cpu16_fits(d, off, 1)) return 0;
+    if (!d || !(d->kind == D_DATA || (d->kind == D_CODE && (!write || writable(c, d)))) || !cpu16_fits(d, off, 1))
+        return 0;
     uint64_t room = (uint64_t)cpu16_top(d) - off + 1;
     if (d->flags & CPU16_DF_LIN) {               // a flat DPMI limit reaches past the arena: stop where it does
         uint32_t rel = d->lin + off - c->lin_origin;

@@ -10,7 +10,7 @@
 ; interrupt comes up to the handler); a
 ; real-mode callback called from real mode; a divide error caught by 0203h's handler and stepped
 ; over; an expand-down segment read above its limit, its E bit read back by 000Bh and LAR, and a read
-; below it a #GP stepped over; DOS memory; a freed selector popped as null; selector 40h over the BIOS data area; linear
+; below it a #GP stepped over; a store through a code selector (DOSBox's rule); DOS memory; a freed selector popped as null; selector 40h over the BIOS data area; linear
 ; memory; the virtual interrupt flag; a raw switch down and back; an IRQ 1 handler reading port 60h
 ; and chaining down to the BIOS's, two grey Downs leaving two keys; a tick reflected down to real
 ; mode resuming the code it stopped with that code's own FLAGS, though the handler that chained to
@@ -396,6 +396,50 @@ start:
         cmp byte [excmark], 1
         jne bad
 
+        step s_cwrite                   ; a store through a readable CODE selector goes through for a
+        xor ax, ax                      ; DOS client, as DOSBox lets it (Descent 1.5's HMIMDRV.386:
+        mov cx, 1                       ; push cs / pop es / mov es:[...])
+        int 31h
+        jc bad
+        mov [nsel], ax
+        mov bx, ax
+        movzx edx, word [rmseg]
+        shl edx, 4
+        mov cx, dx
+        shr edx, 16
+        xchg cx, dx                     ; CX:DX this program's base
+        mov ax, 7
+        int 31h
+        jc bad
+        mov ax, 8
+        mov bx, [nsel]
+        xor cx, cx
+        mov dx, 0FFFFh
+        int 31h
+        jc bad
+        mov ax, 9                       ; P, DPL 3, code, readable; 16-bit
+        mov bx, [nsel]
+        mov cx, 00FAh
+        int 31h
+        jc bad
+        mov es, [nsel]
+        mov byte [es:cwbyte], 5Ah
+        cmp byte [cwbyte], 5Ah          ; seen through the data selector
+        jne bad
+        mov ax, 000Bh                   ; and the host's own store into a buffer there (ES:EDI)
+        mov bx, [nsel]
+        mov edi, dbuf
+        int 31h
+        jc bad
+        cmp byte [dbuf + 5], 0FAh
+        jne bad
+        push ds
+        pop es
+        mov ax, 0001h
+        mov bx, [nsel]
+        int 31h
+        jc bad
+
         step s_dosmem
         mov ax, 0100h
         mov bx, 10h
@@ -727,6 +771,7 @@ s_irq_rm  db "irq in rm", 13, 10, "$"
 s_callback db "callback", 13, 10, "$"
 s_exc     db "exception", 13, 10, "$"
 s_down    db "expand-down segment", 13, 10, "$"
+s_cwrite  db "a store through a code selector", 13, 10, "$"
 s_dosmem  db "dos memory", 13, 10, "$"
 s_linear  db "linear memory", 13, 10, "$"
 s_bda     db "selector 40h", 13, 10, "$"
@@ -748,6 +793,7 @@ xh       dw 0
 flag     db 0
 cbmark   db 0
 excmark  db 0
+cwbyte   db 0
 dbuf     times 8 db 0
 old13    times 6 db 0
 align 4

@@ -26,7 +26,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define FORMAT 1u                           // the file's own layout; struct sizes are checked besides
+#define FORMAT 2u                           // the file's own layout; struct sizes are checked besides,
+                                            // so bump it when a field moves inside an unchanged size
 static const char MAGIC[8] = { 'W', '1', '6', 'D', 'S', 'N', 'A', 'P' };
 
 // The machine's arena, for snap16_arena() and snap16_rarena().
