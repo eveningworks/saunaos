@@ -143,6 +143,11 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # The frame-rate readout counting only the newest half second: a reading half the rate.
+    ("userland/libs/ui/uui_fpsmeter.c",
+     "    uint32_t n = m->in_slot + m->prev_slot;",
+     "    uint32_t n = m->in_slot;",
+     ["fpsmeter"]),
     # The header stopping at the scrollbar's column: the bare corner the
     # File Manager and the file picker showed above their bar.
     ("userland/libs/ui/uui_table.c",

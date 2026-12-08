@@ -266,6 +266,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_fontpick.h` | uui_fontpick -- A FONT, CHOSEN: the family from what /usr/share/fonts holds, a size in pixels, Bold and Italic -- Windows 11 Paint's text bar and every word processor's. |
 | `uui_fontsample.h` | A font face loaded to SHOW it, and its sample drawn in a box -- what a font picker's card holds: Settings' Appearance > Fonts gallery, and the Character Map's face list. |
 | `uui_form.h` | A SMALL FORM: labelled text fields, password fields, checkboxes, choices (a uui_segmented: two to four short options) and notes stacked down a column, with Tab moving between them -- the body of a... |
+| `uui_fpsmeter.h` | A FRAME-RATE READOUT over a program's own picture: the pictures it showed in the last second, a line the caller words ("speed 100%"), the slowest frame of that second, and the last seconds as a lin... |
 | `uui_gallery.h` | uui_gallery -- one choice out of a few, each shown as a CARD: a picture the caller paints and a label under it. |
 | `uui_grid.h` | uui_grid -- a GRID OF EQUAL CELLS the caller paints, one selected: a character map's glyphs (the Character Map), an icon picker, a board. |
 | `uui_helpview.h` | uui_helpview -- ONE WINDOWS HELP TOPIC, drawn as a document: the text in the fonts the file names, links and pop-ups as clickable runs, pictures with their hotspots, tables, and the non-scrolling h... |

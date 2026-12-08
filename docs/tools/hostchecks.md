@@ -76,7 +76,9 @@ the rest in the sweep. Each stays a standalone script with its own
   `tree_expander` (a tree's chevron in near-text ink, its hover chip as a
   pixel, a double-click toggling a row and `no_dbl_toggle` keeping it) and
   `scroll`, `scroll_test.py`'s four rules over six widgets
-  with the thumb read from pixels. `--positive-control` rebuilds the
+  with the thumb read from pixels; `fpsmeter` (the frame-rate readout's
+  pictures a second over two half seconds, a stall and a silent program
+  as its slowest frame, the graph's length, the pill inside its size). `--positive-control` rebuilds the
   archive with each `CONTROLS` edit on a copy and requires exactly its
   named cases red and the rest green (uui_sbar's bottom-counted offset
   reddens `sbar` and `scroll`; uui_grid's unflipped thumb `scroll`; a
