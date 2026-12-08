@@ -573,6 +573,10 @@ them by title.
 - [x] ~~An app-busy protocol~~ DONE 2026-11-18 -- a sync waits for the app to be idle; settle() lost its grace
 - [x] ~~The animation checks onto the WM's own frame record~~ DONE 2026-12-01 -- `gui watch`, a rect of the composed frame; `dbg.pictures()`
 
+### A faster GUI suite
+
+- [x] Skip a tool whose observed inputs are unchanged since it passed -- `fsdeps=1` + `tools/lib/fsdeps_cache.py`, Bazel's test cache with BuildXL's observed inputs
+
 ### GUI unit tests: the toolkit and apps in-process
 
 - [x] ~~A widget harness on the host, driven by name through the real router~~ DONE 2026-11-17 -- `uitest_hostcheck.py`

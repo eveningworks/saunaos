@@ -275,7 +275,8 @@ backend by longest prefix at a component boundary, so all of them can be
 mounted at once. **`/dev`** is a devfs, FreeBSD's shape: the kernel's
 device table as a read-only directory -- `null`, `zero`, `full`,
 `random`, `urandom`, `tty`, `console`, the virtual terminals,
-`stdin`/`stdout`/`stderr` and, on a machine that has one, `watchdog` --
+`stdin`/`stdout`/`stderr`, on a machine that has one `watchdog`, and
+with the `fsdeps=1` boot flag `fsdeps` (every path the boot named) --
 each a character device to `stat()` and `ls -l`, with its own mode.
 
 **Graphics and GUI.** Real fonts, two ways: eight sizes of JetBrains

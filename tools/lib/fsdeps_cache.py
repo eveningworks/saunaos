@@ -1,0 +1,342 @@
+"""Skip a GUI tool whose inputs are what they were when it last passed.
+
+    python3 tools/runners/gui_regress.py            # skips what is unchanged
+    python3 tools/runners/gui_regress.py --full     # runs every tool
+    python3 tools/lib/fsdeps_cache.py --why paint   # what would make it run
+
+THE SHAPE is BuildXL's and Bazel's test cache: a test's result is reused
+when its INPUTS hash the same as at its last pass. The inputs are
+OBSERVED, not declared (tup's file monitor, BuildXL's sandbox), so they
+cannot go stale the way a hand-kept map would:
+
+  * the RUN's: the kernel, the image recipe, the boot line, QEMU's version
+    -- any of these changing reruns everything;
+  * the TOOL's guest inputs: every path the guest named while it ran, from
+    boot on (`/dev/fsdeps`, the kernel's `fsdeps=1`; kernel/fs/fsdeps.c),
+    hashed from the seed trees the fresh image is built from. A path that
+    is missing is an input (a file appearing changes behaviour), and a
+    directory's input is its list of names;
+  * the TOOL's host inputs: every file under the repository its Python
+    processes imported or opened for reading (hostdeps.py's audit hook),
+    the tool's own script among them.
+
+THE BUILD STAMPS ARE MASKED before anything is hashed: the commit id,
+the full SHA and the build time are compiled into the kernel, toywm, tosh
+and others (kernel/include/api/version.h, build_date.h, build_stamp.h),
+so unmasked every commit would rerun every tool. A `-dirty` id is longer
+than a clean one, which moves everything after it in a binary, so an
+uncommitted build and a commit never match -- which is why a tool keeps
+its last few passing entries (KEEP), and a gate on a commit is compared
+with the last gate on a commit.
+
+WHAT IT CANNOT SEE, stated plainly: what a NON-Python program the tool
+starts reads on the host (a `make`, a shell script), timing (a flaky tool's pass is
+reused like any other), the network, and a guest path under a virtual
+mount (VIRTUAL below), whose contents the kernel makes -- the kernel's
+hash stands for those. A run with --kvm, --race-delay, --repeat, --disk
+or --no-fresh neither reads nor writes the cache.
+
+An entry is written only for a PASS, and only when both lists were
+complete; a FAIL deletes the tool's entries.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
+import test_history  # noqa: E402
+
+REPO = toolpath.REPO
+SEED = os.path.join(REPO, "seed")
+# The seed trees the fresh image is written from (tfs3_writer.py sync).
+SEED_ROOTS = ("exact", "once", "sync")
+# Guest paths whose contents are not on the image: devices, memory file
+# systems, mount points, the FAT /boot (the kernel and boot line are in
+# the run key).
+VIRTUAL = ("/dev", "/tmp", "/run", "/proc", "/net", "/mnt", "/media", "/boot", "/var/tmp")
+# What the fresh image and its boot are made from.
+RUN_FILES = ("build/kernel.bin", "build/grub-disk.cfg", "tools/build/seed_disk.py",
+             "tools/build/tfs3_writer.py", "tools/build/install_grub.py",
+             "tools/lib/fresh_disk.py", "tools/lib/fsdeps_cache.py", "tools/lib/hostdeps.py",
+             # Not imported by a tool, yet each starts every guest: QEMU's
+             # command line, and the per-tool flags and environment.
+             "tools/lib/vm.py", "tools/runners/gui_regress.py")
+INCOMPLETE = "!incomplete"
+VERSION = 1
+KEEP = 4             # passing entries kept per tool, newest first
+# The generated headers whose string values are masked (gen_version.sh).
+STAMP_HEADERS = ("kernel/include/api/version.h", "kernel/include/api/build_date.h",
+                 "kernel/include/api/build_stamp.h")
+STAMP_MACROS = ("SAUNAOS_BUILD_ID", "SAUNAOS_SOURCE_URL", "SAUNAOS_BUILD_STAMP",
+                "SAUNAOS_BUILD_DATE")
+
+
+def cache_dir():
+    d = test_history.history_dir()
+    return os.path.join(d, "fsdeps-cache") if d else None
+
+
+def _sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def stamps():
+    """This build's stamp strings, longest first, as bytes: what masking
+    replaces. A full SHA is masked before the short id it starts with."""
+    out = set()
+    for rel in STAMP_HEADERS:
+        try:
+            with open(os.path.join(REPO, rel)) as f:
+                text = f.read()
+        except OSError:
+            continue
+        for m in re.finditer(r'#define\s+(\w+)\s+"([^"]*)"', text):
+            if m.group(1) in STAMP_MACROS and len(m.group(2)) >= 7:
+                out.add(m.group(2))
+                sha = re.search(r"[0-9a-f]{40}", m.group(2))
+                if sha:
+                    out.add(sha.group(0))
+            if m.group(1) == "SAUNAOS_BUILD_ID":
+                out.add(m.group(2).split("-")[0])   # the bare id, inside "(id-dirty)"
+    return sorted((s.encode() for s in out if len(s) >= 7), key=len, reverse=True)
+
+
+_STAMPS = None
+
+
+def file_hash(path):
+    """The file's hash with this build's stamps masked; "-" for none."""
+    global _STAMPS
+    if _STAMPS is None:
+        _STAMPS = stamps()
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return "-"
+    for s in _STAMPS:
+        if s in data:
+            data = data.replace(s, b"\0stamp\0")
+    return _sha(data)
+
+
+class Hasher:
+    """Hashes guest and host paths, each once per run."""
+
+    def __init__(self):
+        self._guest = {}
+        self._host = {}
+
+    def guest(self, path):
+        h = self._guest.get(path)
+        if h is None:
+            parts = []
+            for root in SEED_ROOTS:
+                p = os.path.join(SEED, root) + path
+                if os.path.isdir(p):
+                    try:
+                        names = sorted(os.listdir(p))
+                    except OSError:
+                        names = ["?"]
+                    parts.append(f"{root}:d:" + "\0".join(names))
+                elif os.path.isfile(p):
+                    parts.append(f"{root}:f:" + file_hash(p))
+            h = _sha("\n".join(parts).encode()) if parts else "-"
+            self._guest[path] = h
+        return h
+
+    def host(self, rel):
+        """A file's masked hash; for `rel` ending in "/" (a folder the tool
+        listed) the hash of its sorted names."""
+        h = self._host.get(rel)
+        if h is None:
+            if rel.endswith("/"):
+                try:
+                    h = _sha("\0".join(sorted(os.listdir(os.path.join(REPO, rel)))).encode())
+                except OSError:
+                    h = "-"
+            else:
+                h = file_hash(os.path.join(REPO, rel))
+            self._host[rel] = h
+        return h
+
+
+def is_virtual(path):
+    return any(path == v or path.startswith(v + "/") for v in VIRTUAL)
+
+
+def parse_guest(text):
+    """/dev/fsdeps' text -> the paths that are inputs, or None for a list
+    that cannot be trusted (marked incomplete, or empty)."""
+    paths = []
+    for line in (text or "").splitlines():
+        if line == INCOMPLETE:
+            return None
+        if line.startswith("/") and not is_virtual(line):
+            paths.append(line)
+    return paths or None
+
+
+def run_key(boot_words=()):
+    """What every tool shares: a change here reruns them all."""
+    h = hashlib.sha256()
+    for rel in RUN_FILES:
+        h.update(f"{rel}={file_hash(os.path.join(REPO, rel))}\n".encode())
+    try:
+        qemu = subprocess.run(["qemu-system-x86_64", "--version"], capture_output=True,
+                              text=True, timeout=20).stdout.splitlines()[0]
+    except (OSError, subprocess.SubprocessError, IndexError):
+        qemu = "?"
+    h.update(f"qemu={qemu}\nboot={' '.join(boot_words)}\nv={VERSION}\n".encode())
+    return h.hexdigest()
+
+
+def build_id():
+    """The build the image is made from: version.h's id ("60435bd0a-dirty")."""
+    try:
+        with open(os.path.join(REPO, "kernel/include/api/version.h")) as f:
+            m = re.search(r'#define\s+SAUNAOS_BUILD_ID\s+"([^"]*)"', f.read())
+        return m.group(1) if m else "?"
+    except OSError:
+        return "?"
+
+
+def tool_key(rkey, vm_args):
+    return _sha(f"{rkey}\n{json.dumps(list(vm_args))}".encode())
+
+
+def _entry_path(name):
+    d = cache_dir()
+    return os.path.join(d, f"{name}.json") if d else None
+
+
+def load(name):
+    """The tool's passing entries, newest first ([] for none)."""
+    p = _entry_path(name)
+    try:
+        with open(p) as f:
+            doc = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return []
+    if not isinstance(doc, dict) or doc.get("version") != VERSION:
+        return []
+    return [e for e in doc.get("entries", []) if isinstance(e, dict)]
+
+
+def matching(entries, key, hasher):
+    """The first entry whose every input is unchanged, or None."""
+    for e in entries:
+        if not stale_inputs(e, key, hasher, limit=1):
+            return e
+    return None
+
+
+def stale_inputs(entry, key, hasher, limit=None):
+    """Why `entry` cannot stand for a run now: a list of reasons, empty
+    when every input is unchanged. Stops after `limit` reasons."""
+    if entry.get("key") != key:
+        return ["the kernel, image recipe, boot line, QEMU or the tool's VM flags changed"]
+    why = []
+    for rel, h in entry.get("host", {}).items():
+        if hasher.host(rel) != h:
+            why.append(f"host file {rel}")
+            if limit and len(why) >= limit:
+                return why
+    for path, h in entry.get("guest", {}).items():
+        if hasher.guest(path) != h:
+            why.append(f"guest path {path}")
+            if limit and len(why) >= limit:
+                return why
+    return why
+
+
+def store(name, key, guest_paths, host_files, hasher, commit, secs, summary):
+    """Adds the tool's entry for a PASS whose inputs were recorded, keeping
+    the newest KEEP. False when either list is missing."""
+    p = _entry_path(name)
+    if not p or guest_paths is None or host_files is None:
+        return False
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    entry = {
+        "key": key, "commit": commit,
+        "when": time.strftime("%Y-%m-%dT%H:%M:%S"), "secs": round(secs, 1),
+        "summary": summary,
+        "guest": {g: hasher.guest(g) for g in sorted(set(guest_paths))},
+        "host": {h: hasher.host(h) for h in sorted(set(host_files))},
+    }
+    same = lambda e: (e.get("key"), e.get("guest"), e.get("host")) == \
+        (entry["key"], entry["guest"], entry["host"])
+    entries = [entry] + [e for e in load(name) if not same(e)]
+    tmp = p + f".{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump({"version": VERSION, "tool": name, "entries": entries[:KEEP]}, f)
+    os.replace(tmp, p)
+    return True
+
+
+def forget(name):
+    p = _entry_path(name)
+    if p:
+        try:
+            os.unlink(p)
+        except OSError:
+            pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--why", metavar="NAME", action="append",
+                    help="what would make this tool run (its first changed inputs)")
+    ap.add_argument("--list", action="store_true", help="every cached tool and when it passed")
+    ap.add_argument("--clear", action="store_true", help="forget every entry")
+    args = ap.parse_args()
+    d = cache_dir()
+    if not d:
+        print("fsdeps_cache: the test history is off (SAUNAOS_TEST_HISTORY=off)")
+        return 2
+    if args.clear:
+        n = 0
+        for f in os.listdir(d) if os.path.isdir(d) else []:
+            if f.endswith(".json"):
+                os.unlink(os.path.join(d, f))
+                n += 1
+        print(f"fsdeps_cache: forgot {n} entries")
+        return 0
+    if args.list:
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if f.endswith(".json"):
+                for e in load(f[:-5]):
+                    print(f"  {f[:-5]:<14} {e.get('when', '?')}  {str(e.get('commit', '?'))[:15]:<15} "
+                          f"{len(e.get('guest', {}))} guest, {len(e.get('host', {}))} host inputs")
+        return 0
+    if args.why:
+        # The tool key needs the tool's VM flags: gui_regress owns them.
+        sys.path.insert(0, os.path.join(toolpath.TOOLS, "runners"))
+        import gui_regress
+        rkey = run_key(gui_regress.CACHE_BOOT_WORDS)
+        hasher = Hasher()
+        for name in args.why:
+            key = tool_key(rkey, gui_regress.EXTRA_VM_ARGS.get(name, []))
+            entries = load(name)
+            hit = matching(entries, key, hasher)
+            if hit:
+                print(f"{name}: cached -- would be skipped (passed {hit['when']} at {hit['commit']})")
+            elif not entries:
+                print(f"{name}: would run -- never passed with its inputs recorded")
+            else:
+                print(f"{name}: would run -- against its newest entry ({entries[0]['when']}):\n  "
+                      + "\n  ".join(stale_inputs(entries[0], key, hasher, limit=10)))
+        return 0
+    ap.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -13,6 +13,7 @@
 #include "devnodes.h"
 #include "tty.h"          // tty_ctty_desc() -- /dev/tty
 #include "vt.h"           // vt_open_desc() -- /dev/tty1../dev/ttyN
+#include "fsdeps.h"     // /dev/fsdeps, with fsdeps=1
 #include "watchdog.h"     // /dev/watchdog, when a device registered
 
 #define CHUNK 256   // on the stack, as sys_do_getrandom()'s
@@ -127,6 +128,7 @@ static int open_std(const struct devnode *d, uint64_t pml4, enum fd_mode mode) {
 // listed always, as Linux lists tty1..tty63.
 static const struct devnode g_nodes[] = {
     PLAIN("console", 0600, &console_fd_ops, 0),
+    { .name = "fsdeps", .mode = 0444, .present = fsdeps_on, .open = fsdeps_open },
     PLAIN("full",    0666, &full_fd_ops,    0),
     PLAIN("null",    0666, &null_fd_ops,    DEVNODE_UNVEILED),
     PLAIN("random",  0666, &random_fd_ops,  0),

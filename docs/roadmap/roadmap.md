@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 234 | 350 |
+| [The GUI](#the-gui) | 237 | 351 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **662** | **1074** |
+| **Total** | **665** | **1075** |
 <!-- END at-a-glance -->
 
 
@@ -493,6 +493,15 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Measure the suite again, by the same classification
 
 *5 done -- [roadmap-done.md](roadmap-done.md#gui-tests-that-wait-for-state-not-time)*
+
+### A faster GUI suite
+**Needs:** nothing. 173 tools, ~7,100 tool-seconds, ~920 s on 8 guests (2026-12-08) -- bounded by the total, so less work, not more guests. The maintainer took all four (2026-12-08).
+
+- [ ] The fifteen slowest tools (~31 % of tool time) without their fixed waits -- `--sleep-profile` first
+- [ ] A quick tier of ~25 tools for every change, the full suite at a release and overnight -- Chromium's commit queue and CI
+- [ ] An overlap report: what each tool touches, measured, before any is merged or dropped
+
+*1 done -- [roadmap-done.md](roadmap-done.md#a-faster-gui-suite)*
 
 ### GUI unit tests: the toolkit and apps in-process
 **Needs:** `docs/design/gui-unittest-design.md`, which measures the suite and stages this. Next after SDL stage 4, ahead of the C++ headers.

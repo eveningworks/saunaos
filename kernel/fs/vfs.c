@@ -48,6 +48,7 @@
 #include "iowatch.h"  // ...and a read it answered is noted, as a locked take is
 #include "dirattr.h"  // folders' owners and modes, forgotten where they change
 #include "devfs.h"    // mounted over /dev at boot
+#include "fsdeps.h"   // resolve(): every path the fs is asked about, with fsdeps=1
 
 // EVERY backend call runs inside its MOUNT's lock, and a contender SLEEPS.
 //
@@ -153,6 +154,7 @@ struct resolved {
 
 static int resolve(const char *path, struct resolved *r) {
     cachesim_lookup(path);
+    fsdeps_note(path);   // the kernel's own reads (an /etc file) are inputs too
     r->m = mount_resolve(path, &r->sub);
     if (r->m) r->gen = __atomic_load_n(&r->m->gen, __ATOMIC_ACQUIRE);
     return r->m != NULL;

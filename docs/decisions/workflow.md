@@ -511,3 +511,65 @@ the waits they would bring back.
 drag and drop, a proposed resize -- it REFUSES, and uapp takes the path it
 already has for a refusal (a popup draws inside the window). The GUI tool
 of an app keeps those, and everything that needs the real stack.
+
+## The GUI suite skips a tool whose OBSERVED inputs are unchanged, rather than selecting by a map or dropping tests
+
+By 2026-12-08 a full `gui_regress.py` run was 173 tools, ~7,100
+tool-seconds over 8 guests, ~920 s -- bounded by the total, not by its
+slowest tool (w16, 282 s). A guest boots to the desktop in ~4 s and idles
+at 5-8 % of a core, and snapshot-booted guests saved 2-4 s a tool
+(2026-11-18): the time is in the tools. So the only lever left in the
+RUNNER was to run fewer of them.
+
+**What real systems do.** Bazel reuses a test's result when the hashes of
+its DECLARED inputs match its last pass; Google's TAP and Chromium select
+tests by the build graph; BuildXL and tup OBSERVE what a process reads
+(a sandbox, a file monitor) instead of trusting a declaration. A
+hand-kept map from source directory to GUI tool would be the declared
+shape -- and here it would be stale the day an app starts reading a new
+file, which is exactly the fact that cannot be kept true by hand. So the
+inputs are observed, in both places a tool reads from:
+
+- **the guest**: the kernel's `fsdeps=1` keeps a set of every path the
+  boot named -- `resolve_user_path()` for every syscall, the VFS's
+  `resolve()` for the kernel's own reads, the `#!` and interpreter loads
+  -- each once, from the first file system call, read back from
+  `/dev/fsdeps` before the guest stops. A path that was MISSING is an
+  input (a file appearing changes behaviour), and a folder's input is its
+  list of names. Paths are hashed from `seed/`'s trees, which is what the
+  fresh image is built from, so nothing is read back out of an image.
+- **the host**: a PEP 578 audit hook in a `sitecustomize.py` gui_regress
+  puts on the tool's `PYTHONPATH`, so the tool and every Python it starts
+  list the repository files they imported or opened for reading.
+
+A run's key holds what every tool shares -- `kernel.bin`, the image
+recipe, the boot line, QEMU's version -- and a tool's key adds its VM
+flags. Only a PASS with both lists whole is stored; a FAIL deletes the
+tool's entries.
+
+**Why the Process Monitor ring was not the recorder.** It exists and
+names every path, but while armed every syscall declines the lock-free
+path and takes the kernel lock at about twice the cost: the suite would
+stop testing the path real use takes, and timings would shift. It also
+starts only when a monitor arms it, so boot -- init, the WM, fontd -- is
+missed, and a full ring drops. The path set is a hash probe under its own
+spinlock, on only when the flag is.
+
+**The build stamps are masked before hashing.** The commit id, the full
+SHA and the build time are compiled into the kernel, toywm, tosh,
+Settings and others (`gen_version.sh`), so unmasked every build reran
+every tool. Masking makes an unchanged rebuild hash the same -- measured:
+the build is otherwise byte-reproducible. A `-dirty` id is longer than a
+clean one, which moves everything after it, so an uncommitted build and a
+commit never match; four entries are kept per tool so a gate on a commit
+meets the last gate on a commit while uncommitted iterations meet each
+other. Moving the stamps out of the binaries (an `/etc/os-release`) would
+remove that, and was not needed to make the cache work.
+
+**What it trades.** A change to the kernel, toywm or `libs/ui` -- read by
+every tool -- still reruns everything, so this buys most on app-only
+changes. A flaky tool's pass is reused like any other, so a flake rate is
+measured with `--repeat` (which bypasses the cache), and `--full` runs
+everything for a release. Dropping tests that overlap was not taken
+without a measurement of what each one covers (the overlap report is its
+own item).

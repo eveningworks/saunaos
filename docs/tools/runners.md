@@ -134,7 +134,15 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   2026-09-30. `--disk PATH` uses an image as it is, `--no-fresh` uses
   `disk.img` as it is -- and both print what drifted onto it first.
   `-k NAME` for a subset, `--logs DIR` to keep each tool's full output (and its guest's whole kernel log, `<name>.klog`, for a grep across the run -- an `fsperm:` refusal no tool asserted on),
-  `--list` to see what's in it. The per-tool fresh image and fresh VM
+  `--list` to see what's in it. **A TOOL WHOSE INPUTS ARE UNCHANGED
+  SINCE IT PASSED IS NOT RUN** (`CACHED` in the table, with the build it
+  passed at): the inputs are OBSERVED -- every guest path it named from
+  boot (`fsdeps=1`, `/dev/fsdeps`), every repository file its Pythons
+  read -- and hashed with the build stamps masked
+  (`tools/lib/fsdeps_cache.py`). `--full` runs every picked tool and
+  still records; `--kvm`, `--race-delay`, `--repeat`, `--sleep-profile`,
+  `--disk` and `--no-fresh` neither read nor write the cache. With
+  every tool cached nothing is booted and no image is built. The per-tool fresh image and fresh VM
   are the parts that matter: several tools write files, and every one
   of them expects an empty desktop -- a tool inheriting the previous
   one's state fails in ways that look exactly like real widget bugs.

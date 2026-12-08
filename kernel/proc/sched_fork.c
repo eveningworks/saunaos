@@ -20,6 +20,7 @@
 #include "imgcache.h" // imgcache_epoch(), read before the file
 #include "auxv.h" // the dynamic handoff, see spawn_from_fs()
 #include "elf_run.h"
+#include "fsdeps.h"  // every program and interpreter loaded is an input
 #include "win_role.h"
 #include "diag.h"     // diag_provider_gone() -- drop a dead service's name
 #include "kfmt.h"      // klog_printf, vga_printf
@@ -96,6 +97,7 @@ static char *shebang_argv(const char *interp, const char *arg, const char *scrip
 static int shebang_read(const char *path, char *interp, size_t interp_cap,
                         char *arg, size_t arg_cap) {
     char line[SHEBANG_MAX_LINE];
+    fsdeps_note(path);   // every level of a #! chain, and the program at its end
     uint32_t got = fs_read_range(path, 0, line, sizeof line);
     if (got < 3 || line[0] != '#' || line[1] != '!') return 0;
 
@@ -227,6 +229,7 @@ static int build_elf_image_once(const char *path, const char *argvec, size_t arg
             vmm_destroy_address_space(as);
             return -ENOEXEC;
         }
+        fsdeps_note(dyn.interp);
         uint64_t ifsz = fs_size(dyn.interp);
         if (ifsz == 0) {
             klog_printf("spawn: interpreter %s missing\n", dyn.interp);

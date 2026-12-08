@@ -184,6 +184,26 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   ranks them by caller, by test line and by tool against its wall time.
   Real seconds, not the literal: a poll step that ends early costs what
   it cost. Only the main thread's sleeps count against a test.
+- **`fsdeps_cache.py`** -- the GUI suite's input cache: a tool whose
+  inputs hash the same as at one of its last four passes is not run
+  (`gui_regress.py`; Bazel's test cache with BuildXL's observed inputs).
+  A run's key is the kernel, the image recipe, the boot line and QEMU's
+  version; a tool's inputs are every guest path it named from boot
+  (`/dev/fsdeps`, the kernel's `fsdeps=1`), hashed from `seed/`'s trees
+  -- a missing path and a folder's names count -- and every repository
+  file its Pythons read (`hostdeps.py`). **The build stamps are masked**
+  (the commit id, the SHA, the build time, compiled into the kernel and
+  toywm), so a rebuild alone changes nothing; a `-dirty` build and a
+  commit never match, which is why four entries are kept. `--why NAME`
+  says what would make a tool run, `--list` and `--clear` the entries,
+  kept beside the test history.
+- **`hostdeps.py`** -- every repository file a Python process imported
+  or opened for reading, and every folder it listed (not the import
+  system's own listings), by a PEP 578 audit hook that `gui_regress.py`'s
+  `sitecustomize.py` installs in a tool and every Python it starts;
+  `collect()` unions their lists, and refuses when the tool's own is
+  missing. Images, logs, sockets and `.git` are not inputs; what a
+  non-Python program the tool starts reads is not seen.
 - **`serial_boot.py`** -- the TCP-serial plumbing the controller boot
   tests (`virtio_boot_test`, `ahci_test`, `partition_test`,
   `poweroff_test`) each had: `connect()`, `read_until()`, and

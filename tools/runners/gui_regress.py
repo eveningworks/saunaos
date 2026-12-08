@@ -85,6 +85,8 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
 import fresh_disk  # noqa: E402
+import fsdeps_cache  # noqa: E402
+import hostdeps  # noqa: E402
 import gui_remote  # noqa: E402
 import install_grub  # noqa: E402
 import iso_guard  # noqa: E402
@@ -200,7 +202,18 @@ def run_one(name, script, disk_src, timeout, keep_logs, slot, kvm=False):
     if r["rc"] is None:
         return ("SKIP", 0.0, r["summary"])
     _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"slot {slot}")
-    return (status_of(r["rc"]), r["secs"], r["summary"])
+    status = status_of(r["rc"])
+    if CACHE and status == "PASS":
+        guest, host = r.get("deps", (None, None))
+        if not fsdeps_cache.store(name, fsdeps_cache.tool_key(CACHE["key"], EXTRA_VM_ARGS.get(name, [])),
+                                  guest, host, CACHE["hasher"], CACHE["commit"], r["secs"],
+                                  r["summary"]):
+            print(f"gui_regress: {name} passed with its inputs unrecorded "
+                  f"(guest list {'ok' if guest else 'missing'}, host list "
+                  f"{'ok' if host else 'missing'}) -- it will run next time too")
+    elif CACHE and status == "FAIL":
+        fsdeps_cache.forget(name)
+    return (status, r["secs"], r["summary"])
 
 
 def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=""):
@@ -249,6 +262,8 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
         kvm_args += ["--serial-log", os.path.abspath(os.path.join(keep_logs, f"{name}.klog"))]
 
     started = time.time()
+    deps = (None, None)      # (guest paths, host files) for the input cache
+    deps_dir = None
     try:
         # CHECK vm.py's exit code. It used to be ignored, so a guest
         # that never started -- a refused port, a stale ISO, a QEMU
@@ -275,6 +290,9 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
         # A PRIVATE TMPDIR, removed after: tools leave disk copies and
         # screenshots under tempfile, and /tmp is a tmpfs (private_tmp.py).
         child = _child_env()
+        if CACHE:
+            deps_dir = tempfile.mkdtemp(prefix=f"gui_regress_deps_{name}.")
+            child[hostdeps.ENV] = deps_dir
         if keep_logs:
             # The guest's state at the tool's first failed check, beside
             # its log (tools/lib/failure_bundle.py); else in the history.
@@ -287,6 +305,9 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
                                timeout=timeout, env=env)
         out = r.stdout + r.stderr
         rc = r.returncode
+        if deps_dir and rc == 0:
+            deps = (_guest_inputs(vm, inst, deps_dir),
+                    hostdeps.collect(deps_dir, os.path.relpath(tool, REPO)))
     except subprocess.TimeoutExpired as e:
         # KEEP WHAT IT MANAGED TO SAY. A timed-out tool used to report
         # the bare word TIMEOUT, so a run that hit the guard showed zero
@@ -317,6 +338,8 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
             os.unlink(img)
         except OSError:
             pass
+        if deps_dir:
+            shutil.rmtree(deps_dir, ignore_errors=True)
 
     if keep_logs:
         # The slot goes in the LOG, not only on the console. An
@@ -343,21 +366,44 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
 
     if rc == EXIT_SKIP:
         summary = "nothing judged -- " + summary
-    return {"rc": rc, "secs": time.time() - started, "summary": summary, "out": out}
+    return {"rc": rc, "secs": time.time() - started, "summary": summary, "out": out,
+            "deps": deps}
+
+
+def _guest_inputs(vm, inst, deps_dir):
+    """The paths the guest named since boot (/dev/fsdeps), or None when
+    they could not be read whole."""
+    dest = os.path.join(deps_dir, "guest.txt")
+    try:
+        got = subprocess.run([sys.executable, vm] + inst + ["get", "/dev/fsdeps", dest],
+                             cwd=REPO, capture_output=True, text=True, timeout=60)
+        if got.returncode != 0:
+            return None
+        with open(dest, errors="replace") as f:
+            return fsdeps_cache.parse_guest(f.read())
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 # --sleep-profile DIR: every tool's sleeps timed by call site
 # (tools/lib/sleep_profile.py records them and ranks them).
 SLEEP_PROFILE = None
+# The directory holding the sitecustomize.py a tool's Pythons load:
+# --sleep-profile's recorder and the cache's host-input recorder.
+HOOK_DIR = None
+# The input cache (tools/lib/fsdeps_cache.py) when this run reads and
+# writes it: {"key", "hasher", "commit"}. None otherwise.
+CACHE = None
+# Added to the fresh image's boot line for a cached run.
+CACHE_BOOT_WORDS = ("fsdeps=1",)
 
 
 def _child_env(base=None):
     """A tool's environment: this run records its row (test_history.py)."""
     env = dict(base if base is not None else os.environ)
     env[test_history.BY_PARENT_ENV] = "1"
-    if SLEEP_PROFILE:
-        hook = os.path.join(SLEEP_PROFILE, ".hook")
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (hook, env.get("PYTHONPATH")) if p)
+    if HOOK_DIR:
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (HOOK_DIR, env.get("PYTHONPATH")) if p)
     return env
 
 
@@ -725,6 +771,9 @@ def run():
                     help="guests at once on --remote (default: what -j defaults to "
                          "there, fewer if its /tmp is short)")
     ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--full", action="store_true",
+                    help="run every picked tool, even one whose inputs are unchanged since "
+                         "it last passed (tools/lib/fsdeps_cache.py); still records them")
     ap.add_argument("--first-slot", type=int, default=0, metavar="N",
                     help="lease VM slots from N upwards instead of 0 -- for a run "
                          "beside another checkout's tests, whose slots start at 0 "
@@ -758,13 +807,27 @@ def run():
         os.makedirs(args.logs, exist_ok=True)
     if args.race_delay > 0:
         os.environ["SAUNAOS_RACE_DELAY_MS"] = str(args.race_delay)
+    # THE INPUT CACHE (tools/lib/fsdeps_cache.py) only for a plain run on
+    # a fresh image: guest paths are hashed from the seed trees that image
+    # is built from, and each flag below changes what a pass means.
+    use_cache = not (args.disk or args.no_fresh or args.kvm or args.race_delay > 0
+                     or args.repeat > 1 or args.sleep_profile or args.host or args.serve
+                     or not fsdeps_cache.cache_dir())
+    hook_lines = []
     if args.sleep_profile:
         global SLEEP_PROFILE
         SLEEP_PROFILE = os.path.abspath(args.sleep_profile)
-        os.makedirs(os.path.join(SLEEP_PROFILE, ".hook"), exist_ok=True)
-        with open(os.path.join(SLEEP_PROFILE, ".hook", "sitecustomize.py"), "w") as f:
+        os.makedirs(SLEEP_PROFILE, exist_ok=True)
+        hook_lines.append(f"import sleep_profile\nsleep_profile.install({SLEEP_PROFILE!r})\n")
+    if use_cache:
+        hook_lines.append("import hostdeps\nhostdeps.install()\n")
+    if hook_lines:
+        global HOOK_DIR
+        HOOK_DIR = tempfile.mkdtemp(prefix="gui_regress_hook.")
+        atexit.register(shutil.rmtree, HOOK_DIR, True)
+        with open(os.path.join(HOOK_DIR, "sitecustomize.py"), "w") as f:
             f.write(f"import sys\nsys.path.insert(0, {os.path.join(HERE, 'lib')!r})\n"
-                    f"import sleep_profile\nsleep_profile.install({SLEEP_PROFILE!r})\n")
+                    + "".join(hook_lines))
     import tree_lock
     tree_lock.hold()   # the fresh disk and every tool read this build
 
@@ -780,6 +843,17 @@ def run():
     # predates.py agreed they were pre-existing because it boots the same
     # image. Twenty seconds buys a fixture that is the build and nothing
     # else (tools/lib/fresh_disk.py).
+    if use_cache:
+        global CACHE
+        CACHE = {"key": fsdeps_cache.run_key(CACHE_BOOT_WORDS),
+                 "hasher": fsdeps_cache.Hasher(), "commit": fsdeps_cache.build_id()}
+        if not args.full and not _cached(picked, False)[0]:
+            # Nothing to boot: no image and no VM slots -- but the build is
+            # still checked, or `make all` without `make iso` would match
+            # the seed trees of the PREVIOUS build and pass on them.
+            iso_guard.checked_env(medium="disk")
+            return _run_pool(picked, args, None, None, 0, None)
+
     fresh_dir = None
     if args.disk is None and not args.no_fresh:
         fresh_dir = tempfile.mkdtemp(prefix="gui_regress_fresh.")
@@ -787,6 +861,13 @@ def run():
         disk = os.path.join(fresh_dir, "fresh.img")
         print("gui_regress: making a fresh image of this build (tools/lib/fresh_disk.py)")
         fresh_disk.make_fresh(disk)
+        if CACHE:
+            for word in CACHE_BOOT_WORDS:
+                ok, why = install_grub.add_boot_word(disk, word)
+                if not ok:
+                    print(f"gui_regress: no input cache this run -- {why}")
+                    CACHE = None
+                    break
     else:
         disk = args.disk or "disk.img"
         disk = disk if os.path.isabs(disk) else os.path.join(REPO, disk)
@@ -837,11 +918,31 @@ def run():
             remote.finish(args.logs, clean)
 
 
+def _cached(picked, full):
+    """(tools to run, {name: entry} of those whose inputs are unchanged
+    since they last passed) -- everything runs without the cache or with
+    --full."""
+    if not CACHE or full:
+        return picked, {}
+    run, hits = [], {}
+    for t in picked:
+        key = fsdeps_cache.tool_key(CACHE["key"], EXTRA_VM_ARGS.get(t[0], []))
+        hit = fsdeps_cache.matching(fsdeps_cache.load(t[0]), key, CACHE["hasher"])
+        if hit:
+            hits[t[0]] = hit
+        else:
+            run.append(t)
+    return run, hits
+
+
 def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
     rjobs = remote.jobs if remote else 0
-    print(f"gui_regress: {len(picked)} tool(s), each on its own copy of "
-          f"{'a fresh image' if fresh_dir else os.path.basename(disk)}, {jobs} at a time"
-          + (f" here and {rjobs} on {remote.host}" if rjobs else "") + "\n")
+    to_run, hits = _cached(picked, args.full)
+    print(f"gui_regress: {len(to_run)} tool(s), each on its own copy of "
+          f"{'a fresh image' if fresh_dir or not disk else os.path.basename(disk)}, {jobs} at a time"
+          + (f" here and {rjobs} on {remote.host}" if rjobs else "")
+          + (f"; {len(hits)} unchanged since they passed (--full runs them)" if hits else "")
+          + "\n")
 
     # Each concurrent tool gets a VM slot, and the slot is what keeps
     # two of them from sharing a pidfile, a serial socket or a QMP port
@@ -862,7 +963,7 @@ def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
     # the run's tail (paint, 266 s there). A tool a dead session hands
     # back goes to the FRONT, for this host, and this host's workers wait
     # while any remote tool is still out, since one may yet come back.
-    tasks = collections.deque(pick_order(picked))
+    tasks = collections.deque(pick_order(to_run))
     cv = threading.Condition()
     out = queue.Queue()
     inflight = [0]                    # tools out on the remote host
@@ -909,6 +1010,8 @@ def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
                 out.put((name, what, where, "SKIP", 0.0, r["summary"]))
                 continue
             _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"{remote.host} slot {slot}")
+            if CACHE and status_of(r["rc"]) == "FAIL":
+                fsdeps_cache.forget(name)     # a remote pass records nothing: no input lists there
             out.put((name, what, where, status_of(r["rc"]), r["secs"], r["summary"]))
 
     workers = [threading.Thread(target=local_worker, args=(args.first_slot + s,), daemon=True)
@@ -919,6 +1022,13 @@ def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
 
     done = {}
     ran_on = {}
+    for name, e in hits.items():
+        done[name] = ("CACHED", 0.0, f"inputs unchanged since it passed at {e.get('commit', '?')}, "
+                                     f"{e.get('when', '?')}: {e.get('summary', '')}")
+        if args.logs:
+            with open(os.path.join(args.logs, f"{name}.log"), "w") as f:
+                f.write(f"# tool={name} NOT RUN: {done[name][2]}\n"
+                        f"# tools/lib/fsdeps_cache.py --why {name}; --full runs it\n")
     try:
         # Printed the moment each tool finishes; the summary table below is
         # rebuilt in the original (dependency) order regardless.
@@ -945,7 +1055,7 @@ def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
     print("gui_regress: summary")
     for name, status, secs, summary in results:
         on = f"[{ran_on[name]}] " if ran_on.get(name) else ""
-        print(f"  {status:<5} {name:<12} {secs:5.0f}s  {on}{summary}")
+        print(f"  {status:<6} {name:<12} {secs:5.0f}s  {on}{summary}")
 
     report_skips(results)
     if args.repeat > 1:
@@ -956,6 +1066,9 @@ def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
             tally.setdefault(base, [0, 0])[status == "FAIL"] += 1
         for base, (ok, bad) in sorted(tally.items()):
             print(f"  {base:<14} {ok} passed, {bad} failed")
+    if hits:
+        print(f"\ngui_regress: {len(hits)} tool(s) not run, their inputs unchanged since "
+              f"they passed (tools/lib/fsdeps_cache.py --why NAME; --full runs them)")
     failed = [r[0] for r in results if r[1] == "FAIL"]
     if failed:
         print(f"\ngui_regress: FAILED -- {', '.join(failed)}")

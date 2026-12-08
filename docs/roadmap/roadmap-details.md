@@ -568,6 +568,26 @@ fuzz for a fixed number of seconds, keep any failing seed as a permanent
 regression test in the corpus. That way the suite grows with what's
 actually been found rather than what someone predicted.
 
+### A faster GUI suite
+
+Measured 2026-12-08: 173 tools, ~7,100 tool-seconds, ~920 s at 8 guests;
+a guest boots to the desktop in ~4 s and idles at 5-8 % of a core, so
+the time is in the tools. The input cache (BUILT, `docs/decisions/workflow.md`)
+skips what did not change; a change to the kernel, toywm or `libs/ui`
+still runs all of them, which is what the other three items are for.
+
+- **The fifteen slowest tools** -- w16, sdlwindow, saver, hoversweep,
+  browser, shotopts, uterm, sysupdch, paint, placesmenu, glass, anim,
+  settings, dos16_window, crashview: ~31 % of tool time. Start from a
+  `gui_regress.py --sleep-profile` run, replace fixed waits with waits on
+  what is asserted. The slowest one is also the run's floor.
+- **A quick tier** -- ~25 tools chosen to cover the toolkit, the WM and the
+  main apps, run on every change; the full suite at a release and
+  overnight. A RUNNER header key (`tier`) rather than a list kept apart.
+- **An overlap report** -- per tool, which apps it starts and which widget
+  ops it reaches (the cache's guest lists already say the first), so a
+  merge or a drop is argued from a measurement.
+
 ### AddressSanitizer for ring 3: a shadow per process, and libc's malloc poisoning it as the kernel heap does
 
 `heap_core.c` is ring 3's `malloc` too, and its KASAN hooks are already

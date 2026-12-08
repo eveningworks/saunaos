@@ -6,6 +6,7 @@
 // The fd TABLE is not here -- it belongs to the process, not to the
 // filesystem, and sockets and pipes share it (kernel/proc/syscall_fd.c).
 // What is here is everything that takes a path.
+#include "fsdeps.h"    // resolve_user_path() adds each path to the input list (fsdeps=1)
 #include "pmon.h"      // resolve_user_path() names the path to the monitor ring
 #include "syscalls.h"
 #include "syscall_abi.h"
@@ -655,6 +656,7 @@ int resolve_user_path(uint64_t pml4, uint64_t uaddr, char *out, unsigned need, e
         rc = -ENAMETOOLONG;
     } else {
         if (pmon_any()) pmon_note_path(out);   // refused or not, the monitor names it
+        fsdeps_note(out);                       // and so does the suite's input list
         if (need) rc = sandbox_path(out, need);
     }
     if (!rc && ask != FSP_ASK_NONE) rc = fsperm_ask(out, ask);

@@ -401,6 +401,9 @@ ambiguous between the matrix and GitHub:
 - **GITHUB CI RUNS ON A RELEASE TAG AND ON DEMAND ONLY** (2026-08-19).
 - **`gui_regress.py` is the standard check** after touching `userland/`
   or anything the WM draws -- always `--logs DIR`.
+  **IT SKIPS A TOOL WHOSE OBSERVED INPUTS ARE UNCHANGED SINCE IT PASSED**
+  (`CACHED` in the table; `tools/lib/fsdeps_cache.py --why NAME`):
+  `--full` for a release or when the question is the suite itself.
 - **A SLOW CHECK IS MADE FAST, NOT WAITED ON -- THERE'S ALWAYS A TRICK**
   (standing instruction, 2026-12-06): only the work whose result is read,
   build once and relink, side by side (`hostcheck.run_parallel()`); and
