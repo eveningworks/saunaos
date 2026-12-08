@@ -218,6 +218,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `login_test.py` -- passwords, sign-out and the login screen
 - `logview_test.py` -- The Log Viewer, on a fixture log it is opened at (`logview <file>`)
 - `machine_settings_test.py` -- the machine's settings ask (users D3b)
+- `menu_icons_warm_test.py` -- A menu's first opening after boot draws its icons, not placeholders
 - `menubar_test.py` -- the menu bar and status bar, against ring-3 Notepad
 - `mines_test.py` -- Drive Minesweeper (userland/apps/apps/mines/mines.c) and assert on it
 - `modeset_test.py` -- A runtime resolution change under a live desktop

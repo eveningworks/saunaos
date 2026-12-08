@@ -4529,7 +4529,9 @@ taken by the refresh) because a kernel setting's getter may read its file;
 first use; `uconf_trust_cache()` because the cheapest "did this file
 change?" question is a path walk under `/`'s lock (a separate roadmap
 item); `icon_cache_defer()`, the letter tile first and the icon a frame
-later, Explorer's shape; and writes BEHIND -- the config and settings the
+later, Explorer's shape -- with the menus' and the tray's sets (`tb-*`,
+`tray-*`) decoded on the worker at start and again when their sizes
+change, since a menu's first opening showed its icons popping in; and writes BEHIND -- the config and settings the
 WM saves are queued, answered from the queue at once, and written on the
 worker, as dconf's writer does.
 
@@ -4625,3 +4627,24 @@ Every app that resizes itself gets it: a DOS window, a Windows program's.
 window, deliberately (Wayland's shape), and an app does not know the
 work area; the DOS window does shrink its picture to fit the screen's
 size, which is a size, not a place.
+
+## The icon cache grows; only names that are not there are pooled
+
+**Decided 2026-12-08**, when the menus' start-up warm met the 96-entry
+cap: the warm's tail (`tb-undo`, `tb-sort`, a tray picture) was dropped,
+since a prefetch never evicted, and the desktop menu's first opening
+still drew placeholders. Every fixed cap the cache has had was under its
+working set -- 32 thrashed at a re-decode per frame, 96 dropped the warm
+-- so the table now grows (GTK's icon theme keeps every size it was asked
+for), and each entry is its own allocation so `icon_get()`'s pointer
+never moves. What a client can grow without bound is the one thing
+pooled: a name with no file (a notification's made-up icon) is kept as
+a negative entry in a pool of 64, reused oldest first, which is safe
+because no pointer is handed out for one.
+
+**Considered and dropped:** a byte-budgeted LRU (Qt's `QPixmapCache`) --
+bounded memory, but a budget is the same cap by another name, and the
+warm would still have to fit under it; warming only the names the WM's
+menus use -- less boot work (~39 of ~104 decodes) for a list that goes
+stale with every menu.
+

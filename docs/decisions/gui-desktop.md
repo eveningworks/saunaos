@@ -1036,7 +1036,8 @@ daemon: no query IPC, and nothing at this scale to amortise.
 
 **The cache key is path + mtime + size.** A rewritten file re-decodes,
 a renamed one misses and re-decodes under its new name, and eviction
-is the icon cache's LRU-over-a-fixed-table. Pending entries decode
+is an LRU over a fixed table (the icon cache's shape until it grew,
+2026-12-08). Pending entries decode
 most-recently-WANTED first, so what is on screen populates before
 what was scrolled past.
 

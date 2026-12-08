@@ -941,6 +941,13 @@ from the default (a sound card, a USB mouse, `--reboot`).
   rename that overwrote would still show the right NAMES. Its positive
   control renames straight to the new names, skipping the temporary
   pass: the rename check reddens.
+- **`menu_icons_warm_test.py`** -- a menu's first opening after boot
+  draws its icons: once `gui icons --json` reports `warmed` (the `tb-*`
+  and `tray-*` sets decoded on the worker at start), a right-click on the
+  desktop leaves its `deferred` count -- icons drawn as a placeholder
+  first -- where it was. Seen red on the capped cache (0 -> 2: the warm's
+  tail dropped). Needs a fresh boot: a menu opened earlier warms it
+  anyway. The cache itself is `iconcache_uitest.c` on the host.
 - **`fm_hidden_test.py`** -- hidden files in the File Manager: Ctrl+H
   lists a dot-file and saves `hidden=on`, View > Hidden files (its row
   read from files.c by label) takes it away and saves `hidden=off`; a

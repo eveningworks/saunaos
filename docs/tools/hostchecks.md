@@ -75,7 +75,9 @@ the rest in the sweep. Each stays a standalone script with its own
   pixel is the ground: rounded at the theme's control radius),
   `tree_expander` (a tree's chevron in near-text ink, its hover chip as a
   pixel, a double-click toggling a row and `no_dbl_toggle` keeping it),
-  `hiddendim` (a shown dot-file faded in the file view -- Details' fade,
+  `iconcache` (the icon cache growing past 96 with its first pointer
+  unmoved, 300 missing names kept to a pool of 64, a deferred miss
+  counted and then installed), `hiddendim` (a shown dot-file faded in the file view -- Details' fade,
   Icons' washed art beside an untouched twin -- and
   `ugfx_blit_alpha_faded()`'s pixels) and
   `scroll`, `scroll_test.py`'s four rules over six widgets
