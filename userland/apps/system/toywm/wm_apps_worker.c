@@ -10,6 +10,7 @@
 #include "base/ulistdir.h"   // the tray's icon set
 #include "wm_watch.h"        // the settings' change counter: a new menu size re-warms
 #include "wm_tray.h"
+#include "wm_log.h"
 #include "ui/uui_menubar.h"
 #include <stdlib.h>
 
@@ -110,28 +111,30 @@ void wm_icons_poll(void) {
 //
 // A tray item changes picture with its state (connecting, a battery level),
 // and a picture first shown as its placeholder flickers -- as does a
-// menu's row the first time the menu opens after boot. Both sets
-// (/usr/share/icons/tray-* and tb-*) are decoded on the worker at start,
-// each at its own size, and installed whole.
-static struct { struct uworker_job job; struct icon_batch b; int tray, menu; } g_tray;
+// menu's row the first time the menu opens after boot, and a menu row
+// may carry any icon: a verb's (tb-*), an app's, a window's, a file
+// type's. So the tray-* set is decoded on the worker at start at the
+// tray's size, and EVERY other icon at a menu row's, installed whole.
+static struct { struct uworker_job job; struct icon_batch b; int tray, menu; uint32_t ms; } g_tray;
 static int g_warmed;
 int wm_icons_warmed(void) { return g_warmed; }
 
 static void tray_run(struct uworker_job *j) {
     (void)j;
+    uint64_t t0 = sys_monotonic_ns();
     struct ulist_entry *e;
     int n = ulistdir("/usr/share/icons", &e);
     for (int i = 0; i < n; i++) {
         size_t l = strlen(e[i].name);
         if (l < 8 || strcmp(e[i].name + l - 4, ".qoi")) continue;
-        int size = !strncmp(e[i].name, "tray-", 5) ? g_tray.tray
-                 : !strncmp(e[i].name, "tb-", 3)   ? g_tray.menu : 0;
+        int size = !strncmp(e[i].name, "tray-", 5) ? g_tray.tray : g_tray.menu;
         if (size <= 0) continue;
         e[i].name[l - 4] = '\0';
         icon_batch_add(&g_tray.b, e[i].name, size);
     }
     if (n > 0) free(e);
     icon_batch_decode(&g_tray.b);
+    g_tray.ms = (uint32_t)((sys_monotonic_ns() - t0) / 1000000u);
 }
 
 int wm_icons_warm(int tray, int menu) {
@@ -155,7 +158,10 @@ void wm_icons_config_poll(void) {
 
 static void tray_poll(void) {
     if (!uworker_take(&g_tray.job)) return;
+    int n = g_tray.b.n;
     icon_cache_install(&g_tray.b);
+    if (!g_warmed) wm_logf("wm: %d icons warmed at %d (tray %d) in %u ms\n", n, g_tray.menu,
+                           g_tray.tray, g_tray.ms);
     g_warmed = 1;
     wm_damage_rect(0, 0, screen_w, screen_h);
     WM_REDRAW();

@@ -3,8 +3,9 @@
 The compositor never reads the disk on a frame: an icon it has not
 decoded is drawn as a placeholder and decoded on the worker, a frame or
 two later (media/icon_cache.h's deferred decodes) -- which, for a menu
-opened for the first time, is its icons visibly popping in. The menus'
-set (tb-*) is decoded on the worker at start, beside the tray's.
+opened for the first time, is its icons visibly popping in. Every icon
+is decoded at a menu row's size on the worker at start (a menu row may
+carry a verb's, an app's or a window's), the tray's set at its own.
 
 1. **The warm lands**: `gui icons --json` reports `warmed`.
 2. **The desktop's menu opens with no miss**: the cache's deferred-miss
@@ -12,6 +13,9 @@ set (tb-*) is decoded on the worker at start, beside the tray's.
    icon was there for the first frame.
 3. **It is a menu with icons**: the control that the menu asked for
    any at all (Sort by and Icon size carry tb-sort and tb-icons).
+4. **The taskbar's and the Start button's menus too** -- their rows carry
+   APP icons (Task Manager, the apps under Start's right-click), which a
+   warm of the verbs' tb-* set alone left popping in on the ASUS.
 
 Runs on a fresh boot, before anything else has opened a menu -- a test
 run after one would pass with or without the warm.
@@ -19,7 +23,7 @@ run after one would pass with or without the warm.
 
 RUNNER = {
     "name": "menuwarm",
-    "covers": "the menus' tb-* icons decoded at start: a menu's first opening after boot draws no placeholder",
+    "covers": "every icon decoded at menu size at start: the desktop, taskbar and Start menus' first openings draw no placeholder",
 }
 
 import argparse
@@ -67,6 +71,25 @@ def run(dbg, qmp, res):
               "Sort by" in labels and "Icon size" in labels and cached > 0, f"rows={labels} cached={cached}")
     qmp.send_key("esc")
     dbg.settle()
+
+    # 4. Each a first opening, each must ask for an icon the warm decoded.
+    tb = dbg.json("gui taskbar --json")
+    start = tb["start"]
+    cy = start["y"] + start["h"] // 2
+    for what, (x, y) in (("the taskbar's", (640, cy)),   # the bar's bare middle on a fresh boot
+                         ("the Start button's", (start["x"] + start["w"] // 2, cy))):
+        before = dbg.json("gui icons --json")
+        dbg.rclick(x, y)
+        m = dbg.ctxmenu()
+        after = dbg.json("gui icons --json")
+        labels = [r.get("label") for r in m.get("rows", [])]
+        res.check(f"{what} menu opens, with an app's row (Task Manager)",
+                  m.get("open") and "Task Manager" in labels, f"at {(x, y)} rows={labels}")
+        res.check(f"...its first opening drew no placeholder",
+                  after.get("deferred") == before.get("deferred"),
+                  f"deferred {before.get('deferred')} -> {after.get('deferred')} rows={labels}")
+        qmp.send_key("esc")
+        dbg.settle()
 
 
 def main():

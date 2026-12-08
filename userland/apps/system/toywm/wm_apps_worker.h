@@ -35,8 +35,8 @@ int wm_apps_reload_take(struct gui_apps_set *out, struct icon_batch *icons,
 void wm_icons_poll(void);
 
 // At start: every tray-* icon decoded on the worker at `tray` (the tray's
-// size) and every tb-* at `menu` (a menu row's), so neither a tray item's
-// change of picture nor a menu's first opening shows a placeholder.
+// size) and every other icon at `menu` (a menu row's), so neither a tray
+// item's change of picture nor a menu's first opening shows a placeholder.
 int wm_icons_warm(int tray, int menu);   // 0 while a warm is still running
 int wm_icons_warmed(void);   // 1 once that set is installed (`gui icons`)
 // Each frame: the settings changed and either size with them -- warm again.
