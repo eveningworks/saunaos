@@ -289,6 +289,9 @@ struct uui_fileview {
     // Known types show their name without the extension ("dusk"); an
     // unknown one keeps it, since it is part of what the name says.
     int hide_ext;
+    // A name starting with a dot is drawn as a cut one is (the icon
+    // washed, a row's text faded): Explorer's hidden item. Drawing only.
+    int dim_dotfiles;
     int press_plain, dragged;   // OWNED -- this press, for single_click
 
     // --- rename in place (uui_fileview_begin_rename) -------------------

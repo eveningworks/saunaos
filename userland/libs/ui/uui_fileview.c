@@ -382,9 +382,17 @@ int uui_fileview_row_of(const struct uui_fileview *fv, const char *name) {
     return -1;
 }
 
+// Drawn faded: a staged cut, or a dot-file under dim_dotfiles.
+static int fv_faded(const struct uui_fileview *fv, int row) {
+    if (uui_fileview_is_dimmed(fv, row)) return 1;
+    if (!fv->dim_dotfiles || fv_is_up_row(fv, row)) return 0;
+    const struct ulist_entry *e = fv_entry(fv, row);
+    return e && e->name[0] == '.';
+}
+
 // Faded rows -- see uui_table_fade_fn.
 static int fv_fade(void *ctx, int row) {
-    return uui_fileview_is_dimmed((const struct uui_fileview *)ctx, row);
+    return fv_faded((const struct uui_fileview *)ctx, row);
 }
 
 // The marked rows' own background. Selection and hover outrank it (see
@@ -1417,7 +1425,7 @@ static void ic_draw(struct ugfx_surface *s, const struct uui_fileview *fv) {
 
         // The LABEL stays at full strength: it is how the file is
         // identified, and Explorer and Dolphin both fade only the icon.
-        if (uui_fileview_is_dimmed(fv, src)) ic_wash(s, ax, ay, aw, ah, bg);
+        if (fv_faded(fv, src)) ic_wash(s, ax, ay, aw, ah, bg);
 
         // Word-wrapped into IC_LABEL_LINES centred lines, the last cut
         // with ".." -- the desktop's draw_label(), over the toolkit's

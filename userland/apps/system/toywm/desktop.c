@@ -1546,14 +1546,20 @@ static void thumbs_poll(void) {
 
 int desktop_icon_px(void) { return icon_px(); }
 
+// A rectangle of `c` at `op` (255: opaque) -- a faded icon's frame.
+static void fill_op(int x, int y, int w, int h, uint32_t c, uint8_t op) {
+    if (op == 255) { ugfx_fill_rect(wm_surface(), x, y, w, h, c); return; }
+    for (int r = 0; r < h; r++) ugfx_blend_hspan(wm_surface(), x, y + r, w, c, 0, op);
+}
+
 // A thumbnail in a thin white frame, centred in the icon's square -- a
 // photograph laid on the desktop, Windows' and GNOME's look. A video
-// carries a play mark.
-static void draw_thumb(const struct uimg *t, int x, int y, int px, int video) {
+// carries a play mark. `op` below 255 fades the picture (a hidden file).
+static void draw_thumb(const struct uimg *t, int x, int y, int px, int video, uint8_t op) {
     int tx = x + (px - t->w) / 2, ty = y + (px - t->h) / 2;
-    ugfx_fill_rect(wm_surface(), tx - 2, ty - 1, t->w + 4, t->h + 4, ugfx_rgb(0, 0, 0));
-    ugfx_fill_rect(wm_surface(), tx - 2, ty - 2, t->w + 4, t->h + 4, ugfx_rgb(255, 255, 255));
-    ugfx_blit_alpha(wm_surface(), tx, ty, t->w, t->h, t->px, t->w);
+    fill_op(tx - 2, ty - 1, t->w + 4, t->h + 4, ugfx_rgb(0, 0, 0), op);
+    fill_op(tx - 2, ty - 2, t->w + 4, t->h + 4, ugfx_rgb(255, 255, 255), op);
+    ugfx_blit_alpha_faded(wm_surface(), tx, ty, t->w, t->h, t->px, t->w, op);
     if (video) {
         int r = px / 7, cx = tx + t->w / 2, cy = ty + t->h / 2;
         ugfx_fill_circle(wm_surface(), cx, cy, r, ugfx_rgb(20, 22, 28));
@@ -1565,14 +1571,14 @@ static void draw_thumb(const struct uimg *t, int x, int y, int px, int video) {
 
 // A folder's peek: its first pictures, small and framed, laid across its
 // front -- the folder still reads as a folder, and says what it holds.
-static void draw_peeks(int i, int x, int y, int px) {
+static void draw_peeks(int i, int x, int y, int px, uint8_t op) {
     for (int k = 0; k < DESKTOP_PEEKS; k++) {
         const struct uimg *t = &g_peek[i][k];
         if (!t->px) continue;
         int tx = x + px / 2 - t->w / 2 + (k ? px / 6 : -px / 8);
         int ty = y + px / 2 - t->h / 3 + (k ? px / 12 : 0);
-        ugfx_fill_rect(wm_surface(), tx - 1, ty - 1, t->w + 2, t->h + 2, ugfx_rgb(255, 255, 255));
-        ugfx_blit_alpha(wm_surface(), tx, ty, t->w, t->h, t->px, t->w);
+        fill_op(tx - 1, ty - 1, t->w + 2, t->h + 2, ugfx_rgb(255, 255, 255), op);
+        ugfx_blit_alpha_faded(wm_surface(), tx, ty, t->w, t->h, t->px, t->w, op);
     }
 }
 
@@ -1660,11 +1666,14 @@ void desktop_draw_icons(void) {
         // A launcher's own artwork; a file's is the File Manager's for
         // its type (ufiletype.h), so the two views of one folder agree.
         const struct uimg *ico = icon_get(desktop_icon_art(i), px);
+        // A hidden file -- shown only under the Folder Options' hidden
+        // files -- at half strength, as the File Manager washes it.
+        uint8_t op = !item_is_launcher(i) && item_name(i)[0] == '.' ? 128 : 255;
         if (g_thumb[i].px) {
-            draw_thumb(&g_thumb[i], x, y, px, k_strcmp(desktop_icon_art(i), "file-video") == 0);
+            draw_thumb(&g_thumb[i], x, y, px, k_strcmp(desktop_icon_art(i), "file-video") == 0, op);
         } else if (ico) {
-            ugfx_blit_alpha(wm_surface(), x, y, ico->w, ico->h, ico->px, ico->w);
-            draw_peeks(i, x, y, px);
+            ugfx_blit_alpha_faded(wm_surface(), x, y, ico->w, ico->h, ico->px, ico->w, op);
+            draw_peeks(i, x, y, px, op);
         } else {
             ugfx_fill_rect(wm_surface(), x, y, px, px, ugfx_rgb(60, 90, 130));
             ugfx_draw_rect(wm_surface(), x, y, px, px, icon_fg);

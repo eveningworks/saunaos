@@ -136,6 +136,11 @@ void ugfx_blit(struct ugfx_surface *s, int x, int y, int w, int h,
 // blit does.
 void ugfx_blit_alpha(struct ugfx_surface *s, int x, int y, int w, int h,
                       const uint32_t *src, int src_pitch_px);
+// The same at `opacity` (255 is ugfx_blit_alpha()): each pixel's own
+// alpha scaled by it -- an icon drawn faded over whatever is beneath,
+// a hidden file's on the wallpaper.
+void ugfx_blit_alpha_faded(struct ugfx_surface *s, int x, int y, int w, int h,
+                           const uint32_t *src, int src_pitch_px, uint8_t opacity);
 // A `sw` x `sh` source stretched to `w` x `h` at (x, y), NEAREST
 // NEIGHBOUR, blended over the surface at one constant `alpha` (255 is a
 // plain scaled copy). The source's own alpha byte is ignored. For a

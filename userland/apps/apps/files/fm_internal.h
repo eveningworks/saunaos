@@ -129,6 +129,7 @@ enum {
     // Undo and Redo (fm_undo.c): commands, and CMD_UNDO the worker's op.
     CMD_UNDO, CMD_REDO, CMD_TOAST,
     CMD_VIEW_SIZES,          // View > Folder sizes (fm_sizes.c)
+    CMD_VIEW_HIDDEN,         // View > Hidden files, Ctrl+H (fm_options.c)
     CMD_OPEN_TAB, CMD_NEW_TAB, CMD_CLOSE_TAB,   // fm_tabs.c
     CMD_PIN, CMD_UNPIN,                          // base/upins.h, Places
     CMD_EXTRACT_ALL, CMD_EXTRACT_SEL,            // fm_archive.c; CMD_EXTRACT the worker's op
@@ -281,6 +282,7 @@ struct fm_options {
 extern struct fm_options g_opt;
 void options_load(void);           // from FILES_CONF, defaults for what is missing
 void options_apply(void);          // to both panes, now
+void options_toggle_hidden(void);  // View > Hidden files: saved, then applied
 void options_open(struct uapp *a); // the window
 int options_ui_load(void);         // files.ui at start: 0 when it is wrong,
 int options_ui_error(void);        // and this runs the window saying why

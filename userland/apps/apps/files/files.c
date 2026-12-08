@@ -255,6 +255,7 @@ static const struct uui_menu_item view_items[] = {
     UUI_SUBMENU("Group by",       group_items),
     UUI_MENU_SEP,
     UUI_MENU_ICON("Folder sizes", CMD_VIEW_SIZES,   0, "tb-chart",   UTHEME_ACT_VIEW),
+    UUI_MENU_ICON("Hidden files", CMD_VIEW_HIDDEN,  "Ctrl+H", "tb-hide", UTHEME_ACT_VIEW),
     UUI_MENU_ICON("Details pane", CMD_VIEW_DPANE,   "Alt+Shift+P", "tb-pane", UTHEME_ACT_VIEW),
     UUI_MENU_ICON("Second pane",  CMD_VIEW_PANES,   0, "tb-panes",   UTHEME_ACT_VIEW),
     UUI_MENU_VERB("Folder tree",  CMD_VIEW_TREE,    0, TREE),
@@ -717,6 +718,8 @@ static unsigned menu_item_flags(int code) {
         return g_dpane ? UUI_MI_CHECKED : 0;
     case CMD_VIEW_SIZES:
         return g_sizes_on ? UUI_MI_CHECKED : 0;
+    case CMD_VIEW_HIDDEN:
+        return g_opt.folder.hidden ? UUI_MI_CHECKED : 0;
     case CMD_SORT_NAME: case CMD_SORT_MODIFIED: case CMD_SORT_TYPE: case CMD_SORT_SIZE:
         return uui_fileview_sort(active(), 0) == sort_key_of(code) ? UUI_MI_CHECKED : 0;
     case CMD_SORT_ASC: case CMD_SORT_DESC: {
@@ -1346,6 +1349,7 @@ void do_command(struct uapp *a, int code) {
     case CMD_RECENT_CLEAR:   recent_clear(); break;
     case CMD_UNDO:           do_undo(0); break;
     case CMD_VIEW_SIZES:     sizes_set(!g_sizes_on); break;
+    case CMD_VIEW_HIDDEN:    options_toggle_hidden(); break;
     case CMD_PIN:            pin_selected(1); break;
     case CMD_NET_SIGNIN: case CMD_NET_DISCONNECT: case CMD_NET_FORGET: case CMD_NET_OPEN:
         net_command(code); break;
@@ -2056,6 +2060,8 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     default: break;
     }
     if (key == 0x12 && (mods & KEY_MOD_CTRL)) { do_command(a, CMD_REFRESH); return; } // Ctrl-R
+    // Ctrl+H. Ctrl+Backspace is the same code (api/keyboard.h), and toggles too.
+    if (key == 0x08 && (mods & KEY_MOD_CTRL)) { do_command(a, CMD_VIEW_HIDDEN); return; }
 
     // THE CLIPBOARD KEYS. Ctrl+<letter> arrives as the control code, not
     // as a letter plus a modifier bit (api/keyboard.h), so these are
@@ -2752,6 +2758,7 @@ int main(int argc, char **argv) {
         uui_fileview_set_filter(&g_pane[i], pane_filter, (void *)(intptr_t)i);
         g_pane[i].single_click = g_opt.folder.single_click;
         g_pane[i].hide_ext = !g_opt.folder.extensions;
+        g_pane[i].dim_dotfiles = 1;   // drawn only when the filter lets one through
     }
 
     // The remembered view options. Unknown values fall back to the

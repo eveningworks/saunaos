@@ -228,8 +228,9 @@ void ugfx_blit(struct ugfx_surface *s, int x, int y, int w, int h,
     dirty_mark_rect(s, dx, dy, dw, dh);
 }
 
-void ugfx_blit_alpha(struct ugfx_surface *s, int x, int y, int w, int h,
-                      const uint32_t *src, int src_pitch_px) {
+// Inline, so ugfx_blit_alpha()'s constant 255 folds the opacity test away.
+static inline void blit_alpha(struct ugfx_surface *s, int x, int y, int w, int h,
+                              const uint32_t *src, int src_pitch_px, unsigned opacity) {
     if (!s || !s->pixels || !src || w <= 0 || h <= 0) return;
     int dx = x, dy = y, dw = w, dh = h;
     if (!clip_rect(s, &dx, &dy, &dw, &dh)) return;
@@ -241,6 +242,7 @@ void ugfx_blit_alpha(struct ugfx_surface *s, int x, int y, int w, int h,
         for (int i = 0; i < dw; i++) {
             uint32_t sp = srow[i];
             unsigned a = sp >> 24;
+            if (opacity != 255) a = (a * opacity + 127) / 255;
             if (a == 0) continue;                 // nothing to draw
             if (a == 255) { drow[i] = sp & 0x00FFFFFF; continue; }
             uint32_t dp = drow[i];
@@ -255,6 +257,16 @@ void ugfx_blit_alpha(struct ugfx_surface *s, int x, int y, int w, int h,
         }
     }
     dirty_mark_rect(s, dx, dy, dw, dh);
+}
+
+void ugfx_blit_alpha(struct ugfx_surface *s, int x, int y, int w, int h,
+                      const uint32_t *src, int src_pitch_px) {
+    blit_alpha(s, x, y, w, h, src, src_pitch_px, 255);
+}
+
+void ugfx_blit_alpha_faded(struct ugfx_surface *s, int x, int y, int w, int h,
+                           const uint32_t *src, int src_pitch_px, uint8_t opacity) {
+    if (opacity) blit_alpha(s, x, y, w, h, src, src_pitch_px, opacity);
 }
 
 void ugfx_blit_scaled_alpha(struct ugfx_surface *s, int x, int y, int w, int h,

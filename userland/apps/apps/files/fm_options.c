@@ -64,6 +64,19 @@ void options_apply(void) {
     reload_panes();   // hidden files come and go with the filter
 }
 
+// Explorer's View > Show > Hidden items and Dolphin's Ctrl+H: the same
+// key the Options window edits, so the desktop follows it as it does that.
+// Read FROM THE FILE, not this window's copy: the save writes every folder
+// key, so a stale copy would undo what another window (or Options) saved.
+void options_toggle_hidden(void) {
+    ufolderopts_load(&g_opt.folder);
+    g_opt.folder.hidden = !g_opt.folder.hidden;
+    uprefs_save(&ufolderopts_prefs, &g_opt.folder, 0);
+    options_apply();
+    refresh_status();
+    uapp_redraw(g_app);
+}
+
 // --- the window -----------------------------------------------------------
 // files.ui's `options #options`: every row bound to a key of the two
 // tables but Scripts and Programs, which are ~/.config/mimeapps.conf's.

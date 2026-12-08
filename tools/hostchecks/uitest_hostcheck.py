@@ -287,6 +287,20 @@ CONTROLS = [
      "        if (it->accel) {                     // a submenu's too",
      "        if (!is_sub(it) && it->accel) {      // a submenu's too",
      ["menuvalue"]),
+    # A hidden file shown at full strength: the fade never asks the name,
+    # and the icons view washes only a cut's art.
+    ("userland/libs/ui/uui_fileview.c",
+     "    return e && e->name[0] == '.';\n",
+     "    return 0;\n",
+     ["hiddendim"]),
+    ("userland/libs/ui/uui_fileview.c",
+     "        if (fv_faded(fv, src)) ic_wash(",
+     "        if (uui_fileview_is_dimmed(fv, src)) ic_wash(",
+     ["hiddendim"]),
+    ("userland/libs/ui/ugfx.c",
+     "            if (opacity != 255) a = (a * opacity + 127) / 255;\n",
+     "",
+     ["hiddendim"]),
     # The rename box at the default 128 bytes: a long name opens cut, and
     # Enter renames the file to the cut name.
     ("userland/libs/ui/uui_fileview.c",
