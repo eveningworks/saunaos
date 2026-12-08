@@ -869,6 +869,8 @@ them by title.
 - [x] DOS stage 6: the JIT for 16-bit real-mode code
 - [x] Unreal mode: a program's own switch to protected mode and back, keeping 4 GiB segment limits in real mode -- Ultima VII and Comanche
 - [x] The JIT does not translate a DOS program's own protected mode: DOOM under DOS/32A's raw switch, ~0.65 of real time
+- [x] w16's JIT leaves a block at every store into a code line, kept operand patches too: Duke 3D, 51 million a minute on the ASUS
+- [x] Heretic's demo drops 5,300 translated blocks in 30 emulated s by stores rewriting no operand; what it writes is not established
 
 
 ## Hardware

@@ -274,7 +274,9 @@ protected-mode code segment is translated, and real mode since stage 6.
   the sum wrapped at 64 KiB (`movzx eax, ax`, no flags touched), IP
   wrapping too -- a block stops at 64 KiB, and a next IP or target past
   it wraps -- and a stack that is SP with ESP's high word kept. A stack
-  segment with its B bit (ESP) is left to the interpreter.
+  segment with its B bit (ESP) was left to the interpreter until
+  2026-12-08; a block is now made for one kind of stack ("Rewritten
+  opcodes, stores beside code, 16-bit code on a 32-bit stack").
 - **ITS SEGMENTS ARE NOT COMPILED IN**, the one difference of shape. A
   32-bit flat block is made for its DS and SS (their bases constants,
   keyed on them), which suits code that keeps them for long stretches.
@@ -424,13 +426,10 @@ page was given up to the interpreter for good.
   immediate or a displacement compiled in while its stores keep the
   block, a based displacement losing its base, an 83's imm8
   zero-extended, and a dropped block's lines left unmarked.
-- **What is left for Duke**: 23 million dispatcher runs in its 30
-  seconds and 7 thousand exits chained, with 15 million segment loads
-  (MOV and POP to DS and ES) called out -- a 32-bit block is made for its
-  DS and SS. Not profiled further. And each patch store from translated
-  code still leaves its block, the line test seeing code there, for the
-  C side to find it kept nothing: 51 million early exits in the ASUS's
-  first 60 s.
+- **What was left for Duke**: 23 million dispatcher runs in its 30
+  seconds, and each patch store from translated code leaving its block
+  for the C side to find it kept nothing -- "Rewritten opcodes, stores
+  beside code, 16-bit code on a 32-bit stack" below.
 
 ### Stage 6 -- real-mode code -- BUILT 2026-12-06
 
@@ -558,6 +557,60 @@ the program's own selectors until a load changes a hidden descriptor".
   a trap after POPF set TF behind a MOV SS a block called out (which
   held the trap back: `cpu16_jit_step()` now clears `trap_skip`); five
   positive controls, each red at its own step.
+
+### Rewritten opcodes, stores beside code, 16-bit code on a 32-bit stack -- BUILT 2026-12-08
+
+Profiled on the dev host (an -O2 `dos16_check`, `perf -e cpu-clock:u`,
+30 emulated seconds of each demo): Heretic spent 28% of its time in the
+interpreter, Duke Nukem 3D 18% there and 9% in the dispatcher (23
+million runs).
+
+- **Heretic's column drawer rewrites an OPCODE**: an unrolled loop of
+  23-byte pieces, a RET written over the opcode of the piece a column
+  ends at before the call and the `8A` put back after -- two drops a
+  column, and after 32 a block start was the interpreter's for good
+  (5,344 drops in 30 s). **A rewritten byte outside an operand is now
+  GUARDED** (`jit16_x86.c`'s `fields_of()`, `guard_cmp()`): compared
+  with what it held when the block was made, as the block reaches the
+  instruction, which is left to the interpreter when it differs; the
+  bytes are named in the block's fields, so a store there keeps the
+  block. Opcodes, ModRM bytes and branch displacements alike.
+- **A store into a code line ran the interpreter** (an early exit, the
+  store, the dispatcher) even when it kept every block: Duke's operand
+  patches, 6.5 million in 30 s. **It now runs on in its block when the
+  write map (`j->wmap`) says no live block compiled the bytes in and no
+  line is marked rewritten** (`check_tail()`) -- QEMU's notdirty write,
+  which invalidates only what is there. A store that does touch a
+  block's bytes, or lands where a dropped block is still being learnt,
+  takes the old way. Such a store records no rewrite, so code there not
+  yet translated is compiled with the value and dropped once later.
+- **DOS/4GW's 16-bit interrupt code runs on the program's flat stack**
+  (SS's B bit set, ESP past 64 KiB), and a 16-bit block left the
+  interpreter every PUSH and POP there: 5.1 million early exits in
+  Duke's 30 s, about 13,000 interrupts an emulated second. **A 16-bit
+  block is now made for one kind of stack** (`x->ssbig`, its key's:
+  `jit16.c`'s `ss_big()`), pushing on ESP for a big SS, and leaves when
+  SS turned into the other kind under it (`ss_kind()`).
+- **Measured**, the same instructions on the dev host: Heretic 4.08 ->
+  3.56 s (306 drops), Duke 5.61 -> 5.16 s (12.2 million dispatcher runs),
+  Quake unchanged; the last picture of each the same, and the memory of
+  Keen 4, Second Reality, Monkey Island, Tyrian, DOOM and Ultima VII
+  after 30 s the same as before (`--digest`, the host's `time()` pinned:
+  the CMOS clock reads it).
+- **A 32-bit block's segment loads were not Duke's cost**, as had been
+  supposed: of 7.7 million MOV-to-segment call-outs, 2,289 changed DS or
+  SS (the rest are ES, or the same selector again). Leaving through the
+  jump cache after them (QEMU's `lookup_and_goto_ptr`) was built and
+  measured as noise, and taken out. What is left of Duke's dispatcher
+  runs is DOS/4GW's interrupt path in 16-bit protected mode: blocks
+  ending at RETF (3.6 million), LAR (2.0 million), IRET (1.2 million),
+  far CALL and INT, none of which this mode translates.
+- **Tested** by `cpu16_check.c`'s `jit_patch_test()` (Heretic's shape: a
+  RET moved through eight pieces 300 times, few drops, mostly
+  translated, the stores beside the loop not exits) and
+  `jit_bigss_test()` (PUSH, PUSHF, CALL, RET, POP and POPF in 16-bit
+  code at ESP 1F000h), both against the interpreter; six positive
+  controls in `cpu16_hostcheck.py`.
 
 ## The oracle
 

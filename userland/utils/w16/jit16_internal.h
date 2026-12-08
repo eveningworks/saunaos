@@ -15,6 +15,8 @@
 #define JIT_NO_REL    0xFFFFFFFFu    // a block whose code is outside the arena (a test's segments)
 #define JIT_EXITS     2              // a block's direct exits that may be chained: a Jcc's two arms
 #define JIT_EARLY_FULL 2             // c->jit_early: the block did not fit in the run's budget and ran none of it
+#define LINE_CODE 1                  // c->jit_lines: a live block's code is here
+#define LINE_SMC  2                  // ...a block here was dropped by a store: every store is seen
 
 struct jblock;
 
@@ -68,6 +70,7 @@ struct jblock {
     int16_t stop;                    // the opcode it ended BEFORE for want of it (0F xx: 256 + xx), or -1
     uint8_t live;
     uint8_t b16;                     // 16-bit code: its accesses read c->jseg, and DS and SS are not its key
+    uint8_t ssbig;                   // ...made for a stack whose B bit is set (ESP): its key's, jit16_x86.c's ss_kind()
     uint8_t mode;                    // jit_mode(): real mode's CS is a paragraph, and the program's own
                                      // protected mode keeps FLAGS as real mode does -- each its own key
 };
@@ -89,6 +92,9 @@ uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done)
 // or NULL to leave to the dispatcher. Looks up, never translates -- the caller is a block, whose
 // code a translation could flush.
 const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip);
+// The write map (jit16.c): per arena byte, the live blocks that compiled it in, fields left out --
+// what a translated store into a code line tests before it runs on. NULL without an arena.
+const uint8_t *jit16_wmap(const struct cpu16 *c);
 
 // The translator: decodes guest code at `host` (`avail` bytes are readable) for CPU `c`, whose
 // segment registers it reads, and emits a block function into buf[0..cap). Fills b->ninsn,

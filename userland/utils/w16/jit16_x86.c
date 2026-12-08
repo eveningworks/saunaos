@@ -457,6 +457,7 @@ struct jx {
     int rseg;                        // ...in an arena past 1 MiB + 64 KiB, so every paragraph reaches 64 KiB
     int rmixed;                      // ...and a register keeps a limit some paragraph's arena would cut (real_sreg())
                                      // (real_sreg()): without it, real mode's own forms are called out
+    int ssbig;                       // 16-bit protected-mode code on a stack whose B bit is set: ESP, not SP
     struct em e;
     uint32_t epi;                    // the shared epilogue's offset
     uint16_t pend, valid;            // flags held only in the host's / flags the host's hold
@@ -474,7 +475,7 @@ struct jx {
     int nfields;
     struct fix fix[JIT_MAX_INSNS * 8];
     int nfix;
-    struct jfield fields[JIT_MAX_INSNS * 2];   // the rewritten operands it loads as it runs (jfield)
+    struct jfield fields[JIT_MAX_INSNS * 4];   // its rewritten bytes: operands it loads, bytes it guards (jfield)
     struct fix out[JIT_MAX_INSNS];   // call-outs whose status says leave
     int nout;
     int fpu_live;                    // the x87's state is on the host's FPU here: entered, no call-out since
@@ -673,7 +674,24 @@ static int check_tail(struct jx *x, unsigned size, int write) {
         } else {
             b1(e, 0x85); b1(e, 0xC9);                       // test ecx, ecx
         }
-        jcc32(x, 0x5);                                      // jnz
+        const uint8_t *wmap = jit16_wmap(x->c);
+        if (!wmap || (size != 1 && size != 2 && size != 4 && size != 8)) {
+            jcc32(x, 0x5);                                  // jnz
+            return 1;
+        }
+        // ...unless no live block compiled these bytes in (j->wmap 0: data beside code, an operand
+        // read as it runs, a guarded byte) and no line is marked rewritten: the block stores it
+        // itself and runs on -- QEMU's notdirty write, which invalidates only what is there.
+        b1(e, 0x74); b1(e, 0);                              // jz: no code here
+        uint32_t skip = pos(e);
+        b1(e, 0x80); b1(e, 0xF9); b1(e, LINE_CODE);         // cmp cl, LINE_CODE
+        jcc32(x, 0x5);                                      // jne: a line a store dropped a block in
+        b1(e, 0x48); b1(e, 0xB9); b8(e, (uint64_t)(uintptr_t)wmap);   // mov rcx, wmap
+        if (size == 2) b1(e, 0x66);
+        if (size == 8) b1(e, 0x48);
+        b1(e, size == 1 ? 0x80 : 0x83); b1(e, 0x3C); b1(e, 0x01); b1(e, 0);   // cmp [rcx+rax], 0
+        jcc32(x, 0x5);                                      // jne: a block's bytes
+        e->start[skip - 1] = (uint8_t)(pos(e) - skip);
     }
     return 1;
 }
@@ -846,11 +864,13 @@ static void two_way(struct jx *x, int cc, uint32_t target, uint32_t fall) {
 }
 
 // 16-bit code's stack is SP, wrapping at 64 KiB, while SS is a 16-bit segment -- what every 16-bit
-// program has. One with SS's B bit set (ESP) is left to the interpreter, from c->jseg_ss_big.
-static void ss_small(struct jx *x) {
+// program has -- and ESP while SS's B bit is set: DOS/4GW's 16-bit interrupt code on the program's flat
+// stack. A block is made for one (x->ssbig, its key's) and left to the interpreter when c->jseg_ss_big
+// says SS became the other under it. Real mode's is always SP here.
+static void ss_kind(struct jx *x) {
     struct loc big = { 0, OFF_SS_BIG, 0 };
     op1(&x->e, 0, 0x80, 7, &big); b1(&x->e, 0);             // cmp byte [ss_big], 0
-    jcc32(x, 0x5);                                          // jne
+    jcc32(x, x->ssbig ? 0x4 : 0x5);                         // je / jne: the other kind
 }
 
 // The stack's next slot for a push of n bytes (r8d = the new ESP, or SP; eax = its index), checked.
@@ -859,10 +879,15 @@ static int push_slot(struct jx *x, unsigned n) {
     struct loc sp = greg(R_SP);
     spill(x);
     if (x->b16) {
-        ss_small(x);
-        op2(e, 2, 0x0F, 0xB7, RAX, &sp);                    // movzx eax, word [sp]
-        b1(e, 0x8D); b1(e, 0x40); b1(e, (uint8_t)-(int)n);  // lea eax, [rax-n]
-        b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0);              // movzx eax, ax
+        ss_kind(x);
+        if (x->ssbig) {
+            op1(e, 2, 0x8B, RAX, &sp);                      // mov eax, [esp]
+            b1(e, 0x8D); b1(e, 0x40); b1(e, (uint8_t)-(int)n);   // lea eax, [rax-n]
+        } else {
+            op2(e, 2, 0x0F, 0xB7, RAX, &sp);                // movzx eax, word [sp]
+            b1(e, 0x8D); b1(e, 0x40); b1(e, (uint8_t)-(int)n);   // lea eax, [rax-n]
+            b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0);          // movzx eax, ax
+        }
         b1(e, 0x41); b1(e, 0x89); b1(e, 0xC0);              // mov r8d, eax
         return check16(x, S_SS, n, 1);
     }
@@ -879,10 +904,15 @@ static int pop_slot(struct jx *x, int from_ebp, uint32_t extra, unsigned n) {
     struct loc sp = greg(from_ebp ? R_BP : R_SP);
     spill(x);
     if (x->b16) {
-        ss_small(x);
-        op2(e, 2, 0x0F, 0xB7, RAX, &sp);                    // movzx eax, word [sp] (or [bp], LEAVE)
-        b1(e, 0x44); b1(e, 0x8D); b1(e, 0x80); b4(e, n + extra);   // lea r8d, [rax + n + extra]
-        b1(e, 0x45); b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0);       // movzx r8d, r8w
+        ss_kind(x);
+        if (x->ssbig) {
+            op1(e, 2, 0x8B, RAX, &sp);                      // mov eax, [esp] (or [ebp], LEAVE)
+            b1(e, 0x44); b1(e, 0x8D); b1(e, 0x80); b4(e, n + extra);   // lea r8d, [rax + n + extra]
+        } else {
+            op2(e, 2, 0x0F, 0xB7, RAX, &sp);                // movzx eax, word [sp] (or [bp], LEAVE)
+            b1(e, 0x44); b1(e, 0x8D); b1(e, 0x80); b4(e, n + extra);   // lea r8d, [rax + n + extra]
+            b1(e, 0x45); b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0);       // movzx r8d, r8w
+        }
         if (!check16(x, S_SS, n, 0)) return 0;
         struct loc s = at_rax(x, S_SS);
         if (n == 2) op2(e, 2, 0x0F, 0xB7, R9, &s);          // movzx r9d, word [ss:sp]
@@ -898,7 +928,10 @@ static int pop_slot(struct jx *x, int from_ebp, uint32_t extra, unsigned n) {
 }
 
 // The new stack pointer from r8d: ESP, or SP alone with ESP's high word kept.
-static void set_esp_r8(struct jx *x) { struct loc sp = greg(R_SP); op1(&x->e, x->b16 ? 1 : 2, 0x89, R8, &sp); }
+static void set_esp_r8(struct jx *x) {
+    struct loc sp = greg(R_SP);
+    op1(&x->e, x->b16 && !x->ssbig ? 1 : 2, 0x89, R8, &sp);
+}
 
 // A branch target in the code segment's offsets: 16 bits for a 16-bit operand size.
 static uint32_t target(const struct jx *x, const struct jop *o) {
@@ -1075,8 +1108,9 @@ static void leave_if_tf(struct jx *x, int r, int ip_r9) {
 static int pop_n(struct jx *x, unsigned n, uint32_t extra) {
     struct em *e = &x->e;
     struct loc sp = greg(R_SP);
+    if (x->ssbig) return 0;                                 // SP only: real mode's RETF and IRET
     spill(x);
-    ss_small(x);
+    ss_kind(x);
     op2(e, 2, 0x0F, 0xB7, RAX, &sp);                        // movzx eax, word [sp]
     b1(e, 0x44); b1(e, 0x8D); b1(e, 0x80); b4(e, n + extra); // lea r8d, [rax + n + extra]
     b1(e, 0x45); b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0);     // movzx r8d, r8w
@@ -1845,19 +1879,53 @@ static int smc_any(const uint8_t *bits, uint32_t rel, unsigned n) {
     return 0;
 }
 
-// THE OPERANDS THE PROGRAM HAS REWRITTEN (c->jit_smc) are loaded from its bytes as the block runs
-// instead of compiled in, and named in x->fields so a store there leaves the block alone --
-// DOSBox's dynamic core's shape. Build's texture loops patch their immediates before every call.
+// n (1, 2 or 4) of the guest's bytes at host address p compared with what they held when the block
+// was made, the block left before this instruction when they differ. Clobbers rcx and the flags.
+static void guard_cmp(struct jx *x, const uint8_t *p, unsigned n) {
+    struct em *e = &x->e;
+    b1(e, 0x48); b1(e, 0xB9); b8(e, (uint64_t)(uintptr_t)p);   // mov rcx, p
+    if (n == 1) { b1(e, 0x80); b1(e, 0x39); b1(e, p[0]); }     // cmp byte [rcx], imm8
+    else if (n == 2) { b1(e, 0x66); b1(e, 0x81); b1(e, 0x39); b1(e, p[0]); b1(e, p[1]); }   // cmp word [rcx], imm16
+    else { b1(e, 0x81); b1(e, 0x39); for (int k = 0; k < 4; k++) b1(e, p[k]); }             // cmp dword [rcx], imm32
+    jcc32(x, 0x5);                                            // jne: rewritten, the interpreter's
+}
+
+// THE BYTES THE PROGRAM HAS REWRITTEN (c->jit_smc) are named in x->fields, so a store there leaves
+// the block alone, in ascending order (jit16.c's wmap_add()). An OPERAND is loaded from its bytes as
+// the block runs instead of compiled in -- DOSBox's dynamic core's shape; Build's texture loops patch
+// their immediates before every call. ANY OTHER BYTE -- an opcode, a ModRM, a branch's displacement --
+// is GUARDED: compared as the block reaches the instruction, which is left to the interpreter when it
+// changed. Heretic's column drawer writes a RET over one opcode of its unrolled loop per column, and
+// puts it back after.
 static void fields_of(struct jx *x, struct jop *o, uint32_t rel, const uint8_t *p) {
     const uint8_t *bits = x->c->jit_smc;
+    const int cap = (int)(sizeof x->fields / sizeof x->fields[0]);
     int mem = (o->has_modrm && o->mod != 3) || (o->op >= 0xA0 && o->op <= 0xA3);
-    if (mem && o->disp_n && smc_any(bits, rel + o->disp_at, o->disp_n)) {
+    unsigned d0 = 0, d1 = 0, i0 = 0, i1 = 0;                  // the operand fields taken: [d0, d1), [i0, i1)
+    if (mem && o->disp_n && smc_any(bits, rel + o->disp_at, o->disp_n) && x->nfields < cap - 1) {
         o->disp_p = p + o->disp_at;
-        x->fields[x->nfields++] = (struct jfield){ rel + o->disp_at, o->disp_n };
+        d0 = o->disp_at, d1 = d0 + o->disp_n;
     }
-    if (o->imm_n && imm_field_ok(o) && smc_any(bits, rel + o->imm_at, o->imm_n)) {
+    if (o->imm_n && imm_field_ok(o) && smc_any(bits, rel + o->imm_at, o->imm_n) && x->nfields < cap - 1) {
         o->imm_p = p + o->imm_at;
-        x->fields[x->nfields++] = (struct jfield){ rel + o->imm_at, o->imm_n };
+        i0 = o->imm_at, i1 = i0 + o->imm_n;
+    }
+    int spilt = 0;
+    for (unsigned k = 0; k < o->len;) {
+        if (k == d0 && d1) { x->fields[x->nfields++] = (struct jfield){ rel + d0, (uint8_t)(d1 - d0) }; k = d1; continue; }
+        if (k == i0 && i1) { x->fields[x->nfields++] = (struct jfield){ rel + i0, (uint8_t)(i1 - i0) }; k = i1; continue; }
+        unsigned n = 0;                                       // a run of rewritten bytes outside the operands
+        while (k + n < o->len && !(d1 && k + n == d0) && !(i1 && k + n == i0) && smc_any(bits, rel + k + n, 1)) n++;
+        if (!n) { k++; continue; }
+        if (x->nfields >= cap - 2) { k += n; continue; }      // no room: compiled in, and a store drops it
+        if (!spilt) { spill(x); spilt = 1; }                  // the compare takes the host's flags
+        for (unsigned a = 0; a < n;) {
+            unsigned w = n - a >= 4 ? 4 : n - a >= 2 ? 2 : 1;
+            guard_cmp(x, p + k + a, w);
+            a += w;
+        }
+        x->fields[x->nfields++] = (struct jfield){ rel + k, (uint8_t)n };
+        k += n;
     }
 }
 
@@ -1917,6 +1985,8 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     const struct cpu16_desc *cs = cpu16_seg(c, S_CS);
     if (!cs || cs->kind != (c->real ? D_DATA : D_CODE)) return 0;
     x->real = c->real;
+    const struct cpu16_desc *ssd = cpu16_seg(c, S_SS);   // jit16.c's ss_big(), the block's key
+    x->ssbig = !c->real && !(cs->flags & CPU16_DF_BIG) && ssd && (ssd->flags & CPU16_DF_BIG);
     x->rseg = c->real && c->lin && c->lin_size >= 0x110000;
     x->rmixed = 0;
     for (int s = 0; s < CPU16_SREGS && x->rseg; s++) {
@@ -2099,6 +2169,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     b->ninsn = x->insn;
     b->len = at;
     b->b16 = (uint8_t)x->b16;
+    b->ssbig = (uint8_t)x->ssbig;
     b->mode = jit_mode(c);
     b->cs = c->sreg[S_CS];
     b->ds = c->sreg[S_DS];

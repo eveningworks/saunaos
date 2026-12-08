@@ -1503,7 +1503,8 @@ static int jit_chain_test(int b16) {
     // 32-bit:  mov ecx,200 / A: in al,40h / add ebx,eax / call F / jmp B / F: add edx,ecx / out 41h,al /
     // ret / B: test cl,7 / jnz Q / mov [P+3],cl / Q: jmp P / P: bts edi,ib / add edi,ecx / dec ecx /
     // jnz A / hlt -- the 16-bit one the same at word sizes. Code and data at arena offset 100h. BTS's
-    // immediate is one a block compiles in, so the store drops P (a MOV's would be read as it runs).
+    // immediate is one a block compiles in, so the first store after P is translated drops it (a MOV's would
+    // be read as it runs); P made again guards the byte, and later stores keep it.
     static const uint8_t p32[] = {
         0xB9, 0xC8, 0x00, 0x00, 0x00, 0xE4, 0x40, 0x01, 0xC3, 0xE8, 0x02, 0x00, 0x00, 0x00, 0xEB, 0x05,
         0x01, 0xCA, 0xE6, 0x41, 0xC3, 0xF6, 0xC1, 0x07, 0x75, 0x06, 0x88, 0x0D, 0x25, 0x01, 0x00, 0x00,
@@ -1643,6 +1644,101 @@ static int jit_smc_test(int b16) {
     return 1;
 }
 
+// A REWRITTEN OPCODE, Heretic's column drawer's shape: an unrolled loop of pieces, a RET written over the
+// opcode of the piece the column ends at before the call and the piece's own opcode put back after it.
+//   mov ecx,300 / L: mov eax,ecx / and eax,7 / imul edx,eax,4 / mov byte [edx+P],C3h / call P /
+//   mov byte [edx+P],01h / dec ecx / jnz L / hlt / align 64 / P: (add ebx,ecx / add esi,ebx) x8 / ret
+// The patched bytes must be GUARDED -- compared as the block runs -- not dropped: a few drops while the
+// positions are learnt, then the loop runs translated, and the caller's stores beside it run on in
+// its block instead of leaving it.
+static int jit_patch_test(void) {
+    static uint8_t prog[97];
+    static const uint8_t head[] = {
+        0xB9, 0x2C, 0x01, 0x00, 0x00, 0x89, 0xC8, 0x83, 0xE0, 0x07, 0x6B, 0xD0, 0x04,
+        0xC6, 0x82, 0x40, 0x01, 0x00, 0x00, 0xC3, 0xE8, 0x27, 0x00, 0x00, 0x00,
+        0xC6, 0x82, 0x40, 0x01, 0x00, 0x00, 0x01, 0x49, 0x75, 0xE2, 0xF4 };
+    memset(prog, 0x90, sizeof prog);
+    memcpy(prog, head, sizeof head);
+    for (int k = 0; k < 8; k++) memcpy(prog + 64 + 4 * k, "\x01\xCB\x01\xDE", 4);
+    prog[96] = 0xC3;
+    static struct cpu16 ci;
+    static struct cpu16_desc desc[2][CPU16_MAX_DESC];
+    struct cpu16 *cs[2] = { &ci, &g_jca };
+    uint8_t *arena[2] = { g_arena_i, g_arena_j };
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        jit_pair_setup(c, desc[r], arena[r], JARENA, 0, r, prog, sizeof prog);
+        const struct jit16_stats *st = r ? jit16_stats(c) : 0;
+        uint64_t drops = st ? st->invalidated : 0, slow = st ? st->exit_slow : 0, ran = st ? st->run_insns : 0;
+        for (int k = 0; k < 1000 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        if (!r) continue;
+        drops = st->invalidated - drops; slow = st->exit_slow - slow; ran = st->run_insns - ran;
+        int same = ci.fault == g_jca.fault && ci.ip == g_jca.ip && ci.steps == g_jca.steps &&
+                   !memcmp(arena[0], arena[1], JARENA);
+        for (int i = 0; i < 8; i++) same = same && (i == R_SP || ci.r[i].e == g_jca.r[i].e);
+        // An early exit or two a call: the RET, run by the interpreter, and a block made while a RET sat
+        // in a piece meeting it put back. The two stores beside the loop are not exits (three a call).
+        int ok = same && ci.fault == FAULT_HLT && drops <= 8 && ran * 2 > g_jca.steps && slow < 600;
+        printf("%s jit: an opcode the program rewrites guarded as the block runs (%s at %x, %llu instructions, "
+               "%llu translated; %llu dropped, %llu early exits)\n", ok ? "ok  " : "FAIL",
+               cpu16_fault_name(g_jca.fault), (unsigned)g_jca.ip, (unsigned long long)g_jca.steps,
+               (unsigned long long)ran, (unsigned long long)drops, (unsigned long long)slow);
+        if (!same)
+            printf("  interpreter: %s at %x, %llu instructions, ebx %08x esi %08x  jit: ebx %08x esi %08x\n",
+                   cpu16_fault_name(ci.fault), (unsigned)ci.ip, (unsigned long long)ci.steps, ci.r[R_BX].e,
+                   ci.r[R_SI].e, g_jca.r[R_BX].e, g_jca.r[R_SI].e);
+        return ok ? 0 : 1;
+    }
+    return 1;
+}
+
+// 16-BIT CODE ON A 32-BIT STACK (SS's B bit set), DOS/4GW's interrupt code on the program's flat stack:
+// PUSH, PUSHF, CALL, POP, POPF and RET use ESP, here past 64 KiB, where SP would wrap.
+//   mov cx,300 / L: push cx / pushf / call F / popf / pop cx / dec cx / jnz L / hlt /
+//   F: push bp / add bx,cx / pop bp / ret
+static int jit_bigss_test(void) {
+    static const uint8_t prog[] = {
+        0xB9, 0x2C, 0x01, 0x51, 0x9C, 0xE8, 0x06, 0x00, 0x9D, 0x59, 0x49, 0x75, 0xF6, 0xF4,
+        0x55, 0x01, 0xCB, 0x5D, 0xC3 };
+    static struct cpu16 ci;
+    static struct cpu16_desc desc[2][CPU16_MAX_DESC];
+    struct cpu16 *cs[2] = { &ci, &g_j16 };
+    uint8_t *arena[2] = { g16_arena_i, g16_arena_j };
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        jit_pair_setup(c, desc[r], arena[r], J16_ARENA, 1, r, prog, sizeof prog);
+        desc[r][E_STACK] = (struct cpu16_desc){ .base = arena[r] + 0x20000, .limit = 0x1FFFF, .kind = D_DATA,
+                                                .owner = 3, .flags = CPU16_DF_BIG };
+        c->r[R_SP].e = 0x1F000;
+        cpu16_desc_changed(c);
+        const struct jit16_stats *st = r ? jit16_stats(c) : 0;
+        uint64_t slow = st ? st->exit_slow : 0, ran = st ? st->run_insns : 0;
+        for (int k = 0; k < 1000 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        if (!r) continue;
+        slow = st->exit_slow - slow; ran = st->run_insns - ran;
+        int same = ci.fault == g_j16.fault && ci.ip == g_j16.ip && ci.steps == g_j16.steps &&
+                   !memcmp(arena[0], arena[1], J16_ARENA);
+        for (int i = 0; i < 8; i++) same = same && ci.r[i].e == g_j16.r[i].e;
+        int ok = same && ci.fault == FAULT_HLT && ran * 2 > g_j16.steps && slow < 30;
+        printf("%s jit16: 16-bit code's stack on ESP while SS's B bit is set (%s at %x, %llu instructions, "
+               "%llu translated, %llu early exits)\n", ok ? "ok  " : "FAIL", cpu16_fault_name(g_j16.fault),
+               (unsigned)g_j16.ip, (unsigned long long)g_j16.steps, (unsigned long long)ran,
+               (unsigned long long)slow);
+        if (!same)
+            printf("  interpreter: %s at %x, esp %08x ebx %08x  jit: esp %08x ebx %08x\n",
+                   cpu16_fault_name(ci.fault), (unsigned)ci.ip, ci.r[R_SP].e, ci.r[R_BX].e, g_j16.r[R_SP].e,
+                   g_j16.r[R_BX].e);
+        return ok ? 0 : 1;
+    }
+    return 1;
+}
+
 // REAL MODE (stage 6): a program of what real-mode code is made of and protected-mode blocks call
 // out or end at, run in slices interpreted and translated over the same memory. Segment A (1000h):
 //   mov cx,300 / L: mov ax,2000h / mov ds,ax / mov es,ax / les di,[0] / mov es:[di],cx / lds si,[4] /
@@ -1752,7 +1848,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "no JIT\n");
             return 2;
         }
-        return jit_chain_test(0) | jit_chain_test(1) | jit_smc_test(0) | jit_smc_test(1) | jit_real_test();
+        return jit_chain_test(0) | jit_chain_test(1) | jit_smc_test(0) | jit_smc_test(1) | jit_patch_test() |
+               jit_bigss_test() | jit_real_test();
     }
     unsigned cases = argc > 1 ? (unsigned)atoi(argv[1]) : 100000;
     g_rng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 2654435761u ^ 0x9E3779B9u;
@@ -1790,7 +1887,8 @@ int main(int argc, char **argv) {
     }
     unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() + (unsigned)jit_down_test()
                                           : 0;
-    if (g_jit && !g_real) tick_bad += (unsigned)jit_chain_test(!g_use32) + (unsigned)jit_smc_test(!g_use32);
+    if (g_jit && !g_real) tick_bad += (unsigned)jit_chain_test(!g_use32) + (unsigned)jit_smc_test(!g_use32) +
+                                      (unsigned)(g_use32 ? jit_patch_test() : jit_bigss_test());
     if (g_real) tick_bad += (unsigned)jit_real_test();
     if (!g_jit && !g_use32) tick_bad += (unsigned)cs32_back_test();
     set_ldt(E_CODE, g_code, 1, g_use32);

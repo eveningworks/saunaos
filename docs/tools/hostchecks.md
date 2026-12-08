@@ -1228,7 +1228,12 @@ the rest in the sweep. Each stays a standalone script with its own
   patching MOV, ADD, 83 and shift/SHLD immediates, displacements (one
   wrapping at 64 KiB) and a moffs into a routine it calls 300 times; the
   routine must be dropped once, then run translated with its fields read
-  as it runs. The translated fuzz runs both again under ASan, its random
+  as it runs. `32 jit` then moves a RET through an unrolled loop of eight
+  pieces, putting the opcode back after each call (`jit_patch_test()`,
+  Heretic's column drawer): few drops, mostly translated, and the stores
+  beside the loop running on in their block; `16 jit` runs PUSH, PUSHF,
+  CALL, RET, POP and POPF in 16-bit code on a stack whose B bit is set,
+  ESP past 64 KiB (`jit_bigss_test()`). The translated fuzz runs both again under ASan, its random
   code's port I/O flushing from inside call-outs too.
   JIT controls: a limit check and the arena's bound 64 bytes
   late, a store into translated code missed, ADC losing its carry, INC
@@ -1237,7 +1242,11 @@ the rest in the sweep. Each stays a standalone script with its own
   address not wrapping at 64 KiB, a push moving ESP's high word, a
   called-out segment load unseen by the rest of the block, a segment's
   limit 64 bytes late, a looping block counting no instruction, a block
-  ending at 64 KiB leaving IP at 10000h; a dropped block's chained jumps
+  ending at 64 KiB leaving IP at 10000h; a rewritten opcode compiled in,
+  a guard that never leaves, a store into a code line running on over a
+  block's bytes or where a dropped block is being learnt, every such store
+  leaving, a push on a big SS moving from SP, and 16-bit code on a big SS
+  left to the interpreter; a dropped block's chained jumps
   never pointed back, a port called out from a block seeing the count
   the block started at; a rewritten immediate or displacement compiled
   in while its stores keep the block, a based displacement losing its

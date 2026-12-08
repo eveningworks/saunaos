@@ -270,7 +270,7 @@ struct cpu16 {
     struct cpu16_jseg { uint32_t k, rend, wend; } jseg[CPU16_SREGS];
     uint16_t jseg_sel[CPU16_SREGS];
     uint32_t jseg_gen;
-    uint8_t jseg_valid, jseg_ss_big;   // ...and SS's B bit: translated stack code is SP's, never ESP's
+    uint8_t jseg_valid, jseg_ss_big;   // ...and SS's B bit: a 16-bit block made for it pushes on ESP, else SP
     // Translated code -- a block looping to its own start, blocks chained to each other -- runs a block
     // only if all of it fits before jit_stop (jit16.c sets it), so a run ends where the interpreter's
     // would; jit_early says it left before an instruction it could not do, which the interpreter takes

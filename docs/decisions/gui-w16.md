@@ -1480,8 +1480,8 @@ block and the JIT gave the page up. Three answers were offered:
   recorded; a block made again loads an immediate or displacement there
   from the guest's bytes as it runs, and a store inside such fields
   alone drops nothing. Each loop is translated once. Opcodes, ModRM
-  bytes and branch displacements stay compiled in: rewriting them still
-  drops, as in DOSBox.
+  bytes and branch displacements stayed compiled in, rewriting them
+  still dropping, as in DOSBox -- until Heretic (below).
 - **QEMU's: translate again at every rewrite** -- rejected after
   measuring it (never give a page up, translate a dropped start at its
   next arrival): 21.1 s -> 13.4 s for Duke's 30 emulated seconds, but
@@ -1498,6 +1498,17 @@ Two consequences a later change should keep:
 - **A per-byte write map (`j->wmap`) decides a store's fate first**:
   without it every kept patch walked the page's ~90 blocks, a third of
   Duke's time. DOSBox keeps the same map, for the same reason.
+
+Decided without asking on 2026-12-08, inside the maintainer's pick of
+the JIT's leftovers: **a rewritten opcode, ModRM or branch displacement is
+GUARDED -- compared as the block runs -- not left to drop**. Heretic's
+column drawer moves a RET through an unrolled loop, two stores a column;
+each dropped the loop's block and its starts were given up. Ending a
+block before such a byte, the interpreter running that one instruction,
+was the other shape; it costs an exit at every guarded instruction on
+every pass, where the compare costs one only where the byte differs --
+once a column, at the RET.
+
 
 
 ## Real-mode code is translated at every speed, and a translated run ends where the interpreter's would

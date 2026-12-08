@@ -25,10 +25,12 @@
 // marked (bit 1, until a block is made there again, a flush or the memory's release) so the
 // routine's other patches are seen too.
 // A block made again loads a rewritten operand from the guest's bytes as it runs (jit16_x86.c),
-// and a store that lands inside such fields alone drops nothing. A rewritten opcode or ModRM still
-// drops the block. j->wmap counts, per arena byte, the live blocks that compiled it in -- fields
-// left out, DOSBox's write map -- so a store where it is 0 is done without walking the page's
-// blocks: Build's patches come thousands of times a frame into pages of a hundred blocks.
+// and a store that lands inside such fields alone drops nothing. A rewritten opcode, ModRM or
+// branch displacement is GUARDED -- compared as the block runs, the instruction the interpreter's
+// when it changed -- and named in the fields too: Heretic moves a RET through an unrolled loop.
+// j->wmap counts, per arena byte, the live blocks that compiled it in -- fields left out, DOSBox's
+// write map -- so a store where it is 0 is done without walking the page's blocks, and a translated
+// store there runs on in its block, recording nothing (jit16_x86.c's check_tail()).
 //
 // A RUN ENDS ON THE INTERPRETER'S INSTRUCTION: a block runs only if all of it fits before
 // c->jit_stop (its entry check), and leaves after a REP that leaves the rest no room (past_fit()), so
@@ -71,6 +73,7 @@ struct jkey {
     uint32_t ip;
     uint16_t cs, ds, ss;
     uint8_t mode;                    // jit_mode(): never the same block as one made in another mode
+    uint8_t ssbig;                   // 16-bit protected-mode code: SS's B bit (its pushes use ESP)
 };
 
 struct jent {
@@ -150,7 +153,7 @@ static void jseg_sync(struct cpu16 *c) {
 
 static int same_key(const struct jkey *a, const struct jkey *b) {
     return a->host == b->host && a->ip == b->ip && a->cs == b->cs && a->ds == b->ds && a->ss == b->ss &&
-           a->mode == b->mode;
+           a->mode == b->mode && a->ssbig == b->ssbig;
 }
 
 // The entry for `k`, made when `make`. NULL when the table cannot grow.
@@ -178,7 +181,7 @@ static struct jent *tab_find(struct jit16 *j, const struct jkey *k, int make) {
 }
 
 static struct jkey key_of(const struct jblock *b) {
-    return (struct jkey){ b->host, b->ip, b->cs, b->b16 ? 0 : b->ds, b->b16 ? 0 : b->ss, b->mode };
+    return (struct jkey){ b->host, b->ip, b->cs, b->b16 ? 0 : b->ds, b->b16 ? 0 : b->ss, b->mode, b->ssbig };
 }
 
 // b's bytes counted in, or out, of j->wmap -- its fields (ascending) left out. A count that reaches
@@ -196,8 +199,6 @@ static void wmap_add(struct jit16 *j, const struct jblock *b, int add) {
     }
 }
 
-#define LINE_CODE 1                  // jit_lines: a live block's code is here
-#define LINE_SMC  2                  // ...a block here was dropped by a store: every store is seen
 
 static void lines_mark(struct cpu16 *c, const struct jblock *b, uint8_t bit) {
     if (b->rel == JIT_NO_REL) return;
@@ -250,6 +251,14 @@ static int same_desc(const struct cpu16_desc *a, const struct cpu16_desc *b) {
            a->flags == b->flags;
 }
 
+// What a 16-bit block's key says of SS: its B bit, as jseg_fill() reads it for the block's own check
+// (jit16_x86.c's ss_kind()). Real mode's stack is SP there.
+static uint8_t ss_big(struct cpu16 *c) {
+    if (c->real) return 0;
+    const struct cpu16_desc *d = cpu16_seg(c, S_SS);
+    return d && (d->flags & CPU16_DF_BIG);
+}
+
 // THE JUMP CACHE'S SLOT for a block start: EIP and CS hashed. What it holds is checked on use.
 static uint32_t jc_slot(uint32_t ip, uint16_t cs) {
     return ((ip ^ (uint32_t)cs << 7) * 0x9E3779B1u) >> (32 - JIT_JC_BITS);
@@ -262,8 +271,11 @@ static struct jblock *jc_get(struct cpu16 *c, struct jit16 *j, uint32_t ip) {
     if (!b || !b->live || b->ip != ip || b->cs != c->sreg[S_CS] || b->gen != c->desc_gen || b->mode != jit_mode(c))
         return 0;
     if (!b->b16 && (b->ds != c->sreg[S_DS] || b->ss != c->sreg[S_SS])) return 0;
+    if (b->b16 && b->ssbig != ss_big(c)) return 0;
     return b;
 }
+
+const uint8_t *jit16_wmap(const struct cpu16 *c) { return c->jit ? c->jit->wmap : 0; }
 
 const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip) {
     struct jit16 *j = c->jit;
@@ -295,7 +307,7 @@ static int patch_jmp(struct cpu16 *c, struct jit16 *j, uint8_t *at, const uint8_
 static int link(struct cpu16 *c, struct jit16 *j, struct jblock *a, unsigned i, struct jblock *b) {
     struct jexit *x = &a->exit[i];
     if (x->to || !a->live || !b->live || x->ip != b->ip || a->cs != b->cs || a->b16 != b->b16 ||
-        a->mode != b->mode || !same_desc(&a->cs_d, &b->cs_d))
+        a->ssbig != b->ssbig || a->mode != b->mode || !same_desc(&a->cs_d, &b->cs_d))
         return 0;
     if (!a->b16 && (a->ds != b->ds || a->ss != b->ss || !same_desc(&a->ds_d, &b->ds_d) ||
                     !same_desc(&a->ss_d, &b->ss_d)))
@@ -620,7 +632,8 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
             const uint8_t *host = cpu16_code_at(c, c->ip, &avail);
             if (!host) break;
             int b16 = !c->cs32;
-            struct jkey k = { host, c->ip, c->sreg[S_CS], b16 ? 0 : c->sreg[S_DS], b16 ? 0 : c->sreg[S_SS], jit_mode(c) };
+            struct jkey k = { host, c->ip, c->sreg[S_CS], b16 ? 0 : c->sreg[S_DS], b16 ? 0 : c->sreg[S_SS], jit_mode(c),
+                              (uint8_t)(b16 && ss_big(c)) };
             struct jent *e = tab_find(j, &k, 1);
             if (!e) break;
             b = e->b;
