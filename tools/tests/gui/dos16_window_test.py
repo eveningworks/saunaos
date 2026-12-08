@@ -118,12 +118,16 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    seconds -- with no input, since a key or a pointer move runs a sleeping machine a millisecond. And
    no Ctrl is left held from Ctrl+F5: the BIOS's shift flags beside the count read clear.
 18. **The Drives menu and the keys sheet** (`drives_keys`, the maintainer's D1 and K1): the DOS prompt with
-   `cd=disc1.iso` -- `type d:\readme.txt` reads disc one; Drives lists D: with A: greyed; Ctrl+F4 swaps to
+   `cd=disc1.iso` -- `type d:\readme.txt` reads disc one; Drives lists D: and an empty A:; Ctrl+F4 swaps to
    disc2.iso, the next image in the folder, and the same command reads disc two with no restart; Eject
    leaves "Not ready reading drive D"; the Recent file is newest first; an image written after the window
    started, picked from Recent, is refused at once by hlpbroker; Help > Keys in this window draws
    its keycaps (the DOS window's menu bar unchanged) and Enter closes it.
-19. **The frame-rate readout** (`frame_rate`, the maintainer's F3): Ctrl+F11 draws it over the picture's
+19. **The floppy drive A:** (`drives_floppy`): the DOS prompt with `floppy=disk1.img` (a copy the person may
+   write) -- `type a:\readme.txt` reads disk one; `copy` writes A:; Ctrl+F4 changes the FLOPPY (no CD);
+   both floppies are mounted rw in the window's own /media/w16-<pid>/; closing the window unmounts them,
+   and the copy is then in disk1.img itself, read by a second mount.
+20. **The frame-rate readout** (`frame_rate`, the maintainer's F3): Ctrl+F11 draws it over the picture's
    top-left corner (a far corner of the picture unchanged) and keeps `dos_fps=on` for every program in
    ~/.config/win16.conf; typing at the prompt is pictures, so the figure the window reports rises above 0,
    and falls back to 0 once nothing changes; Ctrl+F11 again takes it away, the corner in the DOS palette's
@@ -146,7 +150,8 @@ RUNNER = {"name": "dos16_window",
                           "screen effect live, Alt and F10 still the program's), free resizing (4:3 on black, a "
                           "size kept across modes, maximize, View > Size), snapshots (Ctrl+F5, the Ctrl+F6 "
                           "overlay, going back to an earlier mode and running on, Delete, a restored machine "
-                          "running on with no input), the Drives menu (a live disc swap by Ctrl+F4, Eject, Recent) and the "
+                          "running on with no input), the Drives menu (a live disc swap by Ctrl+F4, Eject, Recent), the floppy "
+                          "drive A: (read, written, swapped, unmounted with the window) and the "
                           "keycap sheet of the window's keys"}
 
 import argparse
@@ -1243,9 +1248,11 @@ def typed_path(qmp, text):
             typed(qmp, ch)
 
 
-def drive_row():
-    """What the DOS window last said its Drives menu's CD row reads ("D:  DISC_ONE"), from its layout log."""
+def drive_row(letter="D"):
+    """What the DOS window last said a Drives menu row reads ("D:  DISC_ONE", "A:  DISK_ONE"), from its layout
+    log -- the CD's by default, or the drive `letter` names."""
     rows = [ln.split("w16-dos: layout drive ", 1)[1].strip() for ln in LOG if "w16-dos: layout drive " in ln]
+    rows = [r for r in rows if r.startswith(letter + ":")]
     return rows[-1] if rows else None
 
 
@@ -1300,7 +1307,7 @@ def drives_keys(dbg, qmp, res, tmp):
         res.check("type d:\\readme.txt reads disc one's file, dot for dot", ok,
                   f"{got.get('n')} pixels differ, first {got.get('first')}")
 
-        # The menu: Drives is the third title; its D: row, A: greyed, a rule, Swap.
+        # The menu: Drives is the third title; its D: row, the A: floppy's (empty, offered), a rule, Swap.
         menu_click(dbg, title, "menu.title 2")
         opened = poll(lambda: "menu.item 0 3" in layout(dbg), 6)
         lay = layout(dbg)
@@ -1315,9 +1322,11 @@ def drives_keys(dbg, qmp, res, tmp):
             return min(sum(im.getpixel((c["x"] + x, c["y"] + y))) for x in range(x0 + w // 8, x0 + w // 2)
                        for y in range(y0 + 2, y0 + h - 2))
         d_ink, a_ink, swap_ink = darkest("menu.item 0 0"), darkest("menu.item 0 1"), darkest("menu.item 0 3")
-        res.check("Drives opens with its D: row, the A: floppy row greyed (lighter ink than D:'s) and Swap enabled",
-                  opened and d_ink is not None and a_ink is not None and a_ink > d_ink + 150 and swap_ink < a_ink - 150,
-                  f"opened {opened}, darkest ink D: {d_ink}, A: {a_ink}, Swap {swap_ink}")
+        res.check("Drives opens with its D: row, the A: floppy's row (A:  Empty) and Swap, all three enabled "
+                  "(dark ink, as D:'s)",
+                  opened and None not in (d_ink, a_ink, swap_ink) and abs(a_ink - d_ink) < 150
+                  and abs(swap_ink - d_ink) < 150 and drive_row("A") == "A:  Empty",
+                  f"opened {opened}, darkest ink D: {d_ink}, A: {a_ink}, Swap {swap_ink}, A: row {drive_row('A')!r}")
         qmp.send_key("esc")
         poll(lambda: "menu.popup 0" not in layout(dbg), 4)
 
@@ -1432,6 +1441,96 @@ def drives_keys(dbg, qmp, res, tmp):
         dbg.as_user(f"rm -f {conf} {fresh}")
 
 
+FLOPPIES = "/home/user/floppies"
+
+
+def drives_floppy(dbg, qmp, res, tmp):
+    """The DOS prompt with floppy=disk1.img: A: read and WRITTEN, Ctrl+F4 to disk two, the window's floppies
+    unmounted when it closes -- the written file then in the image file itself."""
+    conf, title = CONF.format("COMMAND.COM"), "DOS Prompt"
+    here = "Z:\\USR\\SHARE\\W16\\DOS>"
+    # Copies the person may write, made BEFORE the window: hlpbroker mounts no image written since it started.
+    dbg.as_user(f"rm -rf {FLOPPIES}")
+    dbg.as_user(f"mkdir -p {FLOPPIES}")
+    for n in ("disk1", "disk2"):
+        dbg.as_user(f"cp {DIR}/{n}.img {FLOPPIES}/{n}.img")
+    dbg.as_user(f"printf 'scale=1\\nfloppy={FLOPPIES}/disk1.img\\n' > {conf}")
+    # ...and OLDER than it: the rule counts whole seconds, so the guest's clock must be past the copies' one --
+    # a file touched now must read a later second than the last copy.
+    def modified(path):
+        return next((ln.split(":", 1)[1].strip() for ln in dbg.as_user(f"stat {path}").splitlines()
+                     if ln.strip().startswith("modified:")), "")
+    made = modified(f"{FLOPPIES}/disk2.img")
+    poll(lambda: (dbg.as_user(f"touch {FLOPPIES}/clock"), modified(f"{FLOPPIES}/clock"))[1] > made, 5)
+    LOG.clear()
+    dbg.logs("w16-dos: layout ", clear=True)
+    win = dbg.spawn(f"/bin/w16 --prompt {DIR}", title)
+    res.check("the DOS prompt opens with disk1.img in A: (floppy=)", win is not None, "no window")
+    if not win:
+        return
+
+    def row_is(want):
+        return poll(lambda: (layout(dbg), drive_row("A"))[1] == want, 20)
+
+    def screen_after(cmd, out, name):
+        typed(qmp, "cls\r")
+        typed_path(qmp, cmd + "\r")
+        rows = ["", here + cmd] + out + ["", here]
+        want = expected(rows, (len(rows) - 1, len(here)))
+        got = {}
+
+        def drawn():
+            dbg.settle()
+            got["n"], got["first"] = differs(screen_of(dbg, qmp, dbg.window(title), tmp, name), want)
+            return got["n"] == 0
+        return poll(drawn, 15), got
+    closed = False
+    try:
+        c = win["content"]
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        res.check("the Drives menu's A: row names the floppy by its label (A:  DISK_ONE)", row_is("A:  DISK_ONE"),
+                  f"row {drive_row('A')!r}")
+        ok, got = screen_after("type a:\\readme.txt", ["This is disk one."], "floppy1")
+        res.check("type a:\\readme.txt reads disk one's file", ok, f"{got.get('n')} pixels differ, first {got.get('first')}")
+        # A write to A:, by DOS's COPY: the floppy is the window's, mounted writable in its own folder.
+        typed(qmp, "cls\r")
+        typed_path(qmp, "copy a:\\readme.txt a:\\copy.txt\r")
+        ok, got = screen_after("type a:\\copy.txt", ["This is disk one."], "floppy_copy")
+        res.check("copy a:\\readme.txt a:\\copy.txt writes to the floppy, and the copy reads back", ok,
+                  f"{got.get('n')} pixels differ, first {got.get('first')}")
+        # Ctrl+F4: THE FLOPPY's next image (no CD here), live.
+        qmp.combo(["ctrl", "f4"])
+        res.check("Ctrl+F4 puts the next floppy image in A: (A:  DISK_TWO)", row_is("A:  DISK_TWO"),
+                  f"row {drive_row('A')!r}")
+        ok, got = screen_after("type a:\\readme.txt", ["This is disk two."], "floppy2")
+        res.check("...and the same type, with no restart, reads disk two's file", ok,
+                  f"{got.get('n')} pixels differ, first {got.get('first')}")
+        mounted = dbg.as_user("mount")
+        res.check("the window's floppies are mounted writable in its own folder (/media/w16-<pid>/)",
+                  mounted.count("/media/w16-") == 2 and "rw,image" in mounted, mounted)
+        typed(qmp, "exit\r")
+        closed = poll(lambda: dbg.window(title) is None, 10)
+        dbg.close_window(title)
+        # The window gone: hlpbroker unmounts its floppies, which lands their writes in the files.
+        gone = poll(lambda: "/media/w16-" not in dbg.as_user("mount") and "w16-" not in dbg.as_user("ls /media"), 15)
+        res.check("closing the window unmounts its floppies and removes their folder", gone and closed,
+                  f"closed {closed}, mount: {dbg.as_user('mount')}")
+        # Read back by a mount of root's own: a person may mount only under /media.
+        dbg.tsh("mkdir -p /tmp/floppy_check")
+        dbg.tsh(f"mount -r {FLOPPIES}/disk1.img /tmp/floppy_check")
+        copied = dbg.tsh("cat /tmp/floppy_check/COPY.TXT")
+        dbg.tsh("umount /tmp/floppy_check")
+        res.check("...and COPY.TXT, written through A:, is in disk1.img itself", "This is disk one." in copied,
+                  f"COPY.TXT {copied!r}")
+    finally:
+        if not closed:
+            typed(qmp, "exit\r")
+            poll(lambda: dbg.window(title) is None, 10)
+            dbg.close_window(title)
+        dbg.as_user(f"rm -f {conf}")
+        dbg.as_user(f"rm -rf {FLOPPIES}")
+
+
 def frame_rate(dbg, qmp, res, tmp):
     """The DOS prompt: Ctrl+F11's readout drawn, counting typed pictures, kept for every program, and taken away."""
     conf, title = CONF.format("COMMAND.COM"), "DOS Prompt"
@@ -1495,7 +1594,7 @@ def frame_rate(dbg, qmp, res, tmp):
 
 
 CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "fullscreen", "himem_offer",
-         "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "frame_rate"]
+         "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate"]
 
 
 def main():
@@ -1565,6 +1664,8 @@ def main():
             snapshot_runs_on(dbg, qmp, res, args.tmp)
         if "drives_keys" in want:
             drives_keys(dbg, qmp, res, args.tmp)
+        if "drives_floppy" in want:
+            drives_floppy(dbg, qmp, res, args.tmp)
         if "frame_rate" in want:
             frame_rate(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):

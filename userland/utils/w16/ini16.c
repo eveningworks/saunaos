@@ -20,6 +20,10 @@
 #define INI_MAX (64 * 1024)
 
 char g_w16_drive_c[128];   // the drive_c preference, set at start (w16.c)
+char g_w16_floppy[128];            // drive A:, once a floppy has been in it (dosapp16.c)
+char g_w16_floppy_label[12];
+char g_w16_floppy_image[128];
+int g_w16_floppy_changed;
 
 static int ieq(const char *a, const char *b, size_t n) {
     for (size_t i = 0; i < n; i++) {

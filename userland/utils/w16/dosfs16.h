@@ -29,6 +29,10 @@
 const char *w16_drive_root(char d);
 int w16_drive_label_of(char d, char *out, size_t cap);
 extern FILE *g_w16_trace;
+// Drive A:'s floppy for INT 13h (bios16.c): the IMAGE FILE whose sectors it reads ("" with no disk in
+// it), and the change line -- set when a disk goes in or out, cleared by 16h's asking.
+extern char g_w16_floppy_image[128];
+extern int g_w16_floppy_changed;
 
 // The full DOS path `dos` (relative to the current folder, or rooted) as a host path, matched without
 // case; the last component may be missing when `creating`. 0, or a DOS error; `full` (optional) gets
@@ -38,6 +42,9 @@ int w16_host_to_dos(const char *host, char *out, size_t cap);
 void w16_dos_start(const char *exe);              // the current folder: the program's own; MOUNT's drives forgotten
 // A drive's root as DOS sees it (MOUNT's, else w16_drive_root()'s; NULL no drive), and its label (0: none).
 const char *w16_dos_root(char d);
+// IOCTL 4408h's answer for drive `drive` (0 the current, 1 A:): 0 removable -- the floppy -- 1 fixed,
+// -1 no such drive.
+int w16_dos_fixed(uint8_t drive);
 int w16_dos_label(char d, char *out, size_t cap);
 // MOUNT: drive d (C-Y) is the host folder `host` until the machine's next start, or with NULL is no
 // drive (not the current one). 0, or a DOS error (E_DRIVE, E_PATH, E_ACCESS). w16_dos_mounted(): MOUNT's.

@@ -10,6 +10,10 @@
 // pushed (bios16_ret_flag()), since the stub's IRET restores those.
 #include "dos16.h"
 #include "dpmi16.h"   // g_w16_trace
+#include "dosfs16.h"  // drive A:, a floppy image
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +26,7 @@
 #define FONT8_OFF 0xC000u
 #define FUNC_OFF 0xD000u            // F000:D000: INT 10h 1Bh's functionality table
 #define ALT_OFF  0xD020u            // F000:D020: 1130h's 9-dot alternate tables, empty -- one 00h
+#define DPT_OFF  0xD030u            // F000:D030: INT 1Eh's diskette parameter table, a 1.44 MB drive's
 #define BDA(o)   (DOS16_BDA_SEG * 16u + (o))
 
 static uint8_t *lin(struct dos16 *d, uint32_t a) { return d->mem + a; }
@@ -76,6 +81,13 @@ void bios16_init(struct dos16 *d) {
     // are not here), 200/350/400 scan lines, 8 font blocks, the palette and DAC, and the rest.
     static const uint8_t func[16] = { 0x7F, 0x60, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x07, 0x02, 0x08, 0xFF, 0x0E };
     memcpy(bios + FUNC_OFF, func, sizeof func);
+    // The diskette parameter table INT 1Eh points at (and 13h 08h answers): the IBM AT's for a 1.44 MB
+    // drive -- step rate, head load, motor wait, 512-byte sectors, 18 a track, gap, data length, format
+    // gap, fill byte, head settle, motor start.
+    static const uint8_t dpt[11] = { 0xAF, 0x02, 0x25, 0x02, 0x12, 0x1B, 0xFF, 0x6C, 0xF6, 0x0F, 0x08 };
+    memcpy(bios + DPT_OFF, dpt, sizeof dpt);
+    wr16(d, 0x1E * 4, DPT_OFF);
+    wr16(d, 0x1E * 4 + 2, DOS16_BIOS_SEG);
     dosdpmi16_stubs(bios);
     xms16_stub(bios);
     uint8_t *cpm = bios + CPM_OFF;
@@ -84,7 +96,9 @@ void bios16_init(struct dos16 *d) {
     memcpy(bios + 0xFFF5, "12/02/26", 8);          // the ROM's date, where programs look for it
 
     memset(lin(d, BDA(0)), 0, 0x100);
-    wr16(d, BDA(0x10), 0x0022);                    // equipment: an x87, 80x25 colour, no floppy drive
+    // Equipment: an x87, 80x25 colour, and a floppy drive while A: holds one (dosapp16.c sets bit 0
+    // when one goes in later).
+    wr16(d, BDA(0x10), w16_drive_root('A') ? 0x0023 : 0x0022);
     wr16(d, BDA(0x13), 640);                       // conventional memory, KiB
     d->mem[BDA(0x49)] = 3;                         // video mode
     wr16(d, BDA(0x4A), DOS16_COLS);
@@ -653,11 +667,126 @@ static int int23(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_CTRL_C); ret
 // INT 24h, the critical-error handler nobody installed: fail the call.
 static int int24(struct dos16 *d) { d->cpu.r[R_AX].w = (uint16_t)((d->cpu.r[R_AX].w & 0xFF00) | 3); return 0; }
 
-// INT 13h, the disk BIOS: no drive behind it -- DOS's drives are host folders (dosfs16.c), with no
-// sectors to read. A reset succeeds; anything else is DOSBox's answer for a drive it lacks, AH 01h
-// and CF set (Second Reality asks 08h's drive parameters first thing).
+// --- INT 13h's drive A: a floppy image's sectors ------------------------------------------------
+//
+// DOSBox's imgmount -t floppy: the disk BIOS reads the IMAGE FILE in A: (g_w16_floppy_image) --
+// copy-protection checks and disk tools read sectors, not files. Reads, verify, the parameters, the
+// drive type and the change line; WRITES ARE REFUSED write-protected (03h), as the image is mounted and
+// its FAT the kernel's while the window runs. The bytes are the file's, which the kernel's loop device
+// writes behind within a second (kernel/fs/loop.c): a sector read just after a DOS write through A:
+// may be the older one.
+
+struct fgeo { unsigned cyls, heads, spt; uint8_t type; };   // type: 13h 08h's BL
+
+// The image's geometry: its BPB's, when it gives one that fits the file, else the standard floppy of
+// its size. 0 when it is neither.
+static int floppy_geo(int fd, off_t size, struct fgeo *g) {
+    static const struct { off_t bytes; struct fgeo g; } std[] = {
+        { 163840, { 40, 1, 8, 1 } },   { 184320, { 40, 1, 9, 1 } },   { 327680, { 40, 2, 8, 1 } },
+        { 368640, { 40, 2, 9, 1 } },   { 737280, { 80, 2, 9, 3 } },   { 1228800, { 80, 2, 15, 2 } },
+        { 1474560, { 80, 2, 18, 4 } }, { 1720320, { 80, 2, 21, 4 } }, { 2949120, { 80, 2, 36, 6 } },
+    };
+    uint8_t b[32];
+    if (lseek(fd, 0, SEEK_SET) == 0 && read(fd, b, sizeof b) == (ssize_t)sizeof b) {
+        unsigned bps = b[11] | b[12] << 8, spt = b[24] | b[25] << 8, heads = b[26] | b[27] << 8;
+        unsigned total = b[19] | b[20] << 8;
+        if (bps == 512 && spt >= 1 && spt <= 63 && heads >= 1 && heads <= 2 && total &&
+            (off_t)total * 512 <= size && total % (spt * heads) == 0) {
+            g->spt = spt;
+            g->heads = heads;
+            g->cyls = total / (spt * heads);
+            g->type = spt >= 36 ? 6 : spt >= 18 ? 4 : spt == 15 ? 2 : g->cyls > 40 ? 3 : 1;
+            return 1;
+        }
+    }
+    for (unsigned i = 0; i < sizeof std / sizeof std[0]; i++)
+        if (std[i].bytes == size) { *g = std[i].g; return 1; }
+    return 0;
+}
+
+static uint8_t g_fd_status;   // 13h 01h's: the last operation's
+
+// AH = `st`, CF set unless it is 0, and the BDA's last status (40:41).
+static int fd_answer(struct dos16 *d, uint8_t st) {
+    struct cpu16 *c = &d->cpu;
+    g_fd_status = st;
+    d->mem[BDA(0x41)] = st;
+    c->r[R_AX].w = (uint16_t)(st << 8 | (c->r[R_AX].w & 0xFF));
+    bios16_ret_flag(d, F_CF, st != 0);
+    return 0;
+}
+
+static int floppy13(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8);
+    int in = g_w16_floppy_image[0] != 0;                   // a disk in A:
+    if (ah == 0x00) return fd_answer(d, 0);                // reset
+    if (ah == 0x01) return fd_answer(d, g_fd_status);      // the last status
+    if (ah == 0x15) {                                      // the drive's type: a floppy with a change line
+        c->r[R_AX].w = 0x0200;
+        bios16_ret_flag(d, F_CF, 0);
+        return 0;
+    }
+    if (ah == 0x16) {                                      // the change line, cleared by asking
+        int changed = g_w16_floppy_changed;
+        g_w16_floppy_changed = 0;
+        return fd_answer(d, changed ? 0x06 : 0);
+    }
+    if (ah == 0x17 || ah == 0x18) return fd_answer(d, 0);  // the media type for a format: taken
+    if (ah == 0x03 || ah == 0x05) return fd_answer(d, in ? 0x03 : 0x80);   // write, format: protected
+    struct fgeo g = { 80, 2, 18, 4 };                      // with no disk, the drive's own (1.44 MB)
+    int fd = in ? open(g_w16_floppy_image, O_RDONLY) : -1;
+    struct stat st;
+    int known = fd >= 0 && fstat(fd, &st) == 0 && floppy_geo(fd, st.st_size, &g);
+    if (ah == 0x08) {                                      // the parameters
+        if (fd >= 0) close(fd);
+        c->r[R_BX].w = (uint16_t)((c->r[R_BX].w & 0xFF00) | g.type);
+        c->r[R_CX].w = (uint16_t)(((g.cyls - 1) & 0xFF) << 8 | ((g.cyls - 1) >> 2 & 0xC0) | g.spt);
+        c->r[R_DX].w = (uint16_t)((g.heads - 1) << 8 | 1);   // one floppy drive
+        c->sreg[S_ES] = DOS16_BIOS_SEG;
+        c->r[R_DI].w = DPT_OFF;
+        c->r[R_AX].w &= 0x00FF;
+        return fd_answer(d, 0);
+    }
+    if (ah != 0x02 && ah != 0x04) {
+        if (fd >= 0) close(fd);
+        return fd_answer(d, 0x01);                         // a function this drive lacks
+    }
+    if (!known) {
+        if (fd >= 0) close(fd);
+        return fd_answer(d, in ? 0x0C : 0x80);             // an unknown medium; no disk: the drive times out
+    }
+    unsigned n = c->r[R_AX].w & 0xFF, sec = c->r[R_CX].w & 0x3F, head = c->r[R_DX].w >> 8;
+    unsigned cyl = (c->r[R_CX].w >> 8) | (c->r[R_CX].w & 0xC0) << 2;
+    if (!n || !sec || sec > g.spt || head >= g.heads || cyl >= g.cyls) {
+        close(fd);
+        return fd_answer(d, 0x04);                         // sector not found
+    }
+    uint32_t lba = (cyl * g.heads + head) * g.spt + sec - 1;
+    if (lba + n > g.cyls * g.heads * g.spt) n = g.cyls * g.heads * g.spt - lba;
+    int bad = 0;
+    if (ah == 0x02) {
+        uint8_t *p = cpu16_ptr(c, c->sreg[S_ES], c->r[R_BX].w, n * 512u, 1);
+        bad = !p || lseek(fd, (off_t)lba * 512, SEEK_SET) != (off_t)lba * 512;
+        for (unsigned got = 0; !bad && got < n * 512u;) {
+            ssize_t r = read(fd, p + got, n * 512u - got);
+            if (r <= 0) bad = 1;
+            else got += (unsigned)r;
+        }
+    }
+    close(fd);
+    if (bad) return fd_answer(d, 0x04);
+    c->r[R_AX].w = (uint16_t)n;
+    return fd_answer(d, 0);
+}
+
+// INT 13h, the disk BIOS. Drive A: is a floppy image's (floppy13()) while the window has one; every other
+// drive has nothing behind it -- DOS's drives are host folders (dosfs16.c), with no sectors to read. A
+// reset succeeds; anything else is DOSBox's answer for a drive it lacks, AH 01h and CF set (Second
+// Reality asks 08h's drive parameters first thing).
 static int int13(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
+    if ((c->r[R_DX].w & 0xFF) == 0 && w16_drive_root('A')) return floppy13(d);
     if ((c->r[R_AX].w >> 8) == 0x00) {
         c->r[R_AX].w &= 0x00FF;
         bios16_ret_flag(d, F_CF, 0);

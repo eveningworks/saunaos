@@ -2739,11 +2739,13 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	done
 	# Its DOS programs (docs/design/dos-design.md): .COM and MZ files assembled here from
 	# userland/utils/w16/samples/dos/*.asm by nasm; a source that says `;dos: exe` writes its own
-	# MZ header and is named .exe, and one that says `;dos: iso` is a sample disc image (discimg.inc).
+	# MZ header and is named .exe, one that says `;dos: iso` is a sample disc image (discimg.inc), and one
+	# that says `;dos: img` a sample floppy image (floppyimg.inc).
 	mkdir -p $(SEED_DIR)/sync/usr/share/w16/dos
 	for s in userland/utils/w16/samples/dos/*.asm; do \
 		ext=com; grep -Eq '^[[:space:]]*;dos:[[:space:]]*exe([[:space:]]|$$)' $$s && ext=exe; \
 		grep -Eq '^[[:space:]]*;dos:[[:space:]]*iso([[:space:]]|$$)' $$s && ext=iso; \
+		grep -Eq '^[[:space:]]*;dos:[[:space:]]*img([[:space:]]|$$)' $$s && ext=img; \
 		nasm -f bin -i userland/utils/w16/samples/dos/ $$s -o $(SEED_DIR)/sync/usr/share/w16/dos/$$(basename $$s .asm).$$ext || exit 1; \
 	done
 	# ...and the guard (tools/lib/iso_guard.py) judges userland/ against build/userland, where no sample lands:

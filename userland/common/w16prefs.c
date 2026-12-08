@@ -113,6 +113,7 @@ const struct upref w16_prefs_keys[] = {
                                         W16_MGR_EMM386),
     [W16K_DOS_FULLSCREEN] = UPREF_BOOL_KEY("dos_fullscreen", struct w16_prefs, dos_fullscreen, 0),
     [W16K_DOS_FIT] = UPREF_WORD_KEY("dos_fit", struct w16_prefs, dos_fit, DOS_FIT_WORDS, W16_FIT_COUNT, W16_FIT_SCREEN),
+    [W16K_FLOPPY] = UPREF_TEXT_KEY("floppy", struct w16_prefs, floppy, "", is_abs_path),
     [W16K_EFFECT] = UCRT_PREF_KEYS(struct w16_prefs, effect, crt),
     [W16K_PROGRAM_END] =
     DRIVE_KEY(d, 0), DRIVE_KEY(e, 1), DRIVE_KEY(f, 2), DRIVE_KEY(g, 3), DRIVE_KEY(h, 4), DRIVE_KEY(i, 5),

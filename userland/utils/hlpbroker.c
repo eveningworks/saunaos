@@ -37,7 +37,10 @@
 // otherwise write an image made to attack the kernel's ISO 9660 reader and have it mounted with nobody
 // choosing it. Both `created` (which utime() cannot set) and `modified` must predate the broker's start.
 // A program that rewrites an OLD file and sets its time back still gets through: the full answer is a
-// chooser outside the sandbox (docs/roadmap/roadmap.md). A refusal is answered at once on standard
+// chooser outside the sandbox (docs/roadmap/roadmap.md). `FLOPPY` and a FAT floppy image's path is the
+// same for A:, by the same rules, but mounted WRITABLE inside the window's own folder, /media/w16-<pid>/
+// (UDRIVE_MOUNT_IMAGE_AT) -- the one path under /media its sandbox may write -- and unmounted when the
+// window ends, so its last writes reach the file. A refusal of either is answered at once on standard
 // output, `DISC` and the errno; the window reads where an image went from the mount table.
 //
 // IT ANSWERS ON ITS STANDARD OUTPUT WHEN A HELP WINDOW CLOSES, so the program's FindWindow can wait
@@ -54,6 +57,8 @@
 #include "common/w16prefs.h"
 #include "base/udrive.h"
 #include "base/uiso.h"
+#include "base/ufatimg.h"
+#include "query_abi.h"
 #include <errno.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -179,16 +184,41 @@ static void report_disc(int err) {
     if (write(1, out, (size_t)n) < 0) { /* the program ended: nobody to tell */ }
 }
 
-// Why `path` may not be mounted for the window, as an errno: 0 when it may.
-static int disc_refused(const char *path, time_t start) {
+// Why `path` may not be mounted for the window, as an errno: 0 when it may. `floppy`: a FAT image's
+// test, else a CD's.
+static int disc_refused(const char *path, time_t start, int floppy) {
     struct stat st;
     if (stat(path, &st) != 0) return ENOENT;
     if (st.st_ctime >= start || st.st_mtime >= start) return EPERM;    // written since the window started
-    return uiso_is_image(path) == 1 ? 0 : ENODEV;
+    return (floppy ? ufatimg_is_image(path) : uiso_is_image(path)) == 1 ? 0 : ENODEV;
+}
+
+// The window's floppies' folder, /media/w16-<its pid>/ -- the one its sandbox may write (w16.c).
+static char g_floppies[32];
+static pid_t g_window;
+
+// The window has ended: each floppy mounted for it unmounted -- its last writes reach the image file --
+// and the folder goes with the last (udrive_eject_image()). Answers are waited for, boundedly: a request
+// still queued when this exits is lost.
+static void eject_floppies(void) {
+    size_t n = strlen(g_floppies);
+    int asked = 0;
+    struct query_fsinfo fs;
+    for (unsigned i = 0; sys_query_record(QUERY_FSINFO, i, &fs, sizeof fs) > 0; i++)
+        if ((fs.flags & QUERY_FS_IMAGE) && !strncmp(fs.point, g_floppies, n) && udrive_ask_eject_image(fs.point) == 0)
+            asked++;
+    struct udrive_msg m;
+    for (int waited = 0; asked && waited < 10000; waited += 50) {
+        while (asked && udrive_take_reply(&m))
+            if (m.verb == UDRIVE_EJECT_IMAGE) asked--;
+        if (asked) sys_sleep_ms(50);
+    }
 }
 
 int main(void) {
     time_t start = time(0);   // with the window: a disc written since is not mounted for it (DISC)
+    g_window = getppid();   // before the window can end
+    snprintf(g_floppies, sizeof g_floppies, "/media/w16-%d/", (int)g_window);
     // NOT SANDBOXED, on purpose: a child inherits its parent's promises and path list
     // (abi/sandbox_abi.h), so a broker that pledged would leave the viewer without a window. What
     // keeps it harmless is how little it does -- one program, checked options, a bounded line.
@@ -231,10 +261,24 @@ int main(void) {
                 fprintf(stderr, "hlpbroker: could not save the default %s\n", key);
             continue;
         }
+        if (!strncmp(line, "FLOPPY\t/", 8)) {         // into the window's own folder, which it may write
+            drain_drives();
+            const char *path = line + 7;
+            static unsigned next;
+            char rel[16];
+            int err = disc_refused(path, start, 1);
+            snprintf(rel, sizeof rel, "w16-%d/%u", (int)g_window, next++);
+            if (!err && udrive_ask_mount_image_at(path, rel) != 0) err = ENOSYS;
+            if (err) {
+                fprintf(stderr, "hlpbroker: floppy %s not mounted for the window: %s\n", path, strerror(err));
+                report_disc(err);
+            }
+            continue;
+        }
         if (!strncmp(line, "DISC\t/", 6)) {
             drain_drives();
             const char *path = line + 5;
-            int err = disc_refused(path, start);
+            int err = disc_refused(path, start, 0);
             if (!err && udrive_ask_mount_image(path) != 0) err = ENOSYS;
             if (err) {
                 fprintf(stderr, "hlpbroker: %s not mounted for the window: %s\n", path, strerror(err));
@@ -256,5 +300,6 @@ int main(void) {
         if (pid > 0) watch_child(pid, seq);
         else report_closed(seq);
     }
+    eject_floppies();
     return 0;
 }

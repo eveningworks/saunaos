@@ -992,9 +992,12 @@ static int f44(struct dos16 *d) {
         set_al(d, ready ? 0xFF : 0x00);
         return ok(d);
     }
-    case 0x08:
-        c->r[R_AX].w = 1;
+    case 0x08: {                                       // BL's drive: removable (A:) or fixed
+        int fixed = w16_dos_fixed((uint8_t)c->r[R_BX].w);
+        if (fixed < 0) return fail(d, E_DRIVE);
+        c->r[R_AX].w = (uint16_t)fixed;
         return ok(d);
+    }
     case 0x09: case 0x0A:
         c->r[R_DX].w = 0;
         return ok(d);

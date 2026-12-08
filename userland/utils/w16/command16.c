@@ -799,7 +799,7 @@ static enum run c_mount(struct dos16 *d, struct dos16_shell *sh, char *a) {
     a = skip_blanks(a);
     if (!*a) {
         out(d, "Current mounted drives are:\r\n");
-        for (char k = 'C'; k <= 'Z'; k++) {
+        for (char k = 'A'; k <= 'Z'; k++) {           // A: the floppy, once one has been in
             const char *root = w16_dos_root(k);
             if (root) outf(d, "Drive %c is %s%s\r\n", k, root[0] ? root : "/", w16_dos_mounted(k) ? " (MOUNT)" : "");
         }

@@ -86,6 +86,7 @@
 #include "common/w16prefs.h"   // W16_PATH_MAX
 #include "base/udatadir.h"     // the snapshots' folder
 #include "base/uiso.h"         // a disc image, by its contents
+#include "base/ufatimg.h"      // a floppy image, the same way
 #include "base/ulistdir.h"
 #include "base/udate.h"
 #include "base/unum.h"         // the colour count grouped as the locale groups it
@@ -106,12 +107,15 @@ enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4, ID_SNAPS, ID_SNAP_
 // The menu bar's commands; a list's items are its first code plus the setting's value.
 enum {
     CMD_AGAIN = 100, CMD_LOCK, CMD_CLOSE, CMD_FULL, CMD_NEXT, CMD_RERUN, CMD_KEYS, CMD_SNAP_TAKE, CMD_SNAP_SHOW,
-    CMD_DISC_ROW, CMD_DISC_CHANGE, CMD_DISC_EJECT, CMD_DISC_RECENT, CMD_FLOPPY, CMD_DISC_NEXT, CMD_FPS,
-    CMD_DISC_PICK = 180,          // + a Recent row's index
+    CMD_DISC_NEXT, CMD_FPS,
+    // A drive's rows: CMD_DRIVE + DRV_* * CMD_DRIVE_STEP + one of these, or DRIVE_PICK + a Recent row.
+    CMD_DRIVE = 160,
     CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
     CMD_END = 340,
 };
-
+#define CMD_DRIVE_STEP 10
+enum { DRIVE_ROW, DRIVE_CHANGE, DRIVE_EJECT, DRIVE_RECENT, DRIVE_PICK };   // DRIVE_PICK + RECENT <= CMD_DRIVE_STEP
+#define CMD_OF(drv, op) (CMD_DRIVE + (drv) * CMD_DRIVE_STEP + (op))
 static struct {
     // Set before the thread starts, then read-only while it runs.
     struct dos16 d;
@@ -148,11 +152,12 @@ static struct {
     int paused;
     int snap_req;
     struct snap_job *job;
-    // A DISC CHANGE for the thread to make between milliseconds (disc_deliver()): the CD drive's new
-    // folder -- a mount point, or W16_NO_DISC -- and its label.
+    // A DISC CHANGE for the thread to make between milliseconds (disc_deliver()): a bit a drive (DRV_*),
+    // and each one's new folder -- a mount point, or W16_NO_DISC -- and its label.
     int disc_req;
-    char disc_root[W16_PATH_MAX];
-    char disc_label[W16_LABEL_MAX];
+    char disc_root[2][W16_PATH_MAX];
+    char disc_label[2][W16_LABEL_MAX];
+    char disc_image[2][W16_PATH_MAX];   // the image file, "" for none: the floppy's, for INT 13h
 
     // The main thread's.
     unsigned shown_gen, shown_phase;
@@ -1467,16 +1472,24 @@ static void snap_act(struct uapp *a, int what) {
     else if (what == SNAPUI_MOVED) uapp_redraw(a);
 }
 
-// --- the CD drive's disc: the Drives menu -------------------------------------------------------
+// --- the drives a disc goes in: the Drives menu --------------------------------------------------
+//
+// TWO DRIVES, ONE CODE: the CD drive (D: + index, an ISO 9660 image) and the floppy drive A: (a FAT12/16
+// image, writable). Each is a `struct drv`; what differs by kind -- how an image is told, mounted and
+// labelled, and where it lands in the machine -- is in the few functions that switch on `kind`.
 
 #define RECENT 5                  // the Recent rows the menu shows: the menu's room, not a limit on discs
 #define DISC_MIN_BYTES (17 * 2048) // smaller holds no volume descriptor: not opened to ask
+#define FLOPPY_MIN_BYTES 4096      // smaller holds no FAT volume
 
-// The main thread's picture of the CD drive. The machine's own is g_w16_prefs.drive[] and .label[],
-// the CPU thread's to change while it runs (disc_apply()).
-static struct {
-    int index;                    // the drive is D: + index
-    char image[W16_PATH_MAX];     // the disc image in it; "" none -- empty, or `folder`
+enum { DRV_CD, DRV_FLOPPY, DRV_N };
+
+// The main thread's picture of a drive. The machine's own is the CPU thread's to change while it runs
+// (disc_apply()): g_w16_prefs.drive[] and .label[] for the CD, g_w16_floppy and its label for A:.
+struct drv {
+    int kind;                     // DRV_*
+    int index;                    // the CD is D: + index; the floppy, A:
+    char image[W16_PATH_MAX];     // the image in it; "" none -- empty, or `folder`
     int folder;                   // the program's cd= is a folder, not an image
     char label[W16_LABEL_MAX];    // as DOS reads it
     char point[64];               // where `image` is mounted (and stays: w16_disc_mount())
@@ -1487,64 +1500,76 @@ static struct {
     char recent[RECENT][W16_PATH_MAX];   // newest first, in w16's state folder (recent_path())
     int nrecent;
     char recent_name[RECENT][64];
-} g_disc;
-static struct uui_filedialog g_disc_fd;
+    struct uui_filedialog fd;
+};
+static struct drv g_drv[DRV_N] = { { .kind = DRV_CD }, { .kind = DRV_FLOPPY } };
 
 static void menu_values(void);
 
-static void recent_path(char *out, size_t cap) { snprintf(out, cap, "%s/recent-discs", W16_STATE_DIR); }
+static char drv_letter(const struct drv *d) { return d->kind == DRV_FLOPPY ? 'A' : (char)('D' + d->index); }
+static const char *drv_noun(const struct drv *d) { return d->kind == DRV_FLOPPY ? "floppy" : "disc"; }
+
+static int drv_is_image(const struct drv *d, const char *path) {
+    return (d->kind == DRV_FLOPPY ? ufatimg_is_image(path) : uiso_is_image(path)) == 1;
+}
+
+static uint64_t drv_min_bytes(const struct drv *d) { return d->kind == DRV_FLOPPY ? FLOPPY_MIN_BYTES : DISC_MIN_BYTES; }
+
+static void recent_path(const struct drv *d, char *out, size_t cap) {
+    snprintf(out, cap, "%s/%s", W16_STATE_DIR, d->kind == DRV_FLOPPY ? "recent-floppies" : "recent-discs");
+}
 
 // The Recent list, a path a line; a line longer than a path the menu keeps is skipped whole.
-static void recent_load(void) {
+static void recent_load(struct drv *d) {
     char path[W16_PATH_MAX + 64], line[W16_PATH_MAX + 2];
-    recent_path(path, sizeof path);
-    g_disc.nrecent = 0;
+    recent_path(d, path, sizeof path);
+    d->nrecent = 0;
     FILE *f = fopen(path, "r");
     if (!f) return;
     int whole = 1;
-    while (g_disc.nrecent < RECENT && fgets(line, sizeof line, f)) {
+    while (d->nrecent < RECENT && fgets(line, sizeof line, f)) {
         size_t n = strlen(line);
         int ends = n && line[n - 1] == '\n';
         int take = whole && ends && line[0] == '/' && n - 1 < W16_PATH_MAX;
         whole = ends;
         if (!take) continue;
         line[n - 1] = 0;
-        snprintf(g_disc.recent[g_disc.nrecent++], W16_PATH_MAX, "%s", line);
+        snprintf(d->recent[d->nrecent++], W16_PATH_MAX, "%s", line);
     }
     fclose(f);
 }
 
 // `image` first, any older line of it dropped, the list cut at RECENT, and written back.
-static void recent_add(const char *image) {
+static void recent_add(struct drv *d, const char *image) {
     char keep[RECENT][W16_PATH_MAX];
     int n = 0;
     snprintf(keep[n++], W16_PATH_MAX, "%s", image);
-    for (int i = 0; i < g_disc.nrecent && n < RECENT; i++)
-        if (strcmp(g_disc.recent[i], image)) snprintf(keep[n++], W16_PATH_MAX, "%s", g_disc.recent[i]);
-    memcpy(g_disc.recent, keep, sizeof keep);
-    g_disc.nrecent = n;
+    for (int i = 0; i < d->nrecent && n < RECENT; i++)
+        if (strcmp(d->recent[i], image)) snprintf(keep[n++], W16_PATH_MAX, "%s", d->recent[i]);
+    memcpy(d->recent, keep, sizeof keep);
+    d->nrecent = n;
     char path[W16_PATH_MAX + 64];
-    recent_path(path, sizeof path);
+    recent_path(d, path, sizeof path);
     FILE *f = fopen(path, "w");
     if (!f) {
         fprintf(stderr, "w16: %s: %s\n", path, strerror(errno));
         return;
     }
-    for (int i = 0; i < n; i++) fprintf(f, "%s\n", g_disc.recent[i]);
+    for (int i = 0; i < n; i++) fprintf(f, "%s\n", d->recent[i]);
     fclose(f);
 }
 
-static int disc_in(void) { return g_disc.image[0] || g_disc.folder; }
+static int disc_in(const struct drv *d) { return d->image[0] || d->folder; }
 
 // The drive's rows: its label, Recent's names (as many rows as there are discs, none with none).
-static void disc_rows(void) {
-    char letter = (char)('D' + g_disc.index);
-    if (g_disc.taken) snprintf(g_disc.row, sizeof g_disc.row, "%c:  Folder", letter);
-    else if (g_disc.busy) snprintf(g_disc.row, sizeof g_disc.row, "%c:  Changing the disc...", letter);
-    else snprintf(g_disc.row, sizeof g_disc.row, "%c:  %s", letter, !disc_in() ? "Empty" : g_disc.label[0] ? g_disc.label : "No label");
-    for (int i = 0; i < g_disc.nrecent; i++) {
-        const char *b = strrchr(g_disc.recent[i], '/');
-        snprintf(g_disc.recent_name[i], sizeof g_disc.recent_name[i], "%s", b ? b + 1 : g_disc.recent[i]);
+static void disc_rows(struct drv *d) {
+    char letter = drv_letter(d);
+    if (d->taken) snprintf(d->row, sizeof d->row, "%c:  Folder", letter);
+    else if (d->busy) snprintf(d->row, sizeof d->row, "%c:  Changing the %s...", letter, drv_noun(d));
+    else snprintf(d->row, sizeof d->row, "%c:  %s", letter, !disc_in(d) ? "Empty" : d->label[0] ? d->label : "No label");
+    for (int i = 0; i < d->nrecent; i++) {
+        const char *b = strrchr(d->recent[i], '/');
+        snprintf(d->recent_name[i], sizeof d->recent_name[i], "%s", b ? b + 1 : d->recent[i]);
     }
 }
 
@@ -1556,9 +1581,9 @@ static void dos_label(const char *raw, char *out) {
     out[k] = 0;
 }
 
-// The image after `image` in its folder, by name and wrapping -- WAR2_1.ISO, WAR2_2.ISO -- each file told by
-// its contents (uiso_is_image()). "" when it is the only one.
-static void find_next(const char *image, char *out, size_t cap) {
+// The image after `image` in its folder, by name and wrapping -- WAR2_1.ISO, WAR2_2.ISO; DISK1.IMG,
+// DISK2.IMG -- each file told by its contents. "" when it is the only one.
+static void find_next(const struct drv *d, const char *image, char *out, size_t cap) {
     out[0] = 0;
     char dir[W16_PATH_MAX];
     snprintf(dir, sizeof dir, "%s", image);
@@ -1571,10 +1596,10 @@ static void find_next(const char *image, char *out, size_t cap) {
     int n = ulistdir(dir, &e);
     const char *first = 0, *after = 0;
     for (int i = 0; i < n; i++) {
-        if (e[i].is_dir || e[i].size < DISC_MIN_BYTES || !strcmp(e[i].name, mine)) continue;
+        if (e[i].is_dir || e[i].size < drv_min_bytes(d) || !strcmp(e[i].name, mine)) continue;
         char path[W16_PATH_MAX + 260];
         snprintf(path, sizeof path, "%s/%s", strcmp(dir, "/") ? dir : "", e[i].name);
-        if (uiso_is_image(path) != 1) continue;
+        if (!drv_is_image(d, path)) continue;
         if (!first || strcasecmp(e[i].name, first) < 0) first = e[i].name;
         if (strcasecmp(e[i].name, mine) > 0 && (!after || strcasecmp(e[i].name, after) < 0)) after = e[i].name;
     }
@@ -1585,6 +1610,7 @@ static void find_next(const char *image, char *out, size_t cap) {
 
 // A worker's job: a disc mounted (or, `mount` 0, only the next one looked for).
 struct disc_job {
+    struct drv *d;
     int mount;
     char image[W16_PATH_MAX];
     char point[64];
@@ -1595,38 +1621,53 @@ struct disc_job {
 static int disc_work(void *arg) {
     struct disc_job *j = arg;
     if (j->mount) {
-        if (w16_disc_mount(j->image, j->point, sizeof j->point) < 0) return -1;
+        int floppy = j->d->kind == DRV_FLOPPY;
+        if ((floppy ? w16_floppy_mount : w16_disc_mount)(j->image, j->point, sizeof j->point) < 0) return -1;
         char raw[64];
-        if (uiso_label(j->image, raw, sizeof raw) == 0) dos_label(raw, j->label);
+        if ((floppy ? ufatimg_label : uiso_label)(j->image, raw, sizeof raw) == 0) dos_label(raw, j->label);
         const char *b = strrchr(j->point, '/');
-        if (!j->label[0] && b) dos_label(b + 1, j->label);   // as DOS will read it: the folder's name
+        if (!floppy && !j->label[0] && b) dos_label(b + 1, j->label);   // as DOS will read it: the folder's name
     }
-    find_next(j->image, j->next, sizeof j->next);
+    find_next(j->d, j->image, j->next, sizeof j->next);
     return 0;
 }
 
-// The machine's CD drive is `root` -- a mount point, or W16_NO_DISC -- with `label` ("" its folder's
-// name): the CPU thread's, between milliseconds, while it runs; else the main thread's now.
+// Each drive whose change is asked (g.disc_req's bits) becomes its `root` -- a mount point, or
+// W16_NO_DISC -- with its `label`: the CPU thread's, between milliseconds, while it runs; else the main
+// thread's now.
 static void disc_apply(void) {
     struct w16_prefs *p = &g_w16_prefs;
-    int i = g_disc.index;
-    char letter = (char)('D' + i);
-    snprintf(p->drive[i], sizeof p->drive[i], "%s", g.disc_root);
-    snprintf(p->label[i], sizeof p->label[i], "%s", g.disc_label);
-    size_t n = strlen(p->cd_drives);
-    if (!w16_prefs_is_cd(p, letter) && n < W16_DRIVES) {   // MSCDEX's drive from now on, as cd= makes one
-        p->cd_drives[n] = letter;
-        p->cd_drives[n + 1] = 0;
+    for (int k = 0; k < DRV_N; k++) {
+        if (!(g.disc_req & (1 << k))) continue;
+        if (k == DRV_FLOPPY) {
+            snprintf(g_w16_floppy, sizeof g_w16_floppy, "%s", g.disc_root[k]);
+            snprintf(g_w16_floppy_label, sizeof g_w16_floppy_label, "%s", g.disc_label[k]);
+            snprintf(g_w16_floppy_image, sizeof g_w16_floppy_image, "%s", g.disc_image[k]);
+            g_w16_floppy_changed = 1;                  // INT 13h 16h's change line
+            g.d.mem[DOS16_BDA_SEG * 16u + 0x10] |= 1;   // the BIOS's equipment word: a floppy drive
+            w16_dos_disc_changed('A');
+            continue;
+        }
+        int i = g_drv[DRV_CD].index;
+        char letter = (char)('D' + i);
+        snprintf(p->drive[i], sizeof p->drive[i], "%s", g.disc_root[k]);
+        snprintf(p->label[i], sizeof p->label[i], "%s", g.disc_label[k]);
+        size_t n = strlen(p->cd_drives);
+        if (!w16_prefs_is_cd(p, letter) && n < W16_DRIVES) {   // MSCDEX's drive from now on, as cd= makes one
+            p->cd_drives[n] = letter;
+            p->cd_drives[n + 1] = 0;
+        }
+        w16_dos_disc_changed(letter);                          // its folder: the new disc's root
     }
-    w16_dos_disc_changed(letter);                          // its folder: the new disc's root
     g.disc_req = 0;
 }
 
-static void disc_deliver(const char *root, const char *label) {
+static void disc_deliver(const struct drv *d, const char *root, const char *label, const char *image) {
     pthread_mutex_lock(&g.lock);
-    snprintf(g.disc_root, sizeof g.disc_root, "%s", root);
-    snprintf(g.disc_label, sizeof g.disc_label, "%s", label);
-    g.disc_req = 1;
+    snprintf(g.disc_image[d->kind], sizeof g.disc_image[d->kind], "%s", image);
+    snprintf(g.disc_root[d->kind], sizeof g.disc_root[d->kind], "%s", root);
+    snprintf(g.disc_label[d->kind], sizeof g.disc_label[d->kind], "%s", label);
+    g.disc_req |= 1 << d->kind;
     // A thread that has ended touches the machine no more: the change is made here.
     int now = !g.cpu_on || g.state != DOS16_RUNNING;
     if (now) disc_apply();
@@ -1635,139 +1676,173 @@ static void disc_deliver(const char *root, const char *label) {
 }
 
 // The disc leaving the drive. Its image stays mounted (w16_disc_mount()).
-static void disc_leaves(void) {
-    g_disc.image[0] = g_disc.point[0] = g_disc.label[0] = g_disc.next[0] = 0;
-    g_disc.folder = 0;
+static void disc_leaves(struct drv *d) {
+    d->image[0] = d->point[0] = d->label[0] = d->next[0] = 0;
+    d->folder = 0;
 }
 
-static void disc_said(struct uapp *a) {
+static void disc_said(struct uapp *a, const struct drv *d) {
     char m[64];
-    snprintf(m, sizeof m, "%c: %s", 'D' + g_disc.index, !disc_in() ? "empty" : g_disc.label[0] ? g_disc.label : "no label");
+    snprintf(m, sizeof m, "%c: %s", drv_letter(d), !disc_in(d) ? "empty" : d->label[0] ? d->label : "no label");
     say(a, m);
 }
 
 static void disc_done(struct uapp *a, int rc, int err, void *arg) {
     struct disc_job *j = arg;
+    struct drv *d = j->d;
     if (!j->mount) {                                   // the start disc's next one
-        if (!strcmp(j->image, g_disc.image)) snprintf(g_disc.next, sizeof g_disc.next, "%s", j->next);
+        if (!strcmp(j->image, d->image)) snprintf(d->next, sizeof d->next, "%s", j->next);
         free(j);
         return;
     }
-    g_disc.busy = 0;
+    d->busy = 0;
     if (rc < 0) {
-        fprintf(stderr, "w16: drive %c: the disc image %s did not mount: %s\n", 'D' + g_disc.index, j->image,
+        fprintf(stderr, "w16: drive %c: the %s image %s did not mount: %s\n", drv_letter(d), drv_noun(d), j->image,
                 strerror(err));
-        say(a, err == ENODEV   ? "That file is not a disc image"
-               : err == EPERM  ? "That disc image changed after the program started: run it again to use it"
-                               : "The disc image did not mount");
+        char m[96];
+        snprintf(m, sizeof m, err == ENODEV ? "That file is not a %s image"
+                              : err == EPERM ? "That %s image changed after the program started: run it again to use it"
+                                             : "The %s image did not mount", drv_noun(d));
+        say(a, m);
     } else {
-        disc_deliver(j->point, j->label);
-        snprintf(g_disc.image, sizeof g_disc.image, "%s", j->image);
-        snprintf(g_disc.point, sizeof g_disc.point, "%s", j->point);
-        snprintf(g_disc.label, sizeof g_disc.label, "%s", j->label);
-        snprintf(g_disc.next, sizeof g_disc.next, "%s", j->next);
-        g_disc.folder = 0;
-        recent_add(j->image);
-        fprintf(stderr, "w16: %s: drive %c: %s, mounted at %s\n", g.dos_path, 'D' + g_disc.index, j->image, j->point);
-        disc_said(a);
+        disc_deliver(d, j->point, j->label, j->image);
+        snprintf(d->image, sizeof d->image, "%s", j->image);
+        snprintf(d->point, sizeof d->point, "%s", j->point);
+        snprintf(d->label, sizeof d->label, "%s", j->label);
+        snprintf(d->next, sizeof d->next, "%s", j->next);
+        d->folder = 0;
+        recent_add(d, j->image);
+        fprintf(stderr, "w16: %s: drive %c: %s, mounted at %s\n", g.dos_path, drv_letter(d), j->image, j->point);
+        disc_said(a, d);
     }
     free(j);
     menu_values();
     uapp_redraw(a);
 }
 
-// A disc image into the drive: mounted by a worker -- it can take seconds -- then handed to the machine.
-static void disc_insert(struct uapp *a, const char *image) {
-    if (g_disc.busy || g_disc.taken) return;
-    if (strlen(image) >= sizeof g_disc.image) {
-        say(a, "That disc image's path is too long for a drive");
+// An image into the drive: mounted by a worker -- it can take seconds -- then handed to the machine.
+static void disc_insert(struct uapp *a, struct drv *d, const char *image) {
+    if (d->busy || d->taken) return;
+    if (strlen(image) >= sizeof d->image) {
+        char m[64];
+        snprintf(m, sizeof m, "That %s image's path is too long for a drive", drv_noun(d));
+        say(a, m);
         return;
     }
-    if (!strcmp(image, g_disc.image)) {
-        disc_said(a);
+    if (!strcmp(image, d->image)) {
+        disc_said(a, d);
         return;
     }
     struct disc_job *j = calloc(1, sizeof *j);
     if (!j) return;
+    j->d = d;
     j->mount = 1;
     snprintf(j->image, sizeof j->image, "%s", image);
-    g_disc.busy = 1;
+    d->busy = 1;
     if (uapp_run_then(a, disc_work, j, disc_done) != 0) {
-        g_disc.busy = 0;
+        d->busy = 0;
         free(j);
     }
     menu_values();
     uapp_redraw(a);
 }
 
-// Drives > Eject: the letter stays, a CD-ROM drive with no disc in it.
-static void disc_eject(struct uapp *a) {
-    if (g_disc.busy || g_disc.taken || !disc_in()) return;
-    disc_deliver(W16_NO_DISC, "");
-    fprintf(stderr, "w16: %s: drive %c: ejected\n", g.dos_path, 'D' + g_disc.index);
-    disc_leaves();
-    disc_said(a);
+// Drives > Eject: the letter stays, a drive with no disc in it.
+static void disc_eject(struct uapp *a, struct drv *d) {
+    if (d->busy || d->taken || !disc_in(d)) return;
+    disc_deliver(d, W16_NO_DISC, "", "");
+    fprintf(stderr, "w16: %s: drive %c: ejected\n", g.dos_path, drv_letter(d));
+    disc_leaves(d);
+    disc_said(a, d);
     menu_values();
 }
 
-// Whether Ctrl+F4 is the window's now: a disc to swap to, or one on its way.
-static int disc_swaps(void) { return !g_disc.taken && (g_disc.next[0] || g_disc.busy); }
+// Whether a drive has a disc to swap to, or one on its way.
+static int drv_swaps(const struct drv *d) { return !d->taken && (d->next[0] || d->busy); }
 
-// Ctrl+F4, Drives > Swap to the next disc.
-static void disc_next(struct uapp *a) {
-    if (!g_disc.busy && g_disc.next[0]) disc_insert(a, g_disc.next);
+// Whether Ctrl+F4 is the window's now: either drive can swap.
+static int disc_swaps(void) { return drv_swaps(&g_drv[DRV_FLOPPY]) || drv_swaps(&g_drv[DRV_CD]); }
+
+// Drives > Swap to the next disc: the drive's own next image.
+static void drv_next(struct uapp *a, struct drv *d) {
+    if (!d->busy && d->next[0]) disc_insert(a, d, d->next);
 }
 
-// The chooser's "Disc images": a file is one by its contents, whatever its name.
+// Ctrl+F4: THE FLOPPY FIRST, when it has a next disk -- a multi-disk install is the common swap -- else
+// the CD.
+static void disc_next(struct uapp *a) {
+    drv_next(a, drv_swaps(&g_drv[DRV_FLOPPY]) ? &g_drv[DRV_FLOPPY] : &g_drv[DRV_CD]);
+}
+
+// The chooser's "Disc images" or "Floppy images": a file is one by its contents, whatever its name.
 static int disc_filter(void *ctx, const char *dir, const struct ulist_entry *e) {
-    (void)ctx;
+    const struct drv *d = ctx;
     if (e->is_dir) return 1;
-    if (e->size < DISC_MIN_BYTES) return 0;
+    if (e->size < drv_min_bytes(d)) return 0;
     char path[W16_PATH_MAX + 260];
     snprintf(path, sizeof path, "%s/%s", strcmp(dir, "/") ? dir : "", e->name);
-    return uiso_is_image(path) == 1;
+    return drv_is_image(d, path);
 }
+
+static struct uapp *g_disc_app;   // the window, for a chooser's answer
 
 static void disc_chosen(void *ctx, const char *path) {
-    if (path) disc_insert(ctx, path);
+    if (path) disc_insert(g_disc_app, ctx, path);
 }
 
-// Drives > D: > Change disc image...: the shared chooser, in the disc's own folder (or the last one's).
-static void disc_choose(struct uapp *a) {
-    if (g_disc.busy || uui_filedialog_is_open(&g_disc_fd)) return;
-    static const struct uui_filedialog_filter filters[] = { { "Disc images", disc_filter, 0, 0 },
-                                                            UUI_FILEDIALOG_ALL_FILES };
+// Drives > X: > Change ... image...: the shared chooser, in the disc's own folder (or the last one's).
+static void disc_choose(struct uapp *a, struct drv *d) {
+    if (d->busy || uui_filedialog_is_open(&d->fd)) return;
+    g_disc_app = a;
+    int fl = d->kind == DRV_FLOPPY;
+    static struct uui_filedialog_filter filters[DRV_N][2];
+    filters[d->kind][0] = (struct uui_filedialog_filter){ fl ? "Floppy images" : "Disc images", disc_filter, d, 0 };
+    filters[d->kind][1] = (struct uui_filedialog_filter)UUI_FILEDIALOG_ALL_FILES;
     static char dir[W16_PATH_MAX];
-    snprintf(dir, sizeof dir, "%s", g_disc.image[0] ? g_disc.image : g_disc.nrecent ? g_disc.recent[0] : "");
+    snprintf(dir, sizeof dir, "%s", d->image[0] ? d->image : d->nrecent ? d->recent[0] : "");
     char *sl = strrchr(dir, '/');
     if (sl) sl[sl == dir] = 0;
-    struct uui_filedialog_opts o = { .mode = UUI_FILEDIALOG_OPEN, .title = "Change disc image", .start_dir = dir,
-                                     .filters = filters, .filter_count = 2, .no_mount = 1 };
-    uui_filedialog_open(a, &g_disc_fd, &o, disc_chosen, a);
+    struct uui_filedialog_opts o = { .mode = UUI_FILEDIALOG_OPEN, .title = fl ? "Change floppy image" : "Change disc image",
+                                     .start_dir = dir, .filters = filters[d->kind], .filter_count = 2, .no_mount = 1 };
+    uui_filedialog_open(a, &d->fd, &o, disc_chosen, d);
 }
 
-// The drive as the run started (w16.c's mount_discs()), and the Recent list: before the window opens.
+// The drives as the run started (w16.c's mount_discs() and mount_floppy()), and the Recent lists: before
+// the window opens.
 static void disc_init(void) {
     const struct w16_prefs *p = &g_w16_prefs;
+    struct drv *d = &g_drv[DRV_CD];
     int i = g_w16_disc_start.index;
-    g_disc.index = i;
-    snprintf(g_disc.image, sizeof g_disc.image, "%s", g_w16_disc_start.image);
-    g_disc.folder = !g_disc.image[0] && p->cd[0] && p->drive[i][0];
+    d->index = i;
+    snprintf(d->image, sizeof d->image, "%s", g_w16_disc_start.image);
+    d->folder = !d->image[0] && p->cd[0] && p->drive[i][0];
     // A folder the settings put at the CD's letter, with no cd=: the program's drive, never replaced.
-    g_disc.taken = !p->cd[0] && p->drive[i][0] && !w16_prefs_is_cd(p, (char)('D' + i));
-    if (g_disc.image[0]) snprintf(g_disc.point, sizeof g_disc.point, "%s", p->drive[i]);
-    if (disc_in() && !w16_drive_label(p, (char)('D' + i), p->drive[i], g_disc.label)) g_disc.label[0] = 0;
-    recent_load();
-    if (g_disc.image[0]) recent_add(g_disc.image);     // the start disc is the newest too
+    d->taken = !p->cd[0] && p->drive[i][0] && !w16_prefs_is_cd(p, (char)('D' + i));
+    if (d->image[0]) snprintf(d->point, sizeof d->point, "%s", p->drive[i]);
+    if (disc_in(d) && !w16_drive_label(p, (char)('D' + i), p->drive[i], d->label)) d->label[0] = 0;
+    struct drv *f = &g_drv[DRV_FLOPPY];
+    snprintf(f->image, sizeof f->image, "%s", g_w16_floppy_start);
+    if (f->image[0]) {
+        snprintf(f->point, sizeof f->point, "%s", g_w16_floppy);
+        snprintf(f->label, sizeof f->label, "%s", g_w16_floppy_label);
+    }
+    for (int k = 0; k < DRV_N; k++) {
+        recent_load(&g_drv[k]);
+        if (g_drv[k].image[0]) recent_add(&g_drv[k], g_drv[k].image);   // the start disc is the newest too
+    }
 }
 
-// The start disc's next one, looked for by a worker as the window opens.
+// The start discs' next ones, looked for by a worker as the window opens.
 static void disc_open(struct uapp *a) {
-    if (!g_disc.image[0]) return;
-    struct disc_job *j = calloc(1, sizeof *j);
-    if (!j) return;
-    snprintf(j->image, sizeof j->image, "%s", g_disc.image);
-    if (uapp_run_then(a, disc_work, j, disc_done) != 0) free(j);
+    for (int k = 0; k < DRV_N; k++) {
+        struct drv *d = &g_drv[k];
+        if (!d->image[0]) continue;
+        struct disc_job *j = calloc(1, sizeof *j);
+        if (!j) return;
+        j->d = d;
+        snprintf(j->image, sizeof j->image, "%s", d->image);
+        if (uapp_run_then(a, disc_work, j, disc_done) != 0) free(j);
+    }
 }
 
 // --- the menu bar -------------------------------------------------------------------------------
@@ -1816,16 +1891,20 @@ static struct uui_menu_item m_machine[] = {
     UUI_MENU_SEP,
     UUI_MENU("Run again with these", CMD_RERUN, 0),
 };
-// Drives: the CD drive -- its disc, a submenu of its own -- the floppy that is not built yet, Ctrl+F4.
-static struct uui_menu_item m_disc[4 + RECENT] = {
-    UUI_MENU("Change disc image...", CMD_DISC_CHANGE, 0),
-    UUI_MENU("Eject", CMD_DISC_EJECT, 0),
-    UUI_MENU_SEP,
-    UUI_MENU("Recent", CMD_DISC_RECENT, 0),          // a heading, as Machine's "At the next run"
+// Drives: the CD drive and the floppy, each its disc in a submenu of its own, then Ctrl+F4.
+static struct uui_menu_item m_disc[DRV_N][4 + RECENT] = {
+    { UUI_MENU("Change disc image...", CMD_OF(DRV_CD, DRIVE_CHANGE), 0),
+      UUI_MENU("Eject", CMD_OF(DRV_CD, DRIVE_EJECT), 0),
+      UUI_MENU_SEP,
+      UUI_MENU("Recent", CMD_OF(DRV_CD, DRIVE_RECENT), 0) },        // a heading, as Machine's "At the next run"
+    { UUI_MENU("Change floppy image...", CMD_OF(DRV_FLOPPY, DRIVE_CHANGE), 0),
+      UUI_MENU("Eject", CMD_OF(DRV_FLOPPY, DRIVE_EJECT), 0),
+      UUI_MENU_SEP,
+      UUI_MENU("Recent", CMD_OF(DRV_FLOPPY, DRIVE_RECENT), 0) },
 };
 static struct uui_menu_item m_drives[] = {
-    { g_disc.row, "CD", CMD_DISC_ROW, m_disc, 2, "tb-disc", 0, 0 },
-    UUI_MENU_ICON("A:  Floppy", CMD_FLOPPY, "Not yet", "tb-drive", 0),
+    { g_drv[DRV_CD].row, "CD", CMD_OF(DRV_CD, DRIVE_ROW), m_disc[DRV_CD], 2, "tb-disc", 0, 0 },
+    { g_drv[DRV_FLOPPY].row, "Floppy", CMD_OF(DRV_FLOPPY, DRIVE_ROW), m_disc[DRV_FLOPPY], 2, "tb-drive", 0, 0 },
     UUI_MENU_SEP,
     UUI_MENU("Swap to the next disc", CMD_DISC_NEXT, "Ctrl+F4"),
 };
@@ -1853,10 +1932,13 @@ static void menu_values(void) {
     m_machine[3].accel = w16_dos_sound_names[g_w16_prefs.dos_sound];
     m_machine[4].accel = w16_dos_mem_names[g_w16_prefs.dos_memory];
     m_machine[5].accel = w16_dos_mgr_short[g_w16_prefs.dos_manager];
-    disc_rows();
-    m_drives[0].sub_count = g_disc.nrecent ? 4 + g_disc.nrecent : 2;   // Recent's heading only over discs
-    for (int i = 0; i < g_disc.nrecent; i++)
-        m_disc[4 + i] = (struct uui_menu_item)UUI_MENU(g_disc.recent_name[i], CMD_DISC_PICK + i, 0);
+    for (int k = 0; k < DRV_N; k++) {
+        struct drv *d = &g_drv[k];
+        disc_rows(d);
+        m_drives[k].sub_count = d->nrecent ? 4 + d->nrecent : 2;   // Recent's heading only over discs
+        for (int i = 0; i < d->nrecent; i++)
+            m_disc[k][4 + i] = (struct uui_menu_item)UUI_MENU(d->recent_name[i], CMD_OF(k, DRIVE_PICK + i), 0);
+    }
 }
 
 static void menu_init(void) {
@@ -1891,16 +1973,18 @@ static unsigned item_flags(int code) {
     if (code == CMD_SNAP_TAKE) return !running_now() || g.taking || !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_SNAP_SHOW) return !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_FPS) return g.fps_on ? UUI_MI_CHECKED : 0;
-    if (code == CMD_DISC_RECENT || code == CMD_FLOPPY) return UUI_MI_DISABLED;   // a heading; not built yet
-    if (g_disc.taken && (code == CMD_DISC_ROW || code == CMD_DISC_CHANGE || code == CMD_DISC_EJECT ||
-                         code == CMD_DISC_NEXT || (code >= CMD_DISC_PICK && code < CMD_DISC_PICK + RECENT)))
-        return UUI_MI_DISABLED;                        // the letter is a folder of the program's
-    if (code == CMD_DISC_ROW || code == CMD_DISC_CHANGE) return g_disc.busy ? UUI_MI_DISABLED : 0;
-    if (code == CMD_DISC_EJECT) return g_disc.busy || !disc_in() ? UUI_MI_DISABLED : 0;
-    if (code == CMD_DISC_NEXT) return g_disc.busy || !g_disc.next[0] ? UUI_MI_DISABLED : 0;
-    if (code >= CMD_DISC_PICK && code < CMD_DISC_PICK + RECENT) {
-        int k = code - CMD_DISC_PICK;
-        return g_disc.busy ? UUI_MI_DISABLED : k < g_disc.nrecent && !strcmp(g_disc.recent[k], g_disc.image) ? UUI_MI_CHECKED : 0;
+    if (code == CMD_DISC_NEXT) {                       // Ctrl+F4's drive: the floppy first (disc_next())
+        const struct drv *d = drv_swaps(&g_drv[DRV_FLOPPY]) ? &g_drv[DRV_FLOPPY] : &g_drv[DRV_CD];
+        return d->taken || d->busy || !d->next[0] ? UUI_MI_DISABLED : 0;
+    }
+    if (code >= CMD_DRIVE && code < CMD_DRIVE + DRV_N * CMD_DRIVE_STEP) {
+        const struct drv *d = &g_drv[(code - CMD_DRIVE) / CMD_DRIVE_STEP];
+        int op = (code - CMD_DRIVE) % CMD_DRIVE_STEP;
+        if (op == DRIVE_RECENT || d->taken) return UUI_MI_DISABLED;   // a heading; a folder of the program's
+        if (op == DRIVE_ROW || op == DRIVE_CHANGE) return d->busy ? UUI_MI_DISABLED : 0;
+        if (op == DRIVE_EJECT) return d->busy || !disc_in(d) ? UUI_MI_DISABLED : 0;
+        int k = op - DRIVE_PICK;
+        return d->busy ? UUI_MI_DISABLED : k < d->nrecent && !strcmp(d->recent[k], d->image) ? UUI_MI_CHECKED : 0;
     }
     int on = 0;
     if (code >= CMD_SIZE && code < CMD_FX) on = !g.user_sized && p->scale == code - CMD_SIZE;
@@ -2002,13 +2086,17 @@ static void act(struct uapp *a, int code) {
     else if (code == CMD_FPS) fps_toggle(a);
     else if (code == CMD_SNAP_TAKE) snap_take_ask(a);
     else if (code == CMD_SNAP_SHOW) snap_show(a, 1);
-    else if (code == CMD_DISC_CHANGE) disc_choose(a);
-    else if (code == CMD_DISC_EJECT) disc_eject(a);
     else if (code == CMD_DISC_NEXT) disc_next(a);
-    else if (code >= CMD_DISC_PICK && code < CMD_DISC_PICK + g_disc.nrecent) {
-        char image[W16_PATH_MAX];                      // the list changes under the insert
-        snprintf(image, sizeof image, "%s", g_disc.recent[code - CMD_DISC_PICK]);
-        disc_insert(a, image);
+    else if (code >= CMD_DRIVE && code < CMD_DRIVE + DRV_N * CMD_DRIVE_STEP) {
+        struct drv *d = &g_drv[(code - CMD_DRIVE) / CMD_DRIVE_STEP];
+        int op = (code - CMD_DRIVE) % CMD_DRIVE_STEP;
+        if (op == DRIVE_CHANGE) disc_choose(a, d);
+        else if (op == DRIVE_EJECT) disc_eject(a, d);
+        else if (op >= DRIVE_PICK && op - DRIVE_PICK < d->nrecent) {
+            char image[W16_PATH_MAX];                  // the list changes under the insert
+            snprintf(image, sizeof image, "%s", d->recent[op - DRIVE_PICK]);
+            disc_insert(a, d, image);
+        }
     }
     else if (code >= CMD_SIZE && code < CMD_SIZE + W16_SCALE_COUNT) choose_size(a, code - CMD_SIZE);
     else if (code >= CMD_FX && code < CMD_FX + fx_n) w16_effect_choose((unsigned)(code - CMD_FX), g.kind != W16_DOS_PROMPT);
@@ -2127,7 +2215,8 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     uui_toast_draw(s, &g.hint, 0, mb, s->w, ugfx_char_h() * 5, mono_ns());
     uui_statusbar_draw(s, &g.sb);
     uapp_log_layout(a, "w16-dos");                     // the strip's parts, for a test to click (desktop.layout_log)
-    uapp_logf_layout("w16-dos: layout drive %s\n", g_disc.row);   // what the Drives menu's row says
+    uapp_logf_layout("w16-dos: layout drive %s\n", g_drv[DRV_CD].row);   // what the Drives menu's rows say
+    uapp_logf_layout("w16-dos: layout drive %s\n", g_drv[DRV_FLOPPY].row);
     if (g.fps_on) {                                    // the frame-rate readout's figure, while it is shown
         pthread_mutex_lock(&g.lock);
         unsigned fps = g.fps.fps;

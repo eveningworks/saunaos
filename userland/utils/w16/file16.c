@@ -34,6 +34,7 @@ static char upper(char c) { return c >= 'a' && c <= 'z' ? (char)(c - 32) : c; }
 const char *w16_drive_root(char d) {
     d = upper(d);
     if (d == 'C') return g_w16_drive_c;
+    if (d == 'A') return g_w16_floppy[0] ? g_w16_floppy : 0;
     if (d == 'Z') return "";
     if (d >= 'D' && d < 'D' + W16_DRIVES && g_w16_prefs.drive[d - 'D'][0]) return g_w16_prefs.drive[d - 'D'];
     return 0;
@@ -50,7 +51,13 @@ int w16_drive_is_cd(char d) {
 int w16_drive_label_of(char d, char *out, size_t cap) {
     const char *root = w16_drive_root(d);
     char label[W16_LABEL_MAX];
-    if (!root || !strcmp(root, W16_NO_DISC) || !w16_drive_label(&g_w16_prefs, d, root, label)) return 0;
+    if (!root || !strcmp(root, W16_NO_DISC)) return 0;
+    if (upper(d) == 'A') {                              // the floppy's own label, never its mount's name
+        if (!g_w16_floppy_label[0]) return 0;
+        snprintf(out, cap, "%s", g_w16_floppy_label);
+        return 1;
+    }
+    if (!w16_drive_label(&g_w16_prefs, d, root, label)) return 0;
     snprintf(out, cap, "%s", label);
     return 1;
 }
@@ -306,14 +313,14 @@ static int api_GetTempDrive(struct w16 *w, unsigned ordinal, struct w16_args *a)
 // GetDriveType(nDrive) -> UINT
 // Windows: What kind of drive a letter (0 is A:) is: 0 none, 2 removable, 3 fixed, 4 remote. 3.1 has no
 // CD-ROM kind: an MSCDEX drive is remote, and a program asks INT 2Fh's 15h family to tell them apart.
-// w16: 4 for a drive `cd_drives` names, which MSCDEX's calls then report (kernel16.c); 3, a fixed disk,
-// for every other drive the program sees (C:, Z: and the folders mapped to D:-Y:); 0 for a letter that
-// is no drive.
+// w16: 4 for a drive `cd_drives` names, which MSCDEX's calls then report (kernel16.c); 2 for A:, the
+// floppy; 3, a fixed disk, for every other drive the program sees (C:, Z: and the folders mapped to
+// D:-Y:); 0 for a letter that is no drive.
 static int api_GetDriveType(struct w16 *w, unsigned ordinal, struct w16_args *a) {
     (void)ordinal;
     uint16_t n = w16_arg16(a);
     char d = (char)('A' + n);
-    w->cpu.r[R_AX].w = n >= 26 || !drive_root(d) ? 0 : w16_drive_is_cd(d) ? 4 : 3;
+    w->cpu.r[R_AX].w = n >= 26 || !drive_root(d) ? 0 : w16_drive_is_cd(d) ? 4 : d == 'A' ? 2 : 3;
     return 2;
 }
 

@@ -250,6 +250,12 @@ int w16_dos_mount(char d, const char *host) {
     return 0;
 }
 
+int w16_dos_fixed(uint8_t drive) {
+    char d = drive ? (char)('A' + drive - 1) : upper(cur_folder()[0]);
+    if (drive > 26 || !drive_root(d)) return -1;
+    return d == 'A' || d == 'B' ? 0 : 1;
+}
+
 int w16_dos_no_disc(char d) {
     const char *root = drive_root(d);
     return root && !strcmp(root, W16_NO_DISC);
@@ -993,9 +999,15 @@ int w16_dos_file(struct cpu16 *c) {
         dos_ok(c);
         return 0;
     }
-    case 0x44:                                   // IOCTL: every handle is a file on a fixed disk
+    case 0x44:                                   // IOCTL: every handle is a file on a disk
         if ((c->r[R_AX].w & 0xFF) == 0) { c->r[R_DX].w = 0; dos_ok(c); return 0; }
-        if ((c->r[R_AX].w & 0xFF) == 8) { c->r[R_AX].w = 1; dos_ok(c); return 0; }
+        if ((c->r[R_AX].w & 0xFF) == 8) {
+            int fixed = w16_dos_fixed((uint8_t)c->r[R_BX].w);
+            if (fixed < 0) return dos_err(c, E_DRIVE);
+            c->r[R_AX].w = (uint16_t)fixed;
+            dos_ok(c);
+            return 0;
+        }
         return dos_err(c, 1);
     case 0x47: {                                 // DL's drive's folder (0 the current), no drive or first '\'
         uint8_t dl = (uint8_t)c->r[R_DX].w;

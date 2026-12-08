@@ -62,10 +62,15 @@ static struct dos16 g_d;
 // the host's tree.
 static char g_drive_c[1024];
 FILE *g_w16_trace;
+// Drive A:, with --floppy: the image INT 13h reads (bios16.c), the drive's folder C:'s -- a test of the
+// disk BIOS, not of the files on it.
+char g_w16_floppy_image[128];
+int g_w16_floppy_changed;
 // D: is C:'s DDRIVE folder, where a test made one: a second drive for each drive's own folder.
 const char *w16_drive_root(char d) {
     static char drive_d[1100];
     struct stat st;
+    if ((d == 'A' || d == 'a') && g_w16_floppy_image[0]) return g_drive_c[0] ? g_drive_c : "/";
     if ((d == 'D' || d == 'd') && g_drive_c[0]) {
         snprintf(drive_d, sizeof drive_d, "%s/DDRIVE", g_drive_c);
         return stat(drive_d, &st) == 0 && S_ISDIR(st.st_mode) ? drive_d : 0;
@@ -530,6 +535,8 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--ms") && i + 1 < argc) max_ms = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--c") && i + 1 < argc) snprintf(g_drive_c, sizeof g_drive_c, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--probe") && i + 1 < argc) probe = argv[++i];
+        else if (!strcmp(argv[i], "--floppy") && i + 1 < argc)   // a floppy image in A:, for INT 13h
+            snprintf(g_w16_floppy_image, sizeof g_w16_floppy_image, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];   // the picture, to look at
         else if (!strcmp(argv[i], "--every") && i + 1 < argc) every = (unsigned)atoi(argv[++i]);   // a picture each MS too
         else if (!strcmp(argv[i], "--mouse") && i + 1 < argc) mouse = argv[++i];

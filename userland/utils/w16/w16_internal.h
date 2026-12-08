@@ -1257,6 +1257,14 @@ extern struct w16_disc_start g_w16_disc_start;
 // a worker thread's call. NEVER UNMOUNTED by the window: another window may use the same mount, and the
 // File Manager or `eject` takes it away, as for an image mounted there.
 int w16_disc_mount(const char *image, char *point, size_t cap);
+// w16.c: A FLOPPY IMAGE (FAT12/16) mounted now for drive A:, writable, in this window's own folder
+// (g_w16_floppy_dir, the one place under /media its sandbox may write), or where it is mounted already --
+// then perhaps elsewhere, by the File Manager, and not writable here. hlpbroker unmounts this window's
+// floppies when it ends, which lands their last writes in the files. As w16_disc_mount() otherwise.
+int w16_floppy_mount(const char *image, char *point, size_t cap);
+// w16.c: the floppy in A: as the run started (the `floppy` setting): its image, "" for none.
+extern const char *g_w16_floppy_start;
+extern char g_w16_floppy_dir[32];                 // "/media/w16-<pid>": where this window's floppies mount
 // w16.c: the program's last-run record (w16prefs.h): `what` ("ended", "stopped WHY"), the call it
 // lacked (or NULL), and more lines (NULL none) -- a DOS run's `exit` and `used`.
 void w16_record_last(const char *what, const char *missing, const char *more);
@@ -1357,6 +1365,10 @@ extern const unsigned g_meta_api_n;
 // --- ini16.c ------------------------------------------------------------------
 
 extern char g_w16_drive_c[128];                   // drive C:'s host folder
+// Drive A:'s folder -- a floppy's mount point, W16_NO_DISC with none in it -- and its label; "" while the
+// run has had no floppy, so there is no A:. The CPU thread's to change while it runs (dosapp16.c).
+extern char g_w16_floppy[128];                   // W16_PATH_MAX (w16prefs.h)
+extern char g_w16_floppy_label[12];             // W16_LABEL_MAX
 const char *w16_drive_root(char d);              // a drive's host folder, "" for Z:, 0 for none
 int w16_drive_is_cd(char d);                     // one of D:-Y: that `cd_drives` makes a CD-ROM
 struct w16_prefs;

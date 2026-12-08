@@ -29,6 +29,7 @@
 #include "base/uclip_page.h"   // CLIP_SHM_NAME: the clipboard an EDIT copies to
 #include "base/udrive.h"   // a disc image mounted as a drive
 #include "base/uiso.h"
+#include "base/ufatimg.h"
 #include "rt/sys.h"
 #include "query_abi.h"
 #include "sound_abi.h"   // SND_SERVER_NAME, SND_CLIENT_PREFIX: the daemon w16 may reach
@@ -1644,14 +1645,24 @@ static int disc_refusal(void) {
     return 0;
 }
 
-int w16_disc_mount(const char *image, char *point, size_t cap) {
-    if (udrive_image_point(image, point, cap)) return 0;
-    if (uiso_is_image(image) != 1) {
-        errno = ENODEV;
-        return -1;
-    }
+// hlpbroker asked for an image's mount (`verb`, DISC or FLOPPY), and waited for: 0 with its point.
+// ONE AT A TIME: a refusal on the pipe names no image, and the CD's and the floppy's workers may ask
+// together -- each must read its own answer, and disc_refusal()'s line buffer is unshared.
+static pthread_mutex_t g_broker_ask = PTHREAD_MUTEX_INITIALIZER;
+static int broker_mount_locked(const char *verb, const char *image, char *point, size_t cap);
+
+static int broker_mount(const char *verb, const char *image, char *point, size_t cap) {
+    pthread_mutex_lock(&g_broker_ask);
+    int rc = broker_mount_locked(verb, image, point, cap);
+    int e = errno;
+    pthread_mutex_unlock(&g_broker_ask);
+    errno = e;
+    return rc;
+}
+
+static int broker_mount_locked(const char *verb, const char *image, char *point, size_t cap) {
     char line[W16_PATH_MAX + 16];
-    int n = snprintf(line, sizeof line, "DISC\t%s\n", image);
+    int n = snprintf(line, sizeof line, "%s\t%s\n", verb, image);
     if (n >= (int)sizeof line || g_w16_help_fd < 0 || write(g_w16_help_fd, line, (size_t)n) != n) {
         errno = ENOSYS;
         return -1;
@@ -1667,6 +1678,52 @@ int w16_disc_mount(const char *image, char *point, size_t cap) {
     }
     errno = ETIMEDOUT;
     return -1;
+}
+
+int w16_disc_mount(const char *image, char *point, size_t cap) {
+    if (udrive_image_point(image, point, cap)) return 0;
+    if (uiso_is_image(image) != 1) {
+        errno = ENODEV;
+        return -1;
+    }
+    return broker_mount("DISC", image, point, cap);
+}
+
+char g_w16_floppy_dir[32];
+const char *g_w16_floppy_start = "";
+
+int w16_floppy_mount(const char *image, char *point, size_t cap) {
+    if (udrive_image_point(image, point, cap)) return 0;
+    if (ufatimg_is_image(image) != 1) {
+        errno = ENODEV;
+        return -1;
+    }
+    return broker_mount("FLOPPY", image, point, cap);
+}
+
+// The `floppy` setting's image into A:, through hlpbroker as the Drives menu's are -- so it is mounted in
+// this window's folder, and unmounted with it. One that will not mount leaves A: empty, and says why.
+static char g_floppy_image[W16_PATH_MAX];
+
+static void mount_floppy(void) {
+    const char *img = g_w16_prefs.floppy;
+    if (!img[0]) return;
+    char point[64];
+    if (w16_floppy_mount(img, point, sizeof point) < 0) {
+        fprintf(stderr, "w16: drive A: -- the floppy image %s did not mount: %s\n", img, strerror(errno));
+        snprintf(g_w16_floppy, sizeof g_w16_floppy, "%s", W16_NO_DISC);
+        return;
+    }
+    snprintf(g_floppy_image, sizeof g_floppy_image, "%s", img);
+    g_w16_floppy_start = g_floppy_image;
+    snprintf(g_w16_floppy, sizeof g_w16_floppy, "%s", point);
+    snprintf(g_w16_floppy_image, sizeof g_w16_floppy_image, "%s", img);
+    char raw[16];
+    int k = 0;
+    if (ufatimg_label(img, raw, sizeof raw) == 0)   // as DOS holds a label: FAT's characters
+        for (const char *c = raw; *c && k < W16_LABEL_MAX - 1; c++)
+            if (w16_label_char(*c)) g_w16_floppy_label[k++] = (char)w16_label_char(*c);
+    g_w16_floppy_label[k] = 0;
 }
 
 static void start_help_broker(void) {
@@ -1914,6 +1971,8 @@ int main(int argc, char **argv) {
         // Help Viewer's opener, started BEFORE the sandbox closes: this process may not spawn,
         // and a program's F1 has to open a window (userland/utils/hlpbroker.c).
         start_help_broker();
+        snprintf(g_w16_floppy_dir, sizeof g_w16_floppy_dir, "/media/w16-%d", (int)getpid());
+        mount_floppy();
         // The sound daemon's beacon, and this process's own ring to it
         // (media/usnd_sink_daemon.c names it by pid) -- never the device.
         char snd_ring[48];
@@ -1924,6 +1983,8 @@ int main(int argc, char **argv) {
         // No person's home (root, no desktop account) is "/": not writable.
         ok = unveil("/", "r") == 0 && (!strcmp(udir_home(), "/") || unveil(udir_home(), "rwc") == 0)
              && unveil(g_w16_drive_c, "rwc") == 0 && unveil(W16_STATE_DIR, "rwc") == 0
+             // Drive A:'s floppies, which hlpbroker mounts here (w16_floppy_mount()); nothing yet.
+             && unveil(g_w16_floppy_dir, "rwc") == 0
              && unveil("shm:" CLIP_SHM_NAME, "rw") == 0
              && unveil("shm:toywm", "r") == 0 && unveil("shm:" FONT_BEACON_NAME, "r") == 0
              && unveil("shm:font.0", "r") == 0 && unveil("shm:font.1", "r") == 0

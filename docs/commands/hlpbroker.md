@@ -49,7 +49,13 @@ disc image read-only for a DOS window changing its CD, which `automountd`
 does for an unsandboxed asker only: refused (and answered at once, `DISC`,
 tab, the errno, on its standard output) for a file that is no disc image,
 or one `created` or `modified` since this process started -- an image a
-taken-over `w16` wrote is never mounted with nobody choosing it.
+taken-over `w16` wrote is never mounted with nobody choosing it. A
+`FLOPPY` line and a path does the same for a FAT12/16 floppy image and
+drive A:, by the same rules, but mounts it at `/media/w16-<pid>/<n>` --
+the window's own folder, which its sandbox may write -- writable when the
+person running the window may write the file; when the window ends (its
+pipe closes) this unmounts every floppy there, so their last writes reach
+the files, and the folder goes with the last.
 
 It takes no options.
 

@@ -162,7 +162,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
            "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
-           "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm"]
+           "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
+           "tools/w16/dos/int13test.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -395,6 +396,10 @@ CONTROLS = [
     ("SGDT refused in real mode", "cpu16.c", "        if (c->real && (m.reg == 0 || m.reg == 1) && !own) {",
      "        if (0) {", "loadtest"),
     ("INT 13h stops the program", "bios16.c", " [0x13] = int13,", " [0x14] = int13,", "loadtest"),
+    ("a floppy read ignores the head", "bios16.c", "    uint32_t lba = (cyl * g.heads + head) * g.spt + sec - 1;",
+     "    uint32_t lba = cyl * g.heads * g.spt + sec - 1;", "int13test"),
+    ("a floppy write is taken", "bios16.c", "    if (ah == 0x03 || ah == 0x05) return fd_answer(d, in ? 0x03 : 0x80);",
+     "    if (ah == 0x05) return fd_answer(d, in ? 0x03 : 0x80);", "int13test"),
     ("the STI;HLT peek reads before IP 0", "pc16.c",
      "    if (!c->ip || cpu16_room(c, c->sreg[S_CS], c->ip - 1, 0) < 2) return 0;\n", "", "loadtest"),
     ("55h's child PSP not made current", "dos16.c", "    d->psp = seg;\n    return 0;\n}", "    return 0;\n}",
@@ -522,6 +527,7 @@ EXPECT = {
     "necheck": ("ended 0", ["NE STUB OK"], (1, 0)),
     "pestub": ("ended 0", ["PE STUB OK"], (1, 0)),
     "loadtest": ("ended 0", ["LOAD OK"], (1, 0)),
+    "int13test": ("ended 0", ["INT13 OK"], (1, 0)),
     "keys": ("ended 0", ["What is your name? ada", "Hello, ada!", "Press keys; Esc ends.", "Key 2D78 x", "Key 3B00",
                          "Bye."], (6, 0)),
     "filetest": ("ended 0", ["FILES OK"], (1, 0)),
@@ -660,6 +666,8 @@ ARGS = {
     "unreal": ["--manager", "himem"],
     "rawpm": ["--manager", "himem"],
     "gpmjit": ["--manager", "himem"],
+    # drive A:'s image, made by assemble() beside it ("@" names one of its files)
+    "int13test": ["--floppy", "@int13img"],
 }
 # ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
 INTERPRETED = ("unreal", "rawpm", "gpmjit")
@@ -764,6 +772,16 @@ def assemble(tmp):
     with open(div, "wb") as fh:
         fh.write(bytes([0xB8, 0x01, 0x00, 0x30, 0xDB, 0xF6, 0xF3]))   # mov ax,1; xor bl,bl; div bl
     out["div"] = div
+    # int13test's A:: a 1.44 MB floppy whose boot sector says SAUNAFD and whose last sector LASTSECT.
+    img = bytearray(2880 * 512)
+    img[0:3] = b"\xEB\x3C\x90"
+    img[3:11] = b"SAUNAFD "
+    img[11:28] = struct.pack("<HBHBHHBHHH", 512, 1, 1, 2, 224, 2880, 0xF0, 9, 18, 2)
+    img[510:512] = b"\x55\xAA"
+    img[-512:-504] = b"LASTSECT"
+    out["int13img"] = os.path.join(tmp, "int13test", "FLOPPY.IMG")
+    with open(out["int13img"], "wb") as fh:
+        fh.write(img)
     return out
 
 
@@ -1573,7 +1591,7 @@ def sec_mz(exe, files, tmp, fail):
 
 def sec_expect(name, exe, files, tmp, fail):
     end, rows, cursor = EXPECT[name]
-    args = [exe, "run", files[name]] + ARGS.get(name, [])
+    args = [exe, "run", files[name]] + [files[a[1:]] if a.startswith("@") else a for a in ARGS.get(name, [])]
     out = subprocess.run(args, capture_output=True, text=True, errors="replace")
     want = [end, f"cursor {cursor[0]} {cursor[1]}"] + [f"row {i} {t}" for i, t in enumerate(rows)]
     got = [ln for ln in out.stdout.splitlines() if not ln.startswith("ms ")]
