@@ -32,7 +32,9 @@ def _wanted(path):
     if not path.startswith(REPO + "/"):
         return None
     rel = path[len(REPO) + 1:]
-    if rel.startswith(".vm") or any(p in "/" + rel for p in _SKIP_PARTS) or rel.endswith(_SKIP_SUFFIX):
+    # A top-level dot entry is a run's state, not an input: `.vm.N.*`, the
+    # tree lock's holders (`.test-lock.d/`, listed by every tool), `.git`.
+    if rel.startswith(".") or any(p in "/" + rel for p in _SKIP_PARTS) or rel.endswith(_SKIP_SUFFIX):
         return None
     return rel
 
