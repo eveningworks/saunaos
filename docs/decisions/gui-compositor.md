@@ -4529,9 +4529,10 @@ taken by the refresh) because a kernel setting's getter may read its file;
 first use; `uconf_trust_cache()` because the cheapest "did this file
 change?" question is a path walk under `/`'s lock (a separate roadmap
 item); `icon_cache_defer()`, the letter tile first and the icon a frame
-later, Explorer's shape -- with the menus' and the tray's sets (`tb-*`,
-`tray-*`) decoded on the worker at start and again when their sizes
-change, since a menu's first opening showed its icons popping in; and writes BEHIND -- the config and settings the
+later, Explorer's shape -- with every icon decoded at a menu row's size
+(and `tray-*` at the tray's) on the worker at start and again when those
+sizes change, since a menu's first opening showed its icons popping in;
+and writes BEHIND -- the config and settings the
 WM saves are queued, answered from the queue at once, and written on the
 worker, as dconf's writer does.
 
@@ -4642,9 +4643,15 @@ pooled: a name with no file (a notification's made-up icon) is kept as
 a negative entry in a pool of 64, reused oldest first, which is safe
 because no pointer is handed out for one.
 
+**What is warmed is every icon, at a menu row's size** (~270 small
+decodes on the worker, 156 ms under TCG): warming only the verbs' `tb-*`
+set left the taskbar's and Start's menus popping in on the ASUS, as
+their rows carry APP icons (Task Manager, the apps under Start's
+right-click) and a window's own.
+
 **Considered and dropped:** a byte-budgeted LRU (Qt's `QPixmapCache`) --
 bounded memory, but a budget is the same cap by another name, and the
 warm would still have to fit under it; warming only the names the WM's
-menus use -- less boot work (~39 of ~104 decodes) for a list that goes
-stale with every menu.
+menus use -- less boot work for a list that goes stale with every menu
+(and the verbs' set alone was exactly that list's failure).
 
