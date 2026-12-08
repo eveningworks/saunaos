@@ -149,6 +149,7 @@ struct w16_prefs {
     int dos_manager;                 // W16_MGR_*: EMS at INT 67h, and V86 mode or real mode
     int dos_fullscreen;              // the DOS window opens fullscreen: Alt+Enter's last word, kept
     int dos_fit;                     // W16_FIT_*: how fullscreen's picture is sized
+    int dos_fps;                     // the DOS window's frame-rate readout shown: every program's, never one's own
 };
 
 // THE KEYS A PROGRAM MAY OVERRIDE, by their place in w16_prefs_keys --
@@ -223,6 +224,9 @@ int w16_prefs_save_effect(const char *exe, const char *word);
 // in `allowed` (a bit per enum w16_prog_key) and only a word the key takes: 0, or -1 for anything else
 // and for a file that could not be written.
 int w16_prefs_save_word(const char *exe, const char *key, const char *word, unsigned allowed);
+// One of the DEFAULTS' keys set to `word` for every program -- for hlpbroker, saving what a sandboxed w16's
+// window changed. Only `dos_fps` (on, off): 0, or -1 for anything else and for a file that could not be written.
+int w16_prefs_save_default_word(const char *key, const char *word);
 // The word `value` is written as for program key `k` (BOOL and WORD keys), NULL for none.
 const char *w16_prefs_word(int k, int value);
 

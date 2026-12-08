@@ -79,6 +79,7 @@
 #include "ui/uui_menubar.h"
 #include "ui/uui_msgbox.h"
 #include "ui/uui_shortcuts.h"
+#include "ui/uui_fpsmeter.h"
 #include "ui/uui_route.h"   // UUI_REASON_PRESS: the bar took a press
 #include "ui/uui_statusbar.h"
 #include "ui/uui_widget.h"
@@ -105,7 +106,7 @@ enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4, ID_SNAPS, ID_SNAP_
 // The menu bar's commands; a list's items are its first code plus the setting's value.
 enum {
     CMD_AGAIN = 100, CMD_LOCK, CMD_CLOSE, CMD_FULL, CMD_NEXT, CMD_RERUN, CMD_KEYS, CMD_SNAP_TAKE, CMD_SNAP_SHOW,
-    CMD_DISC_ROW, CMD_DISC_CHANGE, CMD_DISC_EJECT, CMD_DISC_RECENT, CMD_FLOPPY, CMD_DISC_NEXT,
+    CMD_DISC_ROW, CMD_DISC_CHANGE, CMD_DISC_EJECT, CMD_DISC_RECENT, CMD_FLOPPY, CMD_DISC_NEXT, CMD_FPS,
     CMD_DISC_PICK = 180,          // + a Recent row's index
     CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
     CMD_END = 340,
@@ -210,6 +211,12 @@ static struct {
     int taking;                   // a take asked and not yet written: another waits for it
     int snap_eaten[2];            // Ctrl+F5, Ctrl+F6 went down: their releases are not the program's
     int f4_eaten;                 // Ctrl+F4 (the next disc) went down: its F4's release is not the program's
+    int f11_eaten;                // ...and Ctrl+F11 (the frame rate)
+    // THE FRAME-RATE READOUT (View > Frame rate, Ctrl+F11; every program's setting, g_w16_prefs.dos_fps). The
+    // CPU thread counts a picture changed into it as --stats does, under `lock`, as the main thread ticks it.
+    int fps_on;
+    struct uui_fpsmeter fps;
+    uint64_t fps_ms, fps_wall;    // the emulated ms and the wall clock at the last half second: the speed line
 } g = { .lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER };
 
 static void pointer_shape(struct uapp *a);
@@ -221,6 +228,7 @@ static void snap_act(struct uapp *a, int what);
 static void snap_posted(struct uapp *a, int code);
 static void disc_apply(void);
 static void disc_next(struct uapp *a);
+static int disc_swaps(void);
 static void disc_open(struct uapp *a);
 
 // --- the sound: the machine's frames to the sound daemon (the CPU thread's) ----------------------
@@ -447,6 +455,7 @@ static void *cpu_main(void *arg) {
             dos16_screen_copy(&g.shot, &s);
             g.gen++;
             g_w16_stats_pictures++;
+            if (g.fps_on) uui_fpsmeter_frame(&g.fps, mono_ns());
         }
         if (st != DOS16_RUNNING) {
             g.state = st;
@@ -857,8 +866,39 @@ static unsigned frame_now(void) { return (unsigned)(since(&g.t0) * 70.0); }
 // desktop's caret blink off (an accessibility setting).
 static int cursor_lit(void) { return !g.focused || !uui_caret_blink_on() || !(frame_now() & 8); }
 
+// The readout's half second gone by: its speed line from the emulated time against the wall clock's.
+static void fps_tick(struct uapp *a) {
+    uint64_t now = mono_ns();
+    pthread_mutex_lock(&g.lock);
+    int moved = uui_fpsmeter_tick(&g.fps, now);
+    if (moved) {
+        uint64_t ms = g_w16_stats_emulated_ms, wall = now - g.fps_wall;
+        char line[24];
+        if (ms < g.fps_ms) g.fps_wall = 0;             // a snapshot restored, a restart: the clock went back
+        if (g.fps_wall && wall) snprintf(line, sizeof line, "speed %u%%", (unsigned)((ms - g.fps_ms) * 100000000ull / wall));
+        else line[0] = 0;
+        uui_fpsmeter_set_caption(&g.fps, line);
+        g.fps_ms = ms;
+        g.fps_wall = now;
+    }
+    pthread_mutex_unlock(&g.lock);
+    if (moved) uapp_redraw(a);
+}
+
+static void fps_toggle(struct uapp *a) {
+    pthread_mutex_lock(&g.lock);
+    g.fps_on = !g.fps_on;
+    uui_fpsmeter_init(&g.fps);                        // a fresh count: what was before it is not this one's
+    g.fps_wall = 0;
+    pthread_mutex_unlock(&g.lock);
+    g_w16_prefs.dos_fps = g.fps_on;
+    w16_keep_default("dos_fps", g.fps_on ? "on" : "off");
+    uapp_redraw(a);
+}
+
 static int on_tick(struct uapp *a) {
     g.ticked = 1;
+    if (g.fps_on) fps_tick(a);
     unsigned frame = frame_now();
     int lit = cursor_lit();
     unsigned phase = (frame & 16) | (unsigned)lit;
@@ -1070,6 +1110,7 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
     for (int k = 0; k < 2; k++) {
         int key = k ? INPUT_KEY_F6 : INPUT_KEY_F5;
         if (code != key || !(down ? (mods & KEY_MOD_CTRL) != 0 : g.snap_eaten[k])) continue;
+        if (down && g.snap_eaten[k]) return;           // the key repeating: one press, one action
         if (down && !g.snap.open) {
             if (k) snap_show(a, 1);
             else snap_take_ask(a);
@@ -1077,9 +1118,10 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
         g.snap_eaten[k] = down;
         return;
     }
-    // Ctrl+F4, the next disc: the window's, as Ctrl+F5 is -- never the program's, its release neither.
-    if (code == INPUT_KEY_F4 && (down ? (mods & KEY_MOD_CTRL) != 0 : g.f4_eaten)) {
-        if (down && !g.snap.open) disc_next(a);
+    // Ctrl+F4, the next disc: the window's, as Ctrl+F5 is, its release too -- but only while there is a disc
+    // to swap to: with none it is the program's (Turbo Pascal's Evaluate).
+    if (code == INPUT_KEY_F4 && (down ? (mods & KEY_MOD_CTRL) && (disc_swaps() || g.f4_eaten) : g.f4_eaten)) {
+        if (down && !g.f4_eaten && !g.snap.open) disc_next(a);   // a repeat swaps nothing more
         g.f4_eaten = down;
         return;
     }
@@ -1090,9 +1132,16 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
         }
         return;
     }
+    if (code == INPUT_KEY_F11 && (down ? (mods & KEY_MOD_CTRL) != 0 : g.f11_eaten)) {   // the frame rate's
+        if (down && !g.f11_eaten) fps_toggle(a);
+        g.f11_eaten = down;
+        return;
+    }
     if (code == INPUT_KEY_F10 && (down ? (mods & KEY_MOD_CTRL) != 0 : g.f10_eaten)) {   // the lock's key
-        if (down) set_locked(a, !g.locked);
-        if (down && g.full) g.full_locked = g.locked;   // given back on leaving, as fullscreen's own
+        if (down && !g.f10_eaten) {                    // not again as the key repeats
+            set_locked(a, !g.locked);
+            if (g.full) g.full_locked = g.locked;      // given back on leaving, as fullscreen's own
+        }
         g.f10_eaten = down;
         return;
     }
@@ -1103,6 +1152,8 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
 
 static void on_focus(struct uapp *a, int focused) {
     g.focused = focused;
+    // A release of one of the window's keys may go to the window that took the focus: none is waited for.
+    if (!focused) g.f4_eaten = g.f10_eaten = g.f11_eaten = g.snap_eaten[0] = g.snap_eaten[1] = 0;
     uapp_redraw(a);                                    // the cursor solid, or blinking again
     if (focused) {
         if (g.full && g.full_locked && !g.locked) set_locked(a, 1);   // fullscreen's lock, back with the focus
@@ -1428,8 +1479,8 @@ static struct {
     char image[W16_PATH_MAX];     // the disc image in it; "" none -- empty, or `folder`
     int folder;                   // the program's cd= is a folder, not an image
     char label[W16_LABEL_MAX];    // as DOS reads it
-    char point[64];               // where `image` is mounted
-    int ours;                     // this window mounted it: asked to go when it leaves the drive
+    char point[64];               // where `image` is mounted (and stays: w16_disc_mount())
+    int taken;                    // the letter is a folder the settings name, not a CD: no disc goes in
     char next[W16_PATH_MAX];      // Ctrl+F4's: the next image in its folder, "" for none
     int busy;                     // a mount on its way: the drive's rows greyed
     char row[64];                 // "D:  DISC_ONE"
@@ -1454,7 +1505,7 @@ static void recent_load(void) {
     while (g_disc.nrecent < RECENT && fgets(line, sizeof line, f)) {
         size_t n = strlen(line);
         int ends = n && line[n - 1] == '\n';
-        int take = whole && ends && line[0] == '/';
+        int take = whole && ends && line[0] == '/' && n - 1 < W16_PATH_MAX;
         whole = ends;
         if (!take) continue;
         line[n - 1] = 0;
@@ -1488,7 +1539,8 @@ static int disc_in(void) { return g_disc.image[0] || g_disc.folder; }
 // The drive's rows: its label, Recent's names (as many rows as there are discs, none with none).
 static void disc_rows(void) {
     char letter = (char)('D' + g_disc.index);
-    if (g_disc.busy) snprintf(g_disc.row, sizeof g_disc.row, "%c:  Changing the disc...", letter);
+    if (g_disc.taken) snprintf(g_disc.row, sizeof g_disc.row, "%c:  Folder", letter);
+    else if (g_disc.busy) snprintf(g_disc.row, sizeof g_disc.row, "%c:  Changing the disc...", letter);
     else snprintf(g_disc.row, sizeof g_disc.row, "%c:  %s", letter, !disc_in() ? "Empty" : g_disc.label[0] ? g_disc.label : "No label");
     for (int i = 0; i < g_disc.nrecent; i++) {
         const char *b = strrchr(g_disc.recent[i], '/');
@@ -1536,7 +1588,6 @@ struct disc_job {
     int mount;
     char image[W16_PATH_MAX];
     char point[64];
-    int mounted;                  // this job mounted it (it was not already)
     char label[W16_LABEL_MAX];
     char next[W16_PATH_MAX];
 };
@@ -1544,7 +1595,7 @@ struct disc_job {
 static int disc_work(void *arg) {
     struct disc_job *j = arg;
     if (j->mount) {
-        if (w16_disc_mount(j->image, j->point, sizeof j->point, &j->mounted) < 0) return -1;
+        if (w16_disc_mount(j->image, j->point, sizeof j->point) < 0) return -1;
         char raw[64];
         if (uiso_label(j->image, raw, sizeof raw) == 0) dos_label(raw, j->label);
         const char *b = strrchr(j->point, '/');
@@ -1583,11 +1634,10 @@ static void disc_deliver(const char *root, const char *label) {
     pthread_mutex_unlock(&g.lock);
 }
 
-// The disc leaving the drive: unmounted when this window mounted it (best effort -- one in use stays).
+// The disc leaving the drive. Its image stays mounted (w16_disc_mount()).
 static void disc_leaves(void) {
-    if (g_disc.ours && g_disc.point[0]) w16_disc_unmount(g_disc.point);
     g_disc.image[0] = g_disc.point[0] = g_disc.label[0] = g_disc.next[0] = 0;
-    g_disc.ours = g_disc.folder = 0;
+    g_disc.folder = 0;
 }
 
 static void disc_said(struct uapp *a) {
@@ -1607,18 +1657,15 @@ static void disc_done(struct uapp *a, int rc, int err, void *arg) {
     if (rc < 0) {
         fprintf(stderr, "w16: drive %c: the disc image %s did not mount: %s\n", 'D' + g_disc.index, j->image,
                 strerror(err));
-        say(a, err == ENODEV ? "That file is not a disc image" : "The disc image did not mount");
+        say(a, err == ENODEV   ? "That file is not a disc image"
+               : err == EPERM  ? "That disc image changed after the program started: run it again to use it"
+                               : "The disc image did not mount");
     } else {
-        char old[sizeof g_disc.point];
-        snprintf(old, sizeof old, "%s", g_disc.point);
-        int old_ours = g_disc.ours && strcmp(old, j->point);
         disc_deliver(j->point, j->label);
-        if (old_ours) w16_disc_unmount(old);
         snprintf(g_disc.image, sizeof g_disc.image, "%s", j->image);
         snprintf(g_disc.point, sizeof g_disc.point, "%s", j->point);
         snprintf(g_disc.label, sizeof g_disc.label, "%s", j->label);
         snprintf(g_disc.next, sizeof g_disc.next, "%s", j->next);
-        g_disc.ours = j->mounted || (g_disc.ours && !strcmp(old, j->point));
         g_disc.folder = 0;
         recent_add(j->image);
         fprintf(stderr, "w16: %s: drive %c: %s, mounted at %s\n", g.dos_path, 'D' + g_disc.index, j->image, j->point);
@@ -1631,7 +1678,7 @@ static void disc_done(struct uapp *a, int rc, int err, void *arg) {
 
 // A disc image into the drive: mounted by a worker -- it can take seconds -- then handed to the machine.
 static void disc_insert(struct uapp *a, const char *image) {
-    if (g_disc.busy) return;
+    if (g_disc.busy || g_disc.taken) return;
     if (strlen(image) >= sizeof g_disc.image) {
         say(a, "That disc image's path is too long for a drive");
         return;
@@ -1655,13 +1702,16 @@ static void disc_insert(struct uapp *a, const char *image) {
 
 // Drives > Eject: the letter stays, a CD-ROM drive with no disc in it.
 static void disc_eject(struct uapp *a) {
-    if (g_disc.busy || !disc_in()) return;
+    if (g_disc.busy || g_disc.taken || !disc_in()) return;
     disc_deliver(W16_NO_DISC, "");
     fprintf(stderr, "w16: %s: drive %c: ejected\n", g.dos_path, 'D' + g_disc.index);
     disc_leaves();
     disc_said(a);
     menu_values();
 }
+
+// Whether Ctrl+F4 is the window's now: a disc to swap to, or one on its way.
+static int disc_swaps(void) { return !g_disc.taken && (g_disc.next[0] || g_disc.busy); }
 
 // Ctrl+F4, Drives > Swap to the next disc.
 static void disc_next(struct uapp *a) {
@@ -1702,8 +1752,9 @@ static void disc_init(void) {
     int i = g_w16_disc_start.index;
     g_disc.index = i;
     snprintf(g_disc.image, sizeof g_disc.image, "%s", g_w16_disc_start.image);
-    g_disc.ours = g_w16_disc_start.ours;
     g_disc.folder = !g_disc.image[0] && p->cd[0] && p->drive[i][0];
+    // A folder the settings put at the CD's letter, with no cd=: the program's drive, never replaced.
+    g_disc.taken = !p->cd[0] && p->drive[i][0] && !w16_prefs_is_cd(p, (char)('D' + i));
     if (g_disc.image[0]) snprintf(g_disc.point, sizeof g_disc.point, "%s", p->drive[i]);
     if (disc_in() && !w16_drive_label(p, (char)('D' + i), p->drive[i], g_disc.label)) g_disc.label[0] = 0;
     recent_load();
@@ -1749,6 +1800,8 @@ static struct uui_menu_item m_view[] = {
     UUI_MENU_SEP,
     UUI_MENU("Full screen", CMD_FULL, "Alt+Enter"),
     UUI_SUBMENU("Full screen picture", m_fit),
+    UUI_MENU_SEP,
+    UUI_MENU("Frame rate", CMD_FPS, "Ctrl+F11"),
 };
 static struct uui_menu_item m_speed[W16_DOS_SPEED_COUNT], m_sound[W16_DOS_SOUND_COUNT], m_mem[W16_DOS_MEM_COUNT],
     m_mgr[W16_DOS_MGR_COUNT];
@@ -1837,7 +1890,11 @@ static unsigned item_flags(int code) {
     if (code == CMD_LOCK) return !running_now() ? UUI_MI_DISABLED : g.locked ? UUI_MI_CHECKED : 0;
     if (code == CMD_SNAP_TAKE) return !running_now() || g.taking || !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_SNAP_SHOW) return !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
+    if (code == CMD_FPS) return g.fps_on ? UUI_MI_CHECKED : 0;
     if (code == CMD_DISC_RECENT || code == CMD_FLOPPY) return UUI_MI_DISABLED;   // a heading; not built yet
+    if (g_disc.taken && (code == CMD_DISC_ROW || code == CMD_DISC_CHANGE || code == CMD_DISC_EJECT ||
+                         code == CMD_DISC_NEXT || (code >= CMD_DISC_PICK && code < CMD_DISC_PICK + RECENT)))
+        return UUI_MI_DISABLED;                        // the letter is a folder of the program's
     if (code == CMD_DISC_ROW || code == CMD_DISC_CHANGE) return g_disc.busy ? UUI_MI_DISABLED : 0;
     if (code == CMD_DISC_EJECT) return g_disc.busy || !disc_in() ? UUI_MI_DISABLED : 0;
     if (code == CMD_DISC_NEXT) return g_disc.busy || !g_disc.next[0] ? UUI_MI_DISABLED : 0;
@@ -1918,6 +1975,7 @@ static void show_keys(struct uapp *a) {
     static const struct uui_shortcut window[] = {
         { { "Alt", "Enter" }, "Full screen, and back" },
         { { "F10" }, "The menu bar, once the program has ended" },
+        { { "Ctrl", "F11" }, "The frame rate and its graph, shown or hidden" },
     };
     static const struct uui_shortcut mouse[] = { { { "Ctrl", "F10" }, "Lock the mouse to the program, and let it go" } };
     static const struct uui_shortcut drives[] = { { { "Ctrl", "F4" }, "Swap to the next disc" } };
@@ -1926,7 +1984,7 @@ static void show_keys(struct uapp *a) {
         { { "Ctrl", "F6" }, "Go back to a snapshot; the program waits" },
     };
     static const struct uui_shortcut_group groups[] = {
-        { "WINDOW", window, 2 }, { "MOUSE", mouse, 1 }, { "DRIVES", drives, 1 }, { "SNAPSHOTS", snaps, 2 },
+        { "WINDOW", window, 3 }, { "MOUSE", mouse, 1 }, { "DRIVES", drives, 1 }, { "SNAPSHOTS", snaps, 2 },
     };
     uui_shortcuts_open(a, &(struct uui_shortcuts_sheet){ "Keys in this window", groups, 4,
         "While a program runs every other key is the program's, Alt and F10 too: the menu bar takes the "
@@ -1941,6 +1999,7 @@ static void act(struct uapp *a, int code) {
     else if (code == CMD_CLOSE) close_window(a);
     else if (code == CMD_FULL) toggle_full(a);
     else if (code == CMD_KEYS) show_keys(a);
+    else if (code == CMD_FPS) fps_toggle(a);
     else if (code == CMD_SNAP_TAKE) snap_take_ask(a);
     else if (code == CMD_SNAP_SHOW) snap_show(a, 1);
     else if (code == CMD_DISC_CHANGE) disc_choose(a);
@@ -2037,6 +2096,18 @@ static void draw_picture(struct ugfx_surface *s, int ax, int ay, int aw, int ah)
     // A scanline per the mode's own line: text's 400, a graphics mode's 200, 350 or 480.
     w16_fx_draw(&g.fx, s, x, y, w, h, g.shown_gfx && g.pic_h > 0 ? g.pic_h : DOS16_PIX_H,
                 g_w16_prefs.effect, &g_w16_prefs.crt);
+    if (g.fps_on) {
+        static struct uui_fpsmeter m;                  // the main thread's copy, read under the lock
+        pthread_mutex_lock(&g.lock);
+        m = g.fps;
+        pthread_mutex_unlock(&g.lock);
+        int pad = ugfx_char_h() / 2;
+        struct ugfx_clip saved;                        // a small window's picture may be smaller than the pill
+        ugfx_clip_save(s, &saved);
+        ugfx_clip_intersect(s, x, y, w, h);
+        uui_fpsmeter_draw(s, &m, x + pad, y + pad);
+        ugfx_clip_restore(s, &saved);
+    }
 }
 
 static void on_draw(struct uapp *a, struct uapp_draw *dr) {
@@ -2057,6 +2128,12 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     uui_statusbar_draw(s, &g.sb);
     uapp_log_layout(a, "w16-dos");                     // the strip's parts, for a test to click (desktop.layout_log)
     uapp_logf_layout("w16-dos: layout drive %s\n", g_disc.row);   // what the Drives menu's row says
+    if (g.fps_on) {                                    // the frame-rate readout's figure, while it is shown
+        pthread_mutex_lock(&g.lock);
+        unsigned fps = g.fps.fps;
+        pthread_mutex_unlock(&g.lock);
+        uapp_logf_layout("w16-dos: layout fps %u\n", fps);
+    }
 }
 
 int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t size, const char *tail, int kind) {
@@ -2105,6 +2182,7 @@ int w16_dos_run(const char *path, const char *prog, const uint8_t *img, uint32_t
     g.items[2] = (struct uui_item){ .ops = &uui_infobar_ops, .widget = &g.offer, .id = ID_OFFER, .hidden = 1,
                                     .name = "offer" };
     disc_init();
+    g.fps_on = g_w16_prefs.dos_fps;                   // every program's (hlpbroker's DEFAULT)
     menu_init();
     g.menu.item_flags = item_flags;
     g.items[3] = (struct uui_item){ .ops = &uui_menubar_ops, .widget = &g.menu, .id = ID_MENU, .name = "menu" };

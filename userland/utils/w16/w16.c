@@ -313,6 +313,16 @@ int w16_keep_setting(const char *key, const char *word) {
     return 0;
 }
 
+int w16_keep_default(const char *key, const char *word) {
+    char line[64];
+    int n = snprintf(line, sizeof line, "DEFAULT\t%s\t%s\n", key, word);
+    if (n >= (int)sizeof line || g_w16_help_fd < 0 || write(g_w16_help_fd, line, (size_t)n) != n) {
+        fprintf(stderr, "w16: could not keep %s for every program\n", key);
+        return -1;
+    }
+    return 0;
+}
+
 // Off (0), preset k - 1, or FX_CUSTOM (its own look, on), now and from now
 // on: the program's own setting.
 static void set_effect(struct uapp *a, unsigned k) {
@@ -1567,7 +1577,7 @@ int g_w16_help_back = -1;
 // an image is a CD-ROM to MSCDEX, labelled from the disc. An image that
 // will not mount leaves no drive, and says why.
 static char g_start_image[W16_PATH_MAX];
-struct w16_disc_start g_w16_disc_start = { 0, g_start_image, 0 };
+struct w16_disc_start g_w16_disc_start = { 0, g_start_image };
 
 static void mount_discs(void) {
     struct w16_prefs *p = &g_w16_prefs;
@@ -1588,7 +1598,6 @@ static void mount_discs(void) {
         if (!p->drive[i][0] || stat(p->drive[i], &st) != 0 || S_ISDIR(st.st_mode)) continue;
         if (uiso_is_image(p->drive[i]) != 1) continue;
         char point[64], label[64];
-        int was = udrive_image_point(p->drive[i], 0, 0);
         if (i == cd_i) snprintf(g_start_image, sizeof g_start_image, "%s", p->drive[i]);
         if (udrive_mount_image_wait(p->drive[i], point, sizeof point, 20000) < 0) {
             fprintf(stderr, "w16: drive %c: -- the disc image %s did not mount: %s\n",
@@ -1597,7 +1606,6 @@ static void mount_discs(void) {
             if (i == cd_i) g_start_image[0] = 0;
             continue;
         }
-        if (i == cd_i) g_w16_disc_start.ours = !was;
         if (!p->label[i][0] && uiso_label(p->drive[i], label, sizeof label) == 0) {
             int k = 0;
             for (const char *c = label; *c && k < W16_LABEL_MAX - 1; c++)
@@ -1618,8 +1626,25 @@ static void mount_discs(void) {
 // before the sandbox closed, asks for it; where the image went is read here from the mount table.
 #define DISC_WAIT_MS 20000
 
-int w16_disc_mount(const char *image, char *point, size_t cap, int *mounted) {
-    *mounted = 0;
+// hlpbroker's refusal of the DISC line just sent, if it has come: its errno, else 0. Only a DOS window
+// asks for discs, and nothing else of a DOS run reads the broker's answers.
+static int disc_refusal(void) {
+    static char buf[64];
+    static size_t n;
+    char c;
+    while (g_w16_help_back >= 0 && read(g_w16_help_back, &c, 1) == 1) {
+        if (c != '\n') {
+            if (n + 1 < sizeof buf) buf[n++] = c;
+            continue;
+        }
+        buf[n] = 0;
+        n = 0;
+        if (!strncmp(buf, "DISC\t", 5)) return atoi(buf + 5);
+    }
+    return 0;
+}
+
+int w16_disc_mount(const char *image, char *point, size_t cap) {
     if (udrive_image_point(image, point, cap)) return 0;
     if (uiso_is_image(image) != 1) {
         errno = ENODEV;
@@ -1632,21 +1657,16 @@ int w16_disc_mount(const char *image, char *point, size_t cap, int *mounted) {
         return -1;
     }
     for (int waited = 0; waited < DISC_WAIT_MS; waited += 100) {
-        if (udrive_image_point(image, point, cap)) {
-            *mounted = 1;
-            return 0;
+        if (udrive_image_point(image, point, cap)) return 0;
+        int err = disc_refusal();
+        if (err) {
+            errno = err;
+            return -1;
         }
         sys_sleep_ms(100);
     }
     errno = ETIMEDOUT;
     return -1;
-}
-
-void w16_disc_unmount(const char *point) {
-    char line[96];
-    int n = snprintf(line, sizeof line, "UNDISC\t%s\n", point);
-    if (n >= (int)sizeof line || g_w16_help_fd < 0 || write(g_w16_help_fd, line, (size_t)n) != n)
-        fprintf(stderr, "w16: %s stays mounted: no hlpbroker to ask\n", point);
 }
 
 static void start_help_broker(void) {

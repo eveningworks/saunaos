@@ -599,7 +599,7 @@ run, each kept per program; while a program runs the bar takes only the mouse, s
 the program's. **Drives** changes the CD while the program runs -- another disc image (the file chooser,
 or the last five discs), Eject, and **Ctrl+F4** for the next image in the disc's folder (a game's
 second CD) -- seen by the program at once, for that run only; Help's **Keys in this window** draws
-the window's keys as keycaps (`ui/uui_shortcuts.h`). The window **sizes freely** and maximizes, the picture fitted at its shape on black;
+the window's keys as keycaps (`ui/uui_shortcuts.h`); View > Frame rate (Ctrl+F11) puts the pictures a second, the speed and a 20-second graph over the picture's corner (`ui/uui_fpsmeter.h`). The window **sizes freely** and maximizes, the picture fitted at its shape on black;
 a size the person chose stays across mode changes
 -- EDIT's menus open with a click; the wheel reaches a program that
 asks for CuteMouse's WheelAPI. **Sound**: a Sound Blaster 16 at

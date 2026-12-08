@@ -2807,10 +2807,15 @@ runs first**: a `doom1.wad` with one
   with its D: row, A: greyed and Swap enabled (by the rows' ink); Ctrl+F4 makes the window report
   `D:  DISC_TWO` and the same command, with no restart, reads disc two; Drives > D: > Eject reports
   `D:  Empty` and the command says `Not ready reading drive D`; the Recent file lists disc2 before
-  disc1; Help > Keys in this window opens the keycap sheet -- its caps a face colour in runs a cap
-  wide on the left and none among the descriptions, the DOS window's menu bar unchanged -- and Enter
-  closes it. Shown red (2026-12-08) by a build whose CPU thread skipped the swap and whose caps were
-  not drawn. `--only CASE ...` runs cases alone.
+  disc1; an image copied in after the window started, picked from Recent, is refused at once by
+  hlpbroker and the drive stays empty; Help > Keys in this window opens the keycap sheet -- its caps a
+  face colour in runs a cap wide on the left and none among the descriptions, the bar clear of the
+  sheet's window unchanged -- and Enter closes it. Shown red (2026-12-08) by a build whose CPU thread
+  skipped the swap and whose caps were not drawn, and by one with hlpbroker's age rule off. Then the
+  frame-rate readout (`frame_rate`): Ctrl+F11 draws it over the picture's corner (pixels in no DOS
+  colour there, a far corner unchanged) and keeps `dos_fps=on` in win16.conf; typing raises the figure
+  the window reports and idling brings it to 0; Ctrl+F11 again leaves the corner in DOS's colours alone
+  and `dos_fps=off` -- red with the readout undrawn. `--only CASE ...` runs cases alone.
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;

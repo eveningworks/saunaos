@@ -41,7 +41,15 @@ nothing else is written. A `SET` line, a key and its word (`SET`, tab,
 menu bar, Alt+Enter, "Run with HIMEM only" -- for the keys a DOS window
 owns alone: `scale`, `dos_speed`, `dos_sound`, `dos_memory`,
 `dos_manager`, `dos_fullscreen` and `dos_fit`, and only a word the key
-takes. Any other key, a drive or a path, is refused and logged.
+takes. Any other key, a drive or a path, is refused and logged. A
+`DEFAULT` line, a key and its word, keeps one for EVERY program in
+`~/.config/win16.conf`: `dos_fps` alone (`on` or `off`, the DOS window's
+frame-rate readout). A `DISC` line and a path asks `automountd` to mount a
+disc image read-only for a DOS window changing its CD, which `automountd`
+does for an unsandboxed asker only: refused (and answered at once, `DISC`,
+tab, the errno, on its standard output) for a file that is no disc image,
+or one `created` or `modified` since this process started -- an image a
+taken-over `w16` wrote is never mounted with nobody choosing it.
 
 It takes no options.
 
@@ -53,8 +61,9 @@ be a way to start anything. A window has to be opened, though, so the
 right to do so is split off: this process starts before `w16`'s sandbox
 closes, runs exactly one program (`/bin/wm/apps/hlpview`), and checks
 the options it passes. A `w16` that has been taken over can open a help
-file, and change its own program's screen effect and window settings, and do no more -- not
-its drive C:, not another program's settings -- the shape of OpenBSD's
+file, change its own program's screen effect and window settings and the frame-rate readout's
+one setting, and have a disc image older than itself mounted, and do no more -- not its drive C:,
+not another program's settings -- the shape of OpenBSD's
 privilege separation rather than a sandbox with a hole in it.
 
 It is **not itself sandboxed**, and that is deliberate: a child inherits

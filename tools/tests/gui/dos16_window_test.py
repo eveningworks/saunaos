@@ -120,8 +120,14 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
 18. **The Drives menu and the keys sheet** (`drives_keys`, the maintainer's D1 and K1): the DOS prompt with
    `cd=disc1.iso` -- `type d:\readme.txt` reads disc one; Drives lists D: with A: greyed; Ctrl+F4 swaps to
    disc2.iso, the next image in the folder, and the same command reads disc two with no restart; Eject
-   leaves "Not ready reading drive D"; the Recent file is newest first; Help > Keys in this window draws
+   leaves "Not ready reading drive D"; the Recent file is newest first; an image written after the window
+   started, picked from Recent, is refused at once by hlpbroker; Help > Keys in this window draws
    its keycaps (the DOS window's menu bar unchanged) and Enter closes it.
+19. **The frame-rate readout** (`frame_rate`, the maintainer's F3): Ctrl+F11 draws it over the picture's
+   top-left corner (a far corner of the picture unchanged) and keeps `dos_fps=on` for every program in
+   ~/.config/win16.conf; typing at the prompt is pictures, so the figure the window reports rises above 0,
+   and falls back to 0 once nothing changes; Ctrl+F11 again takes it away, the corner in the DOS palette's
+   colours alone again (the readout's glass blends others), `dos_fps=off`.
 
 `--only CASE ...` runs some cases alone. Every check above reads the picture below the menu bar, at its
 rect from the bar's own reported height.
@@ -147,6 +153,7 @@ import argparse
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -1248,6 +1255,12 @@ def drives_keys(dbg, qmp, res, tmp):
     conf, title = CONF.format("COMMAND.COM"), "DOS Prompt"
     here = "Z:\\USR\\SHARE\\W16\\DOS>"
     dbg.as_user(f"printf 'scale=1\\ncd={DIR}/disc1.iso\\n' > {conf}")
+    # A Recent row for an image that does not exist yet: made once the window is up, so newer than its broker.
+    fresh, recent_file = "/home/user/fresh.iso", "/home/user/.local/state/win16/recent-discs"
+    dbg.as_user(f"rm -f {fresh}")
+    dbg.as_user("mkdir -p /home/user/.local/state/win16")
+    dbg.as_user(f"printf '{fresh}\\n' > {recent_file}")
+    seeded = dbg.as_user(f"cat {recent_file}")
     LOG.clear()
     dbg.logs("w16-dos: layout ", clear=True)
     dbg.logs("w16: ", clear=True)
@@ -1333,6 +1346,26 @@ def drives_keys(dbg, qmp, res, tmp):
                   recent.find(f"{DIR}/disc2.iso") >= 0 and recent.find(f"{DIR}/disc2.iso") < recent.find(f"{DIR}/disc1.iso"),
                   f"recent-discs {recent!r}")
 
+        # An image written since the window started is never mounted for it (hlpbroker's rule against an image
+        # made to attack the ISO 9660 reader), and the refusal comes at once: Recent's third row, fresh.iso.
+        dbg.as_user(f"cp {DIR}/disc2.iso {fresh}")
+        dbg.logs("hlpbroker: ", clear=True)
+        menu_click(dbg, title, "menu.title 2")
+        poll(lambda: "menu.item 0 0" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 0")
+        poll(lambda: "menu.item 1 6" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 1 6")
+        said = {}
+
+        def refused():
+            said["log"] = said.get("log", []) + dbg.logs("hlpbroker: ", clear=True)
+            return any("fresh.iso not mounted" in ln for ln in said["log"]) and (layout(dbg), drive_row())[1] == "D:  Empty"
+        t0 = time.monotonic()
+        ok = poll(refused, 8)
+        res.check("an image written after the window started is refused at once, the drive left empty",
+                  ok and time.monotonic() - t0 < 8,
+                  f"log {said.get('log', [])[-2:]}, row {drive_row()!r}, Recent seeded {seeded!r}")
+
         # Help > Keys in this window: the keycap sheet, drawn, in a window of its own; Enter closes it.
         dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
         before = shot()
@@ -1379,7 +1412,14 @@ def drives_keys(dbg, qmp, res, tmp):
                   f"sheet {sheet.get('at')} {sheet.get('r')}, runs {caps}, "
                   f"face pixels left {left}, right {right}")
         mb = bar_h(dbg, title)
-        band = (c["x"] + c["w"] - 120, c["y"] + 2, c["x"] + c["w"] - 2, c["y"] + mb - 2)   # the bar's right end
+        # A stretch of the bar the sheet's window and its shadow (24 px, generously) do not reach: its left end
+        # when the sheet leaves room there, else its right end.
+        kw = dbg.window(keys) or {"x": c["x"] + c["w"], "w": 0}
+        lo, hi = kw["x"] - 24, kw["x"] + kw["w"] + 24
+        if lo - c["x"] >= 60:
+            band = (c["x"] + 2, c["y"] + 2, min(c["x"] + 122, lo), c["y"] + mb - 2)
+        else:
+            band = (max(c["x"] + c["w"] - 120, hi), c["y"] + 2, c["x"] + c["w"] - 2, c["y"] + mb - 2)
         res.check("...and the DOS window's menu bar, clear of the sheet, is unchanged",
                   differs(before.crop(band), im.crop(band))[0] == 0, f"{differs(before.crop(band), im.crop(band))}")
         qmp.send_key("ret")
@@ -1389,11 +1429,73 @@ def drives_keys(dbg, qmp, res, tmp):
         typed(qmp, "exit\r")
         poll(lambda: dbg.window(title) is None, 10)
         dbg.close_window(title)
+        dbg.as_user(f"rm -f {conf} {fresh}")
+
+
+def frame_rate(dbg, qmp, res, tmp):
+    """The DOS prompt: Ctrl+F11's readout drawn, counting typed pictures, kept for every program, and taken away."""
+    conf, title = CONF.format("COMMAND.COM"), "DOS Prompt"
+    gconf = "/home/user/.config/win16.conf"
+    dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+    LOG.clear()
+    dbg.logs("w16-dos: layout ", clear=True)
+    win = dbg.spawn(f"/bin/w16 --prompt {DIR}", title)
+    res.check("the DOS prompt opens", win is not None, "no window")
+    if not win:
+        return
+    corner, far = (4, 4, 124, 64), (W - 150, H - 60, W - 10, H - 10)   # under the readout; clear of it
+
+    def fps():
+        LOG.extend(dbg.logs("w16-dos: layout ", clear=True))
+        v = [ln.split("w16-dos: layout fps ", 1)[1].split()[0] for ln in LOG if "w16-dos: layout fps " in ln]
+        return int(v[-1]) if v else None
+
+    try:
+        c = win["content"]
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        dbg.settle()
+        before = screen_of(dbg, qmp, dbg.window(title), tmp, "fps0")
+        qmp.combo(["ctrl", "f11"])
+        shown = poll(lambda: fps() is not None, 8)
+        dbg.settle()
+        on = screen_of(dbg, qmp, dbg.window(title), tmp, "fps1")
+        # The text screen's own colours are the DOS palette's; the readout's glass and text blend others.
+        palette = set(before.getdata())
+        foreign = lambda im: sum(p not in palette for p in im.crop(corner).getdata())
+        n_corner, n_far = foreign(on), differs(before.crop(far), on.crop(far))[0]
+        res.check("Ctrl+F11 draws the readout over the picture's top-left corner, a far corner unchanged",
+                  shown and n_corner > 200 and n_far == 0,
+                  f"reported {shown}, {n_corner} corner pixels in no DOS colour, far corner {n_far} changed")
+        kept = poll(lambda: "dos_fps=on" in dbg.as_user(f"cat {gconf}"), 6)
+        res.check("...and keeps dos_fps=on in win16.conf, every program's", kept, dbg.as_user(f"cat {gconf}"))
+        for _ in range(6):
+            typed(qmp, "ver\r")
+        rose = poll(lambda: (fps() or 0) > 0, 6)
+        res.check("typing at the prompt is pictures: the figure rises above 0", rose, f"fps {fps()}")
+        fell = poll(lambda: fps() == 0, 8)
+        res.check("...and falls back to 0 once nothing changes", fell, f"fps {fps()}")
+        typed(qmp, "cls\r")
+        dbg.settle()
+        qmp.combo(["ctrl", "f11"])
+        off = poll(lambda: "dos_fps=off" in dbg.as_user(f"cat {gconf}"), 6)
+        dbg.settle()
+        after = screen_of(dbg, qmp, dbg.window(title), tmp, "fps2")
+        n = foreign(after)
+        res.check("Ctrl+F11 again takes it away: the corner only DOS's colours again, dos_fps=off", off and n == 0,
+                  f"kept off {off}, {n} corner pixels in no DOS colour")
+    finally:
+        typed(qmp, "exit\r")
+        poll(lambda: dbg.window(title) is None, 10)
+        dbg.close_window(title)
         dbg.as_user(f"rm -f {conf}")
+        # Left on by a failure between the presses it would cover every later DOS window's corner.
+        if "dos_fps=on" in dbg.as_user(f"cat {gconf}"):
+            dbg.as_user(f"grep -v dos_fps= {gconf} > {gconf}.t")
+            dbg.as_user(f"mv {gconf}.t {gconf}")
 
 
 CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "fullscreen", "himem_offer",
-         "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys"]
+         "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "frame_rate"]
 
 
 def main():
@@ -1463,6 +1565,8 @@ def main():
             snapshot_runs_on(dbg, qmp, res, args.tmp)
         if "drives_keys" in want:
             drives_keys(dbg, qmp, res, args.tmp)
+        if "frame_rate" in want:
+            frame_rate(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

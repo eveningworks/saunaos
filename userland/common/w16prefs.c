@@ -123,6 +123,7 @@ const struct upref w16_prefs_keys[] = {
     UPREF_BOOL_KEY("add_folder", struct w16_prefs, add_folder, 1),
     UPREF_BOOL_KEY("sound_drv", struct w16_prefs, sound_drv, 1),
     UPREF_WORD_KEY("truetype", struct w16_prefs, truetype, TT_WORDS, 2, W16_TT_SMOOTH),
+    UPREF_BOOL_KEY("dos_fps", struct w16_prefs, dos_fps, 0),
     UPREF_TEXT_KEY("cd_drives", struct w16_prefs, cd_drives, "", is_drive_letters),
     LABEL_KEY(d, 0), LABEL_KEY(e, 1), LABEL_KEY(f, 2), LABEL_KEY(g, 3), LABEL_KEY(h, 4), LABEL_KEY(i, 5),
     LABEL_KEY(j, 6), LABEL_KEY(k, 7), LABEL_KEY(l, 8), LABEL_KEY(m, 9), LABEL_KEY(n, 10), LABEL_KEY(o, 11),
@@ -295,6 +296,17 @@ int w16_prefs_save_word(const char *exe, const char *key, const char *word, unsi
         return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | 1u << k);
     }
     return -1;
+}
+
+int w16_prefs_save_default_word(const char *key, const char *word) {
+    int on = !strcmp(word, "on") ? 1 : !strcmp(word, "off") ? 0 : -1;
+    if (strcmp(key, "dos_fps") || on < 0) return -1;
+    static struct w16_prefs now, was;                // ~3 KB each with the drives: not on the stack
+    memset(&now, 0, sizeof now);
+    uprefs_load(&w16_prefs_defaults, &now);
+    was = now;
+    now.dos_fps = on;
+    return uprefs_save(&w16_prefs_defaults, &now, &was) < 0 ? -1 : 0;
 }
 
 // --- the launcher's folders ----------------------------------------------------------

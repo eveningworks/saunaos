@@ -27,11 +27,18 @@
 // keeps what a DOS program's window changed -- its menu bar, Alt+Enter, "Run with HIMEM only" -- the same
 // way, for the keys in SETTABLE alone: the window's own, never a drive or a path.
 //
-// IT CHANGES A DOS WINDOW'S DISC: `DISC` and a disc image's path asks automountd to mount it, `UNDISC`
-// and a /media point to unmount the image there -- automountd does either for an unsandboxed asker only,
-// and w16's sandbox is closed by the time a person picks a disc. Only a file that IS a disc image, read
-// only, and only an image's mount: what the File Manager offers the same person. The window reads where
-// the image went from the mount table; nothing comes back on the pipe.
+// `DEFAULT`, a key and its word keeps a DOS window's setting for EVERY program -- `dos_fps` alone (the
+// frame-rate readout), w16_prefs_save_default_word()'s list.
+//
+// IT CHANGES A DOS WINDOW'S DISC: `DISC` and a disc image's path asks automountd to mount it -- which it
+// does for an unsandboxed asker only, and w16's sandbox is closed by the time a person picks a disc. Only
+// a file that IS a disc image, read only, as the File Manager offers the same person; it stays mounted,
+// as one the File Manager mounted does. AND ONLY ONE OLDER THAN THIS BROKER: a w16 taken over could
+// otherwise write an image made to attack the kernel's ISO 9660 reader and have it mounted with nobody
+// choosing it. Both `created` (which utime() cannot set) and `modified` must predate the broker's start.
+// A program that rewrites an OLD file and sets its time back still gets through: the full answer is a
+// chooser outside the sandbox (docs/roadmap/roadmap.md). A refusal is answered at once on standard
+// output, `DISC` and the errno; the window reads where an image went from the mount table.
 //
 // IT ANSWERS ON ITS STANDARD OUTPUT WHEN A HELP WINDOW CLOSES, so the program's FindWindow can wait
 // on it as on Windows (WinBench waits for its licence's window to come and go). Each OPEN and
@@ -47,6 +54,9 @@
 #include "common/w16prefs.h"
 #include "base/udrive.h"
 #include "base/uiso.h"
+#include <errno.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #define VIEWER "/bin/wm/apps/hlpview"
 #define LINE_MAX_BYTES 4096
@@ -162,7 +172,23 @@ static void drain_drives(void) {
         if (m.result) fprintf(stderr, "hlpbroker: automountd refused a disc: %s\n", strerror(-m.result));
 }
 
+// A refusal of a DISC line, to the window waiting for its mount.
+static void report_disc(int err) {
+    char out[24];
+    int n = snprintf(out, sizeof out, "DISC\t%d\n", err);
+    if (write(1, out, (size_t)n) < 0) { /* the program ended: nobody to tell */ }
+}
+
+// Why `path` may not be mounted for the window, as an errno: 0 when it may.
+static int disc_refused(const char *path, time_t start) {
+    struct stat st;
+    if (stat(path, &st) != 0) return ENOENT;
+    if (st.st_ctime >= start || st.st_mtime >= start) return EPERM;    // written since the window started
+    return uiso_is_image(path) == 1 ? 0 : ENODEV;
+}
+
 int main(void) {
+    time_t start = time(0);   // with the window: a disc written since is not mounted for it (DISC)
     // NOT SANDBOXED, on purpose: a child inherits its parent's promises and path list
     // (abi/sandbox_abi.h), so a broker that pledged would leave the viewer without a window. What
     // keeps it harmless is how little it does -- one program, checked options, a bounded line.
@@ -198,12 +224,22 @@ int main(void) {
                 fprintf(stderr, "hlpbroker: could not save %s's %s\n", program, key);
             continue;
         }
-        if (!strncmp(line, "DISC\t/", 6) || !strncmp(line, "UNDISC\t/media/", 14)) {
+        if (!strncmp(line, "DEFAULT\t", 8)) {         // the DOS window's setting for every program
+            char *key = line + 8, *word = strchr(key, '\t');
+            if (word) *word++ = 0;
+            if (!word || w16_prefs_save_default_word(key, word) < 0)
+                fprintf(stderr, "hlpbroker: could not save the default %s\n", key);
+            continue;
+        }
+        if (!strncmp(line, "DISC\t/", 6)) {
             drain_drives();
-            const char *path = strchr(line, '\t') + 1;
-            int ok = line[0] == 'D' ? uiso_is_image(path) == 1 && udrive_ask_mount_image(path) == 0
-                                    : udrive_ask_eject_image(path) == 0;
-            if (!ok) fprintf(stderr, "hlpbroker: could not ask for %s to be %s\n", path, line[0] == 'D' ? "mounted" : "unmounted");
+            const char *path = line + 5;
+            int err = disc_refused(path, start);
+            if (!err && udrive_ask_mount_image(path) != 0) err = ENOSYS;
+            if (err) {
+                fprintf(stderr, "hlpbroker: %s not mounted for the window: %s\n", path, strerror(err));
+                report_disc(err);
+            }
             continue;
         }
         if (!strcmp(line, "QUIT")) { close_child(); continue; }

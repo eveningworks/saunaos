@@ -257,7 +257,11 @@ int w16_dos_no_disc(char d) {
 
 void w16_dos_disc_changed(char d) {
     int k = upper(d) - 'A';
-    if (k >= 0 && k < 26) g_cds[k][0] = 0;
+    if (k < 0 || k >= 26) return;
+    g_cds[k][0] = 0;
+    free(g_mount[k]);                  // a disc put in at the letter wins over the shell's MOUNT there
+    g_mount[k] = 0;
+    g_unmounted[k] = 0;
 }
 
 void w16_dos_start(const char *exe) {

@@ -1593,6 +1593,25 @@ save state".
   widget. `dos16_check run ... --save-at MS FILE`, `--restore FILE`,
   `--restore-at MS FILE` and `--digest` drive it by hand.
 
+## The frame-rate readout as built (2026-12-08)
+
+The maintainer's pick from PNG mockups over a DOOM window: **F3**, MSI Afterburner's / RivaTuner's on-screen
+display -- the figure, a line, and a graph -- over the picture's top-left corner (rejected F1, the figure
+alone as Steam's counter, and F2, a field in the status bar, gone in full screen). Switched by View >
+Frame rate and **Ctrl+F11**, the window's key as Ctrl+F10 is (works in full screen too); kept for EVERY
+program, not per program (`dos_fps` in win16.conf, written through hlpbroker's `DEFAULT`, which takes
+that one key). A reusable toolkit piece, `ui/uui_fpsmeter.h`, which the SDL ports can use later.
+
+- **What it counts**: a picture the program CHANGED, counted on the CPU thread where `--stats` counts
+  it, under the window's lock -- not repaints of the window. The figure is the last two half seconds'
+  pictures; the line under it is the emulated speed against the wall clock over the last half second and
+  the slowest frame; the graph is 20 s of half-second samples, scaled to its highest.
+- **Costs nothing off**: the window ticks it only while shown (twice a second, for a program that stops
+  drawing to read 0).
+- **Tests**: `dos16_window_test.py`'s `frame_rate` -- Ctrl+F11 draws it (corner pixels in no DOS colour,
+  a far corner unchanged), `dos_fps=on` kept, typing raises the reported figure and idling brings it back
+  to 0, Ctrl+F11 again takes it away (red with the readout undrawn); `fpsmeter_uitest.c` for the counting.
+
 ## The Drives menu and the keys sheet as built (2026-12-08)
 
 The maintainer's picks, from PNG mockups over a real DOS prompt: **D1**, a Drives menu of its own with a
@@ -1610,7 +1629,10 @@ is the next image in the same FOLDER, by name, not a list given at mount -- a ga
   probing each file with `uiso_is_image()`, starting in the disc's folder), Eject (greyed with none), and
   Recent -- a greyed heading and the last five images any DOS window used, the one in the drive ticked,
   newest first in w16's state folder (`recent-discs`; five is the menu's room). A greyed `A:  Floppy`,
-  "Not yet". Swap to the next disc, Ctrl+F4, greyed with no disc or no other image beside it.
+  "Not yet". Swap to the next disc, Ctrl+F4, greyed with no disc or no other image beside it -- and then
+  Ctrl+F4 is the program's own key (Turbo Pascal's Evaluate), the window taking it only when it swaps. A
+  folder the settings put at the CD's letter with no `cd=` is the program's drive: `D:  Folder`, greyed,
+  never replaced.
 - **Live, for this run**: a worker mounts the image (`uapp_run_then()`; the row reads "Changing the
   disc..." and greys meanwhile), then the CPU THREAD swaps `g_w16_prefs.drive[]`, `.label[]` and
   `cd_drives` between two milliseconds, as it serves a snapshot -- the thread reads those strings, so the
@@ -1624,11 +1646,20 @@ is the next image in the same FOLDER, by name, not a list given at mount -- a ga
   automountd refused the asker (EPERM): it mounts an image for an UNSANDBOXED process only, since a
   mount made with its reach would let a sandboxed one read a file it cannot see. Opening the channel
   before the sandbox closes cannot help: the refusal is per request. So the window writes `DISC <path>`
-  (and `UNDISC <point>`) to hlpbroker, started before the sandbox closed and unsandboxed; it asks for a
-  file that is a disc image to be mounted read-only, or an image's mount to go -- what the File Manager
-  offers the same person -- and the window reads where the image went from the mount table, waiting at
-  most 20 s. An image the window mounted itself is unmounted when its disc leaves the drive (best effort:
-  one in use stays); one that was mounted already is left alone.
+  to hlpbroker, started before the sandbox closed and unsandboxed; it asks for a file that is a disc image
+  to be mounted read-only -- what the File Manager offers the same person -- and the window reads where the
+  image went from the mount table, waiting at most 20 s, or at once for hlpbroker's own refusal (`DISC` and
+  the errno on its answers). **NEVER UNMOUNTED by the window**: another window may have picked up the same
+  mount, and unmounting on a swap raced the CPU thread's last reads of the old disc; an image stays
+  mounted as one the File Manager mounted does, and `eject` takes it away.
+- **Only an image OLDER than the window** (the maintainer's pick, 2026-12-08). automountd's refusal of
+  sandboxed askers is about reach, which w16 does not gain (it reads all of `/` already); what hlpbroker
+  adds is the kernel's ISO 9660 reader parsing an image a TAKEN-OVER w16 wrote, with nobody choosing it.
+  So hlpbroker refuses (EPERM) a file whose `created` -- which `utime()` cannot set -- or `modified` is
+  not older than its own start. A real ISO is old; a crafted one is new. It still lets through a program
+  that rewrites an OLD file and sets its time back; the full answer is a chooser outside the sandbox
+  (Flatpak's portal shape), on the roadmap. Rejected: keeping it as built (the File Manager's reach), and
+  waiting for the portal before shipping disc changes.
 - **Eject**: the letter stays a CD-ROM drive (MSCDEX still lists it) whose root is `W16_NO_DISC`
   (`dosfs16.h`): every path on it is error 15h, drive not ready, and the shell's DIR, TYPE, VOL and a
   change to the drive say `Not ready reading drive D` -- DOS's words without the Abort, Retry, Fail
@@ -1645,7 +1676,8 @@ is the next image in the same FOLDER, by name, not a list given at mount -- a ga
   d:\readme.txt` reads disc one, Drives lists D: with A: greyed, Ctrl+F4 swaps to disc two and the same
   command reads it, Eject leaves "Not ready reading drive D", the Recent file, and the keys sheet's caps
   drawn with the window's menu bar unchanged and Enter closing it -- red with the CPU thread's swap
-  skipped and with the caps undrawn; `tools/hostchecks/uitest/shortcuts_uitest.c` for the widget's
+  skipped and with the caps undrawn; an image written after the window started, picked from Recent,
+  refused at once -- red with the rule off; `tools/hostchecks/uitest/shortcuts_uitest.c` for the widget's
   layout, colours, measures and selection, with its control.
 
 ## Not planned
