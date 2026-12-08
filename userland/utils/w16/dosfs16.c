@@ -131,6 +131,7 @@ static int full_dos(const char *dos, char *out, size_t cap) {
 static int host_of(const char *full, char *out, size_t cap, int creating) {
     const char *root = drive_root(full[0]);
     if (!root) return E_DRIVE;
+    if (!strcmp(root, W16_NO_DISC)) return E_NOT_READY;
     size_t len = (size_t)snprintf(out, cap, "%s", root);
     const char *p = full + 2;
     while (*p == '\\') p++;
@@ -211,7 +212,7 @@ int w16_dos_mounted(char d) {
 
 int w16_dos_label(char d, char *out, size_t cap) {
     int k = upper(d) - 'A';
-    if (k < 0 || k >= 26 || !drive_root(d)) return 0;
+    if (k < 0 || k >= 26 || !drive_root(d) || w16_dos_no_disc(d)) return 0;
     if (!g_mount[k]) return w16_drive_label_of(d, out, cap);
     // A mounted folder is labelled by its name, as DOSBox labels one: a FAT label's characters, 11 at most.
     const char *b = strrchr(g_mount[k], '/');
@@ -247,6 +248,16 @@ int w16_dos_mount(char d, const char *host) {
     }
     g_cds[k][0] = 0;                                    // its folder: the root
     return 0;
+}
+
+int w16_dos_no_disc(char d) {
+    const char *root = drive_root(d);
+    return root && !strcmp(root, W16_NO_DISC);
+}
+
+void w16_dos_disc_changed(char d) {
+    int k = upper(d) - 'A';
+    if (k >= 0 && k < 26) g_cds[k][0] = 0;
 }
 
 void w16_dos_start(const char *exe) {

@@ -117,8 +117,14 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    read from the picture must be back at the snapshot's and then climb a second's worth within a few
    seconds -- with no input, since a key or a pointer move runs a sleeping machine a millisecond. And
    no Ctrl is left held from Ctrl+F5: the BIOS's shift flags beside the count read clear.
+18. **The Drives menu and the keys sheet** (`drives_keys`, the maintainer's D1 and K1): the DOS prompt with
+   `cd=disc1.iso` -- `type d:\readme.txt` reads disc one; Drives lists D: with A: greyed; Ctrl+F4 swaps to
+   disc2.iso, the next image in the folder, and the same command reads disc two with no restart; Eject
+   leaves "Not ready reading drive D"; the Recent file is newest first; Help > Keys in this window draws
+   its keycaps (the DOS window's menu bar unchanged) and Enter closes it.
 
-Every check above reads the picture below the menu bar, at its rect from the bar's own reported height.
+`--only CASE ...` runs some cases alone. Every check above reads the picture below the menu bar, at its
+rect from the bar's own reported height.
 
 The headless half -- real mode, the loader, INT 21h, the fuzz -- is
 tools/hostchecks/dos16_hostcheck.py.
@@ -134,7 +140,8 @@ RUNNER = {"name": "dos16_window",
                           "screen effect live, Alt and F10 still the program's), free resizing (4:3 on black, a "
                           "size kept across modes, maximize, View > Size), snapshots (Ctrl+F5, the Ctrl+F6 "
                           "overlay, going back to an earlier mode and running on, Delete, a restored machine "
-                          "running on with no input)"}
+                          "running on with no input), the Drives menu (a live disc swap by Ctrl+F4, Eject, Recent) and the "
+                          "keycap sheet of the window's keys"}
 
 import argparse
 import os
@@ -1216,13 +1223,189 @@ def snapshot_runs_on(dbg, qmp, res, tmp):
         dbg.as_user(f"rm -rf {snaps}")
 
 
+def typed_path(qmp, text):
+    """typed(), with what a DOS path needs and a bare qcode cannot name: ':', '\\' and '.'."""
+    for ch in text:
+        if ch == ":":
+            qmp.combo(["shift", "semicolon"])
+        elif ch == "\\":
+            qmp.send_key("backslash")
+        elif ch == ".":
+            qmp.send_key("dot")
+        else:
+            typed(qmp, ch)
+
+
+def drive_row():
+    """What the DOS window last said its Drives menu's CD row reads ("D:  DISC_ONE"), from its layout log."""
+    rows = [ln.split("w16-dos: layout drive ", 1)[1].strip() for ln in LOG if "w16-dos: layout drive " in ln]
+    return rows[-1] if rows else None
+
+
+def drives_keys(dbg, qmp, res, tmp):
+    """The DOS prompt with disc1.iso as its CD: the Drives menu, Ctrl+F4's live swap, Eject, the Keys sheet."""
+    from PIL import Image
+    conf, title = CONF.format("COMMAND.COM"), "DOS Prompt"
+    here = "Z:\\USR\\SHARE\\W16\\DOS>"
+    dbg.as_user(f"printf 'scale=1\\ncd={DIR}/disc1.iso\\n' > {conf}")
+    LOG.clear()
+    dbg.logs("w16-dos: layout ", clear=True)
+    dbg.logs("w16: ", clear=True)
+    win = dbg.spawn(f"/bin/w16 --prompt {DIR}", title)
+    res.check("the DOS prompt opens with disc1.iso as its CD (cd=)", win is not None, "no window")
+    if not win:
+        return
+    path = os.path.join(tmp, "dos16_drives.png")
+
+    def shot():
+        qmp.screenshot(path)
+        with Image.open(path) as im:
+            return im.convert("RGB")
+
+    def row_is(want):
+        return poll(lambda: (layout(dbg), drive_row())[1] == want, 20)
+
+    def screen_after(cmd, out, name):
+        typed(qmp, "cls\r")
+        typed_path(qmp, cmd + "\r")
+        rows = ["", here + cmd] + out + ["", here]     # CLS leaves the prompt on the second row
+        want = expected(rows, (len(rows) - 1, len(here)))
+        got = {}
+
+        def drawn():
+            dbg.settle()
+            got["n"], got["first"] = differs(screen_of(dbg, qmp, dbg.window(title), tmp, name), want)
+            return got["n"] == 0
+        return poll(drawn, 15), got
+
+    try:
+        c = win["content"]
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        res.check("the Drives menu's CD row names the start disc (D:  DISC_ONE)", row_is("D:  DISC_ONE"),
+                  f"row {drive_row()!r}")
+        ok, got = screen_after("type d:\\readme.txt", ["This is disc one."], "disc1")
+        res.check("type d:\\readme.txt reads disc one's file, dot for dot", ok,
+                  f"{got.get('n')} pixels differ, first {got.get('first')}")
+
+        # The menu: Drives is the third title; its D: row, A: greyed, a rule, Swap.
+        menu_click(dbg, title, "menu.title 2")
+        opened = poll(lambda: "menu.item 0 3" in layout(dbg), 6)
+        lay = layout(dbg)
+        dbg.settle()
+        im = shot()
+
+        def darkest(key):
+            r = lay.get(key)
+            if not r:
+                return None
+            x0, y0, w, h = r
+            return min(sum(im.getpixel((c["x"] + x, c["y"] + y))) for x in range(x0 + w // 8, x0 + w // 2)
+                       for y in range(y0 + 2, y0 + h - 2))
+        d_ink, a_ink, swap_ink = darkest("menu.item 0 0"), darkest("menu.item 0 1"), darkest("menu.item 0 3")
+        res.check("Drives opens with its D: row, the A: floppy row greyed (lighter ink than D:'s) and Swap enabled",
+                  opened and d_ink is not None and a_ink is not None and a_ink > d_ink + 150 and swap_ink < a_ink - 150,
+                  f"opened {opened}, darkest ink D: {d_ink}, A: {a_ink}, Swap {swap_ink}")
+        qmp.send_key("esc")
+        poll(lambda: "menu.popup 0" not in layout(dbg), 4)
+
+        # Ctrl+F4: the next image in the folder, live -- the running prompt reads disc two's file.
+        dbg.logs("drive D:", clear=True)
+        qmp.combo(["ctrl", "f4"])
+        swapped = row_is("D:  DISC_TWO")
+        res.check("Ctrl+F4 puts the next image in the folder in the drive (D:  DISC_TWO)", swapped,
+                  f"row {drive_row()!r}, log {dbg.logs('w16: ', clear=False)[-4:]}")
+        ok, got = screen_after("type d:\\readme.txt", ["This is disc two."], "disc2")
+        res.check("...and the same type, with no restart, reads disc two's file -- F4 never reached the program",
+                  ok, f"{got.get('n')} pixels differ, first {got.get('first')}")
+
+        # Drives > D: > Eject: the letter stays, a drive with no disc.
+        menu_click(dbg, title, "menu.title 2")
+        poll(lambda: "menu.item 0 0" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 0")
+        poll(lambda: "menu.item 1 1" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 1 1")
+        res.check("Drives > D: > Eject empties the drive (D:  Empty)", row_is("D:  Empty"), f"row {drive_row()!r}")
+        ok, got = screen_after("type d:\\readme.txt", ["Not ready reading drive D"], "eject")
+        res.check("...and the program is told the drive is not ready", ok,
+                  f"{got.get('n')} pixels differ, first {got.get('first')}")
+        recent = dbg.as_user("cat /home/user/.local/state/win16/recent-discs")
+        res.check("the discs this run used are its Recent list, newest first",
+                  recent.find(f"{DIR}/disc2.iso") >= 0 and recent.find(f"{DIR}/disc2.iso") < recent.find(f"{DIR}/disc1.iso"),
+                  f"recent-discs {recent!r}")
+
+        # Help > Keys in this window: the keycap sheet, drawn, in a window of its own; Enter closes it.
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        before = shot()
+        dbg.logs("shortcuts: layout", clear=True)
+        menu_click(dbg, title, "menu.title 5")
+        poll(lambda: "menu.item 0 0" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 0")
+        keys = "Keys in this window"
+        sheet = {}
+
+        def reported():                                # a dialog's widgets are in its layout log, not the map
+            kw = dbg.window(keys)
+            for ln in dbg.logs("shortcuts: layout shortcuts ", clear=True):
+                sheet["r"] = [int(v) for v in ln.split("shortcuts: layout shortcuts ", 1)[1].split()[:4]]
+            if kw and sheet.get("r"):
+                sheet["at"] = (kw["content"]["x"] + sheet["r"][0], kw["content"]["y"] + sheet["r"][1])
+            return "at" in sheet
+        up = poll(reported, 8)
+        dbg.settle()
+        im = shot()
+        caps = left = right = 0
+        if up:
+            (sx, sy), (sw, sh) = sheet["at"], sheet["r"][2:]
+            ground = im.getpixel((sx + sw - 2, sy + 2))
+            # The caps: runs of one colour, not the ground, at least a cap's corner-free width, in the left
+            # third; the same colour in the right half (the descriptions) only as a stray glyph pixel.
+            face = {}
+            for y in range(sy, sy + sh):
+                for x in range(sx, sx + sw // 3):
+                    p = im.getpixel((x, y))
+                    if p != ground:
+                        face[p] = face.get(p, 0) + 1
+            fc = max(face, key=face.get) if face else None
+            for y in range(sy, sy + sh):
+                run = 0
+                for x in range(sx, sx + sw // 3):
+                    run = run + 1 if im.getpixel((x, y)) == fc else 0
+                    caps += run == 12
+            left = face.get(fc, 0)
+            right = sum(im.getpixel((x, y)) == fc for y in range(sy, sy + sh, 2) for x in range(sx + sw // 2, sx + sw, 2))
+        res.check("Help > Keys in this window opens the keycap sheet, its caps drawn: a face colour in runs "
+                  "a cap wide on the left, none of it among the descriptions",
+                  up and caps >= 6 * 8 and right < left // 20,
+                  f"sheet {sheet.get('at')} {sheet.get('r')}, runs {caps}, "
+                  f"face pixels left {left}, right {right}")
+        mb = bar_h(dbg, title)
+        band = (c["x"] + c["w"] - 120, c["y"] + 2, c["x"] + c["w"] - 2, c["y"] + mb - 2)   # the bar's right end
+        res.check("...and the DOS window's menu bar, clear of the sheet, is unchanged",
+                  differs(before.crop(band), im.crop(band))[0] == 0, f"{differs(before.crop(band), im.crop(band))}")
+        qmp.send_key("ret")
+        res.check("Enter is Close, the sheet's default button", up and poll(lambda: dbg.window(keys) is None, 6),
+                  "never opened" if not up else "still open")
+    finally:
+        typed(qmp, "exit\r")
+        poll(lambda: dbg.window(title) is None, 10)
+        dbg.close_window(title)
+        dbg.as_user(f"rm -f {conf}")
+
+
+CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "fullscreen", "himem_offer",
+         "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys"]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     port_guard.add_instance_args(ap)
     ap.add_argument("--in-gui", action="store_true")
     ap.add_argument("--logs", default=None)
     ap.add_argument("--tmp", default=tempfile.gettempdir(), help="where screendumps go")
+    ap.add_argument("--only", nargs="+", choices=CASES, metavar="CASE",
+                    help="run these cases alone: " + ", ".join(CASES))
     args = ap.parse_args()
+    want = set(args.only or CASES)
     port_guard.resolve_instance(args, "dos16_window_test")
     res = Results()
     qmp = QMPSession(port=args.qmp_port)
@@ -1231,40 +1414,55 @@ def main():
     dbg = DebugConsole(args.sock)
     dbg.as_user("mkdir -p /home/user/.config/win16")
     try:
-        run_one(dbg, qmp, res, args.tmp, "hello.com", "",
-                ["Hello from DOS on SaunaOS!", "This is DOS 6.22!"], (2, 0))
-        got = run_one(dbg, qmp, res, args.tmp, "helloexe.exe", "one two",
-                      ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"], (3, 0))
-        if got:
-            win, title = got
-            dbg.logs("HELLOEXE.EXE ended", clear=True)
-            x, y = dbg.widget_center("again", title)
-            qmp.click_at(x, y)
-            again = poll(lambda: [ln for ln in dbg.logs("HELLOEXE.EXE ended", clear=False) if "(run 2)" in ln], 10)
-            # It ends again within a few milliseconds, so the hidden buttons are no signal: its second end is.
-            ended = poll(lambda: "close" in dbg.widgets(title), 10)
-            dbg.warp_cursor(qmp, win["content"]["x"] + win["content"]["w"] + 40, max(win["content"]["y"] - 60, 5))
-            dbg.settle()
-            n, first = differs(screen_of(dbg, qmp, dbg.window(title), args.tmp, "again"),
-                               expected(["Hello from an MZ program!", "A far call through a relocation.",
-                                         "Tail: one two"], (3, 0)))
-            res.check("Run again runs the program afresh (its second end is logged) and ends with the same screen",
-                      bool(again) and ended and n == 0, f"logged {again}, ended {ended}, {n} pixels differ, first {first}")
-            x, y = dbg.widget_center("close", title)
-            qmp.click_at(x, y)
-            res.check("Close shuts the window", poll(lambda: dbg.window(title) is None, 10), "still open")
-        typing(dbg, qmp, res, args.tmp)
-        prompt(dbg, qmp, res, args.tmp)
-        from_files(dbg, res)
-        graphics(dbg, qmp, res, args.tmp)
-        svga(dbg, qmp, res, args.tmp)
-        dpmi(dbg, qmp, res, args.tmp)
-        mouse(dbg, qmp, res, args.tmp)
-        fullscreen(dbg, qmp, res, args.tmp)
-        himem_offer(dbg, qmp, res, args.tmp)
-        menu_resize(dbg, qmp, res, args.tmp)
-        snapshots(dbg, qmp, res, args.tmp)
-        snapshot_runs_on(dbg, qmp, res, args.tmp)
+        if "hello" in want:
+            run_one(dbg, qmp, res, args.tmp, "hello.com", "",
+                    ["Hello from DOS on SaunaOS!", "This is DOS 6.22!"], (2, 0))
+            got = run_one(dbg, qmp, res, args.tmp, "helloexe.exe", "one two",
+                          ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"], (3, 0))
+            if got:
+                win, title = got
+                dbg.logs("HELLOEXE.EXE ended", clear=True)
+                x, y = dbg.widget_center("again", title)
+                qmp.click_at(x, y)
+                again = poll(lambda: [ln for ln in dbg.logs("HELLOEXE.EXE ended", clear=False) if "(run 2)" in ln], 10)
+                # It ends again within a few milliseconds, so the hidden buttons are no signal: its second end is.
+                ended = poll(lambda: "close" in dbg.widgets(title), 10)
+                dbg.warp_cursor(qmp, win["content"]["x"] + win["content"]["w"] + 40, max(win["content"]["y"] - 60, 5))
+                dbg.settle()
+                n, first = differs(screen_of(dbg, qmp, dbg.window(title), args.tmp, "again"),
+                                   expected(["Hello from an MZ program!", "A far call through a relocation.",
+                                             "Tail: one two"], (3, 0)))
+                res.check("Run again runs the program afresh (its second end is logged) and ends with the same screen",
+                          bool(again) and ended and n == 0, f"logged {again}, ended {ended}, {n} pixels differ, first {first}")
+                x, y = dbg.widget_center("close", title)
+                qmp.click_at(x, y)
+                res.check("Close shuts the window", poll(lambda: dbg.window(title) is None, 10), "still open")
+        if "typing" in want:
+            typing(dbg, qmp, res, args.tmp)
+        if "prompt" in want:
+            prompt(dbg, qmp, res, args.tmp)
+        if "from_files" in want:
+            from_files(dbg, res)
+        if "graphics" in want:
+            graphics(dbg, qmp, res, args.tmp)
+        if "svga" in want:
+            svga(dbg, qmp, res, args.tmp)
+        if "dpmi" in want:
+            dpmi(dbg, qmp, res, args.tmp)
+        if "mouse" in want:
+            mouse(dbg, qmp, res, args.tmp)
+        if "fullscreen" in want:
+            fullscreen(dbg, qmp, res, args.tmp)
+        if "himem_offer" in want:
+            himem_offer(dbg, qmp, res, args.tmp)
+        if "menu_resize" in want:
+            menu_resize(dbg, qmp, res, args.tmp)
+        if "snapshots" in want:
+            snapshots(dbg, qmp, res, args.tmp)
+        if "snapshot_runs_on" in want:
+            snapshot_runs_on(dbg, qmp, res, args.tmp)
+        if "drives_keys" in want:
+            drives_keys(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

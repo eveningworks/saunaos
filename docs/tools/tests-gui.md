@@ -2802,6 +2802,15 @@ runs first**: a `doom1.wad` with one
   take, and after the restore the flags must read no Shift, Ctrl or Alt. Shown red by a take that did
   not let go of the held keys in the saved machine; a `combo(["ctrl", "f5"])` could not
   show it, since both keys land before the program has seen the Ctrl.
+  Then the Drives menu and the keys sheet (`drives_keys`), at the DOS prompt with
+  `cd=/usr/share/w16/dos/disc1.iso`: `type d:\readme.txt` reads disc one dot for dot; Drives opens
+  with its D: row, A: greyed and Swap enabled (by the rows' ink); Ctrl+F4 makes the window report
+  `D:  DISC_TWO` and the same command, with no restart, reads disc two; Drives > D: > Eject reports
+  `D:  Empty` and the command says `Not ready reading drive D`; the Recent file lists disc2 before
+  disc1; Help > Keys in this window opens the keycap sheet -- its caps a face colour in runs a cap
+  wide on the left and none among the descriptions, the DOS window's menu bar unchanged -- and Enter
+  closes it. Shown red (2026-12-08) by a build whose CPU thread skipped the swap and whose caps were
+  not drawn. `--only CASE ...` runs cases alone.
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;

@@ -1566,11 +1566,16 @@ int g_w16_help_back = -1;
 // first, over the drive every program has at its letter; a drive that is
 // an image is a CD-ROM to MSCDEX, labelled from the disc. An image that
 // will not mount leaves no drive, and says why.
+static char g_start_image[W16_PATH_MAX];
+struct w16_disc_start g_w16_disc_start = { 0, g_start_image, 0 };
+
 static void mount_discs(void) {
     struct w16_prefs *p = &g_w16_prefs;
+    int cd_i = (p->cd_letter[0] & ~0x20) - 'D';
+    if (cd_i < 0 || cd_i >= W16_DRIVES) cd_i = 0;
+    g_w16_disc_start.index = cd_i;
     if (p->cd[0]) {
-        int i = (p->cd_letter[0] & ~0x20) - 'D';
-        if (i < 0 || i >= W16_DRIVES) i = 0;
+        int i = cd_i;
         snprintf(p->drive[i], sizeof p->drive[i], "%s", p->cd);
         p->label[i][0] = 0;
         if (!w16_prefs_is_cd(p, (char)('D' + i))) {
@@ -1583,12 +1588,16 @@ static void mount_discs(void) {
         if (!p->drive[i][0] || stat(p->drive[i], &st) != 0 || S_ISDIR(st.st_mode)) continue;
         if (uiso_is_image(p->drive[i]) != 1) continue;
         char point[64], label[64];
+        int was = udrive_image_point(p->drive[i], 0, 0);
+        if (i == cd_i) snprintf(g_start_image, sizeof g_start_image, "%s", p->drive[i]);
         if (udrive_mount_image_wait(p->drive[i], point, sizeof point, 20000) < 0) {
             fprintf(stderr, "w16: drive %c: -- the disc image %s did not mount: %s\n",
                     'D' + i, p->drive[i], strerror(errno));
             p->drive[i][0] = 0;
+            if (i == cd_i) g_start_image[0] = 0;
             continue;
         }
+        if (i == cd_i) g_w16_disc_start.ours = !was;
         if (!p->label[i][0] && uiso_label(p->drive[i], label, sizeof label) == 0) {
             int k = 0;
             for (const char *c = label; *c && k < W16_LABEL_MAX - 1; c++)
@@ -1601,6 +1610,43 @@ static void mount_discs(void) {
             if (n < W16_DRIVES) { p->cd_drives[n] = (char)('D' + i); p->cd_drives[n + 1] = 0; }
         }
     }
+}
+
+// A DISC CHANGED FROM INSIDE THE SANDBOX (the DOS window's Drives menu) IS ASKED OF HLPBROKER: automountd
+// mounts an image for an unsandboxed asker only -- with this process's reach it could read a file it
+// cannot see -- and this process cannot reach the channel's beacon by then either. The broker, started
+// before the sandbox closed, asks for it; where the image went is read here from the mount table.
+#define DISC_WAIT_MS 20000
+
+int w16_disc_mount(const char *image, char *point, size_t cap, int *mounted) {
+    *mounted = 0;
+    if (udrive_image_point(image, point, cap)) return 0;
+    if (uiso_is_image(image) != 1) {
+        errno = ENODEV;
+        return -1;
+    }
+    char line[W16_PATH_MAX + 16];
+    int n = snprintf(line, sizeof line, "DISC\t%s\n", image);
+    if (n >= (int)sizeof line || g_w16_help_fd < 0 || write(g_w16_help_fd, line, (size_t)n) != n) {
+        errno = ENOSYS;
+        return -1;
+    }
+    for (int waited = 0; waited < DISC_WAIT_MS; waited += 100) {
+        if (udrive_image_point(image, point, cap)) {
+            *mounted = 1;
+            return 0;
+        }
+        sys_sleep_ms(100);
+    }
+    errno = ETIMEDOUT;
+    return -1;
+}
+
+void w16_disc_unmount(const char *point) {
+    char line[96];
+    int n = snprintf(line, sizeof line, "UNDISC\t%s\n", point);
+    if (n >= (int)sizeof line || g_w16_help_fd < 0 || write(g_w16_help_fd, line, (size_t)n) != n)
+        fprintf(stderr, "w16: %s stays mounted: no hlpbroker to ask\n", point);
 }
 
 static void start_help_broker(void) {

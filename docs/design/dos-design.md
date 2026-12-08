@@ -1593,6 +1593,61 @@ save state".
   widget. `dos16_check run ... --save-at MS FILE`, `--restore FILE`,
   `--restore-at MS FILE` and `--digest` drive it by hand.
 
+## The Drives menu and the keys sheet as built (2026-12-08)
+
+The maintainer's picks, from PNG mockups over a real DOS prompt: **D1**, a Drives menu of its own with a
+row a drive (rejected D2, discs under Machine, and D3, drive chips in the status bar), and **K1**, the
+window's keys as keycaps grouped under headings (rejected K2, a plain table, and K3, an overlay over the
+picture). Real systems: VirtualBox's Devices > Optical Drives (an image, Remove disk, the recent ones);
+DOSBox-X's Drive menu (a row a letter, each with Change and Eject) and DOSBox's Ctrl+F4, which swaps to a
+drive's next mounted image; GtkShortcutsWindow and Windows 11's shortcut sheets for the keys. SaunaOS
+follows VirtualBox and DOSBox-X for the menu and DOSBox for the key, with one difference: the "next" disc
+is the next image in the same FOLDER, by name, not a list given at mount -- a game's discs sit together
+(WAR2_1.ISO, WAR2_2.ISO), and the folder is the list nobody has to write.
+
+- **The menu**: the CD drive's row (`D:  DISC_ONE`, "CD" before its arrow, at `cd_letter`; with no `cd=`
+  an empty drive is still offered) opens Change disc image... (`uui_filedialog`, its "Disc images" row
+  probing each file with `uiso_is_image()`, starting in the disc's folder), Eject (greyed with none), and
+  Recent -- a greyed heading and the last five images any DOS window used, the one in the drive ticked,
+  newest first in w16's state folder (`recent-discs`; five is the menu's room). A greyed `A:  Floppy`,
+  "Not yet". Swap to the next disc, Ctrl+F4, greyed with no disc or no other image beside it.
+- **Live, for this run**: a worker mounts the image (`uapp_run_then()`; the row reads "Changing the
+  disc..." and greys meanwhile), then the CPU THREAD swaps `g_w16_prefs.drive[]`, `.label[]` and
+  `cd_drives` between two milliseconds, as it serves a snapshot -- the thread reads those strings, so the
+  window never writes them while it runs -- and the drive's current folder goes back to its root. A file
+  the program had open on the old disc may fail later, as with a real disc swap. **Not kept in `cd=`**:
+  hlpbroker's `SET` refuses drives and paths on purpose, so a taken-over w16 cannot rewrite where its
+  drives point; `cd=` (Retro Launcher's panel) stays the disc the program starts with.
+- **Mounting from inside the sandbox goes through hlpbroker.** Found by trying it (2026-12-08): from the
+  sandboxed window `udrive_mount_image_wait()` failed twice over -- the client's liveness check reopens
+  automountd's beacon BY NAME, which the unveil list does not hold (ENOSYS), and with that unveiled,
+  automountd refused the asker (EPERM): it mounts an image for an UNSANDBOXED process only, since a
+  mount made with its reach would let a sandboxed one read a file it cannot see. Opening the channel
+  before the sandbox closes cannot help: the refusal is per request. So the window writes `DISC <path>`
+  (and `UNDISC <point>`) to hlpbroker, started before the sandbox closed and unsandboxed; it asks for a
+  file that is a disc image to be mounted read-only, or an image's mount to go -- what the File Manager
+  offers the same person -- and the window reads where the image went from the mount table, waiting at
+  most 20 s. An image the window mounted itself is unmounted when its disc leaves the drive (best effort:
+  one in use stays); one that was mounted already is left alone.
+- **Eject**: the letter stays a CD-ROM drive (MSCDEX still lists it) whose root is `W16_NO_DISC`
+  (`dosfs16.h`): every path on it is error 15h, drive not ready, and the shell's DIR, TYPE, VOL and a
+  change to the drive say `Not ready reading drive D` -- DOS's words without the Abort, Retry, Fail
+  question, which w16's DOS has no critical-error handler to ask.
+- **The keys sheet** is `uui_shortcuts` (`ui/uui_shortcuts.h`): a table of groups of {keys, text},
+  measured from the font, the caps in the control and outline colours, selectable by row (drag, Ctrl+A,
+  Ctrl+C, a right-click Copy and Select All; a row is the unit -- part of a key's name is no use alone),
+  shown by `uui_shortcuts_open()` in a modal window of its own with the note under a rule and Close, the
+  default button.
+- **The sample discs**: `disc1.iso` and `disc2.iso` in `/usr/share/w16/dos/`, assembled by nasm from
+  `samples/dos/discimg.inc` (a `;dos: iso` source), each a README.TXT saying which disc it is -- no host
+  ISO tool needed to build the image, and something to try the menu on.
+- **Tests**: `dos16_window_test.py`'s `drives_keys` -- the DOS prompt with `cd=disc1.iso`: `type
+  d:\readme.txt` reads disc one, Drives lists D: with A: greyed, Ctrl+F4 swaps to disc two and the same
+  command reads it, Eject leaves "Not ready reading drive D", the Recent file, and the keys sheet's caps
+  drawn with the window's menu bar unchanged and Enter closing it -- red with the CPU thread's swap
+  skipped and with the caps undrawn; `tools/hostchecks/uitest/shortcuts_uitest.c` for the widget's
+  layout, colours, measures and selection, with its control.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

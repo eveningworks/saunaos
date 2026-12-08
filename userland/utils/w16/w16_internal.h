@@ -1246,6 +1246,17 @@ void w16_effect_choose(unsigned k, int keep);
 // w16.c: one of the program's own settings (w16prefs.h's key and its word) kept for its next start
 // through hlpbroker -- the sandbox keeps this process from its settings file. 0, or -1 unsaid.
 int w16_keep_setting(const char *key, const char *word);
+// w16.c: THE CD DRIVE'S DISC AS THE RUN STARTED (mount_discs()), for the DOS window's Drives menu: the
+// letter's index from D:, the image file ("" for a folder or none), and whether this run mounted it --
+// only such an image is unmounted again when the window changes its disc.
+struct w16_disc_start { int index; const char *image; int ours; };
+extern struct w16_disc_start g_w16_disc_start;
+// w16.c: a disc image mounted now, from inside the sandbox, into `point`, *mounted 1 when this call
+// mounted it (0: it already was): 0, or -1 with errno. WAITS on automountd -- a worker thread's call.
+// w16_disc_unmount(): the image mounted at `point` asked to go, never waited for (best effort: a busy
+// one stays).
+int w16_disc_mount(const char *image, char *point, size_t cap, int *mounted);
+void w16_disc_unmount(const char *point);
 // w16.c: the program's last-run record (w16prefs.h): `what` ("ended", "stopped WHY"), the call it
 // lacked (or NULL), and more lines (NULL none) -- a DOS run's `exit` and `used`.
 void w16_record_last(const char *what, const char *missing, const char *more);

@@ -389,6 +389,15 @@ static int cmp_names(const void *a, const void *b) { return strcasecmp(*(char *c
 // spec a folder itself (no wildcard) lists that folder's every name.
 struct spec { char dir[DOS_PATH * 2], host[1024], pat[DOS_PATH]; };
 
+// A CD-ROM drive with no disc in it (Drives > Eject): DOS's own words for it, MSCDEX's drive a CD-ROM.
+// 1 when `spec`'s drive -- its own letter, else the current one -- is such a drive, and it was said.
+static int not_ready(struct dos16 *d, const char *spec) {
+    char k = spec[0] && spec[1] == ':' ? spec[0] : w16_dos_cwd()[0];
+    if (!w16_dos_no_disc(k)) return 0;
+    outf(d, "Not ready reading drive %c\r\n", (char)toupper((unsigned char)k));
+    return 1;
+}
+
 static int spec_of(const char *spec, struct spec *s) {
     char host[1024], full[DOS_PATH * 2];
     struct stat st;
@@ -888,6 +897,8 @@ static enum run c_cd(struct dos16 *d, struct dos16_shell *sh, char *a) {
 }
 
 static void change_drive(struct dos16 *d, char letter) {
+    char spec[3] = { letter, ':', 0 };
+    if (not_ready(d, spec)) return;
     if (w16_dos_set_drive(letter)) out(d, "Invalid drive specification\r\n");
 }
 
@@ -1198,6 +1209,7 @@ static enum run c_dir(struct dos16 *d, struct dos16_shell *sh, char *a) {
     if (env) dir_parse(env, &op, 0, 0);
     dir_parse(a, &op, spec_s, sizeof spec_s);
     struct spec s;
+    if (not_ready(d, spec_s)) return R_DONE;
     if (spec_of(spec_s[0] ? spec_s : "*.*", &s)) { out(d, "Path not found\r\n"); return R_DONE; }
     struct dir_out o = { .d = d, .keep = op.page };
     char label[64];
@@ -1231,6 +1243,7 @@ static enum run c_type(struct dos16 *d, struct dos16_shell *sh, char *a) {
     a = skip_blanks(a);
     if (!*a) { out(d, "Required parameter missing\r\n"); return R_DONE; }
     if (has_wild(a)) { out(d, "Invalid filename or file not found\r\n"); return R_DONE; }
+    if (not_ready(d, a)) return R_DONE;
     int fh = w16_open_dos(a, 0, 0, 0, 0);
     if (fh < 0) { out(d, "File not found\r\n"); return R_DONE; }
     char buf[4096];
@@ -1494,6 +1507,8 @@ static enum run c_vol(struct dos16 *d, struct dos16_shell *sh, char *a) {
     char k = a[0] && a[1] == ':' ? (char)toupper((unsigned char)a[0]) : w16_dos_cwd()[0];
     char label[64];
     if (!w16_dos_root(k)) { out(d, "Invalid drive specification\r\n"); return R_DONE; }
+    char spec[3] = { k, ':', 0 };
+    if (not_ready(d, spec)) return R_DONE;
     if (w16_dos_label(k, label, sizeof label)) outf(d, "\r\n Volume in drive %c is %s\r\n", k, label);
     else outf(d, "\r\n Volume in drive %c has no label\r\n", k);
     return R_DONE;

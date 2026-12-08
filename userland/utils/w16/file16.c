@@ -50,7 +50,7 @@ int w16_drive_is_cd(char d) {
 int w16_drive_label_of(char d, char *out, size_t cap) {
     const char *root = w16_drive_root(d);
     char label[W16_LABEL_MAX];
-    if (!root || !w16_drive_label(&g_w16_prefs, d, root, label)) return 0;
+    if (!root || !strcmp(root, W16_NO_DISC) || !w16_drive_label(&g_w16_prefs, d, root, label)) return 0;
     snprintf(out, cap, "%s", label);
     return 1;
 }

@@ -27,6 +27,12 @@
 // keeps what a DOS program's window changed -- its menu bar, Alt+Enter, "Run with HIMEM only" -- the same
 // way, for the keys in SETTABLE alone: the window's own, never a drive or a path.
 //
+// IT CHANGES A DOS WINDOW'S DISC: `DISC` and a disc image's path asks automountd to mount it, `UNDISC`
+// and a /media point to unmount the image there -- automountd does either for an unsandboxed asker only,
+// and w16's sandbox is closed by the time a person picks a disc. Only a file that IS a disc image, read
+// only, and only an image's mount: what the File Manager offers the same person. The window reads where
+// the image went from the mount table; nothing comes back on the pipe.
+//
 // IT ANSWERS ON ITS STANDARD OUTPUT WHEN A HELP WINDOW CLOSES, so the program's FindWindow can wait
 // on it as on Windows (WinBench waits for its licence's window to come and go). Each OPEN and
 // WINHELP line is numbered from 1 in the order received, and `CLOSED\tN` says window N is gone --
@@ -39,6 +45,8 @@
 #include <pthread.h>
 #include "rt/sys.h"
 #include "common/w16prefs.h"
+#include "base/udrive.h"
+#include "base/uiso.h"
 
 #define VIEWER "/bin/wm/apps/hlpview"
 #define LINE_MAX_BYTES 4096
@@ -146,6 +154,14 @@ static int build(char *line, char **argv, int max) {
     return n >= 2 && argv[n - 1][0] == '/';
 }
 
+// automountd's answers to the discs asked for: read, so its replies never fill the channel, and a
+// refusal said in the log.
+static void drain_drives(void) {
+    struct udrive_msg m;
+    while (udrive_take_reply(&m))
+        if (m.result) fprintf(stderr, "hlpbroker: automountd refused a disc: %s\n", strerror(-m.result));
+}
+
 int main(void) {
     // NOT SANDBOXED, on purpose: a child inherits its parent's promises and path list
     // (abi/sandbox_abi.h), so a broker that pledged would leave the viewer without a window. What
@@ -180,6 +196,14 @@ int main(void) {
             if (word) *word++ = 0;
             if (!program[0] || !word || w16_prefs_save_word(program, key, word, SETTABLE) < 0)
                 fprintf(stderr, "hlpbroker: could not save %s's %s\n", program, key);
+            continue;
+        }
+        if (!strncmp(line, "DISC\t/", 6) || !strncmp(line, "UNDISC\t/media/", 14)) {
+            drain_drives();
+            const char *path = strchr(line, '\t') + 1;
+            int ok = line[0] == 'D' ? uiso_is_image(path) == 1 && udrive_ask_mount_image(path) == 0
+                                    : udrive_ask_eject_image(path) == 0;
+            if (!ok) fprintf(stderr, "hlpbroker: could not ask for %s to be %s\n", path, line[0] == 'D' ? "mounted" : "unmounted");
             continue;
         }
         if (!strcmp(line, "QUIT")) { close_child(); continue; }

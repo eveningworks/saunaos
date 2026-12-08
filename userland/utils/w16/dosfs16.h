@@ -18,6 +18,11 @@
 #define E_ACCESS 5
 #define E_HANDLE 6
 #define E_DRIVE  15
+#define E_NOT_READY 0x15
+
+// A CD-ROM drive with NO DISC in it (the DOS window's Drives > Eject, dosapp16.c): w16_drive_root()
+// answers this, so the letter stays a drive, and every path on it is E_NOT_READY -- never a host path.
+#define W16_NO_DISC "(no disc)"
 
 // What the program it serves provides: the drives' folders on the host ("" for Z:, the root; NULL
 // for a letter that is no drive), a drive's volume label (0 when it has none), and the trace.
@@ -38,6 +43,10 @@ int w16_dos_label(char d, char *out, size_t cap);
 // drive (not the current one). 0, or a DOS error (E_DRIVE, E_PATH, E_ACCESS). w16_dos_mounted(): MOUNT's.
 int w16_dos_mount(char d, const char *host);
 int w16_dos_mounted(char d);
+// Drive d's disc was changed under the machine (the DOS window's Drives menu): its folder is its root.
+void w16_dos_disc_changed(char d);
+// Drive d is a CD-ROM drive with no disc in it.
+int w16_dos_no_disc(char d);
 const char *w16_dos_cwd(void);                    // the current drive's folder, a full DOS path
 const char *w16_dos_drive_cwd(char d);            // drive d's folder; NULL for a letter that is no drive
 int w16_dos_set_drive(char d);                    // d current, with the folder it had: 0, or E_DRIVE

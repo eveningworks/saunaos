@@ -2739,11 +2739,12 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	done
 	# Its DOS programs (docs/design/dos-design.md): .COM and MZ files assembled here from
 	# userland/utils/w16/samples/dos/*.asm by nasm; a source that says `;dos: exe` writes its own
-	# MZ header and is named .exe.
+	# MZ header and is named .exe, and one that says `;dos: iso` is a sample disc image (discimg.inc).
 	mkdir -p $(SEED_DIR)/sync/usr/share/w16/dos
 	for s in userland/utils/w16/samples/dos/*.asm; do \
 		ext=com; grep -Eq '^[[:space:]]*;dos:[[:space:]]*exe([[:space:]]|$$)' $$s && ext=exe; \
-		nasm -f bin $$s -o $(SEED_DIR)/sync/usr/share/w16/dos/$$(basename $$s .asm).$$ext || exit 1; \
+		grep -Eq '^[[:space:]]*;dos:[[:space:]]*iso([[:space:]]|$$)' $$s && ext=iso; \
+		nasm -f bin -i userland/utils/w16/samples/dos/ $$s -o $(SEED_DIR)/sync/usr/share/w16/dos/$$(basename $$s .asm).$$ext || exit 1; \
 	done
 	# ...and the guard (tools/lib/iso_guard.py) judges userland/ against build/userland, where no sample lands:
 	# a stamp there says the samples were built after their source changed.
