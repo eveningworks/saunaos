@@ -12,17 +12,23 @@ changed (2026-12-09, docs/decisions/workflow.md):
     contents hash differently, and a gzip file with no stamp keeps its raw
     bytes, so the same payload re-encoded is a change;
   - the build's stamps are masked: two files that differ only in the
-    commit id hash the same;
+    commit id hash the same; and a clean build's and a "-dirty" build's
+    stamps, each in an array of the fixed size (SAUNAOS_STAMP_ARRAY), hash
+    the same -- the longer id leaves less padding, which is hashed as one
+    NUL -- while a change after the padding, a zeroed object after the
+    array growing, or a NUL run after no stamp growing, is still a change;
   - a listing whose names change from run to run (build/'s top, the
     scratch homes under build/hostui/root) is no host input, while one
     elsewhere -- deeper build/, seed/, tools/ -- still is.
 
-`--positive-control` hashes the gzip files without decompressing and
-records every listing, so the gzip and the listing checks fail.
+`--positive-control` hashes the gzip files without decompressing, keeps
+a stamp array's padding as it is, and records every listing, so the gzip, the
+dirty-build and the listing checks fail.
 """
 
 RUNNER = {
-    "covers": "gui_regress's input cache: gzip files by content, stamps masked, build-output listings ignored",
+    "covers": "gui_regress's input cache: gzip files by content, stamps masked (a dirty build's too), build-output "
+              "listings ignored",
     "gate": True,
 }
 
@@ -118,6 +124,35 @@ def main():
         m2 = fsdeps_cache.file_hash(put("m2", b"head SaunaOS (0123456aa) tail"))
         check("two files differing only in the commit id hash the same", m1 == m2)
 
+        # A clean and a dirty build: the banner in a fixed-size array, other data after it.
+        def build(bid, stamp, after=b"\x55next object"):
+            banner = b"SaunaOS 0.7.0-dev (" + bid + b") built " + stamp
+            n = fsdeps_cache.STAMP_BYTES
+            return b"code " * 50 + banner + b"\0" * (n - len(banner)) + after + b"\0" * 8
+        unpad = fsdeps_cache._unpad
+        try:
+            if a.positive_control:
+                fsdeps_cache._unpad = lambda data, stamps: data
+            fsdeps_cache._STAMPS = [b"0123456ff", b"2026-12-09 18:00:01"]
+            c1 = fsdeps_cache.file_hash(put("clean", build(b"0123456ff", b"2026-12-09 18:00:01")))
+            c3 = fsdeps_cache.file_hash(put("changed", build(b"0123456ff", b"2026-12-09 18:00:01",
+                                                             b"\x56next object")))
+            # A zeroed object after the array, grown past STAMP_BYTES from the stamp: a change.
+            c4 = fsdeps_cache.file_hash(put("zeros", build(b"0123456ff", b"2026-12-09 18:00:01",
+                                                           b"\0" * 64 + b"\x55next object")))
+            fsdeps_cache._STAMPS = [b"0123456aa-dirty", b"0123456aa", b"2026-12-09 19:30:45"]
+            c2 = fsdeps_cache.file_hash(put("dirty", build(b"0123456aa-dirty", b"2026-12-09 19:30:45")))
+        finally:
+            fsdeps_cache._unpad = unpad
+            fsdeps_cache._STAMPS = None
+        check("a clean and a dirty build's fixed-size stamp arrays hash the same", c1 == c2)
+        check("...and a change after the padding is still a change", c1 != c3)
+        check("...and a zeroed object after the array, grown past the stamp's reach, is still a change",
+              c1 != c4)
+        z1 = fsdeps_cache.file_hash(put("z1", b"no stamp here" + b"\0" * 10 + b"x"))
+        z2 = fsdeps_cache.file_hash(put("z2", b"no stamp here" + b"\0" * 12 + b"x"))
+        check("a NUL run after no stamp keeps its length", z1 != z2)
+
     got = listings(a.positive_control)
     check("build/'s top and a scratch home under build/hostui/root are no host input",
           "build/" not in got and SCRATCH + "/" not in got, sorted(got))
@@ -126,7 +161,7 @@ def main():
     if fails:
         print(f"fsdeps_cache_hostcheck: FAILED -- {len(fails)} check(s)")
         return 1
-    print("fsdeps_cache_hostcheck: ok -- 7 checks")
+    print("fsdeps_cache_hostcheck: ok -- 11 checks")
     return 0
 
 

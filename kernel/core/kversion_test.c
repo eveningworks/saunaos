@@ -14,7 +14,7 @@
 
 // The id as an array, as kversion.c keeps it: a literal here would be a string the linker merges
 // others into, and move them with every commit id (tools/checks/check_stamps.py).
-static const char want_id[] = SAUNAOS_BUILD_ID;
+SAUNAOS_STAMP_ARRAY(want_id, SAUNAOS_BUILD_ID);
 
 KTEST("kversion", "the provider answers with this build's identity") {
     struct query_version v;
@@ -36,12 +36,12 @@ KTEST("kversion", "nothing was truncated into the record") {
     // real one -- which compares unequal to userland's and would raise
     // a mismatch warning on a machine that has none.
     KTEST_ASSERT(k_strlen(SAUNAOS_VERSION)  < 16);
-    KTEST_ASSERT(sizeof want_id - 1 < 24);
+    KTEST_ASSERT(k_strlen(want_id) < 24);
 
     struct query_version v;
     k_memset(&v, 0, sizeof v);
     query_read(QUERY_VERSION, 0, &v, sizeof v);
-    KTEST_ASSERT_EQ((int)k_strlen(v.build_id), (int)(sizeof want_id - 1));
+    KTEST_ASSERT_EQ((int)k_strlen(v.build_id), (int)k_strlen(want_id));
 }
 
 KTEST("kversion", "the banner names the version, the build and the time") {

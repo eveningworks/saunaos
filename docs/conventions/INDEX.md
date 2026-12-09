@@ -1247,6 +1247,6 @@ whenever a headline here tells you something you did not already know.
   - Side by side, one per core
   - Cheap setup per worker over shared mutable state
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
-- [A BUILD STAMP IS AN ARRAY, NEVER A STRING LITERAL](build.md#a-build-stamp-is-an-array-never-a-string-literal)
+- [A BUILD STAMP IS A FIXED-SIZE ARRAY, NEVER A STRING LITERAL](build.md#a-build-stamp-is-a-fixed-size-array-never-a-string-literal)
 
 <!-- 1173 conventions. -->

@@ -25,10 +25,12 @@ the full SHA and the build time are compiled into the kernel, toywm, tosh
 and others (kernel/include/api/version.h, build_date.h, build_stamp.h;
 which values, stamps() reads from the BUILT kernel),
 so unmasked every commit would rerun every tool. A `-dirty` id is longer
-than a clean one, which moves everything after it in a binary, so an
-uncommitted build and a commit never match -- which is why a tool keeps
-its last few passing entries (KEEP), and a gate on a commit is compared
-with the last gate on a commit.
+than a clean one; every stamp is an array of one fixed size
+(SAUNAOS_STAMP_ARRAY, version.h), so that moves nothing after it, and
+the NUL padding that ends a string holding a stamp is hashed as one NUL
+-- so an uncommitted build of a commit's source matches the commit. Only
+what really differs differs: the About programs say "plus local
+changes". A tool still keeps its last few passing entries (KEEP).
 
 WHAT IT CANNOT SEE, stated plainly: what a NON-Python program the tool
 starts reads on the host (a `make`, a shell script), timing (a flaky tool's pass is
@@ -71,7 +73,9 @@ RUN_FILES = ("build/kernel.bin", "build/grub-disk.cfg", "tools/build/seed_disk.p
              # command line, and the per-tool flags and environment.
              "tools/lib/vm.py", "tools/runners/gui_regress.py")
 INCOMPLETE = "!incomplete"
-VERSION = 1
+STAMP_MARK = b"\x01stamp\x01"   # a stamp masked
+STAMP_BYTES = 256                # version.h's SAUNAOS_STAMP_BYTES: a stamp array's size
+VERSION = 2          # 2: stamps of a fixed size, their padding hashed as one NUL
 KEEP = 4             # passing entries kept per tool, newest first
 GZIP_MAX = 256 << 20 # a gzip file larger than this inflated is hashed as it is (file_hash())
 # The generated headers whose string values are masked (gen_version.sh).
@@ -157,10 +161,41 @@ def file_hash(path):
                 data = inner
         except zlib.error:
             pass
-    for s in _STAMPS:
-        if s in data:
-            data = data.replace(s, b"\0stamp\0")
+    if any(s in data for s in _STAMPS):
+        data = _unpad(data, _STAMPS)
+        for s in _STAMPS:                # longest first: an id with "-dirty" before the id
+            data = data.replace(s, STAMP_MARK)
     return _sha(data)
+
+
+def _unpad(data, stamps):
+    """`data` with the padding after each string holding a stamp cut to one NUL, up to STAMP_BYTES
+    past the stamp: the array SAUNAOS_STAMP_ARRAY made ends before that, and a longer id ("-dirty") leaves
+    less padding in it. The bound is the stamp's, not the array's start, which the bytes cannot show; a
+    clean and a dirty build have the stamp at the same place, so both are cut to the same point."""
+    cuts = set()
+    for s in stamps:
+        at = data.find(s)
+        while at >= 0:
+            end = data.find(b"\0", at)
+            if end >= 0:
+                stop = end + 1
+                limit = at + STAMP_BYTES
+                while stop < limit and stop < len(data) and data[stop] == 0:
+                    stop += 1
+                if stop > end + 1:
+                    cuts.add((end + 1, stop))
+            at = data.find(s, at + 1)
+    if not cuts:
+        return data
+    out, pos = [], 0
+    for a, b in sorted(cuts):
+        if a < pos:
+            continue
+        out.append(data[pos:a])
+        pos = b
+    out.append(data[pos:])
+    return b"".join(out)
 
 
 class Hasher:

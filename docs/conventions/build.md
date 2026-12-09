@@ -1467,10 +1467,12 @@ already match, finds the volume the way every host tool does
 filesystem; copy the image and boot the copy (`tools/lib/vm.py --disk`).
 `tools/tests/gate/todisk_test.py` is its check, in `preflight.sh`.
 
-## A BUILD STAMP IS AN ARRAY, NEVER A STRING LITERAL
+## A BUILD STAMP IS A FIXED-SIZE ARRAY, NEVER A STRING LITERAL
 
 The commit id, the full SHA and the build date or time are compiled in as
-`const char x[] = SAUNAOS_BUILD_ID;` -- the kernel's in
+`SAUNAOS_STAMP_ARRAY(x, SAUNAOS_BUILD_ID);` (`version.h`: a
+`static const char x[SAUNAOS_STAMP_BYTES]`, the value asserted to fit) --
+the kernel's in
 `kernel/core/kversion.c` (others call `kversion_full()`), ring 3's from
 `base/ubuild.h` -- never as a literal or a concatenation
 (`"SaunaOS " SAUNAOS_VERSION_FULL`). A literal goes to a section GNU ld
@@ -1478,8 +1480,12 @@ tail-merges, so another string ending the same way is stored inside it
 and moves with every commit id: the binary changes with nothing changed,
 and gui_regress's input cache reran every tool for a ktest's `"ff"`
 inside `"0cc6fd4ff"` (`docs/decisions/workflow.md`). An array is plain
-`.rodata`, never merged. `tools/checks/check_stamps.py` refuses a stamp in
-a merged section (`stamp-ok:` in the source waives it), and a port that
+`.rodata`, never merged. And of ONE FIXED SIZE: an array sized by its
+string grows 6 bytes with a `-dirty` id and moves everything after it, so
+a build made with anything uncommitted missed every cached GUI tool.
+`tools/checks/check_stamps.py` refuses a stamp in a merged section or in a
+data symbol of any other size (`stamp-ok:` in the source waives it), and a
+port that
 bakes in `__DATE__`/`__TIME__` compiles with `SOURCE_DATE_EPOCH` set to
 the time of the last commit to that port's own folder, as sdl2-compat's
 rule does -- never HEAD's, which every commit moves.

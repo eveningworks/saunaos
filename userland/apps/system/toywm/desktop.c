@@ -1731,8 +1731,8 @@ void desktop_draw_icons(void) {
     {
         // Arrays, not literals: a stamp in a merged string section moves other strings with every build
         // (base/ubuild.h, tools/checks/check_stamps.py).
-        static const char line_version[] = "SaunaOS " SAUNAOS_VERSION_FULL;
-        static const char line_built[] = "built " SAUNAOS_BUILD_DATE;
+        SAUNAOS_STAMP_ARRAY(line_version, "SaunaOS " SAUNAOS_VERSION_FULL);
+        SAUNAOS_STAMP_ARRAY(line_built, "built " SAUNAOS_BUILD_DATE);
         const char *lines[2] = { line_version, line_built };
         // SHADOWED AND TRANSPARENT, because the backdrop is a
         // user-chosen photograph. This was a dim blue on a hardcoded

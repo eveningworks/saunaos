@@ -144,6 +144,23 @@ cat > "$TMP" << EOF
 #define SAUNAOS_SOURCE_URL "$SOURCE_URL"
 #define SAUNAOS_SOURCE_EXACT $SOURCE_EXACT
 
+// A STAMP IS COMPILED AS AN ARRAY OF THIS FIXED SIZE (SAUNAOS_STAMP_ARRAY), never
+// sized by its string: a "-dirty" id is longer, and an array that grew with it
+// would move everything after it, so the GUI suite's input cache
+// (tools/lib/fsdeps_cache.py), which masks the stamp's bytes, would see a
+// clean and a dirty build of the same source as different everywhere. Never a
+// literal either (tools/checks/check_stamps.py).
+#define SAUNAOS_STAMP_BYTES 256
+#ifdef __cplusplus
+#define SAUNAOS_STAMP_ARRAY(name, value) \\
+    static_assert(sizeof(value) <= SAUNAOS_STAMP_BYTES, #name " outgrew SAUNAOS_STAMP_BYTES"); \\
+    static const char name[SAUNAOS_STAMP_BYTES] = value
+#else
+#define SAUNAOS_STAMP_ARRAY(name, value) \\
+    _Static_assert(sizeof(value) <= SAUNAOS_STAMP_BYTES, #name " outgrew SAUNAOS_STAMP_BYTES"); \\
+    static const char name[SAUNAOS_STAMP_BYTES] = value
+#endif
+
 #endif
 EOF
 

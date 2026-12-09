@@ -564,11 +564,10 @@ commit checked out while the binaries stay the last build's, and masking
 with that id hashed every binary as changed (measured: a tools-only
 commit, then a full run that skipped nothing). Masking makes an unchanged rebuild hash the same -- measured:
 the build is otherwise byte-reproducible. A `-dirty` id is longer than a
-clean one, which moves everything after it, so an uncommitted build and a
-commit never match; four entries are kept per tool so a gate on a commit
-meets the last gate on a commit while uncommitted iterations meet each
-other. Moving the stamps out of the binaries (an `/etc/os-release`) would
-remove that, and was not needed to make the cache work.
+clean one, and until the stamps had a fixed size (below) that moved
+everything after it, so an uncommitted build and a commit never matched;
+four entries are kept per tool. Moving the stamps out of the binaries (an
+`/etc/os-release`) was not needed to make the cache work.
 
 **Masking was not enough: a stamp must also be an ARRAY** (2026-12-09).
 The first commit-to-commit run after the cache landed skipped nothing:
@@ -592,7 +591,20 @@ is an object check rather than a standing two-id relink: the kernel links
 in two passes around generated tables, and the check covers ring 3 in a
 second as well.
 
-Measured after that: a docs-only commit's run skipped 163 of 173 tools in
+**And a FIXED size** (2026-12-09, evening). The first code change's run
+after that skipped 1 of 172 tools: preflight's build was `-dirty` (a docs
+edit landed during its `make`), and each stamp array, sized by its string,
+grew 6 bytes and moved everything after it. Every stamp is now
+`SAUNAOS_STAMP_ARRAY` -- `SAUNAOS_STAMP_BYTES` long, the value asserted to
+fit -- and the cache hashes a stamp as a marker with no NUL in it and the
+NUL run ending a string that holds one as one NUL, since a longer id
+leaves less padding. Linux's `linux_banner[]` is sized by its string,
+which is enough where nothing caches on a binary's bytes. Measured: the same source built as
+`11dc5de34` and as `11dc5de34-dirty` gives the same masked `kernel.bin`,
+`tosh`, `toywm`, Settings and `w16`. The About programs still differ, as
+they should: they say "plus local changes".
+
+Measured after the array change: a docs-only commit's run skipped 163 of 173 tools in
 3 minutes (16 before). A clean rebuild of one commit then showed the rest:
 `/install/kernel.bin` is the kernel GZIPPED, whose stream hides the
 stamps from masking and whose header carries the build's time, so a gzip

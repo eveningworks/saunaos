@@ -545,7 +545,7 @@ Full entries: [`docs/tools/checks.md`](tools/checks.md).
 - `check_optional_components.py` -- The optional components in data/components/ are well-formed, disjoint and GPL-complete
 - `check_runners.py` -- A test no runner runs: one outside tools/tests/ and hostchecks/, or without a RUNNER header
 - `check_signals.py` -- Every signal abi/signal_abi.h defines has a name in kernel/lib/ksignal.c
-- `check_stamps.py` -- A build stamp compiled as a string literal, where the linker merges other strings into it
+- `check_stamps.py` -- A build stamp compiled as a string literal, or in an array not of the fixed stamp size
 - `check_syscalls.py` -- No two syscalls share a number
 - `check_test_sleeps.py` -- a test tool may not gain a FIXED SLEEP
 - `check_text_loops.py` -- Fail the build on a BYTE of a string measured or drawn as a CHARACTER

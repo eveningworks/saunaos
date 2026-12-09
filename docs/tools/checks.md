@@ -96,8 +96,11 @@ naming what it found; it is in the gate the moment it is saved.
   read, and the stamp's bytes must not sit in a `SHF_MERGE|SHF_STRINGS`
   section, where GNU ld tail-merges other strings into it and moves them
   with every commit id -- which made gui_regress's input cache rerun every
-  tool (`docs/decisions/workflow.md`). Keep stamps in arrays:
-  `kernel/core/kversion.c`, `userland/libs/base/ubuild.h`. Needs the
+  tool (`docs/decisions/workflow.md`); nor in a data symbol whose size is
+  not `SAUNAOS_STAMP_BYTES` -- an array sized by its string grows with a
+  `-dirty` id and moves what follows it. Keep stamps in
+  `SAUNAOS_STAMP_ARRAY`s: `kernel/core/kversion.c`,
+  `userland/libs/base/ubuild.h`. Needs the
   build; waiver `stamp-ok:` in the object's source.
 - **`check_deps.py`** -- proves the build's header dependency tracking
   is actually live: touches one header per build directory (discovered

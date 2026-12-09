@@ -17,11 +17,13 @@
 // tail-merges, so a shorter string ending the same way ("ff" in a test,
 // against an id ending ...ff) is stored inside it and moves with every
 // commit id -- the kernel's bytes change with no kernel change
-// (tools/checks/check_stamps.py). Linux's linux_banner[] is an array too.
-static const char k_banner[] = "SaunaOS " SAUNAOS_VERSION " (" SAUNAOS_BUILD_ID ") built " SAUNAOS_BUILD_STAMP;
-static const char k_full[] = SAUNAOS_VERSION_FULL;
-static const char k_build_id[] = SAUNAOS_BUILD_ID;
-static const char k_stamp[] = SAUNAOS_BUILD_STAMP;
+// (tools/checks/check_stamps.py). Linux's linux_banner[] is an array too;
+// these are of one FIXED size, so a "-dirty" id moves nothing after them
+// (SAUNAOS_STAMP_ARRAY, version.h).
+SAUNAOS_STAMP_ARRAY(k_banner, "SaunaOS " SAUNAOS_VERSION " (" SAUNAOS_BUILD_ID ") built " SAUNAOS_BUILD_STAMP);
+SAUNAOS_STAMP_ARRAY(k_full, SAUNAOS_VERSION_FULL);
+SAUNAOS_STAMP_ARRAY(k_build_id, SAUNAOS_BUILD_ID);
+SAUNAOS_STAMP_ARRAY(k_stamp, SAUNAOS_BUILD_STAMP);
 
 const char *kversion_banner(void) { return k_banner; }
 
