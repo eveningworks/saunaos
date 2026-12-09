@@ -117,7 +117,10 @@ emitting). What it became, where the plan below left room:
   as the helper. Transfers of control, far calls and interrupts still
   end a block (they can run the program again, and a nested run could
   flush the arena under the waiting block); the x87 is called out or
-  translated since 2026-12-06 ("The x87 in translated code").
+  translated since 2026-12-06 ("The x87 in translated code"), and a far
+  transfer between the program's own code segments goes on in
+  translated code since 2026-12-09 ("Far transfers in 16-bit protected
+  mode").
 - Self-modifying code by 64-byte LINES rather than whole pages: a page
   holds code and the data next to it; a block start whose block keeps
   being dropped is left to the interpreter (DOSBox's answer; a whole page
@@ -604,7 +607,8 @@ million runs).
   measured as noise, and taken out. What is left of Duke's dispatcher
   runs is DOS/4GW's interrupt path in 16-bit protected mode: blocks
   ending at RETF (3.6 million), LAR (2.0 million), IRET (1.2 million),
-  far CALL and INT, none of which this mode translates.
+  far CALL and INT, none of which this mode then translated (since
+  2026-12-09 it does: "Far transfers in 16-bit protected mode").
 - **Tested** by `cpu16_check.c`'s `jit_patch_test()` (Heretic's shape: a
   RET moved through eight pieces 300 times, few drops, mostly
   translated, the stores beside the loop not exits) and
