@@ -57,6 +57,7 @@
 #include "common/w16prefs.h"
 #include "base/udrive.h"
 #include "base/uiso.h"
+#include "base/ucue.h"
 #include "base/ufatimg.h"
 #include "query_abi.h"
 #include <errno.h>
@@ -277,13 +278,17 @@ int main(void) {
         }
         if (!strncmp(line, "DISC\t/", 6)) {
             drain_drives();
-            const char *path = line + 5;
-            int err = disc_refused(path, start, 0);
+            // A sheet's age says nothing of its data file's, which is what the kernel will read.
+            int sheet;
+            char *data = ucue_data_file(line + 5, &sheet);
+            const char *path = data ? data : line + 5;
+            int err = data ? disc_refused(path, start, 0) : ENODEV;
             if (!err && udrive_ask_mount_image(path) != 0) err = ENOSYS;
             if (err) {
                 fprintf(stderr, "hlpbroker: %s not mounted for the window: %s\n", path, strerror(err));
                 report_disc(err);
             }
+            free(data);
             continue;
         }
         if (!strcmp(line, "QUIT")) { close_child(); continue; }

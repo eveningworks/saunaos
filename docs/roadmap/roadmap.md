@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 238 | 352 |
+| [The GUI](#the-gui) | 238 | 356 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **666** | **1076** |
+| **Total** | **666** | **1080** |
 <!-- END at-a-glance -->
 
 
@@ -780,13 +780,13 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] w16's JIT leaves a block at every own-protected-mode segment load to another selector: any changed hidden descriptor bumps desc_gen
 - [ ] DOS's selector 40h is unknown to DPMI's own calls (0006h, 000Bh) and to the DOS extension's pointers; only a segment register loads it
 - [ ] w16's JIT keeps c->jseg across a real-mode reload of the same selector value -- found by reading, not reproduced
-- [ ] DOS: Its CD and As drive in Retro Launcher's DOS panel, as Windows programs have them (picked 2026-12-07)
-- [ ] DOS: MSCDEX on the DOS side (INT 2Fh 15xxh and 1510h's device requests), as kernel16.c answers Windows programs
-- [ ] DOS: .cue/.img disc images -- a MODE1/2352 data track read as 2048-byte blocks (Warcraft II's two discs)
-- [ ] DOS: CD audio -- a .cue's audio tracks played through MSCDEX's requests, timed by emulated time (Warcraft II's music)
+- [ ] DOS: MSCDEX's 150Fh (a directory entry) and a driver called through its device header's own entry points
+- [ ] DOS: a CD that is a folder has no sectors to read raw (READ LONG, 1508h) and no music
+- [ ] A .cue whose data track does not start its file (a pregap held in the file, a CD-Extra's music first) does not mount
+- [ ] Windows programs' MSCDEX (kernel16.c) answers only 1500h-150Dh: no device requests, so no CD audio
 - [ ] DOS snapshots survive a w16 update: named fields with versions, QEMU's VMState shape (picked 2026-12-07)
 
-*39 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*43 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

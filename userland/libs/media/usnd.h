@@ -188,6 +188,7 @@ extern const struct usnd_codec usnd_codec_mp2;   // MPEG-1 Layer II
 extern const struct usnd_codec usnd_codec_mid;   // renders through a SoundFont
 extern const struct usnd_codec usnd_codec_flac;  // lossless, every depth to 32 bits
 extern const struct usnd_codec usnd_codec_vid;   // a video file's sound (media/uvid.h)
+extern const struct usnd_codec usnd_codec_ogg;   // Ogg Vorbis, through stb_vorbis
 
 // --- playback ---------------------------------------------------------
 //

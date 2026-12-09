@@ -128,6 +128,7 @@ RUNNER = {
 
 import argparse
 import functools
+import math
 import os
 import re
 import shutil
@@ -148,7 +149,7 @@ W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
            "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
-           "vbe16.c", "snap16.c", "dossnap16.c"]
+           "vbe16.c", "snap16.c", "dossnap16.c", "cdrom16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
            "snap16.h", "dossnap16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
@@ -164,7 +165,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm",
-           "tools/w16/dos/latchtest.asm"]
+           "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -182,6 +183,12 @@ static inline int sys_shm_open(const char *name, uint64_t len, int flags) {
     if (fd >= 0 && ftruncate(fd, (off_t)len) != 0) { close(fd); return -1; }
     return fd;
 }
+static inline int sys_stat(const char *path, struct sys_stat *st) {   // base/ufile.c's, for a .cue
+    struct stat h;
+    if (stat(path, &h)) return -1;
+    st->size = (uint64_t)h.st_size;
+    return 0;
+}
 static inline int sys_shm_unlink(const char *name) {
     char n[64];
     snprintf(n, sizeof n, "/%s", name);
@@ -189,12 +196,17 @@ static inline int sys_shm_unlink(const char *name) {
 }
 """
 
-# usnd.c's one function the SoundFont reader calls, without the rest of usnd.c.
-USND_FAIL_C = r"""
-#include <stdio.h>
-void usnd_fail(const char *msg);
-void usnd_fail(const char *msg) { fprintf(stderr, "usnd: %s\n", msg); }
+# usnd.c's codec table names two codecs a CD's music never is: a MIDI file and a video's soundtrack.
+USND_STUBS_C = r"""
+#include "media/usnd.h"
+#include "media/usnd_internal.h"
+static int no(const uint8_t *d, size_t n) { (void)d; (void)n; return 0; }
+const struct usnd_codec usnd_codec_mid = { .name = "midi", .probe = no };
+const struct usnd_codec usnd_codec_vid = { .name = "video", .probe = no };
 """
+# The decoders a .cue's music goes through (cdrom16.c), compiled where they are: usnd_ogg.c includes the
+# vendored stb_vorbis by its path from there.
+CD_MEDIA = ("usnd.c", "usnd_wav.c", "usnd_flac.c", "usnd_mp3.c", "usnd_mp2.c", "usnd_mpsynth.c", "usnd_ogg.c")
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
@@ -530,6 +542,13 @@ CONTROLS = [
      "vbeS"),
     ("16-bit pixels read as their bytes", "vbe16.c", "    case 16: {\n        uint32_t r = px >> 11",
      "    case 99: {\n        uint32_t r = px >> 11", "vbeH"),
+    ("a cooked read keeps the sector's header", "cdrom16.c", "(off_t)(byte + at)) == (ssize_t)n", "(off_t)(byte + at * 0)) == (ssize_t)n",
+     "cd"),
+    ("a snapshot forgets the music", "cdrom16.c", "        c->playing = c->disc && v[1];",
+     "        c->playing = 0 && v[1];", "cd"),
+    ("CD audio played at the mixer's rate", "cdrom16.c", "c->phase += CD_RATE;", "c->phase += OUT_RATE;", "cd"),
+    ("a PREGAP takes no time", "cdrom16.c", "                lba += u->pregap;\n            }\n            if (add_seg(c, lba, u->file, 0)",
+     "            }\n            if (add_seg(c, lba, u->file, 0)", "cd"),
     ("the 8-bit DAC still shows 6 bits", "vgacard16.c", "    if (d->vbe.dac8) return", "    if (0) return", "vbe8"),
     ("0800h refuses the frame buffer", "dosdpmi16.c", "int vram = lfb && phys >= lfb", "int vram = 0 && phys >= lfb",
      "lfbD"),
@@ -732,7 +751,9 @@ def stage_tree(tmp, control=None):
         srcs.append(hostcheck.stage(tmp, f"userland/libs/media/{f}", edits=edits, apply=bool(edits),
                                     tool="dos16_hostcheck"))
     hostcheck.write(tmp, "rt/sys.h", midi_hostcheck.SHIM_SYS_H.replace("#endif", SHIM_VRAM + "#endif"))
-    srcs.append(hostcheck.write(tmp, "usnd_fail.c", USND_FAIL_C))
+    srcs += [os.path.join(ROOT, "userland/libs/media", f) for f in CD_MEDIA]
+    srcs += [os.path.join(ROOT, "userland/libs/base", f) for f in ("ucue.c", "ufile.c")]
+    srcs.append(hostcheck.write(tmp, "usnd_stubs.c", USND_STUBS_C))
     return srcs, [tmp, os.path.join(ROOT, "userland/libs")]
 
 
@@ -1214,6 +1235,133 @@ def sound_checks(exe, path, tmp, pwm):
                                        f"peaking at {m[2]}, not {hz:.2f} Hz for {lo}-{hi} ms peaking in {plo}-{phi}"))
             elif side == "L":
                 print(f"  ok  sound {part}: {m[0]:.2f} Hz (want {hz:.2f}) for {m[1]:.1f} ms, peak {m[2]}")
+    return fails
+
+
+# --- the CD-ROM drive (cdrom16.c): MSCDEX, a .cue's tracks and its music ---------------------------
+
+CD_RATE, CD_HZ = 44100, 441.0                  # track 2's tone: 100 samples a period
+T2_SECONDS, T3_SECONDS = 3, 2
+
+
+def cd_tone(hz, seconds):
+    """16-bit stereo PCM at 44.1 kHz, the tone on both sides."""
+    n = CD_RATE * seconds
+    return b"".join(struct.pack("<hh", v, v) for v in
+                    (int(8000 * math.sin(2 * math.pi * hz * i / CD_RATE)) for i in range(n)))
+
+
+def cd_raw(cooked):
+    """An ISO's 2048-byte blocks as MODE1/2352 sectors: sync, header (MSF from 00:02:00), data, zeros."""
+    out = bytearray()
+    for b in range(len(cooked) // 2048):
+        f = b + 150
+        bcd = lambda v: (v // 10) << 4 | v % 10   # noqa: E731
+        out += b"\x00" + b"\xff" * 10 + b"\x00" + bytes([bcd(f // 4500), bcd(f // 75 % 60), bcd(f % 75), 1])
+        out += cooked[b * 2048:(b + 1) * 2048] + b"\x00" * 288
+    return bytes(out)
+
+
+def cd_discs(tmp):
+    """The made discs, by name: each a path to open (a .cue or an .iso), and the data track's frames."""
+    root = os.path.join(tmp, "cdroot")
+    os.makedirs(root, exist_ok=True)
+    with open(os.path.join(root, "README.TXT"), "w") as fh:
+        fh.write("a made disc\n")
+    iso = os.path.join(tmp, "cdtest.iso")
+    subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-V", "CDTEST", "-o", iso, root], check=True,
+                   capture_output=True)
+    cooked = open(iso, "rb").read()
+    data = cd_raw(cooked)
+    frames = len(data) // 2352
+    t2, t3 = cd_tone(CD_HZ, T2_SECONDS), cd_tone(CD_HZ * 2, T3_SECONDS)
+    discs = {"iso": iso}
+    d = os.path.join(tmp, "bin")
+    os.makedirs(d)
+    with open(os.path.join(d, "CDTEST.BIN"), "wb") as fh:     # one file, the sheet naming it in lower case
+        fh.write(data + t2 + t3)
+    m = lambda f: f"{f // 4500:02d}:{f // 75 % 60:02d}:{f % 75:02d}"   # noqa: E731
+    with open(os.path.join(d, "cdtest.cue"), "w") as fh:
+        fh.write(f'FILE "cdtest.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n'
+                 f'  TRACK 02 AUDIO\n    PREGAP 00:02:00\n    INDEX 01 {m(frames)}\n'
+                 f'  TRACK 03 AUDIO\n    INDEX 01 {m(frames + T2_SECONDS * 75)}\n')
+    discs["bin"] = os.path.join(d, "cdtest.cue")
+    for kind, ext, enc in (("wave", "wav", []), ("flac", "flac", []), ("ogg", "ogg", ["-c:a", "libvorbis", "-q:a", "6"]),
+                           ("mp3", "mp3", ["-c:a", "libmp3lame", "-b:a", "192k"])):
+        d = os.path.join(tmp, kind)
+        os.makedirs(d)
+        with open(os.path.join(d, "data.bin"), "wb") as fh:
+            fh.write(data)
+        for n, pcm in (("t2", t2), ("t3", t3)):
+            raw = os.path.join(d, n + ".pcm")
+            with open(raw, "wb") as fh:
+                fh.write(pcm)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(CD_RATE), "-ac", "2",
+                            "-i", raw, *enc, os.path.join(d, f"{n}.{ext}")], check=True)
+        typ = "WAVE" if kind in ("wave", "flac", "ogg") else "MP3"
+        with open(os.path.join(d, "disc.cue"), "w") as fh:
+            fh.write(f'FILE "data.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n'
+                     f'FILE "t2.{ext}" {typ}\n  TRACK 02 AUDIO\n    PREGAP 00:02:00\n    INDEX 01 00:00:00\n'
+                     f'FILE "t3.{ext}" {typ}\n  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n')
+        discs[kind] = os.path.join(d, "disc.cue")
+    return discs, frames
+
+
+def cd_checks(exe, path, tmp):
+    """cdtest.com against each made disc: MSCDEX's answers, the sector it reads, and the music it plays."""
+    fails = []
+    if not shutil.which("xorriso") or not shutil.which("ffmpeg"):
+        return [("cd", "the CD checks need xorriso and ffmpeg on the host")]
+    discs, frames = cd_discs(tmp)
+    rb = lambda lba: f"{(lba + 150) // 4500:02d}:{(lba + 150) // 75 % 60:02d}:{(lba + 150) % 75:02d}"   # noqa: E731
+    t2 = frames + 150                                  # after the PREGAP
+    head = ["DRIVES 01 D", "VER 0215", "CD D 5AD8 ADAD"]
+    toc = [f"TRACKS 01-03 {rb(t2 + (T2_SECONDS + T3_SECONDS) * 75)}", f"T1 {rb(0)} D", f"T2 {rb(t2)} A",
+           f"T3 {rb(t2 + T2_SECONDS * 75)} A"]
+    tail = ["LABEL CDTEST", "VTOC 01"]
+    for name, disc in discs.items():
+        args = [path] + ([] if name == "iso" else ["P"]) + ["--cd", disc, "--ms", "6000"]
+        wav = os.path.join(tmp, f"cd-{name}.wav")
+        _, rows, _, out = run_rows(exe, args + ["--wav", wav])
+        end = next((ln for ln in out.splitlines() if ln.startswith(("ended", "stopped"))), "")
+        want = head + ([f"TRACKS 01-01 {rb(len(open(disc, 'rb').read()) // 2048)}", f"T1 {rb(0)} D"]
+                       if name == "iso" else toc) + tail
+        got = [r for r in rows if not r.startswith(("Q ", "BUSY", "PAUSED", "RESUMED", "STOPPED", "CD OK"))]
+        if end != "ended 0" or "CD OK" not in rows:
+            fails.append(("cd", f"{name}: did not end with CD OK ({end}):\n{out}"))
+            continue
+        if name == "mp3":                              # an encoder's delay and padding move track 3 and the end
+            keep = (0, 1, 2, 4, 5, 7, 8)
+            got, want = [got[i] for i in keep if i < len(got)], [want[i] for i in keep]
+        if got != want:
+            fails.append(("cd", f"{name}: MSCDEX answered\n  " + "\n  ".join(got) + "\nnot\n  " + "\n  ".join(want)))
+            continue
+        if name == "iso":
+            print(f"  ok  cd {name}: an .iso alone is one data track, its label read through READ LONG and 1505h")
+            continue
+        play = [r for r in rows if r.startswith(("Q ", "BUSY", "PAUSED", "RESUMED", "STOPPED"))]
+        if play[0] not in ("Q 02 01 00:00", "Q 02 01 00:01") or play[1:] != ["BUSY 1", "PAUSED 1", "RESUMED 1",
+                                                                             "STOPPED 0 0"]:
+            fails.append(("cd", f"{name}: the music's state went " + ", ".join(play)))
+            continue
+        m = measure(wav_channels(wav)[0])
+        if not m or abs(m[0] - CD_HZ) > CD_HZ * 0.005 or not 1300 <= m[1] <= 1700:
+            fails.append(("cd", f"{name}: played {m and f'{m[0]:.2f} Hz for {m[1]:.0f} ms'}, not {CD_HZ} Hz "
+                                "for about 1.5 s"))
+            continue
+        print(f"  ok  cd {name}: MSCDEX's drive and TOC, the label, track 2 played at {m[0]:.2f} Hz for {m[1]:.0f} ms, "
+              f"paused, resumed and stopped")
+    # A snapshot taken while the music plays (dossnap16.c's CDRM): restored, it sounds as the run went on.
+    snap, a, b = (os.path.join(tmp, f) for f in ("cd.snap", "cd-a.wav", "cd-b.wav"))
+    run_rows(exe, [path, "P", "--cd", discs["ogg"], "--ms", "3000", "--save-at", "1200", snap, "--wav", a])
+    run_rows(exe, [path, "P", "--cd", discs["ogg"], "--ms", "3000", "--restore", snap, "--wav", b])
+    whole, back = (wav_channels(f)[0] if os.path.exists(f) else () for f in (a, b))
+    tail = whole[1200 * 48:]
+    if not back or not any(back) or list(back[:len(tail)]) != list(tail[:len(back)]):
+        fails.append(("cd", f"a snapshot taken at 1200 ms, playing: the restored run's {len(back)} samples are not the "
+                            "whole run's from there"))
+    else:
+        print(f"  ok  cd snapshot: restored mid-track, its {len(back)} samples are the whole run's from 1200 ms")
     return fails
 
 
@@ -1876,7 +2024,8 @@ def sections(msdos=True):
             ("sound", lambda k: k.startswith("sound"),
              _listed(lambda e, f, t: sound_checks(e, f["sbdemo"], t, f["pwmtest"]))),
             ("machine", is_(*MACHINE_KEYS), _listed(machine_checks)),
-            ("snapshot", lambda k: k.startswith("snap"), _listed(snapshot_checks))]
+            ("snapshot", lambda k: k.startswith("snap"), _listed(snapshot_checks)),
+            ("cd", is_("cd"), _listed(lambda e, f, t: cd_checks(e, f["cdtest"], t)))]
     if msdos:                                          # no control breaks only these: the normal run's alone
         out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),
                 ("dos4gw", never, lambda e, f, t, fl: extender_programs(e, t, fl)),

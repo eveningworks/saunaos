@@ -510,6 +510,7 @@ PORT_LICENSE_libparserutils = MIT
 PORT_LICENSE_libwapcaplet   = MIT
 PORT_LICENSE_indeo3         = LGPL-2.1-or-later
 PORT_LICENSE_nukedopl3      = LGPL-2.1-or-later
+PORT_LICENSE_stbvorbis      = MIT
 PORT_LICENSE_sdl3           = Zlib
 PORT_LICENSE_sdl2compat     = Zlib
 # A KERNEL port (kernel/third_party/<port>/upstream/) is linked into the
@@ -2755,6 +2756,10 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 		grep -Eq '^[[:space:]]*;dos:[[:space:]]*img([[:space:]]|$$)' $$s && ext=img; \
 		nasm -f bin -i userland/utils/w16/samples/dos/ $$s -o $(SEED_DIR)/sync/usr/share/w16/dos/$$(basename $$s .asm).$$ext || exit 1; \
 	done
+	# The sample music CD's sheet and its two audio tracks, files beside musicdisc.iso (musicdisc.asm).
+	cp userland/utils/w16/samples/dos/musicdisc.cue $(SEED_DIR)/sync/usr/share/w16/dos/
+	cp data/tests/sine440.wav $(SEED_DIR)/sync/usr/share/w16/dos/musicdisc-2.wav
+	cp data/usr/share/music/first-boot.mp3 $(SEED_DIR)/sync/usr/share/w16/dos/musicdisc-3.mp3
 	# ...and the guard (tools/lib/iso_guard.py) judges userland/ against build/userland, where no sample lands:
 	# a stamp there says the samples were built after their source changed.
 	touch build/userland/.w16-samples

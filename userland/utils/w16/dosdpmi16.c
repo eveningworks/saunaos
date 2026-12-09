@@ -433,10 +433,11 @@ static int mode_switch(struct dos16 *d) {
     return 0;
 }
 
-// INT 2Fh in real mode: 1687h, the host's presence; 1680h, the time slice given back.
+// INT 2Fh in real mode: 1687h, the host's presence; 1680h, the time slice given back; MSCDEX's 15xxh.
 int dosdpmi16_int2f(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint16_t ax = c->r[R_AX].w;
+    if (ax >> 8 == 0x15) return cdrom16_int2f(d);       // MSCDEX's family
     if (ax == 0x1687) {
         c->r[R_AX].w = 0;
         c->r[R_BX].w = 1;                                 // 32-bit programs

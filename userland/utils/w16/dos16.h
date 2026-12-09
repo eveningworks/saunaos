@@ -46,6 +46,7 @@ enum {
     DOS16_SFT_OFF = 0x0280,     // its first system file table: the header, no entries kept
     DOS16_CON_OFF = 0x0290,     // the CON and CLOCK$ device headers the NUL header chains to
     DOS16_CLOCK_OFF = 0x02A2,
+    DOS16_MSCD_OFF = 0x02B4,    // MSCDEX's CD-ROM device header, MSCD001 (cdrom16.c)
 };
 
 // The BOP numbers (cpu16.h's cpu16_bop_fn) the BIOS segment's stubs use.
@@ -82,7 +83,7 @@ struct dos16_machine {
 // What a program used, for its last-run record (w16prefs.h's `used` lines): each kind once, in the
 // order first seen -- a video mode once per mode -- and the memory kinds' peaks (dos16_used()).
 enum dos16_use { DOS16_USE_MODE, DOS16_USE_SPEAKER, DOS16_USE_SB, DOS16_USE_FM, DOS16_USE_MIDI, DOS16_USE_MOUSE,
-                 DOS16_USE_DPMI, DOS16_USE_XMS, DOS16_USE_EMS };
+                 DOS16_USE_CDAUDIO, DOS16_USE_DPMI, DOS16_USE_XMS, DOS16_USE_EMS };   // the memory kinds last
 enum { DOS16_EXT_DPMI, DOS16_EXT_XMS, DOS16_EXT_EMS, DOS16_EXT_KINDS };   // the memory kinds, in that order
 #define DOS16_USES (0x80 + 0x50 + DOS16_USE_EMS)   // every BIOS mode (AL's 7 bits), VESA's, every other kind once
 
@@ -602,6 +603,18 @@ void sb16_init(struct dos16 *d);
 void sb16_free(struct dos16 *d);
 // The mixer's gains, 0-4096, for the DSP's samples (voice) and the OPL3 (fm), each times the master.
 void sb16_gains(const struct dos16 *d, int32_t voice[2], int32_t fm[2], int32_t master[2]);
+// The CD-ROM drive's music, through the mixer's CD level where the card has one.
+void sb16_cd_gain(const struct dos16 *d, int32_t cd[2]);
+
+// cdrom16.c: the CD-ROM drives MSCDEX serves, and their music. A drive is made by putting a disc in it
+// -- a .cue, an image, a folder, or "" for none -- and outlives the machine's reset, which stops the
+// music; cdrom16_sample() is one 48 kHz frame of it, before the mixer's CD level.
+void cdrom16_insert(struct dos16 *d, char letter, const char *image);
+int cdrom16_drive(char letter);
+void cdrom16_reset(void);
+void cdrom16_free(void);
+int cdrom16_int2f(struct dos16 *d);
+void cdrom16_sample(struct dos16 *d, int32_t *l, int32_t *r);
 
 // audio16.c: the sound rendered up to now (before a write that changes it), and to the end of the
 // millisecond (dos16_run_ms's last act; d->audio.frame then holds it).

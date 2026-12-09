@@ -37,6 +37,8 @@
 //                                  machine (dos16_set_machine()); --last prints the last-run record's
 //                                  lines (dos16_last_lines()), each after "last ".
 //                                  MOUNT's relative folder is this process's working folder's.
+//                                  --cd FILE makes D: a CD-ROM drive with that disc in it (a .cue, an
+//                                  image) for MSCDEX (cdrom16.c), --d DIR D:'s files.
 //   dos16_check render OUT.ppm     a made screen through vga16_render_text(), for the pixel checks
 //   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 8 ms each,
 //                                  with no drive to touch
@@ -66,11 +68,14 @@ FILE *g_w16_trace;
 // disk BIOS, not of the files on it.
 char g_w16_floppy_image[128];
 int g_w16_floppy_changed;
-// D: is C:'s DDRIVE folder, where a test made one: a second drive for each drive's own folder.
+// D: is C:'s DDRIVE folder, where a test made one: a second drive for each drive's own folder -- or the
+// folder --d names, a CD's files (--cd its image, for MSCDEX).
+static char g_drive_d[1024];
 const char *w16_drive_root(char d) {
     static char drive_d[1100];
     struct stat st;
     if ((d == 'A' || d == 'a') && g_w16_floppy_image[0]) return g_drive_c[0] ? g_drive_c : "/";
+    if ((d == 'D' || d == 'd') && g_drive_d[0]) return g_drive_d;
     if ((d == 'D' || d == 'd') && g_drive_c[0]) {
         snprintf(drive_d, sizeof drive_d, "%s/DDRIVE", g_drive_c);
         return stat(drive_d, &st) == 0 && S_ISDIR(st.st_mode) ? drive_d : 0;
@@ -519,7 +524,7 @@ static int restore_snapshot(const char *file, const char *sf2, int no_jit, int d
 
 static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
-    const char *sf2 = 0, *cycles = 0;
+    const char *sf2 = 0, *cycles = 0, *cd = 0;
     int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0, digest = 0;
     struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486 };
     unsigned at_ms = 100, max_ms = 5000, every = 0, save_ms = 0;
@@ -535,6 +540,8 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--ms") && i + 1 < argc) max_ms = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--c") && i + 1 < argc) snprintf(g_drive_c, sizeof g_drive_c, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--probe") && i + 1 < argc) probe = argv[++i];
+        else if (!strcmp(argv[i], "--cd") && i + 1 < argc) cd = argv[++i];   // D:'s disc, for MSCDEX
+        else if (!strcmp(argv[i], "--d") && i + 1 < argc) snprintf(g_drive_d, sizeof g_drive_d, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--floppy") && i + 1 < argc)   // a floppy image in A:, for INT 13h
             snprintf(g_w16_floppy_image, sizeof g_w16_floppy_image, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];   // the picture, to look at
@@ -615,6 +622,7 @@ static int run_file(int argc, char **argv) {
         return 1;
     }
     w16_dos_start(host);
+    if (cd) cdrom16_insert(&g_d, 'D', cd);
     char dos_path[1100];
     if (w16_host_to_dos(host, dos_path, sizeof dos_path) < 0) snprintf(dos_path, sizeof dos_path, "C:\\PROGRAM.EXE");
     for (char *p = dos_path; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);

@@ -168,6 +168,7 @@ int dos16_save(struct dos16 *d, struct snap16_w *w) {
     command16_snap_save(d, w);
     dosfs16_snap_save(w);
     sb16_snap_save(d, w);
+    cdrom16_snap_save(w);
     lin16_snap_save_list(w);
     vbe16_snap_save(d, w);
     uint32_t skip_len, skip = vbe16_snap_skip(&skip_len);
@@ -258,7 +259,7 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
     if (r->err) return -1;
     if (ems16_snap_load(d, r) < 0 || xms16_snap_load(d, r) < 0 || dosdpmi16_snap_load(d, r) < 0 ||
         command16_snap_load(d, r) < 0 || dosfs16_snap_load(r) < 0 || sb16_snap_load(d, r) < 0 ||
-        lin16_snap_load_list(r) < 0 ||
+        cdrom16_snap_load(r) < 0 || lin16_snap_load_list(r) < 0 ||
         vbe16_snap_load(d, r) < 0 || lin16_snap_load_bytes(r) < 0 || snap16_rtag(r, "END!") < 0)
         return -1;
     // Pointers into what the sections made.

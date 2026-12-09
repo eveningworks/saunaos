@@ -4988,3 +4988,35 @@ cached read's shape (5445b39c): it still waits whenever `/` is held
 exclusive, which is the wait this removes. Windows' shape, no traverse
 check: it changes what a 0700 folder means.
 
+
+## A raw CD image is told by its sync bytes in the kernel; its `.cue` is parsed in ring 3
+
+Chosen 2026-12-09 (the maintainer's pick, the recommended one), for DOS
+games kept as `.cue` + `.bin`/`.img` -- Warcraft II's discs: a MODE1/2352
+data track with the music behind it in the same file. **What real systems
+do**: Linux's isofs and Windows' cdfs read cooked 2048-byte sectors only,
+so a raw image takes bchunk's conversion or a virtual SCSI drive with a
+user-space daemon that parses the sheet (CDemu's vhba, WinCDEmu, Daemon
+Tools); DOSBox's IMGMOUNT parses the sheet and reads the sectors itself.
+
+**The kernel's part is the sectors**: `iso9660_open()` takes an image
+whose first sector opens with the 12 sync bytes and a mode of 1 or 2, and
+has no volume descriptor where a cooked image's would be, as raw, and
+reads each logical block through the 2352-byte stride (the data at 16, or
+24 for MODE2 form 1). No text is parsed in ring 0, and nothing new reaches
+`SYS_MNT_IMAGE`: the image is a path, as before. **Ring 3's part is the
+sheet**: `base/ucue.h` reads it, and `ucue_data_file()` turns a sheet into
+its first data track's file for every caller that mounts or looks at a
+disc -- `uiso`, `udrive` (so automountd mounts the file the sheet names),
+hlpbroker's age check (on the data file: the sheet's age says nothing of
+it) and the File Manager. A sheet's FILE is looked for beside it, its
+folders dropped and its case matched in the folder, so a sheet cannot
+point a mount elsewhere.
+
+**Declined**: the kernel parsing the `.cue` (a text parser on untrusted
+input in ring 0, the shape Linux avoids by leaving it to a daemon), and
+w16 reading the image itself, DOSBox's way -- a second ISO reader beside
+the kernel's, and the File Manager could not open the same disc. The music
+is ring 3's either way: w16 reads the tracks the sheet names itself
+(`userland/utils/w16/cdrom16.c`). A data track that does not start its
+file is refused for now (the roadmap).

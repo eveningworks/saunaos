@@ -51,11 +51,11 @@ static const uint16_t level_gain[32] = {
     130, 163, 205, 258, 325, 410, 516, 649, 817, 1029, 1295, 1631, 2053, 2584, 3254, 4096,
 };
 
-// The mixer as the machine starts: master, voice and FM at full, DOSBox's levels rather than the
+// The mixer as the machine starts: master, voice, FM and CD at full, DOSBox's levels rather than the
 // chip's -14 dB -- there is no SBSET in AUTOEXEC to raise them. A mixer reset (register 0) comes back here.
 static void mixer_reset(struct sb16 *b) {
     memset(b->mix, 0, sizeof b->mix);
-    for (unsigned r = 0x30; r <= 0x35; r++) b->mix[r] = 0xF8;
+    for (unsigned r = 0x30; r <= 0x37; r++) b->mix[r] = 0xF8;   // the CD's too, as DOSBox's
     b->mix[0x3C] = 0x1F;                              // line, CD and mic switched to the output
     b->mix[0x3D] = 0x15;
     b->mix[0x3E] = 0x0B;
@@ -87,6 +87,15 @@ void sb16_gains(const struct dos16 *d, int32_t voice[2], int32_t fm[2], int32_t 
         master[i] = level_gain[m[0x30 + i] >> 3];
         voice[i] = level_gain[m[0x32 + i] >> 3] * master[i] / 4096;
         fm[i] = level_gain[m[0x34 + i] >> 3] * master[i] / 4096;
+    }
+}
+
+void sb16_cd_gain(const struct dos16 *d, int32_t cd[2]) {
+    const uint8_t *m = d->sb.mix;
+    int mixer = d->card == DOS16_CARD_SB16 || d->card == DOS16_CARD_SBPRO2;
+    for (int i = 0; i < 2; i++) {  // no mixer (an SB 2.0, an AdLib, none): the drive's own line out, at full
+        cd[i] = mixer ? level_gain[m[0x36 + i] >> 3] * level_gain[m[0x30 + i] >> 3] / 4096 : 4096;
+        if (d->card == DOS16_CARD_SB16 && !(m[0x3C] & (i ? 0x02 : 0x04))) cd[i] = 0;   // 3Ch: CD left, right off
     }
 }
 

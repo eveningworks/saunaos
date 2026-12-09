@@ -1016,8 +1016,14 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c`, `vbe16.c`, `snap16.c` and `dossnap16.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
-  `tools/w16/dos16_check.c`, under ASan and UBSan. SNAPSHOTS: `tools/w16/dos/snaptest.asm` (a file
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c`, `vbe16.c`, `snap16.c`, `dossnap16.c` and `cdrom16.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
+  `tools/w16/dos16_check.c`, under ASan and UBSan. THE CD-ROM DRIVE: `tools/w16/dos/cdtest.asm`
+  against discs it makes (xorriso's ISO as raw MODE1/2352 sectors, ffmpeg's tracks): an `.iso` alone,
+  one BINARY file with a PREGAP, and a file a track as WAVE, FLAC, Ogg and MP3 (libmedia's decoders
+  built in) -- MSCDEX's drive, version, table of contents and label (READ LONG and 1505h), track 2's
+  441 Hz played, paused, resumed and stopped, and a snapshot restored mid-track sample for sample; four
+  controls (a cooked read keeping the header, a PREGAP taking no time, the music at the mixer's rate, a
+  snapshot forgetting it). SNAPSHOTS: `tools/w16/dos/snaptest.asm` (a file
   read and one written through handles, an EMS page, a VESA bank, the speaker and an OPL3 note) saved
   at 1500 ms and restored in a new process, over itself 3000 ms in, and over a later state of itself,
   each compared with the whole run frame for frame, millisecond of sound for millisecond, SNAP.OUT and
@@ -1544,6 +1550,17 @@ the rest in the sweep. Each stays a standalone script with its own
   images, each in a buffer exactly its size. `--positive-control` swaps
   FAT12's nibbles (bytes go wrong) and stops checking a cluster against
   the image's end (ASan goes red). In `preflight.sh`.
+- **`ucue_hostcheck.py`** -- `userland/libs/base/ucue.c` (a CD's `.cue`
+  sheet) and `uiso.c`'s raw images, compiled on the host under ASan + UBSan:
+  sheets as programs write them (one BINARY file with INDEX 00 and 01, a
+  file a track as WAVE and MP3, PREGAP and POSTGAP, bare and quoted names,
+  CRLF, a name in another case than the folder's) parsed track for track,
+  sheets refused or trimmed (no TRACK, out of order, no INDEX 01, a strange
+  mode); `ucue_data_file()`; `uiso` seeing xorriso's ISO, the same as raw
+  MODE1 and MODE2 form 1, and its `.cue`, as one label, a damaged raw one as
+  none; then 3,000 mutated sheets. `--positive-control` reads INDEX 01 as
+  INDEX 00, stops looking for a closing quote, and takes MODE2's data at
+  MODE1's offset. Needs xorriso. In `preflight.sh`.
 - **`umsexpand_hostcheck.py`** -- `userland/libs/base/umsexpand.c`, the SZDD and
   KWAJ expander w16's Windows installer runs over setup disks, compiled on
   the host under ASan + UBSan. Round trips: `mscompress.py` writes SZDD and

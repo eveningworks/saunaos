@@ -1,7 +1,7 @@
 // audio16.c -- what a DOS machine sounds like (dos16.h): each emulated
 // millisecond becomes DOS16_AUDIO_MS_FRAMES stereo frames at 48 kHz, the PC
-// speaker, the Sound Blaster's samples, the OPL3 and the MIDI synth mixed into
-// d->audio.frame, which the window pushes to the sound daemon and the host
+// speaker, the Sound Blaster's samples, the OPL3, the MIDI synth and the CD-ROM drive's music
+// (cdrom16.c) mixed into d->audio.frame, which the window pushes to the sound daemon and the host
 // check writes out.
 //
 // RENDERED UP TO NOW BEFORE EVERY CHANGE: a write to port 61h, the PIT's
@@ -31,7 +31,7 @@ static uint64_t frame_end(const struct dos16 *d, unsigned k) {
 static int16_t clip(int32_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
 
 static void finish_frame(struct dos16 *d, uint64_t start, uint64_t end, const int32_t vg[2], const int32_t fg[2],
-                         const int32_t mg[2], const int32_t midi[2]) {
+                         const int32_t mg[2], const int32_t cg[2], const int32_t midi[2]) {
     struct dos16_audio *a = &d->audio;
     // The speaker's level over the frame, then a one-pole DC blocker (about 37 Hz): the cone moves
     // with changes, and a speaker left pushed out is silent.
@@ -45,8 +45,12 @@ static void finish_frame(struct dos16 *d, uint64_t start, uint64_t end, const in
     sb16_sample(d, end, &l, &r);
     int16_t o[2] = { 0, 0 };
     if (d->sb.opl_used && d->sb.opl) uopl_render(d->sb.opl, o, 1);
-    a->frame[2 * a->done] = clip(y + l * vg[0] / 4096 + o[0] * fg[0] / 4096 + (midi[0] >> 16) * mg[0] / 4096);
-    a->frame[2 * a->done + 1] = clip(y + r * vg[1] / 4096 + o[1] * fg[1] / 4096 + (midi[1] >> 16) * mg[1] / 4096);
+    int32_t cl, cr;
+    cdrom16_sample(d, &cl, &cr);
+    a->frame[2 * a->done] = clip(y + l * vg[0] / 4096 + o[0] * fg[0] / 4096 + (midi[0] >> 16) * mg[0] / 4096 +
+                                 cl * cg[0] / 4096);
+    a->frame[2 * a->done + 1] = clip(y + r * vg[1] / 4096 + o[1] * fg[1] / 4096 + (midi[1] >> 16) * mg[1] / 4096 +
+                                     cr * cg[1] / 4096);
     a->done++;
 }
 
@@ -61,8 +65,9 @@ static void render_to(struct dos16 *d, uint64_t now) {
         if (now > a->at_ns) a->at_ns = now;
         return;
     }
-    int32_t vg[2], fg[2], mg[2];
+    int32_t vg[2], fg[2], mg[2], cg[2];
     sb16_gains(d, vg, fg, mg);
+    sb16_cd_gain(d, cg);
     // MIDI for every frame this call finishes, in one go: the synth renders blocks, not frames.
     int32_t midi[FRAMES * 2] = { 0 };
     unsigned n = 0, first = a->done;
@@ -73,7 +78,7 @@ static void render_to(struct dos16 *d, uint64_t now) {
         a->spk_acc += (int64_t)pc16_speaker(d, a->at_ns, seg) * (int64_t)(seg - a->at_ns);
         a->at_ns = seg;
         if (seg < fe) break;
-        finish_frame(d, a->done ? frame_end(d, a->done - 1) : ms0, fe, vg, fg, mg, midi + 2 * (a->done - first));
+        finish_frame(d, a->done ? frame_end(d, a->done - 1) : ms0, fe, vg, fg, mg, cg, midi + 2 * (a->done - first));
     }
 }
 

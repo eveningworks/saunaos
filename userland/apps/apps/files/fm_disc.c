@@ -70,7 +70,8 @@ static int floppy_name(const char *path) {
 }
 
 int disc_is_image_name(const char *path) {
-    return !strcasecmp(image_ext(path), ".iso") || floppy_name(path);
+    // A .cue is a CD's sheet: its data track's file is what mounts (base/ucue.h).
+    return !strcasecmp(image_ext(path), ".iso") || !strcasecmp(image_ext(path), ".cue") || floppy_name(path);
 }
 
 // A double-click's test, which may read: an .img is many things (a whole disk's, a ROM's), and only a FAT

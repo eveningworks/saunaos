@@ -36,6 +36,7 @@
 #include "base/uconf.h"
 #include "media/uimg.h"
 #include "base/ulistdir.h"
+#include "base/ucue.h"
 #include "base/uwalk.h"
 #include "ui/uapp.h"
 #include "ui/ugfx.h"
@@ -1229,6 +1230,28 @@ static const char *g_cd_items[4];
 static int g_cd_kind[4], g_cd_n;
 static char g_cdl_names[W16_DRIVES][4];
 static const char *g_cdl_items[W16_DRIVES];
+static char g_cd_info[96];                   // a DOS program's disc, under its row: "WARCRAFT2 · 16 audio tracks"
+
+// What a DOS program's disc holds, read as the panel is filled: its label, and a sheet's music.
+static void cd_info(const char *cd) {
+    g_cd_info[0] = 0;
+    struct stat st;
+    if (!cd[0] || stat(cd, &st) != 0 || S_ISDIR(st.st_mode)) return;
+    char label[64] = "";
+    if (uiso_label(cd, label, sizeof label) < 0) {
+        snprintf(g_cd_info, sizeof g_cd_info, "Not a disc image it can read");
+        return;
+    }
+    int audio = 0;
+    struct ucue q;
+    if (ucue_is_cue(cd) && ucue_read(cd, &q) == 0) {
+        audio = ucue_audio_tracks(&q);
+        ucue_free(&q);
+    }
+    char music[32] = "";
+    if (audio) snprintf(music, sizeof music, "%d audio track%s", audio, audio == 1 ? "" : "s");
+    snprintf(g_cd_info, sizeof g_cd_info, "%s%s%s", label[0] ? label : "No label", music[0] ? " \xc2\xb7 " : "", music);
+}
 
 static void fill_cd(const struct prog *p, unsigned mask, const struct w16_prefs *eff) {
     int sel = 0;
@@ -1243,7 +1266,7 @@ static void fill_cd(const struct prog *p, unsigned mask, const struct w16_prefs 
     g_cd_items[g_cd_n] = "Choose a disc image..."; g_cd_kind[g_cd_n++] = CDK_IMAGE;
     uui_dropdown_set_items(&g_dcd, g_cd_items, g_cd_n);
     uui_dropdown_set_selected(&g_dcd, sel);
-    g_dcd.disabled = !p || !p->ok;
+    g_dcd.disabled = !p || (!p->ok && !p->dos);
     for (int i = 0; i < W16_DRIVES; i++) {
         snprintf(g_cdl_names[i], sizeof g_cdl_names[i], "%c:", 'D' + i);
         g_cdl_items[i] = g_cdl_names[i];
@@ -1251,7 +1274,9 @@ static void fill_cd(const struct prog *p, unsigned mask, const struct w16_prefs 
     uui_dropdown_set_items(&g_dcl, g_cdl_items, W16_DRIVES);
     int l = (eff->cd_letter[0] & ~0x20) - 'D';
     uui_dropdown_set_selected(&g_dcl, l >= 0 && l < W16_DRIVES ? l : 0);
-    g_dcl.disabled = !p || !p->ok || !sel;
+    g_dcl.disabled = !p || (!p->ok && !p->dos) || !sel;
+    g_cd_info[0] = 0;
+    if (p && p->dos && sel) cd_info(eff->cd);
 }
 
 // The program's own CD set to `path` (NULL: none, its letter forgotten too), or its letter to `letter`.
@@ -1730,13 +1755,13 @@ static int is_iso_name(void *ctx, const char *dir, const struct ulist_entry *e) 
     (void)ctx;
     (void)dir;
     size_t n = strlen(e->name);
-    return e->is_dir || (n > 4 && !strcasecmp(e->name + n - 4, ".iso"));
+    return e->is_dir || (n > 4 && (!strcasecmp(e->name + n - 4, ".iso") || !strcasecmp(e->name + n - 4, ".cue")));
 }
 
-// A disc image to open: an .iso, or any file (one is checked when it is used).
+// A disc image to open: an .iso, a .cue, or any file (one is checked when it is used).
 static void pick_image(int why, int row, const char *title, const char *start) {
     static const struct uui_filedialog_filter FILTERS[] = {
-        { "Disc images (*.iso)", is_iso_name, 0, 0 }, UUI_FILEDIALOG_ALL_FILES,
+        { "Disc images (*.iso, *.cue)", is_iso_name, 0, 0 }, UUI_FILEDIALOG_ALL_FILES,
     };
     if (uui_filedialog_is_open(&g_chooser)) return;
     g_pick = why;
@@ -2382,6 +2407,8 @@ static int footer_h(void) { return ugfx_char_h() + ugfx_char_w() * 3; }
 static int view_y(void) { return g_py; }
 static int view_h(void) { return g_ph - footer_h(); }
 static int row_h(void) { return ugfx_char_h() + ugfx_char_w(); }
+// The settings' drop-downs' left edge, and the disc line's under Its CD.
+static int cd_info_x(void) { return g_px + ugfx_char_w() * 16; }
 static int scroll_max(void) { return g_pcontent_h > view_h() ? g_pcontent_h - view_h() : 0; }
 
 static void bold_line(struct ugfx_surface *s, int x, int *y, int w, const char *t, uint32_t col) {
@@ -2563,6 +2590,8 @@ static void draw_details(struct ugfx_surface *s, const struct prog *p, int x, in
         for (int i = 0; i < NDOS; i++) rows[nr++] = (__typeof__(rows[0])){ DOS_SETTINGS[i].caption, &g_dos_y[i], 0 };
         for (int i = 0; i < DOS_SHARED; i++) rows[nr++] = (__typeof__(rows[0])){ SETTINGS[i].caption, &g_dd_y[i], 0 };
         rows[nr++] = (__typeof__(rows[0])){ "Drive C:", &g_ddc_y, 0 };
+        rows[nr++] = (__typeof__(rows[0])){ "Its CD", &g_dcd_y, 0 };
+        rows[nr++] = (__typeof__(rows[0])){ "As drive", &g_dcl_y, g_dcl.disabled };
     } else {
         for (int i = 0; i < NSET; i++) rows[nr++] = (__typeof__(rows[0])){ SETTINGS[i].caption, &g_dd_y[i], 0 };
         rows[nr++] = (__typeof__(rows[0])){ "Drive C:", &g_ddc_y, 0 };
@@ -2574,6 +2603,11 @@ static void draw_details(struct ugfx_surface *s, const struct prog *p, int x, in
         ugfx_draw_string_clipped(s, x, y + (row_h() - lh) / 2, w / 2, rows[i].cap, rows[i].dim ? dim : UTHEME_TEXT,
                                  UTHEME_PANEL_BG);
         y += row_h() + pad / 2;
+        if (rows[i].at == &g_dcd_y && p->dos && g_cd_info[0]) {   // under the drop-down: what the disc holds
+            int dx = cd_info_x() + 6;                  // under the drop-down's text: uui_dropdown.c's inset
+            ugfx_draw_string_clipped(s, dx, y - pad / 4, x + w - dx, g_cd_info, dim, UTHEME_PANEL_BG);
+            y += lh + pad / 2;
+        }
     }
     g_pcontent_h = y - y0 + pad * 2;
 }
@@ -3012,7 +3046,7 @@ static void layout(int cw, int ch) {
     int needs = ok && p->nneeds;
     item_of(&g_addfile)->hidden = !needs || g_add_y < 0 || g_add_y < view_y() || g_add_y + rh > view_y() + view_h();
     if (!g_panel) return;
-    int dx = g_px + pad * 2 + pad * 14, dw = g_pw - pad * 17 - uui_sbar_width();
+    int dx = cd_info_x(), dw = g_pw - pad * 17 - uui_sbar_width();
     for (int i = 0; i < NSET; i++) uui_dropdown_set_geometry(&g_dd[i], dx, g_dd_y[i], dw, rh);
     uui_dropdown_set_geometry(&g_ddc, dx, g_ddc_y, dw, rh);
     uui_dropdown_set_geometry(&g_dcd, dx, g_dcd_y, dw, rh);

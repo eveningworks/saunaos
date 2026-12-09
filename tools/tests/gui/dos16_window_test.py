@@ -141,6 +141,12 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    WITHOUT reaching the program (its top row, clicks and all, unchanged by the click), motion then moving
    the DOS mouse with the real pointer still.
 
+22. **A CD with music** (`cd_music`, cdrom16.c): cdplay.com with `cd=musicdisc.cue` -- the sample sheet naming
+   musicdisc.iso, a WAVE and an MP3 -- lists the tracks MSCDEX reports (the data track at 00:02, the two audio
+   tracks after the sheet's 2 s PREGAP), dot for dot, and its "Playing track 0" line comes up: PLAY AUDIO went
+   through and the Q channel answers. The sheet's data track, musicdisc.iso, is what is mounted; Esc stops the
+   music and the program ends. What it sounds like is dos16_hostcheck's (each kind of track's pitch).
+
 `--only CASE ...` runs some cases alone. Every check above reads the picture below the menu bar, at its
 rect from the bar's own reported height.
 
@@ -1623,6 +1629,39 @@ def drives_floppy(dbg, qmp, res, tmp):
         dbg.as_user(f"rm -rf {FLOPPIES}")
 
 
+def cd_music(dbg, qmp, res, tmp):
+    """cdplay.com with the sample music CD (musicdisc.cue: an .iso, a WAVE and an MP3 track) as its own disc."""
+    conf, title = CONF.format("cdplay.com"), "CDPLAY.COM - DOS"
+    dbg.as_user(f"printf 'scale=1\\ncd={DIR}/musicdisc.cue\\n' > {conf}")
+    rows = ["CD player -- the disc:", "  Track 01  data   starts 00:02", "  Track 02  audio  starts 00:04",
+            "  Track 03  audio  starts 00:05", "", "N plays the next track, P pauses, Esc stops."]
+    win = dbg.spawn(f"/bin/w16 {DIR}/cdplay.com", title)
+    res.check("cdplay.com opens its window with the music CD as its disc", win is not None, "no window")
+    if not win:
+        dbg.as_user(f"rm -f {conf}")
+        return
+    try:
+        dbg.warp_cursor(qmp, win["content"]["x"] + win["content"]["w"] + 40, max(win["content"]["y"] - 60, 5))
+        top = (0, 0, W, 16 * len(rows))
+        line = (0, 16 * len(rows), 9 * len("Playing track 0"), 16 * (len(rows) + 1))
+
+        def shown():
+            got = screen_of(dbg, qmp, dbg.window(title), tmp, "cdplay")
+            want = expected(rows + ["Playing track 0"], None)
+            return differs(got.crop(top), want.crop(top))[0] == 0 and differs(got.crop(line), want.crop(line))[0] == 0
+        res.check("MSCDEX lists the .cue's tracks -- data, then two audio tracks after a 2 s pregap -- and the "
+                  "music plays (the Q channel's line), dot for dot", poll(shown, 15), "not drawn")
+        mounted = dbg.as_user("mount")
+        res.check("the sheet's data track is what is mounted (musicdisc.iso, an image)",
+                  "musicdisc.iso" in mounted, mounted)
+        qmp.combo(["esc"])
+        ended = poll(lambda: "close" in dbg.widgets(title), 10)
+        res.check("Esc stops the music and the program ends", ended, f"widgets {sorted(dbg.widgets(title))}")
+    finally:
+        dbg.close_window(title)
+        dbg.as_user(f"rm -f {conf}")
+
+
 def frame_rate(dbg, qmp, res, tmp):
     """The DOS prompt: the status bar's speed; Ctrl+F11's readout drawn, counting typed pictures, kept, taken away."""
     conf, title = CONF.format("COMMAND.COM"), "DOS Prompt"
@@ -1698,7 +1737,7 @@ def frame_rate(dbg, qmp, res, tmp):
 
 
 CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "mouse_lock", "fullscreen",
-         "himem_offer", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate"]
+         "himem_offer", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate", "cd_music"]
 
 
 def main():
@@ -1774,6 +1813,8 @@ def main():
             drives_floppy(dbg, qmp, res, args.tmp)
         if "frame_rate" in want:
             frame_rate(dbg, qmp, res, args.tmp)
+        if "cd_music" in want:
+            cd_music(dbg, qmp, res, args.tmp)
         for p in ("hello.com", "helloexe.exe", "keys.com"):
             dbg.as_user(f"rm -f {CONF.format(p)}")
             dbg.close_window(p.upper() + " - DOS")

@@ -1790,6 +1790,82 @@ with Runtime error 200) was the oracle for each picture.
   inside the next retrace and after it; the panning in a retrace and
   after it); `dos16_window_test`'s status-bar speed; a control for each.
 
+## The CD-ROM drive as built (2026-12-09): MSCDEX, .cue sheets and CD audio
+
+Sweep 2's last game, Warcraft II (DOS/4GW, two discs kept as `.cue` +
+`.img`, MODE1/2352 data and 15-16 audio tracks in one file), needed the
+drive as a real one is driven, not only its files.
+
+- **What real systems do.** Linux's isofs and Windows' cdfs read cooked
+  2048-byte images only; a `.cue`/`.bin` needs bchunk's conversion or a
+  virtual SCSI drive whose daemon parses the sheet (CDemu, WinCDEmu,
+  Daemon Tools). DOSBox's IMGMOUNT parses the sheet and serves sectors and
+  music itself, the music by the host's clock. NTVDM had MSCDEX's calls
+  for a real drive and no image at all.
+- **The data track** (the maintainer's pick, the recommended one): the
+  KERNEL's iso9660 tells a raw image by its first sector's sync bytes and
+  mode -- and no descriptor where a cooked one has it -- and reads every
+  logical block through the 2352-byte stride (user data at 16 for MODE1,
+  24 for MODE2 form 1). The `.cue` is RING 3's: `base/ucue.h` parses it,
+  `ucue_data_file()` turns a sheet into its data track's file for
+  `uiso`, `udrive` (automountd), hlpbroker's age check and the File
+  Manager's Open. Rejected: the kernel parsing the sheet (ring-0 text on
+  untrusted input, which Linux avoids) and w16 reading the image itself
+  (DOSBox's shape: a second ISO reader, and the File Manager gets nothing).
+  `docs/decisions/storage.md` keeps the why ("A raw CD image is told by
+  its sync bytes in the kernel").
+- **MSCDEX 2.21 on the DOS side** (`cdrom16.c`, INT 2Fh 15xxh from
+  `dosdpmi16_int2f()`): 1500h-150Dh -- the drives, the device header
+  (MSCD001, in DOS's data at `DOS16_MSCD_OFF`), the PVD's copyright,
+  abstract and bibliography names, 1505h's volume descriptors, 1508h's
+  sector reads -- and 1510h's device requests: IOCTL input (the header,
+  the head, the audio channels, status, sector size, volume size, media
+  changed, the disc's and each track's addresses, the Q channel, the
+  audio status), IOCTL output (eject, lock, reset, the channels, close),
+  READ LONG cooked or raw, SEEK, PLAY AUDIO, STOP AUDIO (a pause, then a
+  stop) and RESUME. A control block is taken at the size its code needs,
+  not the transfer's length: Warcraft II's disc-information request is
+  shorter than the block. 150Fh and a driver called through the header's
+  own entry points are not built (the roadmap). A DPMI client reaches
+  1510h through 0300h, as on DOS/4GW.
+- **The disc is laid out as segments** -- runs of disc sectors, each a
+  stretch of one file from a frame on, or silence for a `PREGAP` no file
+  holds; a track is where its INDEX 01 lands. In one BINARY file the
+  frames before a track's INDEX 00 take the previous track's sector size
+  (cdrdao's rule). An `.iso` or a raw image alone is one data track; a
+  folder one with no sectors to read raw and no music.
+- **CD audio** (the maintainer's "all, OGG included"): BINARY and
+  MOTOROLA tracks read raw; WAVE, FLAC, MP3 and Ogg Vorbis through
+  `media/usnd.h`, set to 44.1 kHz and seeked by sample -- Ogg is
+  `usnd_ogg.c` over a vendored stb_vorbis (`userland/third_party/stbvorbis/`).
+  The music is mixed into `audio16.c`'s frames by EMULATED time like the
+  Sound Blaster's, 44.1 kHz into 48 by linear interpolation, at the
+  CT1745's CD level (registers 36h/37h, reset to full as DOSBox's are)
+  times the master on an SB16 or SB Pro 2, at full on a card with no
+  mixer; IOCTL output 3's channel volumes first. A snapshot keeps where
+  the music is (`CDRM`); the disc is the window's, as its drives are.
+- **Retro Launcher** (the maintainer's C2 from the mockups): the DOS panel
+  takes the Windows panel's Its CD and As drive rows, and under Its CD a
+  dim line of what the disc holds -- its label and a sheet's audio
+  tracks, `WARCRAFT2 · 16 audio tracks`. The Drives menu and the
+  choosers list a `.cue` (small as it is) and not the data file beside it
+  of the same name; Ctrl+F4 steps from sheet to sheet. The last-run
+  record says `used cd`, the panel "CD audio".
+- **Warcraft II** (eXoDOS, local only): from `WC2TOD.cue` its intro plays
+  off D:, the menu, the campaign screen's music (track 7) and the first
+  mission's (tracks 2-6) -- the output correlating 0.99999 with the
+  image's own samples at the game's chosen volume.
+- **Tests**: `tools/w16/dos/cdtest.asm` against made discs in
+  `dos16_hostcheck` -- an `.iso`, one BINARY file with a PREGAP, and a
+  file a track as WAVE, FLAC, Ogg and MP3: MSCDEX's answers, the label
+  through READ LONG and 1505h, the music's pitch (441 Hz), pause, resume,
+  stop, and a snapshot restored mid-track sample for sample, with four
+  controls; `tools/hostchecks/ucue_hostcheck.py` (sheets as written and
+  refused, raw MODE1/MODE2 to `uiso`, 3,000 mutated sheets under ASan);
+  the `iso9660` KTEST's raw images; `dos16_window_test`'s `cd_music`
+  (cdplay.com with the sample music CD). The samples: `cdplay.com` and
+  `musicdisc.cue` (`musicdisc.iso`, a WAVE tone and the first-boot MP3).
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

@@ -31,6 +31,7 @@ static const struct usnd_codec *const g_codecs[] = {
     &usnd_codec_vid,
     &usnd_codec_mp2,
     &usnd_codec_mp3,
+    &usnd_codec_ogg,
 };
 #define CODEC_COUNT ((int)(sizeof g_codecs / sizeof g_codecs[0]))
 

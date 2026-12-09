@@ -183,6 +183,17 @@ with the binaries as their licenses require.
         loads at run time and can be relinked against a modified copy;
         the source of both is this repository.
 
+  userland/third_party/stbvorbis/upstream/ stb_vorbis, an Ogg Vorbis decoder, by Sean
+                          Barrett and contributors, dedicated to the
+                          public domain or, where that is not
+                          recognised, Copyright (c) 2017 Sean Barrett
+                          under the MIT License. Full text:
+                          userland/third_party/stbvorbis/upstream/LICENSE.
+
+        SAUNAOS TAKES THE MIT OPTION. It is compiled into libmedia only,
+        through userland/libs/media/usnd_ogg.c, SaunaOS's own wrapper
+        under the MIT licence above.
+
   userland/third_party/mbedtls/upstream/ Mbed TLS, Copyright The Mbed TLS Contributors,
                           dual licensed Apache License 2.0 OR (at your
                           option) the GNU General Public License,

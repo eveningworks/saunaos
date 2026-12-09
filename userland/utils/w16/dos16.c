@@ -205,6 +205,7 @@ int dos16_init(struct dos16 *d) {
     free(d->boot_path);
     free(d->boot_tail);
     sb16_free(d);
+    cdrom16_reset();                                   // the drives stay: the window's, not the machine's
     memset(d, 0, sizeof *d);
     struct cpu16 *c = &d->cpu;
     if (lin16_init_at(c, 0, DOS16_MEM_SIZE) < 0) return -1;
@@ -511,7 +512,8 @@ void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap
 
 // --- DOS's data, below the first MCB ----------------------------------------------
 
-_Static_assert(DOS16_DATA_SEG > 0x0070u && DOS16_CLOCK_OFF + 18 <= (DOS16_FIRST_MCB - DOS16_DATA_SEG) * 16u,
+_Static_assert(DOS16_DATA_SEG > 0x0070u && DOS16_MSCD_OFF + 22 <= (DOS16_FIRST_MCB - DOS16_DATA_SEG) * 16u &&
+               DOS16_MSCD_OFF >= DOS16_CLOCK_OFF + 18,
                "DOS's data lies above IO.SYS's 0070h and fits below the first MCB");
 
 // The tables INT 21h hands out pointers to: an empty DBCS table, the US code page 437's uppercase

@@ -284,6 +284,79 @@ KTEST("iso9660", "an image is mounted once; a name of \"..\" is no entry, a '/' 
     kfree(p);
 }
 
+// ---- a raw image: a .cue's 2352-byte sectors ---------------------------
+
+#define RAW 2352u
+
+// `img` as a raw image of `mode` (1: data at 16; 2: form 1, data at 24), plus `extra` sectors of
+// "audio" after it, as a .bin's data track has its music behind it. kmalloc'd, *len its bytes.
+static uint8_t *rawify(const uint8_t *img, int mode, uint32_t extra, uint32_t *len) {
+    uint32_t n = BLOCKS + extra, skip = mode == 1 ? 16 : 24;
+    uint8_t *r = kzalloc(n * RAW);
+    if (!r) return 0;
+    for (uint32_t s = 0; s < n; s++) {
+        uint8_t *q = r + s * RAW;
+        if (s >= BLOCKS) { k_memset(q, 0x5A, RAW); continue; }
+        k_memset(q + 1, 0xFF, 10);
+        uint32_t f = s + 150;                      // the address in BCD minutes:seconds:frames
+        q[12] = (uint8_t)(f / 4500 / 10 << 4 | f / 4500 % 10);
+        q[13] = (uint8_t)(f / 75 % 60 / 10 << 4 | f / 75 % 60 % 10);
+        q[14] = (uint8_t)(f % 75 / 10 << 4 | f % 75 % 10);
+        q[15] = (uint8_t)mode;
+        k_memcpy(q + skip, img + s * B, B);
+        k_memset(q + skip + B, 0xEE, RAW - skip - B);   // EDC/ECC: anything but the data
+    }
+    *len = n * RAW;
+    return r;
+}
+
+KTEST("iso9660", "a raw image (MODE1 and MODE2 form 1, 2352-byte sectors) reads as the cooked one; a bare sync is refused") {
+    struct paths *p = kmalloc(sizeof *p);
+    uint8_t *img = build(0);                             // plain names: BIG.BIN and its two extents are there
+    KTEST_ASSERT(p && img);
+    for (int mode = 1; mode <= 2; mode++) {
+        uint32_t len;
+        uint8_t *raw = rawify(img, mode, 40, &len);
+        KTEST_ASSERT(raw);
+        tmppath(p->img, sizeof p->img, TMP_VOLATILE, "ktest-iso.bin");
+        tmppath(p->pt, sizeof p->pt, TMP_VOLATILE, "ktest-iso-mnt");
+        fs_delete(p->img);
+        KTEST_ASSERT(fs_is_dir(p->pt) || fs_mkdir(p->pt));
+        fs_touch(p->img);
+        KTEST_ASSERT(fs_write_range(p->img, 0, raw, len));
+        char label[64];
+        const char *why = "";
+        struct iso_vol *v;
+        KTEST_ASSERT(iso9660_open(&v, p->img, label, sizeof label, &why));
+        iso9660_close(v);
+        KTEST_ASSERT(!k_strcmp(label, "TESTDISC"));
+        KTEST_ASSERT(iso9660_mount_image(p->img, p->pt, &why));
+        char buf[64] = { 0 };
+        KTEST_ASSERT_EQ(fs_read_range(at(p, "/HELLO.TXT"), 0, buf, sizeof buf), sizeof HELLO - 1);
+        KTEST_ASSERT(!k_memcmp(buf, HELLO, sizeof HELLO - 1));
+        KTEST_ASSERT_EQ(fs_read_range(at(p, "/SUB/DEEP.TXT"), 0, buf, sizeof buf), sizeof DEEP - 1);
+        // Across a sector's end inside one extent, then into the next extent: no EDC bytes between.
+        uint8_t big[20];
+        KTEST_ASSERT_EQ(fs_read_range(at(p, "/BIG.BIN"), B - 10, big, sizeof big), 20);
+        KTEST_ASSERT_EQ(big[0], (uint8_t)((B - 10) * 7));
+        KTEST_ASSERT_EQ(big[9], (uint8_t)((B - 1) * 7));
+        KTEST_ASSERT_EQ(big[10], 0xA0);
+        KTEST_ASSERT_EQ(big[19], 0xA9);
+        KTEST_ASSERT(mount_remove(p->pt, &why));
+        // The same sync with no descriptor behind it: not a disc.
+        raw[16 * RAW + (mode == 1 ? 16 : 24) + 1] = 'X';
+        fs_delete(p->img);
+        fs_touch(p->img);
+        KTEST_ASSERT(fs_write_range(p->img, 0, raw, len));
+        KTEST_ASSERT(!iso9660_mount_image(p->img, p->pt, &why));
+        KTEST_ASSERT(k_strstr(why, "no ISO 9660") != 0);
+        fs_delete(p->img);
+        kfree(raw);
+    }
+    kfree(img);
+    kfree(p);
+}
+
 // ---- a damaged disc ----------------------------------------------------
 
 static uint64_t g_rng = 0x9E3779B97F4A7C15ull;

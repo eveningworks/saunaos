@@ -260,7 +260,8 @@ could not be read rather than destroying a possibly-good filesystem.
 exFAT is the third — read-write, Unicode names, contiguous files kept
 contiguous, judged against the host's `fsck.exfat` and an independent
 reader — so a stick from another computer mounts whatever its size.
-A **CD image** (an `.iso`, ISO 9660 with Joliet's long names) mounts
+A **CD image** (an `.iso`, ISO 9660 with Joliet's long names, or a raw
+image of 2352-byte sectors -- a `.cue`'s `.bin`, told by its sync bytes) mounts
 read-only straight from its file -- `mount DISC.iso /some/folder`, or
 through `automountd` at `/media/<label>` -- every record bounds-checked,
 the image pinned while it is mounted.
@@ -634,7 +635,11 @@ DOS/4GW) plays with FM or General MIDI music: a DPMI program may store through i
 DOSBox let it, which Descent's MIDI driver does. **Jazz Jackrabbit** plays from its intro, demos and
 menus into its levels with sound; a DOS program finds a **486** unless its **Processor** setting makes it
 a 386, and Borland's 16-bit programs set their palette and read files straight into video memory as on
-a PC. A program that looks for
+a PC. **Warcraft II** (its CD version, two discs kept as `.cue` + `.img`) plays its intro off the disc and
+its **CD music** in the menus and the game: a DOS program finds **MSCDEX**, reads its disc's sectors and
+plays its audio tracks -- in the image, or WAVE, FLAC, MP3 or Ogg files beside its `.cue` -- mixed with the
+Sound Blaster by emulated time; Retro Launcher's DOS panel has the **Its CD** row, with the disc's label and
+audio tracks under it. A program that looks for
 EMM386 and quits is offered **Run with HIMEM only**, which is kept for it. Borland Pascal's and C++'s **16-bit protected-mode
 programs** run too, loaded by Borland's RTM -- Tyrian 2.1 and Tyrian 2000 play. Real-mode
 games and demos run as on a 386: Commander Keen 4 and Wolfenstein 3-D play, and Second Reality's
@@ -775,7 +780,7 @@ status (`uterm -e`); Shift+Enter skips the question; the desktop and
 `open` ask the same way, and File Manager > Options keeps the choice.
 
 **A CD image opens as a CD drive**, Windows 8's way: double-clicking an
-`.iso` in the File Manager (or "Mount as a CD drive" in its menu, or
+`.iso` or a `.cue` in the File Manager (or "Mount as a CD drive" in its menu, or
 Mount in the details pane, which names the disc's label) mounts it
 read-only at `/media/<label>` and goes there. The drive is a row under
 This computer -- "CD", with an Eject button -- and in the tray's drives

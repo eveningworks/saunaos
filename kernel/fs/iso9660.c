@@ -22,6 +22,11 @@
 // file is refused (mount.c), so an image can never be read through
 // itself.
 //
+// A RAW IMAGE (a .cue's .bin/.img: 2352-byte sectors) is told by its first
+// sector's sync bytes and read through the stride, the user data at 16
+// (MODE1) or 24 (MODE2 form 1); the .cue itself is ring 3's to parse.
+// Every offset in here is a LOGICAL one, 2048 bytes a block.
+//
 // Names: Joliet's when the disc has them (as both OSes prefer), else the
 // plain names as written -- upper case, ";1" and a bare trailing dot
 // dropped. Lookups ignore ASCII case on both, as Windows' do.
@@ -45,6 +50,8 @@
 // terminator, and a hostile image need not have one.
 #define ISO_VD_LAST 100u
 #define ISO_REC_MIN 34u
+#define RAW_SECTOR 2352u
+#define RAW_CHUNK 16u        // raw sectors read at a time through the bounce buffer
 // Directories at most this big are kept between calls; a bigger one is
 // read for the call that wants it. Tuning, not a cap on the data.
 #define ISO_DCACHE_SLOTS 8
@@ -68,7 +75,8 @@ struct iso_dcache { uint32_t lba, len, last; uint8_t *buf; };
 
 struct iso_vol {
     char *image;             // the image's absolute path, kmalloc'd
-    uint64_t image_size;
+    uint64_t image_size;     // logical: a raw image's whole sectors times 2048
+    uint32_t raw_skip;       // 0 cooked; a raw image's user data offset in each sector
     int joliet;
     struct iso_node root;
     uint64_t vol_bytes;
@@ -90,7 +98,26 @@ static void node_free(struct iso_node *n) {
 
 // ---- reading the image -----------------------------------------------
 
-// `len` bytes at `off` of the image: 1, 0 when they are not there, -1
+// A raw image's logical bytes [off, off+len) from its sectors, through `bounce` (RAW_CHUNK sectors).
+static int read_raw(const char *image, uint32_t skip, uint64_t off, uint8_t *out, uint32_t len, uint8_t *bounce) {
+    uint32_t done = 0;
+    while (done < len) {
+        uint64_t sec = (off + done) / ISO_BLOCK;
+        uint32_t in = (uint32_t)((off + done) % ISO_BLOCK);
+        uint32_t nsec = (in + (len - done) + ISO_BLOCK - 1) / ISO_BLOCK;
+        if (nsec > RAW_CHUNK) nsec = RAW_CHUNK;
+        if (fs_read_range(image, sec * RAW_SECTOR, bounce, nsec * RAW_SECTOR) != nsec * RAW_SECTOR) return 0;
+        for (uint32_t s = 0; s < nsec && done < len; s++, in = 0) {
+            uint32_t n = ISO_BLOCK - in;
+            if (n > len - done) n = len - done;
+            k_memcpy(out + done, bounce + s * RAW_SECTOR + skip + in, n);
+            done += n;
+        }
+    }
+    return 1;
+}
+
+// `len` bytes at logical `off` of the image: 1, 0 when they are not there, -1
 // when the mount went while its lock was dropped (TOUCH NOTHING of `v`).
 static int read_image(struct iso_vol *v, uint64_t off, void *buf, uint32_t len) {
     if (off > v->image_size || len > v->image_size - off) return 0;
@@ -98,14 +125,18 @@ static int read_image(struct iso_vol *v, uint64_t off, void *buf, uint32_t len) 
     char *image = kpath_get();
     if (!image) return 0;
     k_strlcpy(image, v->image, FS_PATH_MAX);
+    uint32_t skip = v->raw_skip;
+    uint8_t *bounce = skip ? kmalloc(RAW_CHUNK * RAW_SECTOR) : 0;
+    if (skip && !bounce) { kpath_put(image); return 0; }
     struct mount_drop g;
     int dropped = mount_drop_begin(v, &g);
-    uint32_t got = 0;
+    int ok = 0;
     if (dropped >= 0 || (fs_lock_held_at(image) && fs_lock_owner_at(image) == scheduler_current_pid()))
-        got = fs_read_range(image, off, buf, len);
+        ok = skip ? read_raw(image, skip, off, buf, len, bounce) : fs_read_range(image, off, buf, len) == len;
     kpath_put(image);
+    kfree(bounce);
     if (dropped > 0 && !mount_drop_end(&g)) return -1;
-    return got == len;
+    return ok;
 }
 
 // A directory's bytes. Cached ones are borrowed (*owned 0) and stay
@@ -502,6 +533,14 @@ int iso9660_open(struct iso_vol **out, const char *image, char *label, int label
     k_memcpy(path, image, il);
     v->image = path;
     v->image_size = size;
+    // Raw: sector 0 opens with the sync bytes and a mode, and no descriptor sits where a cooked one would.
+    static const uint8_t SYNC[12] = { 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0 };
+    uint8_t head[16], cd[6];
+    if (read_image(v, 0, head, sizeof head) > 0 && !k_memcmp(head, SYNC, sizeof SYNC) && (head[15] == 1 || head[15] == 2) &&
+        !(read_image(v, (uint64_t)ISO_VD_FIRST * ISO_BLOCK, cd, sizeof cd) > 0 && !k_memcmp(cd + 1, "CD001", 5))) {
+        v->raw_skip = head[15] == 1 ? 16 : 24;
+        v->image_size = size / RAW_SECTOR * ISO_BLOCK;
+    }
     int have_pvd = 0;
     char plain[33] = "";
     for (uint32_t b = ISO_VD_FIRST; b < ISO_VD_LAST; b++) {
@@ -514,7 +553,7 @@ int iso9660_open(struct iso_vol **out, const char *image, char *label, int label
             continue;
         }
         struct iso_node root;
-        if (!root_of(vd, size, &root)) continue;
+        if (!root_of(vd, v->image_size, &root)) continue;
         if (vd[0] == 1 && !have_pvd) {
             have_pvd = 1;
             if (!v->joliet) v->root = root;
@@ -543,7 +582,7 @@ int iso9660_open(struct iso_vol **out, const char *image, char *label, int label
         iso9660_close(v);
         return 0;
     }
-    if (v->vol_bytes > size || !v->vol_bytes) v->vol_bytes = size;
+    if (v->vol_bytes > v->image_size || !v->vol_bytes) v->vol_bytes = v->image_size;
     if (label && label_cap > 0 && !label[0]) k_strlcpy(label, plain, (size_t)label_cap);
     *out = v;
     return 1;

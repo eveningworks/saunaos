@@ -3,6 +3,7 @@
 #include "base/uchan.h"
 #include "base/human.h"
 #include "base/uiso.h"
+#include "base/ucue.h"
 #include "base/ufatimg.h"
 #include "base/uusername.h"   // whom a root mount is for
 #include "rt/sys.h"
@@ -217,7 +218,17 @@ int udrive_eject(const char *disk) {
 // THE RECORD'S `source` IS 64 BYTES, and a longer path arrives cut, "..."
 // at its end: then its first part must match, and only ONE image may --
 // the kernel mounts an image once, so two candidates are two images.
+static int image_point(const char *path, char *point, size_t cap);
+
 int udrive_image_point(const char *path, char *point, size_t cap) {
+    int sheet;
+    char *data = ucue_data_file(path, &sheet);         // a sheet's mount is its data file's
+    int r = image_point(data && sheet ? data : path, point, cap);
+    free(data);
+    return r;
+}
+
+static int image_point(const char *path, char *point, size_t cap) {
     struct query_fsinfo fs;
     int found = 0;
     char at[sizeof fs.point] = "";
@@ -255,9 +266,33 @@ static int mount_image_on(const char *path, const char *point, int rdonly) {
     return 0;
 }
 
+static int mount_image(const char *path, int rdonly, char *point_out, size_t cap);
+
+// A sheet mounts its data track's file: the kernel reads no .cue. AS A CD ALONE, read-only: the asker's
+// right to write was judged on the sheet, not on the file it names (automountd's asker_may_write()) --
+// and read-only too should the file change between the look and the mount.
+static char *sheet_data(const char *path, int *rdonly) {
+    int sheet;
+    char *data = ucue_data_file(path, &sheet);
+    if (data && sheet && uiso_is_image(data) != 1) { free(data); data = 0; }
+    if (!data) errno = ENODEV;
+    if (sheet) *rdonly = 1;
+    return data;
+}
+
 int udrive_mount_image(const char *path, int rdonly, char *point_out, size_t cap) {
+    char *data = sheet_data(path, &rdonly);
+    if (!data) return -1;
+    int r = mount_image(data, rdonly, point_out, cap);
+    int e = errno;
+    free(data);
+    errno = e;
+    return r;
+}
+
+static int mount_image(const char *path, int rdonly, char *point_out, size_t cap) {
     char point[64];
-    if (udrive_image_point(path, point, sizeof point)) {
+    if (image_point(path, point, sizeof point)) {
         if (point_out) snprintf(point_out, cap, "%s", point);
         return 0;
     }
@@ -300,9 +335,21 @@ static int plain_rel(const char *rel) {
     return slashes == 1 && run > 0;
 }
 
+static int mount_image_at(const char *path, const char *rel, int rdonly);
+
 int udrive_mount_image_at(const char *path, const char *rel, int rdonly) {
+    char *data = sheet_data(path, &rdonly);
+    if (!data) return -1;
+    int r = mount_image_at(data, rel, rdonly);
+    int e = errno;
+    free(data);
+    errno = e;
+    return r;
+}
+
+static int mount_image_at(const char *path, const char *rel, int rdonly) {
     char point[64];
-    if (udrive_image_point(path, point, sizeof point)) return 0;   // one image, one drive
+    if (image_point(path, point, sizeof point)) return 0;   // one image, one drive
     if (!plain_rel(rel) || snprintf(point, sizeof point, "/media/%s", rel) >= (int)sizeof point) {
         errno = EINVAL;
         return -1;

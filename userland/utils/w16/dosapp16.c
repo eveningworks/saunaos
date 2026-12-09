@@ -61,8 +61,10 @@
 #include "dossnap16.h"
 #include "dossnapui16.h"
 #include "mz.h"
+#include "base/ucue.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -1622,6 +1624,23 @@ static int drv_is_image(const struct drv *d, const char *path) {
 
 static uint64_t drv_min_bytes(const struct drv *d) { return d->kind == DRV_FLOPPY ? FLOPPY_MIN_BYTES : DISC_MIN_BYTES; }
 
+// A file the drive's lists offer: big enough to be an image, or a CD's sheet (a few hundred bytes). A
+// sheet's own data file -- WC2TOD.img beside WC2TOD.cue -- is the sheet's, so only the sheet is listed.
+static int drv_listed(const struct drv *d, const char *dir, const struct ulist_entry *e) {
+    if (d->kind == DRV_CD && ucue_is_cue(e->name)) return 1;
+    if (e->size < drv_min_bytes(d)) return 0;
+    if (d->kind != DRV_CD) return 1;
+    const char *dot = strrchr(e->name, '.');
+    size_t stem = dot ? (size_t)(dot - e->name) : strlen(e->name);
+    DIR *dp = opendir(dir);                            // a sheet of the same name, in any case
+    struct dirent *f;
+    int shadowed = 0;
+    while (dp && !shadowed && (f = readdir(dp)))
+        shadowed = strlen(f->d_name) == stem + 4 && !strncasecmp(f->d_name, e->name, stem) && ucue_is_cue(f->d_name);
+    if (dp) closedir(dp);
+    return !shadowed;
+}
+
 static void recent_path(const struct drv *d, char *out, size_t cap) {
     snprintf(out, cap, "%s/%s", W16_STATE_DIR, d->kind == DRV_FLOPPY ? "recent-floppies" : "recent-discs");
 }
@@ -1689,7 +1708,7 @@ static void dos_label(const char *raw, char *out) {
 }
 
 // The image after `image` in its folder, by name and wrapping -- WAR2_1.ISO, WAR2_2.ISO; DISK1.IMG,
-// DISK2.IMG -- each file told by its contents. "" when it is the only one.
+// DISK2.IMG; WC2BTDP.cue, WC2TOD.cue -- each file told by its contents. "" when it is the only one.
 static void find_next(const struct drv *d, const char *image, char *out, size_t cap) {
     out[0] = 0;
     char dir[W16_PATH_MAX];
@@ -1703,7 +1722,7 @@ static void find_next(const struct drv *d, const char *image, char *out, size_t 
     int n = ulistdir(dir, &e);
     const char *first = 0, *after = 0;
     for (int i = 0; i < n; i++) {
-        if (e[i].is_dir || e[i].size < drv_min_bytes(d) || !strcmp(e[i].name, mine)) continue;
+        if (e[i].is_dir || !drv_listed(d, dir, &e[i]) || !strcmp(e[i].name, mine)) continue;
         char path[W16_PATH_MAX + 260];
         snprintf(path, sizeof path, "%s/%s", strcmp(dir, "/") ? dir : "", e[i].name);
         if (!drv_is_image(d, path)) continue;
@@ -1765,6 +1784,8 @@ static void disc_apply(void) {
             p->cd_drives[n + 1] = 0;
         }
         w16_dos_disc_changed(letter);                          // its folder: the new disc's root
+        cdrom16_insert(&g.d, letter, g.disc_image[k][0] ? g.disc_image[k]
+                                     : strcmp(g.disc_root[k], W16_NO_DISC) ? g.disc_root[k] : "");
     }
     g.disc_req = 0;
 }
@@ -1885,7 +1906,7 @@ static void disc_next(struct uapp *a) {
 static int disc_filter(void *ctx, const char *dir, const struct ulist_entry *e) {
     const struct drv *d = ctx;
     if (e->is_dir) return 1;
-    if (e->size < drv_min_bytes(d)) return 0;
+    if (!drv_listed(d, dir, e)) return 0;
     char path[W16_PATH_MAX + 260];
     snprintf(path, sizeof path, "%s/%s", strcmp(dir, "/") ? dir : "", e->name);
     return drv_is_image(d, path);
@@ -1932,6 +1953,13 @@ static void disc_init(void) {
     if (f->image[0]) {
         snprintf(f->point, sizeof f->point, "%s", g_w16_floppy);
         snprintf(f->label, sizeof f->label, "%s", g_w16_floppy_label);
+    }
+    // MSCDEX's drives: the CD's disc as the image it is (its music too), another CD letter's folder.
+    for (const char *l = p->cd_drives; *l; l++) {
+        int k = (*l & ~0x20) - 'D';
+        if (k < 0 || k >= W16_DRIVES) continue;
+        const char *root = strcmp(p->drive[k], W16_NO_DISC) ? p->drive[k] : "";
+        cdrom16_insert(&g.d, *l, k == i && d->image[0] ? d->image : root);
     }
     for (int k = 0; k < DRV_N; k++) {
         recent_load(&g_drv[k]);

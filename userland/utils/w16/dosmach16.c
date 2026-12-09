@@ -69,7 +69,7 @@ int dos16_refused_emm(const struct dos16 *d) { return d->refused_emm || d->cpu.p
 
 size_t dos16_last_lines(const struct dos16 *d, char *out, size_t cap) {
     static const char *const word[] = { [DOS16_USE_SPEAKER] = "speaker", [DOS16_USE_SB] = "sb", [DOS16_USE_FM] = "fm",
-                                        [DOS16_USE_MIDI] = "midi", [DOS16_USE_MOUSE] = "mouse",
+                                        [DOS16_USE_MIDI] = "midi", [DOS16_USE_MOUSE] = "mouse", [DOS16_USE_CDAUDIO] = "cd",
                                         [DOS16_USE_DPMI] = "dpmi", [DOS16_USE_XMS] = "xms", [DOS16_USE_EMS] = "ems" };
     size_t n = 0;
     char line[48];

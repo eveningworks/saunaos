@@ -57,13 +57,13 @@ int udrive_eject(const char *disk);
 // ---- disc images: a file mounted as a CD (kernel/fs/iso9660.c), or a FAT
 // floppy's image through a loop device (kernel/fs/loop.c) ---------------
 
-// Mounts the image at `path` at /media/<its label> -- a CD read-only, a
+// Mounts the image at `path` (a .cue: its data track's file) at /media/<its label> -- a CD read-only, a
 // floppy writable unless `rdonly` -- or answers where it is mounted
 // already: one image, one drive. 0 with the point, or -1 and errno
 // (ENODEV: no disc or floppy image). Root's call: `rdonly` is the
 // ASKER's answer (may it write the file?), never the caller's own.
 int udrive_mount_image(const char *path, int rdonly, char *point_out, size_t cap);
-// Where the image at `path` is mounted, into `point`: 1, or 0 when it is not.
+// Where the image at `path` (or a .cue's data file) is mounted, into `point`: 1, or 0 when it is not.
 int udrive_image_point(const char *path, char *point, size_t cap);
 // Unmounts the image mounted at `point` and removes the /media folder made
 // for it; 0 when nothing is mounted there any more, EINVAL when what is

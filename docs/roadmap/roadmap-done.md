@@ -878,6 +878,10 @@ them by title.
 - [x] Heretic's demo drops 5,300 translated blocks in 30 emulated s by stores rewriting no operand; what it writes is not established
 - [x] DOS: floppy images as A: -- FAT12/16 in the kernel's FAT driver first, then .img/.ima and swap (picked 2026-12-08)
 - [x] w16's JIT ends 16-bit protected-mode blocks at RETF, IRET, far CALL, INT and LAR: DOS/4GW's interrupt path in Duke 3D
+- [x] DOS: Its CD and As drive in Retro Launcher's DOS panel, as Windows programs have them (picked 2026-12-07)
+- [x] DOS: MSCDEX on the DOS side (INT 2Fh 15xxh and 1510h's device requests), as kernel16.c answers Windows programs
+- [x] DOS: .cue/.img disc images -- a MODE1/2352 data track read as 2048-byte blocks (Warcraft II's two discs)
+- [x] DOS: CD audio -- a .cue's audio tracks played through MSCDEX's requests, timed by emulated time (Warcraft II's music)
 
 
 ## Hardware

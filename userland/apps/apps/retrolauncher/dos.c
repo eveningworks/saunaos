@@ -79,6 +79,7 @@ static void sound_words(char *const *lines, int n, char *out, size_t cap, int fu
     else if (sb) add(out, cap, " \xb7 ", full ? "Sound Blaster (digital)" : "Sound Blaster");
     else if (fm) add(out, cap, " \xb7 ", full ? "FM music (OPL)" : "FM music");
     if (used(lines, n, "midi")) add(out, cap, " \xb7 ", "MIDI");
+    if (used(lines, n, "cd")) add(out, cap, " \xb7 ", "CD audio");
     if (used(lines, n, "speaker") && (full || (!sb && !fm))) add(out, cap, " \xb7 ", "PC speaker");
 }
 
