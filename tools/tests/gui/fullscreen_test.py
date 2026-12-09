@@ -345,7 +345,9 @@ def main():
             qmp.close()
     finally:
         dbg.close()
-        if not args.keep:
+        # Only a guest this test started: one gui_regress started (its RUNNER's --vga virtio) is read
+        # after the test -- its /dev/fsdeps, the input cache's guest list -- and stopped by gui_regress.
+        if not args.keep and vm_mod.started_ok(out):
             subprocess.run(["python3", "tools/lib/vm.py", "--instance", str(n), "stop"],
                            stdout=subprocess.DEVNULL)
     print(f"fullscreen_test: {len(res.passes)} passed, {len(res.fails)} failed")
