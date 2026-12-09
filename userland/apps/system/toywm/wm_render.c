@@ -356,10 +356,6 @@ static void bar_h(int cx, int cy, int h, int thick, uint32_t color) {
     ugfx_fill_rect(wm_surface(), cx - h, cy - thick / 2, 2 * h + 1, thick, color);
 }
 
-static void bar_v(int cx, int cy, int h, int thick, uint32_t color) {
-    ugfx_fill_rect(wm_surface(), cx - thick / 2, cy - h, thick, 2 * h + 1, color);
-}
-
 // The disc. Inset by a pixel so neighbouring buttons never touch, which
 // at this spacing is what makes three of them read as three.
 static void draw_btn_disc(int x, int y, int size, uint32_t bg) {
@@ -383,6 +379,31 @@ static int glyph_h(int size) {
     return h < 2 ? 2 : h;
 }
 
+// A SQUARE'S CORNERS REACH sqrt(2) FURTHER than a bar's or a cross's ends, so glyph_h() put them at the
+// disc's edge from a 24px button on (a 14px square in a 23px disc). The maximize and restore squares get
+// their own reach on a `disc`: the largest whose corner clears it by size/8 -- never more than glyph_h(),
+// and the same as glyph_h() at 14 and 18px. A rectangle button has no edge to clear.
+static int square_h(int size, int disc) {
+    if (!disc) return glyph_h(size);
+    int r = size / 2 - 1;
+    if (r < 3) r = 3;
+    int m = size / 8;
+    if (m < 1) m = 1;
+    int h = glyph_h(size);
+    while (h > 2 && 2 * h * h > (r - m) * (r - m)) h--;
+    return h;
+}
+
+// A square outline whose OUTER edge is cx-h..cx+h, cy-h..cy+h, the stroke drawn inward: centred on the
+// disc at any stroke width -- a 2px stroke straddling the edge line put the square half a pixel off.
+static void square_outline(int cx, int cy, int h, int t, uint32_t color) {
+    struct ugfx_surface *s = wm_surface();
+    ugfx_fill_rect(s, cx - h, cy - h, 2 * h + 1, t, color);
+    ugfx_fill_rect(s, cx - h, cy + h - t + 1, 2 * h + 1, t, color);
+    ugfx_fill_rect(s, cx - h, cy - h, t, 2 * h + 1, color);
+    ugfx_fill_rect(s, cx + h - t + 1, cy - h, t, 2 * h + 1, color);
+}
+
 static void draw_min_icon(int x, int y, int size, uint32_t color) {
     bar_h(btn_cx(x, size), btn_cy(y, size), glyph_h(size), btn_stroke(size), color);
 }
@@ -390,33 +411,25 @@ static void draw_min_icon(int x, int y, int size, uint32_t color) {
 // Maximize: a square outline at the same stroke weight, drawn as four
 // bars rather than with ugfx_draw_rect() -- that is 1px and would be
 // thinner than the other glyphs on a large font.
-static void draw_max_icon(int x, int y, int size, uint32_t color) {
-    int cx = btn_cx(x, size), cy = btn_cy(y, size);
-    int h = glyph_h(size), t = btn_stroke(size);
-    bar_h(cx, cy - h, h, t, color);
-    bar_h(cx, cy + h, h, t, color);
-    bar_v(cx - h, cy, h, t, color);
-    bar_v(cx + h, cy, h, t, color);
+static void draw_max_icon(int x, int y, int size, int disc, uint32_t color) {
+    square_outline(btn_cx(x, size), btn_cy(y, size), square_h(size, disc), btn_stroke(size), color);
 }
 
 // Restore, shown in the maximize button's place WHILE MAXIMIZED: two
 // overlapping squares, Windows' and Plasma's glyph, so the button says
 // what the next click does.
-static void draw_restore_icon(int x, int y, int size, uint32_t color) {
+static void draw_restore_icon(int x, int y, int size, int disc, uint32_t color) {
     int cx = btn_cx(x, size), cy = btn_cy(y, size);
-    int h = glyph_h(size), t = btn_stroke(size);
+    int h = square_h(size, disc), t = btn_stroke(size);
     int o = (h + 1) / 2;         // the two squares are offset by this
     int q = h - o / 2;           // each square's half-extent
     int fx = cx - o / 2, fy = cy + o / 2;   // front: down-left
     int bx = cx + o / 2, by = cy - o / 2;   // back: up-right
-    // The back square shows only its top and right edges; the rest is
-    // behind the front one.
-    bar_h(bx, by - q, q, t, color);
-    bar_v(bx + q, by, q, t, color);
-    bar_h(fx, fy - q, q, t, color);
-    bar_h(fx, fy + q, q, t, color);
-    bar_v(fx - q, fy, q, t, color);
-    bar_v(fx + q, fy, q, t, color);
+    // The back square shows only its top and right edges, inward from its outer edge as the front's
+    // are; the rest is behind the front one.
+    ugfx_fill_rect(wm_surface(), bx - q, by - q, 2 * q + 1, t, color);
+    ugfx_fill_rect(wm_surface(), bx + q - t + 1, by - q, t, 2 * q + 1, color);
+    square_outline(fx, fy, q, t, color);
 }
 
 static void draw_close_icon(int x, int y, int size, uint32_t color) {
@@ -1441,8 +1454,8 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
     // Every glyph is centred in its button's square, whatever the shape.
     int gx = (r.w - r.size) / 2, gy = r.y + (r.h - r.size) / 2;
     draw_min_icon(r.min_x + gx, gy, r.size, btnfg);
-    if (win->state == WIN_MAXIMIZED) draw_restore_icon(r.max_x + gx, gy, r.size, max_fg);
-    else                             draw_max_icon(r.max_x + gx, gy, r.size, max_fg);
+    if (win->state == WIN_MAXIMIZED) draw_restore_icon(r.max_x + gx, gy, r.size, !rect, max_fg);
+    else                             draw_max_icon(r.max_x + gx, gy, r.size, !rect, max_fg);
     draw_close_icon(r.close_x + gx, gy, r.size, close_hot ? ugfx_rgb(255, 255, 255) : btnfg);
 }
 

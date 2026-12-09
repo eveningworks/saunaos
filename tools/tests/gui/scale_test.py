@@ -14,6 +14,15 @@ WHAT THIS ASSERTS THAT "THE TEXT GOT BIGGER" WOULD NOT
   above the taskbar; back at 100% it is the size it was, within a pixel.
 * THE SAMPLE IS AT THE STEP: its taskbar band is 48 x scale rows of the
   strip's colour, counted in the screendump.
+* THE MAXIMIZE SQUARE FITS ITS DISC at both sizes (the button grows with
+  the scale, as with the font): the disc flood-filled from the button's
+  hit area, the glyph -- the pixels far from the disc's own colour, light
+  or dark -- centred on it exactly, and every one an eighth of the
+  button's size inside its edge: a square's corners reach sqrt(2)
+  further than the dash's or the X's ends (wm_render.c's square_h()).
+  The minimize dash beside it, which that left alone, keeps the shared
+  reach (glyph_h(): 2 x size/4 + 1 wide). The default theme's discs;
+  the pointer parked off the title bar for each picture.
 
     python3 tools/lib/vm.py --disk <copy> start
     python3 tools/tests/gui/scale_test.py
@@ -23,7 +32,10 @@ POSITIVE CONTROL, both at once: read_height() without its ugfx_px()
 reddens the two 150% taskbar checks, and wm_scale_changed() doing
 nothing reddens "the window grows by half" and the round trip after it
 (the last title check too, since a taskbar that never moved ends the
-100% wait at once). Leaves `display.scale` unset.
+100% wait at once). square_h() answering glyph_h() and square_outline()
+straddling the edge line (the maximize glyph as 9d0c6d5f3 drew it)
+reddens the 150% maximize check; at 100% the button is 18 px, where the
+two draw the same pixels. Leaves `display.scale` unset.
 """
 
 RUNNER = {
@@ -52,6 +64,69 @@ def rgb(v):
 
 def near(a, b, tol):
     return abs(a - b) <= tol
+
+
+def button_glyph(dbg, im, w, region):
+    """A caption button's disc and the glyph on it, from the window's title bar: the disc
+    flood-filled from the middle of the button's hit area (its colour against the title bar's, read
+    beside the disc on the middle row), the glyph the disc's pixels nearer the glyph's colour than the
+    disc's face or the bar -- dark on a light disc, light on a dark one; the disc's anti-aliased rim is
+    a blend of face and bar, so it is neither. None when the button is not found."""
+    mid = w["y"] + (w["content"]["y"] - w["y"]) // 2
+    right = next((x for x in range(w["x"] + w["w"] - 2, w["x"], -1)
+                  if dbg.probe(x, mid).get("region") == region), None)
+    if right is None:
+        return None
+    left = next(x for x in range(right, w["x"], -1) if dbg.probe(x, mid).get("region") != region) + 1
+    bg = im.getpixel((left, mid))             # the disc is inset a pixel from its button
+    seen, stack, disc = set(), [((left + right) // 2, mid)], []
+    while stack:
+        x, y = stack.pop()
+        if (x, y) in seen or not (left <= x <= right and w["y"] <= y < w["content"]["y"]):
+            continue
+        seen.add((x, y))
+        if sum(abs(a - b) for a, b in zip(im.getpixel((x, y)), bg)) <= 60:
+            continue
+        disc.append((x, y))
+        stack += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    if not disc:
+        return None
+    colours = {}
+    for p in disc:
+        c = im.getpixel(p)
+        colours[c] = colours.get(c, 0) + 1
+    face = max(colours, key=colours.get)
+
+    def dist(p, q):
+        return sum(abs(a - b) for a, b in zip(p, q))
+    glyph = max(colours, key=lambda c: min(dist(c, face), dist(c, bg)))
+    ink = [p for p in disc
+           if dist(im.getpixel(p), glyph) < min(dist(im.getpixel(p), face), dist(im.getpixel(p), bg))]
+    if not ink:
+        return None
+    xs, ys = [p[0] for p in disc], [p[1] for p in disc]
+    cx, cy, r = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (max(xs) - min(xs) + 1) / 2
+    gx, gy = [p[0] for p in ink], [p[1] for p in ink]
+    off = ((min(gx) + max(gx)) / 2 - cx, (min(gy) + max(gy)) / 2 - cy)
+    reach = max(((x - cx) ** 2 + (y - cy) ** 2) ** 0.5 + 0.5 for x, y in ink)
+    return {"r": r, "w": max(gx) - min(gx) + 1, "glyph": f"{max(gx) - min(gx) + 1}x{max(gy) - min(gy) + 1}",
+            "off": off, "clear": round(r - reach, 2)}
+
+
+def check_max_glyph(res, dbg, qmp, shot, w, at, name):
+    dbg.warp_cursor(qmp, w["x"] + w["w"] // 2, w["content"]["y"] + 40)   # no hover tint, no sprite
+    dbg.settle()
+    im = shot(name)
+    g = button_glyph(dbg, im, w, "maximize-button")
+    if not res.check(f"at {at} the maximize button is found and drawn", g is not None,
+                     f"{w and w['title']} at {w and (w['x'], w['y'])}"):
+        return
+    size = int(2 * g["r"]) + 1           # the disc is the button less a pixel each side (draw_btn_disc())
+    res.check(f"...its square centred on the disc and its corners an eighth of the button inside it",
+              g["off"] == (0, 0) and g["clear"] >= size // 8, f"{g}, button {size}")
+    m = button_glyph(dbg, im, w, "minimize-button")
+    res.check(f"...and the minimize dash beside it keeps the shared reach, 2 x size/4 + 1 wide",
+              m is not None and m["w"] == 2 * (size // 4) + 1, f"{m}, button {size}")
 
 
 def main():
@@ -126,6 +201,7 @@ def main():
         sw, sh = shot("s100.png").size
         probe = (tb["tray_x"] - 20, sh - 60)
         before = shot("s100.png").getpixel(probe)
+        check_max_glyph(res, dbg, qmp, shot, w0, "100%", "g100.png")
 
         # --- 150% ---------------------------------------------------------
         t = set_scale(150)
@@ -143,6 +219,7 @@ def main():
         title1 = w1["content"]["y"] - w1["y"]
         res.check("the title bar grows by about half", near(title1, title0 * 3 // 2, 3),
                   f"title {title0} -> {title1}")
+        check_max_glyph(res, dbg, qmp, shot, notepad(), "150%", "g150.png")
 
         # --- the sample in Settings, at the step ---------------------------
         dbg.send("gui spawn /bin/wm/system/settings display.scale")
