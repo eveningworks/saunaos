@@ -6048,6 +6048,36 @@ eighth got no prompt for 60 s and the guest never answered again. Four
 cannot be told without the symbols.
 
 
+## A boot double-faults in kernel context just after `init` starts `firstboot`
+
+Three GUI-suite boots on the dev host (QEMU TCG, one CPU, a fresh image
+each): `emoji_picker_test` at bb99309a (2026-12-07), `sync_test` at
+0cc6fd4f and `pager_test` at bad456848 (both 2026-12-09). Each tool
+failed with `could not connect to QMP` because its guest had already
+panicked; the kernel log is beside it in the run's `--logs` folder
+(`<tool>.klog`). The boot is ordinary up to `init: started firstboot as
+pid 27` (and `screentrial` started in two, failed to start in one), then
+six warnings, the same call sites in all three once the boot's slide is
+taken off:
+
+    kmutex: <mm lock> taken from atomic context (preempt 0, pid 0) at mm_lock (kernel/mm/mmap.c), from mmap_fault_try()
+    kmutex: g_slots0 (the root mount) ... at mount_lock (kernel/fs/mount.c), from drain_readers()/lock_slot()
+    kmutex: <mm lock> ... at region_of(), from fault_locked() (kernel/mm/mmap.c)
+    kmutex: g_ata_lock ... at read_sectors() (kernel/drivers/ata.c)
+    kmutex: g_slots0 ... at mount_io_end() (kernel/fs/mount.c)
+    kmutex: <mm lock> ... at fault_locked() (kernel/mm/mmap.c)
+
+then `PANIC: Double fault`, `RIP=0x0`, `RSP=0x0`, kernel context, pid 0.
+So a page fault on a file-backed mapping is serviced with no process
+current (pid 0 -- between processes, or in the idle path), it sleeps in
+the disk wait, and the CPU comes back to a context with no stack.
+Resolve the warning addresses with `addr2line -f -i -e build/kernel.bin
+<address - slide>` (the slide is the boot's "kernel relocated +0x..."
+line). Not reproduced on demand; the next step is a loop of fresh boots
+to the desktop counting this panic, then a probe on the page fault's
+entry recording `current` and the faulting address when pid is 0.
+
+
 ## The disk cache's one lock split -- 39-74% of its takes wait under four cached readers
 
 `block_cache.c`'s spinlock (2026-11-30, `bcache` in `lockstat`) is taken
