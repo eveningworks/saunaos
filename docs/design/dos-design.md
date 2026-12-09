@@ -1733,6 +1733,48 @@ floppies mount in a folder of its own, `/media/w16-<pid>/`, unveiled read-write 
   `drives_floppy` (read, COPY to A:, Ctrl+F4, the folder gone at close and the copy in the file --
   red with the folder unveiled read-only).
 
+## The processor, and Jazz Jackrabbit, as built (2026-12-09)
+
+Game sweep 2's Jazz Jackrabbit (Borland Pascal under RTM, mode X) needed
+three things; real MS-DOS 6.22 on QEMU (the 3.11 reference VM's disk, a
+copy, `-icount shift=5` -- at TCG's full speed Turbo Pascal's CRT ends
+with Runtime error 200) was the oracle for each picture.
+
+- **The processor is a setting** (`dos_cpu`, the maintainer's P1 from the
+  mockups: a Processor row under Speed in Retro Launcher's DOS panel, and
+  `[386 | 486]` on Options > MS-DOS; DOSBox's `cputype` beside its cycles,
+  not 86Box's model-and-speed in one). A 486 by default: DPMI's 0400h and
+  2Fh 1687h say 4 (they said 3 in all three places, `dpmi16.c`'s too,
+  though GetWinFlags said 486), and EFLAGS' AC bit holds through
+  PUSHFD/POPFD in the interpreter and the JIT (`cpu16`'s `ac`, never
+  checked: CR0.AM is clear). A 386 says 3, keeps AC clear and stops at
+  BSWAP, CMPXCHG, XADD and INVLPG with the instruction named, as a real
+  386 raises #UD. No CPUID either way. Jazz saves RTM's view of the
+  processor (System's `Test8086`, from 0400h's CL and GetWinFlags'
+  `WF_CPU486`) in CONFIG.000 and opens Gameplay Options when it differs;
+  eXoDOS's copy was saved under DOSBox's 486.
+- **INT 10h's buffer calls from 16-bit protected mode** (10h's palette,
+  13h's string) are answered there while nothing hooked real mode's
+  vector, as DOSX translated them (`pm_video()`, beside `pm_mouse()`):
+  reflected, ES was real mode's stack segment and 1012h loaded the DAC
+  from it -- Jazz's menu in noise.
+- **A file read into the planar window from protected mode reaches the
+  planes.** Jazz reads its sprites with INT 21h 3Fh straight into A000h,
+  a plane at a time; `file_call()`'s copy through the card took the
+  address as DS * 16, true in real mode only, so every sprite stayed in
+  the arena behind the window and drew black.
+- **Not in the DOS window's Machine menu** (decided, not asked: the
+  mockups showed only the panel row), though Sound card, Memory and Memory
+  manager are there; hlpbroker's `SET` list would need `dos_cpu` too. A
+  snapshot restores the processor it was taken with, as it restores its
+  sound card, and the CPU struct's new fields made every earlier snapshot
+  unreadable.
+- **Tests**: `tools/w16/dos/cputest.asm` as a 486 and a 386, translated
+  and interpreted (1687h's processor, AC asked 100 times so the JIT
+  translates the probe, the 486's instructions or the named stop);
+  `pmdos.asm`'s 0400h, 1012h/1017h with ES a selector and a read into a
+  mode X plane; a control for each.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

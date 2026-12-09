@@ -1,6 +1,6 @@
 // dosmach16.c -- the DOS machine a program's settings choose (docs/design/dos-design.md, stage 5):
-// its sound card, the extended memory XMS, DPMI and EMS share, its memory manager -- and what the
-// program used of it, for its last-run record (common/w16prefs.h's `exit` and `used` lines).
+// its sound card, the extended memory XMS, DPMI and EMS share, its memory manager, its processor --
+// and what the program used of it, for its last-run record (common/w16prefs.h's `exit` and `used` lines).
 //
 // THE MEMORY CAP IS ONE BUDGET FOR THREE DRIVERS. XMS blocks (xms16.c), DPMI's linear blocks
 // (dosdpmi16.c) and EMS pages (ems16.c) all come from the one arena (lin16.c), so each asks
@@ -21,6 +21,8 @@ void dos16_set_machine(struct dos16 *d, const struct dos16_machine *m) {
     uint8_t mgr = m->manager <= DOS16_HIMEM ? m->manager : DOS16_EMM386;
     ems16_install(d, mgr == DOS16_EMM386);
     d->cpu.v86 = mgr != DOS16_HIMEM;
+    d->cpu.cpu386 = m->cpu == DOS16_CPU_386;
+    if (d->cpu.cpu386) d->cpu.ac = 0;
 }
 
 void dos16_used(struct dos16 *d, enum dos16_use kind, uint16_t mode) {

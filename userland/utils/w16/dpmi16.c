@@ -190,7 +190,7 @@ int w16_dpmi(struct cpu16 *c) {
     case 0x0400:                                                       // the version: 0.9, 32-bit clients
         c->r[R_AX].w = 0x005A;
         c->r[R_BX].w = 0x0001;                                           // 32-bit programs; no real-mode reflection
-        c->r[R_CX].w = 3;                                                // a 386
+        c->r[R_CX].w = c->cpu386 ? 3 : 4;                                // a 486, as GetWinFlags says
         c->r[R_DX].w = 0x0870;                                           // the PICs' bases, as a PC had them
         return ok(c);
     case 0x0500: {                                                     // free memory information

@@ -26,7 +26,7 @@
 // or the thread catching up. A program that never touches a sound device
 // opens no stream.
 //
-// THE PROGRAM'S SETTINGS MAKE THE MACHINE: its sound card, extended memory and EMS (dos16_set_machine()),
+// THE PROGRAM'S SETTINGS MAKE THE MACHINE: its sound card, extended memory, EMS and processor (dos16_set_machine()),
 // its speed (w16.c's run_dos()), its scale and how a fractional one is drawn (w16_scaler, g_w16_q and
 // g_w16_method), and its screen effect over the picture (fx16.c, as a Windows program's client area
 // has it). Each end of a program's run is its last-run record, with what it used (dos16_last_lines()).
@@ -532,7 +532,8 @@ static int start(void) {
     _Static_assert((int)W16_MGR_EMM386 == (int)DOS16_EMM386 && (int)W16_MGR_NOEMS == (int)DOS16_NOEMS &&
                    (int)W16_MGR_HIMEM == (int)DOS16_HIMEM, "the settings' managers are the machine's");
     dos16_set_machine(&g.d, &(struct dos16_machine){ (uint8_t)g_w16_prefs.dos_sound, (uint8_t)g_w16_prefs.dos_manager,
-                                                     w16_dos_mem_mb[mem] });
+                                                     w16_dos_mem_mb[mem],
+                                                     g_w16_prefs.dos_cpu == W16_CPU_386 ? DOS16_CPU_386 : DOS16_CPU_486 });
     keyb16_session(g.layout, sizeof g.layout);        // the thread is not running: the layout is ours to load
     keyb16_load(&g.d, g.layout);
     g.relayout = 0;

@@ -108,7 +108,7 @@ options #options title="Retro Launcher Options" size=118x30 {
     }
     // A DOS program's machine (DOS stage 5): segments, short, as Scale's are -- the details panel names
     // each speed as the machine it is like.
-    page "MS-DOS" note="How fast a DOS program runs, the sound card and memory it finds. Each program can choose its own in its settings." {
+    page "MS-DOS" note="How fast a DOS program runs, the processor, sound card and memory it finds. Each program can choose its own in its settings." {
         choice #dos_speed caption="Speed" key=dos_speed {
             item "Auto" value=auto
             item "8088" value=8088
@@ -118,6 +118,10 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "486" value=486
             item "Pentium" value=pentium
             item "Fastest" value=max
+        }
+        choice #dos_cpu caption="Processor" key=dos_cpu {
+            item "386" value=386
+            item "486" value=486
         }
         choice #dos_sound caption="Sound card" key=dos_sound {
             item "SB16" value=sb16

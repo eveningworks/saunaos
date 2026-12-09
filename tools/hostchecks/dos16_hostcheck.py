@@ -163,7 +163,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
            "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
-           "tools/w16/dos/int13test.asm"]
+           "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -364,6 +364,18 @@ CONTROLS = [
      "    if (0) dosdpmi16_resident(d, psp);", "pmdos"),
     ("freeing a resident client's PSP keeps it", "dos16.c", "    if (!err) dosdpmi16_freed(d, seg);",
      "    (void)dosdpmi16_freed;", "pmdos"),
+    ("0400h says a 386 on a 486", "dosdpmi16.c", "(cx & 0xFF00) | (c->cpu386 ? 3 : 4)", "(cx & 0xFF00) | 3", "pmdos"),
+    ("INT 10h's buffer calls reflected from protected mode", "dosdpmi16.c", "    if (n == 0x10 && pm_video(d)) {",
+     "    if (n == 0x10 && 0 && pm_video(d)) {", "pmdos"),
+    ("a read into the planar window found at DS * 16 in protected mode", "dos16.c",
+     "(c->real || cpu16_linear_base(c, c->sreg[S_DS], &at) == 0)", "1", "pmdos"),
+    ("1687h says a 386 on a 486", "dosdpmi16.c", "(c->r[R_CX].w & 0xFF00) | (c->cpu386 ? 3 : 4)",
+     "(c->r[R_CX].w & 0xFF00) | 3", "cpu"),
+    ("a 386 keeps AC", "cpu16.c", "c->ac = !c->cpu386 && (v >> 18 & 1)", "c->ac = (v >> 18 & 1)", "cpu"),
+    ("PUSHFD drops AC", "cpu16.c", "(wd == 2 ? (uint32_t)c->ac << 18 : 0)", "0", "cpu"),
+    ("the JIT's PUSHFD drops AC", "jit16_x86.c", "        if (n == 4) {                                        // PUSHFD",
+     "        if (0) {                                        // PUSHFD", "cpu"),
+    ("a 386 runs the 486's instructions", "cpu16.c", "if (c->cpu386 && ((op >= 0xC8", "if (0 && ((op >= 0xC8", "cpu"),
     ("real mode holds IOPL clear, as a 286", "cpu16.c", "c->real || c->gpm ? 0x7FD5 : 0x0FD5", "c->real || c->gpm ? 0x0FD5 : 0x0FD5",
      "dpmitest"),
     ("the user vectors are BIOS stubs", "bios16.c", "if ((n >= 0x60 && n <= 0x67) || n >= 0xF1) continue;",
@@ -1036,6 +1048,13 @@ EMS = {
 EMM386_FACE = ["PSP KEPT", "SMSW 0011", "IOPL 3", "CR0 00000011"]
 HIMEM_FACE = ["PSP KEPT", "SMSW 0010", "IOPL 0", "CR0 00000010"]
 LGDT_STOP = "LGDT: it switches the CPU itself; set its memory manager to HIMEM only"
+# The processor (tools/w16/dos/cputest.asm): what told a 486 from a 386, and the 486's instructions.
+CPU = {
+    "486": ("ended 0", ["DPMI 4 AC 1", "486 OK"]),
+    "386": ("stopped unimplemented instruction at 0107:013C: BSWAP is a 486 instruction; the program's Processor "
+            "is set to 386", ["DPMI 3 AC 0"]),
+}
+
 V86 = {
     "EMM386": ([], EMM386_FACE, "ended 0"),
     "EMM386 NOEMS": (["--manager", "noems"], EMM386_FACE, "ended 0"),
@@ -1070,8 +1089,17 @@ def run_rows(exe, args, cwd=None):
 
 
 def machine_checks(exe, files, tmp):
-    """Stage 5's machine: the sound cards, EMS and the memory cap, MOUNT, and the last-run lines."""
+    """Stage 5's machine: the sound cards, EMS and the memory cap, MOUNT, the last-run lines, the processor."""
     fails = []
+    for cpu, (end_want, want) in CPU.items():
+        for jit in ([], ["--no-jit"]):
+            end, rows, _, out = run_rows(exe, [files["cputest"], "--cpu", cpu] + jit)
+            if end != end_want or rows != want:
+                fails.append(("cpu", f"cputest as a {cpu}{' interpreted' if jit else ''}: ran as\n{out}not\n" +
+                              "\n".join([end_want] + want)))
+            else:
+                print(f"  ok  a {cpu}{' interpreted' if jit else ''}: {', '.join(want)}" +
+                      ("" if end_want.startswith("ended") else "; BSWAP stops it, named"))
     for card, want in CARDS.items():
         end, rows, _, out = run_rows(exe, [files["cardtest"], "--card", card])
         if end != "ended 0" or rows != want:
@@ -1794,7 +1822,7 @@ def _tyrian2000_both(exe, files, tmp, fail):     # the setup runs in the game's 
     tyrian2000_setup(exe, tmp, fail)
 
 
-MACHINE_KEYS = ("cards", "ems", "memcap", "v86", "refuse", "mount", "last")
+MACHINE_KEYS = ("cards", "ems", "memcap", "v86", "refuse", "mount", "last", "cpu")
 
 
 def sections(msdos=True):

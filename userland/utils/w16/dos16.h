@@ -63,15 +63,19 @@ enum {
 
 // THE MACHINE A PROGRAM'S SETTINGS CHOOSE (dos16_set_machine(), after dos16_init()): the sound card --
 // DOSBox's set, each answering as that card did -- how much memory above the first megabyte XMS, DPMI
-// and EMS may draw from the arena together, and the memory manager (EMM386 with or without EMS, or HIMEM).
+// and EMS may draw from the arena together, the memory manager (EMM386 with or without EMS, or HIMEM)
+// and the processor.
 enum dos16_card { DOS16_CARD_SB16, DOS16_CARD_SBPRO2, DOS16_CARD_SB2, DOS16_CARD_ADLIB, DOS16_CARD_SPEAKER };
 // The memory manager, as CONFIG.SYS loaded one: EMM386 gives EMS (ems16.c) and, with NOEMS too, runs DOS
 // in V86 mode (cpu16's `v86`), where DOS/32A and PMODE/W ask the DPMI host; HIMEM alone leaves real mode.
 enum dos16_manager { DOS16_EMM386, DOS16_NOEMS, DOS16_HIMEM };
+// The processor: a 486 unless the program is set to a 386 (cpu16.h's cpu386).
+enum dos16_cpu { DOS16_CPU_486, DOS16_CPU_386 };
 struct dos16_machine {
     uint8_t card;               // enum dos16_card
     uint8_t manager;            // enum dos16_manager
     uint32_t mem_mb;            // extended memory, XMS + DPMI + EMS together
+    uint8_t cpu;                // enum dos16_cpu
 };
 #define DOS16_MEM_MB_DEFAULT 16u
 

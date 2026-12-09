@@ -229,7 +229,7 @@ int dos16_init(struct dos16 *d) {
     mcb_write(d, DOS16_FIRST_MCB, 'Z', MCB_OWNER_FREE, (uint16_t)(DOS16_MEM_TOP - DOS16_FIRST_MCB - 1));
     d->con_scan = -1;
     d->state = DOS16_RUNNING;
-    dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT });
+    dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486 });
     return 0;
 }
 
@@ -825,8 +825,10 @@ static int file_call(struct dos16 *d, int sft) {
     if (r < 0) return r;
     // A read into a planar VGA's window landed in the arena behind it (file16.c writes through
     // cpu16_ptr, which the mmio window does not see): through the card, as the CPU's stores would go.
-    if (reading && c->mmio_len && !(c->flags & F_CF)) {
-        uint32_t at = (uint32_t)c->sreg[S_DS] * 16u + c->r[R_DX].w;
+    // DS is a selector when protected mode called (Jazz Jackrabbit reads its sprites so): its base.
+    uint32_t at = (uint32_t)c->sreg[S_DS] * 16u;
+    if (reading && c->mmio_len && !(c->flags & F_CF) && (c->real || cpu16_linear_base(c, c->sreg[S_DS], &at) == 0)) {
+        at += c->r[R_DX].w;
         for (uint32_t i = 0; i < c->r[R_AX].w; i++)
             if (at + i - c->mmio_lo < c->mmio_len) c->mmio_wr(c, at + i, d->mem[at + i]);
     }

@@ -112,6 +112,9 @@ extern const char *const w16_dos_mgr_short[W16_DOS_MGR_COUNT];
 // the screen's each (DOSBox Staging's integer_scaling = vertical), the shape kept the same way.
 enum { W16_FIT_SCREEN, W16_FIT_WHOLE, W16_FIT_COUNT };
 extern const char *const w16_dos_fit_names[W16_FIT_COUNT];        // "Fit the screen", "Whole steps"
+// The processor a DOS program finds (DOSBox's cputype): a 486, or a 386 for a program that needs one.
+enum { W16_CPU_386, W16_CPU_486, W16_DOS_CPU_COUNT };
+extern const char *const w16_dos_cpu_names[W16_DOS_CPU_COUNT];    // "386", "486"
 
 struct w16_prefs {
     int scale;                       // W16_SCALE_*
@@ -150,6 +153,7 @@ struct w16_prefs {
     int dos_sound;                   // W16_SB16...W16_SPEAKER
     int dos_memory;                  // W16_MEM_*: extended memory, XMS and DPMI together
     int dos_manager;                 // W16_MGR_*: EMS at INT 67h, and V86 mode or real mode
+    int dos_cpu;                     // W16_CPU_*
     int dos_fullscreen;              // the DOS window opens fullscreen: Alt+Enter's last word, kept
     int dos_fit;                     // W16_FIT_*: how fullscreen's picture is sized
     int dos_lock;                    // the pointer locks once the program takes the mouse: Ctrl+F10's last word, kept
@@ -164,7 +168,7 @@ enum w16_prog_key {
     W16K_SCALE, W16K_FRAME, W16K_VERSION, W16K_ON_FAULT, W16K_TRACE, W16K_DRIVE_C, W16K_METHOD,
     W16K_FONTS, W16K_SOUNDS, W16K_HELP, W16K_COLORS, W16K_MISSING, W16K_CD, W16K_CD_LETTER, W16K_JIT,
     W16K_DOS_SPEED, W16K_DOS_SOUND, W16K_DOS_MEMORY, W16K_DOS_MANAGER, W16K_DOS_FULLSCREEN, W16K_DOS_FIT,
-    W16K_DOS_LOCK, W16K_FLOPPY, W16K_EFFECT, W16K_PROGRAM_END = W16K_EFFECT + UCRT_PREF_KEY_COUNT,
+    W16K_DOS_LOCK, W16K_DOS_CPU, W16K_FLOPPY, W16K_EFFECT, W16K_PROGRAM_END = W16K_EFFECT + UCRT_PREF_KEY_COUNT,
 };
 #define W16_EFFECT_BIT W16K_EFFECT
 #define W16_EFFECT_MASK (((1u << UCRT_PREF_KEY_COUNT) - 1) << W16_EFFECT_BIT)

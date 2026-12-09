@@ -3082,8 +3082,8 @@ runs first**: a `doom1.wad` with one
   3.x alone (a DOS program beside Windows ones is their helper); All DOS
   programs lists the DOS-only folder's three; the .BAS tile is
   drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that
-  program's own file as `dos_speed=286` and no other, Mouse: Locked as
-  `dos_lock=on`; Run opens the DOS
+  program's own file as `dos_speed=286` and no other, Processor: 386 as
+  `dos_cpu=386`, Mouse: Locked as `dos_lock=on`; Run opens the DOS
   window and the panel then says what the run used; Open DOS prompt here
   opens a DOS Prompt. Controls (`mutate.py`): a helper let into MS-DOS
   (`side_holdings()` marking none), every checked program filed

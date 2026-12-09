@@ -34,6 +34,7 @@
 
 #define OFF_R(i)  ((int)offsetof(struct cpu16, r) + 4 * (i))
 #define OFF_FLAGS ((int)offsetof(struct cpu16, flags))
+#define OFF_AC    ((int)offsetof(struct cpu16, ac))
 #define OFF_IP    ((int)offsetof(struct cpu16, ip))
 #define OFF_SREG(s) ((int)offsetof(struct cpu16, sreg) + 2 * (s))
 #define OFF_JSEG(s) ((int)offsetof(struct cpu16, jseg) + (int)sizeof(struct cpu16_jseg) * (s))
@@ -1677,6 +1678,12 @@ static int insn(struct jx *x, const struct jop *o) {
         op2(e, 2, 0x0F, 0xB7, R9, &f);                       // movzx r9d, word [flags]
         b1(e, 0x41); b1(e, 0x81); b1(e, 0xE1); b4(e, x->real || x->c->gpm ? 0x7FD5 : 0x0FD5);   // and r9d, fmask
         b1(e, 0x41); b1(e, 0x83); b1(e, 0xC9); b1(e, 2);     // or r9d, 2: the bit that always reads 1
+        if (n == 4) {                                        // PUSHFD: a 486's AC (cpu16.h's ac), bit 18
+            struct loc ac = { 0, OFF_AC, 0 };
+            op2(e, 2, 0x0F, 0xB6, RCX, &ac);                 // movzx ecx, byte [ac]
+            b1(e, 0xC1); b1(e, 0xE1); b1(e, 18);             // shl ecx, 18
+            b1(e, 0x41); b1(e, 0x09); b1(e, 0xC9);           // or r9d, ecx
+        }
         if (!push_slot(x, (unsigned)n)) return 0;
         struct loc s = at_rax(x, S_SS);
         op1(e, n == 2 ? 1 : 2, 0x89, R9, &s);

@@ -438,7 +438,7 @@ int dosdpmi16_int2f(struct dos16 *d) {
     if (ax == 0x1687) {
         c->r[R_AX].w = 0;
         c->r[R_BX].w = 1;                                 // 32-bit programs
-        c->r[R_CX].w = (uint16_t)((c->r[R_CX].w & 0xFF00) | 3);   // a 386
+        c->r[R_CX].w = (uint16_t)((c->r[R_CX].w & 0xFF00) | (c->cpu386 ? 3 : 4));   // the Processor
         c->r[R_DX].w = 0x005A;                            // 0.90
         c->r[R_SI].w = RM_STACK_PARAS;
         c->sreg[S_ES] = DOS16_BIOS_SEG;
@@ -502,11 +502,27 @@ static int pm_mouse(struct dos16 *d) {
     return 1;
 }
 
+// INT 10h's calls that take a buffer at ES:DX or ES:BP -- the palette's (10h: Jazz Jackrabbit's 1012h)
+// and a string written (13h) -- answered in protected mode while nothing has hooked real mode's vector,
+// as DOSX translated them: reflected down, ES would be real mode's stack segment and the BIOS would read
+// and write there. A 16-bit client's alone: a 32-bit one's offsets do not fit the BIOS's 16-bit ones.
+static int pm_video(struct dos16 *d) {
+    uint8_t ah = (uint8_t)(d->cpu.r[R_AX].w >> 8);
+    if ((ah != 0x10 && ah != 0x13) || d->dpmi->bits32 || !bios16_vector_default(d, 0x10)) return 0;
+    bios16_int(d, 0x10);
+    return 1;
+}
+
 // The host's default for vector n, its frame on the stack: INT 31h answered here, 2Fh's 1686h too,
-// INT 21h and INT 33h's plain calls in protected mode, anything else reflected to real mode's vector n.
+// INT 21h's, INT 33h's plain and INT 10h's buffer calls in protected mode, anything else reflected to
+// real mode's vector n.
 static int pm_default(struct dos16 *d, uint8_t n) {
     struct cpu16 *c = &d->cpu;
     if (n == 0x33 && pm_mouse(d)) {
+        if (!c->fault) pm_iret(d, ARITH);
+        return c->fault ? -1 : 0;
+    }
+    if (n == 0x10 && pm_video(d)) {
         if (!c->fault) pm_iret(d, ARITH);
         return c->fault ? -1 : 0;
     }
@@ -1011,10 +1027,11 @@ int dosdpmi16_int31(struct dos16 *d) {
         c->r[R_SI].w = p->host_cs;
         if (p->bits32) c->r[R_DI].e = STUB_PM_RAW; else c->r[R_DI].w = STUB_PM_RAW;
         return ok(c);
-    case 0x0400:                                         // the version: 0.9, 32-bit, interrupts reflected in real mode
+    case 0x0400:                                         // the version: 0.9, 32-bit, interrupts reflected in real mode;
+                                                         // CL the Processor, which Borland's RTM gives GetWinFlags
         c->r[R_AX].w = 0x005A;
         c->r[R_BX].w = 0x0003;
-        c->r[R_CX].w = (uint16_t)((cx & 0xFF00) | 3);
+        c->r[R_CX].w = (uint16_t)((cx & 0xFF00) | (c->cpu386 ? 3 : 4));
         c->r[R_DX].w = 0x0870;
         return ok(c);
     case 0x0500: {                                       // dpmi16.c's, within the machine's extended memory

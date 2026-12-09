@@ -9,10 +9,11 @@
 ; with the PSP as a selector; 2Fh's DTA (DOS's, at PSP:80h) as a selector; a file made, found with
 ; DOS's DTA, found again into one set by 1Ah from here, and read into a block 48h gave as a selector,
 ; which 4Ah resizes and 49h frees; 25h/35h setting and reading a protected-mode vector; 34h and
-; 5D06h's flags readable. Then #NP: a data selector marked not present loaded into ES, a code one
-; reached by a far CALL and by a RETF -- each time the program's 0Bh handler marks it present and the
-; instruction runs again, SP as it was before. Prints "PMDOS OK" and ends with 0, or names the step
-; that failed and ends with 1.
+; 5D06h's flags readable; 0400h's processor a 486; INT 10h's 1012h and 1017h with ES a selector; a
+; file read through a selector of A000h into one plane of mode X, read back from that plane. Then
+; #NP: a data selector marked not present loaded into ES, a code one reached by a far CALL and by a
+; RETF -- each time the program's 0Bh handler marks it present and the instruction runs again, SP
+; as it was before. Prints "PMDOS OK" and ends with 0, or names the step that failed and ends with 1.
         bits 16
         org 0x100
 
@@ -311,6 +312,86 @@ pm:
         cmp cx, dx
         jb bad
 
+        step s_cpu                      ; 0400h's processor: a 486, the machine's default
+        mov ax, 0400h
+        int 31h
+        cmp cl, 4
+        jne bad
+
+        step s_pal                      ; INT 10h's palette from here: ES:DX a selector (Jazz Jackrabbit)
+        push ds
+        pop es
+        mov ax, 1012h                   ; DAC register 1 from palset
+        mov bx, 1
+        mov cx, 1
+        mov dx, palset
+        int 10h
+        mov ax, 1017h                   ; ...and read back into palget
+        mov bx, 1
+        mov cx, 1
+        mov dx, palget
+        int 10h
+        mov si, palset
+        mov di, palget
+        mov cx, 3
+        repe cmpsb
+        jne bad
+
+        step s_vgard                    ; a file read into a plane of mode X through a selector of A000h
+        mov ax, 0013h
+        int 10h
+        mov dx, 3C4h
+        mov ax, 0604h                   ; chain 4 off: planar
+        out dx, ax
+        mov ax, 0402h                   ; map mask: plane 2 alone
+        out dx, ax
+        mov ax, 0002h
+        mov bx, 0A000h
+        int 31h
+        jc bad
+        mov [vsel], ax
+        mov ah, 3Ch
+        xor cx, cx
+        mov dx, tmpname
+        int 21h
+        jc bad
+        mov bx, ax
+        mov ah, 40h
+        mov cx, 16
+        mov dx, xsrc
+        int 21h
+        mov ah, 3Eh
+        int 21h
+        mov ax, 3D00h
+        mov dx, tmpname
+        int 21h
+        jc bad
+        mov bx, ax
+        push ds
+        mov ds, [vsel]
+        mov dx, 8000h
+        mov cx, 16
+        mov ah, 3Fh
+        int 21h
+        pop ds
+        jc bad
+        mov ah, 3Eh
+        int 21h
+        mov ah, 41h
+        mov dx, tmpname
+        int 21h
+        mov dx, 3CEh
+        mov ax, 0204h                   ; read map: plane 2
+        out dx, ax
+        mov es, [vsel]
+        mov di, 8000h
+        mov si, xsrc
+        mov cx, 16
+        repe cmpsb
+        jne bad
+        mov ax, 0003h                   ; text again, for the line that says how it went
+        int 10h
+
 ; --- protected mode: segments brought in on demand --------------------------------------------
         step s_npdata                   ; a data selector not present: ES loaded after 0Bh's handler
         mov ax, 0203h
@@ -467,6 +548,9 @@ s_dta2    db "dta from protected mode", 13, 10, "$"
 s_mem     db "dos memory", 13, 10, "$"
 s_vec     db "vector", 13, 10, "$"
 s_flags   db "indos and sda", 13, 10, "$"
+s_cpu     db "processor", 13, 10, "$"
+s_pal     db "int 10h palette", 13, 10, "$"
+s_vgard   db "read into a vga plane", 13, 10, "$"
 s_npdata  db "not present: data", 13, 10, "$"
 s_npcall  db "not present: far call", 13, 10, "$"
 s_npret   db "not present: retf", 13, 10, "$"
@@ -486,6 +570,7 @@ esel     dw 0
 blk      dw 0
 npd      dw 0
 npc      dw 0
+vsel     dw 0
 spwas    dw 0
 hit66    db 0
 nphits   db 0
@@ -496,4 +581,6 @@ old66    dd 0
 far_to   dd 0
 desc     times 8 db 0
 got      times 8 db 0
+palset   db 12, 34, 56
+palget   db 0, 0, 0
 dta2     times 64 db 0

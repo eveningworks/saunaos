@@ -1061,7 +1061,10 @@ the rest in the sweep. Each stays a standalone script with its own
   protected mode (`vbelfb.asm`: the frame buffer through DPMI 0800h, the
   copied protected-mode interface's display start, bank and palette); `pmdos.asm`, a 16-bit DPMI client
   as Borland's RTM is one (a copy of itself left resident, the "MS-DOS" extension, DOS calls with selectors,
-  both DTAs, #NP on a data load, a far CALL and a RETF); and 3000 mutated copies of each sample through
+  both DTAs, 0400h's processor, INT 10h's palette with ES a selector, a file read into a mode X plane, #NP
+  on a data load, a far CALL and a RETF); `cputest.asm` as a 486 and as a 386, translated and interpreted
+  (1687h's processor, EFLAGS' AC through PUSHFD/POPFD, the 486's instructions or a 386's named stop); and
+  3000 mutated copies of each sample through
   the parser, loader and 8 emulated ms with no drive to touch. Under our
   COMMAND.COM (`run --shell`, a `.BAT`, or a folder: a prompt there):
   `exectest` (EXEC, 4Dh answered once, the child's memory freed, standard
@@ -1121,7 +1124,7 @@ the rest in the sweep. Each stays a standalone script with its own
   stops being, that colour, `{at X,Y}` and `{bN}` move and click the mouse
   within it, and one that never held says so at the end; Ultima VII's
   menu, name screen and Journey Onward are driven that way). The machine a program's settings
-  make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem`, `--last` for the
+  make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem`, `--cpu 386|486`, `--last` for the
   last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card
   (BLASTER, the DSP's version, OPL2 against OPL3 by the status bits, the
   MPU-401, the mixer's registers), `tools/w16/dos/emstest.asm` (EMS found

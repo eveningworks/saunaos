@@ -631,7 +631,10 @@ Overkill** (its CD version, its disc an .iso given as its CD) flies its demo wit
 NovaLogic extender's expand-down stack is checked as a 386 checks one, and its Windows 95
 update's `COMANCHE.EXE`, a PE whose DOS stub starts the game, runs that stub as DOS does. **Descent** (1.5,
 DOS/4GW) plays with FM or General MIDI music: a DPMI program may store through its own code selector, as
-DOSBox let it, which Descent's MIDI driver does. A program that looks for
+DOSBox let it, which Descent's MIDI driver does. **Jazz Jackrabbit** plays from its intro, demos and
+menus into its levels with sound; a DOS program finds a **486** unless its **Processor** setting makes it
+a 386, and Borland's 16-bit programs set their palette and read files straight into video memory as on
+a PC. A program that looks for
 EMM386 and quits is offered **Run with HIMEM only**, which is kept for it. Borland Pascal's and C++'s **16-bit protected-mode
 programs** run too, loaded by Borland's RTM -- Tyrian 2.1 and Tyrian 2000 play. Real-mode
 games and demos run as on a 386: Commander Keen 4 and Wolfenstein 3-D play, and Second Reality's

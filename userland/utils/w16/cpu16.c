@@ -1520,6 +1520,13 @@ static void undefined(struct cpu16 *c, unsigned op) {
     cpu16_set_fault(c, FAULT_UD, why);
 }
 
+// A 486 instruction on a CPU set to be a 386 (cpu16.h's cpu386): undefined, as on the 386.
+static void not_386(struct cpu16 *c, const char *insn) {
+    char why[96];
+    snprintf(why, sizeof why, "%s is a 486 instruction; the program's Processor is set to 386", insn);
+    cpu16_set_fault(c, FAULT_UD, why);
+}
+
 // LES LDS LSS LFS LGS: an offset of the operand size, then a selector.
 static void load_far(struct cpu16 *c, struct insn *in, struct modrm *m, int s) {
     if (m->mod == 3) { undefined(c, 0xC4); return; }
@@ -1604,6 +1611,10 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
         rm_set(c, &m, 0, (uint32_t)cond(c, op & 0x0F));
         return;
     }
+    if (c->cpu386 && ((op >= 0xC8 && op <= 0xCF) || op == 0xB0 || op == 0xB1 || op == 0xC0 || op == 0xC1)) {
+        not_386(c, op >= 0xC8 ? "BSWAP" : op <= 0xB1 ? "CMPXCHG" : "XADD");
+        return;
+    }
     if (op >= 0xC8 && op <= 0xCF) {                       // bswap (486); a word's is undefined, kept as is
         if (w == 2) {
             uint32_t v = get32(c, op & 7);
@@ -1676,7 +1687,10 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
             if (!c->fault) set_cr0(c, v);
             return;
         }
-        if (own && m.reg == 7) return;                    // invlpg (486): no TLB here
+        if (own && m.reg == 7) {                          // invlpg (486): no TLB here
+            if (c->cpu386) not_386(c, "INVLPG");
+            return;
+        }
         if (c->real && m.reg <= 3) {                      // under EMM386 a V86 program's LGDT faults
             c->pe_refused = m.reg >= 2;                  // LGDT, LIDT: a switch coming; SGDT, SIDT only look
             cpu16_set_fault(c, FAULT_HLT, "LGDT: it switches the CPU itself; set its memory manager to "
@@ -2014,8 +2028,15 @@ static void step(struct cpu16 *c) {
             interrupt(c, 0x75);
         }
         return;
-    case 0x9C: pushw(c, wd, (uint16_t)((c->flags & fmask(c)) | 0x0002)); return;
-    case 0x9D: c->flags = popped_flags(c, popw(c, wd)); return;
+    case 0x9C: pushw(c, wd, (uint32_t)((c->flags & fmask(c)) | 0x0002) | (wd == 2 ? (uint32_t)c->ac << 18 : 0));
+        return;
+    case 0x9D: {
+        uint32_t v = popw(c, wd);
+        if (c->fault) return;
+        c->flags = popped_flags(c, v);
+        if (wd == 2) c->ac = !c->cpu386 && (v >> 18 & 1);   // a 386's AC does not hold
+        return;
+    }
     case 0x9E: c->flags = (uint16_t)((c->flags & 0xFF00) | (get8(c, 4) & 0xD5) | 0x02); return;
     case 0x9F: set8(c, 4, (uint8_t)((c->flags & 0xD5) | 0x02)); return;
     case 0xA0: case 0xA1: case 0xA2: case 0xA3: {         // mov to and from moffs
@@ -2116,10 +2137,14 @@ static void step(struct cpu16 *c) {
             uint16_t nf = popped_flags(c, fl);
             if (in.o32) far_jump32(c, cs, ip);
             else far_jump(c, cs, (uint16_t)ip);
-            if (!c->fault) c->flags = nf;
+            if (!c->fault) {
+                c->flags = nf;
+                if (in.o32) c->ac = !c->cpu386 && (fl >> 18 & 1);
+            }
             return;
         }
         c->flags = popped_flags(c, fl);
+        if (in.o32) c->ac = !c->cpu386 && (fl >> 18 & 1);   // IRETD restores a 486's AC, as POPFD does
         if (in.o32) far_jump32(c, cs, ip);
         else far_jump(c, cs, (uint16_t)ip);
         return;

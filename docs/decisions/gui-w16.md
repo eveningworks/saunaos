@@ -1413,6 +1413,28 @@ which is where DOS games are tested today (eXoDOS ships that very file).
   would stop, and **a per-program setting** -- a switch nobody would
   know to turn on.
 
+## A DOS program's processor is its own setting, a 486 unless it asks for a 386
+
+Chosen by the maintainer 2026-12-09, from Jazz Jackrabbit: its CONFIG.000
+(eXoDOS's, saved under DOSBox) holds the processor RTM reported, and our
+DPMI host said "386" while the CPU ran the 486's instructions and Win16's
+GetWinFlags said 486 -- so the game took the PC for a new one and opened
+its Gameplay Options instead of its intro.
+
+- **A per-program setting, its own row (P1) -- picked**, over the
+  recommended "486 everywhere, no setting": DOSBox keeps `cputype` beside
+  its cycles, and a program that wants a 386 (or saved a 386's config)
+  can have one. The default is a 486, DOSBox's own default's class.
+- **Rejected: the Speed list deciding it (P2)**, 86Box's shape, a CPU
+  model and its clock in one -- slowing a game down would change what it
+  detects, and Auto, the default, would have to mean one of the two.
+- **A 386 is a 386 in what a program can see** (picked over "identity
+  only"): DPMI's processor, EFLAGS' AC, and the 486's instructions
+  stopping with their name -- a 486-only program on a 386 setting is told
+  why, rather than running on.
+- **No CPUID**: the 486s DOS games were tested on mostly lacked it, and
+  a Pentium choice would need it plus its family's answers.
+
 ## EMS maps by copying a page into the frame, not through a memory window
 
 Chosen 2026-12-04, with stage 5 of `docs/design/dos-design.md`. LIM EMS

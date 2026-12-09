@@ -763,7 +763,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)
 - [ ] A DOS program's own protected mode is CPL 0 alone: a gate, a privilege change or paging stops it
 - [ ] DPMI serves one program at a time and has no 1.0 functions
-- [ ] DOS from 16-bit protected mode (the "MS-DOS" extension) lacks INT 10h and 33h pointer calls and EXEC; none for 32-bit clients
+- [ ] DOS from 16-bit protected mode lacks INT 33h's pointer calls, INT 10h's 11h, 1Bh and VBE's 4Fh, and EXEC; none for 32-bit clients
 - [ ] DOS's VESA lacks the 16-colour 104h and 106h, VBE 3.0's refresh rates and stereo, and a hardware cursor
 - [ ] DOS's VESA 102h (planar 800x600) refuses 4F06h and 4F07h: no scrolling or page flipping there
 - [ ] DOS's EMS lacks LIM 4.0's 55h and 56h (alter the page map and jump or call)

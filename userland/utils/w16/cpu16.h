@@ -176,6 +176,12 @@ struct cpu16 {
     // (by CR0) then take the DPMI host rather than switching the CPU themselves, which cpu16 cannot.
     // Values from MS-DOS 6.22 with EMM386 RAM on the reference VM. Set through cpu16_real_flags().
     uint8_t v86;
+    // The CPU is a 386 when set (a DOS program's Processor setting; Win16 never sets it): the 486's
+    // own instructions (BSWAP, CMPXCHG, XADD, INVLPG) are undefined and EFLAGS' AC stays clear.
+    // Clear, a 486: AC is what PUSHFD/POPFD and IRETD keep -- how a program tells the two apart. No
+    // CPUID either way: the 486s a DOS game knew mostly had none. INVD and WBINVD run on neither.
+    uint8_t cpu386;
+    uint8_t ac;                  // EFLAGS bit 18, a 486's alignment check: kept, never checked (CR0.AM is clear)
     // The program tried to switch the CPU itself (LGDT, MOV CR0) under `v86` and was stopped for it: it
     // wants HIMEM only (dos16_refused_emm()). Kept with the stop; a new machine clears it.
     uint8_t pe_refused;
