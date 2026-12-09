@@ -596,7 +596,8 @@ linear frame buffer (DPMI maps it), scrolling, page flipping, an 8-bit
 DAC and the protected-mode interface -- each shown at its own size, shrunk
 to fit the screen. **The mouse**: a
 MOUSE.COM-compatible driver and the PS/2 BIOS, the desktop's pointer
-being the DOS mouse over the picture and Ctrl+F10 locking it for a game
+being the DOS mouse over the picture and Ctrl+F10 locking it for a game,
+kept per program as its Mouse setting (Locked: locked from its start, a click relocks)
 (and **Alt+Enter** fullscreen, fitted or in whole steps, kept per program). The window has a
 **menu bar** -- Program, View, Drives, Machine, Snapshots, Help -- that changes the running machine's size, screen
 effect, speed and full screen at once and its sound card, memory and memory manager for the next

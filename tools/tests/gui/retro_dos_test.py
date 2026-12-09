@@ -7,7 +7,8 @@ a DOS .EXE, told apart only by `w16 --check`):
     only -- a DOS program beside Windows programs is that software's helper (C:\\WINDOWS's EMM386), not offered;
   - All DOS programs lists dosonly's three and neither of mixed's (the list's own log line);
   - the .BAS tile is drawn with QBasic's blue screen (pixels, in the grid; a broken icon choice draws none);
-  - a DOS program's Speed set in the panel lands in ITS settings file as `dos_speed=286`, nothing else's;
+  - a DOS program's Speed set in the panel lands in ITS settings file as `dos_speed=286`, nothing else's, and its
+    Mouse set to Locked as `dos_lock=on`;
   - Run starts it in a DOS window, and back in the launcher the panel says what the run used (`layout dos` line:
     "Text" for a program that set no graphics mode) and the footer that it ran;
   - Open DOS prompt here opens a DOS Prompt window.
@@ -141,6 +142,13 @@ def main():
     key = f"{PROG_DIR}/home_user_dosfix_dosonly_HELLO.COM.conf"
     conf = poll(lambda: (lambda t: t if "dos_speed=" in t else None)(dbg.send("sh cat " + key)), 6, 0.3) or ""
     res.check("Speed chosen in the panel is HELLO.COM's own dos_speed=286", "dos_speed=286" in conf, conf.strip())
+    lx, ly = dbg.widget_center("dos-lock", TITLE)
+    dbg.click(lx, ly)
+    for _ in range(2):                               # Default, Seamless, Locked
+        dbg.key(K_DOWN)
+    dbg.key(K_ENTER)
+    conf = poll(lambda: (lambda t: t if "dos_lock=" in t else None)(dbg.send("sh cat " + key)), 6, 0.3) or ""
+    res.check("Mouse: Locked chosen in the panel is HELLO.COM's own dos_lock=on", "dos_lock=on" in conf, conf.strip())
     others = dbg.send(f"sh ls {PROG_DIR}")
     res.check("...and no other program's file was written", others.count(".conf") == 1, others.strip())
 

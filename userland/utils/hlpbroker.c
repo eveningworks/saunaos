@@ -66,7 +66,7 @@
 #define VIEWER "/bin/wm/apps/hlpview"
 #define LINE_MAX_BYTES 4096
 #define SETTABLE (1u << W16K_SCALE | 1u << W16K_DOS_SPEED | 1u << W16K_DOS_SOUND | 1u << W16K_DOS_MEMORY | \
-                  1u << W16K_DOS_MANAGER | 1u << W16K_DOS_FULLSCREEN | 1u << W16K_DOS_FIT)
+                  1u << W16K_DOS_MANAGER | 1u << W16K_DOS_FULLSCREEN | 1u << W16K_DOS_FIT | 1u << W16K_DOS_LOCK)
 
 static int g_child;
 static unsigned g_seq;                  // OPEN and WINHELP lines received

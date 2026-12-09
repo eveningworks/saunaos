@@ -2788,7 +2788,12 @@ runs first**: a `doom1.wad` with one
   its arrow would fall are the black screen while the driver's cell is
   inverted, a QEMU click is counted, Ctrl+F10's lock turns QEMU's
   relative motion into a higher column while the real pointer stays put,
-  and letting go puts the pointer on the DOS mouse's cell. Shown red by
+  and letting go puts the pointer on the DOS mouse's cell. Set to
+  Locked (`mouse_lock`), the window locks as the program takes the mouse
+  up, Ctrl+F10 writes `dos_lock=off` and then `on`, a Notepad taking the
+  focus frees it, and a click on the picture locks it again without the
+  program counting it (shown red by a w16 that skips the start lock and
+  passes that click on). Shown red by
   a w16 that draws each cell's neighbouring glyph (the three screen
   checks), by one whose window drops its keys (the two typing checks),
   by one whose graphics picture is 640x400 (the 4:3 check), by one
@@ -3077,7 +3082,8 @@ runs first**: a `doom1.wad` with one
   3.x alone (a DOS program beside Windows ones is their helper); All DOS
   programs lists the DOS-only folder's three; the .BAS tile is
   drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that
-  program's own file as `dos_speed=286` and no other; Run opens the DOS
+  program's own file as `dos_speed=286` and no other, Mouse: Locked as
+  `dos_lock=on`; Run opens the DOS
   window and the panel then says what the run used; Open DOS prompt here
   opens a DOS Prompt. Controls (`mutate.py`): a helper let into MS-DOS
   (`side_holdings()` marking none), every checked program filed

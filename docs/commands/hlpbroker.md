@@ -40,7 +40,7 @@ nothing else is written. A `SET` line, a key and its word (`SET`, tab,
 `dos_speed`, tab, `486`) keeps what a DOS program's window changed -- its
 menu bar, Alt+Enter, "Run with HIMEM only" -- for the keys a DOS window
 owns alone: `scale`, `dos_speed`, `dos_sound`, `dos_memory`,
-`dos_manager`, `dos_fullscreen` and `dos_fit`, and only a word the key
+`dos_manager`, `dos_fullscreen`, `dos_fit` and `dos_lock`, and only a word the key
 takes. Any other key, a drive or a path, is refused and logged. A
 `DEFAULT` line, a key and its word, keeps one for EVERY program in
 `~/.config/win16.conf`: `dos_fps` alone (`on` or `off`, the DOS window's

@@ -133,6 +133,13 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    and falls back to 0 once nothing changes; Ctrl+F11 again takes it away, the corner in the DOS palette's
    colours alone again (the readout's glass blends others), `dos_fps=off`.
 
+21. **A program set to Locked** (`mouse_lock`, the Mouse setting, `dos_lock=on`): mousedemo.com's
+   window locks the pointer once the program has taken the mouse up and the pointer is over the picture
+   -- QEMU's relative motion then moves the DOS mouse and the real pointer stays put; Ctrl+F10 frees it and keeps `dos_lock=off`, again keeps
+   `dos_lock=on`; another window taking the focus frees it, and a click on the picture locks it again
+   WITHOUT reaching the program (its top row, clicks and all, unchanged by the click), motion then moving
+   the DOS mouse with the real pointer still.
+
 `--only CASE ...` runs some cases alone. Every check above reads the picture below the menu bar, at its
 rect from the bar's own reported height.
 
@@ -144,7 +151,8 @@ RUNNER = {"name": "dos16_window",
           "covers": "the Run with HIMEM only offer (the strip over the picture, ?, x, the action, the record), "
                     "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
                     "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager, "
-                    "VGA graphics at 4:3, a 32-bit DPMI program drawing mode X, the mouse (seamless, Ctrl+F10's lock), "
+                    "VGA graphics at 4:3, a 32-bit DPMI program drawing mode X, the mouse (seamless, Ctrl+F10's lock, "
+                    "a program's Locked setting: at its start, kept by Ctrl+F10, a click locking it again), "
                           "VESA's SVGA modes at their own size and shrunk to fit, fullscreen (Alt+Enter, the window "
                           "menu, fit and whole steps, kept per program), the menu bar (drawn, a menu opened, a "
                           "screen effect live, Alt and F10 still the program's), free resizing (4:3 on black, a "
@@ -626,6 +634,88 @@ def mouse(dbg, qmp, res, tmp):
               ended and dbg.cursor_shape() == dbg.CURSOR_NORMAL, f"ended {ended}, shape {dbg.cursor_shape()}")
     dbg.as_user(f"rm -f {CONF.format(prog)}")
     dbg.close_window(title)
+
+
+def mouse_lock(dbg, qmp, res, tmp):
+    """mousedemo.com set to Locked: locked at its start, Ctrl+F10 kept, a click on the picture locks again."""
+    prog, title = "mousedemo.com", "MOUSEDEMO.COM - DOS"
+    conf = CONF.format(prog)
+    dbg.as_user(f"printf 'scale=1\\ndos_lock=on\\n' > {conf}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    res.check(f"{prog} opens its window, set to Locked", win is not None, "no window")
+    if not win:
+        return
+    c = pic(dbg, title)
+
+    def top():
+        return row_band(screen_of(dbg, qmp, dbg.window(title), tmp, "lock"), 0)
+
+    def kept():
+        return dbg.as_user(f"cat {conf}")
+
+    def locked_motion(why):
+        """Relative motion moves the DOS mouse (its top row changes) and leaves the real pointer where it is."""
+        before, band = dbg.cursor(), top()
+        qmp.move_rel(-60, -30)                         # up and left: a pointer left at the picture's far corner
+        dbg.settle()
+        moved = poll(lambda: differs(top(), band)[0] > 0, 10)
+        res.check(why, moved and dbg.cursor() == before, f"DOS mouse moved {moved}, pointer {before} -> {dbg.cursor()}")
+
+    def lock_taken():                                  # a small motion no longer moves the real pointer
+        before = dbg.cursor()
+        qmp.move_rel(-2, -2)
+        dbg.settle()
+        return dbg.cursor() == before
+
+    try:
+        # The window has the focus as it opens and the program takes the mouse up at once; the lock waits
+        # for the pointer over the picture, so it goes there.
+        poll(lambda: (dbg.window(title) or {}).get("focused"), 10)
+        dbg.warp_cursor(qmp, c["x"] + c["w"] // 2, c["y"] + c["h"] // 2)
+        res.check("Locked: the lock is taken once the pointer is over the picture", poll(lock_taken, 10),
+                  f"pointer still moves, at {dbg.cursor()}")
+        locked_motion("Locked: the pointer is locked as the program takes the mouse up -- motion moves the DOS mouse, "
+                      "the real pointer stays put")
+        qmp.combo(["ctrl", "f10"])
+        dbg.settle()
+        res.check("Ctrl+F10 frees it and keeps the program's Mouse setting Seamless (dos_lock=off)",
+                  poll(lambda: "dos_lock=off" in kept(), 10), kept())
+        qmp.combo(["ctrl", "f10"])
+        dbg.settle()
+        res.check("Ctrl+F10 again locks it and keeps Locked (dos_lock=on)", poll(lambda: "dos_lock=on" in kept(), 10),
+                  kept())
+        other = dbg.spawn("/bin/wm/apps/notepad", "untitled")
+        res.check("another window takes the focus", other is not None and
+                  poll(lambda: not (dbg.window(title) or {}).get("focused"), 10), f"window {other}")
+        if other:
+            # A corner of the picture the other window does not cover.
+            corners = [(c["x"] + dx, c["y"] + dy) for dx in (24, c["w"] - 24) for dy in (24, c["h"] - 24)]
+            free = [(x, y) for x, y in corners if not (other["x"] <= x < other["x"] + other["w"]
+                                                       and other["y"] <= y < other["y"] + other["h"])]
+            res.check("...leaving a corner of the picture uncovered to click", bool(free), f"notepad {other}")
+            x, y = free[0] if free else corners[-1]
+            dbg.warp_cursor(qmp, x, y)
+            dbg.settle()
+            qmp.click()
+            dbg.settle()
+            focused = poll(lambda: (dbg.window(title) or {}).get("focused"), 10)
+            # Raised by the click, the picture is whole again: the pointer's cell, and no click counted.
+            col, row = (x - c["x"]) * 640 // 720 // 8, (y - c["y"]) // 16
+            text = f"Mouse at column {col}, row {row}. Buttons 0, clicks 0."
+            want = row_band(expected([text], None), 0)
+            ok = poll(lambda: differs(top(), want)[0] == 0, 10)
+            res.check("a click on the picture gives the focus back and is not the program's: its top row says "
+                      "the pointer's cell and still no clicks, dot for dot", focused and ok,
+                      f"focused {focused}, wanted '{text}', {differs(top(), want)[0]} pixels differ")
+            locked_motion("...and that click locked the pointer again: motion moves the DOS mouse, the real pointer "
+                          "stays put")
+            dbg.close_window("untitled")
+        qmp.combo(["ctrl", "f10"])
+    finally:
+        dbg.as_user(f"rm -f {conf}")
+        dbg.close_window(title)
+        dbg.warp_cursor(qmp, 1200, 600)                # off any window: where the next case opens one is bare
+                                                       # (docs/roadmap/bugs.md, the hidden pointer's stale pixels)
 
 
 def fullscreen(dbg, qmp, res, tmp):
@@ -1593,8 +1683,8 @@ def frame_rate(dbg, qmp, res, tmp):
             dbg.as_user(f"mv {gconf}.t {gconf}")
 
 
-CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "fullscreen", "himem_offer",
-         "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate"]
+CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "mouse_lock", "fullscreen",
+         "himem_offer", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate"]
 
 
 def main():
@@ -1652,6 +1742,8 @@ def main():
             dpmi(dbg, qmp, res, args.tmp)
         if "mouse" in want:
             mouse(dbg, qmp, res, args.tmp)
+        if "mouse_lock" in want:
+            mouse_lock(dbg, qmp, res, args.tmp)
         if "fullscreen" in want:
             fullscreen(dbg, qmp, res, args.tmp)
         if "himem_offer" in want:

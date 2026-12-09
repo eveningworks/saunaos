@@ -113,6 +113,7 @@ const struct upref w16_prefs_keys[] = {
                                         W16_MGR_EMM386),
     [W16K_DOS_FULLSCREEN] = UPREF_BOOL_KEY("dos_fullscreen", struct w16_prefs, dos_fullscreen, 0),
     [W16K_DOS_FIT] = UPREF_WORD_KEY("dos_fit", struct w16_prefs, dos_fit, DOS_FIT_WORDS, W16_FIT_COUNT, W16_FIT_SCREEN),
+    [W16K_DOS_LOCK] = UPREF_BOOL_KEY("dos_lock", struct w16_prefs, dos_lock, 0),
     [W16K_FLOPPY] = UPREF_TEXT_KEY("floppy", struct w16_prefs, floppy, "", is_abs_path),
     [W16K_EFFECT] = UCRT_PREF_KEYS(struct w16_prefs, effect, crt),
     [W16K_PROGRAM_END] =
@@ -131,6 +132,7 @@ const struct upref w16_prefs_keys[] = {
     LABEL_KEY(p, 12), LABEL_KEY(q, 13), LABEL_KEY(r, 14), LABEL_KEY(s, 15), LABEL_KEY(t, 16), LABEL_KEY(u, 17),
     LABEL_KEY(v, 18), LABEL_KEY(w, 19), LABEL_KEY(x, 20), LABEL_KEY(y, 21),
 };
+_Static_assert(W16K_PROGRAM_END <= 32, "a program's keys are bits of w16_prefs_overridden()'s unsigned");
 const int w16_prefs_program_keys = W16K_PROGRAM_END;
 const struct uprefs w16_prefs_defaults = {
     W16_CONF, w16_prefs_keys, (int)(sizeof w16_prefs_keys / sizeof w16_prefs_keys[0])

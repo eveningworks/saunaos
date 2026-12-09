@@ -145,7 +145,7 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VER
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
-       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_SOUND, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_PROMPT,
+       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_SOUND, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_PROMPT,
        ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 
 static struct uui_menubar g_menu;
@@ -183,7 +183,7 @@ static struct uui_statusbar g_sb;
 static struct uui_dropdown g_dd[NSET];
 static struct uui_dropdown g_ddc;            // its drive C:, a folder rather than a choice
 static struct uui_dropdown g_dcd, g_dcl;     // its own CD, and the letter it is at
-#define NDOS 6                               // a DOS program's machine: DOS_SETTINGS below
+#define NDOS 7                               // a DOS program's machine: DOS_SETTINGS below
 static struct uui_dropdown g_dos[NDOS];
 static struct uui_button g_prompt;           // "Open DOS prompt here", a DOS program's footer
 // RUN IS A SPLIT BUTTON, as Windows' and KDE's are: Run, and beside it a down arrow whose menu holds
@@ -1024,6 +1024,7 @@ static const struct { const char *caption; const char *const *names; int n; int 
 // A DOS PROGRAM'S MACHINE, the "MS-DOS" choices, named as w16prefs.h names them (the DOS window's menu
 // bar says the same), each with the short name its Default says.
 static const char *const DOS_FULL_NAMES[] = { "In a window", "Full screen" };
+static const char *const DOS_LOCK_NAMES[] = { "Seamless", "Locked" };
 static const struct { const char *caption; const char *const *names, *const *dflt; int n; int bit; size_t field; }
     DOS_SETTINGS[NDOS] = {
     { "Speed",           w16_dos_speed_names, w16_dos_speed_short, W16_DOS_SPEED_COUNT, W16K_DOS_SPEED,
@@ -1038,6 +1039,8 @@ static const struct { const char *caption; const char *const *names, *const *dfl
       offsetof(struct w16_prefs, dos_fullscreen) },
     { "Full screen picture", w16_dos_fit_names, w16_dos_fit_names, W16_FIT_COUNT,       W16K_DOS_FIT,
       offsetof(struct w16_prefs, dos_fit) },
+    { "Mouse",           DOS_LOCK_NAMES,  DOS_LOCK_NAMES,  2,                   W16K_DOS_LOCK,
+      offsetof(struct w16_prefs, dos_lock) },
 };
 static char g_dos_dflt[NDOS][48];
 static const char *g_dos_items[NDOS][W16_DOS_SPEED_COUNT + 1];   // the longest list, plus "Default"
@@ -2927,6 +2930,7 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_MANAGER, .name = "dos-manager" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[4], .id = ID_DOS_FULL, .name = "dos-full" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_FIT, .name = "dos-fit" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[6], .id = ID_DOS_LOCK, .name = "dos-lock" },
     { .ops = &uui_button_ops,    .widget = &g_prompt, .id = ID_PROMPT, .name = "prompt" },
     { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
     { .ops = &uui_button_ops,    .widget = &g_run_more, .id = ID_RUN_MORE, .name = "run-more" },

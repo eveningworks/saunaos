@@ -46,6 +46,10 @@
 // desktop's pointer is the DOS mouse, hidden once a program uses it so only
 // the DOS cursor shows. Ctrl+F10 locks the pointer for a game that steers by
 // motion, and again lets go; so do losing the focus and the program's end.
+// Ctrl+F10's last word is the program's Mouse setting (dos_lock), as Alt+Enter's
+// is its Opens: Locked locks as the program takes the mouse up, and a click on
+// the picture locks it again after a focus loss -- that click is not the
+// program's (DOSBox Staging's mouse_capture=onclick).
 //
 // THE CD DRIVE'S DISC CHANGES LIVE (Drives, VirtualBox's Devices > Optical Drives): a disc image mounted
 // by a worker (w16_disc_mount(), from inside the sandbox), then handed to the CPU thread, which swaps the
@@ -198,6 +202,7 @@ static struct {
     int inside;                   // the desktop's pointer is over the picture
     int locked;                   // Ctrl+F10's pointer lock
     int f10_eaten;                // Ctrl+F10 went down: its F10's release is not the program's either
+    int lock_pending;             // Locked: lock once the pointer is over the picture (no click needed)
     // FULLSCREEN (Alt+Enter, the window menu, View): the picture fitted to the screen, on black, no
     // bars. Kept per program; a fullscreen left because the program ended is not the person's word.
     int full;
@@ -631,7 +636,8 @@ static void status(void) {
         snprintf(g.pane_state, sizeof g.pane_state, "Mouse locked \xC2\xB7 Ctrl+F10 releases it");
         snprintf(g.pane_info, sizeof g.pane_info, "%s", g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25");
     } else if (st == DOS16_RUNNING) {
-        snprintf(g.pane_state, sizeof g.pane_state, g.himem_note ? "Running \xC2\xB7 HIMEM only from now on" : "Running");
+        snprintf(g.pane_state, sizeof g.pane_state, "%s", g.himem_note ? "Running \xC2\xB7 HIMEM only from now on"
+                 : g_w16_prefs.dos_lock && g.mouse_used ? "Running \xC2\xB7 Click the picture to lock the mouse" : "Running");
         snprintf(g.pane_info, sizeof g.pane_info, "%s", g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25");
     } else if (st == DOS16_ENDED) {
         snprintf(g.pane_state, sizeof g.pane_state, "Ended, exit code %d", g.exit_code);
@@ -779,6 +785,19 @@ static void to_own_size(struct uapp *a) {
 
 #define HINT_NS 3000000000ull
 static void set_locked(struct uapp *a, int on);
+static int running_now(void);
+
+// A program whose Mouse setting is Locked: the lock is due once it takes the mouse up.
+static int lock_due(void) { return g_w16_prefs.dos_lock && g.mouse_used && !g.locked && running_now(); }
+
+// The lock its start (or a closed snapshot overlay) owes it, taken only with the focus and the pointer
+// over the picture -- never on the frame, the title bar or another window, where a locked pointer would
+// freeze. A focus loss drops it: then a click on the picture locks (on_press).
+static void lock_if_pending(struct uapp *a) {
+    if (!g.lock_pending || !g.focused || !g.inside || g.full) return;
+    g.lock_pending = 0;
+    if (lock_due()) set_locked(a, 1);
+}
 
 // A setting the window changed, kept for the program's next start -- a DOS prompt's are its run's alone.
 static void keep(int k, int value) {
@@ -800,7 +819,7 @@ static void full_changed(struct uapp *a, int on) {
                                          : "Alt+Enter leaves full screen", 0, 0);
     } else {
         uui_toast_hide(&g.hint);
-        if (g.full_locked && g.locked) set_locked(a, 0);
+        if (g.full_locked && g.locked && !g_w16_prefs.dos_lock) set_locked(a, 0);
         g.full_locked = 0;
     }
     pthread_mutex_lock(&g.lock);
@@ -918,7 +937,11 @@ static int on_tick(struct uapp *a) {
         if (g.full && g.mouse_used && g.focused && !g.locked && !ended) {   // fullscreen's lock, as on entering
             set_locked(a, 1);
             g.full_locked = g.locked;
+        } else if (!ended && lock_due()) {            // its Mouse setting's, at its start
+            g.lock_pending = 1;
+            lock_if_pending(a);
         }
+        status();
         pointer_shape(a);
     }
     if (g.hint.shown && mono_ns() - g.hint_ns > HINT_NS) {
@@ -1031,6 +1054,21 @@ static void set_locked(struct uapp *a, int on) {
     uapp_redraw(a);
 }
 
+// Ctrl+F10 or Program > Lock mouse: the person's word, kept as the program's Mouse setting for its next
+// start (as Alt+Enter keeps Opens) -- unless the program has ended, when there is nothing to lock, or it
+// is fullscreen, whose own lock for a mouse program Ctrl+F10 undoes and redoes there.
+static void person_lock(struct uapp *a, int on) {
+    set_locked(a, on);
+    if (g.full) {                                     // fullscreen locks a mouse program itself: not kept
+        g.full_locked = g.locked;
+        return;
+    }
+    if (on == g.locked && running_now() && on != g_w16_prefs.dos_lock) {
+        g_w16_prefs.dos_lock = on;
+        keep(W16K_DOS_LOCK, on);
+    }
+}
+
 static void buttons_to_machine(unsigned held) {
     held &= 7;
     if (held == g.btns) return;
@@ -1050,6 +1088,7 @@ static void on_motion(struct uapp *a, int x, int y, unsigned buttons) {
     }
     if (!g.locked && g.cpu_on && (g.inside || (held && g.btns)))   // a drag out of the picture keeps going
         to_machine(IN_AT, x, y, pic_w(), pic_h());
+    lock_if_pending(a);
     pointer_shape(a);
 }
 
@@ -1075,6 +1114,10 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     x -= pic_x();
     y -= pic_y();
     if (!g.locked && (x < 0 || y < 0 || x >= pic_w() || y >= pic_h())) return;   // the status bar's, or the margin's
+    if (lock_due()) {                                 // Locked, freed by a focus loss: this click locks again
+        set_locked(a, 1);
+        return;
+    }
     buttons_to_machine(g.btns | (buttons & 7));
 }
 
@@ -1143,10 +1186,7 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
         return;
     }
     if (code == INPUT_KEY_F10 && (down ? (mods & KEY_MOD_CTRL) != 0 : g.f10_eaten)) {   // the lock's key
-        if (down && !g.f10_eaten) {                    // not again as the key repeats
-            set_locked(a, !g.locked);
-            if (g.full) g.full_locked = g.locked;      // given back on leaving, as fullscreen's own
-        }
+        if (down && !g.f10_eaten) person_lock(a, !g.locked);   // not again as the key repeats
         g.f10_eaten = down;
         return;
     }
@@ -1158,7 +1198,7 @@ static void on_phys_key(struct uapp *a, int code, int down, unsigned mods) {
 static void on_focus(struct uapp *a, int focused) {
     g.focused = focused;
     // A release of one of the window's keys may go to the window that took the focus: none is waited for.
-    if (!focused) g.f4_eaten = g.f10_eaten = g.f11_eaten = g.snap_eaten[0] = g.snap_eaten[1] = 0;
+    if (!focused) g.f4_eaten = g.f10_eaten = g.f11_eaten = g.snap_eaten[0] = g.snap_eaten[1] = g.lock_pending = 0;
     uapp_redraw(a);                                    // the cursor solid, or blinking again
     if (focused) {
         if (g.full && g.full_locked && !g.locked) set_locked(a, 1);   // fullscreen's lock, back with the focus
@@ -1254,8 +1294,6 @@ static void help_answered(void *ctx, int code) {
 }
 
 // --- snapshots ---------------------------------------------------------------------------------
-
-static int running_now(void);
 
 // The toast near the top of the picture, a few seconds: a take's word, a restore's.
 static void say(struct uapp *a, const char *text) {
@@ -1390,6 +1428,7 @@ static void snap_show(struct uapp *a, int on) {
         dos_snapui_reload(&g.snap, g.snap_dir);
     }
     g.snap.open = on;
+    if (!on) g.lock_pending = lock_due();            // the overlay let a Locked program's lock go
     pthread_mutex_lock(&g.lock);
     g.paused = on;
     pthread_cond_signal(&g.wake);
@@ -2061,7 +2100,7 @@ static void show_keys(struct uapp *a) {
         { { "F10" }, "The menu bar, once the program has ended" },
         { { "Ctrl", "F11" }, "The frame rate and its graph, shown or hidden" },
     };
-    static const struct uui_shortcut mouse[] = { { { "Ctrl", "F10" }, "Lock the mouse to the program, and let it go" } };
+    static const struct uui_shortcut mouse[] = { { { "Ctrl", "F10" }, "Lock the mouse to the program, and let it go; kept for its next start" } };
     static const struct uui_shortcut drives[] = { { { "Ctrl", "F4" }, "Swap to the next disc" } };
     static const struct uui_shortcut snaps[] = {
         { { "Ctrl", "F5" }, "Take a snapshot of this moment" },
@@ -2079,7 +2118,7 @@ static void act(struct uapp *a, int code) {
     if (code < 0 || (item_flags(code) & UUI_MI_DISABLED)) return;
     const int fx_n = 1 + UCRT_PRESET_COUNT + has_custom();
     if (code == CMD_AGAIN || code == CMD_RERUN) ask_restart(a);
-    else if (code == CMD_LOCK) set_locked(a, !g.locked);
+    else if (code == CMD_LOCK) person_lock(a, !g.locked);
     else if (code == CMD_CLOSE) close_window(a);
     else if (code == CMD_FULL) toggle_full(a);
     else if (code == CMD_KEYS) show_keys(a);

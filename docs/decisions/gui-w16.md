@@ -1140,6 +1140,16 @@ Chosen by the maintainer 2026-12-03, each the recommended option
   pointer is the DOS mouse over the picture, and Ctrl+F10 -- DOSBox's
   key, kept for people who know it -- takes a pointer lock when a game
   needs endless motion. Focus loss lets go, as DOSBox's capture does.
+- **A program may be set to Locked** (picked 2026-12-09 for Day of the
+  Tentacle, whose menus steer the cursor by motion while its rooms read
+  the position, so the hidden desktop pointer and the game's cursor part
+  ways in a menu). Per program, not the global onclick rejected above:
+  DOSBox Staging's `mouse_capture` has the same choice for the whole
+  emulator. Ctrl+F10's last word is the setting, as Alt+Enter's is
+  Opens, so no menu item was added; a Locked program locks as it takes
+  the mouse up and, after a focus loss, at a click on the picture that
+  the program does not get (Staging's `onclick` swallows it too) --
+  locking again on the focus alone would grab the pointer on Alt+Tab.
 - **The picture spans the program's ranges** (DOSBox's unlocked
   mapping), not MOUSE.COM's whole virtual screen: a game that narrows x
   to 0-319 would otherwise stop the cursor halfway across the window
@@ -1614,7 +1624,7 @@ file (the entry above: `drive_c` in the same file would let a taken-over
 verbs. Instead one `SET\t<key>\t<word>` line, refused unless the key is
 in the broker's own allow-list of the DOS window's keys (`scale`,
 `dos_speed`, `dos_sound`, `dos_memory`, `dos_manager`, `dos_fullscreen`,
-`dos_fit`) and the word is one the key's table takes
+`dos_fit`, later `dos_lock`) and the word is one the key's table takes
 (`w16_prefs_save_word()`). The narrowing is the same -- no path, no
 drive, nothing that widens a sandbox is on the list -- and a new window
 setting is one bit in the list, not a new verb. `EFFECT` stays its own:

@@ -612,7 +612,11 @@ the speed setting and the JIT's A000 trap.
   04h while the pointer is over the picture, so a game recentring it each
   frame reads motion from there. Rejected: a lock on the first click
   (DOSBox's default), awkward for EDIT; seamless alone (NTVDM), where
-  a game turning with the mouse stops at the window's edge.
+  a game turning with the mouse stops at the window's edge. Added
+  2026-12-09: a program set to **Locked** (`dos_lock`, Retro Launcher's
+  Mouse row; Ctrl+F10's last word while it runs writes it) locks as it
+  takes the mouse up, and after a focus loss at a click on the picture
+  the program never sees -- the first click's lock, per program.
 - **The cursor is drawn into the picture, never into video memory**
   (`mouse16_snapshot()`): the driver keeps the show count, 0Ah's text
   masks and 09h's graphics masks, and the snapshot applies them -- a
