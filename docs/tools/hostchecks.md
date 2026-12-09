@@ -1063,7 +1063,9 @@ the rest in the sweep. Each stays a standalone script with its own
   as Borland's RTM is one (a copy of itself left resident, the "MS-DOS" extension, DOS calls with selectors,
   both DTAs, 0400h's processor, INT 10h's palette with ES a selector, a file read into a mode X plane, #NP
   on a data load, a far CALL and a RETF); `cputest.asm` as a 486 and as a 386, translated and interpreted
-  (1687h's processor, EFLAGS' AC through PUSHFD/POPFD, the 486's instructions or a 386's named stop); and
+  (1687h's processor, EFLAGS' AC through PUSHFD/POPFD, the 486's instructions or a 386's named stop);
+  `latchtest.asm` (the display start taken as the retrace begins, the panning as it ends, and a picture
+  inside the retrace the frame before); and
   3000 mutated copies of each sample through
   the parser, loader and 8 emulated ms with no drive to touch. Under our
   COMMAND.COM (`run --shell`, a `.BAT`, or a folder: a prompt there):

@@ -257,12 +257,60 @@ int vga16_port_in(struct dos16 *d, uint16_t port, uint8_t *out) {
     }
 }
 
+// THE DISPLAY START AND THE PANNING ARE TAKEN ONCE A FRAME, as a VGA's CRTC takes them (and DOSBox):
+// the start as the vertical retrace begins, the panning as it ends -- a program scrolling smoothly writes
+// the start in the picture and the panning in the retrace, and a frame drawn from the registers between
+// the two (Jazz Jackrabbit's) is off by up to 3 pixels. Each boundary's count from emulated time:
+static uint64_t start_epoch(uint64_t ns) { return (ns + DOS16_VRETRACE_NS) / DOS16_FRAME_NS; }
+static uint64_t pan_epoch(uint64_t ns) { return ns / DOS16_FRAME_NS; }
+// When the picture is taken: inside the vertical retrace -- where a VGA shows nothing, and the new start
+// already holds with the old panning -- the instant before it began, the frame a monitor showed last.
+static uint64_t shown_ns(const struct dos16 *d) {
+    uint64_t t = pc16_now_ns(d), phase = t % DOS16_FRAME_NS;
+    return phase >= DOS16_FRAME_NS - DOS16_VRETRACE_NS ? t - (phase - (DOS16_FRAME_NS - DOS16_VRETRACE_NS)) - 1 : t;
+}
+
+// Before a write: the value the boundary `e` found, kept the first time a write follows that boundary
+// (and the one before it, for a picture taken in the retrace).
+static void latch_write(struct vga16_latch *l, uint64_t e, uint16_t now) {
+    if (l->epoch != e) {
+        l->prev_epoch = l->epoch;
+        l->prev = l->before;
+        l->epoch = e;
+        l->before = now;
+    }
+}
+// The value shown from boundary `e` on: what that boundary found if anything was written since -- or,
+// asked one back, what it found then, or (nothing written in between) what the next boundary found.
+// Asked for a boundary with nothing written after it, the register.
+static uint16_t latched(const struct vga16_latch *l, uint64_t e, uint16_t now) {
+    if (l->epoch == UINT64_MAX || l->epoch < e) return now;
+    if (l->epoch == e) return l->before;
+    return l->prev_epoch == e ? l->prev : l->before;
+}
+
+static uint16_t start_reg(const struct vga16 *v) { return (uint16_t)(v->crtc[0x0C] << 8 | v->crtc[0x0D]); }
+
+void vga16_settle(struct dos16 *d) {
+    d->vga.start_l.epoch = d->vga.pan_l.epoch = d->vga.start_l.prev_epoch = d->vga.pan_l.prev_epoch = UINT64_MAX;
+}
+
+void vga16_set_start(struct dos16 *d, uint16_t start) {
+    struct vga16 *v = &d->vga;
+    latch_write(&v->start_l, start_epoch(pc16_now_ns(d)), start_reg(v));
+    v->crtc[0x0C] = (uint8_t)(start >> 8);
+    v->crtc[0x0D] = (uint8_t)start;
+}
+
 int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t val) {
     struct vga16 *v = &d->vga;
     switch (port) {
     case 0x3C0:
         if (!v->attr_data) v->attr_i = val & 0x3F;
-        else if ((v->attr_i & 0x1F) < 0x15) v->attr[v->attr_i & 0x1F] = val;
+        else if ((v->attr_i & 0x1F) < 0x15) {
+            if ((v->attr_i & 0x1F) == 0x13) latch_write(&v->pan_l, pan_epoch(pc16_now_ns(d)), v->attr[0x13]);
+            v->attr[v->attr_i & 0x1F] = val;
+        }
         v->attr_data ^= 1;
         return 1;
     case 0x3C2: v->misc = val; return 1;
@@ -297,6 +345,7 @@ int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t val) {
             if (v->crtc_i == 7) v->crtc[7] = (uint8_t)((v->crtc[7] & ~0x10) | (val & 0x10));
             return 1;
         }
+        if (v->crtc_i == 0x0C || v->crtc_i == 0x0D) latch_write(&v->start_l, start_epoch(pc16_now_ns(d)), start_reg(v));
         v->crtc[v->crtc_i] = val;
         return 1;
     default: return 0;
@@ -328,6 +377,7 @@ int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     memcpy(v->seq + 1, m->seq, 4);
     memcpy(v->crtc, m->crtc, sizeof v->crtc);
     memcpy(v->attr, m->attr, sizeof v->attr);
+    vga16_settle(d);                                             // a mode set is seen at once
     memcpy(v->gc, m->gc, sizeof v->gc);
     v->attr_i = 0x20;                                            // the palette loaded: the screen shown
     v->attr_data = 0;
@@ -533,8 +583,9 @@ struct scan {
 
 static void scan_of(const struct dos16 *d, struct scan *sc) {
     const struct vga16 *v = &d->vga;
+    uint64_t now = shown_ns(d);
     sc->k = kind_of(v);
-    sc->start = (unsigned)(v->crtc[0x0C] << 8 | v->crtc[0x0D]);
+    sc->start = latched(&v->start_l, start_epoch(now), start_reg(v));
     if (sc->k == K_CGA2 || sc->k == K_CGA1) {
         sc->w = sc->k == K_CGA2 ? 320 : 640;
         sc->h = 200;
@@ -552,7 +603,8 @@ static void scan_of(const struct dos16 *d, struct scan *sc) {
     if (sc->w * sc->h > DOS16_GFX_MAX) sc->h = DOS16_GFX_MAX / sc->w;
     sc->lc_row = (lc + rep) / rep;
     sc->off = sc->k == K_256 ? v->crtc[0x13] * 8u : line_bytes(v);   // 256 colours: the chained byte address
-    sc->pan = sc->k == K_PLANAR ? v->attr[0x13] & 7 : (v->attr[0x13] >> 1) & 3;
+    unsigned pan = latched(&v->pan_l, pan_epoch(now), v->attr[0x13]);
+    sc->pan = sc->k == K_PLANAR ? pan & 7 : (pan >> 1) & 3;
 }
 
 // Pixel (x, y)'s colour as memory holds it: a CGA mode's 2 or 1 bits, the planes' 4, or a byte.
@@ -587,7 +639,7 @@ uint8_t vga16_raw_index(const struct dos16 *d, unsigned colour) { return raw_ind
 void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     const struct vga16 *v = &d->vga;
     int k = kind_of(v);
-    unsigned start = (unsigned)(v->crtc[0x0C] << 8 | v->crtc[0x0D]);
+    unsigned start = latched(&v->start_l, start_epoch(shown_ns(d)), start_reg(v));
     if (k == K_TEXT) {
         s->gfx = 0;
         s->cols = d->mem[BDA(0x4A)] == 40 ? 40 : 80;

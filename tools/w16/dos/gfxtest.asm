@@ -293,6 +293,16 @@ mx:     mov ax, 0013h
         out dx, ax
         mov ax, 500Dh
         out dx, ax
+        mov dx, 3DAh                    ; ...shown from the frame after the next retrace, which takes it:
+.out:   in al, dx                       ; out of any retrace the write fell in, into the next, and out
+        test al, 8
+        jnz .out
+.vr:    in al, dx
+        test al, 8
+        jz .vr
+.end:   in al, dx
+        test al, 8
+        jnz .end
         jmp done
 
 ; --- CGA mode 4 --------------------------------------------------------------------------------

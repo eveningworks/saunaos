@@ -142,6 +142,18 @@ struct pc16_kbc {
     uint8_t port61;
 };
 
+// The VGA's frame (port 3DAh's retrace, the display start's latch): 70 a second, its last 1.1 ms the
+// vertical retrace.
+#define DOS16_FRAME_NS 14285714u
+#define DOS16_VRETRACE_NS 1100000u
+
+// A register the CRTC takes once a frame, at a boundary: what a program wrote last before the boundary
+// the picture passed most recently is shown, whatever it wrote since (vgacard16.c's latched()).
+struct vga16_latch {
+    uint64_t epoch, prev_epoch;              // the boundaries `before` and `prev` were taken at; UINT64_MAX: none
+    uint16_t before, prev;                   // the value as each found it (a picture in the retrace asks one back)
+};
+
 // The VGA (vgacard16.c): its registers as a program programs them, and its 256 KiB as four planes.
 // CHAINED MODES ARE PLAIN MEMORY: text and CGA modes at B800 and mode 13h at A000 live in the arena
 // and are drawn from it; only while a mode is PLANAR (EGA's 16 colours, mode X) is A000's window the
@@ -158,6 +170,7 @@ struct vga16 {
     uint8_t dac_part[3];
     uint8_t latch[4];
     uint8_t planar;                          // A000's window is the mmio window
+    struct vga16_latch start_l, pan_l;       // the display start (retrace's start) and panning (its end)
     uint8_t planes[4][65536];
 };
 
@@ -767,6 +780,8 @@ extern const uint8_t vga16_font[256 * 16], vga16_font14[256 * 14], vga16_font8[2
 void vga16_init(struct dos16 *d);
 int vga16_port_in(struct dos16 *d, uint16_t port, uint8_t *v);    // 1 when the port is the card's
 int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t v);
+void vga16_set_start(struct dos16 *d, uint16_t start);   // the CRTC's display start, taken at the next retrace
+void vga16_settle(struct dos16 *d);   // the start and panning as written, shown at once (a run's end)
 int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear);
 void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 // A graphics snapshot's pixel (x, y) as `colour` before the attribute controller maps it -- what the

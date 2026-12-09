@@ -838,12 +838,62 @@ timed by the emulated PIT, dragged; the JIT changed nothing (57%).
 
 **What it does now.** The count is set so the machine's milliseconds --
 running, the picture, the sound -- take 90% of real ones on average over
-32 of them (a frame or so), moving by half at most a window, and a
-window that ended 20 ms late and further behind than it began is cut
-by a quarter at least (one still catching up from an earlier window is
-not cut again). A window the
+32 of them (a frame or so), and a window that ended 20 ms late and
+further behind than it began is cut by a quarter at least (one still
+catching up from an earlier window is not cut again). A window the
 machine spent mostly halted was waiting, and changes nothing. Tyrian's
 demo then keeps real time on the ASUS, interpreted or translated.
+
+**Slow up, quick down (2026-12-09, Jazz Jackrabbit on the ASUS).** The
+window first moved the count by half either way. Jazz's intro polls DOS
+(INT 21h 4201h) in a loop whose cost grows with the count -- 21 calls an
+emulated millisecond at 3,000 instructions, 1,117 at 100,000 -- and a
+few milliseconds of each frame ran 20-100 ms. The window after such a
+stall halved the count, each cheap one after raised it by half again
+(1.5 x 1.5 x 0.5 > 1), and the time lost past `BEHIND_MS` was let go
+without any window seeing it: the count climbed to 110,000 while the
+clock fell to 52% of real time and the music starved. TCP's shape now:
+a window holding a millisecond whose own run took over 4 ms, or one that
+let time go, is cut by a quarter at least, and none raises the count by
+more than an eighth -- 3,000 to 300,000 in about 1.2 s instead of 0.4.
+Jazz's intro then settles near 20,000 and keeps 98-100% of real time.
+Rejected for now: charging a DOS call from protected mode the emulated
+time a real mode switch took (the maintainer's pick was to make the path
+cheaper in the JIT instead, after the pacer).
+
+**The machine runs 40 ms ahead of the wall clock (`LEAD_MS`).** Its
+sound goes to soundd as it is made, and soundd plays silence for a
+client that is late, so the only cushion against a stalled millisecond
+is how far the machine runs ahead -- held at none before, so every
+stall was heard. DOSBox's mixer prebuffer is the same idea. The picture
+shows the machine that much before its sound plays.
+
+## The VGA's display start and panning are taken once a frame, and a picture in the retrace shows the frame before
+
+Picked 2026-12-09, from Jazz Jackrabbit's side-to-side flicker on the
+ASUS. The picture had been drawn from the CRTC's registers as they stood
+whenever the window took it. A smooth-scrolling program writes the start
+address during the picture and the panning in the vertical retrace, so a
+picture taken between the two paired the new start with the old panning
+-- 3 pixels off -- and the next snapped back.
+
+**What a VGA does, and DOSBox.** The CRTC takes the start address as the
+vertical retrace begins and the attribute controller's panning as it
+ends; DOSBox schedules exactly those two latches. Copied: each register
+keeps the value the last boundary found (`vgacard16.c`'s `latched()`),
+and the picture reads that. **During the retrace** a monitor shows
+nothing new, while the latched start is already the next frame's and the
+panning still the last's: a picture taken then is the one shown just
+before the retrace began. Without that, one picture in about thirteen
+(the window's 10 ms against the VGA's 14.3) was mismatched -- Jazz's
+DEMO caption jittered. INT 10h 05h and VBE 4F07h set the start through
+the same latch; a mode set, and a program's end, show the registers at
+once.
+
+**Not ours to fix: a page shown before it is drawn.** Jazz relocates a
+vertically scrolling page and flips to it before its sprites are drawn
+again, so its demos show an occasional frame with no Jazz and no DEMO.
+Real MS-DOS 6.22 on QEMU (31 MIPS) shows the same frames.
 
 ## A Win16 program's window is activated inside its own call, its caption through WM_NCACTIVATE
 

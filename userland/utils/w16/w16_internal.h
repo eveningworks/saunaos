@@ -558,6 +558,15 @@ extern int g_w16_stats_on;
 extern uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;   // a DOS program's, kept by dosapp16.c:
 extern uint64_t g_w16_stats_run_ns, g_w16_stats_slow_ms;          // ...the time its milliseconds took to run,
 extern uint64_t g_w16_stats_cycles, g_w16_stats_idle;             // ...and their instructions, run and halted
+// Max speed's pacing (dosapp16.c max_pace()): windows that lowered, raised or kept the count (waiting, or
+// late already), and the times it fell so far behind that the lost time was let go, and how much.
+extern uint64_t g_w16_stats_pace_down, g_w16_stats_pace_up, g_w16_stats_pace_kept, g_w16_stats_pace_late;
+extern uint64_t g_w16_stats_let_go, g_w16_stats_let_go_ns;
+// Its milliseconds by how long one took to run (up to 1, 5, 20, 100 ms, longer), and the longest: its time
+// and where the program was as it began.
+extern uint64_t g_w16_stats_ms_hist[5], g_w16_stats_ms_max_ns;
+extern uint32_t g_w16_stats_ms_max_ip;
+extern uint16_t g_w16_stats_ms_max_cs;
 // Time is the named module's from here until the matching leave.
 void w16_stats_enter(const char *name);
 void w16_stats_leave(void);

@@ -163,7 +163,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
            "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
-           "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm"]
+           "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm",
+           "tools/w16/dos/latchtest.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -376,6 +377,10 @@ CONTROLS = [
     ("the JIT's PUSHFD drops AC", "jit16_x86.c", "        if (n == 4) {                                        // PUSHFD",
      "        if (0) {                                        // PUSHFD", "cpu"),
     ("a 386 runs the 486's instructions", "cpu16.c", "if (c->cpu386 && ((op >= 0xC8", "if (0 && ((op >= 0xC8", "cpu"),
+    ("the display start and panning drawn as last written", "vgacard16.c",
+     "    if (l->epoch == UINT64_MAX || l->epoch < e) return now;", "    if (1) return now;", "latch"),
+    ("a picture in the retrace drawn with the new start", "vgacard16.c",
+     "return phase >= DOS16_FRAME_NS - DOS16_VRETRACE_NS ? t - ", "return 0 ? t - ", "latch"),
     ("real mode holds IOPL clear, as a 286", "cpu16.c", "c->real || c->gpm ? 0x7FD5 : 0x0FD5", "c->real || c->gpm ? 0x0FD5 : 0x0FD5",
      "dpmitest"),
     ("the user vectors are BIOS stubs", "bios16.c", "if ((n >= 0x60 && n <= 0x67) || n >= 0xF1) continue;",
@@ -854,6 +859,30 @@ GFX = {
     "gfx4": ("4", "gfx CGA 320x200 4", {(0, 0): "aa5500", (1, 0): "aa0000", (2, 0): "00aa00", (3, 0): "0000aa",
                                         (0, 1): "aa5500", (1, 1): "0000aa", (4, 0): "aa0000"}, None),
 }
+
+
+# The display start and panning taken once a frame (tools/w16/dos/latchtest.asm): its tail, and pixel 0-2 of
+# line 10 -- the first picture's planes in colours 1-3 shifted by the panning, the second all colour 5.
+LATCH = {
+    "": ("the start written in the picture still shows the first", ["0000aa", "00aa00", "00aaaa"]),
+    "R": ("...and inside the next retrace, the frame a monitor showed last", ["0000aa", "00aa00", "00aaaa"]),
+    "W": ("...and the second once that retrace has ended", ["aa00aa", "aa00aa", "aa00aa"]),
+    "P": ("the panning written in a retrace still shows 0", ["0000aa", "00aa00", "00aaaa"]),
+    "PW": ("...and 2 once that retrace has ended", ["00aa00", "00aaaa", "aa0000"]),
+}
+
+
+def latch_checks(exe, path):
+    fails = []
+    for tail, (what, want) in LATCH.items():
+        out = subprocess.run([exe, "run", path] + ([tail] if tail else []) + ["--probe", "0,10;1,10;2,10"],
+                             capture_output=True, text=True, errors="replace").stdout
+        got = [m.group(1) for m in re.finditer(r"^pixel \d+ 10 ([0-9a-f]{6})$", out, re.M)]
+        if "ended 0" not in out.splitlines() or got != want:
+            fails.append(("latch", f"latchtest {tail or '(no tail)'}: {what}: pixels {got}, not {want}"))
+        else:
+            print(f"  ok  latch {tail or '-'}: {what}")
+    return fails
 
 
 def gfx_checks(exe, path):
@@ -1841,6 +1870,7 @@ def sections(msdos=True):
             ("mouse", lambda k: k.startswith("mouse"), _listed(lambda e, f, t: mouse_checks(e, f["mousetest"]))),
             ("pixels", is_("pixels"), sec_pixels),
             ("gfx", lambda k: k.startswith("gfx"), _listed(lambda e, f, t: gfx_checks(e, f["gfxtest"]))),
+            ("latch", is_("latch"), _listed(lambda e, f, t: latch_checks(e, f["latchtest"]))),
             ("vbe", lambda k: k.startswith(("vbe", "lfb")),
              _listed(lambda e, f, t: vbe_checks(e, f["vbetest"], f["vbelfb"]))),
             ("sound", lambda k: k.startswith("sound"),

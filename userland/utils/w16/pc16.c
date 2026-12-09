@@ -372,8 +372,8 @@ static uint8_t in8(struct dos16 *d, uint16_t port) {
     case 0x3DA: case 0x3BA: {
         // Input status 1: the retrace at 70 Hz from emulated time -- bit 3 for its ~1.1 ms of each
         // 14.3 ms frame, bit 0 (display disabled) during it and each line's blanking.
-        uint64_t f = pc16_now_ns(d) % 14285714u;
-        int vr = f >= 14285714u - 1100000u;
+        uint64_t f = pc16_now_ns(d) % DOS16_FRAME_NS;
+        int vr = f >= DOS16_FRAME_NS - DOS16_VRETRACE_NS;
         return (uint8_t)(vr ? 0x09 : (f / 31778u) & 1);
     }
     default: return 0xFF;                            // no device: the bus floats high

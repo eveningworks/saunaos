@@ -386,8 +386,7 @@ static int display_start(struct dos16 *d) {             // 07h: BL 0/80h set (CX
     uint64_t at = (uint64_t)DX * d->vbe.pitch + (uint64_t)CX * bpp;
     if (at + (uint64_t)d->vbe.pitch * d->vbe.h > DOS16_VRAM) return failed(d);
     uint32_t dw = (uint32_t)(at / 4);
-    d->vga.crtc[0x0C] = (uint8_t)(dw >> 8);
-    d->vga.crtc[0x0D] = (uint8_t)dw;
+    vga16_set_start(d, (uint16_t)dw);
     d->vbe.start_hi = (uint8_t)(dw >> 16 & 0x1F);
     return ok(d);
 }

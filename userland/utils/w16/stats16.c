@@ -22,6 +22,11 @@
 int g_w16_stats_on;
 uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;
 uint64_t g_w16_stats_run_ns, g_w16_stats_slow_ms, g_w16_stats_cycles, g_w16_stats_idle;
+uint64_t g_w16_stats_pace_down, g_w16_stats_pace_up, g_w16_stats_pace_kept, g_w16_stats_pace_late;
+uint64_t g_w16_stats_let_go, g_w16_stats_let_go_ns;
+uint64_t g_w16_stats_ms_hist[5], g_w16_stats_ms_max_ns;
+uint32_t g_w16_stats_ms_max_ip;
+uint16_t g_w16_stats_ms_max_cs;
 static FILE *g_f;
 static const char *g_path;
 static uint64_t g_t0, g_ref_tsc, g_mark;
@@ -111,6 +116,19 @@ static void write_all(struct cpu16 *c, const char *when) {
                 100 * (double)g_w16_stats_slow_ms / (double)g_w16_stats_emulated_ms,
                 (double)g_w16_stats_cycles / (double)g_w16_stats_emulated_ms,
                 g_w16_stats_cycles ? 100 * (double)g_w16_stats_idle / (double)g_w16_stats_cycles : 0.0);
+    if (g_w16_stats_emulated_ms)
+        fprintf(g_f, "machine: pacing %llu windows lowered the count, %llu raised it, %llu kept it (%llu late); "
+                     "fell too far behind %llu times, %.1f s let go\n",
+                (unsigned long long)g_w16_stats_pace_down, (unsigned long long)g_w16_stats_pace_up,
+                (unsigned long long)g_w16_stats_pace_kept, (unsigned long long)g_w16_stats_pace_late,
+                (unsigned long long)g_w16_stats_let_go, (double)g_w16_stats_let_go_ns / 1e9);
+    if (g_w16_stats_emulated_ms)
+        fprintf(g_f, "machine: milliseconds that ran in up to 1, 5, 20, 100 ms and longer: %llu %llu %llu %llu %llu; "
+                     "the longest %.1f ms, from %04x:%08x\n",
+                (unsigned long long)g_w16_stats_ms_hist[0], (unsigned long long)g_w16_stats_ms_hist[1],
+                (unsigned long long)g_w16_stats_ms_hist[2], (unsigned long long)g_w16_stats_ms_hist[3],
+                (unsigned long long)g_w16_stats_ms_hist[4], (double)g_w16_stats_ms_max_ns / 1e6,
+                g_w16_stats_ms_max_cs, (unsigned)g_w16_stats_ms_max_ip);
     for (int i = 0; i < g_nrow; i++) {
         double t = (double)g_row[i].tsc / hz;
         fprintf(g_f, "%-10s %8.2f s  %5.1f%%", g_row[i].name, t, 100 * t / wall);

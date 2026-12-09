@@ -478,9 +478,12 @@ frame; and the window's G3 (above, "Chosen").
   reach the arena, so stage 4's JIT on DOS/4GW code must trap A000 too
   before a planar game runs translated.
 - **The picture is read once a frame, from the registers as they
-  stand**: the size from the CRTC's display end, maximum scan line and
-  double scan; each line from the offset, the start address (page
-  flipping, scrolling) and the line compare (a split screen); the
+  stand** -- but the start address and the panning as the CRTC took them
+  (since 2026-12-09: the start at the vertical retrace's start, the
+  panning at its end, `vgacard16.c`'s `latched()`): the size from the
+  CRTC's display end, maximum scan line and double scan; each line from
+  the offset, the start address (page flipping, scrolling) and the line
+  compare (a split screen); the
   colours through the attribute controller -- colour plane enable,
   P5/P4 and the colour select -- and the DAC with the pel mask. So
   320x240 mode X, a split screen and palette fades are drawn as set up;
@@ -1769,11 +1772,23 @@ with Runtime error 200) was the oracle for each picture.
   snapshot restores the processor it was taken with, as it restores its
   sound card, and the CPU struct's new fields made every earlier snapshot
   unreadable.
+- **Smoothness, from the maintainer's play-test on the ASUS** (same day):
+  the scroll's start and panning taken once a frame and a picture in the
+  retrace showing the frame before (`docs/decisions/gui-w16.md`, "The
+  VGA's display start and panning are taken once a frame"); max speed's
+  pacing slow up and quick down, and the machine run 40 ms ahead of the
+  wall clock for its sound (the same file's "A DOS program at full speed
+  is paced on a window"); the status bar's `Speed N%`; and `--stats`'
+  pacing and run-time lines, which found the intro's 20-100 ms
+  milliseconds. Jazz's occasional demo frame with no sprites is its own:
+  real MS-DOS on QEMU shows it too.
 - **Tests**: `tools/w16/dos/cputest.asm` as a 486 and a 386, translated
   and interpreted (1687h's processor, AC asked 100 times so the JIT
   translates the probe, the 486's instructions or the named stop);
   `pmdos.asm`'s 0400h, 1012h/1017h with ES a selector and a read into a
-  mode X plane; a control for each.
+  mode X plane; `latchtest.asm` (the start written in the picture,
+  inside the next retrace and after it; the panning in a retrace and
+  after it); `dos16_window_test`'s status-bar speed; a control for each.
 
 ## Not planned
 

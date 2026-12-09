@@ -99,6 +99,11 @@
 #define SHOT_MS 10               // emulated milliseconds between screen copies
 #define TICK_MS 16               // the window looks for a new copy, and the blink's phase, this often
 #define BEHIND_MS 100            // further behind (or ahead of) the wall clock than this, it starts again from now
+// THE MACHINE RUNS THIS FAR AHEAD OF THE WALL CLOCK, so its sound is queued that far ahead of the card: a
+// millisecond that stalls (a program polling DOS, a picture taken) is absorbed instead of heard as a gap
+// -- soundd plays silence for a client that is late. DOSBox's mixer prebuffer; the picture shows the
+// machine this much before its sound plays.
+#define LEAD_MS 40
 #define INQ 64
 
 enum { POST_ENDED = 1, POST_SNAP, POST_SNAP_DONE };
@@ -169,10 +174,13 @@ static struct {
     int shown_gfx, pic_w, pic_h;  // what px holds
     int box_w, box_h;             // the picture's size in the window (pic_box()); 0 before the first
     char mode_desc[48];           // the status bar's "VGA 320x200, 256 colours"
+    int speed;                    // the status bar's "Speed 99%": the last second's emulated time against the
+                                  // wall clock's, -1 before a second has passed or while none ran
+    uint64_t speed_ms, speed_wall;
     struct w16_scaler sc;
     struct w16_fx fx;             // the screen effect over the picture, and where it last ran
     struct uui_statusbar sb;
-    char pane_state[200], pane_info[48];
+    char pane_state[200], pane_info[sizeof "Speed 100% \xC2\xB7 " + 48];   // + mode_desc
     struct uui_button again, close;
     // THE OFFER (Windows' Program Compatibility Assistant, as an info bar): a program that wants HIMEM
     // only (dos16_refused_emm()) ends with a strip over the last screen's bottom rows offering to run it
@@ -308,14 +316,18 @@ static void doze(uint64_t until_ns) {
 // As fast as the host goes (DOSBox's cycles=max): an emulated millisecond's instruction count set so
 // the machine's milliseconds -- running, the picture, the sound -- take MAX_BUSY_NS of a real one ON
 // AVERAGE OVER PACE_MS OF THEM, never each one's own (docs/decisions/gui-w16.md, "A DOS program at
-// full speed is paced on a window"). A window that ended late and further behind than it began is cut
-// by a quarter at least; one the machine spent mostly halted was waiting, not slow.
+// full speed is paced on a window"). Slow up, quick down: a window that ended late and further behind
+// than it began, held a millisecond whose RUN stalled (PACE_STALL_NS) or let time go is cut by a
+// quarter at least, and none raises the count by more than an eighth. One spent mostly halted was
+// waiting, not slow.
 #define MAX_BUSY_NS 900000ull
 #define PACE_MS 32
 #define PACE_LATE_NS 20000000ull     // behind the wall clock by this much at a window's end: late
-static struct { uint64_t busy_ns, cycles, idle, lag0_ns; unsigned ms; } g_pace;
-static void max_pace(uint64_t busy_ns, uint32_t idle, uint64_t lag_ns) {
+#define PACE_STALL_NS 4000000ull     // a millisecond that took this long to run stalled the window
+static struct { uint64_t busy_ns, cycles, idle, lag0_ns; unsigned ms; int stalled; } g_pace;
+static void max_pace(uint64_t busy_ns, uint64_t run_ns, uint32_t idle, uint64_t lag_ns) {
     if (!g_pace.ms) g_pace.lag0_ns = lag_ns;
+    g_pace.stalled |= run_ns > PACE_STALL_NS;      // the program's own time: not a picture taken or a lock
     g_pace.busy_ns += busy_ns;
     g_pace.cycles += g.d.cycles;
     g_pace.idle += idle;
@@ -323,15 +335,22 @@ static void max_pace(uint64_t busy_ns, uint32_t idle, uint64_t lag_ns) {
     uint64_t cyc = g.d.cycles, busy = g_pace.busy_ns < 10000 ? 10000 : g_pace.busy_ns;
     int waiting = g_pace.idle * 2 > g_pace.cycles;
     // Late only if it lost ground: a window already catching up from an earlier one is not cut again.
-    int late = lag_ns > PACE_LATE_NS && lag_ns > g_pace.lag0_ns;
+    int late = (lag_ns > PACE_LATE_NS && lag_ns > g_pace.lag0_ns) || g_pace.stalled;
     memset(&g_pace, 0, sizeof g_pace);
-    if (waiting && !late) return;
+    g_w16_stats_pace_late += late;
+    if (waiting && !late) {
+        g_w16_stats_pace_kept++;
+        return;
+    }
     uint64_t want = cyc * (PACE_MS * MAX_BUSY_NS) / busy;
     if (late && want > cyc * 3 / 4) want = cyc * 3 / 4;
-    if (want > cyc * 3 / 2) want = cyc * 3 / 2;               // up by half a window at most
+    if (want > cyc * 9 / 8) want = cyc * 9 / 8;               // up by an eighth a window at most
     if (want < cyc / 2) want = cyc / 2;
     if (want < DOS16_CYCLES_DEFAULT) want = DOS16_CYCLES_DEFAULT;
     if (want > DOS16_CYCLES_MAX) want = DOS16_CYCLES_MAX;
+    g_w16_stats_pace_down += want < cyc;
+    g_w16_stats_pace_up += want > cyc;
+    g_w16_stats_pace_kept += want == cyc;
     g.d.cycles = (uint32_t)want;
 }
 
@@ -408,7 +427,7 @@ static void *cpu_main(void *arg) {
     static struct dos16_screen s;                     // the CPU thread's alone
     // The wall clock at emulated millisecond 0, which for a restored machine lies its snapshot's age back
     // (mono_ns() alone, the thread sleeps that long).
-    uint64_t base = mono_ns() - g.d.ms * 1000000ull;
+    uint64_t base = mono_ns() - (g.d.ms + LEAD_MS) * 1000000ull;
     g_told.n = 0;                                      // a fresh or restored machine: told nothing yet
     for (;;) {
         if (__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {           // never posts to a window going away
@@ -440,8 +459,16 @@ static void *cpu_main(void *arg) {
         if (paused) continue;
         uint32_t idle;
         uint64_t t_run = mono_ns();
+        uint16_t at_cs = g.d.cpu.sreg[S_CS];
+        uint32_t at_ip = g.d.cpu.ip;
         enum dos16_state st = dos16_run_ms(&g.d, &idle);
         uint64_t spent = mono_ns() - t_run;
+        g_w16_stats_ms_hist[spent <= 1000000 ? 0 : spent <= 5000000 ? 1 : spent <= 20000000 ? 2 : spent <= 100000000 ? 3 : 4]++;
+        if (spent > g_w16_stats_ms_max_ns) {
+            g_w16_stats_ms_max_ns = spent;
+            g_w16_stats_ms_max_cs = at_cs;
+            g_w16_stats_ms_max_ip = at_ip;
+        }
         g_w16_stats_run_ns += spent;
         g_w16_stats_slow_ms += spent > 1000000;
         g_w16_stats_cycles += g.d.cycles;
@@ -452,6 +479,7 @@ static void *cpu_main(void *arg) {
             snd_feed(g.d.audio.frame);
             w16_stats_leave();
         }
+        if (st != DOS16_RUNNING) vga16_settle(&g.d);   // its last picture: no retrace comes after the end
         int shot = st != DOS16_RUNNING || g.d.ms % SHOT_MS == 0;
         // g.shot is written by this thread alone, so it is compared without the lock: up to 5 MB a
         // shot in a 32-bit SVGA mode the window thread need not wait behind.
@@ -484,12 +512,18 @@ static void *cpu_main(void *arg) {
         // Keep to the wall clock: a millisecond ahead waits for it, and a machine idle for the whole
         // millisecond (waiting for a key) sleeps on to its next timer tick, or until a key comes.
         uint64_t now = mono_ns(), due = base + g.d.ms * 1000000ull;
-        if (dos16_max_speed(&g.d)) max_pace(now - t_run, idle, now > due ? now - due : 0);
+        if (dos16_max_speed(&g.d)) max_pace(now - t_run, spent, idle, now > due ? now - due : 0);
         else memset(&g_pace, 0, sizeof g_pace);   // a window starts afresh when full speed does
         // Too slow, the lost time is let go. Ahead -- a wrong clock, or milliseconds run early for queued
         // input, which skips the doze -- the lead is forgiven: waiting it out would freeze the program.
-        if (now > due + BEHIND_MS * 1000000ull || due > now + BEHIND_MS * 1000000ull)
-            base = now - g.d.ms * 1000000ull;
+        if (now > due + BEHIND_MS * 1000000ull || due > now + BEHIND_MS * 1000000ull) {
+            if (now > due) {
+                g_w16_stats_let_go++;
+                g_w16_stats_let_go_ns += now - due;
+                if (dos16_max_speed(&g.d)) g_pace.stalled = 1;   // time let go: this window is cut too
+            }
+            base = now - (g.d.ms + LEAD_MS) * 1000000ull;   // the lead built again
+        }
         else if (!g.nin && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {
             if (idle == g.d.cycles) {                  // at most BEHIND_MS / 2, or waking would count as falling behind
                 uint64_t next = dos16_next_event_ms(&g.d), cap = g.d.ms + BEHIND_MS / 2;
@@ -519,6 +553,8 @@ static int launch(void);
 // A fresh machine with the program loaded, and its thread started. 0, or -1 with g.stop saying why.
 static int start(void) {
     w16_dos_start(g.path);                            // a run that changed folder leaves none behind
+    g.speed = -1;                                     // the bar's speed: none until a second of this run
+    g.speed_wall = g.speed_ms = 0;
     if (dos16_init(&g.d) < 0) {
         snprintf(g.stop, sizeof g.stop, "no memory for the DOS machine");
         return -1;
@@ -629,17 +665,24 @@ static int on_close(struct uapp *a) {
     return 1;
 }
 
+// A running program's right pane: its speed, once a second has been measured, then its mode.
+static void running_info(void) {
+    const char *mode = g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25";
+    if (g.speed >= 0) snprintf(g.pane_info, sizeof g.pane_info, "Speed %d%% \xC2\xB7 %s", g.speed, mode);
+    else snprintf(g.pane_info, sizeof g.pane_info, "%s", mode);
+}
+
 // The status bar's words and the buttons, from the state the thread left.
 static void status(void) {
     pthread_mutex_lock(&g.lock);
     enum dos16_state st = g.state;
     if (st == DOS16_RUNNING && g.locked) {
         snprintf(g.pane_state, sizeof g.pane_state, "Mouse locked \xC2\xB7 Ctrl+F10 releases it");
-        snprintf(g.pane_info, sizeof g.pane_info, "%s", g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25");
+        running_info();
     } else if (st == DOS16_RUNNING) {
         snprintf(g.pane_state, sizeof g.pane_state, "%s", g.himem_note ? "Running \xC2\xB7 HIMEM only from now on"
                  : g_w16_prefs.dos_lock && g.mouse_used ? "Running \xC2\xB7 Click the picture to lock the mouse" : "Running");
-        snprintf(g.pane_info, sizeof g.pane_info, "%s", g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25");
+        running_info();
     } else if (st == DOS16_ENDED) {
         snprintf(g.pane_state, sizeof g.pane_state, "Ended, exit code %d", g.exit_code);
         snprintf(g.pane_info, sizeof g.pane_info, "%.2f s", g.secs);
@@ -921,9 +964,33 @@ static void fps_toggle(struct uapp *a) {
     uapp_redraw(a);
 }
 
+// Each second: the speed the status bar shows, emulated time against the wall clock's, at most 100%
+// (a lead over the wall clock is waited out). A second in which nothing ran or the clock jumped -- a
+// pause, a snapshot restored, a restart -- shows none.
+static void speed_tick(struct uapp *a) {
+    uint64_t now = mono_ns();
+    if (g.speed_wall && now - g.speed_wall < 1000000000ull) return;
+    pthread_mutex_lock(&g.lock);
+    uint64_t ms = g_w16_stats_emulated_ms;
+    pthread_mutex_unlock(&g.lock);
+    int was = g.speed;
+    if (!g.speed_wall || ms <= g.speed_ms) g.speed = -1;
+    else {
+        uint64_t pct = (ms - g.speed_ms) * 100000000ull / (now - g.speed_wall);
+        g.speed = pct > 150 ? -1 : pct > 100 ? 100 : (int)pct;   // past 150%: a snapshot restored ahead
+    }
+    g.speed_ms = ms;
+    g.speed_wall = now;
+    if (g.speed != was) {
+        status();
+        uapp_redraw(a);
+    }
+}
+
 static int on_tick(struct uapp *a) {
     g.ticked = 1;
     if (g.fps_on) fps_tick(a);
+    speed_tick(a);
     unsigned frame = frame_now();
     int lit = cursor_lit();
     unsigned phase = (frame & 16) | (unsigned)lit;
@@ -2257,6 +2324,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     uapp_log_layout(a, "w16-dos");                     // the strip's parts, for a test to click (desktop.layout_log)
     uapp_logf_layout("w16-dos: layout drive %s\n", g_drv[DRV_CD].row);   // what the Drives menu's rows say
     uapp_logf_layout("w16-dos: layout drive %s\n", g_drv[DRV_FLOPPY].row);
+    uapp_logf_layout("w16-dos: layout info %s\n", g.pane_info);   // the status bar's right half
     if (g.fps_on) {                                    // the frame-rate readout's figure, while it is shown
         pthread_mutex_lock(&g.lock);
         unsigned fps = g.fps.fps;

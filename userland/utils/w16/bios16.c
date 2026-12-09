@@ -446,8 +446,7 @@ static int v_page(struct dos16 *d) {               // 05h: the page shown, the C
     unsigned start = (AL & 7u) * page_size(d), row, col;
     wr16(d, BDA(0x4E), (uint16_t)start);
     if (!vga16_graphics(d)) start /= 2;             // text counts in cells
-    d->vga.crtc[0x0C] = (uint8_t)(start >> 8);
-    d->vga.crtc[0x0D] = (uint8_t)start;
+    vga16_set_start(d, (uint16_t)start);
     cursor_get(d, &row, &col);
     cursor_set(d, row, col);
     return 0;

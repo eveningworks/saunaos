@@ -127,7 +127,8 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    write) -- `type a:\readme.txt` reads disk one; `copy` writes A:; Ctrl+F4 changes the FLOPPY (no CD);
    both floppies are mounted rw in the window's own /media/w16-<pid>/; closing the window unmounts them,
    and the copy is then in disk1.img itself, read by a second mount.
-20. **The frame-rate readout** (`frame_rate`, the maintainer's F3): Ctrl+F11 draws it over the picture's
+20. **The frame-rate readout** (`frame_rate`, the maintainer's F3): the status bar's right half first says
+   "Speed N% · Text 80×25" once a second has run, N 90-100 for an idle prompt; Ctrl+F11 draws it over the picture's
    top-left corner (a far corner of the picture unchanged) and keeps `dos_fps=on` for every program in
    ~/.config/win16.conf; typing at the prompt is pictures, so the figure the window reports rises above 0,
    and falls back to 0 once nothing changes; Ctrl+F11 again takes it away, the corner in the DOS palette's
@@ -164,6 +165,7 @@ RUNNER = {"name": "dos16_window",
 
 import argparse
 import os
+import re
 import sys
 import tempfile
 import time
@@ -1622,7 +1624,7 @@ def drives_floppy(dbg, qmp, res, tmp):
 
 
 def frame_rate(dbg, qmp, res, tmp):
-    """The DOS prompt: Ctrl+F11's readout drawn, counting typed pictures, kept for every program, and taken away."""
+    """The DOS prompt: the status bar's speed; Ctrl+F11's readout drawn, counting typed pictures, kept, taken away."""
     conf, title = CONF.format("COMMAND.COM"), "DOS Prompt"
     gconf = "/home/user/.config/win16.conf"
     dbg.as_user(f"printf 'scale=1\\n' > {conf}")
@@ -1639,7 +1641,19 @@ def frame_rate(dbg, qmp, res, tmp):
         v = [ln.split("w16-dos: layout fps ", 1)[1].split()[0] for ln in LOG if "w16-dos: layout fps " in ln]
         return int(v[-1]) if v else None
 
+    def info():
+        LOG.extend(dbg.logs("w16-dos: layout ", clear=True))
+        v = [ln.split("w16-dos: layout info ", 1)[1].strip() for ln in LOG if "w16-dos: layout info " in ln]
+        return v[-1] if v else ""
+
     try:
+        # The status bar's right half: the last second's speed before the mode, once a second has passed.
+        def in_range(t):                               # a reading, and one an idle prompt reaches
+            m = re.match(r"^Speed (\d+)% \u00b7 Text 80\u00d725$", t)
+            return t if m and 90 <= int(m.group(1)) <= 100 else None
+        speed = poll(lambda: in_range(info()), 8)
+        res.check("the status bar says the speed before the mode (an idle prompt keeps the wall clock's pace)",
+                  speed is not None, f"last said {info()!r}")
         c = win["content"]
         dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
         dbg.settle()

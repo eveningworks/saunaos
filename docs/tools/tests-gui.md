@@ -2842,7 +2842,8 @@ runs first**: a `doom1.wad` with one
   FLOPPY (no CD here), both are mounted rw in `/media/w16-<pid>/`, closing the window unmounts them and
   removes the folder, and COPY.TXT is then in `disk1.img`, read by root's own mount. Shown red
   (2026-12-08) by a build unveiling the floppies' folder read-only: the copy and the file fail. Then the
-  frame-rate readout (`frame_rate`): Ctrl+F11 draws it over the picture's corner (pixels in no DOS
+  frame-rate readout (`frame_rate`): first the status bar's right half says `Speed N% · Text 80×25` with
+  N 90-100 for the idle prompt (its `layout info` line); Ctrl+F11 draws it over the picture's corner (pixels in no DOS
   colour there, a far corner unchanged) and keeps `dos_fps=on` in win16.conf; typing raises the figure
   the window reports and idling brings it to 0; Ctrl+F11 again leaves the corner in DOS's colours alone
   and `dos_fps=off` -- red with the readout undrawn. `--only CASE ...` runs cases alone.
