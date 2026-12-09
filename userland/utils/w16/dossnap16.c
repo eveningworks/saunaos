@@ -226,6 +226,8 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
     uint32_t seg[CPU16_SREGS];
     for (int s = 0; s < CPU16_SREGS; s++) seg[s] = snap16_ru32(r);
     c->intr = snap16_ru32(r) ? dosdpmi16_int : 0;
+    c->intr_delivers = c->intr != 0;   // these three were padding in an older snapshot
+    c->jit_far = c->jit_declined = 0;
     uint32_t has_gdt40 = snap16_ru32(r);
     d->boot_path = snap16_rstr(r);
     d->boot_tail = snap16_rstr(r);

@@ -345,6 +345,7 @@ uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write) {
 // --- the JIT's view (cpu16.h) ---------------------------------------------------
 
 const struct cpu16_desc *cpu16_seg(struct cpu16 *c, int s) { return seg_desc(c, s); }
+const struct cpu16_desc *cpu16_desc_of(struct cpu16 *c, uint16_t sel) { return desc_of(c, sel); }
 
 uint8_t *cpu16_ptr(struct cpu16 *c, uint16_t sel, uint16_t off, uint32_t len, int write) {
     return cpu16_ptr32(c, sel, off, len, write);   // a huge block's limit reaches its end
@@ -951,6 +952,7 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
     }
     if (c->gpm) { gpm_far(c, sel, off); return; }
     const struct cpu16_desc *d = desc_of(c, sel);
+    if (c->jit_far && (!d || d->kind != D_CODE || off > d->limit)) { c->jit_declined = 1; return; }
     if (!d) {
         char why[64];
         snprintf(why, sizeof why, "far transfer to bad selector %04x", sel);
@@ -1001,7 +1003,7 @@ static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
 // A Windows call is entered and left through a 16-bit frame only (its Pascal
 // return pops one), so a 32-bit frame's transfer into a thunk is a fault.
 static void far_jump32(struct cpu16 *c, uint16_t sel, uint32_t off) {
-    if (c->real || c->gpm) { far_jump(c, sel, off); return; }
+    if (c->real || c->gpm || c->jit_far) { far_jump(c, sel, off); return; }
     const struct cpu16_desc *d = desc_of(c, sel);
     if (d && d->kind != D_CODE && d->kind != D_ABSENT) {
         cpu16_set_fault(c, FAULT_GP, d->kind == D_THUNK ? "a 32-bit far transfer into Windows"
@@ -1237,6 +1239,7 @@ static uint32_t get_cr0(const struct cpu16 *c) { return (c->cr0 | 0x10) | (c->gp
 static void interrupt(struct cpu16 *c, uint8_t n) {
     if (c->real) { interrupt_real(c, n); return; }
     if (c->gpm) { gpm_int(c, n); return; }
+    if (c->jit_far && !c->intr_delivers) { c->jit_declined = 1; return; }
     cpu16_x87_park(c);
     if (!c->intr || c->intr(c, n) < 0) {
         char why[48];

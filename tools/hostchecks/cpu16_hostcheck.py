@@ -128,7 +128,12 @@ catch; and for 16-bit code, a 16-bit address
 stops wrapping at 64 KiB, a push moves ESP's high word, a segment load
 called out from inside a block goes unseen by the rest of it, a segment's
 limit is checked 64 bytes late, and a block ending at 64 KiB leaves IP at
-10000h (each red in `16 jit` or `16 jit seq`); and for the x87, translated
+10000h (each red in `16 jit` or `16 jit seq`); and for 16-bit protected
+mode's far transfers (`16 jit`), the new SP not stored, a declined one
+keeping what it pushed, a declined far CALL tried again before the
+interpreter takes it, an INT n into a 32-bit segment going on into its
+block, and a store on the next page missing a block that reaches into it;
+and for the x87, translated
 code stores a wrong FIP, an FDP past the segment's base, runs on the host's
 FPU without entering the state again after a call-out, or runs a waiting
 instruction with an exception pending (the host's SIGFPE), and in
@@ -242,6 +247,17 @@ CONTROLS = [
     ("jit16: 16-bit code on a big SS left to the interpreter", JIT,
      "    x->ssbig = !c->real && !(cs->flags & CPU16_DF_BIG)", "    x->ssbig = 0 && !(cs->flags & CPU16_DF_BIG)",
      "16 jit"),
+    # 16-bit protected mode's far transfers (jit_pmfar_test()) and a block across a page (jit_cross_test()).
+    ("jit16: a far transfer's new SP not stored", "userland/utils/w16/jit16.c",
+     "    else c->r[R_SP].w = (uint16_t)sp;\n", "    else (void)sp;\n", "16 jit"),
+    ("jit16: a declined far transfer keeps what it pushed", "userland/utils/w16/jit16.c",
+     "        c->r[R_SP].e = esp;\n", "        (void)esp;\n", "16 jit"),
+    ("jit16: a declined far CALL tried again before the interpreter takes it", "userland/utils/w16/jit16.c",
+     "            c->jit_probe = 0;", "            (void)0;", "16 jit"),
+    ("jit16: an INT n into a 32-bit segment goes on into its block", "userland/utils/w16/jit16.c",
+     "!(to->flags & CPU16_DF_BIG) != !cs32", "c->cs32 != cs32", "16 jit"),
+    ("jit16: a store on the next page misses a block reaching into it", "userland/utils/w16/jit16.c",
+     "    if (first && (rel & 4095) < CROSS_MAX) first--;", "    (void)first;", "16 jit"),
     ("jit16: a segment load called out is not seen by the rest of the block", "userland/utils/w16/jit16.c",
      "    if (b16) jseg_sync(c);\n    return 0;", "    return 0;", "16 jit"),
     ("jit16: a segment's limit checked 64 bytes late", JIT,

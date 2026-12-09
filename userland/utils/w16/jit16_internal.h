@@ -87,6 +87,13 @@ uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t don
 // copy when it can and by the interpreter when not. `how`: the size (0-2), a 32-bit address << 2,
 // REP << 3, the source's segment register << 4.
 uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done);
+// A far transfer or INT n in 16-bit protected mode, as jit16_callout() but its 0 means CS:IP is the
+// target's, for the block to look up; one the interpreter declines (into Windows) is 2, not done.
+uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done);
+// ...and the common ones' CS load, their stack work translated: CS:IP = sel:off and (E)SP = sp when sel
+// is a present 16-bit code segment reaching off -- 1 -- else 0, nothing changed, for the block to leave
+// before the instruction. Reads no x87 and runs no program code.
+uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp);
 
 // An indirect exit's target (RET, JMP or CALL r/m) at `ip`: the translated block to jump into,
 // or NULL to leave to the dispatcher. Looks up, never translates -- the caller is a block, whose
@@ -96,11 +103,11 @@ const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip);
 // what a translated store into a code line tests before it runs on. NULL without an arena.
 const uint8_t *jit16_wmap(const struct cpu16 *c);
 
-// The translator: decodes guest code at `host` (`avail` bytes are readable) for CPU `c`, whose
-// segment registers it reads, and emits a block function into buf[0..cap). Fills b->ninsn,
-// b->len, b->fields and b's segment snapshot, returns the host code's length -- 0 when not even the
-// first instruction can be translated, with *stop_op/*stop_0f naming it.
-uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host, uint32_t avail,
+// The translator: decodes guest code at `host` (`avail` bytes are readable, instructions start in the
+// first `starts`) for CPU `c`, whose segment registers it reads, and emits a block function into
+// buf[0..cap). Fills b->ninsn, b->len, b->fields and b's segment snapshot, returns the host code's
+// length -- 0 when not even the first instruction can be translated, with *stop_op/*stop_0f naming it.
+uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host, uint32_t avail, uint32_t starts,
                          uint8_t *buf, uint32_t cap, int *stop_op, int *stop_0f);
 
 #endif

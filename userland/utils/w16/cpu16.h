@@ -186,6 +186,9 @@ struct cpu16 {
     // wants HIMEM only (dos16_refused_emm()). Kept with the stop; a new machine clears it.
     uint8_t pe_refused;
     uint8_t trap_skip;          // the instruction just run was INT n, INT3, INTO or loaded SS: no single-step trap
+    // `intr` only DELIVERS -- pushes a frame and points CS:IP at a handler, running no program code
+    // itself (the DPMI host's dosdpmi16_int()) -- so translated code may take INT n (jit16_far()).
+    uint8_t intr_delivers;
     cpu16_thunk_fn thunk;
     cpu16_int_fn intr;
     cpu16_io_fn io;
@@ -271,6 +274,11 @@ struct cpu16 {
     uint8_t *jit_lines;
     uint8_t *jit_smc;
     uint8_t jit_probe, jit_resume;
+    // A far transfer taken for translated code (jit16_far()): one whose target is not a present code
+    // segment -- a thunk, a sentinel, an absent or bad selector, past the limit -- or an INT n whose
+    // `intr` does more than deliver, sets jit_declined and changes nothing of CS:IP, for the caller
+    // to put the rest back and leave the instruction to the interpreter.
+    uint8_t jit_far, jit_declined;
     // THE SEGMENT REGISTERS AS TRANSLATED 16-BIT CODE SEES THEM (jit16.c's jseg_sync()): each one's base
     // as an arena offset and how far a read and a write may reach (its limit + 1, cut at the arena's end;
     // 0 for a register translated code may not use -- a null selector, a write to code, a segment
@@ -337,6 +345,8 @@ const uint8_t *cpu16_code_at(struct cpu16 *c, uint32_t ip, uint32_t *avail);
 void cpu16_jit_step(struct cpu16 *c);
 // A segment register's descriptor through the descriptor cache, or NULL.
 const struct cpu16_desc *cpu16_seg(struct cpu16 *c, int s);
+// A selector's descriptor, as a load of it would read it, or NULL: not loaded, no checks made.
+const struct cpu16_desc *cpu16_desc_of(struct cpu16 *c, uint16_t sel);
 // MOVS, REP'd when `rep` (CX the count, ESI/EDI/ECX when `a32`), of `w` (0 bytes, 1 words, 2 dwords)
 // from segment register `src`: done in one copy and 1, its repetitions counted as string_op()'s are --
 // else 0 with nothing changed, for the instruction's own loop (a device window open, an index that

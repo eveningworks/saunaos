@@ -200,6 +200,10 @@ static void wmap_add(struct jit16 *j, const struct jblock *b, int add) {
 }
 
 
+// How far a block's last instruction may reach into the page after its own: an x86 instruction's
+// longest, less its first byte.
+#define CROSS_MAX 14
+
 static void lines_mark(struct cpu16 *c, const struct jblock *b, uint8_t bit) {
     if (b->rel == JIT_NO_REL) return;
     for (uint32_t l = b->rel >> CPU16_JIT_LINE; l <= (b->rel + b->len - 1) >> CPU16_JIT_LINE; l++)
@@ -242,6 +246,9 @@ static void lines_rebuild(struct cpu16 *c, struct jit16 *j, uint32_t pg) {
     uint8_t *l = c->jit_lines + ((size_t)pg << (12 - CPU16_JIT_LINE));
     for (unsigned i = 0; i < 1u << (12 - CPU16_JIT_LINE); i++) l[i] &= LINE_SMC;
     for (struct jblock *b = j->page_blocks[pg]; b; b = b->page_next) lines_mark(c, b, LINE_CODE);
+    if (pg)
+        for (struct jblock *b = j->page_blocks[pg - 1]; b; b = b->page_next)
+            if ((b->rel + b->len - 1) >> 12 == pg) lines_mark(c, b, LINE_CODE);
 }
 
 // Its descriptors as the block was made for them? A descriptor changed in place bumps desc_gen
@@ -376,6 +383,7 @@ static void block_drop(struct cpu16 *c, struct jit16 *j, struct jblock *b) {
     while (*pp && *pp != b) pp = &(*pp)->page_next;
     if (*pp) *pp = b->page_next;
     lines_rebuild(c, j, pg);
+    if ((b->rel + b->len - 1) >> 12 != pg && pg + 1 < j->npages) lines_rebuild(c, j, pg + 1);
 }
 
 // [rel, end) inside b's fields alone: a store the block reads as it runs, nothing to drop.
@@ -403,7 +411,9 @@ static void drop_by_store(struct cpu16 *c, struct jit16 *j, uint32_t rel, uint32
         while (a < end && !j->wmap[a]) a++;
         if (a == end) { j->st.fields_kept++; return; }   // no block compiled these bytes in
     }
-    for (uint32_t pg = rel >> 12; pg <= (end - 1) >> 12 && pg < j->npages; pg++) {
+    uint32_t first = rel >> 12;
+    if (first && (rel & 4095) < CROSS_MAX) first--;      // a block from the page before may reach in
+    for (uint32_t pg = first; pg <= (end - 1) >> 12 && pg < j->npages; pg++) {
         for (struct jblock *b = j->page_blocks[pg], *n; b; b = n) {
             n = b->page_next;
             if (!(b->rel < end && rel < b->rel + b->len)) continue;
@@ -478,17 +488,19 @@ static struct jblock *translate(struct cpu16 *c, struct jit16 *j, const uint8_t 
     if (!b) return 0;
     size_t rel = (size_t)(host - c->lin);
     b->rel = c->lin && rel < c->lin_size ? (uint32_t)rel : JIT_NO_REL;
+    uint32_t starts = 4096;
     if (b->rel != JIT_NO_REL) {
-        // One page per block, so a page's list is every block a store there can hit.
-        uint32_t room = 4096 - (b->rel & 4095);
-        if (avail > room) avail = room;
+        // ITS INSTRUCTIONS START ON ONE PAGE, whose list it is on; the last may run up to CROSS_MAX bytes
+        // into the next, so a store there also looks at the page before (drop_by_store(), lines_rebuild()).
+        starts = 4096 - (b->rel & 4095);
+        if (avail > starts + CROSS_MAX) avail = starts + CROSS_MAX;
     } else if (avail > 4096) {
         avail = 4096;
     }
     // 16-bit code's IP wraps at 64 KiB: a block stops short of it, and the interpreter wraps.
     if (!c->cs32 && avail > 0x10000 - (c->ip & 0xFFFF)) avail = 0x10000 - (c->ip & 0xFFFF);
     int stop_op = -1, stop_0f = -1;
-    uint32_t n = jit16_translate(c, b, host, avail, j->buf, JIT_CODE_MAX, &stop_op, &stop_0f);
+    uint32_t n = jit16_translate(c, b, host, avail, starts, j->buf, JIT_CODE_MAX, &stop_op, &stop_0f);
     b->stop = (int16_t)(stop_op < 0 ? -1 : stop_op == 0x0F && stop_0f >= 0 ? 256 + stop_0f : stop_op);
     if (stop_op >= 0) {
         if (stop_op == 0x0F && stop_0f >= 0) j->st.stop_0f[stop_0f]++;
@@ -576,6 +588,65 @@ uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t don
     return 0;
 }
 
+// A FAR TRANSFER IN w16's OWN PROTECTED MODE -- far CALL and JMP, RETF, IRET, and INT n where `intr`
+// only delivers (the DPMI host's) -- done by the interpreter from inside a 16-bit block, which then
+// goes on into the block for the new CS:IP through the jump cache (jit16_x86.c's pm_far(), QEMU's
+// helper-then-lookup_and_goto_ptr). ONLY BETWEEN THE PROGRAM'S OWN CODE SEGMENTS: a thunk or a
+// sentinel runs host code that may run the program again, and a nested run may flush the arena under
+// this block. The interpreter declines such a target before it touches CS:IP (c->jit_far); what the
+// instruction changed before that -- SP, FLAGS -- is put back here, and the block leaves before it (2).
+// 0: done, go on; 1: done, leave.
+uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
+    struct jit16 *j = c->jit;
+    (void)next;
+    (void)op;
+    c->steps += done;
+    j->st.run_insns += done;
+    uint32_t ip = c->ip, esp = c->r[R_SP].e, gen = c->desc_gen;
+    uint16_t flags = c->flags;
+    uint8_t ac = c->ac, cs32 = c->cs32;
+    uint64_t dropped = j->st.invalidated + j->st.flushes;
+    c->jit_far = 1;
+    c->jit_declined = 0;
+    cpu16_jit_step(c);
+    c->jit_far = 0;
+    if (c->jit_declined) {
+        c->jit_declined = 0;
+        c->ip = ip;
+        c->r[R_SP].e = esp;
+        c->flags = flags;
+        c->ac = ac;
+        j->st.far_declined++;
+        return 2;
+    }
+    if (c->fault || c->exited) { j->st.far_declined++; return 2; }
+    j->st.far++;
+    // A 32-bit block keeps DS's and SS's bases in r12 and r14, a 16-bit one the arena's: on into a
+    // block of the same size only. BY THE NEW CS'S DESCRIPTOR: INT n's delivery (pm_deliver()) sets CS
+    // and leaves c->cs32 to the next fetch.
+    const struct cpu16_desc *to = cpu16_desc_of(c, c->sreg[S_CS]);
+    if (c->cut || !to || !(to->flags & CPU16_DF_BIG) != !cs32 || c->desc_gen != gen ||
+        j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF))
+        return 1;
+    jseg_sync(c);
+    return 0;
+}
+
+uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp) {
+    const struct cpu16_desc *d = cpu16_desc_of(c, (uint16_t)sel);
+    if (!d || d->kind != D_CODE || off > d->limit || (d->flags & CPU16_DF_BIG)) {
+        c->jit->st.far_declined++;
+        return 0;
+    }
+    if (c->jseg_ss_big) c->r[R_SP].e = sp;          // the block's kind of stack: it checked (ss_kind())
+    else c->r[R_SP].w = (uint16_t)sp;
+    c->sreg[S_CS] = (uint16_t)sel;
+    c->ip = off;
+    jseg_sync(c);
+    c->jit->st.far++;
+    return 1;
+}
+
 uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done) {
     struct jit16 *j = c->jit;
     uint64_t dropped = j->st.invalidated + j->st.flushes;
@@ -628,6 +699,8 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
     while (c->steps < stop) {
         struct jblock *b = jc_get(c, j, c->ip);
         if (!b) {
+            // The DPMI host's stubs, which a far transfer or INT n taken in a block may reach: never translated.
+            if (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) break;
             uint32_t avail;
             const uint8_t *host = cpu16_code_at(c, c->ip, &avail);
             if (!host) break;
@@ -684,6 +757,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
             // `b` and every block may be gone: a call-out can flush (cpu16_set_mmio()).
             j->st.exit_slow++;
             c->jit_resume = 1;
+            c->jit_probe = 0;            // a far transfer a call-out made set it: not before the interpreter's turn
             break;
         }
         // At the end of the last block the run reached: its stub named it.

@@ -1739,6 +1739,215 @@ static int jit_bigss_test(void) {
     return 1;
 }
 
+// w16's OWN PROTECTED MODE'S FAR TRANSFERS in 16-bit code (jit16_x86.c's pm_far()), interpreted and
+// translated over the same memory. Segment A (E_CODE):
+//   mov cx,300 / L: call B:far1 / push cx / call far [20h] (B:far2) / call far [24h] (a thunk) /
+//   call T:4 (a thunk) / int 60h / int 61h / int 62h / lar ax,[6] / lsl si,[6] / add [8],ax / add [10],si /
+//   jmp far [28h] (B:back1) / C: pushf / push cs / push R / jmp B:iret1 / R: push B / push far3 / retf /
+//   N: push cs / push N2 / pushf / push T / push 4 / iret (a thunk, returning to N2) / N2: dec cx /
+//   jnz L / hlt
+// Segment B (E_PMB): far1: inc word [0] / retf -- far2: add [2],cx / retf 2 -- INT 60h: push ax /
+//   mov ax,[4] / add ax,cx / mov [4],ax / pop ax / iret -- back1: jmp A:C -- iret1: inc word [12] /
+//   iret -- far3: add word [14],3 / jmp A:N.
+// INT 60h is delivered into B the way the DPMI host's is (c->intr_delivers), INT 62h into a 32-bit
+// segment (E_CODE32: inc word [10h] / o16 iret) with c->cs32 left to the next fetch as pm_deliver()
+// leaves it, so a block must not go on into the 32-bit one; INT 61h and the thunks are the host's alone. A thunk reached through memory or by IRET is declined from inside the block --
+// what the CALL pushed, or the IRET popped and set in FLAGS, put back -- and the interpreter calls it,
+// once. The CALL is translated, its CS load in C (jit16_far_to()); the IRET is the interpreter's from
+// inside the block (jit16_far()). `big`: all of it on a stack whose B bit is set.
+#define E_PMB 5
+#define E_PMT 6
+static int pmfar_thunk(struct cpu16 *c, uint16_t sel, uint16_t off) {
+    (void)sel;
+    c->r[R_DX].w = (uint16_t)(c->r[R_DX].w + 7 + off);
+    return 0;
+}
+static int pmfar_int(struct cpu16 *c, uint8_t n) {
+    if (n == 0x61) { c->r[R_BX].w = (uint16_t)(c->r[R_BX].w + 5); return 0; }
+    if (n != 0x60 && n != 0x62) return -1;
+    cpu16_push(c, c->flags);
+    cpu16_push(c, c->sreg[S_CS]);
+    cpu16_push(c, (uint16_t)c->ip);
+    c->flags &= (uint16_t)~(F_IF | F_TF);
+    c->sreg[S_CS] = n == 0x60 ? SEL(E_PMB) : SEL(E_CODE32);
+    c->ip = n == 0x60 ? 0x10 : 0;
+    return 0;
+}
+static int jit_pmfar_test(int big) {
+    static const uint8_t a[] = {
+        0xB9, 0x2C, 0x01, 0x9A, 0x00, 0x00, 0x2F, 0x00, 0x51, 0xFF, 0x1E, 0x20, 0x00, 0xFF, 0x1E, 0x24,
+        0x00, 0x9A, 0x04, 0x00, 0x37, 0x00, 0xCD, 0x60, 0xCD, 0x61, 0xCD, 0x62, 0x0F, 0x02, 0x06, 0x06,
+        0x00, 0x0F, 0x03, 0x36, 0x06, 0x00, 0x01, 0x06, 0x08, 0x00, 0x01, 0x36, 0x0A, 0x00, 0xFF, 0x2E,
+        0x28, 0x00, 0x9C, 0x0E, 0x68, 0x3C, 0x00, 0xEA, 0x30, 0x00, 0x2F, 0x00, 0x6A, 0x2F, 0x6A, 0x40,
+        0xCB, 0x0E, 0x68, 0x4B, 0x00, 0x9C, 0x6A, 0x37, 0x6A, 0x04, 0xCF, 0x49, 0x75, 0xB5, 0xF4 };
+    static const uint8_t b[] = {
+        0xFF, 0x06, 0x00, 0x00, 0xCB, 0x90, 0x90, 0x90, 0x01, 0x0E, 0x02, 0x00, 0xCA, 0x02, 0x00, 0x90,
+        0x50, 0xA1, 0x04, 0x00, 0x01, 0xC8, 0xA3, 0x04, 0x00, 0x58, 0xCF, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0xEA, 0x32, 0x00, 0x0F, 0x00, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0xFF, 0x06, 0x0C, 0x00, 0xCF, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+        0x83, 0x06, 0x0E, 0x00, 0x03, 0xEA, 0x41, 0x00, 0x0F, 0x00 };
+    static const uint8_t h32[] = { 0x66, 0xFF, 0x05, 0x10, 0x00, 0x00, 0x00, 0x66, 0xCF };
+    static struct cpu16 ci;
+    static struct cpu16_desc desc[2][CPU16_MAX_DESC];
+    struct cpu16 *cs[2] = { &ci, &g_j16 };
+    uint8_t *arena[2] = { g16_arena_i, g16_arena_j };
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        uint8_t *m = arena[r];
+        jit_pair_setup(c, desc[r], m, J16_ARENA, 1, r, a, sizeof a);
+        memcpy(m + 0x3000, b, sizeof b);
+        desc[r][E_DATA].base = m + 0x8000;
+        desc[r][E_PMB] = (struct cpu16_desc){ .base = m + 0x3000, .limit = sizeof b - 1, .kind = D_CODE, .owner = 4 };
+        desc[r][E_PMT] = (struct cpu16_desc){ .kind = D_THUNK, .owner = 5 };
+        memcpy(m + 0x3800, h32, sizeof h32);
+        desc[r][E_CODE32] = (struct cpu16_desc){ .base = m + 0x3800, .limit = sizeof h32 - 1, .kind = D_CODE,
+                                                 .owner = 6, .flags = CPU16_DF_BIG };
+        if (big) desc[r][E_STACK].flags = CPU16_DF_BIG;
+        static const uint16_t ptrs[][2] = { { 0x06, SEL(E_PMB) }, { 0x20, 0x0008 }, { 0x22, SEL(E_PMB) },
+                                            { 0x24, 0x0000 }, { 0x26, SEL(E_PMT) }, { 0x28, 0x0020 },
+                                            { 0x2A, SEL(E_PMB) } };
+        for (unsigned i = 0; i < sizeof ptrs / sizeof ptrs[0]; i++) put16(m, 0x8000 + ptrs[i][0], ptrs[i][1]);
+        c->thunk = pmfar_thunk;
+        c->intr = pmfar_int;
+        c->intr_delivers = 1;
+        cpu16_desc_changed(c);
+        const struct jit16_stats *st = r ? jit16_stats(c) : 0;
+        uint64_t far = st ? st->far : 0, declined = st ? st->far_declined : 0, hits = st ? st->lookup_hit : 0,
+                 ran = st ? st->run_insns : 0;
+        for (int k = 0; k < 2000 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        c->thunk = 0;
+        c->intr = 0;
+        c->intr_delivers = 0;
+        if (!r) continue;
+        far = st->far - far; declined = st->far_declined - declined; hits = st->lookup_hit - hits;
+        ran = st->run_insns - ran;
+        struct cpu16 *cj = c;
+        int same = ci.fault == cj->fault && ci.ip == cj->ip && ci.steps == cj->steps && ci.flags == cj->flags &&
+                   !memcmp(ci.sreg, cj->sreg, sizeof ci.sreg) && !memcmp(g16_arena_i, g16_arena_j, J16_ARENA);
+        for (int i = 0; i < 8; i++) same = same && ci.r[i].e == cj->r[i].e;
+        int sums = w16at(m, 0x8000) == 300 && w16at(m, 0x800C) == 300 && w16at(m, 0x8010) == 300 && w16at(m, 0x800E) == 900 &&
+                   cj->r[R_DX].w == 300 * 29 && cj->r[R_BX].w == 300 * 5;
+        int ok = same && sums && ci.fault == FAULT_HLT && ran * 2 > cj->steps && far > 0 && declined == 600 && hits > 0;
+        printf("%s jit16: 16-bit protected mode's far CALL, JMP, RETF, IRET and INT n, thunks declined%s (%s at %x, "
+               "%llu instructions, %llu translated, %llu taken, %llu declined, %llu cache jumps)\n",
+               ok ? "ok  " : "FAIL", big ? ", on a big SS" : "", cpu16_fault_name(cj->fault), (unsigned)cj->ip, (unsigned long long)cj->steps,
+               (unsigned long long)ran, (unsigned long long)far, (unsigned long long)declined,
+               (unsigned long long)hits);
+        if (!same) {
+            printf("  interpreter: %s at %04x:%x, %llu instructions, flags %04x, cx %04x dx %04x sp %04x\n",
+                   cpu16_fault_name(ci.fault), ci.sreg[S_CS], (unsigned)ci.ip, (unsigned long long)ci.steps,
+                   ci.flags, ci.r[R_CX].w, ci.r[R_DX].w, ci.r[R_SP].w);
+            printf("  jit:         %s at %04x:%x, %llu instructions, flags %04x, cx %04x dx %04x sp %04x\n",
+                   cpu16_fault_name(cj->fault), cj->sreg[S_CS], (unsigned)cj->ip, (unsigned long long)cj->steps,
+                   cj->flags, cj->r[R_CX].w, cj->r[R_DX].w, cj->r[R_SP].w);
+            first_difference("arena", g16_arena_i, g16_arena_j, J16_ARENA);
+        }
+        return ok ? 0 : 1;
+    }
+    return 1;
+}
+
+// INT n FROM A 16-BIT BLOCK INTO A 32-BIT SEGMENT, delivered as pm_deliver() delivers (CS set, c->cs32
+// left to the next fetch), with DS a segment outside the arena -- which a 32-bit block compiles in, and a
+// 16-bit one reads through c->jseg -- so a 16-bit block that went on into the handler's 32-bit block
+// would store at the arena's base: mov cx,200 / L: int 62h / dec cx / jnz L / hlt; the handler
+// (E_CODE32): inc word [10h] / o16 iret.
+static int jit_int32_test(void) {
+    static const uint8_t a[] = { 0xB9, 0xC8, 0x00, 0xCD, 0x62, 0x49, 0x75, 0xFB, 0xF4 };
+    static const uint8_t h32[] = { 0x66, 0xFF, 0x05, 0x10, 0x00, 0x00, 0x00, 0x66, 0xCF };
+    static uint8_t data[2][0x100];
+    static struct cpu16 ci;
+    static struct cpu16_desc desc[2][CPU16_MAX_DESC];
+    struct cpu16 *cs[2] = { &ci, &g_j16 };
+    uint8_t *arena[2] = { g16_arena_i, g16_arena_j };
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        uint8_t *m = arena[r];
+        jit_pair_setup(c, desc[r], m, J16_ARENA, 1, r, a, sizeof a);
+        memcpy(m + 0x3800, h32, sizeof h32);
+        memset(data[r], 0, sizeof data[r]);
+        desc[r][E_DATA] = (struct cpu16_desc){ .base = data[r], .limit = sizeof data[r] - 1, .kind = D_DATA, .owner = 2 };
+        desc[r][E_CODE32] = (struct cpu16_desc){ .base = m + 0x3800, .limit = sizeof h32 - 1, .kind = D_CODE,
+                                                 .owner = 6, .flags = CPU16_DF_BIG };
+        c->intr = pmfar_int;
+        c->intr_delivers = 1;
+        cpu16_desc_changed(c);
+        for (int k = 0; k < 200 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        c->intr = 0;
+        c->intr_delivers = 0;
+        if (!r) continue;
+        int same = ci.fault == g_j16.fault && ci.ip == g_j16.ip && ci.steps == g_j16.steps &&
+                   !memcmp(data[0], data[1], sizeof data[0]) && !memcmp(arena[0], arena[1], J16_ARENA);
+        int ok = same && ci.fault == FAULT_HLT && w16at(data[1], 0x10) == 200;
+        printf("%s jit16: INT n from 16-bit code into a 32-bit segment, DS outside the arena (%s at %x, "
+               "%llu instructions, [10h] %u)\n", ok ? "ok  " : "FAIL", cpu16_fault_name(g_j16.fault),
+               (unsigned)g_j16.ip, (unsigned long long)g_j16.steps, w16at(data[1], 0x10));
+        if (!same) first_difference("arena", arena[0], arena[1], J16_ARENA);
+        return ok ? 0 : 1;
+    }
+    return 1;
+}
+
+// A BLOCK'S LAST INSTRUCTION ACROSS A PAGE: MOV AX,1234h with its B8 the last byte of an arena page and
+// its immediate on the next, in a loop that rewrites the immediate's high byte every 32nd pass (through
+// ES, a data alias of the code). The block is listed on the first page only: the store, on the second,
+// must still drop it. Code at E_CODE's offset FFCh (arena 1FFCh):
+//   T: add bx,3 / mov ax,1234h / add [0],ax / test cl,31 / jnz M / inc byte es:[1001h] / M: dec cx /
+//   jnz T / hlt
+static int jit_cross_test(void) {
+    static const uint8_t head[] = { 0xB9, 0xC8, 0x00, 0xE9, 0xF6, 0x0F };   // mov cx,200 / jmp T
+    static const uint8_t tail[] = {
+        0x83, 0xC3, 0x03, 0xB8, 0x34, 0x12, 0x01, 0x06, 0x00, 0x00, 0xF6, 0xC1, 0x1F, 0x75, 0x05, 0x26,
+        0xFE, 0x06, 0x01, 0x10, 0x49, 0x75, 0xE9, 0xF4 };
+    static struct cpu16 ci;
+    static struct cpu16_desc desc[2][CPU16_MAX_DESC];
+    struct cpu16 *cs[2] = { &ci, &g_j16 };
+    uint8_t *arena[2] = { g16_arena_i, g16_arena_j };
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        uint8_t *m = arena[r];
+        jit_pair_setup(c, desc[r], m, J16_ARENA, 1, r, head, sizeof head);
+        memmove(m + 0x1000, m + 0x100, sizeof head);
+        memset(m + 0x100, 0, sizeof head);
+        memcpy(m + 0x1FFC, tail, sizeof tail);
+        desc[r][E_CODE] = (struct cpu16_desc){ .base = m + 0x1000, .limit = 0x1FFF, .kind = D_CODE, .owner = 1 };
+        desc[r][E_DATA].base = m + 0x8000;
+        desc[r][E_PMB] = (struct cpu16_desc){ .base = m + 0x1000, .limit = 0xFFFF, .kind = D_DATA, .owner = 4 };
+        c->sreg[S_ES] = SEL(E_PMB);
+        cpu16_desc_changed(c);
+        const struct jit16_stats *st = r ? jit16_stats(c) : 0;
+        uint64_t ran = st ? st->run_insns : 0, drops = st ? st->invalidated : 0;
+        uint32_t movs = st ? st->stop_op[0xB8] : 0;
+        for (int k = 0; k < 1000 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        if (!r) continue;
+        ran = st->run_insns - ran; drops = st->invalidated - drops; movs = st->stop_op[0xB8] - movs;
+        int same = ci.fault == g_j16.fault && ci.ip == g_j16.ip && ci.steps == g_j16.steps &&
+                   !memcmp(arena[0], arena[1], J16_ARENA);
+        for (int i = 0; i < 8; i++) same = same && ci.r[i].e == g_j16.r[i].e;
+        int ok = same && ci.fault == FAULT_HLT && ran * 2 > g_j16.steps && drops > 0 && !movs;
+        printf("%s jit16: a block's last instruction across a page, its immediate rewritten there (%s at %x, "
+               "%llu instructions, %llu translated, %llu dropped, %u blocks ended before the MOV)\n",
+               ok ? "ok  " : "FAIL", cpu16_fault_name(g_j16.fault), (unsigned)g_j16.ip,
+               (unsigned long long)g_j16.steps, (unsigned long long)ran, (unsigned long long)drops, movs);
+        if (!same) {
+            printf("  interpreter: [0] %04x bx %04x  jit: [0] %04x bx %04x\n", w16at(arena[0], 0x8000),
+                   ci.r[R_BX].w, w16at(arena[1], 0x8000), g_j16.r[R_BX].w);
+            first_difference("arena", arena[0], arena[1], J16_ARENA);
+        }
+        return ok ? 0 : 1;
+    }
+    return 1;
+}
+
 // REAL MODE (stage 6): a program of what real-mode code is made of and protected-mode blocks call
 // out or end at, run in slices interpreted and translated over the same memory. Segment A (1000h):
 //   mov cx,300 / L: mov ax,2000h / mov ds,ax / mov es,ax / les di,[0] / mov es:[di],cx / lds si,[4] /
@@ -1849,7 +2058,8 @@ int main(int argc, char **argv) {
             return 2;
         }
         return jit_chain_test(0) | jit_chain_test(1) | jit_smc_test(0) | jit_smc_test(1) | jit_patch_test() |
-               jit_bigss_test() | jit_real_test();
+               jit_bigss_test() | jit_pmfar_test(0) | jit_pmfar_test(1) | jit_int32_test() | jit_cross_test() |
+               jit_real_test();
     }
     unsigned cases = argc > 1 ? (unsigned)atoi(argv[1]) : 100000;
     g_rng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 2654435761u ^ 0x9E3779B9u;
@@ -1888,7 +2098,9 @@ int main(int argc, char **argv) {
     unsigned tick_bad = g_jit && g_use32 ? (unsigned)jit_tick_test() + (unsigned)jit_mmio_test() + (unsigned)jit_down_test()
                                           : 0;
     if (g_jit && !g_real) tick_bad += (unsigned)jit_chain_test(!g_use32) + (unsigned)jit_smc_test(!g_use32) +
-                                      (unsigned)(g_use32 ? jit_patch_test() : jit_bigss_test());
+                                      (unsigned)(g_use32 ? jit_patch_test()
+                                                         : jit_bigss_test() + jit_pmfar_test(0) + jit_pmfar_test(1) +
+                                                           jit_int32_test() + jit_cross_test());
     if (g_real) tick_bad += (unsigned)jit_real_test();
     if (!g_jit && !g_use32) tick_bad += (unsigned)cs32_back_test();
     set_ldt(E_CODE, g_code, 1, g_use32);

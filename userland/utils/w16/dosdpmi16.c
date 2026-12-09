@@ -359,6 +359,7 @@ void dosdpmi16_ended(struct dos16 *d, uint16_t psp) {
     cpu16_desc_changed(c);
     c->bop_cs = 0;
     c->intr = 0;
+    c->intr_delivers = 0;
     set_mode(c, 1);
     if (c->jit) jit16_flush(c);
 }
@@ -427,6 +428,7 @@ static int mode_switch(struct dos16 *d) {
     c->r[R_SP].e &= 0xFFFF;
     c->flags &= (uint16_t)~F_CF;
     c->intr = dosdpmi16_int;
+    c->intr_delivers = 1;            // pm_deliver() alone: translated code takes INT n
     if (!c->jit && !d->no_jit) jit16_init(c, d->jit_threshold);   // the interpreter alone if not
     return 0;
 }

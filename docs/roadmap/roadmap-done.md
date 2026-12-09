@@ -877,6 +877,7 @@ them by title.
 - [x] w16's JIT leaves a block at every store into a code line, kept operand patches too: Duke 3D, 51 million a minute on the ASUS
 - [x] Heretic's demo drops 5,300 translated blocks in 30 emulated s by stores rewriting no operand; what it writes is not established
 - [x] DOS: floppy images as A: -- FAT12/16 in the kernel's FAT driver first, then .img/.ima and swap (picked 2026-12-08)
+- [x] w16's JIT ends 16-bit protected-mode blocks at RETF, IRET, far CALL, INT and LAR: DOS/4GW's interrupt path in Duke 3D
 
 
 ## Hardware

@@ -612,6 +612,86 @@ million runs).
   code at ESP 1F000h), both against the interpreter; six positive
   controls in `cpu16_hostcheck.py`.
 
+### Far transfers in 16-bit protected mode, a block across a page -- BUILT 2026-12-09
+
+Jazz Jackrabbit (Turbo Pascal under Borland's RTM) polls DOS from its
+intro with far calls, a far CALL, RETF n or INT every few instructions:
+128 million dispatcher runs in 20 emulated seconds, 82% of the host's
+time outside translated code (leaving the block, the interpreter's
+`step()`, the jump cache, `jseg_sync()`), and 2% in the DOS calls
+themselves. Duke's 12.2 million were DOS/4GW's interrupt path (RETF,
+LAR, IRET, far CALL, INT) and 3.2 million at one 32-bit MOV EAX,imm32
+whose immediate is on the next page, which a one-page block could not
+hold.
+
+- **QEMU's shape: a helper does the transfer, then
+  `lookup_and_goto_ptr`** into the target's block (`jit16_x86.c`'s
+  `pm_far()`, then `exit_r9()`), where a block used to end.
+- **ONLY BETWEEN THE PROGRAM'S OWN CODE SEGMENTS.** A thunk or a
+  sentinel runs host code that may run the program again, and a nested
+  run may flush the arena under the waiting block, the reason transfers
+  ended blocks before. With `c->jit_far` set, the interpreter's
+  `far_jump()` declines any target but a present code segment reaching
+  the offset, before it touches CS:IP; what the instruction already did
+  (SP, FLAGS) is put back and the block leaves before it, for the
+  interpreter to run as it always did. A direct far CALL into a thunk
+  (a Win16 import) is not translated at all.
+- **RETF, RETF n, and far CALL and JMP, direct and through memory**,
+  with a 16-bit operand, do their stack work in translated code, on
+  either kind of stack, and only CS's load in C (`jit16_far_to()`:
+  the descriptor, the limit, the same size, `c->jseg`). **IRET, INT n
+  and the 66 forms** are the interpreter's from inside the block
+  (`jit16_far()`), a call-out that may change CS:IP. **INT n only where
+  `intr` merely delivers** (`c->intr_delivers`: the DPMI host's
+  `dosdpmi16_int()` pushes a frame and points CS:IP at a handler); a
+  Win16 program's INT 21h is answered in C that may call back, and
+  stays the interpreter's. **A block goes on only into one of its own
+  size**, told by the new CS's descriptor: the delivery leaves
+  `c->cs32` to the next fetch, and a 32-bit block entered from a 16-bit
+  one would find the arena's base where it keeps DS's. The DPMI host's stubs (`bop_cs`) a transfer
+  reaches stop the dispatcher, which never translates them.
+- **A block left early clears `c->jit_probe`**: the interpreter's far
+  transfers set it from inside call-outs, and it sent the run loop
+  straight back into the block that began with the declined CALL, which
+  declined it a second time before the interpreter took it.
+- **LAR and LSL are called out**: `insn_len()` had no length for them,
+  so a block ended there.
+- **A BLOCK'S LAST INSTRUCTION MAY REACH 14 BYTES INTO THE NEXT PAGE.**
+  Instructions start on the block's own page, whose list it stays on; a
+  store into a page's first 14 bytes also walks the list of the page
+  before (`drop_by_store()`), and a page's code lines are made again
+  from the blocks reaching into it too (`lines_rebuild()`). QEMU lists
+  such a block on both pages; one list and a look back suffice when the
+  reach is at most an instruction.
+- **Measured** on the dev host (`dos16_check run ... --jit-stats`, the
+  same instructions before and after):
+
+  | | before | after |
+  |---|---|---|
+  | Jazz's intro, 20 emulated s | 17.8 s, 128 M dispatcher runs | 12.5 s, 22 M |
+  | Duke's demo, 30 emulated s | 5.29 s, 12.2 M | 4.95 s, 2.2 M |
+
+  On the ASUS (`w16 --stats`, Jazz's intro's first 15 s, old `w16`
+  against new): 99% of real time either way, the pacer's count 23,705
+  -> 30,729 instructions an emulated millisecond, dispatcher runs
+  19.6 M -> 4.5 M.
+
+  The memory and last picture of DOOM, Jazz, Keen 4, Second Reality and
+  Monkey Island after 30 s the same as before (`--digest`, `time()`
+  pinned). What is left of Jazz's dispatcher runs is INT 21h reaching the
+  host's stub (22 M); of both games' time, the segment loads called out
+  (Jazz: MOV sreg, POP DS, STI and POPF 22 million each, LES 17 million),
+  and Duke's 32-bit code's INT n.
+- **Tested** by `cpu16_check.c`'s `jit_pmfar_test()` (far CALL direct
+  and through memory, JMP, RETF, RETF n, IRET, INT n delivered and
+  answered, INT n into a 32-bit segment, LAR, LSL, a thunk reached
+  through memory and by IRET,
+  declined, exactly once each, on a 16-bit and a big SS),
+  `jit_int32_test()` (INT n into a 32-bit segment, DS outside the
+  arena) and `jit_cross_test()` (a MOV whose immediate, on the next
+  page, a loop rewrites), against the interpreter; their positive
+  controls are in `cpu16_hostcheck.py`'s list.
+
 ## The oracle
 
 Every stage keeps the interpreter as the reference:

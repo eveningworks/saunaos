@@ -1258,8 +1258,16 @@ the rest in the sweep. Each stays a standalone script with its own
   Heretic's column drawer): few drops, mostly translated, and the stores
   beside the loop running on in their block; `16 jit` runs PUSH, PUSHF,
   CALL, RET, POP and POPF in 16-bit code on a stack whose B bit is set,
-  ESP past 64 KiB (`jit_bigss_test()`). The translated fuzz runs both again under ASan, its random
-  code's port I/O flushing from inside call-outs too.
+  ESP past 64 KiB (`jit_bigss_test()`); 16-bit protected mode's far
+  CALL (direct and through memory), JMP, RETF, RETF n, IRET, INT n
+  delivered and answered, INT n into a 32-bit segment, LAR and LSL, with a thunk reached through
+  memory and by IRET declined exactly once each, on a 16-bit and a big
+  SS (`jit_pmfar_test()`); INT n from 16-bit code into a 32-bit segment
+  with DS outside the arena, which only a 32-bit block compiles in
+  (`jit_int32_test()`); and a MOV whose immediate is on the next page
+  of the block's, rewritten by the loop (`jit_cross_test()`). The
+  translated fuzz runs them again under ASan, its random code's port I/O
+  flushing from inside call-outs too.
   JIT controls: a limit check and the arena's bound 64 bytes
   late, a store into translated code missed, ADC losing its carry, INC
   claiming CF, a call-out running on past a fault, the dispatcher running
@@ -1271,7 +1279,11 @@ the rest in the sweep. Each stays a standalone script with its own
   a guard that never leaves, a store into a code line running on over a
   block's bytes or where a dropped block is being learnt, every such store
   leaving, a push on a big SS moving from SP, and 16-bit code on a big SS
-  left to the interpreter; a dropped block's chained jumps
+  left to the interpreter; a far transfer's new SP not stored, a
+  declined one keeping what it pushed, a declined far CALL tried again
+  before the interpreter takes it, an INT n into a 32-bit segment going
+  on into its block, a store on the next page missing a
+  block that reaches into it; a dropped block's chained jumps
   never pointed back, a port called out from a block seeing the count
   the block started at; a rewritten immediate or displacement compiled
   in while its stores keep the block, a based displacement losing its

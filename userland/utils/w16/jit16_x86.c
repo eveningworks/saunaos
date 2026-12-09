@@ -23,9 +23,9 @@
 // segments are not compiled in. Every access reads the segment's arena offset and reach from
 // c->jseg (cpu16.h), so ES, DS and SS may change under a running block (jit16.c).
 //
-// REAL MODE is 16-bit code too, CS a paragraph's hidden descriptor; what protected mode calls out or
-// ends a block at -- a segment load, a far transfer, INT n, IRET, POPF -- needs no descriptor there
-// and is translated (supported16(), real_only()).
+// REAL MODE is 16-bit code too, CS a paragraph's hidden descriptor; what protected mode calls out --
+// a segment load, POPF -- or hands C for its descriptor -- a far transfer, INT n, IRET (pm_far()) --
+// needs none there and is translated (supported16(), real_only()).
 #include "jit16_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -381,6 +381,7 @@ static uint32_t insn_len(const uint8_t *p, uint32_t n, int *op, int *reg, int b1
         uint32_t b2 = rd8(&r);
         *op = (int)(256 + b2);
         if (b2 >= 0x80 && b2 <= 0x8F) t = 3;
+        else if (b2 == 0x02 || b2 == 0x03) t = M;                   // LAR, LSL: called out
         else if ((b2 >= 0x90 && b2 <= 0x9F) || b2 == 0xA3 || b2 == 0xA5 || b2 == 0xAB || b2 == 0xAD || b2 == 0xAF ||
                  (b2 >= 0xB0 && b2 <= 0xB7) || (b2 >= 0xBB && b2 <= 0xBF) || b2 == 0xC0 || b2 == 0xC1)
             t = M;
@@ -790,6 +791,25 @@ static int supported16(const struct jop *o, int real) {
     return 1;
 }
 
+// w16's OWN PROTECTED MODE'S FAR TRANSFERS in 16-bit code, which pm_far() hands the interpreter and
+// then goes on from: far CALL and JMP, direct and through memory, RETF, IRET, and INT n and INT3 where
+// `intr` only delivers. A direct one into a thunk is left out at once, as jit16_far() would decline it.
+static int pm_far_op(const struct jx *x, const struct jop *o) {
+    const struct cpu16 *c = x->c;
+    if (x->real || c->gpm) return 0;
+    // dispatch-ok: the far transfers, a set the 386 fixed in 1985.
+    switch (o->op) {
+    case 0x9A: case 0xEA: {
+        unsigned i = cpu16_index(o->sel);
+        return !((o->sel & 7) == 7 && i < CPU16_MAX_DESC && c->desc && c->desc[i].kind == D_THUNK);
+    }
+    case 0xCA: case 0xCB: case 0xCF: return 1;
+    case 0xCC: case 0xCD: return c->intr_delivers;
+    case 0xFF: return (o->reg == 3 || o->reg == 5) && o->mod != 3;
+    }
+    return 0;
+}
+
 // An ESC instruction translated code runs as itself (x87()): FNSTSW AX and FWAIT besides the
 // forms cpu16_x87_native() allows.
 static int x87_ok(const struct jop *o) {
@@ -806,7 +826,7 @@ static int supported(struct jx *x, const struct jop *o) {
         if (!x87_ok(o)) return 0;                    // the interpreter's, called out
         if (x->b16 || !o->has_modrm || o->mod == 3) return 1;
     }
-    if (x->b16) return supported16(o, x->real && x->rseg && !x->rmixed);
+    if (x->b16) return pm_far_op(x, o) || supported16(o, x->real && x->rseg && !x->rmixed);
     if (real_only(o)) return 0;
     if (o->has_modrm && o->mod != 3 && o->op != 0x8D &&
         ((o->seg != S_DS && o->seg != S_SS) || !(o->seg == S_SS ? &x->ss : &x->ds)->ok))
@@ -1104,17 +1124,18 @@ static void leave_if_tf(struct jx *x, int r, int ip_r9) {
     if (!e->bad) e->start[jz] = (uint8_t)(pos(e) - (jz + 1));
 }
 
-// The stack's top for a pop of `n` bytes at once (r8d = SP past them and `extra`), checked; eax its
-// arena offset. A pop that would wrap SP inside it fails the reach test and is the interpreter's.
+// The stack's top for a pop of `n` bytes at once (r8d = SP past them and `extra`, or ESP on a big SS),
+// checked; eax its arena offset. A pop that would wrap SP inside it fails the reach test and is the
+// interpreter's.
 static int pop_n(struct jx *x, unsigned n, uint32_t extra) {
     struct em *e = &x->e;
     struct loc sp = greg(R_SP);
-    if (x->ssbig) return 0;                                 // SP only: real mode's RETF and IRET
     spill(x);
     ss_kind(x);
-    op2(e, 2, 0x0F, 0xB7, RAX, &sp);                        // movzx eax, word [sp]
+    if (x->ssbig) op1(e, 2, 0x8B, RAX, &sp);                // mov eax, [esp]
+    else op2(e, 2, 0x0F, 0xB7, RAX, &sp);                   // movzx eax, word [sp]
     b1(e, 0x44); b1(e, 0x8D); b1(e, 0x80); b4(e, n + extra); // lea r8d, [rax + n + extra]
-    b1(e, 0x45); b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0);     // movzx r8d, r8w
+    if (!x->ssbig) { b1(e, 0x45); b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0); }   // movzx r8d, r8w
     return check16(x, S_SS, n, 0);
 }
 
@@ -1126,6 +1147,60 @@ static struct loc stack_at(const struct jx *x, int d) { struct loc l = at_rax(x,
 static void far_exit(struct jx *x, int cs_r) {
     real_sreg(x, S_CS, cs_r);
     exit_r9(x, x->insn + 1);
+}
+
+// w16's own protected mode's far transfer (pm_far_op()), into the block the jump cache holds for the
+// new CS:IP, else to the dispatcher. RETF, and far CALL and JMP, of a 16-bit operand do their stack
+// work here and leave CS's load to jit16_far_to() (sel in esi, off in edx, the new (E)SP in ecx),
+// before the instruction if it refuses; the rest -- IRET and INT n, which change FLAGS, and the 66
+// forms -- are the interpreter's from inside the block (jit16_far()).
+static int pm_far(struct jx *x, const struct jop *o) {
+    struct em *e = &x->e;
+    struct loc l = { 0, OFF_IP, 0 };
+    int op = o->op, call = op == 0x9A || (op == 0xFF && o->reg == 3);
+    if (!o->o16 || op == 0xCF || op == 0xCC || op == 0xCD) {
+        callout_to(x, x->next, 0, jit16_far);
+    } else {
+        if (op == 0xCA || op == 0xCB) {
+            uint32_t args = op == 0xCA ? o->imm & 0xFFFF : 0;     // RETF n's
+            if (!pop_n(x, 4, args)) return 0;
+            struct loc ip = stack_at(x, 0), cs = stack_at(x, 2);
+            op2(e, 2, 0x0F, 0xB7, RDX, &ip);                 // movzx edx, word [ss:sp]: IP
+            op2(e, 2, 0x0F, 0xB7, RSI, &cs);                 // movzx esi, word [ss:sp+2]: CS
+        } else if (op == 0xFF) {
+            struct loc m;
+            if (!mem_operand(x, o, 4, 0, &m)) return 0;
+            op2(e, 2, 0x0F, 0xB7, R9, &m);                   // movzx r9d, word [m]: IP
+            m.disp += 2;
+            op2(e, 2, 0x0F, 0xB7, R10, &m);                  // movzx r10d, word [m+2]: CS
+        } else {
+            spill(x);
+        }
+        if (call) {
+            if (!push_slot(x, 4)) return 0;
+            struct loc ip = stack_at(x, 0), cs = stack_at(x, 2);
+            op1(e, 1, 0xC7, 0, &ip); immw(e, 1, x->next);
+            op1(e, 1, 0xC7, 0, &cs); immw(e, 1, x->c->sreg[S_CS]);
+        }
+        if (op == 0xFF) {
+            b1(e, 0x44); b1(e, 0x89); b1(e, 0xCA);           // mov edx, r9d
+            b1(e, 0x44); b1(e, 0x89); b1(e, 0xD6);           // mov esi, r10d
+        } else if (op == 0x9A || op == 0xEA) {
+            b1(e, 0xBE); b4(e, o->sel);                      // mov esi, CS
+            b1(e, 0xBA); b4(e, o->imm & 0xFFFF);             // mov edx, IP
+        }
+        struct loc sp = greg(R_SP);
+        if (call || op == 0xCA || op == 0xCB) { b1(e, 0x44); b1(e, 0x89); b1(e, 0xC1); }   // mov ecx, r8d: SP
+        else op1(e, 2, 0x8B, RCX, &sp);                      // mov ecx, [esp]: a JMP's, as it is
+        b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);               // mov rdi, rbx
+        b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_far_to);   // mov rax, jit16_far_to
+        b1(e, 0xFF); b1(e, 0xD0);                            // call rax
+        b1(e, 0x85); b1(e, 0xC0);                            // test eax, eax
+        jcc32(x, 0x4);                                       // jz: the interpreter's, nothing changed
+    }
+    op1(e, 2, 0x8B, R9, &l);                                 // mov r9d, [ip]
+    exit_r9(x, x->insn + 1);
+    return 2;
 }
 
 // THE x87 AS ITSELF on the host's FPU, which holds the program's state from the first one on
@@ -1241,6 +1316,7 @@ static int insn(struct jx *x, const struct jop *o) {
     struct loc l, rl;
 
     if ((op >= 0xD8 && op <= 0xDF) || op == 0x9B) return x87(x, o);
+    if (x->b16 && pm_far_op(x, o)) return pm_far(x, o);
 
     if (op < 0x40 && (op & 7) < 6) {                        // ADD OR ADC SBB AND SUB XOR CMP
         int alu = op >> 3, w = size_of(o, op & 1), wr = alu != 7;
@@ -1974,7 +2050,7 @@ static int seg_setup(struct cpu16 *c, int s, struct seg *g, int reg) {
     return 1;
 }
 
-uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host, uint32_t avail,
+uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host, uint32_t avail, uint32_t starts,
                          uint8_t *buf, uint32_t cap, int *stop_op, int *stop_0f) {
     static struct jx xs;                                     // big; one CPU thread translates
     struct jx *x = &xs;
@@ -2052,7 +2128,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
 
     uint32_t at = 0, ip = c->ip;
     int ended = 0;
-    while (x->insn < JIT_MAX_INSNS && !ended) {
+    while (x->insn < JIT_MAX_INSNS && !ended && at < starts) {
         struct jop o;
         if (cap - pos(e) < 1024) break;                      // room for one more and the exits
         // What the translator lacks but the interpreter may do from inside the block: called out.

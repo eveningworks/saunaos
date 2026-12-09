@@ -155,6 +155,8 @@ static void write_all(struct cpu16 *c, const char *when) {
                 (unsigned long long)j->lookup_hit, (unsigned long long)j->lookup_miss, (unsigned long long)j->movs);
         fprintf(g_f, "jit: %llu rewritten operands read as they run, %llu stores into code lines dropped nothing\n",
                 (unsigned long long)j->fields, (unsigned long long)j->fields_kept);
+        fprintf(g_f, "jit: %llu far transfers in 16-bit protected mode taken in a block, %llu left to the "
+                     "interpreter\n", (unsigned long long)j->far, (unsigned long long)j->far_declined);
         fprintf(g_f, "jit: %llu instructions handed to the interpreter from inside a block (%.1f%%), "
                      "%llu of them leaving it:\n", (unsigned long long)calls,
                 c->steps ? 100.0 * (double)calls / (double)c->steps : 0.0, (unsigned long long)j->callout_exit);

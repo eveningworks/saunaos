@@ -39,6 +39,8 @@ struct jit16_stats {
     uint64_t links;             // direct exits chained to the next block
     uint64_t lookup_hit;        // indirect exits that went straight into a translated block
     uint64_t lookup_miss;       // ...and that went back to the dispatcher
+    uint64_t far;               // far transfers and INT n in 16-bit protected mode a block took (jit16_far())
+    uint64_t far_declined;      // ...and left to the interpreter: into Windows, to a sentinel, or a fault
 };
 
 // Turns the JIT on for `c` (whose linear arena, if any, is set already). `threshold`: how many

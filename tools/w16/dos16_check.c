@@ -749,6 +749,9 @@ static int run_file(int argc, char **argv) {
                (unsigned long long)js->lookup_miss);
     if (js && jit_stats) printf("jit %llu MOVS copied in one piece\n", (unsigned long long)js->movs);
     if (js && jit_stats)
+        printf("jit %llu far transfers in 16-bit protected mode taken in a block, %llu left to the interpreter\n",
+               (unsigned long long)js->far, (unsigned long long)js->far_declined);
+    if (js && jit_stats)
         printf("jit %llu dropped by a store, %llu rewritten operands read as they run, %llu stores into code lines kept every block\n",
                (unsigned long long)js->invalidated, (unsigned long long)js->fields, (unsigned long long)js->fields_kept);
     if (js && jit_stats) {                            // what the translator lacks, most often first
