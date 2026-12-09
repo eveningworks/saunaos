@@ -2139,12 +2139,16 @@ $(LIBSDL3_SO): $(SDL3_OBJS) $(SDL3_GLUE_OBJS) $(TOOLKIT_SO) $(LIBC_SO) $(TOOLKIT
 	      -- $@ || { rm -f $@; exit 1; }
 
 SDL2COMPAT_OBJS = $(patsubst userland/%.c,$(BUILD)/userland-pic/%.o,$(SDL2COMPAT_SRCS))
-# SOURCE_DATE_EPOCH, the commit's time: sdl2_compat.c puts __DATE__ and __TIME__ in its version text,
-# and the build's own minute there changed libSDL2's bytes on every rebuild, so gui_regress's input cache
-# reran every SDL program with nothing changed (reproducible-builds.org's variable; GCC reads it).
+# SOURCE_DATE_EPOCH, the time of the last commit to sdl2-compat itself: sdl2_compat.c puts __DATE__ and
+# __TIME__ in its version text, and the build's own minute there changed libSDL2's bytes on every rebuild,
+# so gui_regress's input cache reran every SDL program with nothing changed (reproducible-builds.org's
+# variable; GCC reads it). NOT the HEAD commit's time: that moves with every commit, and a clean build
+# would change libSDL2 just as often. The current time only where git knows no such commit.
 $(BUILD)/userland-pic/third_party/sdl2compat/upstream/%.o: userland/third_party/sdl2compat/upstream/%.c $(BUILD)/.sanitize-flag
 	@mkdir -p $(dir $@)
-	SOURCE_DATE_EPOCH=$$(git log -1 --format=%ct 2>/dev/null || date +%s) $(CC) $(SDL_UPSTREAM_CFLAGS) -Iuserland/third_party/sdl2compat/upstream/include \
+	SOURCE_DATE_EPOCH=$$(e=$$(git log -1 --format=%ct -- userland/third_party/sdl2compat 2>/dev/null); \
+	                     echo $${e:-$$(date +%s)}) \
+	$(CC) $(SDL_UPSTREAM_CFLAGS) -Iuserland/third_party/sdl2compat/upstream/include \
 	      -Iuserland/third_party/sdl2compat/upstream/include/SDL2 $< -o $@
 
 # NOT linked against libSDL3: sdl2-compat finds it with dlopen(), which

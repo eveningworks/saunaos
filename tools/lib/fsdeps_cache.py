@@ -49,6 +49,7 @@ import re
 import subprocess
 import sys
 import time
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -72,6 +73,7 @@ RUN_FILES = ("build/kernel.bin", "build/grub-disk.cfg", "tools/build/seed_disk.p
 INCOMPLETE = "!incomplete"
 VERSION = 1
 KEEP = 4             # passing entries kept per tool, newest first
+GZIP_MAX = 256 << 20 # a gzip file larger than this inflated is hashed as it is (file_hash())
 # The generated headers whose string values are masked (gen_version.sh).
 STAMP_HEADERS = ("kernel/include/api/version.h", "kernel/include/api/build_date.h",
                  "kernel/include/api/build_stamp.h")
@@ -144,6 +146,17 @@ def file_hash(path):
             data = f.read()
     except OSError:
         return "-"
+    if data[:2] == b"\x1f\x8b":
+        # A gzip file that HOLDS a stamp (/install/kernel.bin is the kernel gzipped) by what it holds:
+        # the stamp is out of masking's sight in the compressed stream, and the header carries the build's
+        # time. Any other gzip file keeps its raw bytes, so a fixture re-encoded is a change. Bounded.
+        try:
+            d = zlib.decompressobj(31)
+            inner = d.decompress(data, GZIP_MAX)
+            if not d.unconsumed_tail and any(s in inner for s in _STAMPS):
+                data = inner
+        except zlib.error:
+            pass
     for s in _STAMPS:
         if s in data:
             data = data.replace(s, b"\0stamp\0")

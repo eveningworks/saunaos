@@ -1481,4 +1481,5 @@ inside `"0cc6fd4ff"` (`docs/decisions/workflow.md`). An array is plain
 `.rodata`, never merged. `tools/checks/check_stamps.py` refuses a stamp in
 a merged section (`stamp-ok:` in the source waives it), and a port that
 bakes in `__DATE__`/`__TIME__` compiles with `SOURCE_DATE_EPOCH` set to
-the commit's time, as sdl2-compat's rule does.
+the time of the last commit to that port's own folder, as sdl2-compat's
+rule does -- never HEAD's, which every commit moves.

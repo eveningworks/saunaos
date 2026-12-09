@@ -687,6 +687,14 @@ the rest in the sweep. Each stays a standalone script with its own
   short ending the ring-3 part while QMP still runs, `off` being off.
   `--positive-control` sends the commands with no deadline, which the
   fake guest refuses; red.
+- **`fsdeps_cache_hostcheck.py`** -- gui_regress's input cache hashes what
+  a tool read, not when or where it was made: a stamped file gzipped at two
+  times or with two commit ids hashes the same (`/install/kernel.bin` is the
+  kernel gzipped) while a gzip file with no stamp keeps its raw bytes, two
+  files differing only in the commit id hash the same, and `build/`'s top
+  and a scratch home under `build/hostui/root/` are no host input while a
+  deeper `build/` folder and `tools/` are. `--positive-control` hashes gzip
+  without decompressing and records every listing: three checks red.
 - **`tree_lock_hostcheck.py`** -- the test lock's PreToolUse hook refuses
   every way a source file changes while a test reads the tree, and
   nothing else. Holds the lock, feeds `tree_lock.py hook` 19 tool calls

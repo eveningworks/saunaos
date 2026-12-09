@@ -28,6 +28,14 @@ _SKIP_PARTS = ("/.git/", "/__pycache__/", "/.trail/", "/.claude/")
 _SKIP_SUFFIX = (".img", ".iso", ".pid", ".log", ".klog", ".serial", ".sock", ".pyc", ".lock")
 
 
+def _volatile_listing(rel):
+    """A folder whose NAMES change from run to run with nothing a tool reads changed: build/'s top
+    (which outputs exist depends on which targets ran) and the scratch homes under build/hostui/root
+    (private.<pid>). Every other listing, seed/'s and deeper build/'s included, is an input."""
+    rel = rel.rstrip("/")
+    return rel == "build" or rel == "build/hostui/root" or rel.startswith("build/hostui/root/")
+
+
 def _wanted(path):
     if not path.startswith(REPO + "/"):
         return None
@@ -76,7 +84,9 @@ def install(directory=None):
                 # Where a module is LOOKED FOR is not data the tool reads:
                 # the import system lists sys.path folders, toolpath.py
                 # walks tools/ to build sys.path.
-                if rel and not _from_import_machinery():
+                # Nor is a listing whose names change from run to run (_volatile_listing()); a file
+                # read there is still an input.
+                if rel and not _volatile_listing(rel) and not _from_import_machinery():
                     dirs.add(rel.rstrip("/") + "/")
             return
         if event != "open" or not args:

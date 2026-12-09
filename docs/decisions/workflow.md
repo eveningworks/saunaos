@@ -584,11 +584,25 @@ as arrays (`kversion_full()` for a panic) and ring 3's in
 holds a stamp in a merged string section. Measured: kernels built at ids
 ending `ff` and `00` differed by those 2 bytes before and are identical,
 masked, after. sdl2-compat's `__DATE__`/`__TIME__` was the other
-non-reproducible input: its compile takes `SOURCE_DATE_EPOCH` (the
-commit's time, reproducible-builds.org's variable), so libSDL2 changes
-per commit, not per rebuild. The guard is an object check rather than a
-standing two-id relink: the kernel links in two passes around generated
-tables, and the check covers ring 3 in a second as well.
+non-reproducible input: its compile takes `SOURCE_DATE_EPOCH`
+(reproducible-builds.org's variable) set to the time of the LAST COMMIT
+TO sdl2-compat ITSELF -- not HEAD's, which moves with every commit, so a
+clean build (preflight's) would change libSDL2 just as often. The guard
+is an object check rather than a standing two-id relink: the kernel links
+in two passes around generated tables, and the check covers ring 3 in a
+second as well.
+
+Measured after that: a docs-only commit's run skipped 163 of 173 tools in
+3 minutes (16 before). A clean rebuild of one commit then showed the rest:
+`/install/kernel.bin` is the kernel GZIPPED, whose stream hides the
+stamps from masking and whose header carries the build's time, so a gzip
+file that holds a stamp is hashed by what it holds (any other keeps its
+raw bytes: a fixture re-encoded is a change); and a tool's LISTING of
+`build/`'s top (which outputs exist) and of the scratch homes under
+`build/hostui/root/` (`private.<pid>/`) changed with nothing read, so
+those two are not host inputs -- every other listing, `seed/`'s and
+deeper `build/`'s included, still is.
+`tools/hostchecks/fsdeps_cache_hostcheck.py` keeps both and the masking.
 
 **What it trades.** A change to the kernel, toywm or `libs/ui` -- read by
 every tool -- still reruns everything, so this buys most on app-only
