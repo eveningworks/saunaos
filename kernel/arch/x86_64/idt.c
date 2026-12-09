@@ -29,7 +29,7 @@
 #include "uaddr.h" // uaddr_is_stack_guard() -- naming a stack overflow as one
 #include "mmap.h"  // mmap_is_guard_below() -- a thread stack's guard, by its region
 #include "ksyms.h" // a panic names the function, not just an address
-#include "version.h" // SAUNAOS_VERSION_FULL -- a photographed panic identifies its build
+#include "kversion.h" // kversion_full() -- a photographed panic identifies its build
 #include "clocksource.h" // uptime, so a panic says WHEN
 #include "kdebug.h" // the kernel debugger takes #DB/#BP/NMI when armed
 #include "lockup.h" // lockup_nmi() -- the hard-lockup check's NMI
@@ -769,7 +769,7 @@ static void isr_dispatch_body(uint64_t *regs) {
 
         // Build and uptime, so a photograph identifies itself: matching a
         // panic against the wrong build is a whole wasted round trip.
-        vga_printf("%s  up %lus\n", SAUNAOS_VERSION_FULL,
+        vga_printf("%s  up %lus\n", kversion_full(),
                     (unsigned long)(clocksource_now_ns() / 1000000000ULL));
 
         klog_printf("%s%s\n", recoverable ? "RING-3 CRASH: " : "PANIC: ",

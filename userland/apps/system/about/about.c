@@ -29,6 +29,7 @@
 #include "media/icon_cache.h" // icon_get() -- an icon is a NAME, not a path
 #include "version.h"        // SAUNAOS_VERSION*, generated -- tools/build/gen_version.sh
 #include "build_date.h"     // SAUNAOS_BUILD_DATE -- the DAY this program was built
+#include "base/ubuild.h"     // the stamps as arrays (after build_date.h, for ubuild_date)
 #include "cpuinfo.h"        // struct cpu_info -- SYS_CPU_INFO, the brand and topology
 #include "ui/uui_button.h"
 #include "ui/uui_focus.h"
@@ -102,9 +103,9 @@ static void fill_rows(void) {
     // The same two rows as the kernel's, so the two components read as
     // a pair and a mismatch is visible as one.
     r = add("Desktop", 0, 0);
-    snprintf(r->value, sizeof r->value, "%s", SAUNAOS_VERSION_FULL);
+    snprintf(r->value, sizeof r->value, "%s", ubuild_version_full);
     r = add("Built", 0, 0);
-    snprintf(r->value, sizeof r->value, "%s", SAUNAOS_BUILD_DATE);
+    snprintf(r->value, sizeof r->value, "%s", ubuild_date);
     // Where the source is: the repository and the commit, without the
     // scheme, so it fits the column (/bin/about prints the full link).
     r = add("Source", 0, 0);
@@ -112,7 +113,7 @@ static void fill_rows(void) {
         const char *repo = SAUNAOS_SOURCE_REPO;
         if (!strncmp(repo, "https://", 8)) repo += 8;
         char id[24];
-        snprintf(id, sizeof id, "%s", SAUNAOS_BUILD_ID);
+        snprintf(id, sizeof id, "%s", ubuild_id);
         char *dirty = strstr(id, "-dirty");
         if (dirty) *dirty = 0;
         snprintf(r->value, sizeof r->value, "%s @ %s%s", repo, id,
@@ -125,7 +126,7 @@ static void fill_rows(void) {
     snprintf(r->value, sizeof r->value, "Twemoji, (c) Twitter, Inc. and contributors, CC BY 4.0");
 
     // The row this window exists to make impossible to miss.
-    if (have_kv && strcmp(kv.build_id, SAUNAOS_BUILD_ID) != 0) {
+    if (have_kv && strcmp(kv.build_id, ubuild_id) != 0) {
         r = add("", 0, 1);
         snprintf(r->value, sizeof r->value,
                  "** kernel and desktop are from different builds **");

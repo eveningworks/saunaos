@@ -20,7 +20,8 @@
 #include "base/ubootcfg.h"
 #include "base/ubootrefresh.h"
 #include "base/human.h"
-#include "version.h"     // SAUNAOS_BUILD_ID, generated -- tools/build/gen_version.sh
+#include "version.h"     // SAUNAOS_VERSION, generated -- tools/build/gen_version.sh
+#include "base/ubuild.h"  // ubuild_id: the stamps as arrays
 
 #define MANIFEST_MAX (1024u * 1024u)
 #define KERNEL_PATH  "/boot/kernel.bin"
@@ -460,7 +461,7 @@ static void own_build(char *commit, size_t ccap, char *built, size_t bcap) {
         fclose(fp);
     }
     if (!commit[0]) {
-        snprintf(commit, ccap, "%s", SAUNAOS_BUILD_ID);
+        snprintf(commit, ccap, "%s", ubuild_id);
         built[0] = '\0';   // the record's date would describe some other build
     }
 }

@@ -30,6 +30,7 @@
 | `ubootmode.h` | The screen size GRUB sets at boot, for a display SaunaOS cannot set itself -- a VESA framebuffer on a card with no driver here (an RTX on a BIOS boot). |
 | `ubootrefresh.h` | THE BOOT LOADER, REWRITTEN IN PLACE -- `grub-install` on a machine that is already installed -- and whether it is worth doing: what `install --bootloader` runs and what System Update offers. |
 | `ubootwords.h` | The kernel's boot words, as a table: GENERATED from docs/reference/boot-flags.md (tools/gen/gen_bootwords.py), which is the only list of them -- the kernel matches its command line by substring and... |
+| `ubuild.h` | ubuild.h -- this build's stamps (the commit id, the full version, the source URL, the build date) as ARRAYS, for ring 3. |
 | `ubulk.h` | ubulk -- records of any size, up to UBULK_REC_MAX, between two ring-3 processes: a uchan channel for the doorbells, the discovery and the death of a client, and beside each client's uchan ring ONE... |
 | `ubytes.h` | Little-endian fields out of a byte buffer, and a read at an offset that does not come back short -- what every parser of an on-disk format here starts by writing (zip, WAD, RIFF/WAV, SoundFont). |
 | `ubyteval.h` | THE BYTES AT AN OFFSET, READ AS VALUES -- a hex viewer's data inspector (HxD's, ImHex's, 010 Editor's): binary, signed and unsigned integers of each width, floats, a UTF-8 character, the value as a... |

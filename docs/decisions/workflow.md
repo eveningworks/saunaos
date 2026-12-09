@@ -570,6 +570,26 @@ meets the last gate on a commit while uncommitted iterations meet each
 other. Moving the stamps out of the binaries (an `/etc/os-release`) would
 remove that, and was not needed to make the cache work.
 
+**Masking was not enough: a stamp must also be an ARRAY** (2026-12-09).
+The first commit-to-commit run after the cache landed skipped nothing:
+GNU ld tail-merges string literals, so a ktest's `"ff"` was stored inside
+the commit id `"0cc6fd4ff"` (and under the commit before, inside
+`"net-ddeeff"`) -- a pointer in `kfmt_cases` moved with the id, the
+masked `kernel.bin` differed, the run key changed and every tool reran.
+Masking cannot unmove a string. A `const char x[] = SAUNAOS_BUILD_ID;` is
+plain `.rodata`, which is never merged -- Linux's `linux_banner[]` is an
+array in `init/version.c` -- so the kernel's stamps live in `kversion.c`
+as arrays (`kversion_full()` for a panic) and ring 3's in
+`base/ubuild.h`; `tools/checks/check_stamps.py` refuses an object that
+holds a stamp in a merged string section. Measured: kernels built at ids
+ending `ff` and `00` differed by those 2 bytes before and are identical,
+masked, after. sdl2-compat's `__DATE__`/`__TIME__` was the other
+non-reproducible input: its compile takes `SOURCE_DATE_EPOCH` (the
+commit's time, reproducible-builds.org's variable), so libSDL2 changes
+per commit, not per rebuild. The guard is an object check rather than a
+standing two-id relink: the kernel links in two passes around generated
+tables, and the check covers ring 3 in a second as well.
+
 **What it trades.** A change to the kernel, toywm or `libs/ui` -- read by
 every tool -- still reruns everything, so this buys most on app-only
 changes. A flaky tool's pass is reused like any other, so a flake rate is

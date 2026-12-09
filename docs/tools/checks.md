@@ -90,6 +90,15 @@ naming what it found; it is in the gate the moment it is saved.
   which also means this check is skipped in a checkout that has not run
   `make iso`. Exemptions are named with reasons in
   `COMMAND_PAGE_EXEMPT`.
+- **`check_stamps.py`** -- refuses a build stamp (the commit id, the full
+  SHA, the build date or time) compiled as a string literal: every built
+  object whose `.d` names `version.h`, `build_date.h` or `build_stamp.h` is
+  read, and the stamp's bytes must not sit in a `SHF_MERGE|SHF_STRINGS`
+  section, where GNU ld tail-merges other strings into it and moves them
+  with every commit id -- which made gui_regress's input cache rerun every
+  tool (`docs/decisions/workflow.md`). Keep stamps in arrays:
+  `kernel/core/kversion.c`, `userland/libs/base/ubuild.h`. Needs the
+  build; waiver `stamp-ok:` in the object's source.
 - **`check_deps.py`** -- proves the build's header dependency tracking
   is actually live: touches one header per build directory (discovered
   from `build/`, not listed, so a new source directory is covered as

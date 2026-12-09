@@ -17,6 +17,12 @@
 // for the boot log and a panic. Linux calls this linux_banner.
 const char *kversion_banner(void);
 
+// "0.3.0-dev (426601f)", SAUNAOS_VERSION_FULL as this kernel was built --
+// for a panic's photograph and its stored record. The stamp macros are
+// used in kversion.c and its ktest alone, as arrays
+// (tools/checks/check_stamps.py).
+const char *kversion_full(void);
+
 void kversion_query_init(void); // QUERY_VERSION
 
 #endif // KVERSION_H

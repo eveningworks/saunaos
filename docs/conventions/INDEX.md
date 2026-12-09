@@ -1178,7 +1178,7 @@ whenever a headline here tells you something you did not already know.
 - [tosh EXPANDS A PIPELINE JUST BEFORE IT RUNS, AND ITS VARIABLES ARE ITS ENVIRONMENT](shell.md#tosh-expands-a-pipeline-just-before-it-runs-and-its-variables-are-its-environment)
 - [A `/bin` TOOL A PERSON READS DATES OR SIZES FROM CALLS `setlocale(LC_ALL, "")`; A LOG, A FILENAME AND AN INPUT FORMAT STAY ISO](shell.md#a-bin-tool-a-person-reads-dates-or-sizes-from-calls-setlocalelc_all-a-log-a-filename-and-an-input-format-stay-iso)
 
-### The build, the userland layout, and releases -- [`conventions/build.md`](build.md) (67)
+### The build, the userland layout, and releases -- [`conventions/build.md`](build.md) (68)
 
 - `userland/` is split by ROLE, and the build derives things from it -- adding a one-file command is a `.c` file; a GUI program or service is a directory with a `component.mk`
 - mtools DOES NOT READ stdin -- IT OPENS `/dev/tty`, so a CAPTURED PROMPT HANGS FOREVER
@@ -1247,5 +1247,6 @@ whenever a headline here tells you something you did not already know.
   - Side by side, one per core
   - Cheap setup per worker over shared mutable state
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
+- [A BUILD STAMP IS AN ARRAY, NEVER A STRING LITERAL](build.md#a-build-stamp-is-an-array-never-a-string-literal)
 
-<!-- 1172 conventions. -->
+<!-- 1173 conventions. -->

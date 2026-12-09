@@ -13,9 +13,19 @@
 #include <stddef.h>
 #include "initcall.h"
 
-const char *kversion_banner(void) {
-    return "SaunaOS " SAUNAOS_VERSION " (" SAUNAOS_BUILD_ID ") built " SAUNAOS_BUILD_STAMP;
-}
+// ARRAYS, NEVER LITERALS: a literal goes to a string section the linker
+// tail-merges, so a shorter string ending the same way ("ff" in a test,
+// against an id ending ...ff) is stored inside it and moves with every
+// commit id -- the kernel's bytes change with no kernel change
+// (tools/checks/check_stamps.py). Linux's linux_banner[] is an array too.
+static const char k_banner[] = "SaunaOS " SAUNAOS_VERSION " (" SAUNAOS_BUILD_ID ") built " SAUNAOS_BUILD_STAMP;
+static const char k_full[] = SAUNAOS_VERSION_FULL;
+static const char k_build_id[] = SAUNAOS_BUILD_ID;
+static const char k_stamp[] = SAUNAOS_BUILD_STAMP;
+
+const char *kversion_banner(void) { return k_banner; }
+
+const char *kversion_full(void) { return k_full; }
 
 static int version_count(void) { return 1; } // scalar
 
@@ -24,8 +34,8 @@ static int version_fill(int index, void *out) {
     struct query_version *v = out;
     k_memset(v, 0, sizeof *v);
     k_strlcpy(v->version,  SAUNAOS_VERSION,      sizeof v->version);
-    k_strlcpy(v->build_id, SAUNAOS_BUILD_ID,     sizeof v->build_id);
-    k_strlcpy(v->stamp,    SAUNAOS_BUILD_STAMP,  sizeof v->stamp);
+    k_strlcpy(v->build_id, k_build_id,           sizeof v->build_id);
+    k_strlcpy(v->stamp,    k_stamp,              sizeof v->stamp);
     return 1;
 }
 

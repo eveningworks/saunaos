@@ -25,6 +25,7 @@
 #include <string.h>
 #include "version.h"     // SAUNAOS_VERSION*, generated -- tools/build/gen_version.sh
 #include "build_date.h"  // SAUNAOS_BUILD_DATE -- the DAY this program was built
+#include "base/ubuild.h"  // the stamps as arrays (after build_date.h, for ubuild_date)
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
@@ -49,9 +50,9 @@ int main(int argc, char **argv) {
     }
 
     snprintf(line, sizeof line, "  userland: %s  built %s\n",
-             SAUNAOS_VERSION_FULL, SAUNAOS_BUILD_DATE);
+             ubuild_version_full, ubuild_date);
     sys_print(line);
-    snprintf(line, sizeof line, "  source:   %s%s\n", SAUNAOS_SOURCE_URL,
+    snprintf(line, sizeof line, "  source:   %s%s\n", ubuild_source_url,
              SAUNAOS_SOURCE_EXACT ? "" : " (plus uncommitted changes)");
     sys_print(line);
 
@@ -59,7 +60,7 @@ int main(int argc, char **argv) {
     // 0.3.0-dev from different commits are exactly the case this is for,
     // and they share a version string. A "-dirty" suffix on either side
     // is a real difference and is left in the compare on purpose.
-    if (have_kernel && k_strcmp(kv.build_id, SAUNAOS_BUILD_ID) != 0)
+    if (have_kernel && k_strcmp(kv.build_id, ubuild_id) != 0)
         sys_print("  ** kernel and userland are from different builds **\n");
 
     // WHAT IT IS RUNNING ON, from SMBIOS -- a line only when the firmware

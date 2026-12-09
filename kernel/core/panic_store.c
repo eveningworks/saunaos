@@ -12,7 +12,7 @@
 #include "query.h"
 #include "initcall.h"
 #include "clocksource.h"
-#include "version.h"
+#include "kversion.h"   // kversion_full(): the record names its build
 #include "random_hw.h"
 #include "knum.h"
 #include "ktrace.h"   // the panic tail
@@ -312,7 +312,7 @@ void panic_store_save(void) {
     uint32_t len = klog_read(from, text, log_cap, &first);
     if (tail) len += ktrace_panic_tail(text + len, cap - len);
     panic_record_seal((void *)(uintptr_t)g_base, (uint32_t)PANIC_STORE_SIZE,
-                      len, clocksource_now_ns(), SAUNAOS_VERSION_FULL);
+                      len, clocksource_now_ns(), kversion_full());
     g_recovered = 0; // this boot's own record is the NEXT boot's to report
 }
 

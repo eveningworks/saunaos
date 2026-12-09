@@ -29,7 +29,7 @@
 #include "rt/sys.h"
 #include "query_abi.h"   // QUERY_REMOTE_COMMAND
 #include "base/tosh.h"
-#include "version.h"     // SAUNAOS_VERSION_FULL, for the banner
+#include "base/ubuild.h"  // ubuild_version_full, for the banner
 #include <string.h>
 #include <stdlib.h>
 #include "base/uhistory.h"
@@ -382,7 +382,9 @@ static void insert_last_arg(void) {
 
 int main(int argc, char **argv) {
     tosh_init(&g_sh, out_fd1, 0);
-    g_sh.banner = "tosh -- SaunaOS " SAUNAOS_VERSION_FULL;
+    static char banner[sizeof "tosh -- SaunaOS " + sizeof ubuild_version_full];
+    snprintf(banner, sizeof banner, "tosh -- SaunaOS %s", ubuild_version_full);
+    g_sh.banner = banner;
 
     // --- `-c <command>`: run ONE line and exit -----------------------
     //

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include "media/uclip.h"
 #include "build_date.h"
+#include "base/ubuild.h"   // the stamps as arrays (after build_date.h, for ubuild_date)
 #include "query_abi.h"
 #include "base/uhostname.h"
 #include "base/usetting.h"
@@ -82,7 +83,7 @@ void sysinfo_load(void) {
         snprintf(v, sizeof v, "%s (%s), built %s", kv.version, kv.build_id, kv.stamp);
         add(g_sw, &g_sw_n, "Kernel", v);
     }
-    snprintf(v, sizeof v, "%s, built %s", SAUNAOS_VERSION_FULL, SAUNAOS_BUILD_DATE);
+    snprintf(v, sizeof v, "%s, built %s", ubuild_version_full, ubuild_date);
     add(g_sw, &g_sw_n, "Userland", v);
     add(g_sw, &g_sw_n, "Boot", "GRUB, Multiboot2");
     struct query_fsinfo fs;
