@@ -34,6 +34,10 @@ int command16_snap_load(struct dos16 *d, struct snap16_r *r);
 void dosdpmi16_snap_save(struct dos16 *d, struct snap16_w *w);
 int dosdpmi16_snap_load(struct dos16 *d, struct snap16_r *r);
 void dosdpmi16_snap_bda(struct dos16 *d);                    // the CPU's selector 0040h is the client's again
+// A descriptor table of CPU16_MAX_DESC entries, the entries in use: the CPU's, and a nested DPMI
+// client's copy of it from its mode switch.
+void dossnap16_table_save(struct dos16 *d, struct snap16_w *w, const struct cpu16_desc *table);
+int dossnap16_table_load(struct dos16 *d, struct snap16_r *r, struct cpu16_desc *table);
 void xms16_snap_save(struct dos16 *d, struct snap16_w *w);
 int xms16_snap_load(struct dos16 *d, struct snap16_r *r);
 void ems16_snap_save(struct dos16 *d, struct snap16_w *w);

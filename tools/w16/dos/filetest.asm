@@ -11,7 +11,9 @@
 ; answers "no long names" (7100h, carry), 5Bh creates only a new file, 6Ch opens, replaces and
 ; creates as DX says and says which in CX, 68h commits an open handle and refuses a closed one, a
 ; find takes '/' between folders, and NUL with a drive and an extension (C:\NUL.TXT) opens the device,
-; which IOCTL says is one and which takes a write. Prints "FILES OK" and ends
+; which IOCTL says is one and which takes a write. 02h and 09h write to standard output: with
+; handle 1 made a file's (45h, 46h), their characters are that file's, not the screen's -- as an
+; installer quietens the UNPACK it runs with NUL there. Prints "FILES OK" and ends
 ; with 0, or names the step that failed and ends with 1. Runs in a folder of
 ; its own (the host check gives it one as C:).
         bits 16
@@ -359,6 +361,65 @@
         mov ah, 3Eh
         int 21h
 
+        mov dx, s_stdout                ; standard output a file: 09h's and 02h's characters land in it
+        mov ah, 3Ch
+        xor cx, cx
+        mov dx, outname
+        int 21h
+        mov dx, s_stdout
+        jc bad
+        mov [h], ax
+        mov ah, 45h                     ; the screen's handle 1, kept
+        mov bx, 1
+        int 21h
+        jc bad
+        mov [h2], ax
+        mov ah, 46h                     ; handle 1 the file's
+        mov bx, [h]
+        mov cx, 1
+        int 21h
+        jc bad
+        mov dx, xy
+        mov ah, 09h
+        int 21h
+        mov dl, 'Z'
+        mov ah, 02h
+        int 21h
+        mov ah, 46h                     ; the screen's back
+        mov bx, [h2]
+        mov cx, 1
+        int 21h
+        mov ah, 3Eh
+        mov bx, [h2]
+        int 21h
+        mov ah, 3Eh
+        mov bx, [h]
+        int 21h
+        mov ax, 3D00h
+        mov dx, outname
+        int 21h
+        mov dx, s_stdout
+        jc bad
+        mov bx, ax
+        mov ah, 3Fh
+        mov cx, 8
+        mov dx, buf
+        int 21h
+        push ax
+        mov ah, 3Eh
+        int 21h
+        pop ax
+        mov dx, s_stdout
+        cmp ax, 3
+        jne bad
+        cmp word [buf], 'XY'
+        jne bad
+        cmp byte [buf + 2], 'Z'
+        jne bad
+        mov ah, 41h
+        mov dx, outname
+        int 21h
+
         mov dx, s_ok
         mov ah, 09h
         int 21h
@@ -395,6 +456,9 @@ newname  db "NEW.TXT", 0
 subnew   db "SUB\NEW.TXT", 0
 slashed  db "SUB/NEW.TXT", 0
 nulname  db "C:\NUL.TXT", 0
+outname  db "STDOUT.TXT", 0
+xy       db "XY$"
+s_stdout db "FILES: 02h and 09h write to standard output", 13, 10, "$"
 s_nul    db "FILES: C:\NUL.TXT opens the NUL device", 13, 10, "$"
 s_lfn    db "FILES: 71A0h answers no long names", 13, 10, "$"
 s_new    db "FILES: 5Bh creates a new file alone", 13, 10, "$"

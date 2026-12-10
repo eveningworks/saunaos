@@ -24,6 +24,9 @@
 // shared. Its end puts back the table copied at its mode switch, which frees exactly its selectors, and
 // the parent's routes. The parent waits in real mode under it (in its EXEC); one program switches once,
 // and a RESIDENT client (RTM) still refuses a second: its callbacks serve the programs after it.
+// A PARENT'S CALLBACK REACHED WHILE A CHILD RUNS (its mouse handler) RUNS AS THE PARENT: d->dpmi, the
+// routes, the host's selector and 0040h become the parent's until the callback returns (dosemu2's
+// shape), so d->dpmi is the CURRENT client, not always the top one -- `child` leads up from it.
 #include "dos16.h"
 #include "dossnap16.h"
 #include "jit16.h"
@@ -76,6 +79,7 @@ struct frame {
     uint32_t rm_sp_was;           // K_CALLRM: the real-mode SS:SP it began on (SS << 16 | SP)
     uint32_t cb_lin_was;          // K_CALLBACK: where cb_ss pointed before (a callback inside a callback)
     uint8_t irq;                  // K_REFLECT of a PIC's vector: the interrupted code gets its own flags back
+    uint8_t back;                 // K_CALLBACK: 0 its owner was current, else 1 + the depth of the one that was
 };
 
 struct vec { uint16_t sel; uint32_t off; };
@@ -105,6 +109,7 @@ struct dos16_dpmi {
     char exc_why[96];             // the fault an exception handler was given, for its default's report
     struct cpu16_desc bda;        // selector 0040h's: cpu16's gdt40 while this client runs
     struct dos16_dpmi *parent;    // the client that started this one, waiting under it; 0 the first
+    struct dos16_dpmi *child;     // the one it started, above it; 0 the top
     struct cpu16_desc *table_was; // a nested client's: the descriptor table at its mode switch
 };
 
@@ -328,21 +333,63 @@ static void free_all(struct dos16 *d) {
     d->cpu.freed_null = 0;
     d->cpu.code_writes = 0;
     d->dpmi = p->parent;
+    if (p->parent) p->parent->child = 0;
     free(p);
 }
 
 void dosdpmi16_free(struct dos16 *d) {
+    while (d->dpmi && d->dpmi->child) d->dpmi = d->dpmi->child;   // from the top, even inside a callback
     while (d->dpmi) free_all(d);
     d->cpu.bop_cs = 0;
 }
 
 int dosdpmi16_nested(const struct dos16 *d) { return d->dpmi && d->dpmi->parent; }
 
-// Callback i held by a client waiting under the running one.
-static int cb_below(const struct dos16_dpmi *p, unsigned i) {
-    for (const struct dos16_dpmi *q = p->parent; q; q = q->parent)
-        if (q->cb[i].used) return 1;
+// Callback i held by any client of the chain: a slot is one client's, so a callback has one owner.
+static int cb_held(const struct dos16_dpmi *p, unsigned i) {
+    while (p->child) p = p->child;
+    for (; p; p = p->parent)
+        if (p->cb[i].used) return 1;
     return 0;
+}
+
+static void routes_set(struct dos16 *d, const struct dos16_dpmi *p, int on);
+
+// A client's place in the chain: 0 the first.
+static unsigned depth(const struct dos16_dpmi *p) {
+    unsigned n = 0;
+    while (p->parent) p = p->parent, n++;
+    return n;
+}
+
+// The client `n` deep in the chain `p` is one of.
+static struct dos16_dpmi *at_depth(struct dos16_dpmi *p, unsigned n) {
+    while (p->parent) p = p->parent;
+    while (n-- && p->child) p = p->child;
+    return p;
+}
+
+// A client inside the callback of one under it ends (Ctrl-C in its DOS call): refused, as unwinding
+// the owner's frames under a program that is gone has nothing to return to.
+static int ending_inside_callback(struct dos16 *d, uint16_t psp) {
+    for (struct dos16_dpmi *q = d->dpmi ? d->dpmi->child : 0; q; q = q->child)
+        if (q->psp == psp) {
+            cpu16_set_fault(&d->cpu, FAULT_API, "DPMI: a program ended inside a callback of the one under it");
+            return 1;
+        }
+    return 0;
+}
+
+// Client `to` current in the running one's place -- its routes in the vectors, its host selector and
+// 0040h the CPU's -- for a callback of a client waiting under it, and back at the callback's return.
+static void switch_client(struct dos16 *d, struct dos16_dpmi *to) {
+    struct cpu16 *c = &d->cpu;
+    routes_set(d, d->dpmi, 0);
+    routes_set(d, to, 1);
+    d->dpmi = to;
+    c->bop_cs = to->host_cs;
+    c->gdt40 = &to->bda;
+    cpu16_desc_changed(c);
 }
 
 // A client's routes in real mode's vectors (on), or the vectors they replaced: a nested client starts
@@ -361,6 +408,7 @@ static void routes_set(struct dos16 *d, const struct dos16_dpmi *p, int on) {
 // HDPMI and Windows' DOS boxes keep; only the calls it was in the middle of are abandoned.
 void dosdpmi16_resident(struct dos16 *d, uint16_t psp) {
     struct dos16_dpmi *p = d->dpmi;
+    if (ending_inside_callback(d, psp)) return;
     if (!p || p->psp != psp) return;
     if (p->parent) {                                    // nested: its parent's machine back, as at any end
         dosdpmi16_ended(d, psp);
@@ -378,6 +426,7 @@ void dosdpmi16_freed(struct dos16 *d, uint16_t seg) {
 
 void dosdpmi16_ended(struct dos16 *d, uint16_t psp) {
     struct dos16_dpmi *p = d->dpmi;
+    if (ending_inside_callback(d, psp)) return;
     if (!p || p->psp != psp) return;
     struct cpu16 *c = &d->cpu;
     if (psp >= DOS16_FIRST_MCB && psp < DOS16_MEM_TOP) wr16(d, psp * 16u + 0x2C, p->env_seg);
@@ -411,7 +460,7 @@ static int mode_switch(struct dos16 *d) {
     struct dos16_dpmi *parent = d->dpmi, *p = 0;
     struct cpu16_desc *was = 0;
     // A second switch by the client's own program fails; one by a program it started nests.
-    if (parent && !parent->resident && parent->psp != d->psp && (was = malloc(CPU16_MAX_DESC * sizeof *was)))
+    if (parent && !parent->resident && !parent->child && parent->psp != d->psp && (was = malloc(CPU16_MAX_DESC * sizeof *was)))
         memcpy(was, c->desc, CPU16_MAX_DESC * sizeof *was);
     if ((!parent || was) && !(p = calloc(1, sizeof *p))) free(was);
     if (!p) {
@@ -422,6 +471,7 @@ static int mode_switch(struct dos16 *d) {
     }
     p->parent = parent;
     p->table_was = was;
+    if (parent) parent->child = p;
     if (parent) routes_set(d, parent, 0);
     d->dpmi = p;
     p->bda = (struct cpu16_desc){ .kind = D_DATA, .flags = CPU16_DF_LIN, .lin = 0x400, .limit = 0xFFFF,
@@ -1044,7 +1094,7 @@ int dosdpmi16_int31(struct dos16 *d) {
     case 0x0302: return call_real(d, 2);
     case 0x0303: {                                       // a real-mode callback
         for (unsigned i = 0; i < NCB; i++) {
-            if (p->cb[i].used || cb_below(p, i)) continue;
+            if (cb_held(p, i)) continue;
             p->cb[i].used = 1;
             p->cb[i].proc = (struct vec){ c->sreg[S_DS], reg_esi(d) };
             p->cb[i].st = (struct vec){ c->sreg[S_ES], reg_edi(d) };
@@ -1197,13 +1247,18 @@ static int rm_return(struct dos16 *d) {
 // structure, and the program's procedure called on the locked stack with an interrupt's frame.
 static int callback(struct dos16 *d, unsigned i) {
     struct cpu16 *c = &d->cpu;
-    struct dos16_dpmi *p = d->dpmi;
-    if (i >= NCB || !p->cb[i].used) {
-        cpu16_set_fault(c, FAULT_API, i < NCB && cb_below(p, i)
-                                          ? "DPMI: a real-mode callback of the program waiting under this one"
-                                          : "DPMI: a real-mode callback that was freed");
+    struct dos16_dpmi *p = d->dpmi, *cur = d->dpmi;
+    if (i < NCB) {                                       // its owner, anywhere in the chain
+        while (p->child) p = p->child;
+        while (p && !p->cb[i].used) p = p->parent;
+    }
+    if (i >= NCB || !p) {
+        cpu16_set_fault(c, FAULT_API, "DPMI: a real-mode callback that was freed");
         return -1;
     }
+    unsigned back = p == cur ? 0 : depth(cur) + 1;
+    if (back > 0xFF) { cpu16_set_fault(c, FAULT_API, "DPMI: clients nested too deep"); return -1; }
+    if (back) switch_client(d, p);                       // the owner's, until it returns
     uint8_t *s = pm_ptr(d, p->cb[i].st.sel, p->cb[i].st.off, RS_SIZE);
     if (!s) { cpu16_set_fault(c, FAULT_API, "DPMI: a callback's structure is not there"); return -1; }
     regs_to(c, s);
@@ -1213,6 +1268,7 @@ static int callback(struct dos16 *d, unsigned i) {
     p16(s, RS_SS, c->sreg[S_SS]);
     struct frame *f = push_frame(d, K_CALLBACK);
     if (!f) return -1;
+    f->back = (uint8_t)back;
     f->st_sel = p->cb[i].st.sel;
     f->st_off = p->cb[i].st.off;
     struct cpu16_desc *x = &c->desc[cpu16_index(p->cb_ss)];
@@ -1241,6 +1297,7 @@ static int cb_return(struct dos16 *d) {
         cpu16_set_fault(c, FAULT_API, "DPMI: a callback return with no callback");
         return -1;
     }
+    unsigned back = p->fr[p->nfr - 1].back;
     c->desc[cpu16_index(p->cb_ss)].lin = p->fr[--p->nfr].cb_lin_was;   // an outer callback's DS:ESI again
     cpu16_desc_changed(c);
     uint8_t *s = pm_ptr(d, c->sreg[S_ES], reg_edi(d), RS_SIZE);
@@ -1253,6 +1310,7 @@ static int cb_return(struct dos16 *d) {
     c->ip = g16(st, RS_IP);
     c->sreg[S_SS] = g16(st, RS_SS);
     c->r[R_SP].e = g16(st, RS_SP);
+    if (back) switch_client(d, at_depth(p, back - 1));   // the client that was current when it came
     return 0;
 }
 
@@ -1403,14 +1461,9 @@ void dosdpmi16_stubs(uint8_t *bios) {
 
 // --- snapshots (dossnap16.h) ------------------------------------------------------------------
 
-void dosdpmi16_snap_save(struct dos16 *d, struct snap16_w *w) {
-    struct dos16_dpmi *p = d->dpmi;
-    snap16_tag(w, "DPMI");
-    snap16_u32(w, sizeof *p);
-    snap16_u32(w, sizeof *p->fr);
-    snap16_u32(w, p != 0);
-    if (!p) return;
-    if (p->parent) { snap16_fail(w, "a DPMI program started another, which is still running"); return; }
+// One client: its struct with the pointers cleared, its stack's place in the arena, its lists, and a
+// nested one's copy of the table from its mode switch.
+static void snap_client(struct dos16 *d, struct snap16_w *w, const struct dos16_dpmi *p) {
     struct dos16_dpmi *t = malloc(sizeof *t);         // 3 KiB of vectors: not the stack's
     if (!t) { snap16_fail(w, "no memory for the snapshot"); return; }
     *t = *p;
@@ -1420,6 +1473,7 @@ void dosdpmi16_snap_save(struct dos16 *d, struct snap16_w *w) {
     t->segsel = 0;
     t->dosmem = 0;
     t->table_was = 0;
+    t->parent = t->child = 0;
     t->capfr = t->capblocks = t->capsegsel = t->capdosmem = 0;
     snap16_put(w, t, sizeof *t);
     free(t);
@@ -1428,6 +1482,22 @@ void dosdpmi16_snap_save(struct dos16 *d, struct snap16_w *w) {
     snap16_put(w, p->blocks, p->nblocks * sizeof *p->blocks);
     snap16_put(w, p->segsel, p->nsegsel * sizeof *p->segsel);
     snap16_put(w, p->dosmem, p->ndosmem * sizeof *p->dosmem);
+    if (p->parent) dossnap16_table_save(d, w, p->table_was);
+}
+
+// The chain of clients from the first up, and which of them is current (a callback's owner may be).
+void dosdpmi16_snap_save(struct dos16 *d, struct snap16_w *w) {
+    snap16_tag(w, "DPMI");
+    snap16_u32(w, sizeof *d->dpmi);
+    snap16_u32(w, sizeof *d->dpmi->fr);
+    const struct dos16_dpmi *root = d->dpmi, *q;
+    while (root && root->parent) root = root->parent;
+    uint32_t n = 0, cur = 0;
+    for (q = root; q; q = q->child, n++)
+        if (q == d->dpmi) cur = n;
+    snap16_u32(w, n);
+    snap16_u32(w, cur);
+    for (q = root; q; q = q->child) snap_client(d, w, q);
 }
 
 // One of the client's lists, `n` entries of `each` bytes, read into a new array.
@@ -1444,30 +1514,45 @@ int dosdpmi16_snap_load(struct dos16 *d, struct snap16_r *r) {
     if (snap16_rtag(r, "DPMI") < 0 || snap16_rsize(r, sizeof *d->dpmi, "DPMI") < 0 ||
         snap16_rsize(r, sizeof *d->dpmi->fr, "DPMI's frames") < 0)
         return -1;
-    uint32_t on = snap16_ru32(r);
-    if (r->err || !on) return r->err ? -1 : 0;
-    struct dos16_dpmi *p = calloc(1, sizeof *p);
-    if (!p) { snap16_bad(r, "no memory to restore the snapshot"); return -1; }
-    snap16_get(r, p, sizeof *p);
-    p->fr = 0;
-    p->blocks = 0;
-    p->segsel = 0;
-    p->dosmem = 0;
-    p->parent = 0;
-    p->table_was = 0;
-    d->dpmi = p;                                      // freed with the machine, whatever follows
-    p->pm_stack_mem = snap16_rarena(r, d->cpu.lin, d->cpu.lin_size, snap16_ru32(r), PM_STACK);
-    unsigned nfr = p->nfr, nb = p->nblocks, ns = p->nsegsel, nd = p->ndosmem;
-    p->nfr = p->nblocks = p->nsegsel = p->ndosmem = 0;
-    p->fr = snap_list(r, nfr, sizeof *p->fr);
-    p->blocks = snap_list(r, nb, sizeof *p->blocks);
-    p->segsel = snap_list(r, ns, sizeof *p->segsel);
-    p->dosmem = snap_list(r, nd, sizeof *p->dosmem);
+    uint32_t n = snap16_ru32(r), cur = snap16_ru32(r);
     if (r->err) return -1;
-    p->nfr = p->capfr = nfr;
-    p->nblocks = p->capblocks = nb;
-    p->nsegsel = p->capsegsel = ns;
-    p->ndosmem = p->capdosmem = nd;
+    if (n && cur >= n) { snap16_bad(r, "the snapshot's DPMI client is damaged"); return -1; }
+    struct dos16_dpmi *below = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        struct dos16_dpmi *p = calloc(1, sizeof *p);
+        if (!p) { snap16_bad(r, "no memory to restore the snapshot"); return -1; }
+        snap16_get(r, p, sizeof *p);
+        p->fr = 0;
+        p->blocks = 0;
+        p->segsel = 0;
+        p->dosmem = 0;
+        p->table_was = 0;
+        p->parent = below;
+        p->child = 0;
+        if (below) below->child = p;
+        d->dpmi = p;                                  // freed with the machine, whatever follows
+        below = p;
+        p->pm_stack_mem = snap16_rarena(r, d->cpu.lin, d->cpu.lin_size, snap16_ru32(r), PM_STACK);
+        unsigned nfr = p->nfr, nb = p->nblocks, ns = p->nsegsel, nd = p->ndosmem;
+        p->nfr = p->nblocks = p->nsegsel = p->ndosmem = 0;
+        p->fr = snap_list(r, nfr, sizeof *p->fr);
+        p->blocks = snap_list(r, nb, sizeof *p->blocks);
+        p->segsel = snap_list(r, ns, sizeof *p->segsel);
+        p->dosmem = snap_list(r, nd, sizeof *p->dosmem);
+        if (r->err) return -1;
+        p->nfr = p->capfr = nfr;
+        p->nblocks = p->capblocks = nb;
+        p->nsegsel = p->capsegsel = ns;
+        p->ndosmem = p->capdosmem = nd;
+        if (p->parent) {
+            if (!(p->table_was = malloc(CPU16_MAX_DESC * sizeof *p->table_was))) {
+                snap16_bad(r, "no memory to restore the snapshot");
+                return -1;
+            }
+            if (dossnap16_table_load(d, r, p->table_was) < 0) return -1;
+        }
+    }
+    for (uint32_t k = n; k-- > cur + 1;) d->dpmi = d->dpmi->parent;   // the current one, as it was saved
     return 0;
 }
 

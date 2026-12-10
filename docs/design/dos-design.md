@@ -1913,10 +1913,11 @@ not found on its project's hosts, so not run. What each needed:
   selectors; the parent's 1Ch/23h/24h routes come off the vectors while it
   runs and go back after. The same program switching twice, and any switch
   while a resident client (RTM) holds the host, are still refused; a nested
-  client ending with 31h ends as with 4Ch. A child never takes a callback
-  slot its parent holds -- but the parent's own callback, reached while the
-  child runs, stops the child (`docs/roadmap/bugs.md`). A snapshot
-  (Ctrl+F6) is refused while clients are nested. Not picked: a separate table per
+  client ending with 31h ends as with 4Ch. A callback slot is one client's
+  in the whole chain, and a parent's callback reached while the child runs
+  (a mouse handler) runs AS THE PARENT: its vectors, routes, host selector
+  and 0040h are current until the callback returns, then the child's again
+  (the sweep's leftovers, below). Not picked: a separate table per
   client -- no real host hides the parent's selectors.
 - **DOS calls** (`dos16.c`, `dosfs16.c`): 71h and 73h (Windows 95's long
   names and FAT32) answer AX 7100h/7300h with carry, as MS-DOS 7 without
@@ -1957,10 +1958,18 @@ not found on its project's hosts, so not run. What each needed:
   real time. A batch named like the program it runs (GCC.BAT calling
   gcc from its own folder) runs itself forever, as on DOS -- the folder
   is searched before PATH, a .BAT after .COM and .EXE.
-- **Not done**: the TP 5.5 installer unpacks an archive before it has
-  copied UNPACK.COM, because a find returns a folder's names sorted, not in
-  a floppy's order -- it runs with UNPACK.COM put in place first
-  (`docs/roadmap/roadmap.md`).
+- **The leftovers, done the same evening**: a find returns a folder's
+  names in ITS OWN order (the host's readdir: a FAT image's slots, TFS3's
+  entries, btrfs's creation order), "." and ".." first, as DOS read a FAT
+  directory -- TP 5.5's INSTALL tells its disk from the first name, and
+  sorted it found BGI.ARC (disk 2) and unpacked before it had copied
+  UNPACK.COM. It resumes after the name it last gave where that still
+  stands, else at the place it left (the name deleted). INT 21h 01h's echo,
+  02h, 06h and 09h now write to standard output, as on DOS 2+: INSTALL
+  quietens UNPACK with handle 1 on NUL, and its lines had been drawn over
+  the dialog. A parent's callback runs as the parent (above), and a
+  snapshot saves the whole chain of clients, each nested one with its copy
+  of the table, and which of them is current.
 
 ## Retro Launcher's categories as built (2026-12-10)
 

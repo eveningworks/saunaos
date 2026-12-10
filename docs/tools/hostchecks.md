@@ -1029,7 +1029,8 @@ the rest in the sweep. Each stays a standalone script with its own
   each compared with the whole run frame for frame, millisecond of sound for millisecond, SNAP.OUT and
   a hash of the whole arena (`--digest`); `dpmitest` restored in protected mode -- six controls (a file
   reopened at its start, video memory not restored, the OPL3 restarting silent, a zero page keeping
-  what was there, the shells lost, a DPMI client's interrupt hook lost), each red. Real mode's unit cases
+  what was there, the shells lost, a DPMI client's interrupt hook lost), each red; `nestdpmi` saved
+  with its copy nested over it and restored (a control: the chain restored without its upward links). Real mode's unit cases
   (a segment is a paragraph, a word at FFFFh faults, far transfers, INT
   through the vector table and a hooked vector chaining on, the BOP, A20,
   HLT as idle and a hardware interrupt waking it, protected mode's C4 C4
@@ -1056,9 +1057,12 @@ the rest in the sweep. Each stays a standalone script with its own
   padded with spaces opened and found, delete, and a deleted name still
   not found with the volume-label bit among its attributes; 71A0h's "no
   long names", 5Bh and 6Ch's actions, 68h, a find through `/`, `C:\NUL.TXT`
-  the NUL device), `nestdpmi` (a DPMI client running a copy of itself
+  the NUL device, 02h and 09h landing in a file made handle 1), `nestdpmi` (a DPMI client running a copy of itself
   that switches too, nested: its selector gone at its end, the parent's
-  kept), `romfont` (F000:FA6E the 8x8 font 1130h hands out) and
+  kept, and the parent's real-mode callback the copy reaches run as the
+  parent -- 0204h finds the parent's INT 61h), `findlist` (a find's names
+  in the folder's own readdir order, three files made B, C, A),
+  `romfont` (F000:FA6E the 8x8 font 1130h hands out) and
   `fonttest` (`run --probe` in text mode prints `text COLSxROWS cell H`
   and the pixels: 1112h's 80x50, a glyph from 1100h and one written into
   plane 2, 8-dot cells, the 512-character maps) run

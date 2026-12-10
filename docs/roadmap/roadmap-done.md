@@ -887,6 +887,8 @@ them by title.
 - [x] w16's JIT calls out 16-bit protected mode's segment loads, STI and POPF: Jazz Jackrabbit's intro, ~22 million each in 20 s
 - [x] w16's JIT ends 32-bit blocks at INT n
 - [x] A DPMI program's INT 21h leaves w16's translated code for the host's stub: Jazz Jackrabbit's intro, 22 million dispatcher runs in 20 s
+- [x] DOS snapshots refuse while DPMI clients are nested (gcc running cc1) -- save the chain of clients
+- [x] DOS: a find returns a folder's names sorted, not in a disk's order -- Turbo Pascal 5.5's INSTALL unpacks before it copies UNPACK.COM
 
 
 ## Hardware

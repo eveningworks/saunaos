@@ -724,31 +724,49 @@ static int find_label(struct cpu16 *c, char d) {
     return 0;
 }
 
-// Two names in the order a search returns them: case ignored, as DOS's capitals compare.
-static int name_order(const char *a, const char *b) {
-    for (;; a++, b++) {
-        int x = upper(*a), y = upper(*b);
-        if (x != y || !x) return x - y;
-    }
-}
-// ...as far as the DTA keeps one, 12 characters: a longer host name comes back cut, and must not
-// sort after itself.
-static int name_order12(const char *a, const char *after) {
+// A host name against the one the DTA kept: case ignored, as DOS's capitals compare, and only as far
+// as the DTA's 12 characters -- a longer host name comes back cut.
+static int same_name12(const char *a, const char *after) {
     for (int i = 0; i < 12; i++, a++, after++) {
         int x = upper(*a), y = upper(*after);
-        if (x != y || !x) return x - y;
+        if (x != y) return 0;
+        if (!x) break;
     }
-    return 0;
+    return 1;
 }
-static int name_order_q(const void *a, const void *b) { return name_order(*(char *const *)a, *(char *const *)b); }
 
-// A FIND RESUMES AFTER THE NAME IT LAST RETURNED (the DTA's, at 1Eh), in one order of the folder's names:
-// a program that deletes each file it finds -- Ultima VII clearing GAMEDAT for a new game -- skips none,
-// as a FAT directory's entries stay where they are when one is deleted. Resuming by position skipped
-// every other file there. DTA byte 15: 0 the search's start, 1 resume after that name; byte 16 the
-// name's sum; bytes 18-20 its place in the order, which breaks a tie -- two host names the DTA's 12
-// characters cannot tell apart (a long name, a case twin) -- and is where the search resumes when the
-// program changed the name (DOS's own resume was by position, from these reserved bytes alone).
+// The folder's names IN ITS OWN ORDER, as a FAT directory's slots gave them to DOS -- an installer
+// can tell its disk by the first name (Turbo Pascal 5.5's, from both disks copied into one folder) --
+// with "." and ".." first, where every folder but a root holds them.
+static size_t folder_names(DIR *d, char ***out) {
+    char **names = 0;
+    size_t n = 0, cap = 0, dots = 0;
+    struct dirent *de;
+    while ((de = readdir(d))) {
+        if (n == cap) {
+            char **g = realloc(names, (cap = cap ? cap * 2 : 64) * sizeof *g);
+            if (!g) break;
+            names = g;
+        }
+        if (!(names[n] = strdup(de->d_name))) break;
+        if (!strcmp(names[n], ".") || !strcmp(names[n], "..")) {
+            char *t = names[n];
+            memmove(names + dots + 1, names + dots, (n - dots) * sizeof *names);
+            names[dots++] = t;
+        }
+        n++;
+    }
+    *out = names;
+    return n;
+}
+
+// A FIND RESUMES AFTER THE NAME IT LAST RETURNED (the DTA's, at 1Eh), not merely at the next place: a
+// program that deletes each file it finds -- Ultima VII clearing GAMEDAT for a new game -- skips none,
+// as a FAT directory's entries stay where they are when one is deleted. DTA byte 15: 0 the search's
+// start, 1 resume after that name; byte 16 the name's sum; bytes 18-20 its place in the order. The
+// name at that place resumes after it; else the nearest name like it (an earlier one went); else the
+// place itself, which the next name moved into when the program deleted the last one -- and when the
+// program changed the name, the place after (DOS's own resume was by position, from these bytes alone).
 static int find_next(struct cpu16 *c) {
     uint8_t *p = dta_ptr(c, 43);
     if (!p) return -1;
@@ -760,30 +778,24 @@ static int find_next(struct cpu16 *c) {
     uint32_t at = (uint32_t)(p[18] | p[19] << 8 | p[20] << 16);
     DIR *d = opendir(f.host);
     if (!d) return dos_err(c, 18);
-    char **names = 0;
-    size_t n = 0, cap = 0;
-    struct dirent *de;
-    while ((de = readdir(d))) {
-        if (n == cap) {
-            char **g = realloc(names, (cap = cap ? cap * 2 : 64) * sizeof *g);
-            if (!g) break;
-            names = g;
-        }
-        if (!(names[n] = strdup(de->d_name))) break;
-        n++;
-    }
+    char **names;
+    size_t n = folder_names(d, &names);
     closedir(d);
-    if (n) qsort(names, n, sizeof *names, name_order_q);
+    size_t from = 0;                             // where this find looks first
+    if (f.next) {
+        from = at + 1;
+        if (after[0] && !(at < n && same_name12(names[at], after))) {
+            from = at;                           // the nearest name it could be: a twin further off is another
+            for (size_t k = 1; k <= n; k++) {
+                if (at >= k && at - k < n && same_name12(names[at - k], after)) { from = at - k + 1; break; }
+                if (at + k < n && same_name12(names[at + k], after)) { from = at + k + 1; break; }
+            }
+        }
+    }
     // "*.*" matches every name, with a dot or without, as DOS's did.
     int all = !strcmp(f.pattern, "*.*") || !strcmp(f.pattern, "*"), found = 0;
-    for (size_t i = 0; i < n && !found; i++) {
+    for (size_t i = from; i < n && !found; i++) {
         const char *name = names[i];
-        if (after[0]) {
-            int o = name_order12(name, after);
-            if (o < 0 || (o == 0 && i <= at)) continue;
-        } else if (f.next && i <= at) {
-            continue;
-        }
         if (!all && !match83(f.pattern, name)) continue;
         char path[1100];
         struct stat st;

@@ -29,6 +29,8 @@ static void dos_data_init(struct dos16 *d);
 // A handle's byte in the JFT (below, "handles"): 0 AUX, 1 CON, 2 PRN, from 3 a file of dosfs16.c's.
 enum { SFT_AUX = 0, SFT_CON = 1, SFT_PRN = 2, SFT_FILE = 3, SFT_NONE = 0xFF };
 static uint8_t *jft(struct dos16 *d, unsigned h);
+static int sft_of(struct dos16 *d, unsigned h);
+static void std_out(struct dos16 *d, const uint8_t *b, unsigned n);
 
 static uint32_t at(uint16_t seg, uint16_t off) { return (uint32_t)seg * 16 + off; }
 static uint16_t rd16(struct dos16 *d, uint32_t a) { return (uint16_t)(d->mem[a] | d->mem[a + 1] << 8); }
@@ -676,7 +678,7 @@ static int f01(struct dos16 *d) {                      // a key, echoed
     int ch = con_key(d, 1);
     if (ch == KEY_BREAK) return 0;
     if (ch == KEY_NONE) return bios16_wait(d);
-    if (ch) con_out(d, (uint8_t)ch);
+    if (ch) { uint8_t e = (uint8_t)ch; std_out(d, &e, 1); }
     set_al(d, (uint8_t)ch);
     return 0;
 }
@@ -689,8 +691,20 @@ static int f07(struct dos16 *d) {                      // 07h raw, 08h with Ctrl
     return 0;
 }
 
+// The console functions' output (01h's echo, 02h, 06h, 09h) goes to STANDARD OUTPUT, handle 1, as on
+// DOS 2+: redirected to a file it lands there, to NUL (an installer quietening the UNPACK it runs) nowhere.
+// Handle 1 closed keeps the screen -- a choice, not checked against DOS.
+static void std_out(struct dos16 *d, const uint8_t *b, unsigned n) {
+    if (sft_of(d, 1) < 0) {
+        for (unsigned i = 0; i < n; i++) con_out(d, b[i]);
+        return;
+    }
+    dos16_write(d, 1, b, n);
+}
+
 static int f02(struct dos16 *d) {
-    con_out(d, (uint8_t)d->cpu.r[R_DX].w);
+    uint8_t ch = (uint8_t)d->cpu.r[R_DX].w;
+    std_out(d, &ch, 1);
     set_al(d, (uint8_t)d->cpu.r[R_DX].w);
     return 0;
 }
@@ -706,11 +720,15 @@ static int f06(struct dos16 *d) {
 
 static int f09(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
+    uint8_t buf[256];
+    unsigned n = 0;
     for (uint32_t i = 0; i < 0x10000; i++) {
         const uint8_t *p = cpu16_ptr(c, c->sreg[S_DS], (uint16_t)(c->r[R_DX].w + i), 1, 0);
         if (!p || *p == '$') break;
-        con_out(d, *p);
+        buf[n++] = *p;
+        if (n == sizeof buf) { std_out(d, buf, n); n = 0; }
     }
+    if (n) std_out(d, buf, n);
     set_al(d, '$');
     return 0;
 }

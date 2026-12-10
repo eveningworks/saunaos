@@ -26,7 +26,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define FORMAT 2u                           // the file's own layout; struct sizes are checked besides,
+#define FORMAT 3u                           // the file's own layout; struct sizes are checked besides,
                                             // so bump it when a field moves inside an unchanged size
 static const char MAGIC[8] = { 'W', '1', '6', 'D', 'S', 'N', 'A', 'P' };
 
@@ -115,6 +115,29 @@ static void load_desc(struct snap16_r *r, struct dos16 *d, struct cpu16_desc *x)
     x->base = rarena(r, d, snap16_ru32(r), (x->flags & CPU16_DF_LIN) ? 0 : 1);
 }
 
+void dossnap16_table_save(struct dos16 *d, struct snap16_w *w, const struct cpu16_desc *table) {
+    static const struct cpu16_desc none;
+    uint32_t used = 0;
+    for (unsigned i = 0; i < CPU16_MAX_DESC; i++) used += memcmp(&table[i], &none, sizeof none) != 0;
+    snap16_u32(w, used);
+    for (unsigned i = 0; i < CPU16_MAX_DESC; i++)
+        if (memcmp(&table[i], &none, sizeof none)) {
+            snap16_u32(w, i);
+            save_desc(w, d, &table[i], "a selector");
+        }
+}
+
+int dossnap16_table_load(struct dos16 *d, struct snap16_r *r, struct cpu16_desc *table) {
+    memset(table, 0, CPU16_MAX_DESC * sizeof *table);
+    uint32_t used = snap16_ru32(r);
+    for (uint32_t k = 0; k < used && !r->err; k++) {
+        uint32_t i = snap16_ru32(r);
+        if (i >= CPU16_MAX_DESC) { snap16_bad(r, "the snapshot names a selector past the table"); break; }
+        load_desc(r, d, &table[i]);
+    }
+    return r->err ? -1 : 0;
+}
+
 // --- the machine --------------------------------------------------------------------------------
 
 int dos16_save(struct dos16 *d, struct snap16_w *w) {
@@ -153,15 +176,7 @@ int dos16_save(struct dos16 *d, struct snap16_w *w) {
     snap16_put(w, d->keyb.comp, d->keyb.ncomp * sizeof *d->keyb.comp);
     // The descriptor table: the entries in use.
     snap16_tag(w, "DESC");
-    static const struct cpu16_desc none;
-    uint32_t used = 0;
-    for (unsigned i = 0; i < CPU16_MAX_DESC; i++) used += memcmp(&c->desc[i], &none, sizeof none) != 0;
-    snap16_u32(w, used);
-    for (unsigned i = 0; i < CPU16_MAX_DESC; i++)
-        if (memcmp(&c->desc[i], &none, sizeof none)) {
-            snap16_u32(w, i);
-            save_desc(w, d, &c->desc[i], "a selector");
-        }
+    dossnap16_table_save(d, w, c->desc);
     ems16_snap_save(d, w);                            // first: it puts its frame back into its pages
     xms16_snap_save(d, w);
     dosdpmi16_snap_save(d, w);
@@ -248,15 +263,7 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
             d->keyb.ncomp = ncomp;
         }
     }
-    if (snap16_rtag(r, "DESC") < 0) return -1;
-    memset(c->desc, 0, CPU16_MAX_DESC * sizeof *c->desc);
-    uint32_t used = snap16_ru32(r);
-    for (uint32_t k = 0; k < used && !r->err; k++) {
-        uint32_t i = snap16_ru32(r);
-        if (i >= CPU16_MAX_DESC) { snap16_bad(r, "the snapshot names a selector past the table"); break; }
-        load_desc(r, d, &c->desc[i]);
-    }
-    if (r->err) return -1;
+    if (snap16_rtag(r, "DESC") < 0 || dossnap16_table_load(d, r, c->desc) < 0) return -1;
     if (ems16_snap_load(d, r) < 0 || xms16_snap_load(d, r) < 0 || dosdpmi16_snap_load(d, r) < 0 ||
         command16_snap_load(d, r) < 0 || dosfs16_snap_load(r) < 0 || sb16_snap_load(d, r) < 0 ||
         cdrom16_snap_load(r) < 0 || lin16_snap_load_list(r) < 0 ||

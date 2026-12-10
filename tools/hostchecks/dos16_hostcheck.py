@@ -170,7 +170,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm",
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
-           "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm"]
+           "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
+           "tools/w16/dos/findlist.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -215,8 +216,18 @@ CD_MEDIA = ("usnd.c", "usnd_wav.c", "usnd_flac.c", "usnd_mp3.c", "usnd_mp2.c", "
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
-    ("a nested DPMI client is refused", "dosdpmi16.c", "if (parent && !parent->resident && parent->psp != d->psp && (was",
-     "if (0 && parent && !parent->resident && parent->psp != d->psp && (was", "nestdpmi"),
+    ("a nested DPMI client is refused", "dosdpmi16.c", "if (parent && !parent->resident && !parent->child",
+     "if (0 && parent && !parent->resident && !parent->child", "nestdpmi"),
+    ("a parent's callback runs as the child it came under", "dosdpmi16.c",
+     "    if (back) switch_client(d, p);", "    (void)0;", "nestdpmi"),
+    ("a restored chain of clients forgets which is above", "dosdpmi16.c", "        if (below) below->child = p;\n",
+     "", "snapnest"),
+    ("a find's names out of the folder's order", "dosfs16.c", "    size_t n = folder_names(d, &names);\n",
+     "    size_t n = folder_names(d, &names);\n"
+     "    for (size_t i = 0; i < n / 2; i++) { char *t = names[i]; names[i] = names[n - 1 - i]; names[n - 1 - i] = t; }\n",
+     "findorder"),
+    ("02h and 09h write to the screen whatever handle 1 is", "dos16.c", "    if (sft_of(d, 1) < 0) {",
+     "    if (1) {", "filetest"),
     ("a nested client's selectors outlive it", "dosdpmi16.c",
      "    if (parent) memcpy(c->desc, p->table_was, CPU16_MAX_DESC * sizeof *c->desc);", "    if (parent) (void)0;",
      "nestdpmi"),
@@ -2001,7 +2012,7 @@ def snapshot_checks(exe, files, tmp):
     the program -- 3000 ms into a run, as the window restores, and just after a later snapshot wrote EMS
     storage the earlier one holds as zero -- must leave all of the machine's memory as a new process's
     restore has it. dpmitest.com is snapshotted in protected mode, its keys typed before, and must end
-    as the whole run does."""
+    as the whole run does; nestdpmi.com with its copy nested over it, and must end NESTDPMI OK."""
     fails = []
     one, two = os.path.join(tmp, "snap1"), os.path.join(tmp, "snap2")
     for d in (one, two):
@@ -2076,7 +2087,39 @@ def snapshot_checks(exe, files, tmp):
         fails.append(("snapdpmi", f"dpmitest restored in protected mode at 1700 ms ran as\n{bout}not\n" + "\n".join(want)))
     else:
         print("  ok  snapshot: dpmitest restored in protected mode at 1700 ms ends DPMI OK")
+    # nestdpmi's copy waits a second nested over its parent: saved there, the chain of clients restored,
+    # and the parent's callback the copy reaches after it must still run as the parent.
+    nest = os.path.join(tmp, "snap-nest.dsnap")
+    _, _, _, sout = run_rows(exe, [files["nestdpmi"], "--ms", "501", "--save-at", "500", nest])
+    _, got, _, nout = run_rows(exe, [files["nestdpmi"], "--ms", "8000", "--restore", nest])
+    if "saved" not in sout or not nout.startswith("restored at 500 ms") or got != ["NESTDPMI OK"] \
+            or "ended 0" not in nout:
+        fails.append(("snapnest", f"nestdpmi saved nested at 500 ms\n{sout}and restored ran as\n{nout}"))
+    else:
+        print("  ok  snapshot: nestdpmi saved with a client nested over its parent, restored, ends NESTDPMI OK")
     return fails
+
+
+def find_order_checks(exe, files, tmp):
+    """A FIND RETURNS A FOLDER'S NAMES IN ITS OWN ORDER (dosfs16.c), as a FAT directory's slots gave them --
+    Turbo Pascal 5.5's INSTALL tells its disk by the first. Files made B, C, A in a folder of their own --
+    more until the host's readdir order is not the sorted one (ext4 lists by hash) -- and findlist.com's
+    names must be that order."""
+    folder = os.path.join(tmp, "findorder")
+    os.makedirs(folder, exist_ok=True)
+    shutil.copy(files["findlist"], os.path.join(folder, "FINDLIST.COM"))
+    for n in ["B.TXT", "C.TXT", "A.TXT"] + [f"N{k}.TXT" for k in range(20)]:
+        open(os.path.join(folder, n), "w").close()
+        want = [n.upper() for n in os.listdir(folder)]
+        if len(want) >= 4 and want != sorted(want):
+            break
+    end, rows, _, out = run_rows(exe, [os.path.join(folder, "FINDLIST.COM")])
+    if want == sorted(want):
+        return [("findorder", f"the host lists the folder sorted ({want}), so the order is not tested")]
+    if end != "ended 0" or rows != want:
+        return [("findorder", f"findlist's names were\n{out}not, in the folder's order,\n" + "\n".join(want))]
+    print(f"  ok  a find returns the folder's own order: {', '.join(want)}")
+    return []
 
 
 def _listed(checks):                   # a helper's (key, message) list, as a section
@@ -2128,7 +2171,8 @@ def sections(msdos=True):
              _listed(lambda e, f, t: sound_checks(e, f["sbdemo"], t, f["pwmtest"]))),
             ("machine", is_(*MACHINE_KEYS), _listed(machine_checks)),
             ("snapshot", lambda k: k.startswith("snap"), _listed(snapshot_checks)),
-            ("cd", is_("cd"), _listed(lambda e, f, t: cd_checks(e, f["cdtest"], t)))]
+            ("cd", is_("cd"), _listed(lambda e, f, t: cd_checks(e, f["cdtest"], t))),
+            ("findorder", is_("findorder"), _listed(find_order_checks))]
     if msdos:                                          # no control breaks only these: the normal run's alone
         out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),
                 ("dos4gw", never, lambda e, f, t, fl: extender_programs(e, t, fl)),

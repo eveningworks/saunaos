@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 237 | 361 |
+| [The GUI](#the-gui) | 235 | 363 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **664** | **1086** |
+| **Total** | **662** | **1088** |
 <!-- END at-a-glance -->
 
 
@@ -762,8 +762,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)
 - [ ] A DOS program's own protected mode is CPL 0 alone: a gate, a privilege change or paging stops it
 - [ ] DPMI has no 1.0 functions, and a program that switches while a resident client (RTM) holds the host is refused
-- [ ] DOS snapshots refuse while DPMI clients are nested (gcc running cc1) -- save the chain of clients
-- [ ] DOS: a find returns a folder's names sorted, not in a disk's order -- Turbo Pascal 5.5's INSTALL unpacks before it copies UNPACK.COM
 - [ ] DOS from 16-bit protected mode lacks INT 33h's pointer calls, INT 10h's 11h, 1Bh and VBE's 4Fh, and EXEC; none for 32-bit clients
 - [ ] DOS's VESA lacks the 16-colour 104h and 106h, VBE 3.0's refresh rates and stereo, and a hardware cursor
 - [ ] DOS's VESA 102h (planar 800x600) refuses 4F06h and 4F07h: no scrolling or page flipping there
@@ -785,7 +783,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Windows programs' MSCDEX (kernel16.c) answers only 1500h-150Dh: no device requests, so no CD audio
 - [ ] DOS snapshots survive a w16 update: named fields with versions, QEMU's VMState shape (picked 2026-12-07)
 
-*46 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*48 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.
