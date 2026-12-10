@@ -65,6 +65,7 @@
 #define JIT_THRESHOLD  50            // arrivals before a block start is translated (LuaJIT's 56)
 #define JIT_GIVE_UP    32            // drops by a store before a block start is left to the interpreter, until a flush
 #define JIT_JC_BITS    12            // the jump cache: 4096 blocks, direct-mapped (QEMU's tb_jmp_cache)
+#define JIT_MEMO_BITS  6             // jseg_fill()'s memo: 64 selectors, direct-mapped
 
 // One block START -- with the DS and SS it is reached under, since a block's accesses are compiled
 // for them: code called with two data segments is two entries, not one translated over and over.
@@ -98,6 +99,13 @@ struct jit16 {
     uint8_t *buf;                    // the translator's output, before it is copied in
     int off;                         // turned off: a page of code could not be made executable again
     struct jblock *jc[1u << JIT_JC_BITS];   // a recently run block per (EIP, CS) slot: a hint, checked
+    struct jmemo {                   // w16's protected mode's selectors as jseg_fill() made them, by
+        uint16_t sel;                // (selector, desc_gen) -- which name one descriptor (cpu16.c, "A HIDDEN
+        uint8_t used, big;           // DESCRIPTOR THAT CHANGED"): Borland's far calls load CS millions of
+        uint32_t gen;                // times a second
+        const struct cpu16_desc *d;
+        struct cpu16_jseg g;
+    } memo[1u << JIT_MEMO_BITS], memo_tmp;
     struct jblock *unlink;           // dropped blocks whose incoming jumps still go to them
     uint32_t rlim[CPU16_SREGS];      // real mode's kept limits, as every real-mode block compiled them in
 };
@@ -117,26 +125,51 @@ static int tab_alloc(struct jit16 *j, uint32_t size) {
     return 0;
 }
 
-// The segment register `s` as translated 16-bit code reaches it: a data or code segment inside the
-// arena, its reach cut where the arena ends (the interpreter takes an access past it and decides).
-static void jseg_fill(struct cpu16 *c, int s) {
-    struct cpu16_jseg *g = &c->jseg[s];
-    const struct cpu16_desc *d = cpu16_seg(c, s);
-    *g = (struct cpu16_jseg){ 0, 0, 0 };
-    c->jseg_sel[s] = c->sreg[s];
-    if (s == S_SS) c->jseg_ss_big = d && (d->flags & CPU16_DF_BIG);
+// Selector `sel` as translated 16-bit code reaches it, from descriptor `d`: a data or code segment
+// inside the arena, its reach cut where the arena ends (the interpreter takes an access past it and
+// decides).
+static struct cpu16_jseg jseg_of(const struct cpu16 *c, const struct cpu16_desc *d) {
+    struct cpu16_jseg g = { 0, 0, 0 };
     // An expand-down segment keeps no reach: its accesses leave the block for the interpreter's check.
-    if (!d || !c->lin || (d->kind != D_DATA && d->kind != D_CODE) || (d->flags & CPU16_DF_DOWN)) return;
+    if (!d || !c->lin || (d->kind != D_DATA && d->kind != D_CODE) || (d->flags & CPU16_DF_DOWN)) return g;
     uint64_t k;
     if (d->flags & CPU16_DF_LIN) k = (uint32_t)(d->lin - c->lin_origin);
     else if (d->base && d->base >= c->lin && d->base < c->lin + c->lin_size) k = (uint64_t)(d->base - c->lin);
-    else return;
-    if (k >= c->lin_size) return;
+    else return g;
+    if (k >= c->lin_size) return g;
     uint64_t end = (uint64_t)d->limit + 1;
     if (end > c->lin_size - k) end = c->lin_size - k;
-    g->k = (uint32_t)k;
-    g->rend = (uint32_t)end;
-    g->wend = d->kind == D_DATA ? (uint32_t)end : 0;
+    g.k = (uint32_t)k;
+    g.rend = (uint32_t)end;
+    g.wend = d->kind == D_DATA ? (uint32_t)end : 0;
+    return g;
+}
+
+// `sel` in w16's own protected mode (not real mode's paragraphs, not the program's own tables): its
+// descriptor and reach, made once per descriptor generation.
+static const struct jmemo *memo_of(struct cpu16 *c, uint16_t sel) {
+    struct jit16 *j = c->jit;
+    // Never the others': gpm_desc() answers in a temporary, and a paragraph is no selector.
+    struct jmemo *m = c->real || c->gpm ? &j->memo_tmp : &j->memo[(sel >> 3) & ((1u << JIT_MEMO_BITS) - 1)];
+    if (m == &j->memo_tmp || !m->used || m->sel != sel || m->gen != c->desc_gen) {
+        const struct cpu16_desc *d = cpu16_desc_of(c, sel);
+        *m = (struct jmemo){ sel, 1, d && (d->flags & CPU16_DF_BIG), c->desc_gen, d, jseg_of(c, d) };
+    }
+    return m;
+}
+
+// The segment register `s` as translated 16-bit code reaches it (jseg_of()).
+static void jseg_fill(struct cpu16 *c, int s) {
+    c->jseg_sel[s] = c->sreg[s];
+    if (!c->real && !c->gpm) {
+        const struct jmemo *m = memo_of(c, c->sreg[s]);
+        c->jseg[s] = m->g;
+        if (s == S_SS) c->jseg_ss_big = m->big;
+        return;
+    }
+    const struct cpu16_desc *d = cpu16_seg(c, s);
+    c->jseg[s] = jseg_of(c, d);
+    if (s == S_SS) c->jseg_ss_big = d && (d->flags & CPU16_DF_BIG);
 }
 
 // c->jseg made true again: every register after a descriptor changed, else those loaded since.
@@ -238,6 +271,7 @@ void jit16_flush(struct cpu16 *c) {
     memset(j->tab, 0, (size_t)(j->tab_mask + 1) * sizeof *j->tab);
     j->tab_used = 0;
     j->top = 0;
+    memset(j->memo, 0, sizeof j->memo);  // a flush starts over: a test driver resets desc_gen with it
     j->st.flushes++;
 }
 
@@ -284,8 +318,43 @@ static struct jblock *jc_get(struct cpu16 *c, struct jit16 *j, uint32_t ip) {
 
 const uint8_t *jit16_wmap(const struct cpu16 *c) { return c->jit ? c->jit->wmap : 0; }
 
-const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip) {
+// A far transfer or INT n that reached THE DPMI HOST'S OWN STUB (bop_cs), whose one instruction is a
+// BOP answering in C -- INT 21h, 31h, 2Fh, 33h, 10h, a hooked vector chained to its default, an IRQ's
+// return: the BOP stepped here, as the interpreter would step it next, so the block goes on into the
+// program's code it returns to instead of leaving to the dispatcher (Jazz Jackrabbit asks INT 21h for
+// its file position a million times a second). Not unless both fit in the run, and the BOP sees the
+// time it runs at: `done`, the run's count not yet in c->steps, is added for it and taken off again.
+// From a 16-bit block only (c->cs32 is still the caller's: a delivery leaves it to the next fetch).
+// 1: done, c->ip where it went on; 0: not a stub's BOP, nothing done.
+static int host_stub(struct cpu16 *c, struct jit16 *j, uint64_t done) {
+    uint32_t avail;
+    const uint8_t *p;
+    if (!c->bop_cs || c->sreg[S_CS] != c->bop_cs || c->real || c->cs32 || c->cut || c->steps + done + 1 > c->jit_stop ||
+        !(p = cpu16_code_at(c, c->ip, &avail)) || avail < 2 || p[0] != 0xC4 || p[1] != 0xC4)
+        return 0;
+    c->steps += done;
+    cpu16_jit_step(c);
+    c->steps += 1 - done;
+    j->st.run_insns++;
+    j->st.far_bop++;
+    return 1;
+}
+
+const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip, uint64_t done) {
     struct jit16 *j = c->jit;
+    if (host_stub(c, j, done)) {
+        // A fault, an exit or a wait leaves through the interpreter's turn (jit16_run()); so does
+        // anything a block could not go on through -- and anything but a 16-bit block of w16's own
+        // protected mode, which is all a 16-bit block's body may jump into (a reflection is in real mode).
+        if (c->fault || c->exited) c->jit_early = 1;
+        if (c->fault || c->exited || c->cut || (c->flags & F_TF) || c->sreg[S_CS] == c->bop_cs || c->real ||
+            c->gpm || memo_of(c, c->sreg[S_CS])->big) {
+            j->st.lookup_miss++;
+            return 0;
+        }
+        ip = c->ip;
+        jseg_sync(c);                    // the call may have loaded any of them (ES:DI of a result)
+    }
     struct jblock *b = jc_get(c, j, ip);
     if (!b) { j->st.lookup_miss++; return 0; }
     j->st.lookup_hit++;
@@ -633,7 +702,8 @@ uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
 }
 
 uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp) {
-    const struct cpu16_desc *d = cpu16_desc_of(c, (uint16_t)sel);
+    const struct jmemo *m = memo_of(c, (uint16_t)sel);
+    const struct cpu16_desc *d = m->d;
     if (!d || d->kind != D_CODE || off > d->limit || (d->flags & CPU16_DF_BIG)) {
         c->jit->st.far_declined++;
         return 0;
@@ -642,7 +712,8 @@ uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp) 
     else c->r[R_SP].w = (uint16_t)sp;
     c->sreg[S_CS] = (uint16_t)sel;
     c->ip = off;
-    jseg_sync(c);
+    c->jseg_sel[S_CS] = (uint16_t)sel;   // the others are true: a block runs with c->jseg synced
+    c->jseg[S_CS] = m->g;
     c->jit->st.far++;
     return 1;
 }

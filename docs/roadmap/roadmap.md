@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 236 | 360 |
+| [The GUI](#the-gui) | 235 | 361 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **663** | **1085** |
+| **Total** | **662** | **1086** |
 <!-- END at-a-glance -->
 
 
@@ -772,8 +772,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] FAT12/16: format a floppy image (`mkfs -t fat`), and DOS 1.x's BPB-less 160/180 KB disks, told by the media byte
 - [ ] A partitioned disk image (.img with an MBR) through the loop device -- only a bare FAT volume mounts today
 - [ ] DOS: the disc chooser outside w16's sandbox (a portal), so hlpbroker mounts only a file the person picked there
-- [ ] w16's JIT parks the x87 state for every port call-out -- ~14.5 million in Quake's timedemo, the PIT's reads above all
-- [ ] A DPMI program's INT 21h leaves w16's translated code for the host's stub: Jazz Jackrabbit's intro, 22 million dispatcher runs in 20 s
+- [ ] w16's JIT does not chain a direct far CALL or JMP in 16-bit protected mode: each goes through jit16_far_to() and the jump cache
 - [ ] A DPMI client's TF gets no single-step exception, and a traced REP traps once, not per repetition
 - [ ] w16's JIT leaves a block at every own-protected-mode segment load to another selector: any changed hidden descriptor bumps desc_gen
 - [ ] DOS's selector 40h is unknown to DPMI's own calls (0006h, 000Bh) and to the DOS extension's pointers; only a segment register loads it
@@ -784,7 +783,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Windows programs' MSCDEX (kernel16.c) answers only 1500h-150Dh: no device requests, so no CD audio
 - [ ] DOS snapshots survive a w16 update: named fields with versions, QEMU's VMState shape (picked 2026-12-07)
 
-*45 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*46 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

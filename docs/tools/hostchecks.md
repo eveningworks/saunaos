@@ -1072,7 +1072,12 @@ the rest in the sweep. Each stays a standalone script with its own
   on a data load, a far CALL and a RETF); `cputest.asm` as a 486 and as a 386, translated and interpreted
   (1687h's processor, EFLAGS' AC through PUSHFD/POPFD, the 486's instructions or a 386's named stop);
   `latchtest.asm` (the display start taken as the retrace begins, the panning as it ends, and a picture
-  inside the retrace the frame before); and
+  inside the retrace the frame before); `pmloop.asm`, translated and interpreted alike (a 16-bit client's
+  INT 21h hook chaining on to the host's stub by a far JMP, as Borland's RTM's does, asked 4201h four
+  thousand times through a far CALL with the PIT latched after each -- the stubs' BOPs must run inside
+  blocks (`jit16.c`'s `host_stub()`) -- then a selector's base moved by 0007h and read through in a hot
+  loop; three controls: the BOP not counted, the BOP left to the dispatcher, the selector memo kept
+  across a descriptor change); and
   3000 mutated copies of each sample through
   the parser, loader and 8 emulated ms with no drive to touch. Under our
   COMMAND.COM (`run --shell`, a `.BAT`, or a folder: a prompt there):

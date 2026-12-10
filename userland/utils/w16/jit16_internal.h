@@ -106,10 +106,11 @@ enum { JIT_SREG_MOV, JIT_SREG_SP16, JIT_SREG_SP32, JIT_SREG_R16, JIT_SREG_R32 };
 #define JIT_SREG_BLOCK32 0x80u
 uint32_t jit16_sreg(struct cpu16 *c, uint32_t how, uint32_t sel, uint32_t val, uint32_t next);
 
-// An indirect exit's target (RET, JMP or CALL r/m) at `ip`: the translated block to jump into,
-// or NULL to leave to the dispatcher. Looks up, never translates -- the caller is a block, whose
-// code a translation could flush.
-const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip);
+// An indirect exit's target (RET, JMP or CALL r/m, a far transfer) at `ip`, `done` the run's count not
+// yet in c->steps: the translated block to jump into, or NULL to leave to the dispatcher with c->ip as
+// it is. Looks up, never translates -- the caller is a block, whose code a translation could flush --
+// but runs the DPMI host stub's BOP it finds there first (jit16.c's host_stub()).
+const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip, uint64_t done);
 // The write map (jit16.c): per arena byte, the live blocks that compiled it in, fields left out --
 // what a translated store into a code line tests before it runs on. NULL without an arena.
 const uint8_t *jit16_wmap(const struct cpu16 *c);

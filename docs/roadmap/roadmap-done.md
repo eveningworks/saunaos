@@ -886,6 +886,7 @@ them by title.
 - [x] DOS: CD audio -- a .cue's audio tracks played through MSCDEX's requests, timed by emulated time (Warcraft II's music)
 - [x] w16's JIT calls out 16-bit protected mode's segment loads, STI and POPF: Jazz Jackrabbit's intro, ~22 million each in 20 s
 - [x] w16's JIT ends 32-bit blocks at INT n
+- [x] A DPMI program's INT 21h leaves w16's translated code for the host's stub: Jazz Jackrabbit's intro, 22 million dispatcher runs in 20 s
 
 
 ## Hardware

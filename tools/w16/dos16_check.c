@@ -758,8 +758,9 @@ static int run_file(int argc, char **argv) {
                (unsigned long long)js->lookup_miss);
     if (js && jit_stats) printf("jit %llu MOVS copied in one piece\n", (unsigned long long)js->movs);
     if (js && jit_stats)
-        printf("jit %llu far transfers in 16-bit protected mode taken in a block, %llu left to the interpreter\n",
-               (unsigned long long)js->far, (unsigned long long)js->far_declined);
+        printf("jit %llu far transfers in 16-bit protected mode taken in a block, %llu left to the interpreter, "
+               "%llu host stubs run in a block\n",
+               (unsigned long long)js->far, (unsigned long long)js->far_declined, (unsigned long long)js->far_bop);
     if (js && jit_stats)
         printf("jit %llu segment loads in protected mode loaded by a block (a selector held already not counted), %llu left to the interpreter\n",
                (unsigned long long)js->sreg, (unsigned long long)js->sreg_declined);

@@ -95,6 +95,10 @@ What it asserts:
     tools/w16/dos/gpmjit.asm, its hot loops translated: a 32-bit and a 16-bit loop through DS reloaded with
     the same selector after the program moved its GDT entry, a far CALL to a moved code entry, PUSHFD's
     IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out
+  - THE DPMI HOST'S STUBS FROM TRANSLATED CODE (jit16.c's host_stub()): tools/w16/dos/pmloop.asm, a 16-bit
+    client whose INT 21h hook chains on by a far JMP (Borland's RTM's shape) asking 4201h four thousand
+    times through a far CALL, the PIT latched after each, then a selector's base moved four times and
+    read through in a hot loop -- the same sums translated and interpreted, the stubs' BOPs run in blocks
   - VESA (vbe16.c): tools/w16/dos/vbetest.asm a case a run -- 4F00h's and 4F01h's
     blocks; 101h's pixels in banks 0, 1 and 4, 4F09h's palette and the BIOS's pixel; 4F06h's
     1024-byte lines with 4F07h's start on line 480; the bank by WinFuncPtr's far call; 16, 24 and
@@ -165,7 +169,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm",
-           "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm"]
+           "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -507,6 +511,11 @@ CONTROLS = [
      "gpmjit"),
     ("a called-out MOV SS holds back a later trap", "cpu16.c", "    step(c);\n    c->trap_skip = 0;\n}",
      "    step(c);\n}", "gpmjit"),
+    ("a host stub's BOP is not counted", "jit16.c", "    c->steps += 1 - done;", "    c->steps -= done;", "pmloop"),
+    ("a host stub's BOP leaves the block", "jit16.c", "    if (host_stub(c, j, done)) {",
+     "    if (0 && host_stub(c, j, done)) {", "pmloop"),
+    ("a selector's memo outlives its descriptor", "jit16.c", "m->sel != sel || m->gen != c->desc_gen", "m->sel != sel",
+     "pmloop"),
     ("TF runs translated", "jit16.c", "((c->real || c->gpm) && (c->flags & F_TF))", "(c->real && (c->flags & F_TF))",
      "gpmjit"),
     ("4Ah moves PSP:2", "dos16.c", "    return ok(d);                                      // PSP:2 stays",
@@ -1837,6 +1846,29 @@ def sec_interpreted(exe, files, tmp, fail):
             print(f"  ok  {name} interpreted: {end}, the screen reads {rows[-1]!r}, as translated")
 
 
+PMLOOP = ["ended 0", "row 0 SUM 011C6C80", "row 2 WIN 00111100"]   # 4000 x 1234h; 256 x each row's word
+
+
+def sec_pmloop(exe, files, tmp, fail):
+    """INT 21h through the DPMI host's stub from translated code: the interpreter's sums, the BOPs in blocks."""
+    got = {}
+    for how in ("jit", "no-jit"):
+        out = subprocess.run([exe, "run", files["pmloop"], "--jit-stats" if how == "jit" else "--no-jit"],
+                             capture_output=True, text=True, errors="replace", cwd=os.path.dirname(files["pmloop"])).stdout
+        got[how] = [ln for ln in out.splitlines() if ln.startswith(("ended", "stopped", "row "))]
+        if how == "jit":
+            stubs = re.search(r"(\d+) host stubs run in a block", out)
+    if got["jit"] != got["no-jit"] or [ln for ln in got["jit"] if not ln.startswith("row 1 ")] != PMLOOP:
+        fail("pmloop", "pmloop translated:\n  " + "\n  ".join(got["jit"]) + "\ninterpreted:\n  " +
+             "\n  ".join(got["no-jit"]) + "\nnot both\n  " + "\n  ".join(PMLOOP) + " (and one PIT sum)")
+    elif not stubs or int(stubs.group(1)) < 1000:
+        fail("pmloop", "pmloop's INT 21h left translated code for the host's stub: " +
+             (stubs.group(0) if stubs else "no JIT stats"))
+    else:
+        print(f"  ok  pmloop: INT 21h through a hook to the host's stub, {stubs.group(1)} BOPs run in blocks, "
+              f"the PIT and a moved selector read as the interpreter reads them")
+
+
 def sec_shell(name, exe, files, tmp, fail):
     what, args, end, rows = SHELL[name]
     out = subprocess.run([exe, "run", files[what]] + args, capture_output=True, text=True, errors="replace")
@@ -2016,7 +2048,7 @@ def sections(msdos=True):
     out += [("interpreted", is_(*INTERPRETED), sec_interpreted)]
     out += [(n, is_(SHELL[n][0]), functools.partial(sec_shell, n)) for n in SHELL]
     out += [(n, is_(n), functools.partial(sec_pestd, n)) for n in ("pestd", "pestmsg")]
-    out += [("big", is_("big"), sec_big), ("stop", is_("stop"), sec_stop),
+    out += [("big", is_("big"), sec_big), ("stop", is_("stop"), sec_stop), ("pmloop", is_("pmloop"), sec_pmloop),
             ("mouse", lambda k: k.startswith("mouse"), _listed(lambda e, f, t: mouse_checks(e, f["mousetest"]))),
             ("pixels", is_("pixels"), sec_pixels),
             ("gfx", lambda k: k.startswith("gfx"), _listed(lambda e, f, t: gfx_checks(e, f["gfxtest"]))),

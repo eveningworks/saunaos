@@ -761,6 +761,60 @@ numbers, POP r/m (5.2 million), and INT n ending its 32-bit blocks.
   handler, ES loads, a DS change, ENTER, POP r/m, POPFD), against the
   interpreter; six positive controls in `cpu16_hostcheck.py`.
 
+### The DPMI host's stubs inside a block, segments by memo -- BUILT 2026-12-10
+
+After the segment loads, Jazz's intro still went back to the dispatcher
+22.4 million times in 20 emulated seconds. Every one was the same call:
+INT 21h 4201h, Borland's FilePos, 1.1 million a second, reaching the
+host's stub through RTM's INT 21h hook, which chains on by a far JMP --
+so `jit16_far()` alone never saw it arrive. Each call is six far
+transfers (a far CALL, a CALL FAR [m], the INT, RTM's JMP FAR [m], two
+RETFs): all 133 million of Jazz's.
+
+- **The stub's BOP runs in the block's jump-cache lookup**
+  (`jit16.c`'s `host_stub()`, called from `jit16_lookup()`): every way
+  there -- INT n, a far JMP or CALL, a RETF -- ends in that lookup of
+  the new CS:IP, so the BOP is stepped there, as the interpreter would
+  step it next, and the block goes on into the program's code it
+  returned to. QEMU's user-mode syscalls and DOSBox's callbacks leave
+  their loop instead; leaving here cost a dispatcher run, a full
+  `jseg_sync()` and the interpreter's turn, theirs a hash lookup. The
+  BOP sees the time it runs at: the block passes its count not yet in
+  `c->steps` (r15), which is added for the step and taken off again.
+  Only from a 16-bit block, only when both instructions fit in the run,
+  and the block goes on only into w16's own 16-bit protected mode; a
+  fault, a wait, a reflection to real mode, a cut or a descriptor
+  change leaves for the dispatcher with the interpreter's state.
+- **A selector's reach is remembered by (selector, `desc_gen`)**
+  (`memo_of()`, 64 entries): `jseg_fill()` and `jit16_far_to()` looked
+  its descriptor up and worked its reach out again at every far
+  transfer. Only in w16's own protected mode -- `gpm_desc()` answers in
+  a temporary, and a paragraph is no selector -- and cleared by a
+  flush, which a test driver pairs with a reset `desc_gen`. A far
+  transfer refills only CS's entry.
+- **Not done: a direct far CALL or JMP is not chained** -- 22 million
+  of the 133 million, an estimated 3% of Jazz's time; the RETFs and the
+  far transfers through memory are indirect and already take the jump
+  cache (roadmap).
+- **Measured** on the dev host (an -O2 `dos16_check`, `time()` pinned,
+  the same instructions and the same memory digest before and after):
+  Jazz's intro 9.7 -> 8.5 s for 20 emulated seconds, dispatcher runs
+  22.4 M -> 160 k; Duke, Quake's timedemo, DOOM and Heretic unchanged
+  within noise. Of the 8.5 s, 60% is still C: the jump cache's lookups
+  (~11%) and the INT's own delivery, BOP and IRET through the
+  interpreter (~15%).
+- **The x87 parking at port call-outs is no longer a cost**: Quake's
+  timedemo makes 111 thousand port call-outs now (14.5 million when
+  the item was written), spends 93% of the host's time in translated
+  code, and `cpu16_x87_park()` is not in its profile; the roadmap item
+  went.
+- **Tested** by `dos16_hostcheck.py`'s `pmloop` (`tools/w16/dos/pmloop.asm`):
+  INT 21h through a hook chaining on by a far JMP, four thousand times,
+  the PIT latched after each, then a selector's base moved and read in
+  a hot loop -- translated and interpreted alike, the stubs' BOPs run
+  in blocks; three controls (the BOP not counted, the BOP left to the
+  dispatcher, the memo kept across a descriptor change).
+
 ## The oracle
 
 Every stage keeps the interpreter as the reference:

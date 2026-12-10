@@ -1068,7 +1068,7 @@ static void callout(struct jx *x, uint32_t next, int op, const uint8_t *p, uint3
 
 // An indirect end (RET, JMP or CALL r/m) to r9d, `n` instructions done: straight into the block
 // translated there when jit16_lookup() has one and the budget is not spent, else to the dispatcher.
-// The lookup is C that touches no x87, so the live state is not parked for it.
+// The lookup may park the x87 (a DPMI host stub's BOP): a block's start never assumes it live.
 static void exit_r9(struct jx *x, uint32_t n) {
     struct em *e = &x->e;
     struct loc l = { 0, OFF_IP, 0 };
@@ -1078,6 +1078,7 @@ static void exit_r9(struct jx *x, uint32_t n) {
     to_stub(x, s);
     b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);                  // mov rdi, rbx
     b1(e, 0x44); b1(e, 0x89); b1(e, 0xCE);                  // mov esi, r9d
+    b1(e, 0x4C); b1(e, 0x89); b1(e, 0xFA);                  // mov rdx, r15: the run's count
     b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_lookup);   // mov rax, jit16_lookup
     b1(e, 0xFF); b1(e, 0xD0);                               // call rax
     b1(e, 0x48); b1(e, 0x85); b1(e, 0xC0);                  // test rax, rax
