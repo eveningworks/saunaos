@@ -18,11 +18,7 @@ extern "C" {
 // This is NOT exposed to ring-3 processes -- user-space allocation is
 // the separate SYS_SBRK mechanism (process.c/echo_test.c), which grows
 // a process's own private address space instead. kmalloc/kfree are for
-// kernel-space code only; first real caller: the window manager's
-// per-window app state for multi-instance apps (see gui_apps.h's
-// `multi_instance` flag and kernel/shell/calculator.c) -- previously every
-// app's state was a single static struct because there was nothing
-// else to allocate it from.
+// kernel-space code only.
 //
 // Not interrupt-safe or reentrant -- see heap_core.c's top comment.
 
@@ -33,9 +29,8 @@ void heap_init(void);
 // contents, same convention as the standard library's malloc().
 void *kmalloc(size_t size);
 
-// kmalloc() + zero-fills the returned block -- convenience for the
-// common "allocate a fresh state struct" case (window_set_state()
-// callers almost always want this, not raw kmalloc()).
+// kmalloc() + zero-fills the returned block -- the usual choice for a
+// fresh state struct.
 void *kzalloc(size_t size);
 
 // Frees a pointer previously returned by kmalloc()/kzalloc(). Safe
