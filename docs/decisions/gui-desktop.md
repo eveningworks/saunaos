@@ -103,6 +103,14 @@ old 76px square-cell pitch only about seven characters fit, so
 pitch had to widen too. `gfx_draw_string_clipped()` is what does the
 cutting, per `docs/gui-guidelines.md`'s first rule.
 
+**Since 2026-12-10 the CELL stretches; the label does not.** A fixed
+pitch put everything whole columns left over past the last one -- 110
+px on the right of a 1920 px desktop against 16 on the left. The grid
+now shares that out across the columns and rows, as KDE Plasma's folder
+view does; the column COUNT is still the natural pitch's, so a saved
+col,row is the same cell, and a label still clips at the 13-character
+width, centred in the wider cell.
+
 ## The Control Panel's applets are a registry table, not gui_apps
 
 **HISTORICAL (2026-08-17): `apps/control_panel.c` is deleted.** Control

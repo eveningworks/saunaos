@@ -286,30 +286,45 @@ static int icon_col_w(void) {
     return w < icon_px() + 8 ? icon_px() + 8 : w;
 }
 
-// The icon is CENTRED in its column (every desktop's arrangement); the
-// cell's own x stays the column's left edge, which is what the grid,
-// the drag and the saved positions speak.
-static int icon_dx(void) { return (icon_col_w() - icon_px()) / 2; }
+static int usable_h(void) { return (screen_h - taskbar_h) - DESKTOP_ICON_START_Y; }
+static int usable_w(void) { return screen_w - 2 * DESKTOP_ICON_X; }
 
 // Rows that fit above the taskbar at the current size -- what the
-// default layout wraps at, and what a reflow after a size change keeps
-// every icon within.
+// default layout wraps at, what a drop is clamped to, and what a reflow
+// after a size change keeps every icon within.
 static int rows_that_fit(void) {
-    int usable_h = (screen_h - taskbar_h) - DESKTOP_ICON_START_Y;
-    int per_col = usable_h / row_h();
+    int per_col = usable_h() / row_h();
     return per_col < 1 ? 1 : per_col;
 }
 
+// THE PITCH IS STRETCHED to share out what whole columns and rows leave
+// over, KDE Plasma's folder view's extra spacing: a fixed pitch put all
+// of it past the last column, a gap on the right up to a column wide.
+// The COUNTS are the natural pitch's, so a saved col,row means the same
+// cell at a given size; the content keeps its natural size, centred in
+// the column (cell_pad()) and at the top of the row.
 static struct icon_grid current_grid(void) {
     struct icon_grid g;
     g.origin_x = DESKTOP_ICON_X;
     g.origin_y = DESKTOP_ICON_START_Y;
-    g.cell_w = icon_col_w();
-    g.cell_h = row_h();
-    g.cols = screen_w / icon_col_w();
+    g.cols = usable_w() / icon_col_w();
     if (g.cols < 1) g.cols = 1;
+    g.cell_w = usable_w() / g.cols;
+    if (g.cell_w < icon_col_w()) g.cell_w = icon_col_w();
+    g.cell_h = usable_h() / rows_that_fit();
+    if (g.cell_h < row_h()) g.cell_h = row_h();
     return g;
 }
+
+// How far the natural column sits inside a stretched cell -- added to
+// everything measured from a cell's left: the icon, its label, its
+// highlight and the rename box.
+static int cell_pad(void) { return (current_grid().cell_w - icon_col_w()) / 2; }
+
+// The icon is CENTRED in its column (every desktop's arrangement); the
+// cell's own x stays the column's left edge, which is what the grid,
+// the drag and the saved positions speak.
+static int icon_dx(void) { return (icon_col_w() - icon_px()) / 2 + cell_pad(); }
 
 // Formats "col,row" into `out` (at least 12 bytes) -- no snprintf in
 // this freestanding build, so a small local decimal formatter, same
@@ -1231,7 +1246,7 @@ static void icon_box(const struct icon_grid *g, int i, int *x, int *y, int *w, i
 // can pass a dragged icon's offset position and the damage the grid's,
 // with one derivation of the size either way.
 static void icon_hl_rect(int cell_x, int cell_y, int *x, int *y, int *w, int *h) {
-    *x = cell_x + 2;
+    *x = cell_x + 2 + cell_pad();
     *y = cell_y - 4;
     *w = icon_col_w() - 4;
     *h = icon_px() + 4 + label_h() + 6;
@@ -1261,7 +1276,7 @@ static int label_lines(const char *name) {
 // then, as in Explorer's "underline icon titles" mode.
 static void draw_label(int cell_x, int label_y, const char *name, uint32_t fg, int underline) {
     int max_w = icon_col_w() - 4;
-    int left = cell_x + 2;
+    int left = cell_x + 2 + cell_pad();
     char line[64];
     const char *rest = name;
     for (int n = 0; n < DESKTOP_LABEL_LINES && *rest; n++) {
@@ -2226,6 +2241,7 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
 
     int col, row;
     icon_drag_update(&drag, &g, mx, my, &col, &row);
+    if (row >= rows_that_fit()) row = rows_that_fit() - 1;   // as a group's: never below the taskbar
     nearest_free_cell(&g, col, row, drag.index, &col, &row);
     damage_icon_row(&g, drag_py); // wherever it was last dragged to...
     // A pulled-in icon DRAGGED back onto the cell it is shown in was put
@@ -2893,7 +2909,7 @@ static int rename_rect(int *x, int *y, int *w, int *h) {
     struct icon_grid g = current_grid();
     int cx, cy;
     icon_grid_cell_rect(&g, icon_col[g_rename], icon_row[g_rename], &cx, &cy);
-    *x = cx + 2;
+    *x = cx + 2 + cell_pad();
     *y = cy + icon_px() + 2;
     *w = icon_col_w() - 4;
     *h = ugfx_char_h() + 6;

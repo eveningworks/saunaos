@@ -1244,6 +1244,13 @@ from the default (a sound card, a USB mouse, `--reboot`).
   in the Recycle Bin, a selection whose paths are past `SPAWN_ARGS_MAX`
   and so need `base/uargbatch.h`'s several spawns. Its positive control
   is the build before: 64 icons in all.
+- **`desktop_grid_test.py`** -- where a dropped desktop icon may land:
+  one icon dragged by the taskbar must keep its whole box (`gui icons
+  --json`) above it, as a group drop always did, and one dropped at the
+  far right must be as far from the screen's edge as the first column
+  is from the left -- the grid shares out what whole columns leave
+  over. Its positive control is the build before: the drop saved a row
+  under the taskbar, and the right margin was the leftover's.
 - **`folder_options_test.py`** -- the desktop following the File
   Manager's Folder Options (`~/.config/files.conf`, `base/ufolderopts.h`) and
   the one double-click time (`system.double_click`, `base/udclick.h`), in

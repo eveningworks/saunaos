@@ -162,6 +162,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `deeppath_gui_test.py` -- A path past 255 bytes on the desktop and in the File Manager
 - `desktop_drop_test.py` -- dropping onto desktop icons, and their art
 - `desktop_entries_test.py` -- Drive the .desktop entry system: the ShowIn= key, and live reload
+- `desktop_grid_test.py` -- where a dropped desktop icon may land
 - `desktop_many_test.py` -- a desktop with more icons than its old table
 - `desktop_menu_test.py` -- the desktop's menus, its glass, Rename and Properties
 - `devmgr_test.py` -- The Device Manager: its tree is drawn, its views switch, and Disable works
