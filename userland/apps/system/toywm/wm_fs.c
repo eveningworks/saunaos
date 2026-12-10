@@ -1,5 +1,5 @@
 // See wm_fs.h.
-#include "apps/system/toywm/wm_fs.h"
+#include "wm_fs.h"
 #include "rt/sys.h"
 #include <string.h>
 #include <stdio.h>

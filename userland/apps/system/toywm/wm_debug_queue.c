@@ -3,7 +3,7 @@
 // guest time. See wm_debug.c for the layout.
 #include "wm_debug_internal.h"
 #include "base/ugrow.h"   // `gui input`'s steps
-#include "apps/system/toywm/wm_rawin.h"
+#include "wm_rawin.h"
 
 // ---------------------------------------------------------------------
 // Synthetic input queue

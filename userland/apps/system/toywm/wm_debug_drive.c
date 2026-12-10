@@ -3,7 +3,7 @@
 // the layout.
 #include "wm_debug_internal.h"
 #include "gui_apps.h"
-#include "apps/system/toywm/wm_priv.h"
+#include "wm_priv.h"
 
 // ---------------------------------------------------------------------
 // Driving

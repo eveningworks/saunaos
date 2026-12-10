@@ -3,7 +3,7 @@
 // background (desktop_wallpaper.c) and the thumbnails (desktop_thumbs.c)
 // were split out 2026-12-10 as concerns of their own; desktop_internal.h
 // is what they share with this file.
-#include "apps/system/toywm/wm_watch.h" // desktop_poll_config()'s change counter
+#include "wm_watch.h" // desktop_poll_config()'s change counter
 #include "desktop.h"
 #include "desktop_internal.h"
 #include "base/usetting.h" // the MERGED registry: these settings are declared, not registered
@@ -18,16 +18,16 @@
 #include "build_date.h" // GENERATED, and included ONLY here -- see gen_version.sh
 #include "kapi.h"
 #include "rt/sys.h"
-#include "apps/system/toywm/wm_rawin.h"
+#include "wm_rawin.h"
 #include "base/icon_grid.h"
 #include <stdio.h>
-#include "apps/system/toywm/wm_conf.h"
+#include "wm_conf.h"
 #include "media/icon_cache.h"
 #include "base/ufiletype.h"  // a file's icon, by its type
 #include "base/uopen.h"      // what a launcher opens, for a file dropped on it
 #include "caltime.h"         // cal_rtc_to_epoch(), for a file's age
 #include "crash_notice.h"   // the Undo card
-#include "apps/system/toywm/wm_log.h"
+#include "wm_log.h"
 #include "media/uimg.h"
 #include "ui/uui_label.h"  // uui_label_wrap_next() -- the caption's wrap
 #include "media/uclip.h"      // the desktop's Copy/Cut/Paste ride the system clipboard

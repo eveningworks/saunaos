@@ -2,7 +2,7 @@
 #include "wm_internal.h"
 #include "wm_prof.h"
 #include "wm_shadow.h"
-#include "apps/system/toywm/wm_conf.h"
+#include "wm_conf.h"
 #include "base/uconf.h"
 #include "ui/ugfx.h"
 #include <stdlib.h>

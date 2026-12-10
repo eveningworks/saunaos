@@ -14,7 +14,7 @@
 // concern with its own external contract, exactly the split that
 // produced desktop.c/start_menu.c/context_menu.c. See wm.c's top
 // comment.
-#include "apps/system/toywm/wm_watch.h" // WIN_EV_FSWATCH / WIN_EV_SETTING land there
+#include "wm_watch.h" // WIN_EV_FSWATCH / WIN_EV_SETTING land there
 #include <stdlib.h>   // malloc: the client widget map
 #include <string.h>   // memcpy: a long title's pieces
 #include "wm_internal.h"
@@ -49,7 +49,7 @@
 #include "ui/utheme.h"
 #include "ui/uui_primitives.h" // uui_hit() -- the popup route walk
 #include "rt/sys.h"
-#include "apps/system/toywm/wm_log.h"
+#include "wm_log.h"
 
 // --- delivering events to clients ------------------------------------
 //

@@ -5,7 +5,7 @@
 #include "crash_notice.h"
 #include "base/ulog.h"
 #include "base/usetting.h"
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_generation()
+#include "wm_conf.h"   // wm_setting_generation()
 #include "kapi.h"
 #include "rt/sys.h"
 #include "query_abi.h"

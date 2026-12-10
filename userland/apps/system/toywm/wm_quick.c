@@ -16,7 +16,7 @@
 #include "osk.h"
 #include "media/icon_cache.h"
 #include "base/usetting.h"
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_generation()
+#include "wm_conf.h"   // wm_setting_generation()
 #include "ui/uui_primitives.h"
 #include "ui/utheme.h"
 #include "kapi.h"

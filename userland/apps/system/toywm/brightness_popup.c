@@ -3,7 +3,7 @@
 #include "wm_internal.h"
 #include <stdlib.h>   // free
 #include <string.h>   // strdup
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_set(): written behind
+#include "wm_conf.h"   // wm_setting_set(): written behind
 #include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
 #include "brightness_popup.h"

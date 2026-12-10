@@ -5,8 +5,8 @@
 #include "desktop.h"
 #include "desktop_internal.h"
 #include "wm_internal.h"
-#include "apps/system/toywm/wm_watch.h"   // WM_TOPIC_THUMBS: the cache changed
-#include "apps/system/toywm/wm_log.h"
+#include "wm_watch.h"   // WM_TOPIC_THUMBS: the cache changed
+#include "wm_log.h"
 #include "base/ufiletype.h"
 #include "base/ufolderopts.h"
 #include "base/ulistdir.h"

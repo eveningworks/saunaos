@@ -1,11 +1,11 @@
 // See wm_anim.h.
-#include "apps/system/toywm/wm_watch.h" // the effect options' change counter
+#include "wm_watch.h" // the effect options' change counter
 #include "wm_internal.h"
 #include "wm_anim.h"
 #include "wm_shadow.h"
 #include "wm_taskbar.h"
 #include "wm_log.h"   // the anim-end gap says so when it fires
-#include "apps/system/toywm/wm_conf.h"
+#include "wm_conf.h"
 #include "base/uconf.h"
 #include "base/utween.h"
 #include "base/ueffect.h" // the shatter effect's own options

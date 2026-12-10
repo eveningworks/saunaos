@@ -15,7 +15,7 @@
 #include "rt/sys.h"
 #include "base/usetting.h"
 #include "base/uconf.h"
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_generation()
+#include "wm_conf.h"   // wm_setting_generation()
 
 #define SET_LIST   "system.keyboard.layouts"
 #define SET_ACTIVE "system.keyboard.layout"

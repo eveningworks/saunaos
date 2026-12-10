@@ -6,7 +6,7 @@
 #include "desktop_internal.h"
 #include "wm_internal.h"
 #include "wm_background.h"   // a live frame, drawn where the picture would be
-#include "apps/system/toywm/wm_log.h"
+#include "wm_log.h"
 #include "base/usetting.h"
 #include "base/uworker.h"      // the decode, off the frame
 #include "base/uwallpaper.h"   // which of a picture's sizes fits the screen

@@ -54,7 +54,7 @@
 #include "media/icon_cache.h" // icon_cache_defer()
 #include <sys/mman.h>     // mlockall
 #include <stdlib.h>
-#include "apps/system/toywm/wm_log.h"
+#include "wm_log.h"
 #include "wm_login.h"     // wm_login_prepare()
 
 // 150 ms: comfortably above any ordinary frame (a full 1280x720 repaint

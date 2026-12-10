@@ -14,7 +14,7 @@
 #include "kapi.h"
 #include "rt/sys.h"
 #include "query_abi.h"
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_generation()
+#include "wm_conf.h"   // wm_setting_generation()
 #include "base/udrive.h"
 #include "base/uworker.h"   // the list, read off the frame
 #include <errno.h>

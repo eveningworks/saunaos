@@ -13,7 +13,7 @@
 #include "base/uconf.h"   // `gui frameio`
 #include "base/uworker.h"
 #include "media/icon_cache.h"
-#include "apps/system/toywm/wm_watch.h"
+#include "wm_watch.h"
 
 static const char *pacing_name(void) {
     switch (wm_pacing()) {

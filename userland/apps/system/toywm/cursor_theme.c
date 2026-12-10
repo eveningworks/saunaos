@@ -2,12 +2,12 @@
 // cursor_theme.h for the layering and the two kinds of shape.
 
 #include "cursor_theme.h"
-#include "apps/system/toywm/wm_fs.h"
+#include "wm_fs.h"
 #include "kapi.h"
 #include "setting.h" // not part of the kapi.h umbrella -- see kernel/include/README.md
 #include <stddef.h>
-#include "apps/system/toywm/wm_log.h"
-#include "apps/system/toywm/wm_conf.h"
+#include "wm_log.h"
+#include "wm_conf.h"
 #include "base/uconf.h"
 
 // The shared file every setting here lives in, per CLAUDE.md's rule

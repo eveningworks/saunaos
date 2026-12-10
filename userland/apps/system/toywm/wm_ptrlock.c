@@ -18,8 +18,8 @@
 // the lock is in force the frame keeps reporting the lock point, so the
 // locked window hears no position, only no motion.
 #include "wm_internal.h"
-#include "apps/system/toywm/wm_ptrlock.h"
-#include "apps/system/toywm/wm_overlay.h"   // wm_overlay_any_open()
+#include "wm_ptrlock.h"
+#include "wm_overlay.h"   // wm_overlay_any_open()
 #include "rt/sys.h"
 #include "win_proto.h"
 #include "base/ulog.h"

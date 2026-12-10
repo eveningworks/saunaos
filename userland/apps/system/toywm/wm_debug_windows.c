@@ -12,7 +12,7 @@
 #include "confirm_dialog.h"
 #include "leave_page.h"
 #include "ui/uui_primitives.h"   // uui_hit() -- `gui sync`
-#include "apps/system/toywm/wm_rawin.h"
+#include "wm_rawin.h"
 
 static const char *state_name(enum window_state s) {
     switch (s) {

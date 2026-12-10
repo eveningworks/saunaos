@@ -1,12 +1,12 @@
 // See wm_conf.h.
-#include "apps/system/toywm/wm_conf.h"
+#include "wm_conf.h"
 #include "base/uconf.h"
 #include "rt/sys.h"
 #include <string.h>
 #include <stdlib.h>
 #include "base/uworker.h"   // writes, behind
 #include "base/usetting.h"  // wm_setting_set()
-#include "apps/system/toywm/wm_log.h"   // wm_logf
+#include "wm_log.h"   // wm_logf
 
 // THE FILE HALF MOVED TO base/uconf.h when it got a second caller (the
 // File Manager's ~/.config/files.conf). These three stay as the WM's own

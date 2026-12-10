@@ -1,7 +1,7 @@
 // Pushed configuration for the compositor -- see wm_watch.h.
-#include "apps/system/toywm/wm_watch.h"
-#include "apps/system/toywm/wm_log.h"
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_generation(), defined here
+#include "wm_watch.h"
+#include "wm_log.h"
+#include "wm_conf.h"   // wm_setting_generation(), defined here
 #include "wm_internal.h"   // wm_render_reset()
 #include <stdio.h>
 #include <string.h>

@@ -12,7 +12,7 @@
 #include "media/icon_cache.h"
 #include "kapi.h"
 #include "rt/sys.h"
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_generation()
+#include "wm_conf.h"   // wm_setting_generation()
 #include "base/usetting.h"
 
 // INFO rather than GET: the one op that carries the range and the

@@ -15,7 +15,7 @@
 #include "wm_spawn.h"
 #include <pthread.h>
 #include "rt/sys.h"
-#include "apps/system/toywm/wm_log.h"   // wm_logf
+#include "wm_log.h"   // wm_logf
 
 extern char **environ;
 

@@ -3,7 +3,7 @@
 // this reads and mutates (windows[], dragging/resizing, etc.) and
 // wm.c's top comment for why that sharing is fine here.
 #include "wm_internal.h"
-#include "apps/system/toywm/wm_ptrlock.h"
+#include "wm_ptrlock.h"
 #include "wm_setup_hold.h"
 #include "wm_shadow.h"
 #include "wm_anim.h"   // wm_damage_window_rect(): a window's rect plus its shadow

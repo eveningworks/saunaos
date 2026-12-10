@@ -50,8 +50,8 @@
 // commits on release needs both halves to arrive. That last clause is
 // literal for the keyboard now: a key event carries which edge it is.
 #include "wm_internal.h"
-#include "apps/system/toywm/wm_rawin.h"
-#include "apps/system/toywm/wm_ptrlock.h"
+#include "wm_rawin.h"
+#include "wm_ptrlock.h"
 #include "rt/sys.h"
 #include "win_proto.h"
 #include "keyboard.h"   // KEY_SHIFT / KEY_MOD_* -- the four modifier keys

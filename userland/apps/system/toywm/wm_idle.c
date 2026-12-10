@@ -7,7 +7,7 @@
 #include "base/upriv.h"
 #include <pwd.h>
 #include <unistd.h>
-#include "apps/system/toywm/wm_conf.h"
+#include "wm_conf.h"
 #include "base/uconf.h"
 #include "wm_log.h"
 #include "wm_rawin.h"

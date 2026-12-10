@@ -10,7 +10,7 @@
 #include <time.h>
 #include <locale.h>
 #include "base/udate.h"
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_generation()
+#include "wm_conf.h"   // wm_setting_generation()
 #include "rt/sys.h"
 #include "wm_tray.h"
 #include "calendar_popup.h"   // its clock card ticks with the tray's

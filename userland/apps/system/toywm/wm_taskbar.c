@@ -1,6 +1,6 @@
 // The taskbar strip's layout and click routing -- see wm_taskbar.h for
 // what it does and why it is one file rather than three walks.
-#include "apps/system/toywm/wm_watch.h" // taskbar_poll_config()'s change counter
+#include "wm_watch.h" // taskbar_poll_config()'s change counter
 #include "wm_internal.h"
 #include "wm_taskbar.h"
 #include "base/usetting.h" // the MERGED registry -- see setting_get()
@@ -10,7 +10,7 @@
 #include "ui/uui.h"
 #include "kapi.h"
 #include "rt/sys.h"
-#include "apps/system/toywm/wm_conf.h"   // struct setting_msg, SETTING_OP_*
+#include "wm_conf.h"   // struct setting_msg, SETTING_OP_*
 #include "wm_tooltip.h"
 #include "start_menu.h"   // start_menu_open
 #include "wm_peek.h"

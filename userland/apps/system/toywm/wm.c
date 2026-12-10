@@ -15,14 +15,14 @@
 // docs/decisions.md's "A window is drawn only where it can be seen"). A
 // WM_REDRAW() with no damage reported is a full-screen frame, charged to
 // its call site (`gui frames`).
-#include "apps/system/toywm/wm_watch.h" // the config pollers' change counters
+#include "wm_watch.h" // the config pollers' change counters
 #include <limits.h>
 #include <stdlib.h>   // free: the client widget map; realloc: the window table
 #include <string.h>   // a window's title, copied to fit
 #include "wm_internal.h"
 #include "wm_spawn.h"   // launches start off the frame
 #include <stdio.h>      // asprintf
-#include "apps/system/toywm/wm_conf.h"   // writes behind: poll and drain
+#include "wm_conf.h"   // writes behind: poll and drain
 #include "base/uopen.h"     // uopen_exec_argv(): an entry's Exec= line as words
 #include "wm_shadow.h"
 #include "wm_glass.h"
@@ -91,9 +91,9 @@ static int switcher_app_key(int key) {
 #include "cursor_theme.h"
 #include "kapi.h"
 #include "rt/sys.h"
-#include "apps/system/toywm/wm_log.h"
-#include "apps/system/toywm/wm_rawin.h"
-#include "apps/system/toywm/wm_ptrlock.h"
+#include "wm_log.h"
+#include "wm_rawin.h"
+#include "wm_ptrlock.h"
 
 struct window **windows = NULL;
 int window_count = 0;

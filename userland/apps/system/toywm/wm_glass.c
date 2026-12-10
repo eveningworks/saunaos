@@ -14,7 +14,7 @@
 #include "brightness_popup.h"
 #include "context_menu.h"
 #include "wm_taskbar.h"
-#include "apps/system/toywm/wm_conf.h"
+#include "wm_conf.h"
 #include "base/usetting.h"
 #include "ui/ugfx.h"
 #include "wm_switcher.h"

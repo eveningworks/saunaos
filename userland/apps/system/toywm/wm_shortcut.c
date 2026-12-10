@@ -12,7 +12,7 @@
 // settings registry and re-read when the filesystem generation moves --
 // the same poll the wallpaper and the taskbar already use, because a
 // compositor is a process and has no other way to hear about a write.
-#include "apps/system/toywm/wm_watch.h" // wm_shortcut_poll()'s change counter
+#include "wm_watch.h" // wm_shortcut_poll()'s change counter
 #include "wm_internal.h"
 #include "wm_spawn.h"   // starts programs off the frame
 #include "wm_setup_hold.h"

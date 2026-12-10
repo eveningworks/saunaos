@@ -4,13 +4,13 @@
 // linked in through the Makefile's EXTRA_OBJS_toywm.
 #include "media/uclip.h"   // uclip_set_wait_ms()
 #include "rt/sys.h"
-#include "apps/system/toywm/wm.h"
+#include "wm.h"
 #include "base/ubootcfg.h"   // ubootcfg_cmdline(), ubootcfg_onoff_in()
 #include "base/usetting.h"   // usetting_session_apply()
 #include "ui/ugfx.h"        // ugfx_simd_set()
 #include <stdlib.h>
 #include <string.h>
-#include "apps/system/toywm/wm_internal.h"
+#include "wm_internal.h"
 
 int main(int argc, char **argv) {
     // `--greeter`: the login screen (users D2b, data/etc/services.d/greeter).

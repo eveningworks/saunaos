@@ -3,7 +3,7 @@
 // tray_slider_popup.c's; what is here is only the volume's own -- mute,
 // the device rows, and the speaker icon that follows the level.
 #include "wm_internal.h"
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_set(): written behind
+#include "wm_conf.h"   // wm_setting_set(): written behind
 #include "wm_spawn.h"   // starts programs off the frame
 #include "wm_overlay.h"
 #include "volume_popup.h"

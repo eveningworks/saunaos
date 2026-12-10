@@ -1,6 +1,6 @@
 // See taskbar_menu.h.
 #include "wm_internal.h"
-#include "apps/system/toywm/wm_conf.h"   // wm_setting_set(): written behind
+#include "wm_conf.h"   // wm_setting_set(): written behind
 #include "wm_spawn.h"   // starts programs off the frame
 #include "taskbar_menu.h"
 #include "context_menu.h"
@@ -8,7 +8,7 @@
 #include "leave_page.h"
 #include "wm_taskbar.h"
 #include "base/usetting.h"
-#include "apps/system/toywm/wm_log.h"
+#include "wm_log.h"
 #include "ui/utheme.h"
 #include "rt/sys.h"
 

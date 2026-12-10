@@ -1,5 +1,5 @@
 // See wm_log.h.
-#include "apps/system/toywm/wm_log.h"
+#include "wm_log.h"
 #include "rt/sys.h"
 #include <stdio.h>
 #include <stdarg.h>

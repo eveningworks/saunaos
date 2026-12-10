@@ -7,7 +7,7 @@
 // this file only draws the taskbar Start BUTTON that opens it, a
 // separate piece of chrome.
 #include "wm_internal.h"
-#include "apps/system/toywm/wm_ptrlock.h"
+#include "wm_ptrlock.h"
 #include "wm_prof.h"
 #include "wm_screenshot.h"   // a shared screen is told what changed
 #include "wm_idle.h"
@@ -39,7 +39,7 @@
 #include "ui/uui.h"
 #include "ui/utheme.h"
 #include "kapi.h"
-#include "apps/system/toywm/wm_log.h"
+#include "wm_log.h"
 #include "base/uregion.h"
 
 // The one screen this process composites into -- see wm_internal.h.
