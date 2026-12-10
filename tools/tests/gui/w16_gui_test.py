@@ -890,14 +890,14 @@ def drives_and_folders(dbg, res):
         res.check("the sidebar reports where it is", False, f"{side} row_h {row_h}")
     else:
         # Right-click Samples (row 2, under the Windows 3.x heading and All), then Move down (the menu's
-        # fifth row: Change, Rename, a line, Move up, Move down).
+        # sixth row: Change, Rename, Category, a line, Move up, Move down).
         sc = side["screen"]
         dbg.logs("retrolauncher:", clear=True)
         dbg.rclick(sc["x"] + 40, sc["y"] + row_h * 2 + row_h // 2)
-        lines = layout_lines(dbg, "retrolauncher", lambda a: any("ctxmenu.item 0 4 " in ln for ln in a))
+        lines = layout_lines(dbg, "retrolauncher", lambda a: any("ctxmenu.item 0 5 " in ln for ln in a))
         item = None
         for ln in lines:
-            m = re.search(r"ctxmenu\.item 0 4 (-?\d+) (-?\d+) (\d+) (\d+)$", ln)
+            m = re.search(r"ctxmenu\.item 0 5 (-?\d+) (-?\d+) (\d+) (\d+)$", ln)
             if m:
                 item = tuple(int(v) for v in m.groups())
         res.check("a right-click on a folder opens its menu", item is not None, f"{len(lines)} layout lines")

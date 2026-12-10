@@ -170,6 +170,20 @@ void w16_prog_conf(const char *exe, char *out, int cap) { prog_file(W16_PROG_DIR
 void w16_prog_last(const char *exe, char *out, int cap) { prog_file(W16_STATE_DIR, exe, ".last", out, cap); }
 void w16_trace_path(const char *exe, char *out, int cap) { prog_file(W16_STATE_DIR, exe, ".trace", out, cap); }
 
+void w16_prog_name(const char *exe, char *out, int cap) {
+    char path[W16_PROG_PATH];
+    w16_prog_conf(exe, path, sizeof path);
+    if (cap > 0 && (!path[0] || !uconf_get(path, "launcher_name", out, cap))) out[0] = 0;
+}
+
+int w16_prog_set_name(const char *exe, const char *name) {
+    char path[W16_PROG_PATH];
+    w16_prog_conf(exe, path, sizeof path);
+    if (!path[0]) return -1;
+    if (!name[0]) { uconf_unset(path, "launcher_name"); return 0; }
+    return uconf_set(path, "launcher_name", name) ? 0 : -1;
+}
+
 // `dir`/`name` as `dir` spells it, found without case, into `out`; made as `name` when `create`.
 static int child_dir(const char *dir, const char *name, int create, char *out, int cap) {
     DIR *d = opendir(dir);
@@ -320,13 +334,17 @@ int w16_prefs_save_default_word(const char *key, const char *word) {
 
 #define FOLDER_PATH 1024                             // a path read back from the file
 
-static int add_folder(struct w16_folder **f, int *n, const char *path, const char *name) {
+static int add_folder(struct w16_folder **f, int *n, const char *path, const char *name, const char *cat) {
     struct w16_folder *g = realloc(*f, sizeof **f * (size_t)(*n + 1));
     if (!g) return -1;
     *f = g;
     g[*n].path = strdup(path);
     g[*n].name = strdup(name);
-    if (!g[*n].path || !g[*n].name) { free(g[*n].path); free(g[*n].name); return -1; }
+    g[*n].cat = strdup(cat);
+    if (!g[*n].path || !g[*n].name || !g[*n].cat) {
+        free(g[*n].path); free(g[*n].name); free(g[*n].cat);
+        return -1;
+    }
     (*n)++;
     return 0;
 }
@@ -334,9 +352,9 @@ static int add_folder(struct w16_folder **f, int *n, const char *path, const cha
 int w16_folders_load(struct w16_folder **out) {
     struct w16_folder *f = 0;
     int n = 0;
-    char *v = malloc(FOLDER_PATH), *name = malloc(FOLDER_PATH), key[32];
-    if (!v || !name) {
-        free(v); free(name);
+    char *v = malloc(FOLDER_PATH), *name = malloc(FOLDER_PATH), *cat = malloc(FOLDER_PATH), key[32];
+    if (!v || !name || !cat) {
+        free(v); free(name); free(cat);
         *out = 0;
         return 0;
     }
@@ -347,16 +365,19 @@ int w16_folders_load(struct w16_folder **out) {
             if (!uconf_get(W16_CONF, key, v, FOLDER_PATH) || v[0] != '/') continue;
             snprintf(key, sizeof key, "folder%d_name", i);
             if (!uconf_get(W16_CONF, key, name, FOLDER_PATH)) name[0] = 0;
-            add_folder(&f, &n, v, name);
+            snprintf(key, sizeof key, "folder%d_cat", i);
+            if (!uconf_get(W16_CONF, key, cat, FOLDER_PATH)) cat[0] = 0;
+            add_folder(&f, &n, v, name, cat);
         }
     } else {
         // Never saved: the samples, Windows' and DOS', and drive C.
-        add_folder(&f, &n, "/usr/share/w16", "");
-        add_folder(&f, &n, "/usr/share/w16/dos", "");
-        add_folder(&f, &n, w16_default_drive_c(), "");
+        add_folder(&f, &n, "/usr/share/w16", "", "");
+        add_folder(&f, &n, "/usr/share/w16/dos", "", "");
+        add_folder(&f, &n, w16_default_drive_c(), "", "");
     }
     free(v);
     free(name);
+    free(cat);
     *out = f;
     return n;
 }
@@ -371,18 +392,23 @@ int w16_folders_save(const struct w16_folder *f, int n) {
         if (!uconf_set(W16_CONF, key, f[i - 1].path)) ok = 0;
         snprintf(key, sizeof key, "folder%d_name", i);
         if (f[i - 1].name[0] ? !uconf_set(W16_CONF, key, f[i - 1].name) : (uconf_unset(W16_CONF, key), 0)) ok = 0;
+        snprintf(key, sizeof key, "folder%d_cat", i);
+        const char *cat = f[i - 1].cat ? f[i - 1].cat : "";
+        if (cat[0] ? !uconf_set(W16_CONF, key, cat) : (uconf_unset(W16_CONF, key), 0)) ok = 0;
     }
     for (int i = n + 1; i <= was; i++) {
         snprintf(key, sizeof key, "folder%d", i);
         uconf_unset(W16_CONF, key);
         snprintf(key, sizeof key, "folder%d_name", i);
         uconf_unset(W16_CONF, key);
+        snprintf(key, sizeof key, "folder%d_cat", i);
+        uconf_unset(W16_CONF, key);
     }
     return ok ? 0 : -1;
 }
 
 void w16_folders_free(struct w16_folder *f, int n) {
-    for (int i = 0; i < n; i++) { free(f[i].path); free(f[i].name); }
+    for (int i = 0; i < n; i++) { free(f[i].path); free(f[i].name); free(f[i].cat); }
     free(f);
 }
 

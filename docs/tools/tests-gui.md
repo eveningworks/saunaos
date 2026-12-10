@@ -3102,6 +3102,17 @@ runs first**: a `doom1.wad` with one
   one taken for a helper (the rule before 2026-12-10), every checked
   program filed as Windows. In
   `gui_regress.py`.
+- **`retro_category_test.py`** -- Retro Launcher's categories, on four
+  DOS folders (one in Games, two in Music disks holding a PLAY.COM each,
+  one in none): the `sidebar:` line has each category where its first
+  folder would be with its folders under it; choosing Music disks lists
+  both PLAY.COMs; a search for `mus2` finds one (the two are named for
+  their folders) and one for a name given in a program's settings file
+  finds it; Left closes Music disks, `closed=` keeps it closed and a second
+  start draws it so; Category > Games on a folder's right-click menu saves
+  `folder4_cat=Games`. Controls (`mutate.py`): `in_cat()` answering 0, the
+  folder-name rule skipped, `cat_closed()` ignored -- each red. In
+  `gui_regress.py`.
 - **`retro_cache_test.py`** -- Retro Launcher's kept `w16 --check`
   answers (`~/.cache/retrolauncher/checks`), judged from its own log
   lines (`sidebar:` when the rows change, `checked N programs, M asked of

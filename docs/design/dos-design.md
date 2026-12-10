@@ -1894,6 +1894,21 @@ nothing in w16 needed changing for them:
   label for ANY attribute with 08h in it; MS-DOS 3+ answers it alone
   only for 08h exactly (`dosfs16.c`, filetest's case).
 
+## Retro Launcher's categories as built (2026-12-10)
+
+The sidebar groups folders into categories the user makes (the maintainer's
+C1; why, `docs/decisions/gui-w16.md`). Each folder is in one category or
+none; in each section a category's row stands where its first folder would,
+its folders under it in the list's order, and choosing it lists every
+folder in it. **Folder > Category** (and a folder's right-click menu) puts a
+folder in No category, an existing one or a New category...; Rename on a
+category's row renames it; Move up and Move down step within the category.
+A category closes with its arrow or Left and stays closed between runs. A
+program whose file name another folder's program shares is shown by its
+folder's name, and **Program > Rename...** gives any program its own.
+`retro_category_test.py` covers it. Not built: dragging a folder onto a
+category (roadmap).
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

@@ -1766,3 +1766,27 @@ overwrite); the sixth deletes the oldest. Kept in `$XDG_DATA_HOME/win16/
 snapshots/<the program's key>/`, the same key as its settings: a save
 state is the person's data, as Dolphin keeps its under `~/.local/share`.
 
+## Retro Launcher's categories group folders, each folder in one
+
+Chosen 2026-12-10 (the maintainer's C1, from PNG mockups on the real window
+with their own folders). **What real launchers do**: LaunchBox groups its
+platforms into "platform categories" the user makes; Steam and Lutris keep
+collections (categories) of single games, a game in any number; a file
+manager shows the folder tree as it is on disk. SaunaOS follows LaunchBox:
+Retro Launcher's unit is already the folder -- its list, its name, the
+section it is listed under -- so a category is one more word per folder
+(`folderN_cat` in `win16.conf`), each folder in one, and choosing one lists
+every folder in it. Rejected: collections of programs (Steam's), which add
+a second way to organise beside the folders; and the folders nested as on
+disk, which leaves organising to moving files and names rows by their
+directory. The sidebar became `uui_tree` (the widget System Settings and
+Files use) with a category as an app-owned parent (`UUI_TREE_CLOSED`/
+`OPEN`), so a closed one stays closed between runs (`closed=` in
+`retrolauncher.conf`) and the tree's 64-node collapse bitmap never limits
+it.
+
+**Names**: two programs with the same file name in two folders (one music
+disk player, MDP.EXE, in each disk's folder) are shown by their folders'
+names; Program > Rename gives any program its own (`launcher_name=` in its
+settings file), over both. The maintainer picked both rules.
+

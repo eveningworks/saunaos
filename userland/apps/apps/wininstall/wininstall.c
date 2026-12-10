@@ -295,6 +295,7 @@ static void add_windows_folder(void) {
         f = g;
         f[n].path = strdup(g_found.target_path);
         f[n].name = strdup("Windows");
+        f[n].cat = 0;
         if (f[n].path && f[n].name) {
             n++;
             ulogf("wininstall: Retro Launcher's folders gain %s: %s\n", g_found.target_path,

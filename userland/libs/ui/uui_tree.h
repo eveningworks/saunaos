@@ -72,7 +72,8 @@ struct uui_tree_node {
     // An icon NAME (media/icon_cache.h: /usr/share/icons/<name>.qoi), drawn
     // at the text's height before the label; NULL for none. When ANY node
     // has one, every row gets the gutter, so labels at one depth still
-    // line up -- the rule uui_sidebar learned for its headings.
+    // line up -- the rule uui_sidebar learned for its headings. A HEADER's
+    // icon is drawn before its caption and asks for no gutter.
     const char *icon;
     // A small STATUS icon over the corner of `icon` -- Windows Device
     // Manager's yellow "!" and down-arrow -- or NULL. Shape as well as

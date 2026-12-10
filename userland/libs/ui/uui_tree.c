@@ -394,7 +394,8 @@ static void tree_clamp(struct uui_tree *t) {
 // node has an icon -- so an existing tree draws exactly as it did.
 static int icon_gutter(const struct uui_tree *t) {
     for (int i = 0; i < t->count; i++)
-        if (t->nodes[i].icon || t->nodes[i].badge || t->nodes[i].swatch_on) return ugfx_char_h() + 4;
+        if (t->nodes[i].kind != UUI_TREE_HEADER &&
+            (t->nodes[i].icon || t->nodes[i].badge || t->nodes[i].swatch_on)) return ugfx_char_h() + 4;
     return 0;
 }
 
@@ -512,9 +513,14 @@ void uui_tree_draw(struct ugfx_surface *s, const struct uui_tree *t) {
             // A caption, bold and muted, sitting low in its row so it
             // reads as the head of what follows.
             const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-            int hy = ry + rh - ugfx_char_h() - 2;
-            ugfx_draw_string_clipped(s, t->x + UUI_TREE_PAD_X + 4, hy,
-                                      t->w - bar - 2 * UUI_TREE_PAD_X - 4, nd->label,
+            int hy = ry + rh - ugfx_char_h() - 2, hx = t->x + UUI_TREE_PAD_X + 4;
+            // A heading's icon sits before its caption, outside the rows' icon gutter.
+            const struct uimg *ic = nd->icon ? icon_get(nd->icon, ugfx_char_h()) : 0;
+            if (ic && hx + ic->w <= t->x + t->w - bar) {
+                ugfx_blit_alpha(s, hx, hy + (ugfx_char_h() - ic->h) / 2, ic->w, ic->h, ic->px, ic->w);
+                hx += ic->w + 6;
+            }
+            ugfx_draw_string_clipped(s, hx, hy, t->x + t->w - bar - UUI_TREE_PAD_X - hx, nd->label,
                                       muted, bg);
             ugfx_set_font(was);
             continue;

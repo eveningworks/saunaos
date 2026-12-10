@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 236 | 359 |
+| [The GUI](#the-gui) | 237 | 359 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **663** | **1084** |
+| **Total** | **664** | **1084** |
 <!-- END at-a-glance -->
 
 
@@ -733,6 +733,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] w16: MCI's other devices -- waveaudio, sequencer, cdaudio answer MCIERR_DEVICE_NOT_INSTALLED (Media Player, Sound Recorder)
 - [ ] w16: mciSendString's auto-open -- a command naming a device not open opens it, as 3.1's did
 - [ ] Retro Launcher: a CD-ROM drive's walk off the window's thread -- a whole disc's tree, and a quadratic dedup
+- [ ] Retro Launcher: drag a folder's row onto a category, or between rows to reorder -- Folder > Category and Move up/down only
 - [ ] w16: the hooks besides WH_CALLWNDPROC called -- WH_MSGFILTER, WH_KEYBOARD, WH_GETMESSAGE kept, never called
 - [ ] w16: count 3.1's HC_GETNEXT asks per event on real 3.11 -- modelled as two while a menu has the keyboard, from one hook
 - [ ] w16: Alt alone on a window with no menu bar -- 3.1 lit the control-menu box; w16 does nothing

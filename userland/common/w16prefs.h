@@ -188,6 +188,10 @@ void w16_prog_key(const char *exe, char *out, int cap);
 void w16_prog_conf(const char *exe, char *out, int cap);    // its overrides file
 void w16_prog_last(const char *exe, char *out, int cap);    // its last-run record
 void w16_trace_path(const char *exe, char *out, int cap);   // where its trace goes
+// The name the launcher shows for a program, kept in its overrides file ("" when it has none: the
+// launcher's own); setting "" takes it away. 0, or -1 when the file could not be written.
+void w16_prog_name(const char *exe, char *out, int cap);
+int  w16_prog_set_name(const char *exe, const char *name);
 
 // Drive C:'s WINDOWS folder, or with `system` its SYSTEM folder inside it, as it is spelt on disk
 // (names matched without case, as w16 matches them): 0 and the path in `out`, or -1 when it is not
@@ -239,9 +243,11 @@ int w16_prefs_save_default_word(const char *key, const char *word);
 const char *w16_prefs_word(int k, int value);
 
 // THE LAUNCHER'S FOLDERS, as many as there are: `folders=N` and
-// folderI / folderI_name in ~/.config/win16.conf; with no `folders`, the
-// samples (Windows and DOS) and drive C. `name` "" is "named for its folder".
-struct w16_folder { char *path, *name; };
+// folderI / folderI_name / folderI_cat in ~/.config/win16.conf; with no
+// `folders`, the samples (Windows and DOS) and drive C. `name` "" is "named
+// for its folder"; `cat` is the launcher's category it is listed under, NULL
+// or "" for none.
+struct w16_folder { char *path, *name, *cat; };
 int  w16_folders_load(struct w16_folder **out);              // how many; *out allocated
 int  w16_folders_save(const struct w16_folder *f, int n);    // 0, or -1
 void w16_folders_free(struct w16_folder *f, int n);

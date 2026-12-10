@@ -58,7 +58,7 @@
 #include "ui/uui_builder.h"
 #include "ui/uui_prefs.h"
 #include "ui/uui_runask.h"
-#include "ui/uui_sidebar.h"
+#include "ui/uui_tree.h"
 #include "ui/uui_stackbar.h"
 #include "ui/uui_statusbar.h"
 #include "ui/uui_focus.h"
@@ -87,6 +87,8 @@ struct prog {
     char *path;
     char *name;                      // its description, else its file name
     char *title;                     // what its tile says: w16_short_title()
+    char *custom;                    // the name given it (Program > Rename...), "" for none
+    int dup_file;                    // another program's file has its file's name (prog_title())
     char *module;
     char *foreign;                   // not a Windows 3.x program: what it is ("a DOS program")
     int dos;                         // ...and one w16 runs in a DOS window (`foreign` says which kind)
@@ -140,7 +142,8 @@ static struct uapp *g_app;
 enum { CMD_RUN = 1, CMD_PROPS, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_OPTIONS, CMD_EXIT, CMD_CALLS,
        CMD_CHANGE, CMD_RENAME, CMD_UP, CMD_DOWN, CMD_VIEW_ICONS, CMD_VIEW_DETAILS,
        CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP, CMD_PROMPT,
-       CMD_SORT0 /* + a column: nine of them */ };
+       CMD_PROG_RENAME, CMD_CATMENU, CMD_CAT_NONE, CMD_CAT_NEW,
+       CMD_SORT0 /* + a column: nine of them */, CMD_CAT0 = 2000 /* + a category in the Category menu */ };
 enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VERSION, ID_FRAME,
        ID_TRACE, ID_RUN, ID_CALLS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC, ID_CTX,
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
@@ -173,7 +176,7 @@ static void windows_check(const char *drive_c) {
     g_windir_stamp = stat(path, &st) == 0 ? (long long)st.st_mtime : -1;
 }
 static struct uui_toolbar g_tb;
-static struct uui_sidebar g_side;
+static struct uui_tree g_side;            // the folders: each system, its categories and folders
 static struct uui_grid g_grid;
 static struct uui_table g_table;             // the Details view of the same list
 static struct uui_textbox g_search;
@@ -215,7 +218,7 @@ static void set_str(char **to, const char *s) {
 static const char *str(const char *s) { return s ? s : ""; }
 
 static void prog_free(struct prog *p) {
-    free(p->path); free(p->name); free(p->title); free(p->module); free(p->last_text); free(p->foreign);
+    free(p->path); free(p->name); free(p->title); free(p->custom); free(p->module); free(p->last_text); free(p->foreign);
     free(p->stop_call); free(p->trace); free(p->extender);
     for (int i = 0; i < p->nzeroed; i++) free(p->zeroed[i]);
     free(p->zeroed);
@@ -478,6 +481,9 @@ static int add_prog(const char *path, int folder) {
     if (!(p->path = strdup(path))) return 0;
     set_str(&p->name, file_name(path));
     set_str(&p->title, file_name(path));
+    char given[128];
+    w16_prog_name(path, given, sizeof given);
+    set_str(&p->custom, given);
     p->folder = folder;
     p->dos = retro_dos_by_name(path);            // an .exe is known once checked
     p->exit_code = -1;
@@ -542,6 +548,9 @@ static void find_programs(void) {
         take_answer(&g_prog[i], out);
         g_prog[i].stale = !current;
     }
+    for (int i = 0; i < g_nprog; i++)
+        for (int j = 0; j < g_nprog && !g_prog[i].dup_file; j++)
+            g_prog[i].dup_file = j != i && !strcasecmp(file_name(g_prog[i].path), file_name(g_prog[j].path));
 }
 
 // --- the sidebar: each system, its All, then the folders and drives holding its programs ----------
@@ -553,9 +562,19 @@ static void find_programs(void) {
 // Warcraft II's game sits beside its Win16 editor stub. The maintainer's picks: no system tag per folder;
 // Windows' helpers out. A row's id is the folder's index (-1 All, DRIVE_ID0 + n a
 // drive) under Windows 3.x, and the same plus DOS_ID0 under MS-DOS; the headings' are below -1.
+#define LAUNCHER_CONF "retrolauncher.conf"   // the launcher's own state: view, sort, closed categories
 #define DOS_ID0 (1 << 20)
 enum { SYS_NONE = -1, SYS_WIN, SYS_DOS };
 static int side_id(int sys, int base) { return sys == SYS_DOS ? base + DOS_ID0 : base; }
+// A CATEGORY's row (the maintainer's C1: categories you make, each folder in one) is CAT_ID0 plus the
+// index of the first folder in it; selecting it lists every folder in it.
+#define CAT_ID0 (1 << 16)
+static int is_cat_id(int base) { return base >= CAT_ID0 && base < CAT_ID0 + g_nfolders; }
+static const char *folder_cat(int f) { return f >= 0 && f < g_nfolders && g_folders[f].cat ? g_folders[f].cat : ""; }
+// Is folder `f` in the category row `base` stands for?
+static int in_cat(int f, int base) {
+    return is_cat_id(base) && folder_cat(f)[0] && !strcmp(folder_cat(f), folder_cat(base - CAT_ID0));
+}
 static int id_sys(int id) { return id >= DOS_ID0 - 1 ? SYS_DOS : SYS_WIN; }
 static int id_base(int id) { return id >= DOS_ID0 - 1 ? id - DOS_ID0 : id; }
 
@@ -563,7 +582,7 @@ static int id_base(int id) { return id >= DOS_ID0 - 1 ? id - DOS_ID0 : id; }
 // neither when it is some other program (a Win32 one).
 static int prog_sys(const struct prog *p) { return p->dos ? SYS_DOS : !p->checked || p->ok ? SYS_WIN : SYS_NONE; }
 
-static struct uui_sidebar_row *g_rows;       // each system's heading, All, then its folders and drives
+static struct uui_tree_node *g_rows;         // each system's heading, All, then its categories, folders, drives
 static unsigned char *g_side_in;             // per folder, then per drive: the sections it is listed in
 enum { HAS_WIN = 1, HAS_DOS = 2 };           // side_holdings(): what a folder offers
 enum { IN_WIN = 1, IN_DOS = 2 };             // ...and so where it is listed (side_listing())
@@ -580,6 +599,16 @@ static const char *folder_label(const struct w16_folder *f) {
 static const char *folder_name(int id) {
     if (is_drive_id(id)) return g_drive_name[id - DRIVE_ID0];
     return id >= 0 && id < g_nfolders ? folder_label(&g_folders[id]) : "";
+}
+
+// What a program is called in the lists: the name given it, else its title -- and when that is only its
+// file name and another program's file has the same name (one player in each music disk's folder),
+// its folder's name.
+static const char *prog_title(const struct prog *p) {
+    if (p->custom && p->custom[0]) return p->custom;
+    const char *t = str(p->title);
+    if (p->dup_file && !strcmp(t, file_name(p->path)) && folder_name(p->folder)[0]) return folder_name(p->folder);
+    return t;
 }
 
 // The slot of g_side_in a program's folder or drive is.
@@ -638,15 +667,77 @@ static void side_listing(unsigned char *in, int slots, int keep) {
     }
 }
 
+// The categories shown collapsed, as "S:name" (S the section, 0 Windows, 1 DOS), kept in the launcher's
+// state as one line, '|' between them.
+static char **g_closed;
+static int g_nclosed;
+
+static int cat_closed(int sys, const char *cat) {
+    for (int i = 0; i < g_nclosed; i++)
+        if (g_closed[i][0] == '0' + sys && !strcmp(g_closed[i] + 2, cat)) return 1;
+    return 0;
+}
+
+static void save_closed(void) {
+    size_t cap = 1;
+    for (int i = 0; i < g_nclosed; i++) cap += strlen(g_closed[i]) + 1;
+    char *v = malloc(cap);
+    if (!v) return;
+    v[0] = 0;
+    for (int i = 0; i < g_nclosed; i++) {
+        if (i) strcat(v, "|");
+        strcat(v, g_closed[i]);
+    }
+    if (v[0]) uconf_set(LAUNCHER_CONF, "closed", v);
+    else uconf_unset(LAUNCHER_CONF, "closed");
+    free(v);
+}
+
+static void set_cat_closed(int sys, const char *cat, int closed) {
+    if (cat_closed(sys, cat) == closed) return;
+    if (closed) {
+        char **g = realloc(g_closed, sizeof *g_closed * (size_t)(g_nclosed + 1));
+        size_t n = strlen(cat) + 3;
+        char *e = g ? malloc(n) : 0;
+        if (g) g_closed = g;
+        if (!e) return;
+        snprintf(e, n, "%c:%s", '0' + sys, cat);
+        g_closed[g_nclosed++] = e;
+    } else {
+        for (int i = 0; i < g_nclosed; i++)
+            if (g_closed[i][0] == '0' + sys && !strcmp(g_closed[i] + 2, cat)) {
+                free(g_closed[i]);
+                g_closed[i] = g_closed[--g_nclosed];
+                break;
+            }
+    }
+    save_closed();
+}
+
+static void load_closed(void) {
+    char *v = malloc(16384);
+    if (v && uconf_get(LAUNCHER_CONF, "closed", v, 16384))
+        for (char *e = strtok(v, "|"); e; e = strtok(0, "|")) {
+            if ((e[0] != '0' && e[0] != '1') || e[1] != ':' || !e[2]) continue;
+            char **g = realloc(g_closed, sizeof *g_closed * (size_t)(g_nclosed + 1)), *c = g ? strdup(e) : 0;
+            if (g) g_closed = g;
+            if (c) g_closed[g_nclosed++] = c;
+        }
+    free(v);
+}
+
 // Rebuilt whenever g_folders, the drives or what their programs are change: the labels point into them.
+// A category's row comes where its first folder would, its folders under it in their order; a closed
+// one's are left out (the tree's CLOSED kind: the app keeps the state, and keeps it between runs).
 static void build_sidebar_as(int keep) {
     int slots = g_nfolders + W16_DRIVES;
     // The listing first: g_rows is the sidebar's, so it moves only when the rows are set from it at once.
-    unsigned char *h = malloc((size_t)slots);
-    if (!h) return;
+    int was_sel = uui_tree_selected_id(&g_side);   // before g_rows moves: the tree reads it
+    unsigned char *h = malloc((size_t)slots), *done = malloc((size_t)slots);
+    if (!h || !done) { free(h); free(done); return; }
     side_listing(h, slots, keep);
-    struct uui_sidebar_row *g = realloc(g_rows, sizeof *g_rows * (size_t)(2 * (slots + 2)));
-    if (!g) { free(h); g_side_slots = 0; return; }   // follows again next time
+    struct uui_tree_node *g = realloc(g_rows, sizeof *g_rows * (size_t)(2 * (2 * slots + 2)));
+    if (!g) { free(h); free(done); g_side_slots = 0; return; }   // follows again next time
     free(g_side_in);
     g_side_in = h;
     g_rows = g;
@@ -657,36 +748,81 @@ static void build_sidebar_as(int keep) {
         { "MS-DOS", "dosprompt", "All DOS programs", -3 },
     };
     for (int s = SYS_WIN; s <= SYS_DOS; s++) {
-        g_rows[n++] = (struct uui_sidebar_row){ SYS[s].heading, UUI_SIDEBAR_HEADING, SYS[s].icon, SYS[s].id };
-        g_rows[n++] = (struct uui_sidebar_row){ SYS[s].all, UUI_SIDEBAR_ITEM, 0, side_id(s, -1) };
+        g_rows[n++] = (struct uui_tree_node){ .label = SYS[s].heading, .kind = UUI_TREE_HEADER, .icon = SYS[s].icon,
+                                              .id = SYS[s].id };
+        g_rows[n++] = (struct uui_tree_node){ .label = SYS[s].all, .id = side_id(s, -1) };
+        memset(done, 0, (size_t)slots);
         for (int k = 0; k < slots; k++) {
-            int drive = k >= g_nfolders, has = h[k], d = k - g_nfolders;
-            if (drive && !g_drive_name[d][0]) continue;
-            if (!(has & (s == SYS_DOS ? IN_DOS : IN_WIN))) continue;
-            const char *label = drive ? g_drive_name[d] : folder_label(&g_folders[k]);
-            g_rows[n++] = (struct uui_sidebar_row){ label, UUI_SIDEBAR_ITEM, 0, side_id(s, drive ? DRIVE_ID0 + d : k) };
+            int drive = k >= g_nfolders, d = k - g_nfolders, in = s == SYS_DOS ? IN_DOS : IN_WIN;
+            if (done[k] || (drive && !g_drive_name[d][0]) || !(h[k] & in)) continue;
+            const char *cat = drive ? "" : folder_cat(k);
+            if (!cat[0]) {
+                const char *label = drive ? g_drive_name[d] : folder_label(&g_folders[k]);
+                g_rows[n++] = (struct uui_tree_node){ .label = label, .id = side_id(s, drive ? DRIVE_ID0 + d : k) };
+                continue;
+            }
+            int closed = cat_closed(s, cat);
+            g_rows[n++] = (struct uui_tree_node){ .label = cat, .id = side_id(s, CAT_ID0 + k),
+                                                  .kind = closed ? UUI_TREE_CLOSED : UUI_TREE_OPEN };
+            for (int j = k; j < g_nfolders; j++)
+                if (!done[j] && (h[j] & in) && !strcmp(folder_cat(j), cat)) {
+                    done[j] = 1;
+                    if (!closed)
+                        g_rows[n++] = (struct uui_tree_node){ .label = folder_label(&g_folders[j]), .depth = 1,
+                                                              .id = side_id(s, j) };
+                }
         }
     }
-    int top = g_side.top;                        // a rebuild under the checks keeps where it was scrolled
-    uui_sidebar_set_rows(&g_side, g_rows, n);
-    if (g_side.selected < 0) uui_sidebar_select_id(&g_side, -1);
-    else g_side.top = top;                       // clamped when drawn
-    // The rows, for a test to read, when they changed: "Windows 3.x: All Windows programs, Samples; MS-DOS: ...".
+    free(done);
+    uui_tree_set_nodes_keep(&g_side, g_rows, n);   // a rebuild under the checks keeps where it was scrolled
+    // The choice again by its id (an index may now be another row); a folder whose category is closed
+    // is chosen through its category, anything gone through All.
+    uui_tree_select_id(&g_side, was_sel);
+    if (uui_tree_selected_id(&g_side) != was_sel) {
+        int sys = id_sys(was_sel), base = id_base(was_sel), first = -1;
+        for (int j = 0; base >= 0 && base < g_nfolders && folder_cat(base)[0] && j < g_nfolders && first < 0; j++)
+            if (!strcmp(folder_cat(j), folder_cat(base)) && (g_side_in[j] & (sys == SYS_DOS ? IN_DOS : IN_WIN))) first = j;
+        if (first >= 0) uui_tree_select_id(&g_side, side_id(sys, CAT_ID0 + first));
+        if (first < 0 || uui_tree_selected_id(&g_side) != side_id(sys, CAT_ID0 + first))
+            uui_tree_select_id(&g_side, side_id(sys, -1));
+    }
+    // The rows, for a test to read, when they changed: "Windows 3.x: All Windows programs, Samples; MS-DOS: ...",
+    // a category as "Name/" before its folders.
     static char *was;
     size_t cap = 64;
-    for (int i = 0; i < n; i++) cap += strlen(g_rows[i].label) + 2;
+    for (int i = 0; i < n; i++) cap += strlen(g_rows[i].label) + 3;
     char *now = malloc(cap);
     if (!now) return;
     now[0] = 0;
     for (int i = 0; i < n; i++) {
-        int head = g_rows[i].kind == UUI_SIDEBAR_HEADING;
+        int head = g_rows[i].kind == UUI_TREE_HEADER, cat = is_cat_id(id_base(g_rows[i].id));
         size_t k = strlen(now);
-        snprintf(now + k, cap - k, "%s%s%s", head ? (i ? "; " : "") : (g_rows[i - 1].kind == UUI_SIDEBAR_HEADING ? "" : ", "),
-                 g_rows[i].label, head ? ": " : "");
+        snprintf(now + k, cap - k, "%s%s%s%s", head ? (i ? "; " : "") : (g_rows[i - 1].kind == UUI_TREE_HEADER ? "" : ", "),
+                 g_rows[i].label, cat ? "/" : "", head ? ": " : "");
     }
     if (!was || strcmp(was, now)) ulogf("retrolauncher: sidebar: %s\n", now);
     free(was);
     was = now;
+}
+
+static void build_view(void);
+static void fill_panel(void);
+static void log_list(const char *why);
+
+// A category's arrow: open or closed, kept, and the rows again.
+static void cat_toggled(void *ctx, int id, int expand) {
+    (void)ctx;
+    int base = id_base(id);
+    if (!is_cat_id(base)) return;
+    int was = uui_tree_selected_id(&g_side);
+    set_cat_closed(id_sys(id), folder_cat(base - CAT_ID0), !expand);
+    build_sidebar_as(0);
+    if (uui_tree_selected_id(&g_side) != was) {   // a folder closed away: its category is the choice now
+        build_view();
+        fill_panel();
+        log_list("folder");
+    }
+    if (g_app) uapp_redraw(g_app);
 }
 
 static void build_sidebar(void) { build_sidebar_as(0); }
@@ -704,14 +840,26 @@ static void sidebar_follow(void) {
 }
 
 // The section shown (Windows 3.x or MS-DOS), from the sidebar's choice.
-static int cur_sys(void) { return id_sys(uui_sidebar_selected_id(&g_side)); }
+static int cur_sys(void) { return id_sys(uui_tree_selected_id(&g_side)); }
 
-// Folder `base` chosen in the section shown, else in the other one when it is listed only there.
-static void select_folder(int base) {
-    int sys = cur_sys();
-    uui_sidebar_select_id(&g_side, side_id(sys, base));
-    if (uui_sidebar_selected_id(&g_side) != side_id(sys, base)) uui_sidebar_select_id(&g_side, side_id(!sys, base));
+// Folder `base` chosen in section `sys`, else in the other one when it is listed only there; a folder
+// in a closed category opens it.
+static void select_folder_in(int sys, int base) {
+    for (int t = 0; t < 2 && folder_cat(base)[0]; t++) {
+        int at = t ? !sys : sys, in = at == SYS_DOS ? IN_DOS : IN_WIN;
+        if (base < g_side_slots && (g_side_in[base] & in)) {
+            if (cat_closed(at, folder_cat(base))) {
+                set_cat_closed(at, folder_cat(base), 0);
+                build_sidebar_as(0);
+            }
+            break;
+        }
+    }
+    uui_tree_select_id(&g_side, side_id(sys, base));
+    if (uui_tree_selected_id(&g_side) != side_id(sys, base)) uui_tree_select_id(&g_side, side_id(!sys, base));
 }
+
+static void select_folder(int base) { select_folder_in(cur_sys(), base); }
 
 // --- the order, the search, and the list's two views --------------------------------
 //
@@ -735,7 +883,6 @@ static const struct uui_table_column COLS[COL_COUNT] = {
     { "Description", 30, UUI_TALIGN_LEFT,  "description", UUI_TCOL_HIDDEN },
 };
 
-#define LAUNCHER_CONF "retrolauncher.conf"
 static int g_details;                        // the Details view is showing, not the icons
 static int g_sort = COL_NAME, g_sort_desc;   // the order both views show
 static int g_nfolder_progs;                  // what the folder choice offered, before the search
@@ -801,7 +948,7 @@ static int cmp_prog(const struct prog *a, const struct prog *b, int col) {
     default: break;
     }
     if (x != y) return x < y ? -1 : 1;
-    int r = strcasecmp(str(a->title), str(b->title));
+    int r = strcasecmp(prog_title(a), prog_title(b));
     return r ? r : strcmp(str(a->path), str(b->path));
 }
 
@@ -820,7 +967,7 @@ static int ci_has(const char *hay, const char *needle) {
 // The search matches what a person might type for a program: its name on the tile,
 // its description, its file name, its module.
 static int matches(const struct prog *p, const char *q) {
-    return !q[0] || ci_has(str(p->title), q) || ci_has(str(p->name), q) || ci_has(file_name(p->path), q) ||
+    return !q[0] || ci_has(prog_title(p), q) || ci_has(str(p->title), q) || ci_has(str(p->name), q) || ci_has(file_name(p->path), q) ||
            ci_has(str(p->module), q);
 }
 
@@ -854,12 +1001,12 @@ static void apply_sort(void) { uui_table_set_sort(&g_table, g_sort, g_sort_desc 
 // stays on the program at `keep` (a path) when it is still listed; else on the first one
 // of a search, so Enter runs the top hit, and on the nearest row otherwise.
 static void build_view_keep(const char *keep) {
-    int id = uui_sidebar_selected_id(&g_side), sys = id_sys(id), want = id_base(id), old = cur_index();
+    int id = uui_tree_selected_id(&g_side), sys = id_sys(id), want = id_base(id), old = cur_index();
     const char *q = uui_textbox_text(&g_search);
     g_search.placeholder = sys == SYS_DOS ? "Search DOS programs" : "Search Windows programs";
     g_nview = g_nfolder_progs = 0;
     for (int i = 0; i < g_nprog; i++)
-        if ((want < 0 || g_prog[i].folder == want) && listed_sys(&g_prog[i]) == sys) {
+        if ((want < 0 || g_prog[i].folder == want || in_cat(g_prog[i].folder, want)) && listed_sys(&g_prog[i]) == sys) {
             g_nfolder_progs++;
             if (matches(&g_prog[i], q)) g_view[g_nview++] = i;
         }
@@ -954,7 +1101,7 @@ static void table_cell(void *ctx, int row, int col, char *out, int cap) {
     const struct prog *p = &g_prog[g_view[row]];
     out[0] = 0;
     switch (col) {
-    case COL_NAME:     snprintf(out, (size_t)cap, "%s", str(p->title)); break;
+    case COL_NAME:     snprintf(out, (size_t)cap, "%s", prog_title(p)); break;
     case COL_FILE:     snprintf(out, (size_t)cap, "%s", file_name(p->path)); break;
     case COL_CALLS:    if (p->checked) snprintf(out, (size_t)cap, "%d", p->imports); break;
     case COL_MISSING:  if (p->checked) snprintf(out, (size_t)cap, "%d", p->imports - p->has); break;
@@ -1558,7 +1705,8 @@ static int folders_add(struct w16_folder **f, int *n, const char *path) {
     *f = g;
     g[*n].path = strdup(path);
     g[*n].name = strdup("");
-    if (!g[*n].path || !g[*n].name) { free(g[*n].path); free(g[*n].name); return -1; }
+    g[*n].cat = strdup("");
+    if (!g[*n].path || !g[*n].name || !g[*n].cat) { free(g[*n].path); free(g[*n].name); free(g[*n].cat); return -1; }
     return (*n)++;
 }
 
@@ -1566,6 +1714,7 @@ static void folders_remove(struct w16_folder *f, int *n, int i) {
     if (i < 0 || i >= *n) return;
     free(f[i].path);
     free(f[i].name);
+    free(f[i].cat);
     memmove(&f[i], &f[i + 1], sizeof *f * (size_t)(*n - i - 1));
     (*n)--;
 }
@@ -1578,6 +1727,15 @@ static int folders_move(struct w16_folder *f, int n, int i, int by) {
     f[i] = f[j];
     f[j] = t;
     return j;
+}
+
+// The nearest folder before (by -1) or after (+1) folder `f` in the same category -- where Move up and
+// Move down take it, the sidebar listing a category's folders together -- or -1.
+static int sibling(int f, int by) {
+    if (f < 0 || f >= g_nfolders) return -1;
+    for (int j = f + by; j >= 0 && j < g_nfolders; j += by)
+        if (!strcmp(str(g_folders[j].cat), str(g_folders[f].cat))) return j;
+    return -1;
 }
 
 static void set_owned(char **to, const char *s) {
@@ -1604,9 +1762,12 @@ static void groups_follow(void) {
     if (pid > 0 && g_app) uapp_track_child(g_app, pid);
 }
 
+static void cat_menu_follow(void);
+
 // The launcher's folders changed: saved, and everything shown from them redone.
 static void folders_changed(int select) {
     w16_folders_save(g_folders, g_nfolders);
+    cat_menu_follow();
     groups_follow();
     find_programs();
     build_sidebar();
@@ -1618,7 +1779,7 @@ static void folders_changed(int select) {
 // Which folder a Folder command is for: the one right-clicked, else the
 // sidebar's choice (-1 for All programs).
 static int g_ctx_folder = -1;
-static int target_folder(void) { return g_ctx_folder >= 0 ? g_ctx_folder : id_base(uui_sidebar_selected_id(&g_side)); }
+static int target_folder(void) { return g_ctx_folder >= 0 ? g_ctx_folder : id_base(uui_tree_selected_id(&g_side)); }
 
 // --- choosing a folder, for whichever asked ----------------------------------------
 
@@ -1808,16 +1969,72 @@ static void drive_kind_menu(int change) {
     uapp_popup_menu(&src, 0, b->x, b->y + b->h);
 }
 
-// Rename...: the launcher's folder, or Options' copy of it.
-static int g_rename_opt;
+// Rename...: the launcher's folder, or Options' copy of it; a category (every folder in it); the
+// program shown. Category > New category...: a name for the folder's category.
+enum { ASK_FOLDER, ASK_OPT_FOLDER, ASK_CAT_RENAME, ASK_CAT_NEW, ASK_PROG };
+static int g_ask_kind;
+static char *g_ask_path;                     // ASK_PROG's program, by path: the list may change under the dialog
+
+// Every folder in category `from` put in `to`, closed where it was.
+static void cat_rename(const char *from, const char *to) {
+    char *was = strdup(from);
+    if (!was) return;
+    for (int i = 0; i < g_nfolders; i++)
+        if (!strcmp(folder_cat(i), was)) set_owned(&g_folders[i].cat, to);
+    for (int s = SYS_WIN; s <= SYS_DOS; s++)
+        if (cat_closed(s, was)) {
+            set_cat_closed(s, was, 0);
+            set_cat_closed(s, to, 1);
+        }
+    free(was);
+}
+
+// A category's name may not hold '|', which divides the closed ones in the launcher's state.
+static const char *cat_name_check(void *ctx, const char *name) {
+    (void)ctx;
+    return strchr(name, '|') ? "A category's name cannot contain |" : 0;
+}
+
 static void renamed(void *ctx, const char *name) {
     (void)ctx;
-    if (g_rename_opt) {
+    switch (g_ask_kind) {
+    case ASK_OPT_FOLDER:
         if (g_pick_row >= 0 && g_pick_row < g_nofold) set_owned(&g_ofold[g_pick_row].name, name);
         opt_folders_changed(g_pick_row);
-    } else if (g_pick_row >= 0 && g_pick_row < g_nfolders) {
-        set_owned(&g_folders[g_pick_row].name, name);
-        folders_changed(g_pick_row);
+        break;
+    case ASK_FOLDER:
+        if (g_pick_row >= 0 && g_pick_row < g_nfolders) {
+            set_owned(&g_folders[g_pick_row].name, name);
+            folders_changed(g_pick_row);
+        }
+        break;
+    case ASK_CAT_RENAME:                         // g_pick_row: the category's first folder
+        if (g_pick_row >= 0 && g_pick_row < g_nfolders && name[0]) {
+            cat_rename(folder_cat(g_pick_row), name);
+            folders_changed(CAT_ID0 + g_pick_row);
+        }
+        break;
+    case ASK_CAT_NEW:
+        if (g_pick_row >= 0 && g_pick_row < g_nfolders && name[0]) {
+            set_owned(&g_folders[g_pick_row].cat, name);
+            folders_changed(g_pick_row);
+        }
+        break;
+    case ASK_PROG:
+        for (int i = 0; g_ask_path && i < g_nprog; i++)
+            if (!strcmp(g_prog[i].path, g_ask_path)) {
+                // The name it would have anyway is no name of its own: it keeps following its folder.
+                char *own = g_prog[i].custom;
+                g_prog[i].custom = 0;
+                if (!strcmp(name, prog_title(&g_prog[i]))) name = "";
+                g_prog[i].custom = own;
+                if (w16_prog_set_name(g_ask_path, name) == 0) set_str(&g_prog[i].custom, name);
+                else ulogf("retrolauncher: %s's name could not be saved\n", g_ask_path);
+                build_view();
+                fill_panel();
+                ulogf("retrolauncher: named %s \"%s\"\n", file_name(g_ask_path), prog_title(&g_prog[i]));
+            }
+        break;
     }
     uapp_redraw(g_app);
 }
@@ -1825,10 +2042,61 @@ static void renamed(void *ctx, const char *name) {
 static void rename_folder(int opt, int row) {
     const struct w16_folder *f = opt ? &g_ofold[row] : &g_folders[row];
     if (uui_nameask_is_open(&g_ask)) return;
-    g_rename_opt = opt;
+    g_ask_kind = opt ? ASK_OPT_FOLDER : ASK_FOLDER;
     g_pick_row = row;
     uui_nameask_open(&g_ask, g_app, "Rename folder", "Shown in the list as (empty: the folder's own name)",
                      folder_label(f), "Rename", 0, renamed, 0);
+}
+
+// A category's or a program's name, asked for; `row` the folder it is about.
+static void ask_name(int kind, int row, const char *path) {
+    if (uui_nameask_is_open(&g_ask)) return;
+    g_ask_kind = kind;
+    g_pick_row = row;
+    free(g_ask_path);
+    g_ask_path = path ? strdup(path) : 0;
+    if (kind == ASK_CAT_RENAME)
+        uui_nameask_open(&g_ask, g_app, "Rename category", "The category's name", folder_cat(row), "Rename",
+                         cat_name_check, renamed, 0);
+    else if (kind == ASK_CAT_NEW)
+        uui_nameask_open(&g_ask, g_app, "New category", "Put the folder in a new category named", "", "OK",
+                         cat_name_check, renamed, 0);
+    else {
+        const struct prog *p = 0;
+        for (int i = 0; i < g_nprog && path; i++)
+            if (!strcmp(g_prog[i].path, path)) p = &g_prog[i];
+        if (!p) return;
+        uui_nameask_open(&g_ask, g_app, "Rename program", "Shown in the list as (empty: its own name)",
+                         prog_title(p), "Rename", 0, renamed, 0);
+    }
+}
+
+// The Category submenu (Folder, and a folder's right-click menu): No category, each category there is,
+// New category... -- made again whenever the folders change.
+static struct uui_menu_item *g_cat_items;
+static int g_ncat_items;
+static const char **g_cat_names;             // CMD_CAT0 + i's category: a folder's own string
+static int g_ncat_names;
+
+static void build_cat_menu(void) {
+    free(g_cat_names);
+    g_cat_names = malloc(sizeof *g_cat_names * (size_t)(g_nfolders + 1));
+    g_ncat_names = 0;
+    for (int i = 0; g_cat_names && i < g_nfolders; i++) {
+        int seen = !folder_cat(i)[0];
+        for (int j = 0; j < g_ncat_names && !seen; j++) seen = !strcmp(g_cat_names[j], folder_cat(i));
+        if (!seen) g_cat_names[g_ncat_names++] = folder_cat(i);
+    }
+    free(g_cat_items);
+    g_cat_items = calloc((size_t)g_ncat_names + 4, sizeof *g_cat_items);
+    g_ncat_items = 0;
+    if (!g_cat_items) return;
+    g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU("No category", CMD_CAT_NONE, 0);
+    if (g_ncat_names) g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU_SEP;
+    for (int j = 0; j < g_ncat_names; j++)
+        g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU(g_cat_names[j], CMD_CAT0 + j, 0);
+    g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU_SEP;
+    g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU("New category...", CMD_CAT_NEW, 0);
 }
 
 // --- Options: the defaults ----------------------------------------------------------
@@ -2090,12 +2358,13 @@ static void opt_copy_folders(const struct w16_folder *from, int n) {
     for (int i = 0; i < n; i++) {
         int k = folders_add(&g_ofold, &g_nofold, from[i].path);
         if (k >= 0) set_owned(&g_ofold[k].name, from[i].name);
+        if (k >= 0) set_owned(&g_ofold[k].cat, str(from[i].cat));
     }
 }
 
 static void opt_defaults(void) {
-    const struct w16_folder DEF[] = { { "/usr/share/w16", "" }, { "/usr/share/w16/dos", "" },
-                                      { (char *)w16_default_drive_c(), "" } };
+    const struct w16_folder DEF[] = { { "/usr/share/w16", "", "" }, { "/usr/share/w16/dos", "", "" },
+                                      { (char *)w16_default_drive_c(), "", "" } };
     opt_copy_folders(DEF, 3);
     opt_folders_changed(-1);
     opt_drives_changed(-1);
@@ -2143,6 +2412,7 @@ static void opt_ok(void) {
     for (int i = 0; i < g_nofold; i++) {
         int k = folders_add(&g_folders, &g_nfolders, g_ofold[i].path);
         if (k >= 0) set_owned(&g_folders[k].name, g_ofold[i].name);
+        if (k >= 0) set_owned(&g_folders[k].cat, str(g_ofold[i].cat));
     }
     folders_changed(-1);
     uapp_redraw(g_app);
@@ -2318,15 +2588,28 @@ static void command(struct uapp *a, int cmd) {
         if (f >= 0 && f < g_nfolders) pick_folder(PICK_CHANGE, f, "Choose the folder", g_folders[f].path);
         break;
     }
-    case CMD_RENAME: { int f = target_folder(); if (f >= 0 && f < g_nfolders) rename_folder(0, f); break; }
-    case CMD_UP: case CMD_DOWN: {
+    case CMD_RENAME: {
         int f = target_folder();
-        if (f >= 0) folders_changed(folders_move(g_folders, g_nfolders, f, cmd == CMD_UP ? -1 : 1));
+        if (f >= 0 && f < g_nfolders) rename_folder(0, f);
+        else if (is_cat_id(f)) ask_name(ASK_CAT_RENAME, f - CAT_ID0, 0);
         break;
     }
+    case CMD_UP: case CMD_DOWN: {
+        int f = target_folder(), j = sibling(f, cmd == CMD_UP ? -1 : 1);
+        if (j >= 0) folders_changed(folders_move(g_folders, g_nfolders, f, j - f));
+        break;
+    }
+    case CMD_CAT_NONE: case CMD_CAT_NEW: {
+        int f = target_folder();
+        if (f < 0 || f >= g_nfolders) break;
+        if (cmd == CMD_CAT_NEW) ask_name(ASK_CAT_NEW, f, 0);
+        else { set_owned(&g_folders[f].cat, ""); folders_changed(f); }
+        break;
+    }
+    case CMD_PROG_RENAME: if (p) ask_name(ASK_PROG, -1, p->path); break;
     case CMD_REMOVE: {
         int f = target_folder();
-        if (f < 0) break;
+        if (f < 0 || f >= g_nfolders) break;        // All, a drive or a category: no folder of the list
         folders_remove(g_folders, &g_nfolders, f);
         folders_changed(-1);
         break;
@@ -2344,6 +2627,13 @@ static void command(struct uapp *a, int cmd) {
     case CMD_EXIT:    uapp_quit(a, 0); break;
     default:
         if (cmd >= CMD_SORT0 && cmd < CMD_SORT0 + COL_COUNT) { g_sort = cmd - CMD_SORT0; build_view(); save_state(); log_list("sort"); }
+        if (cmd >= CMD_CAT0 && cmd < CMD_CAT0 + g_ncat_names) {
+            int f = target_folder();
+            if (f >= 0 && f < g_nfolders) {
+                set_owned(&g_folders[f].cat, g_cat_names[cmd - CMD_CAT0]);
+                folders_changed(f);
+            }
+        }
         break;
     }
     g_ctx_folder = -1;
@@ -2368,8 +2658,8 @@ static void tile(struct ugfx_surface *s, void *ctx, int index, int x, int y, int
     ugfx_fill_rect(s, ix + 28, iy + 28, 9, 9, ground);
     ugfx_fill_rect(s, ix + 29, iy + 29, 7, 7, badge);
     int ty = iy + 32 + lh / 3;
-    int tw = ugfx_text_width(str(p->title));
-    ugfx_draw_string_clipped(s, x + (tw < w ? (w - tw) / 2 : 2), ty, w - 4, str(p->title), ink, ground);
+    int tw = ugfx_text_width(prog_title(p));
+    ugfx_draw_string_clipped(s, x + (tw < w ? (w - tw) / 2 : 2), ty, w - 4, prog_title(p), ink, ground);
     char st[48];
     status_text(p, st, sizeof st);
     int sw = ugfx_text_width(st);
@@ -2853,6 +3143,7 @@ static struct uui_menu_item program_items[] = {
     UUI_MENU("Run, skipping missing calls", CMD_RUN_SKIP, 0),
     UUI_MENU("Calls it imports...", CMD_CALLS, 0),
     UUI_MENU("Open DOS prompt here", CMD_PROMPT, 0),
+    UUI_MENU("Rename...", CMD_PROG_RENAME, 0),
     UUI_MENU("Refresh", CMD_REFRESH, "F5"),
     UUI_MENU_SEP,
     UUI_MENU("Exit", CMD_EXIT, "Alt+F4"),
@@ -2885,6 +3176,7 @@ static struct uui_menu_item folder_items[] = {
     UUI_MENU_SEP,
     UUI_MENU("Change folder...", CMD_CHANGE, 0),
     UUI_MENU("Rename...", CMD_RENAME, 0),
+    { "Category", 0, CMD_CATMENU, 0, 0, 0, 0, 0 },   // its items: build_cat_menu(), set in folder_menu_follow()
     UUI_MENU_SEP,
     UUI_MENU("Move up", CMD_UP, 0),
     UUI_MENU("Move down", CMD_DOWN, 0),
@@ -2892,6 +3184,15 @@ static struct uui_menu_item folder_items[] = {
     UUI_MENU("Remove from the list", CMD_REMOVE, 0),
 };
 #define FOLDER_CTX_FIRST 2                   // the right-click menu leaves out Add folder...
+
+static void cat_menu_follow(void) {
+    build_cat_menu();
+    for (size_t i = 0; i < sizeof folder_items / sizeof folder_items[0]; i++)
+        if (folder_items[i].code == CMD_CATMENU) {
+            folder_items[i].sub = g_cat_items;
+            folder_items[i].sub_count = g_cat_items ? g_ncat_items : 0;
+        }
+}
 // The split Run button's menu: the ways to run, Run first.
 static struct uui_menu_item run_items[] = {
     UUI_MENU("Run", CMD_RUN, "Enter"),
@@ -2932,10 +3233,16 @@ static unsigned item_flags(int code) {
     if ((code == CMD_RUN || code == CMD_RUN_TRACE || code == CMD_RUN_SKIP) && p->nneeds) return UUI_MI_DISABLED;
     // Skipping is Run itself when nothing is missing, or the program's own setting skips already.
     if (code == CMD_RUN_SKIP && ((p->checked && p->imports == p->has) || g_cur_skips)) return UUI_MI_DISABLED;
+    if (code == CMD_PROG_RENAME) return p ? 0 : UUI_MI_DISABLED;
     int f = target_folder(), folder = f >= 0 && f < g_nfolders;   // a CD-ROM drive's row is no folder
-    if ((code == CMD_REMOVE || code == CMD_CHANGE || code == CMD_RENAME) && !folder) return UUI_MI_DISABLED;
-    if ((code == CMD_UP && (!folder || f == 0)) || (code == CMD_DOWN && (!folder || f >= g_nfolders - 1)))
+    if (code == CMD_RENAME && !folder && !is_cat_id(f)) return UUI_MI_DISABLED;   // a category renames too
+    if ((code == CMD_REMOVE || code == CMD_CHANGE) && !folder) return UUI_MI_DISABLED;
+    if ((code == CMD_CATMENU || code == CMD_CAT_NONE || code == CMD_CAT_NEW || code >= CMD_CAT0) && !folder)
         return UUI_MI_DISABLED;
+    if (code == CMD_CAT_NONE) return folder_cat(f)[0] ? 0 : UUI_MI_CHECKED;
+    if (code >= CMD_CAT0 && code < CMD_CAT0 + g_ncat_names)
+        return strcmp(folder_cat(f), g_cat_names[code - CMD_CAT0]) ? 0 : UUI_MI_CHECKED;
+    if ((code == CMD_UP && sibling(f, -1) < 0) || (code == CMD_DOWN && sibling(f, 1) < 0)) return UUI_MI_DISABLED;
     if (code == CMD_PROPS && g_panel) return UUI_MI_CHECKED;
     if (code == CMD_VIEW_ICONS && !g_details) return UUI_MI_CHECKED;
     if (code == CMD_VIEW_DETAILS && g_details) return UUI_MI_CHECKED;
@@ -2947,7 +3254,7 @@ static unsigned item_flags(int code) {
 static struct uui_item g_widgets[] = {
     { .ops = &uui_menubar_ops,   .widget = &g_menu,  .id = ID_MENU,    .name = "menu" },
     { .ops = &uui_toolbar_ops,   .widget = &g_tb,    .id = ID_TOOLBAR, .name = "toolbar" },
-    { .ops = &uui_sidebar_ops,   .widget = &g_side,  .id = ID_SIDEBAR, .name = "folders" },
+    { .ops = &uui_tree_ops,      .widget = &g_side,  .id = ID_SIDEBAR, .name = "folders" },
     { .ops = &uui_grid_ops,      .widget = &g_grid,  .id = ID_GRID,    .name = "programs" },
     { .ops = &uui_table_ops,     .widget = &g_table, .id = ID_TABLE,   .name = "programs-table", .hidden = 1 },
     // Under the dropdowns, so a click on one is theirs and the wheel over
@@ -3013,7 +3320,7 @@ static void layout(int cw, int ch) {
     int sbh = uui_statusbar_height(&g_sb);
     uui_statusbar_set_geometry(&g_sb, 0, ch - sbh, cw, sbh);
     int top = mh + th + 1, sidew = pad * 20, body_h = ch - sbh - top;
-    uui_sidebar_set_geometry(&g_side, 0, top, sidew, body_h);
+    uui_tree_ops.set_geometry(&g_side, 0, top, sidew, body_h);
     g_pw = g_panel ? pad * 34 : 0;
     g_px = cw - g_pw;
     g_py = top;
@@ -3124,7 +3431,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
             uapp_logf_layout("retrolauncher: layout zeroed %d %d %d %d %d\n", i - lp->npart - lp->nmissing, g_what_x,
                              g_why_y[i], g_what_w, ugfx_char_h());
     }
-    uapp_logf_layout("retrolauncher: layout side-row-h %d\n", uui_sidebar_row_h(&g_side));
+    uapp_logf_layout("retrolauncher: layout side-row-h %d\n", uui_tree_row_h(&g_side));
     // A DOS program's: what its last run used, as the panel says it, and the footer.
     if (g_panel && lp && lp->dos) {
         char video[200], more[200];
@@ -3311,7 +3618,8 @@ static void on_focus(struct uapp *a, int focused) {
     uapp_redraw(a);
 }
 
-// A right-click on a folder in the sidebar: its menu, for that folder.
+// A right-click on a folder in the sidebar: its menu, for that folder -- or for a category, whose
+// Rename names every folder in it again.
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     // A double click on a row of the table runs it (the grid reports its own).
     if ((buttons & 0x1) && g_details && uui_table_double_click(&g_table, x, y) >= 0) {
@@ -3325,10 +3633,10 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
         uapp_redraw(a);
         return;
     }
-    int row = uui_sidebar_hit(&g_side, x, y);
-    if (row < 0 || row >= g_side.count || g_rows[row].kind == UUI_SIDEBAR_HEADING) return;
+    int row = uui_tree_hit(&g_side, x, y);
+    if (row < 0 || row >= g_side.count || g_rows[row].kind == UUI_TREE_HEADER) return;
     int f = id_base(g_rows[row].id);
-    if (f < 0 || f >= g_nfolders) return;        // All, or a CD-ROM drive: no folder of the list
+    if ((f < 0 || f >= g_nfolders) && !is_cat_id(f)) return;   // All, or a CD-ROM drive: no folder of the list
     g_ctx_folder = f;
     uui_menubar_open_at(&g_ctx, folder_items + FOLDER_CTX_FIRST,
                         (int)(sizeof folder_items / sizeof folder_items[0]) - FOLDER_CTX_FIRST, x, y);
@@ -3407,7 +3715,7 @@ static void consume_show(void) {
                 }
             build_sidebar();
             if (at >= 0 && listed_sys(&g_prog[at]) == SYS_DOS) sys = SYS_DOS;
-            uui_sidebar_select_id(&g_side, side_id(sys, k));
+            select_folder_in(sys, k);
             build_view();
             for (int i = 0; i < g_nview; i++)
                 if (!strcmp(g_prog[g_view[i]].path, line)) select_row(i);
@@ -3571,7 +3879,9 @@ int main(int argc, char **argv) {
     uui_toolbar_init(&g_tb, tb_items, (int)(sizeof tb_items / sizeof tb_items[0]));
     g_tb.item_flags = item_flags;
     g_tb.overflow = 1;
-    uui_sidebar_init(&g_side, 0, 0, 0, 0, g_rows, 0);
+    uui_tree_init(&g_side, 0, 0, 0, 0, g_rows, 0);
+    uui_tree_set_on_toggle(&g_side, cat_toggled, 0);
+    load_closed();
     uui_grid_init(&g_grid, ugfx_char_w() * 12, ugfx_char_h() * 4 + 36);
     g_grid.cell = tile;
     uui_textbox_init(&g_search, "");
@@ -3584,7 +3894,7 @@ int main(int argc, char **argv) {
     load_state();
     set_ring_list();
     g_ring[RING_SEARCH] = (struct uui_focusable){ &g_search, &uui_textbox_focus_ops };
-    g_ring[RING_SIDE] = (struct uui_focusable){ &g_side, &uui_sidebar_ops };
+    g_ring[RING_SIDE] = (struct uui_focusable){ &g_side, &uui_tree_ops };
     uui_focus_init(&g_focus, g_ring, 3);
     uui_focus_set(&g_focus, RING_LIST);
     for (int i = 0; i < NSET; i++) uui_dropdown_init(&g_dd[i], 0, 0, 0, 0, g_dd_items[i], 1);
@@ -3627,8 +3937,9 @@ int main(int argc, char **argv) {
     windows_check(g_def.drive_c);
     retro_cache_load(g_def.drive_c);
     find_programs();
+    cat_menu_follow();
     build_sidebar();
-    uui_sidebar_select_id(&g_side, -1);
+    uui_tree_select_id(&g_side, -1);
     build_view();
     fill_panel();
     consume_show();
