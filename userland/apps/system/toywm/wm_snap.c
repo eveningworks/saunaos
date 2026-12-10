@@ -39,7 +39,7 @@ static void place(struct window *w, int x, int y, int ww, int hh) {
 
 int wm_snap_window(int idx, uint16_t zone) {
     if (idx < 0 || idx >= window_count) return 0;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     if (!w->resizable || w->popup || w->fullscreen) return 0;
     if (zone && !zone_ok(zone)) return 0;
     if (w->state == WIN_MINIMIZED) wm_window_unminimize(idx);
@@ -68,7 +68,7 @@ int wm_snap_window(int idx, uint16_t zone) {
 
 void wm_snap_relayout(void) {
     for (int i = 0; i < window_count; i++) {
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (!w->snap || w->fullscreen || w->state == WIN_MAXIMIZED) continue;
         int x, y, ww, hh;
         wm_snap_zone_rect(w->snap, &x, &y, &ww, &hh);
@@ -89,13 +89,13 @@ static void assist_after(int idx, uint16_t zone) {
     uint16_t other = opposite(zone);
     if (!other || idx < 0) return;
     for (int i = 0; i < window_count; i++)
-        if (windows[i].snap == other && windows[i].state != WIN_MINIMIZED) return;
-    wm_switcher_assist(other, windows[idx].open_seq, 0, 0);
+        if (windows[i]->snap == other && windows[i]->state != WIN_MINIMIZED) return;
+    wm_switcher_assist(other, windows[idx]->open_seq, 0, 0);
 }
 
 int wm_snap_window_assisted(int idx, uint16_t zone) {
     if (idx < 0 || idx >= window_count) return 0;
-    uint32_t seq = windows[idx].open_seq;
+    uint32_t seq = windows[idx]->open_seq;
     if (!wm_snap_window(idx, zone)) return 0;
     assist_after(wm_window_by_seq(seq), zone);
     return 1;
@@ -105,7 +105,7 @@ int wm_snap_window_assisted(int idx, uint16_t zone) {
 
 int wm_snap_key(int idx, int key) {
     if (idx < 0 || idx >= window_count) return 0;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     if (!w->resizable || w->popup || w->fullscreen) return 0;
     uint16_t s = w->snap;
     int max = w->state == WIN_MAXIMIZED;

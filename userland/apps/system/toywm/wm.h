@@ -383,7 +383,7 @@ void tray_unregister(int tray_id);
 void wm_run(void);
 
 // A window's title and tab labels, copied to fit. Out of memory keeps the
-// old text (and logs). wm_window_free_text() is close_window()'s.
+// old text (and logs). wm_window_free_text() is wm_windows_reap()'s.
 void wm_window_set_title(struct window *w, const char *s);
 void wm_window_set_tab(struct window *w, int i, const char *s);
 void wm_window_free_text(struct window *w);

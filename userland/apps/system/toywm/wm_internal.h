@@ -93,13 +93,6 @@ uint32_t wm_next_open_seq(void);
 // close_window(), which compacts the array.
 int wm_window_by_seq(uint32_t seq);
 
-// Where cached index `v` points after close_window() (to_front = 0) or
-// bring_to_front() (to_front = 1) moves windows[idx]: renumbered, or -1
-// when it named the window being closed. Called BEFORE the move, while
-// window_count is still the old count. Every index held across a frame
-// goes through this in wm_windows_moving() (wm.c) -- a new one joins
-// that list -- or it silently names another window after the next close.
-int wm_index_after_move(int v, int idx, int to_front);
 
 // The window menu (Minimize/Restore, Maximize, Fullscreen, Close) for
 // windows[idx] at (mx, my) -- the title bar's right-click, and the
@@ -166,21 +159,18 @@ int btn_size(void);
 // comment above for why this is deliberately not hidden behind
 // accessor functions: it's one event loop's state, not a boundary
 // between independently-reasoned-about components.
-// A grown-on-demand block, not a fixed array -- but still indexed as
-// `windows[i]`, which is why every one of its ~230 use sites is
-// unchanged. Two rules follow from it MOVING when it grows:
+// windows[] is ACTIVATION order (0 = back, window_count - 1 = focused);
+// the drawn order is wm_stacking()'s. EACH WINDOW IS ITS OWN ALLOCATION:
+// a raise or a close moves pointers, never the windows, so a
+// `struct window *` stays the same window for as long as it is open.
 //
-//   - **Never hold a `struct window *` across a call that can open a
-//     window.** This was already the rule for a different reason (a
-//     window's index changes when the z-order does -- see
-//     docs/decisions.md's "struct window * isn't a stable per-window
-//     identity"); growth makes the pointer itself stale rather than
-//     merely pointing at the wrong window.
-//   - Index, don't cache. `windows[i]` is always current -- and an
-//     index held ACROSS FRAMES is renumbered by close_window() and
-//     bring_to_front(), so it goes through wm_windows_moving() (wm.c)
-//     or holds the window's open_seq instead.
-extern struct window *windows;
+//   - **An INDEX moves on every raise and close.** Use one within a
+//     call; across frames hold a `struct wm_ref` (below), which names
+//     the window and answers NULL once it has gone -- X11's XID shape.
+//   - A closed window is freed at the top of the next loop iteration
+//     (wm_windows_reap()), so a pointer taken within this one stays
+//     readable -- but says `open == 0`.
+extern struct window **windows;
 extern int window_count;
 
 // Makes room for at least `n` windows, growing the table if needed.
@@ -188,8 +178,28 @@ extern int window_count;
 // window can now be refused.
 //
 // Call it before appending; `windows` may be a different pointer
-// afterwards.
+// afterwards, and windows[window_count] is then an allocated window the
+// caller clears and fills before window_count++.
 int wm_windows_reserve(int n);
+// Frees the windows close_window() retired since the last call -- the
+// top of wm_run()'s loop, where nothing holds one.
+void wm_windows_reap(void);
+
+// A window held ACROSS FRAMES: its open_seq, 0 for none. A struct so
+// that `windows[ref]` and `ref >= 0` do not compile -- every use goes
+// through a resolver, and a closed window resolves to nothing.
+struct wm_ref { uint32_t seq; };
+#define WM_REF_NONE ((struct wm_ref){ 0 })
+static inline struct wm_ref wm_ref_of(const struct window *w) {
+    return (struct wm_ref){ w ? w->open_seq : 0 };
+}
+static inline int wm_ref_is(struct wm_ref r, const struct window *w) {
+    return r.seq && w && w->open_seq == r.seq;
+}
+static inline int wm_ref_set(struct wm_ref r) { return r.seq != 0; }
+// The index the window has NOW, or -1 when none is held or it has gone.
+int wm_ref_idx(struct wm_ref r);
+struct window *wm_ref_get(struct wm_ref r);   // NULL likewise
 
 // --- the pointer, drawn somewhere that is not the back buffer ---------
 //
@@ -230,10 +240,10 @@ extern int wm_exit_code;
 // apps, no tray, no privd agent.
 extern int wm_greeter;
 
-extern int dragging; // index into windows[], or -1 if not dragging
+extern struct wm_ref dragging; // the window being moved by its title bar
 extern int drag_off_x, drag_off_y;
 
-extern int resizing; // index into windows[], or -1 if not resizing
+extern struct wm_ref resizing; // the window being resized by an edge
 extern int resize_edges;   // WM_EDGE_* mask, the edges this drag moves
 extern int resize_start_mx, resize_start_my;
 extern int resize_start_w, resize_start_h;
@@ -248,12 +258,8 @@ extern uint8_t wm_ptr_buttons;
 void wm_begin_move(int i, int mx, int my);
 void wm_begin_resize(int i, int edges, int mx, int my);
 
-// The interactive resize's ask (see wm.c). resize_ask_idx is -1 when
-// there is none; the pid/id pair beside it is what makes a stale index
-// detectable after a window closes.
-extern int resize_ask_idx;
-extern int resize_ask_pid;
-extern unsigned resize_ask_win;
+// The interactive resize's ask (see wm.c): the window it is with.
+extern struct wm_ref resize_asked;
 extern int resize_want_w, resize_want_h;
 extern int resize_sent_w, resize_sent_h;
 extern int resize_inflight;
@@ -262,7 +268,7 @@ extern unsigned resize_asks;
 
 // The outline a drag is showing, and which drag style is in force --
 // see wm.c. wm_render.c reads the rect; wm_input.c owns the rest.
-extern int drag_outline_win;
+extern struct wm_ref drag_outline_win;
 extern int drag_outline_x, drag_outline_y, drag_outline_w, drag_outline_h;
 extern int move_outline_mode;
 extern int resize_outline_mode;
@@ -281,10 +287,9 @@ void wm_maximize_frame_done(void);     // after a rendered frame
 // present handler -- see wm_resize_shown() on why not from the ack.
 void wm_resize_shown(int idx, int size_changed);
 
-// index into windows[], or -1: the window whose content took the left
-// press, so the drag's moves and the release reach it (wm_input.c's
+// The window whose content took the press, so the drag's moves and the release reach it (wm_input.c's
 // wm_handle_left_click() arms it, wm_update_drag_resize() drives it).
-extern int content_pressed;
+extern struct wm_ref content_pressed;
 
 // Which BUTTON bits are held on content_pressed: whichever armed it (the
 // left, the right, the middle, a thumb button) and every other pressed
@@ -306,11 +311,11 @@ extern int content_pressed_btn;
 // wm_update_drag_resize()'s content_pressed handling) and
 // wm_render.c's draw_window_chrome().
 //
-// -1 for "none armed". title_btn_armed_kind: 0=minimize, 1=maximize,
+// WM_REF_NONE for "none armed". title_btn_armed_kind: 0=minimize, 1=maximize,
 // 2=close. title_btn_pressed_active is whether the cursor is currently
 // over the armed button (drives the pressed-vs-unpressed visual while
 // held, same "hot" concept as ui_button_group's `pressed` field).
-extern int title_btn_armed_win;
+extern struct wm_ref title_btn_armed_win;
 extern int title_btn_armed_kind;
 extern int title_btn_pressed_active;
 
@@ -318,17 +323,16 @@ extern int title_btn_pressed_active;
 // any) is under the cursor right now, recomputed fresh every tick from
 // the live mouse position (wm_update_title_hover()), the same "derive
 // live, don't persist a stale answer" approach as the Start menu's own
-// hover. -1/-1 when the cursor isn't over any title-bar button, or
+// hover. None (and kind -1) when the cursor isn't over any title-bar button, or
 // while a button is armed (the press visual takes over then -- see
 // above).
-// Index into windows[] of the window whose CONTENT area the cursor is
-// currently over, or -1. Distinct from title_hover_win above (that one
+// The window whose CONTENT area the cursor is currently over. Distinct from title_hover_win above (that one
 // tracks the title BAR's own buttons, which the WM draws itself): this
 // exists only so the WM knows which app to tell when the cursor leaves,
 // since an app can't notice that on its own. See wm_update_content_hover().
-extern int content_hover_win;
+extern struct wm_ref content_hover_win;
 
-extern int title_hover_win;
+extern struct wm_ref title_hover_win;
 extern int title_hover_kind;
 // TITLE-BAR TABS extend the kinds above: 3 a tab (selects on PRESS, as
 // Explorer's do), 4 a tab's close box, 5 the new-tab button (both

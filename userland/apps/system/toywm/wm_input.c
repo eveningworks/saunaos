@@ -44,19 +44,19 @@
 // The outline rect is thrown away and rebuilt as the pointer moves, so
 // both the old and the new one have to be damaged. One helper, because
 // a move and a resize differ only in which corner is pinned.
-static void drag_outline_set(int idx, int x, int y, int w, int h) {
-    if (drag_outline_win >= 0) {
+static void drag_outline_set(const struct window *win, int x, int y, int w, int h) {
+    if (wm_ref_set(drag_outline_win)) {
         wm_damage_rect(drag_outline_x, drag_outline_y,
                        drag_outline_w, drag_outline_h);
     }
-    drag_outline_win = idx;
+    drag_outline_win = wm_ref_of(win);
     drag_outline_x = x; drag_outline_y = y;
     drag_outline_w = w; drag_outline_h = h;
-    if (idx >= 0) wm_damage_rect(x, y, w, h);
+    if (win) wm_damage_rect(x, y, w, h);
     WM_REDRAW();
 }
 
-static void drag_outline_clear(void) { drag_outline_set(-1, 0, 0, 0, 0); }
+static void drag_outline_clear(void) { drag_outline_set(0, 0, 0, 0, 0); }
 
 // "outline" from a setting; anything else -- including a value nothing
 // recognises -- means show the window, which is the behaviour a machine
@@ -126,7 +126,7 @@ static int title_btn_hit_test(int mx, int my, int *out_kind) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
         if (!window_has_chrome(w)) return -1;      // fullscreen: nothing to press
@@ -145,7 +145,7 @@ int wm_find_resize_zone(int mx, int my, int *out_edges) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
 
         int inside = uui_hit(w->x, w->y, w->w, w->h, mx, my);
@@ -247,17 +247,18 @@ static int sysmenu_double_click(int mx, int my) {
 // in toywm's own resize zone, or a client asking (WIN_REQ_MOVE_START).
 void wm_begin_resize(int ri, int edges, int mx, int my) {
     bring_to_front(ri);
-    dragging = -1;
-    resizing = window_count - 1;
+    struct window *rw = windows[window_count - 1];
+    dragging = WM_REF_NONE;
+    resizing = wm_ref_of(rw);
     resize_edges = edges;
     resize_start_mx = mx;
     resize_start_my = my;
-    resize_start_w = windows[resizing].w;
-    resize_start_h = windows[resizing].h;
+    resize_start_w = rw->w;
+    resize_start_h = rw->h;
     // Resized by hand, a snapped window is a window of its own size again.
-    windows[resizing].snap = 0;
-    resize_start_x = windows[resizing].x;
-    resize_start_y = windows[resizing].y;
+    rw->snap = 0;
+    resize_start_x = rw->x;
+    resize_start_y = rw->y;
     // WHAT THIS DRAG SHOWS, decided once, here.
     //
     // `auto` ASKS WHAT HAPPENED LAST TIME. A window already
@@ -269,7 +270,7 @@ void wm_begin_resize(int ri, int edges, int mx, int my) {
     // measures its one resize on release.
     resize_outline_mode = mode_is_outline("desktop.resize_mode");
     resize_auto = !resize_outline_mode && mode_is_auto("desktop.resize_mode");
-    if (resize_auto && windows[resizing].resize_lag_ms > RESIZE_AUTO_LAG_MS)
+    if (resize_auto && rw->resize_lag_ms > RESIZE_AUTO_LAG_MS)
         resize_outline_mode = 1;
     // A NEW DRAG FORGETS THE LAST ONE'S ASK. The ask outlives
     // the drag that made it (see resize_pump()), and anything
@@ -293,9 +294,9 @@ static int drag_press_x, drag_press_y;
 // bar, or a client that draws its own asking (WIN_REQ_MOVE_START).
 void wm_begin_move(int i, int mx, int my) {
     bring_to_front(i);
-    resizing = -1;
-    dragging = window_count - 1;
-    struct window *w = &windows[dragging];
+    resizing = WM_REF_NONE;
+    struct window *w = windows[window_count - 1];
+    dragging = wm_ref_of(w);
     drag_off_x = mx - w->x;
     drag_off_y = my - w->y;
     drag_press_x = mx;
@@ -378,7 +379,7 @@ void wm_handle_left_click(int mx, int my) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
 
@@ -410,11 +411,11 @@ void wm_handle_left_click(int mx, int my) {
             // press -- the blocker check above takes it.)
             int kind = title_btn_at(w, mx, my);
             if (kind >= 0) {
-                title_btn_armed_win = i;
+                title_btn_armed_win = wm_ref_of(w);
                 damage_title_buttons(i);   // the pressed look arrives
                 title_btn_armed_kind = kind;
                 title_btn_pressed_active = 1;
-                title_hover_win = -1;
+                title_hover_win = WM_REF_NONE;
                 title_hover_kind = -1;
                 WM_REDRAW();
                 return;
@@ -428,18 +429,18 @@ void wm_handle_left_click(int mx, int my) {
             int tk = title_tab_hit(w, mx, my, &tab);
             if (tk == 3) {
                 bring_to_front(i);
-                w = &windows[window_count - 1];
+                w = windows[window_count - 1];
                 wm_client_send_tab(w, tab, WIN_TAB_SELECT);
                 wm_damage_rect(w->x, w->y, w->w, WM_TITLEBAR_H);
                 WM_REDRAW();
                 return;
             }
             if (tk == 4 || tk == 5) {
-                title_btn_armed_win = i;
+                title_btn_armed_win = wm_ref_of(w);
                 title_btn_armed_kind = tk;
                 title_tab_idx = tab;
                 title_btn_pressed_active = 1;
-                title_hover_win = -1;
+                title_hover_win = WM_REF_NONE;
                 title_hover_kind = -1;
                 damage_title_buttons(i);
                 WM_REDRAW();
@@ -463,7 +464,7 @@ void wm_handle_left_click(int mx, int my) {
                 // chrome does -- the same thing the menu bar does with
                 // its own titles.
                 wm_open_window_menu(window_count - 1, ix, iy + isz);
-                sysmenu_click_seq = windows[window_count - 1].open_seq;
+                sysmenu_click_seq = windows[window_count - 1]->open_seq;
                 sysmenu_click_tick = sys_ticks();
                 WM_REDRAW();
                 return;
@@ -493,8 +494,8 @@ void wm_handle_left_click(int mx, int my) {
         int fi = window_count - 1;
         // ARMED, so the drag's moves and the RELEASE route here: a
         // MOUSE_DOWN never followed by a MOUSE_UP commits no click.
-        if (wm_client_is_client_window(&windows[fi])) wm_press_arm(fi, 0x1, mx, my);
-        wm_client_send_mouse(&windows[fi], WIN_EV_MOUSE_DOWN, mx, my, 1);
+        if (wm_client_is_client_window(windows[fi])) wm_press_arm(fi, 0x1, mx, my);
+        wm_client_send_mouse(windows[fi], WIN_EV_MOUSE_DOWN, mx, my, 1);
         // A FRAME ONLY FOR WHAT CHANGED: a client draws its own press,
         // and a raise or a focus change has damaged its rects -- an
         // unconditional ask here was a full-screen frame per click.
@@ -537,18 +538,18 @@ static void ctx_close_all(void *ctx) {
 }
 
 void wm_window_minimize(int i) {
-    if (windows[i].state == WIN_MINIMIZED) return;
+    if (windows[i]->state == WIN_MINIMIZED) return;
     wm_anim_minimize(i);
-    windows[i].min_prev = windows[i].state;
-    windows[i].state = WIN_MINIMIZED;
+    windows[i]->min_prev = windows[i]->state;
+    windows[i]->state = WIN_MINIMIZED;
     wm_client_update_suspended();
     WM_REDRAW();
 }
 
 void wm_window_unminimize(int i) {
-    if (windows[i].state != WIN_MINIMIZED) return;
+    if (windows[i]->state != WIN_MINIMIZED) return;
     wm_anim_restore(i);
-    windows[i].state = windows[i].min_prev == WIN_MAXIMIZED ? WIN_MAXIMIZED : WIN_NORMAL;
+    windows[i]->state = windows[i]->min_prev == WIN_MAXIMIZED ? WIN_MAXIMIZED : WIN_NORMAL;
     wm_client_update_suspended();
     WM_REDRAW();
 }
@@ -562,12 +563,12 @@ int wm_window_maximized(const struct window *w) {
 // the next one opens where a new window would. This one stays put.
 static void ctx_forget_geometry(void *ctx) {
     int i = ctx_target(ctx);
-    if (i >= 0) wm_geometry_forget(&windows[i]);
+    if (i >= 0) wm_geometry_forget(windows[i]);
 }
 
 static void ctx_toggle_above(void *ctx) {
     int i = ctx_target(ctx);
-    if (i >= 0) wm_set_above(i, !windows[i].above);
+    if (i >= 0) wm_set_above(i, !windows[i]->above);
 }
 
 static void ctx_minimize_window(void *ctx) {
@@ -594,8 +595,8 @@ static uint32_t max_ask_win;
 static int max_stage;   // 0 idle, 1 waiting for the present, 2 for the frame
 
 void wm_maximize_presented(int idx) {
-    if (max_stage != 1 || windows[idx].client_pid != max_ask_pid ||
-        windows[idx].client_win != max_ask_win) return;
+    if (max_stage != 1 || windows[idx]->client_pid != max_ask_pid ||
+        windows[idx]->client_win != max_ask_win) return;
     max_present_ms = (unsigned)((sys_monotonic_ns() - max_ask_ns) / 1000000);
     max_stage = 2;
 }
@@ -625,55 +626,55 @@ void wm_window_heading_size(const struct window *w, int *ww, int *hh) {
 }
 
 static void wm_toggle_maximize(int i) {
-    if (!windows[i].resizable) return; // same rule for both entry points
-    int is_client = wm_client_is_client_window(&windows[i]);
+    if (!windows[i]->resizable) return; // same rule for both entry points
+    int is_client = wm_client_is_client_window(windows[i]);
     if (is_client) {
         max_ask_ns = sys_monotonic_ns();
-        max_ask_pid = windows[i].client_pid;
-        max_ask_win = windows[i].client_win;
+        max_ask_pid = windows[i]->client_pid;
+        max_ask_win = windows[i]->client_win;
         max_stage = 1;
     }
 
     // Damage the rect the window is leaving, in both directions: the
     // window is about to move and resize, and nothing else repaints the
     // desktop it uncovers.
-    wm_damage_window_rect(windows[i].x, windows[i].y, windows[i].w, windows[i].h);
+    wm_damage_window_rect(windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h);
 
-    if (windows[i].state == WIN_MAXIMIZED) {
-        windows[i].x = windows[i].saved_x; windows[i].y = windows[i].saved_y;
-        windows[i].state = WIN_NORMAL;
+    if (windows[i]->state == WIN_MAXIMIZED) {
+        windows[i]->x = windows[i]->saved_x; windows[i]->y = windows[i]->saved_y;
+        windows[i]->state = WIN_NORMAL;
         if (is_client) {
-            wm_client_send_resize(&windows[i], windows[i].saved_w - wm_chrome_w(&windows[i]),
-                                   windows[i].saved_h - wm_chrome_h(&windows[i]));
+            wm_client_send_resize(windows[i], windows[i]->saved_w - wm_chrome_w(windows[i]),
+                                   windows[i]->saved_h - wm_chrome_h(windows[i]));
         } else {
-            windows[i].w = windows[i].saved_w; windows[i].h = windows[i].saved_h;
+            windows[i]->w = windows[i]->saved_w; windows[i]->h = windows[i]->saved_h;
         }
     } else {
         // A SNAPPED window's saved_* already holds its own rect, which is
         // where Restore must land -- not the half it was in.
-        if (!windows[i].snap) {
-            windows[i].saved_x = windows[i].x; windows[i].saved_y = windows[i].y;
-            wm_window_heading_size(&windows[i], &windows[i].saved_w, &windows[i].saved_h);
+        if (!windows[i]->snap) {
+            windows[i]->saved_x = windows[i]->x; windows[i]->saved_y = windows[i]->y;
+            wm_window_heading_size(windows[i], &windows[i]->saved_w, &windows[i]->saved_h);
         }
-        windows[i].snap = 0;
-        windows[i].x = 0; windows[i].y = 0;
-        windows[i].state = WIN_MAXIMIZED;
+        windows[i]->snap = 0;
+        windows[i]->x = 0; windows[i]->y = 0;
+        windows[i]->state = WIN_MAXIMIZED;
         if (is_client) {
-            wm_client_send_resize(&windows[i], screen_w - wm_chrome_w(&windows[i]),
-                                   screen_h - taskbar_h - wm_chrome_h(&windows[i]));
+            wm_client_send_resize(windows[i], screen_w - wm_chrome_w(windows[i]),
+                                   screen_h - taskbar_h - wm_chrome_h(windows[i]));
         } else {
-            windows[i].w = screen_w; windows[i].h = screen_h - taskbar_h;
+            windows[i]->w = screen_w; windows[i]->h = screen_h - taskbar_h;
         }
     }
-    wm_geometry_save(&windows[i]);
+    wm_geometry_save(windows[i]);
     WM_REDRAW();
 }
 
 // A client's own Maximize or Restore (WIN_REQ_WINDOW_STATE): the same
 // toggle as the title bar's, asked as a state so a repeat does nothing.
 void wm_set_maximized(int i, int on) {
-    if (windows[i].state == WIN_MINIMIZED || windows[i].fullscreen) return;
-    if ((windows[i].state == WIN_MAXIMIZED) != (on != 0)) wm_toggle_maximize(i);
+    if (windows[i]->state == WIN_MINIMIZED || windows[i]->fullscreen) return;
+    if ((windows[i]->state == WIN_MAXIMIZED) != (on != 0)) wm_toggle_maximize(i);
 }
 
 static void ctx_toggle_maximize_window(void *ctx) {
@@ -692,7 +693,7 @@ static void ctx_toggle_maximize_window(void *ctx) {
 // (a DOS program's), which learns it from the proposal's state.
 void wm_set_fullscreen(int i, int on, int asked) {
     if (i < 0 || i >= window_count) return;
-    struct window *w = &windows[i];
+    struct window *w = windows[i];
     if ((!w->resizable && !w->fullscreen_ok && !asked) || w->popup) return;
     on = on ? 1 : 0;
     if (w->fullscreen == on) return;
@@ -711,7 +712,7 @@ void wm_set_fullscreen(int i, int on, int asked) {
         if (is_client) wm_client_send_resize(w, screen_w, screen_h);
         else { w->w = screen_w; w->h = screen_h; }
         bring_to_front(i);
-        w = &windows[window_count - 1];   // the raise moved it
+        w = windows[window_count - 1];   // the raise moved it
     } else {
         w->fullscreen = 0;
         if (w->fs_prev == WIN_MAXIMIZED) {
@@ -735,7 +736,7 @@ void wm_set_fullscreen(int i, int on, int asked) {
 
 static void ctx_toggle_fullscreen_window(void *ctx) {
     int i = ctx_target(ctx);
-    if (i >= 0) wm_set_fullscreen(i, !windows[i].fullscreen, 0);
+    if (i >= 0) wm_set_fullscreen(i, !windows[i]->fullscreen, 0);
 }
 
 // Launching DISMISSES the Start menu, which is what a left-click on the
@@ -762,7 +763,7 @@ static void ctx_add_to_desktop(void *ctx) { desktop_add_launcher((const struct g
 // it), which is a bug this file has already shipped once.
 static void ctx_restore_window(void *ctx) {
     int i = ctx_target(ctx);
-    if (i < 0 || windows[i].state != WIN_MINIMIZED) return;
+    if (i < 0 || windows[i]->state != WIN_MINIMIZED) return;
     wm_window_unminimize(i);
     wm_ensure_reachable(i);
     raise_with_dialogs(i);
@@ -771,8 +772,8 @@ static void ctx_restore_window(void *ctx) {
 
 static void window_menu(int idx, int mx, int my, int from_taskbar) {
     if (idx < 0 || idx >= window_count) return;
-    const struct window *w = &windows[idx];
-    if (!windows[idx].open_seq) windows[idx].open_seq = wm_next_open_seq();
+    const struct window *w = windows[idx];
+    if (!windows[idx]->open_seq) windows[idx]->open_seq = wm_next_open_seq();
     g_ctx_window_seq = w->open_seq;
     struct context_menu_item *items = g_window_menu;
     int n = 0;
@@ -838,7 +839,7 @@ void wm_open_window_menu(int idx, int mx, int my) { window_menu(idx, mx, my, 0);
 void wm_open_taskbar_window_menu(int idx, int mx, int my) { window_menu(idx, mx, my, 1); }
 
 void wm_window_menu_forget(int idx) {
-    if (windows[idx].open_seq == g_ctx_window_seq && context_menu_showing(g_window_menu))
+    if (windows[idx]->open_seq == g_ctx_window_seq && context_menu_showing(g_window_menu))
         context_menu_close();
 }
 
@@ -870,7 +871,7 @@ void wm_handle_thumb_button(int mx, int my, unsigned btn) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
         if (wm_dialog_blocker(i) >= 0) return;   // a modal owner takes nothing
@@ -891,13 +892,13 @@ void wm_handle_thumb_button(int mx, int my, unsigned btn) {
 // came up in this same sample, its release not yet handled: it ends now,
 // or that window never hears its MOUSE_UP.
 void wm_press_arm(int fi, unsigned bit, int mx, int my) {
-    if (content_pressed >= 0 && content_pressed != fi) {
-        struct window *o = &windows[content_pressed];
+    struct window *o = wm_ref_get(content_pressed);
+    if (o && o != windows[fi]) {
         wm_client_send_mouse(o, WIN_EV_MOUSE_UP, mx, my, 0);
-        content_pressed = -1;
+        o = 0;
     }
-    content_pressed_btn = content_pressed == fi ? (content_pressed_btn | (int)bit) : (int)bit;
-    content_pressed = fi;
+    content_pressed_btn = o ? (content_pressed_btn | (int)bit) : (int)bit;
+    content_pressed = wm_ref_of(windows[fi]);
 }
 
 // A CHORD IS ONE PRESS, AND IT BELONGS TO THE WINDOW THAT HAS IT: a
@@ -911,9 +912,9 @@ void wm_press_arm(int fi, unsigned bit, int mx, int my) {
 unsigned wm_press_join(int mx, int my, unsigned downs, uint8_t buttons) {
     // A modal overlay takes what a held press would: the WM's own paths
     // decide (the left's reaches the overlay, the others are dropped).
-    if (!downs || content_pressed < 0 || wm_overlay_modal_open()) return 0;
+    struct window *w = wm_ref_get(content_pressed);
+    if (!downs || !w || wm_overlay_modal_open()) return 0;
     if (!((unsigned)buttons & (unsigned)content_pressed_btn)) return 0;   // that press is over
-    struct window *w = &windows[content_pressed];
     if (!wm_client_is_client_window(w)) return downs;
     for (unsigned bit = 1; bit <= WIN_MOUSE_BTN_EXTRA; bit <<= 1) {
         if (!(downs & bit)) continue;
@@ -986,7 +987,7 @@ void wm_handle_right_click(int mx, int my) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
 
@@ -1028,7 +1029,7 @@ void wm_handle_right_click(int mx, int my) {
             // replacing it, or the left button's release would never
             // reach the client (wm_internal.h's content_pressed_btn).
             wm_press_arm(fi, 0x2, mx, my);
-            wm_client_send_mouse(&windows[fi], WIN_EV_MOUSE_DOWN, mx, my, 2);
+            wm_client_send_mouse(windows[fi], WIN_EV_MOUSE_DOWN, mx, my, 2);
             WM_REDRAW();
             return;
         }
@@ -1060,7 +1061,7 @@ void wm_handle_right_click(int mx, int my) {
 // nothing grabbable is left.
 int wm_ensure_reachable(int idx) {
     if (idx < 0 || idx >= window_count) return 0;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
 
     int keep = ugfx_char_w() * 8;
     if (keep > w->w) keep = w->w;
@@ -1097,16 +1098,8 @@ int wm_ensure_reachable(int idx) {
 // with it.
 #define RESIZE_ACK_TIMEOUT_TICKS (USER_HZ / 2)
 
-// The window the ask names, or -1. The pid/id pair is checked because
-// closing a window compacts windows[] -- a bare index would then name
-// somebody else and resize the wrong app.
-static int resize_ask_target(void) {
-    if (resize_ask_idx < 0 || resize_ask_idx >= window_count) return -1;
-    const struct window *w = &windows[resize_ask_idx];
-    if (w->client_pid != resize_ask_pid || w->client_win != resize_ask_win)
-        return -1;
-    return resize_ask_idx;
-}
+// The window the ask names, as its index now, or -1.
+static int resize_ask_target(void) { return wm_ref_idx(resize_asked); }
 
 // Send the next proposal, if the drag has asked for a size the client
 // has not been told about and nothing is outstanding.
@@ -1119,8 +1112,8 @@ static void resize_pump(void) {
     // this is the first thing a drag would otherwise ask for -- and the
     // answer is a present that changes nothing, which is the one thing
     // the pacing below cannot use.
-    if (resize_want_w == windows[idx].client_w &&
-        resize_want_h == windows[idx].client_h) {
+    if (resize_want_w == windows[idx]->client_w &&
+        resize_want_h == windows[idx]->client_h) {
         resize_sent_w = resize_want_w;
         resize_sent_h = resize_want_h;
         return;
@@ -1128,7 +1121,7 @@ static void resize_pump(void) {
     if (resize_inflight && sys_ticks() - resize_sent_tick < RESIZE_ACK_TIMEOUT_TICKS)
         return;
 
-    wm_client_send_resize(&windows[idx], resize_want_w, resize_want_h);
+    wm_client_send_resize(windows[idx], resize_want_w, resize_want_h);
     resize_asks++;
     resize_sent_w = resize_want_w;
     resize_sent_h = resize_want_h;
@@ -1160,18 +1153,18 @@ void wm_resize_shown(int idx, int size_changed) {
     // arriving late would read as the client lagging.
     if (!size_changed) { resize_pump(); return; }
     resize_lag_ms = (unsigned)((sys_ticks() - resize_sent_tick) * (1000 / USER_HZ));
-    windows[idx].resize_lag_ms = resize_lag_ms;
+    windows[idx]->resize_lag_ms = resize_lag_ms;
 
     // ONE STRIKE, AND NO WAY BACK WITHIN THE DRAG. A client that missed
     // one deadline will miss the next -- the cost is its own repaint --
     // and a window alternating between following the pointer and being
     // an outline mid-drag would be worse than either. The next drag
     // re-reads the setting and starts live again.
-    if (resize_auto && resizing >= 0 && resize_lag_ms > RESIZE_AUTO_LAG_MS) {
+    struct window *rw = wm_ref_get(resizing);
+    if (resize_auto && rw && resize_lag_ms > RESIZE_AUTO_LAG_MS) {
         resize_auto = 0;
         resize_outline_mode = 1;
-        drag_outline_set(resizing, windows[resizing].x, windows[resizing].y,
-                         windows[resizing].w, windows[resizing].h);
+        drag_outline_set(rw, rw->x, rw->y, rw->w, rw->h);
         wm_logf("wm: resize fell back to an outline -- the window took %ums "
                 "to become the size it was asked for\n", resize_lag_ms);
     }
@@ -1184,9 +1177,7 @@ void wm_resize_client(int idx, int w, int h);
 
 static void resize_ask(int idx, int w, int h) {
     if (idx != resize_ask_target()) {
-        resize_ask_idx = idx;
-        resize_ask_pid = windows[idx].client_pid;
-        resize_ask_win = windows[idx].client_win;
+        resize_asked = wm_ref_of(windows[idx]);
         resize_sent_w = resize_sent_h = -1;
         resize_inflight = 0;
     }
@@ -1206,7 +1197,7 @@ static void resize_ask(int idx, int w, int h) {
 // (propose, the client answers, adopt) rather than a second one.
 void wm_resize_client(int idx, int w, int h) {
     if (idx < 0 || idx >= window_count) return;
-    if (!wm_client_is_client_window(&windows[idx])) return;
+    if (!wm_client_is_client_window(windows[idx])) return;
     resize_ask(idx, w, h);
 }
 
@@ -1214,12 +1205,13 @@ int wm_ptr_x, wm_ptr_y;
 uint8_t wm_ptr_buttons;
 
 static void unsnap_for_drag(int mx, int my) {
-    struct window *w = &windows[dragging];
+    struct window *w = wm_ref_get(dragging);
+    if (!w) return;
     int along = mx - w->x, was_w = w->w > 0 ? w->w : 1;
     int to_w = w->saved_w;
-    if (w->state == WIN_MAXIMIZED) wm_set_maximized(dragging, 0);
-    else wm_snap_window(dragging, 0);
-    w = &windows[dragging];
+    int di = wm_ref_idx(dragging);
+    if (w->state == WIN_MAXIMIZED) wm_set_maximized(di, 0);
+    else wm_snap_window(di, 0);
     w->x = mx - along * to_w / was_w;
     w->y = my - drag_off_y;
     drag_off_x = mx - w->x;
@@ -1231,13 +1223,14 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
     wm_ptr_x = mx;
     wm_ptr_y = my;
     wm_ptr_buttons = buttons;
-    if (dragging >= 0 && (buttons & 0x1) && drag_unsnap) {
+    if (wm_ref_get(dragging) && (buttons & 0x1) && drag_unsnap) {
         int dx = mx - drag_press_x, dy = my - drag_press_y;
         if (dx * dx + dy * dy >= UNSNAP_SLOP * UNSNAP_SLOP) unsnap_for_drag(mx, my);
     }
-    if (dragging >= 0 && !(drag_unsnap && (buttons & 0x1))) {
+    struct window *dw = wm_ref_get(dragging);
+    if (dw && !(drag_unsnap && (buttons & 0x1))) {
         if (buttons & 0x1) {
-            struct window *w = &windows[dragging];
+            struct window *w = dw;
             // THE DROP TARGETS: an edge, a corner or the top, shown as the
             // preview while the pointer is there (wm_snap.h).
             wm_snap_preview(w->resizable && !w->popup && !w->fullscreen ? wm_snap_zone_at(mx, my) : 0);
@@ -1284,7 +1277,7 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             // wandered somewhere the window may not go would be lying
             // about where the window will land.
             if (move_outline_mode) {
-                drag_outline_set(dragging, nx, ny, w->w, w->h);
+                drag_outline_set(w, nx, ny, w->w, w->h);
             } else if (nx != w->x || ny != w->y) {
                 // Only a real move: this runs every pass while the title
                 // is held, and a still or edge-clamped window asked for
@@ -1298,24 +1291,26 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             // the zone the pointer let go over.
             uint16_t zone = wm_snap_preview_zone();
             wm_snap_preview(0);
-            if (move_outline_mode && drag_outline_win == dragging) {
-                struct window *w = &windows[dragging];
+            if (move_outline_mode && wm_ref_is(drag_outline_win, dw)) {
+                struct window *w = dw;
                 wm_damage_window_rect(w->x, w->y, w->w, w->h);   // vacated
                 w->x = drag_outline_x;
                 w->y = drag_outline_y;
                 wm_damage_window_rect(w->x, w->y, w->w, w->h);   // arrived
                 drag_outline_clear();
             }
-            int was = dragging;
-            dragging = -1;
+            int was = wm_ref_idx(dragging);
+            dragging = WM_REF_NONE;
             if (zone == WM_SNAP_MAXIMIZE) wm_set_maximized(was, 1);
             else if (zone) wm_snap_window_assisted(was, zone);
-            else wm_geometry_save(&windows[was]);   // a snap or maximize saves itself
+            else wm_geometry_save(windows[was]);   // a snap or maximize saves itself
         }
     }
 
-    if (resizing >= 0) {
-        struct window *w = &windows[resizing];
+    struct window *rsw = wm_ref_get(resizing);
+    if (rsw) {
+        struct window *w = rsw;
+        int ri = wm_ref_idx(resizing);
         int is_client = wm_client_is_client_window(w);
 
         if (buttons & 0x1) {
@@ -1377,13 +1372,13 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
                 // the setting is about what a DRAG looks like, and the
                 // WM owning those pixels is no reason to answer
                 // differently.
-                drag_outline_set(resizing, newx, newy, neww, newh);
+                drag_outline_set(w, newx, newy, neww, newh);
             } else if (is_client) {
                 // ASK, every step of the drag. The window changes size
                 // when the client presents a frame at the new one, so it
                 // follows the pointer at the client's own latency
                 // instead of jumping on release.
-                resize_ask(resizing, neww - wm_chrome_w(w), newh - wm_chrome_h(w));
+                resize_ask(ri, neww - wm_chrome_w(w), newh - wm_chrome_h(w));
             } else {
                 w->w = neww;
                 w->h = newh;
@@ -1395,7 +1390,7 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             // queued, and the ask outlives the drag on purpose -- a
             // client still answering the previous proposal gets the
             // final one when it does.
-            if (resize_outline_mode && drag_outline_win == resizing) {
+            if (resize_outline_mode && wm_ref_is(drag_outline_win, w)) {
                 int fw = drag_outline_w, fh = drag_outline_h;
                 int fx = drag_outline_x, fy = drag_outline_y;
                 drag_outline_clear();
@@ -1411,7 +1406,7 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
                     WM_REDRAW();
                 }
                 if (is_client) {
-                    resize_ask(resizing, fw - wm_chrome_w(w), fh - wm_chrome_h(w));
+                    resize_ask(ri, fw - wm_chrome_w(w), fh - wm_chrome_h(w));
                 } else {
                     wm_damage_window_rect(w->x, w->y, w->w, w->h);
                     w->w = fw;
@@ -1428,12 +1423,13 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
                 wm_geometry_save_size(w, resize_want_w + wm_chrome_w(w), resize_want_h + wm_chrome_h(w));
             else
                 wm_geometry_save(w);
-            resizing = -1;
+            resizing = WM_REF_NONE;
         }
     }
 
-    if (content_pressed >= 0) {
-        struct window *w = &windows[content_pressed];
+    struct window *cpw = wm_ref_get(content_pressed);
+    if (cpw) {
+        struct window *w = cpw;
         // The buttons that ARMED this press are the ones whose release
         // ends it -- see wm_internal.h's content_pressed_btn. One of a
         // chord coming up is its own MOUSE_UP, naming those STILL held.
@@ -1451,14 +1447,14 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             // The release COMMITS a click; a press dragged off its control
             // was cleared by the moves above (docs/gui-guidelines.md).
             wm_client_send_mouse(w, WIN_EV_MOUSE_UP, mx, my, 0);
-            content_pressed = -1;
+            content_pressed = WM_REF_NONE;
             if (wm_damage_pending()) WM_REDRAW();   // as the press
         }
     }
 }
 
 // Drives title_btn_pressed_active while a title-bar button is armed
-// (title_btn_armed_win >= 0), and fires its action on release -- see
+// (wm_ref_get(title_btn_armed_win)), and fires its action on release -- see
 // wm_internal.h's comment on title_btn_armed_win for the full contract.
 // Mirrors wm_update_drag_resize()'s content_pressed handling above:
 // every tick while held, recompute whether the cursor is still over the
@@ -1466,8 +1462,9 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
 // commit the action if it's still over the button, cancel silently if
 // not.
 void wm_update_title_btn_press(int mx, int my, uint8_t buttons) {
-    if (title_btn_armed_win < 0) return;
-    struct window *w = &windows[title_btn_armed_win];
+    int ai = wm_ref_idx(title_btn_armed_win);
+    if (ai < 0) return;
+    struct window *w = windows[ai];
     int now_over = title_btn_at(w, mx, my) == title_btn_armed_kind;
     if (title_btn_armed_kind >= 4) {   // a tab's close box, or the "+"
         int tab = -1;
@@ -1478,7 +1475,7 @@ void wm_update_title_btn_press(int mx, int my, uint8_t buttons) {
     if (buttons & 0x1) {
         if (now_over != title_btn_pressed_active) {
             title_btn_pressed_active = now_over;
-            damage_title_buttons(title_btn_armed_win);
+            damage_title_buttons(ai);
             WM_REDRAW();
         }
         return;
@@ -1486,20 +1483,18 @@ void wm_update_title_btn_press(int mx, int my, uint8_t buttons) {
 
     // Released -- commit if still over the button, otherwise this was a
     // press-then-drag-off cancel and nothing happens. The pressed look is
-    // damaged FIRST: a close may renumber windows[], after which the
-    // armed index names another window.
-    damage_title_buttons(title_btn_armed_win);   // the pressed look leaves
+    // damaged FIRST: a close moves the window out from under `ai`.
+    damage_title_buttons(ai);   // the pressed look leaves
     if (now_over && title_btn_armed_kind >= 4) {
-        wm_client_send_tab(&windows[title_btn_armed_win],
+        wm_client_send_tab(w,
                            title_btn_armed_kind == 5 ? -1 : title_tab_idx,
                            title_btn_armed_kind == 5 ? WIN_TAB_NEW : WIN_TAB_CLOSE);
     } else if (now_over) {
-        int idx = title_btn_armed_win;
+        int idx = ai;
         if (title_btn_armed_kind == 0) {
             wm_window_minimize(idx);
         } else if (title_btn_armed_kind == 1) {
-            // Fixed-size apps (Calculator -- see gui_apps.h) get a
-            // disabled maximize button: focus the window like any other
+            // A fixed-size window gets a disabled maximize button: focus the window like any other
             // click on it, but don't touch its geometry.
             // wm_toggle_maximize() enforces that itself, and is shared
             // with the context menu's Maximize/Restore item.
@@ -1529,13 +1524,13 @@ void wm_update_title_btn_press(int mx, int my, uint8_t buttons) {
         }
     }
 
-    title_btn_armed_win = -1;
+    title_btn_armed_win = WM_REF_NONE;
     title_btn_armed_kind = -1;
     title_btn_pressed_active = 0;
     WM_REDRAW();
 }
 
-int content_hover_win = -1;
+struct wm_ref content_hover_win;
 
 // Tells the window under the cursor that it's hovered, and the one the
 // cursor just left that it isn't.
@@ -1552,7 +1547,7 @@ int wm_point_on_desktop(int mx, int my) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (uui_hit(w->x, w->y, w->w, w->h, mx, my)) return 0;
     }
@@ -1568,8 +1563,8 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
     // Wayland's implicit grab. A leave mid-press reaches a client as a
     // move to (-1,-1) with NO button held, which reads as a release and
     // ends any drag it was tracking. The release re-runs this.
-    if ((buttons & 0x1) || content_pressed >= 0 ||
-        dragging >= 0 || resizing >= 0 || title_btn_armed_win >= 0)
+    if ((buttons & 0x1) || wm_ref_get(content_pressed) ||
+        wm_ref_get(dragging) || wm_ref_get(resizing) || wm_ref_get(title_btn_armed_win))
         return;
 
     int now = -1;
@@ -1583,7 +1578,7 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
         const int *zorder = wm_stacking(0);
         for (int z = window_count - 1; z >= 0; z--) {
             int i = zorder[z];
-            struct window *w = &windows[i];
+            struct window *w = windows[i];
             if (w->state == WIN_MINIMIZED) continue;
             if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
             if (owner && w->client_pid != owner) break;
@@ -1595,12 +1590,12 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
         }
     }
 
-    if (now != content_hover_win) {
+    struct window *prev = wm_ref_get(content_hover_win);
+    if ((now >= 0 ? windows[now] : 0) != prev) {
         // The window being left hears (-1,-1) so it can clear its own
         // hover state; without this a control stays lit after the
         // cursor has moved on, which looks like a stuck highlight.
-        if (content_hover_win >= 0 && content_hover_win < window_count) {
-            struct window *prev = &windows[content_hover_win];
+        if (prev) {
             // A move to (-1,-1) in its own coordinates, which its
             // widgets hit-test as "nothing" and clear their highlight from.
             if (wm_client_is_client_window(prev)) {
@@ -1609,11 +1604,11 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
                                       window_content_y(prev) - 1, 0);
             }
         }
-        content_hover_win = now;
+        content_hover_win = now >= 0 ? wm_ref_of(windows[now]) : WM_REF_NONE;
     }
 
     if (now < 0) return;
-    struct window *w = &windows[now];
+    struct window *w = windows[now];
     // **A BLOCKED WINDOW GETS NO MOTION EITHER**, and that is not
     // tidiness: hover is the only thing that tells a person a control is
     // live, so an owner whose menu bar still highlighted under the
@@ -1636,23 +1631,24 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
 // frequent enough to collide every time.
 static void damage_title_buttons(int win) {
     if (win < 0 || win >= window_count) return;
-    if (windows[win].ntabs > 0) {   // a tab's hover lives anywhere along the bar
-        wm_damage_rect(windows[win].x, windows[win].y, windows[win].w, WM_TITLEBAR_H);
+    if (windows[win]->ntabs > 0) {   // a tab's hover lives anywhere along the bar
+        wm_damage_rect(windows[win]->x, windows[win]->y, windows[win]->w, WM_TITLEBAR_H);
         return;
     }
-    struct btn_rects r = title_buttons(&windows[win]);
+    struct btn_rects r = title_buttons(windows[win]);
     wm_damage_rect(r.min_x, r.y, (r.close_x + r.w) - r.min_x, r.h);
 }
 
 void wm_update_title_hover(int mx, int my) {
-    if (title_btn_armed_win >= 0) return;
+    if (wm_ref_get(title_btn_armed_win)) return;
     int kind = -1, was_tab = title_tab_idx;
     title_tab_idx = -1;
     int win = title_btn_hit_test(mx, my, &kind);
-    if (win != title_hover_win || kind != title_hover_kind || title_tab_idx != was_tab) {
-        damage_title_buttons(title_hover_win);   // the one losing its highlight
-        damage_title_buttons(win);               // the one gaining it
-        title_hover_win = win;
+    int was = wm_ref_idx(title_hover_win);
+    if (win != was || kind != title_hover_kind || title_tab_idx != was_tab) {
+        damage_title_buttons(was);   // the one losing its highlight
+        damage_title_buttons(win);   // the one gaining it
+        title_hover_win = win >= 0 ? wm_ref_of(windows[win]) : WM_REF_NONE;
         title_hover_kind = kind;
         WM_REDRAW();
     }

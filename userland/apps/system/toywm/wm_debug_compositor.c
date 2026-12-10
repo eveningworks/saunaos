@@ -212,13 +212,13 @@ static void emit_dist(struct dbg_out *o, const char *name,
     unsigned long long avg = d->n ? d->sum_us / d->n : 0;
     if (json) {
         dbg_out_printf(o, "\"%s\":{\"n\":%u,\"avg_us\":%llu,\"max_us\":%llu,\"buckets\":[",
-                       name, d->n, avg, d->max_us);
+                       name, d->n, avg, (unsigned long long)d->max_us);
         for (int i = 0; i < WMWD_BUCKETS; i++)
             dbg_out_printf(o, i ? ",%u" : "%u", d->bucket[i]);
         dbg_out_write(o, "]}");
     } else {
         dbg_out_printf(o, "  %s: n %u  avg %llu us  max %llu us\r\n",
-                       name, d->n, avg, d->max_us);
+                       name, d->n, avg, (unsigned long long)d->max_us);
     }
 }
 

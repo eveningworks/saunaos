@@ -267,7 +267,7 @@ static uint32_t post(int pid, struct nf_asm *a, int flags, uint32_t replaces) {
     const char *icon = a->icon[0] ? a->icon : 0;
     if (!icon) {
         for (int i = 0; i < window_count; i++)
-            if (windows[i].client_pid == pid && !windows[i].popup) { icon = wm_window_icon_name(i); break; }
+            if (windows[i]->client_pid == pid && !windows[i]->popup) { icon = wm_window_icon_name(i); break; }
     }
     // REPLACED IN PLACE: the old card and row go, and the new one takes
     // their id, so the sender's answer still names it.

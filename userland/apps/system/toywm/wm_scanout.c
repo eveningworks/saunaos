@@ -29,7 +29,7 @@ int wm_scanout_lessee(void) { return g_lessee_pid; }
 
 static int any_popup(void) {
     for (int i = 0; i < window_count; i++)
-        if (windows[i].popup && windows[i].state != WIN_MINIMIZED) return 1;
+        if (windows[i]->popup && windows[i]->state != WIN_MINIMIZED) return 1;
     return 0;
 }
 
@@ -37,7 +37,7 @@ static int any_popup(void) {
 static int wanted(void) {
     int f = wm_focus_index();
     if (f < 0) return -1;
-    const struct window *w = &windows[f];
+    const struct window *w = windows[f];
     if (!w->fullscreen || !w->scanout_ok || !wm_client_is_client_window(w)) return -1;
     if (w->x != 0 || w->y != 0 || w->w < screen_w || w->h < screen_h) return -1; // not adopted yet
     if (w->client_w < screen_w || w->client_h < screen_h) return -1;
@@ -54,8 +54,8 @@ static void lease_end(void) {
     q.a = 0;
     int back = sys_win_request(&q) == 0 ? (int)q.window : -1;
     for (int i = 0; i < window_count; i++)
-        if (windows[i].client_pid == g_lessee_pid && !windows[i].popup)
-            wm_client_send_scanout(&windows[i], 0, 0, 0, 0);
+        if (windows[i]->client_pid == g_lessee_pid && !windows[i]->popup)
+            wm_client_send_scanout(windows[i], 0, 0, 0, 0);
     wm_logf("wm: lease from pid %d ended\n", g_lessee_pid);
     g_unmap_pid = g_lessee_pid;
     g_lessee_pid = 0;
@@ -65,7 +65,7 @@ static void lease_end(void) {
 }
 
 static void lease_start(int idx) {
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     struct win_request_msg q;
     for (unsigned i = 0; i < sizeof q; i++) ((uint8_t *)&q)[i] = 0;
     q.type = WIN_REQ_FB_LEASE;
@@ -95,7 +95,7 @@ void wm_scanout_client_presented(int pid) {
 
 void wm_scanout_update(void) {
     int want = wanted();
-    int want_pid = want >= 0 ? windows[want].client_pid : 0;
+    int want_pid = want >= 0 ? windows[want]->client_pid : 0;
     if (want_pid == g_lessee_pid) return;
     if (g_lessee_pid) lease_end();
     if (want >= 0) lease_start(want);

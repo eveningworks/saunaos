@@ -229,7 +229,7 @@ static void draw_title_tabs(const struct window *win, int idx, uint32_t bar, uin
     for (int i = 0; i < t.n; i++) {
         if (t.x[i] + t.w[i] > r.min_x - 8) break;   // never over the buttons
         int active = i == win->active_tab;
-        int hot = idx >= 0 && title_hover_win == idx && title_tab_idx == i &&
+        int hot = idx >= 0 && wm_ref_is(title_hover_win, win) && title_tab_idx == i &&
                   (title_hover_kind == 3 || title_hover_kind == 4);
         uint32_t bg = active ? sheet : hot ? uui_state_bg(bar, UUI_STATE_HOVER) : bar;
         uint32_t fg = active ? UTHEME_TEXT : barfg;
@@ -238,7 +238,7 @@ static void draw_title_tabs(const struct window *win, int idx, uint32_t bar, uin
         // A hairline between two resting tabs; the chosen one and a
         // hovered one are their own edge.
         int next_bare = i + 1 < t.n && i + 1 != win->active_tab &&
-                        !(idx >= 0 && title_hover_win == idx && title_tab_idx == i + 1);
+                        !(idx >= 0 && wm_ref_is(title_hover_win, win) && title_tab_idx == i + 1);
         if (!active && !hot && next_bare)
             ugfx_fill_rect(wm_surface(), t.x[i] + t.w[i] + 1, t.y + 5, 1, t.h - 8,
                            ugfx_blend(bar, barfg, 90));
@@ -258,7 +258,7 @@ static void draw_title_tabs(const struct window *win, int idx, uint32_t bar, uin
                                 win->tab[i], fg, bg);
         // The close box: a cross, in a disc when hovered.
         int cs = t.close_size, cx = t.close_x[i], cy = t.close_y;
-        if (idx >= 0 && title_hover_win == idx && title_hover_kind == 4 && title_tab_idx == i)
+        if (idx >= 0 && wm_ref_is(title_hover_win, win) && title_hover_kind == 4 && title_tab_idx == i)
             uui_fill_round_rect(wm_surface(), cx, cy, cs, cs, cs / 2, uui_state_bg(bg, UUI_STATE_HOVER));
         int m = cs / 3;
         ugfx_draw_line(wm_surface(), cx + m, cy + m, cx + cs - m - 1, cy + cs - m - 1, fg, GEOM_AA);
@@ -267,7 +267,7 @@ static void draw_title_tabs(const struct window *win, int idx, uint32_t bar, uin
     // The new-tab "+".
     int ns = t.new_size;
     if (t.new_x + ns <= r.min_x - 4) {
-        if (idx >= 0 && title_hover_win == idx && title_hover_kind == 5)
+        if (idx >= 0 && wm_ref_is(title_hover_win, win) && title_hover_kind == 5)
             uui_fill_round_rect(wm_surface(), t.new_x, t.new_y, ns, ns, 6, uui_state_bg(bar, UUI_STATE_HOVER));
         int c = ns / 2, a = ns / 4;
         ugfx_fill_rect(wm_surface(), t.new_x + c - a, t.new_y + c - 1, 2 * a, 2, barfg);
@@ -299,7 +299,7 @@ static const struct uimg *title_icon_of(const struct window *win, int *out_x, in
 
 const struct uimg *title_icon(int idx, int *out_x, int *out_y, int *out_size) {
     if (idx < 0 || idx >= window_count) return 0;
-    return title_icon_of(&windows[idx], out_x, out_y, out_size);
+    return title_icon_of(windows[idx], out_x, out_y, out_size);
 }
 
 // Hand-drawn diagonal X, sized to fit inside a button/icon area of
@@ -790,7 +790,7 @@ static enum wm_cursor_kind client_cursor_at(int mx, int my) {
     const int *order = wm_stacking(0);
     for (int k = window_count - 1; k >= 0; k--) {
         int i = order[k];
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
         // Topmost hit wins EITHER WAY: the search stops whether or not
@@ -839,13 +839,13 @@ static enum wm_cursor_kind resolve_cursor_kind(int mx, int my) {
     g_client_img = 0;
     // The WM's own gestures outrank geometry: a window being dragged by
     // its title bar, and a drag hovering somewhere that takes no drop.
-    if (dragging >= 0) return WM_CURSOR_MOVE;
+    if (wm_ref_get(dragging)) return WM_CURSOR_MOVE;
     if (wm_dnd_refused_at(mx, my)) return WM_CURSOR_NOT_ALLOWED;
 
     // An edge UNDER an overlay is not hovered: the Start menu over a
     // window's border showed that border's resize arrow.
     int edges = 0;
-    if (resizing >= 0) edges = resize_edges;
+    if (wm_ref_get(resizing)) edges = resize_edges;
     else if (wm_overlay_under(mx, my) || wm_find_resize_zone(mx, my, &edges) < 0) edges = 0;
 
     // Which DIAGONAL a corner gets is the direction the drag runs in:
@@ -1025,8 +1025,7 @@ int wm_render_cursor_erase(struct ugfx_surface *dst, int ox, int oy) {
 // Drawn just before the cursor, so it sits over the windows it
 // describes.
 static void draw_drag_outline(void) {
-    int i = drag_outline_win;
-    if (i < 0 || i >= window_count) return;
+    if (wm_ref_idx(drag_outline_win) < 0) return;
     if (drag_outline_w <= 0 || drag_outline_h <= 0) return;
     ugfx_draw_rect(wm_surface(), drag_outline_x, drag_outline_y,
                    drag_outline_w, drag_outline_h, UTHEME_WHITE);
@@ -1420,11 +1419,11 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
     // specially-chosen lighter red -- existed only because a caller had
     // no way to shift an arbitrary packed colour. See
     // docs/gui-guidelines.md.
-    int is_armed = (title_btn_armed_win == idx ? UUI_STATE_PRESSED : UUI_STATE_REST);
-    int is_hovered = (title_hover_win == idx);
+    int is_armed = idx >= 0 && wm_ref_is(title_btn_armed_win, win) ? UUI_STATE_PRESSED : UUI_STATE_REST;
+    int is_hovered = idx >= 0 && wm_ref_is(title_hover_win, win);
 
     // Maximize/restore: drawn muted and does nothing when the app isn't
-    // resizable (Calculator -- see gui_apps.h) -- a visibly "disabled"
+    // resizable -- a visibly "disabled"
     // button rather than removing it, so the title bar layout doesn't
     // shift between fixed and resizable apps. Still shows hover/press
     // feedback either way (it still focuses the window on commit even
@@ -1621,7 +1620,7 @@ static void draw_taskbar(void) {
         if (tb->dragging != pass) continue;
         int i = tb->first;
         int pin_only = i < 0;   // a pinned app with no window: its icon alone
-        int minimized = !pin_only && windows[i].state == WIN_MINIMIZED;
+        int minimized = !pin_only && windows[i]->state == WIN_MINIMIZED;
         int focused = !pin_only && i == wm_focus_index() && !minimized;
         int hovered = pin_only ? hover == TASKBAR_HOVER_PIN((int)(tb->pin_app - gui_app_registry))
                                : hover == i;
@@ -1765,7 +1764,7 @@ static void draw_taskbar(void) {
 static int client_content_rects(struct ugfx_skip_rect *out, int max) {
     int n = 0;
     for (int i = 0; i < window_count && n < max; i++) {
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if (!wm_client_is_client_window(w) || w->state == WIN_MINIMIZED) continue;
         out[n].x = window_content_x(w);
         out[n].y = window_content_y(w);
@@ -1887,22 +1886,22 @@ static int g_focus_idx_last = -1;
 
 static void damage_focus_change(void) {
     int f = wm_focus_index();
-    int pid = f >= 0 ? windows[f].client_pid : 0;
-    uint32_t win = f >= 0 ? windows[f].client_win : 0;
+    int pid = f >= 0 ? windows[f]->client_pid : 0;
+    uint32_t win = f >= 0 ? windows[f]->client_win : 0;
     if (f == g_focus_idx_last && pid == g_focus_pid_last && win == g_focus_win_last) return;
-    if (f >= 0) wm_damage_window_rect(windows[f].x, windows[f].y, windows[f].w, windows[f].h);
+    if (f >= 0) wm_damage_window_rect(windows[f]->x, windows[f]->y, windows[f]->w, windows[f]->h);
     // The previous holder, if it is still here to be repainted.
     for (int i = 0; i < window_count; i++)
-        if (windows[i].client_pid == g_focus_pid_last && windows[i].client_win == g_focus_win_last &&
-            windows[i].state != WIN_MINIMIZED)
-            wm_damage_window_rect(windows[i].x, windows[i].y, windows[i].w, windows[i].h);
+        if (windows[i]->client_pid == g_focus_pid_last && windows[i]->client_win == g_focus_win_last &&
+            windows[i]->state != WIN_MINIMIZED)
+            wm_damage_window_rect(windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h);
     g_focus_idx_last = f; g_focus_pid_last = pid; g_focus_win_last = win;
 }
 
 static void compute_window_damage(void) {
     damage_focus_change();
     for (int i = 0; i < window_count; i++) {
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         int visible_now = (w->state != WIN_MINIMIZED);
 
         if (w->last_w == 0) {
@@ -2037,7 +2036,7 @@ static int cover_index(void) {
     const int *order = wm_stacking(0);
     for (int k = window_count - 1; k >= 0; k--) {
         int i = order[k];
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (covers(w)) {
             // The dialogs above it must be ITS: another app's dialog over
@@ -2064,7 +2063,7 @@ static const int *g_order, *g_order_pos;
 // skips one, in one place, because the OCCLUDER walk below must agree:
 // a window that is not drawn hides nothing.
 static int window_shown(int i, int focus, int covered, int lifted) {
-    const struct window *w = &windows[i];
+    const struct window *w = windows[i];
     // `lifted`: the peek highlight draws this window above the dim
     // whatever its state -- a minimized one included, where it would be.
     if (w->state == WIN_MINIMIZED && !lifted) return 0;
@@ -2110,7 +2109,7 @@ static struct wm_cull_stats g_cull;              // reported (wm_internal.h)
 // column full height, and the two side strips between its corner
 // squares.
 static int window_opaque_rects(int j, int focus, struct urect out[3]) {
-    const struct window *w = &windows[j];
+    const struct window *w = windows[j];
     if (w->popup || w->fullscreen || wm_glass_window_alpha(j, focus) < 255) return 0;
     int top = w->y;
     if (wm_glass_titlebars() && window_has_chrome(w)) top = w->y + 1 + WM_TITLEBAR_H;
@@ -2140,68 +2139,68 @@ static void subtract_occluders(struct uregion *g, int below, int focus, int cove
 // THE WINDOW'S PIXELS, under whatever clip is set: shadow, chrome,
 // content, grip and corners. draw_one_window() decides where.
 static void paint_window(int i, int focus, int has_damage) {
-    if (windows[i].popup || windows[i].fullscreen) {
+    if (windows[i]->popup || windows[i]->fullscreen) {
         // NO CHROME, NO CORNERS, NO GRIP.
         // A menu's small shadow, under it (wm_shadow.h); a fullscreen
         // window has nothing beside it to shadow.
-        if (windows[i].popup && !windows[i].no_decor) {
+        if (windows[i]->popup && !windows[i]->no_decor) {
             // Under GLASS the body is see-through: nothing shaded beneath it.
-            (windows[i].popup_glass && wm_glass_on(WM_GLASS_MENU) ? wm_shadow_draw_hollow
+            (windows[i]->popup_glass && wm_glass_on(WM_GLASS_MENU) ? wm_shadow_draw_hollow
                                                                     : wm_shadow_draw)(
-                windows[i].x, windows[i].y, windows[i].w, windows[i].h,
-                corner_radius(&windows[i]), WM_SHADOW_POPUP);
-            corners_save(&windows[i]);
+                windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h,
+                corner_radius(windows[i]), WM_SHADOW_POPUP);
+            corners_save(windows[i]);
         }
-        if (windows[i].popup_glass) {
+        if (windows[i]->popup_glass) {
             // Glass is the SCENE's pixels under it, so it is composited
             // under the scene clip, not the content clip.
-            wm_glass_draw_client(&windows[i]);
+            wm_glass_draw_client(windows[i]);
         } else {
-            clip_to_window_content(&windows[i], has_damage);
-            wm_client_draw(&windows[i]);
+            clip_to_window_content(windows[i], has_damage);
+            wm_client_draw(windows[i]);
             apply_scene_clip(has_damage);
         }
-        if (windows[i].popup) corners_round(&windows[i]);
+        if (windows[i]->popup) corners_round(windows[i]);
         // A shadow cleared the record under the body itself (wm_shadow.h).
-        else wm_shadow_cover(windows[i].x, windows[i].y, windows[i].w, windows[i].h);
+        else wm_shadow_cover(windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h);
         return;
     }
     // The shadow FIRST, so corners_save() below sees it beneath the
     // corners and the rounded cut reveals shadow, not desktop. None
     // for a maximized window: nothing beside it to fall on; none for one
     // that asked for none (WIN_HINT_NO_SHADOW).
-    int shadowed = windows[i].state != WIN_MAXIMIZED && !windows[i].no_shadow;
+    int shadowed = windows[i]->state != WIN_MAXIMIZED && !windows[i]->no_shadow;
     // A SEE-THROUGH WINDOW keeps what was beneath it -- before its own
     // shadow, so the shadow does not darken its body -- and lays that
     // back over itself once drawn, before the corners are cut.
     uint8_t alpha = wm_glass_window_alpha(i, focus);
     if (alpha < 255)
-        wm_glass_window_begin(windows[i].x, windows[i].y, windows[i].w, windows[i].h);
+        wm_glass_window_begin(windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h);
     if (shadowed)
         (wm_glass_titlebars() ? wm_shadow_draw_hollow : wm_shadow_draw)(
-                       windows[i].x, windows[i].y, windows[i].w, windows[i].h,
-                       corner_radius(&windows[i]),
+                       windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h,
+                       corner_radius(windows[i]),
                        i == focus ? WM_SHADOW_FOCUSED : WM_SHADOW_INACTIVE);
-    corners_save(&windows[i]);   // what is beneath, before this window covers it
+    corners_save(windows[i]);   // what is beneath, before this window covers it
     int st = wm_stage(WMS_CHROME);
-    draw_window_chrome(&windows[i], i, i == focus);
+    draw_window_chrome(windows[i], i, i == focus);
     wm_stage(st);
-    if (wm_client_is_client_window(&windows[i])) {
+    if (wm_client_is_client_window(windows[i])) {
         // The client's pixels, blitted, clipped to the content area so a
         // client reporting a size larger than its window cannot paint
         // over the chrome. The chrome and the grip are the WM's.
-        clip_to_window_content(&windows[i], has_damage);
-        wm_client_draw(&windows[i]);
+        clip_to_window_content(windows[i], has_damage);
+        wm_client_draw(windows[i]);
         apply_scene_clip(has_damage);
     }
-    draw_resize_grip(&windows[i]); // after the content -- see its own comment
+    draw_resize_grip(windows[i]); // after the content -- see its own comment
     if (alpha < 255)
-        wm_glass_window_end(windows[i].x, windows[i].y, windows[i].w, windows[i].h, alpha);
-    corners_round(&windows[i]);    // last: the arc cuts chrome, content and grip alike
+        wm_glass_window_end(windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h, alpha);
+    corners_round(windows[i]);    // last: the arc cuts chrome, content and grip alike
     // A window that cast no shadow cleared nothing of the record under
     // it (wm_shadow.h); a shadow cleared it already.
     if (!shadowed)
-        wm_shadow_cover(windows[i].x, windows[i].y, windows[i].w, windows[i].h);
+        wm_shadow_cover(windows[i]->x, windows[i]->y, windows[i]->w, windows[i]->h);
 }
 
 // ONE WINDOW OF THE SCENE -- the body of render_scene()'s back-to-front
@@ -2209,8 +2208,8 @@ static void paint_window(int i, int focus, int has_damage) {
 // dim (wm_peek.h) -- drawn only inside its visible region.
 static void draw_one_window(int i, int focus, int covered, int has_damage, int lifted) {
     if (!window_shown(i, focus, covered, lifted)) return;
-    if (has_damage && !window_intersects_damage(&windows[i])) return;
-    const struct window *w = &windows[i];
+    if (has_damage && !window_intersects_damage(windows[i])) return;
+    const struct window *w = windows[i];
     int m = wm_shadow_enabled() ? wm_shadow_margin() : 0;
     struct urect box;
     scene_box(has_damage, &box);
@@ -2324,9 +2323,9 @@ static void render_scene(int mx, int my, int has_damage) {
     // capture that showed every other window inactive was the tell.
     if (wm_render_hidden_pid()) {
         for (int i = window_count - 1; i >= 0; i--) {
-            if (windows[i].state == WIN_MINIMIZED || windows[i].popup) continue;
-            if (wm_client_is_client_window(&windows[i]) &&
-                windows[i].client_pid == wm_render_hidden_pid()) continue;
+            if (windows[i]->state == WIN_MINIMIZED || windows[i]->popup) continue;
+            if (wm_client_is_client_window(windows[i]) &&
+                windows[i]->client_pid == wm_render_hidden_pid()) continue;
             focus = i;
             break;
         }
@@ -2733,9 +2732,9 @@ static void render_frame(int mx, int my) {
                 g_order = wm_stacking(&g_order_pos);   // window_shown() below reads it
                 for (int k = window_count - 1; k >= 0; k--) {
                     int i = g_order[k];
-                    if (windows[i].state == WIN_MINIMIZED) continue;
-                    if (cx >= windows[i].x && cx < windows[i].x + windows[i].w &&
-                        cy >= windows[i].y && cy < windows[i].y + windows[i].h) {
+                    if (windows[i]->state == WIN_MINIMIZED) continue;
+                    if (cx >= windows[i]->x && cx < windows[i]->x + windows[i]->w &&
+                        cy >= windows[i]->y && cy < windows[i]->y + windows[i]->h) {
                         owner = i;
                         break;
                     }
@@ -2759,14 +2758,14 @@ static void render_frame(int mx, int my) {
                              d.first_was & 0xFFFFFFu, d.first_now & 0xFFFFFFu);
                 wm_logf("wm:   diff is in %s%s%s, damage-intersecting=%d\n",
                              owner < 0 ? "no window (desktop/taskbar/overlay)" : "window '",
-                             owner < 0 ? "" : windows[owner].title,
+                             owner < 0 ? "" : windows[owner]->title,
                              owner < 0 ? "" : "'",
-                             owner < 0 ? 0 : window_intersects_damage(&windows[owner]));
+                             owner < 0 ? 0 : window_intersects_damage(windows[owner]));
                 // EVERY window over the diff, with what the cull reads: a
                 // window counted opaque there but not drawn leaves the
                 // previous buffer's pixels, which "no window" alone hides.
                 for (int i = 0; i < window_count; i++) {
-                    const struct window *w = &windows[i];
+                    const struct window *w = windows[i];
                     if (w->x >= d.x1 || w->x + w->w <= d.x0 || w->y >= d.y1 || w->y + w->h <= d.y0)
                         continue;
                     struct urect o[3];

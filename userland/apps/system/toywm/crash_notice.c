@@ -332,7 +332,7 @@ void crash_notice_drop_client(int pid, uint32_t id) {
 
 static int installer_open(void) {
     for (int i = 0; i < window_count; i++)
-        if (k_strcmp(windows[i].app_id, "installer") == 0) return 1;
+        if (k_strcmp(windows[i]->app_id, "installer") == 0) return 1;
     return 0;
 }
 
@@ -888,9 +888,9 @@ int crash_notice_handle_click(int mx, int my) {
             for (int k = 0; k < n.nwin; k++) {
                 int w = wm_window_by_seq(n.seq[k]);
                 if (w < 0) continue;
-                if (windows[w].client_pid > 0) {
-                    wm_logf("closeall: force-quitting pid %d\n", windows[w].client_pid);
-                    wm_priv_kill(windows[w].client_pid, SIGKILL);   // an elevated one's too
+                if (windows[w]->client_pid > 0) {
+                    wm_logf("closeall: force-quitting pid %d\n", windows[w]->client_pid);
+                    wm_priv_kill(windows[w]->client_pid, SIGKILL);   // an elevated one's too
                 } else {
                     close_window(w);
                 }

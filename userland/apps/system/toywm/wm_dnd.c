@@ -49,7 +49,7 @@
 static int g_active;
 static int g_count;
 static int g_src_pid;      // the dragging client, 0 for the desktop
-static int g_over;         // window index under the pointer, or -1
+static struct wm_ref g_over;   // the window under the pointer
 static int g_took_drop;    // set on the tick a drop went to a window
 // The image: the first item's type icon, its alpha cut to 80% once at
 // the start, so every frame is a plain alpha blit.
@@ -135,7 +135,7 @@ static void begin(int pid, int count) {
     g_active = 1;
     g_count = count;
     g_src_pid = pid;
-    g_over = -1;
+    g_over = WM_REF_NONE;
     g_took_drop = 0;
     g_ghost_on = 0;
     g_sent_x = g_sent_y = -1;
@@ -157,11 +157,12 @@ void wm_dnd_start(int pid, int count) { begin(pid, count > 0 ? count : 1); }
 void wm_dnd_start_desktop(int count) { begin(0, count > 0 ? count : 1); }
 
 static void leave_current(void) {
-    if (g_over >= 0 && g_over < window_count) {
-        wm_client_send_mouse(&windows[g_over], WIN_EV_DRAG_LEAVE, 0, 0, 0);
-        if (windows[g_over].client_pid == g_fb_pid) g_fb_pid = 0;   // its answer was for there
+    struct window *w = wm_ref_get(g_over);
+    if (w) {
+        wm_client_send_mouse(w, WIN_EV_DRAG_LEAVE, 0, 0, 0);
+        if (w->client_pid == g_fb_pid) g_fb_pid = 0;   // its answer was for there
     }
-    g_over = -1;
+    g_over = WM_REF_NONE;
 }
 
 void wm_dnd_end(int pid) {
@@ -185,7 +186,7 @@ static int target_under(int mx, int my) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
         if (g_src_pid && w->client_pid == g_src_pid) return SOURCE;
@@ -204,7 +205,7 @@ int wm_dnd_refused_at(int mx, int my) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
         if (g_src_pid && w->client_pid == g_src_pid) return 0;
@@ -228,7 +229,7 @@ static void chip_for(int t, int mx, int my) {
     } else if (wm_dnd_refused_at(mx, my)) {
         k_strlcpy(g_chip, "Cannot drop here", sizeof g_chip);
     } else {
-        int pid = t >= 0 ? windows[t].client_pid : g_src_pid;
+        int pid = t >= 0 ? windows[t]->client_pid : g_src_pid;
         if (pid && pid == g_fb_pid) {
             if (g_fb_accepted) k_strlcpy(g_chip, g_fb_text, sizeof g_chip);
             else if (pid != g_src_pid) k_strlcpy(g_chip, "Cannot drop here", sizeof g_chip);
@@ -299,13 +300,13 @@ void wm_dnd_motion(int mx, int my, uint8_t buttons) {
     if (!g_active) return;
     int t = target_under(mx, my);
     if (buttons & 0x1) {
-        int over = t >= 0 ? t : -1;
+        struct window *over = t >= 0 ? windows[t] : 0;
         unsigned mods = wm_rawin_pointer_mods();
         int news = mx != g_sent_x || my != g_sent_y || mods != g_sent_mods;
-        if (over != g_over) { leave_current(); g_over = over; news = 1; }
+        if (over != wm_ref_get(g_over)) { leave_current(); g_over = wm_ref_of(over); news = 1; }
         g_sent_x = mx; g_sent_y = my; g_sent_mods = mods;
         desktop_drop_hover(t == NOWHERE ? mx : -1, t == NOWHERE ? my : -1);
-        if (t >= 0 && news) wm_client_send_mouse(&windows[t], WIN_EV_DRAG_OVER, mx, my, 0);
+        if (t >= 0 && news) wm_client_send_mouse(windows[t], WIN_EV_DRAG_OVER, mx, my, 0);
         ghost_update(mx, my, t);   // after the hover, which can change the label
         return;
     }
@@ -313,8 +314,8 @@ void wm_dnd_motion(int mx, int my, uint8_t buttons) {
     // BACKGROUND: the desktop's, unless the desktop is the source (its
     // own icon drag). Over the source: nothing -- its toolkit has it.
     if (t >= 0) {
-        wm_client_send_mouse(&windows[t], WIN_EV_DRAG_OVER, mx, my, 0);
-        wm_client_send_mouse(&windows[t], WIN_EV_DROP, mx, my, 0);
+        wm_client_send_mouse(windows[t], WIN_EV_DRAG_OVER, mx, my, 0);
+        wm_client_send_mouse(windows[t], WIN_EV_DROP, mx, my, 0);
         g_took_drop = 1;
     } else if (t == NOWHERE && g_src_pid != 0 && desktop_drop_here(mx, my)) {
         g_took_drop = 1;
@@ -322,7 +323,7 @@ void wm_dnd_motion(int mx, int my, uint8_t buttons) {
     // A window's drag is over: no icon stays lit. The desktop's own drag
     // keeps its target for desktop_update_drag(), which runs next.
     if (g_src_pid != 0) desktop_drop_hover(-1, -1);
-    g_over = -1;
+    g_over = WM_REF_NONE;
     g_active = 0;
     // THE SLOT IS NOT CLEARED HERE. The target reads it when it gets
     // round to the DROP event, which is after this tick; clearing it on
@@ -371,8 +372,4 @@ int wm_dnd_state(int *count, int *over_pid, const char **chip, const char **icon
     *icon = g_icon_w ? "yes" : "no";
     for (int i = 0; i < 4; i++) box[i] = g_chip_box[i];
     return g_active;
-}
-
-void wm_dnd_windows_moving(int idx, int to_front) {
-    g_over = wm_index_after_move(g_over, idx, to_front);
 }

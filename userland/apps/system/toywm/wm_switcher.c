@@ -143,8 +143,8 @@ static int add(int i, int minimized) {
     }
     struct sw_entry *e = &g_e[g_n++];
     e->t.img.px = 0;
-    if (!windows[i].open_seq) windows[i].open_seq = wm_next_open_seq();
-    wm_thumb_reset(&e->t, windows[i].open_seq);
+    if (!windows[i]->open_seq) windows[i]->open_seq = wm_next_open_seq();
+    wm_thumb_reset(&e->t, windows[i]->open_seq);
     e->minimized = minimized;
     return 1;
 }
@@ -162,10 +162,10 @@ static void build(int same_app, int focus) {
     for (int pass = 0; pass < 2; pass++) {
         for (int i = window_count - 1; i >= 0; i--) {
             if (!taskbar_lists_window(i)) continue;
-            int mini = windows[i].state == WIN_MINIMIZED;
+            int mini = windows[i]->state == WIN_MINIMIZED;
             if (mini != pass) continue;
             if (same_app && (focus < 0 || !taskbar_same_app(i, focus))) continue;
-            if (g_assist && taken(windows[i].open_seq)) continue;
+            if (g_assist && taken(windows[i]->open_seq)) continue;
             if (!add(i, mini)) return;
         }
     }
@@ -204,7 +204,7 @@ int wm_switcher_step(int dir, int same_app) {
         // The first press picks the window BEFORE the focused one -- or
         // the first, when nothing is focused (all minimized, or the
         // desktop has the keyboard). Shift+Tab first picks the last.
-        int first_is_focus = focus >= 0 && windows[focus].open_seq == g_e[0].t.seq;
+        int first_is_focus = focus >= 0 && windows[focus]->open_seq == g_e[0].t.seq;
         if (dir < 0) g_pick = g_n - 1;
         else g_pick = first_is_focus && g_n > 1 ? 1 : 0;
         return 1;
@@ -243,7 +243,7 @@ static void switch_to(int k) {
         uint16_t zone = g_zone;
         wm_switcher_close();
         if (idx < 0) return;
-        uint32_t seq = windows[idx].open_seq;
+        uint32_t seq = windows[idx]->open_seq;
         if (wm_snap_window(idx, zone)) wm_bring_forward(wm_window_by_seq(seq));
         if (g_ntaken < ASSIST_MAX + 1) g_taken[g_ntaken++] = seq;
         // THE LAYOUT'S NEXT ZONE, until one has a window left to offer.
@@ -430,7 +430,7 @@ static void draw_entry(struct ugfx_surface *s, const struct sw_geom *g, int k) {
     const struct ugfx_font *was = 0;
     if (k == g_pick) was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
     ugfx_draw_string_elided(s, tx, hy + (g->head_h - ugfx_char_h()) / 2,
-                            cx + g->cw - CELL_PAD - tx, windows[idx].title, ink,
+                            cx + g->cw - CELL_PAD - tx, windows[idx]->title, ink,
                             UGFX_TRANSPARENT);
     if (was) ugfx_set_font(was);
 
@@ -489,7 +489,7 @@ int wm_switcher_state(int *shown, int *pick, int *x, int *y, int *w, int *h,
         cell_rect(&g, k, &cx, &cy);
         thumb_box(&g, k, &bx, &by);
         const struct uimg *t = &g_e[k].t.img;
-        out[n].title = windows[idx].title;
+        out[n].title = windows[idx]->title;
         out[n].minimized = g_e[k].minimized;
         out[n].x = cx; out[n].y = cy; out[n].w = g.cw; out[n].h = g.ch;
         out[n].thumb_w = t->px ? t->w : 0;

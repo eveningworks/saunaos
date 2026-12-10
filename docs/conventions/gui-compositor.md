@@ -481,20 +481,20 @@ this the obvious way), not from how much history it accumulated.
   to a popup only when it GRABS and hangs off the focused window.
   `tools/tests/gui/focus_state_test.py`.
 
-- **A WINDOW HELD ACROSS FRAMES IS HELD BY `open_seq`, OR ITS INDEX IS
-  RENUMBERED IN `wm_windows_moving()`.** `windows[]` is z-order and two
-  functions move entries: `close_window()` compacts it and
-  `bring_to_front()` rotates one to the end. A bare index kept past
-  either names a DIFFERENT window -- the window menu's Close closed
-  another app, a raise handed the shortcut inhibitor to whichever window
-  took the focused slot, and a drag kept a slot one past the end. The
-  input captures (drag, resize, press, armed title button, hover, the
-  DnD target) are renumbered or cancelled in `wm_windows_moving()`
-  (`wm.c`); a long-lived target (the window menu, the inhibitor, peek,
-  the group menu) holds `open_seq` and resolves it through
-  `wm_window_by_seq()`. A NEW cached index joins one of the two.
-  wlroots holds surface pointers with destroy listeners instead; the
-  array is why this is needed here. `tools/tests/gui/window_identity_test.py`.
+- **A WINDOW HELD ACROSS FRAMES IS A `struct wm_ref`, NEVER AN INDEX.**
+  `windows[]` holds pointers in activation order and its INDICES move:
+  `close_window()` compacts it and `bring_to_front()` rotates one to the
+  end. A bare index kept past either names a DIFFERENT window -- the
+  window menu's Close closed another app, a raise handed the shortcut
+  inhibitor to whichever window took the focused slot. A ref
+  (`wm_internal.h`) holds the window's `open_seq` and resolves through
+  `wm_ref_get()`/`wm_ref_idx()`, NULL/-1 once it has closed; it is a
+  struct so `windows[ref]` does not compile. The input captures (drag,
+  resize, press, armed title button, hovers, the DnD target) are refs;
+  a few long-lived targets hold `open_seq` directly and resolve it
+  through `wm_window_by_seq()`. A `struct window *` stays one window
+  while it is open (each is its own allocation, freed at the next loop
+  iteration). `tools/tests/gui/window_identity_test.py`.
 
 - **ALT+TAB ENDS ON ALT'S RELEASE, AND THAT RELEASE STILL REACHES THE
   CLIENT.** `userland/apps/system/toywm/wm_switcher.c`: Tab with Alt held steps it

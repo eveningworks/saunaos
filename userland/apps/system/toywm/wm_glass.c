@@ -357,10 +357,10 @@ int wm_glass_titlebars(void) {
 
 uint8_t wm_glass_window_alpha(int i, int focus) {
     if (!g_on || g_alpha[WM_GLASS_WINDOW] >= 255) return 255;
-    const struct window *w = &windows[i];
+    const struct window *w = windows[i];
     if (w->popup || w->fullscreen) return 255;
     if (g_windows == GW_ALL || (g_windows == GW_INACTIVE && i != focus) ||
-        (g_moving && i == dragging))
+        (g_moving && wm_ref_is(dragging, w)))
         return g_alpha[WM_GLASS_WINDOW];
     return 255;
 }
@@ -470,7 +470,7 @@ int wm_glass_frosted_rects(struct wm_glass_rect *out, int max) {
             n = add(out, n, max, x, y, w, h);
     }
     for (int i = 0; i < window_count; i++) {
-        const struct window *win = &windows[i];
+        const struct window *win = windows[i];
         if (win->state == WIN_MINIMIZED) continue;
         if (win->popup && win->popup_glass && frosted_on(WM_GLASS_MENU))
             n = add(out, n, max, window_content_x(win), window_content_y(win),
@@ -492,13 +492,14 @@ static void track_drag(void) {
     static uint32_t last_win;
     int pid = -1;
     uint32_t id = 0;
-    if (g_on && g_moving && dragging >= 0 && dragging < window_count) {
-        pid = windows[dragging].client_pid;
-        id = windows[dragging].client_win;
+    const struct window *dw = wm_ref_get(dragging);
+    if (g_on && g_moving && dw) {
+        pid = dw->client_pid;
+        id = dw->client_win;
     }
     if (pid == last_pid && id == last_win) return;
     for (int i = 0; i < window_count; i++) {
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if ((w->client_pid == pid && w->client_win == id) ||
             (w->client_pid == last_pid && w->client_win == last_win))
             wm_damage_window_rect(w->x, w->y, w->w, w->h);

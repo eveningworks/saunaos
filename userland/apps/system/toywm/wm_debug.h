@@ -66,7 +66,7 @@ struct dbg_out {
 // transcript that stops early is simply shorter, and the flag is what
 // makes that visible instead of silent.
 void dbg_out_write(struct dbg_out *o, const char *s);
-void dbg_out_printf(struct dbg_out *o, const char *fmt, ...);
+void dbg_out_printf(struct dbg_out *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 // `gui frames [reset]`: full-screen frames by the site that asked (wm_redraw.c).
 void wm_redraw_report(struct dbg_out *o, int reset);
 

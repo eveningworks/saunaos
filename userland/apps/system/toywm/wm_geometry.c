@@ -135,7 +135,7 @@ static void save_sized(const struct window *win, int want_w, int want_h) {
 
 int wm_geometry_restore(int idx) {
     if (idx < 0 || idx >= window_count) return 0;
-    struct window *win = &windows[idx];
+    struct window *win = windows[idx];
     const char *key = geom_key(win);
     if (!key || !remembers(key)) return 0;
 
@@ -234,7 +234,7 @@ int wm_geometry_restore(int idx) {
 // the create that restored it, and wm_client.c calls this again then.
 void wm_geometry_apply_state(int idx) {
     if (idx < 0 || idx >= window_count) return;
-    struct window *win = &windows[idx];
+    struct window *win = windows[idx];
     if (!win->geom_state || !win->resizable) return;
     unsigned state = win->geom_state;
     win->geom_state = 0;
@@ -265,7 +265,7 @@ void wm_geometry_forget(struct window *win) {
 
 void wm_geometry_fit(int idx) {
     if (idx < 0 || idx >= window_count) return;
-    struct window *win = &windows[idx];
+    struct window *win = windows[idx];
     if (win->popup || win->fullscreen) return;    // its client places it
 
     int work_w = screen_w, work_h = screen_h - taskbar_h;

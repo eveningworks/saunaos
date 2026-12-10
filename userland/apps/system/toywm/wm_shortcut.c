@@ -156,7 +156,7 @@ int wm_shortcut_fire(int key, unsigned mods) {
 static uint32_t g_inhibit_seq;
 
 static uint32_t seq_of(int window) {
-    return window >= 0 && window < window_count ? windows[window].open_seq : 0;
+    return window >= 0 && window < window_count ? windows[window]->open_seq : 0;
 }
 
 void wm_shortcut_inhibit(int window, int on) {

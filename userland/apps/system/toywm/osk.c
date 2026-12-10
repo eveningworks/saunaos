@@ -141,8 +141,8 @@ static struct uui_keymap *board(const struct osk_geom *g) {
 // the title bar says is active.
 static struct window *focused_client(void) {
     for (int i = window_count - 1; i >= 0; i--) {
-        if (windows[i].state == WIN_MINIMIZED) continue;
-        return wm_client_is_client_window(&windows[i]) ? &windows[i] : 0;
+        if (windows[i]->state == WIN_MINIMIZED) continue;
+        return wm_client_is_client_window(windows[i]) ? windows[i] : 0;
     }
     return 0;
 }

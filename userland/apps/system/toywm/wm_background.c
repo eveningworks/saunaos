@@ -261,7 +261,7 @@ void wm_bg_client_gone(int pid) {
 static int hidden(void) {
     if (wm_idle_saver_pid() || leave_page_covers()) return 1;
     for (int i = 0; i < window_count; i++) {
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if (!w->open || w->popup || w->state == WIN_MINIMIZED) continue;
         if (w->fullscreen || w->state == WIN_MAXIMIZED) return 1;
     }

@@ -39,7 +39,7 @@ void cmd_windows(struct dbg_out *o, int json) {
         for (int i = 0; i < window_count; i++) {
             if (o->overflow) break;
             int mark = dbg_out_mark(o);
-            const struct window *w = &windows[i];
+            const struct window *w = windows[i];
             dbg_out_printf(o, "%s{\"z\":%d,\"title\":\"", i ? "," : "", i);
             dbg_out_jstr(o, w->title);
             dbg_out_printf(o, "\",\"app_id\":\"%s\",", w->app_id);
@@ -156,7 +156,7 @@ void cmd_windows(struct dbg_out *o, int json) {
     if (window_count == 0) return;
     dbg_out_write(o, "  z  title           x    y    w    h  | content x/y/w/h    state\r\n");
     for (int i = 0; i < window_count; i++) {
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         dbg_out_write(o, "  ");
         col_int(o, i, 3);
         col_str(o, w->title, 16);
@@ -201,15 +201,15 @@ static void cmd_widgets(struct dbg_out *o, const char *title, int json) {
     int hit = -1;
     for (int i = window_count - 1; i >= 0; i--) {
         if (title && title[0]) {
-            if (k_strcmp(windows[i].title, title) == 0) { hit = i; break; }
-        } else if (windows[i].state != WIN_MINIMIZED) { hit = i; break; }
+            if (k_strcmp(windows[i]->title, title) == 0) { hit = i; break; }
+        } else if (windows[i]->state != WIN_MINIMIZED) { hit = i; break; }
     }
     if (hit < 0) {
         if (json) dbg_out_write(o, "{\"window\":-1,\"widgets\":[]}\r\n");
         else      dbg_out_write(o, "gui: no such window\r\n");
         return;
     }
-    const struct window *w = &windows[hit];
+    const struct window *w = windows[hit];
     int ox = window_content_x(w), oy = window_content_y(w);
 
     if (json) {
@@ -249,7 +249,7 @@ static void cmd_probe(struct dbg_out *o, int px, int py, int json) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (px < w->x || px >= w->x + w->w || py < w->y || py >= w->y + w->h) continue;
 
@@ -289,12 +289,12 @@ static void cmd_probe(struct dbg_out *o, int px, int py, int json) {
         int pedges = 0;
         (void)wm_find_resize_zone(px, py, &pedges);
         dbg_out_printf(o, "{\"x\":%d,\"y\":%d,\"window\":%d,\"title\":\"", px, py, hit);
-        dbg_out_jstr(o, hit >= 0 ? windows[hit].title : "");
+        dbg_out_jstr(o, hit >= 0 ? windows[hit]->title : "");
         dbg_out_printf(o, "\",\"region\":\"%s\",\"overlay\":\"%s\","
                      "\"edges\":%d,\"cursor\":%d", region, overlay,
                      pedges, (int)wm_cursor_kind_at(px, py));
         if (hit >= 0) {
-            const struct window *w = &windows[hit];
+            const struct window *w = windows[hit];
             dbg_out_printf(o, ",\"content_rel\":{\"x\":%d,\"y\":%d}",
                          px - window_content_x(w), py - window_content_y(w));
             const struct wm_widget *e = widget_at(w, px, py);
@@ -309,11 +309,11 @@ static void cmd_probe(struct dbg_out *o, int px, int py, int json) {
 
     dbg_out_printf(o, "(%d,%d): %s", px, py, region);
     if (hit >= 0) {
-        const struct wm_widget *e = widget_at(&windows[hit], px, py);
+        const struct wm_widget *e = widget_at(windows[hit], px, py);
         if (e) dbg_out_printf(o, " [%s]", e->name);
     }
     if (hit >= 0) {
-        const struct window *w = &windows[hit];
+        const struct window *w = windows[hit];
         dbg_out_printf(o, " of window %d \"", hit);
         dbg_out_write(o, w->title);
         dbg_out_printf(o, "\"; content-relative (%d,%d)",
@@ -366,19 +366,19 @@ static void cmd_sync(struct dbg_out *o, const char *title) {
     g_sync_n = 0;
     const struct window *ask[3] = { 0, 0, 0 };
     int f = wm_focus_index();
-    if (f >= 0) ask[0] = &windows[f];
+    if (f >= 0) ask[0] = windows[f];
     int cx, cy;
     uint8_t buttons;
     wm_rawin_mouse(&cx, &cy, &buttons);
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
-        const struct window *w = &windows[zorder[z]];
+        const struct window *w = windows[zorder[z]];
         if (w->state == WIN_MINIMIZED || !uui_hit(w->x, w->y, w->w, w->h, cx, cy)) continue;
         ask[1] = w;
         break;
     }
     for (int i = window_count - 1; title && title[0] && i >= 0; i--)
-        if (k_strcmp(windows[i].title, title) == 0) { ask[2] = &windows[i]; break; }
+        if (k_strcmp(windows[i]->title, title) == 0) { ask[2] = windows[i]; break; }
     for (int k = 0; k < 3; k++) {
         int dup = 0;
         for (int j = 0; ask[k] && j < g_sync_n; j++) dup |= g_sync_pid[j] == ask[k]->client_pid;
@@ -450,7 +450,7 @@ void cmd_state(struct dbg_out *o, int json) {
         dbg_out_printf(o, "\"font_gen\":%u,", (unsigned)ugfx_font_generation());
         dbg_out_printf(o, "\"windows\":%d,\"front_pid\":%d,",
                      window_count,
-                     wm_focus_index() >= 0 ? windows[wm_focus_index()].client_pid : -1);
+                     wm_focus_index() >= 0 ? windows[wm_focus_index()]->client_pid : -1);
         // `shape` is the resolved WM_CURSOR_* (wm_internal.h), which is
         // how a test checks what a client asked for without having to
         // recognise a sprite in a screenshot.
@@ -490,7 +490,7 @@ void cmd_state(struct dbg_out *o, int json) {
             dbg_out_write(o, "]},");
         }
         dbg_out_printf(o, "\"dragging\":%d,\"resizing\":%d,\"content_pressed\":%d,",
-                     dragging, resizing, content_pressed);
+                     wm_ref_idx(dragging), wm_ref_idx(resizing), wm_ref_idx(content_pressed));
         // Resize proposals sent since boot -- see wm.c. One per drag
         // would mean the window only resizes on release.
         dbg_out_printf(o, "\"resizes_asked\":%u,", resize_asks);
@@ -592,7 +592,7 @@ void cmd_state(struct dbg_out *o, int json) {
         dbg_out_printf(o, " %s=%d", overlay_label(i), wm_overlay_is_open(i));
     dbg_out_write(o, "\r\n");
     dbg_out_printf(o, "dragging=%d resizing=%d content_pressed=%d redraw_pending=%d\r\n",
-                 dragging, resizing, content_pressed, redraw_pending);
+                 wm_ref_idx(dragging), wm_ref_idx(resizing), wm_ref_idx(content_pressed), redraw_pending);
     dbg_out_printf(o, "resize proposals sent: %u\r\n", resize_asks);
     dbg_out_printf(o, "last resize lag: %ums\r\n", resize_lag_ms);
     dbg_out_printf(o, "last drag showed: resize=%s move=%s\r\n",

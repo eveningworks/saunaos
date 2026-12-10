@@ -44,7 +44,7 @@ static uint64_t now_ms(void) { return sys_monotonic_ns() / 1000000ULL; }
 
 static int find_window(const char *title) {
     for (int i = window_count - 1; i >= 0; i--)
-        if (!strcmp(windows[i].title, title)) return i;
+        if (!strcmp(windows[i]->title, title)) return i;
     return -1;
 }
 
@@ -60,11 +60,11 @@ static int holds(const struct wait *x) {
     switch (x->kind) {
     case W_GONE: return i < 0;
     case W_INPUT: return wm_debug_input_done(x->input);
-    case W_WINDOW: return i >= 0 && window_up(&windows[i]);
+    case W_WINDOW: return i >= 0 && window_up(windows[i]);
     case W_WIDGET:
-        if (i < 0 || !window_up(&windows[i])) return 0;
-        for (int k = 0; k < windows[i].widget_count; k++) {
-            const struct wm_widget *e = &windows[i].widgets[k];
+        if (i < 0 || !window_up(windows[i])) return 0;
+        for (int k = 0; k < windows[i]->widget_count; k++) {
+            const struct wm_widget *e = &windows[i]->widgets[k];
             if (!strcmp(e->name, x->name)) return e->w > 0 && e->h > 0;
         }
         return 0;

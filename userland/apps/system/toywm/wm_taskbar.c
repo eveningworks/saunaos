@@ -160,7 +160,7 @@ void taskbar_geom(struct taskbar_geom *g) {
 // so the drawing and the hit tests of one frame agree.
 static int want_deflated(void) {
     for (int i = 0; i < window_count; i++)
-        if (windows[i].state == WIN_MAXIMIZED && !windows[i].popup) return 1;
+        if (windows[i]->state == WIN_MAXIMIZED && !windows[i]->popup) return 1;
     return 0;
 }
 
@@ -317,10 +317,10 @@ void taskbar_poll_config(void) {
 // pid 0 is nobody's peer, hence the explicit `!= 0`, without which
 // every such window would collapse into one button.
 static int same_app(int a, int b) {
-    int ia = windows[a].app_identity, ib = windows[b].app_identity;
+    int ia = windows[a]->app_identity, ib = windows[b]->app_identity;
     if (ia >= 0 || ib >= 0) return ia == ib;
-    return windows[a].client_pid != 0 &&
-            windows[a].client_pid == windows[b].client_pid;
+    return windows[a]->client_pid != 0 &&
+            windows[a]->client_pid == windows[b]->client_pid;
 }
 
 // A menu is not a window the strip lists -- and neither is a DIALOG,
@@ -338,13 +338,13 @@ static int same_app(int a, int b) {
 // hold, under the screensaver that was about to cover it.
 // An unowned dialog is listed: it is its program's only window (WIN_DIALOG_NO_OWNER).
 static int strip_window(int i) {
-    return !windows[i].popup && (!windows[i].dialog || windows[i].dialog_owner == WIN_DIALOG_NO_OWNER);
+    return !windows[i]->popup && (!windows[i]->dialog || windows[i]->dialog_owner == WIN_DIALOG_NO_OWNER);
 }
 static int shown_now(int i) {
-    if (!wm_client_is_client_window(&windows[i])) return 1;
-    if (!windows[i].first_w) return 0;
+    if (!wm_client_is_client_window(windows[i])) return 1;
+    if (!windows[i]->first_w) return 0;
     int hidden = wm_render_hidden_pid();
-    return !(hidden && windows[i].client_pid == hidden);
+    return !(hidden && windows[i]->client_pid == hidden);
 }
 static int unlisted(int i) { return !strip_window(i) || !shown_now(i); }
 int taskbar_lists_window(int i) { return i >= 0 && i < window_count && !unlisted(i); }
@@ -359,10 +359,10 @@ int taskbar_same_app(int a, int b) { return same_app(a, b); }
 static int next_in_order(uint32_t *rank) {
     int best = -1;
     for (int j = 0; j < window_count; j++)
-        if (windows[j].task_rank > *rank &&
-            (best < 0 || windows[j].task_rank < windows[best].task_rank))
+        if (windows[j]->task_rank > *rank &&
+            (best < 0 || windows[j]->task_rank < windows[best]->task_rank))
             best = j;
-    if (best >= 0) *rank = windows[best].task_rank;
+    if (best >= 0) *rank = windows[best]->task_rank;
     return best;
 }
 
@@ -371,9 +371,9 @@ static int next_in_order(uint32_t *rank) {
 // arrives unstamped is stamped here rather than lost.
 static void stamp_unopened(void) {
     for (int j = 0; j < window_count; j++) {
-        if (!windows[j].open_seq) windows[j].open_seq = wm_next_open_seq();
+        if (!windows[j]->open_seq) windows[j]->open_seq = wm_next_open_seq();
         // A new window joins at the END of the strip.
-        if (!windows[j].task_rank) windows[j].task_rank = wm_next_open_seq();
+        if (!windows[j]->task_rank) windows[j]->task_rank = wm_next_open_seq();
     }
 }
 
@@ -383,7 +383,7 @@ static int starts_group(int i) {
     if (unlisted(i)) return 0;
     for (int j = 0; j < window_count; j++)
         if (j != i && !unlisted(j) && same_app(i, j) &&
-            windows[j].task_rank < windows[i].task_rank)
+            windows[j]->task_rank < windows[i]->task_rank)
             return 0;
     return 1;
 }
@@ -511,7 +511,7 @@ int taskbar_button_rect_for(int idx, int *x, int *y, int *w, int *h) {
     // Hidden: the overflow button stands for it.
     if (idx >= 0 && idx < window_count)
         for (int k = 0; k < g_hidden_n; k++)
-            if (g_hidden_seq[k] == windows[idx].open_seq) return taskbar_overflow(x, w) > 0;
+            if (g_hidden_seq[k] == windows[idx]->open_seq) return taskbar_overflow(x, w) > 0;
     return 0;
 }
 
@@ -520,7 +520,7 @@ int taskbar_button_rect_for(int idx, int *x, int *y, int *w, int *h) {
 // button, whose label is kept whole for the tooltip and the debug report.
 static void fill_button(struct taskbar_button *b, int starter, int first, int members,
                         int x, int w, int labelled) {
-    b->key = windows[starter].open_seq;
+    b->key = windows[starter]->open_seq;
     b->dragging = 0;
     b->x = x;
     b->w = w;
@@ -534,15 +534,15 @@ static void fill_button(struct taskbar_button *b, int starter, int first, int me
     // frontmost window changes underneath it: the registry's name
     // ("Notepad"), else the bare app id, else the title for a window
     // whose client declared none.
-    const char *name = windows[first].title;
-    if (members > 1 && windows[first].app_id[0]) {
-        const char *app = wm_window_app_name_of(&windows[first]);
-        name = app ? app : windows[first].app_id;
+    const char *name = windows[first]->title;
+    if (members > 1 && windows[first]->app_id[0]) {
+        const char *app = wm_window_app_name_of(windows[first]);
+        name = app ? app : windows[first]->app_id;
     }
     b->icon = wm_window_icon_name(first);
     b->above = 0;
     for (int j = 0; j < window_count; j++)
-        if ((j == first || (members > 1 && !unlisted(j) && same_app(first, j))) && windows[j].above)
+        if ((j == first || (members > 1 && !unlisted(j) && same_app(first, j))) && windows[j]->above)
             b->above = 1;
     if (!labelled) {
         b->elided = 0;
@@ -691,24 +691,24 @@ static void note_hidden(int starter, int grouped) {
     int *idx = g_hidden_idx;
     int lim = g_hidden_cap < g_hidden_idx_cap ? g_hidden_cap : g_hidden_idx_cap;
     if (!grouped) {
-        if (g_hidden_n < lim) g_hidden_seq[g_hidden_n++] = windows[starter].open_seq;
+        if (g_hidden_n < lim) g_hidden_seq[g_hidden_n++] = windows[starter]->open_seq;
         return;
     }
     int from = g_hidden_n, n = g_hidden_n;
     for (int j = 0; j < window_count; j++) {
         if (unlisted(j) || !same_app(j, starter)) continue;
-        uint32_t r = windows[j].task_rank;
+        uint32_t r = windows[j]->task_rank;
         int at = n;
         if (n == lim) {   // full (out of memory): keep the earliest ranks
-            if (n == from || r > windows[idx[n - 1]].task_rank) continue;
+            if (n == from || r > windows[idx[n - 1]]->task_rank) continue;
             at = n - 1;
         } else {
             n++;
         }
-        for (; at > from && windows[idx[at - 1]].task_rank > r; at--) idx[at] = idx[at - 1];
+        for (; at > from && windows[idx[at - 1]]->task_rank > r; at--) idx[at] = idx[at - 1];
         idx[at] = j;
     }
-    for (int k = from; k < n; k++) g_hidden_seq[k] = windows[idx[k]].open_seq;
+    for (int k = from; k < n; k++) g_hidden_seq[k] = windows[idx[k]]->open_seq;
     g_hidden_n = n;
 }
 
@@ -1019,7 +1019,7 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
                 // list is one click away.
                 if (!peek_n && (g_buttons == TASKBAR_BUTTONS_ICONS || b[k].elided) &&
                     b[k].count == 1)
-                    { tip = windows[b[k].first].title; tx = b[k].x; tw = b[k].w; }
+                    { tip = windows[b[k].first]->title; tx = b[k].x; tw = b[k].w; }
                 break;
             }
         }
@@ -1120,8 +1120,8 @@ static void open_group_menu(const struct taskbar_button *b) {
     struct context_menu_item *rows = g_group.rows;
     for (int i; n < want && (i = next_in_order(&seq)) >= 0; ) {
         if (unlisted(i) || !same_app(b->first, i)) continue;
-        k_strlcpy(g_group.label[n], windows[i].title, sizeof g_group.label[n]);
-        g_group.target[n] = windows[i].open_seq;
+        k_strlcpy(g_group.label[n], windows[i]->title, sizeof g_group.label[n]);
+        g_group.target[n] = windows[i]->open_seq;
         rows[n] = (struct context_menu_item){ .label = g_group.label[n], .on_select = row_raise,
                                                 .ctx = &g_group.target[n],
                                                 .icon = wm_window_icon_name(i) };
@@ -1137,7 +1137,7 @@ static void open_group_menu(const struct taskbar_button *b) {
     }
     int all = taskbar_app_windows(b->first);
     if (all > 1) {
-        g_group_seq = windows[b->first].open_seq;
+        g_group_seq = windows[b->first]->open_seq;
         k_snprintf(g_close_all_label, sizeof g_close_all_label, "Close all %d windows", all);
         rows[n++] = (struct context_menu_item){ .separator = 1 };
         rows[n++] = (struct context_menu_item){ .label = g_close_all_label,
@@ -1159,7 +1159,7 @@ static void open_overflow_menu(void) {
     for (int k = 0; k < g_hidden_n; k++) {
         int i = wm_window_by_seq(g_hidden_seq[k]);
         if (i < 0) continue;
-        k_strlcpy(g_ovf.label[n], windows[i].title, sizeof g_ovf.label[n]);
+        k_strlcpy(g_ovf.label[n], windows[i]->title, sizeof g_ovf.label[n]);
         g_ovf.target[n] = g_hidden_seq[k];
         g_ovf.rows[n] = (struct context_menu_item){ .label = g_ovf.label[n], .on_select = row_raise,
                                                     .ctx = &g_ovf.target[n],
@@ -1178,7 +1178,7 @@ static void open_overflow_menu(void) {
 // burying the dialog underneath would leave the app looking wedged.
 void taskbar_activate(int i) {
     if (i < 0 || i >= window_count) return;
-    if (windows[i].state == WIN_MINIMIZED) {
+    if (windows[i]->state == WIN_MINIMIZED) {
         wm_window_unminimize(i);
         wm_ensure_reachable(i);
         raise_with_dialogs(i);
@@ -1271,10 +1271,10 @@ static void commit_order(void) {
     for (int k = 0; k < n; k++) {
         int starter = -1;
         for (int i = 0; b[k].first >= 0 && i < window_count; i++)
-            if (windows[i].open_seq == b[k].key) starter = i;
+            if (windows[i]->open_seq == b[k].key) starter = i;
         if (starter < 0) continue;
         if (!first_new) first_new = wm_next_open_seq();
-        if (b[k].count == 1) { windows[starter].task_rank = wm_next_open_seq(); continue; }
+        if (b[k].count == 1) { windows[starter]->task_rank = wm_next_open_seq(); continue; }
         // A group: its members in their current rank order.
         uint32_t seq = 0;
         static int *members;
@@ -1283,7 +1283,7 @@ static void commit_order(void) {
         int m = 0;
         for (int i; m < mcap && (i = next_in_order(&seq)) >= 0; )
             if (strip_window(i) && same_app(i, starter)) members[m++] = i;
-        for (int j = 0; j < m; j++) windows[members[j]].task_rank = wm_next_open_seq();
+        for (int j = 0; j < m; j++) windows[members[j]]->task_rank = wm_next_open_seq();
     }
     if (!first_new) return;
     // Every strip window still ranked below the row is a hidden one --
@@ -1292,7 +1292,7 @@ static void commit_order(void) {
     // rank, where it would meet the windows it has just re-ranked.
     uint32_t seq = 0;
     for (int i; (i = next_in_order(&seq)) >= 0 && seq < first_new; )
-        if (strip_window(i)) windows[i].task_rank = wm_next_open_seq();
+        if (strip_window(i)) windows[i]->task_rank = wm_next_open_seq();
 }
 
 // Raise without the toggle a click has: a drag-over wants the window IN

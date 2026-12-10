@@ -223,7 +223,7 @@ static void finish(struct anim *a) {
     // to fix it (wm_screenshot.c renders a frame and sets redraw_pending).
     if (a->pid)
         for (int i = 0; i < window_count; i++) {
-            const struct window *w = &windows[i];
+            const struct window *w = windows[i];
             if (w->client_pid != a->pid || w->client_win != a->win ||
                 w->state == WIN_MINIMIZED) continue;
             // Says so when it actually had work to do -- the window
@@ -270,7 +270,7 @@ static struct anim *slot_for(int pid, uint32_t win) {
 // its full size into a buffer of its own. A window whose content has
 // not arrived (no buffer yet) has nothing to show and gets no ghost.
 static int snapshot(struct anim *a, int idx) {
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     if (!wm_client_is_client_window(w) || !w->client_buf || w->w <= 0 || w->h <= 0) return 0;
     a->sw = w->w; a->sh = w->h;
     a->snap = malloc((size_t)a->sw * (size_t)a->sh * 4);
@@ -362,7 +362,7 @@ static void minimize_rects(const struct window *w, int bx, int by, int bw, int b
 
 void wm_anim_open(int idx) {
     if (!anim_wanted() || idx < 0 || idx >= window_count) return;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     if (w->popup || w->fullscreen) return;
     struct anim *a = slot_for(w->client_pid, w->client_win);
     if (!snapshot(a, idx)) return;
@@ -374,7 +374,7 @@ void wm_anim_open(int idx) {
 
 void wm_anim_close(int idx) {
     if (!anim_wanted() || idx < 0 || idx >= window_count) return;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     if (w->popup || w->fullscreen || w->state == WIN_MINIMIZED) return;
     struct anim *a = slot_for(w->client_pid, w->client_win);
     if (!snapshot(a, idx)) return;
@@ -386,7 +386,7 @@ void wm_anim_close(int idx) {
 
 void wm_anim_minimize(int idx) {
     if (!anim_wanted() || idx < 0 || idx >= window_count) return;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     if (w->popup || w->fullscreen || w->state == WIN_MINIMIZED) return;
     struct anim *a = slot_for(w->client_pid, w->client_win);
     if (!snapshot(a, idx)) return;
@@ -401,7 +401,7 @@ void wm_anim_minimize(int idx) {
 
 void wm_anim_restore(int idx) {
     if (!anim_wanted() || idx < 0 || idx >= window_count) return;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     if (w->popup || w->fullscreen || w->state != WIN_MINIMIZED) return;
     struct anim *a = slot_for(w->client_pid, w->client_win);
     if (!snapshot(a, idx)) return;

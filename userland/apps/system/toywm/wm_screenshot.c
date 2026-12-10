@@ -30,7 +30,7 @@
 // where the z-order actually lives.
 static int topmost_other(int from) {
     for (int i = window_count - 1; i >= 0; i--) {
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if (w->popup || w->state == WIN_MINIMIZED) continue;
         if (wm_client_is_client_window(w) && w->client_pid == from) continue;
         return i;
@@ -45,7 +45,7 @@ static int topmost_at(int from, int px, int py) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if (w->popup || w->state == WIN_MINIMIZED) continue;
         if (wm_client_is_client_window(w) && w->client_pid == from) continue;
         if (px < w->x || py < w->y || px >= w->x + w->w || py >= w->y + w->h)
@@ -341,21 +341,21 @@ int wm_screenshot_capture(int from, int mode, unsigned flags,
     case WIN_SHOT_WINDOW: {
         int i = topmost_other(from);
         if (i < 0) return -EINVAL;
-        k_strlcpy(rect->app, windows[i].app_id, sizeof rect->app);
-        rect->x = windows[i].x;
-        rect->y = windows[i].y;
-        rect->w = windows[i].w;
-        rect->h = windows[i].h;
+        k_strlcpy(rect->app, windows[i]->app_id, sizeof rect->app);
+        rect->x = windows[i]->x;
+        rect->y = windows[i]->y;
+        rect->w = windows[i]->w;
+        rect->h = windows[i]->h;
         break;
     }
     case WIN_SHOT_WINDOW_AT: {
         int i = topmost_at(from, rect->x, rect->y);
         if (i < 0) return -EINVAL;
-        k_strlcpy(rect->app, windows[i].app_id, sizeof rect->app);
-        rect->x = windows[i].x;
-        rect->y = windows[i].y;
-        rect->w = windows[i].w;
-        rect->h = windows[i].h;
+        k_strlcpy(rect->app, windows[i]->app_id, sizeof rect->app);
+        rect->x = windows[i]->x;
+        rect->y = windows[i]->y;
+        rect->w = windows[i]->w;
+        rect->h = windows[i]->h;
         break;
     }
     case WIN_SHOT_REGION:

@@ -6,7 +6,7 @@
 
 int wm_thumb_can_show(int idx) {
     if (idx < 0 || idx >= window_count) return 0;
-    const struct window *w = &windows[idx];
+    const struct window *w = windows[idx];
     return wm_client_is_client_window(w) && w->client_buf &&
            w->client_w > 0 && w->client_h > 0 &&
            w->client_gen[w->client_front] != 0;
@@ -30,7 +30,7 @@ void wm_thumb_reset(struct wm_thumb *t, uint32_t seq) {
 int wm_thumb_update(struct wm_thumb *t, int bw, int bh, uint64_t now) {
     int idx = wm_window_by_seq(t->seq);
     if (!wm_thumb_can_show(idx) || bw <= 0 || bh <= 0) return 0;
-    const struct window *w = &windows[idx];
+    const struct window *w = windows[idx];
     int tw, th;
     uimg_fit_size(w->client_w, w->client_h, bw, bh, UIMG_FIT_CONTAIN, &tw, &th);
     int resized = !t->img.px || t->img.w != tw || t->img.h != th;

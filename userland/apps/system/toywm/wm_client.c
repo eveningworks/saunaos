@@ -148,7 +148,7 @@ static int line_grow(struct ev_line *l) {
 // Every window of the client that could not keep up: marked now.
 static void mark_not_responding(int pid) {
     for (int i = 0; i < window_count; i++) {
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (w->client_pid != pid || !wm_client_is_client_window(w) || w->not_responding) continue;
         w->not_responding = 1;
         wm_damage_rect(w->x, w->y, w->w, WM_TITLEBAR_H);   // the title text changes
@@ -203,7 +203,7 @@ static void flush_lines(void) {
         if (!l->pid) continue;
         int alive = 0;
         for (int k = 0; k < window_count && !alive; k++)
-            alive = windows[k].client_pid == l->pid && wm_client_is_client_window(&windows[k]);
+            alive = windows[k]->client_pid == l->pid && wm_client_is_client_window(windows[k]);
         while (alive && l->count && uchan_server_room(&g_chan, l->pid) > 0) {
             if (!win_events_push(l->pid, line_at(l, 0))) break;
             l->head = (l->head + 1) % l->cap;
@@ -259,7 +259,7 @@ static unsigned resize_state(const struct window *win) {
 void wm_client_flush_pending(void) {
     flush_lines();
     for (int i = 0; i < window_count; i++) {
-        struct window *win = &windows[i];
+        struct window *win = windows[i];
         if (!wm_client_is_client_window(win)) continue;
         if (!win->ev_pending && !win->ev_popup_done && !win->ev_release) continue;
         struct win_event ev = {0};
@@ -306,7 +306,7 @@ void wm_client_flush_pending(void) {
 // the toplevel's row is the one that outlives them.
 static void broadcast_state(uint32_t type, int32_t a, int32_t b, uint32_t bit) {
     for (int i = 0; i < window_count; i++) {
-        struct window *win = &windows[i];
+        struct window *win = windows[i];
         if (!wm_client_is_client_window(win) || win->popup) continue;
         struct win_event ev = {0};
         ev.type = type;
@@ -323,7 +323,7 @@ void wm_client_font_changed(void) { broadcast_state(WIN_EV_FONT, 0, 0, WM_PEND_F
 // it avoids caching an index that a close or a raise renumbers.
 static int find_client_window(int pid, uint32_t id) {
     for (int i = 0; i < window_count; i++) {
-        if (windows[i].client_pid == pid && windows[i].client_win == id) return i;
+        if (windows[i]->client_pid == pid && windows[i]->client_win == id) return i;
     }
     return -1;
 }
@@ -357,10 +357,10 @@ static void adopt_content_size(struct window *win, int w, int h) {
 // maximized, snapped or fullscreen window, nor one without chrome (a popup its parent placed); and
 // not one the person had put partly off the screen.
 static void keep_in_work_area(int idx, int ox, int oy, int ow, int oh) {
-    struct window *win = &windows[idx];
+    struct window *win = windows[idx];
     int wa_h = screen_h - taskbar_h;
     if (!window_has_chrome(win) || win->state != WIN_NORMAL || win->fullscreen || win->snap ||
-        resizing == idx || resize_ask_idx == idx)
+        wm_ref_is(resizing, win) || wm_ref_is(resize_asked, win))
         return;
     if (ox < 0 || oy < 0 || ox + ow > screen_w || oy + oh > wa_h) return;
     if (win->x + win->w > screen_w) win->x = screen_w - win->w > 0 ? screen_w - win->w : 0;
@@ -385,12 +385,12 @@ static int on_window_created(int pid, uint32_t id,
     // stay blue until something unrelated repainted it. That exact bug
     // is documented in open_app().
     if (window_count > 0) {
-        struct window *losing_focus = &windows[window_count - 1];
+        struct window *losing_focus = windows[window_count - 1];
         wm_damage_window_rect(losing_focus->x, losing_focus->y,
                                losing_focus->w, losing_focus->h);
     }
 
-    struct window *win = &windows[window_count];
+    struct window *win = windows[window_count];
     k_memset(win, 0, sizeof(*win));
 
     // A client asking for (0,0) gets the same cascade an app window
@@ -438,7 +438,7 @@ static int on_window_created(int pid, uint32_t id,
 
     // A new window steals focus; wm_focus_sync() tells both clients.
 
-    windows[window_count].open_seq = wm_next_open_seq();
+    windows[window_count]->open_seq = wm_next_open_seq();
     window_count++;
     wm_focus_created(window_count - 1);
     // AFTER window_count++ (restoring addresses windows by index) and
@@ -499,15 +499,15 @@ static int on_popup_created(int pid, uint32_t id, uint32_t parent_id, int w, int
     if (w <= 0 || h <= 0) return 0;
     if (find_client_window(pid, parent_id) < 0) return 0;
     if (!wm_windows_reserve(window_count + 1)) return 0;
-    // AFTER the reserve, which may move the array.
-    const struct window *parent = &windows[find_client_window(pid, parent_id)];
+    // AFTER the reserve, which may move the pointer table.
+    const struct window *parent = windows[find_client_window(pid, parent_id)];
 
     int sx, sy;
     place_popup(parent, pos, w, h, &sx, &sy);
     *out_x = sx - window_content_x(parent);
     *out_y = sy - window_content_y(parent);
 
-    struct window *win = &windows[window_count];
+    struct window *win = windows[window_count];
     k_memset(win, 0, sizeof(*win));
     win->popup = 1;
     win->popup_grab = (pos->flags & WIN_POPUP_GRAB) != 0;
@@ -533,7 +533,7 @@ static int on_popup_created(int pid, uint32_t id, uint32_t parent_id, int w, int
     win->client_last_my = INT32_MIN;
     wm_window_set_title(win, "Popup");
 
-    windows[window_count].open_seq = wm_next_open_seq();
+    windows[window_count]->open_seq = wm_next_open_seq();
     window_count++;
     WM_REDRAW();  // compute_window_damage() sees a new rect
     return 1;
@@ -556,11 +556,11 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
     // A DIALOG OF AN OWNED DIALOG IS REFUSED rather than flattened: the
     // owner chain is what `modal` is resolved against, and one level is
     // all the client side can express anyway (wm_can_own()).
-    if (!unowned && (oi < 0 || !wm_can_own(&windows[oi]))) return 0;
+    if (!unowned && (oi < 0 || !wm_can_own(windows[oi]))) return 0;
     if (!wm_windows_reserve(window_count + 1)) return 0;
-    const struct window *owner = unowned ? 0 : &windows[find_client_window(pid, owner_id)];
+    const struct window *owner = unowned ? 0 : windows[find_client_window(pid, owner_id)];
 
-    struct window *win = &windows[window_count];
+    struct window *win = windows[window_count];
     k_memset(win, 0, sizeof(*win));
     win->dialog = 1;
     win->dialog_owner = owner_id;
@@ -603,11 +603,14 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
     wm_window_set_title(win, (title && title[0]) ? title : "Dialog");
 
     // The owner is losing focus to it (wm_focus_sync() says so), and its
-    // title bar shows it.
-    wm_damage_window_rect(windows[window_count - 1].x, windows[window_count - 1].y,
-                          windows[window_count - 1].w, windows[window_count - 1].h);
+    // title bar shows it. An unowned dialog can be the FIRST window (an
+    // SDL program's), with nothing below it.
+    if (window_count > 0) {
+        const struct window *losing = windows[window_count - 1];
+        wm_damage_window_rect(losing->x, losing->y, losing->w, losing->h);
+    }
 
-    windows[window_count].open_seq = wm_next_open_seq();
+    windows[window_count]->open_seq = wm_next_open_seq();
     window_count++;
     wm_focus_created(window_count - 1);
     WM_REDRAW();
@@ -617,12 +620,12 @@ static int on_dialog_created(int pid, uint32_t id, uint32_t owner_id,
 
 int wm_dialog_blocker(int idx) {
     if (idx < 0 || idx >= window_count) return -1;
-    const struct window *o = &windows[idx];
+    const struct window *o = windows[idx];
     if (!wm_can_own(o) || !o->client_pid) return -1;
     for (int i = window_count - 1; i >= 0; i--)
-        if (windows[i].dialog && windows[i].modal &&
-            windows[i].client_pid == o->client_pid &&
-            windows[i].dialog_owner == o->client_win) return i;
+        if (windows[i]->dialog && windows[i]->modal &&
+            windows[i]->client_pid == o->client_pid &&
+            windows[i]->dialog_owner == o->client_win) return i;
     return -1;
 }
 
@@ -637,8 +640,8 @@ void wm_dialogs_raise(int pid, uint32_t owner_win) {
         if (oi < 0) return;
         int d = -1;
         for (int i = 0; i < oi; i++)
-            if (windows[i].dialog && windows[i].client_pid == pid &&
-                windows[i].dialog_owner == owner_win) { d = i; break; }
+            if (windows[i]->dialog && windows[i]->client_pid == pid &&
+                windows[i]->dialog_owner == owner_win) { d = i; break; }
         if (d < 0) return;
         bring_to_front(d);
     }
@@ -652,8 +655,8 @@ static int place_origin(const struct window *d, int *ox, int *oy) {
     if (d->dialog_owner == WIN_DIALOG_NO_OWNER) return 1;
     int oi = find_client_window(d->client_pid, d->dialog_owner);
     if (oi < 0) return 0;
-    *ox = window_content_x(&windows[oi]);
-    *oy = window_content_y(&windows[oi]);
+    *ox = window_content_x(windows[oi]);
+    *oy = window_content_y(windows[oi]);
     return 1;
 }
 
@@ -676,11 +679,11 @@ static void place_at(struct window *d, int ox, int oy) {
 static void req_dialog_place(int from, struct wmchan_msg *m) {
     int i = find_client_window(from, m->window);
     int ox, oy;
-    if (i < 0 || !windows[i].dialog || !place_origin(&windows[i], &ox, &oy)) return;
-    windows[i].placed = 1;
-    windows[i].place_dx = m->a;
-    windows[i].place_dy = m->b;
-    place_at(&windows[i], ox, oy);
+    if (i < 0 || !windows[i]->dialog || !place_origin(windows[i], &ox, &oy)) return;
+    windows[i]->placed = 1;
+    windows[i]->place_dx = m->a;
+    windows[i]->place_dy = m->b;
+    place_at(windows[i], ox, oy);
 }
 
 // Once a loop: whatever moved a placed dialog's owner -- a drag, a snap, a
@@ -691,9 +694,10 @@ static void req_dialog_place(int from, struct wmchan_msg *m) {
 // resize moves x every frame.
 void wm_dialogs_follow(void) {
     for (int i = 0; i < window_count; i++) {
-        struct window *d = &windows[i];
+        struct window *d = windows[i];
         int ox, oy;
-        if (!d->placed || !d->open || i == dragging || i == resizing || !place_origin(d, &ox, &oy)) continue;
+        if (!d->placed || !d->open || wm_ref_is(dragging, d) || wm_ref_is(resizing, d) ||
+            !place_origin(d, &ox, &oy)) continue;
         if (d->x != d->place_x || d->y != d->place_y) {
             d->place_dx += d->x - d->place_x;
             d->place_dy += d->y - d->place_y;
@@ -712,11 +716,11 @@ void wm_dialogs_follow(void) {
 
 int wm_dialog_of(int idx, int after) {
     if (idx < 0 || idx >= window_count) return -1;
-    const struct window *o = &windows[idx];
+    const struct window *o = windows[idx];
     if (!wm_can_own(o) || !o->client_pid) return -1;
     for (int i = after + 1; i < window_count; i++)
-        if (windows[i].dialog && windows[i].client_pid == o->client_pid &&
-            windows[i].dialog_owner == o->client_win) return i;
+        if (windows[i]->dialog && windows[i]->client_pid == o->client_pid &&
+            windows[i]->dialog_owner == o->client_win) return i;
     return -1;
 }
 
@@ -726,7 +730,7 @@ int wm_dialog_of(int idx, int after) {
 // that was meant for a button.
 int wm_client_popup_owner(void) {
     for (int i = window_count - 1; i >= 0; i--)
-        if (windows[i].popup && windows[i].popup_grab) return windows[i].client_pid;
+        if (windows[i]->popup && windows[i]->popup_grab) return windows[i]->client_pid;
     return 0;
 }
 
@@ -736,7 +740,7 @@ int wm_client_popup_route(int owner, int mx, int my) {
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if (w->state == WIN_MINIMIZED) continue;
         if (!uui_hit(w->x, w->y, w->w, w->h, mx, my)) continue;
         if (w->client_pid != owner) return 0;
@@ -751,12 +755,12 @@ int wm_client_popup_route(int owner, int mx, int my) {
 void wm_client_popups_dismiss(int owner) {
     for (int i = window_count - 1; i >= 0; i--) {
         if (i >= window_count) continue;
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (!w->popup || w->client_pid != owner) continue;
         // Through the TOPLEVEL's bookkeeping: this row is about to go,
         // and a dismissal the inbox had no room for must still arrive.
         int top = find_client_window(owner, 0);
-        if (top >= 0) send_popup_done(&windows[top], w->client_win);
+        if (top >= 0) send_popup_done(windows[top], w->client_win);
         unmap_client_window(w);
         w->client_pid = 0;
         close_window(i);
@@ -799,7 +803,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
     if (idx < 0) return;
     wm_scanout_client_presented(pid);   // a present from its OWN buffer
 
-    struct window *win = &windows[idx];
+    struct window *win = windows[idx];
     // THE FIRST FRAME is when the window appears, and so when it
     // animates in (wm_anim.h) -- after this present is adopted, since
     // the ghost is a snapshot of what arrived.
@@ -927,7 +931,7 @@ static void on_window_present(int pid, uint32_t id, int front, uint32_t gen,
 static void on_widget_reset(int pid, uint32_t id, int buffered) {
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     struct wm_widget **buf = buffered ? &w->widgets_pending : &w->widgets;
     w->pending_open = 0;
     w->widgets_live = 0;
@@ -947,7 +951,7 @@ static void on_widget_reset(int pid, uint32_t id, int buffered) {
 static void on_widget(int pid, uint32_t id, const struct wmchan_msg *m) {
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     // NO RESET SEEN YET, so there is nowhere to put it. Dropping is
     // right: a map that began mid-batch would be a partial set claiming
     // to be whole.
@@ -971,7 +975,7 @@ static void on_widget(int pid, uint32_t id, const struct wmchan_msg *m) {
 static void on_widget_commit(int pid, uint32_t id, int sent) {
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     if (!w->pending_open) return;
     w->pending_open = 0;
     if (w->pending_count != sent) return;   // a rect lost on the way: keep the old map
@@ -992,8 +996,8 @@ static void on_window_destroyed(int pid, uint32_t id) {
     for (;;) {
         int d = wm_dialog_of(idx, -1);
         if (d < 0) break;
-        unmap_client_window(&windows[d]);
-        windows[d].client_pid = 0;
+        unmap_client_window(windows[d]);
+        windows[d]->client_pid = 0;
         close_window(d);
         idx = find_client_window(pid, id);
         if (idx < 0) return;
@@ -1007,11 +1011,11 @@ static void on_window_destroyed(int pid, uint32_t id) {
     for (;;) {
         int p = -1;
         for (int i = 0; i < window_count; i++)
-            if (windows[i].popup && windows[i].client_pid == pid &&
-                windows[i].popup_parent == id) { p = i; break; }
+            if (windows[i]->popup && windows[i]->client_pid == pid &&
+                windows[i]->popup_parent == id) { p = i; break; }
         if (p < 0) break;
-        unmap_client_window(&windows[p]);
-        windows[p].client_pid = 0;
+        unmap_client_window(windows[p]);
+        windows[p]->client_pid = 0;
         close_window(p);
         idx = find_client_window(pid, id);
         if (idx < 0) return;
@@ -1021,8 +1025,8 @@ static void on_window_destroyed(int pid, uint32_t id) {
     // is the client's and this mapping holds it alive, whatever the
     // kernel's window table does. Dropping it here rather than later is
     // still right -- nothing composites a closed window.
-    unmap_client_window(&windows[idx]);
-    windows[idx].client_pid = 0;
+    unmap_client_window(windows[idx]);
+    windows[idx]->client_pid = 0;
     close_window(idx);
     wm_logf("wm: client pid %d closed window %u\n", pid, id);
 }
@@ -1033,17 +1037,17 @@ static void on_window_destroyed(int pid, uint32_t id) {
 static void on_window_cursor(int pid, uint32_t id, int cursor) {
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
-    windows[idx].client_cursor = cursor;
+    windows[idx]->client_cursor = cursor;
 }
 
 static void on_window_title(int pid, uint32_t id, const char *title) {
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
 
-    wm_window_set_title(&windows[idx], title);
+    wm_window_set_title(windows[idx], title);
 
     // The title bar -- see on_window_present() on over-damaging.
-    wm_damage_rect(windows[idx].x, windows[idx].y, windows[idx].w, WM_TITLEBAR_H);
+    wm_damage_rect(windows[idx]->x, windows[idx]->y, windows[idx]->w, WM_TITLEBAR_H);
     // AND THE TASKBAR STRIP, because the button carries this title too
     // (wm_taskbar.c's make_label). Damaging only the title bar left the
     // button showing the placeholder "Client" until something unrelated
@@ -1062,22 +1066,22 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
 
-    windows[idx].resizable = (flags & WIN_HINT_RESIZABLE) ? 1 : 0;
-    windows[idx].scanout_ok = (flags & WIN_HINT_SCANOUT) ? 1 : 0;
-    windows[idx].phys_keys = (flags & WIN_HINT_PHYS_KEYS) ? 1 : 0;
-    windows[idx].no_shadow = (flags & WIN_HINT_NO_SHADOW) ? 1 : 0;
-    windows[idx].fullscreen_ok = (flags & WIN_HINT_FULLSCREEN) ? 1 : 0;
-    windows[idx].min_w = min_w;
-    windows[idx].min_h = min_h;
+    windows[idx]->resizable = (flags & WIN_HINT_RESIZABLE) ? 1 : 0;
+    windows[idx]->scanout_ok = (flags & WIN_HINT_SCANOUT) ? 1 : 0;
+    windows[idx]->phys_keys = (flags & WIN_HINT_PHYS_KEYS) ? 1 : 0;
+    windows[idx]->no_shadow = (flags & WIN_HINT_NO_SHADOW) ? 1 : 0;
+    windows[idx]->fullscreen_ok = (flags & WIN_HINT_FULLSCREEN) ? 1 : 0;
+    windows[idx]->min_w = min_w;
+    windows[idx]->min_h = min_h;
     // A restored maximized/snapped state waits for this (wm_geometry.h).
-    if (!windows[idx].first_w) wm_geometry_apply_state(idx);
-    else windows[idx].geom_state = 0;
+    if (!windows[idx]->first_w) wm_geometry_apply_state(idx);
+    else windows[idx]->geom_state = 0;
 
     // Drawing its own frame changes what the window's rect means: keep the
     // CONTENT where it is and let the frame toywm drew go.
     int no_decor = (flags & WIN_HINT_NO_DECOR) ? 1 : 0;
-    if (no_decor != windows[idx].no_decor) {
-        struct window *w = &windows[idx];
+    if (no_decor != windows[idx]->no_decor) {
+        struct window *w = windows[idx];
         wm_damage_window_rect(w->x, w->y, w->w, w->h);
         int cx = window_content_x(w), cy = window_content_y(w);
         w->no_decor = no_decor;
@@ -1092,8 +1096,8 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
 
     // Centred before the first frame only: after it, the window is where
     // the person has seen it.
-    if ((flags & WIN_HINT_CENTRED) && !windows[idx].first_w) {
-        struct window *w = &windows[idx];
+    if ((flags & WIN_HINT_CENTRED) && !windows[idx]->first_w) {
+        struct window *w = windows[idx];
         int wa_h = screen_h - taskbar_h;
         w->x = (screen_w - w->w) / 2;
         w->y = (wa_h - w->h) / 2;
@@ -1103,7 +1107,7 @@ static void on_window_hints(int pid, uint32_t id, unsigned flags, int min_w, int
 
     // The resize grip appears or disappears with this, so the chrome
     // has to be repainted -- the frame only, not the content.
-    wm_damage_window_rect(windows[idx].x, windows[idx].y, windows[idx].w, windows[idx].h);
+    wm_damage_window_rect(windows[idx]->x, windows[idx]->y, windows[idx]->w, windows[idx]->h);
     WM_REDRAW();
 }
 
@@ -1150,17 +1154,17 @@ int wm_client_debug_command(const char *line, char *out, int cap) {
 int wm_end_task(int pid) {
     int n = 0;
     for (int i = 0; i < window_count; i++)
-        n += windows[i].client_pid == pid && !windows[i].popup;   // a menu: nothing to ask
+        n += windows[i]->client_pid == pid && !windows[i]->popup;   // a menu: nothing to ask
     if (n == 0) { wm_logf("wm: end task pid %d: asked 0 window(s)\n", pid); return 0; }
     uint32_t *seq = malloc((size_t)n * sizeof *seq);
     if (!seq) return 0;
     int k = 0;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < window_count && k < n; i++) {
-            if (windows[i].client_pid != pid || windows[i].popup) continue;
-            if ((pass == 0) != (windows[i].dialog != 0)) continue;
-            if (!windows[i].open_seq) windows[i].open_seq = wm_next_open_seq();
-            seq[k++] = windows[i].open_seq;
+            if (windows[i]->client_pid != pid || windows[i]->popup) continue;
+            if ((pass == 0) != (windows[i]->dialog != 0)) continue;
+            if (!windows[i]->open_seq) windows[i]->open_seq = wm_next_open_seq();
+            seq[k++] = windows[i]->open_seq;
         }
     int asked = 0;
     for (int j = 0; j < k; j++) {
@@ -1196,14 +1200,14 @@ int wm_end_task(int pid) {
 // two copies of a raise is two chances for the focus damage below to be
 // right in only one of them.
 static int raise_window_at(int i) {
-    if (i < 0 || i >= window_count || !windows[i].open) return 0;
+    if (i < 0 || i >= window_count || !windows[i]->open) return 0;
 
     // The window that is losing focus has to repaint its title bar,
     // exactly as on_window_created() and open_app() do -- otherwise
     // the old frontmost one keeps its focused blue until something
     // unrelated redraws it.
     if (window_count > 0 && i != window_count - 1) {
-        struct window *losing = &windows[window_count - 1];
+        struct window *losing = windows[window_count - 1];
         wm_damage_window_rect(losing->x, losing->y, losing->w, losing->h);
     }
 
@@ -1211,7 +1215,7 @@ static int raise_window_at(int i) {
     bring_to_front(i);
     // bring_to_front() renumbers, so the window is at the top now --
     // damage it there rather than at the index just used.
-    struct window *w = &windows[window_count - 1];
+    struct window *w = windows[window_count - 1];
     wm_damage_window_rect(w->x, w->y, w->w, w->h);
     // A window dragged somewhere unreachable is exactly as useless
     // as no window at all, and this path is the only handle a
@@ -1254,13 +1258,13 @@ static int activate_twin_of(int asking_pid, const char *app_id) {
     k_strlcpy(id, app_id, sizeof id);   // truncated as a window's app_id is
     wm_app_key(identity_path(self), id, key, sizeof key);
     for (int i = window_count - 1; i >= 0; i--) {
-        if (!windows[i].open) continue;
-        if (windows[i].client_pid == asking_pid) continue;
-        if (windows[i].app_identity != self) continue;
-        if (k_strcmp(windows[i].app_key, key) != 0) continue;
+        if (!windows[i]->open) continue;
+        if (windows[i]->client_pid == asking_pid) continue;
+        if (windows[i]->app_identity != self) continue;
+        if (k_strcmp(windows[i]->app_key, key) != 0) continue;
         if (!raise_window_at(i)) continue;
         wm_logf("wm: raised the existing window of pid %d for pid %d\n",
-                windows[i].client_pid, asking_pid);
+                windows[i]->client_pid, asking_pid);
         return 1;
     }
     return 0;
@@ -1275,11 +1279,11 @@ static int activate_own(int pid, uint32_t win) {
     int i = find_client_window(pid, win);
     if (i < 0) return 0;
     int f = wm_focus_index();
-    int focused = f >= 0 && wm_client_is_client_window(&windows[f]) && windows[f].client_pid == pid;
-    int answer = windows[i].close_single && windows[i].close_asked_tick &&
-                 sys_ticks() - windows[i].close_asked_tick <= ACTIVATE_OWN_TICKS;
+    int focused = f >= 0 && wm_client_is_client_window(windows[f]) && windows[f]->client_pid == pid;
+    int answer = windows[i]->close_single && windows[i]->close_asked_tick &&
+                 sys_ticks() - windows[i]->close_asked_tick <= ACTIVATE_OWN_TICKS;
     if (!answer && !focused) return 0;
-    if (answer) windows[i].close_single = 0;   // once per close
+    if (answer) windows[i]->close_single = 0;   // once per close
     if (f == i) return 1;
     wm_bring_forward(i);
     wm_logf("wm: brought pid %d's window %u forward (%s)\n", pid, (unsigned)win, answer ? "its question" : "its own focus");
@@ -1294,8 +1298,8 @@ static void on_window_timer(int pid, uint32_t id, unsigned ms) {
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
 
-    windows[idx].timer_period_ns = (uint64_t)ms * 1000000ull;
-    windows[idx].timer_due_ns = ms ? sys_monotonic_ns() + windows[idx].timer_period_ns : 0;
+    windows[idx]->timer_period_ns = (uint64_t)ms * 1000000ull;
+    windows[idx]->timer_due_ns = ms ? sys_monotonic_ns() + windows[idx]->timer_period_ns : 0;
 }
 
 // The earliest client timer deadline, or 0 if no window has one armed.
@@ -1305,7 +1309,7 @@ static void on_window_timer(int pid, uint32_t id, unsigned ms) {
 uint64_t wm_client_next_timer_due(void) {
     uint64_t soonest = 0;
     for (int i = 0; i < window_count; i++) {
-        struct window *win = &windows[i];
+        struct window *win = windows[i];
         if (!win->open || !win->timer_period_ns) continue;
         if (!wm_client_is_client_window(win)) continue;
         if (!soonest || win->timer_due_ns < soonest) soonest = win->timer_due_ns;
@@ -1320,7 +1324,7 @@ uint64_t wm_client_next_timer_due(void) {
 void wm_client_check_timers(void) {
     uint64_t now = sys_monotonic_ns();
     for (int i = 0; i < window_count; i++) {
-        struct window *win = &windows[i];
+        struct window *win = windows[i];
         if (!win->open || !win->timer_period_ns) continue;
         if (!wm_client_is_client_window(win)) continue;
         if (now < win->timer_due_ns) continue;
@@ -1548,10 +1552,10 @@ static void req_title(int from, struct wmchan_msg *m) {
     int idx = find_client_window(from, m->window);
     if (idx < 0) return;
     char one[WIN_TITLE_LEN];
-    const char *t = text_of(&windows[idx], -1, m, one);
+    const char *t = text_of(windows[idx], -1, m, one);
     if (!t) return;
     on_window_title(from, m->window, t);
-    text_part_done(&windows[idx], t);
+    text_part_done(windows[idx], t);
 }
 
 // TITLE-BAR TABS: the count and the active one, then the labels one
@@ -1560,7 +1564,7 @@ static void req_title(int from, struct wmchan_msg *m) {
 static void req_tabs(int from, struct wmchan_msg *m) {
     int idx = find_client_window(from, m->window);
     if (idx < 0) return;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     int n = m->a < 0 ? 0 : m->a > WIN_TABS_MAX ? WIN_TABS_MAX : m->a;
     for (int i = w->ntabs; i < n; i++) {
         wm_window_set_tab(w, i, "");
@@ -1574,8 +1578,8 @@ static void req_tabs(int from, struct wmchan_msg *m) {
 
 static void req_tab(int from, struct wmchan_msg *m) {
     int idx = find_client_window(from, m->window);
-    if (idx < 0 || m->a < 0 || m->a >= windows[idx].ntabs) return;
-    struct window *w = &windows[idx];
+    if (idx < 0 || m->a < 0 || m->a >= windows[idx]->ntabs) return;
+    struct window *w = windows[idx];
     char one[WIN_TITLE_LEN];
     const char *t = text_of(w, m->a, m, one);
     if (!t) return;
@@ -1661,9 +1665,9 @@ static void req_hints(int from, struct wmchan_msg *m) {
 
 static void req_window_state(int from, struct wmchan_msg *m) {
     int idx = find_client_window(from, m->window);
-    if (idx < 0 || windows[idx].popup) return;
+    if (idx < 0 || windows[idx]->popup) return;
     if (m->a == WIN_STATE_MINIMIZE) {
-        if (windows[idx].state != WIN_MINIMIZED) wm_window_minimize(idx);
+        if (windows[idx]->state != WIN_MINIMIZED) wm_window_minimize(idx);
     } else if (m->a == WIN_STATE_MAXIMIZE || m->a == WIN_STATE_RESTORE) {
         wm_set_maximized(idx, m->a == WIN_STATE_MAXIMIZE);
     } else if (m->a == WIN_STATE_ABOVE || m->a == WIN_STATE_NOT_ABOVE) {
@@ -1673,8 +1677,8 @@ static void req_window_state(int from, struct wmchan_msg *m) {
 
 static void req_set_pointer(int from, struct wmchan_msg *m) {
     int idx = find_client_window(from, m->window);
-    if (idx < 0 || idx != wm_focus_index() || windows[idx].state == WIN_MINIMIZED) return;
-    struct window *win = &windows[idx];
+    if (idx < 0 || idx != wm_focus_index() || windows[idx]->state == WIN_MINIMIZED) return;
+    struct window *win = windows[idx];
     if (m->a < 0 || m->b < 0 || m->a >= window_content_w(win) || m->b >= window_content_h(win)) return;
     struct win_request_msg q;
     k_memset(&q, 0, sizeof q);
@@ -1861,10 +1865,10 @@ static void req_inhibit_shortcuts(int from, struct wmchan_msg *m) {
 static void req_caret_rect(int from, struct wmchan_msg *m) {
     int i = find_client_window(from, m->window);
     if (i < 0) return;
-    windows[i].caret_x = m->a;
-    windows[i].caret_y = m->b;
-    windows[i].caret_w = WIN_WIDGET_W(m->c);
-    windows[i].caret_h = WIN_WIDGET_H(m->c);
+    windows[i]->caret_x = m->a;
+    windows[i]->caret_y = m->b;
+    windows[i]->caret_w = WIN_WIDGET_W(m->c);
+    windows[i]->caret_h = WIN_WIDGET_H(m->c);
 }
 
 static void req_pong(int from, struct wmchan_msg *m) {
@@ -1885,16 +1889,16 @@ _Static_assert(WIN_EDGE_LEFT == WM_EDGE_LEFT && WIN_EDGE_RIGHT == WM_EDGE_RIGHT 
 // around under a still pointer.
 static void req_move_start(int from, struct wmchan_msg *m) {
     int idx = find_client_window(from, m->window);
-    if (idx < 0 || !windows[idx].no_decor || windows[idx].popup || !(wm_ptr_buttons & 0x1)) return;
-    if (content_pressed != idx) return;
+    if (idx < 0 || !windows[idx]->no_decor || windows[idx]->popup || !(wm_ptr_buttons & 0x1)) return;
+    if (!wm_ref_is(content_pressed, windows[idx])) return;
     // The drag is toywm's now: the client hears its press END here (0:
     // nothing still held, every button of it), as a Wayland client hears
     // wl_pointer.leave, or it stays pressed.
-    wm_client_send_mouse(&windows[idx], WIN_EV_MOUSE_UP, wm_ptr_x, wm_ptr_y, 0);
-    content_pressed = -1;
+    wm_client_send_mouse(windows[idx], WIN_EV_MOUSE_UP, wm_ptr_x, wm_ptr_y, 0);
+    content_pressed = WM_REF_NONE;
     unsigned edges = (unsigned)m->a & (WIN_EDGE_LEFT | WIN_EDGE_RIGHT | WIN_EDGE_TOP | WIN_EDGE_BOTTOM);
     if (!edges) wm_begin_move(idx, wm_ptr_x, wm_ptr_y);
-    else if (windows[idx].resizable && windows[idx].state != WIN_MAXIMIZED)
+    else if (windows[idx]->resizable && windows[idx]->state != WIN_MAXIMIZED)
         wm_begin_resize(idx, (int)edges, wm_ptr_x, wm_ptr_y);
 }
 
@@ -1992,8 +1996,8 @@ void wm_client_chan_pump(void) {
         wm_cursor_img_client_gone(gone[i]);
         wm_launch_forget(gone[i]);            // a launch it was half way through sending
         for (int w = window_count - 1; w >= 0; w--)
-            if (windows[w].client_pid == gone[i])
-                on_window_destroyed(gone[i], windows[w].client_win);
+            if (windows[w]->client_pid == gone[i])
+                on_window_destroyed(gone[i], windows[w]->client_win);
     }
 
     // BOUNDED, as wm_rawin_pump() is: clients refill their rings while
@@ -2338,16 +2342,16 @@ void wm_client_send_key_up(struct window *win, int key, unsigned mods) {
 // would stay down in the game.
 void wm_client_route_phys_key(int keycode, int down, unsigned mods) {
     int f = wm_focus_index();
-    if (f < 0 || !wm_client_is_client_window(&windows[f]) || !windows[f].phys_keys) return;
+    if (f < 0 || !wm_client_is_client_window(windows[f]) || !windows[f]->phys_keys) return;
     if (down && wm_overlay_any_open()) return;
     if (wm_keys_private()) return;   // not even a release: a password is being typed
     struct win_event ev = {0};
     ev.type = WIN_EV_KEY_PHYS;
-    ev.window = windows[f].client_win;
+    ev.window = windows[f]->client_win;
     ev.a = keycode;
     ev.b = down;
     ev.mods = mods;
-    send_input(&windows[f], &ev);
+    send_input(windows[f], &ev);
 }
 
 void wm_client_send_input(struct window *win, const struct win_event *ev) {
@@ -2434,7 +2438,7 @@ void wm_client_send_focus(struct window *win, int focused) {
 
 void wm_client_update_suspended(void) {
     for (int i = 0; i < window_count; i++) {
-        struct window *win = &windows[i];
+        struct window *win = windows[i];
         if (!win->open || win->popup || !wm_client_is_client_window(win)) continue;
         int s = wm_vt_hidden || win->state == WIN_MINIMIZED;
         if (s == win->ev_suspended) continue;
@@ -2574,7 +2578,7 @@ void wm_client_ping_cycles(unsigned long long *last, unsigned long long *max,
 static void on_window_pong(int pid, uint32_t id, uint32_t serial) {
     int idx = find_client_window(pid, id);
     if (idx < 0) return;
-    struct window *w = &windows[idx];
+    struct window *w = windows[idx];
     if (serial != w->ping_serial) return; // stale -- see above
     w->ping_serial = 0;
     unsigned long long rtt = (sys_monotonic_ns() - w->ping_sent_ns) / 1000;
@@ -2606,7 +2610,7 @@ int wm_client_check_liveness(void) {
     int report = -1;
 
     for (int i = 0; i < window_count; i++) {
-        struct window *w = &windows[i];
+        struct window *w = windows[i];
         if (!wm_client_is_client_window(w)) continue;
         if (!w->ping_serial) {
             // ASK, on a cadence. ping_sent_tick doubles as "when the

@@ -848,6 +848,11 @@ mechanism and what was verified.
 
 ## `struct window *` isn't a stable per-window identity across frames -- don't cache one
 
+**Superseded (2026-12-10):** each window is its own allocation and
+`windows[]` holds pointers, so a `struct window *` is the same window
+while it is open; what is held across frames is a `struct wm_ref` --
+see the next entry. The record below is why the old shape bit.
+
 Caught live during Milestone 1 phase 3's QMP testing (wiring `wm_run()`
 to poll a pending write, `userland/apps/system/toywm/wm.c`/`wm.h` -- see the commit that added it): `apps/notepad.c` originally cached the `struct
 window *` passed to `notepad_open()` once, in a static, and reused it
@@ -882,6 +887,45 @@ disabled forever. Caught by clicking a second window in front of
 Notepad before Save, not by reading the code -- worth remembering next
 time a change wants to hold a `struct window *` past the callback it
 was handed in.
+
+## A window is an object; the WM holds a reference to it, not its index
+
+`windows[]` was an array of `struct window` BY VALUE in activation
+order, so a raise copied structs and a close compacted them, and the
+same index named a different window after either. Nine globals (the
+title-bar drag, the edge resize, the outline, the resize ask, the
+content press, both hovers, the armed title button) plus the drag
+source's target held indices across frames, and `wm_windows_moving()`
+renumbered every one of them on every raise and close. A new held index
+that missed that list named the wrong window silently -- the failure
+the old entry above records, still possible years later.
+
+Every real system separates a window's IDENTITY from its place in the
+stacking order: X11 holds an XID and keeps a sibling list; Windows an
+HWND and a z-order list; KWin a `Window*` and a separate
+`stacking_order`; wlroots a scene node in a `wl_list`. SaunaOS now
+follows that shape:
+
+- **Each window is its own allocation**; `windows[]` holds pointers in
+  the same activation order, so a raise or close moves pointers and a
+  `struct window *` stays one window while it is open.
+- **State held across frames is a `struct wm_ref`** -- the window's
+  `open_seq`, resolved on use by `wm_ref_get()`/`wm_ref_idx()`, NULL /
+  -1 once the window has closed, X11's XID shape. It is a STRUCT so that
+  `windows[ref]` and `ref >= 0` do not compile: every use goes through
+  a resolver, which is what made the conversion complete rather than
+  merely likely.
+- **A closed window is freed at the top of the next loop iteration**
+  (`wm_windows_reap()`), not inside `close_window()`, so a pointer taken
+  earlier in the same pass stays readable (with `open == 0`) instead of
+  dangling.
+
+Rejected: holding `struct window *` in the globals and nulling them at
+close. That keeps a list to maintain, and a missed entry becomes a
+use-after-free instead of a wrong window. A ref needs no list -- a
+closed window simply resolves to nothing; `wm_window_closing()` only
+puts away what the WM DREW for a capture (the outline's damage, the
+armed button's look).
 
 ## Why the compositor uses one scene-wide damage region, not per-window exposure tracking
 

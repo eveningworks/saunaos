@@ -47,8 +47,8 @@ static void warp(int x, int y) {
 
 void wm_ptrlock_request(int idx, int on) {
     if (idx < 0 || idx >= window_count) return;
-    if (!windows[idx].open_seq) windows[idx].open_seq = wm_next_open_seq();
-    uint32_t seq = windows[idx].open_seq;
+    if (!windows[idx]->open_seq) windows[idx]->open_seq = wm_next_open_seq();
+    uint32_t seq = windows[idx]->open_seq;
     if (on) {
         g_seq = seq;
     } else if (g_seq == seq) {
@@ -60,12 +60,12 @@ void wm_ptrlock_request(int idx, int on) {
 void wm_ptrlock_frame(int *mx, int *my) {
     int idx = g_seq ? wm_window_by_seq(g_seq) : -1;
     if (g_seq && idx < 0) g_seq = 0;   // its window went away
-    int want = idx >= 0 && idx == wm_focus_index() && windows[idx].state != WIN_MINIMIZED &&
+    int want = idx >= 0 && idx == wm_focus_index() && windows[idx]->state != WIN_MINIMIZED &&
                !wm_overlay_takes_pointer();
     if (want && !g_active) {
         // Held where it is when that is over the content, else at the
         // content's centre -- a lock asked from the keyboard.
-        const struct window *w = &windows[idx];
+        const struct window *w = windows[idx];
         int cx = window_content_x(w), cy = window_content_y(w);
         int cw = window_content_w(w), ch = window_content_h(w);
         g_ox = *mx - cx;
@@ -89,7 +89,7 @@ void wm_ptrlock_frame(int *mx, int *my) {
     // THE POINT FOLLOWS ITS WINDOW: a snap, a resize or a new screen mode
     // moves the content, and a point left behind would put the next click
     // on whatever is there now. Kept inside the content as it shrinks.
-    const struct window *w = &windows[idx];
+    const struct window *w = windows[idx];
     int cw = window_content_w(w), ch = window_content_h(w);
     if (g_ox >= cw) g_ox = cw > 0 ? cw - 1 : 0;
     if (g_oy >= ch) g_oy = ch > 0 ? ch - 1 : 0;
@@ -105,11 +105,11 @@ void wm_ptrlock_frame(int *mx, int *my) {
 
 void wm_ptrlock_motion(int dx, int dy) {
     int idx = g_active ? wm_window_by_seq(g_seq) : -1;
-    if (idx < 0 || !wm_client_is_client_window(&windows[idx])) return;
+    if (idx < 0 || !wm_client_is_client_window(windows[idx])) return;
     struct win_event ev = {0};
     ev.type = WIN_EV_MOUSE_REL;
-    ev.window = windows[idx].client_win;
+    ev.window = windows[idx]->client_win;
     ev.a = dx;
     ev.b = dy;
-    wm_client_send_input(&windows[idx], &ev);
+    wm_client_send_input(windows[idx], &ev);
 }

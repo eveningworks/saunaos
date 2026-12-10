@@ -71,7 +71,7 @@ static void geometry(struct sl_geom *g) {
     g->h = 2 * g->pad + 2 * g->th + g->gap;
     int ax = screen_w / 2, ay = 0;
     if (idx >= 0) {
-        struct btn_rects r = title_buttons(&windows[idx]);
+        struct btn_rects r = title_buttons(windows[idx]);
         ax = r.max_x + r.w / 2;
         ay = r.y + r.h + 6;
     }
@@ -119,7 +119,7 @@ static int zone_at(int mx, int my) {
 
 static int can_snap(int idx) {
     if (idx < 0 || idx >= window_count) return 0;
-    const struct window *w = &windows[idx];
+    const struct window *w = windows[idx];
     return w->resizable && !w->popup && !w->fullscreen && !w->no_decor &&
            w->state != WIN_MINIMIZED;
 }
@@ -135,9 +135,9 @@ static void set_hot(int k) {
 }
 
 static void open_for(int idx, int kb) {
-    if (!windows[idx].open_seq) windows[idx].open_seq = wm_next_open_seq();
+    if (!windows[idx]->open_seq) windows[idx]->open_seq = wm_next_open_seq();
     wm_overlay_close_others("snaplayout");
-    g_seq = windows[idx].open_seq;
+    g_seq = windows[idx]->open_seq;
     g_open = 1;
     g_kb = kb;
     g_hot = -1;
@@ -163,14 +163,15 @@ int wm_snaplayout_open_for(int idx) {
 
 void wm_snaplayout_poll(int mx, int my, uint8_t buttons) {
     uint64_t now = sys_monotonic_ns();
-    int on_btn = title_hover_win >= 0 && title_hover_kind == 1;
+    int hov = wm_ref_idx(title_hover_win);
+    int on_btn = hov >= 0 && title_hover_kind == 1;
     if (g_open) {
         int idx = wm_window_by_seq(g_seq);
         if (!can_snap(idx)) { wm_snaplayout_close(); return; }
         if (g_kb) return;
         int x = 0, y = 0, w = 0, h = 0;
         wm_snaplayout_rect(&x, &y, &w, &h);
-        if ((on_btn && title_hover_win == idx) || uui_hit(x, y, w, h, mx, my)) {
+        if ((on_btn && hov == idx) || uui_hit(x, y, w, h, mx, my)) {
             g_left_since = 0;
         } else if (!g_left_since) {
             g_left_since = now;
@@ -179,20 +180,20 @@ void wm_snaplayout_poll(int mx, int my, uint8_t buttons) {
         }
         return;
     }
-    if (!on_btn || !can_snap(title_hover_win) || wm_overlay_any_open()) {
+    if (!on_btn || !can_snap(hov) || wm_overlay_any_open()) {
         g_btn_seq = 0;
         g_suppress = 0;
         return;
     }
     if (buttons) { g_suppress = 1; return; }   // a press on Maximize is an answer
     if (g_suppress) return;
-    struct window *w = &windows[title_hover_win];
+    struct window *w = windows[hov];
     if (!w->open_seq) w->open_seq = wm_next_open_seq();
     if (w->open_seq != g_btn_seq) {
         g_btn_seq = w->open_seq;
         g_btn_since = now;
     } else if (now - g_btn_since >= OPEN_DELAY_NS) {
-        open_for(title_hover_win, 0);
+        open_for(hov, 0);
     }
 }
 

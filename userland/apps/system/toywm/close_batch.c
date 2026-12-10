@@ -16,22 +16,22 @@ void close_batch_reset(struct close_batch *b) {
 
 int close_batch_add(struct close_batch *b, int idx) {
     if (idx < 0 || idx >= window_count) return 0;
-    if (!windows[idx].open_seq) windows[idx].open_seq = wm_next_open_seq();
+    if (!windows[idx]->open_seq) windows[idx]->open_seq = wm_next_open_seq();
     for (int k = 0; k < b->n; k++)
-        if (b->e[k].seq == windows[idx].open_seq) return 0;
+        if (b->e[k].seq == windows[idx]->open_seq) return 0;
     if (b->n == b->cap) {
         int cap = b->cap ? b->cap * 2 : 16;
         struct close_batch_entry *e = realloc(b->e, (size_t)cap * sizeof *e);
         if (!e) {
-            wm_logf("closebatch: no memory to record \"%s\" -- not asked\n", windows[idx].title);
+            wm_logf("closebatch: no memory to record \"%s\" -- not asked\n", windows[idx]->title);
             return 0;
         }
         b->e = e;
         b->cap = cap;
     }
     struct close_batch_entry *e = &b->e[b->n++];
-    e->seq = windows[idx].open_seq;
-    k_strlcpy(e->title, windows[idx].title, sizeof e->title);
+    e->seq = windows[idx]->open_seq;
+    k_strlcpy(e->title, windows[idx]->title, sizeof e->title);
     e->asked = 0;
     e->gone = 0;
     return 1;
@@ -97,10 +97,10 @@ void close_all_begin(const int *idx, int n) {
         if (i < 0 || i >= window_count) continue;
         if (!close_batch_add(&g_all, i)) continue;
         if (!g_app_id[0] && !g_mixed) {
-            k_strlcpy(g_app_id, windows[i].app_id, sizeof g_app_id);
+            k_strlcpy(g_app_id, windows[i]->app_id, sizeof g_app_id);
             const char *ic = wm_window_icon_name(i);
             k_strlcpy(g_icon, ic ? ic : "", sizeof g_icon);
-        } else if (k_strcmp(g_app_id, windows[i].app_id) != 0) {
+        } else if (k_strcmp(g_app_id, windows[i]->app_id) != 0) {
             g_mixed = 1;
         }
     }

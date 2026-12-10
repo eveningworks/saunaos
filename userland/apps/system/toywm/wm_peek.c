@@ -110,7 +110,7 @@ void wm_peek_close(void) {
 static int same_button(const int *wins, int n, int bx) {
     if (n != g_n || bx != g_btn_x) return 0;
     for (int k = 0; k < n; k++)
-        if (windows[wins[k]].open_seq != g_e[k].seq) return 0;
+        if (windows[wins[k]]->open_seq != g_e[k].seq) return 0;
     return 1;
 }
 
@@ -138,7 +138,7 @@ void wm_peek_hover(const int *wins, int n, int bx, int bw, int mx, int my) {
             if (wm_peek_open) wm_peek_damage();
             drop_thumbs();
             g_n = n;
-            for (int k = 0; k < n; k++) wm_thumb_reset(&g_e[k], windows[wins[k]].open_seq);
+            for (int k = 0; k < n; k++) wm_thumb_reset(&g_e[k], windows[wins[k]]->open_seq);
             g_btn_x = bx;
             g_btn_w = bw;
             g_hot_entry = -1;
@@ -291,7 +291,7 @@ void wm_peek_draw(int mx, int my) {
         }
         int title_w = clx - 4 - tx;
         ugfx_draw_string_elided(s, tx, hy + (hh - ugfx_char_h()) / 2, title_w,
-                                windows[idx].title, p->text, ground);
+                                windows[idx]->title, p->text, ground);
         if (k == g_hot_entry) {
             uint32_t cbg = g_hot_close ? utheme_current()->danger_bg
                                        : uui_state_bg(ground, UUI_STATE_HOVER);
@@ -325,7 +325,7 @@ int wm_peek_state(int *x, int *y, int *w, int *h,
         int ex, hy, ty, clx;
         entry_rects(k, &ex, &hy, &ty, &clx);
         const struct uimg *t = &g_e[k].img;
-        out[n].title = windows[idx].title;
+        out[n].title = windows[idx]->title;
         out[n].thumb_x = ex + (box_w() - t->w) / 2;
         out[n].thumb_y = ty + (box_h() - t->h) / 2;
         out[n].thumb_w = t->w;

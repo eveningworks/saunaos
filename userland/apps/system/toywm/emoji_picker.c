@@ -201,7 +201,7 @@ static void open_now(void) {
     g_caret_ok = g_win_ok = 0;
     int kt = wm_key_target(wm_focus_index());
     if (kt >= 0) {
-        const struct window *w = &windows[kt];
+        const struct window *w = windows[kt];
         g_win_ok = 1;
         g_wx = window_content_x(w); g_wy = window_content_y(w);
         g_ww = window_content_w(w); g_wh = window_content_h(w);
@@ -241,7 +241,7 @@ static void insert_seq(int entry, const char *seq) {
     if (!seq || !seq[0]) seq = e->seq;
     int kt = wm_key_target(wm_focus_index());
     emoji_picker_close();
-    if (kt < 0 || !wm_client_is_client_window(&windows[kt])) {
+    if (kt < 0 || !wm_client_is_client_window(windows[kt])) {
         ulogf("emoji: nothing to type %s into\n", e->name);
         return;
     }
@@ -249,8 +249,8 @@ static void insert_seq(int entry, const char *seq) {
     char codes[160] = "";
     for (int i = 0, n; i < len; i += n > 0 ? n : 1) {
         uint32_t cp = kutf8_decode(seq + i, len - i, &n);
-        wm_client_send_key(&windows[kt], (int)cp, 0);
-        wm_client_send_key_up(&windows[kt], (int)cp, 0);
+        wm_client_send_key(windows[kt], (int)cp, 0);
+        wm_client_send_key_up(windows[kt], (int)cp, 0);
         if (o < (int)sizeof codes - 10)
             o += k_snprintf(codes + o, sizeof codes - (size_t)o, "%sU+%04X", o ? " " : "", (unsigned)cp);
     }

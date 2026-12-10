@@ -139,7 +139,7 @@ static void begin(int action) {
     g_note[0] = 0;
     int all = 0;
     for (int i = 0; i < window_count; i++)
-        if (listed(&windows[i])) { all++; close_batch_add(&g_apps, i); }
+        if (listed(windows[i])) { all++; close_batch_add(&g_apps, i); }
     // AN APP IT DID NOT RECORD WOULD LOSE ITS WORK UNASKED: out of memory
     // for one more is a refusal, not a shorter list.
     if (g_apps.n < all) {
@@ -380,9 +380,9 @@ static void draw_choose(struct ugfx_surface *s) {
     int n = 0;
     const char *first = 0, *second = 0;
     for (int i = 0; i < window_count; i++) {
-        if (!listed(&windows[i])) continue;
-        if (n == 0) first = windows[i].title;
-        else if (n == 1) second = windows[i].title;
+        if (!listed(windows[i])) continue;
+        if (n == 0) first = windows[i]->title;
+        else if (n == 1) second = windows[i]->title;
         n++;
     }
     if (!n) k_snprintf(line, sizeof line, "No apps are open.");

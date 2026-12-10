@@ -60,7 +60,7 @@ void wm_setup_hold_begin(void) {
 // Setup's window, drawn at the screen's size: its first full-screen frame.
 static int setup_on_screen(void) {
     for (int i = 0; i < window_count; i++) {
-        const struct window *w = &windows[i];
+        const struct window *w = windows[i];
         if (k_strcmp(w->app_id, "firstboot") == 0 && w->fullscreen &&
             w->client_w >= screen_w && w->client_h >= screen_h)
             return 1;

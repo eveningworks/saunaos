@@ -370,7 +370,7 @@ void cmd_peek(struct dbg_out *o, int json) {
         dbg_out_printf(o, "{\"open\":%s,\"mode\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
                           "\"highlight\":\"%s\",\"entries\":[",
                        wm_peek_open ? "true" : "false", modes[wm_peek_mode()], x, y, w, h,
-                       hl >= 0 ? windows[hl].title : "");
+                       hl >= 0 ? windows[hl]->title : "");
         for (int i = 0; i < n; i++)
             dbg_out_printf(o, "%s{\"title\":\"%s\",\"thumb\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},"
                               "\"close\":{\"x\":%d,\"y\":%d,\"s\":%d}}",
@@ -381,7 +381,7 @@ void cmd_peek(struct dbg_out *o, int json) {
     }
     if (!n) { dbg_out_printf(o, "peek: closed (%s)\r\n", modes[wm_peek_mode()]); return; }
     dbg_out_printf(o, "peek: %d entr%s at %d,%d %dx%d%s%s\r\n", n, n == 1 ? "y" : "ies",
-                   x, y, w, h, hl >= 0 ? ", highlighting " : "", hl >= 0 ? windows[hl].title : "");
+                   x, y, w, h, hl >= 0 ? ", highlighting " : "", hl >= 0 ? windows[hl]->title : "");
     for (int i = 0; i < n; i++)
         dbg_out_printf(o, "  \"%s\" thumb %dx%d at %d,%d\r\n", e[i].title,
                        e[i].thumb_w, e[i].thumb_h, e[i].thumb_x, e[i].thumb_y);
@@ -628,8 +628,8 @@ void cmd_taskbar(struct dbg_out *o, int json) {
             dbg_out_printf(o, "%s{\"index\":%d,\"title\":\"%s\",\"app_id\":\"%s\",\"pinned\":%s,"
                          "\"label\":\"%s\",\"elided\":%s,\"key\":%u,\"dragging\":%s,"
                          "\"x\":%d,\"w\":%d,\"count\":%d,\"cx\":%d,\"cy\":%d,",
-                         listed ? "," : "", btns[i].first, windows[btns[i].first].title,
-                         windows[btns[i].first].app_id, btns[i].pinned ? "true" : "false",
+                         listed ? "," : "", btns[i].first, windows[btns[i].first]->title,
+                         windows[btns[i].first]->app_id, btns[i].pinned ? "true" : "false",
                          btns[i].label,
                          btns[i].elided ? "true" : "false", (unsigned)btns[i].key,
                          btns[i].dragging ? "true" : "false",

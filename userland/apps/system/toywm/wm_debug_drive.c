@@ -93,7 +93,7 @@ static void cmd_close(struct dbg_out *o, int index) {
         dbg_out_printf(o, "gui: no window %d (see `gui windows`)\r\n", index);
         return;
     }
-    dbg_out_printf(o, "gui: closing window %d \"%s\"\r\n", index, windows[index].title);
+    dbg_out_printf(o, "gui: closing window %d \"%s\"\r\n", index, windows[index]->title);
     // wm_request_close(), NOT close_window() -- the same path the X
     // button, the context menu and Alt+F4 take. This was the FOURTH
     // close in the WM and the one that still seized a window instead of
@@ -256,7 +256,7 @@ int run_resize(struct dbg_out *o, char *p) {
     if (idx < 0) { dbg_out_write(o, "gui: no window\r\n"); return 1; }
     wm_resize_client(idx, w, h);
     dbg_out_printf(o, "gui: asked \"%s\" for %dx%d\r\n",
-                   windows[idx].title, w, h);
+                   windows[idx]->title, w, h);
     return 1;
 }
 
