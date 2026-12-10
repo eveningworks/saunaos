@@ -1989,10 +1989,15 @@ static void cat_rename(const char *from, const char *to) {
     free(was);
 }
 
-// A category's name may not hold '|', which divides the closed ones in the launcher's state.
-static const char *cat_name_check(void *ctx, const char *name) {
+// A name is kept in a settings file, where '#' starts a comment: one would cut it short. A category's
+// may not hold '|' either, which divides the closed ones in the launcher's state.
+static const char *name_check(void *ctx, const char *name) {
     (void)ctx;
-    return strchr(name, '|') ? "A category's name cannot contain |" : 0;
+    return strchr(name, '#') ? "A name cannot contain #" : 0;
+}
+
+static const char *cat_name_check(void *ctx, const char *name) {
+    return strchr(name, '|') ? "A category's name cannot contain |" : name_check(ctx, name);
 }
 
 static void renamed(void *ctx, const char *name) {
@@ -2045,7 +2050,7 @@ static void rename_folder(int opt, int row) {
     g_ask_kind = opt ? ASK_OPT_FOLDER : ASK_FOLDER;
     g_pick_row = row;
     uui_nameask_open(&g_ask, g_app, "Rename folder", "Shown in the list as (empty: the folder's own name)",
-                     folder_label(f), "Rename", 0, renamed, 0);
+                     folder_label(f), "Rename", name_check, renamed, 0);
 }
 
 // A category's or a program's name, asked for; `row` the folder it is about.
@@ -2067,7 +2072,7 @@ static void ask_name(int kind, int row, const char *path) {
             if (!strcmp(g_prog[i].path, path)) p = &g_prog[i];
         if (!p) return;
         uui_nameask_open(&g_ask, g_app, "Rename program", "Shown in the list as (empty: its own name)",
-                         prog_title(p), "Rename", 0, renamed, 0);
+                         prog_title(p), "Rename", name_check, renamed, 0);
     }
 }
 
@@ -3933,6 +3938,7 @@ int main(int argc, char **argv) {
     cat_menu_follow();
     build_sidebar();
     uui_tree_select_id(&g_side, -1);
+    g_side.top = 0;                              // chosen before the first layout: the tree had no height to scroll in
     build_view();
     fill_panel();
     consume_show();
