@@ -1891,7 +1891,14 @@ static int insn(struct jx *x, const struct jop *o) {
     case 0xC8: {                                             // ENTER n, 0: BP pushed, BP the frame, n more
         int w = o->o16 ? 1 : 2;
         struct loc bp = greg(R_BP);
-        if (!push_slot(x, w == 1 ? 2 : 4)) return 0;         // r8d: the new SP -- the frame -- eax its slot
+        unsigned n = w == 1 ? 2 : 4;
+        if (!push_slot(x, n)) return 0;                      // r8d: the new SP -- the frame -- eax its slot
+        b1(e, 0x41); b1(e, 0x89); b1(e, 0xC1);               // mov r9d, eax: the slot, past the next check
+        // The new SP checked before anything is stored: past SS's limit leaves for the interpreter's #SS.
+        b1(e, 0x41); b1(e, 0x8D); b1(e, 0x80); b4(e, (uint32_t)-(int32_t)(o->imm & 0xFFFF));   // lea eax, [r8 - n]
+        if (x->b16 && !x->ssbig) { b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0); }                     // movzx eax, ax
+        if (!check_at(x, S_SS, n, 1)) return 0;
+        b1(e, 0x44); b1(e, 0x89); b1(e, 0xC8);               // mov eax, r9d
         op1(e, 2, 0x8B, RCX, &bp);                           // mov ecx, [ebp]
         struct loc s = at_rax(x, S_SS);
         op1(e, w, 0x89, RCX, &s);

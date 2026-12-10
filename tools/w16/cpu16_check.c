@@ -1983,6 +1983,49 @@ static int jit_pmsreg_test(int big) {
     return 1;
 }
 
+// ENTER'S FRAME AGAINST SS'S LIMIT: on a 4 KiB stack from SP 0F00h, `L: push ax / enter 100h,0 / leave /
+// jmp L` loses two bytes a pass until the frame goes below 0 -- SP wraps (or ESP, on a big SS) past the
+// limit, and the ENTER takes #SS with BP and SP as it found them, translated as interpreted.
+static int jit_enter_limit_test(int big) {
+    static const uint8_t a[] = { 0x50, 0xC8, 0x00, 0x01, 0x00, 0xC9, 0xEB, 0xF8 };
+    static struct cpu16 ci;
+    static struct cpu16_desc desc[2][CPU16_MAX_DESC];
+    struct cpu16 *cs[2] = { &ci, &g_j16 };
+    uint8_t *arena[2] = { g16_arena_i, g16_arena_j };
+    for (int r = 0; r < 2; r++) {
+        struct cpu16 *c = cs[r];
+        jit_pair_setup(c, desc[r], arena[r], J16_ARENA, 1, r, a, sizeof a);
+        desc[r][E_STACK].limit = 0xFFF;
+        if (big) desc[r][E_STACK].flags = CPU16_DF_BIG;
+        c->r[R_SP].e = 0x0F00;
+        cpu16_desc_changed(c);
+        const struct jit16_stats *st = r ? jit16_stats(c) : 0;
+        uint64_t ran = st ? st->run_insns : 0;
+        for (int k = 0; k < 2000 && !c->fault; k++) {
+            cpu16_run(c, 777);
+            if (c->fault == FAULT_LIMIT) { c->fault = 0; c->fault_why[0] = 0; }
+        }
+        if (!r) continue;
+        ran = st->run_insns - ran;
+        struct cpu16 *cj = c;
+        int same = ci.fault == cj->fault && ci.ip == cj->ip && ci.steps == cj->steps && ci.flags == cj->flags &&
+                   !memcmp(g16_arena_i, g16_arena_j, J16_ARENA);
+        for (int i = 0; i < 8; i++) same = same && ci.r[i].e == cj->r[i].e;
+        int ok = same && ci.fault == FAULT_SS && ci.fault_ip == 1 && ci.r[R_SP].e == 0x100 && ci.r[R_BP].e == 0 &&
+                 ran * 2 > cj->steps;
+        printf("%s jit16: ENTER's frame past SS's limit%s (%s at %x, sp %x bp %x, %llu instructions, "
+               "%llu translated)\n", ok ? "ok  " : "FAIL", big ? ", on a big SS" : "", cpu16_fault_name(ci.fault),
+               (unsigned)ci.fault_ip, (unsigned)ci.r[R_SP].e, (unsigned)ci.r[R_BP].e, (unsigned long long)ci.steps,
+               (unsigned long long)ran);
+        if (!same)
+            printf("  jit: %s at %x, sp %x bp %x, %llu instructions\n", cpu16_fault_name(cj->fault),
+                   (unsigned)cj->fault_ip, (unsigned)cj->r[R_SP].e, (unsigned)cj->r[R_BP].e,
+                   (unsigned long long)cj->steps);
+        return ok ? 0 : 1;
+    }
+    return 1;
+}
+
 // ...AND IN 32-BIT CODE: INT n into a 32-bit handler going on in translated code, ES loads, a DS load
 // that changes DS (the block leaves after it: DS's base is compiled in), ENTER and POP r/m, 200 passes of
 //   int 62h (inc word [10h] / o16 iret) / push es / mov es,DATA / pop es / push ds / pop ds / mov es,D2 /
@@ -2215,7 +2258,8 @@ int main(int argc, char **argv) {
         }
         return jit_chain_test(0) | jit_chain_test(1) | jit_smc_test(0) | jit_smc_test(1) | jit_patch_test() |
                jit_bigss_test() | jit_pmfar_test(0) | jit_pmfar_test(1) | jit_int32_test() | jit_cross_test() |
-               jit_pmsreg_test(0) | jit_pmsreg_test(1) | jit_pm32_test() | jit_real_test();
+               jit_pmsreg_test(0) | jit_pmsreg_test(1) | jit_enter_limit_test(0) |
+               jit_enter_limit_test(1) | jit_pm32_test() | jit_real_test();
     }
     unsigned cases = argc > 1 ? (unsigned)atoi(argv[1]) : 100000;
     g_rng = (argc > 2 ? (uint32_t)atoi(argv[2]) : 1) * 2654435761u ^ 0x9E3779B9u;
@@ -2257,7 +2301,8 @@ int main(int argc, char **argv) {
                                       (unsigned)(g_use32 ? jit_patch_test() + jit_pm32_test()
                                                          : jit_bigss_test() + jit_pmfar_test(0) + jit_pmfar_test(1) +
                                                            jit_int32_test() + jit_cross_test() + jit_pmsreg_test(0) +
-                                                           jit_pmsreg_test(1));
+                                                           jit_pmsreg_test(1) +
+                                                           jit_enter_limit_test(0) + jit_enter_limit_test(1));
     if (g_real) tick_bad += (unsigned)jit_real_test();
     if (!g_jit && !g_use32) tick_bad += (unsigned)cs32_back_test();
     set_ldt(E_CODE, g_code, 1, g_use32);

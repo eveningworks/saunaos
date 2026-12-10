@@ -442,6 +442,14 @@ static void sp_set(struct cpu16 *c, uint32_t v) {
 }
 static void sp_add(struct cpu16 *c, int32_t d) { sp_set(c, sp_get(c) + (uint32_t)d); }
 
+// n writable bytes at SS:sp, nothing written: 0 with the stack fault set.
+static int enter_room(struct cpu16 *c, uint32_t sp, unsigned n) {
+    const struct cpu16_desc *d = seg_desc(c, S_SS);
+    if (d && d->kind == D_DATA && cpu16_fits(d, sp, n)) return 1;
+    (void)mem_slow(c, S_SS, d, sp, n, 1);
+    return !c->fault;
+}
+
 void cpu16_push(struct cpu16 *c, uint16_t v) {
     sp_add(c, -2);
     wr16(c, S_SS, sp_get(c), v);
@@ -2109,6 +2117,10 @@ static void step(struct cpu16 *c) {
         uint16_t size = fetch16(c);
         unsigned level = fetch8(c) & 31, step_bytes = wd == 2 ? 4 : 2;
         int sw = ss_big(c) ? 2 : 1;
+        // The new SP is checked first, as a slot of the operand size (Bochs's touch): a 386's #SS for a
+        // frame past SS's limit, with BP and SP as they were.
+        uint32_t top = sp_get(c) - step_bytes * (level ? level + 1 : 1) - size;
+        if (!enter_room(c, sw == 2 ? top : top & 0xFFFF, step_bytes)) return;
         pushw(c, wd, reg_get(c, R_BP, wd));
         uint32_t frame = sp_get(c);
         for (unsigned i = 1; i < level; i++) {
