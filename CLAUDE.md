@@ -466,7 +466,10 @@ or before a docs-only commit after it -- is published with `--publish
   instruction, 2026-11-24): `/code-review` on the uncommitted change,
   each finding checked against the code, the real ones fixed ONCE --
   never a second review of the fixes (that loop never converged,
-  2026-10-04). Not for a docs-only change.
+  2026-10-04). Not for a docs-only change. **A change under ~150 changed
+  lines of code is reviewed INLINE** (2026-12-10, to save tokens): read
+  its whole diff once, looking for the same bugs, and say what was found
+  -- a review subagent costs ~50k tokens before it reads a line.
 - **LIST EVERY FILE ADDED OR EDITED** in the final response, compactly
   (standing instruction).
 - **WHEN THE WORK IS DONE, SWEEP THE DOCS BEFORE THE HAND-OVER**

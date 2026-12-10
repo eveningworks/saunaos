@@ -88,7 +88,9 @@ reader pays for them):
 
 6. **Ship.** **Review first** (`/code-review` on the uncommitted change,
    standing instruction 2026-11-24): check each finding against the code,
-   fix the real ones ONCE, and do not review the fixes again.
+   fix the real ones ONCE, and do not review the fixes again. Under ~150
+   changed lines of code, review inline instead (one read of the diff;
+   2026-12-10).
    **Commit locally FIRST, then gate** (2026-12-03): commit with plain
    `git`, run `tools/runners/preflight.sh` (and `gui_regress.py --logs`
    after anything userland or drawn) on the commit -- a red gate is
