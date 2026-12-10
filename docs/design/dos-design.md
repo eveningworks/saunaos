@@ -1949,6 +1949,14 @@ not found on its project's hosts, so not run. What each needed:
   graphics join in the same 720x400 box; attribute bit 3 picks map A.
   `fonttest.asm` covers 80x50, both ways of loading and the 512-character
   maps.
+- **On the ASUS** (bcbeb94fe, the apps under `/home/user/DOS` with
+  `drive_c` set to it): a batch file building hello.c with gcc ran
+  gcc, cc1, as and ld to the program's "exit code 7" in 8.47 s (10.9
+  MIPS); RHIDE, Turbo Pascal's IDE and BGI demo, Word, Dos Navigator and
+  Impulse Tracker each drew its first screen as headless, at 99-100% of
+  real time. A batch named like the program it runs (GCC.BAT calling
+  gcc from its own folder) runs itself forever, as on DOS -- the folder
+  is searched before PATH, a .BAT after .COM and .EXE.
 - **Not done**: the TP 5.5 installer unpacks an archive before it has
   copied UNPACK.COM, because a find returns a folder's names sorted, not in
   a floppy's order -- it runs with UNPACK.COM put in place first
