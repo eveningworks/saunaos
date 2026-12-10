@@ -13,12 +13,15 @@ player in two music disks' folders) in Music disks, and `loose` (X.COM) in none:
   - Left on the chosen Music disks closes it: its folders leave the sidebar, and the launcher's state keeps it
     closed (`closed=1:Music disks`), and a second start draws it closed;
   - loose's right-click menu, Category > Games, puts it in Games: `folder4_cat=Games` in win16.conf and loose
-    under Games/ in the sidebar.
+    under Games/ in the sidebar;
+  - dragging: loose dropped ONTO the closed Music disks row is in it; Music disks dragged into the gap above
+    Games moves its three folders ahead as one block; games1 dragged between All DOS and Music disks leaves
+    Games for no category, first in the list.
 
   python3 tools/tests/gui/retro_category_test.py
 Positive control (mutate.py): make in_cat() answer 0 -- the Music disks list check reddens; make prog_title()
 skip the dup_file rule -- the "mus2" search reddens; make build_sidebar_as() ignore cat_closed() -- the closed
-checks redden.
+checks redden; make side_can_drop_on() answer 0 -- the onto-a-category drag reddens.
 """
 
 RUNNER = {
@@ -188,6 +191,27 @@ def main():
             res.check("...and loose is listed under Games/",
                       got is not None and got.get("MS-DOS", [])[:4] == ["All DOS programs", "Games/", "games1", "loose"],
                       f"sidebar {got}")
+    # --- dragging: a folder onto a closed category, a category above another, a folder out of its category -----
+    # MS-DOS now: All DOS (3), Games/ (4), games1 (5), loose (6), Music disks/ (7, closed).
+    def conf_keys():
+        return dict(ln.split("=", 1) for ln in dbg.send("sh cat " + W16CONF).splitlines() if "=" in ln)
+
+    def drag(row, to_y, why, want_rows, want_conf):
+        w = dbg.widgets(TITLE)["folders"]
+        x, top = w["screen"]["x"] + 60, w["screen"]["y"]
+        dbg.drag(x, top + row * rh + rh // 2, x, top + to_y, steps=12)
+        ok = poll(lambda: (lambda s, c: s and s.get("MS-DOS") == want_rows and
+                           all(c.get(k) == v for k, v in want_conf.items()))(sidebar(dbg), conf_keys()), 8, 0.3)
+        res.check(why, bool(ok), f"sidebar {sidebar(dbg)}; conf {conf_keys()}")
+    drag(6, 7 * rh + rh // 2, "loose dropped onto the closed Music disks is in it: folder4_cat=Music disks",
+         ["All DOS programs", "Games/", "games1", "Music disks/"], {"folder4_cat": "Music disks"})
+    # Now: All DOS (3), Games/ (4), games1 (5), Music disks/ (6, closed).
+    drag(6, 4 * rh + 1, "Music disks dragged above Games moves its folders as one: mus1 first in the list",
+         ["All DOS programs", "Music disks/", "Games/", "games1"], {"folder1": f"{FIX}/mus1", "folder3": f"{FIX}/loose"})
+    # Now: All DOS (3), Music disks/ (4, closed), Games/ (5), games1 (6).
+    drag(6, 4 * rh + 1, "games1 dragged between All DOS and Music disks leaves Games for no category, first",
+         ["All DOS programs", "games1", "Music disks/"], {"folder1": f"{FIX}/games1"})
+    res.check("...and games1 is in no category", "folder1_cat" not in conf_keys(), f"{conf_keys()}")
     dbg.close_window(TITLE)
     for cmd in (f"rm -r {FIX}", f"rm -r {PROG_DIR}", f"rm {W16CONF}", f"rm {STATE}"):
         dbg.send("sh " + cmd)

@@ -1790,3 +1790,10 @@ disk player, MDP.EXE, in each disk's folder) are shown by their folders'
 names; Program > Rename gives any program its own (`launcher_name=` in its
 settings file), over both. The maintainer picked both rules.
 
+**Dragging** (picked the same day): a folder into a gap or onto a
+category's row, a category between top-level rows as a block -- the
+shape of Explorer's navigation pane, where a row's middle is "into" and
+its edges "between"; rejected gaps only (a closed category could be
+entered only by the gap under it) and dragging program tiles (moving
+files on disk is a file operation with questions of its own).
+

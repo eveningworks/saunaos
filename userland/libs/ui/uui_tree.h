@@ -130,6 +130,11 @@ struct uui_tree {
     // Between the nodes `after` and `before` (either -1 at an end), from
     // node `from` -- or -1 for files dragged in from elsewhere.
     int (*can_insert)(void *ctx, int from, int after, int before);
+    // ...and with uui_tree_set_row_drop(), a dragged row may also land ONTO
+    // row `onto` when this says so -- Explorer's navigation pane, where the
+    // middle of a row is "into" and its edges are "between". Off (NULL):
+    // a dragged row only ever lands in a gap.
+    int (*can_drop_on)(void *ctx, int from, int onto);
     void *reorder_ctx;
     int press_node, pre_press_sel;   // OWNED: the press a drag starts from
     int drag_node;                   // the row being dragged, -1; OWNED
@@ -271,6 +276,12 @@ int  uui_tree_take_action(struct uui_tree *t);
 void uui_tree_set_reorder(struct uui_tree *t, int (*can_drag)(void *ctx, int id),
                           int (*can_insert)(void *ctx, int from, int after, int before),
                           void *ctx);
+// Lets a row dragged in this tree land onto a row `can_drop_on` accepts,
+// as well as in a gap (needs uui_tree_set_reorder()). NULL turns it off.
+void uui_tree_set_row_drop(struct uui_tree *t, int (*can_drop_on)(void *ctx, int from, int onto));
+// The id of the row the last drop came FROM (a row of this tree), or -1 for
+// files -- with uui_tree_drop_id() for a drop onto a row.
+int  uui_tree_drop_from(const struct uui_tree *t);
 // Whether the last drop landed in a GAP: 1, with the node dragged
 // (-1: files from elsewhere) and the nodes either side of the gap (-1 at
 // an end); 0 for a drop onto a row (uui_tree_drop_id) or none.

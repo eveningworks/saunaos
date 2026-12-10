@@ -28,6 +28,7 @@ void uui_tree_init(struct uui_tree *t, int x, int y, int w, int h,
     t->dropped_node = -1;
     t->can_drag = 0;
     t->can_insert = 0;
+    t->can_drop_on = 0;
     t->reorder_ctx = 0;
     t->press_node = t->pre_press_sel = -1;
     t->drag_node = -1;
@@ -335,6 +336,12 @@ int uui_tree_drop_id(const struct uui_tree *t) {
     int n = t->dropped_node;
     return (n >= 0 && n < t->count) ? t->nodes[n].id : -1;
 }
+
+void uui_tree_set_row_drop(struct uui_tree *t, int (*can_drop_on)(void *ctx, int from, int onto)) {
+    t->can_drop_on = can_drop_on;
+}
+
+int uui_tree_drop_from(const struct uui_tree *t) { return t->dropped_from; }
 
 void uui_tree_set_reorder(struct uui_tree *t, int (*can_drag)(void *ctx, int id),
                           int (*can_insert)(void *ctx, int from, int after, int before),
@@ -998,12 +1005,12 @@ static void tree_drag_draw_op(struct ugfx_surface *s, const void *w, const struc
     int n = t->drag_node, px = ugfx_char_h();
     if (n < 0 || n >= t->count) return;
     const struct uimg *ic = t->nodes[n].icon ? icon_get(t->nodes[n].icon, px) : 0;
-    int tw = ugfx_text_width(t->drag_label);
-    int gx = d->x + 12, gy = d->y + 8, gw = px + 10 + tw + 8, gh = px + 8;
+    int tw = ugfx_text_width(t->drag_label), lead = ic ? px + 10 : 8;   // no icon: no room kept for one
+    int gx = d->x + 12, gy = d->y + 8, gw = lead + tw + 8, gh = px + 8;
     uint32_t sel_bg = UUI_COLOR(t->sel_bg, UTHEME_SELECTION), sel_fg = UUI_COLOR(t->sel_fg, UTHEME_TEXT);
     uui_fill_round_rect(s, gx, gy, gw, gh, uui_select_radius(0), sel_bg);
     if (ic) ugfx_blit_alpha(s, gx + 4, gy + 4, ic->w, ic->h, ic->px, ic->w);
-    ugfx_draw_string(s, gx + px + 10, gy + (gh - ugfx_char_h()) / 2, t->drag_label, sel_fg, sel_bg);
+    ugfx_draw_string(s, gx + lead, gy + (gh - ugfx_char_h()) / 2, t->drag_label, sel_fg, sel_bg);
 }
 
 // --- a drop target (ui/uui_route.h's third rule) ------------------------
@@ -1011,8 +1018,10 @@ static void tree_drag_draw_op(struct ugfx_surface *s, const void *w, const struc
 // Every node accepts files: a tree's rows are all places (a folder tree
 // lists only directories), and the app decides at the drop whether the
 // node is somewhere they can go. With reordering on, the GAPS take part
-// too: a row dragged in this tree only ever lands in one, and a file
-// lands in one when it is near a row's edge rather than its middle.
+// too: a row dragged in this tree lands in one (or, with
+// uui_tree_set_row_drop(), onto a row the app takes it on when over the
+// row's middle), and a file lands in one when it is near a row's edge
+// rather than its middle.
 
 // The gap at (cx, cy): `edge` 0 picks the nearer one for any point, 1
 // only for one within a quarter row of it. Sets ins_* and returns 1 when
@@ -1041,8 +1050,20 @@ static int tree_drag_over_op(void *w, int cx, int cy, const struct uui_drag *d) 
     t->drop_node = -1;
     if (cx == UUI_NOWHERE) return 0;
     int reorder = t->can_insert != 0;
-    if (d->kind == UUI_DRAG_ROW)
-        return d->source == w && reorder && find_gap(t, cx, cy, t->drag_node, 0);
+    if (d->kind == UUI_DRAG_ROW) {
+        if (d->source != w || !reorder) return 0;
+        if (t->can_drop_on) {
+            // Near a row's edge: between rows; over its middle: onto it, when the app takes it there.
+            if (find_gap(t, cx, cy, t->drag_node, 1)) return 1;
+            int node = uui_tree_hit(t, cx, cy);
+            if (node >= 0 && node != t->drag_node && !is_header(t, node) &&
+                t->can_drop_on(t->reorder_ctx, id_of(t, t->drag_node), id_of(t, node))) {
+                t->drop_node = node;
+                return 1;
+            }
+        }
+        return find_gap(t, cx, cy, t->drag_node, 0);
+    }
     if (d->kind != UUI_DRAG_FILES) return 0;
     if (reorder && find_gap(t, cx, cy, -1, 1)) return 1;
     int node = uui_tree_hit(t, cx, cy);
@@ -1070,6 +1091,7 @@ static int tree_drop_op(void *w, int cx, int cy, const struct uui_drag *d) {
         return 1;
     }
     if (t->drop_node < 0) return 0;
+    t->dropped_from = d->kind == UUI_DRAG_ROW ? id_of(t, t->drag_node) : -1;
     t->dropped_node = t->drop_node;
     t->drop_node = -1;
     return 1;

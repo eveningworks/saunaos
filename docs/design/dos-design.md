@@ -1906,8 +1906,16 @@ category's row renames it; Move up and Move down step within the category.
 A category closes with its arrow or Left and stays closed between runs. A
 program whose file name another folder's program shares is shown by its
 folder's name, and **Program > Rename...** gives any program its own.
-`retro_category_test.py` covers it. Not built: dragging a folder onto a
-category (roadmap).
+**Dragging** (picked 2026-12-10, Explorer's navigation pane): a folder's
+row dragged into a gap goes there -- among a category's folders is in it,
+among the top-level rows in none -- or, dropped onto a category's row (a
+closed one stays closed), into it at its end; a category's row moves its
+folders as one block, between top-level rows only. The gap under an open
+category's last folder is in that category (the gap carries no depth, as
+Explorer's pointer position gives it): a folder goes top-level after it
+with the category closed. uui_tree gained
+`uui_tree_set_row_drop()` for the onto-a-row half: a row's edges are a
+gap, its middle the row. `retro_category_test.py` covers all of it.
 
 ## Not planned
 

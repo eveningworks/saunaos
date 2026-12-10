@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 237 | 359 |
+| [The GUI](#the-gui) | 236 | 360 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **664** | **1084** |
+| **Total** | **663** | **1085** |
 <!-- END at-a-glance -->
 
 
@@ -733,7 +733,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] w16: MCI's other devices -- waveaudio, sequencer, cdaudio answer MCIERR_DEVICE_NOT_INSTALLED (Media Player, Sound Recorder)
 - [ ] w16: mciSendString's auto-open -- a command naming a device not open opens it, as 3.1's did
 - [ ] Retro Launcher: a CD-ROM drive's walk off the window's thread -- a whole disc's tree, and a quadratic dedup
-- [ ] Retro Launcher: drag a folder's row onto a category, or between rows to reorder -- Folder > Category and Move up/down only
 - [ ] w16: the hooks besides WH_CALLWNDPROC called -- WH_MSGFILTER, WH_KEYBOARD, WH_GETMESSAGE kept, never called
 - [ ] w16: count 3.1's HC_GETNEXT asks per event on real 3.11 -- modelled as two while a menu has the keyboard, from one hook
 - [ ] w16: Alt alone on a window with no menu bar -- 3.1 lit the control-menu box; w16 does nothing
@@ -754,7 +753,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Stage 4: real programs (the user's own copies), each run's unimplemented-import list worked through
 - [ ] Several top-level windows per uapp process, which real Win16 programs need -- owned dialogs done 2026-10-19
 
-*62 done -- [roadmap-done.md](roadmap-done.md#running-16-bit-windows-programs-w16)*
+*63 done -- [roadmap-done.md](roadmap-done.md#running-16-bit-windows-programs-w16)*
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
