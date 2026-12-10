@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 238 | 356 |
+| [The GUI](#the-gui) | 237 | 357 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **665** | **1081** |
+| **Total** | **664** | **1082** |
 <!-- END at-a-glance -->
 
 
@@ -560,7 +560,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] An animated busy pointer -- the colour themes' `wait` ring is one still frame; frames need a format key and a WM tick
 - [ ] The calendar, the remote-activity flyout, taskbar peek and dropdown lists on the flyout card / glass
 - [ ] Remember where the floating on-screen keyboard was put, and whether it was docked
-- [ ] Full dirty-rect compositor
 - [ ] Close-all follow-ups: dialogs-first in close_batch, deferred close order, refusal logging, sweep skips
 - [ ] A USB keyboard's Caps Lock light -- the state and the PS/2 light work; USB needs a SET_REPORT output report
 - [ ] Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's
@@ -571,7 +570,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Inflate straight into the output, libdeflate's shape -- a 1080p PNG is 142 ms on the ASUS (2026-11-02), Paeth and the byte sink left
 - [ ] The CRT effect fullscreen at 1080p: Classic 54 -> 32 ms a frame on the ASUS (2026-11-02); the warp gather and glow are left
 
-*49 done -- [roadmap-done.md](roadmap-done.md#desktop-visual-polish)*
+*50 done -- [roadmap-done.md](roadmap-done.md#desktop-visual-polish)*
 
 ### Accessibility
 
