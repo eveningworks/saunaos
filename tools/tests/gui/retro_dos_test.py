@@ -13,13 +13,18 @@ a DOS .EXE, told apart only by `w16 --check`: a DOS game beside its Win16 editor
     Processor set to 386 as `dos_cpu=386` and its Mouse set to Locked as `dos_lock=on`;
   - Run starts it in a DOS window, and back in the launcher the panel says what the run used (`layout dos` line:
     "Text" for a program that set no graphics mode) and the footer that it ran;
-  - Open DOS prompt here opens a DOS Prompt window.
+  - Open DOS prompt here opens a DOS Prompt window;
+  - a folder chosen stays chosen when the launcher has the focus back: C:\\WINDOWS changing while away (as the
+    launcher's own `w16 --groups` changes it) reads nothing again, and the folder list changing reads it again
+    with the same folder chosen (its log line and the row's pixels).
 
   python3 tools/tests/gui/retro_dos_test.py
 Positive control (mutate.py): make side_holdings() mark no helper -- `windir` is listed under MS-DOS and its
 helpers counted, and the sidebar and list checks redden; put back the rule before Warcraft II (any DOS program
 beside a checked Windows one a helper: `g_prog[j].ok` for windows_own()) -- `mixed` leaves MS-DOS and both redden;
-make prog_sys() answer SYS_WIN for every checked program -- the DOS list check reddens.
+make prog_sys() answer SYS_WIN for every checked program -- the DOS list check reddens; make on_focus() read the
+list again on every focus and choose All after it (the bug, a reload's select_folder_in() dropped) -- the chosen-folder
+checks redden.
 """
 
 RUNNER = {
@@ -179,7 +184,7 @@ def main():
     used = poll(lambda: (lambda d: d if d and d[0] != "-" else None)(dos_line(dbg, "HELLO.COM")), 10, 0.3)
     res.check("back in the launcher, the panel says what the run used: Text", used is not None and used[0] == "Text",
               f"{dos_line(dbg, 'HELLO.COM')}")
-    res.check("...and the footer that it ran", used is not None and used[2].startswith("Ran"), f"{used}")
+    res.check("...and the footer that it ran", used is not None and len(used) > 2 and used[2].startswith("Ran"), f"{used}")
 
     # --- the prompt -------------------------------------------------------------------------------------------------
     px, py = dbg.widget_center("prompt", TITLE)
@@ -188,8 +193,64 @@ def main():
     res.check("Open DOS prompt here opens a DOS Prompt", p is not None, "no 'DOS Prompt' window")
     if p is not None:
         dbg.close_window("DOS Prompt")
+
+    # --- a chosen folder stays chosen when the launcher has the focus again ------------------------------------------
+    # Rows: Windows 3.x, All Windows, mixed, windir, MS-DOS, All DOS, dosonly. C:\WINDOWS changes while a DOS
+    # window has the focus, as the launcher's own `w16 --groups` changes it; then the folder list itself does.
+    n = len(dbg.logs("retrolauncher: folder:", clear=False))
+    click_row(dbg, 6)
+    line = poll(lambda: list_line(dbg, "folder") if len(dbg.logs("retrolauncher: folder:", clear=False)) > n else None,
+                6, 0.2)
+    res.check("dosonly chosen: its three programs", line is not None and line[1] == 3, f"list {line}")
+    side = dbg.widgets(TITLE)["folders"]
+    rh = int(dbg.logs("retrolauncher: layout side-row-h ", clear=False)[-1].rsplit(" ", 1)[1])
+    sx0, sy0 = side["screen"]["x"], side["screen"]["y"]
+    g = dbg.widgets(TITLE)["programs"]
+    dbg.click(g["screen"]["x"] + 40, g["screen"]["y"] + 30)     # a program, for the prompt; the pointer off the rows
+
+    def rows_seen():
+        """The fill left of the label in All DOS's row and dosonly's: (unchosen, chosen) when dosonly is the choice."""
+        from PIL import Image
+        tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"retro_dos_rows_{os.getpid()}.png")
+        qmp.screenshot(tmp)
+        shot = Image.open(tmp).convert("RGB")
+        os.unlink(tmp)
+        return tuple(shot.getpixel((sx0 + 6, sy0 + r * rh + rh // 2)) for r in (5, 6))
+
+    chosen = rows_seen()
+    res.check("...and its row is drawn chosen, All DOS's not", chosen[0] != chosen[1], f"rows {chosen}")
+
+    def away_and_back(what):
+        px, py = dbg.widget_center("prompt", TITLE)
+        dbg.click(px, py)
+        if dbg.wait_window("DOS Prompt") is None:
+            return res.check(f"{what}: a DOS Prompt takes the focus", False, "no 'DOS Prompt' window")
+        return dbg.close_window("DOS Prompt")
+
+    again = len(dbg.logs("retrolauncher: folders read again", clear=False))
+    windir_made = "no such file" in dbg.send("sh ls /home/user/Win16/WINDOWS")
+    for cmd in ("mkdir /home/user/Win16", "mkdir /home/user/Win16/WINDOWS", "touch /home/user/Win16/WINDOWS/RL99.GRP"):
+        dbg.send("sh " + cmd)
+    away_and_back("C:\\WINDOWS changed")
+    dbg.settle()
+    res.check("C:\\WINDOWS changed while away: the list is not read again",
+              len(dbg.logs("retrolauncher: folders read again", clear=False)) == again,
+              dbg.logs("retrolauncher: folders read again", clear=False)[again:])
+    res.check("...and dosonly is still the choice", rows_seen() == chosen, f"rows {rows_seen()}, were {chosen}")
+
+    dbg.send(f"sh mkdir {FIX}/more")
+    dbg.send(f"sh cp /usr/share/w16/dos/hello.com {FIX}/more/MORE.COM")
+    dbg.write_lines(W16CONF, ["folders=4", f"folder1={FIX}/dosonly", f"folder2={FIX}/mixed", f"folder3={FIX}/windir",
+                              f"folder4={FIX}/more"])
+    away_and_back("a folder added")
+    got = poll(lambda: dbg.logs("retrolauncher: folders read again", clear=False)[again:] or None, 10, 0.3)
+    res.check("a folder added while away: the list is read again, dosonly still chosen",
+              got is not None and got[-1].endswith("chosen dosonly"), f"{got}")
+    res.check("...and drawn chosen", rows_seen() == chosen, f"rows {rows_seen()}, were {chosen}")
+
     dbg.close_window(TITLE)
-    for cmd in (f"rm -r {FIX}", f"rm -r {PROG_DIR}", f"rm {W16CONF}"):
+    for cmd in (f"rm -r {FIX}", f"rm -r {PROG_DIR}", f"rm {W16CONF}",
+                "rm -r /home/user/Win16/WINDOWS" if windir_made else "rm /home/user/Win16/WINDOWS/RL99.GRP"):
         dbg.send("sh " + cmd)
     dbg.close()
     return res.finish("retro_dos_test")

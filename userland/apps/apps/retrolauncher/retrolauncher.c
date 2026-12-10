@@ -165,15 +165,12 @@ static struct uui_menubar g_runmenu;         // the split Run button's other way
 #define WININSTALL_BIN "/bin/wm/apps/wininstall"
 static struct uui_infobar g_winbar;
 static int g_no_windows;
-static long long g_windir_stamp = -1;       // C:\WINDOWS's mtime when the list was read
 
 static void windows_check(const char *drive_c) {
     char path[W16_PATH_MAX + 32];
     struct stat st;
     snprintf(path, sizeof path, "%s/WINDOWS/SYSTEM/USER.EXE", drive_c);
     g_no_windows = stat(path, &st) != 0;
-    snprintf(path, sizeof path, "%s/WINDOWS", drive_c);
-    g_windir_stamp = stat(path, &st) == 0 ? (long long)st.st_mtime : -1;
 }
 static struct uui_toolbar g_tb;
 static struct uui_tree g_side;            // the folders: each system, its categories and folders
@@ -1763,6 +1760,17 @@ static void groups_follow(void) {
 }
 
 static void cat_menu_follow(void);
+
+// Is the folder list `f` (n of them) the one shown -- each path, name and category, in order?
+static int same_str(const char *a, const char *b) { return !strcmp(a ? a : "", b ? b : ""); }
+static int folders_same(const struct w16_folder *f, int n) {
+    if (n != g_nfolders) return 0;
+    for (int i = 0; i < n; i++)
+        if (!same_str(f[i].path, g_folders[i].path) || !same_str(f[i].name, g_folders[i].name) ||
+            !same_str(f[i].cat, g_folders[i].cat))
+            return 0;
+    return 1;
+}
 
 // The launcher's folders changed: saved, and everything shown from them redone.
 static void folders_changed(int select) {
@@ -3753,18 +3761,38 @@ static int on_user(struct uapp *a, int code, int arg) {
 static void on_focus(struct uapp *a, int focused) {
     if (!focused) return;
     consume_show();
-    // Back from the installer, or anything else that changed C:\WINDOWS: read the list again.
-    long long was = g_windir_stamp;
+    // Back from the installer: Windows on drive C:, and C:\WINDOWS among the folders (wininstall writes
+    // win16.conf). Not C:\WINDOWS's mtime -- the launcher's own `w16 --groups` writes there.
     int had = g_no_windows;
     windows_check(g_def.drive_c);
-    if (was != g_windir_stamp || had != g_no_windows) {
-        // An install adds C:\WINDOWS to the folders (wininstall): read them again too.
+    struct w16_folder *now = 0;
+    int n = w16_folders_load(&now);
+    if (n < 0) n = 0;
+    if (had != g_no_windows || !folders_same(now, n)) {
+        int sel = uui_tree_selected_id(&g_side), sys = id_sys(sel), base = id_base(sel);
+        int cat = is_cat_id(base), k = cat ? base - CAT_ID0 : base;
+        char *path = k >= 0 && k < g_nfolders ? strdup(g_folders[k].path) : 0;
         w16_folders_free(g_folders, g_nfolders);
-        g_nfolders = w16_folders_load(&g_folders);
-        if (g_nfolders < 0) g_nfolders = 0;
+        g_folders = now;
+        g_nfolders = n;
+        now = 0;
+        n = 0;
+        if (path) {                              // the folder chosen before, where the list has it now
+            base = -1;
+            for (int i = 0; i < g_nfolders; i++)
+                if (!strcmp(g_folders[i].path, path)) base = cat ? CAT_ID0 + i : i;
+            free(path);
+        }
         folders_changed(-1);
+        select_folder_in(sys, base);
         command(a, CMD_REFRESH);
+        int now_sel = uui_tree_selected_id(&g_side);
+        const char *label = "?";
+        for (int i = 0; i < g_side.count; i++)
+            if (g_rows[i].id == now_sel && g_rows[i].kind != UUI_TREE_HEADER) label = g_rows[i].label;
+        ulogf("retrolauncher: folders read again, chosen %s\n", label);   // for a test
     }
+    w16_folders_free(now, n);
     for (int i = 0; i < g_nprog; i++) if (g_prog[i].checked) read_last(&g_prog[i]);
     uapp_redraw(a);
 }
