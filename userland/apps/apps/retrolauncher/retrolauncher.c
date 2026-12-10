@@ -2571,6 +2571,35 @@ static void open_options(void) {
         ulog("retrolauncher: could not open Options\n");
 }
 
+// The Folder menu's commands on the folder (or category) they are for -- target_folder().
+static void folder_command(int cmd) {
+    int f = target_folder(), folder = f >= 0 && f < g_nfolders;   // All, a drive or a category is none
+    switch (cmd) {
+    case CMD_CHANGE: if (folder) pick_folder(PICK_CHANGE, f, "Choose the folder", g_folders[f].path); break;
+    case CMD_RENAME:
+        if (folder) rename_folder(0, f);
+        else if (is_cat_id(f)) ask_name(ASK_CAT_RENAME, f - CAT_ID0, 0);
+        break;
+    case CMD_UP: case CMD_DOWN: {
+        int j = sibling(f, cmd == CMD_UP ? -1 : 1);
+        if (j >= 0) folders_changed(folders_move(g_folders, g_nfolders, f, j - f));
+        break;
+    }
+    case CMD_CAT_NEW: if (folder) ask_name(ASK_CAT_NEW, f, 0); break;
+    case CMD_REMOVE:
+        if (!folder) break;
+        folders_remove(g_folders, &g_nfolders, f);
+        folders_changed(-1);
+        break;
+    default:                                     // No category, or one there is
+        if (folder && (cmd == CMD_CAT_NONE || (cmd >= CMD_CAT0 && cmd < CMD_CAT0 + g_ncat_names))) {
+            set_owned(&g_folders[f].cat, cmd == CMD_CAT_NONE ? "" : g_cat_names[cmd - CMD_CAT0]);
+            folders_changed(f);
+        }
+        break;
+    }
+}
+
 static void command(struct uapp *a, int cmd) {
     struct prog *p = cur();
     switch (cmd) {
@@ -2583,37 +2612,7 @@ static void command(struct uapp *a, int cmd) {
     case CMD_VIEW_ICONS: case CMD_VIEW_DETAILS: set_details(cmd == CMD_VIEW_DETAILS); break;
     case CMD_SORT_ASC: case CMD_SORT_DESC: g_sort_desc = cmd == CMD_SORT_DESC; build_view(); save_state(); log_list("sort"); break;
     case CMD_ADD:    pick_folder(PICK_ADD, -1, "Add a folder of programs", udir_home()); break;
-    case CMD_CHANGE: {
-        int f = target_folder();
-        if (f >= 0 && f < g_nfolders) pick_folder(PICK_CHANGE, f, "Choose the folder", g_folders[f].path);
-        break;
-    }
-    case CMD_RENAME: {
-        int f = target_folder();
-        if (f >= 0 && f < g_nfolders) rename_folder(0, f);
-        else if (is_cat_id(f)) ask_name(ASK_CAT_RENAME, f - CAT_ID0, 0);
-        break;
-    }
-    case CMD_UP: case CMD_DOWN: {
-        int f = target_folder(), j = sibling(f, cmd == CMD_UP ? -1 : 1);
-        if (j >= 0) folders_changed(folders_move(g_folders, g_nfolders, f, j - f));
-        break;
-    }
-    case CMD_CAT_NONE: case CMD_CAT_NEW: {
-        int f = target_folder();
-        if (f < 0 || f >= g_nfolders) break;
-        if (cmd == CMD_CAT_NEW) ask_name(ASK_CAT_NEW, f, 0);
-        else { set_owned(&g_folders[f].cat, ""); folders_changed(f); }
-        break;
-    }
     case CMD_PROG_RENAME: if (p) ask_name(ASK_PROG, -1, p->path); break;
-    case CMD_REMOVE: {
-        int f = target_folder();
-        if (f < 0 || f >= g_nfolders) break;        // All, a drive or a category: no folder of the list
-        folders_remove(g_folders, &g_nfolders, f);
-        folders_changed(-1);
-        break;
-    }
     case CMD_REFRESH: {
         char *keep = p ? strdup(p->path) : 0;
         find_programs();
@@ -2627,13 +2626,7 @@ static void command(struct uapp *a, int cmd) {
     case CMD_EXIT:    uapp_quit(a, 0); break;
     default:
         if (cmd >= CMD_SORT0 && cmd < CMD_SORT0 + COL_COUNT) { g_sort = cmd - CMD_SORT0; build_view(); save_state(); log_list("sort"); }
-        if (cmd >= CMD_CAT0 && cmd < CMD_CAT0 + g_ncat_names) {
-            int f = target_folder();
-            if (f >= 0 && f < g_nfolders) {
-                set_owned(&g_folders[f].cat, g_cat_names[cmd - CMD_CAT0]);
-                folders_changed(f);
-            }
-        }
+        folder_command(cmd);
         break;
     }
     g_ctx_folder = -1;
