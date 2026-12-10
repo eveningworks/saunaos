@@ -13,6 +13,9 @@ void wm_ptrlock_request(int idx, int on);
 // force the pointer is HELD, and this frame's (x, y) become where.
 void wm_ptrlock_frame(int *mx, int *my);
 
+// The lock is in force: the pointer held over its window's content, whose pointer shape and presses it is.
+int wm_ptrlock_in_force(void);
+
 // Relative motion from the kernel (WIN_EV_RAW_REL), for the locked window.
 void wm_ptrlock_motion(int dx, int dy);
 

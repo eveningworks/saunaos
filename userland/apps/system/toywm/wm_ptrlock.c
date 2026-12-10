@@ -113,3 +113,5 @@ void wm_ptrlock_motion(int dx, int dy) {
     ev.b = dy;
     wm_client_send_input(windows[idx], &ev);
 }
+
+int wm_ptrlock_in_force(void) { return g_active; }

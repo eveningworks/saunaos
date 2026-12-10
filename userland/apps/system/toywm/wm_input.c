@@ -3,6 +3,7 @@
 // this reads and mutates (windows[], dragging/resizing, etc.) and
 // wm.c's top comment for why that sharing is fine here.
 #include "wm_internal.h"
+#include "apps/system/toywm/wm_ptrlock.h"
 #include "wm_setup_hold.h"
 #include "wm_shadow.h"
 #include "wm_anim.h"   // wm_damage_window_rect(): a window's rect plus its shadow
@@ -369,8 +370,8 @@ void wm_handle_left_click(int mx, int my) {
 
     {
         int edges = 0;
-        int ri = wm_find_resize_zone(mx, my, &edges);
-        if (ri >= 0) {
+        int ri = wm_ptrlock_in_force() ? -1 : wm_find_resize_zone(mx, my, &edges);   // a locked pointer's press
+        if (ri >= 0) {                                                                // is its window's
             wm_begin_resize(ri, edges, mx, my);
             return;
         }

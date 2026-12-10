@@ -7,6 +7,7 @@
 // this file only draws the taskbar Start BUTTON that opens it, a
 // separate piece of chrome.
 #include "wm_internal.h"
+#include "apps/system/toywm/wm_ptrlock.h"
 #include "wm_prof.h"
 #include "wm_screenshot.h"   // a shared screen is told what changed
 #include "wm_idle.h"
@@ -841,6 +842,9 @@ static enum wm_cursor_kind resolve_cursor_kind(int mx, int my) {
     // its title bar, and a drag hovering somewhere that takes no drop.
     if (wm_ref_get(dragging)) return WM_CURSOR_MOVE;
     if (wm_dnd_refused_at(mx, my)) return WM_CURSOR_NOT_ALLOWED;
+    // A LOCKED POINTER IS ITS WINDOW'S: held inside the content, maybe on the few pixels the frame's resize
+    // zone reaches into, where no edge may show (Wayland's locked pointer).
+    if (wm_ptrlock_in_force()) return client_cursor_at(mx, my);
 
     // An edge UNDER an overlay is not hovered: the Start menu over a
     // window's border showed that border's resize arrow.
@@ -1047,6 +1051,9 @@ static int cursor_key(enum wm_cursor_kind kind) {
 }
 
 static void draw_cursor_at(int x, int y) {
+    // The last sprite's saved pixels are spent by now -- the move path put them back, a frame repainted its
+    // box -- and a path below that draws none must not leave them to be put back over a newer picture.
+    cursor_under_valid = 0;
     draw_drag_outline();
     // NO POINTER OVER A SCREENSAVER. An arrow sitting on top of the
     // stars is what every version of this feature has hidden since

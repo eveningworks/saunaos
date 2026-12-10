@@ -589,11 +589,23 @@ def row_band(im, r):
 def mouse(dbg, qmp, res, tmp):
     prog, title = "mousedemo.com", "MOUSEDEMO.COM - DOS"
     dbg.as_user(f"printf 'scale=1\\n' > {CONF.format(prog)}")
+    # OPENED UNDER THE POINTER, on what becomes its top row: the arrow drawn there before the program hides it
+    # saved the pixels under it, and a save kept past the hiding came back stale at the next move. Opened once
+    # to learn where it goes.
     win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
     res.check(f"{prog} opens its window", win is not None, "no window")
     if not win:
         return
     c = pic(dbg, title)
+    dbg.close_window(title)
+    px, py = c["x"] + c["w"] // 2, c["y"] + 8
+    dbg.warp_cursor(qmp, px, py)
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+    c = pic(dbg, title) if win else None
+    res.check("...and again under the pointer, on its top row",
+              c is not None and c["x"] <= px < c["x"] + c["w"] and c["y"] <= py < c["y"] + 16, f"picture {c}")
+    if not c:
+        return
 
     def top(col, row, clicks):
         return f"Mouse at column {col}, row {row}. Buttons 0, clicks {clicks}."
@@ -692,6 +704,25 @@ def mouse_lock(dbg, qmp, res, tmp):
         dbg.settle()
         res.check("Ctrl+F10 again locks it and keeps Locked (dos_lock=on)", poll(lambda: "dos_lock=on" in kept(), 10),
                   kept())
+        # LOCKED ON THE FRAME'S RESIZE ZONE: the picture's last column is inside it, so freed there the pointer is
+        # the resize arrow -- and locked there it is the program's (none), and a click is not a resize.
+        qmp.combo(["ctrl", "f10"])
+        dbg.settle()
+        ex, ey = c["x"] + c["w"] - 1, c["y"] + c["h"] // 2
+        dbg.warp_cursor(qmp, ex, ey)
+        res.check("freed on the picture's last column, the pointer is the frame's resize arrow",
+                  poll(lambda: dbg.cursor_shape() == dbg.CURSOR_H, 10), f"shape {dbg.cursor_shape()}")
+        qmp.combo(["ctrl", "f10"])
+        dbg.settle()
+        res.check("locked there, the pointer is the program's: none",
+                  poll(lambda: dbg.cursor_shape() == dbg.CURSOR_NONE, 10), f"shape {dbg.cursor_shape()}")
+        qmp.mouse_down()
+        dbg.settle()
+        held = dbg.state()
+        qmp.mouse_up()
+        dbg.settle()
+        res.check("...and a press there is the program's, not a resize of its window",
+                  held.get("resizing", 0) < 0, f"resizing {held.get('resizing')}")
         other = dbg.spawn("/bin/wm/apps/notepad", "untitled")
         res.check("another window takes the focus", other is not None and
                   poll(lambda: not (dbg.window(title) or {}).get("focused"), 10), f"window {other}")
@@ -707,13 +738,14 @@ def mouse_lock(dbg, qmp, res, tmp):
             qmp.click()
             dbg.settle()
             focused = poll(lambda: (dbg.window(title) or {}).get("focused"), 10)
-            # Raised by the click, the picture is whole again: the pointer's cell, and no click counted.
+            # Raised by the click, the picture is whole again: the pointer's cell, and no click counted past
+            # the one pressed on the edge while locked.
             col, row = (x - c["x"]) * 640 // 720 // 8, (y - c["y"]) // 16
-            text = f"Mouse at column {col}, row {row}. Buttons 0, clicks 0."
+            text = f"Mouse at column {col}, row {row}. Buttons 0, clicks 1."
             want = row_band(expected([text], None), 0)
             ok = poll(lambda: differs(top(), want)[0] == 0, 10)
             res.check("a click on the picture gives the focus back and is not the program's: its top row says "
-                      "the pointer's cell and still no clicks, dot for dot", focused and ok,
+                      "the pointer's cell and still one click, the edge's, dot for dot", focused and ok,
                       f"focused {focused}, wanted '{text}', {differs(top(), want)[0]} pixels differ")
             locked_motion("...and that click locked the pointer again: motion moves the DOS mouse, the real pointer "
                           "stays put")
@@ -722,8 +754,7 @@ def mouse_lock(dbg, qmp, res, tmp):
     finally:
         dbg.as_user(f"rm -f {conf}")
         dbg.close_window(title)
-        dbg.warp_cursor(qmp, 1200, 600)                # off any window: where the next case opens one is bare
-                                                       # (docs/roadmap/bugs.md, the hidden pointer's stale pixels)
+        dbg.warp_cursor(qmp, 1200, 600)                # off any window
 
 
 def fullscreen(dbg, qmp, res, tmp):
