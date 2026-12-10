@@ -195,6 +195,7 @@ Every colour is compared with a tolerance of 0: the client buffer is
 RUNNER = {
     "name": "w16",
     "covers": "Win16 programs: GDI and resources by pixel, window controls, a fault",
+    "crashes": ["w16"],   # a faulted program ends in abort() and a crash report (w16.c)
 }
 
 import argparse
