@@ -1870,6 +1870,30 @@ drive as a real one is driven, not only its files.
   (cdplay.com with the sample music CD). The samples: `cdplay.com` and
   `musicdisc.cue` (`musicdisc.iso`, a WAVE tone and the first-boot MP3).
 
+## The music disk sweep (2026-12-10)
+
+Six of Pouët's best-rated DOS music disks, one per sound path, driven
+headless (`dos16_check run ... --keys --wav --ppm`) and timed on the
+ASUS with `w16 --stats`, local-only fixtures like the games': Future
+Crew's Journey 1 and Chaotic Mind (Scream Tracker 3 modules on the
+SB16, 640x480 in 16 colours), Pulse's Ambrozia (MIDAS 0.7, XM modules,
+VESA 640x480 with a linear frame buffer), Five Musicians' Progression
+(mode X 360x480), Sanxion's AdLib music disk #2 (the OPL) and Shiru's
+System Beeps (the PC speaker, text mode). All six play as they are --
+nothing in w16 needed changing for them:
+
+- **MIDAS's setup** offers the SB16 it found through BLASTER as the
+  default; Enter through its six questions plays. **System Beeps**
+  plays a short jingle, then waits for Enter.
+- **On the ASUS**: Journey 1, Chaotic Mind, Sanxion and Progression all
+  at 100% of real time (MDP 43% idle, Sanxion 85%, Progression 13% --
+  protected mode, 25 MIPS). Ambrozia and System Beeps wait for keys at
+  their first screen, which remote input cannot give a DOS window.
+- **Found on the way**: Jazz Jackrabbit's HELPME showed every help file
+  and wrote its prompt over the menu -- find-first answered the volume
+  label for ANY attribute with 08h in it; MS-DOS 3+ answers it alone
+  only for 08h exactly (`dosfs16.c`, filetest's case).
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

@@ -643,7 +643,8 @@ audio tracks under it. A program that looks for
 EMM386 and quits is offered **Run with HIMEM only**, which is kept for it. Borland Pascal's and C++'s **16-bit protected-mode
 programs** run too, loaded by Borland's RTM -- Tyrian 2.1 and Tyrian 2000 play. Real-mode
 games and demos run as on a 386: Commander Keen 4 and Wolfenstein 3-D play, and Second Reality's
-self-decrypting loader gets its single-step trap. A program runs
+self-decrypting loader gets its single-step trap; demoscene music disks play (Future Crew's Journey 1, Pulse's
+Ambrozia, System Beeps on the PC speaker). A program runs
 under our own COMMAND.COM, so it can start another (EXEC) and shell
 out; `.BAT` files run, with IF, GOTO, FOR, CALL, SHIFT, `%VAR%`,
 redirection and pipes. **DOS Prompt** (Start, Utilities; `w16 --prompt`)
