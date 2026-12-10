@@ -119,6 +119,11 @@ int wm_debug_dispatch_out(char *line, struct dbg_out *out);
 // Set while a command from a ring-3 process that is not root runs
 // (DIAG_F_UNPRIVILEGED): what only the console and root may change refuses.
 extern int wm_debug_unprivileged;
+// Set while a command from ANOTHER ACCOUNT runs -- neither root nor this
+// desktop's own (diag_msg's `uid`). It gets the REPORT rows and no RUN
+// row: those spawn, type, click or kill AS this desktop, which would hand
+// that account this one's uid and seat (X11's `xhost +`).
+extern int wm_debug_foreign;
 
 // --- synthetic input, drained by wm_run() ---------------------------
 //

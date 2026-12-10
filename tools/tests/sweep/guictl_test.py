@@ -14,6 +14,13 @@ just as happily against a program that printed a plausible-looking
 answer of its own; the console shares no code with it below the window
 server.
 
+The third is WHO MAY ASK. Another account gets the reports and nothing
+that acts -- spawn, click, key -- or it could start programs as the
+desktop's account, with its seat; the desktop's own account and root
+still may. And `runuser --desktop` from root is checked by what the
+child IS -- the desktop's account and the desktop's CHILD -- because a
+runuser that spawned the program itself would print a pid just the same.
+
 The second is that an unknown subcommand is REPORTED. That distinction
 was dead for months -- the kernel cleared the incoming flags before
 reading them, so WIN_DEBUG_F_UNKNOWN never arrived and `gui
@@ -29,7 +36,8 @@ ON DEMAND: it attaches to a running vm.py guest and needs a desktop up.
 # ATTACHES to a running guest and needs a desktop up. Its
 # load-bearing check compares its answer against the SERIAL
 # console's for the same subcommand.
-RUNNER = {"covers": "/bin/guictl against the console's `gui`", "parallel": True, "shared_vm": True}
+RUNNER = {"covers": "/bin/guictl against the console's `gui`, who may ask it, and "
+                     "`runuser --desktop`", "parallel": True, "shared_vm": True}
 
 import argparse
 import os
@@ -122,6 +130,34 @@ def main():
     theirs = clean(run("gui compositor", raw=True), "compositor")
     check("ring 3 and the serial console give the SAME answer",
           mine and mine == theirs, f"guictl={mine} console={theirs}")
+
+    # --- who may ask -----------------------------------------------------
+    # `as` is the debug console's (runuser -u), so --raw. `greeter` is an
+    # account that is neither root nor the signed-in desktop's.
+    out = run("as greeter guictl spawn /bin/true", raw=True)
+    check("another account is refused what ACTS on the desktop",
+          "acts on this desktop" in out and "spawned" not in out, out[:160])
+    out = run("as greeter guictl state", raw=True)
+    check("...and still gets the reports", "screen " in out, out[:120])
+    out = run("as user guictl spawn /bin/true", raw=True)
+    check("the desktop's own account may", "spawned" in out, out[:160])
+
+    # --- runuser --desktop ---------------------------------------------------
+    comp = re.search(r"compositor: pid (\d+)", run("guictl compositor"))
+    out = run("runuser --desktop sleep 30")
+    pid = re.search(r"^(\d+)$", out, re.M)
+    check("runuser --desktop prints the pid", pid, out[:160])
+    if pid and comp:
+        row = re.search(rf"^\s*{pid.group(1)}\s+(\S+)\s+(\d+)\s", run("ps -u"), re.M)
+        check("...of a child OF THE DESKTOP, as its account",
+              row and row.group(1) == "user" and row.group(2) == comp.group(1),
+              f"ps row {row.groups() if row else None}, compositor {comp.group(1)}")
+        run(f"kill {pid.group(1)}")
+    out = run("runuser --desktop -u greeter true")
+    check("-u another account is refused, naming whose desktop it is",
+          "the desktop is user's, not greeter's" in out, out[:160])
+    out = run("as user runuser --desktop true", raw=True)
+    check("runuser --desktop is root's alone", "may only be used by root" in out, out[:160])
 
     passed = sum(1 for _, ok in results if ok)
     print(f"guictl_test: {passed}/{len(results)} checks passed")

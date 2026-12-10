@@ -17,7 +17,9 @@ The first operand ends the options: `sudo ls -l` gives `-l` to `ls`.
 ## Description
 
 Runs COMMAND as root, after the person at the machine allows it. **It
-is not setuid sudo**: there is no sudoers file and no `-u`. It asks
+is not setuid sudo**: there is no sudoers file and no `-u` -- root
+runs a command as another account with `runuser` (`runuser.md`),
+in the person's desktop with `runuser --desktop`. It asks
 `privd`, the root broker (`privd.md`), to let it start exactly this
 command line elevated, and the command then runs as sudo's own child --
 on its terminal, in its foreground group, with its exit status.

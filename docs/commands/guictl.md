@@ -58,6 +58,19 @@ from the same table that dispatches them -- among them `windows`,
 `userland/apps/system/toywm/wm_debug.c` works here the day it lands, with no edit to
 this program.
 
+**Who may ask.** Root, and the account the desktop runs as, may use
+every command. Another account -- one signed in over telnet while
+someone else has the desktop -- gets the plain reports (`windows`,
+`state`, `menu`, `taskbar`, the tray's flyouts: the rows `wm_debug.c`
+declares with `REPORT`) and is refused the rest, everything that ACTS
+among them: `gui: spawn acts on this desktop -- only root or its own
+account may ask`. A `spawn` or a `key` would otherwise run as the
+desktop's account, with its seat (X11's `xhost +`). The command line is
+one diagnostic line (`DIAG_CMD_LEN` in `abi/diag_abi.h`); a longer one
+is refused (`the command is longer than the window manager takes`), not
+cut. `runuser --desktop` (`runuser.md`) is the way for root to start a
+program in the person's desktop.
+
 **`move` and `warp` are not the same verb.** `move` injects a position
 at the compositor's event loop, where it overrides the pointer for the
 ONE iteration that consumes it -- right for a click, and useless for a

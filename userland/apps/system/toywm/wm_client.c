@@ -21,6 +21,7 @@
 #include "wm_login.h"
 #include "leave_page.h"   // WIN_REQ_LEAVE
 #include <errno.h>
+#include <unistd.h>   // geteuid(): whose desktop this is, against a diag asker
 #include "wm_prof.h"
 #include "crash_notice.h"
 #include "wm_thumb.h"
@@ -2152,8 +2153,10 @@ void wm_client_poll_debug(void) {
 
     static char reply[DIAG_REPLY_MAX];
     wm_debug_unprivileged = (q.flags & DIAG_F_UNPRIVILEGED) != 0;
+    wm_debug_foreign = q.uid != 0 && q.uid != (uint32_t)geteuid();
     int n = wm_client_debug_command(q.text, reply, sizeof reply);
     wm_debug_unprivileged = 0;
+    wm_debug_foreign = 0;
 
     struct diag_msg r;
     if (n < 0) {

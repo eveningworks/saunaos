@@ -27,6 +27,7 @@ static void cmd_open(struct dbg_out *o, const char *name) {
 // shown (wm_priv.h). Prints the policy, whether privd has us as its
 // agent, and how many questions came.
 int wm_debug_unprivileged;
+int wm_debug_foreign;
 
 static void cmd_prompt(struct dbg_out *o, const char *arg) {
     if (arg && wm_debug_unprivileged) {   // it would answer privd for the person

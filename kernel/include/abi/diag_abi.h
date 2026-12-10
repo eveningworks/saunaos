@@ -75,7 +75,8 @@
 #define DIAG_F_PENDING  0x04
 // On DIAG_TAKE: the command came from a ring-3 process whose euid is not
 // 0. A provider refuses what only the console and root may change -- the
-// desktop's `gui prompt`, which would answer privd for the person.
+// desktop's `gui prompt`, which would answer privd for the person. `uid`
+// below says WHICH account asked.
 #define DIAG_F_UNPRIVILEGED 0x08
 
 // `pid` for a request originating in the kernel itself rather than in a
@@ -87,7 +88,12 @@ struct diag_msg {
     uint32_t type;   // DIAG_* going in, DIAG_OUT coming back
     uint32_t flags;  // DIAG_F_*, reply only
     uint32_t len;    // bytes valid in `text`, reply only
-    uint32_t reserved; // must be 0; keeps the struct 8-byte aligned
+    // On DIAG_TAKE: the asker's euid -- 0 for root and for the serial
+    // console -- SO_PEERCRED's answer, which a provider needs to refuse
+    // another account what only its own may do (the desktop's `gui
+    // spawn`, which starts a program as the desktop's account). Ignored
+    // going in.
+    uint32_t uid;
 
     // WHICH PROVIDER. Read on DIAG_CMD, DIAG_CLAIM and DIAG_RELEASE, and
     // ignored on the rest -- a drain belongs to the caller that started

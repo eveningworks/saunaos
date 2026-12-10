@@ -20,6 +20,7 @@ wrong looks like the guest being broken.
     python3 tools/dev/remote.py --host <machine-ip> put build/userland/utils/ls /bin/ls
     python3 tools/dev/remote.py --host <machine-ip> get /tmp/crash.log ./crash.log
     python3 tools/dev/remote.py --host <machine-ip> screenshot shot.png
+    python3 tools/dev/remote.py --host <machine-ip> launch --shot s.png /bin/wm/apps/notepad
     python3 tools/dev/remote.py --host <machine-ip> shell     # interactive
 
 WHAT IT IS NOT
@@ -46,8 +47,10 @@ guest echoes back is a frame the guest cannot accidentally produce.
 """
 import argparse
 import hashlib
+import json
 import os
 import re
+import shlex
 import socket
 import sys
 import tempfile
@@ -789,6 +792,64 @@ def do_screenshot(a, host, tport, fport, timeout):
     if rc == 0:
         print(f"{a.local} ({os.path.getsize(a.local)} bytes)")
     return rc
+
+
+def _windows(sess, timeout):
+    """`guictl windows --json`'s list; [] when it did not parse (a klog
+    line through the reply, a desktop between frames)."""
+    for line in reversed(sess.run("guictl windows --json", timeout)):
+        try:
+            return json.loads(line).get("windows", [])
+        except ValueError:
+            continue
+    return []
+
+
+def do_launch(a, host, tport, fport, timeout):
+    """A program started BY THE SIGNED-IN DESKTOP, as its own launch.
+
+    The session here is root (sign_in()), and a program root starts reads
+    root's settings and is no part of the person's session. `runuser
+    --desktop` hands the command to the desktop instead -- the child is
+    the desktop's, with its account, session, seat and environment
+    (docs/commands/runuser.md) -- and prints the pid. This waits for a
+    window with a presented first frame: the one titled --title, else the
+    first one that pid owns. A single-instance app's second copy hands
+    over to the window already open and exits, so name its --title.
+    """
+    cmd = "runuser --desktop " + (f"-u {shlex.quote(a.user)} " if a.user else "")
+    cmd += " ".join(shlex.quote(w) for w in a.command)
+    sess = Session(host, tport, timeout)
+    try:
+        out = sess.run(cmd, timeout)
+        pid = int(out[-1]) if out and out[-1].strip().isdigit() else 0
+        if not pid:
+            print("remote: " + ("\n".join(out) or "runuser said nothing"), file=sys.stderr)
+            return 1
+        print(f"launched pid {pid}")
+        win = None
+        deadline = time.time() + a.wait
+        while time.time() < deadline:
+            for w in _windows(sess, timeout):
+                mine = w.get("title") == a.title if a.title else w.get("client_pid") == pid
+                if mine and w.get("first_frame", {"w": 1}).get("w", 1) > 0:
+                    win = w
+                    break
+            if win:
+                break
+            time.sleep(0.3)
+    finally:
+        sess.close()
+    if not win:
+        want = f'"{a.title}"' if a.title else f"pid {pid}"
+        print(f"remote: no window from {want} within {a.wait:g} s", file=sys.stderr)
+        return 1
+    print(f'window "{win.get("title")}" (pid {win.get("client_pid")})')
+    if not a.shot:
+        return 0
+    shot = argparse.Namespace(local=a.shot, format=None, window=False, pointer=False,
+                              scanout=False, region=None, delay=0)
+    return do_screenshot(shot, host, tport, fport, timeout)
 
 
 def do_get(host, port, remote, local, timeout, drop_ack_once=(), stale_ack_once=()):
@@ -1808,6 +1869,17 @@ def main():
     sc.add_argument("--format", choices=("png", "qoi"), default=None,
                     help="default: from the filename's extension")
 
+    la = sub.add_parser("launch", help="start a program in the signed-in desktop, "
+                        "as its own launch, and wait for its window")
+    la.add_argument("command", nargs=argparse.REMAINDER,
+                    help="the program and its arguments, looked up on the machine's PATH")
+    la.add_argument("--user", help="only if the desktop is this account's")
+    la.add_argument("--title", help="the window to wait for (else the first the pid "
+                    "owns; name it for a single-instance app)")
+    la.add_argument("--wait", type=float, default=20.0, metavar="SECONDS",
+                    help="how long the window may take (default 20)")
+    la.add_argument("--shot", metavar="FILE", help="then capture the screen to FILE")
+
     sub.add_parser("shell", help="an interactive session (Ctrl-] quits)")
 
     rb = sub.add_parser("reboot", help="restart the machine, optionally into "
@@ -1845,6 +1917,10 @@ def main():
                             prune=a.prune)
         if a.cmd == "screenshot":
             return do_screenshot(a, a.host, a.telnet_port, a.tftp_port, a.timeout)
+        if a.cmd == "launch":
+            if not a.command:
+                ap.error("launch: name the program")
+            return do_launch(a, a.host, a.telnet_port, a.tftp_port, a.timeout)
         if a.cmd == "shell":
             return do_shell(a.host, a.telnet_port, a.timeout)
         if a.cmd == "reboot":

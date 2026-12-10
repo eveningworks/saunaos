@@ -291,6 +291,11 @@ int wm_debug_dispatch_out(char *line, struct dbg_out *o) {
         const struct dbg_cmd *c = &DEBUG_CMDS[i];
         if (!c->name || k_strcmp(c->name, sub) != 0) continue;
         if (c->report) { c->report(o, wants_json(p)); return 1; }
+        if (wm_debug_foreign && c->run != run_help) {   // wm_debug.h
+            dbg_out_printf(o, "gui: %s acts on this desktop -- only root or its own account may ask\r\n",
+                           c->name);
+            return 1;
+        }
         return c->run(o, p);
     }
     return 0;

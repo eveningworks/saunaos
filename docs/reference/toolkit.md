@@ -56,6 +56,7 @@
 | `udecl.h` | udecl -- a small DECLARATIVE TREE file: one node per line, a block of children in braces. |
 | `udes.h` | DES (FIPS 46-3), one 64-bit block at a time -- for the protocols that still require it, which here means VNC's password check (RFB 7.2.2). |
 | `udevice.h` | THE MACHINE'S DEVICES, as one list -- what /bin/devctl prints and the Device Manager shows. |
+| `udiag.h` | A client of the diagnostic registry (abi/diag_abi.h): one command line to a provider by NAME -- `gui` is the desktop, `snd` soundd -- and its whole reply. |
 | `udirs.h` | THE PERSONAL FOLDERS -- Desktop, Documents, Music, Pictures, Videos, Downloads and Screenshots -- asked for BY NAME, never by path: XDG's user-dirs (`xdg-user-dir MUSIC`) and Windows' Known Folders. |
 | `udiskops.h` | A BATCH OF DISK CHANGES, queued and then run in order: create, delete, resize and format, each on one partition -- GParted's and KDE Partition Manager's pending operations. |
 | `udiskscan.h` | What is on this machine's disks, read in one pass: every whole disk (model, size, table kind), its partitions (where, what role, which block device), what is mounted on each and how full, and the v... |

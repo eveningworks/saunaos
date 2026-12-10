@@ -2380,3 +2380,43 @@ setting's own key in its own file FOR THE CALLING TASK
 (`etc_config_hold_begin()`), so another task's write made while an apply
 sleeps still lands. An `apply` that persisted through anything else would
 leak a person's value into `/etc`.
+
+## Root starts a program in the person's desktop by asking the desktop, and the desktop asks who is asking
+
+**The problem (2026-12-10):** a root session -- `remote.py`'s telnet --
+had no way to start a GUI program as the signed-in person. `runuser -u`
+gave the account but no login session, no seat and root's environment,
+so the program read and wrote the wrong files and Sign out did not end
+it. Linux's `runuser` has the same gap (no logind session, no
+`WAYLAND_DISPLAY`); `machinectl shell user@` opens a NEW session, not
+the desktop's; `systemd-run --user --machine=user@` has the person's own
+service manager start it, so it inherits that manager's environment.
+Windows starts a task "only when the user is logged on" with the user's
+interactive token in their session (`WTSQueryUserToken` +
+`CreateProcessAsUser`, SYSTEM's alone).
+
+**Picked: the desktop starts it** -- `runuser --desktop`, through the
+compositor's existing `gui spawn`. The child is the compositor's, so it
+has the account, session, seat, environment and folder a Start-menu
+launch has, with nothing to keep in step.
+
+**And the compositor checks the asker.** `gui spawn`, `key` and `click`
+were open to every account, so anyone signed in over telnet could start
+programs as the desktop's account with its seat -- X11's `xhost +`.
+The kernel now stamps the asker's euid on the diagnostic message
+(`diag_msg.uid`, SO_PEERCRED's answer), and toywm gives another
+account its `REPORT` rows and refuses every `RUN` row.
+
+**Considered and dropped:**
+
+- **`runuser --session`: root builds the session's identity** --
+  the compositor's uid and session id and `CRED_SEAT` through
+  `SPAWN_CREDS`, the environment from the account's login -- Windows'
+  `CreateProcessAsUser` shape. It would return output and an exit
+  status to the terminal, but the environment would be the login's, not
+  the desktop's (`UGFX_SIMD`, what the compositor set), and every later
+  change to a session's identity would need copying in a second place.
+- **Read-only `RUN` rows open to every account too** (`widgets`,
+  `probe`, `compositor`): a second per-row flag kept right by hand. A
+  `REPORT` row is read-only by construction, so the table already draws
+  the line.

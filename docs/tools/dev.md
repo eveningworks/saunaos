@@ -98,6 +98,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
       python3 tools/dev/remote.py --host <machine-ip> put build/userland/utils/ls /bin/ls
       python3 tools/dev/remote.py --host <machine-ip> get /tmp/crash.log ./crash.log
       python3 tools/dev/remote.py --host <machine-ip> screenshot shot.png
+      python3 tools/dev/remote.py --host <machine-ip> launch --title "Retro Launcher" --shot rl.png /bin/wm/apps/retrolauncher
       python3 tools/dev/remote.py --host <machine-ip> shell      # Ctrl-] quits
       python3 tools/dev/remote.py --host <machine-ip> sync seed/sync/bin /bin
       python3 tools/dev/remote.py --host <machine-ip> sync --delete --dry-run seed/sync/bin /bin
@@ -115,6 +116,20 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   off at `--timeout` with the tail saying which step it stopped at.
   `--no-reboot` stages only. A 503 from the server is a stale build:
   `make iso`, not just `make all`.
+
+  **`launch` STARTS A PROGRAM AS THE PERSON WOULD, not as root.** The
+  session is root, and a program root starts reads root's settings and
+  is no part of the desktop's session. `launch` runs `runuser
+  --desktop` (`docs/commands/runuser.md`): the signed-in desktop starts
+  it as its own child, with its account, session, seat and
+  environment. It then waits up to `--wait` seconds (20) for a window
+  with a presented first frame -- the one titled `--title`, else the
+  first the new pid owns -- and with `--shot FILE` takes a screenshot.
+  A single-instance app (Retro Launcher) hands over to the window
+  already open and exits, so name its `--title`. `--user ACCOUNT`
+  refuses when the desktop is someone else's. Options go BEFORE the
+  program: everything after it is the program's. The program is looked
+  up on ROOT's `PATH`, which has no `/bin/wm`: give an app its path.
 
   **`reboot --entry` is one boot**: GRUB clears the choice before it
   boots it (`docs/commands/reboot.md`), so a session can take a laptop
