@@ -58,7 +58,7 @@ static void vscreen_of(const struct dos16 *d, struct vscreen *v) {
     v->text = !vga16_graphics(d);
     v->w = 640;
     if (v->text) {
-        v->h = DOS16_ROWS * 8;
+        v->h = (d->mem[BDA(0x84)] + 1) * 8;           // the BIOS's rows, 8 mouse lines each (80x50: 400)
         v->xshift = d->mem[BDA(0x4A)] == 40 ? 4 : 3;
         v->yshift = 3;
         return;
@@ -644,7 +644,7 @@ void mouse16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
         // for 0Ah's hardware cursor, the VGA's cursor moved there in its scan lines, as MOUSE.COM
         // programs the CRTC: one cursor on the screen, the program's own hidden while it shows.
         unsigned col = (unsigned)m->x >> v.xshift, row = (unsigned)m->y >> v.yshift;
-        if (col >= s->cols || row >= DOS16_ROWS) return;
+        if (col >= s->cols || row >= s->rows) return;
         if (m->text_hw) {
             uint8_t start = m->hw_start, end = m->hw_end;
             bios16_cursor_lines(&start, &end);

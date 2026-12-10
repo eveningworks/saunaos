@@ -19,7 +19,11 @@
 // through `host_cs`, the one code selector cpu16 lets run a BOP (cpu16.h's bop_cs). A default
 // vector, an exception's default handler and every return address the host hands out live there.
 //
-// One client at a time, as most DOS programs need; a second mode switch fails.
+// CLIENTS NEST: a client a running one started (gcc's cc1) is pushed over it, as Windows' DOS boxes
+// and NTVDM nest them -- its own vectors, handlers, callbacks, memory and frames, the descriptor table
+// shared. Its end puts back the table copied at its mode switch, which frees exactly its selectors, and
+// the parent's routes. The parent waits in real mode under it (in its EXEC); one program switches once,
+// and a RESIDENT client (RTM) still refuses a second: its callbacks serve the programs after it.
 #include "dos16.h"
 #include "dossnap16.h"
 #include "jit16.h"
@@ -100,6 +104,8 @@ struct dos16_dpmi {
     unsigned ndosmem, capdosmem;
     char exc_why[96];             // the fault an exception handler was given, for its default's report
     struct cpu16_desc bda;        // selector 0040h's: cpu16's gdt40 while this client runs
+    struct dos16_dpmi *parent;    // the client that started this one, waiting under it; 0 the first
+    struct cpu16_desc *table_was; // a nested client's: the descriptor table at its mode switch
 };
 
 static const uint8_t ROUTED[3] = { 0x1C, 0x23, 0x24 };
@@ -306,24 +312,48 @@ static void free_all(struct dos16 *d) {
     if (!p) return;
     for (unsigned i = 0; i < p->nblocks; i++) {
         uint8_t *b = cpu16_linear_ptr(&d->cpu, p->blocks[i], 1);
-        if (b && lin16_size_of(b)) lin16_free(b);
+        if (b && lin16_size_of(b)) {
+            dos16_ext_held(d, DOS16_EXT_DPMI, -(int64_t)lin16_size_of(b));
+            lin16_free(b);
+        }
     }
-    d->ext_held[DOS16_EXT_DPMI] = 0;                   // the program's blocks: the host's stack is not one
+    if (!p->parent) d->ext_held[DOS16_EXT_DPMI] = 0;   // the program's blocks: the host's stack is not one
     if (p->pm_stack_mem) lin16_free(p->pm_stack_mem);
     free(p->fr);
     free(p->blocks);
     free(p->segsel);
     free(p->dosmem);
+    free(p->table_was);
     if (d->cpu.gdt40 == &p->bda) d->cpu.gdt40 = 0;
     d->cpu.freed_null = 0;
     d->cpu.code_writes = 0;
+    d->dpmi = p->parent;
     free(p);
-    d->dpmi = 0;
 }
 
 void dosdpmi16_free(struct dos16 *d) {
-    free_all(d);
+    while (d->dpmi) free_all(d);
     d->cpu.bop_cs = 0;
+}
+
+int dosdpmi16_nested(const struct dos16 *d) { return d->dpmi && d->dpmi->parent; }
+
+// Callback i held by a client waiting under the running one.
+static int cb_below(const struct dos16_dpmi *p, unsigned i) {
+    for (const struct dos16_dpmi *q = p->parent; q; q = q->parent)
+        if (q->cb[i].used) return 1;
+    return 0;
+}
+
+// A client's routes in real mode's vectors (on), or the vectors they replaced: a nested client starts
+// on the ones its parent found, and its parent's go back at its end.
+static void routes_set(struct dos16 *d, const struct dos16_dpmi *p, int on) {
+    for (unsigned k = 0; k < 3; k++) {
+        if (!p->route_old[k]) continue;
+        uint32_t v = on ? pair(DOS16_BIOS_SEG, (uint16_t)(STUB_RM_ROUTE + k * 6)) : p->route_old[k];
+        wr16(d, ROUTED[k] * 4u, (uint16_t)v);
+        wr16(d, ROUTED[k] * 4u + 2, (uint16_t)(v >> 16));
+    }
 }
 
 // A client that stays resident (Borland's RTM, which serves the programs after it through INT 2Fh
@@ -332,6 +362,10 @@ void dosdpmi16_free(struct dos16 *d) {
 void dosdpmi16_resident(struct dos16 *d, uint16_t psp) {
     struct dos16_dpmi *p = d->dpmi;
     if (!p || p->psp != psp) return;
+    if (p->parent) {                                    // nested: its parent's machine back, as at any end
+        dosdpmi16_ended(d, psp);
+        return;
+    }
     p->resident = 1;
     p->nfr = 0;
     set_mode(&d->cpu, 1);
@@ -347,19 +381,22 @@ void dosdpmi16_ended(struct dos16 *d, uint16_t psp) {
     if (!p || p->psp != psp) return;
     struct cpu16 *c = &d->cpu;
     if (psp >= DOS16_FIRST_MCB && psp < DOS16_MEM_TOP) wr16(d, psp * 16u + 0x2C, p->env_seg);
-    for (unsigned k = 0; k < 3; k++) {
-        if (p->route_old[k]) {
-            wr16(d, ROUTED[k] * 4u, (uint16_t)p->route_old[k]);
-            wr16(d, ROUTED[k] * 4u + 2, (uint16_t)(p->route_old[k] >> 16));
-        }
-    }
+    routes_set(d, p, 0);
+    struct dos16_dpmi *parent = p->parent;
+    if (parent) memcpy(c->desc, p->table_was, CPU16_MAX_DESC * sizeof *c->desc);
+    else memset(c->desc, 0, CPU16_MAX_DESC * sizeof *c->desc);   // every selector was the client's or its host's
     free_all(d);
-    // Every selector was the client's or made for it.
-    memset(c->desc, 0, CPU16_MAX_DESC * sizeof *c->desc);
     cpu16_desc_changed(c);
-    c->bop_cs = 0;
-    c->intr = 0;
-    c->intr_delivers = 0;
+    if (parent) {                                       // the parent's machine, as its mode switch set it
+        routes_set(d, parent, 1);
+        c->bop_cs = parent->host_cs;
+        c->gdt40 = &parent->bda;
+        c->freed_null = c->code_writes = 1;
+    } else {
+        c->bop_cs = 0;
+        c->intr = 0;
+        c->intr_delivers = 0;
+    }
     set_mode(c, 1);
     if (c->jit) jit16_flush(c);
 }
@@ -371,14 +408,21 @@ static int mode_switch(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint16_t ip = cpu16_pop(c), cs = cpu16_pop(c);
     if (c->fault) return -1;
-    if (d->dpmi) {                                      // one client at a time
+    struct dos16_dpmi *parent = d->dpmi, *p = 0;
+    struct cpu16_desc *was = 0;
+    // A second switch by the client's own program fails; one by a program it started nests.
+    if (parent && !parent->resident && parent->psp != d->psp && (was = malloc(CPU16_MAX_DESC * sizeof *was)))
+        memcpy(was, c->desc, CPU16_MAX_DESC * sizeof *was);
+    if ((!parent || was) && !(p = calloc(1, sizeof *p))) free(was);
+    if (!p) {
         c->flags |= F_CF;
         c->sreg[S_CS] = cs;
         c->ip = ip;
         return 0;
     }
-    struct dos16_dpmi *p = calloc(1, sizeof *p);
-    if (!p) { c->flags |= F_CF; c->sreg[S_CS] = cs; c->ip = ip; return 0; }
+    p->parent = parent;
+    p->table_was = was;
+    if (parent) routes_set(d, parent, 0);
     d->dpmi = p;
     p->bda = (struct cpu16_desc){ .kind = D_DATA, .flags = CPU16_DF_LIN, .lin = 0x400, .limit = 0xFFFF,
                                   .owner = OWNER_HOST };
@@ -890,10 +934,12 @@ static int pm_int21(struct dos16 *d) {
     int r = dos16_int21(d);
     if (brk && !d->break_pending) d->break_pending = 1;
     if (r < 0 || c->fault) return r;
+    bios16_trace_dos(d, ah);
     // Answers that are a segment: 34h's InDOS flag, 52h's list of lists, 63h's lead-byte table, 5D06h's
     // swappable data area.
     if (ah == 0x34 || ah == 0x52) c->sreg[S_ES] = seg_sel(d, c->sreg[S_ES]);
     if ((ah == 0x63 || (ah == 0x5D && al == 0x06)) && !(c->flags & F_CF)) c->sreg[S_DS] = seg_sel(d, c->sreg[S_DS]);
+    if ((ah == 0x1B || ah == 0x1C) && (uint8_t)c->r[R_AX].w != 0xFF) c->sreg[S_DS] = seg_sel(d, c->sreg[S_DS]);
     return 0;
 }
 
@@ -998,7 +1044,7 @@ int dosdpmi16_int31(struct dos16 *d) {
     case 0x0302: return call_real(d, 2);
     case 0x0303: {                                       // a real-mode callback
         for (unsigned i = 0; i < NCB; i++) {
-            if (p->cb[i].used) continue;
+            if (p->cb[i].used || cb_below(p, i)) continue;
             p->cb[i].used = 1;
             p->cb[i].proc = (struct vec){ c->sreg[S_DS], reg_esi(d) };
             p->cb[i].st = (struct vec){ c->sreg[S_ES], reg_edi(d) };
@@ -1153,7 +1199,9 @@ static int callback(struct dos16 *d, unsigned i) {
     struct cpu16 *c = &d->cpu;
     struct dos16_dpmi *p = d->dpmi;
     if (i >= NCB || !p->cb[i].used) {
-        cpu16_set_fault(c, FAULT_API, "DPMI: a real-mode callback that was freed");
+        cpu16_set_fault(c, FAULT_API, i < NCB && cb_below(p, i)
+                                          ? "DPMI: a real-mode callback of the program waiting under this one"
+                                          : "DPMI: a real-mode callback that was freed");
         return -1;
     }
     uint8_t *s = pm_ptr(d, p->cb[i].st.sel, p->cb[i].st.off, RS_SIZE);
@@ -1362,6 +1410,7 @@ void dosdpmi16_snap_save(struct dos16 *d, struct snap16_w *w) {
     snap16_u32(w, sizeof *p->fr);
     snap16_u32(w, p != 0);
     if (!p) return;
+    if (p->parent) { snap16_fail(w, "a DPMI program started another, which is still running"); return; }
     struct dos16_dpmi *t = malloc(sizeof *t);         // 3 KiB of vectors: not the stack's
     if (!t) { snap16_fail(w, "no memory for the snapshot"); return; }
     *t = *p;
@@ -1370,6 +1419,7 @@ void dosdpmi16_snap_save(struct dos16 *d, struct snap16_w *w) {
     t->blocks = 0;
     t->segsel = 0;
     t->dosmem = 0;
+    t->table_was = 0;
     t->capfr = t->capblocks = t->capsegsel = t->capdosmem = 0;
     snap16_put(w, t, sizeof *t);
     free(t);
@@ -1403,6 +1453,8 @@ int dosdpmi16_snap_load(struct dos16 *d, struct snap16_r *r) {
     p->blocks = 0;
     p->segsel = 0;
     p->dosmem = 0;
+    p->parent = 0;
+    p->table_was = 0;
     d->dpmi = p;                                      // freed with the machine, whatever follows
     p->pm_stack_mem = snap16_rarena(r, d->cpu.lin, d->cpu.lin_size, snap16_ru32(r), PM_STACK);
     unsigned nfr = p->nfr, nb = p->nblocks, ns = p->nsegsel, nd = p->ndosmem;

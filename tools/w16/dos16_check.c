@@ -807,9 +807,20 @@ static int run_file(int argc, char **argv) {
         free(img);
         return 0;
     }
+    static uint32_t tpx[DOS16_PIX_W * DOS16_PIX_H];
+    if ((ppm && !every) || *probe) vga16_render_text(&s, 0, 1, tpx);
+    if (*probe) {                                     // a text screen's geometry, and its pixels as the window has them
+        printf("text %ux%u cell %u%s\n", s.cols, s.rows, s.char_h, s.dot8 ? " dot8" : "");
+        for (const char *p = probe; *p;) {
+            unsigned x, y;
+            if (sscanf(p, "%u,%u", &x, &y) != 2) break;
+            if (x < DOS16_PIX_W && y < DOS16_PIX_H) printf("pixel %u %u %06x\n", x, y, (unsigned)tpx[y * DOS16_PIX_W + x]);
+            p = strchr(p, ';');
+            if (!p) break;
+            p++;
+        }
+    }
     if (ppm && !every) {                              // a text screen's last picture too, as the window draws it
-        static uint32_t tpx[DOS16_PIX_W * DOS16_PIX_H];
-        vga16_render_text(&s, 0, 1, tpx);
         FILE *f = fopen(ppm, "wb");
         if (f) {
             fprintf(f, "P6\n%u %u\n255\n", DOS16_PIX_W, DOS16_PIX_H);
@@ -825,13 +836,13 @@ static int run_file(int argc, char **argv) {
     for (const char *p = cells; *p;) {
         unsigned r, c;
         if (sscanf(p, "%u,%u", &r, &c) != 2) break;
-        if (!s.gfx && r < DOS16_ROWS && c < s.cols)
+        if (!s.gfx && r < s.rows && c < s.cols)
             printf("cell %u %u %02x %02x\n", r, c, s.cells[(r * s.cols + c) * 2], s.cells[(r * s.cols + c) * 2 + 1]);
         p = strchr(p, ';');
         if (!p) break;
         p++;
     }
-    for (int r = 0; r < DOS16_ROWS; r++) {
+    for (int r = 0; r < (s.gfx ? DOS16_ROWS : s.rows); r++) {
         char line[DOS16_COLS + 1];
         dos16_row_text(&s, r, line, sizeof line);
         if (!line[0]) continue;

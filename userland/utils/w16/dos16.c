@@ -513,7 +513,7 @@ void dos16_row_text(const struct dos16_screen *s, int r, char *out, unsigned cap
 // --- DOS's data, below the first MCB ----------------------------------------------
 
 _Static_assert(DOS16_DATA_SEG > 0x0070u && DOS16_MSCD_OFF + 22 <= (DOS16_FIRST_MCB - DOS16_DATA_SEG) * 16u &&
-               DOS16_MSCD_OFF >= DOS16_CLOCK_OFF + 18,
+               DOS16_MSCD_OFF >= DOS16_CLOCK_OFF + 18 && DOS16_MEDIA_OFF >= DOS16_MSCD_OFF + 22,
                "DOS's data lies above IO.SYS's 0070h and fits below the first MCB");
 
 // The tables INT 21h hands out pointers to: an empty DBCS table, the US code page 437's uppercase
@@ -523,6 +523,7 @@ static void dos_data_init(struct dos16 *d) {
     wr16(d, at(DOS16_DATA_SEG, DOS16_DBCS_OFF), 0);
     memset(base + DOS16_SDA_OFF, 0, 0x20);
     base[DOS16_CASEMAP_OFF] = 0xCB;                    // the case map: a RETF, every character as it is
+    base[DOS16_MEDIA_OFF] = 0xF8;
     // The list of lists, DOS 5's layout, as far as a program reads it (MEM walks the MCBs from -2 and
     // the device chain from NUL): no DPBs, CDSs or buffers to hand out (FFFF:FFFF), LASTDRIVE Z:,
     // booted from C:, a 386.
@@ -890,27 +891,46 @@ void dos16_release(struct dos16 *d) {
     memset(d->fcb_owner, 0, sizeof d->fcb_owner);
 }
 
+// The device a name opens, whatever its drive, folder or extension (C:NUL, \\TMP\\NUL.TXT), as DOS
+// found its character devices before any directory: its SFT slot, or -1 for a file.
+static int device_sft(const char *dos_name) {
+    static const struct { const char *name; uint8_t sft; } DEV[] = {
+        { "CON", SFT_CON }, { "NUL", SFT_AUX }, { "AUX", SFT_AUX }, { "COM1", SFT_AUX }, { "COM2", SFT_AUX },
+        { "COM3", SFT_AUX }, { "COM4", SFT_AUX }, { "CLOCK$", SFT_AUX }, { "PRN", SFT_PRN }, { "LPT1", SFT_PRN },
+        { "LPT2", SFT_PRN }, { "LPT3", SFT_PRN },
+    };
+    char dev[9];
+    size_t n = 0;
+    const char *base = strrchr(dos_name, '\\'), *slash = strrchr(dos_name, '/');
+    if (slash && (!base || slash > base)) base = slash;
+    base = base ? base + 1 : dos_name[0] && dos_name[1] == ':' ? dos_name + 2 : dos_name;
+    while (base[n] && base[n] != '.' && base[n] != ':' && n < 8) { dev[n] = (char)toupper((unsigned char)base[n]); n++; }
+    if (base[n] && base[n] != '.' && base[n] != ':') return -1;        // longer than any device's
+    dev[n] = 0;
+    for (unsigned i = 0; i < sizeof DEV / sizeof DEV[0]; i++)
+        if (!strcmp(dev, DEV[i].name)) return DEV[i].sft;            // AUX and COMn: nothing attached
+    return -1;
+}
+
 static int f3c(struct dos16 *d) {                      // create, open, create-new, extended open: a file into the JFT
     struct cpu16 *c = &d->cpu;
     uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8);
-    if (ah == 0x5B || ah == 0x6C) return bios16_not_implemented(d, 0x21);
-    if (ah == 0x3D && d->ems) {                        // EMM386's device: how a program finds EMS by name
-        const uint8_t *nm = cpu16_ptr(c, c->sreg[S_DS], c->r[R_DX].w, 1, 0);
-        char name[DOS_PATH];
-        unsigned k = 0;
-        for (; nm && k + 1 < sizeof name; k++) {
-            const uint8_t *ch = cpu16_ptr(c, c->sreg[S_DS], (uint16_t)(c->r[R_DX].w + k), 1, 0);
-            if (!ch || !*ch) break;
-            name[k] = (char)*ch;
-        }
-        name[k] = 0;
-        if (nm && ems16_is_device(d, name)) {          // a character device that answers IOCTL: NUL's entry will do
-            if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look
-            int h = new_handle(d, SFT_AUX);
-            if (h < 0) return fail(d, E_TOO_MANY);
-            c->r[R_AX].w = (uint16_t)h;
-            return ok(d);
-        }
+    uint16_t at = ah == 0x6C ? c->r[R_SI].w : c->r[R_DX].w;
+    char name[DOS_PATH];
+    int named = cpu16_str(c, c->sreg[S_DS], at, name, sizeof name) >= 0;
+    int sft = named ? device_sft(name) : -1;
+    // EMM386's device: how a program finds EMS by name -- a character device that answers IOCTL, as
+    // NUL's entry does.
+    if (named && ah == 0x3D && d->ems && ems16_is_device(d, name)) {
+        if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look
+        sft = SFT_AUX;
+    }
+    if (sft >= 0) {
+        int h = new_handle(d, (uint8_t)sft);
+        if (h < 0) return fail(d, E_TOO_MANY);
+        c->r[R_AX].w = (uint16_t)h;
+        if (ah == 0x6C) c->r[R_CX].w = 1;               // opened
+        return ok(d);
     }
     int r = w16_dos_file(c);
     if (r < 0) return r;
@@ -1433,17 +1453,8 @@ long dos16_read(struct dos16 *d, unsigned h, void *buf, unsigned n) {
 int dos16_redirect(struct dos16 *d, unsigned h, const char *dos_name, int how, uint8_t *saved) {
     uint8_t *j = jft(d, h);
     if (!j) return E_HANDLE;
-    char dev[9];
-    size_t n = 0;
-    const char *base = strrchr(dos_name, '\\');
-    base = base ? base + 1 : dos_name[0] && dos_name[1] == ':' ? dos_name + 2 : dos_name;
-    while (base[n] && base[n] != '.' && base[n] != ':' && n < 8) { dev[n] = (char)toupper((unsigned char)base[n]); n++; }
-    dev[n] = 0;
-    int sft;
-    if (!strcmp(dev, "CON")) sft = SFT_CON;
-    else if (!strcmp(dev, "NUL") || !strcmp(dev, "AUX") || !strncmp(dev, "COM", 3)) sft = SFT_AUX;   // nothing attached
-    else if (!strcmp(dev, "PRN") || !strncmp(dev, "LPT", 3)) sft = SFT_PRN;
-    else {
+    int sft = device_sft(dos_name);
+    if (sft < 0) {
         int fh = w16_open_dos(dos_name, how ? 1 : 0, how == 1, 0, 0);
         if (fh < 0 && how == 2) fh = w16_open_dos(dos_name, 1, 1, 0, 0);   // >> to a file not there makes it
         if (fh < 0) return -fh;
@@ -1522,6 +1533,44 @@ static int f55(struct dos16 *d) {
 
 // The volume serial number (00h, into DS:DX: an info level, the number, the label, "FAT16   "); 01h
 // setting one is taken and forgotten. The number is the drive's folder hashed, so it stays put.
+// 64h: DOS 3.2's device lookahead flag, and how a program asks whether it runs in OS/2's DOS box
+// (CX 636Ch): plain DOS changes nothing, so the program goes on as on DOS.
+static int f64(struct dos16 *d) {
+    (void)d;
+    return 0;
+}
+
+// Commit a file (68h, and 6Ah's DOS 4 copy): w16 writes through to the host file, so nothing is held.
+static int f68(struct dos16 *d) {
+    return sft_of(d, d->cpu.r[R_BX].w) < 0 ? fail(d, E_HANDLE) : ok(d);
+}
+
+// A drive's allocation (1Bh the current one, 1Ch DL's): 36h's made-up disk, DS:BX its media byte.
+static int f1c(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint8_t dl = (c->r[R_AX].w >> 8) == 0x1B ? 0 : (uint8_t)c->r[R_DX].w;   // 1Bh takes no drive
+    char drv = !dl ? w16_dos_cwd()[0] : (char)('A' + dl - 1);
+    if (dl > 26 || !w16_dos_root(drv)) {
+        set_al(d, 0xFF);
+        return 0;
+    }
+    set_al(d, 32);
+    c->r[R_CX].w = 512;
+    c->r[R_DX].w = 0x7FFF;
+    c->sreg[S_DS] = DOS16_DATA_SEG;
+    c->r[R_BX].w = DOS16_MEDIA_OFF;
+    return 0;
+}
+
+// Windows 95's long-name calls (71h) and its FAT32 ones (73h, OSR2): neither here, answered as MS-DOS
+// 7 without them did -- AX 7100h or 7300h, carry set -- so a program (DJGPP's libc, Dos Navigator)
+// falls back to 8.3 names and 36h. NTVDM and DOSBox answer 71h the same.
+static int f71(struct dos16 *d) {
+    d->cpu.r[R_AX].w &= 0xFF00;
+    bios16_ret_flag(d, F_CF, 1);
+    return 0;
+}
+
 static int f69(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint8_t al = (uint8_t)c->r[R_AX].w, bl = (uint8_t)c->r[R_BX].w;
@@ -1693,7 +1742,7 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x0F] = fcb16_int21, [0x10] = fcb16_int21, [0x11] = fcb16_int21, [0x12] = fcb16_int21, [0x13] = fcb16_int21,
     [0x14] = fcb16_int21, [0x15] = fcb16_int21, [0x16] = fcb16_int21, [0x17] = fcb16_int21, [0x21] = fcb16_int21,
     [0x22] = fcb16_int21, [0x23] = fcb16_int21, [0x24] = fcb16_int21, [0x27] = fcb16_int21, [0x28] = fcb16_int21,
-    [0x29] = fcb16_int21,
+    [0x29] = fcb16_int21, [0x71] = f71, [0x73] = f71, [0x64] = f64, [0x1B] = f1c, [0x1C] = f1c, [0x68] = f68, [0x6A] = f68,
 };
 
 int dos16_int1b(struct dos16 *d) {

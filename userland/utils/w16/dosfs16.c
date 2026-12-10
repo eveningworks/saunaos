@@ -445,9 +445,11 @@ void w16_dos_set_error(int e) { g_last_error = e; }
 static void dos_ok(struct cpu16 *c) { c->flags &= (uint16_t)~F_CF; }
 static int dos_err(struct cpu16 *c, int e) { c->flags |= F_CF; c->r[R_AX].w = (uint16_t)e; g_last_error = e; return 0; }
 
+// DS:DX's path, each '/' a backslash: DOS's own parser took either (DJGPP's programs send '/').
 static char *ds_dx_path(struct cpu16 *c) {
     char *s = malloc(DOS_PATH * 2);
     if (s && cpu16_str(c, c->sreg[S_DS], c->r[R_DX].w, s, DOS_PATH * 2) < 0) { free(s); return 0; }
+    for (char *p = s; p && *p; p++) if (*p == '/') *p = '\\';
     return s;
 }
 
@@ -494,7 +496,7 @@ static char **g_find_dirs;
 static unsigned g_find_ndirs;
 
 #define FIND_TAG 0xF6                            // byte 0 of a DTA w16's find wrote
-#define FIND_DONE 0xFFFF                         // its `next` once the search has ended (find_next())
+#define FIND_DONE 0xFF                           // its `next` once the search has ended (find_next())
 
 struct find { const char *host; char pattern[13]; unsigned next; uint8_t attr; };
 
@@ -515,7 +517,7 @@ static int find_load(const uint8_t *dta, struct find *f) {
     memcpy(f->pattern, dta + 1, 12);
     f->pattern[12] = 0;
     f->host = g_find_dirs[id];
-    f->next = (unsigned)(dta[15] | dta[16] << 8);
+    f->next = dta[15];
     f->attr = dta[17];
     return 0;
 }
@@ -527,8 +529,28 @@ static void find_store(uint8_t *dta, int dir_id, const char *pattern, unsigned n
     dta[13] = (uint8_t)dir_id;
     dta[14] = (uint8_t)(dir_id >> 8);
     dta[15] = (uint8_t)next;
-    dta[16] = (uint8_t)(next >> 8);
     dta[17] = attr;
+}
+
+// A sum of the name a find wrote at 1Eh, kept at byte 16: whether the program left that name alone.
+static uint8_t name_sum(const char *name) {
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < 12 && name[i]; i++) h = (h ^ (uint8_t)name[i]) * 16777619u;
+    return (uint8_t)(h ^ h >> 8 ^ h >> 16 ^ h >> 24);
+}
+
+// The name the last find returned, from the DTA's 1Eh: as written, or as Borland Pascal's Dos unit
+// rewrites it in place (a string: its length first) -- "" when neither is what the sum says was there.
+static void last_name(const uint8_t *p, char out[13]) {
+    snprintf(out, 13, "%.12s", (const char *)p + 30);
+    if (name_sum(out) == p[16]) return;
+    unsigned len = p[30];
+    if (len >= 1 && len <= 12) {
+        memcpy(out, p + 31, len);
+        out[len] = 0;
+        if (name_sum(out) == p[16]) return;
+    }
+    out[0] = 0;
 }
 
 // One part of a DOS name (the name or the extension) against that part of a pattern, as DOS compares
@@ -723,17 +745,18 @@ static int name_order_q(const void *a, const void *b) { return name_order(*(char
 // A FIND RESUMES AFTER THE NAME IT LAST RETURNED (the DTA's, at 1Eh), in one order of the folder's names:
 // a program that deletes each file it finds -- Ultima VII clearing GAMEDAT for a new game -- skips none,
 // as a FAT directory's entries stay where they are when one is deleted. Resuming by position skipped
-// every other file there. DTA byte 15: 0 the search's start, 1 resume after that name; bytes 18-20 its
-// place in the order, which breaks a tie only -- two host names the DTA's 12 characters cannot tell
-// apart (a long name, a case twin).
+// every other file there. DTA byte 15: 0 the search's start, 1 resume after that name; byte 16 the
+// name's sum; bytes 18-20 its place in the order, which breaks a tie -- two host names the DTA's 12
+// characters cannot tell apart (a long name, a case twin) -- and is where the search resumes when the
+// program changed the name (DOS's own resume was by position, from these reserved bytes alone).
 static int find_next(struct cpu16 *c) {
     uint8_t *p = dta_ptr(c, 43);
     if (!p) return -1;
     struct find f;
     if (find_load(p, &f) < 0 || f.next == FIND_DONE) return dos_err(c, 18);
     int dir_id = p[13] | p[14] << 8;
-    char after[13];
-    snprintf(after, sizeof after, "%s", f.next ? (const char *)p + 30 : "");
+    char after[13] = "";
+    if (f.next) last_name(p, after);
     uint32_t at = (uint32_t)(p[18] | p[19] << 8 | p[20] << 16);
     DIR *d = opendir(f.host);
     if (!d) return dos_err(c, 18);
@@ -758,6 +781,8 @@ static int find_next(struct cpu16 *c) {
         if (after[0]) {
             int o = name_order12(name, after);
             if (o < 0 || (o == 0 && i <= at)) continue;
+        } else if (f.next && i <= at) {
+            continue;
         }
         if (!all && !match83(f.pattern, name)) continue;
         char path[1100];
@@ -777,16 +802,21 @@ static int find_next(struct cpu16 *c) {
         uint16_t dt = tm ? (uint16_t)((tm->tm_year - 80) << 9 | (tm->tm_mon + 1) << 5 | tm->tm_mday) : 0;
         memcpy(p + 22, &t, 2);
         memcpy(p + 24, &dt, 2);
-        uint32_t size = st.st_size > 0xFFFFFFFF ? 0xFFFFFFFFu : (uint32_t)st.st_size;
+        uint32_t size = dir ? 0 : st.st_size > 0xFFFFFFFF ? 0xFFFFFFFFu : (uint32_t)st.st_size;   // a folder's is 0
         memcpy(p + 26, &size, 4);
         snprintf((char *)p + 30, 13, "%s", name);
         for (char *q = (char *)p + 30; *q; q++) *q = upper(*q);   // in capitals, as a FAT directory holds it
+        p[16] = name_sum((const char *)p + 30);
         found = 1;
     }
     for (size_t i = 0; i < n; i++) free(names[i]);
     free(names);
-    if (found) { dos_ok(c); return 0; }
-    p[15] = p[16] = 0xFF;                        // FIND_DONE: a later find-next says the same
+    if (found) {                                 // AX 0, as DOS answered (undocumented; DOSBox does the same)
+        c->r[R_AX].w = 0;
+        dos_ok(c);
+        return 0;
+    }
+    p[15] = FIND_DONE;                           // a later find-next says the same
     return dos_err(c, 18);                       // no more files
 }
 
@@ -987,6 +1017,29 @@ int w16_dos_file(struct cpu16 *c) {
         free(dos);
         if (h < 0) return dos_err(c, -h);
         c->r[R_AX].w = (uint16_t)h;
+        dos_ok(c);
+        return 0;
+    }
+    case 0x5B: case 0x6C: {                      // create a new file; extended open (DS:SI, BX mode, DX action)
+        int ext = ah == 0x6C;
+        char *dos = malloc(DOS_PATH * 2), host[1024];
+        if (dos && cpu16_str(c, c->sreg[S_DS], ext ? c->r[R_SI].w : c->r[R_DX].w, dos, DOS_PATH * 2) < 0) {
+            free(dos);
+            dos = 0;
+        }
+        if (!dos) return dos_err(c, E_PATH);
+        struct stat st;
+        int exists = !w16_dos_path(dos, host, sizeof host, 0, 0, 0) && stat(host, &st) == 0;
+        // DX's low nibble says what to do when it exists (0 fail, 1 open, 2 replace), its next when it
+        // does not (0 fail, 1 create); 5Bh is 6Ch's 10h.
+        unsigned act = ext ? c->r[R_DX].w : 0x10, how = exists ? (act & 15) : (act >> 4 & 15);
+        int e = exists && S_ISDIR(st.st_mode) ? E_ACCESS
+              : how == 0 ? (exists ? 0x50 : E_FILE) : how > (exists ? 2u : 1u) ? 1 : 0;
+        int h = e ? 0 : w16_open_dos(dos, ext ? c->r[R_BX].w & 3 : 2, !exists || how == 2, 0, 0);
+        free(dos);
+        if (e || h < 0) return dos_err(c, e ? e : -h);
+        c->r[R_AX].w = (uint16_t)h;
+        if (ext) c->r[R_CX].w = !exists ? 2 : how == 2 ? 3 : 1;
         dos_ok(c);
         return 0;
     }

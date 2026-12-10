@@ -63,7 +63,9 @@ static unsigned linear(struct dos16 *d) {
 }
 
 static void place(struct dos16 *d, unsigned at) {
-    if (at >= DOS16_COLS * DOS16_ROWS) at = DOS16_COLS * DOS16_ROWS - 1;
+    unsigned rows = d->mem[DOS16_BDA_SEG * 16u + 0x84] + 1u;      // the BIOS's: 25, or 50 with the 8x8 font
+    if (rows > DOS16_ROWS_MAX) rows = DOS16_ROWS;
+    if (at >= DOS16_COLS * rows) at = DOS16_COLS * rows - 1;
     bios16_cursor_set(d, at / DOS16_COLS, at % DOS16_COLS);
 }
 

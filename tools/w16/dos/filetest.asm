@@ -7,7 +7,11 @@
 ; files with no extension and one with, "A1." opened as A1, "A*." finding the
 ; four alone -- each deleted as it is found, none skipped, as Ultima VII clears
 ; its saves -- the folder removed and gone; the verify flag set and read; the
-; free space's sectors times bytes a positive 16-bit figure. Prints "FILES OK" and ends
+; free space's sectors times bytes a positive 16-bit figure. Then what DJGPP's libc asks: 71A0h
+; answers "no long names" (7100h, carry), 5Bh creates only a new file, 6Ch opens, replaces and
+; creates as DX says and says which in CX, 68h commits an open handle and refuses a closed one, a
+; find takes '/' between folders, and NUL with a drive and an extension (C:\NUL.TXT) opens the device,
+; which IOCTL says is one and which takes a write. Prints "FILES OK" and ends
 ; with 0, or names the step that failed and ends with 1. Runs in a folder of
 ; its own (the host check gives it one as C:).
         bits 16
@@ -216,6 +220,145 @@
         mov dx, s_free
         jmp bad
 .freeok:
+        mov dx, s_lfn                   ; Windows 95's long names: not here
+        mov ax, 71A0h
+        stc
+        int 21h
+        jnc bad
+        cmp ax, 7100h
+        jne bad
+
+        mov dx, s_new                   ; 5Bh: a new file, then refused for one that exists
+        mov ah, 5Bh
+        xor cx, cx
+        mov dx, newname
+        int 21h
+        mov dx, s_new
+        jc bad
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+        mov ah, 5Bh
+        xor cx, cx
+        mov dx, newname
+        int 21h
+        mov dx, s_new
+        jnc bad
+        cmp ax, 50h
+        jne bad
+
+        mov dx, s_ext                   ; 6Ch: open what exists (1), replace it (3), create it (2)
+        mov ax, 6C00h
+        mov bx, 2
+        xor cx, cx
+        mov dx, 01h
+        mov si, newname
+        int 21h
+        mov dx, s_ext
+        jc bad
+        cmp cx, 1
+        jne bad
+        mov bx, ax
+        mov dx, s_commit                ; 68h on the open handle
+        mov ah, 68h
+        int 21h
+        jc bad
+        mov ah, 3Eh
+        int 21h
+        mov ah, 68h                     ; ...and on it closed
+        int 21h
+        jnc bad
+        cmp ax, 6
+        jne bad
+        mov dx, s_ext
+        mov ax, 6C00h
+        mov bx, 2
+        xor cx, cx
+        mov dx, 12h
+        mov si, newname
+        int 21h
+        mov dx, s_ext
+        jc bad
+        cmp cx, 3
+        jne bad
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+        mov ah, 41h
+        mov dx, newname
+        int 21h
+        mov dx, s_ext
+        mov ax, 6C00h                   ; gone, and DX says fail: error 2
+        mov bx, 2
+        xor cx, cx
+        mov dx, 01h
+        mov si, newname
+        int 21h
+        mov dx, s_ext
+        jnc bad
+        cmp ax, 2
+        jne bad
+        mov ax, 6C00h
+        mov bx, 2
+        xor cx, cx
+        mov dx, 10h
+        mov si, newname
+        int 21h
+        mov dx, s_ext
+        jc bad
+        cmp cx, 2
+        jne bad
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+
+        mov ah, 39h                     ; a find through '/': SUB/NEW.TXT
+        mov dx, subdir
+        int 21h
+        mov ah, 56h
+        mov dx, newname
+        push ds
+        pop es
+        mov di, subnew
+        int 21h
+        mov dx, s_slash
+        jc bad
+        mov ah, 4Eh
+        xor cx, cx
+        mov dx, slashed
+        int 21h
+        mov dx, s_slash
+        jc bad
+        mov ah, 41h
+        mov dx, subnew
+        int 21h
+        mov ah, 3Ah
+        mov dx, subdir
+        int 21h
+
+        mov dx, s_nul                   ; C:\NUL.TXT: the NUL device, not a file
+        mov ax, 3D01h
+        mov dx, nulname
+        int 21h
+        mov dx, s_nul
+        jc bad
+        mov bx, ax
+        mov ax, 4400h
+        int 21h
+        test dl, 80h                    ; a character device
+        mov dx, s_nul
+        jz bad
+        mov ah, 40h
+        mov cx, 2
+        mov dx, ab
+        int 21h
+        mov dx, s_nul
+        jc bad
+        cmp ax, 2
+        jne bad
+        mov ah, 3Eh
+        int 21h
+
         mov dx, s_ok
         mov ah, 09h
         int 21h
@@ -248,6 +391,16 @@ pattern  db "*.TXT", 0
 ab       db "ab"
 cd       db "cd"
 s_ok     db "FILES OK", 13, 10, "$"
+newname  db "NEW.TXT", 0
+subnew   db "SUB\NEW.TXT", 0
+slashed  db "SUB/NEW.TXT", 0
+nulname  db "C:\NUL.TXT", 0
+s_nul    db "FILES: C:\NUL.TXT opens the NUL device", 13, 10, "$"
+s_lfn    db "FILES: 71A0h answers no long names", 13, 10, "$"
+s_new    db "FILES: 5Bh creates a new file alone", 13, 10, "$"
+s_ext    db "FILES: 6Ch's actions", 13, 10, "$"
+s_commit db "FILES: 68h commits an open handle alone", 13, 10, "$"
+s_slash  db "FILES: a find through '/'", 13, 10, "$"
 s_create db "FILES: create", 13, 10, "$"
 s_write  db "FILES: write", 13, 10, "$"
 s_dup    db "FILES: dup", 13, 10, "$"

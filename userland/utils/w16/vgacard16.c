@@ -157,18 +157,22 @@ static void dac_load(struct vga16 *v, int kind) {
 
 // --- the memory ------------------------------------------------------------------
 
+// Planes at A000, sequential: a planar graphics mode, or -- in text mode -- a program reaching plane 2's
+// fonts, as it does with the map mask 04h, odd/even off and A000 mapped.
 static int is_planar(const struct vga16 *v) {
-    return (v->gc[6] & 1) && !(v->seq[4] & 0x08) && (v->seq[4] & 0x04) && (v->gc[6] >> 2 & 3) <= 1;
+    return !(v->seq[4] & 0x08) && (v->seq[4] & 0x04) && (v->gc[6] >> 2 & 3) <= 1;
 }
 
-// The mmio window on or off as the registers now say, the picture copied across when it changes.
+// The mmio window on or off as the registers now say, a graphics mode's picture copied across when it
+// changes (13h's chained bytes are mode X's planes): `planar` 1 a graphics mode's window, 2 text mode's
+// reach into plane 2 -- the fonts, which nothing copies -- decided as the window opens.
 static void remap(struct dos16 *d) {
     struct vga16 *v = &d->vga;
-    int p = is_planar(v);
-    if (p == v->planar) return;
+    int p = is_planar(v) ? (v->gc[6] & 1 ? 1 : 2) : 0;
+    if (!p == !v->planar) return;
     uint8_t *w = d->mem + WIN;
-    if (p) for (uint32_t a = 0; a < 0x10000; a++) v->planes[a & 3][a >> 2] = w[a];
-    else for (uint32_t a = 0; a < 0x10000; a++) w[a] = v->planes[a & 3][a >> 2];
+    if (p == 1) for (uint32_t a = 0; a < 0x10000; a++) v->planes[a & 3][a >> 2] = w[a];
+    else if (!p && v->planar == 1) for (uint32_t a = 0; a < 0x10000; a++) w[a] = v->planes[a & 3][a >> 2];
     v->planar = (uint8_t)p;
     cpu16_set_mmio(&d->cpu, WIN, p ? 0x10000u : 0);
 }
@@ -359,6 +363,42 @@ static void wr16(struct dos16 *d, uint32_t a, uint16_t val) {
     d->mem[a + 1] = (uint8_t)(val >> 8);
 }
 
+// Character map m's place in plane 2: maps 0-3 at 16 KiB steps, 4-7 8 KiB above them.
+static uint32_t map_off(unsigned m) { return (m & 3) * 0x4000u + (m >> 2 & 1) * 0x2000u; }
+
+void vga16_font_load(struct dos16 *d, unsigned map, const uint8_t *src, unsigned h, unsigned first, unsigned n) {
+    uint8_t *f = d->vga.planes[2] + map_off(map & 7);
+    for (unsigned i = 0; i < n && first + i < 256; i++) {
+        memcpy(f + (first + i) * 32u, src + i * h, h < 32 ? h : 32);
+        if (h < 32) memset(f + (first + i) * 32u + h, 0, 32 - h);
+    }
+}
+
+void vga16_font_fill(struct dos16 *d) {
+    if (vga16_graphics(d)) return;
+    const uint8_t *f = d->vga.planes[2];
+    for (unsigned i = 0; i < 256 * 32; i++) if (f[i]) return;
+    unsigned h = vga16_char_h(d);
+    vga16_font_load(d, 0, h == 8 ? vga16_font8 : h == 14 ? vga16_font14 : vga16_font, h, 0, 256);
+}
+
+void vga16_text_cell_h(struct dos16 *d, unsigned h) {
+    struct vga16 *v = &d->vga;
+    if (h < 1 || h > 32 || vga16_graphics(d)) return;
+    unsigned lines = (v->crtc[0x12] | (v->crtc[7] & 0x02) << 7 | (v->crtc[7] & 0x40) << 3) + 1u;
+    unsigned rows = lines / h, cols = d->mem[BDA(0x4A)] == 40 ? 40u : DOS16_COLS;
+    if (rows > DOS16_ROWS_MAX) rows = DOS16_ROWS_MAX;
+    unsigned end = h > 8 ? h - 2 : h - 1, start = end ? end - 1 : 0;   // the cursor's lines, as IBM's BIOS puts them
+    v->crtc[9] = (uint8_t)((v->crtc[9] & 0xE0) | (h - 1));
+    v->crtc[0x0A] = (uint8_t)start;
+    v->crtc[0x0B] = (uint8_t)end;
+    v->crtc[0x14] = (uint8_t)(h - 1);                          // the underline
+    d->mem[BDA(0x84)] = (uint8_t)(rows - 1);
+    wr16(d, BDA(0x85), (uint16_t)h);
+    wr16(d, BDA(0x4C), (uint16_t)(rows * cols * 2));
+    wr16(d, BDA(0x60), (uint16_t)(start << 8 | end));
+}
+
 void vga16_init(struct dos16 *d) {
     d->cpu.mmio_rd = mmio_rd;
     d->cpu.mmio_wr = mmio_wr;
@@ -392,6 +432,9 @@ int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
             for (uint32_t i = 0; i < 0x8000; i += 2) { d->mem[TEXT + i] = ' '; d->mem[TEXT + i + 1] = 0x07; }
         else memset(d->mem + TEXT, 0, 0x8000);
     }
+    if (!(m->gc[6] & 1))                                         // text: the ROM's font into map 0, as the BIOS loads it
+        vga16_font_load(d, 0, m->char_h == 8 ? vga16_font8 : m->char_h == 14 ? vga16_font14 : vga16_font, m->char_h,
+                        0, 256);
     d->mem[BDA(0x49)] = mode & 0x7F;
     wr16(d, BDA(0x4A), m->cols);
     wr16(d, BDA(0x4C), m->page);
@@ -644,12 +687,23 @@ void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
         s->gfx = 0;
         s->cols = d->mem[BDA(0x4A)] == 40 ? 40 : 80;
         s->blink = (v->attr[0x10] & 0x08) != 0;
-        for (unsigned i = 0; i < 16; i++) s->pal[i] = dac_rgb(d, attr_dac(v, i));
-        unsigned n = s->cols * DOS16_ROWS * 2u, at = (start * 2u) & 0x7FFF;
+        s->line_gfx = (v->attr[0x10] & 0x04) != 0;
+        s->dot8 = v->seq[1] & 1;
+        // The rows the CRTC's lines hold of cells this high, as many as the 400-line picture shows.
+        unsigned lines = (v->crtc[0x12] | (v->crtc[7] & 0x02) << 7 | (v->crtc[7] & 0x40) << 3) + 1u;
+        unsigned h = (v->crtc[9] & 0x1F) + 1u, rows = (lines > DOS16_PIX_H ? DOS16_PIX_H : lines) / h;
+        s->char_h = (uint8_t)h;
+        s->rows = (uint8_t)(rows < 1 ? 1 : rows > DOS16_ROWS_MAX ? DOS16_ROWS_MAX : rows);
+        // The colour plane enable masks a cell's 4 bits before the palette, as it does a planar pixel's.
+        for (unsigned i = 0; i < 16; i++) s->pal[i] = dac_rgb(d, attr_dac(v, i & v->attr[0x12]));
+        unsigned n = s->cols * s->rows * 2u, at = (start * 2u) & 0x7FFF;
         for (unsigned i = 0; i < n; i++) s->cells[i] = d->mem[TEXT + ((at + i) & 0x7FFF)];
+        unsigned s3 = v->seq[3], map_b = (s3 & 3) | (s3 >> 2 & 4), map_a = (s3 >> 2 & 3) | (s3 >> 3 & 4);
+        memcpy(s->font[0], v->planes[2] + map_off(map_b), sizeof s->font[0]);
+        memcpy(s->font[1], v->planes[2] + map_off(map_a), sizeof s->font[1]);
         // The cursor where the CRTC has it, as the screen shows it (the BIOS keeps it there too).
         unsigned pos = (unsigned)(v->crtc[0x0E] << 8 | v->crtc[0x0F]) - start;
-        s->row = (uint8_t)(pos / s->cols < DOS16_ROWS ? pos / s->cols : DOS16_ROWS);   // off the screen: hidden
+        s->row = (uint8_t)(pos / s->cols < s->rows ? pos / s->cols : s->rows);   // off the screen: hidden
         s->col = (uint8_t)(pos % s->cols);
         s->cur_start = v->crtc[0x0A] & 0x3F;
         s->cur_end = v->crtc[0x0B] & 0x1F;

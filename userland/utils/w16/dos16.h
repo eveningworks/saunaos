@@ -26,9 +26,11 @@
 #define DOS16_MEM_SIZE   0x110000u   // the first megabyte and the HMA: what real mode can address with A20 on
 #define DOS16_VRAM       (8u << 20)  // the SVGA's video memory (vbe16.c): A000's window and the linear frame buffer
 
-// The text screen: 80x25 cells of character and attribute.
+// The text screen: 80x25 cells of character and attribute, mode 3's -- and up to DOS16_ROWS_MAX rows
+// when a program loads a shorter font (80x50 with the 8x8, 80x28 with the 8x14) into the VGA's 400 lines.
 #define DOS16_COLS 80
 #define DOS16_ROWS 25
+#define DOS16_ROWS_MAX 60
 
 // DOS's own data below the first MCB (0080:0000 up): what INT 21h hands out pointers to. MEM sizes
 // IO.SYS as 0070h up to this segment (52h's ES) and MSDOS as this segment up to the first MCB, so it
@@ -47,6 +49,7 @@ enum {
     DOS16_CON_OFF = 0x0290,     // the CON and CLOCK$ device headers the NUL header chains to
     DOS16_CLOCK_OFF = 0x02A2,
     DOS16_MSCD_OFF = 0x02B4,    // MSCDEX's CD-ROM device header, MSCD001 (cdrom16.c)
+    DOS16_MEDIA_OFF = 0x02CA,   // the media descriptor byte 1Bh and 1Ch point at: F8h, a fixed disk
 };
 
 // The BOP numbers (cpu16.h's cpu16_bop_fn) the BIOS segment's stubs use.
@@ -170,7 +173,7 @@ struct vga16 {
     uint8_t pel_mask, dac_w, dac_r, dac_c, dac_reading;
     uint8_t dac_part[3];
     uint8_t latch[4];
-    uint8_t planar;                          // A000's window is the mmio window
+    uint8_t planar;                          // A000 the mmio window: 1 a graphics mode's planes, 2 text mode's plane 2 (vgacard16.c)
     struct vga16_latch start_l, pan_l;       // the display start (retrace's start) and panning (its end)
     uint8_t planes[4][65536];
 };
@@ -491,7 +494,14 @@ struct dos16_screen {
     uint16_t w, h;              // graphics: the picture
     uint32_t colours;           // and how many colours its mode has
     char card[5];               // graphics: "CGA", "EGA", "VGA" or "VESA", as the status bar names the mode
-    uint8_t cells[DOS16_COLS * DOS16_ROWS * 2];
+    uint8_t rows;               // text: rows shown, the CRTC's lines over the cell height
+    uint8_t char_h;             // text: the cell's scan lines (the CRTC's maximum scan line + 1)
+    uint8_t dot8;               // text: 8-dot cells (the sequencer's clocking mode bit 0): every 9th dot repeats the 8th
+    uint8_t line_gfx;           // text: 9-dot cells' C0h-DFh repeat their 8th dot (the attribute mode's bit 2)
+    uint8_t cells[DOS16_COLS * DOS16_ROWS_MAX * 2];
+    // The two character maps the sequencer's register 3 selects in plane 2, 32 bytes a glyph: [0] map B
+    // (attribute bit 3 clear), [1] map A (set) -- the same map for both unless a 512-character font.
+    uint8_t font[2][256 * 32];
     uint8_t row, col;           // the cursor (BDA 40:50)
     uint8_t cur_start, cur_end; // its scan lines (BDA 40:60), in a 16-line cell
     char prog[9];               // the running program's name, its MCB's ("" for a shell): the title's
@@ -624,6 +634,7 @@ void audio16_end_ms(struct dos16 *d);
 // bios16.c: the vector table, the BDA, and the BIOS services DOS's console uses.
 void bios16_init(struct dos16 *d);
 int bios16_int(struct dos16 *d, uint8_t n);      // a default vector's service; 0, or -1 with a fault set
+void bios16_trace_dos(struct dos16 *d, uint8_t ah);    // --trace: what a DOS call AH answered
 int bios16_vector_default(struct dos16 *d, uint8_t n);   // vector n still the BIOS's own stub: nothing hooked it
 void bios16_tty(struct dos16 *d, uint8_t ch);    // INT 10h 0Eh: the character at the cursor, then advance
 void bios16_cls(struct dos16 *d);                // the page blanked in grey on black, the cursor home
@@ -725,6 +736,7 @@ void dosdpmi16_ended(struct dos16 *d, uint16_t psp);
 void dosdpmi16_resident(struct dos16 *d, uint16_t psp);   // ...its 31h: it stays, real mode
 void dosdpmi16_freed(struct dos16 *d, uint16_t seg);      // 49h of a block: a resident client's PSP ends it
 void dosdpmi16_free(struct dos16 *d);
+int dosdpmi16_nested(const struct dos16 *d);               // a client started by another is running
 void dosdpmi16_stubs(uint8_t *bios);
 // What the DPMI host borrows of DOS's memory: a block, or its resize, with the largest free on failure.
 uint16_t dos16_mem_alloc_largest(struct dos16 *d, uint16_t paras, uint16_t *largest);
@@ -796,6 +808,12 @@ int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t v);
 void vga16_set_start(struct dos16 *d, uint16_t start);   // the CRTC's display start, taken at the next retrace
 void vga16_settle(struct dos16 *d);   // the start and panning as written, shown at once (a run's end)
 int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear);
+// Glyphs into character map `map` (0-7) of plane 2: n of them, h bytes each, from character `first`.
+void vga16_font_load(struct dos16 *d, unsigned map, const uint8_t *src, unsigned h, unsigned first, unsigned n);
+// Text mode with nothing in map 0 -- a snapshot from before plane 2 held the fonts: the ROM's font there.
+void vga16_font_fill(struct dos16 *d);
+// Text cells h lines high, as INT 10h 1110h-1114h set them: the CRTC, the cursor and the BDA's rows.
+void vga16_text_cell_h(struct dos16 *d, unsigned h);
 void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 // A graphics snapshot's pixel (x, y) as `colour` before the attribute controller maps it -- what the
 // mode's memory holds, given back by vga16_raw_get() -- through the palette as the scan-out would.

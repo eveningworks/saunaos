@@ -169,7 +169,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm",
-           "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm"]
+           "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
+           "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -214,6 +215,37 @@ CD_MEDIA = ("usnd.c", "usnd_wav.c", "usnd_flac.c", "usnd_mp3.c", "usnd_mp2.c", "
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
+    ("a nested DPMI client is refused", "dosdpmi16.c", "if (parent && !parent->resident && parent->psp != d->psp && (was",
+     "if (0 && parent && !parent->resident && parent->psp != d->psp && (was", "nestdpmi"),
+    ("a nested client's selectors outlive it", "dosdpmi16.c",
+     "    if (parent) memcpy(c->desc, p->table_was, CPU16_MAX_DESC * sizeof *c->desc);", "    if (parent) (void)0;",
+     "nestdpmi"),
+    ("a nested client's end clears its parent's selectors", "dosdpmi16.c",
+     "    if (parent) memcpy(c->desc, p->table_was, CPU16_MAX_DESC * sizeof *c->desc);",
+     "    if (parent) memset(c->desc, 0, CPU16_MAX_DESC * sizeof *c->desc);", "nestdpmi"),
+    ("71h leaves AX as it was", "dos16.c", "    d->cpu.r[R_AX].w &= 0xFF00;\n", "", "filetest"),
+    ("5Bh replaces a file that exists", "dosfs16.c", "unsigned act = ext ? c->r[R_DX].w : 0x10,",
+     "unsigned act = ext ? c->r[R_DX].w : 0x12,", "filetest"),
+    ("6Ch says opened whatever it did", "dosfs16.c", "if (ext) c->r[R_CX].w = !exists ? 2 : how == 2 ? 3 : 1;",
+     "if (ext) c->r[R_CX].w = 1;", "filetest"),
+    ("68h commits a closed handle", "dos16.c", "return sft_of(d, d->cpu.r[R_BX].w) < 0 ? fail(d, E_HANDLE) : ok(d);",
+     "return ok(d);", "filetest"),
+    ("1100h loads nothing", "bios16.c", "        if (n) vga16_font_load(d, bl, src, h, c->r[R_DX].w & 0xFF, n);",
+     "        (void)src;", "fonts"),
+    ("text mode cannot reach plane 2", "vgacard16.c", "    return !(v->seq[4] & 0x08) && (v->seq[4] & 0x04)",
+     "    return (v->gc[6] & 1) && !(v->seq[4] & 0x08) && (v->seq[4] & 0x04)", "fonts"),
+    ("1112h keeps 16-line cells", "vgacard16.c", "    v->crtc[9] = (uint8_t)((v->crtc[9] & 0xE0) | (h - 1));", "", "fonts"),
+    ("1112h loads no font", "bios16.c", "        vga16_font_load(d, bl, font[k], h, 0, 256);",
+     "        vga16_font_load(d, bl, font[k], h, 0, 0);", "fonts"),
+    ("8-dot cells keep a blank ninth dot", "vga16.c", "int ninth = s->dot8 || (", "int ninth = (", "fonts"),
+    ("map A is map B", "vgacard16.c", "memcpy(s->font[1], v->planes[2] + map_off(map_a),",
+     "memcpy(s->font[1], v->planes[2] + map_off(map_b + 0 * map_a),", "fonts"),
+    ("C:\\NUL.TXT is a file", "dos16.c", "        if (!strcmp(dev, DEV[i].name)) return DEV[i].sft;",
+     "        if (!strcmp(dev, DEV[i].name)) return -1;", "filetest"),
+    ("the ROM's 8x8 font is not at F000:FA6E", "bios16.c", "    memcpy(bios + CGA_FONT_OFF, vga16_font8, 128 * 8);\n", "",
+     "romfont"),
+    ("a find reads '/' as part of a name", "dosfs16.c", "for (char *p = s; p && *p; p++) if (*p == '/') *p = '\\\\';",
+     "(void)0;", "filetest"),
     ("a segment is sel << 3", "cpu16.c", "((uint32_t)seg << 4)", "((uint32_t)seg << 3)", "real"),
     ("relocations not applied", "dos16.c", "        wr16(d, a, (uint16_t)(rd16(d, a) + load_seg));\n", "        (void)a;\n",
      "helloexe"),
@@ -522,7 +554,7 @@ CONTROLS = [
      "    wr16(d, at(d->psp, 2), (uint16_t)(d->psp + c->r[R_BX].w));\n    return ok(d);   // PSP:2 stays", "v86"),
     ("HIMEM alone is V86 too", "dosmach16.c", "    d->cpu.v86 = mgr != DOS16_HIMEM;", "    d->cpu.v86 = 1;", "v86"),
     ("a look for EMM386 never noted", "dos16.c",
-     "            if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look\n",
+     "        if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look\n",
      "", "refuse"),
     ("INT 67h leaves the look standing", "ems16.c",
      "    if (d->psp == d->emm_probe_psp) d->emm_probe_psp = 0;   // it found EMS and uses it: no refusal\n", "", "refuse"),
@@ -589,6 +621,8 @@ EXPECT = {
     "fcbtest": ("ended 0", ["FCB OK"], (1, 0)),
     "dpmitest": ("ended 0", ["protected mode", "[]", "DPMI OK"], (3, 0)),
     "pmdos": ("ended 0", ["PMDOS OK"], (1, 0)),
+    "nestdpmi": ("ended 0", ["NESTDPMI OK"], (1, 0)),
+    "romfont": ("ended 0", ["ROMFONT OK"], (1, 0)),
     "unreal": ("ended 0", ["UNREAL OK"], (1, 0)),
     "rawpm": ("ended 0", ["RAWPM OK"], (1, 0)),
     "gpmjit": ("ended 0", ["GPMJIT OK"], (1, 0)),
@@ -902,6 +936,40 @@ LATCH = {
     "P": ("the panning written in a retrace still shows 0", ["0000aa", "00aa00", "00aaaa"]),
     "PW": ("...and 2 once that retrace has ended", ["00aa00", "00aaaa", "aa0000"]),
 }
+
+
+# fonttest's tail: (its text line, the pixels on its last row, at y 392-399, that tell the case). The
+# row's 'A' at column 0 is checked against the ROM's 8x8 glyph besides, in every case.
+FONT_BASE = {(9, 392): "aaaaaa", (9, 393): "000000",                       # 80h: 1100h's stripes
+             (21, 392): "000000", (22, 392): "aaaaaa", (25, 392): "aaaaaa"}   # 81h: plane 2's right four dots
+FONT = {
+    "": ("text 80x50 cell 8", {**FONT_BASE, (26, 392): "000000", (27, 392): "000000"}),
+    "8": ("text 80x50 cell 8 dot8", {**FONT_BASE, (26, 392): "aaaaaa"}),   # 8-dot: the ninth repeats the eighth
+    "M": ("text 80x50 cell 8", {**FONT_BASE, (27, 392): "ffffff"}),        # map A's solid 'A' at 0Fh
+}
+
+
+def font_checks(exe, path):
+    fails = []
+    a = font_of("vga16_font8", 8)[ord("A")]
+    for tail, (line, want) in FONT.items():
+        want = dict(want)
+        for y in range(8):
+            for x in range(8):
+                want[(x, 392 + y)] = "aaaaaa" if a[y] >> (7 - x) & 1 else "000000"
+        probe = ";".join(f"{x},{y}" for x, y in want)
+        out = subprocess.run([exe, "run", path] + ([tail] if tail else []) + ["--probe", probe],
+                             capture_output=True, text=True, errors="replace").stdout
+        lines = out.splitlines()
+        got = {(int(m.group(1)), int(m.group(2))): m.group(3)
+               for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
+        bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in want.items() if got.get((x, y)) != c]
+        if "ended 0" not in lines or line not in lines or bad:
+            fails.append(("fonts", f"fonttest {tail or '-'}: " + (bad[0] if bad else
+                                   f"not {line!r}: " + " / ".join(ln for ln in lines if not ln.startswith("pixel")))))
+        else:
+            print(f"  ok  fonts {tail or '-'}: {line}, plane 2's glyphs drawn")
+    return fails
 
 
 def latch_checks(exe, path):
@@ -2053,6 +2121,7 @@ def sections(msdos=True):
             ("pixels", is_("pixels"), sec_pixels),
             ("gfx", lambda k: k.startswith("gfx"), _listed(lambda e, f, t: gfx_checks(e, f["gfxtest"]))),
             ("latch", is_("latch"), _listed(lambda e, f, t: latch_checks(e, f["latchtest"]))),
+            ("fonts", is_("fonts"), _listed(lambda e, f, t: font_checks(e, f["fonttest"]))),
             ("vbe", lambda k: k.startswith(("vbe", "lfb")),
              _listed(lambda e, f, t: vbe_checks(e, f["vbetest"], f["vbelfb"]))),
             ("sound", lambda k: k.startswith("sound"),

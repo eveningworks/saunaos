@@ -27,6 +27,7 @@
 #define FUNC_OFF 0xD000u            // F000:D000: INT 10h 1Bh's functionality table
 #define ALT_OFF  0xD020u            // F000:D020: 1130h's 9-dot alternate tables, empty -- one 00h
 #define DPT_OFF  0xD030u            // F000:D030: INT 1Eh's diskette parameter table, a 1.44 MB drive's
+#define CGA_FONT_OFF 0xFA6Eu        // F000:FA6E: the 8x8 font's first 128 characters, at the IBM ROM's address
 #define BDA(o)   (DOS16_BDA_SEG * 16u + (o))
 
 static uint8_t *lin(struct dos16 *d, uint32_t a) { return d->mem + a; }
@@ -77,6 +78,8 @@ void bios16_init(struct dos16 *d) {
     memcpy(bios + FONT_OFF, vga16_font, sizeof vga16_font);
     memcpy(bios + FONT14_OFF, vga16_font14, sizeof vga16_font14);
     memcpy(bios + FONT8_OFF, vga16_font8, sizeof vga16_font8);
+    // ...and its first half where the PC's ROM kept it, read there by programs that never ask INT 10h.
+    memcpy(bios + CGA_FONT_OFF, vga16_font8, 128 * 8);
     // What the card can do (1Bh): modes 0-6 and 0Dh, 0Eh, 10h-13h (7 and 0Fh, the monochrome ones,
     // are not here), 200/350/400 scan lines, 8 font blocks, the palette and DAC, and the rest.
     static const uint8_t func[16] = { 0x7F, 0x60, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x07, 0x02, 0x08, 0xFF, 0x0E };
@@ -329,14 +332,35 @@ static int palette(struct dos16 *d) {
     }
 }
 
-// INT 10h 11h: the fonts. Text mode keeps the VGA's own; the graphics modes' font is INT 43h's
-// (a program's, or the ROM's 8x8, 8x14 or 8x16), and 1130h says where each is.
+// INT 10h 11h: the fonts. Text mode's are plane 2's character maps: 00h-04h load a program's or a ROM
+// font into map BL, 10h-14h the same and the cells made that high (80x50 with the 8x8), 03h picks the
+// maps (the sequencer's register 3). The graphics modes' font is INT 43h's (a program's, or the ROM's
+// 8x8, 8x14 or 8x16), and 1130h says where each is.
 static int fonts(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint8_t al = (uint8_t)c->r[R_AX].w, bl = (uint8_t)c->r[R_BX].w;
     static const uint16_t rom[3] = { FONT8_OFF, FONT14_OFF, FONT_OFF };
     static const uint8_t rom_h[3] = { 8, 14, 16 };
     switch (al) {
+    case 0x00: case 0x10: {                        // ES:BP's CX glyphs of BH lines, from DX, into map BL
+        unsigned h = c->r[R_BX].w >> 8, n = c->r[R_CX].w;
+        if (!h || h > 32) return 0;
+        const uint8_t *src = n ? cpu16_ptr(c, c->sreg[S_ES], c->r[R_BP].w, n * h, 0) : 0;
+        if (n && !src) return -1;
+        if (n) vga16_font_load(d, bl, src, h, c->r[R_DX].w & 0xFF, n);
+        if (al == 0x10) vga16_text_cell_h(d, h);
+        return 0;
+    }
+    case 0x01: case 0x02: case 0x04: case 0x11: case 0x12: case 0x14: {
+        static const uint8_t *const font[] = { vga16_font14, vga16_font8, 0, vga16_font };
+        unsigned k = (al & 0x0F) - 1u, h = rom_h[(al & 0x0F) == 2 ? 0 : (al & 0x0F) == 1 ? 1 : 2];
+        vga16_font_load(d, bl, font[k], h, 0, 256);
+        if (al & 0x10) vga16_text_cell_h(d, h);
+        return 0;
+    }
+    case 0x03:
+        d->vga.seq[3] = bl;
+        return 0;
     case 0x20:
         wr16(d, 0x1F * 4, c->r[R_BP].w);
         wr16(d, 0x1F * 4 + 2, c->sreg[S_ES]);
@@ -373,7 +397,7 @@ static int fonts(struct dos16 *d) {
         return 0;
     }
     default:
-        return 0;                                   // a text-mode font loaded: the VGA's stays
+        return 0;                                   // the rest: none IBM's VGA BIOS has
     }
 }
 
@@ -652,6 +676,9 @@ static int int11(struct dos16 *d) { d->cpu.r[R_AX].w = rd16(d, BDA(0x10)); retur
 static int int12(struct dos16 *d) { d->cpu.r[R_AX].w = rd16(d, BDA(0x13)); return 0; }
 static int int20(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_NORMAL); return 0; }
 static int nothing(struct dos16 *d) { (void)d; return 0; }
+// The printer's 17h: no port -- the equipment word counts no printer and LPT1's address (0040:0008) is
+// 0 -- so it returns at once with every register as it was, as the AT's BIOS did with none fitted.
+static int int17(struct dos16 *d) { (void)d; return 0; }
 // INT 0 that nothing hooked: a divide error stops the program, named (DOS printed "Divide overflow" and
 // ended it). Not FAULT_DE, which real mode would deliver through INT 0 again (cpu16_run_for()).
 static int int00(struct dos16 *d) {
@@ -804,7 +831,8 @@ static int (*const g_vec[256])(struct dos16 *) = {
     [0x00] = int00, [0x01] = nothing, [0x03] = nothing,   // the single step and the breakpoint: an IRET
     [0x08] = int08, [0x09] = int09, [0x0A] = nothing, [0x0B] = nothing,
     [0x0C] = nothing, [0x0D] = nothing, [0x0E] = nothing, [0x0F] = nothing,
-    [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x13] = int13, [0x15] = int15, [0x16] = int16, [0x1A] = int1a,
+    [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x13] = int13, [0x15] = int15, [0x16] = int16, [0x17] = int17,
+    [0x1A] = int1a,
     [0x1B] = dos16_int1b, [0x1C] = nothing,
     [0x20] = int20, [0x21] = dos16_int21, [0x23] = int23, [0x24] = int24,
     [0x28] = nothing, [0x2A] = nothing, [0x2F] = dosdpmi16_int2f, [0x33] = mouse16_int33, [0x67] = ems16_int67,
@@ -833,5 +861,19 @@ int bios16_int(struct dos16 *d, uint8_t n) {
                 path[0] ? "\"" : "");
     }
     if (!g_vec[n]) return bios16_not_implemented(d, n);
-    return g_vec[n](d);
+    uint8_t ah = (uint8_t)(d->cpu.r[R_AX].w >> 8);
+    int r = g_vec[n](d);
+    if (n == 0x21 && !r && !d->cpu.fault) bios16_trace_dos(d, ah);   // not one still waiting (FAULT_HALT)
+    return r;
+}
+
+void bios16_trace_dos(struct dos16 *d, uint8_t ah) {
+    if (!g_w16_trace || ah == 0x00 || ah == 0x31 || ah == 0x4B || ah == 0x4C) return;   // it ran or ended one
+    struct cpu16 *c = &d->cpu;
+    fprintf(g_w16_trace, "  -> AX=%04x BX=%04x CX=%04x DX=%04x%s\n", c->r[R_AX].w, c->r[R_BX].w, c->r[R_CX].w,
+            c->r[R_DX].w, c->flags & F_CF ? " CF" : "");
+    const uint8_t *f = (ah == 0x4E || ah == 0x4F) && !(c->flags & F_CF) ? w16_dos_dta_ptr(c, 0x2B, 0) : 0;
+    if (f)                                             // a find's answer, from the DTA
+        fprintf(g_w16_trace, "  found \"%.13s\" attr %02x size %u\n", (const char *)f + 0x1E, f[0x15],
+                (unsigned)(f[0x1A] | f[0x1B] << 8 | f[0x1C] << 16 | (unsigned)f[0x1D] << 24));
 }

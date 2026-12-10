@@ -262,6 +262,7 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
         cdrom16_snap_load(r) < 0 || lin16_snap_load_list(r) < 0 ||
         vbe16_snap_load(d, r) < 0 || lin16_snap_load_bytes(r) < 0 || snap16_rtag(r, "END!") < 0)
         return -1;
+    vga16_font_fill(d);
     // Pointers into what the sections made.
     c->gdt40 = 0;
     if (has_gdt40) {
