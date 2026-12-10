@@ -314,7 +314,10 @@ the question round of the same day:
   another window suspends it and their going resumes it -- the way out
   every desktop gives. A lock's motion at a text VT is dropped, and it
   reaches the compositor before a click in the same poll (motion, then
-  the button, as an evdev frame orders them). An absolute device (a tablet) still moves the
+  the button, as an evdev frame orders them). While in force the pointer
+  is its window's: its shape is the client's and a press is the client's,
+  even on the content's last pixels, where the frame's resize zone reaches
+  in. An absolute device (a tablet) still moves the
   pointer and adds no motion. `SDL_WarpMouseInWindow` is
   `uapp_window_set_pointer()`.
 - **Fullscreen** came with stage 1.
