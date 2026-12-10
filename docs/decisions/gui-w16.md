@@ -1797,3 +1797,31 @@ its edges "between"; rejected gaps only (a closed category could be
 entered only by the gap under it) and dragging program tiles (moving
 files on disk is a file operation with questions of its own).
 
+
+## A DPMI host stub's BOP runs inside the translated block that reached it
+
+Picked 2026-12-10 for Jazz Jackrabbit's intro (`docs/design/w16-jit-design.md`,
+"The DPMI host's stubs inside a block"). Measured first: its 22.4 million
+returns to the dispatcher in 20 emulated seconds were all INT 21h 4201h,
+Borland's FilePos, reaching the host's stub through RTM's hook, which
+chains on by a far JMP.
+
+**What real systems do.** QEMU's user mode ends the translated loop at a
+`syscall` (EXCP_SYSCALL), runs `do_syscall()` and comes back in through
+its jump cache. DOSBox's callbacks are an opcode its cores stop at, and
+the main loop runs the handler. Both leave, and both come back cheaply: a
+hash lookup.
+
+**Why this shape.** Leaving here cost far more than coming back does in
+either: a dispatcher run, a resync of all six segment registers and the
+interpreter's turn for the BOP. So the BOP is stepped where every way
+into a stub ends -- the block's jump-cache lookup (`host_stub()`) --
+rather than at INT n alone (`jit16_far()`), which RTM's far JMP never
+passes. The run's count not yet in `c->steps` is added for the step, so
+the BOP sees the instruction clock the interpreter would, and the
+translated run still ends on the interpreter's instruction. Anything a
+16-bit block could not go on into -- real mode after a reflection, a
+32-bit segment, a fault or a wait -- leaves for the dispatcher as before.
+Measured: Jazz's dispatcher runs 22.4 M -> 160 k, but only 9.7 -> 9.4 s;
+most of the rest came from a selector memo for the far transfers around
+those calls (8.5 s in all).
