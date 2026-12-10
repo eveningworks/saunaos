@@ -110,6 +110,12 @@
         jnc bad
         cmp ax, 18                      ; no more files
         jne bad
+        mov ah, 4Eh                     ; the volume-label bit among others: the label only where the
+        mov cx, 3Fh                     ; pattern names it, so a deleted file stays gone (Jazz's HELPME)
+        mov dx, name
+        int 21h
+        mov dx, s_label
+        jnc bad
 
         mov ah, 39h                     ; a folder, four files with no extension and one with
         mov dx, subdir
@@ -250,6 +256,7 @@ s_open   db "FILES: open", 13, 10, "$"
 s_read   db "FILES: read back", 13, 10, "$"
 s_find   db "FILES: find", 13, 10, "$"
 s_delete db "FILES: delete", 13, 10, "$"
+s_label  db "FILES: attribute 3Fh finds the volume label for any name", 13, 10, "$"
 h        dw 0
 h2       dw 0
 buf      times 16 db 0

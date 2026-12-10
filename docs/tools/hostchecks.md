@@ -1053,7 +1053,8 @@ the rest in the sweep. Each stays a standalone script with its own
   a sector past the track not found, the equipment word's floppy and
   IOCTL 4408h's removable A:) and
   `filetest` (JFT handles, a dup sharing the position, find, a name
-  padded with spaces opened and found, delete) run
+  padded with spaces opened and found, delete, and a deleted name still
+  not found with the volume-label bit among its attributes) run
   to their end with keys typed by scan code and the screen read back as
   text, the clock's milliseconds and idle share asserted, and a program
   calling a missing function stopping with its name at the program's own

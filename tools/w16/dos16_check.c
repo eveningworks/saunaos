@@ -15,8 +15,9 @@
 //                                  {wN} types nothing for N ms; {until X,Y=RRGGBB} (or !=) waits until
 //                                  the picture's pixel X,Y is (is no longer) that colour, {at X,Y} puts
 //                                  the pointer there and {bN} sets its buttons, so a script waits on the
-//                                  screen it needs instead of a guessed time. --ppm F the last picture, and with
-//                                  --every N one each N ms before it, frame after frame in F.
+//                                  screen it needs instead of a guessed time. --ppm F the last picture
+//                                  (a text screen's too), and with --every N one each N ms before it
+//                                  (graphics only), frame after frame in F.
 //                                  C: is DIR (the program's folder), its current folder the program's.
 //                                  --mouse "MS at X Y W H;MS move DX DY;MS btn B;MS wheel N" gives the
 //                                  mouse its input at emulated millisecond MS (mouse16_at/_move/
@@ -443,7 +444,7 @@ static int parse_keys(const char *t, struct typed *out, int cap) {
 }
 
 // The machine's picture as the window would draw it, one PPM replacing the file (first) or after what it
-// holds; a text mode writes none.
+// holds; a text mode writes none (the run's last text screen is written by run() itself).
 static void append_frame(const char *ppm, int first) {
     static struct dos16_screen s;
     static uint32_t px[DOS16_GFX_MAX];
@@ -804,6 +805,19 @@ static int run_file(int argc, char **argv) {
         }
         free(img);
         return 0;
+    }
+    if (ppm && !every) {                              // a text screen's last picture too, as the window draws it
+        static uint32_t tpx[DOS16_PIX_W * DOS16_PIX_H];
+        vga16_render_text(&s, 0, 1, tpx);
+        FILE *f = fopen(ppm, "wb");
+        if (f) {
+            fprintf(f, "P6\n%u %u\n255\n", DOS16_PIX_W, DOS16_PIX_H);
+            for (unsigned i = 0; i < DOS16_PIX_W * DOS16_PIX_H; i++) {
+                uint8_t rgb[3] = { (uint8_t)(tpx[i] >> 16), (uint8_t)(tpx[i] >> 8), (uint8_t)tpx[i] };
+                fwrite(rgb, 1, 3, f);
+            }
+            fclose(f);
+        }
     }
     printf("cursor %d %d\n", s.row, s.col);
     if (shape) printf("shape %d %d\n", s.cur_start, s.cur_end);

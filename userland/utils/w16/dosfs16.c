@@ -679,16 +679,23 @@ int w16_dos_truename(const char *dos, char *out, size_t cap) {
     return 0;
 }
 
-// Find-first with the volume-label bit in its attributes: the drive's label alone, as DOS answered,
-// named as a file -- a dot after its eighth character.
-static int find_label(struct cpu16 *c, char d) {
+// The drive's label named as a file -- a dot after its eighth character; 0 when it has none.
+static int label_name(char d, char out[13]) {
     char label[64];
-    if (!w16_dos_label(d, label, sizeof label)) return dos_err(c, 18);
+    if (!w16_dos_label(d, label, sizeof label)) return 0;
+    snprintf(out, 13, "%.8s%s%.3s", label, strlen(label) > 8 ? "." : "", strlen(label) > 8 ? label + 8 : "");
+    return 1;
+}
+
+// Find-first answered with the volume label: its entry alone, as DOS answered.
+static int find_label(struct cpu16 *c, char d) {
+    char name[13];
+    if (!label_name(d, name)) return dos_err(c, 18);
     uint8_t *p = dta_ptr(c, 43);
     if (!p) return -1;
     memset(p, 0, 43);
     p[21] = 0x08;
-    snprintf((char *)p + 30, 13, "%.8s%s%s", label, strlen(label) > 8 ? "." : "", strlen(label) > 8 ? label + 8 : "");
+    memcpy(p + 30, name, strlen(name) + 1);
     p[0] = FIND_TAG;                             // a find-next after it: no more
     p[13] = p[14] = 0xFF;
     dos_ok(c);
@@ -915,13 +922,20 @@ int w16_dos_file(struct cpu16 *c) {
             static char folder[DOS_PATH * 2];
             char *sl = strrchr(dos, '\\');
             int drive = dos[0] && dos[1] == ':';
-            if (c->r[R_CX].w & 0x08) {             // the volume label
-                char d = drive ? upper(dos[0]) : upper(cur_folder()[0]);
-                free(dos);
-                return find_label(c, d);
-            }
             char pattern[13];
             snprintf(pattern, sizeof pattern, "%s", sl ? sl + 1 : drive ? dos + 2 : dos);
+            // The volume-label bit: 08h alone is the label alone (DOS 3+); with other bits the label is
+            // one more root entry, answered only when the pattern names it -- else a "does it exist"
+            // FindFirst with attribute 3Fh finds every file (Jazz Jackrabbit's HELPME).
+            if (c->r[R_CX].w & 0x08) {
+                char d = drive ? upper(dos[0]) : upper(cur_folder()[0]), name[13];
+                int root = sl ? sl == dos + (drive ? 2 : 0)
+                              : d >= 'A' && d <= 'Z' && strlen(folder_of(d - 'A')) == 3;
+                if ((c->r[R_CX].w & 0xFF) == 0x08 || (root && label_name(d, name) && match83(pattern, name))) {
+                    free(dos);
+                    return find_label(c, d);
+                }
+            }
             if (sl) {
                 *sl = 0;
                 if (!dos[0] || (drive && !dos[2])) snprintf(folder, sizeof folder, "%s\\", dos);

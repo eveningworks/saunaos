@@ -272,6 +272,8 @@ CONTROLS = [
     ("54h reads verify on", "dos16.c", "static int f54(struct dos16 *d) { set_al(d, d->verify); return 0; }",
      "static int f54(struct dos16 *d) { set_al(d, 1); return 0; }", "filetest"),
     ("free space in 32 KiB clusters", "dosfs16.c", "        c->r[R_AX].w = 32;", "        c->r[R_AX].w = 64;", "filetest"),
+    ("any volume-label bit answers the label", "dosfs16.c", "if ((c->r[R_CX].w & 0xFF) == 0x08 || (root",
+     "if (1 || (root", "filetest"),
     ("XMS 04h answers A20 still on", "xms16.c", "    case 0x04: case 0x06: return done(c);",
      "    case 0x04: case 0x06: return err(c, E_A20_ON);", "unreal"),
     ("DOSKEY keeps no history", "conline16.c", "        if (l->doskey) remember(d);", "        if (0) remember(d);", "edit"),
