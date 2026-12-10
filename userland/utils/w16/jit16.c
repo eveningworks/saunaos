@@ -11,7 +11,7 @@
 // stretches, so its blocks are made for them (keyed on them, their bases constants). 16-bit code
 // loads ES -- and DS -- every few instructions (a far pointer is LES), so its blocks read each
 // access's base and limit from c->jseg at run time (cpu16.h), are keyed on CS alone, and run on
-// through a segment load the interpreter does for them; jseg_sync() keeps c->jseg true.
+// through a segment load: jit16_sreg() makes the register's entry true, jseg_sync() after a call-out.
 //
 // A LINE OF THE ARENA IS 64 BYTES (CPU16_JIT_LINE), and c->jit_lines has one byte per line: bit 0
 // set where some live block's guest code lies. A store into a set line, from the interpreter, from

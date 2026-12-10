@@ -23,9 +23,9 @@
 // segments are not compiled in. Every access reads the segment's arena offset and reach from
 // c->jseg (cpu16.h), so ES, DS and SS may change under a running block (jit16.c).
 //
-// REAL MODE is 16-bit code too, CS a paragraph's hidden descriptor; what protected mode calls out --
-// a segment load, POPF -- or hands C for its descriptor -- a far transfer, INT n, IRET (pm_far()) --
-// needs none there and is translated (supported16(), real_only()).
+// REAL MODE is 16-bit code too, CS a paragraph's hidden descriptor; what protected mode hands C for a
+// descriptor -- a segment load (pm_sreg()), a far transfer, INT n, IRET (pm_far()) -- needs none there
+// and is translated inline (supported16(), real_only()).
 #include "jit16_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -786,8 +786,9 @@ static int pm_flags_op(const struct jx *x, const struct jop *o) {
 // supported() for 16-bit code, whose memory operands may name any segment register (c->jseg says
 // at run time whether it may be used) and whose stack and branches are 16-bit; a 66 on a branch or
 // a near call (a 32-bit EIP in a 16-bit segment) is the interpreter's. REAL MODE (`real`) also takes
-// what a protected-mode block calls out or ends at: a segment load is a paragraph shifted, a far
-// transfer, INT n and IRET need no descriptor, and POPF, CLI and STI no privilege check.
+// its own forms of what protected mode does through C (pm_sreg(), pm_far()) or calls out: a segment
+// load is a paragraph shifted, a far transfer, INT n and IRET need no descriptor, and POPF, CLI and STI
+// no privilege check.
 static int supported16(const struct jop *o, int real) {
     int op = o->op;
     // dispatch-ok: one case per x86 opcode the translator takes, a set the 386 fixed in 1985.

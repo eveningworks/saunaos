@@ -747,7 +747,10 @@ numbers, POP r/m (5.2 million), and INT n ending its 32-bit blocks.
 - **Measured** on the dev host (an -O2 `dos16_check`, the same
   instructions before and after): Jazz's intro 12.6 -> 9.7 s for 20
   emulated seconds, 26% -> 35% of the time in translated code; Duke's
-  demo 4.95 -> 4.20 s for 30. The memory of DOOM, Keen 4, Monkey
+  demo 4.95 -> 4.20 s for 30. On the ASUS (`w16 --stats`, Jazz's
+  intro's first 20 s, old `w16` against new): 99-100% of real time
+  either way, the pacer's count 29,731 -> 36,034 instructions an
+  emulated millisecond, the instructions called out 34.6 M -> 2.7 M. The memory of DOOM, Keen 4, Monkey
   Island, Second Reality, Heretic and Jazz after 30 s the same as before
   (`--digest`, `time()` pinned); Tyrian's and Duke's differ from run to
   run on the old build too.

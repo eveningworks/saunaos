@@ -768,8 +768,9 @@ segment load (LES, LDS, POP ES), and Borland's and Microsoft's 16-bit
 compilers emit one per far access. Compiled in, every one of those would
 end the block and key a new one per data segment. So a 16-bit block
 reads each access's arena offset and reach from `c->jseg` -- two loads
-and a compare -- is keyed on CS alone, and a segment load called out
-from inside it is followed by `jseg_sync()`, the block running on.
+and a compare -- is keyed on CS alone, and a segment load inside it
+refreshes `c->jseg` (`jit16_sreg()` since 2026-12-10; before, the
+interpreter's call-out and `jseg_sync()`), the block running on.
 
 - `c->jseg` holds what is true now, not what a block was made for: it is
   refreshed before every 16-bit block and after every call-out, from the
