@@ -121,7 +121,7 @@ struct prog {
     int nused;
     int exit_code, has_exit;         // ...and the code it ended with
     int refused;                     // ...and that it refused EMM386 (`refused emm386`): it wants HIMEM only
-    int helper;                      // a DOS program beside Windows ones: not offered (side_holdings())
+    int helper;                      // a DOS program in Windows' own directory: not offered (side_holdings())
     int shown;                       // ...unless --show asked for it by name
     int stale;                       // its answer is the one kept for an older file or w16: asked again
     int asking;                      // in the batch the worker is asking of w16 (ask_next())
@@ -548,9 +548,10 @@ static void find_programs(void) {
 //
 // ONE FOLDER LIST, TWO SECTIONS: a folder (or CD-ROM drive) is listed under MS-DOS when it holds DOS
 // programs it offers, and under Windows 3.x when it holds Windows programs or no DOS ones. A DOS program in
-// the same DIRECTORY as a Windows program is that software's helper -- C:\WINDOWS's EMM386 and SMARTDRV,
-// a CD's installer -- and is not offered unless it was asked for by name (--show). The maintainer's
-// picks: no system tag per folder; helpers out. A row's id is the folder's index (-1 All, DRIVE_ID0 + n a
+// WINDOWS' OWN DIRECTORY (one holding WIN.COM or KRNL386.EXE) is Windows' helper -- EMM386, SMARTDRV, MSD --
+// and is not offered unless it was asked for by name (--show). Not every DOS program beside a Windows one:
+// Warcraft II's game sits beside its Win16 editor stub. The maintainer's picks: no system tag per folder;
+// Windows' helpers out. A row's id is the folder's index (-1 All, DRIVE_ID0 + n a
 // drive) under Windows 3.x, and the same plus DOS_ID0 under MS-DOS; the headings' are below -1.
 #define DOS_ID0 (1 << 20)
 enum { SYS_NONE = -1, SYS_WIN, SYS_DOS };
@@ -596,6 +597,12 @@ static int same_dir(const char *a, const char *b) {
     return sa && sb && sa - a == sb - b && !strncmp(a, b, (size_t)(sa - a));
 }
 
+// Is `path` one of the files that make its directory Windows' own?
+static int windows_own(const char *path) {
+    const char *n = file_name(path);
+    return !strcasecmp(n, "WIN.COM") || !strcasecmp(n, "KRNL386.EXE");
+}
+
 // Which DOS programs are helpers (each prog's `helper`), and what each folder and drive offers, into `has`
 // (g_nfolders + W16_DRIVES slots). An .EXE not yet checked counts for neither.
 static void side_holdings(unsigned char *has) {
@@ -605,7 +612,7 @@ static void side_holdings(unsigned char *has) {
         int slot = prog_slot(p), sys = p->checked || p->dos ? prog_sys(p) : SYS_NONE;
         p->helper = 0;
         for (int j = 0; sys == SYS_DOS && !p->shown && j < g_nprog && !p->helper; j++)
-            p->helper = g_prog[j].ok && g_prog[j].folder == p->folder && same_dir(g_prog[j].path, p->path);
+            p->helper = g_prog[j].folder == p->folder && same_dir(g_prog[j].path, p->path) && windows_own(g_prog[j].path);
         if (slot < 0 || slot >= g_nfolders + W16_DRIVES) continue;
         has[slot] |= sys == SYS_WIN ? HAS_WIN : sys == SYS_DOS && !p->helper ? HAS_DOS : 0;
     }

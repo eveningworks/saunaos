@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Retro Launcher's DOS programs (DOS stage 5): the sidebar split by system, a DOS program's settings, Run and the prompt.
 
-WHAT IT CHECKS, on a fixture of two folders -- `dosonly` (a .COM, a .BAT, a .BAS) and `mixed` (a Windows sample and
-a DOS .EXE, told apart only by `w16 --check`):
-  - the sidebar's two sections, from its `sidebar:` log line: `dosonly` under MS-DOS ONLY, `mixed` under Windows 3.x
-    only -- a DOS program beside Windows programs is that software's helper (C:\\WINDOWS's EMM386), not offered;
-  - All DOS programs lists dosonly's three and neither of mixed's (the list's own log line);
+WHAT IT CHECKS, on a fixture of three folders -- `dosonly` (a .COM, a .BAT, a .BAS), `mixed` (a Windows sample and
+a DOS .EXE, told apart only by `w16 --check`: a DOS game beside its Win16 editor, as Warcraft II's folder) and
+`windir` (the same two and a WIN.COM: Windows' own directory):
+  - the sidebar's two sections, from its `sidebar:` log line: `dosonly` under MS-DOS ONLY, `mixed` under BOTH,
+    `windir` under Windows 3.x only -- a DOS program in Windows' own directory is its helper (C:\\WINDOWS's
+    EMM386), not offered;
+  - All DOS programs lists dosonly's three and mixed's DOS .EXE, none of windir's (the list's own log line);
   - the .BAS tile is drawn with QBasic's blue screen (pixels, in the grid; a broken icon choice draws none);
   - a DOS program's Speed set in the panel lands in ITS settings file as `dos_speed=286`, nothing else's, its
     Processor set to 386 as `dos_cpu=386` and its Mouse set to Locked as `dos_lock=on`;
@@ -14,9 +16,10 @@ a DOS .EXE, told apart only by `w16 --check`):
   - Open DOS prompt here opens a DOS Prompt window.
 
   python3 tools/tests/gui/retro_dos_test.py
-Positive control (mutate.py): make side_holdings() mark no helper -- `mixed` is listed under MS-DOS and its
-helper counted, and the sidebar and list checks redden; make prog_sys() answer SYS_WIN for every checked program -- the
-DOS list check reddens.
+Positive control (mutate.py): make side_holdings() mark no helper -- `windir` is listed under MS-DOS and its
+helpers counted, and the sidebar and list checks redden; put back the rule before Warcraft II (any DOS program
+beside a checked Windows one a helper: `g_prog[j].ok` for windows_own()) -- `mixed` leaves MS-DOS and both redden;
+make prog_sys() answer SYS_WIN for every checked program -- the DOS list check reddens.
 """
 
 RUNNER = {
@@ -88,30 +91,35 @@ def main():
         enter_gui(qmp, args.sock)
     dbg = DebugConsole(args.sock)
     print("retro_dos: DOS programs in Retro Launcher")
-    for cmd in (f"rm -r {FIX}", f"mkdir {FIX}", f"mkdir {FIX}/dosonly", f"mkdir {FIX}/mixed",
+    for cmd in (f"rm -r {FIX}", f"mkdir {FIX}", f"mkdir {FIX}/dosonly", f"mkdir {FIX}/mixed", f"mkdir {FIX}/windir",
                 f"cp /usr/share/w16/dos/hello.com {FIX}/dosonly/HELLO.COM",
                 f"cp /usr/share/w16/hello.exe {FIX}/mixed/WINHELLO.EXE",
-                f"cp /usr/share/w16/dos/helloexe.exe {FIX}/mixed/DOSHELLO.EXE", f"rm -r {PROG_DIR}"):
+                f"cp /usr/share/w16/dos/helloexe.exe {FIX}/mixed/DOSHELLO.EXE",
+                f"cp /usr/share/w16/hello.exe {FIX}/windir/WINHELLO.EXE",
+                f"cp /usr/share/w16/dos/helloexe.exe {FIX}/windir/EMM386.EXE",
+                f"cp /usr/share/w16/dos/hello.com {FIX}/windir/WIN.COM", f"rm -r {PROG_DIR}"):
         dbg.send("sh " + cmd)
     dbg.write_lines(f"{FIX}/dosonly/GO.BAT", ["@ECHO OFF", "ECHO hi"])
     dbg.write_lines(f"{FIX}/dosonly/X.BAS", ["PRINT 1"])
-    dbg.write_lines(W16CONF, ["folders=2", f"folder1={FIX}/dosonly", f"folder2={FIX}/mixed"])
+    dbg.write_lines(W16CONF, ["folders=3", f"folder1={FIX}/dosonly", f"folder2={FIX}/mixed", f"folder3={FIX}/windir"])
     win = dbg.spawn(APP, TITLE)
     if not res.check("the Retro Launcher opens", win is not None, "no window"):
         return res.finish("retro_dos_test")
 
     # --- the sidebar, by what each folder holds ------------------------------------------------------------------
-    want = {"Windows 3.x": ["All Windows programs", "mixed"], "MS-DOS": ["All DOS programs", "dosonly"]}
+    want = {"Windows 3.x": ["All Windows programs", "mixed", "windir"], "MS-DOS": ["All DOS programs", "dosonly", "mixed"]}
     got = poll(lambda: (lambda s: s if s == want else None)(sidebar(dbg)), 15, 0.3) or sidebar(dbg)
-    res.check("dosonly is listed under MS-DOS only, mixed (its DOS .EXE a helper) under Windows 3.x only", got == want,
+    res.check("dosonly is listed under MS-DOS only, mixed under both, windir (its DOS programs Windows' helpers) under "
+              "Windows 3.x only", got == want,
               f"sidebar {got}")
 
-    # --- All DOS programs: the four, and no Windows one -----------------------------------------------------------
+    # --- All DOS programs: dosonly's three and mixed's game, no Windows one or Windows helper ------------------------
     n = len(dbg.logs("retrolauncher: folder:", clear=False))
-    click_row(dbg, 4)                                # Windows 3.x, All Windows, mixed, MS-DOS, All DOS
+    click_row(dbg, 5)                                # Windows 3.x, All Windows, mixed, windir, MS-DOS, All DOS
     line = poll(lambda: list_line(dbg, "folder") if len(dbg.logs("retrolauncher: folder:", clear=False)) > n else None,
                 6, 0.2)
-    res.check("All DOS programs lists dosonly's three, not mixed's helper", line is not None and line[0] == 3 and line[1] == 3,
+    res.check("All DOS programs lists dosonly's three and mixed's game, not windir's helpers",
+              line is not None and line[0] == 4 and line[1] == 4,
               f"list {line}")
 
     # --- the .BAS tile's icon: QBasic's blue screen ---------------------------------------------------------------

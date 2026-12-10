@@ -965,12 +965,16 @@ words), D2 as picked, with these choices made on the way:
   MS-DOS sections each have an All row and the folders and CD-ROM drives
   that hold their programs; a folder holding neither is under Windows
   3.x. Picked over a `system=` tag per folder, which asks once more per
-  folder. **A DOS program in the same directory as a Windows program is its
-  helper and is not offered** (unless `--show` names it) -- C:\WINDOWS's
-  EMM386, SMARTDRV and WININIT, a Windows CD's DOS installer; by
-  directory, so one Windows viewer on a DOS game's CD hides nothing else: the first build listed a mixed folder under both,
-  and on the ASUS MS-DOS showed little but Windows 3.11's own tools
-  (picked 2026-12-04, as Windows and Boxer never offered them either).
+  folder. **A DOS program in Windows' own directory -- one holding
+  `WIN.COM` or `KRNL386.EXE` -- is Windows' helper and is not offered**
+  (unless `--show` names it): C:\WINDOWS's EMM386, SMARTDRV and WININIT.
+  The first build listed a mixed folder under both, and on the ASUS
+  MS-DOS showed little but Windows 3.11's own tools (picked 2026-12-04, as
+  Windows and Boxer never offered them either). That rule first took ANY
+  DOS program beside a Windows program for its helper, and hid Warcraft
+  II's game behind the 11 KB Win16 stub of its map editor; narrowed to
+  Windows' own directory 2026-12-10 (the maintainer's pick), so a Windows
+  CD's DOS installer is listed again, as any DOS folder's SETUP is.
   A `.COM`, `.BAT` or `.BAS` is DOS by its name, an `.EXE` once
   `w16 --check` has said `dos`, so the sidebar follows the checks as they
   land. The DOS samples (`/usr/share/w16/dos`) are a default folder.

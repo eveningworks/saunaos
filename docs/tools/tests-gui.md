@@ -3080,27 +3080,30 @@ runs first**: a `doom1.wad` with one
   `mutate.py`: the grid's draw without its flip, the log list's hit test
   without its flip, the hex grid's bar given its top mirrored. In `gui_regress.py`.
 - **`retro_dos_test.py`** -- Retro Launcher's DOS programs (DOS stage 5),
-  on a fixture of a DOS-only folder (a .COM, .BAT and .BAS) and a mixed one
-  (a Windows sample and a DOS .EXE): the sidebar's `sidebar:` log line has
-  the DOS-only folder under MS-DOS alone and the mixed one under Windows
-  3.x alone (a DOS program beside Windows ones is their helper); All DOS
-  programs lists the DOS-only folder's three; the .BAS tile is
+  on a fixture of a DOS-only folder (a .COM, .BAT and .BAS), a mixed one
+  (a Windows sample and a DOS .EXE, as Warcraft II's) and Windows' own (the
+  same and a `WIN.COM`): the sidebar's `sidebar:` log line has the DOS-only
+  folder under MS-DOS alone, the mixed one under both and Windows' own
+  under Windows 3.x alone (a DOS program there is Windows' helper); All DOS
+  programs lists the DOS-only folder's three and the mixed one's .EXE; the .BAS tile is
   drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that
   program's own file as `dos_speed=286` and no other, Processor: 386 as
   `dos_cpu=386`, Mouse: Locked as `dos_lock=on`; Run opens the DOS
   window and the panel then says what the run used; Open DOS prompt here
   opens a DOS Prompt. Controls (`mutate.py`): a helper let into MS-DOS
-  (`side_holdings()` marking none), every checked program filed
-  as Windows. In
+  (`side_holdings()` marking none), every DOS program beside a Windows
+  one taken for a helper (the rule before 2026-12-10), every checked
+  program filed as Windows. In
   `gui_regress.py`.
 - **`retro_cache_test.py`** -- Retro Launcher's kept `w16 --check`
   answers (`~/.cache/retrolauncher/checks`), judged from its own log
   lines (`sidebar:` when the rows change, `checked N programs, M asked of
   w16` when the last answer is in) on three folders: a DOS .EXE alone, a
-  Windows sample with its DOS helper, and forty .COMs so the checks take
+  Windows sample with a `WIN.COM` and a DOS .EXE (Windows' own directory,
+  so both are its helpers), and forty .COMs so the checks take
   more than one of the launcher's batches (`ASK_BATCH` in
   `retrolauncher.c`, a `w16 --check FILE...` each).
-  A first start asks of all 43 and every
+  A first start asks of all 44 and every
   `sidebar:` line before `checked` keeps every row of the one before (a
   folder only gains sections while checking); a second start asks of none
   and logs ONE `sidebar:` line, the final one; a touched file is asked
