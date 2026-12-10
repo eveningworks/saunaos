@@ -410,7 +410,6 @@ int gui_apps_build(struct gui_apps_set *s) {
         a->category = e->category;
         a->comment = e->comment;
         a->handles = e->handles;
-        a->resizable = 1;
         a->remember_geometry = e->remember_geometry;
         a->show_in = e->show_in;
         a->exec_path = e->exec;

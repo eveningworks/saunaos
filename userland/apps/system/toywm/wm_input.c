@@ -491,49 +491,14 @@ void wm_handle_left_click(int mx, int my) {
 
         bring_to_front(i);
         int fi = window_count - 1;
-        int ccx = mx - window_content_x(&windows[fi]);
-        int ccy = my - window_content_y(&windows[fi]);
-        int claimed_drag = 0;
-        if (windows[fi].app && windows[fi].app->on_drag_start) {
-            claimed_drag = windows[fi].app->on_drag_start(&windows[fi], ccx, ccy);
-        }
-        if (claimed_drag) {
-            content_dragging = fi;
-        } else {
-            if (windows[fi].app && windows[fi].app->on_click) {
-                windows[fi].app->on_click(&windows[fi], ccx, ccy);
-            }
-            // Independent of on_click above -- a press-feedback app
-            // (e.g. calculator.c) wants both: on_click to actually act,
-            // on_press to show which button is currently held. Fired
-            // on this same button-down tick too, not just subsequent
-            // ones, so the pressed look appears immediately.
-            if (windows[fi].app && windows[fi].app->on_press) {
-                wm_press_arm(fi, 0x1, mx, my);
-                windows[fi].app->on_press(&windows[fi], ccx, ccy);
-            } else if (wm_client_is_client_window(&windows[fi])) {
-                // A client has no on_press callback -- it does its own
-                // press logic from the message. But content_pressed is
-                // what routes the subsequent drag-tracking moves and
-                // the RELEASE to this window, so it still has to be
-                // set, or the client would receive a MOUSE_DOWN that
-                // is never followed by a MOUSE_UP and could never
-                // commit a click. That is exactly the bug this line
-                // fixes: keyboard input worked and mouse input did
-                // not.
-                wm_press_arm(fi, 0x1, mx, my);
-            }
-            // A ring-3 client gets the same event as a message instead
-            // of a callback. It has no on_click/on_press distinction --
-            // that split exists so a kernel app can paint press
-            // feedback synchronously, which a client does for itself by
-            // drawing into its own buffer and presenting.
-            wm_client_send_mouse(&windows[fi], WIN_EV_MOUSE_DOWN, mx, my, 1);
-        }
+        // ARMED, so the drag's moves and the RELEASE route here: a
+        // MOUSE_DOWN never followed by a MOUSE_UP commits no click.
+        if (wm_client_is_client_window(&windows[fi])) wm_press_arm(fi, 0x1, mx, my);
+        wm_client_send_mouse(&windows[fi], WIN_EV_MOUSE_DOWN, mx, my, 1);
         // A FRAME ONLY FOR WHAT CHANGED: a client draws its own press,
         // and a raise or a focus change has damaged its rects -- an
         // unconditional ask here was a full-screen frame per click.
-        if (windows[fi].app || wm_damage_pending()) WM_REDRAW();
+        if (wm_damage_pending()) WM_REDRAW();
         return;
     }
     // Nothing else claimed it -- the click landed on the desktop
@@ -615,9 +580,7 @@ static void ctx_minimize_window(void *ctx) {
 // a copy each, and a CLIENT window is exactly the case where two copies
 // of a rule stop agreeing.
 //
-// The client half is the part worth reading. A kernel-space app draws
-// into whatever rect the WM gives it, so setting w/h here is the whole
-// operation. A CLIENT owns its own pixel buffer, so imposing a size
+// A CLIENT owns its own pixel buffer, so imposing a size
 // produces precisely the failure abi/win_proto.h describes for the grip:
 // full-screen chrome around a buffer still the old size, with undrawn
 // desktop filling the difference. It did exactly that until this was
@@ -930,7 +893,6 @@ void wm_handle_thumb_button(int mx, int my, unsigned btn) {
 void wm_press_arm(int fi, unsigned bit, int mx, int my) {
     if (content_pressed >= 0 && content_pressed != fi) {
         struct window *o = &windows[content_pressed];
-        if (o->app && o->app->on_release) o->app->on_release(o);
         wm_client_send_mouse(o, WIN_EV_MOUSE_UP, mx, my, 0);
         content_pressed = -1;
     }
@@ -1470,20 +1432,6 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
         }
     }
 
-    if (content_dragging >= 0) {
-        struct window *w = &windows[content_dragging];
-        if (buttons & 0x1) {
-            if (w->app && w->app->on_drag) {
-                int ccx = mx - window_content_x(w);
-                int ccy = my - window_content_y(w);
-                w->app->on_drag(w, ccx, ccy);
-            }
-            WM_REDRAW();
-        } else {
-            content_dragging = -1;
-        }
-    }
-
     if (content_pressed >= 0) {
         struct window *w = &windows[content_pressed];
         // The buttons that ARMED this press are the ones whose release
@@ -1495,31 +1443,16 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
             content_pressed_btn = (int)held;
         }
         if (held) {
-            // Every tick, not just on change -- on_press decides for
-            // itself whether the "hot" button moved (e.g. the mouse
-            // slid onto a different button, or off all of them) and
-            // returns 1 only when that changed, so holding still over
-            // the same button doesn't force a redraw every single tick.
-            if (w->app && w->app->on_press) {
-                int ccx = mx - window_content_x(w);
-                int ccy = my - window_content_y(w);
-                if (w->app->on_press(w, ccx, ccy)) WM_REDRAW();
-            }
-            // A client gets the drag as MOUSE_MOVE with the button
-            // held, which is what lets its widgets re-hit-test and
-            // "un-press" when the cursor slides off a control -- the
-            // same behaviour on_press gives a kernel app.
+            // The drag as MOUSE_MOVE with the button held, so the
+            // client's widgets re-hit-test and un-press off a control.
             wm_client_send_mouse(w, WIN_EV_MOUSE_MOVE, mx, my,
                                   (unsigned)content_pressed_btn);
         } else {
-            if (w->app && w->app->on_release) w->app->on_release(w);
-            // The release is what COMMITS a click, for a client exactly
-            // as for an app: a press dragged off its control has
-            // already been cleared by the moves above, so this makes it
-            // correctly do nothing (docs/gui-guidelines.md).
+            // The release COMMITS a click; a press dragged off its control
+            // was cleared by the moves above (docs/gui-guidelines.md).
             wm_client_send_mouse(w, WIN_EV_MOUSE_UP, mx, my, 0);
             content_pressed = -1;
-            if (w->app || wm_damage_pending()) WM_REDRAW();   // as the press
+            if (wm_damage_pending()) WM_REDRAW();   // as the press
         }
     }
 }
@@ -1605,11 +1538,10 @@ void wm_update_title_btn_press(int mx, int my, uint8_t buttons) {
 int content_hover_win = -1;
 
 // Tells the window under the cursor that it's hovered, and the one the
-// cursor just left that it isn't. See gui_apps.h's on_hover contract.
+// cursor just left that it isn't.
 //
 // Deliberately delivered to the topmost window under the cursor whether
-// or not it has focus -- the only app callback that reaches an
-// unfocused window. A control that stays inert until you've clicked its
+// or not it has focus. A control that stays inert until you've clicked its
 // window first is exactly the deadness hover exists to remove.
 // Is the bare desktop under the point -- no overlay, taskbar or window
 // on top of it? The desktop's hover wash asks, and nothing else must
@@ -1636,7 +1568,7 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
     // Wayland's implicit grab. A leave mid-press reaches a client as a
     // move to (-1,-1) with NO button held, which reads as a release and
     // ends any drag it was tracking. The release re-runs this.
-    if ((buttons & 0x1) || content_pressed >= 0 || content_dragging >= 0 ||
+    if ((buttons & 0x1) || content_pressed >= 0 ||
         dragging >= 0 || resizing >= 0 || title_btn_armed_win >= 0)
         return;
 
@@ -1669,13 +1601,8 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
         // cursor has moved on, which looks like a stuck highlight.
         if (content_hover_win >= 0 && content_hover_win < window_count) {
             struct window *prev = &windows[content_hover_win];
-            if (prev->app && prev->app->on_hover) {
-                if (prev->app->on_hover(prev, -1, -1)) WM_REDRAW();
-            }
-            // Same "you are being left" signal for a client. Sent as a
-            // move to (-1,-1) in its own coordinates, which its widgets
-            // hit-test as "nothing" and clear their highlight from --
-            // no special case needed on either side.
+            // A move to (-1,-1) in its own coordinates, which its
+            // widgets hit-test as "nothing" and clear their highlight from.
             if (wm_client_is_client_window(prev)) {
                 wm_client_send_mouse(prev, WIN_EV_MOUSE_MOVE,
                                       window_content_x(prev) - 1,
@@ -1693,11 +1620,7 @@ void wm_update_content_hover(int mx, int my, uint8_t buttons) {
     // cursor while refusing every click would be advertising controls
     // that do nothing. Win32 gets this free by disabling the owner HWND.
     if (wm_dialog_blocker(now) >= 0) return;
-    wm_client_send_mouse(w, WIN_EV_MOUSE_MOVE, mx, my, 0); // no-op for an app window
-    if (!w->app || !w->app->on_hover) return;
-    int ccx = mx - window_content_x(w);
-    int ccy = my - window_content_y(w);
-    if (w->app->on_hover(w, ccx, ccy)) WM_REDRAW();
+    wm_client_send_mouse(w, WIN_EV_MOUSE_MOVE, mx, my, 0);
 }
 
 // Recomputes title_hover_win/kind from the live mouse position -- see

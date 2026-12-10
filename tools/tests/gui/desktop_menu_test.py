@@ -189,8 +189,8 @@ def desktop_apps(dbg):
     out = dbg.send("gui apps") or ""
     names = []
     for line in out.splitlines():
-        if "show_in=desktop" in line and "resizable=" in line:
-            names.append(line[:line.index("resizable=")].strip())
+        if "show_in=desktop" in line:
+            names.append(line[:line.index("show_in=")].strip())
     return names
 
 

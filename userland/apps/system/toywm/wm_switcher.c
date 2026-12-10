@@ -435,7 +435,7 @@ static void draw_entry(struct ugfx_surface *s, const struct sw_geom *g, int k) {
     if (was) ugfx_set_font(was);
 
     // THE THUMBNAIL, centred in its box. A window with no buffer to
-    // scale -- a kernel-space app, a client not drawn yet -- shows its
+    // scale -- a client not drawn yet -- shows its
     // icon at half the box.
     int bx, by;
     thumb_box(g, k, &bx, &by);

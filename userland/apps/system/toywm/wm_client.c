@@ -400,7 +400,6 @@ static int on_window_created(int pid, uint32_t id,
     win->y = (y > 0) ? y : 40 + cascade;
     adopt_content_size(win, w, h);
     win->state = WIN_NORMAL;
-    win->app = 0;        // a client window has no gui_app -- see wm.h
     win->open = 1;
     win->client_pid = pid;
     win->client_win = id;
@@ -2422,10 +2421,8 @@ void wm_client_send_resize(struct window *win, int w, int h) {
     send_state(win, &ev, WM_PEND_RESIZE);
 }
 
-// Keyboard focus arrived or left. Only a client needs telling: a
-// kernel-space app is called by the WM, which knows perfectly well
-// which window is frontmost, whereas a client sees nothing but its own
-// event queue.
+// Keyboard focus arrived or left: a client sees nothing but its own
+// event queue, so it is told.
 void wm_client_send_focus(struct window *win, int focused) {
     if (!wm_client_is_client_window(win)) return;
     struct win_event ev = {0};

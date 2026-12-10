@@ -769,9 +769,8 @@ class DebugConsole:
         return self.json("gui windows --json")["windows"]
 
     def window(self, title):
-        """The window whose title matches, or None. Titles are unique in
-        practice except for multi_instance apps (Calculator), where this
-        returns the lowest in z-order -- use windows() directly there."""
+        """The window whose title matches, or None. Two windows with one
+        title give the lowest in z-order -- use windows() directly there."""
         for w in self.windows():
             if w["title"] == title:
                 return w

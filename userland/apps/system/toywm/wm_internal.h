@@ -233,15 +233,6 @@ extern int wm_greeter;
 extern int dragging; // index into windows[], or -1 if not dragging
 extern int drag_off_x, drag_off_y;
 
-// The pending_write/pending_read/pending_proc slots are GONE (M41 stage
-// 4c, R9). They existed only because a ring-0 wm_run() must never block
-// on the filesystem, so a save became one block per frame through
-// fs_write_range_step(); a ring-3 WM is a process and can just call
-// read/write and be descheduled. The outcomes were delivered through
-// gui_apps.h's on_write_complete/on_read_complete, which only a
-// kernel-space app ever had -- and ring 0 has held no applications since
-// stage 0, so the machinery was already dead when it was removed.
-
 extern int resizing; // index into windows[], or -1 if not resizing
 extern int resize_edges;   // WM_EDGE_* mask, the edges this drag moves
 extern int resize_start_mx, resize_start_my;
@@ -290,21 +281,9 @@ void wm_maximize_frame_done(void);     // after a rendered frame
 // present handler -- see wm_resize_shown() on why not from the ack.
 void wm_resize_shown(int idx, int size_changed);
 
-// index into windows[], or -1 if no app is currently capturing a
-// content-area drag via its on_drag_start callback (see gui_apps.h) --
-// same shape as dragging/resizing above, just app-owned instead of
-// WM-owned. First user: Terminal's scrollbar thumb (widgets.h's
-// widget_scrollbar_*).
-extern int content_dragging;
-
-// index into windows[], or -1 -- same shape as content_dragging, but
-// for gui_apps.h's on_press/on_release instead of on_drag_start/
-// on_drag. The two are mutually exclusive per press (see on_click's own
-// comment): a content-area button-down either starts a drag (claimed by
-// on_drag_start) or a press sequence (on_press, if the app has one and
-// nothing claimed the drag), never both. See wm_input.c's
-// wm_handle_left_click() for where this gets set and
-// wm_update_drag_resize() for where it's driven each tick.
+// index into windows[], or -1: the window whose content took the left
+// press, so the drag's moves and the release reach it (wm_input.c's
+// wm_handle_left_click() arms it, wm_update_drag_resize() drives it).
 extern int content_pressed;
 
 // Which BUTTON bits are held on content_pressed: whichever armed it (the
@@ -418,8 +397,7 @@ void open_app(const struct gui_app *app);
 void close_window(int idx);
 
 // ASK a window to close, the way a user asking it to would: a ring-3
-// client gets WIN_EV_CLOSE and answers for itself, a kernel-space app is
-// closed directly. **Every user-facing close goes through here** -- the
+// client gets WIN_EV_CLOSE and answers for itself. **Every user-facing close goes through here** -- the
 // title bar's X, the context menu's Close, and Alt+F4 -- so that a
 // client's veto (uapp's on_close) holds whichever one the user reached
 // for. It did not, before this existed: the context menu called
@@ -815,8 +793,7 @@ void wm_press_arm(int fi, unsigned bit, int mx, int my);
 // no-op when nothing's armed (title_btn_armed_win == -1).
 void wm_update_title_btn_press(int mx, int my, uint8_t buttons);
 
-// Delivers gui_app's on_hover() to whichever window's content area the
-// cursor is over, and (-1,-1) to the one it just left. No-op while any
+// Sends a move to whichever window's content area the cursor is over, and (-1,-1) to the one it just left. No-op while any
 // button is held or a press/drag is armed -- the press visual owns the
 // drawing then, exactly as wm_update_title_hover() steps aside for
 // title_btn_armed_win.
@@ -878,13 +855,11 @@ void wm_client_font_changed(void);
 void wm_client_init(void);
 void wm_client_shutdown(void);
 
-// 1 if this window's content is a ring-3 client's pixel buffer rather
-// than a gui_app's on_draw(). The two are mutually exclusive (wm.h).
+// 1 once this window has a ring-3 client's pixel buffer to show.
 int wm_client_is_client_window(const struct window *win);
 
-// Composites a client window's buffer into its content area. Called
-// from wm_render_frame() in place of the app->on_draw() it doesn't
-// have, and under the same content clip.
+// Composites a client window's buffer into its content area, under the
+// content clip (wm_render.c's paint_window()).
 void wm_client_draw(const struct window *win);
 
 // Deliver input to a client. No-ops for a non-client window, so call

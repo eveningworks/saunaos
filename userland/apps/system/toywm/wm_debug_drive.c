@@ -272,9 +272,7 @@ int run_apps(struct dbg_out *o, char *p) {
         // as happily against a broken parser as against a working
         // filter.
         unsigned s = gui_app_registry[i].show_in;
-        dbg_out_printf(o, "resizable=%d multi_instance=%d show_in=%s%s\r\n",
-                     gui_app_registry[i].resizable,
-                     gui_app_registry[i].multi_instance,
+        dbg_out_printf(o, "show_in=%s%s\r\n",
                      (s & GUI_SHOW_DESKTOP) ? "desktop" : "",
                      (s & GUI_SHOW_STARTMENU) ? "+startmenu" : "");
     }

@@ -42,18 +42,14 @@ void cmd_windows(struct dbg_out *o, int json) {
             const struct window *w = &windows[i];
             dbg_out_printf(o, "%s{\"z\":%d,\"title\":\"", i ? "," : "", i);
             dbg_out_jstr(o, w->title);
-            dbg_out_printf(o, "\",\"app\":\"%s\",\"app_id\":\"%s\",",
-                         w->app ? w->app->name : "", w->app_id);
+            dbg_out_printf(o, "\",\"app_id\":\"%s\",", w->app_id);
             dbg_out_printf(o, "\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,",
                          w->x, w->y, w->w, w->h);
             dbg_out_printf(o, "\"content\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d},",
                          window_content_x(w), window_content_y(w),
                          window_content_w(w), window_content_h(w));
-            // client_pid is 0 for a kernel-space window and the owning
-            // process for a ring-3 one -- which ring a window belongs to
-            // is otherwise only visible in the Task Manager's own text,
-            // so a test asserting "this really is a ring-3 client" would
-            // have nothing to read.
+            // client_pid: the owning process, which a test asserting
+            // "this really is a ring-3 client" reads.
             dbg_out_printf(o, "\"client_pid\":%d,", w->client_pid);
             // A POPUP SURFACE and the slot it hangs off (abi/win_proto.h's
             // WIN_REQ_POPUP); -1 for an ordinary window. This is how a
@@ -199,7 +195,7 @@ static const struct wm_widget *widget_at(const struct window *w, int px, int py)
 // screen coordinates, so a test can click without doing the arithmetic.
 //
 // An empty list is the ordinary answer for a window whose client does
-// not report one -- a kernel-space app has no toolkit behind it -- and
+// not report one -- a client with no toolkit behind it -- and
 // says so rather than looking like a failure.
 static void cmd_widgets(struct dbg_out *o, const char *title, int json) {
     int hit = -1;
@@ -391,7 +387,7 @@ static void cmd_sync(struct dbg_out *o, const char *title) {
         g_sync_pid[g_sync_n] = ask[k]->client_pid;
         g_sync_answered[g_sync_n++] = 0;
     }
-    // Nobody to ask (the desktop, a kernel-space app): nothing is owed
+    // Nobody to ask (the desktop alone): nothing is owed
     // but this compositor's own frame, which the next pass settles.
     dbg_out_printf(o, "{\"serial\":%u,\"clients\":%d}\r\n", g_sync_serial, g_sync_n);
 }

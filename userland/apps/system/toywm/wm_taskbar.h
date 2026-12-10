@@ -50,8 +50,7 @@
 //
 // GROUPING KEY: `struct window.app_id` -- the client's own name for what
 // its window IS ("notepad"), which is why every uapp now sets one. A
-// window with no app_id (a kernel-space app window, or a client that
-// declared none) groups by its client pid instead, so it can never be
+// window with no app_id (a client that declared none) groups by its client pid instead, so it can never be
 // merged with an unrelated window that also said nothing.
 
 #include "wm.h"

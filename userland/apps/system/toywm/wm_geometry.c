@@ -22,9 +22,7 @@
 
 // The app's stable identifier, or NULL for a window that has none.
 //
-// A client and a kernel-space app keep it in different places -- a
-// client window has no `gui_app` by construction (wm.h) -- and neither
-// is the taskbar's grouping int. "" is treated as absent: a client that
+// Not the taskbar's grouping int. "" is treated as absent: a client that
 // named nothing must not share a slot with every other client that
 // named nothing.
 // A DIALOG OR POPUP HAS NO SLOT: it carries its owner's app_key, so a key
@@ -32,16 +30,14 @@
 // owner's (w16's second top-level windows, a dragged file chooser).
 static const char *geom_key(const struct window *win) {
     if (!win || win->dialog || win->popup) return 0;
-    if (win->app && win->app->key && win->app->key[0]) return win->app->key;
     if (win->app_key[0]) return win->app_key;
     if (win->app_id[0]) return win->app_id;
     return 0;
 }
 
 // Does this app want its geometry remembered? Looked up in the registry
-// rather than read off the window, because a client window has no
-// `gui_app` to carry the flag and both kinds are launched from the same
-// `.desktop` entry. An app with no registry entry at all (a window from
+// rather than read off the window: the flag is the `.desktop` entry's,
+// not the client's. An app with no registry entry at all (a window from
 // something the launcher never heard of) is remembered -- the default
 // is on, and an unknown app is not a reason to refuse.
 static int remembers(const char *key) {

@@ -7,15 +7,9 @@
 #include "win_proto.h" // WIN_CLIENT_BUFS: the client_px[] tables below
 #include "ui/utheme.h" // WM_TITLEBAR_H: the theme pads the bar
 
-// The window manager's public, app-facing API -- everything a GUI app
-// (Notepad, About, Calculator, ...) is allowed to use. Implemented
-// across three files under apps/wm/: wm.c (this header's counterpart --
-// shared state, window lifecycle, wm_run()'s main loop, and the
-// app-facing helpers below), wm_input.c (mouse/keyboard handling), and
-// wm_render.c (all drawing). wm_internal.h is the private glue between
-// those three; nothing outside apps/wm/ should ever include it.
-
-struct gui_app; // full definition in gui_apps.h
+// A window as the WM's own files see it, and the few calls on one that
+// are shared beyond wm.c. Every window belongs to a ring-3 client
+// (wm_client.c); wm_internal.h is the private glue between the WM's files.
 
 #define WIN_TITLE_MAX 32
 // Mirrors abi/win_proto.h's WIN_TEXT_MAX: a title or tab label's ceiling,
@@ -69,7 +63,7 @@ struct window {
     // THE CLIENT'S WIDGET MAP, for `gui probe` and `gui widgets`.
     // ALLOCATED ON FIRST REPORT, not inline: a window is not otherwise
     // 2 KiB, the table grows on demand, and most windows never report
-    // one at all (a kernel-space app has no toolkit behind it). NULL is
+    // one at all (a client with no toolkit behind it). NULL is
     // the ordinary state and every reader checks it.
     struct wm_widget *widgets;
     int widget_count;
@@ -109,31 +103,14 @@ struct window {
     int no_shadow;    // WIN_HINT_NO_SHADOW: none cast round it
     int fullscreen_ok;   // WIN_HINT_FULLSCREEN: fixed, yet the window menu offers Fullscreen
 
-    // Can the user resize this window? A property of the WINDOW, not of
-    // whatever created it -- which is the whole point of it living here.
-    //
-    // It used to be read as `w->app && w->app->resizable` at seven
-    // separate call sites, and `app` is NULL for a ring-3 client by
-    // construction (a window has either an `app` or a client, never
-    // both). So no client window could EVER be resizable -- not by
-    // decision, but because "resizable" was a field on a struct only
-    // kernel-space apps have. That is why WIN_EV_RESIZE has been
-    // defined in TWP since the protocol was written and is still never
-    // sent. Both kinds of window can answer this one.
-    //
-    // Set from gui_app::resizable when an app window opens; a client's
-    // stays 0 until it can say otherwise (TWP's hints message, and the
-    // resize handshake behind it).
+    // Can the user resize this window? 0 until the client's hints say
+    // so (TWP's WIN_REQ_HINTS).
     int resizable;
 
     // Smallest content size this window will accept, 0 for "the WM's
-    // own floor". Only a client sets it (through TWP's hints); a
-    // kernel-space app has never needed one because nothing resizes it
-    // below its chrome.
+    // own floor", from the client's hints.
     int min_w, min_h;
 
-    const struct gui_app *app;
-    void *app_state;
     int open; // 1 while this slot is in use
 
     // Rendering-internal bookkeeping for wm_render.c's damage-region
@@ -148,17 +125,9 @@ struct window {
     int last_x, last_y, last_w, last_h;
     int last_visible;
 
-    // A CLIENT window: one owned by a ring-3 process rather than by a
-    // kernel-space `struct gui_app`. `client_pid` is 0 for an ordinary
-    // app window, and the two are mutually exclusive -- a window has
-    // either an `app` or a client, never both.
-    //
-    // The WM's job for one of these is narrower than for an app window:
-    // it owns the chrome, the geometry and the z-order exactly as
-    // always, but the content is simply the client's pixels, blitted.
-    // There is no on_draw() to call and no app state to keep, because
-    // the client is a separate process that draws on its own schedule
-    // and tells the WM when it's done (WIN_REQ_PRESENT).
+    // The ring-3 process that owns the window. The WM owns the chrome,
+    // the geometry and the z-order; the content is the client's pixels,
+    // blitted, drawn on the client's schedule (WIN_REQ_PRESENT).
     //
     // `client_buf` points at client_w * client_h 32bpp pixels -- the
     // client's OWN memory, a named shm object this process opened and
@@ -166,9 +135,9 @@ struct window {
     // long as this mapping does, whatever happens to the window: the
     // object's reference count is what keeps the frames alive.
     // What this window IS, as its own client named it -- "taskmgr", not
-    // a path and not the title. Empty for a kernel-space app window and
-    // for any client that did not give one. Only the sub-name half of
-    // app_key below; nothing matches on it alone.
+    // a path and not the title. Empty for a client that did not give
+    // one. Only the sub-name half of app_key below; nothing matches on
+    // it alone.
     char app_id[WIN_APP_ID_MAX];
     // wm_app_key() of the owning program's path and app_id: what the
     // saved geometry and the entry lookups key on. "" with neither.
@@ -376,14 +345,6 @@ static inline int wm_can_own(const struct window *w) {
 // lookup), so recomputing this on every use costs nothing.
 #define WM_TITLEBAR_H utheme_titlebar_h()   // the font's height plus the theme's padding
 
-// --- helpers for use inside a gui_app's callbacks ---
-
-// Stashes/retrieves the app's own state pointer on its window. Call
-// window_set_state from on_open; call window_get_state from any other
-// callback to get it back.
-void window_set_state(struct window *win, void *state);
-void *window_get_state(struct window *win);
-
 // The content area is everything below the title bar, inset by the 1px
 // border. All four are in screen coordinates / pixels.
 // What toywm's frame adds around a window's content: 0 for one that
@@ -395,83 +356,12 @@ int window_content_y(const struct window *win);
 int window_content_w(const struct window *win);
 int window_content_h(const struct window *win);
 
-// Ask the window manager to repaint on its next cycle. Rendering is
-// whole-screen (see wm_render.c) so this doesn't need to know what
-// changed -- call it after any on_key/on_click that changed what should
-// be drawn.
-void window_invalidate(struct window *win);
-
-// Registers a steppable write (a handle from fs.h's
-// fs_write_range_begin()) as the window manager's pending write --
-// wm_run()'s main loop polls it once per frame via
-// fs_write_range_step() instead of blocking, so a slow disk write no
-// longer freezes the whole desktop (Milestone 1 phase 3, see
-// docs/roadmap/roadmap.md). Returns 1 if accepted, 0 if a write is already
-// pending (WM-global single slot -- see wm_internal.h's pending_write;
-// the caller should treat 0 the same as window_write_pending()
-// returning true and not start a second write). `win` is notified of
-// the outcome via gui_apps.h's on_write_complete callback, called once
-// the write reaches FS_STEP_DONE or FS_STEP_FAILED -- the caller does
-// NOT need to (and must not) call fs_write_range_step() itself.
-int window_start_write(struct window *win, void *write_handle);
-
-// True while any window has a write in progress via window_start_write()
-// -- an app can check this before starting a new Save to avoid a
-// re-entrant second write (e.g. ignore the click / leave the button
-// disabled) instead of relying on window_start_write()'s return value
-// alone.
-int window_write_pending(void);
-
-// Registers a steppable read (a handle from fs.h's fs_read_range_begin())
-// as the window manager's pending read -- wm_run()'s main loop polls it
-// once per frame via fs_read_range_step() instead of blocking, mirroring
-// window_start_write()/window_write_pending() above exactly (Milestone 1
-// phase 4, see docs/roadmap/roadmap.md). Returns 1 if accepted, 0 if a read is
-// already pending (a separate WM-global single slot from the write one --
-// see wm_internal.h's pending_read). `win` is notified of the outcome via
-// gui_apps.h's on_read_complete callback, called once the read reaches
-// FS_STEP_DONE or FS_STEP_FAILED, with the final byte count -- the caller
-// does NOT need to (and must not) call fs_read_range_step() itself.
-int window_start_read(struct window *win, void *read_handle);
-
-// True while any window has a read in progress via window_start_read()
-// -- same purpose as window_write_pending() above, for the read slot.
-int window_read_pending(void);
-
-// Registers a pid from scheduler.h's scheduler_spawn() as the window
-// manager's pending process -- wm_run()'s main loop polls it once per
-// frame via scheduler_poll() instead of the caller ever blocking on it,
-// same shape as window_start_write()/window_start_read() above
-// (Milestone 1 phase 4b, see docs/roadmap/roadmap.md). Returns 1 if accepted, 0
-// if a process is already pending (a separate WM-global single slot
-// from the write/read ones -- see wm_internal.h's pending_proc). Unlike
-// the I/O pair, the spawned process's own output reaches `win`'s
-// scrollback with NO help from this polling at all -- it already goes
-// straight through vga_putc() to whatever apps/wm/terminal.c installed
-// as the active sink (vga.h's struct vga_sink) the moment the process's
-// own SYS_WRITE syscalls run, entirely independent of wm_run()'s frame
-// rate. All this registration is for is knowing when to stop waiting:
-// `win` is notified via gui_apps.h's on_process_exit callback, called
-// once scheduler_poll() reaches SCHED_POLL_EXITED, with the process's
-// real exit code.
-int window_start_process(struct window *win, int pid);
-
-// True while any window has a process in progress via
-// window_start_process() -- same purpose as window_write_pending()/
-// window_read_pending() above, for the process slot.
-int window_process_pending(void);
-
 // --- taskbar notification area (tray) ---
 //
 // A small right-to-left strip of text items in the taskbar, next to
 // the clock (which is itself tray item 0 -- see wm_tray.c). An app
-// registers an item once (e.g. from on_open), then updates its text
-// as often as it likes (e.g. once per tick, or in response to its own
-// state changing) -- there's no polling/callback needed on the app's
-// side, unlike window_start_write()'s "WM polls a handle" shape above,
-// since a tray item's text is push-only: the app decides when it has
-// changed. Unregister it (e.g. from on_close) so a closed app doesn't
-// leave a stale item behind.
+// registers an item once, then sets its text whenever it changes --
+// push-only, nothing polls -- and unregisters it when it goes.
 #define TRAY_TEXT_MAX 16
 
 // Registers a new tray item with the given initial text (truncated to
@@ -497,19 +387,5 @@ void wm_run(void);
 void wm_window_set_title(struct window *w, const char *s);
 void wm_window_set_tab(struct window *w, int i, const char *s);
 void wm_window_free_text(struct window *w);
-
-// --- read-only window introspection (Task Manager's data source) ---
-//
-// windows[]/window_count themselves live in wm_internal.h, which is
-// deliberately not includable outside apps/wm/ (see that header's top
-// comment) -- these two accessors are the small, safe query surface an
-// app like Task Manager (apps/taskmgr.c) needs instead: how many
-// windows are open, and a read-only snapshot of one by index (in the
-// same z-order windows[] uses, index 0 = back). Returns 0 from
-// wm_get_window() for an out-of-range index rather than a garbage
-// pointer -- callers should always check window_count first anyway,
-// but this makes an off-by-one harmless instead of a fault.
-int wm_window_count(void);
-const struct window *wm_get_window(int index);
 
 #endif

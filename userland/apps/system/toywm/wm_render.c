@@ -1281,10 +1281,10 @@ static void corners_round(const struct window *win) {
 // buffer over it with an opaque copy straight after the chrome, so only
 // the strips it leaves -- the frame, and a client still catching up with
 // a resize -- are filled. Filling all of it cost a dragged ASUS frame
-// ~1 ms of overdraw. A ring-0 app's on_draw() covers nothing; fill it all.
+// ~1 ms of overdraw.
 static void fill_body(const struct window *win, int x, int y, int w, int h, uint32_t c) {
     struct ugfx_surface *s = wm_surface();
-    if (!(win->app && win->app->on_draw) && wm_client_is_client_window(win)) {
+    if (wm_client_is_client_window(win)) {
         int cx0 = window_content_x(win), cy0 = window_content_y(win);
         int cx1 = cx0 + (win->client_w < window_content_w(win) ? win->client_w : window_content_w(win));
         int cy1 = cy0 + (win->client_h < window_content_h(win) ? win->client_h : window_content_h(win));
@@ -1459,14 +1459,10 @@ static void draw_window_chrome(struct window *win, int idx, int focused) {
     draw_close_icon(r.close_x + gx, gy, r.size, close_hot ? ugfx_rgb(255, 255, 255) : btnfg);
 }
 
-// Resize grip hint in the bottom-right corner -- drawn as a separate
-// pass AFTER the app's on_draw() (see wm_render_frame()), not as part
-// of draw_window_chrome() above. The grip's pixels sit right at the
-// edge of the content area, and every app's on_draw() repaints its
-// whole content area every frame (e.g. notepad_draw()'s background
-// gfx_fill_rect()) -- drawing the grip before that content redraw meant
-// it was invisible, silently painted over a moment later. Not shown
-// when maximized or when the app isn't resizable (see gui_apps.h).
+// Resize grip hint in the bottom-right corner -- drawn AFTER the
+// content (paint_window()), not in draw_window_chrome(): its pixels sit
+// inside the content area, which the client's blit would cover. Not
+// shown when maximized or when the window isn't resizable.
 // A DIAGONAL OF DOTS, six of them in a 3-2-1 triangle stepping up from
 // the corner -- the macOS and GTK grip. It replaced an L of two solid
 // bars, which read as half a crosshair: two axis-aligned strokes say
@@ -1975,8 +1971,8 @@ static void apply_scene_clip(int has_damage) {
     else ugfx_clear_clip_rect(wm_surface());
 }
 
-// Narrows the clip to a window's CONTENT area for the duration of its
-// on_draw(), so nothing an app draws can land outside its own window.
+// Narrows the clip to a window's CONTENT area for its blit, so nothing a
+// client draws can land outside its own window.
 //
 // **This is a containment boundary, not an optimisation.** Nothing else
 // enforced it: an app whose content didn't fit painted straight over the
@@ -2190,26 +2186,15 @@ static void paint_window(int i, int focus, int has_damage) {
     int st = wm_stage(WMS_CHROME);
     draw_window_chrome(&windows[i], i, i == focus);
     wm_stage(st);
-    if (windows[i].app && windows[i].app->on_draw) {
-        // Only the app's own draw is confined to its content area.
-        // The chrome above and the grip below are the WM's own
-        // pixels and deliberately live at/outside that boundary.
-        clip_to_window_content(&windows[i], has_damage);
-        st = wm_stage(WMS_CLIENT);
-        windows[i].app->on_draw(&windows[i]);
-        wm_stage(st);
-        apply_scene_clip(has_damage);
-    } else if (wm_client_is_client_window(&windows[i])) {
-        // A ring-3 client's window: its content is just the pixels
-        // it has already drawn into its shared buffer, blitted.
-        // Same content clip an app's on_draw() gets, for the same
-        // reason -- a client that reports a size larger than its
-        // window must not be able to paint over the chrome.
+    if (wm_client_is_client_window(&windows[i])) {
+        // The client's pixels, blitted, clipped to the content area so a
+        // client reporting a size larger than its window cannot paint
+        // over the chrome. The chrome and the grip are the WM's.
         clip_to_window_content(&windows[i], has_damage);
         wm_client_draw(&windows[i]);
         apply_scene_clip(has_damage);
     }
-    draw_resize_grip(&windows[i]); // after on_draw() -- see its own comment
+    draw_resize_grip(&windows[i]); // after the content -- see its own comment
     if (alpha < 255)
         wm_glass_window_end(windows[i].x, windows[i].y, windows[i].w, windows[i].h, alpha);
     corners_round(&windows[i]);    // last: the arc cuts chrome, content and grip alike
@@ -2239,10 +2224,9 @@ static void draw_one_window(int i, int focus, int covered, int has_damage, int l
 
     // ONE PASS UNDER THE SCENE CLIP for anything that reads what is
     // beneath it across its own rect -- frosted glass blurs neighbours,
-    // a see-through window saves its whole rect -- and for an in-WM
-    // app, whose on_draw() must run once. Cutting those into passes
-    // would change their pixels, not just where they land.
-    if (w->popup || w->fullscreen || wm_glass_titlebars() || (w->app && w->app->on_draw) ||
+    // a see-through window saves its whole rect. Cutting those into
+    // passes would change their pixels, not just where they land.
+    if (w->popup || w->fullscreen || wm_glass_titlebars() ||
         wm_glass_window_alpha(i, focus) < 255) {
         paint_window(i, focus, has_damage);
         return;
@@ -2324,7 +2308,7 @@ static void render_scene(int mx, int my, int has_damage) {
 
     // Phase 3: a window whose rect doesn't overlap this frame's damage
     // box gets skipped entirely -- not just clipped. Its chrome and
-    // on_draw() would write nothing visible anyway (every write lands
+    // content would write nothing visible anyway (every write lands
     // outside the active clip and gfx_put_pixel() drops it), so calling
     // them is pure wasted CPU once the damage region is known to be
     // precise. See docs/decisions.md for why this needed
@@ -2721,9 +2705,9 @@ static void render_frame(int mx, int my) {
                 //       a scene that no damage rect could have covered.
                 //
                 // (b) is not hypothetical: the unrestricted pass calls
-                // every window's on_draw(), while the damage-limited one
+                // every window's draw, while the damage-limited one
                 // SKIPS windows outside the damage box (Phase 3 above),
-                // so anything an on_draw() mutates happens a different
+                // so anything a draw mutates happens a different
                 // number of times in the two passes.
                 //
                 // Rendering the same unrestricted frame a THIRD time

@@ -24,9 +24,8 @@ static int zone_ok(uint16_t z) {
     return nib(z, 0) < nib(z, 1) && nib(z, 1) <= 6 && nib(z, 2) < nib(z, 3) && nib(z, 3) <= 6;
 }
 
-// Where a window goes, by the one rule both kinds obey: a client is
-// PROPOSED the content size and adopts it with its next present; a
-// kernel-space app is simply resized.
+// Where a window goes: a client is PROPOSED the content size and adopts
+// it with its next present; a window with no buffer yet is simply resized.
 static void place(struct window *w, int x, int y, int ww, int hh) {
     wm_damage_window_rect(w->x, w->y, w->w, w->h);
     w->x = x;

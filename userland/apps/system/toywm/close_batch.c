@@ -38,8 +38,8 @@ int close_batch_add(struct close_batch *b, int idx) {
 }
 
 int close_batch_ask(struct close_batch *b) {
-    // Looked up afresh each time: a kernel-space window closes AT ONCE
-    // inside wm_request_close() and renumbers the rest.
+    // Looked up afresh each time: a window with no client to ask
+    // closes AT ONCE inside wm_request_close() and renumbers the rest.
     int asked = 0;
     for (int k = 0; k < b->n; k++) {
         if (b->e[k].asked) continue;

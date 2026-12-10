@@ -399,7 +399,7 @@ int confirm_dialog_handle_click(int mx, int my) {
     (void)mx; (void)my;
     // Deliberately acts on NOTHING. This fires on button-DOWN, and a
     // control that commits here can never be cancelled -- the exact trap
-    // gui_apps.h's on_click documents and that this dialog fell into.
+    // docs/gui-guidelines.md warns of, and that this dialog fell into.
     // Arming and committing live in confirm_dialog_update_press() below.
     //
     // Still returns 1: the dialog is modal, so the click is swallowed

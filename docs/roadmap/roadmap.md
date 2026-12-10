@@ -35,10 +35,10 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
-| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 22 |
+| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **666** | **1080** |
+| **Total** | **665** | **1081** |
 <!-- END at-a-glance -->
 
 
@@ -1167,7 +1167,6 @@ this to be better?".
 - [ ] Remove `rename_from_toy_os()` once no installed machine can still have `/etc/toyos.conf` -- one `exists` per name per mount until then
 - [ ] Installed machines keep "toy-os" GRUB titles and the `TOYOSBOOT` label until reinstalled -- System Update rewrites neither
 
-- [ ] The desktop decodes a new wallpaper on the COMPOSITOR's thread -- a 640 ms frame on the laptop; a mode change no longer decodes
 - [ ] A check holds its volume's lock for the whole pass, so any program reading that volume -- even to page in code -- waits it out
 - [ ] `damage_sweep.py`'s random walk can open Notepad's file chooser by chance -- harmless, but it is a second WINDOW in a state dump now
 - [ ] `/bin/ls` still reports truncation rather than paging -- it SORTS a listing, so paging means holding it all
@@ -1201,7 +1200,7 @@ this to be better?".
 - [ ] **Interfaces that exist with exactly ONE implementation are the same problem seen from the other side
 - [ ] Keep shaped, do not build (one implementation each)
 
-*22 done -- [roadmap-done.md](roadmap-done.md#known-limitations-and-papercuts-unscheduled)*
+*23 done -- [roadmap-done.md](roadmap-done.md#known-limitations-and-papercuts-unscheduled)*
 
 
 ## Backlog

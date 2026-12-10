@@ -312,8 +312,7 @@ void taskbar_poll_config(void) {
 // from the legitimate case of two copies of one program, which MUST
 // merge. An identity the app cannot influence has no such case.
 //
-// -1 means "no identity" -- a kernel-space app window, or a client with
-// no scheduler slot. Those fall back to the client pid, which groups a
+// -1 means "no identity" -- a client with no scheduler slot. Those fall back to the client pid, which groups a
 // single process's own windows and can never merge two unrelated ones;
 // pid 0 is nobody's peer, hence the explicit `!= 0`, without which
 // every such window would collapse into one button.

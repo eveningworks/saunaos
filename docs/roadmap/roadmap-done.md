@@ -1308,6 +1308,7 @@ them by title.
 - [x] ~~Kernel-side `fsformat tfs3` writes ~73 MB of zeroed inode tables~~ DONE 2026-10-20 -- tfs3 v3 formats lazily
 - [x] ~~`block.h` still has ONE ACTIVE DEVICE~~ DONE 2026-10-07 -- `blk_root()` names it; the active-device I/O calls are gone
 - [x] Idle polling `pmon_watch.py` found: fontd reads settings ~28 times a second (a fifth fail), toywm opens privd's object ~10 a second
+- [x] The desktop decodes a new wallpaper on the COMPOSITOR's thread -- a 640 ms frame on the laptop; a mode change no longer decodes -- moved to a worker by a4e90d9ad
 
 
 ## Backlog

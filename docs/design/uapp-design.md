@@ -80,7 +80,8 @@ second real caller. There are five.
 here, and it is already the most carefully documented interface in the
 repo: `default_size()` for font-derived sizing, `on_open`, `on_draw`,
 `on_key`, `on_press`/`on_release` with the commit-on-release rule
-spelled out, `on_hover`, `on_wheel`, `resizable`, `multi_instance`.
+spelled out, `on_hover`, `on_wheel`, `resizable`, `multi_instance`
+(all deleted 2026-12-10: no in-process app was left to call them).
 
 The ring-3 migration did not replace that model with a worse one. It
 **lost** it. A kernel-space app is a table of callbacks the WM drives; a

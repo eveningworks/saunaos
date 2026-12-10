@@ -1,28 +1,20 @@
 // The window manager: owns the screen once gui_main() hands off to it.
-// Keeps a small fixed array of windows in z-order (index 0 = back,
-// highest index = front/focused) and drives everything through a single
-// event loop -- mouse clicks, dragging, keyboard routed to the focused
-// window, and a full-screen redraw whenever something changes.
+// Keeps the windows in z-order (index 0 = back, highest index =
+// front/focused) and drives everything through a single event loop --
+// mouse clicks, dragging, keyboard routed to the focused window, and a
+// frame whenever something changes.
 //
-// This file holds the shared state, the app-facing helpers (wm.h's
-// window_* functions), window lifecycle (open/close/focus), and
-// wm_run()'s main loop -- the "core" a reader should start at. Mouse/
-// keyboard handling is wm_input.c; all drawing is wm_render.c. See
-// wm_internal.h for the private glue between the three -- none of this
-// split changes behavior, it's the same single-threaded event loop as
-// before, just organized into files by concern.
+// This file holds the shared state, window lifecycle (open/close/focus)
+// and wm_run()'s main loop -- the "core" a reader should start at.
+// Mouse/keyboard handling is wm_input.c; all drawing is wm_render.c;
+// wm_internal.h is the private glue between them.
 //
-// Rendering draws the whole scene every time a window/taskbar/menu
-// actually changes (see wm_render.c) rather than tracking per-window
-// dirty rectangles -- much simpler to get right with overlapping movable
-// windows, at the cost of being slower than a "real" compositor. It draws
-// into an off-screen buffer and flips the finished frame in one pass
-// (gfx_set_double_buffered / gfx_present), so the repaint isn't visible
-// as flicker. gfx_present() itself only blits the sub-rectangle that
-// actually changed (see its own comment in gfx.c) rather than the whole
-// screen, which is what makes the other common case -- the mouse moving
-// with nothing else changing -- cheap without needing real dirty-rect
-// tracking of the scene: see wm_render_cursor_move() in wm_render.c.
+// A frame repaints only its DAMAGE: every change reports the rect it
+// touched (wm_damage_rect()), windows outside it are skipped, and a
+// window is drawn only where it can be seen (wm_render.c, and
+// docs/decisions.md's "A window is drawn only where it can be seen"). A
+// WM_REDRAW() with no damage reported is a full-screen frame, charged to
+// its call site (`gui frames`).
 #include "apps/system/toywm/wm_watch.h" // the config pollers' change counters
 #include <limits.h>
 #include <stdlib.h>   // free: the client widget map; realloc: the window table
@@ -214,16 +206,10 @@ unsigned resize_lag_ms = 0;
 // would move this by exactly one per drag.
 unsigned resize_asks = 0;
 
-int content_dragging = -1; // index into windows[], or -1 -- see wm_internal.h
 int content_pressed = -1; // index into windows[], or -1 -- see wm_internal.h
 int content_pressed_btn = 1; // the buttons held on it -- see wm_internal.h
 
 int redraw_pending = 1;
-
-// ---- app-facing helpers (declared in wm.h) ----
-
-void window_set_state(struct window *win, void *state) { win->app_state = state; }
-void *window_get_state(struct window *win) { return win->app_state; }
 
 // A POPUP HAS NO CHROME, and these four are the one place that fact
 // lives: the blit, the hit-tests, the damage and the client coordinate
@@ -384,20 +370,6 @@ void wm_focus_created(int idx) {
         wm_client_send_focus(&windows[idx], 0);
 }
 
-void window_invalidate(struct window *win) {
-    wm_damage_window_rect(win->x, win->y, win->w, win->h);
-    WM_REDRAW();
-}
-
-// --- read-only window introspection (see wm.h's declarations) ---
-
-int wm_window_count(void) { return window_count; }
-
-const struct window *wm_get_window(int index) {
-    if (index < 0 || index >= window_count) return 0;
-    return &windows[index];
-}
-
 // Which icon a WINDOW should show: its entry's, matched by key (entry_of()
 // below) -- the program's path, which the client cannot misdeclare, plus
 // the sub-app it names (AppId=, freedesktop's StartupWMClass). That is
@@ -475,7 +447,6 @@ static void wm_windows_moving(int idx, int to_front) {
     resizing = wm_index_after_move(resizing, idx, to_front);
     drag_outline_win = wm_index_after_move(drag_outline_win, idx, to_front);
     resize_ask_idx = wm_index_after_move(resize_ask_idx, idx, to_front);
-    content_dragging = wm_index_after_move(content_dragging, idx, to_front);
     content_pressed = wm_index_after_move(content_pressed, idx, to_front);
     content_hover_win = wm_index_after_move(content_hover_win, idx, to_front);
     title_btn_armed_win = wm_index_after_move(title_btn_armed_win, idx, to_front);
@@ -538,12 +509,6 @@ void raise_with_dialogs(int idx) {
     if (owner) wm_dialogs_raise(pid, win);
 }
 
-static int find_window_for_app(const struct gui_app *app) {
-    for (int i = 0; i < window_count; i++)
-        if (windows[i].app == app) return i;
-    return -1;
-}
-
 // A launch's pid, on the frame (wm_spawn.h). No pid means no free process
 // slot, or the binary is missing: said in the log rather than failing
 // silently -- from the desktop the only symptom is a menu item that does
@@ -564,110 +529,26 @@ static void drain_polls(void) {
 }
 
 void open_app(const struct gui_app *app) {
-    // A launcher entry (gui_apps.h's `exec_path`) is a ring-3 PROGRAM,
-    // not a kernel-space app: spawn it and get out of the way. It
-    // builds its own window through the windowing protocol, which
-    // wm_client.c turns into a real one once the process gets that far,
-    // so there is nothing to create here and nothing to wait for.
+    // Spawn it and get out of the way: the program builds its own window
+    // over the windowing protocol (wm_client.c), and the window server
+    // tears it down when the process dies.
     //
-    // Note this does NOT go through window_start_process(): that slot
-    // exists to route an exit back to a specific window's
-    // on_process_exit callback, and it is WM-global (one at a time).
-    // A launched client has no such callback, and its window is torn
-    // down by the window server when the process dies -- so tracking it
-    // here would cap the desktop at one ring-3 app for no benefit.
     // RECORDED HERE, not in the Start menu: this is the one place a
     // launcher starts anything, so the desktop's icons and the context
     // menu's Open count too. A "recent" list that disagreed with what
     // you just did would not be worth keeping.
     if (start_menu_recent_on()) start_store_record_launch(app->app_id);
 
-    if (app->exec_path) {
-        // Exec= is a command line (`scummvm --games`), not a path.
-        char *words, **argv = uopen_exec_argv(app->exec_path, NULL, &words);
-        // "name (exec)", for the line launched() writes once it has a pid.
-        char *what = 0;
-        if (argv && asprintf(&what, "%s (%s)", app->name, app->exec_path) < 0) what = 0;
-        if (argv) wm_spawn_argv(argv, 0, launched, what);
-        else launched(-1, what);
-        free(argv);
-        if (argv) free(words);
-        return;
-    }
-
-    // Single-instance apps (the default -- see gui_apps.h's
-    // `multi_instance` flag): reopening from the Start menu just
-    // focuses/restores the one window that can ever exist, same as
-    // always. Multi-instance apps (Calculator) skip this check
-    // entirely and always fall through to opening a brand new window
-    // -- MAX_WINDOWS is still the only cap on how many.
-    if (!app->multi_instance) {
-        int existing = find_window_for_app(app);
-        if (existing >= 0) {
-            wm_window_unminimize(existing);
-            bring_to_front(existing);
-            WM_REDRAW();
-            return;
-        }
-    }
-    // Grow rather than refuse. This used to be
-    // `if (window_count >= MAX_WINDOWS) return;` -- a SILENT no-op, so
-    // clicking a seventh app in the Start menu did nothing at all with
-    // no message anywhere.
-    if (!wm_windows_reserve(window_count + 1)) return;
-
-    struct window *win = &windows[window_count];
-    k_memset(win, 0, sizeof(*win));
-
-    int cascade = (window_count % 5) * 24;
-    win->x = 60 + cascade;
-    win->y = 40 + cascade;
-    // The window that is ABOUT to stop being frontmost repaints its
-    // title bar (focused blue -> unfocused grey), so it has to be
-    // damaged too -- exactly what bring_to_front() below already does
-    // for the same reason. Opening a window used to damage only the new
-    // one, leaving the old title bar showing the focused colour until
-    // something else happened to repaint it.
-    //
-    // Found by `gui damage verify on` (wm_render.c), seconds after that
-    // mode first ran: "4350 px changed outside the damage rect, first at
-    // (61,41)" -- (61,41) being the previously-focused window's title
-    // bar. Nothing else had noticed it.
-    if (window_count > 0) {
-        struct window *losing_focus = &windows[window_count - 1];
-        wm_damage_window_rect(losing_focus->x, losing_focus->y,
-                               losing_focus->w, losing_focus->h);
-        // A client is TOLD by wm_focus_sync(), once this one is added.
-    }
-
-    int content_w, content_h;
-    app->default_size(&content_w, &content_h);
-    win->w = content_w + 2;
-    win->h = content_h + WM_TITLEBAR_H + 2;
-    win->state = WIN_NORMAL;
-    win->app = app;
-    win->resizable = app && app->resizable;
-    win->open = 1;
-
-    wm_window_set_title(win, app->name);
-
-    win->open_seq = wm_next_open_seq();
-    window_count++;
-    wm_focus_created(window_count - 1);
-    // AFTER window_count++, because restoring takes an INDEX: it calls
-    // wm_ensure_reachable(), which addresses windows by index and would
-    // not see a slot the count does not cover yet.
-    if (!wm_geometry_restore(window_count - 1)) wm_geometry_fit(window_count - 1);
-    if (app->on_open) app->on_open(win);
-    WM_REDRAW();
-    // A new taskbar button appears -- compute_window_damage()
-    // (wm_render.c) will damage the new window's own rect (its
-    // last_w == 0 sentinel), but the taskbar strip is a separate area.
-    wm_damage_rect(0, screen_h - taskbar_h, screen_w, taskbar_h);
-
-    sys_eprint("wm: opened ");
-    sys_eprint(app->name);
-    sys_eprint("\n");
+    if (!app->exec_path) return;
+    // Exec= is a command line (`scummvm --games`), not a path.
+    char *words, **argv = uopen_exec_argv(app->exec_path, NULL, &words);
+    // "name (exec)", for the line launched() writes once it has a pid.
+    char *what = 0;
+    if (argv && asprintf(&what, "%s (%s)", app->name, app->exec_path) < 0) what = 0;
+    if (argv) wm_spawn_argv(argv, 0, launched, what);
+    else launched(-1, what);
+    free(argv);
+    if (argv) free(words);
 }
 
 // Pids this desktop launched, so their slots can be reaped.
@@ -877,16 +758,6 @@ void wm_window_free_text(struct window *w) {
 }
 
 void close_window(int idx) {
-    // Give the app a chance to release whatever it allocated for this
-    // window (multi-instance apps kmalloc/kzalloc their own per-window
-    // state -- see gui_apps.h's `multi_instance` flag and
-    // apps/calculator.c) BEFORE the slot shifts out of existence.
-    // Single-instance apps generally leave this NULL -- their state is
-    // a static struct with nothing to free.
-    if (windows[idx].app && windows[idx].app->on_close) {
-        windows[idx].app->on_close(&windows[idx]);
-    }
-
     // WHERE THIS WINDOW WAS, for the next launch. Here rather than at
     // the five places geometry actually changes: a drag rewrites x/y
     // every frame, so saving there would be hundreds of whole-file
@@ -932,7 +803,7 @@ void close_window(int idx) {
     }
 
     sys_eprint("wm: closed ");
-    sys_eprint(windows[idx].app ? windows[idx].app->name : windows[idx].title);
+    sys_eprint(windows[idx].title);
     sys_eprint("\n");
 
     wm_window_menu_forget(idx);
@@ -985,14 +856,6 @@ static void install_desktop_entries(void) {
     // Start menu would have its rows move under the cursor between press
     // and release. Deferring costs nothing -- the result waits.
     if (start_menu_open || desktop_drag_active()) return;
-
-    // And never while a window still POINTS INTO the registry.
-    // struct window::app is a pointer into gui_app_registry[] (wm.h),
-    // which an install frees. Only a kernel-space app's window held one;
-    // a ring-3 client's is 0 (wm_client.c), which is every window today.
-    for (int i = 0; i < window_count; i++) {
-        if (windows[i].app) return;
-    }
 
     struct gui_apps_set set;
     struct icon_batch icons;
@@ -1452,7 +1315,6 @@ void wm_run(void) {
     wm_overlay_close_others(0);
     dragging = -1;
     resizing = -1;
-    content_dragging = -1;
     content_pressed = -1;
     content_pressed_btn = 1;
     title_btn_armed_win = -1;
@@ -2207,30 +2069,16 @@ void wm_run(void) {
                     wm_request_close(f); // may shift windows[] -- f is dead after this
                     WM_REDRAW();
                 } else if (kt >= 0 && key != -1 && wm_client_is_client_window(&windows[kt])) {
-                    // Focused window belongs to a ring-3 client: the
-                    // key becomes a protocol message rather than a
-                    // callback. Same focus rule either way -- who gets
-                    // the key is the WM's decision, and it doesn't
-                    // change because the recipient is a process.
                     wm_client_send_key(&windows[kt], key, key_mods);
                     WM_REDRAW();
-                } else if (f >= 0 && key != -1 && windows[f].app && windows[f].app->on_key) {
-                    windows[f].app->on_key(&windows[f], key, key_mods);
                 } else if (f < 0 && key != -1 && !wm_overlay_modal_open()) {
                     // No window has the focus: the DESKTOP is the focus,
                     // and its icons take Ctrl+C/X/V and Delete.
                     if (desktop_handle_key(key, key_mods)) WM_REDRAW();
                 }
                 if (f >= 0 && wheel != 0) {
-                    // A client gets the same notches as a message. Until
-                    // TWP carried a wheel event, only kernel-space apps
-                    // could scroll -- so Notepad drew a scrollbar it
-                    // could never move.
-                    if (wm_client_is_client_window(&windows[kt])) {
+                    if (wm_client_is_client_window(&windows[kt]))
                         wm_client_send_wheel(&windows[kt], wheel);
-                    } else if (windows[f].app && windows[f].app->on_wheel) {
-                        windows[f].app->on_wheel(&windows[f], wheel);
-                    }
                 }
                 // Typing/scrolling is the single most common redraw
                 // trigger this loop sees besides mouse movement -- worth

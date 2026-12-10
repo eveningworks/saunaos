@@ -44,7 +44,7 @@ Usage:
     flow.open_app("Calculator")
     flow.session.screenshot("/tmp/calc.png")
     flow.open_start_menu()
-    flow.open_app("Calculator")   # a 2nd instance, if that app is multi_instance
+    flow.open_app("Calculator")   # a 2nd instance: a launcher always spawns
 """
 
 import time

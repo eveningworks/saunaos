@@ -30,7 +30,7 @@
 int wm_geometry_restore(int idx);
 
 // Applies a restored maximized or snapped state once the window can take
-// it -- at once for a kernel-space app, after its hints for a client.
+// it -- after the client's hints.
 void wm_geometry_apply_state(int idx);
 
 // Fits a window that has NO remembered geometry into the work area (the

@@ -99,13 +99,11 @@ def app_names(dbg):
     out = dbg.send("gui apps")
     names = []
     for line in out.splitlines():
-        # "  Task Manager    resizable=1 multi_instance=0" -- the name is
-        # everything before the first attribute, and it can contain a
-        # space ("Task Manager"), so split on the run of spaces the
-        # kernel pads with rather than on whitespace generally.
-        if "resizable=" not in line:
+        # "  Task Manager    show_in=desktop+startmenu" -- the name is
+        # everything before the attribute, and it can contain a space.
+        if "show_in=" not in line:
             continue
-        name = line.split("resizable=")[0].strip()
+        name = line.split("show_in=")[0].strip()
         if name:
             names.append(name)
     return names

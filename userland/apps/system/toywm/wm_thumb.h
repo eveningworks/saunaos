@@ -8,8 +8,8 @@
 // own entries (different boxes) and call wm_thumb_update() per frame.
 //
 // CONTENT ONLY, no chrome: the cards draw their own title row, and a
-// scaled title bar is a stripe of illegible text. A kernel-space app
-// window and a client that has not presented have no buffer -- the
+// scaled title bar is a stripe of illegible text. A client that has not
+// presented has no buffer -- the
 // caller draws the app's icon instead (wm_thumb_can_show() says which).
 
 #include <stdint.h>
