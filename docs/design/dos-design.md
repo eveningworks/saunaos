@@ -794,10 +794,11 @@ at once, DOOM's DOS executable included.
   answers its descriptor and memory calls.
 - **The host** (`dosdpmi16.c`). 1687h's entry switches a 16- or 32-bit
   client with CS, DS and SS made selectors of the same memory, ES the
-  PSP's and the PSP's environment a selector. One client at a time; its
-  end -- 4Ch reflected to DOS, Ctrl-C, a fault -- frees every selector
-  and block, puts the environment's segment back and leaves the CPU in
-  real mode, so a batch file runs two DOS/4GW programs in a row.
+  PSP's and the PSP's environment a selector. Its end -- 4Ch reflected
+  to DOS, Ctrl-C, a fault -- frees every selector and block, puts the
+  environment's segment back and leaves the CPU in real mode, so a batch
+  file runs two DOS/4GW programs in a row. A client a running one
+  started NESTS over it (2026-12-10, the application sweep below).
 - **Mode switches are frames, never nested CPU loops.** Going down to
   real mode (a reflected interrupt, 0300h-0302h) saves the protected-mode
   context, points the CPU at the real-mode code with a return address in
@@ -1893,6 +1894,65 @@ nothing in w16 needed changing for them:
   and wrote its prompt over the menu -- find-first answered the volume
   label for ANY attribute with 08h in it; MS-DOS 3+ answers it alone
   only for 08h exactly (`dosfs16.c`, filetest's case).
+
+## The application sweep as built (2026-12-10)
+
+Six DOS applications, local-only fixtures from their free releases
+(`~/CodingProjects/saunaos-other/dosapps/`), each driven headless through a real task
+(`dos16_check run ... --keys --probe --ppm --wav`): DJGPP's GCC 10.3 with
+RHIDE 1.5, Turbo Pascal 5.5, Microsoft Word 5.5, Dos Navigator OSP 6.40
+(Borland Pascal 7's RTM) and Impulse Tracker 2.14. GrafX2's DOS 96.5% was
+not found on its project's hosts, so not run. What each needed:
+
+- **DPMI clients nest** (the maintainer's pick, Windows' DOS box and NTVDM's
+  shape): gcc runs cc1, as and ld, each a DPMI client of its own, and RHIDE
+  runs gcc -- three deep. A client started by a running one is pushed over
+  it in `dosdpmi16.c`: its own vectors, exception handlers, callbacks,
+  memory and frames, the descriptor table shared and put back at its end
+  from the copy taken at its mode switch, which frees exactly its
+  selectors; the parent's 1Ch/23h/24h routes come off the vectors while it
+  runs and go back after. The same program switching twice, and any switch
+  while a resident client (RTM) holds the host, are still refused; a nested
+  client ending with 31h ends as with 4Ch. A child never takes a callback
+  slot its parent holds -- but the parent's own callback, reached while the
+  child runs, stops the child (`docs/roadmap/bugs.md`). A snapshot
+  (Ctrl+F6) is refused while clients are nested. Not picked: a separate table per
+  client -- no real host hides the parent's selectors.
+- **DOS calls** (`dos16.c`, `dosfs16.c`): 71h and 73h (Windows 95's long
+  names and FAT32) answer AX 7100h/7300h with carry, as MS-DOS 7 without
+  them did; 5Bh creates only a new file and 6Ch opens, replaces or creates
+  as DX says; 68h and 6Ah commit a handle; 1Bh and 1Ch give 36h's disk and a
+  media byte (F8h, in DOS's data); 64h (OS/2's "am I in a DOS box",
+  CX 636Ch) changes nothing, as plain DOS. A path at DS:DX takes `/` as
+  `\`. A successful find answers AX 0 and a folder's size 0. A name whose
+  base is a device -- `C:NUL`, `\TMP\NUL.TXT`, COM1-4, LPT1-3, CLOCK$ --
+  opens the device, as DOS found its devices before any directory (the TP
+  installer's `C:nul` made a host file the next copy then choked on).
+- **A find resumes even after the program rewrote the name**: Borland
+  Pascal's Dos unit turns the DTA's ASCIIZ name into a Pascal string in
+  place, and resuming after that name looped on `.` forever (Dos
+  Navigator). Byte 16 now keeps a sum of the name written: a find resumes
+  after the name if it still matches (as written, or as BP's string), else
+  from the list position, as DOS itself resumed from the reserved bytes.
+- **The BIOS**: the 8x8 font's first 128 glyphs at F000:FA6E, the IBM ROM's
+  address -- Borland's Graph unit draws its digits and punctuation from
+  there (BGIDEMO's numbers were blank); INT 17h returns at once with no
+  port, as the AT's BIOS did (Word asks the printer's status at start).
+- **Text mode's fonts are plane 2's** (the maintainer's pick, the VGA's and
+  DOSBox's shape): a text mode set loads the ROM font into map 0; INT 10h
+  1100h-1104h load a program's or a ROM font into a map, 1110h-1114h also
+  make the cells that high (1112h: 80x50 in the same 400 lines), 1103h picks
+  maps A and B; a program reaching plane 2 itself (map mask 04h, odd/even
+  off, A000 mapped -- Impulse Tracker) writes through the planar window.
+  The picture follows the CRTC's cell height and the sequencer's 8-dot
+  cells, which repeat every cell's eighth dot into the ninth so character
+  graphics join in the same 720x400 box; attribute bit 3 picks map A.
+  `fonttest.asm` covers 80x50, both ways of loading and the 512-character
+  maps.
+- **Not done**: the TP 5.5 installer unpacks an archive before it has
+  copied UNPACK.COM, because a find returns a folder's names sorted, not in
+  a floppy's order -- it runs with UNPACK.COM put in place first
+  (`docs/roadmap/roadmap.md`).
 
 ## Retro Launcher's categories as built (2026-12-10)
 

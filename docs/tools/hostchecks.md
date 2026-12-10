@@ -1054,7 +1054,14 @@ the rest in the sweep. Each stays a standalone script with its own
   IOCTL 4408h's removable A:) and
   `filetest` (JFT handles, a dup sharing the position, find, a name
   padded with spaces opened and found, delete, and a deleted name still
-  not found with the volume-label bit among its attributes) run
+  not found with the volume-label bit among its attributes; 71A0h's "no
+  long names", 5Bh and 6Ch's actions, 68h, a find through `/`, `C:\NUL.TXT`
+  the NUL device), `nestdpmi` (a DPMI client running a copy of itself
+  that switches too, nested: its selector gone at its end, the parent's
+  kept), `romfont` (F000:FA6E the 8x8 font 1130h hands out) and
+  `fonttest` (`run --probe` in text mode prints `text COLSxROWS cell H`
+  and the pixels: 1112h's 80x50, a glyph from 1100h and one written into
+  plane 2, 8-dot cells, the 512-character maps) run
   to their end with keys typed by scan code and the screen read back as
   text, the clock's milliseconds and idle share asserted, and a program
   calling a missing function stopping with its name at the program's own
@@ -1130,7 +1137,8 @@ the rest in the sweep. Each stays a standalone script with its own
   two keys buffered), a tick reflected down to real mode resuming the
   code it stopped with that code's own FLAGS (its handler set CF before
   chaining), and the raw switches
-  (`run --trace` logs every DOS, BIOS and DPMI call; `--cycles`,
+  (`run --trace` logs every DOS, BIOS and DPMI call, a DOS call's answer
+  on a `->` line under it and a find's entry on a `found` line; `--cycles`,
   `--no-jit` as w16's; `--jit-stats` adds the instructions most often
   called out and the ones blocks most often end before; a `--keys`
   script WAITS ON THE SCREEN IT NEEDS rather than a guessed time --
