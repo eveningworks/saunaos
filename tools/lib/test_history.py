@@ -167,9 +167,11 @@ def _hints(rows, row, out):
 
 def record(tool, verdict, *, rc=None, duration=None, failures=(), summary="",
            log_text=None, log_path=None, argv=None, target="", run_id=None,
-           hints=True, timings=None):
+           hints=True, timings=None, crashes=(), klog_path=None):
     """Append one run. Returns its id, or None when off or on error. `timings`: where its time went,
-    {part: seconds} -- preflight's steps, ktest's suites -- for `--times` to compare runs by."""
+    {part: seconds} -- preflight's steps, ktest's suites -- for `--times` to compare runs by.
+    `crashes`: the guest's crashes, symbolized when the run ended (guest_crashes.py), for `--crashes`;
+    `klog_path`: the guest's kernel log, kept gzipped beside the run's log (`klog` in the row)."""
     d = history_dir()
     if d is None:
         return None
@@ -192,6 +194,9 @@ def record(tool, verdict, *, rc=None, duration=None, failures=(), summary="",
             "host": _host(),
             "log": "",
         }
+        if crashes:
+            row["crashes"] = [{k: c.get(k) for k in ("proc", "kind", "rip", "where", "expected")}
+                              for c in crashes]
         if timings:
             row["timings"] = {k: round(v, 1) for k, v in timings.items()}
         if log_path and os.path.exists(log_path):
@@ -206,6 +211,11 @@ def record(tool, verdict, *, rc=None, duration=None, failures=(), summary="",
             with gzip.open(os.path.join(d, "logs", name), "wt") as f:
                 f.write(log_text)
             row["log"] = name
+        if klog_path and os.path.exists(klog_path):
+            name = f"{run_id}.klog.gz"
+            with open(klog_path, "rb") as src, gzip.open(os.path.join(d, "logs", name), "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            row["klog"] = name
         path = os.path.join(d, "runs.jsonl")
         with open(path, "a") as f:
             fcntl.flock(f, fcntl.LOCK_EX)      # gui_regress records from threads and processes
@@ -352,6 +362,37 @@ def show_log(d, rows, run_id):
     return 0
 
 
+def crash_report(rows, proc=None, expected=False):
+    """`--crashes`: each guest crash signature, newest last -- how often,
+    in which tools, first and last seen, and the commits it spans. A
+    signature is the process, the fault and the FUNCTION, so it matches
+    across builds where the address does not."""
+    seen = {}
+    for r in rows:
+        for c in r.get("crashes") or ():
+            if proc and c.get("proc") != proc:
+                continue
+            if c.get("expected") and not expected:
+                continue
+            where = c.get("where") or c.get("rip")
+            sig = f"{c.get('proc')}: {c.get('kind')}" + ("" if where == "no RIP in the log" else f" in {where}")
+            e = seen.setdefault(sig, {"n": 0, "tools": {}, "first": r, "last": r})
+            e["n"] += 1
+            e["tools"][r["tool"]] = e["tools"].get(r["tool"], 0) + 1
+            e["last"] = r
+    if not seen:
+        print("test_history: no guest crash recorded"
+              + (f" for {proc}" if proc else "") + ("" if expected else " (--all-crashes adds the ones caused on purpose)"))
+        return 1
+    for sig, e in sorted(seen.items(), key=lambda kv: kv[1]["last"]["time"]):
+        tools = ", ".join(f"{t} x{n}" for t, n in sorted(e["tools"].items()))
+        print(f"{e['n']:4}x  {sig}\n       in {tools}; first {e['first']['time'][:16]} "
+              f"({e['first'].get('commit', '?')}), last {e['last']['time'][:16]} "
+              f"({e['last'].get('commit', '?')})"
+              + (f"; its kernel log: logs/{e['last']['klog']}" if e["last"].get("klog") else ""))
+    return 0
+
+
 def selftest():
     with tempfile.TemporaryDirectory() as d:
         os.environ["SAUNAOS_TEST_HISTORY"] = d
@@ -371,6 +412,16 @@ def selftest():
         with contextlib.redirect_stdout(io.StringIO()):
             ok.append(show_matches(load(d), "x.c:1") == 0 and show_matches(load(d), "nothing") == 1)
         ok.append(a is not None)
+        # --crashes: an expected crash is left out unless asked for, and one signature counts twice.
+        bad = {"proc": "toywm", "kind": "GPF", "rip": "0x1", "where": "f (x.c:1)", "expected": False}
+        record("g", "PASS", rc=0, hints=False, crashes=[bad])
+        record("g", "PASS", rc=0, hints=False, crashes=[bad, dict(bad, proc="crashtest", expected=True)])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok.append(crash_report(load(d)) == 0)
+        ok.append("2x  toywm: GPF in f (x.c:1)" in out.getvalue() and "crashtest" not in out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            ok.append(crash_report(load(d), proc="nobody") == 1)
         # --times: a part that grew past the median comes first, marked; one that did not, unmarked.
         for t in ({"a": 10, "b": 5}, {"a": 10, "b": 5}, {"a": 10.5, "b": 9}):
             record("p", "PASS", rc=0, duration=20, timings=t, hints=False)
@@ -449,6 +500,11 @@ def main():
     ap.add_argument("--selftest", action="store_true", help="check this module against a scratch store")
     ap.add_argument("--flaky", type=float, nargs="?", const=7, metavar="DAYS",
                     help="every check that failed in the last DAYS days (default 7), by its rate")
+    ap.add_argument("--crashes", nargs="?", const="", metavar="PROC",
+                    help="every guest crash signature seen (gui_regress records them), "
+                         "or only PROC's")
+    ap.add_argument("--all-crashes", action="store_true",
+                    help="with --crashes: also the crashes a tool causes on purpose (RUNNER `crashes`)")
     ap.add_argument("--clean", action="store_true",
                     help="with --flaky: only runs of a committed tree -- not a test being written "
                          "or a positive control's break")
@@ -465,6 +521,8 @@ def main():
         return 0
     if a.tool:
         rows = [r for r in rows if r["tool"] == a.tool]
+    if a.crashes is not None:
+        return crash_report(rows, proc=a.crashes or None, expected=a.all_crashes)
     if a.show:
         return show_log(d, rows, a.show)
     if a.json:

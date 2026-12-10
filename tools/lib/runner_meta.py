@@ -30,6 +30,8 @@ plain literal: a dict, or a list of dicts for a tool run more than once
     gate       hostchecks: also run by preflight
     manual     tests/manual and hostchecks: why no runner runs it
     quiet      tests/gate: its timing margins are tight -- preflight runs it alone, not in its host lane
+    crashes    gui: the guest processes this tool crashes ON PURPOSE (["crashtest"]); any
+               other crash in its guest is named in gui_regress's summary (guest_crashes.py)
 
     python3 tools/lib/runner_meta.py            # every entry, by folder
     python3 tools/lib/runner_meta.py --check    # what checks/check_runners.py runs
@@ -48,7 +50,8 @@ FOLDERS = {
     "tests/manual": None,
     "hostchecks": "hostchecks.py",
 }
-KEYS = {"covers", "name", "args", "vm", "local", "parallel", "needs", "shared_vm", "gate", "manual", "quiet"}
+KEYS = {"covers", "name", "args", "vm", "local", "parallel", "needs", "shared_vm", "gate", "manual", "quiet",
+        "crashes"}
 _SUFFIXES = ("_test.py", "_hostcheck.py", ".py", ".sh")
 
 
@@ -71,6 +74,7 @@ class Entry:
         self.manual = d.get("manual")
         # Its timing margins are tight: preflight runs it on a quiet host, not in the host lane.
         self.quiet = bool(d.get("quiet", False))
+        self.crashes = tuple(d.get("crashes", ()))
 
     @property
     def rel(self):

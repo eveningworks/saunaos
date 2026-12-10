@@ -29,7 +29,8 @@ Usage (the VM must already be up):
     python3 tools/lib/vm.py stop
 """
 
-RUNNER = {"name": "hoversweep", "covers": "a hover over any widget of any app opens nothing"}
+RUNNER = {"name": "hoversweep", "covers": "a hover over any widget of any app opens nothing",
+          "crashes": ["crashtest"]}   # the fixture: a row for Crash Reports
 
 
 import argparse

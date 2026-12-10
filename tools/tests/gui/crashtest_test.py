@@ -31,7 +31,8 @@ Usage (the VM must already be up):
     python3 tools/lib/vm.py stop
 """
 
-RUNNER = {"name": "crash", "covers": "fault paths: ring-3 crashes, and the gate on kernel panics"}
+RUNNER = {"name": "crash", "covers": "fault paths: ring-3 crashes, and the gate on kernel panics",
+          "crashes": ["crashtest", "toywm"]}   # the last check crashes the desktop
 
 import argparse
 import os

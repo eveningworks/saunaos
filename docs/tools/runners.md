@@ -134,6 +134,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   2026-09-30. `--disk PATH` uses an image as it is, `--no-fresh` uses
   `disk.img` as it is -- and both print what drifted onto it first.
   `-k NAME` for a subset, `--logs DIR` to keep each tool's full output (and its guest's whole kernel log, `<name>.klog`, for a grep across the run -- an `fsperm:` refusal no tool asserted on),
+  **every guest's crashes, `--logs` or not** (`guest_crashes.py`: symbolized at the end of the tool's run, on its history row, and in a `guest crashes` section after the table -- unexpected first, a tool's RUNNER `crashes` marked on purpose),
   `--list` to see what's in it. **A TOOL WHOSE INPUTS ARE UNCHANGED
   SINCE IT PASSED IS NOT RUN** (`CACHED` in the table, with the build it
   passed at): the inputs are OBSERVED -- every guest path it named from

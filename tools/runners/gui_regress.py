@@ -93,6 +93,7 @@ import iso_guard  # noqa: E402
 from harness import copy_disk  # noqa: E402
 from private_tmp import private_tmp  # noqa: E402
 import test_history  # noqa: E402
+import guest_crashes  # noqa: E402
 
 def physical_cores():
     """Cores (not SMT threads) among the CPUs this process may run on."""
@@ -148,6 +149,21 @@ EXTRA_VM_ARGS = {e.name: e.vm for e in _ENTRIES if e.vm}
 # Never sent to --remote: a timing or performance bound tuned to this host
 # (the RUNNER header's `local` says which).
 LOCAL_ONLY = {e.name for e in _ENTRIES if e.local}
+# The processes a tool crashes on purpose (its RUNNER `crashes`).
+CRASHERS = {e.name: e.crashes for e in _ENTRIES if e.crashes}
+# Every guest crash this run saw, by tool -- for the summary.
+CRASHES = {}
+_KLOGS = []
+
+
+def _klog_dir():
+    """This run's directory for guests' kernel logs when --logs keeps none:
+    one directory, removed as a whole at exit, so an aborted run leaves one
+    behind rather than a file per tool."""
+    if not _KLOGS:
+        _KLOGS.append(tempfile.mkdtemp(prefix="gui_regress_klogs."))
+        atexit.register(shutil.rmtree, _KLOGS[0], True)
+    return _KLOGS[0]
 
 
 def _measured_costs(rows=None):
@@ -201,7 +217,18 @@ def run_one(name, script, disk_src, timeout, keep_logs, slot, kvm=False):
     r = run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm)
     if r["rc"] is None:
         return ("SKIP", 0.0, r["summary"])
-    _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"slot {slot}")
+    crashes = r.get("crashes") or []
+    # The kernel log goes into the history beside the row when it holds a
+    # crash: the register dump and the lines before it, not only the signature.
+    _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"slot {slot}", crashes,
+                 klog=r.get("klog") if crashes else None)
+    if r.get("klog") and crashes:
+        try:
+            os.unlink(r["klog"])
+        except OSError:
+            pass
+    if crashes:
+        CRASHES[name] = (status_of(r["rc"]), crashes)
     status = status_of(r["rc"])
     if CACHE and status == "PASS":
         guest, host = r.get("deps", (None, None))
@@ -258,8 +285,12 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
     # its first line: the klog ring wraps, and a refusal a tool never
     # asserted on (an `fsperm:` line, a writer nobody routed) is only seen
     # by grepping every guest's log after the run.
-    if keep_logs:
-        kvm_args += ["--serial-log", os.path.abspath(os.path.join(keep_logs, f"{name}.klog"))]
+    # ALWAYS captured, --logs or not: its crashes are read after the run
+    # (guest_crashes.py), and a crash inside a PASSING tool is otherwise
+    # seen by nobody -- init restarts the compositor and every check passes.
+    klog = (os.path.abspath(os.path.join(keep_logs, f"{name}.klog")) if keep_logs
+            else os.path.join(_klog_dir(), f"{name}.klog"))
+    kvm_args += ["--serial-log", klog]
 
     started = time.time()
     deps = (None, None)      # (guest paths, host files) for the input cache
@@ -340,6 +371,14 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
             pass
         if deps_dir:
             shutil.rmtree(deps_dir, ignore_errors=True)
+        crashes = guest_crashes.from_log(klog, CRASHERS.get(name, CRASHERS.get(name.rsplit(".", 1)[0], ())))
+        # A log with a crash in it is kept for the history row (run_one); one
+        # without is not wanted.
+        if not keep_logs and not crashes:
+            try:
+                os.unlink(klog)
+            except OSError:
+                pass
 
     if keep_logs:
         # The slot goes in the LOG, not only on the console. An
@@ -367,7 +406,7 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
     if rc == EXIT_SKIP:
         summary = "nothing judged -- " + summary
     return {"rc": rc, "secs": time.time() - started, "summary": summary, "out": out,
-            "deps": deps}
+            "deps": deps, "crashes": crashes, "klog": None if keep_logs else klog}
 
 
 def _guest_inputs(vm, inst, deps_dir):
@@ -407,7 +446,22 @@ def _child_env(base=None):
     return env
 
 
-def _record_tool(script, rc, secs, summary, out, target):
+def report_crashes():
+    """The guests' crashes, after the table: the unexpected ones first,
+    because a crash inside a tool that PASSED is reported nowhere else."""
+    rows = [(n, st, c) for n, (st, cs) in sorted(CRASHES.items()) for c in cs]
+    if not rows:
+        return
+    odd = [r for r in rows if not r[2]["expected"]]
+    print(f"\ngui_regress: guest crashes -- {len(odd)} unexpected, "
+          f"{len(rows) - len(odd)} on purpose (RUNNER `crashes`)")
+    for name, st, c in sorted(rows, key=lambda r: r[2]["expected"]):
+        tag = "on purpose" if c["expected"] else st
+        print(f"  {name:<12} ({tag})  {guest_crashes.signature(c)}")
+    print("  (test_history.py --crashes: when each was seen before)")
+
+
+def _record_tool(script, rc, secs, summary, out, target, crashes=(), klog=None):
     """One history row per tool, under its script's name -- the name
     harness.Results records it by when run by hand."""
     fails = [ln.strip()[4:].strip() for ln in out.splitlines() if ln.lstrip().startswith("FAIL  ")]
@@ -417,7 +471,7 @@ def _record_tool(script, rc, secs, summary, out, target):
         fails.append(summary[:200])
     test_history.record(os.path.splitext(script)[0], status_of(rc), rc=rc, duration=secs,
                         failures=fails, summary=summary, log_text=out, argv=[],
-                        target=target, hints=False)
+                        target=target, hints=False, crashes=crashes, klog_path=klog)
 
 
 # automake's SKIP convention, which tools/lib/harness.py's finish() follows:
@@ -1009,7 +1063,11 @@ def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
             if r["rc"] is None:
                 out.put((name, what, where, "SKIP", 0.0, r["summary"]))
                 continue
-            _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"{remote.host} slot {slot}")
+            crashes = r.get("crashes") or []   # symbolized THERE, against that host's build of this commit
+            _record_tool(script, r["rc"], r["secs"], r["summary"], r["out"], f"{remote.host} slot {slot}",
+                         crashes)
+            if crashes:
+                CRASHES[name] = (status_of(r["rc"]), crashes)
             if CACHE and status_of(r["rc"]) == "FAIL":
                 fsdeps_cache.forget(name)     # a remote pass records nothing: no input lists there
             out.put((name, what, where, status_of(r["rc"]), r["secs"], r["summary"]))
@@ -1058,6 +1116,7 @@ def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
         print(f"  {status:<6} {name:<12} {secs:5.0f}s  {on}{summary}")
 
     report_skips(results)
+    report_crashes()
     if args.repeat > 1:
         print("\ngui_regress: per tool, of %d runs each:" % args.repeat)
         tally = {}

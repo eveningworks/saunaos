@@ -566,6 +566,7 @@ Full entries: [`docs/tools/lib.md`](tools/lib.md).
 - `fresh_disk.py` -- A pristine disk image, and whether an existing one has drifted
 - `fsdeps_cache.py` -- Skip a GUI tool whose inputs are what they were when it last passed
 - `gcc_testsuite.py` -- GCC's own run tests as a corpus: gcc.c-torture/execute and libstdc++'s `dg-do run` tests
+- `guest_crashes.py` -- The crashes in a guest's kernel log, named by function rather than address
 - `gui_debug.py` -- talk to SaunaOS's serial debug console, and to
 - `gui_flow.py` -- named, composable QMP click-flows on top of
 - `gui_remote.py` -- a second Linux host that runs part of gui_regress

@@ -24,7 +24,8 @@ Positive control: mutate.py making ucrash.c's after_call() return 1
 reddens the call check (stale return addresses get in).
 """
 
-RUNNER = {"covers": "the crash report viewer: a real crash, its backtrace against the host's"}
+RUNNER = {"covers": "the crash report viewer: a real crash, its backtrace against the host's",
+          "crashes": ["notepad"]}   # killed with SIGSEGV for its report
 
 
 import os

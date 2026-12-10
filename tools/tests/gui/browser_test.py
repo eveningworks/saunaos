@@ -92,6 +92,7 @@ Geometry and state are the app's own report (`browser: layout page ...`,
 
 RUNNER = {
     "covers": "Web Browser: NetSurf's pages drawn, addresses, links, history, scrolling, tabs",
+    "crashes": ["webcontent"],   # about:crash
 }
 
 import os

@@ -940,6 +940,28 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   leaves its temp files behind; `QMPSession.screenshot()` now deletes
   the `.ppm` it derives itself, and the hardcoded `/tmp` images in
   `osk_test`, `msi_test` and `damage_hunt` follow `TMPDIR`.
+- **`guest_crashes.py`** -- the crashes in a guest's kernel log, named
+  by FUNCTION: each `RING-3 CRASH:` (or kernel `PANIC:`) with its `RIP=`
+  and the `crash: report written to /var/crash/<proc>-<pid>.crash` line
+  that names the process, symbolized with `addr2line` against this
+  checkout's build of that program -- and a death by signal or by the
+  sandbox, which writes a report with no fault line (`terminated by
+  SIGABRT`). Two programs of one name (two `video.elf`s) are said to be
+  ambiguous, not guessed between; a crash no report names stays `?`,
+  since the fault's own dump does not say whose it was. **Symbolized when the run ends,
+  never later**: a RIP moves with every rebuild, so the same address
+  read a build later names the wrong function. A RIP outside the
+  program's own ELF -- a shared library's code -- says so rather than
+  guess. `gui_regress.py` reads every guest's log this way, records the
+  crashes on the tool's history row, and names them in its summary,
+  marking those the tool declares in its RUNNER `crashes` as on purpose:
+  a crash inside a tool that PASSED (init restarts the compositor and
+  every check passes) was reported nowhere before. A guest log holding a
+  crash is kept in the history beside the run's (`--crashes` names it),
+  `--logs` or not.
+
+      python3 tools/lib/guest_crashes.py run.klog   # each crash, symbolized
+      python3 tools/lib/guest_crashes.py --selftest
 - **`test_history.py`** -- a LOCAL record of every test run, kept in
   `~/.local/share/saunaos/test-history/`. It is never in the repo and
   never pushed (`SAUNAOS_TEST_HISTORY=DIR` moves it, `=off` stops it).
@@ -962,12 +984,18 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
       python3 tools/lib/test_history.py --tool ktest_run --last 50
       python3 tools/lib/test_history.py --show <id>         # one run's record and log
       python3 tools/lib/test_history.py --flaky 7 --clean   # every check that failed this week, by rate
+      python3 tools/lib/test_history.py --crashes toywm     # every guest crash of toywm, by signature
 
   `--flaky DAYS` lists each check that failed in the window with its rate
   over that tool's runs, its last failure and how many commits it failed
   at; `--clean` counts only runs of a committed tree, leaving out a test
   being written and a positive control's break. Pair it with
   `gui_regress.py --repeat N` to measure one on purpose.
+
+  `--crashes [PROC]` lists each guest crash signature `gui_regress.py`
+  recorded (`guest_crashes.py`, below) -- how often, in which tools, the
+  first and last run and their commits -- leaving out the crashes a tool
+  causes on purpose unless `--all-crashes` is given.
 
   When a run fails, it prints a `history:` line per failed check: how
   many of the tool's last 20 runs failed it, and when the tool last
