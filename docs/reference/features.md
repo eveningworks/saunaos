@@ -581,7 +581,9 @@ settings live under `/home/user` (XDG's folders).
 **DOS programs run** in `/bin/w16` too, a window of their own: a
 `.COM` or MZ file on the same emulated CPU in real mode, DOS 6.22 and
 the BIOS serviced in the host behind stubs a program can hook, and the
-text screen drawn in the IBM VGA's own font. The keyboard (INT 9, INT
+text screen drawn in the IBM VGA's own font -- or a program's: fonts it
+loads into the VGA's plane 2, 80x50 and 80x28 text, 8-dot cells and
+512-character sets (Impulse Tracker's interface). The keyboard (INT 9, INT
 16h, the console's line input, Ctrl+C), the timer and interrupt
 controller a program can reprogram, files on w16's drives, and a speed
 like DOSBox's (`docs/design/dos-design.md`, stages 0 to 5, and the mouse): MS-DOS
@@ -619,7 +621,8 @@ SoundFont, the PC speaker and the BIOS's beep, through the sound daemon -- or, p
 Sound Blaster Pro 2, a Sound Blaster 2.0, an AdLib or the speaker alone. **32-bit
 programs**: w16 is a DPMI 0.9 host and has XMS and LIM EMS 4.0 drivers (4 to 64 MB), so DOS/4GW's
 protected-mode games run -- DOOM 1.9, Heretic and Duke Nukem 3D play, and
-Quake's DJGPP executable runs its demos -- at the
+Quake's DJGPP executable runs its demos; DPMI programs that start
+others nest, so DJGPP's GCC builds with RHIDE as its IDE -- at the
 machine's full speed with their code translated to x86-64 (`w16 --cycles`
 sets the speed). DOS/32A's and PMODE/W's programs run on the same host, as
 in Windows' DOS box, because DOS runs as if in EMM386's V86 mode; a
