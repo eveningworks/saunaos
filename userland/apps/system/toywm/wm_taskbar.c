@@ -57,7 +57,7 @@ int taskbar_overflow(int *x, int *w) {
 //
 // See wm_taskbar.h. Read through the SETTINGS REGISTRY rather than
 // straight out of /etc/desktop.conf, which is the note
-// desktop.c's wallpaper_reload() carries and the reason is the same:
+// desktop_wallpaper.c's desktop_wall_reload() carries and the reason is the same:
 // the registry knows the default and the legal values, so reading the
 // file here would put a second copy of the default in a second place
 // and the two would disagree the first time either moved.

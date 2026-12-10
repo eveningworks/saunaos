@@ -176,7 +176,7 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   test vectors: `data/wallpapers/*.jpg` (the desktop backgrounds, drawn
   here rather than committed as somebody's photograph, so the repo owns
   every pixel it carries; `lakeside`, a sauna cabin at dusk, is the
-  default -- `desktop.wallpaper`'s `Default=` and `desktop.c`'s
+  default -- `desktop.wallpaper`'s `Default=` and `desktop_wallpaper.c`'s
   `WALLPAPER_DEFAULT` -- and `sauna` the room itself) and `userland/tests/uimg_vectors.h` (the JPEG
   decoder's test vectors). One tool because both are "a JPEG produced by
   libjpeg for SaunaOS to read back", and splitting them would leave two

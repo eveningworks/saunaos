@@ -1,6 +1,11 @@
-// See desktop.h for the design writeup.
+// The desktop's icons: the folder's items, their grid, selection and
+// drag, the verbs, Undo, rename and the menu. See desktop.h. The
+// background (desktop_wallpaper.c) and the thumbnails (desktop_thumbs.c)
+// were split out 2026-12-10 as concerns of their own; desktop_internal.h
+// is what they share with this file.
 #include "apps/system/toywm/wm_watch.h" // desktop_poll_config()'s change counter
 #include "desktop.h"
+#include "desktop_internal.h"
 #include "base/usetting.h" // the MERGED registry: these settings are declared, not registered
 #include "start_store.h"
 #include "wm_internal.h"
@@ -20,14 +25,10 @@
 #include "media/icon_cache.h"
 #include "base/ufiletype.h"  // a file's icon, by its type
 #include "base/uopen.h"      // what a launcher opens, for a file dropped on it
-#include "media/uthumb.h"     // thumbnails: made by /bin/thumb, only READ here
 #include "caltime.h"         // cal_rtc_to_epoch(), for a file's age
 #include "crash_notice.h"   // the Undo card
 #include "apps/system/toywm/wm_log.h"
 #include "media/uimg.h"
-#include "ui/ulivewall.h" // ulivewall_colour() -- the plain colours
-#include "wm_background.h"   // a live frame, drawn where the picture would be
-#include "ui/uui_image.h"
 #include "ui/uui_label.h"  // uui_label_wrap_next() -- the caption's wrap
 #include "media/uclip.h"      // the desktop's Copy/Cut/Paste ride the system clipboard
 #include "base/udirs.h"      // where the desktop folder is
@@ -38,8 +39,7 @@
 #include "base/ufolderopts.h" // the File Manager's options, which the desktop follows
 #include "base/ufiletype.h"
 #include "base/utrash.h"       // the bin's limits, kept by `trash expire`
-#include "base/uworker.h"      // the wallpaper's decode, off the frame
-#include "base/uwallpaper.h"   // which of a picture's sizes fits the screen
+#include "base/uworker.h"      // the folder listing and the thumbnails, off the frame
 #include "base/ucomponent.h"   // the GPL switch: a launcher it hides
 #include "base/uappentry.h"    // a launcher's program, for it
 #include "kpath.h"
@@ -93,17 +93,9 @@ static int row_h(void) { return icon_px() + 4 + label_h() + 10; } // icon + gap 
 // grown together by items_reserve() -- so a desktop holds however many
 // files its folder does. Each grows by realloc, so NOTHING KEEPS A
 // POINTER into one across a reload; an index is what is kept.
-static struct ulist_entry *g_files;
+struct ulist_entry *g_files;   // desktop_internal.h
 static struct gui_app_entry *g_launch;   // name NULL: a plain file
-static int g_file_count, g_item_cap;
-// The plain background, shown when there is no wallpaper and behind a
-// letterboxed one.
-#define DESKTOP_BG ugfx_rgb(24, 60, 90)
-// Where wallpapers live, and what a machine shows when the setting
-// cannot be read at all (the registry's own default is the one that
-// normally answers -- see wallpaper_reload()).
-#define WALLPAPER_DIR     "/usr/share/wallpapers"
-#define WALLPAPER_DEFAULT "lakeside"
+int g_file_count, g_item_cap;
 
 // Selection AND the in-progress band, both owned by the shared module
 // (base/rubberband.h) rather than by this file. That is what lets a
@@ -185,30 +177,10 @@ static int drop_desktop_drag(void);
 static int g_bin_full;          // the Recycle Bin's picture: anything in it
 static void damage_icon_hl(int i);
 
-// THUMBNAILS, by item: a picture's or a video's own, and up to two of
-// the pictures inside a folder. Loaded on the poll, never while drawing,
-// and ONLY from the cache: /bin/thumb makes them (media/uthumb.h says why
-// the compositor never decodes someone else's file).
-#define DESKTOP_PEEKS 2
-static struct uimg *g_thumb;
-static struct uimg (*g_peek)[DESKTOP_PEEKS];
-static uint8_t *g_thumb_asked;   // /bin/thumb already asked about it
-// When each item last changed: a file still being copied grows a block at
-// a time, and asking at every step ran /bin/thumb once per block. An item
-// is asked about only once it has kept still for THUMB_SETTLE_TICKS.
-static uint64_t *g_thumb_changed;
-static uint64_t g_thumb_due;     // a refresh owed then, for what was too fresh; 0 none
-#define THUMB_SETTLE_TICKS 100   // a second
-static uint32_t g_files_epoch;   // moves when the list or the icon size does
-static void thumbs_reset(void);
-static void thumbs_refresh(void);
-static void thumbs_poll(void);
-static void thumb_forget(int i);
 // A new item opens straight into rename once it is listed (Explorer's
 // rule): its name waits here until the folder poll brings it in.
 static char g_rename_pending[64];
 static void begin_rename(int i);
-static void spawn_argv(char *const *argv);
 
 // Room for `n` items in every per-item array, the new entries zeroed and
 // placed nowhere (-1); 0 when there is no memory, the arrays as they were
@@ -231,10 +203,7 @@ static int items_reserve(int n) {
     ITEMS_GROW(home_row);
     ITEMS_GROW(drag_start_col);
     ITEMS_GROW(drag_start_row);
-    ITEMS_GROW(g_thumb);
-    ITEMS_GROW(g_peek);
-    ITEMS_GROW(g_thumb_asked);
-    ITEMS_GROW(g_thumb_changed);
+    if (!desktop_thumbs_grow(g_item_cap, cap)) return 0;
     for (int i = g_item_cap; i < cap; i++)
         icon_col[i] = icon_row[i] = home_col[i] = home_row[i] = -1;
     g_item_cap = cap;
@@ -367,7 +336,7 @@ static int item_visible(int i) {
 }
 // The File Manager's Folder Options -- single click, thumbnails and their
 // size cap, hidden files, extensions, asking before a delete.
-static struct ufolderopts g_fo;
+struct ufolderopts g_fo;
 // The caption: a launcher's Name=, else the file's name as the File
 // Manager shows it. A ring of buffers, as a caller may hold two.
 static const char *item_label(int i) {
@@ -532,7 +501,7 @@ static int reload_install(struct reload_job *r, int parse_all) {
                 // A picture that finished arriving, or a folder that gained
                 // one, is asked about again: the first ask may have met a
                 // half-written file, and a folder's contents have no watch.
-                if (moved) { g_files[i] = fresh[i]; thumb_forget(i); }
+                if (moved) { g_files[i] = fresh[i]; desktop_thumb_forget(i); }
                 continue;
             }
             if (!moved && !parse_all) continue;
@@ -547,7 +516,7 @@ static int reload_install(struct reload_job *r, int parse_all) {
         reload_free(r);
         return 0;
     }
-    thumbs_reset();   // indexed by the list that is about to change
+    desktop_thumbs_reset();   // indexed by the list that is about to change
     // Every slot, not just the current count: a shorter listing leaves
     // the old tail's strings to free.
     for (int i = 0; i < g_item_cap; i++) gui_app_entry_free(&g_launch[i]);
@@ -716,259 +685,6 @@ static void desktop_load_positions(void) {
     reflow_overflow();   // a saved cell this screen does not have, shown inside it
 }
 
-// --- the wallpaper ----------------------------------------------------
-//
-// A background image, read from the `desktop.wallpaper` setting and
-// placed according to `WallpaperMode` (fill / fit). Image Viewer writes
-// both; nothing else has to know about either.
-//
-// THE DESKTOP DECODES IT, IN RING 3, and that is the whole layering
-// point: KWin and Mutter do not parse image formats -- their shell
-// decodes a wallpaper through a toolkit and hands the compositor
-// pixels. Here the desktop IS a ring-3 process, so it can simply call
-// uimg_load(); the kernel gained nothing to parse and nothing to be
-// exploited through (media/uimg.h has the argument in full).
-//
-// It is drawn through uui_image, the same widget Image Viewer uses.
-// That is worth more than the few lines it saves: the fit maths, the
-// centring, the cropping and -- the part that matters at this size --
-// the CACHE of the scaled copy are one implementation. Rescaling
-// 1280x720 on every desktop repaint would be a stutter that looks like
-// the compositor's fault.
-static struct uimg wallpaper_src;        // the decoded file, full size
-static struct uui_image wallpaper_view;  // placement, and the scaled cache
-static char wallpaper_name[SETTING_ABI_VALUE_MAX];
-static char wallpaper_mode[16];
-static int wallpaper_loaded;
-static uint32_t g_background_gen;   // desktop_background_gen()
-// `desktop.wallpaper.type` is colour: the picture stays loaded (a switch
-// back costs no decode) but is not drawn.
-static int g_plain_only;
-static uint32_t g_plain_rgb = 0x183c5a;   // `desktop.background_colour`
-// The decode in flight, and the stem last installed (or found missing).
-// <dir>/<stem>/<W>x<H>.<ext>: the stem is a setting's value at most.
-#define WALL_PATH_MAX (sizeof WALLPAPER_DIR + 2 * SETTING_ABI_VALUE_MAX + 16)
-
-struct wall_job {
-    struct uworker_job job;   // first: the worker hands this pointer back
-    char name[SETTING_ABI_VALUE_MAX];
-    int screen_w, screen_h;   // the screen the size is picked for
-    char shown[WALL_PATH_MAX];// the file on screen now: picked again, not decoded again
-    char path[WALL_PATH_MAX];
-    int same;                 // the pick is `shown`: nothing to decode
-    struct uimg img;
-    int rc;
-    const char *err;
-    uint64_t ticks;
-};
-static struct wall_job wall_job;
-static char g_wall_shown[SETTING_ABI_VALUE_MAX];
-static char g_wall_file[WALL_PATH_MAX];   // the file g_wall_shown was decoded from
-static int g_wall_for_w, g_wall_for_h;    // the screen it was picked for
-static int g_wall_tried;
-static void wall_run(struct uworker_job *j);
-static void wall_install(void);
-static void wall_poll(void);
-
-// Reads the two settings and reloads only when something actually
-// changed -- so this is safe to call on a generation bump, which fires
-// for any write anywhere on the filesystem.
-//
-// IT ASKS THE SETTINGS REGISTRY, not the file. `wallpaper` and
-// `wallpaper_mode` are registered settings (kernel/lib/wallpaper_config.c),
-// so the registry knows their defaults and their legal values; reading
-// /etc/desktop.conf directly here would mean a second copy of the
-// default in a second place, and the two would disagree the first time
-// either moved.
-static void wallpaper_reload(void) {
-    char name[sizeof wallpaper_name];
-    char mode[sizeof wallpaper_mode];
-
-    k_strlcpy(name, WALLPAPER_DEFAULT, sizeof name);
-    k_strlcpy(mode, "fill", sizeof mode);
-    // usetting_get(), NOT sys_setting(): these are DECLARED in
-    // /etc/settings.d, and the syscall answers for the kernel's
-    // settings alone -- it would read both as unset.
-    char v[SETTING_ABI_VALUE_MAX];
-    if (usetting_get("desktop.wallpaper", v, sizeof v) && v[0])
-        k_strlcpy(name, v, sizeof name);
-    if (usetting_get("desktop.wallpaper.mode", v, sizeof v) && v[0])
-        k_strlcpy(mode, v, sizeof mode);
-
-    // THE TYPE AND THE PLAIN COLOUR.
-    char type[16] = "picture";
-    if (usetting_get("desktop.wallpaper.type", v, sizeof v) && v[0])
-        k_strlcpy(type, v, sizeof type);
-    uint32_t plain = ulivewall_colour(
-        usetting_get("desktop.background_colour", v, sizeof v) ? v : "blue");
-    int plain_only = k_strcmp(type, "colour") == 0;
-    if (plain != g_plain_rgb || plain_only != g_plain_only) {
-        g_plain_rgb = plain;
-        g_plain_only = plain_only;
-        desktop_background_changed();
-    }
-
-    int name_changed = k_strcmp(name, wallpaper_name) != 0;
-    int mode_changed = k_strcmp(mode, wallpaper_mode) != 0;
-    if (!name_changed && !mode_changed) return;
-
-    k_strlcpy(wallpaper_name, name, sizeof wallpaper_name);
-    k_strlcpy(wallpaper_mode, mode, sizeof wallpaper_mode);
-    g_background_gen++;
-
-    // THE WHOLE DESKTOP IS NOW WRONG, so declare it rather than waiting
-    // to be noticed. Honest scope: this makes the change PROMPT, not
-    // correct -- the desktop is repainted on its own cadence anyway, so
-    // a wallpaper set without this still appears, about a second later.
-    // Measured, by removing these two lines and watching
-    // tools/tests/gui/imgview_test.py stay green: the tool cannot tell the two
-    // apart, and its comment says so rather than claiming a bug this
-    // fixed.
-    WM_REDRAW();
-    wm_damage_rect(0, 0, screen_w, screen_h);
-
-    // "fit" letterboxes the whole picture; "fill" covers the screen and
-    // crops, which is what every desktop defaults to.
-    uui_image_set_fit(&wallpaper_view,
-                      k_strcmp(mode, "fit") == 0 ? UIMG_FIT_CONTAIN : UIMG_FIT_COVER);
-
-    // A MODE CHANGE IS NOT A NEW PICTURE. uui_image_draw() derives the
-    // drawn size from `fit` every frame and rescales its own cache, so
-    // the same decoded source serves either mode -- decoding it again
-    // would spend a whole JPEG to arrive at identical pixels, on the
-    // thread that owes the next frame.
-    if (!name_changed && wallpaper_loaded) return;
-
-    if (!name[0]) {
-        uui_image_set(&wallpaper_view, NULL);
-        if (wallpaper_loaded) {
-            uimg_free(&wallpaper_src);
-            wallpaper_loaded = 0;
-        }
-        g_wall_shown[0] = '\0';   // a stem chosen again decodes again
-        g_wall_file[0] = '\0';
-        wm_logf("desktop: no wallpaper");
-        return;
-    }
-    // THE FIRST PICTURE IS DECODED HERE, before the desktop's first frame
-    // (a plain-colour flash between the splash and the picture otherwise);
-    // every later one on the worker, the old picture shown meanwhile.
-    if (!wallpaper_loaded && !g_wall_tried) {
-        g_wall_tried = 1;
-        k_strlcpy(wall_job.name, name, sizeof wall_job.name);
-        wall_job.screen_w = screen_w;
-        wall_job.screen_h = screen_h;
-        wall_job.shown[0] = '\0';
-        wall_run(&wall_job.job);
-        wall_install();
-    }
-}
-
-// THE DECODE, on the worker (base/uworker.h): the size the picture's
-// folder has for this screen, else the stem tried in each format until
-// one loads. Touches nothing but its job.
-static void wall_run(struct uworker_job *j) {
-    struct wall_job *w = (struct wall_job *)j;
-    // THE FIRST FORMAT THAT LOADS: the value is the stem, as a ChoiceDir
-    // in stem mode lists it, so the file may be any of these.
-    static const char *const EXT[] = { "jpg", "gif", "png", "qoi" };
-    uint64_t t0 = sys_ticks();
-    w->rc = -1;
-    w->same = 0;
-    if (uwallpaper_path(WALLPAPER_DIR, w->name, w->screen_w, w->screen_h, w->path, sizeof w->path)) {
-        // A NEW SCREEN SIZE OFTEN PICKS THE SAME FILE (1280x720 and 1366x768
-        // both take 1920x1080's): the decoded one stays.
-        if (k_strcmp(w->path, w->shown) == 0) {
-            w->same = 1;
-            w->rc = 0;
-            w->err = "";
-            w->ticks = 0;
-            return;
-        }
-        w->rc = uimg_load(w->path, &w->img);
-    }
-    // A picture with no sizes is one file whatever the screen.
-    if (w->rc < 0 && w->shown[0] && k_strncmp(w->shown, WALLPAPER_DIR "/", sizeof WALLPAPER_DIR) == 0) {
-        const char *rest = w->shown + sizeof WALLPAPER_DIR;
-        size_t n = k_strlen(w->name);
-        if (k_strncmp(rest, w->name, n) == 0 && rest[n] == '.') {
-            k_strlcpy(w->path, w->shown, sizeof w->path);
-            w->same = 1;
-            w->rc = 0;
-            w->err = "";
-            w->ticks = 0;
-            return;
-        }
-    }
-    for (unsigned e = 0; e < sizeof EXT / sizeof EXT[0] && w->rc < 0; e++) {
-        k_snprintf(w->path, sizeof w->path, "%s/%s.%s", WALLPAPER_DIR, w->name, EXT[e]);
-        w->rc = uimg_load(w->path, &w->img);   // a GIF's first frame: a picture is a still
-    }
-    // uimg_last_error() is one process-wide pointer: read it at once.
-    w->err = w->rc < 0 ? uimg_last_error() : "";
-    w->ticks = sys_ticks() - t0;
-}
-
-// On the WM's thread: the finished decode replaces the picture -- if it
-// is still the one asked for.
-static void wall_install(void) {
-    struct wall_job *w = &wall_job;
-    if (k_strcmp(w->name, wallpaper_name) != 0) {   // superseded: the next poll asks again
-        if (w->rc >= 0) uimg_free(&w->img);
-        return;
-    }
-    k_strlcpy(g_wall_shown, w->name, sizeof g_wall_shown);
-    g_wall_for_w = w->screen_w;
-    g_wall_for_h = w->screen_h;
-    if (w->same) return;
-    if (w->rc < 0 && w->shown[0] && wallpaper_loaded) {
-        // A RE-PICK FOR A NEW SCREEN that failed keeps what is shown.
-        wm_logf("desktop: wallpaper %s kept at %dx%d -- %s: %s", w->name,
-                wallpaper_src.w, wallpaper_src.h, w->path, w->err);
-        return;
-    }
-    k_strlcpy(g_wall_file, w->rc < 0 ? "" : w->path, sizeof g_wall_file);
-    if (w->rc < 0) {
-        // NOT fatal and NOT silent: the desktop falls back to its plain
-        // colour and says why, because a background that quietly does
-        // not appear is indistinguishable from a compositor bug.
-        uui_image_set(&wallpaper_view, NULL);
-        if (wallpaper_loaded) { uimg_free(&wallpaper_src); wallpaper_loaded = 0; }
-        wm_logf("desktop: wallpaper %s not shown -- %s", w->path, w->err);
-        desktop_background_changed();
-        return;
-    }
-    uui_image_set(&wallpaper_view, NULL);
-    if (wallpaper_loaded) uimg_free(&wallpaper_src);
-    wallpaper_src = w->img;
-    k_memset(&w->img, 0, sizeof w->img);
-    wallpaper_loaded = 1;
-    uui_image_set(&wallpaper_view, &wallpaper_src);
-    desktop_background_changed();
-    wm_logf("desktop: wallpaper %s %dx%d (%s) mode %s in %u ticks", w->name,
-            wallpaper_src.w, wallpaper_src.h, w->path, wallpaper_mode, (unsigned)w->ticks);
-}
-
-// Every frame: take a finished decode, and ask for the picture the
-// settings name when it is not the one shown.
-static void wall_poll(void) {
-    if (uworker_take(&wall_job.job)) wall_install();
-    if (uworker_busy(&wall_job.job)) return;
-    if (!wallpaper_name[0]) return;
-    // A NEW SCREEN SIZE ASKS AGAIN: its picture may have a better size --
-    // once it is drawn; a plain colour defers it. (A live background
-    // does not: the picture is its fallback.)
-    if (k_strcmp(wallpaper_name, g_wall_shown) == 0 &&
-        ((screen_w == g_wall_for_w && screen_h == g_wall_for_h) || g_plain_only)) return;
-    k_strlcpy(wall_job.name, wallpaper_name, sizeof wall_job.name);
-    wall_job.screen_w = screen_w;
-    wall_job.screen_h = screen_h;
-    k_strlcpy(wall_job.shown, k_strcmp(wallpaper_name, g_wall_shown) == 0 ? g_wall_file : "",
-              sizeof wall_job.shown);
-    wall_job.job.run = wall_run;
-    uworker_submit(&wall_job.job);
-}
-
 // `desktop.icon_size`, the same way: the registry knows the words, the
 // desktop knows the pixels. A change repaints the whole desktop; saved
 // cell positions are kept, since a cell is a (col, row) and not a pixel.
@@ -1044,7 +760,7 @@ static void expire_poll(void) {
     g_expire_due = 0;
     g_expire_last = now;
     char *const argv[] = { "/bin/trash", "expire", 0 };
-    spawn_argv(argv);
+    desktop_spawn_argv(argv);
 }
 
 static void limits_reload(void) {
@@ -1086,7 +802,7 @@ static void folder_opts_reload(int first) {
     ufolderopts_load(&g_fo);
     if (first) return;
     if (g_fo.hidden != was.hidden) ask_reload(RL_ENTRIES);
-    if (g_fo.thumbs != was.thumbs || g_fo.thumb_max_mb != was.thumb_max_mb) thumbs_reset();
+    if (g_fo.thumbs != was.thumbs || g_fo.thumb_max_mb != was.thumb_max_mb) desktop_thumbs_reset();
     if (k_memcmp(&g_fo, &was, sizeof was) != 0) {
         WM_REDRAW();
         wm_damage_rect(0, 0, screen_w, screen_h);
@@ -1102,7 +818,7 @@ static void icon_size_reload(void) {
     k_strlcpy(g_icon_size, word, sizeof g_icon_size);
     g_icon_px = k_strcmp(word, "small") == 0 ? 32 :
                 k_strcmp(word, "large") == 0 ? 64 : 48;
-    thumbs_reset();   // made at the old size
+    desktop_thumbs_reset();   // made at the old size
     positions_loaded = 0;   // the saved cells again, pulled in for THIS size (reflow_overflow)
     WM_REDRAW();
     wm_damage_rect(0, 0, screen_w, screen_h);
@@ -1132,7 +848,7 @@ void desktop_poll_config(void) {
         g_expire_last = sys_ticks();
         icon_size_reload();
         arrange_reload();
-        wallpaper_reload();      // the first call is the initial load
+        desktop_wall_reload();      // the first call is the initial load
         if (desktop_files_reload_now()) positions_loaded = 0;
         return;
     }
@@ -1147,15 +863,7 @@ void desktop_poll_config(void) {
                 break;
             }
     }
-    // Thumbnails: when the list, the icon size or the cache changes.
-    static uint64_t thumbs_gen;
-    if (g_thumb_due && sys_ticks() >= g_thumb_due) { g_thumb_due = 0; g_files_epoch++; }
-    uint64_t tg = wm_watch_gen(WM_TOPIC_THUMBS) + g_files_epoch;
-    if (tg != thumbs_gen && !desktop_drag_active()) {
-        thumbs_gen = tg;
-        thumbs_refresh();
-    }
-    thumbs_poll();
+    desktop_thumbs_poll();
     // The Recycle Bin's picture: is anything in it? One entry answers, on
     // the worker; bin_answered() repaints when it changed.
     static uint64_t bin_gen;
@@ -1166,7 +874,7 @@ void desktop_poll_config(void) {
         if (!g_expire_due) expire_soon(EXPIRE_SETTLE);
     }
     expire_poll();
-    wall_poll();
+    desktop_wall_poll();
     reload_poll();
     if (gen == seen_gen) return;
     seen_gen = gen;
@@ -1174,49 +882,12 @@ void desktop_poll_config(void) {
     limits_reload();
     icon_size_reload();
     arrange_reload();
-    wallpaper_reload();
+    desktop_wall_reload();
     // The folder, installed when no band or drag indexes the current list
     // -- the same rule the .desktop-entry reload follows (wm.c).
     ask_reload(RL_ENTRIES);
 }
 
-// Paints the background: the wallpaper if there is one, the plain colour
-// otherwise. The plain colour is also what shows THROUGH a letterboxed
-// ("fit") wallpaper, which is why it is the widget's own background
-// rather than a separate fill.
-static void draw_background(void) {
-    const uint32_t *live = wm_bg_frame();
-    if (live) {
-        ugfx_blit(wm_surface(), 0, 0, screen_w, screen_h, live, screen_w);
-        return;
-    }
-    if (wallpaper_loaded && !g_plain_only) {
-        wallpaper_view.x = 0;
-        wallpaper_view.y = 0;
-        wallpaper_view.w = screen_w;
-        wallpaper_view.h = screen_h;
-        uui_image_draw(wm_surface(), &wallpaper_view);
-        return;
-    }
-    ugfx_fill(wm_surface(), g_plain_rgb);
-}
-
-void desktop_draw_background_into(struct ugfx_surface *dst) {
-    g_wm_surface_override = dst;
-    ugfx_clear_clip_rect(dst);
-    draw_background();
-    g_wm_surface_override = 0;
-}
-
-uint32_t desktop_background_gen(void) { return g_background_gen; }
-
-const char *desktop_wallpaper_shown(void) { return g_wall_shown; }
-
-void desktop_background_changed(void) {
-    g_background_gen++;
-    WM_REDRAW();
-    wm_damage_rect(0, 0, screen_w, screen_h);
-}
 
 // The rect a press or a band tests against: the centred icon box plus
 // its label lines. One function, so drawing, hit-testing and the debug
@@ -1332,272 +1003,11 @@ const char *desktop_icon_art(int i) {
 int desktop_drop_target(void) { return g_drop_on; }
 
 int desktop_icon_preview(int i, int *peeks) {
-    int n = 0;
-    for (int k = 0; item_visible(i) && k < DESKTOP_PEEKS; k++) n += g_peek[i][k].px != 0;
-    if (peeks) *peeks = n;
-    return item_visible(i) && g_thumb[i].px != 0;
-}
-
-// --- thumbnails ------------------------------------------------------------
-
-static int has_thumb_type(const char *name) {
-    const char *t = ufiletype_icon(name, 0);
-    return k_strcmp(t, "file-image") == 0 || k_strcmp(t, "file-video") == 0;
-}
-
-// A picture or a video the File Manager would show as itself: thumbnails
-// on, and the file inside their size cap (ufolderopts).
-static int wants_thumb(const struct ulist_entry *e) {
-    return has_thumb_type(e->name) && ufolderopts_thumb_ok(&g_fo, e->size);
-}
-
-static void thumb_forget(int i) {
-    uimg_free(&g_thumb[i]);
-    for (int k = 0; k < DESKTOP_PEEKS; k++) uimg_free(&g_peek[i][k]);
-    g_thumb_asked[i] = 0;
-    g_thumb_changed[i] = sys_ticks();
-    g_files_epoch++;
-}
-
-// Written in the last two seconds? Then a thumbnail made now could carry
-// the SAME second as its source, and the cache's strictly-newer rule
-// (media/uthumb.c) would refuse it for good -- so it waits.
-static int too_fresh(const struct rtc_time *m) {
-    struct rtc_time now;
-    if (sys_gettime(&now) != 0) return 0;
-    return cal_rtc_to_epoch(&now) < cal_rtc_to_epoch(m) + 2;
-}
-
-static void thumbs_reset(void) {
-    for (int i = 0; i < g_item_cap; i++) {
-        uimg_free(&g_thumb[i]);
-        for (int k = 0; k < DESKTOP_PEEKS; k++) uimg_free(&g_peek[i][k]);
-        g_thumb_asked[i] = 0;
-        g_thumb_changed[i] = sys_ticks();   // a new list may hold a file still arriving
-    }
-    g_files_epoch++;
-}
-
-// The paths to ask /bin/thumb about at one size, grown as they are found.
-struct thumb_asks {
-    char **path;
-    int n, cap;
-};
-
-static void ask_add(struct thumb_asks *a, const char *path) {
-    char *copy = 0;
-    if (a->n == a->cap) {
-        int cap = a->cap ? a->cap * 2 : 16;
-        char **p = realloc(a->path, (size_t)cap * sizeof *p);
-        if (!p) goto none;
-        a->path = p;
-        a->cap = cap;
-    }
-    if (!(copy = strdup(path))) goto none;
-    a->path[a->n++] = copy;
-    return;
-none:   // its item stays without a thumbnail until the list changes
-    wm_logf("desktop: no memory to ask for the thumbnail of %s", path);
-}
-
-static void spawn_batch(char *const *argv, void *ctx) { (void)ctx; spawn_argv(argv); }
-
-// ---- thumbnails, loaded on the worker ------------------------------------
-//
-// Every missing thumbnail the cache has now is loaded; the rest are asked
-// of /bin/thumb ONCE per item and list -- its writes move the cache's
-// watch, which brings this round again to load them. THE LOADS ARE THE
-// WORKER'S (a QOI read each, and a folder's short listing): the frame
-// snapshots what each item needs, and installs what came back only if the
-// list is the one it snapshotted (g_files_epoch) -- else it asks again.
-struct thumb_item {
-    int i, dir, ask, settled;
-    char *path;
-    struct ulist_entry e;              // the item's entry, as listed
-    unsigned peek_have;                // bit k: peek k is already shown
-    struct uimg thumb;                 // out
-    struct uimg peek[DESKTOP_PEEKS];   // out
-    int asked, waiting;                // out
-};
-static struct thumb_job {
-    struct uworker_job job;            // first: the worker hands this pointer back
-    struct thumb_item *it;
-    int n, px, peek_px, again;
-    uint64_t epoch;
-    struct ufolderopts fo;             // the Folder Options in force when asked
-    struct thumb_asks want[2];         // out: paths for /bin/thumb, at each size
-} g_tj;
-
-static int wants_thumb_fo(const struct ufolderopts *fo, const struct ulist_entry *e) {
-    return has_thumb_type(e->name) && ufolderopts_thumb_ok(fo, e->size);
-}
-
-static void thumbs_run(struct uworker_job *j) {
-    struct thumb_job *t = (struct thumb_job *)j;
-    for (int n = 0; n < t->n; n++) {
-        struct thumb_item *it = &t->it[n];
-        if (!it->dir) {
-            if (uthumb_load_cached(it->path, &it->e.modified, t->px, &it->thumb) != 0 && it->ask)
-                ask_add(&t->want[0], it->path);
-            it->asked = it->ask;
-            continue;
-        }
-        // A folder: its first pictures, by name, from one short listing.
-        static struct ulist_entry kids[32];   // the worker's alone
-        int m = ulistdir_first(it->path, kids, 32), got = 0;
-        for (int k = 0; k < m && got < DESKTOP_PEEKS; k++) {
-            if (kids[k].is_dir || !wants_thumb_fo(&t->fo, &kids[k])) continue;
-            if (!t->fo.hidden && kids[k].name[0] == '.') continue;
-            char *kid = upath_join(it->path, kids[k].name);
-            if (!kid) continue;
-            if ((it->peek_have & (1u << got)) ||
-                uthumb_load_cached(kid, &kids[k].modified, t->peek_px, &it->peek[got]) == 0) {
-                // shown, or loaded now
-            } else if (too_fresh(&kids[k].modified)) {
-                it->waiting = 1;
-            } else if (it->ask) {
-                ask_add(&t->want[1], kid);
-            }
-            free(kid);
-            got++;
-        }
-        it->asked = it->ask && !it->waiting;
-    }
-}
-
-static void thumbs_job_free(struct thumb_job *t) {
-    for (int n = 0; n < t->n; n++) {
-        uimg_free(&t->it[n].thumb);
-        for (int k = 0; k < DESKTOP_PEEKS; k++) uimg_free(&t->it[n].peek[k]);
-        free(t->it[n].path);
-    }
-    free(t->it);
-    t->it = 0;
-    t->n = 0;
-    for (int s = 0; s < 2; s++) { paths_free(t->want[s].path, t->want[s].n); t->want[s] = (struct thumb_asks){ 0 }; }
-}
-
-static void thumbs_refresh(void) {
-    if (uworker_busy(&g_tj.job)) { g_tj.again = 1; return; }
-    uint64_t now = sys_ticks();
-    g_thumb_due = 0;
-    g_tj.it = calloc(g_file_count > 0 ? (size_t)g_file_count : 1, sizeof *g_tj.it);
-    if (!g_tj.it) { wm_logf("desktop: no memory to refresh thumbnails"); return; }
-    g_tj.n = 0;
-    for (int i = 0; i < g_file_count; i++) {
-        if (item_is_launcher(i)) continue;
-        // Still changing: loaded if the cache has it, asked about later.
-        int settled = now - g_thumb_changed[i] >= THUMB_SETTLE_TICKS &&
-                      (item_is_dir(i) || !too_fresh(&g_files[i].modified));
-        if (!settled && !g_thumb_asked[i]) g_thumb_due = now + THUMB_SETTLE_TICKS;
-        if (!item_is_dir(i) && (g_thumb[i].px || !wants_thumb(&g_files[i]))) continue;
-        if (item_is_dir(i) && g_peek[i][DESKTOP_PEEKS - 1].px) continue;
-        char *path = item_path(i);
-        if (!path) continue;
-        struct thumb_item *it = &g_tj.it[g_tj.n++];
-        it->i = i;
-        it->dir = item_is_dir(i);
-        it->settled = settled;
-        it->ask = settled && !g_thumb_asked[i];
-        it->path = path;
-        it->e = g_files[i];
-        for (int k = 0; k < DESKTOP_PEEKS; k++) if (g_peek[i][k].px) it->peek_have |= 1u << k;
-    }
-    if (!g_tj.n) { thumbs_job_free(&g_tj); return; }
-    g_tj.px = icon_px();
-    g_tj.peek_px = icon_px() * 9 / 20;
-    g_tj.epoch = g_files_epoch;
-    g_tj.fo = g_fo;
-    g_tj.job.run = thumbs_run;
-    uworker_submit(&g_tj.job);
-}
-
-// Each frame: what the worker loaded, into the items -- if the list is the
-// one asked about -- and the misses asked of /bin/thumb.
-static void thumbs_poll(void) {
-    if (!uworker_take(&g_tj.job)) return;
-    if (g_tj.epoch != g_files_epoch) {   // the list moved under it: ask again
-        thumbs_job_free(&g_tj);
-        thumbs_refresh();
-        return;
-    }
-    uint64_t now = sys_ticks();
-    for (int n = 0; n < g_tj.n; n++) {
-        struct thumb_item *it = &g_tj.it[n];
-        int i = it->i, shown = 0;
-        if (it->thumb.px) { g_thumb[i] = it->thumb; k_memset(&it->thumb, 0, sizeof it->thumb); shown = 1; }
-        for (int k = 0; k < DESKTOP_PEEKS; k++)
-            if (it->peek[k].px && !g_peek[i][k].px) {
-                g_peek[i][k] = it->peek[k];
-                k_memset(&it->peek[k], 0, sizeof it->peek[k]);
-                shown = 1;
-            }
-        if (shown) { damage_icon_hl(i); WM_REDRAW(); }
-        // A folder's contents have no watch here: a picture still too new
-        // to ask about is looked at again shortly.
-        if (it->waiting) g_thumb_due = now + THUMB_SETTLE_TICKS;
-        if (it->asked) g_thumb_asked[i] = 1;
-    }
-    // The item thumbnails, then the peeks: as many runs each as a
-    // spawn's argument block needs (base/uargbatch.h).
-    static char size[2][8];
-    k_snprintf(size[0], sizeof size[0], "%d", g_tj.px);
-    k_snprintf(size[1], sizeof size[1], "%d", g_tj.peek_px);
-    for (int s = 0; s < 2; s++) {
-        struct thumb_asks *a = &g_tj.want[s];
-        char **items = a->n ? malloc((size_t)a->n * sizeof *items) : 0;
-        if (items) {
-            for (int j = 0; j < a->n; j++) items[j] = a->path[j];
-            char *const head[] = { "/bin/thumb", "-q", "-s", size[s] };
-            int runs = uargbatch(head, 4, items, a->n, spawn_batch, 0);
-            wm_logf("desktop: asked /bin/thumb for %d thumbnail(s) at %s px in %d run(s)",
-                    a->n, size[s], runs);
-        }
-        free(items);
-    }
-    thumbs_job_free(&g_tj);
-    if (g_tj.again) { g_tj.again = 0; thumbs_refresh(); }
+    if (!item_visible(i)) { if (peeks) *peeks = 0; return 0; }
+    return desktop_thumb_shown(i, peeks);
 }
 
 int desktop_icon_px(void) { return icon_px(); }
-
-// A rectangle of `c` at `op` (255: opaque) -- a faded icon's frame.
-static void fill_op(int x, int y, int w, int h, uint32_t c, uint8_t op) {
-    if (op == 255) { ugfx_fill_rect(wm_surface(), x, y, w, h, c); return; }
-    for (int r = 0; r < h; r++) ugfx_blend_hspan(wm_surface(), x, y + r, w, c, 0, op);
-}
-
-// A thumbnail in a thin white frame, centred in the icon's square -- a
-// photograph laid on the desktop, Windows' and GNOME's look. A video
-// carries a play mark. `op` below 255 fades the picture (a hidden file).
-static void draw_thumb(const struct uimg *t, int x, int y, int px, int video, uint8_t op) {
-    int tx = x + (px - t->w) / 2, ty = y + (px - t->h) / 2;
-    fill_op(tx - 2, ty - 1, t->w + 4, t->h + 4, ugfx_rgb(0, 0, 0), op);
-    fill_op(tx - 2, ty - 2, t->w + 4, t->h + 4, ugfx_rgb(255, 255, 255), op);
-    ugfx_blit_alpha_faded(wm_surface(), tx, ty, t->w, t->h, t->px, t->w, op);
-    if (video) {
-        int r = px / 7, cx = tx + t->w / 2, cy = ty + t->h / 2;
-        ugfx_fill_circle(wm_surface(), cx, cy, r, ugfx_rgb(20, 22, 28));
-        int pts_x[3] = { cx - r / 3, cx - r / 3, cx + r / 2 };
-        int pts_y[3] = { cy - r / 2, cy + r / 2, cy };
-        ugfx_fill_polygon(wm_surface(), pts_x, pts_y, 3, ugfx_rgb(255, 255, 255));
-    }
-}
-
-// A folder's peek: its first pictures, small and framed, laid across its
-// front -- the folder still reads as a folder, and says what it holds.
-static void draw_peeks(int i, int x, int y, int px, uint8_t op) {
-    for (int k = 0; k < DESKTOP_PEEKS; k++) {
-        const struct uimg *t = &g_peek[i][k];
-        if (!t->px) continue;
-        int tx = x + px / 2 - t->w / 2 + (k ? px / 6 : -px / 8);
-        int ty = y + px / 2 - t->h / 3 + (k ? px / 12 : 0);
-        fill_op(tx - 1, ty - 1, t->w + 2, t->h + 2, ugfx_rgb(255, 255, 255), op);
-        ugfx_blit_alpha_faded(wm_surface(), tx, ty, t->w, t->h, t->px, t->w, op);
-    }
-}
-
-void desktop_draw_background(void) { draw_background(); }
 
 // Does x,y,w,h meet the surface's clip? An icon's glyphs, its glass and
 // its label are composed before clipping discards them, so the icon
@@ -1684,11 +1094,11 @@ void desktop_draw_icons(void) {
         // A hidden file -- shown only under the Folder Options' hidden
         // files -- at half strength, as the File Manager washes it.
         uint8_t op = !item_is_launcher(i) && item_name(i)[0] == '.' ? 128 : 255;
-        if (g_thumb[i].px) {
-            draw_thumb(&g_thumb[i], x, y, px, k_strcmp(desktop_icon_art(i), "file-video") == 0, op);
+        if (desktop_thumb_shown(i, 0)) {
+            desktop_thumb_draw(i, x, y, px, k_strcmp(desktop_icon_art(i), "file-video") == 0, op);
         } else if (ico) {
             ugfx_blit_alpha_faded(wm_surface(), x, y, ico->w, ico->h, ico->px, ico->w, op);
-            draw_peeks(i, x, y, px, op);
+            desktop_peeks_draw(i, x, y, px, op);
         } else {
             ugfx_fill_rect(wm_surface(), x, y, px, px, ugfx_rgb(60, 90, 130));
             ugfx_draw_rect(wm_surface(), x, y, px, px, icon_fg);
@@ -1850,6 +1260,14 @@ static void damage_icon_hl(int i) {
     icon_hl_rect(cx, cy, &x, &y, &w, &h);
     wm_damage_rect(x, y, w, h);
 }
+
+// desktop_internal.h's view of an item, for desktop_thumbs.c.
+int desktop_item_is_launcher(int i) { return item_is_launcher(i); }
+int desktop_item_is_dir(int i) { return item_is_dir(i); }
+char *desktop_item_path(int i) { return item_path(i); }
+void desktop_damage_icon(int i) { damage_icon_hl(i); }
+void desktop_paths_free(char **p, int n) { paths_free(p, n); }
+void desktop_spawn_batch(char *const *argv, void *ctx) { (void)ctx; desktop_spawn_argv(argv); }
 
 void desktop_update_hover(int mx, int my, int on_desktop) {
     int now = (on_desktop && !drag.active && !sel.armed) ? icon_hit_test(mx, my) : -1;
@@ -2277,7 +1695,7 @@ void desktop_update_drag(int mx, int my, uint8_t buttons) {
 
 // On the worker (wm_spawn.h): a spawn reads the program's file. A failure
 // is logged naming it.
-static void spawn_argv(char *const *argv) { wm_spawn_argv(argv, 0, 0, 0); }
+void desktop_spawn_argv(char *const *argv) { wm_spawn_argv(argv, 0, 0, 0); }
 
 // `prog opt path...` over every path, in as many runs as a spawn's
 // argument block needs (base/uargbatch.h) -- a large selection would not
@@ -2291,7 +1709,7 @@ static void spawn_paths(const char *prog, const char *opt, desk_path *paths, int
     }
     for (int i = 0; i < n; i++) items[i] = paths[i];
     char *const head[] = { (char *)prog, (char *)opt };
-    if (uargbatch(head, 2, items, n, spawn_batch, 0) < 0)
+    if (uargbatch(head, 2, items, n, desktop_spawn_batch, 0) < 0)
         wm_logf("desktop: %s: %s", prog,
                 errno == ENAMETOOLONG ? "skipped a path too long to pass" :
                 errno == E2BIG        ? "the environment leaves no room for any path" :
@@ -2314,7 +1732,7 @@ static void launch_entry(const struct gui_app_entry *e) {
         wm_logf("desktop: could not run %s", e->exec);
         return;
     }
-    spawn_argv(argv);
+    desktop_spawn_argv(argv);
     free(argv);
     free(words);
 }
@@ -2337,7 +1755,7 @@ static void item_activate(int i) {
     if (item_is_bin(i)) {
         // The bin is a place, not a program: the File Manager, open on it.
         char *const argv[] = { "/bin/wm/apps/files", "trash:/", "trash:/", 0 };
-        spawn_argv(argv);
+        desktop_spawn_argv(argv);
         return;
     }
     if (item_is_launcher(i)) { launch_entry(&g_launch[i]); return; }
@@ -2346,11 +1764,11 @@ static void item_activate(int i) {
     if (item_is_dir(i)) {
         // A folder opens in the File Manager, both panes there.
         char *const argv[] = { "/bin/wm/apps/files", path, path, 0 };
-        spawn_argv(argv);
+        desktop_spawn_argv(argv);
     } else {
         // A file opens by its association (`/bin/open`, mimeapps.conf).
         char *const argv[] = { "/bin/open", path, 0 };
-        spawn_argv(argv);
+        desktop_spawn_argv(argv);
     }
     free(path);
 }
@@ -2535,7 +1953,7 @@ static void undo_run(void) {
     if (g_undo.kind == UNDO_MOVE || g_undo.kind == UNDO_RENAME) {
         for (int i = 0; i < g_undo.n; i++) {
             char *const mv[] = { "/bin/mv", g_undo.to[i], g_undo.from[i], 0 };
-            spawn_argv(mv);
+            desktop_spawn_argv(mv);
         }
     } else {
         // A copy or a new item goes to the bin; a delete comes back out,
@@ -2545,7 +1963,7 @@ static void undo_run(void) {
         argv[k++] = back ? "restore" : "put";
         for (int i = 0; i < g_undo.n; i++) argv[k++] = back ? g_undo.from[i] : g_undo.to[i];
         argv[k] = 0;
-        spawn_argv(argv);
+        desktop_spawn_argv(argv);
     }
     wm_logf("desktop: undid \"%s\"", g_undo.label);
     g_undo.kind = UNDO_NONE;
@@ -2594,10 +2012,10 @@ static void paste_from(const struct uclip *c, int op) {
         if (path_in_dir(src, DESKTOP_DIR)) continue;
         if (op == UCLIP_CUT) {
             char *const argv[] = { "/bin/mv", src, (char *)DESKTOP_DIR, 0 };
-            spawn_argv(argv);
+            desktop_spawn_argv(argv);
         } else {
             char *const argv[] = { "/bin/cp", "-r", src, (char *)DESKTOP_DIR, 0 };
-            spawn_argv(argv);
+            desktop_spawn_argv(argv);
         }
         undo_add_into(src, DESKTOP_DIR);
     }
@@ -2721,7 +2139,7 @@ static int drop_onto_target(desk_path *paths, int n) {
             if (dl > pl && k_strncmp(dest, paths[i], pl) == 0 && dest[pl] == '/') continue;
             char *const mv[] = { "/bin/mv", paths[i], dest, 0 };
             char *const cp[] = { "/bin/cp", "-r", paths[i], dest, 0 };
-            spawn_argv(verb == DROP_MOVE ? mv : cp);
+            desktop_spawn_argv(verb == DROP_MOVE ? mv : cp);
             undo_add_into(paths[i], dest);
         }
         wm_logf("desktop: %s %d item(s) to %s", verb == DROP_MOVE ? "moved" : "copied", n, dest);
@@ -2735,7 +2153,7 @@ static int drop_onto_target(desk_path *paths, int n) {
             if (!ext || !uopen_ext_matches(a->handles, ext)) continue;
             char *words, **argv = uopen_exec_argv(a->exec_path, paths[i], &words);
             if (!argv) continue;
-            spawn_argv(argv);
+            desktop_spawn_argv(argv);
             free(argv);
             free(words);
             opened++;
@@ -2877,14 +2295,14 @@ static void menu_open_item(void *ctx) { item_activate((int)(intptr_t)ctx); }
 
 static void bin_empty_confirmed(void) {
     char *const argv[] = { "/bin/trash", "empty", 0 };
-    spawn_argv(argv);
+    desktop_spawn_argv(argv);
     wm_logf("desktop: emptied the Recycle Bin");
 }
 // System Settings, on Storage > Recycle Bin.
 static void menu_bin_settings(void *ctx) {
     (void)ctx;
     char *const argv[] = { "/bin/wm/system/settings", UTRASH_SET_AGE, 0 };
-    spawn_argv(argv);
+    desktop_spawn_argv(argv);
 }
 static void menu_empty_bin(void *ctx) {
     (void)ctx;
@@ -3073,7 +2491,7 @@ static void menu_properties(void *ctx) {
     int n = selected_paths(paths, DESKTOP_PROPERTIES_MAX);
     for (int i = 0; i < n; i++) {
         char *const argv[] = { "/bin/wm/apps/properties", paths[i], 0 };
-        spawn_argv(argv);
+        desktop_spawn_argv(argv);
         free(paths[i]);
     }
 }

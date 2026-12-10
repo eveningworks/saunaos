@@ -439,7 +439,7 @@ static void wallpaper_picked(const char *stem, char *dir, size_t dcap, char *nam
 
 // The wallpaper's stem and the size of the file the desktop shows for
 // this screen, by the first extension that has a header -- the desktop's
-// own order (apps/system/toywm/desktop.c). 0 with no picture.
+// own order (apps/system/toywm/desktop_wallpaper.c). 0 with no picture.
 // Remembered by that file: a header read is up to 256 KiB, and every
 // card of three galleries asks on every paint.
 static int g_wi_w, g_wi_h;

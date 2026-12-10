@@ -3,41 +3,15 @@
 
 #include <stdint.h>
 
-// The desktop background + icon grid -- what's actually behind every
-// window, previously just wm_render_frame()'s bare gfx_clear() fill
-// with nothing on it. Same peer-file pattern as start_menu.c/
-// context_menu.c: shares the window manager's state through
-// wm_internal.h rather than being an independently-reasoned-about
-// module (see wm.c's top comment). Preliminary support, by explicit
-// request -- see docs/roadmap/roadmap.md for what's deliberately NOT here yet:
-// real wallpaper images (blocked on the not-yet-built image decoder --
-// this fills a plain color instead) and per-icon context menus (right-
-// clicking the desktop shows a quick-launch menu regardless of whether
-// the click landed on an icon -- see context_menu.h).
-//
-// One icon per apps/gui_apps.h `gui_app_registry[]` entry, in registry
-// order, laid out on a real grid (apps/ui/ui_icon_grid.h's
-// icon_grid_cell_rect(), wrapping at however many columns fit
-// screen_w) -- each icon's {col, row} is per-icon state now (icon_col/
-// icon_row below), defaulting to the old single left-edge column
-// layout (col 0, row = registry index) the first time it's ever
-// needed, and draggable to any other cell from there (desktop_handle_
-// click()/desktop_update_drag(), via ui_icon_grid.h's icon_drag
-// session). Positions persist across reboot in the person's desktop.conf,
-// keyed by app name so they survive gui_app_registry being reordered
-// -- see desktop.c's desktop_load_positions()/desktop_save_position().
-// A hand-drawn filled square with the app name's first letter stands
-// in for a real icon glyph (no image decoder yet -- see above), with
-// the label below it. Grid cells are a fixed size (icon box + label +
-// gap, both directions), NOT sized to fit the longest current label --
-// see desktop.c's current_grid() for why a label-driven column width
-// was tried and reverted (a single long label anywhere in the registry
-// was blowing out every column's pitch). A label longer than its cell
-// may run visually past it into a neighboring column that has an icon
-// in the same row -- an accepted quirk of freeform placement, not a
-// bug. Dropping an icon onto an already-occupied cell settles it into
-// the nearest free cell instead (desktop.c's nearest_free_cell()) --
-// icons never silently overlap.
+// The desktop: what is behind every window. Its icons are the person's
+// Desktop folder (udirs.h's UDIR_DESKTOP) -- files, folders and `.desktop`
+// launchers, plus the Recycle Bin -- on a grid of cells each can be
+// dragged to, positions kept in the person's desktop.conf. Behind them
+// the background: a wallpaper, a plain colour or a live background's
+// frame. Peer files of the WM sharing wm_internal.h, as start_menu.c and
+// context_menu.c do: desktop.c (the icons, their verbs, rename, the
+// menu), desktop_wallpaper.c (the background), desktop_thumbs.c (the
+// pictures on the icons), glued by desktop_internal.h.
 
 // The desktop, in two halves the compositor calls separately: the
 // background (wallpaper or colour) under the current clip, as often as
