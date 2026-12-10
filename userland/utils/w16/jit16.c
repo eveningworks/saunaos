@@ -647,6 +647,29 @@ uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp) 
     return 1;
 }
 
+uint32_t jit16_sreg(struct cpu16 *c, uint32_t how, uint32_t sel, uint32_t val, uint32_t next) {
+    struct jit16 *j = c->jit;
+    int s = how & 7, after = (how >> 4) & 7, r = (how >> 8) & 7;
+    int to = cpu16_pm_sreg_to(c, s, (uint16_t)sel);
+    if (to < 0) { j->st.sreg_declined++; return 2; }
+    uint16_t was = c->sreg[s];
+    c->sreg[s] = (uint16_t)to;
+    // dispatch-ok: what else the instruction writes, four shapes jit16_x86.c's pm_sreg() names.
+    switch (after) {
+    case JIT_SREG_SP16: c->r[R_SP].w = (uint16_t)val; break;
+    case JIT_SREG_SP32: c->r[R_SP].e = val; break;
+    case JIT_SREG_R16: c->r[r].w = (uint16_t)val; break;
+    case JIT_SREG_R32: c->r[r].e = val; break;
+    }
+    j->st.sreg++;
+    if ((how & JIT_SREG_BLOCK32) && (s == S_DS || s == S_SS) && c->sreg[s] != was) {
+        c->ip = next;                    // a 32-bit block's DS or SS base is compiled in
+        return 1;
+    }
+    jseg_fill(c, s);                     // the others' are true: a block runs with c->jseg synced
+    return 0;
+}
+
 uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done) {
     struct jit16 *j = c->jit;
     uint64_t dropped = j->st.invalidated + j->st.flushes;

@@ -358,6 +358,10 @@ void cpu16_jit_store(struct cpu16 *c, const uint8_t *p, uint32_t len);
 
 // Load a segment register as a mov would: checked against the table.
 int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel);
+// ...in w16's own protected mode (not real mode, not the program's own tables), without loading it:
+// the selector the register would take (`sel`, or 0 for a client's stale copy of one it freed), or -1
+// for a load that faults. Never CS.
+int cpu16_pm_sreg_to(struct cpu16 *c, int s, uint16_t sel);
 
 // FLAGS as real mode keeps a popped or restored word: a 386's bits, IOPL and NT included, and IOPL 3
 // whatever `f` says while real mode looks like V86 (`v86`). Every write of real mode's FLAGS goes

@@ -883,6 +883,8 @@ them by title.
 - [x] DOS: MSCDEX on the DOS side (INT 2Fh 15xxh and 1510h's device requests), as kernel16.c answers Windows programs
 - [x] DOS: .cue/.img disc images -- a MODE1/2352 data track read as 2048-byte blocks (Warcraft II's two discs)
 - [x] DOS: CD audio -- a .cue's audio tracks played through MSCDEX's requests, timed by emulated time (Warcraft II's music)
+- [x] w16's JIT calls out 16-bit protected mode's segment loads, STI and POPF: Jazz Jackrabbit's intro, ~22 million each in 20 s
+- [x] w16's JIT ends 32-bit blocks at INT n
 
 
 ## Hardware

@@ -1271,7 +1271,15 @@ the rest in the sweep. Each stays a standalone script with its own
   SS (`jit_pmfar_test()`); INT n from 16-bit code into a 32-bit segment
   with DS outside the arena, which only a 32-bit block compiles in
   (`jit_int32_test()`); and a MOV whose immediate is on the next page
-  of the block's, rewritten by the loop (`jit_cross_test()`). The
+  of the block's, rewritten by the loop (`jit_cross_test()`); protected
+  mode's segment loads -- MOV, POP, LES and LDS, DS toggling between two
+  selectors, a register reloaded after its descriptor was freed, a dword
+  POP ES still called out, a not-present one refused and faulting where
+  the interpreter's does -- with CLI, STI, POPF, ENTER and POP r/m, on a
+  16-bit and a big SS (`jit_pmsreg_test()`); and in `32 jit`, INT n from
+  32-bit code into a 32-bit handler going on in translated code, ES loads,
+  a DS load the block leaves after, ENTER, POP r/m and a POPFD with IOPL
+  set (`jit_pm32_test()`). The
   translated fuzz runs them again under ASan, its random code's port I/O
   flushing from inside call-outs too.
   JIT controls: a limit check and the arena's bound 64 bytes
@@ -1289,7 +1297,11 @@ the rest in the sweep. Each stays a standalone script with its own
   declined one keeping what it pushed, a declined far CALL tried again
   before the interpreter takes it, an INT n into a 32-bit segment going
   on into its block, a store on the next page missing a
-  block that reaches into it; a dropped block's chained jumps
+  block that reaches into it; a segment load taken in a block leaving
+  c->jseg as it was, the same-selector shortcut keeping a register whose
+  descriptor went, a load that faults running on, ENTER allocating
+  nothing, a 32-bit block running on after DS changed under it, real
+  mode's own forms translated in 32-bit code; a dropped block's chained jumps
   never pointed back, a port called out from a block seeing the count
   the block started at; a rewritten immediate or displacement compiled
   in while its stores keep the block, a based displacement losing its

@@ -616,6 +616,16 @@ static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
     return 0;
 }
 
+int cpu16_pm_sreg_to(struct cpu16 *c, int s, uint16_t sel) {
+    const struct cpu16_desc *d = desc_of(c, sel);
+    if (cpu16_index(sel) == 0 && s != S_SS) return sel;   // the null selector: legal until used
+    unsigned ix = cpu16_index(sel);
+    if (!d && c->freed_null && s != S_SS && (sel & 7) == 7 && ix < CPU16_MAX_DESC && c->desc[ix].kind == D_FREE)
+        return 0;                                  // a client's own stale copy, popped after it freed it
+    if (!d || d->kind == D_ABSENT || (s == S_SS && d->kind != D_DATA)) return -1;
+    return sel;
+}
+
 int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel) {
     if (s == S_CS) { cpu16_set_fault(c, FAULT_UD, "mov to CS"); return -1; }
     if (c->real) {                                 // any paragraph: its base now, its limit kept (rm_fill())
@@ -626,16 +636,12 @@ int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel) {
         return 0;
     }
     if (c->gpm) return gpm_load(c, s, sel);
+    int to = cpu16_pm_sreg_to(c, s, sel);
+    if (to >= 0) {
+        c->sreg[s] = (uint16_t)to;
+        return 0;
+    }
     const struct cpu16_desc *d = desc_of(c, sel);
-    if (cpu16_index(sel) == 0 && s != S_SS) {      // the null selector: legal until used
-        c->sreg[s] = sel;
-        return 0;
-    }
-    unsigned ix = cpu16_index(sel);
-    if (!d && c->freed_null && s != S_SS && (sel & 7) == 7 && ix < CPU16_MAX_DESC && c->desc[ix].kind == D_FREE) {
-        c->sreg[s] = 0;                            // a client's own stale copy, popped after it freed it
-        return 0;
-    }
     if (d && d->kind == D_ABSENT) {
         char why[64];
         snprintf(why, sizeof why, "selector %04x is not present", sel);

@@ -95,6 +95,17 @@ uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done);
 // before the instruction. Reads no x87 and runs no program code.
 uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp);
 
+// A SEGMENT LOAD in w16's own protected mode -- MOV, POP, LES and its kin -- for translated code, which
+// did the rest of the instruction's work: the selector checked as cpu16_load_sreg() checks it, the
+// register and its c->jseg entry loaded, and what else the instruction writes -- `val` into SP or ESP
+// (POP), or into register `how >> 8` (LES) -- written with it. `how`: the register, the JIT_SREG_
+// shape << 4, JIT_SREG_BLOCK32 from a 32-bit block. 0: go on; 1: done, leave (a 32-bit block's DS or SS
+// changed, c->ip `next`); 2: nothing changed, the interpreter's (a load that faults). Reads no x87 and
+// runs no program code.
+enum { JIT_SREG_MOV, JIT_SREG_SP16, JIT_SREG_SP32, JIT_SREG_R16, JIT_SREG_R32 };
+#define JIT_SREG_BLOCK32 0x80u
+uint32_t jit16_sreg(struct cpu16 *c, uint32_t how, uint32_t sel, uint32_t val, uint32_t next);
+
 // An indirect exit's target (RET, JMP or CALL r/m) at `ip`: the translated block to jump into,
 // or NULL to leave to the dispatcher. Looks up, never translates -- the caller is a block, whose
 // code a translation could flush.

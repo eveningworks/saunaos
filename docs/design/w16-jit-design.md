@@ -696,6 +696,68 @@ hold.
   page, a loop rewrites), against the interpreter; their positive
   controls are in `cpu16_hostcheck.py`'s list.
 
+### Segment loads, flags, ENTER and POP r/m in protected mode -- BUILT 2026-12-10
+
+After the far transfers, Jazz's intro spent 74% of the host's time
+outside translated code (dev host, `perf -e cpu-clock:u`): the call-outs
+for MOV sreg, POP DS, STI and POPF (22 million each in 20 s), LES (17
+million) and ENTER (11 million) -- each the interpreter's whole `step()`
+and then `jseg_sync()` over all six registers -- and the descriptor
+lookups under them. Duke's were the same instructions in smaller
+numbers, POP r/m (5.2 million), and INT n ending its 32-bit blocks.
+
+- **A segment load is a small helper, QEMU's `helper_load_seg()` and
+  DOSBox's `CPU_SetSegGeneral()`** (`jit16.c`'s `jit16_sreg()`): the
+  selector checked by `cpu16_pm_sreg_to()`, which `cpu16_load_sreg()`
+  now shares, the register and its one `c->jseg` entry loaded, and what
+  else the instruction writes -- SP for a POP, the offset register for
+  an LES -- written with it. The translated code (`pm_sreg()`) reads the
+  operand and pops the stack; a selector that would fault is refused
+  before anything changed, and the block leaves before the instruction
+  for the interpreter to fault there.
+- **The same selector again stays inline in a 16-bit block**: LES
+  reloads one 99.9% of the time, where MOV DS and POP DS switch between
+  two almost every time (Turbo Pascal's PUSH DS / MOV DS / POP DS). The
+  shortcut also asks that the register's `c->jseg` reach is not 0,
+  since a descriptor freed under a loaded register bumps `desc_gen`
+  and leaves the selector in the register: the interpreter then loads 0
+  (`freed_null`) or faults, and the helper does the same.
+- **A 32-bit block's DS and SS are compiled in**, so a load that
+  changes either leaves the block after it; ES, FS and GS run on.
+- **CLI, STI and a word's POPF are translated in w16's own protected
+  mode**: the interpreter only sets FLAGS there (masked by `fmask()`, no
+  IOPL check), and an interrupt comes between runs, never after a
+  particular STI.
+- **ENTER with level 0 and POP r/m are translated in every mode**; a POP
+  r/m whose address uses ESP (a 386 works it out after the pop) or which
+  pops into SP is still called out.
+- **INT n from 32-bit code goes through `jit16_far()`** as 16-bit
+  code's does, where `intr` only delivers; it goes on only into a
+  32-bit handler's block.
+- **A faulting load is now counted as the interpreter counts it.** The
+  old call-out ran the instruction inside the block and left without
+  counting it, where the interpreter's run loop counts a faulting
+  instruction; Jazz's run-time library probes 38 selectors this way
+  in its first seconds, so its instruction count moved by 38.
+- **Not done: INT 21h still leaves translated code** for the DPMI
+  host's stub (22 million dispatcher runs in Jazz's 20 s), as QEMU's
+  user-mode syscalls and DOSBox's callbacks leave theirs. Its seek's
+  `fstat()` is 1.1% of the time; a cached size was not worth one a
+  duplicated handle could make stale.
+- **Measured** on the dev host (an -O2 `dos16_check`, the same
+  instructions before and after): Jazz's intro 12.6 -> 9.7 s for 20
+  emulated seconds, 26% -> 35% of the time in translated code; Duke's
+  demo 4.95 -> 4.20 s for 30. The memory of DOOM, Keen 4, Monkey
+  Island, Second Reality, Heretic and Jazz after 30 s the same as before
+  (`--digest`, `time()` pinned); Tyrian's and Duke's differ from run to
+  run on the old build too.
+- **Tested** by `cpu16_check.c`'s `jit_pmsreg_test()` (MOV, POP, LES
+  and LDS, DS toggling, a freed selector reloaded, a dword POP ES still
+  called out, a not-present one refused, CLI, STI, POPF, ENTER, POP r/m,
+  on a 16-bit and a big SS) and `jit_pm32_test()` (INT n into a 32-bit
+  handler, ES loads, a DS change, ENTER, POP r/m, POPFD), against the
+  interpreter; six positive controls in `cpu16_hostcheck.py`.
+
 ## The oracle
 
 Every stage keeps the interpreter as the reference:
