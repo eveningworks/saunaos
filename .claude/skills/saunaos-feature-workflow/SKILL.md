@@ -161,6 +161,10 @@ reader pays for them):
 - **A new scrolling view gets scrolled, with more rows than fit** --
   wheel, thumb, trough, drag (`tools/tests/gui/scroll_test.py`; a mirrored bar hid
   in three widgets).
+- **Every drag is TIMED, not only checked where it ends** -- a thumb, a
+  column border, a slider, with many steps, counting what the app did per
+  motion (`on_widget` hears each one; Retro Launcher reread files 372
+  times in two seconds of a thumb drag, 35841f007). On the ASUS too.
 
 ## When the request is small
 

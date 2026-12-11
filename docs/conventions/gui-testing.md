@@ -187,3 +187,25 @@ hand).
 
 **Why from pixels.** A wheel check on the content passes when the thumb is wrong, and a thumb check on a view that
 fits passes because there is none. The mirrored thumb was visible only as a picture.
+
+## A DRAG IS ONE `on_widget` CALL PER MOTION, SO EVERY DRAG AN APP OFFERS IS TIMED, NOT ONLY CHECKED WHERE IT ENDS
+
+**What happened.** On the ASUS, Retro Launcher's sidebar and program list trailed a dragged scrollbar thumb while
+the wheel was smooth: `on_widget` relisted the folder and refilled the panel -- which reads the program's settings
+files -- for every `UUI_REASON_MOTION` of the drag (372 times in two seconds, and `uapp: N event(s) dropped -- the
+loop is behind` in `dmesg`). Help Viewer's keyword list rebuilt its topics the same way. The wheel does not take
+that path, and the scrolling checks above read only where the thumb ENDED, so every check passed (fixed 35841f007).
+
+**The rule.** While a button is held, `on_widget` hears EVERY motion -- a scrollbar thumb, a column border, a
+slider, a dragged row. Work there that reads files, rebuilds a list, saves or logs runs only on a CHANGE: return
+early on `UUI_REASON_MOTION`/`UUI_REASON_WHEEL` where those choose nothing, or compare the selection with the one
+last acted on (Player, Software, Configuration Editor do). **And every new or changed app is DRAGGED before it is
+called done**: each scrollbar thumb of each view given more rows than fit, each column border, each slider, with
+many steps (`dbg.drag(..., steps=24)`), counting what the app DID during it -- its log line per rebuild, `the loop is
+behind` -- not only where it ended; and on the ASUS when it is up, where a Core M shows what TCG hides.
+`retro_category_test.py`'s thumb-drag check is the model: 24 motions may act at most at the press and the release,
+and with the guard removed it counts 26.
+
+**The trap in reading the thumb.** `scroll_test.thumb()` takes the column's commonest colour as the track, so a
+thumb longer than half the track is read as the track and the drag presses in the trough instead: give the view
+several times more rows than fit (that check needed 120 folders; 40 failed this way).

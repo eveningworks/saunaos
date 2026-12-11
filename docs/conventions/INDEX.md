@@ -946,7 +946,7 @@ whenever a headline here tells you something you did not already know.
 - [A DOS MACHINE'S NEW STATE GOES IN ITS SNAPSHOT](gui-desktop.md#a-dos-machines-new-state-goes-in-its-snapshot)
 - [A WIN16 CALL'S HANDLER CARRIES ITS DOCUMENTATION BLOCK -- THE BUILD FAILS WITHOUT IT](gui-desktop.md#a-win16-calls-handler-carries-its-documentation-block----the-build-fails-without-it)
 
-### GUI: testing the desktop -- [`conventions/gui-testing.md`](gui-testing.md) (13)
+### GUI: testing the desktop -- [`conventions/gui-testing.md`](gui-testing.md) (14)
 
 - THE LAYOUT LOG IS OFF UNLESS A TEST TURNS IT ON, AND DEDUPED WHEN IT IS
 - A TEST THAT STAGES A CHANGE IN SYSTEM SETTINGS MUST APPLY OR RESET IT BEFORE IT NAVIGATES
@@ -961,6 +961,7 @@ whenever a headline here tells you something you did not already know.
 - [A PERSISTED VIEW STATE IS INHERITED BY EVERY LATER RUN](gui-testing.md#a-persisted-view-state-is-inherited-by-every-later-run)
 - [A WIDGET'S OWN LOGIC IS TESTED ON THE HOST, AND THE GUI TOOL ABOVE IT KEEPS ONE END-TO-END CHECK](gui-testing.md#a-widgets-own-logic-is-tested-on-the-host-and-the-gui-tool-above-it-keeps-one-end-to-end-check)
 - [A NEW SCROLLING VIEW IS TESTED FOR SCROLLING, AND A TOP-BASED POSITION IS NEVER PASSED TO THE PAINTER RAW](gui-testing.md#a-new-scrolling-view-is-tested-for-scrolling-and-a-top-based-position-is-never-passed-to-the-painter-raw)
+- [A DRAG IS ONE `on_widget` CALL PER MOTION, SO EVERY DRAG AN APP OFFERS IS TIMED, NOT ONLY CHECKED WHERE IT ENDS](gui-testing.md#a-drag-is-one-on_widget-call-per-motion-so-every-drag-an-app-offers-is-timed-not-only-checked-where-it-ends)
 
 ### Storage, the filesystem, and /etc -- [`conventions/storage.md`](storage.md) (161)
 
@@ -1249,4 +1250,4 @@ whenever a headline here tells you something you did not already know.
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 - [A BUILD STAMP IS A FIXED-SIZE ARRAY, NEVER A STRING LITERAL](build.md#a-build-stamp-is-a-fixed-size-array-never-a-string-literal)
 
-<!-- 1173 conventions. -->
+<!-- 1174 conventions. -->

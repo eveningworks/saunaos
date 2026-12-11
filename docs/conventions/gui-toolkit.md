@@ -1392,6 +1392,9 @@ arrives as `on_widget(a, id, reason)`. Three rules follow.
   scrollbar thumb), or for an item flagged `UUI_TRACK_HOVER` -- Qt's
   `setMouseTracking()`, for the one view that needs hover changes (Task
   Manager's table, whose highlight follows its pid across a refresh).
+  **So a drag is one call PER MOTION**: work that reads files or
+  rebuilds a list waits for a change, never runs on every call
+  (`gui-testing.md`, "A DRAG IS ONE `on_widget` CALL PER MOTION").
 - **Widget ids are UNIQUE.** `uapp` finds the item behind an id to decide
   which callback it is, so an app declaring one twice is refused at
   startup (`uapp: BUG ... declares widget id N twice`).

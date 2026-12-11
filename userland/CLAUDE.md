@@ -46,6 +46,13 @@ includes; `docs/conventions/build.md`).
   only and hears a hover only from a `UUI_TRACK_HOVER` item. Ids are
   unique, or uapp refuses the app. `uui_button_group` is worth keeping
   only for a GRID of them.
+- **A HELD BUTTON MAKES `on_widget` FIRE ONCE PER MOTION** -- a
+  scrollbar thumb, a column border, a slider. Reading files, rebuilding
+  a list or logging there waits for a CHANGE (skip `UUI_REASON_MOTION`/
+  `WHEEL`, or compare the selection), and every drag an app offers is
+  driven with many steps and its work COUNTED before it is done
+  (`docs/conventions/gui-testing.md`, "A DRAG IS ONE `on_widget` CALL
+  PER MOTION").
 - **A DEFAULT MARGIN IS THE WINDOW'S EDGE, NOT EVERY NESTING LEVEL'S.**
   A `uui_layout` inside another container takes NO margin of its own
   unless it names one -- Qt's rule for a sub-layout.
