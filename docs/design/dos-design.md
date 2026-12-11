@@ -2122,6 +2122,22 @@ Local-only fixtures from eXoDOS, as sweeps 1 and 2.
   ASUS (`drive_c` the game's folder, `cd=` CD-1's .iso) the logos,
   intro and menu run at 100% of real time, 12% idle (180 MIPS, 98%
   translated).
+- **Tomb Raider Gold (DOS/4GW, `TOMBRAID\TOMB.EXE`): nothing.** The
+  Eidos and Core logos and the intro movies in VESA 640x480 at 15 bits,
+  the title's passport ring, its 3D demo, a new game (the Peru movie,
+  then the Caves: walking, a jump, the pistols), a save from the
+  inventory's passport and its load from a fresh title needed no change;
+  the title's theme is the disc's track 2, played through MSCDEX. It
+  finds its disc by `D:\DATA\TITLE.PHD`, then CREATES a file there and
+  takes a drive that lets it for a hard disk ("Please insert the
+  TombRaider CD"): an image mounts read-only, so in the app it passes,
+  but `cd=` a folder, or a headless `--d`, must not be writable (w16
+  does not yet refuse writes on a CD-ROM drive itself). In a level the
+  game reads the keys' state once a frame, so a script holds a key
+  (`{dN}{w200}{uN}`) rather than typing it. On the ASUS (`drive_c` the
+  game's folder, `cd=` its .cue) the movies and title run at 100% of
+  real time, and so does its 3D demo: 70 s of it took 59.5 s to run (30
+  pictures a second, ~350 MIPS, 98% translated).
 
 ## Not planned
 

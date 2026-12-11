@@ -620,7 +620,7 @@ Creative's ADPCM through DMA, its OPL3 FM synthesizer (also AdLib's at
 SoundFont, the PC speaker and the BIOS's beep, through the sound daemon -- or, per program, a
 Sound Blaster Pro 2, a Sound Blaster 2.0, an AdLib or the speaker alone. **32-bit
 programs**: w16 is a DPMI 0.9 host and has XMS and LIM EMS 4.0 drivers (4 to 64 MB), so DOS/4GW's
-protected-mode games run -- DOOM 1.9, Heretic, Duke Nukem 3D, **X-COM: UFO Defense**, **Star Wars: Dark Forces** and **Command & Conquer** play, and
+protected-mode games run -- DOOM 1.9, Heretic, Duke Nukem 3D, **X-COM: UFO Defense**, **Star Wars: Dark Forces**, **Command & Conquer** and **Tomb Raider** play, and
 Quake's DJGPP executable runs its demos; DPMI programs that start
 others nest, so DJGPP's GCC builds with RHIDE as its IDE -- at the
 machine's full speed with their code translated to x86-64 (`w16 --cycles`
