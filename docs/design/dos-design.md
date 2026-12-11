@@ -2058,7 +2058,10 @@ Local-only fixtures from eXoDOS, as sweeps 1 and 2.
   music, the icon bar and walking take the mouse (INT 33h's 0Ch
   handler; the arrow keys move the pointer, as SCI1.1 does), and F5/F7
   save and restore. Headless, D:'s files come from `--d` (the disc's
-  files extracted); `--cd` alone gives MSCDEX, not a folder.
+  files extracted); `--cd` alone gives MSCDEX, not a folder. On the
+  ASUS (8a7fd9faa, `drive_c` the game's folder, `cd=` its .iso), left
+  alone it plays its attract intro at 99-100% of real time, 86% idle
+  (30 MIPS over its own time).
 
 ## Not planned
 
