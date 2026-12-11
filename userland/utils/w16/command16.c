@@ -492,30 +492,6 @@ static int find_program(struct dos16 *d, const char *word, char *full, size_t ca
     return 0;
 }
 
-// An argument into a PSP's FCB, as COMMAND.COM parsed the first two (21h 29h's way).
-static void parse_fcb(const char *arg, uint8_t *fcb) {
-    memset(fcb, 0, 12);
-    memset(fcb + 1, ' ', 11);
-    if (!arg || !*arg || *arg == '/') return;
-    if (arg[0] && arg[1] == ':') {
-        fcb[0] = (uint8_t)(toupper((unsigned char)arg[0]) - 'A' + 1);
-        arg += 2;
-    }
-    const char *bs = strrchr(arg, '\\');
-    if (bs) arg = bs + 1;
-    int i = 0;
-    for (; *arg && *arg != '.' && i < 8; arg++) {
-        if (*arg == '*') { while (i < 8) fcb[1 + i++] = '?'; break; }
-        fcb[1 + i++] = (uint8_t)toupper((unsigned char)*arg);
-    }
-    while (*arg && *arg != '.') arg++;
-    if (*arg == '.') arg++;
-    for (i = 0; *arg && i < 3; arg++) {
-        if (*arg == '*') { while (i < 3) fcb[9 + i++] = '?'; break; }
-        fcb[9 + i++] = (uint8_t)toupper((unsigned char)*arg);
-    }
-}
-
 // The stub's EXEC prepared: DS:DX the program, ES:BX the parameter block, AX EXEC.
 static enum run prepare_exec(struct dos16 *d, const char *full, const char *tail) {
     struct cpu16 *c = &d->cpu;
@@ -532,17 +508,7 @@ static enum run prepare_exec(struct dos16 *d, const char *full, const char *tail
     d->mem[at(psp, SH_TAIL)] = (uint8_t)n;
     memcpy(d->mem + at(psp, SH_TAIL + 1), tail, n);
     d->mem[at(psp, (uint16_t)(SH_TAIL + 1 + n))] = 0x0D;
-    // The first two words of the tail into the FCBs.
-    char words[2][DOS_PATH] = { "", "" };
-    const char *t = tail;
-    for (int w = 0; w < 2; w++) {
-        while (*t == ' ' || *t == '\t' || *t == ',' || *t == ';' || *t == '=') t++;
-        size_t k = 0;
-        while (*t && *t != ' ' && *t != '\t' && *t != ',' && *t != ';' && k < DOS_PATH - 1) words[w][k++] = *t++;
-        words[w][k] = 0;
-    }
-    parse_fcb(words[0], d->mem + at(psp, 0x5C));
-    parse_fcb(words[1], d->mem + at(psp, 0x6C));
+    dos16_tail_fcbs(d, psp, tail);                     // the first two words of the tail into the FCBs
     uint32_t pb = at(psp, SH_PB);
     wr16(d, pb, rd16(d, at(psp, 0x2C)));               // the shell's environment, copied (INT 2Eh's caller's is not)
     wr16(d, pb + 2, SH_TAIL); wr16(d, pb + 4, psp);

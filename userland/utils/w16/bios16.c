@@ -75,6 +75,9 @@ void bios16_init(struct dos16 *d) {
     _Static_assert(DOS16_MOUSE_STUB + sizeof int74 <= DOS16_MOUSE_H33, "the IRQ 12 stub fits below its pointers");
     memcpy(bios + DOS16_MOUSE_STUB, int74, sizeof int74);
     wr16(d, 0x74 * 4, DOS16_MOUSE_STUB);
+    _Static_assert(DOS16_MOUSE_HPS2 + 4 <= DOS16_CTRLC_STUB, "INT 23h's return lies past the mouse's pointers");
+    static const uint8_t conc[] = { 0xC4, 0xC4, DOS16_BOP_CTRLC };
+    memcpy(bios + DOS16_CTRLC_STUB, conc, sizeof conc);
     memcpy(bios + FONT_OFF, vga16_font, sizeof vga16_font);
     memcpy(bios + FONT14_OFF, vga16_font14, sizeof vga16_font14);
     memcpy(bios + FONT8_OFF, vga16_font8, sizeof vga16_font8);

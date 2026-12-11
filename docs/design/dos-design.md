@@ -216,7 +216,9 @@ with DOS and the BIOS in the host behind BOP stubs".
   MZ file its load module plus minalloc to maxalloc; the environment
   (PATH, COMSPEC and the program's full name), a DOS 5 PSP, the
   relocations applied with every site bounded to the program's block,
-  and DOS 5's starting registers.
+  and DOS 5's starting registers -- AX and BX FFh in a byte whose FCB
+  names a drive DOS lacks (EXEC.ASM), for the first program from its
+  tail's first two words as COMMAND.COM parses them.
 - **INT 21h**: 00h, 02h, 06h (output; input answers "no key"), 09h,
   19h, 25h, 30h (5.00), 33h, 35h, 40h (handles 0-2 are the console, 3
   and 4 -- AUX and PRN -- take the bytes and drop them, any other is
@@ -288,7 +290,10 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
 - **DOS's console** (`dos16.c`): 01h, 06h, 07h, 08h, 0Ah (echo, BS, Esc,
   ^X for a control character), 0Bh, 0Ch; a read of CON is a cooked line
   with CR LF; Ctrl+C prints ^C and runs INT 23h -- unhooked it ends the
-  program, hooked its IRET restarts the call.
+  program; a hook returns to a BOP that judges it as MS-DOS 4.0's
+  CNTCHAND did: IRET runs the call again with the handler's registers,
+  RETF drops the flags word left and runs it again with CF clear, or
+  with CF set ends the program as Ctrl-C.
 - **Handles are the PSP's JFT** (`dos16.c`): a handle's byte is a system
   file table entry -- 0 AUX, 1 CON, 2 PRN, from 3 a file of
   `dosfs16.c`'s -- so dup (45h), force-dup (46h) and 67h's bigger table

@@ -159,6 +159,8 @@ static void mcb_name(struct dos16 *d, uint16_t block, const char *dos_path) {
 
 // --- the machine ------------------------------------------------------------------
 
+static int ctrlc_ret(struct dos16 *d);
+
 static int bop(struct cpu16 *c, uint8_t n) {
     struct dos16 *d = c->user;
     if (n == DOS16_BOP_INT) {
@@ -190,6 +192,7 @@ static int bop(struct cpu16 *c, uint8_t n) {
         c->ip = (uint16_t)(c->ip + 1);
         return xms16_bop(d);
     }
+    if (n == DOS16_BOP_CTRLC) return ctrlc_ret(d);
     cpu16_set_fault(c, FAULT_INT, n == DOS16_BOP_CPM ? "the CP/M call (CALL 5) is not implemented"
                                                        : "an unknown host call");
     return -1;
@@ -311,6 +314,52 @@ static void blank_fcb(uint8_t *f) {
     memset(f + 1, ' ', 11);
 }
 
+// An argument into a PSP's FCB, as COMMAND.COM parsed the first two (21h 29h's way).
+static void parse_fcb(const char *arg, uint8_t *fcb) {
+    memset(fcb, 0, 12);
+    memset(fcb + 1, ' ', 11);
+    if (!arg || !*arg || *arg == '/') return;
+    if (arg[0] && arg[1] == ':') {
+        fcb[0] = (uint8_t)(toupper((unsigned char)arg[0]) - 'A' + 1);
+        arg += 2;
+    }
+    const char *bs = strrchr(arg, '\\');
+    if (bs) arg = bs + 1;
+    int i = 0;
+    for (; *arg && *arg != '.' && i < 8; arg++) {
+        if (*arg == '*') { while (i < 8) fcb[1 + i++] = '?'; break; }
+        fcb[1 + i++] = (uint8_t)toupper((unsigned char)*arg);
+    }
+    while (*arg && *arg != '.') arg++;
+    if (*arg == '.') arg++;
+    for (i = 0; *arg && i < 3; arg++) {
+        if (*arg == '*') { while (i < 3) fcb[9 + i++] = '?'; break; }
+        fcb[9 + i++] = (uint8_t)toupper((unsigned char)*arg);
+    }
+}
+
+void dos16_tail_fcbs(struct dos16 *d, uint16_t psp, const char *tail) {
+    char words[2][DOS_PATH] = { "", "" };
+    for (int w = 0; w < 2; w++) {
+        while (*tail == ' ' || *tail == '\t' || *tail == ',' || *tail == ';' || *tail == '=') tail++;
+        size_t k = 0;
+        while (*tail && *tail != ' ' && *tail != '\t' && *tail != ',' && *tail != ';' && k < DOS_PATH - 1)
+            words[w][k++] = *tail++;
+        words[w][k] = 0;
+    }
+    parse_fcb(words[0], d->mem + at(psp, 0x5C));
+    parse_fcb(words[1], d->mem + at(psp, 0x6C));
+}
+
+// The AX (and BX) a program starts with: AL FFh when its first FCB names a drive DOS lacks, AH the same
+// for the second -- EXEC.ASM's "default AX". A drive byte of 0 is the current drive, always there.
+static uint16_t fcb_drives(uint8_t first, uint8_t second) {
+    uint16_t ax = 0;
+    if (first && (first > 26 || !w16_dos_root((char)('A' + first - 1)))) ax |= 0x00FF;
+    if (second && (second > 26 || !w16_dos_root((char)('A' + second - 1)))) ax |= 0xFF00;
+    return ax;
+}
+
 // A PSP. `parent` 0 is the first program's (its own parent, COMMAND.COM's way); a child's handles are
 // its parent's first 20, each file shared as DOS shared them.
 static void make_psp(struct dos16 *d, uint16_t psp, uint16_t end, uint16_t env, uint16_t parent,
@@ -416,10 +465,11 @@ static int load(struct dos16 *d, const uint8_t *img, uint32_t size, const struct
     return 0;
 }
 
-// The registers DOS 5 starts a program with.
-static void start_regs(struct dos16 *d, uint16_t psp, const struct start *st) {
+// The registers DOS 5 starts a program with: AX and BX fcb_drives()'s.
+static void start_regs(struct dos16 *d, uint16_t psp, const struct start *st, uint16_t drives) {
     struct cpu16 *c = &d->cpu;
     memset(c->r, 0, sizeof c->r);
+    c->r[R_AX].w = c->r[R_BX].w = drives;
     c->r[R_CX].w = 0x00FF;
     c->r[R_DX].w = psp;
     c->r[R_BP].w = 0x091C;
@@ -443,7 +493,12 @@ static int load_first(struct dos16 *d, const uint8_t *img, uint32_t size, const 
     if (load(d, img, size, m, dos_path, 0, env_room, 0, tail, tail_len, &psp, &st, &why)) return load_fail(d, why);
     d->psp = psp;
     w16_dos_set_dta((uint32_t)psp << 16 | 0x80);       // the DTA starts as the PSP's tail, as DOS left it
-    start_regs(d, psp, &st);
+    char words[128];                                   // its first two words in its FCBs, as COMMAND.COM's EXEC
+    if (tail_len >= sizeof words) tail_len = sizeof words - 1;
+    memcpy(words, tail, tail_len);
+    words[tail_len] = 0;
+    dos16_tail_fcbs(d, psp, words);
+    start_regs(d, psp, &st, fcb_drives(d->mem[at(psp, 0x5C)], d->mem[at(psp, 0x6C)]));
     d->state = DOS16_RUNNING;
     return 0;
 }
@@ -643,7 +698,8 @@ static void set_al(struct dos16 *d, uint8_t v) { d->cpu.r[R_AX].w = (uint16_t)((
 enum { KEY_NONE = -1, KEY_BREAK = -2 };
 
 // Ctrl-C typed where DOS checks for it: "^C", then INT 23h. Unhooked, it ends the program, as DOS's
-// own handler did; a program's handler runs, and when it returns (IRET) the call starts again.
+// own handler did; a program's handler runs with CF clear and returns to DOS16_CTRLC_STUB, where
+// ctrlc_ret() judges how it returned.
 static int ctrl_c(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     con_str(d, "^C\r\n");
@@ -655,8 +711,31 @@ static int ctrl_c(struct dos16 *d) {
         dos16_terminate(d, 0, DOS16_END_CTRL_C);
         return 0;
     }
-    c->ip = (uint16_t)(c->ip - 4);                     // the INT 21h call again, after the handler
+    d->conc_cs = c->sreg[S_CS];
+    d->conc_ip = (uint16_t)(c->ip - 4);                // the INT 21h stub's BOP, to run the call again
+    d->conc_sp = c->r[R_SP].w;
+    c->sreg[S_CS] = DOS16_BIOS_SEG;
+    c->ip = DOS16_CTRLC_STUB;
+    c->flags &= (uint16_t)~F_CF;
     cpu16_irq_real(c, 0x23);
+    return 0;
+}
+
+// INT 23h's handler back, judged as MS-DOS's CNTCHAND did: SP where it was (IRET) runs the call again
+// with the registers the handler left; SP moved (RETF) drops the flags word, then CF -- the handler's,
+// not the dropped word's -- set ends the program as Ctrl-C, clear runs the call again.
+static int ctrlc_ret(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    if (c->r[R_SP].w != d->conc_sp) {
+        c->r[R_SP].w = (uint16_t)(c->r[R_SP].w + 2);
+        if (c->flags & F_CF) {
+            dos16_terminate(d, 0, DOS16_END_CTRL_C);
+            return 0;
+        }
+    }
+    c->sreg[S_CS] = d->conc_cs;
+    c->ip = d->conc_ip;
+    c->jit_probe = 1;
     return 0;
 }
 
@@ -1410,13 +1489,13 @@ static int f4b(struct dos16 *d) {
     wr16(d, at(parent, PSP_DTA + 2), (uint16_t)(dta >> 16));
     d->psp = child;
     w16_dos_set_dta((uint32_t)child << 16 | 0x80);
+    uint16_t drives = fcb_drives(fcbs[0][0], fcbs[1][0]);
     if (al == 0) {
-        start_regs(d, child, &st);
-        c->r[R_AX].w = 0;                              // both FCBs' drives valid
+        start_regs(d, child, &st, drives);
         return 0;
     }
     st.sp = (uint16_t)(st.sp - 2);                     // the child's AX on its stack, as DOS leaves it
-    wr16(d, at(st.ss, st.sp), 0);
+    wr16(d, at(st.ss, st.sp), drives);
     uint8_t *out = cpu16_ptr(c, pb_seg, (uint16_t)(pb + 0x0E), 8, 1);
     if (out) {
         out[0] = (uint8_t)st.sp; out[1] = (uint8_t)(st.sp >> 8);

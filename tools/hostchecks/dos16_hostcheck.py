@@ -28,6 +28,11 @@ What it asserts:
     list of lists between IO.SYS's 0070h and the first MCB, as MEM reads it), a
     program calling a function w16 lacks, which must STOP naming it, and one
     dividing by zero with INT 0 unhooked, which must stop at its DIV
+  - CTRL-C as MS-DOS 4.0's CTRLC.ASM has it (tools/w16/dos/ctrlc.asm): an INT
+    23h handler's IRET runs the call again with its registers, CLC; RETF drops
+    the flags word left and runs it again, STC; RETF ends the program as Ctrl-C
+    (4Dh's 0100h) -- and a program starts with AX = BX the FCBs' drive
+    validity (EXEC.ASM), the first program and an EXEC'd child alike
   - the SCREEN's pixels against the font itself (vgafont16.c, read here): a
     glyph in its colours, the ninth dot repeated for C4h and blank for B3h, a
     blinking character gone in the off phase, the cursor's scan lines
@@ -171,7 +176,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm",
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
-           "tools/w16/dos/findlist.asm"]
+           "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -491,6 +496,13 @@ CONTROLS = [
      "    if (!c->ip || cpu16_room(c, c->sreg[S_CS], c->ip - 1, 0) < 2) return 0;\n", "", "loadtest"),
     ("55h's child PSP not made current", "dos16.c", "    d->psp = seg;\n    return 0;\n}", "    return 0;\n}",
      "loadtest"),
+    ("INT 23h's RETF leaves its flags word", "dos16.c", "        c->r[R_SP].w = (uint16_t)(c->r[R_SP].w + 2);\n"
+     "        if (c->flags & F_CF) {", "        if (c->flags & F_CF) {", "ctrlc"),
+    ("INT 23h's STC; RETF goes on", "dos16.c", "        if (c->flags & F_CF) {\n            dos16_terminate",
+     "        if (0) {\n            dos16_terminate", "ctrlc"),
+    ("EXEC's child starts with AX 0", "dos16.c", "uint16_t drives = fcb_drives(fcbs[0][0], fcbs[1][0]);",
+     "uint16_t drives = 0;", "ctrlc"),
+    ("the first program's FCBs left blank", "dos16.c", "    dos16_tail_fcbs(d, psp, words);\n", "", "ctrlc"),
     ("the caller's stack kept at EXEC only", "dos16.c",
      "    if (c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C",
      "    if (0 && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C", "loadtest"),
@@ -646,6 +658,7 @@ EXPECT = {
     "unreal": ("ended 0", ["UNREAL OK"], (1, 0)),
     "rawpm": ("ended 0", ["RAWPM OK"], (1, 0)),
     "gpmjit": ("ended 0", ["GPMJIT OK"], (1, 0)),
+    "ctrlc": ("ended 0", ["^C", "^C", "^C", "CTRLC OK"], (4, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
@@ -766,6 +779,7 @@ SHELL = {
 }
 ARGS = {
     "helloexe": ["one two"],
+    "ctrlc": ["t: c:", "--keys", "^ca^cb^c"],
     # "hi!" (Shift and 1: four codes), Enter, F1: 12 scan codes; the wait after is 18 ticks, idle
     "keytest": ["--keys", "hi!\\r{f1}"],
     "keys": ["--keys", "ada\\rx{f1}\\e"],
