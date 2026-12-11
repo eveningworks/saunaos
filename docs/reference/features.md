@@ -496,6 +496,15 @@ with Remove beside the field). Only root takes a device off its driver,
 and only root or the person at the machine switches a network card on or
 off (`sudo netctl` from a remote shell).
 
+**The network's services are not root.** `netd` and `ntpd` each run as
+an account of their own, inside a sandbox their service file declares,
+holding the one administrator power they need -- the network's
+configuration, the clock -- and a saved network share is served by a
+process running as the person it belongs to (`ps --user --sandbox` shows
+each). A bug in reading what a stranger on the network sends reaches
+that service's own folder, not the machine. The remote desktop server
+is sandboxed, still as root.
+
 **A password, a login screen and a lock -- when you want them.** With no
 password the computer starts straight to the desktop. Set one (Settings >
 Users, first-boot setup, or `passwd`; kept by `privd` in `/etc/shadow`,

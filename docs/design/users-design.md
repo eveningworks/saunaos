@@ -868,6 +868,28 @@ Windows 11 puts the last one in the middle and the others bottom-left.
   - `/home/user` 04700 like every other home, and `ls -l` GNU's long
     form less the link count.
 
+### E. Daemons off root
+
+BUILT 2026-12-11 for the network's daemons. The reasoning is
+`docs/decisions/kernel-processes.md`, "A network daemon runs as its own
+account, holding one named right, inside a sandbox its service file
+declares"; in short:
+
+- **Rights** (`CRED_RIGHT_TIME`, `_NET`, `_MOUNT` in `abi/cred_abi.h`):
+  one `PROMISE_ADMIN` power each, armed by init from a service's
+  `Rights=`, gated in `kernel/proc/privilege.c`. `mount` is confined to
+  the seat's points.
+- **Accounts** from `/etc/sysusers.conf`, added at boot by `owners`
+  where `/etc/passwd` lacks them, each with a locked shadow line and its
+  home -- its state directory -- made: `netd` (81), `ntpd` (82).
+- **`Sandbox=`** in the service file: the promises, applied at spawn as a
+  ceiling.
+- `netd` (`+net`), `ntpd` (`+time`) and `smbfsd`'s workers (the
+  share's account, `+mount`) moved; `remoted` stays root in a `Sandbox=`.
+  `remoted`, `soundd`, `logd`, `netheal`, `snddrv`, `automountd` and
+  `kdfiled` did not move: the roadmap's
+  "The other daemons off root" says what each still needs.
+
 ## Why plain files, not a user database
 
 Considered 2026-11-24, after stage A shipped, and dropped by the

@@ -72,7 +72,7 @@ whenever a headline here tells you something you did not already know.
   - The walk runs from `scheduler_idle()`
   - A reporter that stops answering loses the frames in flight forever
 
-### The kernel: processes, init, signals and sandboxes -- [`conventions/kernel-processes.md`](kernel-processes.md) (62)
+### The kernel: processes, init, signals and sandboxes -- [`conventions/kernel-processes.md`](kernel-processes.md) (63)
 
 - One process can run another and read its output
 - THERE IS A PROCESS TREE: `ppid`, reparenting, and `waitpid(-1)`
@@ -127,6 +127,7 @@ whenever a headline here tells you something you did not already know.
 - [A PID IS NOT A SLOT INDEX](kernel-processes.md#a-pid-is-not-a-slot-index)
 - [A SYSCALL ROW NAMES ITS SANDBOX GROUP, AND A HANDLER ASKS FOR A SECOND BY ARGUMENT](kernel-processes.md#a-syscall-row-names-its-sandbox-group-and-a-handler-asks-for-a-second-by-argument)
 - [A PROGRAM THAT PARSES UNTRUSTED INPUT ENTERS A SANDBOX BEFORE THE FIRST BYTE](kernel-processes.md#a-program-that-parses-untrusted-input-enters-a-sandbox-before-the-first-byte)
+- [A SYSTEM DAEMON RUNS AS ITS OWN ACCOUNT: `User=`, `Rights=` AND `Sandbox=` IN ITS SERVICE FILE, ITS ACCOUNT IN `/etc/sysusers.conf`](kernel-processes.md#a-system-daemon-runs-as-its-own-account-user-rights-and-sandbox-in-its-service-file-its-account-in-etcsysusersconf)
 - [A SANDBOXED APP'S TOOLKIT CAN SPAWN ON ITS BEHALF -- OPEN THE FILE DIALOG WITH `no_mount`](kernel-processes.md#a-sandboxed-apps-toolkit-can-spawn-on-its-behalf----open-the-file-dialog-with-no_mount)
 - [AN UNVEIL ENTRY HOLDS IN ANY CASE: THE PATH IS MATCHED BOTH WAYS, AND BOTH MUST ALLOW](kernel-processes.md#an-unveil-entry-holds-in-any-case-the-path-is-matched-both-ways-and-both-must-allow)
 - [UNDER `unveil`, A FOLDER THAT IS THERE CAN ANSWER `mkdir` WITH `EACCES` -- ASK `stat` FIRST](kernel-processes.md#under-unveil-a-folder-that-is-there-can-answer-mkdir-with-eacces----ask-stat-first)
@@ -1250,4 +1251,4 @@ whenever a headline here tells you something you did not already know.
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 - [A BUILD STAMP IS A FIXED-SIZE ARRAY, NEVER A STRING LITERAL](build.md#a-build-stamp-is-a-fixed-size-array-never-a-string-literal)
 
-<!-- 1174 conventions. -->
+<!-- 1175 conventions. -->

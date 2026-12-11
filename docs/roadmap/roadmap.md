@@ -27,7 +27,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 |---|---:|---:|
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 1 | 102 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
-| [Phase 3 -- the process model](#phase-3----the-process-model) | 23 | 54 |
+| [Phase 3 -- the process model](#phase-3----the-process-model) | 23 | 55 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
@@ -38,7 +38,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **664** | **1088** |
+| **Total** | **664** | **1089** |
 <!-- END at-a-glance -->
 
 
@@ -145,8 +145,8 @@ only expensive part of it.
 - [ ] Meltdown/Spectre mitigations (KPTI, retpolines), or a written decision -- the ASUS's Broadwell lets ring 3 read the kernel
 - [ ] Home directories + `~` expansion
 - [ ] uid/gid checked by the syscall layer rather than by each caller -- carried since stage A (2026-11-24)
-- [ ] A service's sandbox from its descriptor -- `Sandbox=` in `services.d`, systemd's `SystemCallFilter=`; fontd pledges itself today
-- [ ] The other parsers of untrusted input sandboxed -- smbfsd, webnet, and the decoders apps run in-process
+- [ ] The other daemons off root -- remoted, soundd, logd, netheal, snddrv, automountd, kdfiled (users stage E)
+- [ ] The other parsers of untrusted input sandboxed -- webnet, and the decoders apps run in-process
 - [ ] The sandbox in Task Manager -- `ps --sandbox` is the only view of it
 - [ ] Unveil's case folding past ASCII -- exFAT folds every letter, the match folds A-Z only
 - [ ] The crash explorer through a crash DURING replay, and on a volume of several groups
@@ -157,7 +157,7 @@ only expensive part of it.
 - [ ] FAT32, exFAT and ISO 9660 as sandboxed userfs servers -- macOS's FSKit shape; the kernel would parse only partition tables and tfs3
 - [ ] A memory limit for the other parsers of untrusted input -- fontd, thumb, and `MemoryMax=` in `services.d`
 
-*40 done -- [roadmap-done.md](roadmap-done.md#multi-user--file-permissions)*
+*41 done -- [roadmap-done.md](roadmap-done.md#multi-user--file-permissions)*
 
 
 ## Phase 4 -- the userland runtime

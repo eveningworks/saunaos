@@ -871,6 +871,33 @@ below predates the design and is kept for its notes:
   password yet, having the concept in place makes every later step of
   this milestone meaningful instead of theoretical.
 
+### The other daemons off root -- remoted, soundd, logd, netheal, snddrv, automountd, kdfiled (users stage E)
+
+Stage E (`docs/design/users-design.md`) moved the network's daemons to
+their own accounts; each of these still needs something only root has:
+
+- **remoted** (sandboxed, still root): "Always allow" writes the trusted
+  list into root's `/etc/remote.conf`, and a session shares the signed-in
+  person's clipboard (their objects). Tried as its own account
+  2026-12-11: `vnc_test` failed 11 of 62 on those two. The shape that
+  fits is krfb's -- the listener as `remoted`, each viewer's session
+  spawned as the person, the trusted list and the TLS key in
+  `/var/lib/remoted`.
+- **soundd** opens every client's private audio ring by name, which only
+  root may (`kernel/mm/shm.c`). Either clients grant soundd's pid their
+  ring, or -- PipeWire's shape -- the mixer runs in each person's session.
+- **logd** clears `kernel.panic_record` after saving it, a root setting;
+  `/var/log` would be its home.
+- **netheal** reboots the machine (a seat row) and writes
+  `/var/lib/netheal`.
+- **snddrv** claims a PCI device (`dev_claim.c` asks for root): a
+  `device` right, scoped to the device it binds.
+- **automountd** and **kdfiled** mount and unmount: `automountd` fits
+  the `mount` right as it is (`/media/`); `kdfiled` mounts elsewhere.
+
+Bar `remoted`, none of them parses input from the network, which is why
+they waited.
+
 ### Meltdown/Spectre mitigations (KPTI, retpolines), or a written decision -- the ASUS's Broadwell lets ring 3 read the kernel
 
 Put on the roadmap 2026-10-06 (not scheduled). Every address space shares the kernel's mapping

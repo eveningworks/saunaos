@@ -1178,6 +1178,23 @@ refused path ...` -- a ring-3 library may read settings or locale data
 as FILES (libc's locale, a schema setting's `/etc/<app>.conf`).
 `ps --sandbox` shows what each process kept.
 
+## A SYSTEM DAEMON RUNS AS ITS OWN ACCOUNT: `User=`, `Rights=` AND `Sandbox=` IN ITS SERVICE FILE, ITS ACCOUNT IN `/etc/sysusers.conf`
+
+A new daemon is not root unless what it does is root's by nature (init,
+privd, owners, a login). Declare its account in `data/etc/sysusers.conf`
+-- `owners` adds it at boot on every machine, updated ones included,
+with its home made as its state directory -- and give its service file
+`User=`, the one admin power it needs as `Rights=` (`time`, `net`,
+`mount`; `abi/cred_abi.h`) and its promises as `Sandbox=`
+(`data/etc/services.d/README.md`). What it writes goes in its home, or
+in a file `owners.conf` gives it -- **it cannot CREATE a file in `/etc`**,
+so a file it rewrites there is seeded ONCE (`/etc/resolv.conf`). Find a
+missing promise in `dmesg` (`sandbox: pid N (name) called X without the
+'Y' promise -- killed`), and a missing right as an `EPERM` from an admin
+call; `ps --user --sandbox` shows what each kept, a right as `+word`.
+Why: `docs/decisions/kernel-processes.md`, "A network daemon runs as its
+own account".
+
 ## A SANDBOXED APP'S TOOLKIT CAN SPAWN ON ITS BEHALF -- OPEN THE FILE DIALOG WITH `no_mount`
 
 A pledge without `proc` turns a spawn into a SIGSYS kill, and the spawn

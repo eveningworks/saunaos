@@ -2420,3 +2420,74 @@ account its `REPORT` rows and refuses every `RUN` row.
   `probe`, `compositor`): a second per-row flag kept right by hand. A
   `REPORT` row is read-only by construction, so the table already draws
   the line.
+
+## A network daemon runs as its own account, holding one named right, inside a sandbox its service file declares
+
+Decided 2026-12-11, after users stages A-D left every system service
+root: `netd`, `ntpd`, `smbfsd`'s workers and `remoted` parse what
+strangers on the network send, and a bug in any of them was a bug in
+root. Four choices were made, each from a pair of real shapes; the first
+three moved, `remoted` did not (below).
+
+**A right, not root, for the one admin call a daemon needs.** `ntpd`
+needs `SYS_SETTIME`, `netd` the network's configuration rows, `smbfsd`'s
+workers a userfs mount; every one is a `PROMISE_ADMIN` row, which needed
+euid 0. Linux splits root into capabilities and systemd hands a service
+the ones it names (`AmbientCapabilities=CAP_SYS_TIME` for
+systemd-timesyncd). OpenBSD instead splits each daemon into a small root
+parent and an unprivileged child over a pipe (OpenNTPD's `_ntp`), and
+the polkit shape would have each daemon ask `privd` per call. Rights
+won: the kernel already had one bundle of exactly this kind -- `CRED_SEAT`
+opens a few admin rows to the person at the machine -- so three more
+bits in the same `flags` word (`CRED_RIGHT_TIME`, `_NET`, `_MOUNT`),
+armed only through `SPAWN_CREDS` (root's), and a table in
+`privilege.c` from right to rows, cost one function. Privsep would have
+doubled the processes and added a protocol per daemon; a broker an IPC
+round trip per call. **`mount` is confined to the seat's points**
+(`/media/`, `/net/`), as the seat's own mounts are: Linux's
+`CAP_SYS_ADMIN` would let a worker mount over `/etc`, which is root.
+The SHAPE is copied, not the size: three rights for the calls a daemon
+here makes, not Linux's forty.
+
+**One static account per daemon, added at boot by `owners`.** The
+alternatives were systemd's `DynamicUser=` (a uid per start, so state
+kept across boots needs re-chowning) and the old shared `daemon`
+account (every daemon could then signal and read every other's files).
+`/etc/passwd` is seeded only on a fresh disk -- the machine adds people
+to it -- so a new account would never reach a machine that updates, and
+init refuses an unknown `User=` (a typo must not become root): `netd`
+would not start, and with it no network to update again. Linux's answer
+is systemd-sysusers, declarative files that create missing system
+accounts at boot. `owners` is already systemd-tmpfiles' counterpart and
+runs before every service, so `/etc/sysusers.conf` is read there, first,
+since `owners.conf` names the accounts it adds. Each account's home is
+its state directory, made by `owners` too -- System Update cannot ship
+an empty folder (`docs/roadmap/bugs.md`).
+
+**The sandbox is in the service file, as a ceiling.** systemd puts
+`SystemCallFilter=` in the unit; OpenBSD puts `pledge()` in the
+program's `main()`, as `fontd` does here. The descriptor won because it
+applies before the program's first instruction (`SPAWN_SANDBOX`), holds
+for a program that forgets or is not the one expected, and puts every
+service's sandbox in one place `ps --sandbox` can be checked against.
+A daemon may still narrow it in code. `unveil` stays in code: paths are
+the program's knowledge, not the unit's.
+
+**What did not move, and why.** **`remoted` stays root, in its
+`Sandbox=`**: run as an account of its own (tried, 2026-12-11) it could
+not save "Always allow" -- the trusted list is in root's
+`/etc/remote.conf` -- nor share the clipboard, whose objects are the
+signed-in person's. KDE's krfb and GNOME Remote Desktop run as the person
+in their session; the shape that fits here is the listener as `remoted`
+and each viewer's session spawned as the person, with the trusted list
+in `remoted`'s own state -- its own round. `soundd` opens every client's private
+audio ring, which only root can (PipeWire's answer is a sound server per
+session, a different design); `logd` clears `kernel.panic_record`, a
+root setting; `netheal` reboots the machine. `snddrv`, `automountd` and
+`kdfiled` need a device and a mount right of their own and parse
+nothing from the network. `telnetd`'s `/bin/login` must become any
+account, as sshd must. `init`, `privd` and `owners` are root by what
+they are. `smbfsd`'s SUPERVISOR stays root too: it reads each person's
+private `~/.config/mounts.d`, and parses nothing from the network -- its
+workers, which do, start as the share's own account (udisks2 and gvfs'
+split).

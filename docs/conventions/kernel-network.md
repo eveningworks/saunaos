@@ -705,7 +705,7 @@ udev renaming what the kernel called `eth0`, and the same split this
 project already made for NTP, DHCP and DNS.
 
 **A NAME REACHES A FILENAME AND A SOCKET BINDING.** It ends up in
-`/var/dhcp-<name>.lease` and in a socket's device field, so a space, an
+`/var/lib/netd/dhcp-<name>.lease` and in a socket's device field, so a space, an
 `=`, a `/`, an empty name, one over `NET_NAME_MAX` and one another
 device already holds are all refused by `net_rename()` rather than by
 whichever of those noticed first.

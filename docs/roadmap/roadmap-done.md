@@ -236,6 +236,7 @@ them by title.
 - [x] ~~The installer re-checks the chosen disk (size, model, table) just before it erases~~ DONE 2026-11-14
 - [x] ~~The installer refuses MBR on a disk past 2 TiB in the plan, and an ESP too small for the kernel~~ DONE 2026-11-14
 - [x] ~~A per-process memory limit~~ DONE 2026-10-16 -- `RLIMIT_DATA`; the Web Browser's engine holds to it
+- [x] ~~A service's sandbox from its descriptor -- `Sandbox=` in `services.d`, systemd's `SystemCallFilter=`; fontd pledges itself today~~ DONE 2026-12-11 -- with `User=` and `Rights=`, netd, ntpd, remoted and smbfsd off root (users stage E)
 
 
 ## Phase 4 -- the userland runtime
