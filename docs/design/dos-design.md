@@ -330,8 +330,12 @@ mockups; I2, Terminal's tile, and System's folder not picked).
   (2Eh) and the INT 21h's return address into the child's (0Ah, INT 22h),
   so a child's end -- 4Ch, 00h, INT 20h, 31h, or Ctrl+C with INT 23h
   unhooked -- closes its files, frees its blocks, puts 22h-24h back, pops
-  the parent's INT frame and resumes it with CF clear (DOS 3's rule:
-  registers but SS:SP are the child's). 4Dh answers once. The first
+  the parent's registers and INT frame and resumes it with CF clear: every
+  INT 21h from real mode writes its caller's AX CX DX BX SI DI BP DS ES
+  below SS:SP, as MS-DOS's entry pushed them (DOSBox does the same around
+  EXEC), so a parent gets back what it went in with, DS too -- RBIL's
+  "all registers but CS:IP may be destroyed" is not what DOS did, and
+  Pinball Fantasies reads its DS straight after EXEC. 4Dh answers once. The first
   program's end is still the machine's. The DTA a parent had comes back
   from its PSP (44h, in DOS's reserved bytes). A missing `COMMAND.COM`
   anywhere is ours (DOSBox's `Z:\COMMAND.COM`); a `.BAT` given to EXEC is
@@ -2020,6 +2024,24 @@ Category and Move to menus are nested submenus, KDE's Copy To/Move To
 shape (a branch's own entry first, then a line, then its children); the
 in-app menu opens five levels, so where none is left a category's
 descendants are listed flat by their path from there.
+
+## Game sweep 3 (2026-12-11)
+
+Six games picked for their engines' spread, cheapest first, each
+driven headless to playing (`dos16_check run ... --keys --every --ppm
+--wav`), then run on the ASUS: Pinball Fantasies (real mode, VGA
+register tricks), Space Quest IV (Sierra SCI), X-COM, Dark Forces
+(DOS/4GW), Command & Conquer (VESA) and Tomb Raider Gold (CD).
+Local-only fixtures from eXoDOS, as sweeps 1 and 2.
+
+- **Pinball Fantasies: a parent's registers after EXEC.** Each table
+  (`TABLE1.PRG`) EXECs its sound driver (`SB16.SDR`), which stays
+  resident (31h), then opens its music through DS as it stood before the
+  EXEC -- which a child's end had left as the driver's, so "Can't find
+  TABLE1.MOD". A child's end now pops the registers DOS's entry kept
+  (EXEC, above). The menu's 640x240 16-colour mode, the tables' 320x350
+  scrolling playfield and dot-matrix display, the flippers (Shift, Alt,
+  Ctrl), the spring (Down arrow) and the SB16 music needed nothing.
 
 ## Not planned
 

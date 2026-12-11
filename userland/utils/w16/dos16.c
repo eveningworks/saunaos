@@ -248,6 +248,29 @@ enum { PSP_END = 0x02, PSP_INT22 = 0x0A, PSP_PARENT = 0x16, PSP_ENV = 0x2C, PSP_
        PSP_SAVE_SS = 0x30, PSP_DTA = 0x44 };
 #define ENV_MAX 0x8000u                                // DOS's bound on an environment
 
+// A caller's registers as DOS's entry pushed them below its INT frame: AX CX DX BX SI DI BP DS ES,
+// which a child's end pops back into its parent (Pinball Fantasies' tables EXEC their sound driver
+// and read their own DS after it).
+static const uint8_t g_world[] = { R_AX, R_CX, R_DX, R_BX, R_SI, R_DI, R_BP };
+enum { WORLD_BYTES = 18 };
+
+// The caller's world written below SS:SP and SS:SP of it kept in `psp` (2Eh), as every INT 21h did.
+// The bytes below SP are the caller's to lose, as DOS's own pushes took them; each word wraps in SS.
+static void save_world(struct dos16 *d, uint16_t psp) {
+    struct cpu16 *c = &d->cpu;
+    uint16_t ss = c->sreg[S_SS], sp = (uint16_t)(c->r[R_SP].w - WORLD_BYTES);
+    uint16_t v[9];
+    for (unsigned i = 0; i < 7; i++) v[i] = c->r[g_world[i]].w;
+    v[7] = c->sreg[S_DS];
+    v[8] = c->sreg[S_ES];
+    for (unsigned i = 0; i < 9; i++) {
+        d->mem[at(ss, (uint16_t)(sp + i * 2))] = (uint8_t)v[i];
+        d->mem[at(ss, (uint16_t)(sp + i * 2 + 1))] = (uint8_t)(v[i] >> 8);
+    }
+    wr16(d, at(psp, PSP_SAVE_SP), sp);
+    wr16(d, at(psp, PSP_SAVE_SS), ss);
+}
+
 // A copy of environment `src` (0: the first program's -- PATH, COMSPEC and BLASTER, where the Sound
 // Blaster is, as Creative's installer set it; no BLASTER for a machine without one), then the program's
 // own full name after a count of 1, in a block of at least `room` bytes -- what SET has to grow into.
@@ -1220,9 +1243,9 @@ static int f31(struct dos16 *d) {                      // stay resident: DX para
 // --- EXEC and a program's end ------------------------------------------------------
 // A child runs in the memory its parent left, with its own PSP and a copy of the parent's first 20
 // handles. DOS keeps where the parent resumes in the child's PSP (INT 22h at 0Ah) and the parent's
-// SS:SP in the parent's PSP (2Eh): the stack there holds the frame of the parent's INT 21h, which a
-// child's end pops, as DOS's IRET to the INT 22h address did. Registers but SS:SP come back as the
-// child left them (DOS 3's rule); CF is clear.
+// SS:SP in the parent's PSP (2Eh): the stack there holds the parent's registers and the frame of its
+// INT 21h, which a child's end pops, as DOS's IRET to the INT 22h address did -- every register as the
+// parent left it, CF clear.
 
 #define EXEC_FILE_MAX (DOS16_MEM_TOP * 16u)       // no program larger than conventional memory loads
 
@@ -1347,8 +1370,7 @@ static int f4b(struct dos16 *d) {
         return fail(d, e);
     }
     for (unsigned i = 0; i < 2; i++) memcpy(d->mem + at(child, (uint16_t)(0x5C + i * 0x10)), fcbs[i], 12);
-    wr16(d, at(parent, PSP_SAVE_SP), c->r[R_SP].w);
-    wr16(d, at(parent, PSP_SAVE_SS), c->sreg[S_SS]);
+    save_world(d, parent);
     uint32_t dta = w16_dos_dta_seg_off(c);            // a DPMI program's, from 0300h: as the parent's segment
     wr16(d, at(parent, PSP_DTA), (uint16_t)dta);
     wr16(d, at(parent, PSP_DTA + 2), (uint16_t)(dta >> 16));
@@ -1410,8 +1432,14 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     d->psp = parent;
     w16_dos_set_dta((uint32_t)rd16(d, at(parent, PSP_DTA + 2)) << 16 | rd16(d, at(parent, PSP_DTA)));
     uint16_t ss = rd16(d, at(parent, PSP_SAVE_SS)), sp = rd16(d, at(parent, PSP_SAVE_SP));
-    const uint8_t *f = cpu16_ptr(c, ss, sp, 6, 0);
-    uint16_t flags = f ? (uint16_t)(f[4] | f[5] << 8) : 0x0202;
+    uint16_t v[9];
+    for (unsigned i = 0; i < 9; i++)
+        v[i] = (uint16_t)(d->mem[at(ss, (uint16_t)(sp + i * 2))] | d->mem[at(ss, (uint16_t)(sp + i * 2 + 1))] << 8);
+    for (unsigned i = 0; i < 7; i++) c->r[g_world[i]].w = v[i];
+    c->sreg[S_DS] = v[7];
+    c->sreg[S_ES] = v[8];
+    sp = (uint16_t)(sp + WORLD_BYTES);
+    uint16_t flags = (uint16_t)(d->mem[at(ss, (uint16_t)(sp + 4))] | d->mem[at(ss, (uint16_t)(sp + 5))] << 8);
     c->sreg[S_SS] = ss;
     c->r[R_SP].w = (uint16_t)(sp + 6);
     c->flags = cpu16_real_flags(c, flags & ~F_CF);
@@ -1778,13 +1806,11 @@ int dos16_int21(struct dos16 *d) {
         d->break_pending = 0;
         return ctrl_c(d);
     }
-    // Every call keeps its caller's SS:SP in the current PSP, as DOS's entry did: a program's end
-    // returns on the stack its parent's PSP holds, and a loader that made its child's PSP itself (55h)
-    // left it there with its own last call, not with an EXEC (Second Reality).
-    if (c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C && ah != 0x00 && ah != 0x31) {
-        wr16(d, at(d->psp, PSP_SAVE_SP), c->r[R_SP].w);
-        wr16(d, at(d->psp, PSP_SAVE_SS), c->sreg[S_SS]);
-    }
+    // Every call keeps its caller's registers and SS:SP in the current PSP, as DOS's entry did: a
+    // program's end returns on the stack its parent's PSP holds, and a loader that made its child's
+    // PSP itself (55h) left it there with its own last call, not with an EXEC (Second Reality).
+    if (c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C && ah != 0x00 && ah != 0x31)
+        save_world(d, d->psp);
     if (g_fn[ah]) return g_fn[ah](d);
     int r = w16_dos_file(c);
     if (r == 0) {

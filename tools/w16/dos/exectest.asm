@@ -3,7 +3,8 @@
 ; gives back what a .COM does not need, then:
 ;   - runs CHILD.COM with the tail " one": the child's line reaches the screen,
 ;     4Dh says errorlevel 42 (once: a second 4Dh says 0), and all the memory the
-;     child had is free again ("rc 002A then 0000, memory back")
+;     child had is free again ("rc 002A then 0000, memory back"); each EXEC
+;     gives back every register but AX as it went in, DS and ES too
 ;   - runs it again with standard output pointed at OUT.TXT (dup, force-dup,
 ;     the child inherits handle 1, then put back), and shows OUT.TXT -- this
 ;     time with both FCB pointers FFFF:FFFF, as MS-DOS 6.22's EDIT.COM passes
@@ -119,7 +120,9 @@ bad:    call puts
         mov ax, 4C01h
         int 21h
 
-; EXEC CHILD.COM with [tail]; DS and ES put back after (DOS keeps only SS:SP).
+; EXEC CHILD.COM with [tail]: every register but AX comes back as it went in, as MS-DOS's end of
+; a child popped the parent's own (Pinball Fantasies reads its DS straight after); CF set on a
+; refusal, and "registers lost" if they did not.
 run_child:
         mov ax, [tail]
         mov [pblock + 2], ax
@@ -138,12 +141,38 @@ run_child:
         mov bx, pblock
         push cs
         pop es
+        mov si, 5A17h
+        mov di, 0D1E5h
+        mov bp, 0B0B5h
         int 21h
-        push cs
+        jc .ret
+        mov ax, cs
+        mov cx, ds
+        cmp cx, ax
+        jne .lost
+        mov cx, es
+        cmp cx, ax
+        jne .lost
+        cmp bx, pblock
+        jne .lost
+        cmp dx, child
+        jne .lost
+        cmp si, 5A17h
+        jne .lost
+        cmp di, 0D1E5h
+        jne .lost
+        cmp bp, 0B0B5h
+        jne .lost
+        clc
+.ret:   push cs
         pop ds
         push cs
         pop es
         ret
+.lost:  push cs
+        pop ds
+        mov dx, s_regs
+        jmp bad
 
 largest:
         mov ah, 48h
@@ -187,6 +216,7 @@ missing db "MISSING.COM", 0
 outname db "OUT.TXT", 0
 s_shrink db "shrink failed", 0
 s_exec  db "exec failed", 0
+s_regs  db "registers lost", 0
 s_leak  db "memory leaked", 0
 s_create db "create failed", 0
 s_open  db "open failed", 0
