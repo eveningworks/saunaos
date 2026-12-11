@@ -248,10 +248,10 @@ enum { PSP_END = 0x02, PSP_INT22 = 0x0A, PSP_PARENT = 0x16, PSP_ENV = 0x2C, PSP_
        PSP_SAVE_SS = 0x30, PSP_DTA = 0x44 };
 #define ENV_MAX 0x8000u                                // DOS's bound on an environment
 
-// A caller's registers as DOS's entry pushed them below its INT frame: AX CX DX BX SI DI BP DS ES,
-// which a child's end pops back into its parent (Pinball Fantasies' tables EXEC their sound driver
-// and read their own DS after it).
-static const uint8_t g_world[] = { R_AX, R_CX, R_DX, R_BX, R_SI, R_DI, R_BP };
+// A caller's registers as DOS's entry pushed them below its INT frame -- MS-DOS 4.0's user_environ
+// (DOSSYM.INC): AX BX CX DX SI DI BP DS ES, then the INT's IP CS flags -- which a child's end pops back
+// into its parent (Pinball Fantasies' tables EXEC their sound driver and read their own DS after it).
+static const uint8_t g_world[] = { R_AX, R_BX, R_CX, R_DX, R_SI, R_DI, R_BP };
 enum { WORLD_BYTES = 18 };
 
 // The caller's world written below SS:SP and SS:SP of it kept in `psp` (2Eh), as every INT 21h did.
@@ -1121,9 +1121,10 @@ static int f54(struct dos16 *d) { set_al(d, d->verify); return 0; }
 
 // 2Ch, 2Dh: the time of day is the BIOS's tick count (40:6C), as MS-DOS's CLOCK$ keeps it -- EMULATED
 // time, like INT 1Ah's 00h, with hundredths (a tick is ~5.5). A program timing itself by 2Ch must not
-// see the host's clock: a headless run outran it, and SQ4 sat a minute behind its Wait cursor.
-#define TICK_CS_NUM 6553600u      // centiseconds = ticks x 65536 x 100 / the PIT's 1193182 Hz
-#define TICK_CS_DEN 1193182u
+// see the host's clock: a headless run outran it, and SQ4 sat a minute behind its Wait cursor. The
+// arithmetic is MS-DOS 4.0's MSCLOCK.ASM, both ways truncated, so 12:34:56.78 set reads back .77.
+#define TICK_CS_NUM 327680u       // centiseconds = ticks x 5 x 65536 / 59659 (65536 x 100 / 1193180 Hz)
+#define TICK_CS_DEN 59659u
 static uint32_t bda_ticks(struct dos16 *d) {
     uint32_t a = DOS16_BDA_SEG * 16u + 0x6C;
     return (uint32_t)rd16(d, a) | (uint32_t)rd16(d, a + 2) << 16;
@@ -1143,8 +1144,7 @@ static int f2d(struct dos16 *d) {
         return 0;
     }
     uint64_t total = ((uint64_t)(h * 3600 + m * 60 + s) * 100 + cs) * TICK_CS_DEN;
-    uint32_t t = (uint32_t)((total + TICK_CS_NUM - 1) / TICK_CS_NUM), a = DOS16_BDA_SEG * 16u + 0x6C;   // f2c reads it back
-    if (t >= 0x1800B0u) t = 0x1800AFu;                  // 23:59:59.99 rounds up to midnight's count: the tick before
+    uint32_t t = (uint32_t)(total / TICK_CS_NUM), a = DOS16_BDA_SEG * 16u + 0x6C;   // 23:59:59.99 is 1573039
     wr16(d, a, (uint16_t)t);
     wr16(d, a + 2, (uint16_t)(t >> 16));
     d->mem[a + 4] = 0;                                  // 40:70, midnight passed: not now
@@ -1842,8 +1842,10 @@ int dos16_int21(struct dos16 *d) {
     }
     // Every call keeps its caller's registers and SS:SP in the current PSP, as DOS's entry did: a
     // program's end returns on the stack its parent's PSP holds, and a loader that made its child's
-    // PSP itself (55h) left it there with its own last call, not with an EXEC (Second Reality).
-    if (c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C && ah != 0x00 && ah != 0x31)
+    // PSP itself (55h) left it there with its own last call, not with an EXEC (Second Reality). 33h,
+    // 50h, 51h, 62h and 64h save nothing, as DISP.ASM's: a TSR may call them inside another call.
+    if (c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C && ah != 0x00 && ah != 0x31 &&
+        ah != 0x33 && ah != 0x50 && ah != 0x51 && ah != 0x62 && ah != 0x64)
         save_world(d, d->psp);
     if (g_fn[ah]) return g_fn[ah](d);
     int r = w16_dos_file(c);

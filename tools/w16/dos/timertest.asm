@@ -5,7 +5,7 @@
 ; must count down, and put back to 18.2 Hz with the old vector. Then DOS's
 ; clock: 2Ch across 37 BIOS ticks (~2.03 s) must have moved by about 203
 ; hundredths -- emulated time, as CLOCK$ counts 40:6C -- and 2Dh's
-; 12:34:56.78 must read back as it was set. It prints "TIMER OK" and ends
+; 12:34:56.78 must read back as MS-DOS 4.0's CLOCK$ truncates it, .77. It prints "TIMER OK" and ends
 ; with 0; the host check also asserts the run took about 2.5 emulated
 ; seconds, nearly all of them idle.
         bits 16
@@ -99,10 +99,8 @@ ticks:  hlt
         jne bad_set
         cmp dh, 56
         jne bad_set
-        cmp dl, 78
-        jb bad_set
-        cmp dl, 83                      ; a tick is ~5.5 hundredths
-        ja bad_set
+        cmp dl, 77
+        jne bad_set
         mov cx, 0C22h                   ; DL 100: refused, AL FFh
         mov dx, 3864h
         mov ah, 2Dh

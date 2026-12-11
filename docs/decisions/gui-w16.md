@@ -1842,3 +1842,29 @@ translated run still ends on the interpreter's instruction. Anything a
 Measured: Jazz's dispatcher runs 22.4 M -> 160 k, but only 9.7 -> 9.4 s;
 most of the rest came from a selector memo for the far transfers around
 those calls (8.5 s in all).
+
+## MS-DOS 4.0's source settles how DOS did a thing; MS-DOS 6.22 itself settles what a program sees
+
+Recommended and taken 2026-12-11, when Microsoft's MIT-licensed
+MS-DOS 4.0 source (github.com/microsoft/MS-DOS) was first read here. The
+DOS layer had been written from Ralf Brown's interrupt list, DOSBox and
+the reference VM's MS-DOS 6.22.
+
+- **The source answers questions about DOS's INTERNALS**, which barely
+  moved from 3.3/4.0 to 6.22: the frame DOS's INT 21h entry keeps
+  (`DISP.ASM`'s `save_world`, `DOSSYM.INC`'s `user_environ`), which
+  calls skip it, CLOCK$'s tick arithmetic (`BIOS/MSCLOCK.ASM`), EXEC,
+  find, the FCBs, INT 24h and COMMAND.COM's batch parsing. Its first
+  read corrected two guesses: the frame's order is AX BX CX DX (w16
+  kept AX CX DX BX), and CLOCK$ truncates both ways with 1193180 Hz.
+- **Real MS-DOS 6.22 stays the oracle for BEHAVIOUR** -- it is what
+  programs ask for (version 6.22) and what the reference VM runs; 4.0
+  has none of 5.0's and 6.x's additions (upper memory blocks and 5802h/
+  5803h, DOS in the HMA, 3306h, 4B05h) and its own bugs.
+- **Read and cited, not copied**: a comment or a section here names the
+  file that settled a question, as DOSBox is named; w16's code stays
+  written here, as it was before the source was open. The MIT licence
+  would allow more; one way of writing the layer keeps it reviewable.
+- **Read when a question comes up**, not swept against the whole layer:
+  a clone is local-only (its own scratch folder), and fetching it
+  reaches github.com, reported as testing's network use is.

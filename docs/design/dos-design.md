@@ -304,7 +304,8 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
   gained 01h, 05h, 06h/07h, 08h-0Bh, 10h, 1130h, 12h, 13h and 1Ah; INT
   15h answers "not supported" but 88h and 4Fh.
 - **The time of day (2Ch, 2Dh) is the BIOS's tick count at 40:6C**, as
-  MS-DOS's CLOCK$ and DOSBox keep it: emulated time, with hundredths,
+  MS-DOS's CLOCK$ and DOSBox keep it -- MS-DOS 4.0's `MSCLOCK.ASM`
+  arithmetic, truncating both ways: emulated time, with hundredths,
   read at boot from the CMOS clock and counted by INT 8 -- never the
   host's clock, which a headless run outruns and a paused window passes
   (`dos16_clock()`; the shell's TIME uses it too). The date (2Ah, 2Bh)
@@ -337,9 +338,11 @@ mockups; I2, Terminal's tile, and System's folder not picked).
   so a child's end -- 4Ch, 00h, INT 20h, 31h, or Ctrl+C with INT 23h
   unhooked -- closes its files, frees its blocks, puts 22h-24h back, pops
   the parent's registers and INT frame and resumes it with CF clear: every
-  INT 21h from real mode writes its caller's AX CX DX BX SI DI BP DS ES
-  below SS:SP, as MS-DOS's entry pushed them (DOSBox does the same around
-  EXEC), so a parent gets back what it went in with, DS too -- RBIL's
+  INT 21h from real mode writes its caller's AX BX CX DX SI DI BP DS ES
+  below SS:SP, as MS-DOS's entry pushed them (MS-DOS 4.0's `user_environ`;
+  33h, 50h, 51h, 62h and 64h, which a TSR may call inside another call,
+  keep none; DOSBox does the same around EXEC), so a parent gets back what
+  it went in with, DS too -- RBIL's
   "all registers but CS:IP may be destroyed" is not what DOS did, and
   Pinball Fantasies reads its DS straight after EXEC. 4Dh answers once. The first
   program's end is still the machine's. The DTA a parent had comes back

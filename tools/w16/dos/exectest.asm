@@ -10,7 +10,9 @@
 ;     time with both FCB pointers FFFF:FFFF, as MS-DOS 6.22's EDIT.COM passes
 ;     them, which DOS copies past the segment's end rather than refusing
 ;   - runs MISSING.COM: CF and error 2
-; then ends with 0; a step that fails names itself and ends with 1.
+; then ends with 0; a step that fails names itself and ends with 1. First,
+; before any of it: the registers DOS's entry kept below its INT frame, in
+; MS-DOS's order, and 51h keeping none.
         bits 16
         org 0x100
 
@@ -22,6 +24,32 @@
         jc bad
         call largest
         mov [free0], bx
+
+        cli                             ; no IRQ's push over the frame below SP
+        mov bx, 1111h                   ; DOS's entry kept the caller's registers below its INT
+        mov cx, 2222h                   ; frame in MS-DOS's order -- AX BX CX DX SI DI BP DS ES --
+        mov dx, 3333h                   ; and the PSP's 2Eh points at them
+        mov ah, 19h
+        int 21h
+        les di, [2Eh]
+        mov dx, s_frame
+        cmp word [es:di + 2], 1111h
+        jne bad
+        cmp word [es:di + 4], 2222h
+        jne bad
+        cmp word [es:di + 6], 3333h
+        jne bad
+        push ax                         ; 51h saves nothing (a TSR calls it inside another call):
+        push ax                         ; from 4 bytes deeper, 2Eh would move if it did
+        mov ah, 51h
+        int 21h
+        pop ax
+        pop ax
+        cmp di, [2Eh]
+        jne bad
+        sti
+        push ds
+        pop es
 
         mov word [tail], tail1
         call run_child
@@ -217,6 +245,7 @@ outname db "OUT.TXT", 0
 s_shrink db "shrink failed", 0
 s_exec  db "exec failed", 0
 s_regs  db "registers lost", 0
+s_frame db "registers kept out of DOS's order", 0
 s_leak  db "memory leaked", 0
 s_create db "create failed", 0
 s_open  db "open failed", 0
