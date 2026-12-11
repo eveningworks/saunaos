@@ -300,7 +300,10 @@ void tell_app(struct uapp *a, int id, int reason, int committed) {
     if (!id) return;
     const struct uui_button *b = lone_button(&a->top.router, id);
     if (b) { if (committed && d->on_action) d->on_action(a, b->code); return; }
-    if (d->on_widget) d->on_widget(a, id, reason);
+    if (d->on_widget) {
+        if (reason == UUI_REASON_MOTION) g_drag_rec.told++;   // a drag's cost (uapp_log.c)
+        d->on_widget(a, id, reason);
+    }
 }
 
 static void tell_window(struct uapp_window *w, int id, int reason, int committed) {

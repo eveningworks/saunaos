@@ -2,6 +2,7 @@
 #include "ui/uui_scrollbar.h"
 #include "ui/utheme.h"
 #include "ui/uui_primitives.h"
+#include "base/ugrow.h"
 
 // ---------------------------------------------------------------------
 // scrollbar
@@ -116,6 +117,38 @@ const struct uui_scrollbar_style uui_scrollbar_style_default = {
     .thumb_radius = UUI_SB_CAPSULE,
 };
 
+// --- the thumbs a frame drew (ui/uui_scrollbar.h) ----------------------
+
+static const void *g_rec_px;           // the surface recorded; 0 = off
+static struct uui_thumb_rec *g_rec;
+static int g_rec_n, g_rec_cap;
+
+void uui_scrollbar_record_begin(const void *pixels) { g_rec_px = pixels; g_rec_n = 0; }
+
+int uui_scrollbar_record_end(const struct uui_thumb_rec **out) {
+    g_rec_px = 0;
+    if (out) *out = g_rec;
+    return g_rec_n;
+}
+
+// The strip (x, y, w, h), the thumb along it (`tp`, `tl`) and the track
+// it moves in (`kp`, `kl`).
+static void record(const struct ugfx_surface *s, int x, int y, int w, int h,
+                   int tp, int tl, int kp, int kl, int horiz) {
+    if (!g_rec_px || s->pixels != g_rec_px) return;
+    int x0 = horiz ? tp : x, y0 = horiz ? y : tp;
+    int x1 = horiz ? tp + tl : x + w, y1 = horiz ? y + h : tp + tl;
+    if (s->clip_active) {
+        if (x0 < s->clip_x0) x0 = s->clip_x0;
+        if (y0 < s->clip_y0) y0 = s->clip_y0;
+        if (x1 > s->clip_x1) x1 = s->clip_x1;
+        if (y1 > s->clip_y1) y1 = s->clip_y1;
+    }
+    if (x1 <= x0 || y1 <= y0) return;   // scrolled or clipped out of sight
+    if (!UGROW(g_rec, g_rec_cap, g_rec_n + 1)) return;
+    g_rec[g_rec_n++] = (struct uui_thumb_rec){ x0, y0, x1 - x0, y1 - y0, kp, kl, horiz };
+}
+
 void uui_scrollbar_draw(struct ugfx_surface *s, int x, int y, int w, int h,
                          int total_lines, int visible_rows, int scroll_offset,
                          uint32_t track_bg, uint32_t thumb_bg, unsigned flags) {
@@ -166,6 +199,7 @@ void uui_scrollbar_draw_styled(struct ugfx_surface *s, int x, int y, int w, int 
     // filling a groove". Width-derived, so a wider bar gets a wider
     // gutter instead of a fatter block; see uui_scrollbar_thumb_inset().
     int in = uui_scrollbar_thumb_inset(thick);
+    record(s, x, y, w, h, ty, th, tky, tkh, horiz);
     if (horiz) uui_fill_round_rect(s, ty, y + in, th, h - 2 * in, style->thumb_radius, thumb_bg);
     else       uui_fill_round_rect(s, x + in, ty, w - 2 * in, th, style->thumb_radius, thumb_bg);
 }
@@ -293,6 +327,7 @@ void uui_scrollbar_draw_overlay(struct ugfx_surface *s, int x, int y, int w, int
         if (horiz) uui_fill_round_rect(s, x, edge - tw + 1, w, tw, r, gc);
         else       uui_fill_round_rect(s, edge - tw + 1, y, tw, h, r, gc);
     }
+    record(s, x, y, w, h, tp, tl, horiz ? x : y, horiz ? w : h, horiz);
     uint32_t held = ugfx_blend(ground, ink, (flags & UUI_SCROLLBAR_HELD) ? 170 : 130);
     uint32_t tc = ugfx_blend(UTHEME_OUTLINE, held, (uint8_t)wide);
     if (horiz) uui_fill_round_rect(s, tp, edge - tw + 1, tl, tw, r, tc);

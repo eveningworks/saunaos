@@ -1,5 +1,6 @@
 // See ui/uapp.h for what this is and why.
 #include "ui/uapp_internal.h"
+#include "ui/uui_scrollbar.h"   // the thumbs a whole frame drew, for a test
 #include "base/uutf8.h"   // a title cut between characters
 #include "base/uopen.h"   // uapp_open_url()
 #include "rt/ulock.h"
@@ -92,7 +93,12 @@ static void flush(struct uapp *a) {
         ugfx_set_clip_rect(&a->surface, x0, y0, a->part_x1 - x0, a->part_y1 - y0);
         uui_router_paint_rect(x0, y0, a->part_x1, a->part_y1);
     }
+    // Where the thumbs are, from a WHOLE frame only: a partial one draws
+    // the bars inside its rect and none of the rest.
+    int rec = !part && layout_log_enabled();
+    if (rec) uui_scrollbar_record_begin(a->surface.pixels);
     top_paint(&a->top, &a->surface, a->desc->layout, a, 0);
+    if (rec) thumbs_log();
     if (part) {
         uui_router_paint_rect(0, 0, 0, 0);
         ugfx_clear_clip_rect(&a->surface);
@@ -1336,6 +1342,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // (Minesweeper flags a cell). `mods` is TWO fields
         // (WIN_MOUSE_MODS_SHIFT): the buttons now down, and the keys held.
         if (WIN_MOUSE_BUTTONS(ev->mods) & 0x1) {
+            drag_rec_press();
             top_press(&a->top, ev->a, ev->b, WIN_MOUSE_MODS(ev->mods));
             if (d->buttons && uui_button_group_press(d->buttons, ev->a, ev->b)) a->top.dirty = 1;
         } else if ((WIN_MOUSE_BUTTONS(ev->mods) & 0x2) &&
@@ -1354,6 +1361,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // Masked to the PRIMARY button, as the press is: a drag with only
         // the secondary held is hover with something else held down.
         unsigned held = ev->mods & 0x1;
+        unsigned long long t0 = held && g_drag_rec.on ? sys_monotonic_ns() : 0;
         int was_dragging = a->top.router.count && uui_router_drag_active(&a->top.router);
         top_motion(&a->top, ev->a, ev->b, held, WIN_MOUSE_MODS(ev->mods));
         // A drag just began: tell the compositor, so it can offer it to
@@ -1389,6 +1397,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
             want = uui_router_cursor(&a->top.router, ev->a, ev->b);
         a->motion_cursor = -1;
         uapp_set_cursor(a, want);
+        if (t0) drag_rec_motion(sys_monotonic_ns() - t0);
         break;
     }
 
@@ -1399,6 +1408,7 @@ static void dispatch(struct uapp *a, const struct win_event *in) {
         // still held: in a chord the other button's release is not the
         // widgets', nor the edit menu's (note_buttons()).
         unsigned rel = g_btn_released;
+        if (rel & 0x1) drag_rec_release();
         if (rel & 0x2) top_secondary(&a->top, ev->a, ev->b, 1);
         // The press is over when nothing is still down; on_release hears
         // it then, once, if on_press heard any of it.

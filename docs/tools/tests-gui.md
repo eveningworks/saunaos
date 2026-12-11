@@ -99,6 +99,22 @@ from the default (a sound card, a USB mouse, `--reboot`).
   "a click opened something" is not a sweep's call. It closes each app by
   KILLING it, so System Update dies mid-check -- the case that froze the
   desktop before `group_defer_death()`. In `gui_regress.py`.
+- **`drag_sweep_test.py`** -- hover_sweep's twin for DRAGS: opens every
+  Start-menu app, reads where its scrollbar thumbs are from the toolkit's
+  own `uapp: thumbs pid N:` line (every thumb a settled whole frame drew,
+  recorded by the one painter, `uui_scrollbar_record_begin()`), and drags
+  each half its track and back with 24 steps -- pressing nothing but a
+  thumb. Each release logs `uapp: drag pid N: M motions, C on_widget calls,
+  median X us, worst Y us, total Z us` (every held motion timed whole); a
+  median over `MEDIAN_US` or `uapp: ... the loop is behind` fails -- the
+  median, since under TCG one motion through new code pays for translating
+  it. Both lines exist only
+  under `desktop.layout_log`. An app with no bar at its default size is
+  listed, not failed; Retro Launcher gets 120 folders (`win16.conf`,
+  put back after). Not covered: bars in dialog windows, sliders, column
+  borders. In `gui_regress.py`. Positive control: without Retro Launcher's
+  MOTION/WHEEL guard on `ID_SIDEBAR`, the sidebar thumb's median motion is
+  several times the budget.
 - **`crt_test.py`** -- the Terminal's screen effect (`userland/libs/ui/ucrt.c`):
   off by default (a blank band of the grid is the page's colour alone),
   Ctrl+Shift+E turns it on and the same band repeats a darker row at the

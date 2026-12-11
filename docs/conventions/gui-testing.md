@@ -204,7 +204,9 @@ called done**: each scrollbar thumb of each view given more rows than fit, each 
 many steps (`dbg.drag(..., steps=24)`), counting what the app DID during it -- its log line per rebuild, `the loop is
 behind` -- not only where it ended; and on the ASUS when it is up, where a Core M shows what TCG hides.
 `retro_category_test.py`'s thumb-drag check is the model: 24 motions may act at most at the press and the release,
-and with the guard removed it counts 26.
+and with the guard removed it counts 26. `drag_sweep_test.py` (`dragsweep`) is the class-wide floor under it: it
+drags every scrollbar thumb of every Start-menu app, found and timed by the toolkit itself (`uapp: thumbs` and
+`uapp: drag` lines under the layout log), and fails a motion over its budget or a dropped event.
 
 **The trap in reading the thumb.** `scroll_test.thumb()` takes the column's commonest colour as the track, so a
 thumb longer than half the track is read as the track and the drag presses in the trough instead: give the view

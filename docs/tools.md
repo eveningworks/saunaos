@@ -170,6 +170,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `doom_data_test.py` -- DOOM's game data and key sheet: the downloader, the launcher, F1
 - `dos16_window_test.py` -- A DOS program in w16's window (docs/design/dos-design.md, stages 0, 1 and 1b), checked by pixel
 - `drag_image_test.py` -- The compositor's drag image: one image wherever the pointer is, saying
+- `drag_sweep_test.py` -- Drag every scrollbar thumb of every Start-menu app: no motion may cost much
 - `editmenu_test.py` -- Clipboard keys and the shared right-click edit menu, in a text field
 - `emoji_picker_test.py` -- The emoji picker (Super+period) types an emoji into the focused window, and Character Map lists them in colour
 - `emoji_test.py` -- Emoji draw in COLOUR from the fallback list's emoji face, and U+FE0F decides

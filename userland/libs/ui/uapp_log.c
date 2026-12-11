@@ -1,6 +1,9 @@
 // uapp's layout log and the widget map `gui probe` reads -- see
 // ui/uapp_internal.h for where the rest of uapp is.
 #include "ui/uapp_internal.h"
+#include "ui/uui_scrollbar.h"   // the thumbs a frame drew
+#include "base/ugrow.h"
+#include <stdlib.h>
 
 // Fill a request's `text` from a NUL-terminated string, truncating to
 // fit. Shared by the title and the app id -- both ride that one field
@@ -134,6 +137,88 @@ void layout_log_flush(int src) {
 static void describe_line(void *ctx, const char *line) {
     (void)ctx;
     uapp_log_layout_line(line);
+}
+
+// --- a drag's cost, one line at its release ------------------------------
+//
+// **EVERY MOTION OF A HELD BUTTON IS ONE on_widget CALL** (a thumb, a column
+// border, a slider), and an app that reads files there falls behind the
+// pointer while every check of where the drag ENDED passes
+// (docs/conventions/gui-testing.md, "A DRAG IS ONE `on_widget` CALL PER
+// MOTION"). So each held motion is timed whole -- the widgets' own drag, the
+// app's on_widget and on_motion -- and the release logs ONE line: never one
+// per motion, which would outrun the log it is evidence in. Only under the
+// layout log, like everything else here a test reads.
+// **THE MEDIAN IS THE VERDICT, NOT THE WORST**: under TCG the first motion
+// through new code pays for translating it, and a healthy browser drag
+// showed one 14 ms motion among 23 of 50 us.
+struct drag_rec g_drag_rec;
+
+void drag_rec_press(void) {
+    unsigned *us = g_drag_rec.us;
+    int cap = g_drag_rec.us_cap;
+    memset(&g_drag_rec, 0, sizeof g_drag_rec);
+    g_drag_rec.us = us;
+    g_drag_rec.us_cap = cap;
+    g_drag_rec.on = layout_log_enabled();
+}
+
+void drag_rec_motion(unsigned long long ns) {
+    int i = g_drag_rec.motions;
+    if (!UGROW(g_drag_rec.us, g_drag_rec.us_cap, i + 1)) return;   // uncounted, not a hole
+    g_drag_rec.us[i] = (unsigned)(ns / 1000);
+    g_drag_rec.motions++;
+    g_drag_rec.total_ns += ns;
+    if (ns > g_drag_rec.worst_ns) g_drag_rec.worst_ns = ns;
+}
+
+static int by_value(const void *a, const void *b) {
+    unsigned x = *(const unsigned *)a, y = *(const unsigned *)b;
+    return x < y ? -1 : x > y;
+}
+
+void drag_rec_release(void) {
+    int n = g_drag_rec.motions;
+    if (g_drag_rec.on && n) {
+        qsort(g_drag_rec.us, (size_t)n, sizeof *g_drag_rec.us, by_value);
+        ulogf("uapp: drag pid %d: %d motions, %d on_widget calls, median %u us, worst %u us, total %u us\n",
+              sys_getpid(), n, g_drag_rec.told, g_drag_rec.us[n / 2],
+              (unsigned)(g_drag_rec.worst_ns / 1000), (unsigned)(g_drag_rec.total_ns / 1000));
+    }
+    g_drag_rec.on = 0;
+}
+
+// --- where the thumbs are, once the frame has settled ---------------------
+//
+// The thumbs a WHOLE frame drew (ui/uui_scrollbar.h), content-relative, as
+// one line -- and only when they differ from the last line and the frame is
+// a settled one: not while a button is held (a thumb drag would log every
+// frame) nor while something animates (a smooth scroll moves the thumb each
+// frame). The first settled frame always logs, `0` when there is no bar, so
+// a test can tell "no thumb" from "no report".
+static char *g_thumbs_prev;
+static int g_thumbs_prev_cap;
+
+void thumbs_log(void) {
+    const struct uui_thumb_rec *r;
+    int n = uui_scrollbar_record_end(&r);
+    if ((g_btn_held & 0x1) || uui_anim_pending()) return;
+    int cap = 48 + n * 80, len;
+    char *line = malloc((size_t)cap);
+    if (!line) return;
+    len = snprintf(line, (size_t)cap, "uapp: thumbs pid %d: %d", sys_getpid(), n);
+    for (int i = 0; i < n && len < cap; i++)
+        len += snprintf(line + len, (size_t)(cap - len), "%s%c %d %d %d %d in %d %d", i ? ", " : " -- ",
+                        r[i].horiz ? 'h' : 'v', r[i].x, r[i].y, r[i].w, r[i].h,
+                        r[i].track, r[i].track_len);
+    if (len > cap - 2) len = cap - 2;   // cannot happen at 80 a thumb; never past the end
+    line[len++] = '\n';
+    line[len] = '\0';
+    if (!g_thumbs_prev || strcmp(line, g_thumbs_prev)) {
+        ulog(line);
+        if (UGROW(g_thumbs_prev, g_thumbs_prev_cap, len + 1)) memcpy(g_thumbs_prev, line, (size_t)len + 1);
+    }
+    free(line);
 }
 
 // --- the widget map the compositor answers `gui probe` from ----------

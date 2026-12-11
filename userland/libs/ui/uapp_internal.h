@@ -304,6 +304,15 @@ UAPP_HIDDEN int  layout_log_enabled(void);
 UAPP_HIDDEN void layout_log_flush(int src);
 UAPP_HIDDEN void log_items(const char *prefix, struct uui_item *items, int count);
 UAPP_HIDDEN void wmap_sync(struct uapp *a);
+// What a drag cost, and where the thumbs are: a test's evidence, logged only
+// under desktop.layout_log (tools/tests/gui/drag_sweep_test.py reads both).
+struct drag_rec { int on, motions, told; unsigned long long worst_ns, total_ns;
+                  unsigned *us; int us_cap; };   // each motion's cost, for the median
+UAPP_HIDDEN extern struct drag_rec g_drag_rec;
+UAPP_HIDDEN void drag_rec_press(void);
+UAPP_HIDDEN void drag_rec_motion(unsigned long long ns);
+UAPP_HIDDEN void drag_rec_release(void);
+UAPP_HIDDEN void thumbs_log(void);
 
 #ifdef __cplusplus
 }

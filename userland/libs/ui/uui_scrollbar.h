@@ -160,6 +160,20 @@ int uui_scrollbar_offset_for_drag(int y, int h, int total_lines, int visible_row
                                    int py, int grab_offset_in_thumb,
                                    int bar_w, unsigned flags);
 
+// --- where the thumbs are, for a test (uapp's, behind the layout log) --
+//
+// EVERY BAR IS DRAWN BY THE PAINTERS ABOVE, so while a frame is recorded
+// each thumb drawn onto the surface whose pixels are `pixels` is kept:
+// its GRAB rect -- the whole strip across, the thumb along -- clipped to
+// the surface's clip, in that surface's coordinates. A popup drawn during
+// the same frame is another surface and is not kept. A test drags these
+// without pressing any other control (tools/tests/gui/drag_sweep_test.py).
+// `track`/`track_len` are the track along the scrolled axis, unclipped.
+struct uui_thumb_rec { int x, y, w, h, track, track_len, horiz; };
+void uui_scrollbar_record_begin(const void *pixels);
+// Stops recording: the thumbs drawn since the begin, and how many.
+int  uui_scrollbar_record_end(const struct uui_thumb_rec **out);
+
 #ifdef __cplusplus
 }
 #endif
