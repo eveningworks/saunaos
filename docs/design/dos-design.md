@@ -2095,6 +2095,19 @@ Local-only fixtures from eXoDOS, as sweeps 1 and 2.
   fresh Geoscape needed nothing else; its effects and music come through
   the driver's DPMI 0300h calls. The menus play no music: Geoscape opens
   no music bank until the globe.
+- **Star Wars: Dark Forces (DOS/4GW, the CD version 1.0): nothing.**
+  The intro and crawl, iMUSE's music and effects through SB16.WDR and
+  FM4.MDR, the agent menu, a briefing, Secret Base (walking, the
+  blaster, Imperial officers), the agent kept in `DARKPILO.CFG` across
+  runs and the quit to DOS needed no change. It must start in its own
+  folder (`C:\DARK`, as eXoDOS mounts it): the game finds that folder
+  with a 4Eh on `C:` and, from the root, finds none and reads
+  everything -- `IMUSE.INI`, which there sets no card, included -- from
+  the CD's `D:\DARK`. Its pointer is its own, moved by 0Bh's mickeys,
+  so it drifts from the desktop's in Seamless; its Mouse setting is
+  Locked. On the ASUS (d5d7cbdc0, `drive_c` the game's folder, `cd=`
+  its .cue) the intro and crawl run at 100% of real time, 12% idle (105
+  MIPS, 92% translated).
 
 ## Not planned
 
