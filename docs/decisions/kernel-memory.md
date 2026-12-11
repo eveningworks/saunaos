@@ -446,8 +446,8 @@ Wayland's socket sits in the user's 0700 `XDG_RUNTIME_DIR`.
 So shm has three modes now: the creator's (with grants), anyone's
 (`SHM_PUBLIC`, a beacon), and the creator's ACCOUNT's (`SHM_USER`):
 every process whose effective uid is the creator's, and root's. Root is
-in because a root service serves the session -- remoted's VNC clipboard
--- the way root reads any file. A sandboxed process still needs the
+in the way root reads any file (remoted, which served the session as
+root, now reaches the clipboard through the compositor). A sandboxed process still needs the
 name in its unveil list, as for a public object, and making one is the
 sandbox's PUBLISH.
 
@@ -461,8 +461,9 @@ fine one.
 **The page ends with its session.** clipboardd clears the page's magic
 first, then the payload, then unlinks its objects and deletes the
 pictures, as it stops -- and a client whose page lost its magic maps
-the next one. A process that outlives the session is root's (remoted),
-so without the wipe it would keep reading the last person's clipboard.
+the next one. A process that outlives the session is root's (remoted was, until
+users stage E), so without the wipe it would keep reading the last
+person's clipboard.
 The stale mapping is left rather than unmapped: another thread of that
 process may be reading it.
 

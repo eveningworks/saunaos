@@ -222,7 +222,60 @@ int ushot_save(const struct ushot *s, const char *path, const char *format) {
     return uimg_save(path, &im, format);
 }
 
+int ushot_clip_open(struct ushot *s, int cap) {
+    if (!s->chan || cap <= 0) return -EINVAL;
+    if (s->clip) return 0;
+    char name[WIN_SHOT_NAME_MAX];
+    snprintf(name, sizeof name, WIN_CLIP_NAME_FMT, sys_getpid());
+    sys_shm_unlink(name);   // a stale one could be the wrong size (alloc_buffer())
+    int fd = sys_shm_open(name, (uint64_t)cap, SHM_CREATE);
+    if (fd < 0) return -ENOMEM;
+    void *p = sys_mmap(0, (uint64_t)cap, SYS_PROT_READ | SYS_PROT_WRITE, SYS_MAP_SHARED, fd, 0);
+    sys_close(fd);
+    if (p == (void *)-1) { sys_shm_unlink(name); return -ENOMEM; }
+    sys_shm_grant(name, s->chan->beacon->server_pid);
+    s->clip = p;
+    s->clip_cap = cap;
+    return 0;
+}
+
+static int clip_call(struct ushot *s, int op, int n, uint32_t *serial) {
+    if (!s->chan || !s->clip) return -EINVAL;
+    struct wmchan_msg m, r;
+    memset(&m, 0, sizeof m);
+    memset(&r, 0, sizeof r);
+    m.type = WIN_REQ_CLIPBOARD;
+    m.a = op;
+    m.b = n;
+    m.c = s->clip_cap;
+    if (uchan_call(s->chan, &m, sizeof m, &r, sizeof r, USHOT_TIMEOUT_MS) != 0) return -EAGAIN;
+    *serial = (uint32_t)r.b;
+    return r.a;
+}
+
+int ushot_clip_serial(struct ushot *s, uint32_t *serial) {
+    return clip_call(s, WIN_CLIP_SERIAL, 0, serial);
+}
+
+int ushot_clip_get(struct ushot *s, const char **text, uint32_t *serial) {
+    int n = clip_call(s, WIN_CLIP_GET, 0, serial);
+    *text = n > 0 ? s->clip : NULL;
+    return n;
+}
+
+int ushot_clip_set(struct ushot *s, const char *text, int n, uint32_t *serial) {
+    if (!s->clip || n < 0 || n > s->clip_cap) return -ENOSPC;
+    memcpy(s->clip, text, (size_t)n);
+    return clip_call(s, WIN_CLIP_SET, n, serial);
+}
+
 void ushot_close(struct ushot *s) {
+    if (s->clip) {
+        sys_munmap(s->clip, ((uint64_t)s->clip_cap + 4095) & ~4095ull);
+        char name[WIN_SHOT_NAME_MAX];
+        snprintf(name, sizeof name, WIN_CLIP_NAME_FMT, sys_getpid());
+        sys_shm_unlink(name);
+    }
     if (s->map) {
         sys_munmap(s->map, (s->map_bytes + 4095) & ~4095ull);
         char name[WIN_SHOT_NAME_MAX];
@@ -242,6 +295,7 @@ const char *ushot_strerror(int rc) {
     case -EINVAL:    return "nothing to capture there";
     case -ENODEV:    return "the kernel reports no display";
     case -EAGAIN:    return "the desktop did not answer";
+    case -EPERM:     return "only the desktop's own account may capture it";
     case -ENOMEM:    return "out of memory";
     default:         return uimg_last_error();
     }

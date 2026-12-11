@@ -145,7 +145,7 @@ only expensive part of it.
 - [ ] Meltdown/Spectre mitigations (KPTI, retpolines), or a written decision -- the ASUS's Broadwell lets ring 3 read the kernel
 - [ ] Home directories + `~` expansion
 - [ ] uid/gid checked by the syscall layer rather than by each caller -- carried since stage A (2026-11-24)
-- [ ] The other daemons off root -- remoted, soundd, logd, netheal, snddrv, automountd, kdfiled (users stage E)
+- [ ] The other daemons off root -- soundd, logd, netheal, snddrv, automountd, kdfiled (users stage E)
 - [ ] The other parsers of untrusted input sandboxed -- webnet, and the decoders apps run in-process
 - [ ] The sandbox in Task Manager -- `ps --sandbox` is the only view of it
 - [ ] Unveil's case folding past ASCII -- exFAT folds every letter, the match folds A-Z only

@@ -9,7 +9,10 @@ Description=Let a VNC viewer see and use this desktop
 Exec=/bin/remoted
 After=netd
 Restart=always
-# STILL ROOT, in a sandbox: a session shares the signed-in person's
-# clipboard and "Always allow" writes /etc/remote.conf, both root's or
-# the person's (docs/roadmap/roadmap.md, "The other daemons off root").
+# Its own account, with no right: its key, certificate and trusted list
+# are in its home (/var/lib/remoted), it reads the password as
+# /etc/remote.secret's group, and a session reaches the person's screen
+# and clipboard through the compositor (abi/win_proto.h, the capture
+# rule). `admin` is for SYS_REMOTE_LOG, a row anyone may use.
+User=remoted
 Sandbox=stdio rpath wpath cpath shm proc inet window settings query admin

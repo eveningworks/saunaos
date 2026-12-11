@@ -23,7 +23,7 @@ because that is the one place the two are SUPPOSED to differ: a
 screendump photographs the framebuffer, cursor and all, and a capture
 leaves the pointer out unless asked.
 
-Four more things it asserts that a weaker version would not:
+More things it asserts that a weaker version would not:
 
 1. `--pointer` PUTS THE CURSOR BACK, and the no-pointer capture has it
    removed -- checked as a count of distinct colours in the cursor's own
@@ -239,6 +239,22 @@ def main():
     incur = compare(shot.crop(cur), refim.crop(cur))
     check("...while the cursor box differs, as it must", incur > 0,
           f"{incur} pixels differ inside the pointer")
+
+    # --- 1b. THE CAPTURE RULE: another account's process is refused ----
+    #
+    # The compositor runs as the person; ntpd is neither them, root nor
+    # remoted. The control is the same command through the same runuser as
+    # `user`, which must still work -- or the refusal proves only that
+    # runuser failed.
+    dbg.logs("capture refused")   # clears what an earlier run left
+    dbg.run_and_wait(f"/bin/runuser -u ntpd /bin/screenshot {SHOT_DIR}/denied.qoi")
+    check("another account's capture is refused, and the compositor says so",
+          bool(dbg.logs("capture refused")), "no 'capture refused' line")
+    dbg.run_and_wait(f"/bin/runuser -u user /bin/screenshot {SHOT_DIR}/own.qoi")
+    dbg.send("sh sync")
+    time.sleep(0.3)  # sleep-ok: as each capture above, the disk behind sync
+    check("...while the desktop's own account still captures",
+          pull(disk, f"{SHOT_DIR}/own.qoi", out("guest_own.qoi")))
 
     # --- 2. --pointer puts it back -------------------------------------
     dbg.run_and_wait(f"/bin/screenshot -p {SHOT_DIR}/p.qoi")

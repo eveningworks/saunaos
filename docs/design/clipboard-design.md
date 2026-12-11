@@ -19,8 +19,10 @@ page, its objects and the pictures as it stops, and a copied picture
 goes in the account's own `/tmp/clipboard-<uid>`, mode 0700. A client
 whose page lost its magic (clipboardd ended), or whose name is no longer
 its daemon's (killed outright: checked once a second), maps the next
-one, which keeps root's remoted from holding one person's clipboard into
-the next session. A non-root client opens the page with `SHM_USER` (the
+one, which keeps a root client from holding one person's clipboard into
+the next session. (remoted was that client until users stage E; it now
+runs as `remoted` and reaches the clipboard through the compositor,
+`WIN_REQ_CLIPBOARD`.) A non-root client opens the page with `SHM_USER` (the
 kernel refuses one that is not its own account's) and root checks that
 init's `/bin/clipboardd` made it, so a name another account took first
 in the restart's gap is refused. `docs/decisions/kernel-memory.md`, "An account's shared memory is

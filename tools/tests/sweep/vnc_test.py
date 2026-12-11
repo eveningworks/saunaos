@@ -576,6 +576,9 @@ def connect(args, password=PASSWORD, wait=60, security="vnc"):
 
 # --- stage 2: asking at the screen, the tray, the settings page -------------
 
+# remoted's own: the fingerprint and the trusted list (net/uremote.h).
+STATE = "/var/lib/remoted/remoted.conf"
+
 ASK_CONF = f"""when = ask
 from = anywhere
 [vnc]
@@ -586,8 +589,10 @@ password = {PASSWORD}
 
 
 def put_conf(args, path, text):
-    """remote.conf as `text` says, its password moved to root's
-    /etc/remote.secret (users D3b2a: remote.conf keeps only a marker).
+    """remote.conf as `text` says, its password moved to
+    /etc/remote.secret (users D3b2a: remote.conf keeps only a marker),
+    root:remoted 0640 as owners.conf has it -- remoted reads it as its
+    group, and `vm put` writes root's.
 
     THE SECRET FIRST: `vm put` is no atomic rename, and remoted rereads
     when either file moves -- written second, a reload could catch it
@@ -597,6 +602,7 @@ def put_conf(args, path, text):
     with open(path + ".secret", "w") as fh:
         fh.write("[vnc]\n" + "".join(f"password = {p}\n" for p in secret[:1]))
     vm(args, "put", path + ".secret", "/etc/remote.secret")
+    vm(args, "exec", "chown root:remoted /etc/remote.secret && chmod 640 /etc/remote.secret")
     with open(path, "w") as fh:
         fh.write(re.sub(r"^password = .*$", "password_set = yes", text, flags=re.M))
     vm(args, "put", path, "/etc/remote.conf")
@@ -714,6 +720,9 @@ def stage2(args, r, tmp, conf):
     # Always allow + View only, under "Ask unless trusted": in,
     # read-only, and saved for next time.
     dc.close()
+    before = vm(args, "exec", f"cat {STATE}").stdout
+    r.check("the address is not trusted yet (remoted's own file)", "10.0.2.2" not in before,
+            before[-300:])
     put_conf(args, conf, ASK_CONF.replace("when = ask", "when = ask-unless-trusted"))
     dc = DebugConsole(port_guard.instance_sock(args.instance))
     time.sleep(3)
@@ -734,7 +743,8 @@ def stage2(args, r, tmp, conf):
         r.check("...and its mouse does nothing", dc.cursor() == before, f"{before} -> {dc.cursor()}")
         v.close()
     dc.close()
-    saved = vm(args, "exec", "cat /etc/remote.conf").stdout
+    # remoted writes it AS ITS OWN ACCOUNT, into its home (users stage E).
+    saved = vm(args, "exec", f"cat {STATE}").stdout
     dc = DebugConsole(port_guard.instance_sock(args.instance))
     r.check("...and the address is trusted from now on", "10.0.2.2" in saved, saved[-300:])
     time.sleep(3)
@@ -790,7 +800,7 @@ def stage3(args, r, q, tmp, conf):
     r.check("...plain VNC is listed first, for viewers with no CA to give",
             v.types == [2, 19], str(v.types))
     fp = ":".join(f"{b:02X}" for b in hashlib.sha256(v.cert_der).digest())
-    saved = vm(args, "exec", "cat /etc/remote.conf").stdout
+    saved = vm(args, "exec", f"cat {STATE}").stdout
     r.check("the certificate is the one whose fingerprint Settings shows", fp in saved,
             f"{fp}\n{saved[-300:]}")
     v.pointer(v.w - 1, v.h - 1)

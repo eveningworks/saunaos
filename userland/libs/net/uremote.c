@@ -6,6 +6,7 @@
 #include "rt/sys.h"
 #include "signal_abi.h"
 #include <errno.h>
+#include <grp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,8 +67,7 @@ static void proto(const struct etc_config_buf *b, const char *sect, struct uremo
         if (!strcmp(v, "require")) p->encryption = UREMOTE_ENC_REQUIRE;
         else if (!strcmp(v, "off")) p->encryption = UREMOTE_ENC_OFF;
     }
-    p->fingerprint[0] = 0;
-    etc_config_buf_get_in(b, sect, "fingerprint", p->fingerprint, sizeof p->fingerprint);
+    p->fingerprint[0] = 0;   // UREMOTE_STATE's (uremote_load())
     snprintf(p->user, sizeof p->user, "toy");
     etc_config_buf_get_in(b, sect, "user", p->user, sizeof p->user);
 }
@@ -82,9 +82,9 @@ void uremote_load(struct uremote_conf *c) {
     if (!uconf_load(UREMOTE_CONF, &b)) return;
     proto(&b, "vnc", &c->vnc, 5900);
     proto(&b, "rdp", &c->rdp, 3389);
-    // The passwords: root's file, so anyone else reads none.
+    // The passwords: root's and remoted's file, so anyone else reads none.
     struct etc_config_buf sec;
-    if (geteuid() == 0 && uconf_load(UREMOTE_SECRET, &sec)) {
+    if (uconf_load(UREMOTE_SECRET, &sec)) {
         etc_config_buf_get_in(&sec, "vnc", "password", c->vnc.password, sizeof c->vnc.password);
         etc_config_buf_get_in(&sec, "rdp", "password", c->rdp.password, sizeof c->rdp.password);
         etc_config_buf_free(&sec);
@@ -98,10 +98,14 @@ void uremote_load(struct uremote_conf *c) {
     if (etc_config_buf_get(&b, "from", v, sizeof v) && !strcmp(v, "anywhere"))
         c->from = UREMOTE_FROM_ANYWHERE;
     c->view_only = etc_config_buf_get(&b, "view_only", v, sizeof v) && yes(v);
+    etc_config_buf_free(&b);
 
+    // REMOTED'S OWN FILE: the fingerprint it made, and the trusted list.
     // `trusted = 192.168.1.20 192.168.1.0/24`, words separated by spaces
     // or commas, and an optional label per address under [labels]. A word
     // that does not parse is skipped -- the rest still means what it says.
+    if (!uconf_load(UREMOTE_STATE, &b)) return;
+    etc_config_buf_get_in(&b, "vnc", "fingerprint", c->vnc.fingerprint, sizeof c->vnc.fingerprint);
     if (etc_config_buf_get(&b, "trusted", v, sizeof v)) {
         char *save = 0;
         for (char *w = strtok_r(v, " ,", &save); w && c->ntrusted < UREMOTE_TRUSTED_MAX;
@@ -132,13 +136,16 @@ int uremote_set_port(const char *p, int port) {
 
 // THE SECRET IS WRITTEN 0600 FROM ITS FIRST BYTE: a new file's mode is
 // the umask's (open()'s mode never reaches the kernel), so the umask is
-// narrowed around the write, and the chmod covers a file made before.
+// narrowed around the write. Only then is it opened to remoted's group,
+// which checks a viewer's password (owners.conf says the same at boot).
 int uremote_set_password(const char *p, const char *pw) {
     mode_t was = umask(077);
     int r = pw[0] ? uconf_set_in(UREMOTE_SECRET, p, "password", pw)
                   : (uconf_set_in(UREMOTE_SECRET, p, "password", NULL), 1);
     umask(was);
-    chmod(UREMOTE_SECRET, 0600);
+    struct group *g = getgrnam("remoted");
+    if (g && chown(UREMOTE_SECRET, 0, g->gr_gid) == 0) chmod(UREMOTE_SECRET, 0640);
+    else chmod(UREMOTE_SECRET, 0600);
     if (!r) return -1;
     uconf_set_in(UREMOTE_CONF, p, "password", NULL);   // where one lived before D3b2a
     return ok(uconf_set_in(UREMOTE_CONF, p, "password_set", pw[0] ? "yes" : "no"));
@@ -158,6 +165,23 @@ int uremote_set_from(enum uremote_from f) {
     return ok(uconf_set(UREMOTE_CONF, "from", f == UREMOTE_FROM_ANYWHERE ? "anywhere" : "network"));
 }
 
+// A STATE FILE ROOT MADE IS GIVEN TO THE FOLDER'S OWNER: privd adding
+// the first trusted address creates it as root's, and remoted could then
+// add none. A write to a file that exists keeps its owner (uconf writes
+// in place).
+static int state_set(const char *sect, const char *key, const char *val) {
+    int r = sect ? uconf_set_in(UREMOTE_STATE, sect, key, val) : uconf_set(UREMOTE_STATE, key, val);
+    struct stat d, f;
+    if (geteuid() == 0 && stat(UREMOTE_DIR, &d) == 0 && stat(UREMOTE_STATE, &f) == 0 &&
+        f.st_uid != d.st_uid)
+        chown(UREMOTE_STATE, d.st_uid, d.st_gid);
+    return r;
+}
+
+int uremote_set_fingerprint(const char *fp) {
+    return ok(state_set("vnc", "fingerprint", fp));
+}
+
 static int write_list(const struct uremote_conf *c) {
     char v[UREMOTE_TRUSTED_MAX * 24];
     v[0] = 0;
@@ -165,8 +189,8 @@ static int write_list(const struct uremote_conf *c) {
         if (i) strlcat(v, " ", sizeof v);
         strlcat(v, c->trusted[i].text, sizeof v);
     }
-    if (!c->ntrusted) return ok(uconf_unset(UREMOTE_CONF, "trusted"));
-    return ok(uconf_set(UREMOTE_CONF, "trusted", v));
+    if (!c->ntrusted) return ok(uconf_unset(UREMOTE_STATE, "trusted"));
+    return ok(state_set(0, "trusted", v));
 }
 
 int uremote_trust(const char *addr, const char *label) {
@@ -181,7 +205,7 @@ int uremote_trust(const char *addr, const char *label) {
         c.trusted[c.ntrusted++] = n;
         if (write_list(&c)) return -1;
     }
-    if (label && label[0]) return ok(uconf_set_in(UREMOTE_CONF, "labels", n.text, label));
+    if (label && label[0]) return ok(state_set("labels", n.text, label));
     return 0;
 }
 
@@ -193,7 +217,7 @@ int uremote_untrust(const char *addr) {
         if (strcmp(c.trusted[i].text, addr)) c.trusted[k++] = c.trusted[i];
     if (k == c.ntrusted) return 0;
     c.ntrusted = k;
-    uconf_set_in(UREMOTE_CONF, "labels", addr, NULL);   // a removal (uconf.h)
+    uconf_set_in(UREMOTE_STATE, "labels", addr, NULL);   // a removal (uconf.h)
     return write_list(&c);
 }
 
@@ -289,7 +313,7 @@ int uremote_change_apply(const char *key, const char *value) {
         if (!set) return uremote_untrust(addr);
         if (uremote_trust(addr, v)) return -1;
         // An empty label takes a former one away (uremote_trust() keeps it).
-        if (!v[0]) uconf_set_in(UREMOTE_CONF, "labels", addr, NULL);
+        if (!v[0]) uconf_set_in(UREMOTE_STATE, "labels", addr, NULL);
         return 0;
     }
     if (!strcmp(key, UREMOTE_CHANGE_PASSWORD)) return uremote_set_password("vnc", set ? v : "");

@@ -16,9 +16,9 @@ ONE request (docs/design/users-design.md, D3b2a):
     whose rows name each change -- "Port: 5900 -> 5901", "Trusted:
     + 192.168.77.5", "Password: set" -- and never the password's value;
   * Cancel changes nothing: the file is read back byte for byte;
-  * Apply again and Allow makes all three: remote.conf has the port, the
-    address and `password_set = yes` but not the password, which is in
-    the root-only remote.secret;
+  * Apply again and Allow makes all three: remote.conf has the port and
+    `password_set = yes` but not the password, which is in remote.secret
+    (root's to write); the address is in remoted's own remoted.conf;
   * then Remove beside the field, and Apply, asks once more with the one
     row "Password: removed"; Allow takes the password out of
     remote.secret and remote.conf says `password_set = no`.
@@ -60,6 +60,7 @@ ADDR = "192.168.77.5"
 PASSWORD = "remote-apply-7"
 CONF = "/etc/remote.conf"
 SECRET = "/etc/remote.secret"
+STATE = "/var/lib/remoted/remoted.conf"   # remoted's own: the trusted list
 
 _res = Results()
 check = _res.check
@@ -188,7 +189,7 @@ def run(dbg, qmp):
 
     def made():
         c = cat(dbg, CONF)
-        return "5901" in c and ADDR in c and password_set(c) == "yes"
+        return "5901" in c and ADDR in cat(dbg, STATE) and password_set(c) == "yes"
     _res.check_eventually("Allow makes all three", made, ok=bool, timeout=8)
     now = cat(dbg, CONF)
     check("...remote.conf says a password is set, without it", PASSWORD not in now, now[-200:])

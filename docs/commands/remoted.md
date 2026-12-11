@@ -15,7 +15,7 @@
 | Command | Notes |
 |---|---|
 | `remoted` / `remoted serve` | Listen for viewers. What the `remoted` service runs; idle until a protocol is switched on. |
-| `remoted status` | What `/etc/remote.conf` switches on: each protocol, its port, whether a password is set, the encryption and certificate fingerprint, who is trusted. |
+| `remoted status` | What `/etc/remote.conf` switches on: each protocol, its port, whether a password is set, the encryption; and from `/var/lib/remoted/remoted.conf` the certificate fingerprint and who is trusted. |
 | `remoted session PROTOCOL PEER` | Serve one viewer on fd 0 and fd 1. The listener runs this for each connection; it is not for typing. |
 
 ## Description
@@ -59,9 +59,9 @@ never offered DesktopSize -- none current -- is disconnected instead.
 **The clipboard is shared both ways, as text.** What the viewer copies
 lands on this machine's clipboard, and whatever is copied here is sent
 to every viewer when it changes. RFB carries cut text as Latin-1, so a
-character beyond it (a euro sign, an emoji) reaches a viewer as `?`;
-TigerVNC's UTF-8 Extended Clipboard is not offered yet, since Remmina's
-libvncclient does not speak it. A view-only viewer receives the
+character beyond it (a euro sign, an emoji) reaches a viewer as `?` --
+unless the viewer offers TigerVNC's Extended Clipboard (TigerVNC,
+noVNC), which carries UTF-8; Remmina's libvncclient does not. A view-only viewer receives the
 clipboard but cannot set it.
 
 **Keyboard and mouse** enter the kernel where a real keyboard's and
@@ -75,23 +75,37 @@ the layout has no key for is dropped.
 |---|---|---|
 | `when` | `ask-unless-trusted` | after the password: `ask`, `ask-unless-trusted`, or `always` |
 | `from` | `network` | `network`: only addresses on a network one of this machine's cards is on; `anywhere` |
-| `trusted` | (none) | addresses or subnets let in without asking: `192.168.1.20 192.168.1.0/24` |
 | `view_only` | `no` | the viewer's keys and mouse are ignored |
 | `[vnc] enabled` | `no` | listen for VNC viewers |
 | `[vnc] port` | `5900` | |
 | `[vnc] password_set` | `no` | whether a password is set -- what Settings shows; the password itself is NOT here (below) |
 | `[vnc] encryption` | `prefer` | `prefer`: offer VeNCrypt (TLS) beside plain VNC; `require`: VeNCrypt only; `off`: plain only |
-| `[vnc] fingerprint` | (written) | the certificate's SHA-256, written by `remoted` for Settings to show; not read back |
-
-Trusted addresses may carry a name, kept under `[labels]` by address:
-`192.168.1.20 = my laptop`.
 
 **The password is in `/etc/remote.secret`** -- `[vnc]` then `password =
-...` -- root's and `0600`, so only `remoted` (root) reads it: **required**,
-with none every viewer is refused. Both files are root's (users D3b2a):
-System Settings' Remote Desktop page changes them through privd's
-`remotedesktop` action, which asks an administrator once per Apply and
-lists every change, never the password.
+...` -- `root:remoted` and `0640`, so only root writes it and only
+`remoted` reads it: **required**, with none every viewer is refused. Both
+files are root's (users D3b2a): System Settings' Remote Desktop page
+changes them through privd's `remotedesktop` action, which asks an
+administrator once per Apply and lists every change, never the password.
+
+## remoted's own files
+
+`remoted` runs as its own account, `remoted`, with no administrator
+right (users stage E), and keeps what it writes in its home,
+`/var/lib/remoted`: the TLS key and certificate (below) and
+`remoted.conf` --
+
+| Key | Is |
+|---|---|
+| `trusted` | addresses and subnets let in without asking under `ask-unless-trusted`, separated by spaces (`192.168.1.20 192.168.1.0/24`) -- "Always allow" adds to it, and Settings' list changes it through privd |
+| `[labels]` | a name per trusted address: `192.168.1.20 = my laptop` |
+| `[vnc] fingerprint` | the certificate's SHA-256, written for Settings and `remoted status` to show |
+
+A session reaches the screen, and the signed-in person's clipboard,
+through the compositor: it may capture the screen as `remoted`
+(`abi/win_proto.h`, the capture rule), and the compositor -- the
+person's own process -- reads and sets their clipboard for it, text
+only.
 
 ## Asking at the screen
 
@@ -124,8 +138,9 @@ and work from a shell as well:
 **VeNCrypt** (RFB security type 19) wraps the session in TLS -- 1.3, or
 1.2 for an older viewer -- before the password is sent, and is offered
 whenever this machine's randomness is good enough to make a key
-(RDRAND/RDSEED or virtio-rng; `random` says which). The key (`/etc/remote.key`, ECDSA P-256) is made once; the
-certificate (`/etc/remote.crt`, self-signed) names this machine's IPv4
+(RDRAND/RDSEED or virtio-rng; `random` says which). The key (`/var/lib/remoted/remote.key`, ECDSA P-256, `remoted`'s and
+`0600`) is made once; the certificate (`/var/lib/remoted/remote.crt`,
+self-signed) names this machine's IPv4
 addresses, `127.0.0.1` and `SaunaOS`, and is remade when an address
 changes -- with the same key, so a viewer that remembered it is asked
 again only if the addresses differ. Its SHA-256 fingerprint is under

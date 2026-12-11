@@ -12,7 +12,7 @@ Run by nothing: each tool's `RUNNER` header carries a `manual` reason.
   `--hostfwd tcp::15903-:5900`, or `--host` a laptop). It logs in, takes
   frames and prints `RESULT size=... updates=N tls=0|1`. `--tls` demands
   VeNCrypt; `--ca remote.crt` (fetched with `remote.py get
-  /etc/remote.crt`) pins the server's certificate, which GnuTLS then
+  /var/lib/remoted/remote.crt`) pins the server's certificate, which GnuTLS then
   checks against the address dialled -- the case Remmina hits. A
   different certificate as `--ca` must FAIL ("hasn't got a known
   issuer"), and did. Needs Docker and, the first time, deb.debian.org;

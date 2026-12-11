@@ -138,8 +138,8 @@ static int obj_create(const char *name, uint64_t npages, int pid, uint64_t pml4,
 
 // May `pid`, running as `euid`, open object `i`? The creator always may;
 // a public object is open to everyone, an account's to the account and
-// root (a root service, remoted, serves the session); otherwise the
-// creator must have granted it.
+// root (as root reads any file); otherwise the creator must have granted
+// it.
 enum { SHARE_CREATOR, SHARE_ANYONE, SHARE_ACCOUNT };
 
 static int granted_to(int i, int pid) {

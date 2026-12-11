@@ -58,7 +58,7 @@ lines are the model, in a format whose scope is explicit.
 
 Before it reads `/etc/owners.conf` -- which names them -- it adds every
 account in **`/etc/sysusers.conf`** that `/etc/passwd` lacks:
-systemd-sysusers' job, the daemons' own accounts (`netd`, `ntpd`)
+systemd-sysusers' job, the daemons' own accounts (`netd`, `ntpd`, `remoted`)
 that their services' `User=` names. One a line, `NAME ID HOME
 DESCRIPTION`, an id below 1000. Each gets a group of its own name and id,
 a LOCKED shadow line (`!`), `/bin/nologin` as its shell, and its home

@@ -881,12 +881,18 @@ declares"; in short:
   the seat's points.
 - **Accounts** from `/etc/sysusers.conf`, added at boot by `owners`
   where `/etc/passwd` lacks them, each with a locked shadow line and its
-  home -- its state directory -- made: `netd` (81), `ntpd` (82).
+  home -- its state directory -- made: `netd` (81), `ntpd` (82),
+  `remoted` (83).
 - **`Sandbox=`** in the service file: the promises, applied at spawn as a
   ceiling.
 - `netd` (`+net`), `ntpd` (`+time`) and `smbfsd`'s workers (the
-  share's account, `+mount`) moved; `remoted` stays root in a `Sandbox=`.
-  `remoted`, `soundd`, `logd`, `netheal`, `snddrv`, `automountd` and
+  share's account, `+mount`) moved; then `remoted`, with no right: its
+  key, certificate and trusted list in `/var/lib/remoted`, the password
+  readable as `/etc/remote.secret`'s group, and the person's clipboard
+  reached through the compositor (`WIN_REQ_CLIPBOARD`), which now gives
+  a capture only to the person's processes, root and `remoted`
+  (`docs/decisions/kernel-processes.md`).
+  `soundd`, `logd`, `netheal`, `snddrv`, `automountd` and
   `kdfiled` did not move: the roadmap's
   "The other daemons off root" says what each still needs.
 

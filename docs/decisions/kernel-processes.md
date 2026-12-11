@@ -2473,14 +2473,8 @@ service's sandbox in one place `ps --sandbox` can be checked against.
 A daemon may still narrow it in code. `unveil` stays in code: paths are
 the program's knowledge, not the unit's.
 
-**What did not move, and why.** **`remoted` stays root, in its
-`Sandbox=`**: run as an account of its own (tried, 2026-12-11) it could
-not save "Always allow" -- the trusted list is in root's
-`/etc/remote.conf` -- nor share the clipboard, whose objects are the
-signed-in person's. KDE's krfb and GNOME Remote Desktop run as the person
-in their session; the shape that fits here is the listener as `remoted`
-and each viewer's session spawned as the person, with the trusted list
-in `remoted`'s own state -- its own round. `soundd` opens every client's private
+**What did not move, and why.** `remoted` moved a round later, by a
+different shape (the entry below). `soundd` opens every client's private
 audio ring, which only root can (PipeWire's answer is a sound server per
 session, a different design); `logd` clears `kernel.panic_record`, a
 root setting; `netheal` reboots the machine. `snddrv`, `automountd` and
@@ -2491,3 +2485,55 @@ they are. `smbfsd`'s SUPERVISOR stays root too: it reads each person's
 private `~/.config/mounts.d`, and parses nothing from the network -- its
 workers, which do, start as the share's own account (udisks2 and gvfs'
 split).
+
+## remoted runs as its own account, and the compositor brokers the person's clipboard for it
+
+`remoted` parses everything a stranger on the network sends, so it was
+the daemon that most needed to leave root, and the one the first round
+(above) could not move: as an account of its own it could not save
+"Always allow" (the trusted list was in root's `/etc/remote.conf`) or
+share the signed-in person's clipboard (clipboardd serves its own
+account and root, `SHM_USER`).
+
+**Why not krfb's shape.** KDE's krfb, wayvnc and GNOME's per-user
+"Desktop Sharing" run as the person, in their session; the roadmap had
+the listener as `remoted` and each session spawned as the person. It
+cannot work here: `SPAWN_CREDS` needs an effective uid of 0, so a
+`remoted` listener cannot start anything as anyone, and a session
+running as the person could not read the machine's VNC password or TLS
+key -- nor should a person's process hold them. A root launcher
+(smbfsd's split) would keep root in the path; a privilege-separated
+session (OpenSSH's monitor) would copy every frame once more through a
+pipe and still need a root launcher.
+
+**What it does instead -- Wayland's shape.** Of a session's needs, only
+the clipboard is the person's: the screen and input already go through
+the compositor and the kernel (`SYS_INPUT_INJECT` is gated on the
+program's path). On Wayland a VNC server reaches the clipboard through
+the compositor (`ext-data-control-v1`), not by being the same uid; and
+Windows' RDP clipboard is `rdpclip.exe`, a process in the user's
+session. Here the compositor IS the person's process, so
+`WIN_REQ_CLIPBOARD` asks it to read or set their clipboard, text only,
+through an object the session makes and grants (never the capture
+buffer, which a caster keeps as its screen mirror); `WIN_CAST_CLIPBOARD`
+says it changed. Both the listener and every session run as `remoted`,
+with no right.
+
+**The capture rule came with it.** A capture -- and now the clipboard --
+is given only to the person's own processes, root and the `remoted`
+account; anyone else gets -EPERM, and the compositor logs the first few.
+Before, any process could capture the screen (the X11 hole Wayland
+closed), which mattered little with one person and no daemon accounts.
+A caster passes once, at its first capture, and is not looked up again.
+
+**Where the files went.** The key, certificate, fingerprint and trusted
+list are `remoted`'s, in its home `/var/lib/remoted` (GNOME's system
+mode keeps its own in `/var/lib/gnome-remote-desktop`). The password
+stays in `/etc/remote.secret`, root's to write and `remoted`'s group's
+to read, 0640 -- `/etc/shadow`'s `root:shadow` pattern -- so an
+administrator still sets it through privd, and a machine kept its
+password across the move. A trusted list written as root (privd, the
+first address) is given to the folder's owner, or remoted could never
+add to it. Nothing migrates the old trusted list or key: the key is
+re-made, and a viewer is asked once more.
+

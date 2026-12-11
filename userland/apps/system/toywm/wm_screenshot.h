@@ -42,6 +42,15 @@ void wm_screenshot_pointer_damage(int x, int y, int w, int h);
 void wm_screenshot_cursor_changed(void);
 // A client went away: its caster slot is freed (wm_client.c's scan).
 void wm_screenshot_client_gone(int pid);
+// THE CAPTURE RULE (abi/win_proto.h): may `pid`, speaking on connection
+// `from`, capture the screen or broker the clipboard? The person's own
+// processes, root and `remoted` may. A caster already passed it.
+int wm_screenshot_allowed(int from, int pid);
+// WIN_REQ_CLIPBOARD for an allowed caller; `*serial` gets the clipboard's
+// serial after it. Returns what the reply's `a` says.
+int wm_screenshot_clipboard(int from, int op, int len, int capacity, uint32_t *serial);
+// Every frame: tells each caster when the clipboard's serial moved.
+void wm_screenshot_clip_watch(void);
 // Is any caster sharing the screen with the pointer drawn in? The render
 // paths ask before working out where the pointer's box is.
 int wm_screenshot_casting_pointer(void);

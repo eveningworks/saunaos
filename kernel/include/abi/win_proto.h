@@ -1340,9 +1340,10 @@ struct win_popup_pos {
 // **THIS IS NOT XGetImage.** Under X11 any client can read the root
 // window, which is now regarded as a hole; Wayland forbids it outright
 // and routes a capture through the compositor precisely so there is one
-// place to put a policy. There is no policy here yet -- no users to have
-// one about -- but the SHAPE is what makes adding one later a change in
-// one function rather than in the protocol.
+// place to put a policy. The policy: a capture is the PERSON'S own
+// processes', root's, or the `remoted` account's (a remote desktop
+// session); anyone else gets -EPERM. The compositor runs as the person,
+// so "the person's" is its own euid.
 //
 // Two refusals matter and both are silent failures if ignored:
 //
@@ -1663,6 +1664,31 @@ struct win_popup_pos {
 #define WIN_CAST_DAMAGE 0x1   // pixels: capture with WIN_SHOT_DAMAGE
 #define WIN_CAST_CURSOR 0x2   // the pointer's shape: capture WIN_SHOT_CURSOR
 #define WIN_CAST_POINTER 0x4  // where it is (WIN_SHOT_POINTER_POS): capture again
+#define WIN_CAST_CLIPBOARD 0x8 // the clipboard changed: WIN_REQ_CLIPBOARD
+
+// A SCREEN SHARER'S CLIPBOARD, through the compositor. A remote desktop
+// session runs as `remoted`, and clipboardd serves its own account alone;
+// the compositor is the person's process, so it reads and sets the
+// person's clipboard on the session's behalf -- Wayland's data-control
+// protocol (ext-data-control-v1), granted here by the capture rule above.
+// TEXT ONLY, which is all a VNC viewer exchanges.
+//
+// The text travels in the caller's own object, WIN_CLIP_NAME_FMT, made
+// and granted as the capture buffer is -- never the capture buffer,
+// which a caster keeps as its mirror of the screen.
+//   a: WIN_CLIP_SERIAL / _GET / _SET. b: SET's length in bytes.
+//   c: the object's size in bytes.
+// REPLIES a = GET's length (0: no text -- files, a picture, nothing),
+// 0, or a negative errno: -EPERM for a caller the capture rule refuses,
+// -ENOSPC for text longer than the object, -ENOENT with no object.
+// b = the clipboard's serial after the call -- after a SET, the caller's
+// own copy, which it skips rather than echoes. Any of the three answers
+// a WIN_CAST_CLIPBOARD.
+#define WIN_REQ_CLIPBOARD     59
+#define WIN_CLIP_SERIAL       0
+#define WIN_CLIP_GET          1
+#define WIN_CLIP_SET          2
+#define WIN_CLIP_NAME_FMT "clip.%d"   // the requesting pid
 
 // The object the compositor copies INTO: the client creates it, grants
 // it (SYS_SHM_GRANT), and fills in the name from its own pid. A format

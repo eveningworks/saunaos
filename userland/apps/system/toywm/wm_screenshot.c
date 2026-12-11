@@ -19,8 +19,12 @@
 #include "wm_shadow.h"
 #include "rt/sys.h"
 #include "string.h"   // k_strlcpy, k_memset, k_memcpy
+#include "base/upeer.h"
+#include "media/uclip.h"
 #include <kerrno.h>
 #include <stdio.h>
+#include <pwd.h>
+#include <unistd.h>
 
 // The topmost toplevel that is not the caller's own. DELIBERATELY not
 // "the focused window": the program asking for a screenshot is the one
@@ -196,9 +200,91 @@ void wm_screenshot_cursor_changed(void) {
     }
 }
 
-static void *map_shot(int from, uint64_t bytes) {
+// `from`'s caster slot, taken on its first DAMAGE capture or clipboard
+// call -- a viewer that has asked for no frame yet still hears of a copy.
+// NULL when four screens are shared already.
+static struct caster *caster_join(int from) {
+    struct caster *c = from ? caster_of(from) : 0;
+    if (c || !from) return c;
+    c = caster_of(0);
+    if (!c) return 0;
+    k_memset(c, 0, sizeof *c);
+    c->pid = from;
+    c->full = 1;
+    c->cursor_dirty = 1;
+    return c;
+}
+
+// --- who may capture (abi/win_proto.h's rule) ----------------------------
+
+int wm_screenshot_allowed(int from, int pid) {
+    if (caster_of(from) && from) return 1;   // passed when it first captured
+    // Looked up once: owners makes the account before the desktop starts.
+    static int remoted_uid = -2;
+    if (remoted_uid == -2) {
+        struct passwd *pw = getpwnam("remoted");
+        remoted_uid = pw ? (int)pw->pw_uid : -1;
+    }
+    struct upeer p;
+    if (!upeer_of(pid, &p)) return 0;
+    return p.euid == 0 || p.euid == (uint32_t)geteuid() ||
+           (remoted_uid >= 0 && p.euid == (uint32_t)remoted_uid);
+}
+
+// --- a caster's clipboard (WIN_REQ_CLIPBOARD) ------------------------------
+
+static uint32_t g_clip_serial;
+
+void wm_screenshot_clip_watch(void) {
+    int any = 0;
+    for (int i = 0; i < CASTERS; i++) any |= g_cast[i].pid != 0;
+    if (!any) return;
+    uint32_t s = uclip_peek_serial();   // a read of the mapped page, no syscall
+    if (s == g_clip_serial) return;
+    g_clip_serial = s;
+    for (int i = 0; i < CASTERS; i++)
+        if (g_cast[i].pid) notify(&g_cast[i], WIN_CAST_CLIPBOARD);
+}
+
+static void *map_shot_named(int clip, int from, uint64_t bytes);
+
+int wm_screenshot_clipboard(int from, int op, int len, int capacity, uint32_t *serial) {
+    struct caster *c = caster_join(from);
+    if (c) c->notified &= ~WIN_CAST_CLIPBOARD;
+    int rc = 0;
+    if (op == WIN_CLIP_GET || op == WIN_CLIP_SET) {
+        if (capacity <= 0 || (op == WIN_CLIP_SET && (len < 0 || len > capacity))) return -EINVAL;
+        char *buf = map_shot_named(1, from, (uint64_t)capacity);
+        if (!buf) return -ENOENT;
+        if (op == WIN_CLIP_SET) {
+            rc = uclip_set_text(buf, len) ? 0 : -ENOSPC;
+        } else {
+            static struct uclip cl;
+            int n = 0;
+            const char *t = uclip_load(&cl) ? uclip_text(&cl, &n) : 0;
+            if (t && n > capacity) rc = -ENOSPC;
+            else if (t) {
+                k_memcpy(buf, t, (size_t)n);
+                rc = n;
+            }
+            uclip_free(&cl);
+        }
+        unmap(buf, (uint64_t)capacity);
+    } else if (op != WIN_CLIP_SERIAL) {
+        return -EINVAL;
+    }
+    // Every caster is nudged for a SET, the setter too: it knows this
+    // serial as its own and skips the echo, and another viewer must hear.
+    *serial = uclip_peek_serial();
+    if (op == WIN_CLIP_SET) wm_screenshot_clip_watch();   // now, not at the next frame
+    return rc;
+}
+
+// The object a client made and granted for `from`: its capture buffer,
+// or with `clip` its clipboard's.
+static void *map_shot_named(int clip, int from, uint64_t bytes) {
     char name[WIN_SHOT_NAME_MAX];
-    snprintf(name, sizeof name, WIN_SHOT_NAME_FMT, from);
+    snprintf(name, sizeof name, clip ? WIN_CLIP_NAME_FMT : WIN_SHOT_NAME_FMT, from);
     int fd = sys_shm_open(name, 0, 0);
     if (fd < 0) return 0;
     void *p = sys_mmap(0, bytes, SYS_PROT_READ | SYS_PROT_WRITE, SYS_MAP_SHARED, fd, 0);
@@ -206,18 +292,13 @@ static void *map_shot(int from, uint64_t bytes) {
     return p == (void *)-1 ? 0 : p;
 }
 
+static void *map_shot(int from, uint64_t bytes) { return map_shot_named(0, from, bytes); }
+
 // WIN_SHOT_DAMAGE: copy what the caster is owed into its mirror.
 static int capture_damage(int from, unsigned flags, int capacity_px, struct win_shot *size,
                           struct win_damage *out) {
-    struct caster *c = caster_of(from);
-    if (!c) {
-        c = caster_of(0);
-        if (!c) return -EBUSY;   // four screens shared already
-        k_memset(c, 0, sizeof *c);
-        c->pid = from;
-        c->full = 1;
-        c->cursor_dirty = 1;
-    }
+    struct caster *c = caster_join(from);
+    if (!c) return -EBUSY;   // four screens shared already
     c->pointer = (flags & WIN_SHOT_POINTER) != 0;
     c->want_pos = (flags & WIN_SHOT_POINTER_POS) != 0;
     c->notified &= ~WIN_CAST_POINTER;

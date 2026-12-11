@@ -65,6 +65,12 @@ compositor's frame is not what is on screen, so the answer is `a
 fullscreen program has the display` rather than a picture of whatever
 was there before.
 
+**Only the desktop's own account may capture it** -- the person signed
+in, root, and `remoted` (a remote desktop session); any other account's
+`screenshot` is told `only the desktop's own account may capture it`,
+and the compositor logs the refusal. A telnet login as the person
+captures their desktop; one as somebody else does not.
+
 ## Exit status
 
 0 on success. 1 with a sentence on stdout otherwise -- no desktop

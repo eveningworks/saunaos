@@ -4,17 +4,18 @@
 // /bin/remoted's parts, shared through one header (userland/apps/system/toywm/'s
 // shape): rd_vnc.c speaks RFB to one viewer, rd_enc.c turns pixels into
 // RFB rectangles. userland/services/remoted/remoted.c is the listener and the session
-// entry point; /etc/remote.conf is net/uremote.h's, shared with System
-// Settings and the tray.
+// entry point; /etc/remote.conf and remoted's own UREMOTE_STATE are
+// net/uremote.h's, shared with System Settings and the tray.
 
 #include <stdint.h>
 #include <stddef.h>
 #include "net/uremote.h"   // the config, who may connect
 
 // VeNCrypt's identity: made by the listener on first need, kept, and
-// trusted by viewers by its fingerprint (utls.h).
-#define RD_TLS_KEY "/etc/remote.key"
-#define RD_TLS_CRT "/etc/remote.crt"
+// trusted by viewers by its fingerprint (utls.h). In remoted's home: the
+// key is the account's alone (0600).
+#define RD_TLS_KEY UREMOTE_DIR "/remote.key"
+#define RD_TLS_CRT UREMOTE_DIR "/remote.crt"
 
 // Logs to fd 2 -- the kernel log. NEVER stdout: in a session fd 1 is
 // the viewer's socket.

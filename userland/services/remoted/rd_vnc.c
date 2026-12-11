@@ -39,7 +39,6 @@
 #include "base/uwmchan.h"
 #include "utls.h"
 #include "query_abi.h"   // QUERY_REMOTE_STATUS
-#include "media/uclip.h"
 #include "base/ucharset.h"
 #include "base/uinflate.h"   // the Extended Clipboard's zlib
 
@@ -74,7 +73,9 @@ struct vnc {
     uint8_t dirty[TILES_Y_MAX][TILES_X_MAX];   // differs from what the viewer has
     uint8_t buttons;
     int view_only;
-    unsigned clip_seen;       // the clipboard serial the viewer has, or set itself
+    uint32_t clip_seen;       // the clipboard serial the viewer has, or set itself
+    uint32_t clip_now;        // the serial the compositor last told of
+    int clip_ok;              // the clipboard's object is made (ushot_clip_open())
     int ext_clip;             // the viewer listed the Extended Clipboard...
     uint32_t ext_caps;        // ...and these actions in its Caps (0 until they come)
     int tls_ready;            // this machine has a key to offer VeNCrypt with
@@ -736,6 +737,31 @@ static int skip(uint32_t n) {
 // Past it a copy stays on its own side, and says so in the log.
 #define RD_CLIP_MAX (256 * 1024)
 
+// THE CLIPBOARD IS THE PERSON'S AND THIS IS `remoted`: both ways go
+// through the compositor (media/ushot.h's ushot_clip_*), never clipboardd.
+// This machine's text, or NULL (files, a picture, nothing); the viewer
+// has its serial from here on.
+static const char *clip_text(struct vnc *v, int *n) {
+    const char *t = 0;
+    uint32_t serial = 0;
+    int r = v->clip_ok ? ushot_clip_get(&v->shot, &t, &serial) : 0;
+    if (r == -ENOSPC) rd_log("remoted: vnc: this clipboard is past RD_CLIP_MAX -- not sent\n");
+    if (r >= 0 || r == -ENOSPC) v->clip_seen = v->clip_now = serial;
+    *n = r > 0 ? r : 0;
+    return r > 0 ? t : 0;
+}
+
+// The viewer's text onto this machine's clipboard; its own copy is not
+// echoed back to it.
+static void clip_put(struct vnc *v, const char *t, int n) {
+    uint32_t serial = 0;
+    if (!v->clip_ok || ushot_clip_set(&v->shot, t, n, &serial) < 0) {
+        rd_log("remoted: vnc: the viewer's clipboard did not fit on this one\n");
+        return;
+    }
+    v->clip_seen = v->clip_now = serial;
+}
+
 // ClientCutText: the viewer copied `n` bytes. A view-only viewer's are
 // read and dropped, as TigerVNC and x11vnc drop them.
 static int cut_text_in(struct vnc *v, uint32_t n) {
@@ -745,25 +771,19 @@ static int cut_text_in(struct vnc *v, uint32_t n) {
     if (v->view_only || n > sizeof raw) return skip(n);
     if (!read_full(raw, n)) return 0;
     long len = ucharset_latin1_to_utf8(u8, sizeof u8, raw, n);
-    if (len < 0 || !uclip_set_text(u8, (int)len)) {
-        rd_log("remoted: vnc: the viewer's clipboard did not fit on this one\n");
-        return 1;
-    }
-    v->clip_seen = uclip_peek_serial();   // the viewer has it: no echo
+    if (len < 0) rd_log("remoted: vnc: the viewer's clipboard did not fit on this one\n");
+    else clip_put(v, u8, (int)len);
     return 1;
 }
 
 // ServerCutText when this machine's clipboard changed. 0 on a write
 // failure (the viewer has gone).
 static int cut_text_out(struct vnc *v) {
-    static struct uclip c;
     static uint8_t msg[8 + RD_CLIP_MAX + 1];
-    v->clip_seen = uclip_peek_serial();
     int n;
-    const char *t = uclip_load(&c) ? uclip_text(&c, &n) : 0;
-    if (!t) { uclip_free(&c); return 1; }   // files, or empty: nothing a viewer can take
+    const char *t = clip_text(v, &n);
+    if (!t) return 1;   // files, or empty: nothing a viewer can take
     long len = ucharset_utf8_to_latin1((char *)msg + 8, sizeof msg - 8, t, (size_t)n, '?');
-    uclip_free(&c);
     if (len < 0) {
         rd_log("remoted: vnc: this clipboard is past RD_CLIP_MAX -- not sent\n");
         return 1;
@@ -810,15 +830,9 @@ static int ext_caps_out(void) {
 // Provide this machine's text: none (files, or empty) is a Provide of no
 // format, which tells the viewer there is nothing.
 static int ext_provide_out(struct vnc *v) {
-    static struct uclip c;
-    v->clip_seen = uclip_peek_serial();
     int n = 0;
-    const char *t = uclip_load(&c) ? uclip_text(&c, &n) : 0;
-    if (t && n > RD_CLIP_MAX) {
-        rd_log("remoted: vnc: this clipboard is past RD_CLIP_MAX -- not sent\n");
-        t = 0;
-    }
-    if (!t) { uclip_free(&c); return ext_out(XC_PROVIDE, 0, 0); }
+    const char *t = clip_text(v, &n);
+    if (!t) return ext_out(XC_PROVIDE, 0, 0);
     size_t lines = 0;
     for (int i = 0; i < n; i++) lines += t[i] == '\n';
     size_t raw_n = 4 + (size_t)n + lines + 1, cap = udeflate_bound(raw_n);
@@ -835,18 +849,14 @@ static int ext_provide_out(struct vnc *v) {
         put_be32(raw, (uint32_t)(k - 4));
         if (udeflate_into(raw, k, UINFLATE_ZLIB, z, cap, &zn) == 0) ok = ext_out(XC_PROVIDE | XC_TEXT, z, (uint32_t)zn);
     }
-    uclip_free(&c);
     free(raw);
     free(z);
     return ok;
 }
 
 static int ext_notify_out(struct vnc *v) {
-    static struct uclip c;
-    v->clip_seen = uclip_peek_serial();
     int n = 0;
-    int has = uclip_load(&c) && uclip_text(&c, &n);
-    uclip_free(&c);
+    int has = clip_text(v, &n) != 0;
     return ext_out(XC_NOTIFY | (has ? XC_TEXT : 0), 0, 0);
 }
 
@@ -882,11 +892,8 @@ static void ext_provide_in(struct vnc *v, const uint8_t *z, uint32_t n) {
         u8[k++] = ch;
     }
     free(t.buf);
-    if (k == (size_t)-1 || !uclip_set_text(u8, (int)k)) {
-        rd_log("remoted: vnc: the viewer's clipboard did not fit on this one\n");
-        return;
-    }
-    v->clip_seen = uclip_peek_serial();   // the viewer has it: no echo
+    if (k == (size_t)-1) rd_log("remoted: vnc: the viewer's clipboard did not fit on this one\n");
+    else clip_put(v, u8, (int)k);
 }
 
 // One Extended Clipboard message from the viewer, `n` bytes.
@@ -1010,7 +1017,14 @@ int rd_vnc_session(const struct uremote_conf *c, uint32_t peer) {
     v.tx = (v.w + CMP_TILE - 1) / CMP_TILE;
     v.ty = (v.h + CMP_TILE - 1) / CMP_TILE;
     v.damage_pending = v.cursor_dirty = 1;
-    v.clip_seen = uclip_peek_serial();   // sent when it CHANGES, as every server does
+    // Sent when it CHANGES, as every server does. No object, no clipboard:
+    // the screen is still shared.
+    v.clip_ok = ushot_clip_open(&v.shot, RD_CLIP_MAX) == 0;
+    if (!v.clip_ok || ushot_clip_serial(&v.shot, &v.clip_seen) < 0) {
+        rd_log("remoted: vnc: %s: no clipboard to share\n", ip);
+        v.clip_ok = 0;
+    }
+    v.clip_now = v.clip_seen;
     v.st_t0 = now_ns();
     int ok = 1;
     while (ok) {
@@ -1032,8 +1046,12 @@ int rd_vnc_session(const struct uremote_conf *c, uint32_t peer) {
             set_status(&v);
             rd_log("remoted: vnc: %s now %s\n", ip, v.view_only ? "view only" : "in control");
         }
-        if (uclip_peek_serial() != v.clip_seen && !clip_changed_out(&v)) break;
         int bits = ushot_events(&v.shot);
+        if ((bits & WIN_CAST_CLIPBOARD) && v.clip_ok) ushot_clip_serial(&v.shot, &v.clip_now);
+        if (v.clip_now != v.clip_seen) {
+            v.clip_seen = v.clip_now;   // once, even when the read fails
+            if (!clip_changed_out(&v)) break;
+        }
         if (bits & WIN_CAST_DAMAGE) v.damage_pending = 1;
         if (bits & WIN_CAST_CURSOR) v.cursor_dirty = 1;
         if (bits & WIN_CAST_POINTER) v.damage_pending = 1;   // the capture says where

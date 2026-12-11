@@ -1729,16 +1729,44 @@ static void req_drag_feedback(int from, struct wmchan_msg *m) {
 // got: a WINDOW capture's size is the compositor's answer, not
 // the client's question, and a refusal has to be told apart
 // from an unwritten buffer.
+// THE CAPTURE RULE (wm_screenshot_allowed()), said for the first few
+// refusals: a program whose capture fails with no line anywhere looks
+// like a broken compositor.
+static int capture_allowed(int from) {
+    int pid = uchan_server_peer_pid(&g_chan, from);
+    if (wm_screenshot_allowed(from, pid)) return 1;
+    static int said;
+    if (said < 8) {
+        said++;
+        wm_logf("wm: capture refused for pid %d -- not this desktop's account, root or remoted\n", pid);
+    }
+    return 0;
+}
+
 static void req_screenshot(int from, struct wmchan_msg *m) {
     struct wmchan_msg r;
     k_memset(&r, 0, sizeof r);
     r.type = WIN_REQ_SCREENSHOT;
     r.shot = m->shot;
-    if (m->a == WIN_SHOT_SCREEN && ((unsigned)m->b & WIN_SHOT_DAMAGE)) {
+    if (!capture_allowed(from))
+        r.a = -EPERM;
+    else if (m->a == WIN_SHOT_SCREEN && ((unsigned)m->b & WIN_SHOT_DAMAGE)) {
         r.a = wm_screenshot_damage(from, (unsigned)m->b, m->c, &r.shot, &r.damage);
         wm_screenshot_pointer(&r.b, &r.c);   // WIN_SHOT_POINTER_POS's answer
     } else
         r.a = wm_screenshot_capture(from, m->a, (unsigned)m->b, m->c, &r.shot);
+    uchan_server_reply(&g_chan, from, &r, sizeof r);
+}
+
+// A screen sharer's clipboard, under the capture rule (abi/win_proto.h).
+static void req_clipboard(int from, struct wmchan_msg *m) {
+    struct wmchan_msg r;
+    k_memset(&r, 0, sizeof r);
+    r.type = WIN_REQ_CLIPBOARD;
+    uint32_t serial = 0;
+    if (!capture_allowed(from)) r.a = -EPERM;
+    else r.a = wm_screenshot_clipboard(from, m->a, m->b, m->c, &serial);
+    r.b = (int32_t)serial;
     uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
 
@@ -1951,6 +1979,7 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_DRAG_END] = req_drag_end,
     [WIN_REQ_DRAG_FEEDBACK] = req_drag_feedback,
     [WIN_REQ_SCREENSHOT] = req_screenshot,
+    [WIN_REQ_CLIPBOARD] = req_clipboard,
     [WIN_REQ_CREATE] = req_create,
     [WIN_REQ_PRESENT] = req_present,
     [WIN_REQ_POPUP] = req_popup,
@@ -1999,6 +2028,7 @@ void wm_client_chan_pump(void) {
             if (windows[w]->client_pid == gone[i])
                 on_window_destroyed(gone[i], windows[w]->client_win);
     }
+    wm_screenshot_clip_watch();   // a screen sharer hears of a new copy
 
     // BOUNDED, as wm_rawin_pump() is: clients refill their rings while
     // this drains them, and "until empty" can starve the frame. What is

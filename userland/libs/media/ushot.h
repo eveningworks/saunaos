@@ -45,6 +45,8 @@ struct ushot {
     struct uchan_client own;   // used only when this opened its own
     struct uchan_client *chan;
     int chan_owned;
+    char *clip;                // ushot_clip_open()'s object, `clip_cap` bytes
+    int clip_cap;
 };
 
 // Connects to the compositor and allocates the shared buffer. Returns 0,
@@ -116,6 +118,22 @@ int ushot_cursor(struct ushot *s, uint32_t *out, int cap, int *w, int *h, int *h
 // Drains the compositor's events; returns the WIN_CAST_* bits seen (what
 // changed since the last damage or cursor capture). Never blocks.
 int ushot_events(struct ushot *s);
+
+// --- the person's clipboard, for a screen sharer (WIN_REQ_CLIPBOARD) ----
+//
+// A remote desktop session runs as another account than the person whose
+// screen it shares, so it reaches their clipboard THROUGH THE COMPOSITOR,
+// under the capture rule. TEXT ONLY. ushot_clip_open() makes the object
+// the text travels in, `cap` bytes; WIN_CAST_CLIPBOARD from
+// ushot_events() says the clipboard changed. Each call returns as the
+// reply's `a` (abi/win_proto.h) and fills `*serial`.
+int ushot_clip_open(struct ushot *s, int cap);
+int ushot_clip_serial(struct ushot *s, uint32_t *serial);
+// The text, in the object: `*text` stays good until the next call, and is
+// NOT NUL-terminated. Returns its length; 0 when the clipboard holds none.
+int ushot_clip_get(struct ushot *s, const char **text, uint32_t *serial);
+// Puts `n` bytes of text on it; `*serial` is the serial of this copy.
+int ushot_clip_set(struct ushot *s, const char *text, int n, uint32_t *serial);
 
 void ushot_close(struct ushot *s);
 

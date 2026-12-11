@@ -91,7 +91,7 @@ static void reconcile(struct listener *l, int want, const char *proto) {
 }
 
 // VeNCrypt's key and certificate, made HERE rather than in a session so
-// no viewer waits on it, and the fingerprint recorded in /etc/remote.conf
+// no viewer waits on it, and the fingerprint recorded in UREMOTE_STATE
 // for System Settings to show. A viewer checks the certificate against
 // what it DIALLED, so the certificate names this machine's addresses and
 // is re-made when they change (a DHCP lease, a cable).
@@ -136,7 +136,7 @@ static void identity(const struct uremote_conf *c) {
     // (a restore, an editor) loses the key until remoted puts it back --
     // and such a write moves the file's generation, which runs this.
     if (fp[0] && strcmp(fp, c->vnc.fingerprint) != 0)
-        uconf_set_in(UREMOTE_CONF, "vnc", "fingerprint", fp);
+        uremote_set_fingerprint(fp);
 }
 
 // This machine's addresses, as one string: what the certificate names
@@ -168,7 +168,7 @@ static int serve(void) {
     // Disk page showed it). SYS_FS_GENERATION_OF moves on any write,
     // rename or delete of the file, so a switch in System Settings still
     // applies on the next pass.
-    long long seen_gen = -1, seen_secret = -1;
+    long long seen_gen = -1, seen_secret = -1, seen_state = -1;
     static char seen_addr[UTLS_NAMES_MAX * 16];
     unsigned long long id_ns = 0;
     for (;;) {
@@ -176,14 +176,17 @@ static int serve(void) {
         while (sys_waitpid_nohang(-1, &code) > 0) if (live > 0) live--;
 
         static struct uremote_conf c;   // static: kilobytes, and one loop
-        // The password lives in its own file: a new one changes only it.
+        // The password lives in its own file: a new one changes only it;
+        // the trusted list in this account's own (UREMOTE_STATE).
         long long gen = sys_fs_generation_of(UREMOTE_CONF);
         long long secret = sys_fs_generation_of(UREMOTE_SECRET);
-        int reloaded = gen <= 0 || gen != seen_gen || secret != seen_secret;
+        long long state = sys_fs_generation_of(UREMOTE_STATE);
+        int reloaded = gen <= 0 || gen != seen_gen || secret != seen_secret || state != seen_state;
         if (reloaded) {
             uremote_load(&c);
             seen_gen = gen;
             seen_secret = secret;
+            seen_state = state;
         }
         reconcile(&vnc, c.vnc.enabled ? c.vnc.port : 0, "vnc");
         if (c.vnc.enabled && c.vnc.encryption != UREMOTE_ENC_OFF) {

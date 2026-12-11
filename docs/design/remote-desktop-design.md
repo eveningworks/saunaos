@@ -114,8 +114,9 @@ own reader, which this TCP stack's retransmission timers need.
 3. **BUILT (2026-10-08)** -- TLS on the server side: VeNCrypt 0.2 with
    X509Vnc and X509Plain, over `utls_accept()` (mbedTLS with
    `MBEDTLS_SSL_SRV_C`, in `/lib/libssl.so`). An ECDSA P-256 key made once
-   (`/etc/remote.key`) and refused on weak randomness; a self-signed
-   certificate (`/etc/remote.crt`) that names the machine's IPv4
+   (`/etc/remote.key`; `/var/lib/remoted/remote.key` since remoted runs
+   as its own account) and refused on weak randomness; a self-signed
+   certificate (`remote.crt`, beside it) that names the machine's IPv4
    addresses, `127.0.0.1` and `SaunaOS`, remade by the listener when an
    address changes and BYTE-IDENTICAL for the same names (RFC 6979
    signatures, the serial from the key's hash, fixed dates), so its
