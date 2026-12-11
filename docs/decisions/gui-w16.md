@@ -1866,5 +1866,6 @@ the reference VM's MS-DOS 6.22.
   written here, as it was before the source was open. The MIT licence
   would allow more; one way of writing the layer keeps it reviewable.
 - **Read when a question comes up**, not swept against the whole layer:
-  a clone is local-only (its own scratch folder), and fetching it
-  reaches github.com, reported as testing's network use is.
+  the clone is kept local-only beside the other fixtures
+  (`saunaos-other/msdos-source`), and fetching or updating it reaches
+  github.com, reported as testing's network use is.
