@@ -16,12 +16,16 @@ player in two music disks' folders) in Music disks, and `loose` (X.COM) in none:
     under Games/ in the sidebar;
   - dragging: loose dropped ONTO the closed Music disks row is in it; Music disks dragged into the gap above
     Games moves its three folders ahead as one block; games1 dragged between All DOS and Music disks leaves
-    Games for no category, first in the list.
+    Games for no category, first in the list;
+  - with 120 folders, dragging the sidebar's thumb scrolls it and lists the folder again at most twice (the press
+    and the release), not once per motion: each listing reads the panel's files, and a drag fell behind the
+    pointer on the ASUS.
 
   python3 tools/tests/gui/retro_category_test.py
 Positive control (mutate.py): make in_cat() answer 0 -- the Music disks list check reddens; make prog_title()
 skip the dup_file rule -- the "mus2" search reddens; make build_sidebar_as() ignore cat_closed() -- the closed
-checks redden; make side_can_drop_on() answer 0 -- the onto-a-category drag reddens.
+checks redden; make side_can_drop_on() answer 0 -- the onto-a-category drag reddens; drop on_widget's MOTION/WHEEL
+skip for ID_SIDEBAR -- the thumb drag's listing check reddens.
 """
 
 RUNNER = {
@@ -33,6 +37,7 @@ import argparse
 import os
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -40,6 +45,7 @@ from gui_debug import DebugConsole, enter_gui   # noqa: E402
 from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
 from harness import Results, poll               # noqa: E402
+from scroll_test import shot, thumb             # noqa: E402
 
 TITLE = "Retro Launcher"
 APP = "/bin/wm/apps/retrolauncher"
@@ -48,6 +54,8 @@ W16CONF = "/home/user/.config/win16.conf"
 STATE = "/home/user/.config/retrolauncher.conf"
 PROG_DIR = "/home/user/.config/win16"
 K_LEFT = "0xf784"
+MANY = 120               # folders: the thumb well under half the track, which thumb() needs
+DRAG_STEPS = 24
 
 
 def sidebar(dbg):
@@ -106,6 +114,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     port_guard.add_instance_args(ap)
     ap.add_argument("--in-gui", action="store_true")
+    ap.add_argument("--tmp", default=tempfile.gettempdir())
     args = ap.parse_args()
     port_guard.resolve_instance(args, "retro_category_test")
     res = Results()
@@ -212,6 +221,28 @@ def main():
     drag(6, 4 * rh + 1, "games1 dragged between All DOS and Music disks leaves Games for no category, first",
          ["All DOS programs", "games1", "Music disks/"], {"folder1": f"{FIX}/games1"})
     res.check("...and games1 is in no category", "folder1_cat" not in conf_keys(), f"{conf_keys()}")
+
+    # --- a thumb drag lists nothing again: every motion reaches on_widget, and the panel reads files ------------
+    dbg.close_window(TITLE)
+    many = [f"{FIX}/many{i}" for i in range(MANY)]
+    dbg.send("sh mkdir " + " ".join(many))
+    lines = ["folders=%d" % MANY] + [f"folder{i + 1}={d}" for i, d in enumerate(many)]
+    dbg.write_lines(W16CONF, lines)
+    dbg.logs("retrolauncher:", clear=True)
+    win = dbg.spawn(APP, TITLE)
+    w = poll(lambda: dbg.widgets(TITLE).get("folders"), 10, 0.3) if win else None
+    sx, sy, ww, wh = (w["screen"]["x"], w["screen"]["y"], w["w"], w["h"]) if w else (0, 0, 0, 0)
+    top = thumb(shot(qmp, args.tmp), sx, sy, ww, wh) if w else None
+    if res.check(f"{MANY} folders give the sidebar a thumb to drag", top is not None, f"widget {w}"):
+        n = len(dbg.logs("retrolauncher: folder:", clear=False))
+        bx, y0 = sx + ww - 2, sy + (top[0] + top[1]) // 2
+        dbg.drag(bx, y0, bx, y0 + wh // 2, steps=DRAG_STEPS)
+        moved = lambda t: t is not None and t[0] > top[0] + 20   # noqa: E731
+        mid = poll(lambda: (lambda t: t if moved(t) else None)(thumb(shot(qmp, args.tmp), sx, sy, ww, wh)), 6, 0.3)
+        res.check("dragging the sidebar's thumb scrolls it", mid is not None, f"{top} -> no move")
+        relisted = len(dbg.logs("retrolauncher: folder:", clear=False)) - n
+        res.check(f"...and its {DRAG_STEPS} motions list the folder again at most at the press and the release",
+                  relisted <= 2, f"{relisted} 'folder:' lines")
     dbg.close_window(TITLE)
     for cmd in (f"rm -r {FIX}", f"rm -r {PROG_DIR}", f"rm {W16CONF}", f"rm {STATE}"):
         dbg.send("sh " + cmd)

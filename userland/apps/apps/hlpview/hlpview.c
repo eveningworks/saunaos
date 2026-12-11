@@ -328,8 +328,11 @@ static void keywords_rebuild(void) {
     g_kwlist.selected = g_nkw_shown ? 0 : -1;
 }
 
+static int g_kw_row = -2;   // the keyword row the topics list is for
+
 static void topics_for_keyword(int row) {
     const struct uhlp *h = cur_help();
+    g_kw_row = row;
     free(g_top_items); free(g_top_idx);
     g_top_items = NULL; g_top_idx = NULL; g_ntop = 0;
     if (h && row >= 0 && row < g_nkw_shown) {
@@ -918,7 +921,8 @@ static void on_widget(struct uapp *a, int id, int reason) {
         topics_for_keyword(g_kwlist.selected);
         break;
     case ID_KEYWORDS:
-        topics_for_keyword(g_kwlist.selected);
+        // A thumb drag's every motion lands here: the topics are listed again only for a new keyword.
+        if (g_kwlist.selected != g_kw_row) topics_for_keyword(g_kwlist.selected);
         if (reason == UUI_REASON_RELEASE && g_ntop == 1) go(g_cf, g_top_idx[0]);
         break;
     case ID_TOPICS:

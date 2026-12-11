@@ -3628,16 +3628,21 @@ static void on_widget(struct uapp *a, int id, int reason) {
     case ID_TOOLBAR: if ((code = uui_toolbar_take_code(&g_tb)) > 0) command(a, code); break;
     case ID_SIDEBAR:
         if (reason == UUI_REASON_DROP) { side_dropped(); break; }
+        // A thumb drag's every motion lands here too, and the panel reads files: the bar and the wheel choose nothing.
+        if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;
         build_view(); fill_panel(); log_list("folder");
         break;
     case ID_WINBAR:  if (uui_infobar_take(&g_winbar)) command(a, CMD_INSTALL); break;
     case ID_GRID:
+        if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;   // as the sidebar's
         sync_sel();
         if (g_grid.selected != g_panel_for) { g_panel_for = g_grid.selected; g_pscroll = 0; }
         fill_panel();
         if ((code = uui_grid_take(&g_grid)) >= 0) command(a, CMD_RUN);
         break;
     case ID_TABLE:
+        // As the sidebar's; a column's new width is saved once, at the release.
+        if (reason == UUI_REASON_MOTION || reason == UUI_REASON_WHEEL) break;
         sync_sel();
         if (g_table.selected != g_panel_for) { g_panel_for = g_table.selected; g_pscroll = 0; }
         // A header click re-sorted the table, or a column was chosen or moved: the other view and the file follow.
