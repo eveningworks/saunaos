@@ -1118,6 +1118,40 @@ static int f00(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_NORMAL); retur
 static int f0d(struct dos16 *d) { (void)d; return 0; }    // disk reset: nothing is cached
 static int f2e(struct dos16 *d) { d->verify = (uint8_t)(d->cpu.r[R_AX].w & 1); return 0; }   // verify on, off
 static int f54(struct dos16 *d) { set_al(d, d->verify); return 0; }
+
+// 2Ch, 2Dh: the time of day is the BIOS's tick count (40:6C), as MS-DOS's CLOCK$ keeps it -- EMULATED
+// time, like INT 1Ah's 00h, with hundredths (a tick is ~5.5). A program timing itself by 2Ch must not
+// see the host's clock: a headless run outran it, and SQ4 sat a minute behind its Wait cursor.
+#define TICK_CS_NUM 6553600u      // centiseconds = ticks x 65536 x 100 / the PIT's 1193182 Hz
+#define TICK_CS_DEN 1193182u
+static uint32_t bda_ticks(struct dos16 *d) {
+    uint32_t a = DOS16_BDA_SEG * 16u + 0x6C;
+    return (uint32_t)rd16(d, a) | (uint32_t)rd16(d, a + 2) << 16;
+}
+static int f2c(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d) * TICK_CS_NUM / TICK_CS_DEN), s = cs / 100;
+    c->r[R_CX].w = (uint16_t)((s / 3600 % 24) << 8 | (s / 60 % 60));
+    c->r[R_DX].w = (uint16_t)((s % 60) << 8 | (cs % 100));
+    return 0;
+}
+static int f2d(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    unsigned h = c->r[R_CX].w >> 8, m = c->r[R_CX].w & 0xFF, s = c->r[R_DX].w >> 8, cs = c->r[R_DX].w & 0xFF;
+    if (h > 23 || m > 59 || s > 59 || cs > 99) {
+        set_al(d, 0xFF);
+        return 0;
+    }
+    uint64_t total = ((uint64_t)(h * 3600 + m * 60 + s) * 100 + cs) * TICK_CS_DEN;
+    uint32_t t = (uint32_t)((total + TICK_CS_NUM - 1) / TICK_CS_NUM), a = DOS16_BDA_SEG * 16u + 0x6C;   // f2c reads it back
+    if (t >= 0x1800B0u) t = 0x1800AFu;                  // 23:59:59.99 rounds up to midnight's count: the tick before
+    wr16(d, a, (uint16_t)t);
+    wr16(d, a + 2, (uint16_t)(t >> 16));
+    d->mem[a + 4] = 0;                                  // 40:70, midnight passed: not now
+    set_al(d, 0);
+    return 0;
+}
+void dos16_clock(struct dos16 *d, uint8_t ah) { (void)(ah == 0x2D ? f2d(d) : f2c(d)); }
 static int f25(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint32_t v = (c->r[R_AX].w & 0xFF) * 4u;
@@ -1775,7 +1809,7 @@ static int fff(struct dos16 *d) {
     return 0;
 }
 
-// The functions by AH; a gap is dosfs16.c's (files, folders, finds, the clock) or, failing that,
+// The functions by AH; a gap is dosfs16.c's (files, folders, finds, the date) or, failing that,
 // stops the program naming the function.
 static int (*const g_fn[256])(struct dos16 *) = {
     [0x00] = f00, [0x01] = f01, [0x02] = f02, [0x06] = f06, [0x07] = f07, [0x08] = f07, [0x09] = f09,
@@ -1784,7 +1818,7 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x3F] = f3f, [0x40] = f3f, [0x42] = f42, [0x44] = f44, [0x45] = f45, [0x46] = f46, [0x48] = f48,
     [0x49] = f49, [0x4A] = f4a, [0x4B] = f4b, [0x4C] = f4c, [0x31] = f31, [0x4D] = f4d, [0x50] = f50, [0x51] = f62, [0x52] = f52, [0x57] = f57,
     [0x58] = f58, [0x5B] = f3c, [0x5D] = f5d, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
-    [0x6C] = f3c, [0x26] = f26, [0x55] = f55, [0x60] = f60, [0x69] = f69, [0xFF] = fff, [0x2E] = f2e, [0x54] = f54,
+    [0x6C] = f3c, [0x26] = f26, [0x55] = f55, [0x60] = f60, [0x69] = f69, [0xFF] = fff, [0x2E] = f2e, [0x54] = f54, [0x2C] = f2c, [0x2D] = f2d,
     [0x0F] = fcb16_int21, [0x10] = fcb16_int21, [0x11] = fcb16_int21, [0x12] = fcb16_int21, [0x13] = fcb16_int21,
     [0x14] = fcb16_int21, [0x15] = fcb16_int21, [0x16] = fcb16_int21, [0x17] = fcb16_int21, [0x21] = fcb16_int21,
     [0x22] = fcb16_int21, [0x23] = fcb16_int21, [0x24] = fcb16_int21, [0x27] = fcb16_int21, [0x28] = fcb16_int21,

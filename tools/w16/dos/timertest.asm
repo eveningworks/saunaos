@@ -2,9 +2,12 @@
 ; as a game drives them: its own INT 8 handler (counting, then EOI itself --
 ; it does not chain), counter 0 reprogrammed to 1000 Hz, and HLT until 500
 ; interrupts have come. Counter 0 is then read through a latch twice, which
-; must count down, and put back to 18.2 Hz with the old vector. It prints
-; "TIMER OK" and ends with 0; the host check also asserts the run took about
-; 500 emulated milliseconds, nearly all of them idle.
+; must count down, and put back to 18.2 Hz with the old vector. Then DOS's
+; clock: 2Ch across 37 BIOS ticks (~2.03 s) must have moved by about 203
+; hundredths -- emulated time, as CLOCK$ counts 40:6C -- and 2Dh's
+; 12:34:56.78 must read back as it was set. It prints "TIMER OK" and ends
+; with 0; the host check also asserts the run took about 2.5 emulated
+; seconds, nearly all of them idle.
         bits 16
         org 0x100
 
@@ -60,15 +63,75 @@ spin:   loop spin
         int 21h
         pop ds
         sti
+
+        call cs_now                     ; DOS's time across 37 ticks of the BIOS's
+        mov si, ax
+        push ds
+        mov ax, 40h
+        mov ds, ax
+        mov bx, [6Ch]
+ticks:  hlt
+        mov ax, [6Ch]
+        sub ax, bx
+        cmp ax, 37
+        jb ticks
+        pop ds
+        call cs_now
+        sub ax, si
+        jns .pos
+        add ax, 6000                    ; a minute turned over
+.pos:   mov dx, s_clock
+        cmp ax, 190
+        jb bad
+        cmp ax, 215
+        ja bad
+
+        mov cx, 0C22h                   ; 2Dh: 12:34:56.78, then 2Ch reads it back
+        mov dx, 384Eh
+        mov ah, 2Dh
+        int 21h
+        mov dx, s_set
+        test al, al
+        jnz bad
+        mov ah, 2Ch
+        int 21h
+        cmp cx, 0C22h
+        jne bad_set
+        cmp dh, 56
+        jne bad_set
+        cmp dl, 78
+        jb bad_set
+        cmp dl, 83                      ; a tick is ~5.5 hundredths
+        ja bad_set
+        mov cx, 0C22h                   ; DL 100: refused, AL FFh
+        mov dx, 3864h
+        mov ah, 2Dh
+        int 21h
+        mov dx, s_set
+        cmp al, 0FFh
+        jne bad
         mov dx, s_ok
         mov ah, 09h
         int 21h
         mov ax, 4C00h
         int 21h
+bad_set:
+        mov dx, s_set
 bad:    mov ah, 09h
         int 21h
         mov ax, 4C01h
         int 21h
+
+; AX: the seconds and hundredths of DOS's time now, 0..5999
+cs_now: mov ah, 2Ch
+        int 21h
+        mov al, dh
+        mov ah, 0
+        mov bl, 100
+        mul bl
+        mov dh, 0
+        add ax, dx
+        ret
 
 int8:   inc word [cs:count]
         push ax
@@ -79,5 +142,7 @@ int8:   inc word [cs:count]
 
 s_ok     db "TIMER OK", 13, 10, "$"
 s_count  db "TIMER: counter 0 does not count down", 13, 10, "$"
+s_clock  db "TIMER: 2Ch did not follow the BIOS's ticks", 13, 10, "$"
+s_set    db "TIMER: 2Dh's time did not read back", 13, 10, "$"
 old8     dd 0
 count    dw 0

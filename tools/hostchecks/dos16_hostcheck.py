@@ -285,6 +285,8 @@ CONTROLS = [
      "batch"),
     ("GOTO finds no label", "command16.c", "            if (!strcasecmp(lab, want)) {", "            if (!strcasecmp(lab, want) && 0) {", "batch"),
     ("the PIT runs at twice its rate", "pc16.c", "#define PIT_HZ 1193182ull", "#define PIT_HZ 2386364ull", "timertest"),
+    ("DOS's time is the host's clock", "dos16.c", "    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)",
+     "    if (d) return w16_dos_file(c) ? -1 : 0;\n    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)", "timertest"),
     ("a control word raises no IRQ 0", "pc16.c", "        if (was_low && t->mode != 0) pc16_irq(d, 0);\n",
      "        (void)was_low;\n", "synctest"),
     ("the 8042 loads its next byte at once", "pc16.c", "    if (d->kbc.obf) d->kbc.ready_ns = pc16_now_ns(d) + KBC_BYTE_NS;",
@@ -778,7 +780,7 @@ INTERPRETED = ("unreal", "rawpm", "gpmjit")
 # up to the program's own few thousand instructions
 TIMING = {
     "keytest": (1100, 1300, 95),
-    "timertest": (500, 505, 95),
+    "timertest": (2530, 2600, 95),
 }
 
 

@@ -294,15 +294,21 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
   `dosfs16.c`'s -- so dup (45h), force-dup (46h) and 67h's bigger table
   share one position as DOS's did. **`dosfs16.c` is `file16.c`'s DOS
   half**, split out so both machines and the host check use it: the
-  drives, paths, the handle table, find, and the clock.
+  drives, paths, the handle table, find, and the date.
 - **The rest of INT 21h a text tool asks**: 0Dh, 34h (InDOS), 37h, 38h and
   65h (the United States, code page 437), 52h (the list of lists: the
   MCB chain, NUL -> CON -> CLOCK$), 58h, 63h, 66h, and dosfs16's 0Eh,
-  19h, 1Ah, 2Ah-2Dh, 2Fh, 36h, 39h-3Bh, 41h, 43h, 47h, 4Eh/4Fh, 56h, 57h,
+  19h, 1Ah, 2Ah, 2Bh, 2Fh, 36h, 39h-3Bh, 41h, 43h, 47h, 4Eh/4Fh, 56h, 57h,
   59h. **The version is 6.22** (stage 0 said 5.00): MS-DOS 6.22's own
   tools refuse anything else, and a program for 5.0 takes 6.22. INT 10h
   gained 01h, 05h, 06h/07h, 08h-0Bh, 10h, 1130h, 12h, 13h and 1Ah; INT
   15h answers "not supported" but 88h and 4Fh.
+- **The time of day (2Ch, 2Dh) is the BIOS's tick count at 40:6C**, as
+  MS-DOS's CLOCK$ and DOSBox keep it: emulated time, with hundredths,
+  read at boot from the CMOS clock and counted by INT 8 -- never the
+  host's clock, which a headless run outruns and a paused window passes
+  (`dos16_clock()`; the shell's TIME uses it too). The date (2Ah, 2Bh)
+  is still the host's, as Windows' own clock is.
 - **Measured against MS-DOS 6.22's own programs** (from the reference
   VM, local only): FIND, FC, SORT (typed lines, ^Z), CHOICE (errorlevel),
   ATTRIB and MEM run to their end. MORE takes only standard input, which
@@ -2042,6 +2048,17 @@ Local-only fixtures from eXoDOS, as sweeps 1 and 2.
   (EXEC, above). The menu's 640x240 16-colour mode, the tables' 320x350
   scrolling playfield and dot-matrix display, the flippers (Shift, Alt,
   Ctrl), the spring (Down arrow) and the SB16 music needed nothing.
+- **Space Quest IV (the CD version, SCI1.1): DOS's time of day.** Its
+  scripts time their waits by 2Ch, called hundreds of times a minute
+  while the Wait cursor showed -- which answered the host's clock to the
+  whole second, so headless the title sat still
+  and the first street kept the Wait cursor for a minute. 2Ch now counts
+  the BIOS's ticks (above). The narrator's speech streams from
+  `D:\RESOURCE.AUD` through AUDBLAST.DRV's SB16 DMA, ADL.DRV plays the
+  music, the icon bar and walking take the mouse (INT 33h's 0Ch
+  handler; the arrow keys move the pointer, as SCI1.1 does), and F5/F7
+  save and restore. Headless, D:'s files come from `--d` (the disc's
+  files extracted); `--cd` alone gives MSCDEX, not a folder.
 
 ## Not planned
 

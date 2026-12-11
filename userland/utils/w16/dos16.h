@@ -671,6 +671,9 @@ void dos16_release(struct dos16 *d);
 // dos16.c: INT 20h and INT 21h, and DOS's INT 1Bh (Ctrl+Break, kept for DOS's next Ctrl-C check).
 int dos16_int21(struct dos16 *d);
 int dos16_int1b(struct dos16 *d);
+// DOS's time of day, 2Ch (read) or 2Dh (set), on the CPU's registers as INT 21h takes them: the BIOS's
+// tick count, so emulated time. The shell's TIME uses it too, so it and a program agree.
+void dos16_clock(struct dos16 *d, uint8_t ah);
 // The running program's end, DOS's way (4Ch, INT 20h, 31h, Ctrl-C): its files closed and memory freed
 // (`how` DOS16_END_RESIDENT keeps both), and its parent resumed after its EXEC -- or, for the first
 // program, the machine's end with `code`.

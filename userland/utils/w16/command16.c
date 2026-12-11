@@ -292,8 +292,7 @@ static void date_now(struct dos16 *d, int *y, int *m, int *dd, int *wd) {
 static void time_now(struct dos16 *d, int *h, int *mi, int *s) {
     struct cpu16 *c = &d->cpu;
     uint16_t ax = c->r[R_AX].w, cx = c->r[R_CX].w, dx = c->r[R_DX].w;
-    c->r[R_AX].w = 0x2C00;
-    w16_dos_file(c);
+    dos16_clock(d, 0x2C);
     *h = c->r[R_CX].w >> 8; *mi = c->r[R_CX].w & 0xFF; *s = c->r[R_DX].w >> 8;
     c->r[R_AX].w = ax; c->r[R_CX].w = cx; c->r[R_DX].w = dx;
 }
@@ -305,7 +304,8 @@ static int clock_set(struct dos16 *d, int date, uint16_t cx, uint16_t dx) {
     c->r[R_AX].w = date ? 0x2B00 : 0x2D00;
     c->r[R_CX].w = cx;
     c->r[R_DX].w = dx;
-    w16_dos_file(c);
+    if (date) w16_dos_file(c);
+    else dos16_clock(d, 0x2D);
     int ok = (c->r[R_AX].w & 0xFF) == 0;
     c->r[R_AX].w = ax; c->r[R_CX].w = ocx; c->r[R_DX].w = odx;
     return ok;
