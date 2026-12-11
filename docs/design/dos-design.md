@@ -2108,6 +2108,20 @@ Local-only fixtures from eXoDOS, as sweeps 1 and 2.
   Locked. On the ASUS (d5d7cbdc0, `drive_c` the game's folder, `cd=`
   its .cue) the intro and crawl run at 100% of real time, 12% idle (105
   MIPS, 92% translated).
+- **Command & Conquer (DOS/4GW, the GDI disc, 1.22): nothing.** The
+  Westwood and Virgin logos, the intro and the side chosen (VQA video
+  with sound), the GDI briefing and landing movies, the first mission
+  (a box drawn round a squad, a move order, the hovercraft's
+  reinforcements, a unit's tooltip) and a save from Options loaded from
+  a fresh title menu needed no change. It asks for its disc by D:'s
+  LABEL (4Eh with attribute 08h on `D:*.*`, wanting `GDI`), which the
+  app gives as the disc's mount folder's name; `dos16_check --d DIR`
+  now labels D: by DIR's name the same way (it was `TESTDISK` for
+  every drive), so headless the disc's files go in a folder called
+  `GDI`. Its pointer is the driver's, so Seamless suits it. On the
+  ASUS (`drive_c` the game's folder, `cd=` CD-1's .iso) the logos,
+  intro and menu run at 100% of real time, 12% idle (180 MIPS, 98%
+  translated).
 
 ## Not planned
 

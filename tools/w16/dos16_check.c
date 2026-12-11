@@ -39,10 +39,12 @@
 //                                  lines (dos16_last_lines()), each after "last ".
 //                                  MOUNT's relative folder is this process's working folder's.
 //                                  --cd FILE makes D: a CD-ROM drive with that disc in it (a .cue, an
-//                                  image) for MSCDEX (cdrom16.c), --d DIR D:'s files.
+//                                  image) for MSCDEX (cdrom16.c), --d DIR D:'s files,
+//                                  labelled by DIR's name (the app's disc is at /media/<label>).
 //   dos16_check render OUT.ppm     a made screen through vga16_render_text(), for the pixel checks
 //   dos16_check fuzz FILE N SEED   N mutated copies through the parser, the loader and 8 ms each,
 //                                  with no drive to touch
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,7 +86,15 @@ const char *w16_drive_root(char d) {
     return (d == 'C' || d == 'c') && g_drive_c[0] ? g_drive_c : 0;
 }
 int w16_drive_label_of(char d, char *out, size_t cap) {
-    if (!w16_drive_root(d)) return 0;
+    if (!w16_drive_root(d) || !strcmp(w16_drive_root(d), W16_NO_DISC)) return 0;
+    if ((d == 'D' || d == 'd') && g_drive_d[0]) {     // the app's rule: a disc mounted at /media/<label>
+        const char *slash = strrchr(g_drive_d, '/');
+        size_t n = 0;
+        for (const char *c = slash && slash[1] ? slash + 1 : g_drive_d; *c && n < 11 && n + 1 < cap; c++)
+            out[n++] = (char)toupper((unsigned char)*c);
+        out[n] = 0;
+        return n > 0;
+    }
     snprintf(out, cap, "TESTDISK");
     return 1;
 }
