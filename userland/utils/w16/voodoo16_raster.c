@@ -1,0 +1,621 @@
+// voodoo16_raster.c -- the Voodoo Graphics' frame buffer interface drawing (docs/design/voodoo-design.md,
+// stage 2): the triangle's parameters as Glide writes them (fixed point, or floats converted as the
+// chip converts them), the triangle walked a scanline at a time, and each pixel through the chip's
+// pipeline in its order -- stipple, depth (Z or W), the TMU's texel (voodoo16_tmu.c), the colour
+// combine with chroma key and alpha mask, the alpha test, fog, alpha blending, dithering to 5-6-5 --
+// and fastfillCMD. Behaviour follows MAME's voodoo_render.cpp and poly.h (BSD-3-Clause, read, not
+// copied); where MAME clamps fog's intermediate (black fog then does nothing), the intermediate is
+// signed and only the result is clamped, as MAME's older Voodoo code and the spec have it.
+//
+// DRAWN AT ONCE, ON THE CALLER'S THREAD: a triangle is finished when its command's write returns,
+// which is what lets voodoo16.c report the chip idle (stage 4 may move this to a thread).
+#include "voodoo16_internal.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+const uint8_t voodoo16_dither4[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+static const uint8_t dither2[16] = {8, 10, 8, 10, 11, 9, 11, 9, 8, 10, 8, 10, 11, 9, 11, 9};
+
+struct voodoo16 *voodoo16_chip_new(void) {
+    struct voodoo16 *v = calloc(1, sizeof *v);
+    if (!v) return 0;
+    v->fb = calloc(1, FB_BYTES);
+    if (!v->fb || voodoo16_tmu_init(&v->tmu0) < 0) {
+        voodoo16_chip_free(v);
+        return 0;
+    }
+    for (int i = 0; i < 32; i++) {                      // the CLUT at power-on: a straight ramp
+        unsigned c = i << 3 | i >> 2;
+        v->clut[i] = c << 16 | c << 8 | c;
+    }
+    v->clut[32] = 0xFFFFFF;
+    v->back = 1;
+    voodoo16_recompute_memory(v);
+    return v;
+}
+
+void voodoo16_chip_free(struct voodoo16 *v) {
+    if (!v) return;
+    free(v->swap_wait);
+    free(v->fb);
+    free(v->tmu0.ram);
+    free(v);
+}
+
+void voodoo16_recompute_memory(struct voodoo16 *v) {
+    uint32_t pages = vbits(v->reg[R_FBIINIT2], 11, 9), step = pages * 0x1000 / 2, mask = FB_PIXELS - 1;
+    v->rowpixels = vbits(v->reg[R_FBIINIT1], 4, 4) * 64;
+    v->rgb[0] = 0;
+    v->rgb[1] = step;
+    if (vbits(v->reg[R_FBIINIT2], 4, 1)) {              // triple buffered, no depth buffer
+        v->rgb[2] = 2 * step;
+        v->aux = ~0u;
+    } else {
+        v->rgb[2] = ~0u;
+        v->aux = 2 * step;
+    }
+    for (int i = 0; i < 3; i++)
+        if (v->rgb[i] != ~0u && v->rgb[i] > mask) v->rgb[i] = mask;
+    if (v->aux != ~0u && v->aux > mask) v->aux = mask;
+    if (v->rgb[2] == ~0u && (v->front == 2 || v->back == 2)) {   // never front and back one buffer
+        if (v->front == 2) v->front = 0;
+        v->back = (v->front + 1) % 2;
+    }
+}
+
+uint16_t *voodoo16_buffer(struct voodoo16 *v, int which) {
+    uint32_t at = which == 0 ? v->rgb[v->front] : which == 1 ? v->rgb[v->back] : which == 2 ? v->aux : ~0u;
+    return at == ~0u ? 0 : v->fb + at;
+}
+
+// --- colours -----------------------------------------------------------------------------------------
+
+struct col { int32_t a, r, g, b; };
+
+static struct col unpack(uint32_t c) {
+    return (struct col){(int32_t)(c >> 24), (int32_t)(c >> 16 & 0xFF), (int32_t)(c >> 8 & 0xFF), (int32_t)(c & 0xFF)};
+}
+
+static int32_t clamp8(int32_t v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+static struct col from565(uint16_t p) {
+    unsigned r = p >> 11, g = p >> 5 & 63, b = p & 31;
+    return (struct col){0xFF, (int32_t)(r << 3 | r >> 2), (int32_t)(g << 2 | g >> 4), (int32_t)(b << 3 | b >> 2)};
+}
+
+// 8-bit components to 5-6-5 through the 4x4 or 2x2 dither (fbzMode bits 8 and 11), the chip's own
+// rounding (MAME's dither_rb()/dither_g(), hardware-verified there).
+uint16_t voodoo16_dither(uint32_t fbzmode, int x, int y, int r, int g, int b) {
+    if (!vbits(fbzmode, 8, 1)) return (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3);
+    unsigned d = (vbits(fbzmode, 11, 1) ? dither2 : voodoo16_dither4)[(y & 3) * 4 + (x & 3)];
+    unsigned rr = ((unsigned)r * 2 - (r >> 4) + (r >> 7) + d) >> 4, bb = ((unsigned)b * 2 - (b >> 4) + (b >> 7) + d) >> 4;
+    unsigned gg = ((unsigned)g * 4 - (g >> 4) + (g >> 6) + d) >> 4;
+    return (uint16_t)(rr << 11 | gg << 5 | bb);
+}
+
+// --- the parameters ----------------------------------------------------------------------------------
+
+// A float register's IEEE bits as fixed point with `frac` fraction bits (MAME's float_to_int32/64()).
+static int64_t from_float(uint32_t data, int frac, int bits64) {
+    int e = (int)vbits(data, 23, 8) - 127 - 23 + frac, lim = bits64 ? 64 : 32;
+    int64_t m = (data & 0x7FFFFF) | 0x800000;
+    if (e < 0) m = e > -lim ? m >> -e : 0;
+    else if (e < lim) m = (int64_t)((uint64_t)m << e);
+    else m = bits64 ? INT64_MAX : 0x7FFFFFFF;
+    if (!bits64) m = (int32_t)(uint32_t)m;
+    return data >> 31 ? -m : m;
+}
+
+static int32_t sext24(uint32_t v) { return (int32_t)(v << 8) >> 8; }
+
+// The S, T and W registers, fixed or float, to their .32 form: S and T from 14.18, W from 2.30. S
+// and T are the TMU's alone; W the FBI's (for depth and fog) and the TMU's (for perspective) each.
+static void st_write(struct voodoo16 *v, unsigned chips, unsigned r, int64_t val) {
+    struct voodoo16_tmu *t = &v->tmu0;
+    int64_t *tmu = 0, *fbi = 0;
+    switch (r) {
+    case R_STARTS: tmu = &t->s; break;
+    case R_STARTT: tmu = &t->t; break;
+    case R_STARTW: tmu = &t->w, fbi = &v->w; break;
+    case R_DSDX: tmu = &t->dsdx; break;
+    case R_DTDX: tmu = &t->dtdx; break;
+    case R_DWDX: tmu = &t->dwdx, fbi = &v->dwdx; break;
+    case R_DSDY: tmu = &t->dsdy; break;
+    case R_DTDY: tmu = &t->dtdy; break;
+    case R_DWDY: tmu = &t->dwdy, fbi = &v->dwdy; break;
+    default: return;
+    }
+    if (fbi && chips & CHIP_FBI) *fbi = val;
+    if (chips & CHIP_TMU0) *tmu = val;
+}
+
+static int is_stw(unsigned r) {
+    unsigned k = r & 7;
+    return r >= R_STARTR && r < R_TRIANGLE && k >= 5;   // startS/T/W, dSdX..dWdX, dSdY..dWdY
+}
+
+// --- the pixel pipeline ------------------------------------------------------------------------------
+
+// Everything a triangle's pixels read, taken from the registers when its command is written.
+struct tri {
+    uint32_t fbzcp, fbzmode, alphamode, fogmode, texmode, zacolor, chromakey, stipple;
+    struct col color0, color1, fogcolor;
+    int clipl, clipr, clipt, clipb, yorigin, textured, send_config;
+    int32_t ax, ay, startr, startg, startb, starta, startz, drdx, dgdx, dbdx, dadx, dzdx, drdy, dgdy, dbdy, dady, dzdy;
+    int64_t startw, dwdx, dwdy;
+    int64_t s0, t0, w0, dsdx, dtdx, dwdx0, dsdy, dtdy, dwdy0;
+    int32_t lodbase;
+    const struct voodoo16_tex *tex;
+    const uint8_t *ram;
+};
+
+// The colour after the iterator: 12.20 to 8 bits, wrapped as the SST-1 does -- 0xFFF (just below
+// zero) to 0, 0x100 (just over) to 0xFF, the rest its low byte. (The clamp of fbzColorPath bit 28 is
+// the Voodoo 2's; the SST-1's register is 28 bits wide.)
+static int32_t iter8(uint32_t it) {
+    uint32_t v = it >> 20;
+    return v == 0xFFF ? 0 : v == 0x100 ? 0xFF : (int32_t)(v & 0xFF);
+}
+
+static int32_t clamped_z(int32_t iterz) {
+    uint32_t r = (uint32_t)iterz >> 12;
+    return r == 0xFFFFF ? 0 : r == 0x10000 ? 0xFFFF : (int32_t)(r & 0xFFFF);
+}
+
+// W as the chip's 16-bit float: 4 bits of leading zeros, 12 of mantissa (MAME's compute_wfloat()).
+static int32_t wfloat(int64_t iterw) {
+    int e = iterw ? __builtin_clzll((uint64_t)iterw) - 16 : 48;
+    if (e < 0) return 0;
+    if (e >= 16) return 0xFFFF;
+    return (int32_t)(((uint32_t)e << 12 | (((uint64_t)iterw >> (35 - e)) ^ 0x1FFF)) + 1);
+}
+
+static int depth_pass(unsigned fn, int32_t src, int32_t dst) {
+    switch (fn) {
+    case 0: return 0;
+    case 1: return src < dst;
+    case 2: return src == dst;
+    case 3: return src <= dst;
+    case 4: return src > dst;
+    case 5: return src != dst;
+    case 6: return src >= dst;
+    default: return 1;
+    }
+}
+
+static int chroma_pass(uint32_t key, struct col c) {
+    return ((uint32_t)c.r << 16 | (uint32_t)c.g << 8 | (uint32_t)c.b) != (key & 0xFFFFFF);
+}
+
+// The colour combine (fbzColorPath, MAME's combine_color()): 0 when chroma key or the alpha mask
+// throws the pixel away. `it` the iterated colour, `tx` the texel, `iterz` for alpha from Z.
+static int combine(struct voodoo16 *v, const struct tri *p, struct col it, struct col tx, int32_t iterz, struct col *out) {
+    uint32_t cp = p->fbzcp;
+    struct col other, local, f, add, c;
+    switch (vbits(cp, 0, 2)) {
+    case 0: other = it; break;
+    case 1: other = tx; break;
+    case 2: other = p->color1; break;
+    default: other = (struct col){0, 0, 0, 0}; break;
+    }
+    if (vbits(p->fbzmode, 1, 1) && !chroma_pass(p->chromakey, other)) {
+        v->reg[R_CHROMAFAIL]++;
+        return 0;
+    }
+    switch (vbits(cp, 2, 2)) {
+    case 0: other.a = it.a; break;
+    case 1: other.a = tx.a; break;
+    case 2: other.a = p->color1.a; break;
+    default: other.a = 0; break;
+    }
+    if (vbits(p->fbzmode, 13, 1) && !(other.a & 1)) {   // the alpha mask
+        v->reg[R_AFUNCFAIL]++;
+        return 0;
+    }
+    int use_c0 = vbits(cp, 7, 1) ? (tx.a & 0x80) != 0 : vbits(cp, 4, 1);
+    local = use_c0 ? p->color0 : it;
+    switch (vbits(cp, 5, 2)) {
+    case 0: local.a = it.a; break;
+    case 1: local.a = p->color0.a; break;
+    case 2: local.a = clamped_z(iterz) >> 8; break;
+    default: local.a = 0xFF; break;                     // W's alpha: the Voodoo 2's
+    }
+    c = vbits(cp, 8, 1) ? (struct col){other.a, 0, 0, 0} : other;
+    if (vbits(cp, 17, 1)) c.a = 0;
+    if (vbits(cp, 9, 1)) c.r -= local.r, c.g -= local.g, c.b -= local.b;
+    if (vbits(cp, 18, 1)) c.a -= local.a;
+    switch (vbits(cp, 10, 3)) {
+    case 1: f = local; break;
+    case 2: f.r = f.g = f.b = other.a; break;
+    case 3: f.r = f.g = f.b = local.a; break;
+    case 4: f.r = f.g = f.b = tx.a; break;
+    default: f.r = f.g = f.b = 0; break;
+    }
+    switch (vbits(cp, 19, 3)) {
+    case 1: case 3: f.a = local.a; break;
+    case 2: f.a = other.a; break;
+    case 4: f.a = tx.a; break;
+    default: f.a = 0; break;
+    }
+    if (!vbits(cp, 13, 1)) f.r ^= 0xFF, f.g ^= 0xFF, f.b ^= 0xFF;
+    if (!vbits(cp, 22, 1)) f.a ^= 0xFF;
+    switch (vbits(cp, 14, 2)) {
+    case 1: add = local; break;
+    case 2: add.r = add.g = add.b = local.a; break;
+    default: add.r = add.g = add.b = 0; break;
+    }
+    add.a = vbits(cp, 23, 2) ? local.a : 0;
+    out->r = clamp8((c.r * (f.r + 1) >> 8) + add.r);
+    out->g = clamp8((c.g * (f.g + 1) >> 8) + add.g);
+    out->b = clamp8((c.b * (f.b + 1) >> 8) + add.b);
+    out->a = clamp8((c.a * (f.a + 1) >> 8) + add.a);
+    if (vbits(cp, 25, 1)) out->a ^= 0xFF;
+    if (vbits(cp, 16, 1)) out->r ^= 0xFF, out->g ^= 0xFF, out->b ^= 0xFF;
+    return 1;
+}
+
+static int alpha_pass(uint32_t am, int32_t a) {
+    int32_t ref = (int32_t)vbits(am, 24, 8);
+    return depth_pass(vbits(am, 1, 3), a, ref);         // the same eight functions
+}
+
+static void fog(const struct voodoo16 *v, struct col *c, struct col fc, uint32_t fbzmode, uint32_t fogmode,
+                uint32_t zacolor, int32_t wf, int32_t iterz, int32_t itera) {
+    struct col f = fc;
+    if (vbits(fogmode, 5, 1)) {                         // constant: the fog colour, added unless fog_mult
+        if (!vbits(fogmode, 2, 1)) f.r += c->r, f.g += c->g, f.b += c->b;
+    } else {
+        int32_t blend = 0;
+        if (vbits(fogmode, 1, 1)) f.r = f.g = f.b = 0;
+        if (!vbits(fogmode, 2, 1)) f.r -= c->r, f.g -= c->g, f.b -= c->b;
+        switch (vbits(fogmode, 3, 2)) {
+        case 0: {                                       // the table, on W's float
+            int32_t d = wf;
+            if (vbits(fbzmode, 16, 1)) {
+                d += (int16_t)zacolor;
+                d = d < 0 ? 0 : d > 0xFFFF ? 0xFFFF : d;
+            }
+            int32_t delta = (v->fogdelta[d >> 10] * ((d >> 2) & 0xFF)) >> 10;
+            blend = v->fogblend[d >> 10] + delta;
+            break;
+        }
+        case 1: blend = itera; break;
+        case 2: blend = clamped_z(iterz) >> 8; break;
+        default: blend = 0xFF; break;
+        }
+        blend++;
+        f.r = f.r * blend >> 8, f.g = f.g * blend >> 8, f.b = f.b * blend >> 8;
+        if (!vbits(fogmode, 2, 1)) f.r += c->r, f.g += c->g, f.b += c->b;
+    }
+    c->r = clamp8(f.r), c->g = clamp8(f.g), c->b = clamp8(f.b);
+}
+
+static int32_t blend_factor(unsigned sel, int32_t sa, int32_t da, int32_t own, int32_t prefog, int32_t other_c) {
+    switch (sel) {
+    case 1: return sa + 1;                              // source alpha
+    case 2: return other_c + 1;                         // the other side's colour
+    case 3: return da + 1;                              // destination alpha
+    case 4: return 256;                                 // one
+    case 5: return 0x100 - sa;
+    case 6: return 0x100 - other_c;
+    case 7: return 0x100 - da;
+    case 15: return own ? (sa < 0x100 - da ? sa : 0x100 - da) + 1 : prefog + 1;   // saturate; colour before fog
+    default: return 0;
+    }
+}
+
+// Alpha blending against the 5-6-5 pixel there (MAME's alpha_blend()).
+static void blend(struct col *c, struct col prefog, uint32_t fbzmode, uint32_t am, int x, int y, uint16_t dpix,
+                  const uint16_t *depth) {
+    struct col d = from565(dpix);
+    int32_t da = 0xFF;
+    if (vbits(fbzmode, 18, 1) && depth) d.a = da = depth[x];
+    if (vbits(fbzmode, 19, 1) && vbits(fbzmode, 8, 1)) {   // dither subtraction
+        unsigned m = (vbits(fbzmode, 11, 1) ? dither2 : voodoo16_dither4)[(y & 3) * 4 + (x & 3)];
+        int32_t s = (int32_t)(15 - m) >> 1;
+        d.r += s, d.g += s >> 1, d.b += s;
+    }
+    int32_t sa = c->a;
+    unsigned ss = vbits(am, 8, 4), ds = vbits(am, 12, 4);
+    int32_t sr = blend_factor(ss, sa, da, 1, 0, d.r), sg = blend_factor(ss, sa, da, 1, 0, d.g),
+            sb = blend_factor(ss, sa, da, 1, 0, d.b);
+    int32_t dr = blend_factor(ds, sa, da, 0, prefog.r, c->r), dg = blend_factor(ds, sa, da, 0, prefog.g, c->g),
+            db = blend_factor(ds, sa, da, 0, prefog.b, c->b);
+    int32_t sa_s = vbits(am, 16, 4) == 4 ? 256 : 0, da_s = vbits(am, 20, 4) == 4 ? 256 : 0;
+    c->r = clamp8((c->r * sr + d.r * dr) >> 8);
+    c->g = clamp8((c->g * sg + d.g * dg) >> 8);
+    c->b = clamp8((c->b * sb + d.b * db) >> 8);
+    c->a = clamp8((c->a * sa_s + d.a * da_s) >> 8);
+}
+
+static void write_pixel(struct voodoo16 *v, uint32_t fbzmode, uint16_t *dest, uint16_t *depth, int x, int y,
+                        struct col c, int32_t depthval) {
+    if (vbits(fbzmode, 9, 1)) dest[x] = voodoo16_dither(fbzmode, x, y, c.r, c.g, c.b);
+    if (vbits(fbzmode, 10, 1) && depth) depth[x] = (uint16_t)(vbits(fbzmode, 18, 1) ? c.a : depthval);
+    v->reg[R_PIXELSOUT]++;
+    v->pixels++;
+}
+
+static int stipple_pass(uint32_t fbzmode, int x, int y, uint32_t *stipple) {
+    if (!vbits(fbzmode, 12, 1)) {                       // rotating: the top bit after a rotate right
+        *stipple = *stipple >> 1 | *stipple << 31;
+        return (int32_t)*stipple < 0;
+    }
+    return *stipple >> ((y & 3) << 3 | (~x & 7)) & 1;
+}
+
+// One scanline of a triangle, pixels [startx, stopx) of row y (MAME's rasterizer()).
+static void span(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase, int y,
+                 int startx, int stopx) {
+    uint32_t fbzmode = p->fbzmode;
+    int scry = vbits(fbzmode, 17, 1) ? p->yorigin - y : y;
+    v->reg[R_PIXELSIN] += (uint32_t)(stopx - startx);
+    if (vbits(fbzmode, 0, 1)) {
+        if (scry < p->clipt || scry >= p->clipb || startx >= p->clipr) return;
+        if (stopx > p->clipr) stopx = p->clipr;
+        if (startx < p->clipl) startx = p->clipl;
+    }
+    // Inside the chip's memory: rows and columns as the 10-bit counters reach them, the buffers' ends.
+    if (scry < 0 || scry > 1023) return;
+    if (startx < 0) startx = 0;
+    if (stopx > 1024) stopx = 1024;
+    uint32_t row = (uint32_t)scry * v->rowpixels;
+    uint16_t *dest = destbase + row, *depth = depthbase ? depthbase + row : 0, *end = v->fb + FB_PIXELS;
+    if (dest + stopx > end) stopx = (int)(end - dest);
+    if (depth && depth + stopx > end) stopx = (int)(end - depth);
+    if (startx >= stopx) return;
+    int32_t dx = startx - (p->ax >> 4), dy = y - (p->ay >> 4);
+    uint32_t ir = (uint32_t)(p->startr + (int64_t)dy * p->drdy + (int64_t)dx * p->drdx) << 8;
+    uint32_t ig = (uint32_t)(p->startg + (int64_t)dy * p->dgdy + (int64_t)dx * p->dgdx) << 8;
+    uint32_t ib = (uint32_t)(p->startb + (int64_t)dy * p->dbdy + (int64_t)dx * p->dbdx) << 8;
+    uint32_t ia = (uint32_t)(p->starta + (int64_t)dy * p->dady + (int64_t)dx * p->dadx) << 8;
+    uint32_t dr = (uint32_t)p->drdx << 8, dg = (uint32_t)p->dgdx << 8, db = (uint32_t)p->dbdx << 8, da = (uint32_t)p->dadx << 8;
+    uint32_t iz = (uint32_t)(p->startz + (int64_t)dy * p->dzdy + (int64_t)dx * p->dzdx);
+    int64_t iw = (int64_t)((uint64_t)(p->startw + dy * p->dwdy + dx * p->dwdx) << 16);
+    int64_t dw = (int64_t)((uint64_t)p->dwdx << 16);
+    double is = 0, itt = 0, iw0 = 0, sdx = (double)p->dsdx, tdx = (double)p->dtdx, wdx = (double)p->dwdx0;
+    if (p->textured) {
+        is = (double)(p->s0 + dy * p->dsdy + dx * p->dsdx);
+        itt = (double)(p->t0 + dy * p->dtdy + dx * p->dtdx);
+        iw0 = (double)(p->w0 + dy * p->dwdy0 + dx * p->dwdx0);
+    }
+    uint32_t stipple = p->stipple;
+    const uint8_t *dith4 = voodoo16_dither4 + (scry & 3) * 4;
+    for (int x = startx; x < stopx; x++) {
+        do {
+            if (vbits(fbzmode, 2, 1) && !stipple_pass(fbzmode, x, scry, &stipple)) break;
+            int32_t wf = wfloat(iw), z = (int32_t)iz;
+            int32_t depthval = vbits(fbzmode, 3, 1) ? wf : clamped_z(z);
+            if (vbits(fbzmode, 16, 1)) {
+                depthval += (int16_t)p->zacolor;
+                depthval = depthval < 0 ? 0 : depthval > 0xFFFF ? 0xFFFF : depthval;
+            }
+            if (vbits(fbzmode, 4, 1) && depth &&
+                !depth_pass(vbits(fbzmode, 5, 3), vbits(fbzmode, 20, 1) ? (int32_t)(p->zacolor & 0xFFFF) : depthval,
+                            depth[x])) {
+                v->reg[R_ZFUNCFAIL]++;
+                break;
+            }
+            struct col tx = {0, 0, 0, 0};
+            if (p->send_config) {
+                tx = unpack(0x11);                      // the TMU's configuration: one TMU, revision 1
+            } else if (p->textured) {
+                int32_t lod = p->lodbase;
+                uint32_t t = voodoo16_fetch_texel(p->tex, p->ram, p->texmode, dith4[x & 3], is, itt, iw0, &lod);
+                tx = unpack(voodoo16_combine_texture(p->tex, p->texmode, t, 0, lod));
+            }
+            struct col it = {iter8(ia), iter8(ir), iter8(ig), iter8(ib)}, c;
+            if (!combine(v, p, it, tx, z, &c)) break;
+            if (vbits(p->alphamode, 0, 1) && !alpha_pass(p->alphamode, c.a)) {
+                v->reg[R_AFUNCFAIL]++;
+                break;
+            }
+            struct col prefog = c;
+            if (vbits(p->fogmode, 0, 1))
+                fog(v, &c, p->fogcolor, fbzmode, p->fogmode, p->zacolor, wf, z, it.a);
+            if (vbits(p->alphamode, 4, 1)) blend(&c, prefog, fbzmode, p->alphamode, x, scry, dest[x], depth);
+            write_pixel(v, fbzmode, dest, depth, x, scry, c, depthval);
+        } while (0);
+        ir += dr, ig += dg, ib += db, ia += da;
+        iz += (uint32_t)p->dzdx;
+        iw += dw;
+        if (p->textured) is += sdx, itt += tdx, iw0 += wdx;
+    }
+}
+
+// A coordinate to a pixel: the midpoint rounds down (poly.h's round_coordinate()).
+static int round_coord(float f) {
+    int i = (int)f;
+    if ((float)i > f) i--;                              // floor: the coordinates are 12.4, well inside an int
+    return i + (f - (float)i > 0.5f);
+}
+
+// Whether the colour path reads the TMU's texel at all; when it does not, the TMU is not run.
+static int uses_texel(uint32_t cp) {
+    return vbits(cp, 0, 2) == 1 || vbits(cp, 2, 2) == 1 || vbits(cp, 7, 1) || vbits(cp, 10, 3) == 4 ||
+           vbits(cp, 19, 3) == 4;
+}
+
+// triangleCMD and ftriangleCMD: the parameters taken, the triangle walked a scanline at a time, each
+// row from the left edge's pixel centre to the right's (MAME's triangle() and render_triangle()).
+static void triangle(struct voodoo16 *v) {
+    struct tri p;
+    uint32_t *r = v->reg;
+    memset(&p, 0, sizeof p);
+    p.fbzmode = r[R_FBZMODE] & 0x1FFFFF;
+    uint16_t *dest = vbits(p.fbzmode, 14, 2) == 0 ? voodoo16_buffer(v, 0) : vbits(p.fbzmode, 14, 2) == 1 ? voodoo16_buffer(v, 1) : 0;
+    v->triangles++;
+    if (!dest || !v->rowpixels) return;
+    uint16_t *depth = voodoo16_buffer(v, 2);
+    p.fbzcp = r[R_FBZCOLORPATH] & 0x0FFFFFFF;
+    p.alphamode = r[R_ALPHAMODE];
+    p.fogmode = r[R_FOGMODE] & 0x3F;
+    p.zacolor = r[R_ZACOLOR];
+    p.chromakey = r[R_CHROMAKEY];
+    p.stipple = r[R_STIPPLE];
+    p.color0 = unpack(r[R_COLOR0]);
+    p.color1 = unpack(r[R_COLOR1]);
+    p.fogcolor = unpack(r[R_FOGCOLOR]);
+    p.clipl = (int)vbits(r[R_CLIPLR], 16, 10), p.clipr = (int)vbits(r[R_CLIPLR], 0, 10);
+    p.clipt = (int)vbits(r[R_CLIPY], 16, 10), p.clipb = (int)vbits(r[R_CLIPY], 0, 10);
+    p.yorigin = (int)vbits(r[R_FBIINIT3], 22, 10);
+    p.ax = (int16_t)r[R_VERTEX_AX], p.ay = (int16_t)r[R_VERTEX_AY];
+    p.startr = sext24(r[R_STARTR]), p.startg = sext24(r[R_STARTG]), p.startb = sext24(r[R_STARTB]);
+    p.starta = sext24(r[R_STARTA]), p.startz = (int32_t)r[R_STARTZ];
+    p.drdx = sext24(r[R_DRDX]), p.dgdx = sext24(r[R_DGDX]), p.dbdx = sext24(r[R_DBDX]), p.dadx = sext24(r[R_DADX]);
+    p.drdy = sext24(r[R_DRDY]), p.dgdy = sext24(r[R_DGDY]), p.dbdy = sext24(r[R_DBDY]), p.dady = sext24(r[R_DADY]);
+    p.dzdx = (int32_t)r[R_DZDX], p.dzdy = (int32_t)r[R_DZDY];
+    p.startw = v->w, p.dwdx = v->dwdx, p.dwdy = v->dwdy;
+    struct voodoo16_tmu *t = &v->tmu0;
+    if (vbits(p.fbzcp, 26, 1)) {                        // subpixel adjust: the starts moved to A's pixel centre
+        int32_t ddx = 8 - (p.ax & 15), ddy = 8 - (p.ay & 15);
+        r[R_STARTR] = (uint32_t)(p.startr += (ddy * p.drdy + ddx * p.drdx) >> 4);
+        r[R_STARTG] = (uint32_t)(p.startg += (ddy * p.dgdy + ddx * p.dgdx) >> 4);
+        r[R_STARTB] = (uint32_t)(p.startb += (ddy * p.dbdy + ddx * p.dbdx) >> 4);
+        r[R_STARTA] = (uint32_t)(p.starta += (ddy * p.dady + ddx * p.dadx) >> 4);
+        r[R_STARTZ] = (uint32_t)(p.startz = (int32_t)(p.startz + (((int64_t)ddy * p.dzdy + (int64_t)ddx * p.dzdx) >> 4)));
+        v->w = p.startw += (ddy * p.dwdy + ddx * p.dwdx) >> 4;
+        t->w += (ddy * t->dwdy + ddx * t->dwdx) >> 4;
+        t->s += (ddy * t->dsdy + ddx * t->dsdx) >> 4;
+        t->t += (ddy * t->dtdy + ddx * t->dtdx) >> 4;
+    }
+    int tex_on = uses_texel(p.fbzcp) && !vbits(r[R_FBIINIT3], 6, 1) && vbits(t->reg[R_TLOD], 0, 6) <= 32;
+    p.send_config = tex_on && vbits(t->reg[R_TREXINIT1], 18, 1);
+    p.textured = tex_on && !p.send_config;
+    if (p.textured) {
+        p.texmode = t->reg[R_TEXMODE];
+        p.tex = voodoo16_tmu_texture(t);
+        p.ram = t->ram;
+        p.s0 = t->s, p.t0 = t->t, p.w0 = t->w;
+        p.dsdx = t->dsdx, p.dtdx = t->dtdx, p.dwdx0 = t->dwdx;
+        p.dsdy = t->dsdy, p.dtdy = t->dtdy, p.dwdy0 = t->dwdy;
+        p.lodbase = voodoo16_lodbase(t->dsdx, t->dsdy, t->dtdx, t->dtdy);
+    }
+    if (!depth) p.fbzmode &= ~((1u << 4) | (1u << 10) | (1u << 18));   // no depth buffer: no test, no aux writes
+    struct { float x, y; } vt[3] = {
+        {(float)p.ax / 16, (float)p.ay / 16},
+        {(float)(int16_t)r[R_VERTEX_BX] / 16, (float)(int16_t)r[R_VERTEX_BY] / 16},
+        {(float)(int16_t)r[R_VERTEX_CX] / 16, (float)(int16_t)r[R_VERTEX_CY] / 16},
+    };
+    int a = 0, b = 1, c = 2, tmp;
+    if (vt[b].y < vt[a].y) tmp = a, a = b, b = tmp;
+    if (vt[c].y < vt[b].y) {
+        tmp = b, b = c, c = tmp;
+        if (vt[b].y < vt[a].y) tmp = a, a = b, b = tmp;
+    }
+    int y0 = round_coord(vt[a].y), y1 = round_coord(vt[c].y);
+    float d_ac = vt[c].y == vt[a].y ? 0 : (vt[c].x - vt[a].x) / (vt[c].y - vt[a].y);
+    float d_ab = vt[b].y == vt[a].y ? 0 : (vt[b].x - vt[a].x) / (vt[b].y - vt[a].y);
+    float d_bc = vt[c].y == vt[b].y ? 0 : (vt[c].x - vt[b].x) / (vt[c].y - vt[b].y);
+    for (int y = y0; y < y1; y++) {
+        float fy = (float)y + 0.5f;
+        float sx = vt[a].x + (fy - vt[a].y) * d_ac;
+        float ex = fy < vt[b].y ? vt[a].x + (fy - vt[a].y) * d_ab : vt[b].x + (fy - vt[b].y) * d_bc;
+        int is = round_coord(sx), ie = round_coord(ex);
+        if (is > ie) tmp = is, is = ie, ie = tmp;
+        if (is < ie) span(v, &p, dest, depth, y, is, ie);
+    }
+}
+
+// fastfillCMD: the clip rectangle of the buffer fbzMode draws to filled with color1, dithered (RGB
+// writes on, fbzMode bit 9), and of the depth buffer with zaColor's low 16 bits (bit 10).
+static void fastfill(struct voodoo16 *v) {
+    uint32_t mode = v->reg[R_FBZMODE] & 0x1FFFFF, c1 = v->reg[R_COLOR1];
+    unsigned x0 = vbits(v->reg[R_CLIPLR], 16, 10), x1 = vbits(v->reg[R_CLIPLR], 0, 10);
+    unsigned y0 = vbits(v->reg[R_CLIPY], 16, 10), y1 = vbits(v->reg[R_CLIPY], 0, 10);
+    uint16_t *dst = vbits(mode, 14, 2) == 0 ? voodoo16_buffer(v, 0) : vbits(mode, 14, 2) == 1 ? voodoo16_buffer(v, 1) : 0;
+    uint16_t *aux = voodoo16_buffer(v, 2), z = (uint16_t)v->reg[R_ZACOLOR], *end = v->fb + FB_PIXELS;
+    int yo = (int)vbits(v->reg[R_FBIINIT3], 22, 10);
+    for (unsigned y = y0; y < y1; y++) {
+        int scry = vbits(mode, 17, 1) ? yo - (int)y : (int)y;
+        if (scry < 0) continue;
+        uint32_t row = (uint32_t)scry * v->rowpixels;
+        for (unsigned x = x0; x < x1; x++) {
+            if (vbits(mode, 9, 1) && dst && dst + row + x < end)
+                dst[row + x] = voodoo16_dither(mode, (int)x, (int)y, (int)vbits(c1, 16, 8), (int)vbits(c1, 8, 8),
+                                               (int)vbits(c1, 0, 8));
+            if (vbits(mode, 10, 1) && aux && aux + row + x < end) aux[row + x] = z;
+        }
+    }
+}
+
+// The pixel pipeline for an LFB write (MAME's pixel_pipeline()): no iterators, the depth the write's own.
+void voodoo16_lfb_pixel(struct voodoo16 *v, uint16_t *dest, uint16_t *depth, int x, int y, uint32_t argb, uint16_t z) {
+    uint32_t fbzmode = v->reg[R_FBZMODE] & 0x1FFFFF, am = v->reg[R_ALPHAMODE], fm = v->reg[R_FOGMODE] & 0x3F;
+    int scry = vbits(fbzmode, 17, 1) ? (int)vbits(v->reg[R_FBIINIT3], 22, 10) - y : y;
+    v->reg[R_PIXELSIN]++;
+    if (x < 0 || x > 1023) return;
+    if (vbits(fbzmode, 0, 1) && (x < (int)vbits(v->reg[R_CLIPLR], 16, 10) || x >= (int)vbits(v->reg[R_CLIPLR], 0, 10) ||
+                                 scry < (int)vbits(v->reg[R_CLIPY], 16, 10) || scry >= (int)vbits(v->reg[R_CLIPY], 0, 10)))
+        return;
+    uint16_t *end = v->fb + FB_PIXELS;
+    if (dest + x >= end || (depth && depth + x >= end)) return;
+    if (!depth) fbzmode &= ~((1u << 4) | (1u << 10) | (1u << 18));
+    uint32_t st = v->reg[R_STIPPLE];
+    if (vbits(fbzmode, 2, 1) && !stipple_pass(fbzmode, x, scry, &st)) return;
+    int32_t depthval = z;
+    if (vbits(fbzmode, 4, 1) &&
+        !depth_pass(vbits(fbzmode, 5, 3), vbits(fbzmode, 20, 1) ? (int32_t)(v->reg[R_ZACOLOR] & 0xFFFF) : depthval, depth[x])) {
+        v->reg[R_ZFUNCFAIL]++;
+        return;
+    }
+    struct col c = unpack(argb);
+    if (vbits(fbzmode, 1, 1) && !chroma_pass(v->reg[R_CHROMAKEY], c)) {
+        v->reg[R_CHROMAFAIL]++;
+        return;
+    }
+    if ((vbits(fbzmode, 13, 1) && !(c.a & 1)) || (vbits(am, 0, 1) && !alpha_pass(am, c.a))) {
+        v->reg[R_AFUNCFAIL]++;
+        return;
+    }
+    struct col prefog = c;
+    if (vbits(fm, 0, 1))                                // the table reads the write's depth as W's float
+        fog(v, &c, unpack(v->reg[R_FOGCOLOR]), fbzmode, fm, v->reg[R_ZACOLOR], depthval,
+            (int32_t)((uint32_t)z << 12), 0);
+    if (vbits(am, 4, 1)) blend(&c, prefog, fbzmode, am, x, scry, dest[x], depth);
+    write_pixel(v, fbzmode, dest, depth, x, scry, c, depthval);
+}
+
+// --- the registers -----------------------------------------------------------------------------------
+
+int voodoo16_render_write(struct voodoo16 *v, unsigned chips, unsigned r, uint32_t data) {
+    if (r >= R_FVERTEX_AX && r < R_FTRIANGLE) {         // a float, converted to the fixed register below it
+        unsigned fixed = r - 0x20;
+        if (is_stw(fixed)) {
+            st_write(v, chips, fixed, from_float(data, 32, 1));
+            return 1;
+        }
+        if (!(chips & CHIP_FBI)) return 1;
+        int frac = fixed < R_STARTR ? 4 : 12;           // vertices 12.4; colours 12.12; Z 20.12
+        v->reg[fixed] = (uint32_t)from_float(data, frac, 0);
+        return 1;
+    }
+    if (r >= R_VERTEX_AX && r < R_TRIANGLE) {
+        if (is_stw(r)) {                                // S and T 14.18, W 2.30: to .32
+            st_write(v, chips, r, (int64_t)(int32_t)data * ((r & 7) == 7 ? 4 : 16384));
+            return 1;
+        }
+        if (chips & CHIP_FBI) v->reg[r] = data;
+        return 1;
+    }
+    if (r == R_TRIANGLE || r == R_FTRIANGLE) {
+        triangle(v);
+        return 1;
+    }
+    if (!(chips & CHIP_FBI)) return 0;
+    if (r >= R_FOGTABLE && r < R_FOGTABLE + 32) {
+        unsigned i = 2 * (r - R_FOGTABLE);
+        v->fogdelta[i] = (uint8_t)data, v->fogblend[i] = (uint8_t)(data >> 8);
+        v->fogdelta[i + 1] = (uint8_t)(data >> 16), v->fogblend[i + 1] = (uint8_t)(data >> 24);
+        return 1;
+    }
+    switch (r) {
+    case R_FASTFILL: fastfill(v); return 1;
+    case R_NOP:
+        if (data & 1) v->reg[R_PIXELSIN] = v->reg[R_CHROMAFAIL] = v->reg[R_ZFUNCFAIL] = v->reg[R_AFUNCFAIL] = v->reg[R_PIXELSOUT] = 0;
+        return 1;
+    case R_PIXELSIN: case R_CHROMAFAIL: case R_ZFUNCFAIL: case R_AFUNCFAIL: case R_PIXELSOUT: return 1;   // read only
+    default: return 0;
+    }
+}

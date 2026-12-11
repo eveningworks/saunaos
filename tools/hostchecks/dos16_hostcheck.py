@@ -17,6 +17,13 @@ What it asserts:
     divide error through the program's own INT 0, SMSW with PE clear, a time
     slice that ends without a fault -- and protected mode's C4 C4 still
     undefined, never a BOP
+  - THE 3D CARD'S DRAWING, pixel by pixel (dos16_check voodoo, tools/w16/voodoo_cases.c):
+    voodoo16_raster.c and voodoo16_tmu.c driven by their registers with no DOS machine --
+    a triangle's pixels by the pixel-centre rule in either vertex order, the clip rectangle,
+    Gouraud and the SST-1's colour wrap, the float registers, depth LESS and its counter,
+    alpha blending, the 4x4 dither, fog by alpha and by the table, chroma key, and the TMU:
+    point sampling, wrap, bilinear, perspective, the mipmap a gradient picks, the combine,
+    the palette, NCC and the TMU's configuration texel; an LFB pixel through the pipeline
   - the PARSER: `mz` prints each sample's header as an independent Python
     reading of the same bytes says it should
   - the PROGRAMS, run to their end with the screen read back as text:
@@ -183,9 +190,10 @@ W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
            "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
-           "vbe16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c"]
+           "vbe16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c",
+           "voodoo16_raster.c", "voodoo16_tmu.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
-           "snap16.h", "dossnap16.h"]
+           "snap16.h", "dossnap16.h", "voodoo16_internal.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
@@ -272,6 +280,26 @@ CONTROLS = [
      "    if ((at & 3) + size > 4) {\n        unsigned lo = 4 - (at & 3);\n        win_wr(",
      "    if (0) {\n        unsigned lo = 4 - (at & 3);\n        win_wr(", "voodoo"),
     ("the card's picture is the VGA's", "vgacard16.c", "    if (voodoo16_showing(d)) {", "    if (0) {", "voodoo"),
+    ("a pixel whose centre is on the right edge is drawn", "voodoo16_raster.c",
+     "    return i + (f - (float)i > 0.5f);", "    return i + (f - (float)i >= 0.5f);", "vraster"),
+    ("the depth test LESS passes everything", "voodoo16_raster.c", "    case 1: return src < dst;",
+     "    case 1: return 1;", "vraster"),
+    ("dithering does nothing", "voodoo16_raster.c", "    if (!vbits(fbzmode, 8, 1)) return (uint16_t)",
+     "    if (1) return (uint16_t)", "vraster"),
+    ("black fog's product clamped before it is added back (MAME's)", "voodoo16_raster.c",
+     "        f.r = f.r * blend >> 8, f.g = f.g * blend >> 8, f.b = f.b * blend >> 8;",
+     "        f.r = clamp8(f.r * blend >> 8), f.g = clamp8(f.g * blend >> 8), f.b = clamp8(f.b * blend >> 8);",
+     "vraster"),
+    ("a texture's S does not wrap", "voodoo16_tmu.c", "        s &= smax;\n        t &= tmax;\n        return texel",
+     "        t &= tmax;\n        return texel", "vraster"),
+    ("bilinear filtering ignores the fraction", "voodoo16_tmu.c", "texel(x, ram, format, base, s1, t1), sf, tf);",
+     "texel(x, ram, format, base, s1, t1), sf & 0, tf & 0);", "vraster"),
+    ("every LOD starts where the chain does", "voodoo16_tmu.c", "            off += size << bppscale;",
+     "            off += 0 * (size << bppscale);", "vraster"),
+    ("NCC's I entries add nothing", "voodoo16_tmu.c", "        int32_t r = y + sext9(ii >> 18) + sext9(q >> 18);",
+     "        int32_t r = y + sext9(q >> 18);", "vraster"),
+    ("perspective divides nothing", "voodoo16_tmu.c", "        double recip = 256.0 / iterw;",
+     "        double recip = 256.0 / 4294967296.0;", "vraster"),
     ("a nested DPMI client is refused", "dosdpmi16.c", "if (parent && !parent->resident && !parent->child",
      "if (0 && parent && !parent->resident && !parent->child", "nestdpmi"),
     ("a parent's callback runs as the child it came under", "dosdpmi16.c",
@@ -928,7 +956,8 @@ FLAGS = ["-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", "
 
 def stage_tree(tmp, control=None):
     """Every source and header in tmp, the control's edit applied: (the sources, the include path)."""
-    srcs = [hostcheck.write(tmp, "dos16_check.c", open(os.path.join(ROOT, "tools/w16/dos16_check.c")).read())]
+    srcs = [hostcheck.write(tmp, "dos16_check.c", open(os.path.join(ROOT, "tools/w16/dos16_check.c")).read()),
+            hostcheck.write(tmp, "voodoo_cases.c", open(os.path.join(ROOT, "tools/w16/voodoo_cases.c")).read())]
     for f in SOURCES:
         edits = [(control[2], control[3])] if control and control[1] == f else []
         srcs.append(hostcheck.stage(tmp, f"{W16}/{f}", edits=edits, apply=bool(edits), tool="dos16_hostcheck"))
@@ -2069,6 +2098,15 @@ def sec_real(exe, files, tmp, fail):
         print(f"  ok  real mode: {r.stdout.strip()} cases")
 
 
+def sec_vraster(exe, files, tmp, fail):
+    r = subprocess.run([exe, "voodoo"], capture_output=True, text=True, errors="replace")
+    if r.returncode:
+        for ln in (r.stdout + r.stderr).splitlines()[:20]:
+            fail("vraster", ln)
+    else:
+        print(f"  ok  the 3D card's drawing: {r.stdout.strip()} pixel cases")
+
+
 def sec_mz(exe, files, tmp, fail):
     for name in ("hello", "helloexe"):
         got = subprocess.run([exe, "mz", files[name]], capture_output=True, text=True, errors="replace").stdout
@@ -2352,7 +2390,7 @@ def sections(msdos=True):
 
     def never(k):
         return False
-    out = [("real", is_("real"), sec_real), ("mz", is_("mz"), sec_mz)]
+    out = [("real", is_("real"), sec_real), ("vraster", is_("vraster"), sec_vraster), ("mz", is_("mz"), sec_mz)]
     out += [(n, is_(n), sec_cdro if n == "cdro" else functools.partial(sec_expect, n)) for n in EXPECT]
     out += [("interpreted", is_(*INTERPRETED), sec_interpreted)]
     out += [(n, is_(SHELL[n][0]), functools.partial(sec_shell, n)) for n in SHELL]

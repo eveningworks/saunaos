@@ -3,9 +3,9 @@
 // driven by the program's own Glide through a 16 MB window in `cpu16` (its CPU16_MMIO_3D slot).
 // Behaviour follows MAME's Voodoo (BSD-3-Clause, read, not copied) and 3dfx's SST-1 spec.
 //
-// STAGE 1 IS THE CARD WITHOUT ITS RASTERISER: the registers Glide's start-up writes and reads, the
-// linear frame buffer, fastfillCMD, swapbufferCMD and the picture. triangleCMD is counted and draws
-// nothing yet, and texture memory takes its writes into nothing.
+// THIS FILE IS THE CARD: PCI configuration, the window and its three ranges, time and the retrace,
+// swaps, the DAC, the CLUT, the LFB and the picture. Drawing is voodoo16_raster.c's, the TMU's
+// texture memory voodoo16_tmu.c's; the state all three share is voodoo16_internal.h's.
 //
 // THE CHIP IS ALWAYS IDLE AND ITS FIFOS ALWAYS EMPTY: a register write takes effect at once, so
 // `status` never says busy -- Glide's waits end at their first poll. Time is the machine's emulated
@@ -13,30 +13,14 @@
 // waits for a retrace, done here whenever the card is touched and once an emulated millisecond.
 #include "dos16.h"
 #include "lin16.h"
+#include "voodoo16_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define FB_BYTES  (2u << 20)
-#define TMU_BYTES (2u << 20)
 #define LFB_STRIDE 10                                   // an LFB address's x bits: 1024 pixels a row
 #define CFG_BAR0 0x10
-#define CHIP_FBI 1u
-#define CHIP_TMU0 2u
-
-// Register indices (a register's byte offset / 4), as the SST-1 spec names them.
-enum {
-    R_STATUS = 0x000 / 4, R_TRIANGLE = 0x080 / 4, R_FTRIANGLE = 0x100 / 4, R_FBZCOLORPATH = 0x104 / 4,
-    R_FOGMODE = 0x108 / 4, R_ALPHAMODE = 0x10C / 4, R_FBZMODE = 0x110 / 4, R_LFBMODE = 0x114 / 4,
-    R_CLIPLR = 0x118 / 4, R_CLIPY = 0x11C / 4, R_NOP = 0x120 / 4, R_FASTFILL = 0x124 / 4, R_SWAP = 0x128 / 4,
-    R_FOGCOLOR = 0x12C / 4, R_ZACOLOR = 0x130 / 4, R_CHROMAKEY = 0x134 / 4, R_STIPPLE = 0x140 / 4,
-    R_COLOR0 = 0x144 / 4, R_COLOR1 = 0x148 / 4, R_PIXELSIN = 0x14C / 4, R_PIXELSOUT = 0x15C / 4,
-    R_FBIINIT4 = 0x200 / 4, R_VRETRACE = 0x204 / 4, R_BACKPORCH = 0x208 / 4, R_VIDEODIM = 0x20C / 4,
-    R_FBIINIT0 = 0x210 / 4, R_FBIINIT1 = 0x214 / 4, R_FBIINIT2 = 0x218 / 4, R_FBIINIT3 = 0x21C / 4,
-    R_HSYNC = 0x220 / 4, R_VSYNC = 0x224 / 4, R_CLUTDATA = 0x228 / 4, R_DACDATA = 0x22C / 4,
-    R_TMU_FIRST = 0x300 / 4,
-};
 
 // What a read of each register answers: the value written (its valid bits), or nothing (0), as the
 // chip's write-only registers read. vRetrace, status and fbiInit2 are computed.
@@ -57,28 +41,6 @@ static uint32_t readable(unsigned r) {
     }
 }
 
-struct voodoo16 {
-    uint8_t cfg[256];                                   // PCI configuration space, little-endian
-    int bar_sizing;                                     // BAR0 written all ones: it reads back its size
-    uint32_t reg[256];                                  // the FBI's registers
-    uint32_t tmu_reg[256];                              // TMU 0's (the 0x300 block)
-    uint8_t dac_reg[8], dac_read;
-    uint32_t clut[33];
-    uint16_t *fb;                                       // FB_BYTES: colour buffers and the depth buffer
-    uint8_t *tmu;                                       // TMU_BYTES (stage 3)
-    // The layout fbiInit1 and fbiInit2 set (MAME's recompute_video_memory()): each colour buffer's
-    // start and the depth buffer's, in pixels; ~0 none. Front and back index rgb[].
-    uint32_t rgb[3], aux, rowpixels;
-    int front, back;
-    // Swaps: those written and not yet done; those waiting for retraces, oldest first, each the
-    // retraces it still needs after the one before it is done (the FIFO keeps them in order); the
-    // frame the last retrace began.
-    unsigned swaps_pending;
-    unsigned *swap_wait, nwait, capwait;
-    uint64_t frame_seen;
-    uint64_t triangles, texture_writes;
-};
-
 static struct {                                         // the window: once a process, kept for the next machine
     uint8_t *at;
     uint32_t off;
@@ -91,7 +53,7 @@ unsigned voodoo16_trace;                                // dos16_check's --trace
 
 static void put32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i); }
 static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
-static unsigned bits(uint32_t v, unsigned at, unsigned n) { return v >> at & ((1u << n) - 1); }
+#define bits vbits
 
 // --- time: the retrace -----------------------------------------------------------------------------
 
@@ -116,27 +78,6 @@ static unsigned beam(const struct dos16 *d, int *blank) {
     unsigned line = (unsigned)(at * vtotal / f);
     *blank = line >= vis;
     return line;
-}
-
-static void recompute_memory(struct voodoo16 *v) {
-    uint32_t pages = bits(v->reg[R_FBIINIT2], 11, 9), step = pages * 0x1000 / 2, mask = FB_BYTES / 2 - 1;
-    v->rowpixels = bits(v->reg[R_FBIINIT1], 4, 4) * 64;
-    v->rgb[0] = 0;
-    v->rgb[1] = step;
-    if (bits(v->reg[R_FBIINIT2], 4, 1)) {               // triple buffered, no depth buffer
-        v->rgb[2] = 2 * step;
-        v->aux = ~0u;
-    } else {
-        v->rgb[2] = ~0u;
-        v->aux = 2 * step;
-    }
-    for (int i = 0; i < 3; i++)
-        if (v->rgb[i] != ~0u && v->rgb[i] > mask) v->rgb[i] = mask;
-    if (v->aux != ~0u && v->aux > mask) v->aux = mask;
-    if (v->rgb[2] == ~0u && (v->front == 2 || v->back == 2)) {   // never front and back one buffer
-        if (v->front == 2) v->front = 0;
-        v->back = (v->front + 1) % 2;
-    }
 }
 
 static void swap_now(struct voodoo16 *v) {
@@ -214,31 +155,6 @@ static void dac_write(struct voodoo16 *v, uint32_t data) {
     }
 }
 
-static uint16_t *buffer(struct voodoo16 *v, int which) {   // 0 front, 1 back, 2 depth: NULL when absent
-    uint32_t at = which == 0 ? v->rgb[v->front] : which == 1 ? v->rgb[v->back] : which == 2 ? v->aux : ~0u;
-    return at == ~0u ? 0 : v->fb + at;
-}
-
-static uint16_t to565(unsigned r, unsigned g, unsigned b) { return (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3); }
-
-// fastfillCMD: the clip rectangle of the buffer fbzMode draws to filled with color1 (fbzMode bit 9:
-// RGB writes on) and of the depth buffer with zaColor's low 16 bits (bit 10). Not dithered yet.
-static void fastfill(struct voodoo16 *v) {
-    uint32_t mode = v->reg[R_FBZMODE];
-    unsigned x0 = bits(v->reg[R_CLIPLR], 16, 10), x1 = bits(v->reg[R_CLIPLR], 0, 10);
-    unsigned y0 = bits(v->reg[R_CLIPY], 16, 10), y1 = bits(v->reg[R_CLIPY], 0, 10);
-    uint16_t *dst = buffer(v, bits(mode, 14, 2) == 0 ? 0 : 1), *aux = buffer(v, 2);
-    uint32_t c1 = v->reg[R_COLOR1];
-    uint16_t px = to565(bits(c1, 16, 8), bits(c1, 8, 8), bits(c1, 0, 8)), z = (uint16_t)v->reg[R_ZACOLOR];
-    uint16_t *end = v->fb + FB_BYTES / 2;
-    for (unsigned y = y0; y < y1; y++)
-        for (unsigned x = x0; x < x1; x++) {
-            uint32_t at = y * v->rowpixels + x;
-            if (bits(mode, 9, 1) && dst && dst + at < end) dst[at] = px;
-            if (bits(mode, 10, 1) && aux && aux + at < end) aux[at] = z;
-        }
-}
-
 static void swapbuffer(struct dos16 *d, uint32_t data) {
     struct voodoo16 *v = d->voodoo;
     v->swaps_pending++;
@@ -263,22 +179,20 @@ static void reg_write(struct dos16 *d, unsigned chips, unsigned r, uint32_t data
     struct voodoo16 *v = d->voodoo;
     uint32_t init_enable = get32(v->cfg + 0x40);
     catch_up(d);
-    if (r >= R_TMU_FIRST) {                             // the TMU's: textures are stage 3
-        if (chips & CHIP_TMU0) v->tmu_reg[r] = data;
+    if (r >= R_TMU_FIRST) {                             // the TMU's: one fitted
+        if (chips & CHIP_TMU0) voodoo16_tmu_write(&v->tmu0, r, data);
         return;
     }
+    if (voodoo16_render_write(v, chips, r, data)) return;
     if (!(chips & CHIP_FBI)) return;
     switch (r) {
     case R_FBIINIT0: case R_FBIINIT1: case R_FBIINIT2: case R_FBIINIT3: case R_FBIINIT4:
         if (!(init_enable & 1)) return;                 // initEnable bit 0: the init registers writable
         v->reg[r] = data;
-        if (r == R_FBIINIT1 || r == R_FBIINIT2) recompute_memory(v);
+        if (r == R_FBIINIT1 || r == R_FBIINIT2) voodoo16_recompute_memory(v);
         return;
     case R_STATUS: case R_VRETRACE: return;
-    case R_TRIANGLE: case R_FTRIANGLE: v->triangles++; return;   // stage 2
-    case R_FASTFILL: fastfill(v); return;
     case R_SWAP: swapbuffer(d, data); return;
-    case R_NOP: return;
     case R_DACDATA: dac_write(v, data); return;
     case R_CLUTDATA:
         if (!bits(v->reg[R_FBIINIT1], 8, 1) && bits(data, 24, 8) <= 32) v->clut[bits(data, 24, 8)] = data & 0xFFFFFF;
@@ -302,32 +216,41 @@ static unsigned reg_of(const struct voodoo16 *v, uint32_t off) {
 
 // --- the linear frame buffer ---------------------------------------------------------------------
 
-// A pixel of lfbMode's write format, as 8-bit R, G, B and a depth; how many pixels the dword holds.
-// Formats 0-2 hold two 16-bit pixels, 4-5 one 32-bit, 12-14 a pixel and its depth, 15 two depths.
-static int lfb_expand(const struct voodoo16 *v, uint32_t data, uint32_t rgb[2], int has_rgb[2], uint16_t z[2],
-                      int has_z[2]) {
+// A pixel of lfbMode's write format as ARGB (the alpha zaColor's top byte when the format has none)
+// and a depth; how many pixels the dword holds. Formats 0-2 hold two 16-bit pixels, 4-5 one 32-bit,
+// 12-14 a pixel and its depth, 15 two depths. Lanes (bits 9-10): ARGB, ABGR, RGBA, BGRA.
+static int lfb_expand(const struct voodoo16 *v, uint32_t data, uint32_t argb[2], int has_rgb[2], int has_a[2],
+                      uint16_t z[2], int has_z[2]) {
     uint32_t mode = v->reg[R_LFBMODE];
-    unsigned fmt = bits(mode, 0, 4), lanes = bits(mode, 9, 2);
+    unsigned fmt = bits(mode, 0, 4), lanes = bits(mode, 9, 2), alpha = v->reg[R_ZACOLOR] >> 24;
     z[0] = z[1] = (uint16_t)v->reg[R_ZACOLOR];
-    has_rgb[0] = has_rgb[1] = has_z[0] = has_z[1] = 0;
+    has_rgb[0] = has_rgb[1] = has_a[0] = has_a[1] = has_z[0] = has_z[1] = 0;
     for (int p = 0; p < 2; p++) {
         uint32_t w = p ? data >> 16 : data & 0xFFFF;
-        unsigned r, g, b;
+        unsigned r, g, b, a = alpha;
         switch (fmt) {
         case 0: case 12:                                // 5-6-5
             r = bits(w, 11, 5), g = bits(w, 5, 6), b = bits(w, 0, 5);
             if (lanes & 1) { unsigned t = r; r = b; b = t; }
-            rgb[p] = (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+            argb[p] = a << 24 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
             break;
-        case 1: case 2: case 13: case 14:               // x-5-5-5 and 1-5-5-5, ARGB/ABGR or RGBA/BGRA
+        case 1: case 2: case 13: case 14:               // x-5-5-5 and 1-5-5-5
+            if (fmt == 2 || fmt == 14) {
+                a = bits(w, lanes >= 2 ? 0 : 15, 1) ? 0xFF : 0;
+                has_a[p] = 1;
+            }
             if (lanes >= 2) w >>= 1;
             r = bits(w, 10, 5), g = bits(w, 5, 5), b = bits(w, 0, 5);
             if (lanes & 1) { unsigned t = r; r = b; b = t; }
-            rgb[p] = (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+            argb[p] = a << 24 | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
             break;
         case 4: case 5: {                               // x-8-8-8 and 8-8-8-8
             uint32_t x = lanes >= 2 ? data >> 8 : data;
-            rgb[0] = lanes & 1 ? (x & 0xFF) << 16 | (x & 0xFF00) | (x >> 16 & 0xFF) : x & 0xFFFFFF;
+            if (fmt == 5) {
+                a = lanes >= 2 ? data & 0xFF : data >> 24;
+                has_a[0] = 1;
+            }
+            argb[0] = a << 24 | (lanes & 1 ? (x & 0xFF) << 16 | (x & 0xFF00) | (x >> 16 & 0xFF) : x & 0xFFFFFF);
             has_rgb[0] = 1;
             return 1;
         }
@@ -349,20 +272,29 @@ static int lfb_expand(const struct voodoo16 *v, uint32_t data, uint32_t rgb[2], 
 }
 
 // An LFB write: byte offset `off` in the LFB's 4 MB, `data` the dword it lies in and `mask` its bytes.
-// Written straight to the buffer lfbMode names; the pixel pipeline (lfbMode bit 8) is stage 2's.
+// Written straight to the buffer lfbMode names, dithered as fbzMode says -- or, with lfbMode bit 8,
+// through the pixel pipeline (voodoo16_raster.c).
 static void lfb_write(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask) {
-    uint32_t mode = v->reg[R_LFBMODE];
+    uint32_t mode = v->reg[R_LFBMODE], fbzmode = v->reg[R_FBZMODE];
     if (bits(mode, 12, 1)) data = __builtin_bswap32(data), mask = __builtin_bswap32(mask);
     if (bits(mode, 11, 1)) data = data << 16 | data >> 16, mask = mask << 16 | mask >> 16;
-    uint32_t rgb[2];
+    uint32_t argb[2] = {0, 0};                          // format 15 has no colour: black, as MAME's
     uint16_t z[2];
-    int has_rgb[2], has_z[2];
-    int n = lfb_expand(v, data, rgb, has_rgb, z, has_z);
+    int has_rgb[2], has_a[2], has_z[2];
+    int n = lfb_expand(v, data, argb, has_rgb, has_a, z, has_z);
     if (!n) return;
     uint32_t pix = n == 2 ? (off & ~3u) >> 1 : off >> 2;    // the first pixel's index: 1024 a row
     unsigned x = pix & ((1u << LFB_STRIDE) - 1), y = pix >> LFB_STRIDE & 0x3FF;
+    uint16_t *dst = voodoo16_buffer(v, bits(mode, 4, 2)), *aux = voodoo16_buffer(v, 2), *end = v->fb + FB_PIXELS;
+    if (bits(mode, 8, 1)) {                             // the pixel pipeline: the rows fbzMode's origin names
+        unsigned scry = bits(fbzmode, 17, 1) ? bits(v->reg[R_FBIINIT3], 22, 10) - y : y;
+        if (!dst || scry > 1023) return;
+        uint16_t *row = dst + scry * v->rowpixels, *zrow = aux ? aux + scry * v->rowpixels : 0;
+        for (int p = 0; p < n; p++)
+            if ((uint16_t)(mask >> 16 * p) || n == 1) voodoo16_lfb_pixel(v, row, zrow, (int)(x + p), (int)y, argb[p], z[p]);
+        return;
+    }
     if (bits(mode, 13, 1)) y = bits(v->reg[R_FBIINIT3], 22, 10) - y;   // the Y origin at the bottom
-    uint16_t *dst = buffer(v, bits(mode, 4, 2)), *aux = buffer(v, 2), *end = v->fb + FB_BYTES / 2;
     unsigned fmt = bits(mode, 0, 4), raw565 = fmt == 0 && !(bits(mode, 9, 2) & 1);
     for (int p = 0; p < n; p++) {
         uint16_t half = (uint16_t)(mask >> 16 * p);
@@ -375,8 +307,13 @@ static void lfb_write(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t 
             continue;
         }
         if (has_rgb[p] && dst && dst + at < end)
-            dst[at] = to565(rgb[p] >> 16 & 0xFF, rgb[p] >> 8 & 0xFF, rgb[p] & 0xFF);
-        if (has_z[p] && aux && aux + at < end) aux[at] = z[p];
+            dst[at] = voodoo16_dither(fbzmode, (int)(x + p), (int)y, argb[p] >> 16 & 0xFF, argb[p] >> 8 & 0xFF, argb[p] & 0xFF);
+        if (!aux || aux + at >= end) continue;
+        if (bits(fbzmode, 18, 1)) {                     // the aux buffer holds alpha
+            if (has_a[p]) aux[at] = (uint16_t)(argb[p] >> 24);
+        } else if (has_z[p]) {
+            aux[at] = z[p];
+        }
     }
 }
 
@@ -384,9 +321,9 @@ static uint32_t lfb_read(struct voodoo16 *v, uint32_t off) {
     uint32_t mode = v->reg[R_LFBMODE], pix = (off & ~3u) >> 1;
     unsigned x = pix & ((1u << LFB_STRIDE) - 1), y = pix >> LFB_STRIDE & 0x3FF;
     if (bits(mode, 13, 1)) y = bits(v->reg[R_FBIINIT3], 22, 10) - y;
-    uint16_t *src = buffer(v, bits(mode, 6, 2));
+    uint16_t *src = voodoo16_buffer(v, bits(mode, 6, 2));
     uint32_t at = y * v->rowpixels + x;
-    if (!src || src + at + 1 >= v->fb + FB_BYTES / 2) return 0xFFFFFFFFu;
+    if (!src || src + at + 1 >= v->fb + FB_PIXELS) return 0xFFFFFFFFu;
     uint32_t data = src[at] | (uint32_t)src[at + 1] << 16;
     if (bits(mode, 15, 1)) data = data << 16 | data >> 16;
     if (bits(mode, 16, 1)) data = __builtin_bswap32(data);
@@ -444,7 +381,7 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
             fprintf(stderr, "3D lfb wr %06x = %08x mask %08x\n", off - 0x400000, data, mask);
         lfb_write(v, off - 0x400000, data, mask);
     } else {
-        v->texture_writes++;                            // stage 3
+        voodoo16_texture_write(v, off - 0x800000, data, mask);
     }
 }
 
@@ -494,27 +431,12 @@ int voodoo16_install(struct dos16 *d) {
         return -1;                                      // a restored snapshot's memory lies there now
     }
     if (!g_win.at) return -1;
-    struct voodoo16 *v = calloc(1, sizeof *v);
+    struct voodoo16 *v = voodoo16_chip_new();
     if (!v) return -1;
-    v->fb = calloc(1, FB_BYTES);
-    v->tmu = calloc(1, TMU_BYTES);
-    if (!v->fb || !v->tmu) {
-        free(v->fb);
-        free(v->tmu);
-        free(v);
-        return -1;
-    }
     put32(v->cfg + 0x00, 0x0001121Au);                  // 3dfx, Voodoo Graphics
     put32(v->cfg + 0x08, 0x00000002u);                  // revision 2, class 0: a device from before classes
     put32(v->cfg + CFG_BAR0, g_win.off | 8);
     put32(v->cfg + 0x3C, 0x0000010Bu);                  // INTA#, IRQ 11 (nothing raises it)
-    for (int i = 0; i < 32; i++) {                      // the CLUT at power-on: a straight ramp
-        unsigned c = i << 3 | i >> 2;
-        v->clut[i] = c << 16 | c << 8 | c;
-    }
-    v->clut[32] = 0xFFFFFF;
-    v->back = 1;
-    recompute_memory(v);
     d->voodoo = v;
     struct cpu16_mmio *m = &d->cpu.mmio[CPU16_MMIO_3D];
     m->rd = win_rd;
@@ -527,10 +449,7 @@ void voodoo16_free(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
     if (!v) return;
     cpu16_set_mmio(&d->cpu, CPU16_MMIO_3D, 0, 0);
-    free(v->swap_wait);
-    free(v->fb);
-    free(v->tmu);
-    free(v);
+    voodoo16_chip_free(v);
     d->voodoo = 0;
 }
 
@@ -572,7 +491,7 @@ void voodoo16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
         uint32_t *o = s->rgb + y * w;
         for (unsigned x = 0; x < w; x++) {
             uint32_t at = start + y * v->rowpixels + x;
-            uint16_t px = blank || at >= FB_BYTES / 2 ? 0 : v->fb[at];
+            uint16_t px = blank || at >= FB_PIXELS ? 0 : v->fb[at];
             o[x] = blank ? 0 : (uint32_t)lut[0][px >> 11] << 16 | (uint32_t)lut[1][px >> 5 & 63] << 8 | lut[2][px & 31];
         }
     }

@@ -5,9 +5,11 @@
 A staged plan for the roadmap item "DOS: a 3dfx Voodoo 1 for Glide games
 (Tomb Raider's 3Dfx build)". Picked 2026-12-11: the SST-1 chip emulated
 in w16's own C, driven by the game's own `glide2x.ovl`, MAME's code as a
-behaviour reference only; the design and stage 1 that day. **STAGE 1 --
-the card on the PCI bus, its memory window, the registers Glide's
-start-up reads, and its picture -- IS BUILT (2026-12-11).**
+behaviour reference only; the design and stage 1 that day. **STAGES 1-3
+-- the card on the PCI bus, its memory window, the registers Glide's
+start-up reads, its picture, triangles and textures -- ARE BUILT
+(2026-12-11): Tomb Raider's 3Dfx build reaches its title and plays its
+demo.** Speed (stage 4) and snapshots (stage 5) are next.
 
 ## The findings that shape the plan
 
@@ -126,18 +128,30 @@ Engine" r1.61) where MAME is silent.
    the card both ways, reads its registers, fills, writes the LFB and
    swaps -- its pixels read back from the window; and Tomb Raider's
    3Dfx build past `grSstQueryHardware`.
-2. **Triangles without textures.** `triangleCMD`/`ftriangleCMD` with
+2. **Triangles without textures** (BUILT 2026-12-11, `voodoo16_raster.c`).
+   `triangleCMD`/`ftriangleCMD` with
    the Voodoo's own setup (12.4 vertices, 12.12 colours, 20.12 Z, the
    gradients the program wrote), Gouraud, depth (Z and W, the
    functions), alpha blending and test, fog (table and alpha), chroma
    key, the 4x4 and 2x2 dithers, the clip rectangle, `fbzColorPath`'s
    colour combine without the TMU. In the pipeline's order as MAME has
-   it. Proof: pixel-exact host checks against hand-computed spans.
-3. **Textures.** The TMU: every texture format (8-bit, 16-bit, NCC
+   it. Proof: pixel-exact host checks against hand-computed spans
+   (`dos16_check voodoo`, `tools/w16/voodoo_cases.c`). Two places it
+   departs from MAME on purpose: the colour and Z iterators always
+   wrap (fbzColorPath's clamp, bit 28, is the Voodoo 2's -- the SST-1's
+   register is 28 bits), and fog's (fog - colour) x blend keeps its
+   sign until the end, where MAME clamps it to 0-255 first, so black fog
+   darkens nothing.
+3. **Textures** (BUILT 2026-12-11, `voodoo16_tmu.c`). The TMU: every texture format (8-bit, 16-bit, NCC
    tables, the palette), mipmaps and LOD from the W gradients,
    perspective correction, point and bilinear filtering, clamp and
    wrap, the texture combine. Proof: host checks, then Tomb Raider's
-   title and a level drawn.
+   title and a level drawn -- its ring of items over the title picture,
+   then Demo Mode's levels, the same picture its software-rendered
+   build (`TOMBRAID/`) draws, down to an item edge-on under Lara's eye.
+   A combine that passes the texel through (Tomb Raider's: other
+   zeroed, local added) skips the arithmetic, MAME's identity case --
+   a third of the whole run's time.
 4. **Speed on the ASUS.** The budget below decides whether the
    rasteriser moves to a second thread: the card's register writes
    queued as its PCI FIFO queues them, `status` busy while the thread
@@ -159,6 +173,12 @@ second on one core, the CPU emulation already taking most of another.
 So the game is playable on one thread with little margin, and the
 second thread (stage 4) is the plan rather than a maybe. Measure first:
 `w16 --stats` gains the card's pixels and triangles a second.
+
+**Measured on the dev host (i7-11700) once stage 3 drew:** headless,
+`dos16_check run` takes 28 s for 70 emulated seconds of Tomb Raider (20
+of FMV, then the title and Demo Mode), and in perf the drawing --
+`triangle()`'s inlined span loop, the texel fetch, the dither, the
+texel reads -- is about 60% of it. The ASUS is the number that decides.
 
 ## What it does not do
 

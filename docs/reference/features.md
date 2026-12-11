@@ -629,8 +629,9 @@ Creative's ADPCM through DMA, its OPL3 FM synthesizer (also AdLib's at
 SoundFont, the PC speaker and the BIOS's beep, through the sound daemon -- or, per program, a
 Sound Blaster Pro 2, a Sound Blaster 2.0, an AdLib or the speaker alone. **A 3D card**, per
 program: a 3dfx Voodoo Graphics on a PCI bus that a DOS Glide game's own `glide2x.ovl` finds and
-starts, its picture shown in place of the VGA's -- it draws no triangles yet, so Tomb Raider's 3Dfx
-build stops at its first texture (`docs/design/voodoo-design.md`). **32-bit
+starts and draws with -- Gouraud-shaded, depth-buffered, perspective-correct, bilinear-filtered and
+mipmapped textures, fog, alpha blending and the chip's dither -- its picture shown in place of the
+VGA's: Tomb Raider's 3Dfx build plays its title and demo (`docs/design/voodoo-design.md`). **32-bit
 programs**: w16 is a DPMI 0.9 host and has XMS and LIM EMS 4.0 drivers (4 to 64 MB), so DOS/4GW's
 protected-mode games run -- DOOM 1.9, Heretic, Duke Nukem 3D, **X-COM: UFO Defense**, **Star Wars: Dark Forces**, **Command & Conquer** and **Tomb Raider** play, and
 Quake's DJGPP executable runs its demos; DPMI programs that start

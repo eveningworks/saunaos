@@ -4,6 +4,8 @@
 // UBSan.
 //
 //   dos16_check real               real mode's unit cases; prints "ok N" or FAIL lines
+//   dos16_check voodoo             the 3D card's drawing, pixel by pixel (voodoo_cases.c); prints
+//                                  "ok N" or FAIL lines
 //   dos16_check mz FILE            mz_parse()/mz_com() as `w16 --info` prints it
 //   dos16_check run FILE [TAIL] [--shell] [--keys TEXT] [--at MS] [--ms MAX] [--c DIR]
 //                                  load and run headless for at most MAX emulated ms (5000): the end,
@@ -950,13 +952,16 @@ static int fuzz(const char *path, int n, unsigned seed) {
     return 0;
 }
 
+int voodoo_cases(void);                                 // voodoo_cases.c: the number of cases that failed
+
 int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "real")) { real_cases(); return g_fails ? 1 : 0; }
+    if (argc >= 2 && !strcmp(argv[1], "voodoo")) return voodoo_cases() ? 1 : 0;
     if (argc == 3 && !strcmp(argv[1], "mz")) return info(argv[2]);
     if (argc >= 3 && !strcmp(argv[1], "run")) return run_file(argc, argv);
     if (argc == 3 && !strcmp(argv[1], "render")) return render(argv[2]);
     if (argc == 5 && !strcmp(argv[1], "fuzz")) return fuzz(argv[2], atoi(argv[3]), (unsigned)atoi(argv[4]));
-    fprintf(stderr, "usage: dos16_check real | mz FILE | run FILE [TAIL] [--keys T] [--at MS] [--ms MAX] [--c DIR] [--ppm F [--every MS]] | "
+    fprintf(stderr, "usage: dos16_check real | voodoo | mz FILE | run FILE [TAIL] [--keys T] [--at MS] [--ms MAX] [--c DIR] [--ppm F [--every MS]] | "
                     "render OUT | fuzz FILE N SEED\n");
     return 2;
 }

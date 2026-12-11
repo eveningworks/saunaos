@@ -1,0 +1,113 @@
+// voodoo16_internal.h -- the 3dfx Voodoo Graphics' state, shared by its three files
+// (docs/design/voodoo-design.md): voodoo16.c the card on the bus, its window, time and picture;
+// voodoo16_raster.c the FBI's triangle setup and pixel pipeline; voodoo16_tmu.c the TMU's texture
+// memory, its tables and its texel fetch. Nothing here names a DOS machine, so a host check drives
+// the chip with registers alone (tools/w16/voodoo_cases.c).
+#ifndef VOODOO16_INTERNAL_H
+#define VOODOO16_INTERNAL_H
+
+#include <stdint.h>
+
+#define FB_BYTES  (2u << 20)
+#define FB_PIXELS (FB_BYTES / 2)
+#define TMU_BYTES (2u << 20)
+#define CHIP_FBI 1u
+#define CHIP_TMU0 2u
+
+// Register indices (a register's byte offset / 4), as the SST-1 spec names them.
+enum {
+    R_STATUS = 0x000 / 4, R_VERTEX_AX = 0x008 / 4, R_VERTEX_AY, R_VERTEX_BX, R_VERTEX_BY, R_VERTEX_CX,
+    R_VERTEX_CY, R_STARTR = 0x020 / 4, R_STARTG, R_STARTB, R_STARTZ, R_STARTA, R_STARTS, R_STARTT, R_STARTW,
+    R_DRDX = 0x040 / 4, R_DGDX, R_DBDX, R_DZDX, R_DADX, R_DSDX, R_DTDX, R_DWDX,
+    R_DRDY = 0x060 / 4, R_DGDY, R_DBDY, R_DZDY, R_DADY, R_DSDY, R_DTDY, R_DWDY,
+    R_TRIANGLE = 0x080 / 4, R_FVERTEX_AX = 0x088 / 4, R_FTRIANGLE = 0x100 / 4, R_FBZCOLORPATH = 0x104 / 4,
+    R_FOGMODE = 0x108 / 4, R_ALPHAMODE = 0x10C / 4, R_FBZMODE = 0x110 / 4, R_LFBMODE = 0x114 / 4,
+    R_CLIPLR = 0x118 / 4, R_CLIPY = 0x11C / 4, R_NOP = 0x120 / 4, R_FASTFILL = 0x124 / 4, R_SWAP = 0x128 / 4,
+    R_FOGCOLOR = 0x12C / 4, R_ZACOLOR = 0x130 / 4, R_CHROMAKEY = 0x134 / 4, R_STIPPLE = 0x140 / 4,
+    R_COLOR0 = 0x144 / 4, R_COLOR1 = 0x148 / 4, R_PIXELSIN = 0x14C / 4, R_CHROMAFAIL, R_ZFUNCFAIL,
+    R_AFUNCFAIL, R_PIXELSOUT = 0x15C / 4, R_FOGTABLE = 0x160 / 4,
+    R_FBIINIT4 = 0x200 / 4, R_VRETRACE = 0x204 / 4, R_BACKPORCH = 0x208 / 4, R_VIDEODIM = 0x20C / 4,
+    R_FBIINIT0 = 0x210 / 4, R_FBIINIT1 = 0x214 / 4, R_FBIINIT2 = 0x218 / 4, R_FBIINIT3 = 0x21C / 4,
+    R_HSYNC = 0x220 / 4, R_VSYNC = 0x224 / 4, R_CLUTDATA = 0x228 / 4, R_DACDATA = 0x22C / 4,
+    R_TMU_FIRST = 0x300 / 4, R_TEXMODE = R_TMU_FIRST, R_TLOD, R_TDETAIL, R_TEXBASE, R_TEXBASE1, R_TEXBASE2,
+    R_TEXBASE38, R_TREXINIT0, R_TREXINIT1, R_NCC = 0x324 / 4, R_NCC_END = 0x384 / 4,
+};
+
+static inline unsigned vbits(uint32_t v, unsigned at, unsigned n) { return v >> at & ((1u << n) - 1); }
+
+// The texture a TMU's registers describe, recomputed when one of them changes (MAME's
+// rasterizer_texture::recompute()): where each LOD starts, its size, the LOD limits, and the table
+// that turns a texel of the format into ARGB.
+struct voodoo16_tex {
+    const uint32_t *lookup;
+    uint32_t lodoffset[9];
+    int32_t lodmin, lodmax, lodbias, detailmax, detailbias, detailscale;   // LODs in 24.8
+    uint16_t lodmask;                                   // the LODs present, bit per LOD
+    uint8_t wmask, hmask;                               // LOD 0's width and height, less one
+};
+
+struct voodoo16_tmu {
+    uint32_t reg[256];                                  // the 0x300 block's, indexed as the FBI's are
+    int64_t s, t, w, dsdx, dtdx, dwdx, dsdy, dtdy, dwdy;   // the iterated S, T and W: 32 fraction bits
+    uint8_t *ram;                                       // TMU_BYTES of texture memory
+    uint32_t palette[2][256];                           // P8's RGB, and the same entries as 6-6-6-6 ARGB
+    uint32_t ncc[2][256];                               // each NCC table's 256 texels, as ARGB
+    uint8_t ncc_dirty[2], tex_dirty;
+    struct voodoo16_tex tex;
+};
+
+struct voodoo16 {
+    uint8_t cfg[256];                                   // PCI configuration space, little-endian
+    int bar_sizing;                                     // BAR0 written all ones: it reads back its size
+    uint32_t reg[256];                                  // the FBI's registers
+    int64_t w, dwdx, dwdy;                              // the FBI's iterated W, 32 fraction bits
+    struct voodoo16_tmu tmu0;
+    uint8_t fogblend[64], fogdelta[64];                 // the fog table, its 64 entries
+    uint8_t dac_reg[8], dac_read;
+    uint32_t clut[33];
+    uint16_t *fb;                                       // FB_BYTES: colour buffers and the depth buffer
+    // The layout fbiInit1 and fbiInit2 set (MAME's recompute_video_memory()): each colour buffer's
+    // start and the depth buffer's, in pixels; ~0 none. Front and back index rgb[].
+    uint32_t rgb[3], aux, rowpixels;
+    int front, back;
+    // Swaps: those written and not yet done; those waiting for retraces, oldest first, each the
+    // retraces it still needs after the one before it is done (the FIFO keeps them in order); the
+    // frame the last retrace began.
+    unsigned swaps_pending;
+    unsigned *swap_wait, nwait, capwait;
+    uint64_t frame_seen;
+    uint64_t triangles, pixels;                         // drawn since the card was fitted, for stage 4's measuring
+};
+
+// voodoo16_raster.c
+struct voodoo16 *voodoo16_chip_new(void);              // the chip at power-on, its memory zeroed; NULL no memory
+void voodoo16_chip_free(struct voodoo16 *v);
+void voodoo16_recompute_memory(struct voodoo16 *v);    // fbiInit1/2's buffer layout
+uint16_t *voodoo16_buffer(struct voodoo16 *v, int which);   // 0 front, 1 back, 2 depth: NULL when absent
+// A write to an FBI register that draws or feeds drawing (the triangle's parameters, its command,
+// fastfillCMD, nopCMD, the fog table, the colour and mode registers): 1 taken, 0 not one of those.
+int voodoo16_render_write(struct voodoo16 *v, unsigned chips, unsigned r, uint32_t data);
+// The pixel pipeline from an LFB write with lfbMode bit 8: pixel (x, y) of `dest` and `depth`'s rows
+// (scry's), its colour as ARGB and its depth.
+void voodoo16_lfb_pixel(struct voodoo16 *v, uint16_t *dest, uint16_t *depth, int x, int y, uint32_t argb,
+                        uint16_t z);
+// A raw LFB pixel, dithered as fbzMode asks, at (x, scry).
+uint16_t voodoo16_dither(uint32_t fbzmode, int x, int y, int r, int g, int b);
+
+// voodoo16_tmu.c
+int voodoo16_tmu_init(struct voodoo16_tmu *t);         // 0, or -1 no memory
+void voodoo16_tmu_write(struct voodoo16_tmu *t, unsigned r, uint32_t data);   // a 0x300-block register
+// A download: `off` in the 8 MB texture space, `mask` the bytes of `data` the store wrote.
+void voodoo16_texture_write(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask);
+const struct voodoo16_tex *voodoo16_tmu_texture(struct voodoo16_tmu *t);       // recomputed if stale
+int32_t voodoo16_lodbase(int64_t dsdx, int64_t dsdy, int64_t dtdx, int64_t dtdy);
+// A texel at iterated (s, t, w) -- .32 fixed point as doubles -- as ARGB (a<<24|r<<16|g<<8|b), its
+// LOD into *lod (24.8) for the combine; `dith` is the 4x4 matrix's value at the pixel.
+uint32_t voodoo16_fetch_texel(const struct voodoo16_tex *tx, const uint8_t *ram, uint32_t texmode,
+                              unsigned dith, double s, double t, double w, int32_t *lod);
+// The TMU's texture combine: c_local the texel fetched, c_other the TMU upstream's (none: 0).
+uint32_t voodoo16_combine_texture(const struct voodoo16_tex *tx, uint32_t texmode, uint32_t c_local,
+                                  uint32_t c_other, int32_t lod);
+extern const uint8_t voodoo16_dither4[16];
+
+#endif

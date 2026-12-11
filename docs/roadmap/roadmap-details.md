@@ -904,8 +904,11 @@ Stage 1 is built (the card on a PCI bus, its window, its start-up, its
 picture, and the `nodpmi` memory manager glide2x.ovl needs): Tomb
 Raider's 3Dfx build finds the card, opens it at 640x480 and stops with
 "Failed to download texture to 3Dfx board", since Glide sizes texture
-memory by drawing textured triangles and reading them back -- stages 2
-(triangles) and 3 (textures) are next.
+memory by drawing textured triangles and reading them back. Stages 2
+(triangles) and 3 (textures) are built too (2026-12-11): it reaches its
+title and plays Demo Mode. Left: speed on the ASUS (stage 4, perhaps the
+rasteriser on a second thread), then snapshots with the card fitted, a
+second TMU and the other DOS Glide games (stage 5).
 
 ### The other daemons off root -- soundd, logd, netheal, snddrv, automountd, kdfiled (users stage E)
 

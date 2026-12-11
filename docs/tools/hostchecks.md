@@ -1016,7 +1016,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c`, `vbe16.c`, `snap16.c`, `dossnap16.c`, `cdrom16.c`, `pci16.c` and `voodoo16.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c`, `vbe16.c`, `snap16.c`, `dossnap16.c`, `cdrom16.c`, `pci16.c`, `voodoo16.c`, `voodoo16_raster.c` and `voodoo16_tmu.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
   `tools/w16/dos16_check.c`, under ASan and UBSan. A CD-ROM DRIVE TAKES NO WRITES: `tools/w16/dos/cdro.asm`
   over a writable folder as `--cd` and `--d` (every write call 05h or FFh, a read still read, the folder
   as it was; four controls). `--d DIR` is labelled by DIR's name. THE CD-ROM DRIVE: `tools/w16/dos/cdtest.asm`
@@ -1084,7 +1084,12 @@ the rest in the sweep. Each stays a standalone script with its own
   and the card by its IDs, BAR0 through the BIOS and through CF8h/CFCh, sized and put back, initEnable
   gating fbiInit, the DAC's answer, fastfill, the LFB in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the
   retrace, FSTP into a register and a register hot under the JIT -- its text translated and interpreted,
-  its picture's pixels with the card's output on, and "NO CARD" without one; twelve controls; `pmdos.asm`, a 16-bit DPMI client
+  its picture's pixels with the card's output on, and "NO CARD" without one; and ITS DRAWING
+  pixel by pixel (`dos16_check voodoo`, `tools/w16/voodoo_cases.c`, the chip driven by its registers
+  with no DOS machine, each pixel against a value worked out beside it): coverage by the pixel-centre
+  rule, clipping, Gouraud and the SST-1's colour wrap, the float registers, depth, blending, dither,
+  fog, chroma key, and the TMU's point, bilinear, perspective, mipmap, combine, palette, NCC and
+  configuration texel, each part with a control that breaks it; `pmdos.asm`, a 16-bit DPMI client
   as Borland's RTM is one (a copy of itself left resident, the "MS-DOS" extension, DOS calls with selectors,
   both DTAs, 0400h's processor, INT 10h's palette with ES a selector, a file read into a mode X plane, #NP
   on a data load, a far CALL and a RETF); `cputest.asm` as a 486 and as a 386, translated and interpreted
