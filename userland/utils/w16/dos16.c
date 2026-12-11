@@ -83,35 +83,48 @@ static void mcb_split(struct dos16 *d, struct mcb *m, uint16_t paras) {
     m->size = paras;
 }
 
-// The first free block of at least `paras` (DOS's default first fit), taken for `owner`. The
-// block's segment, or 0 with *err and *largest set.
-// [para, para + paras) of conventional memory is about to be written by the host itself, not through
+// [para + paras) of conventional memory is about to be written by the host itself, not through
 // the CPU's stores: code translated from what was there before goes (jit16.c).
 static void jit_drop(struct dos16 *d, uint16_t para, uint32_t paras) {
     if (d->cpu.jit_lines) cpu16_jit_store(&d->cpu, d->mem + at(para, 0), paras * 16);
 }
 
+// `paras` taken for `owner` by 5801h's strategy, as MS-DOS 4.0's $ALLOC: the whole chain walked, its
+// free blocks folded together, then the first block that fits (0), the first of the smallest (1), or
+// the top of the last (2 and up: the block split high, the rest below it left free). Bits 6-7 ask for
+// upper memory first, which w16 has none of. The block's segment, or 0 with *err and *largest set.
 // A BLOCK GIVEN TO A NEW OWNER loses the translations of what was there, its MCB's paragraph too: the
 // host writes environments, PSPs and program images into it directly, and the next program often
 // lands on the last one's paragraphs.
 static uint16_t mem_alloc(struct dos16 *d, uint16_t paras, uint16_t owner, int *err, uint16_t *largest) {
-    struct mcb m;
+    uint8_t method = d->alloc_strategy & 0x3F;
+    struct mcb m, pick = { 0 };
+    int found = 0;
     *largest = 0;
     for (uint16_t seg = DOS16_FIRST_MCB;;) {
         if (mcb_read(d, seg, &m) < 0) { *err = E_MCB; return 0; }
         if (m.owner == MCB_OWNER_FREE) {
             mcb_merge(d, &m);
-            if (m.size >= paras) {
-                mcb_split(d, &m, paras);
-                mcb_write(d, m.seg, m.sig, owner, m.size);
-                jit_drop(d, m.seg, 1u + m.size);
-                return (uint16_t)(m.seg + 1);
-            }
             if (m.size > *largest) *largest = m.size;
+            if (m.size >= paras && (!found || method > 1 || (method == 1 && m.size < pick.size))) pick = m;
+            if (m.size >= paras) found = 1;
         }
-        if (m.sig == 'Z') { *err = E_MEMORY; return 0; }
+        if (m.sig == 'Z') break;
         seg = (uint16_t)(seg + 1 + m.size);
     }
+    if (!found) { *err = E_MEMORY; return 0; }
+    if (method > 1 && pick.size > paras) {             // split high: the program's block on top
+        uint16_t below = (uint16_t)(pick.size - paras - 1);
+        uint16_t top = (uint16_t)(pick.seg + 1 + below);
+        mcb_write(d, top, pick.sig, owner, paras);
+        mcb_write(d, pick.seg, 'M', MCB_OWNER_FREE, below);
+        jit_drop(d, top, 1u + paras);
+        return (uint16_t)(top + 1);
+    }
+    mcb_split(d, &pick, paras);
+    mcb_write(d, pick.seg, pick.sig, owner, pick.size);
+    jit_drop(d, pick.seg, 1u + pick.size);
+    return (uint16_t)(pick.seg + 1);
 }
 
 // The MCB of the block at `block`, found by walking the chain -- never by trusting block - 1.
@@ -1011,25 +1024,13 @@ void dos16_release(struct dos16 *d) {
     memset(d->fcb_owner, 0, sizeof d->fcb_owner);
 }
 
-// The device a name opens, whatever its drive, folder or extension (C:NUL, \\TMP\\NUL.TXT), as DOS
-// found its character devices before any directory: its SFT slot, or -1 for a file.
+// The device a name opens (dosfs16.c's w16_dos_device()): its SFT slot, or -1 for a file. AUX, NUL,
+// COMn and CLOCK$ have nothing attached.
 static int device_sft(const char *dos_name) {
-    static const struct { const char *name; uint8_t sft; } DEV[] = {
-        { "CON", SFT_CON }, { "NUL", SFT_AUX }, { "AUX", SFT_AUX }, { "COM1", SFT_AUX }, { "COM2", SFT_AUX },
-        { "COM3", SFT_AUX }, { "COM4", SFT_AUX }, { "CLOCK$", SFT_AUX }, { "PRN", SFT_PRN }, { "LPT1", SFT_PRN },
-        { "LPT2", SFT_PRN }, { "LPT3", SFT_PRN },
-    };
-    char dev[9];
-    size_t n = 0;
-    const char *base = strrchr(dos_name, '\\'), *slash = strrchr(dos_name, '/');
-    if (slash && (!base || slash > base)) base = slash;
-    base = base ? base + 1 : dos_name[0] && dos_name[1] == ':' ? dos_name + 2 : dos_name;
-    while (base[n] && base[n] != '.' && base[n] != ':' && n < 8) { dev[n] = (char)toupper((unsigned char)base[n]); n++; }
-    if (base[n] && base[n] != '.' && base[n] != ':') return -1;        // longer than any device's
-    dev[n] = 0;
-    for (unsigned i = 0; i < sizeof DEV / sizeof DEV[0]; i++)
-        if (!strcmp(dev, DEV[i].name)) return DEV[i].sft;            // AUX and COMn: nothing attached
-    return -1;
+    const char *dev = w16_dos_device(dos_name);
+    if (!dev) return -1;
+    if (!strcmp(dev, "CON")) return SFT_CON;
+    return !strcmp(dev, "PRN") || !strncmp(dev, "LPT", 3) ? SFT_PRN : SFT_AUX;
 }
 
 static int f3c(struct dos16 *d) {                      // create, open, create-new, extended open: a file into the JFT
@@ -1766,12 +1767,13 @@ static int f60(struct dos16 *d) {
     memcpy(p, out, strlen(out) + 1);
     return ok(d);
 }
-static int f58(struct dos16 *d) {                      // the allocation strategy: first fit, and it stays
+static int f58(struct dos16 *d) {                      // the allocation strategy (mem_alloc()) and the UMB link
     struct cpu16 *c = &d->cpu;
     uint8_t al = (uint8_t)c->r[R_AX].w;
-    if (al == 0) c->r[R_AX].w = 0;
+    if (al == 0) c->r[R_AX].w = d->alloc_strategy;
+    else if (al == 1) d->alloc_strategy = (uint8_t)c->r[R_BX].w;   // kept as given, as ALLOC.ASM's $AllocOper
     else if (al == 2) set_al(d, 0);                    // no upper memory linked
-    else if (al != 1 && al != 3) return fail(d, E_FUNC);
+    else if (al != 3) return fail(d, E_FUNC);
     return ok(d);
 }
 static int f52(struct dos16 *d) {                      // the list of lists

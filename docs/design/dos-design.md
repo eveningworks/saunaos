@@ -302,7 +302,8 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
   drives, paths, the handle table, find, and the date.
 - **The rest of INT 21h a text tool asks**: 0Dh, 34h (InDOS), 37h, 38h and
   65h (the United States, code page 437), 52h (the list of lists: the
-  MCB chain, NUL -> CON -> CLOCK$), 58h, 63h, 66h, and dosfs16's 0Eh,
+  MCB chain, NUL -> CON -> CLOCK$), 58h (first, best and last fit, as
+  MS-DOS 4.0's `ALLOC.ASM` places a block), 63h, 66h, and dosfs16's 0Eh,
   19h, 1Ah, 2Ah, 2Bh, 2Fh, 36h, 39h-3Bh, 41h, 43h, 47h, 4Eh/4Fh, 56h, 57h,
   59h. **The version is 6.22** (stage 0 said 5.00): MS-DOS 6.22's own
   tools refuse anything else, and a program for 5.0 takes 6.22. INT 10h
@@ -372,7 +373,12 @@ mockups; I2, Terminal's tile, and System's folder not picked).
   `GOTO`, `FOR` (one at a time, wildcards expanded), `CALL` (a batch that
   runs another without it is replaced, as DOS chained them), `SHIFT`,
   `PAUSE`, and "Terminate batch job (Y/N)?" after a program ended by
-  Ctrl+C. Redirection points the shell's own JFT at a file for the length
+  Ctrl+C. `GOTO` and `IF` follow MS-DOS 4.0's `TBATCH2.ASM`: a label's
+  first 8 characters without case, delimiters around its `:`, nothing
+  past a blank (`:END` is no `:ENDING`); `ERRORLEVEL n` a byte, true at n
+  or more; `NOT` toggling; `a==b` with its case; and `IF EXIST` a find
+  with hidden and system, so a folder is not found but `FOLDER\NUL` is.
+  Redirection points the shell's own JFT at a file for the length
   of one command, which a program inherits; a pipe is DOS's temporary
   file (`%PIPE000.$$$` and on in `TEMP` or `C:\`), so the stages run one after the
   other. A typed name runs only as `.COM`, `.EXE` or `.BAT` (`README.TXT`
@@ -600,7 +606,10 @@ program plus MS-DOS's tools when the reference VM is here.
   handle find's names come back in capitals** (4Eh/4Fh, for Windows
   programs too), as a FAT directory holds them: QBasic lists `*.*` and
   matches `*.BAS` itself, case and all, so a lower-case file was never
-  listed.
+  listed. A pattern without a dot has a blank extension, as MS-DOS 4.0's
+  GETPATH leaves it (`*` finds only names with none); a device's name is
+  found, attribute 40h, in any folder there is (`DEVNAME`); a folder that
+  is not there is 03h.
 - **Tests**: `tools/w16/dos/fcbtest.asm` in `dos16_hostcheck.py`, with
   four positive controls; and, when `~/CodingProjects/saunaos-other`'s
   reference VM is here, MS-DOS 6.22's TREE `/F /A`, a DEBUG session that

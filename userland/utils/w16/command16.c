@@ -643,22 +643,33 @@ static char *expand(struct dos16 *d, struct batch *b, const char *in) {
     return o;
 }
 
-// GOTO: the line after ":label" (its first 8 characters compared, without case).
+// COMMAND.COM's delimiters between words (TENV2.ASM's DELIM).
+static int cmd_delim(char ch) { return ch == ' ' || ch == '\t' || ch == ',' || ch == ';' || ch == '='; }
+
+static char *skip_delims(char *s) {
+    while (cmd_delim(*s)) s++;
+    return s;
+}
+
+// GOTO, as TBATCH2.ASM's: the label as the FCB parse leaves it -- leading separators (':' among them)
+// skipped, its name part, 8 characters at most -- searched for from the file's start: a line's
+// delimiters, ':', delimiters again, the label without case, then (under 8 characters) nothing past
+// a blank, so ":END" is no ":ENDING". The first that matches; the line after it runs next.
 static int go_to(struct batch *b, const char *label) {
-    char want[9];
-    snprintf(want, sizeof want, "%s", *label == ':' ? label + 1 : label);
-    for (size_t i = 0; i < strlen(want); i++) if (want[i] == ' ' || want[i] == '\t') want[i] = 0;
+    char want[8];
+    size_t wn = 0;
+    while (*label && strchr(" \t:.;,=+", *label)) label++;
+    while (*label && wn < sizeof want && !strchr(" \t.\"/\\[]:|<>+=;,", *label)) want[wn++] = *label++;
+    if (!wn) return -1;
     size_t pos = 0;
     while (pos < b->len) {
-        const char *p = b->text + pos, *e = memchr(p, '\n', b->len - pos);
-        size_t n = e ? (size_t)(e - p) : b->len - pos;
-        while (n && (*p == ' ' || *p == '\t')) { p++; n--; }
-        if (n && *p == ':') {
-            char lab[9];
+        const char *p = b->text + pos, *e = memchr(p, '\n', b->len - pos), *end = e ? e : b->text + b->len;
+        while (p < end && cmd_delim(*p)) p++;
+        if (p < end && *p == ':') {
+            for (p++; p < end && cmd_delim(*p); p++) {}
             size_t k = 0;
-            for (size_t i = 1; i < n && k < 8 && p[i] != ' ' && p[i] != '\t' && p[i] != '\r'; i++) lab[k++] = p[i];
-            lab[k] = 0;
-            if (!strcasecmp(lab, want)) {
+            while (k < wn && p + k < end && toupper((unsigned char)p[k]) == toupper((unsigned char)want[k])) k++;
+            if (k == wn && (wn == 8 || p + k == end || (unsigned char)p[k] <= ' ')) {
                 b->pos = e ? (size_t)(e - b->text) + 1 : b->len;
                 return 0;
             }
@@ -1596,43 +1607,63 @@ static enum run c_call(struct dos16 *d, struct dos16_shell *sh, char *a) {
     return run_command(d, sh, a);
 }
 
+// IF EXIST's test: a find-first with hidden and system, as TBATCH2.ASM's -- so a folder is not found,
+// but a device is in every folder there is (IF EXIST C:\\DOS\\NUL, the folder test of DOS's day).
+static int exists(const char *name) {
+    struct spec s;
+    struct stat st;
+    const char *last = w16_dos_split(name, s.dir, sizeof s.dir);
+    if (!*last || host_path(s.dir, s.host, sizeof s.host, 0) || stat(s.host, &st) || !S_ISDIR(st.st_mode)) return 0;
+    if (!strpbrk(last, "?*") && w16_dos_device(last)) return 1;
+    snprintf(s.pat, sizeof s.pat, "%s", last);
+    char **names = 0;
+    int k = 0;
+    list_names(&s, 0, &names, &k);
+    free_list(names, k);
+    return k > 0;
+}
+
 // IF [NOT] ERRORLEVEL n | EXIST file | a==b, then the command.
+// IF's words, TBATCH2.ASM's IFTAB: without case, then a delimiter.
+static int if_word(const char *a, const char *w) {
+    size_t n = strlen(w);
+    return !strncasecmp(a, w, n) && cmd_delim(a[n]);
+}
+
 static enum run c_if(struct dos16 *d, struct dos16_shell *sh, char *a) {
-    a = skip_blanks(a);
+    a = skip_delims(a);
     int not = 0, cond;
-    if (!strncasecmp(a, "NOT ", 4)) { not = 1; a = skip_blanks(a + 4); }
-    if (!strncasecmp(a, "ERRORLEVEL", 10) && (a[10] == ' ' || a[10] == '\t')) {
-        a = skip_blanks(a + 10);
-        cond = sh->errorlevel >= atoi(a);
-        while (*a && *a != ' ' && *a != '\t') a++;
-    } else if (!strncasecmp(a, "EXIST", 5) && (a[5] == ' ' || a[5] == '\t')) {
-        a = skip_blanks(a + 5);
+    while (if_word(a, "NOT")) { not = !not; a = skip_delims(a + 3); }   // NOT NOT is no NOT
+    if (if_word(a, "ERRORLEVEL")) {
+        // IFERLEV: the number a byte, each character's value less '0' added to ten times it -- so 256 is
+        // 0 and true always -- and true when the last code is that or more. The line may not end there.
+        a = skip_delims(a + 10);
+        uint8_t n = 0;
+        while (*a && !cmd_delim(*a)) n = (uint8_t)(n * 10 + (uint8_t)(*a++ - '0'));
+        if (!*a) { out(d, "Syntax error\r\n"); return R_DONE; }
+        cond = (sh->errorlevel & 0xFF) >= n;
+    } else if (if_word(a, "EXIST")) {
+        a = skip_delims(a + 5);
         char name[DOS_PATH];
         size_t n = 0;
-        while (a[n] && a[n] != ' ' && a[n] != '\t' && n < sizeof name - 1) { name[n] = a[n]; n++; }
+        while (a[n] && !cmd_delim(a[n]) && n < sizeof name - 1) { name[n] = a[n]; n++; }
         name[n] = 0;
         a += n;
-        struct spec s;
-        char **names = 0;
-        int k = 0;
-        if (spec_of(name, &s) == 0) list_names(&s, 1, &names, &k);
-        free_list(names, k);
-        cond = k > 0 || is_dir(name);
+        cond = exists(name);
     } else {
-        char *eq = strstr(a, "==");
-        if (!eq) { out(d, "Syntax error\r\n"); return R_DONE; }
-        char left[DOS_PATH], right[DOS_PATH];
-        snprintf(left, sizeof left, "%.*s", (int)(eq - a), a);
-        trim_end(left);
-        char *r = skip_blanks(eq + 2);
-        size_t n = 0;
-        while (r[n] && r[n] != ' ' && r[n] != '\t' && n < sizeof right - 1) { right[n] = r[n]; n++; }
-        right[n] = 0;
-        a = r + n;
-        cond = !strcmp(left, right);
+        // a==b: the first string to a delimiter, then anything up to "==", then the second, its case kept.
+        size_t ln = 0, rn = 0;
+        while (a[ln] && !cmd_delim(a[ln])) ln++;
+        char *e = a + ln;
+        while (*e && *e != '=') e++;
+        char *r = *e && e[1] == '=' ? skip_delims(e + 2) : 0;
+        if (!r || !*r) { out(d, "Syntax error\r\n"); return R_DONE; }
+        while (r[rn] && !cmd_delim(r[rn])) rn++;
+        cond = ln == rn && !strncmp(a, r, ln);
+        a = r + rn;
     }
     if (cond == not) return R_DONE;
-    a = skip_blanks(a);
+    a = skip_delims(a);
     return *a ? run_command(d, sh, a) : R_DONE;
 }
 

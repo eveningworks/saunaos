@@ -65,6 +65,8 @@ int w16_dir_list(const char *dos, const char *pattern, unsigned attr, void (*add
 // TRUENAME (INT 21h 60h): `dos` as a full path in capitals, "." and ".." taken out and a '*' spelt as
 // '?'s; nothing need exist. 0, or a DOS error.
 int w16_dos_truename(const char *dos, char *out, size_t cap);
+// The character device a name opens (CON, NUL, PRN...), whatever its folder or extension; NULL for a file.
+const char *w16_dos_device(const char *dos_name);
 // The folders finds have walked, each kept once, so a find's state can name one in two bytes: its
 // index (-1 out of memory), and the host folder an index names (NULL for none).
 int w16_dos_dir_id(const char *host);

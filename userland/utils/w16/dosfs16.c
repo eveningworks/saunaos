@@ -567,20 +567,17 @@ static int part83(const char *pat, size_t pn, const char *name, size_t nn) {
 
 static int glob83(const char *pat, const char *name);
 
-// A pattern with a dot matches as DOS's do: name and extension apart, so "*." is the files with no
-// extension (Ultima VII's "U7IFIX*.") and "*.*" every file. One without keeps matching the whole name.
+// A pattern matches as DOS's do, name and extension apart: "*." is the files with no extension (Ultima
+// VII's "U7IFIX*.") and "*.*" every file. One WITHOUT A DOT has a blank extension, as MS-DOS 4.0's
+// GETPATH leaves its NAME1, so "*" and "A*" find only names with none ("." and ".." among them).
 static int match83(const char *pat, const char *name) {
     const char *pd = strrchr(pat, '.');
-    if (!pd) {                                   // "README  ": the padding, as with a dot
-        char t[256];
-        size_t n = strlen(pat);
-        while (n && pat[n - 1] == ' ') n--;
-        if (n >= sizeof t) return 0;
-        memcpy(t, pat, n);
-        t[n] = 0;
-        return glob83(t, name);
+    int dots = !strcmp(name, ".") || !strcmp(name, "..");
+    if (!pd) {                                   // "README  ": the padding is the blank extension's
+        if (!dots && strchr(name, '.')) return 0;
+        return part83(pat, strlen(pat), name, strlen(name));
     }
-    if (!strcmp(name, ".") || !strcmp(name, "..")) return glob83(pat, name);
+    if (dots) return glob83(pat, name);
     const char *nd = strrchr(name, '.');
     size_t nn = nd ? (size_t)(nd - name) : strlen(name);
     const char *ne = nd ? nd + 1 : name + nn;
@@ -628,7 +625,7 @@ int w16_dir_list(const char *dos, const char *pattern, unsigned attr, void (*add
     DIR *d = opendir(host);
     char *path = d ? malloc(1400) : 0;
     if (!path) { if (d) closedir(d); return E_PATH; }
-    int files = !(attr & 0x8000) || (attr & 0x21), all = !strcmp(pattern, "*.*") || !strcmp(pattern, "*");
+    int files = !(attr & 0x8000) || (attr & 0x21), all = !strcmp(pattern, "*.*");
     struct dirent *de;
     while ((de = readdir(d))) {
         if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
@@ -707,6 +704,46 @@ static int label_name(char d, char out[13]) {
     if (!w16_dos_label(d, label, sizeof label)) return 0;
     snprintf(out, 13, "%.8s%s%.3s", label, strlen(label) > 8 ? "." : "", strlen(label) > 8 ? label + 8 : "");
     return 1;
+}
+
+// THE CHARACTER DEVICES, found by name before any directory -- whatever the drive, folder or
+// extension (C:NUL, \\TMP\\NUL.TXT) -- as MS-DOS 4.0's DEVNAME compares a name's first 8 characters.
+const char *w16_dos_device(const char *dos_name) {
+    static const char *const DEV[] = { "CON", "NUL", "AUX", "COM1", "COM2", "COM3", "COM4", "CLOCK$",
+                                       "PRN", "LPT1", "LPT2", "LPT3" };
+    char dev[9];
+    size_t n = 0;
+    const char *base = strrchr(dos_name, '\\'), *slash = strrchr(dos_name, '/');
+    if (slash && (!base || slash > base)) base = slash;
+    base = base ? base + 1 : dos_name[0] && dos_name[1] == ':' ? dos_name + 2 : dos_name;
+    while (base[n] && base[n] != '.' && base[n] != ':' && n < 8) { dev[n] = upper(base[n]); n++; }
+    if (base[n] && base[n] != '.' && base[n] != ':') return 0;        // longer than any device's
+    dev[n] = 0;
+    for (unsigned i = 0; i < sizeof DEV / sizeof DEV[0]; i++)
+        if (!strcmp(dev, DEV[i])) return DEV[i];
+    return 0;
+}
+
+static struct tm *dos_now(struct tm *out);
+
+// A find of a device's name: DOS's Build_device_ent -- the name without its extension, attribute 40h,
+// the time now, and nothing for a find-next. (DOS's size field held the device header's segment; 0.)
+static int find_device(struct cpu16 *c, const char *dev) {
+    uint8_t *p = dta_ptr(c, 43);
+    if (!p) return -1;
+    memset(p, 0, 43);
+    p[0] = FIND_TAG;                             // a find-next after it: no more
+    p[13] = p[14] = 0xFF;
+    p[21] = 0x40;
+    struct tm now, *tm = dos_now(&now);
+    uint16_t t = tm ? (uint16_t)(tm->tm_hour << 11 | tm->tm_min << 5 | tm->tm_sec / 2) : 0;
+    uint16_t dt = tm ? (uint16_t)((tm->tm_year - 80) << 9 | (tm->tm_mon + 1) << 5 | tm->tm_mday) : 0;
+    memcpy(p + 22, &t, 2);
+    memcpy(p + 24, &dt, 2);
+    memcpy(p + 30, dev, strlen(dev) + 1);
+    c->r[R_AX].w = 0;
+    dos_ok(c);
+    return 0;
 }
 
 // Find-first answered with the volume label: its entry alone, as DOS answered.
@@ -792,8 +829,8 @@ static int find_next(struct cpu16 *c) {
             }
         }
     }
-    // "*.*" matches every name, with a dot or without, as DOS's did.
-    int all = !strcmp(f.pattern, "*.*") || !strcmp(f.pattern, "*"), found = 0;
+    // "*.*" matches every name, with a dot or without, as DOS's did -- a host name past 8.3 too.
+    int all = !strcmp(f.pattern, "*.*"), found = 0;
     for (size_t i = from; i < n && !found; i++) {
         const char *name = names[i];
         if (!all && !match83(f.pattern, name)) continue;
@@ -987,7 +1024,11 @@ int w16_dos_file(struct cpu16 *c) {
             }
             e = w16_dos_path(folder, host, sizeof host, 0, 0, 0);
             free(dos);
-            if (e) return dos_err(c, e);
+            if (e) return dos_err(c, e == E_NOT_READY ? e : E_PATH);   // $FIND_FIRST maps a bad path into one
+            // A device by its name alone -- not by a wildcard, nor in a search that asks for the label.
+            const char *dev = strpbrk(pattern, "?*") || (c->r[R_CX].w & 0x08) ? 0 : w16_dos_device(pattern);
+            struct stat fst;
+            if (dev) return stat(host, &fst) == 0 && S_ISDIR(fst.st_mode) ? find_device(c, dev) : dos_err(c, E_PATH);
             int id = find_dir_id(host);
             uint8_t *p = dta_ptr(c, 43);
             if (!p) return -1;

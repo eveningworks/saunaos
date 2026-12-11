@@ -25,7 +25,8 @@ What it asserts:
     and a far call -- a stack only minalloc provides, the command tail from the
     PSP, errorlevel 7), tools/w16/dos/memtest.asm (shrink, an oversized ask
     failing with CF and BX, allocate, free, set, get and call a vector, the
-    list of lists between IO.SYS's 0070h and the first MCB, as MEM reads it), a
+    list of lists between IO.SYS's 0070h and the first MCB, as MEM reads it;
+    58h's first, best and last fit, as MS-DOS 4.0's ALLOC.ASM places them), a
     program calling a function w16 lacks, which must STOP naming it, and one
     dividing by zero with INT 0 unhooked, which must stop at its DIV
   - CTRL-C as MS-DOS 4.0's CTRLC.ASM has it (tools/w16/dos/ctrlc.asm): an INT
@@ -40,6 +41,11 @@ What it asserts:
     keys and history, DOS's template keys in COPY CON, KEYB with a made Finnish
     table (dead keys, AltGr, Caps), DIR's /O /A /S /P and DIRCMD, a second drive's
     own folder, INT 2Eh's line run by the first shell (tools/w16/dos/int2e.asm),
+    GOTO and IF as MS-DOS 4.0's TBATCH2.ASM (tools/w16/dos/rules.bat: a label's
+    delimiters, :END no :ENDING, ERRORLEVEL a byte, NOT NOT, a==b's case, IF
+    EXIST on a folder false and on its NUL true, a missing label), a find's
+    patterns (tools/w16/dos/findpat.asm: "*" no extension, a device in any
+    folder there is, 03h for a folder that is not),
     Ctrl+Break in a batch, and Alt with keypad digits (132 is 84h; 321 wraps)
   - the VGA (vgacard16.c, stage 2): tools/w16/dos/gfxtest.asm a mode a run --
     13h, 12h planar, mode X, CGA mode 4, 40-column text -- each checking the
@@ -176,7 +182,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm",
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
-           "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm"]
+           "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -256,8 +262,8 @@ CONTROLS = [
     ("8-dot cells keep a blank ninth dot", "vga16.c", "int ninth = s->dot8 || (", "int ninth = (", "fonts"),
     ("map A is map B", "vgacard16.c", "memcpy(s->font[1], v->planes[2] + map_off(map_a),",
      "memcpy(s->font[1], v->planes[2] + map_off(map_b + 0 * map_a),", "fonts"),
-    ("C:\\NUL.TXT is a file", "dos16.c", "        if (!strcmp(dev, DEV[i].name)) return DEV[i].sft;",
-     "        if (!strcmp(dev, DEV[i].name)) return -1;", "filetest"),
+    ("C:\\NUL.TXT is a file", "dosfs16.c", "        if (!strcmp(dev, DEV[i])) return DEV[i];",
+     "        if (!strcmp(dev, DEV[i])) return 0;", "filetest"),
     ("the ROM's 8x8 font is not at F000:FA6E", "bios16.c", "    memcpy(bios + CGA_FONT_OFF, vga16_font8, 128 * 8);\n", "",
      "romfont"),
     ("a find reads '/' as part of a name", "dosfs16.c", "for (char *p = s; p && *p; p++) if (*p == '/') *p = '\\\\';",
@@ -292,7 +298,7 @@ CONTROLS = [
     ("a pipe's reader gets the console", "command16.c",
      "    const char *rin = in[0] ? in : sh->pipe_in[0] ? sh->pipe_in : 0;", "    const char *rin = in[0] ? in : 0;",
      "batch"),
-    ("GOTO finds no label", "command16.c", "            if (!strcasecmp(lab, want)) {", "            if (!strcasecmp(lab, want) && 0) {", "batch"),
+    ("GOTO finds no label", "command16.c", "            if (k == wn && (wn == 8 ||", "            if (0 && (wn == 8 ||", "batch"),
     ("the PIT runs at twice its rate", "pc16.c", "#define PIT_HZ 1193182ull", "#define PIT_HZ 2386364ull", "timertest"),
     ("DOS's time is the host's clock", "dos16.c", "    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)",
      "    if (d) return w16_dos_file(c) ? -1 : 0;\n    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)", "timertest"),
@@ -320,7 +326,7 @@ CONTROLS = [
      "    if (h < 0) return fail(d, E_TOO_MANY);", "filetest"),
     ("a find's bookmark is one letter", "dosfs16.c", "    for (int i = 0; i < 12; i++, a++, after++) {",
      "    for (int i = 0; i < 1; i++, a++, after++) {", "filetest"),
-    ("*. matches the whole name", "dosfs16.c", "    if (!strcmp(name, \".\") || !strcmp(name, \"..\")) return glob83(pat, name);",
+    ("*. matches the whole name", "dosfs16.c", "    if (dots) return glob83(pat, name);",
      "    if (1) return glob83(pat, name);", "filetest"),
     ("3Ah unlinks the folder", "dosfs16.c", "            if (rmdir(host) != 0) return dos_err(c, E_ACCESS);",
      "            if (unlink(host) != 0) return dos_err(c, E_ACCESS);", "filetest"),
@@ -496,6 +502,27 @@ CONTROLS = [
      "    if (!c->ip || cpu16_room(c, c->sreg[S_CS], c->ip - 1, 0) < 2) return 0;\n", "", "loadtest"),
     ("55h's child PSP not made current", "dos16.c", "    d->psp = seg;\n    return 0;\n}", "    return 0;\n}",
      "loadtest"),
+    ("GOTO's label must follow its ':' at once", "command16.c", "for (p++; p < end && cmd_delim(*p); p++) {}",
+     "p++;", "rules"),
+    ("IF ERRORLEVEL's number not a byte", "command16.c",
+     "uint8_t n = 0;\n        while (*a && !cmd_delim(*a)) n = (uint8_t)(n * 10",
+     "unsigned n = 0;\n        while (*a && !cmd_delim(*a)) n = (unsigned)(n * 10", "rules"),
+    ("IF takes one NOT", "command16.c", "while (if_word(a, \"NOT\"))", "if (if_word(a, \"NOT\"))", "rules"),
+    ("IF's strings compared without case", "command16.c", "!strncmp(a, r, ln)", "!strncasecmp(a, r, ln)", "rules"),
+    ("IF EXIST finds a folder", "command16.c", "    list_names(&s, 0, &names, &k);\n    free_list(names, k);\n    return k > 0;",
+     "    list_names(&s, 1, &names, &k);\n    free_list(names, k);\n    return k > 0;", "rules"),
+    ("IF EXIST finds no device", "command16.c", "    if (!strpbrk(last, \"?*\") && w16_dos_device(last)) return 1;\n", "",
+     "rules"),
+    ("a dotless pattern reaches past the dot", "dosfs16.c", "        if (!dots && strchr(name, '.')) return 0;\n", "",
+     "rulesdir"),
+    ("a find in no folder says file not found", "dosfs16.c", "dos_err(c, e == E_NOT_READY ? e : E_PATH);",
+     "dos_err(c, e);", "rulesdir"),
+    ("a find finds no device", "dosfs16.c", "const char *dev = strpbrk(pattern, \"?*\") || (c->r[R_CX].w & 0x08) ? 0 : w16_dos_device(pattern);",
+     "const char *dev = 0;", "rulesdir"),
+    ("58h's strategy ignored", "dos16.c", "uint8_t method = d->alloc_strategy & 0x3F;",
+     "uint8_t method = 0 & d->alloc_strategy;", "memtest"),
+    ("last fit splits low", "dos16.c", "if (method > 1 && pick.size > paras) {", "if (0 && pick.size > paras) {",
+     "memtest"),
     ("INT 23h's RETF leaves its flags word", "dos16.c", "        c->r[R_SP].w = (uint16_t)(c->r[R_SP].w + 2);\n"
      "        if (c->flags & F_CF) {", "        if (c->flags & F_CF) {", "ctrlc"),
     ("INT 23h's STC; RETF goes on", "dos16.c", "        if (c->flags & F_CF) {\n            dos16_terminate",
@@ -773,6 +800,13 @@ SHELL = {
                          ["C:\\>d:", "D:\\>cd inner", "D:\\INNER>c:", "C:\\>cd d:", "D:\\INNER", "C:\\>cd sub",
                           "C:\\SUB>cd", "C:\\SUB", "C:\\SUB>d:", "D:\\INNER>cd", "D:\\INNER", "D:\\INNER>cd c:",
                           "C:\\SUB", "D:\\INNER>"]),
+    "GOTO and IF": ("rules", [], "ended 0",
+                    ["goto end", "level 256 wraps", "not not", "case kept", "SUB NUL", "Label not found"]),
+    "a find's patterns": ("rulesdir", ["--keys", "cls\\rfindpat *\\rfindpat x*\\rfindpat nul\\rfindpat sub\\\\nul\\r"
+                                       "findpat nope\\\\nul\\rfindpat con.txt\\r", "--ms", "10000"], "running after 10000 ms",
+                          ["C:\\>findpat *", "NOEXT 20", "end 12", "C:\\>findpat x*", "end 12", "C:\\>findpat nul",
+                           "NUL 40", "end 12", "C:\\>findpat sub\\nul", "NUL 40", "end 12", "C:\\>findpat nope\\nul",
+                           "end 03", "C:\\>findpat con.txt", "CON 40", "end 12", "C:\\>"]),
     "INT 2Eh": ("shell2e", ["--keys", "cls\\rint2e\\rset\\r", "--ms", "8000"], "running after 8000 ms",
                          ["C:\\>int2e", "child: via2e env=master", "back in the program", "C:\\>set", "PATH=Z:\\",
                           "COMSPEC=Z:\\COMMAND.COM", BLASTER, "GREET=master", "C:\\>"]),
@@ -877,6 +911,14 @@ def assemble(tmp):
     for i in range(30):
         open(os.path.join(tmp, "many", f"f{i:02d}.txt"), "wb").close()
     beside("shell2e", "int2e", "child")
+    rules = os.path.join(tmp, "rules")                 # GOTO and IF (rules.bat), a find's patterns (findpat)
+    os.makedirs(os.path.join(rules, "SUB"), exist_ok=True)
+    shutil.copy(os.path.join(ROOT, "tools/w16/dos/rules.bat"), rules)
+    shutil.copy(out["findpat"], rules)
+    for n in ("NOEXT", "X.TXT"):
+        open(os.path.join(rules, n), "wb").close()
+    out["rules"] = os.path.join(rules, "rules.bat")
+    out["rulesdir"] = rules
     with open(os.path.join(tmp, "kbatch", "k.bat"), "wb") as fh:
         fh.write(b"@ECHO OFF\r\nKEYS\r\nECHO after keys\r\nPAUSE\r\nECHO after pause\r\n")
     out["kbatch"] = os.path.join(tmp, "kbatch", "k.bat")
