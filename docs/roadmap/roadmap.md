@@ -782,6 +782,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] A .cue whose data track does not start its file (a pregap held in the file, a CD-Extra's music first) does not mount
 - [ ] Windows programs' MSCDEX (kernel16.c) answers only 1500h-150Dh: no device requests, so no CD audio
 - [ ] DOS snapshots survive a w16 update: named fields with versions, QEMU's VMState shape (picked 2026-12-07)
+- [ ] DOS: A: a drive with no disk in it while no image is in, so INT 24h asks "Not ready reading drive A" -- today an empty A: is no drive
+- [ ] DOS: the FCB calls raise no INT 24h for a drive with no disc (they answer FFh at once), nor do the shell's own DIR and TYPE
 
 *48 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
