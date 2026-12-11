@@ -21,6 +21,7 @@
 
 int g_w16_stats_on;
 uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;
+uint64_t g_w16_stats_3d_swaps, g_w16_stats_3d_triangles, g_w16_stats_3d_pixels, g_w16_stats_3d_draw_tsc;
 uint64_t g_w16_stats_run_ns, g_w16_stats_slow_ms, g_w16_stats_cycles, g_w16_stats_idle;
 uint64_t g_w16_stats_pace_down, g_w16_stats_pace_up, g_w16_stats_pace_kept, g_w16_stats_pace_late;
 uint64_t g_w16_stats_let_go, g_w16_stats_let_go_ns;
@@ -110,6 +111,13 @@ static void write_all(struct cpu16 *c, const char *when) {
         fprintf(g_f, "machine: %.1f s emulated (%.0f%% of the wall clock), %llu pictures changed (%.1f a second)\n",
                 (double)g_w16_stats_emulated_ms / 1000, 100 * (double)g_w16_stats_emulated_ms / 1000 / wall,
                 (unsigned long long)g_w16_stats_pictures, (double)g_w16_stats_pictures / wall);
+    if (g_w16_stats_3d_swaps || g_w16_stats_3d_triangles)   // a 3D card: its frames and its drawing's share
+        fprintf(g_f, "3d card: %llu frames (%.1f a second), %llu triangles (%.0f a second), %.1f M pixels a second, "
+                     "drawing %.1f s (%.0f%% of the wall clock)\n",
+                (unsigned long long)g_w16_stats_3d_swaps, (double)g_w16_stats_3d_swaps / wall,
+                (unsigned long long)g_w16_stats_3d_triangles, (double)g_w16_stats_3d_triangles / wall,
+                (double)g_w16_stats_3d_pixels / wall / 1e6, (double)g_w16_stats_3d_draw_tsc / hz,
+                100 * (double)g_w16_stats_3d_draw_tsc / hz / wall);
     if (g_w16_stats_emulated_ms)
         fprintf(g_f, "machine: its milliseconds took %.1f s to run (%.0f%% over a wall millisecond), "
                      "%.0f instructions each (%.0f%% halted)\n", (double)g_w16_stats_run_ns / 1e9,

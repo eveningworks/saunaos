@@ -137,7 +137,8 @@ What it asserts:
     tools/w16/dos/vbelfb.asm, a DPMI client: the frame buffer mapped by 0800h, and 4F0Ah's
     protected-mode code copied and called for the display start, the bank (a pixel through A000
     read back through the frame buffer) and the palette, each read at the pixel it puts on screen
-  - THE 3D CARD (voodoo16.c, pci16.c; `--manager nodpmi --3d voodoo`): tools/w16/dos/voodoo.asm --
+  - THE 3D CARD (voodoo16.c, pci16.c; `--manager nodpmi --3d voodoo`, and again with --3d-thread, the card
+    drawing on a thread of its own as in the window): tools/w16/dos/voodoo.asm --
     no DPMI host under `nodpmi`, the PCI BIOS, the card by its IDs, BAR0 through the BIOS and through
     CF8h/CFCh, sized and put back, initEnable gating fbiInit, the DAC's answer, fastfill, the LFB written
     and read in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the retrace, a fill behind a waiting swap queued until it is done, a float stored by FSTP and a register
@@ -193,7 +194,7 @@ SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c"
            "vbe16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c",
            "voodoo16_raster.c", "voodoo16_tmu.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
-           "snap16.h", "dossnap16.h", "voodoo16_internal.h"]
+           "snap16.h", "dossnap16.h", "voodoo16_internal.h", "voodoo16_fetch.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
@@ -292,15 +293,17 @@ CONTROLS = [
      "        f.r = f.r * blend >> 8, f.g = f.g * blend >> 8, f.b = f.b * blend >> 8;",
      "        f.r = clamp8(f.r * blend >> 8), f.g = clamp8(f.g * blend >> 8), f.b = clamp8(f.b * blend >> 8);",
      "vraster"),
-    ("a texture's S does not wrap", "voodoo16_tmu.c", "        s &= smax;\n        t &= tmax;\n        return texel",
+    ("a texture's S does not wrap", "voodoo16_fetch.h", "        s &= smax;\n        t &= tmax;\n        return texel",
      "        t &= tmax;\n        return texel", "vraster"),
-    ("bilinear filtering ignores the fraction", "voodoo16_tmu.c", "texel(x, ram, format, base, s1, t1), sf, tf);",
+    ("bilinear filtering ignores the fraction", "voodoo16_fetch.h", "texel(x, ram, format, base, s1, t1), sf, tf);",
      "texel(x, ram, format, base, s1, t1), sf & 0, tf & 0);", "vraster"),
+    ("a big triangle's helper draws none of its rows", "voodoo16_raster.c",
+     "        rows(v, j, j->y0 + 1, 2, &k);", "        rows(v, j, j->y1, 2, &k);", "vraster"),
     ("every LOD starts where the chain does", "voodoo16_tmu.c", "            off += size << bppscale;",
      "            off += 0 * (size << bppscale);", "vraster"),
     ("NCC's I entries add nothing", "voodoo16_tmu.c", "        int32_t r = y + sext9(ii >> 18) + sext9(q >> 18);",
      "        int32_t r = y + sext9(q >> 18);", "vraster"),
-    ("perspective divides nothing", "voodoo16_tmu.c", "        double recip = 256.0 / iterw;",
+    ("perspective divides nothing", "voodoo16_fetch.h", "        double recip = 256.0 / iterw;",
      "        double recip = 256.0 / 4294967296.0;", "vraster"),
     ("a nested DPMI client is refused", "dosdpmi16.c", "if (parent && !parent->resident && !parent->child",
      "if (0 && parent && !parent->resident && !parent->child", "nestdpmi"),
@@ -964,7 +967,8 @@ def stage_tree(tmp, control=None):
         edits = [(control[2], control[3])] if control and control[1] == f else []
         srcs.append(hostcheck.stage(tmp, f"{W16}/{f}", edits=edits, apply=bool(edits), tool="dos16_hostcheck"))
     for h in HEADERS:
-        hostcheck.stage(tmp, f"{W16}/{h}")
+        edits = [(control[2], control[3])] if control and control[1] == h else []
+        hostcheck.stage(tmp, f"{W16}/{h}", edits=edits, apply=bool(edits), tool="dos16_hostcheck")
     hostcheck.stage(tmp, "kernel/include/abi/input_keys.h")
     # The OPL3: libmedia's wrapper, which includes the vendored chip by its path from there. Creative's
     # ADPCM, and MIDI's SoundFont synth, reading its bank through midi_hostcheck's rt/sys.h over POSIX.
@@ -1206,7 +1210,7 @@ def gfx_checks(exe, path):
             print(f"  ok  {key}: {mode[4:]}, its checks passed and {len(want)} pixels are as drawn")
     out = subprocess.run([exe, "run", path, "T"], capture_output=True, text=True, errors="replace").stdout.splitlines()
     want = ["ended 0", "cursor 1 7", "row 0 Forty", "row 1 columns"]
-    if [ln for ln in out if not ln.startswith("ms ")] != want:
+    if [ln for ln in out if not ln.startswith(("ms ", "3d "))] != want:
         fails.append(("gfxT", "gfxT: 40-column text ran as " + " / ".join(out) + ", not " + " / ".join(want)))
     else:
         print("  ok  gfxT: 40 columns, the BDA and 0Fh say so, the rows read as printed")
@@ -1269,18 +1273,22 @@ def voodoo_checks(exe, files, tmp):
     """The card's picture once voodoo.com turns its output on; a machine with no card, with a DPMI host."""
     fails = []
     probe = ";".join(f"{x},{y}" for x, y in VOODOO_PIXELS)
-    out = subprocess.run([exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo", "--probe", probe],
-                         capture_output=True, text=True, errors="replace")
-    lines = out.stdout.splitlines()
-    got = {(int(m.group(1)), int(m.group(2))): m.group(3)
-           for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
-    bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in VOODOO_PIXELS.items()
-           if got.get((x, y)) != c]
-    if out.returncode or "ended 0" not in lines or "gfx 3dfx 640x480 65536" not in lines or bad:
-        fails.append(("voodoo", "voodoo: the card's picture ran as " + " / ".join(ln for ln in lines if not
-                      ln.startswith("pixel")) + (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")))
-    else:
-        print(f"  ok  voodoo: the card's output shown, 3dfx 640x480, and {len(VOODOO_PIXELS)} pixels as drawn")
+    # On the CPU thread, then on a render thread of its own as the window draws it (--3d-thread): the
+    # same steps, the same picture.
+    for extra, how in (([], "drawn on the CPU thread"), (["--3d-thread"], "drawn on its own thread")):
+        out = subprocess.run([exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo", "--probe", probe]
+                             + extra, capture_output=True, text=True, errors="replace")
+        lines = out.stdout.splitlines()
+        got = {(int(m.group(1)), int(m.group(2))): m.group(3)
+               for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
+        bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in VOODOO_PIXELS.items()
+               if got.get((x, y)) != c]
+        if out.returncode or "ended 0" not in lines or "gfx 3dfx 640x480 65536" not in lines or bad:
+            fails.append(("voodoo", f"voodoo {how}: the card's picture ran as " + " / ".join(
+                ln for ln in lines if not ln.startswith("pixel")) +
+                (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")))
+        else:
+            print(f"  ok  voodoo {how}: every step, 3dfx 640x480, and {len(VOODOO_PIXELS)} pixels as drawn")
     end, rows, _, _ = run_rows(exe, [files["voodoo"], "--manager", "himem"])
     if end != "ended 2" or rows != ["DPMI HOST", "NO CARD"]:
         fails.append(("voodoo", f"voodoo: with no card under HIMEM: {end}, {rows}"))
@@ -2123,7 +2131,7 @@ def sec_expect(name, exe, files, tmp, fail):
     args = [exe, "run", files[name]] + [files[a[1:]] if a.startswith("@") else a for a in ARGS.get(name, [])]
     out = subprocess.run(args, capture_output=True, text=True, errors="replace")
     want = [end, f"cursor {cursor[0]} {cursor[1]}"] + [f"row {i} {t}" for i, t in enumerate(rows)]
-    got = [ln for ln in out.stdout.splitlines() if not ln.startswith("ms ")]
+    got = [ln for ln in out.stdout.splitlines() if not ln.startswith(("ms ", "3d "))]
     timing = re.search(r"^ms (\d+) idle (\d+)%$", out.stdout, re.M)
     if out.returncode or got != want:
         fail(name, f"{name}: ran as\n  " + "\n  ".join(got + out.stderr.splitlines()[-5:]) +
@@ -2452,6 +2460,11 @@ def _one_section(i):
 
 
 def _one_control(ctl):
+    if ctl[1] in HEADERS:                              # a header: everything that includes it, so all of it, again
+        with tempfile.TemporaryDirectory() as tmp:
+            files = assemble(tmp)
+            exe = build(os.path.join(tmp, "b"), control=ctl)
+            return ctl[4] in check(exe, files, tmp, msdos=False, only=ctl[4])
     rel = f"{W16}/{ctl[1]}" if ctl[1] in SOURCES else f"userland/libs/media/{ctl[1]}" if ctl[1] in MEDIA else None
     if rel is None:
         sys.exit(f"dos16_hostcheck: the control {ctl[0]!r} edits {ctl[1]}, which this check does not build")

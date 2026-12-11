@@ -6,10 +6,16 @@
 //   dos16_check real               real mode's unit cases; prints "ok N" or FAIL lines
 //   dos16_check voodoo             the 3D card's drawing, pixel by pixel (voodoo_cases.c); prints
 //                                  "ok N" or FAIL lines
+//   dos16_check voodoo-replay FILE [--split]
+//                                  a --record-3d file into a bare chip, swaps at once: a hash of every
+//                                  picture shown, and the drawing's cost a pixel -- the same hash, the
+//                                  same pictures, so a faster rasteriser is checked against the last;
+//                                  --split draws big triangles' rows on two threads, as the window does
 //   dos16_check mz FILE            mz_parse()/mz_com() as `w16 --info` prints it
 //   dos16_check run FILE [TAIL] [--shell] [--keys TEXT] [--at MS] [--ms MAX] [--c DIR]
 //                                  load and run headless for at most MAX emulated ms (5000): the end,
-//                                  the exit code, the ms it took and how many idle, the screen's rows.
+//                                  the exit code, the ms it took and how many idle, the 3D card's
+//                                  frames, triangles, pixels and TSC cycles a pixel drawn, the screen's rows.
 //                                  --shell runs it under our COMMAND.COM, as the window does (a .BAT
 //                                  file too); FILE a folder is a DOS prompt there.
 //                                  TEXT is typed from MS (100) on, a key each 30 ms: ^C is Ctrl-C,
@@ -37,7 +43,9 @@
 //                                  snapshot is restored.
 //                                  --card sb16|sbpro2|sb2|adlib|speaker, --mem MB, --manager
 //                                  emm386|noems|himem|nodpmi, --cpu 386|486 and --3d none|voodoo are the
-//                                  machine (dos16_set_machine()); --trace-3d N prints the 3D card's
+//                                  machine (dos16_set_machine()); --3d-thread draws the card's work on a
+//                                  thread of its own, as the window does; --record-3d FILE saves every
+//                                  write to the card for `voodoo-replay`; --trace-3d N prints the 3D card's
 //                                  first N register and PCI configuration accesses to stderr;
 //                                  --last prints the last-run record's
 //                                  lines (dos16_last_lines()), each after "last ".
@@ -592,6 +600,10 @@ static int run_file(int argc, char **argv) {
             else { printf("error --manager takes emm386, noems, himem or nodpmi\n"); return 1; }
         }
         else if (!strcmp(argv[i], "--trace-3d") && i + 1 < argc) voodoo16_trace = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--3d-thread")) voodoo16_threads = 1;
+        else if (!strcmp(argv[i], "--record-3d") && i + 1 < argc) {
+            if (!(voodoo16_record = fopen(argv[++i], "wb"))) { printf("error cannot write %s\n", argv[i]); return 1; }
+        }
         else if (!strcmp(argv[i], "--3d") && i + 1 < argc) {
             const char *w = argv[++i];
             if (!strcmp(w, "none")) mach.card3d = DOS16_3D_NONE;
@@ -811,6 +823,14 @@ static int run_file(int argc, char **argv) {
     }
     printf("ms %llu idle %llu%%\n", (unsigned long long)g_d.ms,
            (unsigned long long)(g_d.ms ? idle * 100 / ((uint64_t)g_d.ms * g_d.cycles) : 0));
+    if (g_d.voodoo) voodoo16_settle(&g_d);             // drawn to the end, whichever thread drew it
+    if (g_d.voodoo) {                                   // the 3D card's work, and its drawing's cost a pixel
+        struct voodoo16_counts vc;
+        voodoo16_counts(&g_d, &vc);
+        printf("3d %llu frames %llu triangles %llu pixels %.1f cycles a pixel\n", (unsigned long long)vc.swaps,
+               (unsigned long long)vc.triangles, (unsigned long long)vc.pixels,
+               vc.pixels ? (double)vc.draw_tsc / (double)vc.pixels : 0.0);
+    }
     static struct dos16_screen s;
     dos16_snapshot(&g_d, &s);
     if (s.gfx) {
@@ -953,10 +973,13 @@ static int fuzz(const char *path, int n, unsigned seed) {
 }
 
 int voodoo_cases(void);                                 // voodoo_cases.c: the number of cases that failed
+int voodoo_replay(const char *path, int split);         // voodoo_cases.c: 0, or 1 the file unreadable
 
 int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "real")) { real_cases(); return g_fails ? 1 : 0; }
     if (argc >= 2 && !strcmp(argv[1], "voodoo")) return voodoo_cases() ? 1 : 0;
+    if ((argc == 3 || argc == 4) && !strcmp(argv[1], "voodoo-replay"))
+        return voodoo_replay(argv[2], argc == 4 && !strcmp(argv[3], "--split"));
     if (argc == 3 && !strcmp(argv[1], "mz")) return info(argv[2]);
     if (argc >= 3 && !strcmp(argv[1], "run")) return run_file(argc, argv);
     if (argc == 3 && !strcmp(argv[1], "render")) return render(argv[2]);

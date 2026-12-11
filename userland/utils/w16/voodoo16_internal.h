@@ -6,6 +6,7 @@
 #ifndef VOODOO16_INTERNAL_H
 #define VOODOO16_INTERNAL_H
 
+#include <pthread.h>
 #include <stdint.h>
 
 #define FB_BYTES  (2u << 20)
@@ -78,12 +79,41 @@ struct voodoo16 {
     struct voodoo16_cmd { uint32_t off, data, mask; } *fifo;
     unsigned fifo_head, fifo_len, fifo_cap;
     int draining;
-    uint64_t triangles, pixels;                         // drawn since the card was fitted, for stage 4's measuring
+    // THE RENDER THREAD (w16's window; voodoo16.c): every FIFO'd write goes through `ring` to it, the
+    // CPU thread writing ring_w, the render thread ring_done, both atomically; a swap at the retrace
+    // waits on cv_retrace for `retraces`, which the CPU thread's emulated clock counts. `force` lets a
+    // waiting swap go at once (the CPU thread waiting for the chip, which would otherwise never see
+    // the retrace it waits for). Under `mu`: retraces, the waits and quit.
+    int threaded;
+    pthread_t thread;
+    pthread_mutex_t mu;
+    pthread_cond_t cv_work, cv_retrace;
+    struct voodoo16_cmd *ring;
+    uint64_t ring_w, ring_done, retraces;
+    int sleeping, force, quit, parked;                  // parked: waiting for a retrace
+    // THE HELPER that draws a big triangle's odd rows beside the render thread (voodoo16_raster.c):
+    // `job` is the triangle while job_seq is ahead of job_done.
+    int split;
+    pthread_t helper;
+    pthread_mutex_t hmu;
+    pthread_cond_t hcv;
+    void *job;
+    uint64_t job_seq, job_done;
+    int hquit, hsleeping;
+    // Since the card was fitted, for `w16 --stats`: swaps done, triangles and pixels drawn, the TSC
+    // cycles drawing took. picture_gen moves whenever what the monitor shows may have: a swap, a draw
+    // into the front buffer, the CLUT or the video registers -- a picture with the same one is skipped.
+    uint64_t swaps, triangles, pixels, draw_tsc, picture_gen;
 };
+
+// voodoo16.c: a write dos16_check --record-3d saved, replayed with no machine -- swaps at once.
+void voodoo16_replay(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask);
 
 // voodoo16_raster.c
 struct voodoo16 *voodoo16_chip_new(void);              // the chip at power-on, its memory zeroed; NULL no memory
 void voodoo16_chip_free(struct voodoo16 *v);
+int voodoo16_split_start(struct voodoo16 *v);          // a helper thread for big triangles' rows; 0, or -1
+void voodoo16_split_stop(struct voodoo16 *v);
 void voodoo16_recompute_memory(struct voodoo16 *v);    // fbiInit1/2's buffer layout
 uint16_t *voodoo16_buffer(struct voodoo16 *v, int which);   // 0 front, 1 back, 2 depth: NULL when absent
 // A write to an FBI register that draws or feeds drawing (the triangle's parameters, its command,
@@ -103,13 +133,7 @@ void voodoo16_tmu_write(struct voodoo16_tmu *t, unsigned r, uint32_t data);   //
 void voodoo16_texture_write(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask);
 const struct voodoo16_tex *voodoo16_tmu_texture(struct voodoo16_tmu *t);       // recomputed if stale
 int32_t voodoo16_lodbase(int64_t dsdx, int64_t dsdy, int64_t dtdx, int64_t dtdy);
-// A texel at iterated (s, t, w) -- .32 fixed point as doubles -- as ARGB (a<<24|r<<16|g<<8|b), its
-// LOD into *lod (24.8) for the combine; `dith` is the 4x4 matrix's value at the pixel.
-uint32_t voodoo16_fetch_texel(const struct voodoo16_tex *tx, const uint8_t *ram, uint32_t texmode,
-                              unsigned dith, double s, double t, double w, int32_t *lod);
-// The TMU's texture combine: c_local the texel fetched, c_other the TMU upstream's (none: 0).
-uint32_t voodoo16_combine_texture(const struct voodoo16_tex *tx, uint32_t texmode, uint32_t c_local,
-                                  uint32_t c_other, int32_t lod);
+// voodoo16_fetch.h: the texel fetch and texture combine, inline.
 extern const uint8_t voodoo16_dither4[16];
 
 #endif

@@ -1,13 +1,15 @@
 // voodoo_cases.c -- the Voodoo Graphics' drawing, pixel by pixel (`dos16_check voodoo`): the chip of
 // userland/utils/w16/voodoo16_raster.c and voodoo16_tmu.c driven by its registers alone, with no DOS
 // machine around it, and each pixel compared against a value worked out by hand in the comment beside
-// it -- the triangle's coverage (the pixel-centre rule), the iterators (Gouraud, their wrap and clamp),
+// it -- the triangle's coverage (the pixel-centre rule), the iterators (Gouraud and their wrap),
 // depth, alpha blending, the 4x4 dither, fog, chroma key, the TMU (point, bilinear, perspective, the
-// mipmap a gradient picks, the palette, NCC, the TMU's configuration texel), the float registers, and
-// an LFB write through the pixel pipeline. Prints "ok N", or a FAIL line per case that went wrong.
+// mipmap a gradient picks, the palette, NCC, the TMU's configuration texel), the float registers, an
+// LFB write through the pixel pipeline, and big triangles' rows split between two threads. Prints
+// "ok N", or a FAIL line per case that went wrong. `voodoo-replay` replays a recording into the chip.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "voodoo16_internal.h"
 
@@ -329,6 +331,46 @@ static void tables(void) {
     voodoo16_chip_free(v);
 }
 
+// Big triangles drawn with their rows split between two threads (voodoo16_split_start(), as the window
+// draws) leave exactly the frame buffer one thread leaves: Gouraud, depth and a filtered texture, many
+// triangles overlapping in depth so each pixel's order matters.
+static void split_rows(void) {
+    struct voodoo16 *one = card(), *two = card();
+    if (voodoo16_split_start(two) < 0) {
+        printf("FAIL voodoo: no helper thread\n");
+        v_fails++;
+        return;
+    }
+    struct voodoo16 *both[2] = {one, two};
+    for (int i = 0; i < 2; i++) {
+        struct voodoo16 *v = both[i];
+        wr(v, R_ZACOLOR, 0xFFFF);
+        wr(v, R_FBZMODE, 1u << 10);
+        wr(v, R_FASTFILL, 0);
+        wr(v, R_TEXMODE, FMT(10) | TC_LOCAL | 3u << 1);
+        wr(v, R_TLOD, LOD(5, 5));
+        for (unsigned t = 0; t < 8; t++)
+            for (unsigned s2 = 0; s2 < 8; s2 += 2) tex16(v, 5, s2, t, texel_st(s2, t), texel_st(s2 + 1, t));
+        wr(v, R_FBZCOLORPATH, 1 | 1u << 4 | 1u << 10 | 1u << 13 | 1u << 27);   // texel x iterated colour
+        wr(v, R_FBZMODE, 1u << 9 | 1u << 10 | 1u << 4 | 1u << 5 | 1u << 8);    // depth LESS, dithered
+        for (int n = 0; n < 40; n++) {
+            wr(v, R_STARTR, (uint32_t)(40 + n * 5) << 12), wr(v, R_DRDX, 1u << 11), wr(v, R_DRDY, 0);
+            wr(v, R_STARTG, 200u << 12), wr(v, R_DGDY, (uint32_t)(-(1 << 10)) & 0xFFFFFF);
+            wr(v, R_STARTB, 128u << 12);
+            wr(v, R_STARTZ, (uint32_t)(0x8000 - n * 300 + (n % 7) * 900) << 12);
+            wr(v, R_DZDX, (uint32_t)((n % 3) - 1) << 14);
+            wr(v, R_STARTS, (uint32_t)(n * 11) << 18), wr(v, R_DSDX, 9u << 16), wr(v, R_DSDY, 3u << 16);
+            wr(v, R_STARTT, 0), wr(v, R_DTDX, 2u << 16), wr(v, R_DTDY, 7u << 16);
+            tri(v, 10 + n * 7, 5 + n * 3, 400 - n * 5, 30 + n * 4, 60 + n * 3, 300 + n * 2);
+        }
+    }
+    check(!memcmp(one->fb, two->fb, FB_BYTES) && one->reg[R_PIXELSOUT] == two->reg[R_PIXELSOUT] &&
+          one->reg[R_ZFUNCFAIL] == two->reg[R_ZFUNCFAIL] && one->reg[R_PIXELSOUT] > 100000,
+          "big triangles' rows on two threads: the same pixels, depth and counters as on one");
+    voodoo16_chip_free(one);
+    voodoo16_chip_free(two);
+}
+
 static void lfb_pipeline(void) {
     // An LFB pixel through the pipeline: white at alpha 80h blended over black, as blend_and_dither().
     struct voodoo16 *v = card();
@@ -340,6 +382,43 @@ static void lfb_pipeline(void) {
     voodoo16_chip_free(v);
 }
 
+// A recording replayed (dos16_check voodoo-replay): each picture the swaps put on the monitor folded
+// into one FNV-1a hash, with the work and its cost -- a rasteriser change that keeps the hash keeps
+// every pixel of every frame.
+int voodoo_replay(const char *path, int split) {
+    FILE *f = fopen(path, "rb");
+    struct voodoo16 *v = f ? voodoo16_chip_new() : 0;
+    if (!v) {
+        printf("error cannot replay %s\n", path);
+        if (f) fclose(f);
+        return 1;
+    }
+    if (split && voodoo16_split_start(v) < 0) printf("error no helper thread: drawn on one\n");
+    uint64_t hash = 1469598103934665603ull, writes = 0;
+    uint32_t rec[3];
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    while (fread(rec, sizeof rec, 1, f) == 1) {
+        voodoo16_replay(v, rec[0], rec[1], rec[2]);
+        writes++;
+        if (rec[0] < 0x400000 && (rec[0] >> 2 & 0xFF) == R_SWAP && v->rowpixels && v->rgb[v->front] < FB_PIXELS) {
+            const uint16_t *fb = v->fb + v->rgb[v->front];
+            unsigned w = (v->reg[R_VIDEODIM] & 0x3FF) + 1, h = v->reg[R_VIDEODIM] >> 16 & 0x3FF;
+            for (unsigned y = 0; y < h && (y + 1) * v->rowpixels <= FB_PIXELS - v->rgb[v->front]; y++)
+                for (unsigned x = 0; x < w; x++) hash = (hash ^ fb[y * v->rowpixels + x]) * 1099511628211ull;
+        }
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    fclose(f);
+    double s = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
+    printf("replay %llu writes %llu frames %llu triangles %llu pixels hash %016llx\n", (unsigned long long)writes,
+           (unsigned long long)v->swaps, (unsigned long long)v->triangles, (unsigned long long)v->pixels,
+           (unsigned long long)hash);
+    printf("drawing %.1f cycles a pixel, %.2f s in all\n", v->pixels ? (double)v->draw_tsc / (double)v->pixels : 0.0, s);
+    voodoo16_chip_free(v);
+    return 0;
+}
+
 int voodoo_cases(void) {
     coverage();
     iterators();
@@ -349,6 +428,7 @@ int voodoo_cases(void) {
     texture();
     tables();
     lfb_pipeline();
+    split_rows();
     printf("ok %d\n", v_oks);
     return v_fails;
 }

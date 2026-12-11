@@ -154,6 +154,8 @@ static struct {
     int relayout;
     struct dos16_screen shot;
     unsigned gen;
+    uint64_t card_gen;            // the 3D card's picture generation the last shot took, and whether one did
+    int card_shot;
     enum dos16_state state;
     char stop[160];
     int exit_code;
@@ -481,8 +483,19 @@ static void *cpu_main(void *arg) {
             snd_feed(g.d.audio.frame);
             w16_stats_leave();
         }
-        if (st != DOS16_RUNNING) vga16_settle(&g.d);   // its last picture: no retrace comes after the end
+        if (st != DOS16_RUNNING) vga16_settle(&g.d), voodoo16_settle(&g.d);   // its last picture: no retrace comes after
         int shot = st != DOS16_RUNNING || g.d.ms % SHOT_MS == 0;
+        if (shot && voodoo16_showing(&g.d)) {   // the 3D card's picture: taken only when it may have changed
+            struct voodoo16_counts vc;
+            voodoo16_counts(&g.d, &vc);
+            if (g.card_shot && vc.picture_gen == g.card_gen && st == DOS16_RUNNING) shot = 0;
+            g.card_gen = vc.picture_gen;
+            g.card_shot = 1;
+            g_w16_stats_3d_swaps = vc.swaps, g_w16_stats_3d_triangles = vc.triangles;
+            g_w16_stats_3d_pixels = vc.pixels, g_w16_stats_3d_draw_tsc = vc.draw_tsc;
+        } else if (shot) {
+            g.card_shot = 0;
+        }
         // g.shot is written by this thread alone, so it is compared without the lock: up to 5 MB a
         // shot in a 32-bit SVGA mode the window thread need not wait behind.
         w16_stats_enter(W16_STATS_SCREEN);
@@ -555,6 +568,7 @@ static int launch(void);
 // A fresh machine with the program loaded, and its thread started. 0, or -1 with g.stop saying why.
 static int start(void) {
     w16_dos_start(g.path);                            // a run that changed folder leaves none behind
+    g.card_shot = 0;                                  // a new card's generations start again
     g.speed = -1;                                     // the bar's speed: none until a second of this run
     g.speed_wall = g.speed_ms = 0;
     if (dos16_init(&g.d) < 0) {
@@ -570,6 +584,7 @@ static int start(void) {
     _Static_assert((int)W16_MGR_EMM386 == (int)DOS16_EMM386 && (int)W16_MGR_NOEMS == (int)DOS16_NOEMS &&
                    (int)W16_MGR_HIMEM == (int)DOS16_HIMEM && (int)W16_MGR_NODPMI == (int)DOS16_NODPMI,
                    "the settings' managers are the machine's");
+    voodoo16_threads = 1;                                   // the 3D card draws beside the CPU, not on it
     dos16_set_machine(&g.d, &(struct dos16_machine){ (uint8_t)g_w16_prefs.dos_sound, (uint8_t)g_w16_prefs.dos_manager,
                                                      w16_dos_mem_mb[mem],
                                                      g_w16_prefs.dos_cpu == W16_CPU_386 ? DOS16_CPU_386 : DOS16_CPU_486,

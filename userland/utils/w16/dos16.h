@@ -11,6 +11,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "cpu16.h"
 #include "mz.h"
 #include "media/uadpcm.h"
@@ -889,8 +890,15 @@ uint32_t voodoo16_cfg_read(struct dos16 *d, unsigned reg);           // the dwor
 void voodoo16_cfg_write(struct dos16 *d, unsigned reg, uint32_t v, uint32_t mask);   // the bytes `mask` names
 void voodoo16_tick(struct dos16 *d);
 int voodoo16_showing(const struct dos16 *d);
+// What the card has done since it was fitted (`w16 --stats`), and its picture's generation: the same
+// generation, the same picture -- the window skips taking it.
+struct voodoo16_counts { uint64_t swaps, triangles, pixels, draw_tsc, picture_gen; };
+void voodoo16_counts(const struct dos16 *d, struct voodoo16_counts *c);
+void voodoo16_settle(struct dos16 *d);           // all handed to the card drawn: a run's end, its last picture
 void voodoo16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 uint32_t voodoo16_window(void);                  // BAR0: the window's linear (and physical) address; 0 none
 extern unsigned voodoo16_trace;                  // the register and config accesses still to print to stderr
+extern FILE *voodoo16_record;                    // every window write and initEnable, for dos16_check's replay
+extern int voodoo16_threads;                     // a card fitted from now on draws on a thread of its own (the window)
 
 #endif

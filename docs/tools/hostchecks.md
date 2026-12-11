@@ -1089,7 +1089,9 @@ the rest in the sweep. Each stays a standalone script with its own
   with no DOS machine, each pixel against a value worked out beside it): coverage by the pixel-centre
   rule, clipping, Gouraud and the SST-1's colour wrap, the float registers, depth, blending, dither,
   fog, chroma key, and the TMU's point, bilinear, perspective, mipmap, combine, palette, NCC and
-  configuration texel, each part with a control that breaks it; `pmdos.asm`, a 16-bit DPMI client
+  configuration texel, and big triangles' rows split between two threads leaving the same frame
+  buffer as one, each part with a control that breaks it; `voodoo.asm` again with `--3d-thread`,
+  the card drawing on its own threads as the window does; `pmdos.asm`, a 16-bit DPMI client
   as Borland's RTM is one (a copy of itself left resident, the "MS-DOS" extension, DOS calls with selectors,
   both DTAs, 0400h's processor, INT 10h's palette with ES a selector, a file read into a mode X plane, #NP
   on a data load, a far CALL and a RETF); `cputest.asm` as a 486 and as a 386, translated and interpreted
@@ -1163,7 +1165,12 @@ the rest in the sweep. Each stays a standalone script with its own
   within it, and one that never held says so at the end; Ultima VII's
   menu, name screen and Journey Onward are driven that way). The machine a program's settings
   make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem|nodpmi`, `--cpu 386|486`,
-  `--3d none|voodoo`, `--trace-3d N` for the 3D card's first N accesses, `--last` for the
+  `--3d none|voodoo`, `--3d-thread` to draw on the card's own threads as the window does,
+  `--trace-3d N` for the 3D card's first N accesses, `--record-3d FILE` to save every write to it
+  for `dos16_check voodoo-replay FILE [--split]` -- a bare chip replaying them, a hash of every
+  picture swapped and the cost a pixel, so a faster rasteriser is proven against the last one's
+  pictures (the end of a run prints the card's frames, triangles, pixels and cycles a pixel) --
+  `--last` for the
   last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card
   (BLASTER, the DSP's version, OPL2 against OPL3 by the status bits, the
   MPU-401, the mixer's registers), `tools/w16/dos/emstest.asm` (EMS found

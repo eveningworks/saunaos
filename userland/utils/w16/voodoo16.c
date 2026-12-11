@@ -13,6 +13,14 @@
 // went into the buffer about to be shown -- a black frame each swap. Time is the machine's emulated
 // time (pc16_now_ns()), which paces the retrace: `vRetrace`, `status` bit 6, and the waiting swap,
 // done here whenever the card is touched and once an emulated millisecond.
+//
+// IN W16'S WINDOW THE DRAWING IS A THREAD OF ITS OWN (voodoo16_threads): the CPU thread hands every
+// FIFO'd write to it through a ring and goes on, as a program's CPU went on while the chip drew --
+// drawn on the CPU thread, a frame's triangles froze the emulated clock for as long as they took, and
+// the game read that as its frame time. `status` is read live and never waits; a read of anything
+// else, an init or video register's write, or the ring full waits for the chip (a waiting swap let go
+// at once: the CPU thread is what counts the retraces). dos16_check draws on the CPU thread unless
+// --3d-thread, so its results do not depend on scheduling.
 #include "dos16.h"
 #include "lin16.h"
 #include "voodoo16_internal.h"
@@ -20,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define LFB_STRIDE 10                                   // an LFB address's x bits: 1024 pixels a row
 #define CFG_BAR0 0x10
@@ -52,6 +61,17 @@ static struct {                                         // the window: once a pr
 uint32_t voodoo16_window(void) { return g_win.at ? g_win.off : 0; }
 
 unsigned voodoo16_trace;                                // dos16_check's --trace-3d: the accesses still to print
+int voodoo16_threads;                                   // a card fitted from now on draws on a thread of its own
+FILE *voodoo16_record;                                  // dos16_check's --record-3d: every write, for voodoo16_replay()
+static __thread int t_render;                           // this thread is a card's render thread
+#define RING 65536u                                     // the SST-1's memory FIFO: 64K entries
+
+// Whether to print this access, counting it off --trace-3d's N: the render thread prints its writes.
+static int tracing(void) {
+    unsigned n = __atomic_load_n(&voodoo16_trace, __ATOMIC_RELAXED);
+    while (n && !__atomic_compare_exchange_n(&voodoo16_trace, &n, n - 1, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+    return n != 0;
+}
 
 static void put32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i); }
 static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -83,10 +103,12 @@ static unsigned beam(const struct dos16 *d, int *blank) {
 }
 
 static void swap_now(struct voodoo16 *v) {
-    int n = v->rgb[2] == ~0u ? 2 : 3;
-    v->front = (v->front + 1) % n;
-    v->back = (v->front + 1) % n;
-    if (v->swaps_pending) v->swaps_pending--;
+    int n = v->rgb[2] == ~0u ? 2 : 3, f = (v->front + 1) % n;
+    v->back = (f + 1) % n;
+    __atomic_store_n(&v->front, f, __ATOMIC_RELEASE);
+    if (__atomic_load_n(&v->swaps_pending, __ATOMIC_RELAXED)) __atomic_fetch_sub(&v->swaps_pending, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&v->swaps, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&v->picture_gen, 1, __ATOMIC_RELEASE);
 }
 
 static void drain(struct dos16 *d);
@@ -96,10 +118,18 @@ static void flush(struct dos16 *d);
 // queued behind it run -- until another swap waits, which the retraces left over count towards.
 static void catch_up(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
+    if (t_render) return;                               // the CPU thread's clock alone
     uint64_t frame = pc16_now_ns(d) / frame_ns(v);
     if (frame == v->frame_seen) return;
     uint64_t passed = frame - v->frame_seen;
     v->frame_seen = frame;
+    if (v->threaded) {                                  // the render thread's swap counts them
+        pthread_mutex_lock(&v->mu);
+        v->retraces += passed;
+        pthread_cond_broadcast(&v->cv_retrace);
+        pthread_mutex_unlock(&v->mu);
+        return;
+    }
     while (passed && v->wait_left && !v->draining) {
         if (passed < v->wait_left) {
             v->wait_left -= (unsigned)passed;
@@ -116,15 +146,28 @@ void voodoo16_tick(struct dos16 *d) { catch_up(d); }
 
 // --- the registers ------------------------------------------------------------------------------
 
+// The render thread through all it was handed, or parked behind a swap at the retrace: what a status
+// read sees, as the chip did -- quick to the next swap, slow only for the retrace. A poll loop of
+// Glide's with a count (its TMU memory sizing among them) otherwise ran out while a thread woke.
+static void settle(struct voodoo16 *v) {
+    struct timespec ts = {0, 20000};
+    while (__atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) != v->ring_w && !__atomic_load_n(&v->parked, __ATOMIC_ACQUIRE))
+        nanosleep(&ts, 0);
+}
+
 static uint32_t status(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
+    if (v->threaded) settle(v);
     int blank;
     beam(d, &blank);
-    unsigned queued = v->fifo_len - v->fifo_head, busy = v->wait_left || queued;
+    unsigned queued = v->threaded ? (unsigned)(__atomic_load_n(&v->ring_w, __ATOMIC_RELAXED) -
+                                               __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE))
+                                  : v->fifo_len - v->fifo_head;
+    unsigned busy = v->wait_left || queued;
     return 0x3Fu                                        // the PCI FIFO's free entries: all of them
            | (uint32_t)blank << 6                       // the vertical retrace
            | (busy ? 7u : 0u) << 7                      // FBI, TMU and the chip busy behind a swap
-           | (uint32_t)v->front << 10                   // the buffer shown
+           | (uint32_t)__atomic_load_n(&v->front, __ATOMIC_ACQUIRE) << 10   // the buffer shown
            | (uint32_t)(queued < 0xFFFF ? 0xFFFF - queued : 0) << 12   // the memory FIFO's free entries
            | (v->swaps_pending > 7 ? 7u : v->swaps_pending) << 28;
 }
@@ -161,24 +204,37 @@ static void dac_write(struct voodoo16 *v, uint32_t data) {
 
 // swapbufferCMD at the FIFO's head: now, or waiting for its retraces (at least one) -- everything
 // written after it then queues behind it. swaps_pending counted it as it arrived.
-static void swapbuffer(struct voodoo16 *v, uint32_t data) {
-    if (!(data & 1)) {                                  // not synced to the retrace: now
+static void swapbuffer(struct voodoo16 *v, struct dos16 *d, uint32_t data) {
+    if (!(data & 1) || !d) {                            // not synced to the retrace (or a replay): now
         swap_now(v);
         return;
     }
-    v->wait_left = bits(data, 1, 8) ? bits(data, 1, 8) : 1;
+    unsigned n = bits(data, 1, 8) ? bits(data, 1, 8) : 1;
+    if (!t_render) {
+        v->wait_left = n;
+        return;
+    }
+    pthread_mutex_lock(&v->mu);                         // the render thread: the retraces counted for it
+    uint64_t until = v->retraces + n;
+    __atomic_store_n(&v->parked, 1, __ATOMIC_RELEASE);
+    while (v->retraces < until && !__atomic_load_n(&v->force, __ATOMIC_ACQUIRE) && !v->quit)
+        pthread_cond_wait(&v->cv_retrace, &v->mu);
+    __atomic_store_n(&v->parked, 0, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&v->mu);
+    swap_now(v);
 }
 
-static void reg_write(struct dos16 *d, unsigned chips, unsigned r, uint32_t data) {
-    struct voodoo16 *v = d->voodoo;
+// `d` NULL: a replay (voodoo16_replay()), with no machine and no time -- a swap is done at once.
+static void reg_write(struct voodoo16 *v, struct dos16 *d, unsigned chips, unsigned r, uint32_t data) {
     uint32_t init_enable = get32(v->cfg + 0x40);
-    catch_up(d);
+    if (d) catch_up(d);
     if (r >= R_TMU_FIRST) {                             // the TMU's: one fitted
         if (chips & CHIP_TMU0) voodoo16_tmu_write(&v->tmu0, r, data);
         return;
     }
     if (voodoo16_render_write(v, chips, r, data)) return;
     if (!(chips & CHIP_FBI)) return;
+    if (r >= R_FBIINIT4) __atomic_fetch_add(&v->picture_gen, 1, __ATOMIC_RELAXED);   // the video block: the picture may change
     switch (r) {
     case R_FBIINIT0: case R_FBIINIT1: case R_FBIINIT2: case R_FBIINIT3: case R_FBIINIT4:
         if (!(init_enable & 1)) return;                 // initEnable bit 0: the init registers writable
@@ -186,7 +242,7 @@ static void reg_write(struct dos16 *d, unsigned chips, unsigned r, uint32_t data
         if (r == R_FBIINIT1 || r == R_FBIINIT2) voodoo16_recompute_memory(v);
         return;
     case R_STATUS: case R_VRETRACE: return;
-    case R_SWAP: swapbuffer(v, data); return;
+    case R_SWAP: swapbuffer(v, d, data); return;
     case R_DACDATA: dac_write(v, data); return;
     case R_CLUTDATA:
         if (!bits(v->reg[R_FBIINIT1], 8, 1) && bits(data, 24, 8) <= 32) v->clut[bits(data, 24, 8)] = data & 0xFFFFFF;
@@ -286,6 +342,7 @@ static void lfb_write(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t 
         uint16_t *row = dst + scry * v->rowpixels, *zrow = aux ? aux + scry * v->rowpixels : 0;
         for (int p = 0; p < n; p++)
             if ((uint16_t)(mask >> 16 * p) || n == 1) voodoo16_lfb_pixel(v, row, zrow, (int)(x + p), (int)y, argb[p], z[p]);
+        if (bits(mode, 4, 2) == 0) __atomic_fetch_add(&v->picture_gen, 1, __ATOMIC_RELEASE);   // the monitor's, written
         return;
     }
     if (bits(mode, 13, 1)) y = bits(v->reg[R_FBIINIT3], 22, 10) - y;   // the Y origin at the bottom
@@ -309,6 +366,7 @@ static void lfb_write(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t 
             aux[at] = z[p];
         }
     }
+    if (bits(mode, 4, 2) == 0) __atomic_fetch_add(&v->picture_gen, 1, __ATOMIC_RELEASE);   // the monitor's, written
 }
 
 static uint32_t lfb_read(struct voodoo16 *v, uint32_t off) {
@@ -337,13 +395,15 @@ static uint32_t win_rd(struct cpu16 *c, uint32_t at, unsigned size) {
     uint32_t off = at - g_win.off, shift = 8 * (off & 3), width = size >= 4 ? 0xFFFFFFFFu : (1u << 8 * size) - 1;
     uint32_t dword;
     if (off < 0x400000) {
-        dword = reg_read(d, reg_of(v, off));
-        if (voodoo16_trace && voodoo16_trace--) fprintf(stderr, "3D rd %03x = %08x\n", reg_of(v, off) * 4, dword);
+        unsigned r = reg_of(v, off);
+        if (v->threaded && r != R_STATUS && r != R_VRETRACE) flush(d);   // what the queued writes leave
+        dword = reg_read(d, r);
+        if (tracing()) fprintf(stderr, "3D rd %03x = %08x\n", reg_of(v, off) * 4, dword);
     }
     else if (off < 0x800000) {
         flush(d);                                       // the pixels as the queued drawing leaves them
         dword = lfb_read(v, off - 0x400000);
-        if (voodoo16_trace && voodoo16_trace--) fprintf(stderr, "3D lfb rd %06x = %08x\n", off - 0x400000, dword);
+        if (tracing()) fprintf(stderr, "3D lfb rd %06x = %08x\n", off - 0x400000, dword);
     }
     else dword = 0xFFFFFFFFu;                           // texture memory is write only
     return dword >> shift & width;
@@ -351,8 +411,7 @@ static uint32_t win_rd(struct cpu16 *c, uint32_t at, unsigned size) {
 
 // A write in the window, its offset decoded: a register (swizzled and aliased as the address says, a
 // byte or word merged into what the register holds), the LFB, or texture memory.
-static void do_write(struct dos16 *d, uint32_t off, uint32_t data, uint32_t mask) {
-    struct voodoo16 *v = d->voodoo;
+static void do_write(struct voodoo16 *v, struct dos16 *d, uint32_t off, uint32_t data, uint32_t mask) {
     if (off < 0x400000) {
         unsigned chips = off >> 10 & 0xF, r = reg_of(v, off);
         if (!chips) chips = 0xF;
@@ -361,10 +420,10 @@ static void do_write(struct dos16 *d, uint32_t off, uint32_t data, uint32_t mask
             mask = __builtin_bswap32(mask);
         }
         if (mask != 0xFFFFFFFFu && r < R_TMU_FIRST) data = (v->reg[r] & ~mask) | data;   // a byte or word of one
-        if (voodoo16_trace && voodoo16_trace--) fprintf(stderr, "3D wr %03x chips %x = %08x\n", r * 4, chips, data);
-        reg_write(d, chips & (CHIP_FBI | CHIP_TMU0), r, data);
+        if (tracing()) fprintf(stderr, "3D wr %03x chips %x = %08x\n", r * 4, chips, data);
+        reg_write(v, d, chips & (CHIP_FBI | CHIP_TMU0), r, data);
     } else if (off < 0x800000) {
-        if (voodoo16_trace && voodoo16_trace--)
+        if (tracing())
             fprintf(stderr, "3D lfb wr %06x = %08x mask %08x\n", off - 0x400000, data, mask);
         lfb_write(v, off - 0x400000, data, mask);
     } else {
@@ -378,7 +437,7 @@ static void drain(struct dos16 *d) {
     v->draining = 1;
     while (v->fifo_head < v->fifo_len && !v->wait_left) {
         struct voodoo16_cmd c = v->fifo[v->fifo_head++];
-        do_write(d, c.off, c.data, c.mask);
+        do_write(v, d, c.off, c.data, c.mask);
     }
     if (v->fifo_head == v->fifo_len) v->fifo_head = v->fifo_len = 0;
     v->draining = 0;
@@ -388,6 +447,17 @@ static void drain(struct dos16 *d) {
 // would make the CPU wait for, done now -- the swap, and the writes behind it.
 static void flush(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
+    if (v->threaded) {                                  // the render thread idle, a waiting swap let go
+        if (__atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) == v->ring_w) return;
+        __atomic_store_n(&v->force, 1, __ATOMIC_RELEASE);
+        pthread_mutex_lock(&v->mu);
+        pthread_cond_broadcast(&v->cv_retrace);
+        pthread_mutex_unlock(&v->mu);
+        struct timespec ts = {0, 20000};
+        while (__atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) != v->ring_w) nanosleep(&ts, 0);
+        __atomic_store_n(&v->force, 0, __ATOMIC_RELEASE);
+        return;
+    }
     for (unsigned guard = 0; v->wait_left && guard < 65536; guard++) {
         v->wait_left = 0;
         swap_now(v);
@@ -395,7 +465,91 @@ static void flush(struct dos16 *d) {
     }
 }
 
-#define FIFO_MAX 65536u                                 // the SST-1's memory FIFO: 64K entries
+#define FIFO_MAX RING
+
+// A FIFO'd write handed to the render thread; the ring full, the CPU waits for room, as the chip's
+// FIFO made it -- letting a waiting swap go, since only this thread counts the retraces it waits for.
+static void ring_push(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask) {
+    uint64_t w = v->ring_w;
+    if (w - __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) >= RING) {
+        __atomic_store_n(&v->force, 1, __ATOMIC_RELEASE);
+        pthread_mutex_lock(&v->mu);
+        pthread_cond_broadcast(&v->cv_retrace);
+        pthread_mutex_unlock(&v->mu);
+        struct timespec ts = {0, 20000};
+        while (w - __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) >= RING) nanosleep(&ts, 0);
+        __atomic_store_n(&v->force, 0, __ATOMIC_RELEASE);
+    }
+    v->ring[w & (RING - 1)] = (struct voodoo16_cmd){off, data, mask};
+    __atomic_store_n(&v->ring_w, w + 1, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&v->sleeping, __ATOMIC_SEQ_CST)) {   // seq_cst both sides: one of us sees the other
+        pthread_mutex_lock(&v->mu);
+        pthread_cond_signal(&v->cv_work);
+        pthread_mutex_unlock(&v->mu);
+    }
+}
+
+static void *render_main(void *arg) {
+    struct dos16 *d = arg;
+    struct voodoo16 *v = d->voodoo;
+    t_render = 1;
+    for (;;) {
+        uint64_t done = v->ring_done, w = __atomic_load_n(&v->ring_w, __ATOMIC_ACQUIRE);
+        if (done == w) {
+            pthread_mutex_lock(&v->mu);
+            __atomic_store_n(&v->sleeping, 1, __ATOMIC_SEQ_CST);
+            while (__atomic_load_n(&v->ring_w, __ATOMIC_SEQ_CST) == v->ring_done && !v->quit)
+                pthread_cond_wait(&v->cv_work, &v->mu);
+            __atomic_store_n(&v->sleeping, 0, __ATOMIC_SEQ_CST);
+            int quit = v->quit;
+            pthread_mutex_unlock(&v->mu);
+            if (quit) return 0;
+            continue;
+        }
+        for (; done != w; done++) {
+            const struct voodoo16_cmd *c = &v->ring[done & (RING - 1)];
+            do_write(v, d, c->off, c->data, c->mask);
+            __atomic_store_n(&v->ring_done, done + 1, __ATOMIC_RELEASE);
+        }
+    }
+}
+
+static void render_start(struct dos16 *d) {
+    struct voodoo16 *v = d->voodoo;
+    v->ring = malloc(RING * sizeof *v->ring);
+    if (!v->ring) return;                               // no room: drawn on the CPU thread
+    pthread_mutex_init(&v->mu, 0);
+    pthread_cond_init(&v->cv_work, 0);
+    pthread_cond_init(&v->cv_retrace, 0);
+    v->threaded = 1;
+    voodoo16_split_start(v);                            // big triangles on a second thread (none: one does) --
+                                                        //   before the render thread, which reads `split`
+    if (pthread_create(&v->thread, 0, render_main, d) != 0) {
+        v->threaded = 0;
+        voodoo16_split_stop(v);
+        pthread_cond_destroy(&v->cv_work);
+        pthread_cond_destroy(&v->cv_retrace);
+        pthread_mutex_destroy(&v->mu);
+        free(v->ring);
+        v->ring = 0;
+    }
+}
+
+static void render_stop(struct voodoo16 *v) {
+    if (!v->threaded) return;
+    pthread_mutex_lock(&v->mu);
+    v->quit = 1;
+    pthread_cond_broadcast(&v->cv_work);
+    pthread_cond_broadcast(&v->cv_retrace);
+    pthread_mutex_unlock(&v->mu);
+    pthread_join(v->thread, 0);
+    pthread_cond_destroy(&v->cv_work);
+    pthread_cond_destroy(&v->cv_retrace);
+    pthread_mutex_destroy(&v->mu);
+    free(v->ring);
+    v->ring = 0;
+    v->threaded = 0;
+}
 
 // The window's registers that bypass the FIFO: the init, video and DAC block (0x200-0x2FF).
 static int bypasses_fifo(uint32_t off) { return off < 0x400000 && (off >> 2 & 0xFF) >= 0x80 && (off >> 2 & 0xFF) < 0xC0; }
@@ -412,17 +566,31 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
     }
     uint32_t off = at - g_win.off, shift = 8 * (off & 3), width = size >= 4 ? 0xFFFFFFFFu : (1u << 8 * size) - 1;
     uint32_t data = val << shift, mask = width << shift;
+    if (voodoo16_record) {
+        uint32_t rec[3] = {off, data, mask};
+        fwrite(rec, sizeof rec, 1, voodoo16_record);
+    }
     catch_up(d);
     unsigned chips = off >> 10 & 0xF;
     if (off < 0x400000 && reg_of(v, off) == R_SWAP && (!chips || chips & CHIP_FBI))
-        v->swaps_pending++;                             // counted as it arrives, queued or not
+        __atomic_fetch_add(&v->swaps_pending, 1, __ATOMIC_RELAXED);   // counted as it arrives, queued or not
+    if (v->threaded) {
+        if (bypasses_fifo(off)) {                       // the init and video block: the chip idle first
+            unsigned r = off >> 2 & 0xFF;
+            if (r != R_CLUTDATA && r != R_DACDATA) flush(d);
+            do_write(d->voodoo, d, off, data, mask);
+        } else {
+            ring_push(v, off, data, mask);
+        }
+        return;
+    }
     if (!v->wait_left || bypasses_fifo(off)) {
-        do_write(d, off, data, mask);
+        do_write(d->voodoo, d, off, data, mask);
         return;
     }
     if (v->fifo_len - v->fifo_head >= FIFO_MAX) {       // full: the CPU would wait for the swap
         flush(d);
-        do_write(d, off, data, mask);
+        do_write(d->voodoo, d, off, data, mask);
         return;
     }
     if (v->fifo_len == v->fifo_cap) {
@@ -436,7 +604,7 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
             struct voodoo16_cmd *q = realloc(v->fifo, cap * sizeof *q);
             if (!q) {                                   // no room to hold it: the swap done now instead
                 flush(d);
-                do_write(d, off, data, mask);
+                do_write(d->voodoo, d, off, data, mask);
                 return;
             }
             v->fifo = q;
@@ -450,7 +618,7 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
 
 uint32_t voodoo16_cfg_read(struct dos16 *d, unsigned reg) {
     struct voodoo16 *v = d->voodoo;
-    if (voodoo16_trace && voodoo16_trace--) fprintf(stderr, "3D cfg rd %02x\n", reg);
+    if (tracing()) fprintf(stderr, "3D cfg rd %02x\n", reg);
     if (reg == CFG_BAR0 && v->bar_sizing) return 0xFF000008u;   // 16 MB, prefetchable, anywhere in 32 bits
     return get32(v->cfg + reg);
 }
@@ -458,7 +626,11 @@ uint32_t voodoo16_cfg_read(struct dos16 *d, unsigned reg) {
 void voodoo16_cfg_write(struct dos16 *d, unsigned reg, uint32_t val, uint32_t mask) {
     struct voodoo16 *v = d->voodoo;
     uint32_t old = get32(v->cfg + reg), now = (old & ~mask) | (val & mask);
-    if (voodoo16_trace && voodoo16_trace--) fprintf(stderr, "3D cfg wr %02x = %08x mask %08x\n", reg, val, mask);
+    if (tracing()) fprintf(stderr, "3D cfg wr %02x = %08x mask %08x\n", reg, val, mask);
+    if (voodoo16_record && reg >= 0x40 && reg <= 0x48) {   // initEnable and the snoops: what drawing reads
+        uint32_t rec[3] = {0xFF000000u | reg, val, mask};
+        fwrite(rec, sizeof rec, 1, voodoo16_record);
+    }
     switch (reg) {
     case 0x04:                                          // the command register: memory space only
         put32(v->cfg + reg, (old & 0xFFFF0000u) | (now & 0x0002));
@@ -499,6 +671,7 @@ int voodoo16_install(struct dos16 *d) {
     put32(v->cfg + CFG_BAR0, g_win.off | 8);
     put32(v->cfg + 0x3C, 0x0000010Bu);                  // INTA#, IRQ 11 (nothing raises it)
     d->voodoo = v;
+    if (voodoo16_threads) render_start(d);
     struct cpu16_mmio *m = &d->cpu.mmio[CPU16_MMIO_3D];
     m->rd = win_rd;
     m->wr = win_wr;
@@ -510,11 +683,42 @@ void voodoo16_free(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
     if (!v) return;
     cpu16_set_mmio(&d->cpu, CPU16_MMIO_3D, 0, 0);
+    render_stop(v);
     voodoo16_chip_free(v);
     d->voodoo = 0;
 }
 
 // --- the picture ---------------------------------------------------------------------------------
+
+// Everything handed to the card drawn (a waiting swap let go): the end of a run's picture and counts.
+void voodoo16_settle(struct dos16 *d) {
+    if (d->voodoo) flush(d);
+}
+
+// A recorded write replayed into a chip with no machine (dos16_check voodoo-replay): a window offset,
+// or 0xFF000000 | a configuration register.
+void voodoo16_replay(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask) {
+    if (off >> 24 == 0xFF) {
+        unsigned reg = off & 0xFC;
+        uint32_t old = get32(v->cfg + reg);
+        put32(v->cfg + reg, (old & ~mask) | (data & mask));
+        return;
+    }
+    do_write(v, 0, off, data, mask);
+}
+
+void voodoo16_counts(const struct dos16 *d, struct voodoo16_counts *c) {
+    const struct voodoo16 *v = d->voodoo;
+    if (!v) {
+        memset(c, 0, sizeof *c);
+        return;
+    }
+    *c = (struct voodoo16_counts){__atomic_load_n(&v->swaps, __ATOMIC_RELAXED),
+                                  __atomic_load_n(&v->triangles, __ATOMIC_RELAXED),
+                                  __atomic_load_n(&v->pixels, __ATOMIC_RELAXED),
+                                  __atomic_load_n(&v->draw_tsc, __ATOMIC_RELAXED),
+                                  __atomic_load_n(&v->picture_gen, __ATOMIC_ACQUIRE)};
+}
 
 // The pass-through cable: fbiInit0 bit 0 puts the card's output on the monitor, the VGA's off.
 int voodoo16_showing(const struct dos16 *d) {
@@ -546,7 +750,7 @@ void voodoo16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
             unsigned a = v->clut[i] >> sh & 0xFF, b = v->clut[i < 32 ? i + 1 : 32] >> sh & 0xFF;
             lut[ch][k] = (uint8_t)((a * (8 - f) + b * f) >> 3);
         }
-    uint32_t start = v->rgb[v->front];
+    uint32_t start = v->rgb[__atomic_load_n(&v->front, __ATOMIC_ACQUIRE)];
     int blank = bits(v->reg[R_FBIINIT1], 12, 1) || start == ~0u;
     for (unsigned y = 0; y < h; y++) {
         uint32_t *o = s->rgb + y * w;

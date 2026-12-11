@@ -6,7 +6,7 @@
 //
 // ONE TMU, so the combine's "other" input is always zero, and the 0x300 registers' chip bits name it
 // alone (a write for TMU 1 or 2 is dropped by voodoo16.c).
-#include "voodoo16_internal.h"
+#include "voodoo16_fetch.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -175,157 +175,11 @@ void voodoo16_texture_write(struct voodoo16 *v, uint32_t off, uint32_t data, uin
         if (mask >> 8 * i & 0xFF) p[i] = (uint8_t)(data >> 8 * i);
 }
 
-// --- the fetch ---------------------------------------------------------------------------------------
-
-// log2 of a double as 24.8, the double a fixed-point value with `fracbits` fraction bits: the exponent
-// and a table on the mantissa's top 7 bits (MAME's fast_log2()).
-static int32_t fast_log2(double value, int fracbits) {
-    static const uint8_t tab[128] = {
-        0, 2, 5, 8, 11, 14, 16, 19, 22, 25, 27, 30, 33, 35, 38, 40, 43, 46, 48, 51, 53, 56, 58, 61, 63, 65, 68,
-        70, 73, 75, 77, 80, 82, 84, 87, 89, 91, 93, 96, 98, 100, 102, 104, 106, 109, 111, 113, 115, 117, 119,
-        121, 123, 125, 127, 129, 132, 134, 136, 138, 140, 141, 143, 145, 147, 149, 151, 153, 155, 157, 159,
-        161, 162, 164, 166, 168, 170, 172, 173, 175, 177, 179, 181, 182, 184, 186, 188, 189, 191, 193, 194,
-        196, 198, 200, 201, 203, 205, 206, 208, 209, 211, 213, 214, 216, 218, 219, 221, 222, 224, 225, 227,
-        229, 230, 232, 233, 235, 236, 238, 239, 241, 242, 244, 245, 247, 248, 250, 251, 253, 254};
-    if (value < 0) return 0;
-    uint64_t raw;
-    memcpy(&raw, &value, sizeof raw);
-    uint32_t i = (uint32_t)(raw >> 45);
-    int32_t e = (int32_t)(i >> 7) - 1023 - fracbits;
-    return e * 256 + tab[i & 127];
-}
-
-// The LOD a triangle starts from: half the log2 of the larger of (dS/dX^2 + dT/dX^2) and the same in Y.
+// The LOD a triangle starts from, through voodoo16_fetch.h's fast_log2().
+// Half the log2 of the larger of (dS/dX^2 + dT/dX^2) and the same in Y.
 int32_t voodoo16_lodbase(int64_t dsdx, int64_t dsdy, int64_t dtdx, int64_t dtdy) {
     double sx = (double)dsdx, sy = (double)dsdy, tx = (double)dtdx, ty = (double)dtdy;
     double dx = sx * sx + tx * tx, dy = sy * sy + ty * ty;
     return fast_log2(dx > dy ? dx : dy, 64) / 2;
 }
 
-static uint32_t texel(const struct voodoo16_tex *x, const uint8_t *ram, unsigned format, uint32_t base, int32_t s,
-                      int32_t t) {
-    if (format < 8) return x->lookup[ram[(base + (uint32_t)(t + s)) & (TMU_BYTES - 1)]];
-    uint32_t at = (base + 2 * (uint32_t)(t + s)) & (TMU_BYTES - 2);
-    uint32_t w = ram[at] | (uint32_t)ram[at + 1] << 8;
-    if (format >= 10 && format <= 12) return x->lookup[w];
-    return (x->lookup[w & 0xFF] & 0xFFFFFF) | (w & 0xFF00) << 16;   // 8-bit alpha above an 8-bit texel
-}
-
-static unsigned lerp8(unsigned a, unsigned b, unsigned f) { return (unsigned)((int)a + (((int)b - (int)a) * (int)f >> 8)) & 0xFF; }
-
-static uint32_t bilinear(uint32_t c00, uint32_t c01, uint32_t c10, uint32_t c11, unsigned u, unsigned v) {
-    uint32_t out = 0;
-    for (int sh = 0; sh < 32; sh += 8) {
-        unsigned top = lerp8(c00 >> sh & 0xFF, c01 >> sh & 0xFF, u), bot = lerp8(c10 >> sh & 0xFF, c11 >> sh & 0xFF, u);
-        out |= (uint32_t)lerp8(top, bot, v) << sh;
-    }
-    return out;
-}
-
-// A product to S or T's integer, kept inside int32 with room for the half-texel step after it:
-// W at or near zero makes the perspective divide infinite.
-static int32_t to_st(double v) {
-    if (!(v > -1073741824.0)) return v != v ? 0 : -1073741824;   // NaN to 0
-    return v < 1073741824.0 ? (int32_t)v : 1073741824;
-}
-
-uint32_t voodoo16_fetch_texel(const struct voodoo16_tex *x, const uint8_t *ram, uint32_t texmode, unsigned dith,
-                              double iters, double itert, double iterw, int32_t *lodp) {
-    int32_t s, t, lod = *lodp;
-    if (vbits(texmode, 0, 1)) {                         // perspective: S/W and T/W, divided back here
-        double recip = 256.0 / iterw;
-        s = to_st(iters * recip);
-        t = to_st(itert * recip);
-        lod -= fast_log2(iterw, 32);
-    } else {
-        s = to_st(iters * (1.0 / (1 << 24)));
-        t = to_st(itert * (1.0 / (1 << 24)));
-    }
-    if (vbits(texmode, 3, 1) && iterw < 0) s = t = 0;   // clamp at negative W
-    lod += x->lodbias;
-    if (vbits(texmode, 4, 1)) lod += (int32_t)dith << 4;
-    if (lod < x->lodmin) lod = x->lodmin;
-    if (lod > x->lodmax) lod = x->lodmax;
-    *lodp = lod;
-    int32_t il = lod >> 8;
-    il += (~x->lodmask >> il) & 1;                      // a split texture: this LOD on the other TMU, the next one here
-    if (il > ((x->lodmask & 0x100) ? 8 : 7)) il = (x->lodmask & 0x100) ? 8 : 7;
-    uint32_t base = x->lodoffset[il];
-    int32_t smax = x->wmask >> il, tmax = x->hmask >> il;
-    unsigned format = vbits(texmode, 8, 4);
-    int mag = vbits(texmode, 2, 1), min = vbits(texmode, 1, 1);
-    if ((lod == x->lodmin && !mag) || (lod != x->lodmin && !min)) {   // point sampled
-        s >>= il + 8;
-        t >>= il + 8;
-        if (vbits(texmode, 6, 1)) s = s < 0 ? 0 : s > smax ? smax : s;
-        if (vbits(texmode, 7, 1)) t = t < 0 ? 0 : t > tmax ? tmax : t;
-        s &= smax;
-        t &= tmax;
-        return texel(x, ram, format, base, s, t * (smax + 1));
-    }
-    s = (s >> il) - 0x80;                               // half a texel back, so (0.5, 0.5) is texel (0, 0) whole
-    t = (t >> il) - 0x80;
-    unsigned sf = (unsigned)s & 0xF0, tf = (unsigned)t & 0xF0;   // the Voodoo 1 filters on 4 bits of fraction
-    s >>= 8;
-    t >>= 8;
-    int32_t s1 = s + 1, t1 = t + 1;
-    if (vbits(texmode, 6, 1)) {
-        if (s < 0) s = s1 = 0;
-        else if (s >= smax) s = s1 = smax;
-    }
-    if (vbits(texmode, 7, 1)) {
-        if (t < 0) t = t1 = 0;
-        else if (t >= tmax) t = t1 = tmax;
-    }
-    s &= smax;
-    s1 &= smax;
-    t = (t & tmax) * (smax + 1);
-    t1 = (t1 & tmax) * (smax + 1);
-    return bilinear(texel(x, ram, format, base, s, t), texel(x, ram, format, base, s1, t),
-                    texel(x, ram, format, base, s, t1), texel(x, ram, format, base, s1, t1), sf, tf);
-}
-
-// --- the texture combine ------------------------------------------------------------------------------
-
-static int32_t chan(uint32_t c, int i) { return (int32_t)(c >> (24 - 8 * i) & 0xFF); }   // 0 A, 1 R, 2 G, 3 B
-
-static int32_t detail(const struct voodoo16_tex *x, int32_t lod) {
-    if (x->detailbias <= lod) return 0;
-    int32_t f = ((x->detailbias - lod) << x->detailscale) >> 8;
-    return f > x->detailmax ? x->detailmax : f;
-}
-
-// The combine bits that make it the identity: other zeroed, nothing subtracted, the local colour and
-// alpha added, nothing inverted -- what is multiplied then multiplies zero (MAME's is_identity()).
-#define TC_IDENTITY_MASK (1u << 12 | 1u << 13 | 3u << 18 | 1u << 20 | 1u << 21 | 1u << 22 | 3u << 27 | 1u << 29)
-#define TC_IDENTITY (1u << 12 | 1u << 18 | 1u << 21 | 1u << 27)
-
-uint32_t voodoo16_combine_texture(const struct voodoo16_tex *x, uint32_t m, uint32_t local, uint32_t other, int32_t lod) {
-    if ((m & TC_IDENTITY_MASK) == TC_IDENTITY) return local;
-    int32_t c[4], f[4], add[4];
-    unsigned msel[2] = {vbits(m, 14, 3), vbits(m, 23, 3)}, addsel = vbits(m, 18, 2);
-    for (int i = 0; i < 4; i++) {
-        int alpha = i == 0, k = alpha;                  // k: the RGB fields (0) or the alpha ones (1)
-        c[i] = vbits(m, alpha ? 21 : 12, 1) ? 0 : chan(other, i);
-        if (vbits(m, alpha ? 22 : 13, 1)) c[i] -= chan(local, i);
-        switch (msel[k]) {
-        case 1: f[i] = chan(local, alpha ? 0 : i); break;
-        case 2: f[i] = chan(other, 0); break;
-        case 3: f[i] = chan(local, 0); break;
-        case 4: f[i] = detail(x, lod); break;
-        case 5: f[i] = lod & 0xFF; break;
-        default: f[i] = 0; break;
-        }
-        if (!vbits(m, alpha ? 26 : 17, 1)) f[i] ^= 0xFF;   // not reversed: 1 - factor
-        if (alpha) add[i] = vbits(m, 27, 2) ? chan(local, 0) : 0;
-        else add[i] = addsel == 1 ? chan(local, i) : addsel == 2 ? chan(local, 0) : 0;
-    }
-    uint32_t out = 0;
-    for (int i = 0; i < 4; i++) {
-        int32_t v = (c[i] * (f[i] + 1) >> 8) + add[i];
-        v = v < 0 ? 0 : v > 255 ? 255 : v;
-        if (vbits(m, i == 0 ? 29 : 20, 1)) v ^= 0xFF;
-        out |= (uint32_t)v << (24 - 8 * i);
-    }
-    return out;
-}

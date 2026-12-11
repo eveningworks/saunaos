@@ -215,13 +215,18 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
         cmp word [fs:ebx + LFB + (100 * 1024 + 402) * 2], 0F800h
         jne bad
 
-        step s_swap                     ; now: buffer 1 shown
+        step s_swap                     ; now: buffer 1 shown (as soon as the chip gets to it)
         reg_wr SWAP, 0
-        mov eax, [fs:ebx + STATUS]
+        mov ecx, 2000000
+.swp:   mov eax, [fs:ebx + STATUS]
         shr eax, 10
         and eax, 3
         cmp eax, 1
-        jne bad
+        je .swapped
+        dec ecx
+        jnz .swp
+        jmp bad
+.swapped:
 
         step s_x87                      ; a float stored into a register by the FPU, read back
         finit

@@ -556,6 +556,8 @@ extern unsigned g_w16_jit_threshold;              // --jit-threshold N (0: the J
 int w16_stats_open(const char *path);             // 0, or -1 when FILE cannot be written
 extern int g_w16_stats_on;
 extern uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;   // a DOS program's, kept by dosapp16.c:
+extern uint64_t g_w16_stats_3d_swaps, g_w16_stats_3d_triangles;   // ...its 3D card's frames and drawing,
+extern uint64_t g_w16_stats_3d_pixels, g_w16_stats_3d_draw_tsc;   // ...the TSC cycles drawing took
 extern uint64_t g_w16_stats_run_ns, g_w16_stats_slow_ms;          // ...the time its milliseconds took to run,
 extern uint64_t g_w16_stats_cycles, g_w16_stats_idle;             // ...and their instructions, run and halted
 // Max speed's pacing (dosapp16.c max_pace()): windows that lowered, raised or kept the count (waiting, or

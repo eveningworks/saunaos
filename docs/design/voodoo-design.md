@@ -9,7 +9,8 @@ behaviour reference only; the design and stage 1 that day. **STAGES 1-3
 -- the card on the PCI bus, its memory window, the registers Glide's
 start-up reads, its picture, triangles and textures -- ARE BUILT
 (2026-12-11): Tomb Raider's 3Dfx build reaches its title and plays its
-demo.** Speed (stage 4) and snapshots (stage 5) are next.
+demo.** Stage 4 (speed on the ASUS) is built too (2026-12-12): 10.9 to
+20.4 frames a second there. Snapshots (stage 5) are next.
 
 ## The findings that shape the plan
 
@@ -156,11 +157,37 @@ Engine" r1.61) where MAME is silent.
    A combine that passes the texel through (Tomb Raider's: other
    zeroed, local added) skips the arithmetic, MAME's identity case --
    a third of the whole run's time.
-4. **Speed on the ASUS.** The budget below decides whether the
-   rasteriser moves to a second thread: the card's register writes
-   queued as its PCI FIFO queues them, `status` busy while the thread
-   draws, `swapbufferCMD` the hand-over. Per-state span functions
-   (86Box's and MAME's trick) only if a measurement asks for them.
+4. **Speed on the ASUS** (BUILT 2026-12-12: Tomb Raider's 3D from
+   10.9 to 20.4 frames a second there). Measured first: `w16 --stats`
+   gained a `3d card:` line (frames, triangles, pixels a second, the
+   drawing's time), and `dos16_check --record-3d` with `voodoo-replay`
+   a deterministic benchmark whose hash of every frame proves a change
+   left every pixel as it was. Then, in order of what they bought:
+   - **The picture taken only when it can have changed** (a
+     generation the card moves on a swap, a draw into the front buffer
+     or a video register): taking and comparing 640x480 every 10 ms had
+     been a quarter of the run.
+   - **A render thread** (the window's; `dos16_check --3d-thread`):
+     every FIFO'd write through a lock-free ring, a swap at the retrace
+     parked on the retraces the CPU thread's clock counts, `status`
+     settled to "done, or parked behind a swap" -- Glide's counted poll
+     loops ran out while a thread woke -- and anything else read, an
+     init or video write, or the ring full waiting for the chip (a
+     parked swap let go). Drawn on the CPU thread, a frame froze the
+     emulated clock for as long as it took and the game took that for
+     its frame time: 10.9 to 17.4.
+   - **A cheaper pixel**: the fetch and combine inline in the pixel
+     loop (`voodoo16_fetch.h`), the bilinear lerp two channels a
+     multiply, the dither a table, the small helpers inlined -- 94 to
+     75 cycles a pixel on the dev host, the same hash.
+   - **A big triangle's rows on two threads** (24 rows and more; the
+     odd rows to a helper, which never share a pixel with the even
+     ones, so each pixel sees its triangles in order): 75 to 46 cycles
+     a pixel on the dev host, 17.4 to 20.4 on the ASUS. Its counters
+     its own: written each pixel beside the other thread's, they shared
+     a cache line and the split bought nothing.
+   Not taken: sixteen span copies specialised on four flags (slower --
+   the copies stopped the fetch being inlined).
 5. **Snapshots and the rest.** The card's state in a snapshot (until
    then Take snapshot is greyed while a 3D card is fitted), a second
    TMU (Voodoo boards with 2 MB per TMU), `lfbMode`'s 32-bit and
@@ -190,6 +217,14 @@ emulated, 99% of the wall clock, 17.6% of it idle, 15.5 pictures a
 second over the whole run. So the game keeps real time on one thread;
 what stage 4 still has to measure is the frame rate in 3D alone, which
 this average mixes with the 15-frame FMVs.
+
+**Stage 4's measurements on the ASUS** (2026-12-12, 120 s of the title
+and Demo Mode, `w16 --stats` read twice and subtracted): drawing on the
+CPU thread, 10.9 frames a second, drawing 45% of the wall clock and the
+picture-taking 24%; with the render thread, 17.4; with the cheaper pixel
+and the split, 20.4, the drawing ~29 ms a frame. Tomb Raider swaps at
+the retrace, so a frame over 33 ms waits for a third: the next step to
+30 is a frame under that, every frame.
 
 ## What it does not do
 
