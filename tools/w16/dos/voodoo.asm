@@ -9,7 +9,9 @@
 ; a 32-bit one, read back through the LFB, a byte merged into a pixel and a dword across two; an immediate swap (status shows buffer 1); a float written to
 ; color0 by FSTP and read back, and color0 and stipple written (stipple by FSTP) and read in a loop
 ; long enough for the JIT; status's
-; retrace bit seen set and clear; two swaps waiting for the retrace, pending until both are done. Then the card's output on -- or, with "off" in the tail, left off so DOS's screen
+; retrace bit seen set and clear; two swaps waiting for the retrace, pending until both are done; a fill
+; written behind a swap at the retrace waiting for it (status busy), landing in the buffer that is the
+; back one once the swap is done, not the one shown. Then the card's output on -- or, with "off" in the tail, left off so DOS's screen
 ; shows. Prints "VOODOO OK" and ends with 0, or names the step that failed and ends with 1.
         bits 16
         cpu 486
@@ -274,6 +276,29 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
         cmp eax, 1
         jne bad
 
+        step s_queue                    ; a fill behind a swap at the retrace waits for it: busy, then
+        reg_wr CLIPLR, (600 << 16) | 610 ;   the fill in the buffer that is the back one after the swap
+        reg_wr CLIPY, (400 << 16) | 410
+        reg_wr FBZMODE, 4200h
+        reg_wr COLOR1, 0000FFh
+        reg_wr SWAP, 1
+        reg_wr FILL, 0
+        test dword [fs:ebx + STATUS], 380h
+        jz bad
+        mov ecx, 2000000
+.qwait: test dword [fs:ebx + STATUS], 70000380h
+        jz .qdone
+        dec ecx
+        jnz .qwait
+        jmp bad
+.qdone: reg_wr LFBMODE, 0               ; buffer 0, now shown: untouched
+        cmp word [fs:ebx + LFB + (405 * 1024 + 605) * 2], 0
+        jne bad
+        reg_wr LFBMODE, 40h             ; buffer 1, the back one: blue
+        cmp word [fs:ebx + LFB + (405 * 1024 + 605) * 2], 001Fh
+        jne bad
+        reg_wr SWAP, 0                  ; buffer 1 shown again for the picture
+
         mov si, 81h                     ; "off" in the tail: DOS's screen stays
 .tail:  lodsb
         cmp al, 0Dh
@@ -348,3 +373,4 @@ s_swap   db "VOODOO: swap", 13, 10, "$"
 s_x87    db "VOODOO: FSTP into a register", 13, 10, "$"
 s_retrace db "VOODOO: the retrace", 13, 10, "$"
 s_vswap  db "VOODOO: swaps at the retrace", 13, 10, "$"
+s_queue  db "VOODOO: a fill queued behind a swap", 13, 10, "$"

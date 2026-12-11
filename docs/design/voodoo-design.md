@@ -101,13 +101,17 @@ Engine" r1.61) where MAME is silent.
   store in a window goes through a bounce buffer: Glide writes the
   floating-point vertex registers with `FSTP`.
 - **The chip** (`voodoo16.c`): an FBI with 2 MB of frame buffer and one
-  TMU with 2 MB of texture memory -- the common 4 MB board. The PCI
-  FIFO and the memory FIFO are not modelled: a register write takes
-  effect at once and `status` reports the FIFOs empty and the chip idle
-  (stage 4 revisits this with the thread). `vRetrace` and `status`'s
-  bit 6 count from emulated time at 60 Hz; `swapbufferCMD` with
-  vsync waits for the next retrace's emulated time and counts the
-  pending swaps `status` reports. The DAC answers Glide's detection as
+  TMU with 2 MB of texture memory -- the common 4 MB board. A write
+  takes effect at once, except behind a `swapbufferCMD` that waits for
+  the retrace: then it and every FIFO'd write after it (all but the
+  0x200 block's init, video and DAC registers) queue, as the chip's
+  memory FIFO holds them (64K entries; full, or an LFB read, does the
+  swap at once), and `status` says busy until the swap is done and the
+  queue has run. Run at once, Glide's clear for the next frame went
+  into the buffer about to be shown: Tomb Raider flashed black, its
+  3dfx splash first (found on the ASUS, 2026-12-11). `vRetrace` and
+  `status`'s bit 6 count from emulated time at 60 Hz, and the pending
+  swaps `status` reports count each swap as it arrives. The DAC answers Glide's detection as
   an ICS5342 does (MAME's values), through `fbiInit2` when `initEnable`
   bit 2 remaps it.
 - **Its picture.** `fbiInit0` bit 0 selects the card's output over the

@@ -7,10 +7,12 @@
 // swaps, the DAC, the CLUT, the LFB and the picture. Drawing is voodoo16_raster.c's, the TMU's
 // texture memory voodoo16_tmu.c's; the state all three share is voodoo16_internal.h's.
 //
-// THE CHIP IS ALWAYS IDLE AND ITS FIFOS ALWAYS EMPTY: a register write takes effect at once, so
-// `status` never says busy -- Glide's waits end at their first poll. Time is the machine's emulated
-// time (pc16_now_ns()), which also paces the retrace: `vRetrace`, `status` bit 6, and a swap that
-// waits for a retrace, done here whenever the card is touched and once an emulated millisecond.
+// A WRITE TAKES EFFECT AT ONCE -- UNLESS A SWAP WAITS FOR THE RETRACE: then it, and every FIFO'd
+// write after it, queues behind the swap as the SST-1's FIFO holds them, and `status` says busy
+// until the swap is done and the queue has run. Run at once instead, Glide's clear for the next frame
+// went into the buffer about to be shown -- a black frame each swap. Time is the machine's emulated
+// time (pc16_now_ns()), which paces the retrace: `vRetrace`, `status` bit 6, and the waiting swap,
+// done here whenever the card is touched and once an emulated millisecond.
 #include "dos16.h"
 #include "lin16.h"
 #include "voodoo16_internal.h"
@@ -87,27 +89,27 @@ static void swap_now(struct voodoo16 *v) {
     if (v->swaps_pending) v->swaps_pending--;
 }
 
-// The retraces since last seen, counted off the waiting swaps in order: at most one swap a retrace.
+static void drain(struct dos16 *d);
+static void flush(struct dos16 *d);
+
+// The retraces since last seen: the waiting swap done once its retraces have passed, then the writes
+// queued behind it run -- until another swap waits, which the retraces left over count towards.
 static void catch_up(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
     uint64_t frame = pc16_now_ns(d) / frame_ns(v);
     if (frame == v->frame_seen) return;
     uint64_t passed = frame - v->frame_seen;
     v->frame_seen = frame;
-    unsigned done = 0;
-    while (passed && done < v->nwait) {
-        unsigned w = v->swap_wait[done];
-        if (passed < w) {
-            v->swap_wait[done] = w - (unsigned)passed;
+    while (passed && v->wait_left && !v->draining) {
+        if (passed < v->wait_left) {
+            v->wait_left -= (unsigned)passed;
             break;
         }
-        passed -= w;
+        passed -= v->wait_left;
+        v->wait_left = 0;
         swap_now(v);
-        done++;
+        drain(d);
     }
-    if (!done) return;
-    v->nwait -= done;
-    memmove(v->swap_wait, v->swap_wait + done, v->nwait * sizeof *v->swap_wait);
 }
 
 void voodoo16_tick(struct dos16 *d) { catch_up(d); }
@@ -118,10 +120,12 @@ static uint32_t status(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
     int blank;
     beam(d, &blank);
+    unsigned queued = v->fifo_len - v->fifo_head, busy = v->wait_left || queued;
     return 0x3Fu                                        // the PCI FIFO's free entries: all of them
            | (uint32_t)blank << 6                       // the vertical retrace
+           | (busy ? 7u : 0u) << 7                      // FBI, TMU and the chip busy behind a swap
            | (uint32_t)v->front << 10                   // the buffer shown
-           | 0xFFFFu << 12                              // the memory FIFO's free entries
+           | (uint32_t)(queued < 0xFFFF ? 0xFFFF - queued : 0) << 12   // the memory FIFO's free entries
            | (v->swaps_pending > 7 ? 7u : v->swaps_pending) << 28;
 }
 
@@ -155,24 +159,14 @@ static void dac_write(struct voodoo16 *v, uint32_t data) {
     }
 }
 
-static void swapbuffer(struct dos16 *d, uint32_t data) {
-    struct voodoo16 *v = d->voodoo;
-    v->swaps_pending++;
+// swapbufferCMD at the FIFO's head: now, or waiting for its retraces (at least one) -- everything
+// written after it then queues behind it. swaps_pending counted it as it arrived.
+static void swapbuffer(struct voodoo16 *v, uint32_t data) {
     if (!(data & 1)) {                                  // not synced to the retrace: now
         swap_now(v);
         return;
     }
-    catch_up(d);
-    if (v->nwait == v->capwait) {
-        unsigned cap = v->capwait ? v->capwait * 2 : 8, *w = realloc(v->swap_wait, cap * sizeof *w);
-        if (!w) {                                       // no room to queue it: done now rather than lost
-            swap_now(v);
-            return;
-        }
-        v->swap_wait = w;
-        v->capwait = cap;
-    }
-    v->swap_wait[v->nwait++] = bits(data, 1, 8) ? bits(data, 1, 8) : 1;   // the retraces it waits for, at least one
+    v->wait_left = bits(data, 1, 8) ? bits(data, 1, 8) : 1;
 }
 
 static void reg_write(struct dos16 *d, unsigned chips, unsigned r, uint32_t data) {
@@ -192,7 +186,7 @@ static void reg_write(struct dos16 *d, unsigned chips, unsigned r, uint32_t data
         if (r == R_FBIINIT1 || r == R_FBIINIT2) voodoo16_recompute_memory(v);
         return;
     case R_STATUS: case R_VRETRACE: return;
-    case R_SWAP: swapbuffer(d, data); return;
+    case R_SWAP: swapbuffer(v, data); return;
     case R_DACDATA: dac_write(v, data); return;
     case R_CLUTDATA:
         if (!bits(v->reg[R_FBIINIT1], 8, 1) && bits(data, 24, 8) <= 32) v->clut[bits(data, 24, 8)] = data & 0xFFFFFF;
@@ -347,6 +341,7 @@ static uint32_t win_rd(struct cpu16 *c, uint32_t at, unsigned size) {
         if (voodoo16_trace && voodoo16_trace--) fprintf(stderr, "3D rd %03x = %08x\n", reg_of(v, off) * 4, dword);
     }
     else if (off < 0x800000) {
+        flush(d);                                       // the pixels as the queued drawing leaves them
         dword = lfb_read(v, off - 0x400000);
         if (voodoo16_trace && voodoo16_trace--) fprintf(stderr, "3D lfb rd %06x = %08x\n", off - 0x400000, dword);
     }
@@ -354,18 +349,10 @@ static uint32_t win_rd(struct cpu16 *c, uint32_t at, unsigned size) {
     return dword >> shift & width;
 }
 
-static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
-    struct dos16 *d = c->user;
+// A write in the window, its offset decoded: a register (swizzled and aliased as the address says, a
+// byte or word merged into what the register holds), the LFB, or texture memory.
+static void do_write(struct dos16 *d, uint32_t off, uint32_t data, uint32_t mask) {
     struct voodoo16 *v = d->voodoo;
-    if (!v) return;
-    if ((at & 3) + size > 4) {
-        unsigned lo = 4 - (at & 3);
-        win_wr(c, at, val & ((1u << 8 * lo) - 1), lo);
-        win_wr(c, at + lo, val >> 8 * lo, size - lo);
-        return;
-    }
-    uint32_t off = at - g_win.off, shift = 8 * (off & 3), width = size >= 4 ? 0xFFFFFFFFu : (1u << 8 * size) - 1;
-    uint32_t data = val << shift, mask = width << shift;
     if (off < 0x400000) {
         unsigned chips = off >> 10 & 0xF, r = reg_of(v, off);
         if (!chips) chips = 0xF;
@@ -383,6 +370,80 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
     } else {
         voodoo16_texture_write(v, off - 0x800000, data, mask);
     }
+}
+
+// The writes queued behind a swap, run in order until another swap waits.
+static void drain(struct dos16 *d) {
+    struct voodoo16 *v = d->voodoo;
+    v->draining = 1;
+    while (v->fifo_head < v->fifo_len && !v->wait_left) {
+        struct voodoo16_cmd c = v->fifo[v->fifo_head++];
+        do_write(d, c.off, c.data, c.mask);
+    }
+    if (v->fifo_head == v->fifo_len) v->fifo_head = v->fifo_len = 0;
+    v->draining = 0;
+}
+
+// The FIFO full (a program writing without ever reading status), or the LFB read: what the chip
+// would make the CPU wait for, done now -- the swap, and the writes behind it.
+static void flush(struct dos16 *d) {
+    struct voodoo16 *v = d->voodoo;
+    for (unsigned guard = 0; v->wait_left && guard < 65536; guard++) {
+        v->wait_left = 0;
+        swap_now(v);
+        drain(d);
+    }
+}
+
+#define FIFO_MAX 65536u                                 // the SST-1's memory FIFO: 64K entries
+
+// The window's registers that bypass the FIFO: the init, video and DAC block (0x200-0x2FF).
+static int bypasses_fifo(uint32_t off) { return off < 0x400000 && (off >> 2 & 0xFF) >= 0x80 && (off >> 2 & 0xFF) < 0xC0; }
+
+static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
+    struct dos16 *d = c->user;
+    struct voodoo16 *v = d->voodoo;
+    if (!v) return;
+    if ((at & 3) + size > 4) {
+        unsigned lo = 4 - (at & 3);
+        win_wr(c, at, val & ((1u << 8 * lo) - 1), lo);
+        win_wr(c, at + lo, val >> 8 * lo, size - lo);
+        return;
+    }
+    uint32_t off = at - g_win.off, shift = 8 * (off & 3), width = size >= 4 ? 0xFFFFFFFFu : (1u << 8 * size) - 1;
+    uint32_t data = val << shift, mask = width << shift;
+    catch_up(d);
+    unsigned chips = off >> 10 & 0xF;
+    if (off < 0x400000 && reg_of(v, off) == R_SWAP && (!chips || chips & CHIP_FBI))
+        v->swaps_pending++;                             // counted as it arrives, queued or not
+    if (!v->wait_left || bypasses_fifo(off)) {
+        do_write(d, off, data, mask);
+        return;
+    }
+    if (v->fifo_len - v->fifo_head >= FIFO_MAX) {       // full: the CPU would wait for the swap
+        flush(d);
+        do_write(d, off, data, mask);
+        return;
+    }
+    if (v->fifo_len == v->fifo_cap) {
+        if (v->fifo_head) {                             // room at the front: moved down
+            memmove(v->fifo, v->fifo + v->fifo_head, (v->fifo_len - v->fifo_head) * sizeof *v->fifo);
+            v->fifo_len -= v->fifo_head;
+            v->fifo_head = 0;
+        }
+        if (v->fifo_len == v->fifo_cap) {
+            unsigned cap = v->fifo_cap ? v->fifo_cap * 2 : 1024;
+            struct voodoo16_cmd *q = realloc(v->fifo, cap * sizeof *q);
+            if (!q) {                                   // no room to hold it: the swap done now instead
+                flush(d);
+                do_write(d, off, data, mask);
+                return;
+            }
+            v->fifo = q;
+            v->fifo_cap = cap;
+        }
+    }
+    v->fifo[v->fifo_len++] = (struct voodoo16_cmd){off, data, mask};
 }
 
 // --- PCI configuration ---------------------------------------------------------------------------

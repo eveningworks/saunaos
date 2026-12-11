@@ -1083,7 +1083,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `pci16.c`; `--manager nodpmi --3d voodoo`): `voodoo.asm` -- no DPMI host under `nodpmi`, the PCI BIOS
   and the card by its IDs, BAR0 through the BIOS and through CF8h/CFCh, sized and put back, initEnable
   gating fbiInit, the DAC's answer, fastfill, the LFB in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the
-  retrace, FSTP into a register and a register hot under the JIT -- its text translated and interpreted,
+  retrace, a fill behind a waiting swap queued until it is done (status busy), FSTP into a register and a register hot under the JIT -- its text translated and interpreted,
   its picture's pixels with the card's output on, and "NO CARD" without one; and ITS DRAWING
   pixel by pixel (`dos16_check voodoo`, `tools/w16/voodoo_cases.c`, the chip driven by its registers
   with no DOS machine, each pixel against a value worked out beside it): coverage by the pixel-centre

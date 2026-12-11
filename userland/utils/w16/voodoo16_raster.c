@@ -37,7 +37,7 @@ struct voodoo16 *voodoo16_chip_new(void) {
 
 void voodoo16_chip_free(struct voodoo16 *v) {
     if (!v) return;
-    free(v->swap_wait);
+    free(v->fifo);
     free(v->fb);
     free(v->tmu0.ram);
     free(v);

@@ -70,12 +70,14 @@ struct voodoo16 {
     // start and the depth buffer's, in pixels; ~0 none. Front and back index rgb[].
     uint32_t rgb[3], aux, rowpixels;
     int front, back;
-    // Swaps: those written and not yet done; those waiting for retraces, oldest first, each the
-    // retraces it still needs after the one before it is done (the FIFO keeps them in order); the
-    // frame the last retrace began.
-    unsigned swaps_pending;
-    unsigned *swap_wait, nwait, capwait;
+    // Swaps: those written and not yet done; the retraces the swap at the FIFO's head still waits
+    // for (0: none waits); the frame the last retrace began. While a swap waits, the writes behind it
+    // wait too, in `fifo` from `fifo_head` on, as the SST-1's FIFO holds them (voodoo16.c).
+    unsigned swaps_pending, wait_left;
     uint64_t frame_seen;
+    struct voodoo16_cmd { uint32_t off, data, mask; } *fifo;
+    unsigned fifo_head, fifo_len, fifo_cap;
+    int draining;
     uint64_t triangles, pixels;                         // drawn since the card was fitted, for stage 4's measuring
 };
 

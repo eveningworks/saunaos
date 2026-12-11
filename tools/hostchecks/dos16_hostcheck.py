@@ -140,7 +140,7 @@ What it asserts:
   - THE 3D CARD (voodoo16.c, pci16.c; `--manager nodpmi --3d voodoo`): tools/w16/dos/voodoo.asm --
     no DPMI host under `nodpmi`, the PCI BIOS, the card by its IDs, BAR0 through the BIOS and through
     CF8h/CFCh, sized and put back, initEnable gating fbiInit, the DAC's answer, fastfill, the LFB written
-    and read in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the retrace, a float stored by FSTP and a register
+    and read in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the retrace, a fill behind a waiting swap queued until it is done, a float stored by FSTP and a register
     hot under the JIT -- its text when it leaves the output off, translated and interpreted, its picture
     when it turns it on (the status line's "3dfx 640x480"), and "NO CARD" on a machine without one
   - HOSTILE FILES: mutated and truncated copies of both samples through the
@@ -269,10 +269,10 @@ CONTROLS = [
     ("CF8h's latch a byte at a time", "pci16.c", "    if (port == 0xCF8 && size == 4) {",
      "    if (port == 0xCF8 && size == 1) {", "voodoo"),
     ("the DAC answers nothing", "voodoo16.c", "    case 0x0B: v->dac_read = 0x79; break;\n", "", "voodoo"),
-    ("a swap at the retrace never happens", "voodoo16.c", "        swap_now(v);\n        done++;",
-     "        done++;", "voodoo"),
-    ("a second swap at the retrace replaces the first", "voodoo16.c",
-     "    v->swap_wait[v->nwait++] = bits(data, 1, 8)", "    v->nwait = 0;\n    v->swap_wait[v->nwait++] = bits(data, 1, 8)",
+    ("a swap at the retrace never happens", "voodoo16.c", "        v->wait_left = 0;\n        swap_now(v);\n        drain(d);",
+     "        v->wait_left = 0;\n        drain(d);", "voodoo"),
+    ("the writes behind a swap are dropped once it is done", "voodoo16.c",
+     "        swap_now(v);\n        drain(d);\n    }\n}", "        swap_now(v);\n        v->fifo_head = v->fifo_len = 0;\n    }\n}",
      "voodoo"),
     ("a byte into a pixel writes the whole pixel", "voodoo16.c", "        if (n == 2 && half != 0xFFFF) {",
      "        if (0) {", "voodoo"),
@@ -280,6 +280,8 @@ CONTROLS = [
      "    if ((at & 3) + size > 4) {\n        unsigned lo = 4 - (at & 3);\n        win_wr(",
      "    if (0) {\n        unsigned lo = 4 - (at & 3);\n        win_wr(", "voodoo"),
     ("the card's picture is the VGA's", "vgacard16.c", "    if (voodoo16_showing(d)) {", "    if (0) {", "voodoo"),
+    ("a write behind a swap at the retrace runs at once", "voodoo16.c", "    if (!v->wait_left || bypasses_fifo(off)) {",
+     "    if (!v->wait_left || bypasses_fifo(off) || 1) {", "voodoo"),
     ("a pixel whose centre is on the right edge is drawn", "voodoo16_raster.c",
      "    return i + (f - (float)i > 0.5f);", "    return i + (f - (float)i >= 0.5f);", "vraster"),
     ("the depth test LESS passes everything", "voodoo16_raster.c", "    case 1: return src < dst;",
