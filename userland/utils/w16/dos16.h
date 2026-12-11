@@ -894,6 +894,14 @@ int voodoo16_showing(const struct dos16 *d);
 // generation, the same picture -- the window skips taking it.
 struct voodoo16_counts { uint64_t swaps, triangles, pixels, draw_tsc, picture_gen; };
 void voodoo16_counts(const struct dos16 *d, struct voodoo16_counts *c);
+// keyscript16.c: a script typed into the machine (`w16 --keys`, `dos16_check run --keys`) -- its syntax
+// is keyscript16.c's top comment's; NULL from new: not a script. ms each emulated millisecond, before
+// it runs; stuck: 1 and the {until} the script waits on, when it stopped there.
+struct dos16_keys;
+struct dos16_keys *dos16_keys_new(const char *text, unsigned at_ms);
+void dos16_keys_ms(struct dos16_keys *k, struct dos16 *d, unsigned ms);
+int dos16_keys_stuck(const struct dos16_keys *k, char *out, size_t cap);
+void dos16_keys_free(struct dos16_keys *k);
 void voodoo16_settle(struct dos16 *d);           // all handed to the card drawn: a run's end, its last picture
 void voodoo16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 uint32_t voodoo16_window(void);                  // BAR0: the window's linear (and physical) address; 0 none

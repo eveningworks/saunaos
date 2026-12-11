@@ -192,7 +192,7 @@ SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c"
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
            "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
            "vbe16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c",
-           "voodoo16_raster.c", "voodoo16_tmu.c"]
+           "voodoo16_raster.c", "voodoo16_tmu.c", "keyscript16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
            "snap16.h", "dossnap16.h", "voodoo16_internal.h", "voodoo16_fetch.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",

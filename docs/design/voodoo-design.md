@@ -187,7 +187,14 @@ Engine" r1.61) where MAME is silent.
      its own: written each pixel beside the other thread's, they shared
      a cache line and the split bought nothing.
    Not taken: sixteen span copies specialised on four flags (slower --
-   the copies stopped the fetch being inlined).
+   the copies stopped the fetch being inlined); rows dealt among two or
+   three helpers (slower than one on the dev host, 55 and 49 cycles a
+   pixel against 46: each triangle waits for the slowest thread); and
+   drawing on past a swap at the retrace into the old front buffer, the
+   frame on screen shown from a copy until the retrace (a triple-buffered
+   card's look): 22.0 against 21.2 frames a second on the ASUS, inside
+   one run's spread of the next, so not worth leaving the chip's order
+   for.
 5. **Snapshots and the rest.** The card's state in a snapshot (until
    then Take snapshot is greyed while a 3D card is fitted), a second
    TMU (Voodoo boards with 2 MB per TMU), `lfbMode`'s 32-bit and

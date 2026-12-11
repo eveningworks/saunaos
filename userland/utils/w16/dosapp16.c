@@ -108,7 +108,7 @@
 #define LEAD_MS 40
 #define INQ 64
 
-enum { POST_ENDED = 1, POST_SNAP, POST_SNAP_DONE };
+enum { POST_ENDED = 1, POST_SNAP, POST_SNAP_DONE, POST_EXIT };
 enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL, IN_SPEED };
 enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4, ID_SNAPS, ID_SNAP_RESTORE, ID_SNAP_DELETE,
        ID_SNAP_BACK };
@@ -156,6 +156,8 @@ static struct {
     unsigned gen;
     uint64_t card_gen;            // the 3D card's picture generation the last shot took, and whether one did
     int card_shot;
+    struct dos16_keys *keys;      // --keys' script, the CPU thread's; and whether --exit-after has been posted
+    int exit_posted;
     enum dos16_state state;
     char stop[160];
     int exit_code;
@@ -461,6 +463,7 @@ static void *cpu_main(void *arg) {
         pthread_mutex_unlock(&g.lock);
         if (take) snap_take();
         if (paused) continue;
+        if (g.keys) dos16_keys_ms(g.keys, &g.d, (unsigned)g.d.ms);
         uint32_t idle;
         uint64_t t_run = mono_ns();
         uint16_t at_cs = g.d.cpu.sreg[S_CS];
@@ -478,6 +481,10 @@ static void *cpu_main(void *arg) {
         g_w16_stats_cycles += g.d.cycles;
         g_w16_stats_idle += idle;
         w16_stats_tick(&g.d.cpu);
+        if (g_w16_dos_exit_ms && g.d.ms >= g_w16_dos_exit_ms && !g.exit_posted) {   // --exit-after: Close
+            g.exit_posted = 1;
+            uapp_post(g.a, POST_EXIT, 0);
+        }
         if (st == DOS16_RUNNING && g.d.audio.used) {
             w16_stats_enter(W16_STATS_SOUND);
             snd_feed(g.d.audio.frame);
@@ -569,6 +576,10 @@ static int launch(void);
 static int start(void) {
     w16_dos_start(g.path);                            // a run that changed folder leaves none behind
     g.card_shot = 0;                                  // a new card's generations start again
+    dos16_keys_free(g.keys);                          // --keys from the top each run
+    g.keys = g_w16_dos_keys ? dos16_keys_new(g_w16_dos_keys, 100) : 0;
+    if (g_w16_dos_keys && !g.keys) fprintf(stderr, "w16: --keys: cannot type %s\n", g_w16_dos_keys);
+    g.exit_posted = 0;
     g.speed = -1;                                     // the bar's speed: none until a second of this run
     g.speed_wall = g.speed_ms = 0;
     if (dos16_init(&g.d) < 0) {
@@ -1302,9 +1313,15 @@ static void on_focus(struct uapp *a, int focused) {
     }
 }
 
+static void close_window(struct uapp *a);
+
 static int on_user(struct uapp *a, int code, int arg) {
     if (code == POST_SNAP || code == POST_SNAP_DONE) {
         snap_posted(a, code);
+        return 1;
+    }
+    if (code == POST_EXIT) {                           // --exit-after's time: as Close
+        close_window(a);
         return 1;
     }
     if (code != POST_ENDED || arg != (int)g.runs) return 0;   // an earlier run's end, posted before a restart

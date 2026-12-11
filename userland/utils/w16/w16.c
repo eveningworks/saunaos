@@ -53,7 +53,9 @@ static const char *g_trace_path;
 static const char *g_why;                // --why CALL
 static const char *g_install;            // --install DISKS
 static int g_dry_run, g_replace_ini, g_groups, g_no_jit;
-static const char *g_jit_threshold, *g_stats_path, *g_cycles;
+static const char *g_jit_threshold, *g_stats_path, *g_cycles, *g_exit_after;
+const char *g_w16_dos_keys;
+uint64_t g_w16_dos_exit_ms;
 uint8_t g_w16_dos_speed;
 uint32_t g_w16_dos_cycles;
 static char g_exe[W16_PATH_MAX];         // the program, as an absolute path: its settings' key
@@ -94,6 +96,12 @@ static const struct uargs_opt OPTS[] = {
       "following its logic", NULL, &g_w16_trace_words },
     { "stats", 0, "FILE", "write where the program's time goes to FILE every few seconds and at its end: "
       "its own code against each module's calls, MIPS, and what the JIT did", NULL, &g_stats_path },
+    { "keys", 0, "SCRIPT", "type SCRIPT into a DOS program as it runs, from its 100th emulated ms: a key "
+      "each 30 ms, \\e Esc and \\r Enter, {wN} N ms of nothing, {until X,Y=RRGGBB} until the picture's "
+      "pixel is that colour -- for driving a program from afar (`remote.py launch`); @FILE reads it from FILE",
+      NULL, &g_w16_dos_keys },
+    { "exit-after", 0, "SECONDS", "close a DOS program's window after SECONDS of its emulated time, as "
+      "Close would: a timed run whose --stats are its last", NULL, &g_exit_after },
     { 0 },
 };
 
@@ -1846,6 +1854,25 @@ int main(int argc, char **argv) {
         if (!g_jit_threshold[0] || *end || !v || v > 1000000)
             return uargs_error(&PROG, "--jit-threshold takes a count from 1 to 1000000");
         g_w16_jit_threshold = (unsigned)v;
+    }
+    if (g_w16_dos_keys && g_w16_dos_keys[0] == '@') {  // the script in a file: a desktop launch's line is short
+        uint32_t n;
+        uint8_t *text = slurp(g_w16_dos_keys + 1, &n);
+        char *script = text ? realloc(text, (size_t)n + 1) : 0;
+        if (!script) {
+            free(text);
+            fprintf(stderr, "w16: --keys: cannot read %s\n", g_w16_dos_keys + 1);
+            return 2;
+        }
+        while (n && (script[n - 1] == '\n' || script[n - 1] == '\r')) n--;
+        script[n] = 0;
+        g_w16_dos_keys = script;
+    }
+    if (g_exit_after) {
+        char *end;
+        unsigned long s = strtoul(g_exit_after, &end, 10);
+        if (!*g_exit_after || *end || !s || s > 86400) return uargs_error(&PROG, "--exit-after takes seconds, 1 to 86400");
+        g_w16_dos_exit_ms = (uint64_t)s * 1000;
     }
     if (g_cycles && dos16_parse_speed(g_cycles, &g_w16_dos_speed, &g_w16_dos_cycles) < 0)
         return uargs_error(&PROG, "--cycles takes auto, max or a count from 100 to 2000000");

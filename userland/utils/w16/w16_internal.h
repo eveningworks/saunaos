@@ -555,6 +555,8 @@ extern unsigned g_w16_jit_threshold;              // --jit-threshold N (0: the J
 #define W16_STATS_SOUND "sound"                   // ...its millisecond of sound queued
 int w16_stats_open(const char *path);             // 0, or -1 when FILE cannot be written
 extern int g_w16_stats_on;
+extern const char *g_w16_dos_keys;                 // --keys: typed into a DOS program (keyscript16.c)
+extern uint64_t g_w16_dos_exit_ms;                 // --exit-after: the emulated ms its window closes at; 0 never
 extern uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;   // a DOS program's, kept by dosapp16.c:
 extern uint64_t g_w16_stats_3d_swaps, g_w16_stats_3d_triangles;   // ...its 3D card's frames and drawing,
 extern uint64_t g_w16_stats_3d_pixels, g_w16_stats_3d_draw_tsc;   // ...the TSC cycles drawing took
