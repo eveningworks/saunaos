@@ -29,6 +29,12 @@ What it asserts:
     58h's first, best and last fit, as MS-DOS 4.0's ALLOC.ASM places them), a
     program calling a function w16 lacks, which must STOP naming it, and one
     dividing by zero with INT 0 unhooked, which must stop at its DIV
+  - INT 24h as MS-DOS 4.0's HardErr raised it (tools/w16/dos/crit.asm, D: a CD
+    drive with no disc): AH, AL, DI and the caller's registers at SS:SP; Retry
+    runs the call again, Ignore not allowed is Fail, Fail answers the call's
+    mapped error (05h an open, 12h a find) and 59h 83, Abort ends a child as
+    a critical error (4Dh's 0200h); unhooked, COMMAND.COM's question on the
+    console, its R, F and A taken
   - CTRL-C as MS-DOS 4.0's CTRLC.ASM has it (tools/w16/dos/ctrlc.asm): an INT
     23h handler's IRET runs the call again with its registers, CLC; RETF drops
     the flags word left and runs it again, STC; RETF ends the program as Ctrl-C
@@ -182,7 +188,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm",
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
-           "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm"]
+           "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
+           "tools/w16/dos/crit.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -281,8 +288,7 @@ CONTROLS = [
     ("a child's end ends the machine", "dos16.c", "    if (parent == psp || parent < DOS16_FIRST_MCB",
      "    if (1 || parent == psp || parent < DOS16_FIRST_MCB", "exectest"),
     ("a child's end keeps the child's registers", "dos16.c",
-     "    for (unsigned i = 0; i < 7; i++) c->r[g_world[i]].w = v[i];\n    c->sreg[S_DS] = v[7];\n    c->sreg[S_ES] = v[8];\n",
-     "    (void)v;\n", "exectest"),
+     "    load_world(d, ss, sp);\n    sp = (uint16_t)(sp + WORLD_BYTES);", "    sp = (uint16_t)(sp + WORLD_BYTES);", "exectest"),
     ("DOS's entry keeps CX DX BX, not BX CX DX", "dos16.c", "g_world[] = { R_AX, R_BX, R_CX, R_DX,",
      "g_world[] = { R_AX, R_CX, R_DX, R_BX,", "exectest"),
     ("51h saves the caller's registers", "dos16.c", "ah != 0x50 && ah != 0x51 && ah != 0x62", "ah != 0x50 && ah != 0x62",
@@ -502,6 +508,19 @@ CONTROLS = [
      "    if (!c->ip || cpu16_room(c, c->sreg[S_CS], c->ip - 1, 0) < 2) return 0;\n", "", "loadtest"),
     ("55h's child PSP not made current", "dos16.c", "    d->psp = seg;\n    return 0;\n}", "    return 0;\n}",
      "loadtest"),
+    ("a missing disc raises no INT 24h", "dos16.c", "if (saved && !d->crit_active) return critical(",
+     "if (0) return critical(", "crit"),
+    ("INT 24h's Retry does not run the call again", "dos16.c",
+     "c->ip = reply == 1 ? (uint16_t)(d->crit_ip - 4) : d->crit_ip;", "c->ip = d->crit_ip;", "crit"),
+    ("a failed call answers not ready", "dos16.c", "if (last[i][0] == fn) return last[i][1];",
+     "if (0 && last[i][0] == fn) return last[i][1];", "crit"),
+    ("INT 24h's handler without the caller's registers at SS:SP", "dos16.c",
+     "    c->r[R_SP].w = (uint16_t)(c->r[R_SP].w - WORLD_BYTES);\n    c->r[R_AX].w = (uint16_t)((CRIT_ALLOWED",
+     "    c->r[R_AX].w = (uint16_t)((CRIT_ALLOWED", "crit"),
+    ("INT 24h's Abort ends the program normally", "dos16.c", "dos16_terminate(d, 0, DOS16_END_CRITICAL);",
+     "dos16_terminate(d, 0, DOS16_END_NORMAL);", "crit"),
+    ("INT 24h unhooked fails without asking", "bios16.c", "    if (!d->crit_asked) {\n        char q[96];",
+     "    if (1) { c->r[R_AX].w |= 3; return 0; }\n    if (!d->crit_asked) {\n        char q[96];", "critdir"),
     ("GOTO's label must follow its ':' at once", "command16.c", "for (p++; p < end && cmd_delim(*p); p++) {}",
      "p++;", "rules"),
     ("IF ERRORLEVEL's number not a byte", "command16.c",
@@ -531,8 +550,8 @@ CONTROLS = [
      "uint16_t drives = 0;", "ctrlc"),
     ("the first program's FCBs left blank", "dos16.c", "    dos16_tail_fcbs(d, psp, words);\n", "", "ctrlc"),
     ("the caller's stack kept at EXEC only", "dos16.c",
-     "    if (c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C",
-     "    if (0 && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C", "loadtest"),
+     "    int saved = c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C",
+     "    int saved = 0 && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C", "loadtest"),
     ("a freed selector popped faults", "cpu16.c", "c->freed_null && s != S_SS", "0 && s != S_SS", "dpmitest"),
     ("a DOS client's store through a code selector faults", "cpu16.c",
      "(d->kind == D_CODE && c->code_writes && !c->real && !c->gpm)",
@@ -686,6 +705,7 @@ EXPECT = {
     "rawpm": ("ended 0", ["RAWPM OK"], (1, 0)),
     "gpmjit": ("ended 0", ["GPMJIT OK"], (1, 0)),
     "ctrlc": ("ended 0", ["^C", "^C", "^C", "CTRLC OK"], (4, 0)),
+    "crit": ("ended 0", ["CRIT OK"], (1, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
@@ -807,6 +827,11 @@ SHELL = {
                           ["C:\\>findpat *", "NOEXT 20", "end 12", "C:\\>findpat x*", "end 12", "C:\\>findpat nul",
                            "NUL 40", "end 12", "C:\\>findpat sub\\nul", "NUL 40", "end 12", "C:\\>findpat nope\\nul",
                            "end 03", "C:\\>findpat con.txt", "CON 40", "end 12", "C:\\>"]),
+    "INT 24h's question": ("critdir", ["--d", "(no disc)", "--keys", "cls\\rcrit x\\r{w300}qr{w300}f{w300}crit x\\r{w300}a",
+                                        "--ms", "8000"], "running after 8000 ms",
+                           ["C:\\>crit x", "Not ready reading drive D", "Abort, Retry, Fail?r", "Not ready reading drive D",
+                            "Abort, Retry, Fail?f", "failed 0005", "C:\\>crit x", "Not ready reading drive D",
+                            "Abort, Retry, Fail?a", "C:\\>"]),
     "INT 2Eh": ("shell2e", ["--keys", "cls\\rint2e\\rset\\r", "--ms", "8000"], "running after 8000 ms",
                          ["C:\\>int2e", "child: via2e env=master", "back in the program", "C:\\>set", "PATH=Z:\\",
                           "COMSPEC=Z:\\COMMAND.COM", BLASTER, "GREET=master", "C:\\>"]),
@@ -814,6 +839,7 @@ SHELL = {
 ARGS = {
     "helloexe": ["one two"],
     "ctrlc": ["t: c:", "--keys", "^ca^cb^c"],
+    "crit": ["--d", "(no disc)"],                     # D: a CD-ROM drive with no disc in it
     # "hi!" (Shift and 1: four codes), Enter, F1: 12 scan codes; the wait after is 18 ticks, idle
     "keytest": ["--keys", "hi!\\r{f1}"],
     "keys": ["--keys", "ada\\rx{f1}\\e"],
@@ -919,6 +945,7 @@ def assemble(tmp):
         open(os.path.join(rules, n), "wb").close()
     out["rules"] = os.path.join(rules, "rules.bat")
     out["rulesdir"] = rules
+    out["critdir"] = os.path.dirname(out["crit"])
     with open(os.path.join(tmp, "kbatch", "k.bat"), "wb") as fh:
         fh.write(b"@ECHO OFF\r\nKEYS\r\nECHO after keys\r\nPAUSE\r\nECHO after pause\r\n")
     out["kbatch"] = os.path.join(tmp, "kbatch", "k.bat")

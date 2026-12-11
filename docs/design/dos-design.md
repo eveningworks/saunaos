@@ -1711,9 +1711,13 @@ is the next image in the same FOLDER, by name, not a list given at mount -- a ga
   (Flatpak's portal shape), on the roadmap. Rejected: keeping it as built (the File Manager's reach), and
   waiting for the portal before shipping disc changes.
 - **Eject**: the letter stays a CD-ROM drive (MSCDEX still lists it) whose root is `W16_NO_DISC`
-  (`dosfs16.h`): every path on it is error 15h, drive not ready, and the shell's DIR, TYPE, VOL and a
-  change to the drive say `Not ready reading drive D` -- DOS's words without the Abort, Retry, Fail
-  question, which w16's DOS has no critical-error handler to ask.
+  (`dosfs16.h`): a program's call on it raises INT 24h as MS-DOS 4.0's HardErr did (`dos16.c`'s
+  `critical()`: AH 1Ch, a directory read with Retry and Fail allowed; DI 02h, not ready) -- unhooked,
+  COMMAND.COM's `Not ready reading drive D` / `Abort, Retry, Fail?` on the console, so Drives > Change
+  disc, then R, goes on with the new disc; F answers the call's error as DOS's table maps it (05h an
+  open, 12h a find, 59h 83), A ends the program as a critical error. The shell's own DIR, TYPE, VOL and
+  a change to the drive say `Not ready reading drive D` without the question. An empty A: is still no
+  drive at all, so it never asks.
 - **The keys sheet** is `uui_shortcuts` (`ui/uui_shortcuts.h`): a table of groups of {keys, text},
   measured from the font, the caps in the control and outline colours, selectable by row (drag, Ctrl+A,
   Ctrl+C, a right-click Copy and Select All; a row is the unit -- part of a key's name is no use alone),

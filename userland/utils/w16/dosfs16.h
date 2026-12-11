@@ -23,6 +23,9 @@
 // A CD-ROM drive with NO DISC in it (the DOS window's Drives > Eject, dosapp16.c): w16_drive_root()
 // answers this, so the letter stays a drive, and every path on it is E_NOT_READY -- never a host path.
 #define W16_NO_DISC "(no disc)"
+// The drive letter whose missing disc a path last met (E_NOT_READY), for DOS's INT 24h (dos16.c's
+// critical()); dos16_int21() clears it before each call.
+extern char g_w16_not_ready;
 
 // What the program it serves provides: the drives' folders on the host ("" for Z:, the root; NULL
 // for a letter that is no drive), a drive's volume label (0 when it has none), and the trace.

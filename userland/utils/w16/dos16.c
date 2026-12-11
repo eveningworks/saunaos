@@ -173,6 +173,7 @@ static void mcb_name(struct dos16 *d, uint16_t block, const char *dos_path) {
 // --- the machine ------------------------------------------------------------------
 
 static int ctrlc_ret(struct dos16 *d);
+static int crit_ret(struct dos16 *d);
 
 static int bop(struct cpu16 *c, uint8_t n) {
     struct dos16 *d = c->user;
@@ -206,6 +207,7 @@ static int bop(struct cpu16 *c, uint8_t n) {
         return xms16_bop(d);
     }
     if (n == DOS16_BOP_CTRLC) return ctrlc_ret(d);
+    if (n == DOS16_BOP_CRIT) return crit_ret(d);
     cpu16_set_fault(c, FAULT_INT, n == DOS16_BOP_CPM ? "the CP/M call (CALL 5) is not implemented"
                                                        : "an unknown host call");
     return -1;
@@ -285,6 +287,16 @@ static void save_world(struct dos16 *d, uint16_t psp) {
     }
     wr16(d, at(psp, PSP_SAVE_SP), sp);
     wr16(d, at(psp, PSP_SAVE_SS), ss);
+}
+
+// The registers save_world() wrote at ss:sp, back: a child's end into its parent, INT 24h's Retry and Fail.
+static void load_world(struct dos16 *d, uint16_t ss, uint16_t sp) {
+    struct cpu16 *c = &d->cpu;
+    uint16_t v[9];
+    for (unsigned i = 0; i < 9; i++) v[i] = rd16(d, at(ss, (uint16_t)(sp + i * 2)));
+    for (unsigned i = 0; i < 7; i++) c->r[g_world[i]].w = v[i];
+    c->sreg[S_DS] = v[7];
+    c->sreg[S_ES] = v[8];
 }
 
 // A copy of environment `src` (0: the first program's -- PATH, COMSPEC and BLASTER, where the Sound
@@ -749,6 +761,76 @@ static int ctrlc_ret(struct dos16 *d) {
     c->sreg[S_CS] = d->conc_cs;
     c->ip = d->conc_ip;
     c->jit_probe = 1;
+    return 0;
+}
+
+// --- INT 24h, the critical error ---------------------------------------------------------------
+// A drive with no disc in it (dosfs16.h's W16_NO_DISC) met by a call: MS-DOS 4.0's HardErr raised INT
+// 24h on the caller's stack and judged the reply (CTRLC.ASM). Only "not ready" reaches here.
+
+enum { CRIT_FAIL = 0x08, CRIT_RETRY = 0x10, CRIT_IGNORE = 0x20, CRIT_DIR = 0x04 };   // AH's bits
+enum { CRIT_ALLOWED = CRIT_FAIL | CRIT_RETRY };       // a directory's read: no Ignore, as DOS gave it
+
+// What a failed call answers: the error mapped through its own list, as SYS_RET_ERR's ETAB_LK did --
+// "not ready" is in none, so it becomes the list's last (MS_TABLE.ASM's I21_MAP_E_TAB); a call with no
+// list keeps it. 59h says 83, "fail on INT 24".
+static uint16_t crit_fail_code(uint8_t fn) {
+    static const uint8_t last[][2] = { { 0x39, 5 }, { 0x3A, 5 }, { 0x3B, 3 }, { 0x3C, 5 }, { 0x3D, 5 },
+                                        { 0x41, 5 }, { 0x43, 5 }, { 0x47, 15 }, { 0x4B, 5 }, { 0x4E, 18 },
+                                        { 0x4F, 18 }, { 0x56, 5 }, { 0x5A, 5 }, { 0x5B, 5 }, { 0x6C, 5 } };
+    for (unsigned i = 0; i < sizeof last / sizeof last[0]; i++)
+        if (last[i][0] == fn) return last[i][1];
+    return E_NOT_READY;
+}
+
+static void crit_fail(struct dos16 *d, uint8_t fn) {
+    d->cpu.r[R_AX].w = crit_fail_code(fn);
+    w16_dos_set_error(83);
+    bios16_ret_flag(d, F_CF, 1);
+}
+
+// INT 24h for call `fn`, its caller's registers saved below the INT frame at SS:SP (save_world()): the
+// handler runs with SP at them, as DOS's user_SP, and AH the flags, AL the drive (0 A:), DI 02h (not
+// ready), BP:SI the device -- MSCDEX's. Its reply comes back to DOS16_CRIT_STUB.
+static int critical(struct dos16 *d, uint8_t fn, char drive) {
+    struct cpu16 *c = &d->cpu;
+    d->crit_active = 1;
+    d->crit_fn = fn;
+    d->crit_ss = c->sreg[S_SS];
+    d->crit_sp = c->r[R_SP].w;
+    d->crit_cs = c->sreg[S_CS];
+    d->crit_ip = (uint16_t)c->ip;                      // the INT 21h stub's IRET; its BOP 4 bytes before
+    c->r[R_SP].w = (uint16_t)(c->r[R_SP].w - WORLD_BYTES);
+    c->r[R_AX].w = (uint16_t)((CRIT_ALLOWED | CRIT_DIR) << 8 | (uint8_t)(drive - 'A'));
+    c->r[R_DI].w = 0x0002;
+    c->r[R_BP].w = DOS16_DATA_SEG;
+    c->r[R_SI].w = DOS16_MSCD_OFF;
+    c->sreg[S_CS] = DOS16_BIOS_SEG;
+    c->ip = DOS16_CRIT_STUB;
+    cpu16_irq_real(c, 0x24);
+    return 0;
+}
+
+// The handler's reply in AL, triaged as HardErr's: an answer not allowed falls back -- Ignore and Retry
+// to Fail, Fail to Abort -- and 2 or anything past 3 is Abort, the program ended as a critical error.
+// Retry and Fail put the caller's registers back from the frame; Retry runs the call again as asked.
+static int crit_ret(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    unsigned reply = c->r[R_AX].w & 0xFF;
+    d->crit_active = 0;
+    if ((reply == 0 && !(CRIT_ALLOWED & CRIT_IGNORE)) || (reply == 1 && !(CRIT_ALLOWED & CRIT_RETRY))) reply = 3;
+    if (reply == 3 && !(CRIT_ALLOWED & CRIT_FAIL)) reply = 2;
+    if (reply == 2 || reply > 3) {
+        dos16_terminate(d, 0, DOS16_END_CRITICAL);
+        return 0;
+    }
+    c->sreg[S_SS] = d->crit_ss;
+    c->r[R_SP].w = d->crit_sp;
+    load_world(d, d->crit_ss, (uint16_t)(d->crit_sp - WORLD_BYTES));
+    c->sreg[S_CS] = d->crit_cs;
+    c->ip = reply == 1 ? (uint16_t)(d->crit_ip - 4) : d->crit_ip;
+    c->jit_probe = 1;
+    if (reply != 1) crit_fail(d, d->crit_fn);
     return 0;
 }
 
@@ -1546,12 +1628,7 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     d->psp = parent;
     w16_dos_set_dta((uint32_t)rd16(d, at(parent, PSP_DTA + 2)) << 16 | rd16(d, at(parent, PSP_DTA)));
     uint16_t ss = rd16(d, at(parent, PSP_SAVE_SS)), sp = rd16(d, at(parent, PSP_SAVE_SP));
-    uint16_t v[9];
-    for (unsigned i = 0; i < 9; i++)
-        v[i] = (uint16_t)(d->mem[at(ss, (uint16_t)(sp + i * 2))] | d->mem[at(ss, (uint16_t)(sp + i * 2 + 1))] << 8);
-    for (unsigned i = 0; i < 7; i++) c->r[g_world[i]].w = v[i];
-    c->sreg[S_DS] = v[7];
-    c->sreg[S_ES] = v[8];
+    load_world(d, ss, sp);
     sp = (uint16_t)(sp + WORLD_BYTES);
     uint16_t flags = (uint16_t)(d->mem[at(ss, (uint16_t)(sp + 4))] | d->mem[at(ss, (uint16_t)(sp + 5))] << 8);
     c->sreg[S_SS] = ss;
@@ -1925,18 +2002,27 @@ int dos16_int21(struct dos16 *d) {
     // program's end returns on the stack its parent's PSP holds, and a loader that made its child's
     // PSP itself (55h) left it there with its own last call, not with an EXEC (Second Reality). 33h,
     // 50h, 51h, 62h and 64h save nothing, as DISP.ASM's: a TSR may call them inside another call.
-    if (c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C && ah != 0x00 && ah != 0x31 &&
-        ah != 0x33 && ah != 0x50 && ah != 0x51 && ah != 0x62 && ah != 0x64)
-        save_world(d, d->psp);
-    if (g_fn[ah]) return g_fn[ah](d);
-    int r = w16_dos_file(c);
-    if (r == 0) {
+    int saved = c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C && ah != 0x00 &&
+                ah != 0x31 && ah != 0x33 && ah != 0x50 && ah != 0x51 && ah != 0x62 && ah != 0x64;
+    if (saved) save_world(d, d->psp);
+    g_w16_not_ready = 0;
+    int r;
+    if (g_fn[ah]) {
+        r = g_fn[ah](d);
+    } else if ((r = w16_dos_file(c)) == 0) {
         bios16_ret_flag(d, F_CF, (c->flags & F_CF) != 0);
-        return 0;
+    } else {
+        if (c->fault) return -1;
+        char why[64];
+        snprintf(why, sizeof why, "INT 21h function %02Xh is not implemented", ah);
+        cpu16_set_fault(c, FAULT_INT, why);
+        return -1;
     }
-    if (c->fault) return -1;
-    char why[64];
-    snprintf(why, sizeof why, "INT 21h function %02Xh is not implemented", ah);
-    cpu16_set_fault(c, FAULT_INT, why);
-    return -1;
+    // A missing disc: INT 24h -- not inside another (DOS's ERRORMODE: that one fails), and only from real
+    // mode, whose caller's registers save_world() kept for a Retry.
+    if (r == 0 && g_w16_not_ready && (c->flags & F_CF) && c->r[R_AX].w == E_NOT_READY) {
+        if (saved && !d->crit_active) return critical(d, ah, g_w16_not_ready);
+        crit_fail(d, ah);
+    }
+    return r;
 }

@@ -131,7 +131,10 @@ static int full_dos(const char *dos, char *out, size_t cap) {
 static int host_of(const char *full, char *out, size_t cap, int creating) {
     const char *root = drive_root(full[0]);
     if (!root) return E_DRIVE;
-    if (!strcmp(root, W16_NO_DISC)) return E_NOT_READY;
+    if (!strcmp(root, W16_NO_DISC)) {
+        g_w16_not_ready = upper(full[0]);
+        return E_NOT_READY;
+    }
     size_t len = (size_t)snprintf(out, cap, "%s", root);
     const char *p = full + 2;
     while (*p == '\\') p++;
@@ -439,6 +442,7 @@ int w16_file_close(unsigned h) { return close_handle(h); }
 // The last call's error, for 59h: TREE asks it after a find runs out, and stops on anything but "no
 // more files".
 static int g_last_error;
+char g_w16_not_ready;
 
 void w16_dos_set_error(int e) { g_last_error = e; }
 

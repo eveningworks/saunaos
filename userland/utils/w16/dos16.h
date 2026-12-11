@@ -64,6 +64,7 @@ enum {
     DOS16_BOP_PMEXC = 0x08,  // C4 C4 08 nn: exception nn's default handler, which ends the program
     DOS16_BOP_XMS = 0x09,    // C4 C4 09 00: the XMS driver's entry (xms16.c)
     DOS16_BOP_CTRLC = 0x0A,  // C4 C4 0A: where a program's INT 23h returns to (dos16.c's ctrlc_ret())
+    DOS16_BOP_CRIT = 0x0B,   // C4 C4 0B: where INT 24h returns to (dos16.c's crit_ret())
 };
 
 // THE MACHINE A PROGRAM'S SETTINGS CHOOSE (dos16_set_machine(), after dos16_init()): the sound card --
@@ -98,6 +99,7 @@ enum { DOS16_EXT_DPMI, DOS16_EXT_XMS, DOS16_EXT_EMS, DOS16_EXT_KINDS };   // the
 #define DOS16_MOUSE_HPS2 0x0774u
 // Where a program's INT 23h handler returns: its BOP judges IRET, RETF with CF clear and RETF with CF set.
 #define DOS16_CTRLC_STUB 0x0778u
+#define DOS16_CRIT_STUB  0x077Cu    // ...and INT 24h's, its reply in AL
 
 // A DOS run's end, for the window and the host check.
 enum dos16_state { DOS16_RUNNING, DOS16_ENDED, DOS16_STOPPED };
@@ -407,6 +409,10 @@ struct dos16 {
     uint8_t break_pending;      // Ctrl+Break reached DOS's INT 1Bh: a Ctrl-C at DOS's next check
     uint16_t conc_sp;           // INT 23h's caller: SP before it (MS-DOS's ConC_spsave), and the INT 21h
     uint16_t conc_cs, conc_ip;  // stub's BOP that runs the call again
+    // INT 24h (dos16.c's critical()): one at a time, as MS-DOS's ERRORMODE; the INT 21h it interrupted --
+    // its function, its frame's SS:SP and the stub's IRET -- and the default handler's prompt shown.
+    uint8_t crit_active, crit_fn, crit_asked;
+    uint16_t crit_ss, crit_sp, crit_cs, crit_ip;
     enum dos16_state state;
     int exit_code;              // the first program's 4Ch AL (the machine's end); 0 for INT 20h and 21h/00h
     char stop[160];             // DOS16_STOPPED: why, with CS:IP

@@ -76,8 +76,10 @@ void bios16_init(struct dos16 *d) {
     memcpy(bios + DOS16_MOUSE_STUB, int74, sizeof int74);
     wr16(d, 0x74 * 4, DOS16_MOUSE_STUB);
     _Static_assert(DOS16_MOUSE_HPS2 + 4 <= DOS16_CTRLC_STUB, "INT 23h's return lies past the mouse's pointers");
-    static const uint8_t conc[] = { 0xC4, 0xC4, DOS16_BOP_CTRLC };
+    static const uint8_t conc[] = { 0xC4, 0xC4, DOS16_BOP_CTRLC }, crit[] = { 0xC4, 0xC4, DOS16_BOP_CRIT };
+    _Static_assert(DOS16_CTRLC_STUB + sizeof conc <= DOS16_CRIT_STUB, "INT 24h's return lies past INT 23h's");
     memcpy(bios + DOS16_CTRLC_STUB, conc, sizeof conc);
+    memcpy(bios + DOS16_CRIT_STUB, crit, sizeof crit);
     memcpy(bios + FONT_OFF, vga16_font, sizeof vga16_font);
     memcpy(bios + FONT14_OFF, vga16_font14, sizeof vga16_font14);
     memcpy(bios + FONT8_OFF, vga16_font8, sizeof vga16_font8);
@@ -693,8 +695,34 @@ static int irq_slave(struct dos16 *d) { pc16_eoi_slave(d); return 0; }
 // INT 23h reached at its default -- a handler chaining on, a DPMI program's routed one included:
 // DOS's own ends the program, as Ctrl-C with nothing hooked does (dos16.c's ctrl_c()).
 static int int23(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_CTRL_C); return 0; }
-// INT 24h, the critical-error handler nobody installed: fail the call.
-static int int24(struct dos16 *d) { d->cpu.r[R_AX].w = (uint16_t)((d->cpu.r[R_AX].w & 0xFF00) | 3); return 0; }
+// INT 24h that nobody hooked: COMMAND.COM's question on the console -- "Not ready reading drive D",
+// then the answers AH allows -- and the key: A abort (2), R retry (1), I ignore (0), F fail (3), any
+// other waited past. The BOP runs again until a key comes (bios16_wait()), the question asked once.
+static int int24(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8);
+    if (!d->crit_asked) {
+        char q[96];
+        snprintf(q, sizeof q, "\r\nNot ready %s drive %c\r\nAbort, %s%s%s", ah & 1 ? "writing" : "reading",
+                 'A' + (c->r[R_AX].w & 0xFF), ah & 0x10 ? "Retry, " : "", ah & 0x20 ? "Ignore, " : "",
+                 ah & 0x08 ? "Fail?" : "?");
+        for (const char *p = q; *p; p++) dos16_con_out(d, (uint8_t)*p);
+        d->crit_asked = 1;
+    }
+    for (;;) {
+        int w = kbd16_take_plain(d);
+        if (w < 0) return bios16_wait(d);
+        char typed = (char)(w & 0xFF), k = typed >= 'a' && typed <= 'z' ? (char)(typed - 32) : typed;
+        int reply = k == 'A' ? 2 : k == 'R' && (ah & 0x10) ? 1 : k == 'I' && (ah & 0x20) ? 0 : k == 'F' && (ah & 0x08) ? 3 : -1;
+        if (reply < 0) continue;
+        dos16_con_out(d, (uint8_t)typed);
+        dos16_con_out(d, '\r');
+        dos16_con_out(d, '\n');
+        d->crit_asked = 0;
+        c->r[R_AX].w = (uint16_t)((c->r[R_AX].w & 0xFF00) | reply);
+        return 0;
+    }
+}
 
 // --- INT 13h's drive A: a floppy image's sectors ------------------------------------------------
 //
