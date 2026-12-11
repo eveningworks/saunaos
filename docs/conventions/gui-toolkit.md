@@ -239,6 +239,16 @@ this the obvious way), not from how much history it accumulated.
   `uui_sidebar` and `uui_tree` carried it until 2026-09-03, which is why
   `tools/checks/check_widget_ops.py` now fails the build on it (rule 5).
 
+- **A PRESS FORGETS THE LAST PRESS'S ROW BEFORE ITS SCROLLBAR CAN TAKE
+  IT.** The bar's press returns early, so anything a press records --
+  the row a drag would carry (`press_node`, `press_row`), an armed row
+  button -- is reset at the TOP of the press handler, before
+  `uui_sbar_press()`. Otherwise a thumb drag past the router's slop asks
+  the widget's `drag_start` for a row and gets the one clicked last:
+  dragging Retro Launcher's sidebar thumb carried the folder clicked
+  before it (`uui_tree`, 2026-12-11), as the file view's once carried a
+  file. `tools/hostchecks/uitest/tree_reorder_uitest.c` checks the tree.
+
 - **A `uui_scrollview` NOTICES when its content's item list changes**
   (`sv_children()` compares the `items` pointer and `count` against what
   it last laid out). It used to re-lay-out only on its own rect or

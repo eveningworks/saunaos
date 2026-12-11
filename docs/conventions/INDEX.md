@@ -710,7 +710,7 @@ whenever a headline here tells you something you did not already know.
   - `uapp_set_fullscreen(a, 1)` in `on_open` HOLDS THE FIRST FRAME
 - [THE WM'S FRAME THREAD MAKES NO FILESYSTEM CALL -- A FILE, A FOLDER, A SPAWN OR A SETTING WRITE GOES TO THE WORKER](gui-compositor.md#the-wms-frame-thread-makes-no-filesystem-call----a-file-a-folder-a-spawn-or-a-setting-write-goes-to-the-worker)
 
-### GUI: the toolkit and its widgets -- [`conventions/gui-toolkit.md`](gui-toolkit.md) (140)
+### GUI: the toolkit and its widgets -- [`conventions/gui-toolkit.md`](gui-toolkit.md) (141)
 
 - `utext` IS A FIXED GRID, AND ITS CALLERS OWE IT A MONOSPACE FACE
 - AN ICON COLUMN IN A SIDEBAR IS PER SIDEBAR, NOT PER ROW
@@ -727,6 +727,7 @@ whenever a headline here tells you something you did not already know.
 - A SCROLLBAR'S SHAPE IS A RADIUS THE APP CHOOSES, AND THE DEFAULT IS A CAPSULE
 - `utext` HAS A WRAP MODE, AND THE CALLER OWNS ITS STORAGE
 - A WIDGET WITH A SCROLLBAR ANSWERS `hit` WITH ITS WHOLE RECT, AND `_hit()` KEEPS THE ROW QUESTION
+- A PRESS FORGETS THE LAST PRESS'S ROW BEFORE ITS SCROLLBAR CAN TAKE IT
 - A `uui_scrollview` NOTICES when its content's item list changes
 - `uui_spinbox` IS FOR A NUMBER; `uui_slider` IS FOR AN ORDERED ENUM
 - `uui_slider` is for an ORDERED enum
@@ -1251,4 +1252,4 @@ whenever a headline here tells you something you did not already know.
 - [FILES THAT MUST NOT BE PUBLISHED GO IN `todisk/`, AND ONLY THE DISK IMAGE TAKES THEM](build.md#files-that-must-not-be-published-go-in-todisk-and-only-the-disk-image-takes-them)
 - [A BUILD STAMP IS A FIXED-SIZE ARRAY, NEVER A STRING LITERAL](build.md#a-build-stamp-is-a-fixed-size-array-never-a-string-literal)
 
-<!-- 1175 conventions. -->
+<!-- 1176 conventions. -->

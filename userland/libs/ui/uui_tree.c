@@ -756,6 +756,9 @@ int uui_tree_wheel(struct uui_tree *t, int notches) {
 
 int uui_tree_press(struct uui_tree *t, int cx, int cy) {
     if (cx < t->x || cx >= t->x + t->w || cy < t->y || cy >= t->y + t->h) return 0;
+    // FORGOTTEN BEFORE THE SCROLLBAR, which returns early: a thumb drag read
+    // the LAST click's row as this press's and dragged that row instead.
+    t->press_node = t->action_press = -1;
     int r = uui_sbar_press(tree_sbar(t), cx, cy);
     if (t->sb.grab >= 0) uui_scrollanim_cancel(&t->anim); // a drag draws where the thumb is, at once
     if (r & UUI_SBAR_MOVED) {
