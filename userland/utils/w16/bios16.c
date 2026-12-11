@@ -680,6 +680,14 @@ static int int1a(struct dos16 *d) {
 static int int11(struct dos16 *d) { d->cpu.r[R_AX].w = rd16(d, BDA(0x10)); return 0; }
 static int int12(struct dos16 *d) { d->cpu.r[R_AX].w = rd16(d, BDA(0x13)); return 0; }
 static int int20(struct dos16 *d) { dos16_terminate(d, 0, DOS16_END_NORMAL); return 0; }
+// INT 27h, MS-DOS's Stay_resident (PROC.ASM): 31h with code 0, DX's bytes as paragraphs -- DX+15's
+// carry kept, as its RCR keeps it -- through INT 21h's entry, so the PSP gets the caller's registers.
+static int int27(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    c->r[R_DX].w = (uint16_t)((c->r[R_DX].w + 15u) >> 4);
+    c->r[R_AX].w = 0x3100;
+    return dos16_int21(d);
+}
 static int nothing(struct dos16 *d) { (void)d; return 0; }
 // The printer's 17h: no port -- the equipment word counts no printer and LPT1's address (0040:0008) is
 // 0 -- so it returns at once with every register as it was, as the AT's BIOS did with none fitted.
@@ -865,7 +873,7 @@ static int (*const g_vec[256])(struct dos16 *) = {
     [0x10] = int10, [0x11] = int11, [0x12] = int12, [0x13] = int13, [0x15] = int15, [0x16] = int16, [0x17] = int17,
     [0x1A] = int1a,
     [0x1B] = dos16_int1b, [0x1C] = nothing,
-    [0x20] = int20, [0x21] = dos16_int21, [0x23] = int23, [0x24] = int24,
+    [0x20] = int20, [0x21] = dos16_int21, [0x23] = int23, [0x24] = int24, [0x27] = int27,
     [0x28] = nothing, [0x2A] = nothing, [0x2F] = dosdpmi16_int2f, [0x33] = mouse16_int33, [0x67] = ems16_int67,
     [0x70] = irq_slave, [0x71] = irq_slave, [0x72] = irq_slave, [0x73] = irq_slave,
     [0x74] = irq_slave, [0x75] = irq_slave, [0x76] = irq_slave, [0x77] = irq_slave,

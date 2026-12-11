@@ -341,8 +341,8 @@ mockups; I2, Terminal's tile, and System's folder not picked).
   shared (one file position, as DOS shared them), and the FCBs and tail
   the parameter block points at. The parent's SS:SP goes into its PSP
   (2Eh) and the INT 21h's return address into the child's (0Ah, INT 22h),
-  so a child's end -- 4Ch, 00h, INT 20h, 31h, or Ctrl+C with INT 23h
-  unhooked -- closes its files, frees its blocks, puts 22h-24h back, pops
+  so a child's end -- 4Ch, 00h, INT 20h, 31h or INT 27h, or Ctrl+C with
+  INT 23h unhooked -- closes its files, frees its blocks, puts 22h-24h back, pops
   the parent's registers and INT frame and resumes it with CF clear: every
   INT 21h from real mode writes its caller's AX BX CX DX SI DI BP DS ES
   below SS:SP, as MS-DOS's entry pushed them (MS-DOS 4.0's `user_environ`;
@@ -2083,6 +2083,18 @@ Local-only fixtures from eXoDOS, as sweeps 1 and 2.
   ASUS (8a7fd9faa, `drive_c` the game's folder, `cd=` its .iso), left
   alone it plays its attract intro at 99-100% of real time, 86% idle
   (30 MIPS over its own time).
+- **X-COM: UFO Defense (DOS/4GW, the eXoDOS copy's `RUNXCOM.BAT`):
+  INT 27h.** The batch starts `SOUND\SNDSTART.EXE`, which leaves the
+  game's INT 66h sound driver resident through INT 27h -- unhandled, so
+  the window stopped at the batch's first program. INT 27h is now MS-DOS
+  4.0's `Stay_resident`: 31h with code 0 and DX's bytes rounded up to
+  paragraphs, through INT 21h's entry (`bios16.c`). The intro, Geoscape
+  (a base placed on the globe, an interception, a landed UFO reached by
+  the Skyranger), the hand-over through the batch's XcomUtil steps to
+  `TACTICAL.EXE`, a turn each side, and a battlescape save loaded from a
+  fresh Geoscape needed nothing else; its effects and music come through
+  the driver's DPMI 0300h calls. The menus play no music: Geoscape opens
+  no music bank until the globe.
 
 ## Not planned
 

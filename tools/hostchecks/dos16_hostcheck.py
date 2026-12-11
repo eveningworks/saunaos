@@ -40,6 +40,9 @@ What it asserts:
     the flags word left and runs it again, STC; RETF ends the program as Ctrl-C
     (4Dh's 0100h) -- and a program starts with AX = BX the FCBs' drive
     validity (EXEC.ASM), the first program and an EXEC'd child alike
+  - INT 27h as MS-DOS 4.0's Stay_resident (tools/w16/dos/tsr27.asm): a child
+    ends resident (4Dh's 0300h), its block owned by it and DX's bytes rounded
+    UP to paragraphs, its hooked INT 60h still answering
   - the SCREEN's pixels against the font itself (vgafont16.c, read here): a
     glyph in its colours, the ninth dot repeated for C4h and blank for B3h, a
     blinking character gone in the off phase, the cursor's scan lines
@@ -189,7 +192,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
            "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
-           "tools/w16/dos/crit.asm"]
+           "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -549,6 +552,10 @@ CONTROLS = [
     ("EXEC's child starts with AX 0", "dos16.c", "uint16_t drives = fcb_drives(fcbs[0][0], fcbs[1][0]);",
      "uint16_t drives = 0;", "ctrlc"),
     ("the first program's FCBs left blank", "dos16.c", "    dos16_tail_fcbs(d, psp, words);\n", "", "ctrlc"),
+    ("INT 27h has no service", "bios16.c", "    c->r[R_AX].w = 0x3100;\n    return dos16_int21(d);",
+     "    return bios16_not_implemented(d, 0x27);", "tsr27"),
+    ("INT 27h keeps DX's bytes rounded down", "bios16.c", "(uint16_t)((c->r[R_DX].w + 15u) >> 4)",
+     "(uint16_t)(c->r[R_DX].w >> 4)", "tsr27"),
     ("the caller's stack kept at EXEC only", "dos16.c",
      "    int saved = c->real && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C",
      "    int saved = 0 && d->psp >= DOS16_FIRST_MCB && d->psp < DOS16_MEM_TOP - 0x10 && ah != 0x4C", "loadtest"),
@@ -706,6 +713,7 @@ EXPECT = {
     "gpmjit": ("ended 0", ["GPMJIT OK"], (1, 0)),
     "ctrlc": ("ended 0", ["^C", "^C", "^C", "CTRLC OK"], (4, 0)),
     "crit": ("ended 0", ["CRIT OK"], (1, 0)),
+    "tsr27": ("ended 0", ["TSR27 OK"], (1, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
