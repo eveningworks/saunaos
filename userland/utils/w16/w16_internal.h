@@ -1379,7 +1379,7 @@ extern char g_w16_drive_c[128];                   // drive C:'s host folder
 extern char g_w16_floppy[128];                   // W16_PATH_MAX (w16prefs.h)
 extern char g_w16_floppy_label[12];             // W16_LABEL_MAX
 const char *w16_drive_root(char d);              // a drive's host folder, "" for Z:, 0 for none
-int w16_drive_is_cd(char d);                     // one of D:-Y: that `cd_drives` makes a CD-ROM
+int w16_drive_is_cd(char d);                     // one of D:-Y: that `cd_drives` makes a CD-ROM (dosfs16.h)
 struct w16_prefs;
 extern struct w16_prefs g_w16_prefs;              // how this program runs (w16prefs.h)
 int w16_icon(const struct ne_module *m, uint32_t *px, int *w, int *h);   // icon16.c

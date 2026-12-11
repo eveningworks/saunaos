@@ -1870,6 +1870,19 @@ drive as a real one is driven, not only its files.
   frames before a track's INDEX 00 take the previous track's sector size
   (cdrdao's rule). An `.iso` or a raw image alone is one data track; a
   folder one with no sectors to read raw and no music.
+- **A CD-ROM drive takes no writes** (2026-12-11, the maintainer's pick
+  after Tomb Raider): create, open to write, delete, rename, a folder
+  made or removed, attributes set -- 3Ch/3Dh/5Bh/6Ch, 41h, 56h, 39h/3Ah,
+  4301h, the FCBs' 16h/13h/17h and the prompt's DEL, RD, MD, COPY, REN
+  and `>` -- answer access denied (05h), as MSCDEX's redirector and
+  DOSBox's CD drive (`cdromDrive`) do, WHATEVER BACKS IT: an image
+  mounts read-only anyway, a `cd=` folder would not, and Tomb Raider
+  takes a drive that lets it create a file for a hard disk. One
+  predicate the program provides, `w16_drive_is_cd()` (the app's
+  `cd_drives`; the host check's `--cd`), asked in `dosfs16.c` where a
+  path is resolved for creating and where a file opens to write, and at
+  the delete, rename and FCB calls; an empty drive's NOT READY comes
+  first. `tools/w16/dos/cdro.asm`, with four controls.
 - **CD audio** (the maintainer's "all, OGG included"): BINARY and
   MOTOROLA tracks read raw; WAVE, FLAC, MP3 and Ogg Vorbis through
   `media/usnd.h`, set to 44.1 kHz and seeked by sample -- Ogg is
@@ -2130,9 +2143,8 @@ Local-only fixtures from eXoDOS, as sweeps 1 and 2.
   the title's theme is the disc's track 2, played through MSCDEX. It
   finds its disc by `D:\DATA\TITLE.PHD`, then CREATES a file there and
   takes a drive that lets it for a hard disk ("Please insert the
-  TombRaider CD"): an image mounts read-only, so in the app it passes,
-  but `cd=` a folder, or a headless `--d`, must not be writable (w16
-  does not yet refuse writes on a CD-ROM drive itself). In a level the
+  TombRaider CD"): an image mounts read-only, but a `cd=` folder did
+  not, so w16's CD-ROM drive now refuses every write (above). In a level the
   game reads the keys' state once a frame, so a script holds a key
   (`{dN}{w200}{uN}`) rather than typing it. On the ASUS (`drive_c` the
   game's folder, `cd=` its .cue) the movies and title run at 100% of

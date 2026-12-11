@@ -31,6 +31,12 @@ extern char g_w16_not_ready;
 // for a letter that is no drive), a drive's volume label (0 when it has none), and the trace.
 const char *w16_drive_root(char d);
 int w16_drive_label_of(char d, char *out, size_t cap);
+// A CD-ROM drive: every write on it -- create, open to write, delete, rename, a folder made or
+// removed, attributes set -- is access denied (5), as MSCDEX and DOSBox's CD drive answer, whatever
+// backs it: an image mounts read-only, but a folder would not (Tomb Raider takes a drive that lets it
+// create a file for a hard disk). w16_dos_writable() asks it for a DOS path: 0 or E_ACCESS.
+int w16_drive_is_cd(char d);
+int w16_dos_writable(const char *dos);
 extern FILE *g_w16_trace;
 // Drive A:'s floppy for INT 13h (bios16.c): the IMAGE FILE whose sectors it reads ("" with no disk in
 // it), and the change line -- set when a disk goes in or out, cleared by 16h's asking.

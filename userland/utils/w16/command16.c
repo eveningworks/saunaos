@@ -893,7 +893,7 @@ static enum run c_rd(struct dos16 *d, struct dos16_shell *sh, char *a) {
     a = skip_blanks(a);
     char host[1024];
     if (!*a) { out(d, "Required parameter missing\r\n"); return R_DONE; }
-    if (host_path(a, host, sizeof host, 0) || rmdir(host))
+    if (host_path(a, host, sizeof host, 0) || w16_dos_writable(a) || rmdir(host))
         out(d, "Invalid path, not directory,\r\nor directory not empty\r\n");
     return R_DONE;
 }
@@ -1354,7 +1354,8 @@ static int delete_matching(struct dos16 *d, const char *spec_s) {
         char dos[DOS_PATH * 2];
         join(s.dir, names[i], dos, sizeof dos);
         char host[1024];
-        if (host_path(dos, host, sizeof host, 0) || unlink(host)) outf(d, "Access denied - %s\r\n", names[i]);
+        if (host_path(dos, host, sizeof host, 0) || w16_dos_writable(dos) || unlink(host))
+            outf(d, "Access denied - %s\r\n", names[i]);
     }
     free_list(names, n);
     return n;

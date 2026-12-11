@@ -1017,7 +1017,9 @@ the rest in the sweep. Each stays a standalone script with its own
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
   `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c`, `vbe16.c`, `snap16.c`, `dossnap16.c` and `cdrom16.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
-  `tools/w16/dos16_check.c`, under ASan and UBSan. THE CD-ROM DRIVE: `tools/w16/dos/cdtest.asm`
+  `tools/w16/dos16_check.c`, under ASan and UBSan. A CD-ROM DRIVE TAKES NO WRITES: `tools/w16/dos/cdro.asm`
+  over a writable folder as `--cd` and `--d` (every write call 05h or FFh, a read still read, the folder
+  as it was; four controls). `--d DIR` is labelled by DIR's name. THE CD-ROM DRIVE: `tools/w16/dos/cdtest.asm`
   against discs it makes (xorriso's ISO as raw MODE1/2352 sectors, ffmpeg's tracks): an `.iso` alone,
   one BINARY file with a PREGAP, and a file a track as WAVE, FLAC, Ogg and MP3 (libmedia's decoders
   built in) -- MSCDEX's drive, version, table of contents and label (READ LONG and 1505h), track 2's

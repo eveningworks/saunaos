@@ -40,6 +40,10 @@ What it asserts:
     the flags word left and runs it again, STC; RETF ends the program as Ctrl-C
     (4Dh's 0100h) -- and a program starts with AX = BX the FCBs' drive
     validity (EXEC.ASM), the first program and an EXEC'd child alike
+  - a CD-ROM drive takes no writes (tools/w16/dos/cdro.asm, D: MSCDEX's drive
+    over a writable folder): 3Dh to write, 3Ch, 5Bh, 6Ch, 41h, 56h, 39h, 3Ah
+    and 4301h answer 05h, the FCBs' 16h, 13h and 17h FFh, a read-only open
+    still reads, C: still takes a file, and the folder is as it was
   - INT 27h as MS-DOS 4.0's Stay_resident (tools/w16/dos/tsr27.asm): a child
     ends resident (4Dh's 0300h), its block owned by it and DX's bytes rounded
     UP to paragraphs, its hooked INT 60h still answering
@@ -192,7 +196,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
            "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
-           "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm"]
+           "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -554,6 +558,15 @@ CONTROLS = [
     ("the first program's FCBs left blank", "dos16.c", "    dos16_tail_fcbs(d, psp, words);\n", "", "ctrlc"),
     ("INT 27h has no service", "bios16.c", "    c->r[R_AX].w = 0x3100;\n    return dos16_int21(d);",
      "    return bios16_not_implemented(d, 0x27);", "tsr27"),
+    ("a CD-ROM drive takes a file made", "dosfs16.c", "return !e && creating && w16_drive_is_cd(f[0]) ? E_ACCESS : e;",
+     "return e;", "cdro"),
+    ("a CD-ROM drive's file opens to write", "dosfs16.c", "    if (writes && w16_dos_writable(dos)) return -E_ACCESS;\n",
+     "", "cdro"),
+    ("a CD-ROM drive's file deleted", "dosfs16.c",
+     "if ((ah == 0x3A || ah == 0x41 || (ah == 0x43 && (c->r[R_AX].w & 0xFF) == 1)) && w16_drive_is_cd(full[0]))",
+     "if (0)", "cdro"),
+    ("an FCB deletes a CD-ROM drive's file", "fcb16.c", "i < n && !(drv && w16_drive_is_cd(drv)); i++)",
+     "i < n && !(drv && 0); i++)", "cdro"),
     ("INT 27h keeps DX's bytes rounded down", "bios16.c", "(uint16_t)((c->r[R_DX].w + 15u) >> 4)",
      "(uint16_t)(c->r[R_DX].w >> 4)", "tsr27"),
     ("the caller's stack kept at EXEC only", "dos16.c",
@@ -714,6 +727,7 @@ EXPECT = {
     "ctrlc": ("ended 0", ["^C", "^C", "^C", "CTRLC OK"], (4, 0)),
     "crit": ("ended 0", ["CRIT OK"], (1, 0)),
     "tsr27": ("ended 0", ["TSR27 OK"], (1, 0)),
+    "cdro": ("ended 0", ["CDRO OK"], (1, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
@@ -848,6 +862,7 @@ ARGS = {
     "helloexe": ["one two"],
     "ctrlc": ["t: c:", "--keys", "^ca^cb^c"],
     "crit": ["--d", "(no disc)"],                     # D: a CD-ROM drive with no disc in it
+    "cdro": ["--cd", "@cdrodir", "--d", "@cdrodir"],  # D: a CD-ROM drive over a writable folder
     # "hi!" (Shift and 1: four codes), Enter, F1: 12 scan codes; the wait after is 18 ticks, idle
     "keytest": ["--keys", "hi!\\r{f1}"],
     "keys": ["--keys", "ada\\rx{f1}\\e"],
@@ -954,6 +969,11 @@ def assemble(tmp):
     out["rules"] = os.path.join(rules, "rules.bat")
     out["rulesdir"] = rules
     out["critdir"] = os.path.dirname(out["crit"])
+    cdro = os.path.join(tmp, "cdrodisc")               # cdro's CD: a folder the host would let it write
+    os.makedirs(os.path.join(cdro, "SUB"), exist_ok=True)
+    with open(os.path.join(cdro, "KEEP.TXT"), "wb") as fh:
+        fh.write(b"keep")
+    out["cdrodir"] = cdro
     with open(os.path.join(tmp, "kbatch", "k.bat"), "wb") as fh:
         fh.write(b"@ECHO OFF\r\nKEYS\r\nECHO after keys\r\nPAUSE\r\nECHO after pause\r\n")
     out["kbatch"] = os.path.join(tmp, "kbatch", "k.bat")
@@ -2011,6 +2031,18 @@ def sec_expect(name, exe, files, tmp, fail):
               (f", {timing.group(1)} ms {timing.group(2)}% idle" if name in TIMING else ""))
 
 
+def sec_cdro(exe, files, tmp, fail):
+    """cdro's calls refused, and its CD's folder as it was: no file made, deleted, renamed or emptied."""
+    sec_expect("cdro", exe, files, tmp, fail)
+    d = files["cdrodir"]
+    keep_path = os.path.join(d, "KEEP.TXT")
+    keep = open(keep_path, "rb").read() if os.path.exists(keep_path) else None
+    if sorted(os.listdir(d)) != ["KEEP.TXT", "SUB"] or keep != b"keep" or os.listdir(os.path.join(d, "SUB")):
+        fail("cdro", f"cdro: its CD's folder changed: {sorted(os.listdir(d))}, KEEP.TXT {keep!r}")
+    else:
+        print("  ok  cdro: the CD's folder as it was (KEEP.TXT, SUB)")
+
+
 def sec_interpreted(exe, files, tmp, fail):
     """The program's own protected mode with the JIT off: what the translated run printed (EXPECT)."""
     for name in INTERPRETED:
@@ -2255,7 +2287,7 @@ def sections(msdos=True):
     def never(k):
         return False
     out = [("real", is_("real"), sec_real), ("mz", is_("mz"), sec_mz)]
-    out += [(n, is_(n), functools.partial(sec_expect, n)) for n in EXPECT]
+    out += [(n, is_(n), sec_cdro if n == "cdro" else functools.partial(sec_expect, n)) for n in EXPECT]
     out += [("interpreted", is_(*INTERPRETED), sec_interpreted)]
     out += [(n, is_(SHELL[n][0]), functools.partial(sec_shell, n)) for n in SHELL]
     out += [(n, is_(n), functools.partial(sec_pestd, n)) for n in ("pestd", "pestmsg")]

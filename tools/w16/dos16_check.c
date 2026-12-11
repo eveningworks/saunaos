@@ -85,6 +85,7 @@ const char *w16_drive_root(char d) {
     }
     return (d == 'C' || d == 'c') && g_drive_c[0] ? g_drive_c : 0;
 }
+int w16_drive_is_cd(char d) { return cdrom16_drive(d); }   // --cd's drive, as the app's cd_drives
 int w16_drive_label_of(char d, char *out, size_t cap) {
     if (!w16_drive_root(d) || !strcmp(w16_drive_root(d), W16_NO_DISC)) return 0;
     if ((d == 'D' || d == 'd') && g_drive_d[0]) {     // the app's rule: a disc mounted at /media/<label>

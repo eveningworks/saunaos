@@ -326,8 +326,9 @@ static struct ent *matches(const uint8_t *f, uint8_t attr, unsigned *n) {
 static uint8_t delete_files(struct fcb *b) {
     unsigned n;
     int any = 0;
+    char drv = fcb_drive(b->f);
     struct ent *all = matches(b->f, 0, &n);
-    for (unsigned i = 0; i < n; i++)
+    for (unsigned i = 0; i < n && !(drv && w16_drive_is_cd(drv)); i++)
         if (unlink(all[i].host) == 0) any = 1;
     free(all);
     return any ? 0 : 0xFF;
@@ -339,7 +340,7 @@ static uint8_t rename_files(struct fcb *b) {
     char drv = fcb_drive(b->f);
     int any = 0, bad = 0;
     unsigned n;
-    struct ent *all = drv ? matches(b->f, b->attr & A_DIR, &n) : 0;
+    struct ent *all = drv && !w16_drive_is_cd(drv) ? matches(b->f, b->attr & A_DIR, &n) : 0;
     for (unsigned k = 0; all && k < n; k++) {
         const struct ent *e = &all[k];
         uint8_t to[11];

@@ -170,7 +170,13 @@ int w16_dos_path(const char *dos, char *host, size_t cap, int creating, char *fu
     int e = full_dos(dos, f, sizeof f);
     if (e) return e;
     if (full) snprintf(full, full_cap, "%s", f);
-    return host_of(f, host, cap, creating);
+    e = host_of(f, host, cap, creating);           // an empty drive's NOT READY before a CD's refusal
+    return !e && creating && w16_drive_is_cd(f[0]) ? E_ACCESS : e;
+}
+
+int w16_dos_writable(const char *dos) {
+    char f[DOS_PATH * 2];
+    return !full_dos(dos, f, sizeof f) && w16_drive_is_cd(f[0]) ? E_ACCESS : 0;
 }
 
 const char *w16_dos_cwd(void) { return cur_folder(); }
@@ -356,6 +362,7 @@ int w16_open_dos(const char *dos, int mode, int create, char *full, size_t full_
     if (!create && stat(host, &st) == 0 && S_ISDIR(st.st_mode)) return -E_ACCESS;
     // The writer first: creating makes the file the reader then opens.
     int writes = create || (mode & 3) != 0, reads = create || (mode & 3) != 1;
+    if (writes && w16_dos_writable(dos)) return -E_ACCESS;
     int wfd = writes ? open(host, O_WRONLY | (create ? O_CREAT | O_TRUNC : 0), 0644) : -1;
     int rfd = reads && (!writes || wfd >= 0) ? open(host, O_RDONLY) : -1;
     if (g_w16_trace) {
@@ -1050,6 +1057,8 @@ int w16_dos_file(struct cpu16 *c) {
         e = w16_dos_path(dos, host, sizeof host, ah == 0x39, full, sizeof full);
         free(dos);
         if (e) return dos_err(c, ah == 0x3B ? E_PATH : e);
+        if ((ah == 0x3A || ah == 0x41 || (ah == 0x43 && (c->r[R_AX].w & 0xFF) == 1)) && w16_drive_is_cd(full[0]))
+            return dos_err(c, E_ACCESS);
         struct stat st;
         switch (ah) {
         case 0x39: if (mkdir(host, 0755) != 0) return dos_err(c, E_ACCESS); break;
@@ -1153,6 +1162,7 @@ int w16_dos_file(struct cpu16 *c) {
         if (!from) return dos_err(c, E_PATH);
         int e = cpu16_str(c, c->sreg[S_ES], c->r[R_DI].w, to, sizeof to) < 0 ? E_PATH : 0;
         if (!e) e = w16_dos_path(from, hf, sizeof hf, 0, 0, 0);
+        if (!e) e = w16_dos_writable(from);
         if (!e) e = w16_dos_path(to, ht, sizeof ht, 1, 0, 0);
         free(from);
         if (e) return dos_err(c, e);
