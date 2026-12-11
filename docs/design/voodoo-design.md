@@ -178,7 +178,14 @@ second thread (stage 4) is the plan rather than a maybe. Measure first:
 `dos16_check run` takes 28 s for 70 emulated seconds of Tomb Raider (20
 of FMV, then the title and Demo Mode), and in perf the drawing --
 `triangle()`'s inlined span loop, the texel fetch, the dither, the
-texel reads -- is about 60% of it. The ASUS is the number that decides.
+texel reads -- is about 60% of it.
+
+**Measured on the ASUS the same day** (`w16 --stats`, 300 s from the
+intro's FMVs through the title and Demo Mode, in a window): 297.5 s
+emulated, 99% of the wall clock, 17.6% of it idle, 15.5 pictures a
+second over the whole run. So the game keeps real time on one thread;
+what stage 4 still has to measure is the frame rate in 3D alone, which
+this average mixes with the 15-frame FMVs.
 
 ## What it does not do
 
