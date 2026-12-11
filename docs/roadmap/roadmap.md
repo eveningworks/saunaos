@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 237 | 363 |
+| [The GUI](#the-gui) | 238 | 363 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **664** | **1089** |
+| **Total** | **665** | **1089** |
 <!-- END at-a-glance -->
 
 
@@ -784,6 +784,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS snapshots survive a w16 update: named fields with versions, QEMU's VMState shape (picked 2026-12-07)
 - [ ] DOS: A: a drive with no disk in it while no image is in, so INT 24h asks "Not ready reading drive A" -- today an empty A: is no drive
 - [ ] DOS: the FCB calls raise no INT 24h for a drive with no disc (they answer FFh at once), nor do the shell's own DIR and TYPE
+- [ ] DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
 
 *48 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 

@@ -871,6 +871,35 @@ below predates the design and is kept for its notes:
   password yet, having the concept in place makes every later step of
   this milestone meaningful instead of theoretical.
 
+### DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
+
+Asked 2026-12-11, roadmapped rather than scheduled. Tomb Raider Gold's
+eXo set (`saunaos-other/tombraider`, `TOMB3D/`) has the 3Dfx builds
+(`tomb.exe`, `tombub.exe`) and 3dfx's real DOS Glide 2 driver,
+`glide2x.ovl` -- it calls `grSstQueryBoards`/`grSstQueryHardware`, so it
+drives the card itself rather than trapping out.
+
+**Two shapes, as other emulators have them.** 86Box/PCem and DOSBox
+Staging emulate the SST-1 and run the game's own overlay (Staging's and
+DOSBox-X's emulation come from MAME's Voodoo code -- check its licence
+before taking any); DOSBox-X also offers Glide passthrough, a stub
+`glide2x.ovl` that traps each call to the emulator (OpenGlide and
+nGlide's idea). The hardware shape works for every DOS Glide game,
+including one with Glide linked in; the call shape reaches first pixels
+sooner but needs the overlay.
+
+**What the hardware shape needs in w16:** a PCI device (`INT 1Ah B1xxh`
+and ports `CF8/CFC`, vendor 121Ah device 0001h); its 4 MB window
+(registers, frame buffer, texture memory) through `cpu16`'s MMIO window,
+as the VGA's planar memory goes; DPMI's 0800h mapping that physical
+address for DOS/4GW; triangle setup and a software rasteriser (Gouraud,
+perspective-correct texturing, bilinear filtering, depth, alpha, fog,
+chroma key, dithering); and the card's picture replacing the VGA's while
+it scans out. Speed is the open question on the ASUS: 640x480 filtered
+likely wants the rasteriser on a second thread. A design doc
+(`docs/design/voodoo-design.md`) with stages and a speed budget comes
+before code.
+
 ### The other daemons off root -- soundd, logd, netheal, snddrv, automountd, kdfiled (users stage E)
 
 Stage E (`docs/design/users-design.md`) moved the network's daemons to
