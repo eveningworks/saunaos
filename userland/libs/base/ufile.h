@@ -68,6 +68,14 @@ size_t ufile_read_head(const char *path, uint8_t *buf, size_t cap);
 enum ufile_result ufile_read_into(const char *path, void *buf, size_t cap,
                                   size_t *out_len);
 
+// `path` REPLACED WHOLE by `n` bytes: written beside it (`path`.new),
+// given `uid`:`gid` and `mode`, synced, then renamed over -- so a power
+// cut leaves the old file or the new one, never half of either
+// (shadow-utils' shape for /etc/passwd). 0, or a negative errno; on a
+// failure the old file is untouched and the .new one removed.
+int ufile_replace(const char *path, const void *data, size_t n,
+                  unsigned uid, unsigned gid, unsigned mode);
+
 #ifdef __cplusplus
 }
 #endif

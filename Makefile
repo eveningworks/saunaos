@@ -2891,6 +2891,11 @@ seed: $(DISK_IMG) $(USERLAND_ELVES) $(KERNEL) $(LDSO) $(DYNLIBS) $(SND_PLUGINS) 
 	# answer from then on (Settings > Users; privd clears it when the
 	# account gets a password). A disk without it signs `user` in (init).
 	cp data/etc/login.conf $(SEED_DIR)/once/etc/login.conf
+	# /etc/resolv.conf: the nameserver DHCP learned, rewritten by netd -- which
+	# runs as its own account and owns this file (owners.conf) but cannot
+	# create one in /etc, so a fresh disk starts with it empty. ONCE: a sync
+	# would put back the empty one over the lease's.
+	printf '# Written by netd from its DHCP lease (docs/commands/dhcp.md).\n' > $(SEED_DIR)/once/etc/resolv.conf
 	# The greeter account's home (users D2b): the login screen keeps
 	# nothing there, but init starts a seat service in its home.
 	mkdir -p $(SEED_DIR)/sync/var/lib/greeter

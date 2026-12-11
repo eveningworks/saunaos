@@ -104,7 +104,7 @@ static void default_name(struct net_device *dev) {
                dev->mac[3], dev->mac[4], dev->mac[5]);
 }
 
-// A name reaches a DHCP lease filename (/var/dhcp-<name>.lease) and a
+// A name reaches a DHCP lease filename (/var/lib/netd/dhcp-<name>.lease) and a
 // socket's device binding, so the characters that would break either
 // are refused here rather than at whichever of them noticed first.
 static int name_is_usable(const char *name) {

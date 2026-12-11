@@ -17,6 +17,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 // --- where the output goes ---------------------------------------------
 //
@@ -86,15 +87,13 @@ static void say(const char *fmt, ...) {
 
 // A LEASE IS STATE, NOT CONFIG, so it lives under /var rather than /etc
 // -- the split the FHS makes and dhclient follows with
-// `/var/lib/dhcp/dhclient.leases`. Flat rather than nested because
-// creating a missing parent is a per-level mkdir here (see the note in
-// save_lease()), and one supervised card means one file.
+// `/var/lib/dhcp/dhclient.leases` -- in netd's own state directory, the
+// one place netd (its own account) may write; `owners` makes it.
 // PER DEVICE, because with no argument this configures every unaddressed
 // card and only the FIRST is supervised: one shared file would be owned
 // by whichever card was configured last, and the supervised card's
 // INIT-REBOOT would then never match.
-#define LEASE_DIR  "/var"
-#define LEASE_MAX  32
+#define LEASE_DIR  "/var/lib/netd"
 
 // RFC 3927 link-local, the fallback when nothing answers a DISCOVER.
 // The usable range excludes the first and last /24, which the RFC
@@ -444,8 +443,10 @@ int udhcp_carrier_wait(const char *name) {
 // gets a different binding, and asking for the previous card's address
 // earns a NAK at best.
 
-static void lease_path(char *out, uint32_t cap, const char *dev) {
-    snprintf(out, cap, "%s/dhcp-%s.lease", LEASE_DIR, dev);
+int udhcp_lease_path(const char *dev, char *out, unsigned cap) {
+    int n = snprintf(out, cap, "%s/dhcp-%s.lease", LEASE_DIR, dev);
+    if (n < 0 || (unsigned)n >= cap) { if (cap) out[0] = 0; return 0; }
+    return 1;
 }
 
 // Forgets a remembered address that has been refused. Without this a
@@ -453,16 +454,15 @@ static void lease_path(char *out, uint32_t cap, const char *dev) {
 // doomed INIT-REBOOT before every single retry, for the life of the
 // boot.
 static void forget_lease(const char *dev) {
-    char path[LEASE_MAX];
-    lease_path(path, sizeof path, dev);
-    uconf_set(path, "ip", "");
+    char path[UDHCP_LEASE_PATH_MAX];
+    if (udhcp_lease_path(dev, path, sizeof path)) uconf_set(path, "ip", "");
 }
 
 static void save_lease(const char *dev, const uint8_t *mac,
                        const struct udhcp_lease *l) {
     if (!l->ip || !l->seconds) return;
-    char LEASE_FILE[LEASE_MAX];
-    lease_path(LEASE_FILE, sizeof LEASE_FILE, dev);
+    char LEASE_FILE[UDHCP_LEASE_PATH_MAX];
+    if (!udhcp_lease_path(dev, LEASE_FILE, sizeof LEASE_FILE)) return;
     // The directory first: `open()` with O_CREAT does not create a
     // missing parent (POSIX), so without this a lease would never
     // persist -- loudly, as -ENOENT, since the parent check landed.
@@ -487,14 +487,20 @@ static void save_lease(const char *dev, const uint8_t *mac,
     // happened (`netctl renew` waits on it).
     snprintf(v, sizeof v, "%llu", (unsigned long long)(sys_monotonic_ns() / 1000000ull));
     uconf_set(LEASE_FILE, "acked", v);
+    // `dhcp` run by root makes the file root's, and netd -- its own
+    // account -- could then never rewrite it: give it the folder's owner.
+    struct stat dir;
+    if (geteuid() == 0 && stat(LEASE_DIR, &dir) == 0 && dir.st_uid != 0 &&
+        chown(LEASE_FILE, dir.st_uid, dir.st_gid) != 0)
+        say("dhcp: could not give %s to netd\n", LEASE_FILE);
 }
 
 // The remembered address for this card, or 0. Deliberately returns only
 // the ADDRESS: everything else comes from the ACK, because a mask or a
 // router remembered from a different network is worse than none.
 static uint32_t remembered_ip(const char *dev, const uint8_t *mac) {
-    char LEASE_FILE[LEASE_MAX];
-    lease_path(LEASE_FILE, sizeof LEASE_FILE, dev);
+    char LEASE_FILE[UDHCP_LEASE_PATH_MAX];
+    if (!udhcp_lease_path(dev, LEASE_FILE, sizeof LEASE_FILE)) return 0;
     char want[24], got[24];
     snprintf(want, sizeof want, "%02x:%02x:%02x:%02x:%02x:%02x",
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);

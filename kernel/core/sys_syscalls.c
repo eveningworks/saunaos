@@ -97,11 +97,8 @@ int sys_gettime(struct syscall_ctx *c) {
 }
 
 int sys_settime(struct syscall_ctx *c) {
-    // NO PERMISSION CHECK, and that is a gap rather than a decision:
-    // there is one user here and no capability model, so any process can
-    // move the clock. Linux gates this behind CAP_SYS_TIME. When
-    // docs/roadmap/roadmap.md's multi-user work lands, this is one of the calls
-    // that grows a check.
+    // Gated by the dispatcher (a PROMISE_ADMIN row): root, or an identity
+    // holding CRED_RIGHT_TIME -- ntpd's, Linux's CAP_SYS_TIME.
     if (!ktime_set(c->a0, (uint32_t)c->a1)) {
         c->regs[14] = (uint64_t)(int64_t)-EINVAL;
         return 0;

@@ -53,3 +53,21 @@ The image seeder reads the same file (`tools/build/tfs3_writer.py`'s
 It never follows a symlink, never enters another mount, and stops a
 folder's walk at what it cannot list. systemd-tmpfiles' `z` and `Z`
 lines are the model, in a format whose scope is explicit.
+
+### The system's accounts, first
+
+Before it reads `/etc/owners.conf` -- which names them -- it adds every
+account in **`/etc/sysusers.conf`** that `/etc/passwd` lacks:
+systemd-sysusers' job, the daemons' own accounts (`netd`, `ntpd`)
+that their services' `User=` names. One a line, `NAME ID HOME
+DESCRIPTION`, an id below 1000. Each gets a group of its own name and id,
+a LOCKED shadow line (`!`), `/bin/nologin` as its shell, and its home
+made, its own, 0755 -- its state directory, made here because System
+Update cannot ship an empty folder. The three files are written in
+privd's order (shadow, group, passwd), each replaced whole. A line
+already in `/etc/passwd` is never changed, and an id another account
+holds is refused with a line saying so. `/etc/passwd` is seeded only on
+a fresh disk, so this is how a new daemon's account reaches a machine
+that updates:
+
+    owners: added the system account netd (81)

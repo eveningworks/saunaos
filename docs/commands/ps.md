@@ -22,7 +22,9 @@
   nice value.
 - `--sandbox`, `-s` -- add a `PLEDGE` column after the name: the
   promises a sandboxed process kept (`abi/sandbox_abi.h`, OpenBSD's
-  `ps -o pledge`), or `-` for one with no sandbox.
+  `ps -o pledge`), or `-` for one with no sandbox -- then `+time`,
+  `+net` or `+mount` for each admin right it holds without being root
+  (a service's `Rights=`, `etc/services.d/README.md`).
 - `--delay`, `-d` -- add the time each process spent waiting rather
   than running: `DISK(s)` parked on a disk transfer, `LOCK(s)` parked on
   a kernel lock (a mount's, an inode's), `RUNQ(s)` ready but waiting for
@@ -58,6 +60,12 @@ prints `-`:
       PID  PPID  PGID STATE          CPU(s)   MEM(K)  NAME  PLEDGE
        41    14     1 block(event)     0.21     5120  browser  -
        44    41     1 block(futex)     0.40    21304  webcontent  stdio rpath shm settings
+
+The network's services run as their own accounts, each sandboxed, with
+the one right it needs (`--user` shows whose):
+
+      PID USER      PPID  PGID STATE          CPU(s)   MEM(K)  NAME  PLEDGE
+       19 ntpd         1     1 block(timer)     0.01      612  ntpd  stdio rpath inet settings query admin +time
 
 **`--delay` is where a stall went.** A process that is slow but not
 using the CPU was waiting on something; these three say which. Seconds

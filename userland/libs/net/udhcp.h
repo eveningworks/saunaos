@@ -104,6 +104,13 @@ static inline int udhcp_is_link_local(uint64_t ip) { return (ip >> 16) == 0xA9FE
 // Give the address up: forget the remembered lease and reset to INIT.
 void udhcp_release(struct udhcp *u);
 
+// WHERE A CARD'S LEASE IS KEPT -- `ip`, `server`, `seconds`, `acked`, a
+// uconf file -- for netd and everything that shows a lease (netctl, the
+// network flyout, Task Manager). In netd's own state directory, since netd
+// runs as its own account. 1 when the path fit `cap`, 0 when it did not.
+#define UDHCP_LEASE_PATH_MAX 64
+int udhcp_lease_path(const char *dev, char *out, unsigned cap);
+
 #ifdef __cplusplus
 }
 #endif

@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include "proc_info.h"
 #include "sandbox_abi.h"
+#include "cred_abi.h"     // CRED_RIGHT_WORDS
 #include <unistd.h>
 #include <stdlib.h>
 #include <sched.h>
@@ -174,6 +175,11 @@ static void print_row(const struct proc_info *p, const char *prefix) {
                 first = 0;
             }
         }
+        // ...and a right it holds without being root (a service's Rights=),
+        // each as `+word`: what its identity may do past its promises.
+        static const char *const rights[] = CRED_RIGHT_WORDS;
+        for (unsigned i = 0; i < sizeof rights / sizeof rights[0]; i++)
+            if (p->cred_flags & (CRED_RIGHT_FIRST << i)) { put(" +"); put(rights[i]); }
     }
     put("\n");
 }
@@ -270,7 +276,7 @@ static const struct uargs_opt OPTS[] = {
     { "ascii",   'A', 0, "draw --tree's lines in ASCII, as pstree -A does", &o_ascii, 0 },
     { "threads", 'T', 0, "include threads as rows of their own", &o_threads, 0 },
     { "sched",   'c', 0, "add the scheduling class, realtime priority and nice", &o_sched, 0 },
-    { "sandbox", 's', 0, "add a sandboxed process's promises; - for one with no sandbox", &o_sandbox, 0 },
+    { "sandbox", 's', 0, "add a sandboxed process's promises, and +RIGHT for each right it holds; - for no sandbox", &o_sandbox, 0 },
     { "delay",   'd', 0, "add the time waited on the disk, on kernel locks and for the CPU", &o_delay, 0 },
     { "user",    'u', 0, "add the user each process runs as", &o_user, 0 },
     { 0 }

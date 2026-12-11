@@ -124,6 +124,19 @@ counters went backwards, which only one replugged and registered afresh
 does -- and a card still asking stops sitting out its backoff (up to a
 minute).
 
+## Who it runs as
+
+**Its own account, `netd`**, declared in `/etc/sysusers.conf`, holding
+one admin power -- the network's configuration (`Rights=net`,
+systemd-networkd's `CAP_NET_ADMIN`) -- inside a sandbox (`Sandbox=`): it
+parses DHCP replies off the network. It writes only what is its own:
+each card's lease in `/var/lib/netd/dhcp-<card>.lease` and the
+nameserver in `/etc/resolv.conf`, which `owners.conf` gives it (a fresh
+disk ships that file empty, since `netd` cannot create one in `/etc`).
+`ps --user --sandbox` shows it:
+
+    16 netd         1     1 block(futex)     0.02      608  netd  stdio rpath wpath cpath shm publish inet settings query admin +net
+
 ## What it deliberately does not do
 
 **Not a route table or a firewall.** Routing is two rules per device and

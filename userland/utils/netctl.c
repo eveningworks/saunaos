@@ -20,6 +20,7 @@
 #include "base/uargs.h"
 #include "base/uchan.h"
 #include "base/uconf.h"
+#include "net/udhcp.h"
 #include "net/unetctl.h"
 #include "net/unetlink.h"
 
@@ -164,9 +165,8 @@ static void show_one(const struct query_netdev *d) {
 
     // THE LEASE netd holds, from the file it keeps -- which survives a
     // `down`, so it is the address `up` will ask for first.
-    char path[64], secs[16], server[24];
-    snprintf(path, sizeof path, "/var/dhcp-%s.lease", d->name);
-    if (uconf_get(path, "seconds", secs, sizeof secs) && secs[0] &&
+    char path[UDHCP_LEASE_PATH_MAX], secs[16], server[24];
+    if (udhcp_lease_path(d->name, path, sizeof path) && uconf_get(path, "seconds", secs, sizeof secs) && secs[0] &&
         uconf_get(path, "server", server, sizeof server)) {
         unsigned long s = 0;
         for (const char *p = secs; *p >= '0' && *p <= '9'; p++) s = s * 10 + (unsigned long)(*p - '0');
@@ -244,10 +244,9 @@ static int ask_netd(uint32_t verb, const char *dev, uint32_t *result) {
 // When netd's last ACK for this card came (the lease file's `acked`,
 // udhcp.c); 0 when there is no lease.
 static int lease_stamp(const char *dev, char *t, int cap) {
-    char path[64];
-    snprintf(path, sizeof path, "/var/dhcp-%s.lease", dev);
+    char path[UDHCP_LEASE_PATH_MAX];
     t[0] = 0;
-    return uconf_get(path, "acked", t, (uint32_t)cap) && t[0];
+    return udhcp_lease_path(dev, path, sizeof path) && uconf_get(path, "acked", t, (uint32_t)cap) && t[0];
 }
 
 // Polls until the card has an address the lease gave it -- and, when

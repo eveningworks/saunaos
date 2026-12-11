@@ -42,9 +42,14 @@ one first; at the login screen it serves none.
 | `Domain` | The domain or workgroup. Absent: the server's own. |
 | `Hash` | The password's NT hash, written when "Remember password" is ticked (or `smb login -r`) -- by that dialog or `smb`, as you, never by smbfsd. **Never the password itself** -- but still enough to sign in to that share as that user, for whoever can read the file: you, and root. |
 
-**Three roles, one binary.** With no arguments it is the SUPERVISOR: it
-starts one WORKER (`--serve NAME --for ACCOUNT`, the account's share
-`NAME`, mounted as the account's) per file, restarts one that exits
+**Three roles, one binary.** With no arguments it is the SUPERVISOR,
+root's: it starts one WORKER (`--serve NAME`, the account's share `NAME`)
+per file, AS THAT ACCOUNT, holding the mount right alone
+(`etc/services.d/README.md`'s `Rights=`) -- the worker is what parses the
+server's replies, so a hostile server reaches only the person's own
+rights; the supervisor parses nothing from the network (udisks2 and
+gvfs' split on Linux). `--for ACCOUNT` is the same worker run by root
+by hand. The supervisor restarts one that exits
 (waiting longer each time, up to 30 seconds), stops and unmounts one
 whose file is deleted, and starts a fresh one when a file's `Source`
 changes. `User`, `Domain` and `Hash` are read again at every connect,
@@ -101,8 +106,8 @@ unmounts.
 ## Files
 
 `~/.config/mounts.d/<name>` (each person's saved shares), `/net/<name>` (their mount
-points, made by the worker), `/run/smbfsd/<name>.pid` (each worker, so
-a restarted supervisor can stop the old ones).
+points, made by the worker), `/run/smbfsd/<name>.pid` (each worker's,
+written by the supervisor, so a restarted one can stop the old workers).
 
 ## See also
 

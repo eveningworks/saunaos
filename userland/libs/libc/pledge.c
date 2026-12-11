@@ -11,7 +11,7 @@ static const char *const WORDS[] = PROMISE_WORDS;
 
 // A word list to PROMISE_* bits; -1 on a word nobody knows, which is
 // refused rather than skipped -- a typo would otherwise give up nothing.
-static long parse(const char *s) {
+long pledge_bits(const char *s) {
     unsigned bits = 0;
     while (*s) {
         while (*s == ' ') s++;
@@ -34,7 +34,7 @@ int pledge(const char *promises, const char *execpromises) {
     // after exec has nowhere to live. Refused rather than ignored.
     if (execpromises) { errno = EINVAL; return -1; }
     if (!promises) return 0;
-    long bits = parse(promises);
+    long bits = pledge_bits(promises);
     if (bits < 0) { errno = EINVAL; return -1; }
     return sys_pledge((unsigned)bits);
 }

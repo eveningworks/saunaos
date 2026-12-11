@@ -10,3 +10,9 @@ Name=netd
 Description=Name the network cards, and keep an address on each
 Exec=/bin/netd
 Restart=always
+# Its own account: it parses DHCP replies off the network. It holds the
+# network's configuration (systemd-networkd's CAP_NET_ADMIN) and writes
+# its leases in /var/lib/netd and the nameserver in /etc/resolv.conf, its own.
+User=netd
+Rights=net
+Sandbox=stdio rpath wpath cpath shm publish proc inet settings query admin

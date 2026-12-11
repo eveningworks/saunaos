@@ -7,3 +7,8 @@ Name=smbfsd
 Description=Serve saved network shares under /net
 Exec=/bin/smbfsd
 Restart=always
+# The supervisor stays root -- it reads each person's saved shares and
+# parses nothing from the network -- but starts every WORKER as the
+# share's own account, holding the mount right alone (udisks2 and gvfs'
+# split). The sandbox is a ceiling for both.
+Sandbox=stdio rpath wpath cpath shm proc inet settings query admin

@@ -20,6 +20,7 @@
 #include <time.h>
 #include "rt/sys.h"
 #include "base/ulog.h"
+#include "net/udhcp.h"      // udhcp_lease_path()
 #include "ui/ugfx.h"
 #include "ui/uapp.h"
 #include "ui/utheme.h"
@@ -776,9 +777,8 @@ static void fill_stats(void) {
             add_stat("IPv4 address", "none");
         }
         // udhcp.c's lease file: the length and the server that granted it.
-        char path[48], secs[16], server[24];
-        snprintf(path, sizeof path, "/var/dhcp-%s.lease", d->card);
-        if (uconf_get(path, "seconds", secs, sizeof secs) &&
+        char path[UDHCP_LEASE_PATH_MAX], secs[16], server[24];
+        if (udhcp_lease_path(d->card, path, sizeof path) && uconf_get(path, "seconds", secs, sizeof secs) &&
             uconf_get(path, "server", server, sizeof server)) {
             unsigned long long sec = strtoull(secs, 0, 10);
             if (sec >= 3600) add_stat("DHCP lease", "%llu h, from %s", sec / 3600, server);

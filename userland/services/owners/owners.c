@@ -12,8 +12,16 @@
 //
 // It never follows a symlink, never enters another mount, and never
 // changes a file no rule covers.
+//
+// THE SYSTEM'S ACCOUNTS COME FIRST (/etc/sysusers.conf, systemd-sysusers'
+// shape): each one missing from /etc/passwd is added, with a group of its
+// own name and id and a LOCKED shadow line, and its home made -- before
+// owners.conf is read, which names them. /etc/passwd is seeded only on a
+// fresh disk, so this is how a daemon's account reaches a machine that
+// updates; a line already there is never changed.
 #include "rt/sys.h"
 #include "base/uargs.h"
+#include "base/ufile.h"
 #include "query_abi.h"
 #include <dirent.h>
 #include <errno.h>
@@ -27,6 +35,7 @@
 #include <unistd.h>
 
 #define MARKER "/var/lib/owners"
+#define SYSUSERS "/etc/sysusers.conf"
 
 static int opt_all, opt_dry, opt_verbose;
 static const char *opt_config;
@@ -227,6 +236,127 @@ static void load_mounts(void) {
     }
 }
 
+// --- the system's accounts ----------------------------------------------
+
+// The whole of `path`, NUL-ended, malloc'd; "" for a file that is
+// genuinely not there (ENOENT) or empty; NULL for anything else -- then
+// nothing is written, or the file's other lines would be lost.
+static char *read_text(const char *path) {
+    uint8_t *d = NULL;
+    size_t n = 0;
+    enum ufile_result r = ufile_slurp(path, 0, &d, &n);
+    struct stat st;
+    if (r == UFILE_EMPTY || (r == UFILE_NOENT && stat(path, &st) != 0 && errno == ENOENT))
+        return strdup("");
+    if (r != UFILE_OK) return NULL;
+    char *s = realloc(d, n + 1);
+    if (!s) { free(d); return NULL; }
+    s[n] = '\0';
+    return s;
+}
+
+// `text` with `line` added at its end (a newline put between them when
+// the file did not end in one); NULL when memory is out.
+static char *with_line(char *text, const char *line) {
+    size_t n = strlen(text);
+    int nl = n && text[n - 1] != '\n';
+    char *out = realloc(text, n + nl + strlen(line) + 1);
+    if (!out) { free(text); return NULL; }
+    if (nl) out[n++] = '\n';
+    strcpy(out + n, line);
+    return out;
+}
+
+// Does `text` hold a line for `name` (`name:` at a line's start)?
+static int has_line(const char *text, const char *name) {
+    size_t n = strlen(name);
+    for (const char *l = text; *l; ) {
+        if (!strncmp(l, name, n) && l[n] == ':') return 1;
+        const char *nl = strchr(l, '\n');
+        if (!nl) break;
+        l = nl + 1;
+    }
+    return 0;
+}
+
+// One `NAME ID HOME DESCRIPTION...` line added where it is missing. The
+// order is privd's (accounts.c): shadow, group, then passwd, so a passwd
+// line never stands without its locked shadow line -- a missing one reads
+// as "no password". A FILE THAT ALREADY NAMES IT IS SKIPPED: a boot cut
+// between two of the writes finishes the account on the next.
+static int add_account(const char *name, unsigned id, const char *home, const char *desc) {
+    struct group *g = getgrgid(id);
+    struct passwd *p = getpwuid(id);
+    if ((g && strcmp(g->gr_name, name)) || (p && strcmp(p->pw_name, name))) {
+        fprintf(stderr, "owners: %s: id %u is another account's -- %s not added\n", SYSUSERS, id, name);
+        return -1;
+    }
+    char sh[160], gr[160], pw[400];
+    snprintf(sh, sizeof sh, "%s:!:0:0:99999:7:::\n", name);
+    snprintf(gr, sizeof gr, "%s:x:%u:\n", name, id);
+    if ((size_t)snprintf(pw, sizeof pw, "%s:x:%u:%u:%s:%s:/bin/nologin\n", name, id, id, desc, home) >= sizeof pw) {
+        fprintf(stderr, "owners: %s: %s's line is too long -- not added\n", SYSUSERS, name);
+        return -1;
+    }
+    if (opt_dry) { printf("owners: would add the account %s (%u)\n", name, id); return 0; }
+    static const struct { const char *path; unsigned mode; } FILES[3] = {
+        { "/etc/shadow", 0600 }, { "/etc/group", 0644 }, { "/etc/passwd", 0644 } };
+    const char *lines[3] = { sh, gr, pw };
+    for (int i = 0; i < 3; i++) {
+        char *t = read_text(FILES[i].path);
+        if (t && has_line(t, name)) { free(t); continue; }
+        if (t) t = with_line(t, lines[i]);
+        int rc = t ? ufile_replace(FILES[i].path, t, strlen(t), 0, 0, FILES[i].mode) : -EIO;
+        free(t);
+        if (rc) {
+            fprintf(stderr, "owners: adding %s to %s: %s\n", name, FILES[i].path, strerror(-rc));
+            return -1;
+        }
+    }
+    printf("owners: added the system account %s (%u)\n", name, id);
+    return 0;
+}
+
+// Every account in /etc/sysusers.conf, and its home, made where missing.
+// A home is the account's, 0755: its state directory (systemd's
+// StateDirectory=), made here because an update cannot ship an empty one.
+static void system_accounts(void) {
+    FILE *f = fopen(SYSUSERS, "r");
+    if (!f) return;   // a disk from before: nothing to add
+    char line[512];
+    int lineno = 0;
+    while (fgets(line, sizeof line, f)) {
+        lineno++;
+        char *hashc = strchr(line, '#');
+        if (hashc) *hashc = 0;
+        char *name = strtok(line, " \t\r\n"), *ids = strtok(0, " \t\r\n"), *home = strtok(0, " \t\r\n");
+        char *desc = strtok(0, "\r\n");
+        if (!name) continue;
+        char *end = 0;
+        unsigned long id = ids ? strtoul(ids, &end, 10) : 0;
+        while (desc && (*desc == ' ' || *desc == '\t')) desc++;
+        if (!ids || *end || !id || id >= 1000 || !home || home[0] != '/' || !desc || !*desc ||
+            strchr(desc, ':') || strchr(name, ':')) {
+            fprintf(stderr, "owners: %s:%d: not NAME ID HOME DESCRIPTION, an id 1..999\n", SYSUSERS, lineno);
+            g_failed++;
+            continue;
+        }
+        // An account already there keeps its own ids: its home is given
+        // to them, not to the file's.
+        struct passwd *pw = getpwnam(name);
+        uid_t uid = pw ? pw->pw_uid : (uid_t)id;
+        gid_t gid = pw ? pw->pw_gid : (gid_t)id;
+        if (!pw && add_account(name, (unsigned)id, home, desc) < 0) { g_failed++; continue; }
+        struct stat st;
+        if (opt_dry || stat(home, &st) == 0) continue;
+        if (mkdir(home, 0755) != 0 || chown(home, uid, gid) != 0) {
+            fprintf(stderr, "owners: %s: %s\n", home, strerror(errno));
+            g_failed++;
+        }
+    }
+    fclose(f);
+}
+
 static int marker_matches(uint32_t hash) {
     FILE *f = fopen(MARKER, "r");
     if (!f) return 0;
@@ -244,6 +374,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "owners: only root can give files away (try sudo, or --dry-run)\n");
         return 1;
     }
+    system_accounts();
     uint32_t hash;
     if (load(opt_config ? opt_config : "/etc/owners.conf", &hash) < 0) return 1;
     load_mounts();

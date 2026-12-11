@@ -11,3 +11,9 @@ Description=Keep the clock set from a network time server
 Exec=/bin/ntpd
 After=netd
 Restart=always
+# Its own account, holding the one admin power it needs -- the clock
+# (systemd-timesyncd's CAP_SYS_TIME) -- and a sandbox it never leaves:
+# it reads replies from a server on the network.
+User=ntpd
+Rights=time
+Sandbox=stdio rpath inet settings query admin

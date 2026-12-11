@@ -152,6 +152,44 @@ static const struct svc_key SVC_KEYS[] = {
     { "StopTimeout",    KEY_MS,   SVC_FIELD(stop_timeout_ms),  SVC_STOP_TIMEOUT_MS, 0, 0 },
 };
 
+// Rights= and Sandbox=, word lists. AN UNKNOWN WORD STARTS NOTHING: a
+// typo in Sandbox= would give up nothing, and one in Rights= would start a
+// service that fails at its first privileged call -- either way the log
+// line is the only clue, so it is said here, where the word is.
+static void read_rights_and_sandbox(struct service *s) {
+    static const char *const RIGHTS[] = CRED_RIGHT_WORDS;
+    s->rights = s->promises = 0;
+    s->sandboxed = s->bad_words = 0;
+    char *v = uconf_buf_dup(&g_cfg, 0, "Rights");
+    for (char *w = v ? strtok(v, " \t") : 0; w; w = strtok(0, " \t")) {
+        unsigned i = 0;
+        while (i < sizeof RIGHTS / sizeof RIGHTS[0] && strcmp(RIGHTS[i], w)) i++;
+        if (i == sizeof RIGHTS / sizeof RIGHTS[0]) {
+            snprintf(g_msg, sizeof g_msg, "init: %s has an unknown right '%s' in Rights= -- not starting it\n",
+                     s->name, w);
+            sys_eprint(g_msg);
+            s->bad_words = 1;
+        } else {
+            s->rights |= CRED_RIGHT_FIRST << i;
+        }
+    }
+    if (s->rights && !s->user[0])
+        logf1("init: %s has Rights= but no User= -- root holds them all already\n", s->name);
+    free(v);
+    v = uconf_buf_dup(&g_cfg, 0, "Sandbox");
+    if (v) {
+        long bits = pledge_bits(v);
+        if (bits < 0) {
+            logf1("init: %s has an unknown promise in Sandbox= -- not starting it\n", s->name);
+            s->bad_words = 1;
+        } else {
+            s->promises = (unsigned)bits;
+            s->sandboxed = 1;
+        }
+        free(v);
+    }
+}
+
 static void read_key(struct service *s, const struct svc_key *k) {
     void *field = (char *)s + k->off;
     if (k->kind == KEY_STR) {
@@ -253,6 +291,7 @@ static void load_service(const char *file) {
     s->user_bad = strlen(s->user) >= sizeof s->user - 1;
     if (s->user_bad) logf1("init: %s has a User= too long to be an account -- not starting it\n", s->name);
     s->user_session = !s->user_bad && strcmp(s->user, "@session") == 0;
+    read_rights_and_sandbox(s);
 
     // Absent means unconstrained; cleared rather than left alone, like the
     // table's keys.

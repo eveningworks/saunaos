@@ -1036,8 +1036,8 @@ def phase_dhcp(r, disk, tmp):
         # FILE rather than on the address, because SLIRP hands out the
         # same one either way -- an address that did not move is not
         # evidence that anything remembered it.
-        lease = sh.run(f"cat /var/dhcp-{dev}.lease", timeout=20.0)
-        r.check(f"[dhcp] the lease is written to /var/dhcp-{dev}.lease",
+        lease = sh.run(f"cat /var/lib/netd/dhcp-{dev}.lease", timeout=20.0)
+        r.check(f"[dhcp] the lease is written to /var/lib/netd/dhcp-{dev}.lease",
                 "ip=192.168.76." in lease, lease.strip()[-400:])
         r.check("[dhcp] and keyed to the card that holds it",
                 f"device={dev}" in lease and "mac=" in lease,

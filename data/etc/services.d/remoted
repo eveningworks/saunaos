@@ -9,3 +9,7 @@ Description=Let a VNC viewer see and use this desktop
 Exec=/bin/remoted
 After=netd
 Restart=always
+# STILL ROOT, in a sandbox: a session shares the signed-in person's
+# clipboard and "Always allow" writes /etc/remote.conf, both root's or
+# the person's (docs/roadmap/roadmap.md, "The other daemons off root").
+Sandbox=stdio rpath wpath cpath shm proc inet window settings query admin

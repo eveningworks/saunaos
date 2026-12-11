@@ -42,10 +42,30 @@ static int listed(const uint16_t *rows, unsigned n, uint64_t nr) {
     return 0;
 }
 
+// ...and the ones a CRED_RIGHT_* opens (a service's Rights=). The mount
+// rows' handlers still confine the point to the seat's (priv_seat_point()).
+static const struct { uint16_t nr; uint32_t right; } RIGHT_ROWS[] = {
+    { SYS_SETTIME,       CRED_RIGHT_TIME },
+    { SYS_NET_CONFIG,    CRED_RIGHT_NET },
+    { SYS_NET_RENAME,    CRED_RIGHT_NET },
+    { SYS_NET_ARP_PROBE, CRED_RIGHT_NET },
+    { SYS_NET_LINK,      CRED_RIGHT_NET },
+    { SYS_MOUNT,         CRED_RIGHT_MOUNT },
+    { SYS_UMOUNT,        CRED_RIGHT_MOUNT },
+    { SYS_USERFS,        CRED_RIGHT_MOUNT },
+};
+
+static int right_opens(uint32_t flags, uint64_t nr) {
+    for (unsigned i = 0; i < sizeof RIGHT_ROWS / sizeof RIGHT_ROWS[0]; i++)
+        if (RIGHT_ROWS[i].nr == nr && (flags & RIGHT_ROWS[i].right)) return 1;
+    return 0;
+}
+
 int priv_admin_check(uint64_t nr) {
     if (priv_is_root()) return 0;
     if (listed(ANY_ROWS, sizeof ANY_ROWS / sizeof ANY_ROWS[0], nr)) return 0;
     if (priv_has_seat() && listed(SEAT_ROWS, sizeof SEAT_ROWS / sizeof SEAT_ROWS[0], nr)) return 0;
+    if (right_opens(cred_flags(cred_current()), nr)) return 0;
     return -EPERM;
 }
 
@@ -70,7 +90,8 @@ int priv_setting_apply_check(const char *name) {
 // as being under /media.
 int priv_seat_point(const char *point) {
     if (priv_is_root()) return 0;
-    if (!priv_has_seat() || !point) return -EPERM;
+    if (!point || (!priv_has_seat() && !(cred_flags(cred_current()) & CRED_RIGHT_MOUNT)))
+        return -EPERM;
     const char *rest;
     if (!k_strncmp(point, "/media/", 7)) rest = point + 7;
     else if (!k_strncmp(point, "/net/", 5)) rest = point + 5;

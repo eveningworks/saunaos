@@ -170,6 +170,9 @@ int lchown(const char *path, uid_t owner, gid_t group);
 // and exec, so `execpromises` must be NULL (EINVAL otherwise).
 int pledge(const char *promises, const char *execpromises);
 int unveil(const char *path, const char *permissions);
+// SaunaOS: pledge()'s word list as PROMISE_* bits (abi/sandbox_abi.h), or
+// -1 for a word it does not know -- what init reads a service's Sandbox= with.
+long pledge_bits(const char *promises);
 
 // --- who we are -------------------------------------------------------
 //

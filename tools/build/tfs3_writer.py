@@ -315,6 +315,17 @@ def load_owner_policy(etc_dir):
     once = os.path.join(os.path.dirname(os.path.dirname(etc_dir)), "once", "etc")
     users = {**_ids(os.path.join(once, "passwd"), "uid"), **_ids(os.path.join(etc_dir, "passwd"), "uid")}
     groups = {**_ids(os.path.join(once, "group"), "gid"), **_ids(os.path.join(etc_dir, "group"), "gid")}
+    # ...and the system's accounts /bin/owners adds at boot (sysusers.conf),
+    # each with a group of its own name and id, where passwd does not say.
+    try:
+        with open(os.path.join(etc_dir, "sysusers.conf"), encoding="utf-8") as f:
+            for line in f:
+                w = line.split("#", 1)[0].split()
+                if len(w) >= 2 and w[1].isdigit():
+                    users.setdefault(w[0], int(w[1]))
+                    groups.setdefault(w[0], int(w[1]))
+    except OSError:
+        pass
 
     def num(word, table, lineno):
         if word in table:

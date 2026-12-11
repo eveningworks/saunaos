@@ -136,7 +136,7 @@ KTEST("net-registry", "a device can be renamed and answers to the new name") {
     net_unregister(&g_fixture);
 }
 
-// A name reaches /var/dhcp-<name>.lease and a socket's device binding,
+// A name reaches /var/lib/netd/dhcp-<name>.lease and a socket's device binding,
 // so what would break either is refused here rather than wherever it
 // was first noticed.
 KTEST("net-registry", "a name a lease file could not survive is refused") {

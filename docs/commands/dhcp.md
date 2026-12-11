@@ -119,7 +119,7 @@ at half the time remaining to the next milestone, floored at 60 seconds
 — and gives the address up only at expiry. Falling back to link-local at
 the first failure would throw away a lease with hours left on it.
 
-**The lease is remembered, in `/var/dhcp-<device>.lease`.** On the next boot the
+**The lease is remembered, in `/var/lib/netd/dhcp-<device>.lease`.** On the next boot the
 client asks for the address it had (INIT-REBOOT: a broadcast REQUEST
 with the old address in the requested-IP option and `ciaddr` still zero)
 rather than discovering a fresh one — so an address survives a reboot as

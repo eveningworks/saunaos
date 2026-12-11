@@ -2,17 +2,22 @@
 //
 // TWO ROLES IN ONE BINARY:
 //
-//   smbfsd                    the SUPERVISOR (the `smbfsd` service). Keeps
-//                             one worker per saved share of the account
-//                             whose SESSION holds the seat (its
+//   smbfsd                    the SUPERVISOR (the `smbfsd` service, root).
+//                             Keeps one worker per saved share of the
+//                             account whose SESSION holds the seat (its
 //                             ~/.config/mounts.d), starting, stopping and
 //                             restarting them as the files come and go,
 //                             and every one stopped when the session
 //                             changes hands (users D3b2a).
-//   smbfsd --serve NAME --for ACCOUNT
-//                             a WORKER: mounts /net/NAME (userfs) for the
-//                             account and answers the kernel's requests
-//                             for it from that account's share NAME.
+//   smbfsd --serve NAME       a WORKER, started AS THAT ACCOUNT with the
+//                             mount right alone (CRED_RIGHT_MOUNT): mounts
+//                             /net/NAME (userfs) and answers the kernel's
+//                             requests for it from the account's share
+//                             NAME. The supervisor parses nothing from the
+//                             network; a hostile server reaches only the
+//                             person's own rights -- udisks2 and gvfs'
+//                             split. `--for ACCOUNT` is the same worker
+//                             run by root by hand.
 //   smbfsd --url URL POINT    a worker for a share nothing saved -- what
 //                             `mount -t smb URL POINT` starts.
 //
@@ -44,6 +49,8 @@
 #include "base/uusername.h"   // whom a root mount is for: the session's
 #include <pwd.h>
 #include "base/ulistdir.h"
+#include "base/ulogin.h"      // a worker started as the share's account
+#include "cred_abi.h"
 #include "usmb.h"
 
 #define RUN_DIR       "/run/smbfsd"
@@ -602,17 +609,6 @@ static int worker(void) {
         if (geteuid() == 0 && uid && sys_chown(g_cfg.point, uid, gid) < 0)
             fprintf(stderr, "smbfsd: %s stays root's: %s\n", g_cfg.point, strerror(errno));
     }
-    if (g_cfg.saved) {
-        mkdirs(RUN_DIR);
-        char pidf[96], pid[16];
-        snprintf(pidf, sizeof pidf, "%s/%s.pid", RUN_DIR, g_cfg.name);
-        int fd = open(pidf, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) {
-            int n = snprintf(pid, sizeof pid, "%d\n", sys_getpid());
-            if (write(fd, pid, (size_t)n) != n) { /* the supervisor finds us by its child pid anyway */ }
-            close(fd);
-        }
-    }
     publish(needs_password() ? USERFS_ST_NEED_LOGIN : USERFS_ST_IDLE,
             needs_password() ? "Sign in to open this share" : "", 0, 0);
     serve();
@@ -673,14 +669,35 @@ static int same_share(const struct unetmount *a, const struct unetmount *b) {
     return !strcmp(a->source, b->source);
 }
 
+// The worker's pid in RUN_DIR, root's, for stop_strays() after a restart
+// of this supervisor -- written here, since the worker is not root.
+static void write_pidfile(const struct child *k) {
+    char pidf[96], pid[16];
+    mkdirs(RUN_DIR);
+    snprintf(pidf, sizeof pidf, "%s/%s.pid", RUN_DIR, k->name);
+    int fd = open(pidf, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    int n = snprintf(pid, sizeof pid, "%d\n", k->pid);
+    if (write(fd, pid, (size_t)n) != n) { /* the supervisor finds it by its child pid anyway */ }
+    close(fd);
+}
+
 static void start(struct child *k) {
     char args[160];
-    snprintf(args, sizeof args, "--serve %s --for %s", k->name, g_account);
-    k->pid = sys_spawn("/bin/smbfsd", args, -1);
+    snprintf(args, sizeof args, "--serve %s", k->name);
+    struct sys_spawn_opts o;
+    struct ulogin_creds lc;
+    sys_spawn_opts_init(&o);
+    o.args = args;
+    k->pid = ulogin_creds(g_account, CRED_RIGHT_MOUNT, &o, &lc) < 0 ? -1 : sys_spawn_opts("/bin/smbfsd", &o);
+    ulogin_creds_release(&lc);
     if (k->pid < 0) {
+        fprintf(stderr, "smbfsd: cannot start %s's worker for %s\n", g_account, k->name);
         k->pid = 0;
         k->restart_at = now_ms() + 5000;
+        return;
     }
+    write_pidfile(k);
 }
 
 static void stop(struct child *k) {

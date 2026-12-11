@@ -34,7 +34,19 @@ struct cred_info {
 // enforcement one at a time, and for the test that proves it works.
 // Inherited; set only through SPAWN_CREDS, so only by root.
 #define CRED_PERM_ENFORCE 2u
-#define CRED_FLAGS_ALL (CRED_SEAT | CRED_PERM_ENFORCE)
+// CRED_RIGHT_*: ONE of the machine's PROMISE_ADMIN powers, held by an
+// identity that is not root -- Linux's capabilities as systemd's
+// AmbientCapabilities= hands them to a service. init arms them from a
+// service's Rights= (SPAWN_CREDS, so only root sets them); inherited, as
+// CRED_SEAT is. kernel/proc/privilege.c lists the rows each one opens.
+#define CRED_RIGHT_TIME  0x100u   // set the clock
+#define CRED_RIGHT_NET   0x200u   // configure the network: addresses, links, names
+#define CRED_RIGHT_MOUNT 0x400u   // mount, unmount, userfs -- at the seat's points only
+#define CRED_RIGHTS_ALL (CRED_RIGHT_TIME | CRED_RIGHT_NET | CRED_RIGHT_MOUNT)
+// Each right's word, in bit order from CRED_RIGHT_TIME: Rights= and `id`.
+#define CRED_RIGHT_WORDS { "time", "net", "mount" }
+#define CRED_RIGHT_FIRST CRED_RIGHT_TIME
+#define CRED_FLAGS_ALL (CRED_SEAT | CRED_PERM_ENFORCE | CRED_RIGHTS_ALL)
 
 // THE LOGIN SESSION: a number init gives each sign-in, carried in the
 // cred, inherited by every child and changed only by SPAWN_CREDS (root's)

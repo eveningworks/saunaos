@@ -12,6 +12,12 @@
 // "/media/x", so "/media/../boot" must be refused; a grant that checked
 // only the path passes the right argv, so a different argv must fail;
 // a grant that was not spent passes once, so the second spawn must fail.
+// A RIGHT (CRED_RIGHT_*, a service's Rights=) opens its own rows and no
+// other: a child holding only `time` must reach settime's argument check
+// (EINVAL, an out-of-range second -- the clock never moves) and be refused
+// the network's and the mount's rows; one holding `net` and `mount` the
+// reverse, its mounts still only under /media/ and /net/, and neither may
+// use a seat row (eject) or a root one.
 //
 // SPAWNED by tools/tests/gate/usertest_run.py as root.
 #include <errno.h>
@@ -40,6 +46,8 @@ static int wait_code(int pid) {
     if (sys_waitpid(pid, &code) != pid) return -1000;
     return code;
 }
+
+#define BAD_SEC 253402300800ull   // one past ktime_set()'s range: the clock never moves
 
 static int g_netd_up;   // root reached netd: a child that cannot is a failure
 
@@ -93,7 +101,36 @@ static int common_refusals(void) {
     // without it this answers EINVAL.
     if (!refused(sys_dev_claim(-1))) return 16;
     if (!refused(sys_usb_claim(-1))) return 17;
+    if (!refused(sys_settime(BAD_SEC, 0))) return 18;            // no right, no seat
+    if (!refused(sys_net_rename("privtest0", "privtest1"))) return 19;
     return 0;
+}
+
+// Past the gate is EINVAL/ENODEV, never EPERM: the arguments are refused.
+static int passes(int rc) { return rc < 0 && sys_errno() != EPERM; }
+
+// What every rights child is refused: root's rows and the seat's.
+static int rights_refusals(void) {
+    if (!refused(sys_modunload("priv_test_none"))) return 50;
+    if (!refused(sys_eject("/priv_test_none"))) return 51;   // a seat row
+    return 0;
+}
+
+static int time_main(void) {
+    if (!passes(sys_settime(BAD_SEC, 0))) return 60;
+    if (!refused(sys_net_rename("privtest0", "privtest1"))) return 61;
+    if (!refused(sys_umount("/media/priv_test_none"))) return 62;
+    return rights_refusals();
+}
+
+static int netmount_main(void) {
+    if (!refused(sys_settime(BAD_SEC, 0))) return 70;
+    if (!passes(sys_net_rename("privtest0", "privtest1"))) return 71;
+    if (!passes(sys_umount("/media/priv_test_none"))) return 72;
+    if (!passes(sys_umount("/net/priv_test_none"))) return 73;
+    if (!refused(sys_umount("/boot"))) return 74;              // the seat's points only
+    if (!refused(sys_umount("/media/../boot"))) return 75;
+    return rights_refusals();
 }
 
 static int noseat_main(void) {
@@ -147,6 +184,8 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--noseat")) return noseat_main();
     if (argc > 1 && !strcmp(argv[1], "--seat")) return seat_main();
     if (argc > 1 && !strcmp(argv[1], "--elevate")) return elevate_main();
+    if (argc > 1 && !strcmp(argv[1], "--time")) return time_main();
+    if (argc > 1 && !strcmp(argv[1], "--netmount")) return netmount_main();
     if (argc > 1 && !strcmp(argv[1], "--whoami")) {
         const char *e = getenv("PRIVTEST");
         return geteuid() != 0 ? 8 : (e && !strcmp(e, "granted")) ? 7 : 9;
@@ -169,6 +208,16 @@ int main(int argc, char **argv) {
     code = pid > 0 ? wait_code(pid) : -3000;
     utest_checkf(code == 0, "1000 with the seat: unmounts under /media/ pass the gate, "
                             "/boot and /media/../boot do not, netd takes its card switch, root's calls still refused (%d)", code);
+
+    pid = spawn_as("--time", CRED_RIGHT_TIME, 0);
+    code = pid > 0 ? wait_code(pid) : -3000;
+    utest_checkf(code == 0, "1000 with the time right: settime passes the gate, the network's, the "
+                            "mount's, the seat's and root's rows do not (%d)", code);
+
+    pid = spawn_as("--netmount", CRED_RIGHT_NET | CRED_RIGHT_MOUNT, 0);
+    code = pid > 0 ? wait_code(pid) : -3000;
+    utest_checkf(code == 0, "1000 with the net and mount rights: a rename and an unmount under /media/ and "
+                            "/net/ pass the gate, settime, /boot, the seat's and root's rows do not (%d)", code);
 
     pid = spawn_as("--elevate", CRED_SEAT, SPAWN_STOPPED);
     struct proc_info pi;

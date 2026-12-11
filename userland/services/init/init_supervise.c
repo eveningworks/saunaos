@@ -75,7 +75,11 @@ void creds_release(struct svc_creds *c) {
 
 int creds_for(const struct service *s, struct sys_spawn_opts *o, struct svc_creds *c) {
     memset(c, 0, sizeof *c);
-    if (s->user_bad) return -1;   // said when read
+    if (s->user_bad || s->bad_words) return -1;   // said when read
+    if (s->sandboxed) {
+        o->flags |= SPAWN_SANDBOX;
+        o->promises = s->promises;
+    }
     const char *who = s->user_session ? g_session : s->user;
     if (no_session_form(s)) {
         if (!s->nosess_user[0]) return 0;   // root's: /bin/login drops to the account itself
@@ -83,7 +87,7 @@ int creds_for(const struct service *s, struct sys_spawn_opts *o, struct svc_cred
     }
     if (s->user_session && !who[0]) return -1;   // no session: start_due() never asks
     if (!who[0]) return 0;
-    if (ulogin_creds(who, s->seat ? CRED_SEAT : 0, o, &c->lc) < 0) {
+    if (ulogin_creds(who, (s->seat ? CRED_SEAT : 0) | s->rights, o, &c->lc) < 0) {
         logf1("init: User=%s is not in /etc/passwd, or its identity could not be built -- not starting it\n", who);
         return -1;
     }
@@ -104,6 +108,18 @@ static int spawn_as(const char *exec, struct sys_spawn_opts *o, const char *name
         if (!said++)
             logf1("init: this kernel cannot start a process as another user -- %s and the "
                   "other User= services run as root\n", name);
+        o->flags &= ~SPAWN_CREDS;
+        pid = sys_spawn_opts(exec, o);
+    }
+    // A kernel that knows SPAWN_CREDS but not a Rights= bit refuses the
+    // bit (-EPERM to root alone): the service runs as root, as it did on
+    // that kernel, rather than as an account that cannot do its job.
+    static int said_rights;
+    if (pid < 0 && (o->flags & SPAWN_CREDS) && (o->cred_flags & CRED_RIGHTS_ALL) &&
+        sys_errno() == EPERM) {
+        if (!said_rights++)
+            logf1("init: this kernel knows no Rights= -- %s and the other services "
+                  "holding one run as root\n", name);
         o->flags &= ~SPAWN_CREDS;
         pid = sys_spawn_opts(exec, o);
     }

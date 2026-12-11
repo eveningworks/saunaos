@@ -12,6 +12,7 @@
 #include "pass.h"
 #include "rt/sys.h"
 #include "proc_info.h"
+#include "base/ufile.h"
 #include "base/ufileop.h"
 #include "base/usetting.h"
 #include "base/uusers.h"
@@ -65,31 +66,9 @@ static char *slurp(const char *path) {
     return s;
 }
 
-static int write_all(int fd, const char *s, size_t n) {
-    while (n) {
-        ssize_t k = write(fd, s, n);
-        if (k <= 0) return -1;
-        s += k;
-        n -= (size_t)k;
-    }
-    return 0;
-}
-
 // `path` replaced by `text`, root's and 0644.
 static int replace(const char *path, const char *text) {
-    char tmp[64];
-    snprintf(tmp, sizeof tmp, "%s.new", path);
-    // O_EXCL after the unlink: a file someone else made at that name
-    // (the desktop may add files to /etc) is never the one written.
-    unlink(tmp);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0644);
-    int rc = fd < 0 ? -errno : 0;
-    if (!rc && (fchown(fd, 0, 0) < 0 || fchmod(fd, 0644) < 0)) rc = -errno;
-    if (!rc && (write_all(fd, text, strlen(text)) < 0 || fsync(fd) < 0)) rc = -EIO;
-    if (fd >= 0) close(fd);
-    if (!rc && rename(tmp, path) < 0) rc = -errno;
-    if (rc) unlink(tmp);
-    return rc;
+    return ufile_replace(path, text, strlen(text), 0, 0, 0644);
 }
 
 // A growing output buffer.

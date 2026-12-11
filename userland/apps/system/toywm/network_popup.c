@@ -12,6 +12,7 @@
 #include "base/uchan.h"
 #include "media/uclip.h"
 #include "base/uconf.h"
+#include "net/udhcp.h"
 #include "net/unetctl.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
@@ -207,10 +208,9 @@ static void fmt_rate(char *out, unsigned cap, unsigned long long bps) {
 static void read_files(void) {
     g_lease[0] = 0;
     if (g_view.have_device) {
-        char path[64], secs[16], server[20];
-        k_snprintf(path, sizeof path, "/var/dhcp-%s.lease", g_view.name);
+        char path[UDHCP_LEASE_PATH_MAX], secs[16], server[20];
         uint32_t s = 0;
-        if (uconf_get(path, "seconds", secs, sizeof secs) && k_parse_u32(secs, &s) && s &&
+        if (udhcp_lease_path(g_view.name, path, sizeof path) && uconf_get(path, "seconds", secs, sizeof secs) && k_parse_u32(secs, &s) && s &&
             uconf_get(path, "server", server, sizeof server)) {
             if (s % 3600 == 0) k_snprintf(g_lease, sizeof g_lease, "%u h, from %s", s / 3600, server);
             else k_snprintf(g_lease, sizeof g_lease, "%u s, from %s", s, server);

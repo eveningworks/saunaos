@@ -136,6 +136,15 @@ struct service {
     // (CRED_SEAT, abi/cred_abi.h) -- the desktop and the console shells,
     // never a network service. logind's active local session.
     int  seat;
+    // Rights=: CRED_RIGHT_* (abi/cred_abi.h) armed with User='s identity --
+    // systemd's AmbientCapabilities=, the one admin power a service needs
+    // without being root. A word init does not know starts nothing.
+    unsigned rights;
+    // Sandbox=: the PROMISE_* bits the service keeps (SPAWN_SANDBOX) -- a
+    // CEILING it may narrow further in code; systemd's SystemCallFilter=.
+    unsigned promises;
+    int  sandboxed;
+    int  bad_words;    // an unknown word in Rights= or Sandbox=: said, not started
     int  restart;      // SVC_RESTART_*
     int  pid;          // 0 when not running
     unsigned long long started_ms;

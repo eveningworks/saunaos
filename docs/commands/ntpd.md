@@ -44,6 +44,11 @@ kernel owns the clock and exposes exactly one verb for it,
 `SYS_SETTIME`, the same way it owns the network device and exposes
 `SYS_NET_CONFIG`. `/bin/dhcp` is here for the same reason.
 
+**It runs as its own account, `ntpd`, holding that one verb**
+(`Rights=time` in its service file, systemd-timesyncd's `CAP_SYS_TIME`)
+**inside a sandbox** (`Sandbox=`): it reads replies from a server on the
+network, so a bug in parsing one reaches the clock and nothing else.
+
 ## What it reads
 
 Three settings, all in `system` (`/etc/saunaos.conf`), all editable in

@@ -2,6 +2,11 @@
 #include "base/ufile.h"
 #include "rt/sys.h"
 #include <stdlib.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <sys/stat.h>   // fchmod
 
 enum ufile_result ufile_slurp(const char *path, size_t cap,
                               uint8_t **out, size_t *out_len) {
@@ -68,4 +73,27 @@ size_t ufile_read_head(const char *path, uint8_t *buf, size_t cap) {
     int64_t got = sys_read(fd, buf, cap);
     sys_close(fd);
     return got > 0 ? (size_t)got : 0;
+}
+
+int ufile_replace(const char *path, const void *data, size_t n,
+                  unsigned uid, unsigned gid, unsigned mode) {
+    char *tmp = NULL;
+    if (asprintf(&tmp, "%s.new", path) < 0) return -ENOMEM;
+    // O_EXCL after the unlink: a file someone else made at that name is
+    // never the one written.
+    unlink(tmp);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, mode);
+    int rc = fd < 0 ? -errno : 0;
+    if (!rc && (fchown(fd, uid, gid) < 0 || fchmod(fd, mode) < 0)) rc = -errno;
+    for (const char *p = data; !rc && n; ) {
+        ssize_t k = write(fd, p, n);
+        if (k <= 0) rc = -EIO;
+        else { p += k; n -= (size_t)k; }
+    }
+    if (!rc && fsync(fd) < 0) rc = -EIO;
+    if (fd >= 0) close(fd);
+    if (!rc && rename(tmp, path) < 0) rc = -errno;
+    if (rc) unlink(tmp);
+    free(tmp);
+    return rc;
 }

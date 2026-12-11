@@ -3,6 +3,7 @@
 #include "pass.h"
 #include "rt/sys.h"
 #include "yescrypt.h"
+#include "base/ufile.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <shadow.h>
@@ -14,7 +15,6 @@
 #include <unistd.h>
 
 #define SHADOW     "/etc/shadow"
-#define SHADOW_NEW "/etc/shadow.new"
 
 // Every byte compared, so how long a wrong answer takes says nothing
 // about how much of it was right.
@@ -110,16 +110,6 @@ static char *read_current(void) {
     return s;
 }
 
-static int write_all(int fd, const char *s, size_t n) {
-    while (n) {
-        ssize_t k = write(fd, s, n);
-        if (k <= 0) return -1;
-        s += k;
-        n -= (size_t)k;
-    }
-    return 0;
-}
-
 // The account's line replaced by one with `hash`, or added -- or, when
 // `drop`, taken out.
 static int shadow_write(const char *user, const char *hash, int drop) {
@@ -156,16 +146,7 @@ static int shadow_write(const char *user, const char *hash, int drop) {
     }
     if (!done && !drop) o += (size_t)snprintf(out + o, cap - o, "%s:%s:%ld:0:99999:7:::\n", user, hash, day);
     free(cur);
-    // O_EXCL after the unlink: a file the desktop made at that name (it
-    // may add files to /etc) is never the one written.
-    unlink(SHADOW_NEW);
-    int fd = open(SHADOW_NEW, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    int rc = fd < 0 ? -errno : 0;
-    if (!rc && (fchown(fd, 0, 0) < 0 || fchmod(fd, 0600) < 0)) rc = -errno;
-    if (!rc && (write_all(fd, out, o) < 0 || fsync(fd) < 0)) rc = -EIO;
-    if (fd >= 0) close(fd);
-    if (!rc && rename(SHADOW_NEW, SHADOW) < 0) rc = -errno;
-    if (rc) unlink(SHADOW_NEW);
+    int rc = ufile_replace(SHADOW, out, o, 0, 0, 0600);
     memset(out, 0, o);
     free(out);
     return rc;
