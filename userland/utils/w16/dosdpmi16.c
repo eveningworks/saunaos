@@ -532,7 +532,7 @@ int dosdpmi16_int2f(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint16_t ax = c->r[R_AX].w;
     if (ax >> 8 == 0x15) return cdrom16_int2f(d);       // MSCDEX's family
-    if (ax == 0x1687) {
+    if (ax == 0x1687 && !d->no_dpmi) {
         c->r[R_AX].w = 0;
         c->r[R_BX].w = 1;                                 // 32-bit programs
         c->r[R_CX].w = (uint16_t)((c->r[R_CX].w & 0xFF00) | (c->cpu386 ? 3 : 4));   // the Processor
@@ -1172,9 +1172,11 @@ int dosdpmi16_int31(struct dos16 *d) {
     }
     case 0x0800: {                                       // a physical address: the first megabyte, the HMA and
         uint32_t phys = pair(bx, cx), size = pair(c->r[R_SI].w, c->r[R_DI].w), lfb = vbe16_lfb();   // the frame buffer
+        uint32_t card = d->voodoo ? voodoo16_window() : 0;                                            // and the 3D card's
         int low = phys < DOS16_MEM_SIZE && size <= DOS16_MEM_SIZE - phys;
         int vram = lfb && phys >= lfb && phys - lfb < DOS16_VRAM && size <= DOS16_VRAM - (phys - lfb);
-        if (!size || (!low && !vram)) return fail(c, DPMI_INVALID_VALUE);
+        int win = card && phys >= card && phys - card < VOODOO16_WINDOW && size <= VOODOO16_WINDOW - (phys - card);
+        if (!size || (!low && !vram && !win)) return fail(c, DPMI_INVALID_VALUE);
         return ok(c);                                    // are themselves: BX:CX is the linear address already
     }
     case 0x0801: return ok(c);

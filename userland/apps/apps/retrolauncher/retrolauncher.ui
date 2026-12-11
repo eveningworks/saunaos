@@ -108,7 +108,7 @@ options #options title="Retro Launcher Options" size=118x30 {
     }
     // A DOS program's machine (DOS stage 5): segments, short, as Scale's are -- the details panel names
     // each speed as the machine it is like.
-    page "MS-DOS" note="How fast a DOS program runs, the processor, sound card and memory it finds. Each program can choose its own in its settings." {
+    page "MS-DOS" note="How fast a DOS program runs, the processor, cards and memory it finds. Each program can choose its own in its settings." {
         choice #dos_speed caption="Speed" key=dos_speed {
             item "Auto" value=auto
             item "8088" value=8088
@@ -130,6 +130,10 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "AdLib" value=adlib
             item "Speaker" value=speaker
         }
+        choice #dos_3d caption="3D card" key=dos_3d {
+            item "None" value=none
+            item "Voodoo" value=voodoo
+        }
         choice #dos_memory caption="Memory" key=dos_memory {
             item "4 MB" value=4
             item "8 MB" value=8
@@ -141,6 +145,7 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "EMM386" value=emm386
             item "EMM386 NOEMS" value=noems
             item "HIMEM only" value=himem
+            item "No DPMI" value=nodpmi
         }
         check #dos_fullscreen "Open full screen (Alt+Enter switches)" key=dos_fullscreen
         choice #dos_fit caption="Full screen picture" key=dos_fit {

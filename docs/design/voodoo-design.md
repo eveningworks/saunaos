@@ -1,0 +1,171 @@
+# A 3dfx Voodoo Graphics card for DOS programs
+
+**Status: Partly built**
+
+A staged plan for the roadmap item "DOS: a 3dfx Voodoo 1 for Glide games
+(Tomb Raider's 3Dfx build)". Picked 2026-12-11: the SST-1 chip emulated
+in w16's own C, driven by the game's own `glide2x.ovl`, MAME's code as a
+behaviour reference only; the design and stage 1 that day. **STAGE 1 --
+the card on the PCI bus, its memory window, the registers Glide's
+start-up reads, and its picture -- IS BUILT (2026-12-11).**
+
+## The findings that shape the plan
+
+**The fixture is 3dfx's own driver, not a wrapper.** Tomb Raider Gold's
+eXo set (`saunaos-other/tombraider`, `TOMB3D/`) ships `glide2x.ovl`, a
+DOS/4G DLL with 3dfx's PCI library inside (`pciFindCard`,
+`pciMapPhysicalToLinear`, MTRR calls). It scans the bus through ports
+CF8h/CFCh itself, maps the card's 16 MB through DPMI 0800h, and from
+then on writes the chip's registers. `glide2x_emu.ovl` beside it is the
+same file byte for byte.
+
+**That DLL only loads under an extender running at ring 0.** Its Watcom
+start-up asks INT 21h 35E9h for a PSP and a flat selector and refuses
+anything that is not a writable segment starting `CD 20`; failing that,
+it accepts only CPL 0, where it uses DOS/4G's own flat selectors 20h
+and 28h. Under a DPMI host DOS/4GW runs at ring 3 and hooks every
+vector itself, so the overlay stops at "Run-time library initialization
+failure: DLL load aborted." -- before any Glide code. Real DOS with
+HIMEM.SYS has no DPMI host and DOS/4GW switches to protected mode
+itself; so does DOSBox, which has none either. w16 runs an extender's
+own switch at CPL 0 since 2026-12-07 (`dos-design.md`, "The program's
+own protected mode as built"), but always answered INT 2Fh 1687h --
+Comanche's NovaLogic extender relies on that under HIMEM. Hence a
+fourth memory manager, **HIMEM, no DPMI host** (`dos_manager=nodpmi`),
+picked 2026-12-11 over a separate DPMI row and over taking DPMI from
+HIMEM itself.
+
+**The rasteriser is most of the work whichever shape is picked.**
+Glide passthrough (DOSBox-X's option, OpenGlide's and nGlide's idea:
+the overlay replaced by a stub that traps each call) saves the PCI bus
+and the chip's registers, not the pixels, and misses a game with Glide
+linked in. The hardware shape costs little more and runs every DOS
+Glide game.
+
+## What real systems do
+
+- **86Box and PCem** emulate the SST-1 (and later chips) at register
+  level and run the guest's own Glide; their rasteriser is MAME's
+  lineage, with a recompiled pixel pipeline per render state.
+- **DOSBox Staging and DOSBox-X** carry MAME's older Voodoo code (GPL
+  there); Staging renders on worker threads, DOSBox-X also offers
+  Glide passthrough to the host's OpenGL.
+- **MAME** (`src/devices/video/voodoo*.cpp`, BSD-3-Clause, Aaron Giles)
+  is the reference for the chip's behaviour: the register table, the
+  FIFO and the pixel pipeline's order.
+- **Windows** ran DOS Glide only in DOS mode; on Windows itself Glide
+  games now go through wrappers (nGlide, dgVoodoo2) -- the call shape.
+- **Linux** had Glide for Linux over `/dev/3dfx`, the hardware shape
+  with a kernel helper mapping the card.
+
+**SaunaOS follows 86Box in shape and writes its own C**, as the rest of
+w16's DOS machine is: the SB16, the VGA and the CD-ROM are each
+emulated hardware the program's own driver drives, not calls trapped.
+MAME's code is read, not copied; the spec (3dfx's "SST-1 Graphics
+Engine" r1.61) where MAME is silent.
+
+## The machine
+
+- **The memory manager.** `HIMEM, no DPMI host`: HIMEM's real mode, no
+  EMS, and INT 2Fh 1687h unanswered, so a DOS extender switches by
+  itself (DOS/4GW, DOS/32A, PMODE/W); a DJGPP program needs its own
+  CWSDPMI, as on real DOS.
+- **The 3D card setting** (`dos_3d`, Retro Launcher's "3D card" row and
+  the DOS window's Machine menu): None by default, or 3dfx Voodoo
+  Graphics. A program without the card pays nothing: no PCI device, no
+  second device window.
+
+## The card
+
+- **On the PCI bus.** Configuration mechanism 1 (CF8h as a dword
+  address latch, CFCh-CFFh its data) and the PCI BIOS (INT 1Ah B101h,
+  B102h, B108h-B10Dh), both reading one table of functions
+  (`pci16.c`): a host bridge at 00:00.0 (Intel 440FX's IDs, as DOSBox
+  and QEMU give) and the card at 00:0B.0 -- vendor 121Ah, device 0001h,
+  revision 2, class 000000h (a pre-2.0 device, as 3dfx's reports), BAR0
+  16 MB prefetchable memory. `initEnable` is configuration register
+  40h, `busSnoop0/1` 44h and 48h.
+- **Its 16 MB window** is the arena's top 16 MB, taken once a process
+  (`lin16_take_top()`), so BAR0's address is that linear address: a
+  raw-switch extender's flat segments reach it, and DPMI 0800h hands it
+  back unchanged, as for the VESA frame buffer. 0-4 MB registers
+  (chip mask in address bits 10-13), 4-8 MB the linear frame buffer,
+  8-16 MB texture memory (write only).
+- **`cpu16`'s device windows are two** (`cpu16_set_mmio()` takes a
+  slot): the VGA's planes and the card. The callbacks take the access's
+  width, so a dword store to a register is one register write, not four
+  bytes; the VGA still sees bytes. Translated code leaves its block for
+  an access in either window, as for the VGA's alone. An x87 load or
+  store in a window goes through a bounce buffer: Glide writes the
+  floating-point vertex registers with `FSTP`.
+- **The chip** (`voodoo16.c`): an FBI with 2 MB of frame buffer and one
+  TMU with 2 MB of texture memory -- the common 4 MB board. The PCI
+  FIFO and the memory FIFO are not modelled: a register write takes
+  effect at once and `status` reports the FIFOs empty and the chip idle
+  (stage 4 revisits this with the thread). `vRetrace` and `status`'s
+  bit 6 count from emulated time at 60 Hz; `swapbufferCMD` with
+  vsync waits for the next retrace's emulated time and counts the
+  pending swaps `status` reports. The DAC answers Glide's detection as
+  an ICS5342 does (MAME's values), through `fbiInit2` when `initEnable`
+  bit 2 remaps it.
+- **Its picture.** `fbiInit0` bit 0 selects the card's output over the
+  VGA's (the pass-through cable). While set, the window shows the front
+  buffer at `videoDimensions`' size, through the CLUT (identity unless
+  the game loads a gamma table) as 5-6-5 colour; the status bar names
+  the mode "3dfx 640x480".
+
+## Stages
+
+1. **The card on the bus, its window, its start-up, its picture**
+   (BUILT 2026-12-11). The memory manager and the setting; PCI; the
+   two-slot window with widths and the x87 bounce; the registers,
+   `status`, `vRetrace`, the DAC, `fbiInit0-4`, `videoDimensions`,
+   `clutData`; the LFB in 16-bit formats (`lfbMode` 0-2, 15, front or
+   back buffer), `fastfillCMD` (clip rectangle, colour and depth),
+   `swapbufferCMD`; the picture. Proof: a host-check program that finds
+   the card both ways, reads its registers, fills, writes the LFB and
+   swaps -- its pixels read back from the window; and Tomb Raider's
+   3Dfx build past `grSstQueryHardware`.
+2. **Triangles without textures.** `triangleCMD`/`ftriangleCMD` with
+   the Voodoo's own setup (12.4 vertices, 12.12 colours, 20.12 Z, the
+   gradients the program wrote), Gouraud, depth (Z and W, the
+   functions), alpha blending and test, fog (table and alpha), chroma
+   key, the 4x4 and 2x2 dithers, the clip rectangle, `fbzColorPath`'s
+   colour combine without the TMU. In the pipeline's order as MAME has
+   it. Proof: pixel-exact host checks against hand-computed spans.
+3. **Textures.** The TMU: every texture format (8-bit, 16-bit, NCC
+   tables, the palette), mipmaps and LOD from the W gradients,
+   perspective correction, point and bilinear filtering, clamp and
+   wrap, the texture combine. Proof: host checks, then Tomb Raider's
+   title and a level drawn.
+4. **Speed on the ASUS.** The budget below decides whether the
+   rasteriser moves to a second thread: the card's register writes
+   queued as its PCI FIFO queues them, `status` busy while the thread
+   draws, `swapbufferCMD` the hand-over. Per-state span functions
+   (86Box's and MAME's trick) only if a measurement asks for them.
+5. **Snapshots and the rest.** The card's state in a snapshot (until
+   then Take snapshot is greyed while a 3D card is fitted), a second
+   TMU (Voodoo boards with 2 MB per TMU), `lfbMode`'s 32-bit and
+   depth formats, and the remaining Glide games the eXo sets hold.
+
+## The speed budget
+
+Tomb Raider draws 640x480, a frame of ~300k pixels with overdraw near
+two, bilinear-filtered and perspective-correct, at the 30 frames a
+second the PlayStation version ran -- ~18 million textured pixels a
+second. A straightforward C pixel loop costs 40-80 host cycles a
+filtered pixel; the ASUS's Broadwell at ~2.2 GHz is 30-55 million a
+second on one core, the CPU emulation already taking most of another.
+So the game is playable on one thread with little margin, and the
+second thread (stage 4) is the plan rather than a maybe. Measure first:
+`w16 --stats` gains the card's pixels and triangles a second.
+
+## What it does not do
+
+- No Voodoo 2, Banshee or Voodoo 3: Glide 2's DOS games target the
+  Voodoo Graphics, and later chips change the register map and add the
+  command FIFO.
+- No SLI, no TV out, no MTRRs (`pciSetMTRR` finds no free one and Glide
+  carries on).
+- No Glide passthrough: the program's own overlay always drives the
+  chip.

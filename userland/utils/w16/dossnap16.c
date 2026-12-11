@@ -79,8 +79,7 @@ static void clear_pointers(struct dos16 *t) {
     c->user = 0;
     c->tick = 0;
     c->lin = 0;
-    c->mmio_rd = 0;
-    c->mmio_wr = 0;
+    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) c->mmio[i].rd = 0, c->mmio[i].wr = 0;
     for (int s = 0; s < CPU16_SREGS; s++) { c->segc[s] = 0; c->rm[s].base = 0; }
     c->rm_tmp.base = 0;
     c->ldt.base = 0;
@@ -99,6 +98,7 @@ static void clear_pointers(struct dos16 *t) {
     t->ln.prompt = 0;
     t->hist = 0;
     t->dpmi = 0;
+    t->voodoo = 0;
     t->xms = 0;
     t->ems = 0;
 }
@@ -144,6 +144,10 @@ int dos16_save(struct dos16 *d, struct snap16_w *w) {
     struct cpu16 *c = &d->cpu;
     if (d->in_slice || c->depth) {
         snap16_fail(w, "the machine is in the middle of an instruction");
+        return -1;
+    }
+    if (d->voodoo) {                                  // docs/design/voodoo-design.md, stage 5
+        snap16_fail(w, "a 3D card's state is not saved yet");
         return -1;
     }
     cpu16_x87_park(c);                                // the x87's state into its image
@@ -222,8 +226,7 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
     c->user = d;
     c->tick = f->tick;
     c->lin = f->lin;
-    c->mmio_rd = f->mmio_rd;
-    c->mmio_wr = f->mmio_wr;
+    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) c->mmio[i].rd = f->mmio[i].rd, c->mmio[i].wr = f->mmio[i].wr;
     d->mem = fresh->mem;
     d->sb.midi_sf2 = fresh->sb.midi_sf2;
     int bad_arena = c->lin_size != f->lin_size || c->lin_origin != f->lin_origin;

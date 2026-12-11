@@ -101,7 +101,7 @@ static int vram_ready(struct dos16 *d) {
     if (g_vram.lfb || g_vram.tried) return g_vram.lfb != 0;
     g_vram.tried = 1;
     int fd = vram_object();
-    uint8_t *top = fd >= 0 ? lin16_take_top(DOS16_VRAM) : 0;
+    uint8_t *top = fd >= 0 ? lin16_take_top(DOS16_VRAM, DOS16_VRAM) : 0;
     const char *why = fd < 0 ? "no shared memory" : !top ? "no room in the arena" : 0;
     g_vram.fd = fd;
     if (!why && map_at(top, DOS16_VRAM, 0) < 0) why = "it would not map";
@@ -542,8 +542,8 @@ int vbe16_snap_load(struct dos16 *d, struct snap16_r *r) {
     uint32_t lin = snap16_ru32(r);
     if (r->err) return -1;
     if (!lin) {
-        // None then, but this process made it since: the top is taken again, its window back on bank 0.
-        if (g_vram.lfb && lin16_take_top(DOS16_VRAM) != g_vram.lfb) {
+        // None then, but this process made it since: its place is taken again, its window back on bank 0.
+        if (g_vram.lfb && lin16_take_at(g_vram.lin, DOS16_VRAM) < 0) {
             snap16_bad(r, "video memory is where the snapshot keeps other memory");
             return -1;
         }

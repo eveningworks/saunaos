@@ -634,7 +634,7 @@ void mouse16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     s->mouse_at[1] = (uint16_t)(m->y - m->miny);
     s->mouse_span[0] = (uint16_t)(m->maxx - m->minx + 1);
     s->mouse_span[1] = (uint16_t)(m->maxy - m->miny + 1);
-    if (m->show < 0 || m->disabled) return;
+    if (m->show < 0 || m->disabled || voodoo16_showing(d)) return;   // the 3D card's picture is not the VGA's
     if (m->excl_on && m->x >= m->excl[0] && m->x <= m->excl[2] && m->y >= m->excl[1] && m->y <= m->excl[3]) return;
     struct vscreen v;
     vscreen_of(d, &v);

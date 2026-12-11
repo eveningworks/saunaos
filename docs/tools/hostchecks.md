@@ -1016,7 +1016,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `ondemand_sweep.py`; w16 is a side project and in no gate.
 - **`dos16_hostcheck.py`** -- w16's DOS machine headless
   (`docs/design/dos-design.md`): `cpu16.c` in real mode, `mz.c`, `dos16.c`,
-  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c`, `vbe16.c`, `snap16.c`, `dossnap16.c` and `cdrom16.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
+  `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c`, `vbe16.c`, `snap16.c`, `dossnap16.c`, `cdrom16.c`, `pci16.c` and `voodoo16.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
   `tools/w16/dos16_check.c`, under ASan and UBSan. A CD-ROM DRIVE TAKES NO WRITES: `tools/w16/dos/cdro.asm`
   over a writable folder as `--cd` and `--d` (every write call 05h or FFh, a read still read, the folder
   as it was; four controls). `--d DIR` is labelled by DIR's name. THE CD-ROM DRIVE: `tools/w16/dos/cdtest.asm`
@@ -1079,7 +1079,12 @@ the rest in the sweep. Each stays a standalone script with its own
   controller and mode blocks, banks 0-4, the scan line and display start,
   WinFuncPtr, 16/24/32 bits, the 8-bit DAC, 102h, the linear bit) and from
   protected mode (`vbelfb.asm`: the frame buffer through DPMI 0800h, the
-  copied protected-mode interface's display start, bank and palette); `pmdos.asm`, a 16-bit DPMI client
+  copied protected-mode interface's display start, bank and palette); THE 3D CARD (`voodoo16.c`,
+  `pci16.c`; `--manager nodpmi --3d voodoo`): `voodoo.asm` -- no DPMI host under `nodpmi`, the PCI BIOS
+  and the card by its IDs, BAR0 through the BIOS and through CF8h/CFCh, sized and put back, initEnable
+  gating fbiInit, the DAC's answer, fastfill, the LFB in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the
+  retrace, FSTP into a register and a register hot under the JIT -- its text translated and interpreted,
+  its picture's pixels with the card's output on, and "NO CARD" without one; twelve controls; `pmdos.asm`, a 16-bit DPMI client
   as Borland's RTM is one (a copy of itself left resident, the "MS-DOS" extension, DOS calls with selectors,
   both DTAs, 0400h's processor, INT 10h's palette with ES a selector, a file read into a mode X plane, #NP
   on a data load, a far CALL and a RETF); `cputest.asm` as a 486 and as a 386, translated and interpreted
@@ -1152,7 +1157,8 @@ the rest in the sweep. Each stays a standalone script with its own
   stops being, that colour, `{at X,Y}` and `{bN}` move and click the mouse
   within it, and one that never held says so at the end; Ultima VII's
   menu, name screen and Journey Onward are driven that way). The machine a program's settings
-  make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem`, `--cpu 386|486`, `--last` for the
+  make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem|nodpmi`, `--cpu 386|486`,
+  `--3d none|voodoo`, `--trace-3d N` for the 3D card's first N accesses, `--last` for the
   last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card
   (BLASTER, the DSP's version, OPL2 against OPL3 by the status bits, the
   MPU-401, the mixer's registers), `tools/w16/dos/emstest.asm` (EMS found
@@ -1248,9 +1254,9 @@ the rest in the sweep. Each stays a standalone script with its own
   runs again translated, each segment ending at a PROT_NONE page (ASan
   cannot see into generated code). `32 jit` first runs a translated
   loop polling a byte only the tick sets, which must end, then a
-  translated loop storing into and loading from an open device window
-  (DOS's planar VGA), every access due at the device, and the same loop
-  with the window closed reaching memory, then a translated loop pushing
+  translated loop storing into and loading from two open device windows
+  (DOS's planar VGA, a 3D card), every access due at its device and a
+  dword one call, and the same loop with the windows closed reaching memory, then a translated loop pushing
   and storing above an expand-down segment's limit and a load below it,
   which must fault at that instruction. `16 jit` and `16 jit seq` do
   the same in a 16-BIT code segment (a Win16 or RTM program's): the cases
@@ -1305,7 +1311,8 @@ the rest in the sweep. Each stays a standalone script with its own
   JIT controls: a limit check and the arena's bound 64 bytes
   late, a store into translated code missed, ADC losing its carry, INC
   claiming CF, a call-out running on past a fault, the dispatcher running
-  past the tick, the device window left unasked; and for 16-bit code an
+  past the tick, a device window left unasked, only the first of two asked
+  (translated, or interpreted); and for 16-bit code an
   address not wrapping at 64 KiB, a push moving ESP's high word, a
   called-out segment load unseen by the rest of the block, a segment's
   limit 64 bytes late, a looping block counting no instruction, a block

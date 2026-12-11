@@ -92,13 +92,14 @@ enum { W16_FROM_RUN, W16_FROM_CHECK, W16_FROM_ASK, W16_FROM_SHOW };
 // day -- Auto (real mode paced, protected mode as fast as it goes), a fixed count of instructions per
 // emulated millisecond from w16_dos_speed_cycles[], or as fast as the host goes -- the sound card it finds,
 // how much memory above the first megabyte, and the memory manager: EMM386 with expanded memory, EMM386
-// NOEMS, both of which put real mode in V86, or HIMEM alone, real mode as the CPU starts it.
+// NOEMS, both of which put real mode in V86, or HIMEM alone, real mode as the CPU starts it -- with
+// w16's DPMI host, or without one, so a DOS extender switches to protected mode by itself.
 enum { W16_DOS_AUTO, W16_DOS_8088, W16_DOS_286, W16_DOS_386SX, W16_DOS_386DX, W16_DOS_486, W16_DOS_PENTIUM,
        W16_DOS_MAX, W16_DOS_SPEED_COUNT };
 extern const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT];   // 0 for Auto and As fast as it goes
 enum { W16_SB16, W16_SBPRO2, W16_SB2, W16_ADLIB, W16_SPEAKER, W16_DOS_SOUND_COUNT };
 enum { W16_MEM_4, W16_MEM_8, W16_MEM_16, W16_MEM_32, W16_MEM_64, W16_DOS_MEM_COUNT };
-enum { W16_MGR_EMM386, W16_MGR_NOEMS, W16_MGR_HIMEM, W16_DOS_MGR_COUNT };
+enum { W16_MGR_EMM386, W16_MGR_NOEMS, W16_MGR_HIMEM, W16_MGR_NODPMI, W16_DOS_MGR_COUNT };
 extern const uint32_t w16_dos_mem_mb[W16_DOS_MEM_COUNT];
 // Their names as a person reads them -- Retro Launcher's panel and the DOS window's Machine menu -- and the
 // short ones a row's current value shows.
@@ -115,6 +116,9 @@ extern const char *const w16_dos_fit_names[W16_FIT_COUNT];        // "Fit the sc
 // The processor a DOS program finds (DOSBox's cputype): a 486, or a 386 for a program that needs one.
 enum { W16_CPU_386, W16_CPU_486, W16_DOS_CPU_COUNT };
 extern const char *const w16_dos_cpu_names[W16_DOS_CPU_COUNT];    // "386", "486"
+// The 3D card beside the VGA: none, or a 3dfx Voodoo Graphics for Glide games (docs/design/voodoo-design.md).
+enum { W16_3D_NONE, W16_3D_VOODOO, W16_DOS_3D_COUNT };
+extern const char *const w16_dos_3d_names[W16_DOS_3D_COUNT];      // "None", "3dfx Voodoo Graphics"
 
 struct w16_prefs {
     int scale;                       // W16_SCALE_*
@@ -154,6 +158,7 @@ struct w16_prefs {
     int dos_memory;                  // W16_MEM_*: extended memory, XMS and DPMI together
     int dos_manager;                 // W16_MGR_*: EMS at INT 67h, and V86 mode or real mode
     int dos_cpu;                     // W16_CPU_*
+    int dos_3d;                      // W16_3D_*
     int dos_fullscreen;              // the DOS window opens fullscreen: Alt+Enter's last word, kept
     int dos_fit;                     // W16_FIT_*: how fullscreen's picture is sized
     int dos_lock;                    // the pointer locks once the program takes the mouse: Ctrl+F10's last word, kept
@@ -168,10 +173,10 @@ enum w16_prog_key {
     W16K_SCALE, W16K_FRAME, W16K_VERSION, W16K_ON_FAULT, W16K_TRACE, W16K_DRIVE_C, W16K_METHOD,
     W16K_FONTS, W16K_SOUNDS, W16K_HELP, W16K_COLORS, W16K_MISSING, W16K_CD, W16K_CD_LETTER, W16K_JIT,
     W16K_DOS_SPEED, W16K_DOS_SOUND, W16K_DOS_MEMORY, W16K_DOS_MANAGER, W16K_DOS_FULLSCREEN, W16K_DOS_FIT,
-    W16K_DOS_LOCK, W16K_DOS_CPU, W16K_FLOPPY, W16K_EFFECT, W16K_PROGRAM_END = W16K_EFFECT + UCRT_PREF_KEY_COUNT,
+    W16K_DOS_LOCK, W16K_DOS_CPU, W16K_DOS_3D, W16K_FLOPPY, W16K_EFFECT, W16K_PROGRAM_END = W16K_EFFECT + UCRT_PREF_KEY_COUNT,
 };
 #define W16_EFFECT_BIT W16K_EFFECT
-#define W16_EFFECT_MASK (((1u << UCRT_PREF_KEY_COUNT) - 1) << W16_EFFECT_BIT)
+#define W16_EFFECT_MASK (((1ull << UCRT_PREF_KEY_COUNT) - 1) << W16_EFFECT_BIT)
 
 // The keys a program's own file may override, and the whole defaults table.
 extern const struct uprefs w16_prefs_defaults;
@@ -220,11 +225,11 @@ void w16_prefs_fill(struct w16_prefs *p);
 void w16_prefs_load(struct w16_prefs *p, const char *exe);
 
 // Which of the per-program keys `exe`'s own file sets, as a bit each.
-unsigned w16_prefs_overridden(const char *exe);
+uint64_t w16_prefs_overridden(const char *exe);
 
 // Writes `exe`'s overrides file: the keys in `mask` from `p`, nothing else
 // (an empty mask removes it). 0, or -1 when it could not be written.
-int w16_prefs_save_program(const char *exe, const struct w16_prefs *p, unsigned mask);
+int w16_prefs_save_program(const char *exe, const struct w16_prefs *p, uint64_t mask);
 
 // `exe`'s own screen effect: "off" (the look kept), a preset by its
 // ucrt_effect_word, or "custom" (on, the look the file holds), its other
@@ -235,7 +240,7 @@ int w16_prefs_save_effect(const char *exe, const char *word);
 // other overrides untouched -- for hlpbroker, saving what a sandboxed w16's window changed. Only the keys
 // in `allowed` (a bit per enum w16_prog_key) and only a word the key takes: 0, or -1 for anything else
 // and for a file that could not be written.
-int w16_prefs_save_word(const char *exe, const char *key, const char *word, unsigned allowed);
+int w16_prefs_save_word(const char *exe, const char *key, const char *word, uint64_t allowed);
 // One of the DEFAULTS' keys set to `word` for every program -- for hlpbroker, saving what a sandboxed w16's
 // window changed. Only `dos_fps` (on, off): 0, or -1 for anything else and for a file that could not be written.
 int w16_prefs_save_default_word(const char *key, const char *word);

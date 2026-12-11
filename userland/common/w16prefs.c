@@ -33,8 +33,9 @@ static const char *const DOS_SPEED_WORDS[] = { "auto", "8088", "286", "386sx", "
 static const char *const DOS_SOUND_WORDS[] = { "sb16", "sbpro2", "sb2", "adlib", "speaker" };
 static const char *const DOS_MEM_WORDS[] = { "4", "8", "16", "32", "64" };
 static const char *const DOS_FIT_WORDS[] = { "fit", "whole" };
-static const char *const DOS_MGR_WORDS[] = { "emm386", "noems", "himem" };
+static const char *const DOS_MGR_WORDS[] = { "emm386", "noems", "himem", "nodpmi" };
 static const char *const DOS_CPU_WORDS[] = { "386", "486" };
+static const char *const DOS_3D_WORDS[] = { "none", "voodoo" };
 // Instructions per emulated millisecond, roughly as DOSBox's cycles for each machine; the 386SX is the
 // 3000 w16 ran everything at before there was a choice.
 const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT] = { 0, 300, 1500, 3000, 7800, 26800, 60000, 0 };
@@ -49,10 +50,11 @@ const char *const w16_dos_sound_names[W16_DOS_SOUND_COUNT] = { "Sound Blaster 16
                                                                "Sound Blaster 2.0", "AdLib only", "PC speaker only" };
 const char *const w16_dos_mem_names[W16_DOS_MEM_COUNT] = { "4 MB", "8 MB", "16 MB", "32 MB", "64 MB" };
 const char *const w16_dos_mgr_names[W16_DOS_MGR_COUNT] = { "EMM386: EMS, V86 mode", "EMM386 NOEMS: V86 mode",
-                                                           "HIMEM only: real mode" };
-const char *const w16_dos_mgr_short[W16_DOS_MGR_COUNT] = { "EMM386", "EMM386 NOEMS", "HIMEM only" };
+                                                           "HIMEM only: real mode", "HIMEM, no DPMI host" };
+const char *const w16_dos_mgr_short[W16_DOS_MGR_COUNT] = { "EMM386", "EMM386 NOEMS", "HIMEM only", "HIMEM, no DPMI" };
 const char *const w16_dos_fit_names[W16_FIT_COUNT] = { "Fit the screen", "Whole steps" };
 const char *const w16_dos_cpu_names[W16_DOS_CPU_COUNT] = { "386", "486" };
+const char *const w16_dos_3d_names[W16_DOS_3D_COUNT] = { "None", "3dfx Voodoo Graphics" };
 
 static int is_abs_path(const char *v) { return v[0] == '/' || v[0] == 0; }
 
@@ -118,6 +120,7 @@ const struct upref w16_prefs_keys[] = {
     [W16K_DOS_LOCK] = UPREF_BOOL_KEY("dos_lock", struct w16_prefs, dos_lock, 0),
     [W16K_DOS_CPU] = UPREF_WORD_KEY("dos_cpu", struct w16_prefs, dos_cpu, DOS_CPU_WORDS, W16_DOS_CPU_COUNT,
                                     W16_CPU_486),
+    [W16K_DOS_3D] = UPREF_WORD_KEY("dos_3d", struct w16_prefs, dos_3d, DOS_3D_WORDS, W16_DOS_3D_COUNT, W16_3D_NONE),
     [W16K_FLOPPY] = UPREF_TEXT_KEY("floppy", struct w16_prefs, floppy, "", is_abs_path),
     [W16K_EFFECT] = UCRT_PREF_KEYS(struct w16_prefs, effect, crt),
     [W16K_PROGRAM_END] =
@@ -136,7 +139,7 @@ const struct upref w16_prefs_keys[] = {
     LABEL_KEY(p, 12), LABEL_KEY(q, 13), LABEL_KEY(r, 14), LABEL_KEY(s, 15), LABEL_KEY(t, 16), LABEL_KEY(u, 17),
     LABEL_KEY(v, 18), LABEL_KEY(w, 19), LABEL_KEY(x, 20), LABEL_KEY(y, 21),
 };
-_Static_assert(W16K_PROGRAM_END <= 32, "a program's keys are bits of w16_prefs_overridden()'s unsigned");
+_Static_assert(W16K_PROGRAM_END <= 64, "a program's keys are bits of w16_prefs_overridden()'s uint64_t");
 const int w16_prefs_program_keys = W16K_PROGRAM_END;
 const struct uprefs w16_prefs_defaults = {
     W16_CONF, w16_prefs_keys, (int)(sizeof w16_prefs_keys / sizeof w16_prefs_keys[0])
@@ -258,21 +261,21 @@ void w16_prefs_load(struct w16_prefs *p, const char *exe) {
     w16_prefs_fill(p);
 }
 
-unsigned w16_prefs_overridden(const char *exe) {
+uint64_t w16_prefs_overridden(const char *exe) {
     char path[W16_PROG_PATH], v[W16_PATH_MAX];
     w16_prog_conf(exe, path, sizeof path);
-    unsigned mask = 0;
+    uint64_t mask = 0;
     for (int i = 0; i < w16_prefs_program_keys; i++)
-        if (uconf_get(path, w16_prefs_keys[i].key, v, sizeof v)) mask |= 1u << i;
+        if (uconf_get(path, w16_prefs_keys[i].key, v, sizeof v)) mask |= 1ull << i;
     return mask;
 }
 
-int w16_prefs_save_program(const char *exe, const struct w16_prefs *p, unsigned mask) {
+int w16_prefs_save_program(const char *exe, const struct w16_prefs *p, uint64_t mask) {
     char path[W16_PROG_PATH];
     w16_prog_conf(exe, path, sizeof path);
     int ok = 1;
     for (int i = 0; i < w16_prefs_program_keys; i++) {
-        if (mask & (1u << i)) {
+        if (mask & (1ull << i)) {
             const struct uprefs one = { path, &w16_prefs_keys[i], 1 };
             if (uprefs_save(&one, p, 0) < 0) ok = 0;
         } else {
@@ -300,11 +303,11 @@ const char *w16_prefs_word(int k, int value) {
     return 0;
 }
 
-int w16_prefs_save_word(const char *exe, const char *key, const char *word, unsigned allowed) {
+int w16_prefs_save_word(const char *exe, const char *key, const char *word, uint64_t allowed) {
     for (int k = 0; k < w16_prefs_program_keys; k++) {
         const struct upref *u = &w16_prefs_keys[k];
         if (strcmp(u->key, key)) continue;
-        if (!(allowed & (1u << k)) || (u->type != UPREF_BOOL && u->type != UPREF_WORD)) return -1;
+        if (!(allowed & (1ull << k)) || (u->type != UPREF_BOOL && u->type != UPREF_WORD)) return -1;
         int v = -1;
         if (u->type == UPREF_BOOL) v = !strcmp(word, "on") ? 1 : !strcmp(word, "off") ? 0 : -1;
         else
@@ -314,7 +317,7 @@ int w16_prefs_save_word(const char *exe, const char *key, const char *word, unsi
         static struct w16_prefs own;                 // ~3 KB with the drives: not on the stack
         w16_prefs_load(&own, exe);
         *(int *)((char *)&own + u->off) = v;
-        return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | 1u << k);
+        return w16_prefs_save_program(exe, &own, w16_prefs_overridden(exe) | 1ull << k);
     }
     return -1;
 }

@@ -1317,22 +1317,32 @@ static int cs32_back_test(void) {
     return ok ? 0 : 1;
 }
 
-// A device window (DOS's planar VGA) reached from translated code: a loop storing into the window
-// and reading it back must reach mmio_wr and mmio_rd every time -- the arena's bytes never -- while
-// the JIT runs the loop; then, the window closed, the same loop must write the arena. 0 when so.
-static unsigned g_mmio_w, g_mmio_r;
-static void mmio_w(struct cpu16 *c, uint32_t off, uint8_t v) { (void)c; (void)v; if (off == 0x1010) g_mmio_w++; }
-static uint8_t mmio_r(struct cpu16 *c, uint32_t off) { (void)c; if (off == 0x1020) g_mmio_r++; return 0x5A; }
+// Device windows (DOS's planar VGA, a 3D card) reached from translated code: a loop storing into
+// both and reading one back must reach their rd/wr every time -- the arena's bytes never -- while the
+// JIT runs the loop, a dword store as ONE call of width 4; then, the windows closed, the same loop
+// must write the arena. 0 when so.
+static unsigned g_mmio_w, g_mmio_r, g_mmio_w4;
+static void mmio_w(struct cpu16 *c, uint32_t off, uint32_t v, unsigned size) {
+    (void)c; (void)v;
+    if (off == 0x1010 && size == 1) g_mmio_w++;
+    if (off == 0x3010 && size == 4 && v == (v & 0xFF)) g_mmio_w4++;
+}
+static uint32_t mmio_r(struct cpu16 *c, uint32_t off, unsigned size) {
+    (void)c;
+    if (off == 0x1020 && size == 1) g_mmio_r++;
+    return 0x5A;
+}
 static int jit_mmio_test(void) {
     struct cpu16 *c = &g_jca;
     static struct cpu16_desc desc[CPU16_MAX_DESC];
     static const uint8_t loop[] = {
         0xB9, 0x40, 0x00, 0x00, 0x00,               // mov ecx, 64
-        0x88, 0x0D, 0x10, 0x10, 0x00, 0x00,         // l: mov [1010h], cl     (the window)
-        0x8A, 0x05, 0x20, 0x10, 0x00, 0x00,         // mov al, [1020h]        (the window)
+        0x88, 0x0D, 0x10, 0x10, 0x00, 0x00,         // l: mov [1010h], cl     (the VGA's window)
+        0x89, 0x0D, 0x10, 0x30, 0x00, 0x00,         // mov [3010h], ecx       (the card's window)
+        0x8A, 0x05, 0x20, 0x10, 0x00, 0x00,         // mov al, [1020h]        (the VGA's window)
         0x00, 0x05, 0x00, 0x20, 0x00, 0x00,         // add [2000h], al        (plain memory)
         0x49,                                       // dec ecx
-        0x75, 0xEB,                                 // jnz l
+        0x75, 0xE5,                                 // jnz l
         0xF4 };                                     // hlt
     int ok = 1;
     for (int open = 1; open >= 0; open--) {
@@ -1349,10 +1359,15 @@ static int jit_mmio_test(void) {
         c->lin = g_arena_j;
         c->lin_size = JARENA;
         c->lin_origin = 0x80000000u;
-        c->mmio_rd = mmio_r;
-        c->mmio_wr = mmio_w;
-        cpu16_set_mmio(c, 0, 0);
-        if (open) cpu16_set_mmio(c, 0x1000, 0x100);
+        for (int k = 0; k < CPU16_MMIO_SLOTS; k++) {
+            c->mmio[k].rd = mmio_r;
+            c->mmio[k].wr = mmio_w;
+            cpu16_set_mmio(c, k, 0, 0);
+        }
+        if (open) {
+            cpu16_set_mmio(c, CPU16_MMIO_VGA, 0x1000, 0x100);
+            cpu16_set_mmio(c, CPU16_MMIO_3D, 0x3000, 0x100);
+        }
         c->sreg[S_CS] = SEL(E_CODE);
         c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = SEL(E_DATA);
         c->sreg[S_SS] = SEL(E_STACK);
@@ -1364,23 +1379,27 @@ static int jit_mmio_test(void) {
         c->tick = 0;
         for (int i = 0; i < CPU16_SREGS; i++) c->segc[i] = 0;
         cpu16_desc_changed(c);
-        g_mmio_w = g_mmio_r = 0;
+        g_mmio_w = g_mmio_r = g_mmio_w4 = 0;
         uint64_t ran = jit16_stats(c)->run_insns;
         cpu16_run(c, 100000);
         ran = jit16_stats(c)->run_insns - ran;
         int done = c->fault == FAULT_HLT && c->ip == sizeof loop;
-        int good = open ? done && g_mmio_w == 64 && g_mmio_r == 64 && g_arena_j[0x1010] == 0 && g_arena_j[0x2000] == 0x80
-                        : done && g_mmio_w == 0 && g_mmio_r == 0 && g_arena_j[0x1010] == 1;
+        int good = open ? done && g_mmio_w == 64 && g_mmio_w4 == 64 && g_mmio_r == 64 && g_arena_j[0x1010] == 0 &&
+                              g_arena_j[0x3010] == 0 && g_arena_j[0x2000] == 0x80
+                        : done && g_mmio_w == 0 && g_mmio_w4 == 0 && g_mmio_r == 0 && g_arena_j[0x1010] == 1 &&
+                              g_arena_j[0x3010] == 1;
         good = good && ran > 64;                    // the loop ran translated, not only interpreted
-        printf("%s jit: %s (%u stores and %u loads reached the device, %llu instructions translated)\n",
-               good ? "ok  " : "FAIL", open ? "an open device window takes every access"
-                                           : "a closed device window takes none",
-               g_mmio_w, g_mmio_r, (unsigned long long)ran);
+        printf("%s jit: %s (%u byte and %u dword stores and %u loads reached the devices, %llu instructions "
+               "translated)\n", good ? "ok  " : "FAIL", open ? "open device windows take every access"
+                                                            : "closed device windows take none",
+               g_mmio_w, g_mmio_w4, g_mmio_r, (unsigned long long)ran);
         ok = ok && good;
     }
-    cpu16_set_mmio(c, 0, 0);
-    c->mmio_rd = 0;
-    c->mmio_wr = 0;
+    for (int k = 0; k < CPU16_MMIO_SLOTS; k++) {
+        cpu16_set_mmio(c, k, 0, 0);
+        c->mmio[k].rd = 0;
+        c->mmio[k].wr = 0;
+    }
     return ok ? 0 : 1;
 }
 
@@ -1413,7 +1432,7 @@ static int jit_down_test(void) {
     c->lin = g_arena_j;
     c->lin_size = JARENA;
     c->lin_origin = 0x80000000u;
-    cpu16_set_mmio(c, 0, 0);
+    for (int k = 0; k < CPU16_MMIO_SLOTS; k++) cpu16_set_mmio(c, k, 0, 0);
     c->sreg[S_CS] = SEL(E_CODE);
     c->sreg[S_DS] = c->sreg[S_ES] = c->sreg[S_FS] = c->sreg[S_GS] = c->sreg[S_SS] = SEL(E_DATA);
     c->flags = 0x0202;

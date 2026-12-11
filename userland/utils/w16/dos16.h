@@ -25,6 +25,7 @@
 #define DOS16_BIOS_SEG   0xF000u     // the stubs every default vector points at
 #define DOS16_MEM_SIZE   0x110000u   // the first megabyte and the HMA: what real mode can address with A20 on
 #define DOS16_VRAM       (8u << 20)  // the SVGA's video memory (vbe16.c): A000's window and the linear frame buffer
+#define VOODOO16_WINDOW  (16u << 20) // a 3D card's memory window (voodoo16.c): registers, frame buffer, textures
 
 // The text screen: 80x25 cells of character and attribute, mode 3's -- and up to DOS16_ROWS_MAX rows
 // when a program loads a shorter font (80x50 with the 8x8, 80x28 with the 8x14) into the VGA's 400 lines.
@@ -69,19 +70,24 @@ enum {
 
 // THE MACHINE A PROGRAM'S SETTINGS CHOOSE (dos16_set_machine(), after dos16_init()): the sound card --
 // DOSBox's set, each answering as that card did -- how much memory above the first megabyte XMS, DPMI
-// and EMS may draw from the arena together, the memory manager (EMM386 with or without EMS, or HIMEM)
-// and the processor.
+// and EMS may draw from the arena together, the memory manager (EMM386 with or without EMS, or HIMEM),
+// the processor and the 3D card.
 enum dos16_card { DOS16_CARD_SB16, DOS16_CARD_SBPRO2, DOS16_CARD_SB2, DOS16_CARD_ADLIB, DOS16_CARD_SPEAKER };
 // The memory manager, as CONFIG.SYS loaded one: EMM386 gives EMS (ems16.c) and, with NOEMS too, runs DOS
 // in V86 mode (cpu16's `v86`), where DOS/32A and PMODE/W ask the DPMI host; HIMEM alone leaves real mode.
-enum dos16_manager { DOS16_EMM386, DOS16_NOEMS, DOS16_HIMEM };
+// NODPMI is HIMEM with no DPMI host either, as real DOS had none: INT 2Fh 1687h unanswered, so a DOS
+// extender switches to protected mode by itself, at ring 0 -- 3dfx's glide2x.ovl loads only so.
+enum dos16_manager { DOS16_EMM386, DOS16_NOEMS, DOS16_HIMEM, DOS16_NODPMI };
 // The processor: a 486 unless the program is set to a 386 (cpu16.h's cpu386).
 enum dos16_cpu { DOS16_CPU_486, DOS16_CPU_386 };
+// The 3D card on the PCI bus beside the VGA: none, or a 3dfx Voodoo Graphics (voodoo16.c).
+enum dos16_3d { DOS16_3D_NONE, DOS16_3D_VOODOO };
 struct dos16_machine {
     uint8_t card;               // enum dos16_card
     uint8_t manager;            // enum dos16_manager
     uint32_t mem_mb;            // extended memory, XMS + DPMI + EMS together
     uint8_t cpu;                // enum dos16_cpu
+    uint8_t card3d;             // enum dos16_3d
 };
 #define DOS16_MEM_MB_DEFAULT 16u
 
@@ -475,7 +481,10 @@ struct dos16 {
     // The machine (dos16_set_machine()): the card, EMS's driver (ems16.c; NULL when it is off), and the
     // bytes of the arena XMS, DPMI and EMS hold now, at most, and may hold together (dos16_ext_room()).
     uint8_t card;
+    uint8_t no_dpmi;            // DOS16_NODPMI: INT 2Fh 1687h unanswered
     struct dos16_ems *ems;
+    struct voodoo16 *voodoo;    // voodoo16.c: the 3D card, or NULL when none is fitted
+    uint32_t pci_addr;          // pci16.c: CF8h's address latch
     uint32_t ext_cap;
     uint32_t ext_held[DOS16_EXT_KINDS], ext_peak[DOS16_EXT_KINDS];
     // What the program used (dos16_used()), in the order first seen: a kind, and a mode's number.
@@ -864,5 +873,24 @@ void vbe16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 uint32_t vbe16_raw_get(const struct dos16 *d, unsigned x, unsigned y);
 void vbe16_pixel_put(struct dos16 *d, unsigned x, unsigned y, uint8_t colour);
 uint8_t vbe16_pixel_get(const struct dos16 *d, unsigned x, unsigned y);
+
+// pci16.c: the PCI bus -- configuration mechanism 1 at ports CF8h-CFFh (1 when the port is the bus's)
+// and the PCI BIOS, INT 1Ah AH=B1h -- over a host bridge and the 3D card when one is fitted.
+int pci16_io(struct dos16 *d, uint16_t port, unsigned size, int out, uint32_t *val);
+int pci16_int1a(struct dos16 *d);
+
+// voodoo16.c: a 3dfx Voodoo Graphics (docs/design/voodoo-design.md). Fitted by dos16_set_machine() --
+// its memory window the arena's top 16 MB, taken once a process -- and taken out with the machine; its
+// PCI configuration space; the emulated millisecond's housekeeping (a swap due at a retrace); and its
+// picture, which replaces the VGA's while its pass-through bit says so.
+int voodoo16_install(struct dos16 *d);           // 0, or -1: no memory or no room in the arena, no card
+void voodoo16_free(struct dos16 *d);
+uint32_t voodoo16_cfg_read(struct dos16 *d, unsigned reg);           // the dword at `reg` (a multiple of 4)
+void voodoo16_cfg_write(struct dos16 *d, unsigned reg, uint32_t v, uint32_t mask);   // the bytes `mask` names
+void voodoo16_tick(struct dos16 *d);
+int voodoo16_showing(const struct dos16 *d);
+void voodoo16_snapshot(const struct dos16 *d, struct dos16_screen *s);
+uint32_t voodoo16_window(void);                  // BAR0: the window's linear (and physical) address; 0 none
+extern unsigned voodoo16_trace;                  // the register and config accesses still to print to stderr
 
 #endif

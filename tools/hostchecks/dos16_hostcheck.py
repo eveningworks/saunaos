@@ -130,6 +130,12 @@ What it asserts:
     tools/w16/dos/vbelfb.asm, a DPMI client: the frame buffer mapped by 0800h, and 4F0Ah's
     protected-mode code copied and called for the display start, the bank (a pixel through A000
     read back through the frame buffer) and the palette, each read at the pixel it puts on screen
+  - THE 3D CARD (voodoo16.c, pci16.c; `--manager nodpmi --3d voodoo`): tools/w16/dos/voodoo.asm --
+    no DPMI host under `nodpmi`, the PCI BIOS, the card by its IDs, BAR0 through the BIOS and through
+    CF8h/CFCh, sized and put back, initEnable gating fbiInit, the DAC's answer, fastfill, the LFB written
+    and read in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the retrace, a float stored by FSTP and a register
+    hot under the JIT -- its text when it leaves the output off, translated and interpreted, its picture
+    when it turns it on (the status line's "3dfx 640x480"), and "NO CARD" on a machine without one
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -177,7 +183,7 @@ W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
            "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
-           "vbe16.c", "snap16.c", "dossnap16.c", "cdrom16.c"]
+           "vbe16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
            "snap16.h", "dossnap16.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
@@ -196,7 +202,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
            "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
-           "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm"]
+           "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm",
+           "tools/w16/dos/voodoo.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -241,6 +248,30 @@ CD_MEDIA = ("usnd.c", "usnd_wav.c", "usnd_flac.c", "usnd_mp3.c", "usnd_mp2.c", "
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
+    ("a dword into the 3D card's window goes as four bytes", "cpu16.c",
+     "    if (at - m->lo <= m->len - size) { m->wr(c, at, v, size); return; }",
+     "    if (0) { m->wr(c, at, v, size); return; }", "voodoo"),
+    ("the x87 stores past a device's window", "cpu16_x87.c",
+     "    if (!c->mmio_on || cpu16_mmio_hit(c, p, len) < 0) {", "    if (1) {", "voodoo"),
+    ("an x87 operand by its selector's value, not its register", "cpu16_x87.c",
+     "        p = cpu16_ptr_sreg(c, seg, off, len, !reads_only(op, reg));",
+     "        p = cpu16_ptr32(c, c->sreg[seg], off, len, !reads_only(op, reg));", "voodoo"),
+    ("HIMEM with no DPMI host has one", "dosdpmi16.c", "    if (ax == 0x1687 && !d->no_dpmi) {",
+     "    if (ax == 0x1687) {", "voodoo"),
+    ("CF8h's latch a byte at a time", "pci16.c", "    if (port == 0xCF8 && size == 4) {",
+     "    if (port == 0xCF8 && size == 1) {", "voodoo"),
+    ("the DAC answers nothing", "voodoo16.c", "    case 0x0B: v->dac_read = 0x79; break;\n", "", "voodoo"),
+    ("a swap at the retrace never happens", "voodoo16.c", "        swap_now(v);\n        done++;",
+     "        done++;", "voodoo"),
+    ("a second swap at the retrace replaces the first", "voodoo16.c",
+     "    v->swap_wait[v->nwait++] = bits(data, 1, 8)", "    v->nwait = 0;\n    v->swap_wait[v->nwait++] = bits(data, 1, 8)",
+     "voodoo"),
+    ("a byte into a pixel writes the whole pixel", "voodoo16.c", "        if (n == 2 && half != 0xFFFF) {",
+     "        if (0) {", "voodoo"),
+    ("an access across two dwords goes as one", "voodoo16.c",
+     "    if ((at & 3) + size > 4) {\n        unsigned lo = 4 - (at & 3);\n        win_wr(",
+     "    if (0) {\n        unsigned lo = 4 - (at & 3);\n        win_wr(", "voodoo"),
+    ("the card's picture is the VGA's", "vgacard16.c", "    if (voodoo16_showing(d)) {", "    if (0) {", "voodoo"),
     ("a nested DPMI client is refused", "dosdpmi16.c", "if (parent && !parent->resident && !parent->child",
      "if (0 && parent && !parent->resident && !parent->child", "nestdpmi"),
     ("a parent's callback runs as the child it came under", "dosdpmi16.c",
@@ -650,7 +681,8 @@ CONTROLS = [
      "gpmjit"),
     ("4Ah moves PSP:2", "dos16.c", "    return ok(d);                                      // PSP:2 stays",
      "    wr16(d, at(d->psp, 2), (uint16_t)(d->psp + c->r[R_BX].w));\n    return ok(d);   // PSP:2 stays", "v86"),
-    ("HIMEM alone is V86 too", "dosmach16.c", "    d->cpu.v86 = mgr != DOS16_HIMEM;", "    d->cpu.v86 = 1;", "v86"),
+    ("HIMEM alone is V86 too", "dosmach16.c", "    d->cpu.v86 = mgr != DOS16_HIMEM && mgr != DOS16_NODPMI;",
+     "    d->cpu.v86 = 1;", "v86"),
     ("a look for EMM386 never noted", "dos16.c",
      "        if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look\n",
      "", "refuse"),
@@ -728,6 +760,7 @@ EXPECT = {
     "crit": ("ended 0", ["CRIT OK"], (1, 0)),
     "tsr27": ("ended 0", ["TSR27 OK"], (1, 0)),
     "cdro": ("ended 0", ["CDRO OK"], (1, 0)),
+    "voodoo": ("ended 0", ["NO DPMI HOST", "VOODOO OK"], (2, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
 }
@@ -872,11 +905,13 @@ ARGS = {
     "unreal": ["--manager", "himem"],
     "rawpm": ["--manager", "himem"],
     "gpmjit": ["--manager", "himem"],
+    # the 3D card, its output left off so DOS's screen shows (voodoo_checks() has the picture)
+    "voodoo": ["off", "--manager", "nodpmi", "--3d", "voodoo"],
     # drive A:'s image, made by assemble() beside it ("@" names one of its files)
     "int13test": ["--floppy", "@int13img"],
 }
 # ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
-INTERPRETED = ("unreal", "rawpm", "gpmjit")
+INTERPRETED = ("unreal", "rawpm", "gpmjit", "voodoo")
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions
 TIMING = {
@@ -1189,6 +1224,37 @@ def vbe_checks(exe, path, lfb_path):
         else:
             print(f"  ok  {key}: {mode[4:] if mode else 'the blocks'}, its checks passed"
                   + (f" and {len(want)} pixels are as drawn" if want else ""))
+    return fails
+
+
+# voodoo.com's picture with the card's output on: the back buffer it filled green, its red square, the
+# LFB's pixels (tools/w16/dos/voodoo.asm).
+VOODOO_PIXELS = {(5, 5): "00ff00", (15, 15): "ff0000", (25, 15): "00ff00", (200, 100): "ffff00",
+                 (300, 100): "ff0000", (301, 100): "00ff00", (401, 100): "0000ff", (402, 100): "ff0000",
+                 (639, 479): "00ff00"}
+
+
+def voodoo_checks(exe, files, tmp):
+    """The card's picture once voodoo.com turns its output on; a machine with no card, with a DPMI host."""
+    fails = []
+    probe = ";".join(f"{x},{y}" for x, y in VOODOO_PIXELS)
+    out = subprocess.run([exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo", "--probe", probe],
+                         capture_output=True, text=True, errors="replace")
+    lines = out.stdout.splitlines()
+    got = {(int(m.group(1)), int(m.group(2))): m.group(3)
+           for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
+    bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in VOODOO_PIXELS.items()
+           if got.get((x, y)) != c]
+    if out.returncode or "ended 0" not in lines or "gfx 3dfx 640x480 65536" not in lines or bad:
+        fails.append(("voodoo", "voodoo: the card's picture ran as " + " / ".join(ln for ln in lines if not
+                      ln.startswith("pixel")) + (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")))
+    else:
+        print(f"  ok  voodoo: the card's output shown, 3dfx 640x480, and {len(VOODOO_PIXELS)} pixels as drawn")
+    end, rows, _, _ = run_rows(exe, [files["voodoo"], "--manager", "himem"])
+    if end != "ended 2" or rows != ["DPMI HOST", "NO CARD"]:
+        fails.append(("voodoo", f"voodoo: with no card under HIMEM: {end}, {rows}"))
+    else:
+        print("  ok  voodoo: no card fitted -- the PCI BIOS finds none, and HIMEM keeps its DPMI host")
     return fails
 
 
@@ -2304,6 +2370,7 @@ def sections(msdos=True):
             ("machine", is_(*MACHINE_KEYS), _listed(machine_checks)),
             ("snapshot", lambda k: k.startswith("snap"), _listed(snapshot_checks)),
             ("cd", is_("cd"), _listed(lambda e, f, t: cd_checks(e, f["cdtest"], t))),
+            ("voodoo pictures", is_("voodoo"), _listed(voodoo_checks)),
             ("findorder", is_("findorder"), _listed(find_order_checks))]
     if msdos:                                          # no control breaks only these: the normal run's alone
         out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),

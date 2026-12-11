@@ -144,11 +144,55 @@ void cpu16_set_real(struct cpu16 *c, int on) {
     cpu16_desc_changed(c);
 }
 
-void cpu16_set_mmio(struct cpu16 *c, uint32_t lo, uint32_t len) {
-    if (c->mmio_lo == lo && c->mmio_len == len) return;
-    c->mmio_lo = lo;
-    c->mmio_len = len;
+void cpu16_set_mmio(struct cpu16 *c, int slot, uint32_t lo, uint32_t len) {
+    struct cpu16_mmio *m = &c->mmio[slot];
+    if (m->lo == lo && m->len == len) return;
+    m->lo = lo;
+    m->len = len;
+    c->mmio_on = 0;
+    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) c->mmio_on |= c->mmio[i].len != 0;
     if (c->jit) jit16_flush(c);
+}
+
+int cpu16_mmio_hit(const struct cpu16 *c, const uint8_t *p, uint32_t len) {
+    uint64_t off = (uintptr_t)p - (uintptr_t)c->lin;
+    if (off >= c->lin_size) return -1;                    // outside the arena, where no window is
+    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) {
+        const struct cpu16_mmio *m = &c->mmio[i];
+        if (m->len && off + len > m->lo && off < (uint64_t)m->lo + m->len) return i;
+    }
+    return -1;
+}
+
+static int mmio_slot_of(const struct cpu16 *c, uint32_t at) {
+    for (int i = 0; i < CPU16_MMIO_SLOTS; i++)
+        if (at - c->mmio[i].lo < c->mmio[i].len) return i;
+    return -1;
+}
+
+uint32_t cpu16_mmio_load(struct cpu16 *c, int slot, const uint8_t *p, unsigned size) {
+    const struct cpu16_mmio *m = &c->mmio[slot];
+    uint32_t at = (uint32_t)((uintptr_t)p - (uintptr_t)c->lin);
+    cpu16_x87_park(c);
+    if (at - m->lo <= m->len - size) return m->rd(c, at, size);
+    uint32_t v = 0;
+    for (unsigned i = 0; i < size; i++) {
+        int k = mmio_slot_of(c, at + i);
+        v |= (k >= 0 ? c->mmio[k].rd(c, at + i, 1) & 0xFF : p[i]) << 8 * i;
+    }
+    return v;
+}
+
+void cpu16_mmio_store(struct cpu16 *c, int slot, uint8_t *p, uint32_t v, unsigned size) {
+    const struct cpu16_mmio *m = &c->mmio[slot];
+    uint32_t at = (uint32_t)((uintptr_t)p - (uintptr_t)c->lin);
+    cpu16_x87_park(c);
+    if (at - m->lo <= m->len - size) { m->wr(c, at, v, size); return; }
+    for (unsigned i = 0; i < size; i++) {
+        int k = mmio_slot_of(c, at + i);
+        if (k >= 0) c->mmio[k].wr(c, at + i, (uint8_t)(v >> 8 * i), 1);
+        else p[i] = (uint8_t)(v >> 8 * i);
+    }
 }
 
 uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len) {
@@ -327,6 +371,16 @@ uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, 
     return p;
 }
 
+uint8_t *cpu16_ptr_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len, int write) {
+    const struct cpu16_desc *d = seg_desc(c, s);
+    uint8_t *p = d && (d->kind == D_DATA || (d->kind == D_CODE && (!write || writable(c, d)))) && len
+                 ? seg_bytes(c, d, off, len) : 0;
+    if (!p) cpu16_set_fault(c, FAULT_API, c->real || c->gpm ? "a DOS program's x87 operand is past its segment"
+                                                         : "a Windows program's x87 operand is past its segment");
+    else if (write && c->jit_lines) cpu16_jit_store(c, p, len);
+    return p;
+}
+
 uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write) {
     const struct cpu16_desc *d = sel_desc(c, sel);
     if (!d || !(d->kind == D_DATA || (d->kind == D_CODE && (!write || writable(c, d)))) || !cpu16_fits(d, off, 1))
@@ -365,57 +419,45 @@ int cpu16_str(struct cpu16 *c, uint16_t sel, uint16_t off, char *out, unsigned c
     return -1;    // runs off the end of its segment
 }
 
-// The window's arena offset of `p`, or -1 when `p` is not in it (cpu16.h's mmio_*).
-static inline int64_t mmio_at(const struct cpu16 *c, const uint8_t *p) {
-    uintptr_t rel = (uintptr_t)p - (uintptr_t)c->lin - c->mmio_lo;
-    return rel < c->mmio_len ? (int64_t)(rel + c->mmio_lo) : -1;
+// A device window's slot for an access of `size` at `p` (cpu16.h's mmio[]), or -1: none open there.
+static inline int mmio_of(const struct cpu16 *c, const uint8_t *p, unsigned size) {
+    return __builtin_expect(c->mmio_on != 0, 0) ? cpu16_mmio_hit(c, p, size) : -1;
 }
 
 static uint8_t rd8(struct cpu16 *c, int s, uint32_t off) {
     uint8_t *p = mem(c, s, off, 1, 0);
-    if (__builtin_expect(c->mmio_len != 0, 0)) {
-        int64_t at = mmio_at(c, p);
-        if (at >= 0) { cpu16_x87_park(c); return c->mmio_rd(c, (uint32_t)at); }
-    }
-    return *p;
+    int k = mmio_of(c, p, 1);
+    return k >= 0 ? (uint8_t)cpu16_mmio_load(c, k, p, 1) : *p;
 }
 static uint16_t rd16(struct cpu16 *c, int s, uint32_t off) {
     uint8_t *p = mem(c, s, off, 2, 0);
-    if (__builtin_expect(c->mmio_len != 0, 0) && mmio_at(c, p) >= 0)
-        return (uint16_t)(rd8(c, s, off) | rd8(c, s, off + 1) << 8);
+    int k = mmio_of(c, p, 2);
+    if (k >= 0) return (uint16_t)cpu16_mmio_load(c, k, p, 2);
     return (uint16_t)(p[0] | p[1] << 8);
 }
 static uint32_t rd32(struct cpu16 *c, int s, uint32_t off) {
     uint8_t *p = mem(c, s, off, 4, 0);
-    if (__builtin_expect(c->mmio_len != 0, 0) && mmio_at(c, p) >= 0)
-        return (uint32_t)rd16(c, s, off) | (uint32_t)rd16(c, s, off + 2) << 16;
+    int k = mmio_of(c, p, 4);
+    if (k >= 0) return cpu16_mmio_load(c, k, p, 4);
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 static void wr8(struct cpu16 *c, int s, uint32_t off, uint8_t v) {
     uint8_t *p = mem(c, s, off, 1, 1);
-    if (__builtin_expect(c->mmio_len != 0, 0)) {
-        int64_t at = mmio_at(c, p);
-        if (at >= 0) { cpu16_x87_park(c); c->mmio_wr(c, (uint32_t)at, v); return; }
-    }
-    *p = v;
+    int k = mmio_of(c, p, 1);
+    if (k >= 0) cpu16_mmio_store(c, k, p, v, 1);
+    else *p = v;
 }
 static void wr16(struct cpu16 *c, int s, uint32_t off, uint16_t v) {
     uint8_t *p = mem(c, s, off, 2, 1);
-    if (__builtin_expect(c->mmio_len != 0, 0) && mmio_at(c, p) >= 0) {
-        wr8(c, s, off, (uint8_t)v);
-        wr8(c, s, off + 1, (uint8_t)(v >> 8));
-        return;
-    }
+    int k = mmio_of(c, p, 2);
+    if (k >= 0) { cpu16_mmio_store(c, k, p, v, 2); return; }
     p[0] = (uint8_t)v;
     p[1] = (uint8_t)(v >> 8);
 }
 static void wr32(struct cpu16 *c, int s, uint32_t off, uint32_t v) {
     uint8_t *p = mem(c, s, off, 4, 1);
-    if (__builtin_expect(c->mmio_len != 0, 0) && mmio_at(c, p) >= 0) {
-        wr16(c, s, off, (uint16_t)v);
-        wr16(c, s, off + 2, (uint16_t)(v >> 16));
-        return;
-    }
+    int k = mmio_of(c, p, 4);
+    if (k >= 0) { cpu16_mmio_store(c, k, p, v, 4); return; }
     for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i);
 }
 static uint32_t rdw(struct cpu16 *c, int s, uint32_t off, int w) {
@@ -1298,7 +1340,7 @@ int cpu16_movs(struct cpu16 *c, int w, int a32, int rep, int src) {
     uint32_t sz = wbits(w) / 8;
     uint64_t n = rep ? (a32 ? get32(c, R_CX) : c->r[R_CX].w) : 1;
     if (!n) return 1;                                     // nothing to do, as the loop would find
-    if (c->fault || c->mmio_len) return 0;                // a device window: its accesses one at a time
+    if (c->fault) return 0;
     uint64_t len = n * sz, span = len - sz, top = a32 ? 0xFFFFFFFFu : 0xFFFFu;
     uint32_t si = a32 ? get32(c, R_SI) : c->r[R_SI].w, di = a32 ? get32(c, R_DI) : c->r[R_DI].w;
     int back = (c->flags & F_DF) != 0;
@@ -1308,6 +1350,8 @@ int cpu16_movs(struct cpu16 *c, int w, int a32, int rep, int src) {
     uint8_t *sp = seg_run(c, src, back ? si - (uint32_t)span : si, len, 0);
     uint8_t *dp = seg_run(c, S_ES, back ? di - (uint32_t)span : di, len, 1);
     if (!sp || !dp || (sp < dp + len && dp < sp + len)) return 0;
+    if (c->mmio_on && (cpu16_mmio_hit(c, sp, (uint32_t)len) >= 0 || cpu16_mmio_hit(c, dp, (uint32_t)len) >= 0))
+        return 0;                                         // a device window: its accesses one at a time
     if (c->jit_lines) cpu16_jit_store(c, dp, (uint32_t)len);
     memcpy(dp, sp, len);
     uint32_t d = back ? (uint32_t)-len : (uint32_t)len;

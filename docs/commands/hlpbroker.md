@@ -39,7 +39,7 @@ and `custom` turns the effect on with the look the file already holds;
 nothing else is written. A `SET` line, a key and its word (`SET`, tab,
 `dos_speed`, tab, `486`) keeps what a DOS program's window changed -- its
 menu bar, Alt+Enter, "Run with HIMEM only" -- for the keys a DOS window
-owns alone: `scale`, `dos_speed`, `dos_sound`, `dos_memory`,
+owns alone: `scale`, `dos_speed`, `dos_sound`, `dos_3d`, `dos_memory`,
 `dos_manager`, `dos_fullscreen`, `dos_fit` and `dos_lock`, and only a word the key
 takes. Any other key, a drive or a path, is refused and logged. A
 `DEFAULT` line, a key and its word, keeps one for EVERY program in

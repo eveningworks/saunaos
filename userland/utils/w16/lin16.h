@@ -25,9 +25,15 @@ void lin16_free(void *p);
 extern void (*lin16_on_release)(void *p, uint32_t size);
 // A block's size as allocated (rounded up), 0 for a pointer the arena did not hand out.
 uint32_t lin16_size_of(const void *p);
-// The arena's last `size` bytes (whole pages), taken for good -- never zeroed, freed or handed out:
-// a caller maps something of its own over them (vbe16.c's frame buffer). NULL when they are in use.
-void *lin16_take_top(uint32_t size);
+// The arena's highest free `size` bytes (whole pages) starting on an `align` boundary (a power of two,
+// a page at least) -- below what an earlier call took -- taken for good, never zeroed, freed or handed
+// out: a caller maps something of its own over them (vbe16.c's frame buffer) or puts a device window
+// there (voodoo16.c), each at its size's alignment as a PCI BAR is. NULL when there is no room.
+void *lin16_take_top(uint32_t size, uint32_t align);
+// [off, off + size) (arena offsets, whole pages) taken the same way, at that place: a take made again
+// once a snapshot's list replaced the arena's. 0 when taken, or when exactly that range was taken
+// already; -1 when any of it is something else's.
+int lin16_take_at(uint32_t off, uint32_t size);
 uint32_t lin16_free_bytes(void);
 
 // A DOS snapshot's sections (dossnap16.h): the extent list, and the arena's bytes -- what lies below

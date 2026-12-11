@@ -658,13 +658,16 @@ static int check(struct jx *x, const struct seg *s, unsigned size, int write) {
 // store the code lines.
 static int check_tail(struct jx *x, unsigned size, int write) {
     struct em *e = &x->e;
-    if (x->c->mmio_len) {
-        // A device's window (DOS's planar VGA): an access touching it is the interpreter's, whose
-        // rd/wr go through the latches. Compiled in only while a window is open; opening or closing
-        // one flushes every block (cpu16_set_mmio()), so a block never outlives its answer.
-        uint32_t lo = x->c->mmio_lo - (size - 1);
+    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) {
+        // A device's window (DOS's planar VGA, a 3D card): an access touching it is the
+        // interpreter's, whose rd/wr reach the device. Compiled in only while a window is open;
+        // opening or closing one flushes every block (cpu16_set_mmio()), so a block never outlives
+        // its answer.
+        const struct cpu16_mmio *m = &x->c->mmio[i];
+        if (!m->len) continue;
+        uint32_t lo = m->lo - (size - 1);
         b1(e, 0x8D); b1(e, 0x88); b4(e, (uint32_t)0 - lo);  // lea ecx, [rax - (lo - (size-1))]
-        b1(e, 0x81); b1(e, 0xF9); b4(e, x->c->mmio_len + size - 1);   // cmp ecx, len + size - 1
+        b1(e, 0x81); b1(e, 0xF9); b4(e, m->len + size - 1); // cmp ecx, len + size - 1
         jcc32(x, 0x2);                                      // jb: overlaps the window
     }
     if (write && x->lines) {

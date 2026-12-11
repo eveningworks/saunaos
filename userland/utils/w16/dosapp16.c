@@ -122,7 +122,7 @@ enum {
     // A drive's rows: CMD_DRIVE + DRV_* * CMD_DRIVE_STEP + one of these, or DRIVE_PICK + a Recent row.
     CMD_DRIVE = 160,
     CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
-    CMD_END = 340,
+    CMD_3D = 340, CMD_END = 360,
 };
 #define CMD_DRIVE_STEP 10
 enum { DRIVE_ROW, DRIVE_CHANGE, DRIVE_EJECT, DRIVE_RECENT, DRIVE_PICK };   // DRIVE_PICK + RECENT <= CMD_DRIVE_STEP
@@ -568,10 +568,13 @@ static int start(void) {
                    "the settings' cards are the machine's");
     int mem = g_w16_prefs.dos_memory >= 0 && g_w16_prefs.dos_memory < W16_DOS_MEM_COUNT ? g_w16_prefs.dos_memory : W16_MEM_16;
     _Static_assert((int)W16_MGR_EMM386 == (int)DOS16_EMM386 && (int)W16_MGR_NOEMS == (int)DOS16_NOEMS &&
-                   (int)W16_MGR_HIMEM == (int)DOS16_HIMEM, "the settings' managers are the machine's");
+                   (int)W16_MGR_HIMEM == (int)DOS16_HIMEM && (int)W16_MGR_NODPMI == (int)DOS16_NODPMI,
+                   "the settings' managers are the machine's");
     dos16_set_machine(&g.d, &(struct dos16_machine){ (uint8_t)g_w16_prefs.dos_sound, (uint8_t)g_w16_prefs.dos_manager,
                                                      w16_dos_mem_mb[mem],
-                                                     g_w16_prefs.dos_cpu == W16_CPU_386 ? DOS16_CPU_386 : DOS16_CPU_486 });
+                                                     g_w16_prefs.dos_cpu == W16_CPU_386 ? DOS16_CPU_386 : DOS16_CPU_486,
+                                                     g_w16_prefs.dos_3d == W16_3D_VOODOO ? DOS16_3D_VOODOO
+                                                                                         : DOS16_3D_NONE });
     keyb16_session(g.layout, sizeof g.layout);        // the thread is not running: the layout is ours to load
     keyb16_load(&g.d, g.layout);
     g.relayout = 0;
@@ -1432,6 +1435,10 @@ static void snap_job_free(struct snap_job *j) {
 // paused or not.
 static void snap_take_ask(struct uapp *a) {
     if (!running_now() || g.taking) return;
+    if (g.d.voodoo) {                                 // set before the thread starts, never after
+        say(a, "Snapshots do not save a 3D card yet");
+        return;
+    }
     if (!g.snap_dir[0]) {
         say(a, "This program has no folder for snapshots");
         return;
@@ -2014,13 +2021,16 @@ static struct uui_menu_item m_view[] = {
     UUI_MENU("Frame rate", CMD_FPS, "Ctrl+F11"),
 };
 static struct uui_menu_item m_speed[W16_DOS_SPEED_COUNT], m_sound[W16_DOS_SOUND_COUNT], m_mem[W16_DOS_MEM_COUNT],
-    m_mgr[W16_DOS_MGR_COUNT];
+    m_mgr[W16_DOS_MGR_COUNT], m_3d[W16_DOS_3D_COUNT];
 // Speed changes the running machine; what follows its heading is the machine's to have at its next start.
+// MM_*: the rows menu_values() writes each value beside.
+enum { MM_SPEED, MM_NEXT = 2, MM_SOUND, MM_3D, MM_MEM, MM_MGR };
 static struct uui_menu_item m_machine[] = {
     UUI_SUBMENU("Speed", m_speed),
     UUI_MENU_SEP,
     UUI_MENU("At the next run", CMD_NEXT, 0),
     UUI_SUBMENU("Sound card", m_sound),
+    UUI_SUBMENU("3D card", m_3d),
     UUI_SUBMENU("Memory", m_mem),
     UUI_SUBMENU("Memory manager", m_mgr),
     UUI_MENU_SEP,
@@ -2063,10 +2073,11 @@ static int has_custom(void) { return ucrt_preset_of(&g_w16_prefs.crt) < 0 && ucr
 static void menu_values(void) {
     snprintf(g_auto_pct, sizeof g_auto_pct, "%d%%", w16_prefs_auto_q() * 25);
     m_view[1].sub_count = 1 + UCRT_PRESET_COUNT + has_custom();
-    m_machine[0].accel = w16_dos_speed_short[g_w16_prefs.dos_speed];
-    m_machine[3].accel = w16_dos_sound_names[g_w16_prefs.dos_sound];
-    m_machine[4].accel = w16_dos_mem_names[g_w16_prefs.dos_memory];
-    m_machine[5].accel = w16_dos_mgr_short[g_w16_prefs.dos_manager];
+    m_machine[MM_SPEED].accel = w16_dos_speed_short[g_w16_prefs.dos_speed];
+    m_machine[MM_SOUND].accel = w16_dos_sound_names[g_w16_prefs.dos_sound];
+    m_machine[MM_3D].accel = w16_dos_3d_names[g_w16_prefs.dos_3d];
+    m_machine[MM_MEM].accel = w16_dos_mem_names[g_w16_prefs.dos_memory];
+    m_machine[MM_MGR].accel = w16_dos_mgr_short[g_w16_prefs.dos_manager];
     for (int k = 0; k < DRV_N; k++) {
         struct drv *d = &g_drv[k];
         disc_rows(d);
@@ -2087,6 +2098,7 @@ static void menu_init(void) {
     list_items(m_sound, w16_dos_sound_names, W16_DOS_SOUND_COUNT, CMD_SOUND);
     list_items(m_mem, w16_dos_mem_names, W16_DOS_MEM_COUNT, CMD_MEM);
     list_items(m_mgr, w16_dos_mgr_names, W16_DOS_MGR_COUNT, CMD_MGR);
+    list_items(m_3d, w16_dos_3d_names, W16_DOS_3D_COUNT, CMD_3D);
     // Settings from a file are the table's words, so in range; the machine's clamps them anyway.
     if (g_w16_prefs.dos_memory < 0 || g_w16_prefs.dos_memory >= W16_DOS_MEM_COUNT) g_w16_prefs.dos_memory = W16_MEM_16;
     menu_values();
@@ -2105,7 +2117,7 @@ static unsigned item_flags(int code) {
     const struct w16_prefs *p = &g_w16_prefs;
     if (code == CMD_NEXT) return UUI_MI_DISABLED;
     if (code == CMD_LOCK) return !running_now() ? UUI_MI_DISABLED : g.locked ? UUI_MI_CHECKED : 0;
-    if (code == CMD_SNAP_TAKE) return !running_now() || g.taking || !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
+    if (code == CMD_SNAP_TAKE) return !running_now() || g.taking || !g.snap_dir[0] || g.d.voodoo ? UUI_MI_DISABLED : 0;
     if (code == CMD_SNAP_SHOW) return !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_FPS) return g.fps_on ? UUI_MI_CHECKED : 0;
     if (code == CMD_DISC_NEXT) {                       // Ctrl+F4's drive: the floppy first (disc_next())
@@ -2130,7 +2142,8 @@ static unsigned item_flags(int code) {
     else if (code >= CMD_SPEED && code < CMD_SOUND) on = p->dos_speed == code - CMD_SPEED;
     else if (code >= CMD_SOUND && code < CMD_MEM) on = p->dos_sound == code - CMD_SOUND;
     else if (code >= CMD_MEM && code < CMD_MGR) on = p->dos_memory == code - CMD_MEM;
-    else if (code >= CMD_MGR && code < CMD_END) on = p->dos_manager == code - CMD_MGR;
+    else if (code >= CMD_MGR && code < CMD_3D) on = p->dos_manager == code - CMD_MGR;
+    else if (code >= CMD_3D && code < CMD_END) on = p->dos_3d == code - CMD_3D;
     return on ? UUI_MI_CHECKED : 0;
 }
 
@@ -2249,6 +2262,9 @@ static void act(struct uapp *a, int code) {
     } else if (code >= CMD_MGR && code < CMD_MGR + W16_DOS_MGR_COUNT) {
         g_w16_prefs.dos_manager = code - CMD_MGR;
         keep(W16K_DOS_MANAGER, g_w16_prefs.dos_manager);
+    } else if (code >= CMD_3D && code < CMD_3D + W16_DOS_3D_COUNT) {
+        g_w16_prefs.dos_3d = code - CMD_3D;
+        keep(W16K_DOS_3D, g_w16_prefs.dos_3d);
     }
     menu_values();
     uapp_redraw(a);

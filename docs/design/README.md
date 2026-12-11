@@ -14,7 +14,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [netstack-design.md](netstack-design.md) | The network stack in ring 3 |
 | [w16-tasks-design.md](w16-tasks-design.md) | w16: several Windows programs in one w16 -- a shared VDM |
 
-## Partly built (21)
+## Partly built (22)
 
 *some stages built, more planned*
 
@@ -39,6 +39,7 @@ A staged plan per area: what exists (measured), what is missing, the order to bu
 | [uixx-design.md](uixx-design.md) | A C++ layer over the toolkit: `uixx` |
 | [usb-storage-design.md](usb-storage-design.md) | USB mass storage |
 | [utf8-design.md](utf8-design.md) | UTF-8 |
+| [voodoo-design.md](voodoo-design.md) | A 3dfx Voodoo Graphics card for DOS programs |
 | [w16-design.md](w16-design.md) | w16: running 16-bit Windows programs |
 | [w16-jit-design.md](w16-jit-design.md) | A JIT for w16's 32-bit code, and the executable memory it needs |
 

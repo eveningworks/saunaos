@@ -18,11 +18,17 @@ void dos16_set_machine(struct dos16 *d, const struct dos16_machine *m) {
     uint32_t mb = m->mem_mb ? m->mem_mb : DOS16_MEM_MB_DEFAULT;
     if (mb > 1024) mb = 1024;
     d->ext_cap = mb << 20;
-    uint8_t mgr = m->manager <= DOS16_HIMEM ? m->manager : DOS16_EMM386;
+    uint8_t mgr = m->manager <= DOS16_NODPMI ? m->manager : DOS16_EMM386;
     ems16_install(d, mgr == DOS16_EMM386);
-    d->cpu.v86 = mgr != DOS16_HIMEM;
+    d->cpu.v86 = mgr != DOS16_HIMEM && mgr != DOS16_NODPMI;
+    d->no_dpmi = mgr == DOS16_NODPMI;
     d->cpu.cpu386 = m->cpu == DOS16_CPU_386;
     if (d->cpu.cpu386) d->cpu.ac = 0;
+    if (m->card3d == DOS16_3D_VOODOO) {
+        if (!d->voodoo && voodoo16_install(d) < 0) fprintf(stderr, "w16: no 3D card: no memory for it\n");
+    } else {
+        voodoo16_free(d);
+    }
 }
 
 void dos16_used(struct dos16 *d, enum dos16_use kind, uint16_t mode) {

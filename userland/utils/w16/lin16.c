@@ -190,17 +190,35 @@ void *lin16_realloc(void *p, uint32_t size) {
     return n;
 }
 
-void *lin16_take_top(uint32_t size) {
-    if (!g_lin.base || !g_lin.n || size == 0 || (size & 0xFFF)) return 0;
-    struct lin16_ext *e = &g_lin.ext[g_lin.n - 1];
-    if (e->used || e->size < size || grow_list() < 0) return 0;
-    e = &g_lin.ext[g_lin.n - 1];
-    uint32_t at = e->off + e->size - size;
-    if (e->size == size) e->used = 1;
-    else {
-        e->size -= size;
-        insert_at(g_lin.n, (struct lin16_ext){ at, size, 1 });
+int lin16_take_at(uint32_t off, uint32_t size) {
+    if (!g_lin.base || size == 0 || (size & 0xFFF) || (off & 0xFFF)) return -1;
+    for (unsigned i = 0; i < g_lin.n; i++) {
+        struct lin16_ext *e = &g_lin.ext[i];
+        if (off - e->off >= e->size) continue;            // not this extent
+        if (e->used) return e->off == off && e->size == size ? 0 : -1;   // taken already, or something else's
+        if (size > e->off + e->size - off || grow_list() < 0) return -1;
+        e = &g_lin.ext[i];
+        uint32_t end = e->off + e->size, below = off - e->off;
+        if (end > off + size) insert_at(i + 1, (struct lin16_ext){ off + size, end - off - size, 0 });
+        if (below) {
+            g_lin.ext[i].size = below;
+            insert_at(i + 1, (struct lin16_ext){ off, size, 1 });
+        } else {
+            g_lin.ext[i] = (struct lin16_ext){ off, size, 1 };
+        }
+        return 0;
     }
+    return -1;
+}
+
+void *lin16_take_top(uint32_t size, uint32_t align) {
+    if (!g_lin.base || !g_lin.n || size == 0 || (size & 0xFFF) || (align & (align - 1)) || align < 4096) return 0;
+    unsigned i = g_lin.n;                            // the highest free extent: below what an earlier take holds
+    while (i && g_lin.ext[i - 1].used) i--;
+    if (!i || g_lin.ext[i - 1].size < size) return 0;
+    const struct lin16_ext *e = &g_lin.ext[i - 1];
+    uint32_t at = (e->off + e->size - size) & ~(align - 1);
+    if (at < e->off || lin16_take_at(at, size) < 0) return 0;
     return g_lin.base + at;
 }
 

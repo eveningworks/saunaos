@@ -422,6 +422,7 @@ int pc16_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *va
     // as steps, so the slice's budget and the clock both see it.
     uint32_t cost = out ? d->cycles * 3 / 4000 : d->cycles / 1000;
     c->steps += cost ? cost : 1;
+    if (pci16_io(d, port, size, out, val)) return 0;  // the PCI bus: its dword latch is not four bytes
     for (unsigned i = 0; i < size; i++) {             // a word or dword is its bytes at port, port+1...
         if (out) out8(d, (uint16_t)(port + i), (uint8_t)(*val >> (8 * i)));
         else v |= (uint32_t)in8(d, (uint16_t)(port + i)) << (8 * i);
@@ -552,6 +553,7 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     else if (!dos16_max_speed(d)) d->cycles = DOS16_CYCLES_DEFAULT;
     else if (d->cycles < DOS16_CYCLES_MIN || d->cycles > DOS16_CYCLES_MAX) d->cycles = DOS16_CYCLES_DEFAULT;
     kbd16_tick(d);
+    if (d->voodoo) voodoo16_tick(d);                 // a swap that waited for a retrace
     // Real-mode code is translated too (stage 6), so the JIT starts with the program, not with a DPMI
     // client's switch.
     if (!c->jit && !d->no_jit && jit16_init(c, d->jit_threshold) < 0) {

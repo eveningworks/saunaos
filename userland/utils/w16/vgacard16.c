@@ -174,7 +174,7 @@ static void remap(struct dos16 *d) {
     if (p == 1) for (uint32_t a = 0; a < 0x10000; a++) v->planes[a & 3][a >> 2] = w[a];
     else if (!p && v->planar == 1) for (uint32_t a = 0; a < 0x10000; a++) w[a] = v->planes[a & 3][a >> 2];
     v->planar = (uint8_t)p;
-    cpu16_set_mmio(&d->cpu, WIN, p ? 0x10000u : 0);
+    cpu16_set_mmio(&d->cpu, CPU16_MMIO_VGA, WIN, p ? 0x10000u : 0);
 }
 
 static uint8_t ror8(uint8_t v, unsigned n) { return (uint8_t)(n ? (v >> n | v << (8 - n)) : v); }
@@ -218,14 +218,17 @@ static void plane_write(struct vga16 *v, uint32_t off, uint8_t val) {
     }
 }
 
-static uint8_t mmio_rd(struct cpu16 *c, uint32_t at) {
+// The window's bytes, each through the latches in turn (a word's low byte first, as the bus splits it).
+static uint32_t mmio_rd(struct cpu16 *c, uint32_t at, unsigned size) {
     struct dos16 *d = c->user;
-    return plane_read(&d->vga, at - WIN);
+    uint32_t v = 0;
+    for (unsigned i = 0; i < size; i++) v |= (uint32_t)plane_read(&d->vga, at + i - WIN) << 8 * i;
+    return v;
 }
 
-static void mmio_wr(struct cpu16 *c, uint32_t at, uint8_t v) {
+static void mmio_wr(struct cpu16 *c, uint32_t at, uint32_t v, unsigned size) {
     struct dos16 *d = c->user;
-    plane_write(&d->vga, at - WIN, v);
+    for (unsigned i = 0; i < size; i++) plane_write(&d->vga, at + i - WIN, (uint8_t)(v >> 8 * i));
 }
 
 // --- the ports -------------------------------------------------------------------
@@ -400,10 +403,10 @@ void vga16_text_cell_h(struct dos16 *d, unsigned h) {
 }
 
 void vga16_init(struct dos16 *d) {
-    d->cpu.mmio_rd = mmio_rd;
-    d->cpu.mmio_wr = mmio_wr;
-    d->cpu.mmio_lo = WIN;
-    d->cpu.mmio_len = 0;
+    struct cpu16_mmio *m = &d->cpu.mmio[CPU16_MMIO_VGA];
+    m->rd = mmio_rd;
+    m->wr = mmio_wr;
+    cpu16_set_mmio(&d->cpu, CPU16_MMIO_VGA, WIN, 0);
     vga16_set_mode(d, 3, 1);
 }
 
@@ -680,6 +683,10 @@ unsigned vga16_raw_get(const struct dos16 *d, unsigned x, unsigned y) {
 uint8_t vga16_raw_index(const struct dos16 *d, unsigned colour) { return raw_index(&d->vga, kind_of(&d->vga), colour); }
 
 void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
+    if (voodoo16_showing(d)) {                                   // the 3D card's pass-through has the monitor
+        voodoo16_snapshot(d, s);
+        return;
+    }
     const struct vga16 *v = &d->vga;
     int k = kind_of(v);
     unsigned start = latched(&v->start_l, start_epoch(shown_ns(d)), start_reg(v));

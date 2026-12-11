@@ -32,6 +32,7 @@
 enum cpu16_reg { R_AX, R_CX, R_DX, R_BX, R_SP, R_BP, R_SI, R_DI };
 enum cpu16_sreg { S_ES, S_CS, S_SS, S_DS, S_FS, S_GS };
 #define CPU16_SREGS 6
+enum { CPU16_MMIO_VGA, CPU16_MMIO_3D, CPU16_MMIO_SLOTS };   // the device windows' slots (mmio[])
 
 // Flags.
 #define F_CF 0x0001
@@ -213,14 +214,20 @@ struct cpu16 {
     // The linear arena (lin16.c), or NULL: the CPU runs without one (the host check).
     uint8_t *lin;
     uint32_t lin_size, lin_origin;
-    // A DEVICE'S MEMORY WINDOW: while mmio_len is non-zero, the interpreter's loads and stores at
-    // arena offsets [mmio_lo, mmio_lo + mmio_len) go to mmio_rd/mmio_wr a byte at a time instead of
-    // the arena -- DOS's planar VGA (vgacard16.c), whose bytes live in four planes behind latches.
-    // THE C SIDE'S POINTERS (cpu16_ptr*) STILL REACH THE ARENA; translated code leaves its block for
-    // an access the window covers. Set through cpu16_set_mmio().
-    uint32_t mmio_lo, mmio_len;
-    uint8_t (*mmio_rd)(struct cpu16 *c, uint32_t off);
-    void (*mmio_wr)(struct cpu16 *c, uint32_t off, uint8_t v);
+    // DEVICES' MEMORY WINDOWS: while a slot's len is non-zero, the interpreter's loads and stores at
+    // arena offsets [lo, lo + len) go to its rd/wr instead of the arena -- DOS's planar VGA
+    // (vgacard16.c), whose bytes live in four planes behind latches, and a 3D card's registers and
+    // memory (voodoo16.c). An access wholly inside one window is ONE call of its width (1, 2 or 4),
+    // so a dword store to a register is one register write; one straddling an edge goes a byte at a
+    // time. THE C SIDE'S POINTERS (cpu16_ptr*) STILL REACH THE ARENA -- the x87 bounces its operand
+    // (cpu16_x87.c); translated code leaves its block for an access a window covers. mmio_on: any
+    // slot open, the hot paths' one test. Set through cpu16_set_mmio().
+    struct cpu16_mmio {
+        uint32_t lo, len;
+        uint32_t (*rd)(struct cpu16 *c, uint32_t off, unsigned size);
+        void (*wr)(struct cpu16 *c, uint32_t off, uint32_t v, unsigned size);
+    } mmio[CPU16_MMIO_SLOTS];
+    uint8_t mmio_on;
 
     // THE 386'S DESCRIPTOR CACHE, in w16's shape (cpu16.c). Each segment register's descriptor
     // is found once, when the register's value changes, not on every access -- the entry is
@@ -305,9 +312,15 @@ struct cpu16 {
     uint8_t jit_exit;
 };
 
-// The device window (mmio_*) opened at [lo, lo + len), or closed with len 0. Translated code
-// checks for the window only while one is open, so a change drops it all (jit16_flush()).
-void cpu16_set_mmio(struct cpu16 *c, uint32_t lo, uint32_t len);
+// Slot `slot`'s device window (mmio[]) opened at [lo, lo + len), or closed with len 0. Translated
+// code checks for a window only while it is open, so a change drops it all (jit16_flush()).
+void cpu16_set_mmio(struct cpu16 *c, int slot, uint32_t lo, uint32_t len);
+// The slot whose window [off, off + len) overlaps, or -1; `p` a host pointer the CPU resolved.
+int cpu16_mmio_hit(const struct cpu16 *c, const uint8_t *p, uint32_t len);
+// A load or store of `size` bytes at `p` (cpu16_mmio_hit()'s slot `slot`) through its window, an
+// access straddling an edge a byte at a time.
+uint32_t cpu16_mmio_load(struct cpu16 *c, int slot, const uint8_t *p, unsigned size);
+void cpu16_mmio_store(struct cpu16 *c, int slot, uint8_t *p, uint32_t v, unsigned size);
 
 // A descriptor was changed in place (its base, limit or kind): CS's fetch window is rebuilt.
 static inline void cpu16_desc_changed(struct cpu16 *c) { c->desc_gen++; }
@@ -408,6 +421,10 @@ uint32_t cpu16_pop32(struct cpu16 *c);
 uint16_t cpu16_arg(struct cpu16 *c, unsigned byte_off);   // SS:SP+4+byte_off
 uint8_t *cpu16_ptr(struct cpu16 *c, uint16_t sel, uint16_t off, uint32_t len, int write);
 uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, int write);   // a 32-bit offset
+// The bytes at segment register `s`'s offset `off`, through the descriptor the register holds -- an
+// unreal-mode limit, a GDT entry as it was loaded -- not one made again from its selector's value, as
+// cpu16_ptr32() makes it (the x87's memory operands). NULL and a fault outside it.
+uint8_t *cpu16_ptr_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len, int write);
 uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write);   // bytes from sel:off to its end, 0 none; no fault
 // A NUL-terminated string at sel:off, at most cap-1 bytes copied; -1 bad.
 int cpu16_str(struct cpu16 *c, uint16_t sel, uint16_t off, char *out, unsigned cap);

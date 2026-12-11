@@ -20,7 +20,7 @@
 // block before it (pending() reads the live status word).
 //
 // The interpreter copies a memory operand through a host buffer, so what
-// its stub runs is always `ESC [rax]`; cpu16.c and cpu16_ptr() decoded and
+// its stub runs is always `ESC [rax]`; cpu16.c and cpu16_ptr_sreg() decoded and
 // limit-checked the program's own addressing. Translated code runs
 // `ESC [base+rax]` on the program's memory after its own checks. The environment and FNSAVE formats differ
 // (16-bit in the program, 32-bit on the host), so FLDENV, FNSTENV, FRSTOR
@@ -357,6 +357,30 @@ static void env_in32(struct cpu16_x87 *x, const uint8_t *p) {
     x->fds = rd16(p, 24);
 }
 
+// The operand's bytes between the program's memory and the buffer the stub runs on (`out`: back to
+// memory) -- through a device's window where they lie in one (Glide's FSTP into a 3D card's floating-
+// point registers), a dword at a time and then what is left, as the bus would carry them.
+static void bounce(struct cpu16 *c, uint8_t *buf, uint8_t *p, unsigned len, int out) {
+    if (!c->mmio_on || cpu16_mmio_hit(c, p, len) < 0) {
+        if (out) memcpy(p, buf, len);
+        else memcpy(buf, p, len);
+        return;
+    }
+    for (unsigned i = 0, n; i < len; i += n) {
+        n = len - i >= 4 ? 4 : len - i >= 2 ? 2 : 1;
+        int k = cpu16_mmio_hit(c, p + i, n);
+        uint32_t v = 0;
+        if (out) {
+            memcpy(&v, buf + i, n);
+            if (k >= 0) cpu16_mmio_store(c, k, p + i, v, n);
+            else memcpy(p + i, buf + i, n);
+        } else {
+            if (k >= 0) v = cpu16_mmio_load(c, k, p + i, n);
+            memcpy(buf + i, k >= 0 ? (const uint8_t *)&v : p + i, n);
+        }
+    }
+}
+
 void cpu16_x87_op(struct cpu16 *c, uint8_t op, uint8_t modrm, int seg, uint32_t off, uint16_t cs, uint32_t ip,
                   int o32) {
     struct cpu16_x87 *x = &c->x87;
@@ -371,7 +395,7 @@ void cpu16_x87_op(struct cpu16 *c, uint8_t op, uint8_t modrm, int seg, uint32_t 
     if (modrm < 0xC0) {
         len = MEM[op - 0xD8][reg].len;
         if (o32 && MEM[op - 0xD8][reg].how == X) len += 14;     // 28 and 108: the 32-bit environment
-        p = cpu16_ptr32(c, c->sreg[seg], off, len, !reads_only(op, reg));
+        p = cpu16_ptr_sreg(c, seg, off, len, !reads_only(op, reg));
         if (!p) return;
     }
     if (op == 0xDF && modrm == 0xE0) {                   // FNSTSW AX: the stub's AX is the buffer's
@@ -401,9 +425,10 @@ void cpu16_x87_op(struct cpu16 *c, uint8_t op, uint8_t modrm, int seg, uint32_t 
         settle(c);
         return;
     }
-    if (len) memcpy(buf, p, len);
+    int rd = reads_only(op, reg), dev = len && c->mmio_on && cpu16_mmio_hit(c, p, len) >= 0;
+    if (len && (rd || !dev)) bounce(c, buf, p, len, 0);  // a store into a device reads nothing of it
     host_run(c, stub_of(op, modrm), buf);
-    if (len && !reads_only(op, reg)) memcpy(p, buf, len);
+    if (len && !rd) bounce(c, buf, p, len, 1);
     if (is_control(op, modrm)) return;
     x->fip = ip;
     x->fcs = cs;

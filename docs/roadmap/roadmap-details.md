@@ -896,9 +896,16 @@ address for DOS/4GW; triangle setup and a software rasteriser (Gouraud,
 perspective-correct texturing, bilinear filtering, depth, alpha, fog,
 chroma key, dithering); and the card's picture replacing the VGA's while
 it scans out. Speed is the open question on the ASUS: 640x480 filtered
-likely wants the rasteriser on a second thread. A design doc
-(`docs/design/voodoo-design.md`) with stages and a speed budget comes
-before code.
+likely wants the rasteriser on a second thread.
+
+**Picked 2026-12-11: the hardware shape in w16's own C**;
+`docs/design/voodoo-design.md` has the stages and the speed budget.
+Stage 1 is built (the card on a PCI bus, its window, its start-up, its
+picture, and the `nodpmi` memory manager glide2x.ovl needs): Tomb
+Raider's 3Dfx build finds the card, opens it at 640x480 and stops with
+"Failed to download texture to 3Dfx board", since Glide sizes texture
+memory by drawing textured triangles and reading them back -- stages 2
+(triangles) and 3 (textures) are next.
 
 ### The other daemons off root -- soundd, logd, netheal, snddrv, automountd, kdfiled (users stage E)
 

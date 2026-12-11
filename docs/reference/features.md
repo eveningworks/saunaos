@@ -627,7 +627,10 @@ asks for CuteMouse's WheelAPI. **Sound**: a Sound Blaster 16 at
 Creative's ADPCM through DMA, its OPL3 FM synthesizer (also AdLib's at
 388h), General MIDI from its MPU-401 at 330h through the system's
 SoundFont, the PC speaker and the BIOS's beep, through the sound daemon -- or, per program, a
-Sound Blaster Pro 2, a Sound Blaster 2.0, an AdLib or the speaker alone. **32-bit
+Sound Blaster Pro 2, a Sound Blaster 2.0, an AdLib or the speaker alone. **A 3D card**, per
+program: a 3dfx Voodoo Graphics on a PCI bus that a DOS Glide game's own `glide2x.ovl` finds and
+starts, its picture shown in place of the VGA's -- it draws no triangles yet, so Tomb Raider's 3Dfx
+build stops at its first texture (`docs/design/voodoo-design.md`). **32-bit
 programs**: w16 is a DPMI 0.9 host and has XMS and LIM EMS 4.0 drivers (4 to 64 MB), so DOS/4GW's
 protected-mode games run -- DOOM 1.9, Heretic, Duke Nukem 3D, **X-COM: UFO Defense**, **Star Wars: Dark Forces**, **Command & Conquer** and **Tomb Raider** play, and
 Quake's DJGPP executable runs its demos; DPMI programs that start
@@ -635,8 +638,9 @@ others nest, so DJGPP's GCC builds with RHIDE as its IDE -- at the
 machine's full speed with their code translated to x86-64 (`w16 --cycles`
 sets the speed). DOS/32A's and PMODE/W's programs run on the same host, as
 in Windows' DOS box, because DOS runs as if in EMM386's V86 mode; a
-program's **memory manager** can be EMM386, EMM386 NOEMS or HIMEM alone
-(real mode, for programs that refuse V86 mode): there a program may switch the CPU itself, with its
+program's **memory manager** can be EMM386, EMM386 NOEMS, HIMEM alone
+(real mode, for programs that refuse V86 mode) or HIMEM with no DPMI host (DOS/4GW then switches at
+ring 0 by itself, as on real DOS): there a program may switch the CPU itself, with its
 own descriptor tables -- **unreal mode**, so **Ultima VII: The Black Gate** plays from its intro
 into Trinsic with its music, as **Serpent Isle** does past its ship's landing, and DOS/32A's
 and PMODE/W's own raw switch, their code translated as the rest is. **Comanche: Maximum

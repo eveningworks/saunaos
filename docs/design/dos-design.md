@@ -492,8 +492,9 @@ frame; and the window's G3 (above, "Chosen").
   QEMU's split. Text and CGA at B800 and mode 13h at A000 are arena
   bytes the program writes at the interpreter's full speed. While a
   mode is planar (graphics, chain-4 off, odd/even off, A000's map),
-  A000-AFFF is the CPU's mmio window (`cpu16.h`'s `mmio_*`): `rd*`/`wr*`
-  in `cpu16.c` test one range and send the byte through the latches,
+  A000-AFFF is the CPU's mmio window (`cpu16.h`'s `mmio[]`, the VGA's
+  slot; a 3D card has the other): `rd*`/`wr*` in `cpu16.c` test the open
+  ranges and send the bytes through the latches,
   write modes 0-3, the rotate and logical function, the bit mask and
   the map mask, or read modes 0 and 1. Turning chain-4 off copies the
   picture into the planes (byte a is plane a & 3, offset a >> 2,
@@ -911,7 +912,7 @@ at once, DOOM's DOS executable included.
   0301h call waits in real mode, a callback, a divide error caught and
   stepped over, DOS and linear memory, the interrupt flag, the raw
   switches -- with a positive control each; `cpu16_hostcheck.py`'s
-  translated loop through an open and a closed device window; and,
+  translated loop through open and closed device windows; and,
   local only, Open Watcom's DOS/4GW twice from a batch file and DOOM: a
   new game from the keyboard, the JIT's picture against the
   interpreter's byte for byte, its quit to ENDOOM.
@@ -2150,6 +2151,28 @@ Local-only fixtures from eXoDOS, as sweeps 1 and 2.
   game's folder, `cd=` its .cue) the movies and title run at 100% of
   real time, and so does its 3D demo: 70 s of it took 59.5 s to run (30
   pictures a second, ~350 MIPS, 98% translated).
+
+## The 3D card, and a machine with no DPMI host (2026-12-11)
+
+A 3dfx Voodoo Graphics on a PCI bus, for DOS Glide games, is its own
+plan: `docs/design/voodoo-design.md`, stage 1 built the same day. What
+it added to the machine here:
+
+- **A fourth memory manager, `nodpmi`** ("HIMEM, no DPMI host"): HIMEM's
+  real mode with INT 2Fh 1687h unanswered, as real DOS had no DPMI host,
+  so DOS/4GW switches by itself at ring 0 -- the only way 3dfx's
+  `glide2x.ovl`, a DOS/4G DLL, loads (its Watcom start-up refuses a
+  ring-3 extender). Comanche's NovaLogic extender wants the host under
+  HIMEM, so `himem` keeps it.
+- **A PCI bus** (`pci16.c`): mechanism 1 at CF8h-CFFh and INT 1Ah's
+  B1h, a 440FX host bridge, and the card when `dos_3d=voodoo`.
+- **`cpu16`'s second device window**, the card's 16 MB, and the
+  windows' callbacks given each access's width.
+- **The x87's memory operand through its register's descriptor**
+  (`cpu16_ptr_sreg()`): it had been made again from the selector's
+  value, which in unreal mode is a 64 KiB paragraph -- so an FSTP past
+  64 KiB through an unreal FS stopped the program -- and in a raw-switch
+  program's protected mode its GDT entry as it is now, not as loaded.
 
 ## Not planned
 

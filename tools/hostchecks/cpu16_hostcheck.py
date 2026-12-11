@@ -118,7 +118,7 @@ loses its carry-in and INC claims to write CF, and in jit16.c a call-out
 runs on past the interpreter's fault (each red in `32 jit seq`) and the
 dispatcher runs blocks past the tick, which `32 jit`'s first case -- a
 translated loop polling a byte only the tick sets -- must catch; and the
-device window's test (DOS's planar VGA) goes unasked, which `32 jit`'s
+device windows' test (DOS's planar VGA and a 3D card) goes unasked, which `32 jit`'s
 second case -- a translated loop storing into and loading from an open
 window, every access due at the device, then the same loop with the window
 closed reaching memory -- must catch; and an expand-down segment's lower
@@ -203,7 +203,7 @@ CONTROLS = [
     ("x87 FLDENV keeps the registers' order", X87,
      "10 * ((i + top - top0) & 7)", "10 * ((i + 0 * (top - top0)) & 7)"),
     ("x87 a store never reaches memory", X87,
-     "    if (len && !reads_only(op, reg)) memcpy(p, buf, len);\n", "\n"),
+     "    if (len && !rd) bounce(c, buf, p, len, 1);\n", "\n"),
     ("cs32 changed with the fetch window left current", CPU,
      "    if (c->cs32 != (big != 0)) c->fetch_gen = c->desc_gen - 1;\n", ""),
     # The 32-bit segments, run in mode 32: the D bit ignored, a B-bit stack still moving SP.
@@ -233,8 +233,14 @@ CONTROLS = [
      "    if (c->fault || c->exited) { j->st.callout_exit++; return 0; }", "32 jit seq"),
     ("jit: translated code keeps the tick out", "userland/utils/w16/jit16.c",
      "    uint64_t stop = (c->steps | (CPU16_TICK_STEPS - 1)) + 1;", "    uint64_t stop = (uint64_t)-1;", "32 jit"),
-    ("jit: a device window's accesses not left to the interpreter", JIT, "    if (x->c->mmio_len) {",
-     "    if (0) {", "32 jit"),
+    ("jit: a device window's accesses not left to the interpreter", JIT, "        if (!m->len) continue;",
+     "        continue;", "32 jit"),
+    ("jit: only the first device window checked", JIT,
+     "    for (int i = 0; i < CPU16_MMIO_SLOTS; i++) {\n        // A device's window", 
+     "    for (int i = 0; i < 1; i++) {\n        // A device's window", "32 jit"),
+    ("interpreter: only the first device window checked", "userland/utils/w16/cpu16.c",
+     "        if (m->len && off + len > m->lo && off < (uint64_t)m->lo + m->len) return i;",
+     "        if (i == 0 && m->len && off + len > m->lo && off < (uint64_t)m->lo + m->len) return i;", "32 jit"),
     # 16-bit code through the JIT, in mode `16 jit` or `16 jit seq`.
     ("jit16: a 16-bit address does not wrap at 64 KiB", JIT,
      "    if (o->a16) { b1(e, 0x0F); b1(e, 0xB7); b1(e, 0xC0); }", "    if (0) { }", "16 jit seq"),
@@ -273,7 +279,8 @@ CONTROLS = [
     ("jit16: ENTER allocates nothing", JIT, "b4(e, (uint32_t)-(int32_t)(o->imm & 0xFFFF));   // lea r8d, [r8 - n]",
      "b4(e, 0);   // lea r8d, [r8 - n]", "16 jit"),
     ("ENTER's frame past SS's limit takes no #SS", CPU,
-     "if (!enter_room(c, sw == 2 ? top : top & 0xFFFF, step_bytes)) return;", "(void)top;", "16 jit"),
+     "if (!enter_room(c, sw == 2 ? top : top & 0xFFFF, step_bytes)) return;",
+     "if (0 && !enter_room(c, sw == 2 ? top : top & 0xFFFF, step_bytes)) return;", "16 jit"),
     ("jit16: ENTER's frame past SS's limit runs on in the block", JIT,
      "        if (!check_at(x, S_SS, n, 1)) return 0;\n        b1(e, 0x44)", "        b1(e, 0x44)", "16 jit"),
     ("jit: a 32-bit block runs on after DS changed under it", "userland/utils/w16/jit16.c",

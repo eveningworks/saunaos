@@ -225,6 +225,7 @@ int dos16_init(struct dos16 *d) {
     free(d->boot_path);
     free(d->boot_tail);
     sb16_free(d);
+    voodoo16_free(d);
     cdrom16_reset();                                   // the drives stay: the window's, not the machine's
     memset(d, 0, sizeof *d);
     struct cpu16 *c = &d->cpu;
@@ -250,7 +251,7 @@ int dos16_init(struct dos16 *d) {
     mcb_write(d, DOS16_FIRST_MCB, 'Z', MCB_OWNER_FREE, (uint16_t)(DOS16_MEM_TOP - DOS16_FIRST_MCB - 1));
     d->con_scan = -1;
     d->state = DOS16_RUNNING;
-    dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486 });
+    dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE });
     return 0;
 }
 
@@ -1041,14 +1042,18 @@ static int file_call(struct dos16 *d, int sft) {
     int r = w16_dos_file(c);
     c->r[R_BX].w = bx;
     if (r < 0) return r;
-    // A read into a planar VGA's window landed in the arena behind it (file16.c writes through
-    // cpu16_ptr, which the mmio window does not see): through the card, as the CPU's stores would go.
+    // A read into a device's window (a planar VGA's) landed in the arena behind it (file16.c writes
+    // through cpu16_ptr, which the windows do not see): through the card, as the CPU's stores would go.
     // DS is a selector when protected mode called (Jazz Jackrabbit reads its sprites so): its base.
     uint32_t at = (uint32_t)c->sreg[S_DS] * 16u;
-    if (reading && c->mmio_len && !(c->flags & F_CF) && (c->real || cpu16_linear_base(c, c->sreg[S_DS], &at) == 0)) {
+    if (reading && c->mmio_on && !(c->flags & F_CF) && (c->real || cpu16_linear_base(c, c->sreg[S_DS], &at) == 0)) {
         at += c->r[R_DX].w;
-        for (uint32_t i = 0; i < c->r[R_AX].w; i++)
-            if (at + i - c->mmio_lo < c->mmio_len) c->mmio_wr(c, at + i, d->mem[at + i]);
+        for (uint32_t i = 0, n; i < c->r[R_AX].w; i += n) {   // a dword at a time where one fits
+            uint8_t *p = d->mem + at + i;
+            n = c->r[R_AX].w - i >= 4 && !((at + i) & 3) ? 4 : 1;
+            int k = cpu16_mmio_hit(c, p, n);
+            if (k >= 0) cpu16_mmio_store(c, k, p, (uint32_t)p[0] | (n == 4 ? (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24 : 0), n);
+        }
     }
     bios16_ret_flag(d, F_CF, (c->flags & F_CF) != 0);
     return 0;

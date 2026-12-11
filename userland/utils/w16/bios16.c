@@ -643,7 +643,7 @@ static int int15(struct dos16 *d) {
 }
 
 // INT 1Ah: the ticks from 40:6C (emulated time, as INT 8 counted them), the date and time from the
-// CMOS clock in BCD; setting either is kept from SaunaOS's clock (CF clear, nothing changed).
+// CMOS clock in BCD; setting either is kept from SaunaOS's clock (CF clear, nothing changed); the PCI BIOS.
 static int int1a(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     switch (c->r[R_AX].w >> 8) {
@@ -671,8 +671,10 @@ static int int1a(struct dos16 *d) {
     case 0x03: case 0x05:
         bios16_ret_flag(d, F_CF, 0);
         return 0;
+    case 0xB1:
+        return pci16_int1a(d);                       // the PCI BIOS (pci16.c)
     default:
-        bios16_ret_flag(d, F_CF, 1);                 // the PCI BIOS and the rest: not here
+        bios16_ret_flag(d, F_CF, 1);
         return 0;
     }
 }

@@ -151,7 +151,7 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VER
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
-       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_SOUND, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_PROMPT,
+       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_SOUND, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_PROMPT,
        ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 
 static struct uui_menubar g_menu;
@@ -186,7 +186,7 @@ static struct uui_statusbar g_sb;
 static struct uui_dropdown g_dd[NSET];
 static struct uui_dropdown g_ddc;            // its drive C:, a folder rather than a choice
 static struct uui_dropdown g_dcd, g_dcl;     // its own CD, and the letter it is at
-#define NDOS 8                               // a DOS program's machine: DOS_SETTINGS below
+#define NDOS 9                               // a DOS program's machine: DOS_SETTINGS below
 static struct uui_dropdown g_dos[NDOS];
 static struct uui_button g_prompt;           // "Open DOS prompt here", a DOS program's footer
 // RUN IS A SPLIT BUTTON, as Windows' and KDE's are: Run, and beside it a down arrow whose menu holds
@@ -1220,6 +1220,8 @@ static const struct { const char *caption; const char *const *names, *const *dfl
       offsetof(struct w16_prefs, dos_cpu) },
     { "Sound card",      w16_dos_sound_names, w16_dos_sound_names, W16_DOS_SOUND_COUNT, W16K_DOS_SOUND,
       offsetof(struct w16_prefs, dos_sound) },
+    { "3D card",         w16_dos_3d_names,    w16_dos_3d_names,    W16_DOS_3D_COUNT,    W16K_DOS_3D,
+      offsetof(struct w16_prefs, dos_3d) },
     { "Memory",          w16_dos_mem_names,   w16_dos_mem_names,   W16_DOS_MEM_COUNT,   W16K_DOS_MEMORY,
       offsetof(struct w16_prefs, dos_memory) },
     { "Memory manager",  w16_dos_mgr_names,   w16_dos_mgr_short,   W16_DOS_MGR_COUNT,   W16K_DOS_MANAGER,
@@ -1259,10 +1261,10 @@ static void prog_dir(const struct prog *p, char *out, size_t cap) {
     if (slash && slash != out) *slash = 0;
 }
 
-static void fill_drive_c(const struct prog *p, unsigned mask, const struct w16_prefs *eff) {
+static void fill_drive_c(const struct prog *p, uint64_t mask, const struct w16_prefs *eff) {
     char dir[W16_PATH_MAX] = "";
     if (p) prog_dir(p, dir, sizeof dir);
-    int own = p && (mask & (1u << W16K_DRIVE_C)), sel = 0;
+    int own = p && (mask & (1ull << W16K_DRIVE_C)), sel = 0;
     g_dc_n = 0;
     snprintf(g_dc_label[0], sizeof g_dc_label[0], "Default (%s)", g_def.drive_c);
     g_dc_items[g_dc_n] = g_dc_label[0]; g_dc_kind[g_dc_n++] = DC_DEFAULT;
@@ -1399,10 +1401,10 @@ static int settle(void) {
 static void set_prog_drive_c(const struct prog *p, const char *path) {
     static struct w16_prefs eff;                 // ~3 KB with the drives: not on the stack
     w16_prefs_load(&eff, p->path);
-    unsigned mask = w16_prefs_overridden(p->path) & ~(1u << W16K_DRIVE_C);
+    uint64_t mask = w16_prefs_overridden(p->path) & ~(1ull << W16K_DRIVE_C);
     if (path) {
         snprintf(eff.drive_c, sizeof eff.drive_c, "%s", path);
-        mask |= 1u << W16K_DRIVE_C;
+        mask |= 1ull << W16K_DRIVE_C;
     }
     w16_prefs_save_program(p->path, &eff, mask);
     recheck((struct prog *)p);                   // its DLLs are looked for on its drive C:
@@ -1439,11 +1441,11 @@ static void cd_info(const char *cd) {
     snprintf(g_cd_info, sizeof g_cd_info, "%s%s%s", label[0] ? label : "No label", music[0] ? " \xc2\xb7 " : "", music);
 }
 
-static void fill_cd(const struct prog *p, unsigned mask, const struct w16_prefs *eff) {
+static void fill_cd(const struct prog *p, uint64_t mask, const struct w16_prefs *eff) {
     int sel = 0;
     g_cd_n = 0;
     g_cd_items[g_cd_n] = "None"; g_cd_kind[g_cd_n++] = CDK_NONE;
-    if (p && (mask & (1u << W16K_CD)) && eff->cd[0]) {
+    if (p && (mask & (1ull << W16K_CD)) && eff->cd[0]) {
         snprintf(g_cd_label, sizeof g_cd_label, "%s", file_name(eff->cd));
         sel = g_cd_n;
         g_cd_items[g_cd_n] = g_cd_label; g_cd_kind[g_cd_n++] = CDK_OWN;
@@ -1469,16 +1471,16 @@ static void fill_cd(const struct prog *p, unsigned mask, const struct w16_prefs 
 static void set_prog_cd(const struct prog *p, const char *path, char letter) {
     static struct w16_prefs eff;
     w16_prefs_load(&eff, p->path);
-    unsigned mask = w16_prefs_overridden(p->path);
+    uint64_t mask = w16_prefs_overridden(p->path);
     if (letter) {
         eff.cd_letter[0] = letter;
         eff.cd_letter[1] = 0;
-        mask |= 1u << W16K_CD_LETTER;
+        mask |= 1ull << W16K_CD_LETTER;
     } else if (path) {
         snprintf(eff.cd, sizeof eff.cd, "%s", path);
-        mask |= 1u << W16K_CD;
+        mask |= 1ull << W16K_CD;
     } else {
-        mask &= ~((1u << W16K_CD) | (1u << W16K_CD_LETTER));
+        mask &= ~((1ull << W16K_CD) | (1ull << W16K_CD_LETTER));
     }
     w16_prefs_save_program(p->path, &eff, mask);
 }
@@ -1531,7 +1533,7 @@ static void find_ini(const struct prog *p, const char *drive_c) {
 
 static void fill_panel(void) {
     struct prog *p = cur();
-    unsigned mask = p ? w16_prefs_overridden(p->path) : 0;
+    uint64_t mask = p ? w16_prefs_overridden(p->path) : 0;
     static struct w16_prefs eff;
     w16_prefs_load(&eff, p ? p->path : 0);
     g_cur_skips = eff.missing == W16_MISSING_ZERO;
@@ -1551,7 +1553,7 @@ static void fill_panel(void) {
         g_dd_items[i][0] = g_dflt_label[i];
         // The effect's row is the program's own when ANY of its eight keys is, so
         // saving another row never drops crt_* keys written without `effect`.
-        int own = i == FX_ROW ? (mask & W16_EFFECT_MASK) != 0 : (mask & (1u << SETTINGS[i].bit)) != 0;
+        int own = i == FX_ROW ? (mask & W16_EFFECT_MASK) != 0 : (mask & (1ull << SETTINGS[i].bit)) != 0;
         int v = setting_of(&eff, i);
         // Custom is offered to a program whose file holds a look of its own, on
         // or off -- Off keeps that look, and Custom turns it back on.
@@ -1568,7 +1570,7 @@ static void fill_panel(void) {
         g_dos_items[i][0] = g_dos_dflt[i];
         for (int k = 0; k < DOS_SETTINGS[i].n; k++) g_dos_items[i][k + 1] = DOS_SETTINGS[i].names[k];
         uui_dropdown_set_items(&g_dos[i], g_dos_items[i], DOS_SETTINGS[i].n + 1);
-        int own = (mask & (1u << DOS_SETTINGS[i].bit)) != 0;
+        int own = (mask & (1ull << DOS_SETTINGS[i].bit)) != 0;
         uui_dropdown_set_selected(&g_dos[i], own ? *(const int *)((const char *)&eff + DOS_SETTINGS[i].field) + 1 : 0);
         g_dos[i].disabled = !p || !p->dos;
     }
@@ -1581,7 +1583,7 @@ static void save_panel(void) {
     if (!p) return;
     static struct w16_prefs eff;
     w16_prefs_load(&eff, p->path);
-    unsigned mask = w16_prefs_overridden(p->path);
+    uint64_t mask = w16_prefs_overridden(p->path);
     for (int i = 0; i < NSET; i++) {
         int sel = uui_dropdown_selected(&g_dd[i]);
         if (i == FX_ROW) {
@@ -1591,13 +1593,13 @@ static void save_panel(void) {
             if (sel - 1 >= 1 && sel - 1 <= UCRT_PRESET_COUNT) eff.crt = ucrt_presets[sel - 2];
             continue;                        // Off keeps the look; Custom turns its own on
         }
-        unsigned bit = 1u << SETTINGS[i].bit;
+        uint64_t bit = 1ull << SETTINGS[i].bit;
         if (sel <= 0) mask &= ~bit;
         else { mask |= bit; *(int *)((char *)&eff + SETTINGS[i].field) = sel - 1; }
     }
     for (int i = 0; i < NDOS && p->dos; i++) {
         int sel = uui_dropdown_selected(&g_dos[i]);
-        unsigned bit = 1u << DOS_SETTINGS[i].bit;
+        uint64_t bit = 1ull << DOS_SETTINGS[i].bit;
         if (sel <= 0) mask &= ~bit;
         else { mask |= bit; *(int *)((char *)&eff + DOS_SETTINGS[i].field) = sel - 1; }
     }
@@ -3589,11 +3591,12 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[0], .id = ID_DOS_SPEED, .name = "dos-speed" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[1], .id = ID_DOS_CPU, .name = "dos-cpu" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[2], .id = ID_DOS_SOUND, .name = "dos-sound" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_MEMORY, .name = "dos-memory" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[4], .id = ID_DOS_MANAGER, .name = "dos-manager" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_FULL, .name = "dos-full" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[6], .id = ID_DOS_FIT, .name = "dos-fit" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[7], .id = ID_DOS_LOCK, .name = "dos-lock" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_3D, .name = "dos-3d" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[4], .id = ID_DOS_MEMORY, .name = "dos-memory" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_MANAGER, .name = "dos-manager" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[6], .id = ID_DOS_FULL, .name = "dos-full" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[7], .id = ID_DOS_FIT, .name = "dos-fit" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[8], .id = ID_DOS_LOCK, .name = "dos-lock" },
     { .ops = &uui_button_ops,    .widget = &g_prompt, .id = ID_PROMPT, .name = "prompt" },
     { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
     { .ops = &uui_button_ops,    .widget = &g_run_more, .id = ID_RUN_MORE, .name = "run-more" },
@@ -4116,7 +4119,7 @@ static void card_done(void *ctx, const char *path, int kind, int act) {
             static struct w16_prefs eff;
             w16_prefs_load(&eff, path);
             eff.missing = W16_MISSING_ZERO;
-            w16_prefs_save_program(path, &eff, w16_prefs_overridden(path) | 1u << W16K_MISSING);
+            w16_prefs_save_program(path, &eff, w16_prefs_overridden(path) | 1ull << W16K_MISSING);
         }
     }
     if (act == ULAUNCH_RUN || act == ULAUNCH_RUN_ALT) run_from_elsewhere(path, act == ULAUNCH_RUN_ALT);
