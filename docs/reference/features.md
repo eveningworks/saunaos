@@ -661,7 +661,8 @@ the File Manager runs it. **Retro Launcher** lists DOS programs in an
 MS-DOS section of their own, each with its own speed (named for a machine
 of the day), sound card, memory and EMS, what its last run used, and Open
 DOS prompt here. Its folders group into **categories** you make (Folder > Category, or by dragging a folder onto one),
-each collapsible; folders and categories reorder by drag, and a program can be given a name of its own
+nested to any depth (New sub-category..., Move to, or a category dragged onto another), each collapsible; folders
+and categories reorder by drag, and a program can be given a name of its own
 (Program > Rename). The samples are in `/usr/share/w16/dos`. **Snapshots** (Ctrl+F5) save the whole machine -- a game exactly where it
 was, picture and sound -- and Ctrl+F6 lays the newest five over the paused picture with their times, to
 go back to one; kept per program, the oldest giving way.

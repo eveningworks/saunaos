@@ -3127,11 +3127,21 @@ runs first**: a `doom1.wad` with one
   finds it; Left closes Music disks, `closed=` keeps it closed and a second
   start draws it so; Category > Games on a folder's right-click menu saves
   `folder4_cat=Games`; dragging -- a folder onto a closed category, a
-  category above another as a block, a folder out of its category. Controls
+  category above another as a block, a folder out of its category. NESTED
+  categories on six more folders (`Games/Shooters`, `Games/Shooters/Retro`,
+  `Games/RPG`, `Games`, `Demos`, none): the sidebar nests them, a category
+  by its full path; choosing Games lists every program below it and not
+  Demos'; closing Games hides everything below it, kept over a restart;
+  Rename refuses a `/` and re-prefixes the subtree in `win16.conf`,
+  carrying its closed state; New sub-category... makes an empty row
+  (`empty=`), which Category > Demos > Old then fills; a category dragged
+  onto another nests, and onto its own child moves nothing. Controls
   (`mutate.py`): `in_cat()` answering 0, the folder-name rule skipped,
   `cat_closed()` ignored, `side_can_drop_on()` answering 0, a category's
-  block cut to one folder, a top-level gap keeping the category -- each red. In
-  `gui_regress.py`.
+  block cut to one folder, a top-level gap keeping the category; for the
+  nesting, `in_cat()` matching only its own category, the `/` test taken
+  out of `cat_name_check()`, and the refusal of a category below itself
+  dropped -- each red. In `gui_regress.py`.
 - **`retro_cache_test.py`** -- Retro Launcher's kept `w16 --check`
   answers (`~/.cache/retrolauncher/checks`), judged from its own log
   lines (`sidebar:` when the rows change, `checked N programs, M asked of

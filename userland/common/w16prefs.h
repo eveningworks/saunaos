@@ -245,8 +245,8 @@ const char *w16_prefs_word(int k, int value);
 // THE LAUNCHER'S FOLDERS, as many as there are: `folders=N` and
 // folderI / folderI_name / folderI_cat in ~/.config/win16.conf; with no
 // `folders`, the samples (Windows and DOS) and drive C. `name` "" is "named
-// for its folder"; `cat` is the launcher's category it is listed under, NULL
-// or "" for none.
+// for its folder"; `cat` is the launcher's category it is listed under, a
+// path ("Games/Shooters", a flat name a top-level one), NULL or "" for none.
 struct w16_folder { char *path, *name, *cat; };
 int  w16_folders_load(struct w16_folder **out);              // how many; *out allocated
 int  w16_folders_save(const struct w16_folder *f, int n);    // 0, or -1

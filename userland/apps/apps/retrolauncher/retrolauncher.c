@@ -142,8 +142,10 @@ static struct uapp *g_app;
 enum { CMD_RUN = 1, CMD_PROPS, CMD_ADD, CMD_REMOVE, CMD_REFRESH, CMD_OPTIONS, CMD_EXIT, CMD_CALLS,
        CMD_CHANGE, CMD_RENAME, CMD_UP, CMD_DOWN, CMD_VIEW_ICONS, CMD_VIEW_DETAILS,
        CMD_SORT_ASC, CMD_SORT_DESC, CMD_INSTALL, CMD_RUN_TRACE, CMD_RUN_SKIP, CMD_PROMPT,
-       CMD_PROG_RENAME, CMD_CATMENU, CMD_CAT_NONE, CMD_CAT_NEW,
-       CMD_SORT0 /* + a column: nine of them */, CMD_CAT0 = 2000 /* + a category in the Category menu */ };
+       CMD_PROG_RENAME, CMD_CATMENU, CMD_CAT_NONE, CMD_CAT_NEW, CMD_SUBCAT, CMD_MOVEMENU, CMD_MOVE_TOP,
+       CMD_SORT0 /* + a column: nine of them */,
+       CMD_CAT0 = 2000 /* + a category's index (cats.c): the Category menu */,
+       CMD_MOVE0 = 1 << 24 /* + a category's index: the Move to menu */ };
 enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VERSION, ID_FRAME,
        ID_TRACE, ID_RUN, ID_CALLS, ID_METHOD, ID_FONTS, ID_OPT_FONTCARD, ID_DRIVEC, ID_CTX,
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
@@ -559,19 +561,17 @@ static void find_programs(void) {
 // Warcraft II's game sits beside its Win16 editor stub. The maintainer's picks: no system tag per folder;
 // Windows' helpers out. A row's id is the folder's index (-1 All, DRIVE_ID0 + n a
 // drive) under Windows 3.x, and the same plus DOS_ID0 under MS-DOS; the headings' are below -1.
-#define LAUNCHER_CONF "retrolauncher.conf"   // the launcher's own state: view, sort, closed categories
 #define DOS_ID0 (1 << 20)
 enum { SYS_NONE = -1, SYS_WIN, SYS_DOS };
 static int side_id(int sys, int base) { return sys == SYS_DOS ? base + DOS_ID0 : base; }
-// A CATEGORY's row (the maintainer's C1: categories you make, each folder in one) is CAT_ID0 plus the
-// index of the first folder in it; selecting it lists every folder in it.
+// A CATEGORY's row (the maintainer's C1: categories you make, each folder in one; nested since 2026-12-11)
+// is CAT_ID0 plus its index in the category table (cats.c); selecting it lists every folder in it or below it.
 #define CAT_ID0 (1 << 16)
-static int is_cat_id(int base) { return base >= CAT_ID0 && base < CAT_ID0 + g_nfolders; }
+static int is_cat_id(int base) { return base >= CAT_ID0 && base < CAT_ID0 + rcat_count(); }
 static const char *folder_cat(int f) { return f >= 0 && f < g_nfolders && g_folders[f].cat ? g_folders[f].cat : ""; }
-// Is folder `f` in the category row `base` stands for?
-static int in_cat(int f, int base) {
-    return is_cat_id(base) && folder_cat(f)[0] && !strcmp(folder_cat(f), folder_cat(base - CAT_ID0));
-}
+static const char *cat_of_id(int base) { return is_cat_id(base) ? rcat_path(base - CAT_ID0) : ""; }
+// Is folder `f` in the category row `base` stands for, or below it?
+static int in_cat(int f, int base) { return is_cat_id(base) && rcat_under(folder_cat(f), cat_of_id(base)); }
 static int id_sys(int id) { return id >= DOS_ID0 - 1 ? SYS_DOS : SYS_WIN; }
 static int id_base(int id) { return id >= DOS_ID0 - 1 ? id - DOS_ID0 : id; }
 
@@ -664,77 +664,112 @@ static void side_listing(unsigned char *in, int slots, int keep) {
     }
 }
 
-// The categories shown collapsed, as "S:name" (S the section, 0 Windows, 1 DOS), kept in the launcher's
-// state as one line, '|' between them.
-static char **g_closed;
-static int g_nclosed;
+static void cat_menu_follow(void);
 
-static int cat_closed(int sys, const char *cat) {
-    for (int i = 0; i < g_nclosed; i++)
-        if (g_closed[i][0] == '0' + sys && !strcmp(g_closed[i] + 2, cat)) return 1;
-    return 0;
-}
+// --- the categories in the sidebar: a tree of paths (cats.c) -------------------------------------------
+//
+// A folder's row is at its category path's depth, a category's at its parent's depth + 1; under a category
+// come its folders and sub-categories in order of first appearance, then its empty sub-categories. A
+// category is listed in a section when a folder listed there is in it or below it -- or, empty, where its
+// parent is (an empty top-level one in both).
 
-static void save_closed(void) {
-    size_t cap = 1;
-    for (int i = 0; i < g_nclosed; i++) cap += strlen(g_closed[i]) + 1;
-    char *v = malloc(cap);
-    if (!v) return;
-    v[0] = 0;
-    for (int i = 0; i < g_nclosed; i++) {
-        if (i) strcat(v, "|");
-        strcat(v, g_closed[i]);
+// A section's rows being built: build_sidebar_as()'s, for emit_level() and emit_cat().
+struct side_build {
+    int s, in, n;                            // the section, its IN_ bit, the rows so far
+    const unsigned char *h;                  // each folder's and drive's sections
+    unsigned char *done_f, *done_c, *shown;  // folders and categories placed; categories listed here
+};
+
+// The child of category `p` (-1 the top) that category path `cat` is or lies below, or -1.
+static int child_toward(int p, const char *cat) {
+    size_t from = 0;
+    if (p >= 0) {
+        if (!rcat_under(cat, rcat_path(p)) || !strcmp(cat, rcat_path(p))) return -1;
+        from = strlen(rcat_path(p)) + 1;
+    } else if (!cat[0]) {
+        return -1;
     }
-    if (v[0]) uconf_set(LAUNCHER_CONF, "closed", v);
-    else uconf_unset(LAUNCHER_CONF, "closed");
-    free(v);
+    const char *end = strchr(cat + from, '/');
+    return rcat_find(cat, end ? (size_t)(end - cat) : strlen(cat));
 }
 
-static void set_cat_closed(int sys, const char *cat, int closed) {
-    if (cat_closed(sys, cat) == closed) return;
-    if (closed) {
-        char **g = realloc(g_closed, sizeof *g_closed * (size_t)(g_nclosed + 1));
-        size_t n = strlen(cat) + 3;
-        char *e = g ? malloc(n) : 0;
-        if (g) g_closed = g;
-        if (!e) return;
-        snprintf(e, n, "%c:%s", '0' + sys, cat);
-        g_closed[g_nclosed++] = e;
-    } else {
-        for (int i = 0; i < g_nclosed; i++)
-            if (g_closed[i][0] == '0' + sys && !strcmp(g_closed[i] + 2, cat)) {
-                free(g_closed[i]);
-                g_closed[i] = g_closed[--g_nclosed];
-                break;
-            }
-    }
-    save_closed();
+static void emit_level(struct side_build *b, int p, int depth);
+
+static void emit_cat(struct side_build *b, int c, int depth) {
+    b->done_c[c] = 1;
+    const char *path = rcat_path(c);
+    int kids = 0;
+    for (int j = 0; j < g_nfolders && !kids; j++) kids = (b->h[j] & b->in) && rcat_under(folder_cat(j), path);
+    for (int k = c + 1; k < rcat_count() && !kids; k++) kids = rcat_parent(k) == c && b->shown[k];
+    int closed = !kids || rcat_closed(b->s, path);   // an empty one looks closed: nothing is under it
+    g_rows[b->n++] = (struct uui_tree_node){ .label = rcat_leaf(path), .depth = depth, .id = side_id(b->s, CAT_ID0 + c),
+                                             .kind = closed ? UUI_TREE_CLOSED : UUI_TREE_OPEN };
+    if (!closed) emit_level(b, c, depth + 1);
 }
 
-static void load_closed(void) {
-    char *v = malloc(16384);
-    if (v && uconf_get(LAUNCHER_CONF, "closed", v, 16384))
-        for (char *e = strtok(v, "|"); e; e = strtok(0, "|")) {
-            if ((e[0] != '0' && e[0] != '1') || e[1] != ':' || !e[2]) continue;
-            char **g = realloc(g_closed, sizeof *g_closed * (size_t)(g_nclosed + 1)), *c = g ? strdup(e) : 0;
-            if (g) g_closed = g;
-            if (c) g_closed[g_nclosed++] = c;
+// The rows under category `p` (-1: the section's top level) at `depth`, and at the top the CD-ROM drives last.
+static void emit_level(struct side_build *b, int p, int depth) {
+    const char *path = p >= 0 ? rcat_path(p) : "";
+    for (int j = 0; j < g_nfolders; j++) {
+        if (b->done_f[j] || !(b->h[j] & b->in)) continue;
+        if (!strcmp(folder_cat(j), path)) {
+            b->done_f[j] = 1;
+            g_rows[b->n++] = (struct uui_tree_node){ .label = folder_label(&g_folders[j]), .depth = depth,
+                                                     .id = side_id(b->s, j) };
+            continue;
         }
-    free(v);
+        int c = child_toward(p, folder_cat(j));
+        if (c >= 0 && !b->done_c[c]) emit_cat(b, c, depth);
+    }
+    for (int c = p + 1; c < rcat_count(); c++)   // a child comes after its parent in the table
+        if (rcat_parent(c) == p && b->shown[c] && !b->done_c[c]) emit_cat(b, c, depth);
+    for (int d = 0; p < 0 && d < W16_DRIVES; d++)
+        if (g_drive_name[d][0] && (b->h[g_nfolders + d] & b->in))
+            g_rows[b->n++] = (struct uui_tree_node){ .label = g_drive_name[d], .id = side_id(b->s, DRIVE_ID0 + d) };
+}
+
+// Row `base` chosen in section `sys`, else the innermost category above it that has a row (a closed one hides
+// what is below it). 0 when neither has.
+static int select_shown(int sys, int base) {
+    uui_tree_select_id(&g_side, side_id(sys, base));
+    if (uui_tree_selected_id(&g_side) == side_id(sys, base)) return 1;
+    int cat = is_cat_id(base);
+    char *p = strdup(cat ? cat_of_id(base) : folder_cat(base));
+    if (!p) return 0;
+    if (cat) p[rcat_parent_len(p)] = 0;
+    int done = 0;
+    for (; p[0] && !done; p[rcat_parent_len(p)] = 0) {
+        int c = rcat_find(p, strlen(p));
+        if (c < 0) continue;
+        uui_tree_select_id(&g_side, side_id(sys, CAT_ID0 + c));
+        done = uui_tree_selected_id(&g_side) == side_id(sys, CAT_ID0 + c);
+    }
+    free(p);
+    return done;
 }
 
 // Rebuilt whenever g_folders, the drives or what their programs are change: the labels point into them.
-// A category's row comes where its first folder would, its folders under it in their order; a closed
-// one's are left out (the tree's CLOSED kind: the app keeps the state, and keeps it between runs).
 static void build_sidebar_as(int keep) {
     int slots = g_nfolders + W16_DRIVES;
     // The listing first: g_rows is the sidebar's, so it moves only when the rows are set from it at once.
     int was_sel = uui_tree_selected_id(&g_side);   // before g_rows moves: the tree reads it
-    unsigned char *h = malloc((size_t)slots), *done = malloc((size_t)slots);
-    if (!h || !done) { free(h); free(done); return; }
+    // A category chosen is held by its path: a new table may give it another index.
+    char *was_cat = is_cat_id(id_base(was_sel)) ? strdup(cat_of_id(id_base(was_sel))) : 0;
+    if (rcat_build(g_folders, g_nfolders)) {
+        cat_menu_follow();
+        if (was_cat) {
+            int c = rcat_find(was_cat, strlen(was_cat));
+            was_sel = side_id(id_sys(was_sel), c >= 0 ? CAT_ID0 + c : -1);
+        }
+    }
+    free(was_cat);
+    int nc = rcat_count();
+    unsigned char *h = malloc((size_t)slots), *done = malloc((size_t)slots), *dc = malloc((size_t)nc + 1),
+                  *shown = malloc((size_t)nc + 1);
+    struct uui_tree_node *g = h && done && dc && shown
+                            ? realloc(g_rows, sizeof *g_rows * (size_t)(2 * (2 + slots + nc))) : 0;
+    if (!g) { free(h); free(done); free(dc); free(shown); g_side_slots = 0; return; }   // follows again next time
     side_listing(h, slots, keep);
-    struct uui_tree_node *g = realloc(g_rows, sizeof *g_rows * (size_t)(2 * (2 * slots + 2)));
-    if (!g) { free(h); free(done); g_side_slots = 0; return; }   // follows again next time
     free(g_side_in);
     g_side_in = h;
     g_rows = g;
@@ -745,49 +780,37 @@ static void build_sidebar_as(int keep) {
         { "MS-DOS", "dosprompt", "All DOS programs", -3 },
     };
     for (int s = SYS_WIN; s <= SYS_DOS; s++) {
+        int in = s == SYS_DOS ? IN_DOS : IN_WIN;
         g_rows[n++] = (struct uui_tree_node){ .label = SYS[s].heading, .kind = UUI_TREE_HEADER, .icon = SYS[s].icon,
                                               .id = SYS[s].id };
         g_rows[n++] = (struct uui_tree_node){ .label = SYS[s].all, .id = side_id(s, -1) };
         memset(done, 0, (size_t)slots);
-        for (int k = 0; k < slots; k++) {
-            int drive = k >= g_nfolders, d = k - g_nfolders, in = s == SYS_DOS ? IN_DOS : IN_WIN;
-            if (done[k] || (drive && !g_drive_name[d][0]) || !(h[k] & in)) continue;
-            const char *cat = drive ? "" : folder_cat(k);
-            if (!cat[0]) {
-                const char *label = drive ? g_drive_name[d] : folder_label(&g_folders[k]);
-                g_rows[n++] = (struct uui_tree_node){ .label = label, .id = side_id(s, drive ? DRIVE_ID0 + d : k) };
-                continue;
-            }
-            int closed = cat_closed(s, cat);
-            g_rows[n++] = (struct uui_tree_node){ .label = cat, .id = side_id(s, CAT_ID0 + k),
-                                                  .kind = closed ? UUI_TREE_CLOSED : UUI_TREE_OPEN };
-            for (int j = k; j < g_nfolders; j++)
-                if (!done[j] && (h[j] & in) && !strcmp(folder_cat(j), cat)) {
-                    done[j] = 1;
-                    if (!closed)
-                        g_rows[n++] = (struct uui_tree_node){ .label = folder_label(&g_folders[j]), .depth = 1,
-                                                              .id = side_id(s, j) };
-                }
+        memset(dc, 0, (size_t)nc + 1);
+        for (int c = 0; c < nc; c++) {           // parents first: an empty one is listed where its parent is
+            shown[c] = 0;
+            for (int j = 0; j < g_nfolders && !shown[c]; j++)
+                shown[c] = (h[j] & in) && rcat_under(folder_cat(j), rcat_path(c));
+            if (!shown[c] && rcat_vacant(c)) shown[c] = rcat_parent(c) < 0 || shown[rcat_parent(c)];
         }
+        struct side_build b = { s, in, n, h, done, dc, shown };
+        emit_level(&b, -1, 0);
+        n = b.n;
     }
     free(done);
+    free(dc);
+    free(shown);
     uui_tree_set_nodes_keep(&g_side, g_rows, n);   // a rebuild under the checks keeps where it was scrolled
-    // The choice again by its id (an index may now be another row); a folder whose category is closed
-    // is chosen through its category, anything gone through All.
+    // The choice again by its id (an index may now be another row); a row a closed category hides is
+    // chosen through that category, anything gone through All.
     uui_tree_select_id(&g_side, was_sel);
-    if (uui_tree_selected_id(&g_side) != was_sel) {
-        int sys = id_sys(was_sel), base = id_base(was_sel), first = -1;
-        for (int j = 0; base >= 0 && base < g_nfolders && folder_cat(base)[0] && j < g_nfolders && first < 0; j++)
-            if (!strcmp(folder_cat(j), folder_cat(base)) && (g_side_in[j] & (sys == SYS_DOS ? IN_DOS : IN_WIN))) first = j;
-        if (first >= 0) uui_tree_select_id(&g_side, side_id(sys, CAT_ID0 + first));
-        if (first < 0 || uui_tree_selected_id(&g_side) != side_id(sys, CAT_ID0 + first))
-            uui_tree_select_id(&g_side, side_id(sys, -1));
-    }
+    if (uui_tree_selected_id(&g_side) != was_sel && !select_shown(id_sys(was_sel), id_base(was_sel)))
+        uui_tree_select_id(&g_side, side_id(id_sys(was_sel), -1));
     // The rows, for a test to read, when they changed: "Windows 3.x: All Windows programs, Samples; MS-DOS: ...",
-    // a category as "Name/" before its folders.
+    // a category as its full path and "/" -- "Games/", "Games/Shooters/" -- before what is in it.
     static char *was;
     size_t cap = 64;
     for (int i = 0; i < n; i++) cap += strlen(g_rows[i].label) + 3;
+    for (int c = 0; c < nc; c++) cap += 2 * (strlen(rcat_path(c)) + 1);
     char *now = malloc(cap);
     if (!now) return;
     now[0] = 0;
@@ -795,7 +818,7 @@ static void build_sidebar_as(int keep) {
         int head = g_rows[i].kind == UUI_TREE_HEADER, cat = is_cat_id(id_base(g_rows[i].id));
         size_t k = strlen(now);
         snprintf(now + k, cap - k, "%s%s%s%s", head ? (i ? "; " : "") : (g_rows[i - 1].kind == UUI_TREE_HEADER ? "" : ", "),
-                 g_rows[i].label, cat ? "/" : "", head ? ": " : "");
+                 cat ? cat_of_id(id_base(g_rows[i].id)) : g_rows[i].label, cat ? "/" : "", head ? ": " : "");
     }
     if (!was || strcmp(was, now)) ulogf("retrolauncher: sidebar: %s\n", now);
     free(was);
@@ -812,7 +835,7 @@ static void cat_toggled(void *ctx, int id, int expand) {
     int base = id_base(id);
     if (!is_cat_id(base)) return;
     int was = uui_tree_selected_id(&g_side);
-    set_cat_closed(id_sys(id), folder_cat(base - CAT_ID0), !expand);
+    rcat_set_closed(id_sys(id), cat_of_id(base), !expand);
     build_sidebar_as(0);
     if (uui_tree_selected_id(&g_side) != was) {   // a folder closed away: its category is the choice now
         build_view();
@@ -839,16 +862,28 @@ static void sidebar_follow(void) {
 // The section shown (Windows 3.x or MS-DOS), from the sidebar's choice.
 static int cur_sys(void) { return id_sys(uui_tree_selected_id(&g_side)); }
 
-// Folder `base` chosen in section `sys`, else in the other one when it is listed only there; a folder
-// in a closed category opens it.
+// Every closed category above row `base` -- a folder's own category too -- opened in section `at`; 1 if any was.
+static int open_to(int at, int base) {
+    int cat = is_cat_id(base), opened = 0;
+    char *p = strdup(cat ? cat_of_id(base) : folder_cat(base));
+    if (!p) return 0;
+    if (cat) p[rcat_parent_len(p)] = 0;
+    for (; p[0]; p[rcat_parent_len(p)] = 0)
+        if (rcat_closed(at, p)) {
+            rcat_set_closed(at, p, 0);
+            opened = 1;
+        }
+    free(p);
+    return opened;
+}
+
+// Row `base` (a folder or a category) chosen in section `sys`, else in the other one when a folder is listed
+// only there; the closed categories above it open.
 static void select_folder_in(int sys, int base) {
-    for (int t = 0; t < 2 && folder_cat(base)[0]; t++) {
+    for (int t = 0; t < 2; t++) {
         int at = t ? !sys : sys, in = at == SYS_DOS ? IN_DOS : IN_WIN;
-        if (base < g_side_slots && (g_side_in[base] & in)) {
-            if (cat_closed(at, folder_cat(base))) {
-                set_cat_closed(at, folder_cat(base), 0);
-                build_sidebar_as(0);
-            }
+        if (is_cat_id(base) || (base >= 0 && base < g_side_slots && (g_side_in[base] & in))) {
+            if (open_to(at, base)) build_sidebar_as(0);
             break;
         }
     }
@@ -1759,7 +1794,6 @@ static void groups_follow(void) {
     if (pid > 0 && g_app) uapp_track_child(g_app, pid);
 }
 
-static void cat_menu_follow(void);
 
 // Is the folder list `f` (n of them) the one shown -- each path, name and category, in order?
 static int same_str(const char *a, const char *b) { return !strcmp(a ? a : "", b ? b : ""); }
@@ -1775,7 +1809,6 @@ static int folders_same(const struct w16_folder *f, int n) {
 // The launcher's folders changed: saved, and everything shown from them redone.
 static void folders_changed(int select) {
     w16_folders_save(g_folders, g_nfolders);
-    cat_menu_follow();
     groups_follow();
     find_programs();
     build_sidebar();
@@ -1787,6 +1820,7 @@ static void folders_changed(int select) {
 // Which folder a Folder command is for: the one right-clicked, else the
 // sidebar's choice (-1 for All programs).
 static int g_ctx_folder = -1;
+static int g_ctx_sys;                        // ...its row's section
 static int target_folder(void) { return g_ctx_folder >= 0 ? g_ctx_folder : id_base(uui_tree_selected_id(&g_side)); }
 
 // --- choosing a folder, for whichever asked ----------------------------------------
@@ -1977,24 +2011,27 @@ static void drive_kind_menu(int change) {
     uapp_popup_menu(&src, 0, b->x, b->y + b->h);
 }
 
-// Rename...: the launcher's folder, or Options' copy of it; a category (every folder in it); the
-// program shown. Category > New category...: a name for the folder's category.
-enum { ASK_FOLDER, ASK_OPT_FOLDER, ASK_CAT_RENAME, ASK_CAT_NEW, ASK_PROG };
+// Rename...: the launcher's folder, or Options' copy of it; a category (its own name: everything in and
+// under it follows); the program shown. Category > New category...: a top-level category for the folder;
+// New sub-category...: an empty category in the one it is for.
+enum { ASK_FOLDER, ASK_OPT_FOLDER, ASK_CAT_RENAME, ASK_CAT_NEW, ASK_CAT_SUB, ASK_PROG };
 static int g_ask_kind;
-static char *g_ask_path;                     // ASK_PROG's program, by path: the list may change under the dialog
+static char *g_ask_path;                     // the program, or the category, by path: the list may change under the dialog
+static int g_ask_sys;                        // the section a category's row was in
 
-// Every folder in category `from` put in `to`, closed where it was.
-static void cat_rename(const char *from, const char *to) {
-    char *was = strdup(from);
-    if (!was) return;
-    for (int i = 0; i < g_nfolders; i++)
-        if (!strcmp(folder_cat(i), was)) set_owned(&g_folders[i].cat, to);
-    for (int s = SYS_WIN; s <= SYS_DOS; s++)
-        if (cat_closed(s, was)) {
-            set_cat_closed(s, was, 0);
-            set_cat_closed(s, to, 1);
-        }
-    free(was);
+// Category path `parent`/`name` (`name` alone at the top), allocated.
+static char *cat_join(const char *parent, size_t plen, const char *name) {
+    char *out = 0;
+    if (asprintf(&out, "%.*s%s%s", (int)plen, parent, plen ? "/" : "", name) < 0) out = 0;
+    return out;
+}
+
+// Category `path` chosen in section `sys`, the closed ones above it opened, and listed.
+static void show_cat(int sys, const char *path) {
+    int c = rcat_find(path, strlen(path));
+    select_folder_in(sys, c >= 0 ? CAT_ID0 + c : -1);
+    build_view();
+    fill_panel();
 }
 
 // A name is kept in a settings file, where '#' starts a comment: one would cut it short. A category's
@@ -2004,8 +2041,28 @@ static const char *name_check(void *ctx, const char *name) {
     return strchr(name, '#') ? "A name cannot contain #" : 0;
 }
 
+// ...nor '/', which divides a category from the one it is in.
+// Would category `from` put in `into` (-1 the top) land on ANOTHER category's path? Two would merge without a word,
+// and their closed states with them: refused where the move is offered.
+static int cat_clash(const char *from, int into) {
+    const char *in = into >= 0 ? rcat_path(into) : "";
+    char *to = cat_join(in, strlen(in), rcat_leaf(from));
+    int clash = to && strcmp(to, from) && rcat_find(to, strlen(to)) >= 0;
+    free(to);
+    return clash;
+}
+
 static const char *cat_name_check(void *ctx, const char *name) {
-    return strchr(name, '|') ? "A category's name cannot contain |" : name_check(ctx, name);
+    if (strchr(name, '/')) return "A category's name cannot contain /";
+    if (strchr(name, '|')) return "A category's name cannot contain |";
+    if (name[0] && g_ask_path && (g_ask_kind == ASK_CAT_RENAME || g_ask_kind == ASK_CAT_SUB)) {
+        size_t plen = g_ask_kind == ASK_CAT_RENAME ? rcat_parent_len(g_ask_path) : strlen(g_ask_path);
+        char *to = cat_join(g_ask_path, plen, name);
+        int taken = to && strcmp(to, g_ask_path) && rcat_find(to, strlen(to)) >= 0;
+        free(to);
+        if (taken) return "A category of that name is already there";
+    }
+    return name_check(ctx, name);
 }
 
 static void renamed(void *ctx, const char *name) {
@@ -2021,12 +2078,28 @@ static void renamed(void *ctx, const char *name) {
             folders_changed(g_pick_row);
         }
         break;
-    case ASK_CAT_RENAME:                         // g_pick_row: the category's first folder
-        if (g_pick_row >= 0 && g_pick_row < g_nfolders && name[0]) {
-            cat_rename(folder_cat(g_pick_row), name);
-            folders_changed(CAT_ID0 + g_pick_row);
+    case ASK_CAT_RENAME: {                       // its own name: the path's last part
+        char *to = g_ask_path && name[0] ? cat_join(g_ask_path, rcat_parent_len(g_ask_path), name) : 0;
+        if (to && strcmp(to, g_ask_path)) {
+            rcat_move(g_folders, g_nfolders, g_ask_path, to);
+            folders_changed(-1);
+            show_cat(g_ask_sys, to);
+            ulogf("retrolauncher: renamed category %s to %s\n", g_ask_path, to);
         }
+        free(to);
         break;
+    }
+    case ASK_CAT_SUB: {
+        char *to = g_ask_path && name[0] ? cat_join(g_ask_path, strlen(g_ask_path), name) : 0;
+        if (to) {
+            int added = rcat_add_empty(to) == 1;  // one there already is chosen instead
+            build_sidebar();
+            show_cat(g_ask_sys, to);
+            if (added) ulogf("retrolauncher: new category %s\n", to);
+        }
+        free(to);
+        break;
+    }
     case ASK_CAT_NEW:
         if (g_pick_row >= 0 && g_pick_row < g_nfolders && name[0]) {
             set_owned(&g_folders[g_pick_row].cat, name);
@@ -2061,7 +2134,7 @@ static void rename_folder(int opt, int row) {
                      folder_label(f), "Rename", name_check, renamed, 0);
 }
 
-// A category's or a program's name, asked for; `row` the folder it is about.
+// A category's or a program's name, asked for; `row` the folder it is about, `path` the program or category.
 static void ask_name(int kind, int row, const char *path) {
     if (uui_nameask_is_open(&g_ask)) return;
     g_ask_kind = kind;
@@ -2069,8 +2142,11 @@ static void ask_name(int kind, int row, const char *path) {
     free(g_ask_path);
     g_ask_path = path ? strdup(path) : 0;
     if (kind == ASK_CAT_RENAME)
-        uui_nameask_open(&g_ask, g_app, "Rename category", "The category's name", folder_cat(row), "Rename",
+        uui_nameask_open(&g_ask, g_app, "Rename category", "The category's name", rcat_leaf(path), "Rename",
                          cat_name_check, renamed, 0);
+    else if (kind == ASK_CAT_SUB)
+        uui_nameask_open(&g_ask, g_app, "New sub-category", "A category in it named", "", "OK", cat_name_check,
+                         renamed, 0);
     else if (kind == ASK_CAT_NEW)
         uui_nameask_open(&g_ask, g_app, "New category", "Put the folder in a new category named", "", "OK",
                          cat_name_check, renamed, 0);
@@ -2084,32 +2160,17 @@ static void ask_name(int kind, int row, const char *path) {
     }
 }
 
-// The Category submenu (Folder, and a folder's right-click menu): No category, each category there is,
-// New category... -- made again whenever the folders change.
-static struct uui_menu_item *g_cat_items;
-static int g_ncat_items;
-static const char **g_cat_names;             // CMD_CAT0 + i's category: a folder's own string
-static int g_ncat_names;
+// The Category submenu (Folder, and a folder's right-click menu): No category, every category as a tree, New
+// category...; and Move to (a category's): Top level, every category -- itself and what is below it greyed.
+// Made again whenever the category table changes: the items point into it.
+static struct rcat_menu g_cat_menu, g_move_menu;
 
 static void build_cat_menu(void) {
-    free(g_cat_names);
-    g_cat_names = malloc(sizeof *g_cat_names * (size_t)(g_nfolders + 1));
-    g_ncat_names = 0;
-    for (int i = 0; g_cat_names && i < g_nfolders; i++) {
-        int seen = !folder_cat(i)[0];
-        for (int j = 0; j < g_ncat_names && !seen; j++) seen = !strcmp(g_cat_names[j], folder_cat(i));
-        if (!seen) g_cat_names[g_ncat_names++] = folder_cat(i);
-    }
-    free(g_cat_items);
-    g_cat_items = calloc((size_t)g_ncat_names + 4, sizeof *g_cat_items);
-    g_ncat_items = 0;
-    if (!g_cat_items) return;
-    g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU("No category", CMD_CAT_NONE, 0);
-    if (g_ncat_names) g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU_SEP;
-    for (int j = 0; j < g_ncat_names; j++)
-        g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU(g_cat_names[j], CMD_CAT0 + j, 0);
-    g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU_SEP;
-    g_cat_items[g_ncat_items++] = (struct uui_menu_item)UUI_MENU("New category...", CMD_CAT_NEW, 0);
+    static const struct uui_menu_item head[] = { UUI_MENU("No category", CMD_CAT_NONE, 0), UUI_MENU_SEP };
+    static const struct uui_menu_item tail[] = { UUI_MENU_SEP, UUI_MENU("New category...", CMD_CAT_NEW, 0) };
+    static const struct uui_menu_item top[] = { UUI_MENU("Top level", CMD_MOVE_TOP, 0), UUI_MENU_SEP };
+    rcat_menu_build(&g_cat_menu, CMD_CAT0, head, 2, tail, 2);
+    rcat_menu_build(&g_move_menu, CMD_MOVE0, top, 2, 0, 0);
 }
 
 // --- Options: the defaults ----------------------------------------------------------
@@ -2584,14 +2645,17 @@ static void open_options(void) {
         ulog("retrolauncher: could not open Options\n");
 }
 
-// --- dragging in the sidebar: folders and categories (the maintainer's picks, 2026-12-10) -------------
+// --- dragging in the sidebar: folders and categories (the maintainer's picks, 2026-12-10; nested 2026-12-11) --
 //
-// A folder's or a category's row is dragged into a gap -- the gap saying where it goes and, for a folder,
-// in which category: among a category's folders is in it, among the top-level rows is in none -- or, a
-// folder, ONTO a category's row (open or closed): in it, at its end. A category moves its folders as one
-// block, so it can only go between top-level rows. The list's order is the folders' order in win16.conf.
-// A row's id says what it is; -1 is both All Windows programs and "no row" at an end of a gap, told apart
-// by the row on its other side.
+// A folder's or a category's row is dragged into a gap -- the gap saying where it goes and in which category --
+// or ONTO a category's row (open or closed): in it, at its end. A category takes everything below it along, its
+// folders as one block, and never goes into itself or below itself. The list's order is the folders' order in
+// win16.conf. A row's id says what it is; -1 is both All Windows programs and "no row" at an end of a gap, told
+// apart by the row on its other side.
+//
+// WHICH CATEGORY A GAP IS IN: under a row deeper than the one below the gap -- the last row of an open category,
+// however nested -- it is the end of that row's category (the innermost open one); otherwise it is just before
+// the lower row, in that row's category.
 enum { ROW_NONE, ROW_HEAD, ROW_ALL, ROW_FOLDER, ROW_CAT, ROW_DRIVE };
 
 static int row_kind(int id) {
@@ -2603,17 +2667,62 @@ static int row_kind(int id) {
     return is_drive_id(base) ? ROW_DRIVE : ROW_NONE;
 }
 
-// A folder's row shown under its category (depth 1).
-static int is_child(int id) { return row_kind(id) == ROW_FOLDER && folder_cat(id_base(id))[0]; }
-
 static int side_can_drag(void *ctx, int id) {
     (void)ctx;
     return row_kind(id) == ROW_FOLDER || row_kind(id) == ROW_CAT;
 }
 
-// Where a gap puts what is dropped: before folder *at (-1: the list's end), in category *cat (NULL for
-// a category's block, which keeps its own). 0 when the gap is no place for `from`.
-static int gap_place(int from, int after, int before, int *at, const char **cat) {
+// The category a folder's or a category's row is in (-1 the top), and the row's depth.
+static int row_parent(int id) {
+    int b = id_base(id);
+    if (row_kind(id) == ROW_CAT) return rcat_parent(b - CAT_ID0);
+    const char *c = folder_cat(b);
+    return row_kind(id) == ROW_FOLDER && c[0] ? rcat_find(c, strlen(c)) : -1;
+}
+
+static int row_depth(int id) {
+    for (int i = 0; i < g_side.count; i++)
+        if (g_rows[i].id == id) return g_rows[i].kind == UUI_TREE_HEADER ? 0 : g_rows[i].depth;
+    return 0;
+}
+
+// The list position after category `c`'s folders -- the folder to go before, -1 the end. An empty category's
+// is the one it is in's; the top's is the end.
+// Is folder j listed in section `sys` (any section when sys < 0)?
+static int shown_in(int j, int sys) {
+    return sys < 0 || (j < g_side_slots && (g_side_in[j] & (sys == SYS_DOS ? IN_DOS : IN_WIN)));
+}
+
+// A gap counts only the folders its SECTION lists: a category's row there sits at its first folder listed
+// there, and a folder only the other section lists is no landmark for where a drop shows.
+static int cat_end_in(int c, int sys) {
+    for (; c >= 0; c = rcat_parent(c))
+        for (int j = g_nfolders - 1; j >= 0; j--)
+            if (shown_in(j, sys) && rcat_under(folder_cat(j), rcat_path(c))) return j + 1 < g_nfolders ? j + 1 : -1;
+    return -1;
+}
+static int cat_end(int c) { return cat_end_in(c, -1); }
+
+// The list position just after row `id` (a folder, or a category's block)...
+static int after_row(int id) {
+    int k = row_kind(id), b = id_base(id);
+    if (k == ROW_FOLDER) return b + 1 < g_nfolders ? b + 1 : -1;
+    if (k == ROW_CAT) return cat_end_in(b - CAT_ID0, id_sys(id));
+    return k == ROW_ALL && g_nfolders ? 0 : -1;
+}
+
+// ...and just before it: -2 when no folder is there to go before (an empty category, a drive, a heading).
+static int before_row(int id) {
+    int k = row_kind(id), b = id_base(id), sys = id_sys(id);
+    if (k == ROW_FOLDER) return b;
+    for (int j = 0; k == ROW_CAT && j < g_nfolders; j++)
+        if (shown_in(j, sys) && rcat_under(folder_cat(j), cat_of_id(b))) return j;
+    return -2;
+}
+
+// Where a gap puts what is dropped: before folder *at (-1: the list's end), in category *into (-1 none).
+// 0 when the gap is no place for `from`.
+static int gap_place(int from, int after, int before, int *at, int *into) {
     int sys = id_sys(from);
     // The gap above the Windows heading, after a heading or between drives: not a place. -1 above is All Windows
     // programs unless the heading is below it.
@@ -2621,38 +2730,38 @@ static int gap_place(int from, int after, int before, int *at, const char **cat)
     if (after != -1 && id_sys(after) != sys) return 0;
     if (before != -1 && row_kind(before) != ROW_HEAD && id_sys(before) != sys) return 0;
     if (after == -1 && sys != SYS_WIN) return 0;
-    int folder = row_kind(from) == ROW_FOLDER, b = id_base(before), a = id_base(after);
-    if (!folder && is_child(before)) return 0;           // a category does not go inside another
-    *cat = 0;
-    if (is_child(before)) {                              // among a category's folders: before that one
-        *at = b;
-        *cat = folder_cat(b);
-    } else if (is_child(after) && folder) {              // after a category's last folder: in it, at its end
-        *at = a + 1 < g_nfolders ? a + 1 : -1;
-        *cat = folder_cat(a);
-    } else {                                             // between top-level rows: in none
-        int k = row_kind(before);
-        *at = k == ROW_FOLDER ? b : k == ROW_CAT ? b - CAT_ID0 : -1;
-        if (*at < 0 && row_kind(after) == ROW_FOLDER) *at = a + 1 < g_nfolders ? a + 1 : -1;
-        if (*at < 0 && row_kind(after) == ROW_CAT)       // a closed category: after its last folder
-            for (int j = g_nfolders - 1; j >= 0 && *at < 0; j--)
-                if (!strcmp(folder_cat(j), folder_cat(a - CAT_ID0))) *at = j + 1 < g_nfolders ? j + 1 : -1;
-        if (folder) *cat = "";
+    int ka = row_kind(after), kb = row_kind(before);
+    int da = ka == ROW_FOLDER || ka == ROW_CAT ? row_depth(after) : 0;
+    int db = kb == ROW_FOLDER || kb == ROW_CAT ? row_depth(before) : 0;
+    if (da > db) {                                       // under an open category's last row: at its end
+        *into = row_parent(after);
+        *at = after_row(after);
+    } else {                                             // before the lower row, in its category
+        *into = kb == ROW_FOLDER || kb == ROW_CAT ? row_parent(before) : -1;
+        *at = before_row(before);
+        if (*at == -2) *at = after_row(after);
     }
-    return 1;
+    // A category never goes into itself or below itself, nor onto another of its name.
+    if (row_kind(from) != ROW_CAT) return 1;
+    const char *c = cat_of_id(id_base(from));
+    return (*into < 0 || !rcat_under(rcat_path(*into), c)) && !cat_clash(c, *into);
 }
 
 static int side_can_insert(void *ctx, int from, int after, int before) {
     (void)ctx;
-    int at;
-    const char *cat;
-    return side_can_drag(0, from) && gap_place(from, after, before, &at, &cat);
+    int at, into;
+    return side_can_drag(0, from) && gap_place(from, after, before, &at, &into);
 }
 
-// A folder onto a category's row in its own section: in it.
+// A folder or a category onto a category's row in its own section: in it -- a category not into itself or
+// anything below it.
 static int side_can_drop_on(void *ctx, int from, int onto) {
     (void)ctx;
-    return row_kind(from) == ROW_FOLDER && row_kind(onto) == ROW_CAT && id_sys(from) == id_sys(onto);
+    if (row_kind(onto) != ROW_CAT || id_sys(from) != id_sys(onto)) return 0;
+    if (row_kind(from) == ROW_FOLDER) return 1;
+    const char *c = cat_of_id(id_base(from));
+    return row_kind(from) == ROW_CAT && !rcat_under(cat_of_id(id_base(onto)), c) &&
+           !cat_clash(c, id_base(onto) - CAT_ID0);
 }
 
 static int in_list(const int *mv, int n, int i) {
@@ -2685,65 +2794,76 @@ static int folders_place(const int *mv, int n, int at, const char *cat) {
     return first;
 }
 
-// A row dropped in the sidebar: in a gap, or a folder onto a category.
-static void side_dropped(void) {
-    int from, after, before, at, *mv, n = 0;
-    const char *place;
-    if (uui_tree_drop_insert(&g_side, &from, &after, &before)) {
-        if (!side_can_drag(0, from) || !gap_place(from, after, before, &at, &place)) return;
-    } else {
-        int onto = uui_tree_drop_id(&g_side);
-        from = uui_tree_drop_from(&g_side);
-        if (!side_can_drop_on(0, from, onto)) return;
-        at = -1;
-        place = folder_cat(id_base(onto) - CAT_ID0);
-        for (int j = g_nfolders - 1; j >= 0 && at < 0; j--)   // at the category's end
-            if (!strcmp(folder_cat(j), place)) at = j + 1 < g_nfolders ? j + 1 : -1;
-    }
-    // `place` points into a folder's own string, which the move may free: a copy from here on.
-    int sys = id_sys(from), folder = row_kind(from) == ROW_FOLDER;
-    char *cat = place ? strdup(place) : 0;
-    char *what = strdup(folder ? folder_label(&g_folders[id_base(from)]) : folder_cat(id_base(from) - CAT_ID0));
-    mv = malloc(sizeof *mv * (size_t)(g_nfolders ? g_nfolders : 1));
-    if (!mv || !what || (place && !cat)) { free(mv); free(what); free(cat); return; }
-    if (folder) mv[n++] = id_base(from);
-    else
+// Category `from_path` and everything below it put in category `into` (-1 the top) -- its folders as one block
+// before folder `at` (-1 the end) -- and chosen in section `sys` (through a closed category it went into). Drag
+// and Move to; nothing when `into` is it or below it.
+static void cat_place(int sys, const char *from_path, int into, int at) {
+    const char *in = into >= 0 ? rcat_path(into) : "";
+    char *from = strdup(from_path), *to = from ? cat_join(in, strlen(in), rcat_leaf(from)) : 0;
+    int *mv = malloc(sizeof *mv * (size_t)(g_nfolders ? g_nfolders : 1)), n = 0;
+    if (from && to && mv && !rcat_under(in, from)) {
         for (int j = 0; j < g_nfolders; j++)
-            if (!strcmp(folder_cat(j), what)) mv[n++] = j;
-    int to = folders_place(mv, n, at, cat);
-    free(mv);
-    if (to >= 0) {
-        ulogf("retrolauncher: dropped %s %s%s%s\n", folder ? "folder" : "category", what, cat ? " in " : "",
-              cat ? (cat[0] ? cat : "none") : "");
+            if (rcat_under(folder_cat(j), from)) mv[n++] = j;
+        if (n) folders_place(mv, n, at, 0);
+        if (strcmp(from, to)) rcat_move(g_folders, g_nfolders, from, to);
+        ulogf("retrolauncher: moved category %s to %s\n", from, to);
         folders_changed(-1);
-        // What moved is chosen, in the section it was dragged in -- a category by the id its row has there
-        // (its first folder listed in that section), and a folder put in a closed category through it.
-        const char *group = folder_cat(to);
-        int pick = to, in = sys == SYS_DOS ? IN_DOS : IN_WIN;
-        if (!folder || (group[0] && cat_closed(sys, group))) {
-            pick = -1;
-            for (int j = 0; j < g_nfolders && pick < 0; j++)
-                if (!strcmp(folder_cat(j), group) && j < g_side_slots && (g_side_in[j] & in)) pick = CAT_ID0 + j;
-        }
-        if (pick != -1) {
-            select_folder_in(sys, pick);
+        int c = rcat_find(to, strlen(to));
+        if (c >= 0 && select_shown(sys, CAT_ID0 + c)) {
             build_view();
             fill_panel();
         }
     }
-    free(what);
+    free(mv);
+    free(from);
+    free(to);
+}
+
+// A row dropped in the sidebar: in a gap, or onto a category.
+static void side_dropped(void) {
+    int from, after, before, at, into;
+    if (uui_tree_drop_insert(&g_side, &from, &after, &before)) {
+        if (!side_can_drag(0, from) || !gap_place(from, after, before, &at, &into)) return;
+    } else {
+        int onto = uui_tree_drop_id(&g_side);
+        from = uui_tree_drop_from(&g_side);
+        if (!side_can_drop_on(0, from, onto)) return;
+        into = id_base(onto) - CAT_ID0;
+        at = cat_end(into);                              // at its end
+    }
+    int sys = id_sys(from), b = id_base(from);
+    if (row_kind(from) == ROW_CAT) {
+        cat_place(sys, cat_of_id(b), into, at);
+        return;
+    }
+    // A folder, chosen where it went in the section it was dragged in -- through a closed category it went into.
+    char *cat = strdup(into >= 0 ? rcat_path(into) : "");
+    int to = cat ? folders_place(&b, 1, at, cat) : -1;
+    if (to >= 0) {
+        ulogf("retrolauncher: dropped folder %s in %s\n", folder_label(&g_folders[to]), cat[0] ? cat : "none");
+        folders_changed(-1);
+        if (select_shown(sys, to)) {
+            build_view();
+            fill_panel();
+        }
+    }
     free(cat);
 }
+
+// Which section a Folder command's row is in: the one right-clicked, else the sidebar's choice.
+static int target_sys(void) { return g_ctx_folder >= 0 ? g_ctx_sys : cur_sys(); }
 
 // The Folder menu's commands on the folder (or category) they are for -- target_folder().
 static void folder_command(int cmd) {
     int f = target_folder(), folder = f >= 0 && f < g_nfolders;   // All, a drive or a category is none
+    int cat = is_cat_id(f);
     switch (cmd) {
     case CMD_CHANGE: if (folder) pick_folder(PICK_CHANGE, f, "Choose the folder", g_folders[f].path); break;
     case CMD_RENAME:
         if (folder) rename_folder(0, f);
-        else if (is_cat_id(f)) ask_name(ASK_CAT_RENAME, f - CAT_ID0, 0);
+        else if (cat) { g_ask_sys = target_sys(); ask_name(ASK_CAT_RENAME, -1, cat_of_id(f)); }
         break;
+    case CMD_SUBCAT: if (cat) { g_ask_sys = target_sys(); ask_name(ASK_CAT_SUB, -1, cat_of_id(f)); } break;
     case CMD_UP: case CMD_DOWN: {
         int j = sibling(f, cmd == CMD_UP ? -1 : 1);
         if (j >= 0) folders_changed(folders_move(g_folders, g_nfolders, f, j - f));
@@ -2755,10 +2875,17 @@ static void folder_command(int cmd) {
         folders_remove(g_folders, &g_nfolders, f);
         folders_changed(-1);
         break;
-    default:                                     // No category, or one there is
-        if (folder && (cmd == CMD_CAT_NONE || (cmd >= CMD_CAT0 && cmd < CMD_CAT0 + g_ncat_names))) {
-            set_owned(&g_folders[f].cat, cmd == CMD_CAT_NONE ? "" : g_cat_names[cmd - CMD_CAT0]);
+    case CMD_MOVE_TOP:                           // where it is already: nothing moves
+        if (cat && rcat_parent(f - CAT_ID0) >= 0 && !cat_clash(cat_of_id(f), -1)) cat_place(target_sys(), cat_of_id(f), -1, -1);
+        break;
+    default:
+        if (folder && (cmd == CMD_CAT_NONE || (cmd >= CMD_CAT0 && cmd < CMD_CAT0 + rcat_count()))) {
+            set_owned(&g_folders[f].cat, cmd == CMD_CAT_NONE ? "" : rcat_path(cmd - CMD_CAT0));
             folders_changed(f);
+        } else if (cat && cmd >= CMD_MOVE0 && cmd < CMD_MOVE0 + rcat_count()) {   // Move to: at the category's end
+            int to = cmd - CMD_MOVE0;
+            if (rcat_parent(f - CAT_ID0) != to && !cat_clash(cat_of_id(f), to))
+                cat_place(target_sys(), cat_of_id(f), to, cat_end(to));
         }
         break;
     }
@@ -3327,27 +3454,42 @@ static struct uui_menu_item view_items[] = {
     UUI_SUBMENU("Sort by", sort_items),
     UUI_MENU("Details panel", CMD_PROPS, "F4"),
 };
-// The Folder menu, and a folder's right-click menu.
+// The Folder menu: a folder's commands, then a category's (each greyed for the other kind of row).
 static struct uui_menu_item folder_items[] = {
     UUI_MENU("Add folder...", CMD_ADD, 0),
     UUI_MENU_SEP,
     UUI_MENU("Change folder...", CMD_CHANGE, 0),
     UUI_MENU("Rename...", CMD_RENAME, 0),
-    { "Category", 0, CMD_CATMENU, 0, 0, 0, 0, 0 },   // its items: build_cat_menu(), set in folder_menu_follow()
+    { "Category", 0, CMD_CATMENU, 0, 0, 0, 0, 0 },   // its items: build_cat_menu(), set in cat_menu_follow()
     UUI_MENU_SEP,
     UUI_MENU("Move up", CMD_UP, 0),
     UUI_MENU("Move down", CMD_DOWN, 0),
     UUI_MENU_SEP,
     UUI_MENU("Remove from the list", CMD_REMOVE, 0),
+    UUI_MENU_SEP,
+    UUI_MENU("New sub-category...", CMD_SUBCAT, 0),
+    { "Move to", 0, CMD_MOVEMENU, 0, 0, 0, 0, 0 },          // a category's: Top level, every category
 };
-#define FOLDER_CTX_FIRST 2                   // the right-click menu leaves out Add folder...
+#define FOLDER_CTX_FIRST 2                   // a folder's right-click menu: from Change folder... to Remove
+#define FOLDER_CTX_COUNT 8
+// A category's right-click menu.
+static struct uui_menu_item cat_ctx_items[] = {
+    UUI_MENU("New sub-category...", CMD_SUBCAT, 0),
+    UUI_MENU("Rename...", CMD_RENAME, 0),
+    { "Move to", 0, CMD_MOVEMENU, 0, 0, 0, 0, 0 },
+};
 
 static void cat_menu_follow(void) {
     build_cat_menu();
-    for (size_t i = 0; i < sizeof folder_items / sizeof folder_items[0]; i++)
-        if (folder_items[i].code == CMD_CATMENU) {
-            folder_items[i].sub = g_cat_items;
-            folder_items[i].sub_count = g_cat_items ? g_ncat_items : 0;
+    struct uui_menu_item *menus[] = { folder_items, cat_ctx_items };
+    size_t counts[] = { sizeof folder_items / sizeof folder_items[0], sizeof cat_ctx_items / sizeof cat_ctx_items[0] };
+    for (int m = 0; m < 2; m++)
+        for (size_t i = 0; i < counts[m]; i++) {
+            const struct rcat_menu *r = menus[m][i].code == CMD_CATMENU ? &g_cat_menu
+                                      : menus[m][i].code == CMD_MOVEMENU ? &g_move_menu : 0;
+            if (!r) continue;
+            menus[m][i].sub = r->items;
+            menus[m][i].sub_count = r->items ? r->count : 0;
         }
 }
 // The split Run button's menu: the ways to run, Run first.
@@ -3392,13 +3534,26 @@ static unsigned item_flags(int code) {
     if (code == CMD_RUN_SKIP && ((p->checked && p->imports == p->has) || g_cur_skips)) return UUI_MI_DISABLED;
     if (code == CMD_PROG_RENAME) return p ? 0 : UUI_MI_DISABLED;
     int f = target_folder(), folder = f >= 0 && f < g_nfolders;   // a CD-ROM drive's row is no folder
-    if (code == CMD_RENAME && !folder && !is_cat_id(f)) return UUI_MI_DISABLED;   // a category renames too
+    int cat = is_cat_id(f), ncat = rcat_count();
+    int catcode = code >= CMD_CAT0 && code < CMD_CAT0 + ncat, movecode = code >= CMD_MOVE0 && code < CMD_MOVE0 + ncat;
+    if (code == CMD_RENAME && !folder && !cat) return UUI_MI_DISABLED;   // a category renames too
     if ((code == CMD_REMOVE || code == CMD_CHANGE) && !folder) return UUI_MI_DISABLED;
-    if ((code == CMD_CATMENU || code == CMD_CAT_NONE || code == CMD_CAT_NEW || code >= CMD_CAT0) && !folder)
+    if ((code == CMD_CATMENU || code == CMD_CAT_NONE || code == CMD_CAT_NEW || catcode) && !folder)
         return UUI_MI_DISABLED;
     if (code == CMD_CAT_NONE) return folder_cat(f)[0] ? 0 : UUI_MI_CHECKED;
-    if (code >= CMD_CAT0 && code < CMD_CAT0 + g_ncat_names)
-        return strcmp(folder_cat(f), g_cat_names[code - CMD_CAT0]) ? 0 : UUI_MI_CHECKED;
+    if (catcode) return strcmp(folder_cat(f), rcat_path(code - CMD_CAT0)) ? 0 : UUI_MI_CHECKED;
+    // A category's own: Move to offers neither itself nor what is below it, and ticks where it is.
+    if ((code == CMD_SUBCAT || code == CMD_MOVEMENU || code == CMD_MOVE_TOP || movecode) && !cat) return UUI_MI_DISABLED;
+    if (code == CMD_MOVE_TOP) {
+        if (rcat_parent(f - CAT_ID0) < 0) return UUI_MI_CHECKED;
+        return cat_clash(cat_of_id(f), -1) ? UUI_MI_DISABLED : 0;
+    }
+    if (movecode) {
+        if (rcat_parent(f - CAT_ID0) == code - CMD_MOVE0) return UUI_MI_CHECKED;
+        if (rcat_under(rcat_path(code - CMD_MOVE0), cat_of_id(f)) || cat_clash(cat_of_id(f), code - CMD_MOVE0))
+            return UUI_MI_DISABLED;
+        return 0;
+    }
     if ((code == CMD_UP && sibling(f, -1) < 0) || (code == CMD_DOWN && sibling(f, 1) < 0)) return UUI_MI_DISABLED;
     if (code == CMD_PROPS && g_panel) return UUI_MI_CHECKED;
     if (code == CMD_VIEW_ICONS && !g_details) return UUI_MI_CHECKED;
@@ -3773,22 +3928,25 @@ static void on_focus(struct uapp *a, int focused) {
     struct w16_folder *now = 0;
     int n = w16_folders_load(&now);
     if (n < 0) n = 0;
+    for (int i = 0; i < n; i++) rcat_norm(now[i].cat);
     if (had != g_no_windows || !folders_same(now, n)) {
-        int sel = uui_tree_selected_id(&g_side), sys = id_sys(sel), base = id_base(sel);
-        int cat = is_cat_id(base), k = cat ? base - CAT_ID0 : base;
-        char *path = k >= 0 && k < g_nfolders ? strdup(g_folders[k].path) : 0;
+        int sel = uui_tree_selected_id(&g_side), sys = id_sys(sel), base = id_base(sel), cat = is_cat_id(base);
+        // The folder or category chosen before, by its path: where the list has it now.
+        char *path = cat ? strdup(cat_of_id(base)) : base >= 0 && base < g_nfolders ? strdup(g_folders[base].path) : 0;
         w16_folders_free(g_folders, g_nfolders);
         g_folders = now;
         g_nfolders = n;
         now = 0;
         n = 0;
-        if (path) {                              // the folder chosen before, where the list has it now
+        folders_changed(-1);                     // the category table again too
+        if (path) {
             base = -1;
-            for (int i = 0; i < g_nfolders; i++)
-                if (!strcmp(g_folders[i].path, path)) base = cat ? CAT_ID0 + i : i;
+            int c = cat ? rcat_find(path, strlen(path)) : -1;
+            if (c >= 0) base = CAT_ID0 + c;
+            for (int i = 0; !cat && i < g_nfolders; i++)
+                if (!strcmp(g_folders[i].path, path)) base = i;
             free(path);
         }
-        folders_changed(-1);
         select_folder_in(sys, base);
         command(a, CMD_REFRESH);
         int now_sel = uui_tree_selected_id(&g_side);
@@ -3802,8 +3960,8 @@ static void on_focus(struct uapp *a, int focused) {
     uapp_redraw(a);
 }
 
-// A right-click on a folder in the sidebar: its menu, for that folder -- or for a category, whose
-// Rename names every folder in it again.
+// A right-click on a folder in the sidebar: its menu, for that folder -- or a category's own: New
+// sub-category..., Rename... (everything in and under it follows), Move to.
 static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     // A double click on a row of the table runs it (the grid reports its own).
     if ((buttons & 0x1) && g_details && uui_table_double_click(&g_table, x, y) >= 0) {
@@ -3822,8 +3980,9 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
     int f = id_base(g_rows[row].id);
     if ((f < 0 || f >= g_nfolders) && !is_cat_id(f)) return;   // All, or a CD-ROM drive: no folder of the list
     g_ctx_folder = f;
-    uui_menubar_open_at(&g_ctx, folder_items + FOLDER_CTX_FIRST,
-                        (int)(sizeof folder_items / sizeof folder_items[0]) - FOLDER_CTX_FIRST, x, y);
+    g_ctx_sys = id_sys(g_rows[row].id);
+    if (is_cat_id(f)) uui_menubar_open_at(&g_ctx, cat_ctx_items, (int)(sizeof cat_ctx_items / sizeof cat_ctx_items[0]), x, y);
+    else uui_menubar_open_at(&g_ctx, folder_items + FOLDER_CTX_FIRST, FOLDER_CTX_COUNT, x, y);
     uapp_redraw(a);
 }
 
@@ -4047,6 +4206,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--details")) return details_main(argv[2]);
     w16_prefs_load(&g_def, 0);
     g_nfolders = w16_folders_load(&g_folders);
+    for (int i = 0; i < g_nfolders; i++) rcat_norm(g_folders[i].cat);
     if (argc == 3 && !strcmp(argv[1], "--show")) request_show(argv[2]);
     else if (argc == 2 && argv[1][0] != '-') {   // the File Manager's Open
         int rc = open_from_elsewhere(argv[1]);
@@ -4067,7 +4227,7 @@ int main(int argc, char **argv) {
     uui_tree_set_on_toggle(&g_side, cat_toggled, 0);
     uui_tree_set_reorder(&g_side, side_can_drag, side_can_insert, 0);
     uui_tree_set_row_drop(&g_side, side_can_drop_on);
-    load_closed();
+    rcat_load();
     uui_grid_init(&g_grid, ugfx_char_w() * 12, ugfx_char_h() * 4 + 36);
     g_grid.cell = tile;
     uui_textbox_init(&g_search, "");

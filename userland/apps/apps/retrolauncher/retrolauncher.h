@@ -74,6 +74,36 @@ const char *retro_dos_icon(const char *path);
 void retro_dos_used(char *const *lines, int n, char *video, size_t vcap, char *more, size_t mcap);
 void retro_dos_summary(char *const *lines, int n, char *out, size_t cap);
 
+// THE CATEGORIES (cats.c): `folderN_cat` is a path, "Games/Shooters"; a category exists while a folder is in
+// or under it, or as an empty one kept in the launcher's state. The table is every category in order of first
+// appearance (folder order, then the empty ones), each after its parent; an index is good until rcat_build()
+// answers 1. A path holds no '|' or '#' (the state file's) and no empty segment (rcat_norm()).
+#define LAUNCHER_CONF "retrolauncher.conf"   // the launcher's own state: view, sort, closed and empty categories
+struct w16_folder;
+struct uui_menu_item;
+int rcat_build(const struct w16_folder *f, int n);   // the table again: 1 when it changed (old indices gone)
+int rcat_count(void);
+const char *rcat_path(int i);                // "" out of range
+int rcat_parent(int i);                      // -1 at the top
+int rcat_vacant(int i);                      // no folder in or under it
+int rcat_find(const char *path, size_t len); // an index, or -1
+int rcat_under(const char *path, const char *cat);   // `path` is `cat` or below it ("" is under nothing)
+const char *rcat_leaf(const char *path);     // the last segment: the name shown
+size_t rcat_parent_len(const char *path);    // its parent's path's length, 0 at the top
+void rcat_norm(char *path);                  // "/a//b/" -> "a/b", in place
+void rcat_load(void);                        // the closed and empty ones from the launcher's state
+int rcat_closed(int sys, const char *path);  // sys: 0 Windows 3.x, 1 MS-DOS
+void rcat_set_closed(int sys, const char *path, int closed);   // kept
+int rcat_add_empty(const char *path);        // 1 when added and kept; 0 if it exists already
+// `from` and everything under it renamed to `to` -- the folders' cats, the empty and the closed ones
+// (kept); the table is not rebuilt.
+void rcat_move(struct w16_folder *f, int n, const char *from, const char *to);
+// Every category as a menu tree between `head` and `tail` (copied), each one's item code0 + its index; a
+// line under `head` is left out with no category. Labels point into the table: build again when it changes.
+struct rcat_menu { struct uui_menu_item *items, *pool; int count; };
+void rcat_menu_build(struct rcat_menu *m, int code0, const struct uui_menu_item *head, int nhead,
+                     const struct uui_menu_item *tail, int ntail);
+
 // The window listing what `path` imports: `retrolauncher --calls PATH`.
 int retro_calls_main(const char *path);
 

@@ -1994,6 +1994,33 @@ with the category closed. uui_tree gained
 `uui_tree_set_row_drop()` for the onto-a-row half: a row's edges are a
 gap, its middle the row. `retro_category_test.py` covers all of it.
 
+**Sub-categories** (2026-12-11, why in `docs/decisions/gui-w16.md`):
+`folderN_cat` holds a PATH, `Games/Shooters`; a flat name is a top-level
+category, so nothing migrates. The model is `retrolauncher/cats.c`: a table
+of every category in order of first appearance (folder order, then the
+empty ones), each after its parent, a row's id `CAT_ID0` + its index there
+-- rebuilt with the sidebar, and a chosen category held across a rebuild
+by its path. A category exists while a folder is in or below it, or as an
+EMPTY one New sub-category... made, kept as `empty=` in
+`retrolauncher.conf` until something is in or under it; it shows as a
+closed row after its parent's last child, in each section its parent is
+in. A folder's row is at its path's depth, a category's at its parent's
++ 1; under a category its folders and sub-categories come in order of
+first appearance. Choosing one lists every folder in it or below it;
+`closed=` keys by the full path, and closing a parent hides everything
+below it. Rename renames the last segment and re-prefixes every folder,
+empty and closed entry below; Move to (Top level, every category, itself
+and its descendants greyed) and a category dropped ONTO another re-prefix
+the subtree and put its folders at the end of the target's block. A gap
+is depth-aware: under a row deeper than the one below the gap it is the
+end of that row's category (the innermost open one), otherwise just
+before the lower row in its category -- so a category may go inside
+another through a gap as well, never into itself or below itself. The
+Category and Move to menus are nested submenus, KDE's Copy To/Move To
+shape (a branch's own entry first, then a line, then its children); the
+in-app menu opens five levels, so where none is left a category's
+descendants are listed flat by their path from there.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

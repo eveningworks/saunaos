@@ -1797,6 +1797,23 @@ its edges "between"; rejected gaps only (a closed category could be
 entered only by the gap under it) and dragging program tiles (moving
 files on disk is a file operation with questions of its own).
 
+**Sub-categories, to any depth** (picked 2026-12-11). LaunchBox's platform
+categories nest inside one another, and the freedesktop menu specification's
+`<Menu>`s nest the same way, a menu's path its names joined; Windows' Start
+menu folders nest on disk. SaunaOS follows: `folderN_cat` holds a path
+(`Games/Shooters`), so a flat name already is a top-level category and
+nothing migrates, and '/' is refused in a name as '|' and '#' are. A
+category with nothing in it exists only as an empty one the person made,
+kept in the launcher's own state rather than in `win16.conf`, which w16 and
+the installer share and which knows only folders. The Category and Move to
+menus nest as KDE's Copy To/Move To do -- a branch's own entry first, since
+a submenu row only opens -- rather than one flat list of paths, which grows
+as long as the tree; Move to GREYS the category itself and what is below it
+rather than leaving them out (`docs/gui-guidelines.md`: a control that
+cannot act is greyed), so the tree reads the same in both menus. The in-app
+menu opens five levels; below that a category's descendants are listed flat
+by their path.
+
 
 ## A DPMI host stub's BOP runs inside the translated block that reached it
 
