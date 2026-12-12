@@ -4,6 +4,7 @@
 #ifndef VOODOO16_FETCH_H
 #define VOODOO16_FETCH_H
 
+#include <emmintrin.h>
 #include <string.h>
 #include "voodoo16_internal.h"
 
@@ -36,17 +37,23 @@ static inline __attribute__((always_inline)) uint32_t texel(const struct voodoo1
     return (x->lookup[w & 0xFF] & 0xFFFFFF) | (w & 0xFF00) << 16;   // 8-bit alpha above an 8-bit texel
 }
 
-// Each byte of a and b mixed by f/256, two bytes a multiply: (a(256 - f) + bf) >> 8 is a + ((b - a)f >> 8)
-// exactly (a's 256a is whole), and the weights sum to 256, so no lane carries into the next.
-static inline uint32_t lerp4(uint32_t a, uint32_t b, unsigned f) {
-    unsigned g = 256 - f;
-    uint32_t rb = ((a & 0xFF00FFu) * g + (b & 0xFF00FFu) * f) >> 8 & 0xFF00FFu;
-    uint32_t ag = ((a >> 8 & 0xFF00FFu) * g + (b >> 8 & 0xFF00FFu) * f) & 0xFF00FF00u;
-    return rb | ag;
-}
-
+// The four texels mixed by u/256 across and v/256 down, a channel at a time: (a(256 - f) + bf) >> 8
+// per step, truncated after each as the chip's two stages are. SSE2, a channel a 16-bit lane: the
+// weights sum to 256, so a lane holds at most 255 * 256.
 static inline uint32_t bilinear(uint32_t c00, uint32_t c01, uint32_t c10, uint32_t c11, unsigned u, unsigned v) {
-    return lerp4(lerp4(c00, c01, u), lerp4(c10, c11, u), v);
+    __m128i z = _mm_setzero_si128();
+    __m128i px = _mm_set_epi32((int)c11, (int)c10, (int)c01, (int)c00);
+    __m128i lo = _mm_unpacklo_epi8(px, z), hi = _mm_unpackhi_epi8(px, z);   // c00 c01 | c10 c11
+    __m128i wu = _mm_set_epi16((short)u, (short)u, (short)u, (short)u, (short)(256 - u), (short)(256 - u),
+                               (short)(256 - u), (short)(256 - u));
+    lo = _mm_mullo_epi16(lo, wu);
+    hi = _mm_mullo_epi16(hi, wu);
+    __m128i rows = _mm_srli_epi16(_mm_add_epi16(_mm_unpacklo_epi64(lo, hi), _mm_unpackhi_epi64(lo, hi)), 8);
+    __m128i wv = _mm_set_epi16((short)v, (short)v, (short)v, (short)v, (short)(256 - v), (short)(256 - v),
+                               (short)(256 - v), (short)(256 - v));
+    rows = _mm_mullo_epi16(rows, wv);
+    __m128i out = _mm_srli_epi16(_mm_add_epi16(rows, _mm_unpackhi_epi64(rows, rows)), 8);
+    return (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(out, out));
 }
 
 // A product to S or T's integer, kept inside int32 with room for the half-texel step after it:

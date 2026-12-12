@@ -661,15 +661,27 @@ static void fastfill(struct voodoo16 *v) {
     uint16_t *dst = vbits(mode, 14, 2) == 0 ? voodoo16_buffer(v, 0) : vbits(mode, 14, 2) == 1 ? voodoo16_buffer(v, 1) : 0;
     uint16_t *aux = voodoo16_buffer(v, 2), z = (uint16_t)v->reg[R_ZACOLOR], *end = v->fb + FB_PIXELS;
     int yo = (int)vbits(v->reg[R_FBIINIT3], 22, 10);
-    for (unsigned y = y0; y < y1; y++) {
+    if (!vbits(mode, 9, 1)) dst = 0;
+    if (!vbits(mode, 10, 1)) aux = 0;
+    // A row's colour is the dither's four columns over and over: worked out once a row, then copied.
+    for (unsigned y = y0; y < y1 && x0 < x1; y++) {
         int scry = vbits(mode, 17, 1) ? yo - (int)y : (int)y;
         if (scry < 0) continue;
         uint32_t row = (uint32_t)scry * v->rowpixels;
-        for (unsigned x = x0; x < x1; x++) {
-            if (vbits(mode, 9, 1) && dst && dst + row + x < end)
-                dst[row + x] = dither(mode, (int)x, (int)y, (int)vbits(c1, 16, 8), (int)vbits(c1, 8, 8),
-                                               (int)vbits(c1, 0, 8));
-            if (vbits(mode, 10, 1) && aux && aux + row + x < end) aux[row + x] = z;
+        if (dst) {
+            uint16_t pat[4];
+            for (unsigned i = 0; i < 4; i++)
+                pat[i] = dither(mode, (int)i, (int)y, (int)vbits(c1, 16, 8), (int)vbits(c1, 8, 8), (int)vbits(c1, 0, 8));
+            uint16_t *d = dst + row;
+            unsigned stop = x1;
+            if (d + stop > end) stop = d >= end ? 0 : (unsigned)(end - d);
+            for (unsigned x = x0; x < stop; x++) d[x] = pat[x & 3];
+        }
+        if (aux) {
+            uint16_t *a = aux + row;
+            unsigned stop = x1;
+            if (a + stop > end) stop = a >= end ? 0 : (unsigned)(end - a);
+            for (unsigned x = x0; x < stop; x++) a[x] = z;
         }
     }
     if (vbits(mode, 14, 2) == 0) __atomic_fetch_add(&v->picture_gen, 1, __ATOMIC_RELEASE);   // done: a new picture

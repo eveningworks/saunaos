@@ -198,6 +198,16 @@ Engine" r1.61) where MAME is silent.
      80 s of the title and Demo Mode on the ASUS, 23.9 to 27.1 frames a
      second, frames two retraces long 68% to 82%, four and longer 213
      to 25, the render thread's idle time a third of what it was.
+   - **The clear a row's pattern, the filter SSE2** (2026-12-12): fastfill
+     worked the dither out per pixel through `dither()` with a bounds
+     test each; it now works out a row's four columns once and copies
+     them. The bilinear filter's three byte-lane lerps became one SSE2
+     pass with each channel a 16-bit lane, truncated per stage as
+     before. A Tomb Raider replay (`voodoo-replay`, the same hash) 9.18
+     to 8.12 s on the dev host; on the ASUS 27.3 to 27.7 frames a
+     second, frames two retraces long 84% to 85%. A divide two at a time
+     before a run of pixels was slower (9.25 s): the core overlaps the
+     divides already.
    Not taken: sixteen span copies specialised on four flags (slower --
    the copies stopped the fetch being inlined); rows dealt among two or
    three helpers (slower than one on the dev host, 55 and 49 cycles a
