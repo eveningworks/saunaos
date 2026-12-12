@@ -31,6 +31,8 @@ options #options title="Retro Launcher Options" size=118x30 {
             item "Show it here" value=show
         }
         check #add_folder "Add a program's folder here the first time it runs from elsewhere" key=add_folder
+        check #jit caption="Speed" "Translate programs' code as it runs (JIT)" key=jit
+        label #jit-note fill-w dim wrap rows=1 "Off runs every program interpreted, slower: for a program the translator breaks. Each program can choose its own."
     }
     page "Display" note="How a program's windows look, how many colours it has, and whose fonts its text is drawn in." {
         choice #scale caption="Scale" key=scale {

@@ -58,6 +58,7 @@
 // folder; Eject leaves the letter a CD-ROM drive with no disc (dosfs16.h's W16_NO_DISC).
 #include "w16_internal.h"
 #include "dos16.h"
+#include "jit16.h"                // jit16_free(): Machine > Translate code (JIT) off
 #include "dossnap16.h"
 #include "dossnapui16.h"
 #include "mz.h"
@@ -109,7 +110,7 @@
 #define INQ 64
 
 enum { POST_ENDED = 1, POST_SNAP, POST_SNAP_DONE, POST_EXIT };
-enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL, IN_SPEED };
+enum { IN_KEY, IN_AT, IN_MOVE, IN_BTN, IN_WHEEL, IN_SPEED, IN_JIT };
 enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4, ID_SNAPS, ID_SNAP_RESTORE, ID_SNAP_DELETE,
        ID_SNAP_BACK };
 #define NITEMS 8
@@ -118,7 +119,7 @@ enum { ID_AGAIN = 1, ID_CLOSE = 2, ID_OFFER = 3, ID_MENU = 4, ID_SNAPS, ID_SNAP_
 // The menu bar's commands; a list's items are its first code plus the setting's value.
 enum {
     CMD_AGAIN = 100, CMD_LOCK, CMD_CLOSE, CMD_FULL, CMD_NEXT, CMD_RERUN, CMD_KEYS, CMD_SNAP_TAKE, CMD_SNAP_SHOW,
-    CMD_DISC_NEXT, CMD_FPS,
+    CMD_DISC_NEXT, CMD_FPS, CMD_JIT,
     // A drive's rows: CMD_DRIVE + DRV_* * CMD_DRIVE_STEP + one of these, or DRIVE_PICK + a Recent row.
     CMD_DRIVE = 160,
     CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
@@ -468,6 +469,12 @@ static void *cpu_main(void *arg) {
             else if (e->kind == IN_MOVE) mouse16_move(&g.d, e->a, e->b);
             else if (e->kind == IN_WHEEL) mouse16_wheel(&g.d, e->a);
             else if (e->kind == IN_SPEED) g.d.speed = (uint8_t)e->a, g.d.speed_cycles = (uint32_t)e->b;
+            else if (e->kind == IN_JIT) {              // off: the translated code goes now; on: the next ms makes it
+                g.d.no_jit = !e->a;
+                if (!e->a) jit16_free(&g.d.cpu);
+                fprintf(stderr, "w16: %s: the JIT %s\n", g.dos_path,
+                        e->a ? "on from the next millisecond" : g.d.cpu.jit ? "off, its code still there" : "off, its code dropped");
+            }
             else mouse16_buttons(&g.d, (unsigned)e->a);
         }
         g.nin = 0;
@@ -2080,9 +2087,10 @@ static struct uui_menu_item m_speed[W16_DOS_SPEED_COUNT], m_sound[W16_DOS_SOUND_
     m_mgr[W16_DOS_MGR_COUNT], m_3d[W16_DOS_3D_COUNT];
 // Speed changes the running machine; what follows its heading is the machine's to have at its next start.
 // MM_*: the rows menu_values() writes each value beside.
-enum { MM_SPEED, MM_NEXT = 2, MM_SOUND, MM_3D, MM_MEM, MM_MGR };
+enum { MM_SPEED, MM_JIT, MM_NEXT = 3, MM_SOUND, MM_3D, MM_MEM, MM_MGR };
 static struct uui_menu_item m_machine[] = {
     UUI_SUBMENU("Speed", m_speed),
+    UUI_MENU("Translate code (JIT)", CMD_JIT, 0),
     UUI_MENU_SEP,
     UUI_MENU("At the next run", CMD_NEXT, 0),
     UUI_SUBMENU("Sound card", m_sound),
@@ -2130,6 +2138,7 @@ static void menu_values(void) {
     snprintf(g_auto_pct, sizeof g_auto_pct, "%d%%", w16_prefs_auto_q() * 25);
     m_view[1].sub_count = 1 + UCRT_PRESET_COUNT + has_custom();
     m_machine[MM_SPEED].accel = w16_dos_speed_short[g_w16_prefs.dos_speed];
+    m_machine[MM_JIT].accel = g_w16_prefs.jit && !g_w16_jit ? "When reopened" : 0;   // choose_jit()'s wait
     m_machine[MM_SOUND].accel = w16_dos_sound_names[g_w16_prefs.dos_sound];
     m_machine[MM_3D].accel = w16_dos_3d_names[g_w16_prefs.dos_3d];
     m_machine[MM_MEM].accel = w16_dos_mem_names[g_w16_prefs.dos_memory];
@@ -2176,6 +2185,7 @@ static unsigned item_flags(int code) {
     if (code == CMD_SNAP_TAKE) return !running_now() || g.taking || !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_SNAP_SHOW) return !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_FPS) return g.fps_on ? UUI_MI_CHECKED : 0;
+    if (code == CMD_JIT) return g_w16_prefs.jit ? UUI_MI_CHECKED : 0;
     if (code == CMD_DISC_NEXT) {                       // Ctrl+F4's drive: the floppy first (disc_next())
         const struct drv *d = drv_swaps(&g_drv[DRV_FLOPPY]) ? &g_drv[DRV_FLOPPY] : &g_drv[DRV_CD];
         return d->taken || d->busy || !d->next[0] ? UUI_MI_DISABLED : 0;
@@ -2226,6 +2236,19 @@ static void choose_speed(int k) {
     w16_dos_speed_from(k);
     if (g.cpu_on) to_machine(IN_SPEED, g_w16_dos_speed, (int)g_w16_dos_cycles, 0, 0);
     fprintf(stderr, "w16: %s: speed %s\n", g.dos_path, w16_dos_speed_short[k]);
+}
+
+// Machine > Translate code (JIT). Off at once: the thread drops the translated code between milliseconds and
+// the program goes on interpreted. On at once only if this window started with it -- the sandbox gave up
+// executable memory otherwise (w16.c's pledge, g_w16_jit_exec), which no later pledge gets back -- else when
+// the window is opened again, the row saying so. Kept as the program's `jit`, as Speed is.
+static void choose_jit(int on) {
+    g_w16_prefs.jit = on;
+    keep(W16K_JIT, on);
+    g_w16_jit = on && g_w16_jit_exec;
+    if (g.cpu_on) to_machine(IN_JIT, g_w16_jit, 0, 0, 0);
+    menu_values();
+    fprintf(stderr, "w16: %s: jit %s%s\n", g.dos_path, on ? "on" : "off", on && !g_w16_jit ? " when reopened" : "");
 }
 
 // Run again while it runs ends this run first -- asked, since what it had not saved is lost.
@@ -2288,6 +2311,7 @@ static void act(struct uapp *a, int code) {
     else if (code == CMD_FULL) toggle_full(a);
     else if (code == CMD_KEYS) show_keys(a);
     else if (code == CMD_FPS) fps_toggle(a);
+    else if (code == CMD_JIT) choose_jit(!g_w16_prefs.jit);
     else if (code == CMD_SNAP_TAKE) snap_take_ask(a);
     else if (code == CMD_SNAP_SHOW) snap_show(a, 1);
     else if (code == CMD_DISC_NEXT) disc_next(a);

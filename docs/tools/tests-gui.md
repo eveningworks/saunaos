@@ -2873,7 +2873,11 @@ runs first**: a `doom1.wad` with one
   N 90-100 for the idle prompt (its `layout info` line); Ctrl+F11 draws it over the picture's corner (pixels in no DOS
   colour there, a far corner unchanged) and keeps `dos_fps=on` in win16.conf; typing raises the figure
   the window reports and idling brings it to 0; Ctrl+F11 again leaves the corner in DOS's colours alone
-  and `dos_fps=off` -- red with the readout undrawn. `--only CASE ...` runs cases alone.
+  and `dos_fps=off` -- red with the readout undrawn. Then Machine > Translate code (JIT) (`jit_switch`):
+  its checkmark by pixels, a click turning the JIT off live (the CPU thread's "its code dropped" line,
+  `jit=off` kept, the checkmark gone), a second click on again live (`jit=on`); a window started with
+  `jit=off` keeps `jit=on` for when it is reopened without turning it on live. `--only CASE ...` runs
+  cases alone.
 - **`w16_gui_test.py`** -- w16 running the project's own samples in
   toywm, by pixel. `gdi.exe` puts a string-table string, a bitmap
   resource three ways (SetDIBitsToDevice; a memory DC and BitBlt SRCCOPY;
@@ -3112,7 +3116,7 @@ runs first**: a `doom1.wad` with one
   programs lists the DOS-only folder's three and the mixed one's .EXE; the .BAS tile is
   drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that
   program's own file as `dos_speed=286` and no other, Processor: 386 as
-  `dos_cpu=386`, Mouse: Locked as `dos_lock=on`; Run opens the DOS
+  `dos_cpu=386`, Translate code: Off as `jit=off`, Mouse: Locked as `dos_lock=on`; Run opens the DOS
   window and the panel then says what the run used; Open DOS prompt here
   opens a DOS Prompt. Controls (`mutate.py`): a helper let into MS-DOS
   (`side_holdings()` marking none), every DOS program beside a Windows

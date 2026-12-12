@@ -544,6 +544,7 @@ extern int g_w16_input_off;                       // EnableHardwareInput(FALSE):
 extern int g_w16_skip_missing;                    // --skip-missing or missing=zero: a call w16 lacks answers 0
 extern uint8_t g_w16_dos_speed;                  // --cycles: a DOS program's speed (dos16.h's enum dos16_speed)
 extern uint32_t g_w16_dos_cycles;                // ...and DOS16_SPEED_FIXED's count
+extern int g_w16_jit_exec;                        // the sandbox kept prot_exec at the start: the JIT may come on
 extern int g_w16_jit;                             // the `jit` setting, less --no-jit: translate 32-bit code
 extern unsigned g_w16_jit_threshold;              // --jit-threshold N (0: the JIT's own)
 

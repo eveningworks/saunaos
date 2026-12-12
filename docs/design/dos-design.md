@@ -2268,6 +2268,34 @@ Stage 1 as built:
   the same program ending with 4Ch from V86 mode, `v86test` after it
   finding bare real mode. 15 positive controls, each RED.
 
+## The JIT switch as built (2026-12-12)
+
+Asked 2026-12-12: turn the JIT on and off from the DOS window and Retro
+Launcher. The `jit` setting existed, every program's and each program's
+own, with no control but `--no-jit`. Picked from PNG mockups: **A**,
+"Translate code (JIT)" -- rejected B, DOSBox-X's "CPU core: Translated /
+Interpreted" -- in the DOS window and Retro Launcher, not a Windows
+program's control menu.
+
+- **What real systems do.** DOSBox-X's CPU > CPU core switches the core
+  while a game runs; DOSBox Staging reads `core=` at the start alone. We
+  follow DOSBox-X where the sandbox lets us.
+- **Machine > Translate code (JIT)**, a check under Speed: off at once --
+  the CPU thread frees the translator between two emulated milliseconds
+  (`IN_JIT`, `jit16_free()`) and the program goes on interpreted; on at
+  once only in a window that started with it, since w16 keeps the
+  sandbox's `prot_exec` only then (`g_w16_jit_exec`) and no later pledge
+  gets it back -- else the row says *When reopened*. Kept as the
+  program's `jit` (a DOS prompt's for its run alone, as its other
+  settings).
+- **Retro Launcher**: a **Translate code** row in the details panel --
+  under Processor for a DOS program, last for a Windows one, the same key
+  -- and Options > General's "Translate programs' code as it runs (JIT)".
+- **Tests**: `dos16_window_test.py`'s `jit_switch` -- the checkmark by
+  pixels, off live with the CPU thread's "code dropped", on live again,
+  each kept as `jit=`; a window started with it off waits for reopening.
+  `retro_dos_test.py` sets the panel's row and reads `jit=off` back.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and

@@ -166,7 +166,7 @@ RUNNER = {"name": "dos16_window",
                           "screen effect live, Alt and F10 still the program's), free resizing (4:3 on black, a "
                           "size kept across modes, maximize, View > Size), snapshots (Ctrl+F5, the Ctrl+F6 "
                           "overlay, going back to an earlier mode and running on, Delete, a restored machine "
-                          "running on with no input), the Drives menu (a live disc swap by Ctrl+F4, Eject, Recent), the floppy "
+                          "running on with no input), Machine > Translate code (JIT) live and kept, the Drives menu (a live disc swap by Ctrl+F4, Eject, Recent), the floppy "
                           "drive A: (read, written, swapped, unmounted with the window) and the "
                           "keycap sheet of the window's keys"}
 
@@ -1778,8 +1778,74 @@ def frame_rate(dbg, qmp, res, tmp):
             dbg.as_user(f"mv {gconf}.t {gconf}")
 
 
+def jit_switch(dbg, qmp, res, tmp):
+    """Machine > Translate code (JIT): off live (the CPU thread drops the translated code), its checkmark gone, on
+    live again, each kept as the program's jit=; a window started with it off turns it on only when reopened."""
+    from PIL import Image
+    prog, title = "vgademo.com", "VGADEMO.COM - DOS"
+    conf = CONF.format(prog)
+    path = os.path.join(tmp, "dos16_jit.png")
+
+    def said(text):
+        return poll(lambda: any(text in ln for ln in dbg.logs("w16: ", clear=False)), 8)
+
+    def mark():                                        # the JIT row's checkmark: accent pixels left of its words
+        if not menu_click(dbg, title, "menu.title 3") or not poll(lambda: "menu.item 0 1" in layout(dbg), 6):
+            return None
+        c, (x, y, w, h) = dbg.window(title)["content"], layout(dbg)["menu.item 0 1"]
+        dbg.settle()
+        qmp.screenshot(path)
+        with Image.open(path) as im:
+            px = [im.convert("RGB").getpixel((c["x"] + x + i, c["y"] + y + j)) for i in range(min(40, w)) for j in range(h)]
+        return sum(b > 120 and b > r + 40 for r, g, b in px)
+
+    def start(jit):
+        dbg.as_user(f"printf 'scale=1\\njit={jit}\\n' > {conf}")
+        dbg.logs("w16: ", clear=True)
+        dbg.logs("w16-dos: layout ", clear=True)
+        return dbg.spawn(f"/bin/w16 {DIR}/{prog}", title)
+
+    try:
+        win = start("on")
+        res.check(f"{prog} opens with the JIT on", win is not None, "no window")
+        if not win:
+            return
+        on = mark()
+        menu_click(dbg, title, "menu.item 0 1")       # off
+        dropped, kept = said("the JIT off, its code dropped"), poll(lambda: "jit=off" in dbg.as_user(f"cat {conf}"), 6)
+        off = mark()
+        res.check("Machine > Translate code (JIT) shows its checkmark, and a click turns it off live -- the translated "
+                  "code dropped, jit=off kept, the checkmark gone",
+                  on is not None and on > 10 and dropped and kept and off == 0,
+                  f"mark {on} -> {off}, dropped {dropped}, kept {kept}: {dbg.as_user(f'cat {conf}')!r}")
+        menu_click(dbg, title, "menu.item 0 1")       # on again, live: this window started with it
+        back = said("the JIT on from the next millisecond")
+        kept = poll(lambda: "jit=on" in dbg.as_user(f"cat {conf}"), 6)
+        res.check("...and a second click turns it on again live, jit=on kept", back and kept,
+                  f"logged {back}, kept {kept}: {dbg.as_user(f'cat {conf}')!r}")
+        dbg.close_window(title)
+        poll(lambda: dbg.window(title) is None, 10)
+
+        win = start("off")                            # the sandbox gives up executable memory at the start
+        res.check(f"{prog} opens with the JIT off", win is not None, "no window")
+        if not win:
+            return
+        menu_click(dbg, title, "menu.title 3")
+        poll(lambda: "menu.item 0 1" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 1")
+        later = said("jit on when reopened")
+        live = any("the JIT on from the next" in ln for ln in dbg.logs("w16: ", clear=False))
+        kept = poll(lambda: "jit=on" in dbg.as_user(f"cat {conf}"), 6)
+        res.check("started with it off, the click keeps jit=on for when it is reopened and does not turn it on live",
+                  later and not live and kept, f"logged {later}, live {live}, kept {kept}")
+    finally:
+        dbg.close_window(title)
+        poll(lambda: dbg.window(title) is None, 10)
+        dbg.as_user(f"rm -f {conf}")
+
+
 CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "mouse_lock", "fullscreen",
-         "himem_offer", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate", "cd_music"]
+         "himem_offer", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate", "cd_music", "jit_switch"]
 
 
 def main():
@@ -1853,6 +1919,8 @@ def main():
             drives_keys(dbg, qmp, res, args.tmp)
         if "drives_floppy" in want:
             drives_floppy(dbg, qmp, res, args.tmp)
+        if "jit_switch" in want:
+            jit_switch(dbg, qmp, res, args.tmp)
         if "frame_rate" in want:
             frame_rate(dbg, qmp, res, args.tmp)
         if "cd_music" in want:

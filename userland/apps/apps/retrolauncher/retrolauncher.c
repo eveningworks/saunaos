@@ -151,7 +151,7 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VER
        ID_DRV_ADD, ID_DRV_CHANGE, ID_DRV_REMOVE, ID_TABLE, ID_SEARCH,
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
-       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_SOUND, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_PROMPT,
+       ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_SOUND, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_JIT, ID_DOS_JIT, ID_PROMPT,
        ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 
 static struct uui_menubar g_menu;
@@ -182,11 +182,11 @@ static struct uui_textbox g_search;
 static struct uui_focus g_focus;
 static struct uui_focusable g_ring[3];       // the list (grid or table), the search box, the folders
 static struct uui_statusbar g_sb;
-#define NSET 11                              // the per-program settings: SETTINGS below
+#define NSET 12                              // the per-program settings: SETTINGS below
 static struct uui_dropdown g_dd[NSET];
 static struct uui_dropdown g_ddc;            // its drive C:, a folder rather than a choice
 static struct uui_dropdown g_dcd, g_dcl;     // its own CD, and the letter it is at
-#define NDOS 9                               // a DOS program's machine: DOS_SETTINGS below
+#define NDOS 10                              // a DOS program's machine: DOS_SETTINGS below
 static struct uui_dropdown g_dos[NDOS];
 static struct uui_button g_prompt;           // "Open DOS prompt here", a DOS program's footer
 // RUN IS A SPLIT BUTTON, as Windows' and KDE's are: Run, and beside it a down arrow whose menu holds
@@ -1180,6 +1180,7 @@ static const char *const SOUNDS_NAMES[] = { "Windows 3.11's own", "SaunaOS's own
 static const char *const HELP_NAMES[] = { "SaunaOS Help Viewer", "WINHELP.EXE" };
 static const char *const COLORS_NAMES[] = { "256", "16, dithered (VGA)" };
 static const char *const MISSING_NAMES[] = { "Stop the program", "Answer 0 and go on" };
+static const char *const JIT_NAMES[] = { "Off", "On" };   // the `jit` setting: a program's code translated as it runs
 // The screen effect: off, a preset by its name, or a look set in Options' Customise.
 static const char *EFFECT_NAMES[1 + UCRT_PRESET_COUNT + 1];
 #define FX_CUSTOM (1 + UCRT_PRESET_COUNT)
@@ -1203,6 +1204,7 @@ static const struct { const char *caption; const char *const *names; int n; int 
     { "Help",            HELP_NAMES,    2, W16K_HELP, offsetof(struct w16_prefs, help) },
     { "Trace its calls", TRACE_NAMES,   2, W16K_TRACE, offsetof(struct w16_prefs, trace) },
     { "Missing calls",   MISSING_NAMES, 2, W16K_MISSING, offsetof(struct w16_prefs, missing) },
+    { "Translate code",  JIT_NAMES,     2, W16K_JIT, offsetof(struct w16_prefs, jit) },
 };
 
 #define FX_ROW 2                             // SETTINGS' screen effect row
@@ -1218,6 +1220,10 @@ static const struct { const char *caption; const char *const *names, *const *dfl
       offsetof(struct w16_prefs, dos_speed) },
     { "Processor",       w16_dos_cpu_names,   w16_dos_cpu_names,   W16_DOS_CPU_COUNT,   W16K_DOS_CPU,
       offsetof(struct w16_prefs, dos_cpu) },
+    // SETTINGS' own "Translate code" too, the same key: a DOS program's row by its processor, saved after
+    // SETTINGS' (save_panel()), so this one is what a DOS program keeps.
+    { "Translate code",  JIT_NAMES,       JIT_NAMES,       2,                   W16K_JIT,
+      offsetof(struct w16_prefs, jit) },
     { "Sound card",      w16_dos_sound_names, w16_dos_sound_names, W16_DOS_SOUND_COUNT, W16K_DOS_SOUND,
       offsetof(struct w16_prefs, dos_sound) },
     { "3D card",         w16_dos_3d_names,    w16_dos_3d_names,    W16_DOS_3D_COUNT,    W16K_DOS_3D,
@@ -3585,18 +3591,20 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_dropdown_ops,  .widget = &g_dd[8], .id = ID_HELP,    .name = "help" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dd[9], .id = ID_TRACE,   .name = "trace" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dd[10], .id = ID_MISSING, .name = "missing" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dd[11], .id = ID_JIT,     .name = "jit" },
     { .ops = &uui_dropdown_ops,  .widget = &g_ddc,   .id = ID_DRIVEC,  .name = "drive-c" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dcd,   .id = ID_CD,      .name = "its-cd" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dcl,   .id = ID_CD_LETTER, .name = "cd-letter" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[0], .id = ID_DOS_SPEED, .name = "dos-speed" },
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[1], .id = ID_DOS_CPU, .name = "dos-cpu" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[2], .id = ID_DOS_SOUND, .name = "dos-sound" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_3D, .name = "dos-3d" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[4], .id = ID_DOS_MEMORY, .name = "dos-memory" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_MANAGER, .name = "dos-manager" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[6], .id = ID_DOS_FULL, .name = "dos-full" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[7], .id = ID_DOS_FIT, .name = "dos-fit" },
-    { .ops = &uui_dropdown_ops,  .widget = &g_dos[8], .id = ID_DOS_LOCK, .name = "dos-lock" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[2], .id = ID_DOS_JIT, .name = "dos-jit" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[3], .id = ID_DOS_SOUND, .name = "dos-sound" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[4], .id = ID_DOS_3D, .name = "dos-3d" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[5], .id = ID_DOS_MEMORY, .name = "dos-memory" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[6], .id = ID_DOS_MANAGER, .name = "dos-manager" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[7], .id = ID_DOS_FULL, .name = "dos-full" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[8], .id = ID_DOS_FIT, .name = "dos-fit" },
+    { .ops = &uui_dropdown_ops,  .widget = &g_dos[9], .id = ID_DOS_LOCK, .name = "dos-lock" },
     { .ops = &uui_button_ops,    .widget = &g_prompt, .id = ID_PROMPT, .name = "prompt" },
     { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
     { .ops = &uui_button_ops,    .widget = &g_run_more, .id = ID_RUN_MORE, .name = "run-more" },

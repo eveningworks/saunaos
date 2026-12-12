@@ -10,7 +10,8 @@ a DOS .EXE, told apart only by `w16 --check`: a DOS game beside its Win16 editor
   - All DOS programs lists dosonly's three and mixed's DOS .EXE, none of windir's (the list's own log line);
   - the .BAS tile is drawn with QBasic's blue screen (pixels, in the grid; a broken icon choice draws none);
   - a DOS program's Speed set in the panel lands in ITS settings file as `dos_speed=286`, nothing else's, its
-    Processor set to 386 as `dos_cpu=386` and its Mouse set to Locked as `dos_lock=on`;
+    Processor set to 386 as `dos_cpu=386`, its Translate code set to Off as `jit=off` and its Mouse set to Locked
+    as `dos_lock=on`;
   - Run starts it in a DOS window, and back in the launcher the panel says what the run used (`layout dos` line:
     "Text" for a program that set no graphics mode) and the footer that it ran;
   - Open DOS prompt here opens a DOS Prompt window;
@@ -161,6 +162,12 @@ def main():
     dbg.key(K_ENTER)
     conf = poll(lambda: (lambda t: t if "dos_cpu=" in t else None)(dbg.send("sh cat " + key)), 6, 0.3) or ""
     res.check("Processor: 386 chosen in the panel is HELLO.COM's own dos_cpu=386", "dos_cpu=386" in conf, conf.strip())
+    jx, jy = dbg.widget_center("dos-jit", TITLE)     # the row under Processor
+    dbg.click(jx, jy)
+    dbg.key(K_DOWN)                                  # Default, Off
+    dbg.key(K_ENTER)
+    conf = poll(lambda: (lambda t: t if "jit=" in t else None)(dbg.send("sh cat " + key)), 6, 0.3) or ""
+    res.check("Translate code: Off chosen in the panel is HELLO.COM's own jit=off", "jit=off" in conf, conf.strip())
     lx, ly = dbg.widget_center("dos-lock", TITLE)
     dbg.click(lx, ly)
     for _ in range(2):                               # Default, Seamless, Locked

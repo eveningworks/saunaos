@@ -437,6 +437,7 @@ static int thunk_call(struct cpu16 *c, uint16_t sel, uint16_t ordinal) {
 
 int g_w16_skip_missing;
 int g_w16_jit;
+int g_w16_jit_exec;
 unsigned g_w16_jit_threshold;
 
 void w16_zeroed_write(FILE *f) {

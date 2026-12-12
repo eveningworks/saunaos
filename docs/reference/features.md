@@ -653,7 +653,8 @@ DOS/4GW) plays with FM or General MIDI music: a DPMI program may store through i
 DOSBox let it, which Descent's MIDI driver does. **Jazz Jackrabbit** plays from its intro, demos and
 menus into its levels with sound; a DOS program finds a **486** unless its **Processor** setting makes it
 a 386, and Borland's 16-bit programs set their palette and read files straight into video memory as on
-a PC. **Warcraft II** (its CD version, two discs kept as `.cue` + `.img`) plays its intro off the disc and
+a PC. A program's code is translated as it runs (the JIT) unless its **Translate code** setting is off --
+Retro Launcher's Options and details panel, or a DOS window's Machine menu, which turns it off at once. **Warcraft II** (its CD version, two discs kept as `.cue` + `.img`) plays its intro off the disc and
 its **CD music** in the menus and the game: a DOS program finds **MSCDEX**, reads its disc's sectors and
 plays its audio tracks -- in the image, or WAVE, FLAC, MP3 or Ogg files beside its `.cue` -- mixed with the
 Sound Blaster by emulated time; Retro Launcher's DOS panel has the **Its CD** row, with the disc's label and

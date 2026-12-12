@@ -2008,6 +2008,7 @@ int main(int argc, char **argv) {
         // write as well (file16.c) -- what a program can reach of SaunaOS's
         // files, Wine's shape with the system's own folders kept read-only.
         // No person's home (root, no desktop account) is "/": not writable.
+        g_w16_jit_exec = g_w16_jit;                // the pledge below keeps prot_exec for this alone
         ok = unveil("/", "r") == 0 && (!strcmp(udir_home(), "/") || unveil(udir_home(), "rwc") == 0)
              && unveil(g_w16_drive_c, "rwc") == 0 && unveil(W16_STATE_DIR, "rwc") == 0
              // Drive A:'s floppies, which hlpbroker mounts here (w16_floppy_mount()); nothing yet.
