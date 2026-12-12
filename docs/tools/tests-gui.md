@@ -2794,7 +2794,8 @@ runs first**: a `doom1.wad` with one
   dot -- the real layout file through `keyb16.c`, which the host check
   fakes. Then `vgademo.com`: mode 13h grows the window to the 640x480
   4:3 picture, its palette swatches the VGA's default colours at their
-  4:3 places; a key, and mode 12h's 16 bars (write mode 2) are the EGA
+  4:3 places, the status bar's right half `Speed N% · M fps · VGA
+  320×200, 256 colours`; a key, and mode 12h's 16 bars (write mode 2) are the EGA
   colours edge for edge; a key, and the window is 720x400 again with
   "VGA demo done." dot for dot. Then `dpmidemo.com`, a 32-bit program on
   w16's DPMI host: mode X filled by translated MOV stores, each band's

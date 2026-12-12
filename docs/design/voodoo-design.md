@@ -10,8 +10,9 @@ behaviour reference only; the design and stage 1 that day. **STAGES 1-3
 start-up reads, its picture, triangles and textures -- ARE BUILT
 (2026-12-11): Tomb Raider's 3Dfx build reaches its title and plays its
 demo.** Stage 4 (speed on the ASUS) is built too (2026-12-12): 10.9 to
-20.4 frames a second there, then 27.1 once a status read stopped
-waiting for the drawing. Snapshots (stage 5) are next.
+20.4 frames a second there, then 27.7 once a status read stopped
+waiting for the drawing and the clear and the filter got cheaper.
+Snapshots (stage 5) are next.
 
 ## The findings that shape the plan
 
@@ -172,7 +173,8 @@ Engine" r1.61) where MAME is silent.
      every FIFO'd write through a lock-free ring, a swap at the retrace
      parked on the retraces the CPU thread's clock counts, `status`
      settled to "done, or parked behind a swap" -- Glide's counted poll
-     loops ran out while a thread woke -- and anything else read, an
+     loops ran out while a thread woke; since the next step, only a read
+     that polls -- and anything else read, an
      init or video write, or the ring full waiting for the chip (a
      parked swap let go). Drawn on the CPU thread, a frame froze the
      emulated clock for as long as it took and the game took that for

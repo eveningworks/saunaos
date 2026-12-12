@@ -619,7 +619,7 @@ or the last five discs), Eject, and **Ctrl+F4** for the next image in the disc's
 second CD) -- seen by the program at once, for that run only; the same for **drive A:**, a FAT12 or
 FAT16 floppy image the program can WRITE (when the person may write the file), its disk BIOS reading
 the image's sectors, Ctrl+F4 changing the floppy first; Help's **Keys in this window** draws
-the window's keys as keycaps (`ui/uui_shortcuts.h`); View > Frame rate (Ctrl+F11) puts the pictures a second, the speed and a 20-second graph over the picture's corner (`ui/uui_fpsmeter.h`). The window **sizes freely** and maximizes, the picture fitted at its shape on black;
+the window's keys as keycaps (`ui/uui_shortcuts.h`); the status bar gives a graphics mode's frames a second beside the speed, and View > Frame rate (Ctrl+F11) puts the pictures a second, the speed and a 20-second graph over the picture's corner (`ui/uui_fpsmeter.h`). The window **sizes freely** and maximizes, the picture fitted at its shape on black;
 a size the person chose stays across mode changes
 -- EDIT's menus open with a click; the wheel reaches a program that
 asks for CuteMouse's WheelAPI. **Sound**: a Sound Blaster 16 at
@@ -637,7 +637,7 @@ protected-mode games run -- DOOM 1.9, Heretic, Duke Nukem 3D, **X-COM: UFO Defen
 Quake's DJGPP executable runs its demos; DPMI programs that start
 others nest, so DJGPP's GCC builds with RHIDE as its IDE -- at the
 machine's full speed with their code translated to x86-64 (`w16 --cycles`
-sets the speed). DOS/32A's and PMODE/W's programs run on the same host, as
+sets the speed), a game's loop waiting for its timer leaving the processor idle. DOS/32A's and PMODE/W's programs run on the same host, as
 in Windows' DOS box, because DOS runs as if in EMM386's V86 mode; a
 program's **memory manager** can be EMM386, EMM386 NOEMS, HIMEM alone
 (real mode, for programs that refuse V86 mode) or HIMEM with no DPMI host (DOS/4GW then switches at
