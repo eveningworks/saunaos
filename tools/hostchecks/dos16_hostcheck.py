@@ -155,8 +155,9 @@ What it asserts:
     and read in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the retrace, a fill behind a waiting swap queued until it is done, a float stored by FSTP and a register
     hot under the JIT -- its text when it leaves the output off, translated and interpreted, its picture
     when it turns it on (the status line's "3dfx 640x480"), a snapshot taken while the fill waits behind
-    its swap and restored (on either thread, and across them) ending as the whole run, and "NO CARD" on
-    a machine without one
+    its swap and restored (on either thread, and across them) ending as the whole run, a --record-3d
+    begun at that snapshot replaying to the whole run's last picture, and "NO CARD" on a machine
+    without one
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -287,6 +288,8 @@ CONTROLS = [
     ("a snapshot's waiting swap is lost on the render thread", "voodoo16.c",
      "        if (left) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);",
      "        if (0) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);", "voodoosnap"),
+    ("a recording begun from a snapshot lacks the card's state", "voodoo16.c",
+     "    if (voodoo16_record && !r->err) {", "    if (0) {", "voodooreplay"),
     ("the DAC answers nothing", "voodoo16.c", "    case 0x0B: v->dac_read = 0x79; break;\n", "", "voodoo"),
     ("a swap at the retrace never happens", "voodoo16.c", "        v->wait_left = 0;\n        swap_now(v);\n        drain(d);",
      "        v->wait_left = 0;\n        drain(d);", "voodoo"),
@@ -1375,6 +1378,22 @@ def voodoo_checks(exe, files, tmp):
         else:
             print(f"  ok  voodoo snapshot {how}: taken with a fill behind a waiting swap, restored, it ends as "
                   "the whole run did")
+    # --record-3d begun at that snapshot: the card's state as restored heads the file, so its replay ends
+    # on the picture the whole run's recording does (without it, a bare chip draws nothing it can show).
+    whole, part = os.path.join(tmp, "voodoo_whole.rec"), os.path.join(tmp, "voodoo_part.rec")
+    try:
+        subprocess.run(base + ["--record-3d", whole], capture_output=True, timeout=120)
+        subprocess.run(base + ["--restore", snap, "--record-3d", part], capture_output=True, timeout=120)
+        last = [re.findall(r"(?m)^last picture ([0-9a-f]{16})$", subprocess.run(
+            [exe, "voodoo-replay", f], capture_output=True, text=True, errors="replace", timeout=120).stdout)
+            for f in (whole, part)]
+    except subprocess.TimeoutExpired:
+        last = [[], []]
+    if not last[0] or last[0] != last[1]:
+        fails.append(("voodooreplay", f"voodoo: a recording begun from a snapshot replays to {last[1]}, "
+                                      f"the whole run's to {last[0]}"))
+    else:
+        print("  ok  voodoo: a recording begun from a snapshot replays to the whole run's last picture")
     end, rows, _, _ = run_rows(exe, [files["voodoo"], "--manager", "himem"])
     if end != "ended 2" or rows != ["DPMI HOST", "NO CARD"]:
         fails.append(("voodoo", f"voodoo: with no card under HIMEM: {end}, {rows}"))

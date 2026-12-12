@@ -900,9 +900,17 @@ int voodoo16_snap_load(struct dos16 *d, struct snap16_r *r) {
     struct voodoo16 *v = d->voodoo;
     snap16_get(r, t, sizeof *t);
     copy_chip(v, t);
-    free(t);
     snap16_get(r, v->fb, FB_BYTES);
     snap16_get(r, v->tmu0.ram, TMU_BYTES);
+    if (voodoo16_record && !r->err) {                   // the state the writes after it start from
+        uint32_t rec[3] = {VOODOO16_REC_STATE, sizeof *t, 0};
+        copy_chip(t, v);
+        fwrite(rec, sizeof rec, 1, voodoo16_record);
+        fwrite(t, sizeof *t, 1, voodoo16_record);
+        fwrite(v->fb, FB_BYTES, 1, voodoo16_record);
+        fwrite(v->tmu0.ram, TMU_BYTES, 1, voodoo16_record);
+    }
+    free(t);
     uint32_t left = snap16_ru32(r), nq = snap16_ru32(r);
     if (r->err) return -1;
     if (left > 0xFF || (nq && !left) || nq > RING || nq > (r->n - r->at) / sizeof(struct voodoo16_cmd)) {
@@ -920,6 +928,14 @@ int voodoo16_snap_load(struct dos16 *d, struct snap16_r *r) {
     if (r->err) {
         free(q);
         return -1;
+    }
+    if (voodoo16_record) {                              // the queue as the writes it is: a replay swaps at once
+        uint32_t rec[3] = {R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu};
+        if (left) fwrite(rec, sizeof rec, 1, voodoo16_record);
+        for (uint32_t i = 0; i < nq; i++) {
+            uint32_t w[3] = {q[i].off, q[i].data, q[i].mask};
+            fwrite(w, sizeof w, 1, voodoo16_record);
+        }
     }
     if (v->threaded) {                                  // the swap again, waiting what it had left; swaps_pending counted it
         if (left) ring_push(d, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);
@@ -954,6 +970,18 @@ void voodoo16_replay(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t m
         return;
     }
     do_write(v, 0, off, data, mask);
+}
+
+int voodoo16_replay_state(struct voodoo16 *v, FILE *f, uint32_t size) {
+    struct voodoo16 *t = size == sizeof *t ? malloc(sizeof *t) : 0;
+    if (!t) return -1;
+    if (fread(t, sizeof *t, 1, f) != 1 || fread(v->fb, FB_BYTES, 1, f) != 1 || fread(v->tmu0.ram, TMU_BYTES, 1, f) != 1) {
+        free(t);
+        return -1;
+    }
+    copy_chip(v, t);
+    free(t);
+    return 0;
 }
 
 void voodoo16_counts(const struct dos16 *d, struct voodoo16_counts *c) {

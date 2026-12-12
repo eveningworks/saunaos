@@ -277,9 +277,12 @@ Engine" r1.61) where MAME is silent.
      ~13 frames a second at 100% of real time, the card drawing ~78% of
      the wall clock (card-bound): a race frame is ~630k pixels against
      Tomb Raider's ~300k, ~88 cycles a pixel headless. A `--record-3d`
-     started from a snapshot replays as no pixels -- the card's state set
-     before the snapshot is not in it -- so a benchmark records from the
-     start.
+     begun from a snapshot first writes the card's state as restored
+     (`VOODOO16_REC_STATE`, read back by `voodoo16_replay_state()`), so a
+     race is benchmarked without recording the 3 minutes before it.
+     Specialised span loops measured small (the roadmap's generated-code
+     item has the numbers): the colour combine is the cost, and only a
+     colour path known whole folds it.
 
 ## The speed budget
 

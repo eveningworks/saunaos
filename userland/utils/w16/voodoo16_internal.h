@@ -8,6 +8,7 @@
 
 #include <pthread.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define FB_BYTES  (2u << 20)
 #define FB_PIXELS (FB_BYTES / 2)
@@ -120,8 +121,14 @@ struct voodoo16 {
     uint64_t frame_hist[VOODOO16_FRAME_BUCKETS], busy_hist[VOODOO16_BUSY_BUCKETS];
 };
 
-// voodoo16.c: a write dos16_check --record-3d saved, replayed with no machine -- swaps at once.
+// voodoo16.c: a write dos16_check --record-3d saved, replayed with no machine -- swaps at once. A
+// record whose offset is VOODOO16_REC_STATE is followed by the chip's whole state, which a snapshot
+// restored while recording wrote (the writes that made it are not in the file): voodoo16_replay_state()
+// reads it into `v`, 0 or -1. Its layout is this build's struct, so a file replays on the build that
+// wrote it.
+#define VOODOO16_REC_STATE 0xFE000000u
 void voodoo16_replay(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask);
+int voodoo16_replay_state(struct voodoo16 *v, FILE *f, uint32_t size);
 
 // voodoo16_raster.c
 struct voodoo16 *voodoo16_chip_new(void);              // the chip at power-on, its memory zeroed; NULL no memory

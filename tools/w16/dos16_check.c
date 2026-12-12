@@ -8,8 +8,9 @@
 //                                  "ok N" or FAIL lines
 //   dos16_check voodoo-replay FILE [--split]
 //                                  a --record-3d file into a bare chip, swaps at once: a hash of every
-//                                  picture shown, and the drawing's cost a pixel -- the same hash, the
-//                                  same pictures, so a faster rasteriser is checked against the last;
+//                                  picture shown and one of the last, and the drawing's cost a pixel --
+//                                  the same hash, the same pictures, so a faster rasteriser is checked
+//                                  against the last;
 //                                  --split draws big triangles' rows on two threads, as the window does
 //   dos16_check mz FILE            mz_parse()/mz_com() as `w16 --info` prints it
 //   dos16_check run FILE [TAIL] [--shell] [--keys TEXT] [--at MS] [--ms MAX] [--c DIR]
@@ -45,7 +46,8 @@
 //                                  emm386|noems|himem|nodpmi, --cpu 386|486 and --3d none|voodoo are the
 //                                  machine (dos16_set_machine()); --3d-thread draws the card's work on a
 //                                  thread of its own, as the window does; --record-3d FILE saves every
-//                                  write to the card for `voodoo-replay`; --trace-3d N prints the 3D card's
+//                                  write to the card for `voodoo-replay` (a snapshot restored meanwhile,
+//                                  the card's state as restored); --trace-3d N prints the 3D card's
 //                                  first N register and PCI configuration accesses to stderr;
 //                                  --no-wait-skip runs a translated wait loop's passes instead of
 //                                  passing its time idle (cpu16.h's wait_skip);

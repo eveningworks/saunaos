@@ -382,9 +382,20 @@ static void lfb_pipeline(void) {
     voodoo16_chip_free(v);
 }
 
+// The picture on the monitor folded into `hash` (FNV-1a), row by row as the video scans it out.
+static uint64_t fold_picture(const struct voodoo16 *v, uint64_t hash) {
+    if (!v->rowpixels || v->rgb[v->front] >= FB_PIXELS) return hash;
+    const uint16_t *fb = v->fb + v->rgb[v->front];
+    unsigned w = (v->reg[R_VIDEODIM] & 0x3FF) + 1, h = v->reg[R_VIDEODIM] >> 16 & 0x3FF;
+    for (unsigned y = 0; y < h && (y + 1) * v->rowpixels <= FB_PIXELS - v->rgb[v->front]; y++)
+        for (unsigned x = 0; x < w; x++) hash = (hash ^ fb[y * v->rowpixels + x]) * 1099511628211ull;
+    return hash;
+}
+
 // A recording replayed (dos16_check voodoo-replay): each picture the swaps put on the monitor folded
 // into one FNV-1a hash, with the work and its cost -- a rasteriser change that keeps the hash keeps
-// every pixel of every frame.
+// every pixel of every frame -- and the last picture's own, which a recording begun from a snapshot
+// shares with one of the whole run.
 int voodoo_replay(const char *path, int split) {
     FILE *f = fopen(path, "rb");
     struct voodoo16 *v = f ? voodoo16_chip_new() : 0;
@@ -399,14 +410,16 @@ int voodoo_replay(const char *path, int split) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     while (fread(rec, sizeof rec, 1, f) == 1) {
+        if (rec[0] == VOODOO16_REC_STATE) {             // a snapshot restored while recording
+            if (voodoo16_replay_state(v, f, rec[1]) < 0) {
+                printf("error %s: a chip state from another build, or cut short\n", path);
+                break;
+            }
+            continue;
+        }
         voodoo16_replay(v, rec[0], rec[1], rec[2]);
         writes++;
-        if (rec[0] < 0x400000 && (rec[0] >> 2 & 0xFF) == R_SWAP && v->rowpixels && v->rgb[v->front] < FB_PIXELS) {
-            const uint16_t *fb = v->fb + v->rgb[v->front];
-            unsigned w = (v->reg[R_VIDEODIM] & 0x3FF) + 1, h = v->reg[R_VIDEODIM] >> 16 & 0x3FF;
-            for (unsigned y = 0; y < h && (y + 1) * v->rowpixels <= FB_PIXELS - v->rgb[v->front]; y++)
-                for (unsigned x = 0; x < w; x++) hash = (hash ^ fb[y * v->rowpixels + x]) * 1099511628211ull;
-        }
+        if (rec[0] < 0x400000 && (rec[0] >> 2 & 0xFF) == R_SWAP) hash = fold_picture(v, hash);
     }
     clock_gettime(CLOCK_MONOTONIC, &t1);
     fclose(f);
@@ -414,6 +427,7 @@ int voodoo_replay(const char *path, int split) {
     printf("replay %llu writes %llu frames %llu triangles %llu pixels hash %016llx\n", (unsigned long long)writes,
            (unsigned long long)v->swaps, (unsigned long long)v->triangles, (unsigned long long)v->pixels,
            (unsigned long long)hash);
+    printf("last picture %016llx\n", (unsigned long long)fold_picture(v, 1469598103934665603ull));
     printf("drawing %.1f cycles a pixel, %.2f s in all\n", v->pixels ? (double)v->draw_tsc / (double)v->pixels : 0.0, s);
     voodoo16_chip_free(v);
     return 0;

@@ -1091,7 +1091,8 @@ the rest in the sweep. Each stays a standalone script with its own
   and the card by its IDs, BAR0 through the BIOS and through CF8h/CFCh, sized and put back, initEnable
   gating fbiInit, the DAC's answer, fastfill, the LFB in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the
   retrace, a fill behind a waiting swap queued until it is done (status busy), FSTP into a register and a register hot under the JIT, plain writes then status polled until idle (a sleeping render thread woken for the poll, a hang a failure after 120 s) -- its text translated and interpreted,
-  its picture's pixels with the card's output on, and "NO CARD" without one; and ITS DRAWING
+  its picture's pixels with the card's output on, a recording begun from a snapshot replaying to the
+  whole run's last picture, and "NO CARD" without one; and ITS DRAWING
   pixel by pixel (`dos16_check voodoo`, `tools/w16/voodoo_cases.c`, the chip driven by its registers
   with no DOS machine, each pixel against a value worked out beside it): coverage by the pixel-centre
   rule, clipping, Gouraud and the SST-1's colour wrap, the float registers, depth, blending, dither,
@@ -1176,8 +1177,9 @@ the rest in the sweep. Each stays a standalone script with its own
   `--3d none|voodoo`, `--3d-thread` to draw on the card's own threads as the window does,
   `--trace-3d N` for the 3D card's first N accesses, `--record-3d FILE` to save every write to it
   for `dos16_check voodoo-replay FILE [--split]` -- a bare chip replaying them, a hash of every
-  picture swapped and the cost a pixel, so a faster rasteriser is proven against the last one's
-  pictures (the end of a run prints the card's frames, triangles, pixels and cycles a pixel) --
+  picture swapped and of the last, and the cost a pixel, so a faster rasteriser is proven against
+  the last one's pictures; a snapshot restored while recording writes the card's state first, so a
+  recording may begin there (the end of a run prints the card's frames, triangles, pixels and cycles a pixel) --
   `--last` for the
   last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card
   (BLASTER, the DSP's version, OPL2 against OPL3 by the status bits, the
