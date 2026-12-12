@@ -330,14 +330,21 @@ static void doze(uint64_t until_ns) {
 // waiting, not slow. A RAISE IS SCALED BY THE SHARE NOT SPENT ON THE BUS (dos16's bus_steps, DOSBox's
 // CPU_IODelayRemoved): a port access is a microsecond whatever the count, so in a loop polling one more
 // instructions add no work and cost no time, and the count ran up to millions while the PIT was polled,
-// for the work after it to run late until the count came down again.
+// for the work after it to run late until the count came down again. A WAIT FOR THE 3D CARD
+// (pc16_stall()) passed its own emulated time, counted halted: it is out of the busy time and the
+// stall test, and the target is the share of the window the CPU ran -- a card-bound game keeps its
+// count rather than being cut for waiting.
 #define MAX_BUSY_NS 900000ull
 #define PACE_MS 32
 #define PACE_LATE_NS 20000000ull     // behind the wall clock by this much at a window's end: late
 #define PACE_STALL_NS 4000000ull     // a millisecond that took this long to run stalled the window
-static struct { uint64_t busy_ns, cycles, idle, bus, lag0_ns; unsigned ms; int stalled; } g_pace;
-static void max_pace(uint64_t busy_ns, uint64_t run_ns, uint32_t idle, uint64_t bus, uint64_t lag_ns) {
+static struct { uint64_t busy_ns, cycles, idle, bus, card, lag0_ns; unsigned ms; int stalled; } g_pace;
+static void max_pace(uint64_t busy_ns, uint64_t run_ns, uint32_t idle, uint64_t bus, uint64_t card_steps, uint64_t card_ns,
+                     uint64_t lag_ns) {
     if (!g_pace.ms) g_pace.lag0_ns = lag_ns;
+    busy_ns = busy_ns > card_ns ? busy_ns - card_ns : 0;
+    run_ns = run_ns > card_ns ? run_ns - card_ns : 0;
+    g_pace.card += card_steps;
     g_pace.stalled |= run_ns > PACE_STALL_NS;      // the program's own time: not a picture taken or a lock
     g_pace.busy_ns += busy_ns;
     g_pace.cycles += g.d.cycles;
@@ -349,13 +356,15 @@ static void max_pace(uint64_t busy_ns, uint64_t run_ns, uint32_t idle, uint64_t 
     uint64_t steps = g_pace.cycles > g_pace.idle ? g_pace.cycles - g_pace.idle : 0, on_bus = g_pace.bus;   // run, not halted
     // Late only if it lost ground: a window already catching up from an earlier one is not cut again.
     int late = (lag_ns > PACE_LATE_NS && lag_ns > g_pace.lag0_ns) || g_pace.stalled;
+    uint64_t target = PACE_MS * MAX_BUSY_NS;
+    if (g_pace.card && g_pace.cycles) target -= target * (g_pace.card < g_pace.cycles ? g_pace.card : g_pace.cycles) / g_pace.cycles;
     memset(&g_pace, 0, sizeof g_pace);
     g_w16_stats_pace_late += late;
     if (waiting && !late) {
         g_w16_stats_pace_kept++;
         return;
     }
-    uint64_t want = dos16_pace_count((uint32_t)cyc, busy, PACE_MS * MAX_BUSY_NS, steps, on_bus, late);
+    uint64_t want = dos16_pace_count((uint32_t)cyc, busy, target, steps, on_bus, late);
     g_w16_stats_pace_down += want < cyc;
     g_w16_stats_pace_up += want > cyc;
     g_w16_stats_pace_kept += want == cyc;
@@ -467,7 +476,7 @@ static void *cpu_main(void *arg) {
         if (paused) continue;
         if (g.keys) dos16_keys_ms(g.keys, &g.d, (unsigned)g.d.ms);
         uint32_t idle;
-        uint64_t t_run = mono_ns(), bus0 = g.d.bus_steps;
+        uint64_t t_run = mono_ns(), bus0 = g.d.bus_steps, card0 = g.d.stall_steps, card_ns0 = g.d.stall_ns;
         uint16_t at_cs = g.d.cpu.sreg[S_CS];
         uint32_t at_ip = g.d.cpu.ip;
         enum dos16_state st = dos16_run_ms(&g.d, &idle);
@@ -543,7 +552,8 @@ static void *cpu_main(void *arg) {
         // millisecond (waiting for a key) sleeps on to its next timer tick, or until a key comes.
         uint64_t now = mono_ns(), due = base + g.d.ms * 1000000ull;
         if (dos16_max_speed(&g.d))
-            max_pace(now - t_run, spent, idle, g.d.bus_steps - bus0, now > due ? now - due : 0);
+            max_pace(now - t_run, spent, idle, g.d.bus_steps - bus0, g.d.stall_steps - card0, g.d.stall_ns - card_ns0,
+                     now > due ? now - due : 0);
         else memset(&g_pace, 0, sizeof g_pace);   // a window starts afresh when full speed does
         // Too slow, the lost time is let go. Ahead -- a wrong clock, or milliseconds run early for queued
         // input, which skips the doze -- the lead is forgiven: waiting it out would freeze the program.
@@ -556,7 +566,9 @@ static void *cpu_main(void *arg) {
             base = now - (g.d.ms + LEAD_MS) * 1000000ull;   // the lead built again
         }
         else if (!g.nin && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE)) {
-            if (idle == g.d.cycles) {                  // at most BEHIND_MS / 2, or waking would count as falling behind
+            // Halted all of it, not polling the card: on to the next event, at most BEHIND_MS / 2 (or waking
+            // would count as falling behind).
+            if (idle == g.d.cycles && g.d.stall_steps == card0) {
                 uint64_t next = dos16_next_event_ms(&g.d), cap = g.d.ms + BEHIND_MS / 2;
                 if (next > cap) next = cap;
                 if (next > g.d.ms) due = base + next * 1000000ull;

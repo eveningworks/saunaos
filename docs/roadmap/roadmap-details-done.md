@@ -3637,3 +3637,23 @@ it is the first real program to reach for the pair.
 ### The DOS Sound Blaster lacks MIDI, ADPCM decoding and DMA identification; recording gives silence
 
 Not built in stage 3 (`userland/utils/w16/sb16.c`, 2026-12-04): the DSP's MIDI commands (30h-38h) and an MPU-401 at 330h, so General MIDI music has nowhere to go; ADPCM decoding -- 16h/17h, 74h-77h and their auto-init forms run on time and raise their interrupts, but play silence; E2h's DMA identification, which Creative's own diagnostics use; the ASP (0Fh, F9h); and recording, which writes silence through DMA. Each is a command `command()` ignores or treats as silent today. Built 2026-12-04: the MPU-401 at 330h in UART mode and the DSP's 38h/34h-37h, played by `media/umidi.h` through the system's SoundFont; ADPCM decoded by `uadpcm_ct_byte()`.
+
+### DOS: the pacer cuts a game waiting on the 3D card (Descent II's level ~10 fps on the ASUS, host idle)
+
+Found 2026-12-12 with Descent II's 3Dfx build on the ASUS (`w16 --stats`
+read twice in a level, 110 s apart): ~10 frames a second, the emulated
+CPU at ~5 MIPS (a few thousand instructions a millisecond), the CPU
+thread dozing 70% of the time, the render thread drawing 25%. The level
+is card-bound -- the render thread needs ~31 ms a frame -- so the CPU
+waits on it (`settle()`, a status poll), and full speed's pacer
+(`dosapp16.c`'s `max_pace()`) reads a millisecond that held such a wait
+as the CPU being slow: a stall, a late window, a cut, until the CPU is
+slow enough not to wait. Tried and not kept: leaving the waits out of
+the busy time, the stall test and the lag -- 26 frames a second at 63%
+of real time, but Tomb Raider fell from 28 to 18 with its render thread
+drawing slower (`docs/decisions/gui-w16.md`). Built 2026-12-12: a
+status poll waits to the end of the machine's millisecond at most, and
+every wait of the CPU thread for the card passes as much emulated time,
+counted halted (`pc16_stall()`); the pacer leaves it out. ASUS, the same
+key script, 100 s of a level: 11.6 -> ~25 frames a second at 100% of
+real time, the card drawing ~88% (card-bound); Tomb Raider 27.3 -> 28.2.

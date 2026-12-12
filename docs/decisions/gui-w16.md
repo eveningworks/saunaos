@@ -882,7 +882,28 @@ millisecond); and leaving the CPU's waits for the 3D card out of the
 pacer's busy time, stall test and lag -- Descent II's level went from
 10 to 26 frames a second at 63% of real time, and Tomb Raider fell
 from 28 to 18 frames a second with its render thread drawing slower,
-so the card's waits still count (the roadmap's item).
+so the card's waits still count.
+
+**A wait for the 3D card passes emulated time, counted halted
+(2026-12-12, Descent II on the ASUS).** The waits were the problem
+after all, not the pacer's reading of them: a status poll waited for
+the whole frame's drawing with the emulated clock frozen, so the
+machine either fell behind for the wait or, its waits hidden, ran
+behind real time. A Glide status poll was a software loop on the real
+card, interrupts on, the clock running. Now `settle()` waits to the end
+of the machine's millisecond at most and answers busy if the card still
+is, so the program polls again after that millisecond's timers and
+interrupts; every wait of the CPU thread for the card (a poll, a
+flush, the ring full) passes as much emulated time as it took, to the
+millisecond's end (`pc16_stall()`, the bus's IO delay done the same
+way), counted halted. The pacer leaves that time out of its busy time
+and stall test and aims at the share of the window the CPU ran. Descent
+II's level went from 11.6 to ~25 frames a second at 100% of real time
+(card-bound, the card drawing ~88% of it); Tomb Raider from 27.3 to
+28.2. Rejected: holding a wait past the millisecond and carrying its
+time into the next ones, which would hold off the interrupts a program
+polling the card still takes (PCI wait states, which do hold them, last
+microseconds, not a frame).
 
 **The machine runs 40 ms ahead of the wall clock (`LEAD_MS`).** Its
 sound goes to soundd as it is made, and soundd plays silence for a

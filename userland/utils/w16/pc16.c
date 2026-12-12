@@ -36,6 +36,25 @@ uint64_t pc16_now_ns(const struct dos16 *d) {
     return d->ms * 1000000ull + pos * 1000000ull / d->cycles;
 }
 
+uint64_t pc16_ms_left_ns(const struct dos16 *d) {
+    if (!d->in_slice) return 0;
+    uint64_t pos = d->pos + (d->cpu.steps - d->slice_steps);
+    return pos < d->cycles ? (d->cycles - pos) * 1000000ull / d->cycles : 0;
+}
+
+// The CPU thread waited `ns` of wall time on a device (the 3D card drawing): as much emulated time
+// passes, to this millisecond's end at most, counted as halted -- the pacer reads it as waiting, not
+// as a slow CPU, and the clock keeps to the wall clock instead of falling behind for it.
+void pc16_stall(struct dos16 *d, uint64_t ns) {
+    d->stall_ns += ns;
+    if (!d->in_slice) return;
+    uint64_t pos = d->pos + (d->cpu.steps - d->slice_steps), steps = ns * d->cycles / 1000000ull;
+    if (pos >= d->cycles) return;
+    if (steps > d->cycles - pos) steps = d->cycles - pos;
+    d->cpu.steps += steps;
+    d->stall_steps += steps;
+}
+
 // --- the 8259s ------------------------------------------------------------------
 
 static int pic_ack(struct dos16 *d, int peek);
@@ -560,6 +579,7 @@ int dos16_no_wait_skip;
 enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     struct cpu16 *c = &d->cpu;
     uint32_t still = 0;
+    uint64_t stall0 = d->stall_steps;
     if (d->state != DOS16_RUNNING) return d->state;
     // The millisecond's instruction count, set only here, between milliseconds: pc16_now_ns() counts
     // this one's instructions at its rate.
@@ -623,6 +643,6 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         d->ms++;
     }
     if (d->state != DOS16_RUNNING) dos16_release(d);
-    if (idle) *idle = still;
+    if (idle) *idle = still + (uint32_t)(d->stall_steps - stall0);
     return d->state;
 }

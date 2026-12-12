@@ -364,6 +364,21 @@ static void real_cases(void) {
         expect(dos16_pace_count(80000, t / 4, t, 32 * 80000ull, 0, 1) == 60000, "a late window is cut by a quarter");
         expect(dos16_pace_count(80000, t * 8, t, 32 * 80000ull, 0, 0) == 40000, "a slow window is cut by half at most");
     }
+    // A wait for a device (pc16.c's pc16_stall()): its wall time passes as emulated steps, counted
+    // halted, to the millisecond's end at most; outside a slice no time passes.
+    {
+        static struct dos16 d;
+        d.cycles = 10000, d.pos = 2000, d.in_slice = 1, d.cpu.steps = d.slice_steps = 500;
+        expect(pc16_ms_left_ns(&d) == 800000, "the millisecond's time left counts the slice's steps");
+        pc16_stall(&d, 300000);
+        expect(d.cpu.steps == 3500 && d.stall_steps == 3000, "a card wait of 0.3 ms passes 0.3 ms of steps");
+        pc16_stall(&d, 5000000);
+        expect(d.cpu.steps == 8500 && d.stall_steps == 8000 && !pc16_ms_left_ns(&d),
+               "a wait past the millisecond's end passes time only to it");
+        d.in_slice = 0;
+        pc16_stall(&d, 300000);
+        expect(d.cpu.steps == 8500 && d.stall_ns == 5600000, "outside a slice a wait passes no steps");
+    }
     printf("ok %d\n", g_oks);
 }
 

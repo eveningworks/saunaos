@@ -895,9 +895,12 @@ at once, DOOM's DOS executable included.
   wall clock, runs max at 100000. **Running as fast as the machine goes**
   (`dosapp16.c`'s `max_pace()`, reworked 2026-12-04): the count is set so
   the machine's milliseconds -- running, the picture, the sound -- take
-  90% of real ones ON AVERAGE OVER 32 OF THEM, up by half or down by
-  half at most a window, a window that ended 20 ms late and further
-  behind than it began cut by a quarter at least. It had scaled toward each millisecond's own pace, a quarter
+  90% of real ones ON AVERAGE OVER 32 OF THEM, up by an eighth at most
+  a window (the raise scaled by the share not spent on the bus) and
+  down by half at most, a window that ended 20 ms late and further
+  behind than it began cut by a quarter at least; a wait for the 3D
+  card passes its own emulated time, counted halted, and is left out
+  (`docs/decisions/gui-w16.md`). It had scaled toward each millisecond's own pace, a quarter
   of the way each time, and a game's milliseconds differ by far more
   than their count does -- Tyrian's wait loop runs translated at full
   speed, its frames go through far calls and interrupts the interpreter

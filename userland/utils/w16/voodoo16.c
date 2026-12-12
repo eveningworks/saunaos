@@ -18,7 +18,8 @@
 // FIFO'd write to it through a ring and goes on, as a program's CPU went on while the chip drew --
 // drawn on the CPU thread, a frame's triangles froze the emulated clock for as long as they took, and
 // the game read that as its frame time. `status` read once is read live; read again with no write
-// between (a poll loop), it waits for the chip to settle (status()). A read of anything else, an init
+// between (a poll loop), it waits for the chip to settle, to the machine's millisecond's end at most,
+// that time passing on the machine's clock (settle(), pc16_stall()). A read of anything else, an init
 // or video register's write, or the ring full waits for the chip (a waiting swap let go at once: the
 // CPU thread is what counts the retraces). dos16_check draws on the CPU thread unless
 // --3d-thread, so its results do not depend on scheduling.
@@ -126,10 +127,13 @@ static void frame_done(struct voodoo16 *v) {
     __atomic_fetch_add(&v->busy_hist[b], 1, __ATOMIC_RELAXED);
 }
 
-// The CPU thread waited for the chip from t0 to now.
-static void cpu_waited(struct voodoo16 *v, uint64_t t0) {
-    v->cpu_wait_ns += mono_ns() - t0;
+// The CPU thread waited for the chip from t0 to now: the machine's time passed too (pc16_stall()).
+static void cpu_waited(struct dos16 *d, uint64_t t0) {
+    struct voodoo16 *v = d->voodoo;
+    uint64_t ns = mono_ns() - t0;
+    v->cpu_wait_ns += ns;
     v->cpu_waits++;
+    pc16_stall(d, ns);
 }
 
 static void swap_now(struct voodoo16 *v) {
@@ -205,13 +209,18 @@ static int settled(const struct voodoo16 *v) {
     return __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) == v->ring_w || __atomic_load_n(&v->parked, __ATOMIC_ACQUIRE);
 }
 
-static void settle(struct voodoo16 *v) {
+// A poll waits to the end of the machine's millisecond at most, and that much emulated time passes: the
+// program's loop polls again after the millisecond's timers and interrupts, as it polled on through a
+// frame's drawing on the chip. Waiting the whole frame instead froze the clock for it, and full speed's
+// pacer cut the instruction count for a CPU that was only waiting (Descent II's level, 10 fps).
+static void settle(struct dos16 *d) {
+    struct voodoo16 *v = d->voodoo;
     if (settled(v)) return;
     kick(v);
     struct timespec ts = {0, 20000};
-    uint64_t t0 = mono_ns();
-    while (!settled(v)) nanosleep(&ts, 0);
-    cpu_waited(v, t0);
+    uint64_t t0 = mono_ns(), until = t0 + pc16_ms_left_ns(d);
+    while (!settled(v) && mono_ns() < until) nanosleep(&ts, 0);
+    cpu_waited(d, t0);
 }
 
 static uint32_t status(struct dos16 *d) {
@@ -219,7 +228,7 @@ static uint32_t status(struct dos16 *d) {
     // A read with no write since the last one is a poll. A lone read -- Glide's check for FIFO room,
     // a thousand a frame -- answers the chip as it is: settled, it held the CPU to the render thread's
     // pace, and the game's next frame waited for this one's drawing.
-    if (v->polls++ && v->threaded) settle(v);
+    if (v->polls++ && v->threaded) settle(d);
     int blank;
     beam(d, &blank);
     unsigned queued = v->threaded ? (unsigned)(__atomic_load_n(&v->ring_w, __ATOMIC_RELAXED) -
@@ -524,7 +533,7 @@ static void flush(struct dos16 *d) {
         uint64_t t0 = mono_ns();
         while (__atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) != v->ring_w) nanosleep(&ts, 0);
         __atomic_store_n(&v->force, 0, __ATOMIC_RELEASE);
-        cpu_waited(v, t0);
+        cpu_waited(d, t0);
         return;
     }
     for (unsigned guard = 0; v->wait_left && guard < 65536; guard++) {
@@ -540,7 +549,8 @@ static void flush(struct dos16 *d) {
 // FIFO made it -- letting a waiting swap go, since only this thread counts the retraces it waits for.
 // `now`: a command, which wakes it at once (kick()'s comment).
 // ring_done is read only when done_seen says the ring is full (the struct's comment).
-static void ring_push(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask, int now) {
+static void ring_push(struct dos16 *d, uint32_t off, uint32_t data, uint32_t mask, int now) {
+    struct voodoo16 *v = d->voodoo;
     uint64_t w = v->ring_w;
     if (w - v->done_seen >= RING) v->done_seen = __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE);
     if (w - v->done_seen >= RING) {
@@ -552,7 +562,7 @@ static void ring_push(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t 
         struct timespec ts = {0, 20000};
         uint64_t t0 = mono_ns();
         while (w - (v->done_seen = __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE)) >= RING) nanosleep(&ts, 0);
-        cpu_waited(v, t0);
+        cpu_waited(d, t0);
         __atomic_store_n(&v->force, 0, __ATOMIC_RELEASE);
     }
     v->ring[w & (RING - 1)] = (struct voodoo16_cmd){off, data, mask};
@@ -664,7 +674,7 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
             do_write(d->voodoo, d, off, data, mask);
         } else {
             unsigned r = off < 0x400000 ? reg_of(v, off) : 0;
-            ring_push(v, off, data, mask, r == R_TRIANGLE || r == R_FTRIANGLE || r == R_NOP || r == R_FASTFILL ||
+            ring_push(d, off, data, mask, r == R_TRIANGLE || r == R_FTRIANGLE || r == R_NOP || r == R_FASTFILL ||
                                           r == R_SWAP);
         }
         return;
@@ -912,8 +922,8 @@ int voodoo16_snap_load(struct dos16 *d, struct snap16_r *r) {
         return -1;
     }
     if (v->threaded) {                                  // the swap again, waiting what it had left; swaps_pending counted it
-        if (left) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);
-        for (uint32_t i = 0; i < nq; i++) ring_push(v, q[i].off, q[i].data, q[i].mask, 0);
+        if (left) ring_push(d, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);
+        for (uint32_t i = 0; i < nq; i++) ring_push(d, q[i].off, q[i].data, q[i].mask, 0);
         kick(v);
         free(q);
     } else {

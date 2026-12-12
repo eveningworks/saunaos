@@ -871,23 +871,15 @@ below predates the design and is kept for its notes:
   password yet, having the concept in place makes every later step of
   this milestone meaningful instead of theoretical.
 
-### DOS: the pacer cuts a game waiting on the 3D card (Descent II's level ~10 fps on the ASUS, host idle)
+### DOS: Descent II's briefing movie before a level runs at ~68% of real time on the ASUS (~2 MIPS)
 
-Found 2026-12-12 with Descent II's 3Dfx build on the ASUS (`w16 --stats`
-read twice in a level, 110 s apart): ~10 frames a second, the emulated
-CPU at ~5 MIPS (a few thousand instructions a millisecond), the CPU
-thread dozing 70% of the time, the render thread drawing 25%. The level
-is card-bound -- the render thread needs ~31 ms a frame -- so the CPU
-waits on it (`settle()`, a status poll), and full speed's pacer
-(`dosapp16.c`'s `max_pace()`) reads a millisecond that held such a wait
-as the CPU being slow: a stall, a late window, a cut, until the CPU is
-slow enough not to wait. Tried and not kept: leaving the waits out of
-the busy time, the stall test and the lag -- 26 frames a second at 63%
-of real time, but Tomb Raider fell from 28 to 18 with its render thread
-drawing slower (`docs/decisions/gui-w16.md`). Next to try: a wait for
-the card passing emulated time, as the CPU stalled on the bus while the
-clock runs, so the machine neither falls behind for it nor is cut.
-Measure both games on the ASUS before and after.
+Found 2026-12-12 measuring the card waits above (`w16 --stats` every
+10 s): the "System 1: Zeta Aquilae" briefing movie between the menu
+and the level runs at 66-71% of real time, ~2 MIPS, ~57 pictures a
+second, 5 s of every 10 let go -- the same on the build before the
+card waits, so not theirs. The opening movie keeps 100%. Cause not
+established: no 3D frames are drawn in it (`3d card` frames 0), so
+look at what the CPU does there before blaming the LFB path.
 
 ### DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
 

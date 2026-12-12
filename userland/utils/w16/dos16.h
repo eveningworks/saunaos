@@ -434,6 +434,7 @@ struct dos16 {
     // millisecond's instructions so far.
     uint32_t cycles;
     uint64_t bus_steps;         // the steps port accesses cost (pc16_io()): the CPU stalled on the bus
+    uint64_t stall_steps, stall_ns;   // waits for a device (pc16_stall()): steps passed halted, the wall time
     uint8_t speed;              // enum dos16_speed, set by the caller after dos16_init()
     uint32_t speed_cycles;      // DOS16_SPEED_FIXED's
     uint64_t ms;
@@ -601,6 +602,8 @@ void kbd16_tick(struct dos16 *d);
 uint64_t dos16_next_event_ms(const struct dos16 *d);
 // Emulated time now, in nanoseconds.
 uint64_t pc16_now_ns(const struct dos16 *d);
+uint64_t pc16_ms_left_ns(const struct dos16 *d);     // emulated time to this millisecond's end; 0 outside a slice
+void pc16_stall(struct dos16 *d, uint64_t ns);       // the CPU waited `ns` on a device: emulated time passes
 void pc16_init(struct dos16 *d);
 // The BIOS's beep, BEL's: counter 2 at 533h (896 Hz) through the speaker for 31/64 of a second, or
 // that much longer when one is already sounding. The program runs on meanwhile.

@@ -14,8 +14,9 @@ demo.** Stage 4 (speed on the ASUS) is built too (2026-12-12): 10.9 to
 waiting for the drawing and the clear and the filter got cheaper.
 Stage 5 has begun (2026-12-12): a snapshot keeps the card, a swap
 waiting for the retrace and the writes queued behind it included, and
-Descent II's 3Dfx build plays (its movies at full speed on the ASUS,
-its levels ~10 frames a second there); Carmageddon, Screamer 2 and
+Descent II's 3Dfx build plays (its opening movie at full speed on the
+ASUS, a level ~25 frames a second there once the CPU's waits for the
+card passed emulated time); Carmageddon, Screamer 2 and
 Redguard are next, each bringing the 2nd TMU or an `lfbMode` format if
 it needs one.
 
@@ -253,8 +254,14 @@ Engine" r1.61) where MAME is silent.
      cheaply full speed's pacing raised the count to millions on it
      (`docs/decisions/gui-w16.md`). ASUS: the opening movie 100% speed,
      ~95 pictures a second; a level ~10 frames a second, the CPU held to
-     ~5 MIPS there by the pacer (the roadmap's item); Tomb Raider
-     unchanged at 28 frames a second.
+     ~5 MIPS there by the pacer. Then a status poll that would wait
+     waits to the end of the machine's millisecond at most, and the CPU
+     thread's waits for the card pass as much emulated time, counted
+     halted (`pc16_stall()`, `docs/decisions/gui-w16.md`): the level
+     11.6 -> ~25 frames a second at 100% of real time, the card drawing
+     ~88% of it (card-bound), and Tomb Raider 27.3 -> 28.2. The
+     briefing movie before a level runs at ~68% on both builds (the
+     roadmap's item).
 
 ## The speed budget
 
