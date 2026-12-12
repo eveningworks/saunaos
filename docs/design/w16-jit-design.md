@@ -547,7 +547,8 @@ the program's own selectors until a load changes a hidden descriptor".
   real mode's IOPL and NT bits in gpm; a single-step trap keeps the
   interpreter, as in real mode.
 - **Called out or ended at**, as in w16's protected mode: segment loads,
-  far transfers, INT n, IRET, POPF, CLI/STI, LGDT and MOV CR0.
+  far transfers, INT n, IRET, POPF, LGDT and MOV CR0 (CLI and STI are
+  translated since 2026-12-12, above).
 - **Measured** on the dev host: DOOM bound to DOS/32A under HIMEM alone,
   30 emulated s of its demo, 42.1 s interpreted (HEAD 43.0 s, 0.008%
   translated) -> 4.7 s, 95% of instructions translated; Ultima VII from
@@ -727,7 +728,21 @@ numbers, POP r/m (5.2 million), and INT n ending its 32-bit blocks.
 - **CLI, STI and a word's POPF are translated in w16's own protected
   mode**: the interpreter only sets FLAGS there (masked by `fmask()`, no
   IOPL check), and an interrupt comes between runs, never after a
-  particular STI.
+  particular STI. CLI and STI are translated in the program's own
+  protected mode too (2026-12-12), where the interpreter does them no
+  differently; its POPF keeps IOPL and NT and stays called out. Descent
+  II's PIT delay loop (OUT 43h, IN 42h twice between a CLI and an STI)
+  had left its block at both, 31 million times on the ASUS.
+- **An access that touches a device's window is called out from inside
+  its block** (2026-12-12, `window_callout()`), as QEMU's `io_writex()`
+  is from a TB and 86Box's and DOSBox's page handlers from their
+  dynarecs: `check_tail()`'s window jump goes to the whole instruction
+  handed to `jit16_callout()`, and the block runs on after it. It left
+  the block before, and Descent II's movies -- each 16-bit pixel stored
+  into the 3D card's LFB -- ended a block 58 million times in 50 s.
+  Exact for the reason leaving was: every check comes before the
+  instruction changes anything. An instruction that ends its block, or
+  leaves flags in the host's, still leaves (its exit as before).
 - **ENTER with level 0 and POP r/m are translated in every mode**; a POP
   r/m whose address uses ESP (a 386 works it out after the pop) or which
   pops into SP is still called out.

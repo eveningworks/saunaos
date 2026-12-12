@@ -1019,7 +1019,11 @@ the rest in the sweep. Each stays a standalone script with its own
   `bios16.c`, `pc16.c`, `kbd16.c`, `dosfs16.c`, `fcb16.c`, `vga16.c`, `vgacard16.c`, `command16.c`, `conline16.c`, `mouse16.c`, `dma16.c`, `sb16.c`, `audio16.c`, `dosdpmi16.c`, `dpmi16.c`, `xms16.c`, `ems16.c`, `dosmach16.c`, `vbe16.c`, `snap16.c`, `dossnap16.c`, `cdrom16.c`, `pci16.c`, `voodoo16.c`, `voodoo16_raster.c` and `voodoo16_tmu.c` (video memory over POSIX shm in the shim; with libmedia's `uopl.c` and the vendored Nuked-OPL3 it compiles, `uadpcm.c`, and `umidi.c` over the SoundFont synth through `midi_hostcheck.py`'s `rt/sys.h` shim) with
   `tools/w16/dos16_check.c`, under ASan and UBSan. A CD-ROM DRIVE TAKES NO WRITES: `tools/w16/dos/cdro.asm`
   over a writable folder as `--cd` and `--d` (every write call 05h or FFh, a read still read, the folder
-  as it was; four controls). `--d DIR` is labelled by DIR's name. THE CD-ROM DRIVE: `tools/w16/dos/cdtest.asm`
+  as it was; four controls). INT 21h 5Ah: `tools/w16/dos/tmpfile.asm` (a `\` added, 8 hex digits, a
+  taken name tries the next, a volume label refused; three controls). TRANSLATED CODE STAYS IN ITS
+  BLOCK: `tools/w16/dos/devloop.asm`, Mode X's window stored to and loaded from in hot loops -- the
+  interpreter's sum, each access called out inside its block per `--jit-stats` -- and gpmjit's CLI and
+  STI never called out (two controls). `--d DIR` is labelled by DIR's name. THE CD-ROM DRIVE: `tools/w16/dos/cdtest.asm`
   against discs it makes (xorriso's ISO as raw MODE1/2352 sectors, ffmpeg's tracks): an `.iso` alone,
   one BINARY file with a PREGAP, and a file a track as WAVE, FLAC, Ogg and MP3 (libmedia's decoders
   built in) -- MSCDEX's drive, version, table of contents and label (READ LONG and 1505h), track 2's
@@ -1083,7 +1087,7 @@ the rest in the sweep. Each stays a standalone script with its own
   `pci16.c`; `--manager nodpmi --3d voodoo`): `voodoo.asm` -- no DPMI host under `nodpmi`, the PCI BIOS
   and the card by its IDs, BAR0 through the BIOS and through CF8h/CFCh, sized and put back, initEnable
   gating fbiInit, the DAC's answer, fastfill, the LFB in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the
-  retrace, a fill behind a waiting swap queued until it is done (status busy), FSTP into a register and a register hot under the JIT -- its text translated and interpreted,
+  retrace, a fill behind a waiting swap queued until it is done (status busy), FSTP into a register and a register hot under the JIT, plain writes then status polled until idle (a sleeping render thread woken for the poll, a hang a failure after 120 s) -- its text translated and interpreted,
   its picture's pixels with the card's output on, and "NO CARD" without one; and ITS DRAWING
   pixel by pixel (`dos16_check voodoo`, `tools/w16/voodoo_cases.c`, the chip driven by its registers
   with no DOS machine, each pixel against a value worked out beside it): coverage by the pixel-centre
@@ -1190,7 +1194,8 @@ the rest in the sweep. Each stays a standalone script with its own
   `tools/w16/dos/rawpm.asm` (a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
   gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs) and `tools/w16/dos/gpmjit.asm`
   (its hot loops translated: DS and a far CALL's CS reloaded after the program moved their entries,
-  PUSHFD's IOPL, single-step traps, a trap after a called-out MOV SS), and `tools/w16/dos/waitloop.asm`
+  a CLI and an STI in the 32-bit loop, PUSHFD's IOPL, single-step traps, a trap after a called-out
+  MOV SS), and `tools/w16/dos/waitloop.asm`
   (Tomb Raider's frame-limiter shape waiting 2 s, most of it idle translated, in the same emulated
   time as interpreted; loops changing memory, carrying a register and moving an address register run
   every pass); `filetest` also deletes each

@@ -862,6 +862,28 @@ Rejected for now: charging a DOS call from protected mode the emulated
 time a real mode switch took (the maintainer's pick was to make the path
 cheaper in the JIT instead, after the pacer).
 
+**A raise is scaled by the share not spent on the bus (2026-12-12,
+Descent II on the ASUS).** Every port access costs a microsecond of
+steps, the ISA bus's (DOSBox's IO delay), so in a loop polling a port
+the count adds instructions that do nothing and cost the host nothing.
+Descent II's delay polls PIT channel 2 (OUT 43h, IN 42h, IN 42h); once
+its CLI and STI ran translated the loop was cheap, each window raised
+the count, and it reached 1.9 million an emulated millisecond -- the
+game then sat on its first screen for minutes, and its work after a
+delay ran late until the count came down. DOSBox scales its auto
+cycles' ratio by the share of cycles not removed as IO delay
+(`CPU_IODelayRemoved`); w16 now scales a raise the same way
+(`dos16_pace_count()`, `dos16`'s `bus_steps`): a window spent polling
+raises nothing, one half on the bus half an eighth. Cuts are unchanged.
+Tried and not kept: counting bus steps as halted time (a window more
+than half on the bus kept its count, and Descent II's loading, which
+polls between reads, then ran on a few thousand instructions a
+millisecond); and leaving the CPU's waits for the 3D card out of the
+pacer's busy time, stall test and lag -- Descent II's level went from
+10 to 26 frames a second at 63% of real time, and Tomb Raider fell
+from 28 to 18 frames a second with its render thread drawing slower,
+so the card's waits still count (the roadmap's item).
+
 **The machine runs 40 ms ahead of the wall clock (`LEAD_MS`).** Its
 sound goes to soundd as it is made, and soundd plays silence for a
 client that is late, so the only cushion against a stalled millisecond

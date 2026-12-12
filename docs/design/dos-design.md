@@ -1967,7 +1967,10 @@ not found on its project's hosts, so not run. What each needed:
 - **DOS calls** (`dos16.c`, `dosfs16.c`): 71h and 73h (Windows 95's long
   names and FAT32) answer AX 7100h/7300h with carry, as MS-DOS 7 without
   them did; 5Bh creates only a new file and 6Ch opens, replaces or creates
-  as DX says; 68h and 6Ah commit a handle; 1Bh and 1Ch give 36h's disk and a
+  as DX says; 5Ah makes a unique file as MS-DOS 4.0's `$CreateTempFile`
+  did -- a `\` added unless the folder ends in one, the clock's CX:DX as
+  8 hex digits, the next number while a name is taken (DOS/4GW
+  Professional's swap file, Descent II's software build); 68h and 6Ah commit a handle; 1Bh and 1Ch give 36h's disk and a
   media byte (F8h, in DOS's data); 64h (OS/2's "am I in a DOS box",
   CX 636Ch) changes nothing, as plain DOS. A path at DS:DX takes `/` as
   `\`. A successful find answers AX 0 and a folder's size 0. A name whose

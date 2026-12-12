@@ -13,9 +13,11 @@ demo.** Stage 4 (speed on the ASUS) is built too (2026-12-12): 10.9 to
 20.4 frames a second there, then 27.7 once a status read stopped
 waiting for the drawing and the clear and the filter got cheaper.
 Stage 5 has begun (2026-12-12): a snapshot keeps the card, a swap
-waiting for the retrace and the writes queued behind it included; the
-next Glide games (Descent II, Carmageddon, Screamer 2, Redguard) are
-next, each bringing the 2nd TMU or an `lfbMode` format if it needs one.
+waiting for the retrace and the writes queued behind it included, and
+Descent II's 3Dfx build plays (its movies at full speed on the ASUS,
+its levels ~10 frames a second there); Carmageddon, Screamer 2 and
+Redguard are next, each bringing the 2nd TMU or an `lfbMode` format if
+it needs one.
 
 ## The findings that shape the plan
 
@@ -233,6 +235,26 @@ Engine" r1.61) where MAME is silent.
    formats, and the remaining Glide games -- picked 2026-12-12: Descent
    II, Carmageddon, Screamer 2 and Redguard, each pulling in what it
    needs.
+   - **Descent II** (2026-12-12, eXo's set, the 3Dfx patch release 6,
+     `d2_3dfx.exe` with Tomb Raider's `glide2x.ovl`, byte for byte):
+     needed no new chip feature -- the title, the movies, a level, sound,
+     save and restore and a snapshot of the card run headless with
+     `--manager nodpmi --3d voodoo` and 32 MB (16 MB runs out loading a
+     level). Its movies write each 16-bit pixel into the LFB, which made
+     three costs show that Tomb Raider never met: each store left its
+     translated block (now called out from inside it, `w16-jit-design.md`);
+     the render thread, asleep on an empty ring, was woken by a lock and
+     a signal for every write and slept again after (now only by a
+     command -- a triangle, a fast fill, a swap, a NOP -- every 256th
+     write, each millisecond and before the CPU waits on it: 86Box's
+     FIFO thread wakes the same way); and `ring_w` shared a cache line
+     with the `ring_done` the render thread stores after each write. A
+     PIT delay loop's CLI and STI left their blocks too, and once it ran
+     cheaply full speed's pacing raised the count to millions on it
+     (`docs/decisions/gui-w16.md`). ASUS: the opening movie 100% speed,
+     ~95 pictures a second; a level ~10 frames a second, the CPU held to
+     ~5 MIPS there by the pacer (the roadmap's item); Tomb Raider
+     unchanged at 28 frames a second.
 
 ## The speed budget
 
