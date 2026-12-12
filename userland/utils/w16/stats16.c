@@ -22,6 +22,8 @@
 int g_w16_stats_on;
 uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;
 uint64_t g_w16_stats_3d_swaps, g_w16_stats_3d_triangles, g_w16_stats_3d_pixels, g_w16_stats_3d_draw_tsc;
+uint64_t g_w16_stats_3d_wait_ns, g_w16_stats_3d_waits, g_w16_stats_3d_park_ns, g_w16_stats_3d_idle_ns;
+uint64_t g_w16_stats_3d_frames[5], g_w16_stats_3d_busy[7];
 uint64_t g_w16_stats_run_ns, g_w16_stats_slow_ms, g_w16_stats_cycles, g_w16_stats_idle;
 uint64_t g_w16_stats_pace_down, g_w16_stats_pace_up, g_w16_stats_pace_kept, g_w16_stats_pace_late;
 uint64_t g_w16_stats_let_go, g_w16_stats_let_go_ns;
@@ -118,6 +120,18 @@ static void write_all(struct cpu16 *c, const char *when) {
                 (unsigned long long)g_w16_stats_3d_triangles, (double)g_w16_stats_3d_triangles / wall,
                 (double)g_w16_stats_3d_pixels / wall / 1e6, (double)g_w16_stats_3d_draw_tsc / hz,
                 100 * (double)g_w16_stats_3d_draw_tsc / hz / wall);
+    if (g_w16_stats_3d_swaps) {
+        const uint64_t *f = g_w16_stats_3d_frames, *b = g_w16_stats_3d_busy;
+        fprintf(g_f, "3d card: the CPU waited for it %.1f s (%llu times); its thread parked at a retrace %.1f s, "
+                     "idle %.1f s\n", (double)g_w16_stats_3d_wait_ns / 1e9, (unsigned long long)g_w16_stats_3d_waits,
+                (double)g_w16_stats_3d_park_ns / 1e9, (double)g_w16_stats_3d_idle_ns / 1e9);
+        fprintf(g_f, "3d card: frames lasting 1, 2, 3, 4 and more retraces: %llu %llu %llu %llu %llu; drawing up to "
+                     "20, 25, 30, 33, 40, 50 ms and longer: %llu %llu %llu %llu %llu %llu %llu\n",
+                (unsigned long long)f[0], (unsigned long long)f[1], (unsigned long long)f[2],
+                (unsigned long long)f[3], (unsigned long long)f[4], (unsigned long long)b[0],
+                (unsigned long long)b[1], (unsigned long long)b[2], (unsigned long long)b[3],
+                (unsigned long long)b[4], (unsigned long long)b[5], (unsigned long long)b[6]);
+    }
     if (g_w16_stats_emulated_ms)
         fprintf(g_f, "machine: its milliseconds took %.1f s to run (%.0f%% over a wall millisecond), "
                      "%.0f instructions each (%.0f%% halted)\n", (double)g_w16_stats_run_ns / 1e9,

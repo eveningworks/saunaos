@@ -559,7 +559,10 @@ extern const char *g_w16_dos_keys;                 // --keys: typed into a DOS p
 extern uint64_t g_w16_dos_exit_ms;                 // --exit-after: the emulated ms its window closes at; 0 never
 extern uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;   // a DOS program's, kept by dosapp16.c:
 extern uint64_t g_w16_stats_3d_swaps, g_w16_stats_3d_triangles;   // ...its 3D card's frames and drawing,
-extern uint64_t g_w16_stats_3d_pixels, g_w16_stats_3d_draw_tsc;   // ...the TSC cycles drawing took
+extern uint64_t g_w16_stats_3d_pixels, g_w16_stats_3d_draw_tsc;   // ...the TSC cycles drawing took,
+extern uint64_t g_w16_stats_3d_wait_ns, g_w16_stats_3d_waits;     // ...the CPU thread's waits for it,
+extern uint64_t g_w16_stats_3d_park_ns, g_w16_stats_3d_idle_ns;   // ...its thread parked at a retrace, idle,
+extern uint64_t g_w16_stats_3d_frames[5], g_w16_stats_3d_busy[7]; // ...and dos16.h's frame histograms
 extern uint64_t g_w16_stats_run_ns, g_w16_stats_slow_ms;          // ...the time its milliseconds took to run,
 extern uint64_t g_w16_stats_cycles, g_w16_stats_idle;             // ...and their instructions, run and halted
 // Max speed's pacing (dosapp16.c max_pace()): windows that lowered, raised or kept the count (waiting, or

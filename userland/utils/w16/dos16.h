@@ -892,7 +892,16 @@ void voodoo16_tick(struct dos16 *d);
 int voodoo16_showing(const struct dos16 *d);
 // What the card has done since it was fitted (`w16 --stats`), and its picture's generation: the same
 // generation, the same picture -- the window skips taking it.
-struct voodoo16_counts { uint64_t swaps, triangles, pixels, draw_tsc, picture_gen; };
+// The frame histograms' buckets (`--stats`' 3d lines): swap to swap in the card's retraces, the
+// nearest (1 or fewer, 2, 3, 4, more), and the drawing within it in ms (up to 20, 25, 30, 33, 40, 50,
+// more).
+#define VOODOO16_FRAME_BUCKETS 5
+#define VOODOO16_BUSY_BUCKETS 7
+struct voodoo16_counts {
+    uint64_t swaps, triangles, pixels, draw_tsc, picture_gen;
+    uint64_t cpu_wait_ns, cpu_waits, park_ns, idle_ns;   // voodoo16_internal.h's fields of those names
+    uint64_t frame_hist[VOODOO16_FRAME_BUCKETS], busy_hist[VOODOO16_BUSY_BUCKETS];
+};
 void voodoo16_counts(const struct dos16 *d, struct voodoo16_counts *c);
 // keyscript16.c: a script typed into the machine (`w16 --keys`, `dos16_check run --keys`) -- its syntax
 // is keyscript16.c's top comment's; NULL from new: not a script. ms each emulated millisecond, before

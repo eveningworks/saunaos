@@ -10,7 +10,8 @@ behaviour reference only; the design and stage 1 that day. **STAGES 1-3
 start-up reads, its picture, triangles and textures -- ARE BUILT
 (2026-12-11): Tomb Raider's 3Dfx build reaches its title and plays its
 demo.** Stage 4 (speed on the ASUS) is built too (2026-12-12): 10.9 to
-20.4 frames a second there. Snapshots (stage 5) are next.
+20.4 frames a second there, then 27.1 once a status read stopped
+waiting for the drawing. Snapshots (stage 5) are next.
 
 ## The findings that shape the plan
 
@@ -186,6 +187,17 @@ Engine" r1.61) where MAME is silent.
      a pixel on the dev host, 17.4 to 20.4 on the ASUS. Its counters
      its own: written each pixel beside the other thread's, they shared
      a cache line and the split bought nothing.
+   - **A status read answers the chip as it is, unless it is a poll**
+     (2026-12-12): Glide reads `status` for FIFO room about 1,500 times
+     a frame, and each read had settled -- waited for the render thread
+     to finish all it held -- so the game's next frame started only
+     once this one was drawn. Only a read with no write since the last
+     (a poll loop, which Glide's counted ones are) settles now. Measured
+     first with `--stats`' new lines (the CPU's waits for the card, its
+     thread parked or idle, frames by retraces and by drawing time):
+     80 s of the title and Demo Mode on the ASUS, 23.9 to 27.1 frames a
+     second, frames two retraces long 68% to 82%, four and longer 213
+     to 25, the render thread's idle time a third of what it was.
    Not taken: sixteen span copies specialised on four flags (slower --
    the copies stopped the fetch being inlined); rows dealt among two or
    three helpers (slower than one on the dev host, 55 and 49 cycles a

@@ -14,6 +14,8 @@
 #define TMU_BYTES (2u << 20)
 #define CHIP_FBI 1u
 #define CHIP_TMU0 2u
+#define VOODOO16_FRAME_BUCKETS 5                       // as dos16.h's, which says what each holds
+#define VOODOO16_BUSY_BUCKETS 7
 
 // Register indices (a register's byte offset / 4), as the SST-1 spec names them.
 enum {
@@ -79,6 +81,7 @@ struct voodoo16 {
     struct voodoo16_cmd { uint32_t off, data, mask; } *fifo;
     unsigned fifo_head, fifo_len, fifo_cap;
     int draining;
+    unsigned polls;                                     // status reads since the last write to the window
     // THE RENDER THREAD (w16's window; voodoo16.c): every FIFO'd write goes through `ring` to it, the
     // CPU thread writing ring_w, the render thread ring_done, both atomically; a swap at the retrace
     // waits on cv_retrace for `retraces`, which the CPU thread's emulated clock counts. `force` lets a
@@ -104,6 +107,11 @@ struct voodoo16 {
     // cycles drawing took. picture_gen moves whenever what the monitor shows may have: a swap, a draw
     // into the front buffer, the CLUT or the video registers -- a picture with the same one is skipped.
     uint64_t swaps, triangles, pixels, draw_tsc, picture_gen;
+    // Where a frame's time goes, for the same: the CPU thread's waits for the chip (cpu_*: a status
+    // read settling, the ring full, a flush), and each frame swap to swap on the thread drawing it,
+    // split into parked at the retrace, idle for want of work, and the rest, drawing (its *_hist).
+    uint64_t cpu_wait_ns, cpu_waits, park_ns, idle_ns, frame_park_ns, frame_idle_ns, last_swap_ns;
+    uint64_t frame_hist[VOODOO16_FRAME_BUCKETS], busy_hist[VOODOO16_BUSY_BUCKETS];
 };
 
 // voodoo16.c: a write dos16_check --record-3d saved, replayed with no machine -- swaps at once.

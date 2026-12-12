@@ -17,9 +17,10 @@
 // IN W16'S WINDOW THE DRAWING IS A THREAD OF ITS OWN (voodoo16_threads): the CPU thread hands every
 // FIFO'd write to it through a ring and goes on, as a program's CPU went on while the chip drew --
 // drawn on the CPU thread, a frame's triangles froze the emulated clock for as long as they took, and
-// the game read that as its frame time. `status` is read live and never waits; a read of anything
-// else, an init or video register's write, or the ring full waits for the chip (a waiting swap let go
-// at once: the CPU thread is what counts the retraces). dos16_check draws on the CPU thread unless
+// the game read that as its frame time. `status` read once is read live; read again with no write
+// between (a poll loop), it waits for the chip to settle (status()). A read of anything else, an init
+// or video register's write, or the ring full waits for the chip (a waiting swap let go at once: the
+// CPU thread is what counts the retraces). dos16_check draws on the CPU thread unless
 // --3d-thread, so its results do not depend on scheduling.
 #include "dos16.h"
 #include "lin16.h"
@@ -102,6 +103,34 @@ static unsigned beam(const struct dos16 *d, int *blank) {
     return line;
 }
 
+static uint64_t mono_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+// A frame's time swap to swap into `--stats`' histograms (dos16.h's buckets), on the thread drawing.
+static void frame_done(struct voodoo16 *v) {
+    uint64_t now = mono_ns(), last = v->last_swap_ns;
+    v->last_swap_ns = now;
+    uint64_t park = v->frame_park_ns, idle = v->frame_idle_ns;
+    v->frame_park_ns = v->frame_idle_ns = 0;
+    if (!last) return;
+    uint64_t frame = now - last, busy = frame > park + idle ? frame - park - idle : 0;
+    static const uint64_t busy_ms[VOODOO16_BUSY_BUCKETS - 1] = {20, 25, 30, 33, 40, 50};
+    uint64_t retraces = (frame + frame_ns(v) / 2) / frame_ns(v);   // the nearest: a wake-up's lateness is not one
+    unsigned f = retraces ? (unsigned)(retraces < VOODOO16_FRAME_BUCKETS ? retraces - 1 : VOODOO16_FRAME_BUCKETS - 1) : 0, b = 0;
+    while (b < VOODOO16_BUSY_BUCKETS - 1 && busy > busy_ms[b] * 1000000) b++;
+    __atomic_fetch_add(&v->frame_hist[f], 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&v->busy_hist[b], 1, __ATOMIC_RELAXED);
+}
+
+// The CPU thread waited for the chip from t0 to now.
+static void cpu_waited(struct voodoo16 *v, uint64_t t0) {
+    v->cpu_wait_ns += mono_ns() - t0;
+    v->cpu_waits++;
+}
+
 static void swap_now(struct voodoo16 *v) {
     int n = v->rgb[2] == ~0u ? 2 : 3, f = (v->front + 1) % n;
     v->back = (f + 1) % n;
@@ -109,6 +138,7 @@ static void swap_now(struct voodoo16 *v) {
     if (__atomic_load_n(&v->swaps_pending, __ATOMIC_RELAXED)) __atomic_fetch_sub(&v->swaps_pending, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&v->swaps, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&v->picture_gen, 1, __ATOMIC_RELEASE);
+    frame_done(v);
 }
 
 static void drain(struct dos16 *d);
@@ -147,17 +177,27 @@ void voodoo16_tick(struct dos16 *d) { catch_up(d); }
 // --- the registers ------------------------------------------------------------------------------
 
 // The render thread through all it was handed, or parked behind a swap at the retrace: what a status
-// read sees, as the chip did -- quick to the next swap, slow only for the retrace. A poll loop of
-// Glide's with a count (its TMU memory sizing among them) otherwise ran out while a thread woke.
+// read IN A POLL LOOP sees, as the chip did -- quick to the next swap, slow only for the retrace. A
+// poll loop of Glide's with a count (its TMU memory sizing among them) otherwise ran out while a
+// thread woke.
+static int settled(const struct voodoo16 *v) {
+    return __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) == v->ring_w || __atomic_load_n(&v->parked, __ATOMIC_ACQUIRE);
+}
+
 static void settle(struct voodoo16 *v) {
+    if (settled(v)) return;
     struct timespec ts = {0, 20000};
-    while (__atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) != v->ring_w && !__atomic_load_n(&v->parked, __ATOMIC_ACQUIRE))
-        nanosleep(&ts, 0);
+    uint64_t t0 = mono_ns();
+    while (!settled(v)) nanosleep(&ts, 0);
+    cpu_waited(v, t0);
 }
 
 static uint32_t status(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
-    if (v->threaded) settle(v);
+    // A read with no write since the last one is a poll. A lone read -- Glide's check for FIFO room,
+    // a thousand a frame -- answers the chip as it is: settled, it held the CPU to the render thread's
+    // pace, and the game's next frame waited for this one's drawing.
+    if (v->polls++ && v->threaded) settle(v);
     int blank;
     beam(d, &blank);
     unsigned queued = v->threaded ? (unsigned)(__atomic_load_n(&v->ring_w, __ATOMIC_RELAXED) -
@@ -215,12 +255,15 @@ static void swapbuffer(struct voodoo16 *v, struct dos16 *d, uint32_t data) {
         return;
     }
     pthread_mutex_lock(&v->mu);                         // the render thread: the retraces counted for it
-    uint64_t until = v->retraces + n;
+    uint64_t until = v->retraces + n, t0 = mono_ns();
     __atomic_store_n(&v->parked, 1, __ATOMIC_RELEASE);
     while (v->retraces < until && !__atomic_load_n(&v->force, __ATOMIC_ACQUIRE) && !v->quit)
         pthread_cond_wait(&v->cv_retrace, &v->mu);
     __atomic_store_n(&v->parked, 0, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&v->mu);
+    uint64_t parked = mono_ns() - t0;
+    v->frame_park_ns += parked;
+    __atomic_fetch_add(&v->park_ns, parked, __ATOMIC_RELAXED);
     swap_now(v);
 }
 
@@ -454,8 +497,10 @@ static void flush(struct dos16 *d) {
         pthread_cond_broadcast(&v->cv_retrace);
         pthread_mutex_unlock(&v->mu);
         struct timespec ts = {0, 20000};
+        uint64_t t0 = mono_ns();
         while (__atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) != v->ring_w) nanosleep(&ts, 0);
         __atomic_store_n(&v->force, 0, __ATOMIC_RELEASE);
+        cpu_waited(v, t0);
         return;
     }
     for (unsigned guard = 0; v->wait_left && guard < 65536; guard++) {
@@ -477,7 +522,9 @@ static void ring_push(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t 
         pthread_cond_broadcast(&v->cv_retrace);
         pthread_mutex_unlock(&v->mu);
         struct timespec ts = {0, 20000};
+        uint64_t t0 = mono_ns();
         while (w - __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) >= RING) nanosleep(&ts, 0);
+        cpu_waited(v, t0);
         __atomic_store_n(&v->force, 0, __ATOMIC_RELEASE);
     }
     v->ring[w & (RING - 1)] = (struct voodoo16_cmd){off, data, mask};
@@ -496,6 +543,7 @@ static void *render_main(void *arg) {
     for (;;) {
         uint64_t done = v->ring_done, w = __atomic_load_n(&v->ring_w, __ATOMIC_ACQUIRE);
         if (done == w) {
+            uint64_t t0 = mono_ns();
             pthread_mutex_lock(&v->mu);
             __atomic_store_n(&v->sleeping, 1, __ATOMIC_SEQ_CST);
             while (__atomic_load_n(&v->ring_w, __ATOMIC_SEQ_CST) == v->ring_done && !v->quit)
@@ -503,6 +551,9 @@ static void *render_main(void *arg) {
             __atomic_store_n(&v->sleeping, 0, __ATOMIC_SEQ_CST);
             int quit = v->quit;
             pthread_mutex_unlock(&v->mu);
+            uint64_t idle = mono_ns() - t0;
+            v->frame_idle_ns += idle;
+            __atomic_fetch_add(&v->idle_ns, idle, __ATOMIC_RELAXED);
             if (quit) return 0;
             continue;
         }
@@ -571,6 +622,7 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
         fwrite(rec, sizeof rec, 1, voodoo16_record);
     }
     catch_up(d);
+    v->polls = 0;
     unsigned chips = off >> 10 & 0xF;
     if (off < 0x400000 && reg_of(v, off) == R_SWAP && (!chips || chips & CHIP_FBI))
         __atomic_fetch_add(&v->swaps_pending, 1, __ATOMIC_RELAXED);   // counted as it arrives, queued or not
@@ -717,7 +769,12 @@ void voodoo16_counts(const struct dos16 *d, struct voodoo16_counts *c) {
                                   __atomic_load_n(&v->triangles, __ATOMIC_RELAXED),
                                   __atomic_load_n(&v->pixels, __ATOMIC_RELAXED),
                                   __atomic_load_n(&v->draw_tsc, __ATOMIC_RELAXED),
-                                  __atomic_load_n(&v->picture_gen, __ATOMIC_ACQUIRE)};
+                                  __atomic_load_n(&v->picture_gen, __ATOMIC_ACQUIRE),
+                                  v->cpu_wait_ns, v->cpu_waits,
+                                  __atomic_load_n(&v->park_ns, __ATOMIC_RELAXED),
+                                  __atomic_load_n(&v->idle_ns, __ATOMIC_RELAXED), {0}, {0}};
+    for (int i = 0; i < VOODOO16_FRAME_BUCKETS; i++) c->frame_hist[i] = __atomic_load_n(&v->frame_hist[i], __ATOMIC_RELAXED);
+    for (int i = 0; i < VOODOO16_BUSY_BUCKETS; i++) c->busy_hist[i] = __atomic_load_n(&v->busy_hist[i], __ATOMIC_RELAXED);
 }
 
 // The pass-through cable: fbiInit0 bit 0 puts the card's output on the monitor, the VGA's off.

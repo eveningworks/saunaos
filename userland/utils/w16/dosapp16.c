@@ -500,6 +500,12 @@ static void *cpu_main(void *arg) {
             g.card_shot = 1;
             g_w16_stats_3d_swaps = vc.swaps, g_w16_stats_3d_triangles = vc.triangles;
             g_w16_stats_3d_pixels = vc.pixels, g_w16_stats_3d_draw_tsc = vc.draw_tsc;
+            g_w16_stats_3d_wait_ns = vc.cpu_wait_ns, g_w16_stats_3d_waits = vc.cpu_waits;
+            g_w16_stats_3d_park_ns = vc.park_ns, g_w16_stats_3d_idle_ns = vc.idle_ns;
+            _Static_assert(sizeof g_w16_stats_3d_frames == sizeof vc.frame_hist &&
+                           sizeof g_w16_stats_3d_busy == sizeof vc.busy_hist, "--stats' 3d buckets are dos16.h's");
+            memcpy(g_w16_stats_3d_frames, vc.frame_hist, sizeof g_w16_stats_3d_frames);
+            memcpy(g_w16_stats_3d_busy, vc.busy_hist, sizeof g_w16_stats_3d_busy);
         } else if (shot) {
             g.card_shot = 0;
         }
