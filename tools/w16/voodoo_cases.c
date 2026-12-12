@@ -4,7 +4,8 @@
 // it -- the triangle's coverage (the pixel-centre rule), the iterators (Gouraud and their wrap),
 // depth, alpha blending, the 4x4 dither, fog, chroma key, the TMU (point, bilinear, perspective, the
 // mipmap a gradient picks, the palette, NCC, the TMU's configuration texel), the float registers, an
-// LFB write through the pixel pipeline, and big triangles' rows split between two threads. Prints
+// LFB write through the pixel pipeline, big triangles' rows split between two threads, and each span
+// compiled for a mode against the generic one. Prints
 // "ok N", or a FAIL line per case that went wrong. `voodoo-replay` replays a recording into the chip.
 #include <stdio.h>
 #include <stdlib.h>
@@ -371,6 +372,73 @@ static void split_rows(void) {
     voodoo16_chip_free(two);
 }
 
+// The compiled spans (voodoo16_modes.h): each listed mode, random triangles over random buffers, a
+// random texture, palette and fog table, drawn once through its compiled span and once through the
+// generic one -- the same pixels, depth and counters, and every pixel the compiled span's.
+static uint64_t g_rng;
+static uint32_t rnd(void) {
+    g_rng ^= g_rng << 13, g_rng ^= g_rng >> 7, g_rng ^= g_rng << 17;
+    return (uint32_t)(g_rng >> 16);
+}
+
+static void mode_scene(struct voodoo16 *v, const struct voodoo16_mode *m, uint64_t seed) {
+    g_rng = seed;
+    for (size_t i = 0; i < FB_PIXELS; i++) v->fb[i] = (uint16_t)rnd();
+    for (size_t i = 0; i < TMU_BYTES; i++) v->tmu0.ram[i] = (uint8_t)(rnd() & 15);   // texels repeat: the key hits
+    for (int i = 0; i < 256; i++) v->tmu0.palette[0][i] = rnd() | 0xFF000000u, v->tmu0.palette[1][i] = rnd();
+    for (unsigned i = 0; i < 32; i++) wr(v, R_FOGTABLE + i, rnd());
+    wr(v, R_FBIINIT3, 479u << 22);                     // Y's origin at the bottom, for fbzMode bit 17
+    wr(v, R_FBZMODE, m->fbzmode), wr(v, R_FBZCOLORPATH, m->fbzcp), wr(v, R_ALPHAMODE, m->alphamode);
+    wr(v, R_FOGMODE, m->fogmode), wr(v, R_TEXMODE, m->texmode);
+    wr(v, R_TLOD, LOD(rnd() % 9, 8)), wr(v, R_TEXBASE, rnd() & 0x7FFFF);
+    wr(v, R_ZACOLOR, rnd()), wr(v, R_COLOR0, rnd()), wr(v, R_COLOR1, rnd()), wr(v, R_FOGCOLOR, rnd());
+    wr(v, R_CHROMAKEY, v->tmu0.palette[0][rnd() & 15]), wr(v, R_STIPPLE, rnd());
+    for (int n = 0; n < 30; n++) {
+        static const unsigned start[] = {R_STARTR, R_STARTG, R_STARTB, R_STARTA, R_STARTZ};
+        static const unsigned dx[] = {R_DRDX, R_DGDX, R_DBDX, R_DADX, R_DZDX};
+        static const unsigned dy[] = {R_DRDY, R_DGDY, R_DBDY, R_DADY, R_DZDY};
+        for (int c = 0; c < 5; c++) {
+            wr(v, start[c], c == 4 ? rnd() << 4 : rnd() & 0xFFFFFF);   // Z 20.12, the colours 12.12
+            wr(v, dx[c], (uint32_t)((int32_t)(rnd() & 0x3FFF) - 0x2000) << (c == 4 ? 8 : 0) & (c == 4 ? ~0u : 0xFFFFFF));
+            wr(v, dy[c], (uint32_t)((int32_t)(rnd() & 0x3FFF) - 0x2000) << (c == 4 ? 8 : 0) & (c == 4 ? ~0u : 0xFFFFFF));
+        }
+        wr(v, R_STARTS, rnd() & 0x3FFFFFF), wr(v, R_DSDX, rnd() % 0x80000 - 0x40000), wr(v, R_DSDY, rnd() % 0x80000 - 0x40000);
+        wr(v, R_STARTT, rnd() & 0x3FFFFFF), wr(v, R_DTDX, rnd() % 0x80000 - 0x40000), wr(v, R_DTDY, rnd() % 0x80000 - 0x40000);
+        wr(v, R_STARTW, n % 10 ? (1u << 26) + (rnd() & 0x3FFFFFF) : (uint32_t)-(int32_t)(rnd() & 0xFFFFFF));   // a few W < 0
+        wr(v, R_DWDX, rnd() % 0x20000 - 0x10000), wr(v, R_DWDY, rnd() % 0x20000 - 0x10000);
+        int x = (int)(rnd() % 600), y = (int)(rnd() % 440);
+        tri(v, x, y, x + (int)(rnd() % 200) - 60, y + (int)(rnd() % 60), x + (int)(rnd() % 120) - 60,
+            y + (int)(rnd() % 160));
+    }
+}
+
+static void compiled_modes(void) {
+    const struct voodoo16_mode *modes;
+    unsigned n = voodoo16_modes(&modes);
+    int bad = 0, all = 1;
+    for (unsigned i = 0; i < n; i++) {
+        struct voodoo16 *fast = card(), *slow = card();
+        mode_scene(fast, &modes[i], 0x9E3779B97F4A7C15ull + i);
+        voodoo16_generic_only = 1;
+        mode_scene(slow, &modes[i], 0x9E3779B97F4A7C15ull + i);
+        voodoo16_generic_only = 0;
+        static const unsigned regs[] = {R_PIXELSIN, R_CHROMAFAIL, R_ZFUNCFAIL, R_AFUNCFAIL, R_PIXELSOUT};
+        int same = !memcmp(fast->fb, slow->fb, FB_BYTES);
+        for (unsigned r = 0; r < sizeof regs / sizeof regs[0]; r++) same &= fast->reg[regs[r]] == slow->reg[regs[r]];
+        if (!same) {
+            printf("FAIL voodoo: mode %u (fbzMode %05x fbzColorPath %08x) compiled draws other pixels than generic\n", i,
+                   modes[i].fbzmode, modes[i].fbzcp);
+            bad = 1;
+        }
+        all &= fast->pixels > 1000 && fast->table_pixels == fast->pixels && !fast->generic_pixels &&
+               slow->generic_pixels == slow->pixels && !slow->table_pixels;
+        voodoo16_chip_free(fast);
+        voodoo16_chip_free(slow);
+    }
+    check(!bad, "each compiled mode draws what the generic span draws");
+    check(n && all, "each compiled mode's scene draws over a thousand pixels, all through its compiled span");
+}
+
 static void lfb_pipeline(void) {
     // An LFB pixel through the pipeline: white at alpha 80h blended over black, as blend_and_dither().
     struct voodoo16 *v = card();
@@ -390,6 +458,25 @@ static uint64_t fold_picture(const struct voodoo16 *v, uint64_t hash) {
     for (unsigned y = 0; y < h && (y + 1) * v->rowpixels <= FB_PIXELS - v->rgb[v->front]; y++)
         for (unsigned x = 0; x < w; x++) hash = (hash ^ fb[y * v->rowpixels + x]) * 1099511628211ull;
     return hash;
+}
+
+static int by_pixels(const void *a, const void *b) {
+    uint64_t x = ((const struct voodoo16_miss *)a)->pixels, y = ((const struct voodoo16_miss *)b)->pixels;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+
+// The share of pixels a compiled span drew, and the modes that missed it, most pixels first -- each a
+// line for voodoo16_modes.h (--generic misses every mode, so it lists a game's whole set).
+static void print_modes(struct voodoo16 *v) {
+    double tri = (double)(v->table_pixels + v->generic_pixels);   // triangles' pixels: not the LFB's
+    printf("compiled modes %.1f%% of triangles' pixels\n", tri ? 100.0 * (double)v->table_pixels / tri : 0.0);
+    if (v->nmissed) qsort(v->missed, v->nmissed, sizeof *v->missed, by_pixels);   // NULL when none missed
+    for (unsigned i = 0; i < v->nmissed && i < 12; i++) {
+        const struct voodoo16_mode *m = &v->missed[i].mode;
+        printf("missed %5.1f%% VOODOO16_MODE(name, 0x%05x, 0x%08x, 0x%05x, 0x%02x, 0x%08x)\n",
+               tri ? 100.0 * (double)v->missed[i].pixels / tri : 0.0, m->fbzmode, m->fbzcp,
+               m->alphamode, m->fogmode, m->texmode);
+    }
 }
 
 // A recording replayed (dos16_check voodoo-replay): each picture the swaps put on the monitor folded
@@ -429,6 +516,7 @@ int voodoo_replay(const char *path, int split) {
            (unsigned long long)hash);
     printf("last picture %016llx\n", (unsigned long long)fold_picture(v, 1469598103934665603ull));
     printf("drawing %.1f cycles a pixel, %.2f s in all\n", v->pixels ? (double)v->draw_tsc / (double)v->pixels : 0.0, s);
+    print_modes(v);
     voodoo16_chip_free(v);
     return 0;
 }
@@ -443,6 +531,7 @@ int voodoo_cases(void) {
     tables();
     lfb_pipeline();
     split_rows();
+    compiled_modes();
     printf("ok %d\n", v_oks);
     return v_fails;
 }

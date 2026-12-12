@@ -18,8 +18,10 @@ Descent II's 3Dfx build plays (its opening movie at full speed on the
 ASUS, a level ~25 frames a second there once the CPU's waits for the
 card passed emulated time), and so does Carmageddon's (no change
 needed; its races ~13 frames a second on the ASUS, card-bound on twice
-Tomb Raider's pixels a frame); Screamer 2 and Redguard are next, each
-bringing the 2nd TMU or an `lfbMode` format if it needs one.
+Tomb Raider's pixels a frame). The pixel loop is compiled for each mode
+those three games draw most (2026-12-12): on the ASUS Carmageddon's
+race 11 -> 18 frames a second, Descent II's level 26 -> 54. Screamer 2 and Redguard are next, each bringing the 2nd
+TMU or an `lfbMode` format if it needs one.
 
 ## The findings that shape the plan
 
@@ -280,9 +282,27 @@ Engine" r1.61) where MAME is silent.
      begun from a snapshot first writes the card's state as restored
      (`VOODOO16_REC_STATE`, read back by `voodoo16_replay_state()`), so a
      race is benchmarked without recording the 3 minutes before it.
-     Specialised span loops measured small (the roadmap's generated-code
-     item has the numbers): the colour combine is the cost, and only a
-     colour path known whole folds it.
+   - **The span compiled for each mode a game draws most** (2026-12-12,
+     MAME's shape; `voodoo16_modes.h`, `docs/decisions/gui-w16.md`): the
+     pixel loop is one inline function of the five mode registers
+     (`span_impl()`), instantiated once per listed mode with them as
+     constants -- GCC folds every switch of the pipeline -- and once
+     generic; a triangle picks its span by an exact match of all five.
+     Replayed on the dev host, the same hashes: Carmageddon's race 86 ->
+     54 cycles a pixel, Tomb Raider 72 -> 48, Descent II's level 102 ->
+     65; the table covers 99.9%, 98.8% and 99.9% of their pixels. ASUS,
+     same scripts: Carmageddon's race 11.1 -> 18.2 frames a second,
+     Descent II's level 25.7 -> 53.7, Tomb Raider 28.3 -> 29.1 (its own
+     limit is 30) with the card drawing 77% -> 52% of the wall clock.
+     `voodoo-replay F --generic` lists a recording's modes by pixels,
+     each a line for the table; `w16 --stats` says what share of the
+     pixels drew compiled. Measured on the way: a span loop four pixels
+     a pass (SSE, masks for the tests) beat the compiled scalar one by
+     only ~7% on Carmageddon's main mode -- the per-pixel texel and
+     table reads are the cost, not the arithmetic -- and an earlier
+     attempt that fixed only the pipeline's on/off switches gained
+     nothing, because the colour combine, fog and blend were not inlined
+     into the loop and so could not fold.
 
 ## The speed budget
 

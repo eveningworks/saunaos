@@ -22,6 +22,7 @@
 int g_w16_stats_on;
 uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;
 uint64_t g_w16_stats_3d_swaps, g_w16_stats_3d_triangles, g_w16_stats_3d_pixels, g_w16_stats_3d_draw_tsc;
+uint64_t g_w16_stats_3d_table_pixels, g_w16_stats_3d_generic_pixels;
 uint64_t g_w16_stats_3d_wait_ns, g_w16_stats_3d_waits, g_w16_stats_3d_park_ns, g_w16_stats_3d_idle_ns;
 uint64_t g_w16_stats_3d_frames[5], g_w16_stats_3d_busy[7];
 uint64_t g_w16_stats_run_ns, g_w16_stats_slow_ms, g_w16_stats_cycles, g_w16_stats_idle;
@@ -115,11 +116,15 @@ static void write_all(struct cpu16 *c, const char *when) {
                 (unsigned long long)g_w16_stats_pictures, (double)g_w16_stats_pictures / wall);
     if (g_w16_stats_3d_swaps || g_w16_stats_3d_triangles)   // a 3D card: its frames and its drawing's share
         fprintf(g_f, "3d card: %llu frames (%.1f a second), %llu triangles (%.0f a second), %.1f M pixels a second, "
-                     "drawing %.1f s (%.0f%% of the wall clock)\n",
+                     "drawing %.1f s (%.0f%% of the wall clock), %.0f%% of pixels in compiled modes\n",
                 (unsigned long long)g_w16_stats_3d_swaps, (double)g_w16_stats_3d_swaps / wall,
                 (unsigned long long)g_w16_stats_3d_triangles, (double)g_w16_stats_3d_triangles / wall,
                 (double)g_w16_stats_3d_pixels / wall / 1e6, (double)g_w16_stats_3d_draw_tsc / hz,
-                100 * (double)g_w16_stats_3d_draw_tsc / hz / wall);
+                100 * (double)g_w16_stats_3d_draw_tsc / hz / wall,
+                g_w16_stats_3d_table_pixels + g_w16_stats_3d_generic_pixels
+                    ? 100 * (double)g_w16_stats_3d_table_pixels /
+                          (double)(g_w16_stats_3d_table_pixels + g_w16_stats_3d_generic_pixels)
+                    : 0.0);
     if (g_w16_stats_3d_swaps) {
         const uint64_t *f = g_w16_stats_3d_frames, *b = g_w16_stats_3d_busy;
         fprintf(g_f, "3d card: the CPU waited for it %.1f s (%llu times); its thread parked at a retrace %.1f s, "

@@ -560,6 +560,7 @@ extern uint64_t g_w16_dos_exit_ms;                 // --exit-after: the emulated
 extern uint64_t g_w16_stats_pictures, g_w16_stats_emulated_ms;   // a DOS program's, kept by dosapp16.c:
 extern uint64_t g_w16_stats_3d_swaps, g_w16_stats_3d_triangles;   // ...its 3D card's frames and drawing,
 extern uint64_t g_w16_stats_3d_pixels, g_w16_stats_3d_draw_tsc;   // ...the TSC cycles drawing took,
+extern uint64_t g_w16_stats_3d_table_pixels, g_w16_stats_3d_generic_pixels;   // ...its triangles' pixels, compiled or not,
 extern uint64_t g_w16_stats_3d_wait_ns, g_w16_stats_3d_waits;     // ...the CPU thread's waits for it,
 extern uint64_t g_w16_stats_3d_park_ns, g_w16_stats_3d_idle_ns;   // ...its thread parked at a retrace, idle,
 extern uint64_t g_w16_stats_3d_frames[5], g_w16_stats_3d_busy[7]; // ...and dos16.h's frame histograms

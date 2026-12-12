@@ -43,6 +43,7 @@ struct voodoo16 *voodoo16_chip_new(void) {
 void voodoo16_chip_free(struct voodoo16 *v) {
     if (!v) return;
     voodoo16_split_stop(v);
+    free(v->missed);
     free(v->fifo);
     free(v->fb);
     free(v->tmu0.ram);
@@ -159,6 +160,7 @@ static int is_stw(unsigned r) {
 // --- the pixel pipeline ------------------------------------------------------------------------------
 
 // Everything a triangle's pixels read, taken from the registers when its command is written.
+struct counts;
 struct tri {
     uint32_t fbzcp, fbzmode, alphamode, fogmode, texmode, zacolor, chromakey, stipple;
     struct col color0, color1, fogcolor;
@@ -169,6 +171,8 @@ struct tri {
     int32_t lodbase;
     const struct voodoo16_tex *tex;
     const uint8_t *ram;
+    void (*span)(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase, int y,
+                 int startx, int stopx, struct counts *k);   // its mode's compiled span, or the generic one
 };
 
 // The colour after the iterator: 12.20 to 8 bits, wrapped as the SST-1 does -- 0xFFF (just below
@@ -221,8 +225,7 @@ static void counts_add(struct voodoo16 *v, const struct counts *k) {
     __atomic_fetch_add(&v->pixels, (uint64_t)k->out, __ATOMIC_RELAXED);
 }
 
-static int combine(struct counts *k, const struct tri *p, struct col it, struct col tx, int32_t iterz, struct col *out) {
-    uint32_t cp = p->fbzcp;
+static inline __attribute__((always_inline)) int combine(struct counts *k, const struct tri *p, uint32_t cp, uint32_t fbzm, struct col it, struct col tx, int32_t iterz, struct col *out) {
     struct col other, local, f, add, c;
     switch (vbits(cp, 0, 2)) {
     case 0: other = it; break;
@@ -230,7 +233,7 @@ static int combine(struct counts *k, const struct tri *p, struct col it, struct 
     case 2: other = p->color1; break;
     default: other = (struct col){0, 0, 0, 0}; break;
     }
-    if (vbits(p->fbzmode, 1, 1) && !chroma_pass(p->chromakey, other)) {
+    if (vbits(fbzm, 1, 1) && !chroma_pass(p->chromakey, other)) {
         k->chroma++;
         return 0;
     }
@@ -240,7 +243,7 @@ static int combine(struct counts *k, const struct tri *p, struct col it, struct 
     case 2: other.a = p->color1.a; break;
     default: other.a = 0; break;
     }
-    if (vbits(p->fbzmode, 13, 1) && !(other.a & 1)) {   // the alpha mask
+    if (vbits(fbzm, 13, 1) && !(other.a & 1)) {   // the alpha mask
         k->afunc++;
         return 0;
     }
@@ -291,7 +294,7 @@ static int alpha_pass(uint32_t am, int32_t a) {
     return depth_pass(vbits(am, 1, 3), a, ref);         // the same eight functions
 }
 
-static void fog(const struct voodoo16 *v, struct col *c, struct col fc, uint32_t fbzmode, uint32_t fogmode,
+static inline __attribute__((always_inline)) void fog(const struct voodoo16 *v, struct col *c, struct col fc, uint32_t fbzmode, uint32_t fogmode,
                 uint32_t zacolor, int32_t wf, int32_t iterz, int32_t itera) {
     struct col f = fc;
     if (vbits(fogmode, 5, 1)) {                         // constant: the fog colour, added unless fog_mult
@@ -337,7 +340,7 @@ static int32_t blend_factor(unsigned sel, int32_t sa, int32_t da, int32_t own, i
 }
 
 // Alpha blending against the 5-6-5 pixel there (MAME's alpha_blend()).
-static void blend(struct col *c, struct col prefog, uint32_t fbzmode, uint32_t am, int x, int y, uint16_t dpix,
+static inline __attribute__((always_inline)) void blend(struct col *c, struct col prefog, uint32_t fbzmode, uint32_t am, int x, int y, uint16_t dpix,
                   const uint16_t *depth) {
     struct col d = from565(dpix);
     int32_t da = 0xFF;
@@ -376,9 +379,8 @@ static int stipple_pass(uint32_t fbzmode, int x, int y, uint32_t *stipple) {
 }
 
 // One scanline of a triangle, pixels [startx, stopx) of row y (MAME's rasterizer()).
-static void span(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase, int y,
-                 int startx, int stopx, struct counts *k) {
-    uint32_t fbzmode = p->fbzmode;
+static inline __attribute__((always_inline)) void span_impl(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase, int y,
+                 int startx, int stopx, struct counts *k, uint32_t fbzmode, uint32_t cp, uint32_t am, uint32_t fogm, uint32_t texm) {
     int scry = vbits(fbzmode, 17, 1) ? p->yorigin - y : y;
     k->pin += (uint32_t)(stopx - startx);
     if (vbits(fbzmode, 0, 1)) {
@@ -432,19 +434,19 @@ static void span(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, ui
                 tx = unpack(0x11);                      // the TMU's configuration: one TMU, revision 1
             } else if (p->textured) {
                 int32_t lod = p->lodbase;
-                uint32_t t = voodoo16_fetch_texel(p->tex, p->ram, p->texmode, dith4[x & 3], is, itt, iw0, &lod);
-                tx = unpack(voodoo16_combine_texture(p->tex, p->texmode, t, 0, lod));
+                uint32_t t = voodoo16_fetch_texel(p->tex, p->ram, texm, dith4[x & 3], is, itt, iw0, &lod);
+                tx = unpack(voodoo16_combine_texture(p->tex, texm, t, 0, lod));
             }
             struct col it = {iter8(ia), iter8(ir), iter8(ig), iter8(ib)}, c;
-            if (!combine(k, p, it, tx, z, &c)) break;
-            if (vbits(p->alphamode, 0, 1) && !alpha_pass(p->alphamode, c.a)) {
+            if (!combine(k, p, cp, fbzmode, it, tx, z, &c)) break;
+            if (vbits(am, 0, 1) && !alpha_pass(am, c.a)) {
                 k->afunc++;
                 break;
             }
             struct col prefog = c;
-            if (vbits(p->fogmode, 0, 1))
-                fog(v, &c, p->fogcolor, fbzmode, p->fogmode, p->zacolor, wf, z, it.a);
-            if (vbits(p->alphamode, 4, 1)) blend(&c, prefog, fbzmode, p->alphamode, x, scry, dest[x], depth);
+            if (vbits(fogm, 0, 1))
+                fog(v, &c, p->fogcolor, fbzmode, fogm, p->zacolor, wf, z, it.a);
+            if (vbits(am, 4, 1)) blend(&c, prefog, fbzmode, am, x, scry, dest[x], depth);
             write_pixel(k, fbzmode, dest, depth, x, scry, c, depthval);
         } while (0);
         ir += dr, ig += dg, ib += db, ia += da;
@@ -452,6 +454,80 @@ static void span(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, ui
         iw += dw;
         if (p->textured) is += sdx, itt += tdx, iw0 += wdx;
     }
+}
+
+// The span compiled for each mode games draw most (voodoo16_modes.h), the generic one for the rest:
+// with the five mode registers constants GCC folds the pipeline's switches away (MAME's shape; the
+// numbers are voodoo-design.md's). Each is span_impl() itself, picked by an exact match of all five,
+// so either way draws the same pixels.
+typedef void span_fn(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase, int y,
+                     int startx, int stopx, struct counts *k);
+
+int voodoo16_generic_only;
+
+static void span_generic(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase, int y,
+                         int startx, int stopx, struct counts *k) {
+    span_impl(v, p, destbase, depthbase, y, startx, stopx, k, p->fbzmode, p->fbzcp, p->alphamode, p->fogmode, p->texmode);
+}
+
+#define VOODOO16_MODE(name, fbz, cp, am, fog, tex)                                                            \
+    static void span_##name(struct voodoo16 *v, const struct tri *p, uint16_t *destbase, uint16_t *depthbase,  \
+                            int y, int startx, int stopx, struct counts *k) {                                  \
+        span_impl(v, p, destbase, depthbase, y, startx, stopx, k, fbz, cp, am, fog, tex);                      \
+    }
+#include "voodoo16_modes.h"
+#undef VOODOO16_MODE
+
+static const struct voodoo16_mode g_mode_keys[] = {
+#define VOODOO16_MODE(name, fbz, cp, am, fog, tex) {fbz, cp, am, fog, tex},
+#include "voodoo16_modes.h"
+#undef VOODOO16_MODE
+};
+static span_fn *const g_mode_spans[] = {
+#define VOODOO16_MODE(name, fbz, cp, am, fog, tex) span_##name,
+#include "voodoo16_modes.h"
+#undef VOODOO16_MODE
+};
+#define NMODES (sizeof g_mode_keys / sizeof g_mode_keys[0])
+
+unsigned voodoo16_modes(const struct voodoo16_mode **keys) {
+    *keys = g_mode_keys;
+    return NMODES;
+}
+
+static span_fn *pick_span(const struct tri *p) {
+    if (!voodoo16_generic_only)
+        for (unsigned i = 0; i < NMODES; i++) {
+            const struct voodoo16_mode *m = &g_mode_keys[i];
+            if (m->fbzmode == p->fbzmode && m->fbzcp == p->fbzcp && m->alphamode == p->alphamode &&
+                m->fogmode == p->fogmode && m->texmode == p->texmode)
+                return g_mode_spans[i];
+        }
+    return span_generic;
+}
+
+// A triangle's pixels in a mode the table lacks, added to its row of v->missed (grown as modes come).
+static void tally_miss(struct voodoo16 *v, const struct tri *p, uint32_t pixels) {
+    struct voodoo16_mode key = {p->fbzmode, p->fbzcp, p->alphamode, p->fogmode, p->texmode};
+    __atomic_fetch_add(&v->generic_pixels, (uint64_t)pixels, __ATOMIC_RELAXED);
+    if (v->miss_last < v->nmissed && !memcmp(&v->missed[v->miss_last].mode, &key, sizeof key)) {
+        v->missed[v->miss_last].pixels += pixels;     // the run of triangles in one mode: no search
+        return;
+    }
+    for (unsigned i = 0; i < v->nmissed; i++)
+        if (!memcmp(&v->missed[i].mode, &key, sizeof key)) {
+            v->missed[i].pixels += pixels;
+            v->miss_last = i;
+            return;
+        }
+    if (v->nmissed == v->capmissed) {
+        unsigned cap = v->capmissed ? v->capmissed * 2 : 16;
+        struct voodoo16_miss *m = realloc(v->missed, cap * sizeof *m);
+        if (!m) return;                                 // the tally is a report: a mode left out of it
+        v->missed = m, v->capmissed = cap;
+    }
+    v->miss_last = v->nmissed;
+    v->missed[v->nmissed++] = (struct voodoo16_miss){key, pixels};
 }
 
 // A triangle's vertices sorted by Y (a, b, c) and its edges' dX/dY; a triangle to draw, with the rows
@@ -488,7 +564,7 @@ static void rows(struct voodoo16 *v, const struct job *j, int from, int step, st
             int t = is;
             is = ie, ie = t;
         }
-        if (is < ie) span(v, j->p, j->dest, j->depth, y, is, ie, k);
+        if (is < ie) j->p->span(v, j->p, j->dest, j->depth, y, is, ie, k);
     }
 }
 
@@ -563,6 +639,7 @@ static void triangle(struct voodoo16 *v) {
     uint16_t *depth = voodoo16_buffer(v, 2);
     p.fbzcp = r[R_FBZCOLORPATH] & 0x0FFFFFFF;
     p.alphamode = r[R_ALPHAMODE];
+    if (!(p.alphamode & 1)) p.alphamode &= 0x00FFFFFF;  // the reference only the alpha test reads: one mode either way
     p.fogmode = r[R_FOGMODE] & 0x3F;
     p.zacolor = r[R_ZACOLOR];
     p.chromakey = r[R_CHROMAKEY];
@@ -606,6 +683,7 @@ static void triangle(struct voodoo16 *v) {
         p.lodbase = voodoo16_lodbase(t->dsdx, t->dsdy, t->dtdx, t->dtdy);
     }
     if (!depth) p.fbzmode &= ~((1u << 4) | (1u << 10) | (1u << 18));   // no depth buffer: no test, no aux writes
+    p.span = pick_span(&p);
     struct { float x, y; } vt[3] = {
         {(float)p.ax / 16, (float)p.ay / 16},
         {(float)(int16_t)r[R_VERTEX_BX] / 16, (float)(int16_t)r[R_VERTEX_BY] / 16},
@@ -640,6 +718,9 @@ static void triangle(struct voodoo16 *v) {
         rows(v, &j, j.y0, 1, &k);
     }
     counts_add(v, &k);
+    uint32_t out = k.out + j.k.out;                     // j.k: the helper's rows, zero when not split
+    if (p.span != span_generic) __atomic_fetch_add(&v->table_pixels, (uint64_t)out, __ATOMIC_RELAXED);
+    else if (out) tally_miss(v, &p, out);
     if (vbits(p.fbzmode, 14, 2) == 0)                   // into the monitor's buffer: moved once it is drawn,
         __atomic_fetch_add(&v->picture_gen, 1, __ATOMIC_RELEASE);   // so no picture is taken half way
 }

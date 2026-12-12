@@ -511,6 +511,7 @@ static void *cpu_main(void *arg) {
             g.card_shot = 1;
             g_w16_stats_3d_swaps = vc.swaps, g_w16_stats_3d_triangles = vc.triangles;
             g_w16_stats_3d_pixels = vc.pixels, g_w16_stats_3d_draw_tsc = vc.draw_tsc;
+            g_w16_stats_3d_table_pixels = vc.table_pixels, g_w16_stats_3d_generic_pixels = vc.generic_pixels;
             g_w16_stats_3d_wait_ns = vc.cpu_wait_ns, g_w16_stats_3d_waits = vc.cpu_waits;
             g_w16_stats_3d_park_ns = vc.park_ns, g_w16_stats_3d_idle_ns = vc.idle_ns;
             _Static_assert(sizeof g_w16_stats_3d_frames == sizeof vc.frame_hist &&

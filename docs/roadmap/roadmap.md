@@ -786,7 +786,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS: A: a drive with no disk in it while no image is in, so INT 24h asks "Not ready reading drive A" -- today an empty A: is no drive
 - [ ] DOS: the FCB calls raise no INT 24h for a drive with no disc (they answer FFh at once), nor do the shell's own DIR and TYPE
 - [ ] DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
-- [ ] DOS: the Voodoo's pixels as code generated per mode (86Box's shape) -- Carmageddon's races ~13 fps on the ASUS, card-bound
+- [ ] DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 
 *49 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 

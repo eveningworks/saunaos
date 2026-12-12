@@ -1,0 +1,32 @@
+// voodoo16_modes.h -- the pixel modes the Voodoo's span is compiled for (voodoo16_raster.c includes
+// this twice, VOODOO16_MODE defined each time): a name, then fbzMode, fbzColorPath, alphaMode,
+// fogMode and textureMode as a triangle takes them -- fbzMode's low 21 bits, fbzColorPath's 28,
+// fogMode's 6, alphaMode's reference byte 0 when the alpha test is off, and textureMode 0 whenever
+// the TMU does not run (the colour path reads no texel, or the TMU is off). A triangle in any other
+// mode draws through the generic span, the same pixels more slowly.
+//
+// ADDING A GAME'S MODES: record it (`dos16_check run ... --record-3d F`), then `dos16_check
+// voodoo-replay F --generic` lists its modes by pixels drawn, each as a line for here; keep those
+// with a few percent of the pixels or more, and check the replay's hash is the same without --generic.
+
+// Carmageddon's race (Voodo2C.exe): the road and cars, bilinear and fogged; the point-sampled ones;
+// the translucent ones; the untextured ones.
+VOODOO16_MODE(carma_fog_bilinear, 0x94733, 0x0c002429, 0x40400, 0x01, 0x8c26150f)
+VOODOO16_MODE(carma_point, 0x94733, 0x0c000039, 0x40400, 0x00, 0x8c261509)
+VOODOO16_MODE(carma_blend_point, 0x94733, 0x0c002429, 0x45119, 0x00, 0x8c261509)
+VOODOO16_MODE(carma_blend_flat, 0x94731, 0x0400612a, 0x45119, 0x00, 0x00000000)
+VOODOO16_MODE(carma_fog_point, 0x94733, 0x0c002429, 0x40400, 0x01, 0x8c261509)
+VOODOO16_MODE(carma_fog_flat, 0x94731, 0x0400612a, 0x40400, 0x01, 0x00000000)
+
+// Tomb Raider's 3Dfx build (tomb.exe): the level, bilinear, with and without the depth test; the
+// shadow and the menu's translucent ones.
+VOODOO16_MODE(tr_nodepth, 0x9433b, 0x0d422429, 0x40400, 0x00, 0x8c2615cf)
+VOODOO16_MODE(tr_level, 0x9473b, 0x0d422429, 0x40400, 0x00, 0x8c2615cf)
+VOODOO16_MODE(tr_blend_flat, 0xb4379, 0x0542610a, 0x45110, 0x00, 0x00000000)
+VOODOO16_MODE(tr_flat, 0x9473b, 0x0542612a, 0x40400, 0x00, 0x00000000)
+VOODOO16_MODE(tr_blend_flat_fog, 0xb4379, 0x0542610a, 0x45110, 0x01, 0x00000000)
+
+// Descent II's 3Dfx build (d2_3dfx.exe): the level, bilinear, fogged by its table, blended; the
+// point-sampled one beside it.
+VOODOO16_MODE(d2_level, 0x84321, 0x0c002425, 0x45110, 0x09, 0x8c261b0f)
+VOODOO16_MODE(d2_point, 0x84321, 0x0c000035, 0x45110, 0x09, 0x8c261ecf)

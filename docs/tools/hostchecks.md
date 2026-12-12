@@ -1097,8 +1097,9 @@ the rest in the sweep. Each stays a standalone script with its own
   with no DOS machine, each pixel against a value worked out beside it): coverage by the pixel-centre
   rule, clipping, Gouraud and the SST-1's colour wrap, the float registers, depth, blending, dither,
   fog, chroma key, and the TMU's point, bilinear, perspective, mipmap, combine, palette, NCC and
-  configuration texel, and big triangles' rows split between two threads leaving the same frame
-  buffer as one, each part with a control that breaks it; `voodoo.asm` again with `--3d-thread`,
+  configuration texel, big triangles' rows split between two threads leaving the same frame
+  buffer as one, and each mode `voodoo16_modes.h` compiles a span for drawing random triangles as
+  the generic span does, each part with a control that breaks it; `voodoo.asm` again with `--3d-thread`,
   the card drawing on its own threads as the window does; `pmdos.asm`, a 16-bit DPMI client
   as Borland's RTM is one (a copy of itself left resident, the "MS-DOS" extension, DOS calls with selectors,
   both DTAs, 0400h's processor, INT 10h's palette with ES a selector, a file read into a mode X plane, #NP
@@ -1176,9 +1177,11 @@ the rest in the sweep. Each stays a standalone script with its own
   make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem|nodpmi`, `--cpu 386|486`,
   `--3d none|voodoo`, `--3d-thread` to draw on the card's own threads as the window does,
   `--trace-3d N` for the 3D card's first N accesses, `--record-3d FILE` to save every write to it
-  for `dos16_check voodoo-replay FILE [--split]` -- a bare chip replaying them, a hash of every
+  for `dos16_check voodoo-replay FILE [--split] [--generic]` -- a bare chip replaying them, a hash of every
   picture swapped and of the last, and the cost a pixel, so a faster rasteriser is proven against
-  the last one's pictures; a snapshot restored while recording writes the card's state first, so a
+  the last one's pictures, then the share of pixels drawn by a span compiled for their mode and the
+  modes that missed (`--generic`: none compiled, every mode listed -- each a line for
+  `voodoo16_modes.h`); a snapshot restored while recording writes the card's state first, so a
   recording may begin there (the end of a run prints the card's frames, triangles, pixels and cycles a pixel) --
   `--last` for the
   last-run record's lines): `tools/w16/dos/cardtest.asm` on each sound card

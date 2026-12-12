@@ -1912,3 +1912,35 @@ the reference VM's MS-DOS 6.22.
   the clone is kept local-only beside the other fixtures
   (`saunaos-other/msdos-source`), and fetching or updating it reaches
   github.com, reported as testing's network use is.
+
+## The Voodoo's pixel loop is compiled per mode from a table in C, not generated at run time
+
+Picked 2026-12-12, after measuring three ways on recordings of
+Carmageddon's race and Tomb Raider replayed headless (`dos16_check
+voodoo-replay`, the same picture hashes each way). The roadmap had a
+run-time code generator, 86Box's shape (`vid_voodoo_codegen_x86-64.h`),
+for a card-bound Carmageddon (~13 frames a second on the ASUS).
+
+- **The gain is in knowing the mode, not in who writes the code.** The
+  pixel loop became one inline function of the five mode registers
+  (fbzMode, fbzColorPath, alphaMode, fogMode, textureMode) with the
+  colour combine, fog and blend inlined into it; instantiated with a
+  mode's values as constants, GCC folds the pipeline's switches: 86 -> 54
+  cycles a pixel for Carmageddon, 72 -> 48 for Tomb Raider. A generator
+  would emit the same code for the same modes -- it buys coverage of
+  modes nobody listed, not speed.
+- **Not four pixels a pass.** Carmageddon's main mode hand-written with
+  SSE (four lanes, the depth and chroma tests as masks) beat its
+  compiled scalar loop by ~7%: the texel, palette and fog-table reads
+  are per pixel whatever the width. Not worth a SIMD generator, nor a
+  hand-written loop per mode.
+- **MAME's shape**: MAME's Voodoo lists the modes real games use and
+  compiles a rasteriser for each, the rest through its generic one. A
+  game's modes are a few, and one or two hold nearly all its pixels
+  (Descent II 99%+ in one), so the list grows a line or two per game:
+  `voodoo-replay F --generic` prints them ready to paste, and `w16
+  --stats` shows the share of pixels that took a compiled loop.
+- **Exactness is by construction and checked anyway**: a listed mode's
+  loop IS the generic one with constants, picked by an exact match of
+  all five registers; `dos16_check voodoo` draws random triangles in
+  every listed mode both ways and compares the buffers and counters.

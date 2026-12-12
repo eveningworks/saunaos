@@ -997,7 +997,9 @@ void voodoo16_counts(const struct dos16 *d, struct voodoo16_counts *c) {
                                   __atomic_load_n(&v->picture_gen, __ATOMIC_ACQUIRE),
                                   v->cpu_wait_ns, v->cpu_waits,
                                   __atomic_load_n(&v->park_ns, __ATOMIC_RELAXED),
-                                  __atomic_load_n(&v->idle_ns, __ATOMIC_RELAXED), {0}, {0}};
+                                  __atomic_load_n(&v->idle_ns, __ATOMIC_RELAXED), {0}, {0},
+                                  __atomic_load_n(&v->table_pixels, __ATOMIC_RELAXED),
+                                  __atomic_load_n(&v->generic_pixels, __ATOMIC_RELAXED)};
     for (int i = 0; i < VOODOO16_FRAME_BUCKETS; i++) c->frame_hist[i] = __atomic_load_n(&v->frame_hist[i], __ATOMIC_RELAXED);
     for (int i = 0; i < VOODOO16_BUSY_BUCKETS; i++) c->busy_hist[i] = __atomic_load_n(&v->busy_hist[i], __ATOMIC_RELAXED);
 }

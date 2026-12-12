@@ -6,11 +6,12 @@
 //   dos16_check real               real mode's unit cases; prints "ok N" or FAIL lines
 //   dos16_check voodoo             the 3D card's drawing, pixel by pixel (voodoo_cases.c); prints
 //                                  "ok N" or FAIL lines
-//   dos16_check voodoo-replay FILE [--split]
+//   dos16_check voodoo-replay FILE [--split] [--generic]
 //                                  a --record-3d file into a bare chip, swaps at once: a hash of every
 //                                  picture shown and one of the last, and the drawing's cost a pixel --
 //                                  the same hash, the same pictures, so a faster rasteriser is checked
-//                                  against the last;
+//                                  against the last; the share of pixels drawn in compiled modes and the
+//                                  modes that missed (--generic: none compiled, so every mode listed);
 //                                  --split draws big triangles' rows on two threads, as the window does
 //   dos16_check mz FILE            mz_parse()/mz_com() as `w16 --info` prints it
 //   dos16_check run FILE [TAIL] [--shell] [--keys TEXT] [--at MS] [--ms MAX] [--c DIR]
@@ -698,9 +699,11 @@ static int run_file(int argc, char **argv) {
     if (g_d.voodoo) {                                   // the 3D card's work, and its drawing's cost a pixel
         struct voodoo16_counts vc;
         voodoo16_counts(&g_d, &vc);
-        printf("3d %llu frames %llu triangles %llu pixels %.1f cycles a pixel\n", (unsigned long long)vc.swaps,
+        printf("3d %llu frames %llu triangles %llu pixels %.1f cycles a pixel, %.1f%% compiled\n", (unsigned long long)vc.swaps,
                (unsigned long long)vc.triangles, (unsigned long long)vc.pixels,
-               vc.pixels ? (double)vc.draw_tsc / (double)vc.pixels : 0.0);
+               vc.pixels ? (double)vc.draw_tsc / (double)vc.pixels : 0.0,
+               vc.table_pixels + vc.generic_pixels
+                   ? 100.0 * (double)vc.table_pixels / (double)(vc.table_pixels + vc.generic_pixels) : 0.0);
     }
     static struct dos16_screen s;
     dos16_snapshot(&g_d, &s);
@@ -845,12 +848,20 @@ static int fuzz(const char *path, int n, unsigned seed) {
 
 int voodoo_cases(void);                                 // voodoo_cases.c: the number of cases that failed
 int voodoo_replay(const char *path, int split);         // voodoo_cases.c: 0, or 1 the file unreadable
+extern int voodoo16_generic_only;                       // voodoo16_raster.c: no compiled modes
 
 int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "real")) { real_cases(); return g_fails ? 1 : 0; }
     if (argc >= 2 && !strcmp(argv[1], "voodoo")) return voodoo_cases() ? 1 : 0;
-    if ((argc == 3 || argc == 4) && !strcmp(argv[1], "voodoo-replay"))
-        return voodoo_replay(argv[2], argc == 4 && !strcmp(argv[3], "--split"));
+    if (argc >= 3 && !strcmp(argv[1], "voodoo-replay")) {
+        int split = 0;
+        for (int i = 3; i < argc; i++) {
+            if (!strcmp(argv[i], "--split")) split = 1;
+            else if (!strcmp(argv[i], "--generic")) voodoo16_generic_only = 1;
+            else return fprintf(stderr, "dos16_check voodoo-replay: unknown %s\n", argv[i]), 2;
+        }
+        return voodoo_replay(argv[2], split);
+    }
     if (argc == 3 && !strcmp(argv[1], "mz")) return info(argv[2]);
     if (argc >= 3 && !strcmp(argv[1], "run")) return run_file(argc, argv);
     if (argc == 3 && !strcmp(argv[1], "render")) return render(argv[2]);

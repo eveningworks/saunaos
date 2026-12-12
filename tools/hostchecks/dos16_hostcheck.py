@@ -23,7 +23,8 @@ What it asserts:
     Gouraud and the SST-1's colour wrap, the float registers, depth LESS and its counter,
     alpha blending, the 4x4 dither, fog by alpha and by the table, chroma key, and the TMU:
     point sampling, wrap, bilinear, perspective, the mipmap a gradient picks, the combine,
-    the palette, NCC and the TMU's configuration texel; an LFB pixel through the pipeline
+    the palette, NCC and the TMU's configuration texel; an LFB pixel through the pipeline;
+    each compiled mode's span (voodoo16_modes.h) against the generic one on random triangles
   - the PARSER: `mz` prints each sample's header as an independent Python
     reading of the same bytes says it should
   - the PROGRAMS, run to their end with the screen read back as text:
@@ -208,7 +209,7 @@ SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c"
            "vbe16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c",
            "voodoo16_raster.c", "voodoo16_tmu.c", "keyscript16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
-           "snap16.h", "dossnap16.h", "voodoo16_internal.h", "voodoo16_fetch.h"]
+           "snap16.h", "dossnap16.h", "voodoo16_internal.h", "voodoo16_fetch.h", "voodoo16_modes.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
@@ -401,6 +402,8 @@ CONTROLS = [
     ("DOS's time is the host's clock", "dos16.c", "    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)",
      "    if (d) return w16_dos_file(c) ? -1 : 0;\n    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)", "timertest"),
     ("fastfill repeats one column's dither", "voodoo16_raster.c", "d[x] = pat[x & 3];", "d[x] = pat[0];", "vraster"),
+    ("a mode's compiled span draws with another fbzColorPath", "voodoo16_raster.c",
+     "stopx, k, fbz, cp, am, fog, tex);", "stopx, k, fbz, cp ^ 1u << 16, am, fog, tex);", "vraster"),
     ("bilinear weighs the columns by v", "voodoo16_fetch.h",
      "    __m128i wu = _mm_set_epi16((short)u, (short)u, (short)u, (short)u,",
      "    __m128i wu = _mm_set_epi16((short)v, (short)v, (short)v, (short)v,", "vraster"),

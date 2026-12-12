@@ -912,28 +912,27 @@ second on the ASUS. Snapshots keep the card (stage 5's first part,
 2026-12-12). Left: a second TMU and the other DOS Glide games (the rest
 of stage 5).
 
-### DOS: the Voodoo's pixels as code generated per mode (86Box's shape) -- Carmageddon's races ~13 fps on the ASUS, card-bound
+### DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 
-Measured 2026-12-12 on a 20 s race of Carmageddon's 3Dfx build replayed
-headless (`dos16_check voodoo-replay`, one thread): ~630k pixels a frame
--- twice Tomb Raider's -- at 86 cycles each (Tomb Raider's 66); fog on
-half its area, chroma key and Z on all of it; the profile flat over the
-pixel pipeline. On the ASUS a race runs ~13 frames a second at 100% of
-real time, the card drawing ~78% of the wall clock.
+The pixel loop is compiled in C for each mode the swept games draw most
+(`voodoo16_modes.h`, 2026-12-12, `docs/design/voodoo-design.md`): with the
+five mode registers constants it costs a third or more less than the
+generic loop (Carmageddon's race 86 -> 54 cycles a pixel on the dev host,
+Tomb Raider 72 -> 48; on the ASUS Carmageddon's race 11 -> 18 frames a
+second, Descent II's level 26 -> 54), and the table covers ~99% of each
+game's pixels. A
+game not yet recorded draws through the generic loop until its modes are
+added -- a line each, from `dos16_check voodoo-replay F --generic`.
 
-**What specialising C bought, and why it stops there.** Span loops
-compiled for the pipeline's on/off switches (fog, blending, bilinear,
-depth test, W -- 32 variants) gained nothing (86 -> 88, Tomb Raider 66 ->
-70) and were not kept. The gain is in the colour combine: with
-`fbzColorPath` a constant, 86 -> 75 (-13%), the whole mode constant 73
-(-16%); knowing only its function bits (8-25, "combine shapes") 80, only
-its selects 85. So the colour path has to be known whole, and its 28
-bits cannot be listed ahead: MAME lists the exact modes real games use
-(a table that grows game by game), 86Box generates x86 code for each
-mode the game sets and caches it (`vid_voodoo_codegen_x86-64.h`). Even
--16% is ~13 -> ~15 frames a second here; generated code drops the whole
-pipeline's decoding, which is what 86Box measures its several-times gain
-on. Picked 2026-12-12: roadmapped, after Screamer 2 and Redguard.
+**What run-time generation would add, and what it would not.** 86Box
+emits x86 for each mode a game sets (`vid_voodoo_codegen_x86-64.h`), so
+every mode is covered with no list. Where the table hits, the code would
+be what GCC already made: no faster. Wider SIMD is not the lever either:
+a loop four pixels a pass (SSE, the depth and chroma tests as masks) beat
+the compiled scalar loop by ~7% on Carmageddon's main mode, the texel and
+fog-table reads -- scalar per pixel -- being the cost. So this pays only if
+games keep arriving whose modes nobody has recorded; until then, a table
+line per game is the cheaper way.
 
 ### The other daemons off root -- soundd, logd, netheal, snddrv, automountd, kdfiled (users stage E)
 

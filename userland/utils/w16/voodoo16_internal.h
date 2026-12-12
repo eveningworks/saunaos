@@ -119,6 +119,12 @@ struct voodoo16 {
     // split into parked at the retrace, idle for want of work, and the rest, drawing (its *_hist).
     uint64_t cpu_wait_ns, cpu_waits, park_ns, idle_ns, frame_park_ns, frame_idle_ns, last_swap_ns;
     uint64_t frame_hist[VOODOO16_FRAME_BUCKETS], busy_hist[VOODOO16_BUSY_BUCKETS];
+    // A triangle's pixels drawn by a span compiled for their mode, or by the generic one, and the
+    // latter by mode (voodoo16_raster.c, the thread drawing the triangle; `missed` read only once
+    // drawing is done; miss_last its row the last generic triangle added to).
+    uint64_t table_pixels, generic_pixels;
+    struct voodoo16_miss *missed;
+    unsigned nmissed, capmissed, miss_last;
 };
 
 // voodoo16.c: a write dos16_check --record-3d saved, replayed with no machine -- swaps at once. A
@@ -130,7 +136,13 @@ struct voodoo16 {
 void voodoo16_replay(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask);
 int voodoo16_replay_state(struct voodoo16 *v, FILE *f, uint32_t size);
 
+// A pixel mode: the five registers a span is compiled for (voodoo16_modes.h), textureMode 0 untextured.
+struct voodoo16_mode { uint32_t fbzmode, fbzcp, alphamode, fogmode, texmode; };
+struct voodoo16_miss { struct voodoo16_mode mode; uint64_t pixels; };
+
 // voodoo16_raster.c
+extern int voodoo16_generic_only;                      // every triangle through the generic span (A/B runs)
+unsigned voodoo16_modes(const struct voodoo16_mode **keys);   // the compiled modes: their count, keys in *keys
 struct voodoo16 *voodoo16_chip_new(void);              // the chip at power-on, its memory zeroed; NULL no memory
 void voodoo16_chip_free(struct voodoo16 *v);
 int voodoo16_split_start(struct voodoo16 *v);          // a helper thread for big triangles' rows; 0, or -1
