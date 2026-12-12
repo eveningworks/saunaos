@@ -260,8 +260,10 @@ Engine" r1.61) where MAME is silent.
      halted (`pc16_stall()`, `docs/decisions/gui-w16.md`): the level
      11.6 -> ~25 frames a second at 100% of real time, the card drawing
      ~88% of it (card-bound), and Tomb Raider 27.3 -> 28.2. The
-     briefing movie before a level runs at ~68% on both builds (the
-     roadmap's item).
+     briefing movie before a level measured ~68% on both builds -- the
+     measuring script's open `{until}`, which rendered the whole picture
+     every millisecond the movie wrote it; it looks every 10 ms since,
+     and the movie runs at 100%, ~93 pictures a second.
 
 ## The speed budget
 

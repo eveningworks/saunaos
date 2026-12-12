@@ -871,16 +871,6 @@ below predates the design and is kept for its notes:
   password yet, having the concept in place makes every later step of
   this milestone meaningful instead of theoretical.
 
-### DOS: Descent II's briefing movie before a level runs at ~68% of real time on the ASUS (~2 MIPS)
-
-Found 2026-12-12 measuring the card waits above (`w16 --stats` every
-10 s): the "System 1: Zeta Aquilae" briefing movie between the menu
-and the level runs at 66-71% of real time, ~2 MIPS, ~57 pictures a
-second, 5 s of every 10 let go -- the same on the build before the
-card waits, so not theirs. The opening movie keeps 100%. Cause not
-established: no 3D frames are drawn in it (`3d card` frames 0), so
-look at what the CPU does there before blaming the LFB path.
-
 ### DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
 
 Asked 2026-12-11, roadmapped rather than scheduled. Tomb Raider Gold's

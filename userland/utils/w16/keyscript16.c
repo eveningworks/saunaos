@@ -4,7 +4,7 @@
 // the same on a machine reached only over the network (tools/dev/remote.py launch).
 //
 // A KEY A STEP, EACH 30 EMULATED MS: Shift or Ctrl down, the key down, then up 10 ms later. A {dNN}
-// or {uNN} is its one edge alone; an {until} holds the script, checked each millisecond, and the step
+// or {uNN} is its one edge alone; an {until} holds the script, checked each UNTIL_MS, and the step
 // after it comes the millisecond it held.
 #include "dos16.h"
 #include "input_keys.h"
@@ -39,6 +39,11 @@ static int key_of(char ch, int *shift) {
 // waits for the screen that takes it; {at X,Y} puts the pointer on picture pixel X,Y and {bN} sets the
 // buttons (1 left, 2 right), so a click waits with the keys: {at 52,184}{b1}{w150}{b0}.
 enum { T_KEY, T_DOWN, T_UP, T_WAIT, T_UNTIL, T_AT, T_BTN };
+// A PIXEL WAIT LOOKS EACH UNTIL_MS (the window's SHOT_MS), NOT EACH MILLISECOND: a look is a snapshot
+// and a whole render, and a program writing the picture every millisecond (Descent II's movies, into
+// the card's front buffer) defeats picture_px()'s cache -- a run measured with an {until} open timed
+// the script (68% on the ASUS), not the program.
+#define UNTIL_MS 10
 struct typed { int code, shift, ctrl, alt, altgr, only, x, y, neg; uint32_t rgb; };   // only: T_*
 static int parse_keys(const char *t, struct typed *out, int cap) {
     static const struct { const char *name; int code; } named[] = {
@@ -206,8 +211,9 @@ void dos16_keys_ms(struct dos16_keys *k, struct dos16 *d, unsigned ms) {
         unsigned w, h;
         if (t->only == T_UNTIL) {
             int have = picture_px(k, d, t->x, t->y, &rgb, &w, &h);
-            if (!have || (rgb == t->rgb) == t->neg) {   // not yet: again next ms
+            if (!have || (rgb == t->rgb) == t->neg) {   // not yet: again UNTIL_MS on
                 k->until_open = 1;
+                k->next_ms = ms + UNTIL_MS;
                 return;
             }
             k->until_open = 0;
