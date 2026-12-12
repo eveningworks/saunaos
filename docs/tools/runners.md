@@ -140,7 +140,12 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   passed at): the inputs are OBSERVED -- every guest path it named from
   boot (`fsdeps=1`, `/dev/fsdeps`), every repository file its Pythons
   read -- and hashed with the build stamps masked
-  (`tools/lib/fsdeps_cache.py`). `--full` runs every picked tool and
+  (`tools/lib/fsdeps_cache.py`). **Each tool that does run is listed
+  with WHY** before the first boots -- its first changed input and how
+  many more, grouped by that input (Ninja's `-d explain`): after a w16
+  change, `guest path /bin/w16:` and the tools that opened it.
+  `fsdeps_cache.py --why NAME --last` says it again once the tool has
+  passed. `--full` runs every picked tool and
   still records; `--kvm`, `--race-delay`, `--repeat`, `--sleep-profile`,
   `--disk` and `--no-fresh` neither read nor write the cache. With
   every tool cached nothing is booted and no image is built. The per-tool fresh image and fresh VM

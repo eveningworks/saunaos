@@ -196,8 +196,12 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   toywm, and read from `build/kernel.bin`'s own line -- `version.h` follows
   the checkout, not the build), so a rebuild alone changes nothing; a `-dirty` build and a
   commit never match, which is why four entries are kept. `--why NAME`
-  says what would make a tool run, `--list` and `--clear` the entries,
-  kept beside the test history.
+  says what would make a tool run, `--why NAME --last` what differed
+  between its two newest passes (why it last ran), `--list` and
+  `--clear` the entries, kept beside the test history. `explain()` is
+  the line `gui_regress.py` prints for each tool it runs. A pass's host
+  files are hashed AFTER the run: a file the tool rewrote and read back
+  (pager_test's screenshots) is stored as it now is.
 - **`hostdeps.py`** -- every repository file a Python process imported
   or opened for reading, and every folder it listed (not the import
   system's own listings), by a PEP 578 audit hook that `gui_regress.py`'s

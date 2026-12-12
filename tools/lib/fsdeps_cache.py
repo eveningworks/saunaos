@@ -3,6 +3,7 @@
     python3 tools/runners/gui_regress.py            # skips what is unchanged
     python3 tools/runners/gui_regress.py --full     # runs every tool
     python3 tools/lib/fsdeps_cache.py --why paint   # what would make it run
+    python3 tools/lib/fsdeps_cache.py --why paint --last   # what made it run last
 
 THE SHAPE is BuildXL's and Bazel's test cache: a test's result is reused
 when its INPUTS hash the same as at its last pass. The inputs are
@@ -336,6 +337,32 @@ def stale_inputs(entry, key, hasher, limit=None):
     return why
 
 
+def explain(entries, key, hasher):
+    """Why a tool runs, in one line: its newest entry's first changed input
+    and how many more changed -- what `gui_regress` prints for it (Ninja's
+    `-d explain`)."""
+    if not entries:
+        return "never passed with its inputs recorded"
+    why = stale_inputs(entries[0], key, hasher)
+    if not why:
+        return "an older entry's inputs, not its newest's"   # matching() takes any entry
+    return why[0] + (f" (+{len(why) - 1} more)" if len(why) > 1 else "")
+
+
+def changed_between(new, old):
+    """The inputs that differ between two stored entries, from their stored
+    hashes alone: what made the newer pass run, once it has passed."""
+    if new.get("key") != old.get("key"):
+        return ["the kernel, image recipe, boot line, QEMU or the tool's VM flags changed"]
+    out = []
+    for kind, label in (("host", "host file"), ("guest", "guest path")):
+        a, b = new.get(kind, {}), old.get(kind, {})
+        for p in sorted(set(a) | set(b)):
+            if a.get(p) != b.get(p):
+                out.append(f"{label} {p}" + (" (new)" if p not in b else " (gone)" if p not in a else ""))
+    return out
+
+
 def store(name, key, guest_paths, host_files, hasher, commit, secs, summary):
     """Adds the tool's entry for a PASS whose inputs were recorded, keeping
     the newest KEEP. False when either list is missing."""
@@ -343,12 +370,16 @@ def store(name, key, guest_paths, host_files, hasher, commit, secs, summary):
     if not p or guest_paths is None or host_files is None:
         return False
     os.makedirs(os.path.dirname(p), exist_ok=True)
+    # Host files hashed AFTER the run, not from the run's Hasher: it hashed some before the tool ran,
+    # so a file the tool rewrote and read back (pager_test's screenshots) was stored as it had been,
+    # and the tool ran again every time.
+    fresh = Hasher()
     entry = {
         "key": key, "commit": commit,
         "when": time.strftime("%Y-%m-%dT%H:%M:%S"), "secs": round(secs, 1),
         "summary": summary,
         "guest": {g: hasher.guest(g) for g in sorted(set(guest_paths))},
-        "host": {h: hasher.host(h) for h in sorted(set(host_files))},
+        "host": {h: fresh.host(h) for h in sorted(set(host_files))},
     }
     same = lambda e: (e.get("key"), e.get("guest"), e.get("host")) == \
         (entry["key"], entry["guest"], entry["host"])
@@ -373,6 +404,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--why", metavar="NAME", action="append",
                     help="what would make this tool run (its first changed inputs)")
+    ap.add_argument("--last", action="store_true",
+                    help="with --why: what differed between the tool's two newest passes -- why it last ran")
     ap.add_argument("--list", action="store_true", help="every cached tool and when it passed")
     ap.add_argument("--clear", action="store_true", help="forget every entry")
     args = ap.parse_args()
@@ -394,6 +427,18 @@ def main():
                 for e in load(f[:-5]):
                     print(f"  {f[:-5]:<14} {e.get('when', '?')}  {str(e.get('commit', '?'))[:15]:<15} "
                           f"{len(e.get('guest', {}))} guest, {len(e.get('host', {}))} host inputs")
+        return 0
+    if args.why and args.last:
+        for name in args.why:
+            entries = load(name)
+            if len(entries) < 2:
+                print(f"{name}: {len(entries)} pass kept -- nothing to compare (a FAIL forgets them)")
+                continue
+            new, old = entries[0], entries[1]
+            diff = changed_between(new, old)
+            print(f"{name}: passed {new['when']} at {new['commit']}; against {old['when']} at {old['commit']}, "
+                  f"{len(diff)} input(s) differed:\n  " + "\n  ".join(diff[:20])
+                  + (f"\n  ... {len(diff) - 20} more" if len(diff) > 20 else ""))
         return 0
     if args.why:
         # The tool key needs the tool's VM flags: gui_regress owns them.

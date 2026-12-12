@@ -405,7 +405,8 @@ ambiguous between the matrix and GitHub:
 - **`gui_regress.py` is the standard check** after touching `userland/`
   or anything the WM draws -- always `--logs DIR`.
   **IT SKIPS A TOOL WHOSE OBSERVED INPUTS ARE UNCHANGED SINCE IT PASSED**
-  (`CACHED` in the table; `tools/lib/fsdeps_cache.py --why NAME`):
+  (`CACHED` in the table; each tool that runs is listed with its first
+  changed input; `tools/lib/fsdeps_cache.py --why NAME [--last]`):
   `--full` for a release or when the question is the suite itself.
 - **A SLOW CHECK IS MADE FAST, NOT WAITED ON -- THERE'S ALWAYS A TRICK**
   (standing instruction, 2026-12-06): only the work whose result is read,

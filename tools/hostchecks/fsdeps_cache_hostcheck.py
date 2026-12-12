@@ -20,15 +20,20 @@ changed (2026-12-09, docs/decisions/workflow.md):
   - a listing whose names change from run to run (build/'s top, the
     scratch homes under build/hostui/root) is no host input, while one
     elsewhere -- deeper build/, seed/, tools/ -- still is.
+And one that made a tool rerun EVERY time (2026-12-12, pager_test): a
+file the tool rewrote and read back is stored as it is after the run,
+not as the run's Hasher saw it before -- with why a tool runs, in
+one line (`explain()`) and between two passes (`changed_between()`).
 
 `--positive-control` hashes the gzip files without decompressing, keeps
-a stamp array's padding as it is, and records every listing, so the gzip, the
-dirty-build and the listing checks fail.
+a stamp array's padding as it is, records every listing, and stores with
+the run's own Hasher, so the gzip, the dirty-build, the listing and the
+stored-hash checks fail.
 """
 
 RUNNER = {
     "covers": "gui_regress's input cache: gzip files by content, stamps masked (a dirty build's too), build-output "
-              "listings ignored",
+              "listings ignored, a rewritten file stored as it is after the run, why a tool runs",
     "gate": True,
 }
 
@@ -82,6 +87,41 @@ def listings(control):
             got.update(p for p in (doc if isinstance(doc, list) else doc.get("files", doc.get("paths", [])))
                        if p.endswith("/"))
         return got
+
+
+def stored_hash(control, check):
+    """A host file the run's Hasher hashed before the tool rewrote it is stored as it is now; and why a
+    tool runs, against its newest entry and between its two newest."""
+    rel = "build/fsdeps-hostcheck-store.%d" % os.getpid()
+    path = os.path.join(REPO, rel)
+    real_dir, real_hasher = fsdeps_cache.cache_dir, fsdeps_cache.Hasher
+    with tempfile.TemporaryDirectory() as d:
+        fsdeps_cache.cache_dir = lambda: d
+        try:
+            with open(path, "w") as f:
+                f.write("the screenshot of the run before")
+            run = real_hasher()
+            run.host(rel)                                   # the check before the tool runs
+            with open(path, "w") as f:
+                f.write("the screenshot this run took")
+            if control:
+                fsdeps_cache.Hasher = lambda: run
+            fsdeps_cache.store("t", "k", [], [rel], run, "c1", 1.0, "s")
+            fsdeps_cache.Hasher = real_hasher
+            e = fsdeps_cache.load("t")
+            check("a file the tool rewrote is stored as it is after the run, not as the run first hashed it",
+                  bool(e) and not fsdeps_cache.stale_inputs(e[0], "k", real_hasher()))
+            with open(path, "w") as f:
+                f.write("a third picture")
+            why = fsdeps_cache.explain(e, "k", real_hasher())
+            check("why a tool runs names its first changed input", why == f"host file {rel}", why)
+            fsdeps_cache.store("t", "k", [], [rel], real_hasher(), "c2", 1.0, "s")
+            e = fsdeps_cache.load("t")
+            diff = fsdeps_cache.changed_between(e[0], e[1]) if len(e) > 1 else []
+            check("two passes compared name the input that differed", diff == [f"host file {rel}"], diff)
+        finally:
+            fsdeps_cache.cache_dir, fsdeps_cache.Hasher = real_dir, real_hasher
+            os.unlink(path)
 
 
 def main():
@@ -153,6 +193,8 @@ def main():
         z2 = fsdeps_cache.file_hash(put("z2", b"no stamp here" + b"\0" * 12 + b"x"))
         check("a NUL run after no stamp keeps its length", z1 != z2)
 
+    stored_hash(a.positive_control, check)
+
     got = listings(a.positive_control)
     check("build/'s top and a scratch home under build/hostui/root are no host input",
           "build/" not in got and SCRATCH + "/" not in got, sorted(got))
@@ -161,7 +203,7 @@ def main():
     if fails:
         print(f"fsdeps_cache_hostcheck: FAILED -- {len(fails)} check(s)")
         return 1
-    print("fsdeps_cache_hostcheck: ok -- 11 checks")
+    print("fsdeps_cache_hostcheck: ok -- 14 checks")
     return 0
 
 

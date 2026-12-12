@@ -974,29 +974,44 @@ def run():
 
 def _cached(picked, full):
     """(tools to run, {name: entry} of those whose inputs are unchanged
-    since they last passed) -- everything runs without the cache or with
-    --full."""
+    since they last passed, {name: why} of those that run) -- everything
+    runs without the cache or with --full."""
     if not CACHE or full:
-        return picked, {}
-    run, hits = [], {}
+        return picked, {}, {}
+    run, hits, why = [], {}, {}
     for t in picked:
         key = fsdeps_cache.tool_key(CACHE["key"], EXTRA_VM_ARGS.get(t[0], []))
-        hit = fsdeps_cache.matching(fsdeps_cache.load(t[0]), key, CACHE["hasher"])
+        entries = fsdeps_cache.load(t[0])
+        hit = fsdeps_cache.matching(entries, key, CACHE["hasher"])
         if hit:
             hits[t[0]] = hit
         else:
             run.append(t)
-    return run, hits
+            why[t[0]] = fsdeps_cache.explain(entries, key, CACHE["hasher"])
+    return run, hits, why
+
+
+def _print_why(why):
+    """Why each tool runs, grouped by its first changed input."""
+    groups = {}
+    for name, reason in sorted(why.items()):
+        first, _, more = reason.partition(" (+")
+        groups.setdefault(first, []).append(name + (f" (+{more}" if more else ""))
+    print("gui_regress: why each runs (its first changed input; fsdeps_cache.py --why NAME --last after):")
+    for first, names in sorted(groups.items(), key=lambda g: (-len(g[1]), g[0])):
+        print(f"  {first}: {', '.join(names)}")
 
 
 def _run_pool(picked, args, disk, fresh_dir, jobs, remote):
     rjobs = remote.jobs if remote else 0
-    to_run, hits = _cached(picked, args.full)
+    to_run, hits, why = _cached(picked, args.full)
     print(f"gui_regress: {len(to_run)} tool(s), each on its own copy of "
           f"{'a fresh image' if fresh_dir or not disk else os.path.basename(disk)}, {jobs} at a time"
           + (f" here and {rjobs} on {remote.host}" if rjobs else "")
-          + (f"; {len(hits)} unchanged since they passed (--full runs them)" if hits else "")
-          + "\n")
+          + (f"; {len(hits)} unchanged since they passed (--full runs them)" if hits else ""))
+    if why:
+        _print_why(why)
+    print()
 
     # Each concurrent tool gets a VM slot, and the slot is what keeps
     # two of them from sharing a pidfile, a serial socket or a QMP port

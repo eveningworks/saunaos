@@ -693,8 +693,11 @@ the rest in the sweep. Each stays a standalone script with its own
   kernel gzipped) while a gzip file with no stamp keeps its raw bytes, two
   files differing only in the commit id hash the same, and `build/`'s top
   and a scratch home under `build/hostui/root/` are no host input while a
-  deeper `build/` folder and `tools/` are. `--positive-control` hashes gzip
-  without decompressing and records every listing: three checks red.
+  deeper `build/` folder and `tools/` are. A file a tool rewrote and read
+  back is stored as it is after the run, and why a tool runs is named in
+  one line and between two passes. `--positive-control` hashes gzip
+  without decompressing, keeps a stamp array's padding, records every
+  listing and stores with the run's own Hasher: five checks red.
 - **`tree_lock_hostcheck.py`** -- the test lock's PreToolUse hook refuses
   every way a source file changes while a test reads the tree, and
   nothing else. Holds the lock, feeds `tree_lock.py hook` 19 tool calls
