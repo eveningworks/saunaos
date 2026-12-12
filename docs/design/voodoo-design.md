@@ -16,9 +16,10 @@ Stage 5 has begun (2026-12-12): a snapshot keeps the card, a swap
 waiting for the retrace and the writes queued behind it included, and
 Descent II's 3Dfx build plays (its opening movie at full speed on the
 ASUS, a level ~25 frames a second there once the CPU's waits for the
-card passed emulated time); Carmageddon, Screamer 2 and
-Redguard are next, each bringing the 2nd TMU or an `lfbMode` format if
-it needs one.
+card passed emulated time), and so does Carmageddon's (no change
+needed; its races ~13 frames a second on the ASUS, card-bound on twice
+Tomb Raider's pixels a frame); Screamer 2 and Redguard are next, each
+bringing the 2nd TMU or an `lfbMode` format if it needs one.
 
 ## The findings that shape the plan
 
@@ -264,6 +265,21 @@ Engine" r1.61) where MAME is silent.
      measuring script's open `{until}`, which rendered the whole picture
      every millisecond the movie wrote it; it looks every 10 ms since,
      and the movie runs at 100%, ~93 pictures a second.
+   - **Carmageddon** (2026-12-12, eXo's Max Pack, `Voodo2C.exe` with
+     the same `glide2x.ovl`): needed nothing -- the logos, the intro
+     movie, the menus, a race with sound, save and load run headless as
+     Descent II does, with its CD. The game polls key state once a
+     frame, so a key script's typed key (30 ms) is missed: it holds them
+     (`{d28}{w150}{u28}`). It picks its intro movie by the clock, so a
+     script that times its keys falls out of step on another machine;
+     one that waits on the screen's pixels (`{until}`) does not. ASUS: the
+     intro and menus at 100%, the movie ~20 pictures a second; a race
+     ~13 frames a second at 100% of real time, the card drawing ~78% of
+     the wall clock (card-bound): a race frame is ~630k pixels against
+     Tomb Raider's ~300k, ~88 cycles a pixel headless. A `--record-3d`
+     started from a snapshot replays as no pixels -- the card's state set
+     before the snapshot is not in it -- so a benchmark records from the
+     start.
 
 ## The speed budget
 
