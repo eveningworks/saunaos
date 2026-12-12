@@ -644,7 +644,8 @@ program's **memory manager** can be EMM386, EMM386 NOEMS, HIMEM alone
 ring 0 by itself, as on real DOS): there a program may switch the CPU itself, with its
 own descriptor tables -- **unreal mode**, so **Ultima VII: The Black Gate** plays from its intro
 into Trinsic with its music, as **Serpent Isle** does past its ship's landing, and DOS/32A's
-and PMODE/W's own raw switch, their code translated as the rest is. **Comanche: Maximum
+and PMODE/W's own raw switch, their code translated as the rest is -- rings 0 to 3, call gates and
+V86 mode under a program's own monitor too, the first stage of running Windows 3.11 itself. **Comanche: Maximum
 Overkill** (its CD version, its disc an .iso given as its CD) flies its demo with sound: its
 NovaLogic extender's expand-down stack is checked as a 386 checks one, and its Windows 95
 update's `COMANCHE.EXE`, a PE whose DOS stub starts the game, runs that stub as DOS does. **Descent** (1.5,
