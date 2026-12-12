@@ -742,9 +742,8 @@ static int ctrl_c(struct dos16 *d) {
     d->conc_ip = (uint16_t)(c->ip - 4);                // the INT 21h stub's BOP, to run the call again
     d->conc_sp = c->r[R_SP].w;
     c->sreg[S_CS] = DOS16_BIOS_SEG;
-    c->ip = DOS16_CTRLC_STUB;
+    c->ip = DOS16_CTRLC_STUB - 2;                      // its INT 23h, run next
     c->flags &= (uint16_t)~F_CF;
-    cpu16_irq_real(c, 0x23);
     return 0;
 }
 
@@ -808,8 +807,7 @@ static int critical(struct dos16 *d, uint8_t fn, char drive) {
     c->r[R_BP].w = DOS16_DATA_SEG;
     c->r[R_SI].w = DOS16_MSCD_OFF;
     c->sreg[S_CS] = DOS16_BIOS_SEG;
-    c->ip = DOS16_CRIT_STUB;
-    cpu16_irq_real(c, 0x24);
+    c->ip = DOS16_CRIT_STUB - 2;                       // its INT 24h, run next
     return 0;
 }
 
@@ -1645,6 +1643,18 @@ static void free_owned(struct dos16 *d, uint16_t psp) {
     }
 }
 
+// Whether linear `lin` lies in a block of conventional memory `psp` owns.
+static int owns_linear(struct dos16 *d, uint16_t psp, uint32_t lin) {
+    struct mcb m;
+    for (uint16_t seg = DOS16_FIRST_MCB; mcb_read(d, seg, &m) == 0;) {
+        uint32_t lo = at((uint16_t)(seg + 1), 0);
+        if (m.owner == psp && lin >= lo && lin < lo + ((uint32_t)m.size << 4)) return 1;
+        if (m.sig == 'Z') break;
+        seg = (uint16_t)(seg + 1 + m.size);
+    }
+    return 0;
+}
+
 void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     struct cpu16 *c = &d->cpu;
     uint16_t psp = d->psp;
@@ -1657,6 +1667,10 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
         d->emm_probe_psp = 0;
     }
     command16_ended(d, psp);
+    // A program ending inside its own V86 monitor or protected mode (INT 21h 4Ch reflected from V86 mode,
+    // Ctrl-C) takes its IDT with its memory: the CPU goes back to real mode, or the next interrupt would
+    // run through freed memory. A monitor that stays -- resident, or a driver's -- keeps the machine as it is.
+    if ((c->vm || c->gpm) && how != DOS16_END_RESIDENT && owns_linear(d, psp, c->idtr.base)) cpu16_set_real(c, 1);
     if (how == DOS16_END_RESIDENT) dosdpmi16_resident(d, psp);   // a DPMI client stays, in real mode
     else dosdpmi16_ended(d, psp);                      // a DPMI client's end: real mode, its selectors gone
     if (parent == psp || parent < DOS16_FIRST_MCB || parent >= DOS16_MEM_TOP - 0x10) {

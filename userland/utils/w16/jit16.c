@@ -776,7 +776,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
     // program's own protected mode's single-step trap is armed: the interpreter traps after each
     // instruction (cpu16.c run()).
     if (j->off || c->fault || c->exited || (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) ||
-        ((c->real || c->gpm) && (c->flags & F_TF)))
+        ((c->real || c->gpm) && (c->flags & F_TF)) || jit_interp_only(c))
         return 0;
     // BACK TO THE RUN LOOP AT EVERY TICK (CPU16_TICK_STEPS instructions), however many blocks are
     // left to run: the tick is what plays a wave buffer to its end and marks it done, and a game
@@ -795,6 +795,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
         if (!b) {
             // The DPMI host's stubs, which a far transfer or INT n taken in a block may reach: never translated.
             if (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) break;
+            if (jit_interp_only(c)) break;   // a block that ended in V86 mode or an outer ring (an IRET)
             uint32_t avail;
             const uint8_t *host = cpu16_code_at(c, c->ip, &avail);
             if (!host) break;

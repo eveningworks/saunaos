@@ -105,8 +105,11 @@ enum { DOS16_EXT_DPMI, DOS16_EXT_XMS, DOS16_EXT_EMS, DOS16_EXT_KINDS };   // the
 #define DOS16_MOUSE_H33  0x0770u
 #define DOS16_MOUSE_HPS2 0x0774u
 // Where a program's INT 23h handler returns: its BOP judges IRET, RETF with CF clear and RETF with CF set.
-#define DOS16_CTRLC_STUB 0x0778u
-#define DOS16_CRIT_STUB  0x077Cu    // ...and INT 24h's, its reply in AL
+// The two bytes before it are the guest's own INT 23h, which DOS runs rather than the host raising it: a V86
+// monitor must see the instruction to reflect it (cpu16.h's vm).
+#define DOS16_CTRLC_STUB 0x077Au
+#define DOS16_CRIT_STUB  0x077Fu    // ...and INT 24h's, its reply in AL, INT 24h before it the same way
+#define DOS16_INT09_STUB 0x0710u    // INT 09h's handler: its BOP, then INT 1Bh when the BOP set CF (Ctrl+Break)
 
 // A DOS run's end, for the window and the host check.
 enum dos16_state { DOS16_RUNNING, DOS16_ENDED, DOS16_STOPPED };

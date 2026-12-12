@@ -1342,7 +1342,7 @@ and lets the extender do its own switch.
   better and times itself by the PIT -- with `--cycles` until stage 5's
   panel gives each program its own.
 
-## A DOS program's own protected mode is a third CPU mode that reads the program's tables, at CPL 0
+## A DOS program's own protected mode is a third CPU mode that reads the program's tables
 
 Chosen by the maintainer 2026-12-07 (scope: unreal mode AND the raw
 switch, wider than the recommended unreal-only), the shape decided by
@@ -1366,10 +1366,12 @@ Voodoo for unreal mode, DOS/32A and PMODE/W for their raw switch.
   as a paragraph after the switch; so a load fills it at once, a switch
   first makes every register's current, and real mode's loads write
   only the base.
-- **CPL 0 only.** Gates, privilege changes, task switches and paging
-  stop the program, named, instead of being emulated: every program met
-  runs at ring 0, and each of those is a large piece (DOSBox's CPU is
-  thousands of lines of them) with no program asking for it yet.
+- **CPL 0 only, at first.** Gates, privilege changes, task switches and
+  paging stopped the program, named, instead of being emulated: every
+  program met ran at ring 0, and each is a large piece (DOSBox's CPU is
+  thousands of lines of them) with no program asking for it yet. Real
+  Windows 3.11 asked (2026-12-12, the next entry): rings, call gates
+  and V86 mode are emulated now; task switches and paging still stop.
 - **INT 0Dh only when the program hooked it.** A 386 raises #GP in real
   mode through vector 0Dh, which unreal-mode managers hook to restore
   their limits. Unhooked, 0Dh is IRQ 5's BIOS stub, whose IRET retries
@@ -1381,6 +1383,34 @@ Voodoo for unreal mode, DOS/32A and PMODE/W for their raw switch.
   flush per switch would have thrown its translations away constantly.
   The mode itself was interpreted when built and is translated since
   (the next entry).
+
+## Real Windows 3.11 runs on our own CPU grown into a whole 386, beside w16
+
+Chosen by the maintainer 2026-12-12 ("plan, then build stage 1"),
+reversing `dos-design.md`'s "Not planned" line for Windows 3.x's own
+enhanced mode. w16 stays the way a Windows program runs as a SaunaOS
+window (NTVDM's WOW shape); a real Windows runs whole, in a DOS window,
+for what w16 cannot run -- a program that wants a VxD or a driver of
+its own -- and as a reference machine inside SaunaOS.
+
+- **DOSBox's shape, not 86Box's.** DOSBox runs Windows 3.1 and for
+  Workgroups 3.11 in enhanced mode over an emulated DOS, so our INT 21h
+  in C stays; booting real MS-DOS (86Box, PCem) would throw away the DOS
+  layer for one program. The cost lands in `cpu16`: rings, V86 mode and
+  paging, the pieces the previous entry left out.
+- **Enhanced mode because there is no other.** The local set is for
+  Workgroups 3.11, which has no standard mode (no `KRNL286.EXE`), so
+  the cheaper route through DOSX is closed.
+- **V86 mode reuses real mode's addressing** (`real` set, `gpm` clear,
+  `vm` set) rather than a fourth mode of its own: a paragraph is a
+  paragraph either way, and the BOP that reaches DOS from the vector
+  table must work in both -- what differs is only where an interrupt,
+  a sensitive instruction and port I/O go, which `vm` decides.
+- **The JIT stays out of V86 mode and the outer rings** until the speed
+  stage: their CLI, STI, PUSHF, POPF, INT n, IRET and port I/O trap by
+  IOPL and the I/O bitmap, and a translator that compiled them as real
+  mode's would run past the monitor without a sound (the v86mon check's
+  "the JIT runs V86 mode" control shows it).
 
 ## The JIT trusts the program's own selectors until a load changes a hidden descriptor
 

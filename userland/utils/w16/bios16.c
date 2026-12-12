@@ -5,8 +5,10 @@
 // Every vector starts out pointing at its own stub in the BIOS segment,
 // `C4 C4 01 nn CF` -- BOP INT nn, then IRET -- so a program can read a vector,
 // replace it, and chain to the old one, and the chain still ends in C here
-// (NTVDM's shape). The timer's INT 8 alone is longer guest code around its
-// BOP, so the INT 1Ch it calls is the program's to hook. A service returns its flags into the FLAGS word the INT
+// (NTVDM's shape). The timer's INT 8 and the keyboard's INT 9 are longer guest
+// code around their BOPs, so the INT 1Ch and INT 1Bh they issue are the
+// program's to hook -- and a V86 monitor's to see trap, as DOS's INT 23h and
+// INT 24h are (dos16.h's DOS16_CTRLC_STUB). A service returns its flags into the FLAGS word the INT
 // pushed (bios16_ret_flag()), since the stub's IRET restores those.
 #include "dos16.h"
 #include "dpmi16.h"   // g_w16_trace
@@ -57,6 +59,16 @@ void bios16_init(struct dos16 *d) {
                                      0xCF };
     memcpy(bios + INT08_OFF, int08, sizeof int08);
     wr16(d, 0x08 * 4, INT08_OFF);
+    // The keyboard's: Ctrl+Break's INT 1Bh issued by the handler's code, as the IBM BIOS's INT 09h does it,
+    // when its BOP leaves CF set (the handler's own flags: the interrupted code's are on the stack).
+    static const uint8_t int09[] = { 0xC4, 0xC4, DOS16_BOP_INT, 0x09,   // BOP: the scan code
+                                     0x73, 0x02,                        // jnc +2
+                                     0xCD, 0x1B,                        // INT 1Bh
+                                     0xCF };
+    _Static_assert(INT08_OFF + 13 <= DOS16_INT09_STUB && DOS16_INT09_STUB + sizeof int09 <= DOS16_MOUSE_STUB,
+                   "INT 09h's handler lies between the timer's and the mouse's");
+    memcpy(bios + DOS16_INT09_STUB, int09, sizeof int09);
+    wr16(d, 0x09 * 4, DOS16_INT09_STUB);
     // The mouse's IRQ 12, guest code too: a program's handler is a far call from it, INT 33h's with the
     // registers the BOP set (BP nonzero: call it), then the PS/2 BIOS's with its four words pushed.
     static const uint8_t int74[] = {
@@ -75,11 +87,12 @@ void bios16_init(struct dos16 *d) {
     _Static_assert(DOS16_MOUSE_STUB + sizeof int74 <= DOS16_MOUSE_H33, "the IRQ 12 stub fits below its pointers");
     memcpy(bios + DOS16_MOUSE_STUB, int74, sizeof int74);
     wr16(d, 0x74 * 4, DOS16_MOUSE_STUB);
-    _Static_assert(DOS16_MOUSE_HPS2 + 4 <= DOS16_CTRLC_STUB, "INT 23h's return lies past the mouse's pointers");
-    static const uint8_t conc[] = { 0xC4, 0xC4, DOS16_BOP_CTRLC }, crit[] = { 0xC4, 0xC4, DOS16_BOP_CRIT };
-    _Static_assert(DOS16_CTRLC_STUB + sizeof conc <= DOS16_CRIT_STUB, "INT 24h's return lies past INT 23h's");
-    memcpy(bios + DOS16_CTRLC_STUB, conc, sizeof conc);
-    memcpy(bios + DOS16_CRIT_STUB, crit, sizeof crit);
+    // INT 23h and INT 24h as DOS issues them, each returning to the BOP that judges the reply.
+    static const uint8_t conc[] = { 0xCD, 0x23, 0xC4, 0xC4, DOS16_BOP_CTRLC }, crit[] = { 0xCD, 0x24, 0xC4, 0xC4, DOS16_BOP_CRIT };
+    _Static_assert(DOS16_MOUSE_HPS2 + 4 <= DOS16_CTRLC_STUB - 2, "INT 23h's stub lies past the mouse's pointers");
+    _Static_assert(DOS16_CTRLC_STUB + 3 <= DOS16_CRIT_STUB - 2, "INT 24h's stub lies past INT 23h's");
+    memcpy(bios + DOS16_CTRLC_STUB - 2, conc, sizeof conc);
+    memcpy(bios + DOS16_CRIT_STUB - 2, crit, sizeof crit);
     memcpy(bios + FONT_OFF, vga16_font, sizeof vga16_font);
     memcpy(bios + FONT14_OFF, vga16_font14, sizeof vga16_font14);
     memcpy(bios + FONT8_OFF, vga16_font8, sizeof vga16_font8);

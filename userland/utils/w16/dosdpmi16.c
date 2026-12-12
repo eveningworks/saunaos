@@ -532,7 +532,7 @@ int dosdpmi16_int2f(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint16_t ax = c->r[R_AX].w;
     if (ax >> 8 == 0x15) return cdrom16_int2f(d);       // MSCDEX's family
-    if (ax == 0x1687 && !d->no_dpmi) {
+    if (ax == 0x1687 && !d->no_dpmi && !c->vm) {          // none under a program's own V86 monitor
         c->r[R_AX].w = 0;
         c->r[R_BX].w = 1;                                 // 32-bit programs
         c->r[R_CX].w = (uint16_t)((c->r[R_CX].w & 0xFF00) | (c->cpu386 ? 3 : 4));   // the Processor
@@ -1398,7 +1398,7 @@ static int routed(struct dos16 *d, unsigned k) {
 // DOS16_BOP_RMCB's callback, DOS16_BOP_PMEXC's exception.
 int dosdpmi16_bop(struct dos16 *d, uint8_t bop, uint8_t n) {
     struct cpu16 *c = &d->cpu;
-    if (bop == DOS16_BOP_DPMI && n == SUB_ENTRY) return c->real ? mode_switch(d) : -1;
+    if (bop == DOS16_BOP_DPMI && n == SUB_ENTRY) return c->real && !c->vm ? mode_switch(d) : -1;
     if (!d->dpmi) {
         cpu16_set_fault(c, FAULT_API, "DPMI: a host call with no DPMI program running");
         return -1;

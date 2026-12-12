@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 240 | 364 |
+| [The GUI](#the-gui) | 243 | 365 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **667** | **1090** |
+| **Total** | **670** | **1091** |
 <!-- END at-a-glance -->
 
 
@@ -760,7 +760,10 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)
-- [ ] A DOS program's own protected mode is CPL 0 alone: a gate, a privilege change or paging stops it
+- [ ] A DOS program's own protected mode has no paging or task switches: CR0.PG, a task gate, a TSS as a far target or IRET with NT stops it
+- [ ] Windows 3.11's own enhanced mode, stage 2: paging and CONFIG.SYS's DEVICE= -- the real EMM386.EXE running a DOS game
+- [ ] Windows 3.11's own enhanced mode, stage 3: WIN.COM through WIN386.EXE to Program Manager in a DOS window
+- [ ] Windows 3.11's own enhanced mode, stage 4: the JIT under paging, in V86 mode and in the outer rings
 - [ ] DPMI has no 1.0 functions, and a program that switches while a resident client (RTM) holds the host is refused
 - [ ] DOS from 16-bit protected mode lacks INT 33h's pointer calls, INT 10h's 11h, 1Bh and VBE's 4Fh, and EXEC; none for 32-bit clients
 - [ ] DOS's VESA lacks the 16-colour 104h and 106h, VBE 3.0's refresh rates and stereo, and a hardware cursor
@@ -788,7 +791,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
 - [ ] DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 
-*49 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*50 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

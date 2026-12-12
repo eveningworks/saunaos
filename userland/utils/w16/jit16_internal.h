@@ -43,8 +43,13 @@ struct jspin {
 uint32_t jit16_spin(struct cpu16 *c, struct jspin *s, uint64_t done);
 
 // The mode a block is made in, its key's: 0 w16's own protected mode (a Win16 or DPMI program's), 1 real
-// mode, 2 the program's own protected mode (cpu16.h's gpm), whose selectors are its tables'.
-static inline uint8_t jit_mode(const struct cpu16 *c) { return c->real ? 1 : c->gpm ? 2 : 0; }
+// mode, 2 the program's own protected mode (cpu16.h's gpm) at CPL 0, whose selectors are its tables'; 3
+// V86 mode and 4 an outer ring of gpm, never translated (jit_interp_only()), so no block of theirs exists.
+static inline uint8_t jit_mode(const struct cpu16 *c) { return c->vm ? 3 : c->real ? 1 : c->gpm ? (c->cpl ? 4 : 2) : 0; }
+
+// V86 MODE AND AN OUTER RING ARE THE INTERPRETER'S: their CLI, STI, PUSHF, POPF, INT n, IRET and port
+// I/O trap to the program's ring 0 by IOPL and the I/O bitmap, which no translator here compiles in.
+static inline int jit_interp_only(const struct cpu16 *c) { return c->vm || (c->gpm && c->cpl); }
 
 // An operand a block reads from guest memory as it runs instead of compiling it in -- an immediate
 // or displacement the program rewrites (jit16.c) -- by its arena offset: a store that lands inside

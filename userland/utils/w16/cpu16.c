@@ -62,6 +62,7 @@ const char *cpu16_fault_name(int kind) {
     case FAULT_HALT:  return "halted";
     case FAULT_NP:    return "segment not present";
     case FAULT_W16:   return "not supported by w16";
+    case FAULT_DF:    return "double fault";
     default:          return "no fault";
     }
 }
@@ -112,6 +113,7 @@ static const struct cpu16_desc *desc_of(struct cpu16 *c, uint16_t sel) {
 // expand-down do not: real mode's code and stack here are 16-bit, and its segments grow up, until
 // protected mode loads them again.
 static const struct cpu16_desc *rm_fill(struct cpu16 *c, struct cpu16_desc *slot, uint16_t seg) {
+    if (c->vm) slot->dpl = 3;                     // a V86 load writes DPL 3; real mode's keep the cache's
     slot->lin = c->lin_origin + ((uint32_t)seg << 4);
     slot->base = 0;
     slot->kind = D_DATA;
@@ -132,6 +134,8 @@ static const struct cpu16_desc *sel_desc(struct cpu16 *c, uint16_t sel) {
 void cpu16_set_real(struct cpu16 *c, int on) {
     c->real = (uint8_t)(on != 0);
     c->gpm = 0;
+    c->vm = 0;
+    c->cpl = 0;
     c->gdtr = (struct cpu16_table){ 0, 0xFFFF };   // the tables a 386 holds after reset, until an LGDT or LIDT
     c->idtr = (struct cpu16_table){ 0, 0x03FF };
     for (int s = 0; s < CPU16_SREGS; s++) {
@@ -228,13 +232,14 @@ static uint32_t gd_limit(const uint8_t *e) {
 // kinds; the loads check those bits themselves.
 static void gpm_parse(const uint8_t *e, struct cpu16_desc *slot) {
     uint8_t acc = e[5];
-    *slot = (struct cpu16_desc){ .lin = gd_base(e), .limit = gd_limit(e),
+    *slot = (struct cpu16_desc){ .lin = gd_base(e), .limit = gd_limit(e), .dpl = (uint8_t)(acc >> 5 & 3),
                                  .flags = (uint8_t)(CPU16_DF_LIN | (e[6] & 0x40 ? CPU16_DF_BIG : 0)) };
     if (!(acc & 0x10)) return;
     int code = acc & 8;
     if (!(acc & 0x80)) { slot->kind = D_ABSENT; slot->flags |= code ? CPU16_DF_CODE : 0; return; }
     slot->kind = code ? D_CODE : D_DATA;
     if (!code && (acc & 4)) slot->flags |= CPU16_DF_DOWN;
+    if (code && (acc & 4)) slot->flags |= CPU16_DF_CONF;
 }
 
 // `sel` in the program's tables, written into `slot`; NULL for the null selector or one past its table.
@@ -629,24 +634,31 @@ static void fault_err(struct cpu16 *c, int kind, uint16_t err, const char *why) 
 // selector's: a register may hold another selector in between.
 static void gpm_hidden(struct cpu16 *c, const struct cpu16_desc *was, const struct cpu16_desc *now) {
     if (was->lin != now->lin || was->limit != now->limit || was->kind != now->kind || was->flags != now->flags ||
-        was->base != now->base)
+        was->base != now->base || was->dpl != now->dpl)
         cpu16_desc_changed(c);
 }
 
+// The null selector `sel` (0 to 3) into a data segment register of the program's own protected mode.
+static void gpm_null(struct cpu16 *c, int s, uint16_t sel) {
+    struct cpu16_desc was = c->rm[s];
+    c->sreg[s] = sel;
+    c->rm[s].kind = D_FREE;                        // unusable; its base and limit stay, as a 386's cache
+    c->rm[s].flags = 0;                            // keeps them for real mode's next load
+    c->rm[s].base = 0;
+    c->segc[s] = &c->rm[s];
+    c->segc_sel[s] = sel;
+    gpm_hidden(c, &was, &c->rm[s]);
+}
+
 // A segment load in the program's own protected mode: its table's entry read into the register's hidden
-// descriptor now, checked as a 386 checks it at CPL 0.
+// descriptor now, checked as a 386 checks it -- SS at exactly CPL, data and readable code no more
+// privileged than CPL and the selector's RPL (conforming code is readable from any level).
 static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
     char why[80];
     struct cpu16_desc was = c->rm[s];
     if (!(sel & 0xFFFC)) {                         // the null selector: legal until used, but never in SS
         if (s == S_SS) { fault_err(c, FAULT_GP, 0, "loading the null selector into SS"); return -1; }
-        c->sreg[s] = sel;
-        c->rm[s].kind = D_FREE;                    // unusable; its base and limit stay, as a 386's cache
-        c->rm[s].flags = 0;                        // keeps them for real mode's next load
-        c->rm[s].base = 0;
-        c->segc[s] = &c->rm[s];
-        c->segc_sel[s] = sel;
-        gpm_hidden(c, &was, &c->rm[s]);
+        gpm_null(c, s, sel);
         return 0;
     }
     const uint8_t *e = gpm_entry(c, sel);
@@ -654,6 +666,12 @@ static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
     int code = acc & 8, ok = e && (acc & 0x10) && (s == S_SS ? !code && (acc & 2) : !code || (acc & 2));
     if (!ok) {
         snprintf(why, sizeof why, "loading selector %04x into a segment register", sel);
+        fault_err(c, FAULT_GP, sel & 0xFFFC, why);
+        return -1;
+    }
+    unsigned dpl = acc >> 5 & 3, rpl = sel & 3, eff = rpl > c->cpl ? rpl : c->cpl;
+    if (s == S_SS ? rpl != c->cpl || dpl != c->cpl : !(code && (acc & 4)) && dpl < eff) {
+        snprintf(why, sizeof why, "loading selector %04x (DPL %u) into a segment register at CPL %u", sel, dpl, c->cpl);
         fault_err(c, FAULT_GP, sel & 0xFFFC, why);
         return -1;
     }
@@ -998,6 +1016,8 @@ static void set_cs32(struct cpu16 *c, int big) {
 // The offset is 32 bits only into a 32-bit code segment, or one whose
 // limit is past 64 KiB; anything else must fit 16.
 static void gpm_far(struct cpu16 *c, uint16_t sel, uint32_t off);
+static void gpm_call(struct cpu16 *c, int o32, uint16_t sel, uint32_t off);
+static void gpm_ret(struct cpu16 *c, int o32, unsigned pop);
 
 static void far_jump(struct cpu16 *c, uint16_t sel, uint32_t off) {
     if (c->real) {
@@ -1075,6 +1095,7 @@ static void far_jump32(struct cpu16 *c, uint16_t sel, uint32_t off) {
 }
 
 static void far_return(struct cpu16 *c, unsigned pop) {
+    if (c->gpm) { gpm_ret(c, 0, pop); return; }
     uint16_t ip = cpu16_pop(c);
     uint16_t cs = cpu16_pop(c);
     sp_add(c, (int32_t)pop);
@@ -1082,6 +1103,7 @@ static void far_return(struct cpu16 *c, unsigned pop) {
 }
 
 static void far_return32(struct cpu16 *c, unsigned pop) {
+    if (c->gpm) { gpm_ret(c, 1, pop); return; }
     uint32_t ip = pop32(c);
     uint16_t cs = (uint16_t)pop32(c);
     sp_add(c, (int32_t)pop);
@@ -1089,6 +1111,7 @@ static void far_return32(struct cpu16 *c, unsigned pop) {
 }
 
 static void far_call(struct cpu16 *c, struct insn *in, uint16_t sel, uint32_t off) {
+    if (c->gpm) { gpm_call(c, in->o32, sel, off); return; }
     if (in->o32) {
         push32(c, c->sreg[S_CS]);
         push32(c, c->ip);
@@ -1112,12 +1135,31 @@ static void jump_near(struct cpu16 *c, const struct insn *in, uint32_t target) {
 
 // The FLAGS bits a program can set and read back. Real mode keeps IOPL and NT as a 386 does -- how a
 // program tells a 386 from a 286, whose real mode holds them clear (DOS/4GW refuses a 286).
-// The program's own protected mode runs at CPL 0, which sets them as freely.
+// The program's own protected mode sets them as freely at CPL 0 (popped_flags() limits the rest).
 static inline uint16_t fmask(const struct cpu16 *c) { return c->real || c->gpm ? 0x7FD5 : 0x0FD5; }
 
-// A popped FLAGS word: real mode's through cpu16_real_flags() (V86's fixed IOPL), protected mode's masked.
+static inline unsigned iopl(const struct cpu16 *c) { return c->flags >> 12 & 3; }
+
+// A popped FLAGS word: real mode's through cpu16_real_flags() (the V86 face's fixed IOPL), protected
+// mode's masked. In V86 mode IOPL stays (it is 3, or POPF and IRET never got here); in the program's own
+// protected mode above CPL 0 IOPL stays too, and IF unless CPL is within IOPL -- silently, as a 386.
 static inline uint16_t popped_flags(const struct cpu16 *c, uint32_t v) {
-    return c->real ? cpu16_real_flags(c, (uint16_t)v) : (uint16_t)((v & fmask(c)) | 0x0002);
+    if (c->vm) return (uint16_t)((v & 0x4FD5) | (c->flags & 0x3000) | 0x0002);
+    if (c->real) return cpu16_real_flags(c, (uint16_t)v);
+    uint16_t f = (uint16_t)((v & fmask(c)) | 0x0002);
+    if (!c->gpm || !c->cpl) return f;
+    uint16_t keep = (uint16_t)(0x3000 | (c->cpl > iopl(c) ? F_IF : 0));
+    return (uint16_t)((f & ~keep) | (c->flags & keep));
+}
+
+// CLI and STI may run: always in real mode and w16's own protected mode; in V86 mode and the program's
+// own protected mode only at a CPL within IOPL (V86 mode is CPL 3).
+static inline int if_allowed(const struct cpu16 *c) { return !(c->vm || c->gpm) || c->cpl <= iopl(c); }
+
+// A #GP with error code 0, for the program's own handler: what V86 mode and an outer ring may not do.
+static void gp0(struct cpu16 *c, const char *why) {
+    if (c->fault) return;
+    cpu16_set_fault(c, FAULT_GP, why);
 }
 
 // Real mode's INT n: FLAGS, CS and IP pushed, IF and TF cleared, CS:IP from the vector at 0000:n*4.
@@ -1141,37 +1183,28 @@ static void interrupt_real(struct cpu16 *c, uint8_t n) {
 
 // --- the program's own protected mode (gpm, cpu16.h) --------------------------------
 
-// CS loaded from the program's table for a transfer to sel:off, checked as a 386 checks a far JMP at
-// CPL 0. A gate (call, task) is w16's stop: everything here runs at one privilege level.
-static void gpm_far(struct cpu16 *c, uint16_t sel, uint32_t off) {
-    char why[80];
-    const uint8_t *e = (sel & 0xFFFC) ? gpm_entry(c, sel) : 0;
-    if (!e) {
-        snprintf(why, sizeof why, "far transfer to bad selector %04x", sel);
-        fault_err(c, FAULT_GP, sel & 0xFFFC, why);
-        return;
-    }
-    if (!(e[5] & 0x10)) {
-        snprintf(why, sizeof why, "far transfer through a gate or TSS (selector %04x), which w16 does not run", sel);
-        cpu16_set_fault(c, FAULT_W16, why);
-        return;
-    }
-    if (!(e[5] & 8)) {
-        snprintf(why, sizeof why, "far transfer to data selector %04x", sel);
-        fault_err(c, FAULT_GP, sel & 0xFFFC, why);
-        return;
-    }
-    if (!(e[5] & 0x80)) {
-        snprintf(why, sizeof why, "far transfer to selector %04x, not present", sel);
-        fault_err(c, FAULT_NP, sel & 0xFFFC, why);
-        return;
-    }
-    if (off > gd_limit(e)) { fault_err(c, FAULT_GP, 0, "far transfer past the code segment"); return; }
+// What a 386 would raise while already switching stacks or delivering -- #TS, a fault on the new stack,
+// a double fault: the program ends, named, the fault it met kept in the reason.
+static void gpm_stop(struct cpu16 *c, const char *what) {
+    char why[96];
+    snprintf(why, sizeof why, "%s%s%.60s", what, c->fault ? ": " : "", c->fault ? c->fault_why : "");
+    c->fault = FAULT_NONE;
+    cpu16_set_fault(c, FAULT_DF, why);
+}
+
+// SS's offset `k` bytes above the stack pointer, wrapping as the stack's size does.
+static uint32_t sp_off(struct cpu16 *c, uint32_t k) {
+    uint32_t v = sp_get(c) + k;
+    return ss_big(c) ? v : (uint16_t)v;
+}
+
+// CS loaded from the program's table entry `e`: its RPL the CPL, as a 386 makes it.
+static void gpm_set_cs(struct cpu16 *c, const uint8_t *e, uint16_t sel, uint32_t off) {
     struct cpu16_desc was = c->rm[S_CS];
     gpm_parse(e, &c->rm[S_CS]);
-    c->sreg[S_CS] = sel;
+    c->sreg[S_CS] = (uint16_t)((sel & 0xFFFC) | c->cpl);
     c->segc[S_CS] = &c->rm[S_CS];
-    c->segc_sel[S_CS] = sel;
+    c->segc_sel[S_CS] = c->sreg[S_CS];
     gpm_hidden(c, &was, &c->rm[S_CS]);
     c->fetch_gen = c->desc_gen - 1;               // the same selector may name a new descriptor
     c->ip = off;
@@ -1179,46 +1212,397 @@ static void gpm_far(struct cpu16 *c, uint16_t sel, uint32_t off) {
     c->jit_probe = 1;
 }
 
-// Vector n through the program's IDT: FLAGS, CS and the return (E)IP pushed -- with the error code
-// `err` when it is not negative -- as the gate's size says, then IF (an interrupt gate's) and TF
-// cleared. 0, or -1 with no fault set when the IDT has no usable gate: the caller decides what that is.
-static int gpm_deliver(struct cpu16 *c, uint8_t n, uint32_t ret_ip, int32_t err) {
+// The stack the TSS holds for ring `pl` (SS0:ESP0 and its kin, a 286 TSS's words or a 386 one's), or -1
+// with the stop set: a 386's #TS.
+static int tss_stack(struct cpu16 *c, unsigned pl, uint16_t *ss, uint32_t *esp) {
+    int big = c->tss.flags & CPU16_DF_BIG;
+    uint32_t at = big ? 4 + pl * 8 : 2 + pl * 4, need = big ? 6 : 4;
+    const uint8_t *p = (c->tr & 0xFFFC) && at + need - 1 <= c->tss.limit ? cpu16_linear_ptr(c, c->tss.lin + at, need) : 0;
+    if (!p) {
+        char why[80];
+        snprintf(why, sizeof why, "invalid TSS: no stack for ring %u (task register %04x)", pl, c->tr);
+        gpm_stop(c, why);
+        return -1;
+    }
+    *esp = big ? (uint32_t)(p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24) : (uint32_t)(p[0] | p[1] << 8);
+    *ss = big ? (uint16_t)(p[4] | p[5] << 8) : (uint16_t)(p[2] | p[3] << 8);
+    return 0;
+}
+
+// Onto ring `pl`'s stack SS:ESP from the TSS (tss_stack()), CPL becoming `pl`: 0, or -1 with the stop set.
+static int gpm_inward(struct cpu16 *c, unsigned pl, uint16_t ss, uint32_t esp) {
+    c->cpl = (uint8_t)pl;
+    if (gpm_load(c, S_SS, ss) < 0) { gpm_stop(c, "invalid TSS: its stack selector"); return -1; }
+    c->r[R_SP].e = esp;
+    return 0;
+}
+
+// After a return outward: DS, ES, FS and GS made null where they hold data or non-conforming code more
+// privileged than the new CPL, so ring 3 cannot keep a ring-0 segment.
+static void gpm_outward(struct cpu16 *c) {
+    static const int segs[] = { S_ES, S_DS, S_FS, S_GS };
+    for (unsigned i = 0; i < sizeof segs / sizeof *segs; i++) {
+        const struct cpu16_desc *d = seg_desc(c, segs[i]);
+        if (d && d->kind != D_FREE && !(d->kind == D_CODE && (d->flags & CPU16_DF_CONF)) && d->dpl < c->cpl)
+            gpm_null(c, segs[i], 0);
+    }
+}
+
+// The entry of a far JMP or CALL's selector: a code segment, or a call gate, or NULL with the fault
+// set. A task gate or a TSS -- a task switch -- is w16's stop.
+static const uint8_t *gpm_target(struct cpu16 *c, uint16_t sel) {
+    char why[96];
+    const uint8_t *e = (sel & 0xFFFC) ? gpm_entry(c, sel) : 0;
+    if (!e) {
+        snprintf(why, sizeof why, "far transfer to bad selector %04x", sel);
+        fault_err(c, FAULT_GP, sel & 0xFFFC, why);
+        return 0;
+    }
+    unsigned type = e[5] & 0x1F;
+    if (type == 0x01 || type == 0x03 || type == 0x05 || type == 0x09 || type == 0x0B) {
+        snprintf(why, sizeof why, "far transfer to a task (selector %04x), which w16 does not run", sel);
+        cpu16_set_fault(c, FAULT_W16, why);
+        return 0;
+    }
+    if (type != 0x04 && type != 0x0C && (type & 0x18) != 0x18) {
+        snprintf(why, sizeof why, "far transfer to data selector %04x", sel);
+        fault_err(c, FAULT_GP, sel & 0xFFFC, why);
+        return 0;
+    }
+    return e;
+}
+
+// The code segment `e` (selector `sel`) as a far JMP or CALL reaches it without a gate, as a 386 checks
+// it: non-conforming at exactly CPL with RPL no higher, conforming at CPL or more privileged. 0, or -1
+// with the fault set.
+static int gpm_code_ok(struct cpu16 *c, const uint8_t *e, uint16_t sel, uint32_t off) {
+    char why[96];
+    unsigned dpl = e[5] >> 5 & 3;
+    if (e[5] & 4 ? dpl > c->cpl : dpl != c->cpl || (sel & 3) > c->cpl) {
+        snprintf(why, sizeof why, "far transfer to selector %04x (DPL %u) at CPL %u", sel, dpl, c->cpl);
+        fault_err(c, FAULT_GP, sel & 0xFFFC, why);
+        return -1;
+    }
+    if (!(e[5] & 0x80)) {
+        snprintf(why, sizeof why, "far transfer to selector %04x, not present", sel);
+        fault_err(c, FAULT_NP, sel & 0xFFFC, why);
+        return -1;
+    }
+    if (off > gd_limit(e)) { fault_err(c, FAULT_GP, 0, "far transfer past the code segment"); return -1; }
+    return 0;
+}
+
+// A call gate `e` (selector `sel`) as a far JMP or CALL takes it: its DPL admits CPL and RPL, its target
+// a present code segment at CPL or more privileged. The target's entry, its selector and offset, the
+// gate's size (1: a 386 gate's dwords) and parameter count; NULL with the fault set.
+static const uint8_t *gpm_gate(struct cpu16 *c, const uint8_t *e, uint16_t sel, uint16_t *tsel, uint32_t *toff,
+                               int *g32, unsigned *params) {
+    char why[96];
+    unsigned gdpl = e[5] >> 5 & 3;
+    if (gdpl < c->cpl || gdpl < (sel & 3u)) {
+        snprintf(why, sizeof why, "call gate %04x (DPL %u) at CPL %u", sel, gdpl, c->cpl);
+        fault_err(c, FAULT_GP, sel & 0xFFFC, why);
+        return 0;
+    }
+    if (!(e[5] & 0x80)) {
+        snprintf(why, sizeof why, "call gate %04x not present", sel);
+        fault_err(c, FAULT_NP, sel & 0xFFFC, why);
+        return 0;
+    }
+    *g32 = (e[5] & 0x1F) == 0x0C;
+    *tsel = (uint16_t)(e[2] | e[3] << 8);
+    *toff = (uint32_t)(e[0] | e[1] << 8) | (*g32 ? (uint32_t)(e[6] | e[7] << 8) << 16 : 0);
+    *params = e[4] & 0x1F;
+    const uint8_t *t = (*tsel & 0xFFFC) ? gpm_entry(c, *tsel) : 0;
+    if (!t || (t[5] & 0x18) != 0x18 || (t[5] >> 5 & 3u) > c->cpl) {
+        snprintf(why, sizeof why, "call gate %04x leads to selector %04x, no code segment at CPL %u or below", sel,
+                 *tsel, c->cpl);
+        fault_err(c, FAULT_GP, *tsel & 0xFFFC, why);
+        return 0;
+    }
+    if (!(t[5] & 0x80)) {
+        snprintf(why, sizeof why, "call gate %04x leads to selector %04x, not present", sel, *tsel);
+        fault_err(c, FAULT_NP, *tsel & 0xFFFC, why);
+        return 0;
+    }
+    if (*toff > gd_limit(t)) { fault_err(c, FAULT_GP, 0, "a call gate past its code segment"); return 0; }
+    return t;
+}
+
+// A far JMP: to a code segment, or through a call gate to one at the same privilege.
+static void gpm_far(struct cpu16 *c, uint16_t sel, uint32_t off) {
+    const uint8_t *e = gpm_target(c, sel);
+    if (!e) return;
+    if (e[5] & 0x10) {
+        if (gpm_code_ok(c, e, sel, off) == 0) gpm_set_cs(c, e, sel, off);
+        return;
+    }
+    uint16_t tsel;
+    uint32_t toff;
+    int g32;
+    unsigned params;
+    const uint8_t *t = gpm_gate(c, e, sel, &tsel, &toff, &g32, &params);
+    if (!t) return;
+    if (!(t[5] & 4) && (t[5] >> 5 & 3u) != c->cpl) {
+        fault_err(c, FAULT_GP, tsel & 0xFFFC, "a JMP through a call gate to another privilege level");
+        return;
+    }
+    gpm_set_cs(c, t, tsel, toff);
+}
+
+// A far CALL: to a code segment, or through a call gate -- inward onto the TSS's stack for the target's
+// ring, the caller's SS:ESP pushed there, then the gate's count of parameters copied from the caller's
+// stack, in its words or dwords, then the return CS:(E)IP.
+static void gpm_call(struct cpu16 *c, int o32, uint16_t sel, uint32_t off) {
+    const uint8_t *e = gpm_target(c, sel);
+    if (!e) return;
+    uint16_t cs = c->sreg[S_CS];
+    uint32_t ip = c->ip;
+    if (e[5] & 0x10) {
+        if (!o32) off &= 0xFFFF;
+        if (gpm_code_ok(c, e, sel, off) < 0) return;
+        pushw(c, o32 ? 2 : 1, cs);
+        pushw(c, o32 ? 2 : 1, ip);
+        if (!c->fault) gpm_set_cs(c, e, sel, off);
+        return;
+    }
+    uint16_t tsel;
+    uint32_t toff;
+    int g32;
+    unsigned params;
+    const uint8_t *t = gpm_gate(c, e, sel, &tsel, &toff, &g32, &params);
+    if (!t) return;
+    int w = g32 ? 2 : 1;
+    unsigned dpl = t[5] >> 5 & 3;
+    if (!(t[5] & 4) && dpl < c->cpl) {
+        uint16_t old_ss = c->sreg[S_SS];
+        uint32_t old_esp = c->r[R_SP].e, arg[31], nesp;
+        uint16_t nss;
+        for (unsigned i = 0; i < params; i++) arg[i] = rdw(c, S_SS, sp_off(c, i * (g32 ? 4u : 2u)), w);
+        if (c->fault || tss_stack(c, dpl, &nss, &nesp) < 0 || gpm_inward(c, dpl, nss, nesp) < 0) return;
+        pushw(c, w, old_ss);
+        pushw(c, w, old_esp);
+        for (unsigned i = params; i-- > 0;) pushw(c, w, arg[i]);
+        pushw(c, w, cs);
+        pushw(c, w, ip);
+        if (c->fault) { gpm_stop(c, "a fault on the call gate's stack"); return; }
+    } else {
+        pushw(c, w, cs);
+        pushw(c, w, ip);
+        if (c->fault) return;
+    }
+    gpm_set_cs(c, t, tsel, toff);
+}
+
+// The code segment a RETF or IRET returns to: never more privileged than CPL, non-conforming at
+// exactly its RPL, conforming at its RPL or more privileged. Its entry, or NULL with the fault set.
+static const uint8_t *gpm_ret_target(struct cpu16 *c, uint16_t cs, uint32_t ip) {
+    char why[96];
+    unsigned rpl = cs & 3;
+    const uint8_t *e = (cs & 0xFFFC) ? gpm_entry(c, cs) : 0;
+    unsigned dpl = e ? e[5] >> 5 & 3 : 0;
+    if (!e || (e[5] & 0x18) != 0x18 || rpl < c->cpl || (e[5] & 4 ? dpl > rpl : dpl != rpl)) {
+        snprintf(why, sizeof why, "return to selector %04x at CPL %u", cs, c->cpl);
+        fault_err(c, FAULT_GP, cs & 0xFFFC, why);
+        return 0;
+    }
+    if (!(e[5] & 0x80)) {
+        snprintf(why, sizeof why, "return to selector %04x, not present", cs);
+        fault_err(c, FAULT_NP, cs & 0xFFFC, why);
+        return 0;
+    }
+    if (ip > gd_limit(e)) { fault_err(c, FAULT_GP, 0, "return past the code segment"); return 0; }
+    return e;
+}
+
+// From the frame a RETF or IRET found -- `base` bytes above (E)SP after the return's own slots, `pop`
+// more of parameters -- the outer ring's SS:(E)SP, CPL becoming CS's RPL. 0, or -1 with the fault set
+// and CPL as it was.
+static int gpm_outer_stack(struct cpu16 *c, int o32, uint32_t base, unsigned pop, unsigned rpl) {
+    uint32_t sz = o32 ? 4 : 2;
+    uint32_t esp = rdw(c, S_SS, sp_off(c, base + pop), o32 ? 2 : 1);
+    uint16_t ss = (uint16_t)rdw(c, S_SS, sp_off(c, base + pop + sz), 1);
+    if (c->fault) return -1;
+    uint8_t was = c->cpl;
+    c->cpl = (uint8_t)rpl;
+    if (gpm_load(c, S_SS, ss) < 0) { c->cpl = was; return -1; }
+    if (o32) c->r[R_SP].e = esp;
+    else c->r[R_SP].w = (uint16_t)esp;
+    return 0;
+}
+
+// RETF n: to the same ring, or outward -- the caller's SS:(E)SP popped after the n bytes of parameters,
+// and n more released from the caller's stack.
+static void gpm_ret(struct cpu16 *c, int o32, unsigned pop) {
+    uint32_t sz = o32 ? 4 : 2;
+    uint32_t ip = rdw(c, S_SS, sp_off(c, 0), o32 ? 2 : 1);
+    uint16_t cs = (uint16_t)rdw(c, S_SS, sp_off(c, sz), 1);
+    if (c->fault) return;
+    const uint8_t *e = gpm_ret_target(c, cs, ip);
+    if (!e) return;
+    if ((cs & 3u) == c->cpl) {
+        sp_add(c, (int32_t)(2 * sz + pop));
+        gpm_set_cs(c, e, cs, ip);
+        return;
+    }
+    if (gpm_outer_stack(c, o32, 2 * sz, pop, cs & 3u) < 0) return;
+    sp_add(c, (int32_t)pop);
+    gpm_set_cs(c, e, cs, ip);
+    gpm_outward(c);
+}
+
+// IRETD at CPL 0 with VM set in the popped EFLAGS: into V86 mode, ESP, SS, ES, DS, FS and GS popped after
+// it, every segment a paragraph with a 64 KiB limit.
+static void vm_enter(struct cpu16 *c, uint32_t ip, uint16_t cs, uint32_t fl) {
+    static const int segs[] = { S_SS, S_ES, S_DS, S_FS, S_GS };
+    uint32_t v[6];
+    for (int i = 0; i < 6; i++) v[i] = rd32(c, S_SS, sp_off(c, 12 + 4u * (unsigned)i));
+    if (c->fault) return;
+    if (ip > 0xFFFF) { fault_err(c, FAULT_GP, 0, "IRET into V86 mode past 64 KiB"); return; }
+    c->gpm = 0;
+    c->real = 1;
+    c->vm = 1;
+    c->cpl = 3;
+    c->flags = (uint16_t)((fl & 0x7FD5) | 0x0002);
+    c->ac = !c->cpu386 && (fl >> 18 & 1);
+    c->r[R_SP].e = v[0];
+    for (int s = 0; s < CPU16_SREGS; s++) c->rm[s].limit = 0xFFFF;
+    for (int i = 0; i < 5; i++) {
+        int s = segs[i];
+        c->sreg[s] = (uint16_t)v[i + 1];
+        c->segc[s] = rm_fill(c, &c->rm[s], c->sreg[s]);
+        c->segc_sel[s] = c->sreg[s];
+    }
+    cpu16_desc_changed(c);
+    far_jump(c, cs, ip);
+}
+
+// IRET: to the same ring, outward (SS:(E)SP popped after FLAGS), or at CPL 0 into V86 mode. FLAGS as
+// the CPL it runs at allows (popped_flags()). With NT it would switch tasks: w16's stop.
+static void gpm_iret(struct cpu16 *c, int o32) {
+    if (c->flags & 0x4000) { cpu16_set_fault(c, FAULT_W16, "IRET to a task (NT), which w16 does not run"); return; }
+    uint32_t sz = o32 ? 4 : 2;
+    int w = o32 ? 2 : 1;
+    uint32_t ip = rdw(c, S_SS, sp_off(c, 0), w);
+    uint16_t cs = (uint16_t)rdw(c, S_SS, sp_off(c, sz), 1);
+    uint32_t fl = rdw(c, S_SS, sp_off(c, 2 * sz), w);
+    if (c->fault) return;
+    if (o32 && (fl & 0x20000) && c->cpl == 0) { vm_enter(c, ip, cs, fl); return; }
+    const uint8_t *e = gpm_ret_target(c, cs, ip);
+    if (!e) return;
+    uint16_t nf = popped_flags(c, fl);            // by the CPL the IRET ran at
+    uint8_t ac = o32 ? (uint8_t)(!c->cpu386 && (fl >> 18 & 1)) : c->ac;
+    int outward = (cs & 3u) != c->cpl;
+    if (!outward) sp_add(c, (int32_t)(3 * sz));
+    else if (gpm_outer_stack(c, o32, 3 * sz, 0, cs & 3u) < 0) return;
+    gpm_set_cs(c, e, cs, ip);
+    c->flags = nf;
+    c->ac = ac;
+    if (outward) gpm_outward(c);
+}
+
+// Vector n through the program's IDT, as a 386 delivers an interrupt or exception: `soft` for INT n,
+// INT3 and INTO, whose gate's DPL must admit CPL. Into a more privileged ring -- from V86 mode always
+// ring 0 -- on the TSS's stack for it, the old SS:ESP pushed first (from V86 mode GS, FS, DS and ES
+// before them, those four null after); then FLAGS (VM's bit with them), CS, the return (E)IP and `err`
+// when not negative, as the gate's size says; TF, NT and IF (an interrupt gate's) cleared. 0, or -1 with
+// no fault set when the IDT has no usable gate: the caller decides what that is.
+static int gpm_deliver(struct cpu16 *c, uint8_t n, uint32_t ret_ip, int32_t err, int soft) {
+    char why[96];
     if (n * 8u + 7 > c->idtr.limit) return -1;
     const uint8_t *e = cpu16_linear_ptr(c, c->idtr.base + n * 8u, 8);
-    if (!e || !(e[5] & 0x80)) return -1;
+    if (!e) return -1;
     unsigned type = e[5] & 0x1F;
+    if (!(e[5] & 0x80)) {                         // a gate marked not present: #NP naming the IDT entry
+        if (type != 0x05 && type != 0x06 && type != 0x07 && type != 0x0E && type != 0x0F) return -1;
+        if (soft && (e[5] >> 5 & 3u) < c->cpl) {  // ...after INT n's privilege check, as a 386 makes them
+            snprintf(why, sizeof why, "INT %02Xh at CPL %u through a gate of DPL %u", n, c->cpl, e[5] >> 5 & 3u);
+            fault_err(c, FAULT_GP, (uint16_t)(n * 8 + 2), why);
+            return 0;
+        }
+        snprintf(why, sizeof why, "INT %02Xh's gate is not present", n);
+        fault_err(c, FAULT_NP, (uint16_t)(n * 8 + 2), why);
+        return 0;
+    }
     if (type == 0x05) {
-        char why[64];
         snprintf(why, sizeof why, "INT %02Xh through a task gate, which w16 does not run", n);
         cpu16_set_fault(c, FAULT_W16, why);
         return 0;
     }
     if (type != 0x06 && type != 0x07 && type != 0x0E && type != 0x0F) return -1;
-    int big = type & 8;
+    if (soft && (e[5] >> 5 & 3u) < c->cpl) {
+        snprintf(why, sizeof why, "INT %02Xh at CPL %u through a gate of DPL %u", n, c->cpl, e[5] >> 5 & 3u);
+        fault_err(c, FAULT_GP, (uint16_t)(n * 8 + 2), why);
+        return 0;
+    }
+    int big = type & 8, w = big ? 2 : 1;
     uint16_t sel = (uint16_t)(e[2] | e[3] << 8);
     uint32_t off = (uint32_t)(e[0] | e[1] << 8) | (big ? (uint32_t)(e[6] | e[7] << 8) << 16 : 0);
-    uint16_t fl = (uint16_t)((c->flags & fmask(c)) | 0x0002);
-    if (big) {
-        push32(c, fl);
-        push32(c, c->sreg[S_CS]);
-        push32(c, ret_ip);
-        if (err >= 0) push32(c, (uint32_t)err);
-    } else {
-        cpu16_push(c, fl);
-        cpu16_push(c, c->sreg[S_CS]);
-        cpu16_push(c, (uint16_t)ret_ip);
-        if (err >= 0) cpu16_push(c, (uint16_t)err);
+    const uint8_t *t = (sel & 0xFFFC) ? gpm_entry(c, sel) : 0;
+    unsigned dpl = t ? t[5] >> 5 & 3 : 0;
+    if (!t || (t[5] & 0x18) != 0x18 || dpl > c->cpl) {
+        snprintf(why, sizeof why, "INT %02Xh's gate leads to selector %04x, no code segment at CPL %u or below", n,
+                 sel, c->cpl);
+        fault_err(c, FAULT_GP, sel & 0xFFFC, why);
+        return 0;
     }
-    if (c->fault) return 0;
+    if (!(t[5] & 0x80)) {
+        snprintf(why, sizeof why, "INT %02Xh's gate leads to selector %04x, not present", n, sel);
+        fault_err(c, FAULT_NP, sel & 0xFFFC, why);
+        return 0;
+    }
+    int inner = !(t[5] & 4) && dpl < c->cpl;
+    if (c->vm && (!inner || dpl)) {
+        snprintf(why, sizeof why, "INT %02Xh from V86 mode through a gate whose code is not ring 0", n);
+        fault_err(c, FAULT_GP, sel & 0xFFFC, why);
+        return 0;
+    }
+    if (off > gd_limit(t)) { fault_err(c, FAULT_GP, 0, "an interrupt gate past its code segment"); return 0; }
+    uint32_t fl = (uint32_t)((c->flags & fmask(c)) | 0x0002) | (big ? (uint32_t)c->ac << 18 : 0) |
+                  (c->vm ? 0x20000u : 0);
+    uint16_t old_cs = c->sreg[S_CS], old_ss = c->sreg[S_SS];
+    uint32_t old_esp = c->r[R_SP].e;
+    if (inner) {
+        static const int segs[] = { S_GS, S_FS, S_DS, S_ES };
+        uint16_t seg[4];
+        uint16_t nss;
+        uint32_t nesp;
+        int from_vm = c->vm;
+        for (int i = 0; i < 4; i++) seg[i] = c->sreg[segs[i]];
+        if (tss_stack(c, dpl, &nss, &nesp) < 0) return 0;
+        if (from_vm) {                            // out of V86 mode: its segment registers go with it
+            c->vm = 0;
+            c->real = 0;
+            c->gpm = 1;
+            cpu16_desc_changed(c);
+        }
+        if (gpm_inward(c, dpl, nss, nesp) < 0) return 0;
+        if (from_vm)
+            for (int i = 0; i < 4; i++) {
+                pushw(c, w, seg[i]);
+                gpm_null(c, segs[i], 0);
+            }
+        pushw(c, w, old_ss);
+        pushw(c, w, old_esp);
+    }
+    pushw(c, w, fl);
+    pushw(c, w, old_cs);
+    pushw(c, w, ret_ip);
+    if (err >= 0) pushw(c, w, (uint32_t)err);
+    if (c->fault) {
+        if (inner) gpm_stop(c, "a fault on the interrupt's stack");
+        return 0;
+    }
     c->flags &= (uint16_t)~(F_TF | 0x4000 | ((type & 1) ? 0 : F_IF));   // TF, NT; IF for an interrupt gate
-    gpm_far(c, sel, off);
+    gpm_set_cs(c, t, sel, off);
     return 0;
 }
 
-// INT n in the program's own protected mode: a vector with no gate is #GP, its error code naming the
-// IDT entry, which the program's #GP handler may take (cpu16_gpm_exception()).
-static void gpm_int(struct cpu16 *c, uint8_t n) {
-    if (gpm_deliver(c, n, c->ip, -1) < 0 && !c->fault) {
+// INT n (soft) or an exception in the program's own protected mode or V86 mode: a vector with no gate is
+// #GP, its error code naming the IDT entry, which the program's #GP handler may take
+// (cpu16_gpm_exception()).
+static void gpm_int(struct cpu16 *c, uint8_t n, int soft) {
+    if (gpm_deliver(c, n, c->ip, -1, soft) < 0 && !c->fault) {
         char why[64];
         snprintf(why, sizeof why, "INT %02Xh has no gate in the program's IDT", n);
         fault_err(c, FAULT_GP, (uint16_t)(n * 8 + 2), why);
@@ -1226,7 +1610,7 @@ static void gpm_int(struct cpu16 *c, uint8_t n) {
 }
 
 void cpu16_irq_gpm(struct cpu16 *c, uint8_t n) {
-    if (gpm_deliver(c, n, c->ip, -1) < 0 && !c->fault) {
+    if (gpm_deliver(c, n, c->ip, -1, 0) < 0 && !c->fault) {
         char why[64];
         snprintf(why, sizeof why, "hardware interrupt %02Xh has no gate in the program's IDT", n);
         cpu16_set_fault(c, FAULT_INT, why);
@@ -1234,7 +1618,7 @@ void cpu16_irq_gpm(struct cpu16 *c, uint8_t n) {
 }
 
 int cpu16_gpm_exception(struct cpu16 *c) {
-    if (!c->gpm) return -1;
+    if (!c->gpm && !c->vm) return -1;
     int k, has_err = 1;
     switch (c->fault) {
     case FAULT_DE: k = 0; has_err = 0; break;
@@ -1253,7 +1637,7 @@ int cpu16_gpm_exception(struct cpu16 *c) {
     c->fault_why[0] = 0;
     c->ip = c->fault_ip;
     c->r[R_SP].e = c->fault_sp;
-    if (gpm_deliver(c, (uint8_t)k, c->ip, has_err ? err : -1) == 0) return c->fault ? -1 : 0;
+    if (gpm_deliver(c, (uint8_t)k, c->ip, has_err ? err : -1, 0) == 0) return c->fault ? -1 : 0;
     // A 386 would raise a double fault and then shut down; w16 names the first one.
     cpu16_set_fault(c, kind, why);
     c->fault_err = err;
@@ -1267,6 +1651,7 @@ int cpu16_gpm_exception(struct cpu16 *c) {
 // JMP reloads CS, and clearing PE with a 4 GiB limit in DS leaves real mode reaching 4 GiB (unreal mode).
 static void gpm_switch(struct cpu16 *c, int on) {
     for (int s = 0; s < CPU16_SREGS; s++) (void)seg_desc(c, s);
+    c->cpl = 0;
     if (on) {
         c->real = 0;
         c->gpm = 1;
@@ -1295,11 +1680,11 @@ static void set_cr0(struct cpu16 *c, uint32_t v) {
 }
 
 // CR0 as the program reads it.
-static uint32_t get_cr0(const struct cpu16 *c) { return (c->cr0 | 0x10) | (c->gpm ? 1 : 0); }
+static uint32_t get_cr0(const struct cpu16 *c) { return (c->cr0 | 0x10) | (c->gpm || c->vm ? 1 : 0); }
 
 static void interrupt(struct cpu16 *c, uint8_t n) {
+    if (c->vm || c->gpm) { gpm_int(c, n, 0); return; }
     if (c->real) { interrupt_real(c, n); return; }
-    if (c->gpm) { gpm_int(c, n); return; }
     if (c->jit_far && !c->intr_delivers) { c->jit_declined = 1; return; }
     cpu16_x87_park(c);
     if (!c->intr || c->intr(c, n) < 0) {
@@ -1309,6 +1694,30 @@ static void interrupt(struct cpu16 *c, uint8_t n) {
         snprintf(why, sizeof why, "INT %02Xh function %02Xh is not implemented", n, c->r[R_AX].w >> 8);
         cpu16_set_fault(c, FAULT_INT, why);
     }
+}
+
+// INT n (`form_n`: CD nn), INT3 or INTO. In V86 mode below IOPL 3 INT n alone is #GP(0), for the
+// monitor to reflect; there and in the program's own protected mode the gate's DPL must admit CPL.
+static void interrupt_sw(struct cpu16 *c, uint8_t n, int form_n) {
+    if (c->vm && form_n && iopl(c) < 3) { gp0(c, "INT n in V86 mode with IOPL below 3"); return; }
+    if (c->vm || c->gpm) { gpm_int(c, n, 1); return; }
+    interrupt(c, n);
+}
+
+// May the program reach ports [port, port + size)? Below IOPL in the program's own protected mode, and in
+// V86 mode, only as its 386 TSS's I/O bitmap allows (the word at 66h its offset): a set bit, or a byte
+// past the TSS's limit, is #GP(0). 1, or 0 with the fault set.
+static int io_allowed(struct cpu16 *c, uint16_t port, unsigned size) {
+    if (!c->vm && !(c->gpm && c->cpl > iopl(c))) return 1;
+    const uint8_t *b = (c->tr & 0xFFFC) && (c->tss.flags & CPU16_DF_BIG) && c->tss.limit >= 0x67
+                     ? cpu16_linear_ptr(c, c->tss.lin + 0x66, 2) : 0;
+    uint32_t at = b ? (uint32_t)(b[0] | b[1] << 8) + port / 8u : 0;
+    const uint8_t *m = b && at + 1 <= c->tss.limit ? cpu16_linear_ptr(c, c->tss.lin + at, 2) : 0;
+    if (m && !((uint32_t)(m[0] | m[1] << 8) >> (port & 7) & ((1u << size) - 1))) return 1;
+    char why[80];
+    snprintf(why, sizeof why, "port %04Xh, which the TSS's I/O bitmap refuses at CPL %u", port, c->cpl);
+    gp0(c, why);
+    return 0;
 }
 
 static int cond(struct cpu16 *c, int cc) {
@@ -1622,10 +2031,12 @@ static void bit_op(struct cpu16 *c, struct insn *in, struct modrm *m, int w, int
 }
 
 // SLDT STR LLDT LTR in the program's own protected mode. An LDT's descriptor is cached as the 386 caches
-// it; LTR marks its TSS busy, which is all a task does here (no task switches, no privilege changes).
+// it, and so is LTR's TSS, whose stacks an inward interrupt or call takes and whose I/O bitmap V86 mode
+// and an outer ring answer to; LTR marks it busy. No task switches.
 static void gpm_table_op(struct cpu16 *c, struct modrm *m) {
     if (m->reg == 0 || m->reg == 1) { rm_set(c, m, 1, m->reg ? c->tr : c->ldtr); return; }
     if (m->reg != 2 && m->reg != 3) { undefined(c, 0x0F00); return; }
+    if (c->cpl) { gp0(c, "LLDT or LTR outside ring 0"); return; }
     uint16_t sel = (uint16_t)rm_get(c, m, 1);
     if (c->fault) return;
     if (m->reg == 2 && !(sel & 0xFFFC)) { c->ldtr = 0; c->ldt = (struct cpu16_desc){ 0 }; return; }
@@ -1642,6 +2053,8 @@ static void gpm_table_op(struct cpu16 *c, struct modrm *m) {
         return;
     }
     c->tr = sel;
+    c->tss = (struct cpu16_desc){ .lin = gd_base(e), .limit = gd_limit(e), .kind = D_DATA,
+                                  .flags = (uint8_t)(CPU16_DF_LIN | (type == 0x09 ? CPU16_DF_BIG : 0)) };
     cpu16_jit_store(c, e + 5, 1);
     e[5] |= 2;                                    // busy
 }
@@ -1652,8 +2065,11 @@ static void gpm_lar(struct cpu16 *c, struct modrm *m, int lsl, int w) {
     uint16_t sel = (uint16_t)rm_get(c, m, 1);
     const uint8_t *e = (sel & 0xFFFC) ? gpm_entry(c, sel) : 0;
     unsigned type = e ? e[5] & 0x1F : 0;
-    // System types: 1 2 3 9 B (TSSes and the LDT) for both; 4 5 C (gates) for LAR alone.
+    // System types: 1 2 3 9 B (TSSes and the LDT) for both; 4 5 C (gates) for LAR alone. Visible only at a
+    // DPL no more privileged than CPL and RPL, unless conforming code.
     int ok = e && ((type & 0x10) || (0x0A0E >> type & 1) || (!lsl && (0x1030 >> type & 1)));
+    unsigned eff = (sel & 3u) > c->cpl ? sel & 3u : c->cpl;
+    if (ok && (type & 0x1C) != 0x1C && (e[5] >> 5 & 3u) < eff) ok = 0;
     setf(c, F_ZF, ok);
     if (!ok) return;
     if (lsl) reg_set(c, m->reg, w, gd_limit(e));
@@ -1665,8 +2081,10 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
     struct modrm m;
     int w = osz(in, 1);
     // The program owns the CPU: CPL 0, or real mode bare -- not V86's face, and not a DPMI client's real
-    // mode, whose host (bop_cs) holds the descriptors.
-    int own = ((c->real && !c->v86) || c->gpm) && !c->bop_cs;
+    // mode, whose host (bop_cs) holds the descriptors. `user`: V86 mode or an outer ring of the program's
+    // own protected mode, where the system instructions are #GP(0) for its ring 0 to see.
+    int user = c->vm || (c->gpm && c->cpl);
+    int own = ((c->real && !c->v86) || c->gpm) && !c->bop_cs && !user;
     if (op >= 0x80 && op <= 0x8F) {                       // jcc near
         uint32_t d = in->o32 ? fetch32(c) : (uint32_t)(int32_t)(int16_t)fetch16(c);
         if (cond(c, op & 0x0F)) jump_near(c, in, c->ip + d);
@@ -1709,12 +2127,16 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
     // dispatch-ok: one case per 0F opcode, a set the 386 fixed in 1985.
     switch (op) {
     case 0x00:                                            // sldt str lldt ltr verr verw
+        if (c->vm) { undefined(c, 0x0F00); return; }      // none of them in V86 mode, as in real mode
         decode_modrm(c, in, &m);
         if (m.reg == 4 || m.reg == 5) {
-            const struct cpu16_desc *d = desc_of(c, (uint16_t)rm_get(c, &m, 1));
+            uint16_t sel = (uint16_t)rm_get(c, &m, 1);
+            const struct cpu16_desc *d = desc_of(c, sel);
             int code = d && (d->kind == D_CODE || (d->kind == D_ABSENT && (d->flags & CPU16_DF_CODE)));
             int data = d && (d->kind == D_DATA || (d->kind == D_ABSENT && !(d->flags & CPU16_DF_CODE)));
             int ok = data || (m.reg == 4 && code);      // the 386 does not look at P here
+            unsigned eff = (sel & 3u) > c->cpl ? sel & 3u : c->cpl;
+            if (ok && c->gpm && !(d->flags & CPU16_DF_CONF) && d->dpl < eff) ok = 0;
             setf(c, F_ZF, ok);
             return;
         }
@@ -1724,11 +2146,18 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
     case 0x01:                                            // sgdt sidt lgdt lidt smsw lmsw
         decode_modrm(c, in, &m);
         if (m.reg == 4) {                                 // smsw: Open Watcom's C start-up asks
-            rm_set(c, &m, 1, own ? (uint16_t)get_cr0(c)
+            rm_set(c, &m, 1, own || c->vm || c->gpm ? (uint16_t)get_cr0(c)
                                  : c->real ? 0x0011 : 0x0013);   // PE under EMM386; MP in 3.11's
             return;                                              // protected mode (reference VM)
         }
         if (m.reg <= 3 && m.mod == 3) { undefined(c, 0x0F01); return; }
+        if (user && m.reg <= 1) {                         // sgdt, sidt: any ring may look, V86 mode too
+            const struct cpu16_table *t = m.reg ? &c->idtr : &c->gdtr;
+            wr16(c, m.seg, m.off, t->limit);
+            wr32(c, m.seg, m.off + 2, t->base);
+            return;
+        }
+        if (user) { gp0(c, "LGDT, LIDT, LMSW or INVLPG outside ring 0"); return; }
         if (c->real && (m.reg == 0 || m.reg == 1) && !own) {     // sgdt, sidt: a V86 monitor's test
             wr16(c, m.seg, m.off, m.reg ? 0x03FF : 0xFFFF);      // (Second Reality's loader): the
             wr32(c, m.seg, m.off + 2, 0);                        // tables a 386 holds after reset
@@ -1766,6 +2195,7 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
         cpu16_set_fault(c, FAULT_HLT, "system-table instruction (0F 01)");
         return;
     case 0x02: case 0x03: {                               // lar, lsl
+        if (c->vm) { undefined(c, 0x0F00 | op); return; }
         decode_modrm(c, in, &m);
         if (c->gpm) { gpm_lar(c, &m, op == 0x03, w); return; }
         const struct cpu16_desc *d = desc_of(c, (uint16_t)rm_get(c, &m, 1));
@@ -1780,12 +2210,14 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
         return;
     }
     case 0x06:                                            // clts
+        if (user) { gp0(c, "CLTS outside ring 0"); return; }
         if (own) { c->cr0 &= ~8u; return; }
         cpu16_set_fault(c, FAULT_HLT, "control or debug register access");
         return;
     case 0x20: case 0x21: case 0x22: case 0x23: {         // mov r32, crN / drN and back: register operands
         uint8_t b = fetch8(c);                            // whatever mod says
         unsigned n = (b >> 3) & 7, r = b & 7;
+        if (user) { gp0(c, "a control or debug register outside ring 0"); return; }
         if (!own) {
             if (op == 0x20 && c->real && n == 0) {        // CR0 as EMM386 answers V86 code (PMODE/W asks
                 c->r[r].e = 0x00000011;                   // after DPMI)
@@ -1981,8 +2413,16 @@ static void step(struct cpu16 *c) {
         return;
     }
     case 0x63:                                            // arpl
+        if (c->vm) { undefined(c, op); return; }
         decode_modrm(c, &in, &m);
-        setf(c, F_ZF, 0);
+        if (c->gpm) {                                     // the program's own selectors: RPL raised to the source's
+            uint16_t dst = (uint16_t)rm_get(c, &m, 1), src = c->r[m.reg].w;
+            int raise = (dst & 3) < (src & 3);
+            if (raise) rm_set(c, &m, 1, (uint16_t)((dst & ~3u) | (src & 3)));
+            setf(c, F_ZF, raise);
+            return;
+        }
+        setf(c, F_ZF, 0);                                 // w16's own selectors are all RPL 3
         return;
     case 0x68: pushw(c, wd, fetchw(c, wd)); return;
     case 0x6A: pushw(c, wd, (uint32_t)(int32_t)(int8_t)fetch8(c)); return;
@@ -1998,6 +2438,7 @@ static void step(struct cpu16 *c) {
         int w = osz(&in, op & 1), out = (op & 0x02) != 0;
         uint32_t v = out ? reg_get(c, R_AX, w) : 0;
         if (!c->io) { cpu16_set_fault(c, FAULT_HLT, "port I/O"); return; }
+        if (!io_allowed(c, port, wbits(w) / 8)) return;
         cpu16_x87_park(c);
         if (c->fault || c->io(c, port, wbits(w) / 8, out, &v) < 0) return;
         if (!out) reg_set(c, R_AX, w, v);
@@ -2005,6 +2446,7 @@ static void step(struct cpu16 *c) {
     }
     case 0x6C: case 0x6D: case 0x6E: case 0x6F:          // ins, outs: a VGA palette or register run
         if (!c->io) { cpu16_set_fault(c, FAULT_HLT, "string port I/O"); return; }
+        if (!io_allowed(c, c->r[R_DX].w, wbits(osz(&in, op & 1)) / 8)) return;
         cpu16_x87_park(c);
         string_op(c, &in, op);
         return;
@@ -2094,9 +2536,12 @@ static void step(struct cpu16 *c) {
             interrupt(c, 0x75);
         }
         return;
-    case 0x9C: pushw(c, wd, (uint32_t)((c->flags & fmask(c)) | 0x0002) | (wd == 2 ? (uint32_t)c->ac << 18 : 0));
+    case 0x9C:
+        if (c->vm && iopl(c) < 3) { gp0(c, "PUSHF in V86 mode with IOPL below 3"); return; }
+        pushw(c, wd, (uint32_t)((c->flags & fmask(c)) | 0x0002) | (wd == 2 ? (uint32_t)c->ac << 18 : 0));
         return;
     case 0x9D: {
+        if (c->vm && iopl(c) < 3) { gp0(c, "POPF in V86 mode with IOPL below 3"); return; }
         uint32_t v = popw(c, wd);
         if (c->fault) return;
         c->flags = popped_flags(c, v);
@@ -2193,26 +2638,16 @@ static void step(struct cpu16 *c) {
         if (in.o32) far_return32(c, 0);
         else far_return(c, 0);
         return;
-    case 0xCC: c->trap_skip = 1; interrupt(c, 3); return;
-    case 0xCD: c->trap_skip = 1; interrupt(c, fetch8(c)); return;
-    case 0xCE: if (c->flags & F_OF) { c->trap_skip = 1; interrupt(c, 4); } return;
+    case 0xCC: c->trap_skip = 1; interrupt_sw(c, 3, 0); return;
+    case 0xCD: { uint8_t n = fetch8(c); c->trap_skip = 1; interrupt_sw(c, n, 1); return; }
+    case 0xCE: if (c->flags & F_OF) { c->trap_skip = 1; interrupt_sw(c, 4, 0); } return;
     case 0xCF: {                                          // iret, iretd
-        if (c->gpm && (c->flags & 0x4000)) { cpu16_set_fault(c, FAULT_W16, "IRET to a task (NT), which w16 does not run"); return; }
+        if (c->vm && iopl(c) < 3) { gp0(c, "IRET in V86 mode with IOPL below 3"); return; }
+        if (c->gpm) { gpm_iret(c, in.o32); return; }
         uint32_t ip = popw(c, wd);
         uint16_t cs = (uint16_t)popw(c, wd);
         uint32_t fl = popw(c, wd);
-        if (c->gpm && (fl & 0x20000)) { cpu16_set_fault(c, FAULT_W16, "IRET into V86 mode, which w16 does not run"); return; }
         if (c->fault) return;
-        if (c->gpm) {                                     // a far transfer that faults leaves FLAGS as they were
-            uint16_t nf = popped_flags(c, fl);
-            if (in.o32) far_jump32(c, cs, ip);
-            else far_jump(c, cs, (uint16_t)ip);
-            if (!c->fault) {
-                c->flags = nf;
-                if (in.o32) c->ac = !c->cpu386 && (fl >> 18 & 1);
-            }
-            return;
-        }
         c->flags = popped_flags(c, fl);
         if (in.o32) c->ac = !c->cpu386 && (fl >> 18 & 1);   // IRETD restores a 486's AC, as POPFD does
         if (in.o32) far_jump32(c, cs, ip);
@@ -2285,7 +2720,10 @@ static void step(struct cpu16 *c) {
         return;
     }
     case 0xEB: { int8_t d = (int8_t)fetch8(c); jump_near(c, &in, c->ip + (uint32_t)(int32_t)d); return; }
-    case 0xF4: cpu16_set_fault(c, c->real || c->gpm ? FAULT_HALT : FAULT_HLT, "hlt"); return;
+    case 0xF4:
+        if (c->vm || (c->gpm && c->cpl)) { gp0(c, "HLT outside ring 0"); return; }
+        cpu16_set_fault(c, c->real || c->gpm ? FAULT_HALT : FAULT_HLT, "hlt");
+        return;
     case 0xF5: c->flags ^= F_CF; return;
     case 0xF6: case 0xF7:
         decode_modrm(c, &in, &m);
@@ -2293,8 +2731,10 @@ static void step(struct cpu16 *c) {
         return;
     case 0xF8: setf(c, F_CF, 0); return;
     case 0xF9: setf(c, F_CF, 1); return;
-    case 0xFA: setf(c, F_IF, 0); return;
-    case 0xFB: setf(c, F_IF, 1); return;
+    case 0xFA: case 0xFB:
+        if (!if_allowed(c)) { gp0(c, "CLI or STI at a CPL above IOPL"); return; }
+        setf(c, F_IF, op == 0xFB);
+        return;
     case 0xFC: setf(c, F_DF, 0); return;
     case 0xFD: setf(c, F_DF, 1); return;
     case 0xFE:
@@ -2329,9 +2769,12 @@ static void step(struct cpu16 *c) {
 
 // The single-step trap after an instruction that started with TF set, in the mode it left behind.
 static void step_trap(struct cpu16 *c) {
-    if (c->real) interrupt_real(c, 1);
-    else if (c->gpm && gpm_deliver(c, 1, c->ip, -1) < 0 && !c->fault)
-        cpu16_set_fault(c, FAULT_INT, "the single-step trap has no gate in the program's IDT");
+    if (c->vm || c->gpm) {
+        if (gpm_deliver(c, 1, c->ip, -1, 0) < 0 && !c->fault)
+            cpu16_set_fault(c, FAULT_INT, "the single-step trap has no gate in the program's IDT");
+    } else if (c->real) {
+        interrupt_real(c, 1);
+    }
 }
 
 int cpu16_step(struct cpu16 *c) {
@@ -2412,7 +2855,7 @@ int cpu16_run_for(struct cpu16 *c, uint64_t n) {
     while (cpu16_run(c, until - c->steps) < 0) {
         // Real mode's divide error is INT 0 with IP at the DIV, as the 8086 raised it: a runtime that
         // hooked the vector reports it itself; the BIOS's default stops the program (bios16.c).
-        if (c->real && c->fault == FAULT_DE && c->steps < until) {
+        if (c->real && !c->vm && c->fault == FAULT_DE && c->steps < until) {
             c->fault = FAULT_NONE;
             c->fault_why[0] = 0;
             c->ip = c->fault_ip;
@@ -2428,7 +2871,10 @@ int cpu16_run_for(struct cpu16 *c, uint64_t n) {
     return 0;
 }
 
-void cpu16_irq_real(struct cpu16 *c, uint8_t n) { interrupt_real(c, n); }
+void cpu16_irq_real(struct cpu16 *c, uint8_t n) {
+    if (c->vm) cpu16_irq_gpm(c, n);
+    else interrupt_real(c, n);
+}
 
 int cpu16_call_far(struct cpu16 *c, uint16_t sel, uint16_t off) {
     if (c->real) { cpu16_set_fault(c, FAULT_API, "a host call into real-mode code"); return -1; }

@@ -134,6 +134,12 @@ What it asserts:
     tools/w16/dos/gpmjit.asm, its hot loops translated: a 32-bit and a 16-bit loop through DS reloaded with
     the same selector after the program moved its GDT entry, a far CALL to a moved code entry, PUSHFD's
     IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out
+  - RINGS AND V86 MODE (cpu16.c's cpl and vm), under HIMEM alone, translated and interpreted alike:
+    tools/w16/dos/v86mon.asm, a V86 monitor of its own -- ring 3 by IRETD, its #GPs (a ring-0 selector,
+    CLI, a port the TSS's I/O bitmap refuses, INT through a DPL 0 gate) on ring 0's stack with ring 3's
+    frame, a call gate's two parameters and RETF 8 nulling a ring-0 DS; V86 mode at IOPL 0 with INT 21h,
+    CLI, STI, PUSHF, POPF and IRET trapped and emulated, IRQ 0 reflected into the BIOS, every CLI and
+    STI of a hot loop counted; IOPL 3's INT through a DPL 0 gate; out through a DPL 3 gate
   - A TRANSLATED WAIT LOOP'S TIME PASSED IDLE (jit16.c's jit16_spin()): tools/w16/dos/waitloop.asm,
     Tomb Raider's frame limiter's shape waiting 2 s for 36 ticks -- most of it idle, the same emulated
     time interpreted -- and three loops of the shape that must run every pass: one changing memory,
@@ -220,7 +226,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
-           "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
+           "tools/w16/dos/v86mon.asm", "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm", "tools/w16/dos/waitloop.asm",
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
@@ -755,6 +761,36 @@ CONTROLS = [
     ("an interrupt gate leaves IF set", "cpu16.c", "(type & 1) ? 0 : F_IF", "(type & 1) ? 0 : 0", "rawpm"),
     ("LLDT's table is never read", "cpu16.c", "        base = c->ldt.lin;\n        limit = c->ldt.limit;",
      "        base = c->gdtr.base;\n        limit = c->gdtr.limit;", "rawpm"),
+    ("IRETD never enters V86 mode", "cpu16.c", "    if (o32 && (fl & 0x20000) && c->cpl == 0) { vm_enter(",
+     "    if (0) { vm_enter(", "v86mon"),
+    ("an interrupt inward keeps the outer stack", "cpu16.c", "    int inner = !(t[5] & 4) && dpl < c->cpl;",
+     "    int inner = 0;", "v86mon"),
+    ("V86 mode's INT n ignores IOPL", "cpu16.c", "    if (c->vm && form_n && iopl(c) < 3)",
+     "    if (0 && c->vm && form_n && iopl(c) < 3)", "v86mon"),
+    ("PUSHF in V86 mode ignores IOPL", "cpu16.c", '        if (c->vm && iopl(c) < 3) { gp0(c, "PUSHF',
+     '        if (0) { gp0(c, "PUSHF', "v86mon"),
+    ("CLI and STI ignore IOPL", "cpu16.c", "{ return !(c->vm || c->gpm) || c->cpl <= iopl(c); }", "{ return (void)c, 1; }",
+     "v86mon"),
+    ("the I/O bitmap is never read", "cpu16.c", "    if (!c->vm && !(c->gpm && c->cpl > iopl(c))) return 1;",
+     "    return 1;", "v86mon"),
+    ("a ring-0 selector loads at ring 3", "cpu16.c",
+     "    if (s == S_SS ? rpl != c->cpl || dpl != c->cpl : !(code && (acc & 4)) && dpl < eff) {",
+     "    if (s == S_SS ? rpl != c->cpl || dpl != c->cpl : eff > 3) {", "v86mon"),
+    ("INT n ignores its gate's DPL", "cpu16.c", "    if (soft && (e[5] >> 5 & 3u) < c->cpl) {", "    if (0 && soft) {",
+     "v86mon"),
+    ("a call gate copies no parameters", "cpu16.c", "        for (unsigned i = params; i-- > 0;) pushw(c, w, arg[i]);",
+     "        (void)arg;", "v86mon"),
+    ("RETF outward keeps a ring-0 DS", "cpu16.c", "    gpm_set_cs(c, e, cs, ip);\n    gpm_outward(c);\n}",
+     "    gpm_set_cs(c, e, cs, ip);\n}", "v86mon"),
+    ("IRET outward keeps a ring-0 DS", "cpu16.c", "    if (outward) gpm_outward(c);", "    (void)outward;", "v86mon"),
+    ("V86 mode's segment registers outlive it", "cpu16.c",
+     "                pushw(c, w, seg[i]);\n                gpm_null(c, segs[i], 0);",
+     "                pushw(c, w, seg[i]);", "v86mon"),
+    ("an IRQ in V86 mode skips the IDT", "cpu16.c", "    if (c->vm) cpu16_irq_gpm(c, n);\n    else interrupt_real(c, n);",
+     "    interrupt_real(c, n);", "v86mon"),
+    ("a program ending in V86 mode leaves the CPU there", "dos16.c",
+     "owns_linear(d, psp, c->idtr.base)) cpu16_set_real(c, 1);", "owns_linear(d, psp, c->idtr.base)) (void)0;", "v86end"),
+    ("the JIT runs V86 mode", "jit16_internal.h", "{ return c->vm || (c->gpm && c->cpl); }", "{ return (void)c, 0; }", "v86mon"),
     ("a reloaded selector keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[s]);\n    if (s == S_SS)",
      "    if (s == S_SS)", "gpmjit"),
     ("a far transfer keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[S_CS]);\n",
@@ -846,6 +882,7 @@ EXPECT = {
     "romfont": ("ended 0", ["ROMFONT OK"], (1, 0)),
     "unreal": ("ended 0", ["UNREAL OK"], (1, 0)),
     "rawpm": ("ended 0", ["RAWPM OK"], (1, 0)),
+    "v86mon": ("ended 0", ["V86MON: hello from V86 mode", "V86MON: hello again, at IOPL 3", "V86MON OK"], (3, 0)),
     "gpmjit": ("ended 0", ["GPMJIT OK"], (1, 0)),
     "waitloop": ("ended 0", ["WAIT OK"], (1, 0)),
     "ctrlc": ("ended 0", ["^C", "^C", "^C", "CTRLC OK"], (4, 0)),
@@ -968,6 +1005,10 @@ SHELL = {
                          ["C:\\>d:", "D:\\>cd inner", "D:\\INNER>c:", "C:\\>cd d:", "D:\\INNER", "C:\\>cd sub",
                           "C:\\SUB>cd", "C:\\SUB", "C:\\SUB>d:", "D:\\INNER>cd", "D:\\INNER", "D:\\INNER>cd c:",
                           "C:\\SUB", "D:\\INNER>"]),
+    # v86mon ends with 4Ch from V86 mode, its monitor still running: v86test after it finds bare real
+    # mode, HIMEM's face, not V86 mode's SMSW and trapped POPF under a freed monitor
+    "a program ending in its own V86 mode": ("v86end", ["--manager", "himem"], "ended 0",
+                                             ["V86MON: hello from V86 mode", "PSP KEPT", "SMSW 0010", "IOPL 0", "CR0 00000010"]),
     "GOTO and IF": ("rules", [], "ended 0",
                     ["goto end", "level 256 wraps", "not not", "case kept", "SUB NUL", "Label not found"]),
     "a find's patterns": ("rulesdir", ["--keys", "cls\\rfindpat *\\rfindpat x*\\rfindpat nul\\rfindpat sub\\\\nul\\r"
@@ -997,6 +1038,7 @@ ARGS = {
     # the program's own protected mode: real mode bare, as HIMEM alone leaves it
     "unreal": ["--manager", "himem"],
     "rawpm": ["--manager", "himem"],
+    "v86mon": ["--manager", "himem"],
     "gpmjit": ["--manager", "himem"],
     # the 3D card, its output left off so DOS's screen shows (voodoo_checks() has the picture)
     "voodoo": ["off", "--manager", "nodpmi", "--3d", "voodoo"],
@@ -1004,7 +1046,7 @@ ARGS = {
     "int13test": ["--floppy", "@int13img"],
 }
 # ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
-INTERPRETED = ("unreal", "rawpm", "gpmjit", "voodoo", "waitloop")
+INTERPRETED = ("unreal", "rawpm", "v86mon", "gpmjit", "voodoo", "waitloop")
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions
 TIMING = {
@@ -1091,6 +1133,11 @@ def assemble(tmp):
     for i in range(30):
         open(os.path.join(tmp, "many", f"f{i:02d}.txt"), "wb").close()
     beside("shell2e", "int2e", "child")
+    os.makedirs(os.path.join(tmp, "v86end"), exist_ok=True)   # a program ending inside its own V86 monitor
+    beside("v86end", "v86mon", "v86test")
+    with open(os.path.join(tmp, "v86end", "v86end.bat"), "w") as fh:
+        fh.write("@ECHO OFF\r\nV86MON X\r\nV86TEST\r\n")
+    out["v86end"] = os.path.join(tmp, "v86end", "v86end.bat")
     rules = os.path.join(tmp, "rules")                 # GOTO and IF (rules.bat), a find's patterns (findpat)
     os.makedirs(os.path.join(rules, "SUB"), exist_ok=True)
     shutil.copy(os.path.join(ROOT, "tools/w16/dos/rules.bat"), rules)

@@ -285,6 +285,7 @@ void kbd16_init(struct dos16 *d) {
 }
 
 int kbd16_int09(struct dos16 *d) {
+    d->cpu.flags &= (uint16_t)~F_CF;                 // set only for Ctrl+Break: the stub's INT 1Bh
     uint8_t code = pc16_kbc_read(d);
     uint8_t *f = &d->mem[BDA(0x17)], *f2 = &d->mem[BDA(0x18)], *f3 = &d->mem[BDA(0x96)];
     int e0 = (*f3 & K3_E0) != 0;
@@ -298,7 +299,7 @@ int kbd16_int09(struct dos16 *d) {
             buf_put(d, 0x0000);
             d->mem[BDA(0x71)] |= 0x80;
             pc16_eoi(d);
-            cpu16_irq_real(&d->cpu, 0x1B);
+            d->cpu.flags |= F_CF;                    // the handler's INT 1Bh (bios16.c's INT 09h stub)
             return 0;
         }
         pc16_eoi(d);

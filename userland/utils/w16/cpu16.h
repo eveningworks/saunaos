@@ -64,6 +64,7 @@ enum cpu16_kind {
                              // `limit`, up to FFFFh, or FFFFFFFFh with the B bit -- a stack that grows
                              // down by lowering its limit. Only with CPU16_DF_LIN: a host buffer holds
                              // limit+1 bytes, so without it nothing fits (cpu16_fits())
+#define CPU16_DF_CONF 0x10   // CONFORMING code (type bit 2 of a code descriptor): it runs at its caller's CPL
 
 struct cpu16_desc {
     uint8_t *base;   // host memory, at least limit+1 bytes (unless CPU16_DF_LIN)
@@ -72,6 +73,7 @@ struct cpu16_desc {
     uint8_t kind;    // enum cpu16_kind
     uint8_t flags;   // CPU16_DF_*
     uint16_t owner;  // the NE segment number, for fault reports; 0 none
+    uint8_t dpl;     // the program's own tables' DPL (gpm); 0 for w16's own descriptors, which never check it
 };
 
 // The highest valid offset of a segment: its limit, or an expand-down one's top.
@@ -100,7 +102,9 @@ enum cpu16_fault {
     FAULT_HALT,      // REAL MODE's HLT, or a BIOS service waiting (bios16.c): not an error -- the slice
                      // ends idle, CS:IP past it, and cpu16_run_for() answers 1
     FAULT_NP,        // a D_ABSENT selector loaded into CS, DS, ES, FS or GS (into SS it is FAULT_SS)
-    FAULT_W16,       // something a 386 does that w16 does not (a call gate, paging): a stop, never an exception
+    FAULT_W16,       // something a 386 does that w16 does not (a task switch, paging): a stop, never an exception
+    FAULT_DF,        // a fault while changing stacks or delivering one, or a TSS without the stack asked for:
+                     // where a 386 raises #TS or #DF, the program ends, the first fault in the reason
 };
 
 // The x87 (cpu16_x87.c), a 387 as Windows 3.1 on a 386 had one. THE HOST'S
@@ -255,10 +259,21 @@ struct cpu16 {
     // nothing beneath it to say no -- the DOS machine's `HIMEM only: real mode` memory manager. Its
     // selectors index ITS tables, in its memory (gdtr, its LDT through ldtr), read into rm[s] AT THE
     // LOAD as a 386's descriptor cache is, so clearing PE keeps them (unreal mode). INT n, exceptions
-    // and interrupts go through its IDT. Everything runs at CPL 0: a call or task gate, a privilege
-    // change, a TSS's stack and paging stop the program, named. Not w16's own protected mode, whose
-    // selectors are `desc` (a Win16 or DPMI program's).
+    // and interrupts go through its IDT, at CPL 0 to 3 with a 386's privilege checks: segment loads,
+    // call gates, a TSS's stack for an interrupt or call inward, RETF and IRET outward, IOPL and the
+    // TSS's I/O bitmap. A task switch (a task gate, a TSS as a far target, IRET with NT) and paging stop
+    // the program, named. Not w16's own protected mode, whose selectors are `desc` (a Win16 or DPMI
+    // program's).
     uint8_t gpm;
+    uint8_t cpl;                 // gpm's privilege level, CS's RPL; 3 in V86 mode; 0 elsewhere
+    // V86 MODE (EFLAGS.VM), entered by the program's own IRETD at CPL 0 -- a V86 monitor's, as EMM386's
+    // and Windows' enhanced mode's. Segments are paragraphs as in real mode, so `real` is SET and `gpm`
+    // clear while it lasts (real mode's addressing and its BOP hold), but every interrupt, exception and
+    // IRQ goes through the program's IDT to ring 0 on the TSS's stack, and CLI, STI, PUSHF, POPF, INT n
+    // and IRET are IOPL-sensitive, port I/O the I/O bitmap's. Not `v86`, which is real mode's face.
+    // Never translated (jit16.c). docs/design/dos-design.md, "Windows 3.11's own enhanced mode".
+    uint8_t vm;
+    struct cpu16_desc tss;       // LTR's TSS as the 386 caches it: linear base, limit, CPU16_DF_BIG a 386 one
     uint8_t pe_ever;             // this program switched the CPU itself (speed's auto); EXEC clears it
     uint32_t cr0, cr2, cr3, dr[8];
     struct cpu16_table { uint32_t base; uint16_t limit; } gdtr, idtr;
@@ -396,7 +411,8 @@ int cpu16_run(struct cpu16 *c, uint64_t max_steps);
 // Unlike cpu16_run()'s budget, the slice ending is not a fault.
 int cpu16_run_for(struct cpu16 *c, uint64_t n);
 // REAL MODE's hardware interrupt, as the CPU takes one between instructions: FLAGS, CS and IP pushed,
-// IF and TF cleared, CS:IP from vector n. The caller checked IF.
+// IF and TF cleared, CS:IP from vector n -- in V86 mode through the program's IDT instead, to its V86
+// monitor (cpu16_irq_gpm()). The caller checked IF.
 void cpu16_irq_real(struct cpu16 *c, uint8_t n);
 // Enter or leave real mode; the segment registers' hidden descriptors are rebuilt on next use, a real
 // mode's limits FFFFh again.

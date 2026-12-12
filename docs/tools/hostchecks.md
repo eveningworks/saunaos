@@ -1203,7 +1203,10 @@ the rest in the sweep. Each stays a standalone script with its own
   gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs) and `tools/w16/dos/gpmjit.asm`
   (its hot loops translated: DS and a far CALL's CS reloaded after the program moved their entries,
   a CLI and an STI in the 32-bit loop, PUSHFD's IOPL, single-step traps, a trap after a called-out
-  MOV SS), and `tools/w16/dos/waitloop.asm`
+  MOV SS), `tools/w16/dos/v86mon.asm` (rings and V86 mode under a monitor of its own: ring 3's #GPs on
+  ring 0's stack, a call gate's parameters, RETF and IRET outward nulling a ring-0 DS, V86 mode's
+  INT 21h, CLI, STI, PUSHF, POPF and IRET trapped and emulated, IRQ 0 reflected into the BIOS, the I/O
+  bitmap, IOPL 3's gates; the JIT kept out), and `tools/w16/dos/waitloop.asm`
   (Tomb Raider's frame-limiter shape waiting 2 s, most of it idle translated, in the same emulated
   time as interpreted; loops changing memory, carrying a register and moving an address register run
   every pass); `filetest` also deletes each

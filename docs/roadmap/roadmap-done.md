@@ -891,6 +891,7 @@ them by title.
 - [x] DOS snapshots refuse while DPMI clients are nested (gcc running cc1) -- save the chain of clients
 - [x] DOS: a find returns a folder's names sorted, not in a disk's order -- Turbo Pascal 5.5's INSTALL unpacks before it copies UNPACK.COM
 - [x] DOS: the pacer cuts a game waiting on the 3D card (Descent II's level ~10 fps on the ASUS, host idle)
+- [x] A DOS program's own protected mode is CPL 0 alone: a gate, a privilege change or paging stops it
 
 
 ## Hardware

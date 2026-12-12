@@ -28,7 +28,10 @@ machine each program's settings make: its speed, sound card, memory and
 EMS, MOUNT, the last run's record, .BAS files -- is BUILT the same day
 (below, "Stage 5 as built"). **DOS/32A and PMODE/W** run on the DPMI host
 since 2026-12-06, real mode looking like EMM386's V86 mode as a program's
-memory manager chooses (below, "The memory manager as built").
+memory manager chooses (below, "The memory manager as built"). **A real
+Windows 3.11 in enhanced mode** is planned in four stages since
+2026-12-12, stage 1 -- rings and V86 mode -- built (below, "Windows
+3.11's own enhanced mode").
 
 ## The finding that shapes the plan
 
@@ -1417,9 +1420,11 @@ and the extenders' raw switch both run under the `himem` memory manager.
   paragraph as a selector after `mov es,bx` / clear PE, unreal mode's very
   sequence. Real mode's loads now keep the limit too (`rm_fill()`);
   `cpu16_set_real()` (the DPMI host's switches) puts FFFFh back.
-- **CPL 0 only.** A call or task gate, IRET with NT, an IRET into V86
-  mode and paging (CR0.PG) stop the program with a named reason
-  (`FAULT_W16`, never delivered as an exception).
+- **CPL 0 only** (until 2026-12-12: rings, call gates and V86 mode are
+  now emulated, below, "Windows 3.11's own enhanced mode"). A call or
+  task gate, IRET with NT, an IRET into V86 mode and paging (CR0.PG)
+  stopped the program with a named reason (`FAULT_W16`, never delivered
+  as an exception); a task switch and paging still do.
 - **Expand-down segments** (2026-12-07, Comanche's NovaLogic extender
   makes its stack one through DPMI's 0009h): `CPU16_DF_DOWN` on a linear
   descriptor, from the program's own tables or DPMI's 0009h/000Ch, and
@@ -2180,9 +2185,92 @@ it added to the machine here:
   64 KiB through an unreal FS stopped the program -- and in a raw-switch
   program's protected mode its GDT entry as it is now, not as loaded.
 
+## Windows 3.11's own enhanced mode: the plan, and stage 1 as built (2026-12-12)
+
+Asked 2026-12-12: run a real Windows 3.11 from the DOS layer, keeping
+w16 as the way Windows programs run as SaunaOS windows. Picked: the
+plan below and stage 1 this session -- once in "Not planned" below.
+
+- **What real systems do.** DOSBox and DOSBox-X run Windows 3.1 and for
+  Workgroups 3.11 in 386 enhanced mode over their own INT 21h, as ours
+  is: their CPU is a whole 386 -- rings, paging, V86 mode, the TSS --
+  and an emulated DOS is enough for WIN386's DOSMGR. 86Box and PCem
+  emulate the PC and boot real MS-DOS. NTVDM never ran Windows 3.x: it
+  ran Win16 programs through WOW, w16's shape. We follow DOSBox: Windows
+  in a DOS window, beside w16, as DOSBox-X users run both.
+- **Enhanced mode, not standard.** The local install set is Windows for
+  Workgroups 3.11, which has no `KRNL286.EXE` and no standard mode, so
+  the cheap route through DOSX -- which the raw switch nearly covers --
+  is closed; it is `WIN386.EXE`, a ring-0 V86 monitor with paging.
+- **The stages.** (1) Rings and V86 mode: CPL 0 to 3, call gates, the
+  TSS's stacks, RETF and IRET outward, V86 mode with its IOPL-sensitive
+  instructions and I/O bitmap -- built, below. (2) Paging in the
+  interpreter -- a soft TLB, #PF and CR2, INVLPG, the JIT off while PG
+  is set -- with DOS's buffers reached through the page tables, and
+  CONFIG.SYS's `DEVICE=` for drivers: the real `EMM386.EXE` running a
+  DOS game is the milestone, since EMM386 always pages and is a device
+  driver. (3) `WIN.COM` to `WIN386.EXE` to Program Manager: INT 2Fh
+  1605h, the DOS internals DOSMGR reads (the swappable data area, InDOS,
+  the list of lists), the VxDs, the VGA grabber. (4) Speed: the JIT
+  under paging (QEMU's softmmu TLB) and in V86 mode and the outer rings.
+- **Windows stays the person's own.** The repo ships nothing of it;
+  tests that need it are local only, as the reference VM's are.
+
+Stage 1 as built:
+
+- **V86 mode is real mode's addressing with the program's IDT behind
+  it** (`cpu16.h`'s `vm`): `real` stays set while it lasts, so a
+  segment is a paragraph and the BOP still reaches DOS, but `gpm`'s
+  tables answer every interrupt. IRETD at CPL 0 with VM set enters it,
+  popping ESP, SS, ES, DS, FS and GS; any interrupt, exception or IRQ
+  leaves it for ring 0 on the TSS's stack, GS, FS, DS and ES pushed
+  before the 386's frame and made null. CLI, STI, PUSHF, POPF, INT n and
+  IRET are #GP(0) below IOPL 3, port I/O as the TSS's I/O bitmap says;
+  INT n at IOPL 3 goes through its gate, whose DPL must be 3. The
+  system instructions are #GP(0); SMSW, SGDT and SIDT answer. Not
+  `v86`, which is real mode dressed as EMM386's V86 mode for the DPMI
+  host's clients. DPMI (INT 2Fh 1687h) is not offered under a
+  program's own monitor.
+- **What DOS and the BIOS raise themselves is guest code now** -- INT
+  23h (Ctrl-C), INT 24h (a critical error) and Ctrl+Break's INT 1Bh,
+  issued by stubs in the BIOS segment rather than pushed by the host --
+  so a monitor below IOPL 3 sees the INT trap and reflects it, as it
+  would DOS's own; the IBM BIOS's INT 09h issued INT 1Bh the same way.
+- **A program that ends inside its own monitor** (INT 21h 4Ch reflected
+  from V86 mode, Ctrl-C) takes the CPU back to real mode with it, when
+  its IDT lies in memory it owned: the next interrupt would otherwise go
+  through freed memory. A resident monitor keeps the machine as it is.
+- **Rings in the program's own protected mode** (`cpl`, CS's RPL): a
+  segment load checks DPL against CPL and RPL, SS at exactly CPL; far
+  JMP and CALL check the code segment's DPL, and a call gate's -- a CALL
+  inward takes the TSS's stack, copies the gate's parameters and saves
+  the caller's SS:ESP; RETF and IRET outward pop it back and make null
+  any data segment register more privileged than the new CPL; POPF and
+  IRET keep IOPL above CPL 0 and IF above IOPL; CLI and STI are #GP(0)
+  above IOPL; INT n checks its gate's DPL; ARPL, LAR, LSL, VERR and
+  VERW see privilege. LTR caches its TSS for the stacks and the I/O
+  bitmap. A task switch and paging still stop the program, named; a
+  fault while changing stacks is a new stop, "double fault" (FAULT_DF),
+  where a 386 raises #TS or #DF.
+- **The JIT stays out** of V86 mode and the outer rings
+  (`jit_interp_only()`): their sensitive instructions trap by IOPL,
+  which no translator here compiles in. Ring 0 is translated as before.
+- **Tests**: `tools/w16/dos/v86mon.asm`, a V86 monitor of our own, in
+  `dos16_hostcheck.py` under `--manager himem`, translated and then
+  interpreted -- ring 3 entered by IRETD and left through a DPL 3 gate,
+  its #GPs (a ring-0 selector, CLI, port E0h, INT through a DPL 0 gate)
+  caught on ring 0's stack with ring 3's frame, a call gate with two
+  parameters and RETF 8 nulling the ring-0 DS; then V86 mode at IOPL 0,
+  where INT 21h, CLI, STI, PUSHF, POPF and IRET trap and are emulated,
+  IRQ 0 is reflected into the BIOS's INT 08h, and every CLI and STI in a
+  loop of thousands is counted; then IOPL 3, INT 21h through its DPL 0
+  gate reflected by its error code, and out through a DPL 3 gate; and
+  the same program ending with 4Ch from V86 mode, `v86test` after it
+  finding bare real mode. 15 positive controls, each RED.
+
 ## Not planned
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and
-  raw INT 13h disk access: INT 13h answers for no drive.
-- Windows 3.x's own enhanced mode started from DOS: w16 runs Windows
-  programs directly.
+  raw INT 13h disk access: INT 13h answers for no drive. (A device
+  driver loaded by `DEVICE=` is stage 2 of Windows 3.11's own enhanced
+  mode, above; IO.SYS still is not.)
