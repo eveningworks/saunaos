@@ -54,6 +54,13 @@ What it asserts:
   - INT 27h as MS-DOS 4.0's Stay_resident (tools/w16/dos/tsr27.asm): a child
     ends resident (4Dh's 0300h), its block owned by it and DX's bytes rounded
     UP to paragraphs, its hooked INT 60h still answering
+  - TRANSLATED CODE STAYS IN ITS BLOCK (jit16_x86.c): tools/w16/dos/devloop.asm, Mode X's planar window
+    stored to and loaded from in hot loops -- the same sum interpreted, and translated each access
+    called out from inside the block (window_callout()) -- and gpmjit.asm's 32-bit loop, whose CLI and
+    STI in the program's own protected mode a block does itself, called out not once
+  - INT 21h 5Ah as MS-DOS 4.0's $CreateTempFile (tools/w16/dos/tmpfile.asm): a
+    '\' added unless the folder ends in one, 8 uppercase hex digits, a handle
+    whose name opens; a name taken tries the next, a volume label refused
   - the SCREEN's pixels against the font itself (vgafont16.c, read here): a
     glyph in its colours, the ninth dot repeated for C4h and blank for B3h, a
     blinking character gone in the off phase, the cursor's scan lines
@@ -218,7 +225,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
            "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
            "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm",
-           "tools/w16/dos/voodoo.asm"]
+           "tools/w16/dos/voodoo.asm", "tools/w16/dos/tmpfile.asm", "tools/w16/dos/devloop.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -278,8 +285,8 @@ CONTROLS = [
     ("a snapshot forgets the 3D card's waiting swap", "voodoo16.c", "        v->wait_left = left;\n",
      "        v->wait_left = 0;\n", "voodoosnap"),
     ("a snapshot's waiting swap is lost on the render thread", "voodoo16.c",
-     "        if (left) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu);",
-     "        if (0) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu);", "voodoosnap"),
+     "        if (left) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);",
+     "        if (0) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);", "voodoosnap"),
     ("the DAC answers nothing", "voodoo16.c", "    case 0x0B: v->dac_read = 0x79; break;\n", "", "voodoo"),
     ("a swap at the retrace never happens", "voodoo16.c", "        v->wait_left = 0;\n        swap_now(v);\n        drain(d);",
      "        v->wait_left = 0;\n        drain(d);", "voodoo"),
@@ -648,6 +655,21 @@ CONTROLS = [
     ("the first program's FCBs left blank", "dos16.c", "    dos16_tail_fcbs(d, psp, words);\n", "", "ctrlc"),
     ("INT 27h has no service", "bios16.c", "    c->r[R_AX].w = 0x3100;\n    return dos16_int21(d);",
      "    return bios16_not_implemented(d, 0x27);", "tsr27"),
+    ("full speed raises the count while a port is polled", "pc16.c",
+     "    if (want > cyc && steps) want = cyc + (want - cyc) * (steps > bus ? steps - bus : 0) / steps;\n",
+     "    (void)steps, (void)bus;\n", "real"),
+    ("CLI and STI called out in the program's own protected mode", "jit16_x86.c",
+     "    if (o->op == 0xFA || o->op == 0xFB) return 1;\n    return !x->c->gpm",
+     "    if (!x->c->gpm && (o->op == 0xFA || o->op == 0xFB)) return 1;\n    return !x->c->gpm", "gpmcli"),
+    ("a device window's access leaves its block", "jit16_x86.c", "    if (ended || x->pend) {",
+     "    if (ended || x->pend || 1) {",
+     "devloop"),
+    ("a status poll leaves the render thread asleep", "voodoo16.c", "    if (settled(v)) return;\n    kick(v);",
+     "    if (settled(v)) return;", "voodoo"),
+    ("5Ah answers an error", "dos16.c", "    if (attr & ~0x27) return fail(d, E_ACCESS);", "    if (attr | 1) return fail(d, 1);",
+     "tmpfile"),
+    ("5Ah adds no '\\'", "dos16.c", "    if (!sep) *tail++ = '\\\\';\n", "", "tmpfile"),
+    ("5Ah tries a taken name again", "dos16.c", "tries < 1000; tries++, t++)", "tries < 1000; tries++)", "tmpfile"),
     ("a CD-ROM drive takes a file made", "dosfs16.c", "return !e && creating && w16_drive_is_cd(f[0]) ? E_ACCESS : e;",
      "return e;", "cdro"),
     ("a CD-ROM drive's file opens to write", "dosfs16.c", "    if (writes && w16_dos_writable(dos)) return -E_ACCESS;\n",
@@ -820,6 +842,7 @@ EXPECT = {
     "crit": ("ended 0", ["CRIT OK"], (1, 0)),
     "tsr27": ("ended 0", ["TSR27 OK"], (1, 0)),
     "cdro": ("ended 0", ["CDRO OK"], (1, 0)),
+    "tmpfile": ("ended 0", ["TMPF OK"], (1, 0)),
     "voodoo": ("ended 0", ["NO DPMI HOST", "VOODOO OK"], (2, 0)),
     "exectest": ("ended 0", ["child: one env=", "rc 002A then 0000, memory back", "OUT.TXT: child: two env=", "EXEC OK"],
                  (4, 0)),
@@ -1304,8 +1327,12 @@ def voodoo_checks(exe, files, tmp):
     # On the CPU thread, then on a render thread of its own as the window draws it (--3d-thread): the
     # same steps, the same picture.
     for extra, how in (([], "drawn on the CPU thread"), (["--3d-thread"], "drawn on its own thread")):
-        out = subprocess.run([exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo", "--probe", probe]
-                             + extra, capture_output=True, text=True, errors="replace")
+        try:                                           # a render thread never woken hangs: a failure, not a stall
+            out = subprocess.run([exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo", "--probe",
+                                  probe] + extra, capture_output=True, text=True, errors="replace", timeout=120)
+        except subprocess.TimeoutExpired:
+            fails.append(("voodoo", f"voodoo {how}: still running after 120 s"))
+            continue
         lines = out.stdout.splitlines()
         got = {(int(m.group(1)), int(m.group(2))): m.group(3)
                for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
@@ -1324,10 +1351,14 @@ def voodoo_checks(exe, files, tmp):
     snap = os.path.join(tmp, "voodoo.dsnap")
     for save_x, back_x, how in (([], [], "on the CPU thread"), (["--3d-thread"], ["--3d-thread"], "on its own thread"),
                                 (["--3d-thread"], [], "saved on its own thread, restored on the CPU's")):
-        saved = subprocess.run(base + save_x + ["--ms", "21", "--save-at", "20", snap], capture_output=True, text=True,
-                               errors="replace")
-        out = subprocess.run(base + back_x + ["--restore", snap, "--probe", probe], capture_output=True, text=True,
-                             errors="replace")
+        try:
+            saved = subprocess.run(base + save_x + ["--ms", "21", "--save-at", "20", snap], capture_output=True,
+                                   text=True, errors="replace", timeout=120)
+            out = subprocess.run(base + back_x + ["--restore", snap, "--probe", probe], capture_output=True, text=True,
+                                 errors="replace", timeout=120)
+        except subprocess.TimeoutExpired:
+            fails.append(("voodoosnap", f"voodoo snapshot {how}: still running after 120 s"))
+            continue
         lines = out.stdout.splitlines()
         got = {(int(m.group(1)), int(m.group(2))): m.group(3)
                for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
@@ -2245,6 +2276,43 @@ def sec_pmloop(exe, files, tmp, fail):
               f"the PIT and a moved selector read as the interpreter reads them")
 
 
+def sec_inblock(exe, files, tmp, fail):
+    """A device window's accesses and gpm's CLI and STI done inside translated blocks (window_callout(),
+    pm_flags_op()): the device's sums as interpreted, the counts from --jit-stats."""
+    got, calls = {}, {}
+    for how in ("jit", "no-jit"):
+        try:
+            out = subprocess.run([exe, "run", files["devloop"], "--jit-stats" if how == "jit" else "--no-jit"],
+                                 capture_output=True, text=True, errors="replace", timeout=120).stdout
+        except subprocess.TimeoutExpired:
+            out = "still running after 120 s"
+        got[how] = [ln for ln in out.splitlines() if ln.startswith(("ended", "stopped", "row "))]
+        if how == "jit":
+            calls = {op: int(m.group(1)) if (m := re.search(rf"^jit callout {op} (\d+)$", out, re.M)) else 0
+                     for op in ("88", "8a")}
+    want = ["ended 0", "row 0 DEVLOOP C4F0"]
+    if got["jit"] != want or got["no-jit"] != want:
+        fail("devloop", "devloop translated: " + " / ".join(got["jit"]) + "; interpreted: " +
+             " / ".join(got["no-jit"]) + "; not " + " / ".join(want))
+    elif min(calls.values()) < 3000:
+        fail("devloop", f"devloop: the window's stores and loads left their blocks: called out {calls}")
+    else:
+        print(f"  ok  devloop: Mode X's window stored to and loaded from in hot loops, the interpreter's sum, "
+              f"{calls['88']} stores and {calls['8a']} loads called out inside their blocks")
+    try:
+        out = subprocess.run([exe, "run", files["gpmjit"], "--manager", "himem", "--jit-stats"],
+                             capture_output=True, text=True, errors="replace", timeout=120).stdout
+    except subprocess.TimeoutExpired:
+        out = "still running after 120 s"
+    cli = re.findall(r"^jit callout (f[ab]) (\d+)$", out, re.M)
+    if "row 0 GPMJIT OK" not in out.splitlines():
+        fail("gpmcli", "gpmjit under --jit-stats: " + " / ".join(out.splitlines()[:4]))
+    elif cli:
+        fail("gpmcli", "gpm's CLI and STI called out of their block: " + ", ".join(f"{o} {n}" for o, n in cli))
+    else:
+        print("  ok  gpmcli: the program's own protected mode's CLI and STI done inside the block")
+
+
 def sec_shell(name, exe, files, tmp, fail):
     what, args, end, rows = SHELL[name]
     out = subprocess.run([exe, "run", files[what]] + args, capture_output=True, text=True, errors="replace")
@@ -2457,6 +2525,7 @@ def sections(msdos=True):
     out += [(n, is_(SHELL[n][0]), functools.partial(sec_shell, n)) for n in SHELL]
     out += [(n, is_(n), functools.partial(sec_pestd, n)) for n in ("pestd", "pestmsg")]
     out += [("big", is_("big"), sec_big), ("stop", is_("stop"), sec_stop), ("pmloop", is_("pmloop"), sec_pmloop),
+            ("inblock", is_("devloop", "gpmcli"), sec_inblock),
             ("mouse", lambda k: k.startswith("mouse"), _listed(lambda e, f, t: mouse_checks(e, f["mousetest"]))),
             ("pixels", is_("pixels"), sec_pixels),
             ("gfx", lambda k: k.startswith("gfx"), _listed(lambda e, f, t: gfx_checks(e, f["gfxtest"]))),

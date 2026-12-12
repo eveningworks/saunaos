@@ -489,6 +489,8 @@ struct jx {
     struct jfield fields[JIT_MAX_INSNS * 4];   // its rewritten bytes: operands it loads, bytes it guards (jfield)
     struct fix out[JIT_MAX_INSNS];   // call-outs whose status says leave
     int nout;
+    struct fix win[16];              // this instruction's jumps for an access that touches a device's window
+    int nwin;
     int fpu_live;                    // the x87's state is on the host's FPU here: entered, no call-out since
     uint32_t ips[JIT_MAX_INSNS];     // each instruction's EIP, for its exit
 };
@@ -503,6 +505,14 @@ static void fixup(struct jx *x) {     // a rel32 just emitted that must reach th
     }
 }
 static void jcc32(struct jx *x, uint8_t cc) { b1(&x->e, 0x0F); b1(&x->e, 0x80 | cc); b4(&x->e, 0); fixup(x); }
+
+// A jump for an access that touches a device's window: to this instruction's call-out once it is
+// emitted (window_callout()), or its exit when there are too many.
+static void jcc_win(struct jx *x, uint8_t cc) {
+    if (x->nwin == (int)(sizeof x->win / sizeof x->win[0])) { jcc32(x, cc); return; }
+    b1(&x->e, 0x0F); b1(&x->e, 0x80 | cc); b4(&x->e, 0);
+    x->win[x->nwin++] = (struct fix){ pos(&x->e) - 4, (uint32_t)x->insn };
+}
 
 // c->flags (the bits in `m`) from rax, which holds the host's RFLAGS.
 static void merge_rax(struct em *e, uint16_t m) {
@@ -681,15 +691,15 @@ static int check_tail(struct jx *x, unsigned size, int write) {
     struct em *e = &x->e;
     for (int i = 0; i < CPU16_MMIO_SLOTS; i++) {
         // A device's window (DOS's planar VGA, a 3D card): an access touching it is the
-        // interpreter's, whose rd/wr reach the device. Compiled in only while a window is open;
-        // opening or closing one flushes every block (cpu16_set_mmio()), so a block never outlives
-        // its answer.
+        // interpreter's, whose rd/wr reach the device -- called out from inside the block
+        // (window_callout()). Compiled in only while a window is open; opening or closing one
+        // flushes every block (cpu16_set_mmio()), so a block never outlives its answer.
         const struct cpu16_mmio *m = &x->c->mmio[i];
         if (!m->len) continue;
         uint32_t lo = m->lo - (size - 1);
         b1(e, 0x8D); b1(e, 0x88); b4(e, (uint32_t)0 - lo);  // lea ecx, [rax - (lo - (size-1))]
         b1(e, 0x81); b1(e, 0xF9); b4(e, m->len + size - 1); // cmp ecx, len + size - 1
-        jcc32(x, 0x2);                                      // jb: overlaps the window
+        jcc_win(x, 0x2);                                    // jb: overlaps the window
     }
     if (write && x->lines) {
         // A store into a line translated code was made from: the interpreter does it, and drops them.
@@ -801,10 +811,13 @@ static int pm_sreg_op(const struct jx *x, const struct jop *o) {
 }
 
 // ...and its CLI, STI and a word's POPF, which only set FLAGS there: an interrupt comes between runs
-// (cpu16.c's run()), and w16's protected mode makes no IOPL check.
+// (cpu16.c's run()), and w16's protected mode makes no IOPL check. The program's own protected mode
+// (gpm) takes CLI and STI too, which the interpreter does no differently there; its POPF keeps IOPL
+// and NT (fmask()), so stays the interpreter's.
 static int pm_flags_op(const struct jx *x, const struct jop *o) {
-    if (x->real || x->c->gpm) return 0;
-    return o->op == 0xFA || o->op == 0xFB || (o->op == 0x9D && x->b16 && o->o16);
+    if (x->real) return 0;
+    if (o->op == 0xFA || o->op == 0xFB) return 1;
+    return !x->c->gpm && o->op == 0x9D && x->b16 && o->o16;
 }
 
 // supported() for 16-bit code, whose memory operands may name any segment register (c->jseg says
@@ -1161,6 +1174,32 @@ static void callout_to(struct jx *x, uint32_t next, uint32_t arg, callout_fn *fn
     b1(e, 0xFF); b1(e, 0xD0);                                 // call rax
     b1(e, 0x49); b1(e, 0xC7); b1(e, 0xC7); b4(e, (uint32_t)-(int32_t)x->insn);   // mov r15, -index
     leave_on_status(x);
+}
+
+// AN ACCESS THAT TOUCHES A DEVICE'S WINDOW (check_tail()): the whole instruction handed to the
+// interpreter from inside the block, whose rd/wr reach the device, and the block runs on after it --
+// QEMU's io_writex() from a TB, 86Box's and DOSBox's page handlers from their dynarecs. Every check
+// comes before the instruction changes anything, which is what let the jump leave the block before it,
+// so the interpreter doing it from its start is as exact. The emitted access is jumped over; the
+// window's path joins it after, flags written back on both (pend 0, or the exit as before: a block's
+// end, or flags still in the host's, leave as they did). `ended`: the instruction ends the block.
+static void window_callout(struct jx *x, int op, int ended) {
+    struct em *e = &x->e;
+    int n = x->nwin;
+    x->nwin = 0;
+    if (!n) return;
+    if (ended || x->pend) {
+        for (int k = 0; k < n; k++) {
+            if (x->nfix == (int)(sizeof x->fix / sizeof x->fix[0])) { e->bad = 1; return; }
+            x->fix[x->nfix++] = x->win[k];
+        }
+        return;
+    }
+    b1(e, 0xE9); b4(e, 0);                                    // jmp past the window's path
+    uint32_t over = pos(e) - 4;
+    for (int k = 0; k < n; k++) patch32(e, x->win[k].at, pos(e));
+    callout_to(x, x->next, (uint32_t)op, jit16_callout);
+    patch32(e, over, pos(e));
 }
 
 // The instruction at `p` (prefixes, then opcode `op`) handed to the interpreter -- a MOVS to
@@ -2447,11 +2486,13 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         x->next = x->b16 ? (ip + o.len) & 0xFFFF : ip + o.len;   // 16-bit code's next IP wraps
         uint8_t *mark = e->p;
         uint16_t pend = x->pend, valid = x->valid;
-        int nfix = x->nfix, nls = x->nls, nexit = x->nexit;   // an end undone takes its stubs with it (LOOP)
+        int nfix = x->nfix, nls = x->nls, nexit = x->nexit, nout = x->nout;   // an end undone takes its stubs with it (LOOP)
         int nfields = x->nfields;
         if (c->jit_smc && b->rel != JIT_NO_REL) fields_of(x, &o, b->rel + at, host + at);
         spin_note(x, &o);
+        x->nwin = 0;
         int r = insn(x, &o);
+        if (r && !e->bad) window_callout(x, o.op, r == 2);
         if (!r || e->bad) {                                  // undone: called out, or the block ends here
             e->p = mark;
             e->bad = 0;
@@ -2461,6 +2502,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
             x->nfix = nfix;
             x->nls = nls;
             x->nexit = nexit;
+            x->nout = nout;                              // a window's call-out undone with it
             if (clen && callable(cop, creg)) {
                 x->spin_ok = 0;
                 callout(x, x->b16 ? (ip + clen) & 0xFFFF : ip + clen, cop, host + at, clen);

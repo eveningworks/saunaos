@@ -92,8 +92,14 @@ struct voodoo16 {
     pthread_mutex_t mu;
     pthread_cond_t cv_work, cv_retrace;
     struct voodoo16_cmd *ring;
-    uint64_t ring_w, ring_done, retraces, park_until;   // park_until: the retrace a parked swap waits for
+    uint64_t retraces, park_until;                      // park_until: the retrace a parked swap waits for
     int sleeping, force, quit, parked;                  // parked: waiting for a retrace
+    // ring_w (with done_seen, the CPU thread's last look at ring_done) and ring_done A CACHE LINE APART:
+    // the render thread stores ring_done after every write it does, and on one line with ring_w each
+    // push missed -- a movie's pixels, one store each, were mostly that.
+    _Alignas(64) uint64_t ring_w, done_seen;
+    _Alignas(64) uint64_t ring_done;
+    _Alignas(64) int ring_end_;                         // nothing after ring_done on its line
     // THE HELPER that draws a big triangle's odd rows beside the render thread (voodoo16_raster.c):
     // `job` is the triangle while job_seq is ahead of job_done.
     int split;

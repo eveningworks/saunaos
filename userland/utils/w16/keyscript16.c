@@ -131,6 +131,9 @@ struct dos16_keys {
     unsigned next_ms, up_ms;
     struct typed *up;
     uint32_t *px;                                       // the picture, for {until} and {at}
+    unsigned px_w, px_h;                                // ...its size, and the 3D card's picture_gen it
+    uint64_t px_gen;                                    // was made at (px_card), to be used again until
+    int px_card;                                        // that moves
 };
 
 // The picture's size and pixel (x, y) as the window shows it, text or graphics; 0 when outside it.
@@ -139,13 +142,25 @@ static int picture_px(struct dos16_keys *k, struct dos16 *d, int x, int y, uint3
     if (!k->px && !(k->px = malloc(sizeof(uint32_t) * (DOS16_GFX_MAX > DOS16_PIX_W * DOS16_PIX_H ? DOS16_GFX_MAX
                                                                                                   : DOS16_PIX_W * DOS16_PIX_H))))
         return 0;
-    dos16_snapshot(d, &s);
-    if (s.gfx) {
-        vga16_render_gfx(&s, k->px);
-        *w = s.w, *h = s.h;
+    // THE 3D CARD'S PICTURE RENDERED AGAIN ONLY WHEN IT MAY HAVE CHANGED: a 640x480 snapshot and render
+    // each millisecond an {until} waited cost more than the millisecond itself on a slow host. The VGA's
+    // has no such count, and is rendered each time.
+    struct voodoo16_counts vc;
+    int card = voodoo16_showing(d);
+    if (card) voodoo16_counts(d, &vc);
+    if (card && k->px_card && vc.picture_gen == k->px_gen) {
+        *w = k->px_w, *h = k->px_h;
     } else {
-        vga16_render_text(&s, 0, 1, k->px);
-        *w = DOS16_PIX_W, *h = DOS16_PIX_H;
+        dos16_snapshot(d, &s);
+        if (s.gfx) {
+            vga16_render_gfx(&s, k->px);
+            *w = s.w, *h = s.h;
+        } else {
+            vga16_render_text(&s, 0, 1, k->px);
+            *w = DOS16_PIX_W, *h = DOS16_PIX_H;
+        }
+        k->px_w = *w, k->px_h = *h, k->px_card = card;
+        if (card) k->px_gen = vc.picture_gen;
     }
     if (x < 0 || y < 0 || (unsigned)x >= *w || (unsigned)y >= *h) return 0;
     *rgb = k->px[(unsigned)y * *w + (unsigned)x] & 0xFFFFFF;

@@ -1,7 +1,8 @@
 ; gpmjit.com -- the program's own protected mode TRANSLATED (cpu16.c's gpm, jit16.c), for
 ; tools/hostchecks/dos16_hostcheck.py under `--manager himem`. Every step runs a loop hot enough for the
 ; JIT, then changes what a selector means behind it, as a program that rewrites its GDT does:
-;  - a 32-bit loop through DS, its GDT entry moved to another buffer and DS reloaded with the SAME selector
+;  - a 32-bit loop through DS, its GDT entry moved to another buffer and DS reloaded with the SAME selector,
+;    with a CLI and an STI in it, which a block does itself
 ;  - a far CALL to a code selector a hundred times, its entry moved to a second copy of the routine
 ;  - PUSHFD keeping IOPL 3, as a program at CPL 0 reads it
 ;  - single-step traps through its IDT in a hot loop: one after every instruction
@@ -143,7 +144,9 @@ fail32: jmp SEL_C16:back16
 ; EBX = N times the dword at DS:0.
 sum32:  xor ebx, ebx
         mov ecx, N
-.l:     add ebx, [0]
+.l:     cli                             ; CLI and STI translated, not called out (the host check's stats)
+        add ebx, [0]
+        sti
         dec ecx
         jnz .l
         ret

@@ -327,21 +327,26 @@ static void doze(uint64_t until_ns) {
 // full speed is paced on a window"). Slow up, quick down: a window that ended late and further behind
 // than it began, held a millisecond whose RUN stalled (PACE_STALL_NS) or let time go is cut by a
 // quarter at least, and none raises the count by more than an eighth. One spent mostly halted was
-// waiting, not slow.
+// waiting, not slow. A RAISE IS SCALED BY THE SHARE NOT SPENT ON THE BUS (dos16's bus_steps, DOSBox's
+// CPU_IODelayRemoved): a port access is a microsecond whatever the count, so in a loop polling one more
+// instructions add no work and cost no time, and the count ran up to millions while the PIT was polled,
+// for the work after it to run late until the count came down again.
 #define MAX_BUSY_NS 900000ull
 #define PACE_MS 32
 #define PACE_LATE_NS 20000000ull     // behind the wall clock by this much at a window's end: late
 #define PACE_STALL_NS 4000000ull     // a millisecond that took this long to run stalled the window
-static struct { uint64_t busy_ns, cycles, idle, lag0_ns; unsigned ms; int stalled; } g_pace;
-static void max_pace(uint64_t busy_ns, uint64_t run_ns, uint32_t idle, uint64_t lag_ns) {
+static struct { uint64_t busy_ns, cycles, idle, bus, lag0_ns; unsigned ms; int stalled; } g_pace;
+static void max_pace(uint64_t busy_ns, uint64_t run_ns, uint32_t idle, uint64_t bus, uint64_t lag_ns) {
     if (!g_pace.ms) g_pace.lag0_ns = lag_ns;
     g_pace.stalled |= run_ns > PACE_STALL_NS;      // the program's own time: not a picture taken or a lock
     g_pace.busy_ns += busy_ns;
     g_pace.cycles += g.d.cycles;
     g_pace.idle += idle;
+    g_pace.bus += bus;
     if (++g_pace.ms < PACE_MS) return;
     uint64_t cyc = g.d.cycles, busy = g_pace.busy_ns < 10000 ? 10000 : g_pace.busy_ns;
     int waiting = g_pace.idle * 2 > g_pace.cycles;
+    uint64_t steps = g_pace.cycles > g_pace.idle ? g_pace.cycles - g_pace.idle : 0, on_bus = g_pace.bus;   // run, not halted
     // Late only if it lost ground: a window already catching up from an earlier one is not cut again.
     int late = (lag_ns > PACE_LATE_NS && lag_ns > g_pace.lag0_ns) || g_pace.stalled;
     memset(&g_pace, 0, sizeof g_pace);
@@ -350,12 +355,7 @@ static void max_pace(uint64_t busy_ns, uint64_t run_ns, uint32_t idle, uint64_t 
         g_w16_stats_pace_kept++;
         return;
     }
-    uint64_t want = cyc * (PACE_MS * MAX_BUSY_NS) / busy;
-    if (late && want > cyc * 3 / 4) want = cyc * 3 / 4;
-    if (want > cyc * 9 / 8) want = cyc * 9 / 8;               // up by an eighth a window at most
-    if (want < cyc / 2) want = cyc / 2;
-    if (want < DOS16_CYCLES_DEFAULT) want = DOS16_CYCLES_DEFAULT;
-    if (want > DOS16_CYCLES_MAX) want = DOS16_CYCLES_MAX;
+    uint64_t want = dos16_pace_count((uint32_t)cyc, busy, PACE_MS * MAX_BUSY_NS, steps, on_bus, late);
     g_w16_stats_pace_down += want < cyc;
     g_w16_stats_pace_up += want > cyc;
     g_w16_stats_pace_kept += want == cyc;
@@ -467,7 +467,7 @@ static void *cpu_main(void *arg) {
         if (paused) continue;
         if (g.keys) dos16_keys_ms(g.keys, &g.d, (unsigned)g.d.ms);
         uint32_t idle;
-        uint64_t t_run = mono_ns();
+        uint64_t t_run = mono_ns(), bus0 = g.d.bus_steps;
         uint16_t at_cs = g.d.cpu.sreg[S_CS];
         uint32_t at_ip = g.d.cpu.ip;
         enum dos16_state st = dos16_run_ms(&g.d, &idle);
@@ -542,7 +542,8 @@ static void *cpu_main(void *arg) {
         // Keep to the wall clock: a millisecond ahead waits for it, and a machine idle for the whole
         // millisecond (waiting for a key) sleeps on to its next timer tick, or until a key comes.
         uint64_t now = mono_ns(), due = base + g.d.ms * 1000000ull;
-        if (dos16_max_speed(&g.d)) max_pace(now - t_run, spent, idle, now > due ? now - due : 0);
+        if (dos16_max_speed(&g.d))
+            max_pace(now - t_run, spent, idle, g.d.bus_steps - bus0, now > due ? now - due : 0);
         else memset(&g_pace, 0, sizeof g_pace);   // a window starts afresh when full speed does
         // Too slow, the lost time is let go. Ahead -- a wrong clock, or milliseconds run early for queued
         // input, which skips the doze -- the lead is forgiven: waiting it out would freeze the program.

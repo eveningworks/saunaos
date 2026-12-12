@@ -433,6 +433,7 @@ struct dos16 {
     // Emulated time (pc16.c): `cycles` instructions are one millisecond. `pos` counts this
     // millisecond's instructions so far.
     uint32_t cycles;
+    uint64_t bus_steps;         // the steps port accesses cost (pc16_io()): the CPU stalled on the bus
     uint8_t speed;              // enum dos16_speed, set by the caller after dos16_init()
     uint32_t speed_cycles;      // DOS16_SPEED_FIXED's
     uint64_t ms;
@@ -579,6 +580,10 @@ int dos16_boot_shell(struct dos16 *d, const char *dos_path, const char *tail);
 // The speed this millisecond wants: 1 as fast as the host goes (MAX, or AUTO with a DPMI program
 // running), else 0 and d->cycles is what dos16_run_ms() sets.
 int dos16_max_speed(const struct dos16 *d);
+// Full speed's next instruction count (dosapp16.c's max_pace(), whose comment is the rule), from the
+// count, a pacing window's busy time against target_ns, the steps it ran and their bus steps, and
+// whether it ran late. Pure, for the host check.
+uint32_t dos16_pace_count(uint32_t cyc, uint64_t busy_ns, uint64_t target_ns, uint64_t steps, uint64_t bus, int late);
 // Parse `auto`, `max` or a count (DOS16_CYCLES_MIN-DOS16_CYCLES_MAX) into a speed: 0, or -1.
 int dos16_parse_speed(const char *s, uint8_t *speed, uint32_t *cycles);
 // pc16.c: one emulated millisecond -- d->cycles instructions, the PIT's and the keyboard's interrupts

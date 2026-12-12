@@ -422,6 +422,7 @@ int pc16_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *va
     // as steps, so the slice's budget and the clock both see it.
     uint32_t cost = out ? d->cycles * 3 / 4000 : d->cycles / 1000;
     c->steps += cost ? cost : 1;
+    d->bus_steps += cost ? cost : 1;
     if (pci16_io(d, port, size, out, val)) return 0;  // the PCI bus: its dword latch is not four bytes
     for (unsigned i = 0; i < size; i++) {             // a word or dword is its bytes at port, port+1...
         if (out) out8(d, (uint16_t)(port + i), (uint8_t)(*val >> (8 * i)));
@@ -502,6 +503,17 @@ static int sti_hlt(struct dos16 *d) {
 // or the program's own switch (unreal mode's Ultima VII included, which runs in real mode after it).
 int dos16_max_speed(const struct dos16 *d) {
     return d->speed == DOS16_SPEED_MAX || (d->speed == DOS16_SPEED_AUTO && (d->dpmi || d->cpu.pe_ever));
+}
+
+uint32_t dos16_pace_count(uint32_t cyc, uint64_t busy_ns, uint64_t target_ns, uint64_t steps, uint64_t bus, int late) {
+    uint64_t want = (uint64_t)cyc * target_ns / (busy_ns < 10000 ? 10000 : busy_ns);
+    if (late && want > cyc * 3ull / 4) want = cyc * 3ull / 4;
+    if (want > cyc * 9ull / 8) want = cyc * 9ull / 8;
+    if (want > cyc && steps) want = cyc + (want - cyc) * (steps > bus ? steps - bus : 0) / steps;
+    if (want < cyc / 2) want = cyc / 2;
+    if (want < DOS16_CYCLES_DEFAULT) want = DOS16_CYCLES_DEFAULT;
+    if (want > DOS16_CYCLES_MAX) want = DOS16_CYCLES_MAX;
+    return (uint32_t)want;
 }
 
 // A fault the program takes itself, 0; -1 when it ends the program. A DPMI client's handler; in the

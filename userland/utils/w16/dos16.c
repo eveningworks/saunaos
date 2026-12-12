@@ -1150,6 +1150,46 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
     return ok(d);
 }
 
+static int f2c(struct dos16 *d);
+
+// Create a unique file (5Ah), MS-DOS's own shape (FILE.ASM's $CreateTempFile): a '\' added unless the
+// folder ends in one, the clock's CX:DX as 8 hex digits, and 5Bh tried until a name is free. The clock
+// stands still inside one call here, so a taken name tries the next number.
+static int f5a(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint16_t seg = c->sreg[S_DS], at = c->r[R_DX].w, attr = c->r[R_CX].w;
+    char dir[DOS_PATH];
+    if (cpu16_str(c, seg, at, dir, sizeof dir) < 0) return fail(d, E_PATH);
+    if (attr & ~0x27) return fail(d, E_ACCESS);         // only read-only, hidden, system and archive
+    size_t n = strlen(dir);
+    int sep = n && (dir[n - 1] == '\\' || dir[n - 1] == '/');
+    uint8_t *tail = cpu16_ptr(c, seg, (uint16_t)(at + n), sep ? 9 : 10, 1);
+    if (!tail) return -1;
+    if (!sep) *tail++ = '\\';
+    f2c(d);
+    uint32_t t = (uint32_t)c->r[R_CX].w << 16 | c->r[R_DX].w;
+    for (unsigned tries = 0, denied = 0; tries < 1000; tries++, t++) {
+        char name[9];
+        snprintf(name, sizeof name, "%08X", (unsigned)t);
+        memcpy(tail, name, 9);
+        c->r[R_AX].w = 0x5B00;
+        c->r[R_CX].w = attr;
+        c->r[R_DX].w = at;
+        int r = w16_dos_file(c);
+        if (r < 0) return r;
+        if (!(c->flags & F_CF)) {
+            int h = adopt(d, c->r[R_AX].w);
+            if (h < 0) return fail(d, E_TOO_MANY);
+            c->r[R_AX].w = (uint16_t)h;
+            return ok(d);
+        }
+        // Exists, or taken: the next name -- access denied only a few times, which a read-only drive
+        // answers every one.
+        if (c->r[R_AX].w != 0x50 && (c->r[R_AX].w != E_ACCESS || ++denied == 8)) break;
+    }
+    return fail(d, c->r[R_AX].w);
+}
+
 static int f3e(struct dos16 *d) {
     uint8_t *j = jft(d, d->cpu.r[R_BX].w);
     if (!j || *j == SFT_NONE) return fail(d, E_HANDLE);
@@ -1981,7 +2021,7 @@ static int (*const g_fn[256])(struct dos16 *) = {
     [0x34] = f34, [0x35] = f35, [0x37] = f37, [0x38] = f38, [0x3C] = f3c, [0x3D] = f3c, [0x3E] = f3e,
     [0x3F] = f3f, [0x40] = f3f, [0x42] = f42, [0x44] = f44, [0x45] = f45, [0x46] = f46, [0x48] = f48,
     [0x49] = f49, [0x4A] = f4a, [0x4B] = f4b, [0x4C] = f4c, [0x31] = f31, [0x4D] = f4d, [0x50] = f50, [0x51] = f62, [0x52] = f52, [0x57] = f57,
-    [0x58] = f58, [0x5B] = f3c, [0x5D] = f5d, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
+    [0x58] = f58, [0x5A] = f5a, [0x5B] = f3c, [0x5D] = f5d, [0x62] = f62, [0x63] = f63, [0x65] = f65, [0x66] = f66, [0x67] = f67,
     [0x6C] = f3c, [0x26] = f26, [0x55] = f55, [0x60] = f60, [0x69] = f69, [0xFF] = fff, [0x2E] = f2e, [0x54] = f54, [0x2C] = f2c, [0x2D] = f2d,
     [0x0F] = fcb16_int21, [0x10] = fcb16_int21, [0x11] = fcb16_int21, [0x12] = fcb16_int21, [0x13] = fcb16_int21,
     [0x14] = fcb16_int21, [0x15] = fcb16_int21, [0x16] = fcb16_int21, [0x17] = fcb16_int21, [0x21] = fcb16_int21,

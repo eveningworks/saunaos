@@ -351,6 +351,19 @@ static void real_cases(void) {
         expect(r == 1 && (c->r[R_BX].w & 0xFF) == 0x77 && (c->r[R_AX].w & 0xFF) == 0x55 && (c->flags & F_IF),
                "the handler runs, and its IRET returns past the HLT with IF back");
     }
+    // Full speed's pacing (pc16.c's dos16_pace_count()): a cheap window of work raises the count by an
+    // eighth; one spent polling a port -- its steps the bus's -- raises nothing, half of it half; a late
+    // one is cut by a quarter, a slow one by half at most.
+    {
+        const uint64_t t = 32 * 900000ull;                       // the window's target: 32 ms at 0.9 each
+        expect(dos16_pace_count(80000, t / 4, t, 32 * 80000ull, 0, 0) == 90000, "a cheap window of work raises by an eighth");
+        expect(dos16_pace_count(80000, t / 4, t, 32 * 80000ull, 32 * 80000ull, 0) == 80000,
+               "a cheap window polling a port raises nothing");
+        expect(dos16_pace_count(80000, t / 4, t, 32 * 80000ull, 16 * 80000ull, 0) == 85000,
+               "a cheap window half on the bus raises by half an eighth");
+        expect(dos16_pace_count(80000, t / 4, t, 32 * 80000ull, 0, 1) == 60000, "a late window is cut by a quarter");
+        expect(dos16_pace_count(80000, t * 8, t, 32 * 80000ull, 0, 0) == 40000, "a slow window is cut by half at most");
+    }
     printf("ok %d\n", g_oks);
 }
 

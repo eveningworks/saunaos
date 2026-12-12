@@ -145,6 +145,23 @@ static void swap_now(struct voodoo16 *v) {
 static void drain(struct dos16 *d);
 static void flush(struct dos16 *d);
 
+// THE RENDER THREAD WOKEN FOR WORK, NOT FOR EVERY WRITE: asleep on an empty ring, it is woken by a
+// command (a triangle, a fast fill, a swap, a NOP) or each WAKE_BATCH-th write, and by kick() at
+// every millisecond and before the CPU waits on it. A stream of plain writes -- a movie's pixels into
+// the LFB, one store each -- otherwise woke it for each one, a lock and a signal a pixel, and it slept
+// again after (86Box wakes its FIFO thread the same way: past a fill level, or from a timer).
+#define WAKE_BATCH 256
+
+static void kick(struct voodoo16 *v) {
+    if (!v->threaded || __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) == v->ring_w) return;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);            // ring_w's store before `sleeping` is read (ring_push())
+    if (__atomic_load_n(&v->sleeping, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_lock(&v->mu);
+        pthread_cond_signal(&v->cv_work);
+        pthread_mutex_unlock(&v->mu);
+    }
+}
+
 // The retraces since last seen: the waiting swap done once its retraces have passed, then the writes
 // queued behind it run -- until another swap waits, which the retraces left over count towards.
 static void catch_up(struct dos16 *d) {
@@ -173,7 +190,10 @@ static void catch_up(struct dos16 *d) {
     }
 }
 
-void voodoo16_tick(struct dos16 *d) { catch_up(d); }
+void voodoo16_tick(struct dos16 *d) {
+    catch_up(d);
+    kick(d->voodoo);
+}
 
 // --- the registers ------------------------------------------------------------------------------
 
@@ -187,6 +207,7 @@ static int settled(const struct voodoo16 *v) {
 
 static void settle(struct voodoo16 *v) {
     if (settled(v)) return;
+    kick(v);
     struct timespec ts = {0, 20000};
     uint64_t t0 = mono_ns();
     while (!settled(v)) nanosleep(&ts, 0);
@@ -494,6 +515,7 @@ static void flush(struct dos16 *d) {
     struct voodoo16 *v = d->voodoo;
     if (v->threaded) {                                  // the render thread idle, a waiting swap let go
         if (__atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) == v->ring_w) return;
+        kick(v);
         __atomic_store_n(&v->force, 1, __ATOMIC_RELEASE);
         pthread_mutex_lock(&v->mu);
         pthread_cond_broadcast(&v->cv_retrace);
@@ -516,22 +538,29 @@ static void flush(struct dos16 *d) {
 
 // A FIFO'd write handed to the render thread; the ring full, the CPU waits for room, as the chip's
 // FIFO made it -- letting a waiting swap go, since only this thread counts the retraces it waits for.
-static void ring_push(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask) {
+// `now`: a command, which wakes it at once (kick()'s comment).
+// ring_done is read only when done_seen says the ring is full (the struct's comment).
+static void ring_push(struct voodoo16 *v, uint32_t off, uint32_t data, uint32_t mask, int now) {
     uint64_t w = v->ring_w;
-    if (w - __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) >= RING) {
+    if (w - v->done_seen >= RING) v->done_seen = __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE);
+    if (w - v->done_seen >= RING) {
+        kick(v);
         __atomic_store_n(&v->force, 1, __ATOMIC_RELEASE);
         pthread_mutex_lock(&v->mu);
         pthread_cond_broadcast(&v->cv_retrace);
         pthread_mutex_unlock(&v->mu);
         struct timespec ts = {0, 20000};
         uint64_t t0 = mono_ns();
-        while (w - __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) >= RING) nanosleep(&ts, 0);
+        while (w - (v->done_seen = __atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE)) >= RING) nanosleep(&ts, 0);
         cpu_waited(v, t0);
         __atomic_store_n(&v->force, 0, __ATOMIC_RELEASE);
     }
     v->ring[w & (RING - 1)] = (struct voodoo16_cmd){off, data, mask};
-    __atomic_store_n(&v->ring_w, w + 1, __ATOMIC_SEQ_CST);
-    if (__atomic_load_n(&v->sleeping, __ATOMIC_SEQ_CST)) {   // seq_cst both sides: one of us sees the other
+    __atomic_store_n(&v->ring_w, w + 1, __ATOMIC_RELEASE);
+    if (!now && (w + 1) % WAKE_BATCH) return;
+    // A fence here and seq_cst on the render thread's side: one of us sees the other.
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&v->sleeping, __ATOMIC_SEQ_CST)) {
         pthread_mutex_lock(&v->mu);
         pthread_cond_signal(&v->cv_work);
         pthread_mutex_unlock(&v->mu);
@@ -634,7 +663,9 @@ static void win_wr(struct cpu16 *c, uint32_t at, uint32_t val, unsigned size) {
             if (r != R_CLUTDATA && r != R_DACDATA) flush(d);
             do_write(d->voodoo, d, off, data, mask);
         } else {
-            ring_push(v, off, data, mask);
+            unsigned r = off < 0x400000 ? reg_of(v, off) : 0;
+            ring_push(v, off, data, mask, r == R_TRIANGLE || r == R_FTRIANGLE || r == R_NOP || r == R_FASTFILL ||
+                                          r == R_SWAP);
         }
         return;
     }
@@ -799,6 +830,7 @@ void voodoo16_snap_save(struct dos16 *d, struct snap16_w *w) {
     struct voodoo16_cmd *held = 0;
     if (v->threaded) {
         struct timespec ts = { 0, 20000 };
+        kick(v);
         while (!quiet(v)) nanosleep(&ts, 0);
         uint64_t done = v->ring_done;
         left = nq = 0;
@@ -880,8 +912,9 @@ int voodoo16_snap_load(struct dos16 *d, struct snap16_r *r) {
         return -1;
     }
     if (v->threaded) {                                  // the swap again, waiting what it had left; swaps_pending counted it
-        if (left) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu);
-        for (uint32_t i = 0; i < nq; i++) ring_push(v, q[i].off, q[i].data, q[i].mask);
+        if (left) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu, 1);
+        for (uint32_t i = 0; i < nq; i++) ring_push(v, q[i].off, q[i].data, q[i].mask, 0);
+        kick(v);
         free(q);
     } else {
         v->wait_left = left;

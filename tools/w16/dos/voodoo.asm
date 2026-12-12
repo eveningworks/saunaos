@@ -8,7 +8,7 @@
 ; buffer filled green with a red square by fastfillCMD; a yellow pixel by a 16-bit LFB store and two by
 ; a 32-bit one, read back through the LFB, a byte merged into a pixel and a dword across two; an immediate swap (status shows buffer 1); a float written to
 ; color0 by FSTP and read back, and color0 and stipple written (stipple by FSTP) and read in a loop
-; long enough for the JIT; status's
+; long enough for the JIT; plain writes with no command, then status polled until idle; status's
 ; retrace bit seen set and clear; two swaps waiting for the retrace, pending until both are done; a fill
 ; written behind a swap at the retrace waiting for it (status busy), landing in the buffer that is the
 ; back one once the swap is done, not the one shown. Then the card's output on -- or, with "off" in the tail, left off so DOS's screen
@@ -247,6 +247,19 @@ start:  mov ah, 4Ah                     ; 64 KiB for us
         dec ecx
         jnz .hot
 
+        step s_idle                     ; plain writes and no command, then status polled: idle again
+        mov ecx, 32                     ;   (a render thread asleep is woken for the poll, voodoo16.c's kick())
+.plain: mov [fs:ebx + COLOR0], ecx
+        dec ecx
+        jnz .plain
+        mov ecx, 2000000
+.idle:  test dword [fs:ebx + STATUS], 380h
+        jz .idled
+        dec ecx
+        jnz .idle
+        jmp bad
+.idled:
+
         step s_retrace                  ; status bit 6 seen set, then clear
         mov ecx, 2000000
 .set:   test dword [fs:ebx + STATUS], 40h
@@ -376,6 +389,7 @@ s_fill   db "VOODOO: fastfill", 13, 10, "$"
 s_lfb    db "VOODOO: the LFB", 13, 10, "$"
 s_swap   db "VOODOO: swap", 13, 10, "$"
 s_x87    db "VOODOO: FSTP into a register", 13, 10, "$"
+s_idle  db "VOODOO: idle after plain writes", 13, 10, "$"
 s_retrace db "VOODOO: the retrace", 13, 10, "$"
 s_vswap  db "VOODOO: swaps at the retrace", 13, 10, "$"
 s_queue  db "VOODOO: a fill queued behind a swap", 13, 10, "$"
