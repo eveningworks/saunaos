@@ -183,10 +183,12 @@ static struct {
     int speed;                    // the status bar's "Speed 99%": the last second's emulated time against the
                                   // wall clock's, -1 before a second has passed or while none ran
     uint64_t speed_ms, speed_wall;
+    int bar_fps;                  // ...and its "27 fps" in a graphics mode: the pictures that changed in it
+    uint64_t bar_pictures;
     struct w16_scaler sc;
     struct w16_fx fx;             // the screen effect over the picture, and where it last ran
     struct uui_statusbar sb;
-    char pane_state[200], pane_info[sizeof "Speed 100% \xC2\xB7 " + 48];   // + mode_desc
+    char pane_state[200], pane_info[sizeof "Speed 100% \xC2\xB7 1000 fps \xC2\xB7 " + 48];   // + mode_desc
     struct uui_button again, close;
     // THE OFFER (Windows' Program Compatibility Assistant, as an info bar): a program that wants HIMEM
     // only (dos16_refused_emm()) ends with a strip over the last screen's bottom rows offering to run it
@@ -705,7 +707,9 @@ static int on_close(struct uapp *a) {
 // A running program's right pane: its speed, once a second has been measured, then its mode.
 static void running_info(void) {
     const char *mode = g.mode_desc[0] ? g.mode_desc : "Text 80\xC3\x97" "25";
-    if (g.speed >= 0) snprintf(g.pane_info, sizeof g.pane_info, "Speed %d%% \xC2\xB7 %s", g.speed, mode);
+    if (g.speed >= 0 && g.mode_gfx)
+        snprintf(g.pane_info, sizeof g.pane_info, "Speed %d%% \xC2\xB7 %d fps \xC2\xB7 %s", g.speed, g.bar_fps, mode);
+    else if (g.speed >= 0) snprintf(g.pane_info, sizeof g.pane_info, "Speed %d%% \xC2\xB7 %s", g.speed, mode);
     else snprintf(g.pane_info, sizeof g.pane_info, "%s", mode);
 }
 
@@ -1002,23 +1006,26 @@ static void fps_toggle(struct uapp *a) {
 }
 
 // Each second: the speed the status bar shows, emulated time against the wall clock's, at most 100%
-// (a lead over the wall clock is waited out). A second in which nothing ran or the clock jumped -- a
-// pause, a snapshot restored, a restart -- shows none.
+// (a lead over the wall clock is waited out), and the pictures that changed in it -- the frame rate as
+// shown, a copy each SHOT_MS at most. A second in which nothing ran or the clock jumped -- a pause, a
+// snapshot restored, a restart -- shows neither.
 static void speed_tick(struct uapp *a) {
     uint64_t now = mono_ns();
     if (g.speed_wall && now - g.speed_wall < 1000000000ull) return;
     pthread_mutex_lock(&g.lock);
-    uint64_t ms = g_w16_stats_emulated_ms;
+    uint64_t ms = g_w16_stats_emulated_ms, pictures = g_w16_stats_pictures;
     pthread_mutex_unlock(&g.lock);
-    int was = g.speed;
+    int was = g.speed, fps_was = g.bar_fps;
     if (!g.speed_wall || ms <= g.speed_ms) g.speed = -1;
     else {
         uint64_t pct = (ms - g.speed_ms) * 100000000ull / (now - g.speed_wall);
         g.speed = pct > 150 ? -1 : pct > 100 ? 100 : (int)pct;   // past 150%: a snapshot restored ahead
+        g.bar_fps = (int)(((pictures - g.bar_pictures) * 1000000000ull + (now - g.speed_wall) / 2) / (now - g.speed_wall));
     }
     g.speed_ms = ms;
     g.speed_wall = now;
-    if (g.speed != was) {
+    g.bar_pictures = pictures;
+    if (g.speed != was || (g.mode_gfx && g.bar_fps != fps_was)) {
         status();
         uapp_redraw(a);
     }

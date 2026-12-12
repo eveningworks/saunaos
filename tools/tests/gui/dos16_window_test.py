@@ -45,7 +45,8 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
 9. **Graphics** (stage 2): vgademo.com sets mode 13h -- the window grows
    to the 640x480 4:3 picture (G3) -- and swatches of its 16x16 palette grid
    are the VGA's default DAC colours where 320x200 lands at 4:3 (x2, x2.4),
-   the status bar unchanged below; a key sets mode 12h, whose 16 bars --
+   the status bar unchanged below, its right half `Speed N% · M fps · VGA
+   320×200, 256 colours`; a key sets mode 12h, whose 16 bars --
    written through the latches with write mode 2 -- are the EGA colours,
    pixel for pixel; a key sets text mode again, the window shrinks back to
    720x400 and the screen equals the font's "VGA demo done.". A card that
@@ -243,6 +244,13 @@ def status_h(dbg):
     return STATUS_H[0]
 
 
+def status_info(dbg):
+    """The status bar's right half as the window last drew it (its layout log)."""
+    LOG.extend(dbg.logs("w16-dos: layout ", clear=True))
+    v = [ln.split("w16-dos: layout info ", 1)[1].strip() for ln in LOG if "w16-dos: layout info " in ln]
+    return v[-1] if v else ""
+
+
 def screen_of(dbg, qmp, win, tmp, name):
     from PIL import Image
     path = os.path.join(tmp, f"dos16_{name}.png")
@@ -426,6 +434,11 @@ def graphics(dbg, qmp, res, tmp):
     bar = hexat(im, 4, GH + 10)
     res.check("mode 13h's grid: each swatch the VGA's default colour at its 4:3 place, the status bar intact",
               not bad and bar not in ("000000",), "; ".join(bad[:4]) + f"; bar {bar}")
+    # A graphics mode's frame rate between the speed and the mode (a text mode's bar has none: frame_rate).
+    fps_re = r"^Speed \d+% \u00b7 \d+ fps \u00b7 VGA 320\u00d7200, 256 colours$"
+    said = poll(lambda: re.match(fps_re, status_info(dbg)), 8)
+    res.check("mode 13h's status bar says its frame rate between the speed and the mode", said is not None,
+              f"last said {status_info(dbg)!r}")
     qmp.send_key("x")
     poll(lambda: hexat(shot(), 4 * 40 + 20, 240) == EGA16[4], 15)
     im = shot()
@@ -1712,9 +1725,7 @@ def frame_rate(dbg, qmp, res, tmp):
         return int(v[-1]) if v else None
 
     def info():
-        LOG.extend(dbg.logs("w16-dos: layout ", clear=True))
-        v = [ln.split("w16-dos: layout info ", 1)[1].strip() for ln in LOG if "w16-dos: layout info " in ln]
-        return v[-1] if v else ""
+        return status_info(dbg)
 
     try:
         # The status bar's right half: the last second's speed before the mode, once a second has passed.
