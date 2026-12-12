@@ -26,7 +26,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define FORMAT 3u                           // the file's own layout; struct sizes are checked besides,
+#define FORMAT 4u                           // the file's own layout; struct sizes are checked besides,
                                             // so bump it when a field moves inside an unchanged size
 static const char MAGIC[8] = { 'W', '1', '6', 'D', 'S', 'N', 'A', 'P' };
 
@@ -146,10 +146,6 @@ int dos16_save(struct dos16 *d, struct snap16_w *w) {
         snap16_fail(w, "the machine is in the middle of an instruction");
         return -1;
     }
-    if (d->voodoo) {                                  // docs/design/voodoo-design.md, stage 5
-        snap16_fail(w, "a 3D card's state is not saved yet");
-        return -1;
-    }
     cpu16_x87_park(c);                                // the x87's state into its image
     snap16_tag(w, "DOS1");
     snap16_u32(w, sizeof *d);
@@ -189,6 +185,7 @@ int dos16_save(struct dos16 *d, struct snap16_w *w) {
     sb16_snap_save(d, w);
     cdrom16_snap_save(w);
     lin16_snap_save_list(w);
+    voodoo16_snap_save(d, w);                         // its window an extent of the list's
     vbe16_snap_save(d, w);
     uint32_t skip_len, skip = vbe16_snap_skip(&skip_len);
     lin16_snap_save_bytes(w, skip, skip ? skip_len : 0);
@@ -271,7 +268,7 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
     if (snap16_rtag(r, "DESC") < 0 || dossnap16_table_load(d, r, c->desc) < 0) return -1;
     if (ems16_snap_load(d, r) < 0 || xms16_snap_load(d, r) < 0 || dosdpmi16_snap_load(d, r) < 0 ||
         command16_snap_load(d, r) < 0 || dosfs16_snap_load(r) < 0 || sb16_snap_load(d, r) < 0 ||
-        cdrom16_snap_load(r) < 0 || lin16_snap_load_list(r) < 0 ||
+        cdrom16_snap_load(r) < 0 || lin16_snap_load_list(r) < 0 || voodoo16_snap_load(d, r) < 0 ||
         vbe16_snap_load(d, r) < 0 || lin16_snap_load_bytes(r) < 0 || snap16_rtag(r, "END!") < 0)
         return -1;
     vga16_font_fill(d);

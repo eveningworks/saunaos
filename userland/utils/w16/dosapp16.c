@@ -1480,10 +1480,6 @@ static void snap_job_free(struct snap_job *j) {
 // paused or not.
 static void snap_take_ask(struct uapp *a) {
     if (!running_now() || g.taking) return;
-    if (g.d.voodoo) {                                 // set before the thread starts, never after
-        say(a, "Snapshots do not save a 3D card yet");
-        return;
-    }
     if (!g.snap_dir[0]) {
         say(a, "This program has no folder for snapshots");
         return;
@@ -1585,6 +1581,7 @@ static void snap_restore(struct uapp *a) {
         fprintf(stderr, "w16: %s: a snapshot would not restore: %s\n", g.dos_path, why);
     else fprintf(stderr, "w16: %s: restored the snapshot of %s\n", g.dos_path, when);
     free(state);
+    g.card_shot = 0;                                  // a restored card's generations start again
     int ok = g.d.state == DOS16_RUNNING;
     own_settings();
     if (!g.d.keyb.chosen) keyb16_load(&g.d, g.layout);   // the session's layout, unless KEYB chose one
@@ -2162,7 +2159,7 @@ static unsigned item_flags(int code) {
     const struct w16_prefs *p = &g_w16_prefs;
     if (code == CMD_NEXT) return UUI_MI_DISABLED;
     if (code == CMD_LOCK) return !running_now() ? UUI_MI_DISABLED : g.locked ? UUI_MI_CHECKED : 0;
-    if (code == CMD_SNAP_TAKE) return !running_now() || g.taking || !g.snap_dir[0] || g.d.voodoo ? UUI_MI_DISABLED : 0;
+    if (code == CMD_SNAP_TAKE) return !running_now() || g.taking || !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_SNAP_SHOW) return !g.snap_dir[0] ? UUI_MI_DISABLED : 0;
     if (code == CMD_FPS) return g.fps_on ? UUI_MI_CHECKED : 0;
     if (code == CMD_DISC_NEXT) {                       // Ctrl+F4's drive: the floppy first (disc_next())

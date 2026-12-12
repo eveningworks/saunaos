@@ -12,7 +12,10 @@ start-up reads, its picture, triangles and textures -- ARE BUILT
 demo.** Stage 4 (speed on the ASUS) is built too (2026-12-12): 10.9 to
 20.4 frames a second there, then 27.7 once a status read stopped
 waiting for the drawing and the clear and the filter got cheaper.
-Snapshots (stage 5) are next.
+Stage 5 has begun (2026-12-12): a snapshot keeps the card, a swap
+waiting for the retrace and the writes queued behind it included; the
+next Glide games (Descent II, Carmageddon, Screamer 2, Redguard) are
+next, each bringing the 2nd TMU or an `lfbMode` format if it needs one.
 
 ## The findings that shape the plan
 
@@ -219,10 +222,17 @@ Engine" r1.61) where MAME is silent.
    card's look): 22.0 against 21.2 frames a second on the ASUS, inside
    one run's spread of the next, so not worth leaving the chip's order
    for.
-5. **Snapshots and the rest.** The card's state in a snapshot (until
-   then Take snapshot is greyed while a 3D card is fitted), a second
-   TMU (Voodoo boards with 2 MB per TMU), `lfbMode`'s 32-bit and
-   depth formats, and the remaining Glide games the eXo sets hold.
+5. **Snapshots and the rest.** The card's state in a snapshot -- BUILT
+   2026-12-12: `voodoo16.c`'s `VOOD` section holds the chip's
+   registers and tables, its frame buffer and texture memory, and a swap
+   still waiting for the retrace with the writes behind it, saved as
+   they are rather than done early (the render thread is waited for
+   until it is idle or parked at that swap; restored, the swap goes
+   back into the ring with the retraces it had left). A second TMU
+   (Voodoo boards with 2 MB per TMU), `lfbMode`'s 32-bit and depth
+   formats, and the remaining Glide games -- picked 2026-12-12: Descent
+   II, Carmageddon, Screamer 2 and Redguard, each pulling in what it
+   needs.
 
 ## The speed budget
 

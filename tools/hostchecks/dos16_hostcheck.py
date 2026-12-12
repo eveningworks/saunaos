@@ -147,7 +147,9 @@ What it asserts:
     CF8h/CFCh, sized and put back, initEnable gating fbiInit, the DAC's answer, fastfill, the LFB written
     and read in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the retrace, a fill behind a waiting swap queued until it is done, a float stored by FSTP and a register
     hot under the JIT -- its text when it leaves the output off, translated and interpreted, its picture
-    when it turns it on (the status line's "3dfx 640x480"), and "NO CARD" on a machine without one
+    when it turns it on (the status line's "3dfx 640x480"), a snapshot taken while the fill waits behind
+    its swap and restored (on either thread, and across them) ending as the whole run, and "NO CARD" on
+    a machine without one
   - HOSTILE FILES: mutated and truncated copies of both samples through the
     parser, the loader and 20000 instructions -- a run either ends, stops or
     keeps running, and never touches memory outside what it was given
@@ -273,6 +275,11 @@ CONTROLS = [
      "    if (ax == 0x1687) {", "voodoo"),
     ("CF8h's latch a byte at a time", "pci16.c", "    if (port == 0xCF8 && size == 4) {",
      "    if (port == 0xCF8 && size == 1) {", "voodoo"),
+    ("a snapshot forgets the 3D card's waiting swap", "voodoo16.c", "        v->wait_left = left;\n",
+     "        v->wait_left = 0;\n", "voodoosnap"),
+    ("a snapshot's waiting swap is lost on the render thread", "voodoo16.c",
+     "        if (left) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu);",
+     "        if (0) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu);", "voodoosnap"),
     ("the DAC answers nothing", "voodoo16.c", "    case 0x0B: v->dac_read = 0x79; break;\n", "", "voodoo"),
     ("a swap at the retrace never happens", "voodoo16.c", "        v->wait_left = 0;\n        swap_now(v);\n        drain(d);",
      "        v->wait_left = 0;\n        drain(d);", "voodoo"),
@@ -1310,6 +1317,29 @@ def voodoo_checks(exe, files, tmp):
                 (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")))
         else:
             print(f"  ok  voodoo {how}: every step, 3dfx 640x480, and {len(VOODOO_PIXELS)} pixels as drawn")
+    # A snapshot 20 ms in, while a fill waits behind a swap at the retrace (voodoo16.c's VOOD section):
+    # restored, voodoo.com's own check that the fill lands only once the swap is done passes, and the
+    # picture is the whole run's -- on either thread, and saved on the render thread, restored on the CPU's.
+    base = [exe, "run", files["voodoo"], "--manager", "nodpmi", "--3d", "voodoo"]
+    snap = os.path.join(tmp, "voodoo.dsnap")
+    for save_x, back_x, how in (([], [], "on the CPU thread"), (["--3d-thread"], ["--3d-thread"], "on its own thread"),
+                                (["--3d-thread"], [], "saved on its own thread, restored on the CPU's")):
+        saved = subprocess.run(base + save_x + ["--ms", "21", "--save-at", "20", snap], capture_output=True, text=True,
+                               errors="replace")
+        out = subprocess.run(base + back_x + ["--restore", snap, "--probe", probe], capture_output=True, text=True,
+                             errors="replace")
+        lines = out.stdout.splitlines()
+        got = {(int(m.group(1)), int(m.group(2))): m.group(3)
+               for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
+        bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in VOODOO_PIXELS.items()
+               if got.get((x, y)) != c]
+        if saved.returncode or out.returncode or "ended 0" not in lines or bad:
+            fails.append(("voodoosnap", f"voodoo snapshot {how}: restored at 20 ms it ran as " + " / ".join(
+                ln for ln in lines if not ln.startswith("pixel")) + saved.stdout[-300:] +
+                (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")))
+        else:
+            print(f"  ok  voodoo snapshot {how}: taken with a fill behind a waiting swap, restored, it ends as "
+                  "the whole run did")
     end, rows, _, _ = run_rows(exe, [files["voodoo"], "--manager", "himem"])
     if end != "ended 2" or rows != ["DPMI HOST", "NO CARD"]:
         fails.append(("voodoo", f"voodoo: with no card under HIMEM: {end}, {rows}"))
@@ -2439,7 +2469,7 @@ def sections(msdos=True):
             ("machine", is_(*MACHINE_KEYS), _listed(machine_checks)),
             ("snapshot", lambda k: k.startswith("snap"), _listed(snapshot_checks)),
             ("cd", is_("cd"), _listed(lambda e, f, t: cd_checks(e, f["cdtest"], t))),
-            ("voodoo pictures", is_("voodoo"), _listed(voodoo_checks)),
+            ("voodoo pictures", lambda k: k.startswith("voodoo"), _listed(voodoo_checks)),
             ("findorder", is_("findorder"), _listed(find_order_checks))]
     if msdos:                                          # no control breaks only these: the normal run's alone
         out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),

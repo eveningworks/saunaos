@@ -48,6 +48,9 @@ void sb16_snap_save(struct dos16 *d, struct snap16_w *w);
 void cdrom16_snap_save(struct snap16_w *w);            // the CD drives' music: "CDRM"
 int cdrom16_snap_load(struct snap16_r *r);
 int sb16_snap_load(struct dos16 *d, struct snap16_r *r);
+// The 3D card (voodoo16.c): "VOOD", after the arena's list, which holds its window.
+void voodoo16_snap_save(struct dos16 *d, struct snap16_w *w);
+int voodoo16_snap_load(struct dos16 *d, struct snap16_r *r);
 void sb16_snap_rebuild(struct dos16 *d);
 
 // --- the machine ------------------------------------------------------------------------------

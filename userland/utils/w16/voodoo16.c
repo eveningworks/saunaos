@@ -23,6 +23,7 @@
 // CPU thread is what counts the retraces). dos16_check draws on the CPU thread unless
 // --3d-thread, so its results do not depend on scheduling.
 #include "dos16.h"
+#include "dossnap16.h"
 #include "lin16.h"
 #include "voodoo16_internal.h"
 
@@ -256,6 +257,7 @@ static void swapbuffer(struct voodoo16 *v, struct dos16 *d, uint32_t data) {
     }
     pthread_mutex_lock(&v->mu);                         // the render thread: the retraces counted for it
     uint64_t until = v->retraces + n, t0 = mono_ns();
+    v->park_until = until;
     __atomic_store_n(&v->parked, 1, __ATOMIC_RELEASE);
     while (v->retraces < until && !__atomic_load_n(&v->force, __ATOMIC_ACQUIRE) && !v->quit)
         pthread_cond_wait(&v->cv_retrace, &v->mu);
@@ -738,6 +740,158 @@ void voodoo16_free(struct dos16 *d) {
     render_stop(v);
     voodoo16_chip_free(v);
     d->voodoo = 0;
+}
+
+// --- snapshots -----------------------------------------------------------------------------------
+
+// The chip's own state from `src` into `dst`: configuration, registers, iterators, tables, the buffer
+// layout, the swaps owed -- never a pointer, a thread or --stats' counts. The texture is recomputed from
+// the TMU's registers when next drawn.
+static void copy_chip(struct voodoo16 *dst, const struct voodoo16 *src) {
+    memcpy(dst->cfg, src->cfg, sizeof dst->cfg);
+    dst->bar_sizing = src->bar_sizing;
+    memcpy(dst->reg, src->reg, sizeof dst->reg);
+    dst->w = src->w;
+    dst->dwdx = src->dwdx;
+    dst->dwdy = src->dwdy;
+    uint8_t *ram = dst->tmu0.ram;
+    dst->tmu0 = src->tmu0;
+    dst->tmu0.ram = ram;
+    dst->tmu0.tex = (struct voodoo16_tex){ 0 };
+    dst->tmu0.tex_dirty = 1;
+    memcpy(dst->fogblend, src->fogblend, sizeof dst->fogblend);
+    memcpy(dst->fogdelta, src->fogdelta, sizeof dst->fogdelta);
+    memcpy(dst->dac_reg, src->dac_reg, sizeof dst->dac_reg);
+    dst->dac_read = src->dac_read;
+    memcpy(dst->clut, src->clut, sizeof dst->clut);
+    memcpy(dst->rgb, src->rgb, sizeof dst->rgb);
+    dst->aux = src->aux;
+    dst->rowpixels = src->rowpixels;
+    dst->front = src->front;
+    dst->back = src->back;
+    dst->swaps_pending = src->swaps_pending;
+    dst->frame_seen = src->frame_seen;
+    dst->polls = src->polls;
+}
+
+// The render thread through all it was handed -- or parked at a swap whose retrace has yet to come,
+// which only the CPU thread (the caller) can bring: the swap at ring_done, and what follows it unrun.
+static int quiet(struct voodoo16 *v) {
+    if (__atomic_load_n(&v->ring_done, __ATOMIC_ACQUIRE) == v->ring_w) return 1;
+    if (!__atomic_load_n(&v->parked, __ATOMIC_ACQUIRE)) return 0;
+    pthread_mutex_lock(&v->mu);
+    int q = v->parked && v->retraces < v->park_until;
+    pthread_mutex_unlock(&v->mu);
+    return q;
+}
+
+// "VOOD": whether a card is fitted, its window, the chip, its two memories, and a swap still waiting
+// for the retrace with the writes queued behind it -- saved as they are, not done early, so the
+// restored machine shows the same frames at the same retraces. Drawn on a thread or not, the queue is
+// saved one way: the retraces the swap still waits for, then the writes after it.
+void voodoo16_snap_save(struct dos16 *d, struct snap16_w *w) {
+    struct voodoo16 *v = d->voodoo;
+    snap16_tag(w, "VOOD");
+    snap16_u32(w, v != 0);
+    if (!v) return;
+    uint32_t left = v->wait_left, nq = v->fifo_len - v->fifo_head;
+    const struct voodoo16_cmd *q = v->fifo + v->fifo_head;
+    struct voodoo16_cmd *held = 0;
+    if (v->threaded) {
+        struct timespec ts = { 0, 20000 };
+        while (!quiet(v)) nanosleep(&ts, 0);
+        uint64_t done = v->ring_done;
+        left = nq = 0;
+        if (done != v->ring_w) {
+            left = (uint32_t)(v->park_until - v->retraces);
+            nq = (uint32_t)(v->ring_w - done - 1);
+            if (!(held = malloc((nq ? nq : 1) * sizeof *held))) {
+                snap16_fail(w, "no memory for the 3D card's queue");
+                return;
+            }
+            for (uint32_t i = 0; i < nq; i++) held[i] = v->ring[(done + 1 + i) & (RING - 1)];
+            q = held;
+        }
+    }
+    struct voodoo16 *t = calloc(1, sizeof *t);
+    if (!t) {
+        free(held);
+        snap16_fail(w, "no memory for the 3D card");
+        return;
+    }
+    copy_chip(t, v);
+    snap16_u32(w, g_win.off);
+    snap16_u32(w, sizeof *t);
+    snap16_put(w, t, sizeof *t);
+    free(t);
+    snap16_put(w, v->fb, FB_BYTES);
+    snap16_put(w, v->tmu0.ram, TMU_BYTES);
+    snap16_u32(w, left);
+    snap16_u32(w, nq);
+    snap16_put(w, q, nq * sizeof *q);
+    free(held);
+}
+
+// The card fitted again at the snapshot's window (restore()'s fresh machine has none), the chip's state
+// over its power-on one, and the waiting swap and its queue handed to whichever draws: the render
+// thread through its ring, or the CPU thread's FIFO.
+int voodoo16_snap_load(struct dos16 *d, struct snap16_r *r) {
+    if (snap16_rtag(r, "VOOD") < 0) return -1;
+    uint32_t has = snap16_ru32(r);
+    if (r->err || !has) return r->err ? -1 : 0;
+    uint32_t off = snap16_ru32(r);
+    if (snap16_rsize(r, sizeof(struct voodoo16), "the 3D card") < 0) return -1;
+    if ((off & 0xFFF) || off > d->cpu.lin_size || VOODOO16_WINDOW > d->cpu.lin_size - off) {
+        snap16_bad(r, "the 3D card's window is outside its memory");
+        return -1;
+    }
+    g_win.tried = 1;                                    // the snapshot's window, wherever this process put its own
+    g_win.at = d->mem + off;
+    g_win.off = off;
+    voodoo16_free(d);
+    struct voodoo16 *t = malloc(sizeof *t);
+    if (!t || voodoo16_install(d) < 0) {
+        free(t);
+        snap16_bad(r, "no memory for the 3D card");
+        return -1;
+    }
+    struct voodoo16 *v = d->voodoo;
+    snap16_get(r, t, sizeof *t);
+    copy_chip(v, t);
+    free(t);
+    snap16_get(r, v->fb, FB_BYTES);
+    snap16_get(r, v->tmu0.ram, TMU_BYTES);
+    uint32_t left = snap16_ru32(r), nq = snap16_ru32(r);
+    if (r->err) return -1;
+    if (left > 0xFF || (nq && !left) || nq > RING || nq > (r->n - r->at) / sizeof(struct voodoo16_cmd)) {
+        snap16_bad(r, "the 3D card's queue is damaged");
+        return -1;
+    }
+    struct voodoo16_cmd *q = malloc((nq ? nq : 1) * sizeof *q);
+    if (!q) {
+        snap16_bad(r, "no memory for the 3D card's queue");
+        return -1;
+    }
+    snap16_get(r, q, nq * sizeof *q);
+    for (uint32_t i = 0; i < nq && !r->err; i++)
+        if (q[i].off >= VOODOO16_WINDOW) snap16_bad(r, "the 3D card's queue is damaged");
+    if (r->err) {
+        free(q);
+        return -1;
+    }
+    if (v->threaded) {                                  // the swap again, waiting what it had left; swaps_pending counted it
+        if (left) ring_push(v, R_SWAP * 4, 1u | left << 1, 0xFFFFFFFFu);
+        for (uint32_t i = 0; i < nq; i++) ring_push(v, q[i].off, q[i].data, q[i].mask);
+        free(q);
+    } else {
+        v->wait_left = left;
+        v->fifo = q;
+        v->fifo_cap = nq ? nq : 1;
+        v->fifo_len = nq;
+        v->fifo_head = 0;
+    }
+    __atomic_fetch_add(&v->picture_gen, 1, __ATOMIC_RELEASE);
+    return 0;
 }
 
 // --- the picture ---------------------------------------------------------------------------------

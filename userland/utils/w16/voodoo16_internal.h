@@ -92,7 +92,7 @@ struct voodoo16 {
     pthread_mutex_t mu;
     pthread_cond_t cv_work, cv_retrace;
     struct voodoo16_cmd *ring;
-    uint64_t ring_w, ring_done, retraces;
+    uint64_t ring_w, ring_done, retraces, park_until;   // park_until: the retrace a parked swap waits for
     int sleeping, force, quit, parked;                  // parked: waiting for a retrace
     // THE HELPER that draws a big triangle's odd rows beside the render thread (voodoo16_raster.c):
     // `job` is the triangle while job_seq is ahead of job_done.

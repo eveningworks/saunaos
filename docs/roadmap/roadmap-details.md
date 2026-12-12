@@ -908,8 +908,9 @@ memory by drawing textured triangles and reading them back. Stages 2
 (triangles) and 3 (textures) are built too (2026-12-11): it reaches its
 title and plays Demo Mode. Stage 4 (speed) is built too (2026-12-12): a
 render thread and a helper for big triangles, 10.9 to 20.4 frames a
-second on the ASUS. Left: snapshots with the card fitted, a second TMU
-and the other DOS Glide games (stage 5).
+second on the ASUS. Snapshots keep the card (stage 5's first part,
+2026-12-12). Left: a second TMU and the other DOS Glide games (the rest
+of stage 5).
 
 ### The other daemons off root -- soundd, logd, netheal, snddrv, automountd, kdfiled (users stage E)
 
