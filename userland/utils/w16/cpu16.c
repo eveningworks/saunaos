@@ -15,6 +15,7 @@
 #include "jit16.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Userland builds -ffreestanding, which makes every memcpy a call; the CPU's 2- and 4-byte loads and
@@ -63,6 +64,7 @@ const char *cpu16_fault_name(int kind) {
     case FAULT_NP:    return "segment not present";
     case FAULT_W16:   return "not supported by w16";
     case FAULT_DF:    return "double fault";
+    case FAULT_PF:    return "page fault";
     default:          return "no fault";
     }
 }
@@ -131,7 +133,10 @@ static const struct cpu16_desc *sel_desc(struct cpu16 *c, uint16_t sel) {
     return c->real ? rm_fresh(c, &c->rm_tmp, sel) : desc_of(c, sel);
 }
 
+static void pg_set(struct cpu16 *c, int on);
+
 void cpu16_set_real(struct cpu16 *c, int on) {
+    pg_set(c, 0);
     c->real = (uint8_t)(on != 0);
     c->gpm = 0;
     c->vm = 0;
@@ -199,10 +204,186 @@ void cpu16_mmio_store(struct cpu16 *c, int slot, uint8_t *p, uint32_t v, unsigne
     }
 }
 
-uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len) {
-    uint32_t rel = lin - c->lin_origin;
+uint8_t *cpu16_phys_ptr(struct cpu16 *c, uint32_t phys, uint32_t len) {
+    uint32_t rel = phys - c->lin_origin;
     if (!c->lin || len == 0 || rel >= c->lin_size || c->lin_size - rel < len) return 0;
     return c->lin + rel;
+}
+
+// --- paging (cpu16.h's `pg`) ----------------------------------------------------------
+//
+// A linear address is translated by the 386's two-level walk -- CR3's directory, a table, a 4 KiB
+// frame -- and the answer kept in the soft TLB, one entry per (lin >> 12) & (CPU16_TLB - 1). An
+// entry keeps what the walk allowed (`perm`): user reads, user writes, ring 0's writes (all of them
+// unless CR0.WP, a 486's), and whether D is set already, so the first write after a read walks
+// again to set it. A, and D for a write, are set in the tables as a 386 sets them.
+//
+// An access whose pages are not physically contiguous is gathered into a BOUNCE BUFFER and its
+// pointer handed out as any other; one that may be written is copied back at the end of the
+// instruction (step()), or sooner when its slot is wanted again. A pool of eight: an instruction
+// takes at most a few (MOVS two, a far pointer one), and a REP's repetitions reuse them.
+
+enum { TLB_UR = 1, TLB_UW = 2, TLB_SW = 4, TLB_D = 8 };
+#define PF_ERR 0x80000000u                         // pg_xlate()'s "no": the 386's error code below it
+
+struct bounce { uint8_t *buf; uint32_t cap, len, lin; uint8_t live, back; };
+static struct bounce g_bounce[8];
+static unsigned g_bounce_next, g_bounce_live;
+
+void cpu16_tlb_flush(struct cpu16 *c) {
+    memset(c->tlb, 0, sizeof c->tlb);
+    c->fetch_gen = c->desc_gen - 1;                // the fetch window holds a translation too
+}
+
+static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
+// The walk for `lin`, filling `t`: 0, or PF_ERR | the error code (P set: a protection fault).
+static uint32_t pg_walk(struct cpu16 *c, struct cpu16_tlb *t, uint32_t lin, int write, int user) {
+    uint32_t err = PF_ERR | (write ? 2u : 0) | (user ? 4u : 0);
+    uint8_t *pde = cpu16_phys_ptr(c, (c->cr3 & ~0xFFFu) + (lin >> 22) * 4, 4);
+    uint32_t e1 = pde ? le32(pde) : 0;
+    if (!(e1 & 1)) return err;
+    uint8_t *pte = cpu16_phys_ptr(c, (e1 & ~0xFFFu) + (lin >> 12 & 0x3FF) * 4, 4);
+    uint32_t e2 = pte ? le32(pte) : 0;
+    if (!(e2 & 1)) return err;
+    uint32_t both = e1 & e2;
+    uint8_t perm = (uint8_t)((both & 4 ? TLB_UR : 0) | ((both & 6) == 6 ? TLB_UW : 0) |
+                             (!(c->cr0 & 0x10000) || (both & 2) ? TLB_SW : 0));
+    if (user ? !(perm & TLB_UR) || (write && !(perm & TLB_UW)) : write && !(perm & TLB_SW)) return err | 1;
+    if (!(e1 & 0x20)) pde[0] |= 0x20;              // A
+    if (!(e2 & 0x20) || (write && !(e2 & 0x40))) pte[0] |= (uint8_t)(0x20 | (write ? 0x40 : 0));   // A, D
+    t->page = (lin >> 12) + 1;
+    t->frame = e2 & ~0xFFFu;
+    t->perm = (uint8_t)(perm | ((e2 & 0x40) || write ? TLB_D : 0));
+    return 0;
+}
+
+static inline uint32_t pg_xlate(struct cpu16 *c, uint32_t lin, int write, int user, uint32_t *phys) {
+    struct cpu16_tlb *t = &c->tlb[(lin >> 12) & (CPU16_TLB - 1)];
+    uint8_t need = (uint8_t)(user ? (write ? TLB_UW | TLB_D : TLB_UR) : (write ? TLB_SW | TLB_D : 0));
+    if (t->page != (lin >> 12) + 1 || (t->perm & need) != need) {
+        uint32_t e = pg_walk(c, t, lin, write, user);
+        if (e) return e;
+    }
+    *phys = t->frame | (lin & 0xFFF);
+    return 0;
+}
+
+// #PF at `lin`: CR2 and the error code, for the program's handler (cpu16_gpm_exception()).
+static void pg_fault(struct cpu16 *c, uint32_t lin, uint32_t e) {
+    if (c->fault) return;
+    char why[80];
+    snprintf(why, sizeof why, "page fault at linear %08x (%s, %s)", (unsigned)lin, e & 1 ? "protection" : "not present",
+             e & 2 ? "write" : "read");
+    cpu16_set_fault(c, FAULT_PF, why);
+    c->fault_err = (uint16_t)(e & 7);
+    c->cr2 = lin;
+}
+
+static void bounce_back(struct cpu16 *c, struct bounce *b);
+
+// A bounce still to be written back that holds bytes of [lin, lin+len) goes back first: a REP's next
+// repetition, or the C side, reads what the last one stored, not the arena's older bytes.
+static void bounce_overlap(struct cpu16 *c, uint32_t lin, uint32_t len) {
+    for (unsigned i = 0; i < 8; i++) {
+        struct bounce *b = &g_bounce[i];
+        if (b->live && b->back && lin - b->lin < b->len + (len - 1) && b->lin - lin < len + (b->len - 1))
+            bounce_back(c, b);
+    }
+}
+
+// [lin, lin+len) through the page tables: a direct pointer when its frames follow each other in the
+// arena, else a bounce buffer -- or with `direct`, NULL. A page not present or not allowed raises #PF
+// with `faults` (the scratch buffer back), else NULL. Bytes outside the arena read FFh and take no
+// store, as a bus with nothing on it.
+static uint8_t *pg_span(struct cpu16 *c, uint32_t lin, uint32_t len, int write, int user, int faults, int direct) {
+    uint32_t first = 0, done = 0, p = 0;
+    int contiguous = 1;
+    if (g_bounce_live) bounce_overlap(c, lin, len);
+    while (done < len) {
+        uint32_t a = lin + done, n = 0x1000 - (a & 0xFFF);
+        uint32_t e = pg_xlate(c, a, write, user, &p);
+        if (e) {
+            if (faults) { pg_fault(c, a, e); return g_dummy; }
+            return 0;
+        }
+        if (!done) first = p;
+        else if (p != first + done) contiguous = 0;
+        done += n < len - done ? n : len - done;
+    }
+    uint8_t *h = contiguous ? cpu16_phys_ptr(c, first, len) : 0;
+    if (h || direct) return h;
+    struct bounce *b = &g_bounce[g_bounce_next++ & 7];
+    if (b->live) bounce_back(c, b);
+    if (b->cap < len) {
+        uint8_t *nb = realloc(b->buf, len);
+        if (!nb) {
+            if (faults) cpu16_set_fault(c, FAULT_W16, "no memory for a page-crossing access");
+            return faults ? g_dummy : 0;
+        }
+        b->buf = nb;
+        b->cap = len;
+    }
+    for (done = 0; done < len;) {
+        uint32_t a = lin + done, n = 0x1000 - (a & 0xFFF);
+        if (n > len - done) n = len - done;
+        (void)pg_xlate(c, a, 0, 0, &p);            // in the TLB from the loop above
+        uint8_t *src = cpu16_phys_ptr(c, p, n);
+        if (src) memcpy(b->buf + done, src, n);
+        else memset(b->buf + done, 0xFF, n);
+        done += n;
+    }
+    b->len = len;
+    b->lin = lin;
+    b->back = (uint8_t)(write || !faults);         // the C side's: written back whatever it did
+    b->live = 1;
+    g_bounce_live++;
+    return b->buf;
+}
+
+static void bounce_back(struct cpu16 *c, struct bounce *b) {
+    b->live = 0;
+    g_bounce_live--;
+    if (!b->back || !c->pg) return;
+    for (uint32_t done = 0, p = 0; done < b->len;) {
+        uint32_t a = b->lin + done, n = 0x1000 - (a & 0xFFF);
+        if (n > b->len - done) n = b->len - done;
+        uint8_t *dst = pg_xlate(c, a, 0, 0, &p) ? 0 : cpu16_phys_ptr(c, p, n);
+        if (dst) {
+            if (c->jit_lines) cpu16_jit_store(c, dst, n);
+            memcpy(dst, b->buf + done, n);
+        }
+        done += n;
+    }
+}
+
+void cpu16_pg_commit(struct cpu16 *c) {
+    for (unsigned i = 0; i < 8 && g_bounce_live; i++)
+        if (g_bounce[i].live) bounce_back(c, &g_bounce[i]);
+}
+
+// The bounce buffers of an instruction that faulted: it changes nothing.
+static void pg_drop(void) {
+    for (unsigned i = 0; i < 8; i++) g_bounce[i].live = 0;
+    g_bounce_live = 0;
+}
+
+uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len) {
+    if (__builtin_expect(c->pg, 0)) return len ? pg_span(c, lin, len, 0, 0, 0, 0) : 0;
+    return cpu16_phys_ptr(c, lin, len);
+}
+
+// An operand of the program's at linear `lin`: the TLB's page when it lies in one, else pg_span().
+static inline uint8_t *pg_mem(struct cpu16 *c, uint32_t lin, unsigned size, int write) {
+    int user = c->cpl == 3;
+    if (__builtin_expect(g_bounce_live != 0, 0)) bounce_overlap(c, lin, size);
+    if ((lin & 0xFFF) + size <= 0x1000) {
+        uint32_t p = 0, e = pg_xlate(c, lin, write, user, &p);
+        if (e) { pg_fault(c, lin, e); return g_dummy; }
+        uint8_t *h = cpu16_phys_ptr(c, p, size);
+        if (h) return h;
+    }
+    return pg_span(c, lin, size, write, user, 1, 0);
 }
 
 // --- the program's own descriptor tables (gpm, cpu16.h) ----------------------------
@@ -315,6 +496,8 @@ static inline uint8_t *mem(struct cpu16 *c, int s, uint32_t off, unsigned size, 
     if (d && (d->kind == D_DATA || (d->kind == D_CODE && !write)) && cpu16_fits(d, off, size)) {
         if (!(d->flags & CPU16_DF_LIN)) {
             p = d->base ? d->base + off : 0;
+        } else if (__builtin_expect(c->pg, 0)) {
+            p = pg_mem(c, d->lin + off, size, write);
         } else {
             uint32_t rel = d->lin + off - c->lin_origin;
             if (c->lin && rel < c->lin_size && c->lin_size - rel >= size) p = c->lin + rel;
@@ -575,6 +758,20 @@ static void fetch_window(struct cpu16 *c) {
         return;
     }
     if (!c->lin) return;
+    if (c->pg) {                                       // paging: the page IP is in, inside the limit
+        uint32_t lin = d->lin + c->ip, p = 0;
+        if (c->ip > d->limit || pg_xlate(c, lin, 0, c->cpl == 3, &p)) return;   // mem() raises it
+        uint32_t lo = c->ip - (lin & 0xFFF), skip = 0;
+        if (lo > c->ip) { skip = (uint32_t)0 - lo; lo = 0; }   // the page starts below offset 0
+        uint64_t hi = (uint64_t)lo + 0xFFF - skip;
+        if (hi > d->limit) hi = d->limit;
+        uint8_t *h = cpu16_phys_ptr(c, (p & ~0xFFFu) + skip, (uint32_t)(hi - lo) + 1);
+        if (!h) return;
+        c->fetch_host = h;
+        c->fetch_lo = lo;
+        c->fetch_n = (uint32_t)(hi - lo);
+        return;
+    }
     uint32_t rel0 = d->lin - c->lin_origin;            // the arena byte offset 0 lands on, modulo 2^32
     uint32_t lo = rel0 < c->lin_size ? 0 : (uint32_t)0 - rel0;   // the first offset inside the arena
     if (lo > d->limit) return;
@@ -1610,7 +1807,9 @@ static void gpm_int(struct cpu16 *c, uint8_t n, int soft) {
 }
 
 void cpu16_irq_gpm(struct cpu16 *c, uint8_t n) {
-    if (gpm_deliver(c, n, c->ip, -1, 0) < 0 && !c->fault) {
+    int r = gpm_deliver(c, n, c->ip, -1, 0);
+    cpu16_pg_commit(c);                            // its frame, pushed outside an instruction
+    if (r < 0 && !c->fault) {
         char why[64];
         snprintf(why, sizeof why, "hardware interrupt %02Xh has no gate in the program's IDT", n);
         cpu16_set_fault(c, FAULT_INT, why);
@@ -1626,6 +1825,7 @@ int cpu16_gpm_exception(struct cpu16 *c) {
     case FAULT_NP: k = 11; break;
     case FAULT_SS: k = 12; break;
     case FAULT_GP: k = 13; break;
+    case FAULT_PF: k = 14; break;                  // CR2 set by pg_fault()
     default: return -1;                            // w16's own stops, and what no 386 raises
     }
     char why[96];
@@ -1637,13 +1837,25 @@ int cpu16_gpm_exception(struct cpu16 *c) {
     c->fault_why[0] = 0;
     c->ip = c->fault_ip;
     c->r[R_SP].e = c->fault_sp;
-    if (gpm_deliver(c, (uint8_t)k, c->ip, has_err ? err : -1, 0) == 0) return c->fault ? -1 : 0;
+    if (gpm_deliver(c, (uint8_t)k, c->ip, has_err ? err : -1, 0) == 0) {
+        cpu16_pg_commit(c);                        // its frame, pushed outside an instruction
+        return c->fault ? -1 : 0;
+    }
     // A 386 would raise a double fault and then shut down; w16 names the first one.
     cpu16_set_fault(c, kind, why);
     c->fault_err = err;
     size_t n = strlen(c->fault_why);
     snprintf(c->fault_why + n, sizeof c->fault_why - n, ", and the program's IDT has no gate for it");
     return -1;
+}
+
+// Paging on or off (cpu16.h's `pg`): translated code stops at the next block, as it does for V86 mode.
+static void pg_set(struct cpu16 *c, int on) {
+    if (c->pg == on) return;
+    c->pg = (uint8_t)on;
+    if (!on) c->cr0 &= ~0x80000000u;
+    cpu16_tlb_flush(c);
+    cpu16_desc_changed(c);
 }
 
 // Into the program's own protected mode (CR0.PE set) or out of it. Every register's hidden descriptor is
@@ -1671,12 +1883,16 @@ static void gpm_switch(struct cpu16 *c, int on) {
     cpu16_desc_changed(c);
 }
 
-// CR0 as MOV CR0 and LMSW write it: PE switches modes; PG is w16's stop.
+// CR0 as MOV CR0 and LMSW write it: PE switches modes, PG turns paging on (PE with it, or #GP(0)).
+// A change of PG or WP empties the TLB.
 static void set_cr0(struct cpu16 *c, uint32_t v) {
-    if (v & 0x80000000u) { cpu16_set_fault(c, FAULT_W16, "paging (CR0.PG), which w16 does not run"); return; }
+    if ((v & 0x80000000u) && !(v & 1)) { fault_err(c, FAULT_GP, 0, "CR0.PG without PE"); return; }
+    uint32_t was = c->cr0;
     c->cr0 = (v & ~1u) | 0x10;                    // ET: a 387 is there
-    if ((v & 1) && c->real) gpm_switch(c, 1);
+    if ((v & 1) && c->real && !c->vm) gpm_switch(c, 1);
     else if (!(v & 1) && c->gpm) gpm_switch(c, 0);
+    pg_set(c, (c->cr0 >> 31) != 0);
+    if ((was ^ c->cr0) & 0x80010000u) cpu16_tlb_flush(c);
 }
 
 // CR0 as the program reads it.
@@ -1746,6 +1962,7 @@ static uint8_t *seg_run(struct cpu16 *c, int s, uint32_t off, uint64_t len, int 
     if (!d || !len || !(d->kind == D_DATA || (d->kind == D_CODE && !write)) || !cpu16_fits(d, off, len))
         return 0;
     if (!(d->flags & CPU16_DF_LIN)) return d->base ? d->base + off : 0;
+    if (c->pg) return len <= 0xFFFFFFFFu ? pg_span(c, d->lin + off, (uint32_t)len, write, c->cpl == 3, 0, 1) : 0;
     uint32_t rel = d->lin + off - c->lin_origin;
     return c->lin && rel < c->lin_size && c->lin_size - rel >= len ? c->lin + rel : 0;
 }
@@ -1797,30 +2014,39 @@ static void string_op(struct cpu16 *c, struct insn *in, uint8_t op) {
         switch (op & 0xFE) {
         case 0xA4:                                        // movs
             wrw(c, S_ES, di, w, rdw(c, src, si, w));
+            if (c->fault) return;                         // a fault restarts it here: SI, DI, CX as they are
             idx_add(c, in, R_SI, step);
             idx_add(c, in, R_DI, step);
             break;
         case 0xA6:                                        // cmps
             alu(c, 7, rdw(c, src, si, w), rdw(c, S_ES, di, w), w);
+            if (c->fault) return;
             idx_add(c, in, R_SI, step);
             idx_add(c, in, R_DI, step);
             break;
         case 0xAA:                                        // stos
             wrw(c, S_ES, di, w, reg_get(c, R_AX, w));
+            if (c->fault) return;
             idx_add(c, in, R_DI, step);
             break;
         case 0xAC:                                        // lods
-            reg_set(c, R_AX, w, rdw(c, src, si, w));
+            {
+                uint32_t v = rdw(c, src, si, w);
+                if (c->fault) return;
+                reg_set(c, R_AX, w, v);
+            }
             idx_add(c, in, R_SI, step);
             break;
         case 0xAE:                                        // scas
             alu(c, 7, reg_get(c, R_AX, w), rdw(c, S_ES, di, w), w);
+            if (c->fault) return;
             idx_add(c, in, R_DI, step);
             break;
         case 0x6C: {                                      // ins: the port first, then the store
             uint32_t v = 0;
             if (c->io(c, c->r[R_DX].w, wbits(w) / 8, 0, &v) < 0 || c->fault) return;
             wrw(c, S_ES, di, w, v);
+            if (c->fault) return;
             idx_add(c, in, R_DI, step);
             break;
         }
@@ -2182,8 +2408,15 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
             if (!c->fault) set_cr0(c, v);
             return;
         }
-        if (own && m.reg == 7) {                          // invlpg (486): no TLB here
-            if (c->cpu386) not_386(c, "INVLPG");
+        if (own && m.reg == 7) {                          // invlpg (486): its page out of the TLB
+            if (c->cpu386) { not_386(c, "INVLPG"); return; }
+            if (m.mod == 3) { undefined(c, 0x0F01); return; }
+            uint32_t lin = m.off;
+            const struct cpu16_desc *d = seg_desc(c, m.seg);
+            if (d && (d->flags & CPU16_DF_LIN)) lin += d->lin;
+            struct cpu16_tlb *t = &c->tlb[(lin >> 12) & (CPU16_TLB - 1)];
+            if (t->page == (lin >> 12) + 1) t->page = 0;
+            c->fetch_gen = c->desc_gen - 1;
             return;
         }
         if (c->real && m.reg <= 3) {                      // under EMM386 a V86 program's LGDT faults
@@ -2238,8 +2471,12 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
         if (n == 1 || n > 3) { undefined(c, 0x0F00 | op); return; }   // a 386 has no CR1 or CR4
         uint32_t *cr = n == 2 ? &c->cr2 : &c->cr3;
         if (op == 0x20) c->r[r].e = n ? *cr : get_cr0(c);
-        else if (n) *cr = c->r[r].e;
-        else set_cr0(c, c->r[r].e);
+        else if (n) {
+            *cr = c->r[r].e;
+            if (n == 3) cpu16_tlb_flush(c);       // a CR3 load empties the TLB, even of the same value
+        } else {
+            set_cr0(c, c->r[r].e);
+        }
         return;
     }
     case 0x24: case 0x26:
@@ -2309,7 +2546,26 @@ static const uint8_t IS_PREFIX[256] = {
     [0xF0] = 1, [0xF2] = 1, [0xF3] = 1,
 };
 
+static void step_insn(struct cpu16 *c);
+
+// One instruction; under paging, its bounce buffers written back after it -- or dropped, when it
+// faulted -- and the fetch window moved with IP to its page.
 static void step(struct cpu16 *c) {
+    if (__builtin_expect(c->pg, 0)) {
+        if (g_bounce_live) cpu16_pg_commit(c);         // the C side's, from outside an instruction
+        if (c->ip - c->fetch_lo > c->fetch_n) c->fetch_gen = c->desc_gen - 1;
+        step_insn(c);
+        if (g_bounce_live) {
+            if (c->fault) pg_drop();
+            else cpu16_pg_commit(c);
+        }
+        return;
+    }
+    step_insn(c);
+    if (__builtin_expect(g_bounce_live != 0, 0)) pg_drop();   // paging ended inside it: nowhere to go
+}
+
+static void step_insn(struct cpu16 *c) {
     if (c->fetch_sel != c->sreg[S_CS] || c->fetch_gen != c->desc_gen) fetch_window(c);
     struct insn in = { .seg = -1, .cs = c->sreg[S_CS], .ip = c->ip, .o32 = c->cs32, .a32 = c->cs32 };
     struct modrm m;

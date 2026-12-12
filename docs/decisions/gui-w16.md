@@ -1412,6 +1412,38 @@ its own -- and as a reference machine inside SaunaOS.
   mode's would run past the monitor without a sound (the v86mon check's
   "the JIT runs V86 mode" control shows it).
 
+## DOS under paging: the program's buffers through the page tables, DOS's own memory not, and upper memory empty only while a driver looks
+
+Decided 2026-12-12, building stage 2 of Windows 3.11's own enhanced mode
+(paging, `DEVICE=`, the real EMM386; `docs/design/dos-design.md`, "Stage
+2 as built").
+
+- **Every buffer a DOS call is handed goes through the page tables**
+  (`cpu16_linear_ptr()`), a bounce buffer when its pages are not
+  physically contiguous -- QEMU's softmmu shape, where a guest access is
+  a linear address and only the TLB knows where it lands. Under EMM386
+  a file read into the EMS page frame, or a string in a page it mapped,
+  is the program's linear address, and reading it physically gives
+  another page's bytes; pgmon's "DOS reads buffers by physical address"
+  control shows it.
+- **DOS's own structures stay physical** (`d->mem`, some 190 places:
+  MCBs, PSPs, the environment, the stack frame EXEC and the INT 21h
+  return write). Converting them all would buy nothing: they live in
+  conventional memory, which EMM386 and WIN386 map to itself, as they
+  must for DOS's own code. The day a monitor remaps conventional memory
+  under DOS, this is the line to revisit.
+- **Upper memory reads as an empty bus only while a driver's INIT runs**
+  (`CPU16_MMIO_BUS`), not always as on a real PC. EMM386 write-tests
+  C800h-EFFFh to choose its page frame and refused our RAM there as an
+  adapter's; but a device window left open puts a compare on every
+  load and store of every program, translated ones included, and after
+  INIT the driver's page tables decide what those addresses reach. The
+  obvious alternative -- a permanent empty bus outside our own EMS --
+  costs every `himem` and `nodpmi` game (Tomb Raider among them) for a
+  check only a driver's INIT ever makes. Windows' WIN386 scans upper
+  memory too, in stage 3: if it must see the bus empty outside a driver,
+  that is the time to widen it.
+
 ## The JIT trusts the program's own selectors until a load changes a hidden descriptor
 
 Chosen by the maintainer 2026-12-07 (both picks the recommended ones).

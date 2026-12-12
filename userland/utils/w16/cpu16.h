@@ -32,7 +32,8 @@
 enum cpu16_reg { R_AX, R_CX, R_DX, R_BX, R_SP, R_BP, R_SI, R_DI };
 enum cpu16_sreg { S_ES, S_CS, S_SS, S_DS, S_FS, S_GS };
 #define CPU16_SREGS 6
-enum { CPU16_MMIO_VGA, CPU16_MMIO_3D, CPU16_MMIO_SLOTS };   // the device windows' slots (mmio[])
+enum { CPU16_MMIO_VGA, CPU16_MMIO_3D, CPU16_MMIO_BUS, CPU16_MMIO_SLOTS };   // the device windows' slots (mmio[])
+#define CPU16_TLB 256    // paging's soft TLB (`tlb`): entries, a power of two
 
 // Flags.
 #define F_CF 0x0001
@@ -105,6 +106,7 @@ enum cpu16_fault {
     FAULT_W16,       // something a 386 does that w16 does not (a task switch, paging): a stop, never an exception
     FAULT_DF,        // a fault while changing stacks or delivering one, or a TSS without the stack asked for:
                      // where a 386 raises #TS or #DF, the program ends, the first fault in the reason
+    FAULT_PF,        // paging's #PF: CR2 the linear address, fault_err the 386's P, W/R and U/S bits
 };
 
 // The x87 (cpu16_x87.c), a 387 as Windows 3.1 on a 386 had one. THE HOST'S
@@ -220,8 +222,9 @@ struct cpu16 {
     uint32_t lin_size, lin_origin;
     // DEVICES' MEMORY WINDOWS: while a slot's len is non-zero, the interpreter's loads and stores at
     // arena offsets [lo, lo + len) go to its rd/wr instead of the arena -- DOS's planar VGA
-    // (vgacard16.c), whose bytes live in four planes behind latches, and a 3D card's registers and
-    // memory (voodoo16.c). An access wholly inside one window is ONE call of its width (1, 2 or 4),
+    // (vgacard16.c), whose bytes live in four planes behind latches, a 3D card's registers and
+    // memory (voodoo16.c), and upper memory as an empty bus while a device driver's INIT looks at it
+    // (dos16.c's dos16_device_load()). An access wholly inside one window is ONE call of its width (1, 2 or 4),
     // so a dword store to a register is one register write; one straddling an edge goes a byte at a
     // time. THE C SIDE'S POINTERS (cpu16_ptr*) STILL REACH THE ARENA -- the x87 bounces its operand
     // (cpu16_x87.c); translated code leaves its block for an access a window covers. mmio_on: any
@@ -276,6 +279,14 @@ struct cpu16 {
     struct cpu16_desc tss;       // LTR's TSS as the 386 caches it: linear base, limit, CPU16_DF_BIG a 386 one
     uint8_t pe_ever;             // this program switched the CPU itself (speed's auto); EXEC clears it
     uint32_t cr0, cr2, cr3, dr[8];
+    // PAGING (CR0.PG, which needs PE: the program's own protected mode and V86 mode; cpu16.c's
+    // "paging"). Every linear address the program and the C side use goes through its page tables
+    // to a PHYSICAL one, an arena offset from lin_origin; `tlb` keeps the last translations, a
+    // direct-mapped soft TLB holding no host pointer (QEMU's softmmu shape), emptied by a CR3 load,
+    // INVLPG and a change of PG or WP. An access whose pages are not physically contiguous goes
+    // through a bounce buffer written back when the instruction ends. Never translated (jit16.c).
+    uint8_t pg;
+    struct cpu16_tlb { uint32_t page, frame; uint8_t perm; } tlb[CPU16_TLB];
     struct cpu16_table { uint32_t base; uint16_t limit; } gdtr, idtr;
     uint16_t ldtr, tr;
     struct cpu16_desc ldt;       // LLDT's descriptor (its base and limit), as the 386 caches it
@@ -361,8 +372,21 @@ uint16_t cpu16_alloc_run(struct cpu16 *c, unsigned n, uint8_t kind, uint8_t *bas
 int cpu16_linear_base(struct cpu16 *c, uint16_t sel, uint32_t *out);
 // Set it, as DPMI 0007h does: from then on the selector reaches the arena at that linear address.
 void cpu16_set_linear_base(struct cpu16 *c, uint16_t sel, uint32_t lin);
-// The host bytes [lin, lin+len) of the arena, or NULL when they are not all inside it.
+// The host bytes [lin, lin+len) of the arena, or NULL when they are not all inside it. Under paging
+// (`pg`), through the page tables at ring 0's privilege, raising nothing: NULL for a page not
+// present, a bounce buffer when the pages are not physically contiguous -- written back, whether
+// or not anything was stored, when the instruction running ends (cpu16_pg_commit()).
 uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len);
+// The host bytes [phys, phys+len) of the arena, paging or not: what a device's DMA and DOS's own
+// tables in conventional memory reach (docs/design/dos-design.md, "Paging").
+uint8_t *cpu16_phys_ptr(struct cpu16 *c, uint32_t phys, uint32_t len);
+// Paging's bounce buffers written back now: what the C side wrote through cpu16_linear_ptr() outside
+// an instruction lands before the next one runs. step() and an interrupt's delivery call it; a
+// snapshot calls it before reading memory.
+void cpu16_pg_commit(struct cpu16 *c);
+// The soft TLB emptied (cpu16.h's `tlb`): after the page tables changed under a translation, as a
+// CR3 load does it -- and after a snapshot is restored.
+void cpu16_tlb_flush(struct cpu16 *c);
 
 // --- for the JIT (jit16.c) ----------------------------------------------------
 
@@ -396,10 +420,12 @@ int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel);
 int cpu16_pm_sreg_to(struct cpu16 *c, int s, uint16_t sel);
 
 // FLAGS as real mode keeps a popped or restored word: a 386's bits, IOPL and NT included, and IOPL 3
-// whatever `f` says while real mode looks like V86 (`v86`). Every write of real mode's FLAGS goes
+// whatever `f` says while real mode looks like V86 (`v86`); in real V86 mode (`vm`) the monitor's
+// IOPL, which V86 code cannot change. Every write of real mode's FLAGS goes
 // through it -- POPF, IRET, the DOS host's own returns, a DPMI raw switch down -- or IOPL comes back
 // clear and DOS/32A switches the CPU itself.
 static inline uint16_t cpu16_real_flags(const struct cpu16 *c, uint16_t f) {
+    if (c->vm) return (uint16_t)((f & 0x4FD5) | 0x0002 | (c->flags & 0x3000));   // a monitor's IOPL stays
     return (uint16_t)((f & 0x7FD5) | 0x0002 | (c->v86 ? 0x3000 : 0));
 }
 

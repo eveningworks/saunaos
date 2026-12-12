@@ -49,7 +49,8 @@ static inline uint8_t jit_mode(const struct cpu16 *c) { return c->vm ? 3 : c->re
 
 // V86 MODE AND AN OUTER RING ARE THE INTERPRETER'S: their CLI, STI, PUSHF, POPF, INT n, IRET and port
 // I/O trap to the program's ring 0 by IOPL and the I/O bitmap, which no translator here compiles in.
-static inline int jit_interp_only(const struct cpu16 *c) { return c->vm || (c->gpm && c->cpl); }
+// So is PAGING: translated code reaches the arena by linear address with no page tables between.
+static inline int jit_interp_only(const struct cpu16 *c) { return c->vm || c->pg || (c->gpm && c->cpl); }
 
 // An operand a block reads from guest memory as it runs instead of compiling it in -- an immediate
 // or displacement the program rewrites (jit16.c) -- by its arena offset: a store that lands inside

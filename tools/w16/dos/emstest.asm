@@ -221,18 +221,36 @@ have_ems:
         ems
         cmp dx, [handle]
         jne bad
-        step s_array                    ; 58h: four pages, the first E000h's
-        push ds
+        step s_array                    ; 58h: the frame's four pages, E000h-EC00h as physical pages 0-3 --
+        push ds                         ; ours alone, or EMM386's with its conventional pages beside them
         pop es
         mov ax, 5800h
         mov di, array
         ems
         cmp cx, 4
+        jb bad
+        cmp cx, 64
+        ja bad
+        mov si, array
+.find:  cmp word [si], 0E000h
+        je .frame
+        add si, 4
+        loop .find
+        jmp bad
+.frame: cmp cx, 4
+        jb bad
+        xor bx, bx
+.pages: mov ax, bx
+        shl ax, 10
+        add ax, 0E000h
+        cmp [si], ax
         jne bad
-        cmp word [array], 0E000h
+        cmp [si + 2], bx
         jne bad
-        cmp word [array + 12], 0EC00h
-        jne bad
+        add si, 4
+        inc bx
+        cmp bx, 4
+        jb .pages
 
         step s_realloc                  ; eight pages now, page 0 kept
         mov ah, 51h
@@ -334,7 +352,7 @@ mv_x_h   dw 0, 0, 0
          db 0
          dw 0, xword, 0
 xword    dw 0AAAAh
-array    times 16 db 0
+array    times 256 db 0      ; 58h's pairs: EMM386 lists up to 64
 
 m_xms    db "XMS $"
 m_ems    db "EMS $"

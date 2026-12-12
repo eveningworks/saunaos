@@ -30,7 +30,8 @@ EMS, MOUNT, the last run's record, .BAS files -- is BUILT the same day
 since 2026-12-06, real mode looking like EMM386's V86 mode as a program's
 memory manager chooses (below, "The memory manager as built"). **A real
 Windows 3.11 in enhanced mode** is planned in four stages since
-2026-12-12, stage 1 -- rings and V86 mode -- built (below, "Windows
+2026-12-12, stage 1 -- rings and V86 mode -- and stage 2 -- paging,
+CONFIG.SYS's `DEVICE=` and the real EMM386 -- built (below, "Windows
 3.11's own enhanced mode").
 
 ## The finding that shapes the plan
@@ -1424,7 +1425,8 @@ and the extenders' raw switch both run under the `himem` memory manager.
   now emulated, below, "Windows 3.11's own enhanced mode"). A call or
   task gate, IRET with NT, an IRET into V86 mode and paging (CR0.PG)
   stopped the program with a named reason (`FAULT_W16`, never delivered
-  as an exception); a task switch and paging still do.
+  as an exception); a task switch still does (paging since stage 2,
+  below, "Stage 2 as built").
 - **Expand-down segments** (2026-12-07, Comanche's NovaLogic extender
   makes its stack one through DPMI's 0009h): `CPU16_DF_DOWN` on a linear
   descriptor, from the program's own tables or DPMI's 0009h/000Ch, and
@@ -2204,7 +2206,8 @@ plan below and stage 1 this session -- once in "Not planned" below.
   is closed; it is `WIN386.EXE`, a ring-0 V86 monitor with paging.
 - **The stages.** (1) Rings and V86 mode: CPL 0 to 3, call gates, the
   TSS's stacks, RETF and IRET outward, V86 mode with its IOPL-sensitive
-  instructions and I/O bitmap -- built, below. (2) Paging in the
+  instructions and I/O bitmap -- built, below. (2) Built (below, "Stage 2
+  as built"): paging in the
   interpreter -- a soft TLB, #PF and CR2, INVLPG, the JIT off while PG
   is set -- with DOS's buffers reached through the page tables, and
   CONFIG.SYS's `DEVICE=` for drivers: the real `EMM386.EXE` running a
@@ -2249,7 +2252,8 @@ Stage 1 as built:
   IRET keep IOPL above CPL 0 and IF above IOPL; CLI and STI are #GP(0)
   above IOPL; INT n checks its gate's DPL; ARPL, LAR, LSL, VERR and
   VERW see privilege. LTR caches its TSS for the stacks and the I/O
-  bitmap. A task switch and paging still stop the program, named; a
+  bitmap. A task switch still stops the program, named (paging is stage
+  2's, below); a
   fault while changing stacks is a new stop, "double fault" (FAULT_DF),
   where a 386 raises #TS or #DF.
 - **The JIT stays out** of V86 mode and the outer rings
@@ -2267,6 +2271,89 @@ Stage 1 as built:
   gate reflected by its error code, and out through a DPL 3 gate; and
   the same program ending with 4Ch from V86 mode, `v86test` after it
   finding bare real mode. 15 positive controls, each RED.
+
+## Stage 2 as built: paging, device drivers and the real EMM386 (2026-12-12)
+
+Picked 2026-12-12 (all three recommended): QEMU's softmmu shape for paging,
+CONFIG.SYS plus a DEVLOAD command for drivers, and the whole way to the
+milestone in one session.
+
+- **What real systems do.** QEMU's softmmu keeps a small TLB (256 entries
+  a mode) of host addresses per page and splits an access crossing a page
+  in its slow path; Bochs is the same shape; DOSBox keeps a table for all
+  of the 4 GiB's pages (about 16 MB) and reads a crossing access a byte at
+  a time. MS-DOS's SYSINIT loads `DEVICE=` drivers at boot; FreeDOS's
+  DEVLOAD loads one from the prompt; vanilla DOSBox reads no CONFIG.SYS.
+  We follow QEMU and SYSINIT, with DEVLOAD beside it.
+- **Paging** (`cpu16.c`, "paging"; `cpu16.h`'s `pg`). CR0.PG (with PE),
+  CR3, CR2, INVLPG on a 486; a two-level walk setting A, and D on a write;
+  U/S and R/W, CR0.WP as a 486's; #PF with the 386's error code, an
+  instruction restarted after it -- REP string instructions stop with SI,
+  DI and CX at the faulting element. A direct-mapped soft TLB of 256
+  entries keeps physical frames, no host pointer, so a snapshot holds it
+  as it is. `mem()` translates on its fast path when `pg` is set; the
+  fetch window shrinks to the page IP is in and moves with it; REP MOVS's
+  bulk copy runs only over physically contiguous pages.
+- **The C side goes through the page tables too**: `cpu16_linear_ptr()`
+  -- the CPU's own table reads, every DOS call's buffer through
+  `cpu16_ptr*()` -- translates at ring 0's privilege and raises nothing.
+  Pages that are not physically contiguous come back as a BOUNCE BUFFER
+  (a pool of eight), written back when the instruction ends -- the BOP
+  that ran DOS's call is the instruction. DOS's OWN structures -- MCBs,
+  PSPs, the environment, the program's stack frame -- are still reached
+  physically through `d->mem`: they lie in conventional memory, which
+  EMM386 and WIN386 map to itself.
+- **The JIT stays out while paging is on** (`jit_interp_only()`):
+  translated code reaches the arena by linear address. Under EMM386
+  every DOS program runs in V86 mode, interpreted, until stage 4.
+- **Device drivers** (`dos16.c`'s `dos16_device_load()` and
+  `dos16_device_done()`, `command16.c`): the image at offset 0 of the
+  largest free block, owned by DOS and named for the file; INIT's 26-byte
+  request (MS-DOS 4's DEVSYM.INC) with the block's end as the memory it
+  may use and the text after `DEVICE=` (CR LF ended) as its command
+  line; the shell's stub calls the strategy and interrupt entries far,
+  ES:BX the request, then BOP 06; the block is cut to the break address
+  and its headers linked in after NUL, or freed when INIT refused. The
+  first shell reads `C:\CONFIG.SYS`'s `DEVICE=` and `DEVICEHIGH=` (loaded
+  low: there are no UMBs to place it in; MemMaker's `/L:` options before
+  its `=`) before its program -- of an MS-DOS 6 menu, the lines outside
+  any block, `[common]`'s and the default choice's -- leaving out
+  `HIMEM.SYS`, which the machine has built in, and `EMM386.EXE` while the
+  program's memory manager is our own EMM386 (said in a line), since a
+  CONFIG.SYS copied from a real DOS names both;
+  `DEVLOAD driver args` does the same at the prompt. A character device
+  in the chain opens by name, answering IOCTL as NUL does -- EMMXXXX0,
+  how a program finds EMS.
+- **What the real EMM386 needed besides**: INT 15h 87h, the AT BIOS's
+  block move, which copies its protected-mode part into extended memory;
+  FLAGS written by DOS itself (EXEC's start, a child's end) keeping a
+  monitor's IOPL in V86 mode, or every INT and IRET of a program EMM386
+  starts traps, and EMM386 takes the IRET for an invalid opcode; and
+  UPPER MEMORY AS AN EMPTY BUS -- C800h-EFFFh reading FFh and keeping no
+  store -- while a driver's INIT runs (a third device window,
+  `CPU16_MMIO_BUS`), since EMM386 write-tests it for its page frame and
+  took our RAM there for an adapter's. Only during INIT: an open window
+  costs every access a check, and after INIT EMM386's page tables decide
+  what those addresses reach. Not under our own EMS, whose frame is there.
+- **Milestone**: Windows for Workgroups 3.11's `EMM386.EXE` 4.48 from
+  CONFIG.SYS under the `himem` manager -- `v86test` reads what the
+  reference VM's MS-DOS 6.22 with EMM386 read (SMSW 0011, IOPL 3, CR0
+  00000011), `emstest` passes through its EMS (its 58h step now accepts
+  EMM386's conventional pages beside the frame), and Commander Keen 4
+  plays into its world map under it.
+- **Not yet**: a driver's character device read or written (only IOCTL
+  answers), VCPI clients under the real EMM386 (DOS/4GW), DOS=UMB and
+  LOADHIGH into its upper memory, the dirty bit for the C side's stores,
+  a page fault in the CPU's own table reads (they read as absent).
+- **Tests**: `tools/w16/dos/pgmon.asm` under `--manager himem`,
+  translated and interpreted -- #PF with CR2 and its error code and the
+  store run again, a CR3 load emptying the TLB, A and D, a dword across
+  two frames, REP MOVSB restarted half-way, code through a remapped page,
+  in V86 mode a store into a ring-0 page, DOS's 09h and 3Fh through the
+  page tables, a child EXEC'd there; `devtest.asm`/`devchain.asm` from
+  CONFIG.SYS and DEVLOAD; `bmove.asm`; the real EMM386 and Keen 4 in a
+  local-only section of `dos16_hostcheck.py`. Each with positive
+  controls, all RED.
 
 ## The JIT switch as built (2026-12-12)
 
@@ -2300,5 +2387,5 @@ program's control menu.
 
 - Booting DOS itself (IO.SYS, real-mode drivers from CONFIG.SYS) and
   raw INT 13h disk access: INT 13h answers for no drive. (A device
-  driver loaded by `DEVICE=` is stage 2 of Windows 3.11's own enhanced
-  mode, above; IO.SYS still is not.)
+  driver loaded by `DEVICE=` is built, stage 2 of Windows 3.11's own
+  enhanced mode, above; IO.SYS still is not.)

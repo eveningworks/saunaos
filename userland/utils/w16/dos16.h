@@ -410,6 +410,8 @@ struct dos16 {
     struct cpu16 cpu;
     uint8_t *mem;               // linear 0: the arena's first byte (lin16.c)
     uint16_t psp;               // the running program's PSP segment
+    // The device driver whose INIT is running (dos16_device_load()): its block, and its request header.
+    struct { uint16_t block, req_seg, req_off; } dev_init;
     uint8_t break_check;        // INT 21h 33h's Ctrl-Break flag
     uint8_t verify;             // INT 21h 2Eh's verify flag, read back by 54h: writes are never checked
     uint8_t alloc_strategy;     // INT 21h 5801h's BL: 0 first fit, 1 best, 2 and up last (dos16.c's mem_alloc())
@@ -747,6 +749,15 @@ long dos16_read(struct dos16 *d, unsigned h, void *buf, unsigned n);
 // 0, or a DOS error.
 int dos16_redirect(struct dos16 *d, unsigned h, const char *dos_name, int how, uint8_t *saved);
 void dos16_unredirect(struct dos16 *d, unsigned h, uint8_t saved);
+// AN INSTALLABLE DEVICE DRIVER (CONFIG.SYS's DEVICE=, DEVLOAD; docs/design/dos-design.md, "Device
+// drivers"): `dos_name` loaded into a block of DOS's own at offset 0, its header there, an EXE relocated
+// to it, and INIT's request header written at req_seg:req_off, the command line at args_seg:args_off.
+// 0 with *strat and *intr its entry points' offsets in the block (*seg) for the caller to call far, in
+// that order; -1 with *why. dos16_device_done() after INIT: the block cut to its break address and its
+// headers linked in after NUL -- 0, or -1 with *why when it refused (its memory given back).
+int dos16_device_load(struct dos16 *d, const char *dos_name, uint16_t req_seg, uint16_t req_off, uint16_t args_seg,
+                      uint16_t args_off, uint16_t *seg, uint16_t *strat, uint16_t *intr, const char **why);
+int dos16_device_done(struct dos16 *d, const char **why);
 // The running program's own block resized (4Ah's), or a block for it (48h's): 0 / the segment, or 0 / -1.
 int dos16_mem_resize(struct dos16 *d, uint16_t block, uint16_t paras);
 uint16_t dos16_mem_alloc(struct dos16 *d, uint16_t paras);

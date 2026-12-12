@@ -213,6 +213,19 @@ static int bop(struct cpu16 *c, uint8_t n) {
     return -1;
 }
 
+// UPPER MEMORY AS AN EMPTY BUS (cpu16.h's CPU16_MMIO_BUS) while a driver's INIT runs: C800h-EFFFh read
+// FFh and keep no store, as a PC's address space with no option ROM or RAM there -- EMM386 picks its
+// page frame and upper memory where its write test finds nothing. The rest of the time it is the RAM
+// it always was: a window left open would cost every access a check, and after INIT the driver's page
+// tables decide what those addresses reach. Not under our own EMS, whose page frame is there.
+#define UMA_LO 0xC8000u
+#define UMA_LEN 0x28000u
+static uint32_t bus_rd(struct cpu16 *c, uint32_t off, unsigned size) {
+    (void)c, (void)off;
+    return size == 4 ? 0xFFFFFFFFu : size == 2 ? 0xFFFFu : 0xFFu;
+}
+static void bus_wr(struct cpu16 *c, uint32_t off, uint32_t v, unsigned size) { (void)c, (void)off, (void)v, (void)size; }
+
 int dos16_init(struct dos16 *d) {
     struct cpu16_desc *desc = d->cpu.desc;
     if (d->cpu.jit) jit16_free(&d->cpu);              // a DPMI program's translations go with its run
@@ -236,6 +249,8 @@ int dos16_init(struct dos16 *d) {
     memset(c->desc, 0, CPU16_MAX_DESC * sizeof *c->desc);
     d->mem = c->lin;
     memset(d->mem, 0, DOS16_MEM_SIZE);
+    c->mmio[CPU16_MMIO_BUS].rd = bus_rd;               // closed until a driver's INIT (dos16_device_load())
+    c->mmio[CPU16_MMIO_BUS].wr = bus_wr;
     c->user = d;
     c->bop = bop;
     c->wait_skip = !dos16_no_wait_skip;               // a wait loop's time passes idle (pc16.c's run loop)
@@ -1119,6 +1134,27 @@ static int device_sft(const char *dos_name) {
     return !strcmp(dev, "PRN") || !strncmp(dev, "LPT", 3) ? SFT_PRN : SFT_AUX;
 }
 
+// A character device an installed driver put in the chain (dos16_device_load()) named by `dos_name`,
+// its folder and extension aside: EMM386's EMMXXXX0, which a program opens to find EMS.
+static int chain_device(struct dos16 *d, const char *dos_name) {
+    const char *b = dos_name;
+    for (const char *p = dos_name; *p; p++) if (*p == '\\' || *p == '/' || *p == ':') b = p + 1;
+    char want[8];
+    unsigned n = 0;
+    for (; n < 8 && b[n] && b[n] != '.'; n++) want[n] = (char)(b[n] >= 'a' && b[n] <= 'z' ? b[n] - 32 : b[n]);
+    if (!n || (b[n] && b[n] != '.')) return 0;
+    memset(want + n, ' ', 8 - n);
+    uint32_t a = at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x22);
+    for (unsigned hops = 0; hops < 64; hops++) {
+        if ((rd16(d, a + 4) & 0x8000) && !memcmp(d->mem + a + 10, want, 8)) return 1;
+        uint16_t off = rd16(d, a), seg = rd16(d, a + 2);
+        if (off == 0xFFFF) return 0;
+        a = at(seg, off);
+        if (a + 18 > DOS16_MEM_SIZE) return 0;
+    }
+    return 0;
+}
+
 static int f3c(struct dos16 *d) {                      // create, open, create-new, extended open: a file into the JFT
     struct cpu16 *c = &d->cpu;
     uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8);
@@ -1132,6 +1168,8 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
         if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look
         sft = SFT_AUX;
     }
+    // An installed driver's character device, the same way: IOCTL's answers, nothing read or written.
+    if (named && sft < 0 && (ah == 0x3D || ah == 0x6C) && chain_device(d, name)) sft = SFT_AUX;
     if (sft >= 0) {
         int h = new_handle(d, (uint8_t)sft);
         if (h < 0) return fail(d, E_TOO_MANY);
@@ -1519,6 +1557,113 @@ static int ends_with(const char *s, const char *tail) {
         if (a != tail[i]) return 0;
     }
     return 1;
+}
+
+// --- installable device drivers (dos16.h) ------------------------------------------------
+//
+// SYSINIT's shape (MS-DOS 4's SYSCONF.ASM): the image at offset 0 of the largest free block, INIT's
+// 26-byte request with the block's end as the memory it may use and the command line after DEVICE=,
+// then the block cut to the break address INIT answered. Ours is a block of DOS's own (owner 8),
+// named for the file as MEM /C shows a DOS 5 driver's.
+
+enum { RQ_LEN = 26, RQ_STATUS = 3, RQ_BREAK = 14, RQ_ARGS = 18, RQ_DRIVE = 22 };
+
+int dos16_device_load(struct dos16 *d, const char *dos_name, uint16_t req_seg, uint16_t req_off, uint16_t args_seg,
+                      uint16_t args_off, uint16_t *seg_out, uint16_t *strat, uint16_t *intr, const char **why) {
+    char host[1024], full[DOS_PATH * 2];
+    *why = "the driver is not there";
+    if (w16_dos_path(dos_name, host, sizeof host, 0, full, sizeof full)) return -1;
+    uint32_t size;
+    uint8_t *img = read_program(host, &size);
+    if (!img) return -1;
+    struct mz_image m;
+    *why = "the driver is not a DOS driver";
+    if (mz_open(img, size, &m) < 0 || m.load_off > size || m.load_size > size - m.load_off || m.load_size < 18) {
+        free(img);
+        return -1;
+    }
+    int err;
+    uint16_t largest = 0;
+    mem_alloc(d, 0xFFFF, MCB_OWNER_DOS, &err, &largest);   // asks only for the largest
+    uint32_t image = (m.load_size + 15) / 16;
+    uint16_t seg = image + (m.com ? 0 : m.minalloc) <= largest ? mem_alloc(d, largest, MCB_OWNER_DOS, &err, &largest) : 0;
+    *why = "not enough memory for the driver";
+    if (!seg) { free(img); return -1; }
+    uint32_t base = at(seg, 0), end = base + (uint32_t)largest * 16;
+    for (unsigned i = 0; i < m.nrelocs; i++) {
+        uint16_t off, rs;
+        mz_reloc(&m, img, i, &off, &rs);
+        uint32_t a = at((uint16_t)(seg + rs), 0) + off;
+        if (a < base || a + 2 > end) {
+            mem_free(d, seg);
+            free(img);
+            *why = "a relocation points outside the driver";
+            return -1;
+        }
+    }
+    memcpy(d->mem + base, img + m.load_off, m.load_size);
+    jit_drop(d, seg, image);
+    for (unsigned i = 0; i < m.nrelocs; i++) {
+        uint16_t off, rs;
+        mz_reloc(&m, img, i, &off, &rs);
+        uint32_t a = at((uint16_t)(seg + rs), 0) + off;
+        wr16(d, a, (uint16_t)(rd16(d, a) + seg));
+    }
+    free(img);
+    mcb_name(d, seg, full);
+    uint32_t r = at(req_seg, req_off);
+    memset(d->mem + r, 0, RQ_LEN);
+    d->mem[r] = RQ_LEN;                                // unit 0, command 0: INIT
+    wr16(d, r + RQ_BREAK, 0);                          // the memory it may use: to the block's end
+    wr16(d, r + RQ_BREAK + 2, (uint16_t)(seg + largest));
+    wr16(d, r + RQ_ARGS, args_off);
+    wr16(d, r + RQ_ARGS + 2, args_seg);
+    d->mem[r + RQ_DRIVE] = 3;                          // a block driver's first unit would be D:
+    d->dev_init.block = seg;
+    if (!d->ems) cpu16_set_mmio(&d->cpu, CPU16_MMIO_BUS, UMA_LO, UMA_LEN);
+    d->dev_init.req_seg = req_seg;
+    d->dev_init.req_off = req_off;
+    *seg_out = seg;
+    *strat = rd16(d, base + 6);
+    *intr = rd16(d, base + 8);
+    return 0;
+}
+
+int dos16_device_done(struct dos16 *d, const char **why) {
+    uint16_t seg = d->dev_init.block;
+    d->dev_init.block = 0;
+    cpu16_set_mmio(&d->cpu, CPU16_MMIO_BUS, 0, 0);
+    if (!seg) { *why = "no driver was loading"; return -1; }
+    uint32_t r = at(d->dev_init.req_seg, d->dev_init.req_off), base = at(seg, 0);
+    uint32_t brk = at(rd16(d, r + RQ_BREAK + 2), 0) + rd16(d, r + RQ_BREAK);
+    if ((rd16(d, r + RQ_STATUS) & 0x8000) || brk <= base) {   // refused, or nothing left resident
+        mem_free(d, seg);
+        *why = "the driver did not install";
+        return -1;
+    }
+    // Cut to the break, which may not reach past the block INIT was given.
+    uint32_t have = (uint32_t)rd16(d, at((uint16_t)(seg - 1), 3)) * 16, keep = brk - base;
+    if (keep > have) keep = have;
+    uint16_t largest;
+    if (mem_resize(d, seg, (uint16_t)((keep + 15) / 16), &largest)) {
+        mem_free(d, seg);
+        *why = "the driver's memory could not be kept";
+        return -1;
+    }
+    // Its headers, one after another in the file (an offset of FFFFh ends them, each one's segment
+    // DOS's to fill in, as SYSINIT did), in after NUL.
+    uint32_t nul = at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x22), last = base;
+    for (unsigned n = 0; n < 64; n++) {
+        uint16_t next = rd16(d, last);
+        if (next == 0xFFFF || next + 18u > keep) break;
+        wr16(d, last + 2, seg);
+        last = at(seg, next);
+    }
+    wr16(d, last, rd16(d, nul));
+    wr16(d, last + 2, rd16(d, nul + 2));
+    wr16(d, nul, 0);
+    wr16(d, nul + 2, seg);
+    return 0;
 }
 
 // 4Bh: AL 00h load and run, 01h load only (a debugger's), 03h an overlay into the caller's memory.

@@ -640,12 +640,41 @@ static int int08(struct dos16 *d) {
 static int int09(struct dos16 *d) { return kbd16_int09(d); }
 static int int16(struct dos16 *d) { return kbd16_int16(d); }
 
-// INT 15h, the AT's system services: none of the memory-moving or device ones, which a program
+// 87h, the AT BIOS's block move: CX words from the source descriptor (ES:SI+10h) to the destination's
+// (ES:SI+18h) of the caller's GDT, physical bases of 24 bits and the 386's top byte -- how EMM386 puts
+// its protected-mode part in extended memory. AH 0 and CF clear; AH 02h for a range outside memory.
+static int block_move(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    const uint8_t *g = cpu16_ptr(c, c->sreg[S_ES], c->r[R_SI].w, 0x30, 0);
+    uint32_t n = (uint32_t)c->r[R_CX].w * 2;
+    uint8_t *src = 0, *dst = 0;
+    if (g && n <= 0x10000) {
+        uint32_t s = g[0x12] | g[0x13] << 8 | (uint32_t)g[0x14] << 16 | (uint32_t)g[0x17] << 24;
+        uint32_t t = g[0x1A] | g[0x1B] << 8 | (uint32_t)g[0x1C] << 16 | (uint32_t)g[0x1F] << 24;
+        src = cpu16_phys_ptr(c, s, n);
+        dst = cpu16_phys_ptr(c, t, n);
+    }
+    if (n && (!src || !dst)) {
+        c->r[R_AX].w = (uint16_t)(0x0200 | (c->r[R_AX].w & 0xFF));
+        bios16_ret_flag(d, F_CF, 1);
+        return 0;
+    }
+    if (n) {
+        if (c->jit_lines) cpu16_jit_store(c, dst, n);
+        memmove(dst, src, n);
+    }
+    c->r[R_AX].w &= 0x00FF;
+    bios16_ret_flag(d, F_CF, 0);
+    return 0;
+}
+
+// INT 15h, the AT's system services: the block move, and none of the device ones, which a program
 // asks for and copes without -- CF set, AH 86h, the BIOS's "not supported".
 static int int15(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     switch (c->r[R_AX].w >> 8) {
     case 0x4F: bios16_ret_flag(d, F_CF, 1); return 0;           // the keyboard intercept: keep the key
+    case 0x87: return block_move(d);
     case 0x88: c->r[R_AX].w = 0; bios16_ret_flag(d, F_CF, 0); return 0;   // no extended memory
     case 0xC2: return mouse16_int15(d);                         // the PS/2 pointing device
     default:

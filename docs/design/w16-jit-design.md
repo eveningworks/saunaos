@@ -535,7 +535,8 @@ A DOS program that sets CR0.PE itself under HIMEM alone (`cpu16.c`'s
 `gpm`: DOS/32A's and PMODE/W's raw switch, Ultima VII's Voodoo) is
 translated as w16's own protected mode is, at CPL 0; `jit16_run()` refused it
 until then, and still refuses V86 mode and the outer rings (`jit_interp_only()`, 2026-12-12: their
-sensitive instructions trap by IOPL, `docs/design/dos-design.md`, "Windows 3.11's own enhanced mode"). Why this shape: `docs/decisions/gui-w16.md`, "The JIT trusts
+sensitive instructions trap by IOPL, `docs/design/dos-design.md`, "Windows 3.11's own enhanced mode"),
+and anything while paging is on (translated code reaches the arena by linear address; "Stage 2 as built" there). Why this shape: `docs/decisions/gui-w16.md`, "The JIT trusts
 the program's own selectors until a load changes a hidden descriptor".
 
 - **Keyed and guarded on selectors and `desc_gen`**, which a gpm load

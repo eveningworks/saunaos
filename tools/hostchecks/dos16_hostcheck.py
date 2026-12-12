@@ -87,6 +87,15 @@ What it asserts:
     back through a handle), reopens a copied FCB, finds with normal and extended
     FCBs, renames and deletes by wildcard, and asks TRUENAME, 59h after a find,
     69h and 26h; a handle find's name comes back in capitals
+  - DEVICE DRIVERS (dos16.c's dos16_device_load(), command16.c): tools/w16/dos/devtest.asm, a
+    character driver, from a CONFIG.SYS's DEVICE= under the himem manager -- its INIT given its
+    command line, upper memory an empty bus while INIT write-tests it and RAM again after, its header
+    found in the chain by tools/w16/dos/devchain.asm -- and by DEVLOAD at the prompt, a missing one
+    named, one whose INIT's output is redirected; tools/w16/dos/bmove.asm, INT 15h 87h's block move
+    into an XMS block read back through XMS's own move, and one past memory refused
+  - THE REAL EMM386 (WfW 3.11's), when ~/CodingProjects/saunaos-other's copy is here (local only):
+    from CONFIG.SYS under himem, V86 mode as the reference VM read it, emstest through its EMS, and
+    Commander Keen 4 played into its world map under it
   - MS-DOS 6.22's OWN TOOLS, when ~/CodingProjects/saunaos-other's reference VM
     is here (local only; skipped with a line otherwise): TREE /F /A draws the
     folder, DEBUG loads, edits and writes a file, EXPAND turns CALC.EX_ into the
@@ -140,6 +149,13 @@ What it asserts:
     frame, a call gate's two parameters and RETF 8 nulling a ring-0 DS; V86 mode at IOPL 0 with INT 21h,
     CLI, STI, PUSHF, POPF and IRET trapped and emulated, IRQ 0 reflected into the BIOS, every CLI and
     STI of a hot loop counted; IOPL 3's INT through a DPL 0 gate; out through a DPL 3 gate
+  - PAGING (cpu16.c's pg), under HIMEM alone, translated and interpreted alike: tools/w16/dos/pgmon.asm,
+    its own page tables -- #PF for a page not present with CR2 and its error code and the store run
+    again, after a CR3 load that must empty the TLB; A from a read and D only from a write; a dword
+    across two pages mapped apart; REP MOVSB faulting half-way and going on; code through a page
+    mapped onto another frame; then in V86 mode a store into a ring-0 page (#PF 7), DOS's INT 21h
+    09h and 3Fh reaching their buffers through the page tables, one across two frames, and a child
+    EXEC'd there keeping the monitor's IOPL 3
   - A TRANSLATED WAIT LOOP'S TIME PASSED IDLE (jit16.c's jit16_spin()): tools/w16/dos/waitloop.asm,
     Tomb Raider's frame limiter's shape waiting 2 s for 36 ticks -- most of it idle, the same emulated
     time interpreted -- and three loops of the shape that must run every pass: one changing memory,
@@ -226,14 +242,15 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
-           "tools/w16/dos/v86mon.asm", "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
+           "tools/w16/dos/v86mon.asm", "tools/w16/dos/pgmon.asm", "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm", "tools/w16/dos/waitloop.asm",
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
            "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
            "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm",
-           "tools/w16/dos/voodoo.asm", "tools/w16/dos/tmpfile.asm", "tools/w16/dos/devloop.asm"]
+           "tools/w16/dos/voodoo.asm", "tools/w16/dos/tmpfile.asm", "tools/w16/dos/devloop.asm",
+           "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -776,8 +793,8 @@ CONTROLS = [
     ("a ring-0 selector loads at ring 3", "cpu16.c",
      "    if (s == S_SS ? rpl != c->cpl || dpl != c->cpl : !(code && (acc & 4)) && dpl < eff) {",
      "    if (s == S_SS ? rpl != c->cpl || dpl != c->cpl : eff > 3) {", "v86mon"),
-    ("INT n ignores its gate's DPL", "cpu16.c", "    if (soft && (e[5] >> 5 & 3u) < c->cpl) {", "    if (0 && soft) {",
-     "v86mon"),
+    ("INT n ignores its gate's DPL", "cpu16.c",          # the present gate's check, not the absent one's above it
+     "return -1;\n    if (soft && (e[5] >> 5 & 3u) < c->cpl) {", "return -1;\n    if (0 && soft) {", "v86mon"),
     ("a call gate copies no parameters", "cpu16.c", "        for (unsigned i = params; i-- > 0;) pushw(c, w, arg[i]);",
      "        (void)arg;", "v86mon"),
     ("RETF outward keeps a ring-0 DS", "cpu16.c", "    gpm_set_cs(c, e, cs, ip);\n    gpm_outward(c);\n}",
@@ -790,7 +807,49 @@ CONTROLS = [
      "    interrupt_real(c, n);", "v86mon"),
     ("a program ending in V86 mode leaves the CPU there", "dos16.c",
      "owns_linear(d, psp, c->idtr.base)) cpu16_set_real(c, 1);", "owns_linear(d, psp, c->idtr.base)) (void)0;", "v86end"),
-    ("the JIT runs V86 mode", "jit16_internal.h", "{ return c->vm || (c->gpm && c->cpl); }", "{ return (void)c, 0; }", "v86mon"),
+    ("the JIT runs V86 mode", "jit16_internal.h", "{ return c->vm || c->pg || (c->gpm && c->cpl); }",
+     "{ return c->pg; }", "v86mon"),
+    ("CONFIG.SYS is never read", "command16.c", "        read_config(d, sh);", "        (void)read_config;", "devcfg"),
+    ("every menu block's drivers load", "command16.c", "            take = (m == 6 &&", "            take = 1 || (m == 6 &&",
+     "devcfg"),
+    ("DEVICEHIGH's options before its = drop it", "command16.c",
+     "            while (*p == '/' || !strncasecmp(p, \"SIZE=\", 5)) {", "            while (0) {", "devcfg"),
+    ("EMM386 loads beside our own", "command16.c", "        if (driver_is(p, \"EMM386.EXE\") && (d->ems || d->cpu.v86)) {",
+     "        if (0) {", "devemm"),
+    ("a driver's INIT is never called", "command16.c", "    if (r == R_DEVINIT) c->ip = DEVINIT_ENTRY;",
+     "    (void)0;", "devld"),
+    ("INIT gets no command line", "dos16.c", "    wr16(d, r + RQ_ARGS, args_off);", "    wr16(d, r + RQ_ARGS, args_off & 0);",
+     "devcfg"),
+    ("an installed driver is never linked in", "dos16.c", "    wr16(d, nul, 0);\n    wr16(d, nul + 2, seg);",
+     "    (void)nul;", "devcfg"),
+    ("upper memory holds RAM during INIT", "dos16.c",
+     "    if (!d->ems) cpu16_set_mmio(&d->cpu, CPU16_MMIO_BUS, UMA_LO, UMA_LEN);", "", "devcfg"),
+    ("upper memory stays an empty bus after INIT", "dos16.c", "    cpu16_set_mmio(&d->cpu, CPU16_MMIO_BUS, 0, 0);",
+     "", "devcfg"),
+    ("the BIOS refuses its block move", "bios16.c", "    case 0x87: return block_move(d);",
+     "    case 0x87: (void)block_move; bios16_ret_flag(d, F_CF, 1); return 0;", "bmove"),
+    ("V86 code's FLAGS drop the monitor's IOPL", "cpu16.h",
+     "    if (c->vm) return (uint16_t)((f & 0x4FD5) | 0x0002 | (c->flags & 0x3000));", "", "pgmon"),
+    ("paging is never on", "cpu16.c", "    c->pg = (uint8_t)on;", "    c->pg = 0;", "pgmon"),
+    ("a CR3 load keeps the TLB", "cpu16.c", "            if (n == 3) cpu16_tlb_flush(c);", "            (void)0;", "pgmon"),
+    ("a not-present page raises nothing", "cpu16.c", "    if (!(e2 & 1)) return err;", "    if (0) return err;", "pgmon"),
+    ("#PF leaves CR2 alone", "cpu16.c", "    c->cr2 = lin;\n}", "}", "pgmon"),
+    ("a directory entry's A is never set", "cpu16.c", "    if (!(e1 & 0x20)) pde[0] |= 0x20;", "    if (0) pde[0] |= 0x20;",
+     "pgmon"),
+    ("a table entry's A and D are never set", "cpu16.c", "    if (!(e2 & 0x20) || (write && !(e2 & 0x40))) pte[0]",
+     "    if (0) pte[0]", "pgmon"),
+    ("D is set by a read", "cpu16.c", "(write ? 0x40 : 0)", "0x40", "pgmon"),
+    ("ring 3 writes a ring-0 page", "cpu16.c", "    if (user ? !(perm & TLB_UR)", "    if (0 ? !(perm & TLB_UR)", "pgmon"),
+    ("a bounce buffer is never written back", "cpu16.c", "    if (!b->back || !c->pg) return;", "    return;", "pgmon"),
+    ("non-contiguous frames read as contiguous", "cpu16.c", "        else if (p != first + done) contiguous = 0;",
+     "        else (void)0;", "pgmon"),
+    ("a faulting REP MOVSB moves SI and DI on", "cpu16.c",
+     "            wrw(c, S_ES, di, w, rdw(c, src, si, w));\n            if (c->fault) return;",
+     "            wrw(c, S_ES, di, w, rdw(c, src, si, w));", "pgmon"),
+    ("code is fetched by physical address", "cpu16.c", "    if (c->pg) {                                       // paging: the page IP",
+     "    if (0) {                                       // paging: the page IP", "pgmon"),
+    ("DOS reads buffers by physical address", "cpu16.c",
+     "    if (__builtin_expect(c->pg, 0)) return len ? pg_span(c, lin, len, 0, 0, 0, 0) : 0;", "", "pgmon"),
     ("a reloaded selector keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[s]);\n    if (s == S_SS)",
      "    if (s == S_SS)", "gpmjit"),
     ("a far transfer keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[S_CS]);\n",
@@ -883,11 +942,13 @@ EXPECT = {
     "unreal": ("ended 0", ["UNREAL OK"], (1, 0)),
     "rawpm": ("ended 0", ["RAWPM OK"], (1, 0)),
     "v86mon": ("ended 0", ["V86MON: hello from V86 mode", "V86MON: hello again, at IOPL 3", "V86MON OK"], (3, 0)),
+    "pgmon": ("ended 0", ["PGMON: hello through a mapped page", "child: V86 env=", "PGMON OK"], (3, 0)),
     "gpmjit": ("ended 0", ["GPMJIT OK"], (1, 0)),
     "waitloop": ("ended 0", ["WAIT OK"], (1, 0)),
     "ctrlc": ("ended 0", ["^C", "^C", "^C", "CTRLC OK"], (4, 0)),
     "crit": ("ended 0", ["CRIT OK"], (1, 0)),
     "tsr27": ("ended 0", ["TSR27 OK"], (1, 0)),
+    "bmove": ("ended 0", ["BMOVE OK"], (1, 0)),
     "cdro": ("ended 0", ["CDRO OK"], (1, 0)),
     "tmpfile": ("ended 0", ["TMPF OK"], (1, 0)),
     "voodoo": ("ended 0", ["NO DPMI HOST", "VOODOO OK"], (2, 0)),
@@ -903,6 +964,7 @@ HELP_LINES = [
     "CD       Shows or changes the current folder (also CHDIR)", "CHCP     Shows the code page: 437",
     "CLS      Clears the screen", "COPY     Copies files: COPY A B, COPY A+B C, COPY CON FILE",
     "DATE     Shows or sets the date", "DEL      Deletes files (also ERASE)",
+    "DEVLOAD  Loads a device driver, as CONFIG.SYS's DEVICE= does",
     "DIR      Lists files: /W wide, /B bare, /P pages, /S below, /O order, /A attrs",
     "ECHO     Shows a message, or turns command echo ON or OFF", "EXIT     Ends this command interpreter",
     "FOR      Runs a command for each of a set: FOR %V IN (*.TXT) DO TYPE %V",
@@ -923,11 +985,19 @@ SHELL = {
     "HELP's first page": ("help", ["--keys", "cls\\rhelp\\r", "--ms", "5000"], "running after 5000 ms",
                           ["C:\\>help"] + HELP_LINES[:23] + [PAGE_KEY]),
     "HELP's second page": ("help", ["--keys", "cls\\rhelp\\r{w500}x", "--ms", "5000"], "running after 5000 ms",
-                           HELP_LINES[10:23] + [PAGE_KEY] + HELP_LINES[23:] + ["C:\\>"]),
+                           HELP_LINES[11:23] + [PAGE_KEY] + HELP_LINES[23:] + ["C:\\>"]),
     "HELP into a file, unpaged": ("help", ["--keys", "cls\\rhelp > h.txt\\r", "--ms", "5000"],
                                   "running after 5000 ms", ["C:\\>help > h.txt", "C:\\>"]),
     "under the shell": ("helloexe", ["one two", "--shell"], "ended 7",
                         ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"]),
+    "CONFIG.SYS's DEVICE=": ("devcfg", ["--manager", "himem"], "ended 0",
+                             ["DEVTEST: INIT", "DEVTEST: upper memory is empty", "DEVCHAIN: DEVTEST.SYS ARG1",
+                              "DEVCHAIN OK"]),
+    "EMM386 beside our own": ("devemm", [], "ended 0",
+                              ["EMM386.EXE skipped: choose the HIMEM memory manager for it", "next"]),
+    "DEVLOAD": ("devld", [], "ended 0",
+                ["Bad or missing NOPE.SYS", "DEVTEST: INIT", "DEVTEST: upper memory holds RAM",
+                 "DEVCHAIN: DEVTEST.SYS ARG2 /X", "DEVCHAIN OK", "DEVCHAIN: DEVTEST.SYS", "DEVCHAIN OK"]),
     "batch": ("batch", ["a b"], "ended 0",
               ["start a b", "shifted b", "var [hi there]", "child: x env=hi there", "level 42", "not 43", "exists",
                "equal", "loop xxx", "for a", "for b", "for c", "in sub arg", "back", "LINE ONE", "LINE TWO",
@@ -1039,6 +1109,7 @@ ARGS = {
     "unreal": ["--manager", "himem"],
     "rawpm": ["--manager", "himem"],
     "v86mon": ["--manager", "himem"],
+    "pgmon": ["--manager", "himem"],
     "gpmjit": ["--manager", "himem"],
     # the 3D card, its output left off so DOS's screen shows (voodoo_checks() has the picture)
     "voodoo": ["off", "--manager", "nodpmi", "--3d", "voodoo"],
@@ -1046,7 +1117,7 @@ ARGS = {
     "int13test": ["--floppy", "@int13img"],
 }
 # ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
-INTERPRETED = ("unreal", "rawpm", "v86mon", "gpmjit", "voodoo", "waitloop")
+INTERPRETED = ("unreal", "rawpm", "v86mon", "pgmon", "gpmjit", "voodoo", "waitloop")
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions
 TIMING = {
@@ -1112,6 +1183,7 @@ def assemble(tmp):
         for n in names:
             shutil.copy(out[n], os.path.join(tmp, folder))
     beside("exectest", "child")
+    beside("pgmon", "child")
     for folder in ("batch", "prompt", "kbatch"):
         os.makedirs(os.path.join(tmp, folder), exist_ok=True)
     beside("batch", "child", "upcase")
@@ -1138,6 +1210,31 @@ def assemble(tmp):
     with open(os.path.join(tmp, "v86end", "v86end.bat"), "w") as fh:
         fh.write("@ECHO OFF\r\nV86MON X\r\nV86TEST\r\n")
     out["v86end"] = os.path.join(tmp, "v86end", "v86end.bat")
+    # Device drivers: CONFIG.SYS's DEVICE= at the first shell's start, and DEVLOAD at its prompt.
+    for folder, bat in (("devcfg", "@ECHO OFF\r\nDEVCHAIN\r\n"),
+                        ("devld", "@ECHO OFF\r\nDEVLOAD NOPE.SYS\r\nDEVLOAD DEVTEST.SYS ARG2 /X\r\nDEVCHAIN\r\n"
+                                  "DEVLOAD DEVTEST.SYS > NUL\r\nDEVCHAIN\r\n")):
+        os.makedirs(os.path.join(tmp, folder), exist_ok=True)
+        shutil.copy(out["devtest"], os.path.join(tmp, folder, "DEVTEST.SYS"))
+        beside(folder, "devchain")
+        with open(os.path.join(tmp, folder, folder + ".bat"), "w", newline="") as fh:
+            fh.write(bat)
+        out[folder] = os.path.join(tmp, folder, folder + ".bat")
+    # MS-DOS 6's menu: [common] and the default's block, not WORK's; HIMEM is the machine's own; DEVICEHIGH
+    # with MemMaker's options before its =.
+    with open(os.path.join(tmp, "devcfg", "CONFIG.SYS"), "w", newline="") as fh:
+        fh.write("[menu]\r\nmenuitem=WORK\r\nmenuitem=GAMES, Games\r\nmenudefault=GAMES,5\r\n"
+                 "[common]\r\nDEVICE=C:\\DOS\\HIMEM.SYS\r\n[WORK]\r\nDEVICE=NOPE.SYS\r\n"
+                 "[GAMES]\r\nREM a driver, its arguments handed to INIT\r\n"
+                 "DEVICEHIGH /L:1,9072 =DEVTEST.SYS ARG1\r\nFILES=30\r\n")
+    # EMM386 named while the program's memory manager is our EMM386: said, not loaded.
+    os.makedirs(os.path.join(tmp, "devemm"), exist_ok=True)
+    shutil.copy(out["devtest"], os.path.join(tmp, "devemm", "EMM386.EXE"))
+    with open(os.path.join(tmp, "devemm", "CONFIG.SYS"), "w", newline="") as fh:
+        fh.write("DEVICE=C:\\DOS\\EMM386.EXE RAM\r\n")
+    with open(os.path.join(tmp, "devemm", "devemm.bat"), "w", newline="") as fh:
+        fh.write("@ECHO OFF\r\nECHO next\r\n")
+    out["devemm"] = os.path.join(tmp, "devemm", "devemm.bat")
     rules = os.path.join(tmp, "rules")                 # GOTO and IF (rules.bat), a find's patterns (findpat)
     os.makedirs(os.path.join(rules, "SUB"), exist_ok=True)
     shutil.copy(os.path.join(ROOT, "tools/w16/dos/rules.bat"), rules)
@@ -2179,6 +2276,54 @@ def tyrian2000_setup(exe, tmp, fail):
         print(f"  ok  Tyrian 2000: SETUP.EXE runs by itself, as DOS's, its menu drawn ({seen} colours)")
 
 
+KEEN4 = os.path.expanduser(os.environ.get("SAUNAOS_KEEN4", "~/CodingProjects/saunaos-other/keen4/game"))
+
+
+def emm386_real(exe, tmp, fail):
+    """Windows for Workgroups 3.11's own EMM386.EXE from CONFIG.SYS under the himem manager, when it is
+    here: V86 mode as the reference VM's MS-DOS 6.22 with EMM386 reads it (v86test), its EMS through
+    our paging (emstest), and Commander Keen 4 played into its world map under it."""
+    emm = os.path.join(W311, "en", "expanded", "EMM386.EXE")
+    if not os.path.exists(emm):
+        print(f"  --  the real EMM386: SKIPPED -- {emm} is not here (Microsoft's files stay local)")
+        return
+    d = os.path.join(tmp, "emm386")
+    os.makedirs(d, exist_ok=True)
+    shutil.copy(emm, d)
+    for name in ("v86test", "emstest"):
+        subprocess.run(["nasm", "-f", "bin", os.path.join(ROOT, f"tools/w16/dos/{name}.asm"), "-o",
+                        os.path.join(d, name.upper() + ".COM")], check=True)
+    with open(os.path.join(d, "CONFIG.SYS"), "w", newline="") as fh:
+        fh.write("DEVICE=EMM386.EXE\r\n")
+    with open(os.path.join(d, "GO.BAT"), "w", newline="") as fh:
+        fh.write("@ECHO OFF\r\nV86TEST\r\nEMSTEST\r\n")
+    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem"], capture_output=True,
+                         text=True, errors="replace")
+    rows = [re.sub(r"^row \d+ ", "", ln).rstrip() for ln in out.stdout.splitlines() if ln.startswith("row ")]
+    want = ["SMSW 0011", "IOPL 3", "CR0 00000011", "EMS OK"]
+    if out.returncode or not out.stdout.startswith("ended 0") or any(w not in rows for w in want):
+        fail("emm386", "the real EMM386: V86TEST and EMSTEST under it ran as\n  " + "\n  ".join(out.stdout.splitlines()[:12]))
+    else:
+        print("  ok  the real EMM386: V86 mode as the reference VM's (SMSW 0011, IOPL 3), its EMS through our paging")
+    if not os.path.exists(os.path.join(KEEN4, "KEEN4E.EXE")):
+        print(f"  --  Keen 4 under the real EMM386: SKIPPED -- {KEEN4} is not here")
+        return
+    for f in os.listdir(KEEN4):
+        shutil.copy(os.path.join(KEEN4, f), d)
+    with open(os.path.join(d, "GO.BAT"), "w", newline="") as fh:
+        fh.write("@ECHO OFF\r\nKEEN4E\r\n")
+    ppm = os.path.join(tmp, "keen4-emm386.ppm")
+    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--ms", "30000", "--ppm", ppm,
+                          "--keys", "{w8000} {w2000}\\r{w2000}\\r{w2000}\\r{w3000}\\r{w3000}{d4d}{w2000}{u4d}"],
+                         capture_output=True, text=True, errors="replace")
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    seen = len({bytes(frames[-1][1][i:i + 3]) for i in range(0, len(frames[-1][1]), 3 * 97)}) if frames else 0
+    if out.returncode or not out.stdout.startswith("running after") or "gfx EGA" not in out.stdout or seen < 8:
+        fail("emm386", f"Keen 4 under the real EMM386 ({seen} colours):\n  " + "\n  ".join(out.stdout.splitlines()[:6]))
+    else:
+        print(f"  ok  Keen 4 under the real EMM386: 30 s into its world map, EGA ({seen} colours)")
+
+
 def msdos_tools(exe, tmp, fail):
     """MS-DOS 6.22's TREE, DEBUG, EXPAND, QBasic and EDIT from the reference VM, when it is here."""
     calc_ex_, calc = os.path.join(W311, "en", "install", "CALC.EX_"), os.path.join(W311, "en", "expanded", "CALC.EXE")
@@ -2615,6 +2760,7 @@ def sections(msdos=True):
             ("findorder", is_("findorder"), _listed(find_order_checks))]
     if msdos:                                          # no control breaks only these: the normal run's alone
         out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),
+                ("emm386", never, lambda e, f, t, fl: emm386_real(e, t, fl)),
                 ("dos4gw", never, lambda e, f, t, fl: extender_programs(e, t, fl)),
                 ("raw switch", never, lambda e, f, t, fl: raw_switch_extenders(e, t, fl)),
                 ("tyrian", never, lambda e, f, t, fl: tyrian(e, t, fl)),

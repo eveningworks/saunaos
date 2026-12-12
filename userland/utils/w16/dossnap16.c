@@ -146,6 +146,7 @@ int dos16_save(struct dos16 *d, struct snap16_w *w) {
         snap16_fail(w, "the machine is in the middle of an instruction");
         return -1;
     }
+    cpu16_pg_commit(c);                               // paging's bounce buffers into memory first
     cpu16_x87_park(c);                                // the x87's state into its image
     snap16_tag(w, "DOS1");
     snap16_u32(w, sizeof *d);

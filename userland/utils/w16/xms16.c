@@ -8,9 +8,11 @@
 // where its bytes are, and a DPMI program reaches it through a selector of that base. Entered by a far
 // call to the address INT 2Fh 4310h gives, AH the function; AX 1 is success, 0 failure with BL's code.
 #include "dos16.h"
+#include "dosfs16.h"
 #include "dossnap16.h"
 #include "lin16.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -159,7 +161,19 @@ static int move(struct dos16 *d) {
     return done(c);
 }
 
+static int xms_call(struct dos16 *d);
+
+// --trace: each call and its answer, as INT n's are (bios16.c).
 int xms16_bop(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    if (!g_w16_trace) return xms_call(d);
+    fprintf(g_w16_trace, "XMS AH=%02x BX=%04x DX=%04x\n", c->r[R_AX].w >> 8, c->r[R_BX].w, c->r[R_DX].w);
+    int r = xms_call(d);
+    fprintf(g_w16_trace, "  -> AX=%04x BX=%04x DX=%04x\n", c->r[R_AX].w, c->r[R_BX].w, c->r[R_DX].w);
+    return r;
+}
+
+static int xms_call(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint8_t ah = (uint8_t)(c->r[R_AX].w >> 8);
     uint16_t dx = c->r[R_DX].w;

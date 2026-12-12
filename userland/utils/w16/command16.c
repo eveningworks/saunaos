@@ -11,6 +11,10 @@
 //   0117  BOP 03          INT 2Eh, the first shell's: DS:SI's line taken, then stepped as above
 //         ...             (BOP 04, BOP 05 after a program) until it is done, then IRET -- the
 //                         caller's registers kept, which DOS's did not promise
+//   0144  CALL FAR [01C0] a device driver's INIT (CONFIG.SYS's DEVICE=, DEVLOAD), where the step
+//         CALL FAR [01C4] sends IP: its strategy and interrupt entries with ES:BX the request, as
+//         BOP 06          SYSINIT called them; then the driver kept or dropped, and back to the step
+//         JMP 0104
 //
 // so a program the shell runs is the stub's child as it was COMMAND.COM's -- its PSP's parent, its
 // handles inherited, its end resuming the stub after the INT 21h -- and the CPU thread never nests.
@@ -58,8 +62,13 @@ static const uint8_t g_stub[] = {
     0x5D, 0x5F, 0x5E, 0x5A, 0x59, 0x5B, 0x58,   // 013A POP BP DI SI DX CX BX AX
     0x07, 0x1F,                          // 0141 POP ES, DS
     0xCF,                                // 0143 IRET
+    0x2E, 0xFF, 0x1E, 0xC0, 0x01,        // 0144 CALL FAR [CS:01C0]: the driver's strategy
+    0x2E, 0xFF, 0x1E, 0xC4, 0x01,        // 0149 CALL FAR [CS:01C4]: its interrupt entry
+    0xC4, 0xC4, DOS16_BOP_SHELL, 0x06,   // 014E BOP after its INIT
+    0xEB, 0xB0,                          // 0152 JMP 0104
 };
 #define INT2E_ENTRY 0x0117
+#define DEVINIT_ENTRY 0x0144
 
 const uint8_t *command16_image(uint32_t *size) {
     *size = sizeof g_stub;
@@ -68,14 +77,15 @@ const uint8_t *command16_image(uint32_t *size) {
 
 // The shell's block: its PSP, the stub, EXEC's parameter block, the tail and name it hands a child,
 // and a stack. What is left of memory is the programs'.
-enum { SH_PARAS = 0x50, SH_PB = 0x180, SH_TAIL = 0x200, SH_PATH = 0x280, SH_SP = 0x4FE };
+enum { SH_PARAS = 0x50, SH_PB = 0x180, SH_REQ = 0x1A0, SH_STRAT = 0x1C0, SH_INTR = 0x1C4, SH_TAIL = 0x200,
+       SH_PATH = 0x280, SH_SP = 0x4FE };
 #define LINE_MAX 128                    // a typed line, as COMMAND.COM's buffer held it
 #define ENV_ROOM 1024                   // a started shell's environment, at least: what SET grows into
 
 // The step's answer to the stub (AX): step again, run the program it prepared, or (INT 2Eh's) done.
 enum { NEXT = 0, EXEC = 1, DONE = 2 };
 // A command's outcome.
-enum run { R_DONE, R_EXEC, R_WAIT, R_ENDED };
+enum run { R_DONE, R_EXEC, R_WAIT, R_ENDED, R_DEVINIT };
 // What a command is waiting for: a key or a line, typed at the console.
 enum wait { W_NONE, W_PAUSE, W_STOP_BATCH, W_DEL_ALL, W_COPY_CON, W_DATE, W_TIME, W_MORE };
 
@@ -97,6 +107,9 @@ struct dos16_shell {
     int echo, once, permanent;
     char *cmd;                          // /C's or /K's command, still to run
     char *boot_path, *boot_tail;        // the first shell's program, run as /C would (dos16_boot_shell)
+    char **devices;                     // the first shell's CONFIG.SYS DEVICE= lines still to load
+    int ndevices, idevice;
+    int dev_stage;                      // DEVLOAD's INIT is running: its end finishes the stage
     int errorlevel;
     struct batch *bat;
     int echo_before_batch;
@@ -1720,6 +1733,134 @@ static enum run c_loadhigh(struct dos16 *d, struct dos16_shell *sh, char *a) {
     return *a ? run_command(d, sh, a) : R_DONE;
 }
 
+// A device driver's INIT prepared for the stub (DEVINIT_ENTRY): `line` is what follows DEVICE=, the
+// driver's name and its arguments, handed to INIT as DOS did (a CR LF after it). R_DONE when it could
+// not load, said as MS-DOS's SYSINIT said it.
+static enum run start_device(struct dos16 *d, struct dos16_shell *sh, const char *line) {
+    struct cpu16 *c = &d->cpu;
+    line = skip_blanks((char *)line);
+    char name[DOS_PATH];
+    size_t n = 0;
+    while (line[n] && line[n] != ' ' && line[n] != '\t' && line[n] != '/' && n < sizeof name - 1) {
+        name[n] = line[n];
+        n++;
+    }
+    name[n] = 0;
+    if (!n) return R_DONE;
+    size_t len = strlen(line);
+    while (len && (line[len - 1] == '\r' || line[len - 1] == '\n')) len--;
+    if (len > 124) len = 124;                          // SH_TAIL's room, with CR LF and a NUL
+    uint8_t *t = d->mem + at(sh->psp, SH_TAIL);
+    memcpy(t, line, len);
+    memcpy(t + len, "\r\n", 3);
+    uint16_t seg, strat, intr;
+    const char *why;
+    if (dos16_device_load(d, name, sh->psp, SH_REQ, sh->psp, SH_TAIL, &seg, &strat, &intr, &why) < 0) {
+        outf(d, "Bad or missing %s\r\n", name);
+        return R_DONE;
+    }
+    wr16(d, at(sh->psp, SH_STRAT), strat);
+    wr16(d, at(sh->psp, SH_STRAT + 2), seg);
+    wr16(d, at(sh->psp, SH_INTR), intr);
+    wr16(d, at(sh->psp, SH_INTR + 2), seg);
+    c->sreg[S_ES] = sh->psp;
+    c->r[R_BX].w = SH_REQ;
+    return R_DEVINIT;
+}
+
+// DEVLOAD driver [args]: a device driver loaded at the prompt, as CONFIG.SYS's DEVICE= would at the
+// start (FreeDOS's DEVLOAD); it stays until the window's machine starts again.
+static enum run c_devload(struct dos16 *d, struct dos16_shell *sh, char *a) {
+    a = skip_blanks(a);
+    if (!*a) { out(d, "Required parameter missing\r\n"); return R_DONE; }
+    if (sh->in2e) { out(d, "DEVLOAD cannot run from INT 2Eh\r\n"); return R_DONE; }
+    enum run r = start_device(d, sh, a);
+    sh->dev_stage = r == R_DEVINIT;
+    return r;
+}
+
+// The driver's INIT came back (BOP 06): kept, or its memory given back.
+static int after_device(struct dos16 *d, struct dos16_shell *sh) {
+    const char *why;
+    (void)dos16_device_done(d, &why);                  // a driver that refused said why itself
+    if (sh->dev_stage) {
+        sh->dev_stage = 0;
+        if (sh->nstages) finish_stage(d, sh);
+    }
+    return 0;
+}
+
+// A CONFIG.SYS line's driver, its folder aside, is `name` (case ignored).
+static int driver_is(const char *line, const char *name) {
+    size_t n = 0;
+    while (line[n] && line[n] != ' ' && line[n] != '\t' && line[n] != '/') n++;
+    const char *b = line;
+    for (size_t i = 0; i < n; i++) if (line[i] == '\\' || line[i] == ':') b = line + i + 1;
+    size_t k = strlen(name);
+    return (size_t)(line + n - b) == k && !strncasecmp(b, name, k);
+}
+
+// The first shell's CONFIG.SYS, on C:'s root: its DEVICE= (and DEVICEHIGH=, loaded low: there are no
+// upper memory blocks to place it in) lines, kept to load before anything else runs. MS-DOS 6's
+// menus: the lines outside any block, [common]'s, and the default choice's block (MENUDEFAULT=, else
+// the first MENUITEM=). The rest of it -- FILES=, BUFFERS=, DOS= -- is the machine's own, and so are
+// HIMEM.SYS, and EMM386.EXE while the program's memory manager is our EMM386 (a CONFIG.SYS copied
+// from a real DOS names both).
+static void read_config(struct dos16 *d, struct dos16_shell *sh) {
+    char host[1024], full[DOS_PATH * 2];
+    if (w16_dos_path("C:\\CONFIG.SYS", host, sizeof host, 0, full, sizeof full)) return;
+    FILE *f = fopen(host, "rb");
+    if (!f) return;
+    char **lines = 0, line[256], pick[64] = "";
+    int n = 0, in_menu = 0;
+    while (fgets(line, sizeof line, f)) {
+        size_t k = strlen(line);
+        while (k && (line[k - 1] == '\r' || line[k - 1] == '\n' || line[k - 1] == ' ')) line[--k] = 0;
+        char *p = skip_blanks(line);
+        if (*p == '[') in_menu = !strncasecmp(p, "[MENU]", 6);
+        int dflt = !strncasecmp(p, "MENUDEFAULT", 11), item = !strncasecmp(p, "MENUITEM", 8);
+        if (in_menu && (dflt || (item && !pick[0]))) {
+            char *v = strchr(p, '=');
+            if (v) {
+                v = skip_blanks(v + 1);
+                size_t m = strcspn(v, ", \t");
+                snprintf(pick, sizeof pick, "%.*s", (int)(m < sizeof pick ? m : sizeof pick - 1), v);
+            }
+        }
+        push(&lines, &n, p);
+    }
+    fclose(f);
+    int take = 1;                                      // before any block: every configuration's
+    for (int i = 0; i < n; i++) {
+        char *p = lines[i];
+        if (*p == '[') {
+            char *e = strchr(p, ']');
+            size_t m = e ? (size_t)(e - p - 1) : 0;
+            take = (m == 6 && !strncasecmp(p + 1, "COMMON", 6)) ||
+                   (pick[0] && m == strlen(pick) && !strncasecmp(p + 1, pick, m));
+            continue;
+        }
+        size_t k = !strncasecmp(p, "DEVICEHIGH", 10) ? 10 : !strncasecmp(p, "DEVICE", 6) ? 6 : 0;
+        if (!take || !k) continue;
+        p = skip_blanks(p + k);
+        if (k == 10)                                   // DEVICEHIGH's /L:..., /S and DOS 5's SIZE=, before the =
+            while (*p == '/' || !strncasecmp(p, "SIZE=", 5)) {
+                if (*p != '/') p += 5;
+                while (*p && *p != ' ' && *p != '\t' && *p != '=') p++;
+                p = skip_blanks(p);
+            }
+        if (*p != '=') continue;
+        p = skip_blanks(p + 1);
+        if (!*p || driver_is(p, "HIMEM.SYS")) continue;   // the machine's XMS is built in
+        if (driver_is(p, "EMM386.EXE") && (d->ems || d->cpu.v86)) {
+            outf(d, "EMM386.EXE skipped: choose the HIMEM memory manager for it\r\n");
+            continue;
+        }
+        push(&sh->devices, &sh->ndevices, p);
+    }
+    free_list(lines, n);
+}
+
 static enum run c_help(struct dos16 *d, struct dos16_shell *sh, char *a);
 
 static const struct { const char *name; builtin_fn fn; const char *what; } g_builtins[] = {
@@ -1733,6 +1874,7 @@ static const struct { const char *name; builtin_fn fn; const char *what; } g_bui
     { "CTTY", c_ctty, 0 },
     { "DATE", c_date, "Shows or sets the date" },
     { "DEL", c_del, "Deletes files (also ERASE)" },
+    { "DEVLOAD", c_devload, "Loads a device driver, as CONFIG.SYS's DEVICE= does" },
     { "DIR", c_dir, "Lists files: /W wide, /B bare, /P pages, /S below, /O order, /A attrs" },
     { "ECHO", c_echo, "Shows a message, or turns command echo ON or OFF" },
     { "ERASE", c_del, 0 },
@@ -1975,8 +2117,9 @@ static int start(struct dos16 *d) {
         while (*p && *p != ' ' && *p != '\t' && *p != '/') p++;
     }
     uint16_t parent = rd16(d, at(psp, 0x16));
-    if (parent == psp) {                               // the first shell: INT 2Eh is its
+    if (parent == psp) {                               // the first shell: INT 2Eh is its, CONFIG.SYS too
         sh->root = 1;
+        read_config(d, sh);
         wr16(d, 0x2E * 4, INT2E_ENTRY);
         wr16(d, 0x2E * 4 + 2, psp);
     }
@@ -2122,6 +2265,10 @@ static int step(struct dos16 *d, struct dos16_shell *sh) {
     c->r[R_AX].w = NEXT;
     if (sh->wait) return waiting(d, sh);
     enum run r = R_DONE;
+    if (sh->idevice < sh->ndevices) {                  // CONFIG.SYS's drivers, before anything runs
+        if (start_device(d, sh, sh->devices[sh->idevice++]) == R_DEVINIT) c->ip = DEVINIT_ENTRY;
+        return 0;
+    }
     if (sh->boot_path) {                               // the first shell's program, run as /C would
         char *path = sh->boot_path, *tail = sh->boot_tail;
         sh->boot_path = sh->boot_tail = 0;
@@ -2156,6 +2303,7 @@ static int step(struct dos16 *d, struct dos16_shell *sh) {
         if (sh->nstages) r = run_stage(d, sh);
     }
     if (r == R_EXEC) c->r[R_AX].w = EXEC;
+    if (r == R_DEVINIT) c->ip = DEVINIT_ENTRY;
     if (r == R_ENDED) return sh->in2e ? end_2e(d, sh) : end_shell(d, sh);
     return 0;
 }
@@ -2216,6 +2364,7 @@ int command16_bop(struct dos16 *d, uint8_t n) {
     int r;
     if (n == 1 || n == 4) r = step(d, sh);
     else if (n == 2 || n == 5) r = after_exec(d, sh);
+    else if (n == 6) r = after_device(d, sh);
     else {
         cpu16_set_fault(c, FAULT_API, "an unknown shell call");
         r = -1;
@@ -2242,6 +2391,7 @@ static void free_shell(struct dos16_shell *sh) {
     free_list(sh->fo.items, sh->fo.n);
     free(sh->fo.cmd);
     free_list(sh->stages, sh->nstages);
+    free_list(sh->devices, sh->ndevices);
     free(sh->cmd);
     free(sh->boot_path);
     free(sh->boot_tail);
@@ -2300,6 +2450,7 @@ static void save_shell(struct snap16_w *w, const struct dos16_shell *sh) {
     t.fo.items = 0;
     t.fo.cmd = 0;
     t.stages = 0;
+    t.devices = 0;
     snap16_put(w, &t, sizeof t);
     snap16_str(w, sh->cmd);
     snap16_str(w, sh->boot_path);
@@ -2320,6 +2471,7 @@ static void save_shell(struct snap16_w *w, const struct dos16_shell *sh) {
     save_list(w, sh->fo.items, sh->fo.n);
     snap16_str(w, sh->fo.cmd);
     save_list(w, sh->stages, sh->nstages);
+    save_list(w, sh->devices, sh->ndevices);
     uint32_t n2e = 0;
     for (const struct dos16_shell *x = sh->line2e; x; x = x->next) n2e++;
     snap16_u32(w, n2e);
@@ -2339,6 +2491,8 @@ static struct dos16_shell *load_shell(struct snap16_r *r, int depth) {
     sh->fo.cmd = 0;
     sh->stages = 0;
     sh->nstages = 0;
+    sh->devices = 0;
+    sh->ndevices = 0;
     sh->cmd = snap16_rstr(r);
     sh->boot_path = snap16_rstr(r);
     sh->boot_tail = snap16_rstr(r);
@@ -2379,6 +2533,8 @@ static struct dos16_shell *load_shell(struct snap16_r *r, int depth) {
     sh->fo.cmd = snap16_rstr(r);
     sh->stages = load_list(r, &sh->nstages);
     if (sh->stage > sh->nstages) sh->stage = sh->nstages;
+    sh->devices = load_list(r, &sh->ndevices);
+    if (sh->idevice > sh->ndevices) sh->idevice = sh->ndevices;
     uint32_t n2e = snap16_ru32(r);
     if (!r->err && (depth > 64 || n2e > r->n - r->at)) snap16_bad(r, "the snapshot's shell is damaged");
     struct dos16_shell **x = &sh->line2e;
