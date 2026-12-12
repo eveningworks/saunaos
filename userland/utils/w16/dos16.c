@@ -238,6 +238,7 @@ int dos16_init(struct dos16 *d) {
     memset(d->mem, 0, DOS16_MEM_SIZE);
     c->user = d;
     c->bop = bop;
+    c->wait_skip = !dos16_no_wait_skip;               // a wait loop's time passes idle (pc16.c's run loop)
     cpu16_set_real(c, 1);
     pc16_init(d);
     mouse16_init(d);

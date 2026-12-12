@@ -478,6 +478,12 @@ struct jx {
     struct jexit ex[JIT_EXITS];      // its direct exits that may be chained
     int nexit;
     int nfields;
+    // A WAIT LOOP in the making (jit16_internal.h's struct jspin): still possible, the register bytes
+    // (a bit per byte, four per register) read before the block wrote them and those it writes, the
+    // flags written yet, and its memory operands.
+    int spin_ok, spin_flags;
+    uint32_t spin_rd, spin_wr, spin_addr;            // ...and the bytes its addresses are made from
+    struct jspin spin;
     struct fix fix[JIT_MAX_INSNS * 8];
     int nfix;
     struct jfield fields[JIT_MAX_INSNS * 4];   // its rewritten bytes: operands it loads, bytes it guards (jfield)
@@ -593,6 +599,21 @@ static void branch(struct jx *x, uint32_t target, uint32_t n) {
     struct lstub *s = stub(x, target, 1, idx);
     budget(x, n);
     to_stub(x, s);
+    // A wait loop asks at its head whether the pass changed anything; one that did not leaves. Its
+    // operands' addresses are taken from the registers at the head: none the block writes.
+    if (self && x->spin_ok && x->spin.nop && !(x->spin_rd & x->spin_wr) && !(x->spin_addr & x->spin_wr) && !x->b->spin &&
+        (x->b->spin = malloc(sizeof *x->b->spin))) {
+        *x->b->spin = x->spin;
+        x->b->spin->n = n;
+        b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);                    // mov rdi, rbx
+        b1(e, 0x48); b1(e, 0xBE); b8(e, (uint64_t)(uintptr_t)x->b->spin);   // mov rsi, the loop
+        b1(e, 0x4C); b1(e, 0x89); b1(e, 0xFA);                    // mov rdx, r15: done, not counted
+        b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_spin);   // mov rax, jit16_spin
+        b1(e, 0xFF); b1(e, 0xD0);                                 // call rax
+        b1(e, 0x85); b1(e, 0xC0);                                 // test eax, eax
+        b1(e, 0x0F); b1(e, 0x85); b4(e, 0);                       // jnz: out, c->ip the loop's start
+        to_stub(x, s);
+    }
     b1(e, 0xE9); b4(e, 0);                                  // jmp: round again, the next block, or out
     uint32_t at = pos(e) - 4;
     if (self) patch32(e, at, x->body);
@@ -854,6 +875,102 @@ static int x87_ok(const struct jop *o) {
     uint8_t m = (uint8_t)(o->mod << 6 | o->reg << 3 | o->rm);
     int write, control;
     return (o->op == 0xDF && m == 0xE0) || cpu16_x87_native((uint8_t)o->op, m, &write, &control) >= 0;
+}
+
+// --- wait loops ----------------------------------------------------------------------------
+
+// Register r's bytes as spin_rd and spin_wr hold them, for an operand of size w (0 byte: AL-BL, then
+// AH-BH; 1 word; 2 dword).
+static uint32_t rbytes(int r, int w) {
+    if (w == 0) return r < 4 ? 1u << (r * 4) : 2u << ((r - 4) * 4);
+    return (w == 1 ? 3u : 15u) << (r * 4);
+}
+
+// What instruction `o` does to a wait loop in the making (struct jx's spin_*): a load, store, move or
+// arithmetic other than ADC and SBB -- what reaches CF from before the block -- keeps it one, noting
+// the register bytes it reads and writes and its memory operand; a Jcc must test flags the block set.
+// Anything else -- I/O, a call, the stack, a string, the x87, a segment -- and it is not one.
+static void spin_note(struct jx *x, const struct jop *o) {
+    if (!x->spin_ok) return;
+    int op = o->op, w = o->o16 ? 1 : 2, mw = -1;   // mw: the memory operand's size, -1 none
+    int rm_rd = 0, rm_wr = 0, flags = 0;
+    uint32_t rd = 0, wr = 0;
+    int ok = 1;
+    if (op < 0x40 && (op & 7) < 6 && (op >> 3) != 2 && (op >> 3) != 3) {   // ADD OR AND SUB XOR CMP
+        int kind = op >> 3, low = op & 7, cmp = kind == 7;
+        if (low < 4) {
+            int ow = low & 1 ? w : 0, to_reg = low & 2;
+            int zero = (kind == 5 || kind == 6) && o->mod == 3 && o->reg == o->rm;   // XOR r, r: no read
+            if (!zero) rd |= rbytes(o->reg, ow), rm_rd = ow + 1;
+            if (!cmp && to_reg) wr |= rbytes(o->reg, ow);
+            if (!cmp && !to_reg) rm_wr = ow + 1;
+            if (zero) rm_rd = 0, rm_wr = 0, wr |= rbytes(o->reg, ow);
+        } else {
+            int ow = low & 1 ? w : 0;
+            rd |= rbytes(R_AX, ow);
+            if (!cmp) wr |= rbytes(R_AX, ow);
+        }
+        flags = 1;
+    } else if (op == 0x84 || op == 0x85) {                   // TEST r/m, r
+        rd |= rbytes(o->reg, op & 1 ? w : 0);
+        rm_rd = (op & 1 ? w : 0) + 1;
+        flags = 1;
+    } else if (op == 0xA8 || op == 0xA9) {                   // TEST AL/eAX, imm
+        rd |= rbytes(R_AX, op & 1 ? w : 0);
+        flags = 1;
+    } else if (op >= 0x80 && op <= 0x83) {                   // the group's ADD OR AND SUB XOR CMP, imm
+        int ow = op == 0x80 || op == 0x82 ? 0 : w;
+        if (o->reg == 2 || o->reg == 3) ok = 0;
+        rm_rd = ow + 1;
+        if (o->reg != 7) rm_wr = ow + 1;
+        flags = 1;
+    } else if (op >= 0x88 && op <= 0x8B) {                   // MOV
+        int ow = op & 1 ? w : 0;
+        if (op & 2) rm_rd = ow + 1, wr |= rbytes(o->reg, ow);
+        else rd |= rbytes(o->reg, ow), rm_wr = ow + 1;
+    } else if (op >= 0xA0 && op <= 0xA3) {                   // MOV AL/eAX and moffs
+        int ow = op & 1 ? w : 0;
+        mw = ow;
+        if (op & 2) rd |= rbytes(R_AX, ow);
+        else wr |= rbytes(R_AX, ow);
+    } else if (op >= 0xB0 && op <= 0xBF) {                   // MOV r, imm
+        wr |= op <= 0xB7 ? rbytes(op & 7, 0) : rbytes(op & 7, w);
+    } else if ((op == 0xC6 || op == 0xC7) && o->reg == 0) {  // MOV r/m, imm
+        rm_wr = (op & 1 ? w : 0) + 1;
+    } else if (op == 0x8D) {                                 // LEA: its address read, no memory
+        wr |= rbytes(o->reg, w);
+    } else if (op == 0x1B6 || op == 0x1BE || op == 0x1B7 || op == 0x1BF) {   // MOVZX, MOVSX
+        rm_rd = (op & 1 ? 1 : 0) + 1;
+        wr |= rbytes(o->reg, w);
+    } else if ((op == 0xF6 || op == 0xF7) && o->reg == 0) {  // TEST r/m, imm
+        rm_rd = (op & 1 ? w : 0) + 1;
+        flags = 1;
+    } else if ((op >= 0x70 && op <= 0x7F) || (op >= 0x180 && op <= 0x18F)) {
+        ok = x->spin_flags;                                  // a Jcc on flags from before the block: no
+    } else if (op != 0x90 && op != 0xEB && op != 0xE9) {
+        ok = 0;
+    }
+    int mem = o->has_modrm && o->mod != 3;
+    if (mem) {                                               // its address's registers are read
+        int aw = o->a16 ? 1 : 2;
+        if (o->base >= 0) rd |= rbytes(o->base, aw), x->spin_addr |= rbytes(o->base, 2);
+        if (o->index >= 0) rd |= rbytes(o->index, aw), x->spin_addr |= rbytes(o->index, 2);
+        if (op != 0x8D && (rm_rd || rm_wr)) mw = (rm_rd ? rm_rd : rm_wr) - 1;
+    } else if (o->has_modrm) {                               // a register r/m
+        if (rm_rd) rd |= rbytes(o->rm, rm_rd - 1);
+        if (rm_wr) wr |= rbytes(o->rm, rm_wr - 1);
+    }
+    if (mw >= 0) {
+        if (o->disp_p || x->spin.nop == JIT_SPIN_OPS) ok = 0;
+        else x->spin.op[x->spin.nop++] = (struct jspin_op){ (int8_t)o->seg, (int8_t)(mem ? o->base : -1),
+                                                            (int8_t)(mem ? o->index : -1), (uint8_t)o->scale,
+                                                            (uint8_t)(mw == 0 ? 1 : mw == 1 ? 2 : 4),
+                                                            (uint8_t)o->a16, o->disp };
+    }
+    x->spin_rd |= rd & ~x->spin_wr;
+    x->spin_wr |= wr;
+    if (flags) x->spin_flags = 1;
+    if (!ok) x->spin_ok = 0;
 }
 
 // What can be decided before emitting anything: 0 means the block ends before this instruction.
@@ -2276,6 +2393,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     x->body = pos(e);
     x->fpu_live = 0;
     x->start_ip = c->ip;
+    x->spin_ok = c->wait_skip;
     // THE WHOLE BLOCK FITS IN WHAT IS LEFT OF THE RUN, or none of it runs: c->steps with this run's
     // count and the block's length (patched in below) against c->jit_stop, before every pass and every
     // chained or cached jump in. A run then ends exactly where the interpreter's would -- QEMU's icount
@@ -2303,6 +2421,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         uint32_t clen = at < avail ? insn_len(host + at, avail - at, &cop, &creg, x->b16) : 0;
         int native = clen && decode(host + at, avail - at, &o, x->b16) && o.len == clen && supported(x, &o);
         if (clen && !native && callable(cop, creg)) {
+            x->spin_ok = 0;
             x->ip = x->ips[x->insn] = ip;
             callout(x, x->b16 ? (ip + clen) & 0xFFFF : ip + clen, cop, host + at, clen);
             if (e->bad) break;
@@ -2331,6 +2450,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
         int nfix = x->nfix, nls = x->nls, nexit = x->nexit;   // an end undone takes its stubs with it (LOOP)
         int nfields = x->nfields;
         if (c->jit_smc && b->rel != JIT_NO_REL) fields_of(x, &o, b->rel + at, host + at);
+        spin_note(x, &o);
         int r = insn(x, &o);
         if (!r || e->bad) {                                  // undone: called out, or the block ends here
             e->p = mark;
@@ -2342,6 +2462,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
             x->nls = nls;
             x->nexit = nexit;
             if (clen && callable(cop, creg)) {
+                x->spin_ok = 0;
                 callout(x, x->b16 ? (ip + clen) & 0xFFFF : ip + clen, cop, host + at, clen);
                 if (!e->bad) {
                     at += clen;

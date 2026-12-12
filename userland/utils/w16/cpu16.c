@@ -381,6 +381,11 @@ uint8_t *cpu16_ptr_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len, int 
     return p;
 }
 
+const uint8_t *cpu16_peek_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len) {
+    const struct cpu16_desc *d = seg_desc(c, s);
+    return d && (d->kind == D_DATA || d->kind == D_CODE) && len ? seg_bytes(c, d, off, len) : 0;
+}
+
 uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write) {
     const struct cpu16_desc *d = sel_desc(c, sel);
     if (!d || !(d->kind == D_DATA || (d->kind == D_CODE && (!write || writable(c, d)))) || !cpu16_fits(d, off, 1))

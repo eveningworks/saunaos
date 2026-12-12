@@ -262,7 +262,7 @@ void jit16_flush(struct cpu16 *c) {
             j->page_blocks[b->rel >> 12] = 0;
         }
         if (b->live) wmap_add(j, b, 0);      // a dropped one was counted out then
-        free(b->fields);
+        free(b->fields), free(b->spin);
         free(b);
     }
     j->all = 0;
@@ -575,18 +575,18 @@ static struct jblock *translate(struct cpu16 *c, struct jit16 *j, const uint8_t 
         if (stop_op == 0x0F && stop_0f >= 0) j->st.stop_0f[stop_0f]++;
         else j->st.stop_op[stop_op]++;
     }
-    if (!n) { free(b->fields); free(b); return 0; }
+    if (!n) { free(b->fields), free(b->spin); free(b); return 0; }
 
     // W^X: the pages the copy lands on are writable only for the copy.
     uintptr_t lo = (uintptr_t)(j->code + j->top) & ~(uintptr_t)4095;
     uintptr_t hi = ((uintptr_t)(j->code + j->top + n) + 4095) & ~(uintptr_t)4095;
-    if (mprotect((void *)lo, hi - lo, PROT_READ | PROT_WRITE) != 0) { free(b->fields); free(b); return 0; }
+    if (mprotect((void *)lo, hi - lo, PROT_READ | PROT_WRITE) != 0) { free(b->fields), free(b->spin); free(b); return 0; }
     memcpy(j->code + j->top, j->buf, n);
     if (mprotect((void *)lo, hi - lo, PROT_READ | PROT_EXEC) != 0) {
         // The page is writable and NOT executable now, and earlier blocks live on it: every
         // block goes, and the program runs on interpreted.
         fprintf(stderr, "w16: the JIT could not make its code executable again -- interpreted from here\n");
-        free(b->fields);
+        free(b->fields), free(b->spin);
         free(b);
         jit16_flush(c);
         j->off = 1;
@@ -864,6 +864,33 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
     // The interpreter takes the next instruction; whatever comes after it may start a block.
     if (ran && !full) c->jit_resume = 1;
     return ran;
+}
+
+// --- wait loops (jit16_internal.h's struct jspin) -------------------------------------------------
+
+uint32_t jit16_spin(struct cpu16 *c, struct jspin *s, uint64_t done) {
+    uint64_t now = c->steps + done;
+    uint32_t val[JIT_SPIN_OPS];
+    for (unsigned i = 0; i < s->nop; i++) {
+        const struct jspin_op *o = &s->op[i];
+        uint32_t off = (uint32_t)o->disp;
+        if (o->base >= 0) off += c->r[o->base].e;
+        if (o->index >= 0) off += c->r[o->index].e << o->scale;
+        if (o->a16) off &= 0xFFFF;
+        const uint8_t *p = cpu16_peek_sreg(c, o->seg, off, o->size);
+        // A device's window is no memory: its answer may move with time alone (a status port's).
+        if (!p || (c->mmio_on && cpu16_mmio_hit(c, p, o->size) >= 0)) { s->at = 0; return 0; }
+        val[i] = 0;
+        memcpy(&val[i], p, o->size);
+    }
+    int same = s->at && now == s->at + s->n && !memcmp(val, s->val, s->nop * sizeof *val);
+    memcpy(s->val, val, s->nop * sizeof *val);
+    s->at = same ? 0 : now;
+    if (!same) return 0;
+    if (c->jit) c->jit->st.waits++;
+    c->waiting = 1;
+    c->cut = 1;
+    return 1;
 }
 
 int jit16_init(struct cpu16 *c, unsigned threshold) {

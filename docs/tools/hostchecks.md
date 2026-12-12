@@ -1157,7 +1157,8 @@ the rest in the sweep. Each stays a standalone script with its own
   chaining), and the raw switches
   (`run --trace` logs every DOS, BIOS and DPMI call, a DOS call's answer
   on a `->` line under it and a find's entry on a `found` line; `--cycles`,
-  `--no-jit` as w16's; `--jit-stats` adds the instructions most often
+  `--no-jit` as w16's, `--no-wait-skip` running every pass of a translated
+  wait loop instead of passing its time idle; `--jit-stats` adds the instructions most often
   called out and the ones blocks most often end before; a `--keys`
   script WAITS ON THE SCREEN IT NEEDS rather than a guessed time --
   `{until X,Y=RRGGBB}` or `!=` holds it until the picture's pixel is, or
@@ -1189,7 +1190,10 @@ the rest in the sweep. Each stays a standalone script with its own
   `tools/w16/dos/rawpm.asm` (a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
   gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs) and `tools/w16/dos/gpmjit.asm`
   (its hot loops translated: DS and a far CALL's CS reloaded after the program moved their entries,
-  PUSHFD's IOPL, single-step traps, a trap after a called-out MOV SS); `filetest` also deletes each
+  PUSHFD's IOPL, single-step traps, a trap after a called-out MOV SS), and `tools/w16/dos/waitloop.asm`
+  (Tomb Raider's frame-limiter shape waiting 2 s, most of it idle translated, in the same emulated
+  time as interpreted; loops changing memory, carrying a register and moving an address register run
+  every pass); `filetest` also deletes each
   file a find gives (none skipped), matches `A*.`, opens `A1.`, removes a folder, sets the verify
   flag and reads 36h's figures. With
   `~/CodingProjects/saunaos-other` here (local only; a SKIPPED line

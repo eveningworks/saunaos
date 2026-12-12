@@ -225,6 +225,8 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
     c->bop = f->bop;
     c->user = d;
     c->tick = f->tick;
+    c->wait_skip = f->wait_skip;                      // the host's say-so, not the program's
+    c->waiting = 0;
     c->lin = f->lin;
     for (int i = 0; i < CPU16_MMIO_SLOTS; i++) c->mmio[i].rd = f->mmio[i].rd, c->mmio[i].wr = f->mmio[i].wr;
     d->mem = fresh->mem;

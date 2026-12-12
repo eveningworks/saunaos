@@ -126,6 +126,10 @@ What it asserts:
     tools/w16/dos/gpmjit.asm, its hot loops translated: a 32-bit and a 16-bit loop through DS reloaded with
     the same selector after the program moved its GDT entry, a far CALL to a moved code entry, PUSHFD's
     IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out
+  - A TRANSLATED WAIT LOOP'S TIME PASSED IDLE (jit16.c's jit16_spin()): tools/w16/dos/waitloop.asm,
+    Tomb Raider's frame limiter's shape waiting 2 s for 36 ticks -- most of it idle, the same emulated
+    time interpreted -- and three loops of the shape that must run every pass: one changing memory,
+    one carrying a register round, one moving an address register.
   - THE DPMI HOST'S STUBS FROM TRANSLATED CODE (jit16.c's host_stub()): tools/w16/dos/pmloop.asm, a 16-bit
     client whose INT 21h hook chains on by a far JMP (Borland's RTM's shape) asking 4201h four thousand
     times through a far CALL, the PIT latched after each, then a selector's base moved four times and
@@ -207,7 +211,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
            "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
-           "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm",
+           "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm", "tools/w16/dos/waitloop.asm",
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
            "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
@@ -379,6 +383,17 @@ CONTROLS = [
     ("the PIT runs at twice its rate", "pc16.c", "#define PIT_HZ 1193182ull", "#define PIT_HZ 2386364ull", "timertest"),
     ("DOS's time is the host's clock", "dos16.c", "    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)",
      "    if (d) return w16_dos_file(c) ? -1 : 0;\n    uint32_t cs = (uint32_t)((uint64_t)bda_ticks(d)", "timertest"),
+    ("a wait loop runs every pass", "jit16.c", "    if (!same) return 0;\n    if (c->jit) c->jit->st.waits++;",
+     "    if (1) return 0;\n    if (c->jit) c->jit->st.waits++;", "waitloop"),
+    ("a wait loop's memory is not compared", "jit16.c",
+     "    int same = s->at && now == s->at + s->n && !memcmp(val, s->val, s->nop * sizeof *val);",
+     "    int same = s->at && now == s->at + s->n;", "waitloop"),
+    ("a register carried round a loop is not looked at", "jit16_x86.c",
+     "    if (self && x->spin_ok && x->spin.nop && !(x->spin_rd & x->spin_wr) && !(x->spin_addr & x->spin_wr) && !x->b->spin &&",
+     "    if (self && x->spin_ok && x->spin.nop && !(x->spin_addr & x->spin_wr) && !x->b->spin &&", "waitloop"),
+    ("an address register the loop moves is not looked at", "jit16_x86.c",
+     "    if (self && x->spin_ok && x->spin.nop && !(x->spin_rd & x->spin_wr) && !(x->spin_addr & x->spin_wr) && !x->b->spin &&",
+     "    if (self && x->spin_ok && x->spin.nop && !(x->spin_rd & x->spin_wr) && !x->b->spin &&", "waitloop"),
     ("a control word raises no IRQ 0", "pc16.c", "        if (was_low && t->mode != 0) pc16_irq(d, 0);\n",
      "        (void)was_low;\n", "synctest"),
     ("the 8042 loads its next byte at once", "pc16.c", "    if (d->kbc.obf) d->kbc.ready_ns = pc16_now_ns(d) + KBC_BYTE_NS;",
@@ -789,6 +804,7 @@ EXPECT = {
     "unreal": ("ended 0", ["UNREAL OK"], (1, 0)),
     "rawpm": ("ended 0", ["RAWPM OK"], (1, 0)),
     "gpmjit": ("ended 0", ["GPMJIT OK"], (1, 0)),
+    "waitloop": ("ended 0", ["WAIT OK"], (1, 0)),
     "ctrlc": ("ended 0", ["^C", "^C", "^C", "CTRLC OK"], (4, 0)),
     "crit": ("ended 0", ["CRIT OK"], (1, 0)),
     "tsr27": ("ended 0", ["TSR27 OK"], (1, 0)),
@@ -944,12 +960,13 @@ ARGS = {
     "int13test": ["--floppy", "@int13img"],
 }
 # ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
-INTERPRETED = ("unreal", "rawpm", "gpmjit", "voodoo")
+INTERPRETED = ("unreal", "rawpm", "gpmjit", "voodoo", "waitloop")
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions
 TIMING = {
     "keytest": (1100, 1300, 95),
     "timertest": (2530, 2600, 95),
+    "waitloop": (2000, 2200, 90),                  # a translated wait loop's 2 s passed idle (jit16_spin())
 }
 
 

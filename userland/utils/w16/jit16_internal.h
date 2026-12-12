@@ -20,6 +20,28 @@
 
 struct jblock;
 
+// A WAIT LOOP: a block that branches to its own start, every instruction a load, a store, a move or
+// arithmetic on registers and memory -- no I/O, no call, no stack -- and no register carried from one
+// pass to the next (each it writes, it writes before it reads). One pass then depends only on the
+// memory its operands name, so two loop heads in a row with the same values there mean every pass
+// after is the same pass, until something outside the program -- an interrupt -- changes that
+// memory: PCSX2's wait-loop detection, Dolphin's idle skipping. jit16_x86.c finds one as it
+// translates; jit16_spin() compares the values at each loop head. THE IDLE TIME ENDS AT THE NEXT
+// EVENT OR THE MILLISECOND'S END (pc16.c), and the host writes a program's memory only in an
+// interrupt or between milliseconds (a key, the mouse, a snapshot): nothing changes unseen meanwhile.
+#define JIT_SPIN_OPS 6
+struct jspin {
+    struct jspin_op { int8_t seg, base, index; uint8_t scale, size, a16; int32_t disp; } op[JIT_SPIN_OPS];
+    uint32_t val[JIT_SPIN_OPS];      // each operand's value at the last loop head
+    uint64_t at;                     // c->steps at that head, 0 none: a pass ago is `n` before this one
+    uint32_t n;                      // a pass's instructions
+    uint8_t nop;
+};
+// At a wait loop's head, `done` the run's count not yet in c->steps: 0 to go round again, 1 when the
+// pass changed nothing -- c->waiting and c->cut set, for the block to leave and the host to pass the
+// time to its next event idle.
+uint32_t jit16_spin(struct cpu16 *c, struct jspin *s, uint64_t done);
+
 // The mode a block is made in, its key's: 0 w16's own protected mode (a Win16 or DPMI program's), 1 real
 // mode, 2 the program's own protected mode (cpu16.h's gpm), whose selectors are its tables'.
 static inline uint8_t jit_mode(const struct cpu16 *c) { return c->real ? 1 : c->gpm ? 2 : 0; }
@@ -67,6 +89,7 @@ struct jblock {
     struct jblock *all_next;         // every block, for the flush
     struct jfield *fields;           // its operands read as it runs (malloc'd), nfields of them
     uint32_t nfields;
+    struct jspin *spin;              // a wait loop's operands (malloc'd), or NULL
     int16_t stop;                    // the opcode it ended BEFORE for want of it (0F xx: 256 + xx), or -1
     uint8_t live;
     uint8_t b16;                     // 16-bit code: its accesses read c->jseg, and DS and SS are not its key

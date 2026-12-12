@@ -47,6 +47,8 @@
 //                                  thread of its own, as the window does; --record-3d FILE saves every
 //                                  write to the card for `voodoo-replay`; --trace-3d N prints the 3D card's
 //                                  first N register and PCI configuration accesses to stderr;
+//                                  --no-wait-skip runs a translated wait loop's passes instead of
+//                                  passing its time idle (cpu16.h's wait_skip);
 //                                  --last prints the last-run record's
 //                                  lines (dos16_last_lines()), each after "last ".
 //                                  MOUNT's relative folder is this process's working folder's.
@@ -478,6 +480,7 @@ static int run_file(int argc, char **argv) {
         }
         else if (!strcmp(argv[i], "--trace-3d") && i + 1 < argc) voodoo16_trace = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--3d-thread")) voodoo16_threads = 1;
+        else if (!strcmp(argv[i], "--no-wait-skip")) dos16_no_wait_skip = 1;
         else if (!strcmp(argv[i], "--record-3d") && i + 1 < argc) {
             if (!(voodoo16_record = fopen(argv[++i], "wb"))) { printf("error cannot write %s\n", argv[i]); return 1; }
         }
@@ -629,6 +632,7 @@ static int run_file(int argc, char **argv) {
                (unsigned long long)js->runs, (unsigned long long)js->links, (unsigned long long)js->lookup_hit,
                (unsigned long long)js->lookup_miss);
     if (js && jit_stats) printf("jit %llu MOVS copied in one piece\n", (unsigned long long)js->movs);
+    if (js && jit_stats) printf("jit %llu wait loops passed idle\n", (unsigned long long)js->waits);
     if (js && jit_stats)
         printf("jit %llu far transfers in 16-bit protected mode taken in a block, %llu left to the interpreter, "
                "%llu host stubs run in a block\n",

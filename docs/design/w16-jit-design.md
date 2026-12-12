@@ -16,7 +16,7 @@ STAGE 6 -- DOS's REAL-MODE CODE, and a run that ends on exactly the
 instruction the interpreter's would -- IS BUILT (2026-12-06): Keen 4 at
 the Pentium setting 11.5 times the interpreter's speed, and every game of
 the sweep the interpreter's picture and sound, instruction for
-instruction.**
+instruction.** A translated WAIT LOOP's time passes idle (2026-12-12).
 
 ## The findings that shape the plan
 
@@ -814,6 +814,48 @@ RETFs): all 133 million of Jazz's.
   a hot loop -- translated and interpreted alike, the stubs' BOPs run
   in blocks; three controls (the BOP not counted, the BOP left to the
   dispatcher, the memo kept across a descriptor change).
+
+### Wait loops passed idle -- BUILT 2026-12-12
+
+A DOS game waiting for its timer spins: Tomb Raider's frame limiter
+(`0160:1c65b5`) reads a tick count an interrupt bumps, swaps it with the
+last, subtracts, and goes round while nothing came -- on the ASUS a whole
+host core, beside the 3D card's threads that wanted it. DOSBox spins
+there too; PCSX2's wait-loop detection and Dolphin's idle skipping do
+not, and this is their shape.
+
+- **Found as it translates** (`jit16_x86.c`'s `spin_note()`): a block
+  that branches to its own start, every instruction a move, a load or
+  store, or arithmetic other than ADC and SBB -- no I/O, no call, no
+  stack, no string, no x87, no segment -- each Jcc testing flags the
+  block set, and NO REGISTER CARRIED ROUND: every register byte it
+  writes, it writes before it reads (a bit per byte, so `mov al, [x]`
+  leaves AH alone), and none it writes making an address. One pass then
+  depends only on the memory its operands name -- at most `JIT_SPIN_OPS`,
+  none a rewritten displacement.
+- **Checked at its head** (`jit16.c`'s `jit16_spin()`, called from the
+  loop's back edge): the values at its operands now against a pass ago
+  (`c->steps` a pass's length apart). The same, and every pass after is
+  that pass until an interrupt changes the memory: `c->waiting` and
+  `c->cut`, the block leaves, and `pc16.c`'s run loop moves the clock to
+  the next event idle, as a HLT's is. A device window's address (`mmio`)
+  is never the same, its answer may move with time alone.
+- **Only a DOS machine's** (`c->wait_skip`, set by `dos16_init()`): a
+  Windows program's runner has no such clock. `dos16_check
+  --no-wait-skip` runs every pass, the comparison.
+- **Measured**: the same digest, picture and frames skipping or not in
+  Tomb Raider, DOOM, Heretic, Quake, Duke Nukem 3D and Keen 4 (30
+  emulated seconds each). Tomb Raider's machine 0% to 50% idle
+  headless; on the ASUS 29% halted, the 3D card's drawing 30.1 to 27.5
+  ms a frame, the frame rate within noise (27.1 to 27.3): the frames
+  that miss 30 are the ones whose drawing alone takes over 33 ms. DOOM's
+  tic wait goes through a CALL, more than one block, and is not one.
+- **Tested** by `dos16_hostcheck.py`'s `waitloop`
+  (`tools/w16/dos/waitloop.asm`): Tomb Raider's shape waiting 2 s,
+  most of it idle (`TIMING`'s entry) in the same emulated time as
+  interpreted; loops changing memory, carrying a register, and moving an
+  address register run every pass; four controls (never skipped, memory
+  not compared, the register rule off, the address rule off).
 
 ## The oracle
 

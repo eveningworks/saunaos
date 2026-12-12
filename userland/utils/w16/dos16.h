@@ -584,6 +584,9 @@ int dos16_parse_speed(const char *s, uint8_t *speed, uint32_t *cycles);
 // pc16.c: one emulated millisecond -- d->cycles instructions, the PIT's and the keyboard's interrupts
 // delivered between them. *idle (may be NULL) is how many of them the machine spent halted.
 enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle);
+// A translated wait loop's time passes idle (cpu16.h's wait_skip), unless this is set before
+// dos16_init(): dos16_check's --no-wait-skip, the comparison and the control.
+extern int dos16_no_wait_skip;
 // A key by position (abi/input_keys.h's evdev number), down or up: its set-1 scan codes into the
 // keyboard controller, as the keyboard would send them. Called between milliseconds.
 void dos16_key(struct dos16 *d, int code, int down);

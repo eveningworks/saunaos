@@ -543,6 +543,8 @@ int dos16_parse_speed(const char *s, uint8_t *speed, uint32_t *cycles) {
     return 0;
 }
 
+int dos16_no_wait_skip;
+
 enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
     struct cpu16 *c = &d->cpu;
     uint32_t still = 0;
@@ -589,11 +591,16 @@ enum dos16_state dos16_run_ms(struct dos16 *d, uint32_t *idle) {
         d->slice_steps = before;
         d->in_slice = 1;
         c->cut = 0;                                    // a slice that ended anyway took it already
+        c->waiting = 0;                                // ...and a wait a nested run found
         int r = cpu16_run_for(c, n);
         d->in_slice = 0;
         d->pos += (uint32_t)(c->steps - before);
         if (r < 0 && cpu_exception(d) == 0) r = 0;    // the program's own handler takes it
         if (r < 0 || c->exited) break;
+        if (c->waiting) {                              // a wait loop changed nothing: idle to the next event,
+            c->waiting = 0;                            // the soonest anything outside it can change its memory
+            if (next > d->pos) still += next - d->pos, d->pos = next;
+        }
         if (r == 1) d->halted = 1;
         else if (c->steps == before) d->pos++;        // nothing ran, and nothing faulted: time still moves
     }

@@ -310,6 +310,10 @@ struct cpu16 {
     // block it runs next. Set by translated code only; the dispatcher clears it before each run.
     void *jit_from;
     uint8_t jit_exit;
+    // A WAIT LOOP passes its time idle (jit16.c's jit16_spin()): wait_skip, the host's say-so -- a DOS
+    // machine's, whose run loop (pc16.c) moves its clock to the next event when the translated loop
+    // sets `waiting` and cuts the slice. A Windows program's runner has no such clock: never set there.
+    uint8_t wait_skip, waiting;
 };
 
 // Slot `slot`'s device window (mmio[]) opened at [lo, lo + len), or closed with len 0. Translated
@@ -426,6 +430,8 @@ uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, 
 // cpu16_ptr32() makes it (the x87's memory operands). NULL and a fault outside it.
 uint8_t *cpu16_ptr_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len, int write);
 uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write);   // bytes from sel:off to its end, 0 none; no fault
+// cpu16_ptr_sreg()'s bytes to read, NULL past the segment -- and no fault: a look, not an access.
+const uint8_t *cpu16_peek_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len);
 // A NUL-terminated string at sel:off, at most cap-1 bytes copied; -1 bad.
 int cpu16_str(struct cpu16 *c, uint16_t sel, uint16_t off, char *out, unsigned cap);
 
