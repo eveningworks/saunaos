@@ -282,6 +282,7 @@ static int decode(const uint8_t *p, uint32_t n, struct jop *o, int b16) {
         case 0x58: case 0x59: case 0x5A: case 0x5B: case 0x5C: case 0x5D: case 0x5E: case 0x5F:
         case 0x90: case 0x91: case 0x92: case 0x93: case 0x94: case 0x95: case 0x96: case 0x97:
         case 0x98: case 0x99: case 0x9C: case 0xC3: case 0xC9: case 0xF5: case 0xF8: case 0xF9: case 0xFC: case 0xFD:
+        case 0x60: case 0x61:
             break;
         case 0x68: o->imm = imm_rd(&r, o, o->o16 ? 2 : 4); break;
         case 0x6A: o->imm = (uint32_t)(int32_t)(int8_t)imm_rd(&r, o, 1); break;
@@ -1085,7 +1086,7 @@ static int supported(struct jx *x, const struct jop *o) {
     switch (op) {
     case 0x68: case 0x50: case 0x51: case 0x52: case 0x53: case 0x54: case 0x55: case 0x56: case 0x57:
     case 0x58: case 0x59: case 0x5A: case 0x5B: case 0x5C: case 0x5D: case 0x5E: case 0x5F:
-    case 0x6A: case 0x9C: case 0xC2: case 0xC3: case 0xC9: case 0xE8:
+    case 0x6A: case 0x9C: case 0xC2: case 0xC3: case 0xC9: case 0xE8: case 0x60: case 0x61:
         return !o->o16 && x->ss.ok;
     case 0x8D: return o->mod != 3;
     case 0xA0: case 0xA1: case 0xA2: case 0xA3: return (o->seg == S_SS ? &x->ss : &x->ds)->ok;
@@ -1165,9 +1166,9 @@ static int push_slot(struct jx *x, unsigned n) {
         return check16(x, S_SS, n, 1);
     }
     op1(e, 2, 0x8B, RAX, &sp);                              // mov eax, [esp]
-    b1(e, 0x8D); b1(e, 0x40); b1(e, 0xFC);                  // lea eax, [rax-4]
+    b1(e, 0x8D); b1(e, 0x40); b1(e, (uint8_t)-(int)n);      // lea eax, [rax-n]
     b1(e, 0x41); b1(e, 0x89); b1(e, 0xC0);                  // mov r8d, eax
-    return check(x, &x->ss, 4, 1);
+    return check(x, &x->ss, n, 1);
 }
 
 // The stack's top for a pop of n + `extra` bytes (r8d = the new ESP, or SP), checked; r9d = the
@@ -1417,6 +1418,11 @@ static int pop_n(struct jx *x, unsigned n, uint32_t extra) {
     struct em *e = &x->e;
     struct loc sp = greg(R_SP);
     spill(x);
+    if (!x->b16) {
+        op1(e, 2, 0x8B, RAX, &sp);                          // mov eax, [esp]
+        b1(e, 0x44); b1(e, 0x8D); b1(e, 0x80); b4(e, n + extra);   // lea r8d, [rax + n + extra]
+        return check(x, &x->ss, n, 0);
+    }
     ss_kind(x);
     if (x->ssbig) op1(e, 2, 0x8B, RAX, &sp);                // mov eax, [esp]
     else op2(e, 2, 0x0F, 0xB7, RAX, &sp);                   // movzx eax, word [sp]
@@ -1786,6 +1792,21 @@ static int insn(struct jx *x, const struct jop *o) {
     // dispatch-ok: one case per x86 opcode the translator takes, a set the 386 fixed in 1985.
     switch (op) {
     case 0x90: return 1;
+    case 0x60: case 0x61: {                                  // PUSHA, POPA (PUSHAD, POPAD)
+        // All eight in one checked slot, DI lowest and AX highest: a stack that cannot hold them all
+        // leaves the block before any is written, for the interpreter's #SS. PUSHA stores SP as it was
+        // (set_esp_r8() comes after); POPA skips SP's slot.
+        int w = o->o16 ? 1 : 2;
+        unsigned n = w == 1 ? 2 : 4;
+        if (!(op == 0x60 ? push_slot(x, 8 * n) : pop_n(x, 8 * n, 0))) return 0;
+        for (int r = 0; r < 8; r++) {
+            struct loc g = greg(r), s = stack_at(x, (int)(n * (7 - (unsigned)r)));
+            if (op == 0x60) { op1(e, w, 0x8B, RCX, &g); op1(e, w, 0x89, RCX, &s); }
+            else if (r != R_SP) { op1(e, w, 0x8B, RCX, &s); op1(e, w, 0x89, RCX, &g); }
+        }
+        set_esp_r8(x);
+        return 1;
+    }
     case 0xA0: case 0xA1: case 0xA2: case 0xA3: {            // MOV AL/eAX to and from moffs32
         int w = size_of(o, op & 1), store = op >= 0xA2;
         if (!mem_operand(x, o, w == 2 ? 4 : w ? 2 : 1, store, &l)) return 0;

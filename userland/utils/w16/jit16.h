@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 struct cpu16;
+struct cpu16_desc;
 
 // What the JIT has done, for the timing build and `--jit-stats`.
 struct jit16_stats {
@@ -71,6 +72,18 @@ void jit16_real_limits(struct cpu16 *c);
 // A store into [rel, rel+len) of the arena: the blocks made from those bytes are dropped -- unless it
 // lands inside operands they read as they run (jit16.c, self-modifying code).
 void jit16_store(struct cpu16 *c, uint32_t rel, uint32_t len);
+
+// A segment register `s` of the program's own protected mode just loaded (cpu16.c's gpm_hidden()), from
+// `was_sel` and its descriptor `was`: desc_gen bumped only when the selector names another descriptor than
+// it did earlier in this generation (jit16.c, "THE SELECTORS SEEN").
+void jit16_seg_loaded(struct cpu16 *c, int s, uint16_t was_sel, const struct cpu16_desc *was);
+
+// The program's own protected mode's registers about to hold something else without a load (V86 mode
+// entered): recorded in this generation's selectors seen, as a load would have.
+void jit16_seen_regs(struct cpu16 *c);
+
+// INVLPG of the linear page holding `lin`: the jump cache's slots for it, and the page before, emptied.
+void jit16_invlpg(struct cpu16 *c, uint32_t lin);
 
 const struct jit16_stats *jit16_stats(const struct cpu16 *c);
 

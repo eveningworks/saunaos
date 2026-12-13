@@ -65,6 +65,9 @@
 #define JIT_THRESHOLD  50            // arrivals before a block start is translated (LuaJIT's 56)
 #define JIT_GIVE_UP    32            // drops by a store before a block start is left to the interpreter, until a flush
 #define JIT_JC_BITS    12            // the jump cache: 4096 blocks, direct-mapped (QEMU's tb_jmp_cache)
+#define JIT_JC_PAGE_BITS 6           // ...under paging a linear page's block starts in a run of 64 slots
+#define JIT_SEEN       (1u << 14)    // the selectors seen: one entry per table index and TI bit
+#define JSEEN_MANY     0xFF          // a seen entry's kind: registers held two descriptors under it at once
 #define JIT_MEMO_BITS  6             // jseg_fill()'s memo: 64 selectors, direct-mapped
 
 // One block START -- with the DS and SS it is reached under, since a block's accesses are compiled
@@ -107,6 +110,12 @@ struct jit16 {
         struct cpu16_jseg g;
     } memo[1u << JIT_MEMO_BITS], memo_tmp;
     struct jblock *unlink;           // dropped blocks whose incoming jumps still go to them
+    struct jseen {                   // the program's own protected mode's selectors as loaded in this
+        uint32_t epoch;              // generation (jit16_seg_loaded()); live while it is seen_epoch
+        struct cpu16_desc d;
+    } *seen;
+    uint32_t seen_epoch, seen_gen;   // the epoch begun when desc_gen was seen_gen
+    uint8_t seen_live;
     uint32_t rlim[CPU16_SREGS];      // real mode's kept limits, as every real-mode block compiled them in
 };
 
@@ -180,11 +189,13 @@ static void jseg_fill(struct cpu16 *c, int s) {
     if (s == S_SS) c->jseg_ss_big = d && (d->flags & CPU16_DF_BIG);
 }
 
-// c->jseg made true again: every register after a descriptor changed, else those loaded since.
+// c->jseg made true again: every register after a descriptor changed or the mode did, else those loaded since.
 static void jseg_sync(struct cpu16 *c) {
-    if (!c->jseg_valid || c->jseg_gen != c->desc_gen) {
+    uint8_t mode = jit_mode(c);
+    if (!c->jseg_valid || c->jseg_gen != c->desc_gen || c->jseg_mode != mode) {
         for (int s = 0; s < CPU16_SREGS; s++) jseg_fill(c, s);
         c->jseg_gen = c->desc_gen;
+        c->jseg_mode = mode;
         c->jseg_valid = 1;
         return;
     }
@@ -309,14 +320,102 @@ static uint8_t ss_big(struct cpu16 *c) {
 }
 
 // THE JUMP CACHE'S SLOT for a block start: EIP and CS hashed. What it holds is checked on use.
-static uint32_t jc_slot(uint32_t ip, uint16_t cs) {
+// UNDER PAGING BY ITS LINEAR ADDRESS, a page's starts in one run of slots (QEMU's tb_jmp_cache hash),
+// so INVLPG empties that run alone (jit16_invlpg()) instead of the whole cache. CS's hidden descriptor
+// is c->rm[S_CS] there: paging is the program's own protected mode's and V86 mode's.
+static uint32_t jc_page(uint32_t page) {
+    return ((page * 0x9E3779B1u) >> (32 - (JIT_JC_BITS - JIT_JC_PAGE_BITS))) << JIT_JC_PAGE_BITS;
+}
+
+static uint32_t jc_slot_lin(uint32_t lin) {
+    return jc_page(lin >> 12) | ((lin ^ lin >> JIT_JC_PAGE_BITS) & ((1u << JIT_JC_PAGE_BITS) - 1));
+}
+
+static uint32_t jc_slot(const struct cpu16 *c, uint32_t ip, uint16_t cs) {
+    if (c->pg) return jc_slot_lin(c->rm[S_CS].lin + ip);
     return ((ip ^ (uint32_t)cs << 7) * 0x9E3779B1u) >> (32 - JIT_JC_BITS);
+}
+
+// A block's own slot, as jc_slot() finds it while the block's CS is loaded.
+static uint32_t jc_slot_of(const struct cpu16 *c, const struct jblock *b) {
+    if (b->mode & JIT_MODE_PG) return jc_slot_lin(b->cs_d.lin + b->ip);
+    return jc_slot(c, b->ip, b->cs);
+}
+
+void jit16_invlpg(struct cpu16 *c, uint32_t lin) {
+    struct jit16 *j = c->jit;
+    if (!j) return;
+    // The page before too, for a block whose last instruction runs onto this one (QEMU clears both).
+    memset(&j->jc[jc_page(lin >> 12)], 0, sizeof *j->jc << JIT_JC_PAGE_BITS);
+    memset(&j->jc[jc_page((lin >> 12) - 1)], 0, sizeof *j->jc << JIT_JC_PAGE_BITS);
+}
+
+// THE SELECTORS SEEN. desc_gen tells everything that trusts a selector it saw (jc_get(), guard_ok(),
+// jseg_sync(), the fetch window) that one may name another descriptor now; the program's own protected
+// mode rewrites its tables with plain stores, so a load is where that shows. Bumping it at every load that
+// changed a register's hidden descriptor bumped it at every switch of DS between two selectors, and emptied
+// the jump cache each time. So a load bumps only when its selector names another descriptor than
+// registers held under it in this generation.
+// INVARIANT: within a generation every register that held a selector held the descriptor its entry here
+// keeps. A new epoch begins at the first load after desc_gen moved, seeded from the six registers as they
+// were (the one loading as before the load), so a selector held since an earlier generation is known too;
+// two registers holding different descriptors under one selector mark it JSEEN_MANY, its next load bumps.
+// THE TRAP: registers that stop holding selectors without a load -- V86 mode entered -- are recorded as
+// they go (jit16_seen_regs()), or a generation begun later would be seeded with paragraphs instead.
+// THE NULL SELECTOR IS LEFT OUT: its register keeps the base and limit it had (gpm_null()), which differ
+// at every load, and nothing trusts them -- unusable (D_FREE), its accesses are the interpreter's.
+static int seen_same(struct jit16 *j, uint16_t sel, const struct cpu16_desc *d) {
+    if (!(sel & 0xFFFC)) return 1;
+    struct jseen *e = &j->seen[sel >> 2];
+    if (e->epoch != j->seen_epoch) {
+        e->epoch = j->seen_epoch;
+        e->d = *d;
+        return 1;
+    }
+    if (e->d.kind != JSEEN_MANY && cpu16_same_hidden(&e->d, d)) return 1;
+    e->d.kind = JSEEN_MANY;
+    return 0;
+}
+
+// This generation's epoch, begun if desc_gen moved since; 1 when it was begun now.
+static int seen_epoch(struct cpu16 *c, struct jit16 *j) {
+    if (j->seen_live && j->seen_gen == c->desc_gen) return 0;
+    if (++j->seen_epoch == 0) {
+        memset(j->seen, 0, JIT_SEEN * sizeof *j->seen);
+        j->seen_epoch = 1;
+    }
+    j->seen_gen = c->desc_gen;
+    j->seen_live = 1;
+    return 1;
+}
+
+void jit16_seg_loaded(struct cpu16 *c, int s, uint16_t was_sel, const struct cpu16_desc *was) {
+    struct jit16 *j = c->jit;
+    if (!j->seen && !(j->seen = calloc(JIT_SEEN, sizeof *j->seen))) {
+        if (!cpu16_same_hidden(was, &c->rm[s])) cpu16_desc_changed(c);   // the register's own change, as before
+        return;
+    }
+    if (seen_epoch(c, j))
+        for (int r = 0; r < CPU16_SREGS; r++)
+            (void)seen_same(j, r == s ? was_sel : c->sreg[r], r == s ? was : &c->rm[r]);
+    if (!seen_same(j, c->sreg[s], &c->rm[s])) cpu16_desc_changed(c);
+}
+
+void jit16_seen_regs(struct cpu16 *c) {
+    struct jit16 *j = c->jit;
+    if (!j) return;
+    if (!j->seen && !(j->seen = calloc(JIT_SEEN, sizeof *j->seen))) {
+        cpu16_desc_changed(c);                         // no table: what trusted them looks again
+        return;
+    }
+    (void)seen_epoch(c, j);
+    for (int r = 0; r < CPU16_SREGS; r++) (void)seen_same(j, c->sreg[r], &c->rm[r]);
 }
 
 // The block to run at CS:ip without the table: the cache's, when it is live and was made for
 // these selectors and checked against these descriptors -- guard_ok()'s fast answer.
 static struct jblock *jc_get(struct cpu16 *c, struct jit16 *j, uint32_t ip) {
-    struct jblock *b = j->jc[jc_slot(ip, c->sreg[S_CS])];
+    struct jblock *b = j->jc[jc_slot(c, ip, c->sreg[S_CS])];
     if (!b || !b->live || b->ip != ip || b->cs != c->sreg[S_CS] || b->gen != c->desc_gen || b->mode != jit_mode(c))
         return 0;
     if (!b->b16 && (b->ds != c->sreg[S_DS] || b->ss != c->sreg[S_SS])) return 0;
@@ -838,7 +937,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
                 block_drop(c, j, b);
                 break;
             }
-            j->jc[jc_slot(b->ip, b->cs)] = b;
+            j->jc[jc_slot_of(c, b)] = b;
         }
         if (j->unlink) {
             uint64_t flushes = j->st.flushes;
@@ -960,6 +1059,7 @@ void jit16_free(struct cpu16 *c) {
     munmap(j->code, JIT_ARENA);
     free(j->buf);
     free(j->tab);
+    free(j->seen);
     free(j->page_blocks);
     free(j);
     c->jit = 0;

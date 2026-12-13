@@ -870,7 +870,7 @@ first before re-litigating it from scratch.
 - [A DOS program's own protected mode is a third CPU mode that reads the program's tables](decisions/gui-w16.md#a-dos-programs-own-protected-mode-is-a-third-cpu-mode-that-reads-the-programs-tables)
 - [Real Windows 3.11 runs on our own CPU grown into a whole 386, beside w16](decisions/gui-w16.md#real-windows-311-runs-on-our-own-cpu-grown-into-a-whole-386-beside-w16)
 - [DOS under paging: the program's buffers through the page tables, DOS's own memory not, and upper memory empty only while a driver looks](decisions/gui-w16.md#dos-under-paging-the-programs-buffers-through-the-page-tables-doss-own-memory-not-and-upper-memory-empty-only-while-a-driver-looks)
-- [The JIT trusts the program's own selectors until a load changes a hidden descriptor](decisions/gui-w16.md#the-jit-trusts-the-programs-own-selectors-until-a-load-changes-a-hidden-descriptor)
+- [The JIT trusts the program's own selectors until one is loaded with another descriptor](decisions/gui-w16.md#the-jit-trusts-the-programs-own-selectors-until-one-is-loaded-with-another-descriptor)
 - [A 16-bit DPMI program's DOS calls run in the host's DOS, translated only where a segment changes hands](decisions/gui-w16.md#a-16-bit-dpmi-programs-dos-calls-run-in-the-hosts-dos-translated-only-where-a-segment-changes-hands)
 - [DOS/32A and PMODE/W take the DPMI host because real mode looks like EMM386's V86 mode](decisions/gui-w16.md#dos32a-and-pmodew-take-the-dpmi-host-because-real-mode-looks-like-emm386s-v86-mode)
 - [A DOS DPMI client may store through a readable code selector, as DOSBox lets it](decisions/gui-w16.md#a-dos-dpmi-client-may-store-through-a-readable-code-selector-as-dosbox-lets-it)

@@ -2667,9 +2667,62 @@ program under the real EMM386 is V86 mode.
   traps timed by the PIT the same interpreted and translated. Twelve
   positive controls, all RED; `v86mon`'s V86 CLI and STI loop for the
   V86 rule.
-- **Not yet** (roadmap): PUSHA and POPA, and V86 mode's CLI, STI, PUSHF
-  and POPF at IOPL 3, are called out; a segment load to another selector
-  still empties the jump cache (`desc_gen`), the 16-bit ring 3's cost.
+- **Not yet** (roadmap): V86 mode's CLI, STI, PUSHF and POPF at IOPL 3
+  are called out. PUSHA, POPA and the jump cache emptied at every segment
+  load to another selector were answered the same day (below, "Windows
+  3.11's speed as built").
+
+## Windows 3.11's speed as built (2026-12-13)
+
+Picked 2026-12-13 (all recommended): the three levers stage 4 left --
+`desc_gen` per selector, PUSHA and POPA, the window's picture -- each
+measured on the dev host and the ASUS. A profile of WfW's first 23
+emulated seconds at the fastest speed (`dos16_check --cycles max`, 23.8 s)
+put 16% of the host's time in translated code, ~29% in the dispatcher --
+the jump cache hit 2.7% of its lookups, `desc_gen` bumped 75 million
+times -- and ~40% in the interpreter's stack accesses for call-outs:
+PUSHAD and POPAD, 21 million each, all in WIN386's 32-bit ring 0.
+
+- **What real systems do.** QEMU keys a translation block on CS's base,
+  EIP and its flags, never on a selector, so a segment load invalidates
+  nothing; its jump cache is indexed so that one page's entries lie
+  together and INVLPG clears that page's (and the one before). We keep
+  the selector keys (`docs/decisions/gui-w16.md`, "The JIT trusts the
+  program's own selectors until one is loaded with another descriptor")
+  and narrow what bumps them; the jump cache under paging follows QEMU.
+- **`desc_gen` per selector** (`jit16.c`'s `jit16_seg_loaded()`): a load
+  in the program's own protected mode bumps only when its selector names
+  another descriptor than the registers held under it in this
+  generation, from a table of the selectors seen, seeded from the six
+  registers when a generation begins. 75 million bumps became about
+  1,500 (CR3 loads); the null selector is left out, since its register
+  keeps whatever base and limit it had. **INVLPG** clears its page's run
+  of the jump cache (`jit16_invlpg()`), and **entering and leaving V86
+  mode** bumps nothing, `c->jseg` being kept per mode as the blocks and
+  the jump cache are. Indirect jumps found their block 76 million times
+  in 95 instead of 5.
+- **PUSHA and POPA translated** (`jit16_x86.c`), 16- and 32-bit: one
+  checked slot for all eight registers, so a stack that cannot hold them
+  leaves the block before any is written, for the interpreter's #SS.
+- **The window's snapshot of a planar mode** (`vgacard16.c`'s
+  `planar_rows()`): a byte of each plane at a time, eight pixels, where
+  each pixel had been read plane by plane -- 1.47 ms to 0.20 ms a 640x480
+  frame on the dev host, taken by the CPU thread every frame. A split
+  screen or a panned one keeps the pixel-by-pixel path.
+- **Measured** on the dev host, `dos16_check --cycles max`, WfW to 23
+  emulated seconds: 23.8 s to 19.0 s (per-selector `desc_gen`, INVLPG, V86)
+  to 14.7 s (PUSHAD and POPAD). Exact: with the clock pinned, the
+  translated run's memory and picture are the interpreter's.
+- **Tests**: `gpmjit.asm` -- DS back to a selector whose entry moved while
+  DS held another, and DS reloaded with a moved entry it has held since
+  before a new generation; `pgjit.asm` -- one value as ring 3's SS and a
+  V86 paragraph in turn, each read through in a hot loop, no TLB flush
+  between, and ring 0's DS carried through that trip: a CR3 load while
+  it holds a selector, a hot loop, the entry moved, V86 mode and back, the
+  selector loaded again (the selectors V86 mode's entry leaves are
+  recorded, `jit16_seen_regs()`); `cpu16_check.c` -- POPA from eight pushed immediates, besides
+  PUSHA then POPA. Each with a positive control, RED; one more breaks
+  the planar snapshot's fourth plane (`gfx2`).
 
 ## The JIT switch as built (2026-12-12)
 

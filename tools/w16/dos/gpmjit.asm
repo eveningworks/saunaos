@@ -3,6 +3,9 @@
 ; JIT, then changes what a selector means behind it, as a program that rewrites its GDT does:
 ;  - a 32-bit loop through DS, its GDT entry moved to another buffer and DS reloaded with the SAME selector,
 ;    with a CLI and an STI in it, which a block does itself
+;  - the same with DS loaded with another selector while the entry moves, then back (jit16.c's selectors
+;    seen: the load back names another descriptor than DS held under it)
+;  - the same after desc_gen moved while DS held the selector: the new generation knows it from DS alone
 ;  - a far CALL to a code selector a hundred times, its entry moved to a second copy of the routine
 ;  - PUSHFD keeping IOPL 3, as a program at CPL 0 reads it
 ;  - single-step traps through its IDT in a hot loop: one after every instruction
@@ -21,6 +24,7 @@ SEL_D16 equ 20h
 SEL_MOV32 equ 28h                       ; 32-bit data, moved from buf_a to buf_b
 SEL_MOV16 equ 30h                       ; 16-bit data, the same
 SEL_RTN equ 38h                         ; 32-bit code, moved from rtn_a to rtn_b
+SEL_ALT equ 40h                         ; 32-bit data, moved to bump desc_gen
 N equ 200
 
 start:  mov ah, 4Ah
@@ -94,6 +98,57 @@ pm32:   mov ax, SEL_D32
         cmp ebx, N * 3
         jne fail32
 
+        mov word [es:cur], s_away       ; DS away while the entry moves, then back
+        mov eax, buf_a
+        call mov32
+        call sum32
+        cmp ebx, N * 1
+        jne fail32
+        mov ax, SEL_D32
+        mov ds, ax
+        mov eax, [es:cs_lin]
+        add eax, buf_b
+        mov esi, gdt + SEL_MOV32
+        call set_lin32
+        mov ax, SEL_MOV32
+        mov ds, ax
+        call sum32
+        cmp ebx, N * 3
+        jne fail32
+
+        mov word [es:cur], s_seed       ; desc_gen moved while DS holds the selector, then the entry moves
+        mov eax, buf_a
+        call mov32
+        mov eax, [es:cs_lin]            ; SEL_ALT loaded, moved and loaded again: a new generation
+        add eax, buf_a
+        mov esi, gdt + SEL_ALT
+        call set_lin32
+        mov ax, SEL_ALT
+        mov fs, ax
+        mov eax, [es:cs_lin]
+        add eax, buf_b
+        mov esi, gdt + SEL_ALT
+        call set_lin32
+        mov ax, SEL_ALT
+        mov fs, ax
+        mov ax, SEL_D32                 ; the generation's first load, DS still SEL_MOV32 at buf_a
+        mov gs, ax
+        call sum32
+        cmp ebx, N * 1
+        jne fail32
+        mov eax, [es:cs_lin]
+        add eax, buf_b
+        mov esi, gdt + SEL_MOV32
+        call set_lin32
+        mov ax, SEL_MOV32
+        mov ds, ax
+        call sum32
+        mov ax, SEL_D32
+        mov ds, ax
+        mov fs, ax
+        cmp ebx, N * 3
+        jne fail32
+
         mov word [cur], s_cs            ; a far CALL to one selector, its entry moved to another routine
         call calls
         cmp edx, N * 1
@@ -140,6 +195,14 @@ pm32:   mov ax, SEL_D32
 
         jmp SEL_C16:pm16
 fail32: jmp SEL_C16:back16
+
+; SEL_MOV32 moved to EAX's offset here and loaded into DS.
+mov32:  add eax, [es:cs_lin]
+        mov esi, gdt + SEL_MOV32
+        call set_lin32
+        mov ax, SEL_MOV32
+        mov ds, ax
+        ret
 
 ; EBX = N times the dword at DS:0.
 sum32:  xor ebx, ebx
@@ -291,6 +354,7 @@ gdt:    dq 0
         dw 000Fh, 0, 9200h, 0040h       ; 28h: 32-bit data, 16 bytes, at buf_a then buf_b
         dw 000Fh, 0, 9200h, 0000h       ; 30h: 16-bit data, the same
         dw 000Fh, 0, 9A00h, 0040h       ; 38h: 32-bit code, at rtn_a then rtn_b
+        dw 000Fh, 0, 9200h, 0040h       ; 40h: 32-bit data, 16 bytes, moved
 gdt_end:
 idt:    dq 0
         dw trap1, SEL_C32, 8E00h, 0     ; 01h: single-step, a 386 interrupt gate
@@ -315,6 +379,8 @@ s_ok    db "GPMJIT OK", 13, 10, "$"
 s_pm    db "GPMJIT: into protected mode", 13, 10, "$"
 s_d32   db "GPMJIT: DS reloaded with a moved entry, 32-bit", 13, 10, "$"
 s_cs    db "GPMJIT: a far call to a moved code entry", 13, 10, "$"
+s_away  db "GPMJIT: DS back to a selector moved while it held another", 13, 10, "$"
+s_seed  db "GPMJIT: DS reloaded with a moved entry held since an earlier generation", 13, 10, "$"
 s_iopl  db "GPMJIT: PUSHFD keeps IOPL", 13, 10, "$"
 s_tf    db "GPMJIT: single-step traps", 13, 10, "$"
 s_skip  db "GPMJIT: a trap after a called-out MOV SS", 13, 10, "$"

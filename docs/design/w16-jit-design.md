@@ -536,14 +536,16 @@ A DOS program that sets CR0.PE itself under HIMEM alone (`cpu16.c`'s
 translated as w16's own protected mode is, at CPL 0; `jit16_run()` refused it
 until then. V86 mode, the outer rings and paging were refused too from 2026-12-12 until they were
 translated the next day (below, "Paging, V86 mode and the outer rings"). Why this shape: `docs/decisions/gui-w16.md`, "The JIT trusts
-the program's own selectors until a load changes a hidden descriptor".
+the program's own selectors until one is loaded with another descriptor".
 
 - **Keyed and guarded on selectors and `desc_gen`**, which a gpm load
-  bumps when it changes the register's hidden descriptor
-  (`gpm_hidden()`): the program rewrites its GDT with plain stores, and
-  its next load of the same selector is the only moment the segment
-  changes. Any change bumps, so a load switching between two selectors
-  ends the block that called it out.
+  bumps when its selector names another descriptor than registers held
+  under it in this generation (`gpm_hidden()`, `jit16_seg_loaded()`):
+  the program rewrites its GDT with plain stores, and its next load of
+  the same selector is the only moment the segment changes. Until
+  2026-12-13 any change of the register's own hidden descriptor bumped,
+  so a load switching between two selectors ended the block that called
+  it out and emptied the jump cache.
 - **A block's mode** is its key's (`jit_mode()`), and PUSHF keeps
   real mode's IOPL and NT bits in gpm; a single-step trap keeps the
   interpreter, as in real mode.
@@ -890,15 +892,21 @@ under paging" -- what it measured and why each choice).
 - **The key names the CPL and paging** (`jit_mode()`, `JIT_MODE_PG`): the
   probe's user bit and an outer ring's CLI and STI are compiled in.
 - **Chained only within a linear page under paging** (`link()`), QEMU's
-  goto_tb rule; a TLB flush or INVLPG bumps `desc_gen`, which the jump
-  cache already checks.
+  goto_tb rule; a TLB flush bumps `desc_gen`, which the jump cache
+  already checks. Under paging the jump cache is indexed by the linear
+  address, a page's starts in one run of 64 slots (QEMU's tb_jmp_cache
+  hash), so INVLPG empties that page's run and the one before
+  (`jit16_invlpg()`) and the fetch window, not the whole cache
+  (2026-12-13). Entering and leaving V86 mode bumps nothing: blocks, the
+  jump cache and `c->jseg` are kept per mode (`jit_mode()`), and one
+  value may be a paragraph and a selector in turn.
 - **V86 mode is real mode** but for CLI, STI, PUSHF, POPF, IRET, INT n
   and INT3, which are the interpreter's; an outer ring's CLI and STI too.
 - **A faulting call-out counts its instruction** (status 1), as `run()`
   does: a trapped OUT in V86 mode counted as not run left translated
   runs a step behind the interpreter per trap.
 - **Tested** by `tools/w16/dos/pgjit.asm`, every step after 200 passes of
-  its code, twelve positive controls.
+  its code, each mechanism with a positive control.
 
 ## The oracle
 

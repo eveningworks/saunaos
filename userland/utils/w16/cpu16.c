@@ -490,6 +490,7 @@ static inline const struct cpu16_desc *seg_desc(struct cpu16 *c, int s) {
     if (c->segc_sel[s] != sel || !c->segc[s]) {
         c->segc[s] = c->real ? rm_fill(c, &c->rm[s], sel) : c->gpm ? gpm_desc(c, &c->rm[s], sel) : desc_of(c, sel);
         c->segc_sel[s] = sel;
+        if (c->gpm) cpu16_desc_changed(c);         // not a load (gpm_hidden()): nothing saw it change
     }
     return c->segc[s];
 }
@@ -854,24 +855,25 @@ static void fault_err(struct cpu16 *c, int kind, uint16_t err, const char *why) 
 // A HIDDEN DESCRIPTOR THAT CHANGED bumps desc_gen. Translated code and its caches (jit16.c's guard_ok(),
 // jc_get(), jseg_sync(), the fetch window) trust a selector they saw while desc_gen stands, and the
 // program's tables change by its own stores, which tell nobody: one selector value reloaded after its
-// entry was rewritten names a new segment with nothing else to say so. Any change, not only the same
-// selector's: a register may hold another selector in between.
-static void gpm_hidden(struct cpu16 *c, const struct cpu16_desc *was, const struct cpu16_desc *now) {
-    if (was->lin != now->lin || was->limit != now->limit || was->kind != now->kind || was->flags != now->flags ||
-        was->base != now->base || was->dpl != now->dpl)
-        cpu16_desc_changed(c);
+// entry was rewritten names a new segment with nothing else to say so. Register `s` was `was_sel` and
+// `was`; the JIT bumps only for a selector naming another descriptor than before (jit16_seg_loaded());
+// without it, at any change of the register's own.
+static void gpm_hidden(struct cpu16 *c, int s, uint16_t was_sel, const struct cpu16_desc *was) {
+    if (c->jit) jit16_seg_loaded(c, s, was_sel, was);
+    else if (!cpu16_same_hidden(was, &c->rm[s])) cpu16_desc_changed(c);
 }
 
 // The null selector `sel` (0 to 3) into a data segment register of the program's own protected mode.
 static void gpm_null(struct cpu16 *c, int s, uint16_t sel) {
     struct cpu16_desc was = c->rm[s];
+    uint16_t was_sel = c->sreg[s];
     c->sreg[s] = sel;
     c->rm[s].kind = D_FREE;                        // unusable; its base and limit stay, as a 386's cache
     c->rm[s].flags = 0;                            // keeps them for real mode's next load
     c->rm[s].base = 0;
     c->segc[s] = &c->rm[s];
     c->segc_sel[s] = sel;
-    gpm_hidden(c, &was, &c->rm[s]);
+    gpm_hidden(c, s, was_sel, &was);
 }
 
 // A segment load in the program's own protected mode: its table's entry read into the register's hidden
@@ -880,6 +882,7 @@ static void gpm_null(struct cpu16 *c, int s, uint16_t sel) {
 static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
     char why[80];
     struct cpu16_desc was = c->rm[s];
+    uint16_t was_sel = c->sreg[s];
     if (!(sel & 0xFFFC)) {                         // the null selector: legal until used, but never in SS
         if (s == S_SS) { fault_err(c, FAULT_GP, 0, "loading the null selector into SS"); return -1; }
         gpm_null(c, s, sel);
@@ -908,7 +911,7 @@ static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
     c->sreg[s] = sel;
     c->segc[s] = &c->rm[s];
     c->segc_sel[s] = sel;
-    gpm_hidden(c, &was, &c->rm[s]);
+    gpm_hidden(c, s, was_sel, &was);
     if (s == S_SS) c->trap_skip = 1;
     return 0;
 }
@@ -1425,11 +1428,12 @@ static uint32_t sp_off(struct cpu16 *c, uint32_t k) {
 // CS loaded from the program's table entry `e`: its RPL the CPL, as a 386 makes it.
 static void gpm_set_cs(struct cpu16 *c, const uint8_t *e, uint16_t sel, uint32_t off) {
     struct cpu16_desc was = c->rm[S_CS];
+    uint16_t was_sel = c->sreg[S_CS];
     gpm_parse(e, &c->rm[S_CS]);
     c->sreg[S_CS] = (uint16_t)((sel & 0xFFFC) | c->cpl);
     c->segc[S_CS] = &c->rm[S_CS];
     c->segc_sel[S_CS] = c->sreg[S_CS];
-    gpm_hidden(c, &was, &c->rm[S_CS]);
+    gpm_hidden(c, S_CS, was_sel, &was);
     c->fetch_gen = c->desc_gen - 1;               // the same selector may name a new descriptor
     c->ip = off;
     set_cs32(c, c->rm[S_CS].flags & CPU16_DF_BIG);
@@ -1687,6 +1691,7 @@ static void vm_enter(struct cpu16 *c, uint32_t ip, uint16_t cs, uint32_t fl) {
     for (int i = 0; i < 6; i++) v[i] = rd32(c, S_SS, sp_off(c, 12 + 4u * (unsigned)i));
     if (c->fault) return;
     if (ip > 0xFFFF) { fault_err(c, FAULT_GP, 0, "IRET into V86 mode past 64 KiB"); return; }
+    if (c->jit) jit16_seen_regs(c);               // the selectors the registers leave, for when they come back
     c->gpm = 0;
     c->real = 1;
     c->vm = 1;
@@ -1701,7 +1706,9 @@ static void vm_enter(struct cpu16 *c, uint32_t ip, uint16_t cs, uint32_t fl) {
         c->segc[s] = rm_fill(c, &c->rm[s], c->sreg[s]);
         c->segc_sel[s] = c->sreg[s];
     }
-    cpu16_desc_changed(c);
+    // desc_gen stands: one value is a paragraph here and a selector outside, but V86 mode's blocks, jump
+    // cache entries and c->jseg are its own (the mode keys them), the CS load below makes the fetch
+    // window again, and the selectors left are recorded above.
     far_jump(c, cs, ip);
 }
 
@@ -1801,8 +1808,7 @@ static int gpm_deliver(struct cpu16 *c, uint8_t n, uint32_t ret_ip, int32_t err,
         if (from_vm) {                            // out of V86 mode: its segment registers go with it
             c->vm = 0;
             c->real = 0;
-            c->gpm = 1;
-            cpu16_desc_changed(c);
+            c->gpm = 1;                           // desc_gen stands (vm_enter())
         }
         if (gpm_inward(c, dpl, nss, nesp) < 0) return 0;
         if (from_vm)
@@ -2447,7 +2453,8 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
             if (d && (d->flags & CPU16_DF_LIN)) lin += d->lin;
             struct cpu16_tlb *t = &c->tlb[(lin >> 12) & (CPU16_TLB - 1)];
             if (t->page == (lin >> 12) + 1) t->page = 0;
-            cpu16_desc_changed(c);                       // as cpu16_tlb_flush()
+            c->fetch_gen = c->desc_gen - 1;              // the fetch window may be that page
+            jit16_invlpg(c, lin);                        // and the jump cache's slots for it
             return;
         }
         if (c->real && m.reg <= 3) {                      // under EMM386 a V86 program's LGDT faults

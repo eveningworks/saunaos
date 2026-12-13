@@ -485,12 +485,19 @@ static unsigned gen_body(uint8_t *b, uint16_t *undef, struct regs *in, unsigned 
     }
     case 10: {                                            // push/pop pairs
         unsigned a = rand_reg_not_sp(), z = rand_reg_not_sp();
-        switch (rnd() % (g_use32 ? 6 : 5)) {
+        switch (rnd() % (g_use32 ? 7 : 6)) {
         case 0: b[n++] = (uint8_t)(0x50 | a); b[n++] = (uint8_t)(0x58 | z); break;
         case 1: b[n++] = 0x6A; b[n++] = (uint8_t)rnd(); b[n++] = (uint8_t)(0x58 | z); break;
         case 2: b[n++] = 0x68; n = imm_word(b, n); b[n++] = (uint8_t)(0x58 | z); break;
         case 3: b[n++] = 0x9C; b[n++] = (uint8_t)(0x58 | z); break;   // pushf: the flags, IF and bit 1 set
         case 4: b[n++] = 0x60; b[n++] = 0x61; break;
+        case 5:                                           // popa from eight pushed immediates: each its own
+            for (int k = 0; k < 9; k++) {                 // register, SP's skipped; gen()'s 66 is the first's
+                if (k && g_o32 != g_use32) b[n++] = 0x66;
+                if (k == 8) b[n++] = 0x61;
+                else { b[n++] = 0x68; n = imm_word(b, n); }
+            }
+            break;
         default: {                                        // push, push, pop [esp] / [esp+d]: ESP moves first
             unsigned d = rnd() % 3 * 4;
             b[n++] = 0x6A; b[n++] = (uint8_t)rnd();

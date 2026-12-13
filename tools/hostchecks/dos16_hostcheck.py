@@ -153,7 +153,8 @@ What it asserts:
     tools/w16/dos/rawpm.asm, a raw switch: its GDT, LDT, IDT and TSS, 32-bit code, a 286 and a 386
     gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs, and back to real mode -- and
     tools/w16/dos/gpmjit.asm, its hot loops translated: a 32-bit and a 16-bit loop through DS reloaded with
-    the same selector after the program moved its GDT entry, a far CALL to a moved code entry, PUSHFD's
+    the same selector after the program moved its GDT entry -- straight, after DS held another, and after
+    desc_gen moved while DS held it -- a far CALL to a moved code entry, PUSHFD's
     IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out
   - RINGS AND V86 MODE (cpu16.c's cpl and vm), under HIMEM alone, translated and interpreted alike:
     tools/w16/dos/v86mon.asm, a V86 monitor of its own -- ring 3 by IRETD, its #GPs (a ring-0 selector,
@@ -526,6 +527,7 @@ CONTROLS = [
      "            (void)v->dac_part;\n", "gfx1"),
     ("a read never loads the latches", "vgacard16.c", "    for (int p = 0; p < 4; p++) v->latch[p] = v->planes[p][off];\n",
      "    (void)off;\n", "gfx2"),
+    ("a planar picture drops its fourth plane", "vgacard16.c", "spread(v->planes[3][a]) << 3;", "0;", "gfx2"),
     ("mode X ignores the start address", "vgacard16.c",
      "(sc->k == K_256 ? sc->start * 4 : sc->start) + y * sc->off;",
      "(sc->k == K_256 ? sc->start * 4 : 0) + y * sc->off;", "gfxX"),
@@ -848,8 +850,11 @@ CONTROLS = [
      "    if (0 && (a->mode & JIT_MODE_PG) && (a->cs_d.lin", "pgjit"),
     ("a CR3 load keeps the jump cache", "cpu16.c", "    cpu16_desc_changed(c);                         // the fetch window",
      "    c->fetch_gen = c->desc_gen - 1;                         // the fetch window", "pgjit"),
-    ("INVLPG keeps the jump cache", "cpu16.c", "            cpu16_desc_changed(c);                       // as cpu16_tlb_flush()",
-     "            c->fetch_gen = c->desc_gen - 1;", "pgjit"),
+    ("V86 mode's entry forgets the selectors it leaves", "cpu16.c", "    if (c->jit) jit16_seen_regs(c);",
+     "    (void)0;", "pgjit"),
+    ("c->jseg ignores the mode", "jit16.c", "|| c->jseg_mode != mode) {", "|| 0) {", "pgjit"),
+    ("INVLPG keeps the jump cache", "cpu16.c", "            jit16_invlpg(c, lin);                        // and the jump cache's slots for it",
+     "            (void)lin;", "pgjit"),
     ("16-bit translated code ignores paging", "jit16_x86.c",
      "    if (x->pg) {                                            // linear under paging",
      "    if (0) {                                            // linear under paging", "pgjit"),
@@ -944,10 +949,15 @@ CONTROLS = [
     ("DOS reads buffers by physical address", "cpu16.c",
      "    if (__builtin_expect(c->pg, 0)) return len ? pg_span(c, lin, len, write, 0, 0, 0) : 0;", "    (void)write;",
      "pgmon"),
-    ("a reloaded selector keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[s]);\n    if (s == S_SS)",
-     "    if (s == S_SS)", "gpmjit"),
-    ("a far transfer keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[S_CS]);\n",
-     "    (void)was;\n", "gpmjit"),
+    ("a reloaded selector keeps its translations", "cpu16.c", "    gpm_hidden(c, s, was_sel, &was);\n    if (s == S_SS)",
+     "    (void)was;\n    (void)was_sel;\n    if (s == S_SS)", "gpmjit"),
+    ("a far transfer keeps its translations", "cpu16.c", "    gpm_hidden(c, S_CS, was_sel, &was);\n",
+     "    (void)was;\n    (void)was_sel;\n", "gpmjit"),
+    ("a selector's seen descriptor is never compared", "jit16.c",
+     "    if (e->d.kind != JSEEN_MANY && cpu16_same_hidden(&e->d, d)) return 1;", "    return 1;", "gpmjit"),
+    ("a new generation's registers are not seen", "jit16.c",
+     "        for (int r = 0; r < CPU16_SREGS; r++)\n            (void)seen_same(", "        for (int r = 0; r < 0; r++)\n            (void)seen_same(",
+     "gpmjit"),
     ("PUSHFD drops IOPL", "jit16_x86.c", "x->real || x->c->gpm ? 0x7FD5 : 0x0FD5", "x->real ? 0x7FD5 : 0x0FD5",
      "gpmjit"),
     ("a called-out MOV SS holds back a later trap", "cpu16.c", "    step(c);\n    c->trap_skip = 0;\n}",

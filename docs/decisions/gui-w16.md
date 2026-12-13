@@ -1444,30 +1444,38 @@ Decided 2026-12-12, building stage 2 of Windows 3.11's own enhanced mode
   memory too, in stage 3: if it must see the bus empty outside a driver,
   that is the time to widen it.
 
-## The JIT trusts the program's own selectors until a load changes a hidden descriptor
+## The JIT trusts the program's own selectors until one is loaded with another descriptor
 
-Chosen by the maintainer 2026-12-07 (both picks the recommended ones).
+Chosen by the maintainer 2026-12-07 (both picks the recommended ones); the
+bump narrowed to a selector's own change 2026-12-13 (recommended, over
+QEMU's keying again).
 Translated blocks key on selectors and check them against `desc_gen`,
 which w16 bumps whenever it changes one of its own descriptors. The
 program's own tables (`gpm`) change by the program's plain stores, which
 bump nothing, so one selector value reloaded after its GDT entry was
 rewritten would meet a block compiled for the old base.
 
-- **A load that changes a hidden descriptor bumps `desc_gen`**
-  (`cpu16.c`'s `gpm_hidden()`, from `gpm_load()` and `gpm_far()`), any
-  change in any register, not only the same selector's: a register may
-  hold another selector between the rewrite and the reload. A bump is
-  no translation, but it is not free: a block whose called-out load
-  bumped it leaves, and every block, the jump cache, `c->jseg` and the
-  fetch window are checked again -- code switching ES between two
-  segments in a hot loop pays that each time (roadmap). DOOM bound to
-  DOS/32A translates 95% of its instructions this way.
+- **A load bumps `desc_gen` when its selector names another descriptor
+  than registers held under it in this generation** (`cpu16.c`'s
+  `gpm_hidden()`, from `gpm_load()`, `gpm_null()` and `gpm_set_cs()`;
+  `jit16.c`'s `jit16_seg_loaded()`): a table of the selectors seen,
+  begun again at each new generation and seeded from the six registers,
+  so a selector held since before it is known too. Until 2026-12-13 any
+  load that changed the register's own hidden descriptor bumped -- every
+  switch of DS between two selectors -- and Windows 3.11's enhanced mode
+  bumped 75 million times in 23 emulated seconds, the jump cache hitting
+  2.7% of its lookups; now about 1,500, the CR3 loads. A bump costs no
+  translation, but every block, the jump cache, `c->jseg` and the fetch
+  window check again. The null selector is left out: its register keeps
+  the base and limit it had, and nothing trusts them. DOOM bound to
+  DOS/32A translated 95% of its instructions under the old rule.
 - **Rejected: QEMU's keying** -- a block keyed on CS's base and flags,
   with a flag saying DS, ES and SS are flat and their bases read at run
   time otherwise. Exact, and selector-free, but a second way of keying
-  blocks beside w16's own for one mode's sake; worth revisiting with the
-  roadmap's "leaves a 32-bit block at every segment load", which it
-  would also answer.
+  blocks beside w16's own for one mode's sake, touching every cache the
+  selectors key (the jump cache, the guard, links, `c->jseg`); weighed
+  again 2026-12-13 against the table of selectors seen, which answered
+  the same cost inside `gpm_hidden()`.
 - **Segment loads, far transfers, INT n, IRET, LGDT and MOV CR0 stay the
   interpreter's**, which reads the program's tables; the blocks between
   them are translated, 32-bit and 16-bit. Rejected for now: inline far

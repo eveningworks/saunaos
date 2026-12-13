@@ -77,6 +77,12 @@ struct cpu16_desc {
     uint8_t dpl;     // the program's own tables' DPL (gpm); 0 for w16's own descriptors, which never check it
 };
 
+// The same segment, as a register's hidden descriptor holds it (the owner aside).
+static inline int cpu16_same_hidden(const struct cpu16_desc *a, const struct cpu16_desc *b) {
+    return a->lin == b->lin && a->limit == b->limit && a->kind == b->kind && a->flags == b->flags &&
+           a->base == b->base && a->dpl == b->dpl;
+}
+
 // The highest valid offset of a segment: its limit, or an expand-down one's top.
 static inline uint32_t cpu16_top(const struct cpu16_desc *d) {
     if (!(d->flags & CPU16_DF_DOWN)) return d->limit;
@@ -323,11 +329,13 @@ struct cpu16 {
     // 0 for a register translated code may not use -- a null selector, a write to code, a segment
     // outside the arena). READ AT EVERY ACCESS, not compiled in, so a segment load the interpreter does
     // from inside a block (LES, POP ES) holds for the next instruction: jit16.c refreshes it before a
-    // block runs and after each call-out. Valid while jseg_sel is sreg and jseg_gen is desc_gen.
+    // block runs and after each call-out. Valid while jseg_sel is sreg, jseg_gen is desc_gen and
+    // jseg_mode the mode it was made in: one value is a V86 paragraph and a selector in turn.
     struct cpu16_jseg { uint32_t k, rend, wend; } jseg[CPU16_SREGS];
     uint16_t jseg_sel[CPU16_SREGS];
     uint32_t jseg_gen;
     uint8_t jseg_valid, jseg_ss_big;   // ...and SS's B bit: a 16-bit block made for it pushes on ESP, else SP
+    uint8_t jseg_mode;                 // jit16_internal.h's jit_mode()
     // Translated code -- a block looping to its own start, blocks chained to each other -- runs a block
     // only if all of it fits before jit_stop (jit16.c sets it), so a run ends where the interpreter's
     // would; jit_early says it left before an instruction it could not do, which the interpreter takes

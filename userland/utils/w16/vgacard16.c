@@ -702,6 +702,27 @@ static inline uint8_t raw_index(const struct vga16 *v, int k, unsigned c) {
     return attr_dac(v, k == K_PLANAR ? c & v->attr[0x12] : c);
 }
 
+// A planar mode's picture a byte of each plane at a time, eight pixels: raw_at()'s and raw_index()'s
+// answers with neither asked per pixel, every frame. Not for a split screen or a panned one, which
+// raw_at() moves pixel by pixel.
+// A plane byte's bit 7 - i into byte i's bit 0: pixel i of the eight, as raw_at() reads it.
+static inline uint64_t spread(uint8_t b) { return ((b * 0x8040201008040201ull) >> 7) & 0x0101010101010101ull; }
+
+static void planar_rows(const struct vga16 *v, const struct scan *sc, uint8_t *idx) {
+    uint8_t lut[16];
+    for (unsigned c = 0; c < 16; c++) lut[c] = raw_index(v, K_PLANAR, c);
+    for (unsigned y = 0; y < sc->h; y++) {
+        uint8_t *o = idx + y * sc->w;
+        unsigned line = sc->start + y * sc->off;
+        for (unsigned bx = 0; bx < sc->w / 8; bx++, o += 8) {
+            unsigned a = (line + bx) & 0xFFFF;
+            uint64_t q = spread(v->planes[0][a]) | spread(v->planes[1][a]) << 1 | spread(v->planes[2][a]) << 2 |
+                         spread(v->planes[3][a]) << 3;
+            for (unsigned i = 0; i < 8; i++) o[i] = lut[q >> (8 * i) & 15];
+        }
+    }
+}
+
 unsigned vga16_raw_get(const struct dos16 *d, unsigned x, unsigned y) {
     if (vbe16_packed(d)) return vbe16_raw_get(d, x, y);
     struct scan sc;
@@ -757,10 +778,12 @@ void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     struct scan sc;
     scan_of(d, &sc);
     s->colours = k == K_CGA2 ? 4 : k == K_CGA1 ? 2 : k == K_PLANAR ? ((v->attr[0x12] & 0x0F) == 1 ? 2 : 16) : 256;
-    for (unsigned y = 0; y < sc.h; y++) {
-        uint8_t *o = s->idx + y * sc.w;
-        for (unsigned x = 0; x < sc.w; x++) o[x] = raw_index(v, k, raw_at(d, &sc, x, y));
-    }
+    if (k == K_PLANAR && !sc.pan && sc.lc_row >= sc.h && !(sc.w & 7)) planar_rows(v, &sc, s->idx);
+    else
+        for (unsigned y = 0; y < sc.h; y++) {
+            uint8_t *o = s->idx + y * sc.w;
+            for (unsigned x = 0; x < sc.w; x++) o[x] = raw_index(v, k, raw_at(d, &sc, x, y));
+        }
     s->w = (uint16_t)sc.w;
     s->h = (uint16_t)sc.h;
 }

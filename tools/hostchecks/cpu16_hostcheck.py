@@ -21,7 +21,7 @@ Covered: the ALU ops in every form, inc/dec, shifts and rotates by 1,
 CL and an immediate, mul/imul/div/idiv, mov/lea/xchg, the flag ops, BCD,
 string ops with and without REP/REPE/REPNE in both directions, push/pop (and in 32-bit
 segments POP [ESP+d], whose address follows the pop),
-pusha/popa, enter/leave, jcc/loop/jcxz, imul by an immediate, xlat; the
+pusha/popa (and popa from eight pushed immediates), enter/leave, jcc/loop/jcxz, imul by an immediate, xlat; the
 386's part of them -- every family under the 66 prefix (dwords, with the
 registers' high words random) and the 67 prefix (32-bit addresses, SIB
 with a scale), a GS override, and its 0F instructions: near jcc, setcc,
@@ -225,6 +225,9 @@ CONTROLS = [
      "    b1(e, 0x3D); b4(e, x->c->lin_size - size + 64);", "32 jit seq"),
     ("jit: a store into translated code not caught", JIT, "    if (write && x->lines) {", "    if (write && 0) {",
      "32 jit seq"),
+    ("jit: PUSHA's registers in the wrong slots", JIT, "stack_at(x, (int)(n * (7 - (unsigned)r)))",
+     "stack_at(x, (int)(n * (unsigned)r))", "32 jit"),
+    ("jit: POPA loads SP from its slot", JIT, "            else if (r != R_SP) {", "            else {", "16 jit"),
     ("jit: ADC and SBB lose the carry-in", JIT,
      "static void need_cf(struct jx *x) {\n    if (x->valid & F_CF) return;",
      "static void need_cf(struct jx *x) {\n    return;", "32 jit seq"),

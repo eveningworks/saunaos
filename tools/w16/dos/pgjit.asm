@@ -16,6 +16,12 @@
 ; the I/O bitmap traps, 200 times, the PIT's channel 2 timing the first 40 (interpreted: below the
 ; threshold) and the last 40 (translated): each OUT the monitor skips is an instruction run, counted
 ; the same either way, so the two spans agree (run under --cycles 1000, a PIT tick about an instruction).
+; Then one value, 0043h, as ring 3's stack selector and V86 mode's paragraph in turn -- ring 3, V86 mode,
+; ring 3, each a hot loop reading through SS, no TLB flush between: each reads its own segment (jit16.c's
+; c->jseg, kept per mode). SS, since an outward IRET and leaving V86 mode null DS, ES, FS and GS. Ring 0
+; carries DS through that trip into V86 mode: a CR3 load while DS holds SEL_MOV, a hot loop through it,
+; its entry moved, V86 mode and back, DS loaded with SEL_MOV again -- the loop reads the moved one (the
+; selectors V86 mode's entry leaves are recorded, jit16_seen_regs()).
 ; Back to real mode; prints "PGJIT OK" and ends with 0, or names the step that failed with 1.
         bits 16
         cpu 486
@@ -29,10 +35,12 @@ SEL_FLAT equ 28h
 SEL_TSS equ 30h
 SEL_C3 equ 38h | 3
 SEL_D3 equ 40h | 3
+SEL_MOV equ 48h                         ; 32-bit data, 16 bytes, at bufa then bufb
 STACK0 equ 0FFF0h                       ; ring 0's stack top (the TSS's ESP0)
 STACK3 equ 0FC00h                       ; ring 3's
 STACKV equ 0F800h                       ; V86 mode's
 N equ 200                               ; each loop's passes: past the JIT's threshold
+MAGIC equ 5A3Ch                         ; the word ring 3 reads through SEL_D3
 
 ; Ring 0's hot code reaches the pages through DS made flat: a 32-bit block leaves an ES operand to the
 ; interpreter, which would test nothing translated.
@@ -77,6 +85,10 @@ start:  mov ah, 4Ah
         call set_base
         mov si, gdt + (SEL_D3 & 0F8h)
         call set_base
+        mov eax, [cs_lin]
+        add eax, bufa
+        mov si, gdt + SEL_MOV
+        call set_lin
         mov eax, [cs_lin]
         add eax, tss
         mov si, gdt + SEL_TSS
@@ -433,6 +445,62 @@ r3done: mov ax, SEL_D32
         push dword v86a
         iretd
 
+; INT FCh from V86 mode or ring 3 (a DPL 3 gate): s_same's next hop -- ring 3 at r3c, V86 mode at v86c with
+; DS 0043h, ring 3 at r3d -- with no TLB flush, so desc_gen stands throughout.
+hop:    mov ax, SEL_D32
+        mov ds, ax
+        mov esp, STACK0
+        inc dword [hops]
+        cmp dword [hops], 2
+        je .v86
+        mov [v86sum], bx                ; the third hop's: V86 mode's sum through 0043h
+        cmp dword [hops], 3
+        jne .r3
+        mov ax, SEL_MOV                 ; ...and DS SEL_MOV again, its entry moved before V86 mode
+        mov ds, ax
+        call summov
+        mov ax, SEL_D32
+        mov ds, ax
+        cmp ebx, N * 9
+        jne fail
+.r3:    push dword SEL_D3
+        push dword STACK3
+        push dword 0002h
+        push dword SEL_C3
+        cmp dword [hops], 1
+        je .first
+        push dword r3d
+        iretd
+.first: push dword r3c
+        iretd
+.v86:   mov ax, SEL_FLAT
+        mov es, ax
+        mov ax, SEL_MOV                 ; DS SEL_MOV from before a new generation, read hot in it
+        mov ds, ax
+        call flush
+        call summov
+        cmp ebx, N * 7
+        jne fail
+        mov eax, [ss:cs_lin]            ; SEL_MOV moved to bufb, through ES: no load in this generation
+        add eax, bufb
+        mov edx, [ss:cs_lin]
+        add edx, gdt + SEL_MOV
+        mov [es:edx + 2], ax
+        shr eax, 16
+        mov [es:edx + 4], al
+        mov [es:edx + 7], ah
+        movzx eax, word [ss:rm_seg]
+        push dword 0                    ; GS
+        push dword 0                    ; FS
+        push eax                        ; DS
+        push eax                        ; ES
+        push dword 2000h                ; SS: a base unlike SEL_D3's, whatever c->jseg keeps of it
+        push dword STACKV
+        push dword 23002h
+        push eax                        ; CS
+        push dword v86c
+        iretd
+
 ; INT FDh from V86 mode through a DPL 3 gate: out of V86 mode, paging off, back to real mode.
 v86done:
         mov ax, SEL_D32
@@ -468,6 +536,13 @@ pte_of: mov ebx, eax                    ; EAX's page table entry, as a flat addr
         shr ebx, 12
         shl ebx, 2
         add ebx, [pages + P_PT * 4]
+        ret
+
+summov: xor ebx, ebx                    ; EBX = N times the dword at DS:0
+        mov ecx, N
+.l:     add ebx, [0]
+        dec ecx
+        jnz .l
         ret
 
 flush:  push eax
@@ -530,6 +605,33 @@ ring3:  mov ax, SEL_D3
 
 st8:    mov byte [bx], 0A5h
         ret
+
+r3c:    mov ax, SEL_D3                  ; s_same's first: MAGIC through SS, SEL_D3
+        mov ds, ax
+        xor bx, bx
+        mov cx, N
+.l:     add bx, [ss:magic]
+        loop .l
+        cmp bx, (N * MAGIC) & 0FFFFh
+        jne .bad
+        int 0FCh
+.bad:   mov word [failed], 1
+        int 0FDh
+
+r3d:    mov ax, SEL_D3                  ; ...and after V86 mode's loop through SS 0043h. Nothing pushed:
+        mov ds, ax                      ; a stale SS would put it in low memory
+        xor bx, bx
+        mov cx, N
+.l:     add bx, [ss:magic]
+        loop .l
+        cmp bx, (N * MAGIC) & 0FFFFh
+        jne .bad
+        cmp word [v86sum], (N * MAGIC) & 0FFFFh   ; V86 mode read its paragraph's word, not ring 3's
+        je .bad
+        mov word [cur], s_ok
+        int 0FDh
+.bad:   mov word [failed], 1
+        int 0FDh
 
 ; --- V86 mode, IOPL 3 --------------------------------------------------------------------------------
 v86a:   mov word [cur], s_v86ld         ; loads through B, mapped onto Z
@@ -595,8 +697,8 @@ v86a:   mov word [cur], s_v86ld         ; loads through B, mapped onto Z
         neg ax
 .pos:   cmp ax, 20                      ; the spans differ by a few instructions; a step short at
         ja .bad                         ; each OUT would be 40 steps, ~48 ticks
-        mov word [cur], s_ok
-        int 0FDh
+        mov word [cur], s_same          ; 0043h ring 3's selector and V86 mode's paragraph in turn
+        int 0FCh
 .bad:   mov word [failed], 1
         int 0FDh
 
@@ -613,6 +715,17 @@ pit:    mov al, 80h                     ; channel 2 latched: AX its count
         ret
 st8v:   mov byte [bx + 1], 5Ah
         ret
+
+v86c:   mov cx, N                       ; a hot loop through SS 2000h first, so a translated block
+.a:     add bx, [ss:magic]              ; meets SS's next value afresh
+        loop .a
+        mov ax, SEL_D3                  ; the same value, a paragraph here: linear 430h + magic. IF is
+        mov ss, ax                      ; clear and nothing is pushed: the stack is low memory now
+        xor bx, bx
+        mov cx, N
+.l:     add bx, [ss:magic]
+        loop .l
+        int 0FCh                        ; onto ring 0's stack
 
 pm16:   mov ax, SEL_D16
         mov ds, ax
@@ -686,6 +799,7 @@ gates:  dw 08h, irq, 8E00h
         dw 0Dh, gp, 8E00h
         dw 0Eh, pf, 8E00h
         dw 0Fh, irq, 8E00h
+        dw 0FCh, hop, 0EE00h            ; DPL 3
         dw 0FDh, v86done, 0EE00h        ; DPL 3
         dw 0FEh, r3done, 0EE00h         ; DPL 3
         dw 0FFFFh
@@ -700,6 +814,7 @@ gdt:    dq 0
         dw tss_end - tss - 1, 0, 8900h, 0   ; 30h: a free 386 TSS
         dw 0FFFFh, 0, 0FA00h, 0000h     ; 38h: 16-bit code here, ring 3
         dw 0FFFFh, 0, 0F200h, 0000h     ; 40h: 16-bit data here, ring 3 (its stack)
+        dw 000Fh, 0, 9200h, 0040h       ; 48h: 32-bit data, 16 bytes, moved
 gdt_end:
         align 8
 idt:    times 256 dq 0
@@ -723,6 +838,12 @@ pf_hits dd 0
 pf_err  dd 0
 pf_cr2  dd 0
 n_cli   dd 0
+hops    dd 0
+v86sum  dw 0
+magic   dw MAGIC
+        align 4
+bufa    dd 7, 0, 0, 0
+bufb    dd 9, 0, 0, 0
 t0      dw 0
 t1      dw 0
 t2      dw 0
@@ -747,4 +868,5 @@ s_v86     db "PGJIT: into V86 mode", 13, 10, "$"
 s_v86ld   db "PGJIT: V86 loads through a mapped page", 13, 10, "$"
 s_user    db "PGJIT: a V86 store into ring 0's page", 13, 10, "$"
 s_count   db "PGJIT: trapped OUTs counted alike", 13, 10, "$"
+s_same    db "PGJIT: one value a ring 3 selector and a V86 paragraph", 13, 10, "$"
 pagebuf:

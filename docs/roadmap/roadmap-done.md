@@ -898,6 +898,8 @@ them by title.
 - [x] DOS window: "Run with HIMEM only" offered when WIN.COM stops under the EMM386 memory manager, a DOS prompt's drives kept
 - [x] DOS window: Drives -> "Drive C: folder..." with a folder picker, MOUNT's job without typing
 - [x] Windows 3.11's own enhanced mode, stage 4: the JIT under paging, in V86 mode and in the outer rings
+- [x] w16's JIT leaves a block at every own-protected-mode segment load to another selector: any changed hidden descriptor bumps desc_gen
+- [x] w16's JIT calls out PUSHA and POPA
 
 
 ## Hardware
