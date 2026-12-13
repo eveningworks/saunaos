@@ -534,9 +534,8 @@ interpreter did -- Monkey Island's sound parted from the interpreter's at
 A DOS program that sets CR0.PE itself under HIMEM alone (`cpu16.c`'s
 `gpm`: DOS/32A's and PMODE/W's raw switch, Ultima VII's Voodoo) is
 translated as w16's own protected mode is, at CPL 0; `jit16_run()` refused it
-until then, and still refuses V86 mode and the outer rings (`jit_interp_only()`, 2026-12-12: their
-sensitive instructions trap by IOPL, `docs/design/dos-design.md`, "Windows 3.11's own enhanced mode"),
-and anything while paging is on (translated code reaches the arena by linear address; "Stage 2 as built" there). Why this shape: `docs/decisions/gui-w16.md`, "The JIT trusts
+until then. V86 mode, the outer rings and paging were refused too from 2026-12-12 until they were
+translated the next day (below, "Paging, V86 mode and the outer rings"). Why this shape: `docs/decisions/gui-w16.md`, "The JIT trusts
 the program's own selectors until a load changes a hidden descriptor".
 
 - **Keyed and guarded on selectors and `desc_gen`**, which a gpm load
@@ -873,6 +872,33 @@ not, and this is their shape.
   interpreted; loops changing memory, carrying a register, and moving an
   address register run every pass; four controls (never skipped, memory
   not compared, the register rule off, the address rule off).
+
+### Paging, V86 mode and the outer rings -- BUILT 2026-12-13
+
+Windows 3.11's enhanced mode runs everything under paging: WIN386's
+32-bit ring 0, the 16-bit ring 3 of KRNL386 and the programs, and V86
+mode for DOS (`docs/design/dos-design.md`, "Stage 4 as built: the JIT
+under paging" -- what it measured and why each choice).
+
+- **Every access through the soft TLB** (`pg_probe()`), QEMU's softmmu
+  shape: inline, the linear address's entry in `c->tlb` compared (page
+  and permission, D for a store), its frame put in; a miss calls
+  `cpu16_tlb_fill()` with the registers a check may carry saved, a fault
+  leaves before the instruction, a page crossing is the interpreter's.
+  The checks on the physical address after it are the ones every access
+  had: the arena's bounds, a device's window, the code lines.
+- **The key names the CPL and paging** (`jit_mode()`, `JIT_MODE_PG`): the
+  probe's user bit and an outer ring's CLI and STI are compiled in.
+- **Chained only within a linear page under paging** (`link()`), QEMU's
+  goto_tb rule; a TLB flush or INVLPG bumps `desc_gen`, which the jump
+  cache already checks.
+- **V86 mode is real mode** but for CLI, STI, PUSHF, POPF, IRET, INT n
+  and INT3, which are the interpreter's; an outer ring's CLI and STI too.
+- **A faulting call-out counts its instruction** (status 1), as `run()`
+  does: a trapped OUT in V86 mode counted as not run left translated
+  runs a step behind the interpreter per trap.
+- **Tested** by `tools/w16/dos/pgjit.asm`, every step after 200 passes of
+  its code, twelve positive controls.
 
 ## The oracle
 

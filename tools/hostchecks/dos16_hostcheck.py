@@ -170,6 +170,13 @@ What it asserts:
     09h and 3Fh reaching their buffers through the page tables, one across two frames, 3Fh into a page
     not present raising #PF on DOS's own call and run once after the handler maps it, D set by it, and
     a child EXEC'd there keeping the monitor's IOPL 3
+  - TRANSLATED CODE UNDER PAGING, IN V86 MODE AND AT RING 3 (jit16_x86.c's pg_probe(), jit16.c's link()
+    and jump cache): tools/w16/dos/pgjit.asm, each step's code run 200 times first so it is translated --
+    two pages on one soft-TLB entry, D set by a store after a read left the entry clean, a dword
+    across two frames, a block jumping into a page then mapped onto other code (CR3) and a call into
+    one INVLPG remapped, code changed through a second page onto its frame; at ring 3 a store into a
+    ring-0 page (#PF 7) and CLI above IOPL every time; in V86 mode loads through a mapped page, the
+    ring-0 store, and OUTs the I/O bitmap traps counted as the interpreter counts them
   - A TRANSLATED WAIT LOOP'S TIME PASSED IDLE (jit16.c's jit16_spin()): tools/w16/dos/waitloop.asm,
     Tomb Raider's frame limiter's shape waiting 2 s for 36 ticks -- most of it idle, the same emulated
     time interpreted -- and three loops of the shape that must run every pass: one changing memory,
@@ -258,7 +265,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
-           "tools/w16/dos/v86mon.asm", "tools/w16/dos/pgmon.asm", "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
+           "tools/w16/dos/v86mon.asm", "tools/w16/dos/pgmon.asm", "tools/w16/dos/pgjit.asm", "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm", "tools/w16/dos/waitloop.asm",
            "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
@@ -711,8 +718,8 @@ CONTROLS = [
     ("a card wait passes time past the millisecond's end", "pc16.c",
      "    if (steps > d->cycles - pos) steps = d->cycles - pos;\n", "", "real"),
     ("CLI and STI called out in the program's own protected mode", "jit16_x86.c",
-     "    if (o->op == 0xFA || o->op == 0xFB) return 1;\n    return !x->c->gpm",
-     "    if (!x->c->gpm && (o->op == 0xFA || o->op == 0xFB)) return 1;\n    return !x->c->gpm", "gpmcli"),
+     "    if (o->op == 0xFA || o->op == 0xFB) return !x->outer;",
+     "    if (!x->c->gpm && (o->op == 0xFA || o->op == 0xFB)) return 1;", "gpmcli"),
     ("a device window's access leaves its block", "jit16_x86.c", "    if (ended || x->pend) {",
      "    if (ended || x->pend || 1) {",
      "devloop"),
@@ -826,8 +833,30 @@ CONTROLS = [
      "    interrupt_real(c, n);", "v86mon"),
     ("a program ending in V86 mode leaves the CPU there", "dos16.c",
      "owns_linear(d, psp, c->idtr.base)) cpu16_set_real(c, 1);", "owns_linear(d, psp, c->idtr.base)) (void)0;", "v86end"),
-    ("the JIT runs V86 mode", "jit16_internal.h", "{ return c->vm || c->pg || (c->gpm && c->cpl); }",
-     "{ return c->pg; }", "v86mon"),
+    ("V86 mode's CLI and STI are translated", "jit16_x86.c", "    if (x->vm && (op == 0xFA ||",
+     "    if (0 && x->vm && (op == 0xFA ||", "v86mon"),
+    ("an outer ring's CLI is translated", "jit16_x86.c", "return !x->outer;", "return 1;", "pgjit"),
+    ("the TLB probe compares a byte of the page", "jit16_x86.c", "b1(e, 0x3B); tlb_field(e, RCX, 0);",
+     "b1(e, 0x3A); tlb_field(e, RCX, 0);", "pgjit"),
+    ("a translated store at ring 3 is ring 0's", "jit16_x86.c", "    x->user = c->cpl == 3;", "    x->user = 0;",
+     "pgjit"),
+    ("a translated store leaves D clear", "jit16_x86.c", ": (write ? CPU16_TLB_SW | CPU16_TLB_D : 0));",
+     ": (write ? CPU16_TLB_SW : 0));", "pgjit"),
+    ("a translated access crosses a page in one frame", "jit16_x86.c",
+     "    if (size > 1) {\n        b1(e, 0x89); b1(e, 0xC1);", "    if (0) {\n        b1(e, 0x89); b1(e, 0xC1);", "pgjit"),
+    ("blocks chain across pages under paging", "jit16.c", "    if ((a->mode & JIT_MODE_PG) && (a->cs_d.lin",
+     "    if (0 && (a->mode & JIT_MODE_PG) && (a->cs_d.lin", "pgjit"),
+    ("a CR3 load keeps the jump cache", "cpu16.c", "    cpu16_desc_changed(c);                         // the fetch window",
+     "    c->fetch_gen = c->desc_gen - 1;                         // the fetch window", "pgjit"),
+    ("INVLPG keeps the jump cache", "cpu16.c", "            cpu16_desc_changed(c);                       // as cpu16_tlb_flush()",
+     "            c->fetch_gen = c->desc_gen - 1;", "pgjit"),
+    ("16-bit translated code ignores paging", "jit16_x86.c",
+     "    if (x->pg) {                                            // linear under paging",
+     "    if (0) {                                            // linear under paging", "pgjit"),
+    ("32-bit translated code ignores paging", "jit16_x86.c", "    if (x->pg) pg_probe(x, size, write);", "    (void)0;",
+     "pgjit"),
+    ("a faulting call-out is not counted", "jit16.c", "    if (c->fault || c->exited) { j->st.callout_exit++; return 1; }",
+     "    if (c->fault || c->exited) { j->st.callout_exit++; return 2; }", "pgjit"),
     ("CONFIG.SYS is never read", "command16.c", "        read_config(d, sh);", "        (void)read_config;", "devcfg"),
     ("every menu block's drivers load", "command16.c", "            take = (m == 6 &&", "            take = 1 || (m == 6 &&",
      "devcfg"),
@@ -1014,6 +1043,7 @@ EXPECT = {
     "rawpm": ("ended 0", ["RAWPM OK"], (1, 0)),
     "v86mon": ("ended 0", ["V86MON: hello from V86 mode", "V86MON: hello again, at IOPL 3", "V86MON OK"], (3, 0)),
     "pgmon": ("ended 0", ["PGMON: hello through a mapped page", "child: V86 env=", "PGMON OK"], (3, 0)),
+    "pgjit": ("ended 0", ["PGJIT OK"], (1, 0)),
     "gpmjit": ("ended 0", ["GPMJIT OK"], (1, 0)),
     "waitloop": ("ended 0", ["WAIT OK"], (1, 0)),
     "ctrlc": ("ended 0", ["^C", "^C", "^C", "CTRLC OK"], (4, 0)),
@@ -1183,6 +1213,7 @@ ARGS = {
     "rawpm": ["--manager", "himem"],
     "v86mon": ["--manager", "himem"],
     "pgmon": ["--manager", "himem"],
+    "pgjit": ["--manager", "himem", "--cycles", "1000"],   # a PIT tick about an instruction: its OUTs' count
     "gpmjit": ["--manager", "himem"],
     # the 3D card, its output left off so DOS's screen shows (voodoo_checks() has the picture)
     "voodoo": ["off", "--manager", "nodpmi", "--3d", "voodoo"],
@@ -1190,7 +1221,7 @@ ARGS = {
     "int13test": ["--floppy", "@int13img"],
 }
 # ...and these again with the JIT off: translated and interpreted must agree (sec_interpreted())
-INTERPRETED = ("unreal", "rawpm", "v86mon", "pgmon", "gpmjit", "voodoo", "waitloop")
+INTERPRETED = ("unreal", "rawpm", "v86mon", "pgmon", "pgjit", "gpmjit", "voodoo", "waitloop")
 # name: (emulated ms at least, at most, idle % at least) -- the clock is instructions, so these are exact
 # up to the program's own few thousand instructions
 TIMING = {
@@ -2430,9 +2461,9 @@ def emm386_real(exe, tmp, fail):
 
 # Windows 3.11's pointer, at Program Manager: thrown to the bottom-left corner, up and right onto its
 # icon in steps its acceleration leaves alone, and a double click.
-WFW_MOUSE = ";".join(["20100 move -300 300", "20120 move -300 300"] +
-                     [f"{20200 + 20 * i} move 3 -4" for i in range(13)] +
-                     ["20560 btn 1", "20610 btn 0", "20710 btn 1", "20760 btn 0"])
+WFW_MOUSE = ";".join(["4100 move -300 300", "4120 move -300 300"] +
+                     [f"{4200 + 20 * i} move 3 -4" for i in range(13)] +
+                     ["4560 btn 1", "4610 btn 0", "4710 btn 1", "4760 btn 0"])
 
 
 def wfw_walk():
@@ -2444,7 +2475,7 @@ def wfw_walk():
         dx = -abs(dx) if x > 500 else abs(dx) if x < 140 else dx
         dy = -abs(dy) if y > 380 else abs(dy) if y < 100 else dy
         x, y = x + dx, y + dy
-        moves.append(f"{20000 + 2 * i} move {dx} {dy}")
+        moves.append(f"{4000 + 2 * i} move {dx} {dy}")
     return ";".join(moves), (x, y)
 
 
@@ -2471,8 +2502,8 @@ def wfw_real(exe, tmp, fail):
     else:
         print("  ok  Windows 3.11 under EMM386: quits, and HIMEM only is offered for Windows")
     ppm = os.path.join(tmp, "wfw.ppm")
-    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "23000",
-                          "--ppm", ppm, "--every", "20000", "--mouse", WFW_MOUSE],
+    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "7000",
+                          "--ppm", ppm, "--every", "4000", "--mouse", WFW_MOUSE],
                          capture_output=True, text=True, errors="replace")
     frames = read_ppms(ppm) if os.path.exists(ppm) else []
     if len(frames) < 2 or any(f[0] != 640 or len(f[1]) != 640 * 480 * 3 for f in frames[-2:]):
@@ -2502,7 +2533,7 @@ def wfw_real(exe, tmp, fail):
     # inside WIN386, and a packet short of its Y byte took the next one's.
     script, (wx, wy) = wfw_walk()
     walk = os.path.join(tmp, "wfw_walk.ppm")
-    subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "22000",
+    subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "6000",
                     "--ppm", walk, "--mouse", script], capture_output=True, text=True, errors="replace")
     frames = read_ppms(walk) if os.path.exists(walk) else []
     tip = None

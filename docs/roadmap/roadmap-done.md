@@ -897,6 +897,7 @@ them by title.
 - [x] Windows 3.11's own enhanced mode: the mouse -- a PS/2 mouse at the 8042 (D4h, IRQ 12), QEMU's shape, picked 2026-12-13
 - [x] DOS window: "Run with HIMEM only" offered when WIN.COM stops under the EMM386 memory manager, a DOS prompt's drives kept
 - [x] DOS window: Drives -> "Drive C: folder..." with a folder picker, MOUNT's job without typing
+- [x] Windows 3.11's own enhanced mode, stage 4: the JIT under paging, in V86 mode and in the outer rings
 
 
 ## Hardware

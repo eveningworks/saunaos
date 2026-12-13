@@ -44,13 +44,14 @@ uint32_t jit16_spin(struct cpu16 *c, struct jspin *s, uint64_t done);
 
 // The mode a block is made in, its key's: 0 w16's own protected mode (a Win16 or DPMI program's), 1 real
 // mode, 2 the program's own protected mode (cpu16.h's gpm) at CPL 0, whose selectors are its tables'; 3
-// V86 mode and 4 an outer ring of gpm, never translated (jit_interp_only()), so no block of theirs exists.
-static inline uint8_t jit_mode(const struct cpu16 *c) { return c->vm ? 3 : c->real ? 1 : c->gpm ? (c->cpl ? 4 : 2) : 0; }
-
-// V86 MODE AND AN OUTER RING ARE THE INTERPRETER'S: their CLI, STI, PUSHF, POPF, INT n, IRET and port
-// I/O trap to the program's ring 0 by IOPL and the I/O bitmap, which no translator here compiles in.
-// So is PAGING: translated code reaches the arena by linear address with no page tables between.
-static inline int jit_interp_only(const struct cpu16 *c) { return c->vm || c->pg || (c->gpm && c->cpl); }
+// V86 mode; 4-6 gpm at CPL 1-3. JIT_MODE_PG on top under paging: its accesses probe the soft TLB, a
+// user one (CPL 3) as such. A CPL is in the key for the TLB's user bit and because an outer ring's
+// CLI and STI are the interpreter's (IOPL); V86 mode's are always (jit16_x86.c's supported16()).
+#define JIT_MODE_PG 8
+static inline uint8_t jit_mode(const struct cpu16 *c) {
+    uint8_t m = c->vm ? 3 : c->real ? 1 : c->gpm ? (c->cpl ? 3 + c->cpl : 2) : 0;
+    return (uint8_t)(m | (c->pg ? JIT_MODE_PG : 0));
+}
 
 // An operand a block reads from guest memory as it runs instead of compiling it in -- an immediate
 // or displacement the program rewrites (jit16.c) -- by its arena offset: a store that lands inside
@@ -105,8 +106,9 @@ struct jblock {
 };
 
 // A translated block's call into the interpreter for one instruction it lacks (at c->ip, flags
-// written back): 0 to run on at `next`, 1 to leave (c->ip is right), 2 for a fault, or an x87
-// instruction with an exception pending (leave, the instruction not counted). `op` (0F xx at
+// written back): 0 to run on at `next`, 1 to leave (c->ip is right) -- after a fault it raised too,
+// counted as run() counts it -- 2 for an x87 instruction with an exception pending (leave, the
+// instruction not run and not counted). `op` (0F xx at
 // 256 + xx) is counted. `done`: the instructions the block's run has completed and not yet
 // returned, added to c->steps FIRST, so the instruction sees the time it runs at (a PIT read); the
 // block then counts from -index (jit16_x86.c's callout()).

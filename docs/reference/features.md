@@ -650,11 +650,11 @@ and PMODE/W's own raw switch, their code translated as the rest is -- rings 0 to
 V86 mode under a program's own monitor too, and paging. **Windows for Workgroups 3.11 itself** runs in a
 DOS window in 386 enhanced mode: `WIN` from your own installed WINDOWS folder on C:, with the program's
 memory manager HIMEM only, starts WIN386 and reaches Program Manager, driven by the keyboard and the mouse (its own MOUSE.DRV on
-a PS/2 mouse at the emulated 8042; the pointer is locked to the window, Ctrl+F10 frees it) -- interpreted, so slowly;
-no DOS prompt inside it yet.
+a PS/2 mouse at the emulated 8042; the pointer is locked to the window, Ctrl+F10 frees it) -- translated by the JIT
+as DOS games are, paging, V86 mode and its ring 3 too; no DOS prompt inside it yet.
 **A `CONFIG.SYS` on C:** loads its `DEVICE=` drivers when the window starts (and `DEVLOAD` at the prompt):
 Microsoft's own **EMM386.EXE** runs under the `himem` memory manager, its EMS and V86 mode, **Commander Keen 4**
-playing under it. **Comanche: Maximum
+playing under it, translated (about three times the interpreter's speed). **Comanche: Maximum
 Overkill** (its CD version, its disc an .iso given as its CD) flies its demo with sound: its
 NovaLogic extender's expand-down stack is checked as a 386 checks one, and its Windows 95
 update's `COMANCHE.EXE`, a PE whose DOS stub starts the game, runs that stub as DOS does. **Descent** (1.5,

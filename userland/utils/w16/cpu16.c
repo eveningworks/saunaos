@@ -14,6 +14,7 @@
 #include "cpu16.h"
 #include "jit16.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -223,7 +224,9 @@ uint8_t *cpu16_phys_ptr(struct cpu16 *c, uint32_t phys, uint32_t len) {
 // instruction (step()), or sooner when its slot is wanted again. A pool of eight: an instruction
 // takes at most a few (MOVS two, a far pointer one), and a REP's repetitions reuse them.
 
-enum { TLB_UR = 1, TLB_UW = 2, TLB_SW = 4, TLB_D = 8 };
+enum { TLB_UR = CPU16_TLB_UR, TLB_UW = CPU16_TLB_UW, TLB_SW = CPU16_TLB_SW, TLB_D = CPU16_TLB_D };
+_Static_assert(sizeof(struct cpu16_tlb) == 12 && offsetof(struct cpu16_tlb, frame) == 4 &&
+               offsetof(struct cpu16_tlb, perm) == 8, "jit16_x86.c's pg_probe() reads an entry as laid out");
 #define PF_ERR 0x80000000u                         // pg_xlate()'s "no": the 386's error code below it
 
 struct bounce { uint8_t *buf; uint32_t cap, len, lin; uint8_t live, back; };
@@ -232,7 +235,7 @@ static unsigned g_bounce_next, g_bounce_live;
 
 void cpu16_tlb_flush(struct cpu16 *c) {
     memset(c->tlb, 0, sizeof c->tlb);
-    c->fetch_gen = c->desc_gen - 1;                // the fetch window holds a translation too
+    cpu16_desc_changed(c);                         // the fetch window and the JIT's jump cache hold translations
 }
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -267,6 +270,11 @@ static inline uint32_t pg_xlate(struct cpu16 *c, uint32_t lin, int write, int us
     }
     *phys = t->frame | (lin & 0xFFF);
     return 0;
+}
+
+uint32_t cpu16_tlb_fill(struct cpu16 *c, uint32_t lin, uint32_t how) {
+    uint32_t phys;
+    return pg_xlate(c, lin, how & 1, (how >> 1) & 1, &phys);
 }
 
 // #PF at `lin`: CR2 and the error code, for the program's handler (cpu16_gpm_exception()).
@@ -826,7 +834,10 @@ static inline uint32_t fetch32(struct cpu16 *c) {
 static uint32_t fetchw(struct cpu16 *c, int w) { return w == 2 ? fetch32(c) : w ? fetch16(c) : fetch8(c); }
 
 const uint8_t *cpu16_code_at(struct cpu16 *c, uint32_t ip, uint32_t *avail) {
-    if (c->fetch_sel != c->sreg[S_CS] || c->fetch_gen != c->desc_gen) fetch_window(c);
+    // Under paging the window is one page, IP's: a jump to another leaves it behind until the next fetch.
+    if (c->fetch_sel != c->sreg[S_CS] || c->fetch_gen != c->desc_gen ||
+        (c->pg && ip == c->ip && ip - c->fetch_lo > c->fetch_n))
+        fetch_window(c);
     uint32_t k = ip - c->fetch_lo;
     if (!c->fetch_host || k > c->fetch_n) { *avail = 0; return 0; }
     *avail = c->fetch_n - k + 1;
@@ -1639,6 +1650,10 @@ static int gpm_outer_stack(struct cpu16 *c, int o32, uint32_t base, unsigned pop
     uint8_t was = c->cpl;
     c->cpl = (uint8_t)rpl;
     if (gpm_load(c, S_SS, ss) < 0) { c->cpl = was; return -1; }
+    // Protected-mode code at an outer ring is a protected-mode system's -- Windows 3.11's KRNL386 and
+    // its programs -- so auto speed runs as fast as it goes, as for a switch: the EXEC that loaded
+    // KRNL386 from V86 mode cleared pe_ever, and WIN386 never switches again.
+    if (rpl) c->pe_ever = 1;
     if (o32) c->r[R_SP].e = esp;
     else c->r[R_SP].w = (uint16_t)esp;
     return 0;
@@ -2432,7 +2447,7 @@ static void op_0f(struct cpu16 *c, struct insn *in) {
             if (d && (d->flags & CPU16_DF_LIN)) lin += d->lin;
             struct cpu16_tlb *t = &c->tlb[(lin >> 12) & (CPU16_TLB - 1)];
             if (t->page == (lin >> 12) + 1) t->page = 0;
-            c->fetch_gen = c->desc_gen - 1;
+            cpu16_desc_changed(c);                       // as cpu16_tlb_flush()
             return;
         }
         if (c->real && m.reg <= 3) {                      // under EMM386 a V86 program's LGDT faults

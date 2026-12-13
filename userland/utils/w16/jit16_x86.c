@@ -463,6 +463,10 @@ struct jx {
     int rmixed;                      // ...and a register keeps a limit some paragraph's arena would cut (real_sreg())
                                      // (real_sreg()): without it, real mode's own forms are called out
     int ssbig;                       // 16-bit protected-mode code on a stack whose B bit is set: ESP, not SP
+    int vm;                          // V86 mode (real set too): its IOPL-sensitive forms are the interpreter's
+    int outer;                       // an outer ring of the program's own protected mode: CLI and STI are too
+    int pg;                          // paging: every access's linear address through the soft TLB (pg_probe())
+    int user;                        // ...as a user access (CPL 3, V86 mode's too)
     struct em e;
     uint32_t epi;                    // the shared epilogue's offset
     uint16_t pend, valid;            // flags held only in the host's / flags the host's hold
@@ -658,6 +662,72 @@ static void ea(struct jx *x, const struct jop *o) {
 
 static int check_tail(struct jx *x, unsigned size, int write);
 
+#define OFF_TLB ((int)offsetof(struct cpu16, tlb))
+
+// [rbx + rdx*4 + OFF_TLB + d]: a TLB entry's field, rdx its index times 3 (entries are 12 bytes).
+static void tlb_field(struct em *e, int reg, int d) {
+    b1(e, (uint8_t)(0x84 | (reg & 7) << 3)); b1(e, 0x93); b4(e, (uint32_t)(OFF_TLB + d));
+}
+
+// PAGING (x->pg): the linear address in eax made an arena offset through the soft TLB, QEMU's softmmu
+// shape -- the entry for its page compared, its permission bits tested, its frame put in. An access
+// crossing into the next page leaves for the interpreter (it may be two frames). A MISS CALLS
+// cpu16_tlb_fill() and probes again; a fill that says the access faults leaves before the instruction,
+// for the interpreter to raise #PF. The call saves what a check may be carried across (r8-r11, rsi,
+// rdi: push_slot()'s new SP, a POP's value); rcx and rdx every check clobbers, and the host's flags
+// were written back before it (spill()). It touches no x87, so a live one stays live.
+static void pg_probe(struct jx *x, unsigned size, int write) {
+    struct em *e = &x->e;
+    uint8_t need = (uint8_t)(x->user ? (write ? CPU16_TLB_UW | CPU16_TLB_D : CPU16_TLB_UR)
+                                     : (write ? CPU16_TLB_SW | CPU16_TLB_D : 0));
+    if (size > 1) {
+        b1(e, 0x89); b1(e, 0xC1);                           // mov ecx, eax
+        b1(e, 0x81); b1(e, 0xE1); b4(e, 0xFFF);             // and ecx, 0xFFF
+        b1(e, 0x81); b1(e, 0xF9); b4(e, 0x1000 - size);     // cmp ecx, 0x1000 - size
+        jcc32(x, 0x7);                                      // ja: into the next page
+    }
+    uint32_t retry = pos(e);
+    b1(e, 0x89); b1(e, 0xC1);                               // mov ecx, eax
+    b1(e, 0xC1); b1(e, 0xE9); b1(e, 12);                    // shr ecx, 12
+    b1(e, 0x0F); b1(e, 0xB6); b1(e, 0xD1);                  // movzx edx, cl: the entry (CPU16_TLB is 256)
+    b1(e, 0x8D); b1(e, 0x14); b1(e, 0x52);                  // lea edx, [rdx + rdx*2]
+    b1(e, 0xFF); b1(e, 0xC1);                               // inc ecx: the page as entries keep it
+    b1(e, 0x3B); tlb_field(e, RCX, 0);                      // cmp ecx, [entry.page]
+    b1(e, 0x0F); b1(e, 0x85); b4(e, 0);                     // jne: a miss
+    uint32_t miss1 = pos(e) - 4, miss2 = 0;
+    if (need) {
+        b1(e, 0x8A); tlb_field(e, RCX, 8);                  // mov cl, [entry.perm]
+        b1(e, 0xF6); b1(e, 0xD1);                           // not cl
+        b1(e, 0xF6); b1(e, 0xC1); b1(e, need);              // test cl, need
+        b1(e, 0x0F); b1(e, 0x85); b4(e, 0);                 // jnz: not allowed yet (a walk sets D, or faults)
+        miss2 = pos(e) - 4;
+    }
+    b1(e, 0x25); b4(e, 0xFFF);                              // and eax, 0xFFF
+    b1(e, 0x0B); tlb_field(e, RAX, 4);                      // or eax, [entry.frame]
+    if (x->c->lin_origin) { b1(e, 0x2D); b4(e, x->c->lin_origin); }   // sub eax, lin_origin
+    b1(e, 0xE9); b4(e, 0);                                  // jmp: done
+    uint32_t done = pos(e) - 4;
+    patch32(e, miss1, pos(e));
+    if (need) patch32(e, miss2, pos(e));
+    static const uint8_t save[] = { 0x50, 0x56, 0x57 };     // push rax, rsi, rdi
+    for (unsigned i = 0; i < sizeof save; i++) b1(e, save[i]);
+    for (int r = 0; r < 4; r++) { b1(e, 0x41); b1(e, 0x50 + r); }   // push r8-r11
+    b1(e, 0x48); b1(e, 0x83); b1(e, 0xEC); b1(e, 8);        // sub rsp, 8: seven pushes, 16-aligned again
+    b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);                  // mov rdi, rbx
+    b1(e, 0x89); b1(e, 0xC6);                               // mov esi, eax
+    b1(e, 0xBA); b4(e, (uint32_t)(write ? 1 : 0) | (x->user ? 2u : 0));   // mov edx, how
+    b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)cpu16_tlb_fill);   // mov rax, cpu16_tlb_fill
+    b1(e, 0xFF); b1(e, 0xD0);                               // call rax
+    b1(e, 0x89); b1(e, 0xC1);                               // mov ecx, eax
+    b1(e, 0x48); b1(e, 0x83); b1(e, 0xC4); b1(e, 8);        // add rsp, 8
+    for (int r = 3; r >= 0; r--) { b1(e, 0x41); b1(e, 0x58 + r); }  // pop r11-r8
+    b1(e, 0x5F); b1(e, 0x5E); b1(e, 0x58);                  // pop rdi, rsi, rax
+    b1(e, 0x85); b1(e, 0xC9);                               // test ecx, ecx
+    jcc32(x, 0x5);                                          // jnz: it faults -- the interpreter's
+    b1(e, 0xE9); b4(e, retry - (pos(e) + 4));               // jmp: probe again
+    patch32(e, done, pos(e));
+}
+
 // The checks for `size` bytes at offset eax in segment s; eax becomes the index from s's base.
 // Every path that fails leaves the block before this instruction. 0: the access can never pass
 // (a limit below the size), and the instruction is not translated.
@@ -680,6 +750,7 @@ static int check(struct jx *x, const struct seg *s, unsigned size, int write) {
     }
     if (!s->arena) return 1;
     if (s->k) { b1(e, 0x05); b4(e, s->k); }                 // add eax, k (mod 2^32, as the linear address)
+    if (x->pg) pg_probe(x, size, write);                    // ...and under paging through the TLB
     b1(e, 0x3D); b4(e, x->c->lin_size - size);              // cmp eax, lin_size - size
     jcc32(x, 0x7);                                          // ja: outside w16's memory
     return check_tail(x, size, write);
@@ -746,6 +817,11 @@ static int check16(struct jx *x, int sr, unsigned size, int write) {
     b1(e, 0x48); b1(e, 0x39); b1(e, 0xD1);                  // cmp rcx, rdx
     jcc32(x, 0x7);                                          // ja: past its reach
     op1(e, 2, 0x03, RAX, &k);                               // add eax, [jseg.k]
+    if (x->pg) {                                            // linear under paging (jit16.c's jseg_of())
+        pg_probe(x, size, write);
+        b1(e, 0x3D); b4(e, x->c->lin_size - size);          // cmp eax, lin_size - size
+        jcc32(x, 0x7);                                      // ja: a frame outside w16's memory
+    }
     return check_tail(x, size, write);
 }
 
@@ -816,7 +892,7 @@ static int pm_sreg_op(const struct jx *x, const struct jop *o) {
 // and NT (fmask()), so stays the interpreter's.
 static int pm_flags_op(const struct jx *x, const struct jop *o) {
     if (x->real) return 0;
-    if (o->op == 0xFA || o->op == 0xFB) return 1;
+    if (o->op == 0xFA || o->op == 0xFB) return !x->outer;   // an outer ring's: #GP above IOPL, the interpreter's
     return !x->c->gpm && o->op == 0x9D && x->b16 && o->o16;
 }
 
@@ -993,6 +1069,10 @@ static int supported(struct jx *x, const struct jop *o) {
         if (!x87_ok(o)) return 0;                    // the interpreter's, called out
         if (x->b16 || !o->has_modrm || o->mod == 3) return 1;
     }
+    // V86 MODE is real mode but for what IOPL guards -- CLI, STI, PUSHF, POPF, IRET, INT n -- and INT3,
+    // which go through the program's IDT to ring 0: all the interpreter's, called out or ending the block.
+    if (x->vm && (op == 0xFA || op == 0xFB || op == 0x9C || op == 0x9D || op == 0xCF || op == 0xCC || op == 0xCD))
+        return 0;
     if (x->b16)
         return pm_far_op(x, o) || pm_sreg_op(x, o) || pm_flags_op(x, o) ||
                supported16(o, x->real && x->rseg && !x->rmixed);
@@ -2358,7 +2438,7 @@ static int seg_setup(struct cpu16 *c, int s, struct seg *g, int reg) {
         if (!c->lin) return 0;
         g->arena = 1;
         g->base = (uint64_t)(uintptr_t)c->lin;
-        g->k = d->lin - c->lin_origin;
+        g->k = c->pg ? d->lin : d->lin - c->lin_origin;     // paging: linear, pg_probe() makes it an arena offset
     } else if (!d->base) {
         return 0;
     } else if (c->lin && d->base >= c->lin && (uint64_t)(d->base - c->lin) + d->limit < c->lin_size) {
@@ -2390,9 +2470,14 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     const struct cpu16_desc *cs = cpu16_seg(c, S_CS);
     if (!cs || cs->kind != (c->real ? D_DATA : D_CODE)) return 0;
     x->real = c->real;
+    x->vm = c->vm;
+    x->outer = c->gpm && c->cpl;
+    x->pg = c->pg;
+    x->user = c->cpl == 3;
     const struct cpu16_desc *ssd = cpu16_seg(c, S_SS);   // jit16.c's ss_big(), the block's key
     x->ssbig = !c->real && !(cs->flags & CPU16_DF_BIG) && ssd && (ssd->flags & CPU16_DF_BIG);
-    x->rseg = c->real && c->lin && c->lin_size >= 0x110000;
+    // V86 mode's paragraphs are linear under paging, each reaching its 64 KiB wherever the arena ends.
+    x->rseg = c->real && c->lin && (c->lin_size >= 0x110000 || (c->vm && c->pg));
     x->rmixed = 0;
     for (int s = 0; s < CPU16_SREGS && x->rseg; s++) {
         uint64_t reach = (uint64_t)c->rm[s].limit + 1;

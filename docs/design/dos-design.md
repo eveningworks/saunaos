@@ -32,8 +32,10 @@ memory manager chooses (below, "The memory manager as built"). **A real
 Windows 3.11 in enhanced mode** is planned in four stages since
 2026-12-12, stage 1 -- rings and V86 mode -- and stage 2 -- paging,
 CONFIG.SYS's `DEVICE=` and the real EMM386 -- built, and stage 3 --
-WIN.COM through WIN386 to Program Manager -- built 2026-12-13 (below,
-"Windows 3.11's own enhanced mode" and "Stage 3 as built").
+WIN.COM through WIN386 to Program Manager -- built 2026-12-13, and stage
+4 -- the JIT under paging, in V86 mode and the outer rings -- the same day
+(below, "Windows 3.11's own enhanced mode", "Stage 3 as built" and "Stage
+4 as built: the JIT under paging").
 
 ## The finding that shapes the plan
 
@@ -2254,8 +2256,9 @@ plan below and stage 1 this session -- once in "Not planned" below.
   driver. (3) Built (below, "Stage 3 as built"): `WIN.COM` to
   `WIN386.EXE` to Program Manager -- the DOS internals DOSMGR reads
   (its INT 2Fh 1607h callouts, the list of lists, the SFT, the CDS), the
-  C side through the page tables, the VGA's registers as trapped OUTs. (4) Speed: the JIT
-  under paging (QEMU's softmmu TLB) and in V86 mode and the outer rings.
+  C side through the page tables, the VGA's registers as trapped OUTs. (4) Built (below, "Stage 4
+  as built: the JIT under paging"): the JIT under paging (QEMU's softmmu TLB) and in V86 mode and
+  the outer rings.
 - **Windows stays the person's own.** The repo ships nothing of it;
   tests that need it are local only, as the reference VM's are.
 
@@ -2297,7 +2300,7 @@ Stage 1 as built:
   fault while changing stacks is a new stop, "double fault" (FAULT_DF),
   where a 386 raises #TS or #DF.
 - **The JIT stays out** of V86 mode and the outer rings
-  (`jit_interp_only()`): their sensitive instructions trap by IOPL,
+  (`jit_interp_only()`, gone with stage 4 below): their sensitive instructions trap by IOPL,
   which no translator here compiles in. Ring 0 is translated as before.
 - **Tests**: `tools/w16/dos/v86mon.asm`, a V86 monitor of our own, in
   `dos16_hostcheck.py` under `--manager himem`, translated and then
@@ -2344,7 +2347,7 @@ milestone in one session.
   physically through `d->mem` here, on the belief that EMM386 and WIN386
   map conventional memory to itself; EMM386 does, WIN386 does not, and
   stage 3 sends them through the page tables too (below).
-- **The JIT stays out while paging is on** (`jit_interp_only()`):
+- **The JIT stays out while paging is on** (`jit_interp_only()`, until stage 4 below):
   translated code reaches the arena by linear address. Under EMM386
   every DOS program runs in V86 mode, interpreted, until stage 4.
 - **Device drivers** (`dos16.c`'s `dos16_device_load()` and
@@ -2586,6 +2589,87 @@ rescan. SaunaOS follows both, smaller.
   window's lock when `w16_dos_folders_gen()` moves (`fold_publish()`), a change is asked of it and made
   between milliseconds by `w16_dos_mount()` (`fold_apply()`), and the main thread reads only the copy --
   as disc changes are made (`disc_apply()`).
+
+## Stage 4 as built: the JIT under paging, in V86 mode and the outer rings (2026-12-13)
+
+Picked 2026-12-13 (all recommended): all three -- paging, then ring 3,
+then V86 mode, each measured -- QEMU's inline TLB, and a boot, a
+workload and the ASUS as the measure. Counted first, on a scratch build
+booting WfW to Program Manager: 79% of its instructions are WIN386's
+32-bit ring 0 (88% at the fastest speed), 20% (11%) the 16-bit ring 3 of
+KRNL386, USER, GDI and the programs, under 1% V86 mode -- and every DOS
+program under the real EMM386 is V86 mode.
+
+- **What real systems do.** QEMU's softmmu compiles a probe of a small
+  TLB into every guest access -- index, compare the page and its
+  permission, add -- and calls a helper on a miss; it chains two
+  translation blocks directly only within one guest page, and empties its
+  jump cache on a TLB flush. DOSBox's dynamic core keeps a host pointer
+  for each of the 4 GiB's pages; Bochs interprets. We follow QEMU, over
+  the soft TLB the interpreter already keeps (stage 2).
+- **The probe** (`jit16_x86.c`'s `pg_probe()`), after a segment check
+  makes the linear address: the entry for its page compared, its
+  permission bits tested -- user ones for CPL 3, D for a store -- and its
+  frame put in, then the arena's bounds, a device's window and the code
+  lines on the physical address, as before. A miss calls
+  `cpu16_tlb_fill()`, which walks as the interpreter walks (A and D set)
+  and probes again; one that faults leaves before the instruction, for
+  the interpreter to raise #PF. An access crossing into the next page is
+  the interpreter's. A 16-bit block's segments are linear under paging
+  (`jit16.c`'s `jseg_of()`), a 32-bit block's base too (`seg_setup()`).
+- **Blocks under paging**: keyed on their code's physical address as
+  before, the mode in the key now naming the CPL and paging
+  (`jit_mode()`); a direct exit is chained only within its linear page
+  (`link()`); a TLB flush or INVLPG is a `cpu16_desc_changed()`, so the
+  jump cache and the fetch window look again. The fetch window is one
+  page under paging, and a jump to another page left it behind: the
+  dispatcher found no code there, and the interpreter ran every block a
+  jump reached on another page (`cpu16_code_at()` moves it now).
+- **V86 mode is real mode** translated -- segment loads and far
+  transfers inline -- but for what IOPL guards: CLI, STI, PUSHF, POPF,
+  IRET and INT n (and INT3, through the IDT) go to the interpreter,
+  called out or ending the block. **An outer ring** is the program's own
+  protected mode as at ring 0, its CLI and STI the interpreter's; segment
+  loads and far transfers were called out there already.
+- **A call-out that faults counts its instruction** (`jit16_callout()`):
+  `run()` counts a faulting instruction, and the call-out had said "not
+  run". Harmless while faults from call-outs were rare; in V86 mode
+  every OUT the I/O bitmap traps -- each VGA write under WIN386 -- left
+  the translated run a step behind, and WfW's memory after 25 s differed
+  from the interpreter's from its 388th millisecond.
+- **Measured** on the dev host at the fastest speed (`dos16_check
+  --cycles max`, a fixed 100 million instructions an emulated second):
+  WfW from `WIN` through Program Manager to 23 emulated seconds, 2.30
+  billion instructions, 42.0 s interpreted and 23.9 s translated (1.75
+  times; 55% of them translated -- the 16-bit ring 3 still leaves its
+  blocks at every segment load, roadmap); Keen 4 under the real EMM386
+  for 30 s, 68.5 s to 24.0 s (2.9 times, 95.5% translated). Exact: `WIN
+  PBRUSH` for 25 s, the clock pinned so that runs repeat, ends with the
+  same memory and picture translated and interpreted, as before this
+  stage. On the ASUS at the fastest speed (`w16 --cycles max --stats`, 60
+  s each): Keen 4 under the real EMM386 12.4 to 23.4 million instructions
+  a second; WfW 5.0 to 7.1 -- 12.6 to 18.1 over its own time, the rest
+  the window's picture of its 640x480 screen, half the wall clock.
+- **Auto speed is Windows' fastest** (`cpu16.c`'s `gpm_outer_stack()`):
+  protected-mode code at an outer ring sets `pe_ever`, as a switch does --
+  the EXEC that loaded KRNL386 from V86 mode had cleared it, WIN386 never
+  switches again, and Windows ran at a 286's 3000 instructions an emulated
+  millisecond. A real-mode game EXEC'd under EMM386 keeps the 286's pace.
+  `wfw_real()`'s mouse scripts start at 4 s instead of 20: Program Manager
+  is up by 2.
+- **Tests**: `tools/w16/dos/pgjit.asm` in `dos16_hostcheck.py`, translated
+  and interpreted: every step's code run 200 times first, then two pages
+  on one TLB entry, D set by a store after a read left the entry clean, a
+  dword across two frames, a jump into a page then mapped onto other code
+  (CR3) and a call into one INVLPG remapped, code changed through a second
+  page; at ring 3 a store into a ring-0 page and CLI above IOPL; in V86
+  mode loads through a mapped page, the ring-0 store, and OUTs the bitmap
+  traps timed by the PIT the same interpreted and translated. Twelve
+  positive controls, all RED; `v86mon`'s V86 CLI and STI loop for the
+  V86 rule.
+- **Not yet** (roadmap): PUSHA and POPA, and V86 mode's CLI, STI, PUSHF
+  and POPF at IOPL 3, are called out; a segment load to another selector
+  still empties the jump cache (`desc_gen`), the 16-bit ring 3's cost.
 
 ## The JIT switch as built (2026-12-12)
 

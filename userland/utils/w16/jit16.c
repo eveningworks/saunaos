@@ -132,6 +132,14 @@ static struct cpu16_jseg jseg_of(const struct cpu16 *c, const struct cpu16_desc 
     struct cpu16_jseg g = { 0, 0, 0 };
     // An expand-down segment keeps no reach: its accesses leave the block for the interpreter's check.
     if (!d || !c->lin || (d->kind != D_DATA && d->kind != D_CODE) || (d->flags & CPU16_DF_DOWN)) return g;
+    if (c->pg && (d->flags & CPU16_DF_LIN)) {
+        // Under paging the base is LINEAR and reaches anywhere: the block's TLB probe makes it an arena offset.
+        uint64_t end = (uint64_t)d->limit + 1;
+        g.k = d->lin;
+        g.rend = end > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)end;
+        g.wend = d->kind == D_DATA ? g.rend : 0;
+        return g;
+    }
     uint64_t k;
     if (d->flags & CPU16_DF_LIN) k = (uint32_t)(d->lin - c->lin_origin);
     else if (d->base && d->base >= c->lin && d->base < c->lin + c->lin_size) k = (uint64_t)(d->base - c->lin);
@@ -388,6 +396,10 @@ static int link(struct cpu16 *c, struct jit16 *j, struct jblock *a, unsigned i, 
     if (!a->b16 && (a->ds != b->ds || a->ss != b->ss || !same_desc(&a->ds_d, &b->ds_d) ||
                     !same_desc(&a->ss_d, &b->ss_d)))
         return 0;
+    // UNDER PAGING ONLY WITHIN ONE LINEAR PAGE (QEMU's goto_tb rule): `a` was entered through a lookup of
+    // its physical code, so a target on the same page is on the same frame however the tables change
+    // later; one on another page may be mapped elsewhere by then, and goes through the lookup.
+    if ((a->mode & JIT_MODE_PG) && (a->cs_d.lin + a->ip) >> 12 != (b->cs_d.lin + b->ip) >> 12) return 0;
     int r = patch_jmp(c, j, a->code + x->at, b->code + b->body);
     if (r < 0) return r == -2 ? -2 : 0;      // -1: not linked, nothing changed
     x->to = b;
@@ -646,7 +658,10 @@ uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t don
     j->st.callout[op & 511]++;
     uint64_t at = c->steps;
     cpu16_jit_step(c);
-    if (c->fault || c->exited) { j->st.callout_exit++; return 2; }
+    // A FAULT IS AN INSTRUCTION RUN: run() counts the one that raised it (its ++steps comes after step()),
+    // so the block counts it too (1) -- a V86 OUT that the I/O bitmap traps, every VGA write under WIN386.
+    // Counted as not run (2), each left the translated run a step behind the interpreter's.
+    if (c->fault || c->exited) { j->st.callout_exit++; return 1; }
     if (c->cut || c->ip != next || c->sreg[S_CS] != cs || (!b16 && (c->sreg[S_DS] != ds || c->sreg[S_SS] != ss)) ||
         c->desc_gen != gen || j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF) ||
         past_fit(c, at)) {
@@ -688,7 +703,7 @@ uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
         j->st.far_declined++;
         return 2;
     }
-    if (c->fault || c->exited) { j->st.far_declined++; return 2; }
+    if (c->fault || c->exited) { j->st.far_declined++; return 1; }   // run, and counted (jit16_callout())
     j->st.far++;
     // A 32-bit block keeps DS's and SS's bases in r12 and r14, a 16-bit one the arena's: on into a
     // block of the same size only. BY THE NEW CS'S DESCRIPTOR: INT n's delivery (pm_deliver()) sets CS
@@ -776,7 +791,7 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
     // program's own protected mode's single-step trap is armed: the interpreter traps after each
     // instruction (cpu16.c run()).
     if (j->off || c->fault || c->exited || (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) ||
-        ((c->real || c->gpm) && (c->flags & F_TF)) || jit_interp_only(c))
+        ((c->real || c->gpm) && (c->flags & F_TF)))
         return 0;
     // BACK TO THE RUN LOOP AT EVERY TICK (CPU16_TICK_STEPS instructions), however many blocks are
     // left to run: the tick is what plays a wave buffer to its end and marks it done, and a game
@@ -795,7 +810,6 @@ int jit16_run(struct cpu16 *c, uint64_t until) {
         if (!b) {
             // The DPMI host's stubs, which a far transfer or INT n taken in a block may reach: never translated.
             if (!c->real && c->bop_cs && c->sreg[S_CS] == c->bop_cs) break;
-            if (jit_interp_only(c)) break;   // a block that ended in V86 mode or an outer ring (an IRET)
             uint32_t avail;
             const uint8_t *host = cpu16_code_at(c, c->ip, &avail);
             if (!host) break;

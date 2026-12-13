@@ -274,19 +274,24 @@ struct cpu16 {
     // clear while it lasts (real mode's addressing and its BOP hold), but every interrupt, exception and
     // IRQ goes through the program's IDT to ring 0 on the TSS's stack, and CLI, STI, PUSHF, POPF, INT n
     // and IRET are IOPL-sensitive, port I/O the I/O bitmap's. Not `v86`, which is real mode's face.
-    // Never translated (jit16.c). docs/design/dos-design.md, "Windows 3.11's own enhanced mode".
+    // Translated as real mode, those left to the interpreter (jit16_x86.c's supported16()).
+    // docs/design/dos-design.md, "Windows 3.11's own enhanced mode".
     uint8_t vm;
     struct cpu16_desc tss;       // LTR's TSS as the 386 caches it: linear base, limit, CPU16_DF_BIG a 386 one
-    uint8_t pe_ever;             // this program switched the CPU itself (speed's auto); EXEC clears it
+    uint8_t pe_ever;             // this program switched the CPU itself, or ran code at an outer ring (speed's auto); EXEC clears it
     uint32_t cr0, cr2, cr3, dr[8];
     // PAGING (CR0.PG, which needs PE: the program's own protected mode and V86 mode; cpu16.c's
     // "paging"). Every linear address the program and the C side use goes through its page tables
     // to a PHYSICAL one, an arena offset from lin_origin; `tlb` keeps the last translations, a
     // direct-mapped soft TLB holding no host pointer (QEMU's softmmu shape), emptied by a CR3 load,
-    // INVLPG and a change of PG or WP. An access whose pages are not physically contiguous goes
-    // through a bounce buffer written back when the instruction ends. Never translated (jit16.c).
+    // INVLPG and a change of PG or WP -- each also a cpu16_desc_changed(), so whatever trusted a
+    // translation while desc_gen stood (the JIT's jump cache, the fetch window) looks again. An access
+    // whose pages are not physically contiguous goes through a bounce buffer written back when the
+    // instruction ends. Translated code probes `tlb` inline (jit16_x86.c's pg_probe()).
     uint8_t pg;
     uint8_t in_bop;              // a host call (the BOP) is running: a page it reaches that is absent is its #PF
+    // An entry: `page` the linear page + 1 (0 empty), `frame` its physical frame, `perm` CPU16_TLB_*
+    // -- what the walk allowed, and whether D is set already. Translated code reads it as laid out.
     struct cpu16_tlb { uint32_t page, frame; uint8_t perm; } tlb[CPU16_TLB];
     struct cpu16_table { uint32_t base; uint16_t limit; } gdtr, idtr;
     uint16_t ldtr, tr;
@@ -398,6 +403,12 @@ void cpu16_pg_commit(struct cpu16 *c);
 // The soft TLB emptied (cpu16.h's `tlb`): after the page tables changed under a translation, as a
 // CR3 load does it -- and after a snapshot is restored.
 void cpu16_tlb_flush(struct cpu16 *c);
+// A TLB entry's perm: user reads, user writes, ring 0's writes (all unless CR0.WP), D set already.
+enum { CPU16_TLB_UR = 1, CPU16_TLB_UW = 2, CPU16_TLB_SW = 4, CPU16_TLB_D = 8 };
+// Translated code's TLB miss: the walk for `lin` (`how` bit 0 a write, bit 1 a user access) filling
+// its entry, A and D set as the interpreter sets them. 0: filled; else the access faults, and the
+// block leaves for the interpreter to raise #PF. Raises nothing itself.
+uint32_t cpu16_tlb_fill(struct cpu16 *c, uint32_t lin, uint32_t how);
 
 // --- for the JIT (jit16.c) ----------------------------------------------------
 
