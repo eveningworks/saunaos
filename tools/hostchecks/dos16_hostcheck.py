@@ -247,6 +247,7 @@ SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c"
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
            "snap16.h", "dossnap16.h", "voodoo16_internal.h", "voodoo16_fetch.h", "voodoo16_modes.h"]
 SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"{W16}/samples/dos/keys.asm",
+           f"{W16}/samples/dos/mousedemo.asm",
            "tools/w16/dos/memtest.asm",
            "tools/w16/dos/keytest.asm", "tools/w16/dos/timertest.asm", "tools/w16/dos/filetest.asm",
            "tools/w16/dos/child.asm", "tools/w16/dos/upcase.asm", "tools/w16/dos/exectest.asm",
@@ -536,8 +537,8 @@ CONTROLS = [
     ("the picture spans the virtual screen, not the range", "mouse16.c",
      "    int nx = m->minx + (int)((long)x * (m->maxx - m->minx + 1) / w);", "    int nx = (int)((long)x * 640 / w);",
      "mouse"),
-    ("a PS/2 packet's y counts down", "mouse16.c", "    if (mdx || mdy) ps2_queue(d, mdx, -mdy);",
-     "    if (mdx || mdy) ps2_queue(d, mdx, mdy);", "mouse"),
+    ("a PS/2 packet's y counts down", "mouse16.c", "    if (pdx || pdy) ps2_queue(d, pdx, -pdy);",
+     "    if (pdx || pdy) ps2_queue(d, pdx, pdy);", "mouse"),
     ("the text cursor is never drawn", "mouse16.c", "        w = (uint16_t)((w & sm) ^ cm);", "        (void)sm; (void)cm;",
      "mouse"),
     ("the arrow ignores its screen mask", "mouse16.c", "            col = (keep ? col : 0) ^ (flip ? all : 0);",
@@ -575,8 +576,8 @@ CONTROLS = [
      "mouseW"),
     ("double speed never doubles", "mouse16.c", "> m->dthresh ? 2 : 1;", "> m->dthresh ? 1 : 1;", "mouseW"),
     ("double speed doubles the mickeys too", "mouse16.c", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
-     "clamp(m->y + sy, m->miny, m->maxy), mdx, mdy);", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
-     "clamp(m->y + sy, m->miny, m->maxy), mdx * k, mdy * k);", "mouseW"),
+     "clamp(m->y + sy, m->miny, m->maxy), mdx, mdy, mdx, mdy);", "moved(d, clamp(m->x + sx, m->minx, m->maxx), "
+     "clamp(m->y + sy, m->miny, m->maxy), mdx * k, mdy * k, mdx * k, mdy * k);", "mouseW"),
     ("the hardware cursor is drawn the software way", "mouse16.c", "        if (m->text_hw) {",
      "        if (0) {", "mouseH"),
     ("the speaker's pulse width is read now, not over the frame", "pc16.c",
@@ -892,6 +893,9 @@ CONTROLS = [
     ("no PS/2 mouse in the equipment word", "bios16.c", "? 0x0027 : 0x0026);", "? 0x0023 : 0x0022);", "ps2aux"),
     ("no INT 15h C0h", "bios16.c", "    case 0xC0:                                                  // ES:BX",
      "    case 0x1C0:                                                 // ES:BX", "ps2aux"),
+    ("an unlocked pointer's PS/2 counts are INT 33h's mickeys", "mouse16.c",
+     "(ny - m->y) * m->ratio_y / 8, pdx, pdy);", "(ny - m->y) * m->ratio_y / 8, (nx - m->x) * m->ratio_x / 8 + 0 * pdx, "
+     "(ny - m->y) * m->ratio_y / 8 + 0 * pdy);", "mouseP"),
     ("the BIOS's IRQ 12 takes no packet from the 8042", "bios16.c",
      "        0xE4, 0x60,                                               // in al,60h: the mouse's byte",
      "        0xB0, 0x00,                                               // in al,60h: the mouse's byte", "mouse"),
@@ -1617,7 +1621,7 @@ def voodoo_checks(exe, files, tmp):
 WHEEL_SCRIPT = "200 wheel 2;400 wheel -3;520 wheel 5;600 move 40 0;800 move 40 0"
 
 
-def mouse_checks(exe, path):
+def mouse_checks(exe, path, mousedemo):
     """mousetest.com's own checks, the text cursor's cell, the arrow's pixels in mode 13h, the WheelAPI
     and double speed, and the hardware text cursor."""
     fails = []
@@ -1660,6 +1664,16 @@ def mouse_checks(exe, path):
         fails.append(("mouseG", f"mouseG: {first}; " + "; ".join(bad)))
     else:
         print(f"  ok  mouseG: the arrow in mode 13h, {len(want)} pixels through its masks")
+    # mousedemo P through the PS/2 BIOS, the pointer unlocked: from the screen's middle (320,100 of the
+    # text screen's 640x200) to (420,150) is 100 counts across and 50 down -- a pixel a count, where INT
+    # 33h's mickeys (16 for 8 rows) would say 100 down.
+    out = subprocess.run([exe, "run", mousedemo, "p", "--mouse", "200 at 320 200 640 400;300 at 420 300 640 400",
+                          "--keys", "{w600}\\e"], capture_output=True, text=True, errors="replace")
+    want = "row 0 PS/2 motion 100 across, 50 down. Buttons 0."
+    if out.returncode or "ended 0" not in out.stdout or want not in out.stdout.splitlines():
+        fails.append(("mouseP", "mouseP: " + " / ".join(out.stdout.splitlines()) + f", not {want!r}"))
+    else:
+        print("  ok  mouseP: an unlocked pointer's PS/2 counts are its motion in pixels, down as across")
     return fails
 
 
@@ -2859,7 +2873,7 @@ def sections(msdos=True):
     out += [(n, is_(n), functools.partial(sec_pestd, n)) for n in ("pestd", "pestmsg")]
     out += [("big", is_("big"), sec_big), ("stop", is_("stop"), sec_stop), ("pmloop", is_("pmloop"), sec_pmloop),
             ("inblock", is_("devloop", "gpmcli"), sec_inblock),
-            ("mouse", lambda k: k.startswith("mouse"), _listed(lambda e, f, t: mouse_checks(e, f["mousetest"]))),
+            ("mouse", lambda k: k.startswith("mouse"), _listed(lambda e, f, t: mouse_checks(e, f["mousetest"], f["mousedemo"]))),
             ("pixels", is_("pixels"), sec_pixels),
             ("gfx", lambda k: k.startswith("gfx"), _listed(lambda e, f, t: gfx_checks(e, f["gfxtest"]))),
             ("latch", is_("latch"), _listed(lambda e, f, t: latch_checks(e, f["latchtest"]))),

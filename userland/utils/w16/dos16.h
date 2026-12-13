@@ -385,6 +385,9 @@ struct dos16_mouse {
     // INT 15h C2h's handler, and the packet the BIOS's IRQ 12 is gathering from port 60h for it.
     uint16_t ps2_off, ps2_seg;
     uint8_t pkt[3], pkt_n;
+    // Where the window's pointer last was, in the virtual screen's pixels: an unlocked pointer's PS/2
+    // counts are its motion there. The screen's middle after a mode set, where Windows puts its arrow.
+    int16_t ps2_px, ps2_py;
 };
 
 // A keyboard layout as the BIOS's INT 9 types it -- KEYB's job on DOS. kbd16.c reads it; keyb16.c
@@ -580,6 +583,7 @@ struct dos16_screen {
     uint8_t cur_start, cur_end; // its scan lines (BDA 40:60), in a 16-line cell
     char prog[9];               // the running program's name, its MCB's ("" for a shell): the title's
     uint8_t mouse_used;         // a program uses the mouse: the window hides the desktop's pointer
+    uint8_t mouse_rel;          // a program drives the PS/2 mouse itself: the window locks the pointer
     uint16_t mouse_warps;       // the program moved the mouse (04h) this many times: the window follows
     uint16_t mouse_at[2], mouse_span[2];   // where the mouse is within its ranges (x, y), and their sizes
     uint32_t pal[256];          // 0xRRGGBB: text's 16 attributes, or graphics' indices

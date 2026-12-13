@@ -132,6 +132,14 @@ static void reset(struct dos16 *d) {
     m->y = (int16_t)((m->maxy + 1) / 2);
 }
 
+// The PS/2 mouse's idea of the pointer: the screen's middle.
+static void ps2_centre(struct dos16 *d) {
+    struct vscreen v;
+    vscreen_of(d, &v);
+    d->mouse.ps2_px = (int16_t)(v.w / 2);
+    d->mouse.ps2_py = (int16_t)(v.h / 2);
+}
+
 void mouse16_init(struct dos16 *d) {
     memset(&d->mouse, 0, sizeof d->mouse);
     reset(d);
@@ -139,11 +147,13 @@ void mouse16_init(struct dos16 *d) {
     d->mouse.owner = 0;
     d->mouse.ps2_rate = 100;
     d->mouse.ps2_res = 2;
+    ps2_centre(d);
 }
 
 void mouse16_mode(struct dos16 *d) {
     full_ranges(d);
     d->mouse.excl_on = 0;
+    ps2_centre(d);
 }
 
 void mouse16_ended(struct dos16 *d, uint16_t psp, uint16_t parent) {
@@ -195,8 +205,8 @@ static void ps2_queue(struct dos16 *d, int dx, int dy) {
     } while (dx || dy);
 }
 
-// The mouse at (nx, ny) after `mdx`, `mdy` mickeys.
-static void moved(struct dos16 *d, int nx, int ny, int mdx, int mdy) {
+// The mouse at (nx, ny) after `mdx`, `mdy` mickeys, and `pdx`, `pdy` PS/2 counts.
+static void moved(struct dos16 *d, int nx, int ny, int mdx, int mdy, int pdx, int pdy) {
     struct dos16_mouse *m = &d->mouse;
     m->mick_x = (int16_t)(m->mick_x + mdx);
     m->mick_y = (int16_t)(m->mick_y + mdy);
@@ -205,7 +215,7 @@ static void moved(struct dos16 *d, int nx, int ny, int mdx, int mdy) {
     if (nx != m->x || ny != m->y || mdx || mdy) m->events |= EV_MOVE;
     m->x = (int16_t)nx;
     m->y = (int16_t)ny;
-    if (mdx || mdy) ps2_queue(d, mdx, -mdy);
+    if (pdx || pdy) ps2_queue(d, pdx, -pdy);
     kick(d);
 }
 
@@ -218,7 +228,16 @@ void mouse16_at(struct dos16 *d, int x, int y, int w, int h) {
     // program narrowed (a game's 0-319) is still reached from edge to edge.
     int nx = m->minx + (int)((long)x * (m->maxx - m->minx + 1) / w);
     int ny = m->miny + (int)((long)y * (m->maxy - m->miny + 1) / h);
-    moved(d, nx, ny, (nx - m->x) * m->ratio_x / 8, (ny - m->y) * m->ratio_y / 8);
+    // The PS/2 counts are the pointer's motion in the screen's pixels, not INT 33h's mickeys, whose
+    // 16 for 8 rows doubled a move down for a driver drawing its own arrow (Windows'): one for one,
+    // that arrow stays under the pointer while the driver does not accelerate.
+    struct vscreen v;
+    vscreen_of(d, &v);
+    int px = (int)((long)x * v.w / w), py = (int)((long)y * v.h / h);
+    int pdx = px - m->ps2_px, pdy = py - m->ps2_py;
+    m->ps2_px = (int16_t)px;
+    m->ps2_py = (int16_t)py;
+    moved(d, nx, ny, (nx - m->x) * m->ratio_x / 8, (ny - m->y) * m->ratio_y / 8, pdx, pdy);
 }
 
 void mouse16_move(struct dos16 *d, int dx, int dy) {
@@ -233,7 +252,7 @@ void mouse16_move(struct dos16 *d, int dx, int dy) {
     int sx = fx / (m->ratio_x ? m->ratio_x : 8), sy = fy / (m->ratio_y ? m->ratio_y : 16);
     m->fx = (int16_t)(fx - sx * (m->ratio_x ? m->ratio_x : 8));
     m->fy = (int16_t)(fy - sy * (m->ratio_y ? m->ratio_y : 16));
-    moved(d, clamp(m->x + sx, m->minx, m->maxx), clamp(m->y + sy, m->miny, m->maxy), mdx, mdy);
+    moved(d, clamp(m->x + sx, m->minx, m->maxx), clamp(m->y + sy, m->miny, m->maxy), mdx, mdy, mdx, mdy);
 }
 
 void mouse16_buttons(struct dos16 *d, unsigned held) {
@@ -693,6 +712,7 @@ int mouse16_int15(struct dos16 *d) {
 void mouse16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     const struct dos16_mouse *m = &d->mouse;
     s->mouse_used = m->used;
+    s->mouse_rel = m->ps2_on;
     s->mouse_warps = m->warps;
     s->mouse_at[0] = (uint16_t)(m->x - m->minx);
     s->mouse_at[1] = (uint16_t)(m->y - m->miny);

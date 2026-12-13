@@ -2817,7 +2817,11 @@ runs first**: a `doom1.wad` with one
   up, Ctrl+F10 writes `dos_lock=off` and then `on`, a Notepad taking the
   focus frees it, and a click on the picture locks it again without the
   program counting it (shown red by a w16 that skips the start lock and
-  passes that click on). With the sample music CD as its disc
+  passes that click on). `mousedemo.com p` (`mouse_ps2`), Seamless but
+  driving the PS/2 mouse through INT 15h C2h, is locked once the pointer
+  is over the picture, its packets moving its top row while the real
+  pointer stays put; Ctrl+F10 frees it and a click on the picture locks it
+  again, keeping no `dos_lock=on`. With the sample music CD as its disc
   (`cd_music`), cdplay.com lists the `.cue`'s tracks as MSCDEX reports
   them and its playing line comes up, dot for dot, and Esc ends it (shown
   red by the same run with `disc1.iso`, which has no audio tracks). Shown red by

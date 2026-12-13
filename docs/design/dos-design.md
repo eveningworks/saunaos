@@ -2491,10 +2491,20 @@ over teaching our INT 33h driver about Windows.
   byte. Read in the host, it bypassed VKD's traps: the VxD had already
   taken the byte from the 8042, and the VM never saw it. The same
   reason as INT 10h's mode set replayed as the guest's OUTs.
-- **The pointer**: the packets carry mickeys, and Windows accelerates and
-  clamps them itself, so the desktop's pointer over the picture drifts from
-  Windows' own; Ctrl+F10's lock (or the program set to Locked) is how to
-  use it.
+- **The pointer is locked for a program driving the PS/2 mouse itself**
+  (`dosapp16.c`'s `lock_wanted()`, picked 2026-12-13 over packets too
+  small to accelerate and seamless 1:1 only): Windows accelerates its
+  packets (at 3.1's default speed anything over 2 counts doubles), so its
+  arrow leaves a seamless pointer -- VirtualBox and QEMU capture a plain
+  PS/2 mouse the same way, absolute pointing needing a guest driver
+  (DOSBox-X ships one for Windows). Once INT 15h C2h or D4h F4h turns it
+  on the window locks as the Locked setting does, over the picture with
+  the focus; Ctrl+F10 frees it, a click on the picture locks it again,
+  and nothing is kept as the program's Mouse setting. Unlocked, an at
+  position's PS/2 counts are its motion in the virtual screen's pixels,
+  starting from the screen's middle after a mode set where Windows puts
+  its arrow -- not INT 33h's mickeys, whose 16 for 8 rows doubled every
+  move down.
 - **Tests**: `tools/w16/dos/ps2aux.asm` (INT 11h's bit, C0h's table, the
   replies through D4h with 64h's bit 5, the packets to a program's own IRQ
   12 handler, none while A7h has the port off); `mousetest.asm`'s PS/2

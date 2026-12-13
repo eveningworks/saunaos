@@ -44,7 +44,8 @@
 //
 // THE MOUSE IS SEAMLESS (the maintainer's pick): over the picture the
 // desktop's pointer is the DOS mouse, hidden once a program uses it so only
-// the DOS cursor shows. Ctrl+F10 locks the pointer for a game that steers by
+// the DOS cursor shows -- except for a program driving the PS/2 mouse
+// itself (Windows' MOUSE.DRV), locked as Locked locks: it accelerates. Ctrl+F10 locks the pointer for a game that steers by
 // motion, and again lets go; so do losing the focus and the program's end.
 // Ctrl+F10's last word is the program's Mouse setting (dos_lock), as Alt+Enter's
 // is its Opens: Locked locks as the program takes the mouse up, and a click on
@@ -214,6 +215,7 @@ static struct {
     int ate[8], nate;             // keys an open menu took the press of: their releases are not the program's
     int focused;                  // only the focused window's cursor blinks
     int mouse_used;               // the shown snapshot's: a program uses the mouse, the pointer hidden
+    int mouse_rel;                // ...and drives the PS/2 mouse itself: the pointer locked
     unsigned shown_warps;         // the program's 04h moves the pointer has followed
     uint16_t mouse_at[2], mouse_span[2];   // where the DOS mouse is in its ranges, x and y
     int inside;                   // the desktop's pointer is over the picture
@@ -734,6 +736,8 @@ static void running_info(void) {
     else snprintf(g.pane_info, sizeof g.pane_info, "%s", mode);
 }
 
+static int lock_wanted(void);
+
 // The status bar's words and the buttons, from the state the thread left.
 static void status(void) {
     pthread_mutex_lock(&g.lock);
@@ -743,7 +747,7 @@ static void status(void) {
         running_info();
     } else if (st == DOS16_RUNNING) {
         snprintf(g.pane_state, sizeof g.pane_state, "%s", g.himem_note ? "Running \xC2\xB7 HIMEM only from now on"
-                 : g_w16_prefs.dos_lock && g.mouse_used ? "Running \xC2\xB7 Click the picture to lock the mouse" : "Running");
+                 : lock_wanted() ? "Running \xC2\xB7 Click the picture to lock the mouse" : "Running");
         running_info();
     } else if (st == DOS16_ENDED) {
         snprintf(g.pane_state, sizeof g.pane_state, "Ended, exit code %d", g.exit_code);
@@ -893,8 +897,11 @@ static void to_own_size(struct uapp *a) {
 static void set_locked(struct uapp *a, int on);
 static int running_now(void);
 
-// A program whose Mouse setting is Locked: the lock is due once it takes the mouse up.
-static int lock_due(void) { return g_w16_prefs.dos_lock && g.mouse_used && !g.locked && running_now(); }
+// The lock is due once a program whose Mouse setting is Locked takes the mouse up -- and for any program
+// driving the PS/2 mouse itself (Windows 3.1's MOUSE.DRV), whose own acceleration takes its arrow away
+// from a seamless pointer, as VirtualBox and QEMU capture a guest's PS/2 mouse.
+static int lock_wanted(void) { return (g_w16_prefs.dos_lock && g.mouse_used) || g.mouse_rel; }
+static int lock_due(void) { return lock_wanted() && !g.locked && running_now(); }
 
 // The lock its start (or a closed snapshot overlay) owes it, taken only with the focus and the pointer
 // over the picture -- never on the frame, the title bar or another window, where a locked pointer would
@@ -1065,8 +1072,9 @@ static int on_tick(struct uapp *a) {
     if (fresh) dos16_screen_copy(&s, &g.shot);
     g.shown_gen = g.gen;
     pthread_mutex_unlock(&g.lock);
-    if (s.mouse_used != g.mouse_used) {               // a program took the mouse up, or ended: the pointer's shape
+    if (s.mouse_used != g.mouse_used || s.mouse_rel != g.mouse_rel) {   // took the mouse up, or ended
         g.mouse_used = s.mouse_used;
+        g.mouse_rel = s.mouse_rel;
         if (g.full && g.mouse_used && g.focused && !g.locked && !ended) {   // fullscreen's lock, as on entering
             set_locked(a, 1);
             g.full_locked = g.locked;

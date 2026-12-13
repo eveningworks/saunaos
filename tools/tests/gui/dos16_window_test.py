@@ -148,6 +148,11 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    through and the Q channel answers. The sheet's data track, musicdisc.iso, is what is mounted; Esc stops the
    music and the program ends. What it sounds like is dos16_hostcheck's (each kind of track's pitch).
 
+23. **A program driving the PS/2 mouse itself** (`mouse_ps2`, Windows 3.1's MOUSE.DRV's way):
+   `mousedemo.com p`, set to Seamless, turns the mouse on through INT 15h C2h, and the window locks the
+   pointer as soon as it is over the picture -- relative motion adds up on its top row, the real pointer
+   stays put; Ctrl+F10 frees it, and a click on the picture locks it again.
+
 `--only CASE ...` runs some cases alone. Every check above reads the picture below the menu bar, at its
 rect from the bar's own reported height.
 
@@ -764,6 +769,56 @@ def mouse_lock(dbg, qmp, res, tmp):
                           "stays put")
             dbg.close_window("untitled")
         qmp.combo(["ctrl", "f10"])
+    finally:
+        dbg.as_user(f"rm -f {conf}")
+        dbg.close_window(title)
+        dbg.warp_cursor(qmp, 1200, 600)                # off any window
+
+
+def mouse_ps2(dbg, qmp, res, tmp):
+    """mousedemo.com p, Seamless, drives the PS/2 mouse itself: locked over the picture, a click relocks."""
+    prog, title = "mousedemo.com", "MOUSEDEMO.COM - DOS"
+    conf = CONF.format(prog)
+    dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+    win = dbg.spawn(f"/bin/w16 {DIR}/{prog} p", title)
+    res.check(f"{prog} p opens its window, set to Seamless", win is not None, "no window")
+    if not win:
+        return
+    c = pic(dbg, title)
+
+    def top():
+        return row_band(screen_of(dbg, qmp, dbg.window(title), tmp, "ps2"), 0)
+
+    def lock_taken():                                  # a small motion no longer moves the real pointer
+        before = dbg.cursor()
+        qmp.move_rel(-2, -2)
+        dbg.settle()
+        return dbg.cursor() == before
+
+    try:
+        poll(lambda: (dbg.window(title) or {}).get("focused"), 10)
+        dbg.warp_cursor(qmp, c["x"] + c["w"] // 2, c["y"] + c["h"] // 2)
+        res.check("a program driving the PS/2 mouse is locked once the pointer is over the picture, though its "
+                  "Mouse setting is Seamless", poll(lock_taken, 10), f"pointer still moves, at {dbg.cursor()}")
+        before, band = dbg.cursor(), top()
+        qmp.move_rel(40, 20)
+        dbg.settle()
+        moved = poll(lambda: differs(top(), band)[0] > 0, 10)
+        res.check("...its packets carry the motion (its top row changes), the real pointer stays put",
+                  moved and dbg.cursor() == before, f"top row changed {moved}, pointer {before} -> {dbg.cursor()}")
+        qmp.combo(["ctrl", "f10"])
+        dbg.settle()
+        res.check("Ctrl+F10 frees it: the real pointer moves again", poll(lambda: not lock_taken(), 10),
+                  f"pointer at {dbg.cursor()}")
+        dbg.warp_cursor(qmp, c["x"] + c["w"] // 3, c["y"] + c["h"] // 3)
+        dbg.settle()
+        qmp.click()
+        dbg.settle()
+        res.check("...and a click on the picture locks it again", poll(lock_taken, 10), f"pointer at {dbg.cursor()}")
+        qmp.combo(["ctrl", "f10"])
+        dbg.settle()
+        res.check("Ctrl+F10 there keeps nothing: the Mouse setting stays Seamless",
+                  "dos_lock=on" not in dbg.as_user(f"cat {conf}"), dbg.as_user(f"cat {conf}"))
     finally:
         dbg.as_user(f"rm -f {conf}")
         dbg.close_window(title)
@@ -1844,7 +1899,7 @@ def jit_switch(dbg, qmp, res, tmp):
         dbg.as_user(f"rm -f {conf}")
 
 
-CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "mouse_lock", "fullscreen",
+CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "mouse_lock", "mouse_ps2", "fullscreen",
          "himem_offer", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate", "cd_music", "jit_switch"]
 
 
@@ -1905,6 +1960,8 @@ def main():
             mouse(dbg, qmp, res, args.tmp)
         if "mouse_lock" in want:
             mouse_lock(dbg, qmp, res, args.tmp)
+        if "mouse_ps2" in want:
+            mouse_ps2(dbg, qmp, res, args.tmp)
         if "fullscreen" in want:
             fullscreen(dbg, qmp, res, args.tmp)
         if "himem_offer" in want:
