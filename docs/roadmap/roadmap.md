@@ -763,7 +763,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] A DOS program's own protected mode has no task switches: a task gate, a TSS as a far target or IRET with NT stops it
 - [ ] DOS: VCPI clients (DOS/4GW) under the real EMM386 -- untried; and its upper memory for DOS=UMB and LOADHIGH
 - [ ] DOS: an installed driver's character device read or written -- only IOCTL answers (EMMXXXX0's detection)
-- [ ] Windows 3.11's own enhanced mode: the mouse -- MOUSE.DRV wants the 8042's PS/2 auxiliary port (D4h, IRQ 12), not modelled
+- [ ] Windows 3.11's own enhanced mode: the mouse -- a PS/2 mouse at the 8042 (D4h, IRQ 12), QEMU's shape, picked 2026-12-13
 - [ ] Windows 3.11's own enhanced mode: a DOS prompt inside it (a DOS virtual machine, windowed or full screen) -- untried
 - [ ] DOS: the SFT in DOS's memory shows no size, position or clusters, and an open past FILES=30 none at all
 - [ ] Windows 3.11's own enhanced mode: SETUP run from the floppy images in a DOS window
