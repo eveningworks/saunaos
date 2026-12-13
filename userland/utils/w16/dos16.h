@@ -158,12 +158,17 @@ struct pc16_pit {
     uint8_t unloaded;           // a control word written, its count not yet: counter 0 raises no IRQ 0
 };
 
-// The 8042 keyboard controller (pc16.c): the bytes the keyboard sent, port 60h's output buffer.
+// The 8042 keyboard controller (pc16.c): the bytes the keyboard and the PS/2 mouse on its auxiliary
+// port sent, port 60h's one output buffer.
 #define PC16_KBQ 64
+#define PC16_AUXQ 96
 struct pc16_kbc {
     uint8_t q[PC16_KBQ];
     unsigned head, n;
+    uint8_t aq[PC16_AUXQ];      // the mouse's bytes (mouse16.c's packets and replies)
+    unsigned ahead, an;
     uint8_t out, obf;           // port 60h's byte, and whether it is unread (64h bit 0)
+    uint8_t out_aux;            // ...and whether it came from the mouse (64h bit 5, IRQ 12)
     uint64_t ready_ns;          // the next byte reaches the output buffer no sooner (emulated ns)
     uint8_t cmd;                // a controller command (64h) waiting for its byte at 60h
     uint8_t kbd_cmd;            // a keyboard command (60h) waiting for its argument
@@ -340,10 +345,10 @@ struct dos16_audio {
 
 struct dos16_shell;
 
-// The mouse driver (mouse16.c), MS MOUSE.COM's INT 33h and the PS/2 BIOS's INT 15h C2h, in the host.
-// Positions are the driver's VIRTUAL screen's (640 wide; a 320-pixel mode's x is doubled, a text
-// cell is 8x8). A program's handlers run from the IRQ 12 stub in the BIOS segment.
-#define MOUSE16_PS2Q 32
+// The mouse driver (mouse16.c), MS MOUSE.COM's INT 33h and the PS/2 BIOS's INT 15h C2h, in the host;
+// and the PS/2 mouse itself, at the 8042's auxiliary port. Positions are the driver's VIRTUAL
+// screen's (640 wide; a 320-pixel mode's x is doubled, a text cell is 8x8). A program's handlers run
+// from the IRQ 12 stub in the BIOS segment.
 struct dos16_mouse {
     uint8_t used;               // a program reset the driver: the window hides the desktop's pointer
     uint8_t disabled;           // 1Fh
@@ -374,11 +379,12 @@ struct dos16_mouse {
     // CuteMouse's WheelAPI: on once a program asks 11h, off at 00h's reset.
     uint8_t wheel_api;
     int16_t wheel;              // notches since a program last read them, + toward the user
-    // INT 15h C2h: the pointing device as the BIOS drives it, its handler, and packets waiting.
-    uint8_t ps2_on, ps2_rate, ps2_res, ps2_scale;
+    // The PS/2 mouse: reporting on, its rate, resolution and scaling -- set by INT 15h C2h or by a
+    // program's own commands through the 8042 (D4h) -- and a command waiting for its argument.
+    uint8_t ps2_on, ps2_rate, ps2_res, ps2_scale, ps2_cmd;
+    // INT 15h C2h's handler, and the packet the BIOS's IRQ 12 is gathering from port 60h for it.
     uint16_t ps2_off, ps2_seg;
-    struct { uint8_t st, x, y; } q[MOUSE16_PS2Q];
-    unsigned qhead, qn;
+    uint8_t pkt[3], pkt_n;
 };
 
 // A keyboard layout as the BIOS's INT 9 types it -- KEYB's job on DOS. kbd16.c reads it; keyb16.c
@@ -662,6 +668,10 @@ int pc16_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *va
 uint8_t pc16_kbc_read(struct dos16 *d);
 // Bytes from the keyboard, queued for port 60h one at a time.
 void pc16_key_bytes(struct dos16 *d, const uint8_t *b, unsigned n);
+// Bytes from the PS/2 mouse, for port 60h with 64h's bit 5 and IRQ 12: all n, or none when they do
+// not fit (a packet is never cut); the mouse's queue emptied (a command, a reset).
+int pc16_aux_bytes(struct dos16 *d, const uint8_t *b, unsigned n);
+void pc16_aux_flush(struct dos16 *d);
 // The CMOS clock's register `reg`, an AT's, from the host's time (also io16.c's).
 uint8_t pc16_cmos(uint8_t reg);
 void dos16_snapshot(const struct dos16 *d, struct dos16_screen *s);
@@ -870,6 +880,7 @@ void mouse16_wheel(struct dos16 *d, int notches);   // + toward the user, as the
 int mouse16_int33(struct dos16 *d);
 int mouse16_int15(struct dos16 *d);              // AH = C2h
 int mouse16_bop(struct dos16 *d, uint8_t n);     // the IRQ 12 stub's questions
+void mouse16_aux_write(struct dos16 *d, uint8_t v);   // a byte to the mouse (8042 command D4h)
 void mouse16_mode(struct dos16 *d);              // a mode set: the ranges are the new screen's
 void mouse16_ended(struct dos16 *d, uint16_t psp, uint16_t parent);   // a program gone, its memory freed
 // The cursor drawn into a snapshot, as the driver would have drawn it into video memory, and where

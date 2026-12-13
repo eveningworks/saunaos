@@ -894,6 +894,7 @@ them by title.
 - [x] A DOS program's own protected mode is CPL 0 alone: a gate, a privilege change or paging stops it
 - [x] Windows 3.11's own enhanced mode, stage 2: paging and CONFIG.SYS's DEVICE= -- the real EMM386.EXE running a DOS game
 - [x] Windows 3.11's own enhanced mode, stage 3: WIN.COM through WIN386.EXE to Program Manager in a DOS window
+- [x] Windows 3.11's own enhanced mode: the mouse -- a PS/2 mouse at the 8042 (D4h, IRQ 12), QEMU's shape, picked 2026-12-13
 
 
 ## Hardware

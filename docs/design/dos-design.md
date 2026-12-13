@@ -278,7 +278,8 @@ the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
   mask; the slave keeps a mask and raises nothing), the 8254's three
   counters (modes 0-5, latches, low/high access, counter 2's OUT in port
   61h with the refresh toggle in bit 4), the 8042 (60h/64h, a keyboard's
-  replies to ED/F2/F3/FF, reset through 64h stops the program), the CMOS
+  replies to ED/F2/F3/FF, reset through 64h stops the program; since
+  2026-12-13 a PS/2 mouse on its auxiliary port too), the CMOS
   clock (`io16.c` shares it) and the VGA's retrace bit from emulated time.
 - **The keyboard** (`kbd16.c`): keys by position from the compositor
   become set-1 scan codes (evdev's 1-88 ARE them; the grey keys E0-
@@ -696,7 +697,9 @@ the speed setting and the JIT's A000 trap.
   segment around a BOP that says whether to call INT 33h's handler and
   with what, then the PS/2 BIOS's with its four words pushed, then the
   EOI to both chips; the other slave lines' default handlers send the
-  pair of EOIs too.
+  pair of EOIs too. Since 2026-12-13 the PS/2 packets come from a mouse
+  at the 8042 (below, "Windows 3.11's mouse as built"), and the handler
+  reads them from port 60h a byte an interrupt.
 - **Tests**: `tools/w16/dos/mousetest.asm` in `dos16_hostcheck.py`, on a
   timeline of host input (`run --mouse`) -- its W tail the wheel and
   double speed, its H tail the hardware cursor -- with positive controls;
@@ -2442,10 +2445,7 @@ guest's handler nested inside its C instead).
   himem`; under our EMM386 WIN.COM finds V86 mode with no VCPI), 16 MB,
   the installed WINDOWS folder on C:, `WIN` at the prompt. Everything under
   WIN386 runs interpreted (stage 4 is the JIT there).
-- **Not yet**: the mouse -- MOUSE.DRV asks INT 33h only for its version
-  (0024h), then wants the PS/2 mouse at the 8042's auxiliary port (D4h,
-  IRQ 12, 64h's bit 5), which only the BIOS's PS/2 calls stand in for here;
-  a DOS prompt inside Windows (a DOS VM, windowed or full
+- **Not yet**: a DOS prompt inside Windows (a DOS VM, windowed or full
   screen) -- DOSMGR is told DOS keeps no instance data (1607h CX=4), so two
   VMs would share the host's PSP and DTA; the SFT's size, position and
   clusters; SETUP from the floppies.
@@ -2458,6 +2458,49 @@ guest's handler nested inside its C instead).
   C:\WINDOWS run by plain WIN to Program Manager, its picture checked
   (`dos16_hostcheck.py`'s `wfw_real()`). Each mechanism with a positive
   control, all RED.
+
+## Windows 3.11's mouse as built (2026-12-13)
+
+Picked 2026-12-13 (recommended): a PS/2 mouse at the 8042, QEMU's shape,
+over teaching our INT 33h driver about Windows.
+
+- **What real systems do.** QEMU's `ps2.c` mouse and 86Box's sit on the
+  8042's auxiliary port: commands through D4h, each answered FAh, replies
+  and three-byte packets in port 60h with 64h's bit 5, IRQ 12 when the
+  command byte's bit 1 allows. SeaBIOS's INT 15h C2h drives that same
+  mouse with D4h commands, and its IRQ 12 handler gathers the packet from
+  port 60h before it calls the program's handler. A BIOS that found a PS/2
+  mouse sets bit 2 of the equipment word.
+- **What MOUSE.DRV needed** (WfW 3.11's, Microsoft Mouse 8.20): INT 15h
+  C0h's configuration table naming an AT (FCh, FAh or F8h), DOS 3 or later,
+  and INT 11h's bit 2 -- without either it gives up before a single C2h
+  call, which is why the first reading took the 8042 for the gap. Then
+  it resets and enables the mouse through INT 15h C2h, its handler a
+  stub it copies into DOS memory. Under WIN386 a VxD takes IRQ 12 and
+  reads 64h and 60h itself in ring 0, then reflects the interrupt into the
+  VM, where VKD traps those ports and hands the VM the byte it took.
+- **The mouse** (`mouse16_aux_write()`): reset (FAh AAh 00h), ID 00h,
+  status, rate, resolution, scaling, enable and disable, defaults, read
+  data; stream mode only (remote and wrap modes are acknowledged and
+  ignored), a command it does not know FEh. Its bytes queue in the 8042
+  (`pc16_aux_bytes()`), a packet whole or not at all; the keyboard's byte
+  goes first when both wait, as QEMU's 8042 picks; A7h holds the mouse's
+  back. INT 15h C2h sets the same mouse, so a program may mix the two.
+- **The BIOS's IRQ 12 reads the 8042 with the guest's own IN** (bios16.c's
+  `int74`): 64h for bits 0 and 5, then 60h, and the BOP is handed the
+  byte. Read in the host, it bypassed VKD's traps: the VxD had already
+  taken the byte from the 8042, and the VM never saw it. The same
+  reason as INT 10h's mode set replayed as the guest's OUTs.
+- **The pointer**: the packets carry mickeys, and Windows accelerates and
+  clamps them itself, so the desktop's pointer over the picture drifts from
+  Windows' own; Ctrl+F10's lock (or the program set to Locked) is how to
+  use it.
+- **Tests**: `tools/w16/dos/ps2aux.asm` (INT 11h's bit, C0h's table, the
+  replies through D4h with 64h's bit 5, the packets to a program's own IRQ
+  12 handler, none while A7h has the port off); `mousetest.asm`'s PS/2
+  BIOS packets, now through the 8042; and, local only, `wfw_real()`
+  double-clicking Program Manager's icon open. Each mechanism with a
+  positive control, all RED.
 
 ## The JIT switch as built (2026-12-12)
 

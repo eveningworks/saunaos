@@ -304,8 +304,23 @@ void pc16_key_bytes(struct dos16 *d, const uint8_t *b, unsigned n) {
     for (unsigned i = 0; i < n; i++) kbq_push(d, b[i], 0);
 }
 
-// The next byte into the output buffer once the last was read and the keyboard's serial line has
-// brought it, raising IRQ 1.
+int pc16_aux_bytes(struct dos16 *d, const uint8_t *b, unsigned n) {
+    struct pc16_kbc *k = &d->kbc;
+    if (k->an + n > PC16_AUXQ) return -1;            // nobody reads them: the oldest stay, as the mouse's did
+    for (unsigned i = 0; i < n; i++) k->aq[(k->ahead + k->an++) % PC16_AUXQ] = b[i];
+    return 0;
+}
+
+void pc16_aux_flush(struct dos16 *d) { d->kbc.an = 0; }
+
+// Bytes waiting that may reach the output buffer: the keyboard's unless ADh disabled it (command
+// byte bit 4), the mouse's unless A7h disabled the auxiliary port (bit 5).
+static int kbd_waiting(const struct pc16_kbc *k) { return k->n && !(k->cmd_byte & 0x10); }
+static int aux_waiting(const struct pc16_kbc *k) { return k->an && !(k->cmd_byte & 0x20); }
+
+// The next byte into the output buffer once the last was read and its device's serial line has
+// brought it, raising IRQ 1 for the keyboard's, IRQ 12 for the mouse's (as the command byte's bits 0
+// and 1 allow) -- the keyboard's first when both wait, as QEMU's 8042 picks.
 static void kbc_update(struct dos16 *d) {
     struct pc16_kbc *k = &d->kbc;
     if (k->obf) return;
@@ -313,19 +328,30 @@ static void kbc_update(struct dos16 *d) {
         k->out = k->reply;
         k->has_reply = 0;
         k->obf = 1;
+        k->out_aux = 0;
         // IRQ 1 as the command byte allows it: not while ADh has the keyboard off -- WIN386's keyboard
         // driver disables it and polls for 20h's answer, and an IRQ 1 for a byte already read stays
         // unanswered, leaving IRQ 1 masked for good (QEMU's 8042 holds it back the same way).
         if ((k->cmd_byte & 0x11) == 0x01) pc16_irq(d, 1);
         return;
     }
-    // A keyboard disabled by ADh (command byte bit 4) keeps its bytes until AEh enables it.
-    if (!k->n || (k->cmd_byte & 0x10) || pc16_now_ns(d) < k->ready_ns) return;
-    k->out = k->q[k->head];
-    k->head = (k->head + 1) % PC16_KBQ;
-    k->n--;
-    k->obf = 1;
-    pc16_irq(d, 1);
+    // A device disabled by ADh or A7h keeps its bytes until AEh or A8h enables it.
+    if (pc16_now_ns(d) < k->ready_ns) return;
+    if (kbd_waiting(k)) {
+        k->out = k->q[k->head];
+        k->head = (k->head + 1) % PC16_KBQ;
+        k->n--;
+        k->obf = 1;
+        k->out_aux = 0;
+        pc16_irq(d, 1);
+    } else if (aux_waiting(k)) {
+        k->out = k->aq[k->ahead];
+        k->ahead = (k->ahead + 1) % PC16_AUXQ;
+        k->an--;
+        k->obf = 1;
+        k->out_aux = 1;
+        if (k->cmd_byte & 0x02) pc16_irq(d, 12);
+    }
 }
 
 // THE NEXT BYTE COMES A WHILE AFTER A READ, not at once: a keyboard sends each byte over its serial
@@ -341,9 +367,20 @@ uint8_t pc16_kbc_read(struct dos16 *d) {
 
 static void kbc_write60(struct dos16 *d, uint8_t v) {
     struct pc16_kbc *k = &d->kbc;
-    if (k->cmd) {                                    // D1h's output port (A20 stays on), 60h's command byte
-        if (k->cmd == 0x60) k->cmd_byte = v;
+    if (k->cmd) {                                    // the byte a controller command waited for
+        uint8_t cmd = k->cmd;
         k->cmd = 0;
+        switch (cmd) {
+        case 0x60: k->cmd_byte = v; break;           // the command byte (D1h's output port: A20 stays on)
+        case 0xD2: kbq_push(d, v, 1); break;         // into the output buffer as if the keyboard sent it
+        case 0xD3: if (k->an < PC16_AUXQ) {          // ...as if the mouse did
+                       k->ahead = (k->ahead + PC16_AUXQ - 1) % PC16_AUXQ;
+                       k->aq[k->ahead] = v;
+                       k->an++;
+                   }
+                   break;
+        case 0xD4: mouse16_aux_write(d, v); break;   // to the mouse
+        }
         return;
     }
     if (k->kbd_cmd) { k->kbd_cmd = 0; kbq_push(d, 0xFA, 1); return; }   // ED's LEDs, F3's rate: acknowledged
@@ -358,13 +395,13 @@ static void kbc_write60(struct dos16 *d, uint8_t v) {
 
 // A command to the controller itself (port 64h), as an AT's 8042 answers it: the answer waits in the
 // output buffer ahead of the keyboard's bytes (WIN386's keyboard driver reads the command byte, 20h,
-// before it starts). The auxiliary device's commands (D3h, D4h) are not modelled: the mouse is the BIOS's.
+// before it starts). D4h sends the next byte at 60h to the PS/2 mouse (mouse16_aux_write()).
 static void kbc_command(struct dos16 *d, uint8_t v) {
     struct pc16_kbc *k = &d->kbc;
     int answer = -1;
     switch (v) {
     case 0x20: answer = k->cmd_byte; break;
-    case 0x60: case 0xD1: k->cmd = v; break;
+    case 0x60: case 0xD1: case 0xD2: case 0xD3: case 0xD4: k->cmd = v; break;
     case 0xA7: k->cmd_byte |= 0x20; break;           // the auxiliary port off and on
     case 0xA8: k->cmd_byte &= (uint8_t)~0x20; break;
     case 0xA9: case 0xAB: answer = 0x00; break;      // the auxiliary and keyboard lines' tests: no fault
@@ -427,7 +464,9 @@ static uint8_t in8(struct dos16 *d, uint16_t port) {
     case 0x20: case 0x21: case 0xA0: case 0xA1: return pic_in(d, port);
     case 0x40: case 0x41: case 0x42: return pit_in(d, port - 0x40u);
     case 0x60: return pc16_kbc_read(d);
-    case 0x64: kbc_update(d); return (uint8_t)(d->kbc.obf | 0x14);   // the system flag; not inhibited
+    case 0x64:                                       // the system flag; not inhibited; the mouse's byte
+        kbc_update(d);
+        return (uint8_t)(d->kbc.obf | (d->kbc.obf && d->kbc.out_aux ? 0x20 : 0) | 0x14);
     case 0x61: {
         // Bit 4 toggles with each DRAM refresh (every 15 us; programs time short delays on it),
         // bit 5 is counter 2's OUT.
@@ -528,8 +567,8 @@ static uint64_t next_due(const struct dos16 *d) {
     uint64_t due = pit0_due(d), sb = sb16_due(d);
     if (sb < due) due = sb;
     if (d->beep_end_ns && d->beep_end_ns < due) due = d->beep_end_ns;
-    if (!d->kbc.obf && d->kbc.n && !(d->kbc.cmd_byte & 0x10) && d->kbc.ready_ns < due)
-        due = d->kbc.ready_ns;                       // the keyboard's next byte
+    if (!d->kbc.obf && (kbd_waiting(&d->kbc) || aux_waiting(&d->kbc)) && d->kbc.ready_ns < due)
+        due = d->kbc.ready_ns;                       // the keyboard's or the mouse's next byte
     return due;
 }
 

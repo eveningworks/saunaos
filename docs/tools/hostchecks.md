@@ -1136,7 +1136,10 @@ the rest in the sweep. Each stays a standalone script with its own
   clamped, and the cursor in the snapshot (`run --cell R,C` for its text
   cell; mode 13h's arrow probed pixel by pixel); the WheelAPI and double
   speed (its W tail), and 0Ah's hardware cursor (its H tail, `run --shape`
-  for the cursor's scan lines). The sound: the shipped
+  for the cursor's scan lines). `tools/w16/dos/ps2aux.asm` covers the PS/2
+  mouse at the 8042's auxiliary port: INT 11h's pointing-device bit, INT 15h
+  C0h's table, the mouse's replies through D4h with 64h's bit 5, its packets
+  to a program's own IRQ 12 handler, none while A7h has the port off. The sound: the shipped
   sample `sbdemo.com` a part a run, its output written out (`run --wav
   FILE`, 48 kHz stereo, every emulated millisecond) and measured -- the
   PC speaker's 1000 Hz, 8-bit DMA's 441 Hz through a single block and
@@ -1236,7 +1239,9 @@ the rest in the sweep. Each stays a standalone script with its own
   folder, no dead-key composition, INT 2Eh's SET in the caller's copy,
   Ctrl+Break unseen, DIR ignoring `/O`, a part record's tail not zeroed,
   29h's keep bits ignored, 59h saying nothing, a find in the disk's case,
-  IRQ 12 never reaching the slave PIC, the picture spanning the virtual
+  IRQ 12 never reaching the slave PIC, the BIOS's IRQ 12 taking no packet from the 8042, the mouse's
+  byte without 64h's bit 5, A7h holding nothing back, no ID for F2h, no pointing device in the
+  equipment word, no INT 15h C0h, the picture spanning the virtual
   screen rather than the range, a PS/2 packet's y counting down, the text
   cursor never drawn, the arrow ignoring its screen mask, a speaker never
   high, DMA ignoring its page, a block raising no interrupt, auto-init

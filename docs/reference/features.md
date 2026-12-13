@@ -647,8 +647,9 @@ into Trinsic with its music, as **Serpent Isle** does past its ship's landing, a
 and PMODE/W's own raw switch, their code translated as the rest is -- rings 0 to 3, call gates and
 V86 mode under a program's own monitor too, and paging. **Windows for Workgroups 3.11 itself** runs in a
 DOS window in 386 enhanced mode: `WIN` from your own installed WINDOWS folder on C:, with the program's
-memory manager HIMEM only, starts WIN386 and reaches Program Manager, driven by the keyboard -- interpreted, so slowly; no mouse
-and no DOS prompt inside it yet.
+memory manager HIMEM only, starts WIN386 and reaches Program Manager, driven by the keyboard and the mouse (its own MOUSE.DRV on
+a PS/2 mouse at the emulated 8042; Ctrl+F10 locks the pointer to the window) -- interpreted, so slowly;
+no DOS prompt inside it yet.
 **A `CONFIG.SYS` on C:** loads its `DEVICE=` drivers when the window starts (and `DEVLOAD` at the prompt):
 Microsoft's own **EMM386.EXE** runs under the `himem` memory manager, its EMS and V86 mode, **Commander Keen 4**
 playing under it. **Comanche: Maximum

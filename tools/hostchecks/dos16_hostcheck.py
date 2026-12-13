@@ -99,7 +99,8 @@ What it asserts:
     named, one whose INIT's output is redirected; tools/w16/dos/bmove.asm, INT 15h 87h's block move
     into an XMS block read back through XMS's own move, and one past memory refused
   - WINDOWS 3.11'S ENHANCED MODE, when the reference VM's disk is here (local only): its C:\\WINDOWS run by
-    plain WIN through WIN386 to Program Manager, its picture checked
+    plain WIN through WIN386 to Program Manager, its picture checked, then its icon double-clicked open
+    by MOUSE.DRV's PS/2 mouse
   - THE REAL EMM386 (WfW 3.11's), when ~/CodingProjects/saunaos-other's copy is here (local only):
     from CONFIG.SYS under himem, V86 mode as the reference VM read it, emstest through its EMS, and
     Commander Keen 4 played into its world map under it
@@ -116,7 +117,11 @@ What it asserts:
     mode 13h through its screen and cursor masks; its W tail the WheelAPI (11h,
     a handler's BH, 03h's once, 05h's FFFFh) and double speed (the cursor
     doubled above 13h's threshold only, the mickeys never), its H tail 0Ah's
-    hardware cursor as the VGA's, at the mouse, in the BIOS's scan lines
+    hardware cursor as the VGA's, at the mouse, in the BIOS's scan lines; and
+    tools/w16/dos/ps2aux.asm, the PS/2 mouse at the 8042's auxiliary port --
+    INT 11h's bit and INT 15h C0h's table, its replies through D4h with 64h's
+    bit 5, its packets to a program's own IRQ 12 handler, none while A7h has
+    the port off
   - SOUND (sb16.c, dma16.c, audio16.c, pc16.c's speaker): the shipped sample
     userland/utils/w16/samples/dos/sbdemo.asm a part a run, its output written
     by `run --wav` and measured here -- the speaker's 1000 Hz, 8-bit DMA's
@@ -260,7 +265,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm",
            "tools/w16/dos/voodoo.asm", "tools/w16/dos/tmpfile.asm", "tools/w16/dos/devloop.asm",
            "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm",
-           "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm"]
+           "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm", "tools/w16/dos/ps2aux.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -878,6 +883,18 @@ CONTROLS = [
      "    for (int k = 0; k < 0; k++) {\n        uint8_t *e = dos16_lin(", "dosint"),
     ("a CHDIR leaves the CDS as it was", "dos16.c",
      "    if (d->cds_gen != w16_dos_folders_gen() && !c->fault) cds_sync(d);", "    (void)0;", "dosint"),
+    ("the mouse's byte without 64h's bit 5", "pc16.c", "(d->kbc.obf && d->kbc.out_aux ? 0x20 : 0)", "0",
+     "ps2aux"),
+    ("A7h holds back none of the mouse's bytes", "pc16.c",
+     "return k->an && !(k->cmd_byte & 0x20); }", "return k->an != 0; }", "ps2aux"),
+    ("the mouse answers F2h with no ID", "mouse16.c", "    case 0xF2: r[1] = 0x00; n = 2; break;",
+     "    case 0xF2: break;", "ps2aux"),
+    ("no PS/2 mouse in the equipment word", "bios16.c", "? 0x0027 : 0x0026);", "? 0x0023 : 0x0022);", "ps2aux"),
+    ("no INT 15h C0h", "bios16.c", "    case 0xC0:                                                  // ES:BX",
+     "    case 0x1C0:                                                 // ES:BX", "ps2aux"),
+    ("the BIOS's IRQ 12 takes no packet from the 8042", "bios16.c",
+     "        0xE4, 0x60,                                               // in al,60h: the mouse's byte",
+     "        0xB0, 0x00,                                               // in al,60h: the mouse's byte", "mouse"),
     ("the 8042 ignores 20h", "pc16.c", "    case 0x20: answer = k->cmd_byte; break;", "    case 0x20: break;", "dosint"),
     ("a disabled keyboard's 8042 raises IRQ 1", "pc16.c", "        if ((k->cmd_byte & 0x11) == 0x01) pc16_irq(d, 1);",
      "        if (k->cmd_byte & 0x01) pc16_irq(d, 1);", "dosint"),
@@ -967,6 +984,7 @@ EXPECT = {
     "helloexe": ("ended 7", ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"], (3, 0)),
     "memtest": ("ended 0", ["MEM OK"], (0, 6)),
     "dosint": ("ended 0", ["DOSINT OK"], (0, 9)),
+    "ps2aux": ("ended 0", ["PS2 OK"], (0, 6)),
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
     "synctest": ("ended 0", ["SYNC OK"], (1, 0)),
@@ -1140,6 +1158,8 @@ SHELL = {
 }
 ARGS = {
     "helloexe": ["one two"],
+    # moved after it has turned the mouse on: a packet each, then one held behind A7h (ps2aux.asm)
+    "ps2aux": ["--mouse", "300 move 10 -5;500 btn 1;900 move 3 3"],
     "ctrlc": ["t: c:", "--keys", "^ca^cb^c"],
     "crit": ["--d", "(no disc)"],                     # D: a CD-ROM drive with no disc in it
     "cdro": ["--cd", "@cdrodir", "--d", "@cdrodir"],  # D: a CD-ROM drive over a writable folder
@@ -2368,10 +2388,18 @@ def emm386_real(exe, tmp, fail):
         print(f"  ok  Keen 4 under the real EMM386: 30 s into its world map, EGA ({seen} colours)")
 
 
+# Windows 3.11's pointer, at Program Manager: thrown to the bottom-left corner, up and right onto its
+# icon in steps its acceleration leaves alone, and a double click.
+WFW_MOUSE = ";".join(["20100 move -300 300", "20120 move -300 300"] +
+                     [f"{20200 + 20 * i} move 3 -4" for i in range(13)] +
+                     ["20560 btn 1", "20610 btn 0", "20710 btn 1", "20760 btn 0"])
+
+
 def wfw_real(exe, tmp, fail):
     """Windows for Workgroups 3.11 in 386 enhanced mode, from the reference VM's own C:\\WINDOWS, when it is
     here: plain WIN (its logo too) through WIN386 -- paging, V86 mode, the VxDs, DOSMGR's look at DOS --
-    to Program Manager, minimized as its PROGMAN.INI keeps it: the grey desktop, its icon's blue caption."""
+    to Program Manager, minimized as its PROGMAN.INI keeps it: the grey desktop, its icon's blue caption;
+    then its MOUSE.DRV's PS/2 mouse, through VKD's ports, double-clicks the icon open."""
     if not os.path.exists(REF_IMG) or not shutil.which("mcopy"):
         print(f"  --  Windows 3.11's enhanced mode: SKIPPED -- {REF_IMG} or mtools is not here (Microsoft's files stay local)")
         return
@@ -2382,13 +2410,14 @@ def wfw_real(exe, tmp, fail):
     with open(os.path.join(d, "GO.BAT"), "w", newline="") as fh:
         fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN\r\n")
     ppm = os.path.join(tmp, "wfw.ppm")
-    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "25000",
-                          "--ppm", ppm], capture_output=True, text=True, errors="replace")
+    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "23000",
+                          "--ppm", ppm, "--every", "20000", "--mouse", WFW_MOUSE],
+                         capture_output=True, text=True, errors="replace")
     frames = read_ppms(ppm) if os.path.exists(ppm) else []
-    if not frames or frames[-1][0] != 640 or len(frames[-1][1]) != 640 * 480 * 3:
-        fail("wfw", "Windows 3.11 drew no 640x480 picture:\n  " + "\n  ".join(out.stdout.splitlines()[:8]))
+    if len(frames) < 2 or any(f[0] != 640 or len(f[1]) != 640 * 480 * 3 for f in frames[-2:]):
+        fail("wfw", "Windows 3.11 drew no 640x480 pictures:\n  " + "\n  ".join(out.stdout.splitlines()[:8]))
         return
-    w, px = frames[-1]
+    w, px = frames[-2]
     h = len(px) // (w * 3)
     at = lambda x, y: bytes(px[(y * w + x) * 3:(y * w + x) * 3 + 3])
     desk = sum(1 for i in range(0, len(px), 3) if px[i:i + 3] == b"\xc3\xc7\xcb")
@@ -2398,8 +2427,16 @@ def wfw_real(exe, tmp, fail):
             or white < 150):
         fail("wfw", f"Windows 3.11 to Program Manager: desktop {desk} of {w * h} pixels, its caption {blue} blue "
                     f"{white} white:\n  " + "\n  ".join(out.stdout.splitlines()[:8]))
+        return
+    print("  ok  Windows 3.11's enhanced mode: WIN through WIN386 to Program Manager, minimized as PROGMAN.INI says")
+    px = frames[-1][1]                                 # the double click's: its window open, the caption blue
+    caption = sum(1 for x in range(100, 540) if at(x, 61) == b"\x00\x00\xaa")
+    inside = sum(1 for x in range(80, 480) for y in range(110, 280) if at(x, y) == b"\xff\xff\xff")
+    if caption < 350 or inside < 50000:
+        fail("wfw", f"Windows 3.11's mouse: no Program Manager after a double click on its icon -- caption {caption} "
+                    f"of 440 blue, {inside} of 68000 white inside")
     else:
-        print("  ok  Windows 3.11's enhanced mode: WIN through WIN386 to Program Manager, minimized as PROGMAN.INI says")
+        print("  ok  Windows 3.11's mouse: MOUSE.DRV's PS/2 mouse through VKD double-clicks Program Manager open")
 
 
 def msdos_tools(exe, tmp, fail):

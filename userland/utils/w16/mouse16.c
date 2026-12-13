@@ -11,9 +11,15 @@
 //
 // A program's handlers run from IRQ 12's guest stub (bios16_init()): the stub
 // asks mouse16_bop() whether to call INT 33h's handler and with what, then
-// the PS/2 BIOS's. THE CURSOR IS NEVER WRITTEN INTO VIDEO MEMORY: the driver
-// keeps its state and mouse16_snapshot() draws it into the picture the window
-// shows, so a program reading the screen back never finds it there.
+// the PS/2 BIOS's. THE PS/2 MOUSE ITSELF SITS ON THE 8042's AUXILIARY PORT
+// (pc16.c): its packets and replies go through port 60h with IRQ 12, and the
+// BIOS's INT 15h C2h drives that same mouse, its IRQ 12 gathering the packet
+// from port 60h as SeaBIOS's does -- so a program that hooks IRQ 12 and reads
+// the 8042 itself (Windows 3.1's MOUSE.DRV) gets the same bytes.
+//
+// THE CURSOR IS NEVER WRITTEN INTO VIDEO MEMORY: the driver keeps its state
+// and mouse16_snapshot() draws it into the picture the window shows, so a
+// program reading the screen back never finds it there.
 //
 // DOUBLE SPEED (13h) DOUBLES ONLY RELATIVE MOTION: with the pointer locked
 // (mouse16_move) the cursor moves twice as far above the threshold, as
@@ -149,7 +155,8 @@ void mouse16_ended(struct dos16 *d, uint16_t psp, uint16_t parent) {
     memset(m->alt, 0, sizeof m->alt);
     m->ps2_on = 0;
     m->ps2_off = m->ps2_seg = 0;
-    m->qn = 0;
+    m->pkt_n = 0;
+    pc16_aux_flush(d);
     m->events = 0;
     if (command16_is_shell(d, parent)) {
         m->show = -1;
@@ -162,10 +169,11 @@ void mouse16_ended(struct dos16 *d, uint16_t psp, uint16_t parent) {
 
 // --- input from the window ----------------------------------------------------
 
-// IRQ 12 raised when a handler has something to hear.
+// IRQ 12 raised when INT 33h's handlers have something to hear (the PS/2 packets raise their own
+// through the 8042).
 static void kick(struct dos16 *d) {
     struct dos16_mouse *m = &d->mouse;
-    int want = m->qn && m->ps2_on && (m->ps2_off || m->ps2_seg);
+    int want = 0;
     if (!m->disabled && m->events) {
         want |= (m->h_off || m->h_seg) && (m->events & m->mask);
         for (int i = 0; i < 3; i++) want |= (m->alt[i].off || m->alt[i].seg) && (m->events & m->alt[i].mask & 0x1F);
@@ -181,12 +189,9 @@ static void ps2_queue(struct dos16 *d, int dx, int dy) {
         int px = dx > 255 ? 255 : dx < -255 ? -255 : dx, py = dy > 255 ? 255 : dy < -255 ? -255 : dy;
         dx -= px;
         dy -= py;
-        if (m->qn == MOUSE16_PS2Q) return;           // the program is not reading them: the oldest stay
-        unsigned i = (m->qhead + m->qn++) % MOUSE16_PS2Q;
-        m->q[i].st = (uint8_t)(0x08 | (m->buttons & 1) | (m->buttons & 2) | (m->buttons & 4) |
-                               (px < 0 ? 0x10 : 0) | (py < 0 ? 0x20 : 0));
-        m->q[i].x = (uint8_t)px;
-        m->q[i].y = (uint8_t)py;
+        const uint8_t pkt[3] = { (uint8_t)(0x08 | (m->buttons & 7) | (px < 0 ? 0x10 : 0) | (py < 0 ? 0x20 : 0)),
+                                 (uint8_t)px, (uint8_t)py };
+        if (pc16_aux_bytes(d, pkt, 3) < 0) return;   // the program is not reading them
     } while (dx || dy);
 }
 
@@ -313,18 +318,21 @@ int mouse16_bop(struct dos16 *d, uint8_t n) {
         c->r[R_BP].w = 1;
         return 0;
     }
-    if (n == 1) {                                     // the PS/2 BIOS's handler: one packet an interrupt
-        if (!m->qn || !m->ps2_on || !(m->ps2_off || m->ps2_seg)) return 0;
-        unsigned i = m->qhead;
-        m->qhead = (m->qhead + 1) % MOUSE16_PS2Q;
-        m->qn--;
+    if (n == 1) {                                     // the PS/2 BIOS's: AL the stub read at 60h; the third calls
+        uint8_t b = (uint8_t)c->r[R_AX].w;
+        if (!m->ps2_on || !(m->ps2_off || m->ps2_seg) || (!m->pkt_n && !(b & 0x08))) {
+            m->pkt_n = 0;                             // nobody to hear it, or out of step: a first byte has bit 3
+            return 0;
+        }
+        m->pkt[m->pkt_n++] = b;
+        if (m->pkt_n < 3) return 0;
+        m->pkt_n = 0;
         far_ptr(d, DOS16_MOUSE_HPS2, m->ps2_off, m->ps2_seg);
-        c->r[R_AX].w = m->q[i].st;
-        c->r[R_BX].w = m->q[i].x;
-        c->r[R_CX].w = m->q[i].y;
+        c->r[R_AX].w = m->pkt[0];
+        c->r[R_BX].w = m->pkt[1];
+        c->r[R_CX].w = m->pkt[2];
         c->r[R_DX].w = 0;
         c->r[R_BP].w = 1;
-        if (m->qn) pc16_irq(d, 12);                   // the rest after this one's EOI
         return 0;
     }
     cpu16_set_fault(c, FAULT_INT, "an unknown mouse host call");
@@ -565,6 +573,64 @@ int mouse16_int33(struct dos16 *d) {
 
 // --- INT 15h C2h ---------------------------------------------------------------------
 
+// The mouse as it resets (FFh), takes its defaults (F6h) or the BIOS initialises it: not reporting,
+// 100 a second, 4 counts a millimetre, 1:1 -- and whatever it had still to send gone.
+static void ps2_defaults(struct dos16 *d) {
+    struct dos16_mouse *m = &d->mouse;
+    m->ps2_on = 0;
+    m->ps2_rate = 100;
+    m->ps2_res = 2;
+    m->ps2_scale = 0;
+    m->ps2_cmd = 0;
+    m->pkt_n = 0;
+    pc16_aux_flush(d);
+}
+
+// A byte to the mouse through the 8042 (D4h), as a PS/2 mouse answers it (QEMU's ps2.c): FAh for
+// each, FEh for one it does not know. Its queue empties first -- the replies are what the program
+// waits for.
+void mouse16_aux_write(struct dos16 *d, uint8_t v) {
+    struct dos16_mouse *m = &d->mouse;
+    uint8_t r[4] = { 0xFA }, n = 1;
+    pc16_aux_flush(d);
+    if (m->ps2_cmd) {                                 // E8h's resolution or F3h's rate
+        if (m->ps2_cmd == 0xE8) m->ps2_res = v & 3;
+        else m->ps2_rate = v;
+        m->ps2_cmd = 0;
+        pc16_aux_bytes(d, r, n);
+        return;
+    }
+    switch (v) {
+    case 0xE6: m->ps2_scale = 0; break;
+    case 0xE7: m->ps2_scale = 1; break;
+    case 0xE8: case 0xF3: m->ps2_cmd = v; break;
+    case 0xE9:                                        // status: stream mode, on, scaling, L M R; resolution, rate
+        r[1] = (uint8_t)((m->ps2_on ? 0x20 : 0) | (m->ps2_scale ? 0x10 : 0) | (m->buttons & 1 ? 4 : 0) |
+                         (m->buttons & 4 ? 2 : 0) | (m->buttons & 2 ? 1 : 0));
+        r[2] = m->ps2_res;
+        r[3] = m->ps2_rate;
+        n = 4;
+        break;
+    case 0xEA: case 0xF0: case 0xEC: case 0xEE: break;   // stream, remote and wrap modes: streams always
+    case 0xEB:                                        // read data: a packet of no motion
+        r[1] = (uint8_t)(0x08 | (m->buttons & 7));
+        r[2] = r[3] = 0;
+        n = 4;
+        break;
+    case 0xF2: r[1] = 0x00; n = 2; break;             // its ID: a standard mouse
+    case 0xF4:
+        m->ps2_on = 1;
+        m->used = 1;
+        dos16_used(d, DOS16_USE_MOUSE, 0);
+        break;
+    case 0xF5: m->ps2_on = 0; break;
+    case 0xF6: ps2_defaults(d); break;
+    case 0xFF: ps2_defaults(d); r[1] = 0xAA; r[2] = 0x00; n = 3; break;   // passed its self-test
+    default: r[0] = 0xFE; break;
+    }
+    pc16_aux_bytes(d, r, n);
+}
+
 // The pointing device as the PS/2 BIOS drives it: CF and AH say how a call went (00h, or 01h a bad
 // function, 02h bad input, 05h no handler for an enable).
 static int ps2_ret(struct dos16 *d, uint8_t ah) {
@@ -583,15 +649,12 @@ int mouse16_int15(struct dos16 *d) {
         if (bh > 1) return ps2_ret(d, 0x02);
         if (bh && !m->ps2_off && !m->ps2_seg) return ps2_ret(d, 0x05);
         m->ps2_on = bh;
-        m->qn = 0;
+        m->pkt_n = 0;
+        pc16_aux_flush(d);
         if (bh) { m->used = 1; dos16_used(d, DOS16_USE_MOUSE, 0); }
         return ps2_ret(d, 0);
     case 0x01:                                        // reset: disabled, the defaults, its ID and AAh
-        m->ps2_on = 0;
-        m->qn = 0;
-        m->ps2_rate = 100;
-        m->ps2_res = 2;
-        m->ps2_scale = 0;
+        ps2_defaults(d);
         BX = 0x00AA;
         return ps2_ret(d, 0);
     case 0x02: m->ps2_rate = bh; return ps2_ret(d, 0);
@@ -602,8 +665,7 @@ int mouse16_int15(struct dos16 *d) {
     case 0x04: BX = (uint16_t)(BX & 0xFF); return ps2_ret(d, 0);   // a standard mouse: ID 00h
     case 0x05:                                        // initialised for BH-byte packets: disabled
         if (bh < 1 || bh > 8) return ps2_ret(d, 0x02);
-        m->ps2_on = 0;
-        m->qn = 0;
+        ps2_defaults(d);
         return ps2_ret(d, 0);
     case 0x06:
         if (bh == 0) {                                // the status: buttons, scaling, enabled; resolution, rate

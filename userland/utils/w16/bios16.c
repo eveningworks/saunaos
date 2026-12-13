@@ -32,6 +32,7 @@
 #define DPT_OFF  0xD030u            // F000:D030: INT 1Eh's diskette parameter table, a 1.44 MB drive's
 #define CGA_FONT_OFF 0xFA6Eu        // F000:FA6E: the 8x8 font's first 128 characters, at the IBM ROM's address
 #define INT10_OFF 0x9000u           // F000:9000: INT 10h's handler, its BOP then the register writes it left
+#define CONFIG_OFF 0xE6F5u          // F000:E6F5: INT 15h C0h's configuration table, at the IBM ROM's address
 #define INT10_N   0x903Eu           // ...their count (0 for every call but a mode set)
 #define INT10_TBL 0x9040u           // ...and 3-byte (port, value) entries up to the 8x16 font
 #define INT10_CAP ((FONT_OFF - INT10_TBL) / 3)
@@ -101,18 +102,22 @@ void bios16_init(struct dos16 *d) {
     memcpy(bios + INT10_OFF, int10, sizeof int10);
     wr16(d, 0x10 * 4, INT10_OFF);
     // The mouse's IRQ 12, guest code too: a program's handler is a far call from it, INT 33h's with the
-    // registers the BOP set (BP nonzero: call it), then the PS/2 BIOS's with its four words pushed.
+    // registers the BOP set (BP nonzero: call it), then the PS/2 BIOS's with its four words pushed once
+    // the BOP has the packet's third byte. THE 8042 IS READ WITH THE GUEST's OWN IN: under Windows'
+    // enhanced mode VKD traps ports 64h and 60h and hands the VM the mouse's byte its VxD took.
     static const uint8_t int74[] = {
         0x1E, 0x06, 0x50, 0x53, 0x51, 0x52, 0x56, 0x57, 0x55,    // push ds es ax bx cx dx si di bp
         0xC4, 0xC4, DOS16_BOP_MOUSE, 0x00,                        // BOP: INT 33h's handler?
         0x85, 0xED, 0x74, 0x05,                                   // test bp,bp; jz +5
         0x2E, 0xFF, 0x1E, DOS16_MOUSE_H33 & 0xFF, DOS16_MOUSE_H33 >> 8,     // call far [cs:H33]
-        0xC4, 0xC4, DOS16_BOP_MOUSE, 0x01,                        // BOP: the PS/2 BIOS's?
+        0xE4, 0x64, 0x24, 0x21, 0x3C, 0x21, 0x75, 0x16,           // in al,64h; and al,21h; cmp al,21h; jne eoi
+        0xE4, 0x60,                                               // in al,60h: the mouse's byte
+        0xC4, 0xC4, DOS16_BOP_MOUSE, 0x01,                        // BOP: a packet for the PS/2 BIOS's?
         0x85, 0xED, 0x74, 0x0C,                                   // test bp,bp; jz +12
         0x50, 0x53, 0x51, 0x52,                                   // push ax bx cx dx: status, x, y, 0
         0x2E, 0xFF, 0x1E, DOS16_MOUSE_HPS2 & 0xFF, DOS16_MOUSE_HPS2 >> 8,   // call far [cs:HPS2]
         0x83, 0xC4, 0x08,                                         // add sp,8
-        0xB0, 0x20, 0xE6, 0xA0, 0xE6, 0x20,                       // mov al,20h; out A0h,al; out 20h,al
+        0xB0, 0x20, 0xE6, 0xA0, 0xE6, 0x20,                       // eoi: mov al,20h; out A0h,al; out 20h,al
         0x5D, 0x5F, 0x5E, 0x5A, 0x59, 0x5B, 0x58, 0x07, 0x1F,    // pop bp di si dx cx bx ax es ds
         0xCF };
     _Static_assert(DOS16_MOUSE_STUB + sizeof int74 <= DOS16_MOUSE_H33, "the IRQ 12 stub fits below its pointers");
@@ -138,6 +143,10 @@ void bios16_init(struct dos16 *d) {
     // gap, fill byte, head settle, motor start.
     static const uint8_t dpt[11] = { 0xAF, 0x02, 0x25, 0x02, 0x12, 0x1B, 0xFF, 0x6C, 0xF6, 0x0F, 0x08 };
     memcpy(bios + DPT_OFF, dpt, sizeof dpt);
+    // INT 15h C0h's configuration table: its length, an AT (FCh, submodel 0, revision 0), a second 8259
+    // and the real-time clock -- what Windows 3.1's MOUSE.DRV reads before it looks for a PS/2 mouse.
+    static const uint8_t config[10] = { 0x08, 0x00, 0xFC, 0x00, 0x00, 0x60 };
+    memcpy(bios + CONFIG_OFF, config, sizeof config);
     wr16(d, 0x1E * 4, DPT_OFF);
     wr16(d, 0x1E * 4 + 2, DOS16_BIOS_SEG);
     dosdpmi16_stubs(bios);
@@ -148,9 +157,9 @@ void bios16_init(struct dos16 *d) {
     memcpy(bios + 0xFFF5, "12/02/26", 8);          // the ROM's date, where programs look for it
 
     memset(lin(d, BDA(0), 0x100), 0, 0x100);
-    // Equipment: an x87, 80x25 colour, and a floppy drive while A: holds one (dosapp16.c sets bit 0
-    // when one goes in later).
-    wr16(d, BDA(0x10), w16_drive_root('A') ? 0x0023 : 0x0022);
+    // Equipment: an x87, a PS/2 mouse, 80x25 colour, and a floppy drive while A: holds one (dosapp16.c
+    // sets bit 0 when one goes in later).
+    wr16(d, BDA(0x10), w16_drive_root('A') ? 0x0027 : 0x0026);
     wr16(d, BDA(0x13), 640);                       // conventional memory, KiB
     dos16_wr8(d, BDA(0x49), 3);                    // video mode
     wr16(d, BDA(0x4A), DOS16_COLS);
@@ -721,14 +730,21 @@ static int block_move(struct dos16 *d) {
     return 0;
 }
 
-// INT 15h, the AT's system services: the block move, and none of the device ones, which a program
-// asks for and copes without -- CF set, AH 86h, the BIOS's "not supported".
+// INT 15h, the AT's system services: the block move, the configuration table, the PS/2 mouse, and
+// none of the other device ones, which a program asks for and copes without -- CF set, AH 86h, the
+// BIOS's "not supported".
 static int int15(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     switch (c->r[R_AX].w >> 8) {
     case 0x4F: bios16_ret_flag(d, F_CF, 1); return 0;           // the keyboard intercept: keep the key
     case 0x87: return block_move(d);
     case 0x88: c->r[R_AX].w = 0; bios16_ret_flag(d, F_CF, 0); return 0;   // no extended memory
+    case 0xC0:                                                  // ES:BX the configuration table
+        c->sreg[S_ES] = DOS16_BIOS_SEG;
+        c->r[R_BX].w = CONFIG_OFF;
+        c->r[R_AX].w &= 0x00FF;
+        bios16_ret_flag(d, F_CF, 0);
+        return 0;
     case 0xC2: return mouse16_int15(d);                         // the PS/2 pointing device
     default:
         c->r[R_AX].w = (uint16_t)(0x8600 | (c->r[R_AX].w & 0xFF));
