@@ -81,6 +81,13 @@ static void vscreen_of(const struct dos16 *d, struct vscreen *v) {
         v->h = d->vbe.mode ? d->vbe.h : 600;
         return;
     }
+    unsigned ew, eh;
+    if (d->video == DOS16_VIDEO_ET4000 && et4k16_mode_size(mode, &ew, &eh)) {   // the ET4000's own, the same way
+        v->xshift = 0;
+        v->w = (int)ew;
+        v->h = (int)eh;
+        return;
+    }
     v->xshift = mode == 4 || mode == 5 || mode == 0x0D || mode == 0x13;
     v->h = mode == 0x0F || mode == 0x10 ? 350 : mode == 0x11 || mode == 0x12 ? 480 : 200;
 }

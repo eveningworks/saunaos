@@ -3128,7 +3128,7 @@ runs first**: a `doom1.wad` with one
   Windows itself under both; All DOS programs lists the DOS-only folder's
   three, the mixed one's .EXE and the WIN.COM; that WIN.COM is listed as
   "Windows for Workgroups" with its panel's defaults drive C: above its
-  folder and HIMEM only (`layout dos-name`) -- shown red (2026-12-13) by
+  folder, HIMEM only and the Tseng ET4000 (`layout dos-name`) -- shown red (2026-12-13) by
   WIN.COM counted a helper again and by the panel without its program
   defaults; the .BAS tile is
   drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that

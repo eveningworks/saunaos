@@ -1086,7 +1086,13 @@ the rest in the sweep. Each stays a standalone script with its own
   controller and mode blocks, banks 0-4, the scan line and display start,
   WinFuncPtr, 16/24/32 bits, the 8-bit DAC, 102h, the linear bit) and from
   protected mode (`vbelfb.asm`: the frame buffer through DPMI 0800h, the
-  copied protected-mode interface's display start, bank and palette); THE 3D CARD (`voodoo16.c`,
+  copied protected-mode interface's display start, bank and palette); THE TSENG ET4000 (`et4k16.c`,
+  `--video et4000`): `et4ktest.asm` a case a run -- detected as VDDSVGA.386 detects it, an unknown BIOS
+  mode ignored, 38h's banks with a read bank apart from the write bank, the memory unchained (write mode
+  1's latch copy, write mode 0's map mask), one store routine translated with the window closed then run
+  both ways (`cpu16.h`'s live slot), CRTC 33h's display start, 13h from the same memory, and the VGA card
+  not taken for one -- and, locally, Windows 3.11 set up for "Super VGA (1024x768, 256 colors)" reaching
+  Program Manager and a window dragged bank to bank, pixel for pixel; THE 3D CARD (`voodoo16.c`,
   `pci16.c`; `--manager nodpmi --3d voodoo`): `voodoo.asm` -- no DPMI host under `nodpmi`, the PCI BIOS
   and the card by its IDs, BAR0 through the BIOS and through CF8h/CFCh, sized and put back, initEnable
   gating fbiInit, the DAC's answer, fastfill, the LFB in 16 and 32 bits (a byte into a pixel, a dword across two), swaps immediate and two at the
@@ -1181,7 +1187,7 @@ the rest in the sweep. Each stays a standalone script with its own
   within it, and one that never held says so at the end; Ultima VII's
   menu, name screen and Journey Onward are driven that way). The machine a program's settings
   make (stage 5; `run --card NAME`, `--mem MB`, `--manager emm386|noems|himem|nodpmi`, `--cpu 386|486`,
-  `--3d none|voodoo`, `--3d-thread` to draw on the card's own threads as the window does,
+  `--video vga|et4000`, `--3d none|voodoo`, `--3d-thread` to draw on the card's own threads as the window does,
   `--trace-3d N` for the 3D card's first N accesses, `--record-3d FILE` to save every write to it
   for `dos16_check voodoo-replay FILE [--split] [--generic]` -- a bare chip replaying them, a hash of every
   picture swapped and of the last, and the cost a pixel, so a faster rasteriser is proven against

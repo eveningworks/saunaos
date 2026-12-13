@@ -515,8 +515,12 @@ static void replay_count(struct dos16 *d, uint16_t n) {
     p[1] = (uint8_t)(n >> 8);
 }
 
-static int v_set_mode(struct dos16 *d) {           // 00h: bit 7 keeps the memory as it is
-    if (vga16_set_mode(d, AL & 0x7F, !(AL & 0x80)) < 0) return bios16_not_implemented(d, 0x10);
+// 00h: bit 7 keeps the memory as it is. On the ET4000 a mode it has not is ignored, as a real BIOS
+// ignores it: a chipset driver probes by setting each chipset's mode and reading 0Fh back (VDDSVGA.386
+// does). The VGA card stops the program instead, naming the call -- the one sign of a mode w16 lacks.
+static int v_set_mode(struct dos16 *d) {
+    if (vga16_set_mode(d, AL & 0x7F, !(AL & 0x80)) < 0)
+        return d->video == DOS16_VIDEO_ET4000 ? 0 : bios16_not_implemented(d, 0x10);
     dos16_used(d, DOS16_USE_MODE, AL & 0x7F);
     cursor_set(d, 0, 0);
     replay_count(d, (uint16_t)vga16_mode_writes(d, rom_at(d, INT10_TBL, INT10_CAP * 3), INT10_CAP));

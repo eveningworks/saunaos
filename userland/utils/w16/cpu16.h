@@ -235,8 +235,14 @@ struct cpu16 {
     // time. THE C SIDE'S POINTERS (cpu16_ptr*) STILL REACH THE ARENA -- the x87 bounces its operand
     // (cpu16_x87.c); translated code leaves its block for an access a window covers. mmio_on: any
     // slot open, the hot paths' one test. Set through cpu16_set_mmio().
+    // OPENING OR CLOSING A WINDOW FLUSHES EVERY TRANSLATED BLOCK, which compiled its answer in -- unless
+    // the slot is `live` (cpu16_mmio_live()): its check is then compiled in even while it is closed,
+    // reading jlen (len + size - 1 for an access of 1, 2 and 4 bytes, and of up to 16 in the last; 0 closed) as the block runs,
+    // so a window a program opens and closes many times a second (the ET4000's banks) costs no flush.
     struct cpu16_mmio {
         uint32_t lo, len;
+        uint32_t jlen[4];
+        uint8_t live;
         uint32_t (*rd)(struct cpu16 *c, uint32_t off, unsigned size);
         void (*wr)(struct cpu16 *c, uint32_t off, uint32_t v, unsigned size);
     } mmio[CPU16_MMIO_SLOTS];
@@ -357,8 +363,10 @@ struct cpu16 {
 };
 
 // Slot `slot`'s device window (mmio[]) opened at [lo, lo + len), or closed with len 0. Translated
-// code checks for a window only while it is open, so a change drops it all (jit16_flush()).
+// code checks for a window only while it is open, so a change drops it all (jit16_flush()) -- but for
+// a live slot's len, which its blocks read as they run.
 void cpu16_set_mmio(struct cpu16 *c, int slot, uint32_t lo, uint32_t len);
+void cpu16_mmio_live(struct cpu16 *c, int slot, int live);   // translated code reads the slot's size as it runs
 // The slot whose window [off, off + len) overlaps, or -1; `p` a host pointer the CPU resolved.
 int cpu16_mmio_hit(const struct cpu16 *c, const uint8_t *p, uint32_t len);
 // A load or store of `size` bytes at `p` (cpu16_mmio_hit()'s slot `slot`) through its window, an

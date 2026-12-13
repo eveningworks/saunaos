@@ -124,7 +124,7 @@ enum {
     // A drive's rows: CMD_DRIVE + DRV_* * CMD_DRIVE_STEP + one of these, or DRIVE_PICK + a Recent row.
     CMD_DRIVE = 160,
     CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
-    CMD_3D = 340, CMD_END = 360,
+    CMD_3D = 340, CMD_VIDEO = 350, CMD_END = 360,
     CMD_MOUNT = 370,
     // A folder drive's rows (fold_*): CMD_FOLD + its letter - 'C' * CMD_DRIVE_STEP + a DRIVE_* (EJECT: Remove).
     CMD_FOLD = 400,
@@ -675,7 +675,9 @@ static int start(void) {
                                                      w16_dos_mem_mb[mem],
                                                      g_w16_prefs.dos_cpu == W16_CPU_386 ? DOS16_CPU_386 : DOS16_CPU_486,
                                                      g_w16_prefs.dos_3d == W16_3D_VOODOO ? DOS16_3D_VOODOO
-                                                                                         : DOS16_3D_NONE });
+                                                                                         : DOS16_3D_NONE,
+                                                     g_w16_prefs.dos_video == W16_VIDEO_ET4000 ? DOS16_VIDEO_ET4000
+                                                                                               : DOS16_VIDEO_VGA });
     keyb16_session(g.layout, sizeof g.layout);        // the thread is not running: the layout is ours to load
     keyb16_load(&g.d, g.layout);
     g.relayout = 0;
@@ -2302,15 +2304,16 @@ static struct uui_menu_item m_view[] = {
     UUI_MENU("Frame rate", CMD_FPS, "Ctrl+F11"),
 };
 static struct uui_menu_item m_speed[W16_DOS_SPEED_COUNT], m_sound[W16_DOS_SOUND_COUNT], m_mem[W16_DOS_MEM_COUNT],
-    m_mgr[W16_DOS_MGR_COUNT], m_3d[W16_DOS_3D_COUNT];
+    m_mgr[W16_DOS_MGR_COUNT], m_3d[W16_DOS_3D_COUNT], m_video[W16_DOS_VIDEO_COUNT];
 // Speed changes the running machine; what follows its heading is the machine's to have at its next start.
 // MM_*: the rows menu_values() writes each value beside.
-enum { MM_SPEED, MM_JIT, MM_NEXT = 3, MM_SOUND, MM_3D, MM_MEM, MM_MGR };
+enum { MM_SPEED, MM_JIT, MM_NEXT = 3, MM_VIDEO, MM_SOUND, MM_3D, MM_MEM, MM_MGR };
 static struct uui_menu_item m_machine[] = {
     UUI_SUBMENU("Speed", m_speed),
     UUI_MENU("Translate code (JIT)", CMD_JIT, 0),
     UUI_MENU_SEP,
     UUI_MENU("At the next run", CMD_NEXT, 0),
+    UUI_SUBMENU("Video card", m_video),
     UUI_SUBMENU("Sound card", m_sound),
     UUI_SUBMENU("3D card", m_3d),
     UUI_SUBMENU("Memory", m_mem),
@@ -2355,6 +2358,7 @@ static void menu_values(void) {
     m_view[1].sub_count = 1 + UCRT_PRESET_COUNT + has_custom();
     m_machine[MM_SPEED].accel = w16_dos_speed_short[g_w16_prefs.dos_speed];
     m_machine[MM_JIT].accel = g_w16_prefs.jit && !g_w16_jit ? "When reopened" : 0;   // choose_jit()'s wait
+    m_machine[MM_VIDEO].accel = w16_dos_video_names[g_w16_prefs.dos_video];
     m_machine[MM_SOUND].accel = w16_dos_sound_names[g_w16_prefs.dos_sound];
     m_machine[MM_3D].accel = w16_dos_3d_names[g_w16_prefs.dos_3d];
     m_machine[MM_MEM].accel = w16_dos_mem_names[g_w16_prefs.dos_memory];
@@ -2404,6 +2408,7 @@ static void menu_init(void) {
     list_items(m_mem, w16_dos_mem_names, W16_DOS_MEM_COUNT, CMD_MEM);
     list_items(m_mgr, w16_dos_mgr_names, W16_DOS_MGR_COUNT, CMD_MGR);
     list_items(m_3d, w16_dos_3d_names, W16_DOS_3D_COUNT, CMD_3D);
+    list_items(m_video, w16_dos_video_names, W16_DOS_VIDEO_COUNT, CMD_VIDEO);
     // Settings from a file are the table's words, so in range; the machine's clamps them anyway.
     if (g_w16_prefs.dos_memory < 0 || g_w16_prefs.dos_memory >= W16_DOS_MEM_COUNT) g_w16_prefs.dos_memory = W16_MEM_16;
     menu_values();
@@ -2462,7 +2467,8 @@ static unsigned item_flags(int code) {
     else if (code >= CMD_SOUND && code < CMD_MEM) on = p->dos_sound == code - CMD_SOUND;
     else if (code >= CMD_MEM && code < CMD_MGR) on = p->dos_memory == code - CMD_MEM;
     else if (code >= CMD_MGR && code < CMD_3D) on = p->dos_manager == code - CMD_MGR;
-    else if (code >= CMD_3D && code < CMD_END) on = p->dos_3d == code - CMD_3D;
+    else if (code >= CMD_3D && code < CMD_VIDEO) on = p->dos_3d == code - CMD_3D;
+    else if (code >= CMD_VIDEO && code < CMD_END) on = p->dos_video == code - CMD_VIDEO;
     return on ? UUI_MI_CHECKED : 0;
 }
 
@@ -2555,6 +2561,23 @@ static void show_keys(struct uapp *a) {
         "mouse only.", 0 });
 }
 
+// The Machine menu's lists for the next run: a list's first code, its length, the setting and its key.
+static const struct { int cmd, n; int *pref; int key; } NEXT_RUN[] = {
+    { CMD_SOUND, W16_DOS_SOUND_COUNT, &g_w16_prefs.dos_sound, W16K_DOS_SOUND },
+    { CMD_MEM, W16_DOS_MEM_COUNT, &g_w16_prefs.dos_memory, W16K_DOS_MEMORY },
+    { CMD_MGR, W16_DOS_MGR_COUNT, &g_w16_prefs.dos_manager, W16K_DOS_MANAGER },
+    { CMD_3D, W16_DOS_3D_COUNT, &g_w16_prefs.dos_3d, W16K_DOS_3D },
+    { CMD_VIDEO, W16_DOS_VIDEO_COUNT, &g_w16_prefs.dos_video, W16K_DOS_VIDEO },
+};
+
+static void next_run_choose(int code) {
+    for (unsigned i = 0; i < sizeof NEXT_RUN / sizeof NEXT_RUN[0]; i++)
+        if (code >= NEXT_RUN[i].cmd && code < NEXT_RUN[i].cmd + NEXT_RUN[i].n) {
+            *NEXT_RUN[i].pref = code - NEXT_RUN[i].cmd;
+            keep(NEXT_RUN[i].key, *NEXT_RUN[i].pref);
+        }
+}
+
 static void act(struct uapp *a, int code) {
     if (code < 0 || (item_flags(code) & UUI_MI_DISABLED)) return;
     const int fx_n = 1 + UCRT_PRESET_COUNT + has_custom();
@@ -2587,19 +2610,7 @@ static void act(struct uapp *a, int code) {
         keep(W16K_DOS_FIT, g_w16_prefs.dos_fit);
         place(uapp_width(a), uapp_height(a));
     } else if (code >= CMD_SPEED && code < CMD_SPEED + W16_DOS_SPEED_COUNT) choose_speed(code - CMD_SPEED);
-    else if (code >= CMD_SOUND && code < CMD_SOUND + W16_DOS_SOUND_COUNT) {
-        g_w16_prefs.dos_sound = code - CMD_SOUND;
-        keep(W16K_DOS_SOUND, g_w16_prefs.dos_sound);
-    } else if (code >= CMD_MEM && code < CMD_MEM + W16_DOS_MEM_COUNT) {
-        g_w16_prefs.dos_memory = code - CMD_MEM;
-        keep(W16K_DOS_MEMORY, g_w16_prefs.dos_memory);
-    } else if (code >= CMD_MGR && code < CMD_MGR + W16_DOS_MGR_COUNT) {
-        g_w16_prefs.dos_manager = code - CMD_MGR;
-        keep(W16K_DOS_MANAGER, g_w16_prefs.dos_manager);
-    } else if (code >= CMD_3D && code < CMD_3D + W16_DOS_3D_COUNT) {
-        g_w16_prefs.dos_3d = code - CMD_3D;
-        keep(W16K_DOS_3D, g_w16_prefs.dos_3d);
-    }
+    else next_run_choose(code);
     menu_values();
     uapp_redraw(a);
 }

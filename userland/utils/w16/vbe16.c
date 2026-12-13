@@ -93,8 +93,9 @@ static int vram_object(void) {
     return fd;
 }
 
-// VIDEO MEMORY IS MADE AT THE FIRST VESA CALL, not at power-on: its 8 MB are the kernel's frames from
-// the moment the object exists, and a text program or the prompt never asks. A0000's bytes go into
+// VIDEO MEMORY IS MADE AT THE FIRST VESA CALL, not at power-on -- but on the ET4000, whose memory it is,
+// as the machine is set (dos16_set_machine()): its 8 MB are the kernel's frames from the moment the
+// object exists, and a text program or the prompt on the VGA never asks. A0000's bytes go into
 // bank 0 first, so a VGA picture already there stays. Once per process; 1 when it is there. The
 // arena's top is taken only once the object exists: a machine with no shared memory keeps it.
 static int vram_ready(struct dos16 *d) {
@@ -130,6 +131,8 @@ int vbe16_init(struct dos16 *d) {
 }
 
 uint32_t vbe16_lfb(void) { return g_vram.lfb ? g_vram.lin : 0; }
+
+uint8_t *vbe16_vram(struct dos16 *d) { return vram_ready(d) ? g_vram.lfb : 0; }
 
 void vbe16_bank(struct dos16 *d, uint8_t bank) {
     bank &= BANKS - 1;

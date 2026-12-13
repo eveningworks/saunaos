@@ -36,6 +36,7 @@ static const char *const DOS_FIT_WORDS[] = { "fit", "whole" };
 static const char *const DOS_MGR_WORDS[] = { "emm386", "noems", "himem", "nodpmi" };
 static const char *const DOS_CPU_WORDS[] = { "386", "486" };
 static const char *const DOS_3D_WORDS[] = { "none", "voodoo" };
+static const char *const DOS_VIDEO_WORDS[] = { "vga", "et4000" };
 // Instructions per emulated millisecond, roughly as DOSBox's cycles for each machine; the 386SX is the
 // 3000 w16 ran everything at before there was a choice.
 const uint32_t w16_dos_speed_cycles[W16_DOS_SPEED_COUNT] = { 0, 300, 1500, 3000, 7800, 26800, 60000, 0 };
@@ -55,6 +56,7 @@ const char *const w16_dos_mgr_short[W16_DOS_MGR_COUNT] = { "EMM386", "EMM386 NOE
 const char *const w16_dos_fit_names[W16_FIT_COUNT] = { "Fit the screen", "Whole steps" };
 const char *const w16_dos_cpu_names[W16_DOS_CPU_COUNT] = { "386", "486" };
 const char *const w16_dos_3d_names[W16_DOS_3D_COUNT] = { "None", "3dfx Voodoo Graphics" };
+const char *const w16_dos_video_names[W16_DOS_VIDEO_COUNT] = { "VGA + VESA BIOS", "Tseng ET4000" };
 
 static int is_abs_path(const char *v) { return v[0] == '/' || v[0] == 0; }
 
@@ -121,6 +123,8 @@ const struct upref w16_prefs_keys[] = {
     [W16K_DOS_CPU] = UPREF_WORD_KEY("dos_cpu", struct w16_prefs, dos_cpu, DOS_CPU_WORDS, W16_DOS_CPU_COUNT,
                                     W16_CPU_486),
     [W16K_DOS_3D] = UPREF_WORD_KEY("dos_3d", struct w16_prefs, dos_3d, DOS_3D_WORDS, W16_DOS_3D_COUNT, W16_3D_NONE),
+    [W16K_DOS_VIDEO] = UPREF_WORD_KEY("dos_video", struct w16_prefs, dos_video, DOS_VIDEO_WORDS, W16_DOS_VIDEO_COUNT,
+                                      W16_VIDEO_VGA),
     [W16K_FLOPPY] = UPREF_TEXT_KEY("floppy", struct w16_prefs, floppy, "", is_abs_path),
     [W16K_EFFECT] = UCRT_PREF_KEYS(struct w16_prefs, effect, crt),
     [W16K_PROGRAM_END] =
@@ -238,6 +242,7 @@ void w16_prefs_program_defaults(struct w16_prefs *p, const char *exe) {
     if (!exe || !w16_is_windows_com(exe, parent, sizeof parent)) return;
     snprintf(p->drive_c, sizeof p->drive_c, "%s", parent);
     p->dos_manager = W16_MGR_HIMEM;
+    p->dos_video = W16_VIDEO_ET4000;               // its Setup's "Super VGA" modes are the ET4000's
 }
 
 int w16_prefs_is_cd(const struct w16_prefs *p, char d) {

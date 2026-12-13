@@ -157,10 +157,19 @@ void cpu16_set_real(struct cpu16 *c, int on) {
 void cpu16_set_mmio(struct cpu16 *c, int slot, uint32_t lo, uint32_t len) {
     struct cpu16_mmio *m = &c->mmio[slot];
     if (m->lo == lo && m->len == len) return;
+    int moved = m->lo != lo || !m->live;              // a live window's blocks read len; its lo they compiled in
     m->lo = lo;
     m->len = len;
+    for (int k = 0; k < 4; k++) m->jlen[k] = len ? len + (k < 3 ? 1u << k : 16u) - 1 : 0;
     c->mmio_on = 0;
     for (int i = 0; i < CPU16_MMIO_SLOTS; i++) c->mmio_on |= c->mmio[i].len != 0;
+    if (moved && c->jit) jit16_flush(c);
+}
+
+void cpu16_mmio_live(struct cpu16 *c, int slot, int live) {
+    struct cpu16_mmio *m = &c->mmio[slot];
+    if (!m->live == !live) return;
+    m->live = (uint8_t)!!live;
     if (c->jit) jit16_flush(c);
 }
 

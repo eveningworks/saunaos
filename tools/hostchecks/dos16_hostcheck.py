@@ -193,6 +193,13 @@ What it asserts:
     tools/w16/dos/vbelfb.asm, a DPMI client: the frame buffer mapped by 0800h, and 4F0Ah's
     protected-mode code copied and called for the display start, the bank (a pixel through A000
     read back through the frame buffer) and the palette, each read at the pixel it puts on screen
+  - THE TSENG ET4000 (et4k16.c, `--video et4000`): tools/w16/dos/et4ktest.asm a case a run -- detected
+    as VDDSVGA.386 detects it (3BFh's bit read back at 3D8h, the attribute controller's 16h, CRTC 33h
+    and 37h), an unknown BIOS mode ignored; 38h's pixels through banks 0 and 5 and a read bank apart
+    from the write bank; the memory unchained -- write mode 1's latch copy, write mode 0's map mask --
+    as SVGA256.DRV's blits use it; one store routine translated with the window closed, then run 2000
+    times each way; 33h's display start; 13h drawn from the same memory; the VGA card not taken for one.
+    Locally, Windows 3.11 through SVGA256.DRV at 1024x768, a window dragged bank to bank (wfw_svga()).
   - THE 3D CARD (voodoo16.c, pci16.c; `--manager nodpmi --3d voodoo`, and again with --3d-thread, the card
     drawing on a thread of its own as in the window): tools/w16/dos/voodoo.asm --
     no DPMI host under `nodpmi`, the PCI BIOS, the card by its IDs, BAR0 through the BIOS and through
@@ -251,7 +258,7 @@ W16 = "userland/utils/w16"
 SOURCES = ["cpu16.c", "cpu16_x87.c", "jit16.c", "jit16_x86.c", "lin16.c", "mz.c", "dos16.c", "bios16.c",
            "pc16.c", "kbd16.c", "dosfs16.c", "fcb16.c", "vga16.c", "vgacard16.c", "vgafont16.c", "command16.c", "conline16.c", "mouse16.c",
            "dma16.c", "sb16.c", "audio16.c", "dosdpmi16.c", "dpmi16.c", "xms16.c", "ems16.c", "dosmach16.c",
-           "vbe16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c",
+           "vbe16.c", "et4k16.c", "snap16.c", "dossnap16.c", "cdrom16.c", "pci16.c", "voodoo16.c",
            "voodoo16_raster.c", "voodoo16_tmu.c", "keyscript16.c"]
 HEADERS = ["cpu16.h", "jit16.h", "jit16_internal.h", "lin16.h", "mz.h", "dos16.h", "dosfs16.h", "dpmi16.h",
            "snap16.h", "dossnap16.h", "voodoo16_internal.h", "voodoo16_fetch.h", "voodoo16_modes.h"]
@@ -263,7 +270,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/int2e.asm", "tools/w16/dos/gfxtest.asm", "tools/w16/dos/fcbtest.asm",
            "tools/w16/dos/mousetest.asm", f"{W16}/samples/dos/sbdemo.asm", "tools/w16/dos/pwmtest.asm",
            "tools/w16/dos/dpmitest.asm", "tools/w16/dos/emstest.asm", "tools/w16/dos/cardtest.asm",
-           "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/pmdos.asm",
+           "tools/w16/dos/vbetest.asm", "tools/w16/dos/vbelfb.asm", "tools/w16/dos/et4ktest.asm", "tools/w16/dos/pmdos.asm",
            "tools/w16/dos/synctest.asm", "tools/w16/dos/necheck.asm", "tools/w16/dos/loadtest.asm",
            "tools/w16/dos/v86test.asm", "tools/w16/dos/unreal.asm", "tools/w16/dos/rawpm.asm",
            "tools/w16/dos/v86mon.asm", "tools/w16/dos/pgmon.asm", "tools/w16/dos/pgjit.asm", "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
@@ -320,6 +327,19 @@ CD_MEDIA = ("usnd.c", "usnd_wav.c", "usnd_flac.c", "usnd_mp3.c", "usnd_mp2.c", "
 
 # (name, file, before, after, which check must go red)
 CONTROLS = [
+    ("a live window's size compiled into the block", "jit16_x86.c", "        if (m->live) {", "        if (0) {", "et4kL"),
+    ("the ET4000's unchained reads see chained memory", "et4k16.c",
+     "        uint8_t b = v->et.window == W_PLANAR ? vga16_cell_read", "        uint8_t b = 0 ? vga16_cell_read", "et4kM"),
+    ("the ET4000's key reads back nothing", "et4k16.c",
+     "*out = (uint8_t)((v->et.mode_ctl & ~0x40) | (v->et.herc & 0x02) << 5);", "*out = v->et.mode_ctl;", "et4kD"),
+    ("INT 33h's range in an ET4000 mode is 640x200", "mouse16.c",
+     "    if (d->video == DOS16_VIDEO_ET4000 && et4k16_mode_size(mode, &ew, &eh)) {", "    if (0) {", "et4kM"),
+    ("the ET4000's read bank is its write bank", "et4k16.c", "                                             : vmem(d)[rbank(v) * BANK + o];",
+     "                                             : vmem(d)[wbank(v) * BANK + o];", "et4kM"),
+    ("CRTC 33h's start bits ignored", "vgacard16.c", "return (uint32_t)(v->et.crtc[3] & 3) << 16 |",
+     "return (uint32_t)0 << 16 |", "et4kS"),
+    ("a BIOS mode the ET4000 has not faults", "bios16.c", "        return d->video == DOS16_VIDEO_ET4000 ? 0 : bios16_not_implemented(d, 0x10);",
+     "        return bios16_not_implemented(d, 0x10);", "et4kD"),
     ("a dword into the 3D card's window goes as four bytes", "cpu16.c",
      "    if (at - m->lo <= m->len - size) { m->wr(c, at, v, size); return; }",
      "    if (0) { m->wr(c, at, v, size); return; }", "voodoo"),
@@ -525,8 +545,8 @@ CONTROLS = [
     ("DIR ignores /O", "command16.c", "    if (op->order[0] && n > 1) {", "    if (0 && op->order[0] && n > 1) {", "dirs"),
     ("the DAC ignores port 3C9h", "vgacard16.c", "            memcpy(v->dac[v->dac_w], v->dac_part, 3);\n",
      "            (void)v->dac_part;\n", "gfx1"),
-    ("a read never loads the latches", "vgacard16.c", "    for (int p = 0; p < 4; p++) v->latch[p] = v->planes[p][off];\n",
-     "    (void)off;\n", "gfx2"),
+    ("a read never loads the latches", "vgacard16.c", "    for (int p = 0; p < 4; p++) v->latch[p] = cell[p * stride];\n",
+     "    (void)cell, (void)stride;\n", "gfx2"),
     ("a planar picture drops its fourth plane", "vgacard16.c", "spread(v->planes[3][a]) << 3;", "0;", "gfx2"),
     ("mode X ignores the start address", "vgacard16.c",
      "(sc->k == K_256 ? sc->start * 4 : sc->start) + y * sc->off;",
@@ -1560,6 +1580,46 @@ VBE_LFB = {
 }
 
 
+# et4ktest.asm under --video et4000, a case a run: (its tail, the picture, {(x, y): RRGGBB}) -- each pixel where
+# the case's bank, read bank, latch copy, map mask or display start puts it, in the VGA's default colours.
+ET4K = {
+    "et4kD": ("D", None, {}),
+    "et4kM": ("M", "gfx ET4000 1024x768 256", {(0, 0): "aa0000", (564, 324): "00aa00", (0, 128): "5555ff",
+                                               (16, 64): "aaaaaa", (0, 11): "0000aa", (3, 11): "aa0000",
+                                               (0, 12): "ffffff", (1, 12): "000000", (0, 513): "ffff55",
+                                               (3, 513): "ffff55"}),
+    "et4kL": ("L", "gfx ET4000 1024x768 256", {}),
+    "et4kS": ("S", "gfx ET4000 1024x768 256", {(0, 0): "ffff55", (1, 0): "000000"}),
+    "et4kX": ("X", "gfx VGA 320x200 256", {(0, 0): "ff5555", (319, 199): "55ff55"}),
+}
+
+
+def et4k_checks(exe, path):
+    fails = []
+    for key, (tail, mode, want) in ET4K.items():
+        probe = ";".join(f"{x},{y}" for x, y in want)
+        out = subprocess.run([exe, "run", path, tail, "--video", "et4000"] + (["--probe", probe] if probe else []),
+                             capture_output=True, text=True, errors="replace")
+        lines = out.stdout.splitlines()
+        got = {(int(m.group(1)), int(m.group(2))): m.group(3)
+               for m in (re.match(r"^pixel (\d+) (\d+) ([0-9a-f]{6})$", ln) for ln in lines) if m}
+        bad = [f"({x},{y}) is {got.get((x, y), 'missing')}, not {c}" for (x, y), c in want.items() if got.get((x, y)) != c]
+        if out.returncode or "ended 0" not in lines or (mode and mode not in lines) or bad:
+            fails.append((key, f"{key}: case {tail} ran as " + " / ".join(ln for ln in lines if not ln.startswith(("pixel", "row")))
+                          + (f"; {len(bad)} pixels wrong: " + "; ".join(bad[:4]) if bad else "")
+                          + "".join(out.stderr.splitlines()[-3:])))
+        else:
+            print(f"  ok  {key}: {mode[4:] if mode else 'detected as VDDSVGA.386 detects it'}, its checks passed"
+                  + (f" and {len(want)} pixels are as drawn" if want else ""))
+    # The VGA is no ET4000: the key's bit stays clear, and detection stops at its first check.
+    out = subprocess.run([exe, "run", path, "D", "--video", "vga"], capture_output=True, text=True, errors="replace")
+    if "ended 1" not in out.stdout.splitlines():
+        fails.append(("et4kD", "et4kD: the VGA card passed as an ET4000: " + " / ".join(out.stdout.splitlines()[:3])))
+    else:
+        print("  ok  et4kD: the VGA card is not taken for an ET4000")
+    return fails
+
+
 def vbe_checks(exe, path, lfb_path):
     fails = []
     for key, (tail, mode, want) in [*VBE.items(), *VBE_LFB.items()]:
@@ -2557,6 +2617,75 @@ def wfw_real(exe, tmp, fail):
         print(f"  ok  Windows 3.11's mouse: 300 moves 2 ms apart put its arrow exactly at ({wx},{wy})")
 
 
+# Windows 3.11 at 1024x768 (wfw_svga()): to the bottom-left corner and onto Program Manager's icon, a double
+# click; then up onto its caption and a drag 150 right and 90 down, a step at a time under the acceleration.
+WFW_SVGA_MOUSE = ";".join([f"{4100 + 20 * i} move -300 300" for i in range(3)] +
+                          [f"{4200 + 20 * i} move 3 -4" for i in range(13)] +
+                          ["4560 btn 1", "4610 btn 0", "4710 btn 1", "4760 btn 0"] +
+                          [f"{6000 + 10 * i} move 3 -4" for i in range(87)] +
+                          [f"{6870 + 10 * i} move 0 -4" for i in range(76)] + ["7830 btn 1"] +
+                          [f"{7930 + 10 * i} move 3 0" for i in range(50)] +
+                          [f"{8430 + 10 * i} move 0 3" for i in range(30)] + ["8830 btn 0"])
+
+
+def wfw_svga(exe, tmp, fail):
+    """Windows 3.11 set up as its Setup sets "Super VGA (1024x768, 256 colors, small fonts)" -- SVGA256.DRV and
+    VDDSVGA.386 -- on the ET4000 (--video et4000): the card found, Program Manager at 1024x768 double-clicked
+    open, then its window dragged: SVGA256.DRV copies it from one bank to another through 3CDh's separate
+    read and write banks, and fills behind it with chain-4 off (BLTSPECIAL_TSENG) -- the window where it was
+    moved to, pixel for pixel, and the desktop where it was."""
+    drv = [os.path.join(W311, "en", "expanded", n) for n in ("SVGA256.DRV", "VDDSVGA.386", "VGADIB.3GR")]
+    if not os.path.exists(REF_IMG) or not shutil.which("mcopy") or not all(map(os.path.exists, drv)):
+        print("  --  Windows 3.11 at 1024x768: SKIPPED -- the reference VM, mtools or the SVGA driver is not here")
+        return
+    d = os.path.join(tmp, "wfwsvga")
+    os.makedirs(d, exist_ok=True)
+    subprocess.run(["mcopy", "-s", "-n", "-i", REF_IMG + "@@32256", "::/WINDOWS", d], check=True, capture_output=True)
+    for f in drv:
+        shutil.copy(f, os.path.join(d, "WINDOWS", "SYSTEM"))
+    ini = os.path.join(d, "WINDOWS", "SYSTEM.INI")
+    with open(ini, encoding="cp1252", newline="") as fh:
+        text = fh.read()
+    # What Setup writes for it (SETUP.INF's svga768s). [ \t], not \s: \s would eat the line's end too.
+    for old, new in ((r"(?im)^386grabber=[^\r\n]*", "386grabber=vgadib.3gr"),
+                     (r"(?im)^display\.drv=vga\.drv[ \t]*(?=\r?$)", "display.drv=svga256.drv"),
+                     (r"(?im)^display=\*vddvga[ \t]*(?=\r?$)", "display=vddsvga.386"),
+                     (r"(?im)^\[386Enh\][ \t]*(?=\r?$)", "[386Enh]\r\nSysVMIn2ndBank=FALSE")):
+        text, n = re.subn(old, new, text, count=1)
+        if not n:
+            fail("wfwsvga", f"Windows 3.11 at 1024x768: SYSTEM.INI has no line {old}")
+            return
+    with open(ini, "w", encoding="cp1252", newline="") as fh:
+        fh.write(text.rstrip("\r\n") + "\r\n\r\n[svga256.drv]\r\nresolution=3\r\ndpi=96\r\n")
+    with open(os.path.join(d, "GO.BAT"), "w", newline="") as fh:
+        fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN\r\n")
+    ppm = os.path.join(tmp, "wfwsvga.ppm")
+    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--video", "et4000", "--manager", "himem", "--mem", "16",
+                          "--ms", "9500", "--ppm", ppm, "--every", "5800", "--mouse", WFW_SVGA_MOUSE],
+                         capture_output=True, text=True, errors="replace")
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    if "gfx ET4000 1024x768 256" not in out.stdout.splitlines() or len(frames) < 2 or any(f[0] != 1024 for f in frames[-2:]):
+        fail("wfwsvga", "Windows 3.11 drew no 1024x768 pictures on the ET4000:\n  " + "\n  ".join(out.stdout.splitlines()[:8]))
+        return
+    (_, before), (_, after) = frames[-2], frames[-1]   # open, the pointer still on the icon; dragged
+    px = lambda f, x, y: bytes(f[(y * 1024 + x) * 3:(y * 1024 + x) * 3 + 3])
+    blue = lambda f, y, x0: sum(1 for x in range(x0, x0 + 450) if px(f, x, y) == b"\x00\x00\xc3")
+    if blue(before, 61, 90) < 350:
+        fail("wfwsvga", f"Windows 3.11 at 1024x768: no Program Manager after a double click on its icon -- its caption "
+                        f"{blue(before, 61, 90)} of 450 blue")
+        return
+    print("  ok  Windows 3.11 at 1024x768: SVGA256.DRV finds the ET4000, Program Manager double-clicked open")
+    # The window 150 right and 90 down, its pixels the ones it had -- but the pointer's, now on its caption.
+    moved = sum(1 for y in range(75, 385) for x in range(68, 581) if not (290 <= x < 330 and 55 <= y < 100)
+                and px(before, x, y) != px(after, x + 150, y + 90))
+    left = sum(1 for x in range(70, 210) for y in range(50, 70) if px(after, x, y) != b"\xc3\xc3\xc3")
+    if blue(after, 151, 240) < 350 or moved or left:
+        fail("wfwsvga", f"Windows 3.11 at 1024x768: the dragged window -- its caption {blue(after, 151, 240)} of 450 "
+                        f"blue at its new place, {moved} pixels unlike the window's, {left} not desktop where it was")
+    else:
+        print("  ok  Windows 3.11 at 1024x768: Program Manager dragged, copied bank to bank pixel for pixel")
+
+
 def msdos_tools(exe, tmp, fail):
     """MS-DOS 6.22's TREE, DEBUG, EXPAND, QBasic and EDIT from the reference VM, when it is here."""
     calc_ex_, calc = os.path.join(W311, "en", "install", "CALC.EX_"), os.path.join(W311, "en", "expanded", "CALC.EXE")
@@ -2984,6 +3113,7 @@ def sections(msdos=True):
             ("fonts", is_("fonts"), _listed(lambda e, f, t: font_checks(e, f["fonttest"]))),
             ("vbe", lambda k: k.startswith(("vbe", "lfb")),
              _listed(lambda e, f, t: vbe_checks(e, f["vbetest"], f["vbelfb"]))),
+            ("et4k", lambda k: k.startswith("et4k"), _listed(lambda e, f, t: et4k_checks(e, f["et4ktest"]))),
             ("sound", lambda k: k.startswith("sound"),
              _listed(lambda e, f, t: sound_checks(e, f["sbdemo"], t, f["pwmtest"]))),
             ("machine", is_(*MACHINE_KEYS), _listed(machine_checks)),
@@ -2995,6 +3125,7 @@ def sections(msdos=True):
         out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),
                 ("emm386", never, lambda e, f, t, fl: emm386_real(e, t, fl)),
                 ("wfw", never, lambda e, f, t, fl: wfw_real(e, t, fl)),
+                ("wfwsvga", never, lambda e, f, t, fl: wfw_svga(e, t, fl)),
                 ("dos4gw", never, lambda e, f, t, fl: extender_programs(e, t, fl)),
                 ("raw switch", never, lambda e, f, t, fl: raw_switch_extenders(e, t, fl)),
                 ("tyrian", never, lambda e, f, t, fl: tyrian(e, t, fl)),

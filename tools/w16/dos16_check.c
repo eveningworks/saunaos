@@ -45,7 +45,7 @@
 //                                  --digest prints a hash of the machine's memory at the end, and as a
 //                                  snapshot is restored.
 //                                  --card sb16|sbpro2|sb2|adlib|speaker, --mem MB, --manager
-//                                  emm386|noems|himem|nodpmi, --cpu 386|486 and --3d none|voodoo are the
+//                                  emm386|noems|himem|nodpmi, --cpu 386|486, --video vga|et4000 and --3d none|voodoo are the
 //                                  machine (dos16_set_machine()); --3d-thread draws the card's work on a
 //                                  thread of its own, as the window does; --record-3d FILE saves every
 //                                  write to the card for `voodoo-replay` (a snapshot restored meanwhile,
@@ -463,7 +463,7 @@ static int run_file(int argc, char **argv) {
     const char *path = argv[2], *tail = "", *keys = "", *probe = "", *ppm = 0, *mouse = "", *cells = "", *wav = 0;
     const char *sf2 = 0, *cycles = 0, *cd = 0;
     int shape = 0, no_jit = 0, trace = 0, jit_stats = 0, last = 0, digest = 0;
-    struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE };
+    struct dos16_machine mach = { DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE, DOS16_VIDEO_VGA };
     unsigned at_ms = 100, max_ms = 5000, every = 0, save_ms = 0;
     const char *save_file = 0, *restore_file = 0, *over_file = 0;
     unsigned over_ms = 0;
@@ -523,6 +523,12 @@ static int run_file(int argc, char **argv) {
             if (!strcmp(w, "none")) mach.card3d = DOS16_3D_NONE;
             else if (!strcmp(w, "voodoo")) mach.card3d = DOS16_3D_VOODOO;
             else { printf("error --3d takes none or voodoo\n"); return 1; }
+        }
+        else if (!strcmp(argv[i], "--video") && i + 1 < argc) {
+            const char *w = argv[++i];
+            if (!strcmp(w, "vga")) mach.video = DOS16_VIDEO_VGA;
+            else if (!strcmp(w, "et4000")) mach.video = DOS16_VIDEO_ET4000;
+            else { printf("error --video takes vga or et4000\n"); return 1; }
         }
         else if (!strcmp(argv[i], "--mem") && i + 1 < argc) mach.mem_mb = (uint32_t)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--cpu") && i + 1 < argc) {

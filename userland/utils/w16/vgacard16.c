@@ -168,6 +168,17 @@ static int is_planar(const struct vga16 *v) {
 // reach into plane 2 -- the fonts, which nothing copies -- decided as the window opens.
 static void remap(struct dos16 *d) {
     struct vga16 *v = &d->vga;
+    if (et4k16_owns(d)) {                           // the ET4000's 256 colours: its window, over video memory
+        v->planar = 0;
+        et4k16_window(d);
+        return;
+    }
+    if (v->et.window) {                             // ...no longer: the VGA's own window, decided afresh, bank 0 under it
+        v->et.window = 0;
+        v->planar = 0;
+        cpu16_set_mmio(&d->cpu, CPU16_MMIO_VGA, WIN, 0);
+        vbe16_bank(d, 0);
+    }
     int p = is_planar(v) ? (v->gc[6] & 1 ? 1 : 2) : 0;
     if (!p == !v->planar) return;
     uint8_t *w = d->mem + WIN;
@@ -179,8 +190,10 @@ static void remap(struct dos16 *d) {
 
 static uint8_t ror8(uint8_t v, unsigned n) { return (uint8_t)(n ? (v >> n | v << (8 - n)) : v); }
 
-static uint8_t plane_read(struct vga16 *v, uint32_t off) {
-    for (int p = 0; p < 4; p++) v->latch[p] = v->planes[p][off];
+// A byte through the latches: plane p's byte at cell[p * stride] -- the VGA's planes 64 KiB apart, the
+// ET4000's video memory with the four interleaved (et4k16.c).
+static inline uint8_t cell_read(struct vga16 *v, const uint8_t *cell, size_t stride) {
+    for (int p = 0; p < 4; p++) v->latch[p] = cell[p * stride];
     if (!(v->gc[5] & 0x08)) return v->latch[v->gc[4] & 3];      // read mode 0: one plane
     uint8_t r = 0xFF;                                            // read mode 1: the colour compare
     for (int p = 0; p < 4; p++)
@@ -188,13 +201,13 @@ static uint8_t plane_read(struct vga16 *v, uint32_t off) {
     return r;
 }
 
-static void plane_write(struct vga16 *v, uint32_t off, uint8_t val) {
+static inline void cell_write(struct vga16 *v, uint8_t *cell, size_t stride, uint8_t val) {
     uint8_t out[4], mask = v->gc[8];
     unsigned mode = v->gc[5] & 3, fn = v->gc[3] >> 3 & 3;
     switch (mode) {
     case 1:                                                      // the latches, as they are
         for (int p = 0; p < 4; p++)
-            if (v->seq[2] >> p & 1) v->planes[p][off] = v->latch[p];
+            if (v->seq[2] >> p & 1) cell[p * stride] = v->latch[p];
         return;
     case 2:                                                      // the byte's low 4 bits, a colour
         for (int p = 0; p < 4; p++) out[p] = val >> p & 1 ? 0xFF : 0x00;
@@ -214,13 +227,19 @@ static void plane_write(struct vga16 *v, uint32_t off, uint8_t val) {
         if (fn == 1) x &= l;
         else if (fn == 2) x |= l;
         else if (fn == 3) x ^= l;
-        v->planes[p][off] = (uint8_t)((x & mask) | (l & ~mask));
+        cell[p * stride] = (uint8_t)((x & mask) | (l & ~mask));
     }
 }
+
+static uint8_t plane_read(struct vga16 *v, uint32_t off) { return cell_read(v, &v->planes[0][off], sizeof v->planes[0]); }
+static void plane_write(struct vga16 *v, uint32_t off, uint8_t val) { cell_write(v, &v->planes[0][off], sizeof v->planes[0], val); }
+uint8_t vga16_cell_read(struct vga16 *v, const uint8_t *cell, size_t stride) { return cell_read(v, cell, stride); }
+void vga16_cell_write(struct vga16 *v, uint8_t *cell, size_t stride, uint8_t val) { cell_write(v, cell, stride, val); }
 
 // The window's bytes, each through the latches in turn (a word's low byte first, as the bus splits it).
 static uint32_t mmio_rd(struct cpu16 *c, uint32_t at, unsigned size) {
     struct dos16 *d = c->user;
+    if (d->vga.et.window > 1) return et4k16_mmio_rd(d, at - WIN, size);   // the ET4000's split or unchained window
     uint32_t v = 0;
     for (unsigned i = 0; i < size; i++) v |= (uint32_t)plane_read(&d->vga, at + i - WIN) << 8 * i;
     return v;
@@ -228,6 +247,10 @@ static uint32_t mmio_rd(struct cpu16 *c, uint32_t at, unsigned size) {
 
 static void mmio_wr(struct cpu16 *c, uint32_t at, uint32_t v, unsigned size) {
     struct dos16 *d = c->user;
+    if (d->vga.et.window > 1) {
+        et4k16_mmio_wr(d, at - WIN, v, size);
+        return;
+    }
     for (unsigned i = 0; i < size; i++) plane_write(&d->vga, at + i - WIN, (uint8_t)(v >> 8 * i));
 }
 
@@ -237,6 +260,7 @@ static const uint8_t g_seq_n = 5, g_gc_n = 9, g_crtc_n = 0x19;
 
 int vga16_port_in(struct dos16 *d, uint16_t port, uint8_t *out) {
     struct vga16 *v = &d->vga;
+    if (d->video == DOS16_VIDEO_ET4000 && et4k16_port_in(d, port, out)) return 1;
     switch (port) {
     case 0x3C0: *out = (uint8_t)(v->attr_i); return 1;
     case 0x3C1: *out = v->attr_i % 32 < 0x15 ? v->attr[v->attr_i % 32] : 0; return 1;
@@ -279,7 +303,7 @@ static uint64_t shown_ns(const struct dos16 *d) {
 
 // Before a write: the value the boundary `e` found, kept the first time a write follows that boundary
 // (and the one before it, for a picture taken in the retrace).
-static void latch_write(struct vga16_latch *l, uint64_t e, uint16_t now) {
+static void latch_write(struct vga16_latch *l, uint64_t e, uint32_t now) {
     if (l->epoch != e) {
         l->prev_epoch = l->epoch;
         l->prev = l->before;
@@ -290,16 +314,30 @@ static void latch_write(struct vga16_latch *l, uint64_t e, uint16_t now) {
 // The value shown from boundary `e` on: what that boundary found if anything was written since -- or,
 // asked one back, what it found then, or (nothing written in between) what the next boundary found.
 // Asked for a boundary with nothing written after it, the register.
-static uint16_t latched(const struct vga16_latch *l, uint64_t e, uint16_t now) {
+static uint32_t latched(const struct vga16_latch *l, uint64_t e, uint32_t now) {
     if (l->epoch == UINT64_MAX || l->epoch < e) return now;
     if (l->epoch == e) return l->before;
     return l->prev_epoch == e ? l->prev : l->before;
 }
 
-static uint16_t start_reg(const struct vga16 *v) { return (uint16_t)(v->crtc[0x0C] << 8 | v->crtc[0x0D]); }
+// The display start: 0Ch and 0Dh, and the ET4000's 33h bits 16-17 (0 on the VGA).
+static uint32_t start_reg(const struct vga16 *v) { return (uint32_t)(v->et.crtc[3] & 3) << 16 | v->crtc[0x0C] << 8 | v->crtc[0x0D]; }
+
+void vga16_shown(const struct dos16 *d, unsigned *start, unsigned *pan) {
+    const struct vga16 *v = &d->vga;
+    uint64_t now = shown_ns(d);
+    *start = latched(&v->start_l, start_epoch(now), start_reg(v));
+    *pan = latched(&v->pan_l, pan_epoch(now), v->attr[0x13]);
+}
 
 void vga16_settle(struct dos16 *d) {
     d->vga.start_l.epoch = d->vga.pan_l.epoch = d->vga.start_l.prev_epoch = d->vga.pan_l.prev_epoch = UINT64_MAX;
+}
+
+void vga16_start_hi(struct dos16 *d, uint8_t hi) {
+    struct vga16 *v = &d->vga;
+    latch_write(&v->start_l, start_epoch(pc16_now_ns(d)), start_reg(v));
+    v->et.crtc[3] = (uint8_t)((v->et.crtc[3] & ~3) | (hi & 3));
 }
 
 void vga16_set_start(struct dos16 *d, uint16_t start) {
@@ -311,12 +349,14 @@ void vga16_set_start(struct dos16 *d, uint16_t start) {
 
 int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t val) {
     struct vga16 *v = &d->vga;
+    if (d->video == DOS16_VIDEO_ET4000 && et4k16_port_out(d, port, val)) return 1;
     switch (port) {
     case 0x3C0:
         if (!v->attr_data) v->attr_i = val & 0x3F;
         else if ((v->attr_i & 0x1F) < 0x15) {
             if ((v->attr_i & 0x1F) == 0x13) latch_write(&v->pan_l, pan_epoch(pc16_now_ns(d)), v->attr[0x13]);
             v->attr[v->attr_i & 0x1F] = val;
+            if ((v->attr_i & 0x1F) == 0x10 && d->video == DOS16_VIDEO_ET4000) remap(d);   // 256 colours on or off
         }
         v->attr_data ^= 1;
         return 1;
@@ -412,9 +452,12 @@ void vga16_init(struct dos16 *d) {
 
 int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     const struct vmode *m = mode_of(mode);
-    if (!m) return -1;
+    if (!m) return d->video == DOS16_VIDEO_ET4000 ? et4k16_set_mode(d, mode, clear) : -1;
     struct vga16 *v = &d->vga;
     vbe16_reset(d);                                              // bank 0 at A000, the DAC's 6 bits, no VESA mode
+    v->et.bank = 0;                                              // the ET4000's banks, its start and overflow bits
+    v->et.crtc[0x03] = v->et.crtc[0x05] = v->et.crtc[0x0F] = 0;
+    v->et.attr16 = 0;
     v->misc = m->misc;
     v->seq[0] = 0x03;
     memcpy(v->seq + 1, m->seq, 4);
@@ -474,6 +517,7 @@ unsigned vga16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap) {
 #define PUT(port, val) do { if (n < cap) { out[n * 3] = (uint8_t)(port); out[n * 3 + 1] = (uint8_t)((port) >> 8); \
                                            out[n * 3 + 2] = (uint8_t)(val); n++; } } while (0)
     uint16_t crtc = v->misc & 1 ? 0x3D4 : 0x3B4;
+    if (d->video == DOS16_VIDEO_ET4000) n = et4k16_mode_writes(d, out, cap);   // the key, its registers, the banks
     PUT(0x3C4, 0x00); PUT(0x3C5, 0x01);                          // synchronous reset
     for (int i = 1; i < 5; i++) { PUT(0x3C4, i); PUT(0x3C5, v->seq[i]); }
     PUT(0x3C2, v->misc);
@@ -518,6 +562,10 @@ void vga16_pixel_put(struct dos16 *d, unsigned page, unsigned x, unsigned y, uin
     struct vga16 *v = &d->vga;
     if (vbe16_packed(d)) {
         vbe16_pixel_put(d, x, y, colour);              // 256 colours: bit 7 is a colour, as in 13h
+        return;
+    }
+    if (et4k16_owns(d)) {
+        et4k16_pixel_put(d, x, y, colour);
         return;
     }
     int k = kind_of(v), xor = (colour & 0x80) && k != K_256 && k != K_MODEX;
@@ -569,6 +617,7 @@ void vga16_pixel_put(struct dos16 *d, unsigned page, unsigned x, unsigned y, uin
 uint8_t vga16_pixel_get(struct dos16 *d, unsigned page, unsigned x, unsigned y) {
     struct vga16 *v = &d->vga;
     if (vbe16_packed(d)) return vbe16_pixel_get(d, x, y);
+    if (et4k16_owns(d)) return et4k16_pixel_get(d, x, y);
     switch (kind_of(v)) {
     case K_CGA2: return x < 320 && y < 200 ? (uint8_t)(d->mem[cga_at(x / 4, y)] >> (6 - 2 * (x & 3)) & 3) : 0;
     case K_CGA1: return x < 640 && y < 200 ? (uint8_t)(d->mem[cga_at(x / 8, y)] >> (7 - (x & 7)) & 1) : 0;
@@ -725,6 +774,7 @@ static void planar_rows(const struct vga16 *v, const struct scan *sc, uint8_t *i
 
 unsigned vga16_raw_get(const struct dos16 *d, unsigned x, unsigned y) {
     if (vbe16_packed(d)) return vbe16_raw_get(d, x, y);
+    if (et4k16_owns(d)) return et4k16_raw_get(d, x, y);
     struct scan sc;
     scan_of(d, &sc);
     return sc.k == K_TEXT || x >= sc.w || y >= sc.h ? 0 : raw_at(d, &sc, x, y);
@@ -770,6 +820,10 @@ void vga16_snapshot(const struct dos16 *d, struct dos16_screen *s) {
     for (unsigned i = 0; i < 256; i++) s->pal[i] = dac_rgb(d, (uint8_t)i);
     if (vbe16_packed(d)) {
         vbe16_snapshot(d, s);
+        return;
+    }
+    if (et4k16_owns(d)) {
+        et4k16_snapshot(d, s);
         return;
     }
     uint8_t mode = d->mem[BDA(0x49)];

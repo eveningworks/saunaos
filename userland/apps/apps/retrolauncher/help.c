@@ -11,6 +11,8 @@ static const struct { const char *caption, *text; } HELP[] = {
                    "misbehaves on a 486." },
     { "Translate code", "Turns the program's code into this computer's own as it runs, which is much faster. "
                         "Turn it off only if the program misbehaves." },
+    { "Video card", "The graphics card the program finds. Both have VESA modes for DOS games. Tseng ET4000 "
+                    "adds the Super VGA modes Windows 3.11's Setup offers, up to 1024x768 in 256 colours." },
     { "Sound card", "The sound card the program finds. Sound Blaster 16 suits most games; pick an older card "
                     "for a game that does not know it." },
     { "3D card", "A 3dfx Voodoo card, for games made for it such as Tomb Raider's 3Dfx version. Other "

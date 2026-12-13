@@ -11,7 +11,7 @@ and a WFWSYS.CFG beside the WIN.COM: Windows for Workgroups itself):
   - All DOS programs lists dosonly's three, mixed's DOS .EXE and windir2's WIN.COM, none of the helpers (the
     list's own log line);
   - windir2's WIN.COM is listed as "Windows for Workgroups" (`w16 --check`'s name for it), and its panel's
-    defaults are drive C: above its folder and HIMEM only (`layout dos-name`);
+    defaults are drive C: above its folder, HIMEM only and the Tseng ET4000 (`layout dos-name`);
   - the .BAS tile is drawn with QBasic's blue screen (pixels, in the grid; a broken icon choice draws none);
   - a DOS program's Speed set in the panel lands in ITS settings file as `dos_speed=286`, nothing else's, its
     Processor set to 386 as `dos_cpu=386`, its Translate code set to Off as `jit=off` and its Mouse set to Locked
@@ -107,7 +107,7 @@ def help_tips(dbg, qmp, res):
     """Each setting's ?: one after every caption; a click opens its bubble under it, and a press elsewhere, Esc or
     a second click on the ? takes it down -- the panel then as it was, pixel for pixel."""
     from PIL import Image, ImageChops
-    want = ["Speed", "Processor", "Translate code", "Sound card", "3D card", "Memory", "Memory manager", "Opens",
+    want = ["Speed", "Processor", "Translate code", "Video card", "Sound card", "3D card", "Memory", "Memory manager", "Opens",
             "Full screen picture", "Mouse", "Scale", "Scaled by", "Screen effect", "Drive C:", "Its CD", "As drive"]
     got = poll(lambda: (lambda h: h if all(c in h for c in want) else None)(helps(dbg)), 6, 0.3) or helps(dbg)
     res.check("a DOS program's every setting has its ?", all(c in got for c in want),
@@ -225,14 +225,14 @@ def main():
     res.check("windir2 under MS-DOS lists its WIN.COM alone", line is not None and line[:2] == (1, 1), f"list {line}")
     g = dbg.widgets(TITLE)["programs"]
     dbg.click(g["screen"]["x"] + 40, g["screen"]["y"] + 30)     # its tile, for the panel
-    want_name = ["Windows for Workgroups", f"Default ({FIX})", "Default (HIMEM only)"]
+    want_name = ["Windows for Workgroups", f"Default ({FIX})", "Default (HIMEM only)", "Default (Tseng ET4000)"]
 
     def dos_name():
         lines = dbg.logs("retrolauncher: layout dos-name WIN.COM ", clear=False)
         return lines[-1].split("layout dos-name WIN.COM ", 1)[1].split("|") if lines else None
     name = poll(lambda: (lambda d: d if d == want_name else None)(dos_name()), 8, 0.3) or dos_name()
-    res.check("WIN.COM is listed as Windows for Workgroups, its panel's defaults drive C: above its folder and HIMEM "
-              "only", name == want_name, f"got {name}, want {want_name}")
+    res.check("WIN.COM is listed as Windows for Workgroups, its panel's defaults drive C: above its folder, HIMEM "
+              "only and the ET4000", name == want_name, f"got {name}, want {want_name}")
     n = len(dbg.logs("retrolauncher: folder:", clear=False))
     click_row(dbg, 6)                                # All DOS programs again, for the grid's .BAS tile
     poll(lambda: len(dbg.logs("retrolauncher: folder:", clear=False)) > n, 6, 0.2)

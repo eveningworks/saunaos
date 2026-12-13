@@ -2729,6 +2729,71 @@ PUSHAD and POPAD, 21 million each, all in WIN386's 32-bit ring 0.
   PUSHA then POPA. Each with a positive control, RED; one more breaks
   the planar snapshot's fourth plane (`gfx2`).
 
+## The Tseng ET4000 as built (2026-12-13)
+
+Asked 2026-12-13: Windows 3.11 at 1024x768. Its Setup's "Super VGA"
+displays are SVGA256.DRV with VDDSVGA.386, a CHIPSET driver (ATI,
+Cirrus, Oak, Trident, Tseng, Video 7, Western Digital -- no VESA), so a
+VESA BIOS alone gives Windows nothing past 640x480. Picked (all
+recommended, from PNG mockups): a **Tseng ET4000** (over a Cirrus 542x,
+an 8514/A, a third-party VESA driver), as **a setting** -- Machine > Video
+card and Retro Launcher's Video card row, first among the hardware,
+"VGA + VESA BIOS" (the default) or "Tseng ET4000" -- WIN.COM's own
+default the ET4000 beside HIMEM only; scope the 256-colour modes to the
+milestone, Program Manager at 1024x768.
+
+- **What real systems do.** DOSBox (`machine=svga_et4000`, `svga_s3`...),
+  86Box (a video card per machine) and QEMU (`-vga`) all make the card a
+  choice; none puts a chipset under every program, since a program that
+  probes chipsets (UniVBE, some SVGA games) then takes the chipset's banks
+  over VESA's. We follow them; the ET4000 keeps our VESA BIOS, as later
+  ET4000 BIOSes and Tseng's TLIVESA did.
+- **The card** (`et4k16.c`): 3BFh and 3D8h (the key; 3D8h's bit 6 reads
+  back 3BFh's bit 1, VDDSVGA.386's test), 3CDh's write and read banks,
+  CRTC 30h-3Fh (33h the display start's bits 16-17, 35h and 3Fh overflow
+  bits, 37h a megabyte), the sequencer's 06h-07h, the attribute
+  controller's 16h. Nothing waits on the key, as in DOSBox.
+- **Its memory is the VESA BIOS's video memory** (`vbe16.c`), its first
+  megabyte, linear; the four planes are that memory interleaved (plane p,
+  offset o = byte o * 4 + p, the chip's layout). So chained and unchained
+  256-colour memory are one picture -- line y at the start * 4 + y * the
+  offset * 8 either way -- and 13h and mode X on this card are drawn from
+  it too; the 16-colour and text modes keep the VGA's planes.
+- **A000, three ways**: chained with one bank, plain memory (the bank
+  mapped at A0000, full speed); chained with a read bank apart from the
+  write bank, or unchained, the CPU's mmio window, each byte through
+  `et4k16_mmio_rd()`/`_wr()` -- unchained through the VGA's latch logic
+  (`vga16_cell_read()`/`_write()`), the 64 KiB bank then of plane offsets.
+  SVGA256.DRV switches between them on every blit, so the slot is **live**
+  (`cpu16.h`): translated code reads the window's size as it runs instead
+  of compiling it in, and opening or closing it flushes nothing. A
+  Program Manager drag: 86,016 reads and writes across banks, 139,267
+  unchained fills.
+- **The BIOS**: modes 2Eh, 30h and 38h from 13h's registers with the
+  ET4000's CRTC values (horizontal counts in 4-pixel characters, 3Fh's
+  overflow for 1024); a mode set resets the banks and overflow bits, and
+  its replayed OUTs carry them, for WIN386's VDD to trap. **On the ET4000
+  a mode it has not is ignored** (`bios16.c`), as a real BIOS ignores it
+  -- VDDSVGA.386 probes chipsets by setting each one's mode and reading
+  0Fh back; the VGA card still stops the program naming the call, the one
+  sign of a mode w16 lacks. **CRTC 33h's start bits are latched** with
+  0Ch and 0Dh (`vga16_start_hi()`), so a flip across 256 KiB shows whole.
+  INT 33h's ranges are the mode's own pixels, as for a VESA mode.
+- **The trap: `SysVMIn2ndBank=FALSE`**, which Setup writes for these
+  modes. Without it VDDSVGA.386 puts the system VM's screen in the second
+  256 KiB (CRTC 33h's bit 0 ORed in by its trap) while SVGA256.DRV draws
+  in the first: the desktop shown 256 lines up, and the driver's latch
+  test, run in bank 1, writes `LatchCapable=No`.
+- **Tests**: `et4ktest.asm` (`dos16_hostcheck.py`'s `et4k` cases, under
+  `--video et4000`) -- detection, an unknown mode ignored, 38h's banks, a
+  read bank apart, write mode 1's latch copy and write mode 0's map mask
+  unchained, one store routine translated with the window closed then run
+  both ways, 33h's start, 13h; the VGA card not taken for one; six
+  positive controls RED. Locally, `wfw_svga()`: the reference VM's
+  Windows set up as Setup sets 1024x768 small fonts, Program Manager
+  double-clicked open, its window dragged 150 right and 90 down and found
+  there pixel for pixel (RED with reads through the write bank).
+
 ## The JIT switch as built (2026-12-12)
 
 Asked 2026-12-12: turn the JIT on and off from the DOS window and Retro

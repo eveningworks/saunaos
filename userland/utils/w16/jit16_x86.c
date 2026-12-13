@@ -664,6 +664,8 @@ static void ea(struct jx *x, const struct jop *o) {
 static int check_tail(struct jx *x, unsigned size, int write);
 
 #define OFF_TLB ((int)offsetof(struct cpu16, tlb))
+#define OFF_MMIO_JLEN(i, k) ((int)offsetof(struct cpu16, mmio) + (int)sizeof(struct cpu16_mmio) * (i) + \
+                             (int)offsetof(struct cpu16_mmio, jlen) + 4 * (k))
 
 // [rbx + rdx*4 + OFF_TLB + d]: a TLB entry's field, rdx its index times 3 (entries are 12 bytes).
 static void tlb_field(struct em *e, int reg, int d) {
@@ -765,12 +767,19 @@ static int check_tail(struct jx *x, unsigned size, int write) {
         // A device's window (DOS's planar VGA, a 3D card): an access touching it is the
         // interpreter's, whose rd/wr reach the device -- called out from inside the block
         // (window_callout()). Compiled in only while a window is open; opening or closing one
-        // flushes every block (cpu16_set_mmio()), so a block never outlives its answer.
+        // flushes every block (cpu16_set_mmio()), so a block never outlives its answer -- but a
+        // live slot's check is always there, its size read as the block runs (the ET4000's).
         const struct cpu16_mmio *m = &x->c->mmio[i];
-        if (!m->len) continue;
+        if (!m->len && !m->live) continue;
         uint32_t lo = m->lo - (size - 1);
         b1(e, 0x8D); b1(e, 0x88); b4(e, (uint32_t)0 - lo);  // lea ecx, [rax - (lo - (size-1))]
-        b1(e, 0x81); b1(e, 0xF9); b4(e, m->len + size - 1); // cmp ecx, len + size - 1
+        if (m->live) {                                      // its size as it is now (cpu16.h's jlen)
+            int k = size == 1 ? 0 : size == 2 ? 1 : size == 4 ? 2 : 3;   // 3: up to 16 bytes, a few past the edge too
+            struct loc jl = { 0, OFF_MMIO_JLEN(i, k), 0 };
+            op1(e, 2, 0x3B, RCX, &jl);                      // cmp ecx, [jlen]
+        } else {
+            b1(e, 0x81); b1(e, 0xF9); b4(e, m->len + size - 1);   // cmp ecx, len + size - 1
+        }
         jcc_win(x, 0x2);                                    // jb: overlaps the window
     }
     if (write && x->lines) {

@@ -271,7 +271,8 @@ int dos16_init(struct dos16 *d) {
     mcb_write(d, DOS16_FIRST_MCB, 'Z', MCB_OWNER_FREE, (uint16_t)(DOS16_MEM_TOP - DOS16_FIRST_MCB - 1));
     d->con_scan = -1;
     d->state = DOS16_RUNNING;
-    dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE });
+    dos16_set_machine(d, &(struct dos16_machine){ DOS16_CARD_SB16, DOS16_EMM386, DOS16_MEM_MB_DEFAULT, DOS16_CPU_486, DOS16_3D_NONE,
+                                                  DOS16_VIDEO_VGA });
     return 0;
 }
 

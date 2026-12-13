@@ -92,12 +92,16 @@ enum dos16_manager { DOS16_EMM386, DOS16_NOEMS, DOS16_HIMEM, DOS16_NODPMI };
 enum dos16_cpu { DOS16_CPU_486, DOS16_CPU_386 };
 // The 3D card on the PCI bus beside the VGA: none, or a 3dfx Voodoo Graphics (voodoo16.c).
 enum dos16_3d { DOS16_3D_NONE, DOS16_3D_VOODOO };
+// The video card: IBM's VGA with our VESA BIOS, or a Tseng ET4000 -- the same VGA and VESA BIOS, plus
+// the ET4000's own registers and 256-colour modes, which Windows 3.11's SVGA256.DRV drives (et4k16.c).
+enum dos16_video { DOS16_VIDEO_VGA, DOS16_VIDEO_ET4000 };
 struct dos16_machine {
     uint8_t card;               // enum dos16_card
     uint8_t manager;            // enum dos16_manager
     uint32_t mem_mb;            // extended memory, XMS + DPMI + EMS together
     uint8_t cpu;                // enum dos16_cpu
     uint8_t card3d;             // enum dos16_3d
+    uint8_t video;              // enum dos16_video
 };
 #define DOS16_MEM_MB_DEFAULT 16u
 
@@ -186,7 +190,7 @@ struct pc16_kbc {
 // the picture passed most recently is shown, whatever it wrote since (vgacard16.c's latched()).
 struct vga16_latch {
     uint64_t epoch, prev_epoch;              // the boundaries `before` and `prev` were taken at; UINT64_MAX: none
-    uint16_t before, prev;                   // the value as each found it (a picture in the retrace asks one back)
+    uint32_t before, prev;                   // the value as each found it (a picture in the retrace asks one back)
 };
 
 // The VGA (vgacard16.c): its registers as a program programs them, and its 256 KiB as four planes.
@@ -206,6 +210,10 @@ struct vga16 {
     uint8_t latch[4];
     uint8_t planar;                          // A000 the mmio window: 1 a graphics mode's planes, 2 text mode's plane 2 (vgacard16.c)
     struct vga16_latch start_l, pan_l;       // the display start (retrace's start) and panning (its end)
+    // The ET4000's own registers (et4k16.c), there only on that card: 3BFh and 3D8h (the key), 3CDh's
+    // banks (write in bits 0-3, read in 4-7), CRTC 30h-3Fh, the sequencer's 06h-07h, the attribute
+    // controller's 16h -- and how A000 reaches video memory now (enum in et4k16.c).
+    struct { uint8_t herc, mode_ctl, bank, crtc[16], seq6, seq7, attr16, window; } et;
     uint8_t planes[4][65536];
 };
 
@@ -519,6 +527,7 @@ struct dos16 {
     // The machine (dos16_set_machine()): the card, EMS's driver (ems16.c; NULL when it is off), and the
     // bytes of the arena XMS, DPMI and EMS hold now, at most, and may hold together (dos16_ext_room()).
     uint8_t card;
+    uint8_t video;              // enum dos16_video
     uint8_t no_dpmi;            // DOS16_NODPMI: INT 2Fh 1687h unanswered
     struct dos16_ems *ems;
     struct voodoo16 *voodoo;    // voodoo16.c: the 3D card, or NULL when none is fitted
@@ -580,7 +589,7 @@ struct dos16_screen {
     uint8_t blink;              // text: attribute bit 7 blinks; 0, a bright background
     uint16_t w, h;              // graphics: the picture
     uint32_t colours;           // and how many colours its mode has
-    char card[5];               // graphics: "CGA", "EGA", "VGA" or "VESA", as the status bar names the mode
+    char card[8];               // graphics: "CGA", "EGA", "VGA", "VESA" or "ET4000", as the status bar names the mode
     uint8_t rows;               // text: rows shown, the CRTC's lines over the cell height
     uint8_t char_h;             // text: the cell's scan lines (the CRTC's maximum scan line + 1)
     uint8_t dot8;               // text: 8-dot cells (the sequencer's clocking mode bit 0): every 9th dot repeats the 8th
@@ -936,6 +945,8 @@ int vga16_port_in(struct dos16 *d, uint16_t port, uint8_t *v);    // 1 when the 
 int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t v);
 void vga16_set_start(struct dos16 *d, uint16_t start);   // the CRTC's display start, taken at the next retrace
 void vga16_settle(struct dos16 *d);   // the start and panning as written, shown at once (a run's end)
+void vga16_shown(const struct dos16 *d, unsigned *start, unsigned *pan);   // the display start and panning the picture shows
+void vga16_start_hi(struct dos16 *d, uint8_t hi);   // the ET4000's start bits 16-17 (CRTC 33h), latched as 0Ch-0Dh
 int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear);
 // The registers the mode set left, as a VGA BIOS's OUTs would write them: 3-byte (port, value)
 // entries, bit 15 of the port a read; the count. INT 10h's guest half replays them (bios16.c).
@@ -979,6 +990,28 @@ void vbe16_snapshot(const struct dos16 *d, struct dos16_screen *s);
 uint32_t vbe16_raw_get(const struct dos16 *d, unsigned x, unsigned y);
 void vbe16_pixel_put(struct dos16 *d, unsigned x, unsigned y, uint8_t colour);
 uint8_t vbe16_pixel_get(const struct dos16 *d, unsigned x, unsigned y);
+uint8_t *vbe16_vram(struct dos16 *d);            // video memory, made now if it is not yet; NULL: none to be had
+
+// et4k16.c: the Tseng ET4000 over the VGA (DOS16_VIDEO_ET4000). Its ports, 1 when the port is its own
+// (vgacard16.c asks first); whether its 256-colour picture is showing, video memory as the CRTC scans
+// it; A000's window put where the banks and chain-4 say; its BIOS modes 2Eh, 30h and 38h (-1 for
+// another); and the picture, pixels and mode-set writes for those modes.
+// vgacard16.c's latches over the ET4000's memory: plane p's byte at cell[p * stride].
+uint8_t vga16_cell_read(struct vga16 *v, const uint8_t *cell, size_t stride);
+void vga16_cell_write(struct vga16 *v, uint8_t *cell, size_t stride, uint8_t val);
+int et4k16_port_in(struct dos16 *d, uint16_t port, uint8_t *v);
+int et4k16_port_out(struct dos16 *d, uint16_t port, uint8_t v);
+int et4k16_owns(const struct dos16 *d);
+void et4k16_window(struct dos16 *d);
+int et4k16_set_mode(struct dos16 *d, uint8_t mode, int clear);
+int et4k16_mode_size(uint8_t mode, unsigned *w, unsigned *h);   // one of its BIOS modes' size; 0 for another
+uint32_t et4k16_mmio_rd(struct dos16 *d, uint32_t off, unsigned size);
+void et4k16_mmio_wr(struct dos16 *d, uint32_t off, uint32_t v, unsigned size);
+void et4k16_snapshot(const struct dos16 *d, struct dos16_screen *s);
+unsigned et4k16_raw_get(const struct dos16 *d, unsigned x, unsigned y);
+void et4k16_pixel_put(struct dos16 *d, unsigned x, unsigned y, uint8_t colour);
+uint8_t et4k16_pixel_get(const struct dos16 *d, unsigned x, unsigned y);
+unsigned et4k16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap);
 
 // pci16.c: the PCI bus -- configuration mechanism 1 at ports CF8h-CFFh (1 when the port is the bus's)
 // and the PCI BIOS, INT 1Ah AH=B1h -- over a host bridge and the 3D card when one is fitted.

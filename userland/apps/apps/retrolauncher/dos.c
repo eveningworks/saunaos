@@ -23,9 +23,9 @@ const char *retro_dos_icon(const char *path) {
     return ends_with(path, "bas") ? "dosbasic" : ends_with(path, "bat") ? "dosbatch" : "dosprompt";
 }
 
-// A video mode: what it is, and the card it needs -- VESA's SVGA modes, VGA's own, EGA's, CGA's, else
-// text. Mode X is 13h unchained, so a game that used it reads as 13h's 256 colours; 6Ah is VESA's 102h.
-enum { CARD_TEXT, CARD_CGA, CARD_EGA, CARD_VGA, CARD_VESA };
+// A video mode: what it is, and the card it needs -- the ET4000's own, VESA's SVGA modes, VGA's own, EGA's,
+// CGA's, else text. Mode X is 13h unchained, so a game that used it reads as 13h's 256 colours; 6Ah is VESA's 102h.
+enum { CARD_TEXT, CARD_CGA, CARD_EGA, CARD_VGA, CARD_VESA, CARD_ET4000 };
 static const struct { unsigned mode; int card; const char *what; } MODES[] = {
     { 0x04, CARD_CGA, "CGA 320x200, 4 colours" }, { 0x05, CARD_CGA, "CGA 320x200, 4 greys" },
     { 0x06, CARD_CGA, "CGA 640x200, 2 colours" }, { 0x0D, CARD_EGA, "EGA 320x200, 16 colours" },
@@ -49,8 +49,10 @@ static const struct { unsigned mode; int card; const char *what; } MODES[] = {
     { 0x140, CARD_VESA, "VESA 320x200, 16.7 million colours" }, { 0x141, CARD_VESA, "VESA 640x480, 16.7 million colours" },
     { 0x142, CARD_VESA, "VESA 800x600, 16.7 million colours" }, { 0x143, CARD_VESA, "VESA 1024x768, 16.7 million colours" },
     { 0x144, CARD_VESA, "VESA 1280x1024, 16.7 million colours" },
+    { 0x2E, CARD_ET4000, "ET4000 640x480, 256 colours" }, { 0x30, CARD_ET4000, "ET4000 800x600, 256 colours" },
+    { 0x38, CARD_ET4000, "ET4000 1024x768, 256 colours" },
 };
-static const char *const CARD_NAMES[] = { "Text", "CGA", "EGA", "VGA", "VESA" };
+static const char *const CARD_NAMES[] = { "Text", "CGA", "EGA", "VGA", "VESA", "ET4000" };
 
 static int mode_at(const char *hex) {
     unsigned m = (unsigned)strtoul(hex, 0, 16);

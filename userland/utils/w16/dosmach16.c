@@ -24,6 +24,14 @@ void dos16_set_machine(struct dos16 *d, const struct dos16_machine *m) {
     d->no_dpmi = mgr == DOS16_NODPMI;
     d->cpu.cpu386 = m->cpu == DOS16_CPU_386;
     if (d->cpu.cpu386) d->cpu.ac = 0;
+    d->video = m->video == DOS16_VIDEO_ET4000 ? DOS16_VIDEO_ET4000 : DOS16_VIDEO_VGA;
+    if (d->video == DOS16_VIDEO_ET4000) {
+        d->vga.et.crtc[0x07] = 0x0F;                   // 37h: a megabyte, as VDDSVGA.386 reads it
+        if (!vbe16_vram(d)) {                          // its memory is the SVGA's: none, and it is a VGA
+            fprintf(stderr, "w16: no ET4000: no video memory for it\n");
+            d->video = DOS16_VIDEO_VGA;
+        }
+    }
     if (m->card3d == DOS16_3D_VOODOO) {
         if (!d->voodoo && voodoo16_install(d) < 0) fprintf(stderr, "w16: no 3D card: no memory for it\n");
     } else {
