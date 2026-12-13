@@ -2,21 +2,55 @@
 ; "The Run with HIMEM only offer"): it opens EMMXXXX0, and finding it says so and quits at once, which the
 ; DOS window answers with its "Run with HIMEM only" strip. Under HIMEM only it finds none, says it runs,
 ; and ends at a key. Run: w16 /usr/share/w16/dos/noemm.com
+; NOEMM W starts as Windows' 386 enhanced mode does: its start-up broadcast (INT 2Fh 1605h), and in V86
+; mode with nothing offering a way out of it, the same refusal -- WIN386.EXE's, which the strip names.
         org 100h
 
-        mov ax, 3D00h                   ; EMMXXXX0, opened as a file: how a program finds EMM386 by name
+        mov al, [80h]
+        test al, al
+        jz .look
+        mov al, [82h]
+        and al, 0DFh                    ; upper case
+        cmp al, 'W'
+        je windows
+.look:  mov ax, 3D00h                   ; EMMXXXX0, opened as a file: how a program finds EMM386 by name
         mov dx, device
         int 21h
-        jc .none
+        jc runs_here
         mov bx, ax
         mov ah, 3Eh
         int 21h
+refused:
         mov dx, refuse
         mov ah, 9
         int 21h
         mov ax, 4C01h
         int 21h
-.none:  mov dx, runs
+
+windows:
+        xor bx, bx
+        mov es, bx                      ; ES:BX the start-up chain, DS:SI a way out of V86 mode: none yet
+        mov ds, bx
+        xor si, si
+        xor cx, cx                      ; 0: Windows may start
+        xor dx, dx                      ; bit 0 clear: 386 enhanced mode
+        mov di, 030Ah                   ; Windows 3.10
+        mov ax, 1605h
+        int 2Fh
+        mov ax, ds
+        or si, ax                       ; 0 when DS:SI is no way out
+        push cs
+        pop ds
+        test cx, cx
+        jnz refused                     ; something said no
+        smsw ax
+        test al, 1
+        jz runs_here                    ; real mode
+        test si, si
+        jz refused                      ; V86 mode and no way out of it
+
+runs_here:
+        mov dx, runs
         mov ah, 9
         int 21h
         xor ah, ah                      ; a key

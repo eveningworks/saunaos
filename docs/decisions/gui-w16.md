@@ -1761,7 +1761,11 @@ with HIMEM only offer as built"): when a DOS program looks for EMM386 and
 quits, or is stopped switching the CPU itself under V86 mode, its window
 offers **Run with HIMEM only**; one click saves that program's
 `dos_manager=himem` and runs it again. Nothing changes without the click
--- Windows' Program Compatibility Assistant's shape.
+-- Windows' Program Compatibility Assistant's shape. Windows 3.1's 386
+enhanced mode is offered the same way (2026-12-13), its start-up broadcast
+unanswered being the signal; at a DOS prompt the offer starts the prompt
+again with its drives and types the refused line again, for that window
+only.
 
 - **Not switched automatically.** A program that checks for EMS and then
   quits for another reason -- a missing file, a bad configuration -- would

@@ -71,7 +71,19 @@ const char *dos16_blaster(const struct dos16 *d) {
     }
 }
 
-int dos16_refused_emm(const struct dos16 *d) { return d->refused_emm || d->cpu.pe_refused; }
+int dos16_refused_emm(const struct dos16 *d) { return d->cpu.pe_refused ? DOS16_REFUSED_PE : d->refused_emm; }
+
+// EMMXXXX0 opened, or Windows' start-up broadcast (INT 2Fh 1605h) in our EMM386's V86 mode, which
+// nothing here answers -- a real EMM386 hands back a way out of V86 mode.
+void dos16_emm_look(struct dos16 *d, int why) {
+    if (d->emm_probe_psp == d->psp) {                  // the time from its first look; Windows' why wins
+        if (why == DOS16_REFUSED_WIN) d->emm_probe_why = (uint8_t)why;
+        return;
+    }
+    d->emm_probe_psp = d->psp;
+    d->emm_probe_ms = d->ms;
+    d->emm_probe_why = (uint8_t)why;
+}
 
 size_t dos16_last_lines(const struct dos16 *d, char *out, size_t cap) {
     static const char *const word[] = { [DOS16_USE_SPEAKER] = "speaker", [DOS16_USE_SB] = "sb", [DOS16_USE_FM] = "fm",

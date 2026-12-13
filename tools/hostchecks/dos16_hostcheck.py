@@ -934,9 +934,13 @@ CONTROLS = [
      "    wr16(d, at(d->psp, 2), (uint16_t)(d->psp + c->r[R_BX].w));\n    return ok(d);   // PSP:2 stays", "v86"),
     ("HIMEM alone is V86 too", "dosmach16.c", "    d->cpu.v86 = mgr != DOS16_HIMEM && mgr != DOS16_NODPMI;",
      "    d->cpu.v86 = 1;", "v86"),
-    ("a look for EMM386 never noted", "dos16.c",
-     "        if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look\n",
-     "", "refuse"),
+    ("a look for EMM386 never noted", "dos16.c", "        dos16_emm_look(d, DOS16_REFUSED_EMM);\n", "", "refuse"),
+    ("Windows' start-up broadcast never a look", "dosdpmi16.c",
+     "    if (ax == 0x1605 && c->real && c->v86) dos16_emm_look(d, DOS16_REFUSED_WIN);\n", "", "refuse"),
+    ("a prompt's refusal keeps no line", "dos16.c", 'd->nhist ? d->hist[d->nhist - 1] : ""', '""', "refuse"),
+    ("a prompt's first line not shown as typed", "command16.c",
+     '        con(d, line);\n        con(d, "\\r\\n");\n        dos16_hist_add(d, line, strlen(line));\n', "",
+     "refuse"),
     ("INT 67h leaves the look standing", "ems16.c",
      "    if (d->psp == d->emm_probe_psp) d->emm_probe_psp = 0;   // it found EMS and uses it: no refusal\n", "", "refuse"),
     ("no time window", "dos16.c", "d->ms - d->emm_probe_ms <= DOS16_REFUSE_MS", "1", "refuse"),
@@ -1785,6 +1789,8 @@ REFUSE = {
     "NOEMS finds no EMS": (["--manager", "noems"], "ended 0", ["NO EMS"], ["exit 0"]),
     "HIMEM only finds no EMS": (["--manager", "himem"], "ended 0", ["NO EMS"], ["exit 0"]),
     "LGDT under HIMEM only": (["L", "--manager", "himem"], "ended 0", [], ["exit 0"]),
+    "Windows' broadcast under EMM386": (["B"], "ended 1", ["CANNOT RUN WINDOWS"], ["exit 1", REFUSED]),
+    "Windows' broadcast under HIMEM only": (["B", "--manager", "himem"], "ended 0", ["WINDOWS STARTS"], ["exit 0"]),
 }
 
 
@@ -1837,6 +1843,14 @@ def machine_checks(exe, files, tmp):
             fails.append(("refuse", f"emmref ({what}): ran as\n{out}not\n" + "\n".join([end_want] + want + last)))
         else:
             print(f"  ok  emmref, {what}: " + ("offered HIMEM only" if REFUSED in last else "no offer"))
+    # At a DOS prompt the machine runs on, so the window's offer runs the refusing line again: here the
+    # prompt's first line (dos16_boot_shell()), shown after the prompt as typed and kept as the one typed.
+    end, rows, _, out = run_rows(exe, [os.path.dirname(files["emmref"]), "EMMREF B", "--last", "--ms", "1000"])
+    if not end.startswith("running") or rows[2:4] != ["C:\\>EMMREF B", "CANNOT RUN WINDOWS"] or \
+            'refusal 3 1 "EMMREF B"' not in out.splitlines():
+        fails.append(("refuse", f"emmref B as a prompt's first line: ran as\n{out}"))
+    else:
+        print("  ok  emmref B typed at a prompt: Windows' refusal, and its line kept for the offer to run again")
     # MOUNT at the prompt: a folder made drive D:, used, listed, taken away; C: stays.
     folder = os.path.join(tmp, "mount")
     os.makedirs(os.path.join(folder, "other"), exist_ok=True)
@@ -2448,6 +2462,14 @@ def wfw_real(exe, tmp, fail):
                    capture_output=True)
     with open(os.path.join(d, "GO.BAT"), "w", newline="") as fh:
         fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN\r\n")
+    # Under EMM386 WIN386 finds V86 mode with nothing answering its start-up broadcast, and quits: the
+    # window's offer of HIMEM only, for Windows.
+    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--mem", "16", "--ms", "5000", "--last"],
+                         capture_output=True, text=True, errors="replace").stdout
+    if "last refused emm386" not in out.splitlines() or not any(ln.startswith("refusal 3 ") for ln in out.splitlines()):
+        fail("wfw", "Windows 3.11 under EMM386: no offer of HIMEM only, for Windows:\n  " + "\n  ".join(out.splitlines()[:8]))
+    else:
+        print("  ok  Windows 3.11 under EMM386: quits, and HIMEM only is offered for Windows")
     ppm = os.path.join(tmp, "wfw.ppm")
     out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "23000",
                           "--ppm", ppm, "--every", "20000", "--mouse", WFW_MOUSE],

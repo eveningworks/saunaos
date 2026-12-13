@@ -1515,7 +1515,15 @@ default memory manager, and the window said only "Ended, exit code 0".
   `dos16_terminate()`), not the run: Ultima VII's `ULTIMA7.COM` ends 0
   after its `MAINMENU.EXE` quits 1. Reading CR0 or SMSW is no signal:
   PMODE/W reads CR0 and then runs on the DPMI host under every manager.
-  Under `himem` neither can happen.
+  Under `himem` neither can happen. **Windows' start-up broadcast**
+  (INT 2Fh 1605h) sent in our EMM386's V86 mode is a look too, of its own
+  why (2026-12-13): a real EMM386 or QEMM answers it with a routine that
+  takes the CPU out of V86 mode and a Global EMM Import of its maps; ours
+  answers nothing, so WIN386.EXE prints "Cannot run Windows while the
+  currently installed protected-mode software is running" and quits 255.
+  It never opens EMMXXXX0, which is why it went unoffered before.
+  `dos16_refused_emm()` answers the why (`DOS16_REFUSED_EMM`, `_PE`,
+  `_WIN`); answering 1605h as a real EMM386 does is on the roadmap.
 - **The strip** (`dosapp16.c`): over the last screen's bottom two text
   rows while the program is ended, so the window keeps its size -- "It
   looked for EMM386 and quit. It may need HIMEM only." (for the LGDT
@@ -1526,19 +1534,43 @@ default memory manager, and the window said only "Ended, exit code 0".
   through hlpbroker (the sandbox keeps w16 from its settings: a `HIMEM`
   line, since 2026-12-07 `SET dos_manager himem`) and runs it again at once; the bar then says "Running · HIMEM
   only from now on". `uui_infobar` gained the close and help buttons
-  (`closable`, `help`; clicks 3 and 4) for it.
+  (`closable`, `help`; clicks 3 and 4) for it. Windows' refusal reads
+  "Windows needs HIMEM only." (standard mode sends the broadcast too, and
+  fails here alike: our EMM386 has no VCPI)
+- **At a DOS prompt** (2026-12-13, picked over a restart that waits for
+  you to type, and a message alone): the machine runs on after a
+  refusal, so the thread hands each one over as it comes
+  (`d->refusals`), with DOSKEY's newest line then (`d->refused_line`: the
+  one typed, `WIN` or `WIN311` for a batch). The strip shows over the
+  running prompt until the next line is typed (`d->typed`). Its action
+  starts a new prompt under HIMEM only for this window -- not kept for
+  later prompts, the bar saying "HIMEM only in this window" -- with
+  MOUNT's drives and every drive's current folder as they were
+  (`w16_dos_restart()`), and types the line again: `dos16_boot_shell()`'s
+  prompt takes a first line, run as COMMAND /K would but shown after the
+  prompt as if typed and kept in the history -- through the shell, not
+  the keyboard, so no layout can change a `\`. A reboot after editing
+  CONFIG.SYS, done for you.
 - **The record**: the last-run file's `refused emm386` line
   (`dos16_last_lines()`), which Retro Launcher's panel shows under "What
   it used at its last run" as "Looked for EMM386 and quit -- may need
   HIMEM only" in the warning colour; the tile is unchanged.
 - **Sample**: `noemm.com` (`samples/dos/noemm.asm`), which refuses as
-  Ultima VII does and runs under HIMEM only.
+  Ultima VII does and runs under HIMEM only; `noemm w` refuses as WIN386
+  does, by the broadcast.
 - **Tests**: `tools/w16/dos/emmref.asm` in `dos16_hostcheck.py` --
   offered for the refusal, a wrapper's child (the run ends 0) and the
   LGDT stop; not for a program that uses EMS, one that quits after 6
   seconds, or under NOEMS and HIMEM only; a positive control each for the
   open noted, INT 67h, the time window, the process and the LGDT stop.
-  `dos16_window_test.py`'s step 14 drives the strip in the window.
+  `emmref B` sends Windows' broadcast: refused under EMM386, not under
+  HIMEM only, and at a prompt (`dos16_check run FOLDER "EMMREF B"`, the
+  first line) its line kept for the offer; a positive control for the
+  broadcast's look, the line kept and the first line shown. Locally,
+  `wfw_real()` runs the real WIN under EMM386 and reads the refusal.
+  `dos16_window_test.py`'s step 14 drives the strip in the window, and
+  `himem_prompt` the prompt's: away at the next line, the new prompt's
+  screen dot for dot, MOUNT's D: still there.
 - **Not built**: Retro Launcher marking the tile (mockup L2, turned down
   for now); a hover state for the strip's ? and x.
 

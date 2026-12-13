@@ -96,6 +96,11 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    brings it back, and its action runs the program again under HIMEM only: the screen's top row is
    the program's "No EMM386 here" (it found no EMS), the bar says HIMEM only is kept, the program's
    settings file says `dos_manager=himem`, and a key ends it with no offer.
+   **At the DOS prompt** (`himem_prompt`): after `mount d /usr/share/w16`, `noemm w` refuses as WIN386
+   does (Windows' start-up broadcast unanswered in V86 mode); the strip shows over the prompt, which runs
+   on, until the next line is typed (`cd .` puts it away, `noemm w` brings it back); its action starts
+   the prompt again under HIMEM only in the same folder and types `noemm w` again -- the screen the
+   banner, the line and NOEMM's "No EMM386 here", dot for dot -- and `d:` then finds MOUNT's D: kept.
 15. **The menu bar and free resizing** (M1, R1): vgademo.com in mode 13h. The bar across the top is drawn
    (light, its titles' dark text in it) and the picture starts below it; View opens its menu, a popup
    drawn in the menu's light colour over the picture. View > Screen effect > Classic CRT changes the
@@ -161,7 +166,9 @@ tools/hostchecks/dos16_hostcheck.py.
 """
 
 RUNNER = {"name": "dos16_window",
-          "covers": "the Run with HIMEM only offer (the strip over the picture, ?, x, the action, the record), "
+          "covers": "the Run with HIMEM only offer (the strip over the picture, ?, x, the action, the record; "
+                    "at the DOS prompt, Windows' refusal: the strip until a line is typed, the prompt again with "
+                    "its drives and the line typed again), "
                     "a DOS program's window in w16: the text screen by pixel, the end, Run again, Close, typing, "
                     "the DOS prompt, KEYB with a real layout, opening DOS files from the File Manager, "
                     "VGA graphics at 4:3, a 32-bit DPMI program drawing mode X, the mouse (seamless, Ctrl+F10's lock, "
@@ -952,6 +959,73 @@ def from_files(dbg, res):
             dbg.close_window(title)
 
 
+def himem_prompt(dbg, qmp, res, tmp):
+    """At the DOS prompt, NOEMM W refuses as WIN386 does: the strip over the running prompt until a line is
+    typed, and its action a new prompt under HIMEM only with MOUNT's D: and the folder kept, the line typed
+    again."""
+    import re
+    conf = CONF.format("COMMAND.COM")
+    dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+    title = "DOS Prompt"
+    win = dbg.spawn(f"/bin/w16 --prompt {DIR}", title)
+    res.check("w16 --prompt opens its window", win is not None, "no window")
+    if not win:
+        return
+    try:
+        c = win["content"]
+        dbg.settle()
+        typed_path(qmp, "mount d /usr/share/w16\r")
+        typed(qmp, "noemm w\r")
+        shown = poll(lambda: "offer" in dbg.widgets(title), 10)
+        res.check("NOEMM W, refusing as Windows does, puts the offer strip over the prompt, which runs on",
+                  shown and "again" not in dbg.widgets(title), f"widgets {sorted(dbg.widgets(title))}")
+        typed_path(qmp, "cd .\r")
+        gone = poll(lambda: "offer" not in dbg.widgets(title), 6)
+        res.check("the next line typed puts the strip away", gone, f"widgets {sorted(dbg.widgets(title))}")
+        typed(qmp, "noemm w\r")
+        back = poll(lambda: "offer" in dbg.widgets(title), 10)
+        res.check("refused again, the strip is back", back, f"widgets {sorted(dbg.widgets(title))}")
+        dbg.logs("memory manager HIMEM only", clear=True)
+        acts = dbg.logs(": layout offer.action ", clear=False)
+        m = re.search(r"(-?\d+) (-?\d+) (\d+) (\d+)$", acts[-1]) if acts else None
+        if m:
+            ax, ay, aw, ah = (int(v) for v in m.groups())
+            qmp.click_at(c["x"] + ax + aw // 2, c["y"] + ay + ah // 2)
+        took = poll(lambda: [ln for ln in dbg.logs("memory manager HIMEM only", clear=False)
+                             if ln.endswith("typing again: noemm w")], 6)
+        here = "Z:\\USR\\SHARE\\W16\\DOS>"
+        banner = ["SaunaOS DOS, MS-DOS 6.22 compatible", "Type HELP for the commands, EXIT to close this window.", ""]
+        runs = "No EMM386 here: NOEMM runs. Press a key to end."
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        result = {}
+
+        def screen(rows, cur, name, now):              # the title names the program while it runs
+            def same():
+                dbg.settle()
+                w = dbg.window(now)
+                if w is None:
+                    result["n"], result["first"] = None, f"no window {now!r}"
+                    return False
+                result["n"], result["first"] = differs(screen_of(dbg, qmp, w, tmp, name), expected(rows, cur))
+                return result["n"] == 0
+            return poll(same, 15)
+        running = "NOEMM - DOS Prompt"
+        ok = screen(banner + [here + "noemm w", runs], (5, 0), "hprompt1", running)
+        res.check("Run with HIMEM only starts the prompt again in its folder and types the line again: NOEMM "
+                  "runs, dot for dot", bool(took) and ok and "offer" not in dbg.widgets(running),
+                  f"logged {took}, {result.get('n')} pixels differ, first {result.get('first')}")
+        qmp.send_key("a")
+        typed_path(qmp, "d:\r")
+        rows = banner + [here + "noemm w", runs, "", here + "d:", "", "D:\\>"]
+        ok = screen(rows, (len(rows) - 1, 4), "hprompt2", title)
+        res.check("MOUNT's D: is still there in the new prompt", ok,
+                  f"{result.get('n')} pixels differ, first {result.get('first')}")
+    finally:
+        dbg.close_window(title)
+        poll(lambda: dbg.window(title) is None, 10)
+        dbg.as_user(f"rm -f {conf}")
+
+
 def himem_offer(dbg, qmp, res, tmp):
     """noemm.com refuses EMM386: the offer strip over the last screen, ?, x, and its action."""
     import re
@@ -1433,12 +1507,14 @@ def snapshot_runs_on(dbg, qmp, res, tmp):
 
 
 def typed_path(qmp, text):
-    """typed(), with what a DOS path needs and a bare qcode cannot name: ':', '\\' and '.'."""
+    """typed(), with what a DOS path needs and a bare qcode cannot name: ':', '\\', '/' and '.'."""
     for ch in text:
         if ch == ":":
             qmp.combo(["shift", "semicolon"])
         elif ch == "\\":
             qmp.send_key("backslash")
+        elif ch == "/":
+            qmp.send_key("slash")
         elif ch == ".":
             qmp.send_key("dot")
         else:
@@ -1900,7 +1976,7 @@ def jit_switch(dbg, qmp, res, tmp):
 
 
 CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "mouse_lock", "mouse_ps2", "fullscreen",
-         "himem_offer", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate", "cd_music", "jit_switch"]
+         "himem_offer", "himem_prompt", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate", "cd_music", "jit_switch"]
 
 
 def main():
@@ -1966,6 +2042,8 @@ def main():
             fullscreen(dbg, qmp, res, args.tmp)
         if "himem_offer" in want:
             himem_offer(dbg, qmp, res, args.tmp)
+        if "himem_prompt" in want:
+            himem_prompt(dbg, qmp, res, args.tmp)
         if "menu_resize" in want:
             menu_resize(dbg, qmp, res, args.tmp)
         if "snapshots" in want:

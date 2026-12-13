@@ -240,6 +240,7 @@ int dos16_init(struct dos16 *d) {
     free(d->keyb.comp);
     free(d->boot_path);
     free(d->boot_tail);
+    free(d->boot_line);
     sb16_free(d);
     voodoo16_free(d);
     cdrom16_reset();                                   // the drives stay: the window's, not the machine's
@@ -604,9 +605,11 @@ int dos16_load(struct dos16 *d, const uint8_t *img, uint32_t size, const struct 
 int dos16_boot_shell(struct dos16 *d, const char *dos_path, const char *tail) {
     free(d->boot_path);
     free(d->boot_tail);
-    d->boot_path = d->boot_tail = 0;
+    free(d->boot_line);
+    d->boot_path = d->boot_tail = d->boot_line = 0;
     if (dos_path && (!(d->boot_path = strdup(dos_path)) || !(d->boot_tail = strdup(tail ? tail : ""))))
         return load_fail(d, "no memory for the command");
+    if (!dos_path && tail && tail[0] && !(d->boot_line = strdup(tail))) return load_fail(d, "no memory for the command");
     uint32_t size;
     const uint8_t *img = command16_image(&size);
     struct mz_image m;
@@ -1314,7 +1317,7 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
     // EMM386's device: how a program finds EMS by name -- a character device that answers IOCTL, as
     // NUL's entry does.
     if (named && ah == 0x3D && d->ems && ems16_is_device(d, name)) {
-        if (d->emm_probe_psp != d->psp) d->emm_probe_psp = d->psp, d->emm_probe_ms = d->ms;   // its first look
+        dos16_emm_look(d, DOS16_REFUSED_EMM);
         kind = DOS16_SFT_AUX;
     }
     // An installed driver's character device, the same way: IOCTL's answers, nothing read or written.
@@ -1978,7 +1981,11 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
     d->ret_code = (uint16_t)(how << 8 | code);
     d->break_pending = 0;                              // a break the program never read ends with it
     if (d->emm_probe_psp == psp) {                     // it looked for EMM386, never used EMS: how soon it gave up
-        if (how == DOS16_END_NORMAL && d->ms - d->emm_probe_ms <= DOS16_REFUSE_MS) d->refused_emm = 1;   // not Ctrl+C
+        if (how == DOS16_END_NORMAL && d->ms - d->emm_probe_ms <= DOS16_REFUSE_MS) {   // not Ctrl+C
+            d->refused_emm = d->emm_probe_why;
+            d->refusals++;
+            snprintf(d->refused_line, sizeof d->refused_line, "%s", d->nhist ? d->hist[d->nhist - 1] : "");
+        }
         d->emm_probe_psp = 0;
     }
     command16_ended(d, psp);

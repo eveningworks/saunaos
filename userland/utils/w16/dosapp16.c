@@ -196,9 +196,18 @@ static struct {
     // only (dos16_refused_emm()) ends with a strip over the last screen's bottom rows offering to run it
     // so. Over the picture, so the window keeps its size; x hides it. Nothing changes without the click.
     struct uui_infobar offer;
-    int refused;                  // the thread's word at the end: 1 it looked for EMM386 and quit, 2 it switched the CPU
+    int refused;                  // the thread's word at the end: dos16_refused_emm()'s why
     int offer_shut;               // x: hidden until the next end
-    int himem_note;               // this run was started by the offer: the bar says HIMEM only is kept
+    int himem_note;               // this run was started by the offer: 1 HIMEM only is kept, 2 for this window
+    // AT A DOS PROMPT the machine runs on after a refusal, so the thread hands over each new one as it
+    // comes (`refusals` counts them): its why, the line typed that ran it -- what the offer types again
+    // on a prompt started afresh under HIMEM, its MOUNTs and folder kept -- and the count of lines typed
+    // then: the strip shows until the next line is typed.
+    uint32_t refusals, refusals_seen, typed, typed_at;
+    char rerun[128];
+    int offer_was;                // the strip shown at the prompt, when on_tick last looked
+    int keep_drives;              // the next start keeps MOUNT's drives and the current folders
+    char first_line[128];         // ...and its prompt's first line, shown as typed
     struct uui_item items[NITEMS];
     struct uui_menubar menu;
     int menu_took;                // the bar took this press (it opened or shut a menu): not the program's
@@ -538,6 +547,13 @@ static void *cpu_main(void *arg) {
         w16_stats_leave();
         pthread_mutex_lock(&g.lock);
         g_w16_stats_emulated_ms = g.d.ms;
+        if (g.d.refusals != g.refusals) {             // a refusal while the machine runs on: a prompt's offer
+            g.refusals = g.d.refusals;
+            g.refused = dos16_refused_emm(&g.d);
+            snprintf(g.rerun, sizeof g.rerun, "%s", g.d.refused_line);
+            g.typed_at = g.d.typed;
+        }
+        g.typed = g.d.typed;
         if (changed) {
             dos16_screen_copy(&g.shot, &s);
             g.gen++;
@@ -547,7 +563,7 @@ static void *cpu_main(void *arg) {
         if (st != DOS16_RUNNING) {
             g.state = st;
             g.exit_code = g.d.exit_code;
-            g.refused = !dos16_refused_emm(&g.d) ? 0 : g.d.cpu.pe_refused ? 2 : 1;
+            g.refused = dos16_refused_emm(&g.d);
             snprintf(g.stop, sizeof g.stop, "%s", g.d.stop);
             g.secs = since(&g.t0);
         }
@@ -605,7 +621,12 @@ static int launch(void);
 
 // A fresh machine with the program loaded, and its thread started. 0, or -1 with g.stop saying why.
 static int start(void) {
-    w16_dos_start(g.path);                            // a run that changed folder leaves none behind
+    if (g.keep_drives) w16_dos_restart();             // the prompt's offer: its drives and folders as they are
+    else w16_dos_start(g.path);                       // a run that changed folder leaves none behind
+    g.keep_drives = 0;
+    char first[sizeof g.first_line];                  // the offer's line, this start's alone
+    snprintf(first, sizeof first, "%s", g.first_line);
+    g.first_line[0] = 0;
     g.card_shot = 0;                                  // a new card's generations start again
     dos16_keys_free(g.keys);                          // --keys from the top each run
     g.keys = g_w16_dos_keys ? dos16_keys_new(g_w16_dos_keys, 100) : 0;
@@ -635,7 +656,7 @@ static int start(void) {
     keyb16_session(g.layout, sizeof g.layout);        // the thread is not running: the layout is ours to load
     keyb16_load(&g.d, g.layout);
     g.relayout = 0;
-    if (dos16_boot_shell(&g.d, g.kind == W16_DOS_PROMPT ? 0 : g.dos_path, g.tail) < 0) {
+    if (dos16_boot_shell(&g.d, g.kind == W16_DOS_PROMPT ? 0 : g.dos_path, g.kind == W16_DOS_PROMPT ? first : g.tail) < 0) {
         snprintf(g.stop, sizeof g.stop, "%s", g.d.stop);
         return -1;
     }
@@ -746,7 +767,9 @@ static void status(void) {
         snprintf(g.pane_state, sizeof g.pane_state, "Mouse locked \xC2\xB7 Ctrl+F10 releases it");
         running_info();
     } else if (st == DOS16_RUNNING) {
-        snprintf(g.pane_state, sizeof g.pane_state, "%s", g.himem_note ? "Running \xC2\xB7 HIMEM only from now on"
+        snprintf(g.pane_state, sizeof g.pane_state, "%s",
+                 g.himem_note == 1 ? "Running \xC2\xB7 HIMEM only from now on"
+                 : g.himem_note == 2 ? "Running \xC2\xB7 HIMEM only in this window"
                  : lock_wanted() ? "Running \xC2\xB7 Click the picture to lock the mouse" : "Running");
         running_info();
     } else if (st == DOS16_ENDED) {
@@ -756,14 +779,17 @@ static void status(void) {
         snprintf(g.pane_state, sizeof g.pane_state, "Stopped: %s", g.stop);
         g.pane_info[0] = 0;
     }
+    int offer = g.refused && !g.offer_shut &&                // a program's after its end, a prompt's until a line is typed
+                (g.kind == W16_DOS_PROMPT ? st == DOS16_RUNNING && g.typed == g.typed_at : st != DOS16_RUNNING);
     pthread_mutex_unlock(&g.lock);
     g.sb.panes[0] = (struct uui_status_pane){ g.pane_state, 0 };
     g.sb.panes[1] = (struct uui_status_pane){ g.pane_info, g.pane_info[0] ? 12 : 1 };
     g.sb.count = 2;
     g.items[0].hidden = g.items[1].hidden = st == DOS16_RUNNING;
-    g.items[2].hidden = st == DOS16_RUNNING || !g.refused || g.offer_shut || g.kind == W16_DOS_PROMPT;
-    g.offer.text = g.refused == 2 ? "It switches the processor itself and needs HIMEM only."
-                                  : "It looked for EMM386 and quit. It may need HIMEM only.";
+    g.items[2].hidden = !offer;
+    g.offer.text = g.refused == DOS16_REFUSED_PE ? "It switches the processor itself and needs HIMEM only."
+                 : g.refused == DOS16_REFUSED_WIN ? "Windows needs HIMEM only."
+                 : "It looked for EMM386 and quit. It may need HIMEM only.";
 }
 
 // Run again and Close are compact -- the text's height and a little -- so the bar is the status
@@ -1068,6 +1094,9 @@ static int on_tick(struct uapp *a) {
     unsigned phase = (frame & 16) | (unsigned)lit;
     pthread_mutex_lock(&g.lock);
     int ended = g.state != DOS16_RUNNING, fresh = g.gen != g.shown_gen;
+    int refusal = g.refusals != g.refusals_seen;       // a prompt's: its strip shown, until a line is typed
+    int offer = g.kind == W16_DOS_PROMPT && g.refused && g.typed == g.typed_at;
+    g.refusals_seen = g.refusals;
     static struct dos16_screen s;                     // the main thread's alone: the last shot taken
     if (fresh) dos16_screen_copy(&s, &g.shot);
     g.shown_gen = g.gen;
@@ -1094,6 +1123,13 @@ static int on_tick(struct uapp *a) {
     if (s.mouse_warps != g.shown_warps) {             // 04h: the pointer follows, if it is over the picture
         g.shown_warps = s.mouse_warps;
         if (g.inside && g.focused && !g.locked && !ended) pointer_to_mouse(a);
+    }
+    if (refusal || offer != g.offer_was) {
+        if (refusal) g.offer_shut = 0;
+        g.offer_was = offer;
+        status();
+        place(uapp_width(a), uapp_height(a));
+        uapp_redraw(a);
     }
     if (g.kind == W16_DOS_PROMPT && strcmp(s.prog, g.shown_prog)) {   // "HELLO - DOS Prompt" while it runs
         snprintf(g.shown_prog, sizeof g.shown_prog, "%s", s.prog);
@@ -1252,6 +1288,9 @@ static void on_press(struct uapp *a, int x, int y, unsigned buttons) {
         return;
     }
     if (g.snap.open) return;                          // the overlay's
+    if (!g.locked && !g.items[2].hidden && x >= g.offer.x && y >= g.offer.y && x < g.offer.x + g.offer.w &&
+        y < g.offer.y + g.offer.h)
+        return;                                       // the offer's strip over a running prompt's picture
     x -= pic_x();
     y -= pic_y();
     if (!g.locked && (x < 0 || y < 0 || x >= pic_w() || y >= pic_h())) return;   // the status bar's, or the margin's
@@ -1398,7 +1437,8 @@ static int on_user(struct uapp *a, int code, int arg) {
 // Run again, or the offer's run: a fresh machine, the offer gone until the next end.
 static void run_again(struct uapp *a, int himem) {
     if (g.cpu_on) return;
-    g.refused = g.offer_shut = 0;
+    g.refused = g.offer_shut = g.offer_was = 0;
+    g.refusals = g.refusals_seen = g.typed = g.typed_at = 0;
     g.himem_note = himem;
     if (start() < 0) {
         pthread_mutex_lock(&g.lock);
@@ -1427,13 +1467,22 @@ static void on_action(struct uapp *a, int code) {
 
 // The offer taken: HIMEM only for this program from now on -- kept by hlpbroker, since the sandbox keeps
 // this process from its settings -- and the program run again under it.
+// At a DOS prompt, which is still running: a new prompt under HIMEM for this window, its MOUNTs and
+// folders kept, the line that refused typed again -- a reboot after CONFIG.SYS's edit, done for you.
 static void run_himem(struct uapp *a) {
-    if (g.cpu_on) return;
+    int prompt = g.kind == W16_DOS_PROMPT;
+    if (g.cpu_on && !prompt) return;
     g_w16_prefs.dos_manager = W16_MGR_HIMEM;
-    int kept = g.kind != W16_DOS_PROMPT &&
-               w16_keep_setting("dos_manager", w16_prefs_word(W16K_DOS_MANAGER, W16_MGR_HIMEM)) == 0;
-    fprintf(stderr, "w16: %s: memory manager HIMEM only\n", g.dos_path);
-    run_again(a, kept);                                // the bar says "from now on" only when it is
+    int kept = !prompt && w16_keep_setting("dos_manager", w16_prefs_word(W16K_DOS_MANAGER, W16_MGR_HIMEM)) == 0;
+    fprintf(stderr, "w16: %s: memory manager HIMEM only%s%s\n", g.dos_path, prompt ? ", typing again: " : "",
+            prompt ? g.rerun : "");
+    if (prompt) {
+        set_locked(a, 0);
+        stop_cpu();
+        g.keep_drives = 1;
+        snprintf(g.first_line, sizeof g.first_line, "%s", g.rerun);
+    }
+    run_again(a, prompt ? 2 : kept);                   // the bar says "from now on" only when it is
 }
 
 static void help_answered(void *ctx, int code) {
@@ -1614,7 +1663,9 @@ static void snap_restore(struct uapp *a) {
     int ok = g.d.state == DOS16_RUNNING;
     own_settings();
     if (!g.d.keyb.chosen) keyb16_load(&g.d, g.layout);   // the session's layout, unless KEYB chose one
-    g.refused = g.offer_shut = 0;
+    g.refused = g.offer_shut = g.offer_was = 0;
+    g.refusals = g.refusals_seen = g.d.refusals;      // the snapshot's past refusals offer nothing
+    g.typed = g.typed_at = g.d.typed;
     if (launch() < 0) {
         pthread_mutex_lock(&g.lock);
         g.state = DOS16_STOPPED;
@@ -2397,13 +2448,28 @@ static void on_widget(struct uapp *a, int id, int reason) {
     case 4: {
         static const struct uui_msgbox_button b[] = {
             { "Run with HIMEM only", 1, UUI_MSGBOX_RETURN }, { "Close", 0, UUI_MSGBOX_ESCAPE } };
-        static char msg[400];
-        snprintf(msg, sizeof msg,
-                 "Some DOS games, like Ultima VII, refuse to start while EMM386 is loaded: they manage the "
-                 "memory themselves.\n\n%s Run with HIMEM only starts it again without EMM386 and keeps that "
-                 "for this program. Machine > Memory manager changes it back.",
-                 g.refused == 2 ? "This program tried to switch the processor itself, which EMM386 does not allow."
-                                : "This program checked for EMM386 and quit.");
+        static char msg[600];
+        char again[200];
+        if (g.kind != W16_DOS_PROMPT)
+            snprintf(again, sizeof again, "Run with HIMEM only starts it again without EMM386 and keeps that for "
+                     "this program.");
+        else if (g.rerun[0])
+            snprintf(again, sizeof again, "Run with HIMEM only starts the DOS prompt again without EMM386, with its "
+                     "drives, and runs %s again.", g.rerun);
+        else
+            snprintf(again, sizeof again, "Run with HIMEM only starts the DOS prompt again without EMM386, with its "
+                     "drives.");
+        snprintf(msg, sizeof msg, "%s\n\n%s Machine > Memory manager changes it back.",
+                 g.refused == DOS16_REFUSED_WIN
+                     ? "Windows 3.1 and 3.11 bring their own memory manager and do not start while EMM386 is "
+                       "loaded."
+                 : g.refused == DOS16_REFUSED_PE
+                     ? "Some DOS games, like Ultima VII, refuse to start while EMM386 is loaded: they manage the "
+                       "memory themselves.\n\nThis program tried to switch the processor itself, which EMM386 "
+                       "does not allow."
+                     : "Some DOS games, like Ultima VII, refuse to start while EMM386 is loaded: they manage the "
+                       "memory themselves.\n\nThis program checked for EMM386 and quit.",
+                 again);
         uui_msgbox_open(a, &(struct uui_msgbox){ "About HIMEM only", msg, UUI_MSGBOX_INFO, b, 2, 0 },
                         help_answered, a);
         break;

@@ -19,7 +19,8 @@
 //                                  the exit code, the ms it took and how many idle, the 3D card's
 //                                  frames, triangles, pixels and TSC cycles a pixel drawn, the screen's rows.
 //                                  --shell runs it under our COMMAND.COM, as the window does (a .BAT
-//                                  file too); FILE a folder is a DOS prompt there.
+//                                  file too); FILE a folder is a DOS prompt there, TAIL its first
+//                                  line, shown after the prompt as if typed.
 //                                  TEXT is typed from MS (100) on, a key each 30 ms: ^C is Ctrl-C,
 //                                  \r Enter, \b Backspace, \e Esc, {up} {down} {left} {right} {f1};
 //                                  {wN} types nothing for N ms; {until X,Y=RRGGBB} (or !=) waits until
@@ -53,7 +54,9 @@
 //                                  --no-wait-skip runs a translated wait loop's passes instead of
 //                                  passing its time idle (cpu16.h's wait_skip);
 //                                  --last prints the last-run record's
-//                                  lines (dos16_last_lines()), each after "last ".
+//                                  lines (dos16_last_lines()), each after "last ", and after a
+//                                  refusal of EMM386 `refusal WHY N "LINE"`: why (DOS16_REFUSED_*),
+//                                  how many, the prompt's line a HIMEM offer runs again.
 //                                  MOUNT's relative folder is this process's working folder's.
 //                                  --cd FILE makes D: a CD-ROM drive with that disc in it (a .cue, an
 //                                  image) for MSCDEX (cdrom16.c), --d DIR D:'s files,
@@ -653,6 +656,8 @@ static int run_file(int argc, char **argv) {
             if (!nl) break;
             printf("last %.*s\n", (int)(nl - p), p);
         }
+        // What a prompt's offer runs again, and why it is made (dosapp16.c reads the same).
+        if (g_d.refusals) printf("refusal %d %u \"%s\"\n", dos16_refused_emm(&g_d), g_d.refusals, g_d.refused_line);
     }
     const struct jit16_stats *js = jit16_stats(&g_d.cpu);
     if (js && jit_stats)

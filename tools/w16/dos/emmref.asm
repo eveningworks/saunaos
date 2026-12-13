@@ -8,6 +8,9 @@
 ;   E       opens EMMXXXX0, then calls INT 67h (it uses EMS): "EMS USED", ends 0 -- no refusal
 ;   W       opens EMMXXXX0, waits 6 seconds of BIOS ticks, prints "LATE" and ends 1 -- too slow to be one
 ;   L       LGDT, as an unreal-mode memory manager starts: stopped under EMM386, taken under HIMEM only
+;   B       Windows' start-up broadcast (INT 2Fh 1605h), as WIN386.EXE sends it: with no answer (CX 0)
+;           in V86 mode (SMSW's PE), prints "CANNOT RUN WINDOWS" and ends 1, as WIN386 quits under a
+;           memory manager that offers no way out of V86 mode; in real mode, "WINDOWS STARTS", ends 0
         bits 16
         org 0x100
 
@@ -24,6 +27,8 @@
         je late
         cmp al, 'L'
         je switch
+        cmp al, 'B'
+        je broadcast
 
 refuse: call open_emm
         jc .none
@@ -86,6 +91,38 @@ late:   call open_emm
         mov ax, 4C01h
         int 21h
 
+broadcast:
+        xor bx, bx
+        mov es, bx                      ; ES:BX the start-up chain: none yet
+        mov ds, bx                      ; DS:SI a way out of V86 mode: none yet
+        xor si, si
+        xor cx, cx                      ; 0: Windows may start
+        xor dx, dx                      ; bit 0 clear: 386 enhanced mode
+        mov di, 030Ah                   ; Windows 3.10
+        mov ax, 1605h
+        int 2Fh
+        mov ax, ds
+        or si, ax                       ; SI 0 when DS:SI is no way out
+        push cs
+        pop ds
+        test cx, cx
+        jnz .no                         ; something said no
+        smsw ax
+        test al, 1
+        jz .yes                         ; real mode: Windows' own V86 monitor can start
+        test si, si                     ; ...V86 mode: only with a way out of it
+        jnz .yes
+.no:    mov dx, s_nowin
+        mov ah, 9
+        int 21h
+        mov ax, 4C01h
+        int 21h
+.yes:   mov dx, s_win
+        mov ah, 9
+        int 21h
+        mov ax, 4C00h
+        int 21h
+
 switch: lgdt [gdtr]
         mov ax, 4C00h
         int 21h
@@ -109,6 +146,8 @@ s_noems   db "NO EMS", 13, 10, "$"
 s_wrapper db "WRAPPER", 13, 10, "$"
 s_used    db "EMS USED", 13, 10, "$"
 s_late    db "LATE", 13, 10, "$"
+s_nowin   db "CANNOT RUN WINDOWS", 13, 10, "$"
+s_win     db "WINDOWS STARTS", 13, 10, "$"
 tail      db 0, 13
 gdtr      dw 7
           dd 0

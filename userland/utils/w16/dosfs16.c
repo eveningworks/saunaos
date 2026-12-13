@@ -287,6 +287,10 @@ void w16_dos_disc_changed(char d) {
     g_unmounted[k] = 0;
 }
 
+void w16_dos_restart(void) {
+    g_folders_gen++;                                   // a new machine's CDS is written from them again
+}
+
 void w16_dos_start(const char *exe) {
     for (int k = 0; k < 26; k++) {
         free(g_mount[k]);

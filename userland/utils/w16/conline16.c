@@ -109,11 +109,16 @@ static void cursor_shape(struct dos16 *d, int tall) {
 // --- the history (the prompt's) -------------------------------------------------------
 
 static void remember(struct dos16 *d) {
-    if (!d->line_len) return;
-    char *s = malloc(d->line_len + 1);
+    if (d->line_len) dos16_hist_add(d, (const char *)d->line, d->line_len);
+    else d->typed++;                                   // an empty line is typed too: a prompt's offer goes
+}
+
+void dos16_hist_add(struct dos16 *d, const char *line, size_t n) {
+    d->typed++;
+    char *s = malloc(n + 1);
     if (!s) return;
-    memcpy(s, d->line, d->line_len);
-    s[d->line_len] = 0;
+    memcpy(s, line, n);
+    s[n] = 0;
     if (d->nhist && !strcmp(d->hist[d->nhist - 1], s)) { free(s); return; }   // not twice in a row
     if (d->nhist == HISTORY_KEEP) {
         free(d->hist[0]);

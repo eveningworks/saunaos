@@ -458,6 +458,7 @@ struct dos16 {
     // one's command -- a program's DOS path and its tail, run as /C would -- or none for a prompt.
     struct dos16_shell *shells;
     char *boot_path, *boot_tail;
+    char *boot_line;            // ...or a prompt's first line, shown as typed (dos16_boot_shell())
 
     // Emulated time (pc16.c): `cycles` instructions are one millisecond. `pos` counts this
     // millisecond's instructions so far.
@@ -527,13 +528,18 @@ struct dos16 {
     // What the program used (dos16_used()), in the order first seen: a kind, and a mode's number.
     struct { uint8_t kind; uint16_t mode; } used[DOS16_USES];
     unsigned nused;
-    // A LOOK FOR EMM386 AND A QUICK END (dos16_refused_emm()): the process that opened EMMXXXX0 (its
-    // PSP, 0 for none) and when, in emulated ms; its own INT 67h clears it, since it uses EMS. That PSP
-    // ending normally (not Ctrl+C) within DOS16_REFUSE_MS of the open sets `refused_emm`. Judged by the
-    // PROCESS, never the run's exit code: Ultima VII's wrapper ends 0 after its MAINMENU.EXE quits 1.
+    // A LOOK FOR EMM386 AND A QUICK END (dos16_emm_look()): the process that looked (its PSP, 0 none),
+    // when, and why (DOS16_REFUSED_*); its own INT 67h clears it. That PSP ending normally within
+    // DOS16_REFUSE_MS sets `refused_emm` to the why, counted in `refusals` with the prompt's newest line
+    // (`refused_line`, what a prompt's offer types again). Judged by the PROCESS, never the run's exit
+    // code: Ultima VII's wrapper ends 0 after its MAINMENU.EXE quits 1, WIN.COM after WIN386.EXE.
     uint16_t emm_probe_psp;
     uint64_t emm_probe_ms;
+    uint8_t emm_probe_why;
     uint8_t refused_emm;
+    uint32_t refusals;
+    char refused_line[128];
+    uint32_t typed;             // lines typed at a prompt (conline16.c): the next one puts a prompt's offer away
 };
 
 // GUEST MEMORY AT LINEAR `a` AS THE RUNNING PROGRAM SEES IT -- what every host-side read and write
@@ -620,10 +626,14 @@ void dos16_ext_held(struct dos16 *d, int kind, int64_t delta);
 // The last-run record's lines for a DOS run (w16prefs.h): `exit N` when it ended, then a `used` line for
 // each thing it used, in the order first seen. Into `out` (cap bytes, cut at a line); its length.
 size_t dos16_last_lines(const struct dos16 *d, char *out, size_t cap);
-// The program wants HIMEM only: a process looked for EMM386 and ended soon after without using EMS,
-// or the program tried to switch the CPU itself under V86 mode (cpu16's pe_refused). Never under
-// HIMEM only, which has neither EMMXXXX0 nor V86 mode.
+// The program wants HIMEM only, and why: DOS16_REFUSED_EMM a process looked for EMM386 and ended soon
+// after without using EMS; DOS16_REFUSED_PE the program tried to switch the CPU itself under V86 mode
+// (cpu16's pe_refused); DOS16_REFUSED_WIN Windows' 386 enhanced mode found V86 mode and quit. 0 none --
+// always under HIMEM only, which has neither EMMXXXX0 nor V86 mode.
+enum { DOS16_REFUSED_EMM = 1, DOS16_REFUSED_PE = 2, DOS16_REFUSED_WIN = 3 };
 int dos16_refused_emm(const struct dos16 *d);
+// A process's look for EMM386 (a DOS16_REFUSED_* why), the time from its first: emm_probe_psp's comment.
+void dos16_emm_look(struct dos16 *d, int why);
 // The BLASTER variable's value for the machine's card, "" for a card with none (AdLib, the speaker).
 const char *dos16_blaster(const struct dos16 *d);
 // Load a program as COMMAND.COM's EXEC would: its environment and PSP, the image
@@ -634,7 +644,8 @@ int dos16_load(struct dos16 *d, const uint8_t *img, uint32_t size, const struct 
                const char *dos_path, const char *tail);
 // The machine started with our COMMAND.COM (command16.c) as its first program: with `dos_path`, that
 // program run as COMMAND /C would, its tail `tail`, the shell ending with its exit code; with NULL, a
-// prompt. Also a .BAT file. 0, or -1 with d->stop saying why.
+// prompt, and `tail` (when not empty) its first line, run as COMMAND /K would but shown after the
+// prompt as if typed, and kept in DOSKEY's history. Also a .BAT file. 0, or -1 with d->stop saying why.
 int dos16_boot_shell(struct dos16 *d, const char *dos_path, const char *tail);
 // The speed this millisecond wants: 1 as fast as the host goes (MAX, or AUTO with a DPMI program
 // running), else 0 and d->cycles is what dos16_run_ms() sets.
@@ -795,6 +806,8 @@ void conline16_begin(struct dos16 *d, int doskey, const uint8_t *tmpl, unsigned 
 int conline16_key(struct dos16 *d, int ch, unsigned max);
 void conline16_end(struct dos16 *d);
 void conline16_free(struct dos16 *d);
+// A line into DOSKEY's history as if typed at the prompt (n bytes of `line`), counted in d->typed.
+void dos16_hist_add(struct dos16 *d, const char *line, size_t n);
 // A key from the console, no echo: its character (0 for an extended key, whose scan code is dropped),
 // -1 waiting (the BOP runs again), -2 Ctrl-C.
 int dos16_read_key(struct dos16 *d);

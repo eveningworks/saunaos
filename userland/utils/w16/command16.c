@@ -107,6 +107,7 @@ struct dos16_shell {
     int echo, once, permanent;
     char *cmd;                          // /C's or /K's command, still to run
     char *boot_path, *boot_tail;        // the first shell's program, run as /C would (dos16_boot_shell)
+    int cmd_typed;                      // `cmd` is a prompt's first line: shown after the prompt as typed
     char **devices;                     // the first shell's CONFIG.SYS DEVICE= lines still to load
     int ndevices, idevice;
     int dev_stage;                      // DEVLOAD's INIT is running: its end finishes the stage
@@ -2153,6 +2154,10 @@ static int start(struct dos16 *d) {
         sh->boot_tail = d->boot_tail;
         d->boot_path = d->boot_tail = 0;
         sh->once = 1;
+    } else if (parent == psp && d->boot_line && !sh->cmd) {   // a prompt's first line
+        sh->cmd = d->boot_line;
+        d->boot_line = 0;
+        sh->cmd_typed = 1;
     }
     // Room for SET: an environment smaller than asked for is copied into a bigger block.
     if (room < 160) room = ENV_ROOM;
@@ -2174,7 +2179,7 @@ static int start(struct dos16 *d) {
             dos16_mem_free(d, env);
         }
     }
-    if (!sh->once && !sh->cmd) {
+    if (!sh->once && (!sh->cmd || sh->cmd_typed)) {
         con(d, "SaunaOS DOS, MS-DOS 6.22 compatible\r\n");
         con(d, parent == psp ? "Type HELP for the commands, EXIT to close this window.\r\n\r\n"
                              : "Type HELP for the commands, EXIT to return to the program.\r\n\r\n");
@@ -2219,7 +2224,7 @@ static char *next_line(struct dos16 *d, struct dos16_shell *sh, int *from_batch,
         *from_batch = 1;
         return line;
     }
-    if (sh->cmd) {
+    if (sh->cmd && !sh->cmd_typed) {
         char *line = sh->cmd;
         sh->cmd = 0;
         return line;
@@ -2231,6 +2236,16 @@ static char *next_line(struct dos16 *d, struct dos16_shell *sh, int *from_batch,
         prompt_text(d, sh->prompt);
         con(d, sh->prompt);
         sh->prompted = 1;
+    }
+    if (sh->cmd) {                                     // the prompt's first line, as if typed
+        char *line = sh->cmd;
+        sh->cmd = 0;
+        sh->cmd_typed = 0;
+        sh->prompted = 0;
+        con(d, line);
+        con(d, "\r\n");
+        dos16_hist_add(d, line, strlen(line));
+        return line;
     }
     int r = dos16_read_line(d, LINE_MAX, sh->prompt);
     if (r == 0) return 0;

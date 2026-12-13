@@ -49,6 +49,7 @@ extern int g_w16_floppy_changed;
 int w16_dos_path(const char *dos, char *host, size_t cap, int creating, char *full, size_t full_cap);
 int w16_host_to_dos(const char *host, char *out, size_t cap);
 void w16_dos_start(const char *exe);              // the current folder: the program's own; MOUNT's drives forgotten
+void w16_dos_restart(void);                       // a new machine on the drives and current folders as they are
 // A drive's root as DOS sees it (MOUNT's, else w16_drive_root()'s; NULL no drive), and its label (0: none).
 const char *w16_dos_root(char d);
 // IOCTL 4408h's answer for drive `drive` (0 the current, 1 A:): 0 removable -- the floppy -- 1 fixed,

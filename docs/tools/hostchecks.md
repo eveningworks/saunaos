@@ -1199,8 +1199,9 @@ the rest in the sweep. Each stays a standalone script with its own
   manager (PSP:2 kept through 4Ah; SMSW, IOPL and CR0 as MS-DOS 6.22 gave
   them on the reference VM with EMM386 and with HIMEM alone; LGDT taken
   under HIMEM, and under EMM386 stopping with its advice), `tools/w16/dos/emmref.asm`'s "Run with HIMEM
-  only" offer (the record's `refused emm386` for a refusal, a wrapper's child and the LGDT stop; none
-  for a program using EMS, one quitting after 6 s, or under NOEMS and HIMEM only), MOUNT at the
+  only" offer (the record's `refused emm386` for a refusal, a wrapper's child, the LGDT stop and
+  Windows' start-up broadcast, `B`, also typed at a prompt with its line kept; none for a program using
+  EMS, one quitting after 6 s, or under NOEMS and HIMEM only), MOUNT at the
   prompt, HELP paged at the console and not into a file, and the record's `exit` and `used` lines. The program's own protected mode under HIMEM alone (cpu16.c's `gpm`),
   translated and then interpreted, each run to the same screen: `tools/w16/dos/unreal.asm` (Ultima
   VII's unreal mode -- a 4 GiB FS kept across real-mode loads in a translated loop, bytes above 1 MB

@@ -90,7 +90,7 @@ static void clear_pointers(struct dos16 *t) {
     c->jit_from = 0;
     t->mem = 0;
     t->shells = 0;
-    t->boot_path = t->boot_tail = 0;
+    t->boot_path = t->boot_tail = t->boot_line = 0;
     t->sb.opl = 0;
     t->sb.midi = 0;
     t->sb.midi_sf2 = 0;
@@ -170,6 +170,7 @@ int dos16_save(struct dos16 *d, struct snap16_w *w) {
     // The strings and lists struct dos16 points at.
     snap16_str(w, d->boot_path);
     snap16_str(w, d->boot_tail);
+    snap16_str(w, d->boot_line);
     snap16_str(w, d->ln.prompt);
     snap16_u32(w, (uint32_t)d->nhist);
     for (int i = 0; i < d->nhist; i++) snap16_str(w, d->hist[i]);
@@ -250,6 +251,7 @@ static int restore(struct dos16 *d, struct snap16_r *r) {
     uint32_t has_gdt40 = snap16_ru32(r);
     d->boot_path = snap16_rstr(r);
     d->boot_tail = snap16_rstr(r);
+    d->boot_line = snap16_rstr(r);
     d->ln.prompt = snap16_rstr(r);
     uint32_t nhist = snap16_ru32(r);
     d->nhist = 0;

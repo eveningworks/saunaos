@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 248 | 368 |
+| [The GUI](#the-gui) | 248 | 369 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **675** | **1094** |
+| **Total** | **675** | **1095** |
 <!-- END at-a-glance -->
 
 
@@ -766,7 +766,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Windows 3.11's own enhanced mode: a DOS prompt inside it (a DOS virtual machine, windowed or full screen) -- untried
 - [ ] DOS: the SFT in DOS's memory shows no size, position or clusters, and an open past FILES=30 none at all
 - [ ] Windows 3.11's own enhanced mode: SETUP run from the floppy images in a DOS window
-- [ ] DOS window: "Run with HIMEM only" offered when WIN.COM stops under the EMM386 memory manager, a DOS prompt's drives kept
+- [ ] DOS: our EMM386 answers INT 2Fh 1605h as a real one does (a V86 exit, a Global EMM Import), so WIN starts under it
 - [ ] DOS window: Drives -> "Drive C: folder..." with a folder picker, MOUNT's job without typing
 - [ ] Windows 3.11's own enhanced mode, stage 4: the JIT under paging, in V86 mode and in the outer rings
 - [ ] DPMI has no 1.0 functions, and a program that switches while a resident client (RTM) holds the host is refused
@@ -796,7 +796,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS: a 3dfx Voodoo 1 for Glide games (Tomb Raider's 3Dfx build) -- an emulated card that 3dfx's own glide2x.ovl drives
 - [ ] DOS: the Voodoo's pixels generated at run time for a mode the compiled table lacks (86Box's shape) -- a game no recording has listed
 
-*53 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
+*54 done -- [roadmap-done.md](roadmap-done.md#running-dos-programs-the-dos-layer)*
 
 ### w16, DOS and Retro Launcher on Linux
 **Needs:** nothing -- `docs/design/linux-port-design.md` (planned 2026-12-03; its route and three other questions still to choose). The same sources built for Linux over a shim for `rt/sys.h` and a host compositor, held current by the same gate.

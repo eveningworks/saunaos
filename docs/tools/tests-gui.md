@@ -2832,7 +2832,10 @@ runs first**: a `doom1.wad` with one
   by one whose offer strip never shows (the "Run with HIMEM only" checks:
   `noemm.com` under EMM386 ends with the strip over the picture's bottom,
   ? opens "About HIMEM only", x hides it, the action runs it again under
-  HIMEM only and keeps `dos_manager=himem`). Every picture check reads below the menu bar, at its
+  HIMEM only and keeps `dos_manager=himem`; at the DOS prompt `noemm w`
+  refuses as Windows does, the strip shows until the next line is typed,
+  and the action starts the prompt again with `noemm w` typed again and
+  MOUNT's D: kept). Every picture check reads below the menu bar, at its
   reported height. Then the menu bar and free resizing, with `vgademo.com` in 13h: the bar drawn light
   with its titles' dark text, View's popup light over the picture, Screen effect > Classic CRT
   changing the running picture and kept (`effect=on`), Off giving the very picture back; `gui resize`

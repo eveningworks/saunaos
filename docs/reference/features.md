@@ -666,7 +666,9 @@ its **CD music** in the menus and the game: a DOS program finds **MSCDEX**, read
 plays its audio tracks -- in the image, or WAVE, FLAC, MP3 or Ogg files beside its `.cue` -- mixed with the
 Sound Blaster by emulated time; Retro Launcher's DOS panel has the **Its CD** row, with the disc's label and
 audio tracks under it. A program that looks for
-EMM386 and quits is offered **Run with HIMEM only**, which is kept for it. Borland Pascal's and C++'s **16-bit protected-mode
+EMM386 and quits is offered **Run with HIMEM only**, which is kept for it -- **Windows 3.1 and 3.11** too,
+whose 386 enhanced mode will not start under EMM386; typed at a DOS prompt, the offer starts the prompt
+again under HIMEM only with its drives and runs the line again. Borland Pascal's and C++'s **16-bit protected-mode
 programs** run too, loaded by Borland's RTM -- Tyrian 2.1 and Tyrian 2000 play. Real-mode
 games and demos run as on a 386: Commander Keen 4, Wolfenstein 3-D, Pinball Fantasies and **Space Quest IV**
 (its CD version, the narrator's speech from the disc) play, DOS's time of day counting emulated time
