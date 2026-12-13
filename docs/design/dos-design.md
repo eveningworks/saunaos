@@ -2793,6 +2793,10 @@ milestone, Program Manager at 1024x768.
   Windows set up as Setup sets 1024x768 small fonts, Program Manager
   double-clicked open, its window dragged 150 right and 90 down and found
   there pixel for pixel (RED with reads through the write bank).
+- **Measured on the ASUS** (`w16 --stats`, its own Windows copied and set
+  up for 1024x768, 90 s at Program Manager): 100% speed, 26.9 million
+  instructions a second over the wall clock, the longest millisecond
+  14.9 ms -- against 24.2 at 640x480 before.
 
 ## The JIT switch as built (2026-12-12)
 
