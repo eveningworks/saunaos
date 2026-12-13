@@ -272,6 +272,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_fpsmeter.h` | A FRAME-RATE READOUT over a program's own picture: the pictures it showed in the last second, a line the caller words ("speed 100%"), the slowest frame of that second, and the last seconds as a lin... |
 | `uui_gallery.h` | uui_gallery -- one choice out of a few, each shown as a CARD: a picture the caller paints and a label under it. |
 | `uui_grid.h` | uui_grid -- a GRID OF EQUAL CELLS the caller paints, one selected: a character map's glyphs (the Character Map), an icon picker, a board. |
+| `uui_helptip.h` | uui_helptip -- A ? |
 | `uui_helpview.h` | uui_helpview -- ONE WINDOWS HELP TOPIC, drawn as a document: the text in the fonts the file names, links and pop-ups as clickable runs, pictures with their hotspots, tables, and the non-scrolling h... |
 | `uui_hexview.h` | uui_hexview -- BYTES AS A GRID: an offset column, the bytes in hex in groups of eight, and the same bytes as text -- HxD's, ImHex's and Okteta's main view, for any caller that shows bytes (the Hex... |
 | `uui_image.h` | A decoded picture, in a layout. |

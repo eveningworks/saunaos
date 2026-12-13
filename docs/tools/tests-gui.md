@@ -3120,7 +3120,12 @@ runs first**: a `doom1.wad` with one
   programs lists the DOS-only folder's three and the mixed one's .EXE; the .BAS tile is
   drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that
   program's own file as `dos_speed=286` and no other, Processor: 386 as
-  `dos_cpu=386`, Translate code: Off as `jit=off`, Mouse: Locked as `dos_lock=on`; Run opens the DOS
+  `dos_cpu=386`, Translate code: Off as `jit=off`, Mouse: Locked as `dos_lock=on`; every setting
+  has its ? (`layout help` lines), a click on Memory manager's opens its
+  bubble (pixels under it, the ? lit), a press on the bubble over the
+  Opens dropdown changes nothing, and a press elsewhere, Esc or a second
+  click on the ? each take it down, the panel then pixel for pixel as it
+  was; Run opens the DOS
   window and the panel then says what the run used; Open DOS prompt here
   opens a DOS Prompt. Controls (`mutate.py`): a helper let into MS-DOS
   (`side_holdings()` marking none), every DOS program beside a Windows

@@ -63,6 +63,10 @@ struct uapp;
 void retro_why_open(struct uapp *a, const char *module, unsigned ordinal, const char *name, const char *kind,
                     int status);
 
+// What a program's setting is for, in a few plain sentences: its ? in the panel (help.c). NULL for a
+// caption it does not know.
+const char *retro_setting_help(const char *caption);
+
 // DOS programs (dos.c). A .COM, .BAT or .BAS is DOS by its name alone; an .EXE only once `w16 --check`
 // has said so. Its tile's icon by kind: dosprompt, dosbasic or dosbatch.
 int retro_dos_by_name(const char *path);

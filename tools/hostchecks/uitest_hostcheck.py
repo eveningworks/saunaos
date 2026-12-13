@@ -143,6 +143,11 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # A ?'s bubble letting presses through: the button under it hears a press on it, and a press elsewhere.
+    ("userland/libs/ui/uui_helptip.c",
+     "    return 1;                                         // on the bubble or not, nothing under it hears this press",
+     "    return 0;",
+     ["helptip"]),
     # A drag off the rows taken as past the sheet's end: a heading mid-sheet selects the last rows.
     ("userland/libs/ui/uui_shortcuts.c",
      "    for (int i = 0; r < 0 && i < n; i++)",

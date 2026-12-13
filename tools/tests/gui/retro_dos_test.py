@@ -14,6 +14,9 @@ a DOS .EXE, told apart only by `w16 --check`: a DOS game beside its Win16 editor
     as `dos_lock=on`;
   - Run starts it in a DOS window, and back in the launcher the panel says what the run used (`layout dos` line:
     "Text" for a program that set no graphics mode) and the footer that it ran;
+  - every setting has its ? (`layout help` lines), a click on one opens its bubble (pixels under it, the ? lit), a
+    press on the bubble over a dropdown reaches nothing under it, and a press elsewhere, Esc or a second click on the
+    ? takes it down, the panel then as it was pixel for pixel;
   - Open DOS prompt here opens a DOS Prompt window;
   - a folder chosen stays chosen when the launcher has the focus back: C:\\WINDOWS changing while away (as the
     launcher's own `w16 --groups` changes it) reads nothing again, and the folder list changing reads it again
@@ -83,6 +86,78 @@ def click_row(dbg, label_index):
     w = dbg.widgets(TITLE)["folders"]
     rh = int(dbg.logs("retrolauncher: layout side-row-h ", clear=False)[-1].rsplit(" ", 1)[1])
     dbg.click(w["screen"]["x"] + 60, w["screen"]["y"] + label_index * rh + rh // 2)
+
+
+def helps(dbg):
+    """The newest `layout help` lines as {caption: (x, y, side)}, window content coordinates."""
+    got = {}
+    for ln in dbg.logs("retrolauncher: layout help ", clear=False):
+        parts = ln.split("layout help ", 1)[1].split(" ", 4)
+        got[parts[4]] = tuple(int(v) for v in parts[1:4])
+    return got
+
+
+def help_tips(dbg, qmp, res):
+    """Each setting's ?: one after every caption; a click opens its bubble under it, and a press elsewhere, Esc or
+    a second click on the ? takes it down -- the panel then as it was, pixel for pixel."""
+    from PIL import Image, ImageChops
+    want = ["Speed", "Processor", "Translate code", "Sound card", "3D card", "Memory", "Memory manager", "Opens",
+            "Full screen picture", "Mouse", "Scale", "Scaled by", "Screen effect", "Drive C:", "Its CD", "As drive"]
+    got = poll(lambda: (lambda h: h if all(c in h for c in want) else None)(helps(dbg)), 6, 0.3) or helps(dbg)
+    res.check("a DOS program's every setting has its ?", all(c in got for c in want),
+              f"missing {[c for c in want if c not in got]}")
+    if "Memory manager" not in got:
+        return
+    win = dbg.window(TITLE)
+    ox, oy = win["content"]["x"], win["content"]["y"]
+    hx, hy, d = got["Memory manager"]
+    qx, qy = ox + hx + d // 2, oy + hy + d // 2
+    park = (ox + 40, oy + win["content"]["h"] - 40)          # the pointer's sprite off the box compared
+    box = (ox + hx - 8, oy + hy - 4, ox + win["content"]["w"] - 4, oy + hy + d + 160)   # the ?, its bubble, the rows beside
+
+    def shot():
+        dbg.warp_cursor(qmp, *park)
+        dbg.settle()
+        path = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"retro_help_{os.getpid()}.png")
+        qmp.screenshot(path)
+        im = Image.open(path).convert("RGB").crop(box)
+        os.unlink(path)
+        return im
+
+    def changed(a, b):
+        diff = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v else 0)
+        return sum(1 for v in diff.getdata() if v)
+
+    before = shot()
+    n = len(dbg.logs("retrolauncher: help ", clear=False))
+    dbg.click(qx, qy)
+    opened = shot()
+    said = dbg.logs("retrolauncher: help ", clear=False)[n:]
+    lit = opened.getpixel((hx - (box[0] - ox) + d // 2 - d // 3, hy - (box[1] - oy) + d // 2))
+    res.check("a click on Memory manager's ? opens its bubble under it (the box below changes) and lights the ?",
+              changed(before, opened) > 3000 and said == ["retrolauncher: help Memory manager"] and lit[2] > lit[0] + 40,
+              f"{changed(before, opened)} pixels changed, said {said}, the ? {lit}")
+    # A press ON the bubble where it covers the Opens dropdown reaches nothing under it: no list, no focus ring,
+    # the bubble still up -- the picture exactly as it was opened.
+    bub, full = dbg.widgets(TITLE).get("helptip", {}), dbg.widgets(TITLE).get("dos-full", {})
+    ix0, iy0 = max(bub.get("x", 0), full.get("x", 0)), max(bub.get("y", 0), full.get("y", 0))
+    ix1 = min(bub.get("x", 0) + bub.get("w", 0), full.get("x", 0) + full.get("w", 0))
+    iy1 = min(bub.get("y", 0) + bub.get("h", 0), full.get("y", 0) + full.get("h", 0))
+    if res.check("the bubble reports where it is, over the Opens dropdown", ix1 > ix0 and iy1 > iy0,
+                 f"bubble {bub}, Opens {full}"):
+        dbg.click(ox + (ix0 + ix1) // 2, oy + (iy0 + iy1) // 2)
+        res.check("a press on the bubble over a dropdown opens nothing under it: the picture as it was",
+                  changed(opened, shot()) == 0, f"{changed(opened, shot())} pixels differ")
+    dbg.click(ox + 200, oy + win["content"]["h"] - 6)        # a press elsewhere (the status bar): the grab drops it
+    res.check("a press elsewhere takes it down: the panel as it was, pixel for pixel",
+              changed(before, shot()) == 0, f"{changed(before, shot())} pixels differ")
+    dbg.click(qx, qy)
+    dbg.key(K_ESC)
+    res.check("Esc takes it down", changed(before, shot()) == 0, f"{changed(before, shot())} pixels differ")
+    dbg.click(qx, qy)
+    dbg.click(qx, qy)
+    res.check("a second click on the ? takes it down and does not open it again", changed(before, shot()) == 0,
+              f"{changed(before, shot())} pixels differ")
 
 
 def main():
@@ -177,6 +252,7 @@ def main():
     res.check("Mouse: Locked chosen in the panel is HELLO.COM's own dos_lock=on", "dos_lock=on" in conf, conf.strip())
     others = dbg.send(f"sh ls {PROG_DIR}")
     res.check("...and no other program's file was written", others.count(".conf") == 1, others.strip())
+    help_tips(dbg, qmp, res)
 
     # --- Run, and what it used --------------------------------------------------------------------------------------
     rx, ry = dbg.widget_center("run", TITLE)

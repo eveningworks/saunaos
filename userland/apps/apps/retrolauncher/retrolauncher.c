@@ -59,6 +59,7 @@
 #include "ui/uui_prefs.h"
 #include "ui/uui_runask.h"
 #include "ui/uui_tree.h"
+#include "ui/uui_helptip.h"
 #include "ui/uui_stackbar.h"
 #include "ui/uui_statusbar.h"
 #include "ui/uui_focus.h"
@@ -152,7 +153,7 @@ enum { ID_MENU = 1, ID_TOOLBAR, ID_SIDEBAR, ID_GRID, ID_STATUS, ID_SCALE, ID_VER
        ID_FOL_ADD, ID_FOL_CHANGE, ID_FOL_RENAME, ID_FOL_REMOVE, ID_FOL_UP, ID_FOL_DOWN, ID_SOUNDS, ID_SOUND, ID_HELP, ID_COLORS,
        ID_WINBAR, ID_MISSING, ID_RUN_MORE, ID_RUNMENU, ID_INI, ID_DRV_TABLE, ID_DRV_TYPE, ID_DRV_LABEL,
        ID_CD, ID_CD_LETTER, ID_ADDFILE, ID_EFFECT, ID_DOS_SPEED, ID_DOS_CPU, ID_DOS_SOUND, ID_DOS_3D, ID_DOS_MEMORY, ID_DOS_MANAGER, ID_DOS_FULL, ID_DOS_FIT, ID_DOS_LOCK, ID_JIT, ID_DOS_JIT, ID_PROMPT,
-       ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
+       ID_HELPTIP, ID_OPT_FX /* + UUI_CRTPICK_IDS */ };
 
 static struct uui_menubar g_menu;
 static struct uui_menubar g_ctx;             // a folder's right-click menu
@@ -2977,6 +2978,25 @@ static int g_zero_at = -1;                   // the "Answered 0 last run" headin
 static int ini_w(void);
 static int g_ini_y = -1;                     // the INI file's two lines, where last drawn
 
+// Each setting's ? (ui/uui_helptip.h), where it was last drawn: a row's caption, and the button's
+// top-left; its key is its place here. The panel's rows are a fixed set (draw_details()'s `rows`).
+#define NHELP 32
+static struct uui_helptip g_help;
+static int view_y(void);
+static int view_h(void);
+static struct { const char *cap; int x, y; } g_helps[NHELP];
+static int g_nhelp;
+
+// The ? at (cx, cy), or -1.
+static int help_at(int cx, int cy) {
+    int d = uui_helptip_size();
+    if (cy < view_y() || cy >= view_y() + view_h()) return -1;
+    for (int i = 0; i < g_nhelp; i++)
+        if (cx >= g_helps[i].x - 2 && cx < g_helps[i].x + d + 2 && cy >= g_helps[i].y - 2 && cy < g_helps[i].y + d + 2)
+            return i;
+    return -1;
+}
+
 static void draw_link(struct ugfx_surface *s, int x, int y, int w, const char *word, int armed) {
     uint32_t link = armed ? UTHEME_TEXT : UTHEME_ACCENT;
     ugfx_draw_string_clipped(s, x, y, w, word, link, UTHEME_PANEL_BG);
@@ -3187,10 +3207,22 @@ static void draw_details(struct ugfx_surface *s, const struct prog *p, int x, in
         rows[nr++] = (__typeof__(rows[0])){ "Its CD", &g_dcd_y, 0 };
         rows[nr++] = (__typeof__(rows[0])){ "As drive", &g_dcl_y, g_dcl.disabled };
     }
+    int nhelp = 0;
     for (int i = 0; i < nr; i++) {
         *rows[i].at = y;
         ugfx_draw_string_clipped(s, x, y + (row_h() - lh) / 2, w / 2, rows[i].cap, rows[i].dim ? dim : UTHEME_TEXT,
                                  UTHEME_PANEL_BG);
+        // Its ? after the caption -- the bubble hangs from where it was drawn, so one up for a row that
+        // moved (a scroll, another program) comes down.
+        if (retro_setting_help(rows[i].cap) && nhelp < NHELP) {
+            int d = uui_helptip_size(), hx = x + ugfx_text_width(rows[i].cap) + ugfx_char_w() / 2;
+            int hy = y + (row_h() - d) / 2;
+            if (g_help.key == nhelp && (g_helps[nhelp].cap != rows[i].cap || g_helps[nhelp].y != hy))
+                uui_helptip_close(&g_help);
+            g_helps[nhelp] = (__typeof__(g_helps[0])){ rows[i].cap, hx, hy };
+            uui_helptip_draw_button(s, &g_help, nhelp, hx, hy);
+            nhelp++;
+        }
         y += row_h() + pad / 2;
         if (rows[i].at == &g_dcd_y && p->dos && g_cd_info[0]) {   // under the drop-down: what the disc holds
             int dx = cd_info_x() + 6;                  // under the drop-down's text: uui_dropdown.c's inset
@@ -3198,6 +3230,8 @@ static void draw_details(struct ugfx_surface *s, const struct prog *p, int x, in
             y += lh + pad / 2;
         }
     }
+    if (g_help.key >= nhelp) uui_helptip_close(&g_help);
+    g_nhelp = nhelp;
     g_pcontent_h = y - y0 + pad * 2;
 }
 
@@ -3282,6 +3316,8 @@ static void draw_panel(struct ugfx_surface *s) {
         int y = g_py + pad;
         line(s, x, &y, w, g_nview ? "Pick a program." : "No programs here. Add a folder of them.", dim);
         g_pcontent_h = 0;
+        g_nhelp = 0;                                 // no rows, no ?s to press
+        uui_helptip_close(&g_help);
         return;
     }
     if (g_pscroll > scroll_max()) g_pscroll = scroll_max();
@@ -3359,6 +3395,12 @@ static int ps_press(void *w, int cx, int cy, unsigned mods) {
     int r = uui_sbar_press(&g_psb, cx, cy);
     if (r & UUI_SBAR_MOVED) pscroll_to(g_psb.top);
     if (r & UUI_SBAR_TOOK) return 1;
+    int k = help_at(cx, cy);                      // a ?: armed for the release, as a link is
+    if (k >= 0) {
+        uui_helptip_press(&g_help, k);
+        uapp_redraw(g_app);
+        return 1;
+    }
     // A link arms on the press and acts on a release over it.
     g_flink_armed = on_flink(cx, cy);
     g_why_armed = g_flink_armed ? -1 : why_at(cx, cy);
@@ -3391,6 +3433,15 @@ static void zeroed_what(const char *call) {
 
 static int ps_release(void *w, int cx, int cy) {
     (void)w;
+    if (g_help.armed >= 0) {
+        int k = help_at(cx, cy), d = uui_helptip_size();
+        const char *cap = k >= 0 ? g_helps[k].cap : 0;
+        if (uui_helptip_release(&g_help, k, k >= 0 ? g_helps[k].x : 0, k >= 0 ? g_helps[k].y : 0, d, d, cap,
+                                retro_setting_help(cap)))
+            uapp_redraw(g_app);
+        if (k >= 0) ulogf("retrolauncher: help %s\n", cap);
+        return 1;
+    }
     int armed = g_why_armed, farmed = g_flink_armed;
     g_why_armed = -1;
     g_flink_armed = 0;
@@ -3607,6 +3658,8 @@ static struct uui_item g_widgets[] = {
     { .ops = &uui_dropdown_ops,  .widget = &g_dos[9], .id = ID_DOS_LOCK, .name = "dos-lock" },
     { .ops = &uui_button_ops,    .widget = &g_prompt, .id = ID_PROMPT, .name = "prompt" },
     { .ops = &uui_button_ops,    .widget = &g_run,   .id = ID_RUN,     .name = "run" },
+    // A setting's ? bubble: no rect of its own; while up it takes every press first.
+    { .ops = &uui_helptip_ops,   .widget = &g_help,  .id = ID_HELPTIP, .name = "helptip" },
     { .ops = &uui_button_ops,    .widget = &g_run_more, .id = ID_RUN_MORE, .name = "run-more" },
     { .ops = &uui_button_ops,    .widget = &g_calls, .id = ID_CALLS,   .name = "calls" },
     { .ops = &uui_button_ops,    .widget = &g_ini,   .id = ID_INI,     .name = "ini" },
@@ -3738,6 +3791,7 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     layout(s->w, s->h);
     if (g_panel) draw_panel(s);
     layout(s->w, s->h);
+    if (!g_panel) uui_helptip_close(&g_help);         // its bubble is drawn by the router's overlay pass
     ugfx_fill_rect(s, 0, g_py - 1, s->w, 1, UTHEME_SEPARATOR);
     ugfx_fill_rect(s, g_side.w, g_py, 1, g_ph, UTHEME_SEPARATOR);
     uapp_log_layout(a, "retrolauncher");
@@ -3755,6 +3809,9 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
                              g_why_y[i], g_what_w, ugfx_char_h());
     }
     uapp_logf_layout("retrolauncher: layout side-row-h %d\n", uui_tree_row_h(&g_side));
+    for (int i = 0; g_panel && i < g_nhelp; i++)            // each setting's ?, for a test to click
+        uapp_logf_layout("retrolauncher: layout help %d %d %d %d %s\n", i, g_helps[i].x, g_helps[i].y,
+                         uui_helptip_size(), g_helps[i].cap);
     // A DOS program's: what its last run used, as the panel says it, and the footer.
     if (g_panel && lp && lp->dos) {
         char video[200], more[200];
@@ -4215,6 +4272,7 @@ static int open_from_elsewhere(const char *path) {
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--calls")) return retro_calls_main(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "--details")) return details_main(argv[2]);
+    uui_helptip_init(&g_help);
     w16_prefs_load(&g_def, 0);
     g_nfolders = w16_folders_load(&g_folders);
     for (int i = 0; i < g_nfolders; i++) rcat_norm(g_folders[i].cat);
