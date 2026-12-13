@@ -462,6 +462,35 @@ int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     return 0;
 }
 
+// A mode set's register writes in the order a VGA BIOS makes them: the sequencer held in reset around
+// the clock, the misc output, the CRTC unlocked then written whole, 3DAh read for the attribute
+// controller's flip-flop, its 15h registers, the graphics controller, the whole DAC, the screen shown.
+// (port, value) triples into `out`, a port with bit 15 set a read: what INT 10h's guest half replays
+// after the host set the mode (bios16.c), so a V86 monitor that traps the ports -- WIN386's display
+// driver keeps its copy of every register by trapping them -- sees the mode it asked for.
+unsigned vga16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap) {
+    const struct vga16 *v = &d->vga;
+    unsigned n = 0;
+#define PUT(port, val) do { if (n < cap) { out[n * 3] = (uint8_t)(port); out[n * 3 + 1] = (uint8_t)((port) >> 8); \
+                                           out[n * 3 + 2] = (uint8_t)(val); n++; } } while (0)
+    uint16_t crtc = v->misc & 1 ? 0x3D4 : 0x3B4;
+    PUT(0x3C4, 0x00); PUT(0x3C5, 0x01);                          // synchronous reset
+    for (int i = 1; i < 5; i++) { PUT(0x3C4, i); PUT(0x3C5, v->seq[i]); }
+    PUT(0x3C2, v->misc);
+    PUT(0x3C4, 0x00); PUT(0x3C5, 0x03);
+    PUT(crtc, 0x11); PUT(crtc + 1, v->crtc[0x11] & 0x7F);        // 0-7 writable
+    for (int i = 0; i < 0x19; i++) { PUT(crtc, i); PUT(crtc + 1, v->crtc[i]); }
+    PUT(0x8000 | (crtc + 6), 0);                                 // the flip-flop to the index
+    for (int i = 0; i < 0x15; i++) { PUT(0x3C0, i); PUT(0x3C0, v->attr[i]); }
+    for (int i = 0; i < 9; i++) { PUT(0x3CE, i); PUT(0x3CF, v->gc[i]); }
+    PUT(0x3C6, v->pel_mask);
+    PUT(0x3C8, 0x00);
+    for (int i = 0; i < 256; i++) for (int k = 0; k < 3; k++) PUT(0x3C9, v->dac[i][k]);
+    PUT(0x3C0, 0x20);                                            // the palette loaded: the screen shown
+#undef PUT
+    return n;
+}
+
 // What kind of picture the registers make.
 enum { K_TEXT, K_CGA2, K_CGA1, K_PLANAR, K_256, K_MODEX };
 

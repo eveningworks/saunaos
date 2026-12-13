@@ -49,6 +49,9 @@ static const char *drive_root(char c) {
 // program's CD or drive change holds for every later one, a nested COMMAND.COM's included, as on DOS.
 static char g_cds[26][DOS_PATH];                 // "" until the drive's folder is set: its root
 static int g_cur = 'C' - 'A';                    // the current drive
+static unsigned g_folders_gen = 1;               // counted up when a drive, its folder or the current drive changes
+
+unsigned w16_dos_folders_gen(void) { return g_folders_gen; }
 static struct dosfile { int rfd, wfd; off_t pos; char *host; } *g_files;
 static int g_nfiles;
 
@@ -190,6 +193,7 @@ int w16_dos_set_drive(char d) {
     int k = drive_index(d);
     if (k < 0) return E_DRIVE;
     g_cur = k;
+    g_folders_gen++;
     return 0;
 }
 
@@ -201,6 +205,7 @@ int w16_dos_cd(const char *dos) {
     if (stat(host, &st) != 0 || !S_ISDIR(st.st_mode)) return E_PATH;
     if (strlen(full) >= DOS_PATH) return E_PATH;
     snprintf(g_cds[upper(full[0]) - 'A'], DOS_PATH, "%s", full);
+    g_folders_gen++;
     return 0;
 }
 
@@ -209,6 +214,7 @@ int w16_dos_chdir(const char *dos) {
     if (e) return e;
     char full[DOS_PATH * 2];
     if (full_dos(dos, full, sizeof full) == 0) g_cur = upper(full[0]) - 'A';
+    g_folders_gen++;
     return 0;
 }
 
@@ -256,6 +262,7 @@ int w16_dos_mount(char d, const char *host) {
         g_unmounted[k] = 1;
     }
     g_cds[k][0] = 0;                                    // its folder: the root
+    g_folders_gen++;
     return 0;
 }
 
@@ -274,6 +281,7 @@ void w16_dos_disc_changed(char d) {
     int k = upper(d) - 'A';
     if (k < 0 || k >= 26) return;
     g_cds[k][0] = 0;
+    g_folders_gen++;
     free(g_mount[k]);                  // a disc put in at the letter wins over the shell's MOUNT there
     g_mount[k] = 0;
     g_unmounted[k] = 0;
@@ -297,6 +305,7 @@ void w16_dos_start(const char *exe) {
     if (n > 3 && cwd[n - 1] == '\\') cwd[n - 1] = 0;
     g_cur = upper(cwd[0]) - 'A';
     snprintf(g_cds[g_cur], DOS_PATH, "%s", cwd);
+    g_folders_gen++;
 }
 
 // --- handles --------------------------------------------------------------------
@@ -1237,6 +1246,7 @@ int dosfs16_snap_load(struct snap16_r *r) {
     for (int k = 0; k < 26; k++) g_cds[k][DOS_PATH - 1] = 0;
     uint32_t cur = snap16_ru32(r);
     g_cur = cur < 26 ? (int)cur : 'C' - 'A';
+    g_folders_gen++;
     uint32_t n = snap16_ru32(r);
     if (r->err || n > r->n - r->at) { snap16_bad(r, "the snapshot's files are damaged"); return -1; }
     if (n > (uint32_t)g_nfiles) {

@@ -11,7 +11,8 @@
 ;
 ; V86 MODE, entered by IRETD with VM set, IOPL 0: INT 21h (a #GP the monitor reflects through the vector
 ; table into DOS), CLI, STI, PUSHF, POPF and IRET all trapped and emulated with a virtual IF; IN from
-; port E0h trapped and answered 5Ah by the monitor; IRQ 0 through the IDT reflected into the BIOS's
+; port E0h trapped and answered 5Ah by the monitor; INT 10h's mode set making its sequencer writes with
+; the guest's own OUTs, each of the six to 3C5h trapped by the bitmap as WIN386's VGA driver traps them; IRQ 0 through the IDT reflected into the BIOS's
 ; INT 08h until three ticks pass, in a loop whose every CLI and STI must trap; then IOPL 3, where INT 21h
 ; through its DPL 0 gate is #GP(10Ah) and CLI and STI no longer trap; INT FDh through a DPL 3 gate leaves
 ; V86 mode with VM in the pushed EFLAGS, V86's DS on the ring-0 stack and the segment registers null.
@@ -84,6 +85,7 @@ start:  mov ah, 4Ah
         mov word [tss + 8], SEL_D32
         mov word [tss + 66h], iomap - tss
         or byte [iomap + 0E0h / 8], 1 << (0E0h & 7)
+        or byte [iomap + 3C5h / 8], 1 << (3C5h & 7)     ; the sequencer's data, as WIN386's VGA driver traps it
         mov word [cur], s_pm
         mov [sp_save], sp
 
@@ -345,6 +347,8 @@ v86gp:  push ebp
         je .int
         cmp al, 0E4h
         je .in
+        cmp al, 0EEh
+        je .outdx
         mov word [cur], s_badgp
         jmp teardown
 .cli:   mov byte [vif], 0
@@ -389,6 +393,13 @@ v86gp:  push ebp
         mov byte [ebp - 4], 5Ah         ; AL
         add word [ebp + 8], 2
         jmp v86_out
+.outdx: cmp word [ebp - 12], 3C5h       ; OUT DX, AL to the sequencer: counted, then made
+        jne .bad
+        inc dword [n_vga]
+        mov dx, 3C5h
+        mov al, [ebp - 4]
+        out dx, al
+        jmp .one
 .bad:   mov word [cur], s_badgp
         jmp teardown
 .one:   inc word [ebp + 8]
@@ -527,6 +538,19 @@ v86a:   mov word [cur], s_hello
         cmp al, 5Ah
         jne v86_out_step
         in al, 61h
+        mov word [cur], s_v86vga        ; INT 10h's mode set makes its register writes with the guest's
+        mov ah, 3                       ; own OUTs: the sequencer's six trapped by the bitmap (mode 3,
+        xor bh, bh                      ; the screen and the cursor kept)
+        int 10h
+        push dx
+        mov ax, 83h
+        int 10h
+        pop dx
+        mov ah, 2
+        xor bh, bh
+        int 10h
+        cmp dword [n_vga], 6
+        jne v86_out_step
         mov word [cur], s_v86irq        ; IRQ 0 reflected into the BIOS until three ticks pass
         mov ax, 40h
         mov es, ax
@@ -644,6 +668,7 @@ n_popf  dd 0
 n_iret  dd 0
 n_int   dd 0
 n_in    dd 0
+n_vga   dd 0
 n_irq   dd 0
 n_gate  dd 0
 cur     dw 0
@@ -660,6 +685,7 @@ s_v86     db "V86MON: into V86 mode", 13, 10, "$"
 s_hello   db "V86MON: INT 21h from V86 mode", 13, 10, "$"
 s_vif     db "V86MON: CLI, STI, PUSHF, POPF trapped", 13, 10, "$"
 s_v86io   db "V86MON: V86 mode's port I/O", 13, 10, "$"
+s_v86vga  db "V86MON: INT 10h's mode set through the I/O bitmap", 13, 10, "$"
 s_v86irq  db "V86MON: IRQ 0 reflected", 13, 10, "$"
 s_iopl3   db "V86MON: IOPL 3", 13, 10, "$"
 s_v86done db "V86MON: out of V86 mode", 13, 10, "$"

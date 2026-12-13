@@ -19,7 +19,7 @@
 // The first megabyte, as a PC's.
 #define DOS16_IVT        0x0000u     // 256 far pointers
 #define DOS16_BDA_SEG    0x0040u     // the BIOS data area
-#define DOS16_FIRST_MCB  0x0100u     // DOS's memory starts here: everything below is the IVT, BDA and DOS's data
+#define DOS16_FIRST_MCB  0x01B0u     // DOS's memory starts here: everything below is the IVT, BDA and DOS's data
 #define DOS16_MEM_TOP    0xA000u     // 640 KiB: the first paragraph past conventional memory
 #define DOS16_GFX_SEG    0xA000u     // the EGA/VGA graphics modes' window
 #define DOS16_TEXT_SEG   0xB800u     // colour text mode's page 0, and the CGA graphics modes' memory
@@ -46,13 +46,22 @@ enum {
     DOS16_CASEMAP_OFF = 0x01C6, // the country information's case map: a far routine
     DOS16_SDA_OFF = 0x01D0,     // 5D06h: the swappable data area, 20h bytes: the critical-error flag, then
     DOS16_INDOS_OFF = 0x01D1,   // 34h's InDOS flag, as MS-DOS lays them out; the rest zeros
-    DOS16_LOL_OFF = 0x0200,     // 52h: the list of lists (its first MCB's segment at -2)
-    DOS16_SFT_OFF = 0x0280,     // its first system file table: the header, no entries kept
+    // 52h: the list of lists (its first MCB's segment at -2), at 26h of the segment 52h answers, as
+    // MS-DOS's lies at 26h of its data segment -- WIN386 finds it there and ignores BX.
+    DOS16_LOL_OFF = 0x0206,
     DOS16_CON_OFF = 0x0290,     // the CON and CLOCK$ device headers the NUL header chains to
     DOS16_CLOCK_OFF = 0x02A2,
     DOS16_MSCD_OFF = 0x02B4,    // MSCDEX's CD-ROM device header, MSCD001 (cdrom16.c)
     DOS16_MEDIA_OFF = 0x02CA,   // the media descriptor byte 1Bh and 1Ch point at: F8h, a fixed disk
+    // The system file table as MS-DOS lays it out: a block of 5 in DOS's data, then FILES= less 5, each
+    // a header (the next block's far address, the count) and 3Bh-byte entries (dos16.c's sft_mirror()).
+    DOS16_SFT_OFF = 0x0300,
+    DOS16_SFT2_OFF = 0x0430,
+    DOS16_CDS_OFF = 0x0A00,     // the current directory structure: LASTDRIVE (Z:) entries of 58h bytes
+    DOS16_DATA_END = 0x12F0,
 };
+enum { DOS16_FILES = 30, DOS16_SFT_ENTRY = 0x3B, DOS16_CDS_ENTRY = 0x58 };
+enum { DOS16_SFT_FREE, DOS16_SFT_AUX, DOS16_SFT_CON, DOS16_SFT_PRN, DOS16_SFT_FILE };
 
 // The BOP numbers (cpu16.h's cpu16_bop_fn) the BIOS segment's stubs use.
 enum {
@@ -158,6 +167,8 @@ struct pc16_kbc {
     uint64_t ready_ns;          // the next byte reaches the output buffer no sooner (emulated ns)
     uint8_t cmd;                // a controller command (64h) waiting for its byte at 60h
     uint8_t kbd_cmd;            // a keyboard command (60h) waiting for its argument
+    uint8_t cmd_byte;           // the controller's command byte (20h reads it, 60h writes it)
+    uint8_t reply, has_reply;   // a controller command's answer, ahead of the keyboard's bytes
     uint8_t port61;
 };
 
@@ -476,7 +487,12 @@ struct dos16 {
     int nhist;
     uint8_t conin[258];
     unsigned conin_pos, conin_len;
-    uint8_t sft_refs[256];      // the JFT entries naming each file (dos16.c)
+    // DOS'S SYSTEM FILE TABLE (dos16.c): what a JFT byte names -- 0 AUX, 1 CON and 2 PRN for good, then
+    // an entry per open, a file of dosfs16.c's or a device opened by name, as each open of MS-DOS's
+    // took one; `refs` the JFT entries naming it. The first DOS16_FILES are mirrored in DOS's memory
+    // as MS-DOS's two blocks (DOS16_SFT_OFF): WIN386's DOSMGR finds the entry size there.
+    struct dos16_sft { uint8_t kind, refs; uint16_t fh, owner; char name[11]; } sft[255];
+    unsigned cds_gen;           // dosfs16.c's folders as the CDS in DOS's memory last showed them
     uint16_t fcb_owner[256];    // fcb16.c: the PSP whose FCB opened each file (0: a handle's)
     uint8_t fcb_name[256][12];  // and the FCB's drive and name it was opened under
 
@@ -506,6 +522,29 @@ struct dos16 {
     uint64_t emm_probe_ms;
     uint8_t refused_emm;
 };
+
+// GUEST MEMORY AT LINEAR `a` AS THE RUNNING PROGRAM SEES IT -- what every host-side read and write
+// of conventional memory, the BDA and the vector table goes through: the arena itself, or under
+// paging the page tables', since WIN386 maps a virtual machine's first megabyte to frames of its
+// choosing and pages it in on demand. NULL past the arena; under paging a page not present raises
+// #PF on the host call running, which runs again once the page is there (cpu16_linear_ptr()), and
+// a span over frames that are not adjacent is a bounce buffer written back when the call ends.
+static inline uint8_t *dos16_lin(struct dos16 *d, uint32_t a, uint32_t len) {
+    // Walked as a store: most callers write, and a page the host only read is marked dirty for nothing
+    // rather than one it wrote left clean for a pager to drop.
+    if (__builtin_expect(d->cpu.pg, 0)) return cpu16_linear_ptr_rw(&d->cpu, a, len, 1);
+    return a < DOS16_MEM_SIZE && len <= DOS16_MEM_SIZE - a ? d->mem + a : 0;
+}
+static inline uint8_t dos16_rd8(struct dos16 *d, uint32_t a) { const uint8_t *p = dos16_lin(d, a, 1); return p ? *p : 0xFF; }
+static inline uint16_t dos16_rd16(struct dos16 *d, uint32_t a) {
+    const uint8_t *p = dos16_lin(d, a, 2);
+    return p ? (uint16_t)(p[0] | p[1] << 8) : 0xFFFF;
+}
+static inline void dos16_wr8(struct dos16 *d, uint32_t a, uint8_t v) { uint8_t *p = dos16_lin(d, a, 1); if (p) *p = v; }
+static inline void dos16_wr16(struct dos16 *d, uint32_t a, uint16_t v) {
+    uint8_t *p = dos16_lin(d, a, 2);
+    if (p) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+}
 #define DOS16_REFUSE_MS 5000
 
 // How a program ended, as 4Dh's AH says it.
@@ -709,6 +748,8 @@ void dos16_release(struct dos16 *d);
 // dos16.c: INT 20h and INT 21h, and DOS's INT 1Bh (Ctrl+Break, kept for DOS's next Ctrl-C check).
 int dos16_int21(struct dos16 *d);
 int dos16_int1b(struct dos16 *d);
+// dos16.c: WIN386's DOSMGR asking DOS about itself (INT 2Fh 1607h BX=0015h); -1 for a question not answered.
+int dos16_dosmgr_callout(struct dos16 *d);
 // DOS's time of day, 2Ch (read) or 2Dh (set), on the CPU's registers as INT 21h takes them: the BIOS's
 // tick count, so emulated time. The shell's TIME uses it too, so it and a program agree.
 void dos16_clock(struct dos16 *d, uint8_t ah);
@@ -860,6 +901,9 @@ int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t v);
 void vga16_set_start(struct dos16 *d, uint16_t start);   // the CRTC's display start, taken at the next retrace
 void vga16_settle(struct dos16 *d);   // the start and panning as written, shown at once (a run's end)
 int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear);
+// The registers the mode set left, as a VGA BIOS's OUTs would write them: 3-byte (port, value)
+// entries, bit 15 of the port a read; the count. INT 10h's guest half replays them (bios16.c).
+unsigned vga16_mode_writes(const struct dos16 *d, uint8_t *out, unsigned cap);
 // Glyphs into character map `map` (0-7) of plane 2: n of them, h bytes each, from character `first`.
 void vga16_font_load(struct dos16 *d, unsigned map, const uint8_t *src, unsigned h, unsigned first, unsigned n);
 // Text mode with nothing in map 0 -- a snapshot from before plane 2 held the fonts: the ROM's font there.

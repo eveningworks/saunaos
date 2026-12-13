@@ -64,6 +64,7 @@ void w16_dos_disc_changed(char d);
 // Drive d is a CD-ROM drive with no disc in it.
 int w16_dos_no_disc(char d);
 const char *w16_dos_cwd(void);                    // the current drive's folder, a full DOS path
+unsigned w16_dos_folders_gen(void);               // changes whenever a drive, its folder or the current drive does
 const char *w16_dos_drive_cwd(char d);            // drive d's folder; NULL for a letter that is no drive
 int w16_dos_set_drive(char d);                    // d current, with the folder it had: 0, or E_DRIVE
 int w16_dos_cd(const char *dos);                  // 3Bh: that drive's folder, the current drive kept; 0, or a DOS error

@@ -116,8 +116,8 @@ struct dos16_dpmi {
 static const uint8_t ROUTED[3] = { 0x1C, 0x23, 0x24 };
 
 static uint32_t pair(uint16_t hi, uint16_t lo) { return (uint32_t)hi << 16 | lo; }
-static uint16_t rd16(struct dos16 *d, uint32_t a) { return (uint16_t)(d->mem[a] | d->mem[a + 1] << 8); }
-static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { d->mem[a] = (uint8_t)v; d->mem[a + 1] = (uint8_t)(v >> 8); }
+static uint16_t rd16(struct dos16 *d, uint32_t a) { return dos16_rd16(d, a); }
+static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v); }
 
 static int grow(void **p, unsigned *cap, unsigned need, size_t each) {
     if (need <= *cap) return 0;
@@ -543,6 +543,7 @@ int dosdpmi16_int2f(struct dos16 *d) {
         return 0;
     }
     if (ax == 0x1680) { c->r[R_AX].w &= 0xFF00; return 0; }
+    if (ax == 0x1607 && c->r[R_BX].w == 0x0015 && dos16_dosmgr_callout(d) == 0) return 0;
     return xms16_int2f(d);
 }
 

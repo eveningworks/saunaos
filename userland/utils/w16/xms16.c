@@ -129,7 +129,8 @@ static uint8_t *side(struct dos16 *d, uint16_t h, uint32_t off, uint32_t len, in
     *bad_handle = 0;
     if (!h) {
         uint32_t lin = ((off >> 16) << 4) + (off & 0xFFFF);
-        return lin <= DOS16_MEM_SIZE && len <= DOS16_MEM_SIZE - lin ? d->mem + lin : 0;
+        if (!len) return lin <= DOS16_MEM_SIZE ? d->mem : 0;   // nothing moved: the address checked alone
+        return dos16_lin(d, lin, len);                 // the caller's, through its page tables (WIN386's)
     }
     struct xblock *b = handle(d, h);
     if (!b) { *bad_handle = 1; return 0; }

@@ -893,6 +893,7 @@ them by title.
 - [x] DOS: the pacer cuts a game waiting on the 3D card (Descent II's level ~10 fps on the ASUS, host idle)
 - [x] A DOS program's own protected mode is CPL 0 alone: a gate, a privilege change or paging stops it
 - [x] Windows 3.11's own enhanced mode, stage 2: paging and CONFIG.SYS's DEVICE= -- the real EMM386.EXE running a DOS game
+- [x] Windows 3.11's own enhanced mode, stage 3: WIN.COM through WIN386.EXE to Program Manager in a DOS window
 
 
 ## Hardware

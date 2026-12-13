@@ -286,6 +286,7 @@ struct cpu16 {
     // INVLPG and a change of PG or WP. An access whose pages are not physically contiguous goes
     // through a bounce buffer written back when the instruction ends. Never translated (jit16.c).
     uint8_t pg;
+    uint8_t in_bop;              // a host call (the BOP) is running: a page it reaches that is absent is its #PF
     struct cpu16_tlb { uint32_t page, frame; uint8_t perm; } tlb[CPU16_TLB];
     struct cpu16_table { uint32_t base; uint16_t limit; } gdtr, idtr;
     uint16_t ldtr, tr;
@@ -373,10 +374,20 @@ int cpu16_linear_base(struct cpu16 *c, uint16_t sel, uint32_t *out);
 // Set it, as DPMI 0007h does: from then on the selector reaches the arena at that linear address.
 void cpu16_set_linear_base(struct cpu16 *c, uint16_t sel, uint32_t lin);
 // The host bytes [lin, lin+len) of the arena, or NULL when they are not all inside it. Under paging
-// (`pg`), through the page tables at ring 0's privilege, raising nothing: NULL for a page not
-// present, a bounce buffer when the pages are not physically contiguous -- written back, whether
-// or not anything was stored, when the instruction running ends (cpu16_pg_commit()).
+// (`pg`), through the page tables at ring 0's privilege: a bounce buffer when the pages are not
+// physically contiguous -- written back, whether or not anything was stored, when the instruction
+// running ends (cpu16_pg_commit()) -- and NULL for a page not present or refused, which RAISES #PF
+// WHILE A BOP RUNS (`in_bop`): the host call is the instruction that touched it, run again once the
+// program's handler has mapped the page (WIN386 maps a VM's first megabyte as it pleases). Outside
+// a BOP it raises nothing.
 uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len);
+// The same for bytes the host will STORE to: the walk sets D, as the store would have, or a pager
+// (WIN386's) takes the page for clean and drops what the host wrote.
+uint8_t *cpu16_linear_ptr_rw(struct cpu16 *c, uint32_t lin, uint32_t len, int write);
+// Every page of [lin, lin+len) present (for a write, writable) under paging, or -1 with #PF raised
+// as cpu16_linear_ptr() raises it: a host call that changes more than memory -- allocates, reads a
+// file -- asks first, so running it again after the fault does nothing twice. 0 without paging.
+int cpu16_touch(struct cpu16 *c, uint32_t lin, uint32_t len, int write);
 // The host bytes [phys, phys+len) of the arena, paging or not: what a device's DMA and DOS's own
 // tables in conventional memory reach (docs/design/dos-design.md, "Paging").
 uint8_t *cpu16_phys_ptr(struct cpu16 *c, uint32_t phys, uint32_t len);

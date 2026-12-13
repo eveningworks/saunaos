@@ -977,6 +977,25 @@ restore rather than misread. `dos16_hostcheck.py`'s snapshot section, with
 `--digest`'s hash of the whole arena, shows most misses; its controls show
 how each kind goes red.
 
+## THE DOS LAYER'S C SIDE REACHES GUEST MEMORY THROUGH `dos16_lin()`, AND A HOST CALL MAY RUN TWICE
+
+Under paging -- EMM386, WIN386 -- conventional memory, the BDA and the
+vector table are where the program's page tables say, not at `seg << 4` in
+the arena: WIN386 maps a VM's first megabyte to frames of its choosing and
+pages it in on demand. So DOS's and the BIOS's own reads and writes go
+through `dos16_lin()` / `dos16_rd8()` / `dos16_wr16()` (dos16.h), never
+`d->mem + seg * 16`; only the window's thread (a snapshot of the screen)
+and ROM-at-init code may touch `d->mem` directly, since the page tables
+are the CPU thread's. A page absent there is the running BOP's #PF: the
+call ends, the program's handler maps the page, and the call RUNS AGAIN
+from the registers it began with -- so a call that changes more than
+memory (allocates, reads a file, opens one) asks `cpu16_touch()` for every
+page it will write before doing it, and gives back what it took if told
+no; and a page-crossing span is a bounce buffer, so build a PSP or a table
+in a host buffer and store it once rather than mixing its pointer with
+`wr16()`s. `pgmon.asm`'s read into an absent page shows a call run twice
+(`docs/design/dos-design.md`, "Stage 3 as built").
+
 ## A WIN16 CALL'S HANDLER CARRIES ITS DOCUMENTATION BLOCK -- THE BUILD FAILS WITHOUT IT
 
 Every handler in one of w16's API tables (`{ ordinal, api_Name }`) has,

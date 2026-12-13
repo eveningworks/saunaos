@@ -305,6 +305,8 @@ static uint8_t *pg_span(struct cpu16 *c, uint32_t lin, uint32_t len, int write, 
         uint32_t e = pg_xlate(c, a, write, user, &p);
         if (e) {
             if (faults) { pg_fault(c, a, e); return g_dummy; }
+            // The host call's own access: the program's, as the instruction it is (V86 mode's at CPL 3).
+            if (c->in_bop) pg_fault(c, a, e | (c->vm || c->cpl == 3 ? 4u : 0));
             return 0;
         }
         if (!done) first = p;
@@ -368,9 +370,23 @@ static void pg_drop(void) {
     g_bounce_live = 0;
 }
 
-uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len) {
-    if (__builtin_expect(c->pg, 0)) return len ? pg_span(c, lin, len, 0, 0, 0, 0) : 0;
+uint8_t *cpu16_linear_ptr_rw(struct cpu16 *c, uint32_t lin, uint32_t len, int write) {
+    if (__builtin_expect(c->pg, 0)) return len ? pg_span(c, lin, len, write, 0, 0, 0) : 0;
     return cpu16_phys_ptr(c, lin, len);
+}
+
+uint8_t *cpu16_linear_ptr(struct cpu16 *c, uint32_t lin, uint32_t len) { return cpu16_linear_ptr_rw(c, lin, len, 0); }
+
+int cpu16_touch(struct cpu16 *c, uint32_t lin, uint32_t len, int write) {
+    if (!c->pg || !len) return 0;
+    for (uint32_t a = lin & ~0xFFFu; a - (lin & ~0xFFFu) < len + (lin & 0xFFF); a += 0x1000) {
+        uint32_t p, e = pg_xlate(c, a < lin ? lin : a, write, 0, &p);
+        if (e) {
+            if (c->in_bop) pg_fault(c, a < lin ? lin : a, e | (c->vm || c->cpl == 3 ? 4u : 0));
+            return -1;
+        }
+    }
+    return 0;
 }
 
 // An operand of the program's at linear `lin`: the TLB's page when it lies in one, else pg_span().
@@ -453,9 +469,9 @@ void cpu16_set_linear_base(struct cpu16 *c, uint16_t sel, uint32_t lin) {
 // its limit, or (a linear one) outside the arena. A linear base wraps modulo
 // 2^32 as a 386's did -- a flat selector reaches below its base with a large
 // offset -- and the arena bounds what it can reach.
-static uint8_t *seg_bytes(struct cpu16 *c, const struct cpu16_desc *d, uint32_t off, uint32_t size) {
+static uint8_t *seg_bytes(struct cpu16 *c, const struct cpu16_desc *d, uint32_t off, uint32_t size, int write) {
     if (!cpu16_fits(d, off, size)) return 0;
-    if (d->flags & CPU16_DF_LIN) return cpu16_linear_ptr(c, d->lin + off, size);
+    if (d->flags & CPU16_DF_LIN) return cpu16_linear_ptr_rw(c, d->lin + off, size, write);
     return d->base ? d->base + off : 0;
 }
 
@@ -525,7 +541,7 @@ static uint8_t *mem_slow(struct cpu16 *c, int s, const struct cpu16_desc *d, uin
         cpu16_set_fault(c, kind, "data access through a call gate selector");
         return g_dummy;
     }
-    uint8_t *p = seg_bytes(c, d, off, size);
+    uint8_t *p = seg_bytes(c, d, off, size, write);
     if (!p) {
         char why[96];
         if (!cpu16_fits(d, off, size)) {
@@ -552,7 +568,7 @@ static uint8_t *mem_slow(struct cpu16 *c, int s, const struct cpu16_desc *d, uin
 uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, int write) {
     const struct cpu16_desc *d = sel_desc(c, sel);
     uint8_t *p = d && (d->kind == D_DATA || (d->kind == D_CODE && (!write || writable(c, d)))) && len
-                 ? seg_bytes(c, d, off, len) : 0;
+                 ? seg_bytes(c, d, off, len, write) : 0;
     if (!p) cpu16_set_fault(c, FAULT_API, c->real ? "a DOS call was passed a bad pointer"
                                                   : "a Windows call was passed a bad pointer");
     else if (write && c->jit_lines) cpu16_jit_store(c, p, len);   // every C-side write into the program's memory
@@ -562,7 +578,7 @@ uint8_t *cpu16_ptr32(struct cpu16 *c, uint16_t sel, uint32_t off, uint32_t len, 
 uint8_t *cpu16_ptr_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len, int write) {
     const struct cpu16_desc *d = seg_desc(c, s);
     uint8_t *p = d && (d->kind == D_DATA || (d->kind == D_CODE && (!write || writable(c, d)))) && len
-                 ? seg_bytes(c, d, off, len) : 0;
+                 ? seg_bytes(c, d, off, len, write) : 0;
     if (!p) cpu16_set_fault(c, FAULT_API, c->real || c->gpm ? "a DOS program's x87 operand is past its segment"
                                                          : "a Windows program's x87 operand is past its segment");
     else if (write && c->jit_lines) cpu16_jit_store(c, p, len);
@@ -571,7 +587,7 @@ uint8_t *cpu16_ptr_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len, int 
 
 const uint8_t *cpu16_peek_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len) {
     const struct cpu16_desc *d = seg_desc(c, s);
-    return d && (d->kind == D_DATA || d->kind == D_CODE) && len ? seg_bytes(c, d, off, len) : 0;
+    return d && (d->kind == D_DATA || d->kind == D_CODE) && len ? seg_bytes(c, d, off, len, 0) : 0;
 }
 
 uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write) {
@@ -603,7 +619,7 @@ int cpu16_str(struct cpu16 *c, uint16_t sel, uint16_t off, char *out, unsigned c
     if (!d || (d->kind != D_DATA && d->kind != D_CODE)) return -1;
     unsigned n = 0;
     for (uint32_t o = off; o <= cpu16_top(d); o++) {
-        const uint8_t *p = seg_bytes(c, d, o, 1);
+        const uint8_t *p = seg_bytes(c, d, o, 1, 0);
         if (!p) return -1;
         char ch = (char)*p;
         if (!ch) { out[n] = 0; return (int)n; }
@@ -2847,7 +2863,20 @@ static void step_insn(struct cpu16 *c) {
             uint8_t n = fetch8(c);
             if (c->fault) return;
             cpu16_x87_park(c);
-            if (!c->bop || c->bop(c, n) < 0) {
+            // A page the call reaches that is absent ends it with #PF (cpu16_linear_ptr()): the program's
+            // handler maps it and the call runs again from the registers it began with.
+            union cpu16_gpr saved[8];
+            uint16_t flags = c->flags, sregs[CPU16_SREGS];
+            memcpy(saved, c->r, sizeof saved);
+            memcpy(sregs, c->sreg, sizeof sregs);
+            c->in_bop = 1;
+            int r = c->bop ? c->bop(c, n) : -1;
+            c->in_bop = 0;
+            if (c->fault == FAULT_PF) {
+                memcpy(c->r, saved, sizeof saved);
+                memcpy(c->sreg, sregs, sizeof sregs);  // the descriptor cache reloads by the selector
+                c->flags = flags;
+            } else if (r < 0) {
                 char why[48];
                 snprintf(why, sizeof why, "host call %02Xh failed", n);
                 cpu16_set_fault(c, FAULT_API, why);

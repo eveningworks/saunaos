@@ -308,7 +308,19 @@ void pc16_key_bytes(struct dos16 *d, const uint8_t *b, unsigned n) {
 // brought it, raising IRQ 1.
 static void kbc_update(struct dos16 *d) {
     struct pc16_kbc *k = &d->kbc;
-    if (k->obf || !k->n || pc16_now_ns(d) < k->ready_ns) return;
+    if (k->obf) return;
+    if (k->has_reply) {                              // a controller command's answer: no serial line to wait on
+        k->out = k->reply;
+        k->has_reply = 0;
+        k->obf = 1;
+        // IRQ 1 as the command byte allows it: not while ADh has the keyboard off -- WIN386's keyboard
+        // driver disables it and polls for 20h's answer, and an IRQ 1 for a byte already read stays
+        // unanswered, leaving IRQ 1 masked for good (QEMU's 8042 holds it back the same way).
+        if ((k->cmd_byte & 0x11) == 0x01) pc16_irq(d, 1);
+        return;
+    }
+    // A keyboard disabled by ADh (command byte bit 4) keeps its bytes until AEh enables it.
+    if (!k->n || (k->cmd_byte & 0x10) || pc16_now_ns(d) < k->ready_ns) return;
     k->out = k->q[k->head];
     k->head = (k->head + 1) % PC16_KBQ;
     k->n--;
@@ -329,7 +341,11 @@ uint8_t pc16_kbc_read(struct dos16 *d) {
 
 static void kbc_write60(struct dos16 *d, uint8_t v) {
     struct pc16_kbc *k = &d->kbc;
-    if (k->cmd) { k->cmd = 0; return; }              // D1h's output port (A20 stays on), 60h's command byte
+    if (k->cmd) {                                    // D1h's output port (A20 stays on), 60h's command byte
+        if (k->cmd == 0x60) k->cmd_byte = v;
+        k->cmd = 0;
+        return;
+    }
     if (k->kbd_cmd) { k->kbd_cmd = 0; kbq_push(d, 0xFA, 1); return; }   // ED's LEDs, F3's rate: acknowledged
     switch (v) {
     case 0xED: case 0xF3: k->kbd_cmd = v; kbq_push(d, 0xFA, 1); return;
@@ -337,6 +353,37 @@ static void kbc_write60(struct dos16 *d, uint8_t v) {
     case 0xF2: kbq_push(d, 0xFA, 0); kbq_push(d, 0xAB, 0); kbq_push(d, 0x83, 0); return;   // an MF2's ID
     case 0xFF: kbq_push(d, 0xFA, 0); kbq_push(d, 0xAA, 0); return;   // reset: passed its self-test
     default: kbq_push(d, 0xFA, 1); return;           // F4 enable, F5 disable, F6 defaults...
+    }
+}
+
+// A command to the controller itself (port 64h), as an AT's 8042 answers it: the answer waits in the
+// output buffer ahead of the keyboard's bytes (WIN386's keyboard driver reads the command byte, 20h,
+// before it starts). The auxiliary device's commands (D3h, D4h) are not modelled: the mouse is the BIOS's.
+static void kbc_command(struct dos16 *d, uint8_t v) {
+    struct pc16_kbc *k = &d->kbc;
+    int answer = -1;
+    switch (v) {
+    case 0x20: answer = k->cmd_byte; break;
+    case 0x60: case 0xD1: k->cmd = v; break;
+    case 0xA7: k->cmd_byte |= 0x20; break;           // the auxiliary port off and on
+    case 0xA8: k->cmd_byte &= (uint8_t)~0x20; break;
+    case 0xA9: case 0xAB: answer = 0x00; break;      // the auxiliary and keyboard lines' tests: no fault
+    case 0xAA: answer = 0x55; break;                 // the controller's self-test passed
+    case 0xAD: k->cmd_byte |= 0x10; break;           // the keyboard off and on
+    case 0xAE: k->cmd_byte &= (uint8_t)~0x10; break;
+    case 0xC0: answer = 0xBF; break;                 // the input port: not inhibited, colour adapter
+    case 0xD0: answer = 0xCF | k->obf << 4; break;   // the output port: A20 on, no reset, clock and data high
+    case 0xE0: answer = 0x00; break;                 // the test inputs
+    default:
+        if (v == 0xFE || (v & 0xF0) == 0xF0) {       // pulse the reset line
+            if (!(v & 1)) cpu16_set_fault(&d->cpu, FAULT_INT, "the program reset the machine");
+        }
+        return;
+    }
+    if (answer >= 0) {
+        k->reply = (uint8_t)answer;
+        k->has_reply = 1;
+        kbc_update(d);
     }
 }
 
@@ -380,7 +427,7 @@ static uint8_t in8(struct dos16 *d, uint16_t port) {
     case 0x20: case 0x21: case 0xA0: case 0xA1: return pic_in(d, port);
     case 0x40: case 0x41: case 0x42: return pit_in(d, port - 0x40u);
     case 0x60: return pc16_kbc_read(d);
-    case 0x64: return (uint8_t)(d->kbc.obf | 0x14);   // the system flag; the keyboard not inhibited
+    case 0x64: kbc_update(d); return (uint8_t)(d->kbc.obf | 0x14);   // the system flag; not inhibited
     case 0x61: {
         // Bit 4 toggles with each DRAM refresh (every 15 us; programs time short delays on it),
         // bit 5 is counter 2's OUT.
@@ -406,12 +453,7 @@ static void out8(struct dos16 *d, uint16_t port, uint8_t v) {
     case 0x20: case 0x21: case 0xA0: case 0xA1: pic_out(d, port, v); return;
     case 0x40: case 0x41: case 0x42: case 0x43: pit_out_port(d, port, v); return;
     case 0x60: kbc_write60(d, v); return;
-    case 0x64:
-        if (v == 0xD1 || v == 0x60) d->kbc.cmd = v;
-        else if (v == 0xFE || (v & 0xF0) == 0xF0) {   // pulse the reset line
-            if (!(v & 1)) cpu16_set_fault(&d->cpu, FAULT_INT, "the program reset the machine");
-        }
-        return;
+    case 0x64: kbc_command(d, v); return;
     case 0x61: {                                     // the speaker's gate (bit 0) and data (bit 1)
         audio16_update(d);
         if ((v & 3) != 3) d->beep_end_ns = 0;        // the program turned the speaker: a BIOS beep is over
@@ -453,6 +495,7 @@ int pc16_io(struct cpu16 *c, uint16_t port, unsigned size, int out, uint32_t *va
 
 void pc16_init(struct dos16 *d) {
     d->cycles = DOS16_CYCLES_DEFAULT;
+    d->kbc.cmd_byte = 0x47;                          // the BIOS's: translate, system flag, both IRQs on
     d->pic.m.base = 0x08;
     d->pic.m.imr = 0xB8;                             // what the AT's BIOS left: timer, keyboard, cascade, FDC open
     d->pic.s.base = 0x70;
@@ -485,7 +528,8 @@ static uint64_t next_due(const struct dos16 *d) {
     uint64_t due = pit0_due(d), sb = sb16_due(d);
     if (sb < due) due = sb;
     if (d->beep_end_ns && d->beep_end_ns < due) due = d->beep_end_ns;
-    if (!d->kbc.obf && d->kbc.n && d->kbc.ready_ns < due) due = d->kbc.ready_ns;   // the keyboard's next byte
+    if (!d->kbc.obf && d->kbc.n && !(d->kbc.cmd_byte & 0x10) && d->kbc.ready_ns < due)
+        due = d->kbc.ready_ns;                       // the keyboard's next byte
     return due;
 }
 

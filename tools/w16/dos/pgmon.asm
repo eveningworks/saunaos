@@ -12,7 +12,8 @@
 ; Then V86 mode at IOPL 3, still paging: a store into a ring-0 page is #PF 7 (present, write, user);
 ; DOS's INT 21h 09h prints a string from a page mapped onto another frame, and 3Fh reads 8 bytes of
 ; this program's own file across into it -- DOS reaches the program's buffers through its page
-; tables -- and EXEC starts CHILD.COM there, which must keep the monitor's IOPL 3 (its INT 21h
+; tables -- then into a page not present and clean: #PF 6 on DOS's own call, CR2 the buffer, the read
+; done once the handler has mapped it and D set by it -- and EXEC starts CHILD.COM there, which must keep the monitor's IOPL 3 (its INT 21h
 ; through the IDT) and end with 42. Back to real mode; prints "PGMON OK" and ends with 0, or names the step that failed with 1.
         bits 16
         cpu 386
@@ -478,6 +479,57 @@ v86a:   mov word [cur], s_user          ; a store into ring 0's read-only page: 
         cmp eax, [104h]
         jne .bad
 
+        mov word [cur], s_dospf         ; DOS's read into a page not present (TI's, never touched, D
+        mov eax, [pages + P_TI * 4]     ; clear): #PF 6 on the host call with CR2 the buffer's byte,
+        shr eax, 12                     ; the read done once after the page is in, D set by it
+        shl eax, 2
+        add eax, [offs + P_PT * 4]
+        mov di, ax
+        and dword [di], ~41h
+        mov dword [pf_fix], 1
+        mov dword [pf_hits], 0
+        mov dx, fname
+        mov ax, 3D00h
+        int 21h
+        jc .bad
+        mov bx, ax
+        mov dx, [offs + P_TI * 4]
+        add dx, 10h
+        mov cx, 8
+        mov ah, 3Fh
+        int 21h
+        jc .bad
+        cmp ax, 8
+        jne .bad
+        mov dx, [offs + P_TI * 4]       ; the next 4: at 8, not 16 -- the call ran once
+        add dx, 20h
+        mov cx, 4
+        mov ah, 3Fh
+        int 21h
+        jc .bad
+        mov ah, 3Eh
+        int 21h
+        cmp dword [pf_hits], 1
+        jne .bad
+        cmp dword [pf_err], 6
+        jne .bad
+        mov eax, [pages + P_TI * 4]
+        add eax, 10h
+        cmp [pf_cr2], eax
+        jne .bad
+        test dword [di], 40h
+        jz .bad
+        mov si, [offs + P_TI * 4]
+        mov eax, [si + 10h]
+        cmp eax, [100h]
+        jne .bad
+        mov eax, [si + 14h]
+        cmp eax, [104h]
+        jne .bad
+        mov eax, [si + 20h]
+        cmp eax, [108h]
+        jne .bad
+
         mov word [cur], s_exec          ; DOS starts a child in V86 mode at the monitor's IOPL 3: its
         mov [pblock + 4], cs            ; INT 21h reaches DOS through the IDT, as ours did
         mov [pblock + 8], cs
@@ -595,6 +647,7 @@ s_v86     db "PGMON: into V86 mode", 13, 10, "$"
 s_user    db "PGMON: a store into ring 0's page", 13, 10, "$"
 s_dosmap  db "PGMON: DOS's string through the page tables", 13, 10, "$"
 s_dosread db "PGMON: DOS's read through the page tables", 13, 10, "$"
+s_dospf   db "PGMON: DOS's read into a page not present", 13, 10, "$"
 s_exec    db "PGMON: a child started from V86 mode", 13, 10, "$"
 s_mapped  db "PGMON: hello through a mapped page", 13, 10, "$"
 pagebuf:

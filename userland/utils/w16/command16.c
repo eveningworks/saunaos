@@ -146,10 +146,18 @@ static struct dos16_shell *shell_of(struct dos16 *d, uint16_t psp) {
 }
 
 static uint32_t at(uint16_t seg, uint16_t off) { return (uint32_t)seg * 16 + off; }
-static uint16_t rd16(struct dos16 *d, uint32_t a) { return (uint16_t)(d->mem[a] | d->mem[a + 1] << 8); }
-static void wr16(struct dos16 *d, uint32_t a, uint16_t v) {
-    d->mem[a] = (uint8_t)v;
-    d->mem[a + 1] = (uint8_t)(v >> 8);
+static uint16_t rd16(struct dos16 *d, uint32_t a) { return dos16_rd16(d, a); }
+static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v); }
+// [a, a+len) of guest memory as the shell's program sees it (dos16_lin()), or zeros nothing keeps:
+// a page the call's #PF brings in before it runs again.
+static uint8_t *gm(struct dos16 *d, uint32_t a, uint32_t len) {
+    static uint8_t *scratch;
+    static uint32_t cap;
+    uint8_t *p = dos16_lin(d, a, len ? len : 1);
+    if (p) return p;
+    if (cap < len + 1) { free(scratch); scratch = calloc(1, len + 1); cap = scratch ? len + 1 : 0; }
+    if (scratch) memset(scratch, 0, cap);
+    return scratch ? scratch : (uint8_t *)"\0\0";
 }
 
 static void out(struct dos16 *d, const char *s) { dos16_write(d, 1, s, (unsigned)strlen(s)); }
@@ -232,22 +240,28 @@ static unsigned env_room(struct dos16 *d, uint16_t seg) {
 // The strings' length up to and including the empty one that ends them, bounded by the block.
 static unsigned env_len(struct dos16 *d, uint16_t seg) {
     unsigned room = env_room(d, seg), i = 0;
-    const uint8_t *p = d->mem + at(seg, 0);
     if (!room) return 0;
+    const uint8_t *p = gm(d, at(seg, 0), room);
     if (!p[0]) return 2;                               // none: two zeros, then the count
     while (i + 1 < room && (p[i] || p[i + 1])) i++;
     return i + 2;
 }
 
-// NAME's value (NAME upper case), or NULL.
+// NAME's value (NAME upper case), or NULL: a copy, which the next call replaces -- the block itself may
+// be a bounce buffer the next access to guest memory retires (dos16_lin()).
 static const char *env_get(struct dos16 *d, const char *name) {
+    static char *val;
     uint16_t seg = env_seg(d);
     unsigned n = env_len(d, seg), i = 0;
-    const char *p = (const char *)d->mem + at(seg, 0);
+    const char *p = (const char *)gm(d, at(seg, 0), n);
     size_t k = strlen(name);
     while (i + 1 < n && p[i]) {
-        if (!strncasecmp(p + i, name, k) && p[i + k] == '=') return p + i + k + 1;
-        i += (unsigned)strlen(p + i) + 1;
+        if (!strncasecmp(p + i, name, k) && p[i + k] == '=') {
+            free(val);
+            val = strndup(p + i + k + 1, n - (i + k + 1));
+            return val;
+        }
+        i += (unsigned)strnlen(p + i, n - i) + 1;
     }
     return 0;
 }
@@ -258,9 +272,12 @@ static int env_set(struct dos16 *d, const char *name, const char *value) {
     uint16_t seg = env_seg(d);
     unsigned room = env_room(d, seg), n = env_len(d, seg);
     if (!room) return -1;
-    char *p = (char *)d->mem + at(seg, 0);
-    char *buf = malloc(room + 1);
-    if (!buf) return -1;
+    // Edited in a copy and stored with one pointer at the end: the block may be a bounce buffer, which
+    // any other access to guest memory retires.
+    char *p = malloc(room + 1), *buf = malloc(room + 1);
+    if (!p || !buf) { free(p); free(buf); return -1; }
+    memcpy(p, gm(d, at(seg, 0), room), room);
+    p[room] = 0;
     size_t j = 0, k = strlen(name);
     unsigned i = 0;
     while (i + 1 < n && p[i]) {                        // the others, as they were
@@ -274,20 +291,22 @@ static int env_set(struct dos16 *d, const char *name, const char *value) {
     size_t add = value[0] ? k + 1 + strlen(value) + 1 : 0;
     unsigned trailer_at = n;                           // the count word and the program's name
     unsigned trailer = 0;
-    if (trailer_at + 2 <= room && rd16(d, at(seg, (uint16_t)trailer_at)) == 1)
+    if (trailer_at + 2 <= room && (p[trailer_at] | p[trailer_at + 1] << 8) == 1)
         trailer = 2 + (unsigned)strnlen(p + trailer_at + 2, room - trailer_at - 2) + 1;
-    if (j + add + 1 + trailer > room) { free(buf); return -1; }
+    if (j + add + 1 + trailer > room) { free(buf); free(p); return -1; }
     if (add) j += (size_t)snprintf(buf + j, room + 1 - j, "%s=%s", name, value) + 1;
     if (!j) buf[j++] = 0;                              // none: two zeros before the count
     buf[j++] = 0;
     char *tr = trailer ? malloc(trailer) : 0;
-    if (trailer && !tr) { free(buf); return -1; }
+    if (trailer && !tr) { free(buf); free(p); return -1; }
     if (trailer) memcpy(tr, p + trailer_at, trailer);
     memset(p, 0, room);
     memcpy(p, buf, j);
     if (trailer) memcpy(p + j, tr, trailer);
+    memcpy(gm(d, at(seg, 0), room), p, room);
     free(tr);
     free(buf);
+    free(p);
     return 0;
 }
 
@@ -515,12 +534,13 @@ static enum run prepare_exec(struct dos16 *d, const char *full, const char *tail
         return R_DONE;
     }
     snprintf(name, sizeof name, "%s", full);
-    memcpy(d->mem + at(psp, SH_PATH), name, strlen(name) + 1);
+    memcpy(gm(d, at(psp, SH_PATH), (uint32_t)strlen(name) + 1), name, strlen(name) + 1);
     size_t n = strlen(tail);
     if (n > 126) n = 126;
-    d->mem[at(psp, SH_TAIL)] = (uint8_t)n;
-    memcpy(d->mem + at(psp, SH_TAIL + 1), tail, n);
-    d->mem[at(psp, (uint16_t)(SH_TAIL + 1 + n))] = 0x0D;
+    uint8_t *t = gm(d, at(psp, SH_TAIL), (uint32_t)n + 2);
+    t[0] = (uint8_t)n;
+    memcpy(t + 1, tail, n);
+    t[1 + n] = 0x0D;
     dos16_tail_fcbs(d, psp, tail);                     // the first two words of the tail into the FCBs
     uint32_t pb = at(psp, SH_PB);
     wr16(d, pb, rd16(d, at(psp, 0x2C)));               // the shell's environment, copied (INT 2Eh's caller's is not)
@@ -1167,7 +1187,7 @@ static void dir_folder(struct dir_out *o, const struct dir_opts *op, const struc
 // The next page of what DIR /P or HELP kept: a screen less two lines, then a key asked for. R_WAIT
 // while there is more, R_DONE (the text freed) at its end.
 static enum run more_page(struct dos16 *d, struct dos16_shell *sh) {
-    unsigned rows = d->mem[DOS16_BDA_SEG * 16u + 0x84] + 1u, lines = 0;
+    unsigned rows = dos16_rd8(d, DOS16_BDA_SEG * 16u + 0x84) + 1u, lines = 0;
     size_t start = sh->more_pos;
     while (sh->more_pos < sh->more_len && lines + 2 < rows) {
         const char *p = sh->more + sh->more_pos, *nl = memchr(p, '\n', sh->more_len - sh->more_pos);
@@ -1453,11 +1473,16 @@ static enum run c_set(struct dos16 *d, struct dos16_shell *sh, char *a) {
     if (!*a) {
         uint16_t seg = env_seg(d);
         unsigned n = env_len(d, seg), i = 0;
-        const char *p = (const char *)d->mem + at(seg, 0);
+        char *copy = malloc(n + 1);                    // outf() reaches memory too: its own pointers
+        if (!copy) return R_DONE;
+        memcpy(copy, gm(d, at(seg, 0), n), n);
+        copy[n] = 0;
+        const char *p = copy;
         while (i + 1 < n && p[i]) {
             outf(d, "%s\r\n", p + i);
             i += (unsigned)strlen(p + i) + 1;
         }
+        free(copy);
         return R_DONE;
     }
     char *eq = strchr(a, '=');
@@ -1750,7 +1775,7 @@ static enum run start_device(struct dos16 *d, struct dos16_shell *sh, const char
     size_t len = strlen(line);
     while (len && (line[len - 1] == '\r' || line[len - 1] == '\n')) len--;
     if (len > 124) len = 124;                          // SH_TAIL's room, with CR LF and a NUL
-    uint8_t *t = d->mem + at(sh->psp, SH_TAIL);
+    uint8_t *t = gm(d, at(sh->psp, SH_TAIL), (uint32_t)len + 3);
     memcpy(t, line, len);
     memcpy(t + len, "\r\n", 3);
     uint16_t seg, strat, intr;
@@ -2097,9 +2122,9 @@ static int start(struct dos16 *d) {
     dos16_mem_resize(d, psp, SH_PARAS);                // the rest of memory is the programs'
     c->r[R_SP].w = SH_SP;
     // The tail: /C or /K and a command, /P (permanent), /E:n (the environment's size).
-    uint8_t len = d->mem[at(psp, 0x80)];
+    uint8_t len = dos16_rd8(d, at(psp, 0x80));
     char tail[128];
-    memcpy(tail, d->mem + at(psp, 0x81), len > 126 ? 126 : len);
+    memcpy(tail, gm(d, at(psp, 0x81), 126), len > 126 ? 126 : len);
     tail[len > 126 ? 126 : len] = 0;
     unsigned room = 0;
     for (char *p = tail; *p;) {
@@ -2137,8 +2162,14 @@ static int start(struct dos16 *d) {
     if (have && have < room) {
         uint16_t seg = dos16_mem_alloc(d, (uint16_t)((room + 15) / 16));
         if (seg) {
-            memset(d->mem + at(seg, 0), 0, (room + 15) / 16 * 16);
-            memcpy(d->mem + at(seg, 0), d->mem + at(env, 0), have);
+            uint8_t *old = malloc(have);
+            if (old) {
+                memcpy(old, gm(d, at(env, 0), have), have);
+                uint8_t *to = gm(d, at(seg, 0), (room + 15) / 16 * 16);
+                memset(to, 0, (room + 15) / 16 * 16);
+                memcpy(to, old, have);
+                free(old);
+            }
             wr16(d, at(psp, 0x2C), seg);
             dos16_mem_free(d, env);
         }

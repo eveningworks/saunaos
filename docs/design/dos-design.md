@@ -31,8 +31,9 @@ since 2026-12-06, real mode looking like EMM386's V86 mode as a program's
 memory manager chooses (below, "The memory manager as built"). **A real
 Windows 3.11 in enhanced mode** is planned in four stages since
 2026-12-12, stage 1 -- rings and V86 mode -- and stage 2 -- paging,
-CONFIG.SYS's `DEVICE=` and the real EMM386 -- built (below, "Windows
-3.11's own enhanced mode").
+CONFIG.SYS's `DEVICE=` and the real EMM386 -- built, and stage 3 --
+WIN.COM through WIN386 to Program Manager -- built 2026-12-13 (below,
+"Windows 3.11's own enhanced mode" and "Stage 3 as built").
 
 ## The finding that shapes the plan
 
@@ -211,7 +212,8 @@ with DOS and the BIOS in the host behind BOP stubs".
   word at offset FFFFh faults; A20 is on (FFFF:0010 is the HMA);
   `cpu16_run_for()` runs a slice that ends without a fault. The JIT is
   not used for DOS.
-- **Memory**: the IVT, the BDA at 0040h, the first MCB at 0100h, 640
+- **Memory**: the IVT, the BDA at 0040h, the first MCB at 0100h (01B0h
+  since Windows 3.11's stage 3 put the SFT and the CDS below it), 640
   KiB to A000h, B800h's text page, the BIOS segment's stubs at F000h:
   `C4 C4 01 nn CF` per vector (BOP INT nn, IRET) and the CP/M entry
   that a PSP's `CALL F01D:FEF0` reaches through INT 30h's far jump.
@@ -2212,9 +2214,10 @@ plan below and stage 1 this session -- once in "Not planned" below.
   is set -- with DOS's buffers reached through the page tables, and
   CONFIG.SYS's `DEVICE=` for drivers: the real `EMM386.EXE` running a
   DOS game is the milestone, since EMM386 always pages and is a device
-  driver. (3) `WIN.COM` to `WIN386.EXE` to Program Manager: INT 2Fh
-  1605h, the DOS internals DOSMGR reads (the swappable data area, InDOS,
-  the list of lists), the VxDs, the VGA grabber. (4) Speed: the JIT
+  driver. (3) Built (below, "Stage 3 as built"): `WIN.COM` to
+  `WIN386.EXE` to Program Manager -- the DOS internals DOSMGR reads
+  (its INT 2Fh 1607h callouts, the list of lists, the SFT, the CDS), the
+  C side through the page tables, the VGA's registers as trapped OUTs. (4) Speed: the JIT
   under paging (QEMU's softmmu TLB) and in V86 mode and the outer rings.
 - **Windows stays the person's own.** The repo ships nothing of it;
   tests that need it are local only, as the reference VM's are.
@@ -2300,9 +2303,10 @@ milestone in one session.
   Pages that are not physically contiguous come back as a BOUNCE BUFFER
   (a pool of eight), written back when the instruction ends -- the BOP
   that ran DOS's call is the instruction. DOS's OWN structures -- MCBs,
-  PSPs, the environment, the program's stack frame -- are still reached
-  physically through `d->mem`: they lie in conventional memory, which
-  EMM386 and WIN386 map to itself.
+  PSPs, the environment, the program's stack frame -- were still reached
+  physically through `d->mem` here, on the belief that EMM386 and WIN386
+  map conventional memory to itself; EMM386 does, WIN386 does not, and
+  stage 3 sends them through the page tables too (below).
 - **The JIT stays out while paging is on** (`jit_interp_only()`):
   translated code reaches the arena by linear address. Under EMM386
   every DOS program runs in V86 mode, interpreted, until stage 4.
@@ -2343,8 +2347,9 @@ milestone in one session.
   plays into its world map under it.
 - **Not yet**: a driver's character device read or written (only IOCTL
   answers), VCPI clients under the real EMM386 (DOS/4GW), DOS=UMB and
-  LOADHIGH into its upper memory, the dirty bit for the C side's stores,
-  a page fault in the CPU's own table reads (they read as absent).
+  LOADHIGH into its upper memory, a page fault in the CPU's own table
+  reads (they read as absent). (The dirty bit for the C side's stores:
+  stage 3, below.)
 - **Tests**: `tools/w16/dos/pgmon.asm` under `--manager himem`,
   translated and interpreted -- #PF with CR2 and its error code and the
   store run again, a CR3 load emptying the TLB, A and D, a dword across
@@ -2354,6 +2359,105 @@ milestone in one session.
   CONFIG.SYS and DEVLOAD; `bmove.asm`; the real EMM386 and Keen 4 in a
   local-only section of `dos16_hostcheck.py`. Each with positive
   controls, all RED.
+
+## Stage 3 as built: WIN.COM through WIN386 to Program Manager (2026-12-13)
+
+Picked 2026-12-13 (all recommended): to Program Manager headless, the
+network's probes answered as a PC with none, the person's own installed
+WINDOWS folder on C:; then, from what the first runs showed, a real SFT
+in DOS's memory, the CDS below the first MCB, INT 10h's mode set as the
+guest's own OUTs, and a page the host call meets absent as that call's
+#PF, the call run again (QEMU's and a real CPU's shape; DOSBox runs the
+guest's handler nested inside its C instead).
+
+- **What real systems do.** DOSBox and DOSBox-X run Windows 3.1 and for
+  Workgroups 3.11 over an emulated DOS, with the answers to DOSMGR's
+  INT 2Fh 1607h callouts kept here (dosbox-staging's `dos_misc.cpp`) and
+  a fake SFT; real MS-DOS 5 and 6 answer those callouts themselves, keep
+  the list of lists at 26h of their data segment and a real SFT and
+  CDS, and load a program whose MZ header asks for no more memory
+  (maxalloc 0) at the top of its block (MS-DOS 4.0's EXEC.ASM,
+  `exec_load_high`). WfW 3.11's install is enhanced mode only.
+- **What WIN386 needed, found in that order by running it** (the
+  `dos16_check` tracing used to find each is not kept): INT 68h's
+  WDEB386 probe and INT 5Ch's NetBIOS answered as a BIOS's spare IRET;
+  INT 21h past 6Ch answering AL=00h (DISP.ASM's BADCALL: Novell's DCh)
+  and 5Fh "invalid function"; the 8042's controller commands (pc16.c's
+  `kbc_command()`: 20h and 60h, the command byte, AAh, ABh, ADh, AEh,
+  A7h, A8h, C0h, D0h -- WIN386's keyboard driver polls for 20h's answer,
+  and with ADh's keyboard off the answer raises no IRQ 1, as QEMU's 8042
+  holds it back: an IRQ 1 for a byte already read went unanswered and left
+  IRQ 1 masked for good, no key reaching Windows);
+  DOSMGR's callouts (`dos16_dosmgr_callout()`); the list of lists at 26h
+  of the segment 52h names (`DOS16_LOL_OFF`), as WIN386 computes it from
+  ES alone; an SFT of MS-DOS's shape -- DOSMGR opens CON five times and
+  scans memory for the new entries to learn their size, and a VxD walks
+  the chain expecting at least two blocks; the CDS (without it,
+  "Insufficient memory or address space"); and the display driver's copy
+  of the VGA's registers, which it keeps by trapping their ports.
+- **The SFT** (dos16.h's `sft`): a JFT byte names an entry of the table,
+  0 AUX, 1 CON and 2 PRN for good, then one per open -- a device opened
+  by name takes its own, as each open of MS-DOS's did -- no longer the
+  host file's handle less 2. The first FILES=30 are mirrored in DOS's
+  memory as MS-DOS's two blocks (5, then 25; `sft_mirror()`): count,
+  mode, device word, device header, the FCB-style name, the owner. The
+  files stay dosfs16.c's, so size, position and clusters read 0, and an
+  open past the 30th has no mirror.
+- **The CDS**: LASTDRIVE (Z:) entries of 58h bytes below the first MCB,
+  each drive's folder, 4000h ("physical") when the drive is there, the
+  backslash at 2; rewritten whenever dosfs16.c's counter of folder
+  changes moves (`w16_dos_folders_gen()`), before and after each DOS
+  call -- a CHDIR's shows at once. DOS's data now ends at 1AFFh: the
+  first MCB moved from 0100h to 01B0h, 2.75 KiB less conventional memory,
+  as MS-DOS with FILES=30 and LASTDRIVE=Z costs.
+- **The C side through the page tables, and #PF on the host call.**
+  WIN386 maps a VM's first megabyte to frames of its choosing (the System
+  VM's 3000h at E0000h) and pages it in on demand, so DOS's and the BIOS's
+  own reads and writes -- MCBs, PSPs, the environment, an EXEC's image,
+  the BDA, the vector table -- go through `dos16_lin()` (dos16.h), which
+  under paging walks the tables as a store (setting D: WIN386's pager
+  dropped a page the host had written but not dirtied, and paged its old
+  bytes back in). A page absent while a BOP runs (`cpu16.h`'s `in_bop`)
+  raises #PF with CR2, the user bit as V86 code's; the BOP's registers go
+  back as it found them and the program's handler maps the page, then the
+  call runs again from the start (`cpu16_linear_ptr()`). So a call must
+  change nothing it cannot repeat before its last page is in: EXEC,
+  the environment and a device driver's load ask `cpu16_touch()` first and
+  free what they took when it says no. The window's thread still reads
+  the BDA and the MCB's name physically: the page tables are the CPU
+  thread's alone.
+- **Maxalloc 0 loads high** (`load()`): the largest block, the image at
+  its top as the header's page count sizes it. KRNL386.EXE hands the
+  paragraphs between its PSP and its image to the DPMI host for its data
+  (264h bytes, which WIN386 clears) -- loaded low, they were its own stack.
+- **INT 10h's mode set as the guest's OUTs** (bios16.c's `int10` stub,
+  `vga16_mode_writes()`): the host sets the mode, then INT 10h's guest half
+  replays every register write -- the sequencer in reset, the misc output,
+  the CRTC unlocked, 3DAh read for the attribute flip-flop, the
+  attribute controller, the graphics controller, the DAC -- with its own
+  IN and OUT, as a VGA BIOS ROM makes them. With no monitor they rewrite
+  what is there; under WIN386 the display driver's traps see them, and
+  plain WIN (its logo in mode 12h first) starts.
+- **Running it**: the program's memory manager HIMEM alone (`--manager
+  himem`; under our EMM386 WIN.COM finds V86 mode with no VCPI), 16 MB,
+  the installed WINDOWS folder on C:, `WIN` at the prompt. Everything under
+  WIN386 runs interpreted (stage 4 is the JIT there).
+- **Not yet**: the mouse -- MOUSE.DRV asks INT 33h only for its version
+  (0024h), then wants the PS/2 mouse at the 8042's auxiliary port (D4h,
+  IRQ 12, 64h's bit 5), which only the BIOS's PS/2 calls stand in for here;
+  a DOS prompt inside Windows (a DOS VM, windowed or full
+  screen) -- DOSMGR is told DOS keeps no instance data (1607h CX=4), so two
+  VMs would share the host's PSP and DTA; the SFT's size, position and
+  clusters; SETUP from the floppies.
+- **Tests**: `tools/w16/dos/dosint.asm` (BADCALL, 5F02h, the callouts, the
+  list of lists at 26h, the SFT's blocks and an entry per CON, the CDS
+  after a CHDIR, the 8042, `loadhi.asm` loaded high); `pgmon.asm`'s V86
+  part reading into a page not present and clean -- one #PF on DOS's call,
+  the read done once, D set; `v86mon.asm` counting INT 10h's six sequencer
+  writes through its I/O bitmap; and, local only, the reference VM's own
+  C:\WINDOWS run by plain WIN to Program Manager, its picture checked
+  (`dos16_hostcheck.py`'s `wfw_real()`). Each mechanism with a positive
+  control, all RED.
 
 ## The JIT switch as built (2026-12-12)
 

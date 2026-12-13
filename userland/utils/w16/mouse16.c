@@ -38,11 +38,8 @@ static const uint16_t g_arrow[32] = {
     0x7F80, 0x7C00, 0x6C00, 0x4600, 0x0600, 0x0300, 0x0300, 0x0000,
 };
 
-static uint16_t rd16(const struct dos16 *d, uint32_t a) { return (uint16_t)(d->mem[a] | d->mem[a + 1] << 8); }
-static void wr16(struct dos16 *d, uint32_t a, uint16_t v) {
-    d->mem[a] = (uint8_t)v;
-    d->mem[a + 1] = (uint8_t)(v >> 8);
-}
+static uint16_t rd16(struct dos16 *d, uint32_t a) { return dos16_rd16(d, a); }
+static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v); }
 static uint32_t at(uint16_t seg, uint16_t off) { return (uint32_t)seg * 16u + off; }
 
 // The current mode as the driver sees it: its virtual screen, and the shifts from a position to a
@@ -53,6 +50,8 @@ struct vscreen {
     unsigned xshift, yshift;
 };
 
+// The screen's mode from the BDA as the arena holds it: the window's thread asks too, and the page
+// tables are the CPU thread's alone (the BDA's page is the same frame in every WIN386 VM).
 static void vscreen_of(const struct dos16 *d, struct vscreen *v) {
     uint8_t mode = d->mem[BDA(0x49)];
     v->text = !vga16_graphics(d);
@@ -288,7 +287,7 @@ int mouse16_bop(struct dos16 *d, uint8_t n) {
         uint16_t ev = m->events;
         m->events = 0;
         if (m->disabled || !ev) return 0;
-        uint8_t kb = d->mem[BDA(0x17)];
+        uint8_t kb = dos16_rd8(d, BDA(0x17));
         uint16_t keys = (uint16_t)((kb & 3 ? 0x20 : 0) | (kb & 4 ? 0x40 : 0) | (kb & 8 ? 0x80 : 0));
         uint16_t off = 0, seg = 0, cond = 0;
         for (int i = 0; i < 3 && keys; i++)
@@ -453,7 +452,8 @@ static void f14(struct dos16 *d, struct cpu16 *c) {   // a handler swapped in, t
 static void f15(struct dos16 *d, struct cpu16 *c) { (void)d; BX = (uint16_t)sizeof(struct dos16_mouse); }
 static void f16(struct dos16 *d, struct cpu16 *c) {
     uint32_t a = at(c->sreg[S_ES], DX);
-    if (a + sizeof d->mouse <= DOS16_MEM_SIZE) memcpy(d->mem + a, &d->mouse, sizeof d->mouse);
+    uint8_t *to = dos16_lin(d, a, sizeof d->mouse);
+    if (to) memcpy(to, &d->mouse, sizeof d->mouse);
 }
 static void f17(struct dos16 *d, struct cpu16 *c) {
     uint32_t a = at(c->sreg[S_ES], DX);
@@ -461,7 +461,9 @@ static void f17(struct dos16 *d, struct cpu16 *c) {
     // INT 33h's state only: what is held now, who owns the driver, the window's count of moves and
     // the PS/2 BIOS's side stay as they are, whatever the saved bytes say.
     struct dos16_mouse now = d->mouse;
-    memcpy(&d->mouse, d->mem + a, offsetof(struct dos16_mouse, ps2_on));
+    const uint8_t *from = dos16_lin(d, a, offsetof(struct dos16_mouse, ps2_on));
+    if (!from) return;
+    memcpy(&d->mouse, from, offsetof(struct dos16_mouse, ps2_on));
     d->mouse.buttons = now.buttons;
     d->mouse.used = now.used;
     d->mouse.owner = now.owner;

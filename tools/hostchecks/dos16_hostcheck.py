@@ -34,7 +34,12 @@ What it asserts:
     PSP, errorlevel 7), tools/w16/dos/memtest.asm (shrink, an oversized ask
     failing with CF and BX, allocate, free, set, get and call a vector, the
     list of lists between IO.SYS's 0070h and the first MCB, as MEM reads it;
-    58h's first, best and last fit, as MS-DOS 4.0's ALLOC.ASM places them), a
+    58h's first, best and last fit, as MS-DOS 4.0's ALLOC.ASM places them),
+    tools/w16/dos/dosint.asm (the DOS internals Windows 3.11's WIN386 reads: a call
+    past 6Ch answering AL=00h, 5F02h refused, DOSMGR's INT 2Fh 1607h callouts, the
+    list of lists at 26h, the SFT's two blocks with an entry per open of CON, the
+    CDS following a CHDIR, the 8042's 20h, 60h and AAh, and loadhi.asm, maxalloc 0,
+    loaded at the top of its block), a
     program calling a function w16 lacks, which must STOP naming it, and one
     dividing by zero with INT 0 unhooked, which must stop at its DIV
   - INT 24h as MS-DOS 4.0's HardErr raised it (tools/w16/dos/crit.asm, D: a CD
@@ -93,6 +98,8 @@ What it asserts:
     found in the chain by tools/w16/dos/devchain.asm -- and by DEVLOAD at the prompt, a missing one
     named, one whose INIT's output is redirected; tools/w16/dos/bmove.asm, INT 15h 87h's block move
     into an XMS block read back through XMS's own move, and one past memory refused
+  - WINDOWS 3.11'S ENHANCED MODE, when the reference VM's disk is here (local only): its C:\\WINDOWS run by
+    plain WIN through WIN386 to Program Manager, its picture checked
   - THE REAL EMM386 (WfW 3.11's), when ~/CodingProjects/saunaos-other's copy is here (local only):
     from CONFIG.SYS under himem, V86 mode as the reference VM read it, emstest through its EMS, and
     Commander Keen 4 played into its world map under it
@@ -148,14 +155,16 @@ What it asserts:
     CLI, a port the TSS's I/O bitmap refuses, INT through a DPL 0 gate) on ring 0's stack with ring 3's
     frame, a call gate's two parameters and RETF 8 nulling a ring-0 DS; V86 mode at IOPL 0 with INT 21h,
     CLI, STI, PUSHF, POPF and IRET trapped and emulated, IRQ 0 reflected into the BIOS, every CLI and
-    STI of a hot loop counted; IOPL 3's INT through a DPL 0 gate; out through a DPL 3 gate
+    STI of a hot loop counted; INT 10h's mode set making its sequencer writes with the guest's own
+    OUTs, each trapped by the bitmap; IOPL 3's INT through a DPL 0 gate; out through a DPL 3 gate
   - PAGING (cpu16.c's pg), under HIMEM alone, translated and interpreted alike: tools/w16/dos/pgmon.asm,
     its own page tables -- #PF for a page not present with CR2 and its error code and the store run
     again, after a CR3 load that must empty the TLB; A from a read and D only from a write; a dword
     across two pages mapped apart; REP MOVSB faulting half-way and going on; code through a page
     mapped onto another frame; then in V86 mode a store into a ring-0 page (#PF 7), DOS's INT 21h
-    09h and 3Fh reaching their buffers through the page tables, one across two frames, and a child
-    EXEC'd there keeping the monitor's IOPL 3
+    09h and 3Fh reaching their buffers through the page tables, one across two frames, 3Fh into a page
+    not present raising #PF on DOS's own call and run once after the handler maps it, D set by it, and
+    a child EXEC'd there keeping the monitor's IOPL 3
   - A TRANSLATED WAIT LOOP'S TIME PASSED IDLE (jit16.c's jit16_spin()): tools/w16/dos/waitloop.asm,
     Tomb Raider's frame limiter's shape waiting 2 s for 36 ticks -- most of it idle, the same emulated
     time interpreted -- and three loops of the shape that must run every pass: one changing memory,
@@ -250,7 +259,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
            "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm",
            "tools/w16/dos/voodoo.asm", "tools/w16/dos/tmpfile.asm", "tools/w16/dos/devloop.asm",
-           "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm"]
+           "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm",
+           "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -416,7 +426,7 @@ CONTROLS = [
      "        if (!cpu16_ptr(c, fs, fo, 12, 0)) break;\n        for (unsigned k = 0; k < 12; k++) {\n"
      "            uint32_t a = at(fs, (uint16_t)(fo + k));", "exectest"),
     ("a child inherits no handles", "dos16.c", "            p[0x18 + h] = j ? *j : SFT_NONE;",
-     "            p[0x18 + h] = h < 3 ? 1 : h == 4 ? 2 : h == 3 ? 0 : SFT_NONE;", "exectest"),
+     "            (void)j;\n            p[0x18 + h] = h < 3 ? 1 : h == 4 ? 2 : h == 3 ? 0 : SFT_NONE;", "exectest"),
     ("a pipe's reader gets the console", "command16.c",
      "    const char *rin = in[0] ? in : sh->pipe_in[0] ? sh->pipe_in : 0;", "    const char *rin = in[0] ? in : 0;",
      "batch"),
@@ -460,8 +470,8 @@ CONTROLS = [
      "    (void)d;\n", "synctest"),
     ("dup'd handles do not share a position", "dos16.c",
      "    int h = new_handle(d, (uint8_t)sft);\n    if (h < 0) return fail(d, E_TOO_MANY);",
-     "    int fh = sft >= SFT_FILE ? w16_open_dos(\"TEST.TXT\", 1, 0, 0, 0) : -1;\n"
-     "    int h = fh >= 5 ? adopt(d, (unsigned)fh) : new_handle(d, (uint8_t)sft);\n"
+     "    int fh = sft_file(d, sft) ? w16_open_dos(\"TEST.TXT\", 1, 0, 0, 0) : -1;\n"
+     "    int h = fh >= 5 ? adopt(d, (unsigned)fh, \"TEST.TXT\") : new_handle(d, (uint8_t)sft);\n"
      "    if (h < 0) return fail(d, E_TOO_MANY);", "filetest"),
     ("a find's bookmark is one letter", "dosfs16.c", "    for (int i = 0; i < 12; i++, a++, after++) {",
      "    for (int i = 0; i < 1; i++, a++, after++) {", "filetest"),
@@ -483,10 +493,11 @@ CONTROLS = [
     ("XMS 04h answers A20 still on", "xms16.c", "    case 0x04: case 0x06: return done(c);",
      "    case 0x04: case 0x06: return err(c, E_A20_ON);", "unreal"),
     ("DOSKEY keeps no history", "conline16.c", "        if (l->doskey) remember(d);", "        if (0) remember(d);", "edit"),
-    ("a drive forgets its folder", "dosfs16.c", "    g_cur = k;\n    return 0;", "    g_cur = k;\n    g_cds[k][0] = 0;\n    return 0;",
+    ("a drive forgets its folder", "dosfs16.c", "    g_cur = k;\n    g_folders_gen++;\n    return 0;",
+     "    g_cur = k;\n    g_cds[k][0] = 0;\n    g_folders_gen++;\n    return 0;",
      "dirs"),
-    ("the list of lists below IO.SYS", "dos16.c", "static int f52(struct dos16 *d) {                      // the list of lists\n"
-     "    d->cpu.sreg[S_ES] = DOS16_DATA_SEG;", "static int f52(struct dos16 *d) {\n    d->cpu.sreg[S_ES] = 0x0050;", "memtest"),
+    ("the list of lists below IO.SYS", "dos16.c", "    d->cpu.sreg[S_ES] = (uint16_t)(DOS16_DATA_SEG + (DOS16_LOL_OFF - 0x26) / 16);",
+     "    d->cpu.sreg[S_ES] = 0x0050;", "memtest"),
     ("Alt+keypad types nothing", "kbd16.c", "            buf_put(d, d->mem[BDA(ALT_INPUT)]);\n",
      "            (void)buf_put;\n", "edit"),
     ("a dead key never composes", "kbd16.c", "            return k->comp[i].out;", "            return 0;", "keyb"),
@@ -841,6 +852,36 @@ CONTROLS = [
     ("D is set by a read", "cpu16.c", "(write ? 0x40 : 0)", "0x40", "pgmon"),
     ("ring 3 writes a ring-0 page", "cpu16.c", "    if (user ? !(perm & TLB_UR)", "    if (0 ? !(perm & TLB_UR)", "pgmon"),
     ("a bounce buffer is never written back", "cpu16.c", "    if (!b->back || !c->pg) return;", "    return;", "pgmon"),
+    ("a host call's absent page raises nothing", "cpu16.c",
+     "            if (c->in_bop) pg_fault(c, a, e | (c->vm || c->cpl == 3 ? 4u : 0));", "            (void)0;", "pgmon"),
+    ("a host call's store leaves D clear", "cpu16.c",
+     "    if (d->flags & CPU16_DF_LIN) return cpu16_linear_ptr_rw(c, d->lin + off, size, write);",
+     "    if (d->flags & CPU16_DF_LIN) return cpu16_linear_ptr_rw(c, d->lin + off, size, 0 && write);", "pgmon"),
+    ("a mode set leaves nothing to replay", "bios16.c",
+     "    replay_count(d, (uint16_t)vga16_mode_writes(d, rom_at(d, INT10_TBL, INT10_CAP * 3), INT10_CAP));",
+     "    replay_count(d, (uint16_t)(0 * vga16_mode_writes(d, rom_at(d, INT10_TBL, INT10_CAP * 3), INT10_CAP)));", "v86mon"),
+    ("a call past 6Ch stops the program", "dos16.c", "        if (ah > 0x6C) { c->r[R_AX].w &= 0xFF00; return 0; }",
+     "        (void)0;", "dosint"),
+    ("5Fh succeeds with no redirector", "dos16.c", "static int f5f(struct dos16 *d) { return fail(d, E_FUNC); }",
+     "static int f5f(struct dos16 *d) { return ok(d); }", "dosint"),
+    ("DOSMGR's callouts unanswered", "dosdpmi16.c",
+     "    if (ax == 0x1607 && c->r[R_BX].w == 0x0015 && dos16_dosmgr_callout(d) == 0) return 0;\n", "", "dosint"),
+    ("the list of lists away from 26h", "dos16.c", "    d->cpu.r[R_BX].w = 0x26;",
+     "    d->cpu.r[R_BX].w = 0x36;\n    d->cpu.sreg[S_ES]--;", "dosint"),
+    ("the SFT one block", "dos16.c", "    wr16(d, at(DOS16_DATA_SEG, DOS16_SFT_OFF), DOS16_SFT2_OFF);",
+     "    wr16(d, at(DOS16_DATA_SEG, DOS16_SFT_OFF), 0xFFFF);", "dosint"),
+    ("every open of a device shares its entry", "dos16.c", "        int sft = sft_take(d, kind, 0, name);",
+     "        int sft = kind == DOS16_SFT_CON ? SFT_CON : SFT_AUX;", "dosint"),
+    ("the SFT's mirror never written", "dos16.c", "    if (sft < 0 || sft >= DOS16_FILES) return;\n    uint32_t a",
+     "    if (1) return;\n    uint32_t a", "dosint"),
+    ("the CDS never written", "dos16.c", "    for (int k = 0; k < 26; k++) {\n        uint8_t *e = dos16_lin(",
+     "    for (int k = 0; k < 0; k++) {\n        uint8_t *e = dos16_lin(", "dosint"),
+    ("a CHDIR leaves the CDS as it was", "dos16.c",
+     "    if (d->cds_gen != w16_dos_folders_gen() && !c->fault) cds_sync(d);", "    (void)0;", "dosint"),
+    ("the 8042 ignores 20h", "pc16.c", "    case 0x20: answer = k->cmd_byte; break;", "    case 0x20: break;", "dosint"),
+    ("a disabled keyboard's 8042 raises IRQ 1", "pc16.c", "        if ((k->cmd_byte & 0x11) == 0x01) pc16_irq(d, 1);",
+     "        if (k->cmd_byte & 0x01) pc16_irq(d, 1);", "dosint"),
+    ("maxalloc 0 loads low", "dos16.c", "    int high = !m->com && m->maxalloc == 0;", "    int high = 0;", "dosint"),
     ("non-contiguous frames read as contiguous", "cpu16.c", "        else if (p != first + done) contiguous = 0;",
      "        else (void)0;", "pgmon"),
     ("a faulting REP MOVSB moves SI and DI on", "cpu16.c",
@@ -849,7 +890,8 @@ CONTROLS = [
     ("code is fetched by physical address", "cpu16.c", "    if (c->pg) {                                       // paging: the page IP",
      "    if (0) {                                       // paging: the page IP", "pgmon"),
     ("DOS reads buffers by physical address", "cpu16.c",
-     "    if (__builtin_expect(c->pg, 0)) return len ? pg_span(c, lin, len, 0, 0, 0, 0) : 0;", "", "pgmon"),
+     "    if (__builtin_expect(c->pg, 0)) return len ? pg_span(c, lin, len, write, 0, 0, 0) : 0;", "    (void)write;",
+     "pgmon"),
     ("a reloaded selector keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[s]);\n    if (s == S_SS)",
      "    if (s == S_SS)", "gpmjit"),
     ("a far transfer keeps its translations", "cpu16.c", "    gpm_hidden(c, &was, &c->rm[S_CS]);\n",
@@ -924,6 +966,7 @@ EXPECT = {
     "hello": ("ended 0", ["Hello from DOS on SaunaOS!", "This is DOS 6.22!"], (2, 0)),
     "helloexe": ("ended 7", ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"], (3, 0)),
     "memtest": ("ended 0", ["MEM OK"], (0, 6)),
+    "dosint": ("ended 0", ["DOSINT OK"], (0, 9)),
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
     "synctest": ("ended 0", ["SYNC OK"], (1, 0)),
@@ -1184,6 +1227,7 @@ def assemble(tmp):
             shutil.copy(out[n], os.path.join(tmp, folder))
     beside("exectest", "child")
     beside("pgmon", "child")
+    beside("dosint", "loadhi")
     for folder in ("batch", "prompt", "kbatch"):
         os.makedirs(os.path.join(tmp, folder), exist_ok=True)
     beside("batch", "child", "upcase")
@@ -1668,8 +1712,8 @@ LGDT_STOP = "LGDT: it switches the CPU itself; set its memory manager to HIMEM o
 # The processor (tools/w16/dos/cputest.asm): what told a 486 from a 386, and the 486's instructions.
 CPU = {
     "486": ("ended 0", ["DPMI 4 AC 1", "486 OK"]),
-    "386": ("stopped unimplemented instruction at 0107:013C: BSWAP is a 486 instruction; the program's Processor "
-            "is set to 386", ["DPMI 3 AC 0"]),
+    "386": ("stopped unimplemented instruction at ????:013C: BSWAP is a 486 instruction; the program's Processor "
+            "is set to 386", ["DPMI 3 AC 0"]),       # ????: the program's segment, where DOS's data ends
 }
 
 V86 = {
@@ -1711,7 +1755,7 @@ def machine_checks(exe, files, tmp):
     for cpu, (end_want, want) in CPU.items():
         for jit in ([], ["--no-jit"]):
             end, rows, _, out = run_rows(exe, [files["cputest"], "--cpu", cpu] + jit)
-            if end != end_want or rows != want:
+            if not re.fullmatch(re.escape(end_want).replace(r"\?\?\?\?", "[0-9A-F]{4}"), end) or rows != want:
                 fails.append(("cpu", f"cputest as a {cpu}{' interpreted' if jit else ''}: ran as\n{out}not\n" +
                               "\n".join([end_want] + want)))
             else:
@@ -2324,6 +2368,40 @@ def emm386_real(exe, tmp, fail):
         print(f"  ok  Keen 4 under the real EMM386: 30 s into its world map, EGA ({seen} colours)")
 
 
+def wfw_real(exe, tmp, fail):
+    """Windows for Workgroups 3.11 in 386 enhanced mode, from the reference VM's own C:\\WINDOWS, when it is
+    here: plain WIN (its logo too) through WIN386 -- paging, V86 mode, the VxDs, DOSMGR's look at DOS --
+    to Program Manager, minimized as its PROGMAN.INI keeps it: the grey desktop, its icon's blue caption."""
+    if not os.path.exists(REF_IMG) or not shutil.which("mcopy"):
+        print(f"  --  Windows 3.11's enhanced mode: SKIPPED -- {REF_IMG} or mtools is not here (Microsoft's files stay local)")
+        return
+    d = os.path.join(tmp, "wfw")
+    os.makedirs(d, exist_ok=True)
+    subprocess.run(["mcopy", "-s", "-n", "-i", REF_IMG + "@@32256", "::/WINDOWS", d], check=True,
+                   capture_output=True)
+    with open(os.path.join(d, "GO.BAT"), "w", newline="") as fh:
+        fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN\r\n")
+    ppm = os.path.join(tmp, "wfw.ppm")
+    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "25000",
+                          "--ppm", ppm], capture_output=True, text=True, errors="replace")
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    if not frames or frames[-1][0] != 640 or len(frames[-1][1]) != 640 * 480 * 3:
+        fail("wfw", "Windows 3.11 drew no 640x480 picture:\n  " + "\n  ".join(out.stdout.splitlines()[:8]))
+        return
+    w, px = frames[-1]
+    h = len(px) // (w * 3)
+    at = lambda x, y: bytes(px[(y * w + x) * 3:(y * w + x) * 3 + 3])
+    desk = sum(1 for i in range(0, len(px), 3) if px[i:i + 3] == b"\xc3\xc7\xcb")
+    caption = [at(x, y) for x in range(16, 62) for y in range(444, 470)]
+    blue, white = caption.count(b"\x00\x00\xaa"), caption.count(b"\xff\xff\xff")
+    if (out.returncode or not out.stdout.startswith("running after") or desk < w * h * 95 // 100 or blue < 800
+            or white < 150):
+        fail("wfw", f"Windows 3.11 to Program Manager: desktop {desk} of {w * h} pixels, its caption {blue} blue "
+                    f"{white} white:\n  " + "\n  ".join(out.stdout.splitlines()[:8]))
+    else:
+        print("  ok  Windows 3.11's enhanced mode: WIN through WIN386 to Program Manager, minimized as PROGMAN.INI says")
+
+
 def msdos_tools(exe, tmp, fail):
     """MS-DOS 6.22's TREE, DEBUG, EXPAND, QBasic and EDIT from the reference VM, when it is here."""
     calc_ex_, calc = os.path.join(W311, "en", "install", "CALC.EX_"), os.path.join(W311, "en", "expanded", "CALC.EXE")
@@ -2761,6 +2839,7 @@ def sections(msdos=True):
     if msdos:                                          # no control breaks only these: the normal run's alone
         out += [("msdos tools", never, lambda e, f, t, fl: msdos_tools(e, t, fl)),
                 ("emm386", never, lambda e, f, t, fl: emm386_real(e, t, fl)),
+                ("wfw", never, lambda e, f, t, fl: wfw_real(e, t, fl)),
                 ("dos4gw", never, lambda e, f, t, fl: extender_programs(e, t, fl)),
                 ("raw switch", never, lambda e, f, t, fl: raw_switch_extenders(e, t, fl)),
                 ("tyrian", never, lambda e, f, t, fl: tyrian(e, t, fl)),
