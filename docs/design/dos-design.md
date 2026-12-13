@@ -1016,6 +1016,8 @@ words), D2 as picked, with these choices made on the way:
   II's game behind the 11 KB Win16 stub of its map editor; narrowed to
   Windows' own directory 2026-12-10 (the maintainer's pick), so a Windows
   CD's DOS installer is listed again, as any DOS folder's SETUP is.
+  **`WIN.COM` itself is offered** once `w16 --check` names it Windows
+  (2026-12-13, "Starting Windows 3.11 easily as built").
   A `.COM`, `.BAT` or `.BAS` is DOS by its name, an `.EXE` once
   `w16 --check` has said `dos`, so the sidebar follows the checks as they
   land. The DOS samples (`/usr/share/w16/dos`) are a default folder.
@@ -2554,6 +2556,36 @@ over teaching our INT 33h driver about Windows.
   double-clicking Program Manager's icon open and 300 quick moves putting
   its arrow exactly where they add up to. Each mechanism with a
   positive control, all RED.
+
+## Starting Windows 3.11 easily as built (2026-12-13)
+
+Starting WfW 3.11 took a batch file, a per-program settings file and MOUNT: Retro Launcher hid `WIN.COM`
+as one of Windows' own helpers, and the DOS window had no way to change C:'s folder but typing. Three
+fixes, picked from PNG mockups: the Run with HIMEM only offer for WIN.COM (5d0119329), and the two below.
+Real systems: DOSBox front ends (D-Fend Reloaded, eXo's Windows 3.x packs) list Windows itself as one more
+DOS entry with its own settings; DOSBox-X's Drive menu has a row a letter, each with mount, unmount and
+rescan. SaunaOS follows both, smaller.
+
+- **WIN.COM under MS-DOS, as Windows** (the maintainer's A, over WIN.COM first in the Windows 3.x list and
+  a bar over that list). `w16 --check` answers a WIN.COM beside `SYSTEM\USER.EXE`
+  (`w16_is_windows_com()`, `common/w16prefs.c`) with `dos Windows itself, in a DOS window`, a
+  `description` -- "Windows for Workgroups" when `WFWSYS.CFG` is there, the version from USER.EXE's
+  `VS_FIXEDFILEINFO` (`w16_ne_product_version()`) -- and PROGMAN.EXE's icon. Retro Launcher offers a DOS
+  program w16 named so (`prog.windows`), keeps its title whole (`w16_short_title()` drops a leading
+  "Windows"), and still hides the folder's other DOS programs; the folder is then under both sections.
+  A fake WIN.COM (no SYSTEM\USER.EXE) stays a helper.
+- **Its defaults filled in, changeable** (picked over the person setting them):
+  `w16_prefs_program_defaults()` sits between the defaults and the program's own file in
+  `w16_prefs_load()` -- drive C: the folder above WINDOWS, so WIN.COM is C:\WINDOWS\WIN.COM, and HIMEM
+  only -- so w16 and the launcher's panel ("Default (HIMEM only)") agree, and the program's file still wins.
+- **The folder drives in Drives** (the maintainer's C, DOSBox-X's shape, over one C: row and one item): a
+  row for C: and each other folder drive but the CD's letter, each with Change folder..., Remove and Recent
+  (`recent-folders`), then Mount a folder... at the first free letter. **At a DOS prompt between programs
+  only** and **for this window only** (picked): Windows must not lose C: under it, and Retro Launcher's
+  Drive C is what is kept. The drives are the CPU thread's (`dosfs16.c`): it publishes C:-Y: under the
+  window's lock when `w16_dos_folders_gen()` moves (`fold_publish()`), a change is asked of it and made
+  between milliseconds by `w16_dos_mount()` (`fold_apply()`), and the main thread reads only the copy --
+  as disc changes are made (`disc_apply()`).
 
 ## The JIT switch as built (2026-12-12)
 

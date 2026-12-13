@@ -129,6 +129,12 @@ assembled at seed time into /usr/share/w16/dos), so nothing foreign is involved.
    leaves "Not ready reading drive D"; the Recent file is newest first; an image written after the window
    started, picked from Recent, is refused at once by hlpbroker; Help > Keys in this window draws
    its keycaps (the DOS window's menu bar unchanged) and Enter closes it.
+18b. **The folder drives** (`drives_folders`, the maintainer's C pick: DOSBox-X's Drive menu): the DOS
+   prompt's Drives menu has C:'s row ("C:  WIN16"); `mount e` adds E:'s row; Drives > E: > Remove takes it
+   away; Drives > C: > a Recent folder makes that folder C: at once (`type c:\readme.txt` reads it); and
+   while keys.com runs, C:'s Change folder... and Mount a folder... are greyed (a program keeps its drives).
+   Positive control (mutate.py): make fold_may() answer 1 -- the greyed check reddens; make fold_publish()
+   publish nothing new after the first time -- the E: row checks redden.
 19. **The floppy drive A:** (`drives_floppy`): the DOS prompt with `floppy=disk1.img` (a copy the person may
    write) -- `type a:\readme.txt` reads disk one; `copy` writes A:; Ctrl+F4 changes the FLOPPY (no CD);
    both floppies are mounted rw in the window's own /media/w16-<pid>/; closing the window unmounts them,
@@ -1580,9 +1586,10 @@ def drives_keys(dbg, qmp, res, tmp):
         res.check("type d:\\readme.txt reads disc one's file, dot for dot", ok,
                   f"{got.get('n')} pixels differ, first {got.get('first')}")
 
-        # The menu: Drives is the third title; its D: row, the A: floppy's (empty, offered), a rule, Swap.
+        # The menu: Drives is the third title; C:'s row (the folder drives come first), its D: row, the A: floppy's
+        # (empty, offered), a rule, Mount a folder..., Swap.
         menu_click(dbg, title, "menu.title 2")
-        opened = poll(lambda: "menu.item 0 3" in layout(dbg), 6)
+        opened = poll(lambda: "menu.item 0 5" in layout(dbg), 6)
         lay = layout(dbg)
         dbg.settle()
         im = shot()
@@ -1594,7 +1601,7 @@ def drives_keys(dbg, qmp, res, tmp):
             x0, y0, w, h = r
             return min(sum(im.getpixel((c["x"] + x, c["y"] + y))) for x in range(x0 + w // 8, x0 + w // 2)
                        for y in range(y0 + 2, y0 + h - 2))
-        d_ink, a_ink, swap_ink = darkest("menu.item 0 0"), darkest("menu.item 0 1"), darkest("menu.item 0 3")
+        d_ink, a_ink, swap_ink = darkest("menu.item 0 1"), darkest("menu.item 0 2"), darkest("menu.item 0 5")
         res.check("Drives opens with its D: row, the A: floppy's row (A:  Empty) and Swap, all three enabled "
                   "(dark ink, as D:'s)",
                   opened and None not in (d_ink, a_ink, swap_ink) and abs(a_ink - d_ink) < 150
@@ -1615,8 +1622,8 @@ def drives_keys(dbg, qmp, res, tmp):
 
         # Drives > D: > Eject: the letter stays, a drive with no disc.
         menu_click(dbg, title, "menu.title 2")
-        poll(lambda: "menu.item 0 0" in layout(dbg), 6)
-        menu_click(dbg, title, "menu.item 0 0")
+        poll(lambda: "menu.item 0 1" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 1")
         poll(lambda: "menu.item 1 1" in layout(dbg), 6)
         menu_click(dbg, title, "menu.item 1 1")
         res.check("Drives > D: > Eject empties the drive (D:  Empty)", row_is("D:  Empty"), f"row {drive_row()!r}")
@@ -1633,8 +1640,8 @@ def drives_keys(dbg, qmp, res, tmp):
         dbg.as_user(f"cp {DIR}/disc2.iso {fresh}")
         dbg.logs("hlpbroker: ", clear=True)
         menu_click(dbg, title, "menu.title 2")
-        poll(lambda: "menu.item 0 0" in layout(dbg), 6)
-        menu_click(dbg, title, "menu.item 0 0")
+        poll(lambda: "menu.item 0 1" in layout(dbg), 6)
+        menu_click(dbg, title, "menu.item 0 1")
         poll(lambda: "menu.item 1 6" in layout(dbg), 6)
         menu_click(dbg, title, "menu.item 1 6")
         said = {}
@@ -1712,6 +1719,125 @@ def drives_keys(dbg, qmp, res, tmp):
         poll(lambda: dbg.window(title) is None, 10)
         dbg.close_window(title)
         dbg.as_user(f"rm -f {conf} {fresh}")
+
+
+def frame_drives(dbg):
+    """The Drives menu's rows as the DOS window's LAST frame logged them: ["C:  WIN16", "D:  Empty", ...]."""
+    layout(dbg)
+    starts = [i for i, ln in enumerate(LOG) if "w16-dos: layout menu " in ln]
+    return [ln.split("w16-dos: layout drive ", 1)[1].strip() for ln in (LOG[starts[-1]:] if starts else [])
+            if "w16-dos: layout drive " in ln]
+
+
+def drives_folders(dbg, qmp, res, tmp):
+    """The DOS prompt's folder drives in its Drives menu: C:'s row, a MOUNTed one's, Remove, Recent, greyed rows."""
+    from PIL import Image
+    conf, title = CONF.format("COMMAND.COM"), "DOS Prompt"
+    here = "Z:\\USR\\SHARE\\W16\\DOS>"
+    fold, recent = "/home/user/folddrive", "/home/user/.local/state/win16/recent-folders"
+    dbg.as_user(f"printf 'scale=1\\n' > {conf}")
+    dbg.as_user(f"mkdir -p {fold} /home/user/.local/state/win16")
+    dbg.as_user(f"printf 'Folder drive.\\r\\n' > {fold}/README.TXT")
+    dbg.as_user(f"printf '{fold}\\n' > {recent}")
+    LOG.clear()
+    dbg.logs("w16-dos: layout ", clear=True)
+    dbg.logs("w16: ", clear=True)
+    win = dbg.spawn(f"/bin/w16 --prompt {DIR}", title)
+    res.check("the DOS prompt opens", win is not None, "no window")
+    if not win:
+        return
+    path = os.path.join(tmp, "dos16_folders.png")
+    c = win["content"]
+
+    def has_rows(pred):
+        return poll(lambda: pred(frame_drives(dbg)), 15)
+
+    def ink(key):
+        """The darkest pixel of a menu item's label: low for an enabled item, high for a greyed one."""
+        lay = layout(dbg)
+        r = lay.get(key)
+        if not r:
+            return None
+        dbg.settle()
+        qmp.screenshot(path)
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            x0, y0, w, h = r
+            return min(sum(im.getpixel((c["x"] + x, c["y"] + y))) for x in range(x0 + w // 8, x0 + w // 2)
+                       for y in range(y0 + 2, y0 + h - 2))
+
+    def open_sub(row):
+        menu_click(dbg, title, "menu.title 2")
+        poll(lambda: f"menu.item 0 {row}" in layout(dbg), 6)
+        menu_click(dbg, title, f"menu.item 0 {row}")
+        return poll(lambda: "menu.item 1 1" in layout(dbg), 6)
+
+    def close_menu():
+        for _ in range(2):
+            qmp.send_key("esc")
+        poll(lambda: "menu.popup 0" not in layout(dbg), 4)
+
+    try:
+        dbg.warp_cursor(qmp, c["x"] + c["w"] + 40, max(c["y"] - 60, 5))
+        ok = has_rows(lambda r: r[:1] == ["C:  WIN16"])
+        res.check("Drives' first row is drive C:'s folder (C:  WIN16)", ok, f"rows {frame_drives(dbg)}")
+
+        typed_path(qmp, f"mount e {DIR}\r")
+        ok = has_rows(lambda r: r[:2] == ["C:  WIN16", "E:  DOS"])
+        res.check("MOUNT E adds E:'s row after C:'s (E:  DOS)", ok, f"rows {frame_drives(dbg)}")
+
+        open_sub(1)                                    # E:'s submenu: Change folder..., Remove, ...
+        menu_click(dbg, title, "menu.item 1 1")
+        ok = has_rows(lambda r: r[:1] == ["C:  WIN16"] and not any(x.startswith("E:") for x in r))
+        said = [ln for ln in dbg.logs("w16: ", clear=False) if "E: removed" in ln]
+        res.check("Drives > E: > Remove takes E: away (its row gone, w16 says E: removed)", ok and bool(said),
+                  f"rows {frame_drives(dbg)}, said {said}")
+
+        open_sub(0)                                    # C:'s submenu, at the prompt: Change folder... enabled
+        at_prompt = ink("menu.item 1 0")
+        menu_click(dbg, title, "menu.item 1 4")        # Recent's first row: the folder seeded
+        ok = has_rows(lambda r: r[:1] == ["C:  FOLDDRIVE"])
+        res.check("Drives > C: > a Recent folder makes it drive C: at once (C:  FOLDDRIVE)", ok, f"rows {frame_drives(dbg)}")
+        typed(qmp, "cls\r")
+        typed_path(qmp, "type c:\\readme.txt\r")
+        rows = ["", here + "type c:\\readme.txt", "Folder drive.", "", here]
+        want = expected(rows, (len(rows) - 1, len(here)))
+        got = {}
+
+        def drawn():
+            dbg.settle()
+            got["n"], got["first"] = differs(screen_of(dbg, qmp, dbg.window(title), tmp, "folddrive"), want)
+            return got["n"] == 0
+        res.check("...and the running prompt reads the new C:'s file (type c:\\readme.txt)", poll(drawn, 15),
+                  f"{got.get('n')} pixels differ, first {got.get('first')}")
+
+        typed(qmp, "keys\r")
+        named = poll(lambda: dbg.window("KEYS - DOS Prompt") is not None, 10)
+        kt = "KEYS - DOS Prompt"
+        running = mount_ink = None
+        if named:
+            title = kt
+            open_sub(0)
+            running = ink("menu.item 1 0")
+            close_menu()
+            menu_click(dbg, title, "menu.title 2")
+            poll(lambda: "menu.item 0 4" in layout(dbg), 6)
+            mount_ink = ink("menu.item 0 4")           # C:, the CD, the floppy, a rule, Mount a folder...
+            close_menu()
+        res.check("while keys.com runs, C:'s Change folder... and Mount a folder... are greyed (lighter ink than at "
+                  "the prompt)", named and None not in (at_prompt, running, mount_ink)
+                  and running - at_prompt > 150 and mount_ink - at_prompt > 150,
+                  f"named {named}, ink at the prompt {at_prompt}, running {running}, Mount {mount_ink}")
+        if named:
+            typed(qmp, "a\r")
+            qmp.send_key("esc")
+            title = "DOS Prompt"
+            poll(lambda: dbg.window(title) is not None, 10)
+    finally:
+        typed(qmp, "exit\r")
+        poll(lambda: dbg.window("DOS Prompt") is None, 10)
+        dbg.close_window("DOS Prompt")
+        dbg.as_user(f"rm -rf {conf} {fold} {recent}")
 
 
 FLOPPIES = "/home/user/floppies"
@@ -1976,7 +2102,7 @@ def jit_switch(dbg, qmp, res, tmp):
 
 
 CASES = ["hello", "typing", "prompt", "from_files", "graphics", "svga", "dpmi", "mouse", "mouse_lock", "mouse_ps2", "fullscreen",
-         "himem_offer", "himem_prompt", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_floppy", "frame_rate", "cd_music", "jit_switch"]
+         "himem_offer", "himem_prompt", "menu_resize", "snapshots", "snapshot_runs_on", "drives_keys", "drives_folders", "drives_floppy", "frame_rate", "cd_music", "jit_switch"]
 
 
 def main():
@@ -2052,6 +2178,8 @@ def main():
             snapshot_runs_on(dbg, qmp, res, args.tmp)
         if "drives_keys" in want:
             drives_keys(dbg, qmp, res, args.tmp)
+        if "drives_folders" in want:
+            drives_folders(dbg, qmp, res, args.tmp)
         if "drives_floppy" in want:
             drives_floppy(dbg, qmp, res, args.tmp)
         if "jit_switch" in want:

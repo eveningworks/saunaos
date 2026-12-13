@@ -125,8 +125,13 @@ enum {
     CMD_DRIVE = 160,
     CMD_SIZE = 200, CMD_FX = 220, CMD_FIT = 240, CMD_SPEED = 260, CMD_SOUND = 280, CMD_MEM = 300, CMD_MGR = 320,
     CMD_3D = 340, CMD_END = 360,
+    CMD_MOUNT = 370,
+    // A folder drive's rows (fold_*): CMD_FOLD + its letter - 'C' * CMD_DRIVE_STEP + a DRIVE_* (EJECT: Remove).
+    CMD_FOLD = 400,
 };
 #define CMD_DRIVE_STEP 10
+#define FOLD_N ('Y' - 'C' + 1)    // the letters a folder drive may have: C: to Y: (MOUNT's)
+enum { FOLD_CHANGE = 1, FOLD_REMOVE, FOLD_MOUNT };
 enum { DRIVE_ROW, DRIVE_CHANGE, DRIVE_EJECT, DRIVE_RECENT, DRIVE_PICK };   // DRIVE_PICK + RECENT <= CMD_DRIVE_STEP
 #define CMD_OF(drv, op) (CMD_DRIVE + (drv) * CMD_DRIVE_STEP + (op))
 static struct {
@@ -175,6 +180,16 @@ static struct {
     char disc_root[2][W16_PATH_MAX];
     char disc_label[2][W16_LABEL_MAX];
     char disc_image[2][W16_PATH_MAX];   // the image file, "" for none: the floppy's, for INT 13h
+    // THE FOLDER DRIVES (fold_publish()): what C:-Y: are, as the thread last saw them, and a change asked
+    // of it (fold_ask()) -- FOLD_* in `fold_req`, the letter (0: the next free one) and the folder -- with
+    // what came of it in `fold_said`, for the main thread to say.
+    unsigned fold_gen;
+    char fold_root[FOLD_N][W16_PATH_MAX];   // "" for a letter that is no folder drive
+    char fold_cur;                // the current drive
+    int fold_req;
+    char fold_letter;
+    char fold_path[W16_PATH_MAX];
+    char fold_said[W16_PATH_MAX + 48];
 
     // The main thread's.
     unsigned shown_gen, shown_phase;
@@ -265,6 +280,12 @@ static void snap_take_ask(struct uapp *a);
 static void snap_act(struct uapp *a, int what);
 static void snap_posted(struct uapp *a, int code);
 static void disc_apply(void);
+static void fold_apply(void);
+static void fold_publish(void);
+static int fold_take(char *said, size_t cap);
+static int running_now(void);
+static void menu_values(void);
+static void say(struct uapp *a, const char *text);
 static void disc_next(struct uapp *a);
 static int disc_swaps(void);
 static void disc_open(struct uapp *a);
@@ -466,9 +487,11 @@ static void *cpu_main(void *arg) {
         pthread_mutex_lock(&g.lock);
         // Paused (the snapshots overlay up): no millisecond runs, but a take asked meanwhile is served.
         // The wall clock moves on meanwhile; the pacing below lets that time go (BEHIND_MS).
-        while (g.paused && !g.snap_req && !g.disc_req && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE))
+        while (g.paused && !g.snap_req && !g.disc_req && !g.fold_req && !__atomic_load_n(&g.quit, __ATOMIC_ACQUIRE))
             pthread_cond_wait(&g.wake, &g.lock);
         if (g.disc_req) disc_apply();                  // between milliseconds, as a take is
+        if (g.fold_req) fold_apply();
+        fold_publish();
         int take = g.snap_req, paused = g.paused;
         g.snap_req = 0;
         if (g.relayout && !g.d.keyb.chosen) keyb16_load(&g.d, g.layout);   // KEYB's choice outranks it
@@ -708,6 +731,7 @@ static void stop_cpu(void) {
     // did serve is posted, and snap_posted() ends it.)
     if (g.snap_req) g.snap_req = g.taking = 0;
     if (g.disc_req) disc_apply();                      // a change the thread never made: no thread to race now
+    if (g.fold_req) fold_apply();
     snd_close();
 }
 
@@ -1097,10 +1121,14 @@ static int on_tick(struct uapp *a) {
     int refusal = g.refusals != g.refusals_seen;       // a prompt's: its strip shown, until a line is typed
     int offer = g.kind == W16_DOS_PROMPT && g.refused && g.typed == g.typed_at;
     g.refusals_seen = g.refusals;
+    char said[sizeof g.fold_said];
+    int folds = fold_take(said, sizeof said);
     static struct dos16_screen s;                     // the main thread's alone: the last shot taken
     if (fresh) dos16_screen_copy(&s, &g.shot);
     g.shown_gen = g.gen;
     pthread_mutex_unlock(&g.lock);
+    if (folds) menu_values();
+    if (said[0]) say(a, said);
     if (s.mouse_used != g.mouse_used || s.mouse_rel != g.mouse_rel) {   // took the mouse up, or ended
         g.mouse_used = s.mouse_used;
         g.mouse_rel = s.mouse_rel;
@@ -1720,7 +1748,7 @@ static void snap_act(struct uapp *a, int what) {
 #define DISC_MIN_BYTES (17 * 2048) // smaller holds no volume descriptor: not opened to ask
 #define FLOPPY_MIN_BYTES 4096      // smaller holds no FAT volume
 
-enum { DRV_CD, DRV_FLOPPY, DRV_N };
+enum { DRV_CD, DRV_FLOPPY, DRV_N, DRV_FOLDERS = DRV_N };   // DRV_FOLDERS: the folder drives' Recent list
 
 // The main thread's picture of a drive. The machine's own is the CPU thread's to change while it runs
 // (disc_apply()): g_w16_prefs.drive[] and .label[] for the CD, g_w16_floppy and its label for A:.
@@ -1741,6 +1769,7 @@ struct drv {
     struct uui_filedialog fd;
 };
 static struct drv g_drv[DRV_N] = { { .kind = DRV_CD }, { .kind = DRV_FLOPPY } };
+static struct drv g_fold_drv = { .kind = DRV_FOLDERS };   // the folder drives': its Recent list and chooser only
 
 static void menu_values(void);
 
@@ -1771,7 +1800,8 @@ static int drv_listed(const struct drv *d, const char *dir, const struct ulist_e
 }
 
 static void recent_path(const struct drv *d, char *out, size_t cap) {
-    snprintf(out, cap, "%s/%s", W16_STATE_DIR, d->kind == DRV_FLOPPY ? "recent-floppies" : "recent-discs");
+    snprintf(out, cap, "%s/%s", W16_STATE_DIR, d->kind == DRV_FLOPPY ? "recent-floppies"
+                                               : d->kind == DRV_FOLDERS ? "recent-folders" : "recent-discs");
 }
 
 // The Recent list, a path a line; a line longer than a path the menu keeps is skipped whole.
@@ -2094,6 +2124,7 @@ static void disc_init(void) {
         recent_load(&g_drv[k]);
         if (g_drv[k].image[0]) recent_add(&g_drv[k], g_drv[k].image);   // the start disc is the newest too
     }
+    recent_load(&g_fold_drv);
 }
 
 // The start discs' next ones, looked for by a worker as the window opens.
@@ -2106,6 +2137,134 @@ static void disc_open(struct uapp *a) {
         j->d = d;
         snprintf(j->image, sizeof j->image, "%s", d->image);
         if (uapp_run_then(a, disc_work, j, disc_done) != 0) free(j);
+    }
+}
+
+// --- the folder drives: C: and each MOUNTed one, in the Drives menu --------------------------------
+//
+// DOSBox-X's Drive menu for the drives that are folders: a row a letter -- C: and every other folder the
+// settings or MOUNT made a drive, never the CD's letter -- each with Change folder..., Remove and the
+// Recent folders, then Mount a folder... at the next free letter. MOUNT's job without typing, so MOUNT's
+// rules: AT A DOS PROMPT BETWEEN PROGRAMS ONLY (a running program -- Windows above all -- keeps the drives
+// it started with), for this window's machine only (Retro Launcher's Drive C is what is kept), the
+// current drive never removed. A changed drive's folder is its root, as MOUNT leaves it. The drives
+// are the CPU thread's (dosfs16.c): it publishes them when they change and makes a change between
+// milliseconds; the main thread reads only what was published.
+
+static char g_fold_seen_root[FOLD_N][W16_PATH_MAX];       // the main thread's copy of g.fold_root
+static char g_fold_seen_cur;
+static unsigned g_fold_seen_gen;
+static char g_fold_row[FOLD_N][W16_LABEL_MAX + 8];         // "C:  WFW311"
+static char g_fold_choosing;                               // the letter the chooser is for; 0 Mount a folder...
+
+// Is `l` a CD-ROM drive's letter -- the CD row's, or one `cd_drives` names -- empty or not? Never a folder's.
+static int fold_cd_letter(char l) { return l == 'D' + g_drv[DRV_CD].index || w16_prefs_is_cd(&g_w16_prefs, l); }
+
+// The thread's: C:-Y: into g.fold_root when the drives changed since it last looked. Under g.lock.
+static void fold_publish(void) {
+    unsigned gen = w16_dos_folders_gen();
+    if (gen == g.fold_gen) return;
+    g.fold_gen = gen;
+    for (int k = 0; k < FOLD_N; k++) {
+        char l = (char)('C' + k);
+        const char *r = w16_dos_root(l);
+        int folder = r && r[0] && strcmp(r, W16_NO_DISC) && !fold_cd_letter(l);
+        snprintf(g.fold_root[k], sizeof g.fold_root[k], "%s", folder ? r : "");
+    }
+    g.fold_cur = w16_dos_cwd()[0];
+}
+
+// The thread's (or, with none running, the main thread's): the change fold_ask() asked. Under g.lock.
+static void fold_apply(void) {
+    char l = g.fold_letter;
+    for (char k = 'D'; !l && k <= 'Y'; k++)            // Mount a folder...: the first letter that is no drive
+        if (!w16_dos_root(k) && !fold_cd_letter(k)) l = k;   // an empty CD drive's is still the CD's
+    int e = !l ? -1 : w16_dos_mount(l, g.fold_req == FOLD_REMOVE ? 0 : g.fold_path);
+    if (!l) snprintf(g.fold_said, sizeof g.fold_said, "Every drive letter is in use");
+    else if (e) snprintf(g.fold_said, sizeof g.fold_said, "%c: could not be %s", l, g.fold_req == FOLD_REMOVE ? "removed" : "changed");
+    else if (g.fold_req == FOLD_REMOVE) snprintf(g.fold_said, sizeof g.fold_said, "%c: removed", l);
+    else snprintf(g.fold_said, sizeof g.fold_said, "%c: is %s", l, g.fold_path);
+    fprintf(stderr, "w16: %s: %s\n", g.dos_path, g.fold_said);
+    g.fold_req = 0;
+}
+
+static void fold_ask(int req, char letter, const char *path) {
+    pthread_mutex_lock(&g.lock);
+    g.fold_req = req;
+    g.fold_letter = letter;
+    snprintf(g.fold_path, sizeof g.fold_path, "%s", path ? path : "");
+    if (!g.cpu_on || g.state != DOS16_RUNNING) {       // no thread to race: made here
+        fold_apply();
+        fold_publish();
+    } else {
+        pthread_cond_signal(&g.wake);
+    }
+    pthread_mutex_unlock(&g.lock);
+}
+
+// The main thread's, from on_tick() under g.lock: what the thread published, and what a change came to
+// into `said` ("" nothing). 1 when the menu's rows are to be made again -- after the lock, as `said` is said.
+static int fold_take(char *said, size_t cap) {
+    snprintf(said, cap, "%s", g.fold_said);
+    g.fold_said[0] = 0;
+    if (g.fold_gen == g_fold_seen_gen) return 0;
+    g_fold_seen_gen = g.fold_gen;
+    // The generation moves on every CD too: the rows are made again only when the drives differ, as an
+    // open Drives popup keeps the count it opened with.
+    if (!memcmp(g_fold_seen_root, g.fold_root, sizeof g_fold_seen_root) && g_fold_seen_cur == g.fold_cur) return 0;
+    memcpy(g_fold_seen_root, g.fold_root, sizeof g_fold_seen_root);
+    g_fold_seen_cur = g.fold_cur;
+    return 1;
+}
+
+// Whether the folder drives may change now: at a DOS prompt, no program running from it.
+static int fold_may(void) { return g.kind == W16_DOS_PROMPT && !g.shown_prog[0] && running_now(); }
+
+static void fold_chosen(void *ctx, const char *path) {
+    (void)ctx;
+    if (!path) return;
+    if (!fold_may()) {                                 // a program started while the chooser was open
+        say(g_disc_app, "Drives change at the DOS prompt, between programs");
+        return;
+    }
+    if (strlen(path) >= W16_PATH_MAX) {
+        say(g_disc_app, "That folder's path is too long for a drive");
+        return;
+    }
+    recent_add(&g_fold_drv, path);
+    fold_ask(FOLD_CHANGE, g_fold_choosing, path);
+    menu_values();
+}
+
+// Change folder... (`letter`), or Mount a folder... (0): the shared chooser, at the drive's folder.
+static void fold_choose(struct uapp *a, char letter) {
+    if (uui_filedialog_is_open(&g_fold_drv.fd)) return;
+    g_disc_app = a;
+    g_fold_choosing = letter;
+    static char dir[W16_PATH_MAX];
+    snprintf(dir, sizeof dir, "%s", letter ? g_fold_seen_root[letter - 'C'] : g_fold_drv.nrecent ? g_fold_drv.recent[0] : "");
+    char title[32];
+    snprintf(title, sizeof title, letter ? "Drive %c: folder" : "Mount a folder", letter);
+    struct uui_filedialog_opts o = { .mode = UUI_FILEDIALOG_FOLDER, .title = title, .start_dir = dir, .no_mount = 1 };
+    uui_filedialog_open(a, &g_fold_drv.fd, &o, fold_chosen, 0);
+}
+
+// Drives > Mount a folder..., or a folder drive's row's command.
+static void fold_act(struct uapp *a, int code) {
+    if (code == CMD_MOUNT) {
+        fold_choose(a, 0);
+        return;
+    }
+    char l = (char)('C' + (code - CMD_FOLD) / CMD_DRIVE_STEP);
+    int op = (code - CMD_FOLD) % CMD_DRIVE_STEP;
+    if (op == DRIVE_CHANGE) fold_choose(a, l);
+    else if (op == DRIVE_EJECT) fold_ask(FOLD_REMOVE, l, 0);
+    else if (op >= DRIVE_PICK && op - DRIVE_PICK < g_fold_drv.nrecent) {
+        char path[W16_PATH_MAX];                       // the list changes under the add
+        snprintf(path, sizeof path, "%s", g_fold_drv.recent[op - DRIVE_PICK]);
+        recent_add(&g_fold_drv, path);
+        fold_ask(FOLD_CHANGE, l, path);
+        menu_values();
     }
 }
 
@@ -2170,18 +2329,16 @@ static struct uui_menu_item m_disc[DRV_N][4 + RECENT] = {
       UUI_MENU_SEP,
       UUI_MENU("Recent", CMD_OF(DRV_FLOPPY, DRIVE_RECENT), 0) },
 };
-static struct uui_menu_item m_drives[] = {
-    { g_drv[DRV_CD].row, "CD", CMD_OF(DRV_CD, DRIVE_ROW), m_disc[DRV_CD], 2, "tb-disc", 0, 0 },
-    { g_drv[DRV_FLOPPY].row, "Floppy", CMD_OF(DRV_FLOPPY, DRIVE_ROW), m_disc[DRV_FLOPPY], 2, "tb-drive", 0, 0 },
-    UUI_MENU_SEP,
-    UUI_MENU("Swap to the next disc", CMD_DISC_NEXT, "Ctrl+F4"),
-};
+// ...after a row a folder drive (menu_values() makes them all): Change folder..., Remove, Recent.
+static struct uui_menu_item m_fold[FOLD_N][4 + RECENT];
+static struct uui_menu_item m_drives[FOLD_N + DRV_N + 3];
 static const struct uui_menu_item m_snaps[] = {
     UUI_MENU("Take snapshot", CMD_SNAP_TAKE, "Ctrl+F5"),
     UUI_MENU("Show snapshots", CMD_SNAP_SHOW, "Ctrl+F6"),
 };
 static const struct uui_menu_item m_help[] = { UUI_MENU("Keys in this window", CMD_KEYS, 0) };
-static const struct uui_menu_item m_bar[] = {
+enum { BAR_DRIVES = 2 };                              // m_bar's Drives: its count is menu_values()'s
+static struct uui_menu_item m_bar[] = {
     UUI_SUBMENU("Program", m_program), UUI_SUBMENU("View", m_view), UUI_SUBMENU("Drives", m_drives),
     UUI_SUBMENU("Machine", m_machine), UUI_SUBMENU("Snapshots", m_snaps), UUI_SUBMENU("Help", m_help),
 };
@@ -2202,13 +2359,37 @@ static void menu_values(void) {
     m_machine[MM_3D].accel = w16_dos_3d_names[g_w16_prefs.dos_3d];
     m_machine[MM_MEM].accel = w16_dos_mem_names[g_w16_prefs.dos_memory];
     m_machine[MM_MGR].accel = w16_dos_mgr_short[g_w16_prefs.dos_manager];
+    // Drives: the folder drives, the CD and the floppy, a rule, Mount a folder... and Ctrl+F4.
+    int n = 0, nf = g_fold_drv.nrecent;
+    for (int k = 0; k < FOLD_N; k++) {
+        const char *root = g_fold_seen_root[k];
+        if (!root[0]) continue;
+        const char *b = strrchr(root, '/');
+        char lab[W16_LABEL_MAX];
+        dos_label(b && b[1] ? b + 1 : root, lab);
+        snprintf(g_fold_row[k], sizeof g_fold_row[k], "%c:  %s", 'C' + k, lab[0] ? lab : "Folder");
+        int c = CMD_FOLD + k * CMD_DRIVE_STEP;
+        struct uui_menu_item *m = m_fold[k];
+        m[0] = (struct uui_menu_item)UUI_MENU("Change folder...", c + DRIVE_CHANGE, 0);
+        m[1] = (struct uui_menu_item)UUI_MENU("Remove", c + DRIVE_EJECT, 0);
+        m[2] = (struct uui_menu_item)UUI_MENU_SEP;
+        m[3] = (struct uui_menu_item)UUI_MENU("Recent", c + DRIVE_RECENT, 0);
+        for (int i = 0; i < nf; i++) m[4 + i] = (struct uui_menu_item)UUI_MENU(g_fold_drv.recent[i], c + DRIVE_PICK + i, 0);
+        m_drives[n++] = (struct uui_menu_item){ g_fold_row[k], "Folder", c + DRIVE_ROW, m, nf ? 4 + nf : 2, "tb-open", 0, 0 };
+    }
     for (int k = 0; k < DRV_N; k++) {
         struct drv *d = &g_drv[k];
         disc_rows(d);
-        m_drives[k].sub_count = d->nrecent ? 4 + d->nrecent : 2;   // Recent's heading only over discs
         for (int i = 0; i < d->nrecent; i++)
             m_disc[k][4 + i] = (struct uui_menu_item)UUI_MENU(d->recent_name[i], CMD_OF(k, DRIVE_PICK + i), 0);
+        m_drives[n++] = (struct uui_menu_item){ d->row, k == DRV_CD ? "CD" : "Floppy", CMD_OF(k, DRIVE_ROW), m_disc[k],
+                                                d->nrecent ? 4 + d->nrecent : 2,   // Recent's heading only over discs
+                                                k == DRV_CD ? "tb-disc" : "tb-drive", 0, 0 };
     }
+    m_drives[n++] = (struct uui_menu_item)UUI_MENU_SEP;
+    m_drives[n++] = (struct uui_menu_item)UUI_MENU("Mount a folder...", CMD_MOUNT, 0);
+    m_drives[n++] = (struct uui_menu_item)UUI_MENU("Swap to the next disc", CMD_DISC_NEXT, "Ctrl+F4");
+    m_bar[BAR_DRIVES].sub_count = n;
 }
 
 static void menu_init(void) {
@@ -2248,6 +2429,19 @@ static unsigned item_flags(int code) {
     if (code == CMD_DISC_NEXT) {                       // Ctrl+F4's drive: the floppy first (disc_next())
         const struct drv *d = drv_swaps(&g_drv[DRV_FLOPPY]) ? &g_drv[DRV_FLOPPY] : &g_drv[DRV_CD];
         return d->taken || d->busy || !d->next[0] ? UUI_MI_DISABLED : 0;
+    }
+    if (code == CMD_MOUNT) {
+        int free_letter = 0;                           // a guess: the thread decides (fold_apply())
+        for (int k = 1; k < FOLD_N && !free_letter; k++) free_letter = !g_fold_seen_root[k][0] && !fold_cd_letter((char)('C' + k));
+        return fold_may() && free_letter ? 0 : UUI_MI_DISABLED;
+    }
+    if (code >= CMD_FOLD && code < CMD_FOLD + FOLD_N * CMD_DRIVE_STEP) {
+        int k = (code - CMD_FOLD) / CMD_DRIVE_STEP, op = (code - CMD_FOLD) % CMD_DRIVE_STEP;
+        if (op == DRIVE_ROW) return 0;                 // its submenu says what it is, greyed or not
+        if (op == DRIVE_RECENT || !fold_may()) return UUI_MI_DISABLED;
+        if (op == DRIVE_EJECT) return 'C' + k == g_fold_seen_cur ? UUI_MI_DISABLED : 0;   // the current drive stays
+        int i = op - DRIVE_PICK;
+        return i >= 0 && i < g_fold_drv.nrecent && !strcmp(g_fold_drv.recent[i], g_fold_seen_root[k]) ? UUI_MI_CHECKED : 0;
     }
     if (code >= CMD_DRIVE && code < CMD_DRIVE + DRV_N * CMD_DRIVE_STEP) {
         const struct drv *d = &g_drv[(code - CMD_DRIVE) / CMD_DRIVE_STEP];
@@ -2374,6 +2568,7 @@ static void act(struct uapp *a, int code) {
     else if (code == CMD_SNAP_TAKE) snap_take_ask(a);
     else if (code == CMD_SNAP_SHOW) snap_show(a, 1);
     else if (code == CMD_DISC_NEXT) disc_next(a);
+    else if (code == CMD_MOUNT || (code >= CMD_FOLD && code < CMD_FOLD + FOLD_N * CMD_DRIVE_STEP)) fold_act(a, code);
     else if (code >= CMD_DRIVE && code < CMD_DRIVE + DRV_N * CMD_DRIVE_STEP) {
         struct drv *d = &g_drv[(code - CMD_DRIVE) / CMD_DRIVE_STEP];
         int op = (code - CMD_DRIVE) % CMD_DRIVE_STEP;
@@ -2520,7 +2715,9 @@ static void on_draw(struct uapp *a, struct uapp_draw *dr) {
     uui_toast_draw(s, &g.hint, 0, mb, s->w, ugfx_char_h() * 5, mono_ns());
     uui_statusbar_draw(s, &g.sb);
     uapp_log_layout(a, "w16-dos");                     // the strip's parts, for a test to click (desktop.layout_log)
-    uapp_logf_layout("w16-dos: layout drive %s\n", g_drv[DRV_CD].row);   // what the Drives menu's rows say
+    for (int k = 0; k < FOLD_N; k++)                   // what the Drives menu's rows say
+        if (g_fold_seen_root[k][0]) uapp_logf_layout("w16-dos: layout drive %s\n", g_fold_row[k]);
+    uapp_logf_layout("w16-dos: layout drive %s\n", g_drv[DRV_CD].row);
     uapp_logf_layout("w16-dos: layout drive %s\n", g_drv[DRV_FLOPPY].row);
     uapp_logf_layout("w16-dos: layout info %s\n", g.pane_info);   // the status bar's right half
     if (g.fps_on) {                                    // the frame-rate readout's figure, while it is shown

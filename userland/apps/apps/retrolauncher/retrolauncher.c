@@ -125,6 +125,7 @@ struct prog {
     int exit_code, has_exit;         // ...and the code it ended with
     int refused;                     // ...and that it refused EMM386 (`refused emm386`): it wants HIMEM only
     int helper;                      // a DOS program in Windows' own directory: not offered (side_holdings())
+    int windows;                     // ...but Windows itself: a WIN.COM w16 named (`dos` and `description`)
     int shown;                       // ...unless --show asked for it by name
     int stale;                       // its answer is the one kept for an older file or w16: asked again
     int asking;                      // in the batch the worker is asking of w16 (ask_next())
@@ -346,10 +347,11 @@ static void add_need(struct prog *p, const char *line) {
 static void take_answer(struct prog *p, char *out) {
     p->checked = 1;
     p->dos = 0;                                  // its name said DOS; only w16's `dos` line says it runs
+    p->windows = 0;
     if (!p->name) set_str(&p->name, file_name(p->path));   // recheck() freed them; no answer keeps the file's
     if (!p->title) set_str(&p->title, file_name(p->path));
     if (!out) return;
-    int icon_row = -1;
+    int icon_row = -1, described = 0;
     for (char *line = out; line && *line; ) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
@@ -373,6 +375,7 @@ static void take_answer(struct prog *p, char *out) {
             set_str(&p->extender, line + 9);
         } else if (!strncmp(line, "description ", 12)) {
             set_str(&p->name, line + 12);
+            described = 1;
         } else if (!strncmp(line, "imports ", 8)) {
             p->imports = atoi(line + 8);
         } else if (!strncmp(line, "has ", 4)) {
@@ -405,11 +408,13 @@ static void take_answer(struct prog *p, char *out) {
         line = nl ? nl + 1 : 0;
     }
     free(out);
-    if (!p->name || !p->name[0] || p->dos) set_str(&p->name, file_name(p->path));
+    // A DOS program is called by its file -- unless w16 named it: Windows' own WIN.COM.
+    p->windows = p->dos && described;
+    if (!p->name || !p->name[0] || (p->dos && !described)) set_str(&p->name, file_name(p->path));
     // A tile is narrow: "Microsoft Windows Notepad Application (c)1990"
     // says "Notepad Application" there, and the panel keeps the whole name.
     free(p->title);
-    p->title = w16_short_title(p->name);
+    p->title = p->windows ? strdup(p->name) : w16_short_title(p->name);   // the short title drops "Windows"
     read_last(p);
 }
 
@@ -558,7 +563,8 @@ static void find_programs(void) {
 // ONE FOLDER LIST, TWO SECTIONS: a folder (or CD-ROM drive) is listed under MS-DOS when it holds DOS
 // programs it offers, and under Windows 3.x when it holds Windows programs or no DOS ones. A DOS program in
 // WINDOWS' OWN DIRECTORY (one holding WIN.COM or KRNL386.EXE) is Windows' helper -- EMM386, SMARTDRV, MSD --
-// and is not offered unless it was asked for by name (--show). Not every DOS program beside a Windows one:
+// and is not offered unless it was asked for by name (--show); WIN.COM itself is offered, as Windows (w16
+// names it), so that folder is listed under MS-DOS too. Not every DOS program beside a Windows one:
 // Warcraft II's game sits beside its Win16 editor stub. The maintainer's picks: no system tag per folder;
 // Windows' helpers out. A row's id is the folder's index (-1 All, DRIVE_ID0 + n a
 // drive) under Windows 3.x, and the same plus DOS_ID0 under MS-DOS; the headings' are below -1.
@@ -638,7 +644,7 @@ static void side_holdings(unsigned char *has) {
         struct prog *p = &g_prog[i];
         int slot = prog_slot(p), sys = p->checked || p->dos ? prog_sys(p) : SYS_NONE;
         p->helper = 0;
-        for (int j = 0; sys == SYS_DOS && !p->shown && j < g_nprog && !p->helper; j++)
+        for (int j = 0; sys == SYS_DOS && !p->shown && !p->windows && j < g_nprog && !p->helper; j++)
             p->helper = g_prog[j].folder == p->folder && same_dir(g_prog[j].path, p->path) && windows_own(g_prog[j].path);
         if (slot < 0 || slot >= g_nfolders + W16_DRIVES) continue;
         has[slot] |= sys == SYS_WIN ? HAS_WIN : sys == SYS_DOS && !p->helper ? HAS_DOS : 0;
@@ -1268,12 +1274,12 @@ static void prog_dir(const struct prog *p, char *out, size_t cap) {
     if (slash && slash != out) *slash = 0;
 }
 
-static void fill_drive_c(const struct prog *p, uint64_t mask, const struct w16_prefs *eff) {
+static void fill_drive_c(const struct prog *p, uint64_t mask, const struct w16_prefs *eff, const struct w16_prefs *dflt) {
     char dir[W16_PATH_MAX] = "";
     if (p) prog_dir(p, dir, sizeof dir);
     int own = p && (mask & (1ull << W16K_DRIVE_C)), sel = 0;
     g_dc_n = 0;
-    snprintf(g_dc_label[0], sizeof g_dc_label[0], "Default (%s)", g_def.drive_c);
+    snprintf(g_dc_label[0], sizeof g_dc_label[0], "Default (%s)", dflt->drive_c);
     g_dc_items[g_dc_n] = g_dc_label[0]; g_dc_kind[g_dc_n++] = DC_DEFAULT;
     snprintf(g_dc_label[1], sizeof g_dc_label[1], "The folder it is in");
     if (own && !strcmp(eff->drive_c, dir)) sel = g_dc_n;
@@ -1541,8 +1547,10 @@ static void find_ini(const struct prog *p, const char *drive_c) {
 static void fill_panel(void) {
     struct prog *p = cur();
     uint64_t mask = p ? w16_prefs_overridden(p->path) : 0;
-    static struct w16_prefs eff;
+    static struct w16_prefs eff, dflt;
     w16_prefs_load(&eff, p ? p->path : 0);
+    dflt = g_def;                                // "Default (...)": the defaults as this program has them
+    w16_prefs_program_defaults(&dflt, p ? p->path : 0);
     g_cur_skips = eff.missing == W16_MISSING_ZERO;
     if (p && p->ok) find_ini(p, eff.drive_c);
     g_ini.label = g_ini_found ? "Open in Notepad" : "Make one...";
@@ -1551,9 +1559,9 @@ static void fill_panel(void) {
     EFFECT_NAMES[FX_CUSTOM] = "Custom";
     for (int i = 0; i < NSET; i++) {
         snprintf(g_dflt_label[i], sizeof g_dflt_label[i], "Default (%s)",
-                 SETTINGS[i].names[setting_of(&g_def, i)]);
+                 SETTINGS[i].names[setting_of(&dflt, i)]);
         // Auto says what it comes to on this screen.
-        if (i == 0 && g_def.scale == W16_SCALE_AUTO) {
+        if (i == 0 && dflt.scale == W16_SCALE_AUTO) {
             int q = w16_prefs_auto_q();
             snprintf(g_dflt_label[i], sizeof g_dflt_label[i], "Default (Auto: %gx)", q / 4.0);
         }
@@ -1572,7 +1580,7 @@ static void fill_panel(void) {
         g_dd[i].disabled = !p || !(p->ok || (p->dos && i < DOS_SHARED));
     }
     for (int i = 0; i < NDOS; i++) {
-        int v = *(const int *)((const char *)&g_def + DOS_SETTINGS[i].field);
+        int v = *(const int *)((const char *)&dflt + DOS_SETTINGS[i].field);
         snprintf(g_dos_dflt[i], sizeof g_dos_dflt[i], "Default (%s)", DOS_SETTINGS[i].dflt[v]);
         g_dos_items[i][0] = g_dos_dflt[i];
         for (int k = 0; k < DOS_SETTINGS[i].n; k++) g_dos_items[i][k + 1] = DOS_SETTINGS[i].names[k];
@@ -1581,7 +1589,7 @@ static void fill_panel(void) {
         uui_dropdown_set_selected(&g_dos[i], own ? *(const int *)((const char *)&eff + DOS_SETTINGS[i].field) + 1 : 0);
         g_dos[i].disabled = !p || !p->dos;
     }
-    fill_drive_c(p, mask, &eff);
+    fill_drive_c(p, mask, &eff, &dflt);
     fill_cd(p, mask, &eff);
 }
 
@@ -3819,6 +3827,11 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
         uapp_logf_layout("retrolauncher: layout dos %s %s|%s|%s\n", file_name(lp->path),
                          lp->last && (lp->has_exit || lp->nused || lp->refused) ? video : "-", more, g_foot.l1);
         if (lp->refused) uapp_logf_layout("retrolauncher: layout dos-refused %s\n", file_name(lp->path));
+        // Its name as listed, and the defaults its panel offers: drive C:'s, the memory manager's.
+        const char *mgr = "";
+        for (int i = 0; i < NDOS; i++)
+            if (DOS_SETTINGS[i].bit == W16K_DOS_MANAGER) mgr = g_dos_dflt[i];
+        uapp_logf_layout("retrolauncher: layout dos-name %s %s|%s|%s\n", file_name(lp->path), prog_title(lp), g_dc_label[0], mgr);
     }
     // What the footer says and where its link is; the INI file it found -- for a test to read and click.
     if (g_panel && lp && lp->ok) {

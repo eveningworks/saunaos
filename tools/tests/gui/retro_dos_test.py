@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Retro Launcher's DOS programs (DOS stage 5): the sidebar split by system, a DOS program's settings, Run and the prompt.
 
-WHAT IT CHECKS, on a fixture of three folders -- `dosonly` (a .COM, a .BAT, a .BAS), `mixed` (a Windows sample and
-a DOS .EXE, told apart only by `w16 --check`: a DOS game beside its Win16 editor, as Warcraft II's folder) and
-`windir` (the same two and a WIN.COM: Windows' own directory):
+WHAT IT CHECKS, on a fixture of four folders -- `dosonly` (a .COM, a .BAT, a .BAS), `mixed` (a Windows sample and
+a DOS .EXE, told apart only by `w16 --check`: a DOS game beside its Win16 editor, as Warcraft II's folder),
+`windir` (the same two and a WIN.COM: Windows' own directory) and `windir2` (the same, with a SYSTEM\\USER.EXE
+and a WFWSYS.CFG beside the WIN.COM: Windows for Workgroups itself):
   - the sidebar's two sections, from its `sidebar:` log line: `dosonly` under MS-DOS ONLY, `mixed` under BOTH,
     `windir` under Windows 3.x only -- a DOS program in Windows' own directory is its helper (C:\\WINDOWS's
-    EMM386), not offered;
-  - All DOS programs lists dosonly's three and mixed's DOS .EXE, none of windir's (the list's own log line);
+    EMM386), not offered -- and `windir2` under both: its WIN.COM is Windows itself;
+  - All DOS programs lists dosonly's three, mixed's DOS .EXE and windir2's WIN.COM, none of the helpers (the
+    list's own log line);
+  - windir2's WIN.COM is listed as "Windows for Workgroups" (`w16 --check`'s name for it), and its panel's
+    defaults are drive C: above its folder and HIMEM only (`layout dos-name`);
   - the .BAS tile is drawn with QBasic's blue screen (pixels, in the grid; a broken icon choice draws none);
   - a DOS program's Speed set in the panel lands in ITS settings file as `dos_speed=286`, nothing else's, its
     Processor set to 386 as `dos_cpu=386`, its Translate code set to Off as `jit=off` and its Mouse set to Locked
@@ -24,7 +28,9 @@ a DOS .EXE, told apart only by `w16 --check`: a DOS game beside its Win16 editor
 
   python3 tools/tests/gui/retro_dos_test.py
 Positive control (mutate.py): make side_holdings() mark no helper -- `windir` is listed under MS-DOS and its
-helpers counted, and the sidebar and list checks redden; put back the rule before Warcraft II (any DOS program
+helpers counted, and the sidebar and list checks redden; make it mark WIN.COM a helper again (`p->windows` not
+asked) -- `windir2` leaves MS-DOS and the sidebar, list and name checks redden; drop w16_prefs_program_defaults()'s
+call from fill_panel() -- the defaults check reddens; put back the rule before Warcraft II (any DOS program
 beside a checked Windows one a helper: `g_prog[j].ok` for windows_own()) -- `mixed` leaves MS-DOS and both redden;
 make prog_sys() answer SYS_WIN for every checked program -- the DOS list check reddens; make on_focus() read the
 list again on every focus and choose All after it (the bug, a reload's select_folder_in() dropped) -- the chosen-folder
@@ -178,30 +184,58 @@ def main():
                 f"cp /usr/share/w16/dos/helloexe.exe {FIX}/mixed/DOSHELLO.EXE",
                 f"cp /usr/share/w16/hello.exe {FIX}/windir/WINHELLO.EXE",
                 f"cp /usr/share/w16/dos/helloexe.exe {FIX}/windir/EMM386.EXE",
-                f"cp /usr/share/w16/dos/hello.com {FIX}/windir/WIN.COM", f"rm -r {PROG_DIR}"):
+                f"cp /usr/share/w16/dos/hello.com {FIX}/windir/WIN.COM",
+                f"mkdir {FIX}/windir2", f"mkdir {FIX}/windir2/SYSTEM",
+                f"cp /usr/share/w16/hello.exe {FIX}/windir2/WINHELLO.EXE",
+                f"cp /usr/share/w16/dos/helloexe.exe {FIX}/windir2/EMM386.EXE",
+                f"cp /usr/share/w16/dos/hello.com {FIX}/windir2/WIN.COM",
+                f"cp /usr/share/w16/hello.exe {FIX}/windir2/SYSTEM/USER.EXE", f"rm -r {PROG_DIR}"):
         dbg.send("sh " + cmd)
     dbg.write_lines(f"{FIX}/dosonly/GO.BAT", ["@ECHO OFF", "ECHO hi"])
     dbg.write_lines(f"{FIX}/dosonly/X.BAS", ["PRINT 1"])
-    dbg.write_lines(W16CONF, ["folders=3", f"folder1={FIX}/dosonly", f"folder2={FIX}/mixed", f"folder3={FIX}/windir"])
+    dbg.write_lines(f"{FIX}/windir2/WFWSYS.CFG", ["wfw"])
+    dbg.write_lines(W16CONF, ["folders=4", f"folder1={FIX}/dosonly", f"folder2={FIX}/mixed", f"folder3={FIX}/windir",
+                              f"folder4={FIX}/windir2"])
     win = dbg.spawn(APP, TITLE)
     if not res.check("the Retro Launcher opens", win is not None, "no window"):
         return res.finish("retro_dos_test")
 
     # --- the sidebar, by what each folder holds ------------------------------------------------------------------
-    want = {"Windows 3.x": ["All Windows programs", "mixed", "windir"], "MS-DOS": ["All DOS programs", "dosonly", "mixed"]}
+    want = {"Windows 3.x": ["All Windows programs", "mixed", "windir", "windir2"],
+            "MS-DOS": ["All DOS programs", "dosonly", "mixed", "windir2"]}
     got = poll(lambda: (lambda s: s if s == want else None)(sidebar(dbg)), 15, 0.3) or sidebar(dbg)
     res.check("dosonly is listed under MS-DOS only, mixed under both, windir (its DOS programs Windows' helpers) under "
-              "Windows 3.x only", got == want,
+              "Windows 3.x only, windir2 (its WIN.COM Windows itself) under both", got == want,
               f"sidebar {got}")
 
     # --- All DOS programs: dosonly's three and mixed's game, no Windows one or Windows helper ------------------------
     n = len(dbg.logs("retrolauncher: folder:", clear=False))
-    click_row(dbg, 5)                                # Windows 3.x, All Windows, mixed, windir, MS-DOS, All DOS
+    click_row(dbg, 6)                                # Windows 3.x, All Windows, mixed, windir, windir2, MS-DOS, All DOS
     line = poll(lambda: list_line(dbg, "folder") if len(dbg.logs("retrolauncher: folder:", clear=False)) > n else None,
                 6, 0.2)
-    res.check("All DOS programs lists dosonly's three and mixed's game, not windir's helpers",
-              line is not None and line[0] == 4 and line[1] == 4,
+    res.check("All DOS programs lists dosonly's three, mixed's game and windir2's WIN.COM, no Windows helper",
+              line is not None and line[0] == 5 and line[1] == 5,
               f"list {line}")
+
+    # --- Windows itself: windir2's WIN.COM, named by w16, with Windows' defaults ----------------------------------
+    n = len(dbg.logs("retrolauncher: folder:", clear=False))
+    click_row(dbg, 9)                                # ... All DOS, dosonly, mixed, windir2
+    line = poll(lambda: list_line(dbg, "folder") if len(dbg.logs("retrolauncher: folder:", clear=False)) > n else None,
+                6, 0.2)
+    res.check("windir2 under MS-DOS lists its WIN.COM alone", line is not None and line[:2] == (1, 1), f"list {line}")
+    g = dbg.widgets(TITLE)["programs"]
+    dbg.click(g["screen"]["x"] + 40, g["screen"]["y"] + 30)     # its tile, for the panel
+    want_name = ["Windows for Workgroups", f"Default ({FIX})", "Default (HIMEM only)"]
+
+    def dos_name():
+        lines = dbg.logs("retrolauncher: layout dos-name WIN.COM ", clear=False)
+        return lines[-1].split("layout dos-name WIN.COM ", 1)[1].split("|") if lines else None
+    name = poll(lambda: (lambda d: d if d == want_name else None)(dos_name()), 8, 0.3) or dos_name()
+    res.check("WIN.COM is listed as Windows for Workgroups, its panel's defaults drive C: above its folder and HIMEM "
+              "only", name == want_name, f"got {name}, want {want_name}")
+    n = len(dbg.logs("retrolauncher: folder:", clear=False))
+    click_row(dbg, 6)                                # All DOS programs again, for the grid's .BAS tile
+    poll(lambda: len(dbg.logs("retrolauncher: folder:", clear=False)) > n, 6, 0.2)
 
     # --- the .BAS tile's icon: QBasic's blue screen ---------------------------------------------------------------
     g = dbg.widgets(TITLE)["programs"]
@@ -278,10 +312,10 @@ def main():
         dbg.close_window("DOS Prompt")
 
     # --- a chosen folder stays chosen when the launcher has the focus again ------------------------------------------
-    # Rows: Windows 3.x, All Windows, mixed, windir, MS-DOS, All DOS, dosonly. C:\WINDOWS changes while a DOS
+    # Rows: Windows 3.x, All Windows, mixed, windir, windir2, MS-DOS, All DOS, dosonly. C:\WINDOWS changes while a DOS
     # window has the focus, as the launcher's own `w16 --groups` changes it; then the folder list itself does.
     n = len(dbg.logs("retrolauncher: folder:", clear=False))
-    click_row(dbg, 6)
+    click_row(dbg, 7)
     line = poll(lambda: list_line(dbg, "folder") if len(dbg.logs("retrolauncher: folder:", clear=False)) > n else None,
                 6, 0.2)
     res.check("dosonly chosen: its three programs", line is not None and line[1] == 3, f"list {line}")
@@ -298,7 +332,7 @@ def main():
         qmp.screenshot(tmp)
         shot = Image.open(tmp).convert("RGB")
         os.unlink(tmp)
-        return tuple(shot.getpixel((sx0 + 6, sy0 + r * rh + rh // 2)) for r in (5, 6))
+        return tuple(shot.getpixel((sx0 + 6, sy0 + r * rh + rh // 2)) for r in (6, 7))
 
     chosen = rows_seen()
     res.check("...and its row is drawn chosen, All DOS's not", chosen[0] != chosen[1], f"rows {chosen}")
@@ -323,8 +357,8 @@ def main():
 
     dbg.send(f"sh mkdir {FIX}/more")
     dbg.send(f"sh cp /usr/share/w16/dos/hello.com {FIX}/more/MORE.COM")
-    dbg.write_lines(W16CONF, ["folders=4", f"folder1={FIX}/dosonly", f"folder2={FIX}/mixed", f"folder3={FIX}/windir",
-                              f"folder4={FIX}/more"])
+    dbg.write_lines(W16CONF, ["folders=5", f"folder1={FIX}/dosonly", f"folder2={FIX}/mixed", f"folder3={FIX}/windir",
+                              f"folder4={FIX}/windir2", f"folder5={FIX}/more"])
     away_and_back("a folder added")
     got = poll(lambda: dbg.logs("retrolauncher: folders read again", clear=False)[again:] or None, 10, 0.3)
     res.check("a folder added while away: the list is read again, dosonly still chosen",

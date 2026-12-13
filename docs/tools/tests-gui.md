@@ -2870,7 +2870,11 @@ runs first**: a `doom1.wad` with one
   face colour in runs a cap wide on the left and none among the descriptions, the bar clear of the
   sheet's window unchanged -- and Enter closes it. Shown red (2026-12-08) by a build whose CPU thread
   skipped the swap and whose caps were not drawn, and by one with hlpbroker's age rule off. Then the
-  floppy drive (`drives_floppy`), with `floppy=` a copy of `disk1.img` in the person's home made a
+  folder drives (`drives_folders`): Drives' first row is `C:  WIN16`, `mount e` adds `E:  DOS` after it,
+  Drives > E: > Remove takes it away, a Recent folder picked under C: makes the window report
+  `C:  FOLDDRIVE` and `type c:\readme.txt` reads its file dot for dot, and while keys.com runs C:'s
+  Change folder... and Mount a folder... are greyed (their ink). Shown red (2026-12-13) by a build whose
+  rows never grey. Then the floppy drive (`drives_floppy`), with `floppy=` a copy of `disk1.img` in the person's home made a
   second before the window (the broker's age rule counts seconds): the A: row reads `A:  DISK_ONE`,
   `type a:\readme.txt` reads it, `copy a:\readme.txt a:\copy.txt` writes A:, Ctrl+F4 changes the
   FLOPPY (no CD here), both are mounted rw in `/media/w16-<pid>/`, closing the window unmounts them and
@@ -3116,11 +3120,17 @@ runs first**: a `doom1.wad` with one
   without its flip, the hex grid's bar given its top mirrored. In `gui_regress.py`.
 - **`retro_dos_test.py`** -- Retro Launcher's DOS programs (DOS stage 5),
   on a fixture of a DOS-only folder (a .COM, .BAT and .BAS), a mixed one
-  (a Windows sample and a DOS .EXE, as Warcraft II's) and Windows' own (the
-  same and a `WIN.COM`): the sidebar's `sidebar:` log line has the DOS-only
-  folder under MS-DOS alone, the mixed one under both and Windows' own
-  under Windows 3.x alone (a DOS program there is Windows' helper); All DOS
-  programs lists the DOS-only folder's three and the mixed one's .EXE; the .BAS tile is
+  (a Windows sample and a DOS .EXE, as Warcraft II's), Windows' own (the
+  same and a `WIN.COM`) and Windows itself (the same with `SYSTEM\USER.EXE`
+  and `WFWSYS.CFG`): the sidebar's `sidebar:` log line has the DOS-only
+  folder under MS-DOS alone, the mixed one under both, Windows' own
+  under Windows 3.x alone (a DOS program there is Windows' helper) and
+  Windows itself under both; All DOS programs lists the DOS-only folder's
+  three, the mixed one's .EXE and the WIN.COM; that WIN.COM is listed as
+  "Windows for Workgroups" with its panel's defaults drive C: above its
+  folder and HIMEM only (`layout dos-name`) -- shown red (2026-12-13) by
+  WIN.COM counted a helper again and by the panel without its program
+  defaults; the .BAS tile is
   drawn in QBasic's blue (pixels); Speed chosen in the panel reaches that
   program's own file as `dos_speed=286` and no other, Processor: 386 as
   `dos_cpu=386`, Translate code: Off as `jit=off`, Mouse: Locked as `dos_lock=on`; every setting

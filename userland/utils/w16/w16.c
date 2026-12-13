@@ -41,6 +41,7 @@
 #include "utils/w16/mz.h"
 #include "utils/w16/dos16.h"   // dos16_parse_speed(): --cycles
 #include "common/w16prefs.h"
+#include "base/ufile.h"
 #include "base/udirs.h"
 
 extern char **environ;
@@ -1358,6 +1359,56 @@ static int own_has(struct own_dll *const *dlls, unsigned i, unsigned ord) {
     return dlls[i] && ne_entry(&dlls[i]->m, ord, &seg, &off) == 0;
 }
 
+// `--check`'s icon lines: a module's own icon, a row of hex pixels each.
+static void print_icon(const struct ne_module *m) {
+    static uint32_t px[32 * 32];
+    int iw, ih;
+    if (w16_icon(m, px, &iw, &ih) != 0) return;
+    printf("icon %d %d\n", iw, ih);
+    for (int y = 0; y < ih; y++) {
+        for (int x = 0; x < iw; x++) printf("%08x", px[y * iw + x]);
+        printf("\n");
+    }
+}
+
+// The NE file `name` in `dir` (found without case) parsed into *m, its bytes in *img (the caller
+// frees them): 0, or -1.
+static int ne_in(const char *dir, const char *name, struct ne_module *m, uint8_t **img, size_t *n) {
+    char path[W16_PATH_MAX * 2];
+    *img = 0;
+    if (in_folder(dir, name, path, sizeof path) < 0 || ufile_slurp(path, 0, img, n) != UFILE_OK) return -1;
+    if (ne_parse(*img, (uint32_t)*n, m) == 0) return 0;
+    free(*img);
+    *img = 0;
+    return -1;
+}
+
+// WINDOWS' OWN WIN.COM (w16_is_windows_com()): a `description` line naming it from its files --
+// "for Workgroups" when WFWSYS.CFG is beside it, the version USER.EXE's VERSIONINFO gives -- and
+// Program Manager's icon, so the launcher lists it as Windows rather than as WIN.COM.
+static void check_windows(const char *path) {
+    char dir[W16_PATH_MAX], sys[W16_PATH_MAX * 2], ver[16] = "";
+    snprintf(dir, sizeof dir, "%s", path);
+    char *sl = strrchr(dir, '/');
+    if (sl) *(sl == dir ? sl + 1 : sl) = 0;
+    static struct ne_module m;
+    uint8_t *img;
+    size_t n;
+    uint32_t ms;
+    if (in_folder(dir, "SYSTEM", sys, sizeof sys) == 0 && ne_in(sys, "USER.EXE", &m, &img, &n) == 0) {
+        if (w16_ne_product_version(img, (uint32_t)n, &ms) == 0) {
+            unsigned lo = ms & 0xFFFF;
+            snprintf(ver, sizeof ver, " %u.%u", ms >> 16, lo % 10 ? lo : lo / 10);   // 3.11, 3.1, 3.0
+        }
+        free(img);
+    }
+    printf("description Windows%s%s\n", w16_dir_has(dir, "WFWSYS.CFG") ? " for Workgroups" : "", ver);
+    if (ne_in(dir, "PROGMAN.EXE", &m, &img, &n) == 0) {
+        print_icon(&m);
+        free(img);
+    }
+}
+
 static int check(const uint8_t *img, uint32_t size, const char *path) {
     // A DOS program or batch file runs here too, in a DOS window, and imports nothing to count:
     // a `dos` line saying which is all there is (the launcher runs it straight away).
@@ -1374,9 +1425,13 @@ static int check(const uint8_t *img, uint32_t size, const char *path) {
             printf("foreign a DOS program w16 cannot load\nerror %s\n", mz_strerror(e));
             return 1;
         }
-        printf("dos %s\n", ends_bat(path) ? "a DOS batch file" : "a DOS program");
+        char parent[W16_PATH_MAX];
+        const char *abs = g_exe[0] ? g_exe : path;     // a relative WIN.COM's folder is still Windows'
+        int windows = !ends_bat(path) && w16_is_windows_com(abs, parent, sizeof parent);
+        printf("dos %s\n", ends_bat(path) ? "a DOS batch file" : windows ? "Windows itself, in a DOS window" : "a DOS program");
         const char *x = ends_bat(path) ? 0 : dos_extender(img, size);
         if (x) printf("extender %s\n", x);
+        if (windows) check_windows(abs);
         return 0;
     }
     static struct ne_module m;
@@ -1488,15 +1543,7 @@ static int check(const uint8_t *img, uint32_t size, const char *path) {
         free(named[k]);
     }
     free(named);
-    static uint32_t px[32 * 32];
-    int iw, ih;
-    if (w16_icon(&m, px, &iw, &ih) == 0) {
-        printf("icon %d %d\n", iw, ih);
-        for (int y = 0; y < ih; y++) {
-            for (int x = 0; x < iw; x++) printf("%08x", px[y * iw + x]);
-            printf("\n");
-        }
-    }
+    print_icon(&m);
     return 0;
 }
 

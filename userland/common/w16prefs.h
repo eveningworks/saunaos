@@ -204,6 +204,15 @@ int  w16_prog_set_name(const char *exe, const char *name);
 // is copied to (Retro Launcher's Add file..., w16's "needs a file").
 int w16_windows_dir(const char *drive_c, int system, int create, char *out, int cap);
 
+// Does `dir` hold an entry `name`, matched without case as w16 matches names?
+int w16_dir_has(const char *dir, const char *name);
+// Is `exe` Windows' own WIN.COM -- so named, beside a SYSTEM folder holding USER.EXE? 1 and the folder
+// above it in `parent` (its drive C:, so it is C:\WINDOWS\WIN.COM), else 0.
+int w16_is_windows_com(const char *exe, char *parent, int cap);
+// What `exe` has before its own file: Windows' WIN.COM drive C: above its folder and HIMEM only (WIN386
+// refuses our EMM386's V86 mode, dos16_refused_emm()); any other program the defaults as they are.
+void w16_prefs_program_defaults(struct w16_prefs *p, const char *exe);
+
 // Is `d` (D to Y, either case) one of the CD-ROM drives `cd_drives` names? Its folder is not asked.
 int w16_prefs_is_cd(const struct w16_prefs *p, char d);
 
@@ -220,8 +229,8 @@ int w16_drive_label(const struct w16_prefs *p, char d, const char *root, char *o
 const char *w16_default_drive_c(void);
 // An empty drive_c becomes w16_default_drive_c(): after uprefs_defaults().
 void w16_prefs_fill(struct w16_prefs *p);
-// The defaults, then the program's overrides (exe NULL: the defaults
-// alone), then w16_prefs_fill().
+// The defaults, then w16_prefs_program_defaults(), then the program's overrides (exe NULL: the
+// defaults alone), then w16_prefs_fill().
 void w16_prefs_load(struct w16_prefs *p, const char *exe);
 
 // Which of the per-program keys `exe`'s own file sets, as a bit each.

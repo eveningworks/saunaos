@@ -1313,6 +1313,9 @@ extern const struct w16_api g_clip_api[];
 // ver16.c: VER.DLL, where a file is installed and where it belongs.
 extern const struct w16_api g_ver_api[];
 extern const unsigned g_ver_api_n;
+// The product version an NE file's VERSIONINFO gives (VS_FIXEDFILEINFO's high word: 3 << 16 | 11 is
+// 3.11): 0 and *ms, or -1 when the file has none.
+int w16_ne_product_version(const uint8_t *img, uint32_t size, uint32_t *ms);
 // sysparam16.c: SystemParametersInfo, and the settings it keeps in WIN.INI.
 extern const struct w16_api g_sysparam_api[];
 extern const unsigned g_sysparam_api_n;

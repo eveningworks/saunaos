@@ -213,6 +213,33 @@ int w16_windows_dir(const char *drive_c, int system, int create, char *out, int 
     return child_dir(win, "SYSTEM", create, out, cap);
 }
 
+int w16_dir_has(const char *dir, const char *name) {
+    DIR *d = opendir(dir);
+    int found = 0;
+    for (struct dirent *e; d && !found && (e = readdir(d)) != 0;) found = !strcasecmp(e->d_name, name);
+    if (d) closedir(d);
+    return found;
+}
+
+int w16_is_windows_com(const char *exe, char *parent, int cap) {
+    const char *base = strrchr(exe, '/');
+    char dir[W16_PATH_MAX], sys[W16_PATH_MAX];
+    if (!base || strcasecmp(base + 1, "WIN.COM") || base == exe || (size_t)(base - exe) >= sizeof dir) return 0;
+    snprintf(dir, sizeof dir, "%.*s", (int)(base - exe), exe);
+    if (child_dir(dir, "SYSTEM", 0, sys, sizeof sys) < 0 || !w16_dir_has(sys, "USER.EXE")) return 0;
+    const char *up = strrchr(dir, '/');
+    if (!up) snprintf(parent, (size_t)cap, ".");
+    else snprintf(parent, (size_t)cap, "%.*s", up == dir ? 1 : (int)(up - dir), dir);
+    return 1;
+}
+
+void w16_prefs_program_defaults(struct w16_prefs *p, const char *exe) {
+    char parent[W16_PATH_MAX];
+    if (!exe || !w16_is_windows_com(exe, parent, sizeof parent)) return;
+    snprintf(p->drive_c, sizeof p->drive_c, "%s", parent);
+    p->dos_manager = W16_MGR_HIMEM;
+}
+
 int w16_prefs_is_cd(const struct w16_prefs *p, char d) {
     char u = d >= 'a' && d <= 'z' ? (char)(d - 32) : d;
     if (u < 'D' || u >= 'D' + W16_DRIVES) return 0;
@@ -252,6 +279,7 @@ void w16_prefs_fill(struct w16_prefs *p) {
 void w16_prefs_load(struct w16_prefs *p, const char *exe) {
     memset(p, 0, sizeof *p);
     uprefs_load(&w16_prefs_defaults, p);
+    w16_prefs_program_defaults(p, exe);
     if (exe) {
         char path[W16_PROG_PATH];
         w16_prog_conf(exe, path, sizeof path);

@@ -285,6 +285,25 @@ static int api_VerQueryValue(struct w16 *w, unsigned ordinal, struct w16_args *a
     return 16;
 }
 
+int w16_ne_product_version(const uint8_t *img, uint32_t size, uint32_t *ms) {
+    struct ne_module *m = malloc(sizeof *m);
+    struct ne_resource r;
+    int found = 0;
+    if (m && ne_parse(img, size, m) == 0)
+        for (unsigned i = 0; !found && ne_resource_at(m, i, &r) == 0; i++)
+            found = r.type == RT_VERSION && r.len >= 4 && r.off <= size && r.len <= size - r.off;
+    free(m);
+    uint32_t val;
+    uint16_t vl;
+    // VS_FIXEDFILEINFO: dwSignature FEEF04BD, dwStrucVersion, the file's version, then the product's.
+    if (!found || !vq_find(img + r.off, r.len, 0, "", &val, &vl) || vl < 24 ||
+        memcmp(img + r.off + val, "\xBD\x04\xEF\xFE", 4))
+        return -1;
+    const uint8_t *f = img + r.off + val + 16;
+    *ms = (uint32_t)f[0] | (uint32_t)f[1] << 8 | (uint32_t)f[2] << 16 | (uint32_t)f[3] << 24;
+    return 0;
+}
+
 const struct w16_api g_ver_api[] = {
     { 2, api_GetFileResourceSize },
     { 3, api_GetFileResource },
