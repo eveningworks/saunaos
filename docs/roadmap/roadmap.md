@@ -31,14 +31,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 247 | 367 |
+| [The GUI](#the-gui) | 249 | 367 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **674** | **1093** |
+| **Total** | **676** | **1093** |
 <!-- END at-a-glance -->
 
 
@@ -767,6 +767,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Windows 3.11's own enhanced mode: a DOS prompt inside it (a DOS virtual machine, windowed or full screen) -- untried
 - [ ] DOS: the SFT in DOS's memory shows no size, position or clusters, and an open past FILES=30 none at all
 - [ ] Windows 3.11's own enhanced mode: SETUP run from the floppy images in a DOS window
+- [ ] DOS window: "Run with HIMEM only" offered when WIN.COM stops under the EMM386 memory manager, a DOS prompt's drives kept
+- [ ] DOS window: Drives -> "Drive C: folder..." with a folder picker, MOUNT's job without typing
 - [ ] Windows 3.11's own enhanced mode, stage 4: the JIT under paging, in V86 mode and in the outer rings
 - [ ] DPMI has no 1.0 functions, and a program that switches while a resident client (RTM) holds the host is refused
 - [ ] DOS from 16-bit protected mode lacks INT 33h's pointer calls, INT 10h's 11h, 1Bh and VBE's 4Fh, and EXEC; none for 32-bit clients
