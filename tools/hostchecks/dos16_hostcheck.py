@@ -100,7 +100,7 @@ What it asserts:
     into an XMS block read back through XMS's own move, and one past memory refused
   - WINDOWS 3.11'S ENHANCED MODE, when the reference VM's disk is here (local only): its C:\\WINDOWS run by
     plain WIN through WIN386 to Program Manager, its picture checked, then its icon double-clicked open
-    by MOUSE.DRV's PS/2 mouse
+    by MOUSE.DRV's PS/2 mouse, and 300 quick moves landing its arrow where they add up to
   - THE REAL EMM386 (WfW 3.11's), when ~/CodingProjects/saunaos-other's copy is here (local only):
     from CONFIG.SYS under himem, V86 mode as the reference VM read it, emstest through its EMS, and
     Commander Keen 4 played into its world map under it
@@ -223,6 +223,7 @@ import argparse
 import functools
 import math
 import os
+import random
 import re
 import shutil
 import struct
@@ -459,7 +460,8 @@ CONTROLS = [
      "    if (self && x->spin_ok && x->spin.nop && !(x->spin_rd & x->spin_wr) && !x->b->spin &&", "waitloop"),
     ("a control word raises no IRQ 0", "pc16.c", "        if (was_low && t->mode != 0) pc16_irq(d, 0);\n",
      "        (void)was_low;\n", "synctest"),
-    ("the 8042 loads its next byte at once", "pc16.c", "    if (d->kbc.obf) d->kbc.ready_ns = pc16_now_ns(d) + KBC_BYTE_NS;",
+    ("the 8042 loads its next byte at once", "pc16.c",
+     "    if (d->kbc.obf) d->kbc.ready_ns = pc16_now_ns(d) + (d->kbc.out_aux ? AUX_BYTE_NS : KBC_BYTE_NS);",
      "    (void)0;", "dpmitest"),
     ("a reflected tick returns the flags its handler left", "dosdpmi16.c", "    if (f.kind == K_REFLECT && f.irq) {",
      "    if (0) {", "dpmitest"),
@@ -1674,6 +1676,16 @@ def mouse_checks(exe, path, mousedemo):
         fails.append(("mouseP", "mouseP: " + " / ".join(out.stdout.splitlines()) + f", not {want!r}"))
     else:
         print("  ok  mouseP: an unlocked pointer's PS/2 counts are its motion in pixels, down as across")
+    # A hundred moves in one millisecond: the mouse adds them up and reports at its sample rate, every
+    # count arriving -- a packet a move filled the 8042's queue and lost the rest.
+    burst = ";".join(["200 move 1 1"] * 100)
+    out = subprocess.run([exe, "run", mousedemo, "p", "--mouse", burst, "--keys", "{w600}\\e"],
+                         capture_output=True, text=True, errors="replace")
+    want = "row 0 PS/2 motion 100 across, 100 down. Buttons 0."
+    if out.returncode or "ended 0" not in out.stdout or want not in out.stdout.splitlines():
+        fails.append(("mouseP", "mouseP: a burst: " + " / ".join(out.stdout.splitlines()) + f", not {want!r}"))
+    else:
+        print("  ok  mouseP: a hundred moves in a millisecond reach the program whole, at the mouse's sample rate")
     return fails
 
 
@@ -2409,6 +2421,19 @@ WFW_MOUSE = ";".join(["20100 move -300 300", "20120 move -300 300"] +
                      ["20560 btn 1", "20610 btn 0", "20710 btn 1", "20760 btn 0"])
 
 
+def wfw_walk():
+    """A hand's worth of motion for wfw_real(): 300 moves of up to 20 counts each way, 2 ms apart, kept
+    off the edges -- and where Windows' arrow must end, its acceleration off as the reference VM has it."""
+    rnd, x, y, moves = random.Random(3), 320, 240, []
+    for i in range(300):
+        dx, dy = rnd.randint(-20, 20), rnd.randint(-20, 20)
+        dx = -abs(dx) if x > 500 else abs(dx) if x < 140 else dx
+        dy = -abs(dy) if y > 380 else abs(dy) if y < 100 else dy
+        x, y = x + dx, y + dy
+        moves.append(f"{20000 + 2 * i} move {dx} {dy}")
+    return ";".join(moves), (x, y)
+
+
 def wfw_real(exe, tmp, fail):
     """Windows for Workgroups 3.11 in 386 enhanced mode, from the reference VM's own C:\\WINDOWS, when it is
     here: plain WIN (its logo too) through WIN386 -- paging, V86 mode, the VxDs, DOSMGR's look at DOS --
@@ -2451,6 +2476,22 @@ def wfw_real(exe, tmp, fail):
                     f"of 440 blue, {inside} of 68000 white inside")
     else:
         print("  ok  Windows 3.11's mouse: MOUSE.DRV's PS/2 mouse through VKD double-clicks Program Manager open")
+    # A quick hand: its arrow must end where the motion adds up to. Packets a byte-time apart lost bytes
+    # inside WIN386, and a packet short of its Y byte took the next one's.
+    script, (wx, wy) = wfw_walk()
+    walk = os.path.join(tmp, "wfw_walk.ppm")
+    subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "22000",
+                    "--ppm", walk, "--mouse", script], capture_output=True, text=True, errors="replace")
+    frames = read_ppms(walk) if os.path.exists(walk) else []
+    tip = None
+    if frames and frames[-1][0] == 640:
+        px = frames[-1][1]
+        tip = next(((x, y) for y in range(480) for x in range(640) if not (y > 400 and x < 100)
+                    and at(x, y) in (b"\0\0\0", b"\xff\xff\xff")), None)
+    if tip != (wx, wy):
+        fail("wfw", f"Windows 3.11's mouse: after 300 quick moves its arrow is at {tip}, not ({wx},{wy})")
+    else:
+        print(f"  ok  Windows 3.11's mouse: 300 moves 2 ms apart put its arrow exactly at ({wx},{wy})")
 
 
 def msdos_tools(exe, tmp, fail):

@@ -2486,6 +2486,16 @@ over teaching our INT 33h driver about Windows.
   (`pc16_aux_bytes()`), a packet whole or not at all; the keyboard's byte
   goes first when both wait, as QEMU's 8042 picks; A7h holds the mouse's
   back. INT 15h C2h sets the same mouse, so a program may mix the two.
+- **The mouse reports at its sample rate** (`mouse16_ps2_sample()`),
+  as a real one does: motion adds up and goes as one packet per sample
+  period (INT 15h C202h's 10-200 a second -- Windows asks 40 -- or F3h's),
+  at most 255 an axis with the rest carried, its bytes a millisecond
+  apart (a mouse's 11 bits at ~11 kHz); a button's change goes in a packet
+  of its own at once, so a click inside one sample is not lost. The first
+  build sent a packet per motion a third of a millisecond a byte: under
+  interpreted WIN386 a byte came before the VM had read the last, bytes
+  went in threes from a packet's Y byte, and a packet took the next
+  one's Y -- the arrow jumped up and down only.
 - **The BIOS's IRQ 12 reads the 8042 with the guest's own IN** (bios16.c's
   `int74`): 64h for bits 0 and 5, then 60h, and the BOP is handed the
   byte. Read in the host, it bypassed VKD's traps: the VxD had already
@@ -2509,7 +2519,8 @@ over teaching our INT 33h driver about Windows.
   replies through D4h with 64h's bit 5, the packets to a program's own IRQ
   12 handler, none while A7h has the port off); `mousetest.asm`'s PS/2
   BIOS packets, now through the 8042; and, local only, `wfw_real()`
-  double-clicking Program Manager's icon open. Each mechanism with a
+  double-clicking Program Manager's icon open and 300 quick moves putting
+  its arrow exactly where they add up to. Each mechanism with a
   positive control, all RED.
 
 ## The JIT switch as built (2026-12-12)

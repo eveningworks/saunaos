@@ -388,6 +388,10 @@ struct dos16_mouse {
     // Where the window's pointer last was, in the virtual screen's pixels: an unlocked pointer's PS/2
     // counts are its motion there. The screen's middle after a mode set, where Windows puts its arrow.
     int16_t ps2_px, ps2_py;
+    // Motion the mouse has not reported yet, and when its sample rate lets it report next.
+    int32_t ps2_ax, ps2_ay;
+    uint8_t ps2_dirty;
+    uint64_t ps2_next_ns;
 };
 
 // A keyboard layout as the BIOS's INT 9 types it -- KEYB's job on DOS. kbd16.c reads it; keyb16.c
@@ -885,6 +889,10 @@ int mouse16_int33(struct dos16 *d);
 int mouse16_int15(struct dos16 *d);              // AH = C2h
 int mouse16_bop(struct dos16 *d, uint8_t n);     // the IRQ 12 stub's questions
 void mouse16_aux_write(struct dos16 *d, uint8_t v);   // a byte to the mouse (8042 command D4h)
+// The mouse's next report into the 8042, when its sample time has come and the port's queue is empty;
+// and when that is (UINT64_MAX: nothing to report, or it cannot go yet).
+void mouse16_ps2_sample(struct dos16 *d, uint64_t now);
+uint64_t mouse16_ps2_due(const struct dos16 *d);
 void mouse16_mode(struct dos16 *d);              // a mode set: the ranges are the new screen's
 void mouse16_ended(struct dos16 *d, uint16_t psp, uint16_t parent);   // a program gone, its memory freed
 // The cursor drawn into a snapshot, as the driver would have drawn it into video memory, and where

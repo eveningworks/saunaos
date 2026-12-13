@@ -336,7 +336,9 @@ static void kbc_update(struct dos16 *d) {
         return;
     }
     // A device disabled by ADh or A7h keeps its bytes until AEh or A8h enables it.
-    if (pc16_now_ns(d) < k->ready_ns) return;
+    uint64_t now = pc16_now_ns(d);
+    mouse16_ps2_sample(d, now);                      // the mouse's report, if its sample time has come
+    if (now < k->ready_ns) return;
     if (kbd_waiting(k)) {
         k->out = k->q[k->head];
         k->head = (k->head + 1) % PC16_KBQ;
@@ -359,8 +361,9 @@ static void kbc_update(struct dos16 *d) {
 // the SAME byte there -- with the next one loaded at once, the BIOS took E0 50's 50 at the E0 and again
 // at its own interrupt, and Tyrian's menus moved two rows a key. DOSBox's KEYDELAY, 0.3 ms.
 #define KBC_BYTE_NS 300000ull
+#define AUX_BYTE_NS 1000000ull                       // a PS/2 mouse's 11 bits at ~11 kHz
 uint8_t pc16_kbc_read(struct dos16 *d) {
-    if (d->kbc.obf) d->kbc.ready_ns = pc16_now_ns(d) + KBC_BYTE_NS;
+    if (d->kbc.obf) d->kbc.ready_ns = pc16_now_ns(d) + (d->kbc.out_aux ? AUX_BYTE_NS : KBC_BYTE_NS);
     d->kbc.obf = 0;
     return d->kbc.out;                               // read again, the byte is still there
 }
@@ -569,6 +572,8 @@ static uint64_t next_due(const struct dos16 *d) {
     if (d->beep_end_ns && d->beep_end_ns < due) due = d->beep_end_ns;
     if (!d->kbc.obf && (kbd_waiting(&d->kbc) || aux_waiting(&d->kbc)) && d->kbc.ready_ns < due)
         due = d->kbc.ready_ns;                       // the keyboard's or the mouse's next byte
+    uint64_t report = mouse16_ps2_due(d);            // the mouse's next report
+    if (report < due) due = report;
     return due;
 }
 

@@ -48,6 +48,12 @@ static uint16_t rd16(struct dos16 *d, uint32_t a) { return dos16_rd16(d, a); }
 static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v); }
 static uint32_t at(uint16_t seg, uint16_t off) { return (uint32_t)seg * 16u + off; }
 
+// The mouse's motion not yet reported, dropped (a reset, an enable, the program's end).
+static void ps2_forget(struct dos16_mouse *m) {
+    m->ps2_ax = m->ps2_ay = 0;
+    m->ps2_dirty = 0;
+}
+
 // The current mode as the driver sees it: its virtual screen, and the shifts from a position to a
 // pixel (graphics) or a cell (text).
 struct vscreen {
@@ -166,6 +172,7 @@ void mouse16_ended(struct dos16 *d, uint16_t psp, uint16_t parent) {
     m->ps2_on = 0;
     m->ps2_off = m->ps2_seg = 0;
     m->pkt_n = 0;
+    ps2_forget(m);
     pc16_aux_flush(d);
     m->events = 0;
     if (command16_is_shell(d, parent)) {
@@ -191,18 +198,40 @@ static void kick(struct dos16 *d) {
     if (want) pc16_irq(d, 12);
 }
 
-// PS/2 packets for this much motion (y up, as the device counts it), each axis at most 255 a packet.
+// Motion for the mouse to report (y up, as the device counts it): added up until its next sample.
 static void ps2_queue(struct dos16 *d, int dx, int dy) {
     struct dos16_mouse *m = &d->mouse;
     if (!m->ps2_on) return;
-    do {
-        int px = dx > 255 ? 255 : dx < -255 ? -255 : dx, py = dy > 255 ? 255 : dy < -255 ? -255 : dy;
-        dx -= px;
-        dy -= py;
-        const uint8_t pkt[3] = { (uint8_t)(0x08 | (m->buttons & 7) | (px < 0 ? 0x10 : 0) | (py < 0 ? 0x20 : 0)),
-                                 (uint8_t)px, (uint8_t)py };
-        if (pc16_aux_bytes(d, pkt, 3) < 0) return;   // the program is not reading them
-    } while (dx || dy);
+    m->ps2_ax = m->ps2_ax + dx > 4095 ? 4095 : m->ps2_ax + dx < -4095 ? -4095 : m->ps2_ax + dx;
+    m->ps2_ay = m->ps2_ay + dy > 4095 ? 4095 : m->ps2_ay + dy < -4095 ? -4095 : m->ps2_ay + dy;
+    m->ps2_dirty = 1;
+}
+
+// THE MOUSE REPORTS AT ITS SAMPLE RATE, as a real one does: the motion since its last report in one
+// packet (at most 255 an axis, the rest carried to the next), its bytes a millisecond apart (pc16.c).
+// A packet for every motion, a third of a millisecond a byte, outran Windows' enhanced mode: its VxD
+// takes each byte at IRQ 12, a byte coming before the VM had read the last was lost, and a packet
+// short of its Y byte took the next one's -- the arrow jumped up and down.
+static void ps2_report(struct dos16 *d, uint64_t now) {
+    struct dos16_mouse *m = &d->mouse;
+    int px = m->ps2_ax > 255 ? 255 : m->ps2_ax < -255 ? -255 : m->ps2_ax;
+    int py = m->ps2_ay > 255 ? 255 : m->ps2_ay < -255 ? -255 : m->ps2_ay;
+    const uint8_t pkt[3] = { (uint8_t)(0x08 | (m->buttons & 7) | (px < 0 ? 0x10 : 0) | (py < 0 ? 0x20 : 0)),
+                             (uint8_t)px, (uint8_t)py };
+    if (pc16_aux_bytes(d, pkt, 3) < 0) return;
+    m->ps2_ax -= px;
+    m->ps2_ay -= py;
+    m->ps2_dirty = m->ps2_ax || m->ps2_ay;
+    m->ps2_next_ns = now + 1000000000ull / (m->ps2_rate ? m->ps2_rate : 100);
+}
+
+void mouse16_ps2_sample(struct dos16 *d, uint64_t now) {
+    if (mouse16_ps2_due(d) <= now) ps2_report(d, now);
+}
+
+uint64_t mouse16_ps2_due(const struct dos16 *d) {
+    const struct dos16_mouse *m = &d->mouse;
+    return m->ps2_on && m->ps2_dirty && !d->kbc.an && !d->kbc.obf ? m->ps2_next_ns : UINT64_MAX;
 }
 
 // The mouse at (nx, ny) after `mdx`, `mdy` mickeys, and `pdx`, `pdy` PS/2 counts.
@@ -275,8 +304,8 @@ void mouse16_buttons(struct dos16 *d, unsigned held) {
             m->events |= (uint16_t)(EV_LUP << (2 * i));
         }
     }
-    ps2_queue(d, 0, 0);
-    kick(d);
+    if (m->ps2_on) ps2_report(d, pc16_now_ns(d));   // a button's change in a packet of its own, at once:
+    kick(d);                                          // a click inside one sample would otherwise be lost
 }
 
 void mouse16_wheel(struct dos16 *d, int notches) {
@@ -602,6 +631,7 @@ static void ps2_defaults(struct dos16 *d) {
     m->ps2_scale = 0;
     m->ps2_cmd = 0;
     m->pkt_n = 0;
+    ps2_forget(m);
     pc16_aux_flush(d);
 }
 
@@ -638,6 +668,7 @@ void mouse16_aux_write(struct dos16 *d, uint8_t v) {
         break;
     case 0xF2: r[1] = 0x00; n = 2; break;             // its ID: a standard mouse
     case 0xF4:
+        if (!m->ps2_on) ps2_forget(m);
         m->ps2_on = 1;
         m->used = 1;
         dos16_used(d, DOS16_USE_MOUSE, 0);
@@ -669,6 +700,7 @@ int mouse16_int15(struct dos16 *d) {
         if (bh && !m->ps2_off && !m->ps2_seg) return ps2_ret(d, 0x05);
         m->ps2_on = bh;
         m->pkt_n = 0;
+        ps2_forget(m);
         pc16_aux_flush(d);
         if (bh) { m->used = 1; dos16_used(d, DOS16_USE_MOUSE, 0); }
         return ps2_ret(d, 0);
@@ -676,7 +708,12 @@ int mouse16_int15(struct dos16 *d) {
         ps2_defaults(d);
         BX = 0x00AA;
         return ps2_ret(d, 0);
-    case 0x02: m->ps2_rate = bh; return ps2_ret(d, 0);
+    case 0x02: {                                      // the sample rate, by its number: reports a second
+        static const uint8_t hz[7] = { 10, 20, 40, 60, 80, 100, 200 };
+        if (bh > 6) return ps2_ret(d, 0x02);
+        m->ps2_rate = hz[bh];
+        return ps2_ret(d, 0);
+    }
     case 0x03:
         if (bh > 3) return ps2_ret(d, 0x02);
         m->ps2_res = bh;
