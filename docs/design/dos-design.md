@@ -2712,7 +2712,12 @@ PUSHAD and POPAD, 21 million each, all in WIN386's 32-bit ring 0.
 - **Measured** on the dev host, `dos16_check --cycles max`, WfW to 23
   emulated seconds: 23.8 s to 19.0 s (per-selector `desc_gen`, INVLPG, V86)
   to 14.7 s (PUSHAD and POPAD). Exact: with the clock pinned, the
-  translated run's memory and picture are the interpreter's.
+  translated run's memory and picture are the interpreter's. On the ASUS
+  (`w16 --cycles max --stats`, WfW for 60 s, 3d354c766 against 81adbaaaf):
+  7.1 to 24.2 million instructions a second over the wall clock, 17.9 to
+  30.2 over the program's own time; the picture from 50% of the CPU
+  thread's wall clock (30.0 s) to 9% (5.1 s); indirect jumps into a
+  translated block 1.6 million to 66 million.
 - **Tests**: `gpmjit.asm` -- DS back to a selector whose entry moved while
   DS held another, and DS reloaded with a moved entry it has held since
   before a new generation; `pgjit.asm` -- one value as ring 3's SS and a
