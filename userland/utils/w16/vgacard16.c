@@ -163,9 +163,15 @@ static int is_planar(const struct vga16 *v) {
     return !(v->seq[4] & 0x08) && (v->seq[4] & 0x04) && (v->gc[6] >> 2 & 3) <= 1;
 }
 
+// Odd/even's view at A000 (its 64 KiB mapped, chain-4 and the odd/even switch off): the bytes B800 shows,
+// where a real VGA reads the same planes 0 and 1. WIN386's VDD saves and restores a DOS window's text
+// through it; a standard mode never sets it.
+static int is_text_at_a000(const struct vga16 *v) { return !(v->seq[4] & 0x0C) && (v->gc[6] >> 2 & 3) == 1; }
+
 // The mmio window on or off as the registers now say, a graphics mode's picture copied across when it
 // changes (13h's chained bytes are mode X's planes): `planar` 1 a graphics mode's window, 2 text mode's
-// reach into plane 2 -- the fonts, which nothing copies -- decided as the window opens.
+// reach into plane 2 -- the fonts, which nothing copies -- decided as the window opens; 3 the text at
+// A000 (is_text_at_a000()), which copies nothing either.
 static void remap(struct dos16 *d) {
     struct vga16 *v = &d->vga;
     if (et4k16_owns(d)) {                           // the ET4000's 256 colours: its window, over video memory
@@ -179,11 +185,12 @@ static void remap(struct dos16 *d) {
         cpu16_set_mmio(&d->cpu, CPU16_MMIO_VGA, WIN, 0);
         vbe16_bank(d, 0);
     }
-    int p = is_planar(v) ? (v->gc[6] & 1 ? 1 : 2) : 0;
-    if (!p == !v->planar) return;
+    int p = is_planar(v) ? (v->gc[6] & 1 ? 1 : 2) : is_text_at_a000(v) ? 3 : 0;
+    int planes = p == 1 || p == 2, had = v->planar == 1 || v->planar == 2;
+    if (p == v->planar || (planes && had)) return;   // 1 and 2 are one window over the planes
     uint8_t *w = d->mem + WIN;
-    if (p == 1) for (uint32_t a = 0; a < 0x10000; a++) v->planes[a & 3][a >> 2] = w[a];
-    else if (!p && v->planar == 1) for (uint32_t a = 0; a < 0x10000; a++) w[a] = v->planes[a & 3][a >> 2];
+    if (p == 1 && !had) for (uint32_t a = 0; a < 0x10000; a++) v->planes[a & 3][a >> 2] = w[a];
+    else if (!planes && v->planar == 1) for (uint32_t a = 0; a < 0x10000; a++) w[a] = v->planes[a & 3][a >> 2];
     v->planar = (uint8_t)p;
     cpu16_set_mmio(&d->cpu, CPU16_MMIO_VGA, WIN, p ? 0x10000u : 0);
 }
@@ -241,6 +248,13 @@ static uint32_t mmio_rd(struct cpu16 *c, uint32_t at, unsigned size) {
     struct dos16 *d = c->user;
     if (d->vga.et.window > 1) return et4k16_mmio_rd(d, at - WIN, size);   // the ET4000's split or unchained window
     uint32_t v = 0;
+    if (d->vga.planar == 3) {                       // odd/even's bytes: the text's first 32 KiB, an open bus past them
+        for (unsigned i = 0; i < size; i++) {
+            uint32_t o = at + i - WIN;
+            v |= (uint32_t)(o < 0x8000 ? d->mem[TEXT + o] : 0xFF) << 8 * i;
+        }
+        return v;
+    }
     for (unsigned i = 0; i < size; i++) v |= (uint32_t)plane_read(&d->vga, at + i - WIN) << 8 * i;
     return v;
 }
@@ -249,6 +263,11 @@ static void mmio_wr(struct cpu16 *c, uint32_t at, uint32_t v, unsigned size) {
     struct dos16 *d = c->user;
     if (d->vga.et.window > 1) {
         et4k16_mmio_wr(d, at - WIN, v, size);
+        return;
+    }
+    if (d->vga.planar == 3) {
+        for (unsigned i = 0; i < size; i++)
+            if (at + i - WIN < 0x8000) d->mem[TEXT + at + i - WIN] = (uint8_t)(v >> 8 * i);
         return;
     }
     for (unsigned i = 0; i < size; i++) plane_write(&d->vga, at + i - WIN, (uint8_t)(v >> 8 * i));

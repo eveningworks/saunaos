@@ -211,7 +211,7 @@ struct vga16 {
     uint8_t pel_mask, dac_w, dac_r, dac_c, dac_reading;
     uint8_t dac_part[3];
     uint8_t latch[4];
-    uint8_t planar;                          // A000 the mmio window: 1 a graphics mode's planes, 2 text mode's plane 2 (vgacard16.c)
+    uint8_t planar;                          // A000 the mmio window: 1 a graphics mode's planes, 2 text mode's plane 2, 3 odd/even's text (vgacard16.c)
     struct vga16_latch start_l, pan_l;       // the display start (retrace's start) and panning (its end)
     // The ET4000's own registers (et4k16.c), there only on that card: 3BFh and 3D8h (the key), 3CDh's
     // banks (write in bits 0-3, read in 4-7), CRTC 30h-3Fh, the sequencer's 06h-07h, the attribute

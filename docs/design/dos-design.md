@@ -2837,16 +2837,25 @@ already ran full screen in VM 2, and four things stood in the way.
   mode lives in its VM -- the teletype drew a windowed prompt's text over the desktop. A mode set
   clears video memory through the page tables (`vga16_set_mode()`), else a VM's own screen stayed
   00h, black on black.
-- **Not yet**: the window (Alt+Enter's paints black; what is ruled out is on the roadmap), a VM's own
-  mouse (INT 33h's state is the machine's), Exit Windows (WIN386 halts in its loader: `bugs.md`), a
+- **The window** (built the same day, after this section's first version): Alt+Enter has VDD save the
+  screen's text through odd/even's view at A000 -- the graphics controller's register 6 at 07h, A000's
+  64 KiB with odd/even still on, read through VDD's own linear alias of A000 -- and restore it the same
+  way going back. `vgacard16.c` opens that window over the text at B800 (`is_text_at_a000()`, `planar`
+  3; past its 32 KiB an open bus); without it VDD copied the arena's stale bytes and the window painted
+  black, or white 8-pixel stripes. Typing there lost every other key until `kbd16.c` kept the BIOS's
+  buffer and shift states in the VM's own BDA, through the page tables, as `bios16.c` already did.
+- **Not yet**: a VM's own mouse (INT 33h's state is the machine's), Exit Windows (WIN386 halts in its loader: `bugs.md`), a
   full Global EMM Import, and C tables keyed by a PSP (the shell's, the mouse's) told apart by VM.
 - **Tests**: `tools/w16/dos/emmwin.asm` (standard mode unanswered; the switch out and back, EMS's 80h
   between and the frame restored after the program wrote over it, the second switch out refused;
   EMMXXXX0's bit 14 and the import's version and frame types; HIMEM finds no switch),
   `dosvm.asm` (the SDA holding what 62h, 2Fh and 19h answer, a PSP, DTA and drive written into it
   taken, and Z:\COMMAND.COM read, sought, refused writing), each mechanism with a positive control,
-  all RED; and, local only, `wfw_real()` runs `vmecho.asm` under the default EMM386 -- its VM's ID 2
-  and three keys echoed (HEAD's stub let one through).
+  all RED; `oddeven.asm` (mode 3's cells read at A000 with 07h and 06h, one written there found at
+  B800) and `pgmon.asm`'s last step (page 0 mapped onto a copy: the key and shift states INT 16h
+  answers are the copy's); and, local only, `wfw_real()` runs `vmecho.asm` under the default EMM386 --
+  its VM's ID 2 and three keys echoed (HEAD's stub let one through) -- and the MS-DOS Prompt into a
+  window and back, the window's text grey on black and every key typed there kept.
 
 ## The JIT switch as built (2026-12-12)
 

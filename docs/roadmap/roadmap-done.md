@@ -902,6 +902,7 @@ them by title.
 - [x] w16's JIT calls out PUSHA and POPA
 - [x] Windows 3.11's own enhanced mode: a DOS prompt inside it, full screen -- a DOS virtual machine of its own
 - [x] DOS: our EMM386 answers INT 2Fh 1605h as a real one does (a V86 exit, a Global EMM Import), so WIN starts under it
+- [x] Windows 3.11's own enhanced mode: a DOS prompt in a window -- Alt+Enter opens it, and it paints black
 
 
 ## Hardware

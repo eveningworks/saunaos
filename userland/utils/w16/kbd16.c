@@ -39,11 +39,17 @@ static int keypad_digit(int sc) {
     return sc >= 0x47 && sc <= 0x52 ? DIG[sc - 0x47] : -1;
 }
 
-static uint16_t rd16(struct dos16 *d, uint32_t a) { return (uint16_t)(d->mem[a] | d->mem[a + 1] << 8); }
-static void wr16(struct dos16 *d, uint32_t a, uint16_t v) {
-    d->mem[a] = (uint8_t)v;
-    d->mem[a + 1] = (uint8_t)(v >> 8);
+// THE BDA IS THE RUNNING PROGRAM'S, through its page tables (dos16_lin()): under WIN386 each virtual
+// machine has its own, and the keys and shift states in the physical one were another machine's -- a
+// windowed DOS prompt lost every other key. The whole BDA lies in one page; where it cannot be reached
+// (the host call's #PF, run again once the page is in) a scratch copy.
+static uint8_t *bda(struct dos16 *d) {
+    static uint8_t scratch[0x100];
+    uint8_t *p = dos16_lin(d, BDA(0), 0x100);
+    return p ? p : scratch;
 }
+static uint16_t rd16(struct dos16 *d, uint32_t a) { return dos16_rd16(d, a); }
+static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v); }
 
 // --- keys by position into scan codes -------------------------------------------------
 
@@ -200,7 +206,7 @@ static int keyb_char(struct dos16 *d, int sc, uint8_t f, int *dead, int *level) 
     *dead = 0;
     if (!k->code[0] || sc >= DOS16_KEYB_KEYS || !k->mapped[sc]) return -1;
     int shift = (f & (K_LSHIFT | K_RSHIFT)) != 0;
-    if ((d->mem[BDA(0x96)] & K3_RALT) || ((f & K_CTRL) && (f & K_ALT))) {   // AltGr, or Ctrl+Alt
+    if ((bda(d)[0x96] & K3_RALT) || ((f & K_CTRL) && (f & K_ALT))) {   // AltGr, or Ctrl+Alt
         int lv = shift && (k->ch[sc][3] || (k->dead[sc] & 8)) ? 3 : 2;      // level 4 falls back to 3
         if (!k->ch[sc][lv]) return -1;
         *dead = (k->dead[sc] >> lv) & 1;
@@ -278,8 +284,8 @@ void kbd16_init(struct dos16 *d) {
     wr16(d, BDA(0x1C), BUF_START);
     wr16(d, BDA(0x80), BUF_START);
     wr16(d, BDA(0x82), BUF_END);
-    d->mem[BDA(0x17)] = K_NUM;                       // Num Lock on, as most BIOSes booted
-    d->mem[BDA(0x96)] = 0x10;                        // an MF2 keyboard
+    bda(d)[0x17] = K_NUM;                            // Num Lock on, as most BIOSes booted
+    bda(d)[0x96] = 0x10;                             // an MF2 keyboard
     d->rep_delay_ms = 500;
     d->rep_period_ms = 92;
 }
@@ -287,7 +293,7 @@ void kbd16_init(struct dos16 *d) {
 int kbd16_int09(struct dos16 *d) {
     d->cpu.flags &= (uint16_t)~F_CF;                 // set only for Ctrl+Break: the stub's INT 1Bh
     uint8_t code = (uint8_t)d->cpu.r[R_AX].w;      // the stub's own IN from 60h
-    uint8_t *f = &d->mem[BDA(0x17)], *f2 = &d->mem[BDA(0x18)], *f3 = &d->mem[BDA(0x96)];
+    uint8_t *b = bda(d), *f = &b[0x17], *f2 = &b[0x18], *f3 = &b[0x96];
     int e0 = (*f3 & K3_E0) != 0;
     *f3 &= (uint8_t)~K3_E0;
     if (code == 0xE0) { *f3 |= K3_E0; return 0; }
@@ -297,7 +303,7 @@ int kbd16_int09(struct dos16 *d) {
         if (!up) {                                   // the buffer emptied but for 0000h, 40:71's bit, INT 1Bh
             wr16(d, BDA(0x1A), rd16(d, BDA(0x1C)));
             buf_put(d, 0x0000);
-            d->mem[BDA(0x71)] |= 0x80;
+            b[0x71] |= 0x80;
             d->cpu.flags |= F_CF;                    // the handler's INT 1Bh (bios16.c's INT 09h stub)
             return 0;
         }
@@ -316,17 +322,17 @@ int kbd16_int09(struct dos16 *d) {
         *which = up ? (uint8_t)(*which & ~bit) : (uint8_t)(*which | bit);
         int on = (*f2 & left) || (*f3 & right);
         uint8_t both = sc == 0x1D ? K_CTRL : K_ALT;
-        if (sc == 0x38 && !up && !(*f & K_ALT)) d->mem[BDA(ALT_INPUT)] = 0;
+        if (sc == 0x38 && !up && !(*f & K_ALT)) b[ALT_INPUT] = 0;
         *f = on ? (uint8_t)(*f | both) : (uint8_t)(*f & ~both);
         // Alt let go after digits on the keypad: the character they number, mod 256 and in the code
         // page as it stands, with scan code 0 -- Alt+132 is a-umlaut in CP437. A 0 types nothing.
-        if (sc == 0x38 && up && !on && d->mem[BDA(ALT_INPUT)]) {
+        if (sc == 0x38 && up && !on && b[ALT_INPUT]) {
             if (d->keyb.pending) {                   // a dead key's accent first, as before any key it cannot take
                 buf_put(d, (uint16_t)(d->keyb.pending_sc << 8 | d->keyb.pending));
                 d->keyb.pending = 0;
             }
-            buf_put(d, d->mem[BDA(ALT_INPUT)]);
-            d->mem[BDA(ALT_INPUT)] = 0;
+            buf_put(d, b[ALT_INPUT]);
+            b[ALT_INPUT] = 0;
         }
         break;
     }
@@ -340,10 +346,10 @@ int kbd16_int09(struct dos16 *d) {
     default:
         if (up) break;
         if ((*f & K_ALT) && !(*f & K_CTRL) && !e0 && keypad_digit(sc) >= 0) {   // whatever Num Lock says
-            d->mem[BDA(ALT_INPUT)] = (uint8_t)(d->mem[BDA(ALT_INPUT)] * 10 + keypad_digit(sc));
+            b[ALT_INPUT] = (uint8_t)(b[ALT_INPUT] * 10 + keypad_digit(sc));
             break;
         }
-        if (*f & K_ALT) d->mem[BDA(ALT_INPUT)] = 0;  // any other key ends the number unsent
+        if (*f & K_ALT) b[ALT_INPUT] = 0;            // any other key ends the number unsent
         if (sc == 0x52 && !(*f & (K_ALT | K_CTRL))) *f ^= K_INSERT;
         int dead, level = 0, ch = e0 ? -1 : keyb_char(d, sc, *f, &dead, &level);
         if (ch >= 0) { keyb_typed(d, sc, ch, dead, level); break; }
@@ -398,12 +404,12 @@ int kbd16_int16(struct dos16 *d) {
         if (w >= 0) c->r[R_AX].w = ah == 0x01 ? as_plain(w) : (uint16_t)w;
         return 0;
     case 0x02:
-        c->r[R_AX].w = (uint16_t)((c->r[R_AX].w & 0xFF00) | d->mem[BDA(0x17)]);
+        c->r[R_AX].w = (uint16_t)((c->r[R_AX].w & 0xFF00) | bda(d)[0x17]);
         return 0;
     case 0x12: {
-        uint8_t f2 = d->mem[BDA(0x18)], f3 = d->mem[BDA(0x96)];
+        uint8_t f2 = bda(d)[0x18], f3 = bda(d)[0x96];
         uint8_t hi = (uint8_t)((f2 & 0x73) | (f3 & K3_RCTRL ? 0x04 : 0) | (f3 & K3_RALT ? 0x08 : 0));
-        c->r[R_AX].w = (uint16_t)(hi << 8 | d->mem[BDA(0x17)]);
+        c->r[R_AX].w = (uint16_t)(hi << 8 | bda(d)[0x17]);
         return 0;
     }
     case 0x03:

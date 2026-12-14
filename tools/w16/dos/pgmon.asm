@@ -14,7 +14,9 @@
 ; this program's own file across into it -- DOS reaches the program's buffers through its page
 ; tables -- then into a page not present and clean: #PF 6 on DOS's own call, CR2 the buffer, the read
 ; done once the handler has mapped it and D set by it -- and EXEC starts CHILD.COM there, which must keep the monitor's IOPL 3 (its INT 21h
-; through the IDT) and end with 42. Back to real mode; prints "PGMON OK" and ends with 0, or names the step that failed with 1.
+; through the IDT) and end with 42. Last, page 0 mapped onto a copy, as WIN386 gives each virtual machine
+; its own: a key and shift states put in the copy's BDA are what INT 16h 01h, 00h and 02h answer, and
+; with page 0 back none of it is in the first. Back to real mode; prints "PGMON OK" and ends with 0, or names the step that failed with 1.
         bits 16
         cpu 386
         org 0x100
@@ -40,7 +42,8 @@ P_TF equ 7                              ; the frame TB and TG are mapped onto
 P_TG equ 8                              ; DOS's string
 P_TH equ 9                              ; code, mapped onto TI
 P_TI equ 10
-N_PAGES equ 11
+P_TK equ 11                             ; page 0's copy, a virtual machine's own (INT FCh)
+N_PAGES equ 12
 
 start:  mov ah, 4Ah
         mov bx, 1000h
@@ -414,6 +417,40 @@ vpush:  sub word [ebp + 20], 2
         mov [es:edi], ax
         ret
 
+; INT FCh from V86 mode through a DPL 3 gate: page 0 onto TK with its bytes copied, or back onto itself
+; with TK's copied home -- a virtual machine's own vector table and BDA, as WIN386 maps them.
+swap0:  push ds
+        push es
+        pushad
+        mov ax, SEL_D32
+        mov ds, ax
+        xor eax, eax
+        call pte_of
+        mov edx, [pages + P_TK * 4]
+        mov ax, SEL_FLAT
+        mov ds, ax
+        mov es, ax
+        cld
+        mov ecx, 400h
+        test dword [ebx], ~0FFFh
+        jnz .back
+        xor esi, esi                    ; onto TK: frame 0's bytes copied while linear 0 still shows them
+        mov edi, edx
+        rep movsd
+        or edx, 7
+        mov [ebx], edx
+        call flush
+        jmp .done
+.back:  mov dword [ebx], 7              ; back: frame 0 under linear 0 again, then TK's bytes into it
+        call flush
+        mov esi, edx
+        xor edi, edi
+        rep movsd
+.done:  popad
+        pop es
+        pop ds
+        iretd
+
 ; INT FDh from V86 mode through a DPL 3 gate: out of V86 mode, paging off, back to real mode.
 v86done:
         mov ax, SEL_D32
@@ -543,8 +580,48 @@ v86a:   mov word [cur], s_user          ; a store into ring 0's read-only page: 
         int 21h
         cmp al, 42
         jne .bad
+
+        mov word [cur], s_kbd           ; the BIOS's keyboard in this machine's own page 0
+        int 0FCh
+        push ds
+        push word 40h
+        pop ds
+        mov bx, [1Ch]                   ; 'c' at the buffer's tail, as INT 09h stores it
+        mov word [bx], 2E63h
+        add bx, 2
+        cmp bx, [82h]
+        jb .tail
+        mov bx, [80h]
+.tail:  mov [1Ch], bx
+        mov cl, [17h]
+        mov byte [17h], 60h             ; Num Lock and Caps Lock
+        pop ds
+        mov ah, 1
+        int 16h
+        jz .kbad
+        cmp ax, 2E63h
+        jne .kbad
+        mov ah, 0
+        int 16h
+        cmp ax, 2E63h
+        jne .kbad
+        mov ah, 2
+        int 16h
+        cmp al, 60h
+        jne .kbad
+        push ds
+        push word 40h
+        pop ds
+        mov [17h], cl
+        pop ds
+        int 0FCh                        ; page 0 back: its buffer still empty
+        mov ah, 1
+        int 16h
+        jnz .bad
         mov word [cur], s_ok
         int 0FDh
+.kbad:  int 0FCh
+        jmp .bad
 .bad:   mov word [failed], 1
         int 0FDh
 
@@ -594,6 +671,7 @@ gates:  dw 08h, irq08h, 8E00h
         dw 0Dh, gp, 8E00h
         dw 0Eh, pf, 8E00h
         dw 0Fh, irq0Fh, 8E00h
+        dw 0FCh, swap0, 0EE00h          ; DPL 3
         dw 0FDh, v86done, 0EE00h        ; DPL 3
         dw 0FFFFh
 
@@ -649,5 +727,6 @@ s_dosmap  db "PGMON: DOS's string through the page tables", 13, 10, "$"
 s_dosread db "PGMON: DOS's read through the page tables", 13, 10, "$"
 s_dospf   db "PGMON: DOS's read into a page not present", 13, 10, "$"
 s_exec    db "PGMON: a child started from V86 mode", 13, 10, "$"
+s_kbd     db "PGMON: the BIOS's keyboard in the machine's own page 0", 13, 10, "$"
 s_mapped  db "PGMON: hello through a mapped page", 13, 10, "$"
 pagebuf:

@@ -69,6 +69,9 @@ What it asserts:
     stored to and loaded from in hot loops -- the same sum interpreted, and translated each access
     called out from inside the block (window_callout()) -- and gpmjit.asm's 32-bit loop, whose CLI and
     STI in the program's own protected mode a block does itself, called out not once
+  - TEXT AT A000 (vgacard16.c's is_text_at_a000()): tools/w16/dos/oddeven.asm, mode 3's cells read
+    through odd/even's view at A000 with 07h and 06h in the graphics controller's register 6, as
+    WIN386's VDD saves a DOS window's text, and one written there found at B800
   - INT 21h 5Ah as MS-DOS 4.0's $CreateTempFile (tools/w16/dos/tmpfile.asm): a
     '\' added unless the folder ends in one, 8 uppercase hex digits, a handle
     whose name opens; a name taken tries the next, a volume label refused
@@ -174,8 +177,9 @@ What it asserts:
     across two pages mapped apart; REP MOVSB faulting half-way and going on; code through a page
     mapped onto another frame; then in V86 mode a store into a ring-0 page (#PF 7), DOS's INT 21h
     09h and 3Fh reaching their buffers through the page tables, one across two frames, 3Fh into a page
-    not present raising #PF on DOS's own call and run once after the handler maps it, D set by it, and
-    a child EXEC'd there keeping the monitor's IOPL 3
+    not present raising #PF on DOS's own call and run once after the handler maps it, D set by it, a
+    child EXEC'd there keeping the monitor's IOPL 3, and page 0 mapped onto a copy -- a virtual
+    machine's own, as WIN386 gives each -- its BDA's key and shift states what INT 16h answers
   - TRANSLATED CODE UNDER PAGING, IN V86 MODE AND AT RING 3 (jit16_x86.c's pg_probe(), jit16.c's link()
     and jump cache): tools/w16/dos/pgjit.asm, each step's code run 200 times first so it is translated --
     two pages on one soft-TLB entry, D set by a store after a read left the entry clean, a dword
@@ -288,7 +292,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/voodoo.asm", "tools/w16/dos/tmpfile.asm", "tools/w16/dos/devloop.asm",
            "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm",
            "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm", "tools/w16/dos/ps2aux.asm",
-           "tools/w16/dos/emmwin.asm", "tools/w16/dos/dosvm.asm"]
+           "tools/w16/dos/emmwin.asm", "tools/w16/dos/dosvm.asm", "tools/w16/dos/oddeven.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -428,6 +432,12 @@ CONTROLS = [
      "return ok(d);", "filetest"),
     ("1100h loads nothing", "bios16.c", "        if (n) vga16_font_load(d, bl, src, h, c->r[R_DX].w & 0xFF, n);",
      "        (void)src;", "fonts"),
+    ("odd/even's text is not at A000", "vgacard16.c", "is_text_at_a000(v) ? 3 : 0", "is_text_at_a000(v) && 0 ? 3 : 0", "oddeven"),
+    ("the keyboard's shift states are the physical BDA's", "kbd16.c", "    uint8_t *p = dos16_lin(d, BDA(0), 0x100);",
+     "    uint8_t *p = d->mem + BDA(0);", "pgmon"),
+    ("the keyboard's buffer is the physical BDA's", "kbd16.c",
+     "static uint16_t rd16(struct dos16 *d, uint32_t a) { return dos16_rd16(d, a); }",
+     "static uint16_t rd16(struct dos16 *d, uint32_t a) { return (uint16_t)(d->mem[a] | d->mem[a + 1] << 8); }", "pgmon"),
     ("text mode cannot reach plane 2", "vgacard16.c", "    return !(v->seq[4] & 0x08) && (v->seq[4] & 0x04)",
      "    return (v->gc[6] & 1) && !(v->seq[4] & 0x08) && (v->seq[4] & 0x04)", "fonts"),
     ("1112h keeps 16-line cells", "vgacard16.c", "    v->crtc[9] = (uint8_t)((v->crtc[9] & 0xE0) | (h - 1));", "", "fonts"),
@@ -1077,6 +1087,7 @@ EXPECT = {
     "dosint": ("ended 0", ["DOSINT OK"], (0, 9)),
     "emmwin": ("ended 0", ["EMMWIN OK"], (1, 0)),
     "dosvm": ("ended 0", ["DOSVM OK"], (1, 0)),
+    "oddeven": ("ended 0", ["ODDEVEN OK"], (1, 0)),
     "ps2aux": ("ended 0", ["PS2 OK"], (0, 6)),
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
@@ -2604,6 +2615,31 @@ def wfw_real(exe, tmp, fail):
              "\n  ".join(out.splitlines()[:8]))
     else:
         print(f"  ok  Windows 3.11 under EMM386: a DOS program full screen in VM {int(vm.group(1), 16)}, every key echoed")
+    # The MS-DOS Prompt in a window and back (Alt+Enter twice): VDD saves the screen's text through
+    # odd/even's view at A000 into the window, keys typed there reach the VM's own BDA, and the full
+    # screen after has both. The window's inside is its text's grey on black -- not black alone, not the
+    # 8-pixel stripes of attributes read from the wrong memory.
+    with open(os.path.join(d, "PR.BAT"), "w", newline="") as fh:
+        fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN DOSPRMPT.PIF\r\n")
+    ppm = os.path.join(tmp, "wfw_prompt.ppm")
+    out = subprocess.run([exe, "run", os.path.join(d, "PR.BAT"), "--mem", "16", "--ms", "17500", "--ppm", ppm,
+                          "--every", "1000", "--keys", "{w9000}ver\\r{w1000}{alt}\\r{w4000}echo abc /w xyz\\r{w1500}{alt}\\r"],
+                         capture_output=True, text=True, errors="replace").stdout
+    rows = [ln.split(" ", 2)[2].rstrip() for ln in out.splitlines() if ln.startswith("row ") and ln.count(" ") >= 2]
+    frames = read_ppms(ppm) if os.path.exists(ppm) else []
+    grey = white = 0
+    if frames and frames[-1][0] == 640:
+        px = frames[-1][1]
+        for y in range(30, 320):
+            for x in range(8, 620):
+                v = px[(y * 640 + x) * 3:(y * 640 + x) * 3 + 3]
+                grey += v == b"\xc3\xc7\xcb"
+                white += v == b"\xff\xff\xff"
+    if "SaunaOS DOS, version 6.22" not in rows or "abc /w xyz" not in rows or grey < 3000 or white > 1000:
+        fail("wfw", f"Windows 3.11's MS-DOS Prompt in a window: its inside {grey} grey, {white} white pixels; "
+                    "back full screen:\n  " + "\n  ".join(rows[-8:] or out.splitlines()[:8]))
+    else:
+        print("  ok  Windows 3.11's MS-DOS Prompt: its text into a window and back, every key typed there kept")
     ppm = os.path.join(tmp, "wfw.ppm")
     out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "7000",
                           "--ppm", ppm, "--every", "4000", "--mouse", WFW_MOUSE],
