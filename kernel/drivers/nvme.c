@@ -234,9 +234,22 @@ static void nvme_intx_ready(const struct pci_device *dev, uint8_t line) {
 // ---- waiting ------------------------------------------------------------
 
 #define TIMEOUT_NS  (10ull * 1000000000ull)
-// Iterations of a paused poll: the backstop when the clock cannot be
-// trusted to move (interrupts off), sized as virtqueue.c's.
+// Iterations of a paused poll, sized as virtqueue.c's.
 #define POLL_LIMIT  20000000ull
+
+// A POLLED WAIT ENDS AT ITS DEADLINE, NOT AT A COUNT, wherever the clock
+// advances with interrupts off (docs/conventions/kernel-scheduling.md, "A
+// BOUNDED WAIT USES A DEADLINE ..."): POLL_LIMIT spins are ~0.5 s on the
+// X99, so a boot's flush -- polled, before anything may sleep -- was
+// declared timed out 0.47 s in, the controller disabled and the root left
+// read-only halfway through an update. The count stays as the ceiling a
+// lying clock still needs, far past the deadline, and is the whole bound
+// where the clock is the tick.
+static int poll_over(uint64_t i, uint64_t deadline) {
+    if (!clocksource_deadline_capable()) return i >= POLL_LIMIT * 16;
+    if ((i & 0x3FF) == 0 && clocksource_now_ns() >= deadline) return 1;
+    return i >= POLL_LIMIT * 256;
+}
 
 static int all_done(const struct nvme_queue *q, int n) {
     for (int i = 0; i < n; i++) if (!q->done[i]) return 0;
@@ -267,10 +280,9 @@ static int wait_for(struct nvme_queue *q, int n) {
             g_sleeps++;
         }
     }
-    for (uint64_t i = 0; i < POLL_LIMIT; i++) {
+    for (uint64_t i = 0; !poll_over(i, deadline); i++) {
         reap(q);
         if (all_done(q, n)) return 1;
-        if ((i & 0x3FF) == 0 && clocksource_now_ns() >= deadline) return 0;
         cpu_relax();
     }
     return 0;
@@ -416,11 +428,10 @@ static int wait_ready(int want, uint64_t cap) {
     uint64_t ms = ((cap >> 24) & 0xFF) * 500;          // CAP.TO, 500 ms units
     if (!ms) ms = 500;
     uint64_t deadline = clocksource_now_ns() + ms * 1000000ull;
-    for (uint64_t i = 0; i < POLL_LIMIT * 4; i++) {
+    for (uint64_t i = 0; !poll_over(i, deadline); i++) {
         uint32_t csts = rd32(REG_CSTS);
         if (csts & CSTS_CFS) return 0;
         if ((int)(csts & CSTS_RDY) == want) return 1;
-        if ((i & 0x3FF) == 0 && clocksource_now_ns() >= deadline) return 0;
         cpu_relax();
     }
     return 0;
