@@ -97,7 +97,6 @@ MILESTONE_PROSE_BASELINE = {
     "data/wm/startup/README.md": 1,
     "kernel/README.md": 1,
     ".claude/skills/saunaos-feature-workflow/SKILL.md": 3,
-    ".claude/skills/saunaos-feature-workflow/references/delivery-checklist.md": 1,
     ".claude/skills/saunaos-feature-workflow/references/doc-templates.md": 1,
     ".claude/skills/saunaos-feature-workflow/references/questions-that-worked.md": 2,
     ".claude/skills/saunaos-feature-workflow/references/session-design.md": 13,
@@ -451,6 +450,17 @@ def check_design_index_is_current(problems):
     if r.returncode != 0:
         problems.append(r.stderr.strip() or "docs/design/README.md is stale -- "
                         "run tools/gen/gen_design_index.py --write")
+
+
+def check_section_tocs_are_current(problems):
+    """Each long skill reference opens with the list of its `## ` sections
+    (gen_section_tocs.py): read one section at a time, a 180 KB file without
+    one is read whole to find it."""
+    gen = toolpath.tool("gen_section_tocs.py")
+    r = subprocess.run([sys.executable, gen, "--check"], capture_output=True, text=True, cwd=REPO)
+    if r.returncode != 0:
+        problems.append(r.stderr.strip() or "a reference's section list is stale -- "
+                        "run tools/gen/gen_section_tocs.py --write")
 
 
 def check_toolkit_index_is_current(problems):
@@ -861,6 +871,7 @@ def main():
                   check_keyboard_layout_names,
                   check_next_up_is_current,
                   check_design_index_is_current,
+                  check_section_tocs_are_current,
                   check_conventions_index_is_current,
                   check_named_paths_exist,
                   check_toolkit_index_is_current,

@@ -26,7 +26,8 @@ this skill before.
 
 **THIS FILE IS THE PLAYBOOK ONLY. Lessons live in `references/`; read the
 one SECTION you need, never a whole file** (some are 150 KB+ and every
-reader pays for them):
+reader pays for them). Each long one opens with its list of sections
+(`gen_section_tocs.py`): `head` it, then grep the title:
 
 | File | Read when |
 |---|---|

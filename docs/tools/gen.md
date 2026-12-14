@@ -57,6 +57,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   own prose and stage headings say which stages). `check_docs.py` runs
   `--check`: a stale index or a doc without a valid line fails. Python's
   PEP 0, generated from each PEP's Status header, is the shape.
+- **`gen_section_tocs.py`** -- the list of `## ` sections at the top of
+  each skill reference with ten or more (`.claude/skills/saunaos-feature-workflow/references/`),
+  between two markers, titles only: those files are read a section at a
+  time and some pass 100 KB. `--write` after adding or renaming a section;
+  `check_docs.py` runs `--check`.
 - **`gen_roadmap.py`** -- keeps `docs/roadmap/roadmap.md` to the work NOT yet
   built. `--write` moves every ticked (`- [x]`) item to
   `docs/roadmap/roadmap-done.md` under the same `##`/`###` headings, moves the
