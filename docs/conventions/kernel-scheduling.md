@@ -140,6 +140,12 @@ be trusted and the poll count when it cannot, and the poll count stays
 as a much higher ceiling on the deadline path -- a clocksource that lies
 still has to terminate the loop somehow.
 
+**NVMe had it the other way round** (d21688453): a 10 s deadline inside a
+20M-spin count that ended first, ~0.5 s on the X99 -- a boot's flush was
+cut off, the controller disabled and an update's swap left half done.
+`nvme.c`'s `poll_over()` is the shape: deadline first, the count as the
+far ceiling.
+
 **THE GAP THIS EXPOSES: there is no free-running FALLBACK.** A machine
 without an invariant TSC has only the tick counter, so nothing there can
 bound a wait by time. Linux has HPET and the ACPI PM timer between its
