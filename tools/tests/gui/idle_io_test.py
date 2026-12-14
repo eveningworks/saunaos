@@ -26,7 +26,7 @@ its own binary is never named as the culprit.
     python3 tools/tests/gui/idle_io_test.py [--instance N] [--window S]
                                   [--max-reads R] [--max-writes W]
 
-Run by gui_regress.py, the standard check after touching userland/.
+Run by gui_regress.py -- nightly, or `--only idleio` by day.
 """
 
 # snddrv runs only on a PCI sound card, and soundd's poll of its
