@@ -20,6 +20,10 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 **`w16_gui_test`'s "a box drawn through GetDC shows while the program works without asking for a message" FAILED ONCE IN 306 RECORDED RUNS** (`test_history.py --flaky 30`: 2026-12-12, gating the DOS paging change on top of 84bed11a5, uncommitted): the box never showed at (135,133); 2 `--repeat` runs on the same build right after passed. **Cause NOT established**; the change touches DOS's CPU paths, not a Win16 program's drawing, but that is not measured.
 
+### `w16_gui_test`'s `Delta > Shorten deletes two titles and DrawMenuBar gives one row back` [MenuWrap] FAILED 3 OF 32 RUNS WITH EIGHT w16 GUESTS SIDE BY SIDE
+
+**`w16_gui_test`'s `Delta > Shorten deletes two titles and DrawMenuBar gives one row back` [MenuWrap] FAILED 3 OF 32 RUNS WITH EIGHT w16 GUESTS SIDE BY SIDE** (2026-12-14, two `gui_regress.py -k w16 --repeat 16 -j 8` runs, 2 of 16 on a build with debug prints in w16's menu bar, then 1 of 16 with the [MenuKeys] fix (which touches only keys a journal plays); `test_history.py`: once before, 2026-11-18 at 8b9bf304+, in 239 runs). The test drops Delta's popup with a click, then presses QMP's Down, waits for a settled frame and presses Enter; the INI held no `Chosen=4` and no one-row `Height=`, so Shorten was not chosen. Whether the Down or the Enter was lost, or landed before the popup had the keyboard, is NOT established.
+
 ### `mines_test`'s "...and draws it" FAILED 2 OF 219 RECORDED RUNS
 
 **`mines_test`'s "...and draws it" FAILED 2 OF 219 RECORDED RUNS** (`test_history.py --tool mines_test`: at 66c66994 on 2026-10-28 and 2aa69a07 on 2026-12-10; 3 re-runs right after the last passed): the check reads a note's pixel and finds `(20, 20, 20)` where the first cell draws `(168, 99, 15)`. **Cause NOT established.**
@@ -191,10 +195,6 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 ### `w16_gui_test`'s `the toolbar reports its Options button` FAILS ABOUT 1 RUN IN 40, ONLY IN A FULL `gui_regress.py`
 
 **`w16_gui_test`'s `the toolbar reports its Options button` FAILS ABOUT 1 RUN IN 40, ONLY IN A FULL `gui_regress.py`** (`test_history.py "toolbar reports its Options"`: six failures 2026-11-14..16, then 1 in the last 40 runs, 2026-12-11 at ad76b27f; 385 of 385 alone straight after, fresh image). The report showed Retro Launcher's window up (1202x406) with no Options button among its widgets. Cause NOT established; `test_history.py --show 20261211-102056-w16_gui_test-1348181-ffe1` has the run.
-
-### `w16_gui_test`'s THREE [MenuKeys] CHECKS FAIL TOGETHER, 3 RUNS IN 94 SINCE 2026-11-16
-
-**`w16_gui_test`'s three [MenuKeys] checks (`a hook that moves on at every ask, as the Tutorial's, reaches its done mark`, the program's copy of the screen holding the open menu, and Open left lit) FAIL TOGETHER IN 3 RUNS IN 94 since 2026-11-16** (`test_history.py`: 6400b60e, then c1c976c8 in a full `gui_regress.py` on 2026-11-25, green alone on a fresh image straight after; then the users D2a full run the same evening, not re-run). Cause not established; the 2026-11-25 run's change touched no w16 menu code. Again 2026-12-09 at c81e4cd5 in a full run (a DOS-window change), green alone straight after. **6 runs in 189 since 2026-11-14, last 2026-12-01** (a full run with the `gui watch` change, which arms nothing w16 draws; 3 of 3 alone straight after). The INI says `Ended=401`: the Tutorial-shaped hook was asked once, not twice, for events the menus should have had -- by its count, at least the sixth and seventh played with the menus NOT holding the keyboard. Ruled out 2026-11-28: hook 2 starting while hook 1's menu is still open (every key played to the menus held 300 ms on w16's main thread read `Ended=400` in 2 of 2 runs). **Red together again 2026-12-09 in the full run at 945d25048 (a tools-only change to the GUI cache); 385 of 385 alone straight after. Again 2026-12-12 in the full run at bde033545 (DOS-side changes: the Voodoo, the JIT's DOS wait loops, the DOS window's status bar); 385 of 385 alone straight after.**
 
 ### `paint_test.py`'s `a 48-step drag of a gradient's end lands within a second` FAILED 1 RUN IN 2 at 464c4212
 

@@ -479,6 +479,8 @@ struct w16 {
     uint16_t menu_keys;                          // the top-level window whose menus have the keyboard
                                                  // (barmode16.c); under `lock`
     int menu_asks;                               // SC_KEYMENU asks posted, not yet heard; under `lock`
+    int journal_keys;                            // played keys posted to the menus (W16_POST_KEY), not yet
+                                                 // handled: the journal waits for them; under `lock`
     uint16_t menu_lit;                           // the bar SC_KEYMENU 0 asked lit, drawn so until heard
     int alt_alone, f10_alone;                    // DefWindowProc's: Alt or F10 down, nothing since (task)
 

@@ -701,7 +701,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running 16-bit Windows programs (w16)
 **Needs:** nothing -- a ring-3 program; `docs/design/w16-design.md` is the plan.
-**Status (2026-12-13; `w16:`, `retrolauncher:`):** last shipped: the JIT switch in the DOS window and Retro Launcher (84bed11a5), a ? help tip on each setting (7a39d80d9). Next: not picked -- the items below.
+**Status (2026-12-14; `w16:`, `retrolauncher:`):** last shipped: a journal's played keys kept in order when the menus close under them (the [MenuKeys] flake), the JIT switch in the DOS window and Retro Launcher (84bed11a5). Next: not picked -- the items below.
 
 - [ ] w16: Move and Size on the control menu -- 3.1's keyboard move and size, which need toywm to run a drag with no button held
 - [ ] w16: a dialog template's x lands 3 px left of 3.11's -- Notepad's Page Setup at 17 where the reference has 20; y is exact

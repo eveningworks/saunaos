@@ -511,7 +511,7 @@ static void post_played(struct w16 *w, int arg) {
     if (!up && ch) w16_post_msg_mods(w, to, msg == WM_SYSKEYDOWN ? WM_SYSCHAR : WM_CHAR, (uint16_t)ch, lp, mods);
 }
 
-void w16_played_key(struct w16 *w, int arg) {
+static void played_key(struct w16 *w, int arg) {
     int vk = arg & 0xFF, up = arg >> 8 & 1;
     if (vk == VK_MENU) {
         if (w16_bar_alt(w, !up)) return;
@@ -520,6 +520,13 @@ void w16_played_key(struct w16 *w, int arg) {
         if (up || (key && w16_bar_key(w, key))) return;   // a release is the menus' with its press
     }
     post_played(w, arg);                         // the menus closed meanwhile: the program's after all
+}
+
+void w16_played_key(struct w16 *w, int arg) {
+    played_key(w, arg);
+    pthread_mutex_lock(&w->lock);
+    if (w->journal_keys > 0) w->journal_keys--;
+    pthread_mutex_unlock(&w->lock);
 }
 
 static void journal_event(struct w16 *w) {
@@ -551,7 +558,20 @@ static void journal_event(struct w16 *w) {
         pthread_mutex_unlock(&w->lock);
         // THE MENUS TAKE A PLAYED KEY while they have the keyboard, as 3.1's menu loop read it from
         // the queue: the main thread runs w16's menus, so it goes there, behind the SC_KEYMENU ask.
-        if (!menus || !w16_task_post_arg(w, W16_POST_KEY, arg)) post_played(w, arg);
+        // Counted until the main thread has handled it, so the journal moves on only after: a key the
+        // menus closed before is the program's after all, and the next played key, posted straight
+        // to the program, would overtake it -- an Enter's release landing between Alt's press and
+        // release cost SC_KEYMENU (3.1's one system queue kept them in order).
+        if (menus) {
+            pthread_mutex_lock(&w->lock);
+            w->journal_keys++;
+            pthread_mutex_unlock(&w->lock);
+            if (w16_task_post_arg(w, W16_POST_KEY, arg)) return;
+            pthread_mutex_lock(&w->lock);
+            w->journal_keys--;
+            pthread_mutex_unlock(&w->lock);
+        }
+        post_played(w, arg);
     }
 }
 
@@ -559,6 +579,13 @@ int w16_journal_play(struct w16 *w, int *wait_ms) {
     uint32_t hook = w16_hook(WH_JOURNALPLAYBACK);
     *wait_ms = 0;
     if (!hook) { g_jp.have = 0; g_jp.skip = 0; g_jp.alt = 0; g_jp.buttons = 0; g_jp.last = 0; return 0; }
+    pthread_mutex_lock(&w->lock);
+    int out = w->journal_keys;                   // a played key the main thread has yet to pass on
+    pthread_mutex_unlock(&w->lock);
+    if (out) {
+        *wait_ms = 1;
+        return 0;
+    }
     if (g_jp.skip) {                             // what the last event made has been taken: move on
         g_jp.skip = 0;
         journal_call(w, hook, HC_SKIP, 0);

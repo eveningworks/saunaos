@@ -86,7 +86,7 @@ before writing a rate here, and before believing an old one.
 ## Intermittent -- a rate, not a verdict
 
 - [ ] **`w16_gui_test`'s `the toolbar reports its Options button` FAILS ABOUT 1 RUN IN 40, ONLY IN A FULL `gui_regress.py`** (last 2026-12-11 at ad76b27f; cause NOT established) -- details in test-flakes-details.md
-- [ ] **`w16_gui_test`'s THREE [MenuKeys] CHECKS FAIL TOGETHER, 3 RUNS IN 94 SINCE 2026-11-16** (green alone on a fresh image; again 2026-12-14 at 3faf77453, the first nightly; cause NOT established) -- details in test-flakes-details.md
+- [ ] **`w16_gui_test`'s `Delta > Shorten deletes two titles and DrawMenuBar gives one row back` [MenuWrap] FAILED 3 OF 32 RUNS WITH EIGHT w16 GUESTS SIDE BY SIDE** (2026-12-14, two `--repeat 16 -j 8` runs; 1 of 239 recorded runs before; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`paint_test.py`'s `a 48-step drag of a gradient's end lands within a second` FAILED 1 RUN IN 2 at 464c4212** (2026-11-17, `gui_regress.py` with eight other tools) -- details in test-flakes-details.md
 - [ ] **`folder_options_test.py`'s double-click speed checks (`at Very fast, presses 450 ms apart are two clicks`, `at Very slow, they are a double click`) FAIL UNDER LOAD SINCE THE CHORD WORK** -- details in test-flakes-details.md
 - [ ] **`input_test.py`'s `a 400 ms hold is a hold` FAILS ABOUT 2 RUNS IN 25** (`test_history.py`: e2636486 2026-11-05 and 8488ad23+ 2026-11-12, both in a full `gui_regress.py`) -- details in test-flakes-details.md
