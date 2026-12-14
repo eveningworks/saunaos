@@ -74,10 +74,14 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 - **`gen_roadmap.py`** -- keeps `docs/roadmap/roadmap.md` to the work NOT yet
   built. `--write` moves every ticked (`- [x]`) item to
   `docs/roadmap/roadmap-done.md` under the same `##`/`###` headings, moves the
-  `docs/roadmap/roadmap-details.md` block about it to
-  `docs/roadmap/roadmap-details-done.md`, writes each section's `*N done -- ...*`
-  pointer and the "At a glance" table, and refreshes Next up.
-  `check_docs.py` runs it with `--check`.
+  block about it from its `docs/roadmap/details/` file (one per roadmap
+  `##` group; a new item's details go in its group's file) to
+  `docs/roadmap/roadmap-details-done.md`, relative links rewritten, writes
+  each section's `*N done -- ...*` pointer and the "At a glance" table,
+  refreshes Next up, and rewrites the list in `docs/roadmap/roadmap-details.md`
+  -- every heading of every details file, each naming its file, under a
+  hand-written preamble; files in the roadmap's group order by their
+  `# Roadmap details: GROUP` title. `check_docs.py` runs it with `--check`.
 
   **THE TRAP: a details block moves on a fuzzy title match** (the
   loose rule `check_docs.py` uses for "a reader can find it"). A block

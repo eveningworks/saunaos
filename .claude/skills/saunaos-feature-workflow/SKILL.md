@@ -78,7 +78,7 @@ reader pays for them). Each long one opens with its list of sections
    MESSAGE is problem, then change, then every file with a note, plus a
    `Release-note:` trailer for anything a person can see or do. A new
    command needs its `docs/commands/` page in the same change. Roadmap
-   items are one line (detail in `roadmap-details.md`, same title);
+   items are one line (detail in its group's `docs/roadmap/details/` file, same title);
    urgency is `**NEXT**` + `gen_next_up.py`; a shipped item is ticked,
    then `gen_roadmap.py --write` moves it to `roadmap-done.md`. A `docs/decisions.md` entry
    only for a "why this way" a future session would re-litigate. **When

@@ -2,7 +2,8 @@
 
 What is built, what is not, and **the order to build it in**. Every item
 is one line; the reasoning, the measurements and the reproductions live
-in [roadmap-details.md](roadmap-details.md), keyed by the same headings.
+in `details/`, one file per `##` group below, keyed by the same headings
+-- [roadmap-details.md](roadmap-details.md) names the file for each.
 
 **Phases 1-4 are a dependency chain** -- each needs the one before it,
 so they answer "what next". **The tracks below them do not depend on the

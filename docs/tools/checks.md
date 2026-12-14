@@ -54,7 +54,7 @@ naming what it found; it is in the gate the moment it is saved.
   rule this file already stated and nothing verified; it is deliberately
   a NAME check, so it says a tool is mentioned, not that what is written
   about it is still true. It does NOT flag `Milestone N` in prose
-  (historical, and `docs/roadmap/roadmap-details.md` ends with a legend for
+  (historical, and `docs/roadmap/details/legend.md` is a legend for
   those); the noise would be what stopped anyone running it. In
   `preflight.sh` and CI.
 

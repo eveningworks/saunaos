@@ -95,9 +95,10 @@
 
 The long form of the items in [roadmap-done.md](roadmap-done.md): the
 reasoning, measurements and reproductions behind work that is BUILT.
-Moved here from [roadmap-details.md](roadmap-details.md), block by
-block, by `tools/gen/gen_roadmap.py --write` when the item it describes
-was ticked -- the newest moves at the end. A block may still be edited
+Moved here from a file in `details/` (index:
+[roadmap-details.md](roadmap-details.md)), block by block, by
+`tools/gen/gen_roadmap.py --write` when the item it describes was
+ticked -- the newest moves at the end. A block may still be edited
 here; keep its heading matching its item.
 
 ### Memory protection hardening
