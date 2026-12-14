@@ -900,24 +900,29 @@ static void gpm_null(struct cpu16 *c, int s, uint16_t sel) {
 // A segment load in the program's own protected mode: its table's entry read into the register's hidden
 // descriptor now, checked as a 386 checks it -- SS at exactly CPL, data and readable code no more
 // privileged than CPL and the selector's RPL (conforming code is readable from any level).
-static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
+// QUIET: a load that would fault changes nothing and raises nothing (-1), for translated code to leave
+// before the instruction and the interpreter to raise it (cpu16_gpm_sreg()).
+static int gpm_load_q(struct cpu16 *c, int s, uint16_t sel, int quiet) {
     char why[80];
     struct cpu16_desc was = c->rm[s];
     uint16_t was_sel = c->sreg[s];
     if (!(sel & 0xFFFC)) {                         // the null selector: legal until used, but never in SS
-        if (s == S_SS) { fault_err(c, FAULT_GP, 0, "loading the null selector into SS"); return -1; }
+        if (s == S_SS) { if (!quiet) fault_err(c, FAULT_GP, 0, "loading the null selector into SS"); return -1; }
         gpm_null(c, s, sel);
         return 0;
     }
     const uint8_t *e = gpm_entry(c, sel);
     uint8_t acc = e ? e[5] : 0;
     int code = acc & 8, ok = e && (acc & 0x10) && (s == S_SS ? !code && (acc & 2) : !code || (acc & 2));
+    unsigned dpl = acc >> 5 & 3, rpl = sel & 3, eff = rpl > c->cpl ? rpl : c->cpl;
+    if (quiet && (!ok || (s == S_SS ? rpl != c->cpl || dpl != c->cpl : !(code && (acc & 4)) && dpl < eff) ||
+                  !(acc & 0x80)))
+        return -1;
     if (!ok) {
         snprintf(why, sizeof why, "loading selector %04x into a segment register", sel);
         fault_err(c, FAULT_GP, sel & 0xFFFC, why);
         return -1;
     }
-    unsigned dpl = acc >> 5 & 3, rpl = sel & 3, eff = rpl > c->cpl ? rpl : c->cpl;
     if (s == S_SS ? rpl != c->cpl || dpl != c->cpl : !(code && (acc & 4)) && dpl < eff) {
         snprintf(why, sizeof why, "loading selector %04x (DPL %u) into a segment register at CPL %u", sel, dpl, c->cpl);
         fault_err(c, FAULT_GP, sel & 0xFFFC, why);
@@ -936,6 +941,10 @@ static int gpm_load(struct cpu16 *c, int s, uint16_t sel) {
     if (s == S_SS) c->trap_skip = 1;
     return 0;
 }
+
+static int gpm_load(struct cpu16 *c, int s, uint16_t sel) { return gpm_load_q(c, s, sel, 0); }
+
+int cpu16_gpm_sreg(struct cpu16 *c, int s, uint16_t sel) { return gpm_load_q(c, s, sel, 1); }
 
 int cpu16_pm_sreg_to(struct cpu16 *c, int s, uint16_t sel) {
     const struct cpu16_desc *d = desc_of(c, sel);
@@ -1996,6 +2005,23 @@ static int io_allowed(struct cpu16 *c, uint16_t port, unsigned size) {
     return 0;
 }
 
+int cpu16_port(struct cpu16 *c, uint16_t port, int w, int out) {
+    if (!c->io || c->vm || (c->gpm && c->cpl > iopl(c))) return 0;   // no ports, or the TSS's bitmap: io_allowed()
+    c->fault_cs = c->sreg[S_CS];                  // a fault the device raises is this instruction's (step_insn())
+    c->fault_ip = c->ip;
+    c->fault_sp = c->r[R_SP].e;
+    uint32_t v = out ? reg_get(c, R_AX, w) : 0;
+    cpu16_x87_park(c);
+    if (c->io(c, port, wbits(w) / 8, out, &v) < 0 || c->fault) return 1;
+    if (!out) reg_set(c, R_AX, w, v);
+    return 1;
+}
+
+void cpu16_popf(struct cpu16 *c, uint32_t v, int o32) {
+    c->flags = popped_flags(c, v);
+    if (o32) c->ac = !c->cpu386 && (v >> 18 & 1);   // a 386's AC does not hold
+}
+
 static int cond(struct cpu16 *c, int cc) {
     uint16_t f = c->flags;
     int r;
@@ -2035,16 +2061,18 @@ int cpu16_movs(struct cpu16 *c, int w, int a32, int rep, int src) {
     uint64_t len = n * sz, span = len - sz, top = a32 ? 0xFFFFFFFFu : 0xFFFFu;
     uint32_t si = a32 ? get32(c, R_SI) : c->r[R_SI].w, di = a32 ? get32(c, R_DI) : c->r[R_DI].w;
     int back = (c->flags & F_DF) != 0;
-    // AN INDEX THAT WRAPS, AND RANGES THAT OVERLAP, ARE THE LOOP'S: a 16-bit SI wraps at 64 KiB, and
-    // an overlap copied element by element is not memmove()'s answer (REP MOVSB repeats a pattern).
+    // AN INDEX THAT WRAPS, AND RANGES THAT OVERLAP AHEAD OF THE COPY, ARE THE LOOP'S: a 16-bit SI wraps
+    // at 64 KiB, and a destination the copy runs INTO (above the source going forward, below it going
+    // back) is not memmove()'s answer -- REP MOVSB repeats a pattern. One it runs away from is: each
+    // element is read before any store reaches it (WIN386 moves its lists down so, millions a minute).
     if (len > 0xFFFFFFFFu || (back ? si < span || di < span : si + len - 1 > top || di + len - 1 > top)) return 0;
     uint8_t *sp = seg_run(c, src, back ? si - (uint32_t)span : si, len, 0);
     uint8_t *dp = seg_run(c, S_ES, back ? di - (uint32_t)span : di, len, 1);
-    if (!sp || !dp || (sp < dp + len && dp < sp + len)) return 0;
+    if (!sp || !dp || (sp < dp + len && dp < sp + len && (back ? dp < sp : dp > sp))) return 0;
     if (c->mmio_on && (cpu16_mmio_hit(c, sp, (uint32_t)len) >= 0 || cpu16_mmio_hit(c, dp, (uint32_t)len) >= 0))
         return 0;                                         // a device window: its accesses one at a time
     if (c->jit_lines) cpu16_jit_store(c, dp, (uint32_t)len);
-    memcpy(dp, sp, len);
+    memmove(dp, sp, len);
     uint32_t d = back ? (uint32_t)-len : (uint32_t)len;
     if (a32) {
         set32(c, R_SI, si + d);

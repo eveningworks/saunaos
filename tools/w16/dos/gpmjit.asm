@@ -12,6 +12,16 @@
 ;  - the 32-bit loop's case again in 16-bit code, whose blocks read their segments as they run
 ;  - in 16-bit code, a MOV SS the translated block called out, then POPF setting TF: the trap still comes
 ;    after the next instruction, not held back by the MOV SS
+;  - a 32-bit loop switching DS between two segments each pass, null between them, a block for each
+;    (jit16_sreg()'s status 3: on through the jump cache). An SMSW under the null DS ends a block, so the
+;    dispatcher enters the next one, whose prologue has no base for DS: the block after it loads its own
+;    on the way in (b->reseg), or would read through none
+;  - a 16-bit loop reloading ONE selector each pass while its entry moves halfway: every load reads the table
+;  - a translated load of a selector marked not present on the last pass: one #NP, at that MOV
+;  - OUT and IN in a hot loop, CMOS's index then its data (jit16_port()), immediate and DX forms
+;  - first, in real mode, REP MOVSB over overlapping bytes: down by one (each byte read before it is
+;    written over), forward over the next ones (a fill: each byte read after it was written), and up by
+;    one going backward
 ; Prints "GPMJIT OK" and ends with 0, or names the step that failed and ends with 1.
         bits 16
         cpu 386
@@ -25,11 +35,46 @@ SEL_MOV32 equ 28h                       ; 32-bit data, moved from buf_a to buf_b
 SEL_MOV16 equ 30h                       ; 16-bit data, the same
 SEL_RTN equ 38h                         ; 32-bit code, moved from rtn_a to rtn_b
 SEL_ALT equ 40h                         ; 32-bit data, moved to bump desc_gen
+SEL_NP equ 48h                          ; 32-bit data, marked not present on np32's last pass
 N equ 200
+NS equ 1000                             ; swap32's passes: its four blocks become hot one after another
 
 start:  mov ah, 4Ah
         mov bx, 1000h
         int 21h
+        cld                             ; overlapping copies, element by element as a 386 makes them
+        mov si, mv_a + 1                ; "ABCDEFGH" one down: "BCDEFGHH"
+        mov di, mv_a
+        mov cx, 7
+        rep movsb
+        cmp dword [mv_a], "BCDE"
+        jne .mv
+        cmp dword [mv_a + 4], "FGHH"
+        jne .mv
+        mov si, mv_a                    ; ...its first byte forward over the next seven: "BBBBBBBB"
+        mov di, mv_a + 1
+        mov cx, 7
+        rep movsb
+        cmp dword [mv_a], "BBBB"
+        jne .mv
+        cmp dword [mv_a + 4], "BBBB"
+        jne .mv
+        std                             ; "ABCDEFGH" one up, backward: "AABCDEFG"
+        mov si, mv_b + 6
+        mov di, mv_b + 7
+        mov cx, 7
+        rep movsb
+        cld
+        cmp dword [mv_b], "AABC"
+        jne .mv
+        cmp dword [mv_b + 4], "DEFG"
+        je .mv_ok
+.mv:    mov dx, s_movs
+        mov ah, 9
+        int 21h
+        mov ax, 4C01h
+        int 21h
+.mv_ok:
         mov [rm_far + 2], cs
         xor eax, eax
         mov ax, cs
@@ -193,6 +238,28 @@ pm32:   mov ax, SEL_D32
         cmp dword [traps], N * 2
         jb fail32
 
+        mov word [cur], s_swap          ; DS switched between two segments inside one hot loop
+        mov eax, buf_a
+        call mov32
+        mov ax, SEL_D32
+        mov ds, ax
+        call swap32
+        cmp ebx, NS * (1 + 7)
+        jne fail32
+
+        mov word [cur], s_np            ; a translated load of a selector gone not present: #NP there
+        mov dword [nps], 0
+        call np32
+        cmp dword [nps], 1
+        jne fail32
+        cmp dword [np_eip], ..@np_at
+        jne fail32
+
+        mov word [cur], s_io            ; OUT and IN translated: CMOS's index, then its data
+        call io32
+        cmp ebx, N * (80h + 02h)
+        jne fail32
+
         jmp SEL_C16:pm16
 fail32: jmp SEL_C16:back16
 
@@ -213,6 +280,71 @@ sum32:  xor ebx, ebx
         dec ecx
         jnz .l
         ret
+
+; EBX = NS times the dword at SEL_MOV32:0 and the one at SEL_D32:seven, DS switched between them each
+; pass, through the null selector, as WIN386 does.
+swap32: xor ebx, ebx
+        mov ecx, NS
+.w:     mov ax, SEL_MOV32
+        mov ds, ax
+        add ebx, [0]
+        xor ax, ax
+        mov ds, ax
+        smsw ax                         ; the interpreter's: a block made under DS null runs next
+        mov ax, SEL_D32
+        mov ds, ax
+        add ebx, [seven]
+        dec ecx
+        jnz .w
+        ret
+
+; N loads of SEL_NP into FS; before the last its entry is marked not present: one #NP, at ..@np_at.
+np32:   mov ecx, N
+.p:     cmp ecx, 1
+        jne .q
+        and byte [gdt + SEL_NP + 5], 7Fh
+.q:     mov ax, SEL_NP
+..@np_at:
+        mov fs, ax
+        dec ecx
+        jnz .p
+        or byte [gdt + SEL_NP + 5], 80h
+        mov ax, SEL_D32
+        mov fs, ax
+        ret
+
+; EBX = N times CMOS's 15h and 16h (base memory: 80h, 02h), the first through IN AL, imm8 and the second
+; through IN AL, DX.
+io32:   xor ebx, ebx
+        mov ecx, N
+        mov dx, 71h
+.i:     mov al, 15h
+        out 70h, al
+        in al, 71h
+        movzx eax, al
+        add ebx, eax
+        mov al, 16h
+        out 70h, al
+        in al, dx
+        movzx eax, al
+        add ebx, eax
+        dec ecx
+        jnz .i
+        ret
+
+; #NP (vector 0Bh): counted, its EIP kept, and the MOV FS, AX that raised it (2 bytes) stepped over.
+np_trap: push ds
+        push eax
+        mov ax, SEL_D32
+        mov ds, ax
+        inc dword [nps]
+        mov eax, [esp + 12]             ; EIP, under EAX, DS and the error code
+        mov [np_eip], eax
+        add dword [esp + 12], 2
+        pop eax
+        pop ds
+        add esp, 4                      ; the error code
+        iretd
 
 ; EDX = the sum of N far calls' EAX.
 calls:  xor edx, edx
@@ -291,6 +423,15 @@ pm16:   mov ax, SEL_D16
         call sum16
         cmp bx, N * 3
         jne back16
+
+        mov word [es:cur], s_same       ; one selector reloaded each pass while its entry moves halfway
+        mov eax, [es:cs_lin]
+        add eax, buf_a
+        mov si, gdt + SEL_MOV16
+        call set_lin16
+        call same16
+        cmp bx, N / 2 * 1 + N / 2 * 3
+        jne back16
         mov word [es:cur], s_ok
 
 back16: mov ax, SEL_D16                 ; 64 KiB, 16-bit, before PE goes
@@ -328,6 +469,25 @@ sum16:  xor bx, bx
         jnz .l
         ret
 
+; BX = the word at SEL_MOV16:0 N times, SEL_MOV16 loaded again each pass and its entry moved to buf_b
+; after the first half.
+same16: xor bx, bx
+        mov cx, N
+.l:     mov ax, SEL_MOV16
+        mov ds, ax
+        add bx, [0]
+        cmp cx, N / 2 + 1
+        jne .n
+        push bx
+        mov eax, [es:cs_lin]
+        add eax, buf_b
+        mov si, gdt + SEL_MOV16
+        call set_lin16
+        pop bx
+.n:     dec cx
+        jnz .l
+        ret
+
 ; The GDT entry at SI based at EAX, through ES.
 set_lin16:
         mov [es:si + 2], ax
@@ -355,9 +515,12 @@ gdt:    dq 0
         dw 000Fh, 0, 9200h, 0000h       ; 30h: 16-bit data, the same
         dw 000Fh, 0, 9A00h, 0040h       ; 38h: 32-bit code, at rtn_a then rtn_b
         dw 000Fh, 0, 9200h, 0040h       ; 40h: 32-bit data, 16 bytes, moved
+        dw 000Fh, 0, 9200h, 0040h       ; 48h: 32-bit data, 16 bytes, made not present
 gdt_end:
 idt:    dq 0
         dw trap1, SEL_C32, 8E00h, 0     ; 01h: single-step, a 386 interrupt gate
+        times 9 dq 0                    ; 02h-0Ah
+        dw np_trap, SEL_C32, 8E00h, 0   ; 0Bh: segment not present
 idt_end:
 gdtr:   dw gdt_end - gdt - 1
         dd 0
@@ -372,6 +535,11 @@ traps   dd 0
 traps16 dd 0
 tf_once db 0
 cur     dw 0
+nps     dd 0
+np_eip  dd 0
+seven   dd 7
+mv_a    db "ABCDEFGH"
+mv_b    db "ABCDEFGH"
         align 16
 buf_a   dd 1, 0, 0, 0
 buf_b   dd 3, 0, 0, 0
@@ -385,3 +553,8 @@ s_iopl  db "GPMJIT: PUSHFD keeps IOPL", 13, 10, "$"
 s_tf    db "GPMJIT: single-step traps", 13, 10, "$"
 s_skip  db "GPMJIT: a trap after a called-out MOV SS", 13, 10, "$"
 s_d16   db "GPMJIT: DS reloaded with a moved entry, 16-bit", 13, 10, "$"
+s_swap  db "GPMJIT: DS switched between two segments in a hot loop", 13, 10, "$"
+s_np    db "GPMJIT: #NP from a translated segment load", 13, 10, "$"
+s_io    db "GPMJIT: OUT and IN translated", 13, 10, "$"
+s_same  db "GPMJIT: one selector reloaded while its entry moves, 16-bit", 13, 10, "$"
+s_movs  db "GPMJIT: REP MOVSB over overlapping bytes", 13, 10, "$"

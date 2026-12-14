@@ -219,7 +219,7 @@ r/m), every one back through the epilogue, `jit16_run()`'s loop,
   descriptors, so the guard that let the first block run holds for the
   second.
 - **An indirect exit** calls `jit16_lookup()`, which answers from a
-  4096-entry direct-mapped JUMP CACHE (QEMU's `tb_jmp_cache`, its
+  direct-mapped JUMP CACHE (`JIT_JC_BITS`; QEMU's `tb_jmp_cache`, its
   `lookup_and_goto_ptr`): a block run lately at that EIP and CS, live,
   made for these selectors, its descriptors checked at this `desc_gen`.
   A hit is jumped into; a miss leaves to the dispatcher, which fills the
@@ -894,10 +894,12 @@ under paging" -- what it measured and why each choice).
 - **Chained only within a linear page under paging** (`link()`), QEMU's
   goto_tb rule; a TLB flush bumps `desc_gen`, which the jump cache
   already checks. Under paging the jump cache is indexed by the linear
-  address, a page's starts in one run of 64 slots (QEMU's tb_jmp_cache
-  hash), so INVLPG empties that page's run and the one before
-  (`jit16_invlpg()`) and the fetch window, not the whole cache
-  (2026-12-13). Entering and leaving V86 mode bumps nothing: blocks, the
+  address, a page's starts in one run of slots (`JIT_JC_PAGE_BITS`;
+  QEMU's tb_jmp_cache hash), so INVLPG empties that page's run and the
+  one before (`jit16_invlpg()`) and the fetch window, not the whole cache
+  (2026-12-13). Runs of 64 slots evicted each other inside WIN386's hot
+  ring-0 pages -- 38 million of 60 million misses were two starts of one
+  page in one slot; runs of 256 left 5.6 million (2026-12-14). Entering and leaving V86 mode bumps nothing: blocks, the
   jump cache and `c->jseg` are kept per mode (`jit_mode()`), and one
   value may be a paragraph and a selector in turn.
 - **V86 mode is real mode** but for CLI, STI, PUSHF, POPF, IRET, INT n
@@ -907,6 +909,52 @@ under paging" -- what it measured and why each choice).
   runs a step behind the interpreter per trap.
 - **Tested** by `tools/w16/dos/pgjit.asm`, every step after 200 passes of
   its code, each mechanism with a positive control.
+
+### WIN386's segment loads, far transfers, POPF and ports in a block -- BUILT 2026-12-14
+
+A profile of WfW's first 23 emulated seconds after the round above put
+20% of the host's time in translated code: 60 million call-outs, 20
+million blocks ending at a far transfer, and a REP MOVS the copy in one
+piece refused 3.7 million times (`docs/design/dos-design/win311.md`,
+"Windows 3.11's speed, round 2"). What QEMU does for each is a helper
+with no decoding, and `lookup_and_goto_ptr` after anything that ends
+the TB; this follows it.
+
+- **Segment loads in the program's own protected mode** (`pm_sreg()`,
+  `jit16_sreg()`): MOV, POP, LES and its kin load through
+  `cpu16_gpm_sreg()`, `gpm_load()` asked QUIETLY -- a load that would
+  fault changes nothing and raises nothing, the block leaves before it
+  (status 2) and the interpreter raises the #GP, #NP or #SS. The
+  program's tables are read at every load, even for the selector the
+  register holds: the inline skip w16's own mode takes is not taken.
+- **A 32-bit block whose DS or SS becomes another segment goes on
+  through the jump cache** (status 3, `exit_r9()`) to the block made for
+  it, instead of the dispatcher -- WIN386's ring 0 switches DS between
+  null, its flat selector and a VM's segment millions of times a minute.
+- **A lookup enters past the bases' loads** (`b->reseg`, the prologue's
+  `mov r12`/`r14`): a body entered through the cache keeps the r12 of
+  the last block the dispatcher entered, and one made under a null DS
+  loads none. The trap: `gpmjit.asm` saw no difference until an SMSW
+  ended a block under the null DS, so that the dispatcher entered the
+  next one -- a lookup's r12 is otherwise always the arena's.
+- **Far transfers there** (`pm_far_op()`, `jit16_far()`): IRET, RETF, far
+  CALL and JMP, INT n, each the interpreter's from inside the block,
+  which then goes on through the jump cache into any ring, size or V86
+  mode -- the lookup keys on all of it. No nested run can happen there:
+  `gpm_int()` goes through the program's IDT.
+- **POPF** pops inline and masks through `cpu16_popf()` (IOPL and IF kept
+  above CPL 0), leaving if TF came on. **IN and OUT** are
+  `jit16_port()`: the access itself, the time first added as a call-out
+  adds it; where the TSS's I/O bitmap decides -- V86 mode, an outer ring
+  above IOPL -- it is `jit16_callout()`'s.
+- **Not done**: the far transfers' own cost, 289 host cycles each in the
+  interpreter, 16.7 million in 23 seconds; FS and GS operands in a
+  32-bit block (4.6 million call-outs); WIN386's ARPL breakpoints, which
+  fault by design.
+- **Tested** by `tools/w16/dos/gpmjit.asm`, seven positive controls, all
+  red: DS switched through null in a hot loop, one selector reloaded
+  while its entry moves, #NP at a translated load, OUT then IN of CMOS,
+  POPF setting TF, and REP MOVSB over overlapping bytes both ways.
 
 ## The oracle
 

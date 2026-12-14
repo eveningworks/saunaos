@@ -456,6 +456,16 @@ int cpu16_load_sreg(struct cpu16 *c, int s, uint16_t sel);
 // the selector the register would take (`sel`, or 0 for a client's stale copy of one it freed), or -1
 // for a load that faults. Never CS.
 int cpu16_pm_sreg_to(struct cpu16 *c, int s, uint16_t sel);
+// ...in the program's own protected mode (gpm): loaded from its tables as cpu16_load_sreg() loads it, or
+// -1 for a load that would fault, with nothing changed and no fault raised. Never CS.
+int cpu16_gpm_sreg(struct cpu16 *c, int s, uint16_t sel);
+
+// IN or OUT of AL, AX or EAX (`w` 0, 1, 2) for translated code, as the interpreter does it: 1 done (a
+// fault the device raised in c->fault), 0 not done -- no ports, or a privilege that reads the TSS's
+// I/O bitmap, the interpreter's.
+int cpu16_port(struct cpu16 *c, uint16_t port, int w, int out);
+// POPF's popped value `v` into FLAGS (and a POPFD's AC), masked as the mode masks it.
+void cpu16_popf(struct cpu16 *c, uint32_t v, int o32);
 
 // FLAGS as real mode keeps a popped or restored word: a 386's bits, IOPL and NT included, and IOPL 3
 // whatever `f` says while real mode looks like V86 (`v86`); in real V86 mode (`vm`) the monitor's

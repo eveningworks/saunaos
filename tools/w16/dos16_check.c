@@ -719,6 +719,7 @@ static int run_file(int argc, char **argv) {
                (unsigned long long)js->runs, (unsigned long long)js->links, (unsigned long long)js->lookup_hit,
                (unsigned long long)js->lookup_miss);
     if (js && jit_stats) printf("jit %llu MOVS copied in one piece\n", (unsigned long long)js->movs);
+    if (js && jit_stats) printf("jit %llu IN and OUT done in a block\n", (unsigned long long)js->ports);
     if (js && jit_stats) printf("jit %llu wait loops passed idle\n", (unsigned long long)js->waits);
     if (js && jit_stats)
         printf("jit %llu far transfers in 16-bit protected mode taken in a block, %llu left to the interpreter, "

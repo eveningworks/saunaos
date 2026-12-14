@@ -456,6 +456,8 @@ struct seg { int ok, arena, down; uint32_t limit, top, k; uint64_t base; int reg
 
 struct fix { uint32_t at, insn; };
 
+#define JIT_LSTUBS 8                 // a block's ends' stubs: each indirect exit takes one (exit_r9())
+
 struct jx {
     struct cpu16 *c;
     int b16;                         // 16-bit code: c->jseg's segments, SP, IP wrapping at 64 KiB
@@ -476,9 +478,12 @@ struct jx {
     uint32_t cs_limit;
     uint32_t insn, ip, next;         // the instruction being made: its index, EIP, the next EIP
     uint32_t start_ip, body;         // the block's EIP, and where its code after the prologue begins
+    uint32_t reseg;                  // ...and where the prologue loads the segments' bases (jit16_lookup())
     uint32_t fit_at, full_at;        // the length the entry check adds, and its JA to the stub that runs none
     struct jblock *b;                // the block being made: its exits' stubs name it in c->jit_from
-    struct lstub { uint32_t at[2]; int n; uint32_t ip; int set_ip, idx; } ls[4];   // the ends' stubs
+    // The ends' stubs, and past them a scratch one stub() hands out when they run out: the instruction is
+    // undone (e->bad), and a jump site written into a live stub would outlive it.
+    struct lstub { uint32_t at[2]; int n; uint32_t ip; int set_ip, idx; } ls[JIT_LSTUBS + 1];
     int nls;
     struct jexit ex[JIT_EXITS];      // its direct exits that may be chained
     int nexit;
@@ -581,7 +586,11 @@ static void mark_early(struct em *e) {
 // `ip` when set_ip, c->jit_from to this block with exit `idx` (0xFF: none to chain), and back to
 // the dispatcher with r15 holding the count.
 static struct lstub *stub(struct jx *x, uint32_t ip, int set_ip, int idx) {
-    if (x->nls == (int)(sizeof x->ls / sizeof x->ls[0])) { x->e.bad = 1; return &x->ls[0]; }
+    if (x->nls == JIT_LSTUBS) {
+        x->e.bad = 1;
+        x->ls[JIT_LSTUBS] = (struct lstub){ { 0, 0 }, 0, 0, 0, 0 };
+        return &x->ls[JIT_LSTUBS];
+    }
     struct lstub *s = &x->ls[x->nls++];
     *s = (struct lstub){ { 0, 0 }, 0, ip, set_ip, idx };
     return s;
@@ -886,7 +895,7 @@ static int pop_rm_ok(const struct jop *o) {
 // w16's OWN PROTECTED MODE'S SEGMENT LOADS -- MOV, POP and LES and its kin, never into CS -- which pm_sreg()
 // does with jit16_sreg(); a POP of the stack's own width only.
 static int pm_sreg_op(const struct jx *x, const struct jop *o) {
-    if (x->real || x->c->gpm) return 0;
+    if (x->real) return 0;
     // dispatch-ok: the segment loads, a set the 386 fixed in 1985.
     switch (o->op) {
     case 0x07: case 0x17: case 0x1F: case 0x1A1: case 0x1A9: return x->b16 ? o->o16 : !o->o16;
@@ -898,12 +907,13 @@ static int pm_sreg_op(const struct jx *x, const struct jop *o) {
 
 // ...and its CLI, STI and a word's POPF, which only set FLAGS there: an interrupt comes between runs
 // (cpu16.c's run()), and w16's protected mode makes no IOPL check. The program's own protected mode
-// (gpm) takes CLI and STI too, which the interpreter does no differently there; its POPF keeps IOPL
-// and NT (fmask()), so stays the interpreter's.
+// (gpm) takes CLI and STI too, which the interpreter does no differently there, and POPF of either
+// size, masked by cpu16_popf() as the interpreter masks it (IOPL and IF kept above CPL 0).
 static int pm_flags_op(const struct jx *x, const struct jop *o) {
     if (x->real) return 0;
     if (o->op == 0xFA || o->op == 0xFB) return !x->outer;   // an outer ring's: #GP above IOPL, the interpreter's
-    return !x->c->gpm && o->op == 0x9D && x->b16 && o->o16;
+    if (x->c->gpm) return o->op == 0x9D && (x->b16 || !o->o16);   // a 32-bit block pops dwords (pop_slot())
+    return o->op == 0x9D && x->b16 && o->o16;
 }
 
 // supported() for 16-bit code, whose memory operands may name any segment register (c->jseg says
@@ -949,10 +959,19 @@ static int supported16(const struct jop *o, int real) {
 // w16's OWN PROTECTED MODE'S FAR TRANSFERS in 16-bit code, which pm_far() hands the interpreter and
 // then goes on from: far CALL and JMP, direct and through memory, RETF, IRET, and INT n and INT3 where
 // `intr` only delivers -- in 32-bit code INT n and INT3 alone. A direct one into a thunk is left out at
-// once, as jit16_far() would decline it.
+// once, as jit16_far() would decline it. THE PROGRAM'S OWN PROTECTED MODE's (gpm) go the same way in
+// code of either size, the interpreter doing each whole: WIN386's IRETs, RETFs, far CALLs and INTs.
 static int pm_far_op(const struct jx *x, const struct jop *o) {
     const struct cpu16 *c = x->c;
-    if (x->real || c->gpm) return 0;
+    if (x->real) return 0;
+    if (c->gpm) {                                            // all of them the interpreter's (jit16_far())
+        // dispatch-ok: the far transfers, a set the 386 fixed in 1985.
+        switch (o->op) {
+        case 0x9A: case 0xEA: case 0xCA: case 0xCB: case 0xCF: case 0xCC: case 0xCD: return 1;
+        case 0xFF: return (o->reg == 3 || o->reg == 5) && o->mod != 3;
+        }
+        return 0;
+    }
     if (!x->b16) return (o->op == 0xCC || o->op == 0xCD) && c->intr_delivers;
     // dispatch-ok: the far transfers, a set the 386 fixed in 1985.
     switch (o->op) {
@@ -1293,8 +1312,19 @@ static void window_callout(struct jx *x, int op, int ended) {
 }
 
 // The instruction at `p` (prefixes, then opcode `op`) handed to the interpreter -- a MOVS to
-// jit16_movs(), which copies it in one piece when it can, with its shape decoded here.
+// jit16_movs(), which copies it in one piece when it can, and IN and OUT to jit16_port(), which does
+// the port's access, each with its shape decoded here.
 static void callout(struct jx *x, uint32_t next, int op, const uint8_t *p, uint32_t n) {
+    if ((op >= 0xE4 && op <= 0xE7) || (op >= 0xEC && op <= 0xEF)) {
+        uint32_t k = 0;
+        int o32 = !x->b16;
+        for (; k < n && p[k] != op; k++)
+            if (p[k] == 0x66) o32 = x->b16;                  // one 66 or several: the other size
+        uint32_t how = (uint32_t)op << 24 | (uint32_t)(op & 1 ? 1 + o32 : 0) << 16 |
+                       (op & 2 ? JIT_PORT_OUT : 0) | (op & 8 ? JIT_PORT_DX : (k + 1 < n ? p[k + 1] : 0));
+        callout_to(x, next, how, jit16_port);
+        return;
+    }
     if (op != 0xA4 && op != 0xA5) { callout_to(x, next, (uint32_t)op, jit16_callout); return; }
     int o32 = !x->b16, a32 = !x->b16, rep = 0, seg = S_DS;
     for (uint32_t k = 0; k < n && p[k] != op; k++) {
@@ -1459,7 +1489,7 @@ static int pm_far(struct jx *x, const struct jop *o) {
     struct em *e = &x->e;
     struct loc l = { 0, OFF_IP, 0 };
     int op = o->op, call = op == 0x9A || (op == 0xFF && o->reg == 3);
-    if (!o->o16 || op == 0xCF || op == 0xCC || op == 0xCD) {
+    if (!o->o16 || op == 0xCF || op == 0xCC || op == 0xCD || x->c->gpm) {
         callout_to(x, x->next, 0, jit16_far);
     } else {
         if (op == 0xCA || op == 0xCB) {
@@ -1538,7 +1568,7 @@ static int pm_sreg(struct jx *x, const struct jop *o) {
         after = x->b16 && !x->ssbig ? JIT_SREG_SP16 : JIT_SREG_SP32;
     }
     uint32_t slow = 0, done = 0;
-    if (x->b16) {
+    if (x->b16 && !x->c->gpm) {                              // the program's own tables are read at every load
         struct loc sel = { 0, OFF_JSEG_SEL(s), 0 }, reach = { 0, s == S_SS ? OFF_JSEG_WEND(s) : OFF_JSEG_REND(s), 0 };
         op1(e, 1, 0x39, RDX, &sel);                          // cmp [jseg_sel], dx
         b1(e, 0x0F); b1(e, 0x85); b4(e, 0);                  // jne: another selector
@@ -1564,6 +1594,14 @@ static int pm_sreg(struct jx *x, const struct jop *o) {
     b1(e, 0x41); b1(e, 0xB8); b4(e, x->next);                // mov r8d, next
     b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_sreg);   // mov rax, jit16_sreg
     b1(e, 0xFF); b1(e, 0xD0);                                // call rax
+    if (!x->b16 && x->c->gpm && (s == S_DS || s == S_SS)) {
+        b1(e, 0x83); b1(e, 0xF8); b1(e, 3);                  // cmp eax, 3: on through the jump cache
+        b1(e, 0x0F); b1(e, 0x85); b4(e, 0);                  // jne
+        uint32_t other = pos(e) - 4;
+        op1(e, 2, 0x8B, R9, &at);                            // mov r9d, [ip]: next
+        exit_r9(x, x->insn + 1);
+        patch32(e, other, pos(e));
+    }
     leave_on_status(x);
     if (done) patch32(e, done, pos(e));
     return 1;
@@ -1578,6 +1616,19 @@ static int pm_flags(struct jx *x, const struct jop *o) {
         struct loc f = gflags();
         op1(e, 1, 0x81, o->op == 0xFA ? 4 : 1, &f);         // and / or word [flags]
         immw(e, 1, o->op == 0xFA ? (uint16_t)~F_IF : F_IF);
+        return 1;
+    }
+    if (x->c->gpm) {
+        if (!pop_slot(x, 0, 0, o->o16 ? 2 : 4)) return 0;
+        set_esp_r8(x);
+        b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);               // mov rdi, rbx
+        b1(e, 0x44); b1(e, 0x89); b1(e, 0xCE);               // mov esi, r9d
+        b1(e, 0xBA); b4(e, !o->o16);                         // mov edx, o32
+        b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)cpu16_popf);   // mov rax, cpu16_popf
+        b1(e, 0xFF); b1(e, 0xD0);                            // call rax
+        struct loc f = gflags();
+        op2(e, 2, 0x0F, 0xB7, R9, &f);                       // movzx r9d, word [flags]
+        leave_if_tf(x, R9, 0);
         return 1;
     }
     if (!pop_slot(x, 0, 0, 2)) return 0;
@@ -2541,6 +2592,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
     b1(e, 0x41); b1(e, 0x57);                                // push r15: five, so a call-out's stack is 16-aligned
     b1(e, 0x45); b1(e, 0x31); b1(e, 0xFF);                   // xor r15d, r15d
     b1(e, 0x48); b1(e, 0x89); b1(e, 0xFB);                   // mov rbx, rdi
+    x->reseg = pos(e);
     b1(e, 0x49); b1(e, 0xBC); b8(e, x->ds.base);             // mov r12, DS's base
     b1(e, 0x49); b1(e, 0xBD); b8(e, (uint64_t)(uintptr_t)c->jit_lines);   // mov r13, the lines
     b1(e, 0x49); b1(e, 0xBE); b8(e, x->ss.base);             // mov r14, SS's base
@@ -2707,6 +2759,7 @@ uint32_t jit16_translate(struct cpu16 *c, struct jblock *b, const uint8_t *host,
 
     b->entry = entry;                                        // the epilogue is in front of it
     b->body = x->body;
+    b->reseg = x->reseg;
     b->nexit = (uint8_t)x->nexit;
     for (int i = 0; i < x->nexit; i++) b->exit[i] = x->ex[i];
     // Without the list the code still reads its fields as it runs: a store there then drops it.

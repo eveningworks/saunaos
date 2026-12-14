@@ -47,6 +47,7 @@ struct jit16_stats {
                                 // a 16-bit block's reload of the selector already held not counted
     uint64_t sreg_declined;     // ...and left to the interpreter, which faults
     uint64_t waits;             // wait loops found waiting: a pass that changed nothing (jit16_spin())
+    uint64_t ports;             // IN and OUT a block did through jit16_port(), not counted in callout[]
 };
 
 // Turns the JIT on for `c` (whose linear arena, if any, is set already). `threshold`: how many

@@ -85,6 +85,8 @@ struct jblock {
     uint32_t gen;                    // c->desc_gen when the descriptors were last seen equal
     uint32_t entry;                  // the function's offset in its code (an epilogue comes first)
     uint32_t body;                   // ...and its first instruction's, past the prologue: a chained jump's way in
+    uint32_t reseg;                  // ...and the prologue's loads of DS's and SS's bases before it: a lookup's
+                                     // way in, from a block compiled for other ones (jit16_lookup())
     uint8_t *code;                   // its host code in the arena
     uint32_t (*fn)(struct cpu16 *c);
     struct jexit exit[JIT_EXITS];
@@ -131,9 +133,19 @@ uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp);
 // register and its c->jseg entry loaded, and what else the instruction writes -- `val` into SP or ESP
 // (POP), or into register `how >> 8` (LES) -- written with it. `how`: the register, the JIT_SREG_
 // shape << 4, JIT_SREG_BLOCK32 from a 32-bit block. 0: go on; 1: done, leave (a 32-bit block's DS or SS
-// changed, c->ip `next`); 2: nothing changed, the interpreter's (a load that faults). Reads no x87 and
-// runs no program code.
+// changed, c->ip `next`); 2: nothing changed, the interpreter's (a load that faults); 3: done, on at
+// `next` through the jump cache (the program's own protected mode's 32-bit block, DS or SS another
+// segment). The program's own protected mode (gpm) loads from its tables (cpu16_gpm_sreg()). Reads no
+// x87 and runs no program code.
 enum { JIT_SREG_MOV, JIT_SREG_SP16, JIT_SREG_SP32, JIT_SREG_R16, JIT_SREG_R32 };
+
+// IN or OUT from translated code, a call-out without the decoding (jit16_x86.c's callout()): `how` the
+// port (an immediate's), the size (0 byte, 1 word, 2 dword) << 16, JIT_PORT_OUT, JIT_PORT_DX (the port
+// in DX) and the opcode << 24. At a privilege the TSS's bitmap guards it is jit16_callout()'s. Returns
+// as jit16_callout().
+#define JIT_PORT_OUT 0x40000u
+#define JIT_PORT_DX  0x80000u
+uint32_t jit16_port(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done);
 #define JIT_SREG_BLOCK32 0x80u
 uint32_t jit16_sreg(struct cpu16 *c, uint32_t how, uint32_t sel, uint32_t val, uint32_t next);
 

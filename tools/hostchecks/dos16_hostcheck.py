@@ -163,7 +163,11 @@ What it asserts:
     tools/w16/dos/gpmjit.asm, its hot loops translated: a 32-bit and a 16-bit loop through DS reloaded with
     the same selector after the program moved its GDT entry -- straight, after DS held another, and after
     desc_gen moved while DS held it -- a far CALL to a moved code entry, PUSHFD's
-    IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out
+    IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out;
+    a 32-bit loop switching DS between two segments through the null selector, a block made under the
+    null DS entered by the dispatcher (an SMSW ends the one before), a 16-bit loop reloading one selector
+    while its entry moves, #NP from a translated load at that MOV, OUT and IN of CMOS's index and data,
+    and REP MOVSB over overlapping bytes both ways (the shift, and the fill that repeats a byte)
   - RINGS AND V86 MODE (cpu16.c's cpl and vm), under HIMEM alone, translated and interpreted alike:
     tools/w16/dos/v86mon.asm, a V86 monitor of its own -- ring 3 by IRETD, its #GPs (a ring-0 selector,
     CLI, a port the TSS's I/O bitmap refuses, INT through a DPL 0 gate) on ring 0's stack with ring 3's
@@ -1017,6 +1021,22 @@ CONTROLS = [
      "gpmjit"),
     ("a called-out MOV SS holds back a later trap", "cpu16.c", "    step(c);\n    c->trap_skip = 0;\n}",
      "    step(c);\n}", "gpmjit"),
+    ("a 32-bit block runs on past a DS that changed", "jit16.c", "            c->ip = next;\n            return 3;",
+     "            c->ip = next;\n            return 0;", "gpmjit"),
+    ("a lookup enters past the bases' loads", "jit16.c", "    return b->code + b->reseg;", "    return b->code + b->body;",
+     "gpmjit"),
+    ("a reloaded selector is skipped in the program's own tables", "jit16_x86.c", "    if (x->b16 && !x->c->gpm) {",
+     "    if (x->b16) {", "gpmjit"),
+    ("a refused load in a block goes on", "jit16.c",
+     "        if (cpu16_gpm_sreg(c, s, (uint16_t)sel) < 0) { j->st.sreg_declined++; return 2; }",
+     "        if (cpu16_gpm_sreg(c, s, (uint16_t)sel) < 0) { j->st.sreg_declined++; }", "gpmjit"),
+    ("IN's value is dropped", "cpu16.c", "    if (!out) reg_set(c, R_AX, w, v);\n    return 1;\n}\n\nvoid cpu16_popf",
+     "    (void)v;\n    return 1;\n}\n\nvoid cpu16_popf", "gpmjit"),
+    ("an overlap copied the wrong way is memmove()'s", "cpu16.c", "(back ? dp < sp : dp > sp)", "(back ? dp > sp : dp < sp)",
+     "gpmjit"),
+    ("a translated POPF that sets TF runs on", "jit16_x86.c",
+     "        leave_if_tf(x, R9, 0);\n        return 1;\n    }\n    if (!pop_slot(x, 0, 0, 2)) return 0;",
+     "        return 1;\n    }\n    if (!pop_slot(x, 0, 0, 2)) return 0;", "gpmjit"),
     ("a host stub's BOP is not counted", "jit16.c", "    c->steps += 1 - done;", "    c->steps -= done;", "pmloop"),
     ("a host stub's BOP leaves the block", "jit16.c", "    if (host_stub(c, j, done)) {",
      "    if (0 && host_stub(c, j, done)) {", "pmloop"),

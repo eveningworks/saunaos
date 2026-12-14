@@ -64,8 +64,9 @@
 #define JIT_ARENA      (32u << 20)   // host code; full means flush
 #define JIT_THRESHOLD  50            // arrivals before a block start is translated (LuaJIT's 56)
 #define JIT_GIVE_UP    32            // drops by a store before a block start is left to the interpreter, until a flush
-#define JIT_JC_BITS    12            // the jump cache: 4096 blocks, direct-mapped (QEMU's tb_jmp_cache)
-#define JIT_JC_PAGE_BITS 6           // ...under paging a linear page's block starts in a run of 64 slots
+#define JIT_JC_BITS    14            // the jump cache: 2^bits blocks, direct-mapped (QEMU's tb_jmp_cache)
+#define JIT_JC_PAGE_BITS 8           // ...under paging a linear page's block starts in a run of 2^bits slots:
+                                     // fewer, and WIN386's hot ring-0 pages evicted their own starts
 #define JIT_SEEN       (1u << 14)    // the selectors seen: one entry per table index and TI bit
 #define JSEEN_MANY     0xFF          // a seen entry's kind: registers held two descriptors under it at once
 #define JIT_MEMO_BITS  6             // jseg_fill()'s memo: 64 selectors, direct-mapped
@@ -465,7 +466,9 @@ const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip, uint64_t done) {
     struct jblock *b = jc_get(c, j, ip);
     if (!b) { j->st.lookup_miss++; return 0; }
     j->st.lookup_hit++;
-    return b->code + b->body;
+    // In past the loads of DS's and SS's bases: a 32-bit block's are compiled in, and the block that
+    // jumped here may have been made for others -- a far transfer or a segment load came between.
+    return b->code + b->reseg;
 }
 
 // A JMP's rel32 at `at` pointed at `to`, the page made writable for the write alone (W^X). -1 when
@@ -771,6 +774,29 @@ uint32_t jit16_callout(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t don
     return 0;
 }
 
+uint32_t jit16_port(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done) {
+    struct jit16 *j = c->jit;
+    uint16_t port = how & JIT_PORT_DX ? c->r[R_DX].w : (uint16_t)how;
+    int w = (how >> 16) & 3, op = (int)(how >> 24);
+    if (c->vm || (c->gpm && c->cpl > ((c->flags >> 12) & 3)) || !c->io)
+        return jit16_callout(c, next, (uint32_t)op, done);   // the bitmap, or no ports: the interpreter's
+    c->steps += done;                    // the device sees the time it runs at (a PIT's count)
+    j->st.run_insns += done;
+    uint32_t gen = c->desc_gen;
+    uint64_t dropped = j->st.invalidated + j->st.flushes, at = c->steps;
+    j->st.ports++;
+    cpu16_port(c, port, w, (how & JIT_PORT_OUT) != 0);
+    if (c->fault || c->exited) { j->st.callout_exit++; return 1; }   // c->ip the instruction's, as a call-out's
+    c->ip = next;
+    // An interrupt it raised, the JIT's code dropped (a VGA mode switch closing the device window), or
+    // its stall eating the rest of the run: as jit16_callout() leaves.
+    if (c->cut || c->desc_gen != gen || j->st.invalidated + j->st.flushes != dropped || past_fit(c, at)) {
+        j->st.callout_exit++;
+        return 1;
+    }
+    return 0;
+}
+
 // A FAR TRANSFER IN w16's OWN PROTECTED MODE -- far CALL and JMP, RETF, IRET, and INT n where `intr`
 // only delivers (the DPMI host's) -- done by the interpreter from inside a 16-bit block, which then
 // goes on into the block for the new CS:IP through the jump cache (jit16_x86.c's pm_far(), QEMU's
@@ -787,7 +813,7 @@ uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
     j->st.run_insns += done;
     uint32_t ip = c->ip, esp = c->r[R_SP].e, gen = c->desc_gen;
     uint16_t flags = c->flags;
-    uint8_t ac = c->ac, cs32 = c->cs32;
+    uint8_t ac = c->ac, cs32 = c->cs32, gpm = c->gpm;
     uint64_t dropped = j->st.invalidated + j->st.flushes;
     c->jit_far = 1;
     c->jit_declined = 0;
@@ -804,6 +830,15 @@ uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
     }
     if (c->fault || c->exited) { j->st.far_declined++; return 1; }   // run, and counted (jit16_callout())
     j->st.far++;
+    // THE PROGRAM'S OWN PROTECTED MODE goes on wherever the transfer went -- another ring, a size, V86
+    // mode: the lookup keys on all of it (jc_get()) and enters past the segments' bases (b->reseg), and
+    // the interpreter's transfer set c->cs32 (gpm_set_cs(), vm_enter()). Nothing it does runs a nested
+    // run (gpm_int() goes through the program's IDT), so the arena under this block stands.
+    if (gpm) {
+        if (c->cut || j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF)) return 1;
+        jseg_sync(c);
+        return 0;
+    }
     // A 32-bit block keeps DS's and SS's bases in r12 and r14, a 16-bit one the arena's: on into a
     // block of the same size only. BY THE NEW CS'S DESCRIPTOR: INT n's delivery (pm_deliver()) sets CS
     // and leaves c->cs32 to the next fetch.
@@ -835,10 +870,20 @@ uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp) 
 uint32_t jit16_sreg(struct cpu16 *c, uint32_t how, uint32_t sel, uint32_t val, uint32_t next) {
     struct jit16 *j = c->jit;
     int s = how & 7, after = (how >> 4) & 7, r = (how >> 8) & 7;
-    int to = cpu16_pm_sreg_to(c, s, (uint16_t)sel);
-    if (to < 0) { j->st.sreg_declined++; return 2; }
     uint16_t was = c->sreg[s];
-    c->sreg[s] = (uint16_t)to;
+    struct cpu16_desc was_d = c->rm[s];
+    uint32_t gen = c->desc_gen;
+    if (c->gpm) {
+        // THE PROGRAM'S OWN TABLES: read again at every load, as a 386 reads them, even for the selector
+        // the register holds -- the program may have rewritten its entry.
+        if (cpu16_gpm_sreg(c, s, (uint16_t)sel) < 0) { j->st.sreg_declined++; return 2; }
+        c->trap_skip = 0;                // SS's: TF is clear in translated code, and the interpreter's next
+                                         // instruction is not the one after this load
+    } else {
+        int to = cpu16_pm_sreg_to(c, s, (uint16_t)sel);
+        if (to < 0) { j->st.sreg_declined++; return 2; }
+        c->sreg[s] = (uint16_t)to;
+    }
     // dispatch-ok: what else the instruction writes, four shapes jit16_x86.c's pm_sreg() names.
     switch (after) {
     case JIT_SREG_SP16: c->r[R_SP].w = (uint16_t)val; break;
@@ -847,11 +892,19 @@ uint32_t jit16_sreg(struct cpu16 *c, uint32_t how, uint32_t sel, uint32_t val, u
     case JIT_SREG_R32: c->r[r].e = val; break;
     }
     j->st.sreg++;
-    if ((how & JIT_SREG_BLOCK32) && (s == S_DS || s == S_SS) && c->sreg[s] != was) {
+    jseg_fill(c, s);                     // the others' are true: a block runs with c->jseg synced
+    if (c->gpm) {
+        if (c->desc_gen != gen) { c->ip = next; return 1; }   // a descriptor this block assumed went
+        // A 32-bit block's DS and SS are compiled in: one that now holds another segment goes on in the
+        // block made for it, through the jump cache (WIN386 switches DS between its flat one and a VM's).
+        if ((how & JIT_SREG_BLOCK32) && (s == S_DS || s == S_SS) && !cpu16_same_hidden(&was_d, &c->rm[s])) {
+            c->ip = next;
+            return 3;
+        }
+    } else if ((how & JIT_SREG_BLOCK32) && (s == S_DS || s == S_SS) && c->sreg[s] != was) {
         c->ip = next;                    // a 32-bit block's DS or SS base is compiled in
         return 1;
     }
-    jseg_fill(c, s);                     // the others' are true: a block runs with c->jseg synced
     return 0;
 }
 
