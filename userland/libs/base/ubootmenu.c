@@ -1,4 +1,5 @@
 // See ubootmenu.h.
+#include "grubenv.h"
 #include "base/upriv.h"   // a boot variable from an account that is not root
 #include "base/ubootmenu.h"
 #include "base/ubootrefresh.h"
@@ -13,8 +14,8 @@
 // GRUB's environment block: exactly this many bytes, this header first,
 // `name=value` lines, and '#' to the end. GRUB rewrites it IN PLACE and
 // refuses a file of any other size.
-#define ENV_SIZE  1024
-#define ENV_HEAD  "# GRUB Environment Block\n"
+#define ENV_SIZE  GRUBENV_SIZE
+#define ENV_HEAD  GRUBENV_HEAD
 
 static int read_file(const char *path, char *buf, int cap) {
     int fd = open(path, O_RDONLY);
@@ -165,39 +166,8 @@ int ubootmenu_read(struct ubootmenu *m, const char *cfg) {
 int ubootmenu_env_set_at(const char *env_path, const char *name, const char *value) {
     static char old[ENV_SIZE + 1];
     char blk[ENV_SIZE];
-    int n = (int)sizeof ENV_HEAD - 1;
-    int nl = (int)strlen(name);
-    memcpy(blk, ENV_HEAD, (size_t)n);
-
-    // Every OTHER variable is kept: the block is GRUB's too.
-    if (read_file(env_path, old, sizeof old) > n && !strncmp(old, ENV_HEAD, (size_t)n)) {
-        for (char *l = old + n; *l && *l != '#'; ) {
-            char *e = strchr(l, '\n');
-            if (!e) break;
-            int len = (int)(e - l) + 1;
-            if (strncmp(l, name, (size_t)nl) || l[nl] != '=') {
-                if (n + len > ENV_SIZE) return -1;
-                memcpy(blk + n, l, (size_t)len);
-                n += len;
-            }
-            l = e + 1;
-        }
-    }
-    if (value) {
-        // GRUB escapes these two inside a value; a value needing them
-        // is refused rather than stored in a form GRUB reads back
-        // differently.
-        if (strchr(value, '\n') || strchr(value, '\\')) return -1;
-        int len = (int)strlen(value);
-        if (n + nl + 1 + len + 1 > ENV_SIZE) return -1;
-        memcpy(blk + n, name, (size_t)nl);
-        blk[n + nl] = '=';
-        memcpy(blk + n + nl + 1, value, (size_t)len);
-        blk[n + nl + 1 + len] = '\n';
-        n += nl + 1 + len + 1;
-    }
-    memset(blk + n, '#', (size_t)(ENV_SIZE - n));
-
+    int n = read_file(env_path, old, sizeof old);
+    if (grubenv_set(blk, n > 0 ? old : 0, name, value) < 0) return -1;   // the kernel's builder too
     int fd = open(env_path, O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0) return -1;
     long w = write(fd, blk, ENV_SIZE);

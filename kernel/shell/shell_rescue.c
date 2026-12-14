@@ -106,9 +106,13 @@ struct rescue_cmd {
 // rather than refused: `rescue dmesg -n 40` should show the log, not a
 // usage error, because the flags belong to /bin/dmesg and this is the
 // copy you reach for when /bin is what is broken.
+// `err` and `warn` filter, Linux's `dmesg --level err+` and `warn+`:
+// errors and worse (<3>), or warnings too (<4>) -- the cause of a boot
+// gone wrong on one screen instead of many pages.
 static void rescue_dmesg(const char *args) {
-    (void)args;
-    cmd_dmesg();
+    if (args && k_strcmp(args, "err") == 0) cmd_dmesg_level(3);
+    else if (args && k_strcmp(args, "warn") == 0) cmd_dmesg_level(4);
+    else cmd_dmesg();
 }
 
 // THE WAY OUT, which syncs first: a reset with a `rescue rm` still in the
@@ -132,7 +136,40 @@ static int synced_or_forced(const char *args, const char *what) {
     return 0;
 }
 
+// `previous`: GRUB's rescue entry ONCE, the one whose boot words carry
+// `kernel=previous` (whatever it is called), through grubenv's next_entry
+// -- what `reboot --entry` does from ring 3, and GRUB empties it before
+// booting, so the restart after is the default again.
+static int arm_previous(void) {
+    if (!fs_exists("/boot/kernel.old")) { vga_write("rescue reboot previous: there is no /boot/kernel.old\n"); return 0; }
+    uint64_t size = fs_size("/boot/grub/grub.cfg");
+    char *cfg = size && size < (1u << 20) ? kmalloc((size_t)size + 1) : 0;
+    char title[128];
+    int found = 0;
+    if (cfg) {
+        uint32_t n = fs_read_into("/boot/grub/grub.cfg", cfg, (uint32_t)size + 1);   // room for its NUL
+        cfg[n] = 0;
+        found = grubenv_entry_with(cfg, "kernel=previous", title, sizeof title);
+        kfree(cfg);
+    }
+    if (!found) { vga_write("rescue reboot previous: grub.cfg has no entry with `kernel=previous`\n"); return 0; }
+    const char *why = "";
+    if (!fs_boot_env_set("next_entry", title, &why)) {
+        vga_printf("rescue reboot previous: %s\n", why);
+        return 0;
+    }
+    vga_printf("next boot only: %s\n", title);
+    return 1;
+}
+
 static void rescue_reboot(const char *args) {
+    if (args && k_strncmp(args, "previous", 8) == 0 && (args[8] == 0 || args[8] == ' ')) {
+        // Synced (or forced) BEFORE arming: a refusal must not leave
+        // next_entry set for whatever restart comes next.
+        const char *rest = args[8] ? args + 9 : 0;
+        if (synced_or_forced(rest, "reboot previous") && arm_previous()) system_reboot();
+        return;
+    }
     if (synced_or_forced(args, "reboot")) system_reboot();
 }
 
@@ -172,14 +209,14 @@ static const struct rescue_cmd RESCUE_CMDS[] = {
     // It costs nothing to keep: the implementation is klog_dump() plus a
     // pager that already existed, so this is a table row rather than a
     // second copy of anything.
-    { "dmesg",    rescue_dmesg,  "rescue dmesg" },
+    { "dmesg",    rescue_dmesg,  "rescue dmesg [err|warn]" },
     // fsck for the same reason as dmesg: a disk that will not load
     // /bin is the disk most worth checking.
     { "fsck",     cmd_fsck,      "rescue fsck [repair]" },
     // The way out (synced_or_forced()): without them a reset button is,
     // and it skips the sync -- Linux's emergency shell has busybox
     // `reboot -f`, and SysRq S then B.
-    { "reboot",   rescue_reboot,   "rescue reboot [force]" },
+    { "reboot",   rescue_reboot,   "rescue reboot [previous] [force]" },
     { "poweroff", rescue_poweroff, "rescue poweroff [force]" },
 };
 #define RESCUE_COUNT (sizeof(RESCUE_CMDS) / sizeof(RESCUE_CMDS[0]))

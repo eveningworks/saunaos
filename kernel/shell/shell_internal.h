@@ -109,6 +109,8 @@ void cmd_stress(const char *args);
 void cmd_dmatest(const char *args);
 void cmd_steptest(const char *args);
 void cmd_dmesg(void);
+// The log's lines at `max_level` and worse (<N> 0-7); -1 all of them.
+void cmd_dmesg_level(int max_level);
 void cmd_apps(void);
 void cmd_run(const char *name);
 void cmd_cursor(const char *args);

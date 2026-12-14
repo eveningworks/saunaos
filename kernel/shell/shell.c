@@ -731,6 +731,13 @@ void shell_main(void) {
     // borrowing the name. Two shells introducing themselves identically
     // is how somebody ends up wondering why Ctrl-C does nothing here.
     vga_write("SaunaOS kernel shell (ring 0) -- type `help`.\n");
+    // HERE BECAUSE INIT IS NOT: nothing above the prompt says what to do
+    // next, and the X99's maintainer had only the reset button.
+    if (!scheduler_init_pid()) {
+        vga_set_color(VGA_LIGHT_BROWN, VGA_BLACK);   // VGA's yellow
+        vga_write("init did not start: `rescue dmesg err` says why. `rescue reboot` restarts,\n"
+                  "`rescue reboot previous` starts the previous kernel once.\n");
+    }
     vga_set_color(VGA_LIGHT_GREY, VGA_BLACK);
 
     for (;;) {

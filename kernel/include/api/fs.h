@@ -180,6 +180,12 @@ int fs_sync(uint32_t *wrote_out);
 // platter.
 int fs_sync_path(const char *path);
 
+// Sets (or, `value` NULL, removes) one variable in GRUB's environment
+// block, /boot/grub/grubenv -- remounting a read-only /boot for the write
+// and putting it back. 1, or 0 with *why. The kernel shell's `rescue
+// reboot previous` (next_entry); ring 3 has base/ubootmenu.h.
+int fs_boot_env_set(const char *name, const char *value, const char **why);
+
 // Idle-time work for any backend that defers something. Called from
 // scheduler_idle(); cheap when there is nothing to do.
 void fs_idle(void);

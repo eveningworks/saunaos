@@ -2088,9 +2088,13 @@ report is ON only after `enter_gui()`").
   and wakeup check must go red.
 - **`rescue_exit_test.py`** -- the kernel shell's way out, on a boot
   whose `/bin/init` is moved aside (the X99 after an update cut short):
-  `rescue reboot` restarts into the shell again, a typed line runs there
-  (the control: the shell has the keyboard), Ctrl+Alt+Del restarts it,
-  and `rescue poweroff` ends QEMU. A restart is judged by UPTIME FALLING,
+  `rescue reboot` restarts into the shell again, whose WARNING names the
+  cause and whose `rescue dmesg warn` shows nothing quieter; a typed line
+  runs there (the control: the shell has the keyboard), Ctrl+Alt+Del
+  restarts it, `rescue reboot previous` boots the `kernel=previous` entry
+  once and keeps GRUB's other variables (a `kernel.old` and a marker
+  variable are put on the copy's ESP with mtools first), and `rescue
+  poweroff` ends QEMU. A restart is judged by UPTIME FALLING,
   never a log line -- the boot that printed it is gone. Positive control:
   drop the `shell_ctrl_alt_del()` call in `shell.c`; only the Ctrl+Alt+Del
   check goes red. About 3 minutes.

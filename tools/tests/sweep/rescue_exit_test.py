@@ -15,7 +15,11 @@ only way off it was the reset button, which skips the sync:
      the keyboard -- the control for step 4, which would otherwise pass a
      shell that read nothing at all;
   4. Ctrl+Alt+Del there restarts it: uptime falls below what it was;
-  5. `rescue poweroff` ends the guest: QEMU exits.
+  5. the WARNING names the cause ("it is missing"), and `rescue dmesg
+     warn` shows it with nothing quieter than a warning;
+  6. `rescue reboot previous` restarts into GRUB's previous-kernel entry
+     -- that boot's words carry `kernel=previous` -- once;
+  7. `rescue poweroff` ends the guest: QEMU exits.
 
 Each restart is judged by UPTIME FALLING, never by a log line: the serial
 log of the boot that printed the line is gone with it.
@@ -44,6 +48,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from harness import copy_disk, poll  # noqa: E402
 from qmp_test import QMPSession  # noqa: E402
 import port_guard  # noqa: E402
+import install_grub  # noqa: E402
 
 REPO = os.path.dirname(toolpath.TOOLS)
 VM = toolpath.tool("vm.py")
@@ -90,6 +95,17 @@ def main():
     tmp = tempfile.mkdtemp(prefix="rescue_exit_test_")
     disk = os.path.join(tmp, "disk.img")
     copy_disk(os.path.join(REPO, "disk.img"), disk)
+    # A fresh image has no kernel.old (an update or an install writes it):
+    # this build's kernel under that name, so the previous entry boots.
+    _bios, esp = install_grub.parts_of(disk)
+    install_grub.mcopy_into(disk, esp, [os.path.join(REPO, "build", "kernel.bin")], "::/kernel.old")
+    # ...and a variable of GRUB's own, which the kernel's grubenv write
+    # must keep (an empty read once dropped every other variable).
+    env = os.path.join(tmp, "grubenv")
+    with open(env, "w") as f:
+        blk = "# GRUB Environment Block\nrescue_test_mark=kept\n"
+        f.write(blk + "#" * (1024 - len(blk)))
+    install_grub.mcopy_into(disk, esp, [env], "::/grub/grubenv")
     try:
         out = vm(inst, "--disk", disk, "--reboot", "start", timeout=300)
         if "ready" not in out:
@@ -97,13 +113,24 @@ def main():
             return 1
         out = vm(inst, "exec", "rescue")
         r.check("`rescue` lists reboot and poweroff",
-                "rescue reboot [force]" in out and "rescue poweroff [force]" in out, out[-300:])
+                "rescue reboot [previous] [force]" in out and "rescue poweroff [force]" in out, out[-300:])
 
         vm(inst, "exec", "mv /bin/init /bin/init.off", "sync")
         before = uptime(inst) or 0
         vm(inst, "exec", "rescue reboot", timeout=20)
         r.check("`rescue reboot` restarts", restarted_after(inst, before + 5))
         r.check("...into a boot with no init, at the kernel shell", poll(lambda: no_init(inst), 60, 2))
+        log = vm(inst, "exec", "dmesg -n 800")
+        r.check("the WARNING says why: /bin/init is missing",
+                "could not spawn /bin/init (it is missing)" in log, log[-300:])
+        warn = vm(inst, "exec", "rescue dmesg warn")
+        levels = set(re.findall(r"<(\d)>", warn))
+        err = vm(inst, "exec", "rescue dmesg err")
+        r.check("`rescue dmesg err` -- what the banner names -- shows it too",
+                "could not spawn /bin/init" in err and not re.search(r"<[4-7]>", err), err[-300:])
+        r.check("`rescue dmesg warn` shows that line and nothing quieter than a warning",
+                "could not spawn /bin/init" in warn and levels and levels <= {"0", "1", "2", "3", "4"},
+                f"levels {sorted(levels)}")
 
         # The prompt is the shell's once the splash gives up the screen.
         poll(lambda: (uptime(inst) or 0) > 35, 90, 2)
@@ -120,6 +147,20 @@ def main():
         qmp.combo(["ctrl", "alt", "delete"])
         r.check("Ctrl+Alt+Del restarts", restarted_after(inst, before))
         r.check("...and that boot has no init either", poll(lambda: no_init(inst), 60, 2))
+
+        # The rescue entry once: GRUB's next_entry, found by `kernel=previous`.
+        before = uptime(inst) or 0
+        out = vm(inst, "exec", "rescue reboot previous", timeout=20)
+        r.check("`rescue reboot previous` names the entry and restarts",
+                restarted_after(inst, before), out[-300:])
+        words = vm(inst, "exec", "bootcfg")
+        r.check("...into the previous-kernel entry (`kernel=previous` this boot)",
+                "kernel=previous" in words.split("this boot's words:")[-1], words[-300:])
+        env = vm(inst, "exec", "cat /boot/grub/grubenv")
+        r.check("...once: GRUB emptied next_entry", re.search(r"^next_entry=.", env, re.M) is None,
+                env[-200:])
+        r.check("...and the kernel's write kept GRUB's other variables",
+                "rescue_test_mark=kept" in env, env[-200:])
 
         vm(inst, "exec", "rescue poweroff", timeout=20)
         gone = poll(lambda: "not running" in vm(inst, "status", timeout=20), 60, 2)

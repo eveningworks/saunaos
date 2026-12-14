@@ -785,7 +785,41 @@ static uint32_t dmesg_rows_shown;
 static uint32_t dmesg_page_rows;
 static int dmesg_quit;
 
+// `rescue dmesg err|warn`: a line is kept when its level -- the `<N>`
+// after its time stamp -- is at most this; -1 keeps every line. Decided
+// from the line's head, so nothing is buffered past it.
+static int dmesg_max_level = -1;
+static char dmesg_head[40];
+static uint32_t dmesg_head_len;
+static int dmesg_line_keep = -1;   // -1 undecided, 0 drop, 1 keep
+static uint32_t dmesg_kept;           // lines the filter let through
+
+static void dmesg_page_putc(char c);
+
+static int dmesg_level_of(const char *h, uint32_t n) {
+    for (uint32_t i = 0; i + 2 < n; i++)
+        if (h[i] == '<' && h[i + 1] >= '0' && h[i + 1] <= '7' && h[i + 2] == '>') return h[i + 1] - '0';
+    return -1;
+}
+
 static void dmesg_putc_cb(char c) {
+    if (dmesg_max_level < 0) { dmesg_page_putc(c); return; }
+    if (dmesg_line_keep < 0) {
+        if (dmesg_head_len < sizeof dmesg_head) dmesg_head[dmesg_head_len++] = c;
+        int lv = dmesg_level_of(dmesg_head, dmesg_head_len);
+        if (lv >= 0 || c == '\n' || dmesg_head_len == sizeof dmesg_head) {
+            dmesg_line_keep = lv >= 0 && lv <= dmesg_max_level;
+            dmesg_kept += (uint32_t)dmesg_line_keep;
+            if (dmesg_line_keep)
+                for (uint32_t i = 0; i < dmesg_head_len; i++) dmesg_page_putc(dmesg_head[i]);
+        }
+    } else if (dmesg_line_keep) {
+        dmesg_page_putc(c);
+    }
+    if (c == '\n') { dmesg_head_len = 0; dmesg_line_keep = -1; }
+}
+
+static void dmesg_page_putc(char c) {
     // klog_dump() is an unconditional walk of the ring buffer with no
     // way to signal "stop" back into it mid-stream (see its own doc
     // comment) -- so quitting early doesn't stop the dump itself, it
@@ -817,9 +851,15 @@ static void print_save_result(int r) {
     }
 }
 
-void cmd_dmesg(void) {
+void cmd_dmesg(void) { cmd_dmesg_level(-1); }
+
+void cmd_dmesg_level(int max_level) {
     dmesg_rows_shown = 0;
     dmesg_quit = 0;
+    dmesg_max_level = max_level;
+    dmesg_head_len = 0;
+    dmesg_line_keep = -1;
+    dmesg_kept = 0;
     // A sink means this might be running inside a non-blocking GUI
     // callback (see console_page()'s identical check) -- pagination's
     // keyboard_getchar() would hang whatever's driving that. Dump
@@ -829,6 +869,7 @@ void cmd_dmesg(void) {
     dmesg_page_rows = vga_sink_active() ? 0xFFFFFFFFu
                                          : (vga_rows() > 1 ? vga_rows() - 1 : vga_rows());
     klog_dump(dmesg_putc_cb);
+    if (max_level >= 0 && !dmesg_kept) vga_write("(nothing at that level in the log)\n");
 }
 
 static void apps_list_cb(const char *name, const char *description) {
