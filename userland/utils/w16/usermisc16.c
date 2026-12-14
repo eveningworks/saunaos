@@ -289,13 +289,17 @@ static int api_GetCursorPos(struct w16 *w, unsigned ordinal, struct w16_args *a)
 static int api_SetCursorPos(struct w16 *w, unsigned ordinal, struct w16_args *a) {
     (void)ordinal;
     int16_t x = (int16_t)w16_arg16(a), y = (int16_t)w16_arg16(a);
+    w16_cursor_to(w, x, y);
+    return 4;
+}
+
+void w16_cursor_to(struct w16 *w, int x, int y) {
     int dx, dy;
     w16_screen_offset(w, &w->win, &dx, &dy);
     w->mouse_hwnd = w->win.hwnd;
     w->mouse_x = (int16_t)(x - dx);
     w->mouse_y = (int16_t)(y - dy);
     w16_post_pointer(w, x, y);
-    return 4;
 }
 
 // SetCapture(hWnd) -> HWND

@@ -1033,9 +1033,16 @@ static int on_user(struct uapp *a, int code, int arg) {
     }
     case W16_POST_CHILD_MENU: child_menu(a, (uint16_t)arg, 1); return 1;
     case W16_POST_CHILD_BOX:  child_menu(a, (uint16_t)arg, 0); return 1;
-    case W16_POST_MOVE:                 // a press the program called its caption: the compositor drags
-        if (!maximized()) uapp_move_start(a, 0);
+    case W16_POST_MOVE: {               // a press the program called its caption: the compositor drags
+        unsigned kbd = (unsigned)arg & (WIN_KBD_MOVE | WIN_KBD_SIZE);
+        uint16_t h = (uint16_t)((uint32_t)arg >> 16);
+        if (!h || h == g_w16.win.hwnd) {
+            if (!maximized()) uapp_move_start(a, kbd);
+        } else {
+            w16_dlgwin_move(&g_w16, h, kbd);   // a dialog's or a popup's: its control menu, or its caption held
+        }
         return 0;
+    }
     case W16_POST_ABOVE: uapp_set_above(a, arg); return 0;
     case W16_POST_POINTER:              // w16's screen is the window: its 1x point, scaled
     {

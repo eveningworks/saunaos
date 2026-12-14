@@ -180,9 +180,9 @@ void w16_dlgwin_keymenu(struct w16 *w, uint16_t hwnd) {
 }
 
 // A control-menu command, sent as Windows did: WM_SYSCOMMAND, which the program may answer first.
-// Move needs a keyboard move toywm does not have; it does nothing, as the main window's does.
+// Move and Size come back as W16_POST_MOVE, for toywm's keyboard move (w16_dlgwin_move()).
 static void sysmenu_choose(struct uapp_window *u, unsigned id) {
-    if (id == SC_CLOSE || id == SC_MINIMIZE || id == SC_MAXIMIZE || id == SC_RESTORE)
+    if (id == SC_CLOSE || id == SC_MINIMIZE || id == SC_MAXIMIZE || id == SC_RESTORE || id == SC_MOVE || id == SC_SIZE)
         w16_post_msg(&g_w16, hwnd_of(u), WM_SYSCOMMAND, (uint16_t)id, 0);
     uapp_window_redraw(u);
 }
@@ -626,6 +626,14 @@ void w16_dlgwin_resize(struct w16 *w, uint16_t hwnd) {
     if (!u) return;
     if (dw != uapp_window_width(u) || dh != uapp_window_height(u)) uapp_window_resize(u, dw, dh);
     if (place) uapp_window_place(u, px, py);
+}
+
+void w16_dlgwin_move(struct w16 *w, uint16_t hwnd, unsigned kbd) {
+    pthread_mutex_lock(&w->lock);
+    struct w16_wnd *d = w16_wnd_get(w, hwnd);
+    struct uapp_window *u = d && !d->fullscreen && !d->maximized ? d->uwin : 0;
+    pthread_mutex_unlock(&w->lock);
+    if (u) uapp_window_move_start(u, kbd);
 }
 
 void w16_dlgwin_redraw(struct w16 *w, uint16_t hwnd) {

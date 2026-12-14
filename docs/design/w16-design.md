@@ -421,8 +421,7 @@ shortcut column and shadow were w16's guesses, now 3.11's -- the table
 above.)
 
 **Still different, known:** a list box's top a row higher in 3.11; a disabled push
-button's label a pixel right; the control menu's Move and Size (not
-built) and Switch To; a dialog template's x, 3 px left of 3.11's
+button's label a pixel right; Switch To on the control menu; a dialog template's x, 3 px left of 3.11's
 (Notepad's Page Setup at 17 where the reference has 20; y is exact);
 ShellAbout's layout; the other dark colours of
 the palette, whose mapping is not yet measured.

@@ -676,11 +676,13 @@ void w16_paint_now(struct w16 *w) {
 struct msg_filter {
     uint16_t hwnd, min, max;
     uint16_t also;                  // one more message past the range, 0 none
+    uint16_t min2, max2;            // a second range, 0 0 none
 };
 
 static int wanted(struct w16 *w, const struct msg_filter *f, uint16_t hwnd, uint16_t msg) {
     if (f->hwnd && hwnd && hwnd != f->hwnd && !w16_wnd_is_child(w, f->hwnd, hwnd)) return 0;
-    return (!f->min && !f->max) || (msg >= f->min && msg <= f->max) || (f->also && msg == f->also);
+    return (!f->min && !f->max) || (msg >= f->min && msg <= f->max) || (f->also && msg == f->also) ||
+           (f->max2 && msg >= f->min2 && msg <= f->max2);
 }
 
 static void take(struct w16 *w, unsigned i) {
@@ -906,10 +908,27 @@ int w16_get_msg(struct w16 *w, struct w16_msg *m, int wait_ms) {
 // click's release can be queued before the loop took the capture, and input16.c posts that one as
 // WM_NCLBUTTONUP, which the loop is handed as the WM_LBUTTONUP it waits for.
 int w16_get_mouse_msg(struct w16 *w, uint16_t hwnd, struct w16_msg *m, int wait_ms) {
-    struct msg_filter f = { hwnd, WM_MOUSEMOVE, WM_RBUTTONUP, WM_NCLBUTTONUP };
+    struct msg_filter f = { hwnd, WM_MOUSEMOVE, WM_RBUTTONUP, WM_NCLBUTTONUP, 0, 0 };
     int got = next_message(w, &f, 1, wait_ms, m);
     if (got && m->message == WM_NCLBUTTONUP) m->message = WM_LBUTTONUP;
     return got;
+}
+
+// ...and a KEYBOARD move's or size's: the keys too, whichever window has the focus (the capture
+// already brings it every mouse message), WM_CHAR with them, so no Enter types after the loop.
+static int track_msg(struct w16 *w, uint16_t hwnd, int kbd, struct w16_msg *m) {
+    if (!kbd) return w16_get_mouse_msg(w, hwnd, m, -1);
+    struct msg_filter f = { 0, WM_MOUSEMOVE, WM_RBUTTONUP, WM_NCLBUTTONUP, WM_KEYDOWN, WM_SYSCHAR };
+    int got = next_message(w, &f, 1, -1, m);
+    if (got && m->message == WM_NCLBUTTONUP) m->message = WM_LBUTTONUP;
+    return got;
+}
+
+// The WM_CHAR posted with the key that ended a keyboard loop (input16.c posts the two together).
+static void track_drop_char(struct w16 *w) {
+    struct msg_filter f = { 0, WM_CHAR, WM_CHAR, 0, 0, 0 };
+    struct w16_msg m;
+    next_message(w, &f, 1, 0, &m);
 }
 
 // A MSG, its `pt` the cursor in SCREEN coordinates -- where a program
@@ -1018,14 +1037,96 @@ static int peek_message(struct w16 *w, struct w16_args *a) {
 // draws the Tutorial's pieces; the border's width round one that has it.
 static int drag_frame(const struct w16_wnd *x) { return x->style & WS_THICKFRAME ? W16_FRAME : 1; }
 
+// THE KEYBOARD'S MOVE AND SIZE -- SC_MOVE and SC_SIZE from the control menu, wParam's low bits 0 where
+// the mouse's carry its hit test: the pointer is put on the window and the outline follows the arrows,
+// 8 pixels a press (1 with Ctrl), or the mouse with no button held; Enter or a click ends it there and
+// Esc where it began, as 3.1's DefWindowProc loop did (toywm runs the same for a top-level window).
+enum { TRACK_NONE, TRACK_STEP, TRACK_DONE, TRACK_CANCEL };
+
+#ifndef VK_RETURN
+#define VK_RETURN 0x0D
+#endif
+#ifndef VK_ESCAPE
+#define VK_ESCAPE 0x1B
+#endif
+
+static int track_key(struct w16 *w, const struct w16_msg *m, int *dx, int *dy) {
+    *dx = *dy = 0;
+    if (m->message != WM_KEYDOWN) return TRACK_NONE;
+    int step = m->mods & KEY_MOD_CTRL ? 1 : 8;
+    switch (m->wparam) {
+    case VK_RETURN: track_drop_char(w); return TRACK_DONE;
+    case VK_ESCAPE: track_drop_char(w); return TRACK_CANCEL;
+    case VK_LEFT:   *dx = -step; return TRACK_STEP;
+    case VK_RIGHT:  *dx = step; return TRACK_STEP;
+    case VK_UP:     *dy = -step; return TRACK_STEP;
+    case VK_DOWN:   *dy = step; return TRACK_STEP;
+    default:        return TRACK_NONE;
+    }
+}
+
+// Where a tracking loop's mouse message puts the pointer, in screen coordinates.
+static void track_point(struct w16 *w, struct w16_wnd *x, const struct w16_msg *m, int *px, int *py) {
+    int ox, oy;
+    w16_screen_offset(w, x, &ox, &oy);
+    *px = (int16_t)m->lparam + ox;
+    *py = (int16_t)(m->lparam >> 16) + oy;
+}
+
+// A WARP ARRIVES LATE: w16_cursor_to() goes through the main thread, so a motion queued before it
+// still names the old place. A keyboard loop's motions count again once one reaches the warp's
+// point, or after a moment -- a warp the compositor refused never arrives.
+struct track_warp { int x, y; uint64_t at; };
+
+static void track_warp_to(struct w16 *w, struct track_warp *tw, int x, int y) {
+    tw->x = x;
+    tw->y = y;
+    tw->at = w16_now_ms();
+    w16_cursor_to(w, x, y);
+}
+
+static int track_stale(struct track_warp *tw, int px, int py) {
+    if (!tw->at) return 0;
+    if ((px - tw->x) * (px - tw->x) + (py - tw->y) * (py - tw->y) <= 2 || w16_now_ms() - tw->at > 250) {
+        tw->at = 0;
+        return 0;
+    }
+    return 1;
+}
+
+// A child's window rectangle on the screen (x->x, y are in its parent's), and the depth of its top
+// edge -- frame and caption -- in *top.
+static void track_rect(struct w16 *w, struct w16_wnd *x, int *l, int *t, int *r, int *b, int *top) {
+    int ox, oy, il, it, ir, ib;
+    w16_screen_offset(w, x, &ox, &oy);
+    w16_wnd_insets(x, &il, &it, &ir, &ib);
+    *l = ox - il;
+    *t = oy - it;
+    *r = *l + x->w;
+    *b = *t + x->h;
+    if (top) *top = it;
+}
+
 // SC_MOVE on a child window, as 3.1's DefWindowProc ran it: the mouse held until the button comes up,
 // an outline of the window following the pointer, and the window moved there at the end -- the
 // Windows Tutorial's drag exercise is pieces of a window moved so. The outline is drawn in the
-// parent's DC over everything, and drawn again to take it away.
-static void move_track(struct w16 *w, struct w16_wnd *x) {
+// parent's DC over everything, and drawn again to take it away. `kbd`: the keyboard's (above).
+static void move_track(struct w16 *w, struct w16_wnd *x, int kbd) {
     uint16_t hwnd = x->hwnd, parent = x->parent;
-    int16_t sx, sy;
-    w16_cursor_screen(w, &sx, &sy);
+    int sx, sy;
+    struct track_warp tw = { 0 };
+    if (kbd) {                                   // the pointer on the caption's middle
+        int l, t, r, b, top;
+        track_rect(w, x, &l, &t, &r, &b, &top);
+        sx = (l + r) / 2;
+        sy = top ? t + top / 2 : (t + b) / 2;
+        track_warp_to(w, &tw, sx, sy);
+    } else {
+        int16_t cx, cy;
+        w16_cursor_screen(w, &cx, &cy);
+        sx = cx;
+        sy = cy;
+    }
     pthread_mutex_lock(&w->lock);
     uint16_t held = w->capture;
     w->capture = hwnd;
@@ -1035,19 +1136,33 @@ static void move_track(struct w16 *w, struct w16_wnd *x) {
     if (dc) w16_gdi_drag_frame(w, dc, x0, y0, x0 + ww, y0 + wh, th);
     for (;;) {
         struct w16_msg m;
-        if (!w16_get_mouse_msg(w, hwnd, &m, -1) || w->cpu.fault) break;
+        if (!track_msg(w, hwnd, kbd, &m) || w->cpu.fault) break;
         if (!(x = w16_wnd_get(w, hwnd))) break;
-        int ox, oy;
-        w16_screen_offset(w, x, &ox, &oy);
-        int ndx = (int16_t)m.lparam + ox - sx, ndy = (int16_t)(m.lparam >> 16) + oy - sy;
-        if (m.message == WM_MOUSEMOVE && (ndx != dx || ndy != dy)) {
+        int ndx = dx, ndy = dy, end = m.message == WM_LBUTTONUP, kx, ky;
+        if (m.message == WM_MOUSEMOVE) {
+            int px, py;
+            track_point(w, x, &m, &px, &py);
+            if (!track_stale(&tw, px, py)) {
+                ndx = px - sx;
+                ndy = py - sy;
+            }
+        } else switch (kbd ? track_key(w, &m, &kx, &ky) : TRACK_NONE) {
+        case TRACK_STEP:
+            ndx += kx;
+            ndy += ky;
+            track_warp_to(w, &tw, sx + ndx, sy + ndy);
+            break;
+        case TRACK_DONE: end = 1; break;
+        case TRACK_CANCEL: ndx = ndy = 0; end = 1; break;
+        default: break;
+        }
+        if (ndx != dx || ndy != dy) {
             if (dc) w16_gdi_drag_frame(w, dc, x0 + dx, y0 + dy, x0 + dx + ww, y0 + dy + wh, th);
             dx = ndx;
             dy = ndy;
             if (dc) w16_gdi_drag_frame(w, dc, x0 + dx, y0 + dy, x0 + dx + ww, y0 + dy + wh, th);
-        } else if (m.message == WM_LBUTTONUP) {
-            break;
         }
+        if (end) break;
     }
     if (dc) {
         w16_gdi_drag_frame(w, dc, x0 + dx, y0 + dy, x0 + dx + ww, y0 + dy + wh, th);
@@ -1181,14 +1296,29 @@ static void child_nc_press(struct w16 *w, struct w16_wnd *x, unsigned ht, uint32
 
 // SC_SIZE on a captioned child, as 3.1's DefWindowProc ran it: the edges `which` names (WMSZ_LEFT 1 ..
 // WMSZ_BOTTOMRIGHT 8) follow the pointer as an outline the frame's width, held to the smallest 3.1
-// allowed, and the window takes the size when the button comes up.
+// allowed, and the window takes the size when the button comes up. The keyboard's (`which` 0) starts
+// with the pointer in the middle: the first arrow, or a motion, picks the edge and puts the pointer
+// on it, and an arrow across it makes it a corner.
 static void size_track(struct w16 *w, struct w16_wnd *x, int which) {
     int left = which == 1 || which == 4 || which == 7, right = which == 2 || which == 5 || which == 8;
     int top = which == 3 || which == 4 || which == 5, bottom = which == 6 || which == 7 || which == 8;
-    if (!left && !right && !top && !bottom) return;
+    int kbd = !which;
+    if (!kbd && !left && !right && !top && !bottom) return;
     uint16_t hwnd = x->hwnd, parent = x->parent;
-    int16_t sx, sy;
-    w16_cursor_screen(w, &sx, &sy);
+    int sx, sy;
+    struct track_warp tw = { 0 };
+    if (kbd) {
+        int l, t, r, b;
+        track_rect(w, x, &l, &t, &r, &b, 0);
+        sx = (l + r) / 2;
+        sy = (t + b) / 2;
+        track_warp_to(w, &tw, sx, sy);
+    } else {
+        int16_t cx, cy;
+        w16_cursor_screen(w, &cx, &cy);
+        sx = cx;
+        sy = cy;
+    }
     pthread_mutex_lock(&w->lock);
     uint16_t held = w->capture;
     w->capture = hwnd;
@@ -1196,26 +1326,73 @@ static void size_track(struct w16 *w, struct w16_wnd *x, int which) {
     uint16_t dc = w16_gdi_take_dc(w, parent);
     int th = drag_frame(x), f = w16_border_of(x->style);
     int min_w = 2 * f + 3 * (W16_CAPTION + 1), min_h = 2 * f + W16_CAPTION;
-    int x0 = x->x, y0 = x->y, x1 = x->x + x->w, y1 = x->y + x->h;
+    int ox0 = x->x, oy0 = x->y, ox1 = x->x + x->w, oy1 = x->y + x->h;   // where it began, for Esc
+    int x0 = ox0, y0 = oy0, x1 = ox1, y1 = oy1;  // where the edges' moves are measured from
     int l = x0, t = y0, r = x1, b = y1;
+    int px = sx, py = sy;                        // the pointer
     if (dc) w16_gdi_drag_frame(w, dc, l, t, r, b, th);
     for (;;) {
         struct w16_msg m;
-        if (!w16_get_mouse_msg(w, hwnd, &m, -1) || w->cpu.fault) break;
+        if (!track_msg(w, hwnd, kbd, &m) || w->cpu.fault) break;
         if (!(x = w16_wnd_get(w, hwnd))) break;
-        int ox, oy;
-        w16_screen_offset(w, x, &ox, &oy);
-        int dx = (int16_t)m.lparam + ox - sx, dy = (int16_t)(m.lparam >> 16) + oy - sy;
+        int end = m.message == WM_LBUTTONUP, cancel = 0, kx, ky;
+        if (m.message == WM_MOUSEMOVE) {
+            int mx, my;
+            track_point(w, x, &m, &mx, &my);
+            if (!track_stale(&tw, mx, my)) {
+                px = mx;
+                py = my;
+            }
+            if (!left && !right && !top && !bottom) {   // a motion picks the edges it went toward
+                left = px - sx <= -8;
+                right = px - sx >= 8;
+                top = py - sy <= -8;
+                bottom = py - sy >= 8;
+                if (left || right || top || bottom) {
+                    sx = px;                     // ...from here, so none of them jumps
+                    sy = py;
+                }
+            }
+        } else switch (kbd ? track_key(w, &m, &kx, &ky) : TRACK_NONE) {
+        case TRACK_STEP:
+            if ((kx && !left && !right) || (ky && !top && !bottom)) {
+                // An edge picked, or a corner made: the pointer onto it, its moves measured from there.
+                left |= kx < 0;
+                right |= kx > 0;
+                top |= ky < 0;
+                bottom |= ky > 0;
+                int ol, ot, oright, ob, sl, st, sr, sb;
+                track_rect(w, x, &ol, &ot, &oright, &ob, 0);
+                sl = ol + l - x->x;              // the outline's rectangle on the screen
+                st = ot + t - x->y;
+                sr = sl + r - l;
+                sb = st + b - t;
+                px = left ? sl : right ? sr - 1 : (sl + sr) / 2;
+                py = top ? st : bottom ? sb - 1 : (st + sb) / 2;
+                x0 = l; y0 = t; x1 = r; y1 = b;
+                sx = px;
+                sy = py;
+            } else {
+                px += kx;
+                py += ky;
+            }
+            track_warp_to(w, &tw, px, py);
+            break;
+        case TRACK_DONE: end = 1; break;
+        case TRACK_CANCEL: end = cancel = 1; break;
+        default: break;
+        }
+        int dx = px - sx, dy = py - sy;
         int nl = left ? x0 + dx : x0, nr = right ? x1 + dx : x1, nt = top ? y0 + dy : y0, nb = bottom ? y1 + dy : y1;
         if (nr - nl < min_w) { if (left) nl = nr - min_w; else nr = nl + min_w; }
         if (nb - nt < min_h) { if (top) nt = nb - min_h; else nb = nt + min_h; }
-        if (m.message == WM_MOUSEMOVE && (nl != l || nr != r || nt != t || nb != b)) {
+        if (cancel) { nl = ox0; nt = oy0; nr = ox1; nb = oy1; }
+        if (nl != l || nr != r || nt != t || nb != b) {
             if (dc) w16_gdi_drag_frame(w, dc, l, t, r, b, th);
             l = nl; r = nr; t = nt; b = nb;
             if (dc) w16_gdi_drag_frame(w, dc, l, t, r, b, th);
-        } else if (m.message == WM_LBUTTONUP) {
-            break;
         }
+        if (end) break;
     }
     if (dc) {
         w16_gdi_drag_frame(w, dc, l, t, r, b, th);
@@ -1224,7 +1401,7 @@ static void size_track(struct w16 *w, struct w16_wnd *x, int which) {
     pthread_mutex_lock(&w->lock);
     if (w->capture == hwnd) w->capture = held;
     pthread_mutex_unlock(&w->lock);
-    if ((l != x0 || t != y0 || r != x1 || b != y1) && (x = w16_wnd_get(w, hwnd))) w16_move_to(w, x, l, t, r - l, b - t);
+    if ((l != ox0 || t != oy0 || r != ox1 || b != oy1) && (x = w16_wnd_get(w, hwnd))) w16_move_to(w, x, l, t, r - l, b - t);
 }
 
 // A CAPTIONED CHILD MINIMIZED, MAXIMIZED OR PUT BACK, as 3.1's DefWindowProc did it: minimized it is an
@@ -1317,9 +1494,12 @@ uint32_t w16_def_window_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uin
             if (sc == SC_CLOSE) {
                 if (!child || framed) w16_send(w, x->hwnd, WM_CLOSE, 0, 0);
             } else if (sc == SC_MOVE) {
-                if (child) move_track(w, x);
+                if (child && !x->maximized) move_track(w, x, !(wp & 0xF));
+                else if (!child && !(wp & 0xF)) w16_task_post_arg(w, W16_POST_MOVE, (int)((uint32_t)x->hwnd << 16 | WIN_KBD_MOVE));
             } else if (sc == SC_SIZE) {
                 if (framed && !x->iconic && !x->maximized) size_track(w, x, wp & 0xF);
+                else if (!child && !(wp & 0xF) && (x->style & WS_THICKFRAME))
+                    w16_task_post_arg(w, W16_POST_MOVE, (int)((uint32_t)x->hwnd << 16 | WIN_KBD_SIZE));
             } else if (sc == SC_MINIMIZE || sc == SC_MAXIMIZE || sc == SC_RESTORE) {
                 if (child) w16_child_state(w, x, sc);
                 else popup_state(w, x, sc);
@@ -1339,6 +1519,11 @@ uint32_t w16_def_window_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uin
         switch (wp & 0xFFF0) {
         case SC_CLOSE:
             w16_send(w, x->hwnd, WM_CLOSE, 0, 0);
+            break;
+        case SC_MOVE: case SC_SIZE:              // the keyboard's: toywm runs it (the mouse's never comes here)
+            if (!(wp & 0xF))
+                w16_task_post_arg(w, W16_POST_MOVE, (int)((uint32_t)x->hwnd << 16 |
+                                                          ((wp & 0xFFF0) == SC_SIZE ? WIN_KBD_SIZE : WIN_KBD_MOVE)));
             break;
         case SC_MINIMIZE: case SC_MAXIMIZE: case SC_RESTORE:
             w16_task_post_arg(w, W16_POST_SYSCMD, wp & 0xFFF0);
@@ -1451,7 +1636,7 @@ uint32_t w16_def_window_proc(struct w16 *w, struct w16_wnd *x, uint16_t msg, uin
         }
         if (wp == HTVSCROLL || wp == HTHSCROLL)
             w16_sbar_track(w, x, wp == HTVSCROLL ? SB_VERT : SB_HORZ, (int16_t)lp, (int16_t)(lp >> 16));
-        if (wp == HTCAPTION && x->kind != W16_K_CHILD) w16_task_post_arg(w, W16_POST_MOVE, 0);
+        if (wp == HTCAPTION && x->kind != W16_K_CHILD) w16_task_post_arg(w, W16_POST_MOVE, (int)((uint32_t)x->hwnd << 16));
         return 0;
     case WM_NCCALCSIZE: {
         // The RECT (a window's, wherever its coordinates are from) shrunk to the client area its STYLE

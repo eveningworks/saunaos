@@ -601,7 +601,8 @@ extern pthread_mutex_t g_w16_text_lock;          // ugfx's text is not thread-sa
 #define W16_POST_MENU_SHOW 10   // arg: its window << 16 | a menu-bar title -- the program has seen it open: show it
 #define W16_POST_CURSOR    11   // arg: a WIN_CURSOR_* -- SetCursor: the pointer's shape now
 #define W16_POST_POINTER   12   // SetCursorPos: w16_pointer_take() says where (one waits at most)
-#define W16_POST_MOVE      13   // DefWindowProc took a press on the caption: the compositor runs the move
+#define W16_POST_MOVE      13   // DefWindowProc took a press on the caption: the compositor runs the move;
+                                // arg hwnd << 16 (0: the main window), | WIN_KBD_MOVE or _SIZE for the keyboard's
 #define W16_POST_ABOVE     14   // arg: 1 or 0 -- SetWindowPos(HWND_TOPMOST / HWND_NOTOPMOST)
 #define W16_POST_DLG_SIZE  15   // arg: a dialog's hwnd -- MoveWindow resized it: its window follows
 #define W16_POST_TOP_OPEN  16   // the program made its main window: open the toplevel for it
@@ -760,6 +761,7 @@ void w16_text_size_in(uint16_t hfont, const char *text, int *cx, int *cy);
 int w16_get_msg(struct w16 *w, struct w16_msg *m, int wait_ms);
 // Only mouse messages for `hwnd` (a tracking loop's), the rest left queued.
 int w16_get_mouse_msg(struct w16 *w, uint16_t hwnd, struct w16_msg *m, int wait_ms);
+void w16_cursor_to(struct w16 *w, int x, int y);   // SetCursorPos's: the pointer to a screen point, GetCursorPos at once
 uint32_t w16_dispatch(struct w16 *w, const struct w16_msg *m);
 void w16_paint_now(struct w16 *w);                // every WM_PAINT owed, sent now
 void w16_erase_owed(struct w16 *w);               // every WM_ERASEBKGND owed, sent now; the paints stay owed
@@ -1057,6 +1059,7 @@ void w16_dlgwin_keymenu(struct w16 *w, uint16_t hwnd);   // a framed popup's or 
 void w16_dlgwin_close(struct w16 *w, uint16_t hwnd);
 void w16_dlgwin_resize(struct w16 *w, uint16_t hwnd);
 void w16_dlgwin_redraw(struct w16 *w, uint16_t hwnd);
+void w16_dlgwin_move(struct w16 *w, uint16_t hwnd, unsigned kbd);   // its keyboard move or size (WIN_KBD_*), toywm's
 // The DLU -> pixel base units of the dialog font: x per 4, y per 8.
 void w16_dlg_units(int *bx, int *by);
 // Main thread: the key and mouse messages for a top-level window's

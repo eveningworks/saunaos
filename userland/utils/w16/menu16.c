@@ -421,9 +421,9 @@ static void add(struct w16_menu *m, const char *text, const char *accel, unsigne
     w16_menu_add(m, text, accel, id, grayed ? W16_MF_GRAYED : 0);
 }
 
-// Move and Size are 3.1's KEYBOARD move and size, which need toywm to run
-// a drag without a held button; until it can, they are shown grey rather
-// than dropped, so the menu is the one a 3.1 user knows.
+// Move and Size are 3.1's KEYBOARD move and size: toywm's for a top-level
+// window (WIN_KBD_MOVE), user16.c's tracking loops for a child. Grey where
+// 3.1 greyed them -- maximized, and Size without a sizing border.
 // A dialog's control menu, as 3.11's: Move and Close, nothing between them.
 void w16_dlg_sysmenu_build(struct w16_menu *m) {
     w16_menu_clear(m);
@@ -438,8 +438,8 @@ void w16_sysmenu_build_for(struct w16_menu *m, struct w16 *w, const struct w16_w
     w16_menu_clear(m);
     int max = win->maximized;
     add(m, "&Restore", "", SC_RESTORE, !max);
-    add(m, "&Move", "", SC_MOVE, 1);
-    add(m, "&Size", "", SC_SIZE, 1);
+    add(m, "&Move", "", SC_MOVE, max);
+    add(m, "&Size", "", SC_SIZE, max || !(win->style & WS_THICKFRAME));
     add(m, "Mi&nimize", "", SC_MINIMIZE, !(win->style & WS_MINIMIZEBOX));
     add(m, "Ma&ximize", "", SC_MAXIMIZE, max || !(win->style & WS_MAXIMIZEBOX));
     add(m, "", "", 0, 0);
@@ -452,8 +452,8 @@ void w16_child_sysmenu_build(struct w16_menu *m, const struct w16_wnd *win) {
     w16_menu_clear(m);
     int max = win->maximized, min = win->iconic;
     add(m, "&Restore", "", SC_RESTORE, !max && !min);
-    add(m, "&Move", "", SC_MOVE, 1);
-    add(m, "&Size", "", SC_SIZE, 1);
+    add(m, "&Move", "", SC_MOVE, max);
+    add(m, "&Size", "", SC_SIZE, max || min || !(win->style & WS_THICKFRAME));
     add(m, "Mi&nimize", "", SC_MINIMIZE, min || !(win->style & WS_MINIMIZEBOX));
     add(m, "Ma&ximize", "", SC_MAXIMIZE, max || !(win->style & WS_MAXIMIZEBOX));
     add(m, "", "", 0, 0);

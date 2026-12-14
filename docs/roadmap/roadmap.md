@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 250 | 376 |
+| [The GUI](#the-gui) | 248 | 377 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **677** | **1102** |
+| **Total** | **675** | **1103** |
 <!-- END at-a-glance -->
 
 
@@ -701,13 +701,11 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running 16-bit Windows programs (w16)
 **Needs:** nothing -- a ring-3 program; `docs/design/w16-design.md` is the plan.
-**Status (2026-12-14; `w16:`, `retrolauncher:`):** last shipped: a journal's played keys kept in order when the menus close under them (the [MenuKeys] flake), the JIT switch in the DOS window and Retro Launcher (84bed11a5). Next: not picked -- the items below.
+**Status (2026-12-14; `w16:`, `retrolauncher:`):** last shipped: the control menus' Move and Size, 3.1's keyboard move and size -- a child's in w16's own loop, a top-level window's by toywm's keyboard move (`wm_kbdmove.c`). Next: not picked -- the items below.
 
-- [ ] w16: Move and Size on the control menu -- 3.1's keyboard move and size, which need toywm to run a drag with no button held
 - [ ] w16: a dialog template's x lands 3 px left of 3.11's -- Notepad's Page Setup at 17 where the reference has 20; y is exact
 - [ ] w16: a combo box's list reaching past its dialog's edge -- it opens upward when it cannot open down
 - [ ] w16: the last pixels from real 3.11 -- the menu bar's title spacing, a list box's top, Switch To... on the control menu, Fonts
-- [ ] w16: the control menu's Move and Size -- shown as 3.11's, they do nothing: toywm has no keyboard move
 - [ ] w16: Mouse's tracking speed and trails -- its slider's default is not 3.11's, and Mouse Trails is greyed (no trails drawn)
 - [ ] w16: a file dropped on a program (WM_DROPFILES) -- DragAcceptFiles is answered, nothing is ever dropped
 - [ ] w16: the VB3 runtime's missing calls -- WinTune 2.0's VBRUN300.DLL and VBX controls import some w16 lacks (WaitMessage, EndMenu...)
@@ -756,7 +754,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Stage 4: real programs (the user's own copies), each run's unimplemented-import list worked through
 - [ ] Several top-level windows per uapp process, which real Win16 programs need -- owned dialogs done 2026-10-19
 
-*63 done -- [roadmap-done.md](roadmap-done.md#running-16-bit-windows-programs-w16)*
+*64 done -- [roadmap-done.md](roadmap-done.md#running-16-bit-windows-programs-w16)*
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
