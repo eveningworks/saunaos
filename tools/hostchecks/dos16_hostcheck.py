@@ -195,6 +195,9 @@ What it asserts:
     Tomb Raider's frame limiter's shape waiting 2 s for 36 ticks -- most of it idle, the same emulated
     time interpreted -- and three loops of the shape that must run every pass: one changing memory,
     one carrying a register round, one moving an address register.
+  - WINDOWS' KERNEL IDLE CALL PASSED IDLE (cpu16.c's gpm_int()): tools/w16/dos/pmidle.asm, INT 2Fh 1689h for
+    ever through a program's own IDT -- 2 s, most of it idle, translated and interpreted -- and 1688h,
+    which is no idle call, busy
   - THE DPMI HOST'S STUBS FROM TRANSLATED CODE (jit16.c's host_stub()): tools/w16/dos/pmloop.asm, a 16-bit
     client whose INT 21h hook chains on by a far JMP (Borland's RTM's shape) asking 4201h four thousand
     times through a far CALL, the PIT latched after each, then a selector's base moved four times and
@@ -289,7 +292,7 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/v86mon.asm", "tools/w16/dos/pgmon.asm", "tools/w16/dos/pgjit.asm", "tools/w16/dos/gpmjit.asm", "tools/w16/dos/emmref.asm", "tools/w16/dos/pestub.asm",
            "tools/w16/dos/pestd.asm", "tools/w16/dos/pestmsg.asm", "tools/w16/dos/snaptest.asm",
            "tools/w16/dos/int13test.asm", "tools/w16/dos/cputest.asm", "tools/w16/dos/waitloop.asm",
-           "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm",
+           "tools/w16/dos/latchtest.asm", "tools/w16/dos/cdtest.asm", "tools/w16/dos/pmloop.asm", "tools/w16/dos/pmidle.asm",
            "tools/w16/dos/nestdpmi.asm", "tools/w16/dos/romfont.asm", "tools/w16/dos/fonttest.asm",
            "tools/w16/dos/findlist.asm", "tools/w16/dos/ctrlc.asm", "tools/w16/dos/findpat.asm",
            "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm",
@@ -1037,6 +1040,10 @@ CONTROLS = [
     ("a translated POPF that sets TF runs on", "jit16_x86.c",
      "        leave_if_tf(x, R9, 0);\n        return 1;\n    }\n    if (!pop_slot(x, 0, 0, 2)) return 0;",
      "        return 1;\n    }\n    if (!pop_slot(x, 0, 0, 2)) return 0;", "gpmjit"),
+    ("Windows' idle call is not heeded", "cpu16.c", "c->r[R_AX].w == 0x1689 && c->wait_skip",
+     "c->r[R_AX].w == 0x1689 && 0", "pmidle"),
+    ("any INT 2Fh in protected mode is an idle call", "cpu16.c", "c->r[R_AX].w == 0x1689 && c->wait_skip",
+     "c->wait_skip", "pmidle"),
     ("a host stub's BOP is not counted", "jit16.c", "    c->steps += 1 - done;", "    c->steps -= done;", "pmloop"),
     ("a host stub's BOP leaves the block", "jit16.c", "    if (host_stub(c, j, done)) {",
      "    if (0 && host_stub(c, j, done)) {", "pmloop"),
@@ -2940,6 +2947,23 @@ def sec_interpreted(exe, files, tmp, fail):
 PMLOOP = ["ended 0", "row 0 SUM 011C6C80", "row 2 WIN 00111100"]   # 4000 x 1234h; 256 x each row's word
 
 
+def sec_pmidle(exe, files, tmp, fail):
+    """KERNEL's idle call (INT 2Fh 1689h) from a program's own protected mode passes its time idle, translated and
+    interpreted; 1688h, the same loop, keeps the machine busy."""
+    got = []
+    for tail, how in (([], "--jit-stats"), ([], "--no-jit"), (["8"], "--jit-stats")):
+        out = subprocess.run([exe, "run", files["pmidle"], *tail, "--manager", "himem", "--ms", "2000", how],
+                             capture_output=True, text=True, errors="replace", cwd=os.path.dirname(files["pmidle"])).stdout
+        m = re.search(r"^ms 2000 idle (\d+)%", out, re.M)
+        got.append(int(m.group(1)) if m and out.startswith("running after 2000 ms") else None)
+    if None in got or got[0] < 90 or got[1] < 90 or got[2] > 5:
+        fail("pmidle", f"pmidle: idle {got[0]}% translated and {got[1]}% interpreted (90 at least), "
+                       f"{got[2]}% for 1688h (5 at most)")
+    else:
+        print(f"  ok  pmidle: Windows' idle call passes {got[0]}% of 2 s idle ({got[1]}% interpreted), "
+              f"1688h {got[2]}%")
+
+
 def sec_pmloop(exe, files, tmp, fail):
     """INT 21h through the DPMI host's stub from translated code: the interpreter's sums, the BOPs in blocks."""
     got = {}
@@ -3209,6 +3233,7 @@ def sections(msdos=True):
     out += [(n, is_(SHELL[n][0]), functools.partial(sec_shell, n)) for n in SHELL]
     out += [(n, is_(n), functools.partial(sec_pestd, n)) for n in ("pestd", "pestmsg")]
     out += [("big", is_("big"), sec_big), ("stop", is_("stop"), sec_stop), ("pmloop", is_("pmloop"), sec_pmloop),
+            ("pmidle", is_("pmidle"), sec_pmidle),
             ("inblock", is_("devloop", "gpmcli"), sec_inblock),
             ("mouse", lambda k: k.startswith("mouse"), _listed(lambda e, f, t: mouse_checks(e, f["mousetest"], f["mousedemo"]))),
             ("pixels", is_("pixels"), sec_pixels),

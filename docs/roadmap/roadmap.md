@@ -760,7 +760,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
-**Status (2026-12-14; `dos:`):** last shipped: WfW speed round 2 -- WIN386's segment loads, far transfers, POPF and ports in a block, overlapping MOVS in one piece (-21% on the dev host), Exit Windows back to DOS (7d85717ea). Next, not yet picked: a DOS VM's own mouse, a full Global EMM Import, WfW's far transfers' own cost, the Voodoo with Screamer 2.
+**Status (2026-12-14; `dos:`):** last shipped: KERNEL's idle call (INT 2Fh 1689h) passed idle -- Program Manager at rest 0% to 96% idle, round 2's benchmark 12.8 s to 0.55 s. Next, not yet picked: a benchmark of real work under WfW before more speed work, a DOS VM's own mouse, a full Global EMM Import, the Voodoo with Screamer 2.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)
@@ -790,8 +790,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] DOS's selector 40h is unknown to DPMI's own calls (0006h, 000Bh) and to the DOS extension's pointers; only a segment register loads it
 - [ ] w16's JIT keeps c->jseg across a real-mode reload of the same selector value -- found by reading, not reproduced
 - [ ] w16's JIT idles only a one-block wait loop: DOOM's tic wait through a CALL and a poll of port 3DAh still spin a host core
-- [ ] WfW's far transfers are the interpreter's whole in a block: IRET, INT and RETF under WIN386 cost 289 host cycles each, ~14% of a run
-- [ ] w16's JIT calls out a 32-bit block's FS and GS operands (WIN386: 4.6 million in 23 s); only DS and SS are compiled in
+- [ ] WfW's far transfers are the interpreter's whole in a block, 289 host cycles each; their share of real work is unmeasured
+- [ ] w16's JIT calls out a 32-bit block's FS and GS operands (WIN386's idle loop's, mostly); only DS and SS are compiled in
 - [ ] DOS: MSCDEX's 150Fh (a directory entry) and a driver called through its device header's own entry points
 - [ ] DOS: a CD that is a folder has no sectors to read raw (READ LONG, 1508h) and no music
 - [ ] A .cue whose data track does not start its file (a pregap held in the file, a CD-Extra's music first) does not mount

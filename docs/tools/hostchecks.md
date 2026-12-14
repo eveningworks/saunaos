@@ -1117,7 +1117,9 @@ the rest in the sweep. Each stays a standalone script with its own
   thousand times through a far CALL with the PIT latched after each -- the stubs' BOPs must run inside
   blocks (`jit16.c`'s `host_stub()`) -- then a selector's base moved by 0007h and read through in a hot
   loop; three controls: the BOP not counted, the BOP left to the dispatcher, the selector memo kept
-  across a descriptor change); and
+  across a descriptor change); `pmidle.asm`, Windows' KERNEL idle call (INT 2Fh 1689h) for ever from a
+  program's own protected mode, most of 2 s idle translated and interpreted and 1688h busy (two controls:
+  the call unheeded, any INT 2Fh taken for it); and
   3000 mutated copies of each sample through
   the parser, loader and 8 emulated ms with no drive to touch. Under our
   COMMAND.COM (`run --shell`, a `.BAT`, or a folder: a prompt there):

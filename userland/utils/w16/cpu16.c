@@ -1867,6 +1867,13 @@ static int gpm_deliver(struct cpu16 *c, uint8_t n, uint32_t ret_ip, int32_t err,
 // (cpu16_gpm_exception()).
 static void gpm_int(struct cpu16 *c, uint8_t n, int soft) {
     if (__builtin_expect(cpu16_gpm_trace != 0, 0)) cpu16_gpm_trace(c, n, soft, -1);
+    // KERNEL'S IDLE CALL (INT 2Fh, AX 1689h: no message waits in Windows' system VM) passes its time as a
+    // wait loop's, to the next event -- the HLT an idle driver runs there. Unheeded, Program Manager at
+    // rest spins WIN386 through it as fast as the host goes.
+    if (soft && n == 0x2F && !c->vm && c->r[R_AX].w == 0x1689 && c->wait_skip) {
+        c->waiting = 1;
+        c->cut = 1;
+    }
     if (gpm_deliver(c, n, c->ip, -1, soft) < 0 && !c->fault) {
         char why[64];
         snprintf(why, sizeof why, "INT %02Xh has no gate in the program's IDT", n);
