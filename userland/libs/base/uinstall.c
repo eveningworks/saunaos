@@ -556,7 +556,7 @@ static int leave_out(void *ctx, const char *src, int is_dir) {
 static int copy_system(struct run *r) {
     const struct ufileop_policy pol = {
         .ctx = r, .on_conflict = 0, .on_progress = copy_progress, .on_error = copy_error,
-        .enter_dir = enter_dir, .leave_out = leave_out,
+        .enter_dir = enter_dir, .leave_out = leave_out, .keep_owner = 1,
     };
     int n = list_root();
     if (n < 0) return fail(r, "/", sys_errno());
@@ -858,6 +858,9 @@ static int run(struct run *r, unsigned flags) {
     // travels with it, so setup asks only the rest.
     unlink(UINSTALL_TARGET UFBS_MARKER);
     unlink(UINSTALL_TARGET UFBS_ANSWERED);
+    // Nor the note that /etc/owners.conf's `once` rules were applied HERE:
+    // the new disk's first boot walks them all (/bin/owners, its MARKER).
+    unlink(UINSTALL_TARGET "/var/lib/owners");
     // Nor does the live session's "Install SaunaOS" launcher go with it.
     char launcher[128];
     snprintf(launcher, sizeof launcher, UINSTALL_TARGET "%s/" UINSTALL_LAUNCHER, udir_path(UDIR_DESKTOP));

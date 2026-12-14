@@ -186,6 +186,11 @@ everything. A live session itself never shows First-boot setup
 What the session's desktop held goes too -- except its **Install SaunaOS**
 launcher, which the install leaves behind.
 
+**Every file keeps its owner and mode**, as `cp -a` would: the session's
+home stays its account's. The note that `/etc/owners.conf` was applied in
+full (`/var/lib/owners`) stays behind, so the new machine's first boot runs
+`owners` over every tree (`docs/commands/owners.md`).
+
 ## Refreshing the bootloader
 
     install --bootloader confirm

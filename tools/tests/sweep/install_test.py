@@ -356,6 +356,19 @@ def run_media(args, c, media):
             timeouts == ["0", "3"], f"timeouts {timeouts}")
         add("...and keeps no menu-less .bak for `bootcfg undo` to restore",
             "grub.cfg.bak" not in got, got[-200:])
+        # OWNERS: the copy keeps them (the source's home is `user`'s), and
+        # owners' marker stays behind -- copied, it told the target's first
+        # boot that `/home/user` was already done, and the home stayed root's.
+        vm(args, media, "exec", f"mount ata0p{root_n} /mnt")
+        try:
+            home = vm(args, media, "exec", "ls -l /mnt/home")
+            add("the copy keeps owners: /home/user is user's on the target",
+                re.search(r"^d\S*\s+user\s+user\s.*\suser/\s*$", home, re.M) is not None, home[-200:])
+            lib = vm(args, media, "exec", "ls /mnt/var/lib").split()
+            add("...and owners' marker stays behind, so its first boot walks every tree",
+                "owners" not in lib and "greeter/" in lib, " ".join(lib)[-200:])
+        finally:
+            vm(args, media, "exec", "umount /mnt")
         if media == "disk":
             # Read back off the TARGET, from this guest: the stick stays
             # attached, so its own /media mount is not what is being read.

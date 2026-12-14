@@ -97,6 +97,11 @@ struct ufileop_policy {
     // Asked of every entry INSIDE the tree, never of the tree's own root.
     // NULL leaves nothing out.
     int (*leave_out)(void *ctx, const char *src, int is_dir);
+
+    // Give each file and folder made the SOURCE's owner and permission
+    // bits (`cp -a`, rsync's -ogp) -- root's to ask for, and a failure
+    // is reported like any other. 0 leaves them the creator's, as `cp`.
+    int keep_owner;
 };
 
 // The working state. Caller-owned; see the header comment for why.

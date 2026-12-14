@@ -4,6 +4,9 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>   // malloc -- the copy buffer, sized to the file
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>   // chown
 #include "syscall_abi.h" // SYS_WRITE_MAX
 #include "base/ugrow.h"
 #include "base/upath.h"
@@ -25,6 +28,21 @@ static int progress(struct ufileop *s, const struct ufileop_policy *p,
     if (p->on_progress(p->ctx, path, done, total)) return 1;
     s->cancelled = 1;
     return 0;
+}
+
+// `keep_owner`: the source's owner, and its permission bits where its disk
+// keeps them (SYS_STAT_MODE) -- a type's default copied over would strip
+// a program's exec bit. libc's chown/stat: the runtime's sys_chown and
+// sys_statx are not every program's to lend a library.
+static void take_owner(struct ufileop *s, const struct ufileop_policy *p,
+                       const char *src, const char *dst) {
+    if (!p || !p->keep_owner) return;
+    struct stat st;
+    struct sys_stat ss;
+    if (stat(src, &st) != 0 || sys_stat(src, &ss) != 0) { report(s, p, src, errno); return; }
+    if (chown(dst, st.st_uid, st.st_gid) != 0 ||
+        ((ss.flags & SYS_STAT_MODE) && chmod(dst, st.st_mode & 07777) != 0))
+        report(s, p, dst, errno);
 }
 
 // --- helpers ----------------------------------------------------------
@@ -201,6 +219,7 @@ static int copy_file(struct ufileop *s, const struct ufileop_policy *p,
     }
     if (aside) sys_unlink(aside);
     free(aside);
+    take_owner(s, p, src, dst);
     if (copied) *copied = 1;
     return keep_going;
 }
@@ -244,6 +263,7 @@ static int copy_tree(struct ufileop *s, const struct ufileop_policy *p,
         report(s, p, dst, sys_errno());
         return 1;
     }
+    take_owner(s, p, src, dst);
     char *dst_copy = strdup(dst);
     if (!dst_copy || !queue_push(s, p, strdup(src), dst_copy)) {
         if (!dst_copy) report(s, p, dst, ENOMEM);
@@ -274,9 +294,12 @@ static int copy_tree(struct ufileop *s, const struct ufileop_policy *p,
             } else if (ents[i].is_dir) {
                 if (sys_mkdir(dp) < 0 && sys_errno() != EEXIST) {
                     report(s, p, dp, sys_errno());
-                } else if (!p || !p->enter_dir || p->enter_dir(p->ctx, sp)) {
-                    queue_push(s, p, sp, dp);   // the queue owns both now
-                    sp = dp = 0;
+                } else {
+                    take_owner(s, p, sp, dp);
+                    if (!p || !p->enter_dir || p->enter_dir(p->ctx, sp)) {
+                        queue_push(s, p, sp, dp);   // the queue owns both now
+                        sp = dp = 0;
+                    }
                 }
             } else {
                 int copied;
