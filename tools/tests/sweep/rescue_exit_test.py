@@ -15,7 +15,7 @@ only way off it was the reset button, which skips the sync:
      the keyboard -- the control for step 4, which would otherwise pass a
      shell that read nothing at all;
   4. Ctrl+Alt+Del there restarts it: uptime falls below what it was;
-  5. the WARNING names the cause ("it is missing"), and `rescue dmesg
+  5. the error line names the cause ("it is missing"), and `rescue dmesg
      warn` shows it with nothing quieter than a warning;
   6. `rescue reboot previous` restarts into GRUB's previous-kernel entry
      -- that boot's words carry `kernel=previous` -- once;
@@ -121,7 +121,7 @@ def main():
         r.check("`rescue reboot` restarts", restarted_after(inst, before + 5))
         r.check("...into a boot with no init, at the kernel shell", poll(lambda: no_init(inst), 60, 2))
         log = vm(inst, "exec", "dmesg -n 800")
-        r.check("the WARNING says why: /bin/init is missing",
+        r.check("the error line says why: /bin/init is missing",
                 "could not spawn /bin/init (it is missing)" in log, log[-300:])
         warn = vm(inst, "exec", "rescue dmesg warn")
         levels = set(re.findall(r"<(\d)>", warn))

@@ -499,7 +499,7 @@ void kernel_main(uint64_t multiboot_info_addr) {
                         init_pid);
             splash_stage_services();
         } else {
-            klog_printf(KLOG_ERR "SaunaOS: WARNING -- could not spawn " INIT_PATH
+            klog_printf(KLOG_ERR "SaunaOS: ERROR -- could not spawn " INIT_PATH
                         " (%s); orphaned processes will hold their slots\n", init_failure());
         }
     }
