@@ -2326,8 +2326,10 @@ $(KSYMS_O): $(KSYMS_C)
 # looks obviously correct. .PRECIOUS keeps it for the same reason.
 .PRECIOUS: $(KRELOCS_C)
 
+# kernel.map says which object each address came from: the GUI suite's
+# cache maps a guest's kernel coverage through it (tools/lib/kcover.py).
 $(KERNEL): $(ASM_OBJECTS) $(C_OBJECTS) $(KRELOCS_O) $(KRELOCS_C) $(KSYMS_O) $(KSYMS_C) kernel/arch/x86_64/linker.ld $(BUILD)/.strip-flag
-	$(LD) $(LDFLAGS) -q -o $(BUILD)/kernel.pass2.elf $(ASM_OBJECTS) $(C_OBJECTS) $(KRELOCS_O) $(KSYMS_O)
+	$(LD) $(LDFLAGS) -q -Map=$(BUILD)/kernel.map -o $(BUILD)/kernel.pass2.elf $(ASM_OBJECTS) $(C_OBJECTS) $(KRELOCS_O) $(KSYMS_O)
 	@python3 tools/gen/genrelocs.py $(BUILD)/kernel.pass2.elf --verify $(KRELOCS_C)
 	@python3 tools/gen/gen_syms.py $(BUILD)/kernel.pass2.elf --verify $(KSYMS_C)
 	objcopy --remove-section='.rela.*' $(BUILD)/kernel.pass2.elf $@

@@ -559,9 +559,9 @@ inputs are observed, in both places a tool reads from:
   puts on the tool's `PYTHONPATH`, so the tool and every Python it starts
   list the repository files they imported or opened for reading.
 
-A run's key holds what every tool shares -- `kernel.bin`, the image
-recipe, the boot line, QEMU's version -- and a tool's key adds its VM
-flags. Only a PASS with both lists whole is stored; a FAIL deletes the
+A run's key holds what every tool shares -- the image recipe, the boot
+line, QEMU's version, and the kernel's global part (`kernel.bin` whole
+until 2026-12-14, below) -- and a tool's key adds its VM flags. Only a PASS with both lists whole is stored; a FAIL deletes the
 tool's entries.
 
 **Why the Process Monitor ring was not the recorder.** It exists and
@@ -633,9 +633,45 @@ those two are not host inputs -- every other listing, `seed/`'s and
 deeper `build/`'s included, still is.
 `tools/hostchecks/fsdeps_cache_hostcheck.py` keeps both and the masking.
 
-**What it trades.** A change to the kernel, toywm or `libs/ui` -- read by
-every tool -- still reruns everything, so this buys most on app-only
-changes. A flaky tool's pass is reused like any other, so a flake rate is
+**The kernel per tool** (2026-12-14). With `kernel.bin` in the run key,
+any kernel commit reran all ~176 tools (~17 minutes), so the suite moved
+to a nightly run. Now a tool's entry names the kernel OBJECTS its guests
+ran, and a kernel change reruns only the tools that ran a changed one --
+the observed-inputs shape again, applied to code: Bazel and BuildXL cannot
+see inside a binary, and test-impact analysis (Microsoft's TIA, Google's
+coverage-based selection) maps a change to the tests whose COVERAGE
+touches it. The coverage comes from a QEMU TCG plugin
+(`tools/lib/kcover_plugin.c`) that records each kernel block's address
+at TRANSLATION, once per address, never per execution -- measured
+within the noise of a loaded host, ~1 s of a ~18 s tool -- and each
+boot's KASLR delta, read from RAX after `kernel_relocate_boot` rather
+than from the kernel log, so a guest a tool boots itself is covered too.
+Addresses map to objects through the kernel link's `-Map`; the GRANULE is
+the object, not the function, because an object is what a build changes
+as a unit and what a link map names without DWARF. An object hashes by
+every section but debug information, `.comment` and notes, so a comment
+or a moved line changes nothing; its `.rela.*` stay, as they say what a
+call reaches. Shared by every tool, in the run key: the link (linker
+script, `LDFLAGS`, the list of objects), the assembly objects (the boot
+path and entry stubs, run by everything) and every object with no code
+(data some other object reads). `krelocs.o` and `ksyms.o` are not hashed:
+they are made from the other objects and the layout, so they change
+whenever anything moves and say nothing the objects do not. What it
+cannot see: data one object defines that another object's code reads
+while none of the first object's code runs -- an ops table, say -- and
+layout alone (a bug that depends on where a function lands). Coverage
+that cannot be trusted -- no file, no boot, an address in the image no
+input section covers -- keys that tool on the whole kernel, never a
+skip, and the nightly runs `--full` on Sundays as the net under both.
+Measured: a code change to `nvme_test.c` (no tool runs ktests) left
+three tools CACHED; one to `kernel.c` reran all three, `--why` naming
+`build/kernel/core/kernel.o`. A boot to the desktop runs ~273 of the
+~527 objects, so a change to the boot path still reruns everything.
+
+**What it trades.** A change to toywm or `libs/ui` -- read by every tool
+-- or to a kernel object every boot runs still reruns everything, so this
+buys most on app-only changes and on drivers and subsystems only some
+tools reach. A flaky tool's pass is reused like any other, so a flake rate is
 measured with `--repeat` (which bypasses the cache), and `--full` runs
 everything for a release. Dropping tests that overlap was not taken
 without a measurement of what each one covers (the overlap report is its

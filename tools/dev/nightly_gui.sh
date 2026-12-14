@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # tools/dev/nightly_gui.sh -- the GUI suite, once a night, on what was pushed.
 #
-# gui_regress.py takes ~17 minutes once anything under it changed (a kernel commit
-# reruns all ~176 tools), so it does not run per change (CLAUDE.md, picked
-# 2026-12-14): preflight gates each push, and this runs `gui_regress.py --full` on
-# origin/main at 03:00 from a systemd user timer -- the shape of Linux's 0-day bot
-# and Firefox's nightly runs: the full suite after landing, a red bisected.
+# gui_regress.py takes ~17 minutes when every tool runs, so it does not run per
+# change (CLAUDE.md, picked 2026-12-14): preflight gates each push, and this runs
+# `gui_regress.py` on origin/main at 03:00 from a systemd user timer -- the shape
+# of Linux's 0-day bot and Firefox's nightly runs: the suite after landing, a red
+# bisected. Weeknights it skips a tool whose inputs, its kernel objects among them,
+# are unchanged since it passed (tools/lib/fsdeps_cache.py); Sundays run --full,
+# the net under what the cache cannot see.
 #
 # It builds in a worktree of its own (default ~/CodingProjects/saunaos-nightly,
 # detached at origin/main), never this checkout, so an edit or a session's tests
@@ -41,7 +43,7 @@ case "${1:-}" in
     systemctl --user daemon-reload
     exit 0 ;;
 "") ;;
-*) sed -n '2,18p' "$0"; exit 2 ;;
+*) sed -n '2,20p' "$0"; exit 2 ;;
 esac
 
 mkdir -p "$STATE"
@@ -62,7 +64,10 @@ note "testing $commit in $TREE"
 result=FAILED
 if (cd "$TREE" && make -s iso >> "$out" 2>&1); then
     rm -rf "$logs"
-    (cd "$TREE" && python3 tools/runners/gui_regress.py --full --first-slot 16 --logs "$logs") >> "$out" 2>&1
+    full=""
+    [ "$(date +%u)" = 7 ] && full=--full
+    note "gui_regress ${full:-(cached)}"
+    (cd "$TREE" && python3 tools/runners/gui_regress.py $full --first-slot 16 --logs "$logs") >> "$out" 2>&1
     rc=$?
     [ $rc -eq 0 ] && result=PASS
 else

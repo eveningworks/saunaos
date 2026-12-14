@@ -49,6 +49,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import install_grub
 import ovmf
 import iso_guard
+import kcover
 import port_guard
 
 PIDFILE = ".vm.pid"
@@ -400,6 +401,11 @@ def cmd_start(args):
         # 80000005H/6H fallback there and the leaf-4 path never runs.
         # `--cpu max` or `--cpu Skylake-Client` exercises the other side.
         cmd += ["-cpu", args.cpu]
+    # The GUI suite's kernel coverage when SAUNAOS_KCOVER asks for it
+    # (tools/lib/kcover.py). Untried under record/replay, so not loaded
+    # there: such a tool keys on the whole kernel.
+    if not rr:
+        cmd += kcover.qemu_args(args.kvm)
     # An optional SECOND disk on virtio, off by default so every existing
     # invocation is byte-for-byte unchanged. `if=none` plus an explicit
     # -device rather than `if=virtio`, so disable-legacy can be chosen:

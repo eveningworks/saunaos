@@ -139,7 +139,8 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   SINCE IT PASSED IS NOT RUN** (`CACHED` in the table, with the build it
   passed at): the inputs are OBSERVED -- every guest path it named from
   boot (`fsdeps=1`, `/dev/fsdeps`), every repository file its Pythons
-  read -- and hashed with the build stamps masked
+  read, every kernel object its guests ran (`kcover.py`'s QEMU plugin) --
+  and hashed with the build stamps masked
   (`tools/lib/fsdeps_cache.py`). **Each tool that does run is listed
   with WHY** before the first boots -- its first changed input and how
   many more, grouped by that input (Ninja's `-d explain`): after a w16

@@ -410,7 +410,9 @@ ambiguous between the matrix and GitHub:
 - **GITHUB CI RUNS ON A RELEASE TAG AND ON DEMAND ONLY** (2026-08-19).
 - **THE GUI SUITE RUNS AT NIGHT, NOT PER CHANGE** (2026-12-14):
   `tools/dev/nightly_gui.sh`, a systemd user timer at 03:00, runs
-  `gui_regress.py --full` on `origin/main` in a worktree of its own.
+  `gui_regress.py` on `origin/main` in a worktree of its own -- cached on
+  weeknights (a kernel change reruns only the tools that RAN a changed
+  kernel object, `tools/lib/kcover.py`), `--full` on Sundays.
   **A SESSION STARTS WITH `tools/dev/nightly_gui.sh --status`**; a red
   night is the first job -- bisect the red tool alone over the night's
   commits (`bisect_build.py`), fix it. By day preflight gates a push,

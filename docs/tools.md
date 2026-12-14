@@ -577,6 +577,7 @@ Full entries: [`docs/tools/lib.md`](tools/lib.md).
 - `hostcheck.py` -- The build half every `*_hostcheck.py` had written for itself
 - `hostdeps.py` -- Every repository file a Python process read: a GUI tool's host inputs
 - `iso_guard.py` -- Refuse to boot a stale saunaos.iso
+- `kcover.py` -- Which kernel objects a guest ran, for the GUI suite's input cache
 - `ls_long.py` -- read `/bin/ls -l`'s long form (userland/utils/ls.c)
 - `mkpart_test.py` -- writes a synthetic legacy MBR or GPT
 - `otl.py` -- read a TrueType face's cmap, kern table, glyph names and

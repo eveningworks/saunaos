@@ -25,15 +25,29 @@ file the tool rewrote and read back is stored as it is after the run,
 not as the run's Hasher saw it before -- with why a tool runs, in
 one line (`explain()`) and between two passes (`changed_between()`).
 
+And the kernel keyed per tool by the objects its guests ran (kcover.py):
+  - an object's hash leaves out its debug sections and .comment, so a
+    line-number-only edit changes nothing, while a .text and a .rela.text
+    change are seen;
+  - the link map's input sections, a wrapped long name among them, and
+    not the discarded ones listed before the memory map;
+  - a guest's addresses mapped to objects through each boot's KASLR delta;
+  - a tool whose coverage is missing keys on the whole kernel, and one
+    with coverage reruns for its own objects only, named by `--why`.
+
 `--positive-control` hashes the gzip files without decompressing, keeps
-a stamp array's padding as it is, records every listing, and stores with
-the run's own Hasher, so the gzip, the dirty-build, the listing and the
-stored-hash checks fail.
+a stamp array's padding as it is, records every listing, stores with
+the run's own Hasher, hashes debug sections and skips relocations, drops
+the wrapped map lines and the KASLR delta, and keys a tool without
+coverage on no kernel, so every check above but the plainly-different
+ones fails.
 """
 
 RUNNER = {
     "covers": "gui_regress's input cache: gzip files by content, stamps masked (a dirty build's too), build-output "
-              "listings ignored, a rewritten file stored as it is after the run, why a tool runs",
+              "listings ignored, a rewritten file stored as it is after the run, why a tool runs, kernel objects "
+              "hashed without debug sections, the link map, coverage through the KASLR delta, the whole-kernel "
+              "fallback",
     "gate": True,
 }
 
@@ -50,6 +64,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import fsdeps_cache  # noqa: E402
 import hostdeps  # noqa: E402
+import kcover  # noqa: E402
+import re  # noqa: E402
 
 REPO = toolpath.REPO
 
@@ -124,6 +140,158 @@ def stored_hash(control, check):
             os.unlink(path)
 
 
+OBJ_SRC = """\
+extern int f(int), g(int);
+static const char msg[] = "a string in .rodata";
+int a(int x) { return f(x) + RET; }
+int b(int x) { return g(x) + (int)sizeof msg; }
+"""
+
+
+def section_hashing(control, check):
+    """Real objects from gcc -g: a moved line and a changed comment hash the same, .text and .rela.text
+    changes do not."""
+    real = kcover.SKIP_SECTIONS
+    if control:
+        kcover.SKIP_SECTIONS = re.compile(r"^\.rela")   # hashes the debug sections, skips relocations
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            def obj(name, src):
+                # One source name in a folder each: the name is in .symtab, as a kernel object's is.
+                os.makedirs(os.path.join(d, name))
+                with open(os.path.join(d, name, "x.c"), "w") as f:
+                    f.write(src)
+                subprocess.run(["gcc", "-g", "-O2", "-c", "x.c", "-o", "x.o"], cwd=os.path.join(d, name),
+                               check=True)
+                return os.path.join(d, name, "x.o")
+            base = obj("base", "#define RET 1\n" + OBJ_SRC)
+            moved = obj("moved", "#define RET 1\n\n\n\n" + OBJ_SRC)          # lines only
+            comment = obj("comment", "#define RET 1 /* another */\n" + OBJ_SRC)
+            code = obj("code", "#define RET 2\n" + OBJ_SRC)
+            with open(base, "rb") as f:
+                raw = bytearray(f.read())
+            with open(moved, "rb") as f:
+                check("(the moved-lines object differs as a file)", f.read() != bytes(raw))
+            # .rela.text with one addend changed, every other byte the same
+            secs = kcover._sections(bytes(raw))
+            rela = [x for x in secs if x[0] == ".rela.text"]
+            relocs = os.path.join(d, "relocs.o")
+            if rela:
+                off = rela[0][3] + 16                     # the first Elf64_Rela's r_addend
+                raw[off] ^= 0x10
+                with open(relocs, "wb") as f:
+                    f.write(raw)
+            h = lambda p: kcover.section_hash(p)[0]
+            check("an object with its lines moved hashes the same", h(base) == h(moved))
+            check("...and with a comment changed", h(base) == h(comment))
+            check("a .text change is a change", h(base) != h(code))
+            check("a .rela.text change is a change", bool(rela) and h(base) != h(relocs))
+            check("an object with code says so", kcover.section_hash(base)[1])
+    finally:
+        kcover.SKIP_SECTIONS = real
+
+
+MAP_TEXT = """\
+Discarded input sections
+
+ .text          0x0000000000000000       0x40 build/gone.o
+
+Memory Configuration
+
+Linker script and memory map
+
+LOAD build/kernel/arch/x86_64/boot.o
+LOAD build/a.o
+LOAD build/b.o
+                0x0000000000100000                . = 0x100000
+.text           0x0000000000101000      0x300
+ *(.text)
+ .text          0x0000000000101000      0x100 build/kernel/arch/x86_64/boot.o
+                0x0000000000101000                _start
+ .text          0x0000000000101100      0x100 build/a.o
+ *fill*         0x0000000000101200       0x10
+ .text.unlikely
+                0x0000000000101210       0xf0 build/b.o
+.debug_info     0x0000000000000000     0x1000
+ .debug_info    0x0000000000000000      0x800 build/a.o
+"""
+
+
+def map_and_coverage(control, check):
+    real_rest = kcover._IN_REST
+    if control:
+        kcover._IN_REST = re.compile(r"(?!)")        # a wrapped name's address line read as nothing
+    try:
+        m = kcover.parse_map(MAP_TEXT)
+    finally:
+        kcover._IN_REST = real_rest
+    got = [(hex(a), hex(b), o) for a, b, o in m.ranges]
+    want = [("0x101000", "0x101100", "build/kernel/arch/x86_64/boot.o"), ("0x101100", "0x101200", "build/a.o"),
+            ("0x101210", "0x101300", "build/b.o")]
+    check("the map's input sections, a wrapped name's too, and not the discarded or debug ones", got == want, got)
+    check("the map's LOAD lines are its objects", m.objects == ["build/a.o", "build/b.o",
+                                                                "build/kernel/arch/x86_64/boot.o"], m.objects)
+
+    m = kcover.parse_map(MAP_TEXT)
+    # Before the delta the image runs at its link address; after it, at link + delta.
+    # 0x40000000 is outside the image (a module, firmware): ignored.
+    kcov = "V1\nB\n101010\n101120\nD 2000000\n2101220\n40000000\n"
+    if control:
+        kcov = "\n".join(l for l in kcov.split("\n") if not l.startswith("D ")) + "\n"
+    ran, why = kcover.objects_ran([kcov], m)
+    check("addresses map to objects through the boot's KASLR delta",
+          ran == {"build/kernel/arch/x86_64/boot.o", "build/a.o", "build/b.o"}, (ran, why))
+    ran, why = kcover.objects_ran(["V1\nB\nD 2000000\n2101205\n"], m)
+    check("an address in the image but in no input section makes the coverage unusable", ran is None, ran)
+    ran, why = kcover.objects_ran([], m)
+    check("no coverage file is unusable coverage", ran is None and why == "no coverage file", (ran, why))
+
+
+def kernel_fallback(control, check):
+    """Stored entries against a kernel whose objects are faked: a tool without coverage keys on the
+    whole kernel; one with coverage reruns for its own objects only."""
+    objs = {"build/a.o": "A1", "build/b.o": "B1"}
+    kernel = ["K1"]
+    H = fsdeps_cache.Hasher
+    saved = (H.kobj, H.kernel_whole, H.kmap, H.kernel_global_object, H.kernel_part, fsdeps_cache.cache_dir)
+    H.kobj = lambda self, rel: (objs[rel], True)
+    H.kernel_whole = lambda self: kernel[0]
+    H.kmap = lambda self: True
+    H.kernel_global_object = lambda self, rel: False
+    if control:
+        real_part = saved[4]
+        H.kernel_part = lambda self, ran: real_part(self, ran if ran is not None else set())
+    with tempfile.TemporaryDirectory() as d:
+        fsdeps_cache.cache_dir = lambda: d
+        try:
+            ran, why = kcover.objects_ran(kcover.read_dir(os.path.join(d, "none")), kcover.parse_map(MAP_TEXT))
+            fsdeps_cache.store("nocov", "k", [], [], H(), "c1", 1.0, "s", kernel_ran=ran)
+            fsdeps_cache.store("cov", "k", [], [], H(), "c1", 1.0, "s", kernel_ran={"build/a.o"})
+            nocov, cov = fsdeps_cache.load("nocov"), fsdeps_cache.load("cov")
+            check("a tool whose coverage file is missing records the whole kernel",
+                  nocov and "whole" in nocov[0].get("kernel", {}), nocov and nocov[0].get("kernel"))
+            objs["build/b.o"] = "B2"                    # an object neither tool ran
+            kernel[0] = "K2"
+            check("...and reruns when the kernel changes anywhere",
+                  bool(fsdeps_cache.stale_inputs(nocov[0], "k", H())))
+            check("a tool with coverage does not rerun for an object it never ran",
+                  not fsdeps_cache.stale_inputs(cov[0], "k", H()))
+            objs["build/a.o"] = "A2"
+            why = fsdeps_cache.stale_inputs(cov[0], "k", H())
+            check("...and reruns for one it ran, named", why == ["kernel object build/a.o"], why)
+            fsdeps_cache.store("cov", "k", [], [], H(), "c2", 1.0, "s", kernel_ran={"build/a.o"})
+            e = fsdeps_cache.load("cov")
+            diff = fsdeps_cache.changed_between(e[0], e[1]) if len(e) > 1 else []
+            check("two passes compared name the kernel object that differed",
+                  diff == ["kernel object build/a.o"], diff)
+        finally:
+            (H.kobj, H.kernel_whole, H.kmap, H.kernel_global_object, H.kernel_part,
+             fsdeps_cache.cache_dir) = saved
+
+
+CHECKS = [0]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--positive-control", action="store_true")
@@ -131,6 +299,7 @@ def main():
     fails = []
 
     def check(what, ok, detail=""):
+        CHECKS[0] += 1
         print(f"  {'ok  ' if ok else 'FAIL'}  {what}" + (f"  ({detail})" if detail and not ok else ""))
         if not ok:
             fails.append(what)
@@ -194,6 +363,9 @@ def main():
         check("a NUL run after no stamp keeps its length", z1 != z2)
 
     stored_hash(a.positive_control, check)
+    section_hashing(a.positive_control, check)
+    map_and_coverage(a.positive_control, check)
+    kernel_fallback(a.positive_control, check)
 
     got = listings(a.positive_control)
     check("build/'s top and a scratch home under build/hostui/root are no host input",
@@ -203,7 +375,7 @@ def main():
     if fails:
         print(f"fsdeps_cache_hostcheck: FAILED -- {len(fails)} check(s)")
         return 1
-    print("fsdeps_cache_hostcheck: ok -- 14 checks")
+    print(f"fsdeps_cache_hostcheck: ok -- {CHECKS[0]} checks")
     return 0
 
 

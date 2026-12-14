@@ -133,6 +133,7 @@ import time
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import install_grub
 import iso_guard
+import kcover
 import port_guard
 
 
@@ -224,6 +225,8 @@ def launch_qemu_cmd(iso="saunaos.iso", disk="disk.img", serial_log="serial.log",
     # separate check. A gate quietly switched to KVM would stop covering
     # the emulated path without anyone deciding to.
     accel = "-enable-kvm -cpu host " if kvm else ""
+    # The GUI suite's kernel coverage when SAUNAOS_KCOVER asks for it (tools/lib/kcover.py).
+    accel += "".join(f"{a} " for a in kcover.qemu_args(kvm))
 
     # `disk_kind="ahci"` puts the SAME image behind an ICH9 host bus
     # adapter instead of the legacy IDE controller, which is the only

@@ -86,6 +86,7 @@ HERE = toolpath.TOOLS
 REPO = os.path.dirname(HERE)
 import fresh_disk  # noqa: E402
 import fsdeps_cache  # noqa: E402
+import kcover  # noqa: E402
 import hostdeps  # noqa: E402
 import gui_remote  # noqa: E402
 import install_grub  # noqa: E402
@@ -231,10 +232,13 @@ def run_one(name, script, disk_src, timeout, keep_logs, slot, kvm=False):
         CRASHES[name] = (status_of(r["rc"]), crashes)
     status = status_of(r["rc"])
     if CACHE and status == "PASS":
-        guest, host = r.get("deps", (None, None))
+        guest, host, kran, kwhy = r.get("deps", (None, None, None, "not recorded"))
+        if kwhy:
+            print(f"gui_regress: {name}: no usable kernel coverage ({kwhy}) -- "
+                  f"its entry keys on the whole kernel")
         if not fsdeps_cache.store(name, fsdeps_cache.tool_key(CACHE["key"], EXTRA_VM_ARGS.get(name, [])),
                                   guest, host, CACHE["hasher"], CACHE["commit"], r["secs"],
-                                  r["summary"]):
+                                  r["summary"], kernel_ran=kran):
             print(f"gui_regress: {name} passed with its inputs unrecorded "
                   f"(guest list {'ok' if guest else 'missing'}, host list "
                   f"{'ok' if host else 'missing'}) -- it will run next time too")
@@ -293,8 +297,17 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
     kvm_args += ["--serial-log", klog]
 
     started = time.time()
-    deps = (None, None)      # (guest paths, host files) for the input cache
+    # (guest paths, host files, kernel objects ran, why those are None) for the input cache
+    deps = (None, None, None, "not recorded")
     deps_dir = None
+    boot_env = None
+    if CACHE:
+        # Each guest's kernel coverage, the tool's own guests included (kcover.py).
+        deps_dir = tempfile.mkdtemp(prefix=f"gui_regress_deps_{name}.")
+        kcov_dir = os.path.join(deps_dir, "kcov")
+        os.makedirs(kcov_dir)
+        spec, kwhy = kcover.plugin_spec(kcov_dir, CACHE["hasher"].kmap()) if not kvm else (None, "--kvm")
+        boot_env = dict(os.environ, **({kcover.ENV: spec} if spec else {}))
     try:
         # CHECK vm.py's exit code. It used to be ignored, so a guest
         # that never started -- a refused port, a stale ISO, a QEMU
@@ -307,7 +320,7 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
                               EXTRA_VM_ARGS.get(name, []) +
                               ["--disk", img, "start"],
                               cwd=REPO, capture_output=True, text=True,
-                              timeout=120)
+                              timeout=120, env=boot_env)
         if boot.returncode != 0:
             why = (boot.stderr or boot.stdout or "").strip().splitlines()
             return {"rc": 1, "secs": time.time() - started, "out": boot.stderr or boot.stdout or "",
@@ -320,9 +333,8 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
         # output at all" for a tool that had printed thirty checks.
         # A PRIVATE TMPDIR, removed after: tools leave disk copies and
         # screenshots under tempfile, and /tmp is a tmpfs (private_tmp.py).
-        child = _child_env()
+        child = _child_env(boot_env)
         if CACHE:
-            deps_dir = tempfile.mkdtemp(prefix=f"gui_regress_deps_{name}.")
             child[hostdeps.ENV] = deps_dir
         if keep_logs:
             # The guest's state at the tool's first failed check, beside
@@ -337,8 +349,10 @@ def run_tool(name, script, disk_src, timeout, keep_logs, slot, kvm=False, where=
         out = r.stdout + r.stderr
         rc = r.returncode
         if deps_dir and rc == 0:
-            deps = (_guest_inputs(vm, inst, deps_dir),
-                    hostdeps.collect(deps_dir, os.path.relpath(tool, REPO)))
+            guest = _guest_inputs(vm, inst, deps_dir)
+            kran, kwhy = (kcover.objects_ran(kcover.read_dir(kcov_dir), CACHE["hasher"].kmap())
+                          if spec else (None, kwhy))
+            deps = (guest, hostdeps.collect(deps_dir, os.path.relpath(tool, REPO)), kran, kwhy)
     except subprocess.TimeoutExpired as e:
         # KEEP WHAT IT MANAGED TO SAY. A timed-out tool used to report
         # the bare word TIMEOUT, so a run that hit the guard showed zero
@@ -899,8 +913,13 @@ def run():
     # else (tools/lib/fresh_disk.py).
     if use_cache:
         global CACHE
-        CACHE = {"key": fsdeps_cache.run_key(CACHE_BOOT_WORDS),
-                 "hasher": fsdeps_cache.Hasher(), "commit": fsdeps_cache.build_id()}
+        hasher = fsdeps_cache.Hasher()
+        CACHE = {"key": fsdeps_cache.run_key(CACHE_BOOT_WORDS, hasher),
+                 "hasher": hasher, "commit": fsdeps_cache.build_id()}
+        so, why = kcover.build()      # once, before the tools' threads look for it
+        if not so:
+            print(f"gui_regress: no kernel coverage this run ({why}) -- "
+                  f"every tool's entry keys on the whole kernel")
         if not args.full and not _cached(picked, False)[0]:
             # Nothing to boot: no image and no VM slots -- but the build is
             # still checked, or `make all` without `make iso` would match

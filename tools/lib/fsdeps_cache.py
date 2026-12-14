@@ -10,8 +10,16 @@ when its INPUTS hash the same as at its last pass. The inputs are
 OBSERVED, not declared (tup's file monitor, BuildXL's sandbox), so they
 cannot go stale the way a hand-kept map would:
 
-  * the RUN's: the kernel, the image recipe, the boot line, QEMU's version
-    -- any of these changing reruns everything;
+  * the RUN's: the image recipe, the boot line, QEMU's version and the
+    kernel's GLOBAL part -- its link (linker script, flags, the list of
+    objects), its assembly objects (the boot path, the entry stubs) and
+    every object with no code -- any of these changing reruns everything;
+  * the TOOL's kernel objects: every object whose code its guests ran,
+    from a QEMU plugin's record of each kernel block translated
+    (kcover.py), each hashed by its sections bar debug information, so a
+    comment or a moved line changes nothing. krelocs.o and ksyms.o are
+    not hashed: the objects and the layout determine them. Coverage that
+    cannot be trusted keys the tool on the whole kernel instead;
   * the TOOL's guest inputs: every path the guest named while it ran, from
     boot on (`/dev/fsdeps`, the kernel's `fsdeps=1`; kernel/fs/fsdeps.c),
     hashed from the seed trees the fresh image is built from. A path that
@@ -37,7 +45,8 @@ WHAT IT CANNOT SEE, stated plainly: what a NON-Python program the tool
 starts reads on the host (a `make`, a shell script), timing (a flaky tool's pass is
 reused like any other), the network, and a guest path under a virtual
 mount (VIRTUAL below), whose contents the kernel makes -- the kernel's
-hash stands for those. A run with --kvm, --race-delay, --repeat, --disk
+objects stand for those -- and data one kernel object defines and another
+object's code reads, while none of the first object's code runs. A run with --kvm, --race-delay, --repeat, --disk
 or --no-fresh neither reads nor writes the cache.
 
 An entry is written only for a PASS, and only when both lists were
@@ -56,6 +65,7 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
+import kcover  # noqa: E402
 import test_history  # noqa: E402
 
 REPO = toolpath.REPO
@@ -67,16 +77,17 @@ SEED_ROOTS = ("exact", "once", "sync")
 # the run key).
 VIRTUAL = ("/dev", "/tmp", "/run", "/proc", "/net", "/mnt", "/media", "/boot", "/var/tmp")
 # What the fresh image and its boot are made from.
-RUN_FILES = ("build/kernel.bin", "build/grub-disk.cfg", "tools/build/seed_disk.py",
+RUN_FILES = ("build/grub-disk.cfg", "tools/build/seed_disk.py",
              "tools/build/tfs3_writer.py", "tools/build/install_grub.py",
              "tools/lib/fresh_disk.py", "tools/lib/fsdeps_cache.py", "tools/lib/hostdeps.py",
+             "tools/lib/kcover.py", "tools/lib/kcover_plugin.c",
              # Not imported by a tool, yet each starts every guest: QEMU's
              # command line, and the per-tool flags and environment.
              "tools/lib/vm.py", "tools/runners/gui_regress.py")
 INCOMPLETE = "!incomplete"
 STAMP_MARK = b"\x01stamp\x01"   # a stamp masked
 STAMP_BYTES = 256                # version.h's SAUNAOS_STAMP_BYTES: a stamp array's size
-VERSION = 2          # 2: stamps of a fixed size, their padding hashed as one NUL
+VERSION = 3          # 3: per-tool kernel objects; 2: stamps of a fixed size, their padding one NUL
 KEEP = 4             # passing entries kept per tool, newest first
 GZIP_MAX = 256 << 20 # a gzip file larger than this inflated is hashed as it is (file_hash())
 # The generated headers whose string values are masked (gen_version.sh).
@@ -84,6 +95,12 @@ STAMP_HEADERS = ("kernel/include/api/version.h", "kernel/include/api/build_date.
                  "kernel/include/api/build_stamp.h")
 STAMP_MACROS = ("SAUNAOS_BUILD_ID", "SAUNAOS_SOURCE_URL", "SAUNAOS_BUILD_STAMP",
                 "SAUNAOS_BUILD_DATE")
+KERNEL = "build/kernel.bin"
+# Made at the link from the other objects and the layout: what they hold
+# changes when any object grows, and says nothing a tool's objects do not.
+KERNEL_DERIVED = ("build/krelocs.o", "build/ksyms.o")
+# The kernel link's flags, read from the Makefile (running `make` rewrites version.h).
+LDFLAGS_RE = re.compile(r"^LDFLAGS\s*=.*$", re.M)
 
 
 def cache_dir():
@@ -141,6 +158,18 @@ def stamps():
 _STAMPS = None
 
 
+def mask(data):
+    """`data` with this build's stamps masked."""
+    global _STAMPS
+    if _STAMPS is None:
+        _STAMPS = stamps()
+    if any(s in data for s in _STAMPS):
+        data = _unpad(data, _STAMPS)
+        for s in _STAMPS:                # longest first: an id with "-dirty" before the id
+            data = data.replace(s, STAMP_MARK)
+    return data
+
+
 def file_hash(path):
     """The file's hash with this build's stamps masked; "-" for none."""
     global _STAMPS
@@ -162,11 +191,7 @@ def file_hash(path):
                 data = inner
         except zlib.error:
             pass
-    if any(s in data for s in _STAMPS):
-        data = _unpad(data, _STAMPS)
-        for s in _STAMPS:                # longest first: an id with "-dirty" before the id
-            data = data.replace(s, STAMP_MARK)
-    return _sha(data)
+    return _sha(mask(data))
 
 
 def _unpad(data, stamps):
@@ -205,6 +230,74 @@ class Hasher:
     def __init__(self):
         self._guest = {}
         self._host = {}
+        self._kobj = {}
+        self._kmap = False
+        self._whole = None
+
+    def kmap(self):
+        """build/kernel.map, parsed once (None without one)."""
+        if self._kmap is False:
+            self._kmap = kcover.load_map()
+        return self._kmap
+
+    def kobj(self, rel):
+        """(hash, has_code) of a kernel object, its debug sections left out."""
+        h = self._kobj.get(rel)
+        if h is None:
+            h = self._kobj[rel] = kcover.section_hash(os.path.join(REPO, rel), mask)
+        return h
+
+    def kernel_whole(self):
+        if self._whole is None:
+            self._whole = file_hash(os.path.join(REPO, KERNEL))
+        return self._whole
+
+    def kernel_global(self):
+        """What every tool's kernel shares (the docstring's RUN part); the
+        whole kernel's hash without a link map."""
+        kmap = self.kmap()
+        if kmap is None or not kmap.objects:
+            return "whole:" + self.kernel_whole()
+        h = hashlib.sha256()
+        h.update(f"ld={file_hash(os.path.join(REPO, 'kernel/arch/x86_64/linker.ld'))}\n".encode())
+        try:
+            with open(os.path.join(REPO, "Makefile")) as f:
+                m = LDFLAGS_RE.search(f.read())
+            h.update(f"flags={m.group(0) if m else '?'}\n".encode())
+        except OSError:
+            h.update(b"flags=-\n")
+        for rel in kmap.objects:
+            h.update(f"o={rel}\n".encode())
+            if self.kernel_global_object(rel):
+                h.update(f"{rel}={self.kobj(rel)[0]}\n".encode())
+        return h.hexdigest()
+
+    def kernel_global_object(self, rel):
+        """Is this object in the global part: built from assembly, or no code?"""
+        if rel in KERNEL_DERIVED:
+            return False
+        if rel.startswith("build/") and os.path.exists(os.path.join(REPO, rel[6:-2] + ".asm")):
+            return True
+        return not self.kobj(rel)[1]
+
+    def kernel_part(self, ran):
+        """A tool's kernel input: {"objects": {object: hash}} for the
+        objects in `ran` the global part does not cover, or {"whole": hash}
+        when `ran` is None (its coverage unusable)."""
+        if ran is None or self.kmap() is None:
+            return {"whole": self.kernel_whole()}
+        return {"objects": {o: self.kobj(o)[0] for o in sorted(ran)
+                            if o not in KERNEL_DERIVED and not self.kernel_global_object(o)}}
+
+    def kernel_stale(self, part):
+        """Why a stored kernel part does not match this build: [] when it does."""
+        if not isinstance(part, dict):
+            return ["the kernel (no record of it)"]
+        if "whole" in part:
+            return [] if part["whole"] == self.kernel_whole() else \
+                ["the kernel (no usable coverage when it passed)"]
+        return [f"kernel object {o}" for o, h in part.get("objects", {}).items()
+                if self.kobj(o)[0] != h]
 
     def guest(self, path):
         h = self._guest.get(path)
@@ -256,11 +349,12 @@ def parse_guest(text):
     return paths or None
 
 
-def run_key(boot_words=()):
+def run_key(boot_words=(), hasher=None):
     """What every tool shares: a change here reruns them all."""
     h = hashlib.sha256()
     for rel in RUN_FILES:
         h.update(f"{rel}={file_hash(os.path.join(REPO, rel))}\n".encode())
+    h.update(f"kernel={(hasher or Hasher()).kernel_global()}\n".encode())
     try:
         qemu = subprocess.run(["qemu-system-x86_64", "--version"], capture_output=True,
                               text=True, timeout=20).stdout.splitlines()[0]
@@ -318,12 +412,18 @@ def matching(entries, key, hasher):
     return None
 
 
+RUN_CHANGED = ("the kernel's link, boot code or data-only objects, the image recipe, "
+               "boot line, QEMU or the tool's VM flags changed")
+
+
 def stale_inputs(entry, key, hasher, limit=None):
     """Why `entry` cannot stand for a run now: a list of reasons, empty
     when every input is unchanged. Stops after `limit` reasons."""
     if entry.get("key") != key:
-        return ["the kernel, image recipe, boot line, QEMU or the tool's VM flags changed"]
-    why = []
+        return [RUN_CHANGED]
+    why = hasher.kernel_stale(entry.get("kernel"))
+    if limit and len(why) >= limit:
+        return why[:limit]
     for rel, h in entry.get("host", {}).items():
         if hasher.host(rel) != h:
             why.append(f"host file {rel}")
@@ -353,8 +453,17 @@ def changed_between(new, old):
     """The inputs that differ between two stored entries, from their stored
     hashes alone: what made the newer pass run, once it has passed."""
     if new.get("key") != old.get("key"):
-        return ["the kernel, image recipe, boot line, QEMU or the tool's VM flags changed"]
+        return [RUN_CHANGED]
     out = []
+    a, b = new.get("kernel") or {}, old.get("kernel") or {}
+    if "whole" in a or "whole" in b:
+        if a != b:
+            out.append("the kernel (a pass without usable coverage)")
+    else:
+        a, b = a.get("objects", {}), b.get("objects", {})
+        for o in sorted(set(a) | set(b)):
+            if a.get(o) != b.get(o):
+                out.append(f"kernel object {o}" + (" (new)" if o not in b else " (gone)" if o not in a else ""))
     for kind, label in (("host", "host file"), ("guest", "guest path")):
         a, b = new.get(kind, {}), old.get(kind, {})
         for p in sorted(set(a) | set(b)):
@@ -363,9 +472,11 @@ def changed_between(new, old):
     return out
 
 
-def store(name, key, guest_paths, host_files, hasher, commit, secs, summary):
+def store(name, key, guest_paths, host_files, hasher, commit, secs, summary, kernel_ran=None):
     """Adds the tool's entry for a PASS whose inputs were recorded, keeping
-    the newest KEEP. False when either list is missing."""
+    the newest KEEP. False when either list is missing. `kernel_ran`: the
+    kernel objects its guests ran (kcover.objects_ran()), None for the
+    whole kernel."""
     p = _entry_path(name)
     if not p or guest_paths is None or host_files is None:
         return False
@@ -378,11 +489,12 @@ def store(name, key, guest_paths, host_files, hasher, commit, secs, summary):
         "key": key, "commit": commit,
         "when": time.strftime("%Y-%m-%dT%H:%M:%S"), "secs": round(secs, 1),
         "summary": summary,
+        "kernel": hasher.kernel_part(kernel_ran),
         "guest": {g: hasher.guest(g) for g in sorted(set(guest_paths))},
         "host": {h: fresh.host(h) for h in sorted(set(host_files))},
     }
-    same = lambda e: (e.get("key"), e.get("guest"), e.get("host")) == \
-        (entry["key"], entry["guest"], entry["host"])
+    same = lambda e: (e.get("key"), e.get("kernel"), e.get("guest"), e.get("host")) == \
+        (entry["key"], entry["kernel"], entry["guest"], entry["host"])
     entries = [entry] + [e for e in load(name) if not same(e)]
     tmp = p + f".{os.getpid()}.tmp"
     with open(tmp, "w") as f:
@@ -425,8 +537,10 @@ def main():
         for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
             if f.endswith(".json"):
                 for e in load(f[:-5]):
+                    k = e.get("kernel") or {}
+                    kern = "the whole kernel" if "whole" in k else f"{len(k.get('objects', {}))} kernel objects"
                     print(f"  {f[:-5]:<14} {e.get('when', '?')}  {str(e.get('commit', '?'))[:15]:<15} "
-                          f"{len(e.get('guest', {}))} guest, {len(e.get('host', {}))} host inputs")
+                          f"{len(e.get('guest', {}))} guest, {len(e.get('host', {}))} host inputs, {kern}")
         return 0
     if args.why and args.last:
         for name in args.why:
@@ -444,8 +558,8 @@ def main():
         # The tool key needs the tool's VM flags: gui_regress owns them.
         sys.path.insert(0, os.path.join(toolpath.TOOLS, "runners"))
         import gui_regress
-        rkey = run_key(gui_regress.CACHE_BOOT_WORDS)
         hasher = Hasher()
+        rkey = run_key(gui_regress.CACHE_BOOT_WORDS, hasher)
         for name in args.why:
             key = tool_key(rkey, gui_regress.EXTRA_VM_ARGS.get(name, []))
             entries = load(name)

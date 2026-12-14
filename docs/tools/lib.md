@@ -187,8 +187,11 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
 - **`fsdeps_cache.py`** -- the GUI suite's input cache: a tool whose
   inputs hash the same as at one of its last four passes is not run
   (`gui_regress.py`; Bazel's test cache with BuildXL's observed inputs).
-  A run's key is the kernel, the image recipe, the boot line and QEMU's
-  version; a tool's inputs are every guest path it named from boot
+  A run's key is the image recipe, the boot line, QEMU's version and the
+  kernel's global part (its link, its assembly objects, its objects with
+  no code); a tool's inputs are the kernel objects its guests ran
+  (`kcover.py`; the whole kernel when that coverage is unusable), every
+  guest path it named from boot
   (`/dev/fsdeps`, the kernel's `fsdeps=1`), hashed from `seed/`'s trees
   -- a missing path and a folder's names count -- and every repository
   file its Pythons read (`hostdeps.py`). **The build stamps are masked**
@@ -202,6 +205,19 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   the line `gui_regress.py` prints for each tool it runs. A pass's host
   files are hashed AFTER the run: a file the tool rewrote and read back
   (pager_test's screenshots) is stored as it now is.
+- **`kcover.py`** -- which kernel objects a guest ran, for
+  `fsdeps_cache.py`: `kcover_plugin.c`, a QEMU TCG plugin built on demand
+  into `build/kcover.so`, writes each kernel block address QEMU
+  translates (once each, never per execution) and each boot's KASLR
+  delta, read from RAX after `kernel_relocate_boot`, to
+  `DIR/<qemu pid>.kcov`; `vm.py` and `launch_qemu_cmd()` load it into
+  every TCG guest while `SAUNAOS_KCOVER` holds its `-plugin` argument.
+  `objects_ran()` maps each address, less its delta, to an object
+  through `build/kernel.map` (the kernel's `ld -Map`), and answers None
+  rather than a guess -- no file, no boot, an address in the image no
+  input section covers. `section_hash()` hashes an object without its
+  debug sections, `.comment` and notes. `kcover.py DIR` lists the
+  objects a directory of `.kcov` files names.
 - **`hostdeps.py`** -- every repository file a Python process imported
   or opened for reading, and every folder it listed (not the import
   system's own listings), by a PEP 578 audit hook that `gui_regress.py`'s
