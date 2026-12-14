@@ -203,6 +203,38 @@ def check_roadmap_items_are_one_line(problems):
                             f"\n      {line.strip()[:90]}")
 
 
+# A bugs.md or test-flakes.md entry: a headline, its date and rate, a pointer -- the evidence in its
+# -details.md file under its title. Wider than a roadmap item, which carries no date or rate; a
+# flake_retry `retry:` marker does not count, since the registry needs it on the line.
+BROKEN_ENTRY_MAX = 300
+BROKEN_LISTS = ("docs/roadmap/bugs.md", "docs/roadmap/test-flakes.md")
+
+
+def check_broken_lists_are_one_line(problems):
+    """bugs.md grew to 143 KB in 90 entries, the longest 9,197 characters,
+    under a rule that said "one line each": a line with no length limit is
+    a paragraph. Checking "is this already known broken?" cost a reader the
+    whole file. Each entry is capped; its detail lives in the list's
+    -details.md file under a heading that is its title, and a line that
+    points there must have that heading."""
+    for rel in BROKEN_LISTS:
+        details = rel.replace(".md", "-details.md")
+        heads = {l[4:].strip() for l in read(details).split("\n") if l.startswith("### ")} \
+            if os.path.exists(os.path.join(REPO, details)) else set()
+        for i, line in enumerate(read(rel).split("\n"), 1):
+            if not line.startswith("- ["):
+                continue
+            n = len(re.sub(r"`retry: [^`]*`", "", line))
+            if n > BROKEN_ENTRY_MAX:
+                problems.append(f"{rel}:{i}: entry is {n} chars (max {BROKEN_ENTRY_MAX}) -- keep the "
+                                f"headline, date and rate; the rest goes in {os.path.basename(details)} "
+                                f"under a `### ` heading that is its title\n      {line[:90]}")
+            m = re.match(r"- \[.\] (?:~~)?\*\*(.+?)\*\*", line)
+            if os.path.basename(details) in line and (not m or m.group(1).strip() not in heads):
+                problems.append(f"{rel}:{i}: points at {os.path.basename(details)}, which has no "
+                                f"`### ` heading matching its bold title\n      {line[:90]}")
+
+
 def check_roadmap_details_headings_resolve(problems):
     """Every `###` in roadmap-details.md (and roadmap-details-done.md)
     must name something that still exists: a roadmap SECTION, a roadmap
@@ -245,7 +277,8 @@ def check_roadmap_details_headings_resolve(problems):
                     targets.add(norm(s.group(1)))
     targets.discard("")
 
-    for rel in ("docs/roadmap/roadmap-details.md", "docs/roadmap/roadmap-details-done.md"):
+    for rel in ("docs/roadmap/roadmap-details.md", "docs/roadmap/roadmap-details-done.md",
+                "docs/roadmap/bugs-details.md", "docs/roadmap/test-flakes-details.md"):
         for i, line in enumerate(read(rel).split("\n"), 1):
             if not line.startswith("### "):
                 continue
@@ -872,6 +905,7 @@ def main():
                   check_next_up_is_current,
                   check_design_index_is_current,
                   check_section_tocs_are_current,
+                  check_broken_lists_are_one_line,
                   check_conventions_index_is_current,
                   check_named_paths_exist,
                   check_toolkit_index_is_current,

@@ -182,9 +182,11 @@ no tracked source or a program directory without its `component.mk`.
 - **THERE IS NO CHANGELOG.** What changed, file by file -> the COMMIT
   MESSAGE (`git log` is the record). How it works and its trap -> a
   comment by the code. Why this way -> `docs/decisions.md`, IN FULL.
-  What is BROKEN -> `docs/roadmap/bugs.md`, one line each, repro in
-  `docs/roadmap/roadmap-details.md` -- and a TEST going red with no established
-  cause -> `docs/roadmap/test-flakes.md`, same rules; a fixed bug is DELETED, an intermittent one
+  What is BROKEN -> `docs/roadmap/bugs.md`, ONE LINE OF AT MOST 300 CHARACTERS
+  (checked) -- a bold headline, date and rate -- the evidence in `bugs-details.md`
+  under a `###` that is its title; a TEST going red with no established
+  cause -> `docs/roadmap/test-flakes.md` and `test-flakes-details.md`, same rules;
+  a fixed bug is DELETED with its details block, an intermittent one
   gives its RATE, an unestablished cause is said plainly, and
   PRE-EXISTING means MEASURED. What is NOT BUILT -> `docs/roadmap/roadmap.md`
   (its "Known limitations" is for things working as designed); a ticked

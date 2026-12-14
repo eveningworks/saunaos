@@ -24,8 +24,9 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
 | `docs/reference/settings-and-queries.md` | facts vs settings vs tunables |
 | `docs/commands.md` | the INDEX over `docs/commands/` |
 | `docs/roadmap/roadmap-done.md` / `docs/roadmap/roadmap-details-done.md` | the roadmap's BUILT half and its long form -- written by `tools/gen/gen_roadmap.py`, never by hand |
-| `docs/roadmap/bugs.md` / `docs/roadmap/roadmap.md` / `docs/roadmap/roadmap-details.md` | what is broken, what is not built yet, and the long form of both |
-| `docs/roadmap/test-flakes.md` | tests that go red with the cause not established -- test or OS; an entry moves to `bugs.md` once a cause is the OS's |
+| `docs/roadmap/roadmap.md` / `docs/roadmap/roadmap-details.md` | what is not built yet, and its long form |
+| `docs/roadmap/bugs.md` / `docs/roadmap/bugs-details.md` | what is broken -- one line an entry, at most 300 characters (checked) -- and each entry's evidence under its title |
+| `docs/roadmap/test-flakes.md` / `docs/roadmap/test-flakes-details.md` | tests that go red with the cause not established -- test or OS; an entry moves to `bugs.md` once a cause is the OS's |
 
 **Rules for editing docs/:**
 
