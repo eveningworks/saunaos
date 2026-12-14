@@ -48,7 +48,10 @@ programs written against the SDK (`docs/design/cc-design.md`).
 - **"WHAT'S NEXT?" (or anything like it) IS ANSWERED WITH INTERACTIVE
   CHOICES** (standing instruction, 2026-11-17): `AskUserQuestion` with
   the real next steps as options, the recommended one first -- not a
-  prose list to reply to.
+  prose list to reply to. **Where a track stands is its section's
+  `**Status (DATE; `prefix:`):**` line in `docs/roadmap/roadmap.md`** --
+  read it first; a commit with that prefix updates it (checked), and a
+  newly picked track gets one.
 - **MOCK UP ANYTHING VISIBLE BEFORE CODING IT** (standing instruction,
   2026-09-29): a Design canvas, one artboard per option, in SaunaOS's own
   palette and with real data, published BEFORE the choice is asked and

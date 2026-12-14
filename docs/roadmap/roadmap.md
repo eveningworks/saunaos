@@ -132,6 +132,7 @@ only expensive part of it.
 *14 done -- [roadmap-done.md](roadmap-done.md#forkexec-style-process-model)*
 
 ### Multi-user & file permissions
+**Status (2026-12-11; `users:`):** last shipped: remoted as its own account, the compositor brokering its clipboard (19349a1b8). Next, not yet picked: several sessions at once and Switch user, the Start menu's Lock, a Caps Lock warning at sign-in.
 
 - [ ] Several sessions at once, and Switch user -- the compositor role handed between paused compositors (logind's PauseDevice)
 - [ ] An account's picture and language on the login screen -- `/var/lib/accounts/<name>`, decided in stage D
@@ -699,6 +700,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running 16-bit Windows programs (w16)
 **Needs:** nothing -- a ring-3 program; `docs/design/w16-design.md` is the plan.
+**Status (2026-12-13; `w16:`, `retrolauncher:`):** last shipped: the JIT switch in the DOS window and Retro Launcher (84bed11a5), a ? help tip on each setting (7a39d80d9). Next: not picked -- the items below.
 
 - [ ] w16: Move and Size on the control menu -- 3.1's keyboard move and size, which need toywm to run a drag with no button held
 - [ ] w16: a dialog template's x lands 3 px left of 3.11's -- Notepad's Page Setup at 17 where the reference has 20; y is exact
@@ -757,6 +759,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 ### Running DOS programs (the DOS layer)
 **Needs:** nothing -- `docs/design/dos-design.md`'s choices are made (2026-12-02) and stages 0, 1, 1b and 2 and the mouse are built (2026-12-03), stage 3's sound, stage 4's DPMI host, stage 5's launcher and VESA (2026-12-04), stage 6's real-mode JIT (2026-12-06), a program's own protected mode -- unreal mode and the raw switch (2026-12-07): our own layer on w16's CPU, inside `w16`.
+**Status (2026-12-14; `dos:`):** last shipped: Exit Windows back to DOS (7d85717ea), Windows 3.11's MS-DOS Prompt in a window (e17d2074c). Next, not yet picked: a DOS VM's own mouse, a full Global EMM Import, WfW speed round 2, the Voodoo with Screamer 2.
 
 - [ ] The DOS Sound Blaster lacks the MPU-401's intelligent mode, MIDI input, E2h's DMA identification and the ASP; recording gives silence
 - [ ] No VCPI server: a DOS program that wants VCPI under EMM386 is refused (the raw and XMS switches run under HIMEM alone)

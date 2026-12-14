@@ -235,6 +235,47 @@ def check_broken_lists_are_one_line(problems):
                                 f"`### ` heading matching its bold title\n      {line[:90]}")
 
 
+TRACK_STATUS = re.compile(r"^\*\*Status \((\d{4}-\d{2}-\d{2}); ((?:`[a-z0-9_/-]+:`(?:, )?)+)\):\*\* (.+)$")
+TRACK_STATUS_MAX = 400
+
+
+def check_track_status_lines(problems):
+    """A roadmap section a track is being worked in carries ONE status line
+    under its heading -- `**Status (DATE; `prefix:`):** last shipped ... (sha).
+    Next: ...` -- so "where does X stand, what's next?" is answered from the
+    repo, not from a session's memory. It goes stale silently unless checked:
+    a commit whose subject starts with one of the line's prefixes, dated after
+    the line, fails here until the line is brought up to that day. Every short
+    sha the line names must be a commit."""
+    git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True, cwd=REPO)
+    if git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+        return                                     # a shallow clone (CI) has no history to compare
+    newest = {}
+    for i, line in enumerate(read("docs/roadmap/roadmap.md").split("\n"), 1):
+        if not line.startswith("**Status ("):
+            continue
+        m = TRACK_STATUS.match(line)
+        if not m:
+            problems.append(f"docs/roadmap/roadmap.md:{i}: a track's status line is "
+                            f"`**Status (YYYY-MM-DD; `prefix:`):** last shipped ... (sha). Next: ...`\n      {line[:90]}")
+            continue
+        if len(line) > TRACK_STATUS_MAX:
+            problems.append(f"docs/roadmap/roadmap.md:{i}: status line is {len(line)} chars "
+                            f"(max {TRACK_STATUS_MAX})\n      {line[:90]}")
+        for sha in re.findall(r"\(([0-9a-f]{7,12})\)", m.group(3)):
+            if git("cat-file", "-e", sha + "^{commit}").returncode != 0:
+                problems.append(f"docs/roadmap/roadmap.md:{i}: status line names {sha}, which is no commit")
+        for prefix in re.findall(r"`([a-z0-9_/-]+):`", m.group(2)):
+            if prefix not in newest:
+                r = git("log", "-1", "--format=%cs %h %s", "--grep", f"^{prefix}: ")
+                newest[prefix] = r.stdout.strip()
+            last = newest[prefix]
+            if last and last[:10] > m.group(1):
+                problems.append(f"docs/roadmap/roadmap.md:{i}: the `{prefix}:` track shipped after its status "
+                                f"line's {m.group(1)} -- bring the line up to date (last shipped, next)"
+                                f"\n      {last[:100]}")
+
+
 def check_roadmap_details_headings_resolve(problems):
     """Every `###` in roadmap-details.md (and roadmap-details-done.md)
     must name something that still exists: a roadmap SECTION, a roadmap
@@ -906,6 +947,7 @@ def main():
                   check_design_index_is_current,
                   check_section_tocs_are_current,
                   check_broken_lists_are_one_line,
+                  check_track_status_lines,
                   check_conventions_index_is_current,
                   check_named_paths_exist,
                   check_toolkit_index_is_current,

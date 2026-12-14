@@ -66,6 +66,13 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
   1-4 a dependency chain, then tracks that depend on nothing. **EVERY
   ITEM IS ONE LINE**; detail goes to `docs/roadmap/roadmap-details.md` under the
   SAME title.
+- **A TRACK BEING WORKED ON CARRIES A STATUS LINE** under its roadmap
+  section's heading (after `**Needs:**`): `**Status (YYYY-MM-DD;
+  `prefix:`):** last shipped: WHAT (sha). Next: ...`, the prefixes its
+  commits' subjects start with. `check_docs.py` fails once a commit with
+  one of them is dated after the line, so the commit that ships on a
+  track updates its line. Picks and preferences stay in memory; where the
+  work stands lives here.
 - **`docs/roadmap/roadmap.md` LISTS ONLY WHAT IS NOT BUILT**: tick an item
   (`- [x]`), then `tools/gen/gen_roadmap.py --write`, which moves it to
   `docs/roadmap/roadmap-done.md` and its details block to
