@@ -528,11 +528,15 @@ static int g_refeed = -1;
 
 static int next_key(void) {
     for (;;) {
-        int b = g_refeed >= 0 ? g_refeed : keyboard_getchar();
+        uint8_t mods = 0;
+        int b = g_refeed >= 0 ? g_refeed : keyboard_getchar_mods(&mods);
         g_refeed = -1;
         if (b > 0xFF) return b;   // a KEY_* queued whole -- not a terminal byte
         int k = termkey_feed(&g_keys, b);
         if (termkey_refeed(&g_keys)) g_refeed = b;
+        // Delete arrives as its sequence; the modifiers ride its last byte.
+        if (k == KEY_DELETE && (mods & KEY_MOD_CTRL) && (mods & (KEY_MOD_ALT | KEY_MOD_ALTGR)))
+            shell_ctrl_alt_del();   // does not return
         if (k >= 0) return k;
     }
 }

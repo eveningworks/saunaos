@@ -97,6 +97,8 @@ void cmd_beep(void);
 void cmd_df(void);   // shell_sys.c -- only reachable through `rescue df` now
 void cmd_fsck(const char *args);
 void cmd_sync(const char *args);
+// Ctrl+Alt+Del at the prompt: a sync, then a restart whatever it answered.
+void shell_ctrl_alt_del(void);
 void cmd_fsformat(const char *args); // shell_fs.c -- destructive, physical shell only
 void cmd_ln(const char *args);       // shell_fs.c -- hardlink, refuses on FS_CAP_HARDLINKS-less backends
 void cmd_mv(const char *args);       // shell_fs.c -- rename/move; never overwrites

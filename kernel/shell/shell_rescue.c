@@ -111,6 +111,41 @@ static void rescue_dmesg(const char *args) {
     cmd_dmesg();
 }
 
+// THE WAY OUT, which syncs first: a reset with a `rescue rm` still in the
+// write-back cache loses it. A sync that fails -- a root read-only after a
+// disk fault -- refuses unless `force`, since what it could not write is
+// lost by going; Ctrl+Alt+Del at this prompt is the forced restart.
+static int synced_or_forced(const char *args, const char *what) {
+    int force = args && k_strcmp(args, "force") == 0;
+    if (args && args[0] && !force) {
+        vga_printf("usage: rescue %s [force]\n", what);
+        return 0;
+    }
+    uint32_t wrote = 0;
+    if (fs_sync(&wrote)) return 1;
+    if (force) {
+        vga_write("sync FAILED -- going anyway, as `force` asked\n");
+        return 1;
+    }
+    vga_printf("sync FAILED -- some sectors could not be written; `rescue %s force`\n"
+               "goes anyway and loses them\n", what);
+    return 0;
+}
+
+static void rescue_reboot(const char *args) {
+    if (synced_or_forced(args, "reboot")) system_reboot();
+}
+
+static void rescue_poweroff(const char *args) {
+    if (synced_or_forced(args, "poweroff")) system_poweroff();
+}
+
+void shell_ctrl_alt_del(void) {
+    vga_write("\nCtrl+Alt+Del: syncing, then restarting\n");
+    synced_or_forced("force", "reboot");
+    system_reboot();
+}
+
 static const struct rescue_cmd RESCUE_CMDS[] = {
     { "ls",       rescue_ls,     "rescue ls [dir]" },
     { "cat",      cmd_cat,       "rescue cat <file>" },
@@ -141,6 +176,11 @@ static const struct rescue_cmd RESCUE_CMDS[] = {
     // fsck for the same reason as dmesg: a disk that will not load
     // /bin is the disk most worth checking.
     { "fsck",     cmd_fsck,      "rescue fsck [repair]" },
+    // The way out (synced_or_forced()): without them a reset button is,
+    // and it skips the sync -- Linux's emergency shell has busybox
+    // `reboot -f`, and SysRq S then B.
+    { "reboot",   rescue_reboot,   "rescue reboot [force]" },
+    { "poweroff", rescue_poweroff, "rescue poweroff [force]" },
 };
 #define RESCUE_COUNT (sizeof(RESCUE_CMDS) / sizeof(RESCUE_CMDS[0]))
 
