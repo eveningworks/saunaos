@@ -271,6 +271,20 @@ void wm_rawin_mouse(int *out_x, int *out_y, uint8_t *out_buttons) {
     if (out_buttons) *out_buttons = g_buttons;
 }
 
+void wm_rawin_warp(int *x, int *y) {
+    struct win_request_msg q = {0};
+    q.type = WIN_REQ_WARP_POINTER;
+    q.a = *x;
+    q.b = *y;
+    if (sys_win_request(&q) != 0) {
+        *x = g_mx;
+        *y = g_my;
+        return;
+    }
+    *x = g_mx = g_show_x = q.a;   // where the driver clamped it
+    *y = g_my = g_show_y = q.b;
+}
+
 uint8_t wm_rawin_pointer_mods(void) { return g_show_edge ? g_show_mods : g_key_mods; }
 
 int wm_rawin_pending(void) {

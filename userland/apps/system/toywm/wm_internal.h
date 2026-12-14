@@ -257,6 +257,7 @@ extern int wm_ptr_x, wm_ptr_y;
 extern uint8_t wm_ptr_buttons;
 void wm_begin_move(int i, int mx, int my);
 void wm_begin_resize(int i, int edges, int mx, int my);
+void wm_drag_cancel(int x, int y, int w, int h);   // the drag undone, the window put back there
 
 // The interactive resize's ask (see wm.c): the window it is with.
 extern struct wm_ref resize_asked;

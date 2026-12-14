@@ -29,6 +29,7 @@
 #include "wm_tooltip.h"
 #include "crash_notice.h"
 #include "wm_flash.h"
+#include "wm_kbdmove.h"
 #include "ui/uui_primitives.h" // uui_hit
 
 // The two that take no cursor, adapted rather than changed: their
@@ -69,6 +70,7 @@ static int open_notice(void)  { return crash_notice_open; }
 // drifting apart, which they had already started to do.
 static int open_tooltip(void) { return wm_tooltip_open; }
 static int tooltip_click(int mx, int my) { (void)mx; (void)my; return 0; }
+static void kbdmove_draw(int mx, int my) { (void)mx; (void)my; }
 
 static int open_peek(void) { return wm_peek_open; }
 static int confirm_covers(int mx, int my) { (void)mx; (void)my; return confirm_dialog_open; }
@@ -108,6 +110,10 @@ static const struct wm_overlay g_overlays[] = {
     // them, and its keys (Esc, arrows) before any other overlay's.
     { "switcher", wm_switcher_is_open, wm_switcher_draw, wm_switcher_click,
       wm_switcher_hover_at,      wm_switcher_damage,      wm_switcher_rect, 0, 0, wm_switcher_key, wm_switcher_close, 0, 0, 0, 0, 0, 0 },
+    // A keyboard move or size (wm_kbdmove.h): nothing drawn of its own --
+    // the drag shows -- and every key and the next click its own.
+    { "kbdmove", wm_kbdmove_open, kbdmove_draw, wm_kbdmove_click,
+      0, 0, 0, 0, 0, wm_kbdmove_key, wm_kbdmove_end, 0, 0, 0, 0, 0, 0 },
     // Snap layouts (wm_snaplayout.h): a card under a Maximize button.
     { "snaplayout", wm_snaplayout_is_open, wm_snaplayout_draw, wm_snaplayout_click,
       wm_snaplayout_hover_at,    wm_snaplayout_damage,    wm_snaplayout_rect, 0, 0, wm_snaplayout_key, wm_snaplayout_close, 0, 0, 0, 0, 0, 0 },

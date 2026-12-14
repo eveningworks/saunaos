@@ -17,6 +17,7 @@
 #include "wm_watch.h" // WIN_EV_FSWATCH / WIN_EV_SETTING land there
 #include <stdlib.h>   // malloc: the client widget map
 #include <string.h>   // memcpy: a long title's pieces
+#include "wm_kbdmove.h"
 #include "wm_internal.h"
 #include "wm_login.h"
 #include "leave_page.h"   // WIN_REQ_LEAVE
@@ -1917,6 +1918,11 @@ _Static_assert(WIN_EDGE_LEFT == WM_EDGE_LEFT && WIN_EDGE_RIGHT == WM_EDGE_RIGHT 
 // around under a still pointer.
 static void req_move_start(int from, struct wmchan_msg *m) {
     int idx = find_client_window(from, m->window);
+    // Its own control menu's Move or Size: the keyboard's, for the focused window (wm_kbdmove.h).
+    if (idx >= 0 && (m->a & (WIN_KBD_MOVE | WIN_KBD_SIZE))) {
+        if (idx == wm_focus_index() && !windows[idx]->popup) wm_kbdmove_start(idx, (m->a & WIN_KBD_SIZE) != 0);
+        return;
+    }
     if (idx < 0 || !windows[idx]->no_decor || windows[idx]->popup || !(wm_ptr_buttons & 0x1)) return;
     if (!wm_ref_is(content_pressed, windows[idx])) return;
     // The drag is toywm's now: the client hears its press END here (0:

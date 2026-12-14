@@ -345,7 +345,7 @@ stay open (Notepad asking to save) are named on a card after a few
 seconds, with Show it and Force Quit.
 
 **The title bar's app icon** opens the window menu (Minimize, Maximize,
-Fullscreen, Always on Top, Close); double-click it to close the window,
+Fullscreen, Move, Size, Always on Top, Close); double-click it to close the window,
 as on Windows. Double-clicking the rest of the title bar maximizes.
 
 **Alt+Tab** shows every window as a live thumbnail, most recently
@@ -445,6 +445,13 @@ whether it was maximized or snapped, are kept in `~/.config/windows.conf`,
 written when a move, resize, snap or maximize ends and at close. A
 window's menu has **Forget Saved Position**; Settings > Appearance >
 Windows > Remember window size and position turns it off.
+
+**Move and Size from the keyboard**, from a window's menu or Alt+F7 and
+Alt+F8: the arrows move the pointer 8 pixels a press (1 with Ctrl) and
+the window or the picked edge follows it, as does the mouse with no
+button held; Enter or a click ends it, Esc puts the window back. A
+window that reads keys by position (a DOS program, a game) keeps Alt+F7
+and Alt+F8 for itself; its window menu still has Move and Size.
 
 **Always on Top**, from a window's menu or Ctrl+Super+T: the window
 stays over every other while focus moves as ever, and its taskbar button

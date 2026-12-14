@@ -94,6 +94,7 @@ static int switcher_app_key(int key) {
 #include "wm_log.h"
 #include "wm_rawin.h"
 #include "wm_ptrlock.h"
+#include "wm_kbdmove.h"
 
 struct window **windows = NULL;
 int window_count = 0;
@@ -2101,6 +2102,18 @@ void wm_run(void) {
                     if (mx0 < 8) mx0 = 8;
                     if (my0 < 8) my0 = 8;
                     wm_open_window_menu(f, mx0, my0);
+                    WM_REDRAW();
+                } else if ((key == KEY_F7 || key == KEY_F8) && (key_mods & KEY_MOD_ALT) && f >= 0 &&
+                           !(key_mods & (KEY_MOD_CTRL | KEY_MOD_SUPER)) && !wm_shortcut_inhibited(f) &&
+                           !windows[f]->no_decor && !windows[f]->phys_keys &&
+                           wm_kbdmove_start(f, key == KEY_F8)) {
+                    // ALT+F7 / ALT+F8 move or size the focused window from
+                    // the keyboard, GNOME's keys (wm_kbdmove.h). NOT a
+                    // window that owns its keys -- one drawing its own frame
+                    // (its menu has Move, as Alt+Space is its), or reading
+                    // them by position: DOS's Alt+F7 clears DOSKEY's history,
+                    // Norton Commander's finds a file. A window that cannot
+                    // be moved (maximized, fixed-size) hears the key too.
                     WM_REDRAW();
                 } else if (key == KEY_F4 && (key_mods & KEY_MOD_ALT) && f >= 0) {
                     wm_request_close(f); // may shift windows[] -- f is dead after this

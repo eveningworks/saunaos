@@ -1163,11 +1163,17 @@ struct win_cursor_image {
 // from those edges -- xdg_toplevel.move/.resize. Honoured only while a
 // button is held on that window (a press the client is answering), and
 // the server then runs the drag as if its own frame had been pressed.
+// a: WIN_KBD_MOVE or WIN_KBD_SIZE instead starts the KEYBOARD move or
+// size its window menu's Move and Size start (Alt+F7, Alt+F8: arrows,
+// Enter, Esc), for a client whose own control menu offers them; honoured
+// for the focused window, no button needed. Wayland has no such request.
 #define WIN_REQ_MOVE_START 43
 #define WIN_EDGE_LEFT   0x1
 #define WIN_EDGE_RIGHT  0x2
 #define WIN_EDGE_TOP    0x4
 #define WIN_EDGE_BOTTOM 0x8
+#define WIN_KBD_MOVE    0x10
+#define WIN_KBD_SIZE    0x20
 
 // `window`: one of the caller's toplevels; a: a WIN_STATE_* --
 // xdg_toplevel.set_minimized / set_maximized / unset_maximized, for a

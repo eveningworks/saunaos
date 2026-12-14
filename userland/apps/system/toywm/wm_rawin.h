@@ -25,6 +25,11 @@ void wm_rawin_pump(void);
 // The pointer as of the last pump. Any output may be NULL.
 void wm_rawin_mouse(int *out_x, int *out_y, uint8_t *out_buttons);
 
+// Put the pointer at *x, *y, and *x, *y where it landed. Seen at once by
+// wm_rawin_mouse(): the kernel's own report of it may come frames later,
+// and a drag following the pointer must not see it jump back meanwhile.
+void wm_rawin_warp(int *x, int *y);
+
 // The next key EVENT, or -1 if none, CONSUMING it. `out_down` is 1 for a
 // press and 0 for a release; both may be NULL.
 //

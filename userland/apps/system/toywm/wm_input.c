@@ -26,6 +26,7 @@
 #include "wm_log.h"
 #include "wm_snap.h"
 #include "wm_geometry.h"
+#include "wm_kbdmove.h"
 #include "kapi.h"
 
 // How long a window may take to BE the size that was asked for before
@@ -307,6 +308,33 @@ void wm_begin_move(int i, int mx, int my) {
     if (wm_damage_pending()) WM_REDRAW();   // a raise damaged its rects; a front window changed nothing
 }
 
+// THE DRAG UNDONE: the window back at x, y, w, h (a keyboard move's Esc).
+// A client is ASKED for its old size, as every resize asks.
+static void resize_ask(int idx, int w, int h);
+
+void wm_drag_cancel(int x, int y, int w, int h) {
+    int sized = wm_ref_get(resizing) != 0;
+    int idx = sized ? wm_ref_idx(resizing) : wm_ref_idx(dragging);
+    struct window *win = idx >= 0 ? windows[idx] : 0;
+    dragging = resizing = WM_REF_NONE;
+    drag_outline_clear();
+    wm_snap_preview(0);
+    if (!win) return;
+    wm_damage_window_rect(win->x, win->y, win->w, win->h);
+    win->x = x;
+    win->y = y;
+    // ASKED EVEN AT THE SIZE IT SHOWS: a client may not have answered
+    // the drag's last ask yet, and would grow after the Esc.
+    if (sized && idx >= 0 && wm_client_is_client_window(win)) {
+        resize_ask(idx, w - wm_chrome_w(win), h - wm_chrome_h(win));
+    } else if (sized) {
+        win->w = w;
+        win->h = h;
+    }
+    wm_damage_window_rect(win->x, win->y, win->w, win->h);
+    WM_REDRAW();
+}
+
 void wm_handle_left_click(int mx, int my) {
     if (wm_setup_hold_active()) return;   // nothing is shown to click (wm_setup_hold.h)
     // EVERY OVERLAY FIRST, most modal first, from the table in
@@ -516,7 +544,7 @@ void wm_handle_left_click(int mx, int my) {
 // resolves it through ctx_target(), and a window that has gone does
 // nothing.
 static uint32_t g_ctx_window_seq;
-static struct context_menu_item g_window_menu[11];
+static struct context_menu_item g_window_menu[13];
 static char g_close_all_label[32];
 
 static int ctx_target(void *ctx) { return wm_window_by_seq(*(uint32_t *)ctx); }
@@ -740,6 +768,16 @@ static void ctx_toggle_fullscreen_window(void *ctx) {
     if (i >= 0) wm_set_fullscreen(i, !windows[i]->fullscreen, 0);
 }
 
+static void ctx_move_window(void *ctx) {
+    int i = ctx_target(ctx);
+    if (i >= 0) wm_kbdmove_start(i, 0);
+}
+
+static void ctx_size_window(void *ctx) {
+    int i = ctx_target(ctx);
+    if (i >= 0) wm_kbdmove_start(i, 1);
+}
+
 // Launching DISMISSES the Start menu, which is what a left-click on the
 // same row does and what every desktop does when a window opens. "Add to
 // desktop" deliberately does not: it is a non-launching verb, and
@@ -803,6 +841,17 @@ static void window_menu(int idx, int mx, int my, int from_taskbar) {
                                                  .ctx = &g_ctx_window_seq,
                                                  .icon = w->fullscreen ? "tb-unfullscreen" : "tb-fullscreen",
                                                  .tint = UTHEME_ACT_VIEW };
+    }
+    // Move and Size from the keyboard (wm_kbdmove.h): grey where
+    // wm_kbdmove_start() would refuse, as Windows greys them.
+    {
+        int fixed = w->state != WIN_NORMAL || w->fullscreen;
+        items[n++] = (struct context_menu_item){ .label = "Move", .on_select = ctx_move_window,
+                                                 .ctx = &g_ctx_window_seq, .accel = "Alt+F7",
+                                                 .disabled = fixed };
+        items[n++] = (struct context_menu_item){ .label = "Size", .on_select = ctx_size_window,
+                                                 .ctx = &g_ctx_window_seq, .accel = "Alt+F8",
+                                                 .disabled = fixed || !w->resizable };
     }
     // Ticked while on, as KWin's "Keep Above Others" is.
     items[n++] = (struct context_menu_item){ .label = "Always on Top", .on_select = ctx_toggle_above,
@@ -1224,6 +1273,10 @@ void wm_update_drag_resize(int mx, int my, uint8_t buttons) {
     wm_ptr_x = mx;
     wm_ptr_y = my;
     wm_ptr_buttons = buttons;
+    // A KEYBOARD MOVE OR SIZE IS THIS DRAG WITH THE BUTTON HELD FOR IT
+    // (wm_kbdmove.h); everything below reads `buttons` for the drag alone.
+    wm_kbdmove_tick(mx, my);
+    if (wm_kbdmove_holds()) buttons |= 0x1;
     if (wm_ref_get(dragging) && (buttons & 0x1) && drag_unsnap) {
         int dx = mx - drag_press_x, dy = my - drag_press_y;
         if (dx * dx + dy * dy >= UNSNAP_SLOP * UNSNAP_SLOP) unsnap_for_drag(mx, my);

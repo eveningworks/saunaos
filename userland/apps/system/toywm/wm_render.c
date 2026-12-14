@@ -41,6 +41,7 @@
 #include "kapi.h"
 #include "wm_log.h"
 #include "base/uregion.h"
+#include "wm_kbdmove.h"   // the four-arrow pointer while a keyboard size picks its edge
 
 // The one screen this process composites into -- see wm_internal.h.
 struct ugfx_screen g_wm_screen;
@@ -840,7 +841,7 @@ static enum wm_cursor_kind resolve_cursor_kind(int mx, int my) {
     g_client_img = 0;
     // The WM's own gestures outrank geometry: a window being dragged by
     // its title bar, and a drag hovering somewhere that takes no drop.
-    if (wm_ref_get(dragging)) return WM_CURSOR_MOVE;
+    if (wm_ref_get(dragging) || wm_kbdmove_picking()) return WM_CURSOR_MOVE;
     if (wm_dnd_refused_at(mx, my)) return WM_CURSOR_NOT_ALLOWED;
     // A LOCKED POINTER IS ITS WINDOW'S: held inside the content, maybe on the few pixels the frame's resize
     // zone reaches into, where no edge may show (Wayland's locked pointer).
