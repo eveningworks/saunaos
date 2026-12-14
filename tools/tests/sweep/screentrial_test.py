@@ -15,23 +15,33 @@ reboots:
      own size, says so, is remembered in /etc/display.conf, and the
      countdown restarts onto the kept 1024x768;
   3. a trial nobody answers (800x600) restarts by itself, onto 1024x768;
-  4. a boot loader that sets NO mode -- grub.cfg pinned to 800x600, the
+  4. BEHIND THE LOGIN SCREEN (automatic sign-in off): the greeter asks in
+     its column, drawn -- Keep in the accent -- with no Display window and
+     the password field gone; a key answers nothing; Keep keeps the size,
+     the field comes back; and a second trial left unanswered restarts by
+     itself from the login screen;
+  5. a boot loader that sets NO mode -- grub.cfg pinned to 800x600, the
      "firmware's own" size, neither the size tried nor GRUB's 1280x720 --
      says so, greys nothing and offers the restart onto the kept size, and
      `bootcfg resolution forget` clears the refusal from 2.
 
 Runs against a COPY of disk.img and reboots it several times.
 
+POSITIVE CONTROL: make wm_login.c's trial_begin() return at once -- "the
+login screen asks", "asks there" and the unanswered restart go red.
+
     python3 tools/tests/sweep/screentrial_test.py [--instance N]
 """
 
 # A screen size tried at a restart on QXL (GRUB's VESA framebuffer):
 # kept, refused by the firmware, left unanswered, and not set by a boot
-# loader that sets none. Reboots its guest repeatedly, against a COPY of disk.img.
-RUNNER = {"covers": "a screen size tried once: kept, refused, unanswered, not set"}
+# loader that sets none; and the login screen asking when automatic
+# sign-in is off. Reboots its guest repeatedly, against a COPY of disk.img.
+RUNNER = {"covers": "a screen size tried once: kept, refused, unanswered, not set, at the login screen"}
 
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -41,7 +51,7 @@ import tempfile
 import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
-from harness import copy_disk  # noqa: E402
+from harness import copy_disk, poll  # noqa: E402
 import install_grub  # noqa: E402
 
 HERE = toolpath.TOOLS
@@ -112,6 +122,47 @@ def wait_window(inst, title, deadline=60):
     return False
 
 
+def login(inst):
+    """`gui login`'s JSON (its last line that parses), or {}."""
+    for ln in reversed(gui(inst, "gui login").splitlines()):
+        try:
+            return json.loads(ln)
+        except ValueError:
+            pass
+    return {}
+
+
+def control(state, name):
+    return next((c for c in state.get("controls", []) if c.get("name") == name), None)
+
+
+def question(inst):
+    """The login screen up with the trial's Keep laid out, or {}."""
+    st = login(inst)
+    k = control(st, "trial_keep")
+    return st if st.get("greeter") and k and k["w"] > 0 else {}
+
+
+def wait_question(inst, deadline=60):
+    return poll(lambda: question(inst), deadline, 1)
+
+
+def field_back(inst):
+    f = control(login(inst), "field")
+    return bool(f and f["w"] > 0)
+
+
+def pixel(inst, x, y):
+    """(r, g, b) at x,y of a screendump, or None."""
+    from PIL import Image
+    path = os.path.join(tempfile.gettempdir(), f"screentrial_test.{inst}.png")
+    vm(inst, "shot", path)
+    try:
+        return Image.open(path).convert("RGB").getpixel((x, y))
+    except (OSError, IndexError):
+        return None
+
+
 def reboot(inst):
     vm(inst, "exec", f"touch {MARK}")
     try:
@@ -173,7 +224,52 @@ def main():
         out = vm(inst, "exec", "bootcfg resolution")
         r.check("which is still every boot's size", "every boot   1024x768" in out, out[-400:])
 
-        # 4. a boot loader that sets no mode: every boot at one size, the
+        # 4. behind the login screen
+        vm(inst, "exec", "config set login.autologin ''")
+        vm(inst, "exec", "bootcfg resolution 800x600")
+        reboot(inst)
+        r.check("with automatic sign-in off, the trial boots at its size", wait_screen(inst, "800x600"))
+        st = wait_question(inst)
+        r.check("the login screen asks, in place of the password",
+                bool(st) and control(st, "field")["w"] == 0, json.dumps(st)[:300])
+        r.check("and no Display window (no session to show one)", not has_window(inst, "Display"))
+        keep = control(st, "trial_keep") if st else None
+        if keep:
+            # Inside the capsule, left of its word: the accent, not the backdrop.
+            px = pixel(inst, keep["x"] + keep["h"] // 2 + 2, keep["cy"])
+            back = pixel(inst, keep["x"] - 12, keep["cy"])
+            r.check("Keep is drawn, in the accent", px is not None and px[2] > 130 and px[2] - px[0] > 40,
+                    f"keep {px} beside {back}")
+            r.check("...over a darker backdrop beside it (the control that should not change)",
+                    back is not None and sum(back) < sum(px or (0, 0, 0)), f"{back}")
+            gui(inst, "gui key 0x0a")
+            # `gui login` is answered by the compositor's loop AFTER the key it queued.
+            r.check("Enter answers nothing", bool(question(inst)))
+            out = vm(inst, "exec", "bootcfg resolution")
+            r.check("...and keeps nothing", "every boot   1024x768" in out, out[-300:])
+            gui(inst, f"gui click {keep['cx']} {keep['cy']}")
+            poll(lambda: field_back(inst), 20, 1)
+            out = vm(inst, "exec", "bootcfg resolution", "cat /boot/grub/grubenv")
+            r.check("Keep keeps it, from the login screen", "every boot   800x600" in out
+                    and "toy_mode_tried=8" not in out, out[-400:])
+            r.check("...and the password field comes back", field_back(inst))
+        vm(inst, "exec", "bootcfg resolution 1024x768")
+        reboot(inst)
+        r.check("a trial at the login screen boots at its size", wait_screen(inst, "1024x768"))
+        r.check("asks there", bool(wait_question(inst)))
+        r.check("and, unanswered, restarts by itself onto the kept size", wait_screen(inst, "800x600", 120))
+        vm(inst, "exec", "bootcfg resolution 1024x768")
+        reboot(inst)
+        wait_screen(inst, "1024x768")
+        st = wait_question(inst)
+        if st:
+            gui(inst, f"gui click {control(st, 'trial_keep')['cx']} {control(st, 'trial_keep')['cy']}")
+            poll(lambda: field_back(inst), 20, 1)
+        vm(inst, "exec", "config set login.autologin user")
+        out = vm(inst, "exec", "bootcfg resolution")
+        r.check("(put back: 1024x768 kept, automatic sign-in on)", "every boot   1024x768" in out, out[-300:])
+
+        # 5. a boot loader that sets no mode: every boot at one size, the
         # "firmware's own", whatever grubenv asks for
         vm(inst, "exec", "bootcfg resolution 1600x900", "sync")
         vm(inst, "stop")

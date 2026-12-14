@@ -32,6 +32,7 @@
 #include "base/usetting.h"
 #include "base/uusers.h"
 #include "base/uworker.h"
+#include "base/ubootmode.h"
 #include "ui/uui_caret.h"
 #include "ui/uui_textbox.h"
 #include "ui/uui_widget.h"
@@ -78,13 +79,28 @@ static int g_minute = -1;
 
 // C_NETCARD is the open card: hit-tested FIRST, so it lights and clicks
 // nothing beneath it.
-enum { C_FIELD, C_GO, C_RESTART, C_SHUTDOWN, C_KEYBOARD, C_NET, C_NETCARD, CTLS };
+enum { C_FIELD, C_GO, C_RESTART, C_SHUTDOWN, C_KEYBOARD, C_NET, C_KEEP, C_BACK, C_NETCARD, CTLS };
 static const char *const CTL_NAME[CTLS] = { "field", "go", "restart", "shutdown", "keyboard",
-                                            "network", "netcard" };
+                                            "network", "trial_keep", "trial_back", "netcard" };
 struct rect { int x, y, w, h; };
 static struct rect g_r[CTLS];
 static int g_hot = -1, g_pressed = -1;
 static int g_net_open;
+
+// A SCREEN SIZE TRIED AT THIS BOOT (base/ubootmode.h; mockup A, 2026-12-14):
+// the greeter asks "Keep this resolution?" in the column, in place of the
+// password, when the trial came up at the size tried. screentrial is a
+// window in the SESSION's desktop, so behind a password it asked only
+// after a sign-in the person may not be able to see to do. NO KEY ANSWERS
+// IT: a password typed blind, then Enter, must not keep a size nobody can
+// see. A trial GRUB refused is screentrial's notice, after sign-in.
+#define TRIAL_SECONDS 15
+static struct ubootmode g_trial;
+static int g_trial_on;           // asking
+static int g_trial_busy;         // Keep on the worker
+static int g_trial_restarting;
+static uint64_t g_trial_end_ns;
+static int trial_left(void);
 
 #define WHITE ugfx_rgb(255, 255, 255)
 #define SOFT  ugfx_rgb(223, 230, 238)
@@ -230,7 +246,7 @@ static void pick_account(void) {
 // Another person chosen from the list: their name in the middle, an
 // empty field, no old error.
 static void choose_person(int i) {
-    if (i < 0 || i >= g_npeople || g_busy || g_signed_in) return;
+    if (i < 0 || i >= g_npeople || g_busy || g_signed_in || g_trial_on) return;
     if (!strcmp(g_people[i].name, g_account)) return;
     set_account(g_people[i].name, g_people[i].real);
     uui_textbox_set_text(&g_pw, "");
@@ -238,6 +254,69 @@ static void choose_person(int i) {
     g_err[0] = '\0';
     wm_logf("login: %s chosen\n", g_account);
     WM_REDRAW();
+}
+
+static void trial_begin(void) {
+    g_trial_on = g_trial_busy = g_trial_restarting = 0;
+    if (!wm_greeter) return;
+    ubootmode_read(&g_trial);
+    if (!g_trial.tried[0] ||
+        ubootmode_outcome(g_trial.tried, g_trial.now_w, g_trial.now_h) != UBOOTMODE_SET)
+        return;
+    g_trial_on = 1;
+    g_trial_end_ns = wm_frame_ns() + (uint64_t)TRIAL_SECONDS * 1000000000ull;
+    wm_logf("login: asking whether to keep %s\n", g_trial.tried);
+}
+
+static int trial_left(void) {
+    uint64_t now = wm_frame_ns();
+    return now >= g_trial_end_ns ? 0 : (int)((g_trial_end_ns - now + 999999999ull) / 1000000000ull);
+}
+
+// Go back, or nobody answered: the restart GRUB's next boot takes on the
+// size kept before -- it cleared the trial before this one booted.
+static void trial_back(const char *why) {
+    wm_logf("login: %s -- restarting with %s\n", why, g_trial.kept[0] ? g_trial.kept : "GRUB's own size");
+    g_trial_restarting = 1;
+    WM_REDRAW();
+    sys_sync();
+    if (uinitctl_shutdown(1) < 0) {
+        wm_logf("login: could not restart\n");
+        g_trial_on = g_trial_restarting = 0;
+        snprintf(g_err, sizeof g_err, "Could not restart.");
+    }
+}
+
+// Keep writes grubenv through privd (the seat's own boot-menu change): on
+// the worker, as a disk write is no frame's business.
+static void keep_run(void *ctx) { *(int *)ctx = ubootmode_keep(); }
+
+static void keep_done(void *ctx) {
+    int rc = *(int *)ctx;
+    free(ctx);
+    g_trial_busy = 0;
+    g_trial_on = 0;   // the password comes back either way
+    if (rc < 0) snprintf(g_err, sizeof g_err, "Could not keep %s.", g_trial.tried);
+    wm_logf("login: %s %s\n", rc < 0 ? "could not keep" : "kept", g_trial.tried);
+    uui_caret_reset();
+    wm_damage_rect(0, 0, screen_w, screen_h);
+    WM_REDRAW();
+}
+
+static void trial_keep(void) {
+    int *rc = malloc(sizeof *rc);
+    if (rc && uworker_call(keep_run, keep_done, rc)) { g_trial_busy = 1; WM_REDRAW(); return; }
+    free(rc);
+    snprintf(g_err, sizeof g_err, "Could not keep %s.", g_trial.tried);
+    g_trial_on = 0;
+    WM_REDRAW();
+}
+
+int wm_login_wait_ms(void) {
+    if (!wm_login_open || !g_trial_on || g_trial_busy || g_trial_restarting) return -1;
+    uint64_t now = wm_frame_ns();
+    if (now >= g_trial_end_ns) return 0;
+    return (int)(((g_trial_end_ns - now) % 1000000000ull) / 1000000ull) + 1;
 }
 
 void wm_login_show(int mode) {
@@ -252,6 +331,7 @@ void wm_login_show(int mode) {
     g_err[0] = '\0';
     g_busy = g_signed_in = 0;
     g_net_open = 0;
+    if (mode == WM_LOGIN_GREETER) trial_begin();
     g_snap_at_open = !g_snap_ok || g_snap_w != screen_w || g_snap_h != screen_h ? "none"
                      : !snap_current() ? "stale" : "ready";
     g_snap_failed = 0;
@@ -278,7 +358,7 @@ static void *check(void *arg) {
 }
 
 static void submit(void) {
-    if (g_busy || g_signed_in || !g_account[0]) return;
+    if (g_busy || g_signed_in || g_trial_on || !g_account[0]) return;
     g_try = strdup(uui_textbox_text(&g_pw));
     if (!g_try) return;
     g_done = 0;
@@ -341,6 +421,12 @@ void wm_login_poll(void) {
     if (g_snap_ok && !g_snap_failed && !snap_current()) snap_prepare();
     if (!wm_login_open) return;
     if (g_busy && __atomic_load_n(&g_done, __ATOMIC_ACQUIRE)) answered();
+    static int drawn = -1;   // the seconds on screen
+    if (g_trial_on && !g_trial_busy && !g_trial_restarting) {
+        int left = trial_left();
+        if (left != drawn) { drawn = left; WM_REDRAW(); }
+        if (left == 0) trial_back("no answer");
+    }
     time_t t = time(0);
     struct tm tm;
     if (localtime_r(&t, &tm) && tm.tm_min != g_minute) {
@@ -515,6 +601,19 @@ static void layout(void) {
     g_r[C_FIELD] = (struct rect){ cx - (field_w + field_h + u() / 2) / 2, fy, field_w, field_h };
     g_r[C_GO] = (struct rect){ g_r[C_FIELD].x + field_w + u() / 2, fy, field_h, field_h };
     uui_textbox_set_geometry(&g_pw, g_r[C_FIELD].x, g_r[C_FIELD].y, g_r[C_FIELD].w, g_r[C_FIELD].h);
+    g_r[C_KEEP] = g_r[C_BACK] = (struct rect){ 0, 0, 0, 0 };
+    if (g_trial_on) {
+        // The question's lines where the name and the field were, then
+        // Keep and Go back, one width, under them.
+        g_r[C_FIELD] = g_r[C_GO] = (struct rect){ 0, 0, 0, 0 };
+        int bw = ugfx_text_width("Go back") + u() * 4, bh = field_h + ugfx_px(4);
+        if (bw < ch * 6) bw = ch * 6;
+        int by = top + pic_r * 2 + u() * 2 + ch * 3 + u() * 3;
+        if (!g_trial_restarting) {
+            g_r[C_KEEP] = (struct rect){ cx - bw - u(), by, bw, bh };
+            g_r[C_BACK] = (struct rect){ cx + u(), by, bw, bh };
+        }
+    }
     int bw = ugfx_text_width("Shut down") + u() * 2, bh = ch * 3;
     int by = screen_h - bh - u() * 2;
     g_r[C_SHUTDOWN] = (struct rect){ screen_w - bw - u() * 3, by, bw, bh };
@@ -589,6 +688,69 @@ static void power_glyph(struct ugfx_surface *s, int restart, int cx, int cy, int
     if (ico) ugfx_blit_tinted(s, cx - ico->w / 2, cy - ico->h / 2, ico->w, ico->h, ico->px, ico->w, WHITE);
 }
 
+// The account: its picture and name, the password and its arrow.
+static void login_draw(struct ugfx_surface *s, int cx, int top, int pic_r) {
+    int ch = ugfx_char_h();
+    picture(s, cx, top + pic_r, pic_r);
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+    text_c(s, cx, top + pic_r * 2 + u() * 2, g_real ? g_real : "", WHITE);
+    ugfx_set_font(was);
+    struct rect *f = &g_r[C_FIELD], *go = &g_r[C_GO];
+    ugfx_fill_rect(s, f->x - ugfx_px(2), f->y - ugfx_px(2), f->w + ugfx_px(4), f->h + ugfx_px(4), UTHEME_ACCENT);
+    uui_textbox_draw(s, &g_pw);
+    if (!uui_textbox_text(&g_pw)[0] && !g_busy)
+        ugfx_draw_string_clipped(s, f->x + u(), f->y + (f->h - ch) / 2, f->w - 2 * u(), "Password",
+                                 ugfx_rgb(110, 114, 122), UGFX_TRANSPARENT);
+    uint32_t gobg = g_busy ? ugfx_rgb(130, 150, 176) : g_hot == C_GO ? ugfx_rgb(56, 92, 138) : UTHEME_ACCENT;
+    ugfx_fill_rect(s, go->x, go->y, go->w, go->h, gobg);
+    int ax = go->x + go->w / 2, ay = go->y + go->h / 2, al = go->w / 4;
+    ugfx_fill_rect(s, ax - al, ay - ugfx_px(1), al * 2, ugfx_px(2), WHITE);
+    for (int i = 0; i < al / 2 + 1; i++) {
+        ugfx_fill_rect(s, ax + al - i - ugfx_px(1), ay - i, ugfx_px(2), 1, WHITE);
+        ugfx_fill_rect(s, ax + al - i - ugfx_px(1), ay + i, ugfx_px(2), 1, WHITE);
+    }
+    const char *line = g_signed_in ? "Signing in..." : g_busy ? "Checking..." : g_err;
+    if (line[0]) text_c(s, cx, f->y + f->h + u(), line, g_err[0] && !g_busy ? ugfx_rgb(250, 214, 165) : SOFT);
+}
+
+// The trial's question (mockup A): a screen in the picture's disc, the
+// question, the size now, the countdown, Keep and Go back.
+static void trial_draw(struct ugfx_surface *s, int cx, int top, int pic_r) {
+    int ch = ugfx_char_h(), t = pic_line(pic_r);
+    ugfx_fill_circle(s, cx, top + pic_r, pic_r + t, WHITE);
+    ugfx_fill_circle(s, cx, top + pic_r, pic_r, ugfx_rgb(220, 220, 226));
+    const struct uimg *ico = icon_get("tb-screen", pic_r);
+    if (ico) ugfx_blit_tinted(s, cx - ico->w / 2, top + pic_r - ico->h / 2, ico->w, ico->h, ico->px, ico->w,
+                              UTHEME_ACCENT);
+    int y = top + pic_r * 2 + u() * 2;
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+    text_c(s, cx, y, "Keep this resolution?", WHITE);
+    ugfx_set_font(was);
+    char line[96];
+    snprintf(line, sizeof line, "The screen is now %s.", g_trial.tried);
+    text_c(s, cx, y + ch + u(), line, SOFT);
+    int left = trial_left();
+    if (g_trial_restarting) snprintf(line, sizeof line, "Restarting...");
+    else if (g_trial.kept[0]) snprintf(line, sizeof line, "Restarting with %s in %d seconds", g_trial.kept, left);
+    else snprintf(line, sizeof line, "Restarting in %d seconds", left);
+    text_c(s, cx, y + ch * 2 + u() * 3 / 2, line, ugfx_rgb(190, 196, 210));
+    for (int k = C_KEEP; k <= C_BACK; k++) {
+        const struct rect *r = &g_r[k];
+        if (r->w <= 0) continue;
+        int hot = g_hot == k && !g_trial_busy;
+        if (k == C_KEEP)
+            uui_glass_round_rect(s, r->x, r->y, r->w, r->h, UUI_CAPSULE,
+                                 g_trial_busy ? ugfx_rgb(130, 150, 176) : hot ? ugfx_rgb(56, 92, 138) : UTHEME_ACCENT,
+                                 255, 0);
+        else
+            uui_glass_round_rect(s, r->x, r->y, r->w, r->h, UUI_CAPSULE, WHITE, hot ? 40 : 0, 170);
+        const char *label = k == C_KEEP ? "Keep" : "Go back";
+        if (k == C_KEEP) was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+        text_c(s, r->x + r->w / 2, r->y + (r->h - ch) / 2, label, WHITE);
+        if (k == C_KEEP) ugfx_set_font(was);
+    }
+}
+
 void wm_login_draw(int mx, int my) {
     (void)mx; (void)my;
     if (!wm_login_open) return;
@@ -618,30 +780,9 @@ void wm_login_draw(int mx, int my) {
     ugfx_set_font(was);
     text_c(s, cx, clock_y + hero_h + u() / 2, date, SOFT);
 
-    // The account.
     int pic_r = ch * 3, top = screen_h * 36 / 100;
-    picture(s, cx, top + pic_r, pic_r);
-    was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-    text_c(s, cx, top + pic_r * 2 + u() * 2, g_real ? g_real : "", WHITE);
-    ugfx_set_font(was);
-
-    // The password and its arrow.
-    struct rect *f = &g_r[C_FIELD], *go = &g_r[C_GO];
-    ugfx_fill_rect(s, f->x - ugfx_px(2), f->y - ugfx_px(2), f->w + ugfx_px(4), f->h + ugfx_px(4), UTHEME_ACCENT);
-    uui_textbox_draw(s, &g_pw);
-    if (!uui_textbox_text(&g_pw)[0] && !g_busy)
-        ugfx_draw_string_clipped(s, f->x + u(), f->y + (f->h - ch) / 2, f->w - 2 * u(), "Password",
-                                 ugfx_rgb(110, 114, 122), UGFX_TRANSPARENT);
-    uint32_t gobg = g_busy ? ugfx_rgb(130, 150, 176) : g_hot == C_GO ? ugfx_rgb(56, 92, 138) : UTHEME_ACCENT;
-    ugfx_fill_rect(s, go->x, go->y, go->w, go->h, gobg);
-    int ax = go->x + go->w / 2, ay = go->y + go->h / 2, al = go->w / 4;
-    ugfx_fill_rect(s, ax - al, ay - ugfx_px(1), al * 2, ugfx_px(2), WHITE);
-    for (int i = 0; i < al / 2 + 1; i++) {
-        ugfx_fill_rect(s, ax + al - i - ugfx_px(1), ay - i, ugfx_px(2), 1, WHITE);
-        ugfx_fill_rect(s, ax + al - i - ugfx_px(1), ay + i, ugfx_px(2), 1, WHITE);
-    }
-    const char *line = g_signed_in ? "Signing in..." : g_busy ? "Checking..." : g_err;
-    if (line[0]) text_c(s, cx, f->y + f->h + u(), line, g_err[0] && !g_busy ? ugfx_rgb(250, 214, 165) : SOFT);
+    if (g_trial_on) trial_draw(s, cx, top, pic_r);
+    else login_draw(s, cx, top, pic_r);
 
     // Bottom left: the keyboard layout -- a button when there is a choice
     // (mockups K1, D1) -- and the computer's name.
@@ -780,6 +921,12 @@ static void activate(int id) {
         break;
     case C_NETCARD:   // read-only: a click on it keeps it open
         break;
+    case C_KEEP:
+        if (g_trial_on && !g_trial_busy && !g_trial_restarting) trial_keep();
+        break;
+    case C_BACK:
+        if (g_trial_on && !g_trial_busy && !g_trial_restarting) trial_back("Go back");
+        break;
     case C_RESTART:
     case C_SHUTDOWN:
         wm_logf("login: %s\n", id == C_RESTART ? "restart" : "shut down");
@@ -834,6 +981,7 @@ void wm_login_damage(void) { if (wm_login_open) WM_REDRAW(); }
 
 int wm_login_key(int key, uint8_t mods) {
     if (!wm_login_open) return 0;
+    if (g_trial_on) return 1;   // no key answers the question (g_trial_on's comment)
     if (key == '\n' || key == '\r') { submit(); return 1; }
     if (!g_busy && !g_signed_in && uui_textbox_key_mods(&g_pw, key, mods)) {
         g_err[0] = '\0';

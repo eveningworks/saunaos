@@ -124,7 +124,11 @@ by GRUB before it boots, so a size the monitor cannot show is shown once
 and a reset is back on the old one. On that boot `screentrial` (started
 after the desktop, `/etc/services.d/screentrial`) asks "Keep this
 resolution?" for 15 seconds; Keep makes it `toy_mode`, and Go back or no
-answer restarts on the old size. `bootcfg resolution keep` and `drop`
+answer restarts on the old size. **A machine that starts at the login
+screen asks there**, in place of the password field, with the same
+countdown: the desktop's window would wait for a sign-in the person may
+not be able to see to do. Only a click answers it -- a password typed
+blind and Enter keep nothing. `bootcfg resolution keep` and `drop`
 answer the same question from a shell, and `auto` goes back to GRUB's own
 choice from the next restart. System Settings > Display > Screen shows the
 same choice as a dropdown and a "Restart to try" button on such a display.

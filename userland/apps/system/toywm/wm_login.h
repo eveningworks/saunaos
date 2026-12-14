@@ -26,6 +26,9 @@ void wm_login_prepare(void);
 int  wm_login_self_has_password(void);
 // Each frame: the sign-in's answer from its worker, and the clock.
 void wm_login_poll(void);
+// Until the trial's countdown next moves (the greeter's "Keep this
+// resolution?"); -1 when nothing counts down.
+int  wm_login_wait_ms(void);
 
 // The overlay registry's ops (wm_overlay.h).
 void wm_login_draw(int mx, int my);

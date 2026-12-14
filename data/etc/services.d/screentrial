@@ -5,7 +5,9 @@
 # so an ordinary boot costs one read of grubenv.
 #
 # After toywm, which is Ready=notify at its first composited frame: the
-# question is a window.
+# question is a window. That is the SESSION's desktop, so a machine that
+# starts at the login screen is asked there instead (wm_login.c), and only
+# a trial GRUB refused reaches this, after sign-in.
 #
 # See docs/commands/bootcfg.md, "The screen size GRUB sets".
 Name=screentrial

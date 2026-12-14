@@ -97,11 +97,9 @@ int ubootmode_cancel(void) { return ubootmenu_env_set(UBOOTMODE_TRY, 0); }
 int ubootmode_keep(void) {
     char tried[UBOOTMODE_SIZE];
     if (!ubootmenu_env_get(UBOOTMODE_TRIED, tried, sizeof tried) || !tried[0]) return -1;
-    char dev[64];
-    if (uboot_writable(dev, sizeof dev) < 0) return -1;
-    int rc = ubootmenu_env_set(UBOOTMODE_KEPT, tried) | ubootmenu_env_set(UBOOTMODE_TRIED, 0);
-    uboot_restore(dev);
-    return rc;
+    // ubootmenu_env_set() remounts /boot itself, or asks privd from the
+    // seat -- the login screen keeps a trial as the `greeter` account.
+    return ubootmenu_env_set(UBOOTMODE_KEPT, tried) < 0 || ubootmenu_env_set(UBOOTMODE_TRIED, 0) < 0 ? -1 : 0;
 }
 
 int ubootmode_drop(void) { return ubootmenu_env_set(UBOOTMODE_TRIED, 0); }

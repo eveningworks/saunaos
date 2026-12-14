@@ -1479,6 +1479,11 @@ void wm_run(void) {
                 int lw = wm_snaplayout_wait_ms();
                 if (lw >= 0 && (uint32_t)lw < wait_ms) wait_ms = (uint32_t)lw;
             }
+            // The login screen's trial countdown moves.
+            {
+                int lw = wm_login_wait_ms();
+                if (lw >= 0 && (uint32_t)lw < wait_ms) wait_ms = (uint32_t)lw;
+            }
             // A notification's timeout line moves.
             {
                 int nw = crash_notice_wait_ms();

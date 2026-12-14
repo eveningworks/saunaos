@@ -1000,6 +1000,18 @@ display settings?" is the same idea, across a restart here because the
 mode cannot change without one. `screentrial` asks on that boot and
 restarts on the old size when nobody answers.
 
+**Behind a password the LOGIN SCREEN asks** (2026-12-14). `screentrial` is
+a window in the session's desktop, so on a machine that starts at the
+login screen it asked only after a sign-in -- the X99 sat at its greeter
+for over a minute of a trial with no countdown. Windows, GNOME and KDE all
+confirm a display change in the session only, and GDM never asks; but
+none of them tries a size across a restart, and here the first thing the
+trial shows IS the login screen. So the greeter asks in its own column
+(mockup A), in place of the password, and only a click answers: a
+password typed blind and Enter must not keep a size nobody can see. A
+size GRUB refused is still `screentrial`'s notice, after sign-in -- that
+screen is showable by definition.
+
 **A size the firmware refuses is remembered, not re-offered blindly.**
 GRUB cannot report which modes exist to the kernel (the VBE mode list
 needs `4F01` per mode, real-mode calls), so the list offered is the
