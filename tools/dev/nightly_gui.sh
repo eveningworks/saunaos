@@ -62,7 +62,11 @@ commit="$(git -C "$TREE" log -1 --format='%h %s')"
 note "testing $commit in $TREE"
 
 result=FAILED
-if (cd "$TREE" && make -s iso >> "$out" 2>&1); then
+# The optional ports (the cross toolchain's libraries, ScummVM) are built once, by
+# hand, in this checkout's gitignored toolchain/ -- borrowed, so the image under test
+# carries what this checkout's does.
+ports=(TOOLCHAIN="$REPO/toolchain/local" SCUMMVM_STAGE="$REPO/toolchain/scummvm")
+if (cd "$TREE" && make -s "${ports[@]}" iso >> "$out" 2>&1); then
     rm -rf "$logs"
     full=""
     [ "$(date +%u)" = 7 ] && full=--full
