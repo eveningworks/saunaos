@@ -1520,14 +1520,13 @@ default memory manager, and the window said only "Ended, exit code 0".
   after its `MAINMENU.EXE` quits 1. Reading CR0 or SMSW is no signal:
   PMODE/W reads CR0 and then runs on the DPMI host under every manager.
   Under `himem` neither can happen. **Windows' start-up broadcast**
-  (INT 2Fh 1605h) sent in our EMM386's V86 mode is a look too, of its own
-  why (2026-12-13): a real EMM386 or QEMM answers it with a routine that
-  takes the CPU out of V86 mode and a Global EMM Import of its maps; ours
-  answers nothing, so WIN386.EXE prints "Cannot run Windows while the
-  currently installed protected-mode software is running" and quits 255.
-  It never opens EMMXXXX0, which is why it went unoffered before.
-  `dos16_refused_emm()` answers the why (`DOS16_REFUSED_EMM`, `_PE`,
-  `_WIN`); answering 1605h as a real EMM386 does is on the roadmap.
+  (INT 2Fh 1605h) for STANDARD mode (DX bit 0) sent in our EMM386's V86
+  mode is a look too, of its own why: standard mode wants VCPI, which we
+  lack. Enhanced mode's is answered since 2026-12-14 ("Windows 3.11's DOS
+  prompt as built", below); before, WIN386.EXE printed "Cannot run Windows
+  while the currently installed protected-mode software is running" and
+  quit 255. `dos16_refused_emm()` answers the why (`DOS16_REFUSED_EMM`,
+  `_PE`, `_WIN`).
 - **The strip** (`dosapp16.c`): over the last screen's bottom two text
   rows while the program is ended, so the window keeps its size -- "It
   looked for EMM386 and quit. It may need HIMEM only." (for the LGDT
@@ -1538,9 +1537,10 @@ default memory manager, and the window said only "Ended, exit code 0".
   through hlpbroker (the sandbox keeps w16 from its settings: a `HIMEM`
   line, since 2026-12-07 `SET dos_manager himem`) and runs it again at once; the bar then says "Running · HIMEM
   only from now on". `uui_infobar` gained the close and help buttons
-  (`closable`, `help`; clicks 3 and 4) for it. Windows' refusal reads
-  "Windows needs HIMEM only." (standard mode sends the broadcast too, and
-  fails here alike: our EMM386 has no VCPI)
+  (`closable`, `help`; clicks 3 and 4) for it. Windows' refusal -- standard
+  mode's since 2026-12-14, enhanced mode's broadcast being answered --
+  reads "Windows' standard mode needs HIMEM only." (it wants VCPI, which
+  our EMM386 lacks)
 - **At a DOS prompt** (2026-12-13, picked over a restart that waits for
   you to type, and a message alone): the machine runs on after a
   refusal, so the thread hands each one over as it comes
@@ -2482,10 +2482,9 @@ guest's handler nested inside its C instead).
   himem`; under our EMM386 WIN.COM finds V86 mode with no VCPI), 16 MB,
   the installed WINDOWS folder on C:, `WIN` at the prompt. Everything under
   WIN386 runs interpreted (stage 4 is the JIT there).
-- **Not yet**: a DOS prompt inside Windows (a DOS VM, windowed or full
-  screen) -- DOSMGR is told DOS keeps no instance data (1607h CX=4), so two
-  VMs would share the host's PSP and DTA; the SFT's size, position and
-  clusters; SETUP from the floppies.
+- **Not yet**: a DOS prompt inside Windows -- built full screen 2026-12-14
+  ("Windows 3.11's DOS prompt as built", below); the SFT's size, position
+  and clusters; SETUP from the floppies.
 - **Tests**: `tools/w16/dos/dosint.asm` (BADCALL, 5F02h, the callouts, the
   list of lists at 26h, the SFT's blocks and an entry per CON, the CDS
   after a CHDIR, the 8042, `loadhi.asm` loaded high); `pgmon.asm`'s V86
@@ -2797,6 +2796,57 @@ milestone, Program Manager at 1024x768.
   up for 1024x768, 90 s at Program Manager): 100% speed, 26.9 million
   instructions a second over the wall clock, the longest millisecond
   14.9 ms -- against 24.2 at 640x480 before.
+
+## Windows 3.11's DOS prompt as built (2026-12-14)
+
+Picked 2026-12-14 (all recommended): the per-VM DOS state in DOS's memory, our EMM386 answering
+Windows' start-up broadcast with EMS frozen, and all of it in one change. Found by running `WIN
+C:\PROGRAM.COM` and `WIN DOSPRMPT.PIF` headless on the reference VM's WINDOWS folder: a DOS program
+already ran full screen in VM 2, and four things stood in the way.
+
+- **What real systems do.** WIN386 creates a V86 virtual machine per DOS program; its VxDs
+  virtualise the hardware the VM touches (VKD the 8042, VPICD the PIC, VDD the VGA) by trapping
+  ports and pages, and its DOSMGR keeps a copy per VM of MS-DOS's swappable data area (the SDA,
+  found through INT 21h 5D06h). WINOLDAP opens the program's file in the system VM before starting
+  it, the MS-DOS Prompt's being COMSPEC. A memory manager in V86 mode answers INT 2Fh 1605h with a
+  routine that leaves it, and hands WIN386 its EMS through EMMXXXX0's IOCTL read (the Global EMM
+  Import). DOSBox keeps its PSP and DTA in its SDA, and its EMM386 imports the frame alone.
+- **The keyboard** (`bios16.c`'s INT 09h stub): the BIOS's handler reads port 60h and sends the EOI
+  with the guest's own IN and OUT, as the timer's and the mouse's already did. From C, VPICD never saw
+  the VM's EOI and reflected no second IRQ 1: a VM got its first key only.
+- **The SDA as the truth** (`dos16.c`, "the swappable data area"): the DTA at 0Ch, the PSP at 10h,
+  the drive at 16h, BREAK at 17h, at MS-DOS's offsets in the 20h bytes 5D06h hands out. C keeps its
+  copies and meets the SDA at every host call (`bop()`): `sda_in()` takes a field whose guest copy
+  changed since `sda_out()` wrote it -- DOSMGR's swap -- and `sda_out()` writes C's back; the CDS's
+  folders likewise while paging is on, against what `cds_sync()` last wrote. A DTA set in protected
+  mode stays C's alone (the SDA holds a segment). A TSR swapping the SDA itself (PRINT's way) is
+  honoured too. `docs/decisions/gui-w16.md` has why not a C context per VM.
+- **COMSPEC's file** (`DOS16_SFT_SHELL`): `Z:\COMMAND.COM` opened to be read, when no folder holds
+  one, is the shell stub's bytes (`command16_image()`), with a position, a seek and IOCTL 00h's drive
+  Z:; writing it, or opening it to write, is refused. EXEC already ran the shell from any
+  `COMMAND.COM`.
+- **1605h** (`dosmach16.c`): enhanced mode's broadcast in our V86 mode gets DS:SI F000:0890, a BOP and
+  RETF (`DOS16_BOP_EMM`): AX 0 drops V86 mode's face (cpu16's `v86`) and parks EMS (`ems16_park()`:
+  the frame written back, INT 67h answering 80h), AX 1 brings both back, CF on a call that changes
+  nothing. EMMXXXX0's IOCTL 00h has bit 14, and 4402h answers 00h (an ID), 01h (the import, built at
+  F000:1000: version 1, the 64 16-KiB frames of the first megabyte with E000h's four of type 03h, no
+  UMBs, the system handle alone) and 02h (EMS 4.0), as DOSBox's. Without bit 14 WIN386 never asks,
+  and says "Unsupported expanded-memory driver".
+- **The BIOS's mode** (`bios16.c`'s `gfx_now()`): INT 10h decides text or graphics from 40:49 (or
+  VESA's mode), as a real BIOS does; the card's registers are Windows' own while a DOS window's
+  mode lives in its VM -- the teletype drew a windowed prompt's text over the desktop. A mode set
+  clears video memory through the page tables (`vga16_set_mode()`), else a VM's own screen stayed
+  00h, black on black.
+- **Not yet**: the window (Alt+Enter's paints black; what is ruled out is on the roadmap), a VM's own
+  mouse (INT 33h's state is the machine's), Exit Windows (WIN386 halts in its loader: `bugs.md`), a
+  full Global EMM Import, and C tables keyed by a PSP (the shell's, the mouse's) told apart by VM.
+- **Tests**: `tools/w16/dos/emmwin.asm` (standard mode unanswered; the switch out and back, EMS's 80h
+  between and the frame restored after the program wrote over it, the second switch out refused;
+  EMMXXXX0's bit 14 and the import's version and frame types; HIMEM finds no switch),
+  `dosvm.asm` (the SDA holding what 62h, 2Fh and 19h answer, a PSP, DTA and drive written into it
+  taken, and Z:\COMMAND.COM read, sought, refused writing), each mechanism with a positive control,
+  all RED; and, local only, `wfw_real()` runs `vmecho.asm` under the default EMM386 -- its VM's ID 2
+  and three keys echoed (HEAD's stub let one through).
 
 ## The JIT switch as built (2026-12-12)
 

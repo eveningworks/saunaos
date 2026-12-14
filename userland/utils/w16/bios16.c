@@ -72,7 +72,9 @@ void bios16_init(struct dos16 *d) {
     wr16(d, 0x08 * 4, INT08_OFF);
     // The keyboard's: Ctrl+Break's INT 1Bh issued by the handler's code, as the IBM BIOS's INT 09h does it,
     // when its BOP leaves CF set (the handler's own flags: the interrupted code's are on the stack).
-    static const uint8_t int09[] = { 0xC4, 0xC4, DOS16_BOP_INT, 0x09,   // BOP: the scan code
+    static const uint8_t int09[] = { 0x50, 0xE4, 0x60,                  // push ax; in al,60h
+                                     0xC4, 0xC4, DOS16_BOP_INT, 0x09,   // BOP: the scan code in AL
+                                     0xB0, 0x20, 0xE6, 0x20, 0x58,      // mov al,20h; out 20h,al; pop ax
                                      0x73, 0x02,                        // jnc +2
                                      0xCD, 0x1B,                        // INT 1Bh
                                      0xCF };
@@ -208,6 +210,15 @@ void bios16_ret_flag(struct dos16 *d, uint16_t flag, int on) {
 
 // --- the screen -------------------------------------------------------------
 
+// Text or graphics as the BIOS keeps it: its mode byte at 40:49 (or VESA's mode), which a real BIOS goes
+// by -- not the card's registers, which under Windows' enhanced mode are Windows' own while a DOS
+// window's mode lives in its virtual machine's BDA.
+static int gfx_now(struct dos16 *d) {
+    if (d->vbe.mode) return 1;
+    uint8_t m = dos16_rd8(d, BDA(0x49));
+    return !(m <= 3 || m == 7);
+}
+
 // The mode's text geometry, as the BDA has it: 40 or 80 columns, its rows, the page shown.
 static unsigned cols(struct dos16 *d) { return dos16_rd8(d, BDA(0x4A)) == 40 ? 40u : DOS16_COLS; }
 static unsigned rows(struct dos16 *d) {
@@ -250,7 +261,7 @@ void bios16_cursor_set(struct dos16 *d, unsigned row, unsigned col) { cursor_set
 // blanks it all.
 static void scroll(struct dos16 *d, unsigned top, unsigned left, unsigned bottom, unsigned right, unsigned n,
                    int dir, uint8_t attr) {
-    if (vga16_graphics(d)) { vga16_scroll(d, page_now(d), top, left, bottom, right, n, dir, attr); return; }
+    if (gfx_now(d)) { vga16_scroll(d, page_now(d), top, left, bottom, right, n, dir, attr); return; }
     if (right >= cols(d)) right = cols(d) - 1;
     if (bottom >= rows(d)) bottom = rows(d) - 1;
     if (top > bottom || left > right) return;
@@ -269,7 +280,7 @@ static void scroll(struct dos16 *d, unsigned top, unsigned left, unsigned bottom
 // scrolls, with the attribute under the cursor (colour 0 in graphics).
 static void tty(struct dos16 *d, uint8_t ch, uint8_t fg) {
     unsigned row, col, page = page_now(d);
-    int gfx = vga16_graphics(d);
+    int gfx = gfx_now(d);
     cursor_get(d, &row, &col);
     switch (ch) {
     case 7: pc16_beep(d); return;
@@ -291,7 +302,7 @@ static void tty(struct dos16 *d, uint8_t ch, uint8_t fg) {
 void bios16_tty(struct dos16 *d, uint8_t ch) { tty(d, ch, 0x07); }
 
 void bios16_cls(struct dos16 *d) {
-    scroll(d, 0, 0, rows(d) - 1, cols(d) - 1, 0, 1, vga16_graphics(d) ? 0 : 0x07);
+    scroll(d, 0, 0, rows(d) - 1, cols(d) - 1, 0, 1, gfx_now(d) ? 0 : 0x07);
     cursor_set(d, 0, 0);
 }
 
@@ -552,7 +563,7 @@ static int v_page(struct dos16 *d) {               // 05h: the page shown, the C
     dos16_wr8(d, BDA(0x62), (uint8_t)(AL & 7));
     unsigned start = (AL & 7u) * page_size(d), row, col;
     wr16(d, BDA(0x4E), (uint16_t)start);
-    if (!vga16_graphics(d)) start /= 2;             // text counts in cells
+    if (!gfx_now(d)) start /= 2;             // text counts in cells
     vga16_set_start(d, (uint16_t)start);
     cursor_get(d, &row, &col);
     cursor_set(d, row, col);
@@ -569,14 +580,14 @@ static int v_scroll(struct dos16 *d) {             // 06h up, 07h down
 static int v_read_cell(struct dos16 *d) {          // 08h: the character and attribute at the cursor
     unsigned row, col;
     cursor_get_on(d, BH & 7, &row, &col);
-    if (vga16_graphics(d)) d->cpu.r[R_AX].w = 0;   // a graphics mode's: no glyph matching here
+    if (gfx_now(d)) d->cpu.r[R_AX].w = 0;   // a graphics mode's: no glyph matching here
     else d->cpu.r[R_AX].w = (uint16_t)(cell_on(d, BH & 7, row, col)[1] << 8 | cell_on(d, BH & 7, row, col)[0]);
     return 0;
 }
 
 static int v_write_cells(struct dos16 *d) {        // 09h/0Ah: AL CX times from the cursor (09h in BL's attribute)
     unsigned row, col;
-    int gfx = vga16_graphics(d), attr = (d->cpu.r[R_AX].w >> 8) == 0x09;
+    int gfx = gfx_now(d), attr = (d->cpu.r[R_AX].w >> 8) == 0x09;
     cursor_get_on(d, BH & 7, &row, &col);
     unsigned at = row * cols(d) + col, n = cols(d) * rows(d);
     for (unsigned i = 0; i < d->cpu.r[R_CX].w && at + i < n; i++) {
@@ -590,7 +601,7 @@ static int v_write_cells(struct dos16 *d) {        // 09h/0Ah: AL CX times from 
 
 static int v_cga_palette(struct dos16 *d) {        // 0Bh: the background, or which of the CGA's two sets
     struct vga16 *v = &d->vga;
-    int gfx = vga16_graphics(d);
+    int gfx = gfx_now(d);
     uint8_t cga = dos16_rd8(d, BDA(0x66));
     if (BH == 0) {
         cga = (uint8_t)((cga & 0xE0) | (BL & 0x1F));
@@ -610,12 +621,12 @@ static int v_cga_palette(struct dos16 *d) {        // 0Bh: the background, or wh
 }
 
 static int v_pixel_put(struct dos16 *d) {
-    if (vga16_graphics(d)) vga16_pixel_put(d, BH, d->cpu.r[R_CX].w, d->cpu.r[R_DX].w, AL);
+    if (gfx_now(d)) vga16_pixel_put(d, BH, d->cpu.r[R_CX].w, d->cpu.r[R_DX].w, AL);
     return 0;
 }
 
 static int v_pixel_get(struct dos16 *d) {
-    uint8_t px = vga16_graphics(d) ? vga16_pixel_get(d, BH, d->cpu.r[R_CX].w, d->cpu.r[R_DX].w) : 0;
+    uint8_t px = gfx_now(d) ? vga16_pixel_get(d, BH, d->cpu.r[R_CX].w, d->cpu.r[R_DX].w) : 0;
     d->cpu.r[R_AX].w = (uint16_t)((d->cpu.r[R_AX].w & 0xFF00) | px);
     return 0;
 }
@@ -643,7 +654,7 @@ static int v_string(struct dos16 *d) {             // 13h: ES:BP, CX characters 
     struct cpu16 *c = &d->cpu;
     unsigned r0 = c->r[R_DX].w >> 8, c0 = c->r[R_DX].w & 0xFF, keep_row, keep_col, row, col;
     uint8_t al = AL, bl = BL;
-    int gfx = vga16_graphics(d), attrs = (al & 2) != 0;
+    int gfx = gfx_now(d), attrs = (al & 2) != 0;
     cursor_get(d, &keep_row, &keep_col);
     cursor_set(d, r0 < rows(d) ? r0 : rows(d) - 1, c0 < cols(d) ? c0 : cols(d) - 1);
     for (unsigned i = 0; i < c->r[R_CX].w; i++) {

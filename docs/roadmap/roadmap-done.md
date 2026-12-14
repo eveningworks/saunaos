@@ -900,6 +900,8 @@ them by title.
 - [x] Windows 3.11's own enhanced mode, stage 4: the JIT under paging, in V86 mode and in the outer rings
 - [x] w16's JIT leaves a block at every own-protected-mode segment load to another selector: any changed hidden descriptor bumps desc_gen
 - [x] w16's JIT calls out PUSHA and POPA
+- [x] Windows 3.11's own enhanced mode: a DOS prompt inside it, full screen -- a DOS virtual machine of its own
+- [x] DOS: our EMM386 answers INT 2Fh 1605h as a real one does (a V86 exit, a Global EMM Import), so WIN starts under it
 
 
 ## Hardware

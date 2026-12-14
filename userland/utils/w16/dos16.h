@@ -45,7 +45,7 @@ enum {
     DOS16_COLLATE_OFF = 0x00C0, // 65h 06h: the collating sequence, a count word then 256 bytes
     DOS16_CASEMAP_OFF = 0x01C6, // the country information's case map: a far routine
     DOS16_SDA_OFF = 0x01D0,     // 5D06h: the swappable data area, 20h bytes: the critical-error flag, then
-    DOS16_INDOS_OFF = 0x01D1,   // 34h's InDOS flag, as MS-DOS lays them out; the rest zeros
+    DOS16_INDOS_OFF = 0x01D1,   // 34h's InDOS flag, ..., the DTA, the PSP, the drive, BREAK (dos16.c's SDA_*)
     // 52h: the list of lists (its first MCB's segment at -2), at 26h of the segment 52h answers, as
     // MS-DOS's lies at 26h of its data segment -- WIN386 finds it there and ignores BX.
     DOS16_LOL_OFF = 0x0206,
@@ -61,7 +61,9 @@ enum {
     DOS16_DATA_END = 0x12F0,
 };
 enum { DOS16_FILES = 30, DOS16_SFT_ENTRY = 0x3B, DOS16_CDS_ENTRY = 0x58 };
-enum { DOS16_SFT_FREE, DOS16_SFT_AUX, DOS16_SFT_CON, DOS16_SFT_PRN, DOS16_SFT_FILE };
+// SHELL: COMSPEC's Z:\COMMAND.COM, which no folder holds, opened to be read -- command16_image()'s bytes,
+// `fh` the position. Windows' WINOLDAP opens it before it starts a DOS prompt in a virtual machine.
+enum { DOS16_SFT_FREE, DOS16_SFT_AUX, DOS16_SFT_CON, DOS16_SFT_PRN, DOS16_SFT_FILE, DOS16_SFT_SHELL };
 
 // The BOP numbers (cpu16.h's cpu16_bop_fn) the BIOS segment's stubs use.
 enum {
@@ -76,6 +78,7 @@ enum {
     DOS16_BOP_XMS = 0x09,    // C4 C4 09 00: the XMS driver's entry (xms16.c)
     DOS16_BOP_CTRLC = 0x0A,  // C4 C4 0A: where a program's INT 23h returns to (dos16.c's ctrlc_ret())
     DOS16_BOP_CRIT = 0x0B,   // C4 C4 0B: where INT 24h returns to (dos16.c's crit_ret())
+    DOS16_BOP_EMM = 0x0C,    // C4 C4 0C CB: our EMM386's way in and out of V86 mode for Windows (dosmach16.c)
 };
 
 // THE MACHINE A PROGRAM'S SETTINGS CHOOSE (dos16_set_machine(), after dos16_init()): the sound card --
@@ -122,7 +125,7 @@ enum { DOS16_EXT_DPMI, DOS16_EXT_XMS, DOS16_EXT_EMS, DOS16_EXT_KINDS };   // the
 // monitor must see the instruction to reflect it (cpu16.h's vm).
 #define DOS16_CTRLC_STUB 0x077Au
 #define DOS16_CRIT_STUB  0x077Fu    // ...and INT 24h's, its reply in AL, INT 24h before it the same way
-#define DOS16_INT09_STUB 0x0710u    // INT 09h's handler: its BOP, then INT 1Bh when the BOP set CF (Ctrl+Break)
+#define DOS16_INT09_STUB 0x070Eu    // INT 09h's handler: its BOP, then INT 1Bh when the BOP set CF (Ctrl+Break)
 
 // A DOS run's end, for the window and the host check.
 enum dos16_state { DOS16_RUNNING, DOS16_ENDED, DOS16_STOPPED };
@@ -515,6 +518,8 @@ struct dos16 {
     // as MS-DOS's two blocks (DOS16_SFT_OFF): WIN386's DOSMGR finds the entry size there.
     struct dos16_sft { uint8_t kind, refs; uint16_t fh, owner; char name[11]; } sft[255];
     unsigned cds_gen;           // dosfs16.c's folders as the CDS in DOS's memory last showed them
+    uint8_t sda_last[0x18];     // the SDA's swapped part as dos16.c's sda_out() last wrote it
+    char cds_last[26][0x43];    // ...and each CDS entry's folder as cds_sync() last wrote it
     uint16_t fcb_owner[256];    // fcb16.c: the PSP whose FCB opened each file (0: a handle's)
     uint8_t fcb_name[256][12];  // and the FCB's drive and name it was opened under
 
@@ -543,6 +548,7 @@ struct dos16 {
     // (`refused_line`, what a prompt's offer types again). Judged by the PROCESS, never the run's exit
     // code: Ultima VII's wrapper ends 0 after its MAINMENU.EXE quits 1, WIN.COM after WIN386.EXE.
     uint16_t emm_probe_psp;
+    uint16_t emm_switch_psp;    // the process that took the machine out of our V86 mode (dos16_emm_switch()), 0 none
     uint64_t emm_probe_ms;
     uint8_t emm_probe_why;
     uint8_t refused_emm;
@@ -643,6 +649,9 @@ enum { DOS16_REFUSED_EMM = 1, DOS16_REFUSED_PE = 2, DOS16_REFUSED_WIN = 3 };
 int dos16_refused_emm(const struct dos16 *d);
 // A process's look for EMM386 (a DOS16_REFUSED_* why), the time from its first: emm_probe_psp's comment.
 void dos16_emm_look(struct dos16 *d, int why);
+// Windows' start-up broadcast (INT 2Fh 1605h) in our EMM386's V86 mode: 0 when answered with the switch.
+int dos16_emm_win_start(struct dos16 *d);
+int dos16_emm_switch(struct dos16 *d);                 // the switch's BOP: AX 0 out of V86 mode, 1 back
 // The BLASTER variable's value for the machine's card, "" for a card with none (AdLib, the speaker).
 const char *dos16_blaster(const struct dos16 *d);
 // Load a program as COMMAND.COM's EXEC would: its environment and PSP, the image
@@ -881,6 +890,8 @@ int dos16_mem_resize_largest(struct dos16 *d, uint16_t block, uint16_t paras, ui
 void ems16_install(struct dos16 *d, int on);
 int ems16_int67(struct dos16 *d);
 void ems16_free(struct dos16 *d);
+void ems16_park(struct dos16 *d, int parked);   // Windows has the machine: the frame written back, INT 67h off
+int ems16_ioctl_read(struct dos16 *d, uint8_t *buf, uint16_t len);   // EMMXXXX0's 4402h: bytes, or -1
 // Is `dos_name` EMMXXXX0, the device INT 21h 3Dh opens to find the driver (any folder, any extension)?
 int ems16_is_device(const struct dos16 *d, const char *dos_name);
 

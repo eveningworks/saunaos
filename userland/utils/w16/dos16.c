@@ -37,6 +37,8 @@ static void std_out(struct dos16 *d, const uint8_t *b, unsigned n);
 static uint32_t at(uint16_t seg, uint16_t off) { return (uint32_t)seg * 16 + off; }
 static uint16_t rd16(struct dos16 *d, uint32_t a) { return dos16_rd16(d, a); }
 static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static void put32le(uint8_t *p, uint32_t v) { put16(p, (uint16_t)v); put16(p + 2, (uint16_t)(v >> 16)); }
+static uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v); }
 
 // --- memory: the MCB chain ------------------------------------------------------
@@ -173,12 +175,68 @@ static void mcb_name(struct dos16 *d, uint16_t block, const char *dos_path) {
     for (int i = 0; i < 8 && base[i] && base[i] != '.'; i++) n[i] = (uint8_t)base[i];
 }
 
+// --- the swappable data area ----------------------------------------------------------
+// THE SDA IN DOS'S MEMORY, NOT C, IS WHERE EACH VIRTUAL MACHINE KEEPS ITS DOS STATE: WIN386's DOSMGR
+// finds it through 5D06h and keeps a copy per VM, as it does MS-DOS's. C works on its own copies --
+// d->psp, dosfs16.c's DTA and current drive, d->break_check -- and meets the SDA at every host call
+// (bop()): sda_in() takes each field whose guest copy changed since sda_out() last wrote it (another
+// VM's, swapped in), and sda_out() writes C's back. The CDS's folders likewise while paging is on,
+// against what cds_sync() last wrote. A DTA set in protected mode (a selector) stays C's alone.
+enum { SDA_DTA = 0x0C, SDA_PSP = 0x10, SDA_DRIVE = 0x16, SDA_BREAK = 0x17, SDA_SWAP = 0x18 };
+
+static void sda_in(struct dos16 *d) {
+    const uint8_t *s = dos16_lin(d, at(DOS16_DATA_SEG, DOS16_SDA_OFF), SDA_SWAP);
+    if (!s) return;
+    const uint8_t *l = d->sda_last;
+    if (memcmp(s + SDA_DTA, l + SDA_DTA, 4)) w16_dos_set_dta(rd32le(s + SDA_DTA));
+    if (memcmp(s + SDA_PSP, l + SDA_PSP, 2)) d->psp = (uint16_t)(s[SDA_PSP] | s[SDA_PSP + 1] << 8);
+    if (s[SDA_DRIVE] != l[SDA_DRIVE] && s[SDA_DRIVE] < 26) w16_dos_set_drive((char)('A' + s[SDA_DRIVE]));
+    if (s[SDA_BREAK] != l[SDA_BREAK]) d->break_check = s[SDA_BREAK] & 1;
+    if (!d->cpu.pg) return;
+    for (int k = 0; k < 26; k++) {
+        const char *e = (const char *)dos16_lin(d, at(DOS16_DATA_SEG, (uint16_t)(DOS16_CDS_OFF + k * DOS16_CDS_ENTRY)), 0x43);
+        if (!e || !memcmp(e, d->cds_last[k], 0x43)) continue;
+        memcpy(d->cds_last[k], e, 0x43);
+        if (e[0] == 'A' + k && e[1] == ':' && e[2] == '\\' && memchr(e, 0, 0x43)) w16_dos_cd(e);
+    }
+}
+
+static void sda_out(struct dos16 *d) {
+    uint8_t *s = dos16_lin(d, at(DOS16_DATA_SEG, DOS16_SDA_OFF), SDA_SWAP);
+    if (!s) return;
+    if (w16_dos_dta_real()) put32le(s + SDA_DTA, w16_dos_get_dta());
+    put16(s + SDA_PSP, d->psp);
+    s[SDA_DRIVE] = (uint8_t)(w16_dos_cwd()[0] - 'A');
+    s[SDA_BREAK] = d->break_check;
+    memcpy(d->sda_last, s, SDA_SWAP);
+}
+
 // --- the machine ------------------------------------------------------------------
 
 static int ctrlc_ret(struct dos16 *d);
 static int crit_ret(struct dos16 *d);
+static int bop_call(struct cpu16 *c, uint8_t n);
+
+// A hardware interrupt's handler (the timer's, the keyboard's, the mouse's): it never reaches DOS's state,
+// so it skips the SDA's walk -- many a second, under WIN386 each a walk through the page tables.
+static int irq_bop(struct cpu16 *c, uint8_t n) {
+    if (n == DOS16_BOP_MOUSE) return 1;
+    if (n != DOS16_BOP_INT) return 0;
+    const uint8_t *v = cpu16_ptr(c, c->sreg[S_CS], (uint16_t)c->ip, 1, 0);
+    return v && ((*v >= 0x08 && *v <= 0x0F) || (*v >= 0x70 && *v <= 0x77));
+}
 
 static int bop(struct cpu16 *c, uint8_t n) {
+    struct dos16 *d = c->user;
+    if (irq_bop(c, n)) return bop_call(c, n);
+    sda_in(d);
+    if (c->fault) return -1;                           // its page to map first: nothing done yet
+    int r = bop_call(c, n);
+    if (!c->fault || c->fault == FAULT_HALT) sda_out(d);
+    return r;
+}
+
+static int bop_call(struct cpu16 *c, uint8_t n) {
     struct dos16 *d = c->user;
     if (n == DOS16_BOP_INT) {
         const uint8_t *v = cpu16_ptr(c, c->sreg[S_CS], (uint16_t)c->ip, 1, 0);
@@ -211,6 +269,7 @@ static int bop(struct cpu16 *c, uint8_t n) {
     }
     if (n == DOS16_BOP_CTRLC) return ctrlc_ret(d);
     if (n == DOS16_BOP_CRIT) return crit_ret(d);
+    if (n == DOS16_BOP_EMM) return dos16_emm_switch(d);
     cpu16_set_fault(c, FAULT_INT, n == DOS16_BOP_CPM ? "the CP/M call (CALL 5) is not implemented"
                                                        : "an unknown host call");
     return -1;
@@ -1079,9 +1138,11 @@ static void sft_mirror(struct dos16 *d, int sft) {
     if (f->kind == DOS16_SFT_FREE) return;
     put16(e + 0x00, sft < SFT_FILE ? 1 : f->refs);
     put16(e + 0x02, 0x0002);                           // read and write
-    uint16_t dev = f->kind == DOS16_SFT_CON ? 0x80D3 : f->kind == DOS16_SFT_FILE ? 0x0042 : 0x80C0;   // a file: C:, not written
+    int file = f->kind == DOS16_SFT_FILE || f->kind == DOS16_SFT_SHELL;
+    uint16_t dev = f->kind == DOS16_SFT_CON ? 0x80D3 : f->kind == DOS16_SFT_SHELL ? 0x0040 | ('Z' - 'A')
+                 : file ? 0x0042 : 0x80C0;            // a file: its drive, not written
     put16(e + 0x05, dev);
-    if (f->kind != DOS16_SFT_FILE) {                    // the device's header in the chain
+    if (!file) {                                       // the device's header in the chain
         put16(e + 0x07, f->kind == DOS16_SFT_CON ? DOS16_CON_OFF : DOS16_LOL_OFF + 0x22);
         put16(e + 0x09, DOS16_DATA_SEG);
     }
@@ -1174,6 +1235,10 @@ static void cds_sync(struct dos16 *d) {
         put16(e + 0x4F, 2);
     }
     d->cds_gen = w16_dos_folders_gen();                 // written whole: else the next call tries again
+    for (int k = 0; k < 26; k++) {
+        const uint8_t *e = dos16_lin(d, at(DOS16_DATA_SEG, (uint16_t)(DOS16_CDS_OFF + k * DOS16_CDS_ENTRY)), 0x43);
+        if (e) memcpy(d->cds_last[k], e, 0x43);
+    }
 }
 
 int dos16_sft_adopt(struct dos16 *d, int fh) {
@@ -1334,8 +1399,19 @@ static int f3c(struct dos16 *d) {                      // create, open, create-n
         if (ah == 0x6C) c->r[R_CX].w = 1;               // opened
         return ok(d);
     }
+    uint16_t mode = ah == 0x3D ? c->r[R_AX].w : c->r[R_BX].w;   // before the call answers in AX
     int r = w16_dos_file(c);
     if (r < 0) return r;
+    if ((c->flags & F_CF) && named && (ah == 0x3D || ah == 0x6C) && !(mode & 7) && !strcasecmp(name, DOS16_COMSPEC)) {
+        int sft = sft_take(d, DOS16_SFT_SHELL, 0, name), h = sft < 0 ? -1 : new_handle(d, (uint8_t)sft);
+        if (h < 0) {
+            if (sft >= 0) d->sft[sft].kind = DOS16_SFT_FREE;
+            return fail(d, E_TOO_MANY);
+        }
+        c->r[R_AX].w = (uint16_t)h;
+        if (ah == 0x6C) c->r[R_CX].w = 1;
+        return ok(d);
+    }
     if (c->flags & F_CF) return fail(d, c->r[R_AX].w);
     int h = adopt(d, c->r[R_AX].w, named ? name : 0);
     if (h < 0) return fail(d, E_TOO_MANY);
@@ -1397,6 +1473,19 @@ static int f3f(struct dos16 *d) {                      // read, write
     int sft = sft_of(d, c->r[R_BX].w), writing = (c->r[R_AX].w >> 8) == 0x40;
     if (sft < 0) return fail(d, E_HANDLE);
     if (sft_file(d, sft)) return file_call(d, sft);
+    if (sft_kind(d, sft) == DOS16_SFT_SHELL) {
+        if (writing) return fail(d, E_ACCESS);
+        uint32_t size, pos = d->sft[sft].fh, n = c->r[R_CX].w;
+        const uint8_t *img = command16_image(&size);
+        if (pos > size) pos = size;
+        if (n > size - pos) n = size - pos;
+        uint8_t *to = n ? cpu16_ptr(c, c->sreg[S_DS], c->r[R_DX].w, n, 1) : 0;
+        if (n && !to) return -1;
+        if (n) memcpy(to, img + pos, n);
+        d->sft[sft].fh = (uint16_t)(pos + n);
+        c->r[R_AX].w = (uint16_t)n;
+        return ok(d);
+    }
     if (sft_kind(d, sft) != DOS16_SFT_CON) {           // AUX and PRN: nothing attached -- writes go, reads end at once
         c->r[R_AX].w = writing ? c->r[R_CX].w : 0;
         return ok(d);
@@ -1425,6 +1514,17 @@ static int f42(struct dos16 *d) {                      // seek: a device has no 
     int sft = sft_of(d, c->r[R_BX].w);
     if (sft < 0) return fail(d, E_HANDLE);
     if (sft_file(d, sft)) return file_call(d, sft);
+    if (sft_kind(d, sft) == DOS16_SFT_SHELL) {
+        uint32_t size;
+        command16_image(&size);
+        uint8_t how = (uint8_t)c->r[R_AX].w;
+        if (how > 2) return fail(d, E_FUNC);
+        uint32_t to = ((uint32_t)c->r[R_CX].w << 16 | c->r[R_DX].w) + (how == 1 ? d->sft[sft].fh : how == 2 ? size : 0);
+        d->sft[sft].fh = (uint16_t)(to > size ? size : to);   // wrapping as DOS's 32 bits do; reads past the end get 0
+        c->r[R_AX].w = (uint16_t)to;
+        c->r[R_DX].w = (uint16_t)(to >> 16);
+        return ok(d);
+    }
     c->r[R_AX].w = c->r[R_DX].w = 0;
     return ok(d);
 }
@@ -1440,7 +1540,9 @@ static int f44(struct dos16 *d) {
     switch (al) {
     case 0x00:
         if (sft_kind(d, sft) == DOS16_SFT_CON) c->r[R_DX].w = 0x80D3;
-        else if (!sft_file(d, sft)) c->r[R_DX].w = 0x80C0;
+        else if (sft_kind(d, sft) == DOS16_SFT_SHELL) c->r[R_DX].w = 0x0040 | ('Z' - 'A');   // not written
+        else if (!sft_file(d, sft)) c->r[R_DX].w = d->ems && !memcmp(d->sft[sft].name, "EMMXXXX0", 8)
+                                                       ? 0xC0C0 : 0x80C0;   // bit 14: 4402h answers -- WIN386 asks
         else c->r[R_DX].w = (uint16_t)((w16_dos_cwd()[0] - 'A') & 0x1F);
         c->r[R_AX].w = c->r[R_DX].w;
         return ok(d);
@@ -1462,6 +1564,17 @@ static int f44(struct dos16 *d) {
         int fixed = w16_dos_fixed((uint8_t)c->r[R_BX].w);
         if (fixed < 0) return fail(d, E_DRIVE);
         c->r[R_AX].w = (uint16_t)fixed;
+        return ok(d);
+    }
+    case 0x02: {                                       // read control data: EMMXXXX0's alone answers
+        uint16_t n = c->r[R_CX].w;
+        uint8_t *buf = n ? cpu16_ptr(c, c->sreg[S_DS], c->r[R_DX].w, n, 1) : 0;
+        if (c->fault) return -1;
+        int got = buf && sft_kind(d, sft) == DOS16_SFT_AUX && !memcmp(d->sft[sft].name, "EMMXXXX0", 8)
+                      ? ems16_ioctl_read(d, buf, n) : -1;
+        if (got < 0) return fail(d, E_FUNC);
+        if (d->psp == d->emm_probe_psp) d->emm_probe_psp = 0;   // it found EMS and took it: no refusal
+        c->r[R_AX].w = (uint16_t)got;
         return ok(d);
     }
     case 0x09: case 0x0A:
@@ -1990,6 +2103,11 @@ void dos16_terminate(struct dos16 *d, uint8_t code, uint8_t how) {
         d->emm_probe_psp = 0;
     }
     command16_ended(d, psp);
+    // Windows ended without switching back (a fatal exit): V86 mode and EMS back as its switch would.
+    if (d->emm_switch_psp == psp && c->real) {
+        c->r[R_AX].w = 1;
+        dos16_emm_switch(d);
+    }
     // A program ending inside its own V86 monitor or protected mode (INT 21h 4Ch reflected from V86 mode,
     // Ctrl-C) takes its IDT with its memory: the CPU goes back to real mode, or the next interrupt would
     // run through freed memory. A monitor that stays -- resident, or a driver's -- keeps the machine as it is.
@@ -2262,8 +2380,8 @@ static int f52(struct dos16 *d) {                      // the list of lists
 static int f62(struct dos16 *d) { d->cpu.r[R_BX].w = d->psp; return 0; }
 
 // 06h: the swappable data area, which a DOS extender or a TSR saves around a DOS call it makes at
-// interrupt time (CX the bytes to swap in DOS, DX those always) -- here only its flags are kept, the
-// host's DOS holding the rest; 0Ah: the extended error 59h will report, from DS:DX's registers.
+// interrupt time (CX the bytes to swap in DOS, DX those always) -- its flags, and the DTA, PSP, drive
+// and BREAK that sda_in() takes back when the program restores them; 0Ah: the extended error 59h will report, from DS:DX's registers.
 static int f5d(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     uint8_t al = (uint8_t)c->r[R_AX].w;

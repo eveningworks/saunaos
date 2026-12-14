@@ -543,9 +543,8 @@ int dosdpmi16_int2f(struct dos16 *d) {
         return 0;
     }
     if (ax == 0x1680) { c->r[R_AX].w &= 0xFF00; return 0; }
-    // Windows' start-up broadcast in our EMM386's V86 mode: a real EMM386 answers it with a way out of
-    // V86 mode, ours does not, so WIN386 says it cannot run and quits -- a look for the offer.
-    if (ax == 0x1605 && c->real && c->v86) dos16_emm_look(d, DOS16_REFUSED_WIN);
+    // Windows' start-up broadcast in our EMM386's V86 mode: the way out of it, as EMM386 answers.
+    if (ax == 0x1605) dos16_emm_win_start(d);
     if (ax == 0x1607 && c->r[R_BX].w == 0x0015 && dos16_dosmgr_callout(d) == 0) return 0;
     return xms16_int2f(d);
 }

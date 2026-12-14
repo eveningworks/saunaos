@@ -2018,3 +2018,52 @@ for a card-bound Carmageddon (~13 frames a second on the ASUS).
   loop IS the generic one with constants, picked by an exact match of
   all five registers; `dos16_check voodoo` draws random triangles in
   every listed mode both ways and compares the buffers and counters.
+
+## A DOS virtual machine's DOS state is MS-DOS's swappable data area in DOS's memory, not a C context per VM
+
+Picked 2026-12-14, for a DOS prompt inside Windows 3.11's 386 enhanced mode (Windows for
+Workgroups 3.11 running in a DOS window, WIN386 and all). Each virtual machine must keep its own
+current PSP, DTA, drive, BREAK and folders; ours kept them in C, so a second VM would have used the
+first's -- worse, KRNL386 sets the PSP for each Windows task, so a DOS prompt's next file call could
+land in a Windows task's handle table.
+
+- **What MS-DOS and WIN386 do.** MS-DOS keeps that state in its swappable data area (SDA) -- the
+  DTA at 0Ch, the PSP at 10h, the drive at 16h, BREAK at 17h -- and its folders in the CDS. WIN386's
+  DOSMGR finds the SDA through INT 21h 5D06h and keeps a copy per VM, swapped as VMs switch. DOS
+  itself never knows which VM is running. DOSBox's emulated DOS keeps its PSP and DTA in its SDA in
+  emulated memory for the same reason, and answers DOSMGR's INT 2Fh 1607h questions with "no
+  instance data", as we do.
+- **Ours follows it**: the SDA in DOS's memory is the truth. C still works on its own copies, and
+  meets the SDA at every host call (`dos16.c`'s `sda_in()`/`sda_out()` around `bop()`): a field the
+  guest's copy changed since C last wrote it is taken -- that is what a swap looks like from C --
+  then C's values are written back. The CDS's folders the same way while paging is on.
+- **Not a C context per VM**, picked by which VM's page tables are loaded: smaller, but it guesses at
+  WIN386's private layout, and Windows would never know the state exists. Every C table keyed by a
+  PSP (the shell's, the mouse's) could still collide across VMs; none has, and it is not built.
+- **The same session's companions, for the same reason -- a real BIOS and DOS keep this in the
+  machine:** the BIOS decides text or graphics from its mode byte at 40:49, not the card's registers
+  (under WIN386 those are Windows' own while a DOS window's mode lives in its VM); the keyboard
+  interrupt reads port 60h and sends its EOI with its own IN and OUT, which VKD and VPICD trap (the
+  C-side EOI let only a VM's first key through); a mode set clears video memory through the page
+  tables.
+
+## Our EMM386 answers Windows' start-up broadcast with EMS frozen, not a full Global EMM Import
+
+Picked 2026-12-14. Windows 3.11's WIN386 under our EMM386 sent INT 2Fh 1605h, found nothing to take
+it out of V86 mode, and quit; Windows ran under HIMEM only.
+
+- **What real memory managers do.** EMM386 and QEMM answer 1605h with a routine WIN386 far-calls
+  (AX 0: leave V86 mode, AX 1: back, at Windows' end), and through EMMXXXX0's IOCTL read hand
+  WIN386 a Global EMM Import: the page frame, the UMBs and every EMS handle's pages, which WIN386
+  then serves to its VMs as EMS. WIN386 asks EMMXXXX0's IOCTL 00h for bit 14 (4402h answered) first,
+  and without the import says "Unsupported expanded-memory driver". DOSBox's EMM386 answers with an
+  import of the frame and the empty system handle only.
+- **Ours is DOSBox's**: the routine (`dosmach16.c`'s `dos16_emm_switch()`) drops our V86 mode's face
+  and parks EMS (`ems16_park()`): the frame's pages written back to their handles, INT 67h answering
+  80h while Windows has the machine, the frame reloaded at its end. The import names the frame alone,
+  so Windows gives its VMs its own EMS. What a program held before WIN waits, untouched, in the arena.
+- **Not the full import**: our handles' pages are arena memory C allocates, not pages in a table
+  WIN386 could take over; handing them over means moving EMS's storage into the emulated machine's
+  extended memory first. Nothing run so far holds EMS across WIN.
+- **Not refusing** (the earlier state): Windows is a program people start from a DOS prompt, and the
+  default manager is EMM386.

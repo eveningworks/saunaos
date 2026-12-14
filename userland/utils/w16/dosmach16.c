@@ -13,6 +13,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#define EMM_SWITCH 0x0890u    // F000:0890: 1605h's callback, past the XMS entry (xms16.c's XMS_STUB)
+
 void dos16_set_machine(struct dos16 *d, const struct dos16_machine *m) {
     d->card = m->card <= DOS16_CARD_SPEAKER ? m->card : DOS16_CARD_SB16;
     uint32_t mb = m->mem_mb ? m->mem_mb : DOS16_MEM_MB_DEFAULT;
@@ -21,6 +23,8 @@ void dos16_set_machine(struct dos16 *d, const struct dos16_machine *m) {
     uint8_t mgr = m->manager <= DOS16_NODPMI ? m->manager : DOS16_EMM386;
     ems16_install(d, mgr == DOS16_EMM386);
     d->cpu.v86 = mgr != DOS16_HIMEM && mgr != DOS16_NODPMI;
+    static const uint8_t sw[] = { 0xC4, 0xC4, DOS16_BOP_EMM, 0xCB };   // BOP; retf
+    memcpy(d->mem + DOS16_BIOS_SEG * 16u + EMM_SWITCH, sw, sizeof sw);
     d->no_dpmi = mgr == DOS16_NODPMI;
     d->cpu.cpu386 = m->cpu == DOS16_CPU_386;
     if (d->cpu.cpu386) d->cpu.ac = 0;
@@ -81,8 +85,39 @@ const char *dos16_blaster(const struct dos16 *d) {
 
 int dos16_refused_emm(const struct dos16 *d) { return d->cpu.pe_refused ? DOS16_REFUSED_PE : d->refused_emm; }
 
-// EMMXXXX0 opened, or Windows' start-up broadcast (INT 2Fh 1605h) in our EMM386's V86 mode, which
-// nothing here answers -- a real EMM386 hands back a way out of V86 mode.
+// Windows' start-up broadcast in our V86 mode, answered as EMM386 answers it: DS:SI a routine WIN386
+// far-calls with interrupts off, AX 0 to leave V86 mode before it takes the machine and 1 at its end.
+// Our V86 mode is real mode's face (cpu16.h's v86), so leaving it is that face dropped -- and EMS parked
+// (ems16_park()). Standard mode (DX bit 0) wants VCPI, which we lack: unanswered, a look for the offer.
+int dos16_emm_win_start(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    if (!c->real || !c->v86) return -1;
+    if (c->r[R_DX].w & 1) {
+        dos16_emm_look(d, DOS16_REFUSED_WIN);
+        return -1;
+    }
+    c->sreg[S_DS] = DOS16_BIOS_SEG;
+    c->r[R_SI].w = EMM_SWITCH;
+    return 0;
+}
+
+int dos16_emm_switch(struct dos16 *d) {
+    struct cpu16 *c = &d->cpu;
+    uint16_t ax = c->r[R_AX].w;
+    if (ax > 1 || (ax == 0) != (c->v86 != 0)) {       // not 0 or 1, or no change to make: CF, as EMM386's
+        c->flags |= F_CF;
+        return 0;
+    }
+    if (ax == 0) ems16_park(d, 1);
+    c->v86 = (uint8_t)ax;
+    if (ax == 1) ems16_park(d, 0);
+    d->emm_switch_psp = ax ? 0 : d->psp;
+    c->flags &= (uint16_t)~F_CF;
+    return 0;
+}
+
+// EMMXXXX0 opened, or Windows' standard-mode start-up broadcast in our V86 mode, which nothing here
+// answers -- it wants VCPI.
 void dos16_emm_look(struct dos16 *d, int why) {
     if (d->emm_probe_psp == d->psp) {                  // the time from its first look; Windows' why wins
         if (why == DOS16_REFUSED_WIN) d->emm_probe_why = (uint8_t)why;

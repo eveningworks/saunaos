@@ -814,7 +814,7 @@ static void status(void) {
     g.items[0].hidden = g.items[1].hidden = st == DOS16_RUNNING;
     g.items[2].hidden = !offer;
     g.offer.text = g.refused == DOS16_REFUSED_PE ? "It switches the processor itself and needs HIMEM only."
-                 : g.refused == DOS16_REFUSED_WIN ? "Windows needs HIMEM only."
+                 : g.refused == DOS16_REFUSED_WIN ? "Windows' standard mode needs HIMEM only."
                  : "It looked for EMM386 and quit. It may need HIMEM only.";
 }
 
@@ -2667,8 +2667,8 @@ static void on_widget(struct uapp *a, int id, int reason) {
                      "drives.");
         snprintf(msg, sizeof msg, "%s\n\n%s Machine > Memory manager changes it back.",
                  g.refused == DOS16_REFUSED_WIN
-                     ? "Windows 3.1 and 3.11 bring their own memory manager and do not start while EMM386 is "
-                       "loaded."
+                     ? "Windows in standard mode does not start while EMM386 is loaded: it needs VCPI, which "
+                       "this EMM386 lacks."
                  : g.refused == DOS16_REFUSED_PE
                      ? "Some DOS games, like Ultima VII, refuse to start while EMM386 is loaded: they manage the "
                        "memory themselves.\n\nThis program tried to switch the processor itself, which EMM386 "

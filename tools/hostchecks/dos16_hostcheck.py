@@ -39,7 +39,12 @@ What it asserts:
     past 6Ch answering AL=00h, 5F02h refused, DOSMGR's INT 2Fh 1607h callouts, the
     list of lists at 26h, the SFT's two blocks with an entry per open of CON, the
     CDS following a CHDIR, the 8042's 20h, 60h and AAh, and loadhi.asm, maxalloc 0,
-    loaded at the top of its block), a
+    loaded at the top of its block), tools/w16/dos/emmwin.asm (our EMM386's answer
+    to Windows' start-up broadcast: the switch out of V86 mode and back, EMS
+    parked meanwhile, EMMXXXX0's IOCTL and Global EMM Import), dosvm.asm (the
+    swappable data area holding the PSP, DTA and drive, and a swap written into
+    it taken, as DOSMGR's per virtual machine; COMSPEC's Z:\\COMMAND.COM read
+    as a file), a
     program calling a function w16 lacks, which must STOP naming it, and one
     dividing by zero with INT 0 unhooked, which must stop at its DIV
   - INT 24h as MS-DOS 4.0's HardErr raised it (tools/w16/dos/crit.asm, D: a CD
@@ -282,7 +287,8 @@ SAMPLES = [f"{W16}/samples/dos/hello.asm", f"{W16}/samples/dos/helloexe.asm", f"
            "tools/w16/dos/crit.asm", "tools/w16/dos/tsr27.asm", "tools/w16/dos/cdro.asm",
            "tools/w16/dos/voodoo.asm", "tools/w16/dos/tmpfile.asm", "tools/w16/dos/devloop.asm",
            "tools/w16/dos/bmove.asm", "tools/w16/dos/devtest.asm", "tools/w16/dos/devchain.asm",
-           "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm", "tools/w16/dos/ps2aux.asm"]
+           "tools/w16/dos/dosint.asm", "tools/w16/dos/loadhi.asm", "tools/w16/dos/ps2aux.asm",
+           "tools/w16/dos/emmwin.asm", "tools/w16/dos/dosvm.asm"]
 
 BLASTER = "BLASTER=A220 I7 D1 H5 P330 T6"           # the first environment's, where the Sound Blaster is
 SF2 = os.path.join(ROOT, "data/usr/share/soundfonts/toy-gm.sf2")   # the bank MIDI plays with
@@ -444,8 +450,8 @@ CONTROLS = [
     ("the ninth dot always blank", "vga16.c", "in_cur || (ninth && (bits & 1));",
      "in_cur || (ninth && 0);", "pixels"),
     ("the relocation table unbounded", "mz.c", " || 4u * m->nrelocs > size - m->reloc_off", "", "fuzz"),
-    ("INT 9 sends no EOI", "kbd16.c", "        if (w) buf_put(d, w);\n        break;\n    }\n    pc16_eoi(d);",
-     "        if (w) buf_put(d, w);\n        break;\n    }", "keytest"),
+    ("INT 9 sends no EOI", "bios16.c", "0xB0, 0x20, 0xE6, 0x20, 0x58,      // mov al,20h; out 20h,al; pop ax",
+     "0xB0, 0x20, 0x90, 0x90, 0x58,", "keytest"),
     ("a child's end ends the machine", "dos16.c", "    if (parent == psp || parent < DOS16_FIRST_MCB",
      "    if (1 || parent == psp || parent < DOS16_FIRST_MCB", "exectest"),
     ("a child's end keeps the child's registers", "dos16.c",
@@ -959,6 +965,22 @@ CONTROLS = [
     ("a disabled keyboard's 8042 raises IRQ 1", "pc16.c", "        if ((k->cmd_byte & 0x11) == 0x01) pc16_irq(d, 1);",
      "        if (k->cmd_byte & 0x01) pc16_irq(d, 1);", "dosint"),
     ("maxalloc 0 loads low", "dos16.c", "    int high = !m->com && m->maxalloc == 0;", "    int high = 0;", "dosint"),
+    ("Windows' start-up broadcast unanswered", "dosdpmi16.c", "    if (ax == 0x1605) dos16_emm_win_start(d);",
+     "    if (0) dos16_emm_win_start(d);", "emmwin"),
+    ("EMMXXXX0 claims no IOCTL read", "dos16.c", "? 0xC0C0 : 0x80C0;", "? 0x80C0 : 0x80C0;", "emmwin"),
+    ("no Global EMM Import", "dos16.c", "? ems16_ioctl_read(d, buf, n) : -1;", "? -1 : -1;", "emmwin"),
+    ("EMS answers while Windows has the machine", "ems16.c", "    if (!c->v86) return done(c, E_INTERNAL);",
+     "    if (0) return done(c, E_INTERNAL);", "emmwin"),
+    ("a process ending switched out leaves V86 mode off", "dos16.c", "    if (d->emm_switch_psp == psp && c->real) {",
+     "    if (0) {", "emmwin"),
+    ("the switch back reloads no frame", "ems16.c", "    else for (unsigned p = 0; p < NPHYS; p++) reload(d, p);",
+     "    else (void)0;", "emmwin"),
+    ("the SDA is never read", "dos16.c", "    sda_in(d);\n    if (c->fault) return -1;",
+     "    (void)sda_in;\n    if (c->fault) return -1;", "dosvm"),
+    ("the SDA's PSP is not taken", "dos16.c", "d->psp = (uint16_t)(s[SDA_PSP] | s[SDA_PSP + 1] << 8);", "(void)0;", "dosvm"),
+    ("COMSPEC's file does not open", "dos16.c", "!(mode & 7) && !strcasecmp(name, DOS16_COMSPEC)) {",
+     "!(mode & 7) && 0) {", "dosvm"),
+    ("COMSPEC's file can be written", "dos16.c", "        if (writing) return fail(d, E_ACCESS);\n", "", "dosvm"),
     ("non-contiguous frames read as contiguous", "cpu16.c", "        else if (p != first + done) contiguous = 0;",
      "        else (void)0;", "pgmon"),
     ("a faulting REP MOVSB moves SI and DI on", "cpu16.c",
@@ -994,8 +1016,8 @@ CONTROLS = [
     ("HIMEM alone is V86 too", "dosmach16.c", "    d->cpu.v86 = mgr != DOS16_HIMEM && mgr != DOS16_NODPMI;",
      "    d->cpu.v86 = 1;", "v86"),
     ("a look for EMM386 never noted", "dos16.c", "        dos16_emm_look(d, DOS16_REFUSED_EMM);\n", "", "refuse"),
-    ("Windows' start-up broadcast never a look", "dosdpmi16.c",
-     "    if (ax == 0x1605 && c->real && c->v86) dos16_emm_look(d, DOS16_REFUSED_WIN);\n", "", "refuse"),
+    ("Windows' start-up broadcast never a look", "dosmach16.c",
+     "        dos16_emm_look(d, DOS16_REFUSED_WIN);\n        return -1;", "        return -1;", "refuse"),
     ("a prompt's refusal keeps no line", "dos16.c", 'd->nhist ? d->hist[d->nhist - 1] : ""', '""', "refuse"),
     ("a prompt's first line not shown as typed", "command16.c",
      '        con(d, line);\n        con(d, "\\r\\n");\n        dos16_hist_add(d, line, strlen(line));\n', "",
@@ -1053,6 +1075,8 @@ EXPECT = {
     "helloexe": ("ended 7", ["Hello from an MZ program!", "A far call through a relocation.", "Tail: one two"], (3, 0)),
     "memtest": ("ended 0", ["MEM OK"], (0, 6)),
     "dosint": ("ended 0", ["DOSINT OK"], (0, 9)),
+    "emmwin": ("ended 0", ["EMMWIN OK"], (1, 0)),
+    "dosvm": ("ended 0", ["DOSVM OK"], (1, 0)),
     "ps2aux": ("ended 0", ["PS2 OK"], (0, 6)),
     "keytest": ("ended 0", ["Type: hi!", "Got [hi!]", "Key 3B00", "Codes 000C ticks 0012"], (4, 0)),
     "timertest": ("ended 0", ["TIMER OK"], (1, 0)),
@@ -1319,6 +1343,7 @@ def assemble(tmp):
     beside("exectest", "child")
     beside("pgmon", "child")
     beside("dosint", "loadhi")
+    os.makedirs(os.path.join(tmp, "dosvm", "DDRIVE"), exist_ok=True)   # D:, for a drive swapped in
     for folder in ("batch", "prompt", "kbatch"):
         os.makedirs(os.path.join(tmp, folder), exist_ok=True)
     beside("batch", "child", "upcase")
@@ -2563,14 +2588,22 @@ def wfw_real(exe, tmp, fail):
                    capture_output=True)
     with open(os.path.join(d, "GO.BAT"), "w", newline="") as fh:
         fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN\r\n")
-    # Under EMM386 WIN386 finds V86 mode with nothing answering its start-up broadcast, and quits: the
-    # window's offer of HIMEM only, for Windows.
-    out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--mem", "16", "--ms", "5000", "--last"],
-                         capture_output=True, text=True, errors="replace").stdout
-    if "last refused emm386" not in out.splitlines() or not any(ln.startswith("refusal 3 ") for ln in out.splitlines()):
-        fail("wfw", "Windows 3.11 under EMM386: no offer of HIMEM only, for Windows:\n  " + "\n  ".join(out.splitlines()[:8]))
+    # Under our EMM386 (its start-up broadcast answered with the way out of V86 mode, EMS frozen behind a
+    # Global EMM Import of the frame alone), a DOS program in a virtual machine of its own, full screen:
+    # its VM's ID past the system VM's 1, and each of three keys echoed, not only the first.
+    subprocess.run(["nasm", "-f", "bin", os.path.join(ROOT, "tools/w16/dos/vmecho.asm"), "-o",
+                    os.path.join(d, "VMECHO.COM")], check=True)
+    with open(os.path.join(d, "VM.BAT"), "w", newline="") as fh:
+        fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN C:\\VMECHO.COM\r\n")
+    out = subprocess.run([exe, "run", os.path.join(d, "VM.BAT"), "--mem", "16", "--ms", "7000",
+                          "--keys", "{w5000}a{w300}b{w300}c"], capture_output=True, text=True, errors="replace").stdout
+    rows = [ln.split(" ", 2)[2].strip() for ln in out.splitlines() if ln.startswith("row ") and ln.count(" ") >= 2]
+    vm = re.search(r"VM ([0-9A-F]{4})", out)
+    if not out.startswith("running after") or not vm or int(vm.group(1), 16) < 2 or "abc" not in rows:
+        fail("wfw", "Windows 3.11 under EMM386: no DOS program in a VM of its own taking every key:\n  " +
+             "\n  ".join(out.splitlines()[:8]))
     else:
-        print("  ok  Windows 3.11 under EMM386: quits, and HIMEM only is offered for Windows")
+        print(f"  ok  Windows 3.11 under EMM386: a DOS program full screen in VM {int(vm.group(1), 16)}, every key echoed")
     ppm = os.path.join(tmp, "wfw.ppm")
     out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "7000",
                           "--ppm", ppm, "--every", "4000", "--mouse", WFW_MOUSE],

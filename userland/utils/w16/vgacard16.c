@@ -401,10 +401,7 @@ int vga16_port_out(struct dos16 *d, uint16_t port, uint8_t val) {
 
 // --- the BIOS's modes and drawing ------------------------------------------------
 
-static void wr16(struct dos16 *d, uint32_t a, uint16_t val) {
-    d->mem[a] = (uint8_t)val;
-    d->mem[a + 1] = (uint8_t)(val >> 8);
-}
+static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v); }   // the BIOS's: through the page tables
 
 // Character map m's place in plane 2: maps 0-3 at 16 KiB steps, 4-7 8 KiB above them.
 static uint32_t map_off(unsigned m) { return (m & 3) * 0x4000u + (m >> 2 & 1) * 0x2000u; }
@@ -471,30 +468,31 @@ int vga16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     v->dac_w = v->dac_r = v->dac_c = v->dac_reading = 0;
     dac_load(v, m->dac);
     remap(d);
-    if (clear) {
-        memset(d->mem + WIN, 0, 0x10000);
+    if (clear) {                                                 // through the page tables: a DOS window's
+        uint8_t *w = dos16_lin(d, WIN, 0x10000), *t = dos16_lin(d, TEXT, 0x8000);   // memory is its VM's, not the card's
+        if (w) memset(w, 0, 0x10000);
         memset(v->planes, 0, sizeof v->planes);
-        if (!(m->gc[6] & 1))
-            for (uint32_t i = 0; i < 0x8000; i += 2) { d->mem[TEXT + i] = ' '; d->mem[TEXT + i + 1] = 0x07; }
-        else memset(d->mem + TEXT, 0, 0x8000);
+        if (t && !(m->gc[6] & 1))
+            for (uint32_t i = 0; i < 0x8000; i += 2) { t[i] = ' '; t[i + 1] = 0x07; }
+        else if (t) memset(t, 0, 0x8000);
     }
     if (!(m->gc[6] & 1))                                         // text: the ROM's font into map 0, as the BIOS loads it
         vga16_font_load(d, 0, m->char_h == 8 ? vga16_font8 : m->char_h == 14 ? vga16_font14 : vga16_font, m->char_h,
                         0, 256);
-    d->mem[BDA(0x49)] = mode & 0x7F;
+    dos16_wr8(d, BDA(0x49), mode & 0x7F);
     wr16(d, BDA(0x4A), m->cols);
     wr16(d, BDA(0x4C), m->page);
     wr16(d, BDA(0x4E), 0);
-    memset(d->mem + BDA(0x50), 0, 16);                           // every page's cursor home
-    d->mem[BDA(0x62)] = 0;
+    for (unsigned i = 0; i < 16; i++) dos16_wr8(d, BDA(0x50 + i), 0);   // every page's cursor home
+    dos16_wr8(d, BDA(0x62), 0);
     wr16(d, BDA(0x60), m->gc[6] & 1 ? 0x0000 : 0x0D0E);
     if (!(m->gc[6] & 1)) { v->crtc[0x0A] = 0x0D; v->crtc[0x0B] = 0x0E; }
     else v->crtc[0x0A] = 0x20;
-    d->mem[BDA(0x65)] = m->cga_mode;
-    d->mem[BDA(0x66)] = m->cga_pal;
-    d->mem[BDA(0x84)] = (uint8_t)(m->rows - 1);
+    dos16_wr8(d, BDA(0x65), m->cga_mode);
+    dos16_wr8(d, BDA(0x66), m->cga_pal);
+    dos16_wr8(d, BDA(0x84), (uint8_t)(m->rows - 1));
     wr16(d, BDA(0x85), m->char_h);
-    d->mem[BDA(0x87)] = (uint8_t)(0x60 | (clear ? 0 : 0x80));
+    dos16_wr8(d, BDA(0x87), (uint8_t)(0x60 | (clear ? 0 : 0x80)));
     // INT 43h: the font for this many lines; INT 1Fh: the 8x8 font's upper half, as the CGA modes draw it.
     uint16_t font = m->char_h == 8 ? FONT8_OFF : m->char_h == 14 ? FONT14_OFF : FONT16_OFF;
     wr16(d, 0x43 * 4, font);

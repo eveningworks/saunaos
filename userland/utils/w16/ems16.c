@@ -281,6 +281,7 @@ int ems16_int67(struct dos16 *d) {
     struct cpu16 *c = &d->cpu;
     struct dos16_ems *e = d->ems;
     if (!e) return done(c, E_FUNC);
+    if (!c->v86) return done(c, E_INTERNAL);          // Windows has the machine (ems16_park()): nothing here
     if (d->psp == d->emm_probe_psp) d->emm_probe_psp = 0;   // it found EMS and uses it: no refusal
     uint16_t dx = c->r[R_DX].w, bx = c->r[R_BX].w;
     struct ems_handle *h;
@@ -505,6 +506,72 @@ int ems16_int67(struct dos16 *d) {
         return done(c, 0);
     default:
         return done(c, E_FUNC);                       // 55h/56h, 5Bh-5Dh, VCPI's DEh: not here
+    }
+}
+
+// Windows' 386 enhanced mode takes the machine (dosmach16.c's switch, 1605h's callback): the frame's pages
+// go back to their handles, and at Windows' end come back. In between WIN386 maps E0000h as it likes and
+// gives its own virtual machines EMS, so our INT 67h answers 80h -- a VM's map would copy into a page
+// WIN386 has lent to another linear address. There is no Global EMM Import: what a program held before
+// WIN waits, untouched, in the arena beside Windows' memory.
+void ems16_park(struct dos16 *d, int parked) {
+    if (!d->ems) return;
+    if (parked) sync(d);
+    else for (unsigned p = 0; p < NPHYS; p++) reload(d, p);
+}
+
+// EMMXXXX0's IOCTL read (INT 21h 4402h), as DOSBox's EMM386 answers it: the buffer's first byte asks.
+// 01h is WIN386's: the Global EMM Import, version 1.0 -- what it must know before it takes the machine
+// from an EMS driver, or it says "Unsupported expanded-memory driver". Ours names the page frame and
+// only the empty system handle (ems16_park()'s frozen EMS): each of the 64 16-KiB frames of the first
+// megabyte is 6 bytes from 0Ah, then UMBs (none) and the handles. Byte 18Ah's 74h is DOSBox's, its
+// meaning not known. -1: not a question asked here.
+#define GEMMIS_OFF 0x1000u            // F000:1000, past dosdpmi16.c's stubs
+#define GEMMIS_LEN 0x19Du
+int ems16_ioctl_read(struct dos16 *d, uint8_t *buf, uint16_t len) {
+    if (!d->ems || !len) return -1;
+    switch (buf[0]) {
+    case 0x00:                                        // an ID, and no private entry point
+        if (len != 6) return -1;
+        memset(buf, 0, 6);
+        buf[0] = 0x23;
+        return 6;
+    case 0x01: {
+        if (len != 6) return -1;
+        uint8_t *g = d->mem + DOS16_BIOS_SEG * 16u + GEMMIS_OFF;
+        memset(g, 0, GEMMIS_LEN);
+        g[0x00] = 0x04;                               // flags
+        g[0x02] = GEMMIS_LEN & 0xFF;
+        g[0x03] = GEMMIS_LEN >> 8;
+        g[0x04] = 0x01;                               // version 1.0: EMS's facts only
+        for (unsigned f = 0; f < 64; f++) {
+            uint8_t *e = g + 0x0A + f * 6;
+            unsigned in_frame = f * 0x400u >= DOS16_EMS_FRAME && f * 0x400u < DOS16_EMS_FRAME + 0x1000u;
+            e[0] = in_frame ? 0x03 : 0x00;            // type: a 16-KiB page of the EMS frame, or none
+            e[1] = 0xFF;                              // no owner
+            e[2] = 0xFF; e[3] = in_frame ? 0x7F : 0xFF;   // no logical page
+            e[4] = in_frame ? (uint8_t)(f - DOS16_EMS_FRAME / 0x400u) : 0xFF;   // its physical page
+            e[5] = in_frame ? 0x00 : 0xAA;            // EMS frame, or mapped straight through
+        }
+        g[0x18A] = 0x74;
+        g[0x18B] = 0;                                 // no UMB descriptors
+        g[0x18C] = 1;                                 // one handle: the system's, no pages, no name
+        uint32_t lin = DOS16_BIOS_SEG * 16u + GEMMIS_OFF;
+        buf[0] = (uint8_t)lin;                        // its address, then version 1
+        buf[1] = (uint8_t)(lin >> 8);
+        buf[2] = (uint8_t)(lin >> 16);
+        buf[3] = 0;
+        buf[4] = 0x01;
+        buf[5] = 0x00;
+        return 6;
+    }
+    case 0x02:                                        // the EMS version: 4.0
+        if (len != 2) return -1;
+        buf[0] = 4;
+        buf[1] = 0;
+        return 2;
+    default:
+        return -1;
     }
 }
 

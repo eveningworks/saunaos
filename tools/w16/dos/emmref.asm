@@ -8,9 +8,10 @@
 ;   E       opens EMMXXXX0, then calls INT 67h (it uses EMS): "EMS USED", ends 0 -- no refusal
 ;   W       opens EMMXXXX0, waits 6 seconds of BIOS ticks, prints "LATE" and ends 1 -- too slow to be one
 ;   L       LGDT, as an unreal-mode memory manager starts: stopped under EMM386, taken under HIMEM only
-;   B       Windows' start-up broadcast (INT 2Fh 1605h), as WIN386.EXE sends it: with no answer (CX 0)
-;           in V86 mode (SMSW's PE), prints "CANNOT RUN WINDOWS" and ends 1, as WIN386 quits under a
-;           memory manager that offers no way out of V86 mode; in real mode, "WINDOWS STARTS", ends 0
+;   B       Windows' start-up broadcast (INT 2Fh 1605h) for standard mode, as DOSX sends it: with no
+;           answer (CX 0) in V86 mode (SMSW's PE), prints "CANNOT RUN WINDOWS" and ends 1, as Windows
+;           quits under a memory manager with no VCPI (ours answers only enhanced mode's, emmwin.asm);
+;           in real mode, "WINDOWS STARTS", ends 0
         bits 16
         org 0x100
 
@@ -97,7 +98,7 @@ broadcast:
         mov ds, bx                      ; DS:SI a way out of V86 mode: none yet
         xor si, si
         xor cx, cx                      ; 0: Windows may start
-        xor dx, dx                      ; bit 0 clear: 386 enhanced mode
+        mov dx, 1                       ; bit 0 set: standard mode, which wants VCPI
         mov di, 030Ah                   ; Windows 3.10
         mov ax, 1605h
         int 2Fh

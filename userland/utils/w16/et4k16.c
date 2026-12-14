@@ -236,10 +236,7 @@ int et4k16_mode_size(uint8_t mode, unsigned *w, unsigned *h) {
     return 0;
 }
 
-static void wr16(struct dos16 *d, uint32_t a, uint16_t v) {
-    d->mem[a] = (uint8_t)v;
-    d->mem[a + 1] = (uint8_t)(v >> 8);
-}
+static void wr16(struct dos16 *d, uint32_t a, uint16_t v) { dos16_wr16(d, a, v); }   // the BIOS's: through the page tables
 
 int et4k16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     const struct etmode *m = 0;
@@ -255,10 +252,10 @@ int et4k16_set_mode(struct dos16 *d, uint8_t mode, int clear) {
     vga16_settle(d);
     if (clear) memset(vm, 0, ET_MEM);
     // The BDA: the mode, and the BIOS's TTY in 8x16 cells across the screen.
-    d->mem[BDA(0x49)] = mode;
+    dos16_wr8(d, BDA(0x49), mode);
     wr16(d, BDA(0x4A), (uint16_t)(m->w / 8));
     wr16(d, BDA(0x4C), 0);
-    d->mem[BDA(0x84)] = (uint8_t)(m->h / 16 - 1);
+    dos16_wr8(d, BDA(0x84), (uint8_t)(m->h / 16 - 1));
     wr16(d, BDA(0x85), 16);
     wr16(d, 0x43 * 4, FONT16_OFF);
     wr16(d, 0x43 * 4 + 2, DOS16_BIOS_SEG);

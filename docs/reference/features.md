@@ -650,10 +650,12 @@ own descriptor tables -- **unreal mode**, so **Ultima VII: The Black Gate** play
 into Trinsic with its music, as **Serpent Isle** does past its ship's landing, and DOS/32A's
 and PMODE/W's own raw switch, their code translated as the rest is -- rings 0 to 3, call gates and
 V86 mode under a program's own monitor too, and paging. **Windows for Workgroups 3.11 itself** runs in a
-DOS window in 386 enhanced mode: `WIN` from your own installed WINDOWS folder on C:, with the program's
-memory manager HIMEM only, starts WIN386 and reaches Program Manager, driven by the keyboard and the mouse (its own MOUSE.DRV on
+DOS window in 386 enhanced mode: `WIN` from your own installed WINDOWS folder on C:, under the default
+EMM386 (which hands Windows the machine as a real one does) or HIMEM only, starts WIN386 and reaches Program Manager, driven by the keyboard and the mouse (its own MOUSE.DRV on
 a PS/2 mouse at the emulated 8042; the pointer is locked to the window, Ctrl+F10 frees it) -- translated by the JIT
-as DOS games are, paging, V86 mode and its ring 3 too; no DOS prompt inside it yet.
+as DOS games are, paging, V86 mode and its ring 3 too. Its **MS-DOS Prompt** runs full screen in a virtual
+machine of its own beside Windows, with our COMMAND.COM and every key, as does a DOS program named after
+`WIN`; Alt+Enter's window does not draw yet, and Exit Windows does not return to DOS.
 **A `CONFIG.SYS` on C:** loads its `DEVICE=` drivers when the window starts (and `DEVLOAD` at the prompt):
 Microsoft's own **EMM386.EXE** runs under the `himem` memory manager, its EMS and V86 mode, **Commander Keen 4**
 playing under it, translated (about three times the interpreter's speed). **Comanche: Maximum
@@ -670,8 +672,8 @@ its **CD music** in the menus and the game: a DOS program finds **MSCDEX**, read
 plays its audio tracks -- in the image, or WAVE, FLAC, MP3 or Ogg files beside its `.cue` -- mixed with the
 Sound Blaster by emulated time; Retro Launcher's DOS panel has the **Its CD** row, with the disc's label and
 audio tracks under it. A program that looks for
-EMM386 and quits is offered **Run with HIMEM only**, which is kept for it -- **Windows 3.1 and 3.11** too,
-whose 386 enhanced mode will not start under EMM386; typed at a DOS prompt, the offer starts the prompt
+EMM386 and quits is offered **Run with HIMEM only**, which is kept for it -- **Windows 3.1**'s standard
+mode too, which wants VCPI; typed at a DOS prompt, the offer starts the prompt
 again under HIMEM only with its drives and runs the line again. Borland Pascal's and C++'s **16-bit protected-mode
 programs** run too, loaded by Borland's RTM -- Tyrian 2.1 and Tyrian 2000 play. Real-mode
 games and demos run as on a 386: Commander Keen 4, Wolfenstein 3-D, Pinball Fantasies and **Space Quest IV**

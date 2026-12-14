@@ -2,8 +2,9 @@
 ; "The Run with HIMEM only offer"): it opens EMMXXXX0, and finding it says so and quits at once, which the
 ; DOS window answers with its "Run with HIMEM only" strip. Under HIMEM only it finds none, says it runs,
 ; and ends at a key. Run: w16 /usr/share/w16/dos/noemm.com
-; NOEMM W starts as Windows' 386 enhanced mode does: its start-up broadcast (INT 2Fh 1605h), and in V86
-; mode with nothing offering a way out of it, the same refusal -- WIN386.EXE's, which the strip names.
+; NOEMM W starts as Windows' standard mode does: its start-up broadcast (INT 2Fh 1605h, DX bit 0), and in
+; V86 mode with no VCPI, the same refusal -- Windows', which the strip names. (Enhanced mode's broadcast
+; our EMM386 answers with a way out of V86 mode.)
         org 100h
 
         mov al, [80h]
@@ -33,7 +34,7 @@ windows:
         mov ds, bx
         xor si, si
         xor cx, cx                      ; 0: Windows may start
-        xor dx, dx                      ; bit 0 clear: 386 enhanced mode
+        mov dx, 1                       ; bit 0 set: standard mode, which wants VCPI
         mov di, 030Ah                   ; Windows 3.10
         mov ax, 1605h
         int 2Fh

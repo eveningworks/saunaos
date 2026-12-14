@@ -286,23 +286,21 @@ void kbd16_init(struct dos16 *d) {
 
 int kbd16_int09(struct dos16 *d) {
     d->cpu.flags &= (uint16_t)~F_CF;                 // set only for Ctrl+Break: the stub's INT 1Bh
-    uint8_t code = pc16_kbc_read(d);
+    uint8_t code = (uint8_t)d->cpu.r[R_AX].w;      // the stub's own IN from 60h
     uint8_t *f = &d->mem[BDA(0x17)], *f2 = &d->mem[BDA(0x18)], *f3 = &d->mem[BDA(0x96)];
     int e0 = (*f3 & K3_E0) != 0;
     *f3 &= (uint8_t)~K3_E0;
-    if (code == 0xE0) { *f3 |= K3_E0; pc16_eoi(d); return 0; }
-    if (code == 0xE1 || code >= 0xFA) { pc16_eoi(d); return 0; }   // Pause's prefix, the keyboard's replies
+    if (code == 0xE0) { *f3 |= K3_E0; return 0; }
+    if (code == 0xE1 || code >= 0xFA) { return 0; }   // Pause's prefix, the keyboard's replies
     int up = code & 0x80, sc = code & 0x7F;
     if (sc == 0x46 && (*f & K_CTRL)) {               // Ctrl+Break (Ctrl+Scroll Lock on an 84-key board)
         if (!up) {                                   // the buffer emptied but for 0000h, 40:71's bit, INT 1Bh
             wr16(d, BDA(0x1A), rd16(d, BDA(0x1C)));
             buf_put(d, 0x0000);
             d->mem[BDA(0x71)] |= 0x80;
-            pc16_eoi(d);
             d->cpu.flags |= F_CF;                    // the handler's INT 1Bh (bios16.c's INT 09h stub)
             return 0;
         }
-        pc16_eoi(d);
         return 0;
     }
     switch (sc) {
@@ -360,7 +358,6 @@ int kbd16_int09(struct dos16 *d) {
         if (w) buf_put(d, w);
         break;
     }
-    pc16_eoi(d);
     return 0;
 }
 
