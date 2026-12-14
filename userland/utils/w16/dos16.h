@@ -57,6 +57,10 @@ enum {
     // a header (the next block's far address, the count) and 3Bh-byte entries (dos16.c's sft_mirror()).
     DOS16_SFT_OFF = 0x0300,
     DOS16_SFT2_OFF = 0x0430,
+    // 1Ah of the list of lists: the FCBs' own SFT block, a header with no entries (fcb16.c keeps FCBs in
+    // C). SHARE's VxD walks it at Windows' exit; a pointer at anything else ran it off the HMA, a ring-0
+    // page fault that halted WIN386 on its way back to DOS.
+    DOS16_FCBS_OFF = 0x09FA,
     DOS16_CDS_OFF = 0x0A00,     // the current directory structure: LASTDRIVE (Z:) entries of 58h bytes
     DOS16_DATA_END = 0x12F0,
 };

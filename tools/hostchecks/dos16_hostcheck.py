@@ -38,7 +38,7 @@ What it asserts:
     tools/w16/dos/dosint.asm (the DOS internals Windows 3.11's WIN386 reads: a call
     past 6Ch answering AL=00h, 5F02h refused, DOSMGR's INT 2Fh 1607h callouts, the
     list of lists at 26h, the SFT's two blocks with an entry per open of CON, the
-    CDS following a CHDIR, the 8042's 20h, 60h and AAh, and loadhi.asm, maxalloc 0,
+    FCBs' empty block VSHARE walks as Windows exits, the CDS following a CHDIR, the 8042's 20h, 60h and AAh, and loadhi.asm, maxalloc 0,
     loaded at the top of its block), tools/w16/dos/emmwin.asm (our EMM386's answer
     to Windows' start-up broadcast: the switch out of V86 mode and back, EMS
     parked meanwhile, EMMXXXX0's IOCTL and Global EMM Import), dosvm.asm (the
@@ -948,6 +948,9 @@ CONTROLS = [
      "    d->cpu.r[R_BX].w = 0x36;\n    d->cpu.sreg[S_ES]--;", "dosint"),
     ("the SFT one block", "dos16.c", "    wr16(d, at(DOS16_DATA_SEG, DOS16_SFT_OFF), DOS16_SFT2_OFF);",
      "    wr16(d, at(DOS16_DATA_SEG, DOS16_SFT_OFF), 0xFFFF);", "dosint"),
+    ("the FCBs' block at 1Ah is a full SFT block", "dos16.c",
+     "    wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x1A), DOS16_FCBS_OFF);",
+     "    wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x1A), DOS16_SFT2_OFF);", "dosint"),
     ("every open of a device shares its entry", "dos16.c", "        int sft = sft_take(d, kind, 0, name);",
      "        int sft = kind == DOS16_SFT_CON ? SFT_CON : SFT_AUX;", "dosint"),
     ("the SFT's mirror never written", "dos16.c", "    if (sft < 0 || sft >= DOS16_FILES) return;\n    uint32_t a",
@@ -2640,6 +2643,18 @@ def wfw_real(exe, tmp, fail):
                     "back full screen:\n  " + "\n  ".join(rows[-8:] or out.splitlines()[:8]))
     else:
         print("  ok  Windows 3.11's MS-DOS Prompt: its text into a window and back, every key typed there kept")
+    # Exit Windows (Alt+F4, Enter) back to DOS, twice under EMM386: the batch file goes on after WIN. VSHARE's
+    # exit walks the FCBs' SFT block; a pointer at anything else faulted in ring 0 and WIN386 halted.
+    with open(os.path.join(d, "EXIT.BAT"), "w", newline="") as fh:
+        fh.write("@ECHO OFF\r\nC:\r\nCD \\WINDOWS\r\nWIN\r\nWIN\r\nECHO BACK IN DOS\r\n")
+    out = subprocess.run([exe, "run", os.path.join(d, "EXIT.BAT"), "--mem", "16", "--ms", "30000",
+                          "--keys", "{w8000}{alt}{f4}{w1500}\\r{w8000}{alt}{f4}{w1500}\\r"],
+                         capture_output=True, text=True, errors="replace").stdout
+    if not out.startswith("ended 0") or "row 0 BACK IN DOS" not in out:
+        fail("wfw", "Windows 3.11's Exit Windows: not back at the batch file after WIN, twice:\n  " +
+             "\n  ".join(out.splitlines()[:8]))
+    else:
+        print("  ok  Windows 3.11's Exit Windows: back in DOS and on with the batch file, twice")
     ppm = os.path.join(tmp, "wfw.ppm")
     out = subprocess.run([exe, "run", os.path.join(d, "GO.BAT"), "--manager", "himem", "--mem", "16", "--ms", "7000",
                           "--ppm", ppm, "--every", "4000", "--mouse", WFW_MOUSE],

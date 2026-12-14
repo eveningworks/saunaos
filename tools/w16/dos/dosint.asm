@@ -2,8 +2,9 @@
 ; tools/hostchecks/dos16_hostcheck.py: a call past MS-DOS's last (DCh, Novell's) answers AL=00h and leaves
 ; CF as it was (DISP.ASM's BADCALL); 5F02h with no redirector is "invalid function"; DOSMGR's callouts
 ; (INT 2Fh 1607h BX=0015h) are answered as DOSBox answers them; 52h's list of lists lies at 26h of the
-; segment it names (WIN386 finds it there and ignores BX), its SFT two blocks of 5 and 25, and three
-; opens of CON take three entries named CON with a count of 1 each, gone again when closed; its CDS
+; segment it names (WIN386 finds it there and ignores BX), its SFT two blocks of 5 and 25, the FCBs'
+; block at 1Ah an empty one (VSHARE walks it as Windows exits), and three opens of CON take three
+; entries named CON with a count of 1 each, gone again when closed; its CDS
 ; has C:'s folder, "physical", the backslash at 2, and follows a CHDIR; the keyboard controller answers
 ; 20h with the command byte 60h wrote and AAh with 55h (WIN386's keyboard driver polls for them), and
 ; raises no IRQ 1 for 20h's answer while ADh has the keyboard off; and a
@@ -59,7 +60,7 @@
         cmp bx, 16h
         jne bad
 
-        mov dx, s_lol                   ; at 26h; the SFT's two blocks
+        mov dx, s_lol                   ; at 26h; the SFT's two blocks, the FCBs' one
         mov ah, 52h
         int 21h
         cmp bx, 26h
@@ -80,6 +81,14 @@
         jne bad
         mov [sft2], di
         mov [sft2 + 2], es
+        les bx, [lol]                   ; 1Ah: the FCBs' block, an end and no entries (VSHARE's
+        les di, [es:bx + 1Ah]           ; exit walks it)
+        cmp word [es:di + 4], 0
+        jne bad
+        cmp word [es:di], 0FFFFh
+        jne bad
+        cmp word [es:di + 2], 0FFFFh
+        jne bad
 
         mov dx, s_sft                   ; three opens of CON: three entries
         xor si, si
@@ -304,7 +313,7 @@ s_ok      db "DOSINT OK$"
 s_badcall db "FAIL a call past 6Ch$"
 s_5f      db "FAIL 5F02h$"
 s_dosmgr  db "FAIL DOSMGR's callouts$"
-s_lol     db "FAIL the list of lists and the SFT's blocks$"
+s_lol     db "FAIL the list of lists and the SFT's and FCBs' blocks$"
 s_sft     db "FAIL an SFT entry for each open$"
 s_cds     db "FAIL the CDS$"
 s_kbc     db "FAIL the keyboard controller$"

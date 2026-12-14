@@ -752,13 +752,13 @@ static void dos_data_init(struct dos16 *d) {
     base[DOS16_CASEMAP_OFF] = 0xCB;                    // the case map: a RETF, every character as it is
     base[DOS16_MEDIA_OFF] = 0xF8;
     // The list of lists, DOS 5's layout, as far as a program reads it (MEM walks the MCBs from -2 and
-    // the device chain from NUL; WIN386 the SFT's blocks and the CDS): no DPBs or buffers to hand out
-    // (FFFF:FFFF), LASTDRIVE Z:, booted from C:, a 386.
+    // the device chain from NUL; WIN386 the SFT's blocks and the CDS, VSHARE the FCBs' block): no DPBs
+    // or buffers to hand out (FFFF:FFFF), LASTDRIVE Z:, booted from C:, a 386.
     uint8_t *lol = base + DOS16_LOL_OFF;
     memset(lol - 2, 0, 0x70);
     wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF - 2), DOS16_FIRST_MCB);
     static const uint16_t none[2] = { 0xFFFF, 0xFFFF };
-    for (unsigned o = 0x00; o <= 0x1A; o += 4) memcpy(lol + o, none, 4);
+    for (unsigned o = 0x00; o <= 0x14; o += 4) memcpy(lol + o, none, 4);   // the CDS and FCBs: below
     wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x04), DOS16_SFT_OFF);
     wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x06), DOS16_DATA_SEG);
     wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x08), DOS16_CLOCK_OFF);
@@ -766,6 +766,11 @@ static void dos_data_init(struct dos16 *d) {
     wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x0C), DOS16_CON_OFF);
     wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x0E), DOS16_DATA_SEG);
     wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x10), 512);
+    wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x1A), DOS16_FCBS_OFF);
+    wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x1C), DOS16_DATA_SEG);
+    wr16(d, at(DOS16_DATA_SEG, DOS16_FCBS_OFF), 0xFFFF);
+    wr16(d, at(DOS16_DATA_SEG, DOS16_FCBS_OFF + 2), 0xFFFF);
+    wr16(d, at(DOS16_DATA_SEG, DOS16_FCBS_OFF + 4), 0);
     wr16(d, at(DOS16_DATA_SEG, DOS16_LOL_OFF + 0x1E), 0);
     lol[0x20] = 0;                                     // block devices: drives are SaunaOS folders
     lol[0x21] = 26;
@@ -1102,7 +1107,8 @@ static int f0c(struct dos16 *d) {                      // the buffer emptied, th
 // last (a file closed).
 
 _Static_assert(DOS16_SFT_OFF + 6 + 5 * DOS16_SFT_ENTRY <= DOS16_SFT2_OFF &&
-               DOS16_SFT2_OFF + 6 + (DOS16_FILES - 5) * DOS16_SFT_ENTRY <= DOS16_CDS_OFF &&
+               DOS16_SFT2_OFF + 6 + (DOS16_FILES - 5) * DOS16_SFT_ENTRY <= DOS16_FCBS_OFF &&
+               DOS16_FCBS_OFF + 6 <= DOS16_CDS_OFF &&
                DOS16_CDS_OFF + 26 * DOS16_CDS_ENTRY <= DOS16_DATA_END &&
                DOS16_DATA_SEG * 16u + DOS16_DATA_END <= DOS16_FIRST_MCB * 16u, "DOS's data fits below the first MCB");
 

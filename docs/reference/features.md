@@ -655,8 +655,8 @@ EMM386 (which hands Windows the machine as a real one does) or HIMEM only, start
 a PS/2 mouse at the emulated 8042; the pointer is locked to the window, Ctrl+F10 frees it) -- translated by the JIT
 as DOS games are, paging, V86 mode and its ring 3 too. Its **MS-DOS Prompt** runs full screen in a virtual
 machine of its own beside Windows, with our COMMAND.COM and every key, as does a DOS program named after
-`WIN`, and **Alt+Enter** puts it in a window on the Windows desktop and back, its text kept both ways; Exit
-Windows does not return to DOS yet.
+`WIN`, and **Alt+Enter** puts it in a window on the Windows desktop and back, its text kept both ways; **Exit
+Windows** returns to DOS, and a batch file goes on after `WIN`.
 **A `CONFIG.SYS` on C:** loads its `DEVICE=` drivers when the window starts (and `DEVLOAD` at the prompt):
 Microsoft's own **EMM386.EXE** runs under the `himem` memory manager, its EMS and V86 mode, **Commander Keen 4**
 playing under it, translated (about three times the interpreter's speed). **Comanche: Maximum

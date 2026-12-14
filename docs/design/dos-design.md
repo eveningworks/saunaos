@@ -2844,7 +2844,12 @@ already ran full screen in VM 2, and four things stood in the way.
   3; past its 32 KiB an open bus); without it VDD copied the arena's stale bytes and the window painted
   black, or white 8-pixel stripes. Typing there lost every other key until `kbd16.c` kept the BIOS's
   buffer and shift states in the VM's own BDA, through the page tables, as `bios16.c` already did.
-- **Not yet**: a VM's own mouse (INT 33h's state is the machine's), Exit Windows (WIN386 halts in its loader: `bugs.md`), a
+- **Exit Windows** (2026-12-14): WfW's VSHARE.386 clears its marks in every SFT entry as Windows ends,
+  the FCBs' block from the list of lists' 1Ah included. Ours pointed at 0000:FFFF, so it walked
+  whatever lay past it as entries until it read beyond the HMA, a page fault in ring 0 that WIN386
+  ends with a fatal exit -- its loader then spins in real mode. 1Ah now points at an empty block
+  (`DOS16_FCBS_OFF`; our FCBs are C's, `fcb16.c`), as MS-DOS's FCBS= gives one.
+- **Not yet**: a VM's own mouse (INT 33h's state is the machine's), a
   full Global EMM Import, and C tables keyed by a PSP (the shell's, the mouse's) told apart by VM.
 - **Tests**: `tools/w16/dos/emmwin.asm` (standard mode unanswered; the switch out and back, EMS's 80h
   between and the frame restored after the program wrote over it, the second switch out refused;
