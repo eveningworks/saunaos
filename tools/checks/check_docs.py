@@ -92,19 +92,15 @@ def check_roadmap_has_no_versions(problems):
 # legend at the end of roadmap-details.md, but no file may gain one and
 # no new file may start. A ratchet, not a fact: only ever lower it.
 MILESTONE_PROSE_BASELINE = {
-    "README.md": 1,
     "kernel/shell/README.md": 1,
     "data/wm/startup/README.md": 1,
     "kernel/README.md": 1,
-    ".claude/skills/saunaos-feature-workflow/SKILL.md": 3,
     ".claude/skills/saunaos-feature-workflow/references/doc-templates.md": 1,
     ".claude/skills/saunaos-feature-workflow/references/questions-that-worked.md": 2,
     ".claude/skills/saunaos-feature-workflow/references/session-design.md": 13,
     ".claude/skills/saunaos-feature-workflow/references/session-diagnosis.md": 1,
     ".claude/skills/saunaos-feature-workflow/references/session-gui.md": 2,
     ".claude/skills/saunaos-feature-workflow/references/session-testing.md": 1,
-    "CLAUDE.md": 1,
-    "docs/decisions.md": 2,
     "docs/decisions/build.md": 2,
     "docs/decisions/gui-compositor.md": 18,
     "docs/decisions/gui-desktop.md": 3,
@@ -116,27 +112,31 @@ MILESTONE_PROSE_BASELINE = {
     "docs/decisions/kernel-scheduling.md": 5,
     "docs/decisions/shell.md": 4,
     "docs/decisions/storage.md": 9,
-    "docs/reference/filesystem-layout.md": 7,
+    "docs/reference/filesystem-layout.md": 4,
     "docs/design/live-cd-design.md": 1,
     "docs/design/process-isolation.md": 3,
     "docs/roadmap/roadmap-details.md": 2,
     "docs/roadmap/roadmap-details-done.md": 8,
     "docs/roadmap/roadmap.md": 2,
     "docs/guides/testing.md": 2,
-    "docs/design/tfs2-spec.md": 1,
     "docs/design/tfs3-design.md": 10,
-    "docs/design/tfs3-spec.md": 2,
-    "docs/design/uapp-design.md": 15,
+    "docs/design/tfs3-spec.md": 1,
+    "docs/design/uapp-design.md": 14,
     "docs/design/wm-ring3-design.md": 10,
 }
 MILESTONE_REF = re.compile(r"Milestone [0-9]+|\bM[0-9]{2}\b")
+
+
+GENERATED_LIST = re.compile(r"<!-- (HEADLINES|SECTIONS|ENTRIES): generated .*?<!-- END \1 -->", re.S)
 
 
 def check_milestone_prose_frozen(problems):
     for rel in tracked_files():
         if not rel.endswith(".md"):
             continue
-        n = len(MILESTONE_REF.findall(read(rel)))
+        # A generated list (a file's own headlines, sections or entries) copies its titles: not a new reference.
+        text = GENERATED_LIST.sub("", read(rel))
+        n = len(MILESTONE_REF.findall(text))
         b = MILESTONE_PROSE_BASELINE.get(rel, 0)
         if n > b:
             problems.append(f"{rel}: {n} `Milestone N` reference(s), frozen at {b} -- "

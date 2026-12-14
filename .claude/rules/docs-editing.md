@@ -12,7 +12,7 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
 | `docs/guides/testing.md` | running and driving the OS, QMP mechanics, what the emulator does and does not model |
 | `docs/tools.md` | the INDEX over `tools/`: the question-to-tool table, how tools/ is laid out, every tool in one line (GENERATED: `gen_tools_index.py`) |
 | `docs/tools/<folder>.md` | the full entry for each tool in that `tools/` folder |
-| `docs/conventions/` | convention BODIES by area -- `INDEX.md` first |
+| `docs/conventions/` | the conventions by area, each file opening with its generated headline list -- `INDEX.md` names the files |
 | `docs/reference/toolkit.md` | every ring-3 toolkit header in one line -- GENERATED, check it before writing a helper or widget |
 | `docs/decisions.md` | the INDEX over `docs/decisions/`: why SaunaOS works this way |
 | `docs/gui-guidelines.md` | how the GUI looks and behaves -- binding; read before touching anything drawn |
@@ -48,9 +48,9 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
 
 - **A new convention goes in `docs/conventions/<area>.md`, opening with
   its BOLD HEADLINE** (a top-level `- **...**` bullet, or a `## ` section),
-  then `tools/gen/gen_conventions_index.py --write` -- `INDEX.md`'s list is
-  generated from those headlines, so the headline is the rule as a reader
-  meets it there.
+  then `tools/gen/gen_conventions_index.py --write` -- the area file's
+  headline list (and `INDEX.md`'s count) is generated from those
+  headlines, so the headline is the rule as a reader meets it there.
 - **A decision entry** goes in its area's file, then
   `tools/gen/gen_decisions_index.py` (the index is GENERATED and
   `check_docs.py` fails when stale; a NEW file joins the script's

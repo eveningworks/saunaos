@@ -46,11 +46,13 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   named prerequisite and `.PRECIOUS` or make deletes it as an
   intermediate, and `kernel/arch/x86_64/linker.ld`'s `.krelocs` must stay after `.data`.
   See `docs/decisions.md`.
-- **`gen_conventions_index.py`** -- writes the list in
-  `docs/conventions/INDEX.md` from every area file's entries: a top-level
-  bullet opening with a **bold headline**, or a `## ` section with its
-  bold bullets indented under it. The preamble above the marker is
-  hand-written and passes through. `check_docs.py` runs `--check`.
+- **`gen_conventions_index.py`** -- writes, at the top of each
+  `docs/conventions/<area>.md`, the list of that file's entries (a
+  top-level bullet opening with a **bold headline**, or a `## ` section
+  with its bold bullets indented under it), and `INDEX.md`'s table of
+  areas and counts: a reader opens one area's list, not all 1,100+
+  headlines. The preamble above INDEX.md's marker is hand-written and
+  passes through. `check_docs.py` runs `--check`.
 - **`gen_design_index.py`** -- writes `docs/design/README.md`, the
   design docs grouped by the `**Status: Planned | Partly built | Built |
   Superseded**` line each opens with (right under its title; the doc's

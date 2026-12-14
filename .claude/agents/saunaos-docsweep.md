@@ -16,8 +16,8 @@ Then grep for what the change made stale:
 - `docs/roadmap/bugs.md`: a bug this change fixed is DELETED, not marked
 - `docs/reference/features.md`, the area's `docs/design/*-design.md`, `docs/tools.md`
   (a new or changed tool), `docs/commands/<cmd>.md` (a changed command)
-- `docs/conventions/<area>.md`: a new trap or rule, plus its headline in
-  `docs/conventions/INDEX.md` -- both halves or neither
+- `docs/conventions/<area>.md`: a new trap or rule under a bold headline,
+  then `gen_conventions_index.py --write` for the file's headline list
 - the CLAUDE.md files (root, `userland/`, `kernel/fs/`, `kernel/lib/`) and
   `.claude/rules/*.md`, where the code now contradicts them
 

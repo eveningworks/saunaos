@@ -21,11 +21,12 @@ programs written against the SDK (`docs/design/cc-design.md`).
 
 - **Pull first.** This checkout is worked on from more than one session.
 - **Read in this order**, stopping when you have what you need: this
-  file, then **`docs/conventions/INDEX.md`** -- every convention in this
-  repo by headline -- then **`docs/conventions/<area>.md` for the area
-  you are about to touch**, which carries the bodies, then
-  `docs/decisions.md` for "why is it like this" (**its INDEX first**),
-  then `docs/roadmap/roadmap.md` for whether the thing is already known broken.
+  file, then **`docs/conventions/INDEX.md`** -- which area file is which
+  -- then **the head of `docs/conventions/<area>.md` for the area you are
+  about to touch**: its headlines, generated, then the bodies to grep;
+  then `docs/decisions.md` for "why is it like this" (**its INDEX first**),
+  then `docs/roadmap/bugs.md` and `roadmap.md` for whether the thing is
+  already known broken or planned.
   Anything drawn adds `docs/gui-guidelines.md`, which is binding.
 - **Rules that matter only while a file is open live in `.claude/rules/`**
   (docs editing, the Makefile, GDB, the skills' layout, USB audio, the
@@ -267,10 +268,10 @@ look fine.
 ## Conventions indexed in `docs/conventions/INDEX.md`
 
 **Everything above fires UNANNOUNCED; the other conventions -- several
-hundred -- are indexed by headline in `docs/conventions/INDEX.md`**, the
-bodies in `kernel-*.md` and `gui-*.md` (by topic), `storage.md`, `shell.md`
-and `build.md`. Skim the index before editing an area, then open the area
-file. **A new convention goes in its area file under a bold headline,
+hundred -- are filed by area, `docs/conventions/INDEX.md` naming the
+files** (`kernel-*.md` and `gui-*.md` by topic, `storage.md`, `shell.md`,
+`build.md`), each opening with its own headline list. Skim the area's
+list before editing it, then read the bodies that matter. **A new convention goes in its area file under a bold headline,
 then `tools/gen/gen_conventions_index.py --write`** -- the index is
 generated.
 

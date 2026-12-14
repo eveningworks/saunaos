@@ -20,7 +20,7 @@ includes; `docs/conventions/build.md`).
 
 ## Widgets and layout
 
-`docs/conventions/INDEX.md` carries the reasoning; these fire first.
+`docs/conventions/` (its `INDEX.md` names the area files) carries the reasoning; these fire first.
 
 - **A widget's `ops->hit` is a BOOLEAN, and a widget whose own `_hit()`
   returns a ROW INDEX must convert it.** The router tests
