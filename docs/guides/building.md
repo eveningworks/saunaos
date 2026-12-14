@@ -72,7 +72,7 @@ make live-iso   # a Live CD that boots with no disk attached at all
 make usb-image  # a compact self-booting image to dd to a USB stick
 make debug      # boot frozen (-s -S) for GDB
 make test       # boot headless, run the in-kernel test suite
-make verify     # full gate: clean build + iso + boot test + test suite
+make verify     # the pre-delivery gate: tools/runners/preflight.sh (below)
 ```
 
 A build prints one short line per step (`  CC      build/kernel/proc/x.o`,
@@ -108,6 +108,8 @@ make run WINDOW=fit     # a resizable window the guest is SCALED into
 make run NOGRAPHIC=1    # serial console only -- use this over SSH
 make run MENU=1         # show GRUB's menu instead of booting through
 make run MEM=512        # a smaller machine
+make run CPUS=4         # four vCPUs, programs on every core
+make run USB=xhci+mouse # an xHCI controller with USB HID devices (xhci, xhci+hub, xhci+two)
 make run BALLOON=0      # no virtio-balloon: freed memory is not handed back to the host
 make run NET=virtio     # virtio-net instead of the e1000 (NET=none for no card)
 make run NODISK=1       # no disk attached at all
@@ -197,7 +199,8 @@ needs `--force`.
 ### A build with no GPL code
 
 `NOGPL=1` leaves out every program built from a port whose licence is
-GPL-only -- DOOM, and the Web Browser with its NetSurf engine. The rest
+GPL-only -- DOOM, the Web Browser with its NetSurf engine, and ScummVM
+when this checkout built it (`make scummvm`). The rest
 of saunaos is MIT, BSD or Apache-licensed and can go into a closed
 product with its notices, with one LGPL part: the Indeo Video 3
 codebooks (`userland/third_party/indeo3/`, FFmpeg's tables), which stay
@@ -265,10 +268,15 @@ instead; `run_release.sh` still understands that pair.
 ## Testing a change
 
 ```bash
-make verify                     # the full gate: clean build + iso + boot test + ktest
-bash tools/runners/preflight.sh         # same, plus a git status summary
+make verify                             # the gate: runs tools/runners/preflight.sh
 python3 tools/runners/gui_regress.py    # every GUI test tool as one table
 ```
+
+The gate is a clean build and `make iso`, then side by side the `NOGPL=1`
+build, the static checks (`tools/runners/checks.py`), the host checks and
+the gate tests that boot nothing, then three guests -- the boot smoke
+test, the in-kernel suite and the ring-3 `/tests` -- and a `git status`
+summary. Its header comment in `tools/runners/preflight.sh` is the list.
 
 Writing a test is a `KTEST()` block in a `*_test.c` next to the code it
 exercises. It registers itself through a linker section — no registry,

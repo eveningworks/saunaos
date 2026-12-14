@@ -846,7 +846,8 @@ help:
 	@echo "                 debugging -- attach with: gdb build/kernel.bin -ex"
 	@echo "                 'target remote localhost:1234', then continue"
 	@echo "  test           Run the in-kernel test suite (ktest) and exit non-zero on failure"
-	@echo "  verify         Full pre-delivery check: clean build + iso + boot test + ktest"
+	@echo "  verify         The pre-delivery gate, tools/runners/preflight.sh: clean build, iso, the static"
+	@echo "                 and host checks, the boot test, ktest and the ring-3 /tests"
 	@echo "  clean          Remove build outputs (build/, ELFs, the ISOs and saunaos-usb.img) -- leaves disk.img alone"
 	@echo "  clean-disk     Wipe disk.img -- the filesystem AND the bootloader on it;"
 	@echo "                 the next make iso rebuilds both. Use with care"
@@ -3648,9 +3649,8 @@ debug: run
 test: iso
 	@python3 tools/tests/gate/ktest_run.py
 
-# Everything: clean build, ISO, boot smoke test, and the in-kernel test
-# suite. What to run before delivering a change -- tools/runners/preflight.sh
-# does exactly this plus a `git status` summary.
+# The pre-delivery gate: tools/runners/preflight.sh itself, whose header
+# comment lists what it runs.
 verify:
 	@bash tools/runners/preflight.sh
 
