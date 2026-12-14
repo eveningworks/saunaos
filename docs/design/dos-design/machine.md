@@ -1,0 +1,614 @@
+# DOS design, as built: the machine -- stages 0-3, the prompt, FCBs, the mouse, sound
+
+Sections moved verbatim from [dos-design.md](../dos-design.md), which keeps the plan
+and an index of every section here; a new "as built" section on this topic goes
+at the end of this file, with its line in that index.
+
+## Stage 0 as built (2026-12-02)
+
+- **Real mode in `cpu16`** (`cpu16_set_real()`): a segment load fills
+  the register's hidden descriptor (base `sel << 4`, limit FFFFh), so
+  `mem()`, the fetch window and the stack run unchanged; INT n pushes
+  FLAGS, CS, IP and clears IF and TF, from the vector at 0000:n*4; a
+  word at offset FFFFh faults; A20 is on (FFFF:0010 is the HMA);
+  `cpu16_run_for()` runs a slice that ends without a fault. The JIT is
+  not used for DOS.
+- **Memory**: the IVT, the BDA at 0040h, the first MCB at 0100h (01B0h
+  since Windows 3.11's stage 3 put the SFT and the CDS below it), 640
+  KiB to A000h, B800h's text page, the BIOS segment's stubs at F000h:
+  `C4 C4 01 nn CF` per vector (BOP INT nn, IRET) and the CP/M entry
+  that a PSP's `CALL F01D:FEF0` reaches through INT 30h's far jump.
+- **The loader** (`mz.c`, `dos16.c`): a .COM (at most FEFEh bytes, so
+  the stack's first word is its own) takes the largest block, an
+  MZ file its load module plus minalloc to maxalloc; the environment
+  (PATH, COMSPEC and the program's full name), a DOS 5 PSP, the
+  relocations applied with every site bounded to the program's block,
+  and DOS 5's starting registers -- AX and BX FFh in a byte whose FCB
+  names a drive DOS lacks (EXEC.ASM), for the first program from its
+  tail's first two words as COMMAND.COM parses them.
+- **INT 21h**: 00h, 02h, 06h (output; input answers "no key"), 09h,
+  19h, 25h, 30h (5.00), 33h, 35h, 40h (handles 0-2 are the console, 3
+  and 4 -- AUX and PRN -- take the bytes and drop them, any other is
+  error 6: no file can be open yet), 48h, 49h, 4Ah over the MCB chain
+  (a chain the program overwrote fails with error 7), 4Ch, 4Dh, 50h,
+  51h, 62h. **The BIOS**: INT 10h 00h (modes 2 and 3), 02h, 03h, 0Eh,
+  0Fh; 11h; 12h; the hardware vectors, 1Ch, 28h, 2Fh and 33h just
+  return. A divide error is INT 0 with IP at the DIV, so a runtime that
+  hooked it reports it; unhooked, it stops the program. SMSW reads PE
+  clear. Anything else STOPS the program, naming the call and the
+  program's own INT (`not implemented at 0F00:0102`).
+- **The screen**: `vga16.c` draws B800h's 80x25 cells at 720x400 from
+  the VGA font, the ninth dot repeated for C0h-DFh, blinking attributes
+  at the VGA's 70 Hz rate (the cursor too, until stage 1b); the window shows it through
+  w16's scaler. No keyboard yet, no speed budget: a program runs flat
+  out until it ends (roadmap).
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` (real mode's cases,
+  the samples run headless with the screen read back as text, the
+  screen's pixels against the font, a fuzz of the parser, loader and
+  interpreter under ASan) and `tools/tests/gui/dos16_window_test.py`
+  (the window's screen dot for dot, Run again, Close). Samples:
+  `userland/utils/w16/samples/dos/hello.asm` and `helloexe.asm`, assembled
+  into `/usr/share/w16/dos`.
+
+## Stage 1 as built (2026-12-03)
+
+Picked 2026-12-03: the input, the time and files this session, EXEC and
+the shell next; the clock is DOSBox's cycles, not NTVDM's wall clock.
+
+- **The clock is instructions** (`pc16.c`): `d->cycles` instructions
+  (3000, DOSBox's real-mode default) are one emulated millisecond, and
+  the PIT counts in that time, so a run is the same every time for the
+  same keys -- what lets the host check assert "500 ms, 99% idle". The
+  window paces the milliseconds to the wall clock and starts it again from
+  now when the machine is more than 100 ms behind or ahead (a lead is a
+  wrong clock, or input run early, never paid back as a freeze). DOSBox's shape; NTVDM ticks from the host
+  clock and catches up, which a test cannot repeat (decisions,
+  "A DOS machine's clock is its instruction count").
+- **Interrupts between slices**: a slice runs to the next PIT event at
+  most; an interrupt waiting on IF gets slices of 16 instructions; a port
+  write that makes one deliverable mid-slice (an unmask, an EOI, the PIT's
+  control-word edge) ends the slice after its instruction (`cpu16`'s
+  `cut`), so a brief unmask gets it; STI;HLT is honoured (the HLT runs
+  first). `HLT` -- and a BIOS service with
+  nothing to give yet, which rewinds to its BOP with IF set -- ends the
+  slice HALTED (`FAULT_HALT`, `cpu16_run_for()` answering 1); the machine
+  then skips to its next event and counts the time as idle, and the
+  window sleeps until the next tick or a key. HLT with IF clear stops the
+  program, named.
+- **The chips** (`pc16.c`): the 8259 (ICW1-4, OCW2's EOIs, OCW3, the
+  mask; the slave keeps a mask and raises nothing), the 8254's three
+  counters (modes 0-5, latches, low/high access, counter 2's OUT in port
+  61h with the refresh toggle in bit 4), the 8042 (60h/64h, a keyboard's
+  replies to ED/F2/F3/FF, reset through 64h stops the program; since
+  2026-12-13 a PS/2 mouse on its auxiliary port too), the CMOS
+  clock (`io16.c` shares it) and the VGA's retrace bit from emulated time.
+- **The keyboard** (`kbd16.c`): keys by position from the compositor
+  become set-1 scan codes (evdev's 1-88 ARE them; the grey keys E0-
+  prefixed, Pause its six bytes), with typematic repeat made from emulated
+  time (500 ms, 10.9 a second, or INT 16h 0305h's). The 8042 loads the
+  next byte a byte-time after a read (`KBC_BYTE_NS`, DOSBox's KEYDELAY), as a keyboard's
+  serial line brings it: a game's INT 9 that reads port 60h and chains
+  to the BIOS's must leave the BIOS the same byte, or E0 50's 50 is
+  taken twice and a grey arrow moves a menu two rows (Tyrian's SETUP
+  did). INT 9 keeps 40:17,
+  40:18 and 40:96 and the 16-key buffer at 40:1E with the IBM BIOS's
+  words, the US layout's characters; INT 16h 00h-03h, 05h, 09h-12h. The
+  timer's INT 8 is guest code around a BOP, so a 1Ch hook runs before the
+  EOI, as on the IBM BIOS; INT 1Ah's ticks are 40:6C's.
+- **DOS's console** (`dos16.c`): 01h, 06h, 07h, 08h, 0Ah (echo, BS, Esc,
+  ^X for a control character), 0Bh, 0Ch; a read of CON is a cooked line
+  with CR LF; Ctrl+C prints ^C and runs INT 23h -- unhooked it ends the
+  program; a hook returns to a BOP that judges it as MS-DOS 4.0's
+  CNTCHAND did: IRET runs the call again with the handler's registers,
+  RETF drops the flags word left and runs it again with CF clear, or
+  with CF set ends the program as Ctrl-C.
+- **Handles are the PSP's JFT** (`dos16.c`): a handle's byte is a system
+  file table entry -- 0 AUX, 1 CON, 2 PRN, from 3 a file of
+  `dosfs16.c`'s -- so dup (45h), force-dup (46h) and 67h's bigger table
+  share one position as DOS's did. **`dosfs16.c` is `file16.c`'s DOS
+  half**, split out so both machines and the host check use it: the
+  drives, paths, the handle table, find, and the date.
+- **The rest of INT 21h a text tool asks**: 0Dh, 34h (InDOS), 37h, 38h and
+  65h (the United States, code page 437), 52h (the list of lists: the
+  MCB chain, NUL -> CON -> CLOCK$), 58h (first, best and last fit, as
+  MS-DOS 4.0's `ALLOC.ASM` places a block), 63h, 66h, and dosfs16's 0Eh,
+  19h, 1Ah, 2Ah, 2Bh, 2Fh, 36h, 39h-3Bh, 41h, 43h, 47h, 4Eh/4Fh, 56h, 57h,
+  59h. **The version is 6.22** (stage 0 said 5.00): MS-DOS 6.22's own
+  tools refuse anything else, and a program for 5.0 takes 6.22. INT 10h
+  gained 01h, 05h, 06h/07h, 08h-0Bh, 10h, 1130h, 12h, 13h and 1Ah; INT
+  15h answers "not supported" but 88h and 4Fh.
+- **The time of day (2Ch, 2Dh) is the BIOS's tick count at 40:6C**, as
+  MS-DOS's CLOCK$ and DOSBox keep it -- MS-DOS 4.0's `MSCLOCK.ASM`
+  arithmetic, truncating both ways: emulated time, with hundredths,
+  read at boot from the CMOS clock and counted by INT 8 -- never the
+  host's clock, which a headless run outruns and a paused window passes
+  (`dos16_clock()`; the shell's TIME uses it too). The date (2Ah, 2Bh)
+  is still the host's, as Windows' own clock is.
+- **Measured against MS-DOS 6.22's own programs** (from the reference
+  VM, local only): FIND, FC, SORT (typed lines, ^Z), CHOICE (errorlevel),
+  ATTRIB and MEM run to their end. MORE takes only standard input, which
+  is the shell's. TREE, DEBUG, EXPAND and QBasic's File Open came with
+  the FCB calls (below).
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` types by scan code
+  into `keys.com` (a sample) and `tools/w16/dos/`'s `keytest`, `timertest`
+  and `filetest`, asserting the screens, the milliseconds and the idle
+  share; `tools/tests/gui/dos16_window_test.py` types into `keys.com`
+  through QEMU's keyboard.
+
+## Stage 1b as built (2026-12-03)
+
+Picked 2026-12-03: every program runs under our COMMAND.COM, as `/C`
+would run it (NTVDM's and real DOS's shape: the shell is the first
+process); all of 1b in one session; a **DOS Prompt** entry in the Start
+menu's Utilities, Retro Launcher's window family for its icon (I1 of the
+mockups; I2, Terminal's tile, and System's folder not picked).
+
+- **EXEC** (`dos16.c`, 4Bh 00h, 01h and 03h): the child gets a copy of
+  the parent's environment (or the block it names) with its own name
+  behind it, a PSP whose parent is the caller's, the first 20 handles
+  shared (one file position, as DOS shared them), and the FCBs and tail
+  the parameter block points at. The parent's SS:SP goes into its PSP
+  (2Eh) and the INT 21h's return address into the child's (0Ah, INT 22h),
+  so a child's end -- 4Ch, 00h, INT 20h, 31h or INT 27h, or Ctrl+C with
+  INT 23h unhooked -- closes its files, frees its blocks, puts 22h-24h back, pops
+  the parent's registers and INT frame and resumes it with CF clear: every
+  INT 21h from real mode writes its caller's AX BX CX DX SI DI BP DS ES
+  below SS:SP, as MS-DOS's entry pushed them (MS-DOS 4.0's `user_environ`;
+  33h, 50h, 51h, 62h and 64h, which a TSR may call inside another call,
+  keep none; DOSBox does the same around EXEC), so a parent gets back what
+  it went in with, DS too -- RBIL's
+  "all registers but CS:IP may be destroyed" is not what DOS did, and
+  Pinball Fantasies reads its DS straight after EXEC. 4Dh answers once. The first
+  program's end is still the machine's. The DTA a parent had comes back
+  from its PSP (44h, in DOS's reserved bytes). A missing `COMMAND.COM`
+  anywhere is ours (DOSBox's `Z:\COMMAND.COM`); a `.BAT` given to EXEC is
+  refused (error 11) rather than run as code.
+- **The shell is the host's, reached through a stub** (`command16.c`):
+  23 bytes of guest code at PSP:0100 loop on BOP 03h -- start, step,
+  after a program -- and issue the real `INT 21h 4B00h` themselves with
+  the DS:DX and ES:BX a step left. A program the shell runs is therefore
+  the stub's child exactly as it was COMMAND.COM's, and the CPU thread
+  never nests a run loop inside a service (DOSBox's shell re-enters its
+  CPU loop; NTVDM ran a real COMMAND.COM). A step reads or runs ONE line,
+  so a `GOTO` loop still lets the timer and the keyboard in. A key or a
+  line to wait for rewinds the BOP (`bios16_wait()`), as the BIOS's waits
+  do. The shell shrinks itself to 1,280 bytes and keeps its environment
+  in a 1 KiB block (`/E:n`), which SET rewrites in guest memory; each
+  shell's host state is kept by its PSP, so `COMMAND` from a program, or
+  from the prompt, is a second one.
+- **The language**: the built-ins in `docs/commands/w16.md`; `.BAT`
+  files with `%0`-`%9`, `%NAME%`, `%%`, `@`, `ECHO ON/OFF`, `IF`,
+  `GOTO`, `FOR` (one at a time, wildcards expanded), `CALL` (a batch that
+  runs another without it is replaced, as DOS chained them), `SHIFT`,
+  `PAUSE`, and "Terminate batch job (Y/N)?" after a program ended by
+  Ctrl+C. `GOTO` and `IF` follow MS-DOS 4.0's `TBATCH2.ASM`: a label's
+  first 8 characters without case, delimiters around its `:`, nothing
+  past a blank (`:END` is no `:ENDING`); `ERRORLEVEL n` a byte, true at n
+  or more; `NOT` toggling; `a==b` with its case; and `IF EXIST` a find
+  with hidden and system, so a folder is not found but `FOLDER\NUL` is.
+  Redirection points the shell's own JFT at a file for the length
+  of one command, which a program inherits; a pipe is DOS's temporary
+  file (`%PIPE000.$$$` and on in `TEMP` or `C:\`), so the stages run one after the
+  other. A typed name runs only as `.COM`, `.EXE` or `.BAT` (`README.TXT`
+  is "Bad command or file name", never code), and a wildcard matches the
+  FCB way: name and extension each (`A*` is A-names with no extension,
+  `*.*` everything). `DIR` sorts by name and lists the 8.3 columns, a
+  longer name whole; its free space is 36h's.
+- **The window**: `w16 PROG` boots the shell with the program as its
+  command (`dos16_boot_shell()`), its exit code the program's; a `.BAT`
+  the same. A program that cannot load (too big, not there, no DOS
+  program) stops the run with the reason, as before the shell.
+  `w16 --prompt [FOLDER]` (the Start menu's entry: drive C:) is a prompt
+  whose window closes at EXIT and whose title names the program running
+  (`HELLO - DOS Prompt`, from its MCB).
+- **The cursor blinks at the VGA's own rate**: 8 frames on and 8 off at
+  70 Hz, about 114 ms a phase, as MS-DOS on a real VGA and DOSBox show
+  it. The maintainer's pick 2026-12-07, back from the desktop caret's
+  calmer 500 ms (2026-12-03, 440bbed7). It never stops while the window
+  has the focus, as a DOS program may wait at its prompt for as long as it
+  likes -- a deliberate exception to "an idle screen sits still"
+  (`docs/gui-guidelines.md`) -- and is solid while another window has it
+  or `desktop.caret_blink` is off.
+  Blinking text keeps the VGA's 32 frames.
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` runs
+  `tools/w16/dos/exectest.asm` (EXEC, 4Dh once, the child's memory freed,
+  standard output redirected into a child, a missing program's error 2)
+  and `batch.bat` (every construct above, a pipe through `upcase.asm`)
+  under the shell, a prompt session (MD, CD, COPY CON, REN, COPY, DIR /B,
+  DEL *.* asked, PROMPT, RD, Ctrl+C at the prompt), a nested shell's
+  environment, and Ctrl+C in a batch's program; positive controls break
+  the parent's resume, the freeing, the inherited handles, the pipe and
+  GOTO. `tools/tests/gui/dos16_window_test.py` types at a DOS prompt.
+
+## The prompt's polish as built (2026-12-03)
+
+Picked 2026-12-03, all the recommended options: DOS's template keys in
+every line a program types plus DOSKEY's keys always on at the prompt;
+the session's keyboard layout with a `KEYB` to change it; and all of
+DIR's switches, the drive table, INT 2Eh and Ctrl+Break in one round.
+
+- **One current folder a drive, the machine's** (`dosfs16.c`'s
+  `g_cds`): DOS kept them in its current directory structure, shared by
+  every process, so a program's 3Bh or 0Eh holds at the prompt after
+  it -- not NT's per-process folders. 3Bh changes the folder of the
+  drive its path names without changing drives (`w16_dos_cd()`); a
+  Windows program's `w16_dos_chdir()` changes both, as its dialogs
+  expect. 47h answers DL's drive. The shell keeps no table of its own.
+- **DIR** takes 6.22's `/W /B /P /S /L /A /O` and `DIRCMD`, `/-X`
+  undoing one. Without `/O` the names come in the disk's order, which
+  tfs3's linear directories keep as FAT's did. Attributes are 43h's: a
+  folder 10h, a file 20h, none hidden, system or read-only. `/P` keeps
+  the listing and pages it a screen less two lines at a time, naming
+  the folder it is in at "(continuing ...)".
+- **The line editor** is `conline16.c`, one for INT 21h 0Ah, a read of
+  CON and the prompt. The template is the line typed last -- 0Ah's own
+  buffer when the caller left a line ending in CR there, as DOS read it.
+  DOSKEY's keys are on only for the prompt, as DOSKEY served
+  COMMAND.COM alone (INT 2Fh 4810h); the history is the machine's
+  (DOSKEY's was one TSR's), as many lines as NT's console kept,
+  insert the default (NT's; DOSKEY's was overtype) with a taller cursor
+  for overtype. A line whose cursor moves is redrawn whole from where it
+  starts, the start moved up when the teletype scrolled. Not SaunaOS's
+  own line editor (`klineedit`): that one is UTF-8 and has no template.
+- **INT 2Eh** is the first shell's: 45 bytes of stub at PSP:0117 keep
+  the caller's registers, take DS:SI's line and step it with BOPs as the
+  shell's own stub does, issuing the EXEC itself. The line runs in a
+  shell of its own whose block is the first shell's, so `SET` changes the
+  master environment and a program it runs inherits that, while the
+  handles and the PSP are the caller's. A program that calls it must
+  have memory free for what it runs, as on DOS.
+- **Ctrl+Break**: the keyboard sends E0 46 for Pause with Ctrl held (it
+  tracks Ctrl itself, before INT 9 has seen it); INT 9 empties the
+  buffer to a 0000h, sets 40:71's bit and calls INT 1Bh, whose default
+  -- DOS's -- marks a break that DOS's next check reads as Ctrl-C: the
+  console calls, or with `BREAK ON` any call but the three that end a
+  program. Ctrl+Scroll Lock does the same, as on an 84-key board.
+- **KEYB** (`keyb16.c`): the layout is read through the kernel's own
+  translator compiled into libbase, then flattened into what INT 9
+  reads -- per scan code and level a CP437 byte (`base/ucharset.h`), the
+  dead keys and what each composes, a key the layout leaves alone typing
+  the US one. AltGr is the right Alt or Ctrl+Alt; Ctrl with a letter key
+  uses the layout's letter. A dead key whose accent 437 lacks (acute,
+  diaeresis) types a nearby ASCII mark alone, as KEYB with code page 437
+  had to. The window loads the session's layout and takes a new one on a
+  settings change unless `KEYB` chose one; the CPU thread loads it,
+  because the translator is the process's.
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` -- DOSKEY's keys and
+  history, the template keys in `COPY CON`, KEYB with a made Finnish
+  table (the host check's own `keyb16_load()`), DIR's orders, attributes,
+  `/S`, `/P` and `DIRCMD`, two drives' folders, INT 2Eh
+  (`tools/w16/dos/int2e.asm`) and Ctrl+Break in a batch, each with a
+  positive control.
+
+## Stage 2 as built (2026-12-03)
+
+Picked 2026-12-03, each the recommended option: all of stage 2 in one
+round; planar memory through one range check; the picture read once a
+frame; and the window's G3 (above, "Chosen").
+
+- **The card** is `vgacard16.c`: the sequencer, graphics controller,
+  CRTC (its lock on registers 0-7 kept), attribute controller with its
+  3C0h flip-flop (reset by reading 3DAh) and the DAC's read and write
+  indices, behind ports 3B4h-3DAh (`pc16.c` hands them over). The
+  modes are IBM's VGA BIOS parameter tables: 0-6 (0, 2 and 5 as their
+  colour twins), 0Dh, 0Eh, 10h, 11h, 12h and 13h; 7 and 0Fh, the
+  monochrome ones, stop the program by name. A mode set loads the DAC
+  the BIOS loads for its kind: the 200-line table (bit 4 intensity) for
+  the CGA modes and 0Dh/0Eh, the EGA's rgbRGB for text and the 350- and
+  480-line modes, the VGA's 256 for 13h.
+- **Chained modes are plain memory, planar ones are trapped** --
+  QEMU's split. Text and CGA at B800 and mode 13h at A000 are arena
+  bytes the program writes at the interpreter's full speed. While a
+  mode is planar (graphics, chain-4 off, odd/even off, A000's map),
+  A000-AFFF is the CPU's mmio window (`cpu16.h`'s `mmio[]`, the VGA's
+  slot; a 3D card has the other): `rd*`/`wr*` in `cpu16.c` test the open
+  ranges and send the bytes through the latches,
+  write modes 0-3, the rotate and logical function, the bit mask and
+  the map mask, or read modes 0 and 1. Turning chain-4 off copies the
+  picture into the planes (byte a is plane a & 3, offset a >> 2,
+  DOSBox's layout) and back on copies it out. **Only the interpreter's
+  accesses see the window**: the C side's pointers and the JIT's stores
+  reach the arena, so stage 4's JIT on DOS/4GW code must trap A000 too
+  before a planar game runs translated.
+- **The picture is read once a frame, from the registers as they
+  stand** -- but the start address and the panning as the CRTC took them
+  (since 2026-12-09: the start at the vertical retrace's start, the
+  panning at its end, `vgacard16.c`'s `latched()`): the size from the
+  CRTC's display end, maximum scan line and double scan; each line from
+  the offset, the start address (page flipping, scrolling) and the line
+  compare (a split screen); the
+  colours through the attribute controller -- colour plane enable,
+  P5/P4 and the colour select -- and the DAC with the pel mask. So
+  320x240 mode X, a split screen and palette fades are drawn as set up;
+  a change in the middle of a frame shows whole on the next. The
+  snapshot carries an index a pixel and the 256-colour palette; the
+  window converts and scales (`w16_scaler_show_to()`: each axis its own
+  scale, Sharp's seam blend on 2.4x).
+- **Text through the palette too**: an attribute's colour is the
+  attribute controller's register, then the DAC -- a program's fade in
+  text mode works -- and bit 7 blinks or, after 1003h or a cleared
+  mode-control bit 3, is a bright background. 40-column modes draw each
+  dot twice as wide. **The cursor is the CRTC's**: the BIOS writes
+  0Eh/0Fh (where) and 0Ah/0Bh (its lines) whenever it moves or reshapes
+  it, so a program hiding it through port 3D5h hides it; INT 10h 01h
+  translates a CGA program's 8-line shape (the VGA BIOS's emulation).
+- **INT 10h's graphics**: pixels (0Ch/0Dh, bit 7 XORs) in every mode,
+  pages (05h moves the start address), the teletype, 09h/0Ah and the
+  scroll in graphics modes in the BIOS's font for the mode's lines --
+  8x8, 8x14 or 8x16, all from the VGA's ROM (`vgafont16.c`, baked by
+  `gen_vgafont.py`), drawn from whatever INT 43h points at (1Fh's for
+  the CGA modes' upper half) so a program's own font is used; 0Bh's CGA
+  palettes; 10h's attribute palette, DAC registers and blocks, colour
+  select and grey sum; 11h's 20h-24h and 30h; 12h's 30h-36h; and 1Bh's
+  state table. 08h in a graphics mode answers 0 (no glyph matching).
+  A pixel's bit 7 XORs except in the 256-colour modes, whose colours
+  use all eight bits; 05h does nothing in the modes with one page.
+  A DOS read (3Fh) into a planar mode's window goes through the card.
+  The probes a VGA without them answers by leaving the registers alone
+  return at once: VESA's 4Fh (until VESA was built, below), a Video7's 6Fh, MSHERC's EFh, EGA.SYS's
+  FAh, DESQview's FEh/FFh -- and INT 2Ah, the network, joins the
+  vectors that just return. QBasic asks for three of them.
+- **The window** (G3): text 720x400, graphics one 640x480 picture (an
+  SVGA mode larger than that, since VESA, at its own size); a
+  mode set between them resizes it (`uapp_resize()`) -- until the person
+  sizes the window (2026-12-07, below), when it keeps their size -- and the status
+  bar names the mode: "VGA 320x200, 256 colours", "EGA 640x350, 16
+  colours", "CGA 320x200, 4 colours", "Text 40x25".
+- **A switch on w16's command line stays a switch**: an argument
+  starting with `/` becomes a DOS path only when that file exists, or
+  when it is a file to make in a folder that exists -- so
+  `w16 QBASIC.EXE /RUN GAME.BAS` passes QBasic its `/RUN`, and
+  `w16 EDIT.COM /home/user/new.txt` still gets a DOS name.
+- **Tests**: `tools/hostchecks/dos16_hostcheck.py` runs
+  `tools/w16/dos/gfxtest.asm` a mode a run -- 13h (the DAC's ports, the
+  BIOS's pixels, a glyph from the 8x8 font), 12h (write modes 1, 2 and
+  set/reset, read mode 1, the map mask, XOR with the latches, the
+  attribute palette, the 8x16 font), mode X (the trap with `REP STOSW`,
+  read map select, the start address), CGA mode 4 (the interleave, both
+  0Bh calls) and 40-column text -- each checking itself and then
+  probed pixel by pixel against the VGA's documented defaults; five
+  positive controls. `tools/tests/gui/dos16_window_test.py` runs
+  `vgademo.com` in the window: the 4:3 picture, the palette grid at its
+  4:3 places, mode 12h's bars, and back to text. MS-DOS 6.22's QBasic
+  (`SCREEN 13, 12, 9, 7, 1, 2`, then text) was run by hand, its copy
+  being the maintainer's own.
+
+## The FCB calls and TRUENAME as built (2026-12-03)
+
+Picked 2026-12-03, both the recommended option: an open FCB's file is
+an entry of the system file table, as DOS's; and the tests are our own
+program plus MS-DOS's tools when the reference VM is here.
+
+- **The calls** (`fcb16.c`): 0Fh-17h, 21h-24h, 27h, 28h and 29h, an
+  extended FCB (FFh, the attributes) wherever a normal one goes. A
+  record is read or written at (block x 128 + record) x size, a part
+  record zero-filled (AL 3), 27h/28h in blocks with the random record
+  moved past them, 28h with no records cutting or growing the file;
+  results are in AL, never CF, as DOS's.
+- **An open FCB names an entry in its byte 18h** (DOS 3's place for it;
+  DOSBox keeps a handle there too). The entry is owned by the PSP that
+  opened it and closed at that program's end, as programs drop FCBs
+  unclosed. The FCB is the program's memory, so the byte counts only
+  when the entry was opened under the FCB's drive and name; otherwise
+  the file is opened again by name -- a copied FCB still reads.
+- **A search lives in the search FCB's reserved bytes** -- a tag, the
+  folder's index in `dosfs16.c`'s list, the next entry, the attributes
+  and whether the folder is a root -- as a handle find's lives in its
+  DTA. A find answers only names that fit 8.3, in capitals, folders only
+  when an extended FCB asks, no `.` or `..` in a root, and the volume
+  label alone for attribute 08h. 13h and 17h gather their matches
+  before deleting or renaming any, or the walk by index skips the entry
+  after each one changed.
+- **29h** follows DOS's parse: blanks skipped, one leading separator
+  with AL bit 0, a drive, `*` filling a field with `?`, characters past
+  eight passed over, `.` and `..` as names, and bits 1-3 keeping the
+  drive, name or extension the string does not give. A letter that is no
+  drive answers FFh.
+- **Their neighbours**: 26h (DEBUG's new PSP: the running one copied,
+  its own handle table, the running program its parent, DOSBox's
+  choice); 60h TRUENAME (`w16_dos_truename()`: capitals, `.` and `..`
+  out, `*` spelt as `?`s, nothing need exist), which the shell's
+  `TRUENAME` command now uses too; 69h, the serial number (the drive's
+  folder hashed, so it stays put) beside the label and `FAT16`; and 59h
+  answering the last error with its class -- TREE asks it when a find
+  runs out and stopped at its first folder while 59h said "none". **A
+  handle find's names come back in capitals** (4Eh/4Fh, for Windows
+  programs too), as a FAT directory holds them: QBasic lists `*.*` and
+  matches `*.BAS` itself, case and all, so a lower-case file was never
+  listed. A pattern without a dot has a blank extension, as MS-DOS 4.0's
+  GETPATH leaves it (`*` finds only names with none); a device's name is
+  found, attribute 40h, in any folder there is (`DEVNAME`); a folder that
+  is not there is 03h.
+- **Tests**: `tools/w16/dos/fcbtest.asm` in `dos16_hostcheck.py`, with
+  four positive controls; and, when `~/CodingProjects/saunaos-other`'s
+  reference VM is here, MS-DOS 6.22's TREE `/F /A`, a DEBUG session that
+  loads, edits and writes a file, EXPAND making Windows 3.11's CALC.EXE
+  byte for byte, and QBasic's File Open listing and opening a `.BAS`.
+
+## The mouse as built (2026-12-03)
+
+Picked 2026-12-03, each the recommended option, over stage 3's sound,
+the speed setting and the JIT's A000 trap.
+
+- **What real systems do.** MS MOUSE.COM is a TSR on INT 33h and IRQ 12
+  (or a serial port's IRQ 4) that draws its own cursor into video memory
+  and calls a program's handler from the interrupt. DOSBox has the same
+  driver in the host, its handler run from an IRQ 12 stub, the cursor
+  drawn into emulated memory, and the pointer captured on a click
+  (Ctrl+F10 releases; Staging adds a "seamless" mode). NTVDM in a window
+  followed the Windows pointer and drew no DOS cursor at all.
+- **Seamless, with Ctrl+F10's lock** (`dosapp16.c`). Over the picture the
+  desktop's pointer IS the DOS mouse: the picture spans the program's
+  ranges (DOSBox's mapping, so a game's narrowed 0-319 is still reached
+  edge to edge), and mickeys are made from the moves. Once a program
+  resets the driver the desktop's pointer is hidden over the picture,
+  so only the DOS cursor shows -- or none, for a program drawing its
+  own. Ctrl+F10 takes a pointer lock (`uapp_lock_pointer()`, new to the
+  toolkit's main window) for a game that steers by motion -- the status
+  bar says "Mouse locked · Ctrl+F10 releases it" -- and again lets go,
+  as do losing the focus and the program's end; letting go puts the
+  desktop's pointer where the DOS mouse is, and so does a program's own
+  04h while the pointer is over the picture, so a game recentring it each
+  frame reads motion from there. Rejected: a lock on the first click
+  (DOSBox's default), awkward for EDIT; seamless alone (NTVDM), where
+  a game turning with the mouse stops at the window's edge. Added
+  2026-12-09: a program set to **Locked** (`dos_lock`, Retro Launcher's
+  Mouse row; Ctrl+F10's last word while it runs writes it) locks as it
+  takes the mouse up, and after a focus loss at a click on the picture
+  the program never sees -- the first click's lock, per program.
+- **The cursor is drawn into the picture, never into video memory**
+  (`mouse16_snapshot()`): the driver keeps the show count, 0Ah's text
+  masks and 09h's graphics masks, and the snapshot applies them -- a
+  text cell through its screen and cursor masks, 16x16 pixels in the
+  colour memory holds, before the attribute controller, as MOUSE.COM
+  drew them (`vga16_raw_get()`). 0Ah's hardware cursor is the VGA's own
+  cursor moved to the mouse's cell in the scan lines asked for, through
+  INT 10h 01h's CGA stretching (`bios16_cursor_lines()`) -- one cursor
+  on the screen, as MOUSE.COM and DOSBox program the CRTC; the program's
+  own is hidden while it shows, but its CRTC registers are not touched. A program reading the screen back never
+  finds the cursor in it. Rejected: drawing into B800/A000 with what was
+  under it saved (MOUSE.COM's, DOSBox's), faithful down to the smears a
+  program that forgot to hide it left; the desktop's pointer only
+  (NTVDM's), which loses a program's own shapes.
+- **The driver** (`mouse16.c`): INT 33h 00h-24h and 26h -- reset, show
+  and hide, position and buttons, press and release counts, ranges, the
+  cursors, mickeys, 0Ch's handler and 14h's swap, 18h's handlers for a
+  Shift/Ctrl/Alt combination, the state saved and restored, sensitivity,
+  1Fh/20h, version 8.05 on a PS/2 mouse; and CuteMouse's WheelAPI (11h
+  answers 574Dh with a wheel and turns it on; 03h's BH, 05h/06h with
+  BX FFFFh and a handler's event bit 80h with BH carry the notches, +
+  toward the user; 00h turns it off, 21h keeps it), so a program that
+  never asked hears no wheel -- the window's wheel over the picture, or
+  anywhere while locked, is that wheel. **13h's double speed doubles
+  only the locked pointer's motion** (`mouse16_move()`), above the
+  threshold in mickeys a second (13h's, 64 by default; 1Ah's third
+  number is kept for 1Bh only, as DOSBox keeps it), as MOUSE.COM doubles the cursor's motion and not the
+  mickeys; unlocked, the desktop's pointer is already accelerated and
+  must stay where the DOS cursor is. Positions are MOUSE.COM's
+  virtual screen's, 640 across, given to a program in its granularity
+  (a text cell's, a doubled pixel's). A call it does not know is left
+  alone, as MOUSE.COM's, with a line in the log. INT 15h C2h is the PS/2
+  BIOS: enable, reset, rate, resolution, type, status and scaling, and
+  a handler hearing three-byte packets (status, x, y, with y counting
+  up). **A program's handlers are removed at its end**, and its cursor
+  hidden: they point into memory DOS has just freed.
+- **IRQ 12 is a real slave 8259** (`pc16.c`): the AT's second
+  controller, cascaded into the master's IRQ 2, base 70h, IRQ 12 open as
+  a loaded driver leaves it. Its handler (74h) is guest code in the BIOS
+  segment around a BOP that says whether to call INT 33h's handler and
+  with what, then the PS/2 BIOS's with its four words pushed, then the
+  EOI to both chips; the other slave lines' default handlers send the
+  pair of EOIs too. Since 2026-12-13 the PS/2 packets come from a mouse
+  at the 8042 (below, "Windows 3.11's mouse as built"), and the handler
+  reads them from port 60h a byte an interrupt.
+- **Tests**: `tools/w16/dos/mousetest.asm` in `dos16_hostcheck.py`, on a
+  timeline of host input (`run --mouse`) -- its W tail the wheel and
+  double speed, its H tail the hardware cursor -- with positive controls;
+  MS-DOS 6.22's EDIT opening its File menu on a click (local only); and
+  `dos16_window_test.py`'s mouse case through QEMU's PS/2 mouse, with the
+  sample `mousedemo.com`.
+
+## Stage 3 as built (2026-12-04): sound
+
+Picked 2026-12-04, each the recommended option, over the speed setting,
+the JIT's A000 trap and the mouse's leftovers: all of stage 3 at once, an
+SB16, sound rendered by emulated time, tests of our own plus the
+reference VM.
+
+- **What real systems do.** NTVDM emulated only the speaker; a Sound
+  Blaster under Windows NT was VDMSound, a third-party add-on. DOSBox
+  emulates an SB16 by default (DSP 4.05, OPL3 through Nuked-OPL3 in
+  Staging, `BLASTER=A220 I7 D1 H5 P330 T6`), its devices rendering up to the
+  emulated present for its mixer; dosemu2 an SB16 too. QEMU has `sb16`
+  and an OPL2 `adlib`. We follow DOSBox's shape, in the host.
+- **An SB16** (`sb16.c`): the DSP at 22xh -- reset, version 4.05,
+  identification, the test register, the copyright string, direct DAC,
+  8-bit single, auto-init and high-speed DMA, DSP 4's Bxh/Cxh in 8 and
+  16 bits, mono and stereo, signed and unsigned, pause and continue,
+  exiting auto-init, 80h's silence, F2h/F3h; recording delivers
+  silence. Creative's ADPCM -- 4, 2.6 and 2 bits, single and auto-init,
+  "with reference" (the odd commands and the auto-init ones) -- decoded
+  a byte at a time by `media/uadpcm.h`'s `uadpcm_ct_byte()`, whose steps
+  are DOSBox's measured tables as a formula (FFmpeg's `adpcm_sbpro`
+  leaves out their half step). The CT1745 mixer with the SB Pro's registers mapped onto
+  it; master, voice and FM levels apply. IRQ 7 and DMA 1 and 5 are fixed
+  (mixer 80h/81h read them, writes are ignored), and the environment
+  says so (`dos16.c`'s first environment). The machine starts at full
+  volume, as DOSBox does, not the chip's -14 dB: there is no SBSET in
+  AUTOEXEC to raise it, and a mixer reset returns there.
+- **Two 8237s** (`dma16.c`): channels 0-3 in bytes, 4-7 in words, page
+  registers, auto-init, the terminal-count status bits, and the current
+  address and count readable -- games time their double buffers on it.
+  The device pulls: nothing moves until the card takes it.
+- **The OPL3 is Nuked-OPL3** (`userland/third_party/nukedopl3`, LGPL),
+  compiled into libmedia only behind `media/uopl.h`, so w16 links it
+  from `/lib/libmedia.so` -- Indeo 3's arrangement. At 388h-38Bh and
+  220h-223h (228h/229h the OPL2 window). Its timers and status port are
+  the card's, on emulated time: every AdLib detection routine reads them.
+- **MIDI goes to a SoundFont** (`media/umidi.h`, a live port over the
+  Music player's synth and bank): an MPU-401 at 330h in UART mode, its
+  no interrupt (drivers poll; on the SB16 it shares IRQ 7, where a
+  DMA handler would take it for a block's end), and the DSP's 38h and 34h-37h
+  UART mode. Each byte renders the sound up to it first, as an OPL write
+  does, and the synth is mixed at the card's master level. The
+  MPU-401's intelligent mode acknowledges its commands (ACh's version
+  1.5, ADh's revision) but its sequencer is not built; UART mode's FFh
+  leaves without an acknowledgement, as Roland's does. What real systems
+  do: DOSBox emulates both modes and sends the bytes to FluidSynth or an
+  MT-32 emulation; NTVDM passed UART bytes to Windows' MIDI mapper; we
+  play General MIDI only, through the bank the system already has.
+- **The PC speaker** (`pc16.c`): counter 2's OUT gated by port 61h, the
+  gate restarting the count, OUT held high with the gate low in modes 2
+  and 3. Integrated over each 48 kHz frame, so a tone above what the rate
+  holds averages out, and RealSound-style pulse-width sound comes out as
+  its level; then a DC blocker, so a speaker left pushed out is silent.
+  BEL (the BIOS's teletype, so DOS's console too) is the AT BIOS's beep,
+  counter 2 at 533h (896 Hz) for 31/64 of a second, a second BEL
+  lengthening it; the program runs on meanwhile rather than waiting in
+  the BIOS, and its own write to port 61h ends the beep.
+- **Rendered by emulated time** (`audio16.c`): each emulated millisecond
+  is 48 frames, caught up to the present before every write that changes
+  a source, so a change lands within a frame. The Sound Blaster takes
+  its frames from DMA as time passes and raises its interrupt when a
+  block ends, and `pc16.c` ends a slice at that moment (`sb16_due()`). A
+  transfer remembers its stretch of time, so a frame rendered just late
+  still plays what was playing then.
+- **Time within a slice, and the bus's time.** A port read now sees the
+  CPU's steps as they happen, not the slice's start, and every port
+  access costs a microsecond's steps (three quarters for a write) --
+  DOSBox's IO delay, an ISA bus's cycle. Without the first, a loop
+  polling the OPL's status never sees its 80-microsecond timer expire.
+- **The window pushes to the sound daemon** (`dosapp16.c`): 10 ms at a
+  time, at the wall clock's pace, never padded. usnd's mixer moves a
+  pushed source into soundd's client ring as it arrives, so an empty
+  push queue is the normal state: a first build topped it up with
+  silence whenever it looked low and put gaps in the first half second
+  and a third of a second of latency after it. A chunk is dropped only
+  when the queue is past 120 ms. A program that never touches a sound
+  device opens no stream.
+- **Against the reference VM** (`tools/tests/manual/dos_sound_ref.py`,
+  local only): `sbdemo.com` on MS-DOS 6.22 with QEMU's `sb16`, `adlib`
+  and speaker agrees on the DSP's answers, the mixer's IRQ and DMA, AdLib
+  detection, the speaker's 1000 Hz, 16-bit stereo's 882 Hz and the FM's
+  440 Hz. Where it differs, QEMU departs from the hardware: its port
+  reads take no bus time (1000 reads of 388h finish in under a
+  millisecond), its 8237 leaves channel 1's terminal count out of the
+  status register after a block (Intel's datasheet: bits 0-3 latch at
+  terminal count), and it plays a 16-bit stereo block of N words for N
+  frames -- twice as long; Linux's `sb16_main.c` and DOSBox both count
+  the length in words across both channels, as we do.
+- **Not built**: the MPU-401's intelligent mode and MIDI input, E2h's
+  DMA identification (Creative's own diagnostics use it; its only source
+  is DOSBox's reverse-engineered table, GPL-2.0+, so left out), the ASP,
+  recording anything but silence, older cards (the stage 5 panel's
+  "sound card": an SB Pro or SB 2.0 by the DSP version it reports), an
+  MT-32, and a Gravis Ultrasound.
+- **Tests**: `sbdemo.com` (`userland/utils/w16/samples/dos/`, shipped)
+  in `dos16_hostcheck.py`, a part a run, its output written with `run
+  --wav` and measured -- pitch, length, peak: ADPCM's triangles to the
+  exact peak each step makes, MIDI through `toy-gm.sf2`'s flute (an
+  active-sensing byte inside a message, the note ended by running
+  status), two BELs as one beep -- and
+  `tools/w16/dos/pwmtest.asm`'s pulse-width speaker, with positive
+  controls; and `audio_test.py`'s DOS phase, the same program in w16's
+  window through soundd and QEMU's AC97, recorded on the host.
