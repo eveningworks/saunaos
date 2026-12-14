@@ -603,6 +603,18 @@ uint8_t *cpu16_ptr_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len, int 
     return p;
 }
 
+void (*cpu16_gpm_trace)(struct cpu16 *c, uint8_t n, int soft, int err);
+
+const uint8_t *cpu16_peek_lin(struct cpu16 *c, uint32_t lin, uint32_t len) {
+    if (!len || (lin & 0xFFF) + len > 0x1000) return 0;
+    if (!c->pg) return cpu16_phys_ptr(c, lin, len);
+    const uint8_t *pde = cpu16_phys_ptr(c, (c->cr3 & ~0xFFFu) + (lin >> 22) * 4, 4);
+    if (!pde || !(le32(pde) & 1)) return 0;
+    const uint8_t *pte = cpu16_phys_ptr(c, (le32(pde) & ~0xFFFu) + (lin >> 12 & 0x3FF) * 4, 4);
+    if (!pte || !(le32(pte) & 1)) return 0;
+    return cpu16_phys_ptr(c, (le32(pte) & ~0xFFFu) | (lin & 0xFFF), len);
+}
+
 const uint8_t *cpu16_peek_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len) {
     const struct cpu16_desc *d = seg_desc(c, s);
     return d && (d->kind == D_DATA || d->kind == D_CODE) && len ? seg_bytes(c, d, off, len, 0) : 0;
@@ -1845,6 +1857,7 @@ static int gpm_deliver(struct cpu16 *c, uint8_t n, uint32_t ret_ip, int32_t err,
 // #GP, its error code naming the IDT entry, which the program's #GP handler may take
 // (cpu16_gpm_exception()).
 static void gpm_int(struct cpu16 *c, uint8_t n, int soft) {
+    if (__builtin_expect(cpu16_gpm_trace != 0, 0)) cpu16_gpm_trace(c, n, soft, -1);
     if (gpm_deliver(c, n, c->ip, -1, soft) < 0 && !c->fault) {
         char why[64];
         snprintf(why, sizeof why, "INT %02Xh has no gate in the program's IDT", n);
@@ -1883,6 +1896,7 @@ int cpu16_gpm_exception(struct cpu16 *c) {
     c->fault_why[0] = 0;
     c->ip = c->fault_ip;
     c->r[R_SP].e = c->fault_sp;
+    if (__builtin_expect(cpu16_gpm_trace != 0, 0)) cpu16_gpm_trace(c, (uint8_t)k, 0, has_err ? err : -1);
     if (gpm_deliver(c, (uint8_t)k, c->ip, has_err ? err : -1, 0) == 0) {
         cpu16_pg_commit(c);                        // its frame, pushed outside an instruction
         return c->fault ? -1 : 0;

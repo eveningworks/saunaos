@@ -512,6 +512,13 @@ uint8_t *cpu16_ptr_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len, int 
 uint32_t cpu16_room(struct cpu16 *c, uint16_t sel, uint32_t off, int write);   // bytes from sel:off to its end, 0 none; no fault
 // cpu16_ptr_sreg()'s bytes to read, NULL past the segment -- and no fault: a look, not an access.
 const uint8_t *cpu16_peek_sreg(struct cpu16 *c, int s, uint32_t off, uint32_t len);
+// `len` bytes at linear `lin` through the page tables as they stand, within one page: NULL when a page
+// is not present or the bytes cross into the next. A look: no fault, no TLB entry, no A or D bit set.
+const uint8_t *cpu16_peek_lin(struct cpu16 *c, uint32_t lin, uint32_t len);
+// A WATCH ON THE PROGRAM'S OWN PROTECTED MODE AND V86 MODE (dos16_check --vxd-trace), when set: every
+// INT n (`soft` 1, IP past it) and exception (0, IP at the faulting instruction, `err` its error code or
+// -1), just before it goes through the program's IDT. A global, not a field: a snapshot holds struct cpu16.
+extern void (*cpu16_gpm_trace)(struct cpu16 *c, uint8_t n, int soft, int err);
 // A NUL-terminated string at sel:off, at most cap-1 bytes copied; -1 bad.
 int cpu16_str(struct cpu16 *c, uint16_t sel, uint16_t off, char *out, unsigned cap);
 

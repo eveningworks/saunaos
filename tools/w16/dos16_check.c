@@ -51,6 +51,9 @@
 //                                  write to the card for `voodoo-replay` (a snapshot restored meanwhile,
 //                                  the card's state as restored); --trace-3d N prints the 3D card's
 //                                  first N register and PCI configuration accesses to stderr;
+//                                  --vxd-trace prints Windows 3.x's ring 0 to stderr: each VxD
+//                                  service call site the first time it runs, each ring-0 exception,
+//                                  and registers and frames at a crash (vxd_trace());
 //                                  --no-wait-skip runs a translated wait loop's passes instead of
 //                                  passing its time idle (cpu16.h's wait_skip);
 //                                  --last prints the last-run record's
@@ -82,6 +85,47 @@
 #include "mz.h"
 
 static struct dos16 g_d;
+
+// --vxd-trace: Windows 3.x's ring 0 as it runs in a DOS window. A VxD calls VMM and other VxDs with INT 20h
+// and the service's dword after it, which VMM patches into a direct call the first time, so each call
+// SITE shows once: in order, the services a path reaches for the first time. Every ring-0 exception is
+// listed (a not-present #PF is often VMM's demand paging, handled). At Crash_Cur_VM and
+// Fatal_Error_Handler the registers, the crashed context EBP points at (Client_Reg_Struc) and the
+// frames from its EBP are printed: which code faulted, and who called it.
+// Service numbers are VMM.INC's: the device ID's high word (VMM is 1), bit 15 of the low one a jump.
+static uint32_t peek32(struct cpu16 *c, uint32_t lin) {
+    const uint8_t *p = cpu16_peek_lin(c, lin, 4);
+    return p ? (uint32_t)p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24 : 0xFFFFFFFFu;
+}
+
+static void vxd_trace(struct cpu16 *c, uint8_t n, int soft, int err) {
+    if (c->vm || c->cpl) return;
+    uint32_t eip = c->ip, base = c->rm[S_CS].lin;
+    if (!soft) {
+        fprintf(stderr, "vxd: exception %02Xh err %X at %04X:%08X cr2 %08X\n", n, (unsigned)err, c->sreg[S_CS],
+                eip, c->cr2);
+        return;
+    }
+    if (n != 0x20) return;
+    uint32_t svc = peek32(c, base + eip);
+    unsigned dev = svc >> 16, num = svc & 0x7FFF;
+    const char *name = dev != 1 ? "" : num == 0x2F ? " Crash_Cur_VM" : num == 0xBE ? " Fatal_Error_Handler" : "";
+    fprintf(stderr, "vxd: %04X:%04X%s%s at %04X:%08X\n", dev, num, svc & 0x8000 ? " (jump)" : "", name,
+            c->sreg[S_CS], eip - 2);
+    if (!*name) return;
+    static const char *const reg[8] = { "EAX", "ECX", "EDX", "EBX", "ESP", "EBP", "ESI", "EDI" };
+    fprintf(stderr, "vxd:  ");
+    for (int i = 0; i < 8; i++) fprintf(stderr, " %s %08X", reg[i], c->r[i].e);
+    // EBP holds the crashed context, VMM's Client_Reg_Struc: the faulting EIP, and its own EBP to walk.
+    static const char *const client[18] = { "EDI", "ESI", "EBP", "-", "EBX", "EDX", "ECX", "EAX", "Error", "EIP",
+                                            "CS", "EFlags", "ESP", "SS", "ES", "DS", "FS", "GS" };
+    fprintf(stderr, "\nvxd:   client:");
+    for (int i = 0; i < 18; i++) fprintf(stderr, " %s %X", client[i], peek32(c, c->r[R_BP].e + 4 * i));
+    fprintf(stderr, "\n");
+    uint32_t fp = peek32(c, c->r[R_BP].e + 8);
+    for (int i = 0; i < 12 && fp && fp != 0xFFFFFFFFu; i++, fp = peek32(c, fp))
+        fprintf(stderr, "vxd:   frame %08X returns to %08X\n", fp, peek32(c, fp + 4));
+}
 
 // dosfs16.c's seams: C: is one folder (none at all while fuzzing), Z: none -- a test never reaches
 // the host's tree.
@@ -491,6 +535,7 @@ static int run_file(int argc, char **argv) {
         else if (!strcmp(argv[i], "--cycles") && i + 1 < argc) cycles = argv[++i];   // auto, max or a count
         else if (!strcmp(argv[i], "--no-jit")) no_jit = 1;
         else if (!strcmp(argv[i], "--trace")) trace = 1;   // DOS's and DPMI's calls to stderr
+        else if (!strcmp(argv[i], "--vxd-trace")) cpu16_gpm_trace = vxd_trace;   // Windows' ring 0, to stderr
         else if (!strcmp(argv[i], "--jit-stats")) jit_stats = 1;
         else if (!strcmp(argv[i], "--last")) last = 1;
         else if (!strcmp(argv[i], "--digest")) digest = 1;   // a hash of the first megabyte at the end

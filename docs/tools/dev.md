@@ -78,6 +78,17 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   wrong check proves nothing. Exit 0 = the control fired (the test sees the break), 1 = it
   did not, 2 = the mutated tree did not build. `--build` (default `make
   iso`) for a host-only check.
+- **`dos16_build.py`** -- a fast `dos16_check` (the DOS machine on the
+  host) from the tree as it stands: `dos16_hostcheck.py`'s own sources at
+  -O2, no sanitizers, compiled in parallel into `build/dos16/` (or
+  `--out DIR`), ~3 s, the binary kept -- to run a game or Windows 3.11 by
+  hand (`dos16_check run`). `--sanitize` takes the hostcheck's flags;
+  `--no-stage` compiles a scratch edit made to the staged copy. Its
+  `--vxd-trace` prints Windows 3.x's ring 0 to stderr: each VxD service
+  call site the first time it runs (INT 20h and its dword), each ring-0
+  exception, and at `Crash_Cur_VM`/`Fatal_Error_Handler` the crashed
+  context and its callers -- how WIN386 halting at Exit Windows was
+  traced to VSHARE.386 (7d85717ea).
 - **`samba_server.py`** -- a throwaway Samba in Docker for the SMB tools
   below: shares `media` (a user, `reader`), `public` (guest) and `sealed`
   (encryption required) with deterministic files -- a 3 MiB binary, a
