@@ -614,6 +614,7 @@ Full entries: [`docs/tools/dev.md`](tools/dev.md).
 - `kdebug_bridge.py` -- Carry GDB to the kernel debugger's NETWORK transport
 - `loc.py` -- how big is this project, honestly
 - `mutate.py` -- A positive control, done safely: break the code on purpose, show the test goes red
+- `nightly_gui.sh` -- the GUI suite, once a night, on what was pushed
 - `pmon_watch.py` -- What is the guest busy doing? Every process's file, process, settings,
 - `predates.py` -- Did this failure exist before my changes? Measure it, don't guess
 - `remote.py` -- Drive a SaunaOS machine over the network: run commands, move files

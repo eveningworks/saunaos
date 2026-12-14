@@ -408,8 +408,14 @@ ambiguous between the matrix and GitHub:
   host's QEMU or CPU -- a driver, a poll loop, a timeout, a clocksource,
   DMA. A finding is a REPORT, not a blocker.
 - **GITHUB CI RUNS ON A RELEASE TAG AND ON DEMAND ONLY** (2026-08-19).
-- **`gui_regress.py` is the standard check** after touching `userland/`
-  or anything the WM draws -- always `--logs DIR`.
+- **THE GUI SUITE RUNS AT NIGHT, NOT PER CHANGE** (2026-12-14):
+  `tools/dev/nightly_gui.sh`, a systemd user timer at 03:00, runs
+  `gui_regress.py --full` on `origin/main` in a worktree of its own.
+  **A SESSION STARTS WITH `tools/dev/nightly_gui.sh --status`**; a red
+  night is the first job -- bisect the red tool alone over the night's
+  commits (`bisect_build.py`), fix it. By day preflight gates a push,
+  and a tool written or changed for the work runs by itself
+  (`gui_regress.py --only NAME --logs DIR`), never the whole suite.
   **IT SKIPS A TOOL WHOSE OBSERVED INPUTS ARE UNCHANGED SINCE IT PASSED**
   (`CACHED` in the table; each tool that runs is listed with its first
   changed input; `tools/lib/fsdeps_cache.py --why NAME [--last]`):

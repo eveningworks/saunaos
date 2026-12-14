@@ -1,0 +1,11 @@
+# 03:00 every night (picked 2026-12-14). No catch-up after a night the
+# machine was off: the next night's run covers it.
+[Unit]
+Description=SaunaOS nightly GUI suite at 03:00
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

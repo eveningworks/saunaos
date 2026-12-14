@@ -78,6 +78,16 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   wrong check proves nothing. Exit 0 = the control fired (the test sees the break), 1 = it
   did not, 2 = the mutated tree did not build. `--build` (default `make
   iso`) for a host-only check.
+- **`nightly_gui.sh`** -- the GUI suite once a night: `gui_regress.py
+  --full` on `origin/main`, in a worktree of its own
+  (`~/CodingProjects/saunaos-nightly`, or `SAUNAOS_NIGHTLY_TREE`), its
+  guests on slots 16 and up, so neither this checkout nor a session's
+  tests are touched. `--install` puts `tools/systemd/saunaos-nightly-gui.*`
+  in the user's systemd and starts the 03:00 timer; `--status` prints the
+  last night (commit, verdict, failing tools, where the logs are, kept 14
+  days under `~/.local/share/saunaos/nightly/`). Each tool's run also lands
+  in `test_history.py`. Why not per change: a kernel commit reruns all
+  ~176 tools, ~17 minutes (CLAUDE.md).
 - **`dos16_build.py`** -- a fast `dos16_check` (the DOS machine on the
   host) from the tree as it stands: `dos16_hostcheck.py`'s own sources at
   -O2, no sanitizers, compiled in parallel into `build/dos16/` (or

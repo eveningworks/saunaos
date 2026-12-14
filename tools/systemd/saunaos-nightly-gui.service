@@ -1,0 +1,10 @@
+# The GUI suite on origin/main, once a night -- installed by
+# `tools/dev/nightly_gui.sh --install`, which fills in @REPO@. Started by
+# saunaos-nightly-gui.timer; `nightly_gui.sh --status` reads its result.
+[Unit]
+Description=SaunaOS nightly GUI suite (gui_regress --full on origin/main)
+
+[Service]
+Type=oneshot
+ExecStart=@REPO@/tools/dev/nightly_gui.sh
+Nice=5

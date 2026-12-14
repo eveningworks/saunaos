@@ -93,8 +93,9 @@ reader pays for them). Each long one opens with its list of sections
    changed lines of code, review inline instead (one read of the diff;
    2026-12-10).
    **Commit locally FIRST, then gate** (2026-12-03): commit with plain
-   `git`, run `tools/runners/preflight.sh` (and `gui_regress.py --logs`
-   after anything userland or drawn) on the commit -- a red gate is
+   `git`, run `tools/runners/preflight.sh` (and the GUI tools the change
+   wrote or touched, `gui_regress.py --only NAME`; the whole suite runs
+   nightly, CLAUDE.md) on the commit -- a red gate is
    fixed with `git commit --amend`, nothing is pushed yet -- then push
    verified work to `main` without asking (tags, releases, force-pushes
    and history rewrites are confirmed first), and `update_server.py
