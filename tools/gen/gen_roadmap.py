@@ -39,6 +39,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 import gen_next_up  # noqa: E402
+import gen_section_tocs  # noqa: E402
 
 REPO = toolpath.REPO
 DOCS = os.path.join(REPO, "docs", "roadmap")
@@ -330,7 +331,7 @@ def generate():
                 moved.append(b)
                 continue
         stay.append(b)
-    details = "\n".join(tidy_blanks([l for b in stay for l in b])) + "\n"
+    details = gen_section_tocs.render_text("\n".join(tidy_blanks([l for b in stay for l in b])) + "\n")
     details_done = read(DETAILS_DONE) if os.path.exists(DETAILS_DONE) else DETAILS_DONE_PREAMBLE
     # Flat: a moved block is one `###` entry (what check_docs checks),
     # never a child of the block before it; a title already there (the
@@ -348,7 +349,10 @@ def generate():
         if head.startswith("### "):
             by_title[key] = blk
         out_blocks.append(blk)
-    details_done = "\n".join(tidy_blanks([l for blk in out_blocks for l in [""] + blk])) + "\n"
+    details_done = "\n".join(tidy_blanks([l for blk in out_blocks for l in [""] + blk])).lstrip("\n") + "\n"
+    # Over 150 KB it carries a list of its sections; gen_section_tocs.py
+    # renders it, so the two tools agree whichever wrote the file last.
+    details_done = gen_section_tocs.render_text(details_done)
 
     # 3. pointers to the done half, and the table.
     anchors = done_anchors(done, order)

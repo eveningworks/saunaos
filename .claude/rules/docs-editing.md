@@ -46,6 +46,11 @@ Moved verbatim from the root CLAUDE.md (2026-10-23); it loads only when a matchi
   when a stage lands, then `tools/gen/gen_design_index.py --write`
   (`docs/design/README.md` is generated from it).
 
+- **A BIG FILE NEEDS A LIST**: a tracked `.md` over 150 KB opens with a
+  generated list of its sections (`tools/gen/gen_section_tocs.py
+  --write`), so it is read by `head` + grep, never whole; `check_docs.py`
+  fails one without. Past that size, prefer splitting it by topic.
+
 - **A new convention goes in `docs/conventions/<area>.md`, opening with
   its BOLD HEADLINE** (a top-level `- **...**` bullet, or a `## ` section),
   then `tools/gen/gen_conventions_index.py --write` -- the area file's

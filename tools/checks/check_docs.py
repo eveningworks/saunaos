@@ -537,6 +537,23 @@ def check_section_tocs_are_current(problems):
                         "run tools/gen/gen_section_tocs.py --write")
 
 
+BIG_DOC_BYTES = 150 * 1024
+LIST_MARKER = re.compile(r"^<!-- (HEADLINES|SECTIONS|ENTRIES): generated", re.M)
+
+
+def check_big_docs_have_a_list(problems):
+    """A tracked .md over 150 KB opens with a generated list of what is in
+    it -- gen_section_tocs.py's, or the conventions' or decisions' own --
+    so it is read by `head` and a grep, never whole."""
+    tracked = subprocess.check_output(["git", "ls-files", "*.md"], cwd=REPO, text=True)
+    for rel in tracked.split("\n"):
+        path = os.path.join(REPO, rel)
+        if rel and os.path.isfile(path) and os.path.getsize(path) > BIG_DOC_BYTES \
+                and not LIST_MARKER.search(read(rel)):
+            problems.append(f"{rel}: {os.path.getsize(path) // 1024} KB and no generated list of "
+                            f"its sections -- run tools/gen/gen_section_tocs.py --write")
+
+
 def check_toolkit_index_is_current(problems):
     """docs/reference/toolkit.md is generated from the ring-3 toolkit headers' top
     comments. Stale, it hides exactly the helper a session was about to
@@ -946,6 +963,7 @@ def main():
                   check_next_up_is_current,
                   check_design_index_is_current,
                   check_section_tocs_are_current,
+                  check_big_docs_have_a_list,
                   check_broken_lists_are_one_line,
                   check_track_status_lines,
                   check_conventions_index_is_current,

@@ -693,7 +693,7 @@ Full entries: [`docs/tools/gen.md`](tools/gen.md).
 - `gen_next_up.py` -- regenerate the "Next up" section of docs/roadmap/roadmap.md
 - `gen_roadmap.py` -- keep docs/roadmap/roadmap.md to the work NOT yet built
 - `gen_saver_thumbs.py` -- Draw each screensaver's gallery picture: data/wm/savers/<name>.jpg
-- `gen_section_tocs.py` -- a list of its `## ` sections at the top of each long reference file
+- `gen_section_tocs.py` -- a list of its sections at the top of each skill reference and each doc over 150 KB
 - `gen_sf2.py` -- the built-in General MIDI SoundFont, toy-gm.sf2
 - `gen_signames.py` -- signames.c for the dash port, from SAUNAOS's signal numbers
 - `gen_syms.py` -- Bake the kernel's function symbol table into the image, for panics

@@ -59,11 +59,18 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   own prose and stage headings say which stages). `check_docs.py` runs
   `--check`: a stale index or a doc without a valid line fails. Python's
   PEP 0, generated from each PEP's Status header, is the shape.
-- **`gen_section_tocs.py`** -- the list of `## ` sections at the top of
-  each skill reference with ten or more (`.claude/skills/saunaos-feature-workflow/references/`),
-  between two markers, titles only: those files are read a section at a
-  time and some pass 100 KB. `--write` after adding or renaming a section;
-  `check_docs.py` runs `--check`.
+- **`gen_section_tocs.py`** -- the list of sections at the top of a long
+  doc, between two markers, titles only: each skill reference with ten or
+  more `## ` sections (`.claude/skills/saunaos-feature-workflow/references/`),
+  and EVERY tracked `.md` over 150 KB that carries no other generated list
+  (the conventions' HEADLINES, the decisions' ENTRIES) -- its `## `
+  headings, else its `### ` ones, else its top-level `- **name**` bullets
+  (`docs/tools/tests-gui.md`). A big file is read by `head` + grep, never
+  whole. The size is measured without the block; the block goes under the
+  title, after a design doc's `**Status:**` line. `gen_roadmap.py` runs
+  `roadmap-details-done.md` through the same `render_text()`. `--write`
+  after adding or renaming a section; `check_docs.py` runs `--check`, and
+  fails a big file with no list at all.
 - **`gen_roadmap.py`** -- keeps `docs/roadmap/roadmap.md` to the work NOT yet
   built. `--write` moves every ticked (`- [x]`) item to
   `docs/roadmap/roadmap-done.md` under the same `##`/`###` headings, moves the
