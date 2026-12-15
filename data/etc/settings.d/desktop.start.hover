@@ -10,3 +10,4 @@ Description=Pointing at a folder opens it without a click
 Order=50
 Choice.off=Off
 Choice.on=On
+Section=Menu

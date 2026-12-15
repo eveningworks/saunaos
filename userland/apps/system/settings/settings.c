@@ -10,15 +10,18 @@
 // registered anywhere appears here, on the right page, with a
 // description and readable choice names, with no edit to this code.
 //
-// THE SHAPE: a searchable sidebar of categories and their pages, and the
-// page as a column of cards -- one per setting, its control on the right
-// (Windows 11, GNOME, Plasma 6). CHANGES ARE STAGED, KDE's model: the
-// footer counts what is not applied yet and holds Reset and Apply, and
-// leaving a page with changes asks first. docs/decisions.md has why.
+// THE SHAPE: a searchable sidebar of categories, the open one's pages
+// under it, and the page under a fixed header as a column of cards -- one
+// per setting or one per Section=, its control on the right (Windows 11,
+// GNOME, Plasma 6). CHANGES ARE STAGED, KDE's model: a floating bar counts
+// what is not applied yet and holds Reset and Apply while there is any,
+// and leaving a page with changes asks first. docs/decisions.md has why.
 //
 // This file is the app -- callbacks, navigation, the root layout; the
 // rest is userland/apps/system/settings/ (settings_internal.h names the parts).
 #include "apps/system/settings/settings_internal.h"
+#include "ui/uui_toast.h"
+#include "ui/uui_anim.h"   // uui_anim_ms(): the toast's rise, at the desktop's speed
 
 struct uui_sidebar g_tree;   // set_registry.c rebuilds its rows
 
@@ -33,12 +36,20 @@ static int g_stale;
 static int g_report_sidebar;   // the next frame reports the sidebar (on_draw)
 
 static struct uui_dialog g_ask;
+// What Apply, Reset and the page's own buttons said: a toast over the
+// page's foot, gone after a few seconds or on another page.
+static struct uui_toast g_toast;
+static unsigned long long g_toast_until;
+#define TOAST_NS (4000ull * 1000000ull)
 
 static int search_open_due(void);
 
 static int on_tick(struct uapp *a) {
-    (void)a;
     if (search_open_due()) return 1;
+    if (g_toast.shown && sys_monotonic_ns() >= g_toast_until) {
+        uui_toast_hide(&g_toast);
+        uapp_redraw(a);
+    }
     if (g_show_sysinfo && sysinfo_tick()) return 1;
     int clock = clock_tick();   // the live clock's second moved
     clock |= kbd_tick();        // Try it took or left focus
@@ -63,21 +74,21 @@ static int on_tick(struct uapp *a) {
 
 // --- layout -----------------------------------------------------------
 //
-//   +----------------+-------------------------------------------+
-//   | [Find a set..] |  Mouse                                    |
-//   | INPUT          |  +-------------------------------------+  |
-//   |   Mouse        |  | Acceleration           [==o] On     |  |
-//   |   Keyboard     |  +-------------------------------------+  |
-//   | APPEARANCE     |  | Cursor size   [Normal|Large|Huge]   |  |
-//   |   Fonts        |  +-------------------------------------+  |
-//   +----------------+-------------------------------------------+
-//   | 1 change not applied                      [Reset] [Apply] |
-//   +------------------------------------------------------------+
+//   +-----------------+------------------------------------------+
+//   | [Find a set..]  |  Input > Mouse                           |
+//   | [] Display      |  How the pointer looks and how it moves  |
+//   | [] Input      v |  +------------------------------------+  |
+//   |  | Mouse        |  | Acceleration          [==o] On     |  |
+//   |    Keyboard     |  +------------------------------------+  |
+//   | [] Power        |    ( * 1 change not applied [Reset][Apply] )
+//   +-----------------+------------------------------------------+
 //
-// THE PAGE SCROLLS; THE SIDEBAR AND THE FOOTER DO NOT. uui_layout
+// THE PAGE SCROLLS; THE SIDEBAR AND THE HEADER DO NOT. uui_layout
 // overflows rather than shrinking, so anything that must stay reachable
 // stays outside the scrolled page (CLAUDE.md). The sidebar scrolls
-// itself: one scroll region per page.
+// itself: one scroll region per page. The Apply bar floats over the
+// page's foot, an item of its own after the layout, shown only while
+// something is staged; the page ends in room for it.
 
 static struct uui_textbox g_search;
 static struct uui_item ITEMS_LEFT[2];
@@ -85,11 +96,19 @@ static struct uui_layout LEFT_LAYOUT;
 static struct uui_item ITEMS_BODY[3];
 static struct uui_layout BODY_LAYOUT;
 
-static struct uui_label  g_footer;
-static char g_footer_text[sizeof g_status];
+// THE HEADER, chrome over the page's scroll view: "Category >" in grey,
+// the page's name large, its description under them.
+static struct uui_custom g_crumb_chev;
+static struct uui_item ITEMS_HEADLINE[3];
+static struct uui_layout HEADLINE;
+static struct uui_item ITEMS_RIGHT[3];
+static struct uui_layout RIGHT_LAYOUT;
+
+// The floating Apply bar and what it says.
+static struct uui_changebar g_bar;
+static char g_bar_text[sizeof g_status];
 static struct uui_button g_reset, g_apply;
-static struct uui_item ITEMS_FOOTER[3];
-static struct uui_layout FOOTER_LAYOUT;
+
 
 // The sidebar's width is the user's, dragged. Persisted in this app's
 // own /etc/<app_id>.conf -- this window's furniture, not a setting.
@@ -97,14 +116,16 @@ static struct uui_layout FOOTER_LAYOUT;
 #define SIDE_SPLIT_DEFAULT 200
 
 static struct uui_splitter g_side_split;
-static struct uui_item ITEMS[2];
+static struct uui_item ITEMS[1];
 static struct uui_layout LAYOUT;
-// What the router sees: the laid-out window, and the question on top of
-// it -- LAST, because the router asks the last item first.
-static struct uui_item ROOT[2];
+// What the router sees: the laid-out window, the Apply bar over it, and
+// the question on top of both -- LAST, because the router asks the last
+// item first.
+static struct uui_item ROOT[3];
+#define ROOT_BAR 1
 
 // The ring's two ends: search and sidebar before the page's controls,
-// the footer's buttons after them (set_page.c fills the middle).
+// the Apply bar's buttons after them (set_page.c fills the middle).
 //
 // FOCUS SURVIVES THE REBUILD when its widget is still in the ring: the
 // ring is rebuilt on every relayout, and typing into the search box
@@ -134,10 +155,23 @@ void focus_ring_close(void) {
 
 static void report_rows(void);
 
+// THE OPEN CATEGORY FOLLOWS THE OPEN PAGE: its pages are listed, every
+// other category's are not. The sidebar is rebuilt only when that moves.
+static void open_category_of(int node_id) {
+    const char *cat = node_category(node_id);
+    if (!strcmp(cat, g_open_cat)) return;
+    strlcpy(g_open_cat, cat, sizeof g_open_cat);
+    rebuild_sidebar();
+    report_rows();
+}
+
 static void navigate(int node_id) {
     int was = g_page_group;
     users_forget();
     g_page_node = node_id;
+    open_category_of(node_id);
+    uui_sidebar_select_id(&g_tree, node_id);
+    uui_toast_hide(&g_toast);
     // New cards: the previous fit says nothing about them.
     g_prose_fitted = 0;
     g_prose_fit_w = 0;
@@ -148,13 +182,12 @@ static void navigate(int node_id) {
         g_show_remote = 0;
         g_page_group = -1;
         g_slot_count = 0;
-        strlcpy(g_page_title_text, "Adapters", sizeof g_page_title_text);
+        page_heading("Network", "Adapters");
         strlcpy(g_page_desc_text, "Each network card's link settings. A change applies at once and is "
                 "kept for that card.", sizeof g_page_desc_text);
-        strlcpy(g_status, "Network adapters", sizeof g_status);
         adapters_load();
         relayout_page();
-        ulogf("settings: page %s slots 0 advanced 0 captions 0 disabled 0\n", g_page_title_text);
+        ulogf("settings: page Adapters slots 0 advanced 0 captions 0 disabled 0\n");
     } else if (node_id == NODE_REMOTE) {
         g_show_sysinfo = 0;
         g_show_startup = 0;
@@ -162,13 +195,12 @@ static void navigate(int node_id) {
         g_show_remote = 1;
         g_page_group = -1;
         g_slot_count = 0;
-        strlcpy(g_page_title_text, "Remote Desktop", sizeof g_page_title_text);
+        page_heading("Network", "Remote Desktop");
         strlcpy(g_page_desc_text, "Let another computer see this screen and use its keyboard and "
                 "mouse -- for everyone on this computer.", sizeof g_page_desc_text);
-        strlcpy(g_status, "Remote Desktop", sizeof g_status);
         remote_load();
         relayout_page();
-        ulogf("settings: page %s slots 0 advanced 0 captions 0 disabled 0\n", g_page_title_text);
+        ulogf("settings: page Remote Desktop slots 0 advanced 0 captions 0 disabled 0\n");
     } else if (node_id == NODE_STARTUP) {
         g_show_adapters = 0;
         g_show_remote = 0;
@@ -176,13 +208,12 @@ static void navigate(int node_id) {
         g_show_startup = 1;
         g_page_group = -1;
         g_slot_count = 0;
-        strlcpy(g_page_title_text, "Boot menu", sizeof g_page_title_text);
+        page_heading("System", "Boot menu");
         strlcpy(g_page_desc_text, "GRUB's boot menu on this machine. Changes are saved at once.",
                 sizeof g_page_desc_text);
-        strlcpy(g_status, "The boot menu", sizeof g_status);
         startup_load();
         relayout_page();
-        ulogf("settings: page %s slots 0 advanced 0 captions 0 disabled 0\n", g_page_title_text);
+        ulogf("settings: page Boot menu slots 0 advanced 0 captions 0 disabled 0\n");
     } else if (node_id == NODE_SYSINFO) {
         g_show_adapters = 0;
         g_show_remote = 0;
@@ -190,15 +221,14 @@ static void navigate(int node_id) {
         g_show_sysinfo = 1;
         g_page_group = -1;
         g_slot_count = 0;
-        strlcpy(g_page_title_text, "System Information", sizeof g_page_title_text);
-        g_page_desc_text[0] = '\0';
-        strlcpy(g_status, "About this machine", sizeof g_status);
+        page_heading("About", "System Information");
+        strlcpy(g_page_desc_text, "This computer, its hardware and the system it runs",
+                sizeof g_page_desc_text);
         sysinfo_load();
         relayout_page();
         // Reported like any other page, or a test that opened it has
         // nothing to confirm it by.
-        ulogf("settings: page %s slots 0 advanced 0 captions 0 disabled 0\n",
-              g_page_title_text);
+        ulogf("settings: page System Information slots 0 advanced 0 captions 0 disabled 0\n");
     } else if (node_id >= NODE_GROUP_BASE) {
         open_group(node_id - NODE_GROUP_BASE);
     }
@@ -238,7 +268,6 @@ static void ask_leave(struct uapp *a, int node) {
 
 static void leave(struct uapp *a) {
     if (g_pending_quit) { uapp_quit(a, 0); return; }
-    uui_sidebar_select_id(&g_tree, g_pending_node);
     navigate(g_pending_node);
 }
 
@@ -264,7 +293,11 @@ static void search_changed(void) {
     if (!strcmp(q, g_filter)) return;
     strlcpy(g_filter, q, sizeof g_filter);
     rebuild_sidebar();
+    // The open page while it is still listed; else the first row, and a
+    // category's row means its first page.
     int sel = uui_sidebar_selected_id(&g_tree);
+    if (sel >= NODE_CATEGORY_BASE && sel < NODE_GROUP_BASE)
+        sel = category_first_page(node_category(sel));
     g_search_target = -1;
     if (sel >= 0 && sel != g_page_node && !page_dirty()) {
         g_search_target = sel;
@@ -313,6 +346,13 @@ static void on_widget(struct uapp *a, int id, int reason) {
     // act too; a motion never stages -- hovering across a list once wrote
     // /etc on every pixel. The divider is the exception: it follows the
     // drag live, and only its /etc write waits for the release.
+    // A SLIDER'S READOUT FOLLOWS THE DRAG; its value stages on release.
+    if (id >= ID_CONTROL_BASE && id < ID_CONTROL_BASE + PAGE_MAX && reason == UUI_REASON_MOTION &&
+        g_slot[id - ID_CONTROL_BASE].kind == CTRL_SCALE) {
+        scale_text(&g_slot[id - ID_CONTROL_BASE]);
+        uapp_redraw(a);
+        return;
+    }
     if (id != ID_SIDE_SPLIT &&
         reason != UUI_REASON_RELEASE && reason != UUI_REASON_KEY) return;
 
@@ -340,7 +380,20 @@ static void on_widget(struct uapp *a, int id, int reason) {
     case ID_TREE: {
         // The sidebar hands back the APP's id, not a row.
         int to = uui_sidebar_selected_id(&g_tree);
-        if (to < 0 || to == g_page_node) break;
+        int act = g_tree.activated;
+        g_tree.activated = 0;
+        // A CATEGORY'S ROW OPENS ITS FIRST PAGE -- except one the arrow
+        // keys merely arrive at while it is open, so Up can walk past it
+        // to the category above (Enter still opens it).
+        if (to >= NODE_CATEGORY_BASE && to < NODE_GROUP_BASE) {
+            const char *cat = node_category(to);
+            if (reason == UUI_REASON_KEY && !act && !strcmp(cat, g_open_cat)) break;
+            to = category_first_page(cat);
+        }
+        if (to < 0 || to == g_page_node) {
+            uui_sidebar_select_id(&g_tree, g_page_node);
+            break;
+        }
         if (page_dirty()) {
             // The selection stays on the page being left until answered.
             uui_sidebar_select_id(&g_tree, g_page_node);
@@ -372,7 +425,8 @@ static void on_widget(struct uapp *a, int id, int reason) {
         report_rows();
         break;
     case ID_ADVANCED:
-        g_show_advanced = g_advanced_cb.checked;
+        if (g_show_advanced == g_advanced_exp.open) break;
+        g_show_advanced = g_advanced_exp.open;
         if (g_page_group >= 0) open_group(g_page_group);
         break;
     default:
@@ -381,7 +435,7 @@ static void on_widget(struct uapp *a, int id, int reason) {
     uapp_redraw(a);
 }
 
-// The buttons: the footer's Reset and Apply, and the page's own (Test,
+// The buttons: the Apply bar's Reset and Apply, and the page's own (Test,
 // Settings..., Change..., System Information's two). Their codes are their
 // ids.
 static void on_action(struct uapp *a, int code) {
@@ -516,7 +570,7 @@ static void report_controls(void) {
     ulogf("settings: opts_button %d %d %d %d opts %d\n",
           g_opts_btn.x, g_opts_btn.y, g_opts_btn.w, g_opts_btn.h, g_saver.opt_count);
     ulogf("settings: advanced_toggle %d %d %d %d shown %d\n",
-          g_advanced_cb.x, g_advanced_cb.y, g_advanced_cb.w, g_advanced_cb.h,
+          g_advanced_exp.x, g_advanced_exp.y, g_advanced_exp.w, g_advanced_exp.h,
           g_advanced_has);
 }
 
@@ -526,41 +580,65 @@ static void report_controls(void) {
 // LAYOUT placed, never from the page's own top.
 static void on_draw_over(struct uapp *a, struct uapp_draw *d) {
     struct ugfx_surface *s = uapp_surface(d);
-    (void)a;
     int pad = ugfx_char_w();
-    int top = g_page_title.y + g_page_title.h + pad / 2;
-    if (top < PAGE_SCROLL.y + pad) top = PAGE_SCROLL.y + pad; // before the first layout
-    int avail = PAGE_SCROLL.y + PAGE_SCROLL.h - top - pad;
-
-    (void)avail;
     if (g_setting_count == 0 && !g_show_sysinfo)
-        ugfx_draw_string_clipped(s, PAGE_SCROLL.x + pad, top, PAGE_SCROLL.w - 2 * pad,
+        ugfx_draw_string_clipped(s, PAGE_SCROLL.x + pad, PAGE_SCROLL.y + pad, PAGE_SCROLL.w - 2 * pad,
                                   "No settings are registered.", UTHEME_TEXT, UTHEME_PANEL_BG);
+    // Over the page's foot, above the Apply bar when that is showing.
+    if (g_toast.shown) {
+        int foot = ROOT[ROOT_BAR].hidden ? PAGE_SCROLL.y + PAGE_SCROLL.h : g_bar.y;
+        if (uui_toast_draw(s, &g_toast, PAGE_SCROLL.x, PAGE_SCROLL.y, PAGE_SCROLL.w,
+                           foot - PAGE_SCROLL.y - pad / 2, sys_monotonic_ns()))
+            uapp_redraw(a);
+    }
     report_controls();
 }
 
-// The footer says what is pending, or what last happened; Reset and Apply
-// are live only while something is staged.
-static void update_footer(void) {
-    int n = page_changes(), adm = page_admin_changes();
-    if (page_admin_pending()) strlcpy(g_footer_text, g_status, sizeof g_footer_text);
-    else if (n) snprintf(g_footer_text, sizeof g_footer_text, "%d change%s not applied%s",
-                         n, n == 1 ? "" : "s", adm ? " -- for everyone on this computer" : "");
-    else strlcpy(g_footer_text, g_status, sizeof g_footer_text);
-    g_reset.disabled = g_apply.disabled = !n || page_admin_pending();
+// THE APPLY BAR is there while something is staged or a machine-wide
+// Apply waits on its prompt, centred over the page's foot at its natural
+// width (narrowed to the page when that is less). What last happened goes
+// up as a toast and is consumed.
+static void update_bar(struct uapp *a) {
+    int n = page_changes(), adm = page_admin_changes(), wait = page_admin_pending();
+    if (wait) strlcpy(g_bar_text, "Asking for administrator rights...", sizeof g_bar_text);
+    else snprintf(g_bar_text, sizeof g_bar_text, "%d change%s not applied%s",
+                  n, n == 1 ? "" : "s", adm ? " -- for everyone on this computer" : "");
+    g_reset.disabled = g_apply.disabled = !n || wait;
     // "Apply..." when it asks for administrator rights first (Windows' shield
     // buttons say so with the shield; the ellipsis is a further step).
     g_apply.label = adm ? "Apply..." : "Apply";
+    int show = n > 0 || wait;
+    if (ROOT[ROOT_BAR].hidden == show) {
+        ROOT[ROOT_BAR].hidden = !show;
+        ulogf("settings: apply bar %s\n", show ? "shown" : "hidden");
+    }
+    page_bar_room(show);
+    if (show) {
+        int bw, bh;
+        uui_changebar_ops.natural_size(&g_bar, &bw, &bh);
+        if (bw > PAGE_SCROLL.w) bw = PAGE_SCROLL.w;
+        uui_changebar_ops.set_geometry(&g_bar, PAGE_SCROLL.x + (PAGE_SCROLL.w - bw) / 2,
+                                       PAGE_SCROLL.y + PAGE_SCROLL.h - bh, bw, bh);
+    }
+    if (wait && !strcmp(g_status, g_bar_text)) g_status[0] = '\0';   // the bar says it already
+    if (g_status[0]) {
+        uui_toast_show(&g_toast, g_status, uui_anim_ms(150), sys_monotonic_ns());
+        ulogf("settings: toast %s\n", g_status);
+        g_status[0] = '\0';
+        g_toast_until = sys_monotonic_ns() + TOAST_NS;
+        uapp_redraw(a);
+    }
 }
 
 static void on_draw(struct uapp *a, struct uapp_draw *d) {
     (void)d;
-    update_footer();
+    update_bar(a);
     uapp_log_layout(a, "settings");   // search, tree, split, page, reset, apply
     // Fit the cards at the width they were laid out at, again whenever
     // that width CHANGES (a resize) -- and not on a steady frame, which
     // would relayout under the user and lose the scroll position.
-    int fit_w = g_slot_count > 0 ? g_slot[0].row.w : g_page_desc.w;
+    // The cards' width and the header description's: either can move.
+    int fit_w = (g_slot_count > 0 ? g_slot[0].row.w : PAGE_SCROLL.w) + g_page_desc.w;
     //
     // ONE MORE FRAME AFTER ANY FIT, changed or not: this frame's layout
     // runs AFTER on_draw and can move the width again (the page gaining a
@@ -569,6 +647,20 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
         g_prose_fitted = 1;
         g_prose_fit_w = fit_w;
         refit_prose();
+        uapp_redraw(a);
+    }
+    // THE HEADER'S PARTS TAKE NO ROOM WHEN THEY HAVE NOTHING TO SAY, and
+    // the description as many rows as it wraps to -- the window's layout
+    // run again when either moves, since the page's relayout leaves the
+    // header where it was.
+    static int last_desc_rows = -1;
+    int no_crumb = !g_page_crumb_text[0], no_desc = !g_page_desc_text[0];
+    if (ITEMS_HEADLINE[0].hidden != no_crumb || ITEMS_RIGHT[1].hidden != no_desc ||
+        g_page_desc.rows != last_desc_rows) {
+        ITEMS_HEADLINE[0].hidden = ITEMS_HEADLINE[1].hidden = no_crumb;
+        ITEMS_RIGHT[1].hidden = no_desc;
+        last_desc_rows = g_page_desc.rows;
+        apply_split(a);
         uapp_redraw(a);
     }
     // NOTHING IS PAINTED HERE: on_draw runs BEFORE the widgets, which
@@ -585,10 +677,13 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
         int x = 0, y = 0, w = 0, h = 0;
         if (f && f->ops->bounds) f->ops->bounds(f->widget, &x, &y, &w, &h);
         for (int i = 0; f && i < g_slot_count; i++)
-            if (g_slot[i].row.control.widget == f->widget) {
+            if (g_slot[i].row.control.widget == f->widget ||
+                (g_slot[i].kind == CTRL_SCALE && &g_slot[i].scale == f->widget)) {   // a slider's row holds its layout
                 y = g_slot[i].row.y;
                 h = g_slot[i].row.h;
             }
+        // CLEAR OF THE APPLY BAR, which floats over the page's foot.
+        if (h > 0 && !ROOT[ROOT_BAR].hidden) h += g_bar.h;
         if (f && f->widget != &g_reset && f->widget != &g_apply && h > 0 &&
             uui_scrollview_reveal(&PAGE_SCROLL, y, h))
             uapp_redraw(a);
@@ -615,11 +710,11 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
               g_si_debug_cb.y, g_si_debug_cb.w, g_si_debug_cb.h, g_si_debug_cb.checked);
     }
 
-    // The footer buttons move when the WINDOW does change size -- the WM
-    // fits a new window into the work area after it opens -- so they are
-    // re-reported then, not only from on_open().
+    // The bar's buttons move when it appears and when the WINDOW changes
+    // size -- the WM fits a new window into the work area after it opens --
+    // so they are re-reported then, not only from on_open().
     static int last_apply_x = -1, last_apply_y = -1;
-    if (g_apply.x != last_apply_x || g_apply.y != last_apply_y) {
+    if (!ROOT[ROOT_BAR].hidden && (g_apply.x != last_apply_x || g_apply.y != last_apply_y)) {
         last_apply_x = g_apply.x;
         last_apply_y = g_apply.y;
         uapp_logf_layout("settings: layout button apply %d %d %d %d\n",
@@ -640,7 +735,10 @@ static void on_font(struct uapp *a) { apply_split(a); }
 
 // Every visible sidebar row, with the y a click should land on --
 // reported by the app, not re-derived in Python. `depth` is 0 for a
-// heading and 1 for a page; the label is LAST, since it may hold spaces.
+// category's row and 1 for a page under one; the label is LAST, since it
+// may hold spaces. Then each category row's chevron -- `open` 1 listing
+// its pages, 0 not, -1 none -- and every page of every category, listed
+// or not, so a test can find which category to open for a page.
 static void report_rows(void) {
     int rh = uui_sidebar_row_h(&g_tree);
     for (int r = 0; r < g_node_count; r++)
@@ -648,6 +746,17 @@ static void report_rows(void) {
               r, g_nodes[r].id, g_tree.y + r * rh + rh / 2,
               g_nodes[r].kind == UUI_SIDEBAR_ITEM ? 1 : 0,
               g_nodes[r].label ? g_nodes[r].label : "-");
+    for (int r = 0; r < g_node_count; r++)
+        if (g_nodes[r].kind == UUI_SIDEBAR_TOP)
+            ulogf("settings: rowstate %d open %d\n", r,
+                  g_nodes[r].expander ? g_nodes[r].expander == UUI_SIDEBAR_EXPANDED : -1);
+    int ids[64];
+    const char *labels[64];
+    for (int c = 0; c < g_navcat_count; c++) {
+        int n = category_pages(g_navcat[c], ids, labels, 64);
+        for (int k = 0; k < n && k < 64; k++)
+            ulogf("settings: navpage id %d in %s | %s\n", ids[k], g_navcat[c], labels[k]);
+    }
 }
 
 static void on_open(struct uapp *a) {
@@ -697,19 +806,21 @@ static void on_size(int *w, int *h) {
         // The sidebar has already chosen its first ITEM (row 0 is a
         // heading, which names no page).
         int g = g_open_setting ? group_of_setting(g_open_setting) : -1;
+        int to = -1;
         if (g >= 0) {
             // Listed while open even when it is a hidden debugging page.
             g_page_group = g;
-            rebuild_sidebar();
-            uui_sidebar_select_id(&g_tree, NODE_GROUP_BASE + g);
+            to = NODE_GROUP_BASE + g;
         }
         // "bootmenu" names set_startup.c's page, which holds no setting.
-        if (g_open_setting && !strcmp(g_open_setting, "bootmenu"))
-            uui_sidebar_select_id(&g_tree, NODE_STARTUP);
-        if (g_open_setting && !strcmp(g_open_setting, "adapters"))   // set_network.c's
-            uui_sidebar_select_id(&g_tree, NODE_ADAPTERS);
-        if (g_open_setting && !strcmp(g_open_setting, "remotedesktop"))   // set_remote.c's
-            uui_sidebar_select_id(&g_tree, NODE_REMOTE);
+        if (g_open_setting && !strcmp(g_open_setting, "bootmenu")) to = NODE_STARTUP;
+        if (g_open_setting && !strcmp(g_open_setting, "adapters")) to = NODE_ADAPTERS;   // set_network.c's
+        if (g_open_setting && !strcmp(g_open_setting, "remotedesktop")) to = NODE_REMOTE; // set_remote.c's
+        if (to >= 0) {
+            strlcpy(g_open_cat, node_category(to), sizeof g_open_cat);
+            rebuild_sidebar();
+            uui_sidebar_select_id(&g_tree, to);
+        }
         // FOUND BEFORE THE FIRST PAGE OPENS, so the page shown is the
         // first match rather than the default one, waiting on a pause in
         // typing that is not coming.
@@ -720,13 +831,18 @@ static void on_size(int *w, int *h) {
             g_search_target = -1;
             if (g_app) uapp_set_tick(g_app, SETTINGS_TICK_MS);
         }
-        if (g_node_count > 0) navigate(uui_sidebar_selected_id(&g_tree));
+        // The first row is a category's; its first page is the one opened.
+        int first = uui_sidebar_selected_id(&g_tree);
+        if (first >= NODE_CATEGORY_BASE && first < NODE_GROUP_BASE)
+            first = category_first_page(node_category(first));
+        if (g_node_count > 0 && first >= 0) navigate(first);
     }
     // Font-derived, so HERE rather than in main(): ugfx_char_h() is 0
     // until uapp_run() has fetched the font.
-    g_advanced_cb.size = ugfx_char_h();
     g_si_debug_cb.size = ugfx_char_h();
-    g_page_title.font = ugfx_font_session(UGFX_FONT_BOLD);
+    g_page_title.font = ugfx_font_title();
+    g_crumb_chev.w = ugfx_char_h();
+    g_crumb_chev.h = ugfx_char_h();
     remote_fonts();
 
     // Wide enough for a card's text beside its control, tall enough that
@@ -735,21 +851,33 @@ static void on_size(int *w, int *h) {
     *h = ugfx_char_h() * 44;
 }
 
+// The breadcrumb's ">" between the category and the page's name.
+static void draw_crumb_chevron(struct ugfx_surface *s, const struct uui_custom *c) {
+    if (g_page_crumb_text[0])
+        uui_draw_chevron(s, c->x + c->w / 2, c->y + c->h / 2, c->h / 2, 0,
+                         utheme_current()->text_muted);
+}
+
 int main(int argc, char **argv) {
     if (argc > 2 && !strcmp(argv[1], "--find")) g_open_find = argv[2];
     else if (argc > 1) g_open_setting = argv[1];
     uui_sidebar_init(&g_tree, 0, 0, 0, 0, g_nodes, 0);
     g_tree.bg = UUI_ROLE(panel_bg);
     g_tree.fg = UUI_ROLE(text);
-    // The page you are on, in the accent -- as Device Manager's tree.
-    g_tree.sel_bg = UUI_ROLE(accent);
-    g_tree.sel_fg = UUI_ROLE(accent_text);
+    // Windows 11 Settings' navigation: the page you are on a soft fill
+    // with the accent pill at its edge.
+    g_tree.navview = 1;
+    g_tree.enter_activates = 1;   // Enter opens a category or page
 
     uui_textbox_init(&g_search, "");
     g_search.placeholder = "Find a setting";
 
     uui_label_init(&g_page_title, g_page_title_text);
+    uui_label_init(&g_page_crumb, g_page_crumb_text);
+    g_page_crumb.dim = 1;
+    g_crumb_chev = (struct uui_custom){ .draw = draw_crumb_chevron };
     uui_label_init(&g_page_desc, g_page_desc_text);
+    g_page_desc.dim = 1;
     uui_label_set_wrap(&g_page_desc, 1); // grown per text by fit_rows()
     for (int i = 0; i < PAGE_MAX; i++) {
         g_slot[i].setting = -1;
@@ -767,8 +895,7 @@ int main(int argc, char **argv) {
     uui_button_init(&g_opts_btn, 0, 0, 0, 0, "Settings...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_OPTS);
     uui_button_init(&g_opts_ok, 0, 0, 0, 0, "OK", UUI_ROLE(control_bg), UUI_ROLE(text), ID_OPTS_OK);
     uui_button_init(&g_opts_cancel, 0, 0, 0, 0, "Cancel", UUI_ROLE(control_bg), UUI_ROLE(text), ID_OPTS_CANCEL);
-    uui_checkbox_init(&g_advanced_cb, 0, 0, 0, "Show advanced settings",
-                       UUI_ROLE(panel_bg), UUI_ROLE(text));
+    uui_expander_init(&g_advanced_exp, "Advanced", 0, 0);
     uui_dialog_init(&g_ask);
     sysinfo_init();
     clock_init();
@@ -784,11 +911,18 @@ int main(int argc, char **argv) {
     // Apply is the PRIMARY action, so it wears the accent.
     uui_button_init(&g_reset, 0, 0, 0, 0, "Reset", UUI_ROLE(control_bg), UUI_ROLE(text), ID_RESET);
     uui_button_init(&g_apply, 0, 0, 0, 0, "Apply", UUI_ROLE(accent), UUI_ROLE(accent_text), ID_APPLY);
-    uui_label_init(&g_footer, g_footer_text);
+    uui_changebar_init(&g_bar, g_bar_text,
+                       (struct uui_item){ .ops = &uui_button_ops, .widget = &g_reset,
+                                          .id = ID_RESET, .name = "reset" },
+                       (struct uui_item){ .ops = &uui_button_ops, .widget = &g_apply,
+                                          .id = ID_APPLY, .name = "apply" });
+    g_toast.style = UUI_TOAST_PILL;
 
     PAGE_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = PAGE, .count = 0 };
     relayout_page();
     uui_scrollview_init(&PAGE_SCROLL, &PAGE_LAYOUT);
+    // The page on the window's own ground, its cards white (mockup A).
+    PAGE_SCROLL.bg = UUI_ROLE(panel_bg);
     uui_scrollview_set_preferred_rows(&PAGE_SCROLL, 14);
 
     ITEMS_LEFT[0] = (struct uui_item){ .ops = &uui_textbox_ops, .widget = &g_search,
@@ -802,25 +936,35 @@ int main(int argc, char **argv) {
                                        .flags = UUI_FILL_H };
     ITEMS_BODY[1] = (struct uui_item){ .ops = &uui_splitter_ops, .widget = &g_side_split,
                                        .id = ID_SIDE_SPLIT, .flags = UUI_FILL_H, .name = "split" };
-    ITEMS_BODY[2] = (struct uui_item){ .ops = &uui_scrollview_ops, .widget = &PAGE_SCROLL,
-                                       .id = ID_PAGE, .name = "page",
+    // The header over the page: crumb, chevron and title in a row, the
+    // description under them. Hidden pieces take no room (a category of
+    // one page has no crumb).
+    ITEMS_HEADLINE[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_crumb,
+                                           .flags = UUI_FILL_H, .name = "crumb" };
+    ITEMS_HEADLINE[1] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_crumb_chev,
+                                           .flags = UUI_FILL_H };
+    ITEMS_HEADLINE[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_title,
+                                           .flags = UUI_FILL_W | UUI_FILL_H, .name = "title" };
+    HEADLINE = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS_HEADLINE, .count = 3 };
+    ITEMS_RIGHT[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &HEADLINE,
+                                        .flags = UUI_FILL_W };
+    ITEMS_RIGHT[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_desc,
+                                        .flags = UUI_FILL_W, .name = "desc" };
+    ITEMS_RIGHT[2] = (struct uui_item){ .ops = &uui_scrollview_ops, .widget = &PAGE_SCROLL,
+                                        .id = ID_PAGE, .name = "page",
+                                        .flags = UUI_FILL_W | UUI_FILL_H };
+    RIGHT_LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = ITEMS_RIGHT, .count = 3,
+                                        .gap = 50, .gap_unit = UUI_LH };
+    ITEMS_BODY[2] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &RIGHT_LAYOUT,
                                        .flags = UUI_FILL_W | UUI_FILL_H };
     BODY_LAYOUT = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS_BODY, .count = 3 };
 
-    ITEMS_FOOTER[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_footer,
-                                         .id = ID_FOOTER, .flags = UUI_FILL_W | UUI_FILL_H,
-                                         .name = "footer" };
-    ITEMS_FOOTER[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_reset,
-                                         .id = ID_RESET, .name = "reset" };
-    ITEMS_FOOTER[2] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_apply,
-                                         .id = ID_APPLY, .name = "apply" };
-    FOOTER_LAYOUT = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS_FOOTER, .count = 3 };
-
     ITEMS[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &BODY_LAYOUT,
                                   .id = ID_BODY, .flags = UUI_FILL_W | UUI_FILL_H };
-    ITEMS[1] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &FOOTER_LAYOUT,
-                                  .flags = UUI_FILL_W };
     uui_splitter_init(&g_side_split, 1, SIDE_SPLIT_DEFAULT);
+    // NO DIVIDING LINE (mockup A): the sidebar and the page share the
+    // window's ground; the band still drags, and tints under the pointer.
+    g_side_split.line = UUI_ROLE(panel_bg);
     {
         char v[12];
         if (uconf_get(SETTINGS_CONF, "sidebar", v, sizeof v))
@@ -832,7 +976,9 @@ int main(int argc, char **argv) {
     LAYOUT = (struct uui_layout){ .dir = UUI_COLUMN, .items = ITEMS,
                                   .count = (int)(sizeof ITEMS / sizeof ITEMS[0]) };
     ROOT[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &LAYOUT };
-    ROOT[1] = (struct uui_item){ .ops = &uui_dialog_ops, .widget = &g_ask,
+    ROOT[ROOT_BAR] = (struct uui_item){ .ops = &uui_changebar_ops, .widget = &g_bar,
+                                        .hidden = 1, .name = "applybar" };
+    ROOT[2] = (struct uui_item){ .ops = &uui_dialog_ops, .widget = &g_ask,
                                  .id = ID_ASK, .name = "ask" };
 
     struct uapp_desc desc = {

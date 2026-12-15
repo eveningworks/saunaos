@@ -33,14 +33,16 @@ drawn by ui/uui_fontsample in each face from its own .ttf):
   7. the proportional face's Monospace card says "Not fixed-width" in
      the warning colour, and DejaVu's (the control) does not.
 
-THE WINDOW GALLERIES (`Preview=winmove`, `winresize`, `shadow`,
+THE WINDOW GALLERIES (`Preview=winmove`, `winresize`, `minimize`,
 `seethrough`: the desktop in miniature, set_preview.c) and the SCREEN
 MONITOR (Display > Screen):
   8. move_mode and resize_mode are galleries; each Outline card carries
      the dashed white outline and each Window card does not (the
      control); a click on Outline stages `outline`;
-  9. the shadows On card darkens the desktop under its windows, Off
-     (the control) not at all;
+  9. the minimize effect is five picture cards, and no two of the four
+     not selected draw the same picture -- one painter drawing every
+     effect alike is red (Window shadows was this gallery until it
+     became a switch, 2026-12-15);
  10. See-through windows: None's bodies are solid, All's are not, and
      Inactive is between (transparency is turned on for it, then off);
  11. the Screen page shows its monitor, captioned with the mode on
@@ -128,7 +130,10 @@ def amber_ink(img, c):
 def run(dbg, qmp, tmp, res):
     from PIL import Image
     dbg.logs()   # sweep: what came before is not this run's
-    dbg.send("gui spawn /bin/wm/system/settings")
+    # OPENED ON THE MOUSE PAGE BY ITS SETTING: a search for "mouse" opens
+    # its first match, which the category order decides -- Fonts since the
+    # 2026-12-15 order put Appearance first.
+    dbg.send("gui spawn /bin/wm/system/settings system.cursor.theme")
     win = None
     for _ in range(30):
         win = dbg.window("System Settings")
@@ -138,11 +143,6 @@ def run(dbg, qmp, tmp, res):
     if not win:
         res.check("System Settings opened", False)
         return
-    search = dbg.widgets("System Settings").get("search") or {}
-    scr = search.get("screen") or {"x": win["content"]["x"] + 8, "y": win["content"]["y"] + 8}
-    dbg.click(scr["x"] + 20, scr["y"] + 8)
-    for ch in "mouse":
-        dbg.key(ch)
     got = {}
     logs = []
     for _ in range(30):
@@ -419,11 +419,6 @@ def is_white(p):
     return p == (255, 255, 255)
 
 
-def is_shadow(p):
-    # The desktop (24, 60, 90) darkened; the taskbar (31, 37, 46) is not.
-    return p[0] < 20 and p[1] < 50 and p[2] < 75
-
-
 def is_solid_body(p):
     # An opaque window body; a see-through one is blended toward the desktop.
     return min(p) > 200 and max(p) - min(p) < 12
@@ -462,22 +457,37 @@ def run_windows(dbg, qmp, tmp, res):
         dbg.settle(0.6)
 
 
+def card_pixels(img, c):
+    """A card's picture as a list of pixels, inset from its edge."""
+    m = 6
+    return list(img.crop((c["x"] + m, c["y"] + m, c["x"] + c["w"] - m,
+                          c["y"] + c["h"] * 2 // 3)).getdata())
+
+
 def run_effects(dbg, qmp, tmp, res):
-    """desktop.shadows: the On card darkens the desktop under its windows,
-    Off (the control) has no darkened desktop at all. See-through windows:
-    None keeps both window bodies opaque, All lets the desktop through."""
-    key = "desktop.shadows"
-    win, got = open_page(dbg, key, {key: {"On", "Off"}}, [key])
-    cards = scroll_to(dbg, qmp, win, key, "Off") if win else {}
-    if not res.check("Effects: Window shadows is a gallery, On and Off", {"On", "Off"} <= set(cards),
-                     f"{sorted(cards)}"):
+    """desktop.minimize_effect: a card per effect, each a different still
+    of it -- compared among the cards NOT selected, since the selected one's
+    fill would make it differ from any other. See-through windows: None
+    keeps both window bodies opaque, All lets the desktop through."""
+    key = "desktop.minimize_effect"
+    names = {"Scale", "Genie", "Squash", "Glide", "Shatter"}
+    win, got = open_page(dbg, key, {key: names}, [key])
+    # A page that fits does not scroll and re-reports nothing: the opening
+    # report then stands.
+    cards = (scroll_to(dbg, qmp, win, key, "Shatter") or got.get(key, {})) if win else {}
+    if not res.check("Effects: Minimize effect is a gallery of its five effects",
+                     names <= set(cards), f"{sorted(cards)}"):
         return
     ox, oy = win["content"]["x"], win["content"]["y"]
     img, cards = settled_shot(dbg, qmp, win, tmp, "effects.png", key, cards)
-    on = tile_count(img, dict(cards["On"], x=cards["On"]["x"] + ox, y=cards["On"]["y"] + oy), is_shadow)
-    off = tile_count(img, dict(cards["Off"], x=cards["Off"]["x"] + ox, y=cards["Off"]["y"] + oy), is_shadow)
-    res.check("the On card draws a shadow, the Off card none", on > 40 and off == 0,
-              f"on={on} off={off}")
+    chosen = [l for l in dbg.logs(clear=False) if "settings: choice " in l and f" {key} " in l]
+    picked = chosen[-1].split(" shown ")[-1].strip() if chosen else "Scale"
+    pics = {n: card_pixels(img, dict(c, x=c["x"] + ox, y=c["y"] + oy))
+            for n, c in cards.items() if n in names and n != picked}
+    same = [(a, b) for a in pics for b in pics if a < b and
+            sum(1 for p, q in zip(pics[a], pics[b]) if p != q) < 40]
+    res.check("...and each draws its own picture", len(pics) == 4 and not same,
+              f"alike: {same}, compared {sorted(pics)} (selected {picked})")
 
     dbg.send("sh config set desktop.transparency on")   # the gallery Requires= it
     try:

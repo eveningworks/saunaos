@@ -10,3 +10,4 @@ Description=Where the Start button sits; its menu opens above it
 Order=11
 Choice.left=Left
 Choice.center=Centre
+Section=Start button

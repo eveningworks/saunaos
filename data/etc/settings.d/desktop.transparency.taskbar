@@ -8,7 +8,7 @@ Default=75
 Choices=40,45,50,55,60,65,70,75,80,85,90,95,100
 Widget=slider
 Description=How solid the taskbar is; 100% is opaque
-Order=30
+Order=21
 Choice.40=40%
 Choice.45=45%
 Choice.50=50%
@@ -24,3 +24,4 @@ Choice.95=95%
 Choice.100=100%
 Requires=desktop.transparency=on
 RequiresReason=Turn on Transparency effects first
+Section=Taskbar

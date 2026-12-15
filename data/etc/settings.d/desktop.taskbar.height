@@ -11,3 +11,4 @@ Step=2
 Unit=px
 Order=5
 Description=At 100%; Display > Scale multiplies it
+Section=Look

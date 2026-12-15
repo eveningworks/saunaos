@@ -6,3 +6,5 @@ Category=Desktop
 Group=Tray
 Default=auto
 Choices=auto,always,never
+Section=Icons in the tray
+Order=21

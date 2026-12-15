@@ -10,3 +10,4 @@ Description=What a window's taskbar button shows
 Order=10
 Choice.labelled=Labelled
 Choice.icons=Icons
+Section=Window buttons

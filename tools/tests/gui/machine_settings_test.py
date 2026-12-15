@@ -120,27 +120,37 @@ def settings_round(dbg, start):
     dbg.send(f"gui spawn /bin/wm/system/settings {KEY}")
     if not check("System Settings opens on the page", dbg.wait_window(SETTINGS)):
         return
-    ctl = apply = None
-    deadline = time.time() + 10
-    seen = []
-    while time.time() < deadline and (ctl is None or apply is None):
-        seen += dbg.logs(clear=True)
-        for ln in seen:
-            m = CONTROL_RE.search(ln)
-            if m and m.group(2).endswith(KEY):
-                ctl = tuple(int(m.group(i)) for i in range(3, 7))
-            m = APPLY_RE.search(ln)
-            if m:
-                apply = tuple(int(m.group(i)) for i in range(1, 5))
-        time.sleep(0.2)  # sleep-ok: waits for the app's own layout lines
-    if not check("the page reports the spinbox and Apply", ctl is not None and apply is not None,
-                 f"{ctl} {apply}"):
+    def wait_for(want):
+        """The last rect the app reported for `want` ("ctl" or "apply")."""
+        got = None
+        deadline = time.time() + 10
+        seen = []
+        while time.time() < deadline and got is None:
+            seen += dbg.logs(clear=True)
+            for ln in seen:
+                m = CONTROL_RE.search(ln)
+                if want == "ctl" and m and m.group(2).endswith(KEY):
+                    got = tuple(int(m.group(i)) for i in range(3, 7))
+                m = APPLY_RE.search(ln)
+                if want == "apply" and m and int(m.group(3)) > 0:
+                    got = tuple(int(m.group(i)) for i in range(1, 5))
+            time.sleep(0.2)  # sleep-ok: waits for the app's own layout lines
+        return got
+
+    ctl = wait_for("ctl")
+    if not check("the page reports the interval's control", ctl is not None, f"{ctl}"):
         return
     win = dbg.window(SETTINGS)
     ox, oy = win["content"]["x"], win["content"]["y"]   # the log's rects are content-relative
     x, y, w, h = ctl
-    dbg.click(ox + x + w - 7, oy + y + h // 4)     # the up arrow (ui/uui_spinbox.c)
+    # NEAR THE SLIDER'S RIGHT END (1..1440 minutes, a slider since the
+    # 2026-12-15 redesign): well above the starting value.
+    dbg.click(ox + x + w - 7, oy + y + h // 2)
     dbg.settle()
+    # APPLY IS ON THE FLOATING BAR, there only once something is staged.
+    apply = wait_for("apply")
+    if not check("...and, once it is changed, the Apply bar's Apply", apply is not None, f"{apply}"):
+        return
     ax, ay, aw, ah = apply
     dbg.click(ox + ax + aw // 2, oy + ay + ah // 2)
     info = wait_prompt(dbg)
@@ -149,7 +159,7 @@ def settings_round(dbg, start):
     row = row_for(info, LABEL) or ""
     m = re.search(r"-> (\d+)", row)
     want = int(m.group(1)) if m else None
-    check("...listing the staged change, one step up", want is not None and want > start, str(info.get("rows"))[:200])
+    check("...listing the staged change, a larger interval", want is not None and want > start, str(info.get("rows"))[:200])
     pick(dbg, "Allow")
     _res.check_eventually("Allow saves it", lambda: stored(dbg), ok=lambda v: v == want, timeout=6)
     said = []

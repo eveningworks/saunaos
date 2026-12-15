@@ -12,3 +12,4 @@ Order=60
 Choice.all=All four
 Choice.restart=Restart and Shut down
 Choice.shutdown=Shut down only
+Section=Menu

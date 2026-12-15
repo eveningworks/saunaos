@@ -167,7 +167,7 @@ def _since(mark, pattern):
 
 
 CONTROL_RE = (r"settings: control (\d+) (\S+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) "
-               r"rows (\d+) kind (radio|combo|slider|spin|text|keycap|switch|segmented)")
+               r"rows (\d+) kind (radio|combo|slider|spin|text|keycap|switch|segmented|gallery|scale)")
 
 
 def slots(dbg, mark):
@@ -339,19 +339,48 @@ def advanced_toggle(dbg, mark):
 
 
 def parse_rows(lines):
-    """The sidebar rows the app reported, in order, from `lines`."""
-    rows = []
+    """The sidebar rows the app LAST reported in `lines`, in order, each
+    with `open`: 1 for a category listing its pages, 0 for one that is
+    not, -1 for a row with no chevron (a page, or a category of one page).
+
+    The app reports the whole list on every change of it -- the accordion
+    opens a category whenever its page opens -- so a report starts at
+    row 0 and only the last one is the sidebar now."""
+    rows, state = [], {}
     for line in lines:
         m = re.search(r"settings: row (\d+) id (\d+) y (-?\d+) depth (\d+) (.+)", line)
         if m:
+            if int(m.group(1)) == 0:
+                rows, state = [], {}
             rows.append({"row": int(m.group(1)), "id": int(m.group(2)),
                           "y": int(m.group(3)), "depth": int(m.group(4)),
                           "label": m.group(5).strip()})
+            continue
+        m = re.search(r"settings: rowstate (\d+) open (-?\d+)", line)
+        if m:
+            state[int(m.group(1))] = int(m.group(2))
+    for r in rows:
+        r["open"] = state.get(r["row"], -1)
     return rows
 
 
+def parse_nav(lines):
+    """Every page of every category, listed in the sidebar or not, as the
+    app last reported them: [{id, cat, label}] in sidebar order."""
+    pages = []
+    for line in lines:
+        if re.search(r"settings: row 0 id ", line):
+            pages = []
+        m = re.search(r"settings: navpage id (\d+) in (.+?) \| (.+)", line)
+        if m:
+            pages.append({"id": int(m.group(1)), "cat": m.group(2).strip(),
+                          "label": m.group(3).strip()})
+    return pages
+
+
 def rows_under(rows, heading):
-    """The page labels listed under `heading`."""
+    """The page labels LISTED under category `heading` -- none while it is
+    collapsed (see pages_in() for what it holds)."""
     out, inside = [], False
     for r in rows:
         if r["depth"] == 0:
@@ -422,17 +451,31 @@ def main():
     cx, cy = win["content"]["x"], win["content"]["y"]
     geo = layout(dbg)
     check("it reports its own geometry",
-          all(k in geo for k in ("search", "tree", "page", "reset", "apply")),
+          all(k in geo for k in ("search", "tree", "page", "title")),
           f"keys={sorted(geo)}")
-    if "tree" not in geo or "apply" not in geo:
+    if "tree" not in geo or "page" not in geo:
         return report()
+    # **THE APPLY BAR FLOATS, AND ONLY WHILE SOMETHING IS STAGED.** Hidden
+    # items are left out of the layout report, so nothing staged means no
+    # Reset or Apply in it and no "apply bar shown" line -- the footer this
+    # replaced was always there, and a bar that never hid would pass any
+    # check that only looked for it after a change.
+    check("the Apply bar is absent while nothing is staged",
+          "apply" not in geo and "reset" not in geo
+          and not any("settings: apply bar shown" in l for l in _log),
+          f"keys={sorted(geo)}")
 
     tx, ty, tw, th = geo["tree"]
     px0, py0, pw0, ph0 = geo["page"]
 
     def press(button):
-        """Click the footer's Reset or Apply where the app last said it is."""
-        x, y, w, h = layout(dbg).get(button, geo[button])
+        """Click the Apply bar's Reset or Apply where the app last said it
+        is -- the bar is there only while something is staged."""
+        got = layout(dbg).get(button)
+        if got is None:
+            check(f"the Apply bar shows {button} to press", False, f"keys={sorted(layout(dbg))}")
+            return False
+        x, y, w, h = got
         return click(x + w // 2, y + h // 2)
 
     n = setting_count(dbg)
@@ -440,20 +483,41 @@ def main():
     # registry is meant to grow.
     check("it listed the registered settings", (n or 0) >= 9, f"{n} settings")
 
-    # --- the sidebar is a FLAT list of pages, from the registry -------
+    # --- the sidebar: an accordion of categories, from the registry ---
     rows = parse_rows(_log)
-    # **A HEADING PER CATEGORY, ITS PAGES UNDER IT.** Every heading
-    # (depth 0) is an inert caption and every page (depth 1) a
-    # destination, so the two can never be mistaken for each other --
-    # which a flat list of pages and captions rendered alike once did.
-    check("the sidebar is headings over pages",
-          rows and {r["depth"] for r in rows} == {0, 1}
-          and all(r["id"] == 0 for r in rows if r["depth"] == 0)
-          and all(r["id"] > 0 for r in rows if r["depth"] == 1),
-          f"{len(rows)} rows, depths={sorted({r['depth'] for r in rows})}")
-    pages = [r for r in rows if r["depth"] == 1]
+    nav = parse_nav(_log)
+    cats = [r for r in rows if r["depth"] == 0]
+    # EVERY ROW IS A DESTINATION: a category's row opens its first page,
+    # a one-page category's row IS its page, and a page row its page.
+    check("every sidebar row is a destination",
+          rows and all(r["id"] > 0 for r in rows), f"{[(r['label'], r['id']) for r in rows]}")
     check("its pages come from the registry's groups",
-          len(pages) >= 10, f"{len(pages)} pages")
+          len(nav) >= 10, f"{len(nav)} pages")
+
+    def pages_in(cat):
+        return [p["label"] for p in nav if p["cat"] == cat]
+
+    # A COLLAPSED CATEGORY LISTS NONE OF ITS PAGES -- asserted over every
+    # collapsed one, with what it holds read from the app's page list, so
+    # an accordion that drew the chevron and listed the pages anyway fails.
+    leaked = [(r["label"], rows[i + 1]["label"]) for i, r in enumerate(rows)
+              if r["open"] == 0 and i + 1 < len(rows) and rows[i + 1]["depth"] == 1]
+    collapsed = [r["label"] for r in rows if r["open"] == 0]
+    check("a collapsed category hides its pages",
+          len(collapsed) >= 3 and not leaked
+          and all(len(pages_in(c)) >= 2 for c in collapsed),
+          f"collapsed {collapsed}, listed under them {leaked}")
+    # ONE PAGE, ONE ROW: no chevron, no rows under it, and its id the page's.
+    snd = next((r for r in rows if r["label"] == "Sound"), None)
+    snd_pages = [p for p in nav if p["cat"] == "Sound"]
+    check("a category of one page is a single row that opens it",
+          snd is not None and snd["open"] == -1 and len(snd_pages) == 1
+          and snd["id"] == snd_pages[0]["id"]
+          and (snd["row"] + 1 >= len(rows) or rows[snd["row"] + 1]["depth"] == 0),
+          f"Sound row {snd}, its pages {snd_pages}")
+    check("the categories run Display, Sound, Network ... About",
+          [c["label"] for c in cats[:3]] == ["Display", "Sound", "Network"]
+          and cats[-1]["label"] == "About", f"{[c['label'] for c in cats]}")
 
     # --- THE SIDEBAR'S WIDTH IS DRAGGABLE ----------------------------
     #
@@ -511,14 +575,29 @@ def main():
         tx, ty, tw, th = geo.get("tree", (tx, ty, tw, th))
         px0, py0, pw0, ph0 = geo.get("page", (px0, py0, pw0, ph0))
 
+    def cur_rows():
+        """The sidebar as the app last reported it -- it changes whenever
+        a page in another category opens."""
+        nonlocal rows, nav
+        drain(dbg)
+        got = parse_rows(_log)
+        if got:
+            rows = got
+        n2 = parse_nav(_log)
+        if n2:
+            nav = n2
+        return rows
+
     def row_named(sub):
-        """The first PAGE whose label contains `sub` -- never a heading."""
-        for r in rows:
-            if r["depth"] == 1 and sub.lower() in r["label"].lower():
-                return r
+        """The first PAGE whose label contains `sub`, listed or not, as
+        {id, cat, label}: a collapsed category's pages are not rows."""
+        cur_rows()
+        for p in nav:
+            if sub.lower() in p["label"].lower():
+                return dict(p)
         return None
 
-    # THE ROW DUMP IS TAKEN ONCE, AT TOP 0. Every row's reported y is
+    # THE ROW DUMP IS TAKEN AT TOP 0. Every row's reported y is
     # therefore where it would be unscrolled, and rows past the fold are
     # reported outside the sidebar entirely -- so a row is aimed at
     # through its CURRENT position, derived from the one thing the app
@@ -527,9 +606,8 @@ def main():
         return tx + tw // 2, row_y(rows, r["row"], top)
 
     def item_point(sb):
-        """A visible PAGE row, never a heading -- so anything restoring
-        the scroll position does not depend on the inert-row case the
-        checks below are testing."""
+        """A visible PAGE row, so anything restoring the scroll position
+        never depends on a category row's own behaviour."""
         for r in rows:
             if r["depth"] == 1 and sb["top"] <= r["row"] < sb["top"] + sb["visible"]:
                 return row_point(r, sb["top"])
@@ -553,19 +631,51 @@ def main():
             sb = wait_sidebar(dbg, lambda s, was=was: s["top"] != was, timeout=2.0)
         return None
 
-    def open_row(r):
-        """Click sidebar row `r` where it IS, scrolling it into view
-        first. Returns False with a failed check recorded if it cannot
-        be reached."""
-        if r is None:
-            check("the sidebar row asked for exists", False, "no such row")
-            return False
+    def click_row(r):
         sb = scroll_into_view(r)
         if sb is None:
             check(f"the {r['label']} row can be scrolled into view", False,
                   f"row {r['row']} of {len(rows)}, sidebar {sidebar_state(dbg)}")
             return False
         return click(*row_point(r, sb["top"]))
+
+    def open_row(p):
+        """Open page `p` (row_named()'s) by its sidebar row, opening its
+        CATEGORY first when that is collapsed -- the way a person does."""
+        if p is None:
+            check("the sidebar row asked for exists", False, "no such row")
+            return False
+        cur_rows()
+        r = next((x for x in rows if x["id"] == p["id"]), None)
+        if r is None:
+            cat = next((x for x in rows if x["depth"] == 0 and x["label"] == p["cat"]), None)
+            if cat is None:
+                check(f"the sidebar lists the {p['cat']} category", False,
+                      f"{[x['label'] for x in rows]}")
+                return False
+            mark = len(drain(dbg))
+            if not click_row(cat):
+                return False
+            def listed():
+                drain(dbg)
+                if _since(mark, r"settings: ask leave"):
+                    return "asked"
+                got = parse_rows(_log[mark:])
+                return got if any(x["id"] == p["id"] for x in got) else None
+            got = poll(listed, 6)
+            # A CHANGE ON THE PAGE BEING LEFT: the category's click asked
+            # first, and the answer decides -- the caller reads the question.
+            if got == "asked":
+                return True
+            if got is None:
+                check(f"opening {p['cat']} lists {p['label']}", False,
+                      f"rows {[x['label'] for x in cur_rows()]}")
+                return False
+            cur_rows()
+            r = next((x for x in rows if x["id"] == p["id"]), None)
+            if r is None:
+                return False
+        return click_row(r)
 
     def select_page(label, want=None, timeout=6.0):
         """Open a page by the name of its sidebar row and CONFIRM the app
@@ -575,7 +685,7 @@ def main():
         r = row_named(label)
         if r is None:
             check(f"the sidebar has a {label} row", False,
-                  f"labels={[x['label'] for x in rows]}")
+                  f"labels={[x['label'] for x in nav]}")
             return None
         mark = len(drain(dbg))
         if not open_row(r):
@@ -583,9 +693,18 @@ def main():
         got = wait_page(dbg, mark, want or label, timeout)
         if got is None:
             check(f"clicking {label} opens its page", False,
-                  f"row {r['row']}, sidebar {sidebar_state(dbg)}; "
+                  f"page {r}, sidebar {sidebar_state(dbg)}; "
                   f"the app reports {page_line(dbg, 0)}")
         return got
+
+    def bar_cover():
+        """How much of the page's foot the Apply bar covers now: its
+        height while the app last said it was shown, else 0."""
+        drain(dbg)
+        said = [l for l in _log if "settings: apply bar " in l]
+        if not said or not said[-1].endswith("shown"):
+            return 0
+        return layout(dbg).get("applybar", (0, 0, 0, 0))[3]
 
     def reveal(name, ctl, tries=6):
         """Scroll the page until ALL of `name`'s control is inside the
@@ -595,10 +714,11 @@ def main():
         lower half hangs past it is drawn clipped, and a press there is
         clipped away too -- which is why the mouse-speed spinbox stepped
         UP and never DOWN. A control below the WINDOW is worse again: the
-        click reaches the desktop.
+        click reaches the desktop. AND CLEAR OF THE APPLY BAR while it
+        floats over the page's foot: a press there is the bar's.
         """
         for _ in range(tries):
-            if fully_inside(ctl, py0, ph0):
+            if fully_inside(ctl, py0, ph0 - bar_cover()):
                 return ctl
             mark_sv = len(drain(dbg))
             dbg.warp_cursor(qmp, cx + (ctl["x"] if ctl else px0) + 10,
@@ -610,61 +730,28 @@ def main():
             ctl = controls(dbg, mark_sv).get(name) or ctl
         return ctl
 
-    # --- KERNEL TUNABLES APPEAR, AND UNDER THEIR OWN HEADING ----------
+    # --- the kernel and debugging pages are hidden by default ----------
     #
-    # A tunable is a setting with no config file (kernel/lib/tunables.c),
-    # and the sidebar is generated from the registry -- so this asserts
-    # that "no file" did not quietly mean "no row". It is filed under
-    # "Kernel" deliberately, separate from Appearance and Input: these
-    # are machine knobs, and a heap-debug toggle sitting beside the
-    # wallpaper would be a worse app.
-    # **EVERY ROW IS A PAGE, OR IT IS A RULE.** The sidebar is flat: no
-    # captions at all, so there is no such thing as a row that looks
-    # clickable and is not. That was the defect this replaced -- half
-    # the top-level rows opened a page and half were inert captions,
-    # rendered identically.
-    #
-    # The invariant is asserted over EVERY row rather than over a named
-    # category, because the failure it guards against (a page-table
-    # overflow) always cuts whatever is LAST, and a check naming a
-    # category stops working the moment one is added. Storage and Kernel
-    # both shipped stranded when MAX_GROUPS was a hand-picked 24 and 24
-    # pages existed; with the caps derived from MAX_SETTINGS a dropped
-    # page now shows up here as a missing row.
-    # EVERY HEADING HAS A PAGE UNDER IT. The failure this guards against
-    # (a page-table overflow) cuts whatever is LAST, which leaves a
-    # heading with nothing beneath it -- asserted over every row rather
-    # than a named category, so adding one cannot quietly retire it.
-    orphans = [r["label"] for i, r in enumerate(rows)
-               if r["depth"] == 0 and (i + 1 >= len(rows) or rows[i + 1]["depth"] != 1)]
-    check("every heading has a page under it", not orphans, f"bare headings: {orphans}")
-
-    def under(heading):
-        return rows_under(rows, heading)
-
     # `Debug=1` pages (category.Kernel, group.System.Diagnostics) are
     # left out until System Information's checkbox is ticked -- which
-    # the System Information phase below does, and undoes.
+    # the System Information phase below does, and undoes. Read from the
+    # app's list of every page, so a collapsed System still answers.
     check("the kernel and debugging pages are hidden by default",
-          "Kernel" not in [r["label"] for r in rows if r["depth"] == 0]
-          and "Diagnostics" not in under("System") and under("System"),
-          f"headings={[r['label'] for r in rows if r['depth'] == 0]} "
-          f"System: {under('System')}")
-    # A name MAY repeat across categories now -- position says which --
-    # but never within one, where nothing would tell the two apart.
-    heads = [r["label"] for r in rows if r["depth"] == 0]
-    dupes = [(h, l) for h in heads for l in set(under(h)) if under(h).count(l) > 1]
+          "Kernel" not in [r["label"] for r in cats]
+          and "Diagnostics" not in pages_in("System") and pages_in("System"),
+          f"categories={[r['label'] for r in cats]} System: {pages_in('System')}")
+    # A name MAY repeat across categories -- position says which -- but
+    # never within one, where nothing would tell the two apart.
+    dupes = [(c["label"], l) for c in cats for l in set(pages_in(c["label"]))
+             if pages_in(c["label"]).count(l) > 1]
     check("no two pages in one category share a name", not dupes, f"{dupes}")
-    # A category's only page keeps its own name, under the category's.
-    check("a lone page sits under its category's heading",
-          len(under("Sound")) == 1, f"Sound: {under('Sound')}")
 
     # Pages from three different categories, so the walk is exercised
     # across the list rather than at one end of it.
     for group in ("Shell", "Mouse", "Wallpaper"):
         check(f"the sidebar offers a {group} page",
               row_named(group) is not None,
-              f"labels={[r['label'] for r in rows]}")
+              f"labels={[p['label'] for p in nav]}")
 
     cw, ch = win["content"]["w"], win["content"]["h"]
 
@@ -707,6 +794,31 @@ def main():
     # sidebar click simply did not take -- and the failure said only
     # "page is None". A phase establishes its own preconditions; the
     # cheapest way here is not to inherit eighty checks of state.
+    # --- CLICKING A CATEGORY OPENS IT, AND ITS FIRST PAGE -------------
+    #
+    # Asserted on three facts a broken accordion would get one of wrong:
+    # the page that opened is the category's FIRST, its pages are now
+    # listed under it, and the category open before is collapsed again.
+    cur_rows()
+    app_row = next((r for r in rows if r["label"] == "Appearance"), None)
+    first = next((p for p in nav if p["cat"] == "Appearance"), None)
+    if check("the sidebar has an Appearance category, collapsed",
+             app_row is not None and app_row["open"] == 0 and first is not None,
+             f"{app_row}"):
+        mark = len(drain(dbg))
+        click_row(app_row)
+        got = wait_page(dbg, mark, "Appearance/")
+        check("clicking a category opens its first page",
+              got is not None and got["page"] == f"Appearance/{first['label']}",
+              f"opened {got and got['page']!r}, first page {first['label']!r}")
+        now = cur_rows()
+        a2 = next((r for r in now if r["label"] == "Appearance"), None)
+        under_now = rows_under(now, "Appearance")
+        check("...and lists its pages under it, the others collapsed",
+              a2 is not None and a2["open"] == 1 and under_now == pages_in("Appearance")
+              and all(r["open"] != 1 for r in now if r["label"] != "Appearance"),
+              f"Appearance {a2}, listed {under_now}, holds {pages_in('Appearance')}")
+
     eff_page = select_page("Effects", "Appearance/Effects")
     if eff_page:
         # AN ON/OFF SETTING IS A SWITCH, and flipping it STAGES the other
@@ -725,6 +837,44 @@ def main():
                   f"{name}: {was} -> {got!r}")
             press("reset")
             time.sleep(0.4)
+        # A SECTION= CARD HOLDS ITS ROWS: Window animations, Animation speed
+        # and Smooth scrolling share `Section=Motion`, so all three cards lie
+        # inside ONE section's rect, and the strip between two of them is
+        # the card's own white -- a hairline, not the page's ground, which
+        # is what three separate cards would leave there.
+        drain(dbg)
+        secs = [tuple(int(v) for v in m.groups())
+                for m in _since(0, r"settings: layout section (-?\d+) (-?\d+) (-?\d+) (-?\d+)")]
+        cards = {m.group(2): tuple(int(v) for v in m.groups()[2:6])
+                 for m in _since(0, r"settings: card (\d+) (\S+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)")}
+        motion = ["desktop.animations", "desktop.animation_speed", "desktop.smooth_scroll"]
+
+        def inside(c, sx):
+            return (sx[0] <= c[0] and c[0] + c[2] <= sx[0] + sx[2]
+                    and sx[1] <= c[1] and c[1] + c[3] <= sx[1] + sx[3])
+        home = [next((i for i, sx in enumerate(secs) if inside(cards[n], sx)), None)
+                if n in cards else None for n in motion]
+        shadow_home = next((i for i, sx in enumerate(secs)
+                            if "desktop.shadows" in cards and inside(cards["desktop.shadows"], sx)), None)
+        check("a Section= card holds its rows, and another section its own",
+              len(secs) >= 3 and home[0] is not None and home.count(home[0]) == 3
+              and shadow_home is not None and shadow_home != home[0],
+              f"sections {secs}, Motion rows in {home}, shadows in {shadow_home}")
+        if all(n in cards for n in motion[:2]):
+            from PIL import Image
+            a_, b_ = cards[motion[0]], cards[motion[1]]
+            gap_y = (a_[1] + a_[3] + b_[1]) // 2
+            shot = os.path.join(args.tmp, "settings_section.png")
+            qmp.screenshot(shot)
+            im = Image.open(shot).convert("RGB")
+            # Off the hairline: a pixel at the gap's x near the card's left,
+            # where the inset hairline does not reach.
+            px = im.getpixel((cx + a_[0] + 2, cy + gap_y))
+            ground = im.getpixel((cx + px0 + 2, cy + py0 + 2))
+            check("...one card: the strip between two of its rows is the card, not the page",
+                  sum(px) > sum(ground) + 30,
+                  f"between rows {px}, the page's ground {ground}")
+
         dbg.send("sh config set desktop.minimize_effect shatter")
         dbg.settle(1.2)
         mark_eff = len(drain(dbg))
@@ -755,10 +905,10 @@ def main():
         # **THE CONTROL PATH, as a person takes it.** The check above
         # arrives by `config set` from outside, which is the page
         # following a change made elsewhere. This one STAGES the choice
-        # in the effect's own control -- a radio group, five choices
-        # being under CHOICES_DROPDOWN_MIN -- scrolled into view first,
-        # and aimed at through the app's reported rect and row count, in
-        # the declared order (scale, genie, squash, glide, shatter).
+        # in the effect's own control -- picture cards, one per effect --
+        # scrolled into view first, and aimed at through the app's reported
+        # card rects, in the declared order (scale, genie, squash, glide,
+        # shatter).
         # Genie has no options and Shatter has two, so the button must
         # follow the STAGED choice both ways. Read only from lines
         # emitted after each click: an unchanged report is not an answer.
@@ -768,13 +918,18 @@ def main():
                                 r"(-?\d+) opts (\d+)")
             return [int(v) for v in hits[-1].groups()] if hits else None
 
-        def pick(row):
+        def pick(card):
             mm = reveal("desktop.minimize_effect",
                         controls(dbg, 0).get("desktop.minimize_effect"))
-            if not mm or mm["kind"] != "radio" or mm["rows"] < 5:
+            drain(dbg)
+            rects = {int(m.group(1)): tuple(int(v) for v in m.groups()[1:])
+                     for m in _since(0, r"settings: gallery \d+ desktop\.minimize_effect card "
+                                        r"(\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)")}
+            if not mm or mm["kind"] != "gallery" or card not in rects:
                 return None, mm
+            x, y, w, h = rects[card]
             mark = len(drain(dbg))
-            click(mm["x"] + 12, mm["y"] + (2 * row + 1) * mm["h"] // (2 * mm["rows"]))
+            click(x + w // 2, y + h // 2)
             dbg.settle(1.0)
             return opts_since(mark), mm
 
@@ -993,11 +1148,11 @@ def main():
     tz_ctls = controls(dbg, mark)
     # A ONE-SETTING PAGE IS ONE CARD, and the card is titled even when
     # the page's name is the same word: a card is read on its own, as it
-    # is in Windows 11's Settings. Updates is one setting (update.server;
-    # the channel settings are Advanced -- System Update chooses them)
-    # and the page is named for its group.
-    one_row = row_named("Updates")
-    if check("the sidebar offers an Updates page", one_row is not None):
+    # is in Windows 11's Settings. Shell is one setting, and the page is
+    # named for its group. (Updates was the fixture until Software's
+    # switch joined it.)
+    one_row = row_named("Shell")
+    if check("the sidebar offers a Shell page", one_row is not None):
         mark = len(drain(dbg))
         open_row(one_row)
         one_page = page_line(dbg, mark)
@@ -1189,7 +1344,7 @@ def main():
     # "None -> None" passes the unchanged check vacuously, which is
     # exactly the shape of a test that measures nothing.
     mark = len(drain(dbg))
-    dbg.send("sh config set system.mouse.speed normal")
+    dbg.send("sh config set system.mouse.speed 100")
     wait_refresh(dbg, mark)
     mark = len(drain(dbg))
     open_row(mouse_row)
@@ -1214,15 +1369,14 @@ def main():
                  f"controls={sorted(ctls)}"):
         return report()
 
-    # A SPINBOX NOW: click its UP stepper, which is the rightmost
-    # ~14px, top half. That is a real change whatever the current value
-    # is -- unless it is already at the maximum, which the range makes
-    # impossible for a default machine.
+    # A SLIDER NOW: a number on a range of eleven steps (25..300 by 25)
+    # is dragged, with its value beside it -- a spinbox is kept for the
+    # ranges too wide to drag. Clicked near the track's RIGHT end: the
+    # maximum, a real change from the default.
     #
-    # The rect comes from the app, so this does not hardcode where the
-    # control sits; only the stepper's width is a widget constant, and
-    # it is checked by the staged value moving rather than assumed.
-    check("the speed control is a spinbox", speed_ctl["kind"] == "spin",
+    # The rect comes from the app, and it is the TRACK's, not the row's
+    # with the readout -- a click on the readout would do nothing.
+    check("a number on a short range is a slider", speed_ctl["kind"] == "scale",
           f"kind={speed_ctl['kind']}")
 
     # SCROLLED INTO VIEW FIRST, like the slider flow below: the Mouse
@@ -1232,16 +1386,19 @@ def main():
     # view left there instead (it staged the TIMEZONE, one page up).
     speed_ctl = reveal("system.mouse.speed", speed_ctl)
 
-    click_y = speed_ctl["y"] + speed_ctl["h"] // 4
-    click(speed_ctl["x"] + speed_ctl["w"] - 7, click_y)
+    # The END AWAY FROM what is stored, so the click is a change whatever
+    # an earlier run left (25..300: the low half clicks the right end).
+    click_y = speed_ctl["y"] + speed_ctl["h"] // 2
+    right = before is None or int(before) < 160
+    click(speed_ctl["x"] + (speed_ctl["w"] - 7 if right else 7), click_y)
     # ASSERTED ON A LOGGED FACT, not on the status bar's pixels: the
     # first version looked for the bar's wording in the log, where it
     # never appears, so it failed while the app was working perfectly.
     staged = last(r"settings: staged (\S+) (\S+)")
-    check("stepping the spinbox reaches the control",
+    check("clicking the slider reaches the control",
           staged is not None and "mouse.speed" in staged,
-          f"rect={speed_ctl}, clicked ({speed_ctl['x'] + speed_ctl['w'] - 7}, "
-          f"{click_y}), staged: {staged or 'nothing'}")
+          f"rect={speed_ctl}, clicked the {'right' if right else 'left'} end at y "
+          f"{click_y}, staged: {staged or 'nothing'}")
     # ...and it staged a NUMBER IN RANGE. A spinbox that reported an
     # index (which is what every other control on this page stages)
     # would still "reach the control" and then write 1 as the pointer
@@ -1253,6 +1410,13 @@ def main():
               val.isdigit() and speed_ctl["imin"] <= int(val) <= speed_ctl["imax"]
               if "imin" in speed_ctl else val.isdigit(),
               f"staged {val!r}")
+
+    # THE APPLY BAR COMES WITH THE CHANGE, its buttons in the layout.
+    geo_s = layout(dbg)
+    check("...and the Apply bar appears, with Reset and Apply",
+          any("settings: apply bar shown" in l for l in _log)
+          and "apply" in geo_s and "reset" in geo_s,
+          f"keys={sorted(geo_s)}")
 
     # THE LOAD-BEARING CHECK. Selecting must STAGE, not write. A staged
     # model that quietly still applied would look identical on screen.
@@ -1273,6 +1437,9 @@ def main():
     said = last(r"settings: set (\S+) (\S+) result (\d+)")
     check("...and the registry reported it SAVED (not merely applied)",
           bool(said) and said.rstrip().endswith("result 1"), said or "no set line")
+    hid = [l for l in _log if "settings: apply bar " in l]
+    check("...and the Apply bar goes once nothing is staged",
+          bool(hid) and hid[-1].endswith("hidden"), f"{hid[-2:]}")
 
     # --- the slider stages a change like any other control -----------
     #
@@ -1481,15 +1648,17 @@ def main():
                 drain(dbg)
                 return parse_rows(_log[mark_t:])
 
+            start_cats = [r["label"] for r in cats]
+            mark_d = len(drain(dbg))
             shown = flip_debug()
             if shown is not None:
                 heads = [r["label"] for r in shown if r["depth"] == 0]
+                listed = parse_nav(_log[mark_d:])
+                kern = [p["label"] for p in listed if p["cat"] == "Kernel"]
+                syst = [p["label"] for p in listed if p["cat"] == "System"]
                 check("ticking it lists the Kernel pages and System > Diagnostics",
-                      "Memory" in rows_under(shown, "Kernel")
-                      and "Diagnostics" in rows_under(shown, "Kernel")
-                      and "Diagnostics" in rows_under(shown, "System"),
-                      f"Kernel: {rows_under(shown, 'Kernel')} "
-                      f"System: {rows_under(shown, 'System')}")
+                      "Memory" in kern and "Diagnostics" in kern and "Diagnostics" in syst,
+                      f"Kernel: {kern} System: {syst}")
                 check("...in the order /etc/settings.d gives: Kernel last before About",
                       heads[-2:] == ["Kernel", "About"], f"headings={heads}")
                 check("...and the tick is remembered in /home/user/.config/settings.conf",
@@ -1497,9 +1666,9 @@ def main():
                       f"show_debug={stored_value(dbg, 'show_debug', SETTINGS_CONF)!r}")
                 hidden = flip_debug()
                 if hidden is not None:
-                    check("unticking it puts the sidebar back as it opened",
-                          [r["label"] for r in hidden] == [r["label"] for r in rows],
-                          f"{len(hidden)} rows vs {len(rows)} at the start")
+                    back = [r["label"] for r in hidden if r["depth"] == 0]
+                    check("unticking it puts the categories back as they opened",
+                          back == start_cats, f"{back} vs {start_cats} at the start")
                     check("...and remembers that too",
                           stored_value(dbg, "show_debug", SETTINGS_CONF) == "0",
                           f"show_debug={stored_value(dbg, 'show_debug', SETTINGS_CONF)!r}")
@@ -1508,16 +1677,17 @@ def main():
     #
     # Until CTRL_TEXT existed, SETTING_TYPE_STRING drew an EMPTY radio
     # list: a row that looks broken and can only be changed with `config
-    # set`. The Network Time page is the fixture because it carries a
-    # string and an int, so it also proves a page can mix them.
-    ntp_row = row_named("Network Time")
-    if check("the sidebar offers a Network Time page", ntp_row is not None,
-             f"labels={[r['label'] for r in rows]}"):
+    # set`. Date & time is the fixture because it carries a string (the
+    # time server) and an int (how often), so it also proves a page can
+    # mix them -- they moved there from a page of their own.
+    ntp_row = row_named("Date & time")
+    if check("the sidebar offers a Date & time page", ntp_row is not None,
+             f"labels={[p['label'] for p in nav]}"):
         # THE PAGE FIRST, THEN ITS CONTROLS. An empty control list means
         # two very different things -- a page with no controls, or a page
         # that never opened -- and only the page report tells them apart.
         mark = len(drain(dbg))
-        ntp_page = select_page("Network Time")
+        ntp_page = select_page("Date & time")
         ntp_ctls = controls(dbg, mark) if ntp_page else {}
         server_ctl = ntp_ctls.get("system.ntp.server")
         # BY NAME, not by count: three controls from the page that was
@@ -1607,6 +1777,21 @@ def main():
         dbg.wheel(len(rows))
         return wait_sidebar(dbg, lambda s: s["top"] == 0, timeout=4.0)
 
+    # A LONG LIST TO SCROLL: the accordion lists one category's pages, so
+    # the sidebar fits the window -- a search lists every category it
+    # matches OPEN, and "e" matches nearly every page.
+    sx_, sy_, sw_, sh_ = layout(dbg)["search"]
+    click(sx_ + sw_ // 2, sy_ + sh_ // 2)
+    mark_e = len(drain(dbg))
+    dbg.key(ord("e"))
+    dbg.settle()
+    # A SEARCH THAT HIDES THE OPEN PAGE OPENS ITS FIRST MATCH once typing
+    # pauses -- waited for here, or it lands in the middle of a drag below
+    # and reads as the drag having navigated. ("e" keeps most pages, so
+    # usually nothing opens and this waits out its short deadline.)
+    wait_page(dbg, mark_e, "/", timeout=1.5)
+    dbg.settle()
+    cur_rows()
     to_top()
     sb = sidebar_state(dbg)
     if check("the sidebar reports where it is scrolled to", sb is not None,
@@ -1629,11 +1814,10 @@ def main():
             check(name, got is not None,
                   f"top {sidebar_state(dbg) and sidebar_state(dbg)['top']}, wanted {want}")
 
-        # Over an INERT row -- a heading. Not a row the sidebar can
-        # select, and therefore not one it would scroll under either.
+        # Over a CATEGORY row, which scrolls like any other.
         head = next((r for r in rows[:sb["visible"]] if r["depth"] == 0), None)
         if head:
-            wheels_from("a heading row", *row_point(head, 0))
+            wheels_from("a category row", *row_point(head, 0))
         # Over the SCROLLBAR strip itself, where every desktop scrolls.
         wheels_from("the scrollbar", tx + tw - 2, ty + th // 2)
 
@@ -1677,6 +1861,12 @@ def main():
             check(name, got is not None,
                   f"top {sidebar_state(dbg) and sidebar_state(dbg)['top']}, wanted 1..{max_top}")
         to_top()
+    click(sx_ + sw_ // 2, sy_ + sh_ // 2)
+    mark_c = len(drain(dbg))
+    dbg.key("0x08")
+    poll(lambda: drain(dbg) and _since(mark_c, r'settings: filter "" rows'), 4)
+    dbg.settle()
+    cur_rows()
 
     # --- A SCREENSAVER'S OWN OPTIONS, ON THE PAGE THAT SELECTS IT -----
     #
@@ -1695,6 +1885,11 @@ def main():
     if check("the sidebar offers a Screensaver page", saver_row is not None):
         mark_sv = len(drain(dbg))
         open_row(saver_row)
+        # FROM THE SCREENSAVER PAGE'S OWN REPORT: opening Desktop first
+        # showed Wallpaper, whose live wallpaper declares options too.
+        wait_page(dbg, mark_sv, "Desktop/Screensaver")
+        mark_sv = max((i for i in range(mark_sv, len(_log))
+                       if "settings: page Desktop/Screensaver" in _log[i]), default=mark_sv)
 
         def option_slots(mark):
             """The page's rows that belong to a saver, not the registry.
@@ -1722,7 +1917,7 @@ def main():
         # string box.
         kinds = {o["kind"] for o in opts}
         check("...and each option's control comes from its declared type",
-              "spin" in kinds and kinds & {"radio", "segmented", "switch", "combo"},
+              kinds & {"spin", "scale"} and kinds & {"radio", "segmented", "switch", "combo"},
               f"kinds={sorted(kinds)} from {[o['name'] for o in opts]}")
 
         def saver_cards(mark):
@@ -1839,7 +2034,7 @@ def main():
         # other check in this file uses for /etc/saunaos.conf).
         target, target_opts = pick_saver(want="starfield")
         conf = f"/home/user/.config/savers/{target}.conf"
-        spins = [o for o in target_opts if o["kind"] == "spin"]
+        spins = [o for o in target_opts if o["kind"] in ("spin", "scale")]
         if check("starfield offers a numeric option to change", bool(spins),
                  f"target={target!r}"):
             name = spins[0]["name"]
@@ -1851,7 +2046,7 @@ def main():
             ctl = reveal(name, controls(dbg, mark_sv).get(name))
             if check(f"{name} reported a rect", ctl is not None):
                 mark_stage = len(drain(dbg))
-                click(ctl["x"] + ctl["w"] - 7, ctl["y"] + ctl["h"] // 4)
+                click(ctl["x"] + ctl["w"] - 7, ctl["y"] + ctl["h"] // 2)
                 staged_opt = staged_for(dbg, mark_stage, name)
                 check("stepping an option stages it",
                       staged_opt is not None, f"staged {staged_opt!r}")
@@ -1890,12 +2085,14 @@ def main():
     on_disk = stored_value(dbg, "mouse.speed", PERSON_CONF)
 
     def stage_down():
-        """Step the speed DOWN -- a value different from what Apply left,
+        """Click the speed slider's end AWAY from what is stored -- a value different from what Apply left,
         since staging the stored value is no change at all. Asserted
         before anything is discarded: an unchanged disk is satisfied just
         as well by a click that never reached the control."""
         mk = len(drain(dbg))
-        click(speed_ctl["x"] + speed_ctl["w"] - 7, speed_ctl["y"] + speed_ctl["h"] * 3 // 4)
+        low = on_disk is None or not on_disk.isdigit() or int(on_disk) < 160
+        click(speed_ctl["x"] + (speed_ctl["w"] - 3 if low else 3),
+              speed_ctl["y"] + speed_ctl["h"] // 2)
         return staged_for(dbg, mk, "system.mouse.speed")
 
     staged_down = stage_down()
@@ -1942,6 +2139,8 @@ def main():
     # its settings' labels, so a filter that matched page names alone
     # would find nothing and fail here.
     sx, sy, sw, sh = layout(dbg)["search"]
+    before_rows = len(cur_rows())
+    every = len([r for r in rows if r["depth"] == 0]) + len(nav)
     click(sx + sw // 2, sy + sh // 2)
     mark = len(drain(dbg))
     for letter in "cursor":
@@ -1953,7 +2152,7 @@ def main():
     shown = [m.group(1) for m in _since(mark, r"settings: row \d+ id \d+ y -?\d+ depth 1 (.+)")]
     check("typing in the search box filters the sidebar by setting",
           bool(filt) and filt[-1].group(1) == "cursor"
-          and 0 < int(filt[-1].group(2)) < len(rows) and "Mouse" in shown,
+          and 0 < int(filt[-1].group(2)) < every and "Mouse" in shown,
           f"filter {[m.group(0) for m in filt][-1:]} pages {shown[-8:]}")
     mark = len(drain(dbg))
     for _ in range(len("cursor")):
@@ -1962,9 +2161,16 @@ def main():
     time.sleep(0.6)
     drain(dbg)
     filt = _since(mark, r'settings: filter "([^"]*)" rows (\d+)')
-    check("...and clearing it brings every page back",
-          bool(filt) and filt[-1].group(1) == "" and int(filt[-1].group(2)) == len(rows),
-          f"{[m.group(0) for m in filt][-1:]} against {len(rows)} rows")
+    # BACK TO ONE OPEN CATEGORY -- the open page's, which the search may
+    # have moved (it opens its first match) -- and every page of it listed.
+    now = cur_rows()
+    opened = [r["label"] for r in now if r["open"] == 1]
+    check("...and clearing it closes every category but the open page's",
+          bool(filt) and filt[-1].group(1) == "" and int(filt[-1].group(2)) == len(now)
+          and len(opened) <= 1 and before_rows > 0
+          and len([r for r in now if r["depth"] == 1]) ==
+          (len(pages_in(opened[0])) if opened else 0),
+          f"{[m.group(0) for m in filt][-1:]}, open {opened}, {len(now)} rows")
 
     # A DISABLED SEGMENTED CONTROL STILL SHOWS ITS CHOICE. Button position
     # is unavailable while Start is centred (its declaration Requires= a

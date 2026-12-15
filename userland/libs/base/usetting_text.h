@@ -74,6 +74,7 @@
 #define SETTING_TEXT_KEY_ADVANCED "Advanced"
 #define SETTING_TEXT_KEY_ORDER    "Order"
 #define SETTING_TEXT_KEY_PREVIEW  "Preview"
+#define SETTING_TEXT_KEY_SECTION  "Section"   // System Settings' card groups
 #define SETTING_TEXT_KEY_SORT     "Sort"
 #define SETTING_TEXT_KEY_LABEL    "Label"
 #define SETTING_TEXT_KEY_DEBUG    "Debug"

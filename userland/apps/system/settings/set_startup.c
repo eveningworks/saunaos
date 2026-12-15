@@ -3,7 +3,7 @@
 // about the menu is the Boot Manager's, one button away.
 //
 // NOT REGISTRY SETTINGS. These live in grub.cfg and grubenv, so they are
-// not staged for the footer's Apply: each change is written at once
+// not staged for the Apply bar: each change is written at once
 // through base/ubootcfg.h, checked and with the old file kept as
 // grub.cfg.bak -- the same save as `bootcfg` and the Boot Manager. A
 // change the check calls risky (timeout 0) is refused here and named,

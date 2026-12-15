@@ -261,7 +261,7 @@ void dlg_on_action(struct uapp_window *win, int code) {
             snprintf(g_status, sizeof g_status, "%d option(s) could not be saved", failed);
         revert_options();   // a refused write is not left staged either
         uapp_window_close(win);
-        if (g_app) uapp_redraw(g_app);  // the footer's change count
+        if (g_app) uapp_redraw(g_app);  // the Apply bar's change count
         return;
     }
     if (code == ID_OPTS_CANCEL) dlg_on_close(win);

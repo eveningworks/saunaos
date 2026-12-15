@@ -138,7 +138,10 @@ def centre(widget):
 def open_settings_on_date_page(dbg):
     close_named(dbg, "System Settings")
     dbg.logs("settings: page", clear=True)
-    dbg.open_app("System Settings")
+    # BY THE PAGE'S SETTING: Settings opens on Display since its categories
+    # were reordered (2026-12-15), and Date & time is no longer the first page.
+    dbg.send("gui spawn /bin/wm/system/settings system.timezone")
+    dbg.wait_window("System Settings")
     dbg.settle()
     deadline = time.time() + 8
     page = []

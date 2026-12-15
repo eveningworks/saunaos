@@ -13,3 +13,4 @@ Choice.center=Centre
 Requires=desktop.start.position=left
 RequiresReason=Centred, with the Start button
 Otherwise=center
+Section=Window buttons

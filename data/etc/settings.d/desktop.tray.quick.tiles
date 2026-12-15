@@ -7,3 +7,4 @@ Group=Tray
 Default=
 Description=The toggles Quick Settings shows, in order; a leading - hides one
 Order=2
+Section=Quick Settings

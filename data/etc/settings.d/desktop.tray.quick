@@ -10,3 +10,4 @@ Description=Network, volume and brightness as one button that opens Quick Settin
 Order=1
 Choice.on=On
 Choice.off=Off
+Section=Quick Settings

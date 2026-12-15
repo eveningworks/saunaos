@@ -11,3 +11,4 @@ Order=60
 Choice.region=Region
 Choice.on=On
 Choice.off=Off
+Section=Calendar

@@ -13,3 +13,4 @@ Preview=picture
 Order=2
 Requires=desktop.wallpaper.type=picture
 WhenUnmet=hide
+Section=Picture

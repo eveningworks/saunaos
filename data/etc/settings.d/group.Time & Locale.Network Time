@@ -1,3 +1,0 @@
-Label=Network Time
-Description=The server the automatic clock asks, and how often
-Order=20

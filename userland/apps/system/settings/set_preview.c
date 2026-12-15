@@ -329,10 +329,54 @@ static void window_pair(struct ugfx_surface *s, int x, int y, int w, int h, int 
     mini_window(s, x + w * 3 / 10, y + dh / 4, w / 2, dh * 2 / 3, front | MW_FOCUSED);
 }
 
-// desktop.shadows
-static void shadow_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
-    int f = !strcmp(choice_word(ctx, i), "off") ? 0 : MW_SHADOW;
-    window_pair(s, x, y, w, h, f, f);
+// desktop.minimize_effect (mockup A): a still of each effect half way --
+// a light desktop, the taskbar with the window's button lit, and the
+// window on its way there in outline, the shape the effect gives it.
+static void outline_window(struct ugfx_surface *s, int x, int y, int w, int h, uint32_t c) {
+    ugfx_fill_rect(s, x, y, w, h, UTHEME_WHITE);
+    ugfx_draw_rect(s, x, y, w, h, c);
+    ugfx_fill_rect(s, x, y, w, h / 6 > 2 ? h / 6 : 2, c);
+}
+
+static void minimize_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    const char *c = choice_word(ctx, i);
+    uint32_t ground = ugfx_blend(UTHEME_PANEL_BG, UTHEME_WHITE, 160);
+    uint32_t line = ugfx_blend(UTHEME_ACCENT, UTHEME_TEXT, 100);
+    uui_fill_round_rect(s, x, y, w, h, ugfx_char_h() / 3, ground);
+    int bar = h / 9 < 3 ? 3 : h / 9, by = y + h - bar - h / 8;
+    ugfx_fill_rect(s, x + w / 12, by, w - w / 6, bar, MINI_TASKBAR);
+    int bw = w / 6, bx = x + (w - bw) / 2;
+    ugfx_fill_rect(s, bx, by + 1, bw, bar - 2 > 1 ? bar - 2 : 1, ugfx_blend(UTHEME_ACCENT, UTHEME_WHITE, 140));
+    int ww = w * 2 / 5, wh = h * 2 / 5, wx = x + (w - ww) / 2, wy = y + h / 10;
+    if (!strcmp(c, "genie")) {
+        // The tube: the window's top edge narrowing down to the button.
+        int xs[4] = { wx - ww / 8, wx + ww + ww / 8, bx + bw, bx };
+        int ys[4] = { wy, wy, by - 2, by - 2 };
+        ugfx_fill_polygon(s, xs, ys, 4, UTHEME_WHITE);
+        int lx[5] = { xs[0], xs[1], xs[2], xs[3], xs[0] }, ly[5] = { ys[0], ys[1], ys[2], ys[3], ys[0] };
+        ugfx_draw_polyline(s, lx, ly, 5, 1, line, GEOM_AA);
+    } else if (!strcmp(c, "squash")) {
+        outline_window(s, wx - ww / 6, wy + wh / 3, ww + ww / 3, wh / 2, line);
+        outline_window(s, bx - bw / 2, by - bar - 3, bw * 2, bar + 1, line);
+    } else if (!strcmp(c, "glide")) {
+        outline_window(s, wx - ww / 4, wy, ww, wh, ugfx_blend(line, ground, 120));
+        outline_window(s, wx + ww / 8, wy + wh / 2, ww * 2 / 3, wh * 2 / 3, line);
+        ugfx_fill_rect(s, wx + ww / 8 + ww / 3, wy + wh / 2 + wh * 2 / 3, 1, by - (wy + wh / 2 + wh * 2 / 3), line);
+    } else if (!strcmp(c, "shatter")) {
+        // Shards, scattered where the window was.
+        for (int k = 0; k < 9; k++) {
+            int px = wx + (k * 37 % 9) * ww / 9, py = wy + (k * 23 % 7) * wh / 7;
+            int d = ugfx_char_h() / 3 + 2;
+            int xs[3] = { px, px + d, px + d / 3 }, ys[3] = { py, py + d / 3, py + d };
+            ugfx_draw_polyline(s, (int[4]){ xs[0], xs[1], xs[2], xs[0] }, (int[4]){ ys[0], ys[1], ys[2], ys[0] },
+                               4, 1, line, GEOM_AA);
+        }
+    } else {
+        // Scale: the window shrinking into its button, two steps of it.
+        outline_window(s, wx, wy, ww, wh, line);
+        outline_window(s, wx + ww / 5, wy + wh / 2, ww * 3 / 5, wh * 3 / 5, line);
+        outline_window(s, bx, wy + wh + wh / 3, bw, wh / 4, line);
+    }
 }
 
 // desktop.transparency.windows: which of the two lets the desktop through.
@@ -755,7 +799,7 @@ static const struct {
     { "fontmono", fontmono_tile },
     { "winmove", winmove_tile },
     { "winresize", winresize_tile },
-    { "shadow", shadow_tile },
+    { "minimize", minimize_tile },
     { "seethrough", seethrough_tile },
     { "theme", theme_tile },
     { "placement", placement_tile },
@@ -781,6 +825,8 @@ void preview_attach(struct slot *sl, int idx) {
     // A theme is a window: four across keeps a card near the screen's
     // shape, where two stretched one into a strip.
     if (!strcmp(word, "theme")) sl->gallery.min_w = ugfx_char_h() * 8;
+    // Five effects across one card (mockup A).
+    if (!strcmp(word, "minimize")) sl->gallery.min_w = ugfx_char_h() * 6;
     if (!strcmp(word, "font") || !strcmp(word, "fontmono")) font_labels(sl);
     // Real sizes: a 64 px icon and seven rows of a menu do not fit the
     // default tile. Corners: five across, the preset row and Custom.

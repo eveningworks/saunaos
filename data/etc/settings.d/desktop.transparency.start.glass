@@ -7,9 +7,10 @@ Group=Transparency
 Default=frosted
 Choices=clear,frosted,wallpaper
 Description=What shows through the Start menu
-Order=35
+Order=30
 Choice.clear=Clear
 Choice.frosted=Frosted
 Choice.wallpaper=Wallpaper
 Requires=desktop.transparency=on
 RequiresReason=Turn on Transparency effects first
+Section=Start menu

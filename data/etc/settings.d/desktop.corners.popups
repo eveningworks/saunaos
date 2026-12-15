@@ -15,3 +15,4 @@ RequiresReason=Choose Custom in Corners to set this apart
 WhenUnmet=hide
 Order=42
 Advanced=1
+Section=Corners

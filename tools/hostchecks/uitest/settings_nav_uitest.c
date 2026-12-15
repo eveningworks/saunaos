@@ -72,6 +72,7 @@ int main(void) {
 
     uui_sidebar_init(&g_side, 0, 0, 0, 0, g_rows, 5);
     g_side.navview = 1;
+    g_side.enter_activates = 1;
     uui_sidebar_select_id(&g_side, 21);
 
     for (int i = 0; i < 3; i++) uui_switch_init(&g_sw[i], 0);
@@ -156,6 +157,10 @@ int main(void) {
     uui_sidebar_key(&g_side, KEY_ARROW_UP, 0);
     uitest_check_int("...and again at the category's row", uui_sidebar_selected_id(&g_side), 1000);
     uitest_check_int("...arriving is not activating", g_side.activated, 0);
+    g_side.enter_activates = 0;
+    uitest_check_int("Enter is not taken unless the app opted in", uui_sidebar_key(&g_side, '\n', 0), 0);
+    uitest_check_int("...and nothing is marked activated", g_side.activated, 0);
+    g_side.enter_activates = 1;
     uitest_check_int("Enter on it reports a change", uui_sidebar_key(&g_side, '\n', 0), 1);
     uitest_check_int("...and marks it activated for the app", g_side.activated, 1);
     // A REBUILD KEEPS THE SCROLL POSITION, clamped -- with the selection

@@ -38,7 +38,10 @@ int g_slot_count;
 
 struct uui_label     g_page_title;
 struct uui_label     g_page_desc;
-struct uui_checkbox  g_advanced_cb;
+struct uui_label     g_page_crumb;
+char g_page_crumb_text[SETTING_ABI_CATEGORY_MAX];
+// "Advanced" at the page's foot, opening the settings marked Advanced=1.
+struct uui_expander  g_advanced_exp;
 // THE SCREENSAVER'S "Test" BUTTON -- Windows' Preview. An ACTION, which
 // the registry has no way to declare, so it is the page's own; shown only
 // where `g_test_has` says it means something.
@@ -47,6 +50,19 @@ int g_test_has;
 
 char g_page_title_text[SETTING_ABI_LABEL_MAX];
 char g_page_desc_text[SETTING_ABI_DESC_MAX];
+
+// THE HEADER'S WORDS (mockup A, 2026-12-15): "Category >" over the page's
+// name, Windows 11's breadcrumb -- or the category alone when it has one
+// page, whose row in the sidebar is that page.
+void page_heading(const char *cat, const char *page) {
+    if (cat && cat[0] && !category_single(cat)) {
+        strlcpy(g_page_crumb_text, cat, sizeof g_page_crumb_text);
+        strlcpy(g_page_title_text, page, sizeof g_page_title_text);
+    } else {
+        g_page_crumb_text[0] = '\0';
+        strlcpy(g_page_title_text, cat && cat[0] ? cat : page, sizeof g_page_title_text);
+    }
+}
 
 // --- prose ------------------------------------------------------------
 
@@ -110,6 +126,7 @@ void set_slot_enabled(struct slot *sl, int idx) {
     sl->sw.disabled     = off;
     sl->seg.disabled    = off;
     sl->gallery.disabled = off;
+    sl->scale.disabled  = off;
     sl->row.disabled    = off;
 }
 
@@ -142,14 +159,18 @@ int slot_named(const char *name) {
     return -1;
 }
 
+// UP TO FIVE, measured as the control will draw them -- each segment as
+// wide as its own label (`snug`) -- against a budget of a card's text
+// column: wider than that and the card would have to stack it.
 static int fits_segmented(const struct slot *sl) {
-    if (sl->choice_count < 2 || sl->choice_count > 4) return 0;
-    int widest = 0;
+    if (sl->choice_count < 2 || sl->choice_count > 5) return 0;
+    int total = 0;
     for (int c = 0; c < sl->choice_count; c++) {
         int w = ugfx_text_width(sl->choice[c]);
-        if (w > widest) widest = w;
+        if (w > ugfx_char_w() * 11) return 0;   // a name, not a sentence
+        total += w + 2 * UUI_PAD_X;
     }
-    return widest * sl->choice_count <= ugfx_char_w() * 24;
+    return total <= ugfx_char_w() * 40;
 }
 
 // A CHOICE setting's control, from what its values ARE. /etc/settings.d's
@@ -179,11 +200,18 @@ void load_slot(struct slot *sl, int idx) {
     sl->row.stacked_auto = 0;
     sl->row.changed = 0;
     sl->row.shield = !opt_of(idx) && usetting_needs_admin_flags(g_sflags[idx]);
+    sl->section[0] = '\0';
+    if (!opt_of(idx)) {
+        // g_name is "<ns>.<name>"; the text file is named the same way.
+        const char *name = g_name[idx];
+        size_t nl = strlen(g_ns[idx]);
+        if (nl && !strncmp(name, g_ns[idx], nl) && name[nl] == '.') name += nl + 1;
+        uschema_text_word(g_ns[idx], name, SETTING_TEXT_KEY_SECTION, sl->section, sizeof sl->section);
+    }
 
     if (g_type[idx] == SETTING_ABI_TYPE_INT) {
         // A NUMBER GETS A SPINBOX bounded by the REGISTRY's range, so it
         // can never offer a value setting_set() would refuse.
-        sl->kind = CTRL_SPIN;
         int cur = 0;
         for (const char *p = g_value[idx]; *p >= '0' && *p <= '9'; p++)
             cur = cur * 10 + (*p - '0');
@@ -191,6 +219,18 @@ void load_slot(struct slot *sl, int idx) {
                           g_istep[idx], g_unit[idx][0] ? g_unit[idx] : 0);
         sl->baseline = uui_spinbox_value(&sl->spin);   // the NUMBER -- see struct slot
         sl->staged = sl->baseline;
+        // A SMALL RANGE IS DRAGGED: a slider with the value beside it
+        // (Windows 11's and GNOME's shape for a number), the same range.
+        int step = g_istep[idx] > 0 ? g_istep[idx] : 1;
+        long span = (long)g_imax[idx] - g_imin[idx];
+        sl->kind = span > 0 && span / step <= SCALE_STEPS_MAX ? CTRL_SCALE : CTRL_SPIN;
+        uui_scale_init(&sl->scale, g_imin[idx], g_imax[idx], sl->baseline);
+        sl->scale.step = step;
+        sl->scale.page = step * 10;
+        scale_text(sl);
+        // ONCE, here: init zeroes the label's rect, and the readout is
+        // rewritten on every drag motion with no relayout after it.
+        uui_label_init(&sl->scale_lbl, sl->scale_txt);
         set_slot_enabled(sl, idx);
         return;
     }
@@ -264,10 +304,22 @@ void load_slot(struct slot *sl, int idx) {
     uui_slider_set_options(&sl->slider, sl->choice_ptr, sl->choice_count);
     sl->slider.selected = sl->staged;
     uui_segmented_init(&sl->seg, sl->choice_ptr, sl->choice_count, sl->staged);
+    sl->seg.snug = 1;   // fits_segmented() measured it so
     uui_switch_init(&sl->sw, sl->on_idx >= 0 && sl->staged == sl->on_idx);
     uui_gallery_init(&sl->gallery, sl->choice_ptr, sl->choice_count, sl->staged);
     if (sl->kind == CTRL_GALLERY) preview_attach(sl, idx);
     set_slot_enabled(sl, idx);
+}
+
+// A slider's readout: the number and its unit, "60 min", "0 = off" left
+// to the description. Followed live while it is dragged (settings.c).
+void scale_text(struct slot *sl) {
+    int idx = sl->setting;
+    long v = uui_scale_value(&sl->scale);
+    if (idx >= 0 && g_unit[idx][0])
+        snprintf(sl->scale_txt, sizeof sl->scale_txt, "%ld %s", v, g_unit[idx]);
+    else
+        snprintf(sl->scale_txt, sizeof sl->scale_txt, "%ld", v);
 }
 
 // The value this slot would store, whichever control it is showing -- the
@@ -275,7 +327,7 @@ void load_slot(struct slot *sl, int idx) {
 const char *staged_value(struct slot *sl) {
     if (sl->kind == CTRL_TEXT) return uui_textbox_text(&sl->text);
     if (sl->kind == CTRL_KEYCAP) return sl->keycap.text;
-    if (sl->kind == CTRL_SPIN) {
+    if (sl->kind == CTRL_SPIN || sl->kind == CTRL_SCALE) {
         snprintf(sl->staged_buf, sizeof sl->staged_buf, "%d", sl->staged);
         return sl->staged_buf;
     }
@@ -359,7 +411,7 @@ void open_group(int g) {
         load_slot(&g_slot[g_slot_count++], best);
     }
 
-    strlcpy(g_page_title_text, g_group_label[g], sizeof g_page_title_text);
+    page_heading(g_group_cat[g], g_group_label[g]);
     g_page_desc_text[0] = '\0';
     struct setting_msg m;
     memset(&m, 0, sizeof m);
@@ -395,11 +447,14 @@ void open_group(int g) {
     ulogf("settings: owner %s %s opts %d\n",
           own_kind ? own_kind : "-", own_name ? own_name : "-", g_saver.opt_count);
 
-    g_advanced_cb.checked = g_show_advanced;
-    g_advanced_cb.label = "Show advanced settings";
+    g_advanced_exp.open = g_show_advanced;
     // Only on a page that HAS an advanced setting. Not `|| g_show_advanced`:
     // the flag is global, so that put the toggle on every page once checked.
     g_advanced_has = page_advanced > 0;
+    static char adv_sub[48];
+    snprintf(adv_sub, sizeof adv_sub, "%d more setting%s", page_advanced,
+             page_advanced == 1 ? "" : "s");
+    g_advanced_exp.subtitle = g_show_advanced ? "" : adv_sub;   // open, they are on the page
 
     clock_page_opened();
     kbd_page_opened();
@@ -408,7 +463,6 @@ void open_group(int g) {
     trash_page_opened();
     notify_page_opened();
     snd_page_opened();
-    snprintf(g_status, sizeof g_status, "%s", g_page_title_text);
     relayout_page();
     // `captions` and `disabled` are otherwise INVISIBLE to a test.
     int off = 0;
@@ -446,7 +500,7 @@ static void reload_page(void) {
     reload_settings();
     uui_sidebar_select_id(&g_tree, keep_node);
     if (g_page_group >= 0 && g_page_group < g_group_count) open_group(g_page_group);
-    strlcpy(g_status, keep, sizeof g_status);   // open_group() titled it
+    strlcpy(g_status, keep, sizeof g_status);   // what Apply said, kept over the reload
 }
 
 static void adm_done(struct uapp *a, int rc, int err, void *arg) {
@@ -624,10 +678,25 @@ static int controls_rows(int slot_index) {
 
 struct uui_item PAGE[PAGE_ITEMS];
 int PAGE_COUNT;
+// The sections' cards and the rows inside them: a section's rows are a
+// contiguous run of g_sec_rows, so a section is never more than PAGE_MAX.
+static struct uui_section g_sec[PAGE_MAX];
+static struct uui_item g_sec_rows[PAGE_MAX * 2];
+static struct uui_space g_bar_room;
+static int g_bar_room_at = -1, g_bar_room_shown;
+
+// The room is there only while the bar is, so a page that fits has no
+// scrollbar for it.
+void page_bar_room(int show) {
+    g_bar_room_shown = show;
+    if (g_bar_room_at < 0 || g_bar_room_at >= PAGE_COUNT || PAGE[g_bar_room_at].hidden == !show) return;
+    PAGE[g_bar_room_at].hidden = !show;
+    uui_scrollview_content_changed(&PAGE_SCROLL);
+}
 struct uui_layout PAGE_LAYOUT;
 struct uui_scrollview PAGE_SCROLL;
 
-// THE FOCUS RING: search, sidebar, the page's controls, then the footer's
+// THE FOCUS RING: search, sidebar, the page's controls, then the Apply bar's
 // buttons -- everything, in reading order (settings.c fills the ends).
 struct uui_focusable FOCUS[FOCUS_MAX];
 int FOCUS_COUNT;
@@ -650,6 +719,26 @@ static struct uui_item slot_control(struct slot *sl, int i, struct uui_focusable
     // Cards across the card's whole width, under its text.
     case CTRL_GALLERY:   it.ops = &uui_gallery_ops;     it.widget = &sl->gallery;
                          it.flags = UUI_FILL_W; break;
+    case CTRL_SCALE:
+        // The slider and its readout in a row; the SLIDER carries the id
+        // and the focus, the row is what the card places.
+        sl->scale_items[0] = (struct uui_item){ .ops = &uui_scale_ops, .widget = &sl->scale,
+                                                .id = ID_CONTROL_BASE + i, .flags = UUI_FILL_W };
+        // The readout as wide as the LONGEST value, so a drag never
+        // reflows the row under the pointer.
+        {
+            char widest[32];
+            int idx = sl->setting;
+            snprintf(widest, sizeof widest, "%ld %s", sl->scale.max < -sl->scale.min ?
+                     sl->scale.min : sl->scale.max, idx >= 0 ? g_unit[idx] : "");
+            sl->scale_items[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &sl->scale_lbl,
+                                                    .main_size = ugfx_text_width(widest) + ugfx_char_w() };
+        }
+        sl->scale_row = (struct uui_layout){ .dir = UUI_ROW, .items = sl->scale_items, .count = 2 };
+        it = (struct uui_item){ .ops = &uui_layout_ops, .widget = &sl->scale_row,
+                                .flags = UUI_FILL_W };
+        *f = (struct uui_focusable){ &sl->scale, &uui_scale_ops };
+        return it;
     default:             it.ops = &uui_radio_list_ops;  it.widget = &sl->radio;  break;
     }
     *f = (struct uui_focusable){ it.widget, it.ops };
@@ -669,6 +758,16 @@ int emit_slot(struct uui_item *out, int n, int i,
     r->control = slot_control(sl, i, &focus[(*nfocus)++]);
     r->title = sl->setting >= 0 ? g_label[sl->setting] : "";
     r->desc = slot_prose(sl->setting);
+    // PICTURES NAMED ALREADY: a gallery under a section heading of its own
+    // name is the pictures alone (Effects' Minimize effect), and one named
+    // as the page says it once, in the header (Theme). Any other card keeps
+    // its title, read on its own as Windows 11's are; a reason a setting is
+    // unavailable, and the admin shield that sits before a title, are never
+    // dropped.
+    if (sl->setting >= 0 && sl->kind == CTRL_GALLERY && !g_unavail[sl->setting][0] && !r->shield) {
+        if (sl->section[0] && !strcmp(sl->section, r->title)) r->title = r->desc = "";
+        else if (!strcmp(r->title, g_page_title_text)) r->title = "";
+    }
     r->stacked = sl->kind == CTRL_RADIO || sl->kind == CTRL_GALLERY;
     r->changed = sl->setting >= 0 && sl->staged != sl->baseline;
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = r,
@@ -789,11 +888,6 @@ void relayout_page(void) {
     int n = 0;
     focus_ring_open();          // settings.c: remember what has focus
     FOCUS_COUNT = FOCUS_LEAD;   // settings.c's search and sidebar go first
-    PAGE[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_title,
-                                   .flags = UUI_FILL_W };
-    if (g_page_desc_text[0])
-        PAGE[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_desc,
-                                       .flags = UUI_FILL_W };
 
     g_page_captions = 0;
     if (!g_show_sysinfo && !g_show_startup && !g_show_adapters && !g_show_remote)
@@ -834,8 +928,13 @@ void relayout_page(void) {
     int page_slots = (g_saver_slot >= 0 && owner_uses_dialog(g_page_owner_kind))
                      ? g_saver_slot : g_slot_count;
     if (slot_find(SET_RESOLUTION)) emit_screen(PAGE, &n);   // the page's top, as D1
+    // THE OPEN SECTION: its card's PAGE index and where its rows start in
+    // g_sec_rows -- a slot joins it only while nothing else has been
+    // emitted after it, so a preview or a button under a row ends it.
+    int sec = -1, sec_at = -1, nsec = 0, nrows = 0;
     for (int i = 0; i < page_slots; i++) {
         struct slot *sl = &g_slot[i];
+        sl->row.flat = 0;
         if (slot_hidden(i)) continue;
         // THE SAVER GALLERY'S MONITOR, above it: the chosen saver, big.
         if (sl->setting >= 0 && sl->kind == CTRL_GALLERY && !strcmp(g_name[sl->setting], OWNER_SAVER)) {
@@ -843,10 +942,29 @@ void relayout_page(void) {
             PAGE[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_monitor,
                                            .flags = UUI_FILL_W, .name = "saver_monitor" };
         }
+        // A page's own card for the slot comes first, and is never in a
+        // section: it ends any open one by being emitted after it.
         int kn = kbd_emit_slot(PAGE, n, i, FOCUS, &FOCUS_COUNT);
         if (kn < 0) kn = bootmode_emit_slot(PAGE, n, i, FOCUS, &FOCUS_COUNT);
         if (kn < 0) kn = users_emit_slot(PAGE, n, i, FOCUS, &FOCUS_COUNT);
-        n = kn >= 0 ? kn : emit_slot(PAGE, n, i, FOCUS, &FOCUS_COUNT);
+        if (kn >= 0) {
+            n = kn;
+        } else if (sl->section[0] && sl->setting >= 0 && nsec < PAGE_MAX &&
+                   nrows < (int)(sizeof g_sec_rows / sizeof g_sec_rows[0])) {
+            if (!(sec >= 0 && sec_at == n - 1 && !strcmp(g_sec[sec].title, sl->section))) {
+                sec = nsec++;
+                uui_section_init(&g_sec[sec], sl->section, &g_sec_rows[nrows], 0);
+                sec_at = n;
+                PAGE[n++] = (struct uui_item){ .ops = &uui_section_ops, .widget = &g_sec[sec],
+                                               .flags = UUI_FILL_W, .name = "section" };
+            }
+            int was = nrows;
+            nrows = emit_slot(g_sec_rows, nrows, i, FOCUS, &FOCUS_COUNT);
+            sl->row.flat = 1;
+            g_sec[sec].body.count += nrows - was;
+        } else {
+            n = emit_slot(PAGE, n, i, FOCUS, &FOCUS_COUNT);
+        }
         n = clock_emit_after(PAGE, n, i, FOCUS, &FOCUS_COUNT);
         n = kbd_emit_after(PAGE, n, i, FOCUS, &FOCUS_COUNT);
         n = snd_emit_after(PAGE, n, i, FOCUS, &FOCUS_COUNT);
@@ -871,14 +989,20 @@ void relayout_page(void) {
             FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_opts_btn, &uui_button_ops };
         }
     }
-    PAGE[n++] = (struct uui_item){ .ops = &uui_checkbox_ops, .widget = &g_advanced_cb,
+    PAGE[n++] = (struct uui_item){ .ops = &uui_expander_ops, .widget = &g_advanced_exp,
                                    .id = ID_ADVANCED, .hidden = !g_advanced_has,
-                                   .name = "advanced" };
+                                   .flags = UUI_FILL_W, .name = "advanced" };
     if (g_advanced_has)
-        FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_advanced_cb, &uui_checkbox_ops };
+        FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_advanced_exp, &uui_expander_ops };
+    // ROOM UNDER THE LAST CARD for the floating Apply bar, so a staged
+    // change never hides the row it was made on (settings.c places it).
+    g_bar_room = (struct uui_space){ .v = 400, .unit = UUI_LH, .axis = UUI_COLUMN };
+    g_bar_room_at = n;
+    PAGE[n++] = (struct uui_item){ .ops = &uui_space_ops, .widget = &g_bar_room,
+                                   .hidden = !g_bar_room_shown };
     PAGE_COUNT = n;
     PAGE_LAYOUT.count = n;
-    focus_ring_close();   // settings.c: the footer's buttons, then init
+    focus_ring_close();   // settings.c: the Apply bar's buttons, then init
     uui_scrollview_content_changed(&PAGE_SCROLL);
 }
 
@@ -897,6 +1021,7 @@ int control_changed(int slot_index) {
     case CTRL_COMBO:     sl->staged = uui_dropdown_selected(&sl->combo); break;
     case CTRL_SLIDER:    sl->staged = sl->slider.selected; break;
     case CTRL_SPIN:      sl->staged = uui_spinbox_value(&sl->spin); break;
+    case CTRL_SCALE:     sl->staged = (int)uui_scale_value(&sl->scale); scale_text(sl); break;
     case CTRL_SWITCH:    sl->staged = sl->sw.on ? sl->on_idx : 1 - sl->on_idx; break;
     case CTRL_SEGMENTED: sl->staged = sl->seg.selected; break;
     case CTRL_GALLERY:   sl->staged = sl->gallery.selected; break;
@@ -904,12 +1029,10 @@ int control_changed(int slot_index) {
     }
     sl->row.changed = sl->setting >= 0 && sl->staged != sl->baseline;
     region_preview_refresh();   // the preview shows what Apply would give
-    if (sl->setting >= 0 && sl->staged >= 0) {
-        snprintf(g_status, sizeof g_status, "%s -> %s   (not applied yet)",
-                 g_label[sl->setting], staged_value(sl));
-        // LOGGED as well as shown: a test asserts on facts, not pixels.
+    // LOGGED: a test asserts on facts, not pixels. The page shows it as
+    // the row's dot and the Apply bar's count.
+    if (sl->setting >= 0 && sl->staged >= 0)
         ulogf("settings: staged %s %s\n", g_name[sl->setting], staged_value(sl));
-    }
     // A SWITCH OTHER ROWS FOLLOW (WhenUnmet=hide) changes which are shown.
     if (controls_rows(slot_index)) {
         g_prose_fitted = 0;
@@ -957,7 +1080,11 @@ int refit_prose(void) {
 
 // --- what a test reads ----------------------------------------------------
 
-static const struct uui_item *slot_item(const struct slot *sl) { return &sl->row.control; }
+// A slider's report is the SLIDER's rect, not its row with the readout:
+// what a test drags is the track.
+static const struct uui_item *slot_item(const struct slot *sl) {
+    return sl->kind == CTRL_SCALE ? &sl->scale_items[0] : &sl->row.control;
+}
 
 void slot_rect(const struct slot *sl, int *x, int *y, int *w, int *h) {
     const struct uui_item *it = slot_item(sl);
@@ -975,6 +1102,7 @@ const char *slot_kind_name(const struct slot *sl) {
     case CTRL_SWITCH:    return "switch";
     case CTRL_SEGMENTED: return "segmented";
     case CTRL_GALLERY:   return "gallery";
+    case CTRL_SCALE:     return "scale";
     default:             return "radio";
     }
 }
@@ -990,6 +1118,7 @@ int slot_disabled(const struct slot *sl) {
     case CTRL_SWITCH:    return sl->sw.disabled;
     case CTRL_SEGMENTED: return sl->seg.disabled;
     case CTRL_GALLERY:   return sl->gallery.disabled;
+    case CTRL_SCALE:     return sl->scale.disabled;
     default:             return sl->radio.disabled;
     }
 }

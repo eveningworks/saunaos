@@ -123,13 +123,16 @@ def reach(dbg, qmp, name):
     than the window: the trusted-address row starts below it)."""
     for _ in range(12):
         w = dbg.widgets(TITLE)
-        c, foot = w[name], w["apply"]
-        top = dbg.window(TITLE)["content"]["y"] + 40    # under the page's title
-        if c["screen"]["y"] >= top and c["screen"]["y"] + c["h"] <= foot["screen"]["y"] - 8:
+        c, pv = w[name], w["page"]
+        # THE PAGE'S SCROLL VIEW, less the floating Apply bar's height --
+        # the bar covers the view's foot while anything is staged.
+        top = pv["screen"]["y"]
+        foot = pv["screen"]["y"] + pv["h"] - (w["applybar"]["h"] if "applybar" in w else 0)
+        if c["screen"]["y"] >= top and c["screen"]["y"] + c["h"] <= foot - 8:
             return c
         page = w["rd_when_row"]
-        dbg.warp_cursor(qmp, page["screen"]["x"] + 20, foot["screen"]["y"] - 120)
-        dbg.wheel(-3 if c["screen"]["y"] > foot["screen"]["y"] - 8 else 3)
+        dbg.warp_cursor(qmp, page["screen"]["x"] + 20, foot - 120)
+        dbg.wheel(-3 if c["screen"]["y"] > foot - 8 else 3)
     return dbg.widgets(TITLE)[name]
 
 

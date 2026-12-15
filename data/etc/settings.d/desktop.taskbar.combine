@@ -11,3 +11,4 @@ Order=12
 Choice.always=Always
 Choice.full=When full
 Choice.never=Never
+Section=Window buttons

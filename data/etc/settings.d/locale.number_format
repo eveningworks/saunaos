@@ -17,3 +17,4 @@ Choice.point=1234567.89
 Choice.apostrophe_point=1'234'567.89
 Choice.space_point=1 234 567.89
 Choice.comma_point_lakh=12,34,567.89
+Section=Formats

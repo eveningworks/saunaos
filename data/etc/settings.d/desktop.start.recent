@@ -10,3 +10,4 @@ Description=Keep a Recent folder of the apps opened last; off clears it
 Order=40
 Choice.on=On
 Choice.off=Off
+Section=Menu

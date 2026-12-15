@@ -1,0 +1,2 @@
+Label=Power
+Description=The lid and heat warnings. At 3% battery or its critical temperature the machine shuts itself down

@@ -362,7 +362,7 @@ static const char *const WHEN_W[] = { "ask", "ask-unless-trusted", "always" };
 static const char *const FROM_W[] = { "network", "anywhere" };
 
 // The staged changes as key/value pairs (net/uremote.h's). TWO copies:
-// the footer counts into `g_count` on every frame, and Apply builds
+// the Apply bar counts into `g_count` on every frame, and Apply builds
 // `g_req` once -- what the worker thread sends, never rewritten while it
 // is out (g_busy), and wiped when privd has answered.
 #define UREMOTE_CHANGES_MAX (6 + 2 * UREMOTE_TRUSTED_MAX)
@@ -469,7 +469,7 @@ int remote_on_widget(int id) {
         if (g_pw_remove && uui_textbox_text(&g_vnc_pw)[0]) { g_pw_remove = 0; password_state(); }
         return 1;
     case ID_RD_VNC: case ID_RD_PORT: case ID_RD_ENC: case ID_RD_WHEN: case ID_RD_FROM:
-        return 1;   // staged in the control itself; the footer counts it
+        return 1;   // staged in the control itself; the Apply bar counts it
     case ID_RD_TRUSTED: {
         int r = g_trusted.fired_row;
         g_trusted.fired_row = -1;

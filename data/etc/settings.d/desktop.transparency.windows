@@ -7,7 +7,7 @@ Group=Transparency
 Default=titlebars
 Choices=none,titlebars,inactive,all
 Description=Which windows let the desktop show through
-Order=60
+Order=50
 Choice.none=None
 Choice.titlebars=Title bars
 Choice.inactive=Inactive
@@ -16,3 +16,4 @@ Requires=desktop.transparency=on
 RequiresReason=Turn on Transparency effects first
 Widget=gallery
 Preview=seethrough
+Section=Windows

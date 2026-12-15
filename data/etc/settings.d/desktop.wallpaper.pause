@@ -10,3 +10,4 @@ Description=Stop drawing while a window fills the screen or a screensaver runs
 Order=5
 Requires=desktop.wallpaper.type=live
 WhenUnmet=hide
+Section=Live wallpaper

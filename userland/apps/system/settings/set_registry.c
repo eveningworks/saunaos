@@ -96,6 +96,7 @@ const char *category_icon(const char *cat) {
         { "Storage",       "cat-storage" },
         { "Sound",         "cat-sound" },
         { "Power",         "cat-power" },
+        { "About",         "about" },
     };
     for (unsigned i = 0; i < sizeof MAP / sizeof MAP[0]; i++)
         if (strcmp(cat, MAP[i].cat) == 0) return MAP[i].icon;
@@ -160,21 +161,8 @@ static int startup_matches(void) {
            has_word("Default boot entry timeout next restart", g_filter);
 }
 
-// NETWORK'S OWN PAGES, neither a registry group: Adapters (set_network.c)
-// and Remote Desktop (set_remote.c), each if the filter keeps it.
-static int net_pages(int rows_max) {
-    int n = 0;
-    if (adapters_matches() && g_node_count < rows_max) {
-        g_nodes[g_node_count++] = (struct uui_sidebar_row){
-            .label = "Adapters", .kind = UUI_SIDEBAR_ITEM, .id = NODE_ADAPTERS };
-        n++;
-    }
-    if (remote_matches() && g_node_count < rows_max) {
-        g_nodes[g_node_count++] = (struct uui_sidebar_row){
-            .label = "Remote Desktop", .kind = UUI_SIDEBAR_ITEM, .id = NODE_REMOTE };
-        n++;
-    }
-    return n;
+static int sysinfo_matches(void) {
+    return !g_filter[0] || has_word("System Information", g_filter) || has_word("About", g_filter);
 }
 
 int group_matches(int g) {
@@ -309,6 +297,88 @@ static void collect_pages(void) {
         strlcpy(g_group_display[g], g_group_label[g], sizeof g_group_display[g]);
 }
 
+// --- the sidebar: an accordion of categories ------------------------------
+//
+// EVERY CATEGORY IS ONE ROW, AND ONLY THE OPEN ONE LISTS ITS PAGES (picked
+// from mockups 2026-12-15, docs/decisions/gui-desktop.md): one click reaches
+// any category, and the page list never runs past a screen. The open
+// category is the one the open page is in -- `g_open_cat` -- and a search
+// opens every category it matches in. A category with ONE page is a single
+// row that IS the page, with no chevron (UUI_SIDEBAR_TOP for both).
+//
+// The categories: the registry's in their Order=, Network where its Order
+// puts it when no registry page is in it, and About last.
+const char **g_navcat;
+int g_navcat_count;
+char g_open_cat[SETTING_ABI_CATEGORY_MAX];
+
+static void nav_categories(void) {
+    g_navcat_count = 0;
+    int net_done = 0;
+    for (int c = 0; c < g_cat_count; c++)
+        if (!strcmp(g_cat[c], "Network")) net_done = 1;
+    int net_order = usetting_category_order("Network");
+    for (int c = 0; c <= g_cat_count; c++) {
+        if (!net_done && (c == g_cat_count || g_cat_order[c] > net_order)) {
+            g_navcat[g_navcat_count++] = "Network";
+            net_done = 1;
+        }
+        if (c == g_cat_count) break;
+        g_navcat[g_navcat_count++] = g_cat[c];
+    }
+    g_navcat[g_navcat_count++] = "About";
+}
+
+// Category `cat`'s pages, in order, as sidebar ids and labels: its
+// registry groups, then the pages this app draws itself. `filtered` keeps
+// only those the search matches. Returns how many; `ids` may be NULL.
+static int pages_of(const char *cat, int filtered, int *ids, const char **labels, int max) {
+    int n = 0;
+#define PAGE_OUT(id_, label_) do {                            \
+        if (ids && n < max) { ids[n] = (id_); labels[n] = (label_); } \
+        n++;                                                      \
+    } while (0)
+    for (int g = 0; g < g_group_count; g++)
+        if (!strcmp(g_group_cat[g], cat) && group_shown(g) && (!filtered || group_matches(g)))
+            PAGE_OUT(NODE_GROUP_BASE + g, g_group_display[g]);
+    int any = !filtered || !g_filter[0];
+    if (!strcmp(cat, "Network")) {
+        if (any || adapters_matches()) PAGE_OUT(NODE_ADAPTERS, "Adapters");
+        if (any || remote_matches()) PAGE_OUT(NODE_REMOTE, "Remote Desktop");
+    }
+    if (!strcmp(cat, "System") && (any || startup_matches())) PAGE_OUT(NODE_STARTUP, "Boot menu");
+    if (!strcmp(cat, "About") && (any || sysinfo_matches())) PAGE_OUT(NODE_SYSINFO, "System Information");
+#undef PAGE_OUT
+    return n;
+}
+
+// The category a sidebar node's page is in, or "" for none.
+const char *node_category(int node) {
+    if (node == NODE_ADAPTERS || node == NODE_REMOTE) return "Network";
+    if (node == NODE_STARTUP) return "System";
+    if (node == NODE_SYSINFO) return "About";
+    if (node >= NODE_GROUP_BASE && node - NODE_GROUP_BASE < g_group_count)
+        return g_group_cat[node - NODE_GROUP_BASE];
+    if (node >= NODE_CATEGORY_BASE && node < NODE_GROUP_BASE &&
+        node - NODE_CATEGORY_BASE < g_navcat_count)
+        return g_navcat[node - NODE_CATEGORY_BASE];
+    return "";
+}
+
+int category_single(const char *cat) { return pages_of(cat, 0, 0, 0, 0) == 1; }
+
+int category_pages(const char *cat, int *ids, const char **labels, int max) {
+    return pages_of(cat, 0, ids, labels, max);
+}
+
+int category_first_page(const char *cat) {
+    int id = -1;
+    const char *label;
+    if (pages_of(cat, 1, &id, &label, 1) > 0) return id;
+    if (pages_of(cat, 0, &id, &label, 1) > 0) return id;
+    return -1;
+}
+
 void rebuild_sidebar(void) {
     // Read BEFORE g_nodes is rewritten: the sidebar holds a row index into
     // this same array, so afterwards it would name whatever row took its place.
@@ -317,75 +387,43 @@ void rebuild_sidebar(void) {
         collect_pages();
         g_pages_stale = 0;
     }
+    nav_categories();
     g_node_count = 0;
-
-    // A HEADING PER CATEGORY, ITS PAGES UNDER IT -- KDE System Settings'
-    // and macOS's sidebar. Every destination is an indented ITEM and
-    // every heading an inert caption, so which rows can be clicked is
-    // never ambiguous (the flat list with rules this replaced named no
-    // category at all). A search filter keeps only matching pages and
-    // the headings over them.
     int rows_max = 2 * g_cap + 1;
-    int shown = 0;
-    // NETWORK > ADAPTERS is set_network.c's page, and no registry setting
-    // is in the Network category -- so the heading is drawn here, in the
-    // place category.Network's Order gives it.
-    int net_done = !adapters_matches() && !remote_matches();
-    int net_order = usetting_category_order("Network");
-    for (int c = 0; c <= g_cat_count; c++) {
-        // No registry page in Network: its heading and Adapters go before
-        // the first category ordered after it, or last.
-        if (!net_done && (c == g_cat_count || g_cat_order[c] > net_order) &&
-            g_node_count + 2 <= rows_max) {
-            g_nodes[g_node_count++] = (struct uui_sidebar_row){
-                .label = "Network", .kind = UUI_SIDEBAR_HEADING, .icon = category_icon("Network") };
-            shown += net_pages(rows_max);
-            net_done = 1;
-        }
-        if (c == g_cat_count) break;
-        int heading = 0;
-        for (int g = 0; g < g_group_count; g++) {
-            if (strcmp(g_group_cat[g], g_cat[c]) != 0 || !group_shown(g) ||
-                !group_matches(g)) continue;
-            if (g_node_count + 2 > rows_max) break;
-            if (!heading) {
-                heading = 1;
-                g_nodes[g_node_count++] = (struct uui_sidebar_row){
-                    .label = g_cat[c], .kind = UUI_SIDEBAR_HEADING,
-                    .icon = category_icon(g_cat[c]) };
-            }
-            g_nodes[g_node_count++] = (struct uui_sidebar_row){
-                .label = g_group_display[g], .kind = UUI_SIDEBAR_ITEM,
-                .id = NODE_GROUP_BASE + g };
-            shown++;
-        }
-        if (!net_done && !strcmp(g_cat[c], "Network") && g_node_count + 2 <= rows_max) {
-            if (!heading)
-                g_nodes[g_node_count++] = (struct uui_sidebar_row){
-                    .label = g_cat[c], .kind = UUI_SIDEBAR_HEADING, .icon = category_icon(g_cat[c]) };
-            shown += net_pages(rows_max);
-            net_done = 1;
-        }
-        // Boot menu is set_startup.c's page, not a registry group: it joins
-        // System's pages by hand, its heading added if nothing else drew it.
-        if (!strcmp(g_cat[c], "System") && startup_matches() && g_node_count + 2 <= rows_max) {
-            if (!heading)
-                g_nodes[g_node_count++] = (struct uui_sidebar_row){
-                    .label = g_cat[c], .kind = UUI_SIDEBAR_HEADING,
-                    .icon = category_icon(g_cat[c]) };
-            g_nodes[g_node_count++] = (struct uui_sidebar_row){
-                .label = "Boot menu", .kind = UUI_SIDEBAR_ITEM, .id = NODE_STARTUP };
-            shown++;
-        }
+    // A category's pages, grown to the page count (a category cannot have
+    // more pages than there are, plus this app's four).
+    static int *ids;
+    static const char **labels;
+    static int cap;
+    if (cap < g_group_count + 4) {
+        int want = g_group_count + 4;
+        int *i2 = realloc(ids, (size_t)want * sizeof *i2);
+        if (i2) ids = i2;
+        const char **l2 = realloc(labels, (size_t)want * sizeof *l2);
+        if (l2) labels = l2;
+        if (i2 && l2) cap = want;
     }
-    if ((!g_filter[0] || has_word("System Information", g_filter) || has_word("About", g_filter))
-        && g_node_count + 2 <= rows_max) {
+    for (int c = 0; c < g_navcat_count && g_node_count < rows_max; c++) {
+        const char *cat = g_navcat[c];
+        int total = pages_of(cat, 0, 0, 0, 0);
+        int n = pages_of(cat, 1, ids, labels, cap);
+        if (n > cap) n = cap;
+        if (n == 0) continue;
+        if (total == 1) {
+            g_nodes[g_node_count++] = (struct uui_sidebar_row){
+                .label = cat, .kind = UUI_SIDEBAR_TOP, .icon = category_icon(cat), .id = ids[0] };
+            continue;
+        }
+        int open = g_filter[0] || !strcmp(cat, g_open_cat);
         g_nodes[g_node_count++] = (struct uui_sidebar_row){
-            .label = "About", .kind = UUI_SIDEBAR_HEADING };
-        g_nodes[g_node_count++] = (struct uui_sidebar_row){
-            .label = "System Information", .kind = UUI_SIDEBAR_ITEM, .id = NODE_SYSINFO };
+            .label = cat, .kind = UUI_SIDEBAR_TOP, .icon = category_icon(cat),
+            .id = NODE_CATEGORY_BASE + c,
+            .expander = open ? UUI_SIDEBAR_EXPANDED : UUI_SIDEBAR_COLLAPSED };
+        for (int k = 0; open && k < n && g_node_count < rows_max; k++)
+            g_nodes[g_node_count++] = (struct uui_sidebar_row){
+                .label = labels[k], .kind = UUI_SIDEBAR_ITEM, .id = ids[k] };
     }
-    if (g_filter[0] && !shown && g_node_count == 0)
+    if (g_filter[0] && g_node_count == 0)
         g_nodes[g_node_count++] = (struct uui_sidebar_row){
             .label = "No settings match", .kind = UUI_SIDEBAR_HEADING };
 
@@ -418,6 +456,7 @@ static int grow_tables(int need) {
     GROW(g_cat_order, cap); GROW(g_group_order, cap); GROW(g_group_display, cap);
     GROW(g_group_debug, cap);
     GROW(g_nodes, 2 * cap + 1);
+    GROW(g_navcat, cap + 2);   // the registry's categories, Network and About
     g_cap = cap;
     return 1;
 }

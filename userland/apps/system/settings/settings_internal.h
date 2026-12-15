@@ -34,6 +34,10 @@
 #include "ui/uui_segmented.h"
 #include "ui/uui_gallery.h"
 #include "ui/uui_setting_row.h"
+#include "ui/uui_section.h"
+#include "ui/uui_changebar.h"
+#include "ui/uui_expander.h"
+#include "ui/uui_scale.h"
 #include "ui/uui_dialog.h"
 #include "base/usaver.h"
 #include "base/ueffect.h" // an EFFECT declares options the same way
@@ -83,7 +87,12 @@ extern int g_cap;
 
 // struct slot's `kind`.
 enum { CTRL_RADIO = 0, CTRL_COMBO, CTRL_SLIDER, CTRL_SPIN, CTRL_TEXT,
-       CTRL_KEYCAP, CTRL_SWITCH, CTRL_SEGMENTED, CTRL_GALLERY };
+       CTRL_KEYCAP, CTRL_SWITCH, CTRL_SEGMENTED, CTRL_GALLERY, CTRL_SCALE };
+
+// A NUMBER gets a slider with its value beside it (CTRL_SCALE) when its
+// range is at most this many steps -- a drag can still land on each one;
+// a wider range keeps the spinbox, where a value is typed.
+#define SCALE_STEPS_MAX 200
 
 enum { ID_TREE = 1, ID_SIDE_SPLIT, ID_BODY, ID_PAGE, ID_ADVANCED, ID_TEST,
        ID_OPTS, ID_OPTS_OK, ID_OPTS_CANCEL, ID_SEARCH, ID_RESET, ID_APPLY,
@@ -102,7 +111,7 @@ enum { ID_TREE = 1, ID_SIDE_SPLIT, ID_BODY, ID_PAGE, ID_ADVANCED, ID_TEST,
 
 // The focus ring: FOCUS_LEAD entries before the page's controls (search,
 // sidebar), and room after them for Test, Settings..., Change..., the
-// advanced toggle and the footer's two buttons.
+// Advanced row and the Apply bar's two buttons.
 #define FOCUS_LEAD 2
 #define FOCUS_MAX  (FOCUS_LEAD + PAGE_MAX + 6 + 16)   // 16: the Format or Adapters panel's
 
@@ -114,9 +123,11 @@ enum { ID_TREE = 1, ID_SIDE_SPLIT, ID_BODY, ID_PAGE, ID_ADVANCED, ID_TEST,
 #define NODE_GROUP_BASE    2000
 
 
-// Title, description, a card per slot, Test and Settings..., the advanced
-// toggle, and set_clock.c's clock, Change... card and preview.
-#define PAGE_ITEMS (2 + PAGE_MAX + 2 + 1 + 3)
+// A card per slot, Test and Settings..., the advanced toggle,
+// set_clock.c's clock, Change... card and preview, and the room kept
+// clear under the floating Apply bar (the title and the description are
+// the header's, outside the page).
+#define PAGE_ITEMS (PAGE_MAX + 2 + 1 + 3 + 1)
 
 #define GROUP_DISPLAY_MAX (SETTING_ABI_CATEGORY_MAX + SETTING_ABI_LABEL_MAX + 3)
 
@@ -157,6 +168,17 @@ struct slot {
     struct uui_switch     sw;       // a two-valued state (onoff pairs)
     struct uui_segmented  seg;      // a few short names, side by side
     struct uui_gallery    gallery;  // Widget=gallery: a card per choice, Preview= paints it
+    // CTRL_SCALE: an INT on a small range, a slider and the value
+    // beside it -- the row's control is `scale_row`, the two in a row.
+    struct uui_scale      scale;
+    struct uui_label      scale_lbl;
+    char                  scale_txt[32];
+    struct uui_item       scale_items[2];
+    struct uui_layout     scale_row;
+    // `Section=` from its text file: consecutive slots that share one are
+    // ONE card of flat rows under that heading (uui_section). Empty: a card
+    // of its own.
+    char section[SETTING_ABI_LABEL_MAX];
     int on_idx;                     // CTRL_SWITCH: the "on" value's index
     // Which presentation is showing. A KIND rather than a set of flags:
     // booleans can express "both" and "neither", and neither is a state
@@ -191,7 +213,7 @@ struct slot {
 // settings.c
 extern struct uui_sidebar g_tree;
 // Around a rebuild of FOCUS: open() notes the focused widget, close()
-// appends the footer's buttons, re-inits the ring and restores it.
+// appends the Apply bar's buttons, re-inits the ring and restores it.
 void focus_ring_open(void);
 void focus_ring_close(void);
 
@@ -230,6 +252,16 @@ extern char g_filter[UUI_TEXTBOX_MAX];
 int group_matches(int g);
 extern int g_show_debug;
 int group_shown(int g);
+// The accordion (set_registry.c): the categories in order, and the open one.
+extern const char **g_navcat;
+extern int g_navcat_count;
+extern char g_open_cat[SETTING_ABI_CATEGORY_MAX];
+const char *node_category(int node);   // a node's category, or ""
+int category_single(const char *cat);  // 1: its one page is its row
+int category_first_page(const char *cat);   // the node a click on it opens, or -1
+// Every page of `cat` that is shown, as node ids and labels, search or no
+// search; the count, which may exceed `max`.
+int category_pages(const char *cat, int *ids, const char **labels, int max);
 void rebuild_sidebar(void);
 int reload_settings(void);
 uint32_t registry_generation(void);
@@ -279,7 +311,13 @@ extern struct slot g_slot[PAGE_MAX];
 extern int g_slot_count;
 extern struct uui_label     g_page_title;
 extern struct uui_label     g_page_desc;
-extern struct uui_checkbox  g_advanced_cb;
+extern struct uui_label     g_page_crumb;
+extern char g_page_crumb_text[SETTING_ABI_CATEGORY_MAX];
+extern struct uui_expander  g_advanced_exp;
+// The page header's title and crumb from the page's category and name:
+// a category of one page is titled by the category alone.
+void page_heading(const char *cat, const char *page);
+void scale_text(struct slot *sl);   // CTRL_SCALE's readout, from its value
 extern struct uui_button    g_test_btn;
 extern int g_test_has;
 extern char g_page_title_text[SETTING_ABI_LABEL_MAX];
@@ -312,6 +350,7 @@ extern struct uui_focus PAGE_FOCUS;
 int emit_slot(struct uui_item *out, int n, int i,
                      struct uui_focusable *focus, int *nfocus);
 void relayout_page(void);
+void page_bar_room(int show);   // room under the last card for the Apply bar
 int control_changed(int slot_index);
 int refit_prose(void);
 void slot_rect(const struct slot *sl, int *x, int *y, int *w, int *h);

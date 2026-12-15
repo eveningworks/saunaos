@@ -14,3 +14,4 @@ Choice.fill=Fill the screen (crop)
 Choice.fit=Fit the whole picture
 Requires=desktop.wallpaper.type=picture
 WhenUnmet=hide
+Section=Picture

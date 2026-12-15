@@ -7,9 +7,10 @@ Group=Transparency
 Default=frosted
 Choices=clear,frosted,wallpaper
 Description=What shows through see-through windows and title bars
-Order=65
+Order=51
 Choice.clear=Clear
 Choice.frosted=Frosted
 Choice.wallpaper=Wallpaper
 Requires=desktop.transparency=on
 RequiresReason=Turn on Transparency effects first
+Section=Windows

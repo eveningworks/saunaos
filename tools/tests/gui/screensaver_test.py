@@ -765,14 +765,24 @@ def find_test_button(dbg):
     # (g_tree.y + r * rh + rh/2), so for a row below the fold it names a
     # point outside the sidebar. Screensaver is row 24 of 37 in a pane
     # that shows 15, so it is always below it.
-    idx = rh = None
+    # THE SIDEBAR IS AN ACCORDION: Screensaver is listed only while its
+    # category, Desktop, is open. The LAST report is the sidebar now (a
+    # report starts at row 0); with no Screensaver in it, Desktop's row is
+    # clicked, which lists it, and the caller's next try finds it.
+    idx = desk = rh = None
     ys = {}
     for line in _applog:
-        m = re.search(r"settings: row (\d+) id \d+ y (-?\d+) depth \d+ (.*)$", line)
+        m = re.search(r"settings: row (\d+) id \d+ y (-?\d+) depth (\d+) (.*)$", line)
         if m:
+            if int(m.group(1)) == 0:
+                idx = desk = None
             ys[int(m.group(1))] = int(m.group(2))
-            if m.group(3).strip() == "Screensaver":
+            if m.group(4).strip() == "Screensaver":
                 idx = int(m.group(1))
+            if m.group(4).strip() == "Desktop" and m.group(3) == "0":
+                desk = int(m.group(1))
+    if idx is None:
+        idx = desk
     # The row pitch, from two rows the app reported rather than from a
     # constant here: it is font-derived and moves with the interface face.
     if len(ys) >= 2:

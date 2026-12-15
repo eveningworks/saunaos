@@ -9,3 +9,5 @@ Choices=off,on
 Description=Show seconds in the taskbar clock
 Choice.off=Off
 Choice.on=On
+Section=Clock
+Order=10

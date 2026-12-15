@@ -13,3 +13,4 @@ Choice.frosted=Frosted
 Choice.wallpaper=Wallpaper
 Requires=desktop.transparency=on
 RequiresReason=Turn on Transparency effects first
+Section=Taskbar
