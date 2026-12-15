@@ -1043,6 +1043,50 @@ cache miss into a 16K-entry table) and found its reach (`jseg_of()`).
   compared, the generation not compared, and a slot made by a load that
   bumped.
 
+### The block after a far transfer by its site -- BUILT 2026-12-15
+
+With the far transfers in the block and the loads by memo, `jc_get()`
+was WfW's hottest function (9.5%, `wfw_bench.py --perf`): 97.7 million
+lookups in the run, 84 million of them after a far transfer, and each
+two dependent loads missing L1 -- the slot, then the block's key spread
+over two cache lines. The lookup was cheap; there were simply many.
+
+- **What QEMU and DOSBox do**: QEMU does not chain a far transfer -- the
+  helper loads CS (`helper_lcall_protected()`), then
+  `lookup_and_goto_ptr` goes through `tb_jmp_cache`, our shape. DOSBox's
+  dynamic core ends the block at every far transfer. SaunaOS goes a step
+  further: a direct far CALL or JMP has one target, and WfW's RETFs
+  mostly return to one place.
+- **Built** (`jit16.c`, "THE FAR SITE"; `jit16_x86.c`'s `pm_far()`): a
+  16-bit block of the program's own protected mode ends at its far
+  transfer, so it keeps one `struct jfar` -- the block it went on into
+  last, with the key `jc_get()` checked it by (CS:IP, generation, mode,
+  stack size). `jit16_gpm_far_to()` loads CS through the table as before,
+  then answers the block itself: the site's when its key matches, else
+  the jump cache's, the site refilled. One call where there were two, and
+  on a hit neither the slot nor the target's struct is read.
+- **Not a chained jump**: CS's entry is still read and checked at every
+  transfer, as a 386 does, so the transfer stays a call; and under
+  paging a link may join blocks on one linear page only (`link()`), where
+  the site goes anywhere.
+- **The invariant**: a site's hit is what `jc_get()` would answer. Its
+  block is live while no block was dropped since (`block_drop()` counts,
+  and is the one way a block goes before a flush), and its page's slots
+  were not emptied while no INVLPG came since (counted; a CR3 load moves
+  the generation). **The trap**: the lookup on a miss may run a DPMI host
+  stub's BOP, and a flush there frees the block holding the site -- the
+  site is written only if no flush came.
+- **Measured** on the dev host (`wfw_bench.py`, best of 3, against
+  66bbb4dad): 6.89 s to 6.53 s (-5%), the same memory digest; 82.6 of
+  83.4 million direct transfers went on through their site, and
+  `jc_get()` fell to 3.0%. Less than the lookup's share, because what
+  remains is the transfer's own work (~20%, roadmap).
+- **Tested** by a step each in `gpmjit.asm` (a far CALL into code a
+  store rewrites halfway: its block dropped) and `pgjit.asm` (a 16-bit
+  far CALL into a page INVLPG remaps alone), and three positive controls,
+  all red at their step: the generation, the drops and the INVLPGs not
+  compared.
+
 ## The oracle
 
 Every stage keeps the interpreter as the reference:

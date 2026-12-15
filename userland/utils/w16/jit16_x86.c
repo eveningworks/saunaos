@@ -1492,10 +1492,10 @@ static void far_exit(struct jx *x, int cs_r) {
 // work here and leave CS's load to jit16_far_to() (sel in esi, off in edx, the new (E)SP in ecx),
 // before the instruction if it refuses; the rest -- IRET and INT n, which change FLAGS, and the 66
 // forms -- are the interpreter's from inside the block (jit16_far()). THE PROGRAM'S OWN PROTECTED MODE
-// does the same for 16-bit code's direct CALL and JMP and RETF (n), CS's load through its tables
-// (jit16_gpm_far_to()); one that refuses -- a gate, another ring, a fault -- goes on in the block through
-// jit16_gpm_far(), the interpreter's transfer without its decoding. Its other far transfers, and any
-// from 32-bit code, are jit16_far()'s.
+// does the same for 16-bit code's direct CALL and JMP and RETF (n), CS's load through its tables and the
+// block after it in one call (jit16_gpm_far_to(), THE FAR SITE); one that refuses -- a gate, another ring,
+// a fault -- goes on in the block through jit16_gpm_far(), the interpreter's transfer without its
+// decoding. Its other far transfers, and any from 32-bit code, are jit16_far()'s.
 static int pm_far(struct jx *x, const struct jop *o) {
     struct em *e = &x->e;
     struct loc l = { 0, OFF_IP, 0 };
@@ -1536,21 +1536,34 @@ static int pm_far(struct jx *x, const struct jop *o) {
         if (call || op == 0xCA || op == 0xCB) { b1(e, 0x44); b1(e, 0x89); b1(e, 0xC1); }   // mov ecx, r8d: SP
         else op1(e, 2, 0x8B, RCX, &sp);                      // mov ecx, [esp]: a JMP's, as it is
         b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);               // mov rdi, rbx
-        if (gpm) { b1(e, 0x41); b1(e, 0xB8); b4(e, op == 0xCA || op == 0xCB); }   // mov r8d, RETF?
-        b1(e, 0x48); b1(e, 0xB8);                            // mov rax, jit16_far_to (jit16_gpm_far_to)
-        b8(e, (uint64_t)(uintptr_t)(gpm ? (const void *)jit16_gpm_far_to : (const void *)jit16_far_to));
-        b1(e, 0xFF); b1(e, 0xD0);                            // call rax
-        b1(e, 0x85); b1(e, 0xC0);                            // test eax, eax
         if (gpm) {
+            // The transfer and the block after it in one call (jit16_gpm_far_to(), THE FAR SITE): the
+            // run's count with this instruction, as exit_r9()'s budget counts it, and the block's site.
+            uint32_t n = x->insn + 1;
+            x->b->far.ret = op == 0xCA || op == 0xCB;
+            b1(e, 0x4D); b1(e, 0x8D); b1(e, 0x87); b4(e, n);   // lea r8, [r15 + n]
+            b1(e, 0x49); b1(e, 0xB9); b8(e, (uint64_t)(uintptr_t)&x->b->far);   // mov r9, site
+            b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_gpm_far_to);   // mov rax, jit16_gpm_far_to
+            b1(e, 0xFF); b1(e, 0xD0);                        // call rax
+            b1(e, 0x48); b1(e, 0x85); b1(e, 0xC0);           // test rax, rax
+            b1(e, 0x0F); b1(e, 0x84); b4(e, 0);              // jz: refused
+            uint32_t refused = pos(e) - 4;
+            struct lstub *s = stub(x, 0, 0, 0xFF);
+            b1(e, 0x49); b1(e, 0x81); b1(e, 0xC7); b4(e, n); // add r15, n
+            b1(e, 0x48); b1(e, 0x83); b1(e, 0xF8); b1(e, 1); // cmp rax, JIT_FAR_LEAVE
+            b1(e, 0x0F); b1(e, 0x84); b4(e, 0);              // je: to the dispatcher, CS:IP the target's
+            to_stub(x, s);
+            b1(e, 0xFF); b1(e, 0xE0);                        // jmp rax
             // Refused -- a gate, another ring, a fault to raise -- the whole transfer without decoding,
             // in the block: SP stands, a CALL's pushes went only below it.
-            b1(e, 0x0F); b1(e, 0x85); b4(e, 0);              // jnz: done
-            uint32_t done = pos(e) - 4;
+            patch32(e, refused, pos(e));
             uint32_t how = (uint32_t)op | (op == 0xCA ? (o->imm & 0xFFFF) << 8 : 0);
             callout_emit(x, x->next, how, 1, (uint32_t)o->sel << 16 | (o->imm & 0xFFFF),
                          (const void *)jit16_gpm_far);
-            patch32(e, done, pos(e));
         } else {
+            b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_far_to);   // mov rax, jit16_far_to
+            b1(e, 0xFF); b1(e, 0xD0);                        // call rax
+            b1(e, 0x85); b1(e, 0xC0);                        // test eax, eax
             jcc32(x, 0x4);                                   // jz: the interpreter's, nothing changed
         }
     }

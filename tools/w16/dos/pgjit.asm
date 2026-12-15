@@ -7,8 +7,9 @@
 ; frame's value; a page read until its entry is in the TLB clean, then written: D set; a dword stored
 ; across into a page mapped onto another frame, half in each; a block on one page jumping to a block on
 ; the next, that page then mapped onto a frame holding other code after a CR3 load: the new code runs;
-; a near CALL through a register into a page remapped by INVLPG: the new code runs; a store through a
-; second linear page onto translated code's frame: the code changes.
+; a 16-bit far CALL into a code segment on a page then remapped by INVLPG alone (jit16.c's far site), and
+; a near CALL through a register into a page remapped by INVLPG: the new code runs each time; a store
+; through a second linear page onto translated code's frame: the code changes.
 ;
 ; ring 3, 16-bit, IOPL 0: CLI in a loop, every one #GP; a store loop whose last store lands on a ring-0
 ; page: #PF 7 (present, write, user) once, at that store. V86 mode, IOPL 3: a load loop through a page
@@ -36,6 +37,7 @@ SEL_TSS equ 30h
 SEL_C3 equ 38h | 3
 SEL_D3 equ 40h | 3
 SEL_MOV equ 48h                         ; 32-bit data, 16 bytes, at bufa then bufb
+SEL_J16 equ 50h                         ; 16-bit code on page J
 STACK0 equ 0FFF0h                       ; ring 0's stack top (the TSS's ESP0)
 STACK3 equ 0FC00h                       ; ring 3's
 STACKV equ 0F800h                       ; V86 mode's
@@ -111,6 +113,9 @@ start:  mov ah, 4Ah
         add bx, 4
         cmp bx, N_PAGES * 4
         jb .pg
+        mov eax, [pages + P_J * 4]
+        mov si, gdt + SEL_J16
+        call set_lin
         mov si, gates
 .gate:  lodsw
         cmp ax, 0FFFFh
@@ -286,6 +291,38 @@ pm32:   mov ax, SEL_D32
         jne fail
         dec ebp
         jnz .ch2
+
+        mov word [cur], s_invlpg16      ; a 16-bit far CALL into J, then J mapped onto Z by INVLPG alone
+        mov edi, [pages + P_J * 4]
+        mov esi, blkj16
+        mov ecx, blkj16_end - blkj16
+        call copy
+        mov edi, [pages + P_Z * 4]
+        mov esi, blkz16
+        mov ecx, blkz16_end - blkz16
+        call copy
+        call SEL_C16:jfar16
+        cmp dx, N * 5
+        jne fail
+        mov eax, [pages + P_J * 4]
+        call pte_of
+        mov ecx, [pages + P_Z * 4]
+        or ecx, 7
+        mov [es:ebx], ecx
+        mov ecx, [pages + P_J * 4]
+        sub ecx, [cs_lin]
+        invlpg [ecx]
+        call SEL_C16:jfar16
+        cmp dx, N * 6
+        jne fail
+        mov eax, [pages + P_J * 4]      ; J back on its own frame
+        call pte_of
+        mov ecx, eax
+        or ecx, 7
+        mov [es:ebx], ecx
+        mov ecx, [pages + P_J * 4]
+        sub ecx, [cs_lin]
+        invlpg [ecx]
 
         mov word [cur], s_invlpg        ; J called through a register, then mapped onto Z by INVLPG
         mov edi, [pages + P_J * 4]
@@ -578,8 +615,24 @@ blkz:   mov eax, 6
         ret
 blkz_end:
 
-; --- ring 3, 16-bit ---------------------------------------------------------------------------------
+; --- ring 0, 16-bit -------------------------------------------------------------------------------
         bits 16
+; DX = N passes of a far CALL into page J's code segment; back to 32-bit code.
+jfar16: xor dx, dx
+        mov cx, N
+.l:     call SEL_J16:0
+        add dx, ax
+        loop .l
+        o32 retf
+
+blkj16: mov ax, 5
+        retf
+blkj16_end:
+blkz16: mov ax, 6
+        retf
+blkz16_end:
+
+; --- ring 3, 16-bit ---------------------------------------------------------------------------------
 ring3:  mov ax, SEL_D3
         mov ds, ax
         mov word [cur], s_user3         ; stores into B, then one into ring 0's A: #PF 7 at that one
@@ -815,6 +868,7 @@ gdt:    dq 0
         dw 0FFFFh, 0, 0FA00h, 0000h     ; 38h: 16-bit code here, ring 3
         dw 0FFFFh, 0, 0F200h, 0000h     ; 40h: 16-bit data here, ring 3 (its stack)
         dw 000Fh, 0, 9200h, 0040h       ; 48h: 32-bit data, 16 bytes, moved
+        dw 0FFFh, 0, 9A00h, 0000h       ; 50h: 16-bit code, page J
 gdt_end:
         align 8
 idt:    times 256 dq 0
@@ -860,6 +914,7 @@ s_dirty   db "PGJIT: D set by a translated store", 13, 10, "$"
 s_cross   db "PGJIT: a translated dword across two frames", 13, 10, "$"
 s_chain   db "PGJIT: a jump into a page mapped elsewhere", 13, 10, "$"
 s_invlpg  db "PGJIT: a call into a page INVLPG remapped", 13, 10, "$"
+s_invlpg16 db "PGJIT: a 16-bit far call into a page INVLPG remapped", 13, 10, "$"
 s_alias   db "PGJIT: code changed through a second page", 13, 10, "$"
 s_ring3   db "PGJIT: into ring 3", 13, 10, "$"
 s_cli     db "PGJIT: CLI at ring 3 above IOPL", 13, 10, "$"

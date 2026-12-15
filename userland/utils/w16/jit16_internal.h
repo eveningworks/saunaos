@@ -72,6 +72,19 @@ struct jexit {
     uint8_t next_i;                  // ...and which of its exits
 };
 
+// THE FAR SITE: the block a 16-bit block's far CALL, JMP or RETF of the program's own protected mode last
+// went on into, with what jc_get() checked it by -- so the next transfer that lands on the same CS:IP in
+// the same generation goes in without the jump cache's slot or the block behind it (jit16_gpm_far_to()).
+// A block ends at its far transfer, so it has at most one. Valid while no block was dropped and no
+// INVLPG came (a CR3 load moves desc_gen); a flush frees it with its block.
+struct jfar {
+    const uint8_t *code;             // the target's way in (code + reseg), or NULL
+    uint32_t ip, gen, drops, invlpgs;
+    uint16_t cs;
+    uint8_t mode, ssbig;
+    uint8_t ret;                     // a RETF's rules for CS's load (cpu16_gpm_cs_to()): set at translation
+};
+
 // A translated block, valid while CS, DS and SS are the selectors -- and the descriptors -- it
 // was made for: its memory accesses are compiled against their bases and limits. A 16-bit one
 // (b16) is valid while CS is: it reads its segments' bases and limits as it runs (jit16.c).
@@ -105,6 +118,7 @@ struct jblock {
     uint8_t ssbig;                   // ...made for a stack whose B bit is set (ESP): its key's, jit16_x86.c's ss_kind()
     uint8_t mode;                    // jit_mode(): real mode's CS is a paragraph, and the program's own
                                      // protected mode keeps FLAGS as real mode does -- each its own key
+    struct jfar far;                 // its far transfer's last target (THE FAR SITE)
 };
 
 // A translated block's call into the interpreter for one instruction it lacks (at c->ip, flags
@@ -131,9 +145,13 @@ uint32_t jit16_gpm_far(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t do
 // is a present 16-bit code segment reaching off -- 1 -- else 0, nothing changed, for the block to leave
 // before the instruction. Reads no x87 and runs no program code.
 uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp);
-// ...and the program's own protected mode's, through cpu16_gpm_cs_to() (`ret`: a RETF's rules); 0 refused,
-// nothing changed, for the block to do it whole through jit16_gpm_far().
-uint32_t jit16_gpm_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp, uint32_t ret);
+// ...and the program's own protected mode's, through cpu16_gpm_cs_to() (site->ret: a RETF's rules), AND
+// the block to go on into, as jit16_lookup() finds it, `done` the run's count with this instruction:
+// NULL refused, nothing changed, for the block to do it whole through jit16_gpm_far(); JIT_FAR_LEAVE
+// done, to the dispatcher (no block there, or the budget spent); else done, the code to jump into.
+#define JIT_FAR_LEAVE ((const uint8_t *)1)
+const uint8_t *jit16_gpm_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp, uint64_t done,
+                                struct jfar *site);
 
 // A SEGMENT LOAD in w16's own protected mode -- MOV, POP, LES and its kin -- for translated code, which
 // did the rest of the instruction's work: the selector checked as cpu16_load_sreg() checks it, the

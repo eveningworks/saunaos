@@ -163,7 +163,8 @@ What it asserts:
     tools/w16/dos/gpmjit.asm, its hot loops translated: a 32-bit and a 16-bit loop through DS reloaded with
     the same selector after the program moved its GDT entry -- straight, after DS held another, and after
     desc_gen moved while DS held it, and DS held across the load that began a generation, away by
-    a load the memo answered and back after its entry moved -- a far CALL to a moved code entry, PUSHFD's
+    a load the memo answered and back after its entry moved -- a far CALL to a moved code entry and one
+    into code rewritten after it was translated (the far site's dropped block), PUSHFD's
     IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out;
     a 32-bit loop switching DS between two segments through the null selector, a block made under the
     null DS entered by the dispatcher (an SMSW ends the one before), a 16-bit loop reloading one selector
@@ -188,8 +189,8 @@ What it asserts:
   - TRANSLATED CODE UNDER PAGING, IN V86 MODE AND AT RING 3 (jit16_x86.c's pg_probe(), jit16.c's link()
     and jump cache): tools/w16/dos/pgjit.asm, each step's code run 200 times first so it is translated --
     two pages on one soft-TLB entry, D set by a store after a read left the entry clean, a dword
-    across two frames, a block jumping into a page then mapped onto other code (CR3) and a call into
-    one INVLPG remapped, code changed through a second page onto its frame; at ring 3 a store into a
+    across two frames, a block jumping into a page then mapped onto other code (CR3), a 16-bit far
+    CALL and a near call into one INVLPG remapped (the far site), code changed through a second page onto its frame; at ring 3 a store into a
     ring-0 page (#PF 7) and CLI above IOPL every time; in V86 mode loads through a mapped page, the
     ring-0 store, and OUTs the I/O bitmap traps counted as the interpreter counts them
   - A TRANSLATED WAIT LOOP'S TIME PASSED IDLE (jit16.c's jit16_spin()): tools/w16/dos/waitloop.asm,
@@ -1037,8 +1038,13 @@ CONTROLS = [
      "    if (x->b16) {", "gpmjit"),
     ("a far transfer's stack work in a block keeps the old SP", "jit16.c",
      "    if (c->jseg_ss_big) c->r[R_SP].e = sp;          // the block's kind of stack: it checked (ss_kind())\n"
-     "    else c->r[R_SP].w = (uint16_t)sp;\n    c->jit->st.far++;\n    c->jit->st.far_direct++;",
-     "    (void)sp;\n    c->jit->st.far++;\n    c->jit->st.far_direct++;", "gpmjit"),
+     "    else c->r[R_SP].w = (uint16_t)sp;\n    j->st.far++;\n    j->st.far_direct++;",
+     "    (void)sp;\n    j->st.far++;\n    j->st.far_direct++;", "gpmjit"),
+    ("a far site outlives its generation", "jit16.c", "site->cs == c->sreg[S_CS] && site->gen == c->desc_gen &&",
+     "site->cs == c->sreg[S_CS] &&", "gpmjit"),
+    ("a far site goes into a dropped block", "jit16.c", "site->ssbig == ssbig && site->drops == j->drops &&",
+     "site->ssbig == ssbig &&", "gpmjit"),
+    ("a far site outlives an INVLPG", "jit16.c", " && site->invlpgs == j->invlpgs) {", ") {", "pgjit"),
     ("a far CALL called out of a block pushes no return", "cpu16.c", "    if (op == 0x9A) gpm_call(c, 0, sel, off);",
      "    if (op == 0x9A) gpm_far(c, sel, off);", "gpmjit"),
     ("a refused load in a block goes on", "jit16.c",

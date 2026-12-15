@@ -120,6 +120,7 @@ struct jit16 {
         struct cpu16_jseg g;
     } gpm[1u << JIT_GPM_BITS];
     struct jblock *unlink;           // dropped blocks whose incoming jumps still go to them
+    uint32_t drops, invlpgs;         // blocks dropped and INVLPGs, ever: what a FAR SITE is checked by
     struct jseen {                   // the program's own protected mode's selectors as loaded in this
         uint32_t epoch;              // generation (jit16_seg_loaded()); live while it is seen_epoch
         struct cpu16_desc d;
@@ -358,6 +359,7 @@ static uint32_t jc_slot_of(const struct cpu16 *c, const struct jblock *b) {
 void jit16_invlpg(struct cpu16 *c, uint32_t lin) {
     struct jit16 *j = c->jit;
     if (!j) return;
+    j->invlpgs++;
     // The page before too, for a block whose last instruction runs onto this one (QEMU clears both).
     memset(&j->jc[jc_page(lin >> 12)], 0, sizeof *j->jc << JIT_JC_PAGE_BITS);
     memset(&j->jc[jc_page((lin >> 12) - 1)], 0, sizeof *j->jc << JIT_JC_PAGE_BITS);
@@ -500,8 +502,7 @@ static int host_stub(struct cpu16 *c, struct jit16 *j, uint64_t done) {
     return 1;
 }
 
-const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip, uint64_t done) {
-    struct jit16 *j = c->jit;
+static struct jblock *lookup(struct cpu16 *c, struct jit16 *j, uint32_t ip, uint64_t done) {
     if (host_stub(c, j, done)) {
         // A fault, an exit or a wait leaves through the interpreter's turn (jit16_run()); so does
         // anything a block could not go on through -- and anything but a 16-bit block of w16's own
@@ -518,9 +519,14 @@ const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip, uint64_t done) {
     struct jblock *b = jc_get(c, j, ip);
     if (!b) { j->st.lookup_miss++; return 0; }
     j->st.lookup_hit++;
+    return b;
+}
+
+const uint8_t *jit16_lookup(struct cpu16 *c, uint32_t ip, uint64_t done) {
+    struct jblock *b = lookup(c, c->jit, ip, done);
     // In past the loads of DS's and SS's bases: a 32-bit block's are compiled in, and the block that
     // jumped here may have been made for others -- a far transfer or a segment load came between.
-    return b->code + b->reseg;
+    return b ? b->code + b->reseg : 0;
 }
 
 // A JMP's rel32 at `at` pointed at `to`, the page made writable for the write alone (W^X). -1 when
@@ -591,6 +597,7 @@ static int unlink_dropped(struct cpu16 *c, struct jit16 *j) {
 // and until then no translated code runs.
 static void block_drop(struct cpu16 *c, struct jit16 *j, struct jblock *b) {
     b->live = 0;
+    j->drops++;
     wmap_add(j, b, 0);
     for (unsigned i = 0; i < b->nexit; i++) {
         struct jexit *x = &b->exit[i];
@@ -917,14 +924,35 @@ uint32_t jit16_gpm_far(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t do
     return 0;
 }
 
-uint32_t jit16_gpm_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp, uint32_t ret) {
-    if (!cpu16_gpm_cs_to(c, (int)ret, (uint16_t)sel, off)) return 0;
+// THE FAR SITE (jit16_internal.h): CS's entry is read and checked at every transfer, as a 386 does; only the
+// lookup after it is remembered. A hit is what jc_get() would answer: the same CS:IP, generation, mode and
+// stack size, and no block dropped and no page invalidated since -- jc_get()'s block is live, and its slot
+// was not emptied by INVLPG. THE TRAP: the site is written only if no flush came during the lookup (a
+// DPMI host stub's BOP it ran), which frees the block holding the site.
+const uint8_t *jit16_gpm_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp, uint64_t done,
+                                struct jfar *site) {
+    struct jit16 *j = c->jit;
+    if (!cpu16_gpm_cs_to(c, site->ret, (uint16_t)sel, off)) return 0;
     if (c->jseg_ss_big) c->r[R_SP].e = sp;          // the block's kind of stack: it checked (ss_kind())
     else c->r[R_SP].w = (uint16_t)sp;
-    c->jit->st.far++;
-    c->jit->st.far_direct++;
+    j->st.far++;
+    j->st.far_direct++;
     jseg_sync(c);                        // CS's, and every one's if the load moved desc_gen
-    return 1;
+    if (c->steps + done >= c->jit_stop) return JIT_FAR_LEAVE;   // the run's budget, as exit_r9()'s
+    uint8_t mode = jit_mode(c), ssbig = c->jseg_ss_big;   // ss_big()'s, as jseg_sync() just made it
+    if (site->code && site->ip == c->ip && site->cs == c->sreg[S_CS] && site->gen == c->desc_gen &&
+        site->mode == mode && site->ssbig == ssbig && site->drops == j->drops && site->invlpgs == j->invlpgs) {
+        j->st.lookup_hit++;
+        j->st.far_site++;
+        return site->code;
+    }
+    uint64_t flushes = j->st.flushes;
+    struct jblock *b = lookup(c, j, c->ip, done);
+    if (!b) return JIT_FAR_LEAVE;
+    if (j->st.flushes == flushes)
+        *site = (struct jfar){ b->code + b->reseg, c->ip, c->desc_gen, j->drops, j->invlpgs, c->sreg[S_CS], mode,
+                               ssbig, site->ret };
+    return b->code + b->reseg;
 }
 
 uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp) {

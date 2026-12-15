@@ -22,6 +22,8 @@
 ;  - a 16-bit loop reloading ONE selector each pass while its entry moves halfway: every load reads the table
 ;  - 16-bit far transfers in a hot loop -- a far CALL and RETF 2, the same through a 286 call gate, a JMP FAR --
 ;    the routine's entry moved halfway: each reads the table (jit16_gpm_far_to(), the gate jit16_gpm_far())
+;  - a 16-bit far CALL in a hot loop whose routine's code is rewritten halfway by a store: the block it
+;    went on into is dropped, and the call's far site (jit16.c) must not go on into it again
 ;  - a translated load of a selector marked not present on the last pass: one #NP, at that MOV
 ;  - OUT and IN in a hot loop, CMOS's index then its data (jit16_port()), immediate and DX forms
 ;  - first, in real mode, REP MOVSB over overlapping bytes: down by one (each byte read before it is
@@ -486,6 +488,11 @@ pm16:   mov ax, SEL_D16
         call far16
         cmp dx, N / 2 * 2 * 1 + N / 2 * 2 * 2 + N
         jne back16
+
+        mov word [es:cur], s_smc16      ; a far CALL whose routine's code is rewritten halfway
+        call smc16
+        cmp dx, N / 2 * 1 + N / 2 * 2
+        jne back16
         mov word [es:cur], s_ok
 
 back16: mov ax, SEL_D16                 ; 64 KiB, 16-bit, before PE goes
@@ -570,6 +577,25 @@ rtn16_a: mov ax, 1
 rtn16_b: mov ax, 2
         retf 2
 
+; DX = N passes of a far CALL to rtn16_c, whose MOV AX's immediate a store makes 2 halfway (1 again first,
+; for a second run). The routine has its code lines to itself: the store drops its block alone.
+smc16:  mov byte [es:rtn16_c + 1], 1
+        xor dx, dx
+        mov cx, N
+.l:     call SEL_C16:rtn16_c
+        add dx, ax
+        cmp cx, N / 2 + 1
+        jne .n
+        mov byte [es:rtn16_c + 1], 2
+.n:     dec cx
+        jnz .l
+        ret
+
+        align 64
+rtn16_c: mov ax, 1
+        retf
+        align 64
+
 ; The GDT entry at SI based at EAX, through ES.
 set_lin16:
         mov [es:si + 2], ax
@@ -643,4 +669,5 @@ s_np    db "GPMJIT: #NP from a translated segment load", 13, 10, "$"
 s_io    db "GPMJIT: OUT and IN translated", 13, 10, "$"
 s_same  db "GPMJIT: one selector reloaded while its entry moves, 16-bit", 13, 10, "$"
 s_far16 db "GPMJIT: 16-bit far transfers to a moved code entry", 13, 10, "$"
+s_smc16 db "GPMJIT: a 16-bit far call into code rewritten after it was translated", 13, 10, "$"
 s_movs  db "GPMJIT: REP MOVSB over overlapping bytes", 13, 10, "$"
