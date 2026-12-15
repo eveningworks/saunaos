@@ -9,6 +9,6 @@ Choices=all,restart,shutdown
 Description=The actions in the menu's footer
 Widget=dropdown
 Order=60
-Choice.all=All three
+Choice.all=All four
 Choice.restart=Restart and Shut down
 Choice.shutdown=Shut down only

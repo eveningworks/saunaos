@@ -28,18 +28,18 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 |---|---:|---:|
 | [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 1 | 102 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
-| [Phase 3 -- the process model](#phase-3----the-process-model) | 23 | 55 |
+| [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 258 | 383 |
+| [The GUI](#the-gui) | 259 | 383 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **685** | **1109** |
+| **Total** | **685** | **1110** |
 <!-- END at-a-glance -->
 
 
@@ -133,12 +133,11 @@ only expensive part of it.
 *14 done -- [roadmap-done.md](roadmap-done.md#forkexec-style-process-model)*
 
 ### Multi-user & file permissions
-**Status (2026-12-11; `users:`):** last shipped: remoted as its own account, the compositor brokering its clipboard (19349a1b8). Next, not yet picked: several sessions at once and Switch user, the Start menu's Lock, a Caps Lock warning at sign-in.
+**Status (2026-12-11; `users:`):** last shipped: remoted as its own account, the compositor brokering its clipboard (19349a1b8). Next, not yet picked: several sessions at once and Switch user, a Caps Lock warning at sign-in. The Start menu's Lock shipped with the `start:` track (Taskbar and desktop shell).
 
 - [ ] Several sessions at once, and Switch user -- the compositor role handed between paused compositors (logind's PauseDevice)
 - [ ] An account's picture and language on the login screen -- `/var/lib/accounts/<name>`, decided in stage D
 - [ ] The login screen says when Caps Lock is on -- ring 3 cannot read the lock state yet
-- [ ] Lock in the Start menu's power row -- Super+L and lock-on-resume are built (users D2c)
 - [ ] Root windows on the person's desktop draw in the person's look -- First-boot setup, screen trial, elevated tools see the machine's
 - [ ] `open()`'s and `mkdir()`'s mode reach the kernel -- once every tool that writes a program sets its exec bit (stage C)
 - [ ] A setgid folder gives a new file its group (BSD's rule; Linux's with `g+s`)
@@ -159,7 +158,7 @@ only expensive part of it.
 - [ ] FAT32, exFAT and ISO 9660 as sandboxed userfs servers -- macOS's FSKit shape; the kernel would parse only partition tables and tfs3
 - [ ] A memory limit for the other parsers of untrusted input -- fontd, thumb, and `MemoryMax=` in `services.d`
 
-*41 done -- [roadmap-done.md](roadmap-done.md#multi-user--file-permissions)*
+*42 done -- [roadmap-done.md](roadmap-done.md#multi-user--file-permissions)*
 
 
 ## Phase 4 -- the userland runtime
@@ -578,8 +577,9 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-15; `tray:`):** last shipped: editing Quick Settings -- the pencil's page, rows dragged into order and switched to hide, kept per person; before it the clock's notifications card and the capsule toggles. Next: nothing picked; the track's three stages are done.
+**Status (2026-12-15; `tray:`, `start:`, `taskbar:`):** last shipped: Lock in Start's power row. Next, picked 2026-12-15 from mockups: Start search finds settings and does sums (grouped, Windows 11's shape); the Show-desktop strip, Super+D and Super+1..9 (numbers while Super is held); picture choices for Settings' Start and taskbar layouts (a toolkit widget).
 
+- [ ] Start search finds settings and their pages, and answers a sum -- Windows 11's Start search, KRunner's settings and calculator runners
 - [ ] Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek
 - [ ] Super+1..9 open or switch to the Nth taskbar item; Super+A and Super+N open Quick Settings and the bell -- Windows' keys
 - [ ] Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker

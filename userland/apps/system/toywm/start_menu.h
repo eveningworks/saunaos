@@ -29,7 +29,8 @@
 // for why wm_input.c/wm_render.c share state through wm_internal.h
 // instead of hiding it behind accessors.
 
-struct start_action { const char *label; void (*on_select)(void); };
+// `icon` is the footer button's glyph (an icon name), NULL for none.
+struct start_action { const char *label; void (*on_select)(void); const char *icon; };
 extern const struct start_action wm_system_actions[];
 extern const int wm_system_action_count;
 

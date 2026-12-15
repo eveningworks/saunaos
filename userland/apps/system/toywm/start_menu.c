@@ -17,6 +17,7 @@
 #include "wm_taskbar.h"   // taskbar_start_rect()
 #include "context_menu.h"
 #include "leave_page.h"
+#include "wm_login.h"     // Lock
 #include "ui/uui.h"
 #include "ui/utheme.h"
 #include "kapi.h"
@@ -73,26 +74,40 @@ int start_menu_recent_on(void) {
 // old hardcoded "Esc always exits the window manager" shortcut: it's
 // discoverable now instead of a hidden key.
 //
-// ALL THREE OPEN THE LEAVE PAGE (leave_page.h), with the chosen one
+// THE LAST THREE OPEN THE LEAVE PAGE (leave_page.h), with the chosen one
 // focused: it asks every app to close before acting, offers the other
-// two, and holds "Restart into" -- KDE's Leave screen.
+// two, and holds "Restart into" -- KDE's Leave screen. Lock is Super+L's
+// lock screen; nothing closes. Super+L's guards too: the greeter has no
+// session to lock.
+static void action_lock(void) {
+    if (!wm_greeter && !wm_login_open) wm_login_show(WM_LOGIN_LOCK);
+}
 static void action_exit_to_shell(void) { leave_page_show(LEAVE_EXIT); }
 static void action_shutdown(void)      { leave_page_show(LEAVE_SHUTDOWN); }
 static void action_restart(void)       { leave_page_show(LEAVE_RESTART); }
 
 const struct start_action wm_system_actions[] = {
-    { "Exit to shell", action_exit_to_shell },
-    { "Restart", action_restart },
-    { "Shutdown", action_shutdown },
+    { "Lock", action_lock, "tb-lock" },
+    { "Exit to shell", action_exit_to_shell, NULL },
+    { "Restart", action_restart, NULL },
+    { "Shutdown", action_shutdown, "tb-power" },
 };
 const int wm_system_action_count = sizeof(wm_system_actions) / sizeof(wm_system_actions[0]);
 
 // THE ACTIONS THE MENU OFFERS -- the footer's buttons and what search
 // finds -- are a TAIL of wm_system_actions[] (desktop.start.power):
-// all three, Restart and Shutdown, or Shutdown alone. Slot `i` of the
+// all four, Restart and Shutdown, or Shutdown alone. Slot `i` of the
 // footer is action foot_action(i).
 static int foot_count(void) {
-    return g_cfg.power == SM_POWER_SHUTDOWN ? 1 : g_cfg.power == SM_POWER_RESTART ? 2 : 3;
+    return g_cfg.power == SM_POWER_SHUTDOWN ? 1 : g_cfg.power == SM_POWER_RESTART ? 2
+                                                : wm_system_action_count;
+}
+
+// The glyph a footer button with this label carries, NULL for none.
+static const char *action_icon(const char *label) {
+    for (int i = 0; i < wm_system_action_count; i++)
+        if (!k_strcmp(wm_system_actions[i].label, label)) return wm_system_actions[i].icon;
+    return NULL;
 }
 static int foot_action(int slot) { return slot + wm_system_action_count - foot_count(); }
 
@@ -387,11 +402,11 @@ struct sm_layout {
 };
 
 // The footer's button in slot `i`: its width, from its label
-// plus Shut down's glyph.
+// plus its glyph.
 static int sm_action_w(int i) {
-    const char *lb = wm_system_actions[foot_action(i)].label;
-    int w = ugfx_text_width(lb) + 2 * ugfx_char_h();
-    if (!k_strcmp(lb, "Shutdown")) w += ugfx_char_h() + 9;
+    const struct start_action *a = &wm_system_actions[foot_action(i)];
+    int w = ugfx_text_width(a->label) + 2 * ugfx_char_h();
+    if (a->icon) w += ugfx_char_h() + 9;
     return w;
 }
 
@@ -1245,10 +1260,11 @@ void start_menu_draw(int mx, int my) {
             continue;
         }
         if (kind == START_ROW_ACTION) {
-            // A labelled footer button: Shut down with the power glyph.
+            // A labelled footer button, Lock and Shut down with a glyph.
             int tx = x + ch;
-            if (!k_strcmp(label, "Shutdown")) {
-                const struct uimg *ico = icon_get("tb-power", ch + 3);
+            const char *glyph = action_icon(label);
+            if (glyph) {
+                const struct uimg *ico = icon_get(glyph, ch + 3);
                 if (ico) ugfx_blit_alpha(s, tx, y + (h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
                 tx += ch + 9;
             }

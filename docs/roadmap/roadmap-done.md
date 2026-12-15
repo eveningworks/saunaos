@@ -237,6 +237,7 @@ them by title.
 - [x] ~~The installer refuses MBR on a disk past 2 TiB in the plan, and an ESP too small for the kernel~~ DONE 2026-11-14
 - [x] ~~A per-process memory limit~~ DONE 2026-10-16 -- `RLIMIT_DATA`; the Web Browser's engine holds to it
 - [x] ~~A service's sandbox from its descriptor -- `Sandbox=` in `services.d`, systemd's `SystemCallFilter=`; fontd pledges itself today~~ DONE 2026-12-11 -- with `User=` and `Rights=`, netd, ntpd, remoted and smbfsd off root (users stage E)
+- [x] ~~Lock in the Start menu's power row -- Super+L and lock-on-resume are built (users D2c)~~ DONE 2026-12-15 -- Lock, Exit to shell, Restart, Shutdown
 
 
 ## Phase 4 -- the userland runtime

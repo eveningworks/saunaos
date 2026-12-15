@@ -21,7 +21,7 @@ WHAT IT CHECKS (users D2b, docs/design/users-design.md)
     greeter, its compositor running as `user`;
   * (users D2c) behind the login screen the console runs /bin/login, not
     a shell; Super+L locks the session, a wrong password keeps it locked
-    and the right one unlocks it.
+    and the right one unlocks it; Start's Lock button locks it the same way.
   * (2026-11-26) with two keyboard layouts the login screen's bottom-left
     Keyboard button opens the layout list over it, drawn (the card's light
     pixels above the button), and a row switches the layout; and a
@@ -564,6 +564,22 @@ def main():
             sh = poll(lambda: [ln for ln in (dbg.send("sh ps --user") or "").splitlines()
                                if re.search(r"\btosh\b", ln) and re.search(r"\buser\b", ln)] or None, 20, 0.5)
             check("...and the console shell is user's again once unlocked", bool(sh), str(sh)[:120])
+            # Start's Lock: the power row's button is the same lock screen.
+            tb = dbg.taskbar()
+            dbg.click(tb["start"]["cx"], tb["start"]["cy"])
+            row = next((r for r in dbg.menu().get("rows", [])
+                        if r["kind"] == "action" and r["label"] == "Lock"), None)
+            if row:
+                dbg.click(row["cx"], row["cy"])
+            st = poll(lambda: (lambda s: s if s.get("open") and s.get("mode") == "lock" else None)(
+                login_state(dbg)), 10, 0.3)
+            check("Start's Lock locks: the same lock screen", bool(row) and bool(st),
+                  f"row {row}, {str(login_state(dbg))[:160]}")
+            if st:
+                type_text(dbg, PW)
+                dbg.key("0x0a")
+                st = poll(lambda: (lambda s: s if not s.get("open") else None)(login_state(dbg)), 20, 0.5)
+                check("...and the password unlocks it", bool(st), str(login_state(dbg))[:160])
 
             # --- users D3c: a sign-out with the person's values LIVE --------
             # The first sign-out above came before anything applied them, so

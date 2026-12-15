@@ -130,7 +130,7 @@ def run(dbg, qmp, tmp, res):
               f"compact {len(comp)} x {comp[0]['h'] if comp else '-'}, detailed {len(det)} x {det[0]['h'] if det else '-'}")
     acts = rows_of(m, "action")
     res.check("...on a narrower card of the same height, its footer buttons inside it",
-              m["w"] < foot[0] - 100 and m["h"] == foot[1] and len(acts) == 3
+              m["w"] < foot[0] - 100 and m["h"] == foot[1] and len(acts) == 4
               and all(m["x"] <= r["x"] and r["x"] + r["w"] <= m["x"] + m["w"] for r in acts),
               f"{(m['w'], m['h'])} vs {foot}, actions {[(r['x'], r['w']) for r in acts]}")
     set_key(dbg, "start.list", "grid")
@@ -167,7 +167,7 @@ def run(dbg, qmp, tmp, res):
 
     # --- start_power ---------------------------------------------------
     for value, want in (("shutdown", ["Shutdown"]), ("restart", ["Restart", "Shutdown"]),
-                        (None, ["Exit to shell", "Restart", "Shutdown"])):
+                        (None, ["Lock", "Exit to shell", "Restart", "Shutdown"])):
         set_key(dbg, "start.power", value)
         m = reopen(dbg)
         got = [r["label"] for r in rows_of(m, "action")]
