@@ -510,7 +510,12 @@ const struct ugfx_font *ugfx_font_hero(void);
 // re-rasterized when the session's height changes, never NULL.
 const struct ugfx_font *ugfx_font_caption(void);
 
-// THE THREE SIZES ABOVE, BUILT AHEAD OF THEIR FIRST DRAW. Each is a whole
+// One and a half times the session's height, bold -- the TITLE size a
+// page heading is drawn at (System Settings' page header; Windows 11
+// Settings' page title). Same contract as ugfx_font_display().
+const struct ugfx_font *ugfx_font_title(void);
+
+// THE SIZES ABOVE, BUILT AHEAD OF THEIR FIRST DRAW. Each is a whole
 // face read and rasterized from the .ttf, a long frame on a slow CPU, so a
 // loop that owes frames builds them on a worker:
 //   line = ugfx_font_sized_line();            // the drawing thread

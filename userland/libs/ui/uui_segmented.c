@@ -14,14 +14,29 @@ static int has_chip(const struct uui_segmented *sg, int i) {
     return sg->chips && sg->chips[i] != UUI_SEG_NONE;
 }
 
+static int label_w(const struct uui_segmented *sg, int i) {
+    int w = sg->options[i] ? ugfx_text_width(sg->options[i]) : 0;
+    if (has_chip(sg, i)) w += chip_px() + ugfx_char_w() / 2;
+    return w + 2 * UUI_PAD_X;
+}
+
 static int seg_w(const struct uui_segmented *sg) {
     int widest = 0;
-    for (int i = 0; i < count_of(sg); i++) {
-        int w = sg->options[i] ? ugfx_text_width(sg->options[i]) : 0;
-        if (has_chip(sg, i)) w += chip_px() + ugfx_char_w() / 2;
-        if (w > widest) widest = w;
-    }
-    return widest + 2 * UUI_PAD_X;
+    for (int i = 0; i < count_of(sg); i++)
+        if (label_w(sg, i) > widest) widest = label_w(sg, i);
+    return widest;
+}
+
+// Segment i's left edge from the control's, and its width -- the one
+// place `snug` is decided, so hit test, paint and describe agree.
+static int seg_x(const struct uui_segmented *sg, int i) {
+    if (!sg->snug) return i * seg_w(sg);
+    int x = 0;
+    for (int k = 0; k < i; k++) x += label_w(sg, k);
+    return x;
+}
+static int seg_wi(const struct uui_segmented *sg, int i) {
+    return sg->snug ? label_w(sg, i) : seg_w(sg);
 }
 
 // The chip: the colour in a framed rounded square, or a checkerboard.
@@ -46,7 +61,7 @@ void uui_segmented_init(struct uui_segmented *sg, const char *const *options,
 }
 
 void uui_segmented_natural_size(const struct uui_segmented *sg, int *out_w, int *out_h) {
-    *out_w = count_of(sg) * seg_w(sg);
+    *out_w = seg_x(sg, count_of(sg));
     *out_h = ugfx_char_h() + 8;
 }
 
@@ -58,8 +73,9 @@ void uui_segmented_set_geometry(struct uui_segmented *sg, int x, int y) {
 
 int uui_segmented_at(const struct uui_segmented *sg, int cx, int cy) {
     if (!uui_hit(sg->x, sg->y, sg->w, sg->h, cx, cy)) return -1;
-    int i = (cx - sg->x) / seg_w(sg);
-    return i < count_of(sg) ? i : -1;
+    for (int i = 0; i < count_of(sg); i++)
+        if (cx - sg->x < seg_x(sg, i) + seg_wi(sg, i)) return i;
+    return -1;
 }
 
 void uui_segmented_draw(struct ugfx_surface *s, const struct uui_segmented *sg) {
@@ -72,14 +88,14 @@ void uui_segmented_draw(struct ugfx_surface *s, const struct uui_segmented *sg) 
     uint32_t off_bg = uui_state_bg(face, UUI_STATE_PRESSED);
     uint32_t off_fg = ugfx_blend(face, fg, 150);
     if (sg->disabled) fg = edge;
-    int sw = seg_w(sg), n = count_of(sg);
+    int n = count_of(sg);
 
     // The outer capsule-ish frame, then each face inset by the 1px edge
     // so neighbours share one divider line.
     uui_fill_round_rect(s, sg->x, sg->y, sg->w, sg->h, uui_control_radius(0), edge);
     uui_fill_round_rect(s, sg->x + 1, sg->y + 1, sg->w - 2, sg->h - 2, uui_control_radius(1), face);
     for (int i = 0; i < n; i++) {
-        int x = sg->x + i * sw;
+        int x = sg->x + seg_x(sg, i), sw = seg_wi(sg, i);
         int chosen = i == sg->selected;
         uint32_t bg = chosen ? (sg->disabled ? off_bg : UTHEME_ACCENT) : face;
         if (!sg->disabled && !chosen) {
@@ -179,9 +195,8 @@ static int op_accepts_focus(const void *w) {
 }
 static void op_describe(const void *w, const struct uui_describe *d) {
     const struct uui_segmented *sg = w;
-    int sw = seg_w(sg);
     for (int i = 0; i < count_of(sg); i++)
-        uui_describe_rect_i(d, "slot", i, sg->x + i * sw, sg->y, sw, sg->h);
+        uui_describe_rect_i(d, "slot", i, sg->x + seg_x(sg, i), sg->y, seg_wi(sg, i), sg->h);
     uui_describe_int(d, "selected", sg->selected);
 }
 

@@ -944,7 +944,7 @@ int ugfx_font_load(const char *path, int px, int bold,
 struct sized_bold { struct ugfx_font f; void *arena; int px, ok; };
 
 #define SIZED_BOLD_PATH "/usr/share/fonts/liberation-sans-bold.ttf"
-enum { SIZED_DISPLAY, SIZED_HERO, SIZED_CAPTION, SIZED_COUNT };
+enum { SIZED_DISPLAY, SIZED_HERO, SIZED_CAPTION, SIZED_TITLE, SIZED_COUNT };
 static struct sized_bold g_sized[SIZED_COUNT];
 static unsigned g_sized_inline, g_sized_installed;
 
@@ -955,6 +955,7 @@ static int sized_px(int which, int line_h) {
     switch (which) {
     case SIZED_DISPLAY: px = line_h * 2;     return px < 16 ? 16 : px;
     case SIZED_HERO:    px = line_h * 4;     return px < 32 ? 32 : px > UGFX_FONT_PX_MAX ? UGFX_FONT_PX_MAX : px;
+    case SIZED_TITLE:   px = line_h * 3 / 2; return px < 14 ? 14 : px;
     default:            px = line_h * 2 / 3; return px < 9 ? 9 : px;
     }
 }
@@ -981,6 +982,7 @@ static const struct ugfx_font *bold_at(int which) {
 const struct ugfx_font *ugfx_font_display(void) { return bold_at(SIZED_DISPLAY); }
 const struct ugfx_font *ugfx_font_hero(void)    { return bold_at(SIZED_HERO); }
 const struct ugfx_font *ugfx_font_caption(void) { return bold_at(SIZED_CAPTION); }
+const struct ugfx_font *ugfx_font_title(void)   { return bold_at(SIZED_TITLE); }
 
 struct ugfx_sized_fonts { int line_h; struct sized_bold s[SIZED_COUNT]; };
 

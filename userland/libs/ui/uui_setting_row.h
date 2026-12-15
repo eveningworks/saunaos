@@ -30,8 +30,10 @@ extern "C" {
 struct uui_setting_row {
     int x, y, w, h;
 
+    // Either may be NULL or "": a row with neither is its control alone,
+    // named by something around it (a section heading, the page title).
     const char *title;          // caller-owned; bold
-    const char *desc;           // caller-owned; may be NULL or ""
+    const char *desc;           // caller-owned
     struct uui_item control;    // the one child: ops, widget, id, flags
 
     // Control under the text rather than beside it. Set it for a control

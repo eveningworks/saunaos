@@ -239,6 +239,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_capsule.h` | A CAPSULE -- a toggle shaped as one, holding an icon, a title and its state in words under it ("Wired" / "10.0.2.15"), filled in the accent while on, with an optional chevron at the right end that... |
 | `uui_card.h` | A CARD THAT HOLDS A GROUP: a title and a line under it, an optional control at the right of that header -- a switch that turns the whole group on -- and a column of items below. |
 | `uui_caret.h` | THE TEXT CARET'S BLINK -- one phase for the whole process, asked by every widget that draws a caret (uui_textbox, utext, so uui_textview). |
+| `uui_changebar.h` | A FLOATING BAR FOR STAGED CHANGES: a rounded card with a soft shadow, an accent dot and a line ("2 changes not applied") on the left, the caller's two buttons -- Reset and Apply -- on the right. |
 | `uui_chart.h` | chart -- a value over TIME, which is the one thing uui_meter cannot show. |
 | `uui_checkbox.h` | The ring-3 checkbox, an OBJECT -- it holds its own geometry, checked state and hover, like uui_button/uui_listbox. |
 | `uui_chips.h` | FILTER CHIPS: a row of rounded pills, each a label and a count, one chosen -- "All 50", "USER 26", "KERNEL 9" over a list the choice filters. |
@@ -264,6 +265,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_emojicomplete.h` | :NAME: COMPLETION in a text field -- Slack's, GitHub's and Discord's: ':' then two or more letters lists up to UUI_EMOJICOMPLETE_MAX emoji whose names hold them, under the field and inside the window. |
 | `uui_emojigrid.h` | uui_emojigrid -- a GRID OF EMOJI, drawn in colour from the fallback list's emoji face (base/ufontfallback.h): the emoji picker's (Super+period) and Character Map's Emoji page. |
 | `uui_entrylist.h` | uui_entrylist -- a scrolling list of ENTRIES, each a title with a dim line under it (a page and its address, a file and its folder), grouped under HEADINGS ("Today", "Yesterday"): a click opens an... |
+| `uui_expander.h` | AN EXPANDER ROW: a card-shaped row with a bold title, an optional line under it and a chevron at the right, which opens and closes what the caller shows beneath it -- WinUI's SettingsExpander heade... |
 | `uui_filedialog.h` | --- the file chooser, as a window ------------------------------------ |
 | `uui_fileinfo.h` | uui_fileinfo -- a file's preview and facts, drawn from a struct ufileinfo (media/ufileinfo.h): a HERO (its picture on a stage tinted by it, else its type's icon; the name and a one-line summary; a... |
 | `uui_fileview.h` | --- fileview: a directory, as a widget ------------------------------- |
@@ -324,6 +326,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_scrollanim.h` | SMOOTH SCROLLING AS A DISPLACEMENT OF THE DRAWN CONTENT, easing to zero -- the widget's own position (`top`, `offset`, `scroll_offset`) still jumps exactly as it always did, so every reader of it,... |
 | `uui_scrollbar.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
 | `uui_scrollview.h` | uui_scrollview -- a viewport onto a layout that is taller than it. |
+| `uui_section.h` | A SECTION OF A SETTINGS PAGE: a small bold heading, then ONE card holding a column of rows with an inset hairline between each two -- libadwaita's PreferencesGroup over a boxed list, the grouped ca... |
 | `uui_seek.h` | --- type-ahead, shared by every list-shaped widget ------------------- |
 | `uui_segbar.h` | uui_segbar -- a WHOLE split into SEGMENTS side by side, each as wide as its share and one selected: a disk's partitions and its free space (Disks), the way GNOME Disks' volume map and Windows' Disk... |
 | `uui_segmented.h` | A SEGMENTED CONTROL: two to four mutually-exclusive choices as one row of joined buttons, the chosen one filled -- macOS's NSSegmentedControl, Windows' and KDE's view switchers. |

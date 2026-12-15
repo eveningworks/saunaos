@@ -39,8 +39,16 @@ extern "C" {
 // it without pretending a heading is a place.
 //
 // **What it deliberately does NOT do**, so nobody goes looking: no
-// collapsing (see above), and no nesting past one level of grouping (a
+// collapsing of its OWN, and no nesting past one level of grouping (a
 // sidebar that needs a second level wants a tree, and should say so).
+//
+// AN ACCORDION IS THE APP'S, AND THE WIDGET ONLY DRAWS ITS CHEVRONS. A
+// TOP row may carry an `expander` -- a chevron at its right edge, right
+// when collapsed and down when open -- and the app lists the items
+// under the open one and leaves the others out (System Settings: one
+// category's pages at a time, every category one click away). The row
+// set is still flat and the row at screen position `r` is still
+// `top + r`; nothing here hides a row the app handed over.
 //
 // It DOES have icons now, on headings. That paragraph used to say it
 // did not, "because adding a picture per row means an image decoder
@@ -98,7 +106,12 @@ struct uui_sidebar_row {
     // The app's own identifier, handed back by uui_sidebar_selected_id().
     // Meaningless on a heading, which can never be selected.
     int id;
+    // A TOP row's chevron: UUI_SIDEBAR_NO_EXPANDER (0), or whether the
+    // items under it are listed. Drawing only -- see "an accordion" above.
+    int expander;
 };
+
+enum { UUI_SIDEBAR_NO_EXPANDER = 0, UUI_SIDEBAR_COLLAPSED, UUI_SIDEBAR_EXPANDED };
 
 struct uui_sidebar {
     int x, y, w, h;
@@ -113,6 +126,22 @@ struct uui_sidebar {
     int row_h;      // 0 = derive from the font
     struct uui_sbar sb; // OWNED: the scrollbar
 
+    // WINUI'S NAVIGATIONVIEW LOOK, for an app's main navigation: taller
+    // rows, a TOP row in the regular weight like an item, an item's label
+    // under its TOP row's rather than indented past it, and the selected
+    // row a rounded soft accent fill with an accent PILL at its left edge
+    // (Windows 11 Settings). Off: the KDE look -- bold captions, items
+    // indented, the selection a full-width fill.
+    int navview;
+    // Opt-in: Enter on the selected row sets `activated` and is consumed.
+    // Off, Enter falls through to the app as it always did -- an app that
+    // never reads `activated` must not lose the key.
+    int enter_activates;
+    // OWNED, the app's to read and clear: Enter was pressed on the
+    // selected row. An arrow key ARRIVES at a row and Enter ACTIVATES
+    // it, and an accordion's open TOP row needs the two told apart.
+    int activated;
+
     uint32_t bg, fg, heading_fg, sel_bg, sel_fg;   // UUI_COLOR_UNSET = the theme's; or a UUI_ROLE()
 };
 
@@ -124,7 +153,8 @@ void uui_sidebar_init(struct uui_sidebar *s, int x, int y, int w, int h,
                        const struct uui_sidebar_row *rows, int count);
 
 // Replaces the rows. KEEPS THE SELECTED ID if that id still names an
-// item, which is what a rebuild wants: System Settings rebuilds its
+// item, and the scroll position clamped to the new count, which is what
+// a rebuild wants: System Settings rebuilds its
 // sidebar whenever the setting registry changes, and a rebuild that
 // silently jumped back to the top would move the user off the page they
 // were editing.
@@ -153,7 +183,9 @@ int uui_sidebar_wheel(struct uui_sidebar *s, int notches);
 
 // Up/Down move between ITEMS, stepping over headings entirely -- which
 // is the whole point of the kind distinction reaching the keyboard as
-// well as the mouse. Home/End go to the first/last item.
+// well as the mouse. Home/End go to the first/last item. With
+// `enter_activates`, Enter sets `activated` and reports a change, so the
+// app hears it.
 int uui_sidebar_key(struct uui_sidebar *s, int key, unsigned mods);
 
 // Row pitch and how many rows fit. Public because a debug dump wants to
@@ -164,7 +196,8 @@ int uui_sidebar_key(struct uui_sidebar *s, int key, unsigned mods);
 // There is no row-index indirection to go with them, and that is the
 // point of a flat list: the row at screen position `r` is `top + r`,
 // always. A tree needs uui_tree_node_at_row() because collapsing hides
-// rows; nothing here hides anything.
+// rows; nothing here hides anything (an accordion's app hands over only
+// the rows it shows).
 int uui_sidebar_row_h(const struct uui_sidebar *s);
 int uui_sidebar_visible_rows(const struct uui_sidebar *s);
 

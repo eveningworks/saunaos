@@ -41,12 +41,17 @@ void uui_sidebar_init(struct uui_sidebar *s, int x, int y, int w, int h,
     s->top = 0;
     s->reveal_owed = 0;
     s->row_h = 0; // derive from the font
+    s->navview = 0;
+    s->activated = 0;
+    s->enter_activates = 0;
     uui_sbar_init(&s->sb);
     // The theme's, resolved at draw (ui/utheme.h's UUI_COLOR): see
     // heading_colour() for the one that is not a role of its own.
     s->bg = s->fg = s->heading_fg = s->sel_bg = s->sel_fg = UUI_COLOR_UNSET;
     s->selected = first_item(s);
 }
+
+static void clamp_top(struct uui_sidebar *s);
 
 void uui_sidebar_set_rows(struct uui_sidebar *s,
                            const struct uui_sidebar_row *rows, int count) {
@@ -56,11 +61,15 @@ void uui_sidebar_set_rows(struct uui_sidebar *s,
     // Settings rebuilds this whenever the setting registry changes, and
     // a rebuild that jumped back to the top would move them off the page
     // they were editing.
+    // THE SCROLL POSITION STAYS TOO, clamped to the new rows: an
+    // accordion rebuilds whenever a page in another category opens, and
+    // a list that jumped to its top under the pointer is lost. A kept
+    // selection is revealed below wherever that leaves it.
     int keep = uui_sidebar_selected_id(s);
     s->rows = rows;
     s->count = count;
     s->hovered = -1;
-    s->top = 0;
+    clamp_top(s);
     s->selected = -1;
     if (keep < 0 || !uui_sidebar_select_id(s, keep))
         s->selected = first_item(s);
@@ -92,7 +101,9 @@ int uui_sidebar_select_id(struct uui_sidebar *s, int id) {
 
 int uui_sidebar_row_h(const struct uui_sidebar *s) {
     if (s->row_h > 0) return s->row_h;
-    int h = ugfx_char_h() + 6;
+    // A navigation view's rows are a pointer target first (WinUI's are
+    // 36 px under 14 px text): the font's height and three quarters.
+    int h = s->navview ? ugfx_char_h() * 7 / 4 : ugfx_char_h() + 6;
     return h > 0 ? h : 1;
 }
 
@@ -161,9 +172,25 @@ static int icon_gutter(const struct uui_sidebar *s) {
 static int text_x(const struct uui_sidebar *s, int row) {
     // An item is indented under its heading; a heading is not. That is
     // the entire visual grouping -- the icon below decorates a heading,
-    // it does not do the grouping.
+    // it does not do the grouping. A navigation view lines an item up
+    // with its TOP row's LABEL instead: the icon column is the indent.
     return s->x + UUI_SIDEBAR_PAD_X + icon_gutter(s) +
-           (s->rows[row].kind == UUI_SIDEBAR_ITEM ? UUI_SIDEBAR_INDENT : 0);
+           (s->rows[row].kind == UUI_SIDEBAR_ITEM && !s->navview ? UUI_SIDEBAR_INDENT : 0);
+}
+
+// Whether a row's label is BOLD: a caption always, a TOP row unless the
+// navigation view draws it like the items it opens.
+static int bold_row(const struct uui_sidebar *s, int row) {
+    int k = s->rows[row].kind;
+    return k == UUI_SIDEBAR_HEADING || (k == UUI_SIDEBAR_TOP && !s->navview);
+}
+
+// THE CHEVRON COLUMN at the right, reserved on every row once any row
+// has an expander, so the labels clip at one edge.
+static int chevron_col(const struct uui_sidebar *s) {
+    for (int i = 0; i < s->count; i++)
+        if (s->rows[i].expander) return ugfx_char_h() + UUI_SIDEBAR_PAD_X;
+    return 0;
 }
 
 // The widget WANTS room for its longest row at its own indent, measured
@@ -177,7 +204,8 @@ void uui_sidebar_natural_size(const struct uui_sidebar *s, int *out_w, int *out_
     int widest = 0;
     for (int i = 0; i < s->count; i++) {
         if (s->rows[i].kind == UUI_SIDEBAR_SEP) continue;
-        int heading = s->rows[i].kind != UUI_SIDEBAR_ITEM;
+        int heading = bold_row(s, i);
+        int indent = s->rows[i].kind == UUI_SIDEBAR_ITEM && !s->navview;
         const struct ugfx_font *was =
             ugfx_set_font(heading ? ugfx_font_session(UGFX_FONT_BOLD) : 0);
         // THE GUTTER COUNTS TOWARDS THE WIDTH. It is added to every
@@ -185,8 +213,8 @@ void uui_sidebar_natural_size(const struct uui_sidebar *s, int *out_w, int *out_
         // exactly the gutter's width less than it needs -- which shows
         // up as the longest label clipped ("System Informati"), and
         // gets blamed on the clipping rather than on the measurement.
-        int w = icon_gutter(s) + (heading ? 0 : UUI_SIDEBAR_INDENT) +
-                ugfx_text_width(s->rows[i].label);
+        int w = icon_gutter(s) + (indent ? UUI_SIDEBAR_INDENT : 0) +
+                ugfx_text_width(s->rows[i].label) + chevron_col(s);
         ugfx_set_font(was);
         if (w > widest) widest = w;
     }
@@ -251,7 +279,7 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
                             s->w - bar - inset * 2, 1, heading_fg);
             continue;
         }
-        int heading = s->rows[row].kind != UUI_SIDEBAR_ITEM;
+        int heading = bold_row(s, row);
         int inert = s->rows[row].kind == UUI_SIDEBAR_HEADING;
         int selected = (row == s->selected) && !inert;
         if (selected) sel_ry = ry;
@@ -260,17 +288,34 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
         // lights up under the pointer is telling the user it can be
         // clicked, and it cannot -- which is the specific lie this
         // widget exists to avoid.
-        if (selected)
+        if (s->navview) {
+            // Rounded and inset, the selection a soft fill with the
+            // accent pill at its left edge (WinUI's selection indicator).
+            int in = ugfx_px(2), fx = s->x + in, fw = s->w - bar - 2 * in;
+            int fy = ry + in / 2, fh = rh - in;
+            if (selected) {
+                uui_fill_round_rect(surf, fx, fy, fw, fh, uui_select_radius(0), sel_bg);
+                int ph = rh * 2 / 5;
+                uui_fill_round_rect(surf, fx, ry + (rh - ph) / 2, ugfx_px(3), ph,
+                                    UUI_CAPSULE, UTHEME_ACCENT);
+            } else if (!inert && row == s->hovered) {
+                uui_fill_round_rect(surf, fx, fy, fw, fh, uui_select_radius(0),
+                                    uui_state_bg(bg, UUI_STATE_HOVER));
+            }
+        } else if (selected)
             ugfx_fill_rect(surf, s->x, ry, s->w - bar, rh, sel_bg);
         else if (!inert && row == s->hovered)
             ugfx_fill_rect(surf, s->x, ry, s->w - bar, rh,
                             uui_state_bg(bg, UUI_STATE_HOVER));
+        // The row's own ground, for the text and the icon's corners.
+        uint32_t ground = selected ? sel_bg
+                        : (!inert && row == s->hovered) ? uui_state_bg(bg, UUI_STATE_HOVER) : bg;
 
         // THE HEADING'S ICON, before the label and at the label's own
         // height. ugfx_blit_alpha(), never ugfx_blit(): an icon's
         // corners are transparent and a plain blit lands them as black
         // squares (docs/conventions/INDEX.md).
-        if (heading && s->rows[row].icon) {
+        if (s->rows[row].kind != UUI_SIDEBAR_ITEM && s->rows[row].icon) {
             int isz = icon_px();
             const struct uimg *ic = icon_get(s->rows[row].icon, isz);
             if (ic)
@@ -282,7 +327,7 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
             ugfx_set_font(heading ? ugfx_font_session(UGFX_FONT_BOLD) : 0);
 
         int tx = text_x(s, row);
-        int avail = s->x + s->w - bar - tx - UUI_SIDEBAR_PAD_X;
+        int avail = s->x + s->w - bar - tx - UUI_SIDEBAR_PAD_X - chevron_col(s);
         if (avail > 0)
             // CLIPPED, always: a label longer than the pane must not run
             // into the page beside it (docs/gui-guidelines.md -- the
@@ -294,8 +339,14 @@ void uui_sidebar_draw(struct ugfx_surface *surf, const struct uui_sidebar *s) {
                                       // on an accent fill.
                                       selected ? sel_fg
                                                : (heading ? heading_fg : fg),
-                                      selected ? sel_bg : bg);
+                                      ground);
         ugfx_set_font(was);
+        if (s->rows[row].expander) {
+            int cs = ugfx_char_h() / 2;
+            uui_draw_chevron(surf, s->x + s->w - bar - UUI_SIDEBAR_PAD_X - ugfx_char_h() / 2,
+                             ry + rh / 2, cs, s->rows[row].expander == UUI_SIDEBAR_EXPANDED,
+                             utheme_current()->text_muted);
+        }
     }
 
     struct uui_sbar sb = s->sb;
@@ -400,6 +451,10 @@ int uui_sidebar_key(struct uui_sidebar *s, int key, unsigned mods) {
             }
         }
         return 0;
+    }
+    if (s->enter_activates && (key == '\n' || key == '\r') && is_item(s, s->selected)) {
+        s->activated = 1;
+        return 1;
     }
     if (key == KEY_HOME || key == KEY_END) {
         int target = -1;
