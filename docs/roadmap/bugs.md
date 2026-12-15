@@ -100,7 +100,6 @@ it has exonerated one this session and convicted another.
 - [ ] **A TEST PARKS IN `block(child)` WITH NO CHILD IN THE TABLE.** -- details in bugs-details.md
 
 ## Seen once, cause never established
-- [ ] **`gui_regress.py` SKIPPED `quick` AS CACHED AFTER IT FAILED AND ITS OWN SCRIPT CHANGED: `quick.json` KEPT ITS 15:22 PASS** (2026-12-15, once) -- details in bugs-details.md
 - [ ] **THE COMPOSITOR TOOK A GENERAL PROTECTION FAULT IN `wm_conf.c`'s `overlay_doc()` DURING `modeset_test`, AND THE TEST STILL PASSED** -- details in bugs-details.md
 - [ ] **A REMOTE SHELL LINE LOST 12 BYTES ON THE ASUS AT `syscall_irq=on`, ONCE.** -- details in bugs-details.md
 - [ ] **A KVM GUEST SLOWS DOWN OVER HOURS OF COMPILING: THE SAME LIBSTDC++ TESTS BUILD AT 1.8 s EACH ON A FRESH GUEST AND ~14 s LATE IN A LONG RUN.** -- details in bugs-details.md

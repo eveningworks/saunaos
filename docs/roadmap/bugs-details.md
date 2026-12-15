@@ -351,19 +351,3 @@ USB enumeration is INTERMITTENT ON BOTH TEST MACHINES. **The occurrences below w
 ### A PROCESS SPAWNED FROM THE RING-0 DEBUG CONSOLE LEAKS AN UNREAPABLE ZOMBIE
 
 A process spawned from the RING-0 debug console leaks an unreapable zombie -- `spawn` is `/bin/spawn` now and runs under the legacy loader, which has no scheduler slot, so `SYS_SPAWN` records its child's ppid as 0. Nothing waits for it and no parent death can reparent it, so the slot is held until reboot. `/bin/spawn`'s own header still claims "the child is reparented to init when this exits". The obvious fix -- parent it to init -- would BREAK `strace` at a `#` prompt, which finds its child precisely because both are pid 0; what it really needs is the legacy loader having an identity
-
-### `gui_regress.py` SKIPPED `quick` AS CACHED AFTER IT FAILED AND ITS OWN SCRIPT CHANGED: `quick.json` KEPT ITS 15:22 PASS
-
-2026-12-15, working on the tray's capsule toggles. `gui_regress.py --only
-quick` passed at 15:21 (`fsdeps-cache/quick.json` written 15:22:37). A later
-`gui_regress.py -j 4 --only quick ...` FAILED it (3 checks) -- which by
-`fsdeps_cache.py`'s docstring forgets the kept passes -- and
-`tools/tests/gui/quick_test.py` was edited twice after 15:21 (its own
-script is a host input). The next plain run still reported "1 tool(s) not
-run, their inputs unchanged" and `--why quick` said "cached -- passed
-2026-12-15T15:21:24". `quick.json`'s mtime was still 15:22:37 after both
-the FAIL and a later `--full` PASS, so neither forget() nor store() wrote
-it. Cause not established: whether the FAIL's forget() and the pass's
-store() ran at all in those runs is the first thing to check
-(`gui_regress.py` around `fsdeps_cache.forget(name)`).
-
