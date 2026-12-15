@@ -832,8 +832,7 @@ int scheduler_fork(const uint64_t *regs) {
         // space was leaked outright.
         fd_release_all(as);
         vmm_destroy_address_space(as);
-        slot_free(slot);
-        slot_unclaim(slot);
+        slot_unclaim(slot);   // never published, so this frees it -- once
         return -1;
     }
     k_memcpy(&procs[slot].ext->cwd, &procs[leader].ext->cwd, sizeof procs[slot].ext->cwd);
