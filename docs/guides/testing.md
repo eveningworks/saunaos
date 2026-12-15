@@ -761,8 +761,11 @@ gui pins set [id...]     the taskbar's pins, exactly these, in order (`gui taskb
 gui quick [--json]       Quick Settings: the card or the page in its place, the
                          tray group button, Back, the header's screenshot,
                          settings, lock and power buttons and battery, each
-                         tile (on, disabled, its status line, its chevron) and
-                         slider (level, track, chevron)
+                         tile (on, disabled, hidden, its status line, its
+                         chevron) and slider (level, track, chevron); the
+                         person's `order` ("-" hidden), `editing`, and the
+                         edit page as `editor` (Back, Reset, each row and
+                         its switch)
 gui notify [--json]      notifications: the history newest first (each row's rect
                          and x while the clock's card is open), unread, Do Not
                          Disturb, the clock's mark (0 none, 1 unread, 2 DND),

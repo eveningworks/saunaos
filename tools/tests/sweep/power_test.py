@@ -109,12 +109,12 @@ def tray_and_card(dbg, qmp, res, tmp):
     dbg.click(bx + bw // 2, by + bh // 2)
     q = dbg.json("gui quick --json") or {}
     x, y, w, h = q.get("battery", [0, 0, 0, 0])
-    if not chk(res, q.get("open") and w > 0, f"Quick Settings' footer carries the charge ({q.get('battery')})"):
+    if not chk(res, q.get("open") and w > 0, f"Quick Settings' header carries the charge ({q.get('battery')})"):
         return
     dbg.click(x + w // 2, y + h // 2)
     q = dbg.json("gui quick --json") or {}
     b = battery(dbg)
-    chk(res, q.get("page") == "battery" and b.get("open"), f"the footer opens the Battery page ({q.get('page')})")
+    chk(res, q.get("page") == "battery" and b.get("open"), f"the header's charge opens the Battery page ({q.get('page')})")
     bar = b.get("bar", [0, 0, 0, 0])
     png = os.path.join(tmp, "card.png")
     qmp.screenshot(png)

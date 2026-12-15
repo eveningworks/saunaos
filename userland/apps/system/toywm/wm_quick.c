@@ -26,6 +26,9 @@
 
 #define SET_GLASS "desktop.transparency"
 #define SET_QUICK "desktop.tray.quick"   // off: the members are their own icons again
+// The person's order, a leading `-` for a hidden one: "network,layout,-osk".
+// Empty (the default) is TILE_NAMES' order, all shown.
+#define SET_TILES "desktop.tray.quick.tiles"
 
 // The pages: today's flyouts, shown over the group with Back.
 enum { PAGE_NONE, PAGE_NETWORK, PAGE_VOLUME, PAGE_BRIGHTNESS, PAGE_LAYOUT, PAGE_REMOTE, PAGE_BATTERY };
@@ -49,9 +52,24 @@ enum { T_NETWORK, T_LAYOUT, T_REMOTE, T_OSK, T_GLASS };
 static const char *const TILE_NAMES[WM_QUICK_TILES] = {
     "network", "layout", "remote", "osk", "transparency",
 };
-// The header's round buttons, right to left from the card's edge.
-enum { B_SHOT, B_SETTINGS, B_LOCK, B_POWER, B_COUNT };
-static const char *const BUTTON_ICONS[B_COUNT] = { "tb-camera", "tb-gear", "tb-lock", "tb-power" };
+// The header's round buttons, left to right, the last at the card's edge.
+enum { B_EDIT, B_SHOT, B_SETTINGS, B_LOCK, B_POWER, B_COUNT };
+static const char *const BUTTON_ICONS[B_COUNT] = { "tb-pencil", "tb-camera", "tb-gear", "tb-lock", "tb-power" };
+
+// THE PERSON'S ORDER: every tile once, in the order shown, and which are
+// hidden. Read from SET_TILES on each settings generation (not during a
+// drag, which owns it until the release writes it back).
+static int g_order[WM_QUICK_TILES];
+static int g_hidden[WM_QUICK_TILES];   // by tile
+// THE EDIT PAGE (picked from mockups 2026-12-15, E2): in the card's place,
+// every tile a row -- a grip to drag it into order, a switch to show it.
+static int g_edit;
+static int g_sel = -1;                  // its selected row, for the keyboard
+static int g_row_drag = -1;             // the row a held press is moving
+static int g_row_moved;
+// Writes of the order still on the worker: a settings generation meanwhile
+// is OUR earlier write landing, and re-reading it would undo the later ones.
+static int g_order_writes;
 
 static int g_tray = -1;
 static int g_main;              // the card is up
@@ -59,7 +77,8 @@ static int g_page;              // a page is up in its place
 static int g_switching;         // opening a page: its close_others() must not end us
 static int g_hover;             // HOVER_*; tiles 1..WM_QUICK_TILES main, 11.. chevron
 static int g_drag;              // 1 volume, 2 brightness: a slider is held
-enum { HOVER_BACK = 100, HOVER_BATTERY, HOVER_BTN0 = 120, HOVER_SL0 = 200, HOVER_SLC0 = 210 };
+enum { HOVER_BACK = 100, HOVER_BATTERY, HOVER_EBACK, HOVER_ERESET, HOVER_BTN0 = 120, HOVER_SL0 = 200, HOVER_SLC0 = 210,
+       HOVER_EROW0 = 300, HOVER_ESW0 = 320 };
 
 // --- the tiles' and sliders' state -----------------------------------------
 
@@ -134,6 +153,69 @@ static void tile_text(int t, char *title, unsigned tcap, char *status, unsigned 
     }
 }
 
+// --- the person's order ------------------------------------------------------
+
+static int tile_by_name(const char *n, int len) {
+    for (int t = 0; t < WM_QUICK_TILES; t++)
+        if ((int)k_strlen(TILE_NAMES[t]) == len && !k_strncmp(TILE_NAMES[t], n, (size_t)len)) return t;
+    return -1;
+}
+
+// A name not known is skipped, one known but missing is appended, shown --
+// so a tile added in a later version appears rather than staying hidden.
+static void read_order(void) {
+    char v[160];
+    int n = 0, placed[WM_QUICK_TILES] = { 0 };
+    if (!usetting_get(SET_TILES, v, sizeof v)) v[0] = 0;
+    for (const char *p = v; *p;) {
+        while (*p == ',' || *p == ' ') p++;
+        if (!*p) break;
+        int hide = *p == '-';
+        if (hide) p++;
+        const char *q = p;
+        while (*q && *q != ',') q++;
+        int t = tile_by_name(p, (int)(q - p));
+        if (t >= 0 && !placed[t]) { placed[t] = 1; g_order[n++] = t; g_hidden[t] = hide; }
+        p = q;
+    }
+    for (int t = 0; t < WM_QUICK_TILES; t++)
+        if (!placed[t]) { g_order[n++] = t; g_hidden[t] = 0; }
+}
+
+static void order_written(int rc, void *ctx) {
+    (void)rc; (void)ctx;
+    if (g_order_writes > 0) g_order_writes--;
+    wm_quick_damage();
+}
+
+static void write_order(void) {
+    char v[160];
+    int len = 0, deflt = 1;
+    v[0] = 0;
+    for (int i = 0; i < WM_QUICK_TILES; i++) {
+        int t = g_order[i];
+        if (t != i || g_hidden[t]) deflt = 0;
+        len += k_snprintf(v + len, sizeof v - (size_t)len, "%s%s%s", i ? "," : "", g_hidden[t] ? "-" : "",
+                          TILE_NAMES[t]);
+    }
+    g_order_writes++;
+    wm_setting_set(SET_TILES, deflt ? "" : v, order_written, 0);
+}
+
+// The shown tiles in order; their count.
+static int visible(int *out) {
+    int n = 0;
+    for (int i = 0; i < WM_QUICK_TILES; i++)
+        if (!g_hidden[g_order[i]]) out[n++] = g_order[i];
+    return n;
+}
+
+static int slot_of(int t) {
+    int vis[WM_QUICK_TILES], n = visible(vis);
+    for (int i = 0; i < n; i++) if (vis[i] == t) return i;
+    return -1;
+}
+
 // --- geometry ----------------------------------------------------------------
 
 struct qs_geom {
@@ -160,18 +242,19 @@ static void geometry(struct qs_geom *g) {
     uui_capsule_init(&probe, "", 0);
     int nw;
     uui_capsule_natural_size(&probe, &nw, &g->tile_h);
-    g->rows = (WM_QUICK_TILES + 1) / 2;
+    int vis[WM_QUICK_TILES];
+    g->rows = (visible(vis) + 1) / 2;
     g->row_h = m.row_h;
     g->nsl = slider_shown(0) + slider_shown(1);
-    g->h = m.vpad + g->head_h + m.vpad + g->rows * g->tile_h + (g->rows - 1) * g->gap +
-           m.vpad + g->nsl * g->row_h + m.vpad;
+    int tiles_h = g->rows ? g->rows * g->tile_h + (g->rows - 1) * g->gap + m.vpad : 0;
+    g->h = m.vpad + g->head_h + m.vpad + tiles_h + g->nsl * g->row_h + m.vpad;
     if (!tray_item_rect(g_tray, &g->gx, &g->gy, &g->gw, &g->gh)) {
         g->gx = screen_w - 160; g->gy = screen_h - taskbar_h; g->gw = 96; g->gh = taskbar_h;
     }
     wm_flyout_dock(g->w, g->h, &g->x, &g->y);
     g->head_y = g->y + m.vpad;
     g->tiles_y = g->head_y + g->head_h + m.vpad;
-    g->sl_y = g->tiles_y + g->rows * g->tile_h + (g->rows - 1) * g->gap + m.vpad;
+    g->sl_y = g->tiles_y + tiles_h;
     if (battery_present()) {
         // GNOME's corner: the charge at the header's left, opening its
         // page. The whole line, or the charge alone where it would reach
@@ -197,10 +280,14 @@ static void button_pos(const struct qs_geom *g, int b, int *x, int *y) {
     *y = g->head_y;
 }
 
-static void tile_rect(const struct qs_geom *g, int t, int *x, int *y, int *w) {
-    *x = g->x + g->pad + (t % 2) * (g->tile_w + g->gap);
-    *y = g->tiles_y + (t / 2) * (g->tile_h + g->gap);
+// Where tile t is drawn, by its place among the SHOWN; 0 for a hidden one.
+static int tile_rect(const struct qs_geom *g, int t, int *x, int *y, int *w) {
+    int k = slot_of(t);
+    if (k < 0) { *x = *y = *w = 0; return 0; }
+    *x = g->x + g->pad + (k % 2) * (g->tile_w + g->gap);
+    *y = g->tiles_y + (k / 2) * (g->tile_h + g->gap);
     *w = g->tile_w;
+    return 1;
 }
 
 static int tile_has_chevron(int t) { return tile_page(t) || t == T_LAYOUT || t == T_REMOTE; }
@@ -226,6 +313,7 @@ static void tile_capsule(const struct qs_geom *g, int t, struct uui_capsule *p, 
     int x, y, w;
     tile_rect(g, t, &x, &y, &w);
     uui_capsule_set_geometry(p, x, y, w);
+    if (!w) p->w = p->h = 0;   // hidden: no rect, nothing hit
 }
 
 // Slider k's row: the icon cell, the track, the number, the chevron.
@@ -241,6 +329,54 @@ static int slider_rect(const struct qs_geom *g, int k, int *ix, int *tx, int *tw
     *tx = *ix + g->row_h + 4;
     *tw = *cx - num_w - 6 - *tx - ugfx_char_h() / 2 - 2;   // room for the knob at the end
     return 1;
+}
+
+// The edit page: Back and a title in a header, a row per tile, Reset at the foot.
+struct qe_geom {
+    int x, y, w, h, pad, head_h, rows_y, row_h, foot_y, foot_h;
+    int back_x, back_y, back_s;
+};
+
+static void edit_geometry(struct qe_geom *g) {
+    k_memset(g, 0, sizeof *g);
+    struct wm_flyout_metrics m;
+    wm_flyout_metrics(&m);
+    g->pad = m.pad;
+    g->w = wm_flyout_column_w();
+    g->head_h = m.hero_h;
+    g->row_h = utheme_control_h() + m.vpad;
+    g->foot_h = ugfx_char_h() + 2 * m.vpad;
+    g->h = g->head_h + 1 + m.vpad / 2 + WM_QUICK_TILES * g->row_h + m.vpad / 2 + 1 + g->foot_h;
+    wm_flyout_dock(g->w, g->h, &g->x, &g->y);
+    g->rows_y = g->y + g->head_h + 1 + m.vpad / 2;
+    g->foot_y = g->y + g->h - g->foot_h;
+    g->back_s = m.badge;
+    g->back_x = g->x + m.pad;
+    g->back_y = g->y + (g->head_h - m.badge) / 2;
+}
+
+static void edit_switch_rect(const struct qe_geom *g, int i, int *x, int *y, int *w, int *h) {
+    struct wm_flyout_metrics m;
+    wm_flyout_metrics(&m);
+    *w = m.sw_w; *h = m.sw_h;
+    *x = g->x + g->w - g->pad - m.sw_w;
+    *y = g->rows_y + i * g->row_h + (g->row_h - m.sw_h) / 2;
+}
+
+static int edit_hit(const struct qe_geom *g, int mx, int my) {
+    if (uui_hit(g->back_x, g->back_y, g->back_s, g->back_s, mx, my)) return HOVER_EBACK;
+    if (uui_hit(g->x, g->foot_y, g->w, g->foot_h, mx, my)) return HOVER_ERESET;
+    for (int i = 0; i < WM_QUICK_TILES; i++) {
+        int sx, sy, sw, sh;
+        edit_switch_rect(g, i, &sx, &sy, &sw, &sh);
+        int ry = g->rows_y + i * g->row_h;
+        if (!uui_hit(g->x, ry, g->w, g->row_h, mx, my)) continue;
+        // The switch's target a little larger than it, inside its own row.
+        if (uui_hit(sx - 4, ry, sw + 8, g->row_h, mx, my) && my >= sy - 4 && my < sy + sh + 4)
+            return HOVER_ESW0 + i;
+        return HOVER_EROW0 + i;
+    }
+    return 0;
 }
 
 int wm_quick_is_open(void) {
@@ -266,6 +402,12 @@ int wm_quick_rect(int *x, int *y, int *w, int *h) {
         *w = *h = s;
         return 1;
     }
+    if (g_edit) {
+        struct qe_geom e;
+        edit_geometry(&e);
+        *x = e.x; *y = e.y; *w = e.w; *h = e.h;
+        return 1;
+    }
     struct qs_geom g;
     geometry(&g);
     *x = g.x; *y = g.y; *w = g.w; *h = g.h;
@@ -280,6 +422,23 @@ static void open_main(void) {
     wm_overlay_close_others("quick");
     g_main = 1;
     g_page = 0;
+    g_edit = 0;
+    g_hover = 0;
+    wm_quick_damage();
+}
+
+// A drag the page closed under is kept, as its release would have kept it.
+static void end_row_drag(void) {
+    if (g_row_drag >= 0 && g_row_moved) write_order();
+    g_row_drag = -1;
+}
+
+static void set_edit(int on) {
+    end_row_drag();
+    wm_quick_damage();       // where the card was
+    g_edit = on;
+    g_sel = on ? 0 : -1;
+    g_row_drag = -1;
     g_hover = 0;
     wm_quick_damage();
 }
@@ -299,6 +458,8 @@ void wm_quick_close(void) {
     if (g_page && *PAGES[g_page].is_open) PAGES[g_page].close();
     g_page = 0;
     g_main = 0;
+    g_edit = 0;
+    end_row_drag();
     g_drag = 0;
     g_hover = 0;
 }
@@ -315,6 +476,12 @@ void wm_quick_poll(void) {
     uint32_t gen = wm_setting_generation();
     if (gen == g_seen_gen) return;
     g_seen_gen = gen;
+    if (g_row_drag < 0 && !g_order_writes) {
+        int open = wm_quick_is_open();
+        if (open) wm_quick_damage();   // where it was: hiding a tile shortens the card
+        read_order();
+        if (open) wm_quick_damage();
+    }
     int want = want_grouped();
     if (want == g_grouped) return;
     g_grouped = want;
@@ -332,6 +499,7 @@ void wm_quick_init(void) {
     silent[ns++] = osk_tray_id();
     g_tray = tray_register_group(shown, n, silent, ns);
     g_seen_gen = wm_setting_generation();
+    read_order();
     g_grouped = want_grouped();
     if (!g_grouped) tray_group_set(g_tray, 0);
 }
@@ -353,6 +521,7 @@ static void set_slider(int k, int mx, int commit) {
 
 static int hit_at(const struct qs_geom *g, int mx, int my) {
     for (int t = 0; t < WM_QUICK_TILES; t++) {
+        if (g_hidden[t]) continue;
         struct uui_capsule p;
         char tt[32], st[64], code[8];
         tile_capsule(g, t, &p, tt, sizeof tt, st, sizeof st, code, sizeof code);
@@ -416,6 +585,38 @@ int wm_quick_click(int mx, int my) {
         }
         return 0;   // the page's own
     }
+    if (g_edit) {
+        struct qe_geom e;
+        edit_geometry(&e);
+        if (!uui_hit(e.x, e.y, e.w, e.h, mx, my)) {
+            wm_quick_close();
+            return my < screen_h - taskbar_h;
+        }
+        int h = edit_hit(&e, mx, my);
+        if (h == HOVER_EBACK) { set_edit(0); return 1; }
+        if (h == HOVER_ERESET) {
+            for (int i = 0; i < WM_QUICK_TILES; i++) { g_order[i] = i; g_hidden[i] = 0; }
+            write_order();
+            wm_quick_damage();
+            return 1;
+        }
+        if (h >= HOVER_ESW0 && h < HOVER_ESW0 + WM_QUICK_TILES) {
+            int t = g_order[h - HOVER_ESW0];
+            g_sel = h - HOVER_ESW0;
+            g_hidden[t] = !g_hidden[t];
+            write_order();
+            wm_quick_damage();
+            return 1;
+        }
+        if (h >= HOVER_EROW0 && h < HOVER_EROW0 + WM_QUICK_TILES) {
+            // A press on a row selects it and picks it up: moving while held
+            // carries it (wm_quick_update_press()), the release writes.
+            g_sel = g_row_drag = h - HOVER_EROW0;
+            g_row_moved = 0;
+            wm_quick_damage();
+        }
+        return 1;
+    }
     if (!uui_hit(g.x, g.y, g.w, g.h, mx, my)) {
         wm_quick_close();
         return my < screen_h - taskbar_h;   // a click on the taskbar is still the taskbar's
@@ -444,11 +645,12 @@ int wm_quick_click(int mx, int my) {
         open_page(PAGE_BATTERY);
         return 1;
     }
+    if (h == HOVER_BTN0 + B_EDIT) { set_edit(1); return 1; }
     if (h >= HOVER_BTN0 && h < HOVER_BTN0 + B_COUNT) {
         // Each closes the card first: the screenshot must not hold it,
         // nor the lock screen or the Leave page cover it.
         wm_quick_close();
-        switch (h - HOVER_BTN0) {   // dispatch-ok: the header's four buttons
+        switch (h - HOVER_BTN0) {   // dispatch-ok: the header's buttons past Edit
         case B_SHOT:     wm_spawn("/bin/wm/apps/screenshot", "", 0, 0); break;
         case B_SETTINGS: wm_spawn("/bin/wm/system/settings", "", 0, 0); break;
         case B_LOCK:     if (!wm_greeter && !wm_login_open) wm_login_show(WM_LOGIN_LOCK); break;
@@ -459,7 +661,39 @@ int wm_quick_click(int mx, int my) {
     return 1;   // inert, but ours
 }
 
+// Row i moved to place `to`, the rows between shifting: one array rotate.
+static void move_row(int i, int to) {
+    if (to < 0 || to >= WM_QUICK_TILES || to == i) return;
+    int t = g_order[i];
+    if (to > i) for (int k = i; k < to; k++) g_order[k] = g_order[k + 1];
+    else        for (int k = i; k > to; k--) g_order[k] = g_order[k - 1];
+    g_order[to] = t;
+}
+
 void wm_quick_update_press(int mx, int my, uint8_t buttons) {
+    if (g_edit && g_row_drag >= 0) {
+        // THE ROW FOLLOWS THE POINTER BY SLOTS: work and damage only when
+        // the slot under the pointer changes, never per motion. -1 is no
+        // position at all (the press is another overlay's): not slot 0.
+        if (buttons & 1) {
+            if (my < 0) return;
+            struct qe_geom e;
+            edit_geometry(&e);
+            int to = my < e.rows_y ? 0 : (my - e.rows_y) / e.row_h;
+            if (to >= WM_QUICK_TILES) to = WM_QUICK_TILES - 1;
+            if (to != g_row_drag) {
+                move_row(g_row_drag, to);
+                g_sel = g_row_drag = to;
+                g_row_moved = 1;
+                wm_quick_damage();
+            }
+            return;
+        }
+        if (g_row_moved) write_order();
+        g_row_drag = -1;
+        wm_quick_damage();
+        return;
+    }
     (void)my;
     if (!g_drag) return;
     if (buttons & 1) { set_slider(g_drag - 1, mx, 0); return; }
@@ -470,7 +704,11 @@ void wm_quick_update_press(int mx, int my, uint8_t buttons) {
 int wm_quick_hover_at(int mx, int my) {
     if (!wm_quick_is_open()) return 0;
     int h = 0;
-    if (g_page) {
+    if (g_edit) {
+        struct qe_geom e;
+        edit_geometry(&e);
+        h = edit_hit(&e, mx, my);
+    } else if (g_page) {
         int bx, by, bs;
         back_rect(&bx, &by, &bs);
         h = uui_hit(bx, by, bs, bs, mx, my) ? HOVER_BACK : 0;
@@ -484,8 +722,29 @@ int wm_quick_hover_at(int mx, int my) {
 }
 
 int wm_quick_key(int key, uint8_t mods) {
-    (void)mods;
     if (!g_main) return 0;   // a page's keys are its own
+    if (g_edit) {
+        // Up and Down pick a row, Space shows or hides it, Alt+Up and
+        // Alt+Down move it (KDE's and Windows' list-reorder keys); Esc is Back.
+        int move = mods & KEY_MOD_ALT;
+        if (key == 0x1B) { set_edit(0); return 1; }
+        if (g_sel < 0) g_sel = 0;
+        if (key == KEY_ARROW_UP || key == KEY_ARROW_DOWN) {
+            int to = g_sel + (key == KEY_ARROW_UP ? -1 : 1);
+            if (to < 0 || to >= WM_QUICK_TILES) return 1;
+            if (move) { move_row(g_sel, to); write_order(); }
+            g_sel = to;
+            wm_quick_damage();
+            return 1;
+        }
+        if (key == ' ') {
+            g_hidden[g_order[g_sel]] = !g_hidden[g_order[g_sel]];
+            write_order();
+            wm_quick_damage();
+            return 1;
+        }
+        return 0;
+    }
     if (key == 0x1B) { wm_quick_close(); return 1; }
     return 0;
 }
@@ -572,6 +831,8 @@ static void draw_slider(struct ugfx_surface *s, const struct qs_geom *g, int k) 
     chevron(s, cx, cy, cs, cs, g->tile_h, UTHEME_TEXT, 0);
 }
 
+static void draw_edit(struct ugfx_surface *s);
+
 void wm_quick_draw(int mx, int my) {
     (void)mx; (void)my;
     if (!wm_quick_is_open()) return;
@@ -589,12 +850,83 @@ void wm_quick_draw(int mx, int my) {
         chevron(s, bx, by, bs, bs, bs, UTHEME_TEXT, 1);
         return;
     }
+    if (g_edit) { draw_edit(s); return; }
     struct qs_geom g;
     geometry(&g);
     wm_flyout_card(g.x, g.y, g.w, g.h, 0);
     draw_header(s, &g);
-    for (int t = 0; t < WM_QUICK_TILES; t++) draw_tile(s, &g, t);
+    for (int t = 0; t < WM_QUICK_TILES; t++) if (!g_hidden[t]) draw_tile(s, &g, t);
     for (int k = 0; k < 2; k++) draw_slider(s, &g, k);
+}
+
+// Six dots, two columns: the handle a row is dragged by.
+static void grip(struct ugfx_surface *s, int x, int y, uint32_t ink) {
+    int d = ugfx_char_h() / 6 > 2 ? ugfx_char_h() / 6 : 2;
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 2; c++)
+            uui_fill_round_rect(s, x + c * d * 2, y + r * d * 2, d, d, UUI_CAPSULE, ink);
+}
+
+static void draw_edit(struct ugfx_surface *s) {
+    struct qe_geom e;
+    edit_geometry(&e);
+    struct wm_flyout_metrics m;
+    wm_flyout_metrics(&m);
+    wm_flyout_card(e.x, e.y, e.w, e.h, e.foot_h);
+    // The header: Back in a round button, the title and what to do.
+    int cx = e.back_x + e.back_s / 2, cy = e.back_y + e.back_s / 2;
+    ugfx_fill_circle(s, cx, cy, e.back_s / 2,
+                     g_hover == HOVER_EBACK ? uui_state_bg(UTHEME_BUTTON_BG, UUI_STATE_HOVER) : UTHEME_BUTTON_BG);
+    chevron(s, e.back_x, e.back_y, e.back_s, e.back_s, e.back_s, UTHEME_TEXT, 1);
+    int tx = e.back_x + e.back_s + e.pad, tw = e.x + e.w - e.pad - tx;
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+    int ty = e.y + (e.head_h - 2 * ugfx_char_h()) / 2;
+    ugfx_draw_string_clipped(s, tx, ty, tw, "Edit quick settings", UTHEME_TEXT, UGFX_TRANSPARENT);
+    ugfx_set_font(was);
+    ugfx_draw_string_clipped(s, tx, ty + ugfx_char_h(), tw, "Drag to reorder; switch off to hide",
+                             wm_flyout_dim(), UGFX_TRANSPARENT);
+    wm_flyout_rule(e.x, e.y + e.head_h, e.w);
+
+    struct qs_geom g;   // once: each row borrows its tile's title and picture
+    geometry(&g);
+    for (int i = 0; i < WM_QUICK_TILES; i++) {
+        int t = g_order[i];
+        int ry = e.rows_y + i * e.row_h;
+        if (i == g_sel || g_hover == HOVER_EROW0 + i)
+            uui_fill_round_rect(s, e.x + e.pad / 2, ry, e.w - e.pad, e.row_h, 6,
+                                i == g_sel ? UTHEME_SELECTION : uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER));
+        int gx = e.x + e.pad;
+        grip(s, gx, ry + (e.row_h - ugfx_char_h()) / 2 + 1, wm_flyout_dim());
+        // The tile's own picture, as its capsule draws it.
+        struct uui_capsule p;
+        char title[32], status[64], code[8];
+        tile_capsule(&g, t, &p, title, sizeof title, status, sizeof status, code, sizeof code);
+        int isz = ugfx_char_h() * 5 / 4;
+        int ix = gx + ugfx_char_h() + e.pad / 2, iy = ry + (e.row_h - isz) / 2;
+        uint32_t ink = g_hidden[t] ? wm_flyout_dim() : UTHEME_TEXT;
+        if (t == T_GLASS) {
+            glass_icon(s, ix, iy, isz, ink, 0);
+        } else if (p.glyph) {
+            was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+            ugfx_draw_string(s, ix, ry + (e.row_h - ugfx_char_h()) / 2, p.glyph, ink, UGFX_TRANSPARENT);
+            ugfx_set_font(was);
+        } else if (p.icon) {
+            const struct uimg *ico = icon_get(p.icon, isz);
+            if (ico) ugfx_blit_tinted(s, ix, iy, ico->w, ico->h, ico->px, ico->w, ink);
+        }
+        int sx, sy, sw, sh;
+        edit_switch_rect(&e, i, &sx, &sy, &sw, &sh);
+        int nx = ix + isz + e.pad;
+        ugfx_draw_string_clipped(s, nx, ry + (e.row_h - ugfx_char_h()) / 2, sx - nx - e.pad, title, ink,
+                                 UGFX_TRANSPARENT);
+        wm_flyout_switch(sx, sy, !g_hidden[t], g_hover == HOVER_ESW0 + i);
+    }
+    // The foot: Reset to default, a link in the band.
+    if (g_hover == HOVER_ERESET)
+        uui_fill_round_rect(s, e.x + 1, e.foot_y, e.w - 2, e.foot_h - 1, ugfx_char_h() / 2 - 1,
+                            uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER));
+    ugfx_draw_string_clipped(s, e.x + e.pad, e.foot_y + (e.foot_h - ugfx_char_h()) / 2, e.w - 2 * e.pad,
+                             "Reset to default", utheme_action(UTHEME_ACT_NAV), UGFX_TRANSPARENT);
 }
 
 void wm_quick_state(struct wm_quick_info *o) {
@@ -605,6 +937,23 @@ void wm_quick_state(struct wm_quick_info *o) {
     o->page = g_page;
     o->page_name = g_page ? PAGES[g_page].name : "";
     if (g_main) { o->x = g.x; o->y = g.y; o->w = g.w; o->h = g.h; }
+    o->editing = g_edit;
+    for (int i = 0; i < WM_QUICK_TILES; i++) {
+        o->order[i] = TILE_NAMES[g_order[i]];
+        o->order_hidden[i] = g_hidden[g_order[i]];
+    }
+    if (g_edit) {
+        struct qe_geom e;
+        edit_geometry(&e);
+        o->x = e.x; o->y = e.y; o->w = e.w; o->h = e.h;
+        o->eback[0] = e.back_x; o->eback[1] = e.back_y; o->eback[2] = e.back_s;
+        o->ereset[0] = e.x; o->ereset[1] = e.foot_y; o->ereset[2] = e.w; o->ereset[3] = e.foot_h;
+        o->esel = g_sel;
+        for (int i = 0; i < WM_QUICK_TILES; i++) {
+            o->erow[i][0] = e.x; o->erow[i][1] = e.rows_y + i * e.row_h; o->erow[i][2] = e.w; o->erow[i][3] = e.row_h;
+            edit_switch_rect(&e, i, &o->esw[i][0], &o->esw[i][1], &o->esw[i][2], &o->esw[i][3]);
+        }
+    }
     o->bx = g.gx; o->by = g.gy; o->bw = g.gw; o->bh = g.gh;
     if (g_page) back_rect(&o->back_x, &o->back_y, &o->back_s);
     for (int t = 0; t < WM_QUICK_TILES; t++) {
@@ -612,13 +961,14 @@ void wm_quick_state(struct wm_quick_info *o) {
         ti->name = TILE_NAMES[t];
         ti->on = tile_on(t);
         ti->disabled = tile_disabled(t);
+        ti->hidden = g_hidden[t];
         struct uui_capsule p;
         char tt[32], st[64], code[8];
         tile_capsule(&g, t, &p, tt, sizeof tt, st, sizeof st, code, sizeof code);
         k_strlcpy(ti->status, st, sizeof ti->status);
         int cx, cw;
         uui_capsule_chevron_rect(&p, &cx, &cw);
-        if (g_main) { ti->x = p.x; ti->y = p.y; ti->w = p.w - cw; ti->h = p.h; ti->cx = cx; ti->cw = cw; }
+        if (g_main && !g_edit && !g_hidden[t]) { ti->x = p.x; ti->y = p.y; ti->w = p.w - cw; ti->h = p.h; ti->cx = cx; ti->cw = cw; }
     }
     for (int k = 0; k < 2; k++) {
         struct wm_quick_slider_info *si = &o->slider[k];
@@ -632,7 +982,7 @@ void wm_quick_state(struct wm_quick_info *o) {
             si->cx = cx; si->cy = ry + (g.row_h - cs) / 2; si->cs = cs;
         }
     }
-    for (int b = 0; b < B_COUNT && g_main; b++) {
+    for (int b = 0; b < B_COUNT && g_main && !g_edit; b++) {
         button_pos(&g, b, &o->btn[b].x, &o->btn[b].y);
         o->btn[b].s = g.btn_d;
     }

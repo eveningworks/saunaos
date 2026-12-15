@@ -345,6 +345,76 @@ def main():
         ok = poll(lambda: not overlays()["osk"] and tile("osk")["status"] == "Off", 3)
         res.check("screen keyboard: off again, status Off", bool(ok), str(tile("osk")))
 
+        # --- editing the toggles: the pencil's page --------------------------
+        def rc(r):
+            return r[0] + r[2] // 2, r[1] + r[3] // 2
+
+        def order():
+            return q()["order"]
+
+        dbg.send("sh config unset desktop.tray.quick.tiles")
+        poll(lambda: order() == ["network", "layout", "remote", "osk", "transparency"], 10)
+        if q()["open"]:   # left open by the section above: a click on the button would close it
+            dbg.click(300, 300)
+            poll(lambda: not q()["open"], 3)
+        st = open_card()
+        dbg.click(*rc(st["edit"]))
+        st = poll(lambda: (lambda s: s if s["editing"] else None)(q()), 3) or q()
+        res.check("the pencil opens the edit page, a row per toggle",
+                  st["editing"] and all(r["row"][2] for r in st["editor"]["rows"]), str(st.get("editing")))
+        # A switch hides a toggle: the setting says so, and the card loses it.
+        dbg.click(*rc(st["editor"]["rows"][4]["switch"]))
+        ok = poll(lambda: "-transparency" in (dbg.send("sh config get desktop.tray.quick.tiles") or ""), 10)
+        res.check("a row's switch hides its toggle, as the setting", bool(ok),
+                  dbg.send("sh config get desktop.tray.quick.tiles"))
+        # A drag carries a row by slots, through many held motions.
+        rows = q()["editor"]["rows"]
+        r2, r0 = rows[2]["row"], rows[0]["row"]
+        dbg.send(f"gui drag {r2[0] + 30} {r2[1] + r2[3] // 2} {r0[0] + 30} {r0[1] + 4} 40")
+        dbg.settle()
+        res.check("dragging Remote desktop to the top puts it first",
+                  order()[:3] == ["remote", "network", "layout"], str(order()))
+        ok = poll(lambda: (dbg.send("sh config get desktop.tray.quick.tiles") or "").strip()
+                  .endswith("remote,network,layout,osk,-transparency"), 10)
+        res.check("...written on the release", bool(ok), dbg.send("sh config get desktop.tray.quick.tiles"))
+        # The keyboard: the selection is the dragged row; Alt+Down moves it, Space hides it.
+        dbg.key("0xf781", mods="alt")
+        poll(lambda: order()[:2] == ["network", "remote"], 3)
+        res.check("Alt+Down moves the selected row one down", order()[:2] == ["network", "remote"], str(order()))
+        dbg.key("0x20")
+        poll(lambda: "-remote" in order(), 3)
+        res.check("Space hides the selected row's toggle", "-remote" in order(), str(order()))
+        # Fast: two moves and a toggle before any write has landed -- none lost.
+        dbg.key("0xf781", mods="alt", settle=False)
+        dbg.key("0xf781", mods="alt", settle=False)
+        dbg.key("0x20", settle=False)
+        want = ["network", "layout", "osk", "remote", "-transparency"]
+        ok = poll(lambda: order() == want and (dbg.send("sh config get desktop.tray.quick.tiles") or "")
+                  .strip().endswith(",".join(want)), 10)
+        res.check("three quick edits all land, in the card and the setting", bool(ok),
+                  f"{order()} {dbg.send('sh config get desktop.tray.quick.tiles')!r}")
+        # Back: the card shows the shown ones, in that order.
+        dbg.click(*rc(q()["editor"]["back"] + [q()["editor"]["back"][2]]))
+        st = poll(lambda: (lambda s: s if not s["editing"] and s["open"] else None)(q()), 3) or q()
+        shown = sorted((t for t in st["tiles"] if t["w"]), key=lambda t: (t["y"], t["x"]))
+        res.check("Back shows the card with only the shown toggles, in the person's order",
+                  [t["name"] for t in shown] == ["network", "layout", "osk", "remote"]
+                  and all(t["hidden"] for t in st["tiles"] if t["name"] == "transparency"),
+                  str([t["name"] for t in shown]))
+        # Reset to default: everything back.
+        dbg.click(*rc(q()["edit"]))
+        poll(lambda: q()["editing"], 3)
+        dbg.click(*rc(q()["editor"]["reset"]))
+        ok = poll(lambda: order() == ["network", "layout", "remote", "osk", "transparency"]
+                  and not (dbg.send("sh config get desktop.tray.quick.tiles") or "").strip().split("=")[-1].strip(), 10)
+        res.check("Reset to default restores the order and empties the setting", bool(ok),
+                  f"{order()} {dbg.send('sh config get desktop.tray.quick.tiles')!r}")
+        dbg.key("0x1b")
+        poll(lambda: not q()["editing"], 3)
+        dbg.click(300, 300)
+        dbg.settle()
+        dbg.send("sh config unset desktop.tray.quick.tiles")
+
         # --- the toasts step aside for an open card ---------------------
         # Three toasts: a stack taller than Quick Settings, so its top card
         # shows ABOVE the docked card -- where "not drawn" is visible.

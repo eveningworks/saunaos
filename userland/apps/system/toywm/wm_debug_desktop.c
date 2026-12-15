@@ -479,7 +479,7 @@ void cmd_quick(struct dbg_out *o, int json) {
                    q.open ? "true" : "false", q.page_name, q.x, q.y, q.w, q.h, q.bx, q.by, q.bw, q.bh,
                    q.back_x, q.back_y, q.back_s, q.bat_x, q.bat_y, q.bat_w, q.bat_h);
     // The header's round buttons, by name: [x, y, w, h].
-    static const char *const BTN[WM_QUICK_BUTTONS] = { "screenshot", "settings", "lock", "power" };
+    static const char *const BTN[WM_QUICK_BUTTONS] = { "edit", "screenshot", "settings", "lock", "power" };
     for (int b = 0; b < WM_QUICK_BUTTONS; b++)
         dbg_out_printf(o, "\"%s\":[%d,%d,%d,%d],", BTN[b], q.btn[b].x, q.btn[b].y, q.btn[b].s, q.btn[b].s);
     dbg_out_write(o, "\"tiles\":[");
@@ -487,11 +487,22 @@ void cmd_quick(struct dbg_out *o, int json) {
         const struct wm_quick_tile_info *ti = &q.tile[t];
         dbg_out_printf(o, "%s{\"name\":\"%s\",\"status\":\"", t ? "," : "", ti->name);
         dbg_out_jstr(o, ti->status);
-        dbg_out_printf(o, "\",\"on\":%s,\"disabled\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+        dbg_out_printf(o, "\",\"on\":%s,\"disabled\":%s,\"hidden\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
                           "\"cx\":%d,\"cw\":%d}", ti->on ? "true" : "false",
-                       ti->disabled ? "true" : "false", ti->x, ti->y, ti->w, ti->h, ti->cx, ti->cw);
+                       ti->disabled ? "true" : "false", ti->hidden ? "true" : "false",
+                       ti->x, ti->y, ti->w, ti->h, ti->cx, ti->cw);
     }
-    dbg_out_write(o, "],\"sliders\":[");
+    // The person's order, and the edit page's rows in it.
+    dbg_out_printf(o, "],\"editing\":%s,\"order\":[", q.editing ? "true" : "false");
+    for (int i = 0; i < WM_QUICK_TILES; i++)
+        dbg_out_printf(o, "%s\"%s%s\"", i ? "," : "", q.order_hidden[i] ? "-" : "", q.order[i]);
+    dbg_out_printf(o, "],\"editor\":{\"back\":[%d,%d,%d],\"reset\":[%d,%d,%d,%d],\"sel\":%d,\"rows\":[",
+                   q.eback[0], q.eback[1], q.eback[2], q.ereset[0], q.ereset[1], q.ereset[2], q.ereset[3], q.esel);
+    for (int i = 0; i < WM_QUICK_TILES; i++)
+        dbg_out_printf(o, "%s{\"row\":[%d,%d,%d,%d],\"switch\":[%d,%d,%d,%d]}", i ? "," : "",
+                       q.erow[i][0], q.erow[i][1], q.erow[i][2], q.erow[i][3],
+                       q.esw[i][0], q.esw[i][1], q.esw[i][2], q.esw[i][3]);
+    dbg_out_write(o, "]},\"sliders\":[");
     for (int k = 0; k < 2; k++) {
         const struct wm_quick_slider_info *si = &q.slider[k];
         dbg_out_printf(o, "%s{\"name\":\"%s\",\"shown\":%s,\"level\":%d,\"min\":%d,\"max\":%d,"

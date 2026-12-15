@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 259 | 382 |
+| [The GUI](#the-gui) | 258 | 383 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **686** | **1108** |
+| **Total** | **685** | **1109** |
 <!-- END at-a-glance -->
 
 
@@ -578,9 +578,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-15; `tray:`):** last shipped: the clock's card -- notifications beside the calendar, Do not disturb a capsule with its lengths, the bell gone for a mark by the clock; before it Quick Settings as capsule toggles and every tray card docked. Next: editing the toggles (picked 2026-12-15; mockup of the edit state first).
-
-- [ ] Edit Quick Settings: hide and reorder the toggles, kept per person -- Windows 11's pencil
+**Status (2026-12-15; `tray:`):** last shipped: editing Quick Settings -- the pencil's page, rows dragged into order and switched to hide, kept per person; before it the clock's notifications card and the capsule toggles. Next: nothing picked; the track's three stages are done.
 
 - [ ] Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek
 - [ ] Super+1..9 open or switch to the Nth taskbar item; Super+A and Super+N open Quick Settings and the bell -- Windows' keys
@@ -592,7 +590,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
 - [ ] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 
-*2 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*3 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

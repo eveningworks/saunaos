@@ -1656,7 +1656,15 @@ from the default (a sound card, a USB mouse, `--reboot`).
   second queued, not dropped); the keyboard with one layout greyed but
   its list still opening, with two switching and its status naming the
   new one; remote desktop's body and chevron each opening its Settings
-  page with no session; the screen keyboard's status On and Off. AN OPEN
+  page with no session; the screen keyboard's status On and Off. THE
+  PENCIL'S EDIT PAGE: a row per toggle; a row's switch hides its toggle
+  (`desktop.tray.quick.tiles` gains `-transparency`); a 40-step drag puts
+  Remote desktop first, written on the release; Alt+Down moves the
+  selected row and Space hides it; Back shows only the shown toggles in
+  that order; Reset to default restores it and empties the setting.
+  Two Alt+Downs and a Space sent at once all land -- a behaviour check:
+  its control (the in-flight write guard removed) stays green under TCG,
+  where each write lands before the next key. AN OPEN
   TRAY CARD PUTS THE TOASTS ASIDE: three toasts stack above Quick
   Settings' top, and with the card open the top one's pixels are the
   wallpaper and `gui state`'s `notice.covered` is true; after 14 s --

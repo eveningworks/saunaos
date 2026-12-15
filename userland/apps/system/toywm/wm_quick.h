@@ -3,12 +3,15 @@
 
 // QUICK SETTINGS: network, volume and brightness are ONE tray button
 // (tray_register_group()), and it opens a card: a header of round
-// buttons (Screenshot, Settings, Lock, Power -- and the battery's charge
+// buttons (Edit, Screenshot, Settings, Lock, Power -- and the battery's charge
 // when there is one), CAPSULE TOGGLES in two columns, each its state in
 // words (ui/uui_capsule.h) -- network, keyboard layout, remote desktop, the
 // on-screen keyboard, transparency -- and the volume and brightness
-// sliders. GNOME 43's and Plasma 6's shape, picked from mockups
-// 2026-12-15; Do not disturb lives with the notifications, not here.
+// sliders. The header's pencil opens an EDIT PAGE in the card's place: a
+// row per toggle, dragged into order, switched to show or hide, kept per
+// person in `desktop.tray.quick.tiles`. GNOME 43's and Plasma 6's shape,
+// picked from mockups 2026-12-15; Do not disturb lives with the
+// notifications, not here.
 //
 // A TILE'S CHEVRON OPENS TODAY'S FLYOUT AS A PAGE: the owner's own card,
 // anchored over the group (its tray item is absorbed, so its rect is the
@@ -41,11 +44,11 @@ void wm_quick_close(void);
 // button, Back, the header's buttons, and each tile and slider where it
 // is drawn.
 #define WM_QUICK_TILES 5
-#define WM_QUICK_BUTTONS 4   // screenshot, settings, lock, power
+#define WM_QUICK_BUTTONS 5   // edit, screenshot, settings, lock, power
 struct wm_quick_tile_info {
     const char *name;
     char status[64];         // the capsule's second line
-    int on, disabled;
+    int on, disabled, hidden;
     int x, y, w, h;          // the tile's main part
     int cx, cw;              // its chevron, 0 wide for none
 };
@@ -65,6 +68,14 @@ struct wm_quick_info {
     struct wm_quick_slider_info slider[2];
     struct { int x, y, s; } btn[WM_QUICK_BUTTONS];   // round, `s` across
     int bat_x, bat_y, bat_w, bat_h;   // the header's charge (0 wide: no battery)
+    // THE PERSON'S ORDER (`desktop.tray.quick.tiles`), and the edit page.
+    const char *order[WM_QUICK_TILES];
+    int order_hidden[WM_QUICK_TILES];
+    int editing, esel;
+    int eback[3];                     // Back: x, y, size
+    int ereset[4];                    // Reset to default
+    int erow[WM_QUICK_TILES][4];      // row i, in the order
+    int esw[WM_QUICK_TILES][4];       // row i's switch
 };
 void wm_quick_state(struct wm_quick_info *out);
 

@@ -1528,6 +1528,18 @@ its chevron offering the three lengths (KDE's notification applet keeps
 the lengths in a menu; the mockup with a bare switch, GNOME's, lost
 them). Picked from mockups 2026-12-15.
 
+**Why editing is a page in the card.** Windows 11's pencil makes the
+tiles wiggle in place (unpin badges, drag, + Add); Plasma and macOS
+edit in their settings apps. The maintainer chose, from mockups
+(2026-12-15), a PAGE in the card's place, as the network and keyboard
+pages are: every toggle a row with a grip and a switch, Reset at the
+foot. A row list is reachable from the keyboard (Alt+Up/Down, Space),
+shows the hidden ones where they would go, and drags in one dimension
+-- a two-column grid of capsules would not. The person's order is one
+string setting, `desktop.tray.quick.tiles`, a leading `-` hiding one;
+a name it does not list is appended shown, so a toggle added later
+appears rather than staying hidden.
+
 **Why the toasts step aside.** They stack where the cards dock, so an
 open card was drawn over half of one. GNOME hides its banners while a
 panel menu is open; here a toast is neither drawn nor hit while a tray

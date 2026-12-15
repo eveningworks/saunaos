@@ -259,14 +259,6 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### Edit Quick Settings: hide and reorder the toggles, kept per person -- Windows 11's pencil
-
-Picked 2026-12-15 to be built in this track. Windows 11's pencil puts
-the tiles in an edit state (unpin, drag, Add); Plasma's tray settings
-list each applet with a visibility. A per-user ordered list setting
-read by `wm_quick.c` in place of its fixed order; needs a mockup of the
-edit state first.
-
 ### Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek
 
 Put on the roadmap 2026-12-15. Windows has Win+D and the sliver right of the clock (hover peeks, click toggles); KDE has Meta+D and a Peek at Desktop widget. Minimize-all with a remembered set, so a second press restores exactly those windows -- and a window opened in between cancels the restore, as on Windows. The strip is visible, so a mockup first.
