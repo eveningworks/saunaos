@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 259 | 386 |
+| [The GUI](#the-gui) | 261 | 387 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **686** | **1113** |
+| **Total** | **688** | **1114** |
 <!-- END at-a-glance -->
 
 
@@ -465,6 +465,16 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 *49 done -- [roadmap-done.md](roadmap-done.md#the-gui-in-ring-3)*
 
+### System Settings redesign
+
+**Needs:** nothing; the toolkit pieces are built (`uui_section`, `uui_changebar`, `uui_expander`, the sidebar's `navview`).
+
+**Status (2026-12-15; `settings:`):** last shipped: the redesign picked from mockups -- accordion sidebar, header as chrome, `Section=` cards, segmented/gallery/slider controls, merged thin pages, the Apply bar only while something is staged (2b96d4ac7). Next: the leftovers below.
+
+- [ ] `Section=` on the ungrouped pages -- Mouse, Keyboard, Screensaver, Icons, Recovery, Web Browser, Storage's, Users
+- [ ] The pages drawn in code group their own cards: Remote Desktop, Adapters, Boot menu, System Information, Sound's Format and Test
+- [ ] `kvm_soak.py` drives the old Settings: Apply on a footer, every page a row
+
 ### The window server out of the kernel
 
 **Needs:** `docs/design/winserver-ring3-design.md`, which stages this and says why the carriage is a ring.
@@ -529,7 +539,6 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Standard ligatures (`liga`) for a face someone installs -- no offered face has them; needs a shaped-run API through every text loop
 - [ ] Mark attachment (GPOS lookup type 4) for a mark with no precomposed form -- centred over its letter today
 - [ ] Only `uui_label` takes a font so far -- every other widget draws in whatever is current
-- [ ] A numeric setting gets a spinbox but no SLIDER -- `uui_scale` exists now; System Settings does not offer it as a `Widget=`
 - [ ] CFF2, the variable-font table, is refused -- `ttf_open()` reads CFF version 1 only
 - [ ] A CFF glyph built by `seac` (an accent by reference, deprecated in OpenType) is refused, not drawn
 - [ ] Web pages draw a character their face lacks as a box: `uglyph` (the browser's text) has no fallback list
@@ -542,7 +551,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] A COLR layer in "the text colour" draws black: the glyph cache keys an emoji without the colour
 - [ ] Note the boundary: complex-script shaping
 
-*21 done -- [roadmap-done.md](roadmap-done.md#runtime-font-loading--text-metrics)*
+*22 done -- [roadmap-done.md](roadmap-done.md#runtime-font-loading--text-metrics)*
 
 ### Desktop visual polish
 

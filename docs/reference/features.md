@@ -408,7 +408,7 @@ bolt while charging, amber under 15% and red under 5%; the card's header
 says "78% · 4 h 53 min left" and opens a Battery page (the charge bar,
 power draw, energy, health, the pack); "Battery low" goes up once at 10%.
 **The lid**: closing it locks and turns the screen off -- Settings >
-Power > Lid and battery offers turning the screen off only, shutting
+Power offers turning the screen off only, shutting
 down or nothing -- and opening it turns the screen back on.
 
 **Display scale**: Settings > Display > Screen > Scale makes the whole
@@ -419,6 +419,18 @@ the screen. Open windows grow with it, and the pointer is redrawn art at
 every step, not the nearest whole size. First-boot setup asks too
 (Appearance), starting at the recommended step. The font size under Fonts
 is the text size at 100%.
+
+**System Settings** is a searchable sidebar of categories -- Display,
+Sound, Network, Appearance, Desktop, Input, Power, Time & Locale,
+Storage, Shortcuts, System, About -- with only the open one's pages
+listed under it (a click on a category opens its first page; a category
+of one page is one row), and the page under a fixed header ("Appearance
+> Effects", its description). Settings come as cards, grouped under
+section headings where they belong together; on/off is a switch, a few
+short names side by side, a number on a short range a slider with its
+value, a minimize effect a picture. Changes wait: each changed row wears
+a dot, and a floating bar says how many are not applied, with Reset and
+Apply; leaving the page asks first.
 
 **Configuration Editor** (Start > System): every setting and every
 kernel fact as one dotted tree -- what `config get` walks -- branches on
@@ -940,7 +952,7 @@ never the channel's newest; a server that pruned that build says
 Needs= is followed both ways (the Browser goes with the engine, the
 engine comes with the Browser), and with the engine removed Help and
 System Update show their pages as Markdown. **Show GPL-licensed apps**
-(`software.show_gpl`, also System Settings > System > Software) hides
+(`software.show_gpl`, also System Settings > System > Updates) hides
 GPL-licensed components' apps from the Start menu and the desktop
 without removing them. `component list`, `remove` and `add` are the
 same engine at a shell. **Installing chooses them too**: the Install

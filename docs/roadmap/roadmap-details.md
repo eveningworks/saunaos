@@ -98,6 +98,9 @@ list below. The list is GENERATED; the text above it is hand-written.
 
 ## The GUI -- [details/gui.md](details/gui.md)
 
+- `Section=` on the ungrouped pages -- Mouse, Keyboard, Screensaver, Icons, Recovery, Web Browser, Storage's, Users -- [details/gui.md](details/gui.md)
+- The pages drawn in code group their own cards: Remote Desktop, Adapters, Boot menu, System Information, Sound's Format and Test -- [details/gui.md](details/gui.md)
+- `kvm_soak.py` drives the old Settings: Apply on a footer, every page a row -- [details/gui.md](details/gui.md)
 - A faster GUI suite -- [details/gui.md](details/gui.md)
 - Desktop visual polish -- [details/gui.md](details/gui.md)
 - Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's -- [details/gui.md](details/gui.md)

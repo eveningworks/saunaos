@@ -52,7 +52,7 @@ network, so a bug in parsing one reaches the clock and nothing else.
 ## What it reads
 
 Three settings, all in `system` (`/etc/saunaos.conf`), all editable in
-System Settings under **Time & Locale → Network Time** and with `config`:
+System Settings under **Time & Locale → Date & time** (Network time) and with `config`:
 
 | Setting | Default | What it is |
 |---|---|---|

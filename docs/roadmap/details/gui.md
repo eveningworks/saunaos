@@ -6,6 +6,31 @@ go here too -- except its w16, DOS and Retro Launcher subsections, which are
 [gui-retro.md](gui-retro.md). [roadmap-details.md](../roadmap-details.md) is the
 index over this folder.
 
+### `Section=` on the ungrouped pages -- Mouse, Keyboard, Screensaver, Icons, Recovery, Web Browser, Storage's, Users
+
+The redesign of 2026-12-15 grouped Effects, Windows, Transparency,
+Taskbar, Start, Tray, Wallpaper, Region & formats, Date & time and
+Updates; the rest still draw a card per setting. A section is data
+(`data/etc/settings.d/README.md`): consecutive settings by `Order=` sharing
+a `Section=`. A page whose own code emits a card for a slot (Keyboard's
+layout list, Users' account cards) ends a section there, so grouping
+those pages means choosing which rows can share a card.
+
+### The pages drawn in code group their own cards: Remote Desktop, Adapters, Boot menu, System Information, Sound's Format and Test
+
+These build their cards by hand (`set_remote.c`, `set_network.c`,
+`set_startup.c`, `set_sysinfo.c`, `set_sound.c`) and were left as they
+were. `uui_section` takes any items, so each is a matter of moving its
+rows into one and setting them `flat`.
+
+### `kvm_soak.py` drives the old Settings: Apply on a footer, every page a row
+
+`tools/tests/manual/kvm_soak.py` waits for `settings: layout button apply`
+at open and clicks pages from one row dump. The Apply bar is reported
+only once something is staged, and a page under a collapsed category is
+reached by clicking its category first (settings_test.py's `open_row()`
+is the pattern). Manual, run on KVM, so no runner caught it.
+
 ### A faster GUI suite
 
 Measured 2026-12-08: 173 tools, ~7,100 tool-seconds, ~920 s at 8 guests;

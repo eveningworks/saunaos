@@ -286,7 +286,7 @@ All five stages, each tested red before green (`components_hostcheck`,
   `ucomponent_view_hides()`. `uappentry_find_exec()` -- naming a program
   already running, for a crash report -- does not follow the switch, nor
   does `uappentry_each_all()`, Task Manager's list of names.
-- **The switch is also System Settings > System > Software**, being a
+- **The switch is also System Settings > System > Updates** (under Software), being a
   declared setting; the app's own switch writes the same setting, and
   with it off the app hides the GPL components' cards too, under a
   banner that says what is hidden and offers "Show them".

@@ -1296,8 +1296,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   `docs/design/users-design.md`): `config set system.ntp.interval` from a process
   at the machine (`gui spawn`) opens privd's prompt, which names the
   change as a row ("Sync every", "60 min -> 61 min"); Cancel leaves the
-  value, Allow sets it as root. Then System Settings on that page: the
-  spinbox's up arrow stages a change, Apply opens ONE prompt listing it,
+  value, Allow sets it as root. Then System Settings on that page: a
+  click near the interval slider's end stages a change, the Apply bar's
+  Apply opens ONE prompt listing it,
   Allow saves it and the app logs `machine changes 1 result 0`. A person's
   setting (`system.mouse.speed`) set by `as user config` asks nothing.
   Positive control: skip `apply_page()`'s `usetting_needs_admin_flags()`
@@ -2171,8 +2172,8 @@ from the default (a sound card, a USB mouse, `--reboot`).
   read the fresh ones. Then the WINDOW galleries and the Screen monitor
   (6 checks): each drag setting's Outline card carries the dashed white
   outline and its Window card none, a click stages `outline` (and Reset
-  takes it back, or closing asks to discard), the shadows On card
-  darkens the desktop under its windows and Off not at all, See-through
+  takes it back, or closing asks to discard), the five Minimize effect
+  cards each draw a different still, See-through
   None's bodies are solid and All's are not, and Display > Screen's
   monitor is captioned with the mode on screen and holds the desktop in
   miniature. **A card's miniature is found by its DESKTOP colour's
@@ -2184,7 +2185,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   which would letterbox) makes that true; Icon size's folder grows
   Small < Medium < Large; Menu spacing shows more rows the denser it is
   (rows counted only on the menu's light ground); Corners, after ticking
-  Show advanced settings (**scroll to it first: it ends the page**),
+  open the Advanced row (**scroll to it first: it ends the page**),
   keeps more title colour in its corners the squarer the preset;
   Transparency's sample taskbar is solid with effects off and lets the
   wallpaper through with them on; and the Date dropdown's Region default
@@ -2196,8 +2197,15 @@ from the default (a sound card, a USB mouse, `--reboot`).
   `kernel/lib/setting.c`, `SYS_SETTING`/`SYS_SYSINFO`, or
   `uui_sidebar`/`uui_setting_row`/`uui_switch`/`uui_segmented`/
   `uui_radio_list`/`uui_spinbox`/`uui_dialog`/`uui_layout`'s `hidden`
-  handling. ~100 checks, including Reset, the Apply / Discard / Cancel
-  question on leaving a changed page, and the search box. **A section
+  handling. ~130 checks, including Reset, the Apply / Discard / Cancel
+  question on leaving a changed page, and the search box. **THE SIDEBAR
+  IS AN ACCORDION**: a page under a collapsed category is opened by
+  clicking the category first (`open_row()`), and the app reports every
+  page with its category (`settings: navpage`) and each category row's
+  chevron (`settings: rowstate`) for that; it asserts the accordion (a
+  collapsed category lists nothing, a click opens the first page, a
+  one-page category is one row), the floating Apply bar coming and going,
+  and a `Section=` card holding its rows by pixel. **A section
   that stages a change Applies or Resets it before navigating**, or the
   next sidebar click opens that question instead of a page. (It was `cpanel_test.py` until the app was renamed on
   2026-08-19 -- Control Panel is Windows' name, and this shows exactly

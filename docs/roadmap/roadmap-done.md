@@ -619,6 +619,7 @@ them by title.
 - [x] ~~An emoji picker~~ DONE 2026-11-16 -- Super+period at the caret (`WIN_REQ_CARET_RECT`), Character Map's Emoji page, `:name:`
 - [x] ~~The emoji picker lists single code points only~~ DONE 2026-11-18 -- families, flags and keycaps listed; skin tones on a right-click
 - [x] ~~Emoji sequences (ZWJ families, flags, skin tones) draw as their parts~~ DONE 2026-11-18 -- the face's `ccmp` ligatures
+- [x] A numeric setting gets a spinbox but no SLIDER -- built 2026-12-15: an `int` on a range of at most 200 steps is a `uui_scale` with its value beside it
 
 ### Desktop visual polish
 
