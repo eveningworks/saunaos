@@ -679,6 +679,8 @@ them by title.
 - [x] The clock opens notifications beside the calendar; the bell leaves the tray, an unread dot by the clock -- GNOME's date menu
 - [x] Edit Quick Settings: hide and reorder the toggles, kept per person -- Windows 11's pencil
 - [x] ~~Start search finds settings and their pages, and answers a sum -- Windows 11's Start search, KRunner's settings and calculator runners~~ DONE 2026-12-15
+- [x] ~~Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek~~ DONE 2026-12-15
+- [x] ~~Super+1..9 open or switch to the Nth taskbar item -- Windows' keys~~ DONE 2026-12-15 -- numbers while Super is held
 
 ### Accessibility
 

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 258 | 384 |
+| [The GUI](#the-gui) | 257 | 386 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **684** | **1111** |
+| **Total** | **683** | **1113** |
 <!-- END at-a-glance -->
 
 
@@ -577,10 +577,9 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-15; `tray:`, `start:`, `taskbar:`):** last shipped: Start search finds settings and does sums; before it Lock in Start's power row. Next, picked 2026-12-15 from mockups: the Show-desktop strip, Super+D and Super+1..9 (numbers while Super is held); picture choices for Settings' Start and taskbar layouts (a toolkit widget).
+**Status (2026-12-15; `tray:`, `start:`, `taskbar:`):** last shipped: the Show-desktop strip, Super+D and Super+1..9 with numbers while Super is held; before it Start search with settings and sums, and Lock in Start. Next, picked 2026-12-15 from mockups: picture choices for Settings' Start and taskbar layouts (a toolkit widget).
 
-- [ ] Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek
-- [ ] Super+1..9 open or switch to the Nth taskbar item; Super+A and Super+N open Quick Settings and the bell -- Windows' keys
+- [ ] Super+A and Super+N open Quick Settings and the notifications -- Windows' keys
 - [ ] Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
 - [ ] Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
 - [ ] Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both
@@ -589,7 +588,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
 - [ ] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 
-*4 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*6 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

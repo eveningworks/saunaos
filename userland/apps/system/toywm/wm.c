@@ -70,6 +70,7 @@
 #include "desktop.h"
 #include "wm_tray.h"
 #include "wm_taskbar.h"
+#include "wm_showdesk.h"
 #include "wm_shortcut.h"
 
 // SUPER'S GESTURE IS ARMED ON THE PRESS AND SPENT BY ANY OTHER KEY.
@@ -1455,6 +1456,8 @@ void wm_run(void) {
             {
                 int gw = taskbar_glide_wait_ms();
                 if (gw >= 0 && (uint32_t)gw < wait_ms) wait_ms = (uint32_t)gw;
+                int nw = taskbar_numbers_wait_ms();
+                if (nw >= 0 && (uint32_t)nw < wait_ms) wait_ms = (uint32_t)nw;
             }
             // A moving tray icon (the network asking), and the open
             // network card's busy bar.
@@ -1855,6 +1858,7 @@ void wm_run(void) {
         if (mouse_moved) desktop_update_hover(mx, my, !(buttons & 0x1) && wm_point_on_desktop(mx, my));
 
         tray_animate();
+        taskbar_numbers_poll();
         network_animate();
 
         static uint64_t last_second = (uint64_t)-1;
@@ -1974,6 +1978,7 @@ void wm_run(void) {
                     // and it is what lets Super+E exist at all -- opening
                     // the menu on the press would open it on the way into
                     // every Super shortcut.
+                    taskbar_super_held(key_down);   // the numbers, after a rest
                     if (key_down) {
                         g_super_used = 0;
                     } else if (layout_switching()) {
@@ -2063,6 +2068,21 @@ void wm_run(void) {
                     // Alt+F4 and before routing, because a shortcut is the
                     // compositor's and an app cannot be allowed to shadow
                     // one (wm_shortcut.c).
+                    WM_REDRAW();
+                } else if ((key == 'd' || key == 'D' || (key >= '1' && key <= '9')) &&
+                           (key_mods & KEY_MOD_SUPER) &&
+                           !(key_mods & (KEY_MOD_CTRL | KEY_MOD_ALT | KEY_MOD_SHIFT)) &&
+                           !wm_greeter && !wm_login_open && !wm_overlay_modal_open() &&
+                           !wm_shortcut_inhibited(f)) {
+                    // SUPER+D SHOWS THE DESKTOP, and again brings the windows
+                    // back -- Windows' key, KDE's Meta+D (wm_showdesk.h).
+                    // SUPER+N IS A CLICK ON THE NTH TASKBAR BUTTON, pins
+                    // counted -- Windows' Win+1..9. After the bound keys, so
+                    // a binding on either wins; and like a click, they close
+                    // an open popup first.
+                    wm_overlay_close_others(0);
+                    if (key >= '1' && key <= '9') taskbar_activate_nth(key - '1');
+                    else wm_show_desktop_toggle();
                     WM_REDRAW();
                 } else if ((key == 't' || key == 'T' || key == 0x14) && f >= 0 &&
                            (key_mods & KEY_MOD_CTRL) && (key_mods & KEY_MOD_SUPER) &&

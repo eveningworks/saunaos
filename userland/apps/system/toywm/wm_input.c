@@ -17,6 +17,7 @@
 #include "emoji_picker.h"
 #include "wm_taskbar.h"
 #include "wm_tray.h"
+#include "wm_showdesk.h"
 #include "confirm_dialog.h"
 #include "desktop.h"
 #include "ui/uui.h"
@@ -372,6 +373,10 @@ void wm_handle_left_click(int mx, int my) {
         if (uui_hit(sx, sy, sw, sh, mx, my)) {
             start_menu_open_now();   // closes the other popups itself
             WM_REDRAW();
+            return;
+        }
+        if (tray_showdesk_at(mx, my)) {
+            wm_show_desktop_toggle();
             return;
         }
         // THE CLOCK OPENS THE CALENDAR, and the rect comes from the tray

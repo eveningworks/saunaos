@@ -1197,6 +1197,77 @@ void taskbar_activate(int i) {
     WM_REDRAW();
 }
 
+// What a click on a button does: a pin starts its app, a group lists
+// its windows, a window comes forward (or goes, when it has the focus).
+static void button_act(struct taskbar_button *b) {
+    if (b->pin_app) open_app(b->pin_app);
+    else if (b->count > 1) open_group_menu(b);
+    else taskbar_activate(b->first);
+}
+
+int taskbar_activate_nth(int n) {
+    static struct taskbar_button *b;
+    static int cap;
+    int count = taskbar_layout_grown(&b, &cap);
+    if (n < 0 || n >= count) return 0;
+    button_act(&b[n]);
+    return 1;
+}
+
+// --- the numbers while Super is held ------------------------------------
+//
+// AFTER A REST, so a Super tap (Start) or a quick Super+E never flashes
+// them; gone the moment Super comes up.
+#define NUMBERS_AFTER_MS 600
+static uint64_t g_super_at;   // when Super went down, 0 while it is up
+static int g_numbers;         // drawn now
+
+// A HELD KEY REPEATS ITS PRESS: only the first one starts the rest.
+void taskbar_super_held(int down) {
+    if (!down) g_super_at = 0;
+    else if (!g_super_at) g_super_at = wm_frame_ns() | 1;
+    taskbar_numbers_poll();
+}
+
+static int numbers_due(void) {
+    return g_super_at && wm_frame_ns() - g_super_at >= (uint64_t)NUMBERS_AFTER_MS * 1000000ull;
+}
+
+void taskbar_numbers_poll(void) {
+    int now = numbers_due();
+    if (now == g_numbers) return;
+    g_numbers = now;
+    damage_strip();
+    WM_REDRAW();
+}
+
+int taskbar_numbers(void) { return g_numbers; }
+
+int taskbar_numbers_wait_ms(void) {
+    if (!g_super_at || g_numbers) return -1;
+    uint64_t due = g_super_at + (uint64_t)NUMBERS_AFTER_MS * 1000000ull, now = wm_frame_ns();
+    return now >= due ? 0 : (int)((due - now + 999999) / 1000000);
+}
+
+int taskbar_number_rect(const struct taskbar_button *b, int index, int x,
+                        int *bx, int *by, int *bw, int *bh) {
+    if (!g_numbers || index < 0 || index >= 9 || b->dragging) return 0;
+    struct taskbar_geom g;
+    taskbar_geom(&g);
+    int isz = taskbar_icon_size();
+    int icons = taskbar_buttons() == TASKBAR_BUTTONS_ICONS || b->first < 0;
+    int ix = icons ? x + (b->w - isz) / 2 : x + TB_PAD;
+    // In the caption face the digit is drawn in, and INSIDE the icon's
+    // top-right corner: past it, it covers a labelled button's title.
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
+    *bh = ugfx_char_h();
+    ugfx_set_font(was);
+    *bw = *bh;
+    *bx = ix + isz - *bw;
+    *by = g.btn_y + 1;
+    return 1;
+}
+
 // The PRESS only arms the button: whether it was a click or the start of
 // a drag is decided by what the pointer does next (taskbar_update_press).
 int taskbar_handle_click(int mx, int my) {
@@ -1364,9 +1435,7 @@ void taskbar_update_press(int mx, int my, uint8_t buttons) {
         for (int k = 0; k < n; k++) {
             if (b[k].key != g_drag.key) continue;
             if (!uui_hit(b[k].x, screen_h - taskbar_h, b[k].w, taskbar_h, mx, my)) break;
-            if (b[k].pin_app) open_app(b[k].pin_app);   // a pin starts its app
-            else if (b[k].count > 1) open_group_menu(&b[k]);
-            else taskbar_activate(b[k].first);
+            button_act(&b[k]);
             break;
         }
     }

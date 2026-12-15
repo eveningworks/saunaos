@@ -1694,7 +1694,8 @@ static void draw_taskbar(void) {
             // theme, cut out of the icon by a ring of that ground.
             char num[4];
             int bx, by, bw, bh;
-            if (taskbar_badge_rect(tb, x, &bx, &by, &bw, &bh, num, sizeof num)) {
+            // The count steps aside while Super's numbers take its corner.
+            if (!taskbar_numbers() && taskbar_badge_rect(tb, x, &bx, &by, &bw, &bh, num, sizeof num)) {
                 uint32_t under = wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar);
                 int ring = taskbar_bar_h() >= 40 ? 2 : 1;
                 uui_fill_round_rect(s, bx - ring, by - ring, bw + 2 * ring, bh + 2 * ring,
@@ -1731,6 +1732,24 @@ static void draw_taskbar(void) {
         // panel's focused button has its tinted frame instead.
         if (focused && !taskbar_float_on())
             ugfx_fill_rect(s, x + 8, y + h - 2, w - 16, 2, p->accent);
+    }
+
+    // THE NUMBERS WHILE SUPER IS HELD: Super+N's N on each of the first
+    // nine buttons, on the icon's top-right corner, in the accent and cut
+    // out of the icon by a ring of the strip's ground.
+    for (int b = 0; b < nb; b++) {
+        int bx, by, bw, bh;
+        if (!taskbar_number_rect(&btns[b], b, taskbar_draw_x(&btns[b]), &bx, &by, &bw, &bh))
+            continue;
+        char num[2] = { (char)('1' + b), 0 };
+        uui_fill_round_rect(s, bx - 1, by - 1, bw + 2, bh + 2, UUI_CAPSULE,
+                            wm_glass_ink_bg(WM_GLASS_TASKBAR, p->bar, p->bar));
+        uui_fill_round_rect(s, bx, by, bw, bh, UUI_CAPSULE, p->accent);
+        const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
+        int tw = ugfx_text_width(num);
+        ugfx_draw_string_clipped(s, bx + (bw - tw) / 2, by + (bh - ugfx_char_h()) / 2, bw, num,
+                                 UTHEME_WHITE, p->accent);
+        ugfx_set_font(was);
     }
 
     // THE OVERFLOW BUTTON: an up-chevron and how many windows it holds.

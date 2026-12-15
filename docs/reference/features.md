@@ -344,6 +344,11 @@ list raises it. A window's menu and a grouped button's list offer
 stay open (Notepad asking to save) are named on a card after a few
 seconds, with Show it and Force Quit.
 
+**Show desktop**: Super+D, or the thin strip past the clock, minimizes
+every window, and the same again brings them back -- Windows' Win+D.
+Super+1..9 act on the taskbar's Nth button as a click does (pins
+counted), and holding Super shows the numbers on the buttons.
+
 **The title bar's app icon** opens the window menu (Minimize, Maximize,
 Fullscreen, Move, Size, Always on Top, Close); double-click it to close the window,
 as on Windows. Double-clicking the rest of the title bar maximizes.

@@ -146,4 +146,11 @@ int tray_left(void);
 // The pixel size a tray item's picture is drawn at (the start-up warm).
 int wm_tray_icon_size(void);
 
+// The show-desktop strip at the tray's far end (wm_showdesk.h): its drawn
+// box, whether (mx, my) hits it -- the hit reaching the screen's corner --
+// and whether the pointer rests on it.
+int tray_showdesk_rect(int *x, int *y, int *w, int *h);
+int tray_showdesk_at(int mx, int my);
+int tray_showdesk_hovered(void);
+
 #endif

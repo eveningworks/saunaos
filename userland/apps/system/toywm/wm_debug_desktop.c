@@ -25,6 +25,7 @@
 #include "wm_login.h"
 #include "leave_page.h"
 #include "gui_apps.h"
+#include "wm_showdesk.h"
 
 static const char *menu_kind_name(int kind) {
     switch (kind) {
@@ -619,6 +620,26 @@ void cmd_taskbar(struct dbg_out *o, int json) {
             else
                 dbg_out_printf(o, "\"combine\":\"%s\",\"overflow\":null,",
                                combine_names[taskbar_combine()]);
+        }
+        {
+            // The show-desktop strip, and the numbers Super shows on the
+            // buttons (strip order, pins counted), each where it is drawn.
+            int dx, dy, dw, dh;
+            tray_showdesk_rect(&dx, &dy, &dw, &dh);
+            dbg_out_printf(o, "\"show_desktop\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+                              "\"cx\":%d,\"cy\":%d,\"hover\":%s,\"active\":%s},\"numbers\":[",
+                           dx, dy, dw, dh, dx + dw / 2, dy + dh / 2,
+                           tray_showdesk_hovered() ? "true" : "false",
+                           wm_show_desktop_active() ? "true" : "false");
+            int shown = 0;
+            for (int i = 0; i < nb; i++) {
+                int bx, by, bw, bh;
+                if (!taskbar_number_rect(&btns[i], i, taskbar_draw_x(&btns[i]), &bx, &by, &bw, &bh))
+                    continue;
+                dbg_out_printf(o, "%s{\"n\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
+                               shown++ ? "," : "", i + 1, bx, by, bw, bh);
+            }
+            dbg_out_write(o, "],");
         }
         dbg_out_printf(o, "\"start\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
                      "\"cx\":%d,\"cy\":%d,\"mark\":%s},\"tray_x\":%d,"

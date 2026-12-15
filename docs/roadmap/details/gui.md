@@ -259,14 +259,6 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek
-
-Put on the roadmap 2026-12-15. Windows has Win+D and the sliver right of the clock (hover peeks, click toggles); KDE has Meta+D and a Peek at Desktop widget. Minimize-all with a remembered set, so a second press restores exactly those windows -- and a window opened in between cancels the restore, as on Windows. The strip is visible, so a mockup first.
-
-### Super+1..9 open or switch to the Nth taskbar item; Super+A and Super+N open Quick Settings and the bell -- Windows' keys
-
-Put on the roadmap 2026-12-15. The WM's Super keys today are the arrows, Z, L, Space, period, Ctrl+T and `shortcuts.conf`'s launchers. Windows: Win+1..9 starts the Nth taskbar item or cycles its windows; KDE: Meta+1..9 the same. Pins count first, then unpinned buttons, in the taskbar's own order. Super+A and Super+N need nothing new: the Quick Settings card and the bell's card exist.
-
 ### Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
 
 Put on the roadmap 2026-12-15. Windows: `ITaskbarList3::SetProgressValue/SetProgressState` (normal, paused, error, indeterminate) and an overlay icon; KDE: the job tracker (`KJob` through `kuiserver`) and the Unity LauncherEntry D-Bus API's progress and count. Here, a `win_proto` request from the window's owner; the compositor draws a bar under the button. `taskbar_badge_rect()` already draws a count for a grouped button, which a badge from the app would share. First users: File Manager operations, Software and System Update downloads, DOS snapshots.

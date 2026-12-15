@@ -216,6 +216,19 @@ struct taskbar_geom {
     int btn_r;            // and its corners
 };
 void taskbar_geom(struct taskbar_geom *g);
+
+// Super+N: what a click on the Nth button (0-based, pins counted, strip
+// order) does. 0 when there is no such button.
+int taskbar_activate_nth(int n);
+// THE NUMBERS WHILE SUPER IS HELD: told of Super's edges, polled each
+// frame, and the badge's box on button `index` drawn at `x` (0: none).
+void taskbar_super_held(int down);
+void taskbar_numbers_poll(void);
+int taskbar_numbers_wait_ms(void);
+int taskbar_numbers(void);
+struct taskbar_button;
+int taskbar_number_rect(const struct taskbar_button *b, int index, int x,
+                        int *bx, int *by, int *bw, int *bh);
 int taskbar_floating(void);   // drawn detached right now (set, and not deflated)
 int taskbar_bar_h(void);      // `desktop.taskbar.height`, clamped
 

@@ -461,11 +461,33 @@ static int item_width(int i) {
 // caller is after, or -1 for "just tell me where the strip ends";
 // `visit` (nullable) is called for every active item in draw order.
 // Returns the leftmost x the tray occupies.
+// THE SHOW-DESKTOP STRIP, Windows 11's sliver past the clock: the
+// panel's last few pixels, so the screen's corner is the target.
+static int showdesk_w(void) { return ugfx_px(10); }
+
+int tray_showdesk_rect(int *x, int *y, int *w, int *h) {
+    struct taskbar_geom g;
+    taskbar_geom(&g);
+    *w = showdesk_w();
+    *x = g.px + g.pw - *w;
+    *y = g.py;
+    *h = g.ph;
+    return 1;
+}
+
+// The strip's HIT rect: past the panel to the screen's corner too, as
+// the Start button's reaches the left edge.
+static int showdesk_hit(int mx, int my) {
+    int x, y, w, h;
+    tray_showdesk_rect(&x, &y, &w, &h);
+    return uui_hit(x, screen_h - taskbar_h, screen_w - x, taskbar_h, mx, my);
+}
+
 static int tray_walk(int want, int *out_x, int *out_w,
                      void (*visit)(int id, int x, int w, void *ctx), void *ctx) {
     struct taskbar_geom g;
     taskbar_geom(&g);
-    int cx = g.px + g.pw - 4 - TRAY_PAD;   // the last box 4px in, as Start is
+    int cx = g.px + g.pw - showdesk_w() - 4 - TRAY_PAD;   // the last box clear of the strip
     int left = cx;
     // THE CLOCK IS ALWAYS RIGHTMOST, whatever slot it holds. It used to
     // be leftmost by accident -- it takes slot 0 and the walk runs from
@@ -501,6 +523,7 @@ int tray_left(void) { return tray_walk(-1, 0, 0, 0, 0); }
 // the strip a hover.) Nothing latches: the ground clears on release even
 // when the click opened a popup.
 static int tray_hovered = -1;        // the item under the pointer, or -1
+static int showdesk_hovered;         // the pointer is on the show-desktop strip
 static int tray_pressed = -1;        // the item drawn pressed, or -1
 static int tray_press_origin = -1;   // the item the button went down on
 static uint8_t tray_prev_buttons;
@@ -539,13 +562,18 @@ void tray_update_press(int mx, int my, uint8_t buttons) {
     // No hover while the button is down: a press dragged off its item
     // falls back to REST, not hover (docs/gui-guidelines.md).
     int hov = down ? -1 : under;
-    if (now == tray_pressed && hov == tray_hovered) return;
+    int sd = !down && !wm_top_covers_screen() && showdesk_hit(mx, my);
+    if (now == tray_pressed && hov == tray_hovered && sd == showdesk_hovered) return;
     tray_pressed = now;
     tray_hovered = hov;
+    showdesk_hovered = sd;
     tray_damage();
 }
 
 int tray_pressed_item(void) { return tray_pressed; }
+int tray_showdesk_hovered(void) { return showdesk_hovered; }
+
+int tray_showdesk_at(int mx, int my) { return showdesk_hit(mx, my); }
 
 
 // The clock's own box, for the two callers that need to know where it
@@ -685,4 +713,10 @@ static void tray_draw_item(int id, int x, int w, void *vctx) {
 void draw_tray(const struct taskbar_geom *g, const struct taskbar_palette *p) {
     struct tray_draw_ctx ctx = { g, p };
     tray_walk(-1, 0, 0, tray_draw_item, &ctx);
+    // THE STRIP: a hairline at its left edge, lit while the pointer is on it.
+    int x, y, w, h;
+    tray_showdesk_rect(&x, &y, &w, &h);
+    if (showdesk_hovered)
+        ugfx_fill_rect(wm_surface(), x + 1, g->btn_y, w - 1 - (g->radius ? 2 : 0), g->btn_h, p->hover);
+    ugfx_fill_rect(wm_surface(), x, g->btn_y + g->btn_h / 4, 1, g->btn_h / 2, p->edge);
 }
