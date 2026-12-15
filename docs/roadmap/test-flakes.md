@@ -68,8 +68,6 @@ before writing a rate here, and before believing an old one.
 - [ ] **`archive_gui_test`'s ".tar.gz: opening a member extracts it..." FAILED 1 FULL RUN** (2026-12-09: the member's open never reported; 17/17 alone after; first in 60 days; cause NOT established) -- details in test-flakes-details.md
 - [ ] **`w16_gui_test`'s `Open the trace opens it in Log Viewer` FAILED 1 OF 2 RUNS ALONE UNDER `--race-delay 300`** (2026-11-28 at e4f83752 plus this round's fixes, `--only retro_round`: `new windows set()`) -- details in test-flakes-details.md
 - [ ] **`uterm_test` dies parsing a layout line: `ValueError: invalid literal for int() with base 10: 'syscall:'`** -- details in test-flakes-details.md
-- [ ] **`retro_dos_test` reads Retro Launcher's `layout dos HELLO.COM` line cut by `init: reaped orphan pid 103 (code 0)`** -- details in test-flakes-details.md
-- [ ] **`taskmgr_test`'s System processes check reads `taskmgr: order` cut by the WM's `wm: closed Popup` line** (1 of 32, 2026-12-15) -- details in test-flakes-details.md
 - [ ] **`fbs_test`'s "it is fullscreen and covers the screen" read First-boot setup's window as 0,0 4x28 on 1280x720** -- details in test-flakes-details.md
 - [ ] **`uterm_test`'s `s4. PageDown returns the view to the live screen` FAILED ONCE** (2026-12-08 at a64419ec, the full run for the menu-icon warm, which reaches no terminal code) -- details in test-flakes-details.md
 - [ ] **`fm_progress_test`'S CANCEL AND RESUME CLICKS DO NOTHING AFTER A PAUSE, IN THE FULL SUITE, NOT ALONE** (red in full runs 2026-10-27..2026-12-07, 14/14 alone; the copy does not stall) -- details in test-flakes-details.md

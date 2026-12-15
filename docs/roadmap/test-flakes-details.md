@@ -134,15 +134,7 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 ### `uterm_test` dies parsing a layout line: `ValueError: invalid literal for int() with base 10: 'syscall:'`
 
-**`uterm_test` dies parsing a layout line: `ValueError: invalid literal for int() with base 10: 'syscall:'`** in `rect()` -- 4 of 371 `gui_regress` runs since 2026-11-24, the latest 2026-12-08 at 60435bd0+ (the input-cache full run). A kernel `syscall: ... rejected` line is read where `uterm: layout menu.title` should end; whether the two lines interleave in the log or the test's split takes the wrong one is not established.
-
-### `retro_dos_test` reads Retro Launcher's `layout dos HELLO.COM` line cut by `init: reaped orphan pid 103 (code 0)`
-
-**`retro_dos_test` reads Retro Launcher's `layout dos HELLO.COM` line cut by `init: reaped orphan pid 103 (code 0)`** -- the panel check got `['Tinit: reaped orphan pid 103 (code 0)']`, then the footer check raised IndexError (now a FAIL) -- 1 of 5 runs, 2026-12-10 at 27510207a's Retro Launcher; the same shape as `uterm_test`'s above. They interleave IN THE LOG: `taskmgr_test`'s instance (below) has the WM's line split around Task Manager's whole one.
-
-### `taskmgr_test`'s System processes check reads `taskmgr: order` cut by the WM's `wm: closed Popup` line
-
-**`taskmgr_test`'s System processes check reads `taskmgr: order` cut by the WM's `wm: closed Popup` line** -- 1 of 32 `--repeat` runs, 2026-12-15 at 8fdd9f040 plus uncommitted kernel instrumentation (scheduler only). The check got `order=[1, 2, 3, 4, 5, 8]`; the klog has `wm: closed taskmgr: order 1 2 3 4 5 8 11Popup`: the WM's one line reached the log as two writes, and Task Manager's whole line landed between them. Established as interleaving in the log, not a read of a line still being written; which ring-3 path splits the WM's line into two writes is not.
+**`uterm_test` dies parsing a layout line: `ValueError: invalid literal for int() with base 10: 'syscall:'`** in `rect()` -- 4 of 371 `gui_regress` runs since 2026-11-24, the latest 2026-12-08 at 60435bd0+ (the input-cache full run). A kernel `syscall: ... rejected` line is read where `uterm: layout menu.title` should end; they interleave in the log (two other tests' lines were caught split there, 2026-12-15). One ring-3 write is now one run per line against a preemption on its own core (`klog_write_n()`); a kernel line from a lock-free syscall on ANOTHER core is still not serialized with it -- the klog ring has no cross-core lock -- so this stays open until it is measured gone.
 
 ### `fbs_test`'s "it is fullscreen and covers the screen" read First-boot setup's window as 0,0 4x28 on 1280x720
 

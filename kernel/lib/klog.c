@@ -186,6 +186,23 @@ void klog_write(const char *s) {
     scheduler_preempt_enable();
 }
 
+// klog_write()'s unsplit run, a LINE at a time: a write may be 1 MiB
+// (SYS_WRITE_MAX), so the guard is let go at a line end once 4 KiB have
+// gone in -- whole lines, and a bounded time with preemption held.
+void klog_write_n(const char *s, uint64_t len) {
+    uint64_t run = 0;
+    scheduler_preempt_disable();
+    for (uint64_t i = 0; i < len; i++) {
+        klog_putc(s[i]);
+        if (++run >= 4096 && s[i] == '\n') {
+            scheduler_preempt_enable();
+            scheduler_preempt_disable();
+            run = 0;
+        }
+    }
+    scheduler_preempt_enable();
+}
+
 void klog_set_console_level(int level) {
     if (level < KLOG_LEVEL_CRIT) level = KLOG_LEVEL_CRIT;
     if (level > KLOG_LEVEL_DEBUG) level = KLOG_LEVEL_DEBUG;

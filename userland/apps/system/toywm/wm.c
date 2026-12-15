@@ -22,6 +22,7 @@
 #include "wm_internal.h"
 #include "wm_spawn.h"   // launches start off the frame
 #include <stdio.h>      // asprintf
+#include "base/ulog.h"   // ulogf: a line is one write
 #include "wm_conf.h"   // writes behind: poll and drain
 #include "base/uopen.h"     // uopen_exec_argv(): an entry's Exec= line as words
 #include "wm_shadow.h"
@@ -832,9 +833,7 @@ void close_window(int idx) {
         }
     }
 
-    sys_eprint("wm: closed ");
-    sys_eprint(windows[idx]->title);
-    sys_eprint("\n");
+    ulogf("wm: closed %s\n", windows[idx]->title);   // one write, so no other line lands inside it
 
     wm_window_menu_forget(idx);
     wm_window_closing(idx);

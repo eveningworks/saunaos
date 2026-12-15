@@ -39,7 +39,7 @@ static int log_write(struct syscall_ctx *c, enum log_sink sink,
                 tag = info.name;
             applog_write(tag, (const char *)buf, (uint32_t)len);
         } else {
-            for (uint64_t i = 0; i < len; i++) klog_putc(buf[i]);
+            klog_write_n(buf, len);   // each line one unsplit run
         }
         regs[14] = len; // bytes written, back via RAX
     }
