@@ -890,6 +890,25 @@ static void gpm_hidden(struct cpu16 *c, int s, uint16_t was_sel, const struct cp
     else if (!cpu16_same_hidden(was, &c->rm[s])) cpu16_desc_changed(c);
 }
 
+// `e`, `sel`'s entry, into register `s` as `sel` -- the 386's checks passed. With the JIT the memo may
+// answer for the parse and what follows it (jit16.c, "THE GPM MEMO"); the entry was read either way.
+static void gpm_take(struct cpu16 *c, int s, const uint8_t *e, uint16_t sel) {
+    if (!c->jit || !jit16_gpm_hit(c, s, sel, e)) {
+        struct cpu16_desc was = c->rm[s];
+        uint16_t was_sel = c->sreg[s];
+        gpm_parse(e, &c->rm[s]);
+        c->sreg[s] = sel;
+        c->segc[s] = &c->rm[s];
+        c->segc_sel[s] = sel;
+        gpm_hidden(c, s, was_sel, &was);
+        if (c->jit) jit16_gpm_put(c, s, e);
+        return;
+    }
+    c->sreg[s] = sel;
+    c->segc[s] = &c->rm[s];
+    c->segc_sel[s] = sel;
+}
+
 // The null selector `sel` (0 to 3) into a data segment register of the program's own protected mode.
 static void gpm_null(struct cpu16 *c, int s, uint16_t sel) {
     struct cpu16_desc was = c->rm[s];
@@ -910,8 +929,6 @@ static void gpm_null(struct cpu16 *c, int s, uint16_t sel) {
 // before the instruction and the interpreter to raise it (cpu16_gpm_sreg()).
 static int gpm_load_q(struct cpu16 *c, int s, uint16_t sel, int quiet) {
     char why[80];
-    struct cpu16_desc was = c->rm[s];
-    uint16_t was_sel = c->sreg[s];
     if (!(sel & 0xFFFC)) {                         // the null selector: legal until used, but never in SS
         if (s == S_SS) { if (!quiet) fault_err(c, FAULT_GP, 0, "loading the null selector into SS"); return -1; }
         gpm_null(c, s, sel);
@@ -939,11 +956,7 @@ static int gpm_load_q(struct cpu16 *c, int s, uint16_t sel, int quiet) {
         fault_err(c, s == S_SS ? FAULT_SS : FAULT_NP, sel & 0xFFFC, why);
         return -1;
     }
-    gpm_parse(e, &c->rm[s]);
-    c->sreg[s] = sel;
-    c->segc[s] = &c->rm[s];
-    c->segc_sel[s] = sel;
-    gpm_hidden(c, s, was_sel, &was);
+    gpm_take(c, s, e, sel);
     if (s == S_SS) c->trap_skip = 1;
     return 0;
 }
@@ -1463,13 +1476,7 @@ static uint32_t sp_off(struct cpu16 *c, uint32_t k) {
 
 // CS loaded from the program's table entry `e`: its RPL the CPL, as a 386 makes it.
 static void gpm_set_cs(struct cpu16 *c, const uint8_t *e, uint16_t sel, uint32_t off) {
-    struct cpu16_desc was = c->rm[S_CS];
-    uint16_t was_sel = c->sreg[S_CS];
-    gpm_parse(e, &c->rm[S_CS]);
-    c->sreg[S_CS] = (uint16_t)((sel & 0xFFFC) | c->cpl);
-    c->segc[S_CS] = &c->rm[S_CS];
-    c->segc_sel[S_CS] = c->sreg[S_CS];
-    gpm_hidden(c, S_CS, was_sel, &was);
+    gpm_take(c, S_CS, e, (uint16_t)((sel & 0xFFFC) | c->cpl));
     c->fetch_gen = c->desc_gen - 1;               // the same selector may name a new descriptor
     c->ip = off;
     set_cs32(c, c->rm[S_CS].flags & CPU16_DF_BIG);

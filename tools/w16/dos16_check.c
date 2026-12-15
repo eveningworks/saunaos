@@ -730,6 +730,9 @@ static int run_file(int argc, char **argv) {
         printf("jit %llu segment loads in protected mode loaded by a block (a selector held already not counted), %llu left to the interpreter\n",
                (unsigned long long)js->sreg, (unsigned long long)js->sreg_declined);
     if (js && jit_stats)
+        printf("jit %llu loads from the program's own tables answered by the memo, %llu parsed\n",
+               (unsigned long long)js->gpm_memo, (unsigned long long)js->gpm_memo_miss);
+    if (js && jit_stats)
         printf("jit %llu dropped by a store, %llu rewritten operands read as they run, %llu stores into code lines kept every block\n",
                (unsigned long long)js->invalidated, (unsigned long long)js->fields, (unsigned long long)js->fields_kept);
     if (js && jit_stats) {                            // what the translator lacks, most often first

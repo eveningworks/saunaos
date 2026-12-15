@@ -162,7 +162,8 @@ What it asserts:
     gate, a #GP with its error code, IRQ 0 through its IDT while it HLTs, and back to real mode -- and
     tools/w16/dos/gpmjit.asm, its hot loops translated: a 32-bit and a 16-bit loop through DS reloaded with
     the same selector after the program moved its GDT entry -- straight, after DS held another, and after
-    desc_gen moved while DS held it -- a far CALL to a moved code entry, PUSHFD's
+    desc_gen moved while DS held it, and DS held across the load that began a generation, away by
+    a load the memo answered and back after its entry moved -- a far CALL to a moved code entry, PUSHFD's
     IOPL 3, single-step traps through its IDT, and a trap after a MOV SS a translated block called out;
     a 32-bit loop switching DS between two segments through the null selector, a block made under the
     null DS entered by the dispatcher (an SMSW ends the one before), a 16-bit loop reloading one selector
@@ -1011,10 +1012,14 @@ CONTROLS = [
     ("DOS reads buffers by physical address", "cpu16.c",
      "    if (__builtin_expect(c->pg, 0)) return len ? pg_span(c, lin, len, write, 0, 0, 0) : 0;", "    (void)write;",
      "pgmon"),
-    ("a reloaded selector keeps its translations", "cpu16.c", "    gpm_hidden(c, s, was_sel, &was);\n    if (s == S_SS)",
-     "    (void)was;\n    (void)was_sel;\n    if (s == S_SS)", "gpmjit"),
-    ("a far transfer keeps its translations", "cpu16.c", "    gpm_hidden(c, S_CS, was_sel, &was);\n",
-     "    (void)was;\n    (void)was_sel;\n", "gpmjit"),
+    ("a reloaded selector or far transfer keeps its translations", "cpu16.c",
+     "        gpm_hidden(c, s, was_sel, &was);\n        if (c->jit)", "        (void)was;\n        (void)was_sel;\n        if (c->jit)",
+     "gpmjit"),
+    ("the memo answers for a rewritten entry", "jit16.c", "    if (!m->used || m->raw != raw ||", "    if (!m->used ||",
+     "gpmjit"),
+    ("the memo outlives its generation", "jit16.c", " || m->gen != c->desc_gen) return 0;", ") return 0;", "gpmjit"),
+    ("the memo is made after a load that bumped", "jit16.c",
+     "    if (!j->seen || !j->seen_live || j->seen_gen != c->desc_gen) return;", "    if (!j->seen) return;", "gpmjit"),
     ("a selector's seen descriptor is never compared", "jit16.c",
      "    if (e->d.kind != JSEEN_MANY && cpu16_same_hidden(&e->d, d)) return 1;", "    return 1;", "gpmjit"),
     ("a new generation's registers are not seen", "jit16.c",

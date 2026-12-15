@@ -188,6 +188,8 @@ static void write_all(struct cpu16 *c, const char *when) {
         fprintf(g_f, "jit: %llu segment loads in protected mode loaded by a block (a selector held already not counted), %llu "
                      "left to the interpreter\n",
                 (unsigned long long)j->sreg, (unsigned long long)j->sreg_declined);
+        fprintf(g_f, "jit: %llu loads from the program's own tables answered by the memo, %llu parsed\n",
+                (unsigned long long)j->gpm_memo, (unsigned long long)j->gpm_memo_miss);
         fprintf(g_f, "jit: %llu times a wait loop changed nothing and its time passed idle\n",
                 (unsigned long long)j->waits);
         fprintf(g_f, "jit: %llu instructions handed to the interpreter from inside a block (%.1f%%), "

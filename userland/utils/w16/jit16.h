@@ -47,6 +47,8 @@ struct jit16_stats {
     uint64_t sreg;              // segment loads in w16's own protected mode a block did through jit16_sreg() --
                                 // a 16-bit block's reload of the selector already held not counted
     uint64_t sreg_declined;     // ...and left to the interpreter, which faults
+    uint64_t gpm_memo;          // loads from the program's own tables answered by the memo (jit16_gpm_hit())
+    uint64_t gpm_memo_miss;     // ...and parsed, its selector's slot made again (jit16_gpm_put())
     uint64_t waits;             // wait loops found waiting: a pass that changed nothing (jit16_spin())
     uint64_t ports;             // IN and OUT a block did through jit16_port(), not counted in callout[]
 };
@@ -79,6 +81,16 @@ void jit16_store(struct cpu16 *c, uint32_t rel, uint32_t len);
 // `was_sel` and its descriptor `was`: desc_gen bumped only when the selector names another descriptor than
 // it did earlier in this generation (jit16.c, "THE SELECTORS SEEN").
 void jit16_seg_loaded(struct cpu16 *c, int s, uint16_t was_sel, const struct cpu16_desc *was);
+
+// THE PROGRAM'S OWN TABLES' LOADS, MEMOIZED (jit16.c, "THE GPM MEMO"): `e`, `sel`'s entry, as register `s`'s
+// hidden descriptor, its reach (c->jseg) and the selectors seen, when this generation has seen its eight
+// bytes under `sel` -- 1, the register's descriptor written; 0 for the load to parse it. The entry is
+// still read at every load. `sel` is the value the register takes (CS's RPL made the CPL).
+int jit16_gpm_hit(struct cpu16 *c, int s, uint16_t sel, const uint8_t *e);
+
+// After a load jit16_gpm_hit() refused, parsed and seen (jit16_seg_loaded()): c->jseg[s] made, and the
+// memo's slot for c->sreg[s] made from `e` while this generation's selectors seen hold it.
+void jit16_gpm_put(struct cpu16 *c, int s, const uint8_t *e);
 
 // The program's own protected mode's registers about to hold something else without a load (V86 mode
 // entered): recorded in this generation's selectors seen, as a load would have.

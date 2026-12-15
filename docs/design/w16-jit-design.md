@@ -995,13 +995,53 @@ again for the new CS, the stack through `mem()`, the descriptor through
   and the entry read 6%, the inline stack work 13%. The memory digest
   is the old build's in every run.
 - **Left** (roadmap): the segment loads (61 million of 66 million name
-  another selector, so there is no reload to skip), the jump cache's
+  another selector, so there is no reload to skip; by memo since, the
+  next section), the jump cache's
   lookup after every transfer, and LODS and STOS in 16-bit code called
   out.
 - **Tested** by `gpmjit.asm`'s new step (a far CALL with RETF 2, the same
   through a 286 call gate, a JMP FAR, the routine's entry moved halfway),
   two positive controls, both red: SP not written back by the inline
   path, and a CALL done as a JMP by the called-out one.
+
+### The program's own tables' loads by memo -- BUILT 2026-12-15
+
+After Windows' own far transfers went into the block, WfW's real work
+(`wfw_bench.py`) spent about a quarter of the host's time loading
+selectors from the program's own GDT and LDT: 66 million data-register
+loads and 84 million CS loads in its run, almost all of a selector other
+than the register held. Each read the entry, ran the 386's checks,
+parsed it (`gpm_parse()`), kept the selectors seen (`seen_same()`, a
+cache miss into a 16K-entry table) and found its reach (`jseg_of()`).
+
+- **What a 386, QEMU and Bochs do**: read the descriptor at every load and
+  keep no cache by selector (`helper_load_seg()`, Bochs's
+  `parse_descriptor()`). QEMU's load is cheap because its hidden state is
+  the raw fields; SaunaOS's carries the reach its blocks compile in and the
+  selectors seen that guard them, which QEMU's blocks do not need.
+- **Built** (`jit16.c`, "THE GPM MEMO"; `cpu16.c`'s `gpm_take()`): the
+  entry is still read at every load, as a 386 reads it, and the checks
+  still run on its access byte; then a direct-mapped memo of 256
+  selectors, keyed by index and TI, answers for the entry's eight bytes in
+  this descriptor generation -- the parsed descriptor and the reach copied
+  in, the selectors seen skipped. Data loads through `jit16_sreg()` and CS
+  through the inline far transfers (`gpm_set_cs()`) share it, and a load
+  makes the register's `c->jseg` itself, so `jseg_sync()` after a far
+  transfer finds it current.
+- **The invariant**: a slot is made only while this generation's epoch of
+  the selectors seen is live and holds its descriptor, so a hit is a load
+  `jit16_seg_loaded()` would have passed unchanged. A load that BUMPED
+  makes no slot: the next load then begins the epoch, and seeds it from the
+  register's previous selector -- which a hit would skip, leaving a block
+  compiled under that selector trusted after its entry moved.
+- **Measured** on the dev host (`wfw_bench.py`, best of 3, against
+  bd485d38f): 8.51 s to 6.87 s (-19%), the same memory digest; 99.8% of
+  150 million loads answered by the memo.
+- **Tested** by `gpmjit.asm`'s new step (DS held across the load that
+  began a generation, away by a load the memo answered, back after its
+  entry moved) and three positive controls, all red: the entry's bytes not
+  compared, the generation not compared, and a slot made by a load that
+  bumped.
 
 ## The oracle
 

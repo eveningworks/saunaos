@@ -130,7 +130,8 @@ it has exonerated one this session and convicted another.
 
 ## Reproducible
 
-- [ ] **`dos16_hostcheck.py --positive-control`: 8 OF ITS CONTROLS CANNOT GO RED** (5 find no code to break, 3 stay green; PRE-EXISTING, measured 2026-12-13 and 2026-12-14) -- details in bugs-details.md
+- [ ] **`w16_hostcheck.py` DOES NOT COMPILE: `w16_internal.h` now reaches `dosfs16.h`, `dpmi16.h` and `ui/ugfx.h`, which it does not stage** (every run, measured 2026-12-15 at bd485d38f; no gate runs it) -- details in bugs-details.md
+- [ ] **`dos16_hostcheck.py --positive-control`: 10 OF ITS CONTROLS CANNOT GO RED** (5 find no code to break, 5 stay green; PRE-EXISTING, measured 2026-12-13 to 2026-12-15) -- details in bugs-details.md
 - [ ] **A DOS WINDOW THAT OPENS UNDER THE POINTER LEAVES A POINTER-SIZED PATCH OF ITS OLD PIXELS WHERE THE POINTER WAS** -- details in bugs-details.md
 - [ ] **w16: THE WINDOWS TUTORIAL'S PAGES 33-37 SHOW WRITE'S OPEN DIALOG WITH A DIMMED CAPTION; 3.11 SHOWS IT LIT** (since the review round after 215423d6, measured 2026-11-16 with `wb_walk.py`: ~10,000 pixels a page, every one the dialog's caption and frame) -- details in bugs-details.md
 - [ ] **A PRESS IN A WINDOW'S CONTENT RAISES IT ABOVE ITS OWN NON-MODAL DIALOGS** -- details in bugs-details.md

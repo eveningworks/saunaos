@@ -6,6 +6,9 @@
 ;  - the same with DS loaded with another selector while the entry moves, then back (jit16.c's selectors
 ;    seen: the load back names another descriptor than DS held under it)
 ;  - the same after desc_gen moved while DS held the selector: the new generation knows it from DS alone
+;  - DS holding SEL_ALT across a load that began a generation, a translated loop through it, then DS
+;    away by a load of the selector that load bumped on, SEL_ALT's entry moved and DS back: the
+;    generation must know SEL_ALT from DS's last load (jit16.c's gpm memo: no slot from a load that bumped)
 ;  - a far CALL to a code selector a hundred times, its entry moved to a second copy of the routine
 ;  - PUSHFD keeping IOPL 3, as a program at CPL 0 reads it
 ;  - single-step traps through its IDT in a hot loop: one after every instruction
@@ -199,6 +202,44 @@ pm32:   mov ax, SEL_D32
         mov ax, SEL_D32
         mov ds, ax
         mov fs, ax
+        cmp ebx, N * 3
+        jne fail32
+
+        mov word [cur], s_bump          ; DS held across the load that began a generation
+        mov eax, [cs_lin]               ; SEL_MOV32 at buf_a in FS, SEL_ALT at buf_a in DS
+        add eax, buf_a
+        mov esi, gdt + SEL_MOV32
+        call set_lin32
+        mov ax, SEL_MOV32
+        mov fs, ax
+        mov eax, [cs_lin]
+        add eax, buf_a
+        mov esi, gdt + SEL_ALT
+        call set_lin32
+        mov ax, SEL_ALT
+        mov ds, ax
+        mov eax, [es:cs_lin]            ; SEL_MOV32 moved and loaded into GS while FS holds the old one: a
+        add eax, buf_b                  ; new generation, DS holding SEL_ALT
+        mov esi, gdt + SEL_MOV32
+        call set_lin32
+        mov ax, SEL_MOV32
+        mov gs, ax
+        call sum32                      ; translated in this generation, through SEL_ALT at buf_a
+        cmp ebx, N * 1
+        jne fail32
+        mov ax, SEL_MOV32               ; DS away, by the selector the generation began with
+        mov ds, ax
+        mov eax, [es:cs_lin]
+        add eax, buf_b
+        mov esi, gdt + SEL_ALT
+        call set_lin32
+        mov ax, SEL_ALT
+        mov ds, ax
+        call sum32
+        mov ax, SEL_D32
+        mov ds, ax
+        mov fs, ax
+        mov gs, ax
         cmp ebx, N * 3
         jne fail32
 
@@ -592,6 +633,7 @@ s_d32   db "GPMJIT: DS reloaded with a moved entry, 32-bit", 13, 10, "$"
 s_cs    db "GPMJIT: a far call to a moved code entry", 13, 10, "$"
 s_away  db "GPMJIT: DS back to a selector moved while it held another", 13, 10, "$"
 s_seed  db "GPMJIT: DS reloaded with a moved entry held since an earlier generation", 13, 10, "$"
+s_bump  db "GPMJIT: DS held across the load that began a generation, its entry moved", 13, 10, "$"
 s_iopl  db "GPMJIT: PUSHFD keeps IOPL", 13, 10, "$"
 s_tf    db "GPMJIT: single-step traps", 13, 10, "$"
 s_skip  db "GPMJIT: a trap after a called-out MOV SS", 13, 10, "$"

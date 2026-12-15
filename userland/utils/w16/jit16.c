@@ -70,6 +70,7 @@
 #define JIT_SEEN       (1u << 14)    // the selectors seen: one entry per table index and TI bit
 #define JSEEN_MANY     0xFF          // a seen entry's kind: registers held two descriptors under it at once
 #define JIT_MEMO_BITS  6             // jseg_fill()'s memo: 64 selectors, direct-mapped
+#define JIT_GPM_BITS   8             // the program's own tables' memo: 256 selectors (index and TI), direct-mapped
 
 // One block START -- with the DS and SS it is reached under, since a block's accesses are compiled
 // for them: code called with two data segments is two entries, not one translated over and over.
@@ -110,6 +111,14 @@ struct jit16 {
         const struct cpu16_desc *d;
         struct cpu16_jseg g;
     } memo[1u << JIT_MEMO_BITS], memo_tmp;
+    struct jgpm {                    // THE GPM MEMO: a selector of the program's own tables as a load made it
+        uint64_t raw;                // its entry's eight bytes
+        uint32_t gen;                // desc_gen when it was made
+        uint16_t sel;                // index and TI (RPL cleared)
+        uint8_t used, big;
+        struct cpu16_desc d;
+        struct cpu16_jseg g;
+    } gpm[1u << JIT_GPM_BITS];
     struct jblock *unlink;           // dropped blocks whose incoming jumps still go to them
     struct jseen {                   // the program's own protected mode's selectors as loaded in this
         uint32_t epoch;              // generation (jit16_seg_loaded()); live while it is seen_epoch
@@ -293,6 +302,8 @@ void jit16_flush(struct cpu16 *c) {
     j->tab_used = 0;
     j->top = 0;
     memset(j->memo, 0, sizeof j->memo);  // a flush starts over: a test driver resets desc_gen with it
+    memset(j->gpm, 0, sizeof j->gpm);
+    j->seen_live = 0;                    // ...so the selectors seen begin again too: the memo trusts them
     j->st.flushes++;
 }
 
@@ -376,6 +387,8 @@ static int seen_same(struct jit16 *j, uint16_t sel, const struct cpu16_desc *d) 
     }
     if (e->d.kind != JSEEN_MANY && cpu16_same_hidden(&e->d, d)) return 1;
     e->d.kind = JSEEN_MANY;
+    struct jgpm *m = &j->gpm[(sel >> 2) & ((1u << JIT_GPM_BITS) - 1)];
+    if (m->sel == (sel & 0xFFFC)) m->used = 0;   // the memo's slot goes with it (THE GPM MEMO)
     return 0;
 }
 
@@ -401,6 +414,44 @@ void jit16_seg_loaded(struct cpu16 *c, int s, uint16_t was_sel, const struct cpu
         for (int r = 0; r < CPU16_SREGS; r++)
             (void)seen_same(j, r == s ? was_sel : c->sreg[r], r == s ? was : &c->rm[r]);
     if (!seen_same(j, c->sreg[s], &c->rm[s])) cpu16_desc_changed(c);
+}
+
+// THE GPM MEMO. A load from the program's own tables still reads its entry, as a 386 does; a slot answers
+// for those eight bytes in its generation with what follows from them -- the parse, the reach (jseg_of()
+// reads paging and the arena besides, fixed within a generation) and the selectors seen.
+// INVARIANT: a slot is made only while this generation's epoch is live and its selector's seen entry
+// holds the slot's descriptor, so a hit is a load jit16_seg_loaded() would have passed unchanged.
+// THE TRAP: a load that BUMPED makes no slot. The next load begins the epoch and seeds it with the
+// register's previous selector; a hit there would skip that, and a block compiled under that selector
+// would be trusted after its entry moved (gpmjit.asm's s_bump step). seen_same() empties the slot of a
+// selector it marks MANY, so a slot never outlives its seen entry.
+int jit16_gpm_hit(struct cpu16 *c, int s, uint16_t sel, const uint8_t *e) {
+    struct jit16 *j = c->jit;
+    const struct jgpm *m = &j->gpm[(sel >> 2) & ((1u << JIT_GPM_BITS) - 1)];
+    uint64_t raw;
+    memcpy(&raw, e, 8);
+    if (!m->used || m->raw != raw || m->sel != (sel & 0xFFFC) || m->gen != c->desc_gen) return 0;
+    c->rm[s] = m->d;
+    c->jseg[s] = m->g;
+    c->jseg_sel[s] = sel;
+    if (s == S_SS) c->jseg_ss_big = m->big;
+    j->st.gpm_memo++;
+    return 1;
+}
+
+void jit16_gpm_put(struct cpu16 *c, int s, const uint8_t *e) {
+    struct jit16 *j = c->jit;
+    jseg_fill(c, s);
+    j->st.gpm_memo_miss++;
+    if (!j->seen || !j->seen_live || j->seen_gen != c->desc_gen) return;   // the load bumped: not seen yet
+    struct jgpm *m = &j->gpm[(c->sreg[s] >> 2) & ((1u << JIT_GPM_BITS) - 1)];
+    memcpy(&m->raw, e, 8);
+    m->gen = c->desc_gen;
+    m->sel = c->sreg[s] & 0xFFFC;
+    m->used = 1;
+    m->big = (c->rm[s].flags & CPU16_DF_BIG) != 0;
+    m->d = c->rm[s];
+    m->g = c->jseg[s];
 }
 
 void jit16_seen_regs(struct cpu16 *c) {
@@ -918,7 +969,9 @@ uint32_t jit16_sreg(struct cpu16 *c, uint32_t how, uint32_t sel, uint32_t val, u
     case JIT_SREG_R32: c->r[r].e = val; break;
     }
     j->st.sreg++;
-    jseg_fill(c, s);                     // the others' are true: a block runs with c->jseg synced
+    // The others' are true: a block runs with c->jseg synced. A load from the program's own tables made
+    // its own (jit16_gpm_hit(), jit16_gpm_put()); the null selector's is made here.
+    if (!c->gpm || !(sel & 0xFFFC)) jseg_fill(c, s);
     if (c->gpm) {
         if (c->desc_gen != gen) { c->ip = next; return 1; }   // a descriptor this block assumed went
         // A 32-bit block's DS and SS are compiled in: one that now holds another segment goes on in the
