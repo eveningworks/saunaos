@@ -26,6 +26,11 @@ What it proves, and what a broken version would still pass:
     is one level at a time; a menu that closed on the first Esc fails
     the first half.
   * Down/Up move the highlighted row and Right moves the folder.
+  * SETTINGS AND SUMS: "screen" lists a Best match, then a Settings
+    heading over settings and their pages (the Screen page among them,
+    none twice) and a row opening the rest in System Settings -- which
+    opens it with "screen" in its find box; the selection never rests on
+    a heading; "1920*1.25" answers "= 2400" as the best match.
   * PIXELS: the search field is DRAWN -- typing changes the pixels
     inside the field's own rect, while a sidebar action row (which
     nothing in that gesture touches) stays byte-identical. "It responds"
@@ -86,7 +91,7 @@ Usage (the VM must already be up):
 # one that deliberately reboots, so it gets a guest that can.
 RUNNER = {
     "name": "startmenu",
-    "covers": "the Start menu: folders, search, keyboard",
+    "covers": "the Start menu: folders, search (apps, settings, sums), keyboard",
     "vm": ["--reboot"],
 }
 
@@ -360,6 +365,62 @@ def run(dbg, qmp, tmp, res):
               f"open={menu.get('open')} query={menu.get('query')!r}")
     dbg.key(KEY_ESC)
     res.check("a second Esc closes the menu", not dbg.menu().get("open"))
+
+    # --- 6b. settings and sums (start_search.c) --------------------------
+    # The settings index is read on the WM's worker as the menu opens:
+    # waited for, not assumed to be there by the first letter.
+    open_menu(dbg)
+    type_text(dbg, "screen")
+    menu = dbg.menu()
+    for _ in range(20):
+        if rows_of(menu, "setting"):
+            break
+        dbg.settle()
+        menu = dbg.menu()
+    pane = [r for r in menu["rows"] if r["kind"] in ("header", "app", "setting", "sum", "more")]
+    heads = [r["label"] for r in pane if r["kind"] == "header"]
+    labels = [r["label"] for r in rows_of(menu, "setting")]
+    res.check("a search lists settings under their own heading, after the best match",
+              pane[:1] and pane[0]["kind"] == "header" and heads[:1] == ["Best match"]
+              and "Settings" in heads and labels, f"{[(r['kind'], r['label']) for r in pane]}")
+    res.check("...a settings page among them, and each listed once",
+              "Screen" in labels and len(labels) == len(set(labels)), f"{labels}")
+    more = rows_of(menu, "more")
+    res.check("...and a row offering the rest in System Settings",
+              len(more) == 1 and more[0]["label"].startswith("Show all ")
+              and more[0]["label"].endswith(" in System Settings"), f"{more}")
+    sel = [r for r in pane if r["selected"]]
+    res.check("the selection starts on a result, never a heading",
+              len(sel) == 1 and sel[0]["kind"] != "header", f"{sel}")
+    rested = []
+    for _ in range(len(pane) + 1):
+        dbg.key(KEY_DOWN)
+        s = [r for r in dbg.menu()["rows"] if r["selected"] and r["kind"] != "category"]
+        rested.append(s[0]["kind"] if s else None)
+    res.check("Down steps over the headings, round the whole list",
+              "header" not in rested and None not in rested and "more" in rested, f"{rested}")
+    if more:
+        dbg.logs("settings:", clear=True)
+        dbg.click(more[0]["cx"], more[0]["cy"])
+        w = dbg.wait_window("System Settings")
+        dbg.settle()
+        got = dbg.logs('settings: filter "screen"')
+        res.check("...which opens System Settings with the query in its find box",
+                  bool(w) and bool(got), f"window {bool(w)}, log {got}")
+        if w:
+            dbg.close_window("System Settings")
+    else:
+        dbg.key(KEY_ESC)   # the menu is still up: clear and close it
+        dbg.key(KEY_ESC)
+    open_menu(dbg)
+    type_text(dbg, "1920*1.25")
+    menu = dbg.menu()
+    sums = rows_of(menu, "sum")
+    res.check("a sum's answer is the best match, selected for Enter",
+              len(sums) == 1 and sums[0]["label"] == "= 2400" and sums[0]["selected"],
+              f"{[(r['kind'], r['label']) for r in menu['rows'] if r['kind'] in ('header', 'sum', 'app')]}")
+    dbg.key(KEY_ESC)
+    dbg.key(KEY_ESC)
 
     # --- 7. the arrows ---------------------------------------------------
     #

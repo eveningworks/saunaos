@@ -18,6 +18,7 @@
 #include "context_menu.h"
 #include "leave_page.h"
 #include "wm_login.h"     // Lock
+#include "start_search.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
 #include "kapi.h"
@@ -494,6 +495,14 @@ static void layout(struct sm_layout *L) {
     int content_h = side_h > list_h ? side_h : list_h;
     L->main_h = content_h + 2 * SM_INSET;
     L->pane_h = L->main_h;
+    // A SEARCH IS ONE LIST in every style, its rows one height so the
+    // headings scroll with the results -- Windows 11's and Kickoff's
+    // search lists. The card keeps its size: typing never moves its edge.
+    if (query_len) {
+        L->cols = 1;
+        L->cell_w = L->pane_w;
+        L->app_h = ch * 2 + 14;
+    }
     L->pane_rows = L->app_h ? (L->main_h - 2 * SM_INSET) / L->app_h : 0;
 
     L->w = L->side_w + 1 + L->pane_w;
@@ -641,39 +650,24 @@ static void damage_start_button(void) {
 
 // --- what the app column holds ----------------------------------------
 
-static char lower(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
-
-// Case-insensitive substring, which is what every launcher's search
-// does. Deliberately not fuzzy: a match a user cannot explain is worse
-// than one they have to spell.
-static int matches(const char *name, const char *q) {
-    if (!name || !q || !*q) return 1;
-    for (const char *s = name; *s; s++) {
-        const char *a = s, *b = q;
-        while (*a && *b && lower(*a) == lower(*b)) { a++; b++; }
-        if (!*b) return 1;
-    }
-    return 0;
+// THE SEARCH'S ROWS are start_search.c's, built once per query; the
+// footer's actions it may offer are the ones the footer shows.
+static const struct ss_item *result_at(int n) {
+    start_search_update(query, wm_system_action_count - foot_count());
+    return start_search_at(n);
 }
 
-// The n'th row of the app column: an app, or a system action matched by
-// the query (typing "shut" finds Shutdown, as it does on KDE and
-// Windows). Exactly one of *app / *action is set; *action is -1 for an
-// app row. Returns 0 past the end.
-// HOW WELL A NAME MATCHES, smaller is better. An exact name beats a
-// name that starts with the query, which beats one that merely contains
-// it -- so "ter" offers Terminal before Crash Test, which is what every
-// launcher does and what a person typing three letters means. Ties keep
-// the list's own order, which is alphabetical within a folder.
-#define SCORE_NONE 4
-static int match_score(const char *name, const char *q) {
-    if (!name || !q || !*q) return 0;
-    const char *a = name, *b = q;
-    while (*a && *b && lower(*a) == lower(*b)) { a++; b++; }
-    if (!*b) return *a ? 1 : 0;        // prefix, or the whole name
-    return matches(name, q) ? 2 : SCORE_NONE;
+// Whether list row `n` takes the selection: a section's heading does not.
+static int selectable(int n) {
+    if (!query_len) return 1;
+    const struct ss_item *it = result_at(n);
+    return it && it->kind != SS_HEADER;
 }
 
+// The n'th row of the app column: the open folder's app, or a search
+// result. *app is set for an app, *action for one of the footer's actions
+// the search found (typing "shut" finds Shutdown, as on KDE and Windows),
+// neither for a result of another kind. Returns 0 past the end.
 static int pane_row(int n, struct gui_app **app, int *action) {
     if (app) *app = 0;
     if (action) *action = -1;
@@ -685,25 +679,20 @@ static int pane_row(int n, struct gui_app **app, int *action) {
         if (app) *app = a;
         return 1;
     }
+    const struct ss_item *it = result_at(n);
+    if (!it) return 0;
+    if (app && it->kind == SS_APP) *app = it->app;
+    if (action && it->kind == SS_ACTION) *action = it->index;
+    return 1;
+}
 
-    // BY SCORE, THEN BY ORDER: walk the tiers, and within a tier the
-    // apps then the system actions. Re-walked per row rather than
-    // sorted into a list, for the reason folder_app_at() gives -- there
-    // is no second copy of the ordering to keep true, and the input is
-    // a few dozen rows of a menu.
-    int apps = gui_app_visible_count(GUI_SHOW_STARTMENU);
-    for (int tier = 0; tier < SCORE_NONE; tier++) {
-        for (int i = 0; i < apps; i++) {
-            struct gui_app *a = gui_app_visible_at(GUI_SHOW_STARTMENU, i);
-            if (match_score(a->name, query) != tier) continue;
-            if (n-- == 0) { if (app) *app = a; return 1; }
-        }
-        for (int i = wm_system_action_count - foot_count(); i < wm_system_action_count; i++) {
-            if (match_score(wm_system_actions[i].label, query) != tier) continue;
-            if (n-- == 0) { if (action) *action = i; return 1; }
-        }
-    }
-    return 0;
+// The nearest list row from `n` on, moving by `dir`, that takes the
+// selection; -1 when none does.
+static int step_selectable(int n, int dir) {
+    int rows = pane_count();
+    for (; n >= 0 && n < rows; n += dir)
+        if (selectable(n)) return n;
+    return -1;
 }
 
 // How many rows the column SHOWS -- capped at what fits, so the draw,
@@ -843,6 +832,16 @@ static int row_rect(const struct sm_layout *L, int apps, int n, const char **lab
         pane_row(item, &a, &act);
         lb = a ? a->name : (act >= 0 ? wm_system_actions[act].label : "");
         k = START_ROW_APP;
+        const struct ss_item *it = query_len ? result_at(item) : 0;
+        if (it) {
+            static const int ROW_OF[] = {
+                [SS_HEADER] = START_ROW_HEADER, [SS_APP] = START_ROW_APP,
+                [SS_ACTION] = START_ROW_APP,    [SS_SETTING] = START_ROW_SETTING,
+                [SS_SUM] = START_ROW_SUM,       [SS_MORE] = START_ROW_MORE,
+            };
+            lb = it->label;
+            k = ROW_OF[it->kind];
+        }
         // A grid's cells inside the column's pill inset; a list row is
         // the column, and the draw insets its pill.
         int gx = L->cols > 1 ? sm_pill_inset() : 0;
@@ -949,7 +948,7 @@ static int row_at(int mx, int my) {
         // THE STRIP IS NOT A CONTROL. It sits between the list and the
         // field, so a click passing over it must fall through to the
         // menu's own "clicked nothing" rather than land on a row.
-        if (kind == START_ROW_DESC) continue;
+        if (kind == START_ROW_DESC || kind == START_ROW_HEADER) continue;
         if (uui_hit(x, y, w, h, mx, my)) return i;
     }
     return -1;
@@ -1086,6 +1085,7 @@ static int opening_folder(void) {
 void start_menu_open_now(void) {
     wm_overlay_close_others("start");
     read_settings();
+    start_search_warm();   // the settings a search finds, read off the frame
     start_menu_open = 1;
     snapshot_recent();
     flash_row = -1;
@@ -1141,6 +1141,33 @@ static void draw_magnifier(int cx, int cy, int r, uint32_t c) {
     ugfx_draw_circle(wm_surface(), cx, cy, r, c, GEOM_AA);
     ugfx_draw_line(wm_surface(), cx + r - 1, cy + r - 1,
                    cx + r + r / 2, cy + r + r / 2, c, GEOM_AA);
+}
+
+// A SEARCH RESULT THAT IS NOT AN APP, laid out as an app row: a setting
+// or a settings page (its folder's icon, where it lives under its name),
+// a sum's answer (Calculator's icon, what Enter does), or the row that
+// opens every matching setting in System Settings (a link, in the accent).
+static void draw_result(struct ugfx_surface *s, const struct sm_layout *L,
+                        const struct ss_item *it, int kind, const char *label,
+                        int x, int y, int h, int right, uint32_t note_fg, uint32_t fg,
+                        uint32_t ink_bg) {
+    int ch = ugfx_char_h();
+    int ix, iy, isz;
+    app_icon_box(L, x, y, L->pane_w, h, &ix, &iy, &isz);
+    int text_x = ix + isz + 12;
+    if (kind == START_ROW_MORE) {
+        ugfx_draw_string_elided(s, text_x, y + (h - ch) / 2, right - text_x, label,
+                                UTHEME_ACCENT, ink_bg);
+        return;
+    }
+    const struct uimg *ico = icon_get(kind == START_ROW_SUM ? "calculator" : start_search_icon(it),
+                                      isz);
+    if (ico) ugfx_blit_alpha(s, ix, y + (h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
+    const char *note = kind == START_ROW_SUM ? "Enter copies it, Ctrl+Enter opens Calculator"
+                                             : start_search_crumb(it);
+    int top = y + (h - 2 * ch - 4) / 2;
+    ugfx_draw_string_elided(s, text_x, top, right - text_x, label, fg, ink_bg);
+    ugfx_draw_string_elided(s, text_x, top + ch + 4, right - text_x, note, note_fg, ink_bg);
 }
 
 void start_menu_draw(int mx, int my) {
@@ -1222,19 +1249,28 @@ void start_menu_draw(int mx, int my) {
             continue;
         }
 
+        if (kind == START_ROW_HEADER) {
+            // A SECTION'S HEADING, not a control: quiet, on the row's lower
+            // edge, so the row above it reads as the gap between sections.
+            int tx = x + pr + 12;
+            ugfx_draw_string_elided(s, tx, y + h - ch - 4, x + w - pr - tx, label, dim,
+                                    glass ? UGFX_TRANSPARENT : pane_bg);
+            continue;
+        }
+
         int hot = 0;
         if (kind == START_ROW_CATEGORY) hot = (hover_token == TOK_CAT(i));
         else if (kind == START_ROW_ACTION) hot = (hover_token == TOK_ACTION(i - L.cats));
         else if (kind == START_ROW_SETTINGS) hot = (hover_token == TOK_SETTINGS);
         else hot = (hover_token == TOK_APP(i - L.cats - foot_count()));
-        int on_pane = (kind == START_ROW_APP);
+        int on_pane = (kind == START_ROW_APP || kind >= START_ROW_HEADER);
         uint32_t row_bg = on_pane ? pane_bg : bg, row_fg = fg;
 
         // A ROW IS A PILL, inset from its column -- the card's. Footer and
         // header buttons are their own rects already.
         int px = x, pw = w;
-        if (kind == START_ROW_CATEGORY || (kind == START_ROW_APP && L.cols == 1)) { px = x + pr; pw = w - 2 * pr; }
-        else if (kind == START_ROW_APP) { px = x + 2; pw = w - 4; }   // a grid cell
+        if (kind == START_ROW_CATEGORY || (on_pane && L.cols == 1)) { px = x + pr; pw = w - 2 * pr; }
+        else if (on_pane) { px = x + 2; pw = w - 4; }   // a grid cell
         if (i == flash_row) {
             row_bg = flash_bg; row_fg = flash_fg;
             uui_fill_round_rect(s, px, y, pw, h, pr, row_bg);
@@ -1272,6 +1308,12 @@ void start_menu_draw(int mx, int my) {
             continue;
         }
 
+        if (kind == START_ROW_SETTING || kind == START_ROW_SUM || kind == START_ROW_MORE) {
+            draw_result(s, &L, result_at(item_at(&L, i - L.cats - foot_count())), kind, label,
+                        x, y, h, px + pw - 10, i == flash_row ? row_fg : dim, row_fg, ink_bg);
+            continue;
+        }
+
         if (kind == START_ROW_APP) {
             // TWO LINES: the name, and what the app IS under it -- the
             // Comment= the description strip used to show for one row at
@@ -1295,7 +1337,8 @@ void start_menu_draw(int mx, int my) {
             if (ico) ugfx_blit_alpha(s, ix, y + (h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
             // A COMPACT row is the name alone; its description is the
             // tooltip's.
-            const char *note = a && a->comment && g_cfg.list == SM_LIST_DETAILED ? a->comment : "";
+            const char *note = a && a->comment && (g_cfg.list == SM_LIST_DETAILED || query_len)
+                               ? a->comment : "";
             if (note[0]) {
                 int top = y + (h - 2 * ch - 4) / 2;
                 ugfx_draw_string_elided(s, text_x, top, right - text_x, label, row_fg, ink_bg);
@@ -1368,9 +1411,11 @@ static int activate(int n) {
     }
     if (n < L.cats + acts + pane_visible(&L, 0)) {
         struct gui_app *a; int act;
-        pane_row(item_at(&L, n - L.cats - acts), &a, &act);
+        int item = item_at(&L, n - L.cats - acts);
+        pane_row(item, &a, &act);
         if (a) open_app(a);
         else if (act >= 0) wm_system_actions[act].on_select();
+        else return query_len && start_search_open(result_at(item), query);
         return !context_menu_open;
     }
     if (n == L.cats + acts + pane_visible(&L, 0) + 2) {
@@ -1464,9 +1509,21 @@ static void search_clear(void) {
 }
 
 static void query_changed(void) {
-    sel_row = pane_count() > 0 ? 0 : -1;
+    sel_row = step_selectable(0, 1);
     scroll = 0;             // a new list is read from its top
     start_menu_damage();
+}
+
+// THE SELECTION STAYS where the arrows put it when it still takes one --
+// the index can arrive mid-way through a person's arrowing.
+void start_menu_refresh(void) {
+    if (!start_menu_open) return;
+    if (query_len && (sel_row < 0 || !selectable(sel_row))) {
+        int to = sel_row > 0 ? step_selectable(sel_row, -1) : -1;
+        sel_row = to >= 0 ? to : step_selectable(0, 1);
+    }
+    start_menu_damage();
+    WM_REDRAW();
 }
 
 // KEEP THE SELECTION ON SCREEN. The arrows move a LIST index and the
@@ -1488,6 +1545,15 @@ int start_menu_key(int key, uint8_t mods) {
     // THE FIELD'S OWN EDITING CHORDS: Ctrl+A/C/X/V and the word moves are
     // the text field's, as in every search box.
     if ((mods & KEY_MOD_CTRL) && !(mods & (KEY_MOD_ALT | KEY_MOD_SUPER))) {
+        // CTRL+ENTER ON A SUM opens Calculator; Enter alone copies the answer.
+        const struct ss_item *on = query_len && sel_row >= 0 ? result_at(sel_row) : 0;
+        if ((key == '\n' || key == '\r') && on && on->kind == SS_SUM) {
+            struct gui_app *c = gui_app_by_id(GUI_SHOW_STARTMENU, "calculator");
+            if (c) open_app(c);
+            start_menu_close();
+            WM_REDRAW();
+            return 1;
+        }
         int k = key >= 'A' && key <= 'Z' ? key + 32 : key;
         if (k == 'a' || k == 'c' || k == 'x' || k == 'v' || k == 0x01 || k == 0x03 ||
             k == 0x18 || k == 0x16 || k == KEY_ARROW_LEFT || k == KEY_ARROW_RIGHT) {
@@ -1525,7 +1591,8 @@ int start_menu_key(int key, uint8_t mods) {
             scroll_to_selection(&L);
             int first = 0;
             pane_visible(&L, &first);
-            int row = sel_row >= 0 ? sel_row : first;
+            int row = sel_row >= 0 ? sel_row : step_selectable(first, 1);
+            if (row < 0) return 1;   // nothing here takes Enter
             int n = L.cats + foot_count() + (row - first);
             if (activate(n)) flash(n);
             WM_REDRAW();
@@ -1537,7 +1604,10 @@ int start_menu_key(int key, uint8_t mods) {
             // wrap a list makes would jump columns.
             if (rows > 0) sel_row = sel_row < 0 ? 0
                                   : sel_row + L.cols < rows ? sel_row + L.cols : sel_row;
-        } else if (rows > 0) sel_row = (sel_row + 1 >= rows) ? 0 : sel_row + 1;
+        } else if (rows > 0) {
+            int to = step_selectable(sel_row + 1, 1);
+            sel_row = to >= 0 ? to : step_selectable(0, 1);
+        }
         scroll_to_selection(&L);
         start_menu_damage();
         WM_REDRAW();
@@ -1546,7 +1616,10 @@ int start_menu_key(int key, uint8_t mods) {
         // A grid's top line goes back to NO selection, where Left and
         // Right move between folders again.
         if (L.cols > 1) sel_row = sel_row - L.cols >= 0 ? sel_row - L.cols : -1;
-        else if (rows > 0) sel_row = (sel_row <= 0) ? rows - 1 : sel_row - 1;
+        else if (rows > 0) {
+            int to = sel_row > 0 ? step_selectable(sel_row - 1, -1) : -1;
+            sel_row = to >= 0 ? to : step_selectable(rows - 1, -1);
+        }
         scroll_to_selection(&L);
         start_menu_damage();
         WM_REDRAW();
@@ -1561,6 +1634,11 @@ int start_menu_key(int key, uint8_t mods) {
                   (key == KEY_PAGE_DOWN ? step : -step);
         if (sel_row < 0) sel_row = 0;
         if (sel_row >= rows) sel_row = rows - 1;
+        if (!selectable(sel_row)) {
+            int dir = key == KEY_PAGE_DOWN ? 1 : -1;
+            int to = step_selectable(sel_row, dir);
+            sel_row = to >= 0 ? to : step_selectable(sel_row, -dir);
+        }
         scroll_to_selection(&L);
         start_menu_damage();
         WM_REDRAW();

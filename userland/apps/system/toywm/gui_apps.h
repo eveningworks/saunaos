@@ -218,6 +218,9 @@ struct gui_apps_set {
 int gui_apps_build(struct gui_apps_set *s);
 // Takes ownership of *s and empties it; the old registry is freed.
 void gui_apps_install(struct gui_apps_set *s);
+// Moves each time a registry is installed: a caller that keeps a
+// `struct gui_app *` keys it on this, since an install frees the old ones.
+uint32_t gui_apps_generation(void);
 void gui_apps_set_free(struct gui_apps_set *s);
 // The GPL switch moved since the last gui_apps_load(): reload, whatever
 // the directory says.

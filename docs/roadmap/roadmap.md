@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 259 | 383 |
+| [The GUI](#the-gui) | 258 | 384 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **685** | **1110** |
+| **Total** | **684** | **1111** |
 <!-- END at-a-glance -->
 
 
@@ -577,9 +577,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-15; `tray:`, `start:`, `taskbar:`):** last shipped: Lock in Start's power row. Next, picked 2026-12-15 from mockups: Start search finds settings and does sums (grouped, Windows 11's shape); the Show-desktop strip, Super+D and Super+1..9 (numbers while Super is held); picture choices for Settings' Start and taskbar layouts (a toolkit widget).
+**Status (2026-12-15; `tray:`, `start:`, `taskbar:`):** last shipped: Start search finds settings and does sums; before it Lock in Start's power row. Next, picked 2026-12-15 from mockups: the Show-desktop strip, Super+D and Super+1..9 (numbers while Super is held); picture choices for Settings' Start and taskbar layouts (a toolkit widget).
 
-- [ ] Start search finds settings and their pages, and answers a sum -- Windows 11's Start search, KRunner's settings and calculator runners
 - [ ] Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek
 - [ ] Super+1..9 open or switch to the Nth taskbar item; Super+A and Super+N open Quick Settings and the bell -- Windows' keys
 - [ ] Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
@@ -590,7 +589,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
 - [ ] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 
-*3 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*4 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

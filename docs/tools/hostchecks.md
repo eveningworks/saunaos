@@ -782,6 +782,12 @@ the rest in the sweep. Each stays a standalone script with its own
   `--positive-control` breaks the key schedule's shift table in a copy
   -- a fault a round trip alone would pass, since a wrong schedule is
   still a permutation.
+- **`uexpr_hostcheck.py`** -- `userland/libs/base/uexpr.c`, the sums Start's
+  search answers, against Python evaluating the same text: known cases
+  (precedence, a right-grouping `^`, `-2^2`, the decimals a double holds,
+  and texts that must not count as a sum -- a bare number, `1/0`, `a-b`)
+  then 5000 random expressions. `--positive-control` drops the precedence
+  of `*` and `/` in a copy.
 - **`heap_hostcheck.py`** -- builds `kernel/lib/heap_core.c` (malloc for
   both rings) with the host gcc and fuzzes it: millions of seeded
   `kmalloc`/`krealloc`/`kfree` steps over a few thousand live,

@@ -502,6 +502,7 @@ Full entries: [`docs/tools/hostchecks.md`](tools/hostchecks.md).
 - `ucue_hostcheck.py` -- Check base/ucue.c and base/uiso.c's raw images -- a CD's .cue sheet and its 2352-byte sectors
 - `udatadir_hostcheck.py` -- Check userland/libs/base/udatadir.c -- where a program's data is written
 - `uemojidata_hostcheck.py` -- The emoji list's parser, search and recents (base/uemojidata.c), on the HOST
+- `uexpr_hostcheck.py` -- Check userland/libs/base/uexpr.c (Start search's sums) against Python's arithmetic, on the HOST
 - `ufatimg_hostcheck.py` -- Check base/ufatimg.c -- FAT12/FAT16 disk images read from memory
 - `ugfx_fill_hostcheck.py` -- Check ugfx's anti-aliased fills against Pillow, on the HOST
 - `ugfx_pix_hostcheck.py` -- Check ugfx_pix's SIMD tiers BYTE FOR BYTE against its C table, on the host

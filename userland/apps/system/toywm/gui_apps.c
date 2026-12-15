@@ -427,7 +427,11 @@ void gui_apps_set_free(struct gui_apps_set *s) {
     k_memset(s, 0, sizeof *s);
 }
 
+static uint32_t g_generation;
+uint32_t gui_apps_generation(void) { return g_generation; }
+
 void gui_apps_install(struct gui_apps_set *s) {
+    g_generation++;
     for (int i = 0; i < gui_app_registry_count; i++) gui_app_entry_free(&g_entries[i]);
     free(g_entries);
     free(gui_app_registry);

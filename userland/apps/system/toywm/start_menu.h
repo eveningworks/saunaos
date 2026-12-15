@@ -61,6 +61,14 @@ enum start_row_kind {
     START_ROW_DESC,
     START_ROW_SEARCH,
     START_ROW_SETTINGS,   // the header's button: opens System Settings
+    // A search's other rows (start_search.h) -- these stay LAST, the draw
+    // takes everything from HEADER on as the result column's: a section's
+    // heading (never hit-tested), a setting or a settings page, a sum's
+    // answer, and the row opening every match in System Settings.
+    START_ROW_HEADER,
+    START_ROW_SETTING,
+    START_ROW_SUM,
+    START_ROW_MORE,
 };
 
 // Walk every row the menu currently DRAWS, in one call per row: the
@@ -134,6 +142,10 @@ int start_menu_hover_at(int mx, int my);
 // which is what makes "the rows it just vacated" declarable by the code
 // that closes it.
 void start_menu_damage(void);
+
+// The search's results moved under the menu (the settings index arrived):
+// selected afresh and redrawn when it is open.
+void start_menu_refresh(void);
 // Where it is, for wm_overlay.h's automatic damage. 0 when it has
 // no rect to report.
 int start_menu_rect(int *x, int *y, int *w, int *h);

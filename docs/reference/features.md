@@ -452,6 +452,12 @@ windows follow the pins. Right-click a window's button (or an app in
 Start) for Pin to taskbar, and a pin for Unpin from taskbar; drag a pin
 to reorder them. The order is kept in `~/.config/start-menu.conf`.
 
+**Start's search** finds apps, settings and their pages, Windows 11's
+shape: a Best match, then Apps, then the first few Settings with the
+page each is on and a row opening every match in System Settings
+(`settings --find`). A sum is answered as the best match -- type
+`1920*1.25` for `= 2400`; Enter copies it, Ctrl+Enter opens Calculator.
+
 **Windows reopen where they were**: each app's size and position, and
 whether it was maximized or snapped, are kept in `~/.config/windows.conf`,
 written when a move, resize, snap or maximize ends and at close. A

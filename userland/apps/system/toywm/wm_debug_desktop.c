@@ -33,6 +33,10 @@ static const char *menu_kind_name(int kind) {
     case START_ROW_APP:      return "app";
     case START_ROW_DESC:     return "desc";
     case START_ROW_SETTINGS: return "settings";
+    case START_ROW_HEADER:   return "header";
+    case START_ROW_SETTING:  return "setting";
+    case START_ROW_SUM:      return "sum";
+    case START_ROW_MORE:     return "more";
     default:                 return "search";
     }
 }

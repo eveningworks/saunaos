@@ -678,6 +678,7 @@ them by title.
 - [x] Quick Settings as capsule toggles with their state in words, Screenshot/Settings/Lock/Power in a header -- GNOME 43's and Plasma 6's
 - [x] The clock opens notifications beside the calendar; the bell leaves the tray, an unread dot by the clock -- GNOME's date menu
 - [x] Edit Quick Settings: hide and reorder the toggles, kept per person -- Windows 11's pencil
+- [x] ~~Start search finds settings and their pages, and answers a sum -- Windows 11's Start search, KRunner's settings and calculator runners~~ DONE 2026-12-15
 
 ### Accessibility
 

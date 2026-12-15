@@ -669,6 +669,9 @@ static void on_open(struct uapp *a) {
 // the tray calendar's "Date & time settings..." passes system.timezone.
 // A NAME, not a page title, so renaming a page cannot break the link.
 static const char *g_open_setting;
+// `--find TEXT`: opened with TEXT in the find box, as Start's
+// "open them in System Settings" row asks.
+static const char *g_open_find;
 
 static int group_of_setting(const char *name) {
     for (int i = 0; i < g_setting_count; i++) {
@@ -707,6 +710,16 @@ static void on_size(int *w, int *h) {
             uui_sidebar_select_id(&g_tree, NODE_ADAPTERS);
         if (g_open_setting && !strcmp(g_open_setting, "remotedesktop"))   // set_remote.c's
             uui_sidebar_select_id(&g_tree, NODE_REMOTE);
+        // FOUND BEFORE THE FIRST PAGE OPENS, so the page shown is the
+        // first match rather than the default one, waiting on a pause in
+        // typing that is not coming.
+        if (g_open_find) {
+            uui_textbox_set_text(&g_search, g_open_find);
+            search_changed();
+            g_search_open_at = 0;
+            g_search_target = -1;
+            if (g_app) uapp_set_tick(g_app, SETTINGS_TICK_MS);
+        }
         if (g_node_count > 0) navigate(uui_sidebar_selected_id(&g_tree));
     }
     // Font-derived, so HERE rather than in main(): ugfx_char_h() is 0
@@ -723,7 +736,8 @@ static void on_size(int *w, int *h) {
 }
 
 int main(int argc, char **argv) {
-    if (argc > 1) g_open_setting = argv[1];
+    if (argc > 2 && !strcmp(argv[1], "--find")) g_open_find = argv[2];
+    else if (argc > 1) g_open_setting = argv[1];
     uui_sidebar_init(&g_tree, 0, 0, 0, 0, g_nodes, 0);
     g_tree.bg = UUI_ROLE(panel_bg);
     g_tree.fg = UUI_ROLE(text);
