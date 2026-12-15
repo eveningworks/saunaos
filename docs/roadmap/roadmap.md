@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 249 | 380 |
+| [The GUI](#the-gui) | 258 | 380 |
 | [Hardware](#hardware) | 132 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **676** | **1106** |
+| **Total** | **685** | **1106** |
 <!-- END at-a-glance -->
 
 
@@ -573,6 +573,20 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] The CRT effect fullscreen at 1080p: Classic 54 -> 32 ms a frame on the ASUS (2026-11-02); the warp gather and glow are left
 
 *50 done -- [roadmap-done.md](roadmap-done.md#desktop-visual-polish)*
+
+### Taskbar and desktop shell
+
+**Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
+
+- [ ] Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek
+- [ ] Super+1..9 open or switch to the Nth taskbar item; Super+A and Super+N open Quick Settings and the bell -- Windows' keys
+- [ ] Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
+- [ ] Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
+- [ ] Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both
+- [ ] A file dragged over a taskbar button raises that window after a moment, so the drop lands in it -- Windows' drag-hover
+- [ ] Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
+- [ ] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
+- [ ] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 
 ### Accessibility
 

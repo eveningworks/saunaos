@@ -248,7 +248,7 @@ styles themselves need nothing.
 Put on the roadmap 2026-10-06 (not scheduled). Each window carries a desktop number (or "all"),
 a switch hides one set and shows another, and the taskbar lists only the
 current desktop's windows, which is Windows 11's default. Ctrl+Super+
-Left/Right is Windows' binding. Alt+Tab, still unbuilt, should then
+Left/Right is Windows' binding. Alt+Tab should then
 answer "this desktop" first.
 
 ### Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere
@@ -258,6 +258,42 @@ costs nothing per frame; on virtio-gpu and a bare framebuffer the
 compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
+
+### Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek
+
+Put on the roadmap 2026-12-15. Windows has Win+D and the sliver right of the clock (hover peeks, click toggles); KDE has Meta+D and a Peek at Desktop widget. Minimize-all with a remembered set, so a second press restores exactly those windows -- and a window opened in between cancels the restore, as on Windows. The strip is visible, so a mockup first.
+
+### Super+1..9 open or switch to the Nth taskbar item; Super+A and Super+N open Quick Settings and the bell -- Windows' keys
+
+Put on the roadmap 2026-12-15. The WM's Super keys today are the arrows, Z, L, Space, period, Ctrl+T and `shortcuts.conf`'s launchers. Windows: Win+1..9 starts the Nth taskbar item or cycles its windows; KDE: Meta+1..9 the same. Pins count first, then unpinned buttons, in the taskbar's own order. Super+A and Super+N need nothing new: the Quick Settings card and the bell's card exist.
+
+### Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
+
+Put on the roadmap 2026-12-15. Windows: `ITaskbarList3::SetProgressValue/SetProgressState` (normal, paused, error, indeterminate) and an overlay icon; KDE: the job tracker (`KJob` through `kuiserver`) and the Unity LauncherEntry D-Bus API's progress and count. Here, a `win_proto` request from the window's owner; the compositor draws a bar under the button. `taskbar_badge_rect()` already draws a count for a grouped button, which a badge from the app would share. First users: File Manager operations, Software and System Update downloads, DOS snapshots.
+
+### Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
+
+Put on the roadmap 2026-12-15. Windows' Jump Lists show recent and pinned files per app plus its tasks; KDE's task manager shows Recent Files (from the activity manager) and the `.desktop` entry's `[Desktop Action]`s. `data/wm/applications/README.md` already has `Actions=`, but as verbs for a file the app Handles; an app-level action (New window, New private tab) needs a way to tell the two apart. Recent files need a per-app recent list -- Start's `desktop.start.recent` is apps, not files.
+
+### Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both
+
+Put on the roadmap 2026-12-15. The taskbar ignores the middle button today. Both Windows and KDE open a new instance on middle-click and Shift+click; KDE lets middle-click be configured (close, minimize).
+
+### A file dragged over a taskbar button raises that window after a moment, so the drop lands in it -- Windows' drag-hover
+
+Put on the roadmap 2026-12-15. On Windows, a drag held over a taskbar button for about a second restores and raises that window, so a file can be dropped into an app that was behind; dropping on the button itself is refused. `wm_dnd.c` owns the drag; it needs a hover timer over the taskbar.
+
+### Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
+
+Put on the roadmap 2026-12-15. KDE's panels sit on any edge, auto-hide, or let windows cover them; Windows 10 had all four edges, Windows 11 is bottom only but kept auto-hide. Auto-hide changes the work area (maximize and snap) and needs an edge hot zone that survives a fullscreen app. A side edge also needs a vertical button layout.
+
+### Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
+
+Put on the roadmap 2026-12-15. Windows: Win+V, with pinned items and an off-by-default setting; KDE: Klipper in the tray. The compositor already brokers the clipboard (for remoted), so it can keep the last N text and image copies. Off by default, and never kept for a field marked as a password -- both systems skip those.
+
+### Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
+
+Put on the roadmap 2026-12-15. KDE puts plasmoids on the desktop itself, each a small app placed and resized there; Windows 11 instead opens a separate Widgets board (Win+W). The KDE shape fits SaunaOS better, as ring-3 clients the compositor keeps below every window. A large track: placement, persistence and a widget API.
 
 ### Accessibility
 
