@@ -1542,9 +1542,12 @@ def main():
         if adv and adv["shown"]:
             mark = len(drain(dbg))
             click(adv["x"] + adv["w"] // 2, adv["y"] + min(adv["h"], 40) // 2)
-            dbg.settle()
-            time.sleep(0.5)
-            adv2 = advanced_toggle(dbg, mark)
+            adv2 = None
+            for _ in range(10):   # until the app reports the card open
+                dbg.settle()
+                adv2 = advanced_toggle(dbg, mark)
+                if adv2 and adv2["open"]:
+                    break
             ctl = controls(dbg, mark)
             inside = {n: c for n, c in ctl.items()
                       if "update." in n and adv2 and
@@ -1556,9 +1559,12 @@ def main():
             if adv2 and adv2["open"]:   # put it back: the open state is remembered
                 mark = len(drain(dbg))
                 click(adv2["x"] + adv2["w"] // 2, adv2["y"] + adv2["head"] // 2)
-                dbg.settle()
-                time.sleep(0.4)
-                adv3 = advanced_toggle(dbg, mark)
+                adv3 = None
+                for _ in range(10):   # until the app reports it closed
+                    dbg.settle()
+                    adv3 = advanced_toggle(dbg, mark)
+                    if adv3 and not adv3["open"]:
+                        break
                 check("...and a click on its header closes it again",
                       adv3 is not None and adv3["open"] == 0, f"{adv3}")
 
