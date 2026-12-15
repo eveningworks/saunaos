@@ -19,6 +19,8 @@
 #include "scheduler.h"
 #include "futex.h"   // futex_wake_addr() -- a thread's clear_tid at exit
 #include "process.h"
+#include "panic.h"     // sys_exit()'s refusal of an unarmed legacy exit
+#include "spinlock.h"  // spin_cpu_index(), for the same
 #include "pipe.h"
 #include "signal_abi.h" // PGID_NEW -- SYS_SPAWN's three-way group argument
 #include "signal.h"  // signal_send(), signal_send_group() -- SYS_KILL is a signal now
@@ -89,11 +91,21 @@ int sys_exit(struct syscall_ctx *c) {
         // normally; isr_common's epilogue resumes whatever
         // scheduler_on_exit() picked, via g_next_kernel_rsp.
         scheduler_exit_group(code);
-    } else {
+    } else if (process_context_is_armed()) {
         // Legacy path (process.c's process_context_exit()) --
         // doesn't return.
         syscall_process_exit_cleanup(vmm_current_pml4());
         process_context_exit(code);
+    } else {
+        // **NO PID AND NOTHING ARMED: A THREAD WHOSE SLOT WAS FREED UNDER
+        // IT.** process_context_exit() would restore a context nobody
+        // saved -- RIP 0, RSP 0, a double fault that names nothing. Its
+        // slot may already be someone else's, so it is not killed either.
+        panic_begin();
+        klog_printf(KLOG_ERR "PANIC: exit(%d) from ring 3 with no pid and no legacy "
+                    "context, core %u\n", code, spin_cpu_index());
+        scheduler_orphan_report("the exiting thread's slot");
+        panic_finish();
     }
     return 0;
 }

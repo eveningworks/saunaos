@@ -68,6 +68,11 @@ void process_context_exit(int code) __attribute__((noreturn));
 // is true.
 void process_context_recover(void) __attribute__((noreturn));
 
+// Says what slot_free() last recorded for the slot this core runs
+// (scheduler.c): a ring-3 caller with no pid and nothing armed is a
+// thread whose slot was freed under it.
+void scheduler_orphan_report(const char *why);
+
 
 // --- the legacy loader's kernel stack (kernel/kstack.h) ---------------
 //

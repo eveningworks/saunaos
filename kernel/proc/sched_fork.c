@@ -997,8 +997,10 @@ int scheduler_spawn_group(const char *path, const char *argv, size_t argv_len,
     int slot = spawn_from_fs(path, argv, argv_len, pipe_idx, stdin_desc, stderr_desc,
                               env, pgid, parent_pml4);
     if (slot < 0) return 0;
-
-    // Clear any events left over from the previous tenant of this slot.
-    // Doing it at spawn rather than at reap is what makes this the only
-    return procs[slot].pid;
+    int pid = procs[slot].pid;
+    // Published a moment ago, so 0 means freed under the spawn -- and its
+    // thread may be running on another core with no pid (bugs.md, the
+    // boot double fault). Read once: the caller is told 0 either way.
+    if (!pid) slot_free_report(slot, path);
+    return pid;
 }

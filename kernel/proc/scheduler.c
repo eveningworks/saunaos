@@ -287,8 +287,12 @@ void slot_unclaim(int slot) {
 
 // THE ONE WAY A SLOT BECOMES FREE: its pid goes with it, so no lookup can
 // find a reused slot under the pid of what was there before.
-void slot_free(int slot) {
+void __attribute__((noinline)) slot_free(int slot) {
     int pid = procs[slot].pid;
+    procs[slot].ext->free_site = (uintptr_t)__builtin_return_address(0);
+    procs[slot].ext->free_pid  = pid;
+    procs[slot].ext->free_core = (int)spin_cpu_index();
+    procs[slot].ext->free_ns   = clocksource_now_ns();
     if (procs[slot].fd_holds)   // a frame abandoned with a hold: that description never closes
         klog_printf(KLOG_ERR "sched: pid %d freed holding %u open-file description(s)\n",
                     pid, (unsigned)procs[slot].fd_holds);
@@ -308,6 +312,27 @@ void slot_free(int slot) {
     procs[slot].kthread = 0;
     procs[slot].pin_bsp = 0;
 }
+
+// What slot_free() recorded for `slot`, said with `why`.
+void slot_free_report(int slot, const char *why) {
+    if (slot < 0 || slot >= g_slots_ready) {
+        klog_printf(KLOG_ERR "sched: %s -- slot %d, no such slot\n", why, slot);
+        return;
+    }
+    const struct sched_slot_ext *e = procs[slot].ext;
+    if (!e->free_site) {
+        klog_printf(KLOG_ERR "sched: %s -- slot %d (state %d, claimed %d, pid %d) was never freed\n",
+                    why, slot, (int)procs[slot].state, (int)procs[slot].claimed, procs[slot].pid);
+        return;
+    }
+    klog_printf(KLOG_ERR "sched: %s -- slot %d (state %d, claimed %d, pid %d) was freed "
+                "as pid %d by %p on core %d, %llu us ago\n",
+                why, slot, (int)procs[slot].state, (int)procs[slot].claimed,
+                procs[slot].pid, e->free_pid, (void *)e->free_site, e->free_core,
+                (unsigned long long)((clocksource_now_ns() - e->free_ns) / 1000));
+}
+
+void scheduler_orphan_report(const char *why) { slot_free_report(current_index, why); }
 
 void scheduler_test_set_last_pid(int pid) { g_last_pid = pid; }
 

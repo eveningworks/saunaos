@@ -113,6 +113,14 @@ struct sched_slot_ext {
     // the process writes no crash report. Zero (report) for every new
     // program; a fork copies it.
     uint8_t no_crash_report;
+    // The last slot_free() of this slot: its caller, the pid it freed,
+    // the core and when -- for slot_free_report(), when a thread still
+    // runs on a slot that was freed under it (bugs.md, the boot double
+    // fault). Survives the free and is overwritten by the next one.
+    uintptr_t free_site;
+    int       free_pid;
+    int       free_core;
+    uint64_t  free_ns;
 };
 
 struct sched_process {
@@ -665,6 +673,7 @@ void proc_name_from_path(char *dst, int cap, const char *path);
 int slot_claim(void);
 void slot_unclaim(int slot);
 void slot_free(int slot);
+void slot_free_report(int slot, const char *why);   // what the last slot_free() recorded
 int is_thread(int idx);
 int leader_index(int idx);
 // The slot holding `pid`, or -1 -- whatever state the slot is in, so a
