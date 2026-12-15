@@ -459,6 +459,14 @@ int cpu16_pm_sreg_to(struct cpu16 *c, int s, uint16_t sel);
 // ...in the program's own protected mode (gpm): loaded from its tables as cpu16_load_sreg() loads it, or
 // -1 for a load that would fault, with nothing changed and no fault raised. Never CS.
 int cpu16_gpm_sreg(struct cpu16 *c, int s, uint16_t sel);
+// ...and its 16-bit far CALL (9A) or JMP (EA) to sel:off, or RETF pop (CA, CB), at c->ip with `next` the
+// instruction after: the interpreter's own transfer without decoding the instruction (jit16_gpm_far()).
+// A fault is raised as the interpreter raises it, at c->ip.
+void cpu16_gpm_far16(struct cpu16 *c, int op, uint16_t sel, uint16_t off, uint16_t pop, uint32_t next);
+// ...CS:IP = sel:off for one whose stack work translated code did, when it is the common case -- a
+// present 16-bit code segment, no gate, the same ring, a RETF's (`ret`) rules or a CALL's and JMP's -- 1;
+// else 0 with nothing changed and nothing raised, for cpu16_gpm_far16() to do it whole.
+int cpu16_gpm_cs_to(struct cpu16 *c, int ret, uint16_t sel, uint32_t off);
 
 // IN or OUT of AL, AX or EAX (`w` 0, 1, 2) for translated code, as the interpreter does it: 1 done (a
 // fault the device raised in c->fault), 0 not done -- no ports, or a privilege that reads the TSS's

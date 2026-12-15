@@ -42,6 +42,7 @@ struct jit16_stats {
     uint64_t lookup_miss;       // ...and that went back to the dispatcher
     uint64_t far;               // far transfers and INT n in 16-bit protected mode a block took (jit16_far())
     uint64_t far_declined;      // ...and left to the interpreter: into Windows, to a sentinel, or a fault
+    uint64_t far_direct;        // ...of them the program's own protected mode's, not decoded (jit16_gpm_far*())
     uint64_t far_bop;           // DPMI host stubs' BOPs a 16-bit block ran where a transfer took it (host_stub())
     uint64_t sreg;              // segment loads in w16's own protected mode a block did through jit16_sreg() --
                                 // a 16-bit block's reload of the selector already held not counted

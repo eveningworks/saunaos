@@ -123,10 +123,17 @@ uint32_t jit16_movs(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done)
 // A far transfer or INT n in 16-bit protected mode, as jit16_callout() but its 0 means CS:IP is the
 // target's, for the block to look up; one the interpreter declines (into Windows) is 2, not done.
 uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done);
+// ...the program's own protected mode's 16-bit far CALL and JMP with an immediate target and RETF (n),
+// most of its transfers, with their operands decoded at translation (cpu16_gpm_far16()): `how` the
+// opcode | RETF n's count << 8, `target` sel << 16 | off. Returns as jit16_far(), never 2.
+uint32_t jit16_gpm_far(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done, uint32_t target);
 // ...and the common ones' CS load, their stack work translated: CS:IP = sel:off and (E)SP = sp when sel
 // is a present 16-bit code segment reaching off -- 1 -- else 0, nothing changed, for the block to leave
 // before the instruction. Reads no x87 and runs no program code.
 uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp);
+// ...and the program's own protected mode's, through cpu16_gpm_cs_to() (`ret`: a RETF's rules); 0 refused,
+// nothing changed, for the block to do it whole through jit16_gpm_far().
+uint32_t jit16_gpm_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp, uint32_t ret);
 
 // A SEGMENT LOAD in w16's own protected mode -- MOV, POP, LES and its kin -- for translated code, which
 // did the rest of the instruction's work: the selector checked as cpu16_load_sreg() checks it, the

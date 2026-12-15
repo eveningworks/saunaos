@@ -254,6 +254,7 @@ at the end of its topic's file, with its line here.
 - The Tseng ET4000 as built (2026-12-13) -- [dos-design/win311.md](dos-design/win311.md)
 - Windows 3.11's DOS prompt as built (2026-12-14) -- [dos-design/win311.md](dos-design/win311.md)
 - Windows 3.11's idle call passed idle, as built (2026-12-14) -- [dos-design/win311.md](dos-design/win311.md)
+- Windows 3.11's speed, round 4: real work, as built (2026-12-15) -- [dos-design/win311.md](dos-design/win311.md)
 - The JIT switch as built (2026-12-12) -- [dos-design/window.md](dos-design/window.md)
 
 

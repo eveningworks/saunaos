@@ -1030,6 +1030,12 @@ CONTROLS = [
      "gpmjit"),
     ("a reloaded selector is skipped in the program's own tables", "jit16_x86.c", "    if (x->b16 && !x->c->gpm) {",
      "    if (x->b16) {", "gpmjit"),
+    ("a far transfer's stack work in a block keeps the old SP", "jit16.c",
+     "    if (c->jseg_ss_big) c->r[R_SP].e = sp;          // the block's kind of stack: it checked (ss_kind())\n"
+     "    else c->r[R_SP].w = (uint16_t)sp;\n    c->jit->st.far++;\n    c->jit->st.far_direct++;",
+     "    (void)sp;\n    c->jit->st.far++;\n    c->jit->st.far_direct++;", "gpmjit"),
+    ("a far CALL called out of a block pushes no return", "cpu16.c", "    if (op == 0x9A) gpm_call(c, 0, sel, off);",
+     "    if (op == 0x9A) gpm_far(c, sel, off);", "gpmjit"),
     ("a refused load in a block goes on", "jit16.c",
      "        if (cpu16_gpm_sreg(c, s, (uint16_t)sel) < 0) { j->st.sreg_declined++; return 2; }",
      "        if (cpu16_gpm_sreg(c, s, (uint16_t)sel) < 0) { j->st.sreg_declined++; }", "gpmjit"),

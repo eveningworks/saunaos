@@ -17,6 +17,8 @@
 ;    dispatcher enters the next one, whose prologue has no base for DS: the block after it loads its own
 ;    on the way in (b->reseg), or would read through none
 ;  - a 16-bit loop reloading ONE selector each pass while its entry moves halfway: every load reads the table
+;  - 16-bit far transfers in a hot loop -- a far CALL and RETF 2, the same through a 286 call gate, a JMP FAR --
+;    the routine's entry moved halfway: each reads the table (jit16_gpm_far_to(), the gate jit16_gpm_far())
 ;  - a translated load of a selector marked not present on the last pass: one #NP, at that MOV
 ;  - OUT and IN in a hot loop, CMOS's index then its data (jit16_port()), immediate and DX forms
 ;  - first, in real mode, REP MOVSB over overlapping bytes: down by one (each byte read before it is
@@ -36,6 +38,8 @@ SEL_MOV16 equ 30h                       ; 16-bit data, the same
 SEL_RTN equ 38h                         ; 32-bit code, moved from rtn_a to rtn_b
 SEL_ALT equ 40h                         ; 32-bit data, moved to bump desc_gen
 SEL_NP equ 48h                          ; 32-bit data, marked not present on np32's last pass
+SEL_RTN16 equ 50h                       ; 16-bit code, moved from rtn16_a to rtn16_b
+SEL_GATE16 equ 58h                      ; a 286 call gate to SEL_RTN16:0
 N equ 200
 NS equ 1000                             ; swap32's passes: its four blocks become hot one after another
 
@@ -99,6 +103,10 @@ start:  mov ah, 4Ah
         mov eax, [cs_lin]
         add eax, rtn_a
         mov si, gdt + SEL_RTN
+        call set_lin
+        mov eax, [cs_lin]
+        add eax, rtn16_a
+        mov si, gdt + SEL_RTN16
         call set_lin
         mov eax, [cs_lin]
         add eax, gdt
@@ -432,6 +440,11 @@ pm16:   mov ax, SEL_D16
         call same16
         cmp bx, N / 2 * 1 + N / 2 * 3
         jne back16
+
+        mov word [es:cur], s_far16      ; 16-bit far CALL, a gate's, RETF 2 and JMP FAR, the entry moved halfway
+        call far16
+        cmp dx, N / 2 * 2 * 1 + N / 2 * 2 * 2 + N
+        jne back16
         mov word [es:cur], s_ok
 
 back16: mov ax, SEL_D16                 ; 64 KiB, 16-bit, before PE goes
@@ -488,6 +501,34 @@ same16: xor bx, bx
         jnz .l
         ret
 
+; DX = N passes of a far CALL and a gate's CALL (each AX: 1, then 2 once the entry moved) and a JMP FAR's 1.
+far16:  xor dx, dx
+        mov cx, N
+.l:     push word 0                     ; RETF 2's
+        call SEL_RTN16:0
+        add dx, ax
+        push word 0
+        call SEL_GATE16:0
+        add dx, ax
+        jmp SEL_C16:.j
+.j:     inc dx
+        cmp cx, N / 2 + 1
+        jne .n
+        push dx
+        mov eax, [es:cs_lin]
+        add eax, rtn16_b
+        mov si, gdt + SEL_RTN16
+        call set_lin16
+        pop dx
+.n:     dec cx
+        jnz .l
+        ret
+
+rtn16_a: mov ax, 1
+        retf 2
+rtn16_b: mov ax, 2
+        retf 2
+
 ; The GDT entry at SI based at EAX, through ES.
 set_lin16:
         mov [es:si + 2], ax
@@ -516,6 +557,8 @@ gdt:    dq 0
         dw 000Fh, 0, 9A00h, 0040h       ; 38h: 32-bit code, at rtn_a then rtn_b
         dw 000Fh, 0, 9200h, 0040h       ; 40h: 32-bit data, 16 bytes, moved
         dw 000Fh, 0, 9200h, 0040h       ; 48h: 32-bit data, 16 bytes, made not present
+        dw 000Fh, 0, 9A00h, 0000h       ; 50h: 16-bit code, at rtn16_a then rtn16_b
+        dw 0, SEL_RTN16, 8400h, 0       ; 58h: a 286 call gate to 50h:0, DPL 0, no parameters
 gdt_end:
 idt:    dq 0
         dw trap1, SEL_C32, 8E00h, 0     ; 01h: single-step, a 386 interrupt gate
@@ -557,4 +600,5 @@ s_swap  db "GPMJIT: DS switched between two segments in a hot loop", 13, 10, "$"
 s_np    db "GPMJIT: #NP from a translated segment load", 13, 10, "$"
 s_io    db "GPMJIT: OUT and IN translated", 13, 10, "$"
 s_same  db "GPMJIT: one selector reloaded while its entry moves, 16-bit", 13, 10, "$"
+s_far16 db "GPMJIT: 16-bit far transfers to a moved code entry", 13, 10, "$"
 s_movs  db "GPMJIT: REP MOVSB over overlapping bytes", 13, 10, "$"

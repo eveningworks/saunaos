@@ -431,7 +431,13 @@ static const uint8_t *gpm_entry(struct cpu16 *c, uint16_t sel) {
         limit = c->ldt.limit;
     }
     if (at + 7 > limit) return 0;
-    return cpu16_linear_ptr(c, base + at, 8);
+    uint32_t lin = base + at, p;
+    // In one page (a table 8-aligned, as every one is): the TLB's frame, without pg_span()'s walk.
+    if (c->pg && (lin & 0xFFF) <= 0xFF8 && !g_bounce_live && !pg_xlate(c, lin, 0, 0, &p)) {
+        const uint8_t *h = cpu16_phys_ptr(c, p, 8);
+        if (h) return h;
+    }
+    return cpu16_linear_ptr(c, lin, 8);
 }
 
 // A descriptor's base and limit (G applied), and its type byte's S bit and type.
@@ -3157,6 +3163,34 @@ int cpu16_step(struct cpu16 *c) {
 // long after it. Translated code never runs with TF set (jit16_run()), so it has nothing to hold back.
 void cpu16_jit_step(struct cpu16 *c) {
     step(c);
+    c->trap_skip = 0;
+}
+
+int cpu16_gpm_cs_to(struct cpu16 *c, int ret, uint16_t sel, uint32_t off) {
+    const uint8_t *e = (sel & 0xFFFC) && !g_bounce_live ? gpm_entry(c, sel) : 0;
+    if (!e || (e[5] & 0x98) != 0x98 || (e[6] & 0x40)) return 0;   // a present 16-bit code segment, no gate
+    unsigned dpl = e[5] >> 5 & 3, rpl = sel & 3u, conf = e[5] & 4;
+    // gpm_ret_target()'s rules at the same ring, gpm_code_ok()'s for a CALL or JMP.
+    if (ret ? rpl != c->cpl || (conf ? dpl > rpl : dpl != rpl) : conf ? dpl > c->cpl : dpl != c->cpl || rpl > c->cpl)
+        return 0;
+    if (off > gd_limit(e)) return 0;
+    gpm_set_cs(c, e, sel, off);
+    return 1;
+}
+
+void cpu16_gpm_far16(struct cpu16 *c, int op, uint16_t sel, uint16_t off, uint16_t pop, uint32_t next) {
+    if (g_bounce_live) cpu16_pg_commit(c);
+    c->fault_cs = c->sreg[S_CS];                   // a fault is this instruction's, as step_insn() sets it
+    c->fault_ip = c->ip;
+    c->fault_sp = c->r[R_SP].e;
+    c->ip = next;                                  // what a CALL pushes
+    if (op == 0x9A) gpm_call(c, 0, sel, off);
+    else if (op == 0xEA) gpm_far(c, sel, off);
+    else gpm_ret(c, 0, pop);
+    if (g_bounce_live) {
+        if (c->fault) pg_drop();
+        else cpu16_pg_commit(c);
+    }
     c->trap_skip = 0;
 }
 

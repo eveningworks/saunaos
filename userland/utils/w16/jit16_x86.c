@@ -960,11 +960,12 @@ static int supported16(const struct jop *o, int real) {
 // then goes on from: far CALL and JMP, direct and through memory, RETF, IRET, and INT n and INT3 where
 // `intr` only delivers -- in 32-bit code INT n and INT3 alone. A direct one into a thunk is left out at
 // once, as jit16_far() would decline it. THE PROGRAM'S OWN PROTECTED MODE's (gpm) go the same way in
-// code of either size, the interpreter doing each whole: WIN386's IRETs, RETFs, far CALLs and INTs.
+// code of either size, the interpreter doing each whole -- WIN386's IRETs and INTs -- but for 16-bit
+// code's far CALL and JMP to an immediate and RETF (n), Windows' own, which pm_far() does as its own.
 static int pm_far_op(const struct jx *x, const struct jop *o) {
     const struct cpu16 *c = x->c;
     if (x->real) return 0;
-    if (c->gpm) {                                            // all of them the interpreter's (jit16_far())
+    if (c->gpm) {                                            // pm_far() says which it does itself
         // dispatch-ok: the far transfers, a set the 386 fixed in 1985.
         switch (o->op) {
         case 0x9A: case 0xEA: case 0xCA: case 0xCB: case 0xCF: case 0xCC: case 0xCD: return 1;
@@ -1269,7 +1270,8 @@ static void leave_on_status(struct jx *x) {
     }
 }
 
-static void callout_to(struct jx *x, uint32_t next, uint32_t arg, callout_fn *fn) {
+// The call-out; `five`: with a fifth argument, `extra` in r8d (jit16_gpm_far()'s target).
+static void callout_emit(struct jx *x, uint32_t next, uint32_t arg, int five, uint32_t extra, const void *fn) {
     struct em *e = &x->e;
     spill(x);
     x->fpu_live = 0;                                          // the interpreter may have parked it
@@ -1279,10 +1281,15 @@ static void callout_to(struct jx *x, uint32_t next, uint32_t arg, callout_fn *fn
     b1(e, 0xBE); b4(e, next);                                 // mov esi, next
     b1(e, 0xBA); b4(e, arg);                                  // mov edx, op (or a MOVS's shape)
     b1(e, 0x49); b1(e, 0x8D); b1(e, 0x8F); b4(e, x->insn);    // lea rcx, [r15 + index]: done, not counted
+    if (five) { b1(e, 0x41); b1(e, 0xB8); b4(e, extra); }    // mov r8d, extra
     b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)fn);  // mov rax, jit16_callout (or jit16_movs)
     b1(e, 0xFF); b1(e, 0xD0);                                 // call rax
     b1(e, 0x49); b1(e, 0xC7); b1(e, 0xC7); b4(e, (uint32_t)-(int32_t)x->insn);   // mov r15, -index
     leave_on_status(x);
+}
+
+static void callout_to(struct jx *x, uint32_t next, uint32_t arg, callout_fn *fn) {
+    callout_emit(x, next, arg, 0, 0, (const void *)fn);
 }
 
 // AN ACCESS THAT TOUCHES A DEVICE'S WINDOW (check_tail()): the whole instruction handed to the
@@ -1484,12 +1491,17 @@ static void far_exit(struct jx *x, int cs_r) {
 // new CS:IP, else to the dispatcher. RETF, and far CALL and JMP, of a 16-bit operand do their stack
 // work here and leave CS's load to jit16_far_to() (sel in esi, off in edx, the new (E)SP in ecx),
 // before the instruction if it refuses; the rest -- IRET and INT n, which change FLAGS, and the 66
-// forms -- are the interpreter's from inside the block (jit16_far()).
+// forms -- are the interpreter's from inside the block (jit16_far()). THE PROGRAM'S OWN PROTECTED MODE
+// does the same for 16-bit code's direct CALL and JMP and RETF (n), CS's load through its tables
+// (jit16_gpm_far_to()); one that refuses -- a gate, another ring, a fault -- goes on in the block through
+// jit16_gpm_far(), the interpreter's transfer without its decoding. Its other far transfers, and any
+// from 32-bit code, are jit16_far()'s.
 static int pm_far(struct jx *x, const struct jop *o) {
     struct em *e = &x->e;
     struct loc l = { 0, OFF_IP, 0 };
     int op = o->op, call = op == 0x9A || (op == 0xFF && o->reg == 3);
-    if (!o->o16 || op == 0xCF || op == 0xCC || op == 0xCD || x->c->gpm) {
+    int gpm = x->c->gpm;                                     // the program's own: its common four, 16-bit
+    if (!o->o16 || op == 0xCF || op == 0xCC || op == 0xCD || (gpm && (op == 0xFF || !x->b16))) {
         callout_to(x, x->next, 0, jit16_far);
     } else {
         if (op == 0xCA || op == 0xCB) {
@@ -1524,10 +1536,23 @@ static int pm_far(struct jx *x, const struct jop *o) {
         if (call || op == 0xCA || op == 0xCB) { b1(e, 0x44); b1(e, 0x89); b1(e, 0xC1); }   // mov ecx, r8d: SP
         else op1(e, 2, 0x8B, RCX, &sp);                      // mov ecx, [esp]: a JMP's, as it is
         b1(e, 0x48); b1(e, 0x89); b1(e, 0xDF);               // mov rdi, rbx
-        b1(e, 0x48); b1(e, 0xB8); b8(e, (uint64_t)(uintptr_t)jit16_far_to);   // mov rax, jit16_far_to
+        if (gpm) { b1(e, 0x41); b1(e, 0xB8); b4(e, op == 0xCA || op == 0xCB); }   // mov r8d, RETF?
+        b1(e, 0x48); b1(e, 0xB8);                            // mov rax, jit16_far_to (jit16_gpm_far_to)
+        b8(e, (uint64_t)(uintptr_t)(gpm ? (const void *)jit16_gpm_far_to : (const void *)jit16_far_to));
         b1(e, 0xFF); b1(e, 0xD0);                            // call rax
         b1(e, 0x85); b1(e, 0xC0);                            // test eax, eax
-        jcc32(x, 0x4);                                       // jz: the interpreter's, nothing changed
+        if (gpm) {
+            // Refused -- a gate, another ring, a fault to raise -- the whole transfer without decoding,
+            // in the block: SP stands, a CALL's pushes went only below it.
+            b1(e, 0x0F); b1(e, 0x85); b4(e, 0);              // jnz: done
+            uint32_t done = pos(e) - 4;
+            uint32_t how = (uint32_t)op | (op == 0xCA ? (o->imm & 0xFFFF) << 8 : 0);
+            callout_emit(x, x->next, how, 1, (uint32_t)o->sel << 16 | (o->imm & 0xFFFF),
+                         (const void *)jit16_gpm_far);
+            patch32(e, done, pos(e));
+        } else {
+            jcc32(x, 0x4);                                   // jz: the interpreter's, nothing changed
+        }
     }
     op1(e, 2, 0x8B, R9, &l);                                 // mov r9d, [ip]
     exit_r9(x, x->insn + 1);

@@ -86,7 +86,7 @@ replace `dirname(dirname(__file__))`, whose depth is now per folder.
 | Diagnose | `panic_resolve.py` (**never hand-roll `nm`**), `acpi_dump.py`, `aml_walk.py`, `QMPSession.hmp()` (**the one oracle the guest cannot fake**), `pixel_probe.py`, `iso_guard.py` |
 | Does it actually SOUND right? | `audio_loopback_test.py` -- records the G6 back on line in; needs the cable patched in |
 | Check an implementation against a FOREIGN one | `libc_diff.py`, `uimg_codec_hostcheck.py`, `usnd_hostcheck.py`, `midi_hostcheck.py` (vs FluidSynth), `hash_hostcheck.py`, `divti3_hostcheck.py`, `regex_hostcheck.py`, `umd_hostcheck.py`, `ugfx_text_hostcheck.py`, `utext_hostcheck.py`, `utween_hostcheck.py`, `term_scheme_hostcheck.py`, `teapot_hostcheck.py` (vs a float surface) |
-| Measure | `idle_cpu.py` (quote DIFFERENCES only), `timer_bench.py` (a timer configuration, idle and under load), `sys_bench.py` (a syscall, a context switch, read/write by size), `cpu16_bench.py` (w16's CPU on 32-bit code, MIPS on the host), `loc.py`, `dup_scan.py` (copy-paste; a REPORT, never a gate), `ping_rtt.py`, `latency_under_io.py`, `fs_isolation.py`, `frame_balance.py` |
+| Measure | `idle_cpu.py` (quote DIFFERENCES only), `timer_bench.py` (a timer configuration, idle and under load), `sys_bench.py` (a syscall, a context switch, read/write by size), `cpu16_bench.py` (w16's CPU on 32-bit code, MIPS on the host), `wfw_bench.py` (real work under WfW in the DOS layer, host seconds), `loc.py`, `dup_scan.py` (copy-paste; a REPORT, never a gate), `ping_rtt.py`, `latency_under_io.py`, `fs_isolation.py`, `frame_balance.py` |
 | Disk images, from the host | `seed_disk.py`, `install_grub.py` (also `boot_medium()`), `tfs3_writer.py`, `mkpart_test.py`, `fetch_wad.py`, `fetch_soundfont.py` |
 | Generated data | `gen_version.sh`/`set_version.sh`, `gen_kconfig.sh`, `genttf.py`, `gen_kbs.py`, `gen_cursors.py`, `gen_icons.py`, `gen_imgdata.py`, `gen_audio.py`, `gen_music.py`, `gen_sf2.py`, `gen_mp3_tables.py`, `gen_signames.py`, `gen_bootwords.py`, `genrelocs.py`, `gen_syms.py`, `build_conf.py`, `gen_modalias.py`, `gen_decisions_index.py`, `gen_commands_index.py`, `gen_next_up.py`, `fetch_ca_bundle.py` |
 | The repo itself | `backup_repo.sh` -- run before ANY change to the repo's identity or history |
@@ -643,6 +643,7 @@ Full entries: [`docs/tools/bench.md`](tools/bench.md).
 - `timer_bench.py` -- Measure what a timer configuration costs and buys, on one booted build
 - `vblank_pacing.py` -- Whether toywm's frames land on the vblank, measured on a machine whose
 - `vnc_latency.py` -- How long a VNC viewer waits for the screen to answer -- a number for
+- `wfw_bench.py` -- How long real work under Windows for Workgroups 3.11 takes w16's DOS layer, on the host
 
 ### `tools/build/` -- what the Makefile and releases call: seed_disk, tfs3_writer, versions
 

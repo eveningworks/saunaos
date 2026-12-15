@@ -722,9 +722,10 @@ static int run_file(int argc, char **argv) {
     if (js && jit_stats) printf("jit %llu IN and OUT done in a block\n", (unsigned long long)js->ports);
     if (js && jit_stats) printf("jit %llu wait loops passed idle\n", (unsigned long long)js->waits);
     if (js && jit_stats)
-        printf("jit %llu far transfers in 16-bit protected mode taken in a block, %llu left to the interpreter, "
-               "%llu host stubs run in a block\n",
-               (unsigned long long)js->far, (unsigned long long)js->far_declined, (unsigned long long)js->far_bop);
+        printf("jit %llu far transfers in 16-bit protected mode taken in a block (%llu without decoding), %llu left to the "
+               "interpreter, %llu host stubs run in a block\n",
+               (unsigned long long)js->far, (unsigned long long)js->far_direct, (unsigned long long)js->far_declined,
+               (unsigned long long)js->far_bop);
     if (js && jit_stats)
         printf("jit %llu segment loads in protected mode loaded by a block (a selector held already not counted), %llu left to the interpreter\n",
                (unsigned long long)js->sreg, (unsigned long long)js->sreg_declined);

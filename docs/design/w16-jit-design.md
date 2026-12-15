@@ -956,6 +956,53 @@ the TB; this follows it.
   while its entry moves, #NP at a translated load, OUT then IN of CMOS,
   POPF setting TF, and REP MOVSB over overlapping bytes both ways.
 
+### Windows' own far transfers in a block -- BUILT 2026-12-15
+
+Real work under WfW (WinTach through WIN386, `tools/bench/wfw_bench.py`)
+makes a far transfer about every 16 instructions: 84 million in its run,
+98% of them 16-bit far CALL and JMP to an immediate and RETF (n) at the
+same ring -- Win16 code calling across its segments. Each was the
+interpreter's whole (`jit16_far()`): the decode, a fetch window made
+again for the new CS, the stack through `mem()`, the descriptor through
+`pg_span()`. With the segment loads they were over half the host's time.
+
+- **QEMU's shape**: a far CALL or RETF is a helper call with the operands
+  decoded at translation (`helper_lcall_protected()`,
+  `helper_lret_protected()`), then `lookup_and_goto_ptr`. SaunaOS goes a
+  step further for the common case, as it does in w16's own protected
+  mode: the block does the stack work.
+- **Built** (`jit16_x86.c`'s `pm_far()`): in a 16-bit block of the
+  program's own protected mode those four do their pops and pushes
+  inline, then `jit16_gpm_far_to()` loads CS through
+  `cpu16_gpm_cs_to()` -- the entry read from the table at every transfer,
+  as a 386 reads it, and only a present 16-bit code segment at the same
+  ring accepted, by `gpm_ret_target()`'s and `gpm_code_ok()`'s rules.
+  Anything else -- a call gate, another ring, a fault to raise -- is
+  refused with nothing changed (a CALL's pushes went only below SP), and
+  the block goes on through `jit16_gpm_far()`: `cpu16_gpm_far16()`, the
+  interpreter's `gpm_call()`, `gpm_far()` or `gpm_ret()` with the
+  operands the translator decoded, a fault raised at the instruction.
+  Its target comes in a fifth argument (`callout_emit()`, r8d). Far
+  transfers from 32-bit blocks, through memory, IRET and INT n stay
+  `jit16_far()`'s.
+- **Two smaller costs found on the way**: `jseg_of()` returned its
+  12-byte struct assembled through the stack, and the reload stalled on
+  store forwarding -- 74% of its samples on one instruction; it writes
+  through a pointer now. `gpm_entry()` reads an entry that lies in one
+  page through the TLB, not `pg_span()`'s walk.
+- **Measured** on the dev host (`wfw_bench.py`, best of 2, against
+  e01d0945a): 12.26 s to 8.52 s (-30%) -- not decoding 11%, the stall
+  and the entry read 6%, the inline stack work 13%. The memory digest
+  is the old build's in every run.
+- **Left** (roadmap): the segment loads (61 million of 66 million name
+  another selector, so there is no reload to skip), the jump cache's
+  lookup after every transfer, and LODS and STOS in 16-bit code called
+  out.
+- **Tested** by `gpmjit.asm`'s new step (a far CALL with RETF 2, the same
+  through a 286 call gate, a JMP FAR, the routine's entry moved halfway),
+  two positive controls, both red: SP not written back by the inline
+  path, and a CALL done as a JMP by the called-out one.
+
 ## The oracle
 
 Every stage keeps the interpreter as the reference:

@@ -135,32 +135,32 @@ static int tab_alloc(struct jit16 *j, uint32_t size) {
     return 0;
 }
 
-// Selector `sel` as translated 16-bit code reaches it, from descriptor `d`: a data or code segment
-// inside the arena, its reach cut where the arena ends (the interpreter takes an access past it and
-// decides).
-static struct cpu16_jseg jseg_of(const struct cpu16 *c, const struct cpu16_desc *d) {
-    struct cpu16_jseg g = { 0, 0, 0 };
+// Selector `sel` as translated 16-bit code reaches it, from descriptor `d`, into `g`: a data or code
+// segment inside the arena, its reach cut where the arena ends (the interpreter takes an access past it
+// and decides). INTO A POINTER, NOT RETURNED: the 12-byte struct came back assembled through the stack,
+// and its reload stalled on store forwarding at every segment load.
+static void jseg_of(const struct cpu16 *c, const struct cpu16_desc *d, struct cpu16_jseg *g) {
+    g->k = g->rend = g->wend = 0;
     // An expand-down segment keeps no reach: its accesses leave the block for the interpreter's check.
-    if (!d || !c->lin || (d->kind != D_DATA && d->kind != D_CODE) || (d->flags & CPU16_DF_DOWN)) return g;
+    if (!d || !c->lin || (d->kind != D_DATA && d->kind != D_CODE) || (d->flags & CPU16_DF_DOWN)) return;
     if (c->pg && (d->flags & CPU16_DF_LIN)) {
         // Under paging the base is LINEAR and reaches anywhere: the block's TLB probe makes it an arena offset.
         uint64_t end = (uint64_t)d->limit + 1;
-        g.k = d->lin;
-        g.rend = end > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)end;
-        g.wend = d->kind == D_DATA ? g.rend : 0;
-        return g;
+        g->k = d->lin;
+        g->rend = end > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)end;
+        g->wend = d->kind == D_DATA ? g->rend : 0;
+        return;
     }
     uint64_t k;
     if (d->flags & CPU16_DF_LIN) k = (uint32_t)(d->lin - c->lin_origin);
     else if (d->base && d->base >= c->lin && d->base < c->lin + c->lin_size) k = (uint64_t)(d->base - c->lin);
-    else return g;
-    if (k >= c->lin_size) return g;
+    else return;
+    if (k >= c->lin_size) return;
     uint64_t end = (uint64_t)d->limit + 1;
     if (end > c->lin_size - k) end = c->lin_size - k;
-    g.k = (uint32_t)k;
-    g.rend = (uint32_t)end;
-    g.wend = d->kind == D_DATA ? (uint32_t)end : 0;
-    return g;
+    g->k = (uint32_t)k;
+    g->rend = (uint32_t)end;
+    g->wend = d->kind == D_DATA ? (uint32_t)end : 0;
 }
 
 // `sel` in w16's own protected mode (not real mode's paragraphs, not the program's own tables): its
@@ -171,7 +171,8 @@ static const struct jmemo *memo_of(struct cpu16 *c, uint16_t sel) {
     struct jmemo *m = c->real || c->gpm ? &j->memo_tmp : &j->memo[(sel >> 3) & ((1u << JIT_MEMO_BITS) - 1)];
     if (m == &j->memo_tmp || !m->used || m->sel != sel || m->gen != c->desc_gen) {
         const struct cpu16_desc *d = cpu16_desc_of(c, sel);
-        *m = (struct jmemo){ sel, 1, d && (d->flags & CPU16_DF_BIG), c->desc_gen, d, jseg_of(c, d) };
+        *m = (struct jmemo){ sel, 1, d && (d->flags & CPU16_DF_BIG), c->desc_gen, d, { 0, 0, 0 } };
+        jseg_of(c, d, &m->g);
     }
     return m;
 }
@@ -186,7 +187,7 @@ static void jseg_fill(struct cpu16 *c, int s) {
         return;
     }
     const struct cpu16_desc *d = cpu16_seg(c, s);
-    c->jseg[s] = jseg_of(c, d);
+    jseg_of(c, d, &c->jseg[s]);
     if (s == S_SS) c->jseg_ss_big = d && (d->flags & CPU16_DF_BIG);
 }
 
@@ -848,6 +849,31 @@ uint32_t jit16_far(struct cpu16 *c, uint32_t next, uint32_t op, uint64_t done) {
         return 1;
     jseg_sync(c);
     return 0;
+}
+
+uint32_t jit16_gpm_far(struct cpu16 *c, uint32_t next, uint32_t how, uint64_t done, uint32_t target) {
+    struct jit16 *j = c->jit;
+    c->steps += done;
+    j->st.run_insns += done;
+    uint64_t dropped = j->st.invalidated + j->st.flushes;
+    cpu16_gpm_far16(c, (int)(how & 0xFF), (uint16_t)(target >> 16), (uint16_t)target, (uint16_t)(how >> 8), next);
+    if (c->fault || c->exited) { j->st.far_declined++; return 1; }   // run, and counted (jit16_callout())
+    j->st.far++;
+    j->st.far_direct++;
+    // As jit16_far()'s program's own protected mode: on wherever it went, the lookup keyed on all of it.
+    if (c->cut || j->st.invalidated + j->st.flushes != dropped || (c->flags & F_TF)) return 1;
+    jseg_sync(c);
+    return 0;
+}
+
+uint32_t jit16_gpm_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp, uint32_t ret) {
+    if (!cpu16_gpm_cs_to(c, (int)ret, (uint16_t)sel, off)) return 0;
+    if (c->jseg_ss_big) c->r[R_SP].e = sp;          // the block's kind of stack: it checked (ss_kind())
+    else c->r[R_SP].w = (uint16_t)sp;
+    c->jit->st.far++;
+    c->jit->st.far_direct++;
+    jseg_sync(c);                        // CS's, and every one's if the load moved desc_gen
+    return 1;
 }
 
 uint32_t jit16_far_to(struct cpu16 *c, uint32_t sel, uint32_t off, uint32_t sp) {

@@ -22,6 +22,30 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   prints what it translated and where blocks stopped: 829 MIPS, 100% of
   the instructions translated (2026-11-15). `--rev` stages the JIT only
   where that revision has it.
+- **`wfw_bench.py`** -- how long REAL WORK under Windows for Workgroups
+  3.11 takes the DOS layer, ON THE HOST: WinTach 1.0 (1992: a word
+  processor's, CAD program's, spreadsheet's and paint program's drawing
+  through GDI) started by WIN through WIN386 from the reference VM's own
+  C:\WINDOWS, as `dos16_check run` (`tools/dev/dos16_build.py`'s -O2
+  build, or `--exe` builds to compare, interleaved, best of `--runs`).
+  Neither is in the repo: `../saunaos-other/win311-vm/win311.img`
+  (mtools) and `../saunaos-other/benchmarks/wintach/files`. THE NUMBER IS
+  HOST SECONDS for the work (the run to its end less the boot run alone),
+  NOT WinTach's RPM: with no wall clock the machine is a fixed 100 MIPS,
+  so the RPM never moves with the host. A run whose Overall box holds no
+  score is a FAIL. The host's `time()` is pinned through `LD_PRELOAD` --
+  the RTC reads it, and a run that saw another second differs from there
+  on -- so every run is deterministic and prints its memory digest;
+  builds given in ONE invocation must agree, or it is a FAIL (a speed-up
+  that changed what the guest did; a build counting one step more per
+  transfer looked 7% faster and failed). The fixture is copied afresh
+  each invocation, so digests compare within one, never across. `--perf`
+  adds `perf`'s flat split (`cpu-clock`; translated code shows as
+  `[translated]`); a call graph wants `perf record --user-callchains -g`
+  and a frame-pointer build, as a plain `-g` is refused at
+  `perf_event_paranoid` 2. `--png` keeps the final picture. The dev
+  host, 2026-12-15: 12.26 s -> 8.52 s with Windows' own far transfers in
+  a block. A measurement, so in no runner.
 - **`vblank_pacing.py`** -- whether toywm's frames land on the vblank,
   on a machine whose display says where the beam is (Intel; it SKIPS
   (77) elsewhere): drags a Notepad window by its title bar with `guictl
