@@ -61,6 +61,8 @@ KTEST("kthread", "a kernel thread runs at ring 0, sleeps, wakes and is freed") {
     KTEST_ASSERT(blocked);
     KTEST_ASSERT(k_strcmp(info.name, "[ktest]") == 0);
     KTEST_ASSERT_EQ(info.ppid, 0);
+    KTEST_ASSERT(info.flags & PROC_INFO_F_KTHREAD);   // what init's "everyone else" skips
+    KTEST_ASSERT_EQ(info.exe_ino, 0);
 
     // No signal reaches it, SIGKILL included.
     KTEST_ASSERT_EQ(signal_send(pid, SIGTERM), 0);

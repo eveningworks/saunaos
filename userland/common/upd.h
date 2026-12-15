@@ -130,6 +130,8 @@ struct upd_plan {
     uint64_t done_bytes;
     int      at_boot;             // the set will finish at the next boot
     int      kernel_installed;    // a new kernel is in /boot: a restart is needed to run it
+    int      reboot_required;     // UPDATE_REBOOT_REQUIRED_PATH: the kernel or a loaded
+                                  // module changed, so a soft restart is not enough
     int      failed;
     char     error[160];          // why the whole run stopped, or ""
 };

@@ -57,15 +57,18 @@ static struct rect g_r[CTLS];
 static int g_rows_shown;            // app rows that fit the screen
 static int g_hot = -1, g_pressed = -1;
 
-static const char *const NAME[LEAVE_ACTIONS] = { "Restart", "Shut down", "Exit to shell", "Sign out" };
-static const char *const ANYWAY[LEAVE_ACTIONS] = { "Restart anyway", "Shut down anyway", "Exit anyway",
-                                                   "Sign out anyway" };
-static const char *const DOING[LEAVE_ACTIONS] = { "restarting", "shutting down", "exiting to the shell",
-                                                  "signing out" };
-static const char *const THEN[LEAVE_ACTIONS] = {
+static const char *const NAME[LEAVE_ALL] = { "Restart", "Shut down", "Exit to shell", "Sign out",
+                                             "Restart programs", "Restart desktop" };
+static const char *const ANYWAY[LEAVE_ALL] = { "Restart anyway", "Shut down anyway", "Exit anyway",
+                                               "Sign out anyway", "Restart anyway", "Restart anyway" };
+static const char *const DOING[LEAVE_ALL] = { "restarting", "shutting down", "exiting to the shell",
+                                              "signing out", "restarting", "restarting the desktop" };
+static const char *const THEN[LEAVE_ALL] = {
     "Then the computer restarts.", "Then the computer shuts down.",
     "Then SaunaOS returns to the text shell.",
     "Then the login screen comes back.",
+    "Then the programs restart. The computer keeps running.",
+    "Then the desktop restarts.",
 };
 
 // --- the apps ------------------------------------------------------------
@@ -92,7 +95,8 @@ static void perform(void) {
     if (g_dry) {
         wm_logf("leave: would %s%s%s\n", g_action == LEAVE_RESTART ? "restart"
                 : g_action == LEAVE_SHUTDOWN ? "shut down" : g_action == LEAVE_SIGNOUT ? "sign out"
-                : "exit to the shell",
+                : g_action == LEAVE_SOFT_RESTART ? "restart the programs"
+                : g_action == LEAVE_DESKTOP ? "restart the desktop" : "exit to the shell",
                 into && g_action == LEAVE_RESTART ? " into " : "",
                 into && g_action == LEAVE_RESTART ? into : "");
         leave_page_cancel();
@@ -119,6 +123,16 @@ static void perform(void) {
         if (uinitctl_shutdown(1) == 0) { wm_setup_hold_shutdown(1); break; }
         if (g_into >= 0) ubootmenu_set_next(0);   // the choice is taken back
         refused("The computer could not restart.");
+        break;
+    case LEAVE_SOFT_RESTART:
+        if (uinitctl_soft_restart() == 0) { wm_setup_hold_shutdown(1); break; }
+        refused("The programs could not restart.");
+        break;
+    case LEAVE_DESKTOP:
+        leave_page_cancel();
+        wm_exit_code = INITCTL_EXIT_RESTART;
+        wm_exit_requested = 1;
+        wm_compositor_handover(1);   // the next desktop follows: no console between
         break;
     case LEAVE_SIGNOUT:
         leave_page_cancel();
@@ -186,7 +200,7 @@ void leave_page_show(enum leave_action focus) {
     wm_overlay_close_others("leave");
     leave_page_open = 1;
     g_phase = PH_CHOOSE;
-    g_focus = focus;
+    g_focus = focus < LEAVE_ACTIONS ? (int)focus : LEAVE_ACTIONS;   // no disc of its own: Cancel
     g_into = -1;
     g_note[0] = 0;
     g_hot = g_pressed = -1;
@@ -269,13 +283,12 @@ static void layout(void) {
         g_r[C_ROW0 + i] = (struct rect){ (W - rw) / 2, y, rw, rh };
     y += u() * 2;
     int cw = btn_w("Cancel");
-    if (g_phase == PH_STUCK) {
-        int aw = btn_w(ANYWAY[g_action]), both = cw + u() + aw;
-        g_r[C_CANCEL] = (struct rect){ (W - both) / 2, y, cw, btn_h() };
-        g_r[C_ANYWAY] = (struct rect){ (W - both) / 2 + cw + u(), y, aw, btn_h() };
-    } else {
-        g_r[C_CANCEL] = (struct rect){ (W - cw) / 2, y, cw, btn_h() };
-    }
+    // CANCEL NEVER MOVES: it is under the pointer of whoever went for it
+    // while the apps were closing, and "anyway" appearing in its place
+    // made that click end the apps unasked.
+    g_r[C_CANCEL] = (struct rect){ (W - cw) / 2, y, cw, btn_h() };
+    if (g_phase == PH_STUCK)
+        g_r[C_ANYWAY] = (struct rect){ (W + cw) / 2 + u(), y, btn_w(ANYWAY[g_action]), btn_h() };
 }
 
 // --- drawing ---------------------------------------------------------------------
@@ -338,7 +351,7 @@ static void glyph(struct ugfx_surface *s, int action, int cx, int cy, uint32_t c
         ugfx_fill_rect(s, x + 2 * p + p / 2, y + 3 * p - 1, p * 2, 2, c);
         return;
     }
-    const struct uimg *ico = icon_get(action == LEAVE_RESTART ? "tb-refresh" : "tb-power", sz);
+    const struct uimg *ico = icon_get(action == LEAVE_SHUTDOWN ? "tb-power" : "tb-refresh", sz);
     if (ico) ugfx_blit_tinted(s, cx - ico->w / 2, cy - ico->h / 2, ico->w, ico->h, ico->px, ico->w, c);
 }
 
@@ -414,8 +427,8 @@ static void draw_closing(struct ugfx_surface *s) {
                    DOING[g_action]);
         text_c(s, cx, top + D + u(), t, WHITE);
         k_snprintf(t, sizeof t, "Cancel to go back and save your work, or %s anyway and lose it.",
-                   g_action == LEAVE_RESTART ? "restart" : g_action == LEAVE_SHUTDOWN ? "shut down"
-                   : g_action == LEAVE_SIGNOUT ? "sign out" : "exit");
+                   g_action == LEAVE_SHUTDOWN ? "shut down" : g_action == LEAVE_SIGNOUT ? "sign out"
+                   : g_action == LEAVE_EXIT ? "exit" : "restart");
         text_c(s, cx, top + D + u() * 2 + u() / 2, t, SOFT);
     } else {
         text_c(s, cx, top + D + u(), "Closing apps...", WHITE);

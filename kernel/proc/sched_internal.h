@@ -91,6 +91,7 @@ enum sched_state { SCHED_UNUSED = 0, SCHED_READY, SCHED_RUNNING, SCHED_ZOMBIE, S
 // The heavy per-slot part, allocated with the slot's kernel stack.
 struct sched_slot_ext {
     char exec_path[FS_PATH_MAX];   // see sched_process.ext
+    uint64_t exe_ino;              // exec_path's inode at load: proc_info's exe_ino
     // This process's current directory (scheduler.h's struct sched_cwd).
     // Armed at creation from whatever spawned it, so a child starts
     // where its parent was standing -- the property that makes

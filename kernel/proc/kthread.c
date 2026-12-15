@@ -60,6 +60,7 @@ int kthread_start(const char *name, void (*fn)(void *), void *arg) {
     k_strlcpy(procs[slot].name + k_strlen(procs[slot].name), "]",
               sizeof procs[slot].name - k_strlen(procs[slot].name));
     procs[slot].ext->exec_path[0] = '\0';
+    procs[slot].ext->exe_ino = 0;
     k_memset(&procs[slot].mm, 0, sizeof procs[slot].mm);
     procs[slot].ext->cwd.path[0] = '\0';
     procs[slot].ext->sandbox = 0;

@@ -26,10 +26,18 @@
 // that decides whether the machine boots a side effect
 // (base/ubootrefresh.h). It asks first, saying what is written.
 //
+// PROGRAMS STILL ON THE OLD VERSION after an update installed live are a
+// "Restart needed" tab, first and opened, each with its own Restart (the
+// S2 mockup, 2026-12-15; sysupdate_stale.c). An update that waits for a
+// restart restarts the PROGRAMS, not the machine, unless it installed a
+// kernel or replaces a loaded module (the R1 mockup): Restart now runs the
+// Leave page, which asks every app to close, then a soft restart.
+//
 // THREADS: a check or an install runs on a worker, which owns the plan
 // while it runs and talks to this thread ONLY through uapp_post() and
 // the log queue below. Everything drawn is touched here.
 #include "base/upriv.h"   // an administrator tool: restarted elevated
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,6 +63,9 @@
 #include "base/ugrow.h"
 #include "ui/utheme.h"
 #include "common/upd.h"
+#include "ui/uleave.h"
+#include "ui/uui_scrollview.h"
+#include "sysupdate_stale.h"
 
 enum { EV_LOG = 1, EV_PROGRESS, EV_DONE, EV_WEB };
 enum { JOB_NONE, JOB_CHECK, JOB_APPLY, JOB_TEST, JOB_BOOT };
@@ -62,11 +73,13 @@ enum { JOB_NONE, JOB_CHECK, JOB_APPLY, JOB_TEST, JOB_BOOT };
 enum {
     ID_CHANGE = 1, ID_SERVER_EDIT, ID_TEST, ID_SERVERS,
     ID_TABLE, ID_LOGVIEW, ID_TABS, ID_NOTES, ID_CHECK, ID_MAIN, ID_CHANNEL, ID_DIALOG,
-    ID_CHOICES, ID_BOOTBAR,
+    ID_CHOICES, ID_BOOTBAR, ID_STALE,
 };
 // What the two dialogs answer.
 enum { DLG_CANCEL = 1, DLG_USE, DLG_WAIT, DLG_BACK, DLG_BOOT };
-enum { PAGE_NOTES, PAGE_FILES, PAGE_LOG, PAGE_COUNT };
+// The tab strip shows PAGE_STALE only while a program is stale: it is then
+// pointed at g_tab_list itself, else one entry on (g_tab_off).
+enum { PAGE_STALE, PAGE_NOTES, PAGE_FILES, PAGE_LOG, PAGE_COUNT };
 
 // What the window is showing, which decides the heading and the buttons.
 enum view {
@@ -180,10 +193,22 @@ static int g_web_on;
 static char *g_notes_md;            // a copy: the worker frees the plan's
 static unsigned g_notes_gen;
 static char g_files_label[24] = "Files";
+static char g_stale_label[32] = "Restart needed";
 static struct uui_tab g_tab_list[PAGE_COUNT] = {
-    { "What's new", 0, 0 }, { g_files_label, 0, 0 }, { "Log", 0, 0 },
+    { g_stale_label, 0, 0 }, { "What's new", 0, 0 }, { g_files_label, 0, 0 }, { "Log", 0, 0 },
 };
 static struct uui_tabs g_tabs;
+static int g_tab_off = 1;           // 0 while the Restart needed tab is shown
+static int g_shown_page = PAGE_NOTES;
+// The Restart needed page: the list, in a view that scrolls once it outgrows the page.
+static struct uui_item g_stale_items[] = {
+    { .ops = &uui_actionlist_ops, .widget = &g_stale_list, .id = ID_STALE, .name = "stale",
+      .flags = UUI_FILL_W },
+};
+static struct uui_layout g_stale_col = {
+    .dir = UUI_COLUMN, .items = g_stale_items, .count = 1,
+};
+static struct uui_scrollview g_stale_view;
 
 // Speed, from the bytes done since the install started.
 static unsigned long long g_apply_start_ns;
@@ -236,6 +261,8 @@ static struct uui_item g_page_items[] = {
     { .ops = &uui_table_ops,    .widget = &g_table, .id = ID_TABLE, .name = "files",
       .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1 },
     { .ops = &uui_textview_ops, .widget = &g_log, .id = ID_LOGVIEW, .name = "log",
+      .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1 },
+    { .ops = &uui_scrollview_ops, .widget = &g_stale_view, .name = "staleview",
       .flags = UUI_FILL_W | UUI_FILL_H, .hidden = 1 },
 };
 static struct uui_layout g_page = {
@@ -542,17 +569,35 @@ static const struct uui_webview_host NOTES_HOST = {
 };
 
 static void show_page(struct uapp *a, int page) {
+    if (page < g_tab_off) page = PAGE_NOTES;   // the stale tab is not shown
+    g_shown_page = page;
     g_page_items[1].hidden = page != PAGE_NOTES;
     g_page_items[2].hidden = page != PAGE_FILES;
     g_page_items[3].hidden = page != PAGE_LOG;
-    uui_tabs_select(&g_tabs, page);
+    g_page_items[4].hidden = page != PAGE_STALE;
+    uui_tabs_select(&g_tabs, page - g_tab_off);
     if (a) {
         uui_layout_run(&g_root, 0, 0, uapp_width(a), uapp_height(a));
         uapp_redraw(a);
     }
 }
 
-static void tab_selected(void *ctx, int index) { show_page(ctx, index); }
+static void tab_selected(void *ctx, int index) { show_page(ctx, index + g_tab_off); }
+
+// The stale programs, read again: the tab comes and goes with them, and
+// `open` puts it in front when it has just appeared.
+static void stale_update(struct uapp *a, int open) {
+    int n = stale_refresh(a);
+    int off = n ? 0 : 1;
+    snprintf(g_stale_label, sizeof g_stale_label, "Restart needed (%d)", n);
+    uui_scrollview_content_changed(&g_stale_view);
+    if (off == g_tab_off) return;
+    g_tab_off = off;
+    g_tabs.tabs = g_tab_list + off;
+    g_tabs.count = PAGE_COUNT - off;
+    show_page(a, open && n ? PAGE_STALE : g_shown_page);
+    uapp_log_layout(a, "sysupdate");   // the strip's slots moved (ui/uui_describe.h)
+}
 
 static void set_button(struct uui_button *b, const char *label, int enabled) {
     b->label = label;
@@ -626,13 +671,20 @@ static void refresh(struct uapp *a) {
     case V_RESTART:
         title = "Restart to finish";
         if (g_plan.staged_for_boot && !g_plan.at_boot)
+            snprintf(g_detail_text, sizeof g_detail_text, g_plan.reboot_required
+                     ? "An update is waiting; it goes in while the computer restarts"
+                     : "An update is waiting; it goes in while the programs restart, "
+                       "and the computer keeps running");
+        else if (g_plan.reboot_required || g_plan.kernel_installed)
             snprintf(g_detail_text, sizeof g_detail_text,
-                     "An update is waiting; it is applied while the machine starts");
+                     "%d files downloaded and verified%s. %s, so the computer restarts. "
+                     "Open apps are asked to close first.", g_plan.changed, built,
+                     g_plan.kernel_installed ? "The kernel changed" : "A loaded driver changed");
         else
             snprintf(g_detail_text, sizeof g_detail_text,
-                     "%d files downloaded and verified%s. They are put in place while "
-                     "the machine restarts, because %s", g_plan.changed, built,
-                     g_plan.kernel_installed ? "the kernel changed" : "a library changed");
+                     "%d files downloaded and verified%s. A library changed: they go in while "
+                     "the programs restart, and the computer keeps running. Open apps are asked "
+                     "to close first.", g_plan.changed, built);
         uui_progress_set(&g_bar, 1000);
         if (g_plan.at_boot || g_plan.kernel_installed)
             snprintf(g_amount_text, sizeof g_amount_text, "%s downloaded", total);
@@ -707,6 +759,10 @@ static void refresh(struct uapp *a) {
         set_button(&g_main, g_main_label, g_plan.changed || g_plan.removals);
         break;
     case V_RESTART:                     set_button(&g_main, "Restart now", 1); break;
+    case V_INSTALLED: case V_UPTODATE:
+        if (stale_count()) { set_button(&g_main, "Restart all", 1); break; }
+        set_button(&g_main, "Install", 0);
+        break;
     default:                            set_button(&g_main, "Install", 0); break;
     }
     // Nothing else may run while GRUB is written -- least of all a restart.
@@ -754,6 +810,7 @@ static void job_done(struct uapp *a, int job) {
         refresh(a);
         return;
     }
+    if (job == JOB_CHECK || job == JOB_APPLY) stale_update(a, job == JOB_APPLY);
     if (job == JOB_CHECK) {
         upd_server_get(g_server, sizeof g_server);   // an old .../stable may have been split
         g_want[0] = '\0';
@@ -1088,6 +1145,14 @@ static void on_widget(struct uapp *a, int id, int reason) {
         uapp_redraw(a);
         return;
     }
+    if (id == ID_STALE) {
+        if (reason == UUI_REASON_RELEASE && g_stale_list.fired_row >= 0) {
+            stale_fired(a);
+            uapp_set_tick(a, 50);   // stale_tick() watches the app it asked to close
+        }
+        refresh(a);
+        return;
+    }
     if (id == ID_CHOICES) {
         if (reason == UUI_REASON_PRESS) uui_dialog_focus(&g_dlg, &g_choices_item);
         uapp_redraw(a);
@@ -1107,6 +1172,19 @@ static void on_widget(struct uapp *a, int id, int reason) {
     }
 }
 
+// THROUGH THE LEAVE PAGE, so every app is asked to close (and may say
+// no); straight to init only when no desktop answers.
+static void restart_now(void) {
+    sys_sync();
+    int full = g_plan.reboot_required || g_plan.kernel_installed;
+    int rc = full ? uleave_restart() : uleave_soft_restart();
+    ulogf("sysupdate: %s restart through the desktop: %d\n", full ? "full" : "soft", rc);
+    if (rc < 0 && errno == ENXIO) {
+        if (full) uinitctl_shutdown(1);
+        else uinitctl_soft_restart();
+    }
+}
+
 static void on_action(struct uapp *a, int code) {
     switch (code) {
     case ID_CHANGE:      open_server(a); break;
@@ -1118,7 +1196,12 @@ static void on_action(struct uapp *a, int code) {
         if (g_view == V_CHECKING || g_view == V_INSTALLING) g_cancel = 1;
         else if (g_view == V_AVAILABLE) start_job(a, JOB_APPLY);
         else if (g_view == V_WAITING) { g_go_back = 1; start_job(a, JOB_APPLY); }
-        else if (g_view == V_RESTART) { sys_sync(); uinitctl_shutdown(1); }
+        else if (g_view == V_RESTART) restart_now();
+        else if ((g_view == V_INSTALLED || g_view == V_UPTODATE) && stale_count()) {
+            stale_restart_all(a);
+            uapp_set_tick(a, 50);
+            refresh(a);
+        }
         break;
     }
 }
@@ -1127,8 +1210,9 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
     if (uui_dialog_is_open(&g_dlg)) return;
     // Ctrl+PgUp/PgDn steps the tabs, as in the Terminal.
     if ((mods & KEY_MOD_CTRL) && (key == KEY_PAGE_UP || key == KEY_PAGE_DOWN)) {
-        int step = key == KEY_PAGE_DOWN ? 1 : PAGE_COUNT - 1;
-        show_page(a, (g_tabs.selected + step) % PAGE_COUNT);
+        int n = PAGE_COUNT - g_tab_off;
+        int step = key == KEY_PAGE_DOWN ? 1 : n - 1;
+        show_page(a, (g_tabs.selected + step) % n + g_tab_off);
         return;
     }}
 
@@ -1148,8 +1232,9 @@ static int on_user(struct uapp *a, int kind, int arg) {
 }
 
 static int on_tick(struct uapp *a) {
-    (void)a;
-    return uui_progress_tick(&g_bar);
+    int waiting = stale_tick(a);
+    if (waiting < 0) { stale_update(a, 0); refresh(a); waiting = 0; }
+    return uui_progress_tick(&g_bar) | waiting;
 }
 
 // The open dialog's rects, from the FRAME that placed it. Not on_tick:
@@ -1239,7 +1324,10 @@ int main(int argc, char **argv) {
     }
     // The engine is an optional component (docs/design/software-design.md).
     ulogf("sysupdate: notes drawn by %s\n", g_web_on ? "the web page engine" : "uui_markdown");
-    uui_tabs_init(&g_tabs, g_tab_list, PAGE_COUNT, 0);
+    uui_actionlist_init(&g_stale_list, 0, 0, "Every program runs the newest version.");
+    uui_scrollview_init(&g_stale_view, &g_stale_col);
+    g_stale_view.bg = UUI_ROLE(field_bg);   // the page white, as the other tabs'
+    uui_tabs_init(&g_tabs, g_tab_list + g_tab_off, PAGE_COUNT - g_tab_off, 0);
     g_tabs.on_select = tab_selected;
     show_page(0, PAGE_NOTES);
     uui_focus_init(&g_focus, g_focusables, (int)(sizeof g_focusables / sizeof g_focusables[0]));

@@ -825,6 +825,7 @@ static int check_run(const char *base, struct upd_plan *p, const struct upd_hook
                        p->built[0] ? p->built : "no date", mv, mb[0] ? ", " : "", mb);
 
     p->staged_for_boot = exists(UPDATE_PENDING_PATH, 0) == 1;
+    p->reboot_required = exists(UPDATE_REBOOT_REQUIRED_PATH, 0) == 1;
     compare_kernel(p, h);
     char *rec = read_whole(UPD_INSTALLED_PATH);
     for (int i = 0; i < p->count; i++) {
@@ -1217,6 +1218,32 @@ static int write_pending(struct upd_plan *p, const struct upd_hooks *h) {
 
 static int apply_run(struct upd_plan *p, const struct upd_hooks *h);
 
+// A module the running kernel has loaded: its code is in the kernel, which
+// a soft restart keeps, so replacing the file needs the machine restarted.
+static int loaded_module(const char *path) {
+    const char *base = strrchr(path, '/');
+    size_t n = base ? strlen(++base) : 0;
+    if (strncmp(path, "/lib/modules/", 13) || n < 4 || strcmp(base + n - 3, ".ko")) return 0;
+    struct query_module m;
+    QUERY_FOREACH(QUERY_MODULE, m, i)
+        if (strlen(m.name) == n - 3 && !strncmp(m.name, base, n - 3)) return 1;
+    return 0;
+}
+
+static void mark_reboot_required(struct upd_plan *p, const struct upd_hooks *h) {
+    int fd = open(UPDATE_REBOOT_REQUIRED_PATH, O_WRONLY | O_CREAT | O_TRUNC);
+    // WITHOUT IT a soft restart would put the new userland under the OLD
+    // kernel: a failure of the update, not a note.
+    if (fd < 0) {
+        p->failed = 1;
+        problem(h, "cannot write %s -- restart the computer, not the programs",
+                UPDATE_REBOOT_REQUIRED_PATH);
+        return;
+    }
+    close(fd);
+    p->reboot_required = 1;
+}
+
 int upd_apply(struct upd_plan *p, const struct upd_hooks *h) {
     if (lock_take(p, h) != 0) { log_close(); return -1; }
     int rc = apply_run(p, h);
@@ -1229,6 +1256,7 @@ static int apply_run(struct upd_plan *p, const struct upd_hooks *h) {
     p->done_bytes = 0;
     p->at_boot = 0;
     p->kernel_installed = 0;
+    p->reboot_required = 0;
     p->failed = 0;
     p->error[0] = '\0';
     if (p->staged_for_boot) {
@@ -1333,6 +1361,12 @@ static int apply_run(struct upd_plan *p, const struct upd_hooks *h) {
             set_error(p, h, "the kernel could not be installed -- nothing was changed");
         }
         progress(h, p, kernel);
+    }
+    if (!p->failed && p->at_boot) {
+        int module = 0;
+        for (int i = 0; i < p->count && !module; i++)
+            if (p->files[i].status == UPD_AT_BOOT) module = loaded_module(p->files[i].path);
+        if (p->kernel_installed || module) mark_reboot_required(p, h);
     }
     if (!p->failed && !p->no_record) write_record(p, h);
     sys_sync();

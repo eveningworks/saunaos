@@ -59,6 +59,8 @@ static void set_aside(void) {
 }
 
 void fs_apply_pending_replacements(void) {
+    // A soft restart never gets here with it: init restarts the machine instead.
+    if (fs_exists(UPDATE_REBOOT_REQUIRED_PATH)) fs_delete(UPDATE_REBOOT_REQUIRED_PATH);
     uint64_t size = fs_size(UPDATE_PENDING_PATH);
     // AN EMPTY LIST IS NOTHING PENDING -- and while one exists the updater
     // refuses every update ("restart to finish it first"), so it goes.

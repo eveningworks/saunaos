@@ -175,10 +175,19 @@ failed or cancelled download changes nothing. Then:
   its target, atomically (`SYS_RENAME2`). A program is read whole when it
   starts, so replacing one under a running copy is safe.
 - **Any `/lib` file, or the kernel**: the files stay as `.upd` and are
-  listed in `/var/lib/update/pending`; the **next boot** renames them
-  into place before it starts anything. A running program pages its
+  listed in `/var/lib/update/pending`; the kernel renames them into place
+  at the **next soft restart** (`reboot --soft`, System Update's Restart
+  now) or boot, before anything starts. A running program pages its
   libraries in by path, so replacing one live would mix old code and
   new -- Windows applies in-use files at boot for the same reason.
+  A soft restart restarts every program but not the machine; a new
+  KERNEL, or a replaced module that is loaded, needs the machine, and
+  `update` then writes `/var/lib/update/reboot-required`, which makes
+  `reboot --soft` restart the machine instead.
+
+A program installed live keeps running the old version until it is
+started again: System Update lists those under **Restart needed**, each
+with its own Restart (`docs/design/update-design.md`).
 
 **The kernel** is downloaded to `/var/lib/update/kernel.upd` on the
 root, checked, then copied into `/boot` -- which is writable only for

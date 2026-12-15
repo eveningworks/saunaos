@@ -618,6 +618,11 @@ void scheduler_demo_run(void);
 // start from kernel context is detached, with nobody on the terminal
 // waiting for it (sched_fork.c's spawn_kernel() says why).
 int scheduler_spawn(const char *path, const char *args);
+// While on, every spawn but init's is refused: a SOFT RESTART waits for
+// init to be alone, and the debug console's commands -- started by the
+// kernel, at any moment -- would otherwise never leave it so
+// (SYS_POWEROFF's POWEROFF_SOFT_RESTART). Off again once it is applied.
+void scheduler_spawn_freeze(int on);
 
 // The same, ATTACHED: fd 2 stays on the console with 0 and 1. For a
 // caller that waits on the child from a terminal -- the kernel shell

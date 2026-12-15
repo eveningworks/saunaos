@@ -230,6 +230,8 @@ int scheduler_proc_info(int index, struct proc_info *out) {
     out->delay_disk_ns = out->delay_lock_ns = out->delay_runq_ns = 0;
     out->uid = out->euid = out->gid = out->egid = 0;
     out->session = out->iowatch_hits = 0;
+    out->exe_ino = 0;
+    out->flags = out->reserved_flags = 0;
 
     if (p->state == SCHED_UNUSED) return 1; // a real answer: slot empty
 
@@ -246,8 +248,10 @@ int scheduler_proc_info(int index, struct proc_info *out) {
     out->policy = p->policy;
     out->rt_prio = p->rt_prio;
     k_strlcpy(out->name, p->name, sizeof out->name);
+    if (p->kthread) out->flags |= PROC_INFO_F_KTHREAD;
     int lead = pid_slot(p->tgid);
     if (lead >= 0) {
+        out->exe_ino = procs[lead].ext->exe_ino;
         out->promises = sandbox_promises(procs[lead].ext->sandbox);
         const struct cred *cr = procs[lead].ext->cred;
         out->uid = cred_ruid(cr); out->euid = cred_euid(cr);

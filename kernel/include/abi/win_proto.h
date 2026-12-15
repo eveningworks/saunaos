@@ -1480,10 +1480,16 @@ struct win_popup_pos {
 // desktop -- logind's Reboot() going through the session, never past it:
 // the compositor runs its own Restart, which asks every app to close (and
 // stops if one says no) before init restarts the machine. a:
-// WIN_LEAVE_RESTART. ANSWERED: a = 0 begun, -EPERM a sender not root,
+// WIN_LEAVE_*. ANSWERED: a = 0 begun, -EPERM a sender not root,
 // -EINVAL an unknown a, -EBUSY the person already leaving (apps closing).
 #define WIN_REQ_LEAVE         57
 #define WIN_LEAVE_RESTART     1
+// The same, then INITCTL_SOFT_RESTART: everything above the kernel
+// restarts (System Update's Restart now, after a library update).
+#define WIN_LEAVE_SOFT_RESTART 2
+// The same, then only the compositor restarts, in the same session:
+// System Update's Restart desktop, after an update replaced it.
+#define WIN_LEAVE_DESKTOP     3
 
 // THE TALLEST POPUP THE COMPOSITOR WILL PLACE whole: the work area's
 // height, the screen less the taskbar's band and the margin it keeps --
@@ -1505,8 +1511,10 @@ struct win_popup_pos {
 #define WIN_REQ_NOTICE     39
 // A PROGRAM STARTED FOR A SANDBOXED CLIENT -- a desktop portal's shape (Flatpak's
 // xdg-desktop-portal): the client may not spawn, the compositor may, and
-// starts only what its policy allows. Today one program: /bin/w16, the
-// second Windows program a Win16 one starts (WinExec). The argument
+// starts only what its policy allows. Today two cases: /bin/w16, the
+// second Windows program a Win16 one starts (WinExec); and any one program,
+// no arguments, for a ROOT client -- System Update reopening an app it
+// restarted, as the person at the desktop rather than as root. The argument
 // vector in WIN_TITLE_LEN - 1 byte pieces, a = the argument's index
 // (< WIN_LAUNCH_ARGS) | WIN_LAUNCH_END for the last message, which is
 // ANSWERED: a = the new pid, or a negative errno -- EPERM a program or

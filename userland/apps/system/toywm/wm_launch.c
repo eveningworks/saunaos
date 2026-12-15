@@ -1,15 +1,17 @@
 // WIN_REQ_LAUNCH, the compositor's half: a program started for a client that may not start one
-// (abi/win_proto.h has the contract). THE POLICY IS AN ALLOW-LIST OF ONE, BOTH WAYS: only a w16
-// may ask -- what the asker IS comes from the kernel, never from what it says -- and only /bin/w16
-// with "--" and an existing file is started: a Win16 program starting another
-// (userland/utils/w16/shell16.c). Any other client, a sandboxed parser of hostile input included, is
-// refused before the path is even looked at. A client asks with pieces of each argument; the last
+// (abi/win_proto.h has the contract). THE POLICY IS AN ALLOW-LIST OF TWO, BOTH WAYS -- what the
+// asker IS comes from the kernel, never from what it says: a w16 may start /bin/w16 with "--" and an
+// existing file (a Win16 program starting another, userland/utils/w16/shell16.c); and a ROOT client
+// may start one program, no arguments, as the person at the desktop -- System Update reopening an
+// app it restarted, which as root it could not start as them. Any other client, a sandboxed parser
+// of hostile input included, is refused before the path is even looked at. A client asks with pieces of each argument; the last
 // message starts it and is answered with the pid -- ON A LATER FRAME: the file's check and the spawn
 // wait on the volume, so they run on the spawn thread (wm_spawn.h), and the answer goes when it
 // is done. The asker is parked in its call meanwhile, so nothing else is answered on its ring.
 #include "wm_internal.h"
 #include "wm_spawn.h"
 #include "base/ugrow.h"
+#include "base/upeer.h"
 #include "kapi.h"
 #include "rt/sys.h"
 #include <errno.h>
@@ -69,16 +71,26 @@ static void started(int pid, void *ctx) {
 // The policy, on the frame (a process query, no file); 0 when the spawn
 // thread has it and will answer, else the refusal.
 static int start(int conn, const struct launch_asm *a) {
-    if (!wm_pid_is_program(a->pid, W16_BIN)) return -EPERM;
-    if (a->bad || a->nargs < 3 || strcmp(a->arg[0], W16_BIN) || strcmp(a->arg[1], "--") || a->arg[2][0] != '/')
-        return -EPERM;
+    // w16's rule first: a w16 running as root is still a w16 starting a program.
+    struct upeer peer;
+    int w16 = wm_pid_is_program(a->pid, W16_BIN);
+    int root = !w16 && upeer_of(a->pid, &peer) && peer.euid == 0;
+    if (root) {
+        if (a->bad || a->nargs != 1 || a->arg[0][0] != '/') return -EPERM;
+    } else {
+        if (!w16) return -EPERM;
+        if (a->bad || a->nargs < 3 || strcmp(a->arg[0], W16_BIN) || strcmp(a->arg[1], "--") ||
+            a->arg[2][0] != '/')
+            return -EPERM;
+    }
     char *argv[WIN_LAUNCH_ARGS + 1];
     for (int i = 0; i < a->nargs; i++) argv[i] = (char *)a->arg[i];
     argv[a->nargs] = 0;
     if (!UGROW(g_owed, g_owed_cap, g_nowed + 1)) return -ENOMEM;
     unsigned ticket = ++g_ticket;
     g_owed[g_nowed++] = (struct owed){ conn, ticket };
-    wm_spawn_argv_file(argv, 0, 2, started, (void *)(uintptr_t)ticket);
+    if (root) wm_spawn_argv(argv, 0, started, (void *)(uintptr_t)ticket);
+    else wm_spawn_argv_file(argv, 0, 2, started, (void *)(uintptr_t)ticket);
     return 0;
 }
 

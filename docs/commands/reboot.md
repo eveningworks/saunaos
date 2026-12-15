@@ -6,12 +6,19 @@
 
 ## Synopsis
 
-    reboot [--force] [--poweroff | --entries | --entry <name|number>]
+    reboot [--force] [--soft | --poweroff | --entries | --entry <name|number>]
 
 ## Options
 
 - `--force` -- stop the machine AT ONCE, without asking init to stop the
   services first (systemd's `reboot -f`): for an init that is wedged.
+- `--soft` -- restart everything ABOVE the kernel: init stops it all as
+  for a reboot, the kernel applies an update staged for the boot, and
+  init starts again -- the firmware, GRUB and the kernel's own start are
+  skipped (systemd's `soft-reboot`). When the update installed a kernel
+  or replaces a loaded module (`/var/lib/update/reboot-required`), or
+  something would not stop, the machine restarts instead. Not with
+  `--force`, `--poweroff` or `--entry`.
 - `--poweroff` -- shut down instead.
 - `--entries` -- list the GRUB menu, numbered as GRUB numbers it, with the
   default and any pending one-shot choice marked.

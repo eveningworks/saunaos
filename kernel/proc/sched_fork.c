@@ -361,6 +361,14 @@ static void mm_reset(int slot, uint64_t image_end, uint64_t user_rsp, int exec_s
     mm_lock_reset(&procs[slot].mm);   // a recycled slot starts unlocked
 }
 
+// The program file's identity, read BEFORE its image: a rename over it
+// between the two then reads as replaced (a needless restart offered),
+// never as current. 0 when it cannot be read.
+static uint64_t exe_ino_of(const char *path) {
+    struct fs_stat_info st;
+    return path && fs_stat(path, &st) ? st.ino : 0;
+}
+
 // The loader every caller actually reaches: resolves `#!` first, then
 // loads a real ELF. A script's interpreter may itself be a script, so
 // this loops rather than recursing once -- bounded by SHEBANG_MAX_DEPTH.
@@ -414,12 +422,25 @@ static int build_image(const char *path, const char *argvec, size_t argvec_len,
 // (>= 0) or -1 on any failure (no free slot, missing/unreadable file,
 // `args` too long to fit the one stack page, or the same allocation
 // failures every other ELF-loading path already handles the same way).
+static volatile int g_spawn_frozen;
+static int g_frozen_said;   // one log line per freeze, not per refusal
+
+void scheduler_spawn_freeze(int on) {
+    if (on && !g_spawn_frozen) g_frozen_said = 0;
+    g_spawn_frozen = on;
+}
+
 int spawn_from_fs(const char *path, const char *argvec, size_t argvec_len,
                           int stdout_desc, int stdin_desc, int stderr_desc,
                           const char *env, int want_pgid, uint64_t parent_pml4) {
+    if (g_spawn_frozen && scheduler_current_pid() != scheduler_init_pid()) {
+        if (!g_frozen_said++) klog_printf("spawn: %s refused -- a soft restart is under way\n", path);
+        return -1;
+    }
     int slot = slot_claim();   // BEFORE build_image(), which sleeps
     if (slot < 0) return -1;
 
+    uint64_t ino = exe_ino_of(path);
     uint64_t as = 0, entry = 0, user_rsp = 0, image_end = 0;
     int exec_stack = 0;
     if (build_image(path, argvec, argvec_len, env, &as, &entry, &user_rsp, &image_end,
@@ -547,6 +568,7 @@ int spawn_from_fs(const char *path, const char *argvec, size_t argvec_len,
     // reporting bug that looks like a scheduling one.
     proc_name_from_path(procs[slot].name, sizeof procs[slot].name, path);
     k_strlcpy(procs[slot].ext->exec_path, path ? path : "", sizeof procs[slot].ext->exec_path);
+    procs[slot].ext->exe_ino = ino;
     procs[slot].ext->no_crash_report = 0;   // a new program reports its crash
     procs[slot].cpu_ns = 0;
     // Armed here, at creation, rather than by a separate "set up this
@@ -711,6 +733,7 @@ int scheduler_thread_create(uint64_t entry, uint64_t user_rsp, uint64_t arg,
     k_strlcpy(procs[slot].name, procs[leader].name, sizeof procs[slot].name);
     k_strlcpy(procs[slot].ext->exec_path, procs[leader].ext->exec_path,
               sizeof procs[slot].ext->exec_path);
+    procs[slot].ext->exe_ino = procs[leader].ext->exe_ino;
     // The heap and the cwd belong to the GROUP and are read through the
     // leader (scheduler_current_mm/_cwd). Zeroed rather than copied, so
     // a reader that forgets gets an obvious 0 instead of a second copy
@@ -817,6 +840,7 @@ int scheduler_fork(const uint64_t *regs) {
     k_strlcpy(procs[slot].name, procs[leader].name, sizeof procs[slot].name);
     k_strlcpy(procs[slot].ext->exec_path, procs[leader].ext->exec_path,
               sizeof procs[slot].ext->exec_path);
+    procs[slot].ext->exe_ino = procs[leader].ext->exe_ino;
     procs[slot].cpu_ns = 0;
     k_memcpy(&procs[slot].mm, &procs[leader].mm, sizeof procs[slot].mm);
     mm_lock_reset(&procs[slot].mm);   // ...and the lock this thread holds
@@ -866,6 +890,7 @@ int scheduler_exec(const char *path, const char *argvec, size_t argvec_len,
         klog_printf(KLOG_ERR "exec: refused from thread %d -- only a process may exec\n", procs[me].pid);
         return -EPERM;
     }
+    uint64_t ino = exe_ino_of(path);
     uint64_t as = 0, entry = 0, user_rsp = 0, image_end = 0;
     int exec_stack = 0;
     int brc = build_image(path, argvec, argvec_len, env, &as, &entry, &user_rsp, &image_end,
@@ -904,6 +929,7 @@ int scheduler_exec(const char *path, const char *argvec, size_t argvec_len,
         mmap_drop_exec_stack(&procs[me].mm, as);     // a sandbox outlives exec
     proc_name_from_path(procs[me].name, sizeof procs[me].name, path);
     k_strlcpy(procs[me].ext->exec_path, path ? path : "", sizeof procs[me].ext->exec_path);
+    procs[me].ext->exe_ino = ino;
     procs[leader_index(me)].ext->no_crash_report = 0;   // ...and so does an exec'd one
     // REALTIME ENDS AT EXEC; nice is kept. Init grants RT to a PROGRAM
     // (a service's, or one /etc/realtime.d lists) -- kept, a listed

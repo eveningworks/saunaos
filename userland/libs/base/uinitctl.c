@@ -10,13 +10,13 @@
 // fallback below is for exactly that.
 #define REPLY_MS 2000
 
-int uinitctl_shutdown(int reboot) {
+static int ask_shutdown(uint32_t verb, int reboot) {
     struct uchan_client c;
     if (uchan_client_open(&c, INITCTL_SERVICE) == 0) {
         struct initctl_msg m, reply;
         memset(&m, 0, sizeof m);
         memset(&reply, 0, sizeof reply);
-        m.verb = reboot ? INITCTL_REBOOT : INITCTL_POWEROFF;
+        m.verb = verb;
         int ok = uchan_call(&c, &m, sizeof m, &reply, sizeof reply, REPLY_MS) == 0 &&
                  reply.result == INITCTL_OK;
         uchan_client_close(&c);
@@ -26,6 +26,12 @@ int uinitctl_shutdown(int reboot) {
     sys_poweroff(reboot);
     return -1;
 }
+
+int uinitctl_shutdown(int reboot) {
+    return ask_shutdown(reboot ? INITCTL_REBOOT : INITCTL_POWEROFF, reboot);
+}
+
+int uinitctl_soft_restart(void) { return ask_shutdown(INITCTL_SOFT_RESTART, 1); }
 
 // ONE CLIENT FOR THE LIFE OF THE PROCESS, never one per request: init
 // knows a client by pid and keeps the ring it first mapped, so a reopen

@@ -145,6 +145,16 @@ void splash_shutdown_set(uint32_t flags, const char *line, const char *detail) {
     if (g_active) { shutdown_draw_lines(); redraw_if_ended(); }
 }
 
+void splash_soft_restart(void) {
+    g_shutdown = 0;
+    g_line[0] = g_detail[0] = '\0';
+    if (!g_active) return;
+    g_until = coarse_ticks() + SPLASH_MAX_TICKS;
+    say_at(g_l.detail_y, "", SPLASH_DIM, &g_detail_w);
+    say("Starting SaunaOS...");
+    redraw_if_ended();
+}
+
 void splash_shutdown_get(struct shutdown_status *out) {
     k_memset(out, 0, sizeof *out);
     out->flags = (uint32_t)g_shutdown;

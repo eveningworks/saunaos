@@ -30,6 +30,7 @@ struct uui_actionlist_row {
     char sub[96];
     const char *btn[UUI_ACTIONLIST_BTNS];   // NULL for no button there
     int primary;                            // which button is filled in the accent; -1 none
+    const char *icon;                       // an icon name (icon_get()) left of the text, or NULL
 };
 
 struct uui_actionlist {

@@ -21,6 +21,10 @@
 // through the same cache, so the same flush carries it to GRUB.
 //
 // --entry IS ONE BOOT, and GRUB is what ends it: see base/ubootmenu.h.
+//
+// `--soft` restarts everything ABOVE the kernel (INITCTL_SOFT_RESTART,
+// systemd's soft-reboot): an update staged for the boot goes in, and the
+// firmware, GRUB and the kernel's start are skipped.
 #include "rt/sys.h"
 #include "base/cmd.h"
 #include "base/ubootmenu.h"
@@ -28,7 +32,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define USAGE "reboot [--force] [--poweroff | --entries | --entry <name|number>]"
+#define USAGE "reboot [--force] [--soft | --poweroff | --entries | --entry <name|number>]"
 
 static struct ubootmenu g_menu;
 
@@ -45,16 +49,26 @@ static int list(void) {
 }
 
 int main(int argc, char **argv) {
-    int poweroff = 0, force = 0;
+    int poweroff = 0, force = 0, soft = 0;
     const char *entry = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--poweroff")) poweroff = 1;
         else if (!strcmp(argv[i], "--force")) force = 1;
+        else if (!strcmp(argv[i], "--soft")) soft = 1;
         else if (!strcmp(argv[i], "--entries")) return list();
         else if (!strcmp(argv[i], "--entry") && i + 1 < argc) entry = argv[++i];
         else { cmd_usage(USAGE); return 1; }
     }
-    if (poweroff && entry) { cmd_usage(USAGE); return 1; }
+    if ((poweroff && entry) || (soft && (poweroff || entry || force))) { cmd_usage(USAGE); return 1; }
+
+    if (soft) {
+        if (uinitctl_soft_restart() == 0) {
+            printf("reboot: init is stopping everything, then starts again\n");
+            return 0;
+        }
+        cmd_fail("reboot", 0);
+        return 1;
+    }
 
     if (entry) {
         if (ubootmenu_read(&g_menu, 0) < 0) {

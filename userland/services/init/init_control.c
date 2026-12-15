@@ -246,10 +246,12 @@ int serve_channel(void) {
         else if (m.verb == INITCTL_STATUS) { r = INITCTL_OK; g_hup = 1; }   // a reader: publish now
         else if (m.verb == INITCTL_SESSION) r = sender_is_root(who) ? session_begin(m.name) : INITCTL_REFUSED;
         else if (m.verb == INITCTL_LOCK) r = session_lock(who, m.name);
-        else if (m.verb == INITCTL_REBOOT || m.verb == INITCTL_POWEROFF) {
+        else if (m.verb == INITCTL_REBOOT || m.verb == INITCTL_POWEROFF ||
+                 m.verb == INITCTL_SOFT_RESTART) {
             // ANSWERED FIRST, acted on by the loop: the caller is waiting
             // for this reply, and it is among what the shutdown stops.
-            g_shutdown = m.verb == INITCTL_REBOOT;
+            g_shutdown = m.verb == INITCTL_SOFT_RESTART ? POWEROFF_SOFT_RESTART
+                       : m.verb == INITCTL_REBOOT;
             r = INITCTL_OK;
         }
         else logf1("init: unknown control verb over the channel\n", "");

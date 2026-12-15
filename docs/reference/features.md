@@ -914,6 +914,14 @@ check shows its stages as it runs. Every volume is titled by its label
 and says what it holds -- NTFS, exFAT, ext4, Btrfs and a dozen more,
 mounted or not, recognised by signature as `lsblk -f` does.
 
+**System Update** finishes an update that replaced a library with a
+SOFT RESTART -- every program restarts, the machine does not (`reboot
+--soft`; systemd's soft-reboot) -- and restarts the machine only for a new
+kernel or a loaded driver. A program installed while it ran is listed
+under **Restart needed**, each with its own Restart: an app closes (asked,
+as its X button asks) and opens again, the desktop restarts on its own,
+and changed services restart with the programs.
+
 **Software** adds and removes the system's OPTIONAL COMPONENTS --
 DOOM, the Web page engine (NetSurf) and the Web Browser, the compiler
 and GNU make when the build carries them, Windows 3.x support, the

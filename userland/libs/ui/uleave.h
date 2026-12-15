@@ -15,6 +15,11 @@ extern "C" {
 // root), ENXIO (no desktop is running), EBUSY (the person is already
 // leaving), EINVAL.
 int uleave_restart(void);
+// The same Leave page, then a SOFT restart: everything above the kernel
+// (INITCTL_SOFT_RESTART), which puts an update staged for the boot in.
+int uleave_soft_restart(void);
+// The same, then only the desktop restarts, in the same session.
+int uleave_restart_desktop(void);
 
 #ifdef __cplusplus
 }

@@ -29,6 +29,13 @@
 // A list the boot could not apply whole, set aside so it blocks nothing.
 #define UPDATE_PENDING_FAILED_PATH "/var/lib/update/pending.failed"
 #define UPDATE_STAGED_SUFFIX ".upd"
+// THE UPDATE NEEDS THE MACHINE RESTARTED, not only its programs: written by
+// the updater when it installs a kernel, or replaces a module that is
+// loaded -- Debian's /var/run/reboot-required. A soft restart
+// (INITCTL_SOFT_RESTART) that finds it restarts the machine instead.
+// Deleted by the kernel at boot, which is what it asked for; not under
+// /run, which a boot does not empty.
+#define UPDATE_REBOOT_REQUIRED_PATH "/var/lib/update/reboot-required"
 
 // A file a RUNNING process may page in by path: a library, and a font
 // (ring 3's glyph cache maps its fallback faces). Replacing or removing

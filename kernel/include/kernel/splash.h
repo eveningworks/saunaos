@@ -52,6 +52,10 @@ void splash_key(uint16_t keycode, int down);
 void splash_shutdown_set(uint32_t flags, const char *line, const char *detail);
 void splash_shutdown_get(struct shutdown_status *out);
 int  splash_shutdown_takeover(void);
+// A SOFT RESTART (SYS_POWEROFF's POWEROFF_SOFT_RESTART): the shutdown is
+// over but the machine stays up, so a shutdown screen on display becomes
+// the start-up splash again, for the next desktop to take over.
+void splash_soft_restart(void);
 
 // From vga_present(): acts on a pending Esc, and ends the splash with
 // the log if the compositor has not claimed the screen in time -- a

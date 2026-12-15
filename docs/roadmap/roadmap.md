@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 257 | 386 |
-| [Hardware](#hardware) | 132 | 211 |
+| [The GUI](#the-gui) | 259 | 386 |
+| [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **683** | **1113** |
+| **Total** | **686** | **1113** |
 <!-- END at-a-glance -->
 
 
@@ -587,6 +587,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
 - [ ] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
 - [ ] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
+- [ ] Apps survive a desktop restart: the next compositor adopts the windows -- KWin with Qt 6 (picked for later, 2026-12-15)
+- [ ] Taskbar, Start and tray as their own process, restartable alone -- plasmashell (picked for later, 2026-12-15)
 
 *6 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
@@ -910,6 +912,7 @@ run on, not by order.
 
 - [ ] An update server list fetched from GitHub, with `update.server` as the override
 - [ ] Signed update snapshots: `--publish` signs, `update` verifies against a key in the image -- before any server outside the LAN
+- [ ] Libraries replaced live: mappings hold the inode, TFS3 keeps deleted-but-open files -- Linux (picked for later, 2026-12-15)
 - [ ] Public builds on a server the list names (GitHub Releases or similar)
 - [ ] Install beside another system: keep a disk's partitions and install into its free space -- the installer erases whole disks only
 - [ ] USB mass storage -- `docs/design/usb-storage-design.md`; stages 1, 2, 4, 5 BUILT 2026-10-22, UAS and root-on-a-stick to go

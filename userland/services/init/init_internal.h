@@ -292,7 +292,7 @@ void apply_control(void);
 void write_status(int settled);
 
 // --- init_shutdown.c -------------------------------------------------------
-extern int g_shutdown;                  // -1, or SYS_POWEROFF's argument
+extern int g_shutdown;                  // -1, or SYS_POWEROFF's argument (POWEROFF_SOFT_RESTART too)
 void shutdown_machine(int reboot);
 
 #endif

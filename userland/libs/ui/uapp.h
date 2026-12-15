@@ -821,7 +821,8 @@ int uapp_open_url(struct uapp *a, const char *url);
 
 // A PROGRAM THE COMPOSITOR STARTS for this one, which may not start one itself (a sandbox without
 // `proc`): argv NULL-terminated, argv[0] the program. The compositor's policy decides what it
-// starts (abi/win_proto.h, WIN_REQ_LAUNCH) -- today only a Win16 program, for w16. The pid, or a
+// starts (abi/win_proto.h, WIN_REQ_LAUNCH) -- a Win16 program for w16, and any program (argv[0]
+// alone) for a root client, started as the person at the desktop. The pid, or a
 // negative errno (EPERM refused).
 int uapp_launch(struct uapp *a, char *const argv[]);
 

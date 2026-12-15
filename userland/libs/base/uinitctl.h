@@ -61,11 +61,22 @@ extern "C" {
 // screen must not be a Ctrl+Alt+F2 away from the session's shell -- and
 // their shells again once unlocked. From root or the session's account.
 #define INITCTL_LOCK     8
+// A SOFT RESTART: as INITCTL_REBOOT, but once everything is stopped the
+// kernel applies the staged update and init starts again -- the kernel
+// and the firmware do not (systemd's soft-reboot). A full reboot instead
+// when the update needs one (UPDATE_REBOOT_REQUIRED_PATH) or the kernel
+// refuses.
+#define INITCTL_SOFT_RESTART 9
 
 // The desktop's exit code for SIGN OUT: init ends the session and starts
 // the greeter again. (0 stays "Exit to shell": the desktop stops and the
 // session goes on in the console.)
 #define INITCTL_EXIT_SIGN_OUT 10
+// The DESKTOP's exit code for RESTART ME, NOW (a `User=@session` service's
+// only -- from any other, 11 is EAGAIN as often as not): started again at
+// once, with no backoff and no crash count -- Restart desktop, after an
+// update replaced it. Not a failure, whatever its Restart= says.
+#define INITCTL_EXIT_RESTART  11
 
 // A reply's `result`.
 #define INITCTL_OK        0
@@ -94,6 +105,9 @@ _Static_assert(sizeof(struct initctl_msg) <= UCHAN_SLOT_BYTES,
 // that failed too. `reboot --force` is the one caller that skips init
 // on purpose -- systemd's `reboot -f`.
 int uinitctl_shutdown(int reboot);
+// INITCTL_SOFT_RESTART, the same way: 0 once init has taken it; when init
+// cannot be asked, the machine is restarted outright.
+int uinitctl_soft_restart(void);
 
 // INITCTL_SESSION for `account` (root only; privd after a sign-in): the
 // reply's INITCTL_* result, or -1 when init could not be asked.

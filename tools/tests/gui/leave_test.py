@@ -142,6 +142,8 @@ def run(dbg, qmp, tmp):
     dbg.key("0x0a")   # Enter: the focused Shut down
     check("Shut down asks the two apps to close",
           bool(wait_log(dbg, "asking 2 app(s) to close", 5)))
+    closing = leave(dbg)
+    closing_cancel = control(dbg, "cancel") if closing.get("phase") == "closing" else None
     check("...and, one still open, says so after the wait",
           bool(wait_log(dbg, "1 app(s) did not close", 12)))
     lv = leave(dbg)
@@ -152,6 +154,13 @@ def run(dbg, qmp, tmp):
           str(apps))
     check("...offering Cancel and Shut down anyway",
           {"cancel", "anyway"} <= {c["name"] for c in lv.get("controls", [])}, str(lv)[:160])
+    # A click aimed at Cancel while the apps closed must not land on
+    # "anyway": Cancel keeps its place, and "anyway" appears beside it.
+    stuck_cancel = control(dbg, "cancel")
+    check("Cancel does not move when the page says an app is still open",
+          closing_cancel is not None and stuck_cancel is not None
+          and (closing_cancel["cx"], closing_cancel["cy"]) == (stuck_cancel["cx"], stuck_cancel["cy"]),
+          f"closing {closing_cancel} stuck {stuck_cancel}")
     check("Calculator's window is really gone",
           not any(w["title"] == "Calculator" for w in dbg.windows()))
 

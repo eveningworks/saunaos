@@ -179,7 +179,19 @@ struct proc_info {
     // takes of a filesystem mount's lock while watched, cumulative; 0 for
     // a thread never watched. Took a reserved word's place.
     uint32_t iowatch_hits;
+    // THE PROGRAM FILE'S INODE when it was loaded (fs_stat()'s `ino`), the
+    // leader's; 0 for a kernel thread, or a file system without real
+    // inodes. A path that now names another inode means the program was
+    // REPLACED under it -- Linux's "(deleted)" on /proc/PID/exe, which
+    // needrestart reads. System Update's "Restart needed" list.
+    uint64_t exe_ino;
+    uint32_t flags;      // PROC_INFO_F_*
+    uint32_t reserved_flags;
 };
+
+// A KERNEL THREAD (kernel/kthread.h): no program, no signals. A count of
+// "everything but me" skips it, or it waits for something that never ends.
+#define PROC_INFO_F_KTHREAD 0x1u
 
 // SYS_PROC_INFO's index for "the calling thread" -- /proc/thread-self.
 #define PROC_INFO_SELF (-1)
@@ -189,7 +201,7 @@ struct proc_info {
 // reshuffle, because every offset here is a contract with a ring-3
 // binary. The assert is the thing that notices, so update it
 // deliberately when a field is added and never to make a build pass.
-_Static_assert(sizeof(struct proc_info) == 136,
+_Static_assert(sizeof(struct proc_info) == 152,
                "struct proc_info must grow append-only -- existing fields never move");
 _Static_assert(__builtin_offsetof(struct proc_info, name) == 36,
                "struct proc_info's name must stay where ring-3 binaries expect it");

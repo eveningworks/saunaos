@@ -31,6 +31,8 @@
 #include "proc_info.h"
 #include "string.h"
 #include "query.h"      // query_read() -- QUERY_PROCLIMITS
+#include "fs.h"
+#include "timer.h"      // coarse_ticks()
 
 #define TEST_VADDR 0x9000000000ULL // clear of every uaddr.h region
 
@@ -257,4 +259,28 @@ KTEST("procinfo", "QUERY_PROCLIMITS is the scheduler's own limit and pid space")
     // And the walk the ABI documents ends exactly there.
     struct proc_info info;
     KTEST_ASSERT_EQ(scheduler_proc_info((int)q.max_procs, &info), 0);
+}
+
+// --- the program file's identity (exe_ino) --------------------------------
+//
+// What System Update's "Restart needed" list compares a path against
+// (base/ustale.h): recorded at the spawn, from the file the image came from.
+#define EXE_SPIN_PATH "/tests/spin_test"
+
+KTEST("procinfo", "a spawned process reports its program file's inode") {
+    if (!fs_exists(EXE_SPIN_PATH)) KTEST_SKIP("no " EXE_SPIN_PATH " on this boot");
+    struct fs_stat_info st;
+    KTEST_ASSERT(fs_stat(EXE_SPIN_PATH, &st));
+    int pid = scheduler_spawn(EXE_SPIN_PATH, "600");
+    KTEST_ASSERT(pid > 0);
+    struct proc_info info;
+    int got = scheduler_proc_info_pid(pid, &info);
+    scheduler_kill(pid, 0);
+    int code;
+    uint64_t t0 = coarse_ticks();
+    while (scheduler_poll(pid, &code) == SCHED_POLL_RUNNING && coarse_ticks() - t0 < 200) { }
+    KTEST_ASSERT(got);
+    KTEST_ASSERT(st.ino != 0);
+    KTEST_ASSERT_EQ(info.exe_ino, st.ino);
+    KTEST_ASSERT_EQ(info.flags & PROC_INFO_F_KTHREAD, 0);
 }

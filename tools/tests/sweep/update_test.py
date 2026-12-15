@@ -14,6 +14,10 @@ WHAT IT PROVES, each against an INDEPENDENT reader (`sum`, `cat`,
      staged, listed in /var/lib/update/pending, and the file on disk is
      unchanged -- until the next boot, whose kernel applies it
      ("update: applied 1 staged file") before init starts.
+  4b. A SOFT RESTART puts a staged library in without restarting the
+     machine (`reboot --soft`, INITCTL_SOFT_RESTART): the kernel applies
+     the list, init starts again -- and QEMU, run with -no-reboot, is
+     still running, which a real restart would have ended.
   5. `update --server` persists the address and records it as recent.
  10. CHANNELS, from a server that lists them (GET /channels): an address
      from before the list (".../stable") is split into the server and its
@@ -442,6 +446,28 @@ def main():
              got is not None and got[0] == srv.crc("/lib/libhello.so"), f"sum {got}")
         c.ok("...and the pending list is gone",
              "no such file" in sh.run("cat /var/lib/update/pending"))
+
+        # 4b. the soft restart: the same staging, then `reboot --soft`
+        sh.run("truncate -s 100 /lib/libhello.so")
+        out = sh.run(f"update -y -vv --from {url}", timeout=600)
+        c.ok("a library is staged again", "staged" in out, out.strip()[-200:])
+        out = sh.run("reboot --soft")
+        c.ok("reboot --soft is taken by init", "init is stopping everything" in out, out.strip())
+        log, deadline = "", time.time() + 120
+        while time.time() < deadline:
+            log = sh.run("dmesg", timeout=30)
+            after = log.split("init: soft restart -- starting init again", 1)
+            if len(after) == 2 and "init: startup finished" in after[1]:
+                break
+        after = log.split("poweroff: soft restart", 1)
+        c.ok("the soft restart applies the list and starts init again",
+             len(after) == 2 and "applied 1 staged file" in after[1]
+             and "init: startup finished" in after[1], log.strip()[-400:])
+        c.ok("...without restarting the machine (QEMU runs with -no-reboot)",
+             os.path.exists(pidfile) and os.path.exists(f"/proc/{open(pidfile).read().strip()}"))
+        got = summed(sh, "/lib/libhello.so")
+        c.ok("...and sum agrees with the manifest",
+             got is not None and got[0] == srv.crc("/lib/libhello.so"), f"sum {got}")
 
         # 7. stale files: removed when unedited, kept when edited, and a
         # library's removal waits for the boot. The record exists by now:

@@ -243,6 +243,13 @@ int service_exited(int pid, int code) {
             return 1;
         }
 
+        if (s->user_session && code == INITCTL_EXIT_RESTART) {
+            s->fast_failures = 0;
+            s->due_ms = now_ms();
+            logf1("init: %s asked to be restarted\n", s->name);
+            return 1;
+        }
+
         if (s->restart == SVC_RESTART_NO) return 1;
 
         // A CLEAN exit is a request to stop, not a failure. Only

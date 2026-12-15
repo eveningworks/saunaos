@@ -29,6 +29,8 @@
 #include "display.h"   // SYS_DISPLAY_POWER
 #include "win_role.h"  // ...drawn at once when no desktop holds the screen
 #include "crashtest.h" // SYS_CRASHTEST -- deliberate faults, see crash_abi.h
+#include "pending_replace.h" // POWEROFF_SOFT_RESTART applies the staged update
+#include "proc_info.h"
 #include "tz.h"
 #include "ktime.h"
 #include "string.h"
@@ -333,6 +335,40 @@ int sys_query(struct syscall_ctx *c) {
     return 0;
 }
 
+// Programs other than `self` still alive: a zombie holds no file, and a
+// kernel thread runs no program.
+static int others_alive(int self) {
+    struct proc_info pi;
+    int n = 0;
+    for (int slot = 0; scheduler_proc_info(slot, &pi); slot++)
+        if (pi.pid && pi.tgid == pi.pid && pi.pid != self && pi.state != PROC_STATE_ZOMBIE &&
+            pi.state != PROC_STATE_UNUSED && !(pi.flags & PROC_INFO_F_KTHREAD)) n++;
+    return n;
+}
+
+// THE SOFT RESTART: nothing may still map a library the list replaces, so
+// it waits for init to be alone -- init itself is static and maps none --
+// with every other spawn refused meanwhile.
+static int soft_restart(void) {
+    int self = scheduler_current_pid();
+    if (self != scheduler_init_pid()) return -EPERM;
+    // Nothing new starts from here: init sweeps what is left and asks again.
+    // Never undone on a refusal -- init's answer to one it cannot clear is
+    // the machine's restart.
+    scheduler_spawn_freeze(1);
+    int left = others_alive(self);
+    if (left) {
+        klog_printf(KLOG_WARN "poweroff: soft restart refused -- %d program%s still running\n",
+                    left, left == 1 ? "" : "s");
+        return -EBUSY;
+    }
+    klog_printf("poweroff: soft restart -- applying the staged update, then init starts again\n");
+    fs_apply_pending_replacements();
+    splash_soft_restart();
+    scheduler_spawn_freeze(0);
+    return 0;
+}
+
 int sys_poweroff(struct syscall_ctx *c) {
     // The desktop's Start-menu Shut down / Restart. Unprivileged for
     // the same reason SYS_KILL is: there is no user model here to
@@ -344,6 +380,10 @@ int sys_poweroff(struct syscall_ctx *c) {
     // we do not know, or a platform that refused to stop.
     klog_printf("syscall: poweroff(%d) by pid %d\n",
                 (int)c->a0, scheduler_current_pid());
+    if (c->a0 == POWEROFF_SOFT_RESTART) {
+        c->regs[14] = (uint64_t)(int64_t)soft_restart();
+        return 0;
+    }
     if (c->a0 == 0) {
         system_poweroff();
     } else if (c->a0 == 1) {
@@ -352,7 +392,7 @@ int sys_poweroff(struct syscall_ctx *c) {
     // Only reached by an op we do not know, or a platform that refused
     // to stop. EINVAL for the first; the second is EIO in spirit and
     // indistinguishable here, since system_poweroff() does not report.
-    c->regs[14] = (uint64_t)(int64_t)(c->a0 > 1 ? -EINVAL : -EIO);
+    c->regs[14] = (uint64_t)(int64_t)(c->a0 > POWEROFF_SOFT_RESTART ? -EINVAL : -EIO);
     return 0;
 }
 

@@ -1378,8 +1378,18 @@ struct spawn_msg {
 // endpoint is a registered name rather than the compositor, so a service
 // with no window is reachable too. The number is retired rather than
 // reused, as the other deleted syscalls' are.
+#define POWEROFF_SOFT_RESTART 2
 #define SYS_POWEROFF  38 // RDI = 0 to power off, 1 to reboot. Does not
-                          // return on success.
+                          // return on success. RDI = POWEROFF_SOFT_RESTART
+                          // is INIT'S ALONE (-EPERM otherwise) and returns:
+                          // with every other program gone (-EBUSY while one
+                          // lives; a kernel thread does not count), the
+                          // update staged for the boot is applied
+                          // (fs_apply_pending_replacements()) and the
+                          // shutdown screen becomes the start-up splash.
+                          // init then execs itself -- systemd's
+                          // soft-reboot: userland restarts, the kernel and
+                          // the firmware do not.
                           //
                           // For the DESKTOP, which offers both from the
                           // Start menu and stops being able to reach

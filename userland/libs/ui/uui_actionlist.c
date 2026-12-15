@@ -3,6 +3,7 @@
 #include "ui/uui_primitives.h"
 #include "ui/uui_button.h"
 #include "ui/utheme.h"
+#include "media/icon_cache.h"
 
 static int pad(void)    { return ugfx_char_w(); }
 static int line_h(void) { return ugfx_char_h() + 2; }
@@ -39,13 +40,19 @@ int uui_actionlist_button_rect(const struct uui_actionlist *l, int row, int btn,
     return 0;
 }
 
+// A row's icon is as tall as its two lines; the text starts after it.
+static int icon_px(void) { return 2 * line_h(); }
+static int text_x(const struct uui_actionlist *l, int row) {
+    return l->x + pad() + (l->rows[row].icon ? icon_px() + pad() : 0);
+}
+
 static int text_w(const struct uui_actionlist *l, int row) {
     int left = l->x + l->w - pad();
     for (int b = 0; b < UUI_ACTIONLIST_BTNS; b++) {
         int x, y, w, h;
         if (uui_actionlist_button_rect(l, row, b, &x, &y, &w, &h) && x < left) left = x;
     }
-    return left - pad() - (l->x + pad());
+    return left - pad() - text_x(l, row);
 }
 
 void uui_actionlist_draw(struct ugfx_surface *s, const struct uui_actionlist *l, uint32_t bg) {
@@ -60,8 +67,11 @@ void uui_actionlist_draw(struct ugfx_surface *s, const struct uui_actionlist *l,
         const struct uui_actionlist_row *r = &l->rows[i];
         int ry = l->y + i * row_h();
         if (i) ugfx_fill_rect(s, l->x + pad(), ry, l->w - 2 * pad(), 1, UTHEME_SEPARATOR);
-        int tw = text_w(l, i), tx = l->x + pad();
+        int tw = text_w(l, i), tx = text_x(l, i);
         int ty = ry + (row_h() - 2 * line_h()) / 2;
+        const struct uimg *ico = r->icon ? icon_get(r->icon, icon_px()) : 0;
+        if (ico)
+            ugfx_blit_alpha(s, l->x + pad(), ry + (row_h() - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
         if (tw > 0) {
             ugfx_draw_string_elided(s, tx, ty, tw, r->title, fg, bg);
             ugfx_draw_string_elided(s, tx, ty + line_h(), tw, r->sub, dim, bg);

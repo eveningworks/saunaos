@@ -1628,7 +1628,8 @@ static void req_launch(int from, struct wmchan_msg *m) {
     if (wm_launch_piece(from, m->a, m->text, &pid)) wm_client_launch_answer(from, pid);
 }
 
-// WIN_REQ_LEAVE: a root program's Restart, run through the Leave page so
+// WIN_REQ_LEAVE: a root program's Restart (or soft restart, or desktop
+// restart), run through the Leave page so
 // every app is asked first. Anyone else is refused -- an app that could
 // restart the machine would not need the person.
 static void req_leave(int from, struct wmchan_msg *m) {
@@ -1637,9 +1638,13 @@ static void req_leave(int from, struct wmchan_msg *m) {
     struct wmchan_msg r;
     k_memset(&r, 0, sizeof r);
     r.type = WIN_REQ_LEAVE;
-    r.a = !root ? -EPERM : m->a != WIN_LEAVE_RESTART ? -EINVAL : 0;
-    if (!r.a && leave_page_run(LEAVE_RESTART) < 0) r.a = -EBUSY;
-    else wm_logf("leave: refused a request from pid %d (%d)\n", from, r.a);
+    enum leave_action act = m->a == WIN_LEAVE_SOFT_RESTART ? LEAVE_SOFT_RESTART
+                          : m->a == WIN_LEAVE_DESKTOP ? LEAVE_DESKTOP : LEAVE_RESTART;
+    r.a = !root ? -EPERM
+        : m->a != WIN_LEAVE_RESTART && m->a != WIN_LEAVE_SOFT_RESTART && m->a != WIN_LEAVE_DESKTOP
+        ? -EINVAL : 0;
+    if (!r.a && leave_page_run(act) < 0) r.a = -EBUSY;
+    if (r.a) wm_logf("leave: refused a request from pid %d (%d)\n", from, r.a);
     uchan_server_reply(&g_chan, from, &r, sizeof r);
 }
 

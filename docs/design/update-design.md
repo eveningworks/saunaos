@@ -295,3 +295,34 @@ gives `update` a closing line and System Update a bar with "Update boot
 loader...", which asks with what it writes. fwupd's shape (firmware as a
 separate update you choose), not Debian's `grub-install` on every GRUB
 upgrade. `docs/decisions/build.md` has why the record moved off `/etc`.
+
+**A library update restarts the programs, not the machine** (2026-12-15).
+Nearly every update carries `libui` or `libbase`, so nearly every update
+waited for a full restart -- firmware, GRUB, the kernel's start -- though
+only userland had to stop. The staged set now goes in at a SOFT RESTART,
+systemd's `soft-reboot`: init stops everything as for a reboot, the kernel
+applies the pending list (`SYS_POWEROFF`'s `POWEROFF_SOFT_RESTART`, init's
+alone, refused while any other program lives), and init execs itself. init
+is static, so nothing maps a library across the swap. The kernel FREEZES
+SPAWNING from the first such call until the list is applied: the debug
+console starts its commands at any moment, and a test polling it left init
+never alone -- 51 refusals in a row before the freeze, none after. A
+**kernel**, or a replaced module that is LOADED, still needs the machine:
+the updater writes `/var/lib/update/reboot-required` (Debian's file; not
+under `/run`, which a boot does not empty), init restarts the machine when
+it finds it, and the kernel deletes it at boot. System Update's Restart now
+runs the Leave page first (`WIN_LEAVE_SOFT_RESTART`), so every app is asked
+to close; it used to call init directly and end them unasked.
+
+**An update installed live is not running until its programs restart.**
+The kernel records the program file's inode at exec (`proc_info`'s
+`exe_ino`); a path that now names another one has been replaced
+(`base/ustale.h` -- needrestart's question, and Linux's `(deleted)` on
+`/proc/PID/exe`). System Update lists those as a "Restart needed" tab: an
+app the desktop started is asked to close and started again by the
+compositor as the person (`WIN_REQ_LAUNCH`, a root client's case); the
+desktop itself restarts alone (`WIN_LEAVE_DESKTOP`, toywm exits with
+`INITCTL_EXIT_RESTART` and init starts it again at once); stale services
+are one row whose button is the soft restart. What it does NOT do yet --
+replace a library live, as Linux does by keeping a mapped inode alive, and
+keep apps open across a desktop restart -- is on the roadmap.

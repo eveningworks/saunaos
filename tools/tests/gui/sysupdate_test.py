@@ -25,7 +25,12 @@ WHAT IT CHECKS, and what a broken version would still pass:
     a bar that jumped from empty to full would fail here;
   - it ends on "installed" and the files are right on disk, read by
     `sum` against the manifest -- an independent reader, not the app;
-  - the bar ends full, and What's new still shows the notes afterwards.
+  - the bar ends full, and What's new still shows the notes afterwards;
+  - NOTEPAD WAS RUNNING when the update replaced its file: a "Restart
+    needed" tab comes first with it as the one stale program (a check of
+    the process table that listed everything, or nothing, fails the
+    count), and its Restart closes it and starts it again -- the log says
+    so and its window is back, now current.
 
 The server is tools/dev/update_server.py's handler in this process, on an
 ephemeral loopback port the guest reaches as 10.0.2.2: nothing leaves
@@ -53,9 +58,12 @@ from harness import Results  # noqa: E402
 
 APP = "/bin/wm/system/sysupdate"
 TITLE = "System Update"
-# Not a library (that would wait for a restart) and not running (a
-# desktop that restarted mid-test would find it truncated).
-DAMAGE = ("/bin/hello", "/install/kernel.bin")
+# Not a library (that would wait for a restart) and not the desktop (one
+# that restarted mid-test would find it truncated). Notepad RUNS while it
+# is replaced: what the Restart needed tab is for. A truncate keeps its
+# inode; the update's rename over it is what makes it stale.
+NOTEPAD = "/bin/wm/apps/notepad"
+DAMAGE = ("/bin/hello", "/install/kernel.bin", NOTEPAD)
 V_AVAILABLE, V_INSTALLED = 1, 4
 NOTES = 2, 2, 1       # visible notes, under-the-hood ones, and not-the-OS commits
                       # the fixture puts above the guest's build
@@ -275,6 +283,8 @@ def main():
         check("the guest has an address", dbg.wait_network())
         url = f"http://10.0.2.2:{srv.server_address[1]}"
         dbg.send(f"sh update --server {url}")
+        dbg.open_app("Notepad")
+        dbg.settle()
         for path in DAMAGE:
             dbg.send(f"sh truncate -s 100 {path}")
         dbg.logs("sysupdate:", clear=True)
@@ -420,6 +430,35 @@ def main():
         im = Image.open(shot).convert("RGB")
         end = accent_fraction(im, bar)
         check("the bar ends full", end > 0.98, f"{end:.2f} filled")
+        stale = [ln for ln in LINES if "stale program" in ln]
+        check("Notepad, replaced while it ran, is the one program to restart",
+              bool(stale) and "1 stale program, 1 row" in stale[-1], f"{stale[-1:]}")
+        sw = dbg.widgets(TITLE).get("stale")
+        if check("...on a Restart needed tab, opened first", sw is not None and sw["w"] > 0,
+                 f"{sw}"):
+            s = sw["screen"]
+            dbg.logs("sysupdate:", clear=True)
+            # The row's own button, at its right end: one row, so the middle.
+            dbg.click(s["x"] + sw["w"] - 30, s["y"] + sw["h"] // 2)
+            again = None
+            deadline = time.time() + 30
+            while again is None and time.time() < deadline:
+                got = dbg.logs("sysupdate:", clear=True)
+                LINES.extend(got)   # the strip's slots move with the tab: tab_slot() reads them
+                again = next((ln for ln in got if "started again as pid" in ln), None)
+            check("...and its Restart closes it and starts it again", again is not None,
+                  f"{again}")
+            back = None
+            while back is None and time.time() < deadline:
+                back = next((x for x in dbg.windows() if "untitled" in x.get("title", "")), None)
+            check("...whose window is back", back is not None)
+            # Out of the way of the notes the next check reads.
+            if back:
+                dbg.send(f"gui close {back['z']}")
+            LINES.extend(dbg.logs("sysupdate:", clear=True))
+            # Nothing stale now: the tab has gone, and What's new is first again.
+            check("...and the Restart needed tab goes once nothing is stale",
+                  any("0 stale programs, 0 rows" in ln for ln in LINES))
         slot = tab_slot(dbg, w, 0)
         if slot:
             dbg.click(*slot)
