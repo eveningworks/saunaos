@@ -217,10 +217,10 @@ def mirror_env(repo: Path = REPO, iso_name: str = "saunaos.iso", medium: str = "
 # with the artifact it actually feeds, because a guard that false-alarms
 # is a guard people switch off.
 #
-# Empty, and that is the good outcome. It held `userland/apps/system/toywm` while the
-# ring-3 WM was built by an on-demand target rather than by `make all`;
-# the WM is an ordinary program now, so the ordinary pairing covers it.
-UNSEEDED = ()
+# build/kcover.so is the HOST's QEMU plugin (tools/lib/kcover.py), built
+# on demand AFTER `make iso` by the first test that boots with it -- so
+# it is always newer than seed/sync and never belongs there.
+UNSEEDED = ("build/kcover.so",)
 
 
 def _newest(root: Path, suffixes=None, artifact=None, repo: Path = REPO):
