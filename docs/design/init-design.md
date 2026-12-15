@@ -316,6 +316,11 @@ kernel adds "Saving files..." and "Powering off..."/"Restarting...". The
 boot splash draws them once the desktop has let the screen go
 (`kernel/drivers/splash.c`), Plymouth's shutdown splash in SaunaOS's
 shape; `boot_smoke_test.py` reads the frame the machine powered off on.
+**Or only userland** (2026-12-15): `INITCTL_SOFT_RESTART` (`reboot --soft`,
+System Update's Restart now) runs the same stop, then asks the kernel to
+apply a staged update (`POWEROFF_SOFT_RESTART`, refused while any other
+program lives, every other spawn frozen meanwhile) and execs `/bin/init`
+-- systemd's soft-reboot; `docs/design/update-design.md` has why.
 
 ### Stage 3 -- a console device (R8, R9)
 
