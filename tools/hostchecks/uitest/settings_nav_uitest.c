@@ -14,6 +14,7 @@
 #include "ui/uui_button.h"
 #include "ui/uui_changebar.h"
 #include "ui/uui_expander.h"
+#include "ui/uui_link.h"
 #include "ui/uui_section.h"
 #include "ui/uui_segmented.h"
 #include "ui/uui_setting_row.h"
@@ -83,7 +84,8 @@ static int chevron_lean(struct uitest_win *win, int cx, int cy, int half) {
 static struct uui_button g_reset, g_apply;
 static struct uui_changebar g_bar;
 
-static struct uui_item g_col_items[4];
+static struct uui_link g_link;
+static struct uui_item g_col_items[5];
 static struct uui_layout g_col;
 static struct uui_item g_items[3];
 
@@ -129,7 +131,10 @@ int main(void) {
                                         .name = "seg" };
     g_col_items[3] = (struct uui_item){ .ops = &uui_expander_ops, .widget = &g_exp, .id = 41,
                                         .flags = UUI_FILL_W, .name = "exp" };
-    g_col = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_col_items, .count = 4 };
+    uui_link_init(&g_link, "Appearance");
+    g_col_items[4] = (struct uui_item){ .ops = &uui_link_ops, .widget = &g_link, .id = 43,
+                                        .name = "link" };
+    g_col = (struct uui_layout){ .dir = UUI_COLUMN, .items = g_col_items, .count = 5 };
 
     uui_button_init(&g_reset, 0, 0, 0, 0, "Reset", UUI_ROLE(control_bg), UUI_ROLE(text), 50);
     uui_button_init(&g_apply, 0, 0, 0, 0, "Apply", UUI_ROLE(accent), UUI_ROLE(accent_text), 51);
@@ -274,6 +279,26 @@ int main(void) {
     uitest_check_int("Space closes it", uui_expander_ops.key(e, ' ', 0), 1);
     uitest_check_int("...closed", g_exp.open, 0);
     uui_layout_run(&g_col, 210, 0, W - 210, H - 80);
+    uitest_settle(&win);
+
+    // --- the breadcrumb's link: a click over it activates, muted until pointed at ----
+    uitest_rect(&win, "link", &x, &y, &w, &h);
+    int ink_rest = count_near(&win, x, y, w, h, utheme_current()->text_muted);
+    uitest_check_int("a click on the link reports its id", uitest_click(&win, "link"), 43);
+    uitest_check_int("...and marks it activated for the app", g_link.activated, 1);
+    g_link.activated = 0;
+    uitest_press_at(&win, x + w / 2, y + h / 2);
+    uitest_motion_at(&win, x + w / 2, y + h + 30, 1);
+    uitest_release_at(&win, x + w / 2, y + h + 30);
+    uitest_check_int("a press dragged off it activates nothing", g_link.activated, 0);
+    uitest_check_int("the hand pointer over it", uui_link_ops.cursor(&g_link, x + 2, y + h / 2), WIN_CURSOR_HAND);
+    uitest_motion_at(&win, x + w / 2, y + h / 2, 0);
+    uitest_settle(&win);
+    int under = count_near(&win, x, y + h - h / 4, w, h / 4, UTHEME_TEXT);
+    snprintf(what, sizeof what, "muted at rest (%d px), the text colour and an underline when pointed at (%d px)",
+             ink_rest, under);
+    utest_check(ink_rest > 10 && under > w / 2, what);
+    uitest_motion_at(&win, x + w / 2, y + h + 30, 0);
     uitest_settle(&win);
 
     // --- the Apply bar: its buttons route, its card swallows the rest --------------

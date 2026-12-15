@@ -291,6 +291,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_label.h` | A line of text the LAYOUT knows about. |
 | `uui_layerlist.h` | uui_layerlist -- A LAYER STACK, the top layer the top row: an eye that shows or hides it, a thumbnail on a checkerboard, its name and its opacity -- Krita's Layers docker, Paint.NET's Layers window... |
 | `uui_layout.h` | uui_layout -- places widgets so apps stop doing coordinate arithmetic. |
+| `uui_link.h` | A LINE OF TEXT THAT IS A LINK: a breadcrumb's parent ("Appearance" in "Appearance > Effects", Windows 11 Settings' BreadcrumbBar), a "See also" line. |
 | `uui_listbox.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
 | `uui_listedit.h` | AN EDITABLE LIST: a table of rows with a column of buttons beside it -- Add..., Change..., Remove, Move up, Move down -- each greyed when it does not apply to the selected row. |
 | `uui_loglist.h` | uui_loglist -- a log's lines (base/ulogset.h) as a list: Time, Level, Source and the message with its subsystem in bold, a severity drawn as a shape AND a theme colour, errors marked on the scrollb... |

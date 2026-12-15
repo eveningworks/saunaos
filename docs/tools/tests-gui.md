@@ -2205,7 +2205,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   chevron (`settings: rowstate`) for that; it asserts the accordion (a
   collapsed category lists nothing, a click opens the first page, a
   one-page category is one row), the floating Apply bar coming and going,
-  a `Section=` card holding its rows by pixel, and Updates' Advanced card
+  a `Section=` card holding its rows by pixel, the breadcrumb's parent at
+  the title's size (the cap height of its first letter against the
+  title's) and opening its category's first page, and Updates' Advanced card
   opening its two settings INSIDE itself, under its header (`settings:
   advanced_toggle ... open N head H rows R`). **A section
   that stages a change Applies or Resets it before navigating**, or the

@@ -377,6 +377,17 @@ static void on_widget(struct uapp *a, int id, int reason) {
     case ID_SEARCH:
         search_changed();
         break;
+    case ID_CRUMB: {
+        // THE PARENT IN THE BREADCRUMB opens its category's first page,
+        // as its sidebar row does -- asking first when a change is staged.
+        if (!g_page_crumb.activated) break;   // a press dragged off
+        g_page_crumb.activated = 0;
+        int to = category_first_page(g_page_crumb_text);
+        if (to < 0 || to == g_page_node) break;
+        if (page_dirty()) { ask_leave(a, to); break; }
+        navigate(to);
+        break;
+    }
     case ID_TREE: {
         // The sidebar hands back the APP's id, not a row.
         int to = uui_sidebar_selected_id(&g_tree);
@@ -840,9 +851,16 @@ static void on_size(int *w, int *h) {
     // Font-derived, so HERE rather than in main(): ugfx_char_h() is 0
     // until uapp_run() has fetched the font.
     g_si_debug_cb.size = ugfx_char_h();
+    // THE WHOLE BREADCRUMB AT TITLE SIZE (Windows 11's): the parent a
+    // muted link, the chevron in the same face's height.
     g_page_title.font = ugfx_font_title();
-    g_crumb_chev.w = ugfx_char_h();
-    g_crumb_chev.h = ugfx_char_h();
+    g_page_crumb.font = ugfx_font_title();
+    {
+        const struct ugfx_font *was = ugfx_set_font(ugfx_font_title());
+        g_crumb_chev.w = ugfx_char_h();
+        g_crumb_chev.h = ugfx_char_h();
+        ugfx_set_font(was);
+    }
     remote_fonts();
 
     // Wide enough for a card's text beside its control, tall enough that
@@ -854,7 +872,7 @@ static void on_size(int *w, int *h) {
 // The breadcrumb's ">" between the category and the page's name.
 static void draw_crumb_chevron(struct ugfx_surface *s, const struct uui_custom *c) {
     if (g_page_crumb_text[0])
-        uui_draw_chevron(s, c->x + c->w / 2, c->y + c->h / 2, c->h / 2, 0,
+        uui_draw_chevron(s, c->x + c->w / 2, c->y + c->h / 2, c->h / 3, 0,
                          utheme_current()->text_muted);
 }
 
@@ -873,8 +891,7 @@ int main(int argc, char **argv) {
     g_search.placeholder = "Find a setting";
 
     uui_label_init(&g_page_title, g_page_title_text);
-    uui_label_init(&g_page_crumb, g_page_crumb_text);
-    g_page_crumb.dim = 1;
+    uui_link_init(&g_page_crumb, g_page_crumb_text);
     g_crumb_chev = (struct uui_custom){ .draw = draw_crumb_chevron };
     uui_label_init(&g_page_desc, g_page_desc_text);
     g_page_desc.dim = 1;
@@ -939,8 +956,8 @@ int main(int argc, char **argv) {
     // The header over the page: crumb, chevron and title in a row, the
     // description under them. Hidden pieces take no room (a category of
     // one page has no crumb).
-    ITEMS_HEADLINE[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_crumb,
-                                           .flags = UUI_FILL_H, .name = "crumb" };
+    ITEMS_HEADLINE[0] = (struct uui_item){ .ops = &uui_link_ops, .widget = &g_page_crumb,
+                                           .id = ID_CRUMB, .flags = UUI_FILL_H, .name = "crumb" };
     ITEMS_HEADLINE[1] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_crumb_chev,
                                            .flags = UUI_FILL_H };
     ITEMS_HEADLINE[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_title,

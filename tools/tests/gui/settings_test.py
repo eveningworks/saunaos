@@ -822,6 +822,35 @@ def main():
               f"Appearance {a2}, listed {under_now}, holds {pages_in('Appearance')}")
 
     eff_page = select_page("Effects", "Appearance/Effects")
+    # THE BREADCRUMB IS ONE SIZE (Windows 11's): "Appearance" as tall as
+    # "Effects" -- the first version drew the parent in the body face
+    # beside a title-size page name. Measured as the ink height of each
+    # word's FIRST letter (A, E: capitals, no descender), so a crumb that
+    # merely got a taller box passes nothing.
+    wg = dbg.widgets("System Settings") if eff_page else {}
+    if eff_page and check("the header reports its crumb and title", "crumb" in wg and "title" in wg,
+                          f"{sorted(wg)}"):
+        from PIL import Image
+        path = os.path.join(args.tmp, "settings_crumb.png")
+        qmp.screenshot(path)
+        im = Image.open(path).convert("RGB")
+        def cap_h(r):
+            x, y, h = r["screen"]["x"], r["screen"]["y"], r["h"]
+            band = max(4, h // 4)          # the first letter's left part
+            ys = [yy for yy in range(y, y + h)
+                  if any(sum(im.getpixel((xx, yy))) < 560 for xx in range(x, x + band))]
+            return (max(ys) - min(ys) + 1) if ys else 0
+        hc, ht = cap_h(wg["crumb"]), cap_h(wg["title"])
+        check("the breadcrumb's parent is drawn at the title's size",
+              ht > 10 and abs(hc - ht) <= 2, f"crumb cap {hc} px, title cap {ht} px")
+        mark = len(drain(dbg))
+        r = wg["crumb"]
+        dbg.warp_cursor(qmp, r["screen"]["x"] + r["w"] // 2, r["screen"]["y"] + r["h"] // 2)
+        qmp.click()
+        got = wait_page(dbg, mark, "Appearance/Theme")
+        check("a click on the parent opens its category's first page", got is not None,
+              f"the app reports {page_line(dbg, mark)}")
+        eff_page = select_page("Effects", "Appearance/Effects")
     if eff_page:
         # AN ON/OFF SETTING IS A SWITCH, and flipping it STAGES the other
         # value -- read from the app's report, then put back with Reset so

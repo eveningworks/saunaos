@@ -469,7 +469,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing; the toolkit pieces are built (`uui_section`, `uui_changebar`, `uui_expander`, the sidebar's `navview`).
 
-**Status (2026-12-15; `settings:`):** last shipped: the Advanced card opening its settings inside itself, Corners an ordinary section; before it the redesign -- accordion sidebar, header as chrome, `Section=` cards, smarter controls, merged pages, the Apply bar only while staged (2b96d4ac7). Next: the breadcrumb at title size, then the leftovers below.
+**Status (2026-12-15; `settings:`):** last shipped: the breadcrumb at title size, its parent a link; before it the Advanced card opening inside itself and the redesign -- accordion sidebar, header as chrome, `Section=` cards, smarter controls, merged pages, the Apply bar only while staged (2b96d4ac7). Next: the leftovers below.
 
 - [ ] `Section=` on the ungrouped pages -- Mouse, Keyboard, Screensaver, Icons, Recovery, Web Browser, Storage's, Users
 - [ ] The pages drawn in code group their own cards: Remote Desktop, Adapters, Boot menu, System Information, Sound's Format and Test

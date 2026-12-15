@@ -38,7 +38,7 @@ int g_slot_count;
 
 struct uui_label     g_page_title;
 struct uui_label     g_page_desc;
-struct uui_label     g_page_crumb;
+struct uui_link      g_page_crumb;
 char g_page_crumb_text[SETTING_ABI_CATEGORY_MAX];
 // "Advanced" at the page's foot, opening the settings marked Advanced=1.
 struct uui_expander  g_advanced_exp;

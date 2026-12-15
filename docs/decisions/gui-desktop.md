@@ -387,10 +387,15 @@ content slides underneath a heading that stays put.
 
 **A fixed heading is CHROME and belongs outside the scroll view.** Since
 the redesign of 2026-12-15 it is a header over the page's scroll view:
-"Category >" in grey, the page's name large (`ugfx_font_title()`, one and
-a half lines), its description under them -- Windows 11 Settings' page
-header. It is three `uui_label`s and a chevron in the window's layout,
-above `PAGE_SCROLL`, so it never scrolls and nothing slides under it.
+"Category > Page", the WHOLE breadcrumb at title size (`ugfx_font_title()`,
+one and a half lines) -- the category a muted `uui_link` that opens its
+first page, the page's name in the text colour -- and the description
+under them: Windows 11 Settings' BreadcrumbBar. The first version drew
+the category in the body face beside a title-size page name, which read
+as two unrelated lines (the maintainer, from mockups the same day; an
+overline above the title and the title alone, GNOME's and macOS's, were
+offered too). It sits in the window's layout above `PAGE_SCROLL`, so it
+never scrolls and nothing slides under it.
 
 This entry used to say the heading went into the STATUS BAR instead,
 because "a label widget this toolkit does not have" was the alternative

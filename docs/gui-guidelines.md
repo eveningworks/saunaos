@@ -109,6 +109,7 @@ app; one shaped around an app's data stays in that app (CLAUDE.md).
 | `uui_tiles` (not a widget) | A gallery card's PICTURE for a cursor set or a wallpaper, decoded once per card -- System Settings' and First-boot setup's |
 | `uui_section` | A heading over ONE card of rows with hairlines between them -- a group of settings (`Section=`), libadwaita's preferences group |
 | `uui_changebar` | A floating card -- a dot, "N changes not applied", Reset, Apply -- shown over the content's foot only while something is staged |
+| `uui_link` | A line of text that is a link -- muted, underlined with the hand pointer when pointed at, acting on release: a breadcrumb's parent |
 | `uui_expander` | A card whose header opens and closes the rows it holds under it, chevron down closed and up open -- "Advanced" at a settings page's foot |
 | `uui_canvas` | Drawing, clipped, when no widget fits |
 | `uglyph` (not a widget) | ANY character of a font FILE, in a face and size you choose, from its own cache -- the Character Map's grid and previews. Ordinary text needs no widget: `ugfx` draws a character the atlas lacks (an arrow, Greek, box drawing) from its glyph cache |
