@@ -44,6 +44,7 @@ int  layout_take_dismissed(void);
 int  layout_active(void);
 int  layout_pick(void);
 const char *layout_code(int i);
+const char *layout_name(int i);   // "English (US)": the code when the names file has none
 int  layout_tray_hidden(void);
 // Quick Settings (wm_quick.h): the tray item it absorbs, the list as its
 // page, and the tile's click -- the next layout.

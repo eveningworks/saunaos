@@ -185,10 +185,9 @@ void battery_geometry(struct battery_geom *g) {
     k_memset(g, 0, sizeof *g);
     struct wm_flyout_metrics m;
     wm_flyout_metrics(&m);
-    int ch = ugfx_char_h();
     int rows = g_rows;
     int key_w = ugfx_text_width("Charging at") + m.pad;
-    int w = ch * 21;
+    int w = wm_flyout_column_w();
     int val_w = 0;
     for (int i = 0; i < rows; i++) {
         int vw = ugfx_text_width(g_vals[i]);
@@ -207,7 +206,7 @@ void battery_geometry(struct battery_geom *g) {
         tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
     }
     int x, y;
-    wm_popup_place(tx + tw - w, screen_h - taskbar_h - h, w, h, &x, &y);
+    wm_flyout_dock(w, h, &x, &y);
     g->x = x; g->y = y; g->w = w; g->h = h;
     g->tray_x = tx; g->tray_y = ty; g->tray_w = tw; g->tray_h = th;
     g->pad = m.pad; g->hero_h = m.hero_h; g->row_h = m.row_h;

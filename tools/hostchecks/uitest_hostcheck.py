@@ -143,6 +143,11 @@ LIBC_OWN = ["userland/libs/libc/stat.c", "userland/libs/libc/time.c", "userland/
 # Each control: (source, before, after, cases that must go red). The edit
 # is applied to a COPY; the checked-in file is never touched.
 CONTROLS = [
+    # A quick toggle's title given the chevron's room too: a long title runs over the split.
+    ("userland/libs/ui/uui_capsule.c",
+     "    int room = (cw ? cx : p->x + p->w - p->h / 3) - tx - 4;",
+     "    int room = p->x + p->w - tx;",
+     ["capsule"]),
     # A ?'s bubble letting presses through: the button under it hears a press on it, and a press elsewhere.
     ("userland/libs/ui/uui_helptip.c",
      "    return 1;                                         // on the bubble or not, nothing under it hears this press",

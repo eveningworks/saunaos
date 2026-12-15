@@ -233,6 +233,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_button_group.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
 | `uui_byteinspect.h` | uui_byteinspect -- A DATA INSPECTOR: what the bytes at the cursor are as each type a hex editor's inspector reads them as (HxD's Data Inspector, ImHex's, Okteta's Decoding Table) -- binary, integer... |
 | `uui_canvas.h` | Split out of the single uwidgets.c/.h this used to be, one file per widget -- the same shape as apps/ui/, so a widget's kernel-side and ring-3 versions live at matching paths. |
+| `uui_capsule.h` | A CAPSULE -- a toggle shaped as one, holding an icon, a title and its state in words under it ("Wired" / "10.0.2.15"), filled in the accent while on, with an optional chevron at the right end that... |
 | `uui_card.h` | A CARD THAT HOLDS A GROUP: a title and a line under it, an optional control at the right of that header -- a switch that turns the whole group on -- and a column of items below. |
 | `uui_caret.h` | THE TEXT CARET'S BLINK -- one phase for the whole process, asked by every widget that draws a caret (uui_textbox, utext, so uui_textview). |
 | `uui_chart.h` | chart -- a value over TIME, which is the one thing uui_meter cannot show. |

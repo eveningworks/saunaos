@@ -672,6 +672,10 @@ them by title.
 - [x] ~~A cheaper `ucrt`~~ DONE 2026-10-03 -- SSE2 lanes, ~3x: DOOM's window holds 57-70 fps on the ASUS with any preset
 - [x] ~~Full dirty-rect compositor~~ DONE 2026-12-10 -- measured: `gui frames` over a 200-step `damage_sweep.py --random`, 0 full-screen frames in 1606; missed damage at the taskbar glide is still open (`bugs.md`)
 
+### Taskbar and desktop shell
+
+- [x] Quick Settings as capsule toggles with their state in words, Screenshot/Settings/Lock/Power in a header -- GNOME 43's and Plasma 6's
+
 ### Accessibility
 
 - [x] ~~A high-contrast theme~~ DONE 2026-10-12 -- `high-contrast.theme`: white on black, a yellow accent

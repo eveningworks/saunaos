@@ -112,6 +112,7 @@ int layout_take_dismissed(void) { int d = g_dismissed; g_dismissed = 0; return d
 int layout_active(void) { return g_active; }
 int layout_pick(void) { return g_switching ? g_pick : -1; }
 const char *layout_code(int i) { return i >= 0 && i < g_n ? g_codes[i] : ""; }
+const char *layout_name(int i) { return i >= 0 && i < g_n ? g_names[i] : ""; }
 
 // --- geometry -------------------------------------------------------------
 
@@ -134,7 +135,7 @@ static void geometry(struct layout_geom *g) {
     int w = m.pad * 2 + m.row_h + text_w + m.pad;
     int min_w = wm_flyout_button_w(FOOT_LABEL, 0) + m.pad * 2;
     if (w < min_w) w = min_w;
-    if (w < ugfx_char_w() * 22) w = ugfx_char_w() * 22;
+    if (w < wm_flyout_column_w()) w = wm_flyout_column_w();
     g->row_h = m.row_h;
     // The header every flyout has (and the one Quick Settings puts Back
     // over, on the badge), then the list.
@@ -170,7 +171,7 @@ static void geometry(struct layout_geom *g) {
         tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
     }
     int x, y;
-    wm_popup_place(tx + tw - w, screen_h - taskbar_h - h, w, h, &x, &y);
+    wm_flyout_dock(w, h, &x, &y);
     g->x = x; g->y = y; g->w = w; g->h = h;
     g->tray_x = tx; g->tray_y = ty; g->tray_w = tw; g->tray_h = th;
     g->rows_y = y + m.hero_h + 1 + m.vpad;

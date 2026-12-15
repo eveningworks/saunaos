@@ -74,6 +74,8 @@ void crash_notice_piece(int pid, int a, int kind, unsigned flags, const char *te
 const char *crash_notice_button(int b, int r[4]);
 const char *crash_notice_path(void);   // a file card's file, or NULL
 const char *crash_notice_sub(void);
+// 1 while the toasts step aside for an open tray card (not drawn, not hit).
+int crash_notice_covered(void);
 
 // THE WINDOWS A CLOSE-ALL LEFT OPEN (close_batch.h): a card naming them,
 // with Show it (the first, raised) and Force Quit (SIGKILL to each one's

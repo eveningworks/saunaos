@@ -5,7 +5,6 @@
 #include "wm_overlay.h"
 #include "wm_flyout.h"
 #include "wm_tray.h"
-#include "wm_notify.h"
 #include "network_popup.h"
 #include "volume_popup.h"
 #include "brightness_popup.h"
@@ -14,6 +13,9 @@
 #include "battery_popup.h"
 #include "tray_slider_popup.h"
 #include "osk.h"
+#include "leave_page.h"
+#include "wm_login.h"
+#include "ui/uui_capsule.h"
 #include "media/icon_cache.h"
 #include "base/usetting.h"
 #include "wm_conf.h"   // wm_setting_generation()
@@ -43,18 +45,21 @@ static const struct {
     { "battery",    battery_open_page,    battery_close,    &battery_open,    battery_rect },
 };
 
-enum { T_NETWORK, T_DND, T_LAYOUT, T_REMOTE, T_OSK, T_GLASS };
+enum { T_NETWORK, T_LAYOUT, T_REMOTE, T_OSK, T_GLASS };
 static const char *const TILE_NAMES[WM_QUICK_TILES] = {
-    "network", "dnd", "layout", "remote", "osk", "transparency",
+    "network", "layout", "remote", "osk", "transparency",
 };
+// The header's round buttons, right to left from the card's edge.
+enum { B_SHOT, B_SETTINGS, B_LOCK, B_POWER, B_COUNT };
+static const char *const BUTTON_ICONS[B_COUNT] = { "tb-camera", "tb-gear", "tb-lock", "tb-power" };
 
 static int g_tray = -1;
 static int g_main;              // the card is up
 static int g_page;              // a page is up in its place
 static int g_switching;         // opening a page: its close_others() must not end us
-static int g_hover;             // HOVER_*; tiles 1..6 main, 11..16 chevron
+static int g_hover;             // HOVER_*; tiles 1..WM_QUICK_TILES main, 11.. chevron
 static int g_drag;              // 1 volume, 2 brightness: a slider is held
-enum { HOVER_BACK = 100, HOVER_SETTINGS, HOVER_BATTERY, HOVER_SL0 = 200, HOVER_SLC0 = 210 };
+enum { HOVER_BACK = 100, HOVER_BATTERY, HOVER_BTN0 = 120, HOVER_SL0 = 200, HOVER_SLC0 = 210 };
 
 // --- the tiles' and sliders' state -----------------------------------------
 
@@ -75,9 +80,8 @@ static int slider_shown(int k) {
 }
 
 static int tile_on(int t) {
-    switch (t) {   // dispatch-ok: the six tiles the card has
+    switch (t) {   // dispatch-ok: the five tiles the card has
     case T_NETWORK: return network_tile_on();
-    case T_DND:     return wm_notify_dnd();
     case T_REMOTE:  return remote_desktop_live();
     case T_OSK:     return osk_open;
     case T_GLASS:   return glass_on();
@@ -96,14 +100,37 @@ static int tile_disabled(int t) {
     return 0;
 }
 
-static void tile_label(int t, char *out, unsigned cap) {
-    switch (t) {   // dispatch-ok: the six tiles the card has
-    case T_NETWORK: k_strlcpy(out, network_tile_on() ? "Wired" : "Network off", cap); return;
-    case T_DND:     k_strlcpy(out, "Do not disturb", cap); return;
-    case T_LAYOUT:  k_strlcpy(out, "Keyboard", cap); return;
-    case T_REMOTE:  k_strlcpy(out, "Remote desktop", cap); return;
-    case T_OSK:     k_strlcpy(out, "On-screen keyboard", cap); return;
-    default:        k_strlcpy(out, "Transparency", cap); return;
+// A tile's two lines: what it is, and its state in words.
+static void tile_text(int t, char *title, unsigned tcap, char *status, unsigned scap) {
+    switch (t) {   // dispatch-ok: the five tiles the card has
+    case T_NETWORK: {
+        // network_summary()'s "Wired · 10.0.2.15": the kind, then the state.
+        char sum[64];
+        network_summary(sum, sizeof sum);
+        char *dot = k_strstr(sum, " \xC2\xB7 ");
+        if (!dot) { k_strlcpy(title, "Network", tcap); k_strlcpy(status, sum, scap); return; }
+        *dot = 0;
+        k_strlcpy(title, sum, tcap);
+        k_strlcpy(status, dot + 4, scap);
+        if (status[0] >= 'a' && status[0] <= 'z') status[0] = (char)(status[0] - 32);
+        return;
+    }
+    case T_LAYOUT:
+        k_strlcpy(title, "Keyboard", tcap);
+        k_strlcpy(status, layout_name(layout_active()), scap);
+        return;
+    case T_REMOTE:
+        k_strlcpy(title, "Remote desktop", tcap);
+        k_strlcpy(status, remote_desktop_live() ? "In use" : "Not in use", scap);
+        return;
+    case T_OSK:
+        k_strlcpy(title, "Screen keyboard", tcap);
+        k_strlcpy(status, osk_open ? "On" : "Off", scap);
+        return;
+    default:
+        k_strlcpy(title, "Transparency", tcap);
+        k_strlcpy(status, glass_on() ? "On" : "Off", scap);
+        return;
     }
 }
 
@@ -111,10 +138,10 @@ static void tile_label(int t, char *out, unsigned cap) {
 
 struct qs_geom {
     int x, y, w, h, pad, gap;
-    int tile_w, tile_h, label_h, tiles_y;
+    int head_y, head_h, btn_d;  // the header row and its round buttons' diameter
+    int tile_w, tile_h, tiles_y, rows;
     int sl_y, row_h, nsl;
-    int foot_y, foot_h, btn_y, btn_h, set_x, set_w;
-    int bat_x, bat_w;           // the footer's charge, a button to the Battery page; 0 wide: none
+    int bat_x, bat_y, bat_w, bat_h;   // the header's charge, a button to the Battery page; 0 wide: none
     char bat_label[64];
     int gx, gy, gw, gh;
 };
@@ -125,50 +152,80 @@ static void geometry(struct qs_geom *g) {
     wm_flyout_metrics(&m);
     g->pad = m.pad;
     g->gap = m.pad * 2 / 3;
-    g->w = ugfx_char_w() * 34;
-    g->tile_w = (g->w - 2 * g->pad - 2 * g->gap) / 3;
-    g->tile_h = utheme_control_h() + ugfx_char_h() / 2;
-    g->label_h = ugfx_char_h() + 6;
+    g->w = wm_flyout_column_w();
+    g->btn_d = ugfx_char_h() * 2;
+    g->head_h = g->btn_d;
+    g->tile_w = (g->w - 2 * g->pad - g->gap) / 2;
+    struct uui_capsule probe;
+    uui_capsule_init(&probe, "", 0);
+    int nw;
+    uui_capsule_natural_size(&probe, &nw, &g->tile_h);
+    g->rows = (WM_QUICK_TILES + 1) / 2;
     g->row_h = m.row_h;
     g->nsl = slider_shown(0) + slider_shown(1);
-    g->foot_h = m.foot_h;
-    g->h = m.vpad + 2 * (g->tile_h + g->label_h) + g->gap + m.vpad + g->nsl * g->row_h + m.vpad + g->foot_h;
+    g->h = m.vpad + g->head_h + m.vpad + g->rows * g->tile_h + (g->rows - 1) * g->gap +
+           m.vpad + g->nsl * g->row_h + m.vpad;
     if (!tray_item_rect(g_tray, &g->gx, &g->gy, &g->gw, &g->gh)) {
         g->gx = screen_w - 160; g->gy = screen_h - taskbar_h; g->gw = 96; g->gh = taskbar_h;
     }
-    wm_popup_place(g->gx + g->gw - g->w, screen_h - taskbar_h - g->h, g->w, g->h, &g->x, &g->y);
-    g->tiles_y = g->y + m.vpad;
-    g->sl_y = g->tiles_y + 2 * (g->tile_h + g->label_h) + g->gap + m.vpad;
-    g->foot_y = g->y + g->h - g->foot_h;
-    g->btn_h = m.btn_h;
-    g->btn_y = g->foot_y + (g->foot_h - m.btn_h) / 2;
-    g->set_w = wm_flyout_button_w("All settings", "tb-gear");
-    g->set_x = g->x + g->w - g->pad - g->set_w;
+    wm_flyout_dock(g->w, g->h, &g->x, &g->y);
+    g->head_y = g->y + m.vpad;
+    g->tiles_y = g->head_y + g->head_h + m.vpad;
+    g->sl_y = g->tiles_y + g->rows * g->tile_h + (g->rows - 1) * g->gap + m.vpad;
     if (battery_present()) {
-        // Windows 11's footer: the charge at the left, opening its page.
-        // The whole line, or the charge alone where it would reach
-        // All settings -- a narrow font scale, a long "to full".
+        // GNOME's corner: the charge at the header's left, opening its
+        // page. The whole line, or the charge alone where it would reach
+        // the buttons -- a narrow font scale, a long "to full".
+        int room = g->w - 2 * g->pad - B_COUNT * (g->btn_d + g->gap / 2);
         g->bat_x = g->x + g->pad - 6;
+        g->bat_h = m.btn_h;
+        g->bat_y = g->head_y + (g->head_h - m.btn_h) / 2;
         battery_summary(g->bat_label, sizeof g->bat_label);
         g->bat_w = wm_flyout_button_w(g->bat_label, battery_icon());
-        if (g->bat_x + g->bat_w > g->set_x - 6) {
+        if (g->bat_w > room) {
             char *dot = k_strstr(g->bat_label, " \xC2\xB7");
             if (dot) *dot = 0;
             g->bat_w = wm_flyout_button_w(g->bat_label, battery_icon());
         }
-        // Not even the charge fits: the footer keeps the network line.
-        if (g->bat_x + g->bat_w > g->set_x - 6) g->bat_w = 0;
+        if (g->bat_w > room) g->bat_w = 0;
     }
 }
 
-static void tile_rect(const struct qs_geom *g, int t, int *x, int *y, int *w, int *cx, int *cw) {
-    int r = t / 3, c = t % 3;
-    *x = g->x + g->pad + c * (g->tile_w + g->gap);
-    *y = g->tiles_y + r * (g->tile_h + g->label_h + g->gap);
-    *cw = tile_page(t) || t == T_LAYOUT ? g->tile_h * 2 / 3 : 0;
-    if (t == T_REMOTE) *cw = g->tile_h * 2 / 3;   // its sessions, or its settings
-    *w = g->tile_w - *cw;
-    *cx = *x + *w;
+// Header button b's top-left; the power button is the card's right end.
+static void button_pos(const struct qs_geom *g, int b, int *x, int *y) {
+    *x = g->x + g->w - g->pad - (B_COUNT - b) * g->btn_d - (B_COUNT - 1 - b) * (g->gap / 2);
+    *y = g->head_y;
+}
+
+static void tile_rect(const struct qs_geom *g, int t, int *x, int *y, int *w) {
+    *x = g->x + g->pad + (t % 2) * (g->tile_w + g->gap);
+    *y = g->tiles_y + (t / 2) * (g->tile_h + g->gap);
+    *w = g->tile_w;
+}
+
+static int tile_has_chevron(int t) { return tile_page(t) || t == T_LAYOUT || t == T_REMOTE; }
+
+// The capsule tile t is drawn as, from today's state.
+static void tile_capsule(const struct qs_geom *g, int t, struct uui_capsule *p, char *title, unsigned tcap,
+                      char *status, unsigned scap, char *code, unsigned ccap) {
+    tile_text(t, title, tcap, status, scap);
+    static const char *const ICONS[] = { 0, 0, "tray-remote", "tray-keyboard", 0 };
+    uui_capsule_init(p, title, t == T_NETWORK ? tray_icon_now(network_tray_id()) : ICONS[t]);
+    p->status = status;
+    p->on = tile_on(t);
+    p->disabled = tile_disabled(t);   // the body only: a chevron still opens its page
+    p->chevron = tile_has_chevron(t);
+    p->hovered = g_hover == 1 + t ? UUI_CAPSULE_BODY : g_hover == 11 + t ? UUI_CAPSULE_CHEVRON : 0;
+    if (t == T_LAYOUT) {
+        const char *c = layout_code(layout_active());
+        unsigned k = 0;
+        for (; c && c[k] && k + 1 < ccap; k++) code[k] = (char)(c[k] >= 'a' && c[k] <= 'z' ? c[k] - 32 : c[k]);
+        code[k] = 0;
+        p->glyph = code;
+    }
+    int x, y, w;
+    tile_rect(g, t, &x, &y, &w);
+    uui_capsule_set_geometry(p, x, y, w);
 }
 
 // Slider k's row: the icon cell, the track, the number, the chevron.
@@ -296,10 +353,12 @@ static void set_slider(int k, int mx, int commit) {
 
 static int hit_at(const struct qs_geom *g, int mx, int my) {
     for (int t = 0; t < WM_QUICK_TILES; t++) {
-        int x, y, w, cx, cw;
-        tile_rect(g, t, &x, &y, &w, &cx, &cw);
-        if (cw && uui_hit(cx, y, cw, g->tile_h, mx, my)) return 11 + t;
-        if (uui_hit(x, y, w, g->tile_h + g->label_h, mx, my)) return 1 + t;
+        struct uui_capsule p;
+        char tt[32], st[64], code[8];
+        tile_capsule(g, t, &p, tt, sizeof tt, st, sizeof st, code, sizeof code);
+        int part = uui_capsule_hit(&p, mx, my);
+        if (part == UUI_CAPSULE_CHEVRON) return 11 + t;
+        if (part == UUI_CAPSULE_BODY) return 1 + t;
     }
     for (int k = 0; k < 2; k++) {
         int ix, tx, tw, ry, cx, cs;
@@ -307,15 +366,18 @@ static int hit_at(const struct qs_geom *g, int mx, int my) {
         if (uui_hit(cx, ry + (g->row_h - cs) / 2, cs, cs, mx, my)) return HOVER_SLC0 + k;
         if (uui_hit(tx - 6, ry, tw + 12, g->row_h, mx, my)) return HOVER_SL0 + k;
     }
-    if (uui_hit(g->set_x, g->btn_y, g->set_w, g->btn_h, mx, my)) return HOVER_SETTINGS;
-    if (g->bat_w > 0 && uui_hit(g->bat_x, g->btn_y, g->bat_w, g->btn_h, mx, my)) return HOVER_BATTERY;
+    for (int b = 0; b < B_COUNT; b++) {
+        int bx, by;
+        button_pos(g, b, &bx, &by);
+        if (uui_hit(bx, by, g->btn_d, g->btn_d, mx, my)) return HOVER_BTN0 + b;
+    }
+    if (g->bat_w > 0 && uui_hit(g->bat_x, g->bat_y, g->bat_w, g->bat_h, mx, my)) return HOVER_BATTERY;
     return 0;
 }
 
 static void tile_click(int t) {
-    switch (t) {   // dispatch-ok: the six tiles the card has
+    switch (t) {   // dispatch-ok: the five tiles the card has
     case T_NETWORK: network_toggle(); break;
-    case T_DND:     wm_notify_set_dnd(!wm_notify_dnd()); break;
     case T_LAYOUT:  layout_next(); break;
     case T_REMOTE:
         if (remote_session_count() > 0) { open_page(PAGE_REMOTE); return; }
@@ -382,9 +444,16 @@ int wm_quick_click(int mx, int my) {
         open_page(PAGE_BATTERY);
         return 1;
     }
-    if (h == HOVER_SETTINGS) {
+    if (h >= HOVER_BTN0 && h < HOVER_BTN0 + B_COUNT) {
+        // Each closes the card first: the screenshot must not hold it,
+        // nor the lock screen or the Leave page cover it.
         wm_quick_close();
-        wm_spawn("/bin/wm/system/settings", "", 0, 0);
+        switch (h - HOVER_BTN0) {   // dispatch-ok: the header's four buttons
+        case B_SHOT:     wm_spawn("/bin/wm/apps/screenshot", "", 0, 0); break;
+        case B_SETTINGS: wm_spawn("/bin/wm/system/settings", "", 0, 0); break;
+        case B_LOCK:     if (!wm_greeter && !wm_login_open) wm_login_show(WM_LOGIN_LOCK); break;
+        default:         leave_page_show(LEAVE_SHUTDOWN); break;
+        }
         return 1;
     }
     return 1;   // inert, but ours
@@ -432,59 +501,44 @@ static void chevron(struct ugfx_surface *s, int x, int y, int w, int h, int size
     ugfx_draw_line(s, cx + d * a / 2, cy, cx - d * a / 2, cy + a, ink, GEOM_AA);
 }
 
+// Transparency's art: two panes, the front one see-through -- no icon file says it.
+static void glass_icon(struct ugfx_surface *s, int x, int y, int size, uint32_t ink, void *ctx) {
+    (void)ctx;
+    int a = size * 2 / 3;
+    uui_stroke_round_rect(s, x, y, a, a, 3, ink);
+    uui_stroke_round_rect(s, x + size - a, y + size - a, a, a, 3, ink);
+}
+
 static void draw_tile(struct ugfx_surface *s, const struct qs_geom *g, int t) {
-    int x, y, w, cx, cw;
-    tile_rect(g, t, &x, &y, &w, &cx, &cw);
-    int on = tile_on(t), off = tile_disabled(t);
-    int hot = g_hover == 1 + t, chot = g_hover == 11 + t;
-    uint32_t ground = wm_flyout_ground();
-    uint32_t face = on ? UTHEME_ACCENT : UTHEME_WHITE;
-    uint32_t ink = on ? UTHEME_ACCENT_TEXT : off ? wm_flyout_dim() : UTHEME_TEXT;
-    int r = 6;
-    // THE TILE: one rounded button, split by a hairline when it has a page.
-    uui_fill_round_rect(s, x, y, w + cw, g->tile_h, r, on ? UTHEME_ACCENT : UTHEME_OUTLINE);
-    uui_fill_round_rect(s, x + 1, y + 1, w + cw - 2, g->tile_h - 2, r - 1, face);
-    // Inside the hairline: up to the split on a split tile, short of the
-    // right edge's outline on a whole one.
-    if (hot && !off)
-        uui_fill_round_rect(s, x + 1, y + 1, cw ? w - 1 : w - 2, g->tile_h - 2, r - 1,
-                            uui_state_bg(face, UUI_STATE_HOVER));
-    if (cw) {
-        if (chot) uui_fill_round_rect(s, cx, y + 1, cw - 1, g->tile_h - 2, r - 1, uui_state_bg(face, UUI_STATE_HOVER));
-        ugfx_fill_rect(s, cx, y + 4, 1, g->tile_h - 8, on ? ugfx_blend(UTHEME_ACCENT_TEXT, UTHEME_ACCENT, 90) : UTHEME_SEPARATOR);
-        chevron(s, cx, y, cw, g->tile_h, g->tile_h, ink, 0);
-    }
-    int isz = g->tile_h * 5 / 9;
-    if (t == T_LAYOUT) {
-        const char *c = layout_code(layout_active());
-        char code[8];
-        unsigned k = 0;
-        for (; c && c[k] && k + 1 < sizeof code; k++) code[k] = (char)(c[k] >= 'a' && c[k] <= 'z' ? c[k] - 32 : c[k]);
-        code[k] = 0;
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string(s, x + (w - ugfx_text_width(code)) / 2, y + (g->tile_h - ugfx_char_h()) / 2,
-                         code, ink, UGFX_TRANSPARENT);
-        ugfx_set_font(was);
-    } else if (t == T_GLASS) {
-        // Two panes, the front one see-through: no icon file says it.
-        int a = isz * 2 / 3, ix = x + (w - isz) / 2, iy = y + (g->tile_h - isz) / 2;
-        uui_stroke_round_rect(s, ix, iy, a, a, 3, ink);
-        uui_stroke_round_rect(s, ix + isz - a, iy + isz - a, a, a, 3, ink);
+    struct uui_capsule p;
+    char title[32], status[64], code[8];
+    tile_capsule(g, t, &p, title, sizeof title, status, sizeof status, code, sizeof code);
+    if (t == T_GLASS) p.draw_icon = glass_icon;
+    uui_capsule_draw(s, &p);
+}
+
+static void draw_header(struct ugfx_surface *s, const struct qs_geom *g) {
+    if (g->bat_w > 0) {
+        wm_flyout_button(g->bat_x, g->bat_y, g->bat_label, battery_icon(), 0, g_hover == HOVER_BATTERY, 0);
     } else {
-        static const char *const ICONS[] = { 0, "tray-bell-dnd", 0, "tray-remote", "tray-keyboard", 0 };
-        const char *name = t == T_NETWORK ? tray_icon_now(network_tray_id()) : ICONS[t];
-        const struct uimg *ico = name ? icon_get(name, isz) : 0;
-        if (ico) ugfx_blit_tinted(s, x + (w - ico->w) / 2, y + (g->tile_h - ico->h) / 2,
-                                  ico->w, ico->h, ico->px, ico->w, ink);
+        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+        int bx, by;
+        button_pos(g, 0, &bx, &by);
+        ugfx_draw_string_clipped(s, g->x + g->pad, g->head_y + (g->head_h - ugfx_char_h()) / 2,
+                                 bx - g->x - 2 * g->pad, "Quick settings", UTHEME_TEXT, wm_flyout_ink());
+        ugfx_set_font(was);
     }
-    char label[32];
-    tile_label(t, label, sizeof label);
-    int lw = ugfx_text_width(label);
-    int lx = x + (g->tile_w - lw) / 2;
-    if (lx < x) lx = x;
-    ugfx_draw_string_clipped(s, lx, y + g->tile_h + 3, g->tile_w, label,
-                             off ? wm_flyout_dim() : UTHEME_TEXT, UGFX_TRANSPARENT);
-    (void)ground;
+    for (int b = 0; b < B_COUNT; b++) {
+        int bx, by;
+        button_pos(g, b, &bx, &by);
+        int r = g->btn_d / 2;
+        uint32_t face = g_hover == HOVER_BTN0 + b ? uui_state_bg(UTHEME_BUTTON_BG, UUI_STATE_HOVER)
+                                                   : UTHEME_BUTTON_BG;
+        ugfx_fill_circle(s, bx + r, by + r, r, face);
+        const struct uimg *ico = icon_get(BUTTON_ICONS[b], ugfx_char_h());
+        if (ico) ugfx_blit_tinted(s, bx + (g->btn_d - ico->w) / 2, by + (g->btn_d - ico->h) / 2,
+                                  ico->w, ico->h, ico->px, ico->w, UTHEME_TEXT);
+    }
 }
 
 static void draw_slider(struct ugfx_surface *s, const struct qs_geom *g, int k) {
@@ -537,18 +591,10 @@ void wm_quick_draw(int mx, int my) {
     }
     struct qs_geom g;
     geometry(&g);
-    wm_flyout_card(g.x, g.y, g.w, g.h, g.foot_h);
+    wm_flyout_card(g.x, g.y, g.w, g.h, 0);
+    draw_header(s, &g);
     for (int t = 0; t < WM_QUICK_TILES; t++) draw_tile(s, &g, t);
     for (int k = 0; k < 2; k++) draw_slider(s, &g, k);
-    char sum[64];
-    if (g.bat_w > 0) {
-        wm_flyout_button(g.bat_x, g.btn_y, g.bat_label, battery_icon(), 0, g_hover == HOVER_BATTERY, 0);
-    } else {
-        network_summary(sum, sizeof sum);
-        ugfx_draw_string_clipped(s, g.x + g.pad, g.foot_y + (g.foot_h - ugfx_char_h()) / 2,
-                                 g.set_x - g.x - 2 * g.pad, sum, wm_flyout_dim(), UGFX_TRANSPARENT);
-    }
-    wm_flyout_button(g.set_x, g.btn_y, "All settings", "tb-gear", 0, g_hover == HOVER_SETTINGS, 0);
 }
 
 void wm_quick_state(struct wm_quick_info *o) {
@@ -566,9 +612,13 @@ void wm_quick_state(struct wm_quick_info *o) {
         ti->name = TILE_NAMES[t];
         ti->on = tile_on(t);
         ti->disabled = tile_disabled(t);
-        int x, y, w, cx, cw;
-        tile_rect(&g, t, &x, &y, &w, &cx, &cw);
-        if (g_main) { ti->x = x; ti->y = y; ti->w = w; ti->h = g.tile_h; ti->cx = cx; ti->cw = cw; }
+        struct uui_capsule p;
+        char tt[32], st[64], code[8];
+        tile_capsule(&g, t, &p, tt, sizeof tt, st, sizeof st, code, sizeof code);
+        k_strlcpy(ti->status, st, sizeof ti->status);
+        int cx, cw;
+        uui_capsule_chevron_rect(&p, &cx, &cw);
+        if (g_main) { ti->x = p.x; ti->y = p.y; ti->w = p.w - cw; ti->h = p.h; ti->cx = cx; ti->cw = cw; }
     }
     for (int k = 0; k < 2; k++) {
         struct wm_quick_slider_info *si = &o->slider[k];
@@ -582,6 +632,9 @@ void wm_quick_state(struct wm_quick_info *o) {
             si->cx = cx; si->cy = ry + (g.row_h - cs) / 2; si->cs = cs;
         }
     }
-    if (g_main) { o->set_x = g.set_x; o->set_y = g.btn_y; o->set_w = g.set_w; o->set_h = g.btn_h; }
-    if (g_main && g.bat_w > 0) { o->bat_x = g.bat_x; o->bat_y = g.btn_y; o->bat_w = g.bat_w; o->bat_h = g.btn_h; }
+    for (int b = 0; b < B_COUNT && g_main; b++) {
+        button_pos(&g, b, &o->btn[b].x, &o->btn[b].y);
+        o->btn[b].s = g.btn_d;
+    }
+    if (g_main && g.bat_w > 0) { o->bat_x = g.bat_x; o->bat_y = g.bat_y; o->bat_w = g.bat_w; o->bat_h = g.bat_h; }
 }

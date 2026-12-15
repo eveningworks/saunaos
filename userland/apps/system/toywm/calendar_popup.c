@@ -9,6 +9,7 @@
 #include "wm_shadow.h"
 #include "wm_tray.h"
 #include "wm_overlay.h"
+#include "wm_flyout.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
 #include "kapi.h"
@@ -146,14 +147,9 @@ void calendar_geometry(struct calendar_geom *g) {
     int grid_top = nav_top + g->header_h;
     g->h = grid_top + (1 + CAL_WEEK_ROWS) * g->cell_h + pad / 2 + g->link_h;
 
-    // ANCHORED TO THE CLOCK, not to the screen's right edge: the clock
-    // is the control that was clicked, and a popup that opens somewhere
-    // else has to be explained. wm_popup_place() keeps it on a narrow
-    // screen (or with a tray full of app items pushing the clock left).
-    int cx, cy, cw, ch;
-    int right = screen_w - 8;
-    if (tray_clock_rect(&cx, &cy, &cw, &ch)) right = cx + cw;
-    wm_popup_place(right - g->w, screen_h - taskbar_h - g->h - 4, g->w, g->h, &g->x, &g->y);
+    // DOCKED like every tray card (wm_flyout_dock()): the clock is the
+    // strip's last item, so this is where it opened anyway.
+    wm_flyout_dock(g->w, g->h, &g->x, &g->y);
 
     g->card_x = g->x + pad;
     g->card_y = g->y + pad;

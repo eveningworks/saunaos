@@ -55,7 +55,7 @@ void tray_slider_geometry(struct tray_slider_popup *p, int want_w, int extra_h,
     int row_h = ch + 16;
     int caption_w = ugfx_text_width("100%");
 
-    int w = ch * 20;
+    int w = wm_flyout_column_w();
     if (want_w > w) w = want_w;
     int h = m.hero_h + 1 + m.vpad + row_h + m.vpad + extra_h + foot_h;
 
@@ -70,7 +70,7 @@ void tray_slider_geometry(struct tray_slider_popup *p, int want_w, int extra_h,
         tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
     }
     int x, y;
-    wm_popup_place(tx + tw - w, screen_h - taskbar_h - h, w, h, &x, &y);
+    wm_flyout_dock(w, h, &x, &y);
 
     g->x = x; g->y = y; g->w = w; g->h = h;
     g->hero_h = m.hero_h;

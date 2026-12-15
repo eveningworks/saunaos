@@ -214,7 +214,7 @@ void remote_geometry(struct remote_geom *g) {
         if (tw > text_w) text_w = tw;
     }
     int w = pad + text_w + pad;
-    int min_w = ugfx_char_w() * (g_nlive ? 44 : 30) + pad * 2;
+    int min_w = g_nlive ? ugfx_char_w() * 44 + pad * 2 : wm_flyout_column_w();
     if (w < min_w) w = min_w;
     int max_w = screen_w - pad * 2;
     if (w > max_w) w = max_w;
@@ -230,7 +230,7 @@ void remote_geometry(struct remote_geom *g) {
         tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
     }
     int x, y;
-    wm_popup_place(tx + tw - w, screen_h - taskbar_h - h, w, h, &x, &y);
+    wm_flyout_dock(w, h, &x, &y);
 
     g->x = x; g->y = y; g->w = w; g->h = h;
     g->tray_x = tx; g->tray_y = ty; g->tray_w = tw; g->tray_h = th;

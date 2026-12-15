@@ -298,6 +298,10 @@ void wm_overlay_set_parent(const char *name);
 // Is ANY overlay up? What the lease policy asks: an overlay is drawn by
 // this compositor, and a compositor that is not presenting cannot show it.
 int wm_overlay_any_open(void);
+// A tray card is up (Quick Settings, a page, the bell, the calendar...):
+// the toasts step aside for it (crash_notice.c), as GNOME's banners do
+// for an open panel menu.
+int wm_overlay_tray_card_open(void);
 // A menu, flyout, the switcher or the Leave page: an overlay taking the pointer.
 int wm_overlay_takes_pointer(void);
 // A modal overlay is up (the `modal` field): input under it goes nowhere.

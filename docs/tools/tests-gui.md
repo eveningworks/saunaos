@@ -1639,18 +1639,28 @@ from the default (a sound card, a USB mouse, `--reboot`).
   label check alone. Unsets every taskbar setting on the way out. In
   `gui_regress.py`.
 - **`quick_test.py`** -- Quick Settings (`userland/apps/system/toywm/wm_quick.h`)
-  against `gui quick --json`: the tray's group button opens six tiles;
-  the network tile, on, is drawn in the accent (a pixel); Do not disturb
-  turns `desktop.notifications.dnd` and the bell on; Transparency turns
-  `desktop.transparency` on; the on-screen keyboard tile opens and closes
-  its overlay; a click a quarter along the volume slider sets
-  `system.volume` to a quarter; the Keyboard tile, with two layouts,
-  switches to the next; the network chevron shows the network flyout as
-  a page (`gui state`'s overlays) with Back, Back returns to the tiles,
-  and a click outside closes the page and the card; Esc closes the card.
-  A hovered whole tile keeps its right-hand outline (the wash once
-  covered it; a pixel inside must change, so the hover was drawn), and
-  on the keyboard-layout page (and the remote-desktop one, which needs
+  against `gui quick --json`: the tray's group button opens five capsule
+  toggles, Do not disturb not among them; the network capsule, on, is drawn
+  in the accent (a pixel); Transparency turns `desktop.transparency` on
+  and its status line says On; the screen keyboard opens and closes its
+  overlay; the header's Power opens the Leave page and Settings System
+  Settings, each closing the card; a click a quarter along the volume
+  slider sets `system.volume` to a quarter; the Keyboard capsule, with two
+  layouts, switches to the next; the network chevron shows the network
+  flyout as a page (`gui state`'s overlays) with Back, Back returns to
+  the tiles, and a click outside closes the page and the card; Esc closes
+  the card. EVERY CAPSULE, one by one: pointing at its body washes the body
+  and not its chevron, and at its chevron the reverse (pixels against
+  the same frame at rest); network down and up again with the status
+  following, and two clicks inside one request's flight ending UP (the
+  second queued, not dropped); the keyboard with one layout greyed but
+  its list still opening, with two switching and its status naming the
+  new one; remote desktop's body and chevron each opening its Settings
+  page with no session; the screen keyboard's status On and Off. AN OPEN
+  TRAY CARD PUTS THE TOASTS ASIDE: with the calendar open a toast's
+  pixels outside it are the wallpaper and `gui state`'s `notice.covered`
+  is true, and after 14 s -- past its own 12 -- it is still up when the
+  card closes. On the keyboard-layout page (and the remote-desktop one, which needs
   a live session and SKIPs without) Back ends above the first row
   (`gui layout --json`'s row `top`, `gui remote --json`'s `list_y`).
   Needs a sound device for the slider (`vm.py --audio-wav /dev/null`; it
@@ -1659,7 +1669,10 @@ from the default (a sound card, a USB mouse, `--reboot`).
   `gui_debug.separate_tray_icons()` first, so a click on an icon opens
   its flyout rather than Quick Settings. Positive controls: the transparency tile doing
   nothing reddens its check alone; the page not followed when it closes
-  itself reddens "a click outside closes both". In `gui_regress.py`.
+  itself reddens "a click outside closes both"; the capsule's body wash
+  given the whole capsule reddens the four "not its chevron" checks; the
+  network queue disabled reddens "up again"; the toasts drawn and their
+  time not held while covered redden both toast checks. In `gui_regress.py`.
 - **`scale_test.py`** -- the display scale (`display.scale`, fontd's
   beacon, `ugfx_px()`): at 150% the taskbar is 72 px (48 at 100%) and
   DRAWN so (a pixel 60 rows up is the strip's colour), an open Notepad

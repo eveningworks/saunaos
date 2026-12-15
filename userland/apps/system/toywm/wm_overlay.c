@@ -255,6 +255,15 @@ int wm_overlay_any_open(void) {
 }
 const char *wm_overlay_parent(void) { return g_parent; }
 
+int wm_overlay_tray_card_open(void) {
+    static const char *const CARDS[] = { "quick", "network", "volume", "brightness", "layout",
+                                         "remote", "battery", "drives", "notify", "calendar" };
+    for (int i = 0; i < OVERLAY_COUNT; i++)
+        for (unsigned c = 0; c < sizeof CARDS / sizeof CARDS[0]; c++)
+            if (!k_strcmp(g_overlays[i].name, CARDS[c]) && g_overlays[i].is_open()) return 1;
+    return 0;
+}
+
 // WHERE EACH OVERLAY WAS LAST DRAWN, so damaging it can cover the rect
 // it has since left. Kept HERE rather than in each overlay because the
 // record-after-draw is the part they would forget -- the same argument

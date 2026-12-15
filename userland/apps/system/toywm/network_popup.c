@@ -51,6 +51,10 @@ static int g_want_down = -1;
 // could not be switched back on from here.
 static char g_pin[NET_ABI_NAME_MAX];
 static unsigned long long g_want_until;
+// A click made while a request is in flight: shown at once, sent when
+// that request settles -- the last click wins, and it is never dropped.
+static int g_queued_down = -1;
+static void send_switch(int down);
 
 // CONNECTING: the limited glyph's links drawing in, then held -- the
 // change it is waiting for, drawn as it happens. Frame 0 and the last
@@ -276,6 +280,7 @@ static const char *icon_for(const struct network_view *v) {
 }
 
 static int shown_down(void) {
+    if (g_queued_down >= 0) return g_queued_down;
     if (g_want_down >= 0 && sys_monotonic_ns() < g_want_until) return g_want_down;
     return g_view.admin_down;
 }
@@ -326,6 +331,11 @@ void network_poll(void) {
     g_view = now;
     if (g_want_down >= 0 && (g_view.admin_down == g_want_down || t >= g_want_until))
         g_want_down = -1;
+    if (g_want_down < 0 && g_queued_down >= 0) {
+        int q = g_queued_down;
+        g_queued_down = -1;
+        if (q != g_view.admin_down) send_switch(q);
+    }
 
     uint32_t gen = wm_setting_generation();
     if (gen != g_seen_generation || changed) {
@@ -429,7 +439,7 @@ void network_geometry(struct network_geom *g) {
     int rows = g_view.have_device ? build_rows(keys, vals) : 0;
     // AT LEAST AS WIDE AS THE FOOTER'S BUTTONS, which at a small font
     // are wider than the details: a fixed width overlapped them.
-    int w = ch * 21;
+    int w = wm_flyout_column_w();
     int foot_w = 2 * (m.pad - 6) + wm_flyout_button_w("Copy address", "tb-copy") + 6 +
                  wm_flyout_button_w("Renew", "tb-refresh") + 12 +
                  wm_flyout_button_w("Details...", 0) + 4 + m.btn_h;
@@ -447,7 +457,7 @@ void network_geometry(struct network_geom *g) {
         tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
     }
     int x, y;
-    wm_popup_place(tx + tw - w, screen_h - taskbar_h - h, w, h, &x, &y);
+    wm_flyout_dock(w, h, &x, &y);
 
     g->x = x; g->y = y; g->w = w; g->h = h;
     g->tray_x = tx; g->tray_y = ty; g->tray_w = tw; g->tray_h = th;
@@ -538,23 +548,34 @@ static void run_netctl(const char *verb) {
     wm_spawn("/bin/netctl", args, 0, 0);   // reaped by the poll
 }
 
-// --- for Quick Settings (wm_quick.h) -------------------------------------
-
-int  network_tray_id(void) { return g_tray_id; }
-void network_open_page(void) { network_open_now(); }
-int  network_tile_on(void) { return g_view.have_device && !shown_down(); }
-
-// The switch's own path: down or up, one request in flight.
-void network_toggle(void) {
-    if (!g_view.have_device) return;
-    if (g_want_down >= 0 && sys_monotonic_ns() < g_want_until) return;
-    int down = !shown_down();
+static void send_switch(int down) {
     if (down) k_strlcpy(g_pin, g_view.name, sizeof g_pin);
     run_netctl(down ? "down" : "up");
     if (!down) g_on_ns = sys_monotonic_ns();
     g_want_down = down;
     g_want_until = sys_monotonic_ns() + 8000000000ull;
     network_damage();
+}
+
+// --- for Quick Settings (wm_quick.h) -------------------------------------
+
+int  network_tray_id(void) { return g_tray_id; }
+void network_open_page(void) { network_open_now(); }
+int  network_tile_on(void) { return g_view.have_device && !shown_down(); }
+
+// The switch's and the Quick Settings tile's one path. ONE REQUEST IN
+// FLIGHT: each runs in its own netctl, and netd takes its rings in no
+// particular order, so a second request sent at once could be applied
+// first -- it waits in g_queued_down instead.
+void network_toggle(void) {
+    if (!g_view.have_device) return;
+    int down = !shown_down();
+    if (g_want_down >= 0 && sys_monotonic_ns() < g_want_until) {
+        g_queued_down = down == g_want_down ? -1 : down;
+        network_damage();
+        return;
+    }
+    send_switch(down);
 }
 
 // "Wired · 10.0.2.15", "Wired · off", "No network".
@@ -586,17 +607,7 @@ int network_handle_click(int mx, int my) {
         return my < screen_h - taskbar_h;
     }
     if (g.sw_w && uui_hit(g.sw_x - 4, g.sw_y - 4, g.sw_w + 8, g.sw_h + 8, mx, my)) {
-        // ONE REQUEST IN FLIGHT: each runs in its own netctl, and netd
-        // takes its rings in no particular order, so a quick second
-        // click could be applied first.
-        if (g_want_down >= 0 && sys_monotonic_ns() < g_want_until) return 1;
-        int down = !shown_down();
-        if (down) k_strlcpy(g_pin, g_view.name, sizeof g_pin);
-        run_netctl(down ? "down" : "up");
-        if (!down) g_on_ns = sys_monotonic_ns();
-        g_want_down = down;
-        g_want_until = sys_monotonic_ns() + 8000000000ull;
-        network_damage();
+        network_toggle();
     } else if (hit(g.copy_x, g.copy_w, &g, mx, my) && g_view.connected && !shown_down()) {
         uclip_set_text(g_view.ip, (int)k_strlen(g_view.ip));
     } else if (hit(g.renew_x, g.renew_w, &g, mx, my) && !shown_down()) {

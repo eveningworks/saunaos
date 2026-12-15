@@ -1541,6 +1541,17 @@ def icon_tb_power():
     return im
 
 
+def icon_tb_lock():
+    # A padlock in outline, the shackle closed: Lock the screen.
+    im, d = _tb()
+    d.arc([18, 4, 46, 36], start=180, end=360, fill=TB_INK, width=6)
+    d.line([21, 20, 21, 30], fill=TB_INK, width=6)
+    d.line([43, 20, 43, 30], fill=TB_INK, width=6)
+    d.rounded_rectangle([10, 28, 54, 60], radius=6, outline=TB_INK, width=5)
+    d.ellipse([28, 38, 36, 46], fill=TB_INK)
+    return im
+
+
 def icon_tb_star():
     # A five-pointed star: "the default", as favourites and Windows'
     # default-app marks draw it.
@@ -1856,6 +1867,7 @@ ICONS = {
     "tb-close-all": icon_tb_close_all,
     "tb-pin": icon_tb_pin,
     "tb-power": icon_tb_power,
+    "tb-lock": icon_tb_lock,
     "tb-star": icon_tb_star,
     "tb-undo": icon_tb_undo,
     "tb-redo": icon_tb_redo,

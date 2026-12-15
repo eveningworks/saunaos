@@ -1270,7 +1270,7 @@ report is ON only after `enter_gui()`").
   methods (`acpi --eval`), which Notify() as a laptop's EC query does. Checks
   the kernel's facts (`acpi`: charge, energy, design, cycles, model, lid,
   `_BTP` armed at 3%), the tray item (charging bolt, the unplugged time
-  left), Quick Settings' footer opening the Battery page and its bar drawn
+  left), Quick Settings' header opening the Battery page and its bar drawn
   to the charge (pixels: accent inside, trough past), the 9% amber icon
   and ONE low notice, the lid (`desktop.lid=screen` turns the screen off,
   the default locks), and last the critical charge: 3% on battery, 20 s,

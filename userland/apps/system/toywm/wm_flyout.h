@@ -33,6 +33,15 @@ struct wm_flyout_metrics {
 
 void wm_flyout_metrics(struct wm_flyout_metrics *m);
 
+// EVERY TRAY CARD DOCKS TO ONE PLACE: the screen's right edge, above the
+// taskbar, the popup margin from both -- Windows 11's Quick Settings and
+// notification centre share it, so cards opened one after another line
+// up instead of each hanging off its own icon. And ONE COLUMN WIDTH,
+// Quick Settings', which a card's page and its neighbours take too; a
+// card whose content needs more (a live remote session's rows) is wider.
+int  wm_flyout_column_w(void);
+void wm_flyout_dock(int w, int h, int *x, int *y);
+
 // Colours the card is drawn in; the ink a label at rest passes as `bg`.
 uint32_t wm_flyout_ground(void);
 uint32_t wm_flyout_ink(void);       // UGFX_TRANSPARENT: blend against what is drawn

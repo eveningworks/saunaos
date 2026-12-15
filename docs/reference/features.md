@@ -380,14 +380,18 @@ Settings > Desktop > Notifications sets each app to On, History only or
 Off.
 
 **Quick Settings**: network, volume and brightness are one tray
-button, opening a card of tiles -- the network switch, Do not disturb,
-the keyboard layout (a click takes the next one), remote desktop, the
-on-screen keyboard, transparency -- with the volume and brightness
-sliders and All settings. A tile's chevron (and a slider's) opens that
-flyout as a page in the same place, under a header with Back. Settings > Desktop >
+button, opening a card of capsule toggles, each saying its state in words
+-- the network ("Wired", its address; a click takes the adapter down or
+up), the keyboard layout (its name; a click takes the next one), remote
+desktop, the screen keyboard, transparency -- with the volume and
+brightness sliders under them, and Screenshot, Settings, Lock and Power
+as round buttons at the top. A toggle's chevron (and a slider's) opens
+that flyout as a page in the same place, under a header with Back. Every
+tray card opens at the screen's right edge at one width, so they line up,
+and notification cards step aside while one is open. Settings > Desktop >
 Tray > Quick Settings off gives each its own icon again. On a laptop
 the BATTERY joins the group: its fill is the charge, a
-bolt while charging, amber under 15% and red under 5%; the card's footer
+bolt while charging, amber under 15% and red under 5%; the card's header
 says "78% · 4 h 53 min left" and opens a Battery page (the charge bar,
 power draw, energy, health, the pack); "Battery low" goes up once at 10%.
 **The lid**: closing it locks and turns the screen off -- Settings >

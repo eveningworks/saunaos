@@ -473,15 +473,20 @@ void cmd_quick(struct dbg_out *o, int json) {
         return;
     }
     dbg_out_printf(o, "{\"open\":%s,\"page\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                      "\"button\":[%d,%d,%d,%d],\"back\":[%d,%d,%d],\"settings\":[%d,%d,%d,%d],"
-                      "\"battery\":[%d,%d,%d,%d],\"tiles\":[",
+                      "\"button\":[%d,%d,%d,%d],\"back\":[%d,%d,%d],\"battery\":[%d,%d,%d,%d],",
                    q.open ? "true" : "false", q.page_name, q.x, q.y, q.w, q.h, q.bx, q.by, q.bw, q.bh,
-                   q.back_x, q.back_y, q.back_s, q.set_x, q.set_y, q.set_w, q.set_h,
-                   q.bat_x, q.bat_y, q.bat_w, q.bat_h);
+                   q.back_x, q.back_y, q.back_s, q.bat_x, q.bat_y, q.bat_w, q.bat_h);
+    // The header's round buttons, by name: [x, y, w, h].
+    static const char *const BTN[WM_QUICK_BUTTONS] = { "screenshot", "settings", "lock", "power" };
+    for (int b = 0; b < WM_QUICK_BUTTONS; b++)
+        dbg_out_printf(o, "\"%s\":[%d,%d,%d,%d],", BTN[b], q.btn[b].x, q.btn[b].y, q.btn[b].s, q.btn[b].s);
+    dbg_out_write(o, "\"tiles\":[");
     for (int t = 0; t < WM_QUICK_TILES; t++) {
         const struct wm_quick_tile_info *ti = &q.tile[t];
-        dbg_out_printf(o, "%s{\"name\":\"%s\",\"on\":%s,\"disabled\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                          "\"cx\":%d,\"cw\":%d}", t ? "," : "", ti->name, ti->on ? "true" : "false",
+        dbg_out_printf(o, "%s{\"name\":\"%s\",\"status\":\"", t ? "," : "", ti->name);
+        dbg_out_jstr(o, ti->status);
+        dbg_out_printf(o, "\",\"on\":%s,\"disabled\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+                          "\"cx\":%d,\"cw\":%d}", ti->on ? "true" : "false",
                        ti->disabled ? "true" : "false", ti->x, ti->y, ti->w, ti->h, ti->cx, ti->cw);
     }
     dbg_out_write(o, "],\"sliders\":[");

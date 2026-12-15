@@ -387,11 +387,10 @@ void drives_geometry(struct drives_geom *g) {
     k_memset(g, 0, sizeof *g);
     struct wm_flyout_metrics m;
     wm_flyout_metrics(&m);
-    int ch = ugfx_char_h();
 
     int lw, lh;
     uui_drive_ops.natural_size(&g_list, &lw, &lh);
-    int w = ch * 22;
+    int w = wm_flyout_column_w();
     int foot_w = 2 * (m.pad - 6) + wm_flyout_button_w(ALL, "tb-eject") + 4 + m.btn_h;
     if (w < foot_w) w = foot_w;
     if (w < lw + 2 * (m.pad - ugfx_char_w())) w = lw + 2 * (m.pad - ugfx_char_w());
@@ -404,7 +403,7 @@ void drives_geometry(struct drives_geom *g) {
         tx = screen_w - ugfx_px(32); ty = screen_h - taskbar_h; tw = ugfx_px(16); th = taskbar_h;
     }
     int x, y;
-    wm_popup_place(tx + tw - w, screen_h - taskbar_h - h, w, h, &x, &y);
+    wm_flyout_dock(w, h, &x, &y);
 
     g->x = x; g->y = y; g->w = w; g->h = h;
     g->tray_x = tx; g->tray_y = ty; g->tray_w = tw; g->tray_h = th;

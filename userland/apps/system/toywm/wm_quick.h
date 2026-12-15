@@ -2,10 +2,13 @@
 #define WM_QUICK_H
 
 // QUICK SETTINGS: network, volume and brightness are ONE tray button
-// (tray_register_group()), and it opens a card of tiles -- network, Do Not
-// Disturb, keyboard layout, remote desktop, the on-screen keyboard,
-// transparency -- with the volume and brightness sliders and All
-// settings. Windows 11's shape, picked from mockups 2026-10-29.
+// (tray_register_group()), and it opens a card: a header of round
+// buttons (Screenshot, Settings, Lock, Power -- and the battery's charge
+// when there is one), CAPSULE TOGGLES in two columns, each its state in
+// words (ui/uui_capsule.h) -- network, keyboard layout, remote desktop, the
+// on-screen keyboard, transparency -- and the volume and brightness
+// sliders. GNOME 43's and Plasma 6's shape, picked from mockups
+// 2026-12-15; Do not disturb lives with the notifications, not here.
 //
 // A TILE'S CHEVRON OPENS TODAY'S FLYOUT AS A PAGE: the owner's own card,
 // anchored over the group (its tray item is absorbed, so its rect is the
@@ -35,10 +38,13 @@ int  wm_quick_key(int key, uint8_t mods);
 void wm_quick_close(void);
 
 // For `gui quick --json`: the card, the page shown (0 none), the group
-// button, Back, and each tile and slider where it is drawn.
-#define WM_QUICK_TILES 6
+// button, Back, the header's buttons, and each tile and slider where it
+// is drawn.
+#define WM_QUICK_TILES 5
+#define WM_QUICK_BUTTONS 4   // screenshot, settings, lock, power
 struct wm_quick_tile_info {
     const char *name;
+    char status[64];         // the capsule's second line
     int on, disabled;
     int x, y, w, h;          // the tile's main part
     int cx, cw;              // its chevron, 0 wide for none
@@ -57,8 +63,8 @@ struct wm_quick_info {
     int back_x, back_y, back_s;
     struct wm_quick_tile_info tile[WM_QUICK_TILES];
     struct wm_quick_slider_info slider[2];
-    int set_x, set_y, set_w, set_h;   // All settings
-    int bat_x, bat_y, bat_w, bat_h;   // the footer's charge (0 wide: no battery)
+    struct { int x, y, s; } btn[WM_QUICK_BUTTONS];   // round, `s` across
+    int bat_x, bat_y, bat_w, bat_h;   // the header's charge (0 wide: no battery)
 };
 void wm_quick_state(struct wm_quick_info *out);
 

@@ -356,7 +356,7 @@ static void geometry(struct nf_geom *g) {
     struct wm_flyout_metrics m;
     wm_flyout_metrics(&m);
     g->pad = m.pad;
-    g->w = ugfx_char_w() * 38;
+    g->w = wm_flyout_column_w();
     g->row_h = ugfx_char_h() * 2 + m.pad;
     int head = m.hero_h;
     g->dnd_h = m.row_h;
@@ -372,7 +372,7 @@ static void geometry(struct nf_geom *g) {
     if (!tray_item_rect(g_tray, &g->tray_x, &g->tray_y, &g->tray_w, &g->tray_h)) {
         g->tray_x = screen_w - 64; g->tray_y = screen_h - taskbar_h; g->tray_w = 24; g->tray_h = taskbar_h;
     }
-    wm_popup_place(g->tray_x + g->tray_w - g->w, screen_h - taskbar_h - g->h, g->w, g->h, &g->x, &g->y);
+    wm_flyout_dock(g->w, g->h, &g->x, &g->y);
     g->dnd_y = g->y + head;
     g->sw_x = g->x + g->w - m.pad - m.sw_w;
     g->sw_y = g->dnd_y + (g->dnd_h - m.sw_h) / 2;

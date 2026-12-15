@@ -1,6 +1,7 @@
 // The tray flyout card -- see wm_flyout.h.
 #include "wm_internal.h"
 #include "wm_flyout.h"
+#include "wm_overlay.h"   // wm_popup_place()
 #include "wm_glass.h"
 #include "wm_shadow.h"
 #include "media/icon_cache.h"
@@ -8,6 +9,12 @@
 #include "ui/uui_popup.h"
 #include "ui/uui_primitives.h"
 #include "ui/utheme.h"
+
+int wm_flyout_column_w(void) { return ugfx_char_w() * 32; }
+
+void wm_flyout_dock(int w, int h, int *x, int *y) {
+    wm_popup_place(screen_w - w, screen_h - taskbar_h - h, w, h, x, y);
+}
 
 void wm_flyout_metrics(struct wm_flyout_metrics *m) {
     int ch = ugfx_char_h();

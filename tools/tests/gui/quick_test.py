@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
 """tools/tests/gui/quick_test.py -- Quick Settings (userland/apps/system/toywm/wm_quick.h): the
-tray's network-volume-brightness button opens the tiles, each tile acts
-through its owner, a chevron opens that owner's flyout as a page with
-Back, and the slider writes the setting.
+tray's network-volume-brightness button opens the capsule toggles, each
+acts through its owner and says its state in words, a chevron opens that
+owner's flyout as a page with Back, the header's Settings and Power open
+theirs, and the slider writes the setting.
 
 WHAT THIS ASSERTS THAT "THE CARD OPENED" WOULD NOT
 -------------------------------------------------
-* EACH TILE CHANGES THE REAL THING: Do Not Disturb's setting and the
-  bell's state, `desktop.transparency`, the on-screen keyboard's overlay,
-  the active keyboard layout -- read back from `config` and `gui state`,
-  not from the tile's own idea of itself.
+* EACH TILE CHANGES THE REAL THING: `desktop.transparency`, the
+  on-screen keyboard's overlay, the active keyboard layout -- read back
+  from `config` and `gui state`, not from the tile's own idea of itself
+  -- and its status line follows (Transparency says On).
 * AN ON TILE IS DRAWN ON: the network tile's face is the accent.
-* A HOVERED TILE KEEPS ITS OUTLINE: the wash stops inside the hairline
-  on the right edge of a whole tile (it once painted over it), sampled
-  against the same pixel at rest, with a pixel inside that must change
-  to prove the hover was drawn at all.
+* A HOVERED BODY LEAVES ITS CHEVRON ALONE: the wash covers the capsule's
+  body and stops at the split, sampled against the same pixels at rest.
+* EVERY CAPSULE, ONE BY ONE: its body and its chevron each take the hover
+  wash alone, and each does its own thing -- network down and up (and a
+  second click inside the first's flight queued, not dropped), the
+  keyboard greyed with one layout but its list still open, remote
+  desktop's Settings page, the screen keyboard's status.
+* THE HEADER'S BUTTONS OPEN THEIR THING AND CLOSE THE CARD: Settings
+  its window, Power the Leave page (Esc backs out). Lock is not pressed:
+  the lock screen wants the session's password to leave.
 * BACK SITS IN A HEADER, NEVER ON A ROW: on the keyboard-layout page
   (and the remote-desktop one, which exists only while a session is
   live), Back's bottom is above the page's first row --
@@ -30,13 +37,13 @@ WHAT THIS ASSERTS THAT "THE CARD OPENED" WOULD NOT
     echo $?
 
 POSITIVE CONTROL: tile_click() not acting on T_GLASS reddens the
-transparency check alone; draw_tile()'s hover fill at `w - 1` on a tile
-with no chevron reddens the outline check alone; the page's is_open not followed (g_page left
+transparency checks alone; uui_capsule_draw()'s body wash given the whole
+capsule (`p->w` for `p->w - cw`) reddens the chevron check alone; the page's is_open not followed (g_page left
 set after the network card closes) reddens "a click outside closes both".
 """
 
 RUNNER = {
-    "covers": "Quick Settings: tiles act through their owners, the slider writes, a page with Back",
+    "covers": "Quick Settings: every capsule toggle, the header buttons, the slider, a page with Back, toasts aside under a card",
 }
 
 
@@ -44,6 +51,7 @@ import argparse
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -74,8 +82,7 @@ def main():
 
     with DebugConsole(args.sock) as dbg:
         dbg.settle()
-        for k in ("desktop.notifications.dnd", "desktop.transparency"):
-            dbg.send(f"sh config unset {k}")
+        dbg.send("sh config unset desktop.transparency")
 
         def q():
             return dbg.json("gui quick --json")
@@ -103,8 +110,8 @@ def main():
             return poll(lambda: (lambda s: s if s["open"] and s["w"] else None)(q()), 3) or q()
 
         st = open_card()
-        res.check("the tray's network-volume button opens Quick Settings, six tiles",
-                  st["open"] and st["w"] > 0 and len(st["tiles"]) == 6, f"quick: open {st['open']} w {st['w']}")
+        res.check("the tray's network-volume button opens Quick Settings, five tiles",
+                  st["open"] and st["w"] > 0 and len(st["tiles"]) == 5, f"quick: open {st['open']} w {st['w']}")
         net = tile("network")
         if net["on"]:
             qmp.screenshot(os.path.join(tmp, "card.png"))
@@ -112,18 +119,19 @@ def main():
             px = im.getpixel((net["x"] + 6, net["y"] + net["h"] // 2))
             res.check("the network tile, on, is drawn in the accent", near(px, (0x46, 0x6E, 0xA0)), f"pixel {px}")
 
+        layouts_were = cfg("system.keyboard.layouts")
+        layout_was = cfg("system.keyboard.layout")
+
         # --- tiles act through their owners -------------------------------
-        click_tile("dnd")
+        res.check("Do not disturb is not a tile: it lives with the notifications",
+                  all(t["name"] != "dnd" for t in q()["tiles"]), str([t["name"] for t in q()["tiles"]]))
+        click_tile("transparency")
         # 30 s, not 3: each read is `sh config get`, a guest program, and a
         # step left half done made the next tile's click land mid-change.
-        ok = poll(lambda: "on" in cfg("desktop.notifications.dnd") and dbg.json("gui notify --json")["dnd"], 30)
-        res.check("Do not disturb turns the setting and the bell on", bool(ok), cfg("desktop.notifications.dnd"))
-        click_tile("dnd")
-        poll(lambda: "off" in cfg("desktop.notifications.dnd"), 30)
-
-        click_tile("transparency")
         ok = poll(lambda: "on" in cfg("desktop.transparency"), 30)
         res.check("Transparency turns desktop.transparency on", bool(ok), cfg("desktop.transparency"))
+        st = poll(lambda: tile("transparency")["status"] == "On", 5)
+        res.check("...and its status line says On", bool(st), tile("transparency")["status"])
         click_tile("transparency")
         poll(lambda: "off" in cfg("desktop.transparency"), 3)
 
@@ -133,18 +141,37 @@ def main():
         off = poll(lambda: not overlays()["osk"], 3)
         res.check("On-screen keyboard opens and closes it", bool(on) and bool(off), f"on {on} off {off}")
 
-        # --- a hovered tile keeps its outline ------------------------------
-        t, st = tile("dnd"), q()   # a whole tile: no chevron
-        mid = t["y"] + t["h"] // 2
+        # --- a hovered body leaves its chevron alone ------------------------
+        t, st = tile("remote"), q()   # off, with a chevron
+        mid = t["y"] + t["h"] // 4
         rest_png, hover_png = dbg.hover_frames(qmp, tmp, rest_at=(st["x"] + 4, st["y"] + st["h"] - 4),
-                                               hover_at=(t["x"] + t["w"] // 4, mid), prefix="tile")
+                                               hover_at=(t["x"] + t["w"] // 4, t["y"] + t["h"] // 2), prefix="tile")
         a = Image.open(rest_png).convert("RGB")
         b = Image.open(hover_png).convert("RGB")
-        edge, inside = (t["x"] + t["w"] - 1, mid), (t["x"] + t["w"] - 4, mid)
-        res.check("a hovered tile is washed inside", a.getpixel(inside) != b.getpixel(inside),
+        inside, chev = (t["x"] + t["w"] - 6, mid), (t["cx"] + t["cw"] // 4, mid)
+        res.check("a hovered capsule's body is washed", a.getpixel(inside) != b.getpixel(inside),
                   f"inside {a.getpixel(inside)} -> {b.getpixel(inside)}")
-        res.check("a hovered tile keeps its right-hand outline", a.getpixel(edge) == b.getpixel(edge),
-                  f"edge {a.getpixel(edge)} -> {b.getpixel(edge)}")
+        res.check("...and its chevron part is not", a.getpixel(chev) == b.getpixel(chev),
+                  f"chevron {a.getpixel(chev)} -> {b.getpixel(chev)}")
+
+        # --- the header's buttons ---------------------------------------
+        def press_button(name):
+            x, y, w, h = q()[name]
+            dbg.click(x + w // 2, y + h // 2)
+            dbg.settle()
+
+        press_button("power")
+        ok = poll(lambda: overlays()["leave"] and not q()["open"], 3)
+        res.check("Power opens the Leave page and closes the card", bool(ok), f"leave {overlays()['leave']}")
+        dbg.key("0x1b")
+        poll(lambda: not overlays()["leave"], 3)
+        open_card()
+        press_button("settings")
+        win = dbg.wait_window("System Settings")
+        res.check("Settings opens System Settings and closes the card", bool(win) and not q()["open"],
+                  f"window {bool(win)}, card {q()['open']}")
+        dbg.close_window("System Settings")
+        open_card()
 
         # --- the slider ---------------------------------------------------
         s = q()["sliders"][0]
@@ -211,11 +238,148 @@ def main():
         res.check("a click outside closes the page and Quick Settings with it",
                   not st["open"] and not overlays()["volume"] and not overlays()["network"], f"quick: {st['open']}")
 
+        # --- every capsule, one by one ----------------------------------------
+        st = open_card()
+
+        def frames(name, at, prefix):
+            st = q()
+            rest_png, hover_png = dbg.hover_frames(qmp, tmp, rest_at=(st["x"] + 4, st["y"] + st["h"] - 4),
+                                                   hover_at=at, prefix=prefix)
+            return Image.open(rest_png).convert("RGB"), Image.open(hover_png).convert("RGB")
+
+        # One layout: the keyboard capsule's body is disabled -- settled first, so
+        # each tile read below is the one hovered.
+        dbg.send("sh config set system.keyboard.layouts us")
+        poll(lambda: tile("layout")["disabled"], 30)
+        for name in [t["name"] for t in q()["tiles"]]:
+            t = tile(name)
+            mid = t["y"] + t["h"] // 2
+            body = (t["x"] + t["w"] // 2, t["y"] + t["h"] // 4)
+            a, b = frames(name, (t["x"] + t["w"] // 3, mid), f"body_{name}")
+            # A disabled body is inert, and must not light up as if it would act.
+            ok = (a.getpixel(body) != b.getpixel(body)) != bool(t["disabled"])
+            if t["cw"]:
+                chev = (t["cx"] + t["cw"] // 4, t["y"] + t["h"] // 4)
+                ok = ok and a.getpixel(chev) == b.getpixel(chev)
+            res.check(f"{name}: pointing at the body " + ("does not wash it (disabled)" if t["disabled"] else "washes it")
+                      + (", not its chevron" if t["cw"] else ""),
+                      ok, f"body {a.getpixel(body)} -> {b.getpixel(body)}")
+            if t["cw"]:
+                a, b = frames(name, (t["cx"] + t["cw"] // 2, mid), f"chev_{name}")
+                res.check(f"{name}: pointing at the chevron washes it, not the body",
+                          a.getpixel(chev) != b.getpixel(chev) and a.getpixel(body) == b.getpixel(body),
+                          f"chevron {a.getpixel(chev)} -> {b.getpixel(chev)}, body {a.getpixel(body)} -> {b.getpixel(body)}")
+
+        # Network: the body takes the adapter down and up, and the capsule says so.
+        if tile("network")["on"] and not tile("network")["disabled"]:
+            click_tile("network")
+            off = poll(lambda: (lambda t: t if not t["on"] and t["status"] == "Off" else None)(tile("network")), 30)
+            res.check("network: the body takes the adapter down -- off, status Off", bool(off), str(tile("network")))
+            qmp.screenshot(os.path.join(tmp, "net_off.png"))
+            t = tile("network")
+            px = Image.open(os.path.join(tmp, "net_off.png")).convert("RGB").getpixel((t["x"] + t["w"] // 2, t["y"] + 3))
+            res.check("...and is no longer drawn in the accent", not near(px, (0x46, 0x6E, 0xA0)), f"pixel {px}")
+            click_tile("network")
+            on = poll(lambda: (lambda t: t if t["on"] and t["status"].count(".") == 3 else None)(tile("network")), 40)
+            res.check("...and up again: on, its address as the status", bool(on), str(tile("network")))
+            # Two clicks inside one request's flight: the second is kept and sent
+            # when the first settles -- the adapter ends up, not left down.
+            t = tile("network")
+            dbg.click(t["x"] + t["w"] // 2, t["y"] + t["h"] // 2, settle=False)
+            dbg.click(t["x"] + t["w"] // 2, t["y"] + t["h"] // 2, settle=False)
+            dbg.settle()
+            on = poll(lambda: (lambda n: n if not n["admin_down"] and n["ip"] != "none" else None)(
+                dbg.json("gui network --json")), 40)
+            res.check("...and two quick clicks leave it up: the second is queued, not dropped",
+                      bool(on) and tile("network")["on"], str(dbg.json("gui network --json").get("admin_down")))
+        else:
+            res.skip("the network capsule's switch", "no connected adapter in this guest")
+
+        # Keyboard: one layout greys the switch but not its list; two switch.
+        dbg.send("sh config set system.keyboard.layouts us")
+        dbg.send("sh config set system.keyboard.layout us")
+        poll(lambda: tile("layout")["disabled"], 5)
+        before = cfg("system.keyboard.layout")
+        click_tile("layout")
+        dbg.settle()
+        res.check("keyboard: with one layout the body changes nothing",
+                  tile("layout")["disabled"] and cfg("system.keyboard.layout") == before, cfg("system.keyboard.layout"))
+        click_tile("layout", chevron=True)
+        ok = poll(lambda: q()["page"] == "layout", 3)
+        res.check("...but its chevron still opens the list", bool(ok), q()["page"])
+        b = q()["back"]
+        dbg.click(b[0] + b[2] // 2, b[1] + b[2] // 2)
+        poll(lambda: q()["open"] and not q()["page"], 3)
+        dbg.send("sh config set system.keyboard.layouts us,fi")
+        two = poll(lambda: not tile("layout")["disabled"], 30)
+        res.check("keyboard: a second layout enables the body", bool(two), str(tile("layout")))
+        first = tile("layout")["status"]
+        click_tile("layout")
+        changed = poll(lambda: (lambda t: t if t["status"] != first else None)(tile("layout")), 5)
+        res.check("keyboard: with two, the body switches and the status names the new one",
+                  bool(changed) and "fi" in cfg("system.keyboard.layout"),
+                  f"{first!r} -> {tile('layout')['status']!r}, layout {cfg('system.keyboard.layout')!r}")
+        dbg.send(f"sh config set system.keyboard.layouts {layouts_were}")
+        dbg.send(f"sh config set system.keyboard.layout {layout_was}")
+        dbg.settle()
+
+        # Remote desktop with no one connected: body and chevron both open its Settings page.
+        if dbg.json("gui remote --json")["sessions"] == 0:
+            for part in (False, True):
+                res.check("remote desktop: status Not in use", tile("remote")["status"] == "Not in use",
+                          tile("remote")["status"])
+                click_tile("remote", chevron=part)
+                win = dbg.wait_window("System Settings", timeout=30)
+                res.check(f"remote desktop: the {'chevron' if part else 'body'} opens Settings and closes the card",
+                          bool(win) and not q()["open"], f"window {bool(win)}, card {q()['open']}")
+                dbg.close_window("System Settings")
+                open_card()
+        else:
+            res.skip("the remote capsule's Settings page", "a remote session is live")
+
+        # Screen keyboard: the status follows the overlay.
+        click_tile("osk")
+        ok = poll(lambda: overlays()["osk"] and tile("osk")["status"] == "On" and tile("osk")["on"], 3)
+        res.check("screen keyboard: on, status On", bool(ok), str(tile("osk")))
+        click_tile("osk")
+        ok = poll(lambda: not overlays()["osk"] and tile("osk")["status"] == "Off", 3)
+        res.check("screen keyboard: off again, status Off", bool(ok), str(tile("osk")))
+
+        # --- the toasts step aside for an open card ---------------------
+        dbg.click(300, 300)
+        dbg.settle()
+        dbg.send('sh notify -a Shell "Toast under a card" "it waits"')
+        n = poll(lambda: (lambda n: n if n.get("title") == "Toast under a card" else None)(dbg.state().get("notice") or {}), 5) or {}
+        rx, ry, rw, rh = n.get("rect", [0, 0, 0, 0])
+        cal = None
+        if rw:
+            png = os.path.join(tmp, "toast_shown.png")
+            qmp.screenshot(png)
+            spot = (rx + rw // 8, ry + rh // 2)   # past the shadow, left of the narrower calendar
+            shown = Image.open(png).convert("RGB").getpixel(spot)
+            c = dbg.json("gui calendar --json")["clock"]
+            dbg.click(c["cx"], c["cy"])
+            cal = poll(lambda: overlays()["calendar"], 3)
+        if cal:
+            st = dbg.state().get("notice") or {}
+            png = os.path.join(tmp, "toast_covered.png")
+            qmp.screenshot(png)
+            hidden = Image.open(png).convert("RGB").getpixel(spot)
+            res.check("an open tray card puts the toasts aside -- not drawn where the card is not",
+                      st.get("covered") and hidden != shown, f"covered {st.get('covered')}, {shown} -> {hidden}")
+            time.sleep(14)   # sleep-ok: the toast's own 12 s must pass while the card is open
+            dbg.click(300, 300)
+            dbg.settle()
+            back = (dbg.state().get("notice") or {}).get("title")
+            res.check("...and its time is held: it is still there when the card closes",
+                      back == "Toast under a card" and not (dbg.state().get("notice") or {}).get("covered"), f"notice {back!r}")
+        else:
+            res.skip("the toasts stepping aside", f"no toast rect ({n}) or no calendar")
+
         st = open_card()
         dbg.key("0x1b")
         dbg.settle()
         res.check("Esc closes the card", not q()["open"], str(q()["open"]))
-        dbg.send("sh config unset desktop.notifications.dnd")
         dbg.send("sh config unset desktop.transparency")
 
     return res.finish("quick_test")

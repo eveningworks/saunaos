@@ -559,7 +559,21 @@ void crash_notice_init(void) {
 
 static uint64_t g_last_poll, g_line_drawn;
 
+// THE TOASTS STEP ASIDE FOR AN OPEN TRAY CARD, which docks where they
+// stack: not drawn, not hit, and their time held, so none runs out
+// unseen -- unless one is a question that must be answered (a remote
+// desktop request, the windows a close could not close).
+static int covered(void) {
+    if (!wm_overlay_tray_card_open()) return 0;
+    for (int i = 0; i < g_count; i++)
+        if (g_n[i].kind == KIND_REMOTE || g_n[i].kind == KIND_STAYED) return 0;
+    return 1;
+}
+static int g_was_covered;
+int crash_notice_covered(void) { return g_count && covered(); }
+
 int crash_notice_wait_ms(void) {
+    if (covered()) return -1;   // nothing drawn: no line to move
     for (int i = 0; i < g_count; i++)
         if (g_n[i].until != UINT64_MAX && g_n[i].kind != KIND_REMOTE) return 100;
     return -1;
@@ -576,6 +590,10 @@ void crash_notice_poll(void) {
         g_n[g_hover_card].until += dt;
         g_n[g_hover_card].shown_at += dt;
     }
+    int cov = covered();
+    if (cov != g_was_covered) { g_was_covered = cov; g_hover_card = -1; crash_notice_damage(); }
+    for (int i = 0; cov && i < g_count; i++)
+        if (g_n[i].until != UINT64_MAX) { g_n[i].until += dt; g_n[i].shown_at += dt; }
     if (crash_notice_wait_ms() >= 0 && now - g_line_drawn >= 100000000ull) {
         g_line_drawn = now;
         crash_notice_damage();   // the timeout lines move
@@ -787,6 +805,7 @@ void crash_notice_damage(void) { wm_overlay_damage("notice"); }
 #define CARD_TOKEN 1000   // + card index: on a card, not on a button
 
 static int token_at(int mx, int my) {
+    if (covered()) return -1;
     for (int i = 0; i < g_count; i++)
         for (int b = 0; b < BTNS; b++) {
             int x, y, w, h;
@@ -927,6 +946,7 @@ static void link_button(struct ugfx_surface *s, int x, int y, int w, int h, cons
 
 void crash_notice_draw(int mx, int my) {
     (void)mx; (void)my;
+    if (covered()) return;
     struct ugfx_surface *s = wm_surface();
     for (int i = 0; i < g_count; i++) {
         const struct notice *n = &g_n[i];
