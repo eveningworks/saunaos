@@ -389,8 +389,10 @@ up), the keyboard layout (its name; a click takes the next one), remote
 desktop, the screen keyboard, transparency -- with the volume and
 brightness sliders under them, and Edit, Screenshot, Settings, Lock and
 Power as round buttons at the top. **Edit** (the pencil) turns the card
-into a list of every toggle: drag one by its grip into order, switch one
-off to hide it (Alt+Up/Down and Space from the keyboard), Reset to
+into a list of every toggle: drag one by its grip into order -- it lifts
+and follows the pointer while the others slide out of its way, and
+glides into its place when let go (instant with animations off) --
+switch one off to hide it (Alt+Up/Down and Space from the keyboard), Reset to
 default -- kept per person. A toggle's chevron (and a slider's) opens
 that flyout as a page in the same place, under a header with Back. Every
 tray card opens at the screen's right edge at one width, so they line up,

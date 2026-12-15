@@ -76,6 +76,9 @@ struct wm_quick_info {
     int ereset[4];                    // Reset to default
     int erow[WM_QUICK_TILES][4];      // row i, in the order
     int esw[WM_QUICK_TILES][4];       // row i's switch
+    int edrawn[WM_QUICK_TILES];       // row i's top as drawn now: held, sliding or at rest
+    int eheld;                        // the row a press is carrying, -1 for none
+    int eslide_ms;                    // how long a row slides now: 0 with animations off
 };
 void wm_quick_state(struct wm_quick_info *out);
 

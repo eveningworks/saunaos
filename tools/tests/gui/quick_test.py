@@ -393,6 +393,51 @@ def main():
                   .strip().endswith(",".join(want)), 10)
         res.check("three quick edits all land, in the card and the setting", bool(ok),
                   f"{order()} {dbg.send('sh config get desktop.tray.quick.tiles')!r}")
+        # Smooth: with the REAL pointer, the held row is drawn where the pointer
+        # holds it, between slots -- not snapped to one -- and once dropped,
+        # every row settles exactly in its slot.
+        ed = q()["editor"]
+        r4, r1 = ed["rows"][4]["row"], ed["rows"][1]["row"]
+        px, py0 = r4[0] + 60, r4[1] + r4[3] // 2
+        off = py0 - r4[1]
+        dbg.warp_cursor(qmp, px, py0)
+        qmp.mouse_down()
+        dbg.settle()
+        mid_y = r1[1] + r1[3] + r1[3] // 3   # a third of the way into row 2: between slots
+        dbg.warp_cursor(qmp, px, mid_y, settle=False)
+        dbg.settle()
+        ed = q()["editor"]
+        held = ed["held"]
+        drawn = ed["rows"][held]["drawn"] if held >= 0 else None
+        slots = [r["row"][1] for r in ed["rows"]]
+        res.check("mid-drag the held row is drawn where the pointer holds it, between slots",
+                  held >= 0 and drawn is not None and abs(drawn - (mid_y - off)) <= 2 and drawn not in slots,
+                  f"held {held}, drawn {drawn}, pointer-offset {mid_y - off}, slots {slots}")
+        qmp.mouse_up()
+        dbg.settle()
+        ed = q()["editor"]
+        res.check("...and dropped, every row settles exactly in its slot, nothing held",
+                  ed["held"] == -1 and [r["drawn"] for r in ed["rows"]] == [r["row"][1] for r in ed["rows"]],
+                  f"held {ed['held']}, drawn {[r['drawn'] for r in ed['rows']]}")
+        # Animations off: a move snaps -- every row in its slot at once.
+        res.check("the rows slide while animations are on", q()["editor"]["slide_ms"] > 0,
+                  str(q()["editor"]["slide_ms"]))
+        dbg.send("sh config set desktop.animations off")
+        off = poll(lambda: q()["editor"]["slide_ms"] == 0, 10)   # the WM's own answer, not the file's
+        before = order()
+        dbg.key("0xf780", mods="alt", settle=False)   # Alt+Up
+        moved = poll(lambda: order() != before, 3)    # the key landed: the order moved
+        ed = q()["editor"]
+        res.check("with animations off a move snaps: every row in its slot at once",
+                  bool(off) and bool(moved) and [r["drawn"] for r in ed["rows"]] == [r["row"][1] for r in ed["rows"]],
+                  f"drawn {[r['drawn'] for r in ed['rows']]}")
+        dbg.send("sh config unset desktop.animations")
+        dbg.settle()
+        # Put the order back as the next checks expect it.
+        want = ["network", "layout", "osk", "remote", "-transparency"]
+        dbg.send("sh config set desktop.tray.quick.tiles " + ",".join(want))
+        poll(lambda: order() == want, 10)
+
         # Back: the card shows the shown ones, in that order.
         dbg.click(*rc(q()["editor"]["back"] + [q()["editor"]["back"][2]]))
         st = poll(lambda: (lambda s: s if not s["editing"] and s["open"] else None)(q()), 3) or q()

@@ -96,9 +96,14 @@ void layout_poll(void) {
     uint32_t gen = wm_setting_generation();
     if (gen == g_seen_generation) return;
     g_seen_generation = gen;
+    int was = g_n;
     read_state();
     apply_visibility();
-    if (g_n < 2 && layout_open) layout_close();
+    // Closed when the layouts DROP to one -- its tray item has just gone --
+    // not on every change while there is one: Quick Settings' Keyboard
+    // chevron opens this list on purpose then, and an unrelated setting
+    // landing must not shut it.
+    if (((was >= 2 && g_n < 2) || g_n == 0) && layout_open) layout_close();
     if (layout_open) layout_damage();
 }
 

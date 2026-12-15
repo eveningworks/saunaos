@@ -16,6 +16,9 @@
 #include "leave_page.h"
 #include "wm_login.h"
 #include "ui/uui_capsule.h"
+#include "base/utween.h"
+#include "wm_anim.h"     // wm_anim_ms(): the rows' slide follows desktop.animations
+#include "wm_shadow.h"
 #include "media/icon_cache.h"
 #include "base/usetting.h"
 #include "wm_conf.h"   // wm_setting_generation()
@@ -67,6 +70,16 @@ static int g_edit;
 static int g_sel = -1;                  // its selected row, for the keyboard
 static int g_row_drag = -1;             // the row a held press is moving
 static int g_row_moved;
+// THE ROWS MOVE, THEY DO NOT JUMP: the held one follows the pointer, the
+// others slide out of its way and a dropped one glides into its slot --
+// Windows 11's tile editing and Android's list drag. Each row's drawn top,
+// from the first row's, is a tween by TILE toward its slot; the held one
+// is drawn at g_hold_y instead. EDIT_SLIDE_MS goes through wm_anim_ms(),
+// so animations off (or Instant) makes the rows snap; the held row still
+// follows the pointer, which is direct manipulation, not an effect.
+#define EDIT_SLIDE_MS 120
+static struct utween g_row_tw[WM_QUICK_TILES];
+static int g_hold_y = -1, g_hold_off;
 // Writes of the order still on the worker: a settings generation meanwhile
 // is OUR earlier write landing, and re-reading it would undo the later ones.
 static int g_order_writes;
@@ -79,6 +92,56 @@ static int g_hover;             // HOVER_*; tiles 1..WM_QUICK_TILES main, 11.. c
 static int g_drag;              // 1 volume, 2 brightness: a slider is held
 enum { HOVER_BACK = 100, HOVER_BATTERY, HOVER_EBACK, HOVER_ERESET, HOVER_BTN0 = 120, HOVER_SL0 = 200, HOVER_SLC0 = 210,
        HOVER_EROW0 = 300, HOVER_ESW0 = 320 };
+
+// Every row not held starts (or redirects) its slide to its slot, from
+// wherever it is drawn now; with animations off it is simply there.
+static void slide_rows(int row_h) {
+    unsigned ms = wm_anim_ms(EDIT_SLIDE_MS);
+    unsigned long long now = wm_frame_ns();
+    for (int i = 0; i < WM_QUICK_TILES; i++) {
+        int t = g_order[i], to = i * row_h;
+        if (i == g_row_drag && g_hold_y >= 0) continue;
+        if (g_row_tw[t].to == to && (g_row_tw[t].active || !ms)) continue;
+        if (!g_row_tw[t].active && g_row_tw[t].to == to) continue;   // at rest there already
+        if (!ms) { g_row_tw[t] = (struct utween){ .from = to, .to = to }; continue; }
+        utween_retarget(&g_row_tw[t], to, ms, now);
+    }
+}
+
+// Every row at rest in its slot, as the page opens.
+static void rest_rows(int row_h) {
+    for (int i = 0; i < WM_QUICK_TILES; i++)
+        g_row_tw[g_order[i]] = (struct utween){ .from = i * row_h, .to = i * row_h };
+}
+
+// Where row i is drawn now, from the first row's top. Only the DRAW may
+// advance a tween (utween_value() ends it the first time it answers the
+// end, and that answer must reach the screen); `gui quick` peeks at a copy.
+static int row_drawn_at(int i, int peek) {
+    if (i == g_row_drag && g_hold_y >= 0) return g_hold_y;
+    struct utween *tw = &g_row_tw[g_order[i]], copy = *tw;
+    if (!tw->active) return tw->to;
+    return utween_value(peek ? &copy : tw, wm_frame_ns());
+}
+static int row_drawn(int i) { return row_drawn_at(i, 0); }
+
+static int rows_moving(void) {
+    for (int t = 0; t < WM_QUICK_TILES; t++) if (g_row_tw[t].active) return 1;
+    return 0;
+}
+
+// The held row let go: it glides from where it was dropped into its slot.
+static void drop_row(int row_h) {
+    if (g_row_drag < 0) return;
+    int t = g_order[g_row_drag], to = g_row_drag * row_h;
+    unsigned ms = wm_anim_ms(EDIT_SLIDE_MS);
+    if (g_hold_y >= 0 && ms && g_hold_y != to)
+        utween_start(&g_row_tw[t], g_hold_y, to, ms, wm_frame_ns());
+    else
+        g_row_tw[t] = (struct utween){ .from = to, .to = to };
+    g_hold_y = -1;
+    g_row_drag = -1;
+}
 
 // --- the tiles' and sliders' state -----------------------------------------
 
@@ -369,8 +432,10 @@ static int edit_hit(const struct qe_geom *g, int mx, int my) {
     for (int i = 0; i < WM_QUICK_TILES; i++) {
         int sx, sy, sw, sh;
         edit_switch_rect(g, i, &sx, &sy, &sw, &sh);
-        int ry = g->rows_y + i * g->row_h;
+        // Where the row is DRAWN: a click on a row gliding home takes it.
+        int ry = g->rows_y + row_drawn_at(i, 1);
         if (!uui_hit(g->x, ry, g->w, g->row_h, mx, my)) continue;
+        sy += ry - (g->rows_y + i * g->row_h);
         // The switch's target a little larger than it, inside its own row.
         if (uui_hit(sx - 4, ry, sw + 8, g->row_h, mx, my) && my >= sy - 4 && my < sy + sh + 4)
             return HOVER_ESW0 + i;
@@ -431,6 +496,7 @@ static void open_main(void) {
 static void end_row_drag(void) {
     if (g_row_drag >= 0 && g_row_moved) write_order();
     g_row_drag = -1;
+    g_hold_y = -1;
 }
 
 static void set_edit(int on) {
@@ -438,8 +504,12 @@ static void set_edit(int on) {
     wm_quick_damage();       // where the card was
     g_edit = on;
     g_sel = on ? 0 : -1;
-    g_row_drag = -1;
     g_hover = 0;
+    if (on) {
+        struct qe_geom e;
+        edit_geometry(&e);
+        rest_rows(e.row_h);
+    }
     wm_quick_damage();
 }
 
@@ -473,6 +543,8 @@ static int want_grouped(void) {
 }
 
 void wm_quick_poll(void) {
+    // A frame while rows slide: each damage asks for the next one.
+    if (g_edit && rows_moving()) wm_quick_damage();
     uint32_t gen = wm_setting_generation();
     if (gen == g_seen_gen) return;
     g_seen_gen = gen;
@@ -480,6 +552,11 @@ void wm_quick_poll(void) {
         int open = wm_quick_is_open();
         if (open) wm_quick_damage();   // where it was: hiding a tile shortens the card
         read_order();
+        if (g_edit) {
+            struct qe_geom e;
+            edit_geometry(&e);
+            slide_rows(e.row_h);   // changed elsewhere: the rows slide there too
+        }
         if (open) wm_quick_damage();
     }
     int want = want_grouped();
@@ -596,6 +673,7 @@ int wm_quick_click(int mx, int my) {
         if (h == HOVER_EBACK) { set_edit(0); return 1; }
         if (h == HOVER_ERESET) {
             for (int i = 0; i < WM_QUICK_TILES; i++) { g_order[i] = i; g_hidden[i] = 0; }
+            slide_rows(e.row_h);
             write_order();
             wm_quick_damage();
             return 1;
@@ -613,6 +691,12 @@ int wm_quick_click(int mx, int my) {
             // carries it (wm_quick_update_press()), the release writes.
             g_sel = g_row_drag = h - HOVER_EROW0;
             g_row_moved = 0;
+            // Picked up where it is drawn (perhaps still gliding home), its
+            // slide ended there: the pointer carries it from here.
+            g_hold_y = row_drawn_at(g_row_drag, 1);
+            g_hold_off = my - (e.rows_y + g_hold_y);
+            int t = g_order[g_row_drag];
+            g_row_tw[t] = (struct utween){ .from = g_hold_y, .to = g_hold_y };
             wm_quick_damage();
         }
         return 1;
@@ -672,25 +756,31 @@ static void move_row(int i, int to) {
 
 void wm_quick_update_press(int mx, int my, uint8_t buttons) {
     if (g_edit && g_row_drag >= 0) {
-        // THE ROW FOLLOWS THE POINTER BY SLOTS: work and damage only when
-        // the slot under the pointer changes, never per motion. -1 is no
-        // position at all (the press is another overlay's): not slot 0.
+        // THE HELD ROW FOLLOWS THE POINTER, kept within the list; it takes
+        // a new slot once its middle crosses into one, and the rows it
+        // passes slide (slide_rows(): work only on a slot change). -1 is
+        // no position at all (the press is another overlay's): ignored.
+        struct qe_geom e;
+        edit_geometry(&e);
         if (buttons & 1) {
             if (my < 0) return;
-            struct qe_geom e;
-            edit_geometry(&e);
-            int to = my < e.rows_y ? 0 : (my - e.rows_y) / e.row_h;
-            if (to >= WM_QUICK_TILES) to = WM_QUICK_TILES - 1;
+            int y = my - e.rows_y - g_hold_off, max = (WM_QUICK_TILES - 1) * e.row_h;
+            if (y < 0) y = 0;
+            if (y > max) y = max;
+            if (y == g_hold_y) return;
+            g_hold_y = y;
+            int to = (y + e.row_h / 2) / e.row_h;
             if (to != g_row_drag) {
                 move_row(g_row_drag, to);
                 g_sel = g_row_drag = to;
                 g_row_moved = 1;
-                wm_quick_damage();
+                slide_rows(e.row_h);
             }
+            wm_quick_damage();
             return;
         }
         if (g_row_moved) write_order();
-        g_row_drag = -1;
+        drop_row(e.row_h);
         wm_quick_damage();
         return;
     }
@@ -707,7 +797,7 @@ int wm_quick_hover_at(int mx, int my) {
     if (g_edit) {
         struct qe_geom e;
         edit_geometry(&e);
-        h = edit_hit(&e, mx, my);
+        h = g_hold_y >= 0 ? 0 : edit_hit(&e, mx, my);   // a drag lights nothing it passes
     } else if (g_page) {
         int bx, by, bs;
         back_rect(&bx, &by, &bs);
@@ -729,10 +819,17 @@ int wm_quick_key(int key, uint8_t mods) {
         int move = mods & KEY_MOD_ALT;
         if (key == 0x1B) { set_edit(0); return 1; }
         if (g_sel < 0) g_sel = 0;
+        if (g_hold_y >= 0) return 1;   // a row is in the pointer's hand: the keys wait
         if (key == KEY_ARROW_UP || key == KEY_ARROW_DOWN) {
             int to = g_sel + (key == KEY_ARROW_UP ? -1 : 1);
             if (to < 0 || to >= WM_QUICK_TILES) return 1;
-            if (move) { move_row(g_sel, to); write_order(); }
+            if (move) {
+                struct qe_geom e;
+                edit_geometry(&e);
+                move_row(g_sel, to);
+                slide_rows(e.row_h);
+                write_order();
+            }
             g_sel = to;
             wm_quick_damage();
             return 1;
@@ -867,6 +964,49 @@ static void grip(struct ugfx_surface *s, int x, int y, uint32_t ink) {
             uui_fill_round_rect(s, x + c * d * 2, y + r * d * 2, d, d, UUI_CAPSULE, ink);
 }
 
+// Row i where it is drawn now; `held` lifts it: the card's ground under a
+// shadow, so the rows it passes stay underneath.
+static void draw_edit_row(struct ugfx_surface *s, const struct qe_geom *e, const struct qs_geom *g,
+                          int i, int held) {
+    int t = g_order[i];
+    int ry = e->rows_y + row_drawn(i);
+    int bx = e->x + e->pad / 2, bw = e->w - e->pad;
+    if (held) {
+        wm_shadow_draw(bx, ry, bw, e->row_h, 6, WM_SHADOW_POPUP);
+        uui_fill_round_rect(s, bx, ry, bw, e->row_h, 6, wm_flyout_ground());
+    }
+    int hover = g_hold_y < 0 && g_hover == HOVER_EROW0 + i;   // nothing hovers under a drag
+    if (held || i == g_sel || hover)
+        uui_fill_round_rect(s, bx, ry, bw, e->row_h, 6,
+                            held || i == g_sel ? UTHEME_SELECTION : uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER));
+    int gx = e->x + e->pad;
+    grip(s, gx, ry + (e->row_h - ugfx_char_h()) / 2 + 1, held ? UTHEME_ACCENT : wm_flyout_dim());
+    // The tile's own picture, as its capsule draws it.
+    struct uui_capsule p;
+    char title[32], status[64], code[8];
+    tile_capsule(g, t, &p, title, sizeof title, status, sizeof status, code, sizeof code);
+    int isz = ugfx_char_h() * 5 / 4;
+    int ix = gx + ugfx_char_h() + e->pad / 2, iy = ry + (e->row_h - isz) / 2;
+    uint32_t ink = g_hidden[t] ? wm_flyout_dim() : UTHEME_TEXT;
+    if (t == T_GLASS) {
+        glass_icon(s, ix, iy, isz, ink, 0);
+    } else if (p.glyph) {
+        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+        ugfx_draw_string(s, ix, ry + (e->row_h - ugfx_char_h()) / 2, p.glyph, ink, UGFX_TRANSPARENT);
+        ugfx_set_font(was);
+    } else if (p.icon) {
+        const struct uimg *ico = icon_get(p.icon, isz);
+        if (ico) ugfx_blit_tinted(s, ix, iy, ico->w, ico->h, ico->px, ico->w, ink);
+    }
+    int sx, sy, sw, sh;
+    edit_switch_rect(e, i, &sx, &sy, &sw, &sh);
+    sy += ry - (e->rows_y + i * e->row_h);   // with the row, wherever it is drawn
+    int nx = ix + isz + e->pad;
+    ugfx_draw_string_clipped(s, nx, ry + (e->row_h - ugfx_char_h()) / 2, sx - nx - e->pad, title, ink,
+                             UGFX_TRANSPARENT);
+    wm_flyout_switch(sx, sy, !g_hidden[t], g_hold_y < 0 && g_hover == HOVER_ESW0 + i);
+}
+
 static void draw_edit(struct ugfx_surface *s) {
     struct qe_geom e;
     edit_geometry(&e);
@@ -889,38 +1029,10 @@ static void draw_edit(struct ugfx_surface *s) {
 
     struct qs_geom g;   // once: each row borrows its tile's title and picture
     geometry(&g);
-    for (int i = 0; i < WM_QUICK_TILES; i++) {
-        int t = g_order[i];
-        int ry = e.rows_y + i * e.row_h;
-        if (i == g_sel || g_hover == HOVER_EROW0 + i)
-            uui_fill_round_rect(s, e.x + e.pad / 2, ry, e.w - e.pad, e.row_h, 6,
-                                i == g_sel ? UTHEME_SELECTION : uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER));
-        int gx = e.x + e.pad;
-        grip(s, gx, ry + (e.row_h - ugfx_char_h()) / 2 + 1, wm_flyout_dim());
-        // The tile's own picture, as its capsule draws it.
-        struct uui_capsule p;
-        char title[32], status[64], code[8];
-        tile_capsule(&g, t, &p, title, sizeof title, status, sizeof status, code, sizeof code);
-        int isz = ugfx_char_h() * 5 / 4;
-        int ix = gx + ugfx_char_h() + e.pad / 2, iy = ry + (e.row_h - isz) / 2;
-        uint32_t ink = g_hidden[t] ? wm_flyout_dim() : UTHEME_TEXT;
-        if (t == T_GLASS) {
-            glass_icon(s, ix, iy, isz, ink, 0);
-        } else if (p.glyph) {
-            was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-            ugfx_draw_string(s, ix, ry + (e.row_h - ugfx_char_h()) / 2, p.glyph, ink, UGFX_TRANSPARENT);
-            ugfx_set_font(was);
-        } else if (p.icon) {
-            const struct uimg *ico = icon_get(p.icon, isz);
-            if (ico) ugfx_blit_tinted(s, ix, iy, ico->w, ico->h, ico->px, ico->w, ink);
-        }
-        int sx, sy, sw, sh;
-        edit_switch_rect(&e, i, &sx, &sy, &sw, &sh);
-        int nx = ix + isz + e.pad;
-        ugfx_draw_string_clipped(s, nx, ry + (e.row_h - ugfx_char_h()) / 2, sx - nx - e.pad, title, ink,
-                                 UGFX_TRANSPARENT);
-        wm_flyout_switch(sx, sy, !g_hidden[t], g_hover == HOVER_ESW0 + i);
-    }
+    // The rows at rest or sliding first, the held one last, over them.
+    for (int i = 0; i < WM_QUICK_TILES; i++)
+        if (!(i == g_row_drag && g_hold_y >= 0)) draw_edit_row(s, &e, &g, i, 0);
+    if (g_row_drag >= 0 && g_hold_y >= 0) draw_edit_row(s, &e, &g, g_row_drag, 1);
     // The foot: Reset to default, a link in the band.
     if (g_hover == HOVER_ERESET)
         uui_fill_round_rect(s, e.x + 1, e.foot_y, e.w - 2, e.foot_h - 1, ugfx_char_h() / 2 - 1,
@@ -942,6 +1054,7 @@ void wm_quick_state(struct wm_quick_info *o) {
         o->order[i] = TILE_NAMES[g_order[i]];
         o->order_hidden[i] = g_hidden[g_order[i]];
     }
+    o->eheld = -1;
     if (g_edit) {
         struct qe_geom e;
         edit_geometry(&e);
@@ -949,9 +1062,12 @@ void wm_quick_state(struct wm_quick_info *o) {
         o->eback[0] = e.back_x; o->eback[1] = e.back_y; o->eback[2] = e.back_s;
         o->ereset[0] = e.x; o->ereset[1] = e.foot_y; o->ereset[2] = e.w; o->ereset[3] = e.foot_h;
         o->esel = g_sel;
+        o->eheld = g_hold_y >= 0 ? g_row_drag : -1;
+        o->eslide_ms = (int)wm_anim_ms(EDIT_SLIDE_MS);
         for (int i = 0; i < WM_QUICK_TILES; i++) {
             o->erow[i][0] = e.x; o->erow[i][1] = e.rows_y + i * e.row_h; o->erow[i][2] = e.w; o->erow[i][3] = e.row_h;
             edit_switch_rect(&e, i, &o->esw[i][0], &o->esw[i][1], &o->esw[i][2], &o->esw[i][3]);
+            o->edrawn[i] = e.rows_y + row_drawn_at(i, 1);
         }
     }
     o->bx = g.gx; o->by = g.gy; o->bw = g.gw; o->bh = g.gh;

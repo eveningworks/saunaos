@@ -496,12 +496,14 @@ void cmd_quick(struct dbg_out *o, int json) {
     dbg_out_printf(o, "],\"editing\":%s,\"order\":[", q.editing ? "true" : "false");
     for (int i = 0; i < WM_QUICK_TILES; i++)
         dbg_out_printf(o, "%s\"%s%s\"", i ? "," : "", q.order_hidden[i] ? "-" : "", q.order[i]);
-    dbg_out_printf(o, "],\"editor\":{\"back\":[%d,%d,%d],\"reset\":[%d,%d,%d,%d],\"sel\":%d,\"rows\":[",
-                   q.eback[0], q.eback[1], q.eback[2], q.ereset[0], q.ereset[1], q.ereset[2], q.ereset[3], q.esel);
+    dbg_out_printf(o, "],\"editor\":{\"back\":[%d,%d,%d],\"reset\":[%d,%d,%d,%d],\"sel\":%d,\"held\":%d,"
+                      "\"slide_ms\":%d,\"rows\":[",
+                   q.eback[0], q.eback[1], q.eback[2], q.ereset[0], q.ereset[1], q.ereset[2], q.ereset[3], q.esel,
+                   q.eheld, q.eslide_ms);
     for (int i = 0; i < WM_QUICK_TILES; i++)
-        dbg_out_printf(o, "%s{\"row\":[%d,%d,%d,%d],\"switch\":[%d,%d,%d,%d]}", i ? "," : "",
+        dbg_out_printf(o, "%s{\"row\":[%d,%d,%d,%d],\"switch\":[%d,%d,%d,%d],\"drawn\":%d}", i ? "," : "",
                        q.erow[i][0], q.erow[i][1], q.erow[i][2], q.erow[i][3],
-                       q.esw[i][0], q.esw[i][1], q.esw[i][2], q.esw[i][3]);
+                       q.esw[i][0], q.esw[i][1], q.esw[i][2], q.esw[i][3], q.edrawn[i]);
     dbg_out_write(o, "]},\"sliders\":[");
     for (int k = 0; k < 2; k++) {
         const struct wm_quick_slider_info *si = &q.slider[k];

@@ -1539,6 +1539,12 @@ shows the hidden ones where they would go, and drags in one dimension
 string setting, `desktop.tray.quick.tiles`, a leading `-` hiding one;
 a name it does not list is appended shown, so a toggle added later
 appears rather than staying hidden.
+A dragged row LIFTS and follows the pointer while the rows it passes
+slide aside and a dropped one glides home, 120 ms through `wm_anim_ms()`
+(Windows 11's tile editing, Android's list drag): snapping row to row
+read as jumpy (maintainer, 2026-12-15). Animations off makes them snap;
+the held row still follows the pointer -- direct manipulation, not an
+effect.
 
 **Why the toasts step aside.** They stack where the cards dock, so an
 open card was drawn over half of one. GNOME hides its banners while a

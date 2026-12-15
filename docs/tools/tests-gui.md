@@ -1662,7 +1662,14 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Remote desktop first, written on the release; Alt+Down moves the
   selected row and Space hides it; Back shows only the shown toggles in
   that order; Reset to default restores it and empties the setting.
-  Two Alt+Downs and a Space sent at once all land -- a behaviour check:
+  With the REAL pointer held a third of the way into a row, the held row
+  is drawn where the pointer holds it, between slots (`editor.rows[i].drawn`),
+  and once dropped every row settles exactly in its slot; the rows slide
+  while animations are on (`slide_ms` 120), and with `desktop.animations`
+  off -- waited on as the WM's own `slide_ms` 0 -- an Alt+Up snaps every
+  row into its slot at once. Controls: the held row snapped to slots
+  reddens the mid-drag check; a run that caught the rows still sliding
+  reddened the snap check. Two Alt+Downs and a Space sent at once all land -- a behaviour check:
   its control (the in-flight write guard removed) stays green under TCG,
   where each write lands before the next key. AN OPEN
   TRAY CARD PUTS THE TOASTS ASIDE: three toasts stack above Quick
