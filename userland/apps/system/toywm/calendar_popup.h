@@ -1,9 +1,13 @@
 #ifndef CALENDAR_POPUP_H
 #define CALENDAR_POPUP_H
 
-// The taskbar's calendar: a month grid in a panel anchored above the
+#include <stdint.h>
+
+// The taskbar's calendar: a month grid in a panel docked above the
 // clock, opened by clicking the clock and dismissed by clicking
-// anywhere outside it. Same peer-file pattern as start_menu.h and
+// anywhere outside it. THE CARD IS TWO COLUMNS: the notifications
+// (wm_notify.h's panel) on the left, the calendar on the right --
+// GNOME's date menu, picked from mockups 2026-12-15. Same peer-file pattern as start_menu.h and
 // context_menu.h -- state, drawing and hit-testing for one popup,
 // sharing the window manager's globals through wm_internal.h rather
 // than being an independently-reasoned module.
@@ -70,6 +74,8 @@ void calendar_draw(int mx, int my);
 // three cases); a dismissing click anywhere else is swallowed, as it is
 // for any open menu.
 int calendar_handle_click(int mx, int my);
+// Esc closes the notifications' durations menu first, then the card.
+int calendar_key(int key, uint8_t mods);
 
 // The popup's live geometry, for the debug console (`gui calendar`) and
 // therefore for tests -- the SAME numbers drawing and hit-testing use,
@@ -94,6 +100,8 @@ struct calendar_geom {
     int week_x, week_w;        // their column, left of grid_x (-1 when hidden)
     int card_x, card_y, card_w, card_h;  // the clock card at the top
     int link_x, link_y, link_w, link_h;  // "Date & time settings..." at the foot
+    int nf_x, nf_y, nf_w, nf_h;          // the notifications' column, left of the calendar
+    int cal_x, cal_w;                    // the calendar's column
 };
 void calendar_geometry(struct calendar_geom *out);
 

@@ -1657,10 +1657,10 @@ from the default (a sound card, a USB mouse, `--reboot`).
   its list still opening, with two switching and its status naming the
   new one; remote desktop's body and chevron each opening its Settings
   page with no session; the screen keyboard's status On and Off. AN OPEN
-  TRAY CARD PUTS THE TOASTS ASIDE: with the calendar open a toast's
-  pixels outside it are the wallpaper and `gui state`'s `notice.covered`
-  is true, and after 14 s -- past its own 12 -- it is still up when the
-  card closes. On the keyboard-layout page (and the remote-desktop one, which needs
+  TRAY CARD PUTS THE TOASTS ASIDE: three toasts stack above Quick
+  Settings' top, and with the card open the top one's pixels are the
+  wallpaper and `gui state`'s `notice.covered` is true; after 14 s --
+  past their own 12 -- they are still up when the card closes. On the keyboard-layout page (and the remote-desktop one, which needs
   a live session and SKIPs without) Back ends above the first row
   (`gui layout --json`'s row `top`, `gui remote --json`'s `list_y`).
   Needs a sound device for the slider (`vm.py --audio-wav /dev/null`; it
@@ -1707,9 +1707,13 @@ from the default (a sound card, a USB mouse, `--reboot`).
   (the answer reaching the sender), and the answered row leaves the
   history; under Do Not Disturb a normal one has no card but is kept and
   a critical one shows; an app set `off` in `~/.config/notify.conf` keeps
-  nothing, `quiet` keeps without a card, `-t` is never kept; the bell
-  opens the history and clears the badge, a row's x removes it, the
-  switch writes `desktop.notifications.dnd`, Clear all empties it; and
+  nothing, `quiet` keeps without a card, `-t` is never kept; the clock
+  carries the unread dot and opening its card clears it, a row's x
+  removes it, Do not disturb's capsule writes `desktop.notifications.dnd`
+  and turns the clock's mark to the bell-slash, its chevron's menu sets
+  `dnd_for` (For 4 hours) and closes, a click on the calendar's `>`
+  with the menu open only closes the menu (the month stays), Esc closes
+  the menu before the card, Clear all empties it, a second Esc closes the card; and
   Settings' Apps card writes `app.Backup=off` when Off is chosen.
   Notifications are sent as `sh spawn /bin/tosh -c notify ...` -- the
   kernel shell's `spawn` keeps quotes. Positive controls: a show under Do

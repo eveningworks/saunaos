@@ -1368,7 +1368,7 @@ void wm_run(void) {
     } else {
         tray_init();
         layout_tray_init();   // the active layout's code, left of the keyboard icon
-        wm_notify_tray_init(); // the bell: notifications and Do Not Disturb
+        wm_notify_tray_init(); // notifications and Do Not Disturb: the clock's mark
         osk_init();   // its tray item, beside the clock's
         volume_tray_init();   // the tray's second item, after the clock takes slot 0
         brightness_tray_init();

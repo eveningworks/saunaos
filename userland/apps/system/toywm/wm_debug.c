@@ -182,7 +182,7 @@ static const struct dbg_cmd DEBUG_CMDS[] = {
     REPORT("snaplayout", "[--json]", "Snap layouts: the card, the lit zone, each zone's rect",
            cmd_snaplayout),
     REPORT("dnd", "[--json]", "the held drag's image: count, icon, chip and its box", cmd_dnd),
-    REPORT("notify", "[--json]", "notifications: history, unread, do not disturb, the bell's flyout",
+    REPORT("notify", "[--json]", "notifications: history, unread, do not disturb, the clock card's column",
            cmd_notify),
     REPORT("quick", "[--json]", "Quick Settings: the card or its page, tiles, sliders, Back", cmd_quick),
     RUN("leave", "[--json]", "the Leave page: phase, focus, controls, the apps it closes\n"

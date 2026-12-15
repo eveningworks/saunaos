@@ -18,6 +18,10 @@
 #include "ui/uui.h"
 #include "ui/uui_primitives.h"
 #include "ui/utheme.h"
+#include "calendar_popup.h"   // the card this is the left column of
+#include "wm_shadow.h"
+#include "ui/uui_capsule.h"
+#include "ui/uui_popup.h"
 #include "kapi.h"
 #include "rt/sys.h"
 #include <stdio.h>
@@ -49,20 +53,19 @@ static struct nf_row *g_rows;   // oldest first; grown on demand (base/ugrow.h)
 static int g_nrows, g_cap;
 static uint32_t g_next_id = 1;
 
-int wm_notify_open;
-static int g_tray = -1;
 static int g_dnd;
 static long g_until;               // seconds since 1970, 0: until turned off
 static char g_for[8] = "1h";
 static uint32_t g_seen_gen;
 static void set_dnd(int on);
+static void damage(void);
 static void badge(void);
 static int g_hover = -1;           // see HOVER_* and row indices
-static int g_hover_x;              // over the hovered row's x
-enum { HOVER_SWITCH = 1000, HOVER_SETTINGS, HOVER_CLEAR, HOVER_FOR0 };   // + 0..2 for the three durations
+static int g_hover_x, g_hover_y;   // where the pointer is, for the row's x
+enum { HOVER_SWITCH = 1000, HOVER_SETTINGS, HOVER_CLEAR, HOVER_FOR_MENU, HOVER_FOR0 };   // + 0..2 for the three durations
 
 static const char *const FOR_KEYS[3]   = { "1h", "4h", "off" };
-static const char *const FOR_LABELS[3] = { "1 hour", "4 hours", "Until turned off" };
+static const char *const FOR_LABELS[3] = { "For 1 hour", "For 4 hours", "Until turned off" };
 
 // --- settings ------------------------------------------------------------
 
@@ -91,7 +94,6 @@ static void write_until(int on) {
     g_until = until;
 }
 
-void wm_notify_set_dnd(int on) { set_dnd(on); badge(); if (wm_notify_open) wm_notify_damage(); }
 
 // The write lands on the worker (wm_conf.h): the switch shows what was asked
 // now, and the registry is read back once the write has taken.
@@ -99,7 +101,7 @@ static void dnd_written(int rc, void *ctx) {
     (void)rc; (void)ctx;
     read_settings();
     badge();
-    if (wm_notify_open) wm_notify_damage();
+    if (calendar_open) damage();
 }
 
 static void set_dnd(int on) {
@@ -144,10 +146,11 @@ static int unread_count(void) {
     return n;
 }
 
+// The clock's mark: the bell-slash while Do not disturb is on, a dot for
+// unread. Under Do not disturb the slash wins even with unread rows --
+// GNOME's top bar does the same: the person asked not to be told.
 static void badge(void) {
-    if (g_tray < 0) return;
-    tray_set_icon(g_tray, g_dnd ? "tray-bell-dnd" : "tray-bell");
-    tray_set_badge(g_tray, unread_count());
+    tray_set_clock_mark(g_dnd ? TRAY_CLOCK_DND : unread_count() ? TRAY_CLOCK_UNREAD : TRAY_CLOCK_NONE);
 }
 
 static void drop_row(int i) {
@@ -187,7 +190,7 @@ static uint32_t add_row(const struct nf_note *n, uint32_t id) {
     }
     r->pid = n->pid;
     r->cid = n->cid;
-    r->unread = !wm_notify_open;
+    r->unread = !calendar_open;   // the card is open: seen as it arrives
     return r->id;
 }
 
@@ -202,7 +205,7 @@ int wm_notify_note(const struct nf_note *n, uint32_t *hist) {
     }
     if (!n->transient) *hist = add_row(n, 0);
     badge();
-    if (wm_notify_open) wm_notify_damage();
+    if (calendar_open) damage();
     int show = critical || (!g_dnd && policy == POLICY_ON);
     ulogf("wm: notify %s \"%s\" %s\n", app, n->title ? n->title : "",
           show ? "shown" : g_dnd ? "held (do not disturb)" : "held (quiet)");
@@ -214,7 +217,7 @@ void wm_notify_forget(uint32_t hist) {
     if (i < 0) return;
     drop_row(i);
     badge();
-    if (wm_notify_open) wm_notify_damage();
+    if (calendar_open) damage();
 }
 
 void wm_notify_answer(int pid, uint32_t id, int action) {
@@ -316,7 +319,6 @@ void wm_notify_close_request(int pid, uint32_t id) {
 void wm_notify_tray_init(void) {
     read_settings();
     g_seen_gen = wm_setting_generation();
-    g_tray = tray_register_icon("tray-bell");
     badge();
 }
 
@@ -329,97 +331,104 @@ void wm_notify_poll(void) {
         if (was != g_dnd) {
             write_until(g_dnd);   // switched elsewhere: it lasts from now
             badge();
-            if (wm_notify_open) wm_notify_damage();
+            if (calendar_open) damage();
         }
     }
     // DO NOT DISTURB LIFTS ON ITS OWN when its hour is up.
     if (g_dnd && g_until && (long)time(0) >= g_until) {
         set_dnd(0);
         badge();
-        if (wm_notify_open) wm_notify_damage();
+        if (calendar_open) damage();
     }
 }
 
-// --- the flyout ------------------------------------------------------------
+// --- the clock card's panel -------------------------------------------------
+//
+// calendar_popup.c owns the card and its column; this draws and answers
+// for the notifications in the rect it is handed. Its foot band is the
+// card's (the calendar's link band), so the two links share one line.
 
 struct nf_geom {
     int x, y, w, h;
-    int pad, row_h, rows_y, nshow;   // rows drawn: the newest that fit
-    int dnd_y, dnd_h, sw_x, sw_y;
-    int for_y, for_x[3], for_w[3];
-    int foot_y, foot_h, set_x, set_w, clr_x, clr_w, btn_y, btn_h;
-    int tray_x, tray_y, tray_w, tray_h;
+    int pad, head_h, row_h, rows_y, nshow;   // rows drawn: the newest that fit
+    int clr_x, clr_y, clr_w, clr_h;
+    int link_y, link_h;                       // the card's foot band
+    struct uui_capsule dnd;                   // Do not disturb, above the band
+    int menu_x, menu_y, menu_w, menu_row;     // the durations, open over the rows
 };
 
-static void geometry(struct nf_geom *g) {
+static int g_menu;                 // the durations menu is open
+
+int wm_notify_panel_w(void) { return wm_flyout_column_w(); }
+
+static void dnd_status(char *out, int cap) {
+    if (!g_dnd) { k_strlcpy(out, "Off", (size_t)cap); return; }
+    if (!g_until) { k_strlcpy(out, "Until turned off", (size_t)cap); return; }
+    struct tm tm;
+    time_t u = (time_t)g_until;
+    localtime_r(&u, &tm);
+    char t[16];
+    udate_format_tm(t, sizeof t, &tm, UDATE_TIME);
+    snprintf(out, (size_t)cap, "Until %s", t);
+}
+
+static char g_dnd_status[32];
+
+static void geometry(struct nf_geom *g, int x, int y, int w, int h, int foot_h) {
     k_memset(g, 0, sizeof *g);
     struct wm_flyout_metrics m;
     wm_flyout_metrics(&m);
+    g->x = x; g->y = y; g->w = w; g->h = h;
     g->pad = m.pad;
-    g->w = wm_flyout_column_w();
+    g->head_h = m.btn_h + m.vpad * 2;
     g->row_h = ugfx_char_h() * 2 + m.pad;
-    int head = m.hero_h;
-    g->dnd_h = m.row_h;
-    int for_h = utheme_control_h() + m.pad / 2;
-    g->foot_h = m.foot_h;
-    // THE NEWEST THAT FIT above the taskbar, with room for a "none" line.
-    int room = (screen_h - taskbar_h) * 3 / 4 - (head + g->dnd_h + for_h + g->foot_h + 2 * m.vpad);
-    int fit = room / g->row_h;
-    if (fit < 1) fit = 1;
-    g->nshow = g_nrows < fit ? g_nrows : fit;
-    int list_h = g->nshow ? g->nshow * g->row_h : g->row_h;
-    g->h = head + g->dnd_h + for_h + m.vpad + list_h + m.vpad + g->foot_h;
-    if (!tray_item_rect(g_tray, &g->tray_x, &g->tray_y, &g->tray_w, &g->tray_h)) {
-        g->tray_x = screen_w - 64; g->tray_y = screen_h - taskbar_h; g->tray_w = 24; g->tray_h = taskbar_h;
-    }
-    wm_flyout_dock(g->w, g->h, &g->x, &g->y);
-    g->dnd_y = g->y + head;
-    g->sw_x = g->x + g->w - m.pad - m.sw_w;
-    g->sw_y = g->dnd_y + (g->dnd_h - m.sw_h) / 2;
-    g->for_y = g->dnd_y + g->dnd_h;
-    int fx = g->x + m.pad;
-    for (int k = 0; k < 3; k++) {
-        g->for_w[k] = wm_flyout_button_w(FOR_LABELS[k], 0);
-        g->for_x[k] = fx;
-        fx += g->for_w[k] + m.pad / 2;
-    }
-    g->rows_y = g->for_y + for_h + m.vpad;
-    g->foot_y = g->y + g->h - g->foot_h;
-    g->btn_h = m.btn_h;
-    g->btn_y = g->foot_y + (g->foot_h - m.btn_h) / 2;
+    g->link_h = foot_h;
+    g->link_y = y + h - foot_h;
+    g->clr_h = m.btn_h;
     g->clr_w = wm_flyout_button_w("Clear all", 0);
-    g->clr_x = g->x + g->w - m.pad - g->clr_w;
-    g->set_w = wm_flyout_button_w("Notification settings...", 0);
-    g->set_x = g->x + m.pad;
+    g->clr_x = x + w - m.pad - g->clr_w;
+    g->clr_y = y + m.vpad;
+
+    dnd_status(g_dnd_status, sizeof g_dnd_status);
+    uui_capsule_init(&g->dnd, "Do not disturb", "tray-bell-dnd");
+    g->dnd.status = g_dnd_status;
+    g->dnd.on = g_dnd;
+    g->dnd.chevron = 1;
+    g->dnd.hovered = g_hover == HOVER_SWITCH ? UUI_CAPSULE_BODY : g_hover == HOVER_FOR_MENU ? UUI_CAPSULE_CHEVRON : 0;
+    int cw, chh;
+    uui_capsule_natural_size(&g->dnd, &cw, &chh);
+    uui_capsule_set_geometry(&g->dnd, x + m.pad, g->link_y - m.vpad - chh, w - 2 * m.pad);
+
+    g->rows_y = y + g->head_h;
+    int room = g->dnd.y - m.vpad - g->rows_y;
+    int fit = room > 0 ? room / g->row_h : 0;   // a short card shows none rather than overlap
+    g->nshow = g_nrows < fit ? g_nrows : fit;
+
+    g->menu_row = ugfx_char_h() + m.vpad * 2;
+    int lw = 0;
+    for (int k = 0; k < 3; k++) {
+        int tw = ugfx_text_width(FOR_LABELS[k]);
+        if (tw > lw) lw = tw;
+    }
+    g->menu_w = lw + 3 * m.pad + ugfx_char_h();
+    g->menu_x = x + w - m.pad - g->menu_w;
+    g->menu_y = g->dnd.y - 4 - (3 * g->menu_row + m.vpad);
 }
 
-int wm_notify_rect(int *x, int *y, int *w, int *h) {
-    if (!wm_notify_open) return 0;
-    struct nf_geom g;
-    geometry(&g);
-    *x = g.x; *y = g.y; *w = g.w; *h = g.h;
-    return 1;
-}
+static void damage(void) { calendar_damage(); }
+void wm_notify_damage(void) { damage(); }
 
-void wm_notify_damage(void) { wm_overlay_damage("notify"); }
-
-static void open_now(void) {
-    wm_overlay_close_others("notify");
-    wm_notify_open = 1;
+void wm_notify_panel_opened(void) {
     g_hover = -1;
+    g_menu = 0;
     for (int i = 0; i < g_nrows; i++) g_rows[i].unread = 0;   // seen
     badge();
-    wm_notify_damage();
 }
 
-void wm_notify_close(void) {
-    if (!wm_notify_open) return;
-    wm_notify_open = 0;   // the core damages where it was
-    g_hover = -1;
-}
+void wm_notify_panel_closed(void) { g_hover = -1; g_menu = 0; }
 
 // The row drawn at slot k is the k-th NEWEST.
-static int row_index(const struct nf_geom *g, int k) { (void)g; return g_nrows - 1 - k; }
+static int row_index(int k) { return g_nrows - 1 - k; }
 
 static int row_at(const struct nf_geom *g, int mx, int my) {
     if (mx < g->x || mx >= g->x + g->w || my < g->rows_y) return -1;
@@ -432,6 +441,18 @@ static int close_box(const struct nf_geom *g, int k, int *x, int *y, int *s) {
     *x = g->x + g->w - g->pad - *s;
     *y = g->rows_y + k * g->row_h + (g->row_h - *s) / 2;
     return 1;
+}
+
+static int menu_row_at(const struct nf_geom *g, int mx, int my) {
+    if (!g_menu) return -1;
+    struct wm_flyout_metrics m;
+    wm_flyout_metrics(&m);
+    if (!uui_hit(g->menu_x, g->menu_y + m.vpad / 2, g->menu_w, 3 * g->menu_row, mx, my)) return -1;
+    return (my - g->menu_y - m.vpad / 2) / g->menu_row;
+}
+
+static int link_hit(const struct nf_geom *g, int mx, int my) {
+    return uui_hit(g->x + 1, g->link_y, g->w - 1, g->link_h, mx, my);
 }
 
 static void act_on(int i) {
@@ -453,49 +474,48 @@ static void act_on(int i) {
     free(r.target);
 }
 
-int wm_notify_click(int mx, int my) {
+static void clear_all(void) {
+    // Clearing answers nobody: a client's notification CLOSED, as KDE's
+    // Clear All closes each one.
+    for (int i = 0; i < g_nrows; i++)
+        if (g_rows[i].kind == NF_TARGET_CLIENT) wm_notify_answer(g_rows[i].pid, g_rows[i].cid, WIN_NOTIFY_CLOSED);
+    while (g_nrows) drop_row(g_nrows - 1);
+    badge();
+}
+
+int wm_notify_panel_click(int x, int y, int w, int h, int foot_h, int mx, int my) {
     struct nf_geom g;
-    geometry(&g);
-    int on_tray = g_tray >= 0 && uui_hit(g.tray_x, g.tray_y, g.tray_w, g.tray_h, mx, my);
-    if (!wm_notify_open) {
-        if (on_tray) { open_now(); return 1; }
-        return 0;
+    geometry(&g, x, y, w, h, foot_h);
+    // THE MENU IS A LIGHT-DISMISS POPUP over the rows: a pick turns Do not
+    // disturb on for that long (KDE's and macOS's menus do), anywhere
+    // else in the panel only closes it.
+    if (g_menu) {
+        int k = menu_row_at(&g, mx, my);
+        g_menu = 0;
+        if (k >= 0 && k < 3) {
+            wm_setting_set(SET_FOR, FOR_KEYS[k], 0, 0);
+            k_strlcpy(g_for, FOR_KEYS[k], sizeof g_for);
+            set_dnd(1);
+            badge();
+        }
+        damage();
+        return 1;   // a dismissing click only dismisses: never the calendar's too
     }
-    if (on_tray) { wm_notify_close(); return 1; }   // a second click on the bell closes it
-    if (uui_hit(g.sw_x - g.pad, g.dnd_y, g.w - (g.sw_x - g.x) + g.pad, g.dnd_h, mx, my) ||
-        uui_hit(g.x, g.dnd_y, g.w, g.dnd_h, mx, my)) {
-        set_dnd(!g_dnd);
-        badge();
-        wm_notify_damage();
+    if (!uui_hit(x, y, w, h, mx, my)) return 0;
+    int part = uui_capsule_hit(&g.dnd, mx, my);
+    if (part == UUI_CAPSULE_CHEVRON) { g_menu = 1; damage(); return 1; }
+    if (part == UUI_CAPSULE_BODY) { set_dnd(!g_dnd); badge(); damage(); return 1; }
+    if (uui_hit(g.clr_x, g.clr_y, g.clr_w, g.clr_h, mx, my)) {
+        if (g_nrows) { clear_all(); damage(); }
         return 1;
     }
-    for (int k = 0; k < 3; k++) {
-        if (!uui_hit(g.for_x[k], g.for_y, g.for_w[k], utheme_control_h(), mx, my)) continue;
-        wm_setting_set(SET_FOR, FOR_KEYS[k], 0, 0);
-        k_strlcpy(g_for, FOR_KEYS[k], sizeof g_for);
-        if (g_dnd) set_dnd(1);      // on already: from now, for the new length
-        wm_notify_damage();
-        return 1;
-    }
-    if (uui_hit(g.clr_x, g.btn_y, g.clr_w, g.btn_h, mx, my)) {
-        if (!g_nrows) return 1;
-        // Clearing answers nobody: a client's notification CLOSED, as
-        // KDE's Clear All closes each one.
-        for (int i = 0; i < g_nrows; i++)
-            if (g_rows[i].kind == NF_TARGET_CLIENT) wm_notify_answer(g_rows[i].pid, g_rows[i].cid, WIN_NOTIFY_CLOSED);
-        while (g_nrows) drop_row(g_nrows - 1);
-        badge();
-        wm_notify_damage();
-        return 1;
-    }
-    if (uui_hit(g.set_x, g.btn_y, g.set_w, g.btn_h, mx, my)) {
-        wm_notify_close();
+    if (link_hit(&g, mx, my)) {
         wm_spawn("/bin/wm/system/settings", "desktop.notifications.dnd", 0, 0);
-        return 1;
+        return 2;
     }
     int k = row_at(&g, mx, my);
     if (k >= 0) {
-        int i = row_index(&g, k);
+        int i = row_index(k);
         int bx, by, bs;
         close_box(&g, k, &bx, &by, &bs);
         if (uui_hit(bx, by, bs, bs, mx, my)) {
@@ -503,41 +523,41 @@ int wm_notify_click(int mx, int my) {
                 wm_notify_answer(g_rows[i].pid, g_rows[i].cid, WIN_NOTIFY_CLOSED);
             drop_row(i);
             badge();
-        } else {
-            wm_notify_close();
-            act_on(i);
+            damage();
+            return 1;
         }
-        wm_notify_damage();
-        return 1;
+        act_on(i);
+        return 2;
     }
-    if (uui_hit(g.x, g.y, g.w, g.h, mx, my)) return 1;   // inert, but ours
-    wm_notify_close();
-    return my < screen_h - taskbar_h;   // a click on the taskbar is still the taskbar's
+    return 1;   // inert, but ours
 }
 
-int wm_notify_hover_at(int mx, int my) {
-    if (!wm_notify_open) return 0;
+int wm_notify_panel_hover(int x, int y, int w, int h, int foot_h, int mx, int my) {
     struct nf_geom g;
-    geometry(&g);
-    int h = -1;
-    if (uui_hit(g.x, g.dnd_y, g.w, g.dnd_h, mx, my)) h = HOVER_SWITCH;
-    for (int k = 0; k < 3; k++)
-        if (uui_hit(g.for_x[k], g.for_y, g.for_w[k], utheme_control_h(), mx, my)) h = HOVER_FOR0 + k;
-    if (uui_hit(g.clr_x, g.btn_y, g.clr_w, g.btn_h, mx, my)) h = HOVER_CLEAR;
-    if (uui_hit(g.set_x, g.btn_y, g.set_w, g.btn_h, mx, my)) h = HOVER_SETTINGS;
-    int k = row_at(&g, mx, my);
-    if (k >= 0) h = k;
+    geometry(&g, x, y, w, h, foot_h);
+    int hv = -1;
+    int mk = menu_row_at(&g, mx, my);
+    if (mk >= 0) hv = HOVER_FOR0 + mk;
+    else if (uui_hit(x, y, w, h, mx, my) && !g_menu) {
+        int part = uui_capsule_hit(&g.dnd, mx, my);
+        if (part == UUI_CAPSULE_BODY) hv = HOVER_SWITCH;
+        else if (part == UUI_CAPSULE_CHEVRON) hv = HOVER_FOR_MENU;
+        else if (uui_hit(g.clr_x, g.clr_y, g.clr_w, g.clr_h, mx, my)) hv = HOVER_CLEAR;
+        else if (link_hit(&g, mx, my)) hv = HOVER_SETTINGS;
+        else hv = row_at(&g, mx, my);
+    }
     g_hover_x = mx;
-    if (h != g_hover) { g_hover = h; wm_notify_damage(); }
+    g_hover_y = my;
+    if (hv != g_hover) { g_hover = hv; damage(); }
     int bx, by, bs;
-    return h < 0 ? 0 : h * 2 + 1 + (h >= 0 && h < 1000 && close_box(&g, h, &bx, &by, &bs) &&
-                                   uui_hit(bx, by, bs, bs, mx, my));
+    int on_x = hv >= 0 && hv < 1000 && close_box(&g, hv, &bx, &by, &bs) && uui_hit(bx, by, bs, bs, mx, my);
+    return hv < 0 ? 0 : hv * 2 + 1 + on_x;
 }
 
-int wm_notify_key(int key, uint8_t mods) {
-    (void)mods;
-    if (!wm_notify_open) return 0;
-    if (key == 0x1B) { wm_notify_close(); return 1; }
+int wm_notify_panel_menu_open(void) { return g_menu; }
+
+int wm_notify_panel_key(int key) {
+    if (key == 0x1B && g_menu) { g_menu = 0; damage(); return 1; }
     return 0;
 }
 
@@ -551,98 +571,124 @@ static void when_text(time_t t, char *out, int cap) {
     udate_format_tm(out, (unsigned long)cap, &tm, UDATE_TIME);
 }
 
-void wm_notify_draw(int mx, int my) {
-    (void)my;
-    if (!wm_notify_open) return;
+void wm_notify_panel_draw(int x, int y, int w, int h, int foot_h) {
     struct nf_geom g;
-    geometry(&g);
+    geometry(&g, x, y, w, h, foot_h);
     struct wm_flyout_metrics m;
     wm_flyout_metrics(&m);
     struct ugfx_surface *s = wm_surface();
-    wm_flyout_card(g.x, g.y, g.w, g.h, g.foot_h);
 
-    char sub[64];
-    if (g_dnd && g_until) {
-        struct tm tm;
-        time_t u = (time_t)g_until;
-        localtime_r(&u, &tm);
-        char t[16];
-        udate_format_tm(t, sizeof t, &tm, UDATE_TIME);
-        snprintf(sub, sizeof sub, "Do not disturb until %s", t);
-    } else if (g_dnd) {
-        k_strlcpy(sub, "Do not disturb is on", sizeof sub);
-    } else if (g_nrows) {
-        snprintf(sub, sizeof sub, "%d kept", g_nrows);
-    } else {
-        k_strlcpy(sub, "None", sizeof sub);
-    }
-    wm_flyout_hero(g.x, g.y, g.w - g.pad, g_dnd ? UTHEME_OUTLINE : UTHEME_ACCENT,
-                   g_dnd ? "tray-bell-dnd" : "tray-bell", "Notifications", sub);
+    // The header: the title, and Clear all.
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+    ugfx_draw_string_clipped(s, x + g.pad, g.clr_y + (g.clr_h - ugfx_char_h()) / 2,
+                             g.clr_x - x - 2 * g.pad, "Notifications", UTHEME_TEXT, UGFX_TRANSPARENT);
+    ugfx_set_font(was);
+    wm_flyout_button(g.clr_x, g.clr_y, "Clear all", 0, 1, g_hover == HOVER_CLEAR, g_nrows == 0);
 
-    // DO NOT DISTURB: the switch, and how long the next one lasts.
-    wm_flyout_rule(g.x, g.dnd_y, g.w);
-    ugfx_draw_string_clipped(s, g.x + g.pad, g.dnd_y + (g.dnd_h - ugfx_char_h()) / 2,
-                             g.sw_x - g.x - 2 * g.pad, "Do not disturb", wm_flyout_ink(), UGFX_TRANSPARENT);
-    wm_flyout_switch(g.sw_x, g.sw_y, g_dnd, g_hover == HOVER_SWITCH);
-    for (int k = 0; k < 3; k++)
-        wm_flyout_button(g.for_x[k], g.for_y, FOR_LABELS[k], 0, !k_strcmp(g_for, FOR_KEYS[k]),
-                         g_hover == HOVER_FOR0 + k, 0);
-    wm_flyout_rule(g.x, g.rows_y - m.vpad / 2, g.w);
-
-    if (!g.nshow) {
+    // Dimmed against the panel it sits on (the calendar's ground), as the
+    // calendar's own dim text is -- not the flyouts' popup ground.
+    uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
+    if (!g_nrows) {
         const char *none = "No notifications";
-        ugfx_draw_string(s, g.x + (g.w - ugfx_text_width(none)) / 2,
-                         g.rows_y + (g.row_h - ugfx_char_h()) / 2, none, wm_flyout_dim(), UGFX_TRANSPARENT);
+        ugfx_draw_string(s, x + (w - ugfx_text_width(none)) / 2,
+                         g.rows_y + (g.dnd.y - g.rows_y - ugfx_char_h()) / 2, none, dim, UGFX_TRANSPARENT);
     }
     int isz = ugfx_char_h() + ugfx_char_h() / 2;
     for (int k = 0; k < g.nshow; k++) {
-        const struct nf_row *r = &g_rows[row_index(&g, k)];
+        const struct nf_row *r = &g_rows[row_index(k)];
         int ry = g.rows_y + k * g.row_h;
         if (g_hover == k)
-            uui_fill_round_rect(s, g.x + g.pad / 2, ry, g.w - g.pad, g.row_h, 6,
-                                uui_state_bg(wm_flyout_ground(), UUI_STATE_HOVER));
+            uui_fill_round_rect(s, x + g.pad / 2, ry, w - g.pad, g.row_h, 6,
+                                uui_state_bg(UTHEME_PANEL_BG, UUI_STATE_HOVER));
         const struct uimg *ico = icon_get(r->icon, isz);
-        if (ico) ugfx_blit_alpha(s, g.x + g.pad, ry + (g.row_h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
-        int tx = g.x + g.pad + isz + g.pad;
+        if (ico) ugfx_blit_alpha(s, x + g.pad, ry + (g.row_h - ico->h) / 2, ico->w, ico->h, ico->px, ico->w);
+        int tx = x + g.pad + isz + g.pad;
         int bx, by, bs;
         close_box(&g, k, &bx, &by, &bs);
-        int tw = (g_hover == k ? bx : g.x + g.w - g.pad) - tx - 4;
+        int tw = (g_hover == k ? bx : x + w - g.pad) - tx - 4;
         char when[24], line[WIN_NOTIFY_BODY_MAX + 64];
         when_text(r->when, when, sizeof when);
         int ty = ry + (g.row_h - 2 * ugfx_char_h()) / 2;
-        const struct ugfx_font *was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
-        ugfx_draw_string_elided(s, tx, ty, tw, r->title, wm_flyout_ink(), UGFX_TRANSPARENT);
+        was = ugfx_set_font(ugfx_font_session(UGFX_FONT_BOLD));
+        ugfx_draw_string_elided(s, tx, ty, tw, r->title, UTHEME_TEXT, UGFX_TRANSPARENT);
         ugfx_set_font(was);
         if (r->body[0]) snprintf(line, sizeof line, "%s \xc2\xb7 %s \xc2\xb7 %s", r->body, r->app, when);
         else snprintf(line, sizeof line, "%s \xc2\xb7 %s", r->app, when);
-        ugfx_draw_string_elided(s, tx, ty + ugfx_char_h(), tw, line, wm_flyout_dim(), UGFX_TRANSPARENT);
+        ugfx_draw_string_elided(s, tx, ty + ugfx_char_h(), tw, line, dim, UGFX_TRANSPARENT);
         if (g_hover == k) {
-            int on = uui_hit(bx, by, bs, bs, g_hover_x, my);
-            if (on) uui_fill_round_rect(s, bx, by, bs, bs, 4, uui_state_bg(wm_flyout_ground(), UUI_STATE_PRESSED));
+            int on = uui_hit(bx, by, bs, bs, g_hover_x, g_hover_y);
+            if (on) uui_fill_round_rect(s, bx, by, bs, bs, 4, uui_state_bg(UTHEME_PANEL_BG, UUI_STATE_PRESSED));
             int c = bs / 2, a = bs / 5;
             ugfx_draw_line(s, bx + c - a, by + c - a, bx + c + a, by + c + a, UTHEME_TEXT, GEOM_AA);
             ugfx_draw_line(s, bx + c + a, by + c - a, bx + c - a, by + c + a, UTHEME_TEXT, GEOM_AA);
         }
     }
-    (void)mx;
-    wm_flyout_button(g.set_x, g.btn_y, "Notification settings...", 0, 0, g_hover == HOVER_SETTINGS, 0);
-    wm_flyout_button(g.clr_x, g.btn_y, "Clear all", 0, 1, g_hover == HOVER_CLEAR, g_nrows == 0);
+
+    uui_capsule_draw(s, &g.dnd);
+
+    // The link, in the card's foot band (calendar_popup.c draws the band).
+    uint32_t nav = utheme_action(UTHEME_ACT_NAV);
+    if (g_hover == HOVER_SETTINGS) {
+        int r = ugfx_char_h() / 2 - 1;
+        uint32_t c = uui_state_bg(UTHEME_CHROME, UUI_STATE_HOVER);
+        uui_fill_round_rect(s, x + 1, g.link_y, w - 1, g.link_h - 1, r, c);
+        ugfx_fill_rect(s, x + 1, g.link_y, w - 1, r, c);              // square top corners
+        ugfx_fill_rect(s, x + w - r, g.link_y, r, g.link_h - 1, c);   // and the inner edge
+    }
+    ugfx_draw_string_clipped(s, x + g.pad, g.link_y + (g.link_h - ugfx_char_h()) / 2, w - 2 * g.pad,
+                             "Notification settings...", nav, UGFX_TRANSPARENT);
+
+    // The durations, last: a small menu over the rows.
+    if (g_menu) {
+        int mh = 3 * g.menu_row + m.vpad;
+        int r = ugfx_char_h() / 2;
+        wm_shadow_draw(g.menu_x, g.menu_y, g.menu_w, mh, r, WM_SHADOW_POPUP);
+        uui_fill_round_rect(s, g.menu_x, g.menu_y, g.menu_w, mh, r, uui_popup_border());
+        uui_fill_round_rect(s, g.menu_x + 1, g.menu_y + 1, g.menu_w - 2, mh - 2, r - 1, uui_popup_bg());
+        for (int k = 0; k < 3; k++) {
+            int ry = g.menu_y + m.vpad / 2 + k * g.menu_row;
+            int cur = g_dnd && !k_strcmp(g_for, FOR_KEYS[k]);
+            if (g_hover == HOVER_FOR0 + k)
+                uui_fill_round_rect(s, g.menu_x + 4, ry, g.menu_w - 8, g.menu_row, 5,
+                                    uui_state_bg(uui_popup_bg(), UUI_STATE_HOVER));
+            ugfx_draw_string_clipped(s, g.menu_x + g.pad, ry + (g.menu_row - ugfx_char_h()) / 2,
+                                     g.menu_w - 2 * g.pad - ugfx_char_h(), FOR_LABELS[k], UTHEME_TEXT,
+                                     UGFX_TRANSPARENT);
+            if (cur) {   // the one in force: a check, as a menu's radio item
+                int cx = g.menu_x + g.menu_w - g.pad - ugfx_char_h() / 2, cy = ry + g.menu_row / 2;
+                int a = ugfx_char_h() / 4;
+                ugfx_draw_line(s, cx - a, cy, cx - a / 3, cy + a * 2 / 3, UTHEME_ACCENT, GEOM_AA);
+                ugfx_draw_line(s, cx - a / 3, cy + a * 2 / 3, cx + a, cy - a * 2 / 3, UTHEME_ACCENT, GEOM_AA);
+            }
+        }
+    }
 }
 
-int wm_notify_state(int *unread, int *dnd, int *rx, int *ry, int *rw, int *rh,
-                    int sw[4], int clear[4], int bell[4],
+int wm_notify_state(int *unread, int *dnd, int *open, int *rx, int *ry, int *rw, int *rh,
+                    int sw[4], int chev[4], int clear[4], int button[4], int menu[4],
                     struct wm_notify_row_info *out, int max) {
+    struct calendar_geom cg;
+    calendar_geometry(&cg);
     struct nf_geom g;
-    geometry(&g);
+    geometry(&g, cg.nf_x, cg.nf_y, cg.nf_w, cg.nf_h, cg.link_h);
     *unread = unread_count();
     *dnd = g_dnd;
+    *open = calendar_open;
     *rx = *ry = *rw = *rh = 0;
-    if (wm_notify_open) { *rx = g.x; *ry = g.y; *rw = g.w; *rh = g.h; }
+    if (calendar_open) { *rx = g.x; *ry = g.y; *rw = g.w; *rh = g.h; }
+    int cx, cw;
+    uui_capsule_chevron_rect(&g.dnd, &cx, &cw);
+    sw[0] = g.dnd.x; sw[1] = g.dnd.y; sw[2] = g.dnd.w - cw; sw[3] = g.dnd.h;
+    chev[0] = cx; chev[1] = g.dnd.y; chev[2] = cw; chev[3] = g.dnd.h;
+    clear[0] = g.clr_x; clear[1] = g.clr_y; clear[2] = g.clr_w; clear[3] = g.clr_h;
+    if (!tray_clock_rect(&button[0], &button[1], &button[2], &button[3]))
+        button[0] = button[1] = button[2] = button[3] = 0;
     struct wm_flyout_metrics m;
     wm_flyout_metrics(&m);
-    sw[0] = g.sw_x; sw[1] = g.sw_y; sw[2] = m.sw_w; sw[3] = m.sw_h;
-    clear[0] = g.clr_x; clear[1] = g.btn_y; clear[2] = g.clr_w; clear[3] = g.btn_h;
-    bell[0] = g.tray_x; bell[1] = g.tray_y; bell[2] = g.tray_w; bell[3] = g.tray_h;
+    menu[0] = g_menu ? g.menu_x : 0;
+    menu[1] = g_menu ? g.menu_y + m.vpad / 2 : 0;
+    menu[2] = g_menu ? g.menu_w : 0;
+    menu[3] = g_menu ? g.menu_row : 0;   // one row's height; three rows from menu[1]
     int n = 0;
     for (int i = g_nrows - 1; i >= 0 && n < max; i--, n++) {
         int k = g_nrows - 1 - i;
@@ -650,7 +696,7 @@ int wm_notify_state(int *unread, int *dnd, int *rx, int *ry, int *rw, int *rh,
         out[n].app = g_rows[i].app;
         out[n].title = g_rows[i].title;
         out[n].body = g_rows[i].body;
-        int shown = wm_notify_open && k < g.nshow;
+        int shown = calendar_open && k < g.nshow;
         out[n].x = shown ? g.x : 0;
         out[n].y = shown ? g.rows_y + k * g.row_h : 0;
         out[n].w = shown ? g.w : 0;

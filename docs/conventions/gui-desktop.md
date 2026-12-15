@@ -475,7 +475,7 @@ this the obvious way), not from how much history it accumulated.
 
 - **A TRAY CARD PLACES ITSELF WITH `wm_flyout_dock()` AND SIZES FROM
   `wm_flyout_column_w()`, NEVER FROM ITS ICON.** Every card -- Quick
-  Settings, each page, the bell's, the calendar, drives -- docks to the
+  Settings, each page, the clock's card, drives -- docks to the
   screen's right edge above the taskbar at Quick Settings' width, so one
   opened after another lines up (Windows 11's rule, `docs/decisions/gui-desktop.md`).
   A card whose content needs more takes `max(content, column)`; an icon's

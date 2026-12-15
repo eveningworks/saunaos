@@ -346,35 +346,41 @@ def main():
         res.check("screen keyboard: off again, status Off", bool(ok), str(tile("osk")))
 
         # --- the toasts step aside for an open card ---------------------
+        # Three toasts: a stack taller than Quick Settings, so its top card
+        # shows ABOVE the docked card -- where "not drawn" is visible.
         dbg.click(300, 300)
         dbg.settle()
-        dbg.send('sh notify -a Shell "Toast under a card" "it waits"')
-        n = poll(lambda: (lambda n: n if n.get("title") == "Toast under a card" else None)(dbg.state().get("notice") or {}), 5) or {}
+        for k in (1, 2, 3):
+            dbg.send(f'sh notify -a Shell "Toast {k} under a card" "it waits"')
+        n = poll(lambda: (lambda n: n if n.get("title") == "Toast 3 under a card" else None)(dbg.state().get("notice") or {}), 5) or {}
         rx, ry, rw, rh = n.get("rect", [0, 0, 0, 0])
-        cal = None
-        if rw:
+        st = open_card() if rw else None
+        spot = (rx + rw // 2, ry + rh // 8)   # the top card, past the shadow
+        if st and spot[1] < st["y"]:
+            dbg.click(300, 300)   # closed again, for the frame with the toasts shown
+            poll(lambda: not q()["open"], 3)
             png = os.path.join(tmp, "toast_shown.png")
             qmp.screenshot(png)
-            spot = (rx + rw // 8, ry + rh // 2)   # past the shadow, left of the narrower calendar
             shown = Image.open(png).convert("RGB").getpixel(spot)
-            c = dbg.json("gui calendar --json")["clock"]
-            dbg.click(c["cx"], c["cy"])
-            cal = poll(lambda: overlays()["calendar"], 3)
-        if cal:
-            st = dbg.state().get("notice") or {}
+            open_card()
+            nt = dbg.state().get("notice") or {}
             png = os.path.join(tmp, "toast_covered.png")
             qmp.screenshot(png)
             hidden = Image.open(png).convert("RGB").getpixel(spot)
-            res.check("an open tray card puts the toasts aside -- not drawn where the card is not",
-                      st.get("covered") and hidden != shown, f"covered {st.get('covered')}, {shown} -> {hidden}")
-            time.sleep(14)   # sleep-ok: the toast's own 12 s must pass while the card is open
+            res.check("an open tray card puts the toasts aside -- not drawn above the card either",
+                      nt.get("covered") and hidden != shown, f"covered {nt.get('covered')}, {shown} -> {hidden}")
+            time.sleep(14)   # sleep-ok: the toasts' own 12 s must pass while the card is open
             dbg.click(300, 300)
             dbg.settle()
             back = (dbg.state().get("notice") or {}).get("title")
-            res.check("...and its time is held: it is still there when the card closes",
-                      back == "Toast under a card" and not (dbg.state().get("notice") or {}).get("covered"), f"notice {back!r}")
+            res.check("...and their time is held: still there when the card closes",
+                      back == "Toast 3 under a card" and not (dbg.state().get("notice") or {}).get("covered"),
+                      f"notice {back!r}")
         else:
-            res.skip("the toasts stepping aside", f"no toast rect ({n}) or no calendar")
+            res.skip("the toasts stepping aside", f"the stack ({n.get('rect')}) does not rise above the card ({st and st['y']})")
+            if q()["open"]:
+                dbg.click(300, 300)
+                poll(lambda: not q()["open"], 3)
 
         st = open_card()
         dbg.key("0x1b")

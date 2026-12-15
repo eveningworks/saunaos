@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/tests/gui/notify_test.py -- notifications (userland/apps/system/toywm/wm_notify.h,
 ui/unotify.h, /bin/notify): the card, the answer going back to the
-sender, the bell's history, Do Not Disturb, and each app's own setting.
+sender, the history in the clock's card, Do Not Disturb, and each app's own setting.
 
 WHAT THIS ASSERTS THAT "A CARD APPEARED" WOULD NOT
 -------------------------------------------------
@@ -11,9 +11,11 @@ WHAT THIS ASSERTS THAT "A CARD APPEARED" WOULD NOT
 * DO NOT DISTURB HOLDS, BUT KEEPS: under it a normal notification puts
   up no card yet is in the history; a critical one shows anyway.
 * EACH APP'S SETTING: `off` keeps nothing, `quiet` keeps without a card.
-* THE BELL: its badge counts what arrived unseen and opening it clears
-  that; a row's x removes it; Clear all empties it; a transient
-  notification is never kept.
+* THE CLOCK'S CARD: the clock carries a dot while something arrived
+  unseen and opening its card clears it; a row's x removes it; Do not
+  disturb's capsule turns it on (the clock's mark becomes the bell-slash)
+  and its chevron's menu sets how long -- a click that dismisses it
+  only dismisses -- Esc closing the menu before the card; Clear all empties it; a transient notification is never kept.
 
     python3 tools/lib/vm.py --disk <copy> start
     python3 tools/tests/gui/notify_test.py
@@ -21,11 +23,13 @@ WHAT THIS ASSERTS THAT "A CARD APPEARED" WOULD NOT
 
 POSITIVE CONTROLS: wm_notify_note() returning "show" under Do Not
 Disturb reddens the two DND checks; dropping the WIN_EV_NOTIFY push in
-wm_notify_answer() reddens "the sender hears which action".
+wm_notify_answer() reddens "the sender hears which action"; the open
+menu letting a click outside its column through reddens "a click on the
+calendar while the menu is open only closes the menu" (the month pages).
 """
 
 RUNNER = {
-    "covers": "notifications: card, the answer to the sender, history, Do Not Disturb, per-app, the bell",
+    "covers": "notifications: card, the answer to the sender, history in the clock's card, Do Not Disturb's capsule and menu, per-app, the clock's mark",
 }
 
 
@@ -151,15 +155,17 @@ def main():
         poll(lambda: "Marker2" in titles(), 5)
         res.check("a transient one is never kept", "Passing" not in titles(), str(titles()))
 
-        # --- the bell ------------------------------------------------------
+        # --- the clock's card ---------------------------------------------
         st = nf()
-        b = st["bell"]
+        b = st["button"]
         unread = st.get("unread", 0)
+        res.check("the clock carries the unread dot", unread > 0 and st.get("mark") == 1,
+                  f"unread {unread}, mark {st.get('mark')}")
         dbg.click(b[0] + b[2] // 2, b[1] + b[3] // 2)
         st = poll(lambda: (lambda s: s if s.get("open") else None)(nf()), 3) or nf()
-        res.check("the bell opens the history and clears the badge",
-                  st.get("open") and unread > 0 and st.get("unread") == 0 and st.get("rows"),
-                  f"unread before {unread}, notify: {st.get('open')} {st.get('unread')}")
+        res.check("the clock opens the history and clears the dot",
+                  st.get("open") and st.get("unread") == 0 and st.get("mark") == 0 and st.get("rows"),
+                  f"unread before {unread}, notify: {st.get('open')} {st.get('unread')} mark {st.get('mark')}")
         rows = [r for r in st.get("rows", []) if r["w"]]
         if rows:
             r0 = rows[0]
@@ -176,13 +182,50 @@ def main():
         sw = nf()["switch"]
         dbg.click(sw[0] + sw[2] // 2, sw[1] + sw[3] // 2)
         on = poll(lambda: nf().get("dnd") and "on" in (dbg.send("sh config get desktop.notifications.dnd") or ""), 3)
-        res.check("the switch turns Do Not Disturb on, as the setting", bool(on),
+        res.check("the capsule turns Do Not Disturb on, as the setting", bool(on),
                   dbg.send("sh config get desktop.notifications.dnd"))
+        res.check("...and the clock's mark is the bell-slash", nf().get("mark") == 2, str(nf().get("mark")))
+        dbg.click(sw[0] + sw[2] // 2, sw[1] + sw[3] // 2)
+        poll(lambda: not nf().get("dnd"), 3)
+
+        # The chevron: the durations menu; a pick turns it on for that long.
+        ch = nf()["chevron"]
+        dbg.click(ch[0] + ch[2] // 2, ch[1] + ch[3] // 2)
+        m = poll(lambda: (lambda s: s["menu"] if s["menu"][2] else None)(nf()), 3)
+        res.check("the chevron opens the durations menu", bool(m), str(nf().get("menu")))
+        if m:
+            dbg.click(m[0] + m[2] // 2, m[1] + m[3] + m[3] // 2)   # its second row: For 4 hours
+            ok = poll(lambda: nf().get("dnd") and "4h" in (dbg.send("sh config get desktop.notifications.dnd_for") or ""), 5)
+            res.check("...For 4 hours turns it on for four hours", bool(ok),
+                      dbg.send("sh config get desktop.notifications.dnd_for"))
+            res.check("...and the menu closes", not nf()["menu"][2] and nf().get("open"), str(nf().get("menu")))
+        # A click that dismisses the menu only dismisses: on the calendar's
+        # `>` it must not also page the month.
+        dbg.click(ch[0] + ch[2] // 2, ch[1] + ch[3] // 2)
+        poll(lambda: nf()["menu"][2], 3)
+        cal = dbg.json("gui calendar --json")
+        month = cal["view"]["month"]
+        nx = cal["next"]
+        dbg.click(nx["cx"], nx["cy"])
+        dbg.settle()
+        after = dbg.json("gui calendar --json")["view"]["month"]
+        res.check("a click on the calendar while the menu is open only closes the menu",
+                  not nf()["menu"][2] and after == month and nf().get("open"),
+                  f"menu {nf()['menu']}, month {month} -> {after}")
+        dbg.click(ch[0] + ch[2] // 2, ch[1] + ch[3] // 2)
+        reopened = poll(lambda: nf()["menu"][2], 3)
+        dbg.key("0x1b")
+        st = poll(lambda: (lambda s: s if not s["menu"][2] and s.get("open") else None)(nf()), 3) or nf()
+        res.check("Esc closes the menu first, and the card stays",
+                  bool(reopened) and not st["menu"][2] and st.get("open"),
+                  f"reopened {bool(reopened)}, menu {st['menu']}, open {st.get('open')}")
         clr = nf()["clear"]
         dbg.click(clr[0] + clr[2] // 2, clr[1] + clr[3] // 2)
         res.check("Clear all empties the history", poll(lambda: not nf().get("rows"), 3), str(titles()))
         dbg.key("0x1b")
+        res.check("...and a second Esc closes the card", poll(lambda: not nf().get("open"), 3), str(nf().get("open")))
         dbg.send("sh config unset desktop.notifications.dnd")
+        dbg.send("sh config unset desktop.notifications.dnd_for")
 
         # --- Settings > Desktop > Notifications: each app's choice ---------
         # A known list: Backup first, then Mailer.

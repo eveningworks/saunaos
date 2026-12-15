@@ -764,8 +764,10 @@ gui quick [--json]       Quick Settings: the card or the page in its place, the
                          tile (on, disabled, its status line, its chevron) and
                          slider (level, track, chevron)
 gui notify [--json]      notifications: the history newest first (each row's rect
-                         and x while the bell's card is open), unread, Do Not
-                         Disturb, and the switch, Clear all and bell rects
+                         and x while the clock's card is open), unread, Do Not
+                         Disturb, the clock's mark (0 none, 1 unread, 2 DND),
+                         and the capsule's body and chevron, Clear all, the
+                         clock and the durations menu (its first row) rects
 gui spawn PATH [args]    run a ring-3 binary directly -- no Terminal in the loop
 gui watchdog [<ms>|off]  slow-frame threshold, plus how often it fired and
                          what frame work waited on (disk, lock, the CPU)

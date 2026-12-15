@@ -77,6 +77,7 @@ struct tray_item {
 static struct tray_item *tray_items;
 static int tray_cap;
 static int clock_tray_id = -1;
+static int clock_mark;           // TRAY_CLOCK_*
 // The clock's second line, the short date in the locale's spelling.
 static char clock_date[24];
 
@@ -430,6 +431,16 @@ static int group_width(int i) {
     return n ? w + (n - 1) * TRAY_PAD : tray_icon_size();
 }
 
+// The mark's room, left of the time: a glyph the size of a text line.
+static int mark_w(void) { return clock_mark ? ugfx_char_h() + TRAY_PAD : 0; }
+
+void tray_set_clock_mark(int mark) {
+    if (mark == clock_mark) return;
+    clock_mark = mark;
+    tray_damage();   // the clock's width changed: the strip reflows
+}
+int tray_clock_mark(void) { return clock_mark; }
+
 static int item_width(int i) {
     if (tray_items[i].nshown) return group_width(i);
     if (tray_items[i].icon) return tray_icon_size();
@@ -438,6 +449,7 @@ static int item_width(int i) {
         int dw = ugfx_text_width(clock_date);
         if (dw > w) w = dw;
     }
+    if (i == clock_tray_id) w += mark_w();
     return w;
 }
 
@@ -643,6 +655,18 @@ static void tray_draw_item(int id, int x, int w, void *vctx) {
     // lit item would otherwise punch the strip's colour back through
     // its own ground. On glass, an unlit item's text blends against it.
     bg = wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar);
+    if (id == clock_tray_id && clock_mark) {
+        int my = g->btn_y + g->btn_h / 2;
+        if (clock_mark == TRAY_CLOCK_DND) {
+            const struct uimg *ico = icon_get("tray-bell-dnd", ch);
+            if (ico) ugfx_blit_tinted(wm_surface(), x, my - ico->h / 2, ico->w, ico->h, ico->px, ico->w, p->text);
+        } else {
+            int d = ch / 3 > 4 ? ch / 3 : 4;
+            uui_fill_round_rect(wm_surface(), x + (ch - d) / 2, my - d / 2, d, d, UUI_CAPSULE, p->accent);
+        }
+        x += mark_w();
+        w -= mark_w();
+    }
     if (id == clock_tray_id && clock_two_lines()) {
         int pitch = clock_pitch();
         int y = g->btn_y + (g->btn_h - pitch - ch) / 2;

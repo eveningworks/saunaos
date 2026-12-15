@@ -440,14 +440,16 @@ void cmd_dnd(struct dbg_out *o, int json) {
 // the bell's flyout -- its rect, the switch, Clear all, each drawn row.
 void cmd_notify(struct dbg_out *o, int json) {
     static struct wm_notify_row_info r[64];   // static: off the dispatcher's frame
-    int unread, dnd, x, y, w, h, sw[4], clr[4], bell[4];
-    int n = wm_notify_state(&unread, &dnd, &x, &y, &w, &h, sw, clr, bell, r, 64);
+    int unread, dnd, open, x, y, w, h, sw[4], chev[4], clr[4], btn[4], menu[4];
+    int n = wm_notify_state(&unread, &dnd, &open, &x, &y, &w, &h, sw, chev, clr, btn, menu, r, 64);
     if (json) {
-        dbg_out_printf(o, "{\"open\":%s,\"unread\":%d,\"dnd\":%s,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
-                          "\"switch\":[%d,%d,%d,%d],\"clear\":[%d,%d,%d,%d],\"bell\":[%d,%d,%d,%d],\"rows\":[",
-                       wm_notify_open ? "true" : "false", unread, dnd ? "true" : "false", x, y, w, h,
-                       sw[0], sw[1], sw[2], sw[3], clr[0], clr[1], clr[2], clr[3],
-                       bell[0], bell[1], bell[2], bell[3]);
+        dbg_out_printf(o, "{\"open\":%s,\"unread\":%d,\"dnd\":%s,\"mark\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
+                          "\"switch\":[%d,%d,%d,%d],\"chevron\":[%d,%d,%d,%d],\"clear\":[%d,%d,%d,%d],"
+                          "\"button\":[%d,%d,%d,%d],\"menu\":[%d,%d,%d,%d],\"rows\":[",
+                       open ? "true" : "false", unread, dnd ? "true" : "false", tray_clock_mark(), x, y, w, h,
+                       sw[0], sw[1], sw[2], sw[3], chev[0], chev[1], chev[2], chev[3],
+                       clr[0], clr[1], clr[2], clr[3], btn[0], btn[1], btn[2], btn[3],
+                       menu[0], menu[1], menu[2], menu[3]);
         for (int i = 0; i < n; i++)
             dbg_out_printf(o, "%s{\"id\":%u,\"app\":\"%s\",\"title\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,"
                               "\"close\":[%d,%d,%d]}",
@@ -457,7 +459,7 @@ void cmd_notify(struct dbg_out *o, int json) {
         return;
     }
     dbg_out_printf(o, "notify: %d kept, %d unread, do not disturb %s, flyout %s\r\n", n, unread,
-                   dnd ? "on" : "off", wm_notify_open ? "open" : "closed");
+                   dnd ? "on" : "off", open ? "open" : "closed");
     for (int i = 0; i < n; i++)
         dbg_out_printf(o, "  %u %s: %s\r\n", r[i].id, r[i].app, r[i].title);
 }

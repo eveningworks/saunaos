@@ -10,6 +10,7 @@
 #include "wm_tray.h"
 #include "wm_overlay.h"
 #include "wm_flyout.h"
+#include "wm_notify.h"
 #include "ui/uui.h"
 #include "ui/utheme.h"
 #include "kapi.h"
@@ -139,7 +140,9 @@ void calendar_geometry(struct calendar_geom *g) {
     // As wide as the grid, or as the longest date the card can show.
     int grid_w = week_w + 7 * g->cell_w;
     int text_w = ugfx_text_width("Wednesday 30 September 2026") + 4 * pad;
-    g->w = (grid_w > text_w ? grid_w : text_w) + 2 * pad;
+    g->cal_w = (grid_w > text_w ? grid_w : text_w) + 2 * pad;
+    g->nf_w = wm_notify_panel_w();
+    g->w = g->nf_w + g->cal_w;
 
     g->card_h = card_h_px();
     g->link_h = ugfx_char_h() + 12;
@@ -150,32 +153,37 @@ void calendar_geometry(struct calendar_geom *g) {
     // DOCKED like every tray card (wm_flyout_dock()): the clock is the
     // strip's last item, so this is where it opened anyway.
     wm_flyout_dock(g->w, g->h, &g->x, &g->y);
+    g->nf_x = g->x;
+    g->nf_y = g->y;
+    g->nf_h = g->h;
+    g->cal_x = g->x + g->nf_w;
+    int cx0 = g->cal_x, cw0 = g->cal_w;   // the calendar's column: everything below is in it
 
-    g->card_x = g->x + pad;
+    g->card_x = cx0 + pad;
     g->card_y = g->y + pad;
-    g->card_w = g->w - 2 * pad;
+    g->card_w = cw0 - 2 * pad;
 
     // The nav row: `<` and `>` squares at the ends, the title between
     // them, so the click target for "back to today" is the whole middle
     // rather than the glyphs alone.
     int ny = g->y + nav_top;
     int btn = g->header_h - 4;
-    g->prev_x = g->x + pad;      g->prev_y = ny + 2; g->prev_w = btn; g->prev_h = btn;
-    g->next_x = g->x + g->w - pad - btn; g->next_y = ny + 2; g->next_w = btn; g->next_h = btn;
+    g->prev_x = cx0 + pad;      g->prev_y = ny + 2; g->prev_w = btn; g->prev_h = btn;
+    g->next_x = cx0 + cw0 - pad - btn; g->next_y = ny + 2; g->next_w = btn; g->next_h = btn;
     g->title_x = g->prev_x + btn; g->title_y = ny;
     g->title_w = g->next_x - g->title_x; g->title_h = g->header_h;
 
     // The grid centred in the panel, the week column (when shown) to the
     // left of the day columns -- grid_x is always the FIRST DAY column.
-    int gx = g->x + (g->w - grid_w) / 2;
+    int gx = cx0 + (cw0 - grid_w) / 2;
     g->week_x = g->week_numbers ? gx : -1;
     g->week_w = week_w;
     g->grid_x = gx + week_w;
     g->grid_y = g->y + grid_top;
 
-    g->link_x = g->x + 1;
+    g->link_x = cx0;
     g->link_y = g->y + g->h - g->link_h;
-    g->link_w = g->w - 2;
+    g->link_w = cw0 - 1;
 
     g->view_year = vy;
     g->view_month = vm;
@@ -228,13 +236,15 @@ void calendar_open_now(void) {
     go_today();
     wm_overlay_close_others("calendar");   // the popups are mutually exclusive
     calendar_open = 1;
+    wm_notify_panel_opened();
     // Its own rect, not a full frame (wm_render.c repaints only damage).
     calendar_clock_tick();
 }
 
 void calendar_close(void) {
     if (!calendar_open) return;
-    calendar_open = 0;   // where it was drawn is damaged by the core (wm_overlay.h)
+    calendar_open = 0;
+    wm_notify_panel_closed();   // where it was drawn is damaged by the core (wm_overlay.h)
     WM_REDRAW();
 }
 
@@ -279,6 +289,9 @@ int calendar_hover_at(int mx, int my) {
     if (!calendar_open) return 0;
     struct calendar_geom g;
     calendar_geometry(&g);
+    // The panel first: while its durations menu is open, it takes every hover.
+    int n = wm_notify_panel_hover(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h, mx, my);
+    if (n || wm_notify_panel_menu_open()) return 100 + n;
     if (uui_hit(g.prev_x, g.prev_y, g.prev_w, g.prev_h, mx, my)) return 1;
     if (uui_hit(g.next_x, g.next_y, g.next_w, g.next_h, mx, my)) return 2;
     if (uui_hit(g.title_x, g.title_y, g.title_w, g.title_h, mx, my)) return 3;
@@ -350,6 +363,7 @@ static void draw_card(const struct calendar_geom *g) {
 
 void calendar_draw(int mx, int my) {
     if (!calendar_open) return;
+    if (wm_notify_panel_menu_open()) mx = my = -1;   // a click here would only dismiss it
 
     struct calendar_geom g;
     calendar_geometry(&g);
@@ -370,6 +384,7 @@ void calendar_draw(int mx, int my) {
     uui_fill_round_rect(s, g.x + 1, g.y + 1, g.w - 2, g.h - 2, radius - 1, bg);
 
     draw_card(&g);
+    ugfx_fill_rect(s, g.cal_x, g.y + cal_pad(), 1, g.link_y - g.y - cal_pad(), UTHEME_SEPARATOR);
 
     // --- the nav row: < month year > --------------------------------
     int over_prev = uui_hit(g.prev_x, g.prev_y, g.prev_w, g.prev_h, mx, my);
@@ -439,6 +454,23 @@ void calendar_draw(int mx, int my) {
     ugfx_fill_rect(s, g.link_x, g.link_y, g.link_w, radius, link_bg);   // square top corners
     ugfx_draw_string_clipped(s, g.link_x + cal_pad(), g.link_y + (g.link_h - ugfx_char_h()) / 2,
                              g.link_w - 2 * cal_pad(), "Date & time settings...", nav, link_bg);
+    // The band under BOTH columns, so the two links share one line;
+    // the notifications' half is the panel's to light.
+    ugfx_fill_rect(s, g.cal_x, g.link_y, radius, g.link_h - 1, link_bg);   // square where they meet
+    uui_fill_round_rect(s, g.x + 1, g.link_y, g.nf_w, g.link_h - 1, radius - 1, UTHEME_CHROME);
+    ugfx_fill_rect(s, g.x + 1, g.link_y, g.nf_w, radius, UTHEME_CHROME);
+    ugfx_fill_rect(s, g.cal_x - radius, g.link_y, radius, g.link_h - 1, UTHEME_CHROME);
+    ugfx_fill_rect(s, g.cal_x, g.link_y, 1, g.link_h - 1, UTHEME_SEPARATOR);
+    // Last, so its durations menu draws over the rows beneath it.
+    wm_notify_panel_draw(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h);
+}
+
+int calendar_key(int key, uint8_t mods) {
+    (void)mods;
+    if (!calendar_open) return 0;
+    if (wm_notify_panel_key(key)) return 1;
+    if (key == 0x1B) { calendar_close(); return 1; }
+    return 0;
 }
 
 int calendar_handle_click(int mx, int my) {
@@ -446,6 +478,13 @@ int calendar_handle_click(int mx, int my) {
 
     struct calendar_geom g;
     calendar_geometry(&g);
+
+    // The notifications' column first: its durations menu takes any click
+    // while it is open (dismissing only), and closes the card for a row or
+    // its link.
+    int nr = wm_notify_panel_click(g.nf_x, g.nf_y, g.nf_w, g.nf_h, g.link_h, mx, my);
+    if (nr == 2) { calendar_close(); return 1; }
+    if (nr) return 1;
 
     // Paging acts on the button-DOWN edge, which is what `on_click`
     // means here (docs/gui-guidelines.md). Deliberate rather than

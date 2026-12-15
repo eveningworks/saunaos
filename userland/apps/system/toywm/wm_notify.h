@@ -1,7 +1,7 @@
 #ifndef WM_NOTIFY_H
 #define WM_NOTIFY_H
 
-// NOTIFICATIONS: the history behind the tray's bell, Do Not Disturb, each
+// NOTIFICATIONS: the history in the clock's card, Do Not Disturb, each
 // app's own setting, and the server half of WIN_REQ_NOTIFY. The TOAST is
 // crash_notice.c's card -- every card it puts up, from a crash to a
 // client's notification, comes through wm_notify_note() first, which
@@ -61,30 +61,38 @@ void wm_notify_close_request(int pid, uint32_t id);
 void wm_notify_answer(int pid, uint32_t id, int action);
 
 int  wm_notify_dnd(void);              // in force now
-void wm_notify_set_dnd(int on);        // Quick Settings' tile, as the bell's switch
 void wm_notify_tray_init(void);
 void wm_notify_poll(void);             // per frame: settings, DND's end, the badge
 
-// The bell's flyout -- an overlay in wm_overlay.c's table.
-extern int wm_notify_open;
-void wm_notify_draw(int mx, int my);
-int  wm_notify_click(int mx, int my);
-int  wm_notify_hover_at(int mx, int my);
-void wm_notify_damage(void);
-int  wm_notify_rect(int *x, int *y, int *w, int *h);
-int  wm_notify_key(int key, uint8_t mods);
-void wm_notify_close(void);
+// THE CLOCK CARD'S LEFT COLUMN: calendar_popup.c owns the card (an
+// overlay) and hands this the column's rect and its foot band's height.
+// The history newest first with Clear all, Do not disturb as a capsule
+// (ui/uui_capsule.h) whose chevron opens the durations, and the link to
+// Settings. The bell is gone from the tray: the clock carries the mark
+// (tray_set_clock_mark()), a dot for unread, the bell-slash while on.
+int  wm_notify_panel_w(void);
+void wm_notify_panel_opened(void);   // the card opened: every row seen
+void wm_notify_panel_closed(void);
+void wm_notify_panel_draw(int x, int y, int w, int h, int foot_h);
+// 0 not ours, 1 handled, 2 handled and the card should close (a row
+// opened what it was about, the Settings link).
+int  wm_notify_panel_click(int x, int y, int w, int h, int foot_h, int mx, int my);
+int  wm_notify_panel_hover(int x, int y, int w, int h, int foot_h, int mx, int my);
+int  wm_notify_panel_key(int key);   // Esc closes the durations menu first
+int  wm_notify_panel_menu_open(void);   // the calendar's controls light for nothing meanwhile
+void wm_notify_damage(void);         // the card's
 
-// For `gui notify --json`: the history newest first, the badge, DND, and
-// the flyout's rows, switch and buttons where they are drawn.
+// For `gui notify --json`: the history newest first, unread, DND, and the
+// panel's rows, Do not disturb's body and chevron, Clear all, the clock
+// that opens it, and the durations menu (its first row; three of them).
 struct wm_notify_row_info {
     uint32_t id;
     const char *app, *title, *body;
-    int x, y, w, h;        // its row in the flyout, 0 x 0 when not drawn
-    int cx, cy, cs;        // its x (shown while the row is hovered)
+    int x, y, w, h;
+    int cx, cy, cs;          // the row's x, drawn while it is hovered
 };
-int wm_notify_state(int *unread, int *dnd, int *rx, int *ry, int *rw, int *rh,
-                    int sw[4], int clear[4], int bell[4],
+int wm_notify_state(int *unread, int *dnd, int *open, int *rx, int *ry, int *rw, int *rh,
+                    int sw[4], int chev[4], int clear[4], int button[4], int menu[4],
                     struct wm_notify_row_info *out, int max);
 
 #endif // WM_NOTIFY_H

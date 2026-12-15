@@ -675,6 +675,7 @@ them by title.
 ### Taskbar and desktop shell
 
 - [x] Quick Settings as capsule toggles with their state in words, Screenshot/Settings/Lock/Power in a header -- GNOME 43's and Plasma 6's
+- [x] The clock opens notifications beside the calendar; the bell leaves the tray, an unread dot by the clock -- GNOME's date menu
 
 ### Accessibility
 

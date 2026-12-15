@@ -738,7 +738,7 @@ this the obvious way), not from how much history it accumulated.
   `wm_notify_note()` FIRST.** `userland/apps/system/toywm/crash_notice.c` draws the
   cards; a new kind sets `app`, `urgency` and `transient` on its `struct
   notice` and lets `push()` ask `wm_notify_note()` (`wm_notify.h`), which
-  keeps it in the bell's history, applies Do Not Disturb and the app's own
+  keeps it in the clock card's history, applies Do Not Disturb and the app's own
   setting, and says whether the card may show. `push()` returning 0 is a
   real outcome: a caller that mutates `g_n[0]` after it must check it. An
   answered or dismissed card forgets its history row; a timed-out one

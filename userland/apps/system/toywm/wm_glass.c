@@ -458,7 +458,6 @@ int wm_glass_frosted_rects(struct wm_glass_rect *out, int max) {
         if (drives_open && drives_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
         if (wm_switcher_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
         if (wm_snaplayout_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
-        if (wm_notify_rect(&x, &y, &w, &h)) n = add(out, n, max, x, y, w, h);
         {
             struct wm_quick_info q;
             wm_quick_state(&q);

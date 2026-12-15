@@ -259,16 +259,6 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### The clock opens notifications beside the calendar; the bell leaves the tray, an unread dot by the clock -- GNOME's date menu
-
-Picked 2026-12-15 (option B's right-hand card). One card two columns
-wide (`wm_flyout_column_w()` each): the notification cards on the left
-with Do not disturb and Clear at its foot, the day and month grid on the
-right. The bell's tray item goes; unread shows as a dot by the time.
-Do not disturb's durations (1 hour, 4 hours, until turned off) must
-survive the move -- the mockup showed only the switch. `notify_test.py`
-and `calendar_test.py` move with it.
-
 ### Edit Quick Settings: hide and reorder the toggles, kept per person -- Windows 11's pencil
 
 Picked 2026-12-15 to be built in this track. Windows 11's pencil puts

@@ -55,7 +55,6 @@ static int open_login_layout(void) { return layout_open && wm_login_open; }
 // Settings' Back on the layout page.
 static int login_layout_click(int mx, int my) { return wm_login_open && layout_handle_click(mx, my); }
 static int login_layout_hover(int mx, int my) { return wm_login_open && layout_hover_at(mx, my); }
-static int open_notify(void)  { return wm_notify_open; }
 static int open_confirm(void) { return confirm_dialog_open; }
 static int open_leave(void) { return leave_page_open; }
 static int open_login(void) { return wm_login_open; }
@@ -135,7 +134,7 @@ static const struct wm_overlay g_overlays[] = {
     { "start",    open_start,    start_menu_draw,  start_menu_handle_click,
       start_menu_hover_at,       start_menu_damage,       start_menu_rect, start_menu_update_press, start_menu_wheel, start_menu_key, start_menu_close, 0, 0, 0, 0, 0, start_menu_text_at },
     { "calendar", open_calendar, calendar_draw,    calendar_handle_click,
-      calendar_hover_at,         calendar_damage,         calendar_rect, 0, 0, 0, calendar_close, 0, 0, 0, 0, 0, 0 },
+      calendar_hover_at,         calendar_damage,         calendar_rect, 0, 0, calendar_key, calendar_close, 0, 0, 0, 0, 0, 0 },
     // Quick Settings (wm_quick.h): AHEAD OF its members' rows, so the
     // group button's click is its own, and it draws Back over their card.
     { "quick",    wm_quick_is_open, wm_quick_draw, wm_quick_click,
@@ -152,8 +151,6 @@ static const struct wm_overlay g_overlays[] = {
       drives_hover_at,           drives_damage,           drives_rect, 0, 0, 0, drives_close, 0, 0, 0, 0, 0, 0 },
     { "battery",  open_battery,  battery_draw,     battery_handle_click,
       battery_hover_at,          battery_damage,          battery_rect, 0, 0, 0, battery_close, 0, 0, 0, 0, 0, 0 },
-    { "notify",   open_notify,   wm_notify_draw,   wm_notify_click,
-      wm_notify_hover_at,        wm_notify_damage,        wm_notify_rect, 0, 0, wm_notify_key, wm_notify_close, 0, 0, 0, 0, 0, 0 },
     { "layout",   open_layout,   layout_draw,      layout_handle_click,
       layout_hover_at,           layout_damage,           layout_rect, 0, 0, layout_key, layout_close, 0, 0, 0, 0, 0, 0 },
     // The emoji picker (emoji_picker.h): a light-dismiss card at the caret,
@@ -257,7 +254,7 @@ const char *wm_overlay_parent(void) { return g_parent; }
 
 int wm_overlay_tray_card_open(void) {
     static const char *const CARDS[] = { "quick", "network", "volume", "brightness", "layout",
-                                         "remote", "battery", "drives", "notify", "calendar" };
+                                         "remote", "battery", "drives", "calendar" };
     for (int i = 0; i < OVERLAY_COUNT; i++)
         for (unsigned c = 0; c < sizeof CARDS / sizeof CARDS[0]; c++)
             if (!k_strcmp(g_overlays[i].name, CARDS[c]) && g_overlays[i].is_open()) return 1;

@@ -1513,7 +1513,20 @@ size; GNOME attaches each menu to its own button. The maintainer chose
 Windows' rule: `wm_flyout_dock()` and `wm_flyout_column_w()`, Quick
 Settings' width the column every page and neighbour takes, wider only
 where content needs it (a live remote session's rows). The clock's card
-planned next -- notifications beside the calendar -- is two columns.
+is two columns: Quick Settings' width for the notifications, the
+calendar's own beside it -- two full columns would cover most of a
+1280-wide screen.
+
+**Why the bell left for the clock.** GNOME's date menu holds the
+notifications beside the calendar and marks unread with a dot by its
+clock; Windows 11 opens its notification centre from the clock too.
+One button fewer in the tray, and the clock -- already a button that
+opened a card -- carries the mark: a dot for unread, the bell-slash
+while Do not disturb is on. Do not disturb is a CAPSULE at the foot of
+the list, the Quick Settings control, its status saying until when and
+its chevron offering the three lengths (KDE's notification applet keeps
+the lengths in a menu; the mockup with a bare switch, GNOME's, lost
+them). Picked from mockups 2026-12-15.
 
 **Why the toasts step aside.** They stack where the cards dock, so an
 open card was drawn over half of one. GNOME hides its banners while a

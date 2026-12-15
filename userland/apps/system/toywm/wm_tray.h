@@ -121,6 +121,11 @@ void draw_tray(const struct taskbar_geom *g, const struct taskbar_palette *p);
 // left click against it to open the calendar, calendar_popup.c anchors
 // its panel to it.
 int tray_clock_rect(int *out_x, int *out_y, int *out_w, int *out_h);
+// The CLOCK'S MARK, left of the time: what the bell's badge said before the
+// clock's card took the notifications in -- GNOME's dot beside its clock.
+enum { TRAY_CLOCK_NONE, TRAY_CLOCK_UNREAD, TRAY_CLOCK_DND };
+void tray_set_clock_mark(int mark);
+int  tray_clock_mark(void);
 
 // Live press tracking for the strip, called once per wm_run() tick with
 // the cursor and the raw button mask. A tray item has no hover state at

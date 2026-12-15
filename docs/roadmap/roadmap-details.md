@@ -102,7 +102,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Desktop visual polish -- [details/gui.md](details/gui.md)
 - Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's -- [details/gui.md](details/gui.md)
 - Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere -- [details/gui.md](details/gui.md)
-- The clock opens notifications beside the calendar; the bell leaves the tray, an unread dot by the clock -- GNOME's date menu -- [details/gui.md](details/gui.md)
 - Edit Quick Settings: hide and reorder the toggles, kept per person -- Windows 11's pencil -- [details/gui.md](details/gui.md)
 - Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek -- [details/gui.md](details/gui.md)
 - Super+1..9 open or switch to the Nth taskbar item; Super+A and Super+N open Quick Settings and the bell -- Windows' keys -- [details/gui.md](details/gui.md)
