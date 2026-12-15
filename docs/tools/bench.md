@@ -45,7 +45,8 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   and a frame-pointer build, as a plain `-g` is refused at
   `perf_event_paranoid` 2. `--png` keeps the final picture. The dev
   host, 2026-12-15: 12.26 s -> 8.52 s with Windows' own far transfers in
-  a block. A measurement, so in no runner.
+  a block, -> 6.87 s with the program's own tables' loads by memo. A
+  measurement, so in no runner.
 - **`vblank_pacing.py`** -- whether toywm's frames land on the vblank,
   on a machine whose display says where the beam is (Intel; it SKIPS
   (77) elsewhere): drags a Notepad window by its title bar with `guictl
