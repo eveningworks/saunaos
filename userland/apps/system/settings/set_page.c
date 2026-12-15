@@ -452,9 +452,10 @@ void open_group(int g) {
     // the flag is global, so that put the toggle on every page once checked.
     g_advanced_has = page_advanced > 0;
     static char adv_sub[48];
-    snprintf(adv_sub, sizeof adv_sub, "%d more setting%s", page_advanced,
+    // The same words open or closed, so the header keeps its height.
+    snprintf(adv_sub, sizeof adv_sub, "%d setting%s", page_advanced,
              page_advanced == 1 ? "" : "s");
-    g_advanced_exp.subtitle = g_show_advanced ? "" : adv_sub;   // open, they are on the page
+    g_advanced_exp.subtitle = adv_sub;
 
     clock_page_opened();
     kbd_page_opened();
@@ -682,6 +683,13 @@ int PAGE_COUNT;
 // contiguous run of g_sec_rows, so a section is never more than PAGE_MAX.
 static struct uui_section g_sec[PAGE_MAX];
 static struct uui_item g_sec_rows[PAGE_MAX * 2];
+static struct uui_item g_adv_rows[PAGE_MAX];   // the Advanced card's, while open
+
+// AN ADVANCED SETTING IS SHOWN INSIDE THE ADVANCED CARD, never on the page
+// above it -- the chevron says where it opened (uui_expander.h).
+static int slot_is_advanced(const struct slot *sl) {
+    return sl->setting >= 0 && (g_sflags[sl->setting] & SETTING_ABI_SF_ADVANCED);
+}
 static struct uui_space g_bar_room;
 static int g_bar_room_at = -1, g_bar_room_shown;
 
@@ -935,7 +943,7 @@ void relayout_page(void) {
     for (int i = 0; i < page_slots; i++) {
         struct slot *sl = &g_slot[i];
         sl->row.flat = 0;
-        if (slot_hidden(i)) continue;
+        if (slot_hidden(i) || slot_is_advanced(sl)) continue;   // advanced: below
         // THE SAVER GALLERY'S MONITOR, above it: the chosen saver, big.
         if (sl->setting >= 0 && sl->kind == CTRL_GALLERY && !strcmp(g_name[sl->setting], OWNER_SAVER)) {
             g_monitor = (struct uui_custom){ .w = 0, .h = ugfx_char_h() * 11, .draw = draw_monitor, .state = sl };
@@ -994,6 +1002,15 @@ void relayout_page(void) {
                                    .flags = UUI_FILL_W, .name = "advanced" };
     if (g_advanced_has)
         FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_advanced_exp, &uui_expander_ops };
+    // Its rows, flat, in the card -- after it in the focus ring too.
+    int nadv = 0;
+    for (int i = 0; g_advanced_has && g_advanced_exp.open && i < page_slots; i++) {
+        struct slot *sl = &g_slot[i];
+        if (!slot_is_advanced(sl) || slot_hidden(i)) continue;
+        nadv = emit_slot(g_adv_rows, nadv, i, FOCUS, &FOCUS_COUNT);
+        sl->row.flat = 1;
+    }
+    uui_expander_set_body(&g_advanced_exp, g_adv_rows, nadv);
     // ROOM UNDER THE LAST CARD for the floating Apply bar, so a staged
     // change never hides the row it was made on (settings.c places it).
     g_bar_room = (struct uui_space){ .v = 400, .unit = UUI_LH, .axis = UUI_COLUMN };

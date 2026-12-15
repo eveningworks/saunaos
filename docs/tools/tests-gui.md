@@ -2184,9 +2184,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   1024x768, where only the picture's 4:3 size (not its one 16:9 file,
   which would letterbox) makes that true; Icon size's folder grows
   Small < Medium < Large; Menu spacing shows more rows the denser it is
-  (rows counted only on the menu's light ground); Corners, after ticking
-  open the Advanced row (**scroll to it first: it ends the page**),
-  keeps more title colour in its corners the squarer the preset;
+  (rows counted only on the menu's light ground); Corners (**wheeled to
+  until Round is wholly on screen: its section ends the page**) keeps
+  more title colour in its corners the squarer the preset;
   Transparency's sample taskbar is solid with effects off and lets the
   wallpaper through with them on; and the Date dropdown's Region default
   matches the preview line's date. **A page too short to scroll
@@ -2205,7 +2205,9 @@ from the default (a sound card, a USB mouse, `--reboot`).
   chevron (`settings: rowstate`) for that; it asserts the accordion (a
   collapsed category lists nothing, a click opens the first page, a
   one-page category is one row), the floating Apply bar coming and going,
-  and a `Section=` card holding its rows by pixel. **A section
+  a `Section=` card holding its rows by pixel, and Updates' Advanced card
+  opening its two settings INSIDE itself, under its header (`settings:
+  advanced_toggle ... open N head H rows R`). **A section
   that stages a change Applies or Resets it before navigating**, or the
   next sidebar click opens that question instead of a page. (It was `cpanel_test.py` until the app was renamed on
   2026-08-19 -- Control Panel is Windows' name, and this shows exactly

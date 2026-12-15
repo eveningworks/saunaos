@@ -265,7 +265,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_emojicomplete.h` | :NAME: COMPLETION in a text field -- Slack's, GitHub's and Discord's: ':' then two or more letters lists up to UUI_EMOJICOMPLETE_MAX emoji whose names hold them, under the field and inside the window. |
 | `uui_emojigrid.h` | uui_emojigrid -- a GRID OF EMOJI, drawn in colour from the fallback list's emoji face (base/ufontfallback.h): the emoji picker's (Super+period) and Character Map's Emoji page. |
 | `uui_entrylist.h` | uui_entrylist -- a scrolling list of ENTRIES, each a title with a dim line under it (a page and its address, a file and its folder), grouped under HEADINGS ("Today", "Yesterday"): a click opens an... |
-| `uui_expander.h` | AN EXPANDER ROW: a card-shaped row with a bold title, an optional line under it and a chevron at the right, which opens and closes what the caller shows beneath it -- WinUI's SettingsExpander heade... |
+| `uui_expander.h` | AN EXPANDER CARD: a header row -- a bold title, an optional line under it, a chevron at the right -- and, while it is open, the caller's rows INSIDE the same card under a hairline: WinUI's Settings... |
 | `uui_filedialog.h` | --- the file chooser, as a window ------------------------------------ |
 | `uui_fileinfo.h` | uui_fileinfo -- a file's preview and facts, drawn from a struct ufileinfo (media/ufileinfo.h): a HERO (its picture on a stage tinted by it, else its type's icon; the name and a one-line summary; a... |
 | `uui_fileview.h` | --- fileview: a directory, as a widget ------------------------------- |

@@ -8,7 +8,6 @@ Default=small
 Choices=square,small,medium,round,custom
 Description=How round buttons, menus and windows are; Custom sets each kind apart
 Order=40
-Advanced=1
 Widget=gallery
 Preview=corners
 Choice.square=Square

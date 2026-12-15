@@ -569,9 +569,9 @@ static void report_controls(void) {
           g_test_btn.x, g_test_btn.y, g_test_btn.w, g_test_btn.h, g_test_has);
     ulogf("settings: opts_button %d %d %d %d opts %d\n",
           g_opts_btn.x, g_opts_btn.y, g_opts_btn.w, g_opts_btn.h, g_saver.opt_count);
-    ulogf("settings: advanced_toggle %d %d %d %d shown %d\n",
+    ulogf("settings: advanced_toggle %d %d %d %d shown %d open %d head %d rows %d\n",
           g_advanced_exp.x, g_advanced_exp.y, g_advanced_exp.w, g_advanced_exp.h,
-          g_advanced_has);
+          g_advanced_has, g_advanced_exp.open, g_advanced_exp.head_h, g_advanced_exp.body.count);
 }
 
 // Painted OVER the widgets -- the scroll view fills its rect, so the two

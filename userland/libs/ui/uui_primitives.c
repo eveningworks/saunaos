@@ -110,6 +110,18 @@ void uui_draw_chevron(struct ugfx_surface *s, int cx, int cy, int size, int open
         }
 }
 
+void uui_draw_chevron_up(struct ugfx_surface *s, int cx, int cy, int size, uint32_t c) {
+    if (size < 4) size = 4;
+    const struct chev_mask *m = chevron_mask(size, 1);   // the down mask, read bottom up
+    if (!m) return;
+    int side = 2 * m->r + 1;
+    for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++) {
+            unsigned char v = m->a[(side - 1 - y) * side + x];
+            if (v) ugfx_blend_pixel(s, cx - m->r + x, cy - m->r + y, c, v);
+        }
+}
+
 void uui_button_draw(struct ugfx_surface *s, int x, int y, int w, int h,
                       const char *label, uint32_t bg, uint32_t fg,
                       enum uui_state state) {

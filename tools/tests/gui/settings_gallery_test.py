@@ -647,44 +647,31 @@ def run_round3(dbg, qmp, tmp, res):
             res.check("each spacing draws its real rows: Comfortable < Compact < Dense",
                       0 < n["Comfortable"] < n["Compact"] < n["Dense"], f"{n}")
 
-        # CORNERS (an Advanced setting): the window's title colour fills a
-        # Square card's corners and not a Round one's.
+        # CORNERS (an ordinary section at the end of Windows): the window's
+        # title colour fills a Square card's corners and not a Round one's.
         key = "desktop.corners"
         win, _ = open_page(dbg, "desktop.menu_spacing", {}, [])
-        # The checkbox ends the page: scrolled to first, or its rect is
-        # below the window and the click lands on nothing.
-        if win:
-            scroll_to(dbg, qmp, win, "desktop.menu_spacing", "Dense")
-        adv = (dbg.widgets("System Settings").get("advanced") or {}).get("screen") if win else None
-        # The page grows as Windows settings are added (Remember window
-        # size and position followed Menu spacing): the checkbox ENDS the
-        # page, so wheel to the end and read its rect once the glide has
-        # stopped moving it -- a rect read mid-glide is where it was.
-        if win:
-            dbg.wheel(-24)
-            prev = None
-            for _ in range(10):
-                dbg.settle(0.5)
-                adv = (dbg.widgets("System Settings").get("advanced") or {}).get("screen")
-                if adv and adv == prev:
-                    break
-                prev = adv
-        if adv:
-            dbg.click(adv["x"] + 8, adv["y"] + 8)
-            dbg.settle(1.0)
         names = {"Square", "Small", "Round"}
-        cards = scroll_to(dbg, qmp, win, key, "Round") if win else {}
-        if res.check("Corners (advanced) is a gallery with Square, Small and Round", names <= set(cards),
-                     f"{sorted(cards)} advanced={adv is not None}"):
+        # The section ENDS the page, past one scroll_to's wheel: wheel on
+        # until Round is wholly in the window -- a page already at its end
+        # reports nothing new, so keep the last answer.
+        cards = {}
+        for _ in range(5 if win else 0):
+            got = scroll_to(dbg, qmp, win, key, "Round")
+            if not got:
+                break
+            cards = got
+            rnd = cards.get("Round")
+            if rnd and rnd["y"] + rnd["h"] <= win["content"]["h"] - 8:
+                break
+        if res.check("Corners is a gallery with Square, Small and Round", names <= set(cards),
+                     f"{sorted(cards)}"):
             ox, oy = win["content"]["x"], win["content"]["y"]
             img, cards = settled_shot(dbg, qmp, win, tmp, "corners.png", key, cards)
             title = {n: tile_count(img, card_box(cards[n], ox, oy), lambda p: p == (50, 90, 160), box=False)
                      for n in names}
             res.check("rounder presets cut more of the title's corners: Square > Small > Round",
                       title["Square"] > title["Small"] > title["Round"] > 0, f"{title}")
-            if adv:   # put it back: the checkbox is remembered
-                dbg.click(adv["x"] + 8, adv["y"] + 8)
-                dbg.settle(0.6)
 
         # TRANSPARENCY'S SAMPLE: its taskbar is the plain taskbar colour
         # with transparency off (the control) and lets the wallpaper

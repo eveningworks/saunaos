@@ -966,13 +966,14 @@ file -- the rule every file manager has. The per-icon identity
 
 ## THE "ADVANCED" ROW APPEARS ONLY ON A PAGE THAT HAS ONE
 
-System Settings' Advanced expander (`uui_expander`, at the page's foot)
+System Settings' Advanced card (`uui_expander`, at the page's foot, its
+settings shown INSIDE it when open, never elsewhere on the page)
 is shown when the open page declares an `Advanced=1` setting, not
 whenever `g_show_advanced` is set: that flag is global, and testing it
 put the disclosure on every page once it had been opened on one. The
-stock `Advanced=1` settings are the per-part corner radii (Windows), the
-update channel and its internal-builds switch (Updates), and a test
-hook; every other page has no Advanced row.
+stock `Advanced=1` settings are the update channel and its
+internal-builds switch (Updates) and a test hook (Diagnostics); every
+other page has no Advanced card.
 
 ## A TRAY FLYOUT IS A `wm_flyout` CARD, AND ITS ACTIONS RUN AS CHILD PROCESSES
 

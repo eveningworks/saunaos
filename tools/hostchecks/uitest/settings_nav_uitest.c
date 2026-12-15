@@ -60,6 +60,26 @@ static struct uui_segmented g_seg;
 
 // --- the expander and the bar -------------------------------------------------
 static struct uui_expander g_exp;
+static struct uui_switch g_adv_sw;
+static struct uui_setting_row g_adv_row;
+static struct uui_item g_adv_items[1];
+
+// Where the chevron's ink sits: the mean row of TEXT-coloured pixels in
+// the centre column, minus that of the two side columns. An up chevron's
+// apex is its top (negative), a down chevron's its bottom (positive).
+static int chevron_lean(struct uitest_win *win, int cx, int cy, int half) {
+    long sum[2] = { 0, 0 }, cnt[2] = { 0, 0 };
+    for (int dx = -half; dx <= half; dx++) {
+        int side = dx < -half / 2 || dx > half / 2;
+        if (!side && (dx < -1 || dx > 1)) continue;
+        for (int dy = -half; dy <= half; dy++)
+            if (dist(uitest_pixel_at(win, cx + dx, cy + dy), UTHEME_TEXT) < 160) {
+                sum[side] += dy; cnt[side]++;
+            }
+    }
+    if (!cnt[0] || !cnt[1]) return 0;
+    return (int)(sum[0] / cnt[0] - sum[1] / cnt[1]);
+}
 static struct uui_button g_reset, g_apply;
 static struct uui_changebar g_bar;
 
@@ -92,6 +112,14 @@ int main(void) {
     uui_segmented_init(&g_seg, SPEED, 5, 2);
     g_seg.snug = 1;
     uui_expander_init(&g_exp, "Advanced", "2 more settings", 0);
+    uui_switch_init(&g_adv_sw, 0);
+    uui_setting_row_init(&g_adv_row, "Update channel", "Where new builds come from",
+                         (struct uui_item){ .ops = &uui_switch_ops, .widget = &g_adv_sw,
+                                            .id = 42, .name = "advsw" });
+    g_adv_row.flat = 1;
+    g_adv_items[0] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_adv_row,
+                                        .flags = UUI_FILL_W, .name = "advrow" };
+    uui_expander_set_body(&g_exp, g_adv_items, 1);
 
     g_col_items[0] = (struct uui_item){ .ops = &uui_section_ops, .widget = &g_sec,
                                         .flags = UUI_FILL_W, .name = "section" };
@@ -123,6 +151,7 @@ int main(void) {
     uitest_settle(&win);
 
     int x, y, w, h;
+    int cx0, cy0, cw0, ch0;
     char what[200];
     int rh = uui_sidebar_row_h(&g_side);
 
@@ -211,17 +240,41 @@ int main(void) {
 
     // --- the expander: toggles on release over it, and from the keyboard -----------
     uitest_rect(&win, "exp", &x, &y, &w, &h);
+    int chx = x + w - ugfx_char_w() - ugfx_char_h() / 2, half = ugfx_char_h() / 4 + 1;
+    int lean_closed = chevron_lean(&win, chx, y + h / 2, half);
+    snprintf(what, sizeof what, "closed, its chevron points DOWN (lean %d)", lean_closed);
+    utest_check(lean_closed > 0, what);
+    int nkids = -1;
+    uitest_check_int("closed, it offers the router no rows",
+                     uui_expander_ops.children(&g_exp, &nkids) == NULL && nkids == 0, 1);
     uitest_press_at(&win, x + w / 2, y + h / 2);
     uitest_check_int("a press alone does not open it", g_exp.open, 0);
     uitest_release_at(&win, x + w / 2, y + h / 2);
     uitest_check_int("...the release over it does", g_exp.open, 1);
-    uitest_press_at(&win, x + w / 2, y + h / 2);
-    uitest_motion_at(&win, x + w / 2, y + h + 40, 1);
-    uitest_release_at(&win, x + w / 2, y + h + 40);
-    uitest_check_int("a press dragged off changes nothing", g_exp.open, 1);
+    // The app lays out again on the change, as Settings does.
+    uui_layout_run(&g_col, 210, 0, W - 210, H - 80);
+    uitest_settle(&win);
+    int head = g_exp.head_h;
+    uitest_rect(&win, "exp", &x, &y, &w, &h);
+    int lean_open = chevron_lean(&win, chx, y + head / 2, half);
+    snprintf(what, sizeof what, "open, its chevron points UP (lean %d)", lean_open);
+    utest_check(lean_open < 0, what);
+    uitest_check_int("open, its row is laid out", uitest_rect(&win, "advrow", &cx0, &cy0, &cw0, &ch0), 1);
+    snprintf(what, sizeof what, "the row is INSIDE the card, under the header (card %d+%d head %d, row %d+%d)",
+             y, h, head, cy0, ch0);
+    utest_check(head > 0 && cy0 > y + head - 1 && cy0 + ch0 <= y + h && cx0 > x && cx0 + cw0 < x + w, what);
+    uitest_check_int("a click on the row's switch is the switch's", uitest_click(&win, "advsw"), 42);
+    uitest_check_int("...and it switched", g_adv_sw.on, 1);
+    uitest_check_int("...and the card stays open", g_exp.open, 1);
+    uitest_press_at(&win, x + w / 2, y + head / 2);
+    uitest_motion_at(&win, x + w / 2, cy0 + ch0 / 2, 1);
+    uitest_release_at(&win, x + w / 2, cy0 + ch0 / 2);
+    uitest_check_int("a press on the header released on a row changes nothing", g_exp.open, 1);
     struct uui_expander *e = &g_exp;
     uitest_check_int("Space closes it", uui_expander_ops.key(e, ' ', 0), 1);
     uitest_check_int("...closed", g_exp.open, 0);
+    uui_layout_run(&g_col, 210, 0, W - 210, H - 80);
+    uitest_settle(&win);
 
     // --- the Apply bar: its buttons route, its card swallows the rest --------------
     uitest_check_int("the bar's Apply reports its own id", uitest_click(&win, "apply"), 51);

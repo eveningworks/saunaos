@@ -2646,7 +2646,16 @@ you are on with a soft fill and an accent PILL at its left edge.
 - **The controls fit the values**: five short names are a segmented
   control (each segment its own width), a minimize effect is a picture,
   a number on a short range a slider with its value beside it, and the
-  advanced settings an "Advanced" row that opens.
+  advanced settings an "Advanced" card that opens.
+- **Advanced opens INSIDE its card** (picked from mockups 2026-12-15):
+  WinUI's SettingsExpander and libadwaita's AdwExpanderRow, the rows
+  under the header in the same card, the chevron DOWN while closed and UP
+  while open. The first version showed them among the page's sections,
+  ABOVE a row whose chevron then pointed down at nothing. Rejected: a
+  sub-page per Advanced (Windows 11's "Advanced display"), one more
+  click for two or three settings. And Corners left Advanced: a shape is
+  a look, not an expert's setting -- an ordinary section, its five
+  per-part radii shown only while Custom is picked (`WhenUnmet=hide`).
 
 **Rejected.** Option B, a landing page per category (Windows 11's
 shape): a second click to every page, and a page of links that says

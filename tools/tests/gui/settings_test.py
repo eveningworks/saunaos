@@ -330,12 +330,14 @@ def wait_sidebar(dbg, pred, timeout=4.0):
 
 def advanced_toggle(dbg, mark):
     drain(dbg)
-    hits = _since(mark, r"settings: advanced_toggle (-?\d+) (-?\d+) (-?\d+) (-?\d+) shown (\d+)")
+    hits = _since(mark, r"settings: advanced_toggle (-?\d+) (-?\d+) (-?\d+) (-?\d+) shown (\d+)"
+                        r" open (\d+) head (-?\d+) rows (\d+)")
     if not hits:
         return None
     m = hits[-1]
     return {"x": int(m.group(1)), "y": int(m.group(2)), "w": int(m.group(3)),
-             "h": int(m.group(4)), "shown": int(m.group(5))}
+             "h": int(m.group(4)), "shown": int(m.group(5)), "open": int(m.group(6)),
+             "head": int(m.group(7)), "rows": int(m.group(8))}
 
 
 def parse_rows(lines):
@@ -1517,6 +1519,48 @@ def main():
         adv = advanced_toggle(dbg, mark)
         check("...and no page shows a 'Show advanced settings' toggle",
               not adv or not adv["shown"], f"{adv}")
+
+    # --- ADVANCED OPENS INSIDE ITS OWN CARD -----------------------------
+    #
+    # Updates' two Advanced=1 settings. Opening the card must put them
+    # UNDER its header, inside it -- the redesign first put them back
+    # among the page's sections, ABOVE a card whose chevron pointed down
+    # at nothing. A broken version passes "it opened" and "the rows
+    # exist"; only the rects inside the card's catch it.
+    mark = len(drain(dbg))   # before the page opens: a page that cannot scroll re-reports nothing
+    upd = select_page("Updates")
+    if upd:
+        for _ in range(4):   # the card ends the page: wheel to it
+            dbg.warp_cursor(qmp, cx + px0 + pw0 // 2, cy + py0 + ph0 // 2)
+            for _ in range(5):
+                dbg.send("gui wheel -1")
+            dbg.settle()
+        adv = advanced_toggle(dbg, mark)
+        check("Updates ends with a closed Advanced card, no rows in it",
+              adv is not None and adv["shown"] == 1 and adv["open"] == 0 and adv["rows"] == 0,
+              f"{adv}")
+        if adv and adv["shown"]:
+            mark = len(drain(dbg))
+            click(adv["x"] + adv["w"] // 2, adv["y"] + min(adv["h"], 40) // 2)
+            dbg.settle()
+            time.sleep(0.5)
+            adv2 = advanced_toggle(dbg, mark)
+            ctl = controls(dbg, mark)
+            inside = {n: c for n, c in ctl.items()
+                      if "update." in n and adv2 and
+                      c["y"] >= adv2["y"] + adv2["head"] and c["y"] + c["h"] <= adv2["y"] + adv2["h"]}
+            check("opening it shows its two settings inside the card, under its header",
+                  adv2 is not None and adv2["open"] == 1 and adv2["rows"] == 2 and
+                  any("channel" in n for n in inside) and any("show_internal" in n for n in inside),
+                  f"card={adv2} controls={ {n: (c['y'], c['h']) for n, c in ctl.items() if 'update.' in n} }")
+            if adv2 and adv2["open"]:   # put it back: the open state is remembered
+                mark = len(drain(dbg))
+                click(adv2["x"] + adv2["w"] // 2, adv2["y"] + adv2["head"] // 2)
+                dbg.settle()
+                time.sleep(0.4)
+                adv3 = advanced_toggle(dbg, mark)
+                check("...and a click on its header closes it again",
+                      adv3 is not None and adv3["open"] == 0, f"{adv3}")
 
     # --- A LONG DESCRIPTION WRAPS; A SHORT ONE DOES NOT ---------------
     #

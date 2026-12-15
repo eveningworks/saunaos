@@ -154,6 +154,8 @@ void uui_focus_ring(struct ugfx_surface *s, int x, int y, int w, int h);
 // about a sixth of that. A tree's expander; a caller passing a size from
 // ugfx_px() follows display.scale.
 void uui_draw_chevron(struct ugfx_surface *s, int cx, int cy, int size, int open, uint32_t c);
+// The same chevron pointing UP: an open expander card's (WinUI, libadwaita).
+void uui_draw_chevron_up(struct ugfx_surface *s, int cx, int cy, int size, uint32_t c);
 
 // Fills the rect with `bg` shifted for `state` -- rounded at the
 // control radius, as an outlined uui_button is -- then centres `label`
