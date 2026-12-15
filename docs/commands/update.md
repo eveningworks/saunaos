@@ -197,7 +197,7 @@ So `update` **refuses to install anything** while GRUB could not offer
 the previous kernel: `/boot/grub/grub.cfg` has `set timeout=0` (no menu)
 or a timeout that is not a plain number, or has no entry booting
 `kernel.old`. A VM built with plain `make iso` has no menu; `make iso
-MENU=1` gives it one. `install` gives every target a 3-second one; a
+MENU=1` gives it one. `install` gives every target a 5-second one; a
 machine installed before it did needs `bootcfg timeout 3` once. The
 gzipped kernel is sent instead of the ELF when this machine's GRUB
 records `gzio` (`/boot/grub/core.modules`, `docs/commands/install.md`).

@@ -593,7 +593,7 @@ static int copy_system(struct run *r) {
 // pick the previous one from (docs/commands/update.md) -- so a copy left
 // that way could never be updated. A file that already shows a menu, or
 // whose timeout this does not understand, is left as it is.
-#define MENU_SECONDS 3
+#define MENU_SECONDS 5   // as `make run MENU=1`
 static void give_menu(struct run *r) {
     const char *path = UINSTALL_TARGET_BOOT "/grub/grub.cfg";
     const char *why = 0;
