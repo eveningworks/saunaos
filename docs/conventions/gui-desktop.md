@@ -52,7 +52,7 @@
 - [THE WM CONTEXT MENU IS `uui_menubar`, WITH THE PANEL'S ITEM MODEL OVER IT, AND THE DESKTOP'S MENU IS WINDOWS' SHAPE](#the-wm-context-menu-is-uui_menubar-with-the-panels-item-model-over-it-and-the-desktops-menu-is-windows-shape)
 - [THE DESKTOP'S SELECTION IS GLASS, ITS HOVER ASKS `wm_point_on_desktop()`, AND A CAPTION RENAMES IN PLACE](#the-desktops-selection-is-glass-its-hover-asks-wm_point_on_desktop-and-a-caption-renames-in-place)
 - [THE DESKTOP IS `/home/user/Desktop` AND NOTHING ELSE: A `.desktop` FILE THERE IS A LAUNCHER, THE APPLICATION DATABASE IS `/usr/wm/applications`, AND EVERY VERB IS A CHILD PROCESS](#the-desktop-is-homeuserdesktop-and-nothing-else-a-desktop-file-there-is-a-launcher-the-application-database-is-usrwmapplications-and-every-verb-is-a-child-process)
-- ["SHOW ADVANCED SETTINGS" APPEARS ONLY ON A PAGE THAT HAS ONE](#show-advanced-settings-appears-only-on-a-page-that-has-one)
+- [THE "ADVANCED" ROW APPEARS ONLY ON A PAGE THAT HAS ONE](#the-advanced-row-appears-only-on-a-page-that-has-one)
 - [A TRAY FLYOUT IS A `wm_flyout` CARD, AND ITS ACTIONS RUN AS CHILD PROCESSES](#a-tray-flyout-is-a-wm_flyout-card-and-its-actions-run-as-child-processes)
   - Draw a flyout with `userland/apps/system/toywm/wm_flyout.h`
   - An open flyout is on glass
@@ -964,14 +964,15 @@ that icon's menu -- Open for a launcher; Open, Cut, Copy, Delete for a
 file -- the rule every file manager has. The per-icon identity
 `desktop.h` once said was missing is a file's path.
 
-## "SHOW ADVANCED SETTINGS" APPEARS ONLY ON A PAGE THAT HAS ONE
+## THE "ADVANCED" ROW APPEARS ONLY ON A PAGE THAT HAS ONE
 
-System Settings' disclosure is shown when the open page declares an
-`Advanced=1` setting, not whenever `g_show_advanced` is set: that flag
-is global, and testing it put the checkbox on every page once it had
-been ticked on one. No stock setting is `Advanced=1` now --
-`system.cursor.style`, the only one, is a plain setting on the Console
-page -- so the checkbox appears only for a setting a user adds.
+System Settings' Advanced expander (`uui_expander`, at the page's foot)
+is shown when the open page declares an `Advanced=1` setting, not
+whenever `g_show_advanced` is set: that flag is global, and testing it
+put the disclosure on every page once it had been opened on one. The
+stock `Advanced=1` settings are the per-part corner radii (Windows), the
+update channel and its internal-builds switch (Updates), and a test
+hook; every other page has no Advanced row.
 
 ## A TRAY FLYOUT IS A `wm_flyout` CARD, AND ITS ACTIONS RUN AS CHILD PROCESSES
 
