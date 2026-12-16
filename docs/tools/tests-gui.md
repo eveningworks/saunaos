@@ -1442,9 +1442,11 @@ from the default (a sound card, a USB mouse, `--reboot`).
   Manager window says "Move to sub" (the source's own answer), over the
   desktop's background "Move to Desktop" and with Ctrl "Copy to
   Desktop", over Notepad "Cannot drop here" (Notepad's answer); the
-  chip's box holds text-coloured pixels in a real frame; the release on
-  its own folder leaves the file. Reads `gui dnd --json`. In
-  `gui_regress.py` as `dragimg`.
+  chip's box holds text-coloured pixels in a real frame; over a taskbar
+  button "Cannot drop here", and the release there leaves the file where
+  it was, with nothing in `~/Desktop` (it moved there before the strip
+  refused drops: both checks red without `wm_dnd.c`'s TASKBAR). Reads
+  `gui dnd --json`. In `gui_regress.py` as `dragimg`.
 - **`desktop_drop_test.py`** -- dropping onto desktop icons, in
   `gui_regress.py`: each icon's art by type (`gui icons --json` reports
   `art`, the draw loop's own lookup), thumbnails (`thumb`, `peeks`: a
@@ -1828,9 +1830,14 @@ from the default (a sound card, a USB mouse, `--reboot`).
   with `desktop.animations` off the counter does not move; a plain click
   still activates, on release; a new window lands at the end; a file
   dragged off the desktop and rested on a button raises its window, and
-  is let go over the empty strip where nothing takes a drop. Positive
-  controls, both run: without `apply_drag()` six checks go red; with the
-  glide made a jump, exactly the glide check does. In `gui_regress.py`.
+  is let go over the empty strip where nothing takes a drop; a
+  middle-click on Notepad's button and a Shift+click on the File
+  Manager's each open one more window of that app (Shift is held and the
+  WM settled before the click: QEMU's PS/2 keyboard can deliver it after
+  a press sent just behind it). Positive controls, all run: without
+  `apply_drag()` six checks go red; with the glide made a jump, exactly
+  the glide check does; on a WM without the new-window paths, exactly
+  the two new-window checks. In `gui_regress.py`.
 - **`brightness_test.py`** -- the taskbar's brightness flyout, driven
   on a machine with NO backlight, which is every QEMU adapter. It
   asserts the degraded path honestly: the tray item exists, the panel

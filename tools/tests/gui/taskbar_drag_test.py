@@ -21,6 +21,9 @@ WHAT THIS ASSERTS THAT "THE ORDER CHANGED" WOULD NOT
 * A file dragged off the desktop and rested on a button brings that
   window forward, and is let go over the empty strip, where nothing
   takes a drop.
+* A MIDDLE-CLICK on Notepad's button and a SHIFT+CLICK on the File
+  Manager's each open ONE more window of that app, and nothing else
+  (both apps take several windows; Task Manager would only raise).
 
     python3 tools/lib/vm.py --disk <copy> start
     python3 tools/tests/gui/taskbar_drag_test.py
@@ -34,7 +37,7 @@ and removes its desktop file.
 """
 
 RUNNER = {
-    "covers": "dragging taskbar buttons to reorder, the glide, click on release, drag-over raise",
+    "covers": "dragging taskbar buttons to reorder, the glide, click on release, drag-over raise, middle/Shift+click new window",
 }
 
 
@@ -221,6 +224,53 @@ def main():
                       raised == tgt["title"], f"rested on {tgt['title']}, focused {raised}")
         else:
             res.check("the desktop shows the test file", False, str([i["name"] for i in icons]))
+        # --- middle-click and Shift+click open a new window ----------
+        def app_windows(app_id):
+            return sum(1 for w in dbg.windows() if w.get("app_id") == app_id)
+
+        def wait_windows(app_id, want, timeout=15.0):
+            end = time.time() + timeout
+            while time.time() < end and app_windows(app_id) < want:
+                dbg.settle(0.3)
+            return app_windows(app_id)
+
+        def new_window_by(label, prog, press):
+            """`press` on the button of the window whose app id names
+            `prog`: one more window of that app, and no other change."""
+            w = next((w for w in dbg.windows() if prog in (w.get("app_id") or "")), None)
+            b = w and next((b for b in tb()["buttons"] if b["title"] == w["title"]), None)
+            if not b:
+                res.check(f"{label} opens a second {prog}", False,
+                          f"windows {[(x['title'], x.get('app_id')) for x in dbg.windows()]}")
+                return
+            app = w["app_id"]
+            n0, total0 = app_windows(app), len(dbg.windows())
+            dbg.warp_cursor(qmp, b["cx"], b["cy"])
+            dbg.settle()
+            press()
+            n1 = wait_windows(app, n0 + 1)
+            res.check(f"{label} on {w['title']}'s button opens a new window of it",
+                      n1 == n0 + 1 and len(dbg.windows()) == total0 + 1,
+                      f"{app}: {n0} -> {n1} windows, {total0} -> {len(dbg.windows())} in all")
+
+        print("middle-click and Shift+click")
+        # Combined buttons would group the second window under the first.
+        dbg.send("sh config set desktop.taskbar.combine never")
+        dbg.settle()
+        new_window_by("a middle-click", "notepad", lambda: qmp.click(button="middle"))
+
+        def shift_click():
+            # QEMU's PS/2 keyboard can deliver the scancode after a mouse
+            # press sent just behind it; a person holds Shift first.
+            qmp.key_down("shift")
+            dbg.settle(0.3)
+            try:
+                qmp.click()
+            finally:
+                qmp.key_up("shift")
+        new_window_by("a Shift+click", "files", shift_click)
+        dbg.send("sh config unset desktop.taskbar.combine")
+
         dbg.send(f"sh rm {DESK_FILE}")
         dbg.send("sh config unset desktop.taskbar.peek")
         dbg.send("gui pins set files browser terminal")   # the shipped pins

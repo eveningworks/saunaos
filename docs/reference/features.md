@@ -344,7 +344,10 @@ the running pill sits, amber when paused, red on an error, a sweep while
 the size is unknown -- as File Manager's copies, the Web Browser's
 downloads and System Update do, and a count of what finished while the
 window was in the background; Windows' taskbar progress and KDE's job
-badges. A window's menu and a grouped button's list offer
+badges. **A middle-click or Shift+click on a button opens a new window**
+of its app (a single-instance app comes forward instead). A file dragged
+onto a button and held there for a moment brings that window forward
+to drop into; the strip itself takes no drop. A window's menu and a grouped button's list offer
 **Close all N windows**: each is asked as Close asks one, and any that
 stay open (Notepad asking to save) are named on a card after a few
 seconds, with Show it and Force Quit.

@@ -279,14 +279,6 @@ from the timezone's city), and a tray toggle.
 
 Put on the roadmap 2026-12-15. Windows' Jump Lists show recent and pinned files per app plus its tasks; KDE's task manager shows Recent Files (from the activity manager) and the `.desktop` entry's `[Desktop Action]`s. `data/wm/applications/README.md` already has `Actions=`, but as verbs for a file the app Handles; an app-level action (New window, New private tab) needs a way to tell the two apart. Recent files need a per-app recent list -- Start's `desktop.start.recent` is apps, not files.
 
-### Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both
-
-Put on the roadmap 2026-12-15. The taskbar ignores the middle button today. Both Windows and KDE open a new instance on middle-click and Shift+click; KDE lets middle-click be configured (close, minimize).
-
-### A file dragged over a taskbar button raises that window after a moment, so the drop lands in it -- Windows' drag-hover
-
-Put on the roadmap 2026-12-15. On Windows, a drag held over a taskbar button for about a second restores and raises that window, so a file can be dropped into an app that was behind; dropping on the button itself is refused. `wm_dnd.c` owns the drag; it needs a hover timer over the taskbar.
-
 ### Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
 
 Put on the roadmap 2026-12-15. KDE's panels sit on any edge, auto-hide, or let windows cover them; Windows 10 had all four edges, Windows 11 is bottom only but kept auto-hide. Auto-hide changes the work area (maximize and snap) and needs an edge hot zone that survives a fullscreen app. A side edge also needs a vertical button layout.

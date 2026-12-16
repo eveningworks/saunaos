@@ -690,6 +690,7 @@ them by title.
 - [x] ~~Super+1..9 open or switch to the Nth taskbar item -- Windows' keys~~ DONE 2026-12-15 -- numbers while Super is held
 - [x] Super+A and Super+N open Quick Settings and the notifications -- Windows' keys
 - [x] Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
+- [x] Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both
 
 ### Accessibility
 

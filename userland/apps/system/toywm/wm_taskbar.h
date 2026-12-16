@@ -390,4 +390,10 @@ int taskbar_handle_click(int mx, int my);
 // empty strip's own menu (taskbar_menu.h). The tray takes none.
 int taskbar_handle_right_click(int mx, int my);
 
+// A middle press at (mx, my) on the strip: a button's app opens a NEW
+// window, as Shift+click does (Windows and KDE both). 1 if it landed on
+// the strip at all -- the strip is chrome, and no window beneath it
+// hears the press.
+int taskbar_handle_middle_click(int mx, int my);
+
 #endif

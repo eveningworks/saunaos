@@ -15,15 +15,18 @@ A file dragged out of the File Manager is held over four places, and
   4. THE IMAGE IS DRAWN: the chip's box holds text-coloured pixels, read
      from a real frame -- "it responds" is not "it is drawn".
 
-Then the release over the source's own folder refuses (its own
-directory), the file stays, and `gui dnd` says no drag is held.
+  5. OVER A TASKBAR BUTTON: "Cannot drop here" -- the strip takes no
+     drop (wm_dnd.c, TASKBAR); it was counted as the desktop once.
+
+Then the release over that button refuses: the file stays where it was,
+nothing lands in ~/Desktop, and `gui dnd` says no drag is held.
 
     python3 tools/lib/vm.py start && python3 tools/tests/gui/drag_image_test.py
 """
 
 RUNNER = {
     "name": "dragimg",
-    "covers": "the compositor's drag image: Move to a folder, the desktop, Ctrl copies, Notepad refuses",
+    "covers": "the compositor's drag image: Move to a folder, the desktop, Ctrl copies, Notepad and the taskbar refuse",
 }
 
 import argparse
@@ -159,14 +162,23 @@ def run(dbg, qmp, res, tmp):
         res.check("...and with Ctrl held: Copy to Desktop", st.get("chip") == "Copy to Desktop", str(st))
         qmp.key_up("ctrl")
 
-        glide(dbg, qmp, dx, dy, fx, fy)
+        # A button not the source's: Notepad's, which a rest raises.
+        tbj = dbg.json("gui taskbar --json")
+        btn = next((b for b in tbj.get("buttons", []) if b["title"] == "untitled"), None)
+        bx, by = (btn["cx"], btn["cy"]) if btn else (tbj.get("tray_x", scr["w"]) - 30, tb_y + 8)
+        glide(dbg, qmp, dx, dy, bx, by)
+        st = wait_chip(dbg, "Cannot drop here")
+        res.check("over a taskbar button: Cannot drop here",
+                  st.get("chip") == "Cannot drop here", f"{st} at {bx},{by}, button {btn}")
     finally:
         qmp.mouse_up()
     dbg.settle()
     st = dnd(dbg)
     res.check("the release ends the drag", not st.get("active"), str(st))
     ls = dbg.send(f"sh ls {DIR}")
-    res.check("...and, dropped on its own folder, the file stays", "a.txt" in ls, ls[-200:])
+    desk = dbg.send("sh ls /home/user/Desktop")
+    res.check("...and, let go over the taskbar, the file stays where it was",
+              "a.txt" in ls and "a.txt" not in desk, f"{DIR}: {ls[-200:]}; Desktop: {desk[-200:]}")
     dbg.close_window("untitled")
     dbg.close_window(fm.TITLE)
 

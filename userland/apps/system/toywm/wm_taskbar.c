@@ -15,6 +15,7 @@
 #include "start_menu.h"   // start_menu_open
 #include "wm_peek.h"
 #include "wm_dnd.h"
+#include "wm_rawin.h"  // Shift at a press
 #include "base/utween.h"
 #include "wm_shadow.h"
 #include "ui/utheme.h"
@@ -757,6 +758,7 @@ static struct {
     int press_x, press_y;
     int grab_dx;          // pointer x minus the button's x at the press
     int mx;               // the pointer now
+    int shift;            // Shift was down at the press: a new window
 } g_drag;
 #define TB_DRAG_START 4   // px before a press becomes a drag: Windows' SM_CXDRAG
 
@@ -1358,6 +1360,16 @@ static void button_act(struct taskbar_button *b) {
     else taskbar_activate(b->first);
 }
 
+// A NEW WINDOW of the button's app -- its pin, or the entry its window was
+// started from. A single-instance app's twin hands over and raises the one
+// it has. 0 for a window no entry started (a program run from a Terminal).
+static int button_new_window(const struct taskbar_button *b) {
+    const struct gui_app *app = b->pin_app ? b->pin_app : wm_window_entry(b->first);
+    if (!app || !app->exec_path) return 0;
+    open_app(app);
+    return 1;
+}
+
 int taskbar_activate_nth(int n) {
     static struct taskbar_button *b;
     static int cap;
@@ -1446,10 +1458,26 @@ int taskbar_handle_click(int mx, int my) {
         g_drag.press_x = g_drag.mx = mx;
         g_drag.press_y = my;
         g_drag.grab_dx = mx - btns[b].x;
+        g_drag.shift = (wm_rawin_pointer_mods() & KEY_MOD_SHIFT) != 0;
         damage_strip();
         return 1;
     }
     return 0;
+}
+
+int taskbar_handle_middle_click(int mx, int my) {
+    if (my < screen_h - taskbar_h || my >= screen_h || wm_top_covers_screen()) return 0;
+    static struct taskbar_button *btns;
+    static int cap;
+    int n = taskbar_layout_grown(&btns, &cap);
+    for (int b = 0; b < n; b++) {
+        if (!uui_hit(btns[b].x, screen_h - taskbar_h, btns[b].w, taskbar_h, mx, my)) continue;
+        if (g_tip_ours) { wm_tooltip_cancel(); g_tip_ours = 0; }
+        wm_peek_close();
+        button_new_window(&btns[b]);
+        break;
+    }
+    return 1;
 }
 
 uint32_t taskbar_armed_key(void) { return g_drag.armed ? g_drag.key : 0; }
@@ -1530,7 +1558,7 @@ static void bring_forward(int i) {
     WM_REDRAW();
 }
 
-#define TB_DND_RAISE_TICKS 50   // a drag resting this long on a button raises its window
+#define TB_DND_RAISE_MS 600   // a drag resting this long on a button raises its window
 
 void taskbar_update_press(int mx, int my, uint8_t buttons) {
     int down = buttons & 0x1;
@@ -1548,9 +1576,9 @@ void taskbar_update_press(int mx, int my, uint8_t buttons) {
         for (int k = 0; k < n; k++)
             if (uui_hit(b[k].x, screen_h - taskbar_h, b[k].w, taskbar_h, mx, my))
                 { key = b[k].key; first = b[k].first; }
-        uint64_t now = sys_ticks();
-        if (key != dnd_key) { dnd_key = key; dnd_since = key ? now : 0; }
-        else if (key && dnd_since && now - dnd_since >= TB_DND_RAISE_TICKS) {
+        uint64_t now = sys_monotonic_ns();
+        if (key != dnd_key) { dnd_key = key; dnd_since = key ? now | 1 : 0; }
+        else if (key && dnd_since && now - dnd_since >= (uint64_t)TB_DND_RAISE_MS * 1000000ull) {
             bring_forward(first);
             dnd_since = 0;
         }
@@ -1588,7 +1616,7 @@ void taskbar_update_press(int mx, int my, uint8_t buttons) {
         for (int k = 0; k < n; k++) {
             if (b[k].key != g_drag.key) continue;
             if (!uui_hit(b[k].x, screen_h - taskbar_h, b[k].w, taskbar_h, mx, my)) break;
-            button_act(&b[k]);
+            if (!g_drag.shift || !button_new_window(&b[k])) button_act(&b[k]);
             break;
         }
     }

@@ -923,6 +923,11 @@ static void ctx_toggle_pin(void *ctx) {
 // release goes to the window that heard the press -- and is a chord's
 // partial release when another button is still held there.
 void wm_handle_thumb_button(int mx, int my, unsigned btn) {
+    // The strip is drawn over any window reaching under it, so it takes
+    // the press first, as wm_handle_left_click() lets it.
+    if (btn == WIN_MOUSE_BTN_MIDDLE ? taskbar_handle_middle_click(mx, my)
+                                    : my >= screen_h - taskbar_h && !wm_top_covers_screen())
+        return;
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];

@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 257 | 392 |
+| [The GUI](#the-gui) | 255 | 393 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **687** | **1119** |
+| **Total** | **685** | **1120** |
 <!-- END at-a-glance -->
 
 
@@ -588,18 +588,16 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-16; `tray:`, `start:`, `taskbar:`):** last shipped: an app's progress bar and count on its taskbar button -- `WIN_REQ_TASKBAR_PROGRESS`/`_BADGE`, `uapp_taskbar_*` -- in File Manager, the Web Browser and System Update; before it Super+A and Super+N. Next: not picked -- the items below.
+**Status (2026-12-16; `tray:`, `start:`, `taskbar:`):** last shipped: middle-click and Shift+click on a taskbar button open a new window, and a drag let go over the strip is refused (`wm_dnd.c`, TASKBAR) rather than moved to the Desktop; before it an app's progress bar and count on its button. Next: not picked -- the items below.
 
 - [ ] Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
-- [ ] Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both
-- [ ] A file dragged over a taskbar button raises that window after a moment, so the drop lands in it -- Windows' drag-hover
 - [ ] Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only
 - [ ] Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper
 - [ ] Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape
 - [ ] Apps survive a desktop restart: the next compositor adopts the windows -- KWin with Qt 6 (picked for later, 2026-12-15)
 - [ ] Taskbar, Start and tray as their own process, restartable alone -- plasmashell (picked for later, 2026-12-15)
 
-*8 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*9 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

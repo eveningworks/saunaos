@@ -180,9 +180,19 @@ void wm_dnd_end(int pid) {
 // drop over the source is its toolkit's, over nowhere the desktop's --
 // the first version folded both into -1 and moved a file dropped
 // inside its own pane onto the desktop.
+// A FOURTH, the TASKBAR, which takes nothing (Windows 11's rule): its
+// buttons raise their windows for a drop to land in (taskbar_update_press()).
+// It was NOWHERE once, and a file let go over a button moved to the Desktop.
 #define NOWHERE (-1)
 #define SOURCE  (-2)
+#define TASKBAR (-3)
+static int over_strip(int mx, int my) {
+    (void)mx;
+    return my >= screen_h - taskbar_h && my < screen_h && !wm_top_covers_screen();
+}
+
 static int target_under(int mx, int my) {
+    if (over_strip(mx, my)) return TASKBAR;
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
@@ -197,11 +207,13 @@ static int target_under(int mx, int my) {
 }
 
 // Over something that will take NOTHING from a release here: another
-// window's title bar, or a window that is not a client's (the WM's own
-// popups). The source's own windows are excluded -- its toolkit decides
-// there -- and so is the desktop background, which takes files.
+// window's title bar, a window that is not a client's (the WM's own
+// popups), or the taskbar. The source's own windows are excluded -- its
+// toolkit decides there -- and so is the desktop background, which takes
+// files.
 int wm_dnd_refused_at(int mx, int my) {
     if (!g_active) return 0;
+    if (over_strip(mx, my)) return 1;
     const int *zorder = wm_stacking(0);
     for (int z = window_count - 1; z >= 0; z--) {
         int i = zorder[z];
@@ -319,6 +331,8 @@ void wm_dnd_motion(int mx, int my, uint8_t buttons) {
         g_took_drop = 1;
     } else if (t == NOWHERE && g_src_pid != 0 && desktop_drop_here(mx, my)) {
         g_took_drop = 1;
+    } else if (t == TASKBAR) {
+        g_took_drop = 1;   // refused: the desktop's own icons go back to their cells
     }
     // A window's drag is over: no icon stays lit. The desktop's own drag
     // keeps its target for desktop_update_drag(), which runs next.

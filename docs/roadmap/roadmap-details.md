@@ -106,8 +106,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's -- [details/gui.md](details/gui.md)
 - Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere -- [details/gui.md](details/gui.md)
 - Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files -- [details/gui.md](details/gui.md)
-- Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both -- [details/gui.md](details/gui.md)
-- A file dragged over a taskbar button raises that window after a moment, so the drop lands in it -- Windows' drag-hover -- [details/gui.md](details/gui.md)
 - Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only -- [details/gui.md](details/gui.md)
 - Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper -- [details/gui.md](details/gui.md)
 - Desktop widgets: a clock, a note, a system monitor on the wallpaper -- KDE's plasmoids; Windows 11's Widgets board is the other shape -- [details/gui.md](details/gui.md)
