@@ -92,15 +92,20 @@ int adapters_emit(struct uui_item *out, int n, struct uui_focusable *focus, int 
         out[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_none_l, .flags = UUI_FILL_W };
         return n;
     }
+    // ONE CARD: which card, its link, and the driver's settings for it --
+    // the page's one topic, so no heading. Restore defaults under it.
+    int at = n;
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_card_row,
                                   .flags = UUI_FILL_W, .name = "na_card_row" };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_card_dd, &uui_dropdown_ops };
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_conn_row,
                                   .flags = UUI_FILL_W, .name = "na_conn_row" };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_dm_b, &uui_button_ops };
-    struct uui_item panel = uui_netadapter_item(&g_na);
-    panel.name = "netadapter";
-    out[n++] = panel;
+    n += uui_netadapter_rows(&g_na, &out[n]);
+    page_join(at, n, g_page_title_text);
+    struct uui_item foot = uui_netadapter_foot_item(&g_na);
+    foot.name = "netadapter";
+    out[n++] = foot;
     *nfocus += uui_netadapter_focusables(&g_na, focus + *nfocus, UUI_NETADAPTER_IDS);
     return n;
 }

@@ -10,3 +10,4 @@ Min=5
 Max=600
 Unit=s
 Order=20
+Section=Recovery

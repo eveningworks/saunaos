@@ -12,3 +12,4 @@ RequiresReason=Used when Identify as is Custom
 WhenUnmet=hide
 Description=The exact User-Agent string to send
 Order=20
+Section=Web Browser

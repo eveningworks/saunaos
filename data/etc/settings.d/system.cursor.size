@@ -13,3 +13,5 @@ Description=How large the mouse pointer is drawn
 Choice.normal=Normal
 Choice.large=Large
 Choice.huge=Huge
+Order=60
+Section=Pointer appearance

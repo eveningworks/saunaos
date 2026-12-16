@@ -12,3 +12,4 @@ Choices=on,off
 Order=10
 Choice.on=On
 Choice.off=Off
+Section=Recovery

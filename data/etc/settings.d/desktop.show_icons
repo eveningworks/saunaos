@@ -9,3 +9,5 @@ Choices=on,off
 Description=Hide every icon to leave the wallpaper bare
 Choice.on=On
 Choice.off=Off
+Order=10
+Section=Arrangement

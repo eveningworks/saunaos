@@ -1,0 +1,2 @@
+# Only presentation: the kernel registers it (storage_config.c).
+Section=Logs

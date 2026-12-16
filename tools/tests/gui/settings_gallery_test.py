@@ -156,6 +156,13 @@ def run(dbg, qmp, tmp, res):
               f"cards={sorted(got)}")
     if "Amber" not in got or "Classic" not in got:
         return
+    # THE GALLERY IS THE PAGE'S LAST CARD (pointer first, its look last),
+    # so it may open below the window's foot: wheel it in before reading
+    # its pixels or clicking it.
+    ch = win["content"]["h"]
+    if any(got[k]["y"] < 0 or got[k]["y"] + got[k]["h"] > ch for k in ("Amber", "Classic")):
+        scroll_to(dbg, qmp, win, KEY, "Classic")
+        got = cards(dbg, dbg.logs(clear=False))
     # The app reports CONTENT-relative rects; the screen is offset by the
     # window's content origin.
     ox, oy = win["content"]["x"], win["content"]["y"]

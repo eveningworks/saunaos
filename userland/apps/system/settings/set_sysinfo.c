@@ -1,8 +1,8 @@
 // System Settings: the System Information page -- KDE's "About this
 // System" shape: the system's mark and version, then a Software card and
 // a Hardware card of label/value rows, with Copy and Device Manager under
-// them. One custom-drawn item in the page's scroll view, so it scrolls
-// like any other page; the two buttons are real widgets.
+// them. Each card's rows are one custom-drawn item in a page section, so
+// it scrolls like any other page; the two buttons are real widgets.
 #include "apps/system/settings/settings_internal.h"
 #include <errno.h>
 #include "base/unum.h"
@@ -25,7 +25,7 @@ static int g_sw_n, g_hw_n;
 static char g_title[64];
 static int g_loaded_once;
 
-struct uui_custom g_si_view;
+struct uui_custom g_si_sw, g_si_hw;   // the Software and Hardware sections' rows
 struct uui_button g_si_copy, g_si_devmgr;
 // "Kernel and debugging settings": shows the `Debug=1` pages in the
 // sidebar (set_registry.c). A view preference, so it acts at once rather
@@ -164,7 +164,6 @@ int sysinfo_tick(void) {
 static int line_h(void) { return ugfx_char_h() + 8; }
 static int pad(void)    { return ugfx_char_w(); }
 static int logo(void)   { return ugfx_char_h() * 4; }
-static int caption_h(void) { return ugfx_char_h() + 10; }
 static int card_h(int n) { return n * line_h() + pad(); }
 
 static int key_w(void) {
@@ -176,26 +175,21 @@ static int key_w(void) {
 
 int sysinfo_head_height(void) { return pad() + logo() + 4 + ugfx_char_h() * 3; }
 
-int sysinfo_height(void) {
-    return caption_h() + card_h(g_sw_n) + caption_h() + card_h(g_hw_n) + pad();
-}
+int sysinfo_rows_height(int hardware) { return card_h(hardware ? g_hw_n : g_sw_n); }
 
-static int draw_card(struct ugfx_surface *s, int x, int y, int w, const char *title,
-                     const struct si_row *rows, int n) {
+// One card's label/value rows, on the section's card (set_page.c).
+static void draw_rows(struct ugfx_surface *s, int x, int y, int w, const struct si_row *rows, int n) {
     uint32_t dim = uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED);
-    ugfx_draw_string_clipped(s, x + 2, y + 4, w, title, dim, UTHEME_PANEL_BG);
-    y += caption_h();
-    int h = card_h(n);
-    uui_fill_round_rect(s, x, y, w, h, 6, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, x + 1, y + 1, w - 2, h - 2, 5, UTHEME_WHITE);
     int kw = key_w();
     for (int i = 0; i < n; i++) {
         int ry = y + pad() / 2 + i * line_h() + (line_h() - ugfx_char_h()) / 2;
         ugfx_draw_string_clipped(s, x + pad(), ry, kw - pad(), rows[i].key, dim, UTHEME_WHITE);
         ugfx_draw_string_clipped(s, x + kw, ry, w - kw - pad(), rows[i].val, UTHEME_TEXT, UTHEME_WHITE);
     }
-    return y + h;
 }
+
+static void draw_sw(struct ugfx_surface *s, const struct uui_custom *c) { draw_rows(s, c->x, c->y, c->w, g_sw, g_sw_n); }
+static void draw_hw(struct ugfx_surface *s, const struct uui_custom *c) { draw_rows(s, c->x, c->y, c->w, g_hw, g_hw_n); }
 
 // The mark and the name over the Computer name row; the cards under it.
 static void draw_head(struct ugfx_surface *s, const struct uui_custom *c) {
@@ -214,12 +208,6 @@ static void draw_head(struct ugfx_surface *s, const struct uui_custom *c) {
     tw = ugfx_text_width(tag);
     ugfx_draw_string_clipped(s, x + (w - tw) / 2, y, w, tag,
                              uui_state_bg(UTHEME_TEXT, UUI_STATE_DISABLED), UTHEME_PANEL_BG);
-}
-
-static void draw_view(struct ugfx_surface *s, const struct uui_custom *c) {
-    int x = c->x, y = c->y, w = c->w;
-    y = draw_card(s, x, y, w, "Software", g_sw, g_sw_n);
-    draw_card(s, x, y, w, "Hardware", g_hw, g_hw_n);
 }
 
 // --- the computer's name, and renaming it ------------------------------------
@@ -347,7 +335,8 @@ void sysinfo_rename_open(struct uapp *a) {
 }
 
 void sysinfo_init(void) {
-    g_si_view = (struct uui_custom){ .draw = draw_view };
+    g_si_sw = (struct uui_custom){ .draw = draw_sw };
+    g_si_hw = (struct uui_custom){ .draw = draw_hw };
     g_si_head = (struct uui_custom){ .draw = draw_head };
     sysinfo_name_refresh();
     uui_button_init(&g_si_rename, 0, 0, 0, 0, "Rename...", UUI_ROLE(control_bg), UUI_ROLE(text), ID_SI_RENAME);

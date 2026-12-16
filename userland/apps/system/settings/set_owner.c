@@ -31,6 +31,15 @@ int g_saver_slot = -1;  // first option's slot, or -1
 // The saver option behind a synthesised row, or NULL for a real
 // setting. Every place that has to tell them apart asks this, so the
 // "an index past the registry is an option" rule is written once.
+// A SCREEN SAVER'S OWN OPTIONS, on its page, are one section named as the
+// saver ("Starfield"); an effect's and a live wallpaper's stay as they were.
+const char *owner_section(void) {
+    static char shown[SETTING_ABI_LABEL_MAX];
+    if (g_page_owner_kind != OWNER_SAVER || !g_saver.name[0]) return 0;
+    usaver_display(g_saver.name, shown, sizeof shown);
+    return shown;
+}
+
 const struct usaver_opt *opt_of(int idx) {
     if (g_saver_base < 0 || idx < g_saver_base) return 0;
     int i = idx - g_saver_base;

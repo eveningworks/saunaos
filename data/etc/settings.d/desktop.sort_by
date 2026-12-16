@@ -12,3 +12,5 @@ Choice.name=Name
 Choice.type=Type
 Choice.size=Size
 Choice.date=Date modified
+Order=30
+Section=Arrangement

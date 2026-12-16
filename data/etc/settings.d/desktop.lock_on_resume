@@ -10,3 +10,4 @@ Description=Ask for the password when the screen saver ends or the screen comes 
 Order=30
 Choice.off=Off
 Choice.on=On
+Section=Signing in

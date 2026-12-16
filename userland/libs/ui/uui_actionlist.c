@@ -152,12 +152,15 @@ static void bounds(const void *w, int *x, int *y, int *ow, int *oh) {
 }
 
 // Through the ops, on a card of its own -- the setting rows' look, so a
-// list sits among them as one more card. A caller drawing it directly
-// (the tray flyout) gets the bare rows on its own ground.
+// list sits among them as one more card -- unless `flat`, inside a
+// section's. A caller drawing it directly (the tray flyout) gets the bare
+// rows on its own ground.
 static void draw(struct ugfx_surface *s, const void *w) {
     const struct uui_actionlist *l = w;
-    uui_fill_round_rect(s, l->x, l->y, l->w, l->h, 6, UTHEME_SEPARATOR);
-    uui_fill_round_rect(s, l->x + 1, l->y + 1, l->w - 2, l->h - 2, 5, UTHEME_WHITE);
+    if (!l->flat) {
+        uui_fill_round_rect(s, l->x, l->y, l->w, l->h, 6, UTHEME_SEPARATOR);
+        uui_fill_round_rect(s, l->x + 1, l->y + 1, l->w - 2, l->h - 2, 5, UTHEME_WHITE);
+    }
     uui_actionlist_draw(s, w, UTHEME_WHITE);
 }
 

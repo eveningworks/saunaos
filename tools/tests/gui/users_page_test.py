@@ -126,7 +126,22 @@ def compositor_owner(dbg):
     return ""
 
 
-def settings_round(dbg):
+def reveal_widget(dbg, qmp, name):
+    """Wheel the page until `name`'s centre is inside the window's content:
+    the page grows a card per person, and the last ones fall below it."""
+    win = next((w for w in dbg.windows() if w["title"] == SETTINGS), None)
+    if not win:
+        return
+    c = win["content"]
+    for _ in range(8):
+        w = dbg.widgets(SETTINGS).get(name)
+        if w and w["screen"]["y"] + w["h"] < c["y"] + c["h"] - 4:
+            return
+        dbg.warp_cursor(qmp, c["x"] + c["w"] * 2 // 3, c["y"] + c["h"] // 2)
+        dbg.wheel(-3)
+
+
+def settings_round(dbg, qmp):
     # From the desktop, as the Start menu starts it: privd asks only the
     # person AT the machine (the seat), which a console `as user` is not.
     dbg.send("gui spawn /bin/wm/system/settings login.autologin")
@@ -160,6 +175,7 @@ def settings_round(dbg):
     check("...and the page shows its row", w is not None)
     if w is None:
         return False
+    reveal_widget(dbg, qmp, "users_remove.aino")
     x, y = dbg.widget_center("users_remove.aino", SETTINGS)
     dbg.click(x, y)
     if not dbg.wait_window("Remove account"):
@@ -322,7 +338,7 @@ def main():
     out = dbg.send("sh dash -c 'user add -c \"Anna Virtanen\" anna'") or ""
     check("root adds an account with `user add`", "added anna" in out, out.strip()[-80:])
     try:
-        if not settings_round(dbg):
+        if not settings_round(dbg, qmp):
             check("Sign out brings up the login screen", False)
             return _res.finish("users_page_test")
         mine, other = session_processes_round(dbg)

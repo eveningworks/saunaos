@@ -13,3 +13,4 @@ Choice.off=Off
 Choice.on=On
 Description=Lets web pages run scripts. Applies to pages loaded after the change
 Order=20
+Section=Web Browser

@@ -232,6 +232,10 @@ static void navigate(int node_id) {
     } else if (node_id >= NODE_GROUP_BASE) {
         open_group(node_id - NODE_GROUP_BASE);
     }
+    // A PAGE OPENS AT ITS TOP, as Windows 11's and KDE's do; the scroll
+    // view only clamps the last page's offset, and a long page left
+    // scrolled hid the next one's first cards above the view.
+    uui_scrollview_set_offset(&PAGE_SCROLL, 0);
     // A hidden page opened by name stayed listed only while it was open.
     if (was >= 0 && was < g_group_count && !group_shown(was)) {
         rebuild_sidebar();
@@ -861,7 +865,6 @@ static void on_size(int *w, int *h) {
         g_crumb_chev.h = ugfx_char_h();
         ugfx_set_font(was);
     }
-    remote_fonts();
 
     // Wide enough for a card's text beside its control, tall enough that
     // the densest page opens without scrolling past its first cards.

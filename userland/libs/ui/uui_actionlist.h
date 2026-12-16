@@ -41,6 +41,7 @@ struct uui_actionlist {
     int hover_row, hover_btn;               // OWNED
     int press_row, press_btn;               // OWNED
     int fired_row, fired_btn;               // the last button released over; -1 before
+    int flat;                               // in a section's card: no card of its own
 };
 
 void uui_actionlist_init(struct uui_actionlist *l, struct uui_actionlist_row *rows, int count,

@@ -274,6 +274,7 @@ extern int g_saver_slot;   // first option's slot, or -1
 extern struct uui_button g_opts_btn;
 extern struct uui_layout DLG_ROW;
 const struct usaver_opt *opt_of(int idx);
+const char *owner_section(void);   // the section a saver's own options share
 void rebuild_owner_options(const char *kind, const char *saver);
 const char *owner_kind(int idx);
 const char *page_owner(const char **kind_out);
@@ -351,6 +352,8 @@ extern struct uui_focus PAGE_FOCUS;
 int emit_slot(struct uui_item *out, int n, int i,
                      struct uui_focusable *focus, int *nfocus);
 void relayout_page(void);
+// PAGE[from..to) join the section `title` (NULL or "": none); see set_page.c.
+void page_join(int from, int to, const char *title);
 void page_bar_room(int show);   // room under the last card for the Apply bar
 int control_changed(int slot_index);
 int refit_prose(void);
@@ -444,7 +447,7 @@ void clock_open_dialog(struct uapp *a);
 void region_preview_refresh(void);
 
 // set_sysinfo.c
-extern struct uui_custom g_si_view, g_si_head;
+extern struct uui_custom g_si_sw, g_si_hw, g_si_head;
 extern struct uui_button g_si_copy, g_si_devmgr, g_si_rename;
 extern struct uui_setting_row g_si_name;
 int  sysinfo_head_height(void);
@@ -455,7 +458,7 @@ extern struct uui_setting_row g_si_debug;
 void sysinfo_init(void);
 void sysinfo_load(void);
 int  sysinfo_tick(void);
-int  sysinfo_height(void);
+int  sysinfo_rows_height(int hardware);   // the Software (0) or Hardware (1) rows'
 int  sysinfo_copy(void);
 
 // set_bootmode.c -- Display > Screen's Resolution when GRUB sets the mode
@@ -503,7 +506,6 @@ int  users_on_action(int code);
 
 extern int g_show_remote;
 void remote_init(void);
-void remote_fonts(void);
 void remote_load(void);
 int  remote_emit(struct uui_item *out, int n, struct uui_focusable *focus, int *nfocus);
 int  remote_fit(void);

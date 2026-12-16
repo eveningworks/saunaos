@@ -167,11 +167,53 @@ ROW_RE = re.compile(r"settings: row (\d+) id (\d+) y (-?\d+) depth (\d+) (.+)")
 TREE_RE = re.compile(r"settings: layout tree (-?\d+) (-?\d+) (\d+) (\d+)")
 BUTTONS_RE = re.compile(r"settings: layout button apply (-?\d+) (-?\d+) (\d+) (\d+)")
 CONTROL_RE = re.compile(r"settings: control (\d+) (\S+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) "
-                        r"rows (\d+) kind (radio|combo|slider|spin|text)")
+                        r"rows (\d+) kind (\w+)")
 K_UP, K_DOWN, K_LEFT, K_RIGHT = "0xf780", "0xf781", "0xf784", "0xf785"
 # The keys that CHANGE each kind of control (ui/uui_*.c key ops); a
-# closed dropdown ignores arrows on purpose, so `combo` is not driven.
-KEYS = {"spin": (K_UP, K_DOWN), "radio": (K_DOWN, K_UP), "slider": (K_RIGHT, K_LEFT)}
+# closed dropdown ignores arrows on purpose, so `combo` is not driven,
+# and a switch, text or gallery is left alone.
+KEYS = {"spin": (K_UP, K_DOWN), "radio": (K_DOWN, K_UP), "slider": (K_RIGHT, K_LEFT),
+        "scale": (K_RIGHT, K_LEFT), "segmented": (K_RIGHT, K_LEFT)}
+
+
+def sidebar(lines):
+    """The sidebar's rows as the app LAST reported them -- (id, y, label),
+    no separators. Every report starts again at row 0."""
+    rows = []
+    for line in lines:
+        m = ROW_RE.search(line)
+        if m:
+            if int(m.group(1)) == 0:
+                rows = []
+            if m.group(5).strip() != "-":
+                rows.append((int(m.group(2)), int(m.group(3)), m.group(5).strip()))
+    return rows
+
+
+def last_apply(lines):
+    """The Apply button's rect, as the app last reported it, or None."""
+    got = None
+    for line in lines:
+        m = BUTTONS_RE.search(line)
+        if m:
+            got = tuple(int(v) for v in m.groups())
+    return got
+
+
+def settled_apply(dbg, seen, timeout=3.0):
+    """The Apply button's rect once the bar is shown AND has stopped
+    moving -- it floats in only while something is staged, and widens as
+    its count changes, reporting its buttons each time -- or None."""
+    prev, end = None, time.time() + timeout
+    while time.time() < end:
+        time.sleep(0.3)
+        seen.extend(l.strip() for l in dbg.logs())
+        bar = [l for l in seen if "settings: apply bar " in l]
+        cur = last_apply(seen) if bar and bar[-1].endswith("shown") else None
+        if cur and cur == prev:
+            return cur
+        prev = cur
+    return prev
 
 
 def drive_workload(dbg, qmp, rounds, themes=()):
@@ -183,7 +225,8 @@ def drive_workload(dbg, qmp, rounds, themes=()):
     (`settings: layout tree`), and each page its controls
     (`settings: control ... kind ...`). A change is made with the
     KEYBOARD on a focused spinbox, radio list or slider and committed
-    with the Apply button the app also reports -- a key-driven change is
+    with the floating Apply bar's button, reported once the bar is
+    shown -- a key-driven change is
     reported and committed like a click (docs/conventions/INDEX.md), and
     a Down arrow needs no knowledge of where the choice rows are. The
     first version clicked rows at a hardcoded pitch and broke the day
@@ -191,7 +234,7 @@ def drive_workload(dbg, qmp, rounds, themes=()):
     """
     dbg.send("gui spawn " + CPANEL)
     deadline = time.time() + 12
-    seen, tree, rows, apply = [], None, [], None
+    seen, tree = [], None
     while time.time() < deadline:
         time.sleep(0.3)
         seen.extend(l.strip() for l in dbg.logs())
@@ -199,19 +242,10 @@ def drive_workload(dbg, qmp, rounds, themes=()):
             m = TREE_RE.search(line)
             if m:
                 tree = tuple(int(v) for v in m.groups())
-            m = BUTTONS_RE.search(line)
-            if m:
-                apply = tuple(int(v) for v in m.groups())
-            # EVERY ROW BUT A SEPARATOR IS A PAGE. The sidebar has been a
-            # FLAT list since 2026-09-14 (every destination depth 0); this
-            # kept only depth-1 rows, found none, and failed every round.
-            m = ROW_RE.search(line)
-            if m and m.group(5).strip() != "-" and int(m.group(2)) not in [r[0] for r in rows]:
-                rows.append((int(m.group(2)), int(m.group(3))))
-        if tree and rows and apply:
+        if tree and sidebar(seen):
             break
-    if not tree or not rows or not apply:
-        seen.append(f"kvm_soak: no layout -- tree {tree} rows {len(rows)} apply {apply}")
+    if not tree or not sidebar(seen):
+        seen.append(f"kvm_soak: no layout -- tree {tree} rows {len(sidebar(seen))}")
         return seen, False
 
     wins = [w for w in dbg.json("gui windows --json")["windows"]
@@ -234,8 +268,15 @@ def drive_workload(dbg, qmp, rounds, themes=()):
     # read every .desktop file again, from disk, while a ring-3 client
     # is live and writing /etc -- which is exactly the collision that
     # corrupted kernel-side lookups.
-    changes = 0
-    for n, (_id, ry) in enumerate(rows[:8]):
+    changes, n, clicked = 0, 0, set()
+    # EIGHT PAGES, found as the sidebar is now: it is an accordion, so a
+    # category's click lists its pages under it and moves every row below.
+    while n < 8:
+        row = next((r for r in sidebar(seen) if r[0] not in clicked), None)
+        if row is None:
+            break
+        clicked.add(row[0])
+        ry = row[1]
         mark = len(seen)
         dbg.click(c['x'] + tree[0] + 24, c['y'] + ry)
         # A SECOND FRAME, forced: the app reports a page's controls from
@@ -245,21 +286,26 @@ def drive_workload(dbg, qmp, rounds, themes=()):
         dbg.move(c['x'] + tree[0] + 24, c['y'] + ry + 1)
         time.sleep(0.4)
         seen.extend(l.strip() for l in dbg.logs())
-        ctls = [m for m in (CONTROL_RE.search(l) for l in seen[mark:]) if m and m.group(8) in KEYS]
+        ctls = [m for m in (CONTROL_RE.search(l) for l in seen[mark:])
+                if m and m.group(8) in KEYS and int(m.group(5)) > 0]   # 0 wide: hidden
         if not ctls:
             continue
+        n += 1
         m = ctls[0]
         fwd, back = KEYS[m.group(8)]
         cx = c["x"] + int(m.group(3)) + int(m.group(5)) // 2
         cy = c["y"] + int(m.group(4)) + int(m.group(6)) // 2
-        dbg.send(f"gui click {cx} {cy}")     # focus it (and select the row under the pointer)
-        time.sleep(0.5)
         for which in range(rounds):
-            # A key STAGES the change; Apply commits it, which is the
-            # /etc write this workload exists to put under load.
-            dbg.send(f"gui key {fwd if which % 2 == 0 else back}")
+            # FOCUSED AGAIN EVERY ROUND: Apply makes the app reload the
+            # page it shows, which drops the focused control. A key then
+            # STAGES the change; Apply commits it, which is the /etc write
+            # this workload exists to put under load.
+            dbg.send(f"gui click {cx} {cy}")     # focus it (and select the row under the pointer)
             time.sleep(0.5)
-            dbg.click(c["x"] + apply[0] + apply[2] // 2, c["y"] + apply[1] + apply[3] // 2)
+            dbg.send(f"gui key {fwd if which % 2 == 0 else back}")
+            apply = settled_apply(dbg, seen)
+            if apply:
+                dbg.click(c["x"] + apply[0] + apply[2] // 2, c["y"] + apply[1] + apply[3] // 2)
             time.sleep(0.6)
             # Force a genuine reload of every entry, concurrent with
             # whatever the key just made System Settings write.

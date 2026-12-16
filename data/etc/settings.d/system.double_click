@@ -11,9 +11,10 @@ Description=How soon the second click must follow the first, everywhere on the d
 # Read through base/udclick.h, which maps each word to milliseconds
 # (700, 550, 400, 300, 250). The page's Test card below it uses the
 # STAGED word, so a speed can be tried before it is applied.
-Order=50
 Choice.veryslow=Very slow
 Choice.slow=Slow
 Choice.normal=Normal
 Choice.fast=Fast
 Choice.veryfast=Very fast
+Order=30
+Section=Pointer

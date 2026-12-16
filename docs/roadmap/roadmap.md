@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 261 | 387 |
+| [The GUI](#the-gui) | 258 | 390 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **688** | **1114** |
+| **Total** | **685** | **1117** |
 <!-- END at-a-glance -->
 
 
@@ -469,11 +469,9 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing; the toolkit pieces are built (`uui_section`, `uui_changebar`, `uui_expander`, the sidebar's `navview`).
 
-**Status (2026-12-15; `settings:`):** last shipped: the breadcrumb at title size, its parent a link; before it the Advanced card opening inside itself and the redesign -- accordion sidebar, header as chrome, `Section=` cards, smarter controls, merged pages, the Apply bar only while staged (2b96d4ac7). Next: the leftovers below.
+**Status (2026-12-16; `settings:`):** last shipped: the leftovers -- every remaining page in sections, a page's own cards joining them (`page_join()`), Mouse pointer first, a one-topic page one untitled card, and `kvm_soak.py` on the floating Apply bar. Next: nothing picked; the redesign is done.
 
-- [ ] `Section=` on the ungrouped pages -- Mouse, Keyboard, Screensaver, Icons, Recovery, Web Browser, Storage's, Users
-- [ ] The pages drawn in code group their own cards: Remote Desktop, Adapters, Boot menu, System Information, Sound's Format and Test
-- [ ] `kvm_soak.py` drives the old Settings: Apply on a footer, every page a row
+*3 done -- [roadmap-done.md](roadmap-done.md#system-settings-redesign)*
 
 ### The window server out of the kernel
 

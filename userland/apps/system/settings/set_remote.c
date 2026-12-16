@@ -52,7 +52,6 @@ static struct uui_dropdown g_when_dd, g_from_dd;
 static struct uui_setting_row g_when_row, g_from_row;
 
 // Trusted viewers.
-static struct uui_label g_trusted_h;
 static struct uui_actionlist_row g_trusted_rows[UREMOTE_TRUSTED_MAX];
 static struct uui_actionlist g_trusted;
 static struct uui_textbox g_add_addr, g_add_label;
@@ -62,7 +61,6 @@ static struct uui_layout g_add_row_l;
 static struct uui_setting_row g_add_row;
 
 // Connected.
-static struct uui_label g_conn_h;
 static struct query_remotesess *g_sess;   // grown to the sessions open
 static int g_nsess, g_sess_cap, g_rows_cap;
 static struct uui_actionlist_row *g_sess_rows;
@@ -243,7 +241,6 @@ void remote_init(void) {
                          (struct uui_item){ .ops = &uui_dropdown_ops, .widget = &g_from_dd,
                                             .id = ID_RD_FROM, .name = "rd_from" });
 
-    uui_label_init(&g_trusted_h, "Trusted viewers");
     uui_actionlist_init(&g_trusted, g_trusted_rows, 0,
                         "No trusted addresses: everyone is asked about, unless "
                         "\"When someone connects\" says otherwise.");
@@ -264,15 +261,7 @@ void remote_init(void) {
                                             .flags = UUI_FILL_W, .name = "rd_add_row" });
     g_add_row.stacked = 1;
 
-    uui_label_init(&g_conn_h, "Connected");
     uui_actionlist_init(&g_conn, g_sess_rows, 0, "Nobody is connected.");
-}
-
-// Bold headings: a font, not a flag, and set once the session's font is
-// known (settings.c calls this where it sets its own title's).
-void remote_fonts(void) {
-    g_trusted_h.font = ugfx_font_session(UGFX_FONT_BOLD);
-    g_conn_h.font = ugfx_font_session(UGFX_FONT_BOLD);
 }
 
 // Every row the machine's: a shield on each, unless this is root.
@@ -322,14 +311,15 @@ int remote_emit(struct uui_item *out, int n, struct uui_focusable *focus, int *n
     focus[(*nfocus)++] = (struct uui_focusable){ &g_vnc_pw, &uui_textbox_focus_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_vnc_pw_rm, &uui_button_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_enc_dd, &uui_dropdown_ops };
+    int at = n;
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_when_row,
                                   .flags = UUI_FILL_W, .name = "rd_when_row" };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_when_dd, &uui_dropdown_ops };
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_from_row,
                                   .flags = UUI_FILL_W, .name = "rd_from_row" };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_from_dd, &uui_dropdown_ops };
-    out[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_trusted_h,
-                                  .flags = UUI_FILL_W, .name = "rd_trusted_h" };
+    page_join(at, n, "Access");
+    at = n;
     out[n++] = (struct uui_item){ .ops = &uui_actionlist_ops, .widget = &g_trusted, .id = ID_RD_TRUSTED,
                                   .flags = UUI_FILL_W | UUI_TRACK_HOVER, .name = "rd_trusted" };
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_add_row,
@@ -337,10 +327,10 @@ int remote_emit(struct uui_item *out, int n, struct uui_focusable *focus, int *n
     focus[(*nfocus)++] = (struct uui_focusable){ &g_add_addr, &uui_textbox_focus_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_add_label, &uui_textbox_focus_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_add_b, &uui_button_ops };
-    out[n++] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_conn_h,
-                                  .flags = UUI_FILL_W, .name = "rd_conn_h" };
+    page_join(at, n, "Trusted viewers");
     out[n++] = (struct uui_item){ .ops = &uui_actionlist_ops, .widget = &g_conn, .id = ID_RD_CONN,
                                   .flags = UUI_FILL_W | UUI_TRACK_HOVER, .name = "rd_conn" };
+    page_join(n - 1, n, "Connected");
     return n;
 }
 

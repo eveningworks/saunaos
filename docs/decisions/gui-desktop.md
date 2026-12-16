@@ -2643,6 +2643,20 @@ you are on with a soft fill and an accent PILL at its left edge.
   are ONE card under that heading (`uui_section`), as the category and
   the page already are data. A setting without one keeps a card of its
   own, so nothing had to change to keep working.
+- **A page's own cards join sections too** (2026-12-16): every item on
+  a page may carry a section title (`page_join()`), and one pass after
+  the page is emitted turns each run of equal titles into a
+  `uui_section` -- so Users' account rows, Keyboard's preview, Mouse's
+  Test, Sound's Test and Format and the pages drawn wholly in code (Boot
+  menu, Adapters, Remote Desktop, System Information) group the way a
+  registry row does, rather than each building sections of its own. A
+  section NAMED AS ITS PAGE has no heading: a one-topic page (Recovery,
+  Web Browser, Recycle Bin, Adapters) is one untitled card, libadwaita's
+  untitled group and Windows 11's headless card. Picked from mockups:
+  headings everywhere else (Windows 11, libadwaita) over untitled groups
+  throughout (macOS System Settings), which would have made these pages
+  unlike the ones redesigned the day before; and Mouse pointer first,
+  then scrolling, then the cursor's look -- KDE's and Windows 11's order.
 - **Apply floats**: the staging stays (KDE's model, the reason "follows
   changes made elsewhere" works), but the bar -- a dot, "N changes not
   applied", Reset and Apply -- is a rounded card over the page's foot

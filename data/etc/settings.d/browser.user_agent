@@ -14,3 +14,4 @@ Choice.linux=Linux (NetSurf)
 Choice.custom=Custom
 Description=The User-Agent sent to websites
 Order=10
+Section=Web Browser

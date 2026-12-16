@@ -3,3 +3,4 @@ Widget=radio
 Choice.strict=Immediate
 Choice.batched=Grouped
 Choice.lazy=Deferred
+Section=Writing

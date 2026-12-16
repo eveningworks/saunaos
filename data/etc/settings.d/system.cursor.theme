@@ -19,5 +19,5 @@ Choice.graphite=Graphite
 Choice.accent=Accent
 Choice.amber=Amber
 Choice.aurora=Aurora
-# Appearance first, then behaviour, within the Mouse group.
-Order=10
+Order=70
+Section=Pointer appearance

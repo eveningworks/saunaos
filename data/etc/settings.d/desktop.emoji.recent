@@ -7,3 +7,4 @@ Group=Keyboard
 Default=
 Description=The emoji picker's Recently used row, newest first; empty it to clear the row
 Order=90
+Section=Typing

@@ -7,6 +7,7 @@
 #include "apps/system/settings/settings_internal.h"
 #include "base/upriv.h"       // upriv_strerror
 #include "base/usetting_schema.h" // WhenUnmet= and Requires=, read from the declaration
+#include "ui/uui_actionlist.h" // flat in a section
 #include "query_abi.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -680,9 +681,47 @@ static int controls_rows(int slot_index) {
 struct uui_item PAGE[PAGE_ITEMS];
 int PAGE_COUNT;
 // The sections' cards and the rows inside them: a section's rows are a
-// contiguous run of g_sec_rows, so a section is never more than PAGE_MAX.
+// contiguous run of g_sec_rows, moved there from PAGE by group_sections().
 static struct uui_section g_sec[PAGE_MAX];
-static struct uui_item g_sec_rows[PAGE_MAX * 2];
+static struct uui_item g_sec_rows[PAGE_ITEMS];
+// THE SECTION EACH PAGE ITEM JOINS, by PAGE index (NULL: none), read by
+// group_sections() once the page is emitted -- so a card a page draws in
+// code joins a section as a registry row does.
+static const char *g_item_sec[PAGE_ITEMS];
+
+void page_join(int from, int to, const char *title) {
+    for (int k = from; k < to && k < PAGE_ITEMS; k++) g_item_sec[k] = title && title[0] ? title : 0;
+}
+
+// A card-drawing item draws none of its own inside a section's card.
+static void set_flat(const struct uui_item *it, int flat) {
+    if (it->ops == &uui_setting_row_ops) ((struct uui_setting_row *)it->widget)->flat = flat;
+    else if (it->ops == &uui_actionlist_ops) ((struct uui_actionlist *)it->widget)->flat = flat;
+}
+
+// CONSECUTIVE items tagged with one title become one uui_section in their
+// place; an untagged item between two ends the first. A section named as
+// the page has no heading: the header says it already (Recovery, Web
+// Browser). Every item in range is flat exactly when it is in one.
+static int group_sections(int from, int n) {
+    int w = from, nsec = 0, nrows = 0;
+    for (int i = from; i < n;) {
+        set_flat(&PAGE[i], 0);
+        const char *t = g_item_sec[i];
+        if (!t || nsec >= PAGE_MAX) { PAGE[w++] = PAGE[i++]; continue; }
+        int at = nrows;
+        for (; i < n && g_item_sec[i] && !strcmp(g_item_sec[i], t) && nrows < PAGE_ITEMS; i++) {
+            set_flat(&PAGE[i], 1);
+            g_sec_rows[nrows++] = PAGE[i];
+        }
+        struct uui_section *sc = &g_sec[nsec++];
+        uui_section_init(sc, strcmp(t, g_page_title_text) ? t : "", &g_sec_rows[at], nrows - at);
+        PAGE[w++] = (struct uui_item){ .ops = &uui_section_ops, .widget = sc,
+                                       .flags = UUI_FILL_W, .name = "section" };
+    }
+    for (int k = from; k < n; k++) g_item_sec[k] = 0;
+    return w;
+}
 static struct uui_item g_adv_rows[PAGE_MAX];   // the Advanced card's, while open
 
 // AN ADVANCED SETTING IS SHOWN INSIDE THE ADVANCED CARD, never on the page
@@ -903,7 +942,7 @@ void relayout_page(void) {
     if (g_show_startup) n = startup_emit(PAGE, n, FOCUS, &FOCUS_COUNT);
     if (g_show_adapters) n = adapters_emit(PAGE, n, FOCUS, &FOCUS_COUNT);
     if (g_show_remote) n = remote_emit(PAGE, n, FOCUS, &FOCUS_COUNT);
-    // SYSTEM INFORMATION is one drawn item and two buttons (set_sysinfo.c).
+    // SYSTEM INFORMATION: drawn rows in two sections, and two buttons (set_sysinfo.c).
     if (g_show_sysinfo) {
         static struct uui_item si_btns[2];
         static struct uui_layout si_row;
@@ -915,10 +954,14 @@ void relayout_page(void) {
         PAGE[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_si_name,
                                        .flags = UUI_FILL_W };
         FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_si_rename, &uui_button_ops };
-        g_si_view.h = sysinfo_height();
-        g_si_view.w = 0;
-        PAGE[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_si_view,
-                                       .flags = UUI_FILL_W };
+        g_si_sw = (struct uui_custom){ .h = sysinfo_rows_height(0), .draw = g_si_sw.draw };
+        PAGE[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_si_sw,
+                                       .flags = UUI_FILL_W, .name = "si_software" };
+        page_join(n - 1, n, "Software");
+        g_si_hw = (struct uui_custom){ .h = sysinfo_rows_height(1), .draw = g_si_hw.draw };
+        PAGE[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_si_hw,
+                                       .flags = UUI_FILL_W, .name = "si_hardware" };
+        page_join(n - 1, n, "Hardware");
         si_btns[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_si_devmgr,
                                         .id = ID_SI_DEVMGR, .name = "si_devmgr" };
         si_btns[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_si_copy,
@@ -936,13 +979,8 @@ void relayout_page(void) {
     int page_slots = (g_saver_slot >= 0 && owner_uses_dialog(g_page_owner_kind))
                      ? g_saver_slot : g_slot_count;
     if (slot_find(SET_RESOLUTION)) emit_screen(PAGE, &n);   // the page's top, as D1
-    // THE OPEN SECTION: its card's PAGE index and where its rows start in
-    // g_sec_rows -- a slot joins it only while nothing else has been
-    // emitted after it, so a preview or a button under a row ends it.
-    int sec = -1, sec_at = -1, nsec = 0, nrows = 0;
     for (int i = 0; i < page_slots; i++) {
         struct slot *sl = &g_slot[i];
-        sl->row.flat = 0;
         if (slot_hidden(i) || slot_is_advanced(sl)) continue;   // advanced: below
         // THE SAVER GALLERY'S MONITOR, above it: the chosen saver, big.
         if (sl->setting >= 0 && sl->kind == CTRL_GALLERY && !strcmp(g_name[sl->setting], OWNER_SAVER)) {
@@ -957,21 +995,11 @@ void relayout_page(void) {
         if (kn < 0) kn = users_emit_slot(PAGE, n, i, FOCUS, &FOCUS_COUNT);
         if (kn >= 0) {
             n = kn;
-        } else if (sl->section[0] && sl->setting >= 0 && nsec < PAGE_MAX &&
-                   nrows < (int)(sizeof g_sec_rows / sizeof g_sec_rows[0])) {
-            if (!(sec >= 0 && sec_at == n - 1 && !strcmp(g_sec[sec].title, sl->section))) {
-                sec = nsec++;
-                uui_section_init(&g_sec[sec], sl->section, &g_sec_rows[nrows], 0);
-                sec_at = n;
-                PAGE[n++] = (struct uui_item){ .ops = &uui_section_ops, .widget = &g_sec[sec],
-                                               .flags = UUI_FILL_W, .name = "section" };
-            }
-            int was = nrows;
-            nrows = emit_slot(g_sec_rows, nrows, i, FOCUS, &FOCUS_COUNT);
-            sl->row.flat = 1;
-            g_sec[sec].body.count += nrows - was;
         } else {
+            int at = n;
             n = emit_slot(PAGE, n, i, FOCUS, &FOCUS_COUNT);
+            if (sl->setting >= 0)
+                page_join(at, n, opt_of(sl->setting) ? owner_section() : sl->section);
         }
         n = clock_emit_after(PAGE, n, i, FOCUS, &FOCUS_COUNT);
         n = kbd_emit_after(PAGE, n, i, FOCUS, &FOCUS_COUNT);
@@ -997,6 +1025,7 @@ void relayout_page(void) {
             FOCUS[FOCUS_COUNT++] = (struct uui_focusable){ &g_opts_btn, &uui_button_ops };
         }
     }
+    n = group_sections(0, n);
     PAGE[n++] = (struct uui_item){ .ops = &uui_expander_ops, .widget = &g_advanced_exp,
                                    .id = ID_ADVANCED, .hidden = !g_advanced_has,
                                    .flags = UUI_FILL_W, .name = "advanced" };

@@ -229,30 +229,38 @@ int users_emit_slot(struct uui_item *out, int n, int i, struct uui_focusable *fo
     if (!strcmp(g_name[g_slot[i].setting], SET_ADMIN_PROMPT)) return n;
     if (strcmp(g_name[g_slot[i].setting], SET_AUTOLOGIN)) return -1;
     if (g_has_pw < 0) users_load();
+    int at = n;
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_acct_row,
                                   .flags = UUI_FILL_W, .name = "users_account" };
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_pw_row,
                                   .flags = UUI_FILL_W, .name = "users_password" };
     for (int k = 0; k < g_pw_btn_row.count; k++)
         focus[(*nfocus)++] = (struct uui_focusable){ g_pw_btns[k].widget, &uui_button_ops };
+    page_join(at, n, "Your account");
+    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_auto_row,
+                                  .flags = UUI_FILL_W, .name = "users_auto" };
+    focus[(*nfocus)++] = (struct uui_focusable){ &g_auto_sw, &uui_switch_ops };
+    page_join(n - 1, n, g_slot[i].section);
+    return n;
+}
+
+// AFTER THE PAGE'S LAST ROW: the administrator prompt, last of signing in
+// (the lock after the saver is a registry row of its own, emitted after
+// login.autologin's), then OTHER ACCOUNTS -- everything above them is the
+// signed-in person's own.
+int users_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *focus, int *nfocus) {
+    if (i != g_slot_count - 1 || slot_named(SET_AUTOLOGIN) < 0) return n;
     if (g_ap_slot >= 0) {
         out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_ap_row,
                                       .flags = UUI_FILL_W, .name = "users_admin" };
         focus[(*nfocus)++] = (struct uui_focusable){ &g_ap_dd, &uui_dropdown_ops };
+        page_join(n - 1, n, g_slot[g_ap_slot].section);
     }
-    out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_auto_row,
-                                  .flags = UUI_FILL_W, .name = "users_auto" };
-    focus[(*nfocus)++] = (struct uui_focusable){ &g_auto_sw, &uui_switch_ops };
-    return n;
-}
-
-// OTHER ACCOUNTS, after the page's last row: everything above them is the
-// signed-in person's own (the lock after the saver is a registry row of
-// its own, emitted after login.autologin's).
-int users_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *focus, int *nfocus) {
-    if (i != g_slot_count - 1 || slot_named(SET_AUTOLOGIN) < 0) return n;
+    // The people below it stay a card each, as Windows 11's Other users are:
+    // the list is one item however long, and a section's rows are page items.
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_oth_head,
                                   .flags = UUI_FILL_W, .name = "users_others" };
+    page_join(n - 1, n, "Other people");
     if (*nfocus < FOCUS_MAX) focus[(*nfocus)++] = (struct uui_focusable){ &g_add_b, &uui_button_ops };
     else ulogf("settings: users: focus ring full at Add account\n");
     if (g_noth) {

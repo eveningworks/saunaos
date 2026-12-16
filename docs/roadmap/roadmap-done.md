@@ -530,6 +530,12 @@ them by title.
 - [x] ~~Remove the kernel-space Calculator once the ring-3 one is the default~~ DONE 2026-08-18 -- `apps/` holds no GUI at all
 - [x] ~~ELF loader hardening~~ DONE 2026-08-18
 
+### System Settings redesign
+
+- [x] `Section=` on the ungrouped pages -- Mouse, Keyboard, Screensaver, Icons, Recovery, Web Browser, Storage's, Users
+- [x] The pages drawn in code group their own cards: Remote Desktop, Adapters, Boot menu, System Information, Sound's Format and Test
+- [x] `kvm_soak.py` drives the old Settings: Apply on a footer, every page a row
+
 ### The window server out of the kernel
 
 - [x] ~~shm objects sized for a window buffer~~ DONE 2026-09-08 -- the frame array is allocated to the size asked for

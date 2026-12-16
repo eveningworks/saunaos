@@ -10,3 +10,4 @@ Description=The Recycle Bin icon, which deleted files can be dropped on
 Order=10
 Choice.on=On
 Choice.off=Off
+Section=Recycle Bin

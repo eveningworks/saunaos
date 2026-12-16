@@ -19,14 +19,13 @@
 
 #define SET_KB_LIST   "system.keyboard.layouts"
 #define SET_KB_ACTIVE "system.keyboard.layout"
-#define SET_KB_DEAD   "system.keyboard.dead_keys"
 // THE LIST IS ONE SETTING VALUE, so its length is the ABI's: a code and
 // its comma take at least two bytes, which bounds the codes a value can
 // hold. Whether the next one FITS is list_fits(), asked before an add.
 #define KB_MAX        (SETTING_ABI_VALUE_MAX / 2)
 
 int g_kbd_page;
-static int s_list = -1, s_active = -1, s_dead = -1;
+static int s_list = -1, s_active = -1;
 
 // The staged list, as codes, and its rows as the listbox shows them.
 static char g_codes[KB_MAX][16];
@@ -167,7 +166,6 @@ void kbd_page_opened(void) {
     int was = g_kbd_page;
     s_list = slot_named(SET_KB_LIST);
     s_active = slot_named(SET_KB_ACTIVE);
-    s_dead = slot_named(SET_KB_DEAD);
     g_kbd_page = s_list >= 0;
     if (!g_kbd_page) { try_end(); return; }
     int keep = was ? g_kb_list.selected : 0;
@@ -182,7 +180,7 @@ int kbd_emit_slot(struct uui_item *out, int n, int i, struct uui_focusable *focu
     if (!g_kbd_page) return -1;
     if (i == s_active) return n;          // the taskbar's, not the page's
     if (i != s_list) return -1;
-    int fid = g_slot[i].setting;
+    int fid = g_slot[i].setting, at = n;
     KB_BTNS[0] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_kb_add, .id = ID_KB_ADD, .name = "kb_add" };
     KB_BTNS[1] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_kb_remove, .id = ID_KB_REMOVE, .name = "kb_remove" };
     KB_BTNS[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_kb_gap, .flags = UUI_FILL_W };
@@ -206,11 +204,14 @@ int kbd_emit_slot(struct uui_item *out, int n, int i, struct uui_focusable *focu
     if (!g_kb_remove.disabled) focus[(*nfocus)++] = (struct uui_focusable){ &g_kb_remove, &uui_button_ops };
     if (!g_kb_up.disabled) focus[(*nfocus)++] = (struct uui_focusable){ &g_kb_up, &uui_button_ops };
     if (!g_kb_down.disabled) focus[(*nfocus)++] = (struct uui_focusable){ &g_kb_down, &uui_button_ops };
+    page_join(at, n, g_slot[i].section);
     return n;
 }
 
 int kbd_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *focus, int *nfocus) {
-    if (!g_kbd_page || i != s_dead) return n;
+    // The preview under the list it shows, in the list's section.
+    if (!g_kbd_page || i != s_list) return n;
+    int at = n;
     int kw = 0, kh = 0;
     uui_keymap_natural_size(&g_kb_view, &kw, &kh);
     KB_TRY[0] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_kb_try_l };
@@ -228,6 +229,7 @@ int kbd_emit_after(struct uui_item *out, int n, int i, struct uui_focusable *foc
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_kb_prev_row,
                                   .flags = UUI_FILL_W, .name = "kb_preview_card" };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_kb_try, &uui_textbox_ops };
+    page_join(at, n, g_slot[i].section);
     return n;
 }
 

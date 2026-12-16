@@ -9,3 +9,5 @@ Choices=on,off
 Description=Keep icons packed from the corner in their sort order
 Choice.on=On
 Choice.off=Off
+Order=20
+Section=Arrangement

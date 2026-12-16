@@ -172,9 +172,7 @@ void startup_changed(int id) {
 static void draw_list(struct ugfx_surface *s, const struct uui_custom *cu) {
     const struct utheme *t = utheme_current();
     int pad = utheme_pad(), lh = ugfx_char_h();
-    int r = ugfx_char_h() / 2;
-    uui_fill_round_rect(s, cu->x, cu->y, cu->w, cu->h, r, t->separator);
-    uui_fill_round_rect(s, cu->x + 1, cu->y + 1, cu->w - 2, cu->h - 2, r - 1, t->field_bg);
+    // No frame of its own: it is the Entries section's card (startup_emit).
     int y = cu->y + pad, x = cu->x + 2 * pad, w = cu->w - 4 * pad;
     if (!g_su_ok) {
         ugfx_draw_string_clipped(s, x, y, w, "No boot menu on this boot -- /boot has no grub.cfg",
@@ -203,17 +201,23 @@ int startup_emit(struct uui_item *out, int n, struct uui_focusable *focus, int *
     void *w[3] = { &g_su_default, &g_su_timeout, &g_su_next };
     const struct uui_widget_ops *ops[3] = { &uui_dropdown_ops, &uui_spinbox_ops, &uui_dropdown_ops };
     static const char *const names[3] = { "su_default", "su_timeout", "su_next" };
+    // One card for the menu's three settings, the page's own topic and so
+    // untitled; then its entries; then first-boot setup.
+    int at = n;
     for (int i = 0; i < 3; i++) {
         g_su_row[i].control = (struct uui_item){ .ops = ops[i], .widget = w[i], .id = ids[i], .name = names[i] };
         out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_su_row[i], .flags = UUI_FILL_W };
         focus[(*nfocus)++] = (struct uui_focusable){ w[i], ops[i] };
     }
+    page_join(at, n, g_page_title_text);
     out[n++] = (struct uui_item){ .ops = &uui_custom_ops, .widget = &g_su_list, .flags = UUI_FILL_W,
                                   .name = "su_list" };
+    page_join(n - 1, n, "Entries");
     out[n++] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_su_open, .id = ID_SU_OPEN,
                                   .name = "su_open" };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_su_open, &uui_button_ops };
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_su_row[3], .flags = UUI_FILL_W };
+    page_join(n - 1, n, "Setup");
     focus[(*nfocus)++] = (struct uui_focusable){ &g_su_fbs_now, &uui_button_ops };
     focus[(*nfocus)++] = (struct uui_focusable){ &g_su_fbs_again, &uui_button_ops };
     return n;

@@ -112,6 +112,17 @@ struct uui_item uui_netadapter_item(struct uui_netadapter *n) {
     return (struct uui_item){ .ops = &uui_layout_ops, .widget = &n->col, .flags = UUI_FILL_W };
 }
 
+int uui_netadapter_rows(struct uui_netadapter *n, struct uui_item *out) {
+    if (!n->col.items) build(n);
+    for (int i = 0; i < UUI_NETADAPTER_ROWS; i++) out[i] = n->col_it[i];
+    return UUI_NETADAPTER_ROWS;
+}
+
+struct uui_item uui_netadapter_foot_item(struct uui_netadapter *n) {
+    if (!n->col.items) build(n);
+    return n->col_it[4];
+}
+
 int uui_netadapter_fit(struct uui_netadapter *n) {
     int changed = 0;
     struct uui_setting_row *rows[4] = { &n->speed_r, &n->eee_r, &n->flow_r, &n->mod_r };

@@ -1,6 +1,6 @@
-// System Settings: Sound > Output's Test and Format cards -- a speaker
-// test (ui/uui_sndtest.h) and the output format of the card in use
-// (ui/uui_sndformat.h), under the Output device row.
+// System Settings: Sound's Test and Format rows -- a speaker test
+// (ui/uui_sndtest.h) and the output format (ui/uui_sndformat.h) -- in a
+// section named as the card in use, under the Output device row.
 // Split out as set_clock.c is: a page that needs more than its settings'
 // generic rows.
 //
@@ -18,10 +18,9 @@
 int g_snd_page;
 static struct uui_sndformat g_fmt;
 static struct uui_setting_row g_fmt_row;
-static char g_fmt_title[64];
 static struct uui_sndtest g_test;
 static struct uui_setting_row g_test_row;
-static char g_test_title[64];
+static char g_card_label[64];   // the section's heading: the card in use
 static int g_fast_tick;
 static uint32_t g_shown_rate, g_shown_bits;
 static char g_shown_card[16];
@@ -41,8 +40,7 @@ static int active_card(struct query_sound *out) {
 
 static void load(const struct query_sound *q) {
     uui_sndformat_load(&g_fmt, q);
-    snprintf(g_fmt_title, sizeof g_fmt_title, "Format -- %s", q->label);
-    snprintf(g_test_title, sizeof g_test_title, "Test -- %s", q->label);
+    strlcpy(g_card_label, q->label, sizeof g_card_label);
     g_shown_rate = q->rate;
     g_shown_bits = q->bits;
     strlcpy(g_shown_card, q->name, sizeof g_shown_card);
@@ -50,9 +48,9 @@ static void load(const struct query_sound *q) {
 
 void snd_init(void) {
     uui_sndformat_init(&g_fmt, ID_SNDFMT);
-    uui_setting_row_init(&g_fmt_row, g_fmt_title, "", uui_sndformat_item(&g_fmt));
+    uui_setting_row_init(&g_fmt_row, "Format", "", uui_sndformat_item(&g_fmt));
     uui_sndtest_init(&g_test, ID_SNDTEST);
-    uui_setting_row_init(&g_test_row, g_test_title, "", uui_sndtest_item(&g_test));
+    uui_setting_row_init(&g_test_row, "Test", "", uui_sndtest_item(&g_test));
 }
 
 void snd_page_opened(void) {
@@ -67,14 +65,15 @@ void snd_page_opened(void) {
 int snd_emit_after(struct uui_item *out, int n, int i,
                    struct uui_focusable *focus, int *nfocus) {
     if (!g_snd_page || !on_device_slot(i)) return n;
-    g_test_row.title = g_test_title;
+    int at = n;
+    g_test_row.title = "Test";
     g_test_row.desc = "Plays a chime once a second on the side you choose, at the volume above.";
     g_test_row.control = uui_sndtest_item(&g_test);
     g_test_row.stacked = 1;
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_test_row,
                                   .flags = UUI_FILL_W, .name = "sndtest_card" };
     *nfocus += uui_sndtest_focusables(&g_test, focus + *nfocus, UUI_SNDTEST_IDS);
-    g_fmt_row.title = g_fmt_title;
+    g_fmt_row.title = "Format";
     g_fmt_row.desc = "What the card is sent. Other formats are converted to it. "
                      "A change applies from the next sound.";
     g_fmt_row.control = uui_sndformat_item(&g_fmt);
@@ -82,6 +81,7 @@ int snd_emit_after(struct uui_item *out, int n, int i,
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_fmt_row,
                                   .flags = UUI_FILL_W, .name = "sndfmt_card" };
     *nfocus += uui_sndformat_focusables(&g_fmt, focus + *nfocus, UUI_SNDFORMAT_IDS);
+    page_join(at, n, g_card_label);   // both are about the card in use
     return n;
 }
 

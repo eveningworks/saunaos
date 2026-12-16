@@ -69,6 +69,13 @@ void uui_netadapter_load(struct uui_netadapter *n, const struct query_netdev *d)
 
 // The panel, for the app's layout.
 struct uui_item uui_netadapter_item(struct uui_netadapter *n);
+// THE SAME PANEL TAKEN APART, for a caller grouping its rows with rows of
+// its own (System Settings' one card): the rows, each hidden where the
+// driver does not offer it -- read them again after a load, which changes
+// that -- and the footer, Restore defaults.
+#define UUI_NETADAPTER_ROWS 4
+int uui_netadapter_rows(struct uui_netadapter *n, struct uui_item *out);
+struct uui_item uui_netadapter_foot_item(struct uui_netadapter *n);
 
 // Re-derives the rows' wrapping from their current widths; 1 when any
 // changed, meaning: lay out again (it settles: width never follows height).

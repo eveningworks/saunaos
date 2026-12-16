@@ -17,3 +17,4 @@ Choice.remember15=Password, then Allow for 15 minutes
 Choice.consent=Ask Allow or Cancel only
 Description=What the prompt asks of you at this machine once your account has a password; sudo always asks for the password
 Order=22
+Section=Signing in

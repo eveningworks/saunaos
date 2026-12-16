@@ -104,6 +104,7 @@ int mouse_emit_after(struct uui_item *out, int n, int i) {
                                        .name = "dclick_test" };
     out[n++] = (struct uui_item){ .ops = &uui_setting_row_ops, .widget = &g_row,
                                   .flags = UUI_FILL_W, .name = "dclick_card" };
+    page_join(n - 1, n, g_slot[i].section);   // the speed it tests
     return n;
 }
 

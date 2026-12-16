@@ -1,7 +1,7 @@
 Type=enum
 File=/etc/desktop.conf
 Scope=user
-Label=Size
+Label=Icon size
 Category=Desktop
 Group=Icons
 Default=medium
@@ -12,3 +12,5 @@ Preview=iconsize
 Choice.small=Small
 Choice.medium=Medium
 Choice.large=Large
+Order=5
+Section=Icon size
