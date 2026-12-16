@@ -12,6 +12,8 @@
 #include "base/uconf.h"
 #include "base/uprefs.h"
 #include "base/usetting.h"
+#include "base/usetting_schema.h" // an action's Default=
+#include "base/ushortcuts.h"      // SHORTCUT_UNBOUND
 
 const char *const SHOT_MODE_NAME[SHOT_MODES] = { "region", "screen", "window" };
 static const char *const START_WORDS[SHOT_MODES + 1] = { "region", "screen", "window", "last" };
@@ -216,6 +218,11 @@ int shot_keys_set(const int which[SHOT_KEYS]) {
             size_t n = strlen(next);
             snprintf(next + n, sizeof next - n, "%s%s", n ? ", " : "", SHOT_KEY_COMBO[i]);
         }
+        // Left with no key while its default has one: "none", since an
+        // empty value reads as that default (base/ushortcuts.h).
+        static struct uschema s;
+        if (!next[0] && uschema_find(ACTION[a], &s) && s.def[0])
+            snprintf(next, sizeof next, "%s", SHORTCUT_UNBOUND);
         if (strcmp(was, next) && usetting_set(ACTION[a], next) < 0) ok = 0;
     }
     return ok;

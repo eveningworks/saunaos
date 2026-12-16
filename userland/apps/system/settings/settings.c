@@ -99,7 +99,9 @@ static struct uui_layout BODY_LAYOUT;
 // THE HEADER, chrome over the page's scroll view: "Category >" in grey,
 // the page's name large, its description under them.
 static struct uui_custom g_crumb_chev;
-static struct uui_item ITEMS_HEADLINE[3];
+static struct uui_item ITEMS_HEADLINE[4];
+// The Shortcuts page's "Restore defaults", beside its title; hidden elsewhere.
+static struct uui_button g_keys_restore;
 static struct uui_layout HEADLINE;
 static struct uui_item ITEMS_RIGHT[3];
 static struct uui_layout RIGHT_LAYOUT;
@@ -527,6 +529,11 @@ static void on_action(struct uapp *a, int code) {
         ulogf("settings: screensaver test %s pid %d options %d\n", name, pid, wrote);
         break;
     }
+    case ID_KEYS_RESTORE:
+        keys_restore_all();
+        relayout_page();
+        ulogf("settings: shortcuts restored\n");
+        break;
     default:
         break;
     }
@@ -573,6 +580,8 @@ static void report_controls(void) {
             ulogf("settings: gallery %d %s card %d %d %d %d %d tile %d shown %s\n", i, nm, c,
                   cx, cy, cw, ch, sl->gallery.draw_tile != 0, sl->choice[c]);
         }
+        // A shortcut's keycaps and buttons, each by name: what a test clicks.
+        if (sl->kind == CTRL_KEYCAP) uapp_log_widget(g_app, "settings", nm, &uui_keylist_ops, &sl->keys);
         // What is stored and what is shown, side by side; `shown` LAST,
         // since it may contain spaces.
         if (sl->kind != CTRL_SPIN && sl->kind != CTRL_TEXT && sl->kind != CTRL_KEYCAP &&
@@ -670,8 +679,16 @@ static void on_draw(struct uapp *a, struct uapp_draw *d) {
     // header where it was.
     static int last_desc_rows = -1;
     int no_crumb = !g_page_crumb_text[0], no_desc = !g_page_desc_text[0];
+    int no_keys = !keys_on_page();
+    // GREYED, not hidden, while every shortcut is already its default.
+    int keys_default = !no_keys && keys_all_default();
+    if (g_keys_restore.disabled != keys_default) {
+        g_keys_restore.disabled = keys_default;
+        uapp_redraw(a);
+    }
     if (ITEMS_HEADLINE[0].hidden != no_crumb || ITEMS_RIGHT[1].hidden != no_desc ||
-        g_page_desc.rows != last_desc_rows) {
+        ITEMS_HEADLINE[3].hidden != no_keys || g_page_desc.rows != last_desc_rows) {
+        ITEMS_HEADLINE[3].hidden = no_keys;
         ITEMS_HEADLINE[0].hidden = ITEMS_HEADLINE[1].hidden = no_crumb;
         ITEMS_RIGHT[1].hidden = no_desc;
         last_desc_rows = g_page_desc.rows;
@@ -965,7 +982,11 @@ int main(int argc, char **argv) {
                                            .flags = UUI_FILL_H };
     ITEMS_HEADLINE[2] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_title,
                                            .flags = UUI_FILL_W | UUI_FILL_H, .name = "title" };
-    HEADLINE = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS_HEADLINE, .count = 3 };
+    uui_button_init(&g_keys_restore, 0, 0, 0, 0, "Restore defaults", UUI_ROLE(control_bg), UUI_ROLE(text),
+                    ID_KEYS_RESTORE);
+    ITEMS_HEADLINE[3] = (struct uui_item){ .ops = &uui_button_ops, .widget = &g_keys_restore,
+                                           .id = ID_KEYS_RESTORE, .hidden = 1, .name = "keys_restore" };
+    HEADLINE = (struct uui_layout){ .dir = UUI_ROW, .items = ITEMS_HEADLINE, .count = 4 };
     ITEMS_RIGHT[0] = (struct uui_item){ .ops = &uui_layout_ops, .widget = &HEADLINE,
                                         .flags = UUI_FILL_W };
     ITEMS_RIGHT[1] = (struct uui_item){ .ops = &uui_label_ops, .widget = &g_page_desc,

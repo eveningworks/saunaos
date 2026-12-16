@@ -153,6 +153,11 @@ CONTROLS = [
      "    return 1;                                         // on the bubble or not, nothing under it hears this press",
      "    return 0;",
      ["helptip"]),
+    # A shortcut recorded without asking who owns it: another action's key is taken with no conflict line.
+    ("userland/libs/ui/uui_keylist.c",
+     "    const char *owner = mine < 0 && k->owner_of ? k->owner_of(k->ctx, text) : 0;",
+     "    const char *owner = 0; (void)mine;",
+     ["keylist"]),
     # A drag off the rows taken as past the sheet's end: a heading mid-sheet selects the last rows.
     ("userland/libs/ui/uui_shortcuts.c",
      "    for (int i = 0; r < 0 && i < n; i++)",

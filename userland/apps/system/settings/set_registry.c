@@ -438,7 +438,8 @@ int g_cap;
 // what it has. A failed grow leaves g_cap where it was, so the caller
 // lists what fits rather than writing past it.
 #define GROW(p, n) do { void *q_ = realloc((p), (size_t)(n) * sizeof *(p)); \
-                        if (!q_) return 0; (p) = q_; } while (0)
+                        if (!q_) return 0;                                    \
+                        (p) = q_; } while (0)
 static int grow_tables(int need) {
     if (need <= g_cap) return 1;
     int cap = need + 16;

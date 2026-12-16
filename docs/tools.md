@@ -270,6 +270,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `settings_test.py` -- Drives the RING-3 System Settings app (userland/apps/system/settings/settings.c)
 - `shadow_test.py` -- Drop shadows under windows and menus (userland/apps/system/toywm/wm_shadow.c), and
 - `shortcut_test.py` -- Global keyboard shortcuts: the bindings, the Super gesture, and rebinding
+- `shortcuts_settings_test.py` -- System Settings > Shortcuts, end to end: a shortcut's combinations as keycaps
 - `showdesk_test.py` -- Show desktop and the taskbar's keys: Super+D and the strip past the clock,
 - `single_instance_test.py` -- Single-instance apps: WIN_REQ_ACTIVATE and UAPP_SINGLE_INSTANCE
 - `sizes_gui_test.py` -- Folder sizes in the File Manager (View > Folder sizes; fm_sizes.c over

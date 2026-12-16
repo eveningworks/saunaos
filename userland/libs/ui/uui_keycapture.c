@@ -49,6 +49,27 @@ void uui_keycapture_cancel(struct uui_keycapture *k) {
     if (k->on_done) k->on_done(k->ctx, 0);
 }
 
+int uui_keycapture_combo(int key, unsigned mods, char *out, size_t cap) {
+    // A BARE MODIFIER IS NOT A COMBINATION, and it arrives as its own
+    // key here -- so reaching for Ctrl before pressing T must not end
+    // the capture.
+    if (key == KEY_SHIFT || key == KEY_CTRL || key == KEY_ALT ||
+        key == KEY_ALTGR || key == KEY_SUPER)
+        return 0;
+
+    struct keycombo c = { .key = (uint16_t)key, .mods = (uint8_t)mods };
+    // **THE CONTROL CODE BECOMES A LETTER AGAIN, BEFORE ANY FORMAT.**
+    // Ctrl+T reaches us as 0x14 (api/keyboard.h), which keycombo_format()
+    // REFUSES as unspellable; the combination a person means is "Ctrl+T",
+    // so the letter is recovered first -- the exact inverse of the fold
+    // keycombo_matches() undoes on the way back in.
+    if ((mods & KEY_MOD_CTRL) && key >= 1 && key <= 26)
+        c.key = (uint16_t)('A' + key - 1);
+    // Nothing this grammar can spell: keep listening rather than record
+    // something that will not parse back.
+    return keycombo_format(&c, out, cap);
+}
+
 // --- as a widget ------------------------------------------------------
 
 static void kc_natural_size(const void *w, int *out_w, int *out_h) {
@@ -149,27 +170,8 @@ static int kc_key(void *w, int key, unsigned mods) {
         return 1;
     }
 
-    // A BARE MODIFIER IS NOT A COMBINATION, and it arrives as its own
-    // key here -- so reaching for Ctrl before pressing T must not end
-    // the capture. Swallowed, and the control keeps listening.
-    if (key == KEY_SHIFT || key == KEY_CTRL || key == KEY_ALT ||
-        key == KEY_ALTGR || key == KEY_SUPER)
-        return 1;
-
-    struct keycombo c = { .key = (uint16_t)key, .mods = (uint8_t)mods };
-    // **THE CONTROL CODE BECOMES A LETTER AGAIN, BEFORE ANY FORMAT.**
-    // Ctrl+T reaches us as 0x14 (api/keyboard.h), which keycombo_format()
-    // REFUSES as unspellable; the combination a person means is "Ctrl+T",
-    // so the letter is recovered first -- the exact inverse of the fold
-    // keycombo_matches() undoes on the way back in.
-    if ((mods & KEY_MOD_CTRL) && key >= 1 && key <= 26)
-        c.key = (uint16_t)('A' + key - 1);
     char text[KEYCOMBO_TEXT_MAX];
-    if (!keycombo_format(&c, text, sizeof text)) {
-        // Nothing this grammar can spell -- keep listening rather than
-        // recording something that will not parse back.
-        return 1;
-    }
+    if (!uui_keycapture_combo(key, mods, text, sizeof text)) return 1;   // still listening
 
     strlcpy(k->text, text, sizeof k->text);
     disarm(k);

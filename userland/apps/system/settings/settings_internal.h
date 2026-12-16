@@ -28,7 +28,7 @@
 #include "ui/uui_spinbox.h"
 #include "ui/uui_checkbox.h"
 #include "ui/uui_textbox.h"
-#include "ui/uui_keycapture.h"
+#include "ui/uui_keylist.h"
 #include "ui/uui_button.h"
 #include "ui/uui_switch.h"
 #include "ui/uui_segmented.h"
@@ -104,7 +104,7 @@ enum { ID_TREE = 1, ID_SIDE_SPLIT, ID_BODY, ID_PAGE, ID_ADVANCED, ID_TEST,
        ID_RD_VNC, ID_RD_RDP, ID_RD_PORT, ID_RD_PW, ID_RD_WHEN, ID_RD_FROM,
        ID_RD_TRUSTED, ID_RD_ADD_ADDR, ID_RD_ADD_LABEL, ID_RD_ADD, ID_RD_CONN, ID_RD_ENC, ID_RD_PW_RM,
        ID_TH_CUSTOMIZE, ID_TH_SAVEAS, ID_TH_IMPORT, ID_TH_DELETE,
-       ID_BM_SIZE, ID_BM_RESTART, ID_NF_LIST, ID_NF_MODE, ID_CRUMB,
+       ID_BM_SIZE, ID_BM_RESTART, ID_NF_LIST, ID_NF_MODE, ID_CRUMB, ID_KEYS_RESTORE,
        ID_SNDFMT = 60,          // .. + UUI_SNDFORMAT_IDS, Sound > Output's Format
        ID_SNDTEST = 76,         // .. + UUI_SNDTEST_IDS, Sound > Output's Test
        ID_NETADP = 80,          // .. + UUI_NETADAPTER_IDS, Network > Adapters' panel
@@ -161,11 +161,11 @@ struct slot {
     // `config set`. Every registry client can now edit one, not just the
     // setting that prompted it.
     struct uui_textbox    text;
-    // A KEY COMBINATION, captured by pressing it. Staged the way
-    // CTRL_TEXT is -- baseline_buf holds what the page opened with
-    // and `staged` is a changed FLAG, because a combination is no
-    // more an index than a free string is.
-    struct uui_keycapture keycap;
+    // A SHORTCUT'S COMBINATIONS, each recorded by pressing it. Staged the
+    // way CTRL_TEXT is -- baseline_buf holds what the page opened with and
+    // `staged` is a changed FLAG; keys_value is the list as it would store.
+    struct uui_keylist keys;
+    char keys_value[SETTING_ABI_VALUE_MAX];
     struct uui_switch     sw;       // a two-valued state (onoff pairs)
     struct uui_segmented  seg;      // a few short names, side by side
     struct uui_gallery    gallery;  // Widget=gallery: a card per choice, Preview= paints it
@@ -328,7 +328,11 @@ void fit_rows(struct uui_label *l, const char *text);
 const char *slot_prose(int idx);
 extern struct uapp *g_app;
 void keycap_armed(void *ctx, int armed);
-void keycap_done(void *ctx, const char *text);
+// The Shortcuts page's "Restore defaults": is there a shortcut on the page,
+// is every one at its default, and put them all back.
+int  keys_on_page(void);
+int  keys_all_default(void);
+void keys_restore_all(void);
 void set_slot_enabled(struct slot *sl, int idx);
 void load_slot(struct slot *sl, int idx);
 int page_dirty(void);

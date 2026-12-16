@@ -80,6 +80,7 @@ int shortcut_value_valid(const char *value) {
         char one[KEYCOMBO_TEXT_MAX];
         k_memcpy(one, start, (size_t)len);
         one[len] = '\0';
+        if (!k_strcmp(one, SHORTCUT_UNBOUND) || !k_strcmp(one, "None")) continue;
         struct keycombo c;
         if (!keycombo_parse(one, &c) || !c.key) return 0;
         any = 1;

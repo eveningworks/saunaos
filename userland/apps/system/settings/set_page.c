@@ -6,6 +6,7 @@
 // decided here from what its values ARE -- see pick_kind().
 #include "apps/system/settings/settings_internal.h"
 #include "base/upriv.h"       // upriv_strerror
+#include "base/ushortcuts.h"  // SHORTCUT_UNBOUND
 #include "base/usetting_schema.h" // WhenUnmet= and Requires=, read from the declaration
 #include "ui/uui_actionlist.h" // flat in a section
 #include "query_abi.h"
@@ -108,11 +109,63 @@ void keycap_armed(void *ctx, int armed) {
     if (g_app) uapp_inhibit_shortcuts(g_app, armed);
 }
 
-// Captured or cancelled. Nothing is WRITTEN: it stages like every other
-// control, and Apply commits.
-void keycap_done(void *ctx, const char *text) {
-    (void)ctx; (void)text;
+// THE LIST AS IT WOULD BE STORED: emptied, a shortcut whose default has keys
+// stores SHORTCUT_UNBOUND, since an empty value reads as that default.
+// A list that does not fit keeps the last value that did -- never "none"
+// (the widget's max_len keeps it from happening).
+static void keys_stored_form(struct slot *sl) {
+    char v[SETTING_ABI_VALUE_MAX];
+    if (!uui_keylist_value(&sl->keys, v, sizeof v)) return;
+    strlcpy(sl->keys_value, v, sizeof sl->keys_value);
+    if (!sl->keys_value[0] && sl->keys.deflt && sl->keys.deflt[0])
+        strlcpy(sl->keys_value, SHORTCUT_UNBOUND, sizeof sl->keys_value);
+}
+
+// Nothing is WRITTEN: a shortcut stages like every other control, through
+// control_changed() at the release or key that changed it, and Apply commits.
+static void keys_changed(void *ctx) {
+    (void)ctx;
     if (g_app) uapp_redraw(g_app);
+}
+
+// ANOTHER SHORTCUT ON THIS PAGE BOUND TO `combo`, as staged -- every
+// shortcut is on one page, so the page's slots are all of them.
+static const char *keys_owner(void *ctx, const char *combo) {
+    for (int j = 0; j < g_slot_count; j++) {
+        struct slot *o = &g_slot[j];
+        if (o != ctx && o->kind == CTRL_KEYCAP && o->setting >= 0 && uui_keylist_has(&o->keys, combo))
+            return g_label[o->setting];
+    }
+    return 0;
+}
+
+// "Use it here": the owner gives it up, staged like any other change.
+static void keys_take(void *ctx, const char *combo) {
+    for (int j = 0; j < g_slot_count; j++) {
+        struct slot *o = &g_slot[j];
+        if (o != ctx && o->kind == CTRL_KEYCAP && uui_keylist_remove(&o->keys, combo))
+            control_changed(j);
+    }
+}
+
+int keys_on_page(void) {
+    for (int j = 0; j < g_slot_count; j++)
+        if (g_slot[j].kind == CTRL_KEYCAP && g_slot[j].keys.deflt) return 1;
+    return 0;
+}
+
+int keys_all_default(void) {
+    for (int j = 0; j < g_slot_count; j++)
+        if (g_slot[j].kind == CTRL_KEYCAP && !uui_keylist_is_default(&g_slot[j].keys)) return 0;
+    return 1;
+}
+
+void keys_restore_all(void) {
+    for (int j = 0; j < g_slot_count; j++) {
+        if (g_slot[j].kind != CTRL_KEYCAP || uui_keylist_is_default(&g_slot[j].keys)) continue;
+        uui_keylist_restore(&g_slot[j].keys);
+        control_changed(j);
+    }
 }
 
 // Every presentation disabled together, not just the one showing: a
@@ -239,11 +292,22 @@ void load_slot(struct slot *sl, int idx) {
     if (g_type[idx] == SETTING_ABI_TYPE_KEYCOMBO) {
         // Pressed, not spelled -- why KEYCOMBO is a type of its own.
         sl->kind = CTRL_KEYCAP;
-        uui_keycapture_init(&sl->keycap, g_value[idx]);
-        sl->keycap.on_arm = keycap_armed;
-        sl->keycap.on_done = keycap_done;
-        sl->keycap.ctx = sl;
-        strlcpy(sl->baseline_buf, g_value[idx], sizeof sl->baseline_buf);
+        // Its DEFAULT is the declaration's, the value an unset key reads as.
+        static struct uschema s;
+        int declared = uschema_find(g_name[idx], &s);
+        uui_keylist_free(&sl->keys);
+        uui_keylist_init(&sl->keys, g_value[idx], declared ? s.def : 0);
+        sl->keys.on_arm = keycap_armed;
+        sl->keys.on_change = keys_changed;
+        sl->keys.owner_of = keys_owner;
+        sl->keys.on_take = keys_take;
+        sl->keys.ctx = sl;
+        sl->keys.max_len = SETTING_ABI_VALUE_MAX - 1;
+        sl->keys_value[0] = '\0';
+        // The baseline as the control SPELLS it, so a hand-edited "win+e"
+        // does not read as a change the moment the page opens.
+        keys_stored_form(sl);
+        strlcpy(sl->baseline_buf, sl->keys_value, sizeof sl->baseline_buf);
         sl->baseline = 0;
         sl->staged = 0;
         set_slot_enabled(sl, idx);
@@ -327,7 +391,7 @@ void scale_text(struct slot *sl) {
 // one function the commit, its log line and the status text all ask.
 const char *staged_value(struct slot *sl) {
     if (sl->kind == CTRL_TEXT) return uui_textbox_text(&sl->text);
-    if (sl->kind == CTRL_KEYCAP) return sl->keycap.text;
+    if (sl->kind == CTRL_KEYCAP) return sl->keys_value;
     if (sl->kind == CTRL_SPIN || sl->kind == CTRL_SCALE) {
         snprintf(sl->staged_buf, sizeof sl->staged_buf, "%d", sl->staged);
         return sl->staged_buf;
@@ -762,7 +826,7 @@ static struct uui_item slot_control(struct slot *sl, int i, struct uui_focusable
     // A field has no natural width at all, so it is stretched.
     case CTRL_TEXT:      it.ops = &uui_textbox_ops;     it.widget = &sl->text;
                          it.flags = UUI_FILL_W; break;
-    case CTRL_KEYCAP:    it.ops = &uui_keycapture_ops;  it.widget = &sl->keycap; break;
+    case CTRL_KEYCAP:    it.ops = &uui_keylist_ops;     it.widget = &sl->keys; break;
     case CTRL_SPIN:      it.ops = &uui_spinbox_ops;     it.widget = &sl->spin;   break;
     case CTRL_SWITCH:    it.ops = &uui_switch_ops;      it.widget = &sl->sw;     break;
     case CTRL_SEGMENTED: it.ops = &uui_segmented_ops;   it.widget = &sl->seg;    break;
@@ -1065,7 +1129,13 @@ int control_changed(int slot_index) {
     // A spinbox reports the NUMBER and a field or capture whether it
     // DIFFERS; everything else an index (see struct slot).
     switch (sl->kind) {
-    case CTRL_KEYCAP:    sl->staged = strcmp(sl->keycap.text, sl->baseline_buf) != 0; break;
+    case CTRL_KEYCAP:
+        keys_stored_form(sl);
+        sl->staged = strcmp(sl->keys_value, sl->baseline_buf) != 0;
+        relayout = 1;   // its width follows the list, its height a conflict's line
+        g_last_reported_count = -1;   // its parts moved: report them again
+        g_prose_fitted = 0;           // a conflict's line may need the card stacked
+        break;
     case CTRL_TEXT:      sl->staged = strcmp(uui_textbox_text(&sl->text), sl->baseline_buf) != 0; break;
     case CTRL_COMBO:     sl->staged = uui_dropdown_selected(&sl->combo); break;
     case CTRL_SLIDER:    sl->staged = sl->slider.selected; break;

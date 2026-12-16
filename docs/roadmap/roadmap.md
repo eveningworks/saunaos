@@ -472,7 +472,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing; the toolkit pieces are built (`uui_section`, `uui_changebar`, `uui_expander`, the sidebar's `navview`).
 
-**Status (2026-12-16; `settings:`):** last shipped: `Hidden=1`, a declared setting listed by no UI, first on Quick Settings' tile order (the card's pencil edits it); before it the declarations as a file per namespace under `/usr/share/settings`, with `/etc/settings.d` the machine's override layer (`base/usetting_decl.h`). Next: nothing picked; the redesign is done.
+**Status (2026-12-16; `settings:`):** last shipped: the Shortcuts page's keycaps -- +, x, a conflict that asks, the row's undo, Restore defaults (`ui/uui_keylist.h`) -- and `none` for an emptied shortcut; before it `Hidden=1`. Next: nothing picked; the compositor's own keys as editable actions was offered, not chosen. Next: nothing picked; the redesign is done.
 
 *3 done -- [roadmap-done.md](roadmap-done.md#system-settings-redesign)*
 

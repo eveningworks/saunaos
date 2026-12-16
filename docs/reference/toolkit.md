@@ -288,6 +288,7 @@ Private seams of a split module, not for apps: `ttf_internal.h`, `uimg_jpeg_int.
 | `uui_infobar.h` | AN INFO BAR across the top of a view: an icon, one line saying what is going on, and at most one action -- "Opened for this session" with Save to Network, a read-only medium with Open as writable. |
 | `uui_infonote.h` | uui_infonote -- A LINE THAT EXPLAINS: the info icon in the accent, then muted text -- under a choice that needs a sentence ("Colour 2 is the panel's second colour"), so it reads as a note and not a... |
 | `uui_keycapture.h` | A CONTROL THAT RECORDS A KEY COMBINATION BY HAVING YOU PRESS IT. |
+| `uui_keylist.h` | A SHORTCUT'S KEY COMBINATIONS, EACH ITS OWN KEYCAP -- KDE's shape for an action with several bindings. |
 | `uui_keymap.h` | keymap -- a keyboard drawn from a layout, two ways: |
 | `uui_keysheet.h` | keysheet -- an app's keyboard shortcuts as a sheet: groups of rows, each an action on the left and its keys on the right, drawn as caps. |
 | `uui_label.h` | A line of text the LAYOUT knows about. |

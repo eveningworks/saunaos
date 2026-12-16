@@ -28,6 +28,12 @@ const struct shortcut_action *shortcut_action_at(int i);
 // parses? An EMPTY value is legal and means unbound.
 int shortcut_value_valid(const char *value);
 
+// UNBOUND ON PURPOSE, as stored. An empty value reads as "use the default"
+// (base/usetting_schema.h), so a shortcut whose default has keys is cleared
+// by writing this word -- KDE's kglobalshortcutsrc spelling. It parses as no
+// combination, which is what the compositor's matcher makes of it.
+#define SHORTCUT_UNBOUND "none"
+
 void shortcuts_setting_register(void);
 
 #ifdef __cplusplus

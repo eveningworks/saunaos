@@ -64,6 +64,11 @@ void uui_keycapture_set(struct uui_keycapture *k, const char *value);
 // Stop listening without recording anything. Safe when not armed.
 void uui_keycapture_cancel(struct uui_keycapture *k);
 
+// A key pressed while recording, as the text a binding stores: 1 and
+// `out` filled, or 0 to keep listening (a bare modifier, or nothing the
+// grammar can spell). The ONE capture rule, shared with ui/uui_keylist.h.
+int uui_keycapture_combo(int key, unsigned mods, char *out, size_t cap);
+
 extern const struct uui_widget_ops uui_keycapture_ops;
 
 #ifdef __cplusplus

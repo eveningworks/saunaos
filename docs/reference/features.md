@@ -434,6 +434,14 @@ value, a minimize effect a picture. Changes wait: each changed row wears
 a dot, and a floating bar says how many are not applied, with Reset and
 Apply; leaving the page asks first.
 
+**Shortcuts** (System Settings > Shortcuts): each action's keys are
+keycaps -- click one to press a new combination for it, its x to remove
+it, + to add another. A key another action already uses asks first
+("Super+E is already used by File Manager.", Cancel or Use it here). A
+row that differs from its default shows an undo button that puts that one
+back; Restore defaults beside the title puts back every one. A shortcut
+left with no key while its default has one is stored as `none`.
+
 **Configuration Editor** (Start > System): every setting and every
 kernel fact as one dotted tree -- what `config get` walks -- branches on
 the left, the chosen branch's values in a table with where each comes
