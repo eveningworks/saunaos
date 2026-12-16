@@ -809,12 +809,7 @@ class DebugConsole:
         if not w:
             return False
         self.send(f"gui close {w['z']}")
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if self.window(title) is None:
-                return True
-            time.sleep(0.2)
-        return False
+        return self.wait_gone(title, timeout)
 
     def window_settled(self, title, timeout=8.0):
         """window(title) once its rect has stopped changing, or None. A NEW
@@ -1483,6 +1478,15 @@ class DebugConsole:
         # `mods` is wm_debug_drive.c's key_parse() word list -- "ctrl", "shift ctrl".
         # It sets the KEY_MOD_* bits the WM delivers ALONGSIDE the key
         # and does not re-encode it, which is what a real keyboard does.
+        # `gui key` takes ONE character or a number; the WM refuses a name
+        # ("esc", "ret", "f4") in silence, and the test went on unpressed.
+        k = str(k)
+        if len(k) > 1:
+            try:
+                int(k, 0)
+            except ValueError:
+                raise ValueError(f"gui key takes a character or a code, not {k!r} "
+                                 "(Esc is 0x1b, Enter 0x0a; F-keys are keyboard.h's KEY_F*)") from None
         self.send(f"gui key {k} {mods}".rstrip())
         if not settle:
             return []

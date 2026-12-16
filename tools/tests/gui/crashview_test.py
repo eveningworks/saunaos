@@ -33,7 +33,6 @@ import tempfile
 import re
 import subprocess
 import sys
-import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib"))
 import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
@@ -42,7 +41,7 @@ REPO = os.path.dirname(HERE)
 from gui_debug import DebugConsole, enter_gui   # noqa: E402
 from qmp_test import QMPSession                 # noqa: E402
 import port_guard                               # noqa: E402
-from harness import Results                      # noqa: E402
+from harness import Results, poll                # noqa: E402
 
 SEED = os.path.join(REPO, "seed", "sync")
 _res = Results()
@@ -114,16 +113,17 @@ def main():
     dbg = DebugConsole(args.sock)
     print("Crash report viewer (base/ucrash.c, crashreports' viewer)")
 
-    dbg.spawn("/bin/wm/apps/notepad", "Notepad")
-    time.sleep(2)
+    # A new Notepad's window is titled "untitled": a wait on "Notepad" ran
+    # to its whole timeout.
+    dbg.spawn("/bin/wm/apps/notepad", "untitled")
     ps = dbg.send("sh ps") or ""
     pid = next((ln.split()[0] for ln in ps.splitlines() if ln.strip().endswith("notepad")), None)
     if not check("a Notepad is running to crash", pid):
         return _res.finish("crashview_test")
     dbg.send(f"sh kill -SEGV {pid}")
-    time.sleep(3)
     report = f"/var/crash/notepad-{pid}.crash"
-    text = dbg.send(f"sh crashlog {report}") or ""
+    text = poll(lambda: (lambda t: t if "SaunaOS crash report" in t else "")(
+        dbg.send(f"sh crashlog {report}") or ""), 15, step=0.3) or ""
     head = text[text.find("SaunaOS crash report"):] if "SaunaOS crash report" in text else ""
     if not check("the kill left a report", head, text.strip()[-120:]):
         return _res.finish("crashview_test")
@@ -137,24 +137,31 @@ def main():
     # what `open` gives a .crash file.
     dbg.logs("crashreports:", clear=True)
     dbg.send(f"sh open {report}")
-    time.sleep(3)
     title = f"notepad-{pid}.crash - Crash Report"
-    win = next((w for w in dbg.windows() if w.get("title") == title), None)
+    win = dbg.wait_window(title, timeout=20)
     check("`open` on a .crash file opens the viewer", win is not None,
           f"windows {[w.get('title') for w in dbg.windows()]}")
     # Its log went to `sh`'s console; the one started by the desktop logs
     # where this tool reads.
     if win:
         dbg.send(f"gui close {win['z']}")
-        time.sleep(1)
+        dbg.wait_gone(title)
     dbg.logs("crashreports:", clear=True)
     win = dbg.spawn(f"/bin/wm/apps/crashreports {report}", title)
-    time.sleep(2)
-    frames = []
-    for ln in dbg.logs("crashreports: frame", clear=False):
-        m = re.search(r"frame (\d+) 0x([0-9a-f]+) (\S+) (\S+) \+0x([0-9a-f]+)", ln)
-        if m:
-            frames.append((int(m.group(1)), int(m.group(2), 16), m.group(3), m.group(4), int(m.group(5), 16)))
+
+    def read_frames():
+        # The viewer logs `view ... frames N` and then its N frames before
+        # its window exists, but the log is another wire than the window
+        # list: wait for all N to have arrived.
+        view = dbg.logs("crashreports: view", clear=False)
+        m = re.search(r"frames (\d+)", view[-1]) if view else None
+        got = []
+        for ln in dbg.logs("crashreports: frame", clear=False):
+            f = re.search(r"frame (\d+) 0x([0-9a-f]+) (\S+) (\S+) \+0x([0-9a-f]+)", ln)
+            if f:
+                got.append((int(f.group(1)), int(f.group(2), 16), f.group(3), f.group(4), int(f.group(5), 16)))
+        return got if m and len(got) >= int(m.group(1)) else None
+    frames = poll(read_frames, 10, step=0.1) or []
     if not check("the viewer read a backtrace", len(frames) >= 3, f"{len(frames)} frames"):
         return _res.finish("crashview_test")
     view = dbg.logs("crashreports: view", clear=False)
@@ -200,15 +207,14 @@ def main():
         check("...and draws it", ink > 400, f"{ink} dark samples")
     if win:
         dbg.send(f"gui close {win['z']}")
-        time.sleep(1)
+        dbg.wait_gone(title)
 
     # The list, Enter on the newest report.
     dbg.logs("crashreports:", clear=True)
     lw = dbg.spawn("/bin/wm/apps/crashreports", "Crash Reports")
-    time.sleep(1)
     dbg.key("0x0d")
-    time.sleep(3)
-    opened = any(w.get("title", "").endswith(" - Crash Report") for w in dbg.windows())
+    opened = poll(lambda: any(w.get("title", "").endswith(" - Crash Report") for w in dbg.windows()),
+                  15, step=0.2)
     check("Enter in Crash Reports opens the viewer", opened, f"windows {[w.get('title') for w in dbg.windows()]}")
     for w in dbg.windows():
         if w.get("title", "").endswith("Crash Report") or w.get("title") in ("Crash Reports", lw and lw.get("title")):

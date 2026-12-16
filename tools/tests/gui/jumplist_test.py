@@ -113,7 +113,7 @@ def have(res, name, r, m):
 
 
 def open_menu(dbg, x, y):
-    dbg.key("esc")
+    dbg.key("0x1b")
     dbg.rclick(x, y)
     return dbg.ctxmenu()
 
@@ -224,7 +224,7 @@ def run(dbg, res):
     b = button_for(dbg, lambda b: "note1" in b.get("title", ""))
     if have(res, "9. a deleted file leaves the list", b, {}):
         def without7():
-            dbg.key("esc")
+            dbg.key("0x1b")
             dbg.move(640, 300)
             m = open_menu(dbg, b["cx"], b["cy"])
             return m if row(m, "Recent Files") and not row(m, "note7.txt") else None
@@ -232,7 +232,7 @@ def run(dbg, res):
         res.check("9. a deleted file leaves the list", row(m, "note7.txt") is None and
                   row(m, "Recent Files") is not None, labels(m))
 
-    dbg.key("esc")
+    dbg.key("0x1b")
     t = [w for w in dbg.windows() if "note1.txt" in w["title"]]
     if t:
         w = t[0]
@@ -241,7 +241,7 @@ def run(dbg, res):
         res.check("8. the control: the title bar's menu is the flat window menu",
                   got[:1] == ["Minimize"] and "Close" in got and "Recent Files" not in got and "More" not in got,
                   got)
-    dbg.key("esc")
+    dbg.key("0x1b")
     run_group(dbg, res)
 
 
@@ -262,7 +262,7 @@ def run_group(dbg, res):
     if not have(res, "10. a group's right-click is the jump list, Close all last", b, {}):
         return
     files = file_rows(open_menu(dbg, b["cx"], b["cy"]))
-    dbg.key("esc")
+    dbg.key("0x1b")
     dbg.send("sh config set desktop.taskbar.combine always")
     try:
         g = poll(lambda: button_for(dbg, lambda b: b.get("app_id") == "notepad" and b.get("count", 1) > 1),
@@ -283,7 +283,7 @@ def run_group(dbg, res):
         got = labels(poll(left_list, timeout=5) or dbg.ctxmenu())
         res.check("...the control: its left click is still the list of its windows",
                   sorted(got[:len(titles)]) == sorted(titles) and "Recent Files" not in got, got)
-        dbg.key("esc")
+        dbg.key("0x1b")
         m = open_menu(dbg, g["cx"], g["cy"])
         r = row(m, f"Close all {g['count']} windows")
         if have(res, "...and its Close all closes every one", r, m):
@@ -292,7 +292,7 @@ def run_group(dbg, res):
             res.check("...and its Close all closes every one", gone,
                       [w["title"] for w in nw()])
     finally:
-        dbg.key("esc")
+        dbg.key("0x1b")
         dbg.send("sh config unset desktop.taskbar.combine")
 
 

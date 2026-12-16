@@ -40,7 +40,7 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 from gui_debug import DebugConsole, enter_gui   # noqa: E402
 from qmp_test import QMPSession                  # noqa: E402
 import port_guard                                # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 SPAWN = "/bin/wm/apps/calculator"
 TITLE = "Calculator"
@@ -74,7 +74,7 @@ def kill_app(dbg):
     for p in dbg.processes():
         if p["name"] == "calculator" and p["state"] != "zombie":
             dbg.send(f"sh kill {p['pid']}")
-    time.sleep(0.6)
+    poll(lambda: not any(p["name"] == "calculator" and p["state"] != "zombie" for p in dbg.processes()), 10)
 
 
 # How long a change may take to happen at all (a spawned app's first frame
@@ -124,8 +124,8 @@ def run_change(dbg, qmp, tmp, res, name, action, rect_fn, expect_anim, done_fn):
     for t in (tuple(p) for p in path):
         if not seen or seen[-1] != t:
             seen.append(t)
-    dbg.settle(1.0)
-    time.sleep(0.3)
+    # settle() is the ghost landed (no anims) and the frame after it composited.
+    dbg.settle()
     after = shot(qmp, os.path.join(tmp, f"{name}_after.png"))
     rect = rect_fn()
     settled = anims_now(dbg)
@@ -175,8 +175,7 @@ def run(dbg, qmp, tmp, res):
         return None
 
     for setting, expect in (("on", True), ("off", False)):
-        dbg.send(f"sh config set desktop.animations {setting}")
-        time.sleep(0.4)
+        dbg.set_setting("desktop.animations", setting)
         def state_is(want):
             w = win()
             return (w is None) if want is None else (w is not None and w["state"] == want)
@@ -246,13 +245,13 @@ def ghost_ms(dbg, label):
             if done_at is not None and time.time() - done_at > 0.5:
                 break
         time.sleep(0.02)   # sleep-ok: a guest-side change, polled
-    dbg.settle(0.8)
+    dbg.settle()
     tb = dbg.taskbar()
     buttons = tb.get("buttons") if isinstance(tb, dict) else tb
     b = next((x for x in (buttons or []) if "untitled" in str(x.get("title", ""))), None)
     if b:
         dbg.send(f"gui click {b['cx']} {b['cy']}")   # restore, for the next round
-        dbg.settle(0.8)
+        dbg.settle()
     return ms, started
 
 
@@ -271,10 +270,10 @@ def run_speed(dbg, res):
     # arriving here with animations disabled would report "no ghost
     # flies" for every speed -- a fixture failure wearing the costume of
     # the thing under test.
-    dbg.send("sh config set desktop.animations on")
-    dbg.settle(1.2)
+    dbg.set_setting("desktop.animations", "on")
     dbg.open_app("Notepad")
-    dbg.settle(1.5)
+    dbg.wait_window("untitled")
+    dbg.settle()
     if not [w for w in dbg.windows() if w["title"] == "untitled"]:
         res.check("speed: a window to minimize", False, "Notepad did not open")
         return
@@ -282,8 +281,7 @@ def run_speed(dbg, res):
     got = {}
     try:
         for sp in ("instant", "fast", "normal", "slow"):
-            dbg.send(f"sh config set desktop.animation_speed {sp}")
-            dbg.settle(1.2)
+            dbg.set_setting("desktop.animation_speed", sp)
             ms, started = ghost_ms(dbg, sp)
             got[sp] = ms
             if sp == "instant":
@@ -293,8 +291,7 @@ def run_speed(dbg, res):
                 res.check(f"speed {sp}: a ghost flies", started >= 1 and ms is not None,
                           f"{started} started, lifetime {ms} ms")
     finally:
-        dbg.send("sh config set desktop.animation_speed normal")
-        dbg.settle(0.8)
+        dbg.set_setting("desktop.animation_speed", "normal")
 
     if got.get("fast") and got.get("normal") and got.get("slow"):
         res.check("speed: fast < normal < slow",
@@ -340,8 +337,7 @@ def run_effects(dbg, qmp, tmp, res):
     """
     from PIL import Image
 
-    dbg.send("sh config set desktop.animations on")
-    dbg.settle(1.2)
+    dbg.set_setting("desktop.animations", "on")
 
     # EXACTLY ONE NOTEPAD, and that is not fussiness. Notepad is
     # multi-instance, so a second window makes the taskbar GROUP them --
@@ -353,10 +349,11 @@ def run_effects(dbg, qmp, tmp, res):
     extra = [w for w in dbg.windows() if w["title"] == "untitled"]
     for w in extra[1:]:
         dbg.send(f"sh kill {w['client_pid']}")
-        dbg.settle(1.0)
+    poll(lambda: len([w for w in dbg.windows() if w["title"] == "untitled"]) <= 1, 10)
     if not extra:
         dbg.open_app("Notepad")
-        dbg.settle(1.5)
+        dbg.wait_window("untitled")
+    dbg.settle()
     n = len([w for w in dbg.windows() if w["title"] == "untitled"])
     res.check("effects: exactly one Notepad window to drive", n == 1,
               f"{n} windows -- the taskbar would group them")
@@ -368,10 +365,8 @@ def run_effects(dbg, qmp, tmp, res):
                      if "untitled" in str(x.get("title", ""))), None)
 
     def full_repaint():
-        dbg.send("sh config set desktop.shadows off")
-        dbg.settle(0.8)
-        dbg.send("sh config set desktop.shadows on")
-        dbg.settle(1.0)
+        dbg.set_setting("desktop.shadows", "off")
+        dbg.set_setting("desktop.shadows", "on")
 
     def ensure_normal():
         """The window OPEN and not minimized, whatever the phase before
@@ -388,12 +383,11 @@ def run_effects(dbg, qmp, tmp, res):
             b = button()
             if b:
                 dbg.send(f"gui click {b['cx']} {b['cy']}")
-            dbg.settle(1.2)
+            dbg.settle()
         return False
 
     try:
-        dbg.send("sh config set desktop.animation_speed normal")
-        dbg.settle(1.0)
+        dbg.set_setting("desktop.animation_speed", "normal")
         for eff, motion in (("scale", None), ("genie", None), ("squash", None),
                             ("glide", None), ("shatter", "pour"),
                             ("shatter", "explode")):
@@ -407,10 +401,8 @@ def run_effects(dbg, qmp, tmp, res):
                 # ...and a generation bump so the WM re-reads it: adopt()
                 # runs on a SETTING change, and setting the effect to what
                 # it already is does nothing at all.
-                dbg.send("sh config set desktop.minimize_effect scale")
-                dbg.settle(0.6)
-            dbg.send(f"sh config set desktop.minimize_effect {eff}")
-            dbg.settle(1.2)
+                dbg.set_setting("desktop.minimize_effect", "scale")
+            dbg.set_setting("desktop.minimize_effect", eff)
             if not ensure_normal():
                 res.check(f"effect {name}: the window is up before minimizing it",
                           False, "could not get it out of the taskbar")
@@ -443,7 +435,7 @@ def run_effects(dbg, qmp, tmp, res):
             res.check(f"effect {name}: drawn as {want} piece(s)", ok,
                       f"pieces={pieces}")
 
-            dbg.settle(1.5)
+            dbg.settle()
             live_p = os.path.join(tmp, f"eff_{name.replace(chr(47), chr(95))}_live.png")
             qmp.screenshot(live_p, settle=0.0, stable=True)
             live = Image.open(live_p).convert("RGB")
@@ -465,10 +457,9 @@ def run_effects(dbg, qmp, tmp, res):
             b = button()
             if b:
                 dbg.send(f"gui click {b['cx']} {b['cy']}")   # restore
-                dbg.settle(1.2)
+                dbg.settle()
     finally:
-        dbg.send("sh config set desktop.minimize_effect scale")
-        dbg.settle(0.8)
+        dbg.set_setting("desktop.minimize_effect", "scale")
 
 
 def run_glide_pacing(dbg, qmp, res):
@@ -479,7 +470,7 @@ def run_glide_pacing(dbg, qmp, res):
     animations off, on the ASUS. `maximize_ms.present` is click to the
     app's present at the new size, timed inside the WM."""
     app = "System Settings"
-    dbg.send("sh config set desktop.taskbar.float on")
+    dbg.set_setting("desktop.taskbar.float", "on")
     try:
         dbg.close_window(app)
         dbg.open_app(app)
@@ -490,7 +481,7 @@ def run_glide_pacing(dbg, qmp, res):
             w = dbg.window(app)
         if not res.check("glide pacing: System Settings opens", w is not None):
             return
-        time.sleep(1.0)
+        w = dbg.window_settled(app)      # the WM may still fit it into the work area
         band = (w["content"]["y"] - w["y"]) // 2
         off = None   # the button's distance from the right edge, which maximize keeps
         for x in range(w["x"] + w["w"] - 2, w["x"], -2):
@@ -508,8 +499,7 @@ def run_glide_pacing(dbg, qmp, res):
         times = {"on": [], "off": []}
         glided = 0
         for setting in ("on", "off", "on", "off", "on", "off"):
-            dbg.send(f"sh config set desktop.animations {setting}")
-            time.sleep(1.0)
+            dbg.set_setting("desktop.animations", setting)
             # RE-AIMED EVERY TIME: the button moves with the window.
             w = dbg.window(app)
             dbg.warp_cursor(qmp, w["x"] + w["w"] - off, w["y"] + band)
@@ -523,7 +513,8 @@ def run_glide_pacing(dbg, qmp, res):
                 m = dbg.json("gui state --json")["maximize_ms"]
                 if m["n"] != n0:
                     break
-            time.sleep(0.5)   # let the glide finish before the next toggle
+            # The glide finished before the next toggle.
+            poll(lambda: '"gliding":false' in (dbg.send("gui taskbar --json") or ""), 5, step=0.05)
             if setting == "on" and glides() > g0:
                 glided += 1
             times[setting].append(m["present"] if m and m["n"] != n0 else None)

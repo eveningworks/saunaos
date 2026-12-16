@@ -297,6 +297,10 @@ def check_rel(dbg, qmp, log, res):
     dbg.settle()
     res.check("...and closing it resumes it: held again", dbg.cursor() == at,
               f"before {at}, after {dbg.cursor()}")
+    # That push is relative motion, logged once the run has been quiet for
+    # 300 ms: let its line land before the mark below, or it reads as
+    # motion that reached the window after it lost the focus.
+    log.wait(": rel ", 3)
 
     # Another window takes the focus: the lock is suspended.
     log.mark()

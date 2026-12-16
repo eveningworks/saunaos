@@ -792,7 +792,8 @@ gui resize W H           the FOCUSED window's CONTENT size, by the configure/ack
                          path -- the one way a test can SET a size: an injected
                          grip drag is not tracked across frames and lands short
 gui click X Y | gui rclick X Y | gui drag X1 Y1 X2 Y2 [STEPS [HZ]]
-gui key <c|0xNN> [up] [shift|ctrl|alt|altgr|super]
+gui key <c|0xNN> [up] [shift|ctrl|alt|altgr|super]   one character or a code: a NAME
+                         (esc, f4) is refused in silence, so DebugConsole.key() raises on one
 gui move X Y             a hover point for ONE frame; `gui warp X Y` PARKS the real pointer
 gui wheel N              wheel notches, + up / - down
 gui input STEP; STEP...  a sequence the WM times in guest time, answered as a ticket
@@ -958,9 +959,10 @@ follows an answered sync** (it cost 29% of the suite, 2026-11-18).
 `settle(x)` still waits `x` on top for a caller that asks. Work in ANOTHER
 process is the test's to wait for: a program with no window (wait for it
 to exit), fontd re-rendering for a new scale (`wait_scale()`); poll what
-you then assert (`harness.poll()`). A client that does not answer (not
-uapp) is waited out for 3 s and then the old 0.25 s; `settle(sync=False)`
-is the old wait. **`logs()` and `events()` wait for the log port by a
+you then assert (`harness.poll()`). Every uapp program answers, one with
+no toplevel of its own (`UAPP_NO_TOPLEVEL`: SDL's driver, w16) included;
+a client that does not answer (not uapp) is waited out for 3 s and then
+the old 0.25 s; `settle(sync=False)` is the old wait. **`logs()` and `events()` wait for the log port by a
 `mark`** (a debug-console command that writes a line to the kernel log),
 not a pause.
 

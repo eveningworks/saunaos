@@ -1755,7 +1755,7 @@ def check_scrollbar(dbg, qmp, tmp, res):
 
     key(dbg, "0xf783")
     dbg.settle()
-    dbg.key("f4", mods="alt")
+    dbg.key("0xf794", mods="alt")   # Alt+F4
     dbg.settle()
 
 
@@ -1829,7 +1829,7 @@ def check_selection(dbg, qmp, tmp, res):
 
     key(dbg, "0x03")
     dbg.settle()
-    dbg.key("f4", mods="alt")
+    dbg.key("0xf794", mods="alt")   # Alt+F4
     dbg.settle()
 
 
@@ -1890,7 +1890,7 @@ def check_resize(dbg, qmp, tmp, res):
 
     prefs_checks(dbg, qmp, tmp, win, res)
 
-    dbg.key("f4", mods="alt")
+    dbg.key("0xf794", mods="alt")   # Alt+F4
     dbg.settle()
 
 
@@ -2082,7 +2082,7 @@ def prefs_checks(dbg, qmp, tmp, win, res):
         # reverse-video assertion three sections earlier).
         dbg.send("sh rm /home/user/.config/terminal.conf")
         dbg.settle()
-        dbg.key("f4", mods="alt")
+        dbg.key("0xf794", mods="alt")   # Alt+F4
         dbg.settle()
 
 
@@ -2219,7 +2219,7 @@ def check_utf8(dbg, qmp, tmp, res):
         dbg.send("sh config set system.keyboard.layouts us")
         key(dbg, "0x03")
         dbg.settle()
-        dbg.key("f4", mods="alt")
+        dbg.key("0xf794", mods="alt")   # Alt+F4
         dbg.settle()
 
 

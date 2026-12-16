@@ -1777,8 +1777,11 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
     // A sync is answered once nothing is left to draw: a frame held for a
     // free buffer, or a fullscreen's first, keeps it owed until it goes out
     // -- and once the program is IDLE (uapp_work_begin()): a worker's
-    // result still to post is a frame still to come.
-    if (g_sync_owed && !a->top.dirty && !a->part && idle()) {
+    // result still to post is a frame still to come. A program with no
+    // toplevel (UAPP_NO_TOPLEVEL: SDL, w16) never clears the toplevel's
+    // dirty flag, since flush() has nothing to present it on; only its
+    // dialog slots count.
+    if (g_sync_owed && (!a->has_top || (!a->top.dirty && !a->part)) && idle()) {
         int clean = 1;
         for (int i = 1; i < g_nslots; i++)
             if (DLG(i).top.slot && DLG(i).top.dirty) clean = 0;

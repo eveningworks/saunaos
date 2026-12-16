@@ -47,7 +47,7 @@ import filemanager_test as fm
 from gui_debug import DebugConsole, enter_gui          # noqa: E402
 from qmp_test import QMPSession                        # noqa: E402
 import port_guard  # noqa: E402
-from harness import Results  # noqa: E402
+from harness import Results, poll  # noqa: E402
 
 PA, PB = "/home/user/pin-a", "/home/user/pin-b"
 GREEN = (44, 122, 61)        # utheme's UTHEME_ACT_CREATE: a disk volume's meter
@@ -133,7 +133,7 @@ def run(dbg, qmp, res, positive_control):
         "/tmp": ("volume", "Open|Open in new tab|-|Copy path|Open in Terminal|-|Properties"),
     }
     for path, (kind, rows) in want.items():
-        lay = fm.layout_now(dbg, win) or lay
+        lay = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
         r = row_of(lay, path)
         if r is None:
             res.check(f"the {path} row's menu", False, f"no row: {lay.treerow}")
@@ -144,7 +144,7 @@ def run(dbg, qmp, res, positive_control):
                   f"got={got} popup={pop is not None}")
         close_menu()
 
-    lay = fm.layout_now(dbg, win) or lay
+    lay = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
     heads = [r for r, p in sorted(lay.treerow.items()) if p == "-"]
     head = heads[0] if heads else None     # "This computer": the list has no heading
     got = None
@@ -170,7 +170,7 @@ def run(dbg, qmp, res, positive_control):
         return conf()
 
     # 2. Move down, Rename pin, Unpin
-    lay = fm.layout_now(dbg, win) or lay
+    lay = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
     got, pop = rclick_row(lay, row_of(lay, PA))
     pick(pop, got[2] if got else "", "Move down")
     c = wait_conf(lambda c: pins_of(c) == [PB, PA])
@@ -187,7 +187,7 @@ def run(dbg, qmp, res, positive_control):
     c = wait_conf(lambda c: f"{PA}\tAlpha" in c)
     res.check("Rename writes its name beside the path", f"{PA}\tAlpha" in c, f"conf={c}")
 
-    lay = fm.layout_now(dbg, win) or lay
+    lay = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
     got, pop = rclick_row(lay, row_of(lay, PB))
     pick(pop, got[2] if got else "", "Unpin from Places")
     c = wait_conf(lambda c: not any(x.startswith(PB) for x in c))
@@ -216,7 +216,7 @@ def run(dbg, qmp, res, positive_control):
         tx, ty, tw, th, trh, _ = l.treebox
         return l.ox + tx + tw // 3, l.oy + ty + r * trh + trh // 2
 
-    lay = fm.layout_now(dbg, win) or lay
+    lay = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
     ra, rh = row_of(lay, PA), row_of(lay, "/home/user")
     if ra is not None and rh is not None:
         x0, y0 = row_y(lay, ra)
@@ -251,7 +251,7 @@ def run(dbg, qmp, res, positive_control):
     sh("rm -r /home/user/0pin")
 
     # 3c. A volume moves among volumes (dev: lines), and never into Places
-    lay = fm.layout_now(dbg, win) or lay
+    lay = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
     rt, rs = row_of(lay, "/tmp"), row_of(lay, "/")
     if rt is not None and rs is not None:
         x0, y0 = row_y(lay, rt)
@@ -279,16 +279,15 @@ def run(dbg, qmp, res, positive_control):
     target = "/home/user" if positive_control else "/"
     title = "home Properties" if positive_control else "System Properties"
     dbg.logs("properties:")
-    lay = fm.layout_now(dbg, win) or lay      # the rows moved: a pin was added above
+    lay = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay      # the rows moved: a pin was added above
     got, pop = rclick_row(lay, row_of(lay, target))
     pick(pop, got[2] if got else "", "Properties")
-    pw = None
-    for _ in range(30):
-        pw = dbg.window_settled(title) if hasattr(dbg, "window_settled") else dbg.window(title)
-        if pw:
-            break
-        time.sleep(0.5)
-    logs = "\n".join(dbg.logs("properties:"))
+    pw = dbg.wait_window(title, timeout=15) and dbg.window_settled(title)   # the WM may still fit it
+    # The log is another wire than the window list: wait for the ring's line.
+    seen = []
+    poll(lambda: seen.extend(dbg.logs("properties:")) or "properties: layout ring" in "\n".join(seen),
+         10 if pw else 0, step=0.1)
+    logs = "\n".join(seen)
     ring = re.findall(r"properties: layout ring (\d+) (\d+) (\d+)", logs)
     shot = os.path.join(tempfile.mkdtemp(prefix="fmplaces."), "props.png")
     inked = total = 0
@@ -316,7 +315,7 @@ def run(dbg, qmp, res, positive_control):
 
     # 5. the details pane at a volume's root
     dbg.logs("files:")
-    lay = fm.layout_now(dbg, win) or lay
+    lay = fm.wait_layout(dbg, win, lambda l: l.ctx == 0) or lay
     r = row_of(lay, "/")
     if r is not None:
         tx, ty, tw, th, trh, _ = lay.treebox

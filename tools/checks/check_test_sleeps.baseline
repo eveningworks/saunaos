@@ -1,6 +1,6 @@
 # check_test_sleeps.py's ratchet: fixed sleeps per test tool. Only ever goes DOWN.
 2 tools/tests/gui/above_test.py
-8 tools/tests/gui/animation_test.py
+2 tools/tests/gui/animation_test.py
 2 tools/tests/sweep/ansi_cursor_test.py
 8 tools/tests/gui/archive_gui_test.py
 8 tools/tests/sweep/audio_loopback_test.py
@@ -28,7 +28,6 @@
 47 tools/tests/sweep/console_shell_test.py
 3 tools/tests/gui/corners_test.py
 5 tools/tests/gui/crashtest_test.py
-8 tools/tests/gui/crashview_test.py
 7 tools/tests/gui/crt_test.py
 9 tools/tests/sweep/ctrlc_test.py
 5 tools/tests/sweep/cursor_ibeam_test.py
@@ -58,7 +57,7 @@
 6 tools/tests/gui/fm_conflict_test.py
 2 tools/tests/gui/fm_group_test.py
 10 tools/tests/sweep/fm_network_test.py
-6 tools/tests/gui/fm_places_menu_test.py
+5 tools/tests/gui/fm_places_menu_test.py
 4 tools/tests/gui/fm_progress_test.py
 3 tools/tests/gui/fm_quick_test.py
 3 tools/tests/gui/fm_search_filter_test.py

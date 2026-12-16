@@ -125,7 +125,7 @@ def tray_and_card(dbg, qmp, res, tmp):
     past = pixel_probe.sample(im, bar[0] + bar[2] * 90 // 100, mid_y, 1)
     chk(res, inside != past and inside[2] > inside[0],
         f"the bar is filled to the charge: accent at 70%, trough at 90% ({inside} vs {past})")
-    dbg.key("esc")
+    dbg.key("0x1b")
     dbg.click(5, 5)   # light-dismiss whatever is still open
 
 

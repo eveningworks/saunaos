@@ -1536,7 +1536,7 @@ def fullscreen(dbg, qmp, res, tmp):
         res.check("...its static's text red, the colour WM_CTLCOLOR set on the DC", reds > 20, f"{reds} red pixels")
         res.check("...placed over the picture, not from the screen's corner",
                   dlg["x"] >= ox and dlg["y"] >= oy and dlg["x"] + dlg["w"] <= sw - ox + 1, f"{dlg['x']},{dlg['y']} {dlg['w']} wide, picture from {ox},{oy}")
-        dbg.key("ret")
+        dbg.key("0x0a")                     # `gui key` takes a character or a code, never a name
         poll(lambda: dbg.window("Colours") is None, 4)
     dbg.key("x")
     if not poll(lambda: dbg.window(FULLSCR_TITLE) is None, 4):
@@ -2829,8 +2829,9 @@ def fault_runs_on(dbg, res, what):
     box = poll(lambda: any(w["popup"] for w in dbg.windows()), 3)
     alive = dbg.window(FAULT_TITLE) is not None and not box
     if box:
+        # Enter on the Application Error box ends the program.
         dbg.key("0x0a")
-    poll(lambda: dbg.window(FAULT_TITLE) is None, 10)
+        dbg.wait_gone(FAULT_TITLE, 10)
     if dbg.window(FAULT_TITLE):
         dbg.close_window(FAULT_TITLE)
     return alive
