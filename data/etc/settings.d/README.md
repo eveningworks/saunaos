@@ -29,7 +29,7 @@ are all directories of small descriptors.
 # /etc/settings.d/desktop.icon_size  -- a DECLARATION
 Type=enum
 File=/etc/desktop.conf
-Label=Size
+Label=Icon size
 Category=Desktop
 Group=Icons
 Default=medium
