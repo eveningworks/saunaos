@@ -537,6 +537,12 @@ void wm_quick_close(void) {
 static uint32_t g_seen_gen;
 static int g_grouped = 1;
 
+int wm_quick_open(void) {
+    if (!g_grouped || g_tray < 0) return 0;
+    open_main();
+    return 1;
+}
+
 static int want_grouped(void) {
     char v[16];
     return !(usetting_get(SET_QUICK, v, sizeof v) && !k_strcmp(v, "off"));

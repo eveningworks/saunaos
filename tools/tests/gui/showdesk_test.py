@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Show desktop and the taskbar's keys: Super+D and the strip past the clock,
-Super+1..9, and the numbers while Super is held.
+Super+1..9, the numbers while Super is held, and Super+A and Super+N.
 
   * SUPER+D minimizes every window on the taskbar, and Super+D again brings
     back exactly those, with the one that had the focus focused again.
@@ -8,18 +8,23 @@ Super+1..9, and the numbers while Super is held.
     show the desktop afresh rather than bring the old set back.
   * THE STRIP is at the panel's right end, clear of the tray, and a click on
     it does what Super+D does.
-  * SUPER+1 starts the first pin (File Manager); Super+N on a window's
-    button gives that window the focus.
+  * SUPER+1 starts the first pin (File Manager); Super+<its number> on a
+    window's button gives that window the focus.
   * HOLDING SUPER numbers the buttons -- drawn, read as the accent's pixels
     on the first one -- and they are gone once Super comes up.
+  * SUPER+A opens Quick Settings and SUPER+N the notifications card, each
+    closed by its key again; either swaps for the other; with Quick
+    Settings ungrouped (desktop.tray.quick off) Super+A opens nothing.
 
 Positive controls (2026-12-15): wm_show_desktop_toggle() never restoring
 reddens the three "brings back" checks; taskbar_activate_nth() one button
-off reddens both Super+N checks.
+off reddens both Super+N checks. Super+A opening while ungrouped, and
+reopening on its second press, redden the last two (2026-12-16).
 """
 
 RUNNER = {"name": "showdesk",
-          "covers": "Show desktop (Super+D, the strip past the clock), Super+1..9 and its numbers"}
+          "covers": "Show desktop (Super+D, the strip past the clock), Super+1..9 and its numbers, "
+                      "Super+A and Super+N"}
 
 import argparse
 import os
@@ -158,6 +163,29 @@ def run(dbg, qmp, tmp, res):
               f"{dbg.taskbar().get('numbers')}")
     if dbg.menu().get("open"):   # an unused Super's release opens Start, as on Windows
         dbg.key(KEY_ESC)
+
+    # --- Super+A and Super+N -------------------------------------------------
+    def up():
+        o = dbg.state()["overlays"]
+        return {n for n in ("quick", "calendar") if o.get(n)}
+
+    super_key(dbg, "a")
+    res.check("Super+A opens Quick Settings", harness.poll(lambda: up() == {"quick"}, 5), f"{up()}")
+    super_key(dbg, "n")
+    res.check("Super+N swaps it for the notifications card", harness.poll(lambda: up() == {"calendar"}, 5),
+              f"{up()}")
+    super_key(dbg, "n")
+    res.check("...and Super+N again closes it", harness.poll(lambda: not up(), 5), f"{up()}")
+    super_key(dbg, "a")
+    super_key(dbg, "a")
+    res.check("Super+A twice leaves Quick Settings closed", harness.poll(lambda: not up(), 5), f"{up()}")
+    dbg.send("sh config set desktop.tray.quick off")
+    dbg.settle()
+    super_key(dbg, "a")
+    dbg.settle()
+    res.check("with Quick Settings ungrouped, Super+A opens nothing", not up(), f"{up()}")
+    dbg.send("sh config set desktop.tray.quick on")   # the default, as gui_regress's fresh image has it
+    dbg.settle()
 
 
 def main():

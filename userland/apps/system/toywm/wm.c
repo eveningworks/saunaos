@@ -2069,19 +2069,26 @@ void wm_run(void) {
                     // compositor's and an app cannot be allowed to shadow
                     // one (wm_shortcut.c).
                     WM_REDRAW();
-                } else if ((key == 'd' || key == 'D' || (key >= '1' && key <= '9')) &&
+                } else if ((key == 'd' || key == 'D' || (key >= '1' && key <= '9') ||
+                            key == 'a' || key == 'A' || key == 'n' || key == 'N') &&
                            (key_mods & KEY_MOD_SUPER) &&
                            !(key_mods & (KEY_MOD_CTRL | KEY_MOD_ALT | KEY_MOD_SHIFT)) &&
                            !wm_greeter && !wm_login_open && !wm_overlay_modal_open() &&
                            !wm_shortcut_inhibited(f)) {
                     // SUPER+D SHOWS THE DESKTOP, and again brings the windows
                     // back -- Windows' key, KDE's Meta+D (wm_showdesk.h).
-                    // SUPER+N IS A CLICK ON THE NTH TASKBAR BUTTON, pins
-                    // counted -- Windows' Win+1..9. After the bound keys, so
-                    // a binding on either wins; and like a click, they close
-                    // an open popup first.
+                    // SUPER+1..9 IS A CLICK ON THAT TASKBAR BUTTON, pins
+                    // counted -- Windows' Win+1..9. SUPER+A and SUPER+N
+                    // toggle Quick Settings and the notifications card,
+                    // Windows 11's keys. After the bound keys, so a binding
+                    // on any wins; and like a click, they close an open
+                    // popup first -- read before that, so a second press
+                    // closes its own card rather than reopening it.
+                    int qs = wm_quick_is_open(), cal = calendar_open;
                     wm_overlay_close_others(0);
                     if (key >= '1' && key <= '9') taskbar_activate_nth(key - '1');
+                    else if (key == 'a' || key == 'A') { if (!qs) wm_quick_open(); }
+                    else if (key == 'n' || key == 'N') { if (!cal) calendar_open_now(); }
                     else wm_show_desktop_toggle();
                     WM_REDRAW();
                 } else if ((key == 't' || key == 'T' || key == 0x14) && f >= 0 &&

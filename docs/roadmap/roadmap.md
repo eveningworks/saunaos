@@ -32,14 +32,14 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 259 | 390 |
+| [The GUI](#the-gui) | 258 | 391 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **689** | **1117** |
+| **Total** | **688** | **1118** |
 <!-- END at-a-glance -->
 
 
@@ -588,9 +588,8 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-16; `tray:`, `start:`, `taskbar:`):** last shipped: picture cards for Settings' taskbar and Start layouts -- the existing gallery widget with six new painters (`set_preview.c`); before it the Show-desktop strip, Super+D and Super+1..9 with numbers while Super is held. Next: not picked -- the items below.
+**Status (2026-12-16; `tray:`, `start:`, `taskbar:`):** last shipped: Super+A and Super+N open Quick Settings and the notifications card, toggling as on Windows 11 (`wm.c`); before it picture cards for Settings' taskbar and Start layouts (`set_preview.c`). Next: not picked -- the items below.
 
-- [ ] Super+A and Super+N open Quick Settings and the notifications -- Windows' keys
 - [ ] Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
 - [ ] Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
 - [ ] Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both
@@ -601,7 +600,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Apps survive a desktop restart: the next compositor adopts the windows -- KWin with Qt 6 (picked for later, 2026-12-15)
 - [ ] Taskbar, Start and tray as their own process, restartable alone -- plasmashell (picked for later, 2026-12-15)
 
-*6 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
+*7 done -- [roadmap-done.md](roadmap-done.md#taskbar-and-desktop-shell)*
 
 ### Accessibility
 

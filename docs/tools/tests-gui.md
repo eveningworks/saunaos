@@ -949,9 +949,12 @@ from the default (a sound card, a USB mouse, `--reboot`).
   those, focus included; a window shown in between makes the next one
   show the desktop afresh; the strip sits at the panel's right end clear
   of the tray and a click on it does what Super+D does; Super+1 starts
-  the first pin and Super+N focuses the Nth button's window; holding
+  the first pin and Super+<number> focuses that button's window; holding
   Super draws numbers on the buttons in the strip's accent (read against
-  the focused button's underline) that go when Super comes up.
+  the focused button's underline) that go when Super comes up. Super+A
+  and Super+N open Quick Settings and the notifications card, swap for
+  each other and close on a second press; ungrouped
+  (`desktop.tray.quick` off), Super+A opens nothing.
 - **`start_settings_test.py`** -- the Start menu's settings, the
   Desktop > Start page (`desktop.start_*`, read once per OPEN, so every
   check reopens the menu). Detailed, Compact and Grid against each

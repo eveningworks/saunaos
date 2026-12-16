@@ -1734,7 +1734,7 @@ static void draw_taskbar(void) {
             ugfx_fill_rect(s, x + 8, y + h - 2, w - 16, 2, p->accent);
     }
 
-    // THE NUMBERS WHILE SUPER IS HELD: Super+N's N on each of the first
+    // THE NUMBERS WHILE SUPER IS HELD: Super+1..9's number on each of the first
     // nine buttons, on the icon's top-right corner, in the accent and cut
     // out of the icon by a ring of the strip's ground.
     for (int b = 0; b < nb; b++) {

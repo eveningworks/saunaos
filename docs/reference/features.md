@@ -348,6 +348,8 @@ seconds, with Show it and Force Quit.
 every window, and the same again brings them back -- Windows' Win+D.
 Super+1..9 act on the taskbar's Nth button as a click does (pins
 counted), and holding Super shows the numbers on the buttons.
+Super+A opens Quick Settings and Super+N the notifications and calendar,
+Windows 11's keys; the same key again closes it.
 
 **The title bar's app icon** opens the window menu (Minimize, Maximize,
 Fullscreen, Move, Size, Always on Top, Close); double-click it to close the window,

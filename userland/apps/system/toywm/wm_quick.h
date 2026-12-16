@@ -39,6 +39,9 @@ int  wm_quick_rect(int *x, int *y, int *w, int *h);
 void wm_quick_update_press(int mx, int my, uint8_t buttons);
 int  wm_quick_key(int key, uint8_t mods);
 void wm_quick_close(void);
+// Super+A: opens the card, as a click on the group does. 0 when ungrouped
+// (`desktop.tray.quick` off), where there is no card to open.
+int  wm_quick_open(void);
 
 // For `gui quick --json`: the card, the page shown (0 none), the group
 // button, Back, the header's buttons, and each tile and slider where it
