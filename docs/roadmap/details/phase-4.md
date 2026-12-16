@@ -235,6 +235,25 @@ file regenerated when either directory's generation moves, read with one
 open. `tests/settingcost_test` holds today's ceilings.
 
 
+## `timezones`, `locales`, `sysusers.conf` into `/usr/share`, `/etc` keeping overrides -- Linux's zoneinfo, i18n, sysusers.d
+
+Put on the roadmap 2026-12-16, beside the settings declarations' move
+(c4afee64b). Three files the OS ships are DATA rather than this
+machine's configuration, yet sit in `/etc`: `/etc/timezones` (the city
+list, read by the kernel's clock and Settings), `/etc/locales` (the
+regional format rows libc's `locale.c` reads) and `/etc/sysusers.conf`
+(the system accounts `/bin/owners` adds at boot). In `/etc` an update
+replaces each only while it is unedited (dpkg's conffile rule) and
+`remote.py flash` never does. Linux keeps the first two as
+`/usr/share/zoneinfo` and `/usr/share/i18n/locales`, and systemd's
+sysusers reads `/usr/lib/sysusers.d` with `/etc/sysusers.d` overriding
+by file name. The SaunaOS version: each moves under `/usr/share`, its
+readers look in `/etc` first for a machine's own copy or additions. Check
+the kernel's reader of `/etc/timezones` (ring 0 reads it, so the path is
+in `kernel/`), libc's `LOCALES_DB`, `owners`, the sandboxes that unveil
+them (`webcontent` unveils `/etc/locales`) and `filesystem-layout.md`.
+
+
 ## Runtime + interop
 
 **Items, in full.**

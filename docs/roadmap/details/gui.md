@@ -243,6 +243,22 @@ work is a panel that hosts their controls (the sliders already live in
 `tray_slider_popup.c`) plus a tray item that stands for several; the
 styles themselves need nothing.
 
+### Cursor themes as one file per shape holding every scale -- Xcursor's and Windows `.cur`'s shape
+
+Put on the roadmap 2026-12-16, after the settings declarations became a
+file per namespace (c4afee64b), as the next pile of small files. A theme
+under `data/cursors/<theme>/` is a descriptor per shape plus a QOI image
+per scale (1x, 1.25x, 1.5x, 1.75x, 2x, 3x) -- seven files a shape, 91 a
+theme, 546 for the six shipped (2026-12-16), each under a 4 KiB block.
+Xcursor stores ONE file per shape with every size inside (the loader
+picks the nearest), and a Windows `.cur`/`.ani` likewise holds several
+sizes; neither has a file per size. The SaunaOS shape would be the
+descriptor's keys and the scales' images in one file per shape (or one
+per theme, if nothing ever loads a single shape alone). Touches
+`tools/gen/gen_cursors.py`, the reader the WM and Settings' gallery share
+(`toywm/cursor_theme.c`, `base/ucursor`), `check_layout.py`'s staged
+source, and a theme loading in a handful of opens instead of 91.
+
 ### Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's
 
 Put on the roadmap 2026-10-06 (not scheduled). Each window carries a desktop number (or "all"),

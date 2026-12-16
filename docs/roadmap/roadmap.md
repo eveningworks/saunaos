@@ -26,20 +26,20 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 
 | Area | Open | Done |
 |---|---:|---:|
-| [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 1 | 102 |
+| [Phase 1 -- the system runs itself](#phase-1----the-system-runs-itself) | 2 | 102 |
 | [Phase 2 -- memory](#phase-2----memory) | 10 | 29 |
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
-| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 45 | 88 |
+| [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
 | [Storage](#storage) | 96 | 86 |
-| [The GUI](#the-gui) | 258 | 390 |
+| [The GUI](#the-gui) | 259 | 390 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **685** | **1117** |
+| **Total** | **688** | **1117** |
 <!-- END at-a-glance -->
 
 
@@ -60,6 +60,8 @@ and job control is what a terminal on that TTY makes possible.
 
 ### Init & service supervision
 **Needs:** nothing outstanding for stage 2 (a TARGET setting); stages 0 and 1 are done.
+
+- [ ] Service descriptors under `/usr/share/services`; `/etc/services.d` only on/off and key overrides -- systemd's `.wants` and drop-ins
 
 *14 done -- [roadmap-done.md](roadmap-done.md#init--service-supervision)*
 
@@ -194,6 +196,7 @@ everything libc-shaped is waiting on it. Full plan and staging:
 - [ ] `wintest` made non-modal
 - [ ] Bind a shortcut to an ARBITRARY command, not just a named action -- a second mechanism beside the registry
 - [ ] A compiled index of `/usr/share/settings`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled`
+- [ ] `timezones`, `locales`, `sysusers.conf` into `/usr/share`, `/etc` keeping overrides -- Linux's zoneinfo, i18n, sysusers.d
 - [ ] Terminal tabs past the strip's width run off its right edge -- a scrolling strip (Ctrl+PgUp/PgDn still reach them)
 - [ ] `madvise(MADV_DONTNEED)`, and `MAP_FIXED` over a reservation -- how a JS engine gives memory back (FIXED is -EEXIST)
 - [ ] Signal dispositions shared by a thread group, as POSIX has them -- per thread here, inherited at create
@@ -565,6 +568,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 - [ ] Dropdown lists sized to the room they have -- `uui_dropdown` scrolls past six rows; Qt shows 10, Windows 11 about 20
 - [ ] Per-size icon art (freedesktop's `16x16/`, `48x48/`), if one 64px master ever looks mushy at menu-row size
 - [ ] A switchable icon theme, the way cursor themes switch -- needs a second set of artwork first
+- [ ] Cursor themes as one file per shape holding every scale -- Xcursor's and Windows `.cur`'s shape
 - [ ] An animated busy pointer -- the colour themes' `wait` ring is one still frame; frames need a format key and a WM tick
 - [ ] The calendar, the remote-activity flyout, taskbar peek and dropdown lists on the flyout card / glass
 - [ ] Remember where the floating on-screen keyboard was put, and whether it was docked

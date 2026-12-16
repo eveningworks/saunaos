@@ -24,6 +24,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 
 ## Phase 1 -- the system runs itself -- [details/phase-1.md](details/phase-1.md)
 
+- Service descriptors under `/usr/share/services`; `/etc/services.d` only on/off and key overrides -- systemd's `.wants` and drop-ins -- [details/phase-1.md](details/phase-1.md)
 
 ## Phase 2 -- memory -- [details/phase-2.md](details/phase-2.md)
 
@@ -48,6 +49,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 - A scripting language -- [details/phase-4.md](details/phase-4.md)
 - POSIX compatibility -- [details/phase-4.md](details/phase-4.md)
 - A compiled index of `/usr/share/settings`, so a new process does not parse every declaration -- GSettings' `gschemas.compiled` -- [details/phase-4.md](details/phase-4.md)
+- `timezones`, `locales`, `sysusers.conf` into `/usr/share`, `/etc` keeping overrides -- Linux's zoneinfo, i18n, sysusers.d -- [details/phase-4.md](details/phase-4.md)
 - Runtime + interop -- [details/phase-4.md](details/phase-4.md)
 - Dynamic linking / shared libraries -- [details/phase-4.md](details/phase-4.md)
 - UTF-8 migration -- [details/phase-4.md](details/phase-4.md)
@@ -100,6 +102,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 
 - A faster GUI suite -- [details/gui.md](details/gui.md)
 - Desktop visual polish -- [details/gui.md](details/gui.md)
+- Cursor themes as one file per shape holding every scale -- Xcursor's and Windows `.cur`'s shape -- [details/gui.md](details/gui.md)
 - Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's -- [details/gui.md](details/gui.md)
 - Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere -- [details/gui.md](details/gui.md)
 - Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker -- [details/gui.md](details/gui.md)
