@@ -312,6 +312,15 @@ void wc_window_flush(void) {
     if (g_url_dirty) wc_send_str(WV_URL, gw->url);
     if (g_title_dirty) wc_send_str(WV_TITLE, gw->title);
     g_url_dirty = g_title_dirty = 0;
+    // The site BEFORE the state: the app may draw between two records,
+    // and a page it is told has loaded must already carry its lock.
+    static struct wv_site site;   // 600 bytes: off the ring-3 frame
+    wc_site_get(gw, &site);
+    if (!g_site_valid || memcmp(&site, &g_sent_site, sizeof site)) {
+        g_sent_site = site;
+        g_site_valid = 1;
+        wc_send(WV_SITE, &site, sizeof site);
+    }
     struct wv_state st;
     memset(&st, 0, sizeof st);
     st.loading = gw->loading;
@@ -337,13 +346,6 @@ void wc_window_flush(void) {
     if (g_links_dirty && !gw->loading && gw->bw && !g_await_ack) {
         g_links_dirty = 0;
         send_links(gw);
-    }
-    static struct wv_site site;   // 600 bytes: off the ring-3 frame
-    wc_site_get(gw, &site);
-    if (!g_site_valid || memcmp(&site, &g_sent_site, sizeof site)) {
-        g_sent_site = site;
-        g_site_valid = 1;
-        wc_send(WV_SITE, &site, sizeof site);
     }
 }
 
