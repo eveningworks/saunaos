@@ -588,7 +588,7 @@ The desktop is in ring 3 already. These are what it still lacks.
 
 **Needs:** nothing. Collected 2026-12-15 against Windows 11 and KDE; not yet picked. Lock in Start, virtual desktops and Night light are already listed (Users and privilege; Desktop visual polish).
 
-**Status (2026-12-15; `tray:`, `start:`, `taskbar:`):** last shipped: the Show-desktop strip, Super+D and Super+1..9 with numbers while Super is held; before it Start search with settings and sums, and Lock in Start. Next, picked 2026-12-15 from mockups: picture choices for Settings' Start and taskbar layouts (a toolkit widget).
+**Status (2026-12-16; `tray:`, `start:`, `taskbar:`):** last shipped: picture cards for Settings' taskbar and Start layouts -- the existing gallery widget with six new painters (`set_preview.c`); before it the Show-desktop strip, Super+D and Super+1..9 with numbers while Super is held. Next: not picked -- the items below.
 
 - [ ] Super+A and Super+N open Quick Settings and the notifications -- Windows' keys
 - [ ] Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker

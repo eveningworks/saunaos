@@ -681,6 +681,285 @@ static void corners_tile(struct ugfx_surface *s, int i, int x, int y, int w, int
         ugfx_fill_rect(s, px + ch / 2, py + 4 + k * ch, pw / 2, 3, UTHEME_BORDER);
 }
 
+// --- Desktop > Taskbar and Start: the panel in miniature -------------------
+//
+// Each card varies ITS setting and draws the rest of the panel as staged
+// on the page, so the button-position card shows icon buttons once Icons
+// is picked -- bar Combine, labelled always, as a group is told by its
+// "(2)". Real app icons; the sizes are fractions of the font, not the
+// taskbar's pixels -- a 1920-wide strip does not fit a card.
+
+struct mini_btn { const char *icon, *label; int count; };   // count 0: pinned, no window
+
+struct mini_tb {
+    const char *start;              // desktop.start.button's word
+    int start_center, align_center, labelled;
+    int start_lit;                  // its menu open
+    const struct mini_btn *btn;
+    int n, active;                  // active: the focused window's button, or -1
+};
+
+static int staged_is(const char *name, const char *word) {
+    char v[SETTING_ABI_VALUE_MAX];
+    return !strcmp(page_value(name, v, sizeof v), word);
+}
+
+static void mini_tb_staged(struct mini_tb *t) {
+    static char start[16];
+    page_value("desktop.start.button", start, sizeof start);
+    t->start = start[0] ? start : "icon";
+    t->start_center = staged_is("desktop.start.position", "center");
+    t->align_center = staged_is("desktop.taskbar.align", "center");
+    t->labelled = !staged_is("desktop.taskbar.buttons", "icons");
+}
+
+// The desktop's colour over [x, x+w) x [y, y+h), rounded at the card's
+// corners, with the taskbar strip along its bottom; returns the strip's top.
+static int mini_tb_strip(struct ugfx_surface *s, int x, int y, int w, int h, int bar) {
+    int r = ugfx_char_h() / 3;
+    uui_fill_round_rect(s, x, y, w, h, r, desktop_colour());
+    uui_fill_round_rect(s, x, y + h - bar, w, bar, r, MINI_TASKBAR);
+    ugfx_fill_rect(s, x, y + h - bar, w, bar - r, MINI_TASKBAR);
+    return y + h - bar;
+}
+
+static int mini_label(const struct mini_btn *b, char *buf, int cap) {
+    if (b->count > 1) snprintf(buf, (size_t)cap, "%s (%d)", b->label, b->count);
+    else snprintf(buf, (size_t)cap, "%s", b->label);
+    return ugfx_text_width(buf);
+}
+
+// The strip's Start button and window buttons, laid out as wm_taskbar.c's
+// taskbar_layout() does: labelled buttons shrink before they overflow, and
+// a centred Start leads the centred group.
+static void mini_tb_draw(struct ugfx_surface *s, int x, int y, int w, int bar, const struct mini_tb *t) {
+    int ch = ugfx_char_h(), pad = ch / 4, ip = bar - ch / 2 - pad, gap = pad;
+    if (ip < 8) ip = 8;
+    int ic = strcmp(t->start, "text") != 0, tx = strcmp(t->start, "icon") != 0;
+    int tw = ugfx_text_width("Start");
+    int sw = tx ? ch + (ic ? ip + pad : 0) + tw : bar;   // the mark alone is a square
+    char label[48];
+    int natural = ch * 7, bw[8], n = t->n < 8 ? t->n : 8, row = 0;
+    for (int k = 0; k < n; k++) {
+        int lab = t->labelled && t->btn[k].count;
+        bw[k] = lab ? ip + 3 * pad + mini_label(&t->btn[k], label, sizeof label) : bar;
+        if (lab && bw[k] > natural) bw[k] = natural;
+        row += bw[k] + (k ? gap : 0);
+    }
+    int lo = x + pad + sw + gap, avail = x + w - pad - lo;
+    if (row > avail && n) {   // labelled buttons shrink, as the real strip's do
+        int fixed = (n - 1) * gap, flex = 0;
+        for (int k = 0; k < n; k++) {
+            if (t->labelled && t->btn[k].count) flex += bw[k];
+            else fixed += bw[k];
+        }
+        row = (n - 1) * gap;
+        for (int k = 0; k < n; k++) {
+            if (t->labelled && t->btn[k].count && flex > 0) bw[k] = bw[k] * (avail - fixed) / flex;
+            if (bw[k] < bar) bw[k] = bar;
+            row += bw[k];
+        }
+    }
+    int sx = x + pad, bx = lo;
+    if (t->start_center) {
+        sx = x + (w - (sw + gap + row)) / 2;
+        if (sx < x + pad) sx = x + pad;
+        bx = sx + sw + gap;
+    } else if (t->align_center) {
+        bx = x + (w - row) / 2;
+        if (bx < lo) bx = lo;
+    }
+    // Start.
+    int iy = y + (bar - ip) / 2, ty = y + (bar - ch) / 2;
+    uint32_t lit = ugfx_blend(MINI_TASKBAR, 0xFFFFFF, 44);
+    if (t->start_lit) uui_fill_round_rect(s, sx, y + pad, sw, bar - 2 * pad, ch / 4, lit);
+    int cx = sx + (tx ? ch / 2 : (sw - ip) / 2);
+    if (ic) {
+        const struct uimg *im = icon_get("start", ip);   // toywm's START_ICON
+        if (im) ugfx_blit_alpha(s, cx, iy, im->w, im->h, im->px, im->w);
+        cx += ip + pad;
+    }
+    if (tx) ugfx_draw_string_clipped(s, cx, ty, sx + sw - cx, "Start", 0xFFFFFF, UGFX_TRANSPARENT);
+    // The window buttons: the focused one lit, each with its running line.
+    for (int k = 0; k < n; k++) {
+        int by = y + pad, bh = bar - 2 * pad;
+        if (!t->btn[k].count) {   // pinned: its icon alone
+            const struct uimg *im = icon_get(t->btn[k].icon, ip);
+            if (im) ugfx_blit_alpha(s, bx + (bw[k] - ip) / 2, iy, im->w, im->h, im->px, im->w);
+            bx += bw[k] + gap;
+            continue;
+        }
+        if (k == t->active) uui_fill_round_rect(s, bx, by, bw[k], bh, ch / 4, lit);
+        int line = k == t->active ? bw[k] / 3 : bw[k] / 6;
+        ugfx_fill_rect(s, bx + (bw[k] - line) / 2, by + bh - 2, line, 2,
+                       k == t->active ? UTHEME_ACCENT : ugfx_blend(MINI_TASKBAR, 0xFFFFFF, 140));
+        const struct uimg *im = icon_get(t->btn[k].icon, ip);
+        int ix = t->labelled ? bx + pad : bx + (bw[k] - ip) / 2;
+        if (im && ix + ip <= bx + bw[k]) ugfx_blit_alpha(s, ix, iy, im->w, im->h, im->px, im->w);
+        if (t->labelled) {
+            mini_label(&t->btn[k], label, sizeof label);
+            int lx = ix + ip + pad;
+            if (lx < bx + bw[k] - pad)
+                ugfx_draw_string_elided(s, lx, ty, bx + bw[k] - pad - lx, label, 0xFFFFFF, UGFX_TRANSPARENT);
+        }
+        bx += bw[k] + gap;
+    }
+}
+
+static const struct mini_btn MINI_THREE[] = {
+    { "files", "Files", 0 }, { "notepad", "Notepad", 1 }, { "browser", "Browser", 1 },
+};
+// Where a card is about WHERE things sit, one window: a narrow card has
+// no room to centre three, and a centred row that meets Start draws Left.
+static const struct mini_btn MINI_TWO[] = { { "files", "Files", 0 }, { "notepad", "Notepad", 1 } };
+
+// One desktop with its taskbar, over the whole tile.
+static void mini_tb_tile(struct ugfx_surface *s, int x, int y, int w, int h, const struct mini_tb *t) {
+    int bar = ugfx_char_h() * 2;
+    if (bar > h / 2) bar = h / 2;
+    int top = mini_tb_strip(s, x, y, w, h, bar);
+    mini_tb_draw(s, x, top, w, bar, t);
+}
+
+// desktop.taskbar.buttons: labelled, or icons alone.
+static void tbbuttons_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    struct mini_tb t = { .btn = MINI_THREE, .n = 3, .active = 1 };
+    mini_tb_staged(&t);
+    t.labelled = strcmp(choice_word(ctx, i), "icons") != 0;
+    mini_tb_tile(s, x, y, w, h, &t);
+}
+
+// desktop.taskbar.align: the window buttons after Start, or centred. It
+// means something only with Start at the left (its Requires=), so Start
+// is drawn there whatever is staged.
+static void tbalign_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    struct mini_tb t = { .btn = MINI_TWO, .n = 2, .active = 1 };
+    mini_tb_staged(&t);
+    t.start_center = 0;
+    t.align_center = !strcmp(choice_word(ctx, i), "center");
+    mini_tb_tile(s, x, y, w, h, &t);
+}
+
+// desktop.taskbar.combine: two desktops, two Notepads over four windows. Always
+// groups both, Never neither, When full only the crowded one.
+static void tbcombine_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    static const struct mini_btn FEW[] = { { "notepad", "Notepad", 1 }, { "notepad", "Notepad", 1 } };
+    static const struct mini_btn FEW_G[] = { { "notepad", "Notepad", 2 } };
+    static const struct mini_btn MANY[] = {
+        { "notepad", "Notepad", 1 }, { "notepad", "Notepad", 1 },
+        { "browser", "Browser", 1 }, { "browser", "Browser", 1 },
+    };
+    static const struct mini_btn MANY_G[] = { { "notepad", "Notepad", 2 }, { "browser", "Browser", 2 } };
+    const char *c = choice_word(ctx, i);
+    int g_few = !strcmp(c, "always"), g_many = strcmp(c, "never") != 0;
+    int ch = ugfx_char_h(), gap = ch / 3, half = (h - gap) / 2;
+    int bar = ch * 2 > half * 2 / 3 ? half * 2 / 3 : ch * 2;
+    struct mini_tb t = { 0 };
+    mini_tb_staged(&t);
+    t.labelled = 1;   // a group is told by its "(2)"
+    t.btn = g_few ? FEW_G : FEW;
+    t.n = g_few ? 1 : 2;
+    t.active = 0;
+    mini_tb_draw(s, x, mini_tb_strip(s, x, y, w, half, bar), w, bar, &t);
+    t.btn = g_many ? MANY_G : MANY;
+    t.n = g_many ? 2 : 4;
+    int y2 = y + h - half;
+    mini_tb_draw(s, x, mini_tb_strip(s, x, y2, w, half, bar), w, bar, &t);
+}
+
+// desktop.start.button: text, the mark, or both.
+static void startbutton_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    struct mini_tb t = { .btn = MINI_TWO, .n = 2, .active = 1 };
+    mini_tb_staged(&t);
+    t.start = choice_word(ctx, i);
+    mini_tb_tile(s, x, y, w, h, &t);
+}
+
+// desktop.start.position: at the left edge, or leading the centred buttons.
+// While Start is centred the button position reads its Otherwise= `center`,
+// not what it will be back at; Left then draws its default, after Start.
+static void startpos_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    struct mini_tb t = { .btn = MINI_TWO, .n = 2, .active = 1 };
+    mini_tb_staged(&t);
+    if (t.start_center) t.align_center = 0;
+    t.start_center = !strcmp(choice_word(ctx, i), "center");
+    mini_tb_tile(s, x, y, w, h, &t);
+}
+
+// desktop.start.list: the menu open over the taskbar -- the folder rail,
+// then the apps as start_menu.c lays them out: Detailed a row with the
+// Comment= line under the name, Compact one line, Grid icons over names.
+static void startlist_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
+    static const struct { const char *icon, *name, *desc; } APP[] = {
+        { "calculator", "Calculator", "Arithmetic, with a keypad and a keyboard" },
+        { "charmap", "Character Map", "Find any character the fonts have" },
+        { "files", "File Manager", "Browse, copy and rename what is on the disk" },
+        { "notepad", "Notepad", "Writes and edits plain text files" },
+        { "terminal", "Terminal", "A shell in a window" },
+        { "browser", "Web Browser", "Websites and local pages" },
+    };
+    const int napps = (int)(sizeof APP / sizeof APP[0]);
+    const char *c = choice_word(ctx, i);
+    int ch = ugfx_char_h(), bar = ch * 2;
+    struct mini_tb t = { .btn = MINI_THREE, .n = 0, .active = -1, .start_lit = 1 };
+    mini_tb_staged(&t);
+    int top = mini_tb_strip(s, x, y, w, h, bar);
+    mini_tb_draw(s, x, top, w, bar, &t);
+    // The card: over the Start button's side, as tall as the desktop allows.
+    int r = utheme_radius(UTHEME_R_POPUP), mx = x + ch / 2, my = y + ch / 2;
+    int mw = w - ch, mh = top - my - ch / 3;
+    uint32_t bg = uui_popup_bg(), fg = UTHEME_TEXT, dim = ugfx_blend(fg, bg, 140);
+    for (int k = 3; k >= 1; k--)
+        uui_glass_round_rect(s, mx + 2 - k, my + 3 - k, mw + 2 * k, mh + 2 * k, r + k, 0, 55, 0);
+    uui_fill_round_rect(s, mx, my, mw, mh, r, bg);
+    uui_stroke_round_rect(s, mx, my, mw, mh, r, uui_popup_border());
+    // The search field across the top, then the rail: four folders, All
+    // Apps open, on the rail's own tint.
+    int pad = ch / 3, fs = ch, rail = mw / 4, head = ch + 2 * pad;
+    uui_stroke_round_rect(s, mx + pad, my + pad, mw - 2 * pad, ch, ch / 3, uui_popup_border());
+    ugfx_fill_rect(s, mx + 1, my + head, mw - 2, 1, UTHEME_SEPARATOR);
+    ugfx_fill_rect(s, mx + 1, my + head + 1, rail - 1, mh - head - r - 1, ugfx_blend(bg, fg, 10));
+    my += head;
+    mh -= head;
+    static const char *const CAT[] = { "cat-favourites", "cat-recent", "cat-all", "cat-system" };
+    for (int k = 0; k < 4 && my + pad + (k + 1) * (fs + pad) <= my + mh; k++) {
+        int ry = my + pad + k * (fs + pad);
+        if (k == 2) uui_fill_round_rect(s, mx + pad / 2, ry - pad / 2, rail - pad, fs + pad, ch / 4, UTHEME_SELECTION);
+        const struct uimg *im = icon_get(CAT[k], fs);
+        if (im) ugfx_blit_alpha(s, mx + pad, ry, im->w, im->h, im->px, im->w);
+        ugfx_fill_rect(s, mx + pad * 2 + fs, ry + fs / 2 - 1, rail - fs - pad * 4, 3, ugfx_blend(fg, bg, 150));
+    }
+    ugfx_fill_rect(s, mx + rail, my + pad, 1, mh - 2 * pad, UTHEME_SEPARATOR);
+    int px = mx + rail + pad, pw = mw - rail - 2 * pad, py = my + pad, bottom = my + mh - pad;
+    if (!strcmp(c, "grid")) {
+        int gi = ch * 2, cols = pw / (ch * 4) < 1 ? 1 : pw / (ch * 4), cw = pw / cols;
+        int rh = gi + ch + pad;
+        for (int k = 0; k < napps && py + (k / cols + 1) * rh <= bottom; k++) {
+            int cx = px + (k % cols) * cw, cy = py + (k / cols) * rh;
+            const struct uimg *im = icon_get(APP[k].icon, gi);
+            if (im) ugfx_blit_alpha(s, cx + (cw - gi) / 2, cy, im->w, im->h, im->px, im->w);
+            int nw = ugfx_text_width(APP[k].name);
+            ugfx_draw_string_elided(s, cx + (nw < cw ? (cw - nw) / 2 : 0), cy + gi + 2, cw, APP[k].name, fg, bg);
+        }
+        return;
+    }
+    int detailed = strcmp(c, "compact") != 0;
+    int ai = detailed ? ch * 2 : ch + pad, rh = detailed ? ch * 5 / 2 : ch + pad * 2;
+    for (int k = 0; k < napps && py + (k + 1) * rh <= bottom; k++) {
+        int ry = py + k * rh;
+        const struct uimg *im = icon_get(APP[k].icon, ai);
+        if (im) ugfx_blit_alpha(s, px, ry + (rh - ai) / 2, im->w, im->h, im->px, im->w);
+        int lx = px + ai + pad * 2, lw = px + pw - lx;
+        if (detailed) {
+            int ny = ry + (rh - 2 * ch) / 2;
+            ugfx_draw_string_elided(s, lx, ny, lw, APP[k].name, fg, bg);
+            ugfx_draw_string_elided(s, lx, ny + ch, lw, APP[k].desc, dim, bg);
+        } else {
+            ugfx_draw_string_elided(s, lx, ry + (rh - ch) / 2, lw, APP[k].name, fg, bg);
+        }
+    }
+}
+
 // --- Appearance > Transparency's sample (mockup T1) ---------------------
 //
 // The taskbar, Start, a menu and a window over the wallpaper, each at the
@@ -698,11 +977,6 @@ static int stage_pct(const char *name, int dflt) {
     const char *s = page_value(name, v, sizeof v);
     int p = s[0] ? atoi(s) : dflt;
     return p < 1 ? dflt : p > 100 ? 100 : p;
-}
-
-static int stage_is(const char *name, const char *word) {
-    char v[SETTING_ABI_VALUE_MAX];
-    return !strcmp(page_value(name, v, sizeof v), word);
 }
 
 static void glass_pane(struct ugfx_surface *s, int x, int y, int w, int h, int r,
@@ -724,7 +998,7 @@ void preview_glass(struct ugfx_surface *s, int x, int y, int w, int h) {
         g_glass_w = g_glass_buf ? s->w : 0;
         g_glass_h = g_glass_buf ? s->h : 0;
     }
-    int on = stage_is("desktop.transparency", "on");
+    int on = staged_is("desktop.transparency", "on");
     static const char *const PCT[] = { "desktop.transparency.taskbar", "desktop.transparency.start",
                                        "desktop.transparency.menus",
                                        "desktop.transparency.window.opacity" };
@@ -736,11 +1010,11 @@ void preview_glass(struct ugfx_surface *s, int x, int y, int w, int h) {
     int a[4], fr[4];
     for (int k = 0; k < 4; k++) {
         a[k] = on ? stage_pct(PCT[k], DFLT[k]) * 255 / 100 : 255;
-        fr[k] = !stage_is(KIND[k], "clear");
+        fr[k] = !staged_is(KIND[k], "clear");
     }
-    int wins_title = on && (stage_is("desktop.transparency.windows", "titlebars") ||
-                            stage_is("desktop.transparency.windows", "all"));
-    int wins_body = on && stage_is("desktop.transparency.windows", "all");
+    int wins_title = on && (staged_is("desktop.transparency.windows", "titlebars") ||
+                            staged_is("desktop.transparency.windows", "all"));
+    int wins_body = on && staged_is("desktop.transparency.windows", "all");
 
     int ch = ugfx_char_h(), r = utheme_radius(UTHEME_R_POPUP);
     desktop_backdrop(s, &g_pv_glass, 0, x, y, w, h);
@@ -806,6 +1080,12 @@ static const struct {
     { "iconsize", iconsize_tile },
     { "menuspacing", menuspacing_tile },
     { "corners", corners_tile },
+    { "tbbuttons", tbbuttons_tile },
+    { "tbalign", tbalign_tile },
+    { "tbcombine", tbcombine_tile },
+    { "startbutton", startbutton_tile },
+    { "startpos", startpos_tile },
+    { "startlist", startlist_tile },
 };
 
 void preview_attach(struct slot *sl, int idx) {
@@ -834,6 +1114,14 @@ void preview_attach(struct slot *sl, int idx) {
     if (!strcmp(word, "iconsize")) sl->gallery.tile_h = ICONS_TILE_H;
     if (!strcmp(word, "menuspacing")) sl->gallery.tile_h = ch * 9;
     if (!strcmp(word, "corners")) { sl->gallery.min_w = ch * 8; sl->gallery.tile_h = ch * 6; }
+    // The panel's cards: a strip wide enough for three labelled buttons;
+    // Combine stacks two desktops, the app list holds a menu.
+    if (!strncmp(word, "tb", 2) || !strncmp(word, "start", 5)) {
+        sl->gallery.min_w = ch * 16;
+        sl->gallery.tile_h = ch * 5;
+    }
+    if (!strcmp(word, "tbcombine")) sl->gallery.tile_h = ch * 7;
+    if (!strcmp(word, "startlist")) sl->gallery.tile_h = ch * 12;
     if (!strcmp(word, "placement")) {
         struct query_display d;
         memset(&d, 0, sizeof d);

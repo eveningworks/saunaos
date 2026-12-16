@@ -2251,36 +2251,39 @@ def main():
           (len(pages_in(opened[0])) if opened else 0),
           f"{[m.group(0) for m in filt][-1:]}, open {opened}, {len(now)} rows")
 
-    # A DISABLED SEGMENTED CONTROL STILL SHOWS ITS CHOICE. Button position
-    # is unavailable while Start is centred (its declaration Requires= a
-    # left Start, and reads `center` meanwhile); uui_segmented drew the
-    # chosen segment's label in its own fill colour, a blank grey box --
-    # found on the laptop, the first time any segmented control was
-    # disabled while showing a choice.
+    # A DISABLED SEGMENTED CONTROL STILL SHOWS ITS CHOICE. Menu glass is
+    # unavailable while Transparency effects are off (its declaration
+    # Requires= them on); uui_segmented drew the chosen segment's label in
+    # its own fill colour, a blank grey box -- found on the laptop, the
+    # first time any segmented control was disabled while showing a choice.
+    # Wallpaper, the LAST and longest label, is chosen, so the control's
+    # right third lies inside its segment whatever the snug widths are.
     # WAIT FOR THE APP'S REFRESH, never a sleep: it rebuilds the sidebar,
     # which can move its scroll position, and a row aimed at through the
     # position from before lands on its neighbour.
     mark = len(drain(dbg))
-    dbg.send("sh config set desktop.start.position center")
+    dbg.send("sh config set desktop.transparency off")
+    dbg.send("sh config set desktop.transparency.menus.glass wallpaper")
     wait_refresh(dbg, mark)
-    tb_page = select_page("Taskbar")
-    if tb_page:
-        ctl = controls(dbg, 0).get("desktop.taskbar.align")
+    tr_page = select_page("Transparency")
+    if tr_page:
+        ctl = controls(dbg, 0).get("desktop.transparency.menus.glass")
         if ctl:
-            ctl = reveal("desktop.taskbar.align", ctl)
+            ctl = reveal("desktop.transparency.menus.glass", ctl)
         if ctl and ctl["kind"] == "segmented":
-            half = ctl["w"] // 2            # Left | Centre: Centre is the second
-            rect = (cx + ctl["x"] + half + 4, cy + ctl["y"] + 3, half - 8, ctl["h"] - 6)
+            third = ctl["w"] // 3
+            rect = (cx + ctl["x"] + ctl["w"] - third + 4, cy + ctl["y"] + 3, third - 8, ctl["h"] - 6)
             shot = os.path.join(tempfile.mkdtemp(prefix="settings_seg_"), "seg.png")
             ink, _ = crop_ink(qmp, shot, rect)
             check("a disabled segmented control still shows its chosen label",
-                  tb_page["disabled"] >= 1 and ink > 20,
-                  f"ink {ink} in {rect}, page {tb_page}")
+                  tr_page["disabled"] >= 1 and ink > 20,
+                  f"ink {ink} in {rect}, page {tr_page}")
         else:
-            check("the Taskbar page has Button position as a segmented control", False,
+            check("the Transparency page has Menu glass as a segmented control", False,
                   f"{ctl}")
     mark = len(drain(dbg))
-    dbg.send("sh config unset desktop.start.position")
+    dbg.send("sh config unset desktop.transparency.menus.glass")
+    dbg.send("sh config unset desktop.transparency")
     wait_refresh(dbg, mark)
 
     # A PAGE WITH A CHANGE STAYS LISTED under a filter that excludes it:

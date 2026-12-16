@@ -61,6 +61,13 @@ sample, the format labels):
  15. the Date dropdown's "Region default" names today's date as the
      region writes it, matching the preview line.
 
+THE PANEL (Desktop > Taskbar and Start, `Preview=tbbuttons`, `tbalign`,
+`tbcombine`, `startbutton`, `startpos`, `startlist`):
+ 16. all six are galleries, every card with a taskbar strip; Labelled's
+     strip carries the names and Icons' does not; Centre's buttons sit
+     right of Left's; a centred Start is centred; Start's Both draws more
+     than Text or Icon; no two Combine or App list cards draw alike.
+
 POSITIVE CONTROL, run when this was written: the cursor painter drawing
 the backdrop and no shapes (`if (!c->loaded) continue;` made
 unconditional) -> check 2's "amber ink" goes red and nothing else does.
@@ -68,7 +75,7 @@ unconditional) -> check 2's "amber ink" goes red and nothing else does.
 
 RUNNER = {
     "name": "galleryset",
-    "covers": "System Settings' galleries: cursor themes (stage, apply), the font faces, the window miniatures, the Screen monitor",
+    "covers": "System Settings' galleries: cursor themes (stage, apply), the font faces, the window miniatures, the Screen monitor, the taskbar and Start miniatures",
 }
 
 
@@ -563,6 +570,138 @@ def crop_pixels(img, b):
     return [img.getpixel((x, y)) for y in range(b["y"], b["y"] + b["h"]) for x in range(b["x"], b["x"] + b["w"])]
 
 
+TASKBAR = (31, 37, 46)   # the miniature's taskbar: set_preview.c's MINI_TASKBAR
+
+
+def strip_box(img, b):
+    """The bounding box of a card's taskbar colour: the strip, or for
+    Combine both strips and the desktop between them."""
+    xs, ys = [], []
+    for y in range(b["y"], b["y"] + b["h"] + b["h"] // 2):
+        for x in range(b["x"], b["x"] + b["w"]):
+            if img.getpixel((x, y)) == TASKBAR:
+                xs.append(x)
+                ys.append(y)
+    if not xs:
+        return None
+    return {"x": min(xs), "y": min(ys), "w": max(xs) - min(xs) + 1, "h": max(ys) - min(ys) + 1}
+
+
+def strip_ink(img, sb):
+    """What the strip draws on itself: (count, centroid x as a fraction of
+    its width, count of near-white pixels -- labels and the Start mark)."""
+    n = white = 0
+    sx = 0
+    for y in range(sb["y"], sb["y"] + sb["h"]):
+        for x in range(sb["x"], sb["x"] + sb["w"]):
+            p = img.getpixel((x, y))
+            # Bright only: the focused button's grey fill is not ink, and
+            # would pull the centroid to wherever that one button sits.
+            if max(p) > 120:
+                n += 1
+                sx += x - sb["x"]
+                white += min(p) > 200
+    return n, (sx / n / sb["w"]) if n else -1.0, white
+
+
+def differ(img, a, b):
+    """Pixels that differ between two equal-sized boxes."""
+    w, h = min(a["w"], b["w"]), min(a["h"], b["h"])
+    pa = crop_pixels(img, {"x": a["x"], "y": a["y"], "w": w, "h": h})
+    pb = crop_pixels(img, {"x": b["x"], "y": b["y"], "w": w, "h": h})
+    return sum(1 for u, v in zip(pa, pb) if u != v)
+
+
+def run_panel(dbg, qmp, tmp, res):
+    """Desktop > Taskbar and Start (Preview=tbbuttons, tbalign, tbcombine,
+    startbutton, startpos, startlist): the panel in miniature, each card
+    asserted on what its strip draws against its sibling drawn the other
+    way -- a painter that ignores its choice draws siblings alike."""
+    pages = [
+        ("desktop.taskbar.buttons", {
+            "desktop.taskbar.buttons": {"Labelled", "Icons"},
+            "desktop.taskbar.align": {"Left", "Centre"},
+            "desktop.taskbar.combine": {"Always", "When full", "Never"}}),
+        ("desktop.start.button", {
+            "desktop.start.button": {"Text", "Icon", "Both"},
+            "desktop.start.position": {"Left", "Centre"},
+            "desktop.start.list": {"Detailed", "Compact", "Grid"}}),
+    ]
+    found = {}
+    dbg.send("sh config set desktop.layout_log on")   # the card reports
+    try:
+        panel_cards(dbg, qmp, tmp, res, pages, found)
+    finally:
+        dbg.send("sh config set desktop.layout_log off")
+    panel_checks(res, found)
+
+
+def panel_cards(dbg, qmp, tmp, res, pages, found):
+    for first, want in pages:
+        win, got = open_page(dbg, first, want, list(want))
+        if not win:
+            res.check(f"Settings opens on {first}'s page", False)
+            continue
+        ox, oy = win["content"]["x"], win["content"]["y"]
+        for key, names in want.items():
+            # The LATEST report: an earlier key's wheel has moved the page.
+            cards = gallery_cards(dbg.logs(clear=False), key) or got.get(key) or {}
+            last = sorted(names)[-1]
+            # The page opens at its top; a gallery further down is wheeled to.
+            if not names <= set(cards) or any(c["y"] < 0 or c["y"] + c["h"] > win["content"]["h"]
+                                               for c in cards.values()):
+                cards = scroll_to(dbg, qmp, win, key, last)
+            if not res.check(f"{key} is a gallery of {len(names)}", names <= set(cards),
+                             f"{sorted(cards)}"):
+                continue
+            img, cards = settled_shot(dbg, qmp, win, tmp, key + ".png", key, cards)
+            boxes = {n: card_box(cards[n], ox, oy) for n in names}
+            strips = {n: strip_box(img, boxes[n]) for n in names}
+            if not res.check(f"...every {key} card draws a taskbar strip", all(strips.values()),
+                             f"{strips}"):
+                continue
+            found[key] = (img, boxes, strips)
+
+
+def panel_checks(res, found):
+    def ink(key, name):
+        img, _, strips = found[key]
+        return strip_ink(img, strips[name])
+
+    if "desktop.taskbar.buttons" in found:
+        lab, ico = ink("desktop.taskbar.buttons", "Labelled"), ink("desktop.taskbar.buttons", "Icons")
+        res.check("Labelled's strip carries the window names and Icons' does not",
+                  lab[2] > ico[2] * 2 and ico[0] > 0, f"white px labelled {lab[2]} icons {ico[2]}")
+    if "desktop.taskbar.align" in found:
+        left, centre = ink("desktop.taskbar.align", "Left"), ink("desktop.taskbar.align", "Centre")
+        res.check("Centre's buttons sit further right than Left's",
+                  centre[1] - left[1] > 0.05, f"centroid left {left[1]:.2f} centre {centre[1]:.2f}")
+    if "desktop.start.position" in found:
+        left, centre = ink("desktop.start.position", "Left"), ink("desktop.start.position", "Centre")
+        res.check("Start position: Centre's strip is centred and Left's is not",
+                  0.4 < centre[1] < 0.6 and centre[1] - left[1] > 0.08,
+                  f"centroid left {left[1]:.2f} centre {centre[1]:.2f}")
+    if "desktop.start.button" in found:
+        t, i, b = (ink("desktop.start.button", n) for n in ("Text", "Icon", "Both"))
+        res.check("Start button: Both draws more than Text and more than Icon",
+                  b[0] > t[0] and b[0] > i[0] and t[0] != i[0], f"text {t[0]} icon {i[0]} both {b[0]}")
+    if "desktop.taskbar.combine" in found:
+        img, _, strips = found["desktop.taskbar.combine"]
+        pairs = [("Always", "When full"), ("When full", "Never"), ("Always", "Never")]
+        d = {f"{a}/{b}": differ(img, strips[a], strips[b]) for a, b in pairs}
+        res.check("Combine: no two cards draw the same strips", all(v > 50 for v in d.values()), f"{d}")
+    if "desktop.start.list" in found:
+        img, boxes, strips = found["desktop.start.list"]
+
+        def menu(n):   # the open menu, well inside the tile above the strip
+            b, sb = boxes[n], strips[n]
+            return {"x": sb["x"], "y": b["y"] + (sb["y"] - b["y"]) // 3,
+                    "w": sb["w"], "h": (sb["y"] - b["y"]) // 2}
+        pairs = [("Detailed", "Compact"), ("Compact", "Grid"), ("Detailed", "Grid")]
+        d = {f"{a}/{b}": differ(img, menu(a), menu(b)) for a, b in pairs}
+        res.check("App list: no two cards draw the same menu", all(v > 200 for v in d.values()), f"{d}")
+
+
 def run_round3(dbg, qmp, tmp, res):
     """Round 3's galleries (set_preview.c: placement, iconsize, menuspacing,
     corners), Transparency's sample and the format labels -- each asserted
@@ -761,6 +900,8 @@ def main():
         run_screen(dbg, qmp, tmp, res)
         dbg.close_window("System Settings")
         run_round3(dbg, qmp, tmp, res)
+        dbg.close_window("System Settings")
+        run_panel(dbg, qmp, tmp, res)
     finally:
         dbg.close()
     print(f"\nsettings_gallery_test: {len(res.passes)} passed, {len(res.fails)} failed")
