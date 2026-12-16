@@ -56,8 +56,8 @@ enum ansi_result {
     ANSI_EATEN,  // consumed as part of a sequence; nothing to do yet
     ANSI_SGR,    // a complete SGR sequence: apply `fg`/`bg` from the state
     ANSI_CTRL,   // a complete cursor/erase sequence: act on `op`/`a`/`b`
-    // A complete OSC: the terminal has been told its TITLE. `osc` holds
-    // it and `a` says which of the two strings it is (see ANSI_OSC_*).
+    // A complete OSC: a TITLE, or a shell's prompt mark. `osc` holds its
+    // text and `a` says which kind it is (see ANSI_OSC_*).
     //
     // **A CONSUMER MAY IGNORE THIS, and the physical console does.** The
     // sequence is swallowed either way, which is the whole contract: a
@@ -72,6 +72,10 @@ enum ansi_result {
 #define ANSI_OSC_BOTH  0 // icon name AND window title
 #define ANSI_OSC_ICON  1 // icon name only
 #define ANSI_OSC_TITLE 2 // window title only
+// A shell's SEMANTIC PROMPT MARK (FinalTerm's, kept by Konsole, kitty,
+// WezTerm, VS Code and Windows Terminal): `A` a prompt starts, `C` a
+// command's output starts, `D;<status>` the command finished. Not a title.
+#define ANSI_OSC_PROMPT 133
 
 // The longest title kept. A longer one is TRUNCATED rather than
 // refused, which is the one place this parser guesses instead of

@@ -59,6 +59,19 @@ def rect(dbg, prefix, key):
     return None
 
 
+def wait_rect(dbg, prefix, key, timeout=60.0):
+    """A widget's rect from the app's layout lines, waited for. Not
+    wait_widget(): the overlay's own controls and the Options dialog's are
+    in no widget map the compositor holds, so that wait can only time
+    out."""
+    deadline = time.time() + timeout
+    while True:
+        r = rect(dbg, prefix, key)
+        if r or time.time() >= deadline:
+            return r
+        time.sleep(0.3)
+
+
 def window(dbg, part, timeout=12.0, state=None):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -181,7 +194,9 @@ def run(dbg, res, qmp):
     res.check("the folder, the template and PNG name the file: snap-screen-1.png, a PNG",
               ok1 and have1 and re.search(r"\bPNG\b", info, re.I) is not None,
               f"overlay={ok1} files={files(dbg)} imginfo={info.strip()!r}")
-    time.sleep(0.5)
+    deadline = time.time() + 10
+    while time.time() < deadline and not any("snap-screen-1.png" in ln for ln in dbg.logs("wm: notice", clear=False)):
+        time.sleep(0.2)
     lines = dbg.logs("wm: notice", clear=False)
     card = (dbg.state().get("notice") or {})
     res.check("card off and flash on reach the compositor: `flash no-card`, no card up",
@@ -205,8 +220,8 @@ def run(dbg, res, qmp):
     # 4. Alt+PrtSc: the focused window, named by its app
     use_conf(dbg, "/var/tmp/shotopt2.conf")
     dbg.send(f"gui spawn {CALC}")
-    cw = window(dbg, "Calculator")
-    time.sleep(1.0)
+    cw = dbg.wait_window("Calculator")   # listed AND its first frame presented
+    dbg.settle()
     dbg.send(f"gui key {PRTSC} alt")
     got4 = wait_file(dbg, "calculator-1.png")
     info = sh(f"imginfo {DIR}/calculator-1.png")
@@ -225,14 +240,13 @@ def run(dbg, res, qmp):
     more = rect(dbg, "screenshot", "more")
     if w and more:
         click_rect(dbg, w, more)
-    deadline = time.time() + 5
-    while time.time() < deadline and not rect(dbg, "screenshot", "pop.card"):
-        time.sleep(0.3)
-    card_row = rect(dbg, "screenshot", "pop.card")
+    card_row = wait_rect(dbg, "screenshot", "pop.card", 10) if w and more else None
     dbg.logs("screenshot: option", clear=True)
     if w and card_row:
         click_rect(dbg, w, card_row)
-    time.sleep(0.5)
+        deadline = time.time() + 10
+        while time.time() < deadline and not dbg.logs("screenshot: option card", clear=False):
+            time.sleep(0.2)
     opt = dbg.logs("screenshot: option card", clear=False)
     dbg.logs("screenshot: layout popover", clear=True)
     dbg.send("gui key 0x1b")
@@ -272,9 +286,8 @@ def run(dbg, res, qmp):
         if w and gear:
             click_rect(dbg, w, gear)
         ow = window(dbg, "Screenshot Options")
-        deadline = time.time() + 6
-        while ow and time.time() < deadline and not rect(dbg, "options", "key0"):
-            time.sleep(0.3)
+        if ow:
+            wait_rect(dbg, "options", "key0", 30)
         return ow
 
     ow = options()
@@ -300,10 +313,10 @@ def run(dbg, res, qmp):
     gone(dbg, "Screenshot")
     sc = sh(f"cat {SHORTCUTS}")
     line = next((ln for ln in sc.splitlines() if ln.startswith("screenshot=")), "")
+    dbg.wait_settings()                  # the compositor has re-read the file it watches
     dbg.logs("wm: shortcut", clear=True)
-    time.sleep(1.5)                      # the compositor polls the file's change counter
     dbg.send(f"gui key {PRTSC}")
-    time.sleep(1.5)
+    dbg.settle()                         # the key settled is the key handled: `matched` is logged there
     fired = dbg.logs("wm: shortcut", clear=False)
     res.check("'Does nothing' takes Print Screen off `screenshot`, and PrtSc launches nothing",
               line and "Print Screen" not in line and "Shift+Super+S" in line and not fired,
@@ -318,13 +331,8 @@ def run(dbg, res, qmp):
     dbg.logs("screenshot:", clear=True)
     dbg.send("gui key S shift super")
     w = window(dbg, "Screenshot", state="fullscreen")
-    if w:
-        dbg.wait_widget(w["title"], "gear", 60)   # decided by the WM, from the overlay's widget map
     t0 = time.time()
-    deadline = t0 + 8
-    while w and time.time() < deadline and not rect(dbg, "screenshot", "gear"):
-        time.sleep(0.3)
-    gear = rect(dbg, "screenshot", "gear")
+    gear = wait_rect(dbg, "screenshot", "gear") if w else None
     res.check("Shift+Super+S opens the overlay, gear and all", w is not None and gear is not None,
               f"overlay={w is not None} gear={gear} {time.time() - t0:.1f} s after the window "
               f"windows={[x['title'] for x in dbg.windows()]}")
@@ -333,10 +341,7 @@ def run(dbg, res, qmp):
         click_rect(dbg, w, gear)
     ow = window(dbg, "Screenshot Options")
     if ow:
-        dbg.wait_widget(ow["title"], "defaults", 60)
-    deadline = time.time() + 6
-    while ow and time.time() < deadline and not rect(dbg, "options", "defaults"):
-        time.sleep(0.3)
+        wait_rect(dbg, "options", "defaults")
     found = {key: rect(dbg, "options", key) for key in ("defaults", "ok")}
     res.check("...the gear opens Options again, with Defaults and OK",
               ow is not None and all(found.values()), f"options={ow is not None} rects={found}")

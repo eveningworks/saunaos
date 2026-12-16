@@ -33,6 +33,7 @@ RUNNER = {"covers": "Terminal + the ring-3 shell"}
 
 import argparse
 import os
+import re
 import tempfile
 import sys
 import time
@@ -93,13 +94,73 @@ def type_text(dbg, text):
     dbg.settle()
 
 
-def type_line(dbg, text, settle=1.2):
+# tosh marks every prompt it draws (OSC 133 `A`, its status from the `D`
+# before it) and the Terminal logs each: `uterm: tab N prompt K status S`.
+PROMPT_RE = re.compile(r"uterm: tab \d+ prompt (\d+) status (-?\d+)")
+
+
+def shell_prompts(dbg):
+    """Every prompt mark, a shell's first included."""
+    return [m for m in (PROMPT_RE.search(l) for l in dbg.logs("uterm: tab", clear=False)) if m]
+
+
+def typed_prompts(dbg):
+    """The prompt marks a TYPED line brought back, oldest first. A shell's
+    first prompt (K = 1) is left out: a new tab draws it whenever it
+    starts, so counting it would end a wait for some other command."""
+    return [m for m in shell_prompts(dbg) if int(m.group(1)) >= 2]
+
+
+def enter(dbg, timeout=30.0):
+    """Enter, then the shell's next prompt: the command has FINISHED, not
+    merely had time to. Its exit status, or None when no prompt came back
+    in `timeout`."""
+    n = len(typed_prompts(dbg))
+    key(dbg, "0x0d")
+    return wait_prompt(dbg, n, timeout)
+
+
+def wait_prompt(dbg, n, timeout=30.0):
+    """Waits for a prompt past the first `n` (a len(typed_prompts())
+    taken BEFORE the key that ends the command -- Enter, Ctrl-C, Ctrl-D);
+    its status, or None."""
+    deadline = time.time() + timeout
+    while True:
+        marks = typed_prompts(dbg)
+        if len(marks) > n:
+            dbg.settle()
+            return int(marks[-1].group(2))
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.1)
+
+
+def type_line(dbg, text, timeout=30.0):
+    """Types a line and waits for the prompt after it (enter())."""
+    for ch in text:
+        key(dbg, HEX.get(ch, ch))
+    dbg.settle()
+    return enter(dbg, timeout)
+
+
+def start_line(dbg, text):
+    """Types a line that does NOT come back to the prompt -- `cat`, a job,
+    the editor. The caller waits on what it asserts."""
     for ch in text:
         key(dbg, HEX.get(ch, ch))
     dbg.settle()
     key(dbg, "0x0d")
     dbg.settle()
-    time.sleep(settle)
+
+
+def wait_until(cond, timeout=10.0):
+    """Polls `cond` until it holds; its last answer."""
+    deadline = time.time() + timeout
+    while True:
+        r = cond()
+        if r or time.time() >= deadline:
+            return r
+        time.sleep(0.1)
 
 
 def cyan_pixels(qmp, tmp, name, box):
@@ -319,8 +380,7 @@ def run(dbg, qmp, tmp, shot_dir, res):
     key(dbg, "0xf786")   # KEY_HOME
     key(dbg, "0xf788")   # KEY_DELETE
     dbg.settle()
-    key(dbg, "0x0d")
-    time.sleep(2.5)
+    enter(dbg)
     res.check("Home + Delete edit mid-line, and the edited command runs",
               root_has("filetest.txt"))
 
@@ -328,13 +388,12 @@ def run(dbg, qmp, tmp, shot_dir, res):
     dbg.settle()
     key(dbg, "0xf780")   # KEY_ARROW_UP -- recall the previous line
     dbg.settle()
-    key(dbg, "0x0d")
-    time.sleep(2.5)
+    enter(dbg)
     res.check("Up recalls the previous command and it runs again",
               root_has("filetest.txt"))
 
     # An EXTERNAL program: only reachable via spawn + pipe.
-    type_line(dbg, "lscpu", settle=2.5)
+    type_line(dbg, "lscpu")
     after_lscpu = ink(qmp, tmp, "ut_lscpu.png", box)
     res.check("an external /bin program is spawned and its output piped back",
               after_lscpu > after_echo * 2,
@@ -359,9 +418,14 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # ignored -- otherwise "spawn failed" and "program printed nothing"
     # look identical to a user.
     before = after_lscpu
-    type_line(dbg, "definitelynotacommand")
+    status = type_line(dbg, "definitelynotacommand")
     after_bad = ink(qmp, tmp, "ut_bad.png", box)
     res.check("an unknown command reports itself", after_bad != before)
+    # The prompt marks themselves (OSC 133): the `D` before the prompt
+    # carries the line's status, which every wait here leans on.
+    ok_status = type_line(dbg, "pwd")
+    res.check("the shell marks each prompt with the last status (OSC 133): 127, then 0",
+              status == 127 and ok_status == 0, f"statuses {status}, {ok_status}")
 
     # --- A CHILD THAT READS STDIN MUST NOT FREEZE THIS WINDOW --------
     #
@@ -389,13 +453,16 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # controlling terminal gets. This window has a real pty now, so `cat`
     # inherits it and blocks for input like it does everywhere else. The
     # way out is the way out everywhere else too: Ctrl-D.
-    type_line(dbg, "cat", settle=1.5)
+    n = len(typed_prompts(dbg))
+    start_line(dbg, "cat")
+    cat_up = wait_until(lambda: dbg.processes_named("cat"))
     res.check("a bare `cat` waits for input rather than returning",
-              not root_has("filetest.txt"))
+              cat_up and len(typed_prompts(dbg)) == n and not root_has("filetest.txt"),
+              f"cat running: {bool(cat_up)}, prompts {n} -> {len(typed_prompts(dbg))}")
     key(dbg, "0x04")                    # Ctrl-D: end of input -- cat exits
-    dbg.settle()
+    wait_prompt(dbg, n)
     res.check("...and the window survived it", dbg.window(TITLE) is not None)
-    type_line(dbg, "file_test", settle=3.0)
+    type_line(dbg, "file_test")
     res.check("...and the terminal still runs the NEXT command",
               root_has("filetest.txt"),
               "the shell never came back after Ctrl-D ended `cat`")
@@ -417,8 +484,9 @@ def run(dbg, qmp, tmp, shot_dir, res):
         out = dbg.send("sh kstack slots") or ""
         return [l for l in out.splitlines() if "spin_test" in l]
 
-    type_line(dbg, "spin_test 900000", settle=2.0)
-    res.check("a job is running in the window", bool(spinners()),
+    n = len(typed_prompts(dbg))
+    start_line(dbg, "spin_test 900000")
+    res.check("a job is running in the window", bool(wait_until(spinners)),
               "spin_test never started")
 
     key(dbg, "0x03")  # Ctrl-C
@@ -431,7 +499,8 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # The load-bearing other half: a Ctrl-C that killed the shell too
     # would pass the check above and leave a dead window. The shell
     # ignores SIGINT and is not in the job's group.
-    type_line(dbg, "file_test2", settle=2.0)
+    wait_prompt(dbg, n, timeout=8)
+    type_line(dbg, "file_test2")
     res.check("...and the SHELL survived it", dbg.window(TITLE) is not None)
 
     # --- Ctrl-Z, THE SAME MECHANISM WITH A DIFFERENT ENDING ----------
@@ -447,8 +516,9 @@ def run(dbg, qmp, tmp, shot_dir, res):
         found = dbg.processes_named("spin_test")
         return found[0]["state"] if found else None
 
-    type_line(dbg, "spin_test 900000", settle=2.0)
-    res.check("a second job is running in the window", spin_state() is not None,
+    n = len(typed_prompts(dbg))
+    start_line(dbg, "spin_test 900000")
+    res.check("a second job is running in the window", wait_until(spin_state) is not None,
               "spin_test never started")
 
     key(dbg, "0x1a")  # Ctrl-Z
@@ -460,17 +530,20 @@ def run(dbg, qmp, tmp, shot_dir, res):
 
     # `fg` brings it back, which is what says the job table and the
     # terminal handover work through a pty exactly as they do on tty0.
-    type_line(dbg, "fg", settle=2.0)
+    wait_prompt(dbg, n, timeout=8)     # Ctrl-Z's own prompt, before `fg` is typed
+    start_line(dbg, "fg")
     deadline = time.time() + 8
     while time.time() < deadline and spin_state() == "stopped":
         time.sleep(0.25)
     res.check("...and `fg` resumes it", spin_state() not in (None, "stopped"),
               f"state is {spin_state()}")
 
+    n = len(typed_prompts(dbg))
     key(dbg, "0x03")  # tidy up -- the next section wants a quiet machine
     deadline = time.time() + 8
     while time.time() < deadline and spin_state() is not None:
         time.sleep(0.25)
+    wait_prompt(dbg, n, timeout=8)
 
     # --- COLOUR REACHES THE WINDOW -----------------------------------
     #
@@ -493,12 +566,12 @@ def run(dbg, qmp, tmp, shot_dir, res):
     # happened, and it reads as `--color=never` being ignored. Taking the
     # control first means the only cyan on screen afterwards is the one
     # this check is about.
-    type_line(dbg, "ls --color=never", settle=1.5)
+    type_line(dbg, "ls --color=never")
     plain_ls = cyan_pixels(qmp, tmp, "ut_nocolor.png", box)
     res.check("`ls --color=never` puts no colour on screen",
               plain_ls < 20, f"{plain_ls} directory-coloured pixels")
 
-    type_line(dbg, "ls", settle=1.5)
+    type_line(dbg, "ls")
     coloured = cyan_pixels(qmp, tmp, "ut_color.png", box)
     res.check("...and a plain `ls` IS coloured -- the child sees a terminal",
               coloured > plain_ls + 20,
@@ -521,7 +594,11 @@ def run(dbg, qmp, tmp, shot_dir, res):
     plain = bar_run(qmp, tmp, "ut_nobar.png", full)
     dbg.send("sh rm /tmp/uterm_edit.txt")
     dbg.settle()
-    type_line(dbg, "edit /tmp/uterm_edit.txt", settle=2.5)
+    n = len(typed_prompts(dbg))
+    start_line(dbg, "edit /tmp/uterm_edit.txt")
+    # Raw first, then its screen: a caret at the top is an editor that
+    # reads keys one at a time.
+    wait_until(lambda: (cursor_at() or 9999) < 40)
     for ch in "hello":
         key(dbg, HEX.get(ch, ch))
     dbg.settle()
@@ -550,9 +627,8 @@ def run(dbg, qmp, tmp, shot_dir, res):
               f"longest bar-coloured run was {plain}px before, {bar}px now")
 
     key(dbg, "0xf789")   # F2 -- save
-    time.sleep(1.5)
-    key(dbg, "0xf78a")   # F3 -- exit
-    time.sleep(1.5)
+    key(dbg, "0xf78a")   # F3 -- exit, after the save: one pty, in order
+    wait_prompt(dbg, n)
     out = dbg.send("sh cat /tmp/uterm_edit.txt") or ""
     res.check("a full-screen editor runs IN THE WINDOW and saves",
               "hello" in out, out.strip()[:70])
@@ -667,7 +743,7 @@ def check_tabs(dbg, qmp, tmp, res):
     # by the time the app sees it, so this pair is the only spelling --
     # see terminal.c and api/keyboard.h.
     qmp.combo(["ctrl", "shift", "t"])
-    time.sleep(1.2)
+    wait_until(lambda: tab_count(dbg) == 2)   # QMP keys: not in settle()'s queue
     dbg.settle()
     res.check("t2. Ctrl+Shift+T opens a second tab", tab_count(dbg) == 2,
               f"tabs {tab_count(dbg)}")
@@ -675,9 +751,7 @@ def check_tabs(dbg, qmp, tmp, res):
     # A MARKER ONLY THE SECOND TAB'S SHELL HAS SEEN.
     # `cd /bin` changes the second shell's directory, which is what its
     # OSC title reports -- tosh announces one per directory change.
-    type_line(dbg, "cd /bin")
-    time.sleep(1.0)
-    dbg.settle()
+    type_line(dbg, "cd /bin")   # the title comes before the prompt mark
     # A log line can arrive GLUED to a console echo on the serial
     # stream ('gui state --jsuterm: tab 1 title /bin'), which breaks a
     # positional split silently -- reparse each line from its marker.
@@ -711,7 +785,7 @@ def check_tabs(dbg, qmp, tmp, res):
 
     in_tab2 = grid("uterm_tab2.png")
     qmp.combo(["ctrl", "pgup"])
-    time.sleep(1.0)
+    wait_until(lambda: layout_field(dbg, "sel") == 0)
     dbg.settle()
     in_tab1 = grid("uterm_tab1.png")
     res.check("t5. switching tabs changes what is on screen",
@@ -721,7 +795,7 @@ def check_tabs(dbg, qmp, tmp, res):
     # with one shared session would come back to the same pixels either
     # way, so this pair is what tells two real sessions from one.
     qmp.combo(["ctrl", "pgdn"])
-    time.sleep(1.0)
+    wait_until(lambda: layout_field(dbg, "sel") == 1)
     dbg.settle()
     back = grid("uterm_tab2b.png")
     res.check("t6. switching back restores that tab's own screen",
@@ -730,7 +804,7 @@ def check_tabs(dbg, qmp, tmp, res):
     # Ctrl+Shift+W closes it. The strip STAYS -- it is drawn at one tab
     # now, because it carries the "+" (terminal.c's chrome_h()).
     qmp.combo(["ctrl", "shift", "w"])
-    time.sleep(1.2)
+    wait_until(lambda: tab_count(dbg) == 1)
     dbg.settle()
     res.check("t7. Ctrl+Shift+W closes a tab", tab_count(dbg) == 1,
               f"tabs {tab_count(dbg)}")
@@ -754,8 +828,11 @@ def check_tabs(dbg, qmp, tmp, res):
     if win:
         dbg.click(win["x"] + win["w"] // 2, win["y"] + win["h"] // 2)
         dbg.settle()
+        n = len(shell_prompts(dbg))
         qmp.combo(["ctrl", "shift", "t"])
-        time.sleep(1.2)
+        # Its shell's FIRST prompt: drawn into the new grids, which is
+        # where the freed-pointer write faulted.
+        wait_until(lambda: len(shell_prompts(dbg)) > n)
         dbg.settle()
         win = dbg.window(TITLE)
     res.check("t9. a tab opens in the maximized window and it survives",
@@ -764,7 +841,7 @@ def check_tabs(dbg, qmp, tmp, res):
     # Put it back for the checks that follow: one tab, normal size.
     if win:
         qmp.combo(["ctrl", "shift", "w"])
-        time.sleep(1.0)
+        wait_until(lambda: tab_count(dbg) == 1)
         dbg.settle()
         tx, ty = win["x"] + win["w"] // 2, win["y"] + 8
         dbg.send(f"gui click {tx} {ty}")
@@ -857,7 +934,7 @@ def check_chrome(dbg, qmp, res):
 
     before = tab_count(dbg)
     dbg.click(*centre(win, plus))
-    time.sleep(1.2)
+    wait_until(lambda: tab_count(dbg) == before + 1)
     dbg.settle()
     res.check("c2. clicking + opens a tab", tab_count(dbg) == before + 1,
               f"tabs {before} -> {tab_count(dbg)}")
@@ -868,7 +945,7 @@ def check_chrome(dbg, qmp, res):
               layout_field(dbg, "menu") == 0,
               f"menu {layout_field(dbg, 'menu')}")
     dbg.send(f"gui key {KEY_F10}")
-    time.sleep(0.8)
+    wait_until(lambda: layout_field(dbg, "menu") == 1)
     dbg.settle()
     res.check("c3a. F10 shows it", layout_field(dbg, "menu") == 1,
               f"menu {layout_field(dbg, 'menu')}")
@@ -928,7 +1005,7 @@ def check_chrome(dbg, qmp, res):
     if not row:
         return
     dbg.click(*centre(win, row))
-    time.sleep(0.8)
+    wait_until(lambda: layout_field(dbg, "rename") == 1)
     dbg.settle()
     res.check("c8a. Terminal > Rename Tab opened the prompt",
               layout_field(dbg, "rename") == 1,
@@ -941,7 +1018,7 @@ def check_chrome(dbg, qmp, res):
               f"tabs {count_before} -> {tab_count(dbg)}")
 
     dbg.send("gui key 0x1b")   # Esc: cancel the rename
-    time.sleep(0.5)
+    wait_until(lambda: layout_field(dbg, "rename") == 0)
     dbg.settle()
     res.check("c8d. Esc cancels the rename prompt",
               layout_field(dbg, "rename") == 0,
@@ -961,7 +1038,7 @@ def check_chrome(dbg, qmp, res):
 
     chrome_before = layout_field(dbg, "chrome")
     dbg.click(*centre(win, menurow))
-    time.sleep(0.8)
+    wait_until(lambda: layout_field(dbg, "menu") == 0)
     dbg.settle()
     res.check("c11. View > Menu Bar hides the bar",
               layout_field(dbg, "menu") == 0,
@@ -973,7 +1050,7 @@ def check_chrome(dbg, qmp, res):
               f"chrome {chrome_before} -> {layout_field(dbg, 'chrome')}")
 
     dbg.send("gui key 0xf793")   # F10
-    time.sleep(0.8)
+    wait_until(lambda: layout_field(dbg, "menu") == 1)
     dbg.settle()
     res.check("c13. F10 brings a hidden menu bar back",
               layout_field(dbg, "menu") == 1,
@@ -1017,7 +1094,7 @@ def check_bar(dbg, qmp, res):
 
     cols0 = layout_field(dbg, "cols")
     dbg.send(f"gui key {KEY_F9}")
-    time.sleep(0.6)
+    wait_until(lambda: layout_field(dbg, "panel") == 1)
     dbg.settle()
     res.check("b1. F9 opens the Session panel", layout_field(dbg, "panel") == 1,
               f"panel {layout_field(dbg, 'panel')}")
@@ -1035,7 +1112,7 @@ def check_bar(dbg, qmp, res):
     res.check("b4. the bar reports its panel button", panel_btn is not None)
     if panel_btn:
         dbg.click(*centre(win, panel_btn))
-        time.sleep(0.6)
+        wait_until(lambda: layout_field(dbg, "panel") == 1)
         dbg.settle()
         res.check("b5. the bar's button opens the panel too",
                   layout_field(dbg, "panel") == 1,
@@ -1047,7 +1124,7 @@ def check_bar(dbg, qmp, res):
     # --- find ---------------------------------------------------------
     cursor0 = layout_field(dbg, "cursor")
     dbg.send("gui key 0x06 shift")   # Ctrl+Shift+F
-    time.sleep(0.6)
+    wait_until(lambda: layout_field(dbg, "find") == 1)
     dbg.settle()
     res.check("b6. Ctrl+Shift+F opens find", layout_field(dbg, "find") == 1,
               f"find {layout_field(dbg, 'find')}")
@@ -1061,12 +1138,12 @@ def check_bar(dbg, qmp, res):
               layout_field(dbg, "cursor") == cursor0,
               f"cursor {cursor0} -> {layout_field(dbg, 'cursor')}")
     type_text(dbg, "zqzq")
-    time.sleep(0.6)
+    wait_until(lambda: layout_field(dbg, "hits") == 0)
     dbg.settle()
     res.check("b9. the control: a query that cannot match finds nothing",
               layout_field(dbg, "hits") == 0, f"hits {layout_field(dbg, 'hits')}")
     dbg.send("gui key 0x1b")
-    time.sleep(0.6)
+    wait_until(lambda: layout_field(dbg, "find") == 0)
     dbg.settle()
     res.check("b10. Esc closes find", layout_field(dbg, "find") == 0,
               f"find {layout_field(dbg, 'find')}")
@@ -1084,7 +1161,7 @@ def check_bar(dbg, qmp, res):
     res.check("b12. the menu button opens the menu", row is not None)
     if row:
         dbg.click(*centre(win, row))
-        time.sleep(1.2)
+        wait_until(lambda: tab_count(dbg) == before + 1)
         dbg.settle()
         res.check("b13. its New Tab opens a tab", tab_count(dbg) == before + 1,
                   f"tabs {before} -> {tab_count(dbg)}")
@@ -1101,12 +1178,14 @@ def check_bar(dbg, qmp, res):
         row = ctx_item(dbg, 0)       # the first shell /etc/shells lists
         res.check("b14. the new-tab button lists the shells", row is not None)
         if row:
+            n = len(shell_prompts(dbg))
             dbg.click(*centre(win, row))
-            time.sleep(1.5)
+            # Its shell's first prompt: tosh says where it stands just before.
+            wait_until(lambda: len(shell_prompts(dbg)) > n)
             dbg.settle()
             res.check("b15. picking one opens a tab", tab_count(dbg) == before + 1,
                       f"tabs {before} -> {tab_count(dbg)}")
-            titles = dbg.logs("uterm: tab ", clear=False)
+            titles = [l.rstrip() for l in dbg.logs("uterm: tab ", clear=False) if " title " in l]
             res.check("b16. ...whose shell starts in this tab's folder",
                       any(l.endswith("title /etc") for l in titles[-1:]),
                       f"titles {titles[-3:]}")
@@ -1158,7 +1237,7 @@ def check_meta(dbg, qmp, res):
     qmp.key_up("alt")
     time.sleep(0.4)
     dbg.settle()
-    type_line(dbg, "x", settle=1.5)
+    type_line(dbg, "x")
     listing = dbg.send("sh ls /tmp") or ""
     names = {tok.rstrip("/") for line in listing.splitlines() for tok in line.split()}
     res.check("m1. Alt+B in the Terminal moves back a word (ESC b reaches the shell)",
@@ -1210,7 +1289,7 @@ def check_env(dbg, qmp, res):
     dbg.settle()
     out = "/tmp/uterm_env"
     dbg.send(f"sh rm {out}")
-    type_line(dbg, f"env > {out}", settle=1.5)
+    type_line(dbg, f"env > {out}")
     want = env_lines(dbg.send("sh cat /etc/environment"))
     got = env_lines(dbg.send(f"sh cat {out}"))
     res.check("e1. /etc/environment names PATH (the image ships it)",
@@ -1277,7 +1356,7 @@ def check_completion(dbg, qmp, res):
     key(dbg, "0x09")   # Tab, the same path every other keystroke here takes
     dbg.settle()
     time.sleep(0.5)
-    type_line(dbg, " /tmp/ct_gui_dir", settle=1.5)
+    type_line(dbg, " /tmp/ct_gui_dir")
     listing = dbg.send("sh ls /tmp")
     res.check("c14. Tab completed a PATH program in first position",
               "ct_gui_dir" in listing,
@@ -1291,8 +1370,8 @@ def check_completion(dbg, qmp, res):
     key(dbg, "0x09")   # Tab, the same path every other keystroke here takes
     dbg.settle()
     time.sleep(0.5)
-    type_line(dbg, "", settle=1.5)
-    type_line(dbg, "pwd", settle=1.5)
+    type_line(dbg, "")
+    type_line(dbg, "pwd")
 
     # The shell announces its directory as an OSC title on every change,
     # which is text the app logs -- so where the shell now stands is
@@ -1399,6 +1478,15 @@ def check_tab_legibility(dbg, qmp, res):
                   f0 == f1, f"{f0} vs {f1}")
 
 
+def uterm_threads(dbg):
+    """How many threads besides its main one the Terminal runs (`ps -T`
+    names each `{uterm}`): a reader per tab still reading. A closed tab's
+    reader exits after its slot is free to reuse (uvterm's `done`), which
+    nothing else the app says can show."""
+    out = dbg.send("sh ps -T") or ""
+    return sum(1 for l in out.splitlines() if "{uterm}" in l and "zombie" not in l)
+
+
 def tab_order(dbg):
     """Which session slot sits at which tab position, as the app reports it.
 
@@ -1457,16 +1545,21 @@ def check_tab_order(dbg, qmp, res):
     # rather than by its close box: the box's position is the widget's
     # arithmetic, and a test that re-derives it is asserting its own.
     qmp.combo(["ctrl", "pgup"])
-    time.sleep(0.8)
+    wait_until(lambda: layout_field(dbg, "sel") == 1)
     dbg.settle()
     res.check("c20pre. the middle tab is selected",
               layout_field(dbg, "sel") == 1,
               f"selected {layout_field(dbg, 'sel')}")
+    threads = uterm_threads(dbg)
     qmp.combo(["ctrl", "shift", "w"])
-    time.sleep(1.4)
+    wait_until(lambda: tab_count(dbg) == 2)
+    # ITS SLOT IS REUSED ONLY ONCE ITS READER HAS FINISHED, which c21's
+    # "recycled into the hole" needs; the reader's thread ending says so.
+    reader_gone = wait_until(lambda: uterm_threads(dbg) < threads)
     dbg.settle()
-    res.check("c20. closing the middle tab leaves two",
-              tab_count(dbg) == 2, f"tabs {tab_count(dbg)}")
+    res.check("c20. closing the middle tab leaves two, its reader ended",
+              tab_count(dbg) == 2 and reader_gone,
+              f"tabs {tab_count(dbg)}, threads {threads} -> {uterm_threads(dbg)}")
     if tab_count(dbg) != 2:
         return
 
@@ -1474,7 +1567,7 @@ def check_tab_order(dbg, qmp, res):
     # strip ordered by slot puts this tab back in the middle.
     dbg.logs("uterm: layout tabslot ", clear=True)
     dbg.click(*centre(win, plus))
-    time.sleep(1.2)
+    wait_until(lambda: tab_count(dbg) == 3)
     dbg.settle()
     after = tab_order(dbg)
     res.check("c21. the new tab is at the RIGHT END, not in the freed hole",
@@ -1520,7 +1613,7 @@ def fill_scrollback(dbg):
     cannot tell a working scrollbar from a dead one. `dmesg` is the
     longest output on the machine and every line of it is distinct.
     """
-    type_line(dbg, "dmesg", settle=3.5)
+    type_line(dbg, "dmesg")
 
 
 def check_scrollbar(dbg, qmp, tmp, res):
@@ -2105,10 +2198,11 @@ def check_utf8(dbg, qmp, tmp, res):
                 ("ro", [["alt_r", "s"]], "ș", "u5. Romanian AltGr+s reaches the program as ș (C8 99)"),
                 ("ee", ["grave_accent", "s"], "š",
                  "u6. Estonian's dead caron, then s, composes š (C5 A1)")):
-            dbg.send(f"sh config set system.keyboard.layout {lay}")
-            time.sleep(0.4)
+            dbg.set_setting("system.keyboard.layout", lay)   # the compositor's keymap, applied
             f = f"{d}/{lay}.txt"
-            type_line(dbg, f"cat > {f}", settle=0.6)
+            n = len(typed_prompts(dbg))
+            start_line(dbg, f"cat > {f}")
+            wait_until(lambda: dbg.processes_named("cat"))
             # ONE INPUT PATH for the line: the letter, Enter and Ctrl-D
             # all through QMP's keyboard. Mixed with `gui key`, which
             # the compositor takes from a different queue, nothing
@@ -2117,8 +2211,7 @@ def check_utf8(dbg, qmp, tmp, res):
             # was typed into this file (2 runs in 6 once frames were
             # paced, which moved the loop's timing).
             type_layout(qmp, keys + ["ret", ["ctrl", "d"]])
-            dbg.settle()
-            time.sleep(0.5)
+            wait_prompt(dbg, n, timeout=10)   # cat has closed the file
             ok, out = u8_sum_ok(dbg, f, (want + "\n").encode())
             res.check(label, ok, out.strip()[:300])
     finally:

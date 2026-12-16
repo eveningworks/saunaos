@@ -98,6 +98,7 @@ int uvterm_init(struct uvterm *t, int rows, int cols, int sb_rows, int fg, int b
     t->fg = (uint8_t)fg;
     t->bg = (uint8_t)bg;
     t->master = -1;
+    t->status = -1;
     t->scroll_on_output = 1;
     if (t->grid && t->sb_rows != sb_rows) uvterm_set_scrollback(t, sb_rows);
     t->sb_rows = sb_rows;
@@ -390,6 +391,18 @@ static void osc_title(struct uvterm *t) {
     t->title_moved = 1;
 }
 
+// OSC 133: `A` a prompt starts, `D;<status>` a command finished; the
+// rest (`B`, `C`) mark nothing this terminal draws yet.
+static void osc_prompt(struct uvterm *t) {
+    const char *m = t->vt.osc;
+    if (m[0] == 'A') {
+        t->prompts++;
+        t->prompt_moved = 1;
+    } else if (m[0] == 'D' && m[1] == ';') {
+        t->status = atoi(m + 2);
+    }
+}
+
 void uvterm_write(struct uvterm *t, const char *buf, int len) {
     for (int i = 0; i < len; i++) {
         switch (ansi_feed(&t->vt, buf[i])) {
@@ -402,7 +415,10 @@ void uvterm_write(struct uvterm *t, const char *buf, int len) {
             break;
         }
         case ANSI_CTRL:  ctrl(t); break;
-        case ANSI_OSC:   osc_title(t); break;
+        case ANSI_OSC:
+            if (t->vt.a == ANSI_OSC_PROMPT) osc_prompt(t);
+            else osc_title(t);
+            break;
         case ANSI_SGR:   break; // the colours are read off the parser per cell
         case ANSI_EATEN: break;
         }

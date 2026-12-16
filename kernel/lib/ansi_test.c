@@ -336,6 +336,19 @@ KTEST("ansi", "the OSC kind is reported, and an unknown one is swallowed") {
     KTEST_ASSERT_EQ(printed, 0);
 }
 
+KTEST("ansi", "a prompt mark is reported as its own kind, status and all") {
+    struct ansi_parser p;
+    ansi_init(&p, VGA_LIGHT_GREY, VGA_BLACK);
+
+    uint16_t kind = 0xFFFF;
+    int printed = -1;
+    const char *t = osc_title(&p, "\033]133;D;2\007", &printed, &kind);
+    KTEST_ASSERT(t != 0 && k_strcmp(t, "D;2") == 0);
+    KTEST_ASSERT_EQ((int)kind, ANSI_OSC_PROMPT);
+    KTEST_ASSERT_EQ(printed, 0);
+    KTEST_ASSERT(k_strcmp(osc_title(&p, "\033]133;A\007", 0, 0), "A") == 0);
+}
+
 KTEST("ansi", "a malformed OSC is dropped rather than guessed at") {
     struct ansi_parser p;
     ansi_init(&p, VGA_LIGHT_GREY, VGA_BLACK);

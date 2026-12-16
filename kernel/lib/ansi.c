@@ -74,11 +74,12 @@ static enum ansi_result finish_osc(struct ansi_parser *p) {
         if (p->osc[i] < '0' || p->osc[i] > '9') { kind = 0xFFFF; break; }
         kind = (uint16_t)(kind * 10 + (p->osc[i] - '0'));
     }
-    // Only the three string-setting codes mean anything here. Anything
-    // else -- a colour query, a clipboard write, a hyperlink -- is
-    // swallowed whole rather than reported, which is what a terminal
-    // that does not implement it should do.
-    if (kind != ANSI_OSC_BOTH && kind != ANSI_OSC_ICON && kind != ANSI_OSC_TITLE) {
+    // Only the three string-setting codes and the prompt mark mean
+    // anything here. Anything else -- a colour query, a clipboard write, a
+    // hyperlink -- is swallowed whole rather than reported, which is what
+    // a terminal that does not implement it should do.
+    if (kind != ANSI_OSC_BOTH && kind != ANSI_OSC_ICON && kind != ANSI_OSC_TITLE &&
+        kind != ANSI_OSC_PROMPT) {
         p->osc[0] = '\0';
         p->osc_len = 0;
         return ANSI_EATEN;

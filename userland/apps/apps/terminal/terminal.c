@@ -633,6 +633,12 @@ static int drain(struct session *s) {
         s->t.title_moved = 0;
         ulogf("uterm: tab %d title %s\n", s->index, s->t.title);
     }
+    // A PROMPT IS A COMMAND FINISHED (the shell's OSC 133 mark): what a
+    // test that typed one waits on, instead of a guessed pause.
+    if (s->t.prompt_moved) {
+        s->t.prompt_moved = 0;
+        ulogf("uterm: tab %d prompt %u status %d\n", s->index, s->t.prompts, s->t.status);
+    }
     return got;
 }
 

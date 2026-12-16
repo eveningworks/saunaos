@@ -136,7 +136,7 @@
 2 tools/tests/sweep/rootdisk_test.py
 7 tools/tests/gui/screen_surface_test.py
 16 tools/tests/gui/screensaver_test.py
-13 tools/tests/gui/screenshot_options_test.py
+7 tools/tests/gui/screenshot_options_test.py
 20 tools/tests/gui/screenshot_test.py
 4 tools/tests/sweep/screentrial_test.py
 2 tools/tests/gui/scroll_test.py
@@ -181,7 +181,7 @@
 5 tools/tests/sweep/usb_multi_test.py
 1 tools/tests/sweep/usb_storage_test.py
 23 tools/tests/sweep/usb_test.py
-67 tools/tests/gui/uterm_test.py
+39 tools/tests/gui/uterm_test.py
 9 tools/tests/gui/video_test.py
 7 tools/tests/sweep/virtio_gpu_test.py
 8 tools/tests/sweep/virtio_input_test.py

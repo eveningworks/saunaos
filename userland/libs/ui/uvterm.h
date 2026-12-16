@@ -110,6 +110,13 @@ struct uvterm {
     // set when the title changed, the host's to clear once it has said so.
     const char *default_title;
     int title_moved;
+    // THE SHELL'S PROMPT MARKS (OSC 133, api/ansi.h): `prompts` counts
+    // its `A`s, `status` is the last `D;<status>` (-1 before any), and
+    // `prompt_moved` is set on each `A` -- the host's to clear, as
+    // title_moved. A prompt that moved is a command that finished.
+    unsigned prompts;
+    int status;
+    int prompt_moved;
     // TYPE-AHEAD IS HELD UNTIL THE PROGRAM FIRST SPEAKS: a pty starts
     // echoing and tosh only turns that off once loaded, so keys typed
     // meanwhile were echoed twice. Released on the first output, or by the

@@ -202,6 +202,7 @@ static void end_line(void);
 // because a second path into tosh_run_line() is a second place the
 // terminal has to be handed back correctly.
 static void fresh_prompt(void);
+static void prompt_mark(const char *mark);
 
 static void accept_line(void) {
     end_line();
@@ -225,6 +226,9 @@ static void accept_line(void) {
         sys_tcsetattr(0, &g_tio_saved);
         tosh_run_line(&g_sh, g_ed.buf);
         sys_tty_raw(0);
+        char done[24];
+        snprintf(done, sizeof done, "D;%d", g_sh.last_status);
+        prompt_mark(done);
     }
     if (!g_sh.exit_requested) fresh_prompt();
 }
@@ -358,6 +362,19 @@ static void announce_title(void) {
     put("\007");
 }
 
+// SAY WHERE A COMMAND ENDS AND A PROMPT BEGINS: OSC 133, the semantic
+// prompt marks of FinalTerm that Konsole, kitty, WezTerm, VS Code and
+// Windows Terminal read (api/ansi.h's ANSI_OSC_PROMPT): `D;<status>`
+// after a line ran, `A` as a prompt is drawn. No `B`: prompt() repaints
+// on every key, and a mark there would sit between a keystroke and its
+// echo. No `C` until a terminal here reads it. A terminal that knows
+// none of it swallows it.
+static void prompt_mark(const char *mark) {
+    put("\033]133;");
+    put(mark);
+    put("\007");
+}
+
 static void fresh_prompt(void) {
     announce_title();
     // A PROMPT IS WHERE BACKGROUND NEWS GOES. Every path that draws one
@@ -372,6 +389,7 @@ static void fresh_prompt(void) {
     kline_init_mem(&g_ed, &ed_mem);
     uhist_reset(&g_hist);
     g_row_shown = 0;
+    prompt_mark("A");
     redraw();
 }
 
