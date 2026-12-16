@@ -40,6 +40,7 @@ POSITIVE CONTROL: tile_click() not acting on T_GLASS reddens the
 transparency checks alone; uui_capsule_draw()'s body wash given the whole
 capsule (`p->w` for `p->w - cw`) reddens the chevron check alone; the page's is_open not followed (g_page left
 set after the network card closes) reddens "a click outside closes both".
+set_page.c not skipping a Hidden=1 setting reddens the Tray page check.
 """
 
 RUNNER = {
@@ -458,6 +459,24 @@ def main():
         poll(lambda: not q()["editing"], 3)
         dbg.click(300, 300)
         dbg.settle()
+
+        # --- System Settings' Tray page: the switch, not the raw tile list ---
+        # The pencil edits desktop.tray.quick.tiles; Hidden=1 keeps its text
+        # off the page. Read from the app's own `control` lines.
+        import re
+        dbg.logs()   # drop what came before
+        dbg.send("gui spawn /bin/wm/system/settings desktop.tray.quick")
+        dbg.wait_window("System Settings")
+        seen = []
+
+        def page_controls():
+            seen.extend(dbg.logs())
+            names = [m.group(1) for m in (re.search(r"settings: control \d+ (\S+)", l) for l in seen) if m]
+            return names if "desktop.tray.quick" in names else None
+        names = poll(page_controls, 10) or page_controls() or []
+        res.check("Settings' Tray page has the Quick Settings switch but not the hidden tile list",
+                  "desktop.tray.quick" in names and "desktop.tray.quick.tiles" not in names, str(names))
+        dbg.close_window("System Settings")
         dbg.send("sh config unset desktop.tray.quick.tiles")
 
         # --- the toasts step aside for an open card ---------------------

@@ -72,7 +72,7 @@ int usetting_index_load(struct usetting_index *ix) {
     for (int i = 0; i < l.n; i++) {
         struct setting_msg m;
         if (rc == 0 && usetting_info(l.v[i], &m) == 0 && m.label[0] && m.category[0] &&
-            !usetting_page_debug(m.category, m.group)) {
+            !(m.sflags & SETTING_ABI_SF_HIDDEN) && !usetting_page_debug(m.category, m.group)) {
             // The page's own label, or its key -- System Settings' rule.
             struct setting_msg g;
             memset(&g, 0, sizeof g);

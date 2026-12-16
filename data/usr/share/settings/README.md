@@ -66,6 +66,7 @@ Choice.slow=Slow
 | `Choice.<value>` | The display name for one choice. The stored value is still `<value>`; only what is shown differs. |
 | `Applies` | `now` (default) or `reboot` — whether the change takes effect immediately. |
 | `Advanced` | `1` keeps it behind a disclosure in a UI that has one. |
+| `Hidden` | `1` lists it in no UI -- no System Settings page or search, not Start's search -- for state another control already edits (`desktop.tray.quick.tiles`, Quick Settings' pencil). `config` still reads and writes it. |
 | `Order` | An integer, lower first, for where the setting sits on its page. Unordered settings follow. |
 | `Section` | A heading on the page: CONSECUTIVE settings (by `Order`) that share one are drawn as one card of rows under it, hairlines between them -- Windows 11's grouped cards, libadwaita's preferences group. A setting without one keeps a card of its own, and a section named as its page draws no heading -- a one-topic page is one untitled card (Recovery). A gallery whose `Label` is its section's name drops its title and description, the heading saying them (Appearance > Effects' Minimize effect). Text, like `Label`: `Section=Depth and text`. |
 | `Sort` | `label` lists an enum's choices A to Z by display name -- for an UNORDERED set whose registry order means nothing (`system.keyboard.layout`, whose order is `/usr/share/kbs`'s directory order). Applied in `base/usetting.c`, so System Settings and `config` list the same order. An ordered enum (off/low/high) never carries it. |

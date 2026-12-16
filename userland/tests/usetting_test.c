@@ -23,6 +23,7 @@
 #include <string.h>
 #include "base/usetting.h"
 #include "base/usetting_schema.h"
+#include "base/usetting_index.h"
 #include "base/uconf.h"
 #include "base/utest.h"
 #include "base/uchange.h"
@@ -161,6 +162,25 @@ int main(void) {
     char now[SETTING_ABI_VALUE_MAX];
     utest_check(usetting_get("desktop.taskbar.height", now, sizeof now) &&
                 strcmp(now, "48") == 0, "so the declared default answers");
+
+    // --- Hidden=1: a value another control edits, listed by no UI ------
+    {
+        static struct setting_msg hm;   // past the 2 KB frame cap
+        utest_check(usetting_info("desktop.tray.quick.tiles", &hm) == 0 &&
+                    (hm.sflags & SETTING_ABI_SF_HIDDEN),
+                    "Quick Settings' tile order is declared Hidden");
+        utest_check(usetting_info("desktop.tray.quick", &hm) == 0 &&
+                    !(hm.sflags & SETTING_ABI_SF_HIDDEN), "and its switch is not");
+        static struct usetting_index ix;
+        int tiles = 0, quick = 0;
+        utest_check(usetting_index_load(&ix) == 0, "the settings index loads");
+        for (int i = 0; i < ix.count; i++) {
+            if (!strcmp(ix.e[i].name, "desktop.tray.quick.tiles")) tiles = 1;
+            if (!strcmp(ix.e[i].name, "desktop.tray.quick")) quick = 1;
+        }
+        usetting_index_free(&ix);
+        utest_check(quick && !tiles, "Start's index lists the switch and leaves the hidden one out");
+    }
 
     // --- the schema half is reachable directly -----------------------
     static struct uschema s;   // past the 2 KB ring-3 frame cap

@@ -118,6 +118,7 @@ static int has_word(const char *hay, const char *needle) {
 }
 
 static int setting_matches(int i) {
+    if (g_sflags[i] & SETTING_ABI_SF_HIDDEN) return 0;
     if (has_word(g_label[i], g_filter) || has_word(g_desc[i], g_filter)) return 1;
     return g_choices[i] && has_word(g_choices[i], g_filter);
 }

@@ -390,6 +390,9 @@ void open_group(int g) {
             if (taken[i]) continue;
             if (strcmp(g_cat_of[i], g_group_cat[g]) != 0) continue;
             if (strcmp(group_key_of(i), g_group_key[g]) != 0) continue;
+            // HIDDEN: on no page, yet still loaded -- a slot's index is the
+            // registry's (SETTING_OP_CHOICE by idx), so the table never skips.
+            if (g_sflags[i] & SETTING_ABI_SF_HIDDEN) { taken[i] = 1; continue; }
             if (g_sflags[i] & SETTING_ABI_SF_ADVANCED) {
                 page_advanced++;
                 if (!g_show_advanced) {

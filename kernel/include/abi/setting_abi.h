@@ -97,6 +97,9 @@ enum setting_result {
 // shape: the volume, the brightness, the screen mode).
 #define SETTING_ABI_SF_PERSON   (1u << 3)
 #define SETTING_ABI_SF_SEAT     (1u << 4)
+// No UI lists it -- state another control already edits (Quick Settings'
+// tile order, by its own pencil); `config` still reaches it. `Hidden=1`.
+#define SETTING_ABI_SF_HIDDEN   (1u << 5)
 // THERE IS NO CAP ON THE MERGED LIST. A client sizes its tables from
 // SETTING_OP_COUNT at every read (System Settings, base/usetting_schema.c):
 // a fixed SETTING_ABI_MAX ran out three times, each time dropping the last

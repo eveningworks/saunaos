@@ -4,8 +4,8 @@
 // EVERY SETTING AND EVERY SETTINGS PAGE AS ONE SEARCHABLE LIST, for a
 // search outside System Settings -- Start's, as Windows' Start search
 // finds settings and KRunner has a System Settings runner. What System
-// Settings lists, and nothing it hides: a debugging page (`Debug=1`) and
-// a setting with no label or category are left out.
+// Settings lists, and nothing it hides: a debugging page (`Debug=1`), a
+// `Hidden=1` setting and one with no label or category are left out.
 //
 // **LOADING READS EVERY DECLARATION** -- a file each, some under the
 // volume's lock -- so it belongs on a worker; matching reads nothing.

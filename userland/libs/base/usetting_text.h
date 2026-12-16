@@ -41,6 +41,7 @@
 //                          (System Settings: `cursor`)
 //   Applies=now | reboot
 //   Advanced=1 | 0
+//   Hidden=1           -- listed by no UI (SETTING_ABI_SF_HIDDEN)
 //   Order=<integer, lower first>
 //   Sort=label         -- list the choices alphabetically by display name
 //                         (an unordered set, like keyboard layouts);
@@ -59,6 +60,7 @@
 #define SETTING_TEXT_KEY_WIDGET "Widget"
 #define SETTING_TEXT_KEY_APPLIES  "Applies"
 #define SETTING_TEXT_KEY_ADVANCED "Advanced"
+#define SETTING_TEXT_KEY_HIDDEN   "Hidden"
 #define SETTING_TEXT_KEY_ORDER    "Order"
 #define SETTING_TEXT_KEY_PREVIEW  "Preview"
 #define SETTING_TEXT_KEY_SECTION  "Section"   // System Settings' card groups

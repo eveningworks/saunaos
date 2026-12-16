@@ -27,8 +27,8 @@ extern "C" {
 //
 // WHAT IT DOES NOT DO: it records ONE combination. A setting whose value
 // lists several (the screenshot tool answers to two) is replaced by what
-// is captured -- see kernel/lib/shortcut_actions.c, which is also the
-// only place that list is authored today.
+// is captured -- the lists are authored in /usr/share/settings/shortcuts.conf
+// (data/ in the tree).
 
 struct uui_keycapture;
 
