@@ -97,7 +97,11 @@ static void reset(const struct gui_app *app) {
     g_jl.app_id = strdup(app->app_id);
 }
 
-void taskbar_jumplist_open(const struct gui_app *app, int idx, int mx, int my) {
+// What the list is for: a pin with no window, one window's button, or a
+// collapsed button standing for every window of the app.
+enum jl_for { JL_PIN, JL_WINDOW, JL_GROUP };
+
+static void jl_open(const struct gui_app *app, int idx, enum jl_for what, int mx, int my) {
     if (!app || !app->app_id) return;
     reset(app);
     if (!g_jl.app_id) return;
@@ -118,20 +122,35 @@ void taskbar_jumplist_open(const struct gui_app *app, int idx, int mx, int my) {
                                                   .icon = ufiletype_icon(g_jl.path[k], 0),
                                                   .on_secondary = file_menu };
     if (n) g_rows[n++] = (struct context_menu_item){ .separator = 1 };
-    if (idx < 0)   // a pin alone: the app itself, where a window's rows go
+    if (what == JL_PIN)   // the app itself, where a window's rows go
         g_rows[n++] = (struct context_menu_item){ .label = app->name, .on_select = open_app_row,
                                                   .icon = app->icon_name[0] ? app->icon_name : 0 };
     g_rows[n++] = (struct context_menu_item){ .label = taskbar_pin_label(app), .on_select = pin_toggle,
                                               .icon = "tb-pin" };
-    if (idx >= 0) {
+    if (what == JL_WINDOW) {
         int m = wm_window_ops_rows(idx, g_more);
         g_rows[n++] = (struct context_menu_item){ .label = "More", .sub = g_more, .sub_count = m,
                                                   .icon = "tb-window" };
         g_rows[n++] = (struct context_menu_item){ .separator = 1 };
         n += wm_window_close_rows(idx, g_rows + n);
-        g_jl.window = 1;
+    } else if (what == JL_GROUP) {
+        // No window's controls: which window would they act on?
+        struct context_menu_item all;
+        if (wm_app_close_all_row(idx, &all)) {
+            g_rows[n++] = (struct context_menu_item){ .separator = 1 };
+            g_rows[n++] = all;
+        }
     }
+    g_jl.window = what != JL_PIN;   // its window closing takes the list down
     context_menu_open_at(mx, my, g_rows, n);
+}
+
+void taskbar_jumplist_open(const struct gui_app *app, int idx, int mx, int my) {
+    jl_open(app, idx, idx < 0 ? JL_PIN : JL_WINDOW, mx, my);
+}
+
+void taskbar_jumplist_open_group(const struct gui_app *app, int first, int mx, int my) {
+    jl_open(app, first, JL_GROUP, mx, my);
 }
 
 int taskbar_jumplist_showing(void) {

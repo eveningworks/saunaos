@@ -1519,7 +1519,7 @@ from the default (a sound card, a USB mouse, `--reboot`).
   popup's compositor-cut corner. **It establishes an empty clipboard by
   spending a cut**: the clipboard outlives a run, and a second run on
   the same guest inherited the first one's copy. In `gui_regress.py`.
-- **`jumplist_test.py`** -- a taskbar button's jump list (18 checks), on
+- **`jumplist_test.py`** -- a taskbar button's jump list (22 checks), on
   a recent list it seeds (seven Notepad files, a newer Paint one and one
   that no longer exists): the rows in order with the caption a HEADER
   row (`gui ctxmenu` reports `header`), More holding the window's
@@ -1528,14 +1528,18 @@ from the default (a sound card, a USB mouse, `--reboot`).
   off the list and off `~/.local/state/recent`, the New window task, a
   pin's list (the File Manager's Tasks, the app, Unpin) and its Recycle
   Bin task opening there by the window's TAB, a listed file deleted
-  since leaving the list once the pointer reaches a button, and the title
-  bar's flat menu as the control. Check 0 is that `gui sync` answers within 2 s
+  since leaving the list once the pointer reaches a button, the title
+  bar's flat menu as the control, and a collapsed button's (`combine`
+  always): the same Tasks and files, Pin, Close all N windows and no
+  window rows, its Close all closing them, its left click still the
+  window list. Check 0 is that `gui sync` answers within 2 s
   after the list changed: a cache that re-read on its own lock file's
   event never idled. Positive controls: `wm_recent_of()` answering 0
   reddens 1, 3, 4 and 5; the read without its stat reddens 0 (91 s
   runs against 11); no refresh on reaching a button reddens 9;
   `context_menu_secondary()` answering 0 reddens 5
-  and 6. In `gui_regress.py`.
+  and 6; a group's right-click routed back to `open_group_menu()`
+  reddens 10 and its no-window-rows check. In `gui_regress.py`.
 - **`taskbar_menu_test.py`** -- the taskbar's empty-strip menu and the
   Start button's (14 checks), through `gui taskbar --json` and `gui
   ctxmenu --json` (whose rows now carry `checked`). The rows in order;

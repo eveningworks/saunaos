@@ -275,10 +275,6 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### A grouped button's jump list: its Tasks and Recent Files beside the list of its windows -- Windows' combined button
-
-Put on the roadmap 2026-12-16, left by the jump list. A combined button's right-click still opens the list of its windows with Pin and Close all; Windows shows the same jump list there, and its window list is the left click's.
-
 ### Pin a file to its app's jump list, and remove one with Delete -- Windows' Pinned section
 
 Put on the roadmap 2026-12-16, left by the jump list. Windows keeps a Pinned section above Recent, from a pin glyph on the hovered row; it needs a per-app pinned store beside `urecent`. Delete on a highlighted file row would remove it as the row's right-click menu does.

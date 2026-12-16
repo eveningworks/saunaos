@@ -352,7 +352,8 @@ Settings' Display, Sound and Network, the File Manager's Recent and
 Recycle Bin), the five files it opened last under Recent Files -- a
 file's own right-click offers Open, Open file location and Remove from
 this list -- then Pin, the window's controls under More, and Close; a pin
-with no window lists the app in place of More. A file dragged
+with no window lists the app in place of More, and a grouped button's
+ends in Close all N windows, its windows staying the left click's list. A file dragged
 onto a button and held there for a moment brings that window forward
 to drop into; the strip itself takes no drop. A window's menu and a grouped button's list offer
 **Close all N windows**: each is asked as Close asks one, and any that

@@ -24,6 +24,10 @@ More, and Close. This seeds the recent list and drives it:
      menu, with no jump list rows.
   9. A listed file deleted since leaves the list once the pointer has
      reached a button (wm_recent_refresh()).
+ 10. A collapsed button (`desktop.taskbar.combine` always): its
+     right-click is the same Tasks and files, Pin, then "Close all N
+     windows", no window rows, and that row closes them; the control,
+     its left click, is still the list of its windows.
   0. Before all of it, the desktop goes idle: a read of the list must not
      set off the next (wm_recent.c, THE FILE AS LAST READ).
 
@@ -36,6 +40,8 @@ POSITIVE CONTROLS, run when this was written:
   * wm_recent.c reading without its stat first -> check 0 goes red
     (`gui sync` waits out its 3 s) and the run takes 91 s against 11.
   * no wm_recent_refresh() on reaching a button -> check 9 goes red.
+  * a group's right-click routed back to open_group_menu() -> check 10
+    and "...lists none of its windows" go red, the rest stay green.
   * context_menu_secondary() returning 0 -> check 5 goes red (and 6, as
     the row's right-click then lands on what is under the menu), the
     rest stay green.
@@ -236,6 +242,58 @@ def run(dbg, res):
                   got[:1] == ["Minimize"] and "Close" in got and "Recent Files" not in got and "More" not in got,
                   got)
     dbg.key("esc")
+    run_group(dbg, res)
+
+
+def file_rows(m):
+    got = labels(m)
+    if "Recent Files" not in got:
+        return []
+    rest = got[got.index("Recent Files") + 1:]
+    return rest[:rest.index("-")] if "-" in rest else rest
+
+
+def run_group(dbg, res):
+    """10. A collapsed button's right-click is the app's jump list ending in
+    Close all; its left click is still the list of its windows."""
+    def nw():
+        return [w for w in dbg.windows() if w.get("app_id") == "notepad"]
+    b = button_for(dbg, lambda b: b.get("app_id") == "notepad")
+    if not have(res, "10. a group's right-click is the jump list, Close all last", b, {}):
+        return
+    files = file_rows(open_menu(dbg, b["cx"], b["cy"]))
+    dbg.key("esc")
+    dbg.send("sh config set desktop.taskbar.combine always")
+    try:
+        g = poll(lambda: button_for(dbg, lambda b: b.get("app_id") == "notepad" and b.get("count", 1) > 1),
+                 timeout=10)
+        if not have(res, "10. a group's right-click is the jump list, Close all last", g, dbg.taskbar()):
+            return
+        titles = [w["title"] for w in nw()]
+        want = ["New window", "Recent Files"] + files + ["-", "Pin to taskbar", "-",
+                                                         f"Close all {g['count']} windows"]
+        m = open_menu(dbg, g["cx"], g["cy"])
+        res.check("10. a group's right-click is the jump list, Close all last",
+                  bool(files) and labels(m) == want, f"{labels(m)} want {want}")
+        res.check("...and lists none of its windows", not set(labels(m)) & set(titles), labels(m))
+        def left_list():   # a click with a menu up only takes the menu down
+            dbg.click(g["cx"], g["cy"])
+            m = dbg.ctxmenu()
+            return m if m.get("open") and "Pin to taskbar" in labels(m) and "New window" not in labels(m) else None
+        got = labels(poll(left_list, timeout=5) or dbg.ctxmenu())
+        res.check("...the control: its left click is still the list of its windows",
+                  sorted(got[:len(titles)]) == sorted(titles) and "Recent Files" not in got, got)
+        dbg.key("esc")
+        m = open_menu(dbg, g["cx"], g["cy"])
+        r = row(m, f"Close all {g['count']} windows")
+        if have(res, "...and its Close all closes every one", r, m):
+            dbg.click(r["cx"], r["cy"])
+            gone = poll(lambda: not nw(), timeout=15)
+            res.check("...and its Close all closes every one", gone,
+                      [w["title"] for w in nw()])
+    finally:
+        dbg.key("esc")
+        dbg.send("sh config unset desktop.taskbar.combine")
 
 
 def main():

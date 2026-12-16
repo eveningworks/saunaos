@@ -876,16 +876,21 @@ int wm_window_close_rows(int idx, struct context_menu_item *items) {
     items[n++] = (struct context_menu_item){ .label = "Close", .on_select = ctx_close_window,
                                              .ctx = &g_ctx_window_seq, .icon = "tb-close",
                                              .tint = UTHEME_ACT_DANGER, .accel = "Alt+F4" };
-    // ...and the app's other windows with it, only when it has some --
-    // Windows' jump list offers "Close all windows" on the same terms.
+    return n + wm_app_close_all_row(idx, items + n);
+}
+
+// Only when the app has other windows -- Windows' jump list offers
+// "Close all windows" on the same terms.
+int wm_app_close_all_row(int idx, struct context_menu_item *item) {
     int all = taskbar_app_windows(idx);
-    if (all > 1) {
-        k_snprintf(g_close_all_label, sizeof g_close_all_label, "Close all %d windows", all);
-        items[n++] = (struct context_menu_item){ .label = g_close_all_label, .on_select = ctx_close_all,
-                                                 .ctx = &g_ctx_window_seq, .icon = "tb-close-all",
-                                                 .tint = UTHEME_ACT_DANGER };
-    }
-    return n;
+    if (all <= 1) return 0;
+    if (!windows[idx]->open_seq) windows[idx]->open_seq = wm_next_open_seq();
+    g_ctx_window_seq = windows[idx]->open_seq;
+    k_snprintf(g_close_all_label, sizeof g_close_all_label, "Close all %d windows", all);
+    *item = (struct context_menu_item){ .label = g_close_all_label, .on_select = ctx_close_all,
+                                        .ctx = &g_ctx_window_seq, .icon = "tb-close-all",
+                                        .tint = UTHEME_ACT_DANGER };
+    return 1;
 }
 
 // The window menu: its controls, the pin when a taskbar button opened it

@@ -692,6 +692,7 @@ them by title.
 - [x] Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
 - [x] Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both
 - [x] Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
+- [x] A grouped button's jump list: its Tasks and Recent Files beside the list of its windows -- Windows' combined button
 
 ### Accessibility
 

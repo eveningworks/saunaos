@@ -111,6 +111,9 @@ void wm_window_menu_forget(int idx);
 struct context_menu_item;
 int wm_window_ops_rows(int idx, struct context_menu_item *items);
 int wm_window_close_rows(int idx, struct context_menu_item *items);
+// "Close all N windows" for windows[idx]'s app, into `item`: 1, or 0 when
+// the app has no other window. Names the window as the rows above do.
+int wm_app_close_all_row(int idx, struct context_menu_item *item);
 
 // Tell the clients a focus change, by identity -- see wm.c.
 void wm_focus_sync(void);

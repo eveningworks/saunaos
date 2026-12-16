@@ -1757,7 +1757,11 @@ int taskbar_handle_right_click(int mx, int my) {
             // takes the pin away in place of a window's rows.
             taskbar_jumplist_open(btns[b].pin_app, -1, btns[b].x, ty);
         } else if (btns[b].count > 1) {
-            open_group_menu(&btns[b]);
+            // A group of an app with an entry: its jump list, the windows
+            // left to the left click's list (open_group_menu()).
+            const struct gui_app *app = wm_window_entry(btns[b].first);
+            if (app && app->app_id) taskbar_jumplist_open_group(app, btns[b].first, btns[b].x, ty);
+            else open_group_menu(&btns[b]);
         } else {
             // The app's jump list, the window's own menu under More --
             // KDE's task menu (wm_open_taskbar_window_menu()).

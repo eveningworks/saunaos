@@ -4483,6 +4483,14 @@ Remove from this list), Windows' shape, through a per-row
 `on_secondary` on the WM's context menu. Pinning a file to the list,
 Windows' Pinned section, is on the roadmap rather than built.
 
+**A collapsed button's right-click is the same jump list, ending in
+"Close all N windows"** (picked from three mockups the same day), as on
+Windows' combined button and Plasma's grouped task: the window list stays
+the left click's, so the two clicks answer different questions. Listing
+the windows in it too, or beside it, was declined: a group of many
+windows makes a tall menu repeating what the left click shows, and the
+window controls under More have no one window to act on.
+
 **Section captions are the toolkit's** (`UUI_MIS_HEADER` in
 `ui/uui_menubar.h`, QMenu::addSection's shape), not drawn by the
 compositor alone, so an app's menu can head its sections the same way.

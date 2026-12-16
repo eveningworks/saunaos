@@ -105,7 +105,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Cursor themes as one file per shape holding every scale -- Xcursor's and Windows `.cur`'s shape -- [details/gui.md](details/gui.md)
 - Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's -- [details/gui.md](details/gui.md)
 - Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere -- [details/gui.md](details/gui.md)
-- A grouped button's jump list: its Tasks and Recent Files beside the list of its windows -- Windows' combined button -- [details/gui.md](details/gui.md)
 - Pin a file to its app's jump list, and remove one with Delete -- Windows' Pinned section -- [details/gui.md](details/gui.md)
 - Auto-hide the taskbar, and a taskbar on the top or a side edge -- KDE's panels go on any edge; Windows 11 kept auto-hide only -- [details/gui.md](details/gui.md)
 - Clipboard history: Super+V lists recent copies to paste from -- Windows' Win+V, KDE's Klipper -- [details/gui.md](details/gui.md)
