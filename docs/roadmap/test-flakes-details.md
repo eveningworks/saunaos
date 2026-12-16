@@ -94,7 +94,7 @@ An entry deleted from the list (fixed, or its cause found) takes its block with 
 
 ### `browser_test` FAILS ONE CHECK IN A FULL `gui_regress.py`, A DIFFERENT ONE EACH TIME, AND PASSES ALONE
 
-**`browser_test` FAILED ONE CHECK IN EACH OF 2 FULL `gui_regress.py` RUNS, A DIFFERENT ONE EACH TIME, THEN PASSED 2 OF 2 ALONE** (2026-12-01 at f1a68661 with Process Monitor stage 3, which the browser does not use: "...and Ctrl+W closes it, back to the first" (tabs=2), then "...and the address field shows it as secure" (site 0)). Both checks' first failures in the local history; cause NOT established. **2026-12-08, the icon cache warm (no browser code): `...and its Back` once in the full suite (url still table.html), green alone 2 of 2 after.**
+**`browser_test` FAILED ONE CHECK IN EACH OF 2 FULL `gui_regress.py` RUNS, A DIFFERENT ONE EACH TIME, THEN PASSED 2 OF 2 ALONE** (2026-12-01 at f1a68661 with Process Monitor stage 3, which the browser does not use: "...and Ctrl+W closes it, back to the first" (tabs=2), then "...and the address field shows it as secure" (site 0)). Both checks' first failures in the local history; cause NOT established. **2026-12-08, the icon cache warm (no browser code): `...and its Back` once in the full suite (url still table.html), green alone 2 of 2 after.** **2026-12-16 nightly at 17f20f6c3 (settings breadcrumb, no browser code): "...and the address field shows it as secure" (site 0) again -- its second failure, both in full runs -- green alone on the same commit at 08:40.**
 
 ### `browser_test`'s `its card names the protocol and the certificate chain` FAILED 1 FULL RUN, THEN PASSED ALONE
 
