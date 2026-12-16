@@ -686,7 +686,7 @@ static void corners_tile(struct ugfx_surface *s, int i, int x, int y, int w, int
 // Each card varies ITS setting and draws the rest of the panel as staged
 // on the page, so the button-position card shows icon buttons once Icons
 // is picked -- bar Combine, labelled always, as a group is told by its
-// "(2)". Real app icons; the sizes are fractions of the font, not the
+// "(2)", and Button position, icons always. Real app icons; the sizes are fractions of the font, not the
 // taskbar's pixels -- a 1920-wide strip does not fit a card.
 
 struct mini_btn { const char *icon, *label; int count; };   // count 0: pinned, no window
@@ -831,11 +831,13 @@ static void tbbuttons_tile(struct ugfx_surface *s, int i, int x, int y, int w, i
 
 // desktop.taskbar.align: the window buttons after Start, or centred. It
 // means something only with Start at the left (its Requires=), so Start
-// is drawn there whatever is staged.
+// is drawn there whatever is staged; and the buttons are icons whatever is
+// staged, as labelled ones fill a card and leave Centre nowhere to move.
 static void tbalign_tile(struct ugfx_surface *s, int i, int x, int y, int w, int h, void *ctx) {
-    struct mini_tb t = { .btn = MINI_TWO, .n = 2, .active = 1 };
+    struct mini_tb t = { .btn = MINI_THREE, .n = 3, .active = 1 };
     mini_tb_staged(&t);
     t.start_center = 0;
+    t.labelled = 0;
     t.align_center = !strcmp(choice_word(ctx, i), "center");
     mini_tb_tile(s, x, y, w, h, &t);
 }

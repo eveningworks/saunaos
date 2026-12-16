@@ -674,8 +674,8 @@ def panel_checks(res, found):
                   lab[2] > ico[2] * 2 and ico[0] > 0, f"white px labelled {lab[2]} icons {ico[2]}")
     if "desktop.taskbar.align" in found:
         left, centre = ink("desktop.taskbar.align", "Left"), ink("desktop.taskbar.align", "Centre")
-        res.check("Centre's buttons sit further right than Left's",
-                  centre[1] - left[1] > 0.05, f"centroid left {left[1]:.2f} centre {centre[1]:.2f}")
+        res.check("Centre's buttons sit well right of Left's",
+                  centre[1] - left[1] > 0.12, f"centroid left {left[1]:.2f} centre {centre[1]:.2f}")
     if "desktop.start.position" in found:
         left, centre = ink("desktop.start.position", "Left"), ink("desktop.start.position", "Centre")
         res.check("Start position: Centre's strip is centred and Left's is not",
