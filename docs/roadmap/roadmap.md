@@ -36,10 +36,10 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
 | [Not built yet, and deliberately so](#not-built-yet-and-deliberately-so) | 1 | 1 |
-| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 47 | 23 |
+| [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **688** | **1117** |
+| **Total** | **689** | **1117** |
 <!-- END at-a-glance -->
 
 
@@ -1211,6 +1211,7 @@ this to be better?".
 - [ ] The image cache misses a write through a hard link made from outside `/bin`, `/lib`, `/tests` -- a key by inode fixes it
 - [ ] Remove `rename_from_toy_os()` once no installed machine can still have `/etc/toyos.conf` -- one `exists` per name per mount until then
 - [ ] Installed machines keep "toy-os" GRUB titles and the `TOYOSBOOT` label until reinstalled -- System Update rewrites neither
+- [ ] A comment-only edit of a kernel header still changes kernel.bin (its DWARF), so that update needs a full restart
 
 - [ ] A check holds its volume's lock for the whole pass, so any program reading that volume -- even to page in code -- waits it out
 - [ ] `damage_sweep.py`'s random walk can open Notepad's file chooser by chance -- harmless, but it is a second WINDOW in a state dump now

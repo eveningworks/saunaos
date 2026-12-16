@@ -106,6 +106,7 @@
 | `unavhist.h` | unavhist -- BACK AND FORWARD through the folders a view has shown: the File Manager's panes and the file chooser. |
 | `unum.h` | A number written the way the LC_NUMERIC locale writes it: format it the C way ("1234567.89", "12.5%", "1.2 MiB") and pass the string through unum_localize(), which swaps in the decimal mark and, wi... |
 | `uopen.h` | uopen -- which program opens this file? |
+| `uosrelease.h` | uosrelease.h -- which build of SaunaOS this machine runs: /etc/os-release, os-release(5)'s shape. |
 | `upager.h` | The pager: show a block of text one screenful at a time, on whichever of fd 0 and fd 1 is a terminal. |
 | `upath.h` | Paths for a ring-3 program, SIZED TO FIT: joining a directory and a name, and the PATH lookup for a program that has to RUN another one. |
 | `upeer.h` | WHO SENT A MESSAGE: the uid, euid and seat right of the process behind a uchan sender's pid, for a service deciding whether to do what it was asked -- SO_PEERCRED's job, read from the process table... |

@@ -9,17 +9,19 @@
 // time. This is the kernel's own copy, reachable from ring 3 through
 // QUERY_VERSION.
 //
-// **NOTHING HERE INCLUDES build_stamp.h.** That header changes on every
-// build and is included by kversion.c alone, which is what keeps a
-// timestamp from rebuilding the tree (tools/build/gen_version.sh).
+// **THE KERNEL NAMES ITSELF, NOT THE COMMIT**: its id is a hash of its own
+// objects (build/gen/kernel_id.h, included by kversion.c alone), so a
+// commit that changes no kernel code ships a byte-identical kernel.bin and
+// an update of it needs no full restart. The OS's build is
+// /etc/os-release.
 
-// "SaunaOS 0.3.0-dev (426601f) built 2026-09-01 10:39:12" -- one line,
-// for the boot log and a panic. Linux calls this linux_banner.
+// "SaunaOS kernel 0.7.0-dev (3f2a9c1d4e7b)" -- one line, for the boot log
+// and a crash report. Linux calls this linux_banner.
 const char *kversion_banner(void);
 
-// "0.3.0-dev (426601f)", SAUNAOS_VERSION_FULL as this kernel was built --
-// for a panic's photograph and its stored record. The stamp macros are
-// used in kversion.c and its ktest alone, as arrays
+// "0.7.0-dev (kernel 3f2a9c1d4e7b)" -- for a panic's photograph and its
+// stored record; tools/lib/panic_resolve.py matches the id against the
+// kernel it resolves with. Arrays, never literals
 // (tools/checks/check_stamps.py).
 const char *kversion_full(void);
 

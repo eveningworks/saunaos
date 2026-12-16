@@ -1,29 +1,26 @@
 // See kversion.h.
 //
-// THE ONLY FILE THAT INCLUDES build_stamp.h. That header is regenerated
-// on every build, so every build rebuilds this object and relinks --
-// and nothing else. It is Linux's init/version.c, for the same reason
-// and at the same cost.
+// THE ONLY FILE THAT INCLUDES kernel_id.h, the hash of every other kernel
+// object (tools/build/gen_kernel_id.py): it is rewritten only when that
+// changes, so this recompiles only then -- and nothing here may name the
+// commit or the build time, or every commit would change kernel.bin and
+// every update would need a full restart.
 #include "kversion.h"
 #include "query.h"
 #include "string.h"
 #include "kfmt.h"
-#include "version.h"      // SAUNAOS_VERSION, SAUNAOS_BUILD_ID
-#include "build_stamp.h"  // SAUNAOS_BUILD_STAMP -- and NOWHERE else
+#include "version.h"      // SAUNAOS_VERSION, SAUNAOS_STAMP_ARRAY -- never its commit id
+#include "kernel_id.h"    // SAUNAOS_KERNEL_ID -- and NOWHERE else
 #include <stddef.h>
 #include "initcall.h"
 
 // ARRAYS, NEVER LITERALS: a literal goes to a string section the linker
-// tail-merges, so a shorter string ending the same way ("ff" in a test,
-// against an id ending ...ff) is stored inside it and moves with every
-// commit id -- the kernel's bytes change with no kernel change
-// (tools/checks/check_stamps.py). Linux's linux_banner[] is an array too;
-// these are of one FIXED size, so a "-dirty" id moves nothing after them
-// (SAUNAOS_STAMP_ARRAY, version.h).
-SAUNAOS_STAMP_ARRAY(k_banner, "SaunaOS " SAUNAOS_VERSION " (" SAUNAOS_BUILD_ID ") built " SAUNAOS_BUILD_STAMP);
-SAUNAOS_STAMP_ARRAY(k_full, SAUNAOS_VERSION_FULL);
-SAUNAOS_STAMP_ARRAY(k_build_id, SAUNAOS_BUILD_ID);
-SAUNAOS_STAMP_ARRAY(k_stamp, SAUNAOS_BUILD_STAMP);
+// tail-merges, so a shorter string ending the same way is stored inside
+// it and moves with the id (tools/checks/check_stamps.py). Linux's linux_banner[]
+// is an array too; these are of one FIXED size (SAUNAOS_STAMP_ARRAY).
+SAUNAOS_STAMP_ARRAY(k_banner, "SaunaOS kernel " SAUNAOS_VERSION " (" SAUNAOS_KERNEL_ID ")");
+SAUNAOS_STAMP_ARRAY(k_full, SAUNAOS_VERSION " (kernel " SAUNAOS_KERNEL_ID ")");
+SAUNAOS_STAMP_ARRAY(k_build_id, SAUNAOS_KERNEL_ID);
 
 const char *kversion_banner(void) { return k_banner; }
 
@@ -37,7 +34,6 @@ static int version_fill(int index, void *out) {
     k_memset(v, 0, sizeof *v);
     k_strlcpy(v->version,  SAUNAOS_VERSION,      sizeof v->version);
     k_strlcpy(v->build_id, k_build_id,           sizeof v->build_id);
-    k_strlcpy(v->stamp,    k_stamp,              sizeof v->stamp);
     return 1;
 }
 

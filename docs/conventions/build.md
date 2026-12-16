@@ -1545,9 +1545,8 @@ filesystem; copy the image and boot the copy (`tools/lib/vm.py --disk`).
 The commit id, the full SHA and the build date or time are compiled in as
 `SAUNAOS_STAMP_ARRAY(x, SAUNAOS_BUILD_ID);` (`version.h`: a
 `static const char x[SAUNAOS_STAMP_BYTES]`, the value asserted to fit) --
-the kernel's in
-`kernel/core/kversion.c` (others call `kversion_full()`), ring 3's from
-`base/ubuild.h` -- never as a literal or a concatenation
+ring 3's from `base/ubuild.h`, the kernel's id (no stamp: a hash of its
+objects) in `kernel/core/kversion.c` -- never as a literal or a concatenation
 (`"SaunaOS " SAUNAOS_VERSION_FULL`). A literal goes to a section GNU ld
 tail-merges, so another string ending the same way is stored inside it
 and moves with every commit id: the binary changes with nothing changed,

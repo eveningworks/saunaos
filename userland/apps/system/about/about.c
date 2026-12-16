@@ -9,13 +9,13 @@
 // that used to be here are gone. That was documentation in a window
 // named after something else.
 //
-// EVERY FACT IS ASKED FOR, not compiled in. The kernel's version is the
-// KERNEL's to report (QUERY_VERSION) -- a window built from string
-// literals shows the version of the WINDOW, which is right only while
-// kernel and userland ship as one image and wrong on any machine
-// updated a piece at a time. /bin/about had exactly that bug and it
-// misread a laptop by three commits, which is what the mismatch row
-// below exists to catch.
+// EVERY FACT IS ASKED FOR, not compiled in. The system's build is
+// /etc/os-release (base/uosrelease.h) and the kernel's is the
+// KERNEL's to report (QUERY_VERSION, a hash of its own code, not the
+// commit) -- a window built from string literals shows the version of the
+// WINDOW. The mismatch rows below catch a kernel that is not the one the
+// system was updated to (a restart still owed) and a desktop from another
+// build; /bin/about once misread a laptop by three commits.
 //
 // TWO COLUMNS, KDE's "About This System": the mark, name and version on
 // the left; Software and Hardware on the right; Copy to clipboard (the
@@ -28,8 +28,8 @@
 #include "ui/utheme.h"
 #include "media/icon_cache.h" // icon_get() -- an icon is a NAME, not a path
 #include "version.h"        // SAUNAOS_VERSION*, generated -- tools/build/gen_version.sh
-#include "build_date.h"     // SAUNAOS_BUILD_DATE -- the DAY this program was built
-#include "base/ubuild.h"     // the stamps as arrays (after build_date.h, for ubuild_date)
+#include "base/uosrelease.h" // the system's build: /etc/os-release
+#include "base/ubuild.h"     // ubuild_id: this window's own build, against the system's
 #include "cpuinfo.h"        // struct cpu_info -- SYS_CPU_INFO, the brand and topology
 #include "ui/uui_button.h"
 #include "ui/uui_focus.h"
@@ -83,41 +83,41 @@ static void fill_rows(void) {
 
     struct query_version kv;
     int have_kv = sys_query_record(QUERY_VERSION, 0, &kv, sizeof kv) >= (int)sizeof kv;
-    snprintf(g_title, sizeof g_title, "SaunaOS %s",
-             have_kv ? kv.version : SAUNAOS_VERSION);
+    struct uos_release osr;
+    int have_osr = uos_release_read(&osr);
+    snprintf(g_title, sizeof g_title, "SaunaOS %s", osr.version_id);
 
     add("SOFTWARE", 1, 0);
 
     struct row *r = add("Computer name", 0, 0);
     uhostname_get(r->value, sizeof r->value);
 
+    r = add("System", 0, 0);
+    snprintf(r->value, sizeof r->value, "%s", osr.version);
+    if (osr.build_date[0]) {
+        r = add("Built", 0, 0);
+        snprintf(r->value, sizeof r->value, "%s", osr.build_date);
+    }
+
     r = add("Kernel", 0, 0);
     if (have_kv) snprintf(r->value, sizeof r->value, "%s (%s)", kv.version, kv.build_id);
     else         snprintf(r->value, sizeof r->value, "does not report its version");
 
-    if (have_kv) {
-        r = add("Built", 0, 0);
-        snprintf(r->value, sizeof r->value, "%s", kv.stamp);
-    }
-
-    // The same two rows as the kernel's, so the two components read as
-    // a pair and a mismatch is visible as one.
-    r = add("Desktop", 0, 0);
-    snprintf(r->value, sizeof r->value, "%s", ubuild_version_full);
-    r = add("Built", 0, 0);
-    snprintf(r->value, sizeof r->value, "%s", ubuild_date);
     // Where the source is: the repository and the commit, without the
     // scheme, so it fits the column (/bin/about prints the full link).
     r = add("Source", 0, 0);
     {
         const char *repo = SAUNAOS_SOURCE_REPO;
         if (!strncmp(repo, "https://", 8)) repo += 8;
+        // The SYSTEM's commit, as /bin/about prints it; this window's own
+        // only on a machine with no os-release.
         char id[24];
-        snprintf(id, sizeof id, "%s", ubuild_id);
+        snprintf(id, sizeof id, "%s", have_osr ? osr.build_id : ubuild_id);
         char *dirty = strstr(id, "-dirty");
+        int exact = have_osr ? !dirty && strcmp(id, "unknown") != 0 : SAUNAOS_SOURCE_EXACT;
         if (dirty) *dirty = 0;
         snprintf(r->value, sizeof r->value, "%s @ %s%s", repo, id,
-                 SAUNAOS_SOURCE_EXACT ? "" : ", plus local changes");
+                 exact ? "" : ", plus local changes");
     }
 
     // CC BY 4.0's attribution for the emoji artwork, where a person sees
@@ -125,11 +125,16 @@ static void fill_rows(void) {
     r = add("Emoji", 0, 0);
     snprintf(r->value, sizeof r->value, "Twemoji, (c) Twitter, Inc. and contributors, CC BY 4.0");
 
-    // The row this window exists to make impossible to miss.
-    if (have_kv && strcmp(kv.build_id, ubuild_id) != 0) {
+    // The rows this window exists to make impossible to miss.
+    if (have_kv && osr.kernel_id[0] && strcmp(kv.build_id, osr.kernel_id) != 0) {
         r = add("", 0, 1);
         snprintf(r->value, sizeof r->value,
-                 "** kernel and desktop are from different builds **");
+                 "** the kernel is not this system's -- restart the computer **");
+    }
+    if (have_osr && strcmp(osr.build_id, ubuild_id) != 0) {
+        r = add("", 0, 1);
+        snprintf(r->value, sizeof r->value,
+                 "** the desktop and the system are from different builds **");
     }
 
     struct query_fsinfo fs;

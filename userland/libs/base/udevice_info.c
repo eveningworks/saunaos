@@ -1,6 +1,7 @@
 // What is known about one device, as one list of properties -- see
 // udevice.h. Split from udevice.c, which builds the LIST: this file
 // answers about one entry of it, and is what grows when a pane does.
+#include "base/uosrelease.h"   // the system's build, for the report's first line
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -435,11 +436,13 @@ int udevice_props_text(const struct udev_prop *p, int np, const char *title, cha
 void udevice_report(const struct udevice *list, int n, unsigned flags,
                     void (*emit)(void *ctx, const char *line), void *ctx) {
     char line[UDEV_PROP_KEY + UDEV_PROP_VAL + 16];
+    struct uos_release osr;
+    uos_release_read(&osr);
     struct query_version v;
     if (sys_query_record(QUERY_VERSION, 0, &v, sizeof v) == (int)sizeof v)
-        snprintf(line, sizeof line, "SaunaOS %s (%s) hardware report, built %s", v.version, v.build_id, v.stamp);
+        snprintf(line, sizeof line, "SaunaOS %s hardware report, kernel %s", osr.version, v.build_id);
     else
-        snprintf(line, sizeof line, "SaunaOS hardware report");
+        snprintf(line, sizeof line, "SaunaOS %s hardware report", osr.version);
     emit(ctx, line);
     if (!(flags & UDEV_PROPS_ADDRESSES)) emit(ctx, "Network addresses are left out.");
     static struct udev_prop p[UDEV_PROPS_MAX];

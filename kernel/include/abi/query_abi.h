@@ -1525,10 +1525,15 @@ struct query_module {
     uint32_t pins;          // module_get() holds -- unload is refused while > 0
 };
 
+// The KERNEL's, not the OS's: build_id is a hash of the kernel's objects
+// (tools/build/gen_kernel_id.py), the same across commits that change no
+// kernel code, and there is no build time. The OS's commit and date are
+// /etc/os-release (base/uosrelease.h), whose SAUNAOS_KERNEL_ID names
+// the kernel it shipped with.
 struct query_version {
-    char version[16];   // "0.3.0-dev" -- SAUNAOS_VERSION
-    char build_id[24];  // "426601f", or "426601f-dirty", or "unknown"
-    char stamp[24];     // "2026-09-01 10:39:12", to the second
+    char version[16];   // "0.7.0-dev" -- SAUNAOS_VERSION
+    char build_id[24];  // "3f2a9c1d4e7b" -- SAUNAOS_KERNEL_ID
+    char stamp[24];     // "" -- kept for the layout: the kernel carries no build time
 };
 
 struct query_random {

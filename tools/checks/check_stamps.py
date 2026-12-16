@@ -4,7 +4,7 @@
 WHAT IT REFUSES
 ---------------
 An object whose `.d` names one of the generated stamp headers
-(kernel/include/api/version.h, build_date.h, build_stamp.h) and holds the
+(kernel/include/api/version.h, build_date.h) and holds the
 stamp's bytes -- the commit id, the full SHA, the build date or time -- in
 a section flagged SHF_MERGE|SHF_STRINGS (`.rodata.str1.1`); or in a data
 symbol whose size is not SAUNAOS_STAMP_BYTES (version.h's
@@ -44,9 +44,8 @@ import toolpath  # noqa: E402,F401 -- every tools/ folder on sys.path
 
 REPO = toolpath.REPO
 BUILD = os.path.join(REPO, "build")
-HEADERS = ("kernel/include/api/version.h", "kernel/include/api/build_date.h",
-           "kernel/include/api/build_stamp.h")
-MACROS = ("SAUNAOS_BUILD_ID", "SAUNAOS_SOURCE_URL", "SAUNAOS_BUILD_DATE", "SAUNAOS_BUILD_STAMP")
+HEADERS = ("kernel/include/api/version.h", "kernel/include/api/build_date.h")
+MACROS = ("SAUNAOS_BUILD_ID", "SAUNAOS_SOURCE_URL", "SAUNAOS_BUILD_DATE")
 SHF_MERGE, SHF_STRINGS = 0x10, 0x20
 WAIVER = "stamp-ok:"
 

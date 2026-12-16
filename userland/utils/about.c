@@ -1,19 +1,11 @@
 // about -- what this system is.
 //
-// IT REPORTS TWO VERSIONS, AND SAYS SO WHEN THEY DIFFER. The kernel's
-// comes from QUERY_VERSION -- the running kernel's own copy. This
-// program's comes from version.h at ITS compile time. Printing only the
-// second is what this used to do, and it is right only while kernel and
-// userland ship as one image: on a machine updated over the network a
-// piece at a time they diverge, and the old code reported the version of
-// /bin/about while calling it the kernel's. That is not hypothetical --
-// a laptop here read 214d29e while running 083cf8e, and nothing on it
-// could say otherwise.
-//
-// The version string is SAUNAOS_VERSION_FULL, not SAUNAOS_VERSION: on a dev
-// build that carries the commit id (and "-dirty" when the tree did not
-// match it), which is the only way to tell which build an image
-// actually is. A release shows the bare number, since its tag pins it.
+// IT REPORTS THREE BUILDS, AND SAYS SO WHEN THEY DISAGREE: the system's
+// (/etc/os-release, which every update replaces), the running
+// kernel's (QUERY_VERSION -- a hash of its own code, which a commit that
+// leaves the kernel alone does not change) and this program's own
+// (version.h at ITS compile time). Reporting only the last is what this
+// once did, and it misread a laptop by three commits.
 //
 // The filesystem line reads QUERY_FSINFO. It could not, until that
 // provider existed -- fs_backend_name() and fs_is_persistent() are
@@ -24,8 +16,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "version.h"     // SAUNAOS_VERSION*, generated -- tools/build/gen_version.sh
-#include "build_date.h"  // SAUNAOS_BUILD_DATE -- the DAY this program was built
-#include "base/ubuild.h"  // the stamps as arrays (after build_date.h, for ubuild_date)
+#include "base/ubuild.h"  // ubuild_id: this program's own build, against the system's
+#include "base/uosrelease.h"  // the system's build: /etc/os-release
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
@@ -35,12 +27,21 @@ int main(int argc, char **argv) {
              "SaunaOS v%s -- an x86-64 hobby kernel\n", SAUNAOS_VERSION);
     sys_print(line);
 
+    // THE SYSTEM'S BUILD IS /etc/os-release; the kernel names its own
+    // code (a hash, the same across commits that leave it alone).
+    struct uos_release osr;
+    int have_osr = uos_release_read(&osr);
+    if (osr.build_date[0])
+        snprintf(line, sizeof line, "  system:   %s  built %s\n", osr.version, osr.build_date);
+    else
+        snprintf(line, sizeof line, "  system:   %s\n", osr.version);
+    sys_print(line);
+
     struct query_version kv;
     int have_kernel = sys_query_record(QUERY_VERSION, 0, &kv, sizeof kv)
                           >= (int)sizeof kv;
     if (have_kernel) {
-        snprintf(line, sizeof line, "  kernel:   %s (%s)  built %s\n",
-                 kv.version, kv.build_id, kv.stamp);
+        snprintf(line, sizeof line, "  kernel:   %s (%s)\n", kv.version, kv.build_id);
         sys_print(line);
     } else {
         // A kernel too old to carry the provider. Say which fact is
@@ -49,19 +50,20 @@ int main(int argc, char **argv) {
         sys_print("  kernel:   (this kernel does not report its version)\n");
     }
 
-    snprintf(line, sizeof line, "  userland: %s  built %s\n",
-             ubuild_version_full, ubuild_date);
-    sys_print(line);
-    snprintf(line, sizeof line, "  source:   %s%s\n", ubuild_source_url,
-             SAUNAOS_SOURCE_EXACT ? "" : " (plus uncommitted changes)");
+    int exact = have_osr ? !strstr(osr.build_id, "-dirty") && strcmp(osr.build_id, "unknown") != 0
+                         : SAUNAOS_SOURCE_EXACT;
+    snprintf(line, sizeof line, "  source:   %s%s\n", have_osr ? osr.source_url : ubuild_source_url,
+             exact ? "" : " (plus uncommitted changes)");
     sys_print(line);
 
-    // THE COMPARISON IS ON THE BUILD ID, not the version: two builds of
-    // 0.3.0-dev from different commits are exactly the case this is for,
-    // and they share a version string. A "-dirty" suffix on either side
-    // is a real difference and is left in the compare on purpose.
-    if (have_kernel && k_strcmp(kv.build_id, ubuild_id) != 0)
-        sys_print("  ** kernel and userland are from different builds **\n");
+    // ON THE IDS, not the versions: two builds of 0.7.0-dev share a
+    // version string. The kernel against the one the system shipped with
+    // (a restart still owed after an update); this program against the
+    // system, a "-dirty" suffix a real difference.
+    if (have_kernel && osr.kernel_id[0] && k_strcmp(kv.build_id, osr.kernel_id) != 0)
+        sys_print("  ** the kernel is not this system's -- restart the computer **\n");
+    if (have_osr && k_strcmp(osr.build_id, ubuild_id) != 0)
+        sys_print("  ** /bin/about and the system are from different builds **\n");
 
     // WHAT IT IS RUNNING ON, from SMBIOS -- a line only when the firmware
     // named the machine; a nameless one is simply not mentioned.

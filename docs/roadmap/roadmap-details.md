@@ -235,6 +235,7 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Nothing automated covers stdio's flush-before-a-blocking-read -- [details/papercuts.md](details/papercuts.md)
 - `SYS_PROC_INFO` takes the caller's size -- an older binary's buffer is overrun by an appended field -- [details/papercuts.md](details/papercuts.md)
 - A release's upstream GPL source kept once, in one shared source Release, not re-uploaded per release -- [details/papercuts.md](details/papercuts.md)
+- A comment-only edit of a kernel header still changes kernel.bin (its DWARF), so that update needs a full restart -- [details/papercuts.md](details/papercuts.md)
 
 ## Backlog -- [details/backlog.md](details/backlog.md)
 

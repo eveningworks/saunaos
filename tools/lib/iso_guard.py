@@ -262,19 +262,11 @@ GENERATED_SOURCES = {
 
 # Files whose mtime carries NO information about whether the image is
 # stale, so comparing them against it can only produce a false alarm.
-#
-# build_stamp.h is written by tools/build/gen_version.sh at Makefile PARSE
-# time -- so EVERY make invocation rewrites it, `make clean-disk` and
-# `make help` included, and those do not rebuild anything. It cannot
-# indicate a failed build either: the one object that includes it is
-# FORCEd, so any real build relinks the kernel after it.
-#
-# This is not the same as GENERATED_SOURCES above, which still reports
-# (differently worded) because version.h moving CAN mean the image is
-# behind.
-IGNORED_SOURCES = {
-    "kernel/include/api/build_stamp.h",
-}
+# None now: build_stamp.h, rewritten by every `make`, was one until the
+# kernel stopped carrying a build time (its id is a hash of its objects).
+# Not the same as GENERATED_SOURCES above, which still reports (differently
+# worded) because version.h moving CAN mean the image is behind.
+IGNORED_SOURCES = set()
 
 
 def check_iso_fresh(repo: Path = REPO, iso_name: str = "saunaos.iso",

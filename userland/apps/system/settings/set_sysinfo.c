@@ -10,8 +10,7 @@
 #include "base/udevice.h"
 #include <stdlib.h>
 #include "media/uclip.h"
-#include "build_date.h"
-#include "base/ubuild.h"   // the stamps as arrays (after build_date.h, for ubuild_date)
+#include "base/uosrelease.h"   // the system's build: /etc/os-release
 #include "query_abi.h"
 #include "base/uhostname.h"
 #include "base/usetting.h"
@@ -76,15 +75,19 @@ static void live_rows(void) {
 void sysinfo_load(void) {
     char v[128], a[32], b[32];
     g_sw_n = g_hw_n = 0;
-    snprintf(g_title, sizeof g_title, "SaunaOS %s", SAUNAOS_VERSION);
-
+    // The system's build is os-release's; the kernel names its own code
+    // (QUERY_VERSION), which is the same across commits that leave it alone.
+    struct uos_release osr;
+    uos_release_read(&osr);
+    snprintf(g_title, sizeof g_title, "SaunaOS %s", osr.version_id);
+    if (osr.build_date[0]) snprintf(v, sizeof v, "%s, built %s", osr.version, osr.build_date);
+    else snprintf(v, sizeof v, "%s", osr.version);
+    add(g_sw, &g_sw_n, "System", v);
     struct query_version kv;
     if (sys_query_record(QUERY_VERSION, 0, &kv, sizeof kv) >= (int)sizeof kv) {
-        snprintf(v, sizeof v, "%s (%s), built %s", kv.version, kv.build_id, kv.stamp);
+        snprintf(v, sizeof v, "%s (%s)", kv.version, kv.build_id);
         add(g_sw, &g_sw_n, "Kernel", v);
     }
-    snprintf(v, sizeof v, "%s, built %s", ubuild_version_full, ubuild_date);
-    add(g_sw, &g_sw_n, "Userland", v);
     add(g_sw, &g_sw_n, "Boot", "GRUB, Multiboot2");
     struct query_fsinfo fs;
     if (sys_query_record(QUERY_FSINFO, 0, &fs, sizeof fs) >= (int)sizeof fs &&

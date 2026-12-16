@@ -30,9 +30,10 @@ cannot go stale the way a hand-kept map would:
     the tool's own script among them.
 
 THE BUILD STAMPS ARE MASKED before anything is hashed: the commit id,
-the full SHA and the build time are compiled into the kernel, toywm, tosh
-and others (kernel/include/api/version.h, build_date.h, build_stamp.h;
-which values, stamps() reads from the BUILT kernel),
+the full SHA and the build time are compiled into toywm, tosh and others
+and written to /etc/os-release (kernel/include/api/version.h,
+build_date.h; which values, stamps() reads from the STAGED os-release --
+the kernel carries none, its id being a hash of its own objects),
 so unmasked every commit would rerun every tool. A `-dirty` id is longer
 than a clean one; every stamp is an array of one fixed size
 (SAUNAOS_STAMP_ARRAY, version.h), so that moves nothing after it, and
@@ -91,10 +92,10 @@ VERSION = 3          # 3: per-tool kernel objects; 2: stamps of a fixed size, th
 KEEP = 4             # passing entries kept per tool, newest first
 GZIP_MAX = 256 << 20 # a gzip file larger than this inflated is hashed as it is (file_hash())
 # The generated headers whose string values are masked (gen_version.sh).
-STAMP_HEADERS = ("kernel/include/api/version.h", "kernel/include/api/build_date.h",
-                 "kernel/include/api/build_stamp.h")
-STAMP_MACROS = ("SAUNAOS_BUILD_ID", "SAUNAOS_SOURCE_URL", "SAUNAOS_BUILD_STAMP",
-                "SAUNAOS_BUILD_DATE")
+STAMP_HEADERS = ("kernel/include/api/version.h", "kernel/include/api/build_date.h")
+STAMP_MACROS = ("SAUNAOS_BUILD_ID", "SAUNAOS_SOURCE_URL", "SAUNAOS_BUILD_DATE")
+# The image's own record of its build, staged with the binaries (the Makefile's seed step).
+OS_RELEASE = "seed/sync/etc/os-release"
 KERNEL = "build/kernel.bin"
 # Made at the link from the other objects and the layout: what they hold
 # changes when any object grows, and says nothing a tool's objects do not.
@@ -112,24 +113,34 @@ def _sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def _os_release():
+    """The staged os-release's fields, or {} -- written when the image is
+    seeded, so it names the build the binaries are, where version.h names
+    whatever commit the last `make` (a dry run included) parsed at."""
+    try:
+        with open(os.path.join(REPO, OS_RELEASE)) as f:
+            text = f.read()
+    except OSError:
+        return {}
+    return {k: v.strip().strip('"') for k, _, v in
+            (line.partition("=") for line in text.splitlines()) if v}
+
+
 def stamps():
     """The stamp strings of the build being hashed, longest first, as
-    bytes: what masking replaces. READ FROM build/kernel.bin, not from
-    version.h: any `make` -- a dry run included -- rewrites version.h for
-    the commit checked out, while the binaries stay the last build's until
-    the next one, and masking with the wrong id hashes every binary as
-    changed. version.h is the fallback for a kernel without the line."""
+    bytes: what masking replaces. READ FROM THE STAGED os-release, not from
+    version.h: any `make` rewrites version.h for the commit checked out,
+    while the binaries stay the last build's until the next one, and
+    masking with the wrong id hashes every binary as changed. version.h
+    is the fallback for a tree never staged."""
     out = set()
-    try:
-        with open(os.path.join(REPO, "build/kernel.bin"), "rb") as f:
-            kernel = f.read()
-    except OSError:
-        kernel = b""
-    m = re.search(rb"SaunaOS [^\0()]* \(([0-9a-f]{7,40})((?:-dirty)?)\) built "
-                  rb"(\d{4}-\d\d-\d\d \d\d:\d\d)(:\d\d)?", kernel)
+    osr = _os_release()
+    m = re.fullmatch(r"([0-9a-f]{7,40})((?:-dirty)?)", osr.get("BUILD_ID", ""))
     if m:
-        bid, dirty, minute, secs = (g.decode() if g else "" for g in m.groups())
-        out.update({bid, bid + dirty, minute, minute + secs})
+        bid, dirty = m.groups()
+        out.update({bid, bid + dirty})
+        if osr.get("SAUNAOS_BUILD_DATE"):
+            out.add(osr["SAUNAOS_BUILD_DATE"])
         try:   # the full SHA is in userland's source URL, not the kernel
             sha = subprocess.run(["git", "rev-parse", "--verify", "--quiet", bid + "^{commit}"],
                                  cwd=REPO, capture_output=True, text=True, timeout=20).stdout.strip()
@@ -365,15 +376,11 @@ def run_key(boot_words=(), hasher=None):
 
 
 def build_id():
-    """The build the image is made from ("60435bd0a-dirty"): the kernel's
-    own line, else version.h's."""
-    try:
-        with open(os.path.join(REPO, "build/kernel.bin"), "rb") as f:
-            m = re.search(rb"SaunaOS [^\0()]* \(([0-9a-f]{7,40}(?:-dirty)?)\) built ", f.read())
-        if m:
-            return m.group(1).decode()
-    except OSError:
-        pass
+    """The build the image is made from ("60435bd0a-dirty"): the staged
+    os-release's, else version.h's."""
+    bid = _os_release().get("BUILD_ID")
+    if bid:
+        return bid
     try:
         with open(os.path.join(REPO, "kernel/include/api/version.h")) as f:
             m = re.search(r'#define\s+SAUNAOS_BUILD_ID\s+"([^"]*)"', f.read())

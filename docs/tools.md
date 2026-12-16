@@ -659,6 +659,7 @@ Full entries: [`docs/tools/build.md`](tools/build.md).
 - `build_toolchain.sh` -- the x86_64-saunaos cross toolchain
 - `check_lib_layers.py` -- Refuse a shared library that uses a symbol from a library to its RIGHT
 - `gen_kconfig.sh` -- Writes the kernel's build-time timer configuration as a header:
+- `gen_kernel_id.py` -- the kernel's id: a hash of what it is linked from
 - `gen_version.sh` -- Regenerates kernel/include/api/version.h from VERSION (repo root, plain
 - `install_grub.py` -- put GRUB, and the kernel, ON disk.img
 - `menuconfig.py` -- `make menuconfig` -- build.conf's options and drivers in a text UI

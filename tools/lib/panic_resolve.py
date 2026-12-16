@@ -56,6 +56,12 @@ RE_ADDR = re.compile(r"0x([0-9a-fA-F]{6,16})")
 # address that was try_merge_next in the reported build is
 # rtc_read_local a few commits later.)
 RE_BUILD = re.compile(r"\(([0-9a-f]{7,12})(-dirty)?\)")
+# A kernel names ITSELF -- a hash of its own objects
+# (tools/build/gen_kernel_id.py), "0.7.0-dev (kernel 4472965cd2f3)" on a
+# panic, "SaunaOS kernel 0.7.0-dev (4472965cd2f3)" in a crash report -- which
+# pins the exact kernel bytes across commits that left it alone.
+RE_KERNEL_ID = re.compile(r"\(kernel ([0-9a-f]{12})\)|SaunaOS kernel [^\s()]+ \(([0-9a-f]{12})\)")
+RE_ELF_KERNEL_ID = re.compile(rb"SaunaOS kernel [^\0()]+ \(([0-9a-f]{12})\)")
 # `in usb_parse_config_interfaces+0xef` beside `RIP=0x2513743f`. The
 # kernel resolves the faulting symbol itself (ksyms), so the pair is a
 # SECOND source for the relocation delta -- and the only one when the
@@ -241,7 +247,24 @@ def main():
                   "confidently wrong names.")
 
     # Build check first: a mismatch makes everything below wrong.
-    want = RE_BUILD.search(text)
+    want_k = RE_KERNEL_ID.search(text)
+    with open(args.elf, "rb") as fh:
+        have_k = RE_ELF_KERNEL_ID.search(fh.read())
+    want = None if want_k else RE_BUILD.search(text)
+    if want_k and have_k:
+        wk, hk = want_k.group(1) or want_k.group(2), have_k.group(1).decode()
+        if wk != hk:
+            print(f"panic_resolve: WARNING -- this panic is from kernel {wk}, but "
+                  f"{os.path.relpath(args.elf, REPO)} is kernel {hk}.")
+            print("  Names below will be CONFIDENTLY WRONG. Build the commit it came from, "
+                  "or pass --elf pointing at that kernel.\n")
+        else:
+            print(f"panic_resolve: kernel {hk} matches the panic.\n")
+    elif want_k:
+        print(f"panic_resolve: WARNING -- this panic is from kernel {want_k.group(1) or want_k.group(2)}, "
+              f"but {os.path.relpath(args.elf, REPO)} names no kernel id (a build from before kernel ids, "
+              "or not a kernel).")
+        print("  Names below may be CONFIDENTLY WRONG.\n")
     if want:
         have = None
         vh = os.path.join(REPO, "kernel", "include", "api", "version.h")

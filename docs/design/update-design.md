@@ -307,7 +307,10 @@ is static, so nothing maps a library across the swap. The kernel FREEZES
 SPAWNING from the first such call until the list is applied: the debug
 console starts its commands at any moment, and a test polling it left init
 never alone -- 51 refusals in a row before the freeze, none after. A
-**kernel**, or a replaced module that is LOADED, still needs the machine:
+**kernel**, or a replaced module that is LOADED, still needs the machine --
+and the kernel changes only when its code does: its id is a hash of its
+objects, with no commit id or build time (2026-12-16), so an update of
+apps alone ships the same `kernel.bin` and needs no full restart:
 the updater writes `/var/lib/update/reboot-required` (Debian's file; not
 under `/run`, which a boot does not empty), init restarts the machine when
 it finds it, and the kernel deletes it at boot. System Update's Restart now

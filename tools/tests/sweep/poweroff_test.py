@@ -149,7 +149,10 @@ def boot_and_run(iso, disk, machine, qemu_log, command, wait_for, timeout,
 
 
 ACPI_S5 = "acpi: S5 via"
-BANNER = ") built 20"   # the kernel's first line, once per boot: "SaunaOS <ver> (<id>) built <date>"
+# The kernel's first line, once per boot: "SaunaOS kernel <ver> (<id>)" -- the version
+# and its "(" too, as the ring-0 shell's own greeting begins "SaunaOS kernel".
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../VERSION")) as _v:
+    BANNER = f"SaunaOS kernel {_v.read().strip()} ("
 FALLBACK = "no ACPI poweroff path -- trying the QEMU/Bochs port"
 STS_CLEARED = "status cleared at 0x"
 

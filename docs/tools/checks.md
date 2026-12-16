@@ -92,15 +92,15 @@ naming what it found; it is in the gate the moment it is saved.
   `COMMAND_PAGE_EXEMPT`.
 - **`check_stamps.py`** -- refuses a build stamp (the commit id, the full
   SHA, the build date or time) compiled as a string literal: every built
-  object whose `.d` names `version.h`, `build_date.h` or `build_stamp.h` is
+  object whose `.d` names `version.h` or `build_date.h` is
   read, and the stamp's bytes must not sit in a `SHF_MERGE|SHF_STRINGS`
   section, where GNU ld tail-merges other strings into it and moves them
   with every commit id -- which made gui_regress's input cache rerun every
   tool (`docs/decisions/workflow.md`); nor in a data symbol whose size is
   not `SAUNAOS_STAMP_BYTES` -- an array sized by its string grows with a
   `-dirty` id and moves what follows it. Keep stamps in
-  `SAUNAOS_STAMP_ARRAY`s: `kernel/core/kversion.c`,
-  `userland/libs/base/ubuild.h`. Needs the
+  `SAUNAOS_STAMP_ARRAY`s: `userland/libs/base/ubuild.h` (the kernel
+  carries no stamp; its id is a hash, `kernel/core/kversion.c`). Needs the
   build; waiver `stamp-ok:` in the object's source.
 - **`check_deps.py`** -- proves the build's header dependency tracking
   is actually live: touches one header per build directory (discovered

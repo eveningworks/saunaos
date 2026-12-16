@@ -162,3 +162,17 @@ left as it is. Declined: one bundle per release (one row, but the full size
 again every time) and a sources git repository (GitHub refuses files over
 100 MB in plain git, and ScummVM's and GCC's are both). Creating the Release
 is outward-facing: confirm its tag name with the maintainer first.
+
+### A comment-only edit of a kernel header still changes kernel.bin (its DWARF), so that update needs a full restart
+
+The kernel's id is a hash of its objects, and `kernel.bin` carries no commit
+id or build time (`docs/decisions/build.md`, "The kernel names its own
+code"), so a commit that changes no kernel object ships the same kernel. But
+the objects are compiled with `-g`: a comment that moves lines in a widely
+included kernel header moves `.debug_line` in every includer, which changes
+the id, `kernel.debug`, and the `--add-gnu-debuglink` checksum inside the
+stripped `kernel.bin` -- a new kernel by bytes with the same code, and a
+full restart. The shape that would remove it: hash only the loaded sections
+for the id, and take the debuglink checksum out of what an update compares
+(or drop the link and find `kernel.debug` by the id, as a build-id note
+does on Linux).

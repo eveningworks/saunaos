@@ -11,7 +11,14 @@ encodes. The index of every folder is `docs/tools.md`; `tools/t which NAME` find
   ticking at a rate nobody chose.
 
 - **`gen_version.sh`**/`set_version.sh` -- versioning — see CLAUDE.md's
-  `version.h`/`VERSION` bullets
+  `version.h`/`VERSION` bullets; also writes `build/gen/os-release`, staged
+  as `/etc/os-release` (the system's commit and build date)
+
+- **`gen_kernel_id.py`** -- the kernel's id: a hash of every kernel object
+  but `kversion.o`, the linker script and the link flags, into
+  `build/gen/kernel_id.h`, rewritten only when it changes. The kernel
+  carries no commit id or build time, so a commit that changes no kernel
+  code links the same `kernel.bin` and an update needs no full restart
 
 - **`quiet_sh.sh`** -- make's `SHELL` for the default quiet build:
   Linux kbuild's short lines (`  CC      build/kernel/proc/x.o`, `LD`,
