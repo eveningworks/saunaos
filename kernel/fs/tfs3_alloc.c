@@ -406,6 +406,7 @@ void t3_free_inode_bit(struct t3_state *sbi, uint64_t ino) {
     if (g >= sbi->sb.gc || !bmap(sbi, g, T3_BMAP_INODE) || !t3_ibm_test(sbi, g, i)) return;
     t3_ibm_set(sbi, g, i, 0);
     sbi->gd[g].free_inodes++;
+    t3_dh_forget(sbi, ino);   // a directory's index must not outlive it into the next inode
     t3_mark_dirty(sbi->gdt_dirty, g);
 }
 

@@ -661,6 +661,7 @@ static int renumber(struct shrink *s, uint64_t old, uint64_t nu, const struct t3
 out:
     kfree(order);
     t3_ncache_flush(sbi);
+    t3_dh_drop_all(sbi);   // folders changed inode numbers
     t3_icache_drop(sbi);
     return rc;
 }

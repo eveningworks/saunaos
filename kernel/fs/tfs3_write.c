@@ -815,8 +815,11 @@ static int dirent_insert(struct t3_state *sbi, uint64_t dir_ino, struct t3_inode
                          const char *name, uint32_t name_len, uint64_t child_ino) {
     uint32_t need = (7 + name_len + 3) & ~3u;
     uint32_t nblocks = t3_dir_blocks(dir->size);
+    // The index's room per block skips every block a walk would find full.
+    struct t3_dirhash *dh = t3_dh_get(sbi, dir_ino, dir, 1, sbi->blk);
 
     for (uint32_t b = 0; b < nblocks; b++) {
+        if (dh && t3_dh_room(dh, b) < need) continue;
         uint32_t blk;
         if (!t3_block_for_index(sbi, dir, b, &blk) || !blk) return 0;
         const uint8_t *cur = txn_peek(sbi, blk);
@@ -840,10 +843,12 @@ static int dirent_insert(struct t3_state *sbi, uint64_t dir_ino, struct t3_inode
                 wr16(img + new_off + 4, (uint16_t)(rec_len - used));
                 img[new_off + 6] = (uint8_t)name_len;
                 k_memcpy(img + new_off + 7, name, name_len);
+                t3_dh_add(sbi, dir_ino, name, name_len, b, new_off, img);
                 return 1;
             }
             off += rec_len;
         }
+        if (dh) t3_dh_note_room(dh, b, cur);   // it said room, the walk found none
     }
 
     // No room: grow the directory by one EMPTY block in its own
@@ -928,16 +933,27 @@ static int dirent_insert(struct t3_state *sbi, uint64_t dir_ino, struct t3_inode
     wr16(img + 4, (uint16_t)T3_BLOCK);
     img[6] = (uint8_t)name_len;
     k_memcpy(img + 7, name, name_len);
+    t3_dh_add(sbi, dir_ino, name, name_len, nblocks, 0, img);
     return 1;
 }
 
 // Stage the removal of `name` from `dir` (ext2-style fold into the
 // previous entry). Returns the removed entry's inode via *out_child,
 // 0 on not-found/failure.
-static int dirent_remove(struct t3_state *sbi, struct t3_inode *dir, const char *name,
-                         uint32_t name_len, uint64_t *out_child) {
+static int dirent_remove(struct t3_state *sbi, uint64_t dir_ino, struct t3_inode *dir,
+                         const char *name, uint32_t name_len, uint64_t *out_child) {
     uint32_t nblocks = t3_dir_blocks(dir->size);
-    for (uint32_t b = 0; b < nblocks; b++) {
+    uint32_t first = 0;
+    struct t3_dirhash *dh = t3_dh_get(sbi, dir_ino, dir, 1, sbi->blk);
+    if (dh) {
+        // The index names the block; the walk below still finds the entry
+        // before it, which the fold needs.
+        uint32_t at = 0;
+        int r = t3_dh_lookup(sbi, dh, dir, name, name_len, 1, sbi->blk, 0, &at, 0);
+        if (r == 0) return 0;
+        if (r > 0) { first = at; nblocks = at + 1; }
+    }
+    for (uint32_t b = first; b < nblocks; b++) {
         uint32_t blk;
         if (!t3_block_for_index(sbi, dir, b, &blk) || !blk) return 0;
         const uint8_t *cur = txn_peek(sbi, blk);
@@ -962,6 +978,7 @@ static int dirent_remove(struct t3_state *sbi, struct t3_inode *dir, const char 
                     wr32(img + off, 0);
                     img[off + 6] = 0;
                 }
+                t3_dh_remove(sbi, dir_ino, name, name_len, b, off, img);
                 *out_child = e_ino;
                 return 1;
             }
@@ -1300,7 +1317,7 @@ int tfs3_delete(void *st, const char *path) {
     // count.
     if (!t3_txn_begin(sbi, 3)) { t3_pf_free(rec); return 0; }
     uint64_t removed = 0;
-    if (!dirent_remove(sbi, &parent, del_name, del_len, &removed) || removed != ino) {
+    if (!dirent_remove(sbi, parent_ino, &parent, del_name, del_len, &removed) || removed != ino) {
         t3_txn_reset(sbi);
         t3_pf_free(rec);
         return 0;
@@ -1458,7 +1475,7 @@ static int replace_locked(struct t3_state *sbi, uint64_t ino, const struct t3_in
     if (!t3_txn_begin(sbi, credits)) return 0;
     if (!dirent_repoint(sbi, dstp, dst_name, dst_len, ino)) { t3_txn_reset(sbi); return 0; }
     uint64_t removed = 0;
-    if (!dirent_remove(sbi, &src_parent, src_name, src_len, &removed) || removed != ino) {
+    if (!dirent_remove(sbi, src_pino, &src_parent, src_name, src_len, &removed) || removed != ino) {
         t3_txn_reset(sbi); return 0;
     }
     int gone = victim.links <= 1;
@@ -1567,7 +1584,7 @@ static int rename_impl(void *st, const char *oldpath, const char *newpath, int r
         t3_txn_reset(sbi); t3_alog_rollback(sbi); return 0;
     }
     uint64_t removed = 0;
-    if (!dirent_remove(sbi, &src_parent, src_name, src_len, &removed) || removed != ino) {
+    if (!dirent_remove(sbi, src_pino, &src_parent, src_name, src_len, &removed) || removed != ino) {
         t3_txn_reset(sbi); t3_alog_rollback(sbi); return 0;
     }
 

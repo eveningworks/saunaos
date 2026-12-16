@@ -38,6 +38,11 @@ which keeps the rules that bite callers elsewhere.
   it back -- never a synchronous child-to-parent wait.
   **Every block allocator must flush the TRIM queue before handing out
   a block**: a delete's queued discards cross its gaps on that promise.
+  **A tfs3 directory's dirents change only through `dirent_insert()` and
+  `dirent_remove()`** (or in place, a repoint): a big directory's index
+  (`tfs3_dirhash.c`) answers a name it lacks with "no such file", so
+  anything that writes a directory block another way calls
+  `t3_dh_drop_all()`.
   **A tfs3 inode changes only through `t3_txn_stage_inode()`** -- the
   directory inode cache is coherent by that rule alone; anything that
   writes an inode table block directly must `t3_icache_drop()`.

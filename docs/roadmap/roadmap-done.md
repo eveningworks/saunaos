@@ -396,6 +396,7 @@ them by title.
 - [x] ~~`fs_truncate()`~~ done
 - [x] ~~TRIM/discard on delete, so freed blocks are reported to the device~~ done
 - [x] ~~Per-record checksums in the table itself~~ DONE 2026-09-12 -- FNV-1a per inode, verified on every read
+- [x] Directory lookup is O(n) -- measured 2026-08-20 with `mkfiles`: creates stay flat to 5,000 entries, lookups grow with position
 
 ### The clock
 

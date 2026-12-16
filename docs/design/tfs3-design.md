@@ -500,12 +500,19 @@ allocate, recorded here so it isn't re-litigated:
   that directory): path walks are TFS3's new hot loop, every `/a/b/c`
   lookup is otherwise a dirent scan per component. This is the cheap
   cousin of roadmap Milestone 3's on-disk directory index.
+- **A big directory indexed in RAM** (2026-12-16, `tfs3_dirhash.c`):
+  from `T3_DH_MIN_BLOCKS` blocks a directory gets FreeBSD's dirhash --
+  each name's hash and place, and each block's free room -- built on
+  its first lookup and kept in step by every dirent insert and remove,
+  so a lookup, a remove and a create's search for room read one block.
+  Nothing on disk changes (`docs/decisions/storage.md`, "A big
+  directory is indexed in memory, not on disk").
 - **No private block cache.** Milestone 3's block/buffer cache is the
   single biggest read-path win and it belongs below the filesystem;
   TFS3 should keep its block reads behind one seam so it can sit on
   top of that cache when it exists, not grow its own.
 
-Deliberately not done: hashed/htree directories, extents, an on-disk
+Deliberately not done: hashed/htree directories ON DISK, extents, an on-disk
 dcache -- real complexity for workloads this OS doesn't have.
 
 ## Checksums

@@ -457,6 +457,11 @@ struct t3_state {
     } lcache[T3_LCACHE];
     int lcache_next;
 
+    // A big directory's names, indexed (tfs3_dirhash.c): every one this
+    // mount has built, least recently used found by `used`.
+    struct t3_dirhash *dh;
+    uint32_t dh_tick;
+
     struct {
         uint64_t ino;               // 0 = empty slot
         struct t3_inode node;
@@ -655,6 +660,57 @@ uint32_t t3_group_base(struct t3_state *sbi, uint32_t g);
 uint32_t t3_group_span(struct t3_state *sbi, uint32_t g);
 int t3_inode_pos(struct t3_state *sbi, uint64_t ino, uint64_t *out_lba, uint32_t *out_off);
 void t3_ncache_flush(struct t3_state *sbi);
+
+// tfs3_dirhash.c -- a directory of T3_DH_MIN_BLOCKS or more, indexed in
+// memory: where each name is, and how much room each block has.
+// FreeBSD's UFS dirhash. A slot says WHERE, never WHAT: the inode is read
+// from the block after its name compares equal, so a stale slot cannot
+// hand back another file. But a name the index lacks is answered "no
+// such file" -- so EVERY dirent staged into or out of a directory goes
+// through t3_dh_add()/t3_dh_remove(), and anything that changes a
+// directory block another way calls t3_dh_drop_all().
+#define T3_DH_MIN_BLOCKS 3u
+#define T3_DH_NO_ROOM_KNOWN 0xFFFFu
+struct t3_dh_slot { uint32_t hash; uint16_t blk, off; };   // off == 0xFFFF: empty
+struct t3_dirhash {
+    struct t3_dirhash *next;
+    uint64_t dir;
+    uint32_t used;             // dh_tick at the last use
+    uint32_t cap, count;       // slots (a power of two) and names held
+    uint32_t nblk;             // blocks indexed: the directory's, or the index is stale
+    uint32_t room_cap;
+    uint32_t charged;          // slots' worth counted against the budget
+    struct t3_dh_slot *slot;
+    uint16_t *room;            // per block: the longest dirent a new name could take
+};
+// The directory's index, built if `may_write` (never on the nowait path,
+// which writes nothing of the volume's). 0: too small, refused, or stale
+// and not rebuildable here -- the caller scans. `scratch`: T3_BLOCK bytes.
+struct t3_dirhash *t3_dh_get(struct t3_state *sbi, uint64_t dir_ino, const struct t3_inode *dir,
+                             int may_write, uint8_t *scratch);
+// 1 found (*out_ino, *out_blk, *out_off), 0 not in the directory, -1 the
+// index disagreed with the block (dropped if `may_write`): scan instead.
+// The block is left in `scratch`.
+int t3_dh_lookup(struct t3_state *sbi, struct t3_dirhash *dh, const struct t3_inode *dir,
+                 const char *name, uint32_t len, int may_write, uint8_t *scratch,
+                 uint64_t *out_ino, uint32_t *out_blk, uint32_t *out_off);
+// A dirent staged into block `blk` (index in the directory) at `off`;
+// `img` is that block as staged, which the block's room is read from.
+void t3_dh_add(struct t3_state *sbi, uint64_t dir_ino, const char *name, uint32_t len,
+               uint32_t blk, uint32_t off, const uint8_t *img);
+void t3_dh_remove(struct t3_state *sbi, uint64_t dir_ino, const char *name, uint32_t len,
+                  uint32_t blk, uint32_t off, const uint8_t *img);
+// The room in block `blk` as of `img` (a walk found nothing that fits).
+void t3_dh_note_room(struct t3_dirhash *dh, uint32_t blk, const uint8_t *img);
+// The longest record block `blk` can take, or T3_DH_NO_ROOM_KNOWN.
+uint32_t t3_dh_room(const struct t3_dirhash *dh, uint32_t blk);
+void t3_dh_forget(struct t3_state *sbi, uint64_t dir_ino);   // its inode is freed
+void t3_dh_drop_all(struct t3_state *sbi);
+// FOR A KTEST: the live index matches one built from the blocks now.
+// 1 yes (or no index), 0 no.
+int t3_dh_check(struct t3_state *sbi, uint64_t dir_ino, uint8_t *scratch);
+uint32_t t3_dh_count(struct t3_state *sbi);   // indexes held by this mount
+uint32_t t3_dh_test_budget(uint32_t slots);   // FOR A KTEST: klimit_test_set() on the budget
 void t3_icache_drop(struct t3_state *sbi);              // every entry
 void t3_icache_forget(struct t3_state *sbi, uint64_t ino); // one inode
 int t3_normalize(struct t3_state *sbi, const char *path, char *out /* T3_PATH_BUF */);

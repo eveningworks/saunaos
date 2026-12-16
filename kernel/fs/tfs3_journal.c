@@ -101,6 +101,7 @@ static void handle_abort(struct t3_state *sbi) {
     if (touched) {
         sbi->ino_gen++;
         t3_ncache_flush(sbi);   // a lookup in the op may have seen its staged name
+        t3_dh_drop_all(sbi);    // ...and an index, a dirent it staged
         t3_rcache_drop(sbi);    // ...and a read, a pointer table it staged
     }
     sbi->txn_count = sbi->txn_hbase;
@@ -611,6 +612,7 @@ static void commit_finish(struct t3_state *sbi) {
         cundo_free(sbi);
         sbi->ino_gen++;
         t3_ncache_flush(sbi);   // a lookup in the gap may have seen its staged name
+        t3_dh_drop_all(sbi);
     }
     // ABORTED: nothing landed, so the work goes back to be committed
     // again, as slots BEFORE any open handle's (its own stay the tail). A

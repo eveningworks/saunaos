@@ -31,7 +31,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Phase 3 -- the process model](#phase-3----the-process-model) | 22 | 56 |
 | [Phase 4 -- the userland runtime](#phase-4----the-userland-runtime) | 46 | 88 |
 | [Tracks -- no dependency on the phases above](#tracks----no-dependency-on-the-phases-above) | 11 | 2 |
-| [Storage](#storage) | 96 | 86 |
+| [Storage](#storage) | 95 | 87 |
 | [The GUI](#the-gui) | 255 | 395 |
 | [Hardware](#hardware) | 133 | 211 |
 | [Tooling and docs](#tooling-and-docs) | 57 | 112 |
@@ -39,7 +39,7 @@ which also moves a ticked item to [roadmap-done.md](roadmap-done.md).
 | [Known limitations and papercuts (unscheduled)](#known-limitations-and-papercuts-unscheduled) | 48 | 23 |
 | [Backlog](#backlog) | 4 | 3 |
 | [Completed milestones](#completed-milestones) | 0 | 14 |
-| **Total** | **685** | **1122** |
+| **Total** | **684** | **1123** |
 <!-- END at-a-glance -->
 
 
@@ -289,7 +289,6 @@ No dependency on the phases above; ordered among themselves.
 ### Storage hardening
 
 - [ ] LBA48 addressing
-- [ ] Directory lookup is O(n) -- measured 2026-08-20 with `mkfiles`: creates stay flat to 5,000 entries, lookups grow with position
 - [ ] TFS3's bitmap barrier, traded for replay reconciling the bitmaps -- a create pays one extra disk flush, a batch one
 - [ ] Mount NTFS read-only -- Disks names it since 2026-10-20 but cannot open it
 - [ ] A listing's size is 32 bits (`fs_list_cb`): an exFAT file of 4 GiB or more lists as 4 GiB -- `stat` is right
@@ -303,7 +302,7 @@ No dependency on the phases above; ordered among themselves.
 - [ ] Boot-time `fsck` report (check, never repair) behind a config key
 - [ ] Drive health: SMART over AHCI/IDE and NVMe's health log, shown in Device Manager -- `smartctl`, GNOME Disks
 
-*35 done -- [roadmap-done.md](roadmap-done.md#storage-hardening)*
+*36 done -- [roadmap-done.md](roadmap-done.md#storage-hardening)*
 
 ### The clock
 

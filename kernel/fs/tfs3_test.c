@@ -442,6 +442,171 @@ KTEST("tfs3", "a cached directory inode follows its link count and its size") {
     KTEST_ASSERT((r1 - r0) <= 5u * WARM);        // 6 per create before (cache, no flush)
 }
 
+// ---- a big directory's index follows every change --------------------
+
+// tfs3_dirhash.c answers a lookup in a big directory from memory, and a
+// name it lacks is "no such file" -- so after each kind of change the
+// live index is compared with one rebuilt from the blocks (t3_dh_check()),
+// and every name is looked up both ways round. The room it keeps per
+// block is checked by its effect: names freed by deletes are reused, so
+// the directory does not grow.
+#define DH_POINT "/var/tmp/.ktest_dhmnt"
+
+static const struct block_device DH_DEV = {
+    .name = "t3dh", .sector_count = vol_count, .read_sectors = v0_read,
+    .write_sectors = v0_write, .max_sectors_per_xfer = vol_xfer,
+};
+
+// Is the index of `dir` (path) the one its blocks would build, and does
+// it exist? -1 no index, 0 differs, 1 matches.
+static int dh_state(const char *dir, uint64_t *size) {
+    struct fs_stat_info st;
+    if (!fs_stat(dir, &st)) return 0;
+    const struct mount *m = mount_resolve(dir, 0);
+    struct t3_state *sbi = m ? m->state : 0;
+    uint8_t *scratch = kmalloc(T3_BLOCK);
+    if (!sbi || !scratch) { kfree(scratch); return 0; }
+    mount_lock(m);
+    int has = 0;
+    for (struct t3_dirhash *d = sbi->dh; d; d = d->next) if (d->dir == st.ino) has = 1;
+    int ok = has ? t3_dh_check(sbi, st.ino, scratch) : -1;
+    struct t3_inode node;
+    if (size) *size = t3_read_inode(sbi, st.ino, &node) ? node.size : 0;
+    mount_unlock(m);
+    kfree(scratch);
+    return ok;
+}
+
+// How many of f_0000..f_<n-1> resolve, and whether exactly the ones
+// `want(i)` says should.
+static int dh_names_right(const char *dir, const char *fmt, int n, int (*want)(int)) {
+    char path[80];
+    for (int i = 0; i < n; i++) {
+        k_snprintf(path, sizeof path, fmt, dir, i);
+        if (!!fs_exists(path) != want(i)) {
+            klog_printf("ktest: dirhash: %s %s\n", path, want(i) ? "missing" : "still there");
+            return 0;
+        }
+    }
+    return 1;
+}
+static int dh_all(int i) { (void)i; return 1; }
+static int dh_kept(int i) { return i % 3 != 0; }
+static int dh_kept_renamed(int i) { return i % 3 != 0 && i != 1 && i != 2; }
+
+KTEST("tfs3", "a big directory's index follows creates, deletes, renames and a refused budget") {
+    if (!g_vol[0]) g_vol[0] = kmalloc(VOL_BYTES);
+    if (!g_vol[0]) KTEST_SKIP("could not allocate a 4 MiB volume");
+    k_memset(g_vol[0], 0, VOL_BYTES);
+    struct fs_scratch sc;
+    int ok = mount_scratch_begin(T(), &sc);
+    if (ok) {
+        ok = T()->format(sc.st, &DH_DEV);
+        mount_scratch_end(&sc);
+    }
+    fs_mkdir(DH_POINT);
+    const char *why = 0;
+    int mounted = ok && mount_add(&DH_DEV, "tfs3", DH_POINT, 0, 0, &why);
+    int made = mounted && fs_mkdir(DH_POINT "/d") && fs_mkdir(DH_POINT "/e");
+    const char *D = DH_POINT "/d";
+
+    // 900 names of 16 bytes a record: four blocks, past T3_DH_MIN_BLOCKS.
+    enum { N = 900, NEW = 250 };
+    char path[80], to[80];
+    int touched = 0;
+    for (int i = 0; made && i < N; i++) {
+        k_snprintf(path, sizeof path, "%s/f_%04d", D, i);
+        touched += fs_touch(path);
+    }
+    int found_all = made && dh_names_right(D, "%s/f_%04d", N, dh_all);
+    k_snprintf(path, sizeof path, "%s/f_9999", D);
+    int miss_absent = !fs_exists(path);
+    uint64_t size_full = 0;
+    int built = dh_state(D, &size_full);
+
+    // Every third name out: the index loses them, the blocks gain room.
+    int deleted = 0;
+    for (int i = 0; made && i < N; i += 3) {
+        k_snprintf(path, sizeof path, "%s/f_%04d", D, i);
+        deleted += fs_delete(path);
+    }
+    int after_delete = dh_state(D, 0);
+    int kept_right = made && dh_names_right(D, "%s/f_%04d", N, dh_kept);
+
+    // New names fit the holes: the room hints must find them.
+    int created = 0;
+    for (int i = 0; made && i < NEW; i++) {
+        k_snprintf(path, sizeof path, "%s/g_%03d", D, i);
+        created += fs_touch(path);
+    }
+    uint64_t size_refilled = 0;
+    int after_create = dh_state(D, &size_refilled);
+    int new_right = made && dh_names_right(D, "%s/g_%03d", NEW, dh_all);
+
+    // Renamed within the directory, and out of it.
+    k_snprintf(path, sizeof path, "%s/f_0001", D);
+    k_snprintf(to, sizeof to, "%s/h_0001", D);
+    int ren_in = fs_rename(path, to) && fs_exists(to);
+    k_snprintf(path, sizeof path, "%s/f_0002", D);
+    int ren_out = fs_rename(path, DH_POINT "/e/f_0002") && fs_exists(DH_POINT "/e/f_0002");
+    int after_rename = dh_state(D, 0);
+    int renamed_right = made && dh_names_right(D, "%s/f_%04d", N, dh_kept_renamed);
+
+    // No budget at all: no index, and every answer comes from the walk.
+    const struct mount *m = mounted ? mount_resolve(D, 0) : 0;
+    struct t3_state *sbi = m ? m->state : 0;
+    if (sbi) { mount_lock(m); t3_dh_drop_all(sbi); mount_unlock(m); }
+    uint32_t was = t3_dh_test_budget(1);
+    int scanned_right = made && dh_names_right(D, "%s/f_%04d", N, dh_kept_renamed);
+    int refused = dh_state(D, 0);
+    t3_dh_test_budget(was);
+
+    // A deleted directory takes its index with it.
+    int rebuilt = dh_state(D, 0) == -1 && dh_names_right(D, "%s/g_%03d", NEW, dh_all) && dh_state(D, 0) == 1;
+    uint32_t held = 0;
+    if (sbi) { mount_lock(m); held = t3_dh_count(sbi); mount_unlock(m); }
+    int emptied = 1;
+    for (int i = 0; made && i < N; i++) {
+        k_snprintf(path, sizeof path, "%s/f_%04d", D, i);
+        if (fs_exists(path)) emptied &= fs_delete(path);
+    }
+    for (int i = 0; made && i < NEW; i++) {
+        k_snprintf(path, sizeof path, "%s/g_%03d", D, i);
+        emptied &= fs_delete(path);
+    }
+    k_snprintf(path, sizeof path, "%s/h_0001", D);
+    emptied &= fs_delete(path);
+    int rmdir_ok = emptied && fs_delete(D) && fs_sync_path(DH_POINT);   // a batched free lands at the commit
+    uint32_t held_after = held;
+    if (sbi) { mount_lock(m); held_after = t3_dh_count(sbi); mount_unlock(m); }
+
+    if (mounted) mount_remove(DH_POINT, &why);
+    fs_delete(DH_POINT);
+    kfree(g_vol[0]);
+    g_vol[0] = 0;
+
+    KTEST_ASSERT(mounted && made);
+    KTEST_ASSERT_EQ(touched, N);
+    KTEST_ASSERT(size_full >= T3_DH_MIN_BLOCKS * T3_BLOCK);   // the fixture is big enough
+    KTEST_ASSERT(found_all && miss_absent);
+    KTEST_ASSERT_EQ(built, 1);                 // built, and what the blocks say
+    KTEST_ASSERT_EQ(deleted, N / 3);
+    KTEST_ASSERT_EQ(after_delete, 1);
+    KTEST_ASSERT(kept_right);
+    KTEST_ASSERT_EQ(created, NEW);
+    KTEST_ASSERT_EQ(after_create, 1);
+    KTEST_ASSERT(new_right);
+    KTEST_ASSERT_EQ(size_refilled, size_full); // the holes took the new names
+    KTEST_ASSERT(ren_in && ren_out);
+    KTEST_ASSERT_EQ(after_rename, 1);
+    KTEST_ASSERT(renamed_right);
+    KTEST_ASSERT(scanned_right);
+    KTEST_ASSERT_EQ(refused, -1);              // over budget: none built
+    KTEST_ASSERT(rebuilt);
+    KTEST_ASSERT(rmdir_ok);
+    KTEST_ASSERT_EQ(held_after + 1, held);     // the rmdir forgot it
+}
+
 // ---- an overwrite drops the lock; an allocating write does not -------
 
 // fslock stage 3b: rewriting blocks a file already has, inside its size,
@@ -2014,6 +2179,7 @@ KTEST("tfs3", "a dirent whose name runs past its record is not read past the blo
         t3_rcache_drop(sbi);
         t3_icache_drop(sbi);
         t3_ncache_flush(sbi);
+        t3_dh_drop_all(sbi);
         mount_unlock(m);
     }
     struct long_names ln = { 0 };
@@ -2245,6 +2411,7 @@ static void join_drop_caches(struct t3_state *sbi) {
     t3_rcache_drop(sbi);
     t3_icache_drop(sbi);
     t3_ncache_flush(sbi);
+    t3_dh_drop_all(sbi);
     t3_pcache_drop(sbi);
 }
 

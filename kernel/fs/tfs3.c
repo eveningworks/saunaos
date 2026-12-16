@@ -719,9 +719,20 @@ int t3_block_for_index(struct t3_state *sbi, const struct t3_inode *node, uint32
 
 // ---- path resolution ------------------------------------------------------
 
+static void ncache_put(struct t3_state *sbi, uint64_t dir_ino, const char *name, uint32_t name_len,
+                       uint64_t ino) {
+    int s = sbi->ncache_next;
+    sbi->ncache_next = (sbi->ncache_next + 1) % T3_NCACHE;
+    sbi->ncache[s].dir = dir_ino;
+    sbi->ncache[s].ino = ino;
+    sbi->ncache[s].len = (uint8_t)name_len;
+    k_memcpy(sbi->ncache[s].name, name, name_len);
+}
+
 // Walk one directory's dirent chain looking for `name` (len bytes, no
-// NUL requirement). Returns the child inode or 0. `dir_ino` is only
-// for the name cache; pass 0 to bypass caching (e.g. during repair).
+// NUL requirement) -- or, in a big directory, ask its index
+// (tfs3_dirhash.c). Returns the child inode or 0. `dir_ino` is only for
+// the caches; pass 0 to bypass them (e.g. during repair).
 static uint64_t dir_lookup(struct t3_state *sbi, uint64_t dir_ino, const struct t3_inode *dir,
                            const char *name, uint32_t name_len) {
     if (dir_ino && name_len < T3_NCACHE_NAME) {
@@ -734,6 +745,17 @@ static uint64_t dir_lookup(struct t3_state *sbi, uint64_t dir_ino, const struct 
     }
     struct t3_nowait *nw = t3_nw(sbi);
     uint8_t *db = nw ? nw->blk : sbi->blk;
+    struct t3_dirhash *dh = dir_ino ? t3_dh_get(sbi, dir_ino, dir, !nw, db) : 0;
+    if (dh) {
+        uint64_t e_ino = 0;
+        int r = t3_dh_lookup(sbi, dh, dir, name, name_len, !nw, db, &e_ino, 0, 0);
+        if (r == 0) return 0;
+        if (r > 0) {
+            if (name_len < T3_NCACHE_NAME && !nw) ncache_put(sbi, dir_ino, name, name_len, e_ino);
+            return e_ino;
+        }
+        // -1: the index and the block disagree -- the walk below decides
+    }
     uint32_t nblocks = t3_dir_blocks(dir->size);
     for (uint32_t b = 0; b < nblocks; b++) {
         uint32_t blk;
@@ -746,14 +768,7 @@ static uint64_t dir_lookup(struct t3_state *sbi, uint64_t dir_ino, const struct 
             if (t3_dirent_bad(off, rec_len, nl)) break; // corrupt chain -- stop, don't loop
             if (e_ino != 0 && nl == name_len &&
                 k_memcmp(db + off + 7, name, name_len) == 0) {
-                if (dir_ino && name_len < T3_NCACHE_NAME && !nw) {
-                    int s = sbi->ncache_next;
-                    sbi->ncache_next = (sbi->ncache_next + 1) % T3_NCACHE;
-                    sbi->ncache[s].dir = dir_ino;
-                    sbi->ncache[s].ino = e_ino;
-                    sbi->ncache[s].len = (uint8_t)name_len;
-                    k_memcpy(sbi->ncache[s].name, name, name_len);
-                }
+                if (dir_ino && name_len < T3_NCACHE_NAME && !nw) ncache_put(sbi, dir_ino, name, name_len, e_ino);
                 return e_ino;
             }
             off += rec_len;
@@ -808,7 +823,7 @@ int t3_normalize(struct t3_state *sbi, const char *path, char *out /* T3_PATH_BU
 //
 // Every fs_*(path, ...) call resolves from the root: one uncached inode
 // read per component, plus a directory scan the 16-entry `ncache` only
-// sometimes absorbs. That is plainly a per-syscall cost in the code,
+// sometimes absorbs (a big directory's index, one block). That is plainly a per-syscall cost in the code,
 // and its SIZE was unknown -- an attempt to infer it by comparing path
 // depths disagreed with itself, because block allocation layout varies
 // between runs more than depth costs (docs/design/pagecache-design.md).
@@ -1294,6 +1309,7 @@ static void unmount_state(struct t3_state *sbi) {
     t3_icache_drop(sbi);
     t3_pcache_drop(sbi);
     t3_txn_discard(sbi);
+    t3_dh_drop_all(sbi);
     t3_alog_free(&sbi->alog);
     if (sbi->cimg) { kfree(sbi->cimg); sbi->cimg = 0; }
 }

@@ -711,6 +711,7 @@ int tfs3_check(void *st, int repair, struct fs_check_result *out, struct fs_chec
     }
 
     if (repair) {
+        t3_dh_drop_all(sbi);   // a repair may have cut a folder's block map
         if (!t3_flush_alloc_state(sbi)) {
             klog_write(KLOG_ERR "tfs3 fsck: the repaired allocation maps could not be written\n");
             fsck_free(&fk, gc);

@@ -83,7 +83,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - TFS3: an inode layer -- [details/storage.md](details/storage.md)
 - Data journaling & snapshots -- [details/storage.md](details/storage.md)
 - Encryption at rest -- [details/storage.md](details/storage.md)
-- Directory lookup is O(n) -- [details/storage.md](details/storage.md)
 - The File Manager lists a share on its UI thread, so a server that stops mid-listing freezes the window until the request times out -- [details/storage.md](details/storage.md)
 - A share that needs a password asks only in the File Manager -- another app opening a file there gets an error, with no prompt -- [details/storage.md](details/storage.md)
 
