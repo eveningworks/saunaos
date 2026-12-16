@@ -105,7 +105,6 @@ list below. The list is GENERATED; the text above it is hand-written.
 - Cursor themes as one file per shape holding every scale -- Xcursor's and Windows `.cur`'s shape -- [details/gui.md](details/gui.md)
 - Virtual desktops -- Windows 11's Task View, KDE's; a window belongs to one, the taskbar shows the current one's -- [details/gui.md](details/gui.md)
 - Night light: a warm tint on a schedule -- KDE's Night Color; the Intel pipe's gamma table, the compositor elsewhere -- [details/gui.md](details/gui.md)
-- Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker -- [details/gui.md](details/gui.md)
 - Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files -- [details/gui.md](details/gui.md)
 - Middle-click or Shift+click on a taskbar button opens a new window of the app -- Windows and KDE both -- [details/gui.md](details/gui.md)
 - A file dragged over a taskbar button raises that window after a moment, so the drop lands in it -- Windows' drag-hover -- [details/gui.md](details/gui.md)

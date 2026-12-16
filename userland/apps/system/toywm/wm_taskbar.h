@@ -79,6 +79,10 @@ struct taskbar_button {
     // click launches it. NULL on a window's button.
     const struct gui_app *pin_app;
     int pinned;          // a pin, or a window of a pinned app: a drag reorders the pins
+    // WHAT ITS APPS SAID (WIN_REQ_TASKBAR_PROGRESS, _BADGE), over every
+    // window it stands for: the worst state (error, paused, normal, then
+    // busy), the mean per mille of those with a fraction, the counts summed.
+    int progress, permille, app_badge;
 };
 
 // The Always on Top pin's size on a labelled button, which the label
@@ -94,8 +98,28 @@ int taskbar_pin_rect(const struct taskbar_button *b, int x, int *px, int *py, in
 // button is drawn at `x`, and its text ("3", "9+") in `num`. 0 for a
 // labelled strip, whose label carries the count instead, or a single
 // window. One function, so the renderer and `gui taskbar` agree.
+//
+// AN APP'S OWN COUNT (`app_badge`) TAKES THAT CORNER, on either strip --
+// a labelled one draws it at the button's right end, the label leaving
+// it room -- and the group's count moves to the tooltip. Returns 2 for
+// an app's count, 1 for a group's, 0 for none.
 int taskbar_badge_rect(const struct taskbar_button *b, int x,
                        int *bx, int *by, int *bw, int *bh, char *num, int cap);
+
+// The running pill's thickness (and a progress bar's): 3 px at 48.
+int taskbar_pill_h(void);
+
+// THE PROGRESS BAR where button `b` drawn at `x` has its running pill --
+// across the icon on an icons-only strip, along the bottom of a labelled
+// one -- or 0 when no window it stands for reports progress.
+int taskbar_progress_rect(const struct taskbar_button *b, int x,
+                          int *px, int *py, int *pw, int *ph);
+// The busy sweep's segment inside that bar, from the frame clock.
+void taskbar_busy_segment(int px, int pw, int *sx, int *sw);
+// A sweep is on the strip: frames every TASKBAR_BUSY_FRAME_MS (-1 none),
+// and the step that damages its buttons once one is due.
+int  taskbar_busy_wait_ms(void);
+void taskbar_busy_step(void);
 
 // Fills `out` with the strip's current buttons, left to right, and
 // returns how many were written. Never writes more than `max`, and

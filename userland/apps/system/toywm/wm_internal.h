@@ -816,6 +816,8 @@ void wm_update_title_hover(int mx, int my);
 // wm_render_cursor_move()'s own comment in wm_render.c for why that split
 // exists).
 void wm_render_frame(int mx, int my);
+// The last frame drew the taskbar (nothing full-screen over it).
+int wm_taskbar_drawn(void);
 void wm_render_cursor_move(int mx, int my);
 
 // THE FRAME'S CLOCK: uui_anim_now_ns(), pinned by wm_render_frame() for

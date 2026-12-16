@@ -210,7 +210,19 @@ struct uapp {
     int lease_on;
     uint32_t lease_pitch;
     int lease_count, lease_back;
+    // THE TASKBAR BUTTON (uapp_taskbar.c): what the app wants shown, what
+    // the compositor was last sent, and the transfers list it follows.
+    int tb_state, tb_permille, tb_badge;
+    int tb_sent_state, tb_sent_permille, tb_sent_badge;
+    const struct uui_transfers *tb_follow;
+    int tb_done_seen;   // the followed list's DONE rows, last pass
+    int tb_away;        // finished while not focused (uapp_taskbar_finished())
 };
+
+// Sends the taskbar button's state if it changed, after following the
+// transfers list -- every pass of the loop, painted or not, since a
+// minimized window paints nothing and is the one whose button matters.
+UAPP_HIDDEN void uapp_taskbar_sync(struct uapp *a);
 
 
 struct uapp_window {
@@ -219,6 +231,7 @@ struct uapp_window {
     struct uapp_window_desc desc;
     int fullscreen;         // uapp_window_set_fullscreen(): its resize proposals adopted whatever the flags
     int windowed_w, windowed_h;   // a FIXED window's size before fullscreen, given back after; 0 = none
+    int focused;            // per its own WIN_EV_FOCUS: the app is in front (uapp_taskbar.c)
 };
 
 // --- uapp.c ----------------------------------------------------------------

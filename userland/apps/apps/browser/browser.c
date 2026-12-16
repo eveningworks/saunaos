@@ -1054,6 +1054,9 @@ static int session_restore(void) {
 
 static void on_open(struct uapp *a) {
     g_app = a;
+    // The taskbar button shows the downloads, and counts those that
+    // finish while the window is away.
+    uapp_taskbar_follow(a, &g_dlp.list);
     uui_menubar_set_bounds(&g_ctx, 0, 0, uapp_width(a), uapp_height(a));
     if (uui_webview_setup(a, POST_WEBVIEW) != 0) ulogf("browser: no page channel\n");
     if (!ns_net_start(a, POST_NET, g_weak)) ulogf("browser: no network -- local pages only\n");

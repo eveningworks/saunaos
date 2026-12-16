@@ -1704,6 +1704,23 @@ struct win_popup_pos {
 #define WIN_CLIP_SET          2
 #define WIN_CLIP_NAME_FMT "clip.%d"   // the requesting pid
 
+// A WINDOW'S PROGRESS ON ITS TASKBAR BUTTON -- Windows'
+// ITaskbarList3::SetProgressState/SetProgressValue, per window as
+// there. `window`: which; a: WIN_PROGRESS_*; b: per mille (0..1000,
+// ignored for NONE and BUSY). The compositor draws a bar where the
+// running pill sits; a grouped button shows its windows' mean and the
+// worst state. Gone with the window. Not answered.
+#define WIN_REQ_TASKBAR_PROGRESS 60
+#define WIN_PROGRESS_NONE     0
+#define WIN_PROGRESS_NORMAL   1
+#define WIN_PROGRESS_PAUSED   2
+#define WIN_PROGRESS_ERROR    3
+#define WIN_PROGRESS_BUSY     4   // working, no fraction known: a sweep
+// A COUNT ON THE BUTTON -- Unity's LauncherEntry `count`, per window.
+// `window`: which; a: the count, 0 for none (9+ is drawn past 9). It
+// takes the corner a group's window count uses. Not answered.
+#define WIN_REQ_TASKBAR_BADGE    61
+
 // The object the compositor copies INTO: the client creates it, grants
 // it (SYS_SHM_GRANT), and fills in the name from its own pid. A format
 // rather than a function for the reason WIN_BUF_NAME_FMT gives -- the

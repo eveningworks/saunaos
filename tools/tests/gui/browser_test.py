@@ -1425,6 +1425,13 @@ def dl_event(ev, name):
     return lambda s: (ev, name) in [(e, n) for e, n, _ in s.get("dl", [])]
 
 
+def browser_bar(dbg):
+    """The browser's taskbar button's (progress, badge) reports."""
+    tb = dbg.json("gui taskbar --json") or {}
+    b = next((b for b in tb.get("buttons", []) if b.get("app_id") == "browser"), None)
+    return (b.get("progress"), b.get("badge")) if b else (None, None)
+
+
 def guest_crc(dbg, path):
     """`sum`'s CRC-32 and length of a guest file, or None."""
     out = dbg.send(f"sh sum {path}") or ""
@@ -1464,6 +1471,18 @@ def downloads(dbg, host, at, shot):
     # before the row arrived reports broken.bin's wider Retry there.
     cancel = lambda s: s.get("dl_action", {}).get(0, (0, 0, 1, 0))
     st = wait(dbg, lambda s: dl_event("start", "slow.bin")(s) and cancel(s)[2] == cancel(s)[3], 20)
+    # THE TASKBAR BUTTON follows the flyout's list (uapp_taskbar_follow()):
+    # a fraction where the row knows its size, the busy sweep where it does
+    # not -- webnet passes no Content-Length on today, so busy is what shows.
+    running = None
+    deadline = time.time() + 6
+    while time.time() < deadline:
+        running = browser_bar(dbg)[0]
+        if running and running["state"] in ("normal", "busy"):
+            break
+        time.sleep(0.2)   # sleep-ok: polling the WM's report while the download runs
+    check("a running download shows on the browser's taskbar button",
+          running is not None and running["state"] in ("normal", "busy"), f"bar {running}")
     act = st.get("dl_action", {}).get(0)
     if act:
         x, y, w, h = act
@@ -1473,6 +1492,13 @@ def downloads(dbg, host, at, shot):
     check("Cancel on a running download's row stops it and leaves nothing",
           dl_event("cancelled", "slow.bin")(st) and "slow" not in ls,
           f"events {st.get('dl')} ls: {ls.strip()[-120:]}")
+    deadline = time.time() + 6
+    bar = browser_bar(dbg)
+    while bar[0] is not None and time.time() < deadline:
+        time.sleep(0.2)   # sleep-ok: polling the WM's report for the bar to go
+        bar = browser_bar(dbg)
+    check("...and its taskbar bar goes, with no count: they finished in sight",
+          bar == (None, None), f"bar {bar}")
 
     shot("downloads")
     clear = state(dbg).get("dlpanel.clear")

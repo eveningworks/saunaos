@@ -1069,6 +1069,29 @@ int fm_job_rows(struct uui_xfer *out, int cap) {
     return n;
 }
 
+// The taskbar button's bar for the job running, from the figures its
+// Operations row shows -- read here rather than from the row, whose
+// fm_job_rows() samples the rate as it goes.
+void fm_job_taskbar(int *state, int *permille) {
+    *state = WIN_PROGRESS_NONE;
+    *permille = 0;
+    if (!job_row()) return;
+    pthread_mutex_lock(&g_lock);
+    int counting = g_counting, by_bytes = g_by_bytes, idx = g_cur_index;
+    unsigned long long total = g_bytes_total, done = g_bytes_done;
+    unsigned long long cdone = g_cur_done, csize = g_cur_size;
+    pthread_mutex_unlock(&g_lock);
+    unsigned long long got = (unsigned long long)idx, of = (unsigned long long)g_job_count;
+    if (by_bytes) { got = done; of = total; }
+    else if (g_job_op == CMD_EXTRACT || g_job_op == CMD_COMPRESS) { got = cdone; of = csize; }
+    if (counting || !of) {
+        *state = g_paused ? WIN_PROGRESS_PAUSED : WIN_PROGRESS_BUSY;
+        return;
+    }
+    *state = g_paused ? WIN_PROGRESS_PAUSED : WIN_PROGRESS_NORMAL;
+    *permille = (int)((got < of ? got : of) * 1000ull / of);
+}
+
 int fm_job_waiting(void) { return g_nqueue; }
 int fm_job_row_count(void) { return job_row() + g_nqueue; }
 
@@ -1167,8 +1190,9 @@ int poll_job(void) {
 }
 
 // The post arrived: the operation is over.
-void fm_job_finished(void) {
+int fm_job_finished(void) {
     char select_after[ULIST_NAME_MAX] = "";
+    int whole = !g_cancel && !g_job_failures;
     snprintf(g_stat_note, sizeof g_stat_note, "%s %s", g_job_what,
               g_cancel ? "cancelled" : (g_job_failures ? "FAILED" : "done"));
     if (g_job_op == CMD_EXTRACT && !g_cancel && !g_job_failures) {
@@ -1215,6 +1239,7 @@ void fm_job_finished(void) {
         start_job();
     }
     refresh_status();
+    return whole;
 }
 
 void do_compress(int kind, int level, const char *out, int rename_after) {

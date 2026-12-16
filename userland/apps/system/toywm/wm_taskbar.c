@@ -165,7 +165,9 @@ static int want_deflated(void) {
 }
 
 // The band, and the shadow a floating panel casts above it.
+static int g_busy_recheck;
 static void damage_strip(void) {
+    g_busy_recheck = 1;   // a busy sweep's buttons may have moved or changed
     int m = wm_shadow_margin();
     WM_REDRAW();
     wm_damage_rect(0, screen_h - taskbar_h - m, screen_w, taskbar_h + m);
@@ -515,6 +517,34 @@ int taskbar_button_rect_for(int idx, int *x, int *y, int *w, int *h) {
     return 0;
 }
 
+// Which of two windows' progress states a shared button shows: an error
+// outranks a pause, a pause a plain fraction. BUSY has no fraction and
+// shows only where nothing else does.
+static int progress_rank(int st) {
+    switch (st) {
+    case WIN_PROGRESS_ERROR:  return 3;
+    case WIN_PROGRESS_PAUSED: return 2;
+    case WIN_PROGRESS_NORMAL: return 1;
+    default:                  return 0;
+    }
+}
+
+// A count as a badge says it: "9+" past nine.
+static void badge_text(int n, char *num, int cap) {
+    if (cap < 3) { if (cap > 0) num[0] = 0; return; }
+    if (n > 9) { num[0] = '9'; num[1] = '+'; num[2] = 0; }
+    else { num[0] = (char)('0' + n); num[1] = 0; }
+}
+
+// A badge's capsule around `num`, in the caption face it is drawn in.
+static void badge_size(const char *num, int *bw, int *bh) {
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
+    int th = ugfx_char_h(), tw = ugfx_text_width(num);
+    ugfx_set_font(was);
+    *bh = th + 2;
+    *bw = tw + 6 < *bh ? *bh : tw + 6;
+}
+
 // The label and icon for button `slot`, standing for `members` windows
 // from `first`, `w` pixels wide. `labelled` is 0 for an icon-only
 // button, whose label is kept whole for the tooltip and the debug report.
@@ -541,9 +571,25 @@ static void fill_button(struct taskbar_button *b, int starter, int first, int me
     }
     b->icon = wm_window_icon_name(first);
     b->above = 0;
-    for (int j = 0; j < window_count; j++)
-        if ((j == first || (members > 1 && !unlisted(j) && same_app(first, j))) && windows[j]->above)
-            b->above = 1;
+    b->progress = WIN_PROGRESS_NONE;
+    b->permille = 0;
+    b->app_badge = 0;
+    int fractions = 0, busy = 0;
+    long sum = 0;
+    for (int j = 0; j < window_count; j++) {
+        if (!(j == first || (members > 1 && !unlisted(j) && same_app(first, j)))) continue;
+        const struct window *wj = windows[j];
+        if (wj->above) b->above = 1;
+        b->app_badge += wj->tb_badge;
+        if (wj->tb_progress == WIN_PROGRESS_BUSY) busy = 1;
+        else if (wj->tb_progress != WIN_PROGRESS_NONE) {
+            fractions++;
+            sum += wj->tb_permille;
+            if (progress_rank(wj->tb_progress) > progress_rank(b->progress)) b->progress = wj->tb_progress;
+        }
+    }
+    if (fractions) b->permille = (int)(sum / fractions);
+    else if (busy) b->progress = WIN_PROGRESS_BUSY;
     if (!labelled) {
         b->elided = 0;
         k_strlcpy(b->label, name, sizeof b->label);
@@ -554,6 +600,13 @@ static void fill_button(struct taskbar_button *b, int starter, int first, int me
     // cannot disagree about where the text starts.
     int label_w = w - (b->icon ? taskbar_icon_size() + TB_ICON_GAP : 0) -
                   (b->above ? taskbar_pin_size() + TB_ICON_GAP : 0);
+    if (b->app_badge > 0) {
+        char num[4];
+        int bw, bh;
+        badge_text(b->app_badge, num, sizeof num);
+        badge_size(num, &bw, &bh);
+        label_w -= bw + TB_ICON_GAP;
+    }
     b->elided = make_label(b->label, (int)sizeof b->label, name, label_w, members);
 }
 
@@ -576,18 +629,29 @@ int taskbar_pin_rect(const struct taskbar_button *b, int x, int *px, int *py, in
     return 1;
 }
 
+int taskbar_pill_h(void) {
+    int t = taskbar_bar_h() / 16;
+    return t < 2 ? 2 : t;
+}
+
 int taskbar_badge_rect(const struct taskbar_button *b, int x,
                        int *bx, int *by, int *bw, int *bh, char *num, int cap) {
-    if (g_buttons != TASKBAR_BUTTONS_ICONS || b->count < 2 || cap < 3) return 0;
-    if (b->count > 9) { num[0] = '9'; num[1] = '+'; num[2] = 0; }
-    else { num[0] = (char)('0' + b->count); num[1] = 0; }
+    int app = b->first >= 0 && b->app_badge > 0;
+    int icons = g_buttons == TASKBAR_BUTTONS_ICONS;
+    if (cap < 3 || !(app || (icons && b->count >= 2))) return 0;
+    badge_text(app ? b->app_badge : b->count, num, cap);
+    badge_size(num, bw, bh);
     struct taskbar_geom g;
     taskbar_geom(&g);
-    const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
-    int th = ugfx_char_h(), tw = ugfx_text_width(num);
-    ugfx_set_font(was);
-    *bh = th + 2;
-    *bw = tw + 6 < *bh ? *bh : tw + 6;
+    if (!icons) {
+        // A LABELLED button's count sits at its right end, left of the
+        // pin when there is one -- the room fill_button() kept for it.
+        int px, py, psz, right = x + b->w - TB_PAD;
+        if (taskbar_pin_rect(b, x, &px, &py, &psz)) right = px - TB_ICON_GAP;
+        *bx = right - *bw;
+        *by = g.btn_y + (g.btn_h - *bh) / 2;
+        return 2;
+    }
     // CENTRED ON THE ICON'S TOP-RIGHT CORNER, a little in from it --
     // where Windows and every phone put a count -- and kept inside the
     // button, whose rect is what gets damaged.
@@ -597,7 +661,88 @@ int taskbar_badge_rect(const struct taskbar_button *b, int x,
     *by = it + 3 - *bh / 2;
     if (*bx + *bw > x + b->w - 1) *bx = x + b->w - 1 - *bw;
     if (*by < g.btn_y + 1) *by = g.btn_y + 1;
-    return 1;
+    return app ? 2 : 1;
+}
+
+int taskbar_progress_rect(const struct taskbar_button *b, int x,
+                          int *px, int *py, int *pw, int *ph) {
+    if (b->first < 0 || b->progress == WIN_PROGRESS_NONE) return 0;
+    struct taskbar_geom g;
+    taskbar_geom(&g);
+    *ph = taskbar_pill_h();
+    if (g_buttons == TASKBAR_BUTTONS_ICONS) {
+        // The icon's width, on the pill's own row.
+        int isz = taskbar_icon_size();
+        *pw = isz;
+        *px = x + (b->w - isz) / 2;
+        *py = g.btn_y + g.btn_h - *ph - 2;
+    } else {
+        // The focus underline's span, at the button's foot.
+        *px = x + 8;
+        *pw = b->w - 16;
+        *py = g.btn_y + g.btn_h - *ph - 1;
+    }
+    return *pw > 0;
+}
+
+// THE BUSY SWEEP: a third of the bar crossing it every
+// TASKBAR_BUSY_PERIOD_MS, entering from the left and leaving at the
+// right -- Windows' indeterminate state. Clipped to the bar by the caller.
+#define TASKBAR_BUSY_PERIOD_MS 1500
+#define TASKBAR_BUSY_FRAME_MS  50   // 20 a second: a 32 px bar moves ~1 px a frame
+
+void taskbar_busy_segment(int px, int pw, int *sx, int *sw) {
+    int seg = pw / 3 > 4 ? pw / 3 : 4;
+    uint64_t ms = wm_frame_ns() / 1000000ull;
+    int t = (int)(ms % TASKBAR_BUSY_PERIOD_MS);
+    *sx = px - seg + (int)((long)(pw + seg) * t / TASKBAR_BUSY_PERIOD_MS);
+    *sw = seg;
+}
+
+static int any_busy(void) {
+    for (int i = 0; i < window_count; i++)
+        if (windows[i]->tb_progress == WIN_PROGRESS_BUSY && !unlisted(i)) return 1;
+    return 0;
+}
+
+// A SWEEP ON SCREEN, as the last step found it: a button DRAWN busy (a
+// group's other state outranks a busy member) on a strip that is drawn.
+// Anything that redraws the strip asks again (damage_strip()).
+static int g_busy_on, g_busy_covered;
+static uint64_t g_busy_drawn_ms;
+#define TASKBAR_BUSY_COVERED_MS 1000   // a covered strip is asked again this often
+
+int taskbar_busy_wait_ms(void) {
+    if (!any_busy()) { g_busy_on = g_busy_covered = 0; return -1; }
+    if (g_busy_recheck) return 0;
+    if (!g_busy_on && !g_busy_covered) return -1;
+    uint64_t now = sys_monotonic_ns() / 1000000ull;
+    uint64_t due = g_busy_drawn_ms + (g_busy_on ? TASKBAR_BUSY_FRAME_MS : TASKBAR_BUSY_COVERED_MS);
+    return now >= due ? 0 : (int)(due - now);
+}
+
+void taskbar_busy_step(void) {
+    if (taskbar_busy_wait_ms() != 0) return;
+    g_busy_recheck = 0;
+    g_busy_on = 0;
+    g_busy_drawn_ms = sys_monotonic_ns() / 1000000ull;
+    // Under a fullscreen window nothing sweeps; asked again once a second,
+    // since leaving fullscreen need not redraw the strip.
+    g_busy_covered = !wm_taskbar_drawn();
+    if (g_busy_covered) return;
+    // ONLY THE BARS that sweep: the strip under them is glass and a tray.
+    static struct taskbar_button *b;
+    static int cap;
+    int n = taskbar_layout_grown(&b, &cap);
+    for (int k = 0; k < n; k++) {
+        int px, py, pw, ph;
+        if (b[k].progress == WIN_PROGRESS_BUSY &&
+            taskbar_progress_rect(&b[k], taskbar_draw_x(&b[k]), &px, &py, &pw, &ph)) {
+            wm_damage_rect(px, py, pw, ph);
+            WM_REDRAW();
+            g_busy_on = 1;
+        }
+    }
 }
 
 // The Start button's left edge, which a centred Start derives from the
@@ -1020,6 +1165,14 @@ void taskbar_update_hover(int mx, int my, uint8_t buttons) {
                 if (!peek_n && (g_buttons == TASKBAR_BUTTONS_ICONS || b[k].elided) &&
                     b[k].count == 1)
                     { tip = windows[b[k].first]->title; tx = b[k].x; tw = b[k].w; }
+                // An app's count took the group's corner: the group's
+                // count is said here instead.
+                else if (!peek_n && g_buttons == TASKBAR_BUTTONS_ICONS && b[k].count > 1 &&
+                         b[k].app_badge > 0) {
+                    static char group_tip[64];
+                    k_snprintf(group_tip, sizeof group_tip, "%s, %d windows", b[k].label, b[k].count);
+                    tip = group_tip; tx = b[k].x; tw = b[k].w;
+                }
                 break;
             }
         }

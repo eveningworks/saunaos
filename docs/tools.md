@@ -290,6 +290,7 @@ Full entries: [`docs/tools/tests-gui.md`](tools/tests-gui.md).
 - `taskbar_drag_test.py` -- dragging taskbar buttons to reorder
 - `taskbar_menu_test.py` -- the taskbar's empty-strip menu and the Start button's
 - `taskbar_peek_test.py` -- the taskbar's window preview
+- `taskbar_progress_test.py` -- an app's progress and count
 - `taskbar_style_test.py` -- the taskbar's independent layout
 - `taskmgr_test.py` -- Drive the ring-3 Task Manager: its three pages, the table, and its verbs
 - `theme_test.py` -- themes (userland/libs/ui/utheme_file.h), the

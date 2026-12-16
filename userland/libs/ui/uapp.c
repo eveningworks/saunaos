@@ -1548,6 +1548,8 @@ static int open_toplevel(struct uapp *a, int first) {
     uui_router_init(&a->top.router, desc->widgets, desc->widget_count);
 
     a->has_top = 1;
+    // A new window knows no taskbar state: what the app set is sent again.
+    a->tb_sent_state = a->tb_sent_permille = a->tb_sent_badge = -1;
     if (desc->on_open) desc->on_open(a);
     // A LATE TOPLEVEL is opened from inside the loop, which handles
     // what is queued -- the compositor's size proposal too -- before its
@@ -1764,6 +1766,7 @@ int uapp_pump(struct uapp *a, int timeout_ms) {
         dropped_seen = dropped;
     }
 
+    uapp_taskbar_sync(a);
     flush(a);
     // AND THE DIALOG WINDOWS, in slot order. Separate from the popup
     // pass inside present(): a popup is drawn by the widget that owns it

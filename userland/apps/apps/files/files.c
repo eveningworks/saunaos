@@ -2134,12 +2134,17 @@ static void on_key(struct uapp *a, int key, unsigned mods) {
 }
 
 static int on_tick(struct uapp *a) {
-    (void)a;
     // BEFORE anything that can return early. The backstop: on_pane_dir
     // records each move as it happens; this catches one that reached no
     // callback (fm_history.c).
     fm_history_sync();
     int changed = poll_job();
+    {
+        // The taskbar button's bar follows the job, minimized or not.
+        int st, pm;
+        fm_job_taskbar(&st, &pm);
+        uapp_taskbar_progress(a, st, pm);
+    }
     conflict_resume();
     if (uui_toolbar_tick(&g_toolbar)) changed = 1;
     if (uui_toolbar_tick(&g_filter_bar)) changed = 1;
@@ -2560,7 +2565,8 @@ static int on_user(struct uapp *a, int a0, int a1) {
     if (a0 == POST_CONFLICT) { raise_conflict(a); return 1; }
     if (a0 == POST_DONE) {
         g_apply_all = -1;       // one operation, one memory
-        fm_job_finished();
+        // A job that finished whole is counted while the window is away.
+        if (fm_job_finished()) uapp_taskbar_finished(a);
         return 1;
     }
     if (a0 == POST_SEARCH) {

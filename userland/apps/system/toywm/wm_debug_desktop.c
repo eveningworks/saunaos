@@ -555,6 +555,12 @@ void cmd_snaplayout(struct dbg_out *o, int json) {
 // `count` is how many windows a button stands for (>1 = a collapsed
 // group) and `hidden` is how many windows did not fit on the strip at
 // all -- which is the number a test asserts is zero.
+// WIN_PROGRESS_*'s names, as `gui taskbar` reports them.
+static const char *progress_name(int st) {
+    static const char *const names[] = { "none", "normal", "paused", "error", "busy" };
+    return st >= 0 && st < (int)(sizeof names / sizeof names[0]) ? names[st] : "?";
+}
+
 void cmd_taskbar(struct dbg_out *o, int json) {
     int bar_y = screen_h - taskbar_h;
     int ssx, ssy, ssw, ssh;
@@ -654,15 +660,25 @@ void cmd_taskbar(struct dbg_out *o, int json) {
             if (btns[i].first < 0) continue;   // a pin with no window: in `pins` below
             int mark = dbg_out_mark(o);
             // The group count's badge where the button is DRAWN, or null.
-            char badge[80], num[4];
+            char badge[96], num[4];
             int bx, by, bw, bh;
-            if (taskbar_badge_rect(&btns[i], taskbar_draw_x(&btns[i]), &bx, &by, &bw, &bh,
-                                   num, sizeof num))
+            int bk = taskbar_badge_rect(&btns[i], taskbar_draw_x(&btns[i]), &bx, &by, &bw, &bh,
+                                        num, sizeof num);
+            if (bk)
                 k_snprintf(badge, sizeof badge,
-                           "{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"text\":\"%s\"}",
-                           bx, by, bw, bh, num);
+                           "{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"text\":\"%s\",\"app\":%s}",
+                           bx, by, bw, bh, num, bk == 2 ? "true" : "false");
             else
                 k_strlcpy(badge, "null", sizeof badge);
+            // The app's progress bar where it is drawn, or null.
+            char prog[112];
+            int qx, qy, qw, qh;
+            if (taskbar_progress_rect(&btns[i], taskbar_draw_x(&btns[i]), &qx, &qy, &qw, &qh))
+                k_snprintf(prog, sizeof prog,
+                           "{\"state\":\"%s\",\"permille\":%d,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
+                           progress_name(btns[i].progress), btns[i].permille, qx, qy, qw, qh);
+            else
+                k_strlcpy(prog, "null", sizeof prog);
             // Always on Top's pin where it is drawn, or null.
             char pin[64];
             int px, py, psz;
@@ -681,6 +697,7 @@ void cmd_taskbar(struct dbg_out *o, int json) {
                          btns[i].x, btns[i].w, btns[i].count,
                          btns[i].x + btns[i].w / 2, bar_y + taskbar_h / 2);
             dbg_out_printf(o, "\"pin\":%s,", pin);
+            dbg_out_printf(o, "\"progress\":%s,", prog);
             dbg_out_printf(o, "\"badge\":%s}", badge);
             if (o->overflow) { dbg_out_rollback(o, mark); break; }
             listed++;
@@ -730,8 +747,12 @@ void cmd_taskbar(struct dbg_out *o, int json) {
         dbg_out_write(o, "x="); col_int(o, btns[i].x, 6);
         dbg_out_write(o, "w="); col_int(o, btns[i].w, 6);
         dbg_out_write(o, "n="); col_int(o, btns[i].count, 4);
-        dbg_out_printf(o, "centre=(%d,%d)  %s\r\n",
+        dbg_out_printf(o, "centre=(%d,%d)  %s",
                      btns[i].x + btns[i].w / 2, bar_y + taskbar_h / 2, btns[i].label);
+        if (btns[i].progress)
+            dbg_out_printf(o, "  [%s %d]", progress_name(btns[i].progress), btns[i].permille);
+        if (btns[i].app_badge) dbg_out_printf(o, "  [badge %d]", btns[i].app_badge);
+        dbg_out_write(o, "\r\n");
     }
 }
 

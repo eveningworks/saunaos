@@ -275,10 +275,6 @@ compositor multiplies the final frame, which is a per-pixel cost to
 measure first. A colour temperature, a schedule (fixed times, or sunset
 from the timezone's city), and a tray toggle.
 
-### Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
-
-Put on the roadmap 2026-12-15. Windows: `ITaskbarList3::SetProgressValue/SetProgressState` (normal, paused, error, indeterminate) and an overlay icon; KDE: the job tracker (`KJob` through `kuiserver`) and the Unity LauncherEntry D-Bus API's progress and count. Here, a `win_proto` request from the window's owner; the compositor draws a bar under the button. `taskbar_badge_rect()` already draws a count for a grouped button, which a badge from the app would share. First users: File Manager operations, Software and System Update downloads, DOS snapshots.
-
 ### Jump lists: a taskbar button's menu lists the app's recent files and its own actions -- Windows' Jump Lists, KDE's Recent Files
 
 Put on the roadmap 2026-12-15. Windows' Jump Lists show recent and pinned files per app plus its tasks; KDE's task manager shows Recent Files (from the activity manager) and the `.desktop` entry's `[Desktop Action]`s. `data/wm/applications/README.md` already has `Actions=`, but as verbs for a file the app Handles; an app-level action (New window, New private tab) needs a way to tell the two apart. Recent files need a per-app recent list -- Start's `desktop.start.recent` is apps, not files.

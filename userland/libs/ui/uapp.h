@@ -863,6 +863,26 @@ int  uapp_maximized(const struct uapp *a);    // as the last proposal said
 // could not be sent (no compositor, or a path too long for the pieces).
 int uapp_notice(struct uapp *a, int kind, unsigned flags, const char *path);
 
+// THE TASKBAR BUTTON -- Windows' ITaskbarList3 progress and Unity's
+// LauncherEntry count, for the main window (abi/win_proto.h's
+// WIN_REQ_TASKBAR_PROGRESS, _BADGE). `state` a WIN_PROGRESS_*, `per_mille`
+// 0..1000 (ignored for NONE and BUSY); a count of 0 takes the badge
+// away. Sent only on a change, so calling it per chunk costs nothing.
+void uapp_taskbar_progress(struct uapp *a, int state, int per_mille);
+void uapp_taskbar_badge(struct uapp *a, int count);
+// ONE MORE THING FINISHED (a copy, a download): counted on the badge,
+// over uapp_taskbar_badge()'s, while the window is NOT focused, and
+// cleared when it next is -- a phone's "new since you looked".
+void uapp_taskbar_finished(struct uapp *a);
+// THE BUTTON FOLLOWS A TRANSFERS LIST (ui/uui_transfers.h) from now on:
+// the running, paused and queued rows' mean fraction (BUSY where none
+// knows its size, PAUSED when nothing runs), and each row turning DONE
+// is a uapp_taskbar_finished(). The progress is the list's from then on;
+// NULL stops following. The list's items and count are read every pass
+// of the loop, so the app keeps them current, minimized or not.
+struct uui_transfers;
+void uapp_taskbar_follow(struct uapp *a, const struct uui_transfers *t);
+
 // The toolkit's channel to the compositor, for a library that needs one
 // and must not open a second (the compositor serves one connection per
 // process, the one named after its pid). NULL when there is no compositor. media/ushot.h.

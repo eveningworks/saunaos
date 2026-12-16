@@ -722,6 +722,14 @@ static void refresh(struct uapp *a) {
         uui_progress_set(&g_bar, 0);
         break;
     }
+    // THE TASKBAR BUTTON says the same: a sweep while checking, the
+    // bar while installing, red when it failed.
+    if (g_view == V_CHECKING) uapp_taskbar_progress(a, WIN_PROGRESS_BUSY, 0);
+    else if (g_view == V_INSTALLING)
+        uapp_taskbar_progress(a, WIN_PROGRESS_NORMAL,
+                              g_plan.bytes ? (int)(g_plan.done_bytes * 1000 / g_plan.bytes) : 0);
+    else if (g_view == V_FAILED) uapp_taskbar_progress(a, WIN_PROGRESS_ERROR, 1000);
+    else uapp_taskbar_progress(a, WIN_PROGRESS_NONE, 0);
     // THE HEADING NAMES THE CHANNEL -- "Up to date on Main" -- for a
     // server that declares them.
     const char *on = g_chs.chosen >= 0 && g_view != V_WAITING && g_view != V_CHECKING

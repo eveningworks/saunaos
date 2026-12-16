@@ -1523,10 +1523,54 @@ static void draw_resize_grip(const struct window *win) {
     }
 }
 
-// The running pill's thickness: 3px at the 48px default.
-static int g_pill_h(void) {
-    int t = taskbar_bar_h() / 16;
-    return t < 2 ? 2 : t;
+// A WINDOW'S PROGRESS where its pill or underline would be: a track in
+// the running ink, the fraction over it -- the accent, amber when
+// paused, red on an error (the theme files' severity inks for a dark or
+// a light strip) -- or a third of it sweeping across while busy.
+// Returns 0 when the button has none, and the pill is drawn instead.
+static int draw_tb_progress(struct ugfx_surface *s, const struct taskbar_button *tb, int x,
+                            uint32_t ground, const struct taskbar_palette *p) {
+    int px, py, pw, ph;
+    if (!taskbar_progress_rect(tb, x, &px, &py, &pw, &ph)) return 0;
+    int dark = taskbar_dark();
+    uint32_t ink = p->accent;
+    if (tb->progress == WIN_PROGRESS_PAUSED)
+        ink = dark ? ugfx_rgb(0xE8, 0xB4, 0x5A) : ugfx_rgb(0xA0, 0x5C, 0x00);
+    else if (tb->progress == WIN_PROGRESS_ERROR)
+        ink = dark ? ugfx_rgb(0xEC, 0x7B, 0x70) : ugfx_rgb(0xB2, 0x3A, 0x32);
+    uui_fill_round_rect(s, px, py, pw, ph, UUI_CAPSULE, ugfx_blend(ground, p->running, 90));
+    if (tb->progress == WIN_PROGRESS_BUSY) {
+        int sx, sw;
+        taskbar_busy_segment(px, pw, &sx, &sw);
+        if (sx < px) { sw -= px - sx; sx = px; }
+        if (sx + sw > px + pw) sw = px + pw - sx;
+        if (sw > 0) uui_fill_round_rect(s, sx, py, sw, ph, UUI_CAPSULE, ink);
+    } else {
+        int fw = (int)((long)pw * tb->permille / 1000);
+        if (tb->progress == WIN_PROGRESS_ERROR && fw < ph) fw = pw;   // a failure reads whole
+        if (fw > 0) uui_fill_round_rect(s, px, py, fw < ph ? ph : fw, ph, UUI_CAPSULE, ink);
+    }
+    return 1;
+}
+
+// A count on a button: the group's in the strip's ink, an APP's in the
+// accent so the two never read as one -- either cut out of the icon by a
+// ring of the button's ground.
+static void draw_tb_badge(struct ugfx_surface *s, const struct taskbar_button *tb, int x,
+                          uint32_t under, const struct taskbar_palette *p) {
+    char num[4];
+    int bx, by, bw, bh;
+    int kind = taskbar_badge_rect(tb, x, &bx, &by, &bw, &bh, num, sizeof num);
+    if (!kind) return;
+    uint32_t fill = kind == 2 ? p->accent : p->text;
+    int ring = taskbar_bar_h() >= 40 ? 2 : 1;
+    uui_fill_round_rect(s, bx - ring, by - ring, bw + 2 * ring, bh + 2 * ring, UUI_CAPSULE, under);
+    uui_fill_round_rect(s, bx, by, bw, bh, UUI_CAPSULE, fill);
+    const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
+    int tw = ugfx_text_width(num);
+    ugfx_draw_string_clipped(s, bx + (bw - tw) / 2, by + (bh - ugfx_char_h()) / 2, bw, num,
+                             under, fill);
+    ugfx_set_font(was);
 }
 
 // One control's ground on the strip: rounded, and ringed by a 1px
@@ -1680,33 +1724,22 @@ static void draw_taskbar(void) {
             // indicator. A group says how many in its badge instead.
             // A pin with no window has none: nothing is running.
             if (pin_only) continue;
-            int ph = g_pill_h();
-            int py = y + h - ph - 2;
-            if (focused)
-                uui_fill_round_rect(s, x + (w - 16) / 2, py, 16, ph, UUI_CAPSULE, p->accent);
-            else
-                uui_fill_round_rect(s, x + (w - 6) / 2, py, 6, ph, UUI_CAPSULE, p->running);
+            uint32_t under = wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar);
+            // A WINDOW'S PROGRESS takes the pill's place (Windows 11).
+            if (!draw_tb_progress(s, tb, x, under, p)) {
+                int ph = taskbar_pill_h();
+                int py = y + h - ph - 2;
+                if (focused)
+                    uui_fill_round_rect(s, x + (w - 16) / 2, py, 16, ph, UUI_CAPSULE, p->accent);
+                else
+                    uui_fill_round_rect(s, x + (w - 6) / 2, py, 6, ph, UUI_CAPSULE, p->running);
+            }
             // THE PIN, on the icon's top-left corner -- the count has the other.
             int pin_x, pin_y, psz;
             if (taskbar_pin_rect(tb, x, &pin_x, &pin_y, &psz)) draw_tb_pin(s, pin_x, pin_y, psz);
-            // THE COUNT BADGE: the strip's ink as its fill and the
-            // button's ground as its digits, so it inverts with the
-            // theme, cut out of the icon by a ring of that ground.
-            char num[4];
-            int bx, by, bw, bh;
-            // The count steps aside while Super's numbers take its corner.
-            if (!taskbar_numbers() && taskbar_badge_rect(tb, x, &bx, &by, &bw, &bh, num, sizeof num)) {
-                uint32_t under = wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar);
-                int ring = taskbar_bar_h() >= 40 ? 2 : 1;
-                uui_fill_round_rect(s, bx - ring, by - ring, bw + 2 * ring, bh + 2 * ring,
-                                    UUI_CAPSULE, under);
-                uui_fill_round_rect(s, bx, by, bw, bh, UUI_CAPSULE, p->text);
-                const struct ugfx_font *was = ugfx_set_font(ugfx_font_caption());
-                int tw = ugfx_text_width(num);
-                ugfx_draw_string_clipped(s, bx + (bw - tw) / 2, by + (bh - ugfx_char_h()) / 2,
-                                         bw, num, under, p->text);
-                ugfx_set_font(was);
-            }
+            // THE COUNT BADGE: the group's, or the app's own (which wins).
+            // It steps aside while Super's numbers take its corner.
+            if (!taskbar_numbers()) draw_tb_badge(s, tb, x, under, p);
             continue;
         }
 
@@ -1725,12 +1758,23 @@ static void draw_taskbar(void) {
             draw_tb_pin(s, px, py, psz);
             rx = px - TB_ICON_GAP;
         }
+        {
+            // AN APP'S COUNT left of the pin, in the room the layout left it.
+            char num[4];
+            int bx, by, bw, bh;
+            if (taskbar_badge_rect(tb, x, &bx, &by, &bw, &bh, num, sizeof num)) {
+                draw_tb_badge(s, tb, x, wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar), p);
+                rx = bx - TB_ICON_GAP;
+            }
+        }
         ugfx_draw_string_clipped(s, lx, ty, rx - lx, tb->label,
                                  minimized ? p->dim : p->text,
                                  wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar));
         // Windows 10's underline, inset from the corners; a floating
         // panel's focused button has its tinted frame instead.
-        if (focused && !taskbar_float_on())
+        // A window's progress takes the underline's place.
+        if (!draw_tb_progress(s, tb, x, wm_glass_ink_bg(WM_GLASS_TASKBAR, bg, p->bar), p) &&
+            focused && !taskbar_float_on())
             ugfx_fill_rect(s, x + 8, y + h - 2, w - 16, 2, p->accent);
     }
 
@@ -2082,6 +2126,9 @@ int wm_top_covers_screen(void) { return cover_index() >= 0; }
 
 // What render_scene() found this frame: nothing under it is painted.
 static int g_cover = -1;
+// The last frame drew the taskbar: no fullscreen window or full-screen page over it.
+static int g_taskbar_drawn = 1;
+int wm_taskbar_drawn(void) { return g_taskbar_drawn; }
 // This frame's stacking order and its inverse (wm_stacking()); nothing
 // restacks while a frame is drawn.
 static const int *g_order, *g_order_pos;
@@ -2377,7 +2424,8 @@ static void render_scene(int mx, int my, int has_damage) {
     if (!under_page) wm_snap_preview_draw();
 
     int st = wm_stage(WMS_TASKBAR);
-    if (!covered && !under_page) draw_taskbar();
+    g_taskbar_drawn = !covered && !under_page;
+    if (g_taskbar_drawn) draw_taskbar();
     wm_stage(WMS_OVERLAY);
     wm_anim_draw();   // ghosts: over the windows and the taskbar a minimize shrinks into
     // Every open overlay, LEAST modal first, from the one table that

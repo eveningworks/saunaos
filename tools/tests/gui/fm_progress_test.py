@@ -16,6 +16,9 @@ other.txt; the destination /pg/dst starts empty.
 4. **Two more copies wait behind it** (small.txt, other.txt), each a
    waiting row; **Cancel on other.txt's row takes it out**.
 5. **Resume goes on** from where it stopped.
+   Throughout, the window's TASKBAR BUTTON says the same (fm_job_taskbar()):
+   the fraction while it runs, paused at the row's own fraction, and no
+   bar once everything ends.
 6. **Everything ends**: the panel goes, big/'s copies are whole on disk,
    small.txt was copied after it -- and other.txt, cancelled while it
    waited, was not.
@@ -50,6 +53,22 @@ VIDEO = "/usr/share/videos/first-boot.mpg"
 COPIES = 24
 RUNNING, PAUSED, QUEUED = 0, 4, 5   # enum uui_xfer_state
 EV_PAUSE, EV_RESUME = 4, 5          # UUI_XFER_EV_*
+
+
+def fm_bar(dbg):
+    """The File Manager's taskbar button's progress report, or None."""
+    tb = dbg.json("gui taskbar --json") or {}
+    b = next((b for b in tb.get("buttons", []) if b.get("app_id") == "files"), None)
+    return b and b.get("progress")
+
+
+def wait_bar(dbg, pred, timeout=8.0):
+    deadline = time.time() + timeout
+    p = fm_bar(dbg)
+    while not pred(p) and time.time() < deadline:
+        time.sleep(0.2)   # sleep-ok: polling the WM's report for pred
+        p = fm_bar(dbg)
+    return p
 
 
 def size_of(dbg, path):
@@ -117,6 +136,9 @@ def run(dbg, qmp, res):
     res.check("it moves: the bytes done grow, and a rate is measured",
               row2 is not None and row is not None and row2[1] > row[1] and row2[3] > 0,
               f"before={row} after={row2}")
+    bar = wait_bar(dbg, lambda p: p is not None and p["state"] == "normal" and 0 < p["permille"] < 1000)
+    res.check("...and its taskbar button shows the copy's fraction",
+              bar is not None and bar["state"] == "normal" and 0 < bar["permille"] < 1000, f"bar={bar}")
 
     # 3. The Pause button from a frame that HAS it: under load an idle
     # poll can hand back an older frame.
@@ -143,6 +165,11 @@ def run(dbg, qmp, res):
     res.check("...and its bytes do not move for over a second",
               paused is not None and held is not None and held[0] == PAUSED and held[1] == paused[1],
               f"at pause={paused} 1.5 s on={held}")
+    want_pm = paused[1] * 1000 // paused[2] if paused and paused[2] else None
+    bar = wait_bar(dbg, lambda p: p is not None and p["state"] == "paused")
+    res.check("...and its taskbar button says paused, at the row's fraction",
+              bar is not None and bar["state"] == "paused" and want_pm is not None
+              and abs(bar["permille"] - want_pm) <= 1, f"bar={bar}, row's {want_pm}")
     if paused is None or paused[1] >= want_total:
         res.check("(the copy was still under way when paused)", False,
                   "it finished first: raise COPIES")
@@ -185,6 +212,8 @@ def run(dbg, qmp, res):
     done = fm.wait_layout(dbg, win, lambda l: l.cancel == 0, timeout=120.0)
     res.check("everything ends, and the panel goes", done is not None,
               f"last rows={fm.last_layout() and fm.last_layout().ops}")
+    bar = wait_bar(dbg, lambda p: p is None)
+    res.check("...and the taskbar button's bar with it", bar is None, f"bar={bar}")
     sizes = [size_of(dbg, f"{ROOT}/dst/big/v{i}.mpg") for i in range(COPIES)]
     res.check("big/'s copies are whole on disk", sizes == [one] * COPIES, f"sizes={sizes}")
     small = (dbg.send(f"sh cat {ROOT}/dst/small.txt") or "").strip()

@@ -675,6 +675,7 @@ void dlg_dispatch(struct uapp_window *w, const struct win_event *ev) {
         if (d->on_phys_key) d->on_phys_key(w, ev->a, ev->b, ev->mods);
         return;
     case WIN_EV_FOCUS:
+        w->focused = ev->a != 0;
         if (d->on_focus) d->on_focus(w, ev->a != 0);
         return;
     case WIN_EV_DIALOG_PLACED:

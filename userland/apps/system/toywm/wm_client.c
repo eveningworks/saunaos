@@ -1905,6 +1905,29 @@ static void req_caret_rect(int from, struct wmchan_msg *m) {
     windows[i]->caret_h = WIN_WIDGET_H(m->c);
 }
 
+// The taskbar button's progress and count: stored on the window, which
+// the strip's layout reads; only a change damages the strip.
+static void req_taskbar_progress(int from, struct wmchan_msg *m) {
+    int i = find_client_window(from, m->window);
+    if (i < 0) return;
+    int st = m->a >= WIN_PROGRESS_NONE && m->a <= WIN_PROGRESS_BUSY ? m->a : WIN_PROGRESS_NONE;
+    int pm = m->b < 0 ? 0 : m->b > 1000 ? 1000 : m->b;
+    if (st == WIN_PROGRESS_NONE || st == WIN_PROGRESS_BUSY) pm = 0;
+    if (windows[i]->tb_progress == st && windows[i]->tb_permille == pm) return;
+    windows[i]->tb_progress = st;
+    windows[i]->tb_permille = pm;
+    taskbar_damage();
+}
+
+static void req_taskbar_badge(int from, struct wmchan_msg *m) {
+    int i = find_client_window(from, m->window);
+    if (i < 0) return;
+    int n = m->a < 0 ? 0 : m->a;
+    if (windows[i]->tb_badge == n) return;
+    windows[i]->tb_badge = n;
+    taskbar_damage();
+}
+
 static void req_pong(int from, struct wmchan_msg *m) {
     on_window_pong(from, m->window, (uint32_t)m->a);
 }
@@ -2004,6 +2027,8 @@ static void (*const wm_req_table[])(int, struct wmchan_msg *) = {
     [WIN_REQ_TIMER] = req_timer,
     [WIN_REQ_INHIBIT_SHORTCUTS] = req_inhibit_shortcuts,
     [WIN_REQ_CARET_RECT] = req_caret_rect,
+    [WIN_REQ_TASKBAR_PROGRESS] = req_taskbar_progress,
+    [WIN_REQ_TASKBAR_BADGE] = req_taskbar_badge,
     [WIN_REQ_PONG] = req_pong,
     [WIN_REQ_SYNC_DONE] = req_sync_done,
     [WIN_REQ_CLOSE_PID] = req_close_pid,

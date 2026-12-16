@@ -339,7 +339,12 @@ reorder, labelled or icon-only, left or centred, floating or not. Windows
 of one app combine into one counted button always, only when the strip
 is full (the default) or never (Settings > Desktop > Taskbar > Combine
 buttons); what still does not fit sits behind an overflow button whose
-list raises it. A window's menu and a grouped button's list offer
+list raises it. **An app's progress shows on its button** -- a bar where
+the running pill sits, amber when paused, red on an error, a sweep while
+the size is unknown -- as File Manager's copies, the Web Browser's
+downloads and System Update do, and a count of what finished while the
+window was in the background; Windows' taskbar progress and KDE's job
+badges. A window's menu and a grouped button's list offer
 **Close all N windows**: each is asked as Close asks one, and any that
 stay open (Notepad asking to save) are named on a card after a few
 seconds, with Show it and Force Quit.

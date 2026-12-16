@@ -1458,6 +1458,8 @@ void wm_run(void) {
                 if (gw >= 0 && (uint32_t)gw < wait_ms) wait_ms = (uint32_t)gw;
                 int nw = taskbar_numbers_wait_ms();
                 if (nw >= 0 && (uint32_t)nw < wait_ms) wait_ms = (uint32_t)nw;
+                int bw = taskbar_busy_wait_ms();   // a window busy with no fraction
+                if (bw >= 0 && (uint32_t)bw < wait_ms) wait_ms = (uint32_t)bw;
             }
             // A moving tray icon (the network asking), and the open
             // network card's busy bar.
@@ -1526,6 +1528,7 @@ void wm_run(void) {
         wmwd_phase("anim");
         wm_anim_step();   // advance the ghosts; damages, sets redraw_pending
         taskbar_glide_step();   // the same, for the taskbar's buttons
+        taskbar_busy_step();    // and a busy button's sweep
 
         // Picks up a cursor theme or size changed from Control Panel or
         // by editing /etc/saunaos.conf. One generation compare per frame

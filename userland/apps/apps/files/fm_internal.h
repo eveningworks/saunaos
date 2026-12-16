@@ -585,11 +585,14 @@ void fm_request_quit(struct uapp *a);
 void fm_job_pause(int paused);
 int  fm_job_paused(void);
 void fm_job_status(char *out, int cap);
-void fm_job_finished(void);
+// The main thread's end of a job; 1 when it finished whole (not cancelled, nothing failed).
+int  fm_job_finished(void);
 // The Operations panel (ui/uui_transfers.h): the running operation and
 // each one waiting, and what a row's button does.
 struct uui_xfer;
 int  fm_job_rows(struct uui_xfer *out, int cap);
+// The running job as the taskbar button's bar: a WIN_PROGRESS_* and per mille.
+void fm_job_taskbar(int *state, int *permille);
 int  fm_job_waiting(void);
 int  fm_job_has_rest(void);   // another clash may follow: the card offers "for the rest"
 void fm_job_action(int ev, int row);

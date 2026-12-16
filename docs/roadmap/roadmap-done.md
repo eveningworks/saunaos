@@ -689,6 +689,7 @@ them by title.
 - [x] ~~Super+D and a Show-desktop strip at the taskbar's far end; again brings the windows back -- Windows 11's sliver, KDE's Peek~~ DONE 2026-12-15
 - [x] ~~Super+1..9 open or switch to the Nth taskbar item -- Windows' keys~~ DONE 2026-12-15 -- numbers while Super is held
 - [x] Super+A and Super+N open Quick Settings and the notifications -- Windows' keys
+- [x] Progress and a badge on an app's taskbar button, set by the app -- Windows' ITaskbarList3, KDE's job tracker
 
 ### Accessibility
 
