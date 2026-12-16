@@ -159,7 +159,15 @@ int main(void) {
     }
 
     check("signal() refuses SIGKILL", signal(SIGKILL, on_term) == SIG_ERR, 0);
-    check("kill() refuses a non-positive pid", kill(0, SIGTERM) == -1 && errno == EINVAL, 0);
+    // 0 is the caller's own GROUP -- dash stops itself with
+    // killpg(0, SIGTTIN), and spun at 100% while libc refused it. SIGWINCH
+    // because its default is to ignore: the rest of the group hears nothing.
+    g_hits = 0;
+    signal(SIGWINCH, on_term);
+    check("kill(0) reaches the caller's own group", kill(0, SIGWINCH) == 0 && g_hits == 1, 0);
+    check("kill(-pgid) reaches a group", kill(-getpgrp(), SIGWINCH) == 0 && g_hits == 2, 0);
+    signal(SIGWINCH, SIG_DFL);
+    check("kill(-1) is refused", kill(-1, SIGTERM) == -1 && errno == EINVAL, 0);
 
     // --- <sys/wait.h> --------------------------------------------------
     //

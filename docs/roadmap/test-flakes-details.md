@@ -4,6 +4,10 @@ Each entry of [test-flakes.md](test-flakes.md) longer than a line, in full, unde
 title -- the list stays one line an entry (`check_docs.py` caps it), the evidence lives here.
 An entry deleted from the list (fixed, or its cause found) takes its block with it.
 
+### `ktest_run` STALLED INSIDE `[tty]`'s "dash runs a background job, foregrounds it, and survives Ctrl-C", 3 TIMES IN ~640 RUNS
+
+**`ktest_run` STALLED INSIDE `[tty]`'s "dash runs a background job, foregrounds it, and survives Ctrl-C", 3 TIMES IN ~640 RUNS**: no verdict within 120 s, the last line the test's name -- 2026-11-19 at 9ec7741f, 2026-11-22 at 96dd6494, 2026-11-24 at 2891ff8f+, each at an unrelated commit. The kernel side polls with a 12 s budget, so a stall past 120 s is not the test running long. Cause NOT established. Not the `dash` left spinning after a full `ktest` (seen 2026-10-24 at d0900a1b): that was libc's `kill()` refusing pid <= 0, so dash's `killpg(0, SIGTTIN)` start-up loop spun, fixed 2026-12-16; `dashjobs_test` and `dashedit_test` now kill their shell on every way out.
+
 ### `browser_test` FAILED 7 OF 31 `--repeat` RUNS ON 2026-12-11, A DIFFERENT CHECK ALMOST EVERY TIME
 
 **`browser_test` FAILED 7 OF 31 `--repeat` RUNS ON 2026-12-11, A DIFFERENT CHECK ALMOST EVERY TIME** -- the certificate card, "an attachment downloads" (twice), Back/Forward, clearing a cookie, the connection card's JavaScript row: each a guest acting ~30 s late (the download's `done` is in the klog, after the wait ran out). Measured while gating the daemons-off-root change (5729a3a84): 6 of 16 runs with it (2 of those 6 with netd put back as root), 1 of 6 on the commit before it with only the change's kernel (a functionally empty diff for this test), 0 of 9 on the commit before it (e25d7dd7b). 30 days of `test_history.py --tool browser_test`: about 12% of runs. **Cause NOT established**; whether that change raised the rate is not established either -- the samples are small and the checks never repeat.

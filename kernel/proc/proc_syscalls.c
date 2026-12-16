@@ -484,6 +484,15 @@ int sys_kill(struct syscall_ctx *c) {
     // on the way back to ring 3).
     int target = (int)(int32_t)c->a0;
     int sig    = (int)(int32_t)c->a1;
+    // 0 IS THE CALLER'S OWN GROUP, Linux's kill_something_info(): dash's
+    // job control stops itself with killpg(0, SIGTTIN) and spun at 100%
+    // while that failed. -1 ("everyone I may signal") is refused, as is
+    // a negative number with no group behind it.
+    if (target == -1 || target == INT32_MIN) {
+        c->regs[14] = (uint64_t)(int64_t)-EINVAL;
+        return 0;
+    }
+    if (target == 0) target = -scheduler_pgid(scheduler_current_tgid());
     // The row is STDIO so a sandboxed process can still raise() and
     // abort(); anyone else is PROC's.
     if (target != scheduler_current_tgid() &&

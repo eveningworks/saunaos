@@ -717,8 +717,8 @@ int sys_query_field_info(unsigned cls, unsigned index, char *name, unsigned *out
 int sys_query_field_get(const char *qualified, unsigned long long *out_value,
                         unsigned *out_type);
 
-// Terminates `pid` immediately, reporting `exit_code`. Returns 1 if it
-// was killed, 0 if there is no such process.
+// Sends signal `sig` to `pid`: 0 or -1 with errno (ESRCH: no such
+// process). 0 is the caller's own group, -pgid a group, -1 is EINVAL.
 //
 // The FORCE path. Your own processes only, unless root -- Linux's rule
 // (abi/syscall_abi.h); another account's goes through privd's kill

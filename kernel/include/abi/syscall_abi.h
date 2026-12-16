@@ -1228,6 +1228,9 @@ struct spawn_msg {
                           // member of that group and succeeds if it
                           // reached at least one. Pids are 1-based, so a
                           // negative number cannot collide with one.
+                          // **RDI = 0 IS THE CALLER'S OWN GROUP**, and
+                          // -1 (Linux's "every process I may signal") is
+                          // -EINVAL: nothing here broadcasts.
                           //
                           // **THE SECOND ARGUMENT USED TO BE AN EXIT
                           // CODE**, and this call used to be `kill -9`

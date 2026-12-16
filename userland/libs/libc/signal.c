@@ -40,17 +40,9 @@ int sigaction(int sig, const struct sigaction *act, struct sigaction *old) {
 
 int raise(int sig) { return sys_kill(sys_getpid(), sig); }
 
-int kill(int pid, int sig) {
-    // POSIX's pid <= 0 forms name a process GROUP or every process, and
-    // SYS_KILL takes one pid. Refused rather than passed through, since
-    // a negative pid reaching the kernel would be ESRCH at best and the
-    // wrong process at worst.
-    if (pid <= 0) {
-        *__errno_location() = EINVAL;
-        return -1;
-    }
-    return sys_kill(pid, sig);
-}
+// Straight through: SYS_KILL takes POSIX's forms itself -- 0 the
+// caller's group, -pgid a group, -1 refused (abi/syscall_abi.h).
+int kill(int pid, int sig) { return sys_kill(pid, sig); }
 
 // Indexed by signal number, so a gap is a NULL and falls through to the
 // default below -- rather than a dispatch chain, which is what

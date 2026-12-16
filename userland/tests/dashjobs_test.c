@@ -79,7 +79,9 @@ static int waited(int master, const char *needle, int from) {
 
 #define CLEAR(a) do { for (int i_ = 0; i_ < (int)sizeof (a); i_++) (a)[i_] = 0; } while (0)
 
-int main(void) {
+static int g_dash = -1;
+
+static int run(void) {
     int master = -1, slave = -1;
 
     if (sys_openpty(&master, &slave) < 0) return 1;
@@ -94,6 +96,7 @@ int main(void) {
     // controlling terminal, which is what makes tcgetpgrp() answer
     // during dash's startup and job control stay ON.
     int sh = sys_spawn_flags(DASH, "-i", -1, 0, PGID_NEW, SPAWN_SETSID);
+    g_dash = sh;
     if (saved_in  >= 0) { sys_dup2(saved_in, 0);  sys_close(saved_in); }
     if (saved_out >= 0) { sys_dup2(saved_out, 1); sys_close(saved_out); }
     if (saved_err >= 0) { sys_dup2(saved_err, 2); sys_close(saved_err); }
@@ -146,4 +149,12 @@ int main(void) {
     sys_close(master);
     sys_close(slave);
     return 0;
+}
+
+// **THE SHELL IS KILLED ON EVERY WAY OUT**, a failed phase's above all:
+// left running, it outlives this test on a pty nobody drives.
+int main(void) {
+    int code = run();
+    if (g_dash > 0) sys_kill(g_dash, SIGKILL);
+    return code;
 }
